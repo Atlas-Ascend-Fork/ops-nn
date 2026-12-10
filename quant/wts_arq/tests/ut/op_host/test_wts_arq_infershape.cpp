@@ -12,7 +12,7 @@
  * \brief WtsARQ InferShape / InferDataType UT.
  *
  * Coverage (spec.yaml shape_constraints / dtype_policy / error_codes):
- *   - normal: no-broadcast / restricted broadcast / scalar(rank0) / empty tensor
+ *   - normal: no-broadcast / restricted broadcast / empty tensor
  *   - dynamic: unknown rank(-2) / unknown dim(-1) defer only the relations they
  *     participate in; rank>8, rank equality and w_min/w_max shape equality stay
  *     enforceable for the inputs whose ranks are known
@@ -121,12 +121,11 @@ TEST_F(WtsArqInferShapeTest, infershape_restricted_broadcast_success)
     ASSERT_EQ(Ops::Base::ToString(y), Ops::Base::ToString(expected));
 }
 
-TEST_F(WtsArqInferShapeTest, infershape_scalar_rank0_success)
+TEST_F(WtsArqInferShapeTest, infershape_scalar_rank0_rejected)
 {
+    // rank-0 scalar is not supported (compile pipeline cannot build it); rejected.
     gert::Shape y;
-    ASSERT_EQ(RunInferShape({}, {}, {}, ge::DT_FLOAT, y), ge::GRAPH_SUCCESS);
-    gert::Shape expected = {};
-    ASSERT_EQ(Ops::Base::ToString(y), Ops::Base::ToString(expected));
+    ASSERT_EQ(RunInferShape({}, {}, {}, ge::DT_FLOAT, y), ge::GRAPH_FAILED);
 }
 
 TEST_F(WtsArqInferShapeTest, infershape_empty_tensor_success)

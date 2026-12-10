@@ -23,35 +23,39 @@
 #include "deep_norm_partial_load.h"
 #include "deep_norm_short_rows.h"
 #include "deep_norm_split_row.h"
+#include "deep_norm_tiling_key.h"
 
 using namespace AscendC;
 
-extern "C" __global__ __aicore__ void deep_norm(GM_ADDR x, GM_ADDR gx, GM_ADDR beta, GM_ADDR gamma, GM_ADDR mean,
-                                                GM_ADDR rstd, GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling)
+template <int32_t COMPUTE_MODE>
+__global__ __aicore__ void deep_norm(GM_ADDR x, GM_ADDR gx, GM_ADDR beta, GM_ADDR gamma, GM_ADDR mean, GM_ADDR rstd,
+                                     GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling)
 {
-    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
+    // 任务类型由 ASCENDC_TPL_KERNEL_TYPE_SEL（deep_norm_tiling_key.h）按 COMPUTE_MODE 编译期决定：
+    // 4 个非 split 模式为 AIV_ONLY，MODE_SPLIT_ROW 为 MIX_AIV_1_0（跨核拆行 + 二次归约）。
     REGISTER_TILING_DEFAULT(DeepNormTilingData);
     GET_TILING_DATA_WITH_STRUCT(DeepNormTilingData, tilingDataIn, tiling);
     const DeepNormTilingData* __restrict tilingData = &tilingDataIn;
 
-    if (TILING_KEY_IS(0)) {
-        NsDeepNorm::DeepNorm<DTYPE_X, 0> op;
+    if constexpr (COMPUTE_MODE == DEEP_NORM_MODE_FULL_LOAD) {
+        NsDeepNorm::DeepNorm<DTYPE_X, COMPUTE_MODE> op;
         op.Init(x, gx, beta, gamma, mean, rstd, y, tilingData);
         op.Process();
-    } else if (TILING_KEY_IS(1)) {
+    } else if constexpr (COMPUTE_MODE == DEEP_NORM_MODE_PARTIAL_LOAD) {
         NsDeepNorm::DeepNormPartialLoad<DTYPE_X> op;
         op.Init(x, gx, beta, gamma, mean, rstd, y, tilingData);
         op.Process();
-    } else if (TILING_KEY_IS(2)) {
+    } else if constexpr (COMPUTE_MODE == DEEP_NORM_MODE_REDUCE_EMPTY) {
         NsDeepNorm::DeepNormReduceEmpty op;
         op.Init(mean, rstd, tilingData);
         op.Process();
-    } else if (TILING_KEY_IS(3)) {
+    } else if constexpr (COMPUTE_MODE == DEEP_NORM_MODE_SHORT_ROWS) {
         NsDeepNorm::DeepNormShortRows<DTYPE_X> op;
         op.Init(x, gx, beta, gamma, mean, rstd, y, tilingData);
         op.Process();
-    } else if (TILING_KEY_IS(4)) {
-        KERNEL_TASK_TYPE(4, KERNEL_TYPE_MIX_AIV_1_0);
+    } else if constexpr (COMPUTE_MODE == DEEP_NORM_MODE_SPLIT_ROW) {
+        // 跨核拆行 + 二次归约：SEL 条目已声明 MIX_AIV_1_0，此处为 SEL 未覆盖时的兜底。
+        KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIV_1_0);
         NsDeepNorm::DeepNormSplitRow<DTYPE_X> op;
         op.Init(x, gx, beta, gamma, mean, rstd, y, GetUserWorkspace(workspace), tilingData);
         op.Process();

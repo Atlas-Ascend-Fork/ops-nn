@@ -13,6 +13,7 @@
  * \brief
  */
 #include "log/log.h"
+#include "util/shape_util.h"
 #include "register/op_impl_registry.h"
 
 static constexpr int INPUT_X_INDEX = 0;
@@ -21,6 +22,7 @@ static constexpr int OUTPUT_MEAN_INDEX = 0;
 static constexpr int OUTPUT_RSTD_INDEX = 1;
 static constexpr int OUTPUT_Y_INDEX = 2;
 using namespace ge;
+using namespace Ops::Base;
 namespace ops {
 
 static ge::graphStatus InferShape4DeepNorm(gert::InferShapeContext* context)
@@ -31,19 +33,28 @@ static ge::graphStatus InferShape4DeepNorm(gert::InferShapeContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, x_shape);
     OP_CHECK_NULL_WITH_CONTEXT(context, gamma_shape);
 
-    size_t x_dim_num = x_shape->GetDimNum();
-    size_t gamma_dim_num = gamma_shape->GetDimNum();
-    OP_CHECK_IF(x_dim_num < gamma_dim_num,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "parameter", "invalid",
-                                                      "x dim num should not be smaller than gamma dim num."),
-                return GRAPH_FAILED);
-
     gert::Shape* mean_shape = context->GetOutputShape(OUTPUT_MEAN_INDEX);
     gert::Shape* rstd_shape = context->GetOutputShape(OUTPUT_RSTD_INDEX);
     gert::Shape* y_shape = context->GetOutputShape(OUTPUT_Y_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context, mean_shape);
     OP_CHECK_NULL_WITH_CONTEXT(context, rstd_shape);
     OP_CHECK_NULL_WITH_CONTEXT(context, y_shape);
+
+    size_t x_dim_num = x_shape->GetDimNum();
+    size_t gamma_dim_num = gamma_shape->GetDimNum();
+
+    if (IsUnknownRank(*x_shape) || IsUnknownRank(*gamma_shape)) {
+        *y_shape = *x_shape;
+        SetUnknownRank(*mean_shape);
+        SetUnknownRank(*rstd_shape);
+        OP_LOGD(context, "End to do InferShape4DeepNorm with unknown rank.");
+        return GRAPH_SUCCESS;
+    }
+
+    OP_CHECK_IF(x_dim_num <= gamma_dim_num,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "parameter", "invalid",
+                                                      "x dim num should be greater than gamma dim num."),
+                return GRAPH_FAILED);
 
     mean_shape->SetDimNum(x_dim_num);
     rstd_shape->SetDimNum(x_dim_num);

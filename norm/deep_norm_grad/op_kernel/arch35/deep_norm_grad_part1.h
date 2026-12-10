@@ -333,6 +333,7 @@ __aicore__ inline void DeepNormGrad<T>::ComputeTinyDBatch(LocalTensor<T>& dy, Lo
     uint32_t cols = static_cast<uint32_t>(tiling_->numCols);
     __VEC_SCOPE__
     {
+        LocalMemBar<MemType::VEC_STORE, MemType::VEC_LOAD>();
         RegTensor<float> dyReg;
         RegTensor<float> xReg;
         RegTensor<float> gxReg;

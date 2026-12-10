@@ -46,20 +46,20 @@
 
 | 参数名 | 输入/输出/属性 | 描述 | 数据类型 | 数据格式 |
 |---|---|---|---|---|
-| grads | 输入 | 上层回传的梯度张量。shape为 [N, C, R...]，支持 ≥2维，dim0为N、dim1为C、后导维展平为归一化轴R。不支持空tensor（各维必须为正数）。 | FLOAT32、FLOAT16、BFLOAT16 | ND |
-| x | 输入 | 前向输入张量，shape与数据类型均与`grads`一致。 | FLOAT32、FLOAT16、BFLOAT16 | ND |
+| grads | 输入 | 上层回传的梯度张量。shape为 [N, C, R...]，支持 2~8 维（ND）；NCHW 为 4 维 [N,C,H,W]，dim0为N、dim1为C、后导维展平为归一化轴R。不支持空tensor（各维必须为正数）。 | FLOAT32、FLOAT16、BFLOAT16 | ND、NCHW |
+| x | 输入 | 前向输入张量，shape与数据类型均与`grads`一致。 | FLOAT32、FLOAT16、BFLOAT16 | ND、NCHW |
 | diff_scale | 输入 | 逐通道统计量（BNTrainingUpdateGrad的scale梯度输出），shape为 [C]，元素数必须等于grads的dim1。 | FLOAT32 | ND |
 | diff_offset | 输入 | 逐通道统计量（BNTrainingUpdateGrad的offset梯度输出），shape为 [C]，元素数必须等于grads的dim1。 | FLOAT32 | ND |
 | scale | 输入 | 逐通道缩放因子，shape为 [C]，元素数必须等于grads的dim1。 | FLOAT32 | ND |
 | batch_mean | 输入 | 前向逐通道均值，shape为 [C]，元素数必须等于grads的dim1。 | FLOAT32 | ND |
 | batch_variance | 输入 | 前向逐通道方差，shape为 [C]，元素数必须等于grads的dim1。 | FLOAT32 | ND |
 | epsilon | 可选属性 | 添加到batch_variance上再开方的小量，默认0.0001。 | FLOAT32 | - |
-| y | 输出 | 回传给x的梯度，shape与数据类型均与`grads`一致。 | FLOAT32、FLOAT16、BFLOAT16 | ND |
+| y | 输出 | 回传给x的梯度，shape与数据类型均与`grads`一致。 | FLOAT32、FLOAT16、BFLOAT16 | ND、NCHW |
 
 ## 约束说明
 
 - `grads`与`x`的dtype、shape必须一致；五路统计量恒为FLOAT32且元素数等于C。
-- 不支持空tensor（num = N*R为公式分母，任一维为0即除零，tiling阶段结构化拒绝）。
+- 不支持空Tensor（输入shape任一维为0时，归一化轴元素数N*R作为公式分母会导致除零，tiling阶段结构化拒绝）。
 - `batch_variance + epsilon`必须为正数（开方定义域），算子不对非法统计量做额外守卫，与A2行为一致。
 
 ## 调用说明

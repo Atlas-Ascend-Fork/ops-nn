@@ -162,8 +162,6 @@ English | [简体中文](./README.md)
 - The ranks of `mean` and `rstd` must be consistent with that of `dy`, the leading dimensions must be aligned with `dy`, the trailing dimensions corresponding to normalization must all be `1`, and the shapes of `mean` and `rstd` must be consistent.
 - The rank of `gamma` must be less than the rank of `dy`, and each of its dimensions must match the trailing dimensions of `dy` one by one; the shapes of `dbeta` and `dgamma` must also be consistent with that of `gamma`.
 - The dtypes of `dy/x/gx/gamma/dx/dgx` must be consistent, and only `FLOAT32`, `FLOAT16`, and `BFLOAT16` are supported; `mean/rstd/dbeta/dgamma` support only `FLOAT32`.
-- The tiling side performs overflow checks on the shape product and byte span, and directly rejects the input when the constraints are not met.
-- When `numCols < 500 && numRows >= 1024`, the operator uses the small-D tiling branch and requires additional workspace; other scenarios use the normal branch.
 
 ## Invocation Description
 

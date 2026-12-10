@@ -12,7 +12,7 @@
  * \file wts_arq_def.cpp
  * \brief WtsARQ op definition for Ascend 950 (arch35).
  *
- * Inputs:  w (float16/float32, rank 0~8, ND)
+ * Inputs:  w (float16/float32, rank 1~8, ND; rank-0 标量不支持)
  *          w_min / w_max (same dtype as w, same rank as w, each dim == 1 or == w dim)
  * Attrs:   num_bits (int64, only 8 supported), offset_flag (bool, default false)
  * Outputs: y (same shape/dtype as w)
