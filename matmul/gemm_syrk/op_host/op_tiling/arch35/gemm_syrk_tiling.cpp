@@ -439,7 +439,7 @@ ge::graphStatus GemmSyrkTiling::PostTiling()
     context_->SetBlockDim(tilingData_.usedCoreNum);
 
     size_t* workspaces = context_->GetWorkspaceSizes(1);
-    OP_TILING_CHECK(workspaces == nullptr, CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "workspaces is null"),
+    OP_TILING_CHECK(workspaces == nullptr, CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "workspaces are null"),
                     return ge::GRAPH_FAILED);
     workspaces[0] = 0;
 

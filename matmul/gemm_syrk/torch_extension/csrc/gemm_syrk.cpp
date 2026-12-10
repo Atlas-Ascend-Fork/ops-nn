@@ -82,21 +82,26 @@ aclTensor* CreateAclTensorND(const at::Tensor& tensor)
 
 void CheckGemmSyrkInputs(const at::Tensor& a, const at::Tensor& c, bool transposeX)
 {
-    TORCH_CHECK(a.device().type() == at::kPrivateUse1, "gemm_syrk: a must be on NPU device");
-    TORCH_CHECK(c.device().type() == at::kPrivateUse1, "gemm_syrk: c must be on NPU device");
+    TORCH_CHECK(a.device().type() == at::kPrivateUse1, "gemm_syrk: a must be on NPU device, got ", a.device());
+    TORCH_CHECK(c.device().type() == at::kPrivateUse1, "gemm_syrk: c must be on NPU device, got ", c.device());
     TORCH_CHECK(a.scalar_type() == at::kHalf || a.scalar_type() == at::kBFloat16 || a.scalar_type() == at::kFloat,
                 "gemm_syrk: a dtype must be float16, bfloat16 or float32 (HF32), got ", a.scalar_type());
-    TORCH_CHECK(a.scalar_type() == c.scalar_type(), "gemm_syrk: a and c must have the same dtype");
+    TORCH_CHECK(a.scalar_type() == c.scalar_type(),
+                "gemm_syrk: a and c must have the same dtype, got a=", a.scalar_type(), ", c=", c.scalar_type());
     TORCH_CHECK(a.dim() >= MIN_DIM_NUM && a.dim() <= MAX_DIM_NUM,
                 "gemm_syrk: a must be 2D..6D (..., m, k) or the transposed (..., k, m), got ", a.dim(), " dims");
-    TORCH_CHECK(a.dim() == c.dim(), "gemm_syrk: a and c must have the same number of dims");
-    TORCH_CHECK(c.size(-1) == c.size(-2), "gemm_syrk: c must be a square matrix (m, m) or (batch, m, m)");
+    TORCH_CHECK(a.dim() == c.dim(), "gemm_syrk: a and c must have the same number of dims, got a=", a.dim(),
+                ", c=", c.dim());
+    TORCH_CHECK(c.size(-1) == c.size(-2), "gemm_syrk: c must be a square matrix (m, m) or (batch, m, m), got ",
+                c.size(-1), " x ", c.size(-2));
     // transpose_x = false: a 是 [..., m, k]，m 为倒数第二维；
     // transpose_x = true: a 是转置的 [..., k, m] 存储，m 为最后一维。
     const int64_t m = transposeX ? a.size(-1) : a.size(-2);
-    TORCH_CHECK(c.size(-2) == m, "gemm_syrk: m axis of a and c must match (m = a.size(-1) when transpose_x)");
+    TORCH_CHECK(c.size(-2) == m, "gemm_syrk: m axis of a and c must match (m = a.size(-1) when transpose_x), got m=", m,
+                ", c.size(-2)=", c.size(-2));
     for (int64_t i = 0; i + MIN_DIM_NUM < a.dim(); ++i) {
-        TORCH_CHECK(a.size(i) == c.size(i), "gemm_syrk: batch axis ", i, " of a and c must match (no broadcast)");
+        TORCH_CHECK(a.size(i) == c.size(i), "gemm_syrk: batch axis ", i, " of a and c must match (no broadcast), got ",
+                    "a.size(", i, ")=", a.size(i), ", c.size(", i, ")=", c.size(i));
     }
     // 非连续输入无需强制 contiguous: CreateAclTensorND 已透传 strides/storageOffset,
     // aclnn 层经 l0op::Contiguous 统一处理(已连续时为 no-op)。
