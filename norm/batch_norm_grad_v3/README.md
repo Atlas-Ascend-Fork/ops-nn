@@ -46,10 +46,10 @@ BatchNormGradV3用于计算批归一化的输入梯度、缩放参数梯度和�
 - <term>Ascend 950PR&950DT系列产品</term>：
   - 直接GE调用时使用4维NCHW/NHWC或5维NCDHW/NDHWC。训练时save_rstd为前向保存的标准差倒数。
   - 训练支持非通道轴为空的输入。当C>0且归约元素数为0时，dx为空Tensor，启用的dweight、dbias保留shape为`[C]`并置零；未启用的输出不写入。
-  - 推理模式的GE Kernel计算dx。标准ACLNN接口在推理时还会按outputMask计算gradWeight和gradBias。
-  - 形状推导按weight的shape推导dweight和dbias。空输入推理时，dx保留dy的shape，dweight和dbias推导为`[0]`。
+  - 推理模式的GE Kernel按output_mask计算dx、dweight和dbias。标准ACLNN接口复用该Kernel完成请求的梯度。
+  - 形状推导按weight的shape推导dweight和dbias。当归约元素数为0时，dx保留dy的shape，启用的dweight和dbias保留`[C]`并置零。
   - GE图定义中`-1`表示待确定维度，`[-2]`表示待确定秩。执行时需提供符合布局约束的具体shape。使用未知秩时，应显式设置与实际4维或5维输入匹配的数据格式。
-- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：直接GE调用时使用4维NCHW或5维NCDHW，save_rstd传入保存的方差。推理Kernel计算三个梯度，output_mask使用默认值。
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：直接GE调用时使用4维NCHW或5维NCDHW，save_rstd传入保存的方差。推理Kernel计算三个梯度，output_mask使用默认值。推理且归约元素数为0时，dweight和dbias的形状为`[0]`。
 
 ## 调用说明
 

@@ -30,6 +30,7 @@
 // #include "op_tiling/op_tiling_util.h"
 // #include "common_unittest.h"
 #include "norm/batch_norm_grad_v3/op_host/batch_norm_grad_v3_tiling.h"
+#include "norm/batch_norm_grad_v3/op_host/batch_norm_grad_v3_tiling_infer_grad.h"
 #include "kernel_run_context_facker.h"
 #include "test_cube_util.h"
 // #include "experiment_ops.h"
@@ -1665,8 +1666,10 @@ TEST_F(BatchNormGradV3Tiling, batch_norm_grad_v3_infer_ba)
                       .NodeOutputTd(0, ge::DT_BF16, ge::FORMAT_NHWC, ge::FORMAT_NHWC)
                       .NodeOutputTd(1, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(2, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"is_training", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                                  {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-05)}})
+                      .NodeAttrs(
+                          {{"is_training", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                           {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-05)},
+                           {"output_mask", Ops::NN::AnyValue::CreateFrom<std::vector<bool>>({true, false, false})}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1689,7 +1692,7 @@ TEST_F(BatchNormGradV3Tiling, batch_norm_grad_v3_infer_ba)
     std::memcpy(&outputMask,
                 static_cast<const uint8_t*>(tilingData->GetData()) + tilingData->GetDataSize() - sizeof(outputMask),
                 sizeof(outputMask));
-    EXPECT_EQ(outputMask, 7);
+    EXPECT_EQ(outputMask, 1);
     ASSERT_NE(tilingData, nullptr);
     EXPECT_EQ(to_string<int32_t>(tilingData->GetData(), tilingData->GetDataSize() - sizeof(int64_t)),
               "1 0 1 0 1 0 4 0 1 0 1 0 128 0 4 0 124 0 30 0 30 0 925353388 0 ");
@@ -1781,8 +1784,10 @@ TEST_F(BatchNormGradV3Tiling, batch_norm_grad_v3_infer_bab)
                       .NodeOutputTd(0, ge::DT_BF16, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
                       .NodeOutputTd(1, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(2, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"is_training", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                                  {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-05)}})
+                      .NodeAttrs(
+                          {{"is_training", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                           {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-05)},
+                           {"output_mask", Ops::NN::AnyValue::CreateFrom<std::vector<bool>>({true, false, false})}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1806,7 +1811,7 @@ TEST_F(BatchNormGradV3Tiling, batch_norm_grad_v3_infer_bab)
     std::memcpy(&outputMask,
                 static_cast<const uint8_t*>(tilingData->GetData()) + tilingData->GetDataSize() - sizeof(outputMask),
                 sizeof(outputMask));
-    EXPECT_EQ(outputMask, 7);
+    EXPECT_EQ(outputMask, 1);
     ASSERT_NE(tilingData, nullptr);
     EXPECT_EQ(to_string<int32_t>(tilingData->GetData(), tilingData->GetDataSize() - sizeof(int64_t)),
               "1 0 1 0 1 0 5 0 2 0 12 0 1 0 1 0 1 0 5 0 5 0 2 0 2 0 128 0 12 0 0 0 925353388 0 ");
@@ -3492,3 +3497,292 @@ static const auto _inst_BATCH_NORM_GRAD_V3 = []() {
     testing::UnitTest::GetInstance()->listeners().Append(new BATCH_NORM_GRAD_V3NoEz9999Check());
     return 0;
 }();
+
+// Result of one BatchNormGradV3 tiling run.
+struct InferGradTilingResult {
+    uint64_t tilingKey = 0;
+    uint32_t blockDim = 0;
+    size_t workspace = 0;
+    std::vector<uint8_t> tilingData;
+};
+
+// dtypes of the per-channel inputs of one BatchNormGradV3 node; x, dx, dweight and dbias follow dy and weight.
+struct InferGradDtypes {
+    ge::DataType dy = ge::DT_FLOAT;
+    ge::DataType weight = ge::DT_FLOAT;
+    ge::DataType runningMean = ge::DT_FLOAT;
+    ge::DataType runningVar = ge::DT_FLOAT;
+};
+
+// Builds a BatchNormGradV3 node with the given dtypes (FP32 by default, UB 240 KiB, 64 AIV cores) and records
+// what the op tiling selected. `training` selects is_training; the mask and epsilon are passed as node attributes.
+static void RunInferGradTilingCase(int64_t n, int64_t c, int64_t spatial, ge::Format format,
+                                   const std::vector<bool>& mask, bool training, float epsilon,
+                                   InferGradTilingResult& result, const InferGradDtypes& dtypes = {},
+                                   ge::graphStatus expectedStatus = ge::GRAPH_SUCCESS)
+{
+    constexpr uint32_t ubSize = TEST_UB_BYTES_240_KIB;
+    constexpr uint32_t coreNum = TEST_AIV_CORE_NUM_64;
+    gert::StorageShape dy_shape = {{n, c, 1, spatial}, {n, c, 1, spatial}};
+    gert::StorageShape x_shape = {{n, c, 1, spatial}, {n, c, 1, spatial}};
+    if (format == ge::FORMAT_NHWC) {
+        dy_shape = {{n, 1, spatial, c}, {n, 1, spatial, c}};
+        x_shape = dy_shape;
+    }
+    gert::StorageShape weight_shape = {{c}, {c}};
+    gert::StorageShape running_mean_shape = {{c}, {c}};
+    gert::StorageShape running_var_shape = {{c}, {c}};
+    gert::StorageShape save_mean_shape = {{c}, {c}};
+    gert::StorageShape save_rstd_shape = {{c}, {c}};
+    gert::StorageShape dx_shape = dy_shape;
+    gert::StorageShape dweight_shape = {{c}, {c}};
+    gert::StorageShape dbias_shape = {{c}, {c}};
+
+    std::string compile_info_string =
+        std::string(
+            R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1", "Intrinsic_fix_pipe_l0c2out": false,
+                "Intrinsic_data_move_l12ub": true, "Intrinsic_data_move_l0c2ub": true,
+                "Intrinsic_data_move_out2l1_nd2nz": false, "UB_SIZE": )") +
+        std::to_string(ubSize) +
+        R"(, "L2_SIZE": 33554432, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                "CORE_NUM": )" +
+        std::to_string(coreNum) + R"(, "socVersion": "Ascend950"}})";
+
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    map<string, string> soc_version;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics, soc_version);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::BatchNormGradV3CompileInfo compile_info;
+
+    std::string op_type("BatchNormGradV3");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+
+    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
+    ASSERT_NE(param, nullptr);
+    gert::TilingContextFaker faker;
+    faker.SetOpType(op_type)
+        .NodeIoNum(7, 3)
+        .IrInstanceNum({1, 1, 1, 1, 1, 1, 1})
+        .InputShapes({&dy_shape, &x_shape, &weight_shape, &running_mean_shape, &running_var_shape, &save_mean_shape,
+                      &save_rstd_shape})
+        .OutputShapes({&dx_shape, &dweight_shape, &dbias_shape})
+        .CompileInfo(&compile_info)
+        .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+        .NodeInputTd(0, dtypes.dy, format, format)
+        .NodeInputTd(1, dtypes.dy, format, format)
+        .NodeInputTd(2, dtypes.weight, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(3, dtypes.runningMean, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(4, dtypes.runningVar, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(6, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(0, dtypes.dy, format, format)
+        .NodeOutputTd(1, dtypes.weight, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(2, dtypes.weight, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeAttrs({{"is_training", Ops::NN::AnyValue::CreateFrom<bool>(training)},
+                    {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(epsilon)}})
+        .TilingData(param.get())
+        .Workspace(ws_size);
+    faker.NodeAttrs({{"output_mask", Ops::NN::AnyValue::CreateFrom<std::vector<bool>>(mask)}});
+    auto holder = faker.Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ASSERT_EQ(tiling_func(tiling_context), expectedStatus);
+    if (expectedStatus != ge::GRAPH_SUCCESS) {
+        return;
+    }
+    result.tilingKey = tiling_context->GetTilingKey();
+    result.blockDim = tiling_context->GetBlockDim();
+    result.workspace = tiling_context->GetWorkspaceSizes(1)[0];
+    const auto* raw = tiling_context->GetRawTilingData();
+    ASSERT_NE(raw, nullptr);
+    const auto* tilingBegin = static_cast<const uint8_t*>(raw->GetData());
+    result.tilingData.assign(tilingBegin, tilingBegin + raw->GetDataSize());
+}
+
+namespace {
+constexpr float INFER_GRAD_TEST_EPSILON = 1e-3f;
+constexpr uint64_t INFER_DX_ONLY_NDHW_KEY = 910000;
+constexpr uint64_t INFER_DX_ONLY_CHANNEL_LAST_KEY = 900000;
+constexpr uint64_t REDUCE_EMPTY_INFER_KEY = 60000000;
+
+int64_t MaskBits(const std::vector<bool>& mask)
+{
+    return int64_t{mask[0]} | (int64_t{mask[1]} << 1) | (int64_t{mask[2]} << 2);
+}
+
+// Every inference parameter-gradient tiling data is the training one followed by epsilon. The struct
+// keeps its 8-byte alignment, so the trailing fields are outputMask (8 bytes), epsilon (4 bytes) and
+// 4 bytes of padding.
+void ExpectInferGradMaskAndEpsilon(const InferGradTilingResult& result, int64_t mask, float epsilon)
+{
+    constexpr size_t tailBytes = sizeof(int64_t) + sizeof(int64_t);
+    ASSERT_GE(result.tilingData.size(), tailBytes);
+    const size_t maskOffset = result.tilingData.size() - tailBytes;
+    int64_t storedMask = 0;
+    float storedEpsilon = 0.0f;
+    std::memcpy(&storedMask, result.tilingData.data() + maskOffset, sizeof(storedMask));
+    std::memcpy(&storedEpsilon, result.tilingData.data() + maskOffset + sizeof(int64_t), sizeof(storedEpsilon));
+    EXPECT_EQ(storedMask, mask);
+    EXPECT_EQ(storedEpsilon, epsilon);
+}
+} // namespace
+
+// The inference parameter-gradient templates reuse the training tiling, so a shape selects the inference
+// counterpart of its training template and gets the same partition, workspace and tiling data.
+TEST_F(BatchNormGradV3Tiling, inference_parameter_gradients_follow_training_routing)
+{
+    // n, c, spatial, format, training key, inference key
+    const std::vector<std::tuple<int64_t, int64_t, int64_t, ge::Format, uint64_t, uint64_t>> cases = {
+        {1, 4097, 4099, ge::FORMAT_NCHW, 10000000, optiling::BNG_V3_INFER_GRAD_RAR_ALL_LOAD_KEY},
+        {64, 3, 4096, ge::FORMAT_NCHW, 1000, optiling::BNG_V3_INFER_GRAD_RAR_SPLIT_CORE_R1_KEY},
+        {40, 3, 4096, ge::FORMAT_NCHW, 31000000, optiling::BNG_V3_INFER_GRAD_RAR_RECOMPUTE_SPLIT_R1_KEY},
+        {1, 3, 1048589, ge::FORMAT_NCHW, 32000000, optiling::BNG_V3_INFER_GRAD_RAR_RECOMPUTE_SPLIT_R0_KEY},
+        {1, 3, 3, ge::FORMAT_NHWC, 20000000, optiling::BNG_V3_INFER_GRAD_RA_ALL_LOAD_KEY},
+        {1, 3, 1024, ge::FORMAT_NHWC, 21000000, optiling::BNG_V3_INFER_GRAD_RA_ALL_LOAD_PACKED_KEY},
+        {1, 4096, 512, ge::FORMAT_NHWC, 40000000, optiling::BNG_V3_INFER_GRAD_RA_RECOMPUTE_KEY},
+        {1, 64, 8192, ge::FORMAT_NHWC, 51000000, optiling::BNG_V3_INFER_GRAD_RA_SPLIT_R_FUSED_SINGLE_KEY},
+        {1, 128, 8192, ge::FORMAT_NHWC, 52000000, optiling::BNG_V3_INFER_GRAD_RA_SPLIT_R_FUSED_PAIR_KEY},
+        {1, 256, 8192, ge::FORMAT_NHWC, 50000000, optiling::BNG_V3_INFER_GRAD_RA_SPLIT_R_KEY},
+        {1, 3, 65536, ge::FORMAT_NHWC, 53000000, optiling::BNG_V3_INFER_GRAD_RA_SPLIT_R_PACKED_KEY},
+    };
+    const std::vector<std::vector<bool>> parameterGradientMasks = {
+        {false, true, false}, {false, false, true}, {false, true, true},
+        {true, true, false},  {true, false, true},  {true, true, true},
+    };
+    for (const auto& c : cases) {
+        for (const auto& mask : parameterGradientMasks) {
+            InferGradTilingResult training;
+            InferGradTilingResult infer;
+            RunInferGradTilingCase(std::get<0>(c), std::get<1>(c), std::get<2>(c), std::get<3>(c), mask, true,
+                                   INFER_GRAD_TEST_EPSILON, training);
+            RunInferGradTilingCase(std::get<0>(c), std::get<1>(c), std::get<2>(c), std::get<3>(c), mask, false,
+                                   INFER_GRAD_TEST_EPSILON, infer);
+            const std::string shape = "n=" + std::to_string(std::get<0>(c)) + " c=" + std::to_string(std::get<1>(c)) +
+                                      " spatial=" + std::to_string(std::get<2>(c)) +
+                                      " format=" + std::to_string(static_cast<int>(std::get<3>(c))) +
+                                      " mask=" + std::to_string(MaskBits(mask));
+            EXPECT_EQ(training.tilingKey, std::get<4>(c)) << shape;
+            EXPECT_EQ(infer.tilingKey, std::get<5>(c)) << shape;
+            EXPECT_LE(infer.blockDim, TEST_AIV_CORE_NUM_64) << shape;
+            if (training.tilingKey != std::get<4>(c) || infer.tilingKey != std::get<5>(c)) {
+                continue;
+            }
+            EXPECT_EQ(infer.blockDim, training.blockDim) << shape;
+            EXPECT_EQ(infer.workspace, training.workspace) << shape;
+            // Every inference tiling data is the training one followed by the epsilon field.
+            EXPECT_EQ(infer.tilingData.size(), training.tilingData.size() + sizeof(int64_t)) << shape;
+            ASSERT_GE(infer.tilingData.size(), training.tilingData.size() + sizeof(int64_t)) << shape;
+            const size_t outputMaskOffset = training.tilingData.size() - sizeof(int64_t);
+            EXPECT_EQ(std::memcmp(infer.tilingData.data(), training.tilingData.data(), outputMaskOffset), 0) << shape;
+            ExpectInferGradMaskAndEpsilon(infer, MaskBits(mask), INFER_GRAD_TEST_EPSILON);
+        }
+    }
+}
+
+// dx without parameter gradients stays on the inference dx-only templates, and an empty reduction only
+// has to zero the parameter gradients whatever the mask is.
+TEST_F(BatchNormGradV3Tiling, inference_parameter_gradients_leave_other_templates_in_place)
+{
+    for (const auto& mask : {std::vector<bool>{true, false, false}, std::vector<bool>{false, false, false}}) {
+        InferGradTilingResult result;
+        RunInferGradTilingCase(1, 17, 15, ge::FORMAT_NCHW, mask, false, INFER_GRAD_TEST_EPSILON, result);
+        EXPECT_EQ(result.tilingKey, INFER_DX_ONLY_NDHW_KEY);
+        RunInferGradTilingCase(1, 17, 30, ge::FORMAT_NHWC, mask, false, INFER_GRAD_TEST_EPSILON, result);
+        EXPECT_EQ(result.tilingKey, INFER_DX_ONLY_CHANNEL_LAST_KEY);
+    }
+    for (uint64_t bits = 0; bits < 8; ++bits) {
+        const std::vector<bool> mask{bool(bits & 1), bool(bits & 2), bool(bits & 4)};
+        for (ge::Format format : {ge::FORMAT_NCHW, ge::FORMAT_NHWC}) {
+            InferGradTilingResult result;
+            RunInferGradTilingCase(0, 17, 15, format, mask, false, INFER_GRAD_TEST_EPSILON, result);
+            EXPECT_EQ(result.tilingKey, REDUCE_EMPTY_INFER_KEY);
+            EXPECT_EQ(result.workspace, 0U);
+        }
+    }
+}
+
+// The inference parameter-gradient kernels are only compiled for the dtype combinations listed in
+// batch_norm_grad_v3_binary.json, and each of them reaches an inference parameter-gradient template.
+TEST_F(BatchNormGradV3Tiling, inference_parameter_gradients_accept_compiled_dtype_combinations)
+{
+    // dy, weight, running_mean and running_var
+    const std::vector<std::tuple<ge::DataType, ge::DataType, ge::DataType>> combinations = {
+        {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT},     {ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16},
+        {ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT}, {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT},
+        {ge::DT_BF16, ge::DT_BF16, ge::DT_BF16},        {ge::DT_BF16, ge::DT_BF16, ge::DT_FLOAT},
+        {ge::DT_BF16, ge::DT_FLOAT, ge::DT_FLOAT},
+    };
+    for (const auto& combination : combinations) {
+        InferGradDtypes dtypes;
+        dtypes.dy = std::get<0>(combination);
+        dtypes.weight = std::get<1>(combination);
+        dtypes.runningMean = std::get<2>(combination);
+        dtypes.runningVar = std::get<2>(combination);
+        for (ge::Format format : {ge::FORMAT_NCHW, ge::FORMAT_NHWC}) {
+            InferGradTilingResult result;
+            RunInferGradTilingCase(2, 64, 64, format, {true, true, true}, false, INFER_GRAD_TEST_EPSILON, result,
+                                   dtypes);
+            EXPECT_GE(result.tilingKey, optiling::BNG_V3_INFER_GRAD_KEY_OFFSET)
+                << "dy=" << static_cast<int>(dtypes.dy) << " weight=" << static_cast<int>(dtypes.weight)
+                << " running=" << static_cast<int>(dtypes.runningMean) << " format=" << static_cast<int>(format);
+        }
+    }
+}
+
+// Any other dtype combination has no compiled kernel, so the tiling rejects it instead of failing at runtime.
+TEST_F(BatchNormGradV3Tiling, inference_parameter_gradients_reject_uncompiled_dtype_combinations)
+{
+    // dy, weight, running_mean and running_var
+    auto make = [](ge::DataType dy, ge::DataType weight, ge::DataType runningMean, ge::DataType runningVar) {
+        InferGradDtypes dtypes;
+        dtypes.dy = dy;
+        dtypes.weight = weight;
+        dtypes.runningMean = runningMean;
+        dtypes.runningVar = runningVar;
+        return dtypes;
+    };
+    const std::vector<InferGradDtypes> combinations = {
+        make(ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT),
+        make(ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_FLOAT16),
+        make(ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_FLOAT),
+        make(ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_INT32),
+    };
+    for (const auto& dtypes : combinations) {
+        for (ge::Format format : {ge::FORMAT_NCHW, ge::FORMAT_NHWC}) {
+            InferGradTilingResult result;
+            RunInferGradTilingCase(2, 64, 64, format, {true, true, true}, false, INFER_GRAD_TEST_EPSILON, result,
+                                   dtypes, ge::GRAPH_FAILED);
+        }
+    }
+}

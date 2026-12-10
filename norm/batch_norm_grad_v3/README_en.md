@@ -46,10 +46,10 @@ The following parameters apply to the GE graph operator. C is the channel count.
 - <term>Ascend 950PR&950DT products</term>:
   - The direct GE operator uses 4D NCHW/NHWC or 5D NCDHW/NDHWC. Training takes the saved reciprocal standard deviation as save_rstd.
   - Training supports inputs with an empty non-channel axis. When C > 0 and the reduction has zero elements, dx is empty, and enabled dweight and dbias outputs retain shape `[C]` and are set to zero. Disabled outputs are not written.
-  - In inference, the GE kernel computes dx. The standard ACLNN interface also computes gradWeight and gradBias in inference according to outputMask.
-  - Shape inference derives dweight and dbias from the shape of weight. For empty-input inference, dx retains the shape of dy, and dweight and dbias are inferred as `[0]`.
+  - In inference, the GE kernel computes dx, dweight and dbias according to output_mask. The standard ACLNN interface reuses this kernel for the requested gradients.
+  - Shape inference derives dweight and dbias from the shape of weight. When the reduction has zero elements, dx retains the shape of dy; enabled dweight and dbias retain shape `[C]` and are filled with zero.
   - In a GE graph definition, `-1` denotes an unknown dimension, and `[-2]` denotes unknown rank. At execution, provide a concrete shape that meets the layout constraints. For unknown rank, specify a format compatible with the actual 4D or 5D shape.
-- <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: The direct GE operator uses 4D NCHW or 5D NCDHW. Pass the saved variance as save_rstd. The inference kernel computes all three gradients. Use the default output_mask.
+- <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: The direct GE operator uses 4D NCHW or 5D NCDHW. Pass the saved variance as save_rstd. The inference kernel computes all three gradients. Use the default output_mask. When the reduction has zero elements in inference, dweight and dbias are inferred as `[0]`.
 
 ## Invocation Description
 

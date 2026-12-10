@@ -8,10 +8,16 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <gtest/gtest.h>
+#include <cstdint>
 #include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
 #include "infershape_test_util.h"
 #include "../../../op_graph/batch_norm_grad_v3_proto.h"
 #include "log/log.h"
+#include "op_common/op_host/util/op_const_def.h"
+#include "platform/platform_info.h"
 #include "ut_op_common.h"
 #include "ut_op_util.h"
 
@@ -50,21 +56,66 @@ const std::vector<std::pair<ge::Format, std::vector<int64_t>>> emptyTestLayouts 
                                                                                    {ge::FORMAT_NHWC, {2, 4, 4, 3}},
                                                                                    {ge::FORMAT_NCDHW, {2, 3, 2, 4, 4}},
                                                                                    {ge::FORMAT_NDHWC, {2, 2, 4, 4, 3}}};
+
+void SetPlatform(const std::string& socVersion, int32_t npuArch)
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optionalInfo;
+    platformInfo.str_info.short_soc_version = socVersion;
+    platformInfo.soc_info.arch_type = npuArch;
+    optionalInfo.soc_version = socVersion;
+    fe::PlatformInfoManager::Instance().platform_info_map_[socVersion] = platformInfo;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+}
+
+size_t ChannelAxisOf(const std::pair<ge::Format, std::vector<int64_t>>& layout)
+{
+    return layout.first == ge::FORMAT_NHWC || layout.first == ge::FORMAT_NDHWC ? layout.second.size() - 1 : 1;
+}
+
+const std::vector<std::pair<std::string, int32_t>> socsWithEmptyReductionSupport = {
+    {"Ascend950", static_cast<int32_t>(Ops::Base::DAV_3510)},
+    {"Ascend350", static_cast<int32_t>(Ops::Base::DAV_3510)},
+    {"Ascend960DT", static_cast<int32_t>(Ops::Base::DAV_9201)},
+    {"Ascend960PR", static_cast<int32_t>(Ops::Base::DAV_9202)}};
+
+const std::vector<std::pair<std::string, int32_t>> otherSocs = {
+    {"Ascend910B", static_cast<int32_t>(Ops::Base::DAV_2201)},
+    {"Ascend910_93", static_cast<int32_t>(Ops::Base::DAV_2201)}};
 } // namespace
 
-TEST_F(BatchNormGradV3Test, EmptyInferenceMakesAllOutputsEmpty)
+TEST_F(BatchNormGradV3Test, EmptyInferencePreservesParameterGradients)
 {
-    for (const auto& layout : emptyTestLayouts) {
-        const size_t channelAxis = layout.first == ge::FORMAT_NHWC || layout.first == ge::FORMAT_NDHWC ?
-                                       layout.second.size() - 1 :
-                                       1;
-        for (size_t axis = 0; axis < layout.second.size(); ++axis) {
-            auto shape = layout.second;
-            shape[axis] = 0;
-            for (auto dtype : {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16}) {
-                SCOPED_TRACE(testing::Message()
-                             << "format=" << layout.first << " empty_axis=" << axis << " dtype=" << dtype);
-                CheckEmptyOutputShape(shape, shape[channelAxis], layout.first, 0, {0}, dtype);
+    for (const auto& soc : socsWithEmptyReductionSupport) {
+        SetPlatform(soc.first, soc.second);
+        SCOPED_TRACE(testing::Message() << "soc=" << soc.first);
+        for (const auto& layout : emptyTestLayouts) {
+            const size_t channelAxis = ChannelAxisOf(layout);
+            for (size_t axis = 0; axis < layout.second.size(); ++axis) {
+                auto shape = layout.second;
+                shape[axis] = 0;
+                for (auto dtype : {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16}) {
+                    SCOPED_TRACE(testing::Message()
+                                 << "format=" << layout.first << " empty_axis=" << axis << " dtype=" << dtype);
+                    CheckEmptyOutputShape(shape, shape[channelAxis], layout.first, 0, {shape[channelAxis]}, dtype);
+                }
+            }
+        }
+    }
+}
+
+TEST_F(BatchNormGradV3Test, EmptyInferenceOnOtherSocsMakesParameterGradientsEmpty)
+{
+    for (const auto& soc : otherSocs) {
+        SetPlatform(soc.first, soc.second);
+        SCOPED_TRACE(testing::Message() << "soc=" << soc.first);
+        for (const auto& layout : emptyTestLayouts) {
+            const size_t channelAxis = ChannelAxisOf(layout);
+            for (size_t axis = 0; axis < layout.second.size(); ++axis) {
+                auto shape = layout.second;
+                shape[axis] = 0;
+                SCOPED_TRACE(testing::Message() << "format=" << layout.first << " empty_axis=" << axis);
+                CheckEmptyOutputShape(shape, shape[channelAxis], layout.first, 0, {0});
             }
         }
     }
@@ -99,16 +150,18 @@ TEST_F(BatchNormGradV3Test, NonemptyInferencePreservesParameterShapes)
 
 TEST_F(BatchNormGradV3Test, UnknownDimensionsDoNotImplyEmptyOutputs)
 {
+    SetPlatform("Ascend950", static_cast<int32_t>(Ops::Base::DAV_3510));
     CheckEmptyOutputShape({-1, 3, 4, 4}, 3, ge::FORMAT_NCHW, 0, {3});
     CheckEmptyOutputShape({-1, -1, -1, -1}, -1, ge::FORMAT_NCHW, 0, {-1});
     CheckEmptyOutputShape({-2}, 3, ge::FORMAT_NCHW, 0, {3});
-    CheckEmptyOutputShape({-1, 3, 0, 4}, 3, ge::FORMAT_NCHW, 0, {0});
+    CheckEmptyOutputShape({-1, 3, 0, 4}, 3, ge::FORMAT_NCHW, 0, {3});
     CheckEmptyOutputShape({-1, 3, 0, 4}, 3, ge::FORMAT_NCHW, 1, {3});
 }
 
 TEST_F(BatchNormGradV3Test, EmptyShapeDoesNotRequireDimensionMultiplication)
 {
-    CheckEmptyOutputShape({0, 3, int64_t{1} << 62, 4}, 3, ge::FORMAT_NCHW, 0, {0});
+    SetPlatform("Ascend950", static_cast<int32_t>(Ops::Base::DAV_3510));
+    CheckEmptyOutputShape({0, 3, int64_t{1} << 62, 4}, 3, ge::FORMAT_NCHW, 0, {3});
     CheckEmptyOutputShape({0, 3, int64_t{1} << 62, 4}, 3, ge::FORMAT_NCHW, 1, {3});
 }
 
