@@ -8,25 +8,28 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
+# Host sources: ascend910b/ascend910_93 tiling at op_host/ root, Ascend 950 tiling under op_host/op_tiling/arch35/
+# (auto-collected recursively by the build system). DEPENDENCIES stays last.
 add_all_modules_sources(
     ACLNNTYPE aclnn_exclude
     DEPENDENCIES mat_mul_v3
 )
 
-# [COMPUTE_UNITS ascendxx] soc版本，支持配置多个unit，缺省为配置所有的soc
-# [SIMPLIFIED_KEY 0/None] 缺省为0，设置为None则不携带该参数
-# 注: 仅 950 声明; 910b/910_93 二进制沿用默认 key mode, 与仓内既有二进制形态一致
+# Kernel sources: ascend910b/ascend910_93 use default root sources; Ascend 950 uses the isolated arch35/ source.
 add_kernel_sources(
+    COMPUTE_UNITS ascend910b ascend910_93
+)
+
+add_kernel_sources(
+    KERNEL_SRC arch35/fused_linear_cross_entropy_loss_grad.cpp
     COMPUTE_UNITS ascend950
     SIMPLIFIED_KEY 1
 )
 
-# param1：soc版本，多个以分号分隔，例如："ascend950pr_9599;AscendB1"
-# param2：自定义编译选项，一般填写测试的一种典型数据类型组合，不需要则传入空字符串，例如："-DDTYPE_X=float"，多个使用空格分隔，例如："-DDTYPE_X=float -DDTYPE_Y=float"
-# param3：该算子依赖的所有tiling源码文件
+# ascend910b/ascend910_93 kernel CPU-sim UT (standard path).
 if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
     AddOpTestCase(
-        "ascend910B1;ascend950pr_9599"
+        "ascend910B1"
         ""
     )
 endif()
