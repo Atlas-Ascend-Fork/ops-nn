@@ -360,3 +360,47 @@ TEST_F(CTCLossV2GradTiling, test_rt2_input_shape_null_log_alpha)
     CtcGradTilingNullShapeCases cases;
     EXPECT_EQ(cases.LogAlphaNull(), ge::GRAPH_FAILED);
 }
+
+// 以下 3 个用例看护 CheckShapeInfo 中 N / T / C 三处一致性校验的失败分支。
+// 入参复用 CtcGradTilingNullShapeCases 的默认形状与 attrs，每个用例只替换一个 shape，
+// 各输入/输出的维度数均保持合法，8 个 Init* 全部通过，失败点唯一落在目标校验。
+
+// N 校验失败：仅把 input_lengths 改为 {2}（inputLengthsN=2 != batchSize=1），grad_out 保持默认 {1}。
+// input_lengths 仍为 1 维，InitInputLengths 通过；产品代码用下标 0（INPUT_LENGTHS_N_DIM_INDEX）读取其 N，是合法维度。
+TEST_F(CTCLossV2GradTiling, test_rt2_check_shape_info_batch_size_mismatch_failed)
+{
+    CtcGradTilingNullShapeCases cases;
+    gert::StorageShape badInputLengthsShape = {{2}, {2}};
+    EXPECT_EQ(RunCtcGradTilingWithShapes(
+                  7, 1,
+                  {&cases.gradOutShape, &cases.logProbsShape, &cases.targetsShape, &badInputLengthsShape,
+                   &cases.targetLengthsShape, &cases.lossShape, &cases.logAlphaShape},
+                  {&cases.gradShape}, cases.attrs),
+              ge::GRAPH_FAILED);
+}
+
+// T 校验失败：仅把输出 grad 改为 {16,1,1024}（gradT=16 != maxInputLength=32）；gradN=1 使 N 校验通过
+TEST_F(CTCLossV2GradTiling, test_rt2_check_shape_info_time_length_mismatch_failed)
+{
+    CtcGradTilingNullShapeCases cases;
+    gert::StorageShape badGradShape = {{16, 1, 1024}, {16, 1, 1024}};
+    EXPECT_EQ(RunCtcGradTilingWithShapes(
+                  7, 1,
+                  {&cases.gradOutShape, &cases.logProbsShape, &cases.targetsShape, &cases.inputLengthsShape,
+                   &cases.targetLengthsShape, &cases.lossShape, &cases.logAlphaShape},
+                  {&badGradShape}, cases.attrs),
+              ge::GRAPH_FAILED);
+}
+
+// C 校验失败：仅把输出 grad 改为 {32,1,512}（gradC=512 != symbolSet=1024）；gradN=1、gradT=32 使 N/T 校验通过
+TEST_F(CTCLossV2GradTiling, test_rt2_check_shape_info_symbol_set_mismatch_failed)
+{
+    CtcGradTilingNullShapeCases cases;
+    gert::StorageShape badGradShape = {{32, 1, 512}, {32, 1, 512}};
+    EXPECT_EQ(RunCtcGradTilingWithShapes(
+                  7, 1,
+                  {&cases.gradOutShape, &cases.logProbsShape, &cases.targetsShape, &cases.inputLengthsShape,
+                   &cases.targetLengthsShape, &cases.lossShape, &cases.logAlphaShape},
+                  {&badGradShape}, cases.attrs),
+              ge::GRAPH_FAILED);
+}
