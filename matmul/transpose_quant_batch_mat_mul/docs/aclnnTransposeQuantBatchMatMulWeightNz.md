@@ -129,7 +129,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMulWeightNz(
           <ul>
             <li>MX量化场景：shape要求为(M, B, K/64, 2)。</li>
             <li>INT8 W8A8 K-C：shape为[M, B]，数据类型为FLOAT32。</li>
-            <li>HIFP8量化场景：可选输入，若传入则shape要求为(1,)。</li>
+            <li>HIFP8量化场景：可选输入，仅作占位、取值不参与计算，若传入则shape要求为(1,)。</li>
           </ul>
         </td>
         <td>FLOAT8_E8M0、UINT64、FLOAT32</td>
@@ -174,7 +174,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMulWeightNz(
         <td>输入</td>
         <td>用于输入M、N、K方向上的量化分组大小。</td>
         <td>
-        由3个方向的groupSizeM、groupSizeN、groupSizeK三个值拼接组成，每个值占16位，共占用int64_t类型groupSize的低48位（groupSize中的高16位的数值无效）。仅MX量化场景生效，HIFP8量化场景需传0。
+        由3个方向的groupSizeM、groupSizeN、groupSizeK三个值拼接组成，每个值占16位，共占用int64_t类型groupSize的低48位（groupSize中的高16位的数值无效）。仅MX量化场景生效，HIFP8量化场景需传0；HIFP8量化场景传入非0值时不报错，该取值不生效（被忽略）。
         </td>
         <td>INT64</td>
         <td>-</td>
@@ -362,7 +362,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMulWeightNz(
 - <term>Ascend 950PR&950DT系列产品</term>：
   - x1只支持3维，x2只支持昇腾私有格式，调用此接口之前，必须完成x2从ND到昇腾私有格式的转换。
   - MX量化场景：K仅支持64的倍数。groupSize的groupSizeM和groupSizeN仅支持0或1，groupSizeK仅支持32。
-  - HIFP8量化场景：x1、x2为HIFLOAT8，x1Scale可选（为空或(1,)），x2Scale为UINT64类型且shape为(N,)，groupSize传0，K、N为正数即可，无对齐要求；dtype为34时输出HIFLOAT8（T-C场景），需用户自行按HIFLOAT8解析。
+  - HIFP8量化场景：x1、x2为HIFLOAT8，x1Scale可选（为空或(1,)，仅作占位、取值不参与计算），x2Scale为UINT64类型且shape为(N,)，groupSize传0（传非0值不报错、不生效），K、N为正数即可，无对齐要求；dtype为34时输出HIFLOAT8（T-C场景），需用户自行按HIFLOAT8解析。
   - groupSize相关约束：
     - 仅在MX量化场景中生效。
     - 传入的groupSize内部会按如下公式分解得到groupSizeM、groupSizeN、groupSizeK，当其中有1个或多个为0，会根据x1/x2/x1Scale/x2Scale输入shape重新设置groupSizeM、groupSizeN、groupSizeK用于计算。原理：假设groupSizeM=0，表示M方向量化分组值由接口推断，推断公式为groupSizeM = M / scaleM（需保证M能被scaleM整除），其中M与x1 shape中的M一致，scaleM与x1Scale shape中的M一致。

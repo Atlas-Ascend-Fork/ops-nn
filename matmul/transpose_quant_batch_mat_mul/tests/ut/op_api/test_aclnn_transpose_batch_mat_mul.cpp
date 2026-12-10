@@ -477,3 +477,24 @@ TEST_F(l2_transpose_quant_batch_mat_mul_test, unsupported_soc)
     uint64_t ws = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_ERR_PARAM_INVALID);
 }
+
+// WeightNz HIFP8 反例：x1Scale 形状 (64,) 而非合法的 (1,) 或 nullptr，
+// 验证返回码 ACLNN_ERR_PARAM_INVALID，同时覆盖 WeightNz 入口
+// 的 OP_NAME（thread_local）指向 aclnnTransposeQuantBatchMatMulWeightNzGetWorkspaceSize。
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_weightnz_hifp8_x1scale_invalid_shape)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({32, 16, 256}, ACL_HIFLOAT8, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({16, 256, 64}, ACL_HIFLOAT8, ACL_FORMAT_ND);
+    TensorDesc x1Scale_desc = TensorDesc({64}, ACL_UINT64, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({64}, ACL_UINT64, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({32, 16, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto p1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto p2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto py = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMulWeightNz,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 1, 0, p1, p2, py, 1),
+                        OUTPUT(out_desc));
+    uint64_t ws = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_ERR_PARAM_INVALID);
+}

@@ -76,7 +76,9 @@ static constexpr uint64_t K_ALIGNMENT64 = 64UL;
 static const int64_t SUPPORTED_GROUP_SIZE = 32;
 static const int64_t NUM_TWO = 2;
 static const int64_t NUM_THREE = 3;
-static const char* const OP_NAME = "aclnnTransposeQuantBatchMatMulGetWorkspaceSize";
+static const char* const OP_NAME_ND = "aclnnTransposeQuantBatchMatMulGetWorkspaceSize";
+static const char* const OP_NAME_WEIGHTNZ = "aclnnTransposeQuantBatchMatMulWeightNzGetWorkspaceSize";
+static thread_local const char* OP_NAME = OP_NAME_ND;
 
 static inline bool IsMicroScaling(const aclTensor* x1Scale, const aclTensor* x2Scale)
 {
@@ -723,6 +725,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMulGetWorkspaceSize(
     L2_DFX_PHASE_1(aclnnTransposeQuantBatchMatMul,
                    DFX_IN(x1, x2, bias, x1Scale, x2Scale, dtype, groupSize, permX1, permX2, permY, batchSplitFactor),
                    DFX_OUT(out));
+    OP_NAME = OP_NAME_ND;
 
     // Create the op executor.
     auto uniqueExecutor = CREATE_EXECUTOR();
@@ -778,6 +781,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMulWeightNzGetWorkspaceSize(
     L2_DFX_PHASE_1(aclnnTransposeQuantBatchMatMulWeightNz,
                    DFX_IN(x1, x2, bias, x1Scale, x2Scale, dtype, groupSize, permX1, permX2, permY, batchSplitFactor),
                    DFX_OUT(out));
+    OP_NAME = OP_NAME_WEIGHTNZ;
 
     // Create the op executor.
     auto uniqueExecutor = CREATE_EXECUTOR();
