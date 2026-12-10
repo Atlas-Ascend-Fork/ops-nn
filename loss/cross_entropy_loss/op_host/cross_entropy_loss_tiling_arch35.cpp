@@ -17,6 +17,7 @@
 #include <cmath>
 #include <bitset>
 #include "register/tilingdata_base.h"
+#include "error_util.h"
 #include "register/op_def_registry.h"
 #include "tiling/tiling_api.h"
 #include "cross_entropy_loss_tiling.h"
@@ -526,7 +527,9 @@ ge::graphStatus CrossEntropyLossRegbaseTiling::Init()
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo());
     coreNum = ascendcPlatform.GetCoreNumAiv();
     blockSize = Ops::Base::GetUbBlockSize(context_);
-    OP_CHECK_IF((blockSize <= 0), OP_LOGE(context_, "block size is invalid, blockSize is %ld, expected > 0", blockSize),
+    OP_CHECK_IF((blockSize <= 0),
+                ReportTilingExecutionFailure(context_->GetNodeName(), "block size is invalid, blockSize is " +
+                                                                          std::to_string(blockSize) + ", expected > 0"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(coreNum <= 0, OP_LOGE(context_, "coreNum must be greater than zero, but is %ld", coreNum),
                 return ge::GRAPH_FAILED);
@@ -575,7 +578,7 @@ ge::graphStatus Tiling4CrossEntropyLossRegbase(gert::TilingContext* context)
 
     CrossEntropyLossRegbaseTiling tilingImpl = CrossEntropyLossRegbaseTiling(context);
     if (tilingImpl.Init() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context, "Tiling4CrossEntropyLossForAscendC init failed.");
+        OP_LOGE_WITHOUT_REPORT(context, "Tiling4CrossEntropyLossForAscendC init failed.");
         return ge::GRAPH_FAILED;
     }
 

@@ -163,7 +163,7 @@ static bool CheckShape(const aclTensor* gradOutput, const aclTensor* self, const
 static bool CheckReduction(int64_t reduction)
 {
     if (reduction > static_cast<int64_t>(Reduction::Sum) || reduction < static_cast<int64_t>(Reduction::None)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Reduction should be between 0 and 2, but current is %ld", reduction);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Reduction must be none, mean or sum, but current is %ld.", reduction);
         return false;
     }
     return true;

@@ -43,18 +43,21 @@ ge::graphStatus SigmoidCrossEntropyWithLogitsTiling::CalcInputDtype()
     this->inputDtype_ = inputDesc->GetDataType();
     OP_CHECK_IF(
         this->inputDtype_ != ge::DT_FLOAT16 && this->inputDtype_ != ge::DT_BF16 && this->inputDtype_ != ge::DT_FLOAT,
-        OP_LOGE(tilingContext_->GetNodeName(),
-                "input predict dtype[%s] is not supported, supported dtypes are float16, bfloat16 and float32",
-                ge::TypeUtils::DataTypeToSerialString(this->inputDtype_).c_str()),
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(tilingContext_->GetNodeName(), "predict",
+                                              ge::TypeUtils::DataTypeToSerialString(this->inputDtype_).c_str(),
+                                              "supported dtypes are float16, bfloat16 and float32"),
         return ge::GRAPH_FAILED);
 
     auto targetDesc = tilingContext_->GetInputDesc(1);
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, targetDesc);
     auto targetDtype = targetDesc->GetDataType();
     OP_CHECK_IF(targetDtype != this->inputDtype_,
-                OP_LOGE(tilingContext_->GetNodeName(), "input target dtype[%s] not same as predict[%s]",
-                        ge::TypeUtils::DataTypeToSerialString(targetDtype).c_str(),
-                        ge::TypeUtils::DataTypeToSerialString(this->inputDtype_).c_str()),
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                    tilingContext_->GetNodeName(), "target and predict",
+                    (std::string("target dtype ") + ge::TypeUtils::DataTypeToSerialString(targetDtype).c_str() +
+                     ", predict dtype " + ge::TypeUtils::DataTypeToSerialString(this->inputDtype_).c_str())
+                        .c_str(),
+                    "target and predict must have the same dtype"),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
@@ -66,11 +69,15 @@ ge::graphStatus SigmoidCrossEntropyWithLogitsTiling::CalcOutputDtype()
     auto outputDesc = tilingContext_->GetOutputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, outputDesc);
     this->outputDtype_ = outputDesc->GetDataType();
-    OP_CHECK_IF(this->outputDtype_ != this->inputDtype_,
-                OP_LOGE(tilingContext_->GetNodeName(), "output loss dtype[%s] not same as input predict[%s]",
-                        ge::TypeUtils::DataTypeToSerialString(this->outputDtype_).c_str(),
-                        ge::TypeUtils::DataTypeToSerialString(this->inputDtype_).c_str()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        this->outputDtype_ != this->inputDtype_,
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+            tilingContext_->GetNodeName(), "output loss and predict",
+            (std::string("output loss dtype ") + ge::TypeUtils::DataTypeToSerialString(this->outputDtype_).c_str() +
+             ", predict dtype " + ge::TypeUtils::DataTypeToSerialString(this->inputDtype_).c_str())
+                .c_str(),
+            "output loss and predict must have the same dtype"),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -106,17 +113,19 @@ ge::graphStatus SigmoidCrossEntropyWithLogitsTiling::CheckShape()
     auto outputShape = tilingContext_->GetOutputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, outputShape);
     const gert::Shape& outputStorageShape = EnsureNotScalar(outputShape->GetStorageShape());
-    OP_CHECK_IF(
-        outputStorageShape != inputStorageShape,
-        OP_LOGE(tilingContext_->GetNodeName(),
-                "the shape of output loss is different from that of input predict, loss shape is %s, predict shape is "
-                "%s.",
-                Ops::Base::ToString(outputStorageShape).c_str(), Ops::Base::ToString(inputStorageShape).c_str()),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(outputStorageShape != inputStorageShape,
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(tilingContext_->GetNodeName(), "output loss and predict",
+                                                       ("output loss shape " + Ops::Base::ToString(outputStorageShape) +
+                                                        ", predict shape " + Ops::Base::ToString(inputStorageShape))
+                                                           .c_str(),
+                                                       "output loss and predict must have the same shape"),
+                return ge::GRAPH_FAILED);
 
     auto inputShapeSize = inputStorageShape.GetShapeSize();
     OP_CHECK_IF(inputShapeSize == 0,
-                OP_LOGE(tilingContext_->GetNodeName(), "empty tensor is not supported, input predict shape size is 0."),
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    tilingContext_->GetNodeName(), "predict", std::to_string(inputShapeSize).c_str(),
+                    "empty tensors are not supported, the shape size of predict must be greater than 0"),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
@@ -145,9 +154,9 @@ ge::graphStatus SigmoidCrossEntropyWithLogitsTiling::DoElewiseTiling()
                   .DoTiling<SigmoidCrossEntropyWithLogitsOp::SigmoidCrossEntropyWithLogitsDagNoCast<float>::OpDag>(
                       *tiling);
     } else {
-        OP_LOGE(tilingContext_->GetNodeName(),
-                "input dtype[%s] is not supported, supported dtypes are float16, bfloat16 and float32",
-                ge::TypeUtils::DataTypeToSerialString(this->inputDtype_).c_str());
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(tilingContext_->GetNodeName(), "predict",
+                                              ge::TypeUtils::DataTypeToSerialString(this->inputDtype_).c_str(),
+                                              "supported dtypes are float16, bfloat16 and float32");
         return ge::GRAPH_FAILED;
     }
 
@@ -175,12 +184,14 @@ ge::graphStatus SigmoidCrossEntropyWithLogitsTiling::RunTiling()
         return ge::GRAPH_FAILED;
     }
 
-    OP_CHECK_IF(CalcInputDtype() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext_->GetNodeName(), "CalcInputDtype failed."),
+    OP_CHECK_IF(CalcInputDtype() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(), "CalcInputDtype failed."),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(CalcOutputDtype() != ge::GRAPH_SUCCESS,
-                OP_LOGE(tilingContext_->GetNodeName(), "CalcOutputDtype failed."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckShape() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext_->GetNodeName(), "CheckShape failed."),
+                OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(), "CalcOutputDtype failed."),
                 return ge::GRAPH_FAILED);
+    OP_CHECK_IF(CheckShape() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(), "CheckShape failed."), return ge::GRAPH_FAILED);
 
     return DoElewiseTiling();
 }

@@ -91,7 +91,8 @@ static bool CheckShape(const aclTensor* features, const aclTensor* labels, const
     int64_t backpropDimNum = backprop->GetViewShape().GetDimNum();
     if (dimNum != dim_2 || dimNum_2 != dim_2 || lossDimNum != 1 || backpropDimNum != dim_2) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Expected features, labels and backprop to be 2D and loss to be 1D, but got %ld, %ld, %ld and %ld.",
+                "Expected features, labels and backprop to be 2D and loss to be 1D, but got features=%ld, "
+                "labels=%ld, loss=%ld and backprop=%ld.",
                 dimNum, dimNum_2, lossDimNum, backpropDimNum);
         return false;
     }

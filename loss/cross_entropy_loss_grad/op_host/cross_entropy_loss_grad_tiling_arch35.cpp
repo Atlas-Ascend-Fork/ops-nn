@@ -160,18 +160,31 @@ ge::graphStatus CrossEntropyLossGradRegbaseTiling::GetPlatform()
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, totalUbSize);
     totalCoreNum = static_cast<int64_t>(ascendcPlatform.GetCoreNumAiv());
-    OP_CHECK_IF((totalCoreNum <= 0), OP_LOGE(tilingContext, "Failed to get core num."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((totalCoreNum <= 0),
+                ReportTilingExecutionFailure(tilingContext->GetNodeName(),
+                                             "Failed to get core num, totalCoreNum is " + std::to_string(totalCoreNum)),
+                return ge::GRAPH_FAILED);
     vectorLength = static_cast<uint64_t>(Ops::Base::GetVRegSize(tilingContext));
-    OP_CHECK_IF((vectorLength <= FP32_INT32_DTYPE_SIZE), OP_LOGE(tilingContext, "vector length is invalid."),
+    OP_CHECK_IF((vectorLength <= FP32_INT32_DTYPE_SIZE),
+                ReportTilingExecutionFailure(tilingContext->GetNodeName(),
+                                             "vector length is invalid, current is " + std::to_string(vectorLength) +
+                                                 ", expected greater than " + std::to_string(FP32_INT32_DTYPE_SIZE)),
                 return ge::GRAPH_FAILED);
 
     int64_t blockSizeTemp = Ops::Base::GetUbBlockSize(tilingContext);
-    OP_CHECK_IF((blockSizeTemp <= 0), OP_LOGE(tilingContext, "block size is invalid."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((blockSizeTemp <= 0),
+                ReportTilingExecutionFailure(
+                    tilingContext->GetNodeName(),
+                    "block size is invalid, current is " + std::to_string(blockSizeTemp) + ", expected greater than 0"),
+                return ge::GRAPH_FAILED);
     blockSize = static_cast<uint64_t>(blockSizeTemp);
 
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, totalUbSize);
     OP_LOGD(tilingContext, "Get total ub size:%lu", totalUbSize);
-    OP_CHECK_IF((totalUbSize <= 0), OP_LOGE(tilingContext, "Failed to get ub size."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((totalUbSize <= 0),
+                ReportTilingExecutionFailure(tilingContext->GetNodeName(),
+                                             "Failed to get ub size, totalUbSize is " + std::to_string(totalUbSize)),
+                return ge::GRAPH_FAILED);
 
     if (ceLossGradRegbaseTiling == nullptr) {
         ceLossGradRegbaseTiling = tilingContext->GetTilingData<CrossEntropyLossGradRegbaseTilingData>();
@@ -462,9 +475,9 @@ ge::graphStatus CrossEntropyLossGradRegbaseTiling::DoEmptyTensorTiling()
 {
     uint64_t schEmpty = CROSS_ENTROPY_LOSS_GRAD_MODE_2;
     uint64_t zero = 0;
-    OP_LOGI(tilingContext, "schId is %ld", schEmpty);
+    OP_LOGI(tilingContext, "schId is %lu", schEmpty);
     const uint64_t tilingKey = GET_TPL_TILING_KEY(schEmpty, zero, zero, zero, zero);
-    OP_LOGI(tilingContext, "tilingKey is %ld", tilingKey);
+    OP_LOGI(tilingContext, "tilingKey is %lu", tilingKey);
     tilingContext->SetTilingKey(tilingKey);
 
     size_t* workSpaces = tilingContext->GetWorkspaceSizes(1);
@@ -532,7 +545,7 @@ ge::graphStatus CrossEntropyLossGradRegbaseTiling::RunTiling()
     }
     OP_LOGD(tilingContext, "CrossEntropyLossGradRegbaseTiling RunTiling enter.");
 
-    OP_CHECK_IF(GetPlatform() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext, "GetPlatform failed."),
+    OP_CHECK_IF(GetPlatform() != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(tilingContext, "GetPlatform failed."),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(GetTilingAttr() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext, "GetTilingAttr failed."),
                 return ge::GRAPH_FAILED);
@@ -546,7 +559,8 @@ ge::graphStatus CrossEntropyLossGradRegbaseTiling::RunTiling()
     const gert::Shape& inputStorageShape = inputShape->GetStorageShape();
     if (inputStorageShape.GetShapeSize() == 0) {
         OP_LOGD(tilingContext, "input has empty tensor");
-        OP_CHECK_IF(DoEmptyTensorTiling() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext, "DoEmptyTensorTiling failed."),
+        OP_CHECK_IF(DoEmptyTensorTiling() != ge::GRAPH_SUCCESS,
+                    ReportTilingExecutionFailure(tilingContext->GetNodeName(), "DoEmptyTensorTiling failed."),
                     return ge::GRAPH_FAILED);
         return ge::GRAPH_SUCCESS;
     }
