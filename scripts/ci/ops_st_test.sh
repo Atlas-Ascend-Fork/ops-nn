@@ -243,6 +243,9 @@ usage() {
     echo "    e2e mode        All op categories: tables named '*_graph.csv' run with -c; '*_dyngraph.csv' run with -d."
     echo "                    Graph legs use the ttk default process count (1-4) unless E2E_GRAPH_PC is set;"
     echo "                    other e2e tables keep --pc=16."
+    echo "    geir mode       Tables named '*_dyngraph.csv' run with -c=false -d so the"
+    echo "                    dyn_input_shapes column takes effect; other tables stay on"
+    echo "                    the geir default (static compilation)."
     echo "Examples:"
     echo "    bash ops_st_test.sh"
     echo "    bash ops_st_test.sh pr_filelist.txt"
@@ -448,6 +451,19 @@ classify_e2e_item() {
     esac
 }
 
+# Classify a geir table by suffix: '*_dyngraph.csv' runs the dynamic leg
+# (-c=false -d) so the dyn_input_shapes column takes effect. Everything else
+# stays on the geir default (static compilation), which also covers pre-existing
+# geir tables unchanged.
+classify_geir_item() {
+    local csv_file="$1"
+
+    case "$(basename "${csv_file}" .csv)" in
+        *_dyngraph) echo "geir_d" ;;
+        *)          echo "geir" ;;
+    esac
+}
+
 # Find test case CSV files for an op, including arch-specific cases
 find_test_cases() {
     local op_name="$1"
@@ -491,6 +507,8 @@ find_test_cases() {
             local test_type="${prefix#ttk_}"
             if [[ "${test_type}" == "e2e" ]]; then
                 test_type=$(classify_e2e_item "${csv_file}")
+            elif [[ "${test_type}" == "geir" ]]; then
+                test_type=$(classify_geir_item "${csv_file}")
             fi
             test_case_files+=("${test_type}:${csv_file}")
         done
@@ -506,6 +524,8 @@ find_test_cases() {
                     local test_type="${prefix#ttk_}"
                     if [[ "${test_type}" == "e2e" ]]; then
                         test_type=$(classify_e2e_item "${csv_file}")
+                    elif [[ "${test_type}" == "geir" ]]; then
+                        test_type=$(classify_geir_item "${csv_file}")
                     fi
                     test_case_files+=("${test_type}:${csv_file}")
                 done
@@ -692,6 +712,7 @@ run_geir_test() {
     local op_name="$1"
     local test_csv="$2"
     local ops_test_path="$3"
+    local geir_mode="${4:-}"
 
     if [[ ! -f "${test_csv}" ]]; then
         print_warning "Test csv file not found: ${test_csv}, skipping this test case"
@@ -726,6 +747,12 @@ run_geir_test() {
         --task-prof false
         --no-memory-check
     )
+    # geir compiles static by default (-c); the dynamic leg must be requested
+    # explicitly and disables the static one so the two legs are judged
+    # independently instead of merged (see ttk geir params: cst/dyn slots).
+    if [[ "${geir_mode}" == "d" ]]; then
+        cmd+=("-c=false" "-d")
+    fi
     if [[ -n "${testcase_filter}" ]]; then
         cmd+=(-t "${testcase_filter}")
     fi
@@ -950,7 +977,14 @@ print_reproduction_commands() {
                                 pc_flag=""
                             fi
                         fi;;
-                geir)   ttk_mode="geir";   extra_flags=""; pc_flag="";;
+                geir)   ttk_mode="geir";   extra_flags=""; pc_flag=""
+                        if [[ -n "${csv_basename}" ]]; then
+                            local geir_kind
+                            geir_kind=$(classify_geir_item "${csv_basename}.csv")
+                            if [[ "${geir_kind}" == "geir_d" ]]; then
+                                extra_flags="-c=false -d"
+                            fi
+                        fi;;
                 *)      ttk_mode="${test_type}"; extra_flags="";;
             esac
 
@@ -1025,6 +1059,7 @@ run_single_op_test() {
         ["e2e_c"]="run_e2e_test"
         ["e2e_d"]="run_e2e_test"
         ["geir"]="run_geir_test"
+        ["geir_d"]="run_geir_test"
     )
 
     for test_item in "${test_case_array[@]}"; do
@@ -1040,6 +1075,8 @@ run_single_op_test() {
         local runner_func="${test_runners[${test_type}]}"
         if [[ "${test_type}" == "e2e_c" || "${test_type}" == "e2e_d" ]]; then
             result_csv=$(${runner_func} "${op_name}" "${test_csv}" "${ops_test_path}" "${test_type#e2e_}")
+        elif [[ "${test_type}" == "geir_d" ]]; then
+            result_csv=$(${runner_func} "${op_name}" "${test_csv}" "${ops_test_path}" "d")
         else
             result_csv=$(${runner_func} "${op_name}" "${test_csv}" "${ops_test_path}")
         fi
