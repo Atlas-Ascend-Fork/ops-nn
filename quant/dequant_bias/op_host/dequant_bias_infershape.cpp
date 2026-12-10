@@ -65,7 +65,7 @@ static ge::graphStatus InferShape4DequantBias(gert::InferShapeContext* context)
         const std::string msgOpName = std::string(
             ((context) == nullptr || (context)->GetNodeName() == nullptr ? "dequant_bias" : (context)->GetNodeName()));
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(msgOpName.c_str(), "x", std::to_string(xDimNum),
-                                                 "Dims of input x should be 2.");
+                                                 "Dims of input x should be 2");
         return ge::GRAPH_FAILED;
     }
     yShape->SetDimNum(DIM_TWO);
@@ -105,7 +105,7 @@ static graphStatus InferDataType4DequantBias(gert::InferDataTypeContext* context
         const std::string msgOpName = std::string(
             ((context) == nullptr || (context)->GetNodeName() == nullptr ? "dequant_bias" : (context)->GetNodeName()));
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(msgOpName.c_str(), "output_dtype", std::to_string(outdtype),
-                                              "Attr outputDtype should be 1 or 27.");
+                                              "Attr outputDtype should be 1 or 27");
         return ge::GRAPH_FAILED;
     }
     OP_LOGD(context->GetNodeName(), "End to do InferDataType4DequantBias");
