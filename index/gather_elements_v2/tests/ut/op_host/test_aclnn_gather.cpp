@@ -422,3 +422,16 @@ TEST_F(l2Gather, ascend950_case_norm_int32)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
+
+TEST_F(l2Gather, case_large_last_dim_int64)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910B);
+    // GetWorkspaceSize only builds descriptors; no multi-gigabyte input is allocated.
+    auto self = TensorDesc({1, 2147483649LL}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto index = TensorDesc({1, 2}, ACL_INT64, ACL_FORMAT_ND);
+    auto out = TensorDesc({1, 2}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnGather, INPUT(self, 1, index), OUTPUT(out));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
