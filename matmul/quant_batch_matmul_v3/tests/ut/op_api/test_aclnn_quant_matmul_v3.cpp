@@ -359,6 +359,37 @@ TEST_P(l2_QuantBatchMatmulV3_special_test, ascend_special_csv_test)
     }
 }
 
+TEST(QuantBatchMatmulV3BroadcastBatch, ExpandedOperandUsesSingletonWorkspace)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t batchSize = 4;
+    constexpr int64_t m = 32;
+    constexpr int64_t k = 256;
+    constexpr int64_t n = 128;
+    const TensorDesc x1({batchSize, m, k}, ACL_INT8, ACL_FORMAT_ND);
+    const TensorDesc x2({batchSize, k, n}, ACL_INT8, ACL_FORMAT_ND);
+    const TensorDesc scale({n}, ACL_FLOAT, ACL_FORMAT_ND);
+    const TensorDesc out({batchSize, m, n}, ACL_INT32, ACL_FORMAT_ND);
+    for (bool shareX1 : {false, true}) {
+        SCOPED_TRACE(shareX1 ? "shared x1" : "shared x2");
+        auto query = [shareX1, &x1, &x2, &scale, &out](int64_t batch, uint64_t& workspace) {
+            const TensorDesc shared = shareX1 ?
+                                          TensorDesc({batch, m, k}, ACL_INT8, ACL_FORMAT_ND, {0, k, 1}, 0, {1, m, k}) :
+                                          TensorDesc({batch, k, n}, ACL_INT8, ACL_FORMAT_ND, {0, n, 1}, 0, {1, k, n});
+            auto ut = OP_API_UT(
+                aclnnQuantMatmulV3,
+                INPUT(shareX1 ? shared : x1, shareX1 ? x2 : shared, scale, nullptr, nullptr, false, false),
+                OUTPUT(out));
+            return ut.TestGetWorkspaceSize(&workspace);
+        };
+        uint64_t expanded = 0;
+        uint64_t singleton = 0;
+        ASSERT_EQ(query(batchSize, expanded), ACLNN_SUCCESS);
+        ASSERT_EQ(query(1, singleton), ACLNN_SUCCESS);
+        EXPECT_EQ(expanded, singleton);
+    }
+}
+
 TEST(QuantBatchMatmulV3EmptyTensor, NzZeroNReturnsEmptyOutputWithoutWorkspace)
 {
     op::NpuArchManager archManager(Ops::Base::DAV_3510);

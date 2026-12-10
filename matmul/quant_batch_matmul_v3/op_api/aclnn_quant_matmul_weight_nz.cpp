@@ -22,6 +22,7 @@
 #include "log/log.h"
 #include "matmul/common/op_host/log_format_util.h"
 #include "matmul/common/op_host/op_api/matmul_util.h"
+#include "matmul/common/op_host/op_api/quant_matmul_util.h"
 #include "quant_matmul_v3.h"
 #include "matmul/common/op_host/op_api/quant_matmul_v4.h"
 #include "aclnn_kernels/transdata.h"
@@ -332,6 +333,12 @@ aclnnStatus aclnnQuantMatmulWeightNzGetWorkspaceSize(const aclTensor* x1, const 
 
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
+    // Check the ND activation against the original weight strides before building the private NZ view.
+    Ops::NN::QuantMatmulBatchShapes shapes;
+    if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x1, x2, x1Scale, out, shapes)) {
+        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, x1Scale, shapes, uniqueExecutor.get()),
+                  ACLNN_ERR_INNER_NULLPTR);
+    }
     x2 = SetTensorToNZFormat(x2, weightNzShape, uniqueExecutor.get());
     CHECK_RET(x2 != nullptr, ACLNN_ERR_INNER_NULLPTR);
     ret = quant_matmul_v4::internal::aclnnQuantMatmulGetWorkspaceSizeCommonProcess(

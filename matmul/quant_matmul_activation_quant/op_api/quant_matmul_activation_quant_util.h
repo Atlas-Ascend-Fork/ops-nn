@@ -37,6 +37,9 @@
 namespace QBMMActivationQuant {
 using namespace op;
 using Ops::NN::FormatString;
+using Ops::NN::IsNdCompatibleBaseFormat;
+using Ops::NN::MATRIX_DIM_COUNT;
+using Ops::NN::MAX_MATRIX_RANK;
 
 struct MatmulShapeInfo {
     int64_t mDim;
@@ -49,9 +52,7 @@ static const std::initializer_list<op::DataType> X1_DTYPE_SUPPORT_LIST = {
 static const std::initializer_list<op::DataType> X2_DTYPE_SUPPORT_LIST = {
     DataType::DT_FLOAT8_E4M3FN, DataType::DT_FLOAT8_E5M2, DataType::DT_FLOAT4_E2M1};
 
-constexpr uint32_t MATRIX_DIM_COUNT = 2U;
-constexpr uint32_t MIN_MATRIX_RANK = 2U;
-constexpr uint32_t MAX_MATRIX_RANK = 6U;
+constexpr uint32_t MIN_MATRIX_RANK = MATRIX_DIM_COUNT;
 constexpr uint32_t MIN_NZ_STORAGE_RANK = 4U;
 constexpr uint32_t MAX_NZ_STORAGE_RANK = 8U;
 constexpr uint32_t MX_SCALE_DIM_COUNT = 3U;
@@ -117,14 +118,6 @@ static inline aclnnStatus CheckNotNull(const QuantMatmulActivationQuantParams& p
     OP_CHECK_NULL(params.y, return ACLNN_ERR_PARAM_NULLPTR);
     OP_CHECK_NULL(params.yScale, return ACLNN_ERR_PARAM_NULLPTR);
     return ACLNN_SUCCESS;
-}
-
-static inline bool IsNdCompatibleBaseFormat(op::Format format)
-{
-    const std::initializer_list<op::Format> supportedFormats = {
-        Format::FORMAT_ND,    Format::FORMAT_NCHW,  Format::FORMAT_NHWC, Format::FORMAT_HWCN,
-        Format::FORMAT_NCDHW, Format::FORMAT_NDHWC, Format::FORMAT_NCL};
-    return std::find(supportedFormats.begin(), supportedFormats.end(), format) != supportedFormats.end();
 }
 
 static inline aclnnStatus CheckOutputLayout(const QuantMatmulActivationQuantParams& params, const char* apiName)
@@ -1030,6 +1023,15 @@ static inline aclnnStatus MxScaleContiguousProcess(const aclTensor*& mxScaleTens
 // Prepare scales, bias and the left matrix; ND and WeightNZ handle x2 separately.
 static inline aclnnStatus PrepareCommonInputs(QuantMatmulActivationQuantParams& params, aclOpExecutor* executor)
 {
+    Ops::NN::QuantMatmulBatchShapes shapes;
+    if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(params.x1, params.x2, params.x1Scale, params.y, shapes)) {
+        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(params.x1, params.x1Scale, shapes, executor),
+                  ACLNN_ERR_INNER_NULLPTR);
+    }
+    if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(params.x2, params.x1, params.x2Scale, params.y, shapes)) {
+        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(params.x2, params.x2Scale, shapes, executor),
+                  ACLNN_ERR_INNER_NULLPTR);
+    }
     auto x2ScaleNd = QuantMatmulActivationQuantAclnnCheck::SetTensorToNDFormat(params.x2Scale);
     CHECK_RET(x2ScaleNd != nullptr, ACLNN_ERR_INNER_NULLPTR);
     params.x2Scale = x2ScaleNd;

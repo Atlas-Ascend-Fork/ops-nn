@@ -15,11 +15,13 @@
 #include <array>
 #include <fstream>
 #include <memory>
+#include <utility>
 #include "gtest/gtest.h"
 
 #include "../../../op_api/aclnn_quant_matmul_v4.h"
 #include "../../../op_api/aclnn_quant_matmul_v3.h"
 #include "../../../op_api/aclnn_quant_matmul_weight_nz.h"
+#include "matmul/common/op_host/op_api/quant_matmul_util.h"
 
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/scalar_desc.h"
@@ -521,6 +523,62 @@ static aclnnStatus Run310PPertokenBiasCase(aclDataType biasType)
                         INPUT(x1Desc, x2Desc, scaleDesc, nullptr, pertokenDesc, biasDesc, false, true),
                         OUTPUT(outDesc));
     return ut.TestGetWorkspaceSize(&workspaceSize);
+}
+
+TEST(QuantBatchMatmulV4BroadcastBatch, ExpandedOperandAndMxScaleUseSingletonWorkspace)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t batchSize = 4;
+    constexpr int64_t m = 32;
+    constexpr int64_t k = 256;
+    constexpr int64_t n = 128;
+    // MX stores K/32 scales in pairs along the last axis.
+    constexpr int64_t scalePair = 2;
+    constexpr int64_t kPairs = k / (32 * scalePair);
+    const TensorDesc out({batchSize, m, n}, ACL_FLOAT, ACL_FORMAT_ND);
+    for (bool shareX1 : {false, true}) {
+        SCOPED_TRACE(shareX1 ? "shared x1 and pertokenScale" : "shared x2 and scale");
+        auto query = [shareX1, batchSize, &out](int64_t batch, int64_t scaleBatch, bool sharedScale,
+                                                uint64_t& workspace) {
+            const TensorDesc x1 = shareX1 ? TensorDesc({batch, m, k}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND, {0, k, 1}, 0,
+                                                       {1, m, k}) :
+                                            TensorDesc({batchSize, m, k}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+            const TensorDesc x2 = shareX1 ? TensorDesc({batchSize, k, n}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND) :
+                                            TensorDesc({batch, k, n}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND, {0, n, 1}, 0,
+                                                       {1, k, n});
+            const TensorDesc pertokenScale = shareX1 && sharedScale ?
+                                                 TensorDesc({scaleBatch, m, kPairs, scalePair}, ACL_FLOAT8_E8M0,
+                                                            ACL_FORMAT_ND, {0, kPairs * scalePair, scalePair, 1}, 0,
+                                                            {1, m, kPairs, scalePair}) :
+                                                 TensorDesc({shareX1 ? scaleBatch : batchSize, m, kPairs, scalePair},
+                                                            ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+            const TensorDesc scale = !shareX1 && sharedScale ?
+                                         TensorDesc({scaleBatch, kPairs, n, scalePair}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND,
+                                                    {0, n * scalePair, scalePair, 1}, 0, {1, kPairs, n, scalePair}) :
+                                         TensorDesc({shareX1 ? batchSize : scaleBatch, kPairs, n, scalePair},
+                                                    ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+            auto ut = OP_API_UT(aclnnQuantMatmulV4, INPUT(x1, x2, scale, nullptr, pertokenScale, nullptr, false, false),
+                                OUTPUT(out));
+            const auto matrix = (shareX1 ? x1 : x2).ToAclType();
+            const auto other = (shareX1 ? x2 : x1).ToAclType();
+            const auto mxScale = (shareX1 ? pertokenScale : scale).ToAclType();
+            Ops::NN::QuantMatmulBatchShapes shapes;
+            const bool needsFold = Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(
+                matrix.get(), other.get(), mxScale.get(), out.ToAclType().get(), shapes);
+            if (needsFold) {
+                EXPECT_EQ(shapes.matrix.GetDim(0), 1);
+                EXPECT_EQ(shapes.scale.GetDim(0), 1);
+            }
+            return std::make_pair(ut.TestGetWorkspaceSize(&workspace), needsFold);
+        };
+        uint64_t workspace = 0;
+        uint64_t singleton = 0;
+        ASSERT_THAT(query(batchSize, batchSize, true, workspace), testing::Pair(ACLNN_SUCCESS, true));
+        ASSERT_THAT(query(1, 1, true, singleton), testing::Pair(ACLNN_SUCCESS, false));
+        EXPECT_EQ(workspace, singleton);
+        EXPECT_THAT(query(batchSize, batchSize, false, workspace), testing::Pair(ACLNN_SUCCESS, false));
+        EXPECT_THAT(query(batchSize, 1, true, workspace), testing::Pair(ACLNN_ERR_PARAM_INVALID, false));
+    }
 }
 
 TEST(QuantBatchMatmulV4EmptyTensor, NzZeroNReturnsEmptyOutputWithoutWorkspace)

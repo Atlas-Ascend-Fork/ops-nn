@@ -534,6 +534,235 @@ TEST_F(l2_QuantBatchMatmulV5_test_dav3510, dav3510_A8W8_special_output_reshape)
     EXPECT_NE(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
 }
 
+namespace {
+// The API packs M, N and K in consecutive 16-bit fields, with K in the low bits.
+constexpr int64_t MX_GROUP_SIZE = 0x0001'0001'0020;          // (1, 1, 32)
+constexpr int64_t GROUP_BLOCK_GROUP_SIZE = 0x0001'0080'0080; // (1, 128, 128)
+constexpr int64_t BLOCK_BLOCK_GROUP_SIZE = 0x0080'0080'0080; // (128, 128, 128)
+
+static TensorDesc Int8Matrix(const std::vector<int64_t>& shape, const std::vector<int64_t>& strides = {},
+                             const std::vector<int64_t>& storage = {}, int64_t offset = 0)
+{
+    return TensorDesc(shape, ACL_INT8, ACL_FORMAT_ND, strides, offset, storage);
+}
+
+static aclnnStatus QueryBroadcastWorkspace(const TensorDesc& x1, const TensorDesc& x2, const TensorDesc* x1Scale,
+                                           const TensorDesc& x2Scale, const TensorDesc& out, int64_t groupSize,
+                                           uint64_t& workspace)
+{
+    auto a = x1.ToAclType();
+    auto b = x2.ToAclType();
+    auto scaleB = x2Scale.ToAclType();
+    auto scaleA = x1Scale ? x1Scale->ToAclType() : decltype(scaleB)(nullptr, scaleB.get_deleter());
+    auto y = out.ToAclType();
+    const auto shape = b->GetViewShape();
+    const auto storage = b->GetStorageShape();
+    const auto strides = b->GetViewStrides();
+    const auto offset = b->GetViewOffset();
+    aclOpExecutor* executor = nullptr;
+    auto status = aclnnQuantMatmulV5GetWorkspaceSize(a.get(), b.get(), scaleA.get(), scaleB.get(), nullptr, nullptr,
+                                                     nullptr, nullptr, nullptr, false, false, groupSize, y.get(),
+                                                     &workspace, &executor);
+    delete executor;
+    EXPECT_EQ(b->GetViewShape(), shape);
+    EXPECT_EQ(b->GetStorageShape(), storage);
+    EXPECT_EQ(b->GetViewStrides(), strides);
+    EXPECT_EQ(b->GetViewOffset(), offset);
+    return status;
+}
+} // namespace
+
+TEST_F(l2_QuantBatchMatmulV5_test_dav3510, expanded_int8_batches_match_singleton_workspace)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t WEIGHT_SLICE_ELEMENTS = 32 * 64; // K * N for one INT8 weight matrix.
+    constexpr int64_t WEIGHT_VIEW_OFFSET = 7;          // Skip a nonzero prefix in the underlying storage.
+    const TensorDesc scale({64}, ACL_FLOAT, ACL_FORMAT_ND);
+    const auto activation = Int8Matrix({4, 16, 32});
+    const auto weight = Int8Matrix({4, 32, 64});
+    const TensorDesc out({4, 16, 64}, ACL_INT32, ACL_FORMAT_ND);
+    struct Case {
+        const char* name;
+        TensorDesc x1, x2, singletonX1, singletonX2, out;
+    };
+    const Case cases[] = {
+        {"transposed weight with offset", activation,
+         Int8Matrix({4, 32, 64}, {0, 1, 32}, {WEIGHT_VIEW_OFFSET + WEIGHT_SLICE_ELEMENTS}, WEIGHT_VIEW_OFFSET),
+         activation,
+         Int8Matrix({1, 32, 64}, {0, 1, 32}, {WEIGHT_VIEW_OFFSET + WEIGHT_SLICE_ELEMENTS}, WEIGHT_VIEW_OFFSET), out},
+        {"activation", Int8Matrix({4, 16, 32}, {0, 32, 1}, {1, 16, 32}), weight, Int8Matrix({1, 16, 32}), weight, out},
+        {"unequal ranks", Int8Matrix({2, 4, 16, 32}), Int8Matrix({4, 32, 64}, {0, 64, 1}, {1, 32, 64}),
+         Int8Matrix({2, 4, 16, 32}), Int8Matrix({1, 32, 64}), TensorDesc({2, 4, 16, 64}, ACL_INT32, ACL_FORMAT_ND)},
+        {"one shared axis", Int8Matrix({2, 4, 16, 32}),
+         Int8Matrix({2, 4, 32, 64}, {0, WEIGHT_SLICE_ELEMENTS, 64, 1}, {1, 4, 32, 64}), Int8Matrix({2, 4, 16, 32}),
+         Int8Matrix({1, 4, 32, 64}), TensorDesc({2, 4, 16, 64}, ACL_INT32, ACL_FORMAT_ND)},
+        {"four shared axes", Int8Matrix({2, 3, 4, 5, 16, 32}),
+         Int8Matrix({2, 3, 4, 5, 32, 64}, {0, 0, 0, 0, 64, 1}, {1, 1, 1, 1, 32, 64}), Int8Matrix({2, 3, 4, 5, 16, 32}),
+         Int8Matrix({1, 1, 1, 1, 32, 64}), TensorDesc({2, 3, 4, 5, 16, 64}, ACL_INT32, ACL_FORMAT_ND)}};
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.name);
+        uint64_t expanded = 0;
+        uint64_t singleton = 0;
+        ASSERT_EQ(QueryBroadcastWorkspace(c.x1, c.x2, nullptr, scale, c.out, 0, expanded), ACLNN_SUCCESS);
+        ASSERT_EQ(QueryBroadcastWorkspace(c.singletonX1, c.singletonX2, nullptr, scale, c.out, 0, singleton),
+                  ACLNN_SUCCESS);
+        EXPECT_EQ(expanded, singleton);
+    }
+}
+
+TEST_F(l2_QuantBatchMatmulV5_test_dav3510, expanded_int8_batches_preserve_output_and_validation)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    const TensorDesc scale({64}, ACL_FLOAT, ACL_FORMAT_ND);
+    const TensorDesc out({4, 16, 64}, ACL_INT32, ACL_FORMAT_ND);
+    const auto activation = Int8Matrix({4, 16, 32});
+    const auto sharedWeight = Int8Matrix({4, 32, 64}, {0, 64, 1}, {1, 32, 64});
+    const TensorDesc nzWeight({4, 32, 64}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ, {0, 64, 1}, 0, {1, 2, 2, 16, 32});
+    struct Case {
+        const char* name;
+        TensorDesc x1, x2, out;
+        aclnnStatus expected;
+    };
+    const Case cases[] = {
+        {"both expanded", Int8Matrix({4, 16, 32}, {0, 32, 1}, {1, 16, 32}), sharedWeight, out, ACLNN_SUCCESS},
+        {"other singleton", Int8Matrix({1, 16, 32}), sharedWeight, out, ACLNN_SUCCESS},
+        {"other without batch", Int8Matrix({16, 32}), sharedWeight, out, ACLNN_SUCCESS},
+        {"matrix axis expanded", activation, Int8Matrix({4, 32, 64}, {64, 0, 1}, {4, 1, 64}), out, ACLNN_SUCCESS},
+        {"invalid input batch", activation, Int8Matrix({3, 32, 64}, {0, 64, 1}, {1, 32, 64}), out,
+         ACLNN_ERR_PARAM_INVALID},
+        {"invalid output batch", activation, sharedWeight, TensorDesc({1, 16, 64}, ACL_INT32, ACL_FORMAT_ND),
+         ACLNN_ERR_PARAM_INVALID},
+        {"NZ weight", activation, nzWeight, out, ACLNN_ERR_PARAM_INVALID},
+        {"expanded activation with NZ weight", Int8Matrix({4, 16, 32}, {0, 32, 1}, {1, 16, 32}), nzWeight, out,
+         ACLNN_ERR_PARAM_INVALID}};
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.name);
+        uint64_t workspace = 0;
+        EXPECT_EQ(QueryBroadcastWorkspace(c.x1, c.x2, nullptr, scale, c.out, 0, workspace), c.expected);
+    }
+}
+
+TEST_F(l2_QuantBatchMatmulV5_test_dav3510, expanded_grouped_matrix_and_scale_match_singleton_workspace)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    const TensorDesc x1({4, 128, 256}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    const TensorDesc expandedX2({4, 256, 256}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND, {0, 256, 1}, 0, {1, 256, 256});
+    const TensorDesc singletonX2({1, 256, 256}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    const TensorDesc out({4, 128, 256}, ACL_FLOAT, ACL_FORMAT_ND);
+    struct Case {
+        const char* name;
+        int64_t groupSize;
+        TensorDesc x1Scale, expandedScale, singletonScale, varyingScale;
+    };
+    // K=256 gives eight MX groups of 32, stored as four pairs. G-B and B-B group K and N by 128.
+    const Case cases[] = {
+        {"MX", MX_GROUP_SIZE, TensorDesc({4, 128, 4, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND),
+         TensorDesc({4, 4, 256, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND, {0, 256 * 2, 2, 1}, 0, {1, 4, 256, 2}),
+         TensorDesc({1, 4, 256, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND),
+         TensorDesc({4, 4, 256, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND)},
+        {"G-B", GROUP_BLOCK_GROUP_SIZE, TensorDesc({4, 128, 2}, ACL_FLOAT, ACL_FORMAT_ND),
+         TensorDesc({4, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND, {0, 2, 1}, 0, {1, 2, 2}),
+         TensorDesc({1, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND), TensorDesc({4, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND)},
+        {"B-B", BLOCK_BLOCK_GROUP_SIZE, TensorDesc({4, 1, 2}, ACL_FLOAT, ACL_FORMAT_ND),
+         TensorDesc({4, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND, {0, 2, 1}, 0, {1, 2, 2}),
+         TensorDesc({1, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND), TensorDesc({4, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND)}};
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.name);
+        auto query = [&x1, &c, &out](const TensorDesc& weight, const TensorDesc& scale, uint64_t& ws) {
+            return QueryBroadcastWorkspace(x1, weight, &c.x1Scale, scale, out, c.groupSize, ws);
+        };
+        uint64_t expanded = 0;
+        uint64_t singleton = 0;
+        uint64_t varying = 0;
+        ASSERT_EQ(query(expandedX2, c.expandedScale, expanded), ACLNN_SUCCESS);
+        ASSERT_EQ(query(singletonX2, c.singletonScale, singleton), ACLNN_SUCCESS);
+        EXPECT_EQ(expanded, singleton);
+        EXPECT_EQ(query(expandedX2, c.varyingScale, varying), ACLNN_SUCCESS);
+        EXPECT_EQ(query(singletonX2, c.varyingScale, varying), ACLNN_ERR_PARAM_INVALID);
+        EXPECT_EQ(query(expandedX2, c.singletonScale, varying), ACLNN_ERR_PARAM_INVALID);
+    }
+}
+
+TEST_F(l2_QuantBatchMatmulV5_test_dav3510, expanded_mx_only_folds_axes_shared_by_matrix_and_scale)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    const TensorDesc x1({2, 4, 32, 256}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+    const TensorDesc x1Scale({2, 4, 32, 4, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    const TensorDesc x2({2, 4, 256, 128}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND, {0, 0, 128, 1}, 0, {1, 1, 256, 128});
+    constexpr int64_t SCALE_BATCH_STRIDE = 4 * 128 * 2; // Four K-group pairs per output column.
+    const TensorDesc x2Scale({2, 4, 4, 128, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND, {0, SCALE_BATCH_STRIDE, 256, 2, 1}, 0,
+                             {1, 4, 4, 128, 2});
+    const TensorDesc singletonX2({1, 4, 256, 128}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND, {0, 0, 128, 1}, 0,
+                                 {1, 1, 256, 128});
+    const TensorDesc singletonScale({1, 4, 4, 128, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND,
+                                    {0, SCALE_BATCH_STRIDE, 256, 2, 1});
+    const TensorDesc out({2, 4, 32, 128}, ACL_FLOAT, ACL_FORMAT_ND);
+    uint64_t expanded = 0;
+    uint64_t singleton = 0;
+    ASSERT_EQ(QueryBroadcastWorkspace(x1, x2, &x1Scale, x2Scale, out, MX_GROUP_SIZE, expanded), ACLNN_SUCCESS);
+    ASSERT_EQ(QueryBroadcastWorkspace(x1, singletonX2, &x1Scale, singletonScale, out, MX_GROUP_SIZE, singleton),
+              ACLNN_SUCCESS);
+    EXPECT_EQ(expanded, singleton);
+}
+
+TEST_F(l2_QuantBatchMatmulV5_test_dav3510, expanded_transposed_mx_matches_zero_stride_singleton)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    const TensorDesc x1Scale({4, 32, 4, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    for (auto dtype : {ACL_FLOAT8_E4M3FN, ACL_FLOAT4_E2M1}) {
+        SCOPED_TRACE(dtype);
+        const TensorDesc x1({4, 32, 256}, dtype, ACL_FORMAT_ND);
+        const TensorDesc out({4, 32, 128}, dtype == ACL_FLOAT4_E2M1 ? ACL_FLOAT16 : ACL_FLOAT, ACL_FORMAT_ND);
+        auto query = [dtype, &x1, &x1Scale, &out](int64_t batch, uint64_t& workspace) {
+            const TensorDesc x2({batch, 256, 128}, dtype, ACL_FORMAT_ND, {0, 1, 256}, 0, {1, 128, 256});
+            // Swap N and the four K-group pairs in [N, 4, 2], preserving the innermost pair.
+            const TensorDesc x2Scale({batch, 4, 128, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND, {0, 2, 8, 1}, 0,
+                                     {1, 128, 4, 2});
+            return QueryBroadcastWorkspace(x1, x2, &x1Scale, x2Scale, out, MX_GROUP_SIZE, workspace);
+        };
+        uint64_t expanded = 0;
+        uint64_t singleton = 0;
+        ASSERT_EQ(query(4, expanded), ACLNN_SUCCESS);
+        ASSERT_EQ(query(1, singleton), ACLNN_SUCCESS);
+        EXPECT_EQ(expanded, singleton);
+    }
+}
+
+TEST_F(l2_QuantBatchMatmulV5_test_dav3510, expanded_fp4_weight_preserves_inner_axis_validation)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    const TensorDesc x1({4, 32, 256}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND);
+    // N=127 deliberately violates the even inner-axis requirement for packed FP4 values.
+    const TensorDesc x2({4, 256, 127}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND, {0, 1, 256}, 0, {1, 127, 256});
+    const TensorDesc x1Scale({4, 32, 4, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    const TensorDesc x2Scale({4, 4, 127, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND, {0, 2, 8, 1}, 0, {1, 127, 4, 2});
+    const TensorDesc out({4, 32, 127}, ACL_FLOAT16, ACL_FORMAT_ND);
+    uint64_t workspace = 0;
+    EXPECT_EQ(QueryBroadcastWorkspace(x1, x2, &x1Scale, x2Scale, out, MX_GROUP_SIZE, workspace),
+              ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_QuantBatchMatmulV5_test_dav3510, expanded_mx_weight_keeps_original_scale_validation)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    for (auto dtype : {ACL_FLOAT8_E4M3FN, ACL_FLOAT4_E2M1}) {
+        TensorDesc x1({4, 32, 256}, dtype, ACL_FORMAT_ND);
+        TensorDesc x2({4, 256, 128}, dtype, ACL_FORMAT_ND, {0, 1, 256}, 0, {1, 128, 256});
+        TensorDesc x1Scale({4, 32, 4, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+        TensorDesc out({4, 32, 128}, dtype == ACL_FLOAT4_E2M1 ? ACL_FLOAT16 : ACL_FLOAT, ACL_FORMAT_ND);
+        const TensorDesc batchVarying({4, 4, 128, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND, {4 * 128 * 2, 2, 8, 1});
+        const TensorDesc wrongAxes({4, 128, 4, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND, {0, 8, 2, 1}, 0, {1, 128, 4, 2});
+        const TensorDesc invalidRank({4, 128, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND, {0, 2, 1}, 0, {1, 128, 2});
+        const TensorDesc scaleNz({4, 4, 128, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_FRACTAL_NZ, {0, 256, 2, 1}, 0,
+                                 {1, 8, 4, 16, 2});
+        for (const auto& x2Scale : {batchVarying, wrongAxes, invalidRank, scaleNz}) {
+            uint64_t workspace = 0;
+            EXPECT_EQ(QueryBroadcastWorkspace(x1, x2, &x1Scale, x2Scale, out, MX_GROUP_SIZE, workspace),
+                      ACLNN_ERR_PARAM_INVALID);
+        }
+    }
+}
+
 TEST_F(l2_QuantBatchMatmulV5_test_dav3510, dav3510_get_transpose_attr_special_case)
 {
     op::NpuArchManager archManager(Ops::Base::DAV_3510);
