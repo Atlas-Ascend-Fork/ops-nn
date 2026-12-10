@@ -18,6 +18,68 @@
 #include "ms_deform_attn_generic.h"
 
 template <typename TilingDataT, typename T>
+__aicore__ inline void KernelMultiScaleDeformableAttn<TilingDataT, T>::ComputeGradSeparateHalf(float w1, float w2,
+                                                                                               float w3, float w4)
+{
+    auto stagingInHalf = stagingInUb.Get<T>();
+    if (hLow >= 0 && wLow >= 0) {
+        CopyCastValue(zerosLocal[v1Id * embedDims + queryOffsetv], stagingInHalf,
+                      offsetValue + hLowPtrOffset + wLowPtrOffset);
+        Muls(wv1Local, zerosLocal[v1Id * embedDims + queryOffsetv], w1, embedDims);
+    }
+    if (hLow >= 0 && wLow < w - 1) {
+        CopyCastValue(zerosLocal[v2Id * embedDims + queryOffsetv], stagingInHalf,
+                      offsetValue + hLowPtrOffset + wLowPtrOffset + wStride);
+        Muls(wv2Local, zerosLocal[v2Id * embedDims + queryOffsetv], w2, embedDims);
+    }
+    if (hLow < h - 1 && wLow >= 0) {
+        CopyCastValue(zerosLocal[v3Id * embedDims + queryOffsetv], stagingInHalf,
+                      offsetValue + hLowPtrOffset + hStride + wLowPtrOffset);
+        Muls(wv3Local, zerosLocal[v3Id * embedDims + queryOffsetv], w3, embedDims);
+    }
+    if (hLow < h - 1 && wLow < w - 1) {
+        CopyCastValue(zerosLocal[v4Id * embedDims + queryOffsetv], stagingInHalf,
+                      offsetValue + hLowPtrOffset + hStride + wLowPtrOffset + wStride);
+        Muls(wv4Local, zerosLocal[v4Id * embedDims + queryOffsetv], w4, embedDims);
+    }
+}
+
+template <typename TilingDataT, typename T>
+__aicore__ inline void KernelMultiScaleDeformableAttn<TilingDataT, T>::ComputeGradSeparateFloat(float w1, float w2,
+                                                                                                float w3, float w4)
+{
+    if (hLow >= 0 && wLow >= 0) {
+        DataCopyPad(zerosLocal[v1Id * embedDims + queryOffsetv], valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset],
+                    copyInParamsV3, padParamsFloat);
+        SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+        WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+        Muls(wv1Local, zerosLocal[v1Id * embedDims + queryOffsetv], w1, embedDims);
+    }
+    if (hLow >= 0 && wLow < w - 1) {
+        DataCopyPad(zerosLocal[v2Id * embedDims + queryOffsetv],
+                    valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + wStride], copyInParamsV3, padParamsFloat);
+        SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+        WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+        Muls(wv2Local, zerosLocal[v2Id * embedDims + queryOffsetv], w2, embedDims);
+    }
+    if (hLow < h - 1 && wLow >= 0) {
+        DataCopyPad(zerosLocal[v3Id * embedDims + queryOffsetv],
+                    valueGm[offsetValue + hLowPtrOffset + hStride + wLowPtrOffset], copyInParamsV3, padParamsFloat);
+        SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+        WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+        Muls(wv3Local, zerosLocal[v3Id * embedDims + queryOffsetv], w3, embedDims);
+    }
+    if (hLow < h - 1 && wLow < w - 1) {
+        DataCopyPad(zerosLocal[v4Id * embedDims + queryOffsetv],
+                    valueGm[offsetValue + hLowPtrOffset + hStride + wLowPtrOffset + wStride], copyInParamsV3,
+                    padParamsFloat);
+        SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+        WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+        Muls(wv4Local, zerosLocal[v4Id * embedDims + queryOffsetv], w4, embedDims);
+    }
+}
+
+template <typename TilingDataT, typename T>
 __aicore__ inline void KernelMultiScaleDeformableAttn<TilingDataT, T>::ComputeGradSeparate(float distHH, float distHW,
                                                                                            float distLH, float distLW,
                                                                                            float w1, float w2, float w3,
@@ -25,57 +87,9 @@ __aicore__ inline void KernelMultiScaleDeformableAttn<TilingDataT, T>::ComputeGr
                                                                                            float attentionWeight)
 {
     if constexpr (!std::is_same_v<T, float>) {
-        auto stagingInHalf = stagingInUb.Get<T>();
-        if (hLow >= 0 && wLow >= 0) {
-            CopyCastValue(zerosLocal[v1Id * embedDims + queryOffsetv], stagingInHalf,
-                          offsetValue + hLowPtrOffset + wLowPtrOffset);
-            Muls(wv1Local, zerosLocal[v1Id * embedDims + queryOffsetv], w1, embedDims);
-        }
-        if (hLow >= 0 && wLow < w - 1) {
-            CopyCastValue(zerosLocal[v2Id * embedDims + queryOffsetv], stagingInHalf,
-                          offsetValue + hLowPtrOffset + wLowPtrOffset + wStride);
-            Muls(wv2Local, zerosLocal[v2Id * embedDims + queryOffsetv], w2, embedDims);
-        }
-        if (hLow < h - 1 && wLow >= 0) {
-            CopyCastValue(zerosLocal[v3Id * embedDims + queryOffsetv], stagingInHalf,
-                          offsetValue + hLowPtrOffset + hStride + wLowPtrOffset);
-            Muls(wv3Local, zerosLocal[v3Id * embedDims + queryOffsetv], w3, embedDims);
-        }
-        if (hLow < h - 1 && wLow < w - 1) {
-            CopyCastValue(zerosLocal[v4Id * embedDims + queryOffsetv], stagingInHalf,
-                          offsetValue + hLowPtrOffset + hStride + wLowPtrOffset + wStride);
-            Muls(wv4Local, zerosLocal[v4Id * embedDims + queryOffsetv], w4, embedDims);
-        }
+        ComputeGradSeparateHalf(w1, w2, w3, w4);
     } else {
-        if (hLow >= 0 && wLow >= 0) {
-            DataCopyPad(zerosLocal[v1Id * embedDims + queryOffsetv],
-                        valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset], copyInParamsV3, padParamsFloat);
-            SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-            WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-            Muls(wv1Local, zerosLocal[v1Id * embedDims + queryOffsetv], w1, embedDims);
-        }
-        if (hLow >= 0 && wLow < w - 1) {
-            DataCopyPad(zerosLocal[v2Id * embedDims + queryOffsetv],
-                        valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + wStride], copyInParamsV3, padParamsFloat);
-            SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-            WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-            Muls(wv2Local, zerosLocal[v2Id * embedDims + queryOffsetv], w2, embedDims);
-        }
-        if (hLow < h - 1 && wLow >= 0) {
-            DataCopyPad(zerosLocal[v3Id * embedDims + queryOffsetv],
-                        valueGm[offsetValue + hLowPtrOffset + hStride + wLowPtrOffset], copyInParamsV3, padParamsFloat);
-            SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-            WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-            Muls(wv3Local, zerosLocal[v3Id * embedDims + queryOffsetv], w3, embedDims);
-        }
-        if (hLow < h - 1 && wLow < w - 1) {
-            DataCopyPad(zerosLocal[v4Id * embedDims + queryOffsetv],
-                        valueGm[offsetValue + hLowPtrOffset + hStride + wLowPtrOffset + wStride], copyInParamsV3,
-                        padParamsFloat);
-            SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-            WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-            Muls(wv4Local, zerosLocal[v4Id * embedDims + queryOffsetv], w4, embedDims);
-        }
+        ComputeGradSeparateFloat(w1, w2, w3, w4);
     }
 
     Add(wv1Local, wv1Local, wv2Local, embedDims);

@@ -304,6 +304,8 @@ private:
                                       batchSize * numKeys * numHeads * embedDims);
     }
 
+    __aicore__ inline void StoreGradValue(const LocalTensor<float>& mid, uint64_t hPtrOffset, uint64_t wPtrOffset);
+
     template <bool AddH, bool AddW>
     __aicore__ inline void ComputeGrad(const LocalTensor<float>& wvLocal, const LocalTensor<float>& mid, uint32_t vId,
                                        float distH, float distW, uint64_t hPtrOffset, uint64_t wPtrOffset, float w)
@@ -344,25 +346,19 @@ private:
                 zerosLocal[queryOffset + gradWWeightId * baseOffsetUb], tmpBLocal, embedDims);
         }
 
-        if constexpr (!std::is_same<T, float>::value) {
-            SetFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-            WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-            if (isDeterministic) {
-                PipeBarrier<PIPE_MTE3>();
-            }
-            DataCopyPad(gradValueWsGm[offsetValue + hPtrOffset + wPtrOffset], mid[queryOffset], copyOutParamsWs);
-        } else {
-            SetFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-            WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-            if (isDeterministic) {
-                PipeBarrier<PIPE_MTE3>();
-            }
-            DataCopyPad(gradValueGm[offsetValue + hPtrOffset + wPtrOffset], mid[queryOffset], copyOutParams);
-        }
+        StoreGradValue(mid, hPtrOffset, wPtrOffset);
     }
 
     __aicore__ inline void ComputeGradSeparate(float distHH, float distHW, float distLH, float distLW, float w1,
                                                float w2, float w3, float w4, float attentionWeight);
+
+    __aicore__ inline void LoadGradTogetherHalf(float attentionWeight, float w1, float w2, float w3, float w4);
+
+    __aicore__ inline void LoadGradTogetherFloat(float attentionWeight, float w1, float w2, float w3, float w4);
+
+    __aicore__ inline void ComputeGradTogetherLocation(float distLH, float distLW);
+
+    __aicore__ inline void StoreGradTogether();
 
     __aicore__ inline void ComputeGradTogether(float distLH, float distLW, float w1, float w2, float w3, float w4,
                                                float attentionWeight);
@@ -405,7 +401,15 @@ private:
         sumParams = {thisCycleNum, embedDims, embedDims};
     }
 
+    __aicore__ inline void LoadLocationAndWeight();
+
+    __aicore__ inline void LoadTopGrad();
+
+    __aicore__ inline void ReduceAndStoreGrad();
+
     __aicore__ inline void Compute(uint64_t taskIdx);
+
+    __aicore__ inline void CastGradValueLoop(uint64_t rangeStart, uint64_t rangeEnd, uint64_t chunk);
 
     __aicore__ inline void CastGradValuePass();
 

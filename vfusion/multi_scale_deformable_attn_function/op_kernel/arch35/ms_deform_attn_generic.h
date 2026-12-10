@@ -230,6 +230,10 @@ private:
         SetFlag<HardEvent::V_MTE2>(eventIdStagingVToMte2);
     }
 
+    __aicore__ inline void ComputeGradSeparateHalf(float w1, float w2, float w3, float w4);
+
+    __aicore__ inline void ComputeGradSeparateFloat(float w1, float w2, float w3, float w4);
+
     __aicore__ inline void ComputeGradSeparate(float distHH, float distHW, float distLH, float distLW, float w1,
                                                float w2, float w3, float w4, float attentionWeight);
 

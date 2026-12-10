@@ -22,6 +22,24 @@
 
 using namespace ge;
 namespace ops {
+static void SetGradLocationShapes(const gert::Shape* samplingLocationsShape, gert::Shape* gradSampleLocShape,
+                                  gert::Shape* gradAttnWeightShape)
+{
+    gradSampleLocShape->SetDimNum(0);
+    gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(0));
+    gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(1));
+    gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(2)); // dim 2
+    gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(3)); // dim 3
+    gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(4)); // dim 4
+    gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(5)); // dim 5
+    gradAttnWeightShape->SetDimNum(0);
+    gradAttnWeightShape->AppendDim(samplingLocationsShape->GetDim(0));
+    gradAttnWeightShape->AppendDim(samplingLocationsShape->GetDim(1));
+    gradAttnWeightShape->AppendDim(samplingLocationsShape->GetDim(2)); // dim 2
+    gradAttnWeightShape->AppendDim(samplingLocationsShape->GetDim(3)); // dim 3
+    gradAttnWeightShape->AppendDim(samplingLocationsShape->GetDim(5)); // dim5
+}
+
 static ge::graphStatus InferShapeForMultiScaleDeformableAttentionGrad(gert::InferShapeContext* context)
 {
     const gert::Shape* valueShape = context->GetInputShape(0);
@@ -67,19 +85,7 @@ static ge::graphStatus InferShapeForMultiScaleDeformableAttentionGrad(gert::Infe
         Ops::Base::SetUnknownRank(*gradAttnWeightShape);
         return GRAPH_SUCCESS;
     }
-    gradSampleLocShape->SetDimNum(0);
-    gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(0));
-    gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(1));
-    gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(2)); // dim 2
-    gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(3)); // dim 3
-    gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(4)); // dim 4
-    gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(5)); // dim 5
-    gradAttnWeightShape->SetDimNum(0);
-    gradAttnWeightShape->AppendDim(samplingLocationsShape->GetDim(0));
-    gradAttnWeightShape->AppendDim(samplingLocationsShape->GetDim(1));
-    gradAttnWeightShape->AppendDim(samplingLocationsShape->GetDim(2)); // dim 2
-    gradAttnWeightShape->AppendDim(samplingLocationsShape->GetDim(3)); // dim 3
-    gradAttnWeightShape->AppendDim(samplingLocationsShape->GetDim(5)); // dim5
+    SetGradLocationShapes(samplingLocationsShape, gradSampleLocShape, gradAttnWeightShape);
     return GRAPH_SUCCESS;
 }
 

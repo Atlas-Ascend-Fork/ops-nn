@@ -38,35 +38,11 @@ constexpr int64_t DYNAMIC_DIM_VALUE = -1;
 } // namespace
 
 namespace ops {
-static ge::graphStatus InferShapeForMultiScaleDeformableAttnFunction(gert::InferShapeContext* context)
+static ge::graphStatus SetMultiScaleDeformableAttnOutputShape(gert::InferShapeContext* context,
+                                                              const gert::Shape* valueShape,
+                                                              const gert::Shape* samplingLocationsShape,
+                                                              gert::Shape* yShape, size_t locationRank)
 {
-    const gert::Shape* valueShape = context->GetInputShape(INPUT_VALUE_INDEX);
-    if (valueShape == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
-    const gert::Shape* samplingLocationsShape = context->GetInputShape(INPUT_LOCAT_INDEX);
-    if (samplingLocationsShape == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
-    gert::Shape* yShape = context->GetOutputShape(OUTPUT_Y_INDEX);
-    if (yShape == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
-    if (Ops::Base::IsUnknownRank(*valueShape) || Ops::Base::IsUnknownRank(*samplingLocationsShape)) {
-        Ops::Base::SetUnknownRank(*yShape);
-        return ge::GRAPH_SUCCESS;
-    }
-    const size_t locationRank = samplingLocationsShape->GetDimNum();
-    if (valueShape->GetDimNum() <= INPUT_VALUE_DIM_3 || locationRank <= INPUT_LOCAT_DIM_2) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing required dimensions in value or sampling_locations.");
-        ge::ReportPredefinedErrMsg(
-            "EZ1001", {"message"},
-            {("MultiScaleDeformableAttnFunction: value rank " + std::to_string(valueShape->GetDimNum()) +
-              " (minimum 4), sampling_locations rank " + std::to_string(locationRank) + " (minimum 3).")
-                 .c_str()});
-        return ge::GRAPH_FAILED;
-    }
-
     const int64_t locationDim1 = samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_1);
     const bool isTranspose = locationDim1 >= 0 && locationDim1 < 32;
     if (isTranspose && locationRank <= INPUT_LOCAT_DIM_5) {
@@ -102,6 +78,38 @@ static ge::graphStatus InferShapeForMultiScaleDeformableAttnFunction(gert::Infer
     yShape->SetDim(OUTPUT_DIM_1, numQueries);
     yShape->SetDim(OUTPUT_DIM_2, outputChannels);
     return GRAPH_SUCCESS;
+}
+
+static ge::graphStatus InferShapeForMultiScaleDeformableAttnFunction(gert::InferShapeContext* context)
+{
+    const gert::Shape* valueShape = context->GetInputShape(INPUT_VALUE_INDEX);
+    if (valueShape == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    const gert::Shape* samplingLocationsShape = context->GetInputShape(INPUT_LOCAT_INDEX);
+    if (samplingLocationsShape == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    gert::Shape* yShape = context->GetOutputShape(OUTPUT_Y_INDEX);
+    if (yShape == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    if (Ops::Base::IsUnknownRank(*valueShape) || Ops::Base::IsUnknownRank(*samplingLocationsShape)) {
+        Ops::Base::SetUnknownRank(*yShape);
+        return ge::GRAPH_SUCCESS;
+    }
+    const size_t locationRank = samplingLocationsShape->GetDimNum();
+    if (valueShape->GetDimNum() <= INPUT_VALUE_DIM_3 || locationRank <= INPUT_LOCAT_DIM_2) {
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing required dimensions in value or sampling_locations.");
+        ge::ReportPredefinedErrMsg(
+            "EZ1001", {"message"},
+            {("MultiScaleDeformableAttnFunction: value rank " + std::to_string(valueShape->GetDimNum()) +
+              " (minimum 4), sampling_locations rank " + std::to_string(locationRank) + " (minimum 3).")
+                 .c_str()});
+        return ge::GRAPH_FAILED;
+    }
+
+    return SetMultiScaleDeformableAttnOutputShape(context, valueShape, samplingLocationsShape, yShape, locationRank);
 }
 
 static ge::graphStatus InferDataTypeForMultiScaleDeformableAttnFunction(gert::InferDataTypeContext* context)
