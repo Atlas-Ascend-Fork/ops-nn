@@ -115,6 +115,93 @@ static inline ge::graphStatus TQBMMIsValidGroupSize(const int64_t groupSize, boo
     return ge::GRAPH_SUCCESS;
 }
 
+// MXFP4 x2 in FRACTAL_NZ storage may reach the tiling with byte-count origin
+// shapes: the torchair relabel path reconnects the packed uint8 Data (two fp4
+// values per element) directly to the op, so only node metadata carries the
+// doubled logical shape while the runtime origin shape stays byte-based (dyn
+// graph execution-time tiling). Restore the packed axis (the given x2 last
+// dim; permX2 maps it to the k or n slot) only when the halved relation holds
+// exactly AND an independent cross-check agrees: the k slot is cross-checked
+// against x1's k plus x2Scale's group dim (fp4x2 packs two 32-element groups
+// per scale slot, so groupCount == CeilDiv(CeilDiv(kA, 32), 2)); the n slot
+// is cross-checked against x2Scale's n. This mirrors the aclnn/csrc
+// TensorWrapper 4-bit doubling and leaves logical-basis inputs (aclnn
+// WeightNz eager, MXFP8/HIFP8 NZ, all ND paths) untouched. The restore is
+// skipped (falling through to the existing k/n validation errors) whenever a
+// cross-check fails, so a genuinely-halved logical k or a malformed call is
+// rejected instead of silently accepted. Residual tolerance: a malformed
+// logical call whose x2Scale n is exactly twice the x2 n would also be
+// accepted by the n slot.
+// fp4x2 carriers hold two fp4 values per stored byte, so a byte-count shape
+// dimension doubles to the logical fp4 count.
+constexpr int64_t FP4X2_VALUES_PER_BYTE = 2;
+// One MX scale slot covers two consecutive 32-element fp4 groups along k
+// (SUPPORTED_GROUP_SIZE each), the same packing CheckMxScaleShape derives
+// numGroup from.
+constexpr int64_t FP4X2_GROUPS_PER_SCALE_SLOT = 2;
+static gert::Shape GetX2LogicalOriginShape(const gert::TilingContext& context)
+{
+    const gert::Shape& bShape = context.GetInputShape(X2_IDX)->GetOriginShape();
+    auto x2Desc = context.GetInputDesc(X2_IDX);
+    if (x2Desc == nullptr || x2Desc->GetDataType() != ge::DT_FLOAT4_E2M1 ||
+        ge::GetPrimaryFormat(x2Desc->GetStorageFormat()) != ge::FORMAT_FRACTAL_NZ) {
+        return bShape;
+    }
+    gert::Shape logicalShape = bShape;
+    auto attrs = context.GetAttrs();
+    const gert::ContinuousVector* aPermList = attrs->GetAttrPointer<gert::ContinuousVector>(PERM_X1_IDX);
+    const gert::ContinuousVector* bPermList = attrs->GetAttrPointer<gert::ContinuousVector>(PERM_X2_IDX);
+    if (aPermList == nullptr || bPermList == nullptr) {
+        return logicalShape;
+    }
+    // This helper runs before the perm / dim-count validation at its call
+    // sites (TQBMMGetShape and CheckArgs), so the perm data must not be used
+    // as a shape index until it is confirmed to be a valid 3-element
+    // permutation over 3-D shapes; otherwise defer to the existing checks.
+    const int64_t* aPerm = static_cast<const int64_t*>(aPermList->GetData());
+    const int64_t* bPerm = static_cast<const int64_t*>(bPermList->GetData());
+    const gert::Shape& aShape = context.GetInputShape(X1_IDX)->GetOriginShape();
+    if (aPermList->GetSize() != ALLOW_DIM || bPermList->GetSize() != ALLOW_DIM || !TQBMMIsValidPermutation(aPerm) ||
+        !TQBMMIsValidPermutation(bPerm) || aShape.GetDimNum() != ALLOW_DIM || bShape.GetDimNum() != ALLOW_DIM) {
+        return logicalShape;
+    }
+    if (bPerm[KB_IDX] == 2) { // k slot reads the packed given dim (perm_x2 = [0, 2, 1])
+        const int64_t kA = aShape[aPerm[KA_IDX]];
+        const int64_t kB = logicalShape[bPerm[KB_IDX]];
+        // Independent cross-check: x2Scale carries one group slot per two
+        // 32-element fp4 groups along k (group layout follows perm_x2, so the
+        // k group count sits at the k slot index). A logical-basis call with a
+        // genuinely halved k (x2 256 logical fp4 against x1 k = 512) has a
+        // group count of k/64 = 4 and must NOT be restored to 512.
+        bool scaleGroupAgrees = false;
+        auto scaleX2ShapePtr = context.GetOptionalInputShape(SCALE_X2_IDX);
+        if (scaleX2ShapePtr != nullptr) {
+            const gert::Shape& scaleShape = scaleX2ShapePtr->GetStorageShape();
+            if (scaleShape.GetDimNum() > bPerm[KB_IDX]) {
+                const int64_t scaleGroups = scaleShape.GetDim(bPerm[KB_IDX]);
+                scaleGroupAgrees = scaleGroups > 0 &&
+                                   scaleGroups == Ops::NN::MathUtil::CeilDivision(
+                                                      Ops::NN::MathUtil::CeilDivision(kA, SUPPORTED_GROUP_SIZE),
+                                                      FP4X2_GROUPS_PER_SCALE_SLOT);
+            }
+        }
+        if (kA > 0 && kB > 0 && kB * FP4X2_VALUES_PER_BYTE == kA && scaleGroupAgrees) {
+            logicalShape.SetDim(bPerm[KB_IDX], kA);
+        }
+    }
+    if (bPerm[N_IDX] == 2) { // n slot reads the packed given dim (perm_x2 = [0, 1, 2])
+        auto scaleX2ShapePtr = context.GetOptionalInputShape(SCALE_X2_IDX);
+        if (scaleX2ShapePtr != nullptr && scaleX2ShapePtr->GetStorageShape().GetDimNum() > bPerm[N_IDX]) {
+            const int64_t scaleN = scaleX2ShapePtr->GetStorageShape().GetDim(bPerm[N_IDX]);
+            const int64_t nDim = logicalShape[bPerm[N_IDX]];
+            if (scaleN > 0 && nDim > 0 && nDim * FP4X2_VALUES_PER_BYTE == scaleN) {
+                logicalShape.SetDim(bPerm[N_IDX], scaleN);
+            }
+        }
+    }
+    return logicalShape;
+}
+
 ge::graphStatus TQBMMGetShapeMKN(const gert::Shape& aShape, const gert::Shape& bShape,
                                  const gert::ContinuousVector* aPermList, const gert::ContinuousVector* bPermList,
                                  MatMulV3Args& args, bool isMXFP8, bool isHIFP8, bool isHIFP4)
@@ -148,6 +235,22 @@ ge::graphStatus TQBMMGetShapeMKN(const gert::Shape& aShape, const gert::Shape& b
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
             args.opName, "x1", Ops::Base::ToString(aShape).c_str(),
             Ops::NN::FormatString("%s of %s must be exactly divisible by %lu", "K-axis", "x1", K_ALIGNMENT64).c_str());
+        return ge::GRAPH_FAILED;
+    }
+    // fp4x2 packs two values per byte along the packed axis; when permX2 maps it to the n slot
+    // (permX2 = [0, 1, 2]) the logical N must be even. bShape here is already the logical shape
+    // (GetX2LogicalOriginShape restored the n slot from its byte count when nDim * 2 == scaleN),
+    // so an even logical N with an odd byte count (N = 130 -> 65 bytes) is NOT rejected here.
+    // This is the fallback for the GE graph path, which bypasses the aclnn op_api check. The
+    // predicate keys on the 4-bit packed dtype (not isMXFP8, which also covers MXFP8).
+    const bool x2Is4BitPacked = args.bType == ge::DT_FLOAT4_E2M1 || args.bType == Ops::NN::DT_HIFLOAT4;
+    if (x2Is4BitPacked && bPerm[N_IDX] == ALLOW_DIM - 1 && n % FP4X2_VALUES_PER_BYTE != 0) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            args.opName, "x2", Ops::Base::ToString(bShape).c_str(),
+            Ops::NN::FormatString(
+                "In %s case with permX2 = [0, 1, 2], %s of %s must be %s for fp4x2 packing, got N = %ld",
+                isHIFP4 ? "HIFP4" : "MXFP4", "N-axis", "x2", "even", n)
+                .c_str());
         return ge::GRAPH_FAILED;
     }
     if (!isMXFP8 && !isHIFP8 && !isHIFP4 && (kA != TQBMM_VALID_K || n != TQBMM_VALID_N)) {
@@ -211,7 +314,7 @@ ge::graphStatus TQBMMGetShape(const gert::TilingContext& context, MatMulV3Args& 
                               bool isHIFP4)
 {
     const gert::Shape& aShape = context.GetInputShape(0)->GetOriginShape();
-    const gert::Shape& bShape = context.GetInputShape(1)->GetOriginShape();
+    const gert::Shape bShape = GetX2LogicalOriginShape(context);
     auto attrs = context.GetAttrs();
     const gert::ContinuousVector* aPermList = attrs->GetAttrPointer<gert::ContinuousVector>(PERM_X1_IDX);
     const gert::ContinuousVector* bPermList = attrs->GetAttrPointer<gert::ContinuousVector>(PERM_X2_IDX);
@@ -503,7 +606,7 @@ ge::graphStatus TransposeQuantBatchMatMulTiling::CheckArgs()
         return ge::GRAPH_FAILED;
     }
     const gert::Shape& aShape = context_->GetInputShape(X1_IDX)->GetOriginShape();
-    const gert::Shape& bShape = context_->GetInputShape(X2_IDX)->GetOriginShape();
+    const gert::Shape bShape = GetX2LogicalOriginShape(*context_);
     const gert::Shape& cShape = context_->GetOutputShape(0)->GetOriginShape();
     const size_t aDimNum = aShape.GetDimNum();
     const size_t bDimNum = bShape.GetDimNum();

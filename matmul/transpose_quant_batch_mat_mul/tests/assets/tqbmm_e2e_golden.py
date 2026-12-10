@@ -18,7 +18,9 @@ torch API parameter mapping:
 - group_sizes : [gm, gn, gk] packed into the group_size attr
 - x1_dtype / x2_dtype : optional "carrier dtype" declarations - when a tensor
   is passed as a uint8 carrier, reinterpret its bit pattern as the declared
-  NPU dtype (ge.Bitcast semantics, e.g. enum 290 = hifloat8).
+  NPU dtype (ge.Bitcast semantics, e.g. enum 290 = hifloat8); float4_e2m1fn_x2
+  (enum 40 / ACL+256 override 296) carriers are nibble-unpacked to logical
+  float4 values (two values per stored byte, last axis doubled).
 
 All quantization semantics live in the kernel-level golden.
 """
@@ -50,6 +52,44 @@ _NPU_DTYPE_TO_NP_VIEW = {
     290: _util.np_hif8,
 }
 
+# float4_e2m1fn_x2 packed-carrier override (ACL code 40, normalized to the
+# ACL+256 override 296 below). Unlike the 1-byte carriers above, two fp4
+# values share one uint8 byte, so these need nibble unpacking instead of a
+# plain bitcast view.
+_FP4_E2M1_X2_ENUM = 296
+
+
+def _unpack_fp4_x2_carrier(tensor):
+    """Reinterpret a float4_e2m1fn_x2 carrier as unpacked float4 values.
+
+    Packed storage holds two fp4 values per uint8 byte (low nibble first);
+    the result doubles the last axis. Numpy inputs that are already
+    unpacked float4_e2m1 (TTK's 4-bit numpy dtype stores one value per
+    element) are passed through unchanged.
+    """
+    if isinstance(tensor, np.ndarray):
+        if _util.dtype_to_str(tensor.dtype) == "float4_e2m1":
+            return tensor
+        carrier = np.ascontiguousarray(tensor)
+    else:
+        import torch
+
+        raw = tensor.detach().cpu().contiguous()
+        if _util.dtype_to_str(raw.dtype) != "uint8":
+            raw = raw.view(torch.uint8)
+        carrier = raw.numpy()
+    if carrier.dtype != np.uint8:
+        carrier = carrier.view(np.uint8)
+    flat = carrier.reshape(-1)
+    logical = np.empty(flat.size * 2, dtype=np.uint8)
+    logical[0::2] = flat & 0x0F
+    logical[1::2] = flat >> 4
+    return (
+        logical.view(_util.np_fp4_e2m1)
+        .astype(np.float32)
+        .reshape(carrier.shape[:-1] + (carrier.shape[-1] * 2,))
+    )
+
 
 def _apply_npu_dtype_view(tensor, npu_dtype, arg_name):
     """Reinterpret a uint8 carrier tensor as its declared NPU dtype.
@@ -62,6 +102,8 @@ def _apply_npu_dtype_view(tensor, npu_dtype, arg_name):
     npu_dtype = int(npu_dtype)
     if npu_dtype < 256:
         npu_dtype += 256
+    if npu_dtype == _FP4_E2M1_X2_ENUM:
+        return _unpack_fp4_x2_carrier(tensor)
     np_dtype = _NPU_DTYPE_TO_NP_VIEW.get(npu_dtype)
     if np_dtype is None:
         raise NotImplementedError(
@@ -119,9 +161,14 @@ class CannOpsNnTransposeQuantBatchMatMulTestSpec:
         x2 = _apply_npu_dtype_view(x2, x2_dtype, "x2_dtype")
 
         temp_kwargs = dict(kwargs)
+        # The e2e plugin receives CPU-side pre-cast ND tensors. The TTK framework
+        # injects tensor_formats into kwargs; passing it through to the aclnn
+        # golden would trigger nz_input_to_nd on the contiguous ND data and
+        # corrupt the golden computation (DEFECT-003).
+        temp_kwargs.pop("tensor_formats", None)
         temp_kwargs["output_dtypes"] = [out_dtype]
 
-        return _aclnn.AclnnTransposeQuantBatchMatMulTestSpec.golden(
+        result = _aclnn.AclnnTransposeQuantBatchMatMulTestSpec.golden(
             x1,
             x2,
             bias=bias,
@@ -136,6 +183,20 @@ class CannOpsNnTransposeQuantBatchMatMulTestSpec:
             out=None,
             **temp_kwargs,
         )
+
+        # The op csrc carries dtype=34 (HIFP8) output as at::ScalarType::Byte
+        # (uint8). The kernel golden's cast_output_dtype produces the en_dtypes
+        # hifloat8 custom dtype; re-interpret it as uint8 bytes so the TTK
+        # comparator sees the same carrier dtype as the device output.
+        if out_dtype == "hifloat8" and result is not None:
+            converted = []
+            for r in result:
+                if r is not None and hasattr(r, "dtype") and "hifloat8" in str(r.dtype):
+                    converted.append(np.ascontiguousarray(r).view(np.uint8))
+                else:
+                    converted.append(r)
+            return converted
+        return result
 
 
 __spec__ = {

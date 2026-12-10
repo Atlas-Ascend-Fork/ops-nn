@@ -370,7 +370,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
 <!-- npu="950" id8 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
   - K-C[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，K仅支持512，N仅支持128。x1Scale和x2Scale仅支持1维，并且x1Scale要求shape为(M,), x2Scale要求shape为(N,)，groupSize仅支持配置为0，其他取值不生效。x1/x2输入支持FLOAT8_E5M2、FLOAT8_E4M3FN两种类型，x1Scale/x2Scale仅支持FLOAT32类型。
-  - MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，支持MXFP8和MXFP4两种数据类型。K仅支持64的倍数。x1Scale和x2Scale仅支持4维，并且x1Scale要求shape为(M, B, K/64, 2)，当permX2为[0, 1, 2]时，x2Scale要求shape为(B, K/64, N, 2)；当permX2为[0, 2, 1]时，x2Scale要求shape为(B, N, K/64, 2)。groupSize的groupSizeM和groupSizeN仅支持0或1，groupSizeK仅支持32。x1/x2输入支持FLOAT8_E4M3FN、FLOAT4_E2M1数据类型，x1Scale/x2Scale仅支持FLOAT8_E8M0类型。
+  - MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，支持MXFP8和MXFP4两种数据类型。K仅支持64的倍数。x1Scale和x2Scale仅支持4维，并且x1Scale要求shape为(M, B, K/64, 2)，当permX2为[0, 1, 2]时，x2Scale要求shape为(B, K/64, N, 2)；当permX2为[0, 2, 1]时，x2Scale要求shape为(B, N, K/64, 2)。groupSize的groupSizeM和groupSizeN仅支持0或1，groupSizeK仅支持32。x1/x2输入支持FLOAT8_E4M3FN、FLOAT4_E2M1数据类型，x1Scale/x2Scale仅支持FLOAT8_E8M0类型。MXFP4且permX2为[0, 1, 2]时，N必须为偶数（FLOAT4_E2M1沿N轴拼包，两个FP4值占一个字节），N为奇数时接口返回参数错误。
   - T-C[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，仅支持静态量化，x1Scale支持配置为空或(1,)，x2Scale要求shape为(N,)，groupSize配置不生效。x1Scale非空时仅支持UINT64/INT64类型，x2Scale需经过[trans_quant_param](../../../quant/trans_quant_param_v2/docs/aclnnTransQuantParamV2.md)预处理转换为UINT64/INT64类型，x1/x2仅支持HIFLOAT8类型。
   - groupSize相关约束：
     - 仅在MX量化场景中生效。

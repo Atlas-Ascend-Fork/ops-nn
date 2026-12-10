@@ -361,7 +361,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMulWeightNz(
 <!-- npu="950" id8 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
   - x1只支持3维，x2只支持昇腾私有格式，调用此接口之前，必须完成x2从ND到昇腾私有格式的转换。
-  - MX量化场景：K仅支持64的倍数。groupSize的groupSizeM和groupSizeN仅支持0或1，groupSizeK仅支持32。
+  - MX量化场景：K仅支持64的倍数。groupSize的groupSizeM和groupSizeN仅支持0或1，groupSizeK仅支持32。MXFP4且permX2为[0, 1, 2]时，N必须为偶数（FLOAT4_E2M1沿N轴拼包，两个FP4值占一个字节），N为奇数时接口返回参数错误。
   - HIFP8量化场景：x1、x2为HIFLOAT8，x1Scale可选（为空或(1,)，仅作占位、取值不参与计算），x2Scale为UINT64类型且shape为(N,)，groupSize传0（传非0值不报错、不生效），K、N为正数即可，无对齐要求；dtype为34时输出HIFLOAT8（T-C场景），需用户自行按HIFLOAT8解析。
   - groupSize相关约束：
     - 仅在MX量化场景中生效。
