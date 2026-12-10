@@ -239,7 +239,7 @@ aclnnStatus aclnnFusedCrossEntropyLossWithMaxSum(
       <td class="tg-0pky">Dim 0 of vocabParallelLogitsOptional is inconsistent with that of logitsMax.</td>
     </tr>
     <tr>
-      <td class="tg-0pky">The vocab dimension (last dim) of vocabParallelLogitsOptional is 0.</td>
+      <td class="tg-0pky">The number of rows (dim 0) or the vocab dimension (last dim) of vocabParallelLogitsOptional is less than or equal to 0.</td>
     </tr>
     <tr>
       <td class="tg-0lax">labelSmoothing is not equal to 0.</td>
@@ -294,6 +294,7 @@ aclnnStatus aclnnFusedCrossEntropyLossWithMaxSum(
 
 - Deterministic computation:
   - aclnnFusedCrossEntropyLossWithMaxSum defaults to a deterministic implementation.
+- When vocabParallelLogitsOptional is not null, its shape must be 2-D: the number of rows (dim 0, bt) must be consistent with that of logitsMax, and both the number of rows (bt) and the vocab dimension (last dim, V) must be greater than 0.
 
 ## Example
 

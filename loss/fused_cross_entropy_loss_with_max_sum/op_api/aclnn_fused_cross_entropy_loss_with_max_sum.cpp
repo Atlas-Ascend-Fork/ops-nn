@@ -92,9 +92,12 @@ static inline bool CheckShape(const aclTensor* logitsMax, const aclTensor* sumEx
                     vocabParallelLogitsOptional->GetViewShape().GetDim(DIM0), logitsMax->GetViewShape().GetDim(DIM0));
             return false;
         }
-        // 词表维为空（V=0）属不支持形态，kernel无法对空词表做softmax计算
-        if (vocabParallelLogitsOptional->GetViewShape().GetDim(DIM1) <= 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "vocabParallelLogitsOptional vocabulary size is %ld and must be positive.",
+        // bt与v均需大于0（与tiling层校验保持一致），kernel无法对空行或空词表做计算
+        if (vocabParallelLogitsOptional->GetViewShape().GetDim(DIM0) <= 0 ||
+            vocabParallelLogitsOptional->GetViewShape().GetDim(DIM1) <= 0) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "vocabParallelLogitsOptional bt and v must be greater than 0, but got bt=%ld, v=%ld.",
+                    vocabParallelLogitsOptional->GetViewShape().GetDim(DIM0),
                     vocabParallelLogitsOptional->GetViewShape().GetDim(DIM1));
             return false;
         }

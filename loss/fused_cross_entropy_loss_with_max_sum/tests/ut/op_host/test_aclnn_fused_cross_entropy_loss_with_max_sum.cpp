@@ -124,6 +124,25 @@ TEST_F(l2_fused_cross_entropy_loss_with_max_sum_test, vocab_zero_dim_rejected)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
+// issue #12313：bt=0 属不支持形态，aclnn应与tiling一致地拦截，返回161002
+TEST_F(l2_fused_cross_entropy_loss_with_max_sum_test, vocab_zero_bt_rejected)
+{
+    auto logitsMax = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto sumExpLogits = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 5);
+    auto predictedLogits = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 5);
+    auto vocabParallelLogitsOptional = TensorDesc({0, 8}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 5);
+    float labelSmoothing = 0.0f;
+    auto lossOut = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto softMaxOutOptional = TensorDesc({0, 8}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 5);
+    auto ut = OP_API_UT(
+        aclnnFusedCrossEntropyLossWithMaxSum,
+        INPUT(logitsMax, sumExpLogits, predictedLogits, labelSmoothing, nullptr, nullptr, vocabParallelLogitsOptional),
+        OUTPUT(lossOut, softMaxOutOptional));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
 // issue #7473：vocabParallelLogitsOptional非空时softMaxOutOptional必填，缺省返回161001
 TEST_F(l2_fused_cross_entropy_loss_with_max_sum_test, vocab_not_null_softmax_null_rejected)
 {
