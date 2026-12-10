@@ -278,7 +278,9 @@ static bool CheckQuantAttr(NodeIo& quantV2NodeIo)
         quantV2NodeIo.node.GetInputDesc(QUANT_PORT_OFFSET, quantV2Input2Desc);
         DataType input2Dtype = quantV2Input2Desc.GetDataType();
         if (input2Dtype != DT_BF16 && input2Dtype != DT_INT32) {
-            OPS_LOG_D(PASS_NAME.c_str(), "AscendQuantV2 input2 dtype %d not satisfied.", input2Dtype);
+            OPS_LOG_D(PASS_NAME.c_str(),
+                      "AscendQuantV2 input2 dtype %d not satisfied, expected DT_BF16(%d) or DT_INT32(%d).", input2Dtype,
+                      static_cast<int>(DT_BF16), static_cast<int>(DT_INT32));
             return false;
         }
     }
@@ -309,7 +311,9 @@ static bool CheckQuant(NodeIo& quantV2NodeIo)
     quantV2NodeIo.node.GetInputDesc(QUANT_PORT_X, quantV2Input0Desc);
     DataType input0Dtype = quantV2Input0Desc.GetDataType();
     if (input0Dtype != DT_FLOAT16 && input0Dtype != DT_BF16) {
-        OPS_LOG_D(PASS_NAME.c_str(), "AscendQuantV2 input0 dtype %d not satisfied.", input0Dtype);
+        OPS_LOG_D(PASS_NAME.c_str(),
+                  "AscendQuantV2 input0 dtype %d not satisfied, expected DT_FLOAT16(%d) or DT_BF16(%d).", input0Dtype,
+                  static_cast<int>(DT_FLOAT16), static_cast<int>(DT_BF16));
         return false;
     }
 
@@ -317,7 +321,9 @@ static bool CheckQuant(NodeIo& quantV2NodeIo)
     quantV2NodeIo.node.GetInputDesc(QUANT_PORT_SCALE, quantV2Input1Desc);
     DataType input1Dtype = quantV2Input1Desc.GetDataType();
     if (input1Dtype != DT_BF16 && input1Dtype != DT_FLOAT) {
-        OPS_LOG_D(PASS_NAME.c_str(), "AscendQuantV2 input1 dtype %d not satisfied.", input1Dtype);
+        OPS_LOG_D(PASS_NAME.c_str(),
+                  "AscendQuantV2 input1 dtype %d not satisfied, expected DT_BF16(%d) or DT_FLOAT(%d).", input1Dtype,
+                  static_cast<int>(DT_BF16), static_cast<int>(DT_FLOAT));
         return false;
     }
 

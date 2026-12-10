@@ -792,18 +792,18 @@ static ge::graphStatus FillTilingData(gert::TilingContext* context, const Ctx& c
 // 打印 TilingData 关键字段（调试日志）
 static void LogTilingData(gert::TilingContext* context, const Ctx& ctx, const ActULQClampMaxGradTilingData* td)
 {
-    OP_LOGI(context, "ActULQClampMaxGrad tiling: dtype=%d axisNum=%d isTailR=%d usedCoreNum=%d isGroup=%d",
+    OP_LOGD(context, "ActULQClampMaxGrad tiling: dtype=%d axisNum=%d isTailR=%d usedCoreNum=%d isGroup=%d",
             static_cast<int>(ctx.dtype), ctx.axisNum, static_cast<int>(ctx.isTailR), ctx.usedCoreNum,
             static_cast<int>(ctx.isGroup));
-    OP_LOGI(context, "  axisShape=[%ld,%ld] axisStride=[%ld,%ld] aLoopCntTotal=%ld aSplitChunkCnt=%ld",
+    OP_LOGD(context, "  axisShape=[%ld,%ld] axisStride=[%ld,%ld] aLoopCntTotal=%ld aSplitChunkCnt=%ld",
             td->axisShape[0], td->axisShape[1], td->axisStride[0], td->axisStride[1], td->aLoopCntTotal,
             td->aSplitChunkCnt);
-    OP_LOGI(context, "  bigCore=%ld*%d smallCore=%ld*%d aSplit=%d rSplit=%d", td->aBigCoreLoopCnt, td->aBigCoreCnt,
+    OP_LOGD(context, "  bigCore=%ld*%d smallCore=%ld*%d aSplit=%d rSplit=%d", td->aBigCoreLoopCnt, td->aBigCoreCnt,
             td->aSmallCoreLoopCnt, td->usedCoreNum - td->aBigCoreCnt, td->aSplitAxisIdx, td->rSplitAxisIdx);
-    OP_LOGI(context, "  aUbFactor=%ld/%ld rUbFactor=%ld/%ld innerAProd=%ld/%ld innerRProd=%ld/%ld rLoopCntTotal=%ld",
+    OP_LOGD(context, "  aUbFactor=%ld/%ld rUbFactor=%ld/%ld innerAProd=%ld/%ld innerRProd=%ld/%ld rLoopCntTotal=%ld",
             td->aUbFactor, td->aUbFactorAlign, td->rUbFactor, td->rUbFactorAlign, td->innerAProd, td->innerAProdAlign,
             td->innerRProd, td->innerRProdAlign, td->rLoopCntTotal);
-    OP_LOGI(context, "  UB: preRed=%ld postRed=%ld tmp=%ld cache=%ld rGroupCnt=%ld", td->preReduceUbSize,
+    OP_LOGD(context, "  UB: preRed=%ld postRed=%ld tmp=%ld cache=%ld rGroupCnt=%ld", td->preReduceUbSize,
             td->postReduceUbSize, td->tmpBufUbSize, td->cacheBufUbSize, td->rGroupCnt);
 }
 

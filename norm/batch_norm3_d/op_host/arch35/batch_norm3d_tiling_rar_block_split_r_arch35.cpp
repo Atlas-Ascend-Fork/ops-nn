@@ -65,8 +65,6 @@ public:
 protected:
     bool IsCapable() override
     {
-        OP_LOGI(context_->GetNodeName(),
-                "BatchNorm3DRARBlockSplitRTiling IsCapable: enter IsCapable function to judge.");
         // R0 多核切分时 tail A 统计量有误，交由 Welford 模板处理
         if (r1_ < static_cast<int64_t>(aicoreParams_.blockDim)) {
             return false;
@@ -283,8 +281,10 @@ ge::graphStatus BatchNorm3DRARBlockSplitRTiling::DoOpTiling()
     int64_t ubSizeCanUse = static_cast<int64_t>(aicoreParams_.ubSize) - runningMeanVarSize - saveMeanRstdSize -
                            betaGammaSize - blockDimAlignSize - tmpbuffer3AlignSize;
     OP_LOGI(context_->GetNodeName(), "BatchNorm3DRARBlockSplitRTiling DoOpTiling: ubSizeCanUse is %lu !", ubSizeCanUse);
-    OP_CHECK_IF(ubSizeCanUse <= 0, OP_LOGI(context_->GetNodeName(), "ubSizeCanUse is not a positive number."),
-                return ge::GRAPH_PARAM_INVALID);
+    OP_CHECK_IF(
+        ubSizeCanUse <= 0,
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "ubSizeCanUse %ld is not a positive number.", ubSizeCanUse),
+        return ge::GRAPH_PARAM_INVALID);
 
     // Step2: 根据ubSizeCanUse，算出ubFactor，并进行对齐操作
     int64_t ubFactor = ubSizeCanUse /
@@ -295,7 +295,9 @@ ge::graphStatus BatchNorm3DRARBlockSplitRTiling::DoOpTiling()
 
     ubFactor = Ops::Base::FloorAlign(ubFactor, blockSize_ / elemSize);
 
-    OP_CHECK_IF(ubFactor == 0, OP_LOGI(context_->GetNodeName(), "ubFactor is 0."), return ge::GRAPH_PARAM_INVALID);
+    OP_CHECK_IF(ubFactor == 0,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "ubFactor is 0, ubSizeCanUse is %ld.", ubSizeCanUse),
+                return ge::GRAPH_PARAM_INVALID);
     batchNormTilingData.ubFactor = ubFactor;
     OP_LOGI(context_->GetNodeName(), "BatchNorm3DRARBlockSplitRTiling DoOpTiling: ubFactor is %lu !\n", ubFactor);
 

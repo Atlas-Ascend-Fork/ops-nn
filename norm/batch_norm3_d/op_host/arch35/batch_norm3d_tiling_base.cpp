@@ -381,7 +381,7 @@ ge::graphStatus BatchNorm3DRegbaseTilingBase::GetShapeAttrsInfo()
     OP_CHECK_IF(GetAttrsAndCheckValid() != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Get attrs failed"), return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(!isTraining_, OP_LOGI(context_, "This node only support training."), return ge::GRAPH_PARAM_INVALID);
+    OP_CHECK_IF(!isTraining_, OP_LOGI(context_, "This node only supports training."), return ge::GRAPH_PARAM_INVALID);
 
     OP_CHECK_IF(GetXYShapesAndCheckValid() != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
 

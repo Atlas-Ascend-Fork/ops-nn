@@ -207,7 +207,7 @@ static bool CheckShape(const aclTensor* self, const aclTensor* inputScaleOptiona
             if (scaleShape.GetDim(0) != offsetShape.GetDim(0)) {
                 OP_LOGE_WITHOUT_REPORT(
                     ACLNN_ERR_PARAM_INVALID, "%s",
-                    "The shape of inputOffsetOptional does not matches the shape of inputScaleOptional.");
+                    "The shape of inputOffsetOptional does not match the shape of inputScaleOptional.");
                 REPORT_PREDEFINED_ERR_MSG(
                     "EZ0010", (std::vector<const char*>{"param_names", "op_name", "incorrect_shapes", "reason"}),
                     (std::vector<const char*>{
@@ -215,7 +215,7 @@ static bool CheckShape(const aclTensor* self, const aclTensor* inputScaleOptiona
                         (std::string(op::ToString(scaleShape).GetString()) + "," +
                          op::ToString(offsetShape).GetString())
                             .c_str(),
-                        "The shape of inputOffsetOptional does not matches the shape of inputScaleOptional."}));
+                        "The shape of inputOffsetOptional does not match the shape of inputScaleOptional."}));
                 return false;
             }
         }

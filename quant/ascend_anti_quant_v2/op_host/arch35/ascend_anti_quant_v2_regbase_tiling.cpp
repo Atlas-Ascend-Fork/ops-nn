@@ -327,25 +327,25 @@ ge::graphStatus AscendAntiQuantV2Regbase::GetOpParam()
     const gert::Shape& scaleInputShape = EnsureXAndScaleNotScalar(scaleInput->GetStorageShape());
     const gert::Shape& yInputShape = EnsureYNotScalar(yOut->GetStorageShape());
     OP_CHECK_IF((CheckAttrs(xInputShape) != ge::GRAPH_SUCCESS),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "op attrs is invalid."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "op attrs are invalid."), return ge::GRAPH_FAILED);
 
     // check the shape of the y is valid
     OP_CHECK_IF((CheckOutputValid(xInputShape, yInputShape) != ge::GRAPH_SUCCESS),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "x and y is invalid."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "x and y are invalid."), return ge::GRAPH_FAILED);
 
     // check the shape of the scale is valid
     OP_CHECK_IF((CheckInputValid(xInputShape, scaleInputShape, "scale") != ge::GRAPH_SUCCESS),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "x and scale is invalid."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "x and scale are invalid."), return ge::GRAPH_FAILED);
     // if offset is not null, check the shape of the offset
     if (hasOffset_) {
         const gert::Shape& offsetInputShape = EnsureXAndScaleNotScalar(offsetInput->GetStorageShape());
         // check scale and offset is same
         OP_CHECK_IF((CheckShapeEqual(scaleInputShape, offsetInputShape) != ge::GRAPH_SUCCESS),
-                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "scale and offset is invalid."),
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "scale and offset are invalid."),
                     return ge::GRAPH_FAILED);
         // check the shape of the offset is valid
         OP_CHECK_IF((CheckInputValid(xInputShape, offsetInputShape, "offset") != ge::GRAPH_SUCCESS),
-                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "x and offset is invalid."),
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "x and offset are invalid."),
                     return ge::GRAPH_FAILED);
     }
     // check excute mode

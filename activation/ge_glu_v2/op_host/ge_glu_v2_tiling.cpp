@@ -535,12 +535,13 @@ static size_t GetAttrSplitDim(const gert::TilingContext* context)
 
     size_t splitDimU = splitDim < 0 ? splitDim + inputShapeSize : splitDim;
 
-    OP_CHECK_IF((splitDimU >= inputShapeSize),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "dim", std::to_string(splitDimU).c_str(),
-                                                      ("dim must be in the range [-" + std::to_string(inputShapeSize) +
-                                                       ", " + std::to_string(inputShapeSize) + "]")
-                                                          .c_str()),
-                return SPLIT_ERROR_STATUS);
+    OP_CHECK_IF(
+        (splitDimU >= inputShapeSize),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "dim", std::to_string(splitDim).c_str(),
+                                              ("dim must be in the range [-" + std::to_string(inputShapeSize) + ", " +
+                                               std::to_string(static_cast<int64_t>(inputShapeSize) - 1) + "]")
+                                                  .c_str()),
+        return SPLIT_ERROR_STATUS);
 
     OP_CHECK_IF(
         (inputShape.GetDim(splitDimU) % SPLIT_FACTOR != 0),
@@ -612,7 +613,10 @@ static ge::graphStatus GetTillingParam(const gert::TilingContext* context, Tilin
     int64_t ny = n * y;
     OP_CHECK_IF(
         (x == 0 || ny == 0),
-        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", "0", "x must not be an empty tensor"),
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+            context->GetNodeName(), "x", std::to_string(x).c_str(),
+            ("input x must not be an empty tensor, but got x: " + std::to_string(x) + ", ny: " + std::to_string(ny))
+                .c_str()),
         return ge::GRAPH_FAILED);
 
     auto compileInfo = context->GetCompileInfo<GeGluV2CompileInfo>();

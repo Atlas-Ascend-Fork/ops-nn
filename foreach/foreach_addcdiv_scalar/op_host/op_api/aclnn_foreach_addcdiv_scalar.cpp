@@ -66,7 +66,7 @@ static inline bool CheckFormat(const aclTensorList* x1, const aclTensorList* x2,
 {
     // x1/x2/x3/out/scalar格式不能是私有格式（ND/NCL/NCHW等通用格式均放行，与同族foreach算子口径一致）
     if (IsPrivateFormat(scalar->GetStorageFormat())) {
-        const std::string reason = "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.";
+        const std::string reason = "Format only supports ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.";
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s", reason.c_str());
         REPORT_PREDEFINED_ERR_MSG(
             "EZ0035", (std::vector<const char*>{"param_name", "op_name", "incorrect_format", "reason"}),
@@ -80,7 +80,7 @@ static inline bool CheckFormat(const aclTensorList* x1, const aclTensorList* x2,
         const char* names[TENSOR_LIST_NUM] = {"x1", "x2", "x3", "out"};
         for (uint32_t j = 0; j < TENSOR_LIST_NUM; ++j) {
             if (IsPrivateFormat(tensors[j]->GetStorageFormat())) {
-                const std::string reason = "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.";
+                const std::string reason = "Format only supports ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.";
                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s", reason.c_str());
                 REPORT_PREDEFINED_ERR_MSG(
                     "EZ0035", (std::vector<const char*>{"param_name", "op_name", "incorrect_format", "reason"}),

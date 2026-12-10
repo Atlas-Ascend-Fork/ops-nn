@@ -110,13 +110,15 @@ static bool CheckShape(const aclTensor* self, const aclTensor* scale, const aclT
 static bool CheckQuantValue(int64_t quantMin, int64_t quantMax)
 {
     if (quantMin > quantMax) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "`quantMin` should be less than or equal to `quantMax`.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "`quantMin` (%ld) should be less than or equal to `quantMax` (%ld).", quantMin,
+                quantMax);
         return false;
     }
     constexpr int64_t QUANT_BOUND_LIMIT = 16777215; // 2^24 - 1，与 Host/tiling 同口径
     if (quantMin < -QUANT_BOUND_LIMIT || quantMax > QUANT_BOUND_LIMIT) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "quant bounds out of representable range [-%ld, %ld].", QUANT_BOUND_LIMIT,
-                QUANT_BOUND_LIMIT);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "quant bounds out of representable range [-%ld, %ld], but got quantMin: %ld, quantMax: %ld.",
+                QUANT_BOUND_LIMIT, QUANT_BOUND_LIMIT, quantMin, quantMax);
         return false;
     }
     return true;

@@ -209,5 +209,26 @@ TEST_F(l2_foreach_addcdiv_scalar_test, ascend910B2_foreach_addcdiv_scalar_test_x
 
     auto ut = OP_API_UT(aclnnForeachAddcdivScalar, INPUT(xList, x2List, x3List, scalar), OUTPUT(outList));
     uint64_t workspaceSize = 0;
-    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+// V1 scalar 私有格式（NC1HWC0）：应拒绝（命中 CheckFormat 的 scalar 私有格式分支）
+TEST_F(l2_foreach_addcdiv_scalar_test, ascend910B2_foreach_addcdiv_scalar_test_scalar_private_format)
+{
+    vector<vector<int64_t>> selfDims = {{2, 2}};
+    vector<int64_t> scalarDims = {1};
+    auto x = TensorDesc(selfDims[0], ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1.0, 1.0);
+    auto x2 = TensorDesc(selfDims[0], ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1.0, 1.0);
+    auto x3 = TensorDesc(selfDims[0], ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0.1, 1.0);
+    auto scalar = TensorDesc(scalarDims, ACL_FLOAT, ACL_FORMAT_NC1HWC0).ValueRange(1.0, 2.0);
+    auto out = TensorDesc(selfDims[0], ACL_FLOAT, ACL_FORMAT_ND).Precision(0.001, 0.001);
+    auto xList = TensorListDesc({x});
+    auto x2List = TensorListDesc({x2});
+    auto x3List = TensorListDesc({x3});
+    auto outList = TensorListDesc({out});
+
+    auto ut = OP_API_UT(aclnnForeachAddcdivScalar, INPUT(xList, x2List, x3List, scalar), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
 }

@@ -98,7 +98,8 @@ static bool CheckAttr(const aclTensor* self, int64_t group, double eps, bool act
     OP_CHECK(eps > 0.0, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected eps to be greater than 0, got %lf.", eps),
              return false);
     // 检查activateSilu是否为true
-    OP_CHECK(activateSilu == true, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected activateSilu is TRUE"), return false);
+    OP_CHECK(activateSilu == true, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected activateSilu to be true, but got false."),
+             return false);
     // 检查C是否能被group整除
     OP_CHECK(self->GetViewShape()[1] % group == 0,
              OP_LOGE(ACLNN_ERR_PARAM_INVALID,
@@ -141,7 +142,7 @@ static bool CheckShape(const aclTensor* self, const aclTensor* gamma, const aclT
         (beta->GetViewShape().GetDimNum() != 1 || beta->GetViewShape()[0] != self->GetViewShape()[1])) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                 "Expected bias to be a vector of size equal to the number of channels in "
-                "input, but got weight of shape %s and input of shape %s.",
+                "input, but got bias of shape %s and input of shape %s.",
                 op::ToString(beta->GetViewShape()).GetString(), op::ToString(self->GetViewShape()).GetString());
         return false;
     }

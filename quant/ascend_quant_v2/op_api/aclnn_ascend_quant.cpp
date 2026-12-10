@@ -333,7 +333,7 @@ static aclnnStatus Int42Int32PackedTensor(const aclTensor* out, const aclTensor*
                                           aclOpExecutor* executor)
 {
     if (dstType != op::DataType::DT_INT32) {
-        OP_LOGD("AclnnAscendQuant output do not need to pack.");
+        OP_LOGD("AclnnAscendQuant output does not need to be packed.");
         return ACLNN_SUCCESS;
     }
     // if dstType is int32, pack output

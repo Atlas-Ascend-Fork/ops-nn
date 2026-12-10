@@ -24,8 +24,6 @@ static ge::graphStatus Tiling4BatchNorm3D(gert::TilingContext* context)
 
 ge::graphStatus TilingPrepare4BatchNorm3D(gert::TilingParseContext* context)
 {
-    OP_LOGD(context->GetNodeName(), "TilingPrepare4BatchNorm3D enter.");
-
     auto compileInfo = GetCompileInfoPtr<BatchNorm3DCompileInfo>(context);
     OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
     auto platformInfo = context->GetPlatformInfo();
