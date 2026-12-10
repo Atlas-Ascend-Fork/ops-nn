@@ -217,6 +217,11 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
 
 ## Constraints
 
+- **aclGraph**
+  - This API preprocesses weights. The first-phase API writes the packed output synchronously, and the second-phase API returns success. Packing is outside the captured graph. Replay neither reads the original weight nor runs packing again.
+  - Pack static weights before `aclmdlRICaptureBegin` whenever possible. If you call the API during capture, ensure the weight is already ready and check the return status of the first-phase API. Graph consumers read the packed result produced at that call. Keep the output buffer valid. Avoid freeing, overwriting, or reusing it while a replay is running.
+  - Packing dynamic weights produced during replay of the same graph is unsupported. If the weight changes between replays, produce and pack it outside the consumer graph. Write the result to the buffer bound to that graph and ensure the write completes before starting replay.
+
 - Determinism description:
 
   <!-- npu="950,A3,910b" id9 -->

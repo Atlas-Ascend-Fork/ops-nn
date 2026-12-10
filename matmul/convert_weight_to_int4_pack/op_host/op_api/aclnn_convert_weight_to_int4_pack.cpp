@@ -12,6 +12,7 @@
 #include <vector>
 #include <limits>
 #include <exception>
+#include <dlfcn.h>
 #include "base/err_msg.h"
 #include "runtime/mem.h"
 #include "opdev/make_op_executor.h"
@@ -446,6 +447,56 @@ static void TransOriginalShape(aclTensor* weightInt4Pack)
     weightInt4Pack->SetOriginalShape(viewShape);
     OP_LOGD("The correction of the original shape for weightInt4PackNZ is completed.");
 }
+
+// Synchronous D2H/H2D is rejected while this thread is in GLOBAL aclGraph capture.
+// RELAXED mode executes the copies immediately and does not record them.
+// The runtime entry is resolved with dlsym so op_api UT can link against aclrt_stub,
+// which does not define this symbol. A missing symbol means capture is not in use.
+using CaptureExchangeFn = aclError (*)(aclmdlRICaptureMode*);
+
+static CaptureExchangeFn GetCaptureExchangeFn()
+{
+    static CaptureExchangeFn fn = []() -> CaptureExchangeFn {
+        void* handle = dlopen(nullptr, RTLD_LAZY);
+        if (handle == nullptr) {
+            return nullptr;
+        }
+        return reinterpret_cast<CaptureExchangeFn>(dlsym(handle, "aclmdlRICaptureThreadExchangeMode"));
+    }();
+    return fn;
+}
+
+class CaptureRelaxedGuard {
+public:
+    CaptureRelaxedGuard()
+    {
+        exchange_ = GetCaptureExchangeFn();
+        if (exchange_ == nullptr) {
+            return;
+        }
+        aclmdlRICaptureMode requested = ACL_MODEL_RI_CAPTURE_MODE_RELAXED;
+        if (exchange_(&requested) != ACL_SUCCESS) {
+            return;
+        }
+        previous_ = requested;
+        active_ = true;
+    }
+
+    ~CaptureRelaxedGuard()
+    {
+        if (active_) {
+            exchange_(&previous_);
+        }
+    }
+
+    CaptureRelaxedGuard(const CaptureRelaxedGuard&) = delete;
+    CaptureRelaxedGuard& operator=(const CaptureRelaxedGuard&) = delete;
+
+private:
+    CaptureExchangeFn exchange_ = nullptr;
+    bool active_ = false;
+    aclmdlRICaptureMode previous_ = ACL_MODEL_RI_CAPTURE_MODE_GLOBAL;
+};
 } // namespace
 
 aclnnStatus aclnnConvertWeightToINT4PackGetWorkspaceSize(const aclTensor* weight, aclTensor* weightInt4Pack,
@@ -463,7 +514,8 @@ try {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Host element count [%ld] should be in (0, %ld)", shapeSize, MAX_HOST_ELEMS),
         return ACLNN_ERR_PARAM_INVALID);
 
-    // 从device拷贝数据到host
+    // 从device拷贝数据到host。捕获期间切到 RELAXED，避免 GLOBAL 捕获拒绝同步拷贝。
+    CaptureRelaxedGuard captureGuard;
     std::vector<int32_t> weightData(shapeSize, 0);
     auto ret = aclrtMemcpy(weightData.data(), weightData.size() * sizeof(weightData[0]), weight->GetTensor()->GetAddr(),
                            weightData.size() * sizeof(weightData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
