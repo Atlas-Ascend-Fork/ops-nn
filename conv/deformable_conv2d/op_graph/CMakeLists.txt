@@ -8,7 +8,6 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-message(STATUS "=== Debug: start ops.conv.deformable_conv2d.graph_plugin.CMakeLists.txt ")
 
 get_filename_component(OP_PARENT ${CMAKE_CURRENT_SOURCE_DIR} DIRECTORY)
 get_filename_component(OP_NAME ${OP_PARENT} NAME)
