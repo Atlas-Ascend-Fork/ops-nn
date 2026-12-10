@@ -145,7 +145,7 @@ static bool CheckParamsDataAndShape(const aclTensor* self, int64_t dim, const ac
     outShapeExpect.SetDim(static_cast<size_t>(positiveDim), outShapeExpectForDim);
     if (outShapeExpect != out->GetViewShape()) {
         const std::string reason = (("The shape of out must be " +
-                                     std::string(op::ToString(outShapeExpect).GetString()) + ", but get " +
+                                     std::string(op::ToString(outShapeExpect).GetString()) + ", but got " +
                                      std::string(op::ToString(out->GetViewShape()).GetString()) + "."));
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s", reason.c_str());
         REPORT_PREDEFINED_ERR_MSG(
@@ -227,7 +227,7 @@ aclnnStatus aclnnGluGetWorkspaceSize(const aclTensor* self, int64_t dim, const a
         auto splitResult = l0op::SplitV(selfContiguous, splitSize, positiveDim, uniqueExecutor.get());
         CHECK_RET(splitResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
         if (splitResult->Size() != static_cast<size_t>(SPLIT_NUM)) {
-            OP_LOGE(ACLNN_ERR_INNER, "The result of SplitV should be equal 2, but get %zu.", splitResult->Size());
+            OP_LOGE(ACLNN_ERR_INNER, "The result of SplitV should be equal to 2, but got %zu.", splitResult->Size());
             return ACLNN_ERR_INNER;
         }
 

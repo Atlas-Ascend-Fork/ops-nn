@@ -109,6 +109,9 @@ static ge::graphStatus InferShapeForMseLossGradRegbase(gert::InferShapeContext* 
     const gert::Shape declaredShape = *lossGradShape;
 
     if (Ops::Base::IsUnknownRank(*predictShape)) {
+        OP_LOGE(context->GetNodeName(),
+                "Input shape has unknown rank (%ld), infer shape cannot continue, set output shape to unknown rank.",
+                UNKNOWN_RANK_DIM_VALUE_);
         lossGradShape->SetDim(DIM_0, UNKNOWN_RANK_DIM_VALUE_);
         return ge::GRAPH_FAILED;
     }
@@ -181,27 +184,32 @@ static ge::graphStatus InferShapeForMseLossGrad(gert::InferShapeContext* context
     const gert::Shape* predictShape = context->GetInputShape(INPUT_PREDICT_IDX);
     OP_CHECK_IF(predictShape == nullptr,
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "predictShape",
-                                                         "failed to get input shape of predict"),
+                                                         "failed to get input shape of predict in "
+                                                         "InferShapeForMseLossGrad"),
                 return ge::GRAPH_FAILED);
     const gert::Shape* labelShape = context->GetInputShape(INPUT_LABEL_IDX);
     OP_CHECK_IF(labelShape == nullptr,
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "labelShape",
-                                                         "failed to get input shape of label"),
+                                                         "failed to get input shape of label in "
+                                                         "InferShapeForMseLossGrad"),
                 return ge::GRAPH_FAILED);
     const gert::Shape* doutShape = context->GetInputShape(INPUT_DOUT_IDX);
     OP_CHECK_IF(doutShape == nullptr,
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "doutShape",
-                                                         "failed to get input shape of dout"),
+                                                         "failed to get input shape of dout in "
+                                                         "InferShapeForMseLossGrad"),
                 return ge::GRAPH_FAILED);
 
     // output shape
     gert::Shape* lossGradShape = context->GetOutputShape(OUTPUT_LOSS_GRAD_IDX);
     OP_CHECK_IF(lossGradShape == nullptr,
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "lossGradShape",
-                                                         "failed to get output shape of y"),
+                                                         "failed to get output shape of y in InferShapeForMseLossGrad"),
                 return ge::GRAPH_FAILED);
     if (Ops::Base::IsUnknownRank(*predictShape)) {
-        OP_LOGD(context->GetNodeName(), "Input shape is -2, set output shape to (-2,)");
+        OP_LOGE(context->GetNodeName(),
+                "Input shape has unknown rank (%ld), infer shape cannot continue, set output shape to unknown rank.",
+                UNKNOWN_RANK_DIM_VALUE_);
         lossGradShape->SetDim(DIM_0, UNKNOWN_RANK_DIM_VALUE_);
         return ge::GRAPH_FAILED;
     }

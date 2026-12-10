@@ -151,3 +151,25 @@ TEST(ForeachZeroInplaceTilingTest, ignores_input_ref_output_format_metadata)
     };
     RunTilingCase(inputs, outputs, {1}, {1}, ge::GRAPH_SUCCESS, 1);
 }
+
+TEST(ForeachZeroInplaceTilingTest, rejects_mixed_input_dtypes)
+{
+    std::vector<TensorDescription> inputs = {
+        {{{2, 3}, {2, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        {{{2, 3}, {2, 3}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+    };
+    std::vector<TensorDescription> outputs = {
+        {{{2, 3}, {2, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+        {{{2, 3}, {2, 3}}, ge::DT_FLOAT, ge::FORMAT_ND},
+    };
+    RunTilingCase(inputs, outputs, {2}, {2}, ge::GRAPH_FAILED);
+}
+
+TEST(ForeachZeroInplaceTilingTest, rejects_input_rank_over_limit)
+{
+    std::vector<TensorDescription> inputs = {
+        {{{1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+    };
+    std::vector<TensorDescription> outputs = inputs;
+    RunTilingCase(inputs, outputs, {1}, {1}, ge::GRAPH_FAILED);
+}

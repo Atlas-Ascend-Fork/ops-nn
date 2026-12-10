@@ -35,7 +35,6 @@ const char* GetInferShapeNodeName(const gert::InferShapeContext* context)
 void ReportInferShapeError(gert::InferShapeContext* context, const std::string& msgReason)
 {
     const std::string msgOpName = std::string(GetInferShapeNodeName(context));
-    OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
     REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
                               (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
 }
@@ -49,7 +48,7 @@ bool NormalizeAndCheckSplitDim(int64_t& splitDim, size_t xDimNum, int64_t rawSpl
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     "GLU", "dim", std::to_string(rawSplitDim),
                     ("The value of attr [dim] must be in the range [-" + std::to_string(xDimNum) + ", " +
-                     std::to_string(xDimNum - 1) + "], but got [" + std::to_string(splitDim) + "].")),
+                     std::to_string(xDimNum - 1) + "], but got [" + std::to_string(rawSplitDim) + "]")),
                 return false);
     return true;
 }
@@ -89,10 +88,10 @@ static ge::graphStatus InferShapeForGlu(gert::InferShapeContext* context)
     OP_CHECK_IF(x_dim_num == 0,
                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                     "GLU", "x", std::to_string(x_dim_num),
-                    ("input x dim num is " + std::to_string(x_dim_num) + ", not support input x is scalar")),
+                    ("input x dim num is " + std::to_string(x_dim_num) + ", scalar input x is not supported")),
                 return GRAPH_FAILED);
 
-    OP_CHECK_IF(Ops::Base::IsUnknownRank(*x_shape), OP_LOGD("GLU", "input x is unknown rank, no need check."),
+    OP_CHECK_IF(Ops::Base::IsUnknownRank(*x_shape), OP_LOGD("GLU", "input x is unknown rank, no need to check."),
                 return GRAPH_SUCCESS);
 
     if (!NormalizeAndCheckSplitDim(split_dim, x_dim_num, *split_dim_ptr)) {

@@ -74,24 +74,24 @@ static ge::graphStatus TilingFuncUpdateTensorDesc(gert::TilingContext* context)
     }
     if (xDesc->GetStorageFormat() != ge::FORMAT_ND) {
         OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-            nodeName, "x", std::to_string(static_cast<int>(xDesc->GetStorageFormat())).c_str(), "must be ND.");
+            nodeName, "x", std::to_string(static_cast<int>(xDesc->GetStorageFormat())).c_str(), "must be ND");
         return ge::GRAPH_FAILED;
     }
     if (yDesc->GetStorageFormat() != ge::FORMAT_ND) {
         OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-            nodeName, "y", std::to_string(static_cast<int>(yDesc->GetStorageFormat())).c_str(), "must be ND.");
+            nodeName, "y", std::to_string(static_cast<int>(yDesc->GetStorageFormat())).c_str(), "must be ND");
         return ge::GRAPH_FAILED;
     }
     const int64_t xRank = static_cast<int64_t>(xShape->GetStorageShape().GetDimNum());
     if (xRank > MAX_RANK_X) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(nodeName, "x", std::to_string(xRank).c_str(),
-                                                 "rank must not exceed 8.");
+                                                 ("rank must not exceed " + std::to_string(MAX_RANK_X)).c_str());
         return ge::GRAPH_FAILED;
     }
     const int64_t shapeNum = static_cast<int64_t>(shapeAttr->GetSize());
     if (shapeNum < 1 || shapeNum > kMaxRank) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(nodeName, "shape", std::to_string(shapeNum).c_str(),
-                                                 "rank must be within [1, kMaxRank].");
+                                                 ("rank must be within [1, " + std::to_string(kMaxRank) + "]").c_str());
         return ge::GRAPH_FAILED;
     }
     const int64_t* shapeVals = shapeAttr->GetData();
@@ -99,14 +99,15 @@ static ge::graphStatus TilingFuncUpdateTensorDesc(gert::TilingContext* context)
     for (int64_t i = 0; i < shapeNum; i++) {
         if (shapeVals[i] < 0) {
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(nodeName, "shape", std::to_string(shapeVals[i]).c_str(),
-                                                     "all dimensions must be non-negative.");
+                                                     "all dimensions must be non-negative");
             return ge::GRAPH_FAILED;
         }
         numel *= shapeVals[i];
     }
     if (numel < kDescSize) {
-        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(nodeName, "shape", std::to_string(numel).c_str(),
-                                                  "element count must be at least kDescSize.");
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+            nodeName, "shape", std::to_string(numel).c_str(),
+            ("element count must be at least " + std::to_string(kDescSize)).c_str());
         return ge::GRAPH_FAILED;
     }
     const int64_t yNumel = yShape->GetStorageShape().GetShapeSize();

@@ -82,7 +82,7 @@ static ge::graphStatus CheckAdvanceStepInputShape(gert::InferShapeContext* conte
             return ge::GRAPH_FAILED;
         }
         if (shape->GetDim(0) == 0) {
-            OP_LOGE(context, "input %ld does not support empty tensor.", idx);
+            OP_LOGE(context, "1-D input %ld does not support empty tensor, dim0 is %ld.", idx, shape->GetDim(0));
             return ge::GRAPH_FAILED;
         }
     }
@@ -94,11 +94,12 @@ static ge::graphStatus CheckAdvanceStepInputShape(gert::InferShapeContext* conte
             continue;
         }
         if (shape->GetDimNum() != SIZE_2) {
-            OP_LOGE(context, "input %ld must be 2-D, got rank %zu.", idx, shape->GetDimNum());
+            OP_LOGE(context, "required input %ld must be 2-D, got rank %zu.", idx, shape->GetDimNum());
             return ge::GRAPH_FAILED;
         }
         if (shape->GetDim(0) == 0 || shape->GetDim(1) == 0) {
-            OP_LOGE(context, "input %ld does not support empty tensor.", idx);
+            OP_LOGE(context, "2-D input %ld does not support empty tensor, dim0 is %ld, dim1 is %ld.", idx,
+                    shape->GetDim(0), shape->GetDim(1));
             return ge::GRAPH_FAILED;
         }
     }
@@ -108,7 +109,7 @@ static ge::graphStatus CheckAdvanceStepInputShape(gert::InferShapeContext* conte
     // 跳过检查回落 V1；仅在已传入且 rank 已知时校验 rank（不比 tiling 更严格）
     auto specShape = context->GetOptionalInputShape(IDX_6);
     if (IsConcreteNonEmptyOptional(specShape) && specShape->GetDimNum() != SIZE_2) {
-        OP_LOGE(context, "input %ld must be 2-D, got rank %zu.", IDX_6, specShape->GetDimNum());
+        OP_LOGE(context, "optional input %ld must be 2-D, got rank %zu.", IDX_6, specShape->GetDimNum());
         return ge::GRAPH_FAILED;
     }
     auto accShape = context->GetOptionalInputShape(IDX_7);

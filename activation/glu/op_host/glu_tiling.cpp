@@ -39,7 +39,6 @@ const char* GetTilingNodeName(const gert::TilingParseContext* context)
 void ReportTilingError(const gert::TilingParseContext* context, const std::string& msgReason)
 {
     const std::string msgOpName = std::string(GetTilingNodeName(context));
-    OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
     REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
                               (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
 }
@@ -47,7 +46,6 @@ void ReportTilingError(const gert::TilingParseContext* context, const std::strin
 void ReportTilingErrorOpInfo(const gert::TilingParseContext* context, const std::string& msgReason)
 {
     const std::string msgOpName = std::string(Ops::Base::GetOpInfo(context));
-    OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
     REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
                               (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
 }

@@ -302,3 +302,17 @@ TEST_F(ThnnFusedGruCellGradTiling, thnn_fused_gru_cell_grad_base_b367_h2048_unaf
     EXPECT_EQ(tilingKey, 0U);
     EXPECT_EQ(blockDim, 32U);
 }
+
+// 拒绝：平台 coreNum 为 0
+TEST_F(ThnnFusedGruCellGradTiling, thnn_fused_gru_cell_grad_reject_zero_core_num)
+{
+    uint64_t tilingKey = 0;
+    EXPECT_FALSE(RunGruGradTiling({4, 8}, {4, 40}, ge::DT_FLOAT, ge::DT_FLOAT, true, &tilingKey, 0));
+}
+
+// 拒绝：平台 ubSize 为 0
+TEST_F(ThnnFusedGruCellGradTiling, thnn_fused_gru_cell_grad_reject_zero_ub_size)
+{
+    uint64_t tilingKey = 0;
+    EXPECT_FALSE(RunGruGradTiling({4, 8}, {4, 40}, ge::DT_FLOAT, ge::DT_FLOAT, true, &tilingKey, 48, 0));
+}

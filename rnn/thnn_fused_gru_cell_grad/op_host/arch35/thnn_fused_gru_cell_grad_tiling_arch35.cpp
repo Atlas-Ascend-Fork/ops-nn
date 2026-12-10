@@ -141,15 +141,19 @@ ge::graphStatus GetPlatformInfo(gert::TilingContext* context, ThnnFusedGruCellGr
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     tiling.coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(tiling.coreNum == 0, OP_LOGE(context, "CoreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(tiling.coreNum == 0, OP_LOGE(context, "CoreNum is 0, expected greater than 0."),
+                return ge::GRAPH_FAILED);
     uint64_t ub = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ub);
     tiling.ubSize = static_cast<int64_t>(ub);
-    OP_CHECK_IF(tiling.ubSize == 0, OP_LOGE(context, "UbSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(tiling.ubSize == 0, OP_LOGE(context, "UbSize is 0, expected greater than 0."), return ge::GRAPH_FAILED);
     tiling.blockSize = static_cast<int64_t>(Ops::Base::GetUbBlockSize(context));       // 不写死 32
     tiling.cacheLineSize = static_cast<int64_t>(Ops::Base::GetCacheLineSize(context)); // 不写死 256
     OP_CHECK_IF(tiling.blockSize == 0 || tiling.cacheLineSize == 0,
-                OP_LOGE(context, "BlockSize=%ld or cacheLineSize=%ld is 0", tiling.blockSize, tiling.cacheLineSize),
+                OP_LOGE(context,
+                        "BlockSize or cacheLineSize is 0, both must be greater than 0 (BlockSize=%ld, "
+                        "cacheLineSize=%ld).",
+                        tiling.blockSize, tiling.cacheLineSize),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

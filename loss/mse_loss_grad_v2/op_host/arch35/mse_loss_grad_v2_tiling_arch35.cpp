@@ -662,9 +662,15 @@ ge::graphStatus MseLossGradV2Tiling::RunTiling()
         OP_CHECK_IF(memset_s(rawTd->GetData(), rawTd->GetCapacity(), 0, rawTd->GetCapacity()) != EOK,
                     OP_LOGE(NodeName(), "Memset empty-tensor tilingdata error"), return ge::GRAPH_FAILED);
         rawTd->SetDataSize(sizeof(MseLossGradV2TilingData<MSE_LOSS_GRAD_V2_RANK_4>));
-        OP_CHECK_IF(ctx_->SetTilingKey(GET_TPL_TILING_KEY(MSE_LOSS_GRAD_V2_RANK_4)) != ge::GRAPH_SUCCESS,
-                    OP_LOGE(NodeName(), "SetTilingKey failed"), return ge::GRAPH_FAILED);
-        OP_CHECK_IF(ctx_->SetBlockDim(1) != ge::GRAPH_SUCCESS, OP_LOGE(NodeName(), "SetBlockDim failed"),
+        const auto emptyKeyRet = ctx_->SetTilingKey(GET_TPL_TILING_KEY(MSE_LOSS_GRAD_V2_RANK_4));
+        OP_CHECK_IF(emptyKeyRet != ge::GRAPH_SUCCESS,
+                    OP_LOGE(NodeName(), "SetTilingKey failed in empty-tensor path (RANK_4), ret=%d",
+                            static_cast<int>(emptyKeyRet)),
+                    return ge::GRAPH_FAILED);
+        const auto emptyBlockRet = ctx_->SetBlockDim(1);
+        OP_CHECK_IF(emptyBlockRet != ge::GRAPH_SUCCESS,
+                    OP_LOGE(NodeName(), "SetBlockDim failed in empty-tensor path, blockDim=1, ret=%d",
+                            static_cast<int>(emptyBlockRet)),
                     return ge::GRAPH_FAILED);
         OP_LOGI(NodeName(), "MseLossGradV2 empty tensor, bypass tiling (zeroed TilingData, key=RANK_4)");
         return ge::GRAPH_SUCCESS;
@@ -704,16 +710,20 @@ ge::graphStatus MseLossGradV2Tiling::RunTiling()
             return ret;
         }
         // UINT 枚举列表 [4, 8] 下标 0 → tilingKey 0（sub-kernel _0）
-        OP_CHECK_IF(ctx_->SetTilingKey(GET_TPL_TILING_KEY(MSE_LOSS_GRAD_V2_RANK_4)) != ge::GRAPH_SUCCESS,
-                    OP_LOGE(NodeName(), "SetTilingKey failed"), return ge::GRAPH_FAILED);
+        const auto rank4KeyRet = ctx_->SetTilingKey(GET_TPL_TILING_KEY(MSE_LOSS_GRAD_V2_RANK_4));
+        OP_CHECK_IF(rank4KeyRet != ge::GRAPH_SUCCESS,
+                    OP_LOGE(NodeName(), "SetTilingKey failed (RANK_4), ret=%d", static_cast<int>(rank4KeyRet)),
+                    return ge::GRAPH_FAILED);
     } else {
         ret = DoTilingAndSet<MSE_LOSS_GRAD_V2_RANK_8>();
         if (ret != ge::GRAPH_SUCCESS) {
             return ret;
         }
         // UINT 枚举列表 [4, 8] 下标 1 → tilingKey 1（sub-kernel _1）
-        OP_CHECK_IF(ctx_->SetTilingKey(GET_TPL_TILING_KEY(MSE_LOSS_GRAD_V2_RANK_8)) != ge::GRAPH_SUCCESS,
-                    OP_LOGE(NodeName(), "SetTilingKey failed"), return ge::GRAPH_FAILED);
+        const auto rank8KeyRet = ctx_->SetTilingKey(GET_TPL_TILING_KEY(MSE_LOSS_GRAD_V2_RANK_8));
+        OP_CHECK_IF(rank8KeyRet != ge::GRAPH_SUCCESS,
+                    OP_LOGE(NodeName(), "SetTilingKey failed (RANK_8), ret=%d", static_cast<int>(rank8KeyRet)),
+                    return ge::GRAPH_FAILED);
     }
     OP_LOGI(NodeName(), "SetTilingKey: RANK=%ld", mapped);
     return ge::GRAPH_SUCCESS;
@@ -792,18 +802,25 @@ ge::graphStatus MseLossGradV2Tiling::DoTilingAndSet()
     OP_LOGI(NodeName(), "  multicore: numCores=%ld totalTiles=%ld tilesMain=%ld coresTail=%ld", td->multicore.numCores,
             td->multicore.totalTiles, td->multicore.tilesMain, td->multicore.coresTail);
     OP_LOGI(NodeName(), "  maxBroShape=[%s]", Arr2String(td->maxBroShape, R).c_str());
+    std::string inputsInfo;
     for (int64_t i = 0; i < NUM_INPUTS; i++) {
-        OP_LOGI(NodeName(), "  input[%ld] shape=[%s] stride=[%s]", i, Arr2String(td->inputShapes[i], R).c_str(),
-                Arr2String(td->inputStrides[i], R).c_str());
+        inputsInfo += " input[" + std::to_string(i) + "] shape=[" + Arr2String(td->inputShapes[i], R) + "] stride=[" +
+                      Arr2String(td->inputStrides[i], R) + "]";
     }
+    OP_LOGI(NodeName(), "  inputs:%s", inputsInfo.c_str());
+    std::string outputsInfo;
     for (int64_t i = 0; i < NUM_OUTPUTS; i++) {
-        OP_LOGI(NodeName(), "  output[%ld] shape=[%s] stride=[%s]", i, Arr2String(td->outputShapes[i], R).c_str(),
-                Arr2String(td->outputStrides[i], R).c_str());
+        outputsInfo += " output[" + std::to_string(i) + "] shape=[" + Arr2String(td->outputShapes[i], R) +
+                       "] stride=[" + Arr2String(td->outputStrides[i], R) + "]";
     }
+    OP_LOGI(NodeName(), "  outputs:%s", outputsInfo.c_str());
     // —— BlockDim：≤ 物理核数、≥ 1（严禁 0）——
-    OP_CHECK_IF(
-        ctx_->SetBlockDim(static_cast<uint32_t>(std::max<int64_t>(td->multicore.numCores, 1))) != ge::GRAPH_SUCCESS,
-        OP_LOGE(NodeName(), "SetBlockDim failed"), return ge::GRAPH_FAILED);
+    const auto blockDim = static_cast<uint32_t>(std::max<int64_t>(td->multicore.numCores, 1));
+    const auto mainBlockRet = ctx_->SetBlockDim(blockDim);
+    OP_CHECK_IF(mainBlockRet != ge::GRAPH_SUCCESS,
+                OP_LOGE(NodeName(), "SetBlockDim failed in main tiling path, blockDim=%u, ret=%d", blockDim,
+                        static_cast<int>(mainBlockRet)),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

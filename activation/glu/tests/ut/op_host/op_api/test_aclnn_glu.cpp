@@ -388,3 +388,15 @@ TEST_F(l2_glu_test, test_glu_date_range_f1_1)
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
     ut.TestPrecision();
 }
+
+TEST_F(l2_glu_test, test_glu_out_shape_mismatch)
+{
+    auto tensor_self = TensorDesc({2, 4, 6}, ACL_FLOAT, ACL_FORMAT_ND);
+    int64_t dim = 1;
+    auto out_tensor_desc = TensorDesc({2, 3, 6}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnGlu, INPUT(tensor_self, dim), OUTPUT(out_tensor_desc));
+    uint64_t workspace_size = 5;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
