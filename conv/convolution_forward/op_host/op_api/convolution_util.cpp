@@ -644,16 +644,15 @@ const aclTensor* GetConvTransposeVecFallbackOutputInfo(aclTensor* output, aclOpE
         if (shapeNormalized && formatNormalized) {
             return output;
         }
-        auto outputInfo = executor->CreateView(output, outputShape, output->GetViewOffset());
+        auto* outputInfo = executor->CreateView(output, outputShape, output->GetViewOffset());
         if (outputInfo == nullptr) {
             LogCreateOutputViewFailure(outputShape, output->GetViewOffset(), "conv3d transpose vector fallback");
             return nullptr;
         }
-        auto outputInfoMutable = const_cast<aclTensor*>(outputInfo);
-        outputInfoMutable->SetOriginalShape(outputShape);
-        outputInfoMutable->SetStorageFormat(Format::FORMAT_NCDHW);
-        outputInfoMutable->SetOriginalFormat(Format::FORMAT_NCDHW);
-        outputInfoMutable->SetViewFormat(Format::FORMAT_NCDHW);
+        outputInfo->SetOriginalShape(outputShape);
+        outputInfo->SetStorageFormat(Format::FORMAT_NCDHW);
+        outputInfo->SetOriginalFormat(Format::FORMAT_NCDHW);
+        outputInfo->SetViewFormat(Format::FORMAT_NCDHW);
         return outputInfo;
     }
     if (outputShape.GetDimNum() != CONV_TRANSPOSE_2D_DIM_SIZE) {
