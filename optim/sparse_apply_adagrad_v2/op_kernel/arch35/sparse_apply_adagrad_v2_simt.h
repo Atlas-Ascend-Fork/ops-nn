@@ -25,6 +25,8 @@ namespace NsSparseApplyAdagradV2 {
 
 using namespace AscendC;
 
+// ==================== MODE_0：SIMT 标量路径（小 shape 路由） ====================
+
 constexpr uint32_t THREAD_NUM = 512;
 
 template <typename T>
@@ -48,7 +50,7 @@ __simt_callee__ inline T CastFromFloat32(float val)
 }
 
 template <typename T, typename Tindex>
-__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpSparseApplyAdagradV2Kernel(
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpSparseApplyAdagradV2SimtKernel(
     int64_t N, int64_t innerDim, int64_t firstDim, T lr_val, T epsilon_val, int32_t updateSlots, __gm__ T* var,
     __gm__ T* accum, __gm__ T* grad, __gm__ Tindex* indices)
 {
@@ -78,8 +80,7 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpSparseApplyAd
         float accumNew;
         if (updateSlots != 0) {
             float accumF32 = CastToFloat32<T>(accum[rowOffset]);
-            volatile float gradSq = gradF32 * gradF32;
-            accumNew = accumF32 + gradSq;
+            accumNew = accumF32 + gradF32 * gradF32;
             accum[rowOffset] = CastFromFloat32<T>(accumNew);
         } else {
             accumNew = CastToFloat32<T>(accum[rowOffset]);
@@ -95,8 +96,8 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpSparseApplyAd
 }
 
 template <typename T, typename Tindex>
-__aicore__ inline void Process(GM_ADDR var, GM_ADDR accum, GM_ADDR lr, GM_ADDR epsilon, GM_ADDR grad, GM_ADDR indices,
-                               const SparseApplyAdagradV2TilingData* tilingData)
+__aicore__ inline void ProcessSimt(GM_ADDR var, GM_ADDR accum, GM_ADDR lr, GM_ADDR epsilon, GM_ADDR grad,
+                                   GM_ADDR indices, const SparseApplyAdagradV2TilingData* tilingData)
 {
     if (tilingData->N == 0) {
         return;
@@ -112,11 +113,214 @@ __aicore__ inline void Process(GM_ADDR var, GM_ADDR accum, GM_ADDR lr, GM_ADDR e
     __gm__ T* grad_gm = (__gm__ T*)grad;
     __gm__ Tindex* indices_gm = (__gm__ Tindex*)indices;
 
-    asc_vf_call<OpSparseApplyAdagradV2Kernel<T, Tindex>>(
+    asc_vf_call<OpSparseApplyAdagradV2SimtKernel<T, Tindex>>(
         dim3(THREAD_NUM), tilingData->N, tilingData->innerDim, tilingData->firstDim, lr_val, epsilon_val,
         tilingData->updateSlots, var_gm, accum_gm, grad_gm, indices_gm);
 }
 
+// ==================== MODE_1：SIMD Reg 流水路径（大 shape 路由，tiling 下发 ubFactor） ====================
+
+constexpr AscendC::Reg::CastTrait CAST_TRAIT_B16_TO_B32 = {AscendC::Reg::RegLayout::ZERO,
+                                                           AscendC::Reg::SatMode::UNKNOWN,
+                                                           AscendC::Reg::MaskMergeMode::ZEROING, RoundMode::UNKNOWN};
+constexpr AscendC::Reg::CastTrait CAST_TRAIT_B32_TO_B16 = {AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::NO_SAT,
+                                                           AscendC::Reg::MaskMergeMode::ZEROING, RoundMode::CAST_RINT};
+
+template <typename T>
+__simd_callee__ inline void LoadAsFp32(AscendC::Reg::RegTensor<float>& dst, __ubuf__ T* src, uint32_t offset,
+                                       AscendC::Reg::MaskReg mask)
+{
+    if constexpr (std::is_same_v<T, float>) {
+        AscendC::Reg::LoadAlign(dst, src + offset);
+    } else {
+        AscendC::Reg::RegTensor<T> low;
+        AscendC::Reg::LoadAlign<T, AscendC::Reg::LoadDist::DIST_UNPACK_B16>(low, src + offset);
+        AscendC::Reg::Cast<float, T, CAST_TRAIT_B16_TO_B32>(dst, low, mask);
+    }
+}
+
+template <typename T>
+__simd_callee__ inline void StoreFromFp32(__ubuf__ T* dst, AscendC::Reg::RegTensor<float>& src, uint32_t offset,
+                                          AscendC::Reg::MaskReg mask)
+{
+    if constexpr (std::is_same_v<T, float>) {
+        AscendC::Reg::StoreAlign(dst + offset, src, mask);
+    } else {
+        AscendC::Reg::RegTensor<T> low;
+        AscendC::Reg::Cast<T, float, CAST_TRAIT_B32_TO_B16>(low, src, mask);
+        AscendC::Reg::StoreAlign<T, AscendC::Reg::StoreDist::DIST_PACK_B32>(dst + offset, low, mask);
+    }
+}
+
+template <typename T, bool UPDATE_SLOTS>
+__simd_vf__ inline void SparseApplyAdagradV2ChunkVF(__ubuf__ T* varInAddr, __ubuf__ T* accumInAddr,
+                                                    __ubuf__ T* gradInAddr, __ubuf__ T* varOutAddr,
+                                                    __ubuf__ T* accumOutAddr, float lr, float epsilon, uint32_t count,
+                                                    uint32_t oneRepeatSize, uint16_t repeatTimes)
+{
+    using AscendC::Reg::Add;
+    using AscendC::Reg::Div;
+    using AscendC::Reg::Mula;
+    using AscendC::Reg::Muls;
+    using AscendC::Reg::Sqrt;
+    using AscendC::Reg::Sub;
+
+    AscendC::Reg::RegTensor<float> varReg;
+    AscendC::Reg::RegTensor<float> accumReg;
+    AscendC::Reg::RegTensor<float> gradReg;
+    AscendC::Reg::RegTensor<float> epsReg;
+    AscendC::Reg::RegTensor<float> sqrtReg;
+    AscendC::Reg::RegTensor<float> denomReg;
+    AscendC::Reg::RegTensor<float> deltaReg;
+    AscendC::Reg::MaskReg mask;
+    AscendC::Reg::Duplicate(epsReg, epsilon);
+    uint32_t remain = count;
+
+    for (uint16_t i = 0; i < repeatTimes; ++i) {
+        uint32_t curCount = remain > oneRepeatSize ? oneRepeatSize : remain;
+        mask = AscendC::Reg::UpdateMask<float>(curCount);
+        uint32_t offset = i * oneRepeatSize;
+        LoadAsFp32<T>(varReg, varInAddr, offset, mask);
+        LoadAsFp32<T>(accumReg, accumInAddr, offset, mask);
+        LoadAsFp32<T>(gradReg, gradInAddr, offset, mask);
+
+        if constexpr (UPDATE_SLOTS) {
+            Mula(accumReg, gradReg, gradReg, mask);
+        }
+        Sqrt(sqrtReg, accumReg, mask);
+        Add(denomReg, sqrtReg, epsReg, mask);
+        Muls(deltaReg, gradReg, lr, mask);
+        Div(deltaReg, deltaReg, denomReg, mask);
+        Sub(varReg, varReg, deltaReg, mask);
+
+        StoreFromFp32<T>(varOutAddr, varReg, offset, mask);
+        if constexpr (UPDATE_SLOTS) {
+            StoreFromFp32<T>(accumOutAddr, accumReg, offset, mask);
+        }
+        remain = remain > oneRepeatSize ? remain - oneRepeatSize : 0;
+    }
+}
+
+template <typename T, bool UPDATE_SLOTS>
+__aicore__ inline void ComputeChunk(TQue<QuePosition::VECIN, static_cast<uint32_t>(SIMD_VECIN_DEPTH)>& varQue,
+                                    TQue<QuePosition::VECIN, static_cast<uint32_t>(SIMD_VECIN_DEPTH)>& accumQue,
+                                    TQue<QuePosition::VECIN, static_cast<uint32_t>(SIMD_VECIN_DEPTH)>& gradQue,
+                                    TQue<QuePosition::VECOUT, 1>& varOutQue, TQue<QuePosition::VECOUT, 1>& accumOutQue,
+                                    float lr, float epsilon, uint32_t count)
+{
+    LocalTensor<T> var = varQue.template DeQue<T>();
+    LocalTensor<T> accum = accumQue.template DeQue<T>();
+    LocalTensor<T> grad = gradQue.template DeQue<T>();
+    LocalTensor<T> varOut = varOutQue.template AllocTensor<T>();
+    LocalTensor<T> accumOut = accumOutQue.template AllocTensor<T>();
+
+    constexpr uint32_t oneRepeatSize = AscendC::GetVecLen() / sizeof(float);
+    uint16_t repeatTimes = AscendC::CeilDivision(count, oneRepeatSize);
+    asc_vf_call<SparseApplyAdagradV2ChunkVF<T, UPDATE_SLOTS>>(
+        (__ubuf__ T*)var.GetPhyAddr(), (__ubuf__ T*)accum.GetPhyAddr(), (__ubuf__ T*)grad.GetPhyAddr(),
+        (__ubuf__ T*)varOut.GetPhyAddr(), (__ubuf__ T*)accumOut.GetPhyAddr(), lr, epsilon, count, oneRepeatSize,
+        repeatTimes);
+
+    varOutQue.EnQue(varOut);
+    accumOutQue.EnQue(accumOut);
+    varQue.FreeTensor(var);
+    accumQue.FreeTensor(accum);
+    gradQue.FreeTensor(grad);
+}
+
+template <typename T, typename Tindex>
+__aicore__ inline void ProcessSimd(GM_ADDR var, GM_ADDR accum, GM_ADDR lr, GM_ADDR epsilon, GM_ADDR grad,
+                                   GM_ADDR indices, const SparseApplyAdagradV2TilingData* tilingData)
+{
+    if (tilingData->N == 0) {
+        return;
+    }
+
+    __gm__ T* lr_gm = (__gm__ T*)lr;
+    __gm__ T* epsilon_gm = (__gm__ T*)epsilon;
+    T lr_val = lr_gm[0];
+    T epsilon_val = epsilon_gm[0];
+
+    __gm__ T* var_gm = (__gm__ T*)var;
+    __gm__ T* accum_gm = (__gm__ T*)accum;
+    __gm__ T* grad_gm = (__gm__ T*)grad;
+    __gm__ Tindex* indices_gm = (__gm__ Tindex*)indices;
+
+    const int64_t N = tilingData->N;
+    const int64_t innerDim = tilingData->innerDim;
+    const int64_t firstDim = tilingData->firstDim;
+    const bool updateSlots = tilingData->updateSlots != 0;
+    const float lrF = static_cast<float>(lr_val);
+    const float epsF = static_cast<float>(epsilon_val);
+    const int64_t ubFactor = tilingData->ubFactor > 0 ? tilingData->ubFactor : 2048;
+
+    GlobalTensor<T> varGm;
+    GlobalTensor<T> accumGm;
+    GlobalTensor<T> gradGm;
+    varGm.SetGlobalBuffer(var_gm, firstDim * innerDim);
+    accumGm.SetGlobalBuffer(accum_gm, firstDim * innerDim);
+    gradGm.SetGlobalBuffer(grad_gm, N * innerDim);
+
+    TPipe pipe;
+    TQue<QuePosition::VECIN, static_cast<uint32_t>(SIMD_VECIN_DEPTH)> varQue;
+    TQue<QuePosition::VECIN, static_cast<uint32_t>(SIMD_VECIN_DEPTH)> accumQue;
+    TQue<QuePosition::VECIN, static_cast<uint32_t>(SIMD_VECIN_DEPTH)> gradQue;
+    TQue<QuePosition::VECOUT, 1> varOutQue;
+    TQue<QuePosition::VECOUT, 1> accumOutQue;
+    pipe.InitBuffer(varQue, static_cast<uint32_t>(SIMD_VECIN_DEPTH), ubFactor * sizeof(T));
+    pipe.InitBuffer(accumQue, static_cast<uint32_t>(SIMD_VECIN_DEPTH), ubFactor * sizeof(T));
+    pipe.InitBuffer(gradQue, static_cast<uint32_t>(SIMD_VECIN_DEPTH), ubFactor * sizeof(T));
+    pipe.InitBuffer(varOutQue, 1, ubFactor * sizeof(T));
+    pipe.InitBuffer(accumOutQue, 1, ubFactor * sizeof(T));
+
+    const int64_t chunksPerRow = (innerDim + ubFactor - 1) / ubFactor;
+    const int64_t totalItems = N * chunksPerRow;
+    const int64_t blockIdx = static_cast<int64_t>(GetBlockIdx());
+    const int64_t blockNum = static_cast<int64_t>(GetBlockNum());
+
+    for (int64_t item = blockIdx; item < totalItems; item += blockNum) {
+        const int64_t i = item / chunksPerRow;
+        const int64_t c = item % chunksPerRow;
+        const Tindex index = indices_gm[i];
+        if (index < 0 || static_cast<int64_t>(index) >= firstDim) {
+            continue;
+        }
+        const int64_t offset = c * ubFactor;
+        const int64_t count = (innerDim - offset) > ubFactor ? ubFactor : (innerDim - offset);
+        const int64_t rowOffset = static_cast<int64_t>(index) * innerDim + offset;
+        const int64_t gradOffset = i * innerDim + offset;
+
+        LocalTensor<T> var = varQue.template AllocTensor<T>();
+        LocalTensor<T> accum = accumQue.template AllocTensor<T>();
+        LocalTensor<T> grad = gradQue.template AllocTensor<T>();
+        DataCopyExtParams params{1, static_cast<uint32_t>(count * sizeof(T)), 0, 0, 0};
+        DataCopyPadExtParams<T> pad{false, 0, 0, static_cast<T>(0)};
+        DataCopyPad(var, varGm[rowOffset], params, pad);
+        DataCopyPad(accum, accumGm[rowOffset], params, pad);
+        DataCopyPad(grad, gradGm[gradOffset], params, pad);
+        varQue.EnQue(var);
+        accumQue.EnQue(accum);
+        gradQue.EnQue(grad);
+
+        if (updateSlots) {
+            ComputeChunk<T, true>(varQue, accumQue, gradQue, varOutQue, accumOutQue, lrF, epsF,
+                                  static_cast<uint32_t>(count));
+        } else {
+            ComputeChunk<T, false>(varQue, accumQue, gradQue, varOutQue, accumOutQue, lrF, epsF,
+                                   static_cast<uint32_t>(count));
+        }
+
+        LocalTensor<T> varOut = varOutQue.template DeQue<T>();
+        LocalTensor<T> accumOut = accumOutQue.template DeQue<T>();
+        DataCopyPad(varGm[rowOffset], varOut, params);
+        if (updateSlots) {
+            DataCopyPad(accumGm[rowOffset], accumOut, params);
+        }
+        varOutQue.FreeTensor(varOut);
+        accumOutQue.FreeTensor(accumOut);
+    }
+}
+
 } // namespace NsSparseApplyAdagradV2
 
-#endif
+#endif // __SPARSE_APPLY_ADAGRAD_V2_SIMT_H__

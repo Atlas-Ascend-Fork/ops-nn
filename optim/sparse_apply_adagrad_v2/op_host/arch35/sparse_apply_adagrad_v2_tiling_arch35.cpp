@@ -36,6 +36,10 @@ constexpr uint32_t STATIC_UB_ESTIMATE = 0;
 constexpr int64_t MIN_ELEMENTS_PER_CORE = 1024;
 constexpr int64_t UNKNOWN_DIM = -1;
 constexpr int64_t MAX_VAR_RANK = 8; // se_spec.yaml rank_range [2,8]
+constexpr int64_t SIMD_ADMIT_TOTAL_ELEMENTS = 20000;
+constexpr int64_t SIMD_ADMIT_MIN_INNER_DIM = 512;
+constexpr int64_t SIMD_UB_FACTOR_MIN = 512;
+constexpr int64_t SIMD_UB_FACTOR_ALIGN = 128;
 
 static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, int64_t& coreNum)
 {
@@ -280,14 +284,27 @@ static ge::graphStatus SparseApplyAdagradV2TilingFunc(gert::TilingContext* conte
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetLocalMemorySize failed"), return ge::GRAPH_FAILED);
 
-    uint64_t tilingKey = GET_TPL_TILING_KEY(SPARSE_ADAGRAD_V2_SCH_MODE_0);
+    uint64_t schMode = SPARSE_ADAGRAD_V2_SCH_MODE_0;
+    if (totalElements >= SIMD_ADMIT_TOTAL_ELEMENTS && innerDim >= SIMD_ADMIT_MIN_INNER_DIM) {
+        schMode = SPARSE_ADAGRAD_V2_SCH_MODE_1;
+        int64_t bufferCount = SIMD_VECIN_DEPTH * 3 + 2;
+        int64_t maxUbFactor = static_cast<int64_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE) /
+                              (bufferCount * static_cast<int64_t>(sizeof(float)));
+        int64_t perCore = totalElements / tiling->needCoreNum;
+        int64_t ubFactor = std::min(std::max(perCore, static_cast<int64_t>(SIMD_UB_FACTOR_MIN)), maxUbFactor);
+        ubFactor = ubFactor / SIMD_UB_FACTOR_ALIGN * SIMD_UB_FACTOR_ALIGN;
+        tiling->ubFactor = std::max(ubFactor, static_cast<int64_t>(SIMD_UB_FACTOR_ALIGN));
+    } else {
+        tiling->ubFactor = 0;
+    }
+    uint64_t tilingKey = GET_TPL_TILING_KEY(schMode);
     context->SetTilingKey(tilingKey);
 
     OP_LOGI(context,
             "SparseApplyAdagradV2TilingData: needCoreNum=%d, totalSparseElements=%ld, N=%ld, "
-            "innerDim=%ld, firstDim=%ld, updateSlots=%d, tilingKey=%lu",
+            "innerDim=%ld, firstDim=%ld, updateSlots=%d, ubFactor=%ld, tilingKey=%lu",
             tiling->needCoreNum, tiling->totalSparseElements, tiling->N, tiling->innerDim, tiling->firstDim,
-            tiling->updateSlots, tilingKey);
+            tiling->updateSlots, tiling->ubFactor, tilingKey);
     return ge::GRAPH_SUCCESS;
 }
 

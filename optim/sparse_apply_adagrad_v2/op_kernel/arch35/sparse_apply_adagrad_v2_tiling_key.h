@@ -20,12 +20,16 @@
 
 #include "ascendc/host_api/tiling/template_argument.h"
 
-// 单场景模式：稀疏更新，TilingKey 禁止枚举 dtype
+// 双模板路由：MODE_0 = SIMT 标量路径（小 shape）；MODE_1 = SIMD Reg 流水路径（大 shape，
+// UB 分块尺寸由 tiling 下发 ubFactor）
 #define SPARSE_ADAGRAD_V2_SCH_MODE_0 0
+#define SPARSE_ADAGRAD_V2_SCH_MODE_1 1
 
 ASCENDC_TPL_ARGS_DECL(SparseApplyAdagradV2,
-                      ASCENDC_TPL_UINT_DECL(schMode, 1, ASCENDC_TPL_UI_LIST, SPARSE_ADAGRAD_V2_SCH_MODE_0));
+                      ASCENDC_TPL_UINT_DECL(schMode, 1, ASCENDC_TPL_UI_LIST, SPARSE_ADAGRAD_V2_SCH_MODE_0,
+                                            SPARSE_ADAGRAD_V2_SCH_MODE_1));
 
-ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_UINT_SEL(schMode, ASCENDC_TPL_UI_LIST, SPARSE_ADAGRAD_V2_SCH_MODE_0)));
+ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_UINT_SEL(schMode, ASCENDC_TPL_UI_LIST, SPARSE_ADAGRAD_V2_SCH_MODE_0,
+                                                          SPARSE_ADAGRAD_V2_SCH_MODE_1)));
 
 #endif // __SPARSE_APPLY_ADAGRAD_V2_TILING_KEY_H__
