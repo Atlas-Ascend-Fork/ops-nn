@@ -193,20 +193,24 @@ cann_ops_nn.rms_norm_dynamic_quant(x, gamma, smooth_scales=None, beta=None, *, e
 
 - 单算子模式调用（eager）
 
+  单算子模式下，`x`为shape[16, 64]的FP16随机张量，`gamma`为shape[64]的FP16全1张量，可选输入`smooth_scales`为shape[64]的FP16全1张量、`beta`为shape[64]的FP16全0张量；调用输出INT8量化结果`y`与FLOAT32的`scale`因子，并打印其值便于核对。
+
     ```python
     import torch
     import torch_npu
     import cann_ops_nn
 
+    # 输入x：shape[16, 64]的FP16随机张量；gamma：shape[64]的FP16全1张量
     rows, hidden = 16, 64
     x = torch.randn(rows, hidden, dtype=torch.float16).npu()
     gamma = torch.ones(hidden, dtype=torch.float16).npu()
-    # 不带可选输入的
+    # 不带可选输入的调用（smooth_scales、beta均为None）
     # y, scale = cann_ops_nn.rms_norm_dynamic_quant(x, gamma)
 
+    # 可选输入smooth_scales：shape[64]的FP16全1张量；beta：shape[64]的FP16全0张量
     smooth = torch.ones(hidden, dtype=torch.float16).npu()
     beta = torch.zeros(hidden, dtype=torch.float16).npu()
-    # 带可选输入的
+    # 带可选输入的调用，epsilon自定义
     y, scale = cann_ops_nn.rms_norm_dynamic_quant(
         x, gamma, smooth_scales=smooth, beta=beta, epsilon=1e-5)
 
@@ -216,13 +220,17 @@ cann_ops_nn.rms_norm_dynamic_quant(x, gamma, smooth_scales=None, beta=None, *, e
 
 - 图模式（torchair）调用
 
+  图模式下通过`torch.compile`（NPU后端）将算子封装进`func`函数整图编译执行，与单算子模式等价；`x`为shape[4, 64]的FP16随机张量，`gamma`为shape[64]的FP16全1张量，输出含义与单算子模式相同。
+
     ```python
     import torch, torch_npu, cann_ops_nn
 
+    # 图模式（torchair）：与单算子模式等价，经torch.compile整图编译执行
     @torch.compile(backend="npu")
     def func(x, gamma):
         return cann_ops_nn.rms_norm_dynamic_quant(x, gamma)
 
+    # 输入x：shape[4, 64]的FP16随机张量；gamma：shape[64]的FP16全1张量
     x = torch.randn(4, 64, dtype=torch.float16).npu()
     gamma = torch.ones(64, dtype=torch.float16).npu()
     y, scale = func(x, gamma)

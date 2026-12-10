@@ -83,7 +83,7 @@ aclnnStatus aclnnGemmaRmsNorm(
       <td>x（aclTensor*）</td>
       <td>输入</td>
       <td>表示需要归一化的输入张量，对应公式中的`x`。</td>
-      <td>支持空Tensor。</td>
+      <td>支持空Tensor（归一化行数为0）。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -93,7 +93,7 @@ aclnnStatus aclnnGemmaRmsNorm(
       <td>gamma（aclTensor*）</td>
       <td>输入</td>
       <td>表示数据缩放因子，对应公式中的`gamma`。</td>
-      <td><ul><li>支持空Tensor。</li><li>数据类型与`x`的数据类型保持一致。</li><li>shape需要满足gamma_shape = x_shape[n:], n < x_shape.dims()。</li></ul></td>
+      <td><ul><li>支持空Tensor（归一化行数为0）。</li><li>数据类型与`x`的数据类型保持一致。</li><li>shape需要满足gamma_shape = x_shape[n:], n < x_shape.dims()。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -113,7 +113,7 @@ aclnnStatus aclnnGemmaRmsNorm(
       <td>yOut（aclTensor*）</td>
       <td>输出</td>
       <td>表示归一化后的输出数据，对应公式中的`GemmaRmsNorm(x)`。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape和数据类型与输入`x`的shape和数据类型保持一致。</li></ul></td>
+      <td><ul><li>支持空Tensor（归一化行数为0）。</li><li>shape和数据类型与输入`x`的shape和数据类型保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -123,7 +123,7 @@ aclnnStatus aclnnGemmaRmsNorm(
       <td>rstdOut（aclTensor*）</td>
       <td>输出</td>
       <td>表示x均方根的倒数，用于归一化操作，对应公式中的`Rms(x)`的倒数。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape的非归一化维度与`x`一致，归一化维度可保留为1。例如，`x`为[2,16]、`gamma`为[16]时，`rstdOut`可为[2,1]。</li><li>元素数必须等于归一化行数，即`x`的元素数除以`gamma`的元素数。</li></ul></td>
+      <td><ul><li>支持空Tensor（归一化行数为0）。</li><li>shape的非归一化维度与`x`一致，归一化维度可保留为1。例如，`x`为[2,16]、`gamma`为[16]时，`rstdOut`可为[2,1]。</li><li>元素数必须等于归一化行数，即`x`的元素数除以`gamma`的元素数。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -245,6 +245,9 @@ aclnnStatus aclnnGemmaRmsNorm(
 - 边界值场景说明：
   - 当输入是Inf时，输出为Inf。
   - 当输入是NaN时，输出为NaN。
+- 空Tensor场景说明：
+  - `x`、`gamma`、`yOut`、`rstdOut`在`x`归一化行数为0（即`x`除归一化轴后各维的乘积为0）时支持空Tensor，此时不执行计算，输出为空或不写入，调用方不应读取其值。
+  - 当`x`归一化行数大于0且归一化轴长度为0（`gamma`元素数为0）时，不支持空Tensor，返回561002。
 - 各平台支持数据类型说明：
 
     | `x`数据类型 | `gamma`数据类型 | `yOut`数据类型 | `rstdOut`数据类型 |
