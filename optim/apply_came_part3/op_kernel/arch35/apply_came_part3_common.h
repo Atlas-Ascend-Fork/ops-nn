@@ -143,7 +143,6 @@ __aicore__ inline void ApplyCamePart3SumUCTail(AscendC::LocalTensor<float>& ubLo
     }
 }
 
-__aicore__ inline void ApplyCamePart3ReduceRows(AscendC::LocalTensor<float> values, int64_t rowCount, int64_t rowWidth);
 __aicore__ inline void ApplyCamePart3CompensatedReduceRows(AscendC::LocalTensor<float> high,
                                                            AscendC::LocalTensor<float> low,
                                                            AscendC::LocalTensor<float> sumTmp,
@@ -196,27 +195,6 @@ __aicore__ inline void ApplyCamePart3CompensatedReduceRows(AscendC::LocalTensor<
     }
 }
 
-// Reduce a row-major [rowCount, rowWidth] tile without assuming that the
-// row width is vector-block aligned.  Workspace C stores compact rows, so the
-// reduction stride must be the actual element count rather than an aligned
-// byte width.
-__aicore__ inline void ApplyCamePart3ReduceRows(AscendC::LocalTensor<float> values, int64_t rowCount, int64_t rowWidth)
-{
-    if (rowCount <= 1 || rowWidth <= 0) {
-        return;
-    }
-    int64_t activeRows = rowCount;
-    while (activeRows > 1) {
-        const int64_t rightRows = (activeRows + 1) / 2;
-        const int64_t pairRows = activeRows - rightRows;
-        if (pairRows > 0) {
-            AscendC::Add(values, values[rightRows * rowWidth], values, pairRows * rowWidth);
-            AscendC::PipeBarrier<PIPE_V>();
-        }
-        activeRows = rightRows;
-    }
-}
-
 __aicore__ inline void ApplyCamePart3ReduceVector(AscendC::LocalTensor<float>& values,
                                                   AscendC::LocalTensor<float>& input, int64_t count)
 {
@@ -249,8 +227,8 @@ __aicore__ inline void ApplyCamePart3ReduceVector(AscendC::LocalTensor<float>& v
     AscendC::PipeBarrier<PIPE_V>();
 }
 
-// Preserve the roundoff discarded by each FP32 add. This follows the
-// high/low reduction used by ApplyCamePart1 for its scalar output.
+// Compensated high/low reduction that preserves the roundoff discarded by
+// each FP32 add (TwoSum based), used for deterministic multi-core sums.
 __aicore__ inline void ApplyCamePart3CompensatedReduce(AscendC::LocalTensor<float> high,
                                                        AscendC::LocalTensor<float> low,
                                                        AscendC::LocalTensor<float> sumTmp,

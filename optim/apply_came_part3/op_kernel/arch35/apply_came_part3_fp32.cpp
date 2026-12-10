@@ -57,12 +57,15 @@ __aicore__ inline void ApplyCamePart3FP32::ParseTilingData(const ApplyCamePart3T
     tilingBaseN = tilingData->baseN;
     rNumCalc = tilingData->rNumCalc;
     cNumCalc = tilingData->cNumCalc;
+    tilingCNumCalc = tilingData->cNumCalc;
     baseN = tilingData->baseN;
     baseM = tilingData->baseM;
     rCoreNum = tilingData->rCoreNum;
     cCoreNum = tilingData->cCoreNum;
     isGlobalShape = tilingData->isGlobalShape;
     useFirstMoment = tilingData->useFirstMoment;
+    mOutDecouple = tilingData->mOutDecouple;
+    flatMode = (cCoreNum == 1 && curM == 1) ? 1 : 0;
 
     maxMLoop = DivCeil(cNumCalc, baseM);
     maxNLoop = DivCeil(rNumCalc, baseN);
@@ -80,7 +83,8 @@ __aicore__ inline void ApplyCamePart3FP32::ClearAcculateMatrix()
 __aicore__ inline void ApplyCamePart3FP32::InitBuffers(CamePart3InOut camePart3InOut, GM_ADDR workspace)
 {
     CalcGMOffset();
-    bufSize = Ceil(baseM, FP32_ONE_BLOCK_COUNT) * Ceil(baseN, FP32_ONE_BLOCK_COUNT);
+    bufSize = flatMode ? Ceil(baseN, FP32_ONE_BLOCK_COUNT) :
+                         Ceil(baseM, FP32_ONE_BLOCK_COUNT) * Ceil(baseN, FP32_ONE_BLOCK_COUNT);
     tailBlockStride = Ceil(baseM, FP32_ONE_BLOCK_COUNT) * sizeof(float) / CAME_ONE_BLOCK_SIZE;
     rowBlockStride = tailBlockStride < REP_BLOCK_STRIDE ? tailBlockStride : REP_BLOCK_STRIDE;
     InitInBuffers(camePart3InOut);
@@ -88,6 +92,18 @@ __aicore__ inline void ApplyCamePart3FP32::InitBuffers(CamePart3InOut camePart3I
     // Init Local Tensors
     pipe.InitBuffer(inQueue, 1, bufSize * sizeof(float));
     pipe.InitBuffer(outQueue, 1, bufSize * sizeof(float));
+    mNarrowStore = ((mOutDecouple == 0) && (baseM == curM) && (curM == 2 || curM == 3) &&
+                    (baseN % FP32_ONE_BLOCK_COUNT == 0)) ?
+                       1 :
+                       0;
+    if (mNarrowStore != 0) {
+        mPackCap = baseN * curM;
+        pipe.InitBuffer(packBuf_, mPackCap * sizeof(float));
+        packLocal_ = packBuf_.Get<float>(mPackCap);
+        pipe.InitBuffer(idxBuf_, mPackCap * sizeof(uint32_t));
+        packIdx_ = idxBuf_.Get<uint32_t>(mPackCap);
+        packIdxReady = 0;
+    }
 
     pipe.InitBuffer(calcBuf, BUFFER_SIZE * bufSize * sizeof(float));
     ubLocal2 = calcBuf.Get<float>(BUFFER_SIZE * bufSize);
@@ -148,6 +164,10 @@ __aicore__ inline void ApplyCamePart3FP32::InitOutBuffers(CamePart3InOut camePar
     auto* workspaceCBase = workspaceRBase + workspaceRElements * 2;
     workspaceSumGradCHigh_.SetGlobalBuffer(workspaceCBase);
     workspaceSumGradCLow_.SetGlobalBuffer(workspaceCBase + workspaceCElements);
+    if (mOutDecouple) {
+        auto* mWsBase = workspaceCBase + workspaceCElements * 2 + usedCoreNum * FP32_ONE_BLOCK_COUNT;
+        mWorkspaceGm.SetGlobalBuffer(mWsBase, cCoreNum * curN * tilingCNumCalc);
+    }
     gmDetWorkspace.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(workspace));
 }
 
@@ -229,6 +249,10 @@ __aicore__ inline void ApplyCamePart3FP32::ProcessNormal()
     event_t eventIdSToV = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_V));
     SetFlag<HardEvent::S_V>(eventIdSToV);
     WaitFlag<HardEvent::S_V>(eventIdSToV);
+    if (flatMode != 0) {
+        ProcessNarrowM();
+        return;
+    }
     for (int64_t nIdx = 0; nIdx < nLoop; nIdx++) {
         InitSumURAccumulator();
         for (int64_t mIdx = 0; mIdx < mLoop; mIdx++) {
@@ -545,7 +569,11 @@ __aicore__ inline void ApplyCamePart3FP32::ProcessOneLoop(int64_t mIdx, int64_t 
     CopyInTensorInput(ubLocal3, mInputGm);
     CalcOutM(ubLocal2, ubLocal3, ubLocal4);
     if (useFirstMoment) {
-        CopyOutM(mOutputGm, ubLocal3, outMOffset);
+        if (mOutDecouple) {
+            CopyMToWorkspace(ubLocal3, nOffset, mOffset);
+        } else {
+            CopyOutM(mOutputGm, ubLocal3, outMOffset);
+        }
     }
 
     Sub(ubLocal2, ubLocal2, ubLocal3, bufSize);
@@ -664,6 +692,55 @@ __aicore__ inline void ApplyCamePart3FP32::CopyOut(GlobalTensor<float>& outGloba
     outQueue.FreeTensor(tmp);
 }
 
+__aicore__ inline void ApplyCamePart3FP32::ProcessNarrowM()
+{
+    const float max1 = static_cast<float>(1.0) / maxValue;
+    const uint32_t oneFloatBytes = static_cast<uint32_t>(sizeof(float));
+    for (int64_t nIdx = 0; nIdx < nLoop; nIdx++) {
+        CalcOneOffset(0, nIdx);
+        const int64_t cnt = baseN;
+        const uint32_t cntBytesF = static_cast<uint32_t>(cnt * sizeof(float));
+        DataCopyPad(ubLocal2, uGm[outMOffset], {1, cntBytesF, 0, 0, 0}, {false, 0, 0, 0});
+        DataCopyPad(ubLocal3, mInputGm[outMOffset], {1, cntBytesF, 0, 0, 0}, {false, 0, 0, 0});
+        event_t e1 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
+        SetFlag<HardEvent::MTE2_V>(e1);
+        WaitFlag<HardEvent::MTE2_V>(e1);
+        Muls(ubLocal2, ubLocal2, max1, cnt);
+        PipeBarrier<PIPE_V>();
+        Muls(ubLocal4, ubLocal3, beta1, cnt);
+        Muls(ubLocal3, ubLocal2, beta2, cnt);
+        PipeBarrier<PIPE_V>();
+        Add(ubLocal3, ubLocal3, ubLocal4, cnt);
+        PipeBarrier<PIPE_V>();
+        if (useFirstMoment) {
+            event_t e2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
+            SetFlag<HardEvent::V_MTE3>(e2);
+            WaitFlag<HardEvent::V_MTE3>(e2);
+            DataCopyPad(mOutputGm[outMOffset], ubLocal3, {1, cntBytesF, 0, 0, 0});
+        }
+        Sub(ubLocal2, ubLocal2, ubLocal3, cnt);
+        PipeBarrier<PIPE_V>();
+        Mul(ubLocal2, ubLocal2, ubLocal2, cnt);
+        PipeBarrier<PIPE_V>();
+        Adds(ubLocal2, ubLocal2, eps, cnt);
+        event_t e3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
+        SetFlag<HardEvent::V_MTE3>(e3);
+        WaitFlag<HardEvent::V_MTE3>(e3);
+        DataCopyPad(sumURGm[oriNOffset + nIdx * oriBaseN], ubLocal2, {1, cntBytesF, 0, 0, 0});
+        ReduceSum(ubLocal5, ubLocal2, ubLocal4, cnt);
+        int64_t zeroCnt = cnt < FP32_ONE_BLOCK_COUNT ? cnt : FP32_ONE_BLOCK_COUNT;
+        Duplicate(ubLocal4, static_cast<float>(0.0), zeroCnt);
+        event_t e4 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
+        SetFlag<HardEvent::V_MTE3>(e4);
+        WaitFlag<HardEvent::V_MTE3>(e4);
+        DataCopyPad(workspaceSumGradCHigh_[workspaceCOffsetBase], ubLocal5, {1, oneFloatBytes, 0, 0, 0});
+        DataCopyPad(workspaceSumGradCLow_[workspaceCOffsetBase], ubLocal4, {1, oneFloatBytes, 0, 0, 0});
+        event_t e5 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_V));
+        SetFlag<HardEvent::MTE3_V>(e5);
+        WaitFlag<HardEvent::MTE3_V>(e5);
+    }
+}
+
 __aicore__ inline void ApplyCamePart3FP32::MoveOut(LocalTensor<float>& ubLocal, int64_t size)
 {
     LocalTensor<float> tmp = outQueue.AllocTensor<float>();
@@ -704,10 +781,31 @@ __aicore__ inline void ApplyCamePart3FP32::CopyOutM(GlobalTensor<float>& outGlob
 
     if (baseM % FP32_ONE_BLOCK_COUNT != 0) {
         const int64_t sourceRowStride = Ceil(baseM, FP32_ONE_BLOCK_COUNT);
-        DataCopyExtParams copyParams{1, static_cast<uint32_t>(baseM * sizeof(float)), 0, 0, 0};
-        for (int64_t row = 0; row < baseN; ++row) {
-            DataCopyPad<float, PaddingMode::Compact>(outGlobal[offset + row * curM], tmp[row * sourceRowStride],
-                                                     copyParams);
+        const int64_t packedCount = baseN * curM;
+        if (mNarrowStore != 0 && packedCount <= mPackCap && (baseN % FP32_ONE_BLOCK_COUNT == 0)) {
+            if (packIdxReady == 0) {
+                for (int64_t k = 0; k < mPackCap; ++k) {
+                    packIdx_.SetValue(k, static_cast<uint32_t>((((k / curM) * sourceRowStride + (k % curM)) *
+                                                                static_cast<int64_t>(sizeof(float)))));
+                }
+                event_t sv = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_V));
+                SetFlag<HardEvent::S_V>(sv);
+                WaitFlag<HardEvent::S_V>(sv);
+                packIdxReady = 1;
+            }
+            Gather(packLocal_, tmp, packIdx_, 0, static_cast<uint32_t>(packedCount));
+            event_t vToMte3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
+            SetFlag<HardEvent::V_MTE3>(vToMte3);
+            WaitFlag<HardEvent::V_MTE3>(vToMte3);
+            DataCopyPad<float, PaddingMode::Compact>(
+                outGlobal[offset], packLocal_,
+                DataCopyExtParams{1, static_cast<uint32_t>(packedCount * sizeof(float)), 0, 0, 0});
+        } else {
+            DataCopyExtParams copyParams{1, static_cast<uint32_t>(baseM * sizeof(float)), 0, 0, 0};
+            for (int64_t row = 0; row < baseN; ++row) {
+                DataCopyPad<float, PaddingMode::Compact>(outGlobal[offset + row * curM], tmp[row * sourceRowStride],
+                                                         copyParams);
+            }
         }
         event_t eventMte3ToMte2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_MTE2));
         SetFlag<HardEvent::MTE3_MTE2>(eventMte3ToMte2);
@@ -737,3 +835,22 @@ __aicore__ inline void ApplyCamePart3FP32::CopyOutM(GlobalTensor<float>& outGlob
 }
 
 // -------------- ApplyCamePart3FP32 -----------------
+
+__aicore__ inline void ApplyCamePart3FP32::CopyMToWorkspace(LocalTensor<float>& ubLocal, int64_t nBase, int64_t mBase)
+{
+    // Stage fp32 updated_m into the per-column-core contiguous workspace
+    // ([cCoreNum][curN][tilingCNumCalc]); each core writes only its own column
+    // range, so no two cores share a GM write block (race-free column split).
+    const int64_t rowStride = Ceil(baseM, FP32_ONE_BLOCK_COUNT);
+    int64_t wsOffset = oriMOffset * curN + (oriNOffset + nBase) * tilingCNumCalc + mBase;
+    event_t eventIdVToMte3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
+    SetFlag<HardEvent::V_MTE3>(eventIdVToMte3);
+    WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
+    DataCopyExtParams copyParams{1, static_cast<uint32_t>(baseM * sizeof(float)), 0, 0, 0};
+    for (int64_t row = 0; row < baseN; ++row) {
+        DataCopyPad(mWorkspaceGm[wsOffset + row * tilingCNumCalc], ubLocal[row * rowStride], copyParams);
+    }
+    event_t eventIdMte3ToV = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_V));
+    SetFlag<HardEvent::MTE3_V>(eventIdMte3ToV);
+    WaitFlag<HardEvent::MTE3_V>(eventIdMte3ToV);
+}

@@ -28,6 +28,7 @@ protected:
     __aicore__ inline void CalcGMOffset();
     __aicore__ inline void ProcessOneLoop(int64_t mIdx, int64_t nIdx);
     __aicore__ inline void ProcessNormal();
+    __aicore__ inline void ProcessNarrowM();
 
     __aicore__ inline void CalcOneOffset(int64_t mIdx, int64_t nIdx);
 
@@ -65,6 +66,7 @@ protected:
     __aicore__ inline int64_t DivCeil(int64_t a, int64_t b);
     __aicore__ inline void CopyOutM(AscendC::GlobalTensor<float>& outGlobal, AscendC::LocalTensor<float>& ubLocal,
                                     int64_t offset);
+    __aicore__ inline void CopyMToWorkspace(AscendC::LocalTensor<float>& ubLocal, int64_t nBase, int64_t mBase);
     __aicore__ inline void ClearAcculateMatrix();
 
 public:
@@ -82,6 +84,7 @@ protected:
 
     // output
     AscendC::GlobalTensor<float> mOutputGm;
+    AscendC::GlobalTensor<float> mWorkspaceGm; // A2 fp32 staging for decoupled m_out
     AscendC::GlobalTensor<float> sumURGm;
     AscendC::GlobalTensor<float> sumUCGm;
     AscendC::GlobalTensor<float> sumURCGm;
@@ -94,12 +97,14 @@ protected:
 
     // LocalTensor
     AscendC::LocalTensor<float> ubLocal2, ubLocal3, ubLocal4, ubLocal5, sumURHigh, sumURLow;
+    AscendC::LocalTensor<float> packLocal_;
+    AscendC::LocalTensor<uint32_t> packIdx_;
     AscendC::LocalTensor<int32_t> ubDetWorkspace; // workspace ub for deterministic algorithm
 
     // Queue
     AscendC::TQue<AscendC::QuePosition::VECIN, DEFAULT_QUEUE_BUFFE_SIZE> inQueue;
     AscendC::TQue<AscendC::QuePosition::VECOUT, DEFAULT_QUEUE_BUFFE_SIZE> outQueue;
-    AscendC::TBuf<AscendC::TPosition::VECCALC> calcBuf, detBuf, sumURBuf;
+    AscendC::TBuf<AscendC::TPosition::VECCALC> calcBuf, detBuf, sumURBuf, packBuf_, idxBuf_;
 
     int64_t mOffset;
     int64_t oriMOffset;
@@ -138,12 +143,18 @@ protected:
     int64_t tilingBaseN;
     int64_t rNumCalc;
     int64_t cNumCalc;
+    int64_t tilingCNumCalc{0}; // tiling per-core column count (before per-core tail adjust), for A2 staging layout
     int64_t baseN;
     int64_t baseM;
     int64_t rCoreNum;
     int64_t cCoreNum;
     int64_t isGlobalShape;
     int64_t useFirstMoment;
+    int64_t mOutDecouple{0};
+    int64_t flatMode{0};
+    int64_t packIdxReady{0};
+    int64_t mNarrowStore{0};
+    int64_t mPackCap{0};
     bool isRTailCore{false};
 
     int64_t maxMLoop{0};

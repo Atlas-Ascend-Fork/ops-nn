@@ -122,33 +122,42 @@ size_t ExpectedWorkspaceSize(const optiling::ApplyCamePart3TilingData& data)
     const size_t workspaceRElements = static_cast<size_t>(data.usedCoreNum) *
                                       static_cast<size_t>(DivCeil(data.rNumCalc, kFp32PerDataBlock)) *
                                       kFp32PerDataBlock;
-    return kSystemWorkspaceSize + kDetWorkspaceBytes + 2UL * (workspaceCElements + workspaceRElements) * sizeof(float);
+    const size_t rcPartialBytes = static_cast<size_t>(data.usedCoreNum) * kFp32PerDataBlock * sizeof(float);
+    const size_t mOutStagingBytes = data.mOutDecouple != 0 ?
+                                        static_cast<size_t>(data.cCoreNum) * static_cast<size_t>(data.curN) *
+                                            static_cast<size_t>(data.cNumCalc) * sizeof(float) :
+                                        0UL;
+    return kSystemWorkspaceSize + kDetWorkspaceBytes + 2UL * (workspaceCElements + workspaceRElements) * sizeof(float) +
+           rcPartialBytes + mOutStagingBytes;
 }
 } // namespace
 
 TEST(ApplyCamePart3Tiling, FixedDetBufferParticipatesInUbBudget)
 {
     const auto result = RunTiling(1, 1577, ge::DT_FLOAT, true);
-    EXPECT_EQ(result.data.cCoreNum, 1);
-    EXPECT_EQ(result.data.cNumCalc, 1577);
+    // curN == 1 keeps the m_out write contiguous, so columns stay parallel
+    // (M split across column cores) instead of collapsing to a single core.
+    EXPECT_GT(result.data.cCoreNum, 1);
     EXPECT_EQ(result.data.baseN, 1);
-    EXPECT_EQ(result.data.baseM, 1304);
+    EXPECT_EQ(result.data.mOutDecouple, 0);
     ASSERT_EQ(result.info.workspaceSizes.size(), 1U);
     EXPECT_EQ(result.info.workspaceSizes[0], ExpectedWorkspaceSize(result.data));
 }
 
-TEST(ApplyCamePart3Tiling, UnalignedRowsSerializeOnlyWhenWritingFirstMoment)
+TEST(ApplyCamePart3Tiling, UnalignedRowsKeepColumnParallelWhenWritingFirstMoment)
 {
     for (const auto momentType : {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16}) {
         constexpr int64_t m = 65;
+        // Unaligned row stride + first-moment keeps column parallelism and stages
+        // m through the decoupled workspace instead of serializing to one core.
         const auto writeMoment = RunTiling(8, m, momentType, true);
-        EXPECT_EQ(writeMoment.data.cCoreNum, 1);
-        EXPECT_EQ(writeMoment.data.cNumCalc, m);
-        EXPECT_EQ(writeMoment.data.usedCoreNum, writeMoment.data.rCoreNum);
+        EXPECT_GT(writeMoment.data.cCoreNum, 1);
+        EXPECT_EQ(writeMoment.data.mOutDecouple, 1);
+        EXPECT_EQ(writeMoment.data.usedCoreNum, writeMoment.data.rCoreNum * writeMoment.data.cCoreNum);
 
         const auto preserveMoment = RunTiling(8, m, momentType, false);
         EXPECT_GT(preserveMoment.data.cCoreNum, 1);
-        EXPECT_LT(preserveMoment.data.cNumCalc, m);
+        EXPECT_EQ(preserveMoment.data.mOutDecouple, 0);
         EXPECT_EQ(preserveMoment.data.usedCoreNum, preserveMoment.data.rCoreNum * preserveMoment.data.cCoreNum);
     }
 }
