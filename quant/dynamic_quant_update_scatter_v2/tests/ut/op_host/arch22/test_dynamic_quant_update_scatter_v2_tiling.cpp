@@ -84,6 +84,7 @@ static bool g_ezCodesLoaded = false;
 
 static void InitErrMgr()
 {
+    ASSERT_FALSE(Ops::Base::ToString(ge::DT_FLOAT).empty());
     (void)error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE);
     (void)error_message::GetErrMgrErrorMessage();
     g_ezCodes.clear();

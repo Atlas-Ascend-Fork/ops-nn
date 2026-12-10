@@ -25,15 +25,6 @@ using namespace ge;
 using namespace AscendC;
 
 namespace optiling {
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常/策略失败)统一上报EZ1008, 不再生成EZ9999内部码
-static void ReportTilingStageError(const char* opName, const std::string& reason)
-{
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "DynamicQuantUpdateScatterV2",
-                                               reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
-}
-
 constexpr uint32_t X_INDEX = 0;
 constexpr uint32_t INDICES_INDEX = 1;
 constexpr uint32_t VAR_INDEX = 2;
@@ -371,11 +362,7 @@ void DynamicQuantUpdateScatterV2Tiling::CalculateMaxUbSizePerRow(ge::DataType xD
 ge::graphStatus DynamicQuantUpdateScatterV2Tiling::GetCompileInfo(gert::TilingContext* context)
 {
     auto compileInfo = context->GetCompileInfo<DynamicQuantUpdateScatterV2CompileInfo>();
-    OP_CHECK_IF(compileInfo == nullptr,
-                ReportTilingStageError(
-                    context->GetNodeName(),
-                    "GetPlatformInfo: compile info is null; check the SoC-specific OPP package and its loading logs"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
     vectorCoreNum = compileInfo->vectorCoreNum;
     ubSize = compileInfo->ubSize;
     OP_CHECK_IF(
@@ -389,14 +376,12 @@ ge::graphStatus DynamicQuantUpdateScatterV2Tiling::GetCompileInfo(gert::TilingCo
 
 ge::graphStatus DynamicQuantUpdateScatterV2Tiling::RunFusionKernelTiling(gert::TilingContext* context)
 {
-    OP_CHECK_IF((GetCompileInfo(context) != ge::GRAPH_SUCCESS),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "parameter", "invalid",
-                                                      "RunFusionKernelTiling GetCompileInfo failed."),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF((CheckOpParams(context) != ge::GRAPH_SUCCESS),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "parameter", "invalid",
-                                                      "RunFusionKernelTiling CheckOpParams failed."),
-                return ge::GRAPH_FAILED);
+    if (GetCompileInfo(context) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    if (CheckOpParams(context) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     // 合并B*S
     const gert::StorageShape* xShape = context->GetInputShape(X_INDEX);
@@ -452,18 +437,9 @@ static ge::graphStatus TilingForDynamicQuantUpdateScatterV2(gert::TilingContext*
 static ge::graphStatus TilingPrepareForDynamicQuantUpdateScatterV2(gert::TilingParseContext* context)
 {
     auto compileInfo = context->GetCompiledInfo<DynamicQuantUpdateScatterV2CompileInfo>();
-    OP_CHECK_IF(compileInfo == nullptr,
-                ReportTilingStageError(
-                    context->GetNodeName(),
-                    "GetCompiledInfo: compile info is null; check the SoC-specific OPP package and its loading logs"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_IF(
-        platformInfo == nullptr,
-        ReportTilingStageError(
-            context->GetNodeName(),
-            "GetPlatformInfo returned null; check the TilingParseContext construction and the platform registration"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->vectorCoreNum = ascendcPlatform.GetCoreNumAiv();
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfo->ubSize);
