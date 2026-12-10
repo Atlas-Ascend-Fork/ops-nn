@@ -23,6 +23,7 @@
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"
 #include "opdev/op_log.h"
+#include "opdev/platform.h"
 #include "opdev/shape_utils.h"
 #include "opdev/tensor_view_utils.h"
 #include "log/log.h"
@@ -192,7 +193,7 @@ inline static bool CheckFormat(const aclTensor* gradOut, const aclTensor* input,
                                const aclTensor* gradShiftOut, const aclTensor* gradWeightOut,
                                const aclTensor* gradBiasOut)
 {
-    // 全部入/出参仅支持 ND；私有格式会被当成连续数据计算，结果错且不报错。
+    // 私有格式会被当成连续数据计算，需在此拒绝。
     struct TensorName {
         const aclTensor* tensor;
         const char* name;
@@ -210,14 +211,15 @@ inline static bool CheckFormat(const aclTensor* gradOut, const aclTensor* input,
                                   {gradShiftOut, "gradShiftOut"},
                                   {gradWeightOut, "gradWeightOut"},
                                   {gradBiasOut, "gradBiasOut"}};
+    const bool isA5 = op::GetCurrentPlatformInfo().GetSocVersion() == op::SocVersion::ASCEND950;
     for (const auto& item : tensors) {
         if (item.tensor == nullptr) {
             continue;
         }
         auto format = item.tensor->GetStorageFormat();
-        if (format != op::Format::FORMAT_ND) {
+        if (isA5 ? op::IsPrivateFormat(format) : format != op::Format::FORMAT_ND) {
             OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON("aclnnAdaLayerNormBackward", item.name,
-                                                   op::ToString(format).GetString(), "only ND format is supported");
+                                                   op::ToString(format).GetString(), "unsupported storage format");
             return false;
         }
     }
