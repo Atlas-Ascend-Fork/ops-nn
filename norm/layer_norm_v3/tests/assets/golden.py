@@ -69,12 +69,21 @@ class LayerNormV3TorchThirdParty:
             x, gamma, beta, begin_norm_axis, begin_params_axis
         )
         dtype = torch.float32 if x.dtype in (torch.float16, torch.bfloat16) else x.dtype
-        x_t = x.to(dtype)
-        variance, mean = torch.var_mean(x_t, dim=axes, unbiased=False, keepdim=True)
-        if any(x.shape[axis] == 0 for axis in axes):
-            mean.zero_()
-        rstd = torch.rsqrt(variance + float(epsilon))
-        y = (x_t - mean) * rstd * gamma.to(dtype) + beta.to(dtype)
+        normalized_shape = x.shape[axes[0] :]
+        if gamma.ndim <= len(normalized_shape):
+            native_dtype = x.dtype if x.dtype == gamma.dtype == beta.dtype else dtype
+            y, mean, rstd = torch.ops.aten.native_layer_norm(
+                x.to(native_dtype),
+                normalized_shape,
+                gamma.to(native_dtype).expand(normalized_shape),
+                beta.to(native_dtype).expand(normalized_shape),
+                float(epsilon),
+            )
+        else:
+            z, mean, rstd = torch.ops.aten.native_layer_norm(
+                x.to(dtype), normalized_shape, None, None, float(epsilon)
+            )
+            y = z * gamma.to(dtype) + beta.to(dtype)
         return [y.to(x.dtype), mean.to(gamma.dtype), rstd.to(gamma.dtype)]
 
 

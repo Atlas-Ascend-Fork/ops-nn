@@ -214,9 +214,9 @@ __aicore__ inline void RefreshCache(int64_t& cacheCount, int64_t& paramAddr, Loc
             copyInParamsTail.srcStride = 0;
             copyInParamsTail.dstStride = 0;
             DataCopyPad(meanGm[paramAddr + castDmaLoops * VL_F32],
-                        meanTensor[castDmaLoops * VL_MEAN].template ReinterpretCast<M>(), copyInParamsTail);
+                        meanTensor.template ReinterpretCast<M>()[castDmaLoops * VL_MEAN], copyInParamsTail);
             DataCopyPad(lastoutGm[paramAddr + castDmaLoops * VL_F32],
-                        lastoutTensor[castDmaLoops * VL_MEAN].template ReinterpretCast<M>(), copyInParamsTail);
+                        lastoutTensor.template ReinterpretCast<M>()[castDmaLoops * VL_MEAN], copyInParamsTail);
         }
         outQueueMean.FreeTensor(meanTensor);
         outQueueLastout.FreeTensor(lastoutTensor);
