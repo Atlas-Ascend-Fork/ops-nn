@@ -37,6 +37,8 @@ static const int64_t HIGH_PERFORMANCE = 1;
 static const int64_t SUPPORT_OUT_OF_BOUND_INDEX = 2;
 static const int64_t MIN_SELF_SIZE = 102400;
 static const int64_t MIN_INDEX_SIZE = 48 * 32;
+// tiling中simt模板位宽提升后的dtype大小上限(Ascend96最高提升到16字节), 单位: 字节
+static constexpr int64_t MAX_IMPROVE_DTYPE_SIZE = 16;
 
 static const std::initializer_list<DataType> DTYPE_SUPPORT_LIST = {
     DataType::DT_FLOAT,  DataType::DT_INT32,     DataType::DT_INT64,      DataType::DT_FLOAT16,
@@ -275,7 +277,10 @@ aclnnStatus aclnnGatherV3GetWorkspaceSize(const aclTensor* self, int64_t dim, co
 
     if (Ops::NN::AclnnUtil::IsRegbase()) {
         const aclTensor* gatherV2Result = nullptr;
-        if (selfContiguous->GetViewOffset() != 0) {
+        // Ascend96 tiling位宽提升上限为16字节: offset字节偏移按16字节对齐时, 提升后simt访问必对齐,
+        // 无需CreateView保持原路径即可; 仅偏移可能不对齐的场景走CreateView透出offset供tiling禁止不安全的位宽提升
+        int64_t selfOffsetBytes = selfContiguous->GetViewOffset() * GetSizeByDataType(selfContiguous->GetDataType());
+        if (selfContiguous->GetViewOffset() != 0 && selfOffsetBytes % MAX_IMPROVE_DTYPE_SIZE != 0) {
             // Contiguous无拷贝路径返回的视图storageShape被收缩为viewShape, offset仍指向原storage,
             // 需用原self的storageShape描述真实storage范围, 否则CreateView校验offset超出storage size
             const auto& storageShape = selfContiguous->GetStorage() == self->GetStorage() ?

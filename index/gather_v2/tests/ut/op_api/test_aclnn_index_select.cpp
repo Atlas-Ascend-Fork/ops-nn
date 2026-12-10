@@ -744,3 +744,28 @@ TEST_F(l2IndexSelectTest, l2_index_select_case_regbase_view_offset)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
+
+// Ascend950(Regbase)架构 + self视图offset字节偏移按16字节对齐(float offset=4, 4*4B=16B),
+// 位宽提升后访问必对齐, 不走CreateView保持原GatherV2直连路径
+TEST_F(l2IndexSelectTest, l2_index_select_case_regbase_view_offset_aligned)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    vector<int64_t> inputDims = {2, 5};
+    vector<int64_t> inputStorageDims = {3, 5};
+    vector<int64_t> index = {0, 1};
+    int64_t dim = 1;
+    vector<int64_t> outputDims = {2, 2};
+
+    auto selfDesc = TensorDesc(inputDims, ACL_FLOAT, ACL_FORMAT_ND, {}, 4, inputStorageDims);
+    auto indexDesc = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND).Value(index);
+    auto outputDesc = TensorDesc(outputDims, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnIndexSelect,                // host api第二段接口名称
+                        INPUT(selfDesc, dim, indexDesc), // host api输入
+                        OUTPUT(outputDesc));
+
+    // SAMPLE: only test GetWorkspaceSize
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
