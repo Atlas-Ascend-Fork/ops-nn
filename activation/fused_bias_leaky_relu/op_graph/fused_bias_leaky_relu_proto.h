@@ -26,8 +26,8 @@ namespace ge {
 
 * @par Inputs:
 * Two input:
-* x: A Tensor. Must be one of the following types: float32, float16, double.
-* bias: A Tensor. Must be one of the following types: float32, float16, double.
+* x: A Tensor. Must be one of the following types: float32, float16.
+* bias: A Tensor. Must be one of the following types: float32, float16.
 *
 * @par Attributes:
 * negative_slope: A float32. Defaults to "0.2".
@@ -41,11 +41,11 @@ namespace ge {
 #ifndef OPS_PROTO_DEF_FUSEDBIASLEAKYRELU
 #define OPS_PROTO_DEF_FUSEDBIASLEAKYRELU
 REG_OP(FusedBiasLeakyRelu)
-    .INPUT(x, TensorType({DT_FLOAT, DT_FLOAT16, DT_DOUBLE}))
-    .INPUT(bias, TensorType({DT_FLOAT, DT_FLOAT16, DT_DOUBLE}))
+    .INPUT(x, TensorType({DT_FLOAT, DT_FLOAT16}))
+    .INPUT(bias, TensorType({DT_FLOAT, DT_FLOAT16}))
     .ATTR(negative_slope, Float, 0.2f)
     .ATTR(scale, Float, 1.414213562373f)
-    .OUTPUT(y, TensorType({DT_FLOAT, DT_FLOAT16, DT_DOUBLE}))
+    .OUTPUT(y, TensorType({DT_FLOAT, DT_FLOAT16}))
     .OP_END_FACTORY_REG(FusedBiasLeakyRelu)
 #endif // OPS_PROTO_DEF_FUSEDBIASLEAKYRELU
 
