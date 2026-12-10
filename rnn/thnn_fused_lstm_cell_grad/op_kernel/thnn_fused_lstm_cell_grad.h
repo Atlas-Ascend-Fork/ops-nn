@@ -39,8 +39,9 @@ constexpr int64_t MAX_COPY_LINES = 4095;
 
 // 高精度 tanh：ADV API 分段补偿算法（|x|<0.55 九次奇多项式 + exp 式，Reg 寄存器
 // 实现）。默认 Tanh 公式 (e^{2x}-1)/(e^{2x}+1) 在 x→0 邻域因 e^{2x}-1 相消存在
-// ~2e-8 绝对误差地板，经 dgo=(dhy·tanh·o·(1-o)) 与 grad_c=(dhy·o·(1-tanh²)+dc)
-// 两条路径进入小值带输出；多项式分支近零相对误差有界（~1e-9），消除该地板。
+// ~2e-8 绝对误差地板，经 dgo=(dhy·tanh·o·(1-o)) 路径进入小值带输出；多项式分支
+// 近零相对误差有界（~1e-9），消除该地板。grad_c 的 (1-tanh²) 项不直接消费 tanh——
+// 在 ComputeDgatesDC 中按 sech²(x)=4u/(1+u)² 稳定重排计算（饱和带条件数见该处注释）。
 // 编译期 if constexpr 分派（tanh_c310_impl.h），无需临时 buffer。
 // 芯片隔离：SUBSECTION_COMPENSATION 仅 c310 核系支持——CANN adv_api/math/
 // tanh.h 只在 c310 架构提供 TanhConfig 模板重载。c310 系成员（NpuArch）：
@@ -533,14 +534,29 @@ private:
         Tanh(tanhTensor, cTensor, calcSizeAlign);
 #endif
         PipeBarrier<PIPE_V>();
-        Mul(dcTensor, tanhTensor, tanhTensor, calcSizeAlign);
-        PipeBarrier<PIPE_V>();
 
-        // dcTemp
+        // dcTemp（tanh 仅用于 do 门；dcy 的 1-tanh² 项走下方 sech² 稳定路径）
+        Mul(tmpDoTensor, dhyTensor, tanhTensor, calcSizeAlign);
         Mul(tmpDcTensor, oTensor, dhyTensor, calcSizeAlign);
-        Muls(dcTensor, dcTensor, FLOAT_NEG_ONE, calcSizeAlign);
         PipeBarrier<PIPE_V>();
-        Adds(dcTensor, dcTensor, FLOAT_ONE, calcSizeAlign);
+        // 1-tanh²(cy) 的稳定重排：sech²(x) = 4u/(1+u)²，u = e^{-2|x|}。
+        // 朴素 1-t² 在 |cy| 饱和带条件数 2t²/(1-t²) 高达 1e5+，tanh 的 1ULP 误差
+        // 被放大为 ~1% 相对误差；该误差进入 dcy=dc+(1-t²)·o·dhy 后，与 dc 近抵消
+        // 的用例（社区问题单 #161 L0-013）残差放大百倍以上。u/(1+u)² 全域良态
+        // （|x|→∞ 时 u→0 下溢为 0，sech² 正确归零；|x|→0 时 u=1）。
+        Abs(tanhTensor, cTensor, calcSizeAlign);
+        PipeBarrier<PIPE_V>();
+        Muls(tanhTensor, tanhTensor, -2.0f, calcSizeAlign);
+        PipeBarrier<PIPE_V>();
+        Exp(tanhTensor, tanhTensor, calcSizeAlign);
+        PipeBarrier<PIPE_V>();
+        Adds(dcTensor, tanhTensor, FLOAT_ONE, calcSizeAlign);
+        PipeBarrier<PIPE_V>();
+        Mul(dcTensor, dcTensor, dcTensor, calcSizeAlign);
+        PipeBarrier<PIPE_V>();
+        Muls(tanhTensor, tanhTensor, 4.0f, calcSizeAlign);
+        PipeBarrier<PIPE_V>();
+        Div(dcTensor, tanhTensor, dcTensor, calcSizeAlign);
         PipeBarrier<PIPE_V>();
         Mul(dcTensor, dcTensor, tmpDcTensor, calcSizeAlign);
         PipeBarrier<PIPE_V>();
@@ -551,7 +567,6 @@ private:
         Mul(tmpDiTensor, dcTensor, jTensor, calcSizeAlign);
         Mul(tmpDfTensor, dcTensor, cPreTensor, calcSizeAlign);
         Mul(tmpDcTensor, dcTensor, iTensor, calcSizeAlign);
-        Mul(tmpDoTensor, dhyTensor, tanhTensor, calcSizeAlign);
 
         // dcPrev
         Mul(dcTensor, dcTensor, fTensor, calcSizeAlign);
