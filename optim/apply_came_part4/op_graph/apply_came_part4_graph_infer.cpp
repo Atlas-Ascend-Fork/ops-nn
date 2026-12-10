@@ -22,8 +22,8 @@ namespace ops {
 static ge::graphStatus InferDataType4ApplyCamePart4(gert::InferDataTypeContext* context)
 {
     context->SetOutputDataType(0, context->GetInputDataType(0));
-    context->SetOutputDataType(1, context->GetInputDataType(1));
-    context->SetOutputDataType(2, context->GetInputDataType(2));
+    context->SetOutputDataType(1, context->GetInputDataType(2));
+    context->SetOutputDataType(2, context->GetInputDataType(3));
     return ge::GRAPH_SUCCESS;
 }
 
