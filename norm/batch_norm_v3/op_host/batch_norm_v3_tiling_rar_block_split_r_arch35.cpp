@@ -369,10 +369,11 @@ ge::graphStatus BatchNormV3RARBlockSplitRTiling::PostTiling()
     currentWorkspace[0] = workspaceSize +
                           usedCoreNum * MEAN_AND_VAR_NODE_NUM * batchNormV3TilingData.get_patternAAlign() * FP32_BYTE;
     auto rawTilingData = context_->GetRawTilingData();
-    OP_CHECK_IF(batchNormV3TilingData.GetDataSize() > rawTilingData->GetCapacity(),
-                OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu > context tiling data size %zu",
-                        batchNormV3TilingData.GetDataSize(), rawTilingData->GetCapacity()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        batchNormV3TilingData.GetDataSize() > rawTilingData->GetCapacity(),
+        OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu bytes > context tiling data size %zu bytes",
+                batchNormV3TilingData.GetDataSize(), rawTilingData->GetCapacity()),
+        return ge::GRAPH_FAILED);
     batchNormV3TilingData.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
     rawTilingData->SetDataSize(batchNormV3TilingData.GetDataSize());
     uint32_t batch_mode = 1U;

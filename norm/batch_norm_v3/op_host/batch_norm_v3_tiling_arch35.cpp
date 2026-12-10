@@ -225,7 +225,7 @@ ge::graphStatus BatchNormV3RegbaseTilingBase::CheckOneInputShape(int64_t idx)
     OP_CHECK_IF(a != actualA,
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                     context_->GetNodeName(), inputName.c_str(), Ops::Base::ToString(inputStorageShape).c_str(),
-                    ("the first dim of " + inputName + " expect [" + std::to_string(a) + "], but got [" +
+                    ("the first dim of " + inputName + " expected [" + std::to_string(a) + "], but got [" +
                      std::to_string(actualA) + "]")
                         .c_str()),
                 return ge::GRAPH_FAILED);
@@ -761,10 +761,11 @@ ge::graphStatus BatchNormV3RAFullReduceTilingBase::PostTiling()
     auto rawTilingData = context_->GetRawTilingData();
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
     currentWorkspace[0] = workspaceSize_;
-    OP_CHECK_IF(batchNormV3TilingData.GetDataSize() > rawTilingData->GetCapacity(),
-                OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu > context tiling data size %zu",
-                        batchNormV3TilingData.GetDataSize(), rawTilingData->GetCapacity()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        batchNormV3TilingData.GetDataSize() > rawTilingData->GetCapacity(),
+        OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu bytes > context tiling data size %zu bytes",
+                batchNormV3TilingData.GetDataSize(), rawTilingData->GetCapacity()),
+        return ge::GRAPH_FAILED);
     batchNormV3TilingData.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
     rawTilingData->SetDataSize(batchNormV3TilingData.GetDataSize());
 

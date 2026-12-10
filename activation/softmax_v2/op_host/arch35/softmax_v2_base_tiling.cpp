@@ -279,7 +279,7 @@ ge::graphStatus TilingPrepareForSoftmaxV2AscendC(gert::TilingParseContext* conte
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     compileInfoPtr->coreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((compileInfoPtr->coreNum <= 0),
-                OP_LOGE(context->GetNodeName(), "Get core num failed, core num: %u",
+                OP_LOGE(context->GetNodeName(), "Get core num failed, core num: %u, which should be greater than 0",
                         static_cast<uint32_t>(compileInfoPtr->coreNum)),
                 return ge::GRAPH_FAILED);
     uint64_t ubSizeTemp = 0;

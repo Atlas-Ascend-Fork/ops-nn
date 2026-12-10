@@ -414,8 +414,10 @@ bool AddRmsNormQuantRegbaseTiling::CheckInputDtype()
     }
     if ((x1Dtype != scales1Dtype) && (scales1Dtype != ge::DataType::DT_FLOAT)) {
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-            nodeName.c_str(), "scales1", Ops::Base::ToString(x1Dtype).c_str(),
-            "The dtype of scales1 must be fp32 when the dtype of x1 and scales1 are not the same");
+            nodeName.c_str(), "scales1", Ops::Base::ToString(scales1Dtype).c_str(),
+            ("The dtype of scales1 must be fp32 when it is not the same as the dtype of x1 (" +
+             Ops::Base::ToString(x1Dtype) + ")")
+                .c_str());
         return false;
     }
     if (tilingParams.hasScales2 && (scales1Dtype != scales2Dtype)) {

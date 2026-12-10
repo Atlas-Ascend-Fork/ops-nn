@@ -139,9 +139,12 @@ static ge::graphStatus CheckInputParams(const gert::TilingContext* context)
     auto gammaShape = gammaShapePtr->GetStorageShape();
     uint64_t gammaSizes = gammaShape.GetDim(DIM_0);
     OP_CHECK_IF((gammaShape.GetDimNum() != 1 || gammaSizes != channel),
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "gamma", Ops::Base::ToString(gammaShape),
-                                                      ("The shape of gamma must be the same as channel, currently is " +
-                                                       std::to_string(gammaSizes) + ".")),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context->GetNodeName(), "gamma", Ops::Base::ToString(gammaShape),
+                    ("The shape of gamma must be the same as the channel (" + std::to_string(channel) +
+                     "), but the current "
+                     "size is " +
+                     std::to_string(gammaSizes) + ".")),
                 return ge::GRAPH_FAILED);
     auto betaShapePtr = context->GetInputShape(INPUT_IDX_BETA);
     OP_CHECK_IF(betaShapePtr == nullptr,
@@ -155,7 +158,10 @@ static ge::graphStatus CheckInputParams(const gert::TilingContext* context)
     OP_CHECK_IF((betaShape.GetDimNum() != 1 || betaSizes != channel),
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                     context->GetNodeName(), "beta", Ops::Base::ToString(betaShape),
-                    ("The shape of beta must be the same as channel, currently is " + std::to_string(betaSizes) + ".")),
+                    ("The shape of beta must be the same as the channel (" + std::to_string(channel) +
+                     "), but the current size "
+                     "is " +
+                     std::to_string(betaSizes) + ".")),
                 return ge::GRAPH_FAILED);
     auto gammaDtypePtr = context->GetInputDesc(INPUT_IDX_GAMMA);
     OP_CHECK_IF(gammaDtypePtr == nullptr,

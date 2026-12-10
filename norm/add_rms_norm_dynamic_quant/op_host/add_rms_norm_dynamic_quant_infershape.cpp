@@ -216,7 +216,7 @@ static graphStatus InferDataType4AddRmsNormDynamicQuant(gert::InferDataTypeConte
                 std::find(OUT_TYPE_LIST.begin(), OUT_TYPE_LIST.end(), yDtype) == OUT_TYPE_LIST.end(),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     context->GetNodeName(), "dst_type", std::to_string(static_cast<int>(yDtype)).c_str(),
-                    "attr dst_type only support 2(int8), 29(int4), 34(hifloat8), 35(float8_e5m2), 36(float8_e4m3fn)"),
+                    "attr dst_type only supports 2(int8), 29(int4), 34(hifloat8), 35(float8_e5m2), 36(float8_e4m3fn)"),
                 return ge::GRAPH_FAILED);
         }
     }

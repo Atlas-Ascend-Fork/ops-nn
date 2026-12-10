@@ -90,7 +90,7 @@ ge::graphStatus AddRmsNormHiF4QuantRegbaseTilingBase::CheckInputShapeValue()
         return ge::GRAPH_FAILED);
 
     if (!NormCheck::CheckShapeSame(x1Shape, x2Shape, nodeName, "x1", "x2")) {
-        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Input x1 shape is not same with x2 shape.");
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Input x1 shape is not the same as x2 shape.");
         return ge::GRAPH_FAILED;
     }
 
@@ -113,7 +113,7 @@ ge::graphStatus AddRmsNormHiF4QuantRegbaseTilingBase::CheckInputShapeValue()
             Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(), "Missing tiling context object: betaShape"),
             return ge::GRAPH_FAILED);
         if (!NormCheck::CheckShapeSame(gammaShape, betaShape, nodeName, "gamma", "beta")) {
-            OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Input beta shape is not same with gamma shape.");
+            OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Input beta shape is not the same as gamma shape.");
             return ge::GRAPH_FAILED;
         }
     }
@@ -354,12 +354,12 @@ ge::graphStatus AddRmsNormHiF4QuantRegbaseTilingBase::CheckOutputShapeValue()
         return ge::GRAPH_FAILED);
 
     if (!NormCheck::CheckShapeSame(x1ShapePtr, outputXShape, nodeName, "inputX1", "outputX")) {
-        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Output X shape is not same with inputX1 shape.");
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Output X shape is not the same as inputX1 shape.");
         return ge::GRAPH_FAILED;
     }
 
     if (!NormCheck::CheckShapeSame(x1ShapePtr, outputYShape, nodeName, "inputX1", "outputY")) {
-        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Output Y shape is not same with inputX1 shape.");
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Output Y shape is not the same as inputX1 shape.");
         return ge::GRAPH_FAILED;
     }
 

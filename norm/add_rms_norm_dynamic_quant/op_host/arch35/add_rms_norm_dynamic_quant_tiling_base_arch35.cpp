@@ -17,6 +17,7 @@
 #include "add_rms_norm_dynamic_quant_tiling_arch35.h"
 #include "norm/norm_common/op_host/norm_tiling_check_common.h"
 
+#include <numeric>
 #include <set>
 
 namespace optiling {
@@ -31,8 +32,14 @@ ge::graphStatus AddRmsNormDynamicQuantRegbaseTilingBase::CheckDtypeVaild(ge::Dat
             return ge::GRAPH_SUCCESS;
         }
     }
-    OP_LOGE_WITHOUT_REPORT(nodeName_.c_str(), "Dtype check invalid, %s dtype is %s, not in supportDtypeList.",
-                           srcName.c_str(), Ops::Base::ToString(srcDtype).c_str());
+    OP_LOGE_WITHOUT_REPORT(nodeName_.c_str(),
+                           "Dtype check invalid: the dtype of %s is %s, which is not in the supported dtype list [%s].",
+                           srcName.c_str(), Ops::Base::ToString(srcDtype).c_str(),
+                           std::accumulate(supportDtypeList.begin(), supportDtypeList.end(), std::string(),
+                                           [](const std::string& text, ge::DataType dtype) {
+                                               return text + (text.empty() ? "" : ", ") + Ops::Base::ToString(dtype);
+                                           })
+                               .c_str());
     return ge::GRAPH_FAILED;
 }
 

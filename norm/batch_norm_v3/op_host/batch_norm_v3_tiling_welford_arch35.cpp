@@ -304,7 +304,7 @@ ge::graphStatus BatchNormV3WelfordReduceTilingBase::DoOpTiling()
     // 放在对齐之后校验：ubRemain 为负时 ubSizeAlign 同样不为正，为正但不足一个对齐单位时会被
     // 抹成 0，这一条同时覆盖两种情况。
     OP_CHECK_IF(ubSizeAlign <= 0,
-                OP_LOGE(opName, "ub size %d is not enough, ubSizeAlign %ld.", totalUBSize, ubSizeAlign),
+                OP_LOGE(opName, "ub size %d bytes is not enough, ubSizeAlign is %ld bytes.", totalUBSize, ubSizeAlign),
                 return ge::GRAPH_FAILED);
 
     if (r0 >= ubSizeAlign) {

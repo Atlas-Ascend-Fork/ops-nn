@@ -22,8 +22,8 @@ constexpr static uint64_t DEFAULT_NUM = 0;
 bool RmsNormHiF4QuantReduceEmptyTiling::IsCapable()
 {
     if (numCol_ != 0 && numRow_ != 0) {
-        OP_LOGI(context_->GetNodeName(), "ReduceEmptyTiling not applicable: numCol=%lu != 0 or numRow=%lu != 0.",
-                numCol_, numRow_);
+        OP_LOGI(context_->GetNodeName(),
+                "ReduceEmptyTiling is not applicable: numCol=%lu and numRow=%lu are both non-zero.", numCol_, numRow_);
         return false;
     }
     OP_LOGI(context_->GetNodeName(), "ReduceEmptyTiling IsCapable: true (numCol=%lu, numRow=%lu).", numCol_, numRow_);
@@ -116,10 +116,11 @@ ge::graphStatus RmsNormHiF4QuantReduceEmptyTiling::PostTiling()
     context_->SetBlockDim(usedCoreNum_);
 
     auto rawTilingData = context_->GetRawTilingData();
-    OP_CHECK_IF(sizeof(td_) > rawTilingData->GetCapacity(),
-                OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu > context tiling data size %zu",
-                        sizeof(td_), rawTilingData->GetCapacity()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        sizeof(td_) > rawTilingData->GetCapacity(),
+        OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu bytes > context tiling data size %zu bytes",
+                sizeof(td_), rawTilingData->GetCapacity()),
+        return ge::GRAPH_FAILED);
     auto capSize = rawTilingData->GetCapacity();
     void* ptrData = rawTilingData->GetData();
     OP_CHECK_NULL_WITH_CONTEXT(context_, ptrData);
