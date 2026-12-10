@@ -516,4 +516,242 @@ TEST_F(CTCLossV2ProtoTest, ctc_loss_v2_infer_shape_test_dynamic_batch_success)
     auto context = holder.GetContext<gert::InferShapeContext>();
     ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
 }
+
+TEST_F(CTCLossV2ProtoTest, ctc_loss_v2_infer_shape_null_input_shape_failed)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("CTCLossV2")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::InferShapeContextFaker faker;
+    faker.SetOpType("CTCLossV2").IrInstanceNum({0, 0, 0, 0}, {1, 1});
+    auto holder = faker.Build();
+    ASSERT_EQ(holder.GetContext<gert::InferShapeContext>()->GetInputShape(0), nullptr);
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+TEST_F(CTCLossV2ProtoTest, ctc_loss_v2_infer_shape_symbol_set_zero_failed)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("CTCLossV2")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    int N = 8;
+    int T = 16;
+
+    gert::Shape logProbsShape = {T, N, 0};
+    gert::Shape targetsShape = {N, 2};
+    gert::Shape lengthsShape = {N};
+    gert::Shape output_shape_0 = {};
+    gert::Shape output_shape_1 = {};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(4, 2)
+                      .IrInstanceNum({1, 1, 1, 1})
+                      .InputShapes({&logProbsShape, &targetsShape, &lengthsShape, &lengthsShape})
+                      .OutputShapes({&output_shape_0, &output_shape_1})
+                      .NodeAttrs({{"blank", Ops::NN::AnyValue::CreateFrom<int64_t>(2)}})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+
+// targets为1维且size不等于sum(target_lengths)：target_lengths提供带数据的常量Tensor(数据{1,1,1,1}，和为4)，
+// infershape走常量分支读出targetLengthsSum=4，targets size 5 != 4，在CheckTarget处失败
+TEST_F(CTCLossV2ProtoTest, ctc_loss_v2_infer_shape_targets_1d_size_not_sum_target_lengths_failed)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("CTCLossV2")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    int N = 4;
+    int T = 8;
+    int C = 5;
+
+    gert::Shape logProbsShape = {T, N, C};
+    gert::Shape targetsShape = {5}; // Wrong: 1-D targets, size 5 != sum(target_lengths) = 4
+    gert::Shape lengthsShape = {N};
+
+    gert::Shape output_shape_0 = {};
+    gert::Shape output_shape_1 = {};
+
+    gert::StorageShape logProbsStorageShape = {{T, N, C}, {T, N, C}};
+    gert::StorageShape targetsStorageShape = {{5}, {5}};
+    gert::StorageShape lengthsStorageShape = {{N}, {N}};
+    // 非常量输入的数据地址传空；target_lengths为带数据的常量Tensor
+    std::vector<int32_t> targetLengthsData = {1, 1, 1, 1};
+    gert::Tensor logProbsTensor(logProbsStorageShape,
+                                gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                                gert::TensorPlacement::kOnHost, ge::DT_FLOAT, nullptr);
+    gert::Tensor targetsTensor(targetsStorageShape,
+                               gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                               gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr);
+    gert::Tensor inputLengthsTensor(lengthsStorageShape,
+                                    gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                                    gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr);
+    gert::Tensor targetLengthsTensor(lengthsStorageShape,
+                                     gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                                     gert::TensorPlacement::kOnHost, ge::DT_INT32, targetLengthsData.data());
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(4, 2)
+                      .IrInstanceNum({1, 1, 1, 1})
+                      .InputShapes({&logProbsShape, &targetsShape, &lengthsShape, &lengthsShape})
+                      .OutputShapes({&output_shape_0, &output_shape_1})
+                      .InputTensors({&logProbsTensor, &targetsTensor, &inputLengthsTensor, &targetLengthsTensor})
+                      .NodeAttrs({{"blank", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    // Should fail due to 1-D targets size (5) != sum of target_lengths values (4)
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+
+// 正向对照：1维targets的size等于sum(target_lengths)=4，其余入参与上一个用例完全相同，
+// 证明上一个用例是在CheckTarget处失败，而不是在更早的校验被拦截
+TEST_F(CTCLossV2ProtoTest, ctc_loss_v2_infer_shape_targets_1d_size_equal_sum_target_lengths_success)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("CTCLossV2")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    int N = 4;
+    int T = 8;
+    int C = 5;
+
+    gert::Shape logProbsShape = {T, N, C};
+    gert::Shape targetsShape = {4}; // 1-D targets, size 4 == sum(target_lengths) = 4
+    gert::Shape lengthsShape = {N};
+
+    gert::Shape output_shape_0 = {};
+    gert::Shape output_shape_1 = {};
+
+    gert::StorageShape logProbsStorageShape = {{T, N, C}, {T, N, C}};
+    gert::StorageShape targetsStorageShape = {{4}, {4}};
+    gert::StorageShape lengthsStorageShape = {{N}, {N}};
+    // 非常量输入的数据地址传空；target_lengths为带数据的常量Tensor
+    std::vector<int32_t> targetLengthsData = {1, 1, 1, 1};
+    gert::Tensor logProbsTensor(logProbsStorageShape,
+                                gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                                gert::TensorPlacement::kOnHost, ge::DT_FLOAT, nullptr);
+    gert::Tensor targetsTensor(targetsStorageShape,
+                               gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                               gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr);
+    gert::Tensor inputLengthsTensor(lengthsStorageShape,
+                                    gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                                    gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr);
+    gert::Tensor targetLengthsTensor(lengthsStorageShape,
+                                     gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()),
+                                     gert::TensorPlacement::kOnHost, ge::DT_INT32, targetLengthsData.data());
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(4, 2)
+                      .IrInstanceNum({1, 1, 1, 1})
+                      .InputShapes({&logProbsShape, &targetsShape, &lengthsShape, &lengthsShape})
+                      .OutputShapes({&output_shape_0, &output_shape_1})
+                      .InputTensors({&logProbsTensor, &targetsTensor, &inputLengthsTensor, &targetLengthsTensor})
+                      .NodeAttrs({{"blank", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
+
+    auto output_desc_0 = context->GetOutputShape(0);
+    gert::Shape expected_output_shape_0 = {4};
+    ASSERT_EQ(Ops::Base::ToString(*output_desc_0), Ops::Base::ToString(expected_output_shape_0));
+
+    // labelLen = max(target_lengths) = 1，尾维 (1 * 2 + 1 + 7) / 8 * 8 = 8
+    auto output_desc_1 = context->GetOutputShape(1);
+    gert::Shape expected_output_shape_1 = {4, 8, 8};
+    ASSERT_EQ(Ops::Base::ToString(*output_desc_1), Ops::Base::ToString(expected_output_shape_1));
+}
+
+// input_lengths首维不等于N：与既有target_lengths首维错误用例(lengths_mismatch_failed)互为镜像，
+// 补input_lengths首维校验分支
+TEST_F(CTCLossV2ProtoTest, ctc_loss_v2_infer_shape_input_lengths_first_dim_not_batch_failed)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("CTCLossV2")->infer_shape;
+
+    int N = 8;
+    int T = 16;
+    int C = 24;
+
+    gert::Shape logProbsShape = {T, N, C};
+    gert::Shape targetsShape = {N, N};
+    gert::Shape lengthsShape = {N};
+    gert::Shape badInputLengthsShape = {1}; // Wrong: should be [N] but is [1]
+
+    gert::Shape output_shape_0 = {};
+    gert::Shape output_shape_1 = {};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(4, 2)
+                      .IrInstanceNum({1, 1, 1, 1})
+                      .InputShapes({&logProbsShape, &targetsShape, &badInputLengthsShape, &lengthsShape})
+                      .OutputShapes({&output_shape_0, &output_shape_1})
+                      .NodeAttrs({{"blank", Ops::NN::AnyValue::CreateFrom<int64_t>(2)}})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    // Should fail due to input_lengths first dim (1) != batch size (8)
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+
+// target_lengths维度不为1：与既有input_lengths 2维错误用例(lengths_2d_failed)互为镜像，
+// 补target_lengths维度校验分支
+TEST_F(CTCLossV2ProtoTest, ctc_loss_v2_infer_shape_target_lengths_2d_failed)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("CTCLossV2")->infer_shape;
+
+    int N = 8;
+    int T = 16;
+    int C = 24;
+
+    gert::Shape logProbsShape = {T, N, C};
+    gert::Shape targetsShape = {N, N};
+    gert::Shape lengthsShape = {N};
+    gert::Shape badTargetLengths2DShape = {N, 1}; // Wrong: should be [N] but is [N, 1]
+
+    gert::Shape output_shape_0 = {};
+    gert::Shape output_shape_1 = {};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(4, 2)
+                      .IrInstanceNum({1, 1, 1, 1})
+                      .InputShapes({&logProbsShape, &targetsShape, &lengthsShape, &badTargetLengths2DShape})
+                      .OutputShapes({&output_shape_0, &output_shape_1})
+                      .NodeAttrs({{"blank", Ops::NN::AnyValue::CreateFrom<int64_t>(2)}})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    // Should fail due to target_lengths having 2 dimensions instead of 1
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
 } // namespace

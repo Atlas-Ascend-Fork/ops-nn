@@ -469,3 +469,82 @@ TEST_F(CTCLossV2Tiling, ctc_loss_v2_set_total_core_num_success)
     EXPECT_EQ(optiling::SetTotalCoreNum(parse_context), ge::GRAPH_SUCCESS);
     EXPECT_GT(compile_info.totalCoreNum, 0);
 }
+
+TEST_F(CTCLossV2Tiling, ctc_loss_v2_set_total_core_num_core_num_zero_failed)
+{
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 64, "socVersion": "Ascend950"}})";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    map<string, string> soc_version_infos;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics, soc_version_infos);
+    soc_infos.erase("ai_core_cnt");
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::CTCLossV2ForCompileInfo compile_info;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    auto parse_context = kernel_holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parse_context, nullptr);
+    ASSERT_TRUE(parse_context->GetPlatformInfo()->Init());
+    parse_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+    parse_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    parse_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    parse_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(optiling::SetTotalCoreNum(parse_context), ge::GRAPH_FAILED);
+    EXPECT_EQ(compile_info.totalCoreNum, 0);
+}
+
+TEST_F(CTCLossV2Tiling, ctc_loss_v2_set_total_core_num_compile_info_missing_failed)
+{
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 64, "socVersion": "Ascend950"}})";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    map<string, string> soc_version_infos;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics, soc_version_infos);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+
+    // Outputs 放 nullptr，使 GetCompiledInfo<CTCLossV2ForCompileInfo>() 返回空指针
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({nullptr})
+                             .Build();
+    auto parse_context = kernel_holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parse_context, nullptr);
+    ASSERT_TRUE(parse_context->GetPlatformInfo()->Init());
+    parse_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+    parse_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    parse_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    parse_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    ASSERT_EQ(parse_context->GetCompiledInfo<optiling::CTCLossV2ForCompileInfo>(), nullptr);
+
+    EXPECT_EQ(optiling::SetTotalCoreNum(parse_context), ge::GRAPH_FAILED);
+}

@@ -437,3 +437,69 @@ TEST_F(l2_ctc_loss_test, test_ctc_loss_fp16_targetlengths_1001)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+// logProbs为非法视图：stride{21,5,1}对shape{12,4,5}非连续，且按stride外推的最大偏移21*11+5*3+1*4=250
+// 大于等于storage元素数12*4*5=240，l0op::Contiguous校验失败返回nullptr并透传。
+// 预期日志出现"ViewShape overlap"与"Invalid input tensor"错误，属用例预期输出。
+// 以下新增用例的维度一律使用字面量，不读写文件级全局变量T/N/TEMP_N/C/S/LOGALPHA_X。
+TEST_F(l2_ctc_loss_test, test_ctc_loss_logprobs_invalid_view_contiguous_error)
+{
+    auto logProbs = TensorDesc({12, 4, 5}, ACL_DOUBLE, ACL_FORMAT_ND, /*stride*/ {21, 5, 1}, /*offset*/ 0,
+                               /*storage*/ {12, 4, 5});
+    auto targets = TensorDesc({4, 7}, ACL_INT64, ACL_FORMAT_ND);
+    auto inputLengths = IntArrayDesc(vector<int64_t>{12, 12, 12, 12});
+    auto targetLengths = IntArrayDesc(vector<int64_t>{7, 7, 7, 7});
+    int64_t blank = 0;
+    bool zeroInfinity = false;
+    auto negLogLikelihoodOut = TensorDesc({4}, ACL_DOUBLE, ACL_FORMAT_ND);
+    // logAlphaOut尾维((2*7+1)+7)/8*8=16
+    auto logAlphaOut = TensorDesc({4, 12, 16}, ACL_DOUBLE, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnCtcLoss, INPUT(logProbs, targets, inputLengths, targetLengths, blank, zeroInfinity),
+                        OUTPUT(negLogLikelihoodOut, logAlphaOut));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_INNER_NULLPTR);
+}
+
+// targets为非法视图：stride{8,1}对shape{4,7}非连续，最大偏移8*3+1*6=30大于等于storage元素数4*7=28，
+// l0op::Contiguous校验失败返回nullptr并透传；logProbs为普通连续张量，logProbsReshapeAndContiguous正常返回。
+// 预期日志出现"ViewShape overlap"与"Invalid input tensor"错误，属用例预期输出。
+TEST_F(l2_ctc_loss_test, test_ctc_loss_targets_invalid_view_contiguous_error)
+{
+    auto logProbs = TensorDesc({12, 4, 5}, ACL_DOUBLE, ACL_FORMAT_ND);
+    auto targets = TensorDesc({4, 7}, ACL_INT64, ACL_FORMAT_ND, /*stride*/ {8, 1}, /*offset*/ 0, /*storage*/ {4, 7});
+    auto inputLengths = IntArrayDesc(vector<int64_t>{12, 12, 12, 12});
+    auto targetLengths = IntArrayDesc(vector<int64_t>{7, 7, 7, 7});
+    int64_t blank = 0;
+    bool zeroInfinity = false;
+    auto negLogLikelihoodOut = TensorDesc({4}, ACL_DOUBLE, ACL_FORMAT_ND);
+    auto logAlphaOut = TensorDesc({4, 12, 16}, ACL_DOUBLE, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnCtcLoss, INPUT(logProbs, targets, inputLengths, targetLengths, blank, zeroInfinity),
+                        OUTPUT(negLogLikelihoodOut, logAlphaOut));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_INNER_NULLPTR);
+}
+
+// targets为BOOL类型：不等于INT32/INT64，进入l0op::Cast(BOOL->INT64)分支后走正常流程，
+// 覆盖Cast分支的判断条件行；UT桩环境下Cast成功，整体返回成功。
+// 维度一律使用字面量，不读写文件级全局变量T/N/TEMP_N/C/S/LOGALPHA_X。
+TEST_F(l2_ctc_loss_test, test_ctc_loss_targets_bool_cast_to_int64_normal)
+{
+    auto logProbs = TensorDesc({12, 4, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto targets = TensorDesc({4, 7}, ACL_BOOL, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto inputLengths = IntArrayDesc(vector<int64_t>{12, 12, 12, 12});
+    auto targetLengths = IntArrayDesc(vector<int64_t>{7, 7, 7, 7});
+    int64_t blank = 0;
+    bool zeroInfinity = false;
+    auto negLogLikelihoodOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto logAlphaOut = TensorDesc({4, 12, 16}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnCtcLoss, INPUT(logProbs, targets, inputLengths, targetLengths, blank, zeroInfinity),
+                        OUTPUT(negLogLikelihoodOut, logAlphaOut));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}

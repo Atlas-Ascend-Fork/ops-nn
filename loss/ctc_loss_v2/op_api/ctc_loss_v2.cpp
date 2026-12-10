@@ -157,7 +157,7 @@ const std::tuple<aclTensor*, aclTensor*> CtcLossAiCore(const aclTensor* logProbs
         CTCLossV2, OP_INPUT(logProbs, targets, inputLengthsTensor, targetLengthsTensor),
         OP_OUTPUT(negLogLikelihood, logAlpha), OP_ATTR(blank, REDUCTION_MEAN, zeroInfinity));
     if (ret != ACL_SUCCESS) {
-        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "CtcLossAiCore ADD_TO_LAUNCHER_LIST_AICORE failed.");
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "CtcLossAiCore ADD_TO_LAUNCHER_LIST_AICORE failed.");
         return std::tuple<aclTensor*, aclTensor*>(nullptr, nullptr);
     }
     return std::tuple<aclTensor*, aclTensor*>(negLogLikelihood, logAlpha);
@@ -178,7 +178,7 @@ const std::tuple<aclTensor*, aclTensor*> CtcLossV3AiCore(const aclTensor* logPro
         CTCLossV3, OP_INPUT(logProbs, targets, inputLengthsTensor, targetLengthsTensor),
         OP_OUTPUT(negLogLikelihood, logAlpha), OP_ATTR(blank, REDUCTION_MEAN, zeroInfinity));
     if (ret != ACL_SUCCESS) {
-        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "CtcLossV3AiCore ADD_TO_LAUNCHER_LIST_AICORE failed.");
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "CtcLossV3AiCore ADD_TO_LAUNCHER_LIST_AICORE failed.");
         return std::tuple<aclTensor*, aclTensor*>(nullptr, nullptr);
     }
     return std::tuple<aclTensor*, aclTensor*>(negLogLikelihood, logAlpha);
@@ -201,7 +201,7 @@ const std::tuple<aclTensor*, aclTensor*> CtcLossAiCpu(const aclTensor* logProbs,
                                           OP_OUTPUT(negLogLikelihood, logAlpha),
                                           OP_ATTR(blank, REDUCTION_MEAN, zeroInfinity));
     if (ret != ACL_SUCCESS) {
-        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "CtcLossAiCpu ADD_TO_LAUNCHER_LIST_AICPU failed.");
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "CtcLossAiCpu ADD_TO_LAUNCHER_LIST_AICPU failed.");
         return std::tuple<aclTensor*, aclTensor*>(nullptr, nullptr);
     }
     return std::tie(negLogLikelihood, logAlpha);
