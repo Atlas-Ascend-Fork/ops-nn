@@ -65,6 +65,7 @@ private:
     void CalcSplitDimS();
     void CalcSplitDimB();
     void CalcGatherMode();
+    bool UseGather() const;
     std::string TilingDataToString();
     bool DoDmaTiling();
     void SetDmaTilingData();

@@ -118,13 +118,13 @@ void ReverseSequenceBSATiling::DoBlockTiling()
 int64_t ReverseSequenceBSATiling::CalcBufferSize(int64_t inB, int64_t inS, int64_t inA, bool isSplitB)
 {
     int64_t tmpInDataBufferSize = inB * inS * Ops::Base::CeilAlign(inA, oneBlockNum_);
-    if (inputData_.inputDim[DIM_A] * inputData_.xDtypeSize < GATHER_THRESHOLD) {
+    if (UseGather()) {
         tmpInDataBufferSize = inB * Ops::Base::CeilAlign(inS * inA, oneBlockNum_);
     }
     int64_t tmpOutDataBufferSize = tmpInDataBufferSize;
 
     int64_t tmpTotalBufferSize = (tmpInDataBufferSize + tmpOutDataBufferSize) * DOUBLE_BUFFER;
-    if (inputData_.inputDim[DIM_A] * inputData_.xDtypeSize < GATHER_THRESHOLD) {
+    if (UseGather()) {
         int64_t gatherSize = 0;
         if (isSplitB) {
             gatherSize = Ops::Base::CeilAlign(inputData_.inputDim[DIM_A] * inputData_.inputDim[DIM_S], oneBlockNum_);
@@ -216,11 +216,16 @@ void ReverseSequenceBSATiling::CalcSplitDimB()
     splitMode_ = SPLIT_DIM_B;
 }
 
+bool ReverseSequenceBSATiling::UseGather() const
+{
+    return inputData_.inputDim[DIM_A] * inputData_.xDtypeSize <= GATHER_THRESHOLD;
+}
+
 void ReverseSequenceBSATiling::CalcGatherMode()
 {
-    if (inputData_.inputDim[DIM_A] * inputData_.xDtypeSize <= GATHER_THRESHOLD && splitMode_ == SPLIT_DIM_B) {
+    if (UseGather() && splitMode_ == SPLIT_DIM_B) {
         gatherMode_ = GATHER_DIM_B;
-    } else if (inputData_.inputDim[DIM_A] * inputData_.xDtypeSize <= GATHER_THRESHOLD && (splitMode_ == SPLIT_DIM_S)) {
+    } else if (UseGather() && (splitMode_ == SPLIT_DIM_S)) {
         gatherMode_ = GATHER_DIM_S;
     } else {
         gatherMode_ = NOT_GATHER;

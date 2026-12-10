@@ -359,6 +359,22 @@ TEST_F(ReverseSequenceTiling, test_tiling_dav9201_bsa_dma_fallback)
                     true);
 }
 
+// 950(非arch92): BSA 边界形态 A*dtypeSize==128(fp32 A=32) 走 gather, 预算须计入 indexBuf;
+// 修复前 ubFactorS=479(预算漏 indexBuf), kernel UB 总占用 306560>245760 越界; 修复后 383, 总 245120<=245248
+// bDim sDim aDim blockFactor blockTail ubFactorB ubFactorS ubFactorA bLoop sLoop aLoop inUbSize usedCoreNum
+// gatherMode copyMode splitMode gatherUbSize dtypeSize
+TEST_F(ReverseSequenceTiling, test_tiling_ascend950_bsa_gather_threshold_boundary)
+{
+    gert::StorageShape shape1 = {{64, 512, 32}, {64, 512, 32}};
+    gert::StorageShape shape2 = {{64}, {64}};
+    string expectTilingData = "64 512 32 2 0 1 383 32 64 2 1 12256 64 0 0 2 12256 4 ";
+    uint64_t tilingKeyValue = 97; // BSA(1) | fp32(2<<4) | INT64(1<<6)
+    int64_t batchDim = 0;
+    int64_t seqDim = 1;
+
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_INT32, shape1, shape2, batchDim, seqDim, tilingKeyValue, expectTilingData, 0);
+}
+
 // 形态分发修复断言: A1SBA 形态被 A1SBATiling 守卫拒绝后必须回退 SIMT,
 // 不得被 SBATiling 以左移错乱维度接手(修复前实测 key=70/118, tiling data 维度错乱)
 // 官方包 acpw_000019: aLenBytes=24*1=24 < UB_BLOCK_BYTES(32), 第一道守卫即拒绝
