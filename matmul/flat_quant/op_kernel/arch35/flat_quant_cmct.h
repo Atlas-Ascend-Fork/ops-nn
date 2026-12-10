@@ -60,7 +60,7 @@ __aicore__ inline void FlatQuantCmctKernel(GM_ADDR aGM, GM_ADDR p1GM, GM_ADDR p2
     // 定义矩阵的类型和布局
     using AType = X_TYPE;
     using BType = X_TYPE;
-    // CopyOut Fixpipe 硬编码 F322BF16, UB 上数据始终为 bfloat16, 与输入 X_TYPE 无关
+    // CopyOut到UB的数据类型固定为bfloat16_t
     using CType = bfloat16_t;
     using BiasType = SCALE_TYPE;
     using OutType = Y_TYPE;
