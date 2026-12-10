@@ -7,25 +7,25 @@
 # THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
+"""Standalone CPU and CUDA FP32 references for RmsNormQuantV3 (Kernel/GEIR + ACLNN) on Ascend 950.
 
+- Primary golden (CPU): evaluates in float64 to remain strictly accurate under TTK
+  Promote mode (cross_check / mix_tolerance) and avoid FP32 square-sum overflow on
+  large finite inputs; returns rstd in float64 when TTK signals Promote mode
+  (kwargs['golden_mode']=='Promote' or float64-promoted inputs/outputs) and
+  float32 otherwise.
+- Third-party reference (GPU): executes in native CUDA float32 on x.device without
+  CPU round-trips or forced float64 casts, converting only non-PyTorch storage dtypes
+  (ml_dtypes.int4 / en_dtypes.hifloat8) at final encoding.
+- Self-contained: no ttk or torch_npu import is required.
+- Comparison: uses native Spec.tolerance + Spec.pre_compare (for packed quint4x2 int32
+  nibble unpacking in ACLNN) with no Spec.compare hook so TTK --compare cross_check
+  works natively on float32 rstd.
+"""
+
+import en_dtypes
+import ml_dtypes
 import numpy as np
-import torch
-
-
-_DST_SAT_MAX = {
-    "int8": 127.0,
-    "int4": 7.0,
-    "float8_e5m2": 57344.0,
-    "float8_e4m3fn": 448.0,
-    "hifloat8": 32768.0,
-}
-_DST_SAT_MIN = {
-    "int8": -128.0,
-    "int4": -8.0,
-    "float8_e5m2": -57344.0,
-    "float8_e4m3fn": -448.0,
-    "hifloat8": -32768.0,
-}
 
 
 __golden__ = {
@@ -37,22 +37,326 @@ __spec__ = {
     "aclnnRmsNormQuantV3": "AclnnRmsNormQuantV3TestSpec",
 }
 
+_DST_TYPE_MAP = {
+    2: "int8",
+    29: "int4",
+    34: "hifloat8",
+    35: "float8_e5m2",
+    36: "float8_e4m3fn",
+}
+_DST_SAT_MAX = {
+    "int8": 127.0,
+    "int4": 7.0,
+    "int32": 7.0,
+    "float8_e5m2": 57344.0,
+    "float8_e4m3fn": 448.0,
+    "hifloat8": 32768.0,
+}
+_DST_SAT_MIN = {
+    "int8": -128.0,
+    "int4": -8.0,
+    "int32": -8.0,
+    "float8_e5m2": -57344.0,
+    "float8_e4m3fn": -448.0,
+    "hifloat8": -32768.0,
+}
+_INT4_VALUES_PER_INT32 = 8
 
-def _empty_quant_output(shape, dtype):
-    """Construct the requested dtype without evaluating an empty reduction."""
-    if dtype == "int4":
-        from ttk.utilities.dtypes import numpy_int4
+_KERNEL_TOLERANCE = {
+    "int8": {"standard": "quant"},
+    "int4": {"standard": "quant"},
+    # float8 uses TTK official mix_tolerance ("requant" is CLI-only in Spec validator);
+    # hifloat8 is omitted so TTK resolve._dtype_policy natively routes it to requant.
+    "float8_e4m3fn": {"standard": "mix_tolerance"},
+    "float8_e5m2": {"standard": "mix_tolerance"},
+    "float32": {"standard": "stat_rel_err"},
+}
 
-        dtype = numpy_int4()
-    elif dtype in ("float8_e5m2", "float8_e4m3fn"):
-        import ml_dtypes
+_ACLNN_TOLERANCE = {
+    "int8": {"standard": "quant"},
+    "int4": {"standard": "quant"},
+    # int32 carries packed quint4x2 (8 signed int4 nibbles per word); TTK rejects
+    # standard="quant" on int32, so keep official binary_equal + pre_compare unpack.
+    "int32": {"standard": "binary_equal"},
+    "float8_e4m3fn": {"standard": "mix_tolerance"},
+    "float8_e5m2": {"standard": "mix_tolerance"},
+    "float32": {"standard": "stat_rel_err"},
+}
 
-        dtype = getattr(ml_dtypes, dtype)
-    elif dtype == "hifloat8":
-        from en_dtypes import hifloat8
 
-        dtype = hifloat8
-    return np.empty(shape, dtype=dtype)
+def _dtype_name(value):
+    if value is None:
+        return ""
+    try:
+        return np.dtype(value).name
+    except (TypeError, ValueError):
+        return str(value).lower().removeprefix("torch.").removeprefix("dt_")
+
+
+def _is_promoted_input(value, kwargs, output_dtypes=None):
+    if str(kwargs.get("golden_mode") or "").lower() == "promote":
+        return True
+    cur = _dtype_name(getattr(value, "dtype", None))
+    if cur == "float64":
+        return True
+    if output_dtypes and any(
+        _dtype_name(dt) == "float64" for dt in output_dtypes if dt is not None
+    ):
+        return True
+    if cur == "float32":
+        for key in ("original_input_dtypes", "original_tensor_dtypes"):
+            orig = kwargs.get(key)
+            if orig:
+                if _dtype_name(orig[0]) in ("float16", "bfloat16"):
+                    return True
+    return False
+
+
+def _to_numpy_float64(value):
+    if value is None:
+        return None
+    if hasattr(value, "detach"):
+        import torch
+
+        return value.detach().to(device="cpu", dtype=torch.float64).numpy()
+    return np.asarray(value, dtype=np.float64)
+
+
+def _to_torch_float32(value, device):
+    import torch
+
+    if value is None:
+        return None
+    if isinstance(value, torch.Tensor):
+        return value.detach().to(device=device, dtype=torch.float32)
+    arr = np.asarray(value, dtype=np.float32)
+    return torch.from_numpy(np.ascontiguousarray(arr)).to(
+        device=device, dtype=torch.float32
+    )
+
+
+def _pack_int4_to_int32_numpy(int4_values):
+    """Pack signed INT4 values [-8, 7] into int32 words, 8 nibbles per word, low nibble first."""
+    if int4_values.ndim == 0 or int4_values.shape[-1] % _INT4_VALUES_PER_INT32 != 0:
+        raise ValueError(
+            f"INT4 last dimension must be divisible by {_INT4_VALUES_PER_INT32}, "
+            f"but got shape {int4_values.shape}"
+        )
+    nibbles = (int4_values.astype(np.int32) & 0xF).astype(np.uint32)
+    nibbles = nibbles.reshape(
+        *int4_values.shape[:-1],
+        int4_values.shape[-1] // _INT4_VALUES_PER_INT32,
+        _INT4_VALUES_PER_INT32,
+    )
+    shifts = np.arange(0, 32, 4, dtype=np.uint32)
+    words = np.bitwise_or.reduce(nibbles << shifts, axis=-1)
+    return words.view(np.int32)
+
+
+def _pack_int4_to_int32_torch(int4_values):
+    """Pack signed INT4 values [-8, 7] into int32 words on the current torch device."""
+    import torch
+
+    if int4_values.ndim == 0 or int4_values.shape[-1] % _INT4_VALUES_PER_INT32 != 0:
+        raise ValueError(
+            f"INT4 last dimension must be divisible by {_INT4_VALUES_PER_INT32}, "
+            f"but got shape {tuple(int4_values.shape)}"
+        )
+    nibbles = int4_values.to(torch.int64) & 0xF
+    nibbles = nibbles.reshape(
+        *int4_values.shape[:-1],
+        int4_values.shape[-1] // _INT4_VALUES_PER_INT32,
+        _INT4_VALUES_PER_INT32,
+    )
+    shifts = torch.arange(0, 32, 4, device=int4_values.device, dtype=torch.int64)
+    return torch.sum(nibbles << shifts, dim=-1).to(torch.int32)
+
+
+def _unpack_int4(words):
+    """Unpack packed quint4x2 int32 words into signed int8 nibbles, low nibble first."""
+    raw = np.asarray(
+        words.detach().cpu() if hasattr(words, "detach") else words
+    ).astype(np.uint32)
+    nibbles = np.stack([(raw >> s) & 0xF for s in range(0, 32, 4)], axis=-1)
+    nibbles = nibbles.reshape(
+        raw.shape[:-1] + (raw.shape[-1] * _INT4_VALUES_PER_INT32,)
+    )
+    signed = nibbles.astype(np.int8)
+    return np.where(nibbles >= 8, signed - 16, signed).astype(np.int8)
+
+
+def _unpack_int4_pre_compare(*arrays):
+    """Unpack packed quint4x2 int32 slots into signed int8 nibbles; pass other slots through."""
+    half = len(arrays) // 2
+    outputs = list(arrays[:half])
+    goldens = list(arrays[half:])
+    for idx, (out, gold) in enumerate(zip(outputs, goldens)):
+        if (
+            out is not None
+            and gold is not None
+            and _dtype_name(getattr(out, "dtype", None)) == "int32"
+            and _dtype_name(getattr(gold, "dtype", None)) == "int32"
+        ):
+            outputs[idx] = _unpack_int4(out)
+            goldens[idx] = _unpack_int4(gold)
+    return outputs + goldens
+
+
+def _empty_quant_numpy(shape, target_dtype):
+    if target_dtype == "int32":
+        if len(shape) == 0 or shape[-1] % _INT4_VALUES_PER_INT32 != 0:
+            raise ValueError(
+                f"INT4 packed int32 last dim must be divisible by 8, got {shape}"
+            )
+        return np.empty(
+            shape[:-1] + (shape[-1] // _INT4_VALUES_PER_INT32,), dtype=np.int32
+        )
+    dtype_map = {
+        "int8": np.int8,
+        "int4": ml_dtypes.int4,
+        "float8_e5m2": ml_dtypes.float8_e5m2,
+        "float8_e4m3fn": ml_dtypes.float8_e4m3fn,
+        "hifloat8": en_dtypes.hifloat8,
+    }
+    return np.empty(shape, dtype=dtype_map[target_dtype])
+
+
+def _quant_numpy(y_quant, target_dtype):
+    sat_max = _DST_SAT_MAX[target_dtype]
+    sat_min = _DST_SAT_MIN[target_dtype]
+    y_quant = np.nan_to_num(y_quant, nan=0.0, posinf=sat_max, neginf=sat_min)
+    if target_dtype in ("int8", "int4", "int32"):
+        y_quant = np.clip(np.rint(y_quant), sat_min, sat_max)
+    else:
+        y_quant = np.clip(y_quant, sat_min, sat_max)
+
+    if target_dtype == "int8":
+        return y_quant.astype(np.int8)
+    if target_dtype == "int4":
+        return y_quant.astype(ml_dtypes.int4)
+    if target_dtype == "int32":
+        return _pack_int4_to_int32_numpy(y_quant)
+    if target_dtype == "float8_e5m2":
+        return y_quant.astype(ml_dtypes.float8_e5m2)
+    if target_dtype == "float8_e4m3fn":
+        return y_quant.astype(ml_dtypes.float8_e4m3fn)
+    if target_dtype == "hifloat8":
+        return y_quant.astype(en_dtypes.hifloat8)
+    raise ValueError(f"Unsupported output dtype: {target_dtype}")
+
+
+def _quant_torch(y_quant, target_dtype):
+    import torch
+
+    sat_max = _DST_SAT_MAX[target_dtype]
+    sat_min = _DST_SAT_MIN[target_dtype]
+    y_quant = torch.nan_to_num(y_quant, nan=0.0, posinf=sat_max, neginf=sat_min)
+    if target_dtype in ("int8", "int4", "int32"):
+        y_quant = torch.round(y_quant).clamp(sat_min, sat_max)
+    else:
+        y_quant = y_quant.clamp(sat_min, sat_max)
+
+    if target_dtype == "int8":
+        return y_quant.to(torch.int8)
+    if target_dtype == "int32":
+        return _pack_int4_to_int32_torch(y_quant)
+    if target_dtype == "float8_e5m2":
+        return y_quant.to(torch.float8_e5m2)
+    if target_dtype == "float8_e4m3fn":
+        return y_quant.to(torch.float8_e4m3fn)
+    host = y_quant.detach().float().cpu().numpy()
+    if target_dtype == "int4":
+        return host.astype(ml_dtypes.int4)
+    if target_dtype == "hifloat8":
+        return host.astype(en_dtypes.hifloat8)
+    raise ValueError(f"Unsupported output dtype: {target_dtype}")
+
+
+def _np_to_aclnn_output(arr):
+    import torch
+
+    if arr is None:
+        return None
+    dt = _dtype_name(arr.dtype)
+    if dt in ("int4", "hifloat8"):
+        return arr
+    if dt == "float8_e5m2":
+        return torch.from_numpy(np.ascontiguousarray(arr).view(np.uint8)).view(
+            torch.float8_e5m2
+        )
+    if dt == "float8_e4m3fn":
+        return torch.from_numpy(np.ascontiguousarray(arr).view(np.uint8)).view(
+            torch.float8_e4m3fn
+        )
+    return torch.from_numpy(np.ascontiguousarray(arr))
+
+
+def _resolve_kernel_output_dtypes(output_dtypes, dst_type, kwargs):
+    q_default = _DST_TYPE_MAP.get(dst_type, "int8")
+    resolved = kwargs.get("original_output_dtypes")
+    if resolved is None:
+        resolved = output_dtypes
+    if resolved is None:
+        return q_default, q_default
+    y1_name = (
+        _dtype_name(resolved[0])
+        if len(resolved) > 0 and resolved[0] is not None
+        else ""
+    )
+    y2_name = (
+        _dtype_name(resolved[1])
+        if len(resolved) > 1 and resolved[1] is not None
+        else ""
+    )
+    # TTK Kernel Promote mode promotes float8_e4m3fn/float8_e5m2 output_dtypes to 'float32'.
+    # Never treat promoted non-quant float dtypes as the quantization target; fall back to dst_type.
+    y1_dt = y1_name if y1_name in _DST_SAT_MAX else q_default
+    y2_dt = y2_name if y2_name in _DST_SAT_MAX else y1_dt
+    return y1_dt, y2_dt
+
+
+def _infer_aclnn_y_dtype(y, dst_type, kwargs):
+    candidates = []
+    out_dtypes = kwargs.get("output_dtypes")
+    if out_dtypes:
+        candidates.append(out_dtypes[0])
+    for key in ("original_tensor_dtypes", "tensor_dtypes"):
+        td = kwargs.get(key)
+        if td and len(td) > 5:
+            candidates.append(td[5])
+    if y is not None and hasattr(y, "dtype"):
+        candidates.append(y.dtype)
+
+    for cand in candidates:
+        name = _dtype_name(cand)
+        if "int8" in name:
+            return "int8"
+        if "hifloat8" in name:
+            return "hifloat8"
+        if "e5m2" in name:
+            return "float8_e5m2"
+        if "e4m3" in name:
+            return "float8_e4m3fn"
+        if "int32" in name:
+            return "int32"
+        if "int4" in name:
+            return "int4"
+
+    mapped = _DST_TYPE_MAP.get(dst_type, "int8")
+    return "int32" if mapped == "int4" else mapped
+
+
+def _resolve_aclnn_rstd_shape(x_shape, rstd, kwargs):
+    default_shape = x_shape[:-1] + (1,)
+    if rstd is not None and hasattr(rstd, "shape"):
+        if tuple(rstd.shape) == () and len(x_shape) == 1:
+            return ()
+    for key in ("tensor_shapes", "tensor_view_shapes"):
+        shapes = kwargs.get(key)
+        if shapes and len(shapes) > 6 and shapes[6] is not None:
+            if tuple(shapes[6]) == () and len(x_shape) == 1:
+                return ()
+    return default_shape
 
 
 def rms_norm_quant_v3(
@@ -70,289 +374,142 @@ def rms_norm_quant_v3(
     output_rstd=False,
     **kwargs,
 ):
-    DST_TYPE_MAP = {
-        2: "int8",
-        29: "int4",
-        34: "hifloat8",
-        35: "float8_e5m2",
-        36: "float8_e4m3fn",
-    }
-    if output_dtypes is None:
-        quant_dtype = DST_TYPE_MAP.get(dst_type, "int8")
-        output_dtypes = (quant_dtype, quant_dtype, "float32")
-    y1_dtype = str(output_dtypes[0]) if output_dtypes is not None else "int8"
-    y2_dtype = (
-        str(output_dtypes[1])
-        if (output_dtypes is not None and len(output_dtypes) > 1)
-        else None
+    """Primary CPU reference for rms_norm_quant_v3 (evaluated in float64)."""
+    y1_dtype, y2_dtype = _resolve_kernel_output_dtypes(output_dtypes, dst_type, kwargs)
+    rstd_dtype = (
+        np.float64
+        if _is_promoted_input(input_x, kwargs, output_dtypes=output_dtypes)
+        else np.float32
     )
+    x_np = _to_numpy_float64(input_x)
+    gamma_raw = _to_numpy_float64(input_gamma)
+    original_x_shape = x_np.shape
+    norm_dim_num = max(1, gamma_raw.ndim)
+    n = x_np.ndim - norm_dim_num
+    rstd_shape = original_x_shape[:n] + (1,) * norm_dim_num
 
-    if input_x.size == 0:
-        norm_rank = max(1, input_gamma.ndim)
-        rstd_shape = input_x.shape[:-norm_rank] + (1,) * norm_rank
-        if output_rstd and np.prod(rstd_shape) != 0:
+    if x_np.size == 0:
+        if output_rstd and int(np.prod(rstd_shape)) != 0:
             raise ValueError("Empty x with nonempty rstd is not supported")
         return (
-            _empty_quant_output(input_x.shape, y1_dtype),
-            _empty_quant_output(input_x.shape, y2_dtype)
+            _empty_quant_numpy(original_x_shape, y1_dtype),
+            _empty_quant_numpy(original_x_shape, y2_dtype)
             if input_scales2 is not None
             else None,
-            np.empty(rstd_shape, np.float32) if output_rstd else None,
+            np.empty(rstd_shape, dtype=rstd_dtype) if output_rstd else None,
         )
 
-    # Flatten only the normalization axes. Quantization parameters describe
-    # their own suffix of x, which need not have the same rank as gamma.
-    original_x_shape = input_x.shape
-    norm_dim_num = max(1, input_gamma.ndim)
-    n = input_x.ndim - norm_dim_num
-    input_gamma = input_gamma.reshape(-1)
-    x_shape = input_x.shape[0:n] + input_gamma.shape
-    input_x = input_x.reshape(x_shape)
+    gamma_flat = gamma_raw.reshape(-1)
+    x_flat = x_np.reshape(original_x_shape[:n] + (gamma_flat.size,))
 
-    len_shape_x = len(input_x.shape)
-    len_shape_gamma = len(input_gamma.shape)
-    axis = len_shape_x - len_shape_gamma
-    input_x_dtype = input_x.dtype
-    input_scales_dtype = input_scales1.dtype
-    input_zp_dtype = None
-    if input_zero_points1 is not None:
-        input_zp_dtype = input_zero_points1.dtype
-    if input_zero_points2 is not None:
-        input_zp_dtype = input_zero_points2.dtype
-
-    if input_scales_dtype is not np.float32:
-        input_scales1 = input_scales1.astype(np.float32)
-    if input_scales2 is not None:
-        if input_scales_dtype is not np.float32:
-            input_scales2 = input_scales2.astype(np.float32)
-    if input_zero_points1 is not None:
-        if input_zp_dtype == np.int32:
-            input_zero_points1 = input_zero_points1.astype(np.float32)
-        elif input_scales_dtype is not np.float32:
-            input_zero_points1 = input_zero_points1.astype(np.float32)
-    if input_zero_points2 is not None:
-        if input_zp_dtype == np.int32:
-            input_zero_points2 = input_zero_points2.astype(np.float32)
-        elif input_scales_dtype is not np.float32:
-            input_zero_points2 = input_zero_points2.astype(np.float32)
-
-    x_fp32 = input_x.astype(np.float32)
-    variance = np.mean(np.power(x_fp32, 2), axis=axis, keepdims=True)
-    std = np.sqrt(variance + epsilon)
-    rstd = 1 / std
-    result_mid = x_fp32 * rstd
-
-    if input_x_dtype == np.float32:
-        y_array = result_mid * input_gamma
-    elif input_x_dtype == np.float16:
-        input_gamma_fp32 = input_gamma.astype(np.float32)
-        y_array = result_mid * input_gamma_fp32
-    else:
-        input_gamma_fp32 = input_gamma.astype(np.float32)
-        y_array = result_mid * input_gamma_fp32
+    mean_sq = np.mean(x_flat * x_flat, axis=-1, keepdims=True)
+    rstd = 1.0 / np.sqrt(mean_sq + np.float64(epsilon))
+    y_arr = (x_flat * rstd) * gamma_flat
 
     if input_beta is not None:
-        beta_reshaped = input_beta.reshape(input_gamma.shape)
-        y_array = y_array + beta_reshaped.astype(np.float32)
+        y_arr = y_arr + _to_numpy_float64(input_beta).reshape(gamma_flat.shape)
 
-    # Restore x's axes before broadcasting scalar or multidimensional scales
-    # and zero points; never index shape[0] on a scalar quantization parameter.
-    y_array = y_array.reshape(original_x_shape)
+    y_arr = y_arr.reshape(original_x_shape)
 
-    if div_mode:
-        input_scales1 = 1.0 / input_scales1
-        if input_scales2 is not None:
-            input_scales2 = 1.0 / input_scales2
-
-    y1_quant = y_array * input_scales1
-    y2_quant = None
+    scales1 = _to_numpy_float64(input_scales1)
+    y1_quant = (y_arr / scales1) if div_mode else (y_arr * scales1)
     if input_zero_points1 is not None:
-        y1_quant = y1_quant + input_zero_points1
+        y1_quant = y1_quant + _to_numpy_float64(input_zero_points1)
 
+    y2_out = None
     if input_scales2 is not None:
-        y2_quant = y_array * input_scales2
-    if input_zero_points2 is not None:
-        y2_quant = y2_quant + input_zero_points2
+        scales2 = _to_numpy_float64(input_scales2)
+        y2_quant = (y_arr / scales2) if div_mode else (y_arr * scales2)
+        if input_zero_points2 is not None:
+            y2_quant = y2_quant + _to_numpy_float64(input_zero_points2)
+        y2_out = _quant_numpy(y2_quant, y2_dtype)
 
-    def quant_process(y_quant, q_dtype):
-        y_quant = np.nan_to_num(
-            y_quant,
-            nan=0.0,
-            posinf=_DST_SAT_MAX.get(q_dtype, 0.0),
-            neginf=_DST_SAT_MIN.get(q_dtype, 0.0),
-        )
-        if q_dtype in _DST_SAT_MAX:
-            y_quant = np.clip(y_quant, _DST_SAT_MIN[q_dtype], _DST_SAT_MAX[q_dtype])
-        if q_dtype in ("int8", "int4"):
-            y_quant = y_quant.astype(np.float16).astype(np.float32)
-            y_quant = np.round(y_quant, 0)
-        elif q_dtype not in ("hifloat8", "float8_e5m2", "float8_e4m3fn"):
-            y_quant = np.round(y_quant, 0)
-        if q_dtype == "int8":
-            y_quant = y_quant.clip(-128, 127)
-            y_quant = y_quant.astype("int8", copy=False)
-        elif q_dtype == "int4":
-            from ttk.utilities.dtypes import numpy_int4
-
-            y_quant = np.clip(y_quant, -8, 7)
-            y_quant = y_quant.astype(numpy_int4(), copy=False)
-        elif q_dtype == "int32":
-            y_quant = np.nan_to_num(y_quant, nan=0)
-            y_quant = np.clip(y_quant, -2147483648, 2147483647)
-            y_quant = y_quant.astype("int32", copy=False)
-        elif q_dtype == "float8_e5m2":
-            from ml_dtypes import float8_e5m2 as numpy_float8_e5m2
-
-            y_quant = y_quant.astype(numpy_float8_e5m2, copy=False)
-        elif q_dtype == "float8_e4m3fn":
-            from ml_dtypes import float8_e4m3fn as numpy_float8_e4m3fn
-
-            y_quant = y_quant.astype(numpy_float8_e4m3fn, copy=False)
-        elif q_dtype == "hifloat8":
-            from en_dtypes import hifloat8 as numpy_hifloat8
-
-            y_quant = y_quant.astype(numpy_hifloat8, copy=False)
-        return y_quant
-
-    rstd_shape = original_x_shape[:n] + (1,) * norm_dim_num
     rstd_out = (
-        rstd.reshape(rstd_shape).astype(np.float32, copy=False) if output_rstd else None
+        rstd.reshape(rstd_shape).astype(rstd_dtype, copy=False) if output_rstd else None
     )
-    return (
-        quant_process(y1_quant, y1_dtype),
-        quant_process(y2_quant, y2_dtype) if y2_quant is not None else None,
-        rstd_out,
-    )
+    return _quant_numpy(y1_quant, y1_dtype), y2_out, rstd_out
 
 
-class RmsNormQuantV3TestSpec:
-    """整数量化输出按 1 LSB 判；FP8 输出按相邻量化码判。
+class RmsNormQuantV3TorchReference:
+    """Natural FP32 PyTorch reference for rms_norm_quant_v3 on caller device (CUDA)."""
 
-    y = round(x / scale) 的 round 是阶跃函数：商落在 .5 附近时，浮点末位 1 ulp 的差异
-    就足以让结果跳到相邻整数格。而末位差异来自归约次序、FMA 融合、硬件舍入等实现自由度，
-    不同实现之间必然存在。要求逐位相等等于要求复现某一个实现的浮点运算次序，
-    故整数按绝对误差 <= 1 判定，FP8 按 requant 的码距判定。
-    """
-
-    golden = staticmethod(rms_norm_quant_v3)
-    tolerance = {
-        "int8": {"standard": "quant"},
-        "int4": {"standard": "quant"},
-        "float8_e5m2": {"standard": "requant"},
-        "float8_e4m3fn": {"standard": "requant"},
-        "float32": {"standard": "stat_rel_err"},
-    }
-
-
-_INT4_VALUES_PER_BYTE = 2
-_INT4_VALUES_PER_INT32 = np.dtype(np.int32).itemsize * _INT4_VALUES_PER_BYTE
-
-
-def _to_numpy(t):
-    if t is None:
-        return None
-    if isinstance(t, np.ndarray):
-        return t
-    if hasattr(t, "numpy"):
-        try:
-            return t.numpy()
-        except (TypeError, RuntimeError):
-            return t.float().numpy()
-    if hasattr(t, "detach"):
-        try:
-            return t.detach().cpu().numpy()
-        except (TypeError, RuntimeError):
-            return t.detach().cpu().float().numpy()
-    return np.array(t)
-
-
-def _np_to_torch(arr):
-    if arr is None:
-        return None
-    if hasattr(arr, "view") and hasattr(arr, "dim"):
-        return arr
-    if isinstance(arr, np.ndarray):
-        dt = str(arr.dtype)
-        if dt == "int4":
-            # Torch has no usable CPU int4 tensor; preserve the logical NumPy dtype.
-            return arr
-        if np.issubdtype(arr.dtype, np.integer):
-            return torch.from_numpy(arr)
-        if "float8_e5m2" in dt:
-            return torch.from_numpy(arr.view(np.uint8)).view(torch.float8_e5m2)
-        if "float8_e4m3" in dt:
-            return torch.from_numpy(arr.view(np.uint8)).view(torch.float8_e4m3fn)
-        if "hifloat8" in dt:
-            return torch.from_numpy(arr.view(np.int8)).view(torch.int8)
-        return torch.from_numpy(arr.astype(np.float32))
-    return arr
-
-
-def _quant_to_dtype(y_quant_np, dtype_str):
-    if dtype_str not in ("int8", "hifloat8", "float8_e5m2", "float8_e4m3fn", "int4"):
-        return y_quant_np
-
-    y_quant_np = np.nan_to_num(
-        y_quant_np,
-        nan=0.0,
-        posinf=_DST_SAT_MAX.get(dtype_str, 0.0),
-        neginf=_DST_SAT_MIN.get(dtype_str, 0.0),
-    )
-
-    if dtype_str in ("int8", "int4"):
-        y_quant_np = np.round(y_quant_np, 0)
-
-    if dtype_str in _DST_SAT_MAX:
-        y_quant_np = np.clip(
-            y_quant_np, _DST_SAT_MIN[dtype_str], _DST_SAT_MAX[dtype_str]
+    def __call__(
+        self,
+        x,
+        gamma,
+        scales1,
+        scales2=None,
+        zero_points1=None,
+        zero_points2=None,
+        beta=None,
+        epsilon=1e-6,
+        div_mode=True,
+        output_dtypes=None,
+        dst_type=2,
+        output_rstd=False,
+        **kwargs,
+    ):
+        y1_dtype, y2_dtype = _resolve_kernel_output_dtypes(
+            output_dtypes, dst_type, kwargs
         )
+        import torch
 
-    if dtype_str == "int8":
-        return y_quant_np.astype(np.int8)
-    if dtype_str == "int4":
-        from ttk.utilities.dtypes import numpy_int4
+        device = x.device if isinstance(x, torch.Tensor) else torch.device("cpu")
+        x_f = _to_torch_float32(x, device)
+        gamma_raw = _to_torch_float32(gamma, device)
+        original_x_shape = tuple(x_f.shape)
+        norm_dim_num = max(1, gamma_raw.ndim)
+        n = x_f.ndim - norm_dim_num
+        rstd_shape = original_x_shape[:n] + (1,) * norm_dim_num
 
-        y_quant_np = np.clip(y_quant_np, -8, 7)
-        return y_quant_np.astype(numpy_int4(), copy=False)
-    if dtype_str == "hifloat8":
-        from en_dtypes import hifloat8
+        if x_f.numel() == 0:
+            if output_rstd and int(np.prod(rstd_shape)) != 0:
+                raise ValueError("Empty x with nonempty rstd is not supported")
+            return (
+                _empty_quant_numpy(original_x_shape, y1_dtype),
+                _empty_quant_numpy(original_x_shape, y2_dtype)
+                if scales2 is not None
+                else None,
+                np.empty(rstd_shape, dtype=np.float32) if output_rstd else None,
+            )
 
-        return y_quant_np.astype(hifloat8, copy=False)
-    if dtype_str == "float8_e5m2":
-        from ml_dtypes import float8_e5m2
+        gamma_flat = gamma_raw.reshape(-1)
+        x_flat = x_f.reshape(*original_x_shape[:n], gamma_flat.numel())
 
-        return y_quant_np.astype(float8_e5m2, copy=False)
-    if dtype_str == "float8_e4m3fn":
-        from ml_dtypes import float8_e4m3fn
+        mean_sq = torch.mean(x_flat * x_flat, dim=-1, keepdim=True)
+        rstd = torch.rsqrt(mean_sq + float(np.float32(epsilon)))
+        y_arr = (x_flat * rstd) * gamma_flat
 
-        return y_quant_np.astype(float8_e4m3fn, copy=False)
-    return y_quant_np
+        if beta is not None:
+            y_arr = y_arr + _to_torch_float32(beta, device).reshape(gamma_flat.shape)
+
+        y_arr = y_arr.reshape(original_x_shape)
+
+        scales1_f = _to_torch_float32(scales1, device)
+        y1_quant = (y_arr / scales1_f) if div_mode else (y_arr * scales1_f)
+        if zero_points1 is not None:
+            y1_quant = y1_quant + _to_torch_float32(zero_points1, device)
+
+        y2_out = None
+        if scales2 is not None:
+            scales2_f = _to_torch_float32(scales2, device)
+            y2_quant = (y_arr / scales2_f) if div_mode else (y_arr * scales2_f)
+            if zero_points2 is not None:
+                y2_quant = y2_quant + _to_torch_float32(zero_points2, device)
+            y2_out = _quant_torch(y2_quant, y2_dtype)
+
+        rstd_out = rstd.reshape(rstd_shape).to(torch.float32) if output_rstd else None
+        return _quant_torch(y1_quant, y1_dtype), y2_out, rstd_out
 
 
-def _pack_int4_to_int32(y_int4):
-    """Pack the public ACLNN INT4 result into its int32 storage ABI."""
-    if y_int4.ndim == 0 or y_int4.shape[-1] % _INT4_VALUES_PER_INT32 != 0:
-        raise ValueError(
-            f"INT4 last dimension must be divisible by {_INT4_VALUES_PER_INT32}, "
-            f"but got shape {y_int4.shape}"
-        )
-    from ttk.utilities.dtypes import pack_4bits
-
-    packed_bytes = pack_4bits(np.ascontiguousarray(y_int4))
-    packed_shape = y_int4.shape[:-1] + (y_int4.shape[-1] // _INT4_VALUES_PER_INT32,)
-    return packed_bytes.view(np.int32).reshape(packed_shape)
-
-
-# 形参表必须逐位对齐 aclnnRmsNormQuantV3 的原型：属性（epsilon/divMode/outputRstd）
-# 排在输出 tensor（y/rstd）**前面**。把 y/rstd 提前会让 epsilon 收到一个 tensor，
-# 典型报错 'float' object has no attribute 'dtype' / 精度整片错。
-# dst_type 不在原型里，只能挂末尾走 extra_attrs。
+# Positional parameters align strictly with aclnnRmsNormQuantV3GetWorkspaceSize:
+# attributes (epsilon, div_mode, output_rstd) precede output slots (y, rstd).
 def aclnn_rms_norm_quant_v3_golden(
     x,
     gamma,
     scale,
-    offset,
-    beta,
+    offset=None,
+    beta=None,
     epsilon=1e-6,
     div_mode=True,
     output_rstd=False,
@@ -361,122 +518,128 @@ def aclnn_rms_norm_quant_v3_golden(
     dst_type=2,
     **kwargs,
 ):
-    divMode = div_mode
-    outputRstd = output_rstd
-    x = _to_numpy(x)
-    gamma = _to_numpy(gamma)
-    scale = _to_numpy(scale)
-    offset = _to_numpy(offset)
-    beta = _to_numpy(beta)
+    """Primary CPU reference for aclnnRmsNormQuantV3 (evaluated in float64)."""
+    if "divMode" in kwargs:
+        div_mode = kwargs["divMode"]
+    if "outputRstd" in kwargs:
+        output_rstd = kwargs["outputRstd"]
 
-    if scale is not None and scale.dtype != np.float32:
-        scale = scale.astype(np.float32)
-    if offset is not None and offset.dtype != np.float32:
-        offset = offset.astype(np.float32)
+    target_dtype = _infer_aclnn_y_dtype(y, dst_type, kwargs)
+    rstd_dtype = np.float64 if _is_promoted_input(x, kwargs) else np.float32
+    x_np = _to_numpy_float64(x)
+    rstd_shape = _resolve_aclnn_rstd_shape(x_np.shape, rstd, kwargs)
 
-    y_dtype_str = "int8"
-    if y is not None:
-        dt_str = str(y.dtype)
-        if "int8" in dt_str:
-            y_dtype_str = "int8"
-        elif "hifloat8" in dt_str:
-            y_dtype_str = "hifloat8"
-        elif "e5m2" in dt_str:
-            y_dtype_str = "float8_e5m2"
-        elif "e4m3" in dt_str:
-            y_dtype_str = "float8_e4m3fn"
-        elif "int4" in dt_str or "int32" in dt_str:
-            y_dtype_str = "int4"
-    else:
-        DST_TYPE_MAP = {
-            2: "int8",
-            29: "int4",
-            34: "hifloat8",
-            35: "float8_e5m2",
-            36: "float8_e4m3fn",
-        }
-        y_dtype_str = DST_TYPE_MAP.get(dst_type, "int8")
-
-    # An explicit INT4 output is logical INT4, while INT32 uses eight packed values.
-    pack_int4 = y is None or "int32" in str(y.dtype)
-    if x.size == 0:
-        rstd_shape = x.shape[:-1] + (1,)
-        if outputRstd and np.prod(rstd_shape) != 0:
+    if x_np.size == 0:
+        if output_rstd and int(np.prod(rstd_shape)) != 0:
             raise ValueError("Empty x with nonempty rstd is not supported")
-        y_result = _quant_to_dtype(np.empty(x.shape, np.float32), y_dtype_str)
-        if y_dtype_str == "int4" and pack_int4:
-            y_result = _pack_int4_to_int32(y_result)
         return [
-            _np_to_torch(y_result),
-            _np_to_torch(np.empty(rstd_shape, np.float32)) if outputRstd else None,
+            _np_to_aclnn_output(_empty_quant_numpy(x_np.shape, target_dtype)),
+            _np_to_aclnn_output(np.empty(rstd_shape, dtype=rstd_dtype))
+            if output_rstd
+            else None,
         ]
 
-    x_fp32 = x.astype(np.float32)
+    gamma_np = _to_numpy_float64(gamma).reshape(-1)
+    beta_np = _to_numpy_float64(beta).reshape(-1) if beta is not None else None
+    scale_np = _to_numpy_float64(scale) if scale is not None else None
+    offset_np = _to_numpy_float64(offset) if offset is not None else None
 
-    # ACLNN squeezes a legal [1, H] gamma to [H] before last-axis RMSNorm.
-    n = len(x.shape) - 1
-    gamma_flat = gamma.reshape(-1)
-    x_reshaped = x_fp32.reshape(x_fp32.shape[:n] + gamma_flat.shape)
+    mean_sq = np.mean(x_np * x_np, axis=-1, keepdims=True)
+    rstd_val = 1.0 / np.sqrt(mean_sq + np.float64(epsilon))
+    y_arr = (x_np * rstd_val) * gamma_np
+    if beta_np is not None:
+        y_arr = y_arr + beta_np
 
-    variance = np.mean(np.power(x_reshaped, 2), axis=n, keepdims=True)
-    std = np.sqrt(variance + epsilon)
-    rstd_val = 1 / std
-
-    result_mid = x_reshaped * rstd_val
-
-    gamma_fp32 = gamma.astype(np.float32) if gamma.dtype != np.float32 else gamma
-    y_array = result_mid * gamma_fp32.reshape(gamma_flat.shape)
-
-    if beta is not None:
-        beta_reshaped = beta.reshape(gamma_flat.shape)
-        y_array = y_array + beta_reshaped.astype(np.float32)
-
-    if divMode:
-        y_quant = (
-            y_array / scale.reshape(-1).reshape(scale.shape)
-            if scale is not None
-            else y_array
-        )
+    if scale_np is not None:
+        y_quant = (y_arr / scale_np) if div_mode else (y_arr * scale_np)
     else:
-        y_quant = (
-            y_array * scale.reshape(-1).reshape(scale.shape)
-            if scale is not None
-            else y_array
+        y_quant = y_arr
+    if offset_np is not None:
+        y_quant = y_quant + offset_np
+
+    y_out = _np_to_aclnn_output(_quant_numpy(y_quant, target_dtype))
+    rstd_out = (
+        _np_to_aclnn_output(rstd_val.reshape(rstd_shape).astype(rstd_dtype, copy=False))
+        if output_rstd
+        else None
+    )
+    return [y_out, rstd_out]
+
+
+class AclnnRmsNormQuantV3TorchReference:
+    """Natural FP32 PyTorch reference for aclnnRmsNormQuantV3 on caller device (CUDA)."""
+
+    def __call__(
+        self,
+        x,
+        gamma,
+        scale,
+        offset=None,
+        beta=None,
+        epsilon=1e-6,
+        div_mode=True,
+        output_rstd=False,
+        y=None,
+        rstd=None,
+        dst_type=2,
+        **kwargs,
+    ):
+        if "divMode" in kwargs:
+            div_mode = kwargs["divMode"]
+        if "outputRstd" in kwargs:
+            output_rstd = kwargs["outputRstd"]
+
+        target_dtype = _infer_aclnn_y_dtype(y, dst_type, kwargs)
+        import torch
+
+        device = x.device if isinstance(x, torch.Tensor) else torch.device("cpu")
+        x_f = _to_torch_float32(x, device)
+        x_shape = tuple(x_f.shape)
+        rstd_shape = _resolve_aclnn_rstd_shape(x_shape, rstd, kwargs)
+
+        if x_f.numel() == 0:
+            if output_rstd and int(np.prod(rstd_shape)) != 0:
+                raise ValueError("Empty x with nonempty rstd is not supported")
+            return [
+                _empty_quant_numpy(x_shape, target_dtype),
+                np.empty(rstd_shape, dtype=np.float32) if output_rstd else None,
+            ]
+
+        gamma_f = _to_torch_float32(gamma, device).reshape(-1)
+        beta_f = (
+            _to_torch_float32(beta, device).reshape(-1) if beta is not None else None
         )
-    if offset is not None:
-        y_quant = y_quant + offset.reshape(-1).reshape(offset.shape)
+        scale_f = _to_torch_float32(scale, device) if scale is not None else None
+        offset_f = _to_torch_float32(offset, device) if offset is not None else None
 
-    y_result = _quant_to_dtype(y_quant, y_dtype_str)
-    if y_dtype_str == "int4" and pack_int4:
-        y_result = _pack_int4_to_int32(y_result)
-    y_t = _np_to_torch(y_result)
+        mean_sq = torch.mean(x_f * x_f, dim=-1, keepdim=True)
+        rstd_val = torch.rsqrt(mean_sq + float(np.float32(epsilon)))
+        y_arr = (x_f * rstd_val) * gamma_f
+        if beta_f is not None:
+            y_arr = y_arr + beta_f
 
-    if outputRstd:
-        rstd_np = rstd_val.astype(np.float32)
-        rstd_t = _np_to_torch(rstd_np)
-        return [y_t, rstd_t]
+        if scale_f is not None:
+            y_quant = (y_arr / scale_f) if div_mode else (y_arr * scale_f)
+        else:
+            y_quant = y_arr
+        if offset_f is not None:
+            y_quant = y_quant + offset_f
 
-    return [y_t, None]
+        y_out = _quant_torch(y_quant, target_dtype)
+        rstd_out = (
+            rstd_val.reshape(rstd_shape).to(torch.float32) if output_rstd else None
+        )
+        return [y_out, rstd_out]
+
+
+class RmsNormQuantV3TestSpec:
+    golden = staticmethod(rms_norm_quant_v3)
+    third_party = {"torch": RmsNormQuantV3TorchReference}
+    tolerance = _KERNEL_TOLERANCE
 
 
 class AclnnRmsNormQuantV3TestSpec:
-    """量化输出按 1 LSB 判（standard='quant'，判据实现见 comparison/quant.py）。
-
-    y = round(x / scale) 的 round 是阶跃函数：商落在 .5 附近时，浮点末位 1 ulp 的差异
-    就足以让结果跳到相邻整数格。而末位差异来自归约次序、FMA 融合、硬件舍入等实现自由度，
-    不同实现之间必然存在。要求逐位相等等于要求复现某一个实现的浮点运算次序，
-    故按绝对误差 <= 1 判定。
-    """
-
     golden = staticmethod(aclnn_rms_norm_quant_v3_golden)
-    tolerance = {
-        "int8": {"standard": "quant"},
-        "int4": {"standard": "quant"},
-        "int32": {"standard": "quant", "packed_bits": 4},
-        "float8_e5m2": {"standard": "requant"},
-        "float8_e4m3fn": {"standard": "requant"},
-        # rstd is already produced as float32 by the golden.  Avoid whole-call
-        # dtype promotion, which cannot cross the Torch boundary for a
-        # HIFLOAT8 sibling output.
-        "float32": {"standard": "stat_rel_err"},
-    }
+    third_party = {"torch": AclnnRmsNormQuantV3TorchReference}
+    tolerance = _ACLNN_TOLERANCE
+    pre_compare = staticmethod(_unpack_int4_pre_compare)

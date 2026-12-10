@@ -52,8 +52,11 @@ class EmptyGoldenTest(unittest.TestCase):
                     )
                     self.assertEqual(tuple(y1.shape), expected)
                     self.assertEqual(tuple(y3.shape), expected)
-                    self.assertEqual(y1.numel(), 0)
-                    self.assertEqual(y3.numel(), 0)
+                    self.assertEqual(y1.numel() if hasattr(y1, "numel") else y1.size, 0)
+                    self.assertEqual(y3.numel() if hasattr(y3, "numel") else y3.size, 0)
+                    if dst == 34:
+                        self.assertEqual(str(y1.dtype), "hifloat8")
+                        self.assertEqual(str(y3.dtype), "hifloat8")
                     self.assertIsNone(rstd)
 
     def test_aclnn_direct_int4_is_not_int32_packed(self):
@@ -162,6 +165,26 @@ class EmptyGoldenTest(unittest.TestCase):
         np.testing.assert_allclose(
             rstd, np.full((2, 1), 1 / np.sqrt(1 + 1e-6), np.float32)
         )
+
+    def test_v3_promote_mode_rstd_and_fp8_fallback(self):
+        # Match actual TTK Kernel Promote invocation: golden_mode="Promote" with
+        # promoted float32 inputs (from float16/bfloat16) and promoted float32 output_dtypes
+        # without original_*_dtypes metadata.
+        x = np.ones((2, 8), np.float32)
+        gamma = np.ones((8,), np.float32)
+        scale = np.array([0.5], np.float32)
+        y1, y2, rstd = self.v3.rms_norm_quant_v3(
+            x,
+            gamma,
+            scale,
+            dst_type=36,
+            output_rstd=True,
+            output_dtypes=("float32", "float32", "float32"),
+            golden_mode="Promote",
+        )
+        self.assertEqual(str(y1.dtype), "float8_e4m3fn")
+        self.assertIsNone(y2)
+        self.assertEqual(rstd.dtype, np.float64)
 
 
 if __name__ == "__main__":

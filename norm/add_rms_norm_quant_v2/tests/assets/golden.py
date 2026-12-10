@@ -6,18 +6,24 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 
-"""Ascend 950 AddRmsNormQuantV2 references, independent of the TTK package.
+"""Self-contained CPU and CUDA FP32 references for AddRmsNormQuantV2 (+ shared E2E) on Ascend 950.
 
-Kernel and GEIR use the native schema; ACLNN uses the public API schema.
-The NumPy golden retains the FP32 residual sum until the final xOut cast.
-The independent PyTorch reference computes normalization in FP64 on CPU.
+- Primary golden (CPU NumPy): retains FP32 intermediates in normal mode and promotes
+  to FP64 intermediates when TTK promotes inputs to float64 (golden_mode=Promote under
+  --compare cross_check / mix_tolerance).
+- Third-party reference (GPU PyTorch): executes natively on x1.device (CUDA FP32 on
+  A100 XPU servers) with zero CPU round-trips during computation, converting only the
+  non-PyTorch hifloat8 storage dtype at final encoding.
+- V2 master contracts covered: optional rmsNormOut / resOut, optional xOut (PR !18452:
+  xOut=None returns None at slot 2 when rmsNormOut is requested), [1] scalar scale/zp1
+  broadcast, INT8 zeroPoints1Optional, and historical [1, N] gamma/beta alias.
+- Comparison: uses TTK 033cc5ab+ compliant Spec.tolerance (no CLI-only 'requant' key
+  and no custom Spec.compare hook, so --compare cross_check works natively on float outputs).
+- Usage: pass this single .py file to TTK via --plugin (do NOT pass the golden/ dir)
+  and always specify --pc=1.
 """
 
-# TTK: use this file as --plugin for V2 Kernel/GEIR, ACLNN and shared E2E.
-# Pass --pc=1; the E2E adapter covers V1 without beta and V2 with beta on 950.
-
 import numpy as np
-import torch
 import ml_dtypes
 from en_dtypes import hifloat8
 
@@ -29,6 +35,14 @@ __spec__ = {
 }
 
 _DST_TYPES = {2: "int8", 34: "hifloat8", 35: "float8_e5m2", 36: "float8_e4m3fn"}
+_TORCH_DST_TYPES = {
+    1: "int8",
+    23: "float8_e5m2",
+    24: "float8_e4m3fn",
+    290: "hifloat8",
+    291: "float8_e5m2",
+    292: "float8_e4m3fn",
+}
 _NUMPY_TYPES = {
     "int8": np.int8,
     "hifloat8": hifloat8,
@@ -36,81 +50,148 @@ _NUMPY_TYPES = {
     "float8_e4m3fn": ml_dtypes.float8_e4m3fn,
 }
 _SATURATION = {
-    "int8": (-128, 127),
-    "hifloat8": (-32768, 32768),
-    "float8_e5m2": (-57344, 57344),
-    "float8_e4m3fn": (-448, 448),
+    "int8": (-128.0, 127.0),
+    "hifloat8": (-32768.0, 32768.0),
+    "float8_e5m2": (-57344.0, 57344.0),
+    "float8_e4m3fn": (-448.0, 448.0),
 }
-# Mixed output dtypes require per-dtype tolerances. TTK must support TestSpec
-# requant and semantic HIFLOAT8 comparison; do not replace this map with a
-# global requant comparison.
+# float8 uses TTK official mix_tolerance ("requant" is CLI-only in Spec validator);
+# hifloat8 is omitted so TTK resolve._dtype_policy natively routes it to requant.
 _TOLERANCE = {
     "int8": {"standard": "quant"},
-    "hifloat8": {"standard": "requant"},
-    "float8_e5m2": {"standard": "requant"},
-    "float8_e4m3fn": {"standard": "requant"},
+    "float8_e4m3fn": {"standard": "mix_tolerance"},
+    "float8_e5m2": {"standard": "mix_tolerance"},
     "float16": {"standard": "stat_rel_err"},
     "bfloat16": {"standard": "stat_rel_err"},
     "float32": {"standard": "stat_rel_err"},
 }
 
 
+def _dtype_name(value):
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.removeprefix("torch.")
+    try:
+        return np.dtype(value).name
+    except (TypeError, ValueError):
+        return str(value).removeprefix("torch.")
+
+
 def _numpy(value):
     if value is None or isinstance(value, np.ndarray):
         return value
-    if isinstance(value, torch.Tensor):
-        value = value.detach().cpu().contiguous()
-        if value.dtype == torch.bfloat16:
-            return value.view(torch.uint16).numpy().view(ml_dtypes.bfloat16)
-        if value.dtype == torch.float8_e5m2:
-            return value.view(torch.uint8).numpy().view(ml_dtypes.float8_e5m2)
-        if value.dtype == torch.float8_e4m3fn:
-            return value.view(torch.uint8).numpy().view(ml_dtypes.float8_e4m3fn)
-        return value.numpy()
+    if hasattr(value, "detach"):
+        import torch
+
+        t = value.detach().cpu().contiguous()
+        if t.dtype == torch.bfloat16:
+            return t.view(torch.uint16).numpy().view(ml_dtypes.bfloat16)
+        if t.dtype == torch.float8_e5m2:
+            return t.view(torch.uint8).numpy().view(ml_dtypes.float8_e5m2)
+        if t.dtype == torch.float8_e4m3fn:
+            return t.view(torch.uint8).numpy().view(ml_dtypes.float8_e4m3fn)
+        return t.numpy()
     return np.asarray(value)
 
 
-def _torch(value):
-    if value is None:
-        return None
-    value = np.ascontiguousarray(value)
-    dtype = value.dtype.name
-    if dtype == "bfloat16":
-        return torch.from_numpy(value.view(np.uint16)).view(torch.bfloat16)
-    if dtype in ("float8_e5m2", "float8_e4m3fn"):
-        return torch.from_numpy(value.view(np.uint8)).view(getattr(torch, dtype))
-    if dtype == "hifloat8":
-        # PyTorch has no hifloat8 scalar type; TTK decodes these output bytes
-        # using the dtype in the API/case metadata.
-        return torch.from_numpy(value.view(np.int8))
-    return torch.from_numpy(value)
-
-
-def _quant_dtype(dst_type, output_dtypes=None, output=None):
+def _quant_dtype(
+    dst_type=None,
+    output_dtypes=None,
+    output=None,
+    tensor_dtypes=None,
+    out_idx=8,
+    original_output_dtypes=None,
+    original_tensor_dtypes=None,
+):
+    candidates = []
+    if original_output_dtypes:
+        candidates.append(original_output_dtypes[0])
+    if (
+        original_tensor_dtypes
+        and len(original_tensor_dtypes) > out_idx
+        and original_tensor_dtypes[out_idx] is not None
+    ):
+        candidates.append(original_tensor_dtypes[out_idx])
     if output is not None:
-        dtype = str(output.dtype).removeprefix("torch.")
-    elif output_dtypes is not None:
-        dtype = str(output_dtypes[0]).removeprefix("torch.")
+        candidates.append(getattr(output, "dtype", None))
+    if output_dtypes:
+        candidates.append(output_dtypes[0])
+    if (
+        tensor_dtypes
+        and len(tensor_dtypes) > out_idx
+        and tensor_dtypes[out_idx] is not None
+    ):
+        candidates.append(tensor_dtypes[out_idx])
+    for cand in candidates:
+        name = _dtype_name(cand)
+        if name in _NUMPY_TYPES:
+            return name
+    if dst_type is not None and int(dst_type) in _DST_TYPES:
+        return _DST_TYPES[int(dst_type)]
+    raise ValueError(
+        f"Unsupported quantized output dtype: candidates={candidates!r}, dst_type={dst_type!r}"
+    )
+
+
+def _squeeze_1xn_numpy(arr):
+    if arr is not None and arr.ndim == 2 and arr.shape[0] == 1:
+        return arr.reshape(-1)
+    return arr
+
+
+def _squeeze_1xn_torch(t):
+    if t is not None and t.ndim == 2 and t.shape[0] == 1:
+        return t.reshape(-1)
+    return t
+
+
+def _resolve_v2_optional_outputs(
+    x_out, rms_norm_out, output_shapes=None, output_dtypes=None
+):
+    """Determine (output_x, output_res) for ACLNN V2 across CPU golden and XPU routes."""
+    if rms_norm_out is not None:
+        output_res = True
+    elif output_shapes is not None and len(output_shapes) > 3:
+        output_res = output_shapes[3] is not None
+    elif output_dtypes is not None and len(output_dtypes) > 3:
+        output_res = (
+            output_dtypes[3] is not None and str(output_dtypes[3]).lower() != "none"
+        )
     else:
-        dtype = _DST_TYPES[dst_type]
-    if dtype not in _NUMPY_TYPES:
-        raise ValueError(f"Unsupported quantized output dtype: {dtype}")
-    return dtype
+        output_res = False
+
+    if x_out is not None:
+        output_x = True
+    elif output_shapes is not None and len(output_shapes) > 2:
+        output_x = output_shapes[2] is not None
+    elif (
+        output_dtypes is not None
+        and len(output_dtypes) > 2
+        and (output_dtypes[2] is None or str(output_dtypes[2]).lower() == "none")
+    ):
+        output_x = False
+    elif rms_norm_out is not None:
+        # CPU ACLNN call supplied rmsNormOut tensor directly while passing xOut=None.
+        output_x = False
+    else:
+        output_x = True
+    return output_x, output_res
 
 
-def _quantize(value, scale, zero_point, div_mode, dtype):
-    scale = np.asarray(scale, dtype=np.float32)
-    value = value / scale if div_mode else value * scale
+def _quantize_numpy(value, scale, zero_point, div_mode, dtype, comp):
+    scale_arr = np.asarray(scale, dtype=comp)
+    scaled = value / scale_arr if div_mode else value * scale_arr
     if zero_point is not None:
-        value = value + np.asarray(zero_point, dtype=np.float32)
+        scaled = scaled + np.asarray(zero_point, dtype=comp)
     low, high = _SATURATION[dtype]
-    value = np.nan_to_num(value, nan=0.0, neginf=low, posinf=high)
+    scaled = np.nan_to_num(scaled, nan=comp(0.0), neginf=comp(low), posinf=comp(high))
     if dtype == "int8":
-        value = np.rint(value)
-    return np.clip(value, low, high).astype(_NUMPY_TYPES[dtype])
+        scaled = np.rint(scaled)
+    return np.clip(scaled, comp(low), comp(high)).astype(_NUMPY_TYPES[dtype])
 
 
-def _reference(
+def _numpy_reference(
     x1,
     x2,
     gamma,
@@ -122,28 +203,94 @@ def _reference(
     epsilon,
     div_mode,
     dtype,
+    output_x=True,
     output_res=False,
+    allow_1xn_alias=False,
 ):
-    x_sum = x1.astype(np.float32) + x2.astype(np.float32)
+    x1 = _numpy(x1)
+    x2 = _numpy(x2)
+    gamma = _numpy(gamma)
+    scales1 = _numpy(scales1)
+    scales2 = _numpy(scales2)
+    zero_points1 = _numpy(zero_points1)
+    zero_points2 = _numpy(zero_points2)
+    bias = _numpy(bias)
+    if allow_1xn_alias:
+        gamma = _squeeze_1xn_numpy(gamma)
+        bias = _squeeze_1xn_numpy(bias)
+
+    promoted = _dtype_name(x1.dtype) == "float64"
+    comp = np.float64 if promoted else np.float32
+    x_out_dtype = np.float64 if promoted else x1.dtype
+
+    x_sum = x1.astype(comp) + x2.astype(comp)
     if x_sum.size:
-        # gamma describes the entire normalized suffix; axis is quantization's
-        # axis and does not restrict RMS normalization to the final dimension.
-        norm_rank = max(gamma.ndim, 1)
-        axes = tuple(range(x_sum.ndim - norm_rank, x_sum.ndim))
+        if x_sum.ndim == 0:
+            axes = ()
+        else:
+            norm_rank = min(max(gamma.ndim, 1), x_sum.ndim)
+            axes = tuple(range(x_sum.ndim - norm_rank, x_sum.ndim))
         variance = np.mean(x_sum * x_sum, axis=axes, keepdims=True)
-        normalized = x_sum / np.sqrt(variance + np.float32(epsilon))
-        normalized = (normalized * gamma.astype(np.float32)).reshape(x1.shape)
+        eps = comp(np.float32(epsilon))
+        normalized = x_sum / np.sqrt(variance + eps)
+        normalized = (normalized * gamma.astype(comp)).reshape(x1.shape)
     else:
         normalized = x_sum.copy()
-    residual = normalized.astype(x1.dtype) if output_res else None
-    value = normalized if bias is None else normalized + bias.astype(np.float32)
-    y1 = _quantize(value, scales1, zero_points1, div_mode, dtype).reshape(x1.shape)
+
+    residual = normalized.astype(x_out_dtype) if output_res else None
+    value = normalized if bias is None else normalized + bias.astype(comp)
+    y1 = _quantize_numpy(value, scales1, zero_points1, div_mode, dtype, comp).reshape(
+        x1.shape
+    )
     y2 = None
     if scales2 is not None or zero_points2 is not None:
-        y2 = _quantize(
-            value, 1.0 if scales2 is None else scales2, zero_points2, div_mode, dtype
+        eff_scales2 = np.array(1.0, dtype=comp) if scales2 is None else scales2
+        y2 = _quantize_numpy(
+            value, eff_scales2, zero_points2, div_mode, dtype, comp
         ).reshape(x1.shape)
-    return [y1, y2, x_sum.astype(x1.dtype), residual]
+    x_res = x_sum.astype(x_out_dtype) if output_x else None
+    return [y1, y2, x_res, residual]
+
+
+def _torch_dtype_for_name(name):
+    import torch
+
+    mapping = {
+        "float16": torch.float16,
+        "bfloat16": torch.bfloat16,
+        "float32": torch.float32,
+        "float64": torch.float64,
+    }
+    if name not in mapping:
+        raise ValueError(f"Unsupported floating dtype for torch cast: {name!r}")
+    return mapping[name]
+
+
+def _to_fp32_tensor(value, device):
+    import torch
+
+    if value is None:
+        return None
+    if isinstance(value, torch.Tensor):
+        return value.detach().to(device=device, dtype=torch.float32)
+    arr = _numpy(value)
+    return torch.as_tensor(
+        np.asarray(arr, dtype=np.float32), device=device, dtype=torch.float32
+    )
+
+
+def _encode_quantized_torch(scaled, dtype):
+    import torch
+
+    if dtype == "int8":
+        return scaled.to(torch.int8)
+    if dtype == "float8_e4m3fn":
+        return scaled.to(torch.float8_e4m3fn)
+    if dtype == "float8_e5m2":
+        return scaled.to(torch.float8_e5m2)
+    if dtype == "hifloat8":
+        return scaled.detach().cpu().numpy().astype(hifloat8)
+    raise ValueError(f"Unsupported quantized output dtype: {dtype!r}")
 
 
 def _torch_reference(
@@ -158,52 +305,67 @@ def _torch_reference(
     epsilon,
     div_mode,
     dtype,
+    output_x=True,
     output_res=False,
+    allow_1xn_alias=False,
 ):
-    # An independent mathematical reference: no NumPy normalization or golden
-    # call. Only the final storage encoding is shared for hifloat8/FP8.
-    arrays = [
-        _numpy(v)
-        for v in (x1, x2, gamma, scales1, scales2, zero_points1, zero_points2, bias)
-    ]
-    x1, x2, gamma, scales1, scales2, zero_points1, zero_points2, bias = arrays
+    import torch
 
-    def to_double(a):
-        return torch.from_numpy(a.astype(np.float64))
+    device = x1.device if isinstance(x1, torch.Tensor) else torch.device("cpu")
+    x_torch_dtype = (
+        x1.dtype
+        if isinstance(x1, torch.Tensor)
+        else _torch_dtype_for_name(_dtype_name(np.asarray(x1).dtype))
+    )
 
-    x_sum = to_double(x1) + to_double(x2)
-    axes = tuple(range(x_sum.ndim - max(gamma.ndim, 1), x_sum.ndim))
+    x1_f = _to_fp32_tensor(x1, device)
+    x2_f = _to_fp32_tensor(x2, device)
+    gamma_f = _to_fp32_tensor(gamma, device)
+    s1_f = _to_fp32_tensor(scales1, device)
+    s2_f = _to_fp32_tensor(scales2, device)
+    zp1_f = _to_fp32_tensor(zero_points1, device)
+    zp2_f = _to_fp32_tensor(zero_points2, device)
+    bias_f = _to_fp32_tensor(bias, device)
+    if allow_1xn_alias:
+        gamma_f = _squeeze_1xn_torch(gamma_f)
+        bias_f = _squeeze_1xn_torch(bias_f)
+
+    x_sum = x1_f + x2_f
     if x_sum.numel():
-        normalized = x_sum * torch.rsqrt(
-            torch.mean(torch.square(x_sum), dim=axes, keepdim=True) + epsilon
-        )
-        normalized = (normalized * to_double(gamma)).reshape(x1.shape)
+        if x_sum.ndim == 0:
+            axes = ()
+        else:
+            norm_rank = min(max(gamma_f.ndim, 1), x_sum.ndim)
+            axes = tuple(range(x_sum.ndim - norm_rank, x_sum.ndim))
+        variance = torch.mean(torch.square(x_sum), dim=axes, keepdim=True)
+        rstd = torch.rsqrt(variance + float(np.float32(epsilon)))
+        normalized = (x_sum * rstd * gamma_f).reshape(x1_f.shape)
     else:
         normalized = x_sum.clone()
-    residual = _torch(normalized.numpy().astype(x1.dtype)) if output_res else None
-    value = normalized if bias is None else normalized + to_double(bias)
 
-    def quant(scale, zero_point):
-        scaled = value / to_double(scale) if div_mode else value * to_double(scale)
-        if zero_point is not None:
-            scaled = scaled + to_double(zero_point)
-        low, high = _SATURATION[dtype]
+    residual = normalized.to(x_torch_dtype) if output_res else None
+    value = normalized if bias_f is None else normalized + bias_f
+    low, high = _SATURATION[dtype]
+
+    def quant(scale_t, zp_t):
+        scaled = value / scale_t if div_mode else value * scale_t
+        if zp_t is not None:
+            scaled = scaled + zp_t
         scaled = torch.nan_to_num(scaled, nan=0.0, neginf=low, posinf=high)
         if dtype == "int8":
             scaled = torch.round(scaled)
-        encoded = scaled.clamp(low, high).numpy().astype(_NUMPY_TYPES[dtype])
-        encoded = encoded.reshape(x1.shape)
-        return encoded if dtype == "hifloat8" else _torch(encoded)
+        scaled = scaled.clamp(low, high).reshape(x1_f.shape)
+        return _encode_quantized_torch(scaled, dtype)
 
+    y1 = quant(s1_f, zp1_f)
     y2 = None
-    if scales2 is not None or zero_points2 is not None:
-        y2 = quant(np.array(1.0) if scales2 is None else scales2, zero_points2)
-    return [
-        quant(scales1, zero_points1),
-        y2,
-        _torch(x_sum.numpy().astype(x1.dtype)),
-        residual,
-    ]
+    if s2_f is not None or zp2_f is not None:
+        eff_s2 = (
+            torch.ones((), device=device, dtype=torch.float32) if s2_f is None else s2_f
+        )
+        y2 = quant(eff_s2, zp2_f)
+    x_res = x_sum.to(x_torch_dtype) if output_x else None
+    return [y1, y2, x_res, residual]
 
 
 def add_rms_norm_quant_v2(
@@ -223,7 +385,12 @@ def add_rms_norm_quant_v2(
     output_dtypes=None,
     **kwargs,
 ):
-    return _reference(
+    dtype = _quant_dtype(
+        dst_type=dst_type,
+        output_dtypes=output_dtypes,
+        original_output_dtypes=kwargs.get("original_output_dtypes"),
+    )
+    return _numpy_reference(
         x1,
         x2,
         gamma,
@@ -234,43 +401,11 @@ def add_rms_norm_quant_v2(
         bias,
         epsilon,
         div_mode,
-        _quant_dtype(dst_type, output_dtypes),
-        output_res,
+        dtype,
+        output_x=True,
+        output_res=bool(output_res),
+        allow_1xn_alias=False,
     )
-
-
-def _aclnn_inputs(
-    x1,
-    x2,
-    gamma,
-    scales1,
-    scales2_optional,
-    zero_points1_optional,
-    zero_points2_optional,
-    beta_optional,
-):
-    values = [
-        _numpy(v)
-        for v in (
-            x1,
-            x2,
-            gamma,
-            scales1,
-            scales2_optional,
-            zero_points1_optional,
-            zero_points2_optional,
-            beta_optional,
-        )
-    ]
-    # The public V2 API accepts a historical [1, N] alias for gamma/beta.
-    for index in (2, 7):
-        if (
-            values[index] is not None
-            and values[index].ndim == 2
-            and values[index].shape[0] == 1
-        ):
-            values[index] = values[index].reshape(-1)
-    return values
 
 
 def aclnn_add_rms_norm_quant_v2(
@@ -289,27 +424,60 @@ def aclnn_add_rms_norm_quant_v2(
     y2_out=None,
     x_out=None,
     rms_norm_out=None,
-    dst_type=2,
+    dst_type=None,
+    output_dtypes=None,
+    output_shapes=None,
+    tensor_dtypes=None,
     **kwargs,
 ):
-    values = _aclnn_inputs(
+    s2 = (
+        scales2_optional
+        if scales2_optional is not None
+        else kwargs.get("scales2Optional")
+    )
+    zp1 = (
+        zero_points1_optional
+        if zero_points1_optional is not None
+        else kwargs.get("zeroPoints1Optional")
+    )
+    zp2 = (
+        zero_points2_optional
+        if zero_points2_optional is not None
+        else kwargs.get("zeroPoints2Optional")
+    )
+    beta = beta_optional if beta_optional is not None else kwargs.get("betaOptional")
+    dm = kwargs.get("divMode", div_mode)
+    y1 = y1_out if y1_out is not None else kwargs.get("y1Out")
+    xo = x_out if x_out is not None else kwargs.get("xOut")
+    ro = rms_norm_out if rms_norm_out is not None else kwargs.get("rmsNormOut")
+    output_x, output_res = _resolve_v2_optional_outputs(
+        xo, ro, output_shapes, output_dtypes
+    )
+    dtype = _quant_dtype(
+        dst_type=dst_type if dst_type is not None else 2,
+        output_dtypes=output_dtypes,
+        output=y1,
+        tensor_dtypes=tensor_dtypes,
+        out_idx=8,
+        original_output_dtypes=kwargs.get("original_output_dtypes"),
+        original_tensor_dtypes=kwargs.get("original_tensor_dtypes"),
+    )
+    return _numpy_reference(
         x1,
         x2,
         gamma,
         scales1,
-        scales2_optional,
-        zero_points1_optional,
-        zero_points2_optional,
-        beta_optional,
-    )
-    result = _reference(
-        *values,
+        s2,
+        zp1,
+        zp2,
+        beta,
         epsilon,
-        div_mode,
-        _quant_dtype(dst_type, output=y1_out),
-        rms_norm_out is not None,
+        dm,
+        dtype,
+        output_x=output_x,
+        output_res=output_res,
+        allow_1xn_alias=True,
     )
-    return [_torch(v) for v in result]
 
 
 class TorchNativeReference:
@@ -328,8 +496,14 @@ class TorchNativeReference:
         div_mode=True,
         dst_type=2,
         output_res=False,
+        output_dtypes=None,
         **kwargs,
     ):
+        dtype = _quant_dtype(
+            dst_type=dst_type,
+            output_dtypes=output_dtypes,
+            original_output_dtypes=kwargs.get("original_output_dtypes"),
+        )
         return _torch_reference(
             x1,
             x2,
@@ -341,13 +515,13 @@ class TorchNativeReference:
             bias,
             epsilon,
             div_mode,
-            _DST_TYPES[dst_type],
-            output_res,
+            dtype,
+            output_x=True,
+            output_res=bool(output_res),
+            allow_1xn_alias=False,
         )
 
 
-# The third-party ACLNN route must forward output dtype and optional-output
-# metadata when output tensors are omitted from the provider arguments.
 class TorchAclnnReference:
     def __call__(
         self,
@@ -355,73 +529,80 @@ class TorchAclnnReference:
         x2,
         gamma,
         scales1,
-        scales2_optional=None,
-        zero_points1_optional=None,
-        zero_points2_optional=None,
-        beta_optional=None,
-        *,
+        scales2Optional=None,
+        zeroPoints1Optional=None,
+        zeroPoints2Optional=None,
+        betaOptional=None,
         axis=-1,
         epsilon=1e-6,
-        div_mode=True,
-        y1_out=None,
-        y2_out=None,
-        x_out=None,
-        rms_norm_out=None,
+        divMode=True,
+        y1Out=None,
+        y2Out=None,
+        xOut=None,
+        rmsNormOut=None,
         dst_type=None,
         output_dtypes=None,
         output_shapes=None,
+        tensor_dtypes=None,
         **kwargs,
     ):
-        if y1_out is None and dst_type is None and output_dtypes is None:
+        s2 = (
+            scales2Optional
+            if scales2Optional is not None
+            else kwargs.get("scales2_optional")
+        )
+        zp1 = (
+            zeroPoints1Optional
+            if zeroPoints1Optional is not None
+            else kwargs.get("zero_points1_optional")
+        )
+        zp2 = (
+            zeroPoints2Optional
+            if zeroPoints2Optional is not None
+            else kwargs.get("zero_points2_optional")
+        )
+        beta = betaOptional if betaOptional is not None else kwargs.get("beta_optional")
+        dm = kwargs.get("div_mode", divMode)
+        y1 = y1Out if y1Out is not None else kwargs.get("y1_out")
+        xo = xOut if xOut is not None else kwargs.get("x_out")
+        ro = rmsNormOut if rmsNormOut is not None else kwargs.get("rms_norm_out")
+        if (
+            y1 is None
+            and dst_type is None
+            and output_dtypes is None
+            and tensor_dtypes is None
+        ):
             raise ValueError(
-                "ACLNN third_party requires output dtype metadata; "
-                "this TTK XPU route must forward y1_out or dst_type"
+                "ACLNN third_party requires output dtype metadata (output_dtypes, tensor_dtypes, y1Out, or dst_type)"
             )
-        values = _aclnn_inputs(
+        output_x, output_res = _resolve_v2_optional_outputs(
+            xo, ro, output_shapes, output_dtypes
+        )
+        dtype = _quant_dtype(
+            dst_type=dst_type,
+            output_dtypes=output_dtypes,
+            output=y1,
+            tensor_dtypes=tensor_dtypes,
+            out_idx=8,
+            original_output_dtypes=kwargs.get("original_output_dtypes"),
+            original_tensor_dtypes=kwargs.get("original_tensor_dtypes"),
+        )
+        return _torch_reference(
             x1,
             x2,
             gamma,
             scales1,
-            scales2_optional,
-            zero_points1_optional,
-            zero_points2_optional,
-            beta_optional,
-        )
-        output_res = rms_norm_out is not None or (
-            output_shapes is not None
-            and len(output_shapes) > 3
-            and output_shapes[3] is not None
-        )
-        return _torch_reference(
-            *values,
+            s2,
+            zp1,
+            zp2,
+            beta,
             epsilon,
-            div_mode,
-            _quant_dtype(dst_type, output_dtypes, y1_out),
-            output_res,
+            dm,
+            dtype,
+            output_x=output_x,
+            output_res=output_res,
+            allow_1xn_alias=True,
         )
-
-
-class AddRmsNormQuantV2TestSpec:
-    golden = staticmethod(add_rms_norm_quant_v2)
-    third_party = {"torch": TorchNativeReference}
-    tolerance = _TOLERANCE
-
-
-class AclnnAddRmsNormQuantV2TestSpec:
-    golden = staticmethod(aclnn_add_rms_norm_quant_v2)
-    third_party = {"torch": TorchAclnnReference}
-    tolerance = _TOLERANCE
-
-
-# torch_npu uses PyTorch/torch_npu scalar enums, rather than CANN's dst_type.
-_TORCH_DST_TYPES = {
-    1: "int8",
-    23: "float8_e5m2",
-    24: "float8_e4m3fn",
-    290: "hifloat8",
-    291: "float8_e5m2",
-    292: "float8_e4m3fn",
-}
 
 
 def torch_add_rms_norm_quant(
@@ -443,11 +624,23 @@ def torch_add_rms_norm_quant(
     """Actual torch_npu schema; on 950 beta selects V2, otherwise V1."""
     if axis != -1:
         raise ValueError("torch_npu.npu_add_rms_norm_quant requires axis=-1")
-    values = _aclnn_inputs(
-        x1, x2, gamma, scales1, scales2, zero_points1, zero_points2, beta
-    )
     dtype = _TORCH_DST_TYPES[1 if dst_type is None else dst_type]
-    return _reference(*values, epsilon, div_mode, dtype, False)[:3]
+    return _numpy_reference(
+        x1,
+        x2,
+        gamma,
+        scales1,
+        scales2,
+        zero_points1,
+        zero_points2,
+        beta,
+        epsilon,
+        div_mode,
+        dtype,
+        output_x=True,
+        output_res=False,
+        allow_1xn_alias=True,
+    )[:3]
 
 
 class TorchE2eReference:
@@ -468,11 +661,35 @@ class TorchE2eReference:
         dst_type=None,
         **kwargs,
     ):
-        values = _aclnn_inputs(
-            x1, x2, gamma, scales1, scales2, zero_points1, zero_points2, beta
-        )
         dtype = _TORCH_DST_TYPES[1 if dst_type is None else dst_type]
-        return _torch_reference(*values, epsilon, div_mode, dtype, False)[:3]
+        return _torch_reference(
+            x1,
+            x2,
+            gamma,
+            scales1,
+            scales2,
+            zero_points1,
+            zero_points2,
+            beta,
+            epsilon,
+            div_mode,
+            dtype,
+            output_x=True,
+            output_res=False,
+            allow_1xn_alias=True,
+        )[:3]
+
+
+class AddRmsNormQuantV2TestSpec:
+    golden = staticmethod(add_rms_norm_quant_v2)
+    third_party = {"torch": TorchNativeReference}
+    tolerance = _TOLERANCE
+
+
+class AclnnAddRmsNormQuantV2TestSpec:
+    golden = staticmethod(aclnn_add_rms_norm_quant_v2)
+    third_party = {"torch": TorchAclnnReference}
+    tolerance = _TOLERANCE
 
 
 class TorchAddRmsNormQuantTestSpec:
