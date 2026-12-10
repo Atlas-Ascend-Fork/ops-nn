@@ -19,7 +19,7 @@
 
 namespace ge {
 /**
-*@brief A fusion operator for bert lamb.
+*@brief A fused Adam update with weight decay and in-place outputs.
 
 *@par Inputs:
 *Eleven inputs, including:
@@ -37,10 +37,10 @@ float16, float32, bfloat16.
 float16, float32, bfloat16.
 * @li mul3_x: A ND tensor specifying 1 - beta2. Values must range from 0 to 1. Shape size must be equal to 1. Support
 float16, float32, bfloat16.
-* @li mul4_x: A ND tensor specifying weight. Values must be greater than or equal to 0. Support float16, float32,
-bfloat16.
-* @li add2_y: A ND tensor ued for improving numerical stability. Values must be greater than 0. Support float16,
-float32, bfloat16. \n
+* @li mul4_x: A ND tensor specifying weight. Values must be greater than or equal to 0. Must be a scalar or contain
+exactly one element. Support float16, float32, bfloat16.
+* @li add2_y: A ND tensor used for improving numerical stability. Values must be greater than 0. Must be a scalar or
+contain exactly one element. Support float16, float32, bfloat16. \n
 
 *@par Outputs:
 *Three outputs, including:
@@ -48,11 +48,11 @@ float32, bfloat16. \n
 * @li input2: A ND tensor specifying updated first moment. Support float16, float32, bfloat16.
 * @li input3: A ND tensor specifying updated parameters. Support float16, float32, bfloat16. \n
 *\n
-* output0 = input0^2 * mul3_x + input1 * mul2_x
+* out_input1 = input0^2 * mul3_x + input1 * mul2_x
 *\n
-* output1 = input2 * mul0_x + input0 * mul1_x
+* out_input2 = input2 * mul0_x + input0 * mul1_x
 *\n
-* output2 = input3 - (output1 / sqrt(output0) + add2_y + input3 * mul4_x) * input4
+* out_input3 = input3 - (out_input2 / (sqrt(out_input1) + add2_y) + input3 * mul4_x) * input4
 
 *@par Restrictions:
 *Warning: THIS FUNCTION IS EXPERIMENTAL.  Please do not use.
