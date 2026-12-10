@@ -77,7 +77,7 @@ bool Conv3DBackpropFilterToV2FusionPass::GetInputDepthDim(int64_t& di) const
 bool Conv3DBackpropFilterToV2FusionPass::IsShapeNeedTranspose() const
 {
     if (IsDynamicShape()) {
-        OP_LOGD(GetNodeType().GetString(), "all shape must be specify.");
+        OP_LOGD(GetNodeType().GetString(), "dynamic shape is not supported, skip transpose.");
         return false;
     }
 
@@ -88,7 +88,8 @@ bool Conv3DBackpropFilterToV2FusionPass::IsShapeNeedTranspose() const
 
     int64_t coreCount = ConvBackpropFusionUtilsPass::GetAiCoreCount();
     if (coreCount <= 0) {
-        OP_LOGI(GetNodeType().GetString(), "coreCount=%lld is invalid, not meet divide k condition", coreCount);
+        OP_LOGI(GetNodeType().GetString(),
+                "coreCount=%lld is invalid, expected > 0, it does not meet the divide-k condition", coreCount);
         return false;
     }
 

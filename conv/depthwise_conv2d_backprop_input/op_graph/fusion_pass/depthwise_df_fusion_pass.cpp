@@ -308,7 +308,8 @@ GraphUniqPtr DepthwiseDfFusionPass::BuildDynamicTargetNode(EsGraphBuilder& build
                                          static_cast<int32_t>(FILTER_INDEX_DYN)) != GRAPH_SUCCESS,
                 OP_LOGE(GetNodeType().GetString(), "Add edge filter to target failed"), return nullptr);
     auto* gradOutProducer = iGradOutputHolder.GetProducer();
-    OP_CHECK_IF(gradOutProducer == nullptr, OP_LOGE(GetNodeType().GetString(), "grad out producer nullptr"),
+    OP_CHECK_IF(gradOutProducer == nullptr,
+                OP_LOGE(GetNodeType().GetString(), "grad out producer nullptr, input index:%u", GRAD_OUTPUT_INDEX_DYN),
                 return nullptr);
     OP_CHECK_IF(AddEdgeAndUpdatePeerDesc(*graph, *gradOutProducer, iGradOutputHolder.GetProducerOutIndex(), targetNode,
                                          static_cast<int32_t>(GRAD_OUTPUT_INDEX_DYN)) != GRAPH_SUCCESS,
@@ -347,7 +348,8 @@ GraphUniqPtr DepthwiseDfFusionPass::BuildStaticTargetNode(EsGraphBuilder& builde
                                          static_cast<int32_t>(FILTER_INDEX_D)) != GRAPH_SUCCESS,
                 OP_LOGE(GetNodeType().GetString(), "Add edge filter to target failed"), return nullptr);
     auto* gradOutProducer = iGradOutputHolder.GetProducer();
-    OP_CHECK_IF(gradOutProducer == nullptr, OP_LOGE(GetNodeType().GetString(), "grad out producer nullptr"),
+    OP_CHECK_IF(gradOutProducer == nullptr,
+                OP_LOGE(GetNodeType().GetString(), "grad out producer nullptr, input index:%u", GRAD_OUTPUT_INDEX_D),
                 return nullptr);
     OP_CHECK_IF(AddEdgeAndUpdatePeerDesc(*graph, *gradOutProducer, iGradOutputHolder.GetProducerOutIndex(), targetNode,
                                          static_cast<int32_t>(GRAD_OUTPUT_INDEX_D)) != GRAPH_SUCCESS,

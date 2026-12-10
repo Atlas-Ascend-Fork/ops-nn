@@ -51,6 +51,12 @@ __global__ __aicore__ void conv3d_backprop_filter_v2_arch35(GM_ADDR x, GM_ADDR f
         needUserWorkspace = tilingData.dwTiling.streamkType != NO_STREAMK_CALC;
     }
     if (user1 == nullptr && needUserWorkspace) {
+#ifdef __CCE_KT_TEST__
+        ascendc_assert(user1 != nullptr || !needUserWorkspace,
+                       "user workspace is required but the workspace addr is null, templateId:%u, "
+                       "winogradTilingFlag:%u, streamkType:%u",
+                       conv3DDWTemplateId, winogradTilingFlag, tilingData.dwTiling.streamkType);
+#endif
         return;
     }
 

@@ -29,51 +29,51 @@ template <class Intf>
 __aicore__ inline void CheckTiling(Intf* self)
 {
 #ifdef __CCE_KT_TEST__
-    ascendc_assert((self->ctx.tiling_->batch > 0), "orignal batch is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->batch > 0), "original batch is %d, which should be larger than 0",
                    self->ctx.tiling_->batch);
-    ascendc_assert((self->ctx.tiling_->cin > 0), "orignal cin is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->cin > 0), "original cin is %d, which should be larger than 0",
                    self->ctx.tiling_->cin);
-    ascendc_assert((self->ctx.tiling_->cout > 0), "orignal cout is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->cout > 0), "original cout is %d, which should be larger than 0",
                    self->ctx.tiling_->cout);
-    ascendc_assert((self->ctx.tiling_->cin1G > 0), "orignal cin1G is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->cin1G > 0), "original cin1G is %d, which should be larger than 0",
                    self->ctx.tiling_->cin1G);
-    ascendc_assert((self->ctx.tiling_->cout1G > 0), "orignal cout1G is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->cout1G > 0), "original cout1G is %d, which should be larger than 0",
                    self->ctx.tiling_->cout1G);
-    ascendc_assert((self->ctx.tiling_->dout > 0), "orignal dout is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->dout > 0), "original dout is %d, which should be larger than 0",
                    self->ctx.tiling_->dout);
-    ascendc_assert((self->ctx.tiling_->ho > 0), "orignal ho is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->ho > 0), "original ho is %d, which should be larger than 0",
                    self->ctx.tiling_->ho);
-    ascendc_assert((self->ctx.tiling_->wo > 0), "orignal wo is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->wo > 0), "original wo is %d, which should be larger than 0",
                    self->ctx.tiling_->wo);
-    ascendc_assert((self->ctx.tiling_->di > 0), "orignal di is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->di > 0), "original di is %d, which should be larger than 0",
                    self->ctx.tiling_->di);
-    ascendc_assert((self->ctx.tiling_->hi > 0), "orignal hi is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->hi > 0), "original hi is %d, which should be larger than 0",
                    self->ctx.tiling_->hi);
-    ascendc_assert((self->ctx.tiling_->wi > 0), "orignal wi is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->wi > 0), "original wi is %d, which should be larger than 0",
                    self->ctx.tiling_->wi);
-    ascendc_assert((self->ctx.tiling_->dk > 0), "orignal dk is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->dk > 0), "original dk is %d, which should be larger than 0",
                    self->ctx.tiling_->dk);
-    ascendc_assert((self->ctx.tiling_->hk > 0), "orignal hk is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->hk > 0), "original hk is %d, which should be larger than 0",
                    self->ctx.tiling_->hk);
-    ascendc_assert((self->ctx.tiling_->wk > 0), "orignal wk is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->wk > 0), "original wk is %d, which should be larger than 0",
                    self->ctx.tiling_->wk);
-    ascendc_assert((self->ctx.tiling_->singleCoreBatch > 0), "singleCoreBatch is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->singleCoreBatch > 0), "singleCoreBatch is %d, which should be larger than 0",
                    self->ctx.tiling_->singleCoreBatch);
-    ascendc_assert((self->ctx.tiling_->singleCoreCout > 0), "singleCoreCout is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->singleCoreCout > 0), "singleCoreCout is %d, which should be larger than 0",
                    self->ctx.tiling_->singleCoreCout);
-    ascendc_assert((self->ctx.tiling_->singleCoreHo > 0), "singleCoreHo is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->singleCoreHo > 0), "singleCoreHo is %d, which should be larger than 0",
                    self->ctx.tiling_->singleCoreHo);
-    ascendc_assert((self->ctx.tiling_->singleCoreCin > 0), "singleCoreCin is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->singleCoreCin > 0), "singleCoreCin is %d, which should be larger than 0",
                    self->ctx.tiling_->singleCoreCin);
-    ascendc_assert((self->ctx.tiling_->baseM > 0), "baseM is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->baseM > 0), "baseM is %d, which should be larger than 0",
                    self->ctx.tiling_->baseM);
-    ascendc_assert((self->ctx.tiling_->baseK > 0), "baseK is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->baseK > 0), "baseK is %d, which should be larger than 0",
                    self->ctx.tiling_->baseK);
-    ascendc_assert((self->ctx.tiling_->baseN > 0), "baseN is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->baseN > 0), "baseN is %d, which should be larger than 0",
                    self->ctx.tiling_->baseN);
-    ascendc_assert((self->ctx.tiling_->stepKa > 0), "stepKa is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->stepKa > 0), "stepKa is %d, which should be larger than 0",
                    self->ctx.tiling_->stepKa);
-    ascendc_assert((self->ctx.tiling_->stepKb > 0), "stepKb is %d , which should be larger than 0",
+    ascendc_assert((self->ctx.tiling_->stepKb > 0), "stepKb is %d, which should be larger than 0",
                    self->ctx.tiling_->stepKb);
 #endif
 }
@@ -279,7 +279,7 @@ __aicore__ inline void InitStepMParams(Intf* self)
     self->ctx.mIter_ = Ceil(self->ctx.singleShapeCout_, self->ctx.tiling_->baseM);
     self->ctx.tailM_ = self->ctx.singleShapeCout_ - self->ctx.tiling_->baseM * (self->ctx.mIter_ - 1);
 #ifdef __CCE_KT_TEST__
-    ascendc_assert((self->ctx.mIter_ > 0), "self->ctx.mIter_ is %d , which should be larger than 0", self->ctx.mIter_);
+    ascendc_assert((self->ctx.mIter_ > 0), "self->ctx.mIter_ is %d, which should be larger than 0", self->ctx.mIter_);
 #endif
 }
 
@@ -293,7 +293,7 @@ __aicore__ inline void InitStepKParams(Intf* self)
     self->ctx.stepKaRound = Ceil(kIter, self->ctx.tiling_->stepKa);
     self->ctx.stepKbRound = Ceil(kIter, self->ctx.tiling_->stepKb);
 #ifdef __CCE_KT_TEST__
-    ascendc_assert((self->ctx.kIter_ > 0), "self->ctx.kIter_ is %d , which should be larger than 0", self->ctx.kIter_);
+    ascendc_assert((self->ctx.kIter_ > 0), "self->ctx.kIter_ is %d, which should be larger than 0", self->ctx.kIter_);
 #endif
 }
 
@@ -329,7 +329,7 @@ __aicore__ inline void InitStepNParams(Intf* self)
         self->ctx.tailN_ = self->ctx.tiling_->baseN;
     }
 #ifdef __CCE_KT_TEST__
-    ascendc_assert((self->ctx.nIter_ > 0), "self->ctx.nIter_ is %d , which should be larger than 0", self->ctx.nIter_);
+    ascendc_assert((self->ctx.nIter_ > 0), "self->ctx.nIter_ is %d, which should be larger than 0", self->ctx.nIter_);
 #endif
 }
 

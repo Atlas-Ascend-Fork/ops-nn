@@ -72,11 +72,11 @@ bool Conv3DBackpropFilterV2DLoadTiling::CheckDLoadDtype()
     // 仅放通 hf32
     if (runInfo_.a_dtype != ge::DataType::DT_FLOAT || runInfo_.b_dtype != ge::DataType::DT_FLOAT ||
         runInfo_.c_dtype != ge::DataType::DT_FLOAT) {
-        OP_LOGD(opName_, "DLoad tiling only support float");
+        OP_LOGD(opName_, "DLoad tiling only supports float");
         return false;
     }
     if (runInfo_.hf32Flag != 1) {
-        OP_LOGD(opName_, "DLoad tiling only support hf32");
+        OP_LOGD(opName_, "DLoad tiling only supports hf32");
         return false;
     }
     return true;
@@ -87,21 +87,21 @@ bool Conv3DBackpropFilterV2DLoadTiling::CheckDLoadAttrs()
     // kernel 3³、stride/dilation dhw 全 1、pad 六值全 1、groups=1
     if (runInfo_.kd != DLOAD_KERNEL_SIZE_3 || runInfo_.kh != DLOAD_KERNEL_SIZE_3 ||
         runInfo_.kw != DLOAD_KERNEL_SIZE_3) {
-        OP_LOGD(opName_, "DLoad tiling only support 3*3*3 kernel");
+        OP_LOGD(opName_, "DLoad tiling only supports 3*3*3 kernel");
         return false;
     }
     if (runInfo_.stride_d != 1 || runInfo_.stride_h != 1 || runInfo_.stride_w != 1 || runInfo_.dilation_d != 1 ||
         runInfo_.dilation_h != 1 || runInfo_.dilation_w != 1) {
-        OP_LOGD(opName_, "DLoad tiling only support stride/dilation 1");
+        OP_LOGD(opName_, "DLoad tiling only supports stride/dilation 1");
         return false;
     }
     if (runInfo_.pad_f != 1 || runInfo_.pad_b != 1 || runInfo_.pad_u != 1 || runInfo_.pad_d != 1 ||
         runInfo_.pad_l != 1 || runInfo_.pad_r != 1) {
-        OP_LOGD(opName_, "DLoad tiling only support pad 1");
+        OP_LOGD(opName_, "DLoad tiling only supports pad 1");
         return false;
     }
     if (runInfo_.groups != 1) {
-        OP_LOGD(opName_, "DLoad tiling only support groups 1");
+        OP_LOGD(opName_, "DLoad tiling only supports groups 1");
         return false;
     }
     return true;
@@ -131,7 +131,7 @@ bool Conv3DBackpropFilterV2DLoadTiling::IsCapable()
         return false;
     }
     if (!CheckFormat()) {
-        OP_LOGD(opName_, "current format is not support by DLoad tiling");
+        OP_LOGD(opName_, "current format is not supported by DLoad tiling");
         return false;
     }
     if (!CheckDLoadDtype()) {

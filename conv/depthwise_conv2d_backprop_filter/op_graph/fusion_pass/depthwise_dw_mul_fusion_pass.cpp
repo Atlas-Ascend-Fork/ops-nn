@@ -60,7 +60,7 @@ bool DepthwiseDwMulFusionPass::GetResizeDepthwiseFilterShape(std::vector<int64_t
     std::vector<int64_t> oriShape = outputDesc.GetShape().GetDims();
     if (oriShape.size() != FILTER_DIM_EXPECT) {
         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(GetNodeType().GetString(), "filter", std::to_string(oriShape.size()),
-                                                  "The filter shape must have 4 dimensions.");
+                                                  "The shape of filter in output desc must have 4 dimensions.");
         return false;
     }
     if (format == ge::FORMAT_NCHW) {
@@ -86,7 +86,7 @@ bool DepthwiseDwMulFusionPass::ValidateFilterDesc(const GNode& matchedNode)
     OP_CHECK_IF(filterSize.size() != FILTER_DIM_EXPECT,
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(GetNodeType().GetString(), "filter",
                                                           std::to_string(filterSize.size()),
-                                                          "The filter shape must have 4 dimensions."),
+                                                          "The shape of filter_size must have 4 dimensions."),
                 return false);
     if (isArchAfter35) {
         for (auto filterDim : filterSize) {
@@ -186,8 +186,10 @@ bool DepthwiseDwMulFusionPass::BuildTargetGNode(EsGraphBuilder& builder, const s
                                              targetNode, static_cast<int32_t>(FILTER_SIZE_INDEX_DYN)) != GRAPH_SUCCESS,
                     OP_LOGE(GetNodeType().GetString(), "Add edge filter_size failed"), return false);
         auto* gradOutProducer = iGradOutputHolder.GetProducer();
-        OP_CHECK_IF(gradOutProducer == nullptr, OP_LOGE(GetNodeType().GetString(), "grad out producer nullptr"),
-                    return false);
+        OP_CHECK_IF(
+            gradOutProducer == nullptr,
+            OP_LOGE(GetNodeType().GetString(), "grad out producer nullptr, input index:%u", OUT_BACKPROP_INDEX_DYN),
+            return false);
         OP_CHECK_IF(AddEdgeAndUpdatePeerDesc(*graph, *gradOutProducer, iGradOutputHolder.GetProducerOutIndex(),
                                              targetNode, static_cast<int32_t>(OUT_BACKPROP_INDEX_DYN)) != GRAPH_SUCCESS,
                     OP_LOGE(GetNodeType().GetString(), "Add edge out_backprop failed"), return false);
@@ -200,8 +202,10 @@ bool DepthwiseDwMulFusionPass::BuildTargetGNode(EsGraphBuilder& builder, const s
                          .IrDefOutputs({{"y", CompliantNodeBuilder::kEsIrOutputRequired, ""}})
                          .Build();
         auto* gradOutProducer = iGradOutputHolder.GetProducer();
-        OP_CHECK_IF(gradOutProducer == nullptr, OP_LOGE(GetNodeType().GetString(), "grad out producer nullptr"),
-                    return false);
+        OP_CHECK_IF(
+            gradOutProducer == nullptr,
+            OP_LOGE(GetNodeType().GetString(), "grad out producer nullptr, input index:%u", OUT_BACKPROP_INDEX_D),
+            return false);
         OP_CHECK_IF(AddEdgeAndUpdatePeerDesc(*graph, *gradOutProducer, iGradOutputHolder.GetProducerOutIndex(),
                                              targetNode, static_cast<int32_t>(OUT_BACKPROP_INDEX_D)) != GRAPH_SUCCESS,
                     OP_LOGE(GetNodeType().GetString(), "Add edge out_backprop failed"), return false);
@@ -237,12 +241,19 @@ bool DepthwiseDwMulFusionPass::UpdateTargetNodeDescs(GNode& targetNode, TensorDe
     OP_CHECK_IF(targetNode.UpdateInputDesc(X_INDEX, input0Desc) != GRAPH_SUCCESS,
                 OP_LOGE(GetNodeType().GetString(), "Update target input x desc failed"), return false);
     if (isDynamic) {
-        OP_CHECK_IF(targetNode.UpdateInputDesc(FILTER_SIZE_INDEX_DYN, input1Desc) != GRAPH_SUCCESS ||
-                        targetNode.UpdateInputDesc(OUT_BACKPROP_INDEX_DYN, input2Desc) != GRAPH_SUCCESS,
-                    OP_LOGE(GetNodeType().GetString(), "Update target input desc failed"), return false);
+        OP_CHECK_IF(targetNode.UpdateInputDesc(FILTER_SIZE_INDEX_DYN, input1Desc) != GRAPH_SUCCESS,
+                    OP_LOGE(GetNodeType().GetString(), "Update target input desc failed, input index:%u",
+                            FILTER_SIZE_INDEX_DYN),
+                    return false);
+        OP_CHECK_IF(targetNode.UpdateInputDesc(OUT_BACKPROP_INDEX_DYN, input2Desc) != GRAPH_SUCCESS,
+                    OP_LOGE(GetNodeType().GetString(), "Update target input desc failed, input index:%u",
+                            OUT_BACKPROP_INDEX_DYN),
+                    return false);
     } else {
-        OP_CHECK_IF(targetNode.UpdateInputDesc(OUT_BACKPROP_INDEX_D, input1Desc) != GRAPH_SUCCESS,
-                    OP_LOGE(GetNodeType().GetString(), "Update target input desc failed"), return false);
+        OP_CHECK_IF(
+            targetNode.UpdateInputDesc(OUT_BACKPROP_INDEX_D, input1Desc) != GRAPH_SUCCESS,
+            OP_LOGE(GetNodeType().GetString(), "Update target input desc failed, input index:%u", OUT_BACKPROP_INDEX_D),
+            return false);
     }
     OP_CHECK_IF(targetNode.UpdateOutputDesc(OUTPUT_INDEX, targetOutDesc) != GRAPH_SUCCESS,
                 OP_LOGE(GetNodeType().GetString(), "Update target output desc failed"), return false);
@@ -286,9 +297,10 @@ bool DepthwiseDwMulFusionPass::BuildReshapeNode(EsGraphBuilder& builder, const s
     reshapeOutDesc.SetShape(ge::Shape(reshapeOutShape));
     reshapeOutDesc.SetOriginShape(ge::Shape(reshapeOutShape));
 
-    OP_CHECK_IF(reshapeNode.UpdateInputDesc(0, reshapeInDesc) != GRAPH_SUCCESS ||
-                    reshapeNode.UpdateOutputDesc(0, reshapeOutDesc) != GRAPH_SUCCESS,
-                OP_LOGE(GetNodeType().GetString(), "Update reshape node desc failed"), return false);
+    OP_CHECK_IF(reshapeNode.UpdateInputDesc(0, reshapeInDesc) != GRAPH_SUCCESS,
+                OP_LOGE(GetNodeType().GetString(), "Update reshape input desc failed"), return false);
+    OP_CHECK_IF(reshapeNode.UpdateOutputDesc(0, reshapeOutDesc) != GRAPH_SUCCESS,
+                OP_LOGE(GetNodeType().GetString(), "Update reshape output desc failed"), return false);
     std::vector<int64_t> shapeAttr = reshapeOutShape;
     OP_CHECK_IF(reshapeNode.SetAttr("shape", shapeAttr) != GRAPH_SUCCESS,
                 OP_LOGE(GetNodeType().GetString(), "Set shape attr failed"), return false);
