@@ -18,6 +18,7 @@ from atk.tasks.api_execute.base_api import BaseApi
 from atk.tasks.api_execute.aclnn_base_api import AclnnBaseApi
 import ctypes
 
+
 @register("execute_addmv")
 class addmvApi(BaseApi):
     def __init__(self, task_result: TaskResult):
@@ -31,8 +32,14 @@ class addmvApi(BaseApi):
         alpha = input_data.kwargs["alpha"]
         beta = input_data.kwargs["beta"]
         out = input_data.kwargs["out"]
+        if mat_input.device.type == "cpu" and (mat.numel() == 0 or vec.numel() == 0):
+            if mat.shape[0] == 0 or beta == 0:
+                return out.zero_()
+            expanded_self = mat_input.expand((mat.shape[0],))
+            return out.copy_(torch.mul(expanded_self, beta).to(out.dtype))
         output = torch.addmv(mat_input, mat, vec, beta=beta, alpha=alpha, out=out)
         return output
+
 
 @register("execute_aclnn_addmv")
 class aclnnAddmvApi(AclnnBaseApi):

@@ -9,6 +9,7 @@
  */
 #include "opdev/platform.h"
 #include <array>
+#include <limits>
 #include <vector>
 #include "gtest/gtest.h"
 
@@ -359,4 +360,197 @@ TEST_F(l2_addmv_test, ascend910B2_small_nonzero_coefficients)
     }
     // TestPrecision() is a no-op in this harness. Numerical assertions live in
     // tests/st/aclnnAddmv/test_scalar_coefficients.py and require native execution.
+}
+
+// Regression coverage for Issue #10541: M=0 empty output with broadcast self.
+TEST_F(l2_addmv_test, empty_mat_broadcast_self_zero_rows)
+{
+    SocVersionManager soc(SocVersion::ASCEND910B);
+    const vector<aclDataType> allDtypes{ACL_FLOAT, ACL_FLOAT16, ACL_BF16, ACL_DOUBLE, ACL_INT32,
+                                        ACL_INT64, ACL_INT16,   ACL_INT8, ACL_UINT8,  ACL_BOOL};
+    for (auto dtype : allDtypes) {
+        auto self = TensorDesc({1}, dtype, ACL_FORMAT_ND);
+        auto mat = TensorDesc({0, 8}, dtype, ACL_FORMAT_ND);
+        auto vec = TensorDesc({8}, dtype, ACL_FORMAT_ND);
+        auto out = TensorDesc({0}, dtype, ACL_FORMAT_ND);
+        auto alpha = (dtype == ACL_BOOL) ? ScalarDesc(true) : ScalarDesc(static_cast<int64_t>(1));
+        auto beta = (dtype == ACL_BOOL) ? ScalarDesc(true) : ScalarDesc(static_cast<int64_t>(1));
+        auto ut = OP_API_UT(aclnnAddmv, INPUT(self, mat, vec, alpha, beta), OUTPUT(out), int8_t{0});
+        uint64_t workspaceSize = 1;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        EXPECT_EQ(workspaceSize, 0ULL);
+    }
+
+    // M=0, K=0 with broadcast self
+    {
+        auto self = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto mat = TensorDesc({0, 0}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto vec = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto out = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto alpha = ScalarDesc(1.0f);
+        auto beta = ScalarDesc(1.0f);
+        auto ut = OP_API_UT(aclnnAddmv, INPUT(self, mat, vec, alpha, beta), OUTPUT(out), int8_t{0});
+        uint64_t workspaceSize = 1;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        EXPECT_EQ(workspaceSize, 0ULL);
+    }
+
+    // M=0 with beta=0 and 0-D scalar self
+    {
+        auto self1d = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto self0d = TensorDesc(vector<int64_t>{}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto mat = TensorDesc({0, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto vec = TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto out = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto alpha = ScalarDesc(1.0f);
+        auto betaZero = ScalarDesc(0.0f);
+        auto betaOne = ScalarDesc(1.0f);
+
+        uint64_t workspaceSize = 1;
+        auto utBetaZero = OP_API_UT(aclnnAddmv, INPUT(self1d, mat, vec, alpha, betaZero), OUTPUT(out), int8_t{0});
+        EXPECT_EQ(utBetaZero.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        EXPECT_EQ(workspaceSize, 0ULL);
+
+        workspaceSize = 1;
+        auto ut0d = OP_API_UT(aclnnAddmv, INPUT(self0d, mat, vec, alpha, betaOne), OUTPUT(out), int8_t{0});
+        EXPECT_EQ(ut0d.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        EXPECT_EQ(workspaceSize, 0ULL);
+    }
+
+    // Non-910B SoC check (ASCEND910 supports FP16 with ALLOW_FP32_DOWN_PRECISION)
+    {
+        SocVersionManager soc910(SocVersion::ASCEND910);
+        auto self = TensorDesc({1}, ACL_FLOAT16, ACL_FORMAT_ND);
+        auto mat = TensorDesc({0, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+        auto vec = TensorDesc({8}, ACL_FLOAT16, ACL_FORMAT_ND);
+        auto out = TensorDesc({0}, ACL_FLOAT16, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnAddmv, INPUT(self, mat, vec, ScalarDesc(1.0f), ScalarDesc(1.0f)), OUTPUT(out),
+                            static_cast<int8_t>(ALLOW_FP32_DOWN_PRECISION));
+        uint64_t workspaceSize = 1;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        EXPECT_EQ(workspaceSize, 0ULL);
+    }
+}
+
+TEST_F(l2_addmv_test, empty_output_invalid_params_rejected)
+{
+    SocVersionManager soc(SocVersion::ASCEND910B);
+    uint64_t workspaceSize = 0;
+
+    // alpha == 0 forbids self broadcast
+    {
+        auto self = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto mat = TensorDesc({0, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto vec = TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto out = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnAddmv, INPUT(self, mat, vec, ScalarDesc(0.0f), ScalarDesc(1.0f)), OUTPUT(out),
+                            int8_t{0});
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    }
+
+    // alpha == 0 forbids 0-D scalar self broadcast for both M=0 and M>0
+    for (int64_t m : {0, 3}) {
+        auto self = TensorDesc(vector<int64_t>{}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto mat = TensorDesc({m, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto vec = TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto out = TensorDesc({m}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnAddmv, INPUT(self, mat, vec, ScalarDesc(0.0f), ScalarDesc(1.0f)), OUTPUT(out),
+                            int8_t{0});
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    }
+
+    // self=[2] cannot broadcast to [0]
+    {
+        auto self = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto mat = TensorDesc({0, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto vec = TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto out = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnAddmv, INPUT(self, mat, vec, ScalarDesc(1.0f), ScalarDesc(1.0f)), OUTPUT(out),
+                            int8_t{0});
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    }
+
+    // K mismatch: mat=[0, 8], vec=[7]
+    {
+        auto self = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto mat = TensorDesc({0, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto vec = TensorDesc({7}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto out = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnAddmv, INPUT(self, mat, vec, ScalarDesc(1.0f), ScalarDesc(1.0f)), OUTPUT(out),
+                            int8_t{0});
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    }
+
+    // M mismatch: mat=[0, 8], out=[1]
+    {
+        auto self = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto mat = TensorDesc({0, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto vec = TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto out = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnAddmv, INPUT(self, mat, vec, ScalarDesc(1.0f), ScalarDesc(1.0f)), OUTPUT(out),
+                            int8_t{0});
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    }
+}
+
+TEST_F(l2_addmv_test, empty_k_nonempty_output_broadcast_self)
+{
+    SocVersionManager soc(SocVersion::ASCEND910B);
+    const vector<aclDataType> allDtypes{ACL_FLOAT, ACL_FLOAT16, ACL_BF16, ACL_DOUBLE, ACL_INT32,
+                                        ACL_INT64, ACL_INT16,   ACL_INT8, ACL_UINT8,  ACL_BOOL};
+    for (auto dtype : allDtypes) {
+        auto self = TensorDesc({1}, dtype, ACL_FORMAT_ND);
+        auto mat = TensorDesc({3, 0}, dtype, ACL_FORMAT_ND);
+        auto vec = TensorDesc({0}, dtype, ACL_FORMAT_ND);
+        auto out = TensorDesc({3}, dtype, ACL_FORMAT_ND);
+        auto alpha = (dtype == ACL_BOOL) ? ScalarDesc(true) : ScalarDesc(static_cast<int64_t>(1));
+        auto betaOne = (dtype == ACL_BOOL) ? ScalarDesc(true) : ScalarDesc(static_cast<int64_t>(1));
+        uint64_t workspaceSize = 0;
+
+        auto ut = OP_API_UT(aclnnAddmv, INPUT(self, mat, vec, alpha, betaOne), OUTPUT(out), int8_t{0});
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+
+        if (dtype != ACL_BOOL) {
+            auto betaTwo = ScalarDesc(static_cast<int64_t>(2));
+            auto utBeta = OP_API_UT(aclnnAddmv, INPUT(self, mat, vec, alpha, betaTwo), OUTPUT(out), int8_t{0});
+            EXPECT_EQ(utBeta.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        }
+    }
+
+    // 0-D scalar self broadcast to non-empty output when K == 0
+    {
+        auto self = TensorDesc(vector<int64_t>{}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto mat = TensorDesc({3, 0}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto vec = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto out = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+        uint64_t workspaceSize = 0;
+        auto ut = OP_API_UT(aclnnAddmv, INPUT(self, mat, vec, ScalarDesc(1.0f), ScalarDesc(2.0f)), OUTPUT(out),
+                            int8_t{0});
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    }
+}
+
+TEST_F(l2_addmv_test, empty_k_beta_zero_and_nonfinite_alpha)
+{
+    SocVersionManager soc(SocVersion::ASCEND910B);
+    auto mat = TensorDesc({3, 0}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto vec = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    uint64_t workspaceSize = 0;
+
+    for (const auto& selfShape : vector<vector<int64_t>>{{1}, {3}}) {
+        auto self = TensorDesc(selfShape, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnAddmv, INPUT(self, mat, vec, ScalarDesc(1.0f), ScalarDesc(0.0f)), OUTPUT(out),
+                            int8_t{0});
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    }
+
+    auto selfOne = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    for (float nonFiniteAlpha : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+        for (float betaVal : {0.0f, 1.0f}) {
+            auto ut = OP_API_UT(aclnnAddmv, INPUT(selfOne, mat, vec, ScalarDesc(nonFiniteAlpha), ScalarDesc(betaVal)),
+                                OUTPUT(out), int8_t{0});
+            EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        }
+    }
 }
