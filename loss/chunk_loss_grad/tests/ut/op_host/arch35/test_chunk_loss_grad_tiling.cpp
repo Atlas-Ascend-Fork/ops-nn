@@ -13,25 +13,30 @@
  * the software repository for the full text of the License.
  */
 
-#include "loss/chunk_loss_grad/op_host/arch35/chunk_loss_grad_tiling_arch35.h"
-#include "loss/chunk_loss_grad/op_kernel/arch35/chunk_loss_grad_tiling_data_arch35.h"
 #include "../chunk_loss_grad_tiling_test.h"
+#include "loss/chunk_loss_grad/op_kernel/arch35/chunk_loss_grad_tiling_data_arch35.h"
 
-TEST(ChunkLossGradTiling, SerializeArch35)
+TEST(ChunkLossGradTiling, TypedBufferArch35)
 {
-    optiling::ChunkLossGradArch35TilingData host;
     ChunkLossGradArch35TilingData wire{};
-    host.set_scheduleMode(2);
-    host.set_tokenPitch(144);
-    host.set_cacheElements(192);
-    host.set_residentAccum(1);
-    host.set_accumElements(272);
-    host.set_slotCount(2);
-    CheckChunkLossGradTilingData(host, wire);
+    ChunkLossGradArch35TilingData data{};
+    data.scheduleMode = 2;
+    data.tokenPitch = 144;
+    data.cacheElements = 192;
+    data.residentAccum = 1;
+    data.accumElements = 272;
+    data.slotCount = 2;
+    CheckChunkLossGradTilingData(data, wire);
     EXPECT_EQ(wire.scheduleMode, 2U);
     EXPECT_EQ(wire.tokenPitch, 144U);
     EXPECT_EQ(wire.cacheElements, 192U);
     EXPECT_EQ(wire.residentAccum, 1U);
     EXPECT_EQ(wire.accumElements, 272U);
     EXPECT_EQ(wire.slotCount, 2U);
+}
+
+TEST(ChunkLossGradTiling, TypedBufferArch35LargeHidden)
+{
+    ChunkLossGradArch35TilingData wire{};
+    CheckChunkLossGradLargeHTilingData(wire);
 }

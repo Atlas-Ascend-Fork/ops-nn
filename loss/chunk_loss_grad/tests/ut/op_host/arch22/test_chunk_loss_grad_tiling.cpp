@@ -13,13 +13,17 @@
  * the software repository for the full text of the License.
  */
 
-#include "loss/chunk_loss_grad/op_host/arch22/chunk_loss_grad_tiling_arch22.h"
-#include "loss/chunk_loss_grad/op_kernel/arch22/chunk_loss_grad_tiling_data_arch22.h"
 #include "../chunk_loss_grad_tiling_test.h"
+#include "loss/chunk_loss_grad/op_kernel/arch22/chunk_loss_grad_tiling_data_arch22.h"
 
-TEST(ChunkLossGradTiling, SerializeArch22)
+TEST(ChunkLossGradTiling, TypedBufferArch22)
 {
-    optiling::ChunkLossGradArch22TilingData host;
     ChunkLossGradArch22TilingData wire{};
-    CheckChunkLossGradTilingData(host, wire);
+    CheckChunkLossGradTilingData(ChunkLossGradArch22TilingData{}, wire);
+}
+
+TEST(ChunkLossGradTiling, TypedBufferArch22LargeHidden)
+{
+    ChunkLossGradArch22TilingData wire{};
+    CheckChunkLossGradLargeHTilingData(wire);
 }

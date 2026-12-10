@@ -32,8 +32,7 @@ constexpr uint32_t BATCH_COUNT = MAX_LANE_ROWS / BATCH_ROWS;
 constexpr uint32_t STATE_BYTES = MAX_LANE_ROWS * (sizeof(float) * 2 + sizeof(int64_t));
 constexpr uint32_t SCALAR_BYTES = 64;
 constexpr uint32_t BROADCAST_FLOATS = MAX_LANE_ROWS * 8;
-// The one-window path needs no accumulator queue. Its budget can hold both
-// fully broadcast coefficient arrays for the complete invocation.
+// Each lane caches coefficients for up to MAX_LANE_ROWS at a time.
 constexpr uint32_t VECTOR_ELEMENTS = BATCH_ROWS * VOCAB_TILE;
 constexpr uint32_t OPT_UB_BYTES = 2 * VECTOR_ELEMENTS * (sizeof(float) + sizeof(half)) + STATE_BYTES + SCALAR_BYTES +
                                   BROADCAST_FLOATS * sizeof(float) * 2;
@@ -99,7 +98,14 @@ public:
             pipe.InitBuffer(stateBuf, STATE_BYTES + SCALAR_BYTES);
             pipe.InitBuffer(broadcastBuf, BROADCAST_FLOATS * sizeof(float) * 2);
             InitEvents();
-            CacheVectorState();
+            laneRows = paddedTokens / 2;
+            laneBegin = lane * laneRows;
+            const uint32_t numTokens = static_cast<uint32_t>(tilingData.numTokens);
+            validRows = numTokens > laneBegin ? (numTokens - laneBegin < laneRows ? numTokens - laneBegin : laneRows) :
+                                                0;
+            if (laneRows <= MAX_LANE_ROWS) {
+                CacheVectorState(laneBegin, laneRows, validRows);
+            }
         }
     }
     __aicore__ inline void Process()
@@ -330,23 +336,20 @@ private:
         gradWeightMatmul.IterateAll(partial);
         PipeBarrier<PIPE_ALL>();
     }
-    __aicore__ inline void CacheVectorState()
+    __aicore__ inline void CacheVectorState(uint32_t rowBegin, uint32_t rows, uint32_t valid)
     {
-        // Give each lane complete 16-row batches; padded rows produce zero G.
-        const uint32_t numTokens = static_cast<uint32_t>(tilingData.numTokens);
-        laneRows = paddedTokens / 2;
-        laneBegin = lane * laneRows;
-        validRows = numTokens > laneBegin ? (numTokens - laneBegin < laneRows ? numTokens - laneBegin : laneRows) : 0;
         auto maximum = stateBuf.GetWithOffset<float>(MAX_LANE_ROWS, 0);
         auto inverseSum = stateBuf.GetWithOffset<float>(MAX_LANE_ROWS, MAX_LANE_ROWS * sizeof(float));
         auto labels = stateBuf.GetWithOffset<int64_t>(MAX_LANE_ROWS, MAX_LANE_ROWS * sizeof(float) * 2);
         auto grad = stateBuf.GetWithOffset<float>(8, STATE_BYTES + 32);
-        DataCopyExtParams floats{1, uint32_t(validRows * sizeof(float)), 0, 0, 0};
-        DataCopyExtParams integers{1, uint32_t(validRows * sizeof(int64_t)), 0, 0, 0};
+        if (valid != 0) {
+            DataCopyExtParams floats{1, uint32_t(valid * sizeof(float)), 0, 0, 0};
+            DataCopyExtParams integers{1, uint32_t(valid * sizeof(int64_t)), 0, 0, 0};
+            DataCopyPad(maximum, softmaxMaxGm[rowBegin], floats, DataCopyPadExtParams<float>{false, 0, 0, 0});
+            DataCopyPad(inverseSum, softmaxSumGm[rowBegin], floats, DataCopyPadExtParams<float>{false, 0, 0, 0});
+            DataCopyPad(labels, labelsGm[rowBegin], integers, DataCopyPadExtParams<int64_t>{false, 0, 0, 0});
+        }
         DataCopyExtParams scalar{1, sizeof(float), 0, 0, 0};
-        DataCopyPad(maximum, softmaxMaxGm[laneBegin], floats, DataCopyPadExtParams<float>{false, 0, 0, 0});
-        DataCopyPad(inverseSum, softmaxSumGm[laneBegin], floats, DataCopyPadExtParams<float>{false, 0, 0, 0});
-        DataCopyPad(labels, labelsGm[laneBegin], integers, DataCopyPadExtParams<int64_t>{false, 0, 0, 0});
         DataCopyPad(grad, upstream, scalar, DataCopyPadExtParams<float>{false, 0, 0, 0});
         auto ms = pipe.FetchEventID<HardEvent::MTE2_S>();
         SetFlag<HardEvent::MTE2_S>(ms);
@@ -357,8 +360,8 @@ private:
             ignoredRows[batch] = 0;
         }
         uint32_t targets = 0;
-        for (uint32_t row = 0; row < laneRows; ++row) {
-            if (row >= validRows) {
+        for (uint32_t row = 0; row < rows; ++row) {
+            if (row >= valid) {
                 maximum.SetValue(row, 0.0f);
                 inverseSum.SetValue(row, 1.0f);
                 ignoredRows[row / BATCH_ROWS] |= 1U << (row % BATCH_ROWS);
@@ -386,8 +389,8 @@ private:
         WaitFlag<HardEvent::S_V>(sv);
         auto brcbMax = broadcastBuf.GetWithOffset<float>(BROADCAST_FLOATS, 0);
         auto brcbInverse = broadcastBuf.GetWithOffset<float>(BROADCAST_FLOATS, BROADCAST_FLOATS * sizeof(float));
-        Brcb(brcbMax, maximum, uint8_t(laneRows / 8), {1, 8});
-        Brcb(brcbInverse, inverseSum, uint8_t(laneRows / 8), {1, 8});
+        Brcb(brcbMax, maximum, uint8_t(rows / 8), {1, 8});
+        Brcb(brcbInverse, inverseSum, uint8_t(rows / 8), {1, 8});
         PipeBarrier<PIPE_V>();
     }
 
@@ -428,22 +431,37 @@ private:
 
     __aicore__ inline void MakeGBatched(uint64_t vocabOffset, uint32_t vocabCount)
     {
+        // The Cube GEMMs still span all paddedTokens. Only the per-row Vector
+        // state is loaded in smaller batches when it does not fit in UB.
+        for (uint32_t offset = 0; offset < laneRows; offset += MAX_LANE_ROWS) {
+            const uint32_t rows = laneRows - offset < MAX_LANE_ROWS ? laneRows - offset : MAX_LANE_ROWS;
+            const uint32_t remaining = validRows > offset ? validRows - offset : 0;
+            const uint32_t valid = remaining < rows ? remaining : rows;
+            if (laneRows > MAX_LANE_ROWS) {
+                CacheVectorState(laneBegin + offset, rows, valid);
+            }
+            MakeGWindow(vocabOffset, vocabCount, laneBegin + offset, rows, valid);
+        }
+    }
+
+    __aicore__ inline void MakeGWindow(uint64_t vocabOffset, uint32_t vocabCount, uint32_t rowBegin, uint32_t rows,
+                                       uint32_t valid)
+    {
         auto brcbMax = broadcastBuf.GetWithOffset<float>(BROADCAST_FLOATS, 0);
         auto brcbInverse = broadcastBuf.GetWithOffset<float>(BROADCAST_FLOATS, BROADCAST_FLOATS * sizeof(float));
         // FP32 block=8 elements; each repeat advances one 128-column row,
         // and src1 advances one block containing eight copies of its scalar.
         const BinaryRepeatParams broadcast{1, 1, 0, VOCAB_TILE / 8, VOCAB_TILE / 8, 1};
-        const uint32_t firstRows = validRows < BATCH_ROWS ? validRows : BATCH_ROWS;
-        Prefetch(0, logits[uint64_t(laneBegin) * VOCAB_TILE], firstRows * VOCAB_TILE);
-        for (uint32_t first = 0; first < laneRows; first += BATCH_ROWS) {
+        const uint32_t firstRows = valid < BATCH_ROWS ? valid : BATCH_ROWS;
+        Prefetch(0, logits[uint64_t(rowBegin) * VOCAB_TILE], firstRows * VOCAB_TILE);
+        for (uint32_t first = 0; first < rows; first += BATCH_ROWS) {
             const uint32_t slot = (first / BATCH_ROWS) & 1;
             const uint32_t count = VECTOR_ELEMENTS;
             WaitFlag<HardEvent::MTE2_V>(inputReady[slot]);
-            if (first + BATCH_ROWS < laneRows) {
-                const uint32_t remaining = validRows > first + BATCH_ROWS ? validRows - first - BATCH_ROWS : 0;
+            if (first + BATCH_ROWS < rows) {
+                const uint32_t remaining = valid > first + BATCH_ROWS ? valid - first - BATCH_ROWS : 0;
                 const uint32_t nextRows = remaining < BATCH_ROWS ? remaining : BATCH_ROWS;
-                Prefetch(slot ^ 1, logits[uint64_t(laneBegin + first + BATCH_ROWS) * VOCAB_TILE],
-                         nextRows * VOCAB_TILE);
+                Prefetch(slot ^ 1, logits[uint64_t(rowBegin + first + BATCH_ROWS) * VOCAB_TILE], nextRows * VOCAB_TILE);
             }
             auto values = Input(slot);
             Sub(values, values, brcbMax[first * 8], uint64_t(64), uint8_t(BATCH_ROWS), broadcast);
@@ -471,7 +489,7 @@ private:
                 }
                 PipeBarrier<PIPE_V>();
             }
-            Store(slot, values, logitsGradGm[uint64_t(laneBegin + first) * VOCAB_TILE], count);
+            Store(slot, values, logitsGradGm[uint64_t(rowBegin + first) * VOCAB_TILE], count);
         }
     }
 

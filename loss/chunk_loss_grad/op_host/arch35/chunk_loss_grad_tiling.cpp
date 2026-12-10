@@ -13,8 +13,8 @@
  * the software repository for the full text of the License.
  */
 
-#include "chunk_loss_grad_tiling_arch35.h"
-#include "../chunk_loss_grad_tiling_common.h"
+#include "../../op_kernel/arch35/chunk_loss_grad_tiling_data_arch35.h"
+#include "../chunk_loss_grad_large_h_tiling.h"
 #include "../../op_kernel/arch35/chunk_loss_grad_direct_options.h"
 
 namespace optiling {
@@ -24,15 +24,29 @@ uint64_t Align(uint64_t value, uint64_t numTokens) { return (value + numTokens -
 } // namespace
 static ge::graphStatus Tiling(gert::TilingContext* context)
 {
-    // Existing validation and the old Cube tilings are retained for the tiny
-    // and large-stride fallback. arch22 instantiations are unchanged.
-    const auto result = BuildChunkLossGradTiling<ChunkLossGradArch35TilingData, 64, 128>(context);
+    if (context && context->GetInputShape(0) && context->GetInputShape(1)) {
+        const auto& hidden = context->GetInputShape(0)->GetStorageShape();
+        const auto& weight = context->GetInputShape(1)->GetStorageShape();
+        if (hidden.GetDimNum() == 2 && weight.GetDimNum() == 2 &&
+            ChunkLossGradLargeH::IsLargeHiddenSmallVocab(hidden[0], hidden[1], weight[0])) {
+            const auto result = ChunkLossGradLargeH::BuildLargeHiddenTiling<ChunkLossGradArch35TilingData, true>(
+                context);
+            if (result == ge::GRAPH_SUCCESS) {
+                return result;
+            }
+        }
+    }
+    // The large-stride fallback bounds the FP32 accumulation chain of logits.
+    const auto result = BuildChunkLossGradTiling<ChunkLossGradArch35TilingData, 64, 128>(context, 0, 0, true);
     if (result != ge::GRAPH_SUCCESS) {
         return result;
     }
     const auto& hiddenShape = context->GetInputShape(0)->GetStorageShape();
     const auto& weightShape = context->GetInputShape(1)->GetStorageShape();
     const uint64_t numTokens = hiddenShape[0], hiddenDim = hiddenShape[1], vocabSize = weightShape[0];
+    if (vocabSize == 1) {
+        return ge::GRAPH_SUCCESS;
+    }
     if (numTokens <= 4 && hiddenDim <= 32 && vocabSize <= 32) {
         // Compile the tiny route independently of the larger new backend.
         context->SetTilingKey(1);
@@ -40,8 +54,11 @@ static ge::graphStatus Tiling(gert::TilingContext* context)
     }
     if (hiddenDim > 65535) {
         // Explicitly mark the validated batched coarse-layout fallback.
-        ChunkLossGradArch35TilingData fallback(context->GetRawTilingData()->GetData());
-        fallback.set_scheduleMode(3);
+        auto* fallback = context->GetTilingData<ChunkLossGradArch35TilingData>();
+        if (fallback == nullptr) {
+            return ge::GRAPH_FAILED;
+        }
+        fallback->set_scheduleMode(3);
         return ge::GRAPH_SUCCESS;
     }
     platform_ascendc::PlatformAscendC platform(context->GetPlatformInfo());
@@ -99,9 +116,9 @@ static ge::graphStatus Tiling(gert::TilingContext* context)
             if (perCore > (UINT64_MAX - system) / numCoreGroups) {
                 return ge::GRAPH_FAILED;
             }
-            ChunkLossGradArch35TilingData tilingData;
+            ChunkLossGradArch35TilingData tilingData{};
             tilingData.set_alpha(GetChunkLossGradAlpha(context));
-            tilingData.set_reserved(0);
+            tilingData.set_logitsKTile(0);
             tilingData.set_ignoreIndex(GetChunkLossGradIgnoreIndex(context));
             tilingData.set_numTokens(numTokens);
             tilingData.set_hiddenDim(hiddenDim);
@@ -120,11 +137,9 @@ static ge::graphStatus Tiling(gert::TilingContext* context)
             tilingData.set_residentAccum(0);
             tilingData.set_accumElements(0);
             tilingData.set_slotCount(2);
-            if (tilingData.GetDataSize() > context->GetRawTilingData()->GetCapacity()) {
+            if (!WriteChunkLossGradTilingData(context, tilingData)) {
                 return ge::GRAPH_FAILED;
             }
-            tilingData.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
-            context->GetRawTilingData()->SetDataSize(tilingData.GetDataSize());
             context->SetBlockDim(numCoreGroups);
             context->SetTilingKey(2);
             context->GetWorkspaceSizes(1)[0] = system + perCore * numCoreGroups;
@@ -189,9 +204,9 @@ static ge::graphStatus Tiling(gert::TilingContext* context)
         perCore > (UINT64_MAX - system) / numCoreGroups) {
         return ge::GRAPH_FAILED;
     }
-    ChunkLossGradArch35TilingData tilingData;
+    ChunkLossGradArch35TilingData tilingData{};
     tilingData.set_alpha(GetChunkLossGradAlpha(context));
-    tilingData.set_reserved(0);
+    tilingData.set_logitsKTile(0);
     tilingData.set_ignoreIndex(GetChunkLossGradIgnoreIndex(context));
     tilingData.set_numTokens(numTokens);
     tilingData.set_hiddenDim(hiddenDim);
@@ -210,11 +225,9 @@ static ge::graphStatus Tiling(gert::TilingContext* context)
     tilingData.set_residentAccum(resident);
     tilingData.set_accumElements(resident ? accumElementsPerLane : vectorElements);
     tilingData.set_slotCount(slots);
-    if (tilingData.GetDataSize() > context->GetRawTilingData()->GetCapacity()) {
+    if (!WriteChunkLossGradTilingData(context, tilingData)) {
         return ge::GRAPH_FAILED;
     }
-    tilingData.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
-    context->GetRawTilingData()->SetDataSize(tilingData.GetDataSize());
     context->SetBlockDim(numCoreGroups);
     context->SetTilingKey(0);
     context->GetWorkspaceSizes(1)[0] = perCore * numCoreGroups + system;

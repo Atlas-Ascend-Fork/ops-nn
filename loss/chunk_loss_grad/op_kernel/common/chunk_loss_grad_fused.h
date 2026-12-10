@@ -58,11 +58,13 @@ public:
         upstream.SetGlobalBuffer((__gm__ float*)grad);
         gradWeightGm.SetGlobalBuffer((__gm__ InputType*)output);
         auto base = GetUserWorkspace(workspace) + uint64_t(group) * tilingData.coreWorkspaceBytes;
+        logitsSplits = (tilingData.hiddenDim + tilingData.logitsKTile - 1) / tilingData.logitsKTile;
+        const uint64_t logitsWorkspaceBytes = tilingData.logitsBytes * logitsSplits;
         logits.SetGlobalBuffer((__gm__ float*)base);
-        logitsGradGm.SetGlobalBuffer((__gm__ InputType*)(base + tilingData.logitsBytes));
-        partial.SetGlobalBuffer((__gm__ float*)(base + tilingData.logitsBytes + tilingData.logitsGradBytes));
+        logitsGradGm.SetGlobalBuffer((__gm__ InputType*)(base + logitsWorkspaceBytes));
+        partial.SetGlobalBuffer((__gm__ float*)(base + logitsWorkspaceBytes + tilingData.logitsGradBytes));
         accum.SetGlobalBuffer(
-            (__gm__ float*)(base + tilingData.logitsBytes + tilingData.logitsGradBytes + tilingData.partialBytes));
+            (__gm__ float*)(base + logitsWorkspaceBytes + tilingData.logitsGradBytes + tilingData.partialBytes));
         if ASCEND_IS_AIC {
             logitsMatmul.Init(&tilingData.logitsTiling, &pipe);
             gradWeightMatmul.Init(&tilingData.weightTiling, &pipe);
@@ -118,10 +120,16 @@ private:
                                          uint32_t vocabCount)
     {
         logitsMatmul.SetOrgShape(tokenCount, vocabCount, tilingData.hiddenDim);
-        logitsMatmul.SetSingleShape(tokenCount, vocabCount, tilingData.hiddenDim);
-        logitsMatmul.SetTensorA(hiddenGm[tokenOffset * tilingData.hiddenDim], false);
-        logitsMatmul.SetTensorB(weightGm[vocabOffset * tilingData.hiddenDim], true);
-        logitsMatmul.IterateAll(logits);
+        for (uint32_t slot = 0; slot < logitsSplits; ++slot) {
+            const uint64_t kOffset = uint64_t(slot) * tilingData.logitsKTile;
+            const uint32_t count = tilingData.hiddenDim - kOffset < tilingData.logitsKTile ?
+                                       tilingData.hiddenDim - kOffset :
+                                       tilingData.logitsKTile;
+            logitsMatmul.SetSingleShape(tokenCount, vocabCount, count);
+            logitsMatmul.SetTensorA(hiddenGm[tokenOffset * tilingData.hiddenDim + kOffset], false);
+            logitsMatmul.SetTensorB(weightGm[vocabOffset * tilingData.hiddenDim + kOffset], true);
+            logitsMatmul.IterateAll(logits[slot * (tilingData.logitsBytes / sizeof(float))]);
+        }
     }
     __aicore__ inline void ComputeWeight(uint64_t tokenOffset, uint32_t tokenCount, uint32_t vocabCount, uint32_t pitch)
     {
@@ -146,6 +154,17 @@ private:
             DataCopyPad(values, logits[uint64_t(row) * vocabCount], read, DataCopyPadExtParams<float>{false, 0, 0, 0});
             inputQ.EnQue(values);
             values = inputQ.template DeQue<float>();
+            // Read and add partial logits in K order before evaluating Softmax.
+            for (uint32_t slot = 1; slot < logitsSplits; ++slot) {
+                auto slice = accumQ.template AllocTensor<float>();
+                const uint64_t offset = slot * (tilingData.logitsBytes / sizeof(float)) + uint64_t(row) * vocabCount;
+                DataCopyPad(slice, logits[offset], read, DataCopyPadExtParams<float>{false, 0, 0, 0});
+                accumQ.EnQue(slice);
+                slice = accumQ.template DeQue<float>();
+                Add(values, values, slice, vocabCount);
+                accumQ.FreeTensor(slice);
+                PipeBarrier<PIPE_V>();
+            }
             Adds(values, values, -maximum, vocabCount);
             PipeBarrier<PIPE_V>();
             Exp(values, values, vocabCount);
@@ -228,7 +247,7 @@ private:
         }
     }
     Tiling tilingData;
-    uint32_t group, lane;
+    uint32_t group, lane, logitsSplits;
     TPipe pipe;
     LogitsMatmul<InputType> logitsMatmul;
     WeightMatmul<InputType> gradWeightMatmul;

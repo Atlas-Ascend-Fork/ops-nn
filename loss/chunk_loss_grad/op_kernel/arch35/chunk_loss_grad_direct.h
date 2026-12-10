@@ -161,7 +161,6 @@ public:
             WaitFlag<HardEvent::MTE2_S>(0);
             alphaValue = tilingData.alpha;
             upstreamScale = params.GetValue(8);
-            deferred = alphaValue > 1.0f || alphaValue < (1.0f / 65504.0f);
             if constexpr (options & ChunkLossGradOptions::HOIST_SUM_RECIPROCAL) {
                 // A valid normalized forward cache has sum in [1,V]. Limit
                 // the reciprocal candidate to this finite, normal range;
@@ -220,7 +219,6 @@ public:
             auto values = separate ? logitBuf.template Get<float>()[slot * (tilingData.vocabTile / 2) * CV_N] :
                                      sharedBuf.template Get<float>()[slot * (tilingData.vocabTile / 2) * P_H];
             auto nz = gBuf.template Get<InputType>();
-            const float gradientScale = deferred ? 1.0f : alphaValue;
             if constexpr (options & ChunkLossGradOptions::REUSE_METADATA) {
                 if (IsSameType<InputType, bfloat16_t>::value) {
                     if constexpr (options & ChunkLossGradOptions::HOIST_SUM_RECIPROCAL) {
@@ -229,39 +227,39 @@ public:
                                 (__ubuf__ InputType*)nz.GetPhyAddr(), (__ubuf__ float*)values.GetPhyAddr(),
                                 (__ubuf__ float*)maxima.GetPhyAddr(), (__ubuf__ float*)sums.GetPhyAddr(),
                                 (__ubuf__ int32_t*)labels32.GetPhyAddr(), half, storageRows, tokenCount, tokenPitch,
-                                gradientScale, vocabOffset + first);
+                                vocabOffset + first);
                         } else {
                             MakeGradientNZReuseMetadata<InputType, true, false>(
                                 (__ubuf__ InputType*)nz.GetPhyAddr(), (__ubuf__ float*)values.GetPhyAddr(),
                                 (__ubuf__ float*)maxima.GetPhyAddr(), (__ubuf__ float*)sums.GetPhyAddr(),
                                 (__ubuf__ int32_t*)labels32.GetPhyAddr(), half, storageRows, tokenCount, tokenPitch,
-                                gradientScale, vocabOffset + first);
+                                vocabOffset + first);
                         }
                     } else {
                         MakeGradientNZReuseMetadata<InputType, true, false>(
                             (__ubuf__ InputType*)nz.GetPhyAddr(), (__ubuf__ float*)values.GetPhyAddr(),
                             (__ubuf__ float*)maxima.GetPhyAddr(), (__ubuf__ float*)sums.GetPhyAddr(),
                             (__ubuf__ int32_t*)labels32.GetPhyAddr(), half, storageRows, tokenCount, tokenPitch,
-                            gradientScale, vocabOffset + first);
+                            vocabOffset + first);
                     }
                 } else {
                     MakeGradientNZReuseMetadata<InputType, false>(
                         (__ubuf__ InputType*)nz.GetPhyAddr(), (__ubuf__ float*)values.GetPhyAddr(),
                         (__ubuf__ float*)maxima.GetPhyAddr(), (__ubuf__ float*)sums.GetPhyAddr(),
                         (__ubuf__ int32_t*)labels32.GetPhyAddr(), half, storageRows, tokenCount, tokenPitch,
-                        gradientScale, vocabOffset + first);
+                        vocabOffset + first);
                 }
             } else if (IsSameType<InputType, bfloat16_t>::value) {
                 MakeGradientNZ<InputType, true>(
                     (__ubuf__ InputType*)nz.GetPhyAddr(), (__ubuf__ float*)values.GetPhyAddr(),
                     (__ubuf__ float*)maxima.GetPhyAddr(), (__ubuf__ float*)sums.GetPhyAddr(),
-                    (__ubuf__ int32_t*)labels32.GetPhyAddr(), half, storageRows, tokenCount, tokenPitch, gradientScale,
+                    (__ubuf__ int32_t*)labels32.GetPhyAddr(), half, storageRows, tokenCount, tokenPitch,
                     vocabOffset + first);
             } else {
                 MakeGradientNZ<InputType, false>(
                     (__ubuf__ InputType*)nz.GetPhyAddr(), (__ubuf__ float*)values.GetPhyAddr(),
                     (__ubuf__ float*)maxima.GetPhyAddr(), (__ubuf__ float*)sums.GetPhyAddr(),
-                    (__ubuf__ int32_t*)labels32.GetPhyAddr(), half, storageRows, tokenCount, tokenPitch, gradientScale,
+                    (__ubuf__ int32_t*)labels32.GetPhyAddr(), half, storageRows, tokenCount, tokenPitch,
                     vocabOffset + first);
             }
             sync.TileFree(slot);
@@ -317,23 +315,13 @@ public:
                 // Full H256 rows are contiguous in both UB tensors. Use
                 // the existing flat VF instead of one inner loop per row.
                 const uint32_t count = rows * P_H;
-                if (deferred) {
-                    ChunkLossGradOpt::AccumulateBlock<InputType, false, true, true>(
-                        (__ubuf__ float*)partialTile.GetPhyAddr(), (__ubuf__ float*)partialTile.GetPhyAddr(),
-                        (__ubuf__ InputType*)low.GetPhyAddr(), count, upstreamScale, alphaValue);
-                } else {
-                    ChunkLossGradOpt::AccumulateBlock<InputType, false, true, false>(
-                        (__ubuf__ float*)partialTile.GetPhyAddr(), (__ubuf__ float*)partialTile.GetPhyAddr(),
-                        (__ubuf__ InputType*)low.GetPhyAddr(), count, upstreamScale, alphaValue);
-                }
-            } else if (deferred) {
-                FinalizeRows<InputType, true>((__ubuf__ InputType*)low.GetPhyAddr(),
-                                              (__ubuf__ float*)partialTile.GetPhyAddr(), rows, hc, pitch, upstreamScale,
-                                              alphaValue);
+                ChunkLossGradOpt::AccumulateBlock<InputType, false, true>(
+                    (__ubuf__ float*)partialTile.GetPhyAddr(), (__ubuf__ float*)partialTile.GetPhyAddr(),
+                    (__ubuf__ InputType*)low.GetPhyAddr(), count, upstreamScale, alphaValue);
             } else {
-                FinalizeRows<InputType, false>((__ubuf__ InputType*)low.GetPhyAddr(),
-                                               (__ubuf__ float*)partialTile.GetPhyAddr(), rows, hc, pitch,
-                                               upstreamScale, alphaValue);
+                FinalizeRows<InputType>((__ubuf__ InputType*)low.GetPhyAddr(),
+                                        (__ubuf__ float*)partialTile.GetPhyAddr(), rows, hc, pitch, upstreamScale,
+                                        alphaValue);
             }
             if constexpr (separate) {
                 sync.PFree(slot);
@@ -369,7 +357,6 @@ private:
     uint32_t lane = 0, outputSequence = 0;
     bool sumReciprocalSafe = false;
     float alphaValue = 1.0f, upstreamScale = 1.0f;
-    bool deferred = false;
     GlobalTensor<float> softmaxMaxGm, softmaxSumGm, upstream;
     GlobalTensor<int64_t> labelsGm;
     GlobalTensor<InputType> gradWeightGm;

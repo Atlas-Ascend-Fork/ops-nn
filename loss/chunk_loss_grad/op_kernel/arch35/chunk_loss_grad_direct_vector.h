@@ -21,7 +21,7 @@ namespace Reg = AscendC::MicroAPI;
 
 // P is split along V by Fixpipe. Keep the full physical H256 row pitch
 // while only scaling/casting the real HC columns of each local row.
-template <class InputType, bool applyAlpha>
+template <class InputType>
 __simd_vf__ inline void FinalizeRows(__ubuf__ InputType* destination, __ubuf__ float* source, uint32_t rows,
                                      uint32_t columns, uint32_t outPitch, float upstreamScale, float alpha)
 {
@@ -34,9 +34,7 @@ __simd_vf__ inline void FinalizeRows(__ubuf__ InputType* destination, __ubuf__ f
             auto mask = Reg::UpdateMask<float>(remaining);
             Reg::LoadAlign(value, source + uint32_t(row) * 256 + i * 64);
             Reg::Muls(value, value, upstreamScale, mask);
-            if constexpr (applyAlpha) {
-                Reg::Muls(value, value, alpha, mask);
-            }
+            Reg::Muls(value, value, alpha, mask);
             Reg::Cast<InputType, float, LOW_CAST>(low, value, mask);
             Reg::StoreAlign<InputType, Reg::StoreDist::DIST_PACK_B32>(destination + uint32_t(row) * outPitch + i * 64,
                                                                       low, mask);
@@ -50,8 +48,7 @@ __simd_vf__ inline void FinalizeRows(__ubuf__ InputType* destination, __ubuf__ f
 template <class InputType, bool precise>
 __simd_vf__ inline void MakeGradientNZ(__ubuf__ InputType* destination, __ubuf__ float* source, __ubuf__ float* maxima,
                                        __ubuf__ float* sums, __ubuf__ int32_t* labels, uint32_t validRows,
-                                       uint32_t storageRows, uint32_t count, uint32_t outPitch, float alpha,
-                                       int32_t vocabStart)
+                                       uint32_t storageRows, uint32_t count, uint32_t outPitch, int32_t vocabStart)
 {
     using namespace ChunkLossGradArch35;
     Reg::RegTensor<float> value, corrected, maximum, denominator, one, zero, inverse;
@@ -86,7 +83,6 @@ __simd_vf__ inline void MakeGradientNZ(__ubuf__ InputType* destination, __ubuf__
                 Reg::Compares<int32_t, AscendC::CMPMODE::EQ>(targetMask, target, vocabStart + row, valid);
                 Reg::Adds(corrected, value, -1.0f, valid);
                 Reg::Select(value, corrected, value, targetMask);
-                Reg::Muls(value, value, alpha, valid);
                 Reg::Select(value, zero, value, ignoredMask);
                 Reg::Cast<InputType, float, LOW_CAST>(low, value, valid);
             } else {
@@ -107,7 +103,7 @@ template <class InputType, bool precise, bool hoistSum = false>
 __simd_vf__ inline void MakeGradientNZReuseMetadata(__ubuf__ InputType* destination, __ubuf__ float* source,
                                                     __ubuf__ float* maxima, __ubuf__ float* sums,
                                                     __ubuf__ int32_t* labels, uint32_t validRows, uint32_t storageRows,
-                                                    uint32_t count, uint32_t outPitch, float alpha, int32_t vocabStart)
+                                                    uint32_t count, uint32_t outPitch, int32_t vocabStart)
 {
     using namespace ChunkLossGradArch35;
     Reg::RegTensor<float> value, corrected, maximum, denominator, one, zero, inverse;
@@ -152,7 +148,6 @@ __simd_vf__ inline void MakeGradientNZReuseMetadata(__ubuf__ InputType* destinat
                 Reg::Compares<int32_t, AscendC::CMPMODE::EQ>(targetMask, target, vocabStart + row, valid);
                 Reg::Adds(corrected, value, -1.0f, valid);
                 Reg::Select(value, corrected, value, targetMask);
-                Reg::Muls(value, value, alpha, valid);
                 Reg::Select(value, zero, value, ignoredMask);
                 Reg::Cast<InputType, float, LOW_CAST>(low, value, valid);
             } else {
