@@ -62,15 +62,13 @@ public:
     static constexpr uint32_t K0 = static_cast<uint32_t>(C0_SIZE) / static_cast<uint32_t>(sizeof(WeightT));
     static constexpr bool IS_FP32 = AscendC::IsSameType<WeightT, float>::value;
     static constexpr bool IS_HIF8 = AscendC::IsSameType<WeightT, hifloat8_t>::value;
-    // fp32 的 K0 为 8，按 2*K0（即 16）对齐，保证 5HD 转置时 c1 数为偶数
-    static constexpr uint64_t CIN_ALIGN = IS_FP32 ? 2ULL * static_cast<uint64_t>(K0) : static_cast<uint64_t>(K0);
     using Weight5HDT = typename Conditional<IS_HIF8, uint8_t, WeightT>::type;
 
     __aicore__ inline Weight5HDVecTools() {}
 
     static __aicore__ inline uint64_t CalcChunkNum(const Weight5HDCfg<WeightT>& cfg)
     {
-        const uint64_t totalK = AlignB(cfg.singleCoreCi, CIN_ALIGN) * cfg.hw;
+        const uint64_t totalK = AlignB(cfg.singleCoreCi, static_cast<uint64_t>(K0)) * cfg.hw;
         return CeilDiv(totalK, cfg.kBL1);
     }
 
@@ -132,9 +130,8 @@ private:
     {
         const uint64_t cinPerChunk = cfg_.kBL1 / kernelHw_;
         const uint64_t c1PerChunk = cinPerChunk / K0;
-        const uint64_t alignCin = AlignB(cfg_.singleCoreCi, CIN_ALIGN);
-        const uint64_t chunkCin = cinPerChunk < (alignCin - chunk * cinPerChunk) ? cinPerChunk :
-                                                                                   (alignCin - chunk * cinPerChunk);
+        const uint64_t remainCin = cfg_.singleCoreCi - chunk * cinPerChunk;
+        const uint64_t chunkCin = cinPerChunk < remainCin ? cinPerChunk : remainCin;
         const uint64_t c1Base = chunk * c1PerChunk;
         const uint64_t ciLoops = CeilDiv(chunkCin, static_cast<uint64_t>(cfg_.bUbKStep));
         const uint64_t nLoops = CeilDiv(nCnt_, static_cast<uint64_t>(cfg_.bUbNStep));
@@ -175,11 +172,11 @@ private:
 
         SetFlag<HardEvent::MTE2_V>(evMte2ToV_);
         WaitFlag<HardEvent::MTE2_V>(evMte2ToV_);
-        const uint64_t totalTiles = nCnt * tileCnt;
+        const uint64_t totalTiles = nCnt * tilesPerSlot_;
         const bool singleRepeat = (alignedHW_ / K0 == 1U);
-        bool foldCout = singleRepeat && (totalTiles > 1U) && (tileCnt == tilesPerSlot_);
+        bool foldCout = singleRepeat && (totalTiles > 1U);
         if (foldCout) {
-            TransTile(nd, nz, totalTiles); // 整批 n×c1 连续，一次/分块转置
+            TransTile(nd, nz, totalTiles); // 整批按槽位步长连续，尾块的补零 tile 一并转置，不会被 CopyOut 读走
         } else {
             for (uint64_t i = 0; i < nCnt; i++) {
                 TransTile(nd[i * ndSlotElems_], nz[i * nzSlotElems_], tileCnt);
@@ -283,6 +280,7 @@ private:
 
         uint64_t srcList[WEIGHT_5HD_ADDR_LIST_SIZE];
         uint64_t dstList[WEIGHT_5HD_ADDR_LIST_SIZE];
+        // 分块宽度为 kBL1 / hw，kBL1 只保证按 K0 * hw 对齐（fp32 为 8 * hw），不保证 16 对齐，窗口块数可能是奇数；
         const uint64_t c1Pairs = CeilDiv(tileCnt, 2); // 2 = fp32 单次 trans 打包相邻 2 个 c1（k0=8，2×8=16 通道）
         if (singleRepeat && (c1Pairs > 1U)) {
             const uint16_t srcFoldStride = static_cast<uint16_t>(WEIGHT_5HD_ADDR_LIST_SIZE * alignedHW_ *
