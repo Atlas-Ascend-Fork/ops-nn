@@ -227,8 +227,9 @@ struct MatMulToMulBasicTilingData {
 // MR/NS由host的tiling策略产出下发(kernel按其分发到编译期模板实例, 多n-tile的尾tile由kernel按tailN裁剪NS):
 // 尾波均摊: 满波tile[0, mTileFull)行数=baseM(buffer尺寸, UB按其分配), 其后尾波tile行数=baseMTail(末tile为余量),
 // 由host计算baseMTail=ceil(剩余行数/核数)填满尾波所有核; mTileFull=0且baseMTail=baseM时退化为uniform切分;
-// 分块累加链长singleCoreK: 单C缓冲相邻两次flush间累计的k元素数, host按sqrt(K)选优下发(误差界(K/L+L)*eps
-// 在L=sqrt(K)最小), kernel按布局折算flush周期(transB为L/baseK组, 非transB为2L/baseK组)
+// 分块累加链长singleCoreK: 单条工作链累计的k元素数, host取baseK的倍数(精度优先恒为baseK, 链越短越准),
+// kernel折算flush周期(乒乓双链2L/baseK组, 周期末合并后经A0/A1/A2折叠, 全局累加器每8周期仅累加一次,
+// 两种布局同款)
 #pragma pack(push, 8)
 struct MatMulFmaTilingData {
     uint32_t usedCoreNum = 1;

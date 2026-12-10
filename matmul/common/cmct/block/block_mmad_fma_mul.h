@@ -19,17 +19,18 @@
  *        Process按(mr_, nsTile)查表分发到编译期模板(多n-tile尾tile按tailN裁剪NS, 尾块<64按整块发射);
  *        B/C的UB行距恒baseN(运行时值, *4B均为256B整数倍), 全掩码, 地址由指针偏移计算;
  *        VF计算体对全布局统一为NN形态(B恒行连续装载), 4布局每k步发射槽逐指令相同;
- *        bias经C乒乓预初始化承载: operator()将CPing填充为bias行广播(无bias清零)、CPong清零
- *        (统一移入k循环j==0: 单k组(小k)免Add免Out时上一tile CopyOut直读CPing, 预填充须等其读完再写,
- *        否则V/MTE3跨管竞态污染上一tile输出), FmaMulKernel全部k组统一"从UB装载C"路径, VF体内零运行时分支
- *        (VF硬约束, 实测分支使编译器对整个计算体保守化, 破坏MTE2/V流水, 性能显著劣化);
- *        transB免Out: CPing兼任全局累加器、CPong为工作块, flush原地累加进CPing后CopyOut直读,
- *        单staging+免B乒乓+免Out使transB宽路径UB预算218KB(248KB内), 转置/非转置同享宽路径性能;
- *        分块累加(高精度, 等价multi_mul的reduceSum后再累加): 多k组按tiling下发的链长singleCoreK周期
- *        flush(flushGroups_个k组, 两条C缓冲链各累计singleCoreK个k元素)——块结果加到全局累加器
- *        (非transB为Out/transB为CPing)后清零重累, 链内乘积只与从小长大的部分和相加, 仅块和碰全局
- *        累加器, 消除K个乘积逐个累到不断长大的结果上的大数吃小数; 链长host按sqrt(K)选优
- *        (误差界(K/L+L)eps在L=sqrt(K)最小), flush点/加法顺序tiling期固定, 结果可复现;
+ *        分块累加(两种布局共用同一套结构, 累加代码与布局无关, 仅CopyIn与B侧UB缓冲不同):
+ *        C侧固定6个缓冲——工作链CPing/CPong(k组粒度乒乓, 各链从0起累计singleCoreK个k元素)、全局累加器Out、
+ *        折叠树A0/A1/A2; 周期(2*singleCoreK/baseK个k组)末两链合并为周期块和进A树, A0/A1/A2按二进制进位折叠
+ *        (A0容2周期/A1容2个A0/A2容2个A1), Out每8周期仅累加一次; tile收尾整体折叠一次性碰Out;
+ *        Out与A树每tile首k组清零保证0初值(读改写累加语义), 链内乘积只与从小长大的部分和相加,
+ *        消除K个乘积逐个累到不断长大的结果上的大数吃小数; 链长host取baseK(单k组一条链, 链越短越准),
+ *        flush点/加法顺序tiling期固定, 结果可复现;
+ *        bias经预初始化承载: 单k组tile的CPing预填充为bias行广播(FmaMulKernel首组装载即bias初值, 结果直读CPing);
+ *        多k组tile的bias随CPing(首周期工作链)进入A树, 仅块和碰全局累加器; 无bias清零
+ *        (统一在k循环j==0预填充: 单k组路径上一tile CopyOut直读CPing、多k组路径首写Out前, 均先等其读完,
+ *        否则V/MTE3跨管竞态污染上一tile输出; FmaMulKernel全部k组统一"从UB装载C"路径, VF体内零运行时分支
+ *        (VF硬约束, 实测分支使编译器对整个计算体保守化, 破坏MTE2/V流水, 性能显著劣化));
  *        地址计算AddrReg硬件化: B/A装载走(base, AddrReg)双段寻址, VAG装入步长后由VLOOP硬件
  *        每迭代自动增量游标, k循环体内全VF指令、零scalar地址算术
  */
@@ -72,9 +73,8 @@ public:
     // 计算体模板参数(tilingdata下发): MR/NS为host选型产出, kernel按其分发到编译期模板实例
     uint64_t mr_{4};
     uint64_t ns_{1};
-    // 分块累加flush周期(k组数, Init由singleCoreK按布局折算): 相邻两次flush间——transB工作块CPong
-    // 单缓冲链P组(P = singleCoreK/baseK), 非transB乒乓CPing/CPong各链P/2组(P = 2*singleCoreK/baseK,
-    // singleCoreK为baseK倍数时P恒为偶数, 乒乓链对称); 两条链长均为singleCoreK个k元素
+    // 分块累加flush周期(k组数, Init由singleCoreK折算为2*singleCoreK/baseK): 相邻两次flush间工作链CPing/CPong
+    // 按k组奇偶乒乓, 各链累计singleCoreK个k元素后合并为周期块和进A树
     uint64_t flushGroups_{0};
     // transB专用: BT转置tile与gather索引表的UB偏移(Init时按tiling尺寸计算)
     uint64_t ubOffsetBT_{0};
@@ -119,12 +119,13 @@ public:
         hasBias_ = hasBias;
         mr_ = mr;
         ns_ = ns;
-        // singleCoreK为单C缓冲一个flush周期内累计的k元素数(host按sqrt(K)选优, 向上对齐baseK倍数);
+        // singleCoreK为单条工作链累计的k元素数(host取baseK的倍数, 精度优先恒为baseK);
         // 防御性钳到[baseK, k_](k_ < baseK的loopK==1单k组路径不经flush, 仅保证折算不越界)
         if (singleCoreK < baseK_) {
             singleCoreK = baseK_;
         }
-        flushGroups_ = TRANS_B ? singleCoreK / baseK_ : singleCoreK * 2U / baseK_;
+        // flush周期(k组数): 乒乓双链各链singleCoreK/baseK组, 周期为其2倍
+        flushGroups_ = singleCoreK * 2U / baseK_;
         if (flushGroups_ == 0U) {
             flushGroups_ = 1U;
         }
@@ -134,8 +135,7 @@ public:
             InitTranspose();
             ubOffsetBias_ = ubOffsetIdx_ + baseN_;
         } else {
-            const uint64_t bTileElems = baseK_ * baseN_;
-            ubOffsetBias_ = baseM_ * baseK_ * 2 + bTileElems * 2 + baseM_ * baseN_ * 3;
+            ubOffsetBias_ = baseM_ * baseK_ * 2 + baseK_ * baseN_ * 2 + baseM_ * baseN_ * FMA_C_BUFS;
         }
     }
 
@@ -148,8 +148,8 @@ public:
     __aicore__ inline void InitTranspose()
     {
         const uint64_t bTileElems = baseN_ * FMA_BSTRIDE;
-        // transB布局(单staging免Out): APing + staging + CPing + APong + CPong + BT + idx (+ bias由Init定位)
-        ubOffsetBT_ = baseM_ * baseK_ * 2 + bTileElems + baseM_ * baseN_ * 2;
+        // transB布局: APing + staging + CPing + APong + CPong + Out + A0/A1/A2 + BT + idx (+ bias由Init定位)
+        ubOffsetBT_ = baseM_ * baseK_ * 2 + bTileElems + baseM_ * baseN_ * FMA_C_BUFS;
         ubOffsetIdx_ = ubOffsetBT_ + baseK_ * baseN_;
         // idx[lane j] = j * FMA_BSTRIDE(元素粒度, DataCopyGather per-lane索引单位为元素);
         // 表项数=baseN_(128窄2块/256宽4块, 每块64 lane)
@@ -473,41 +473,80 @@ public:
         }
     }
 
+    // A树折叠(调用前已完成A0+=周期块和; A0/A1/A2为每tile首k组清零的0初值): 按二进制进位折叠——
+    // 奇数周期A1+=A0后清A0(A0容2周期), 周期序号%4==3时A2+=A1后清A1(A1容2个A0), %8==7时由调用方完成
+    // 全局累加器Out+=A2并清A2(A2容2个A1): Out每8周期仅碰1次, 树内加法均在块和/局部和数量级
+    __aicore__ inline void FoldTree(uint64_t periodIdx, uint64_t ubOffsetA0, uint64_t ubOffsetA1, uint64_t ubOffsetA2)
+    {
+        const int32_t cElems = static_cast<int32_t>(baseM_ * baseN_);
+        if ((periodIdx & 1U) == 1U) {
+            AscendC::Add(ubLocal_[ubOffsetA1], ubLocal_[ubOffsetA1], ubLocal_[ubOffsetA0], cElems);
+            AscendC::Duplicate<float>(ubLocal_[ubOffsetA0], 0, cElems);
+        }
+        if ((periodIdx & 3U) == 3U) {
+            AscendC::Add(ubLocal_[ubOffsetA2], ubLocal_[ubOffsetA2], ubLocal_[ubOffsetA1], cElems);
+            AscendC::Duplicate<float>(ubLocal_[ubOffsetA1], 0, cElems);
+        }
+    }
+
+    // bias行广播填充CPing(C寄存器初值=bias), 无bias清零: bias行分NBC块(NBC=baseN/64, 行宽=NBC*64)装载到
+    // 寄存器后逐行写回, 行递增走AddrReg硬件游标(步长baseN运行时), 循环体零scalar地址计算;
+    // 在operator()的j==0预填充调用(V管线), 与首组CopyInA/B(MTE2)并行, 墙钟时间被完全隐藏;
+    // V管程序序保证填充先于FmaMulKernel首组从CPing装载, 无需跨管同步; VF硬约束: 单层uint16_t循环
+    __aicore__ inline void PrefillCping(uint64_t ubOffsetCPing)
+    {
+        if (hasBias_) {
+            __ubuf__ float* cpingPtr = (__ubuf__ float*)ubLocal_[ubOffsetCPing].GetPhyAddr();
+            __ubuf__ float* biasPtr = (__ubuf__ float*)ubLocal_[ubOffsetBias_].GetPhyAddr();
+            switch (baseN_ / FMA_SUB_N) {
+                case 1:
+                    AscendC::VF_CALL<BiasFillVfT<1>>(cpingPtr, biasPtr, baseM_, static_cast<uint32_t>(baseN_));
+                    break;
+                case 2:
+                    AscendC::VF_CALL<BiasFillVfT<2>>(cpingPtr, biasPtr, baseM_, static_cast<uint32_t>(baseN_));
+                    break;
+                case 3:
+                    AscendC::VF_CALL<BiasFillVfT<3>>(cpingPtr, biasPtr, baseM_, static_cast<uint32_t>(baseN_));
+                    break;
+                default:
+                    AscendC::VF_CALL<BiasFillVfT<4>>(cpingPtr, biasPtr, baseM_, static_cast<uint32_t>(baseN_));
+                    break;
+            }
+        } else {
+            AscendC::Duplicate<float>(ubLocal_[ubOffsetCPing], 0, static_cast<int32_t>(baseM_ * baseN_));
+        }
+    }
+
     __aicore__ inline void operator()(const AscendC::GlobalTensor<float>& cGlobal,
                                       const AscendC::GlobalTensor<float>& aGlobal,
                                       const AscendC::GlobalTensor<float>& bGlobal,
                                       const AscendC::GlobalTensor<float>& biasGlobal)
     {
-        // transB: B乒乓为单staging缓冲([N, BSTRIDE行距], pass即时释放复用), 无BPong无Out,
-        //         分块累加: CPing兼任全局累加器, CPong为工作块, 周期flush(CPing += CPong),
-        //         CopyOut直读CPing, BT/idx/bias由Init偏移公式定位;
-        // 非transB: A/B乒乓 + C乒乓块 + Out(全局累加器), 末尾bias行(偏移公式与Init一致):
-        //   NN窄: 2x16KB(A) + 2x32KB(B) + 2x32KB(C) + 32KB(Out) + 0.5KB(bias) = 192.5KB;
-        //   NN宽: 2x8KB(A) + 2x64KB(B) + 2x32KB(C) + 32KB(Out) + 1KB(bias) = 241KB;
-        //   NT/TT窄: 2x16KB(A) + 36KB(staging) + 2x32KB(C) + 32KB(BT) + 2KB = 165KB;
-        //   NT/TT宽: 2x8KB(A) + 72KB(staging) + 2x32KB(C) + 64KB(BT) + 2KB = 218KB(248KB内)
+        // UB布局(两种布局C侧完全相同, 仅B侧缓冲不同; 偏移公式与Init的bias/BT定位一致):
+        //   非transB: APing + BPing + CPing + APong + BPong + CPong + Out + A0 + A1 + A2 + bias行
+        //   transB:   APing + staging + CPing + APong + CPong + Out + A0 + A1 + A2 + BT + idx + bias行
+        //   (B乒乓tile为baseK*baseN; staging为[FMA_BSTRIDE行距]的[N,K]原生取向, 由Process转成BT[K,N];
+        //   baseM按6个C侧缓冲取UB预算上限, host保证总占用不超248KB)
+        // 全局累加器Out: 每8周期累加一次A2, tile收尾整体折叠后再累加一次, CopyOut直读Out(单k组直读CPing)
+        const uint64_t aTileElems = baseM_ * baseK_;
         const uint64_t bTileElems = TRANS_B ? baseN_ * FMA_BSTRIDE : baseK_ * baseN_;
+        const uint64_t cElems = baseM_ * baseN_;
+        const int32_t cElemsI = static_cast<int32_t>(cElems);
         uint64_t ubOffsetAPing = 0;
-        uint64_t ubOffsetBPing = baseM_ * baseK_ + ubOffsetAPing;
-        // for C accumulate ping
-        uint64_t ubOffsetCPing = bTileElems + ubOffsetBPing;
-        uint64_t ubOffsetAPong = baseM_ * baseN_ + ubOffsetCPing;
-        uint64_t ubOffsetBPong = baseM_ * baseK_ + ubOffsetAPong;
-        // for C accumulate pong: transB免BPong(单staging)
-        uint64_t ubOffsetCPong = TRANS_B ? (baseM_ * baseK_ + ubOffsetAPong) : (bTileElems + ubOffsetBPong);
-        [[maybe_unused]] uint64_t ubOffsetOut = baseM_ * baseN_ + ubOffsetCPong;
+        uint64_t ubOffsetBPing = aTileElems; // 非transB: B乒乓tile; transB: 单staging
+        uint64_t ubOffsetCPing = ubOffsetBPing + bTileElems;
+        uint64_t ubOffsetAPong = ubOffsetCPing + cElems;
+        [[maybe_unused]] uint64_t ubOffsetBPong = ubOffsetAPong + aTileElems; // 仅非transB使用
+        uint64_t ubOffsetCPong = ubOffsetAPong + aTileElems + (TRANS_B ? 0U : bTileElems);
+        uint64_t ubOffsetOut = ubOffsetCPong + cElems;
+        uint64_t ubOffsetA0 = ubOffsetOut + cElems;
+        uint64_t ubOffsetA1 = ubOffsetA0 + cElems;
+        uint64_t ubOffsetA2 = ubOffsetA1 + cElems;
         uint64_t ubOffsetA[] = {ubOffsetAPing, ubOffsetAPong};
         uint64_t ubOffsetB[] = {ubOffsetBPing, ubOffsetBPong};
         uint64_t ubOffsetC[] = {ubOffsetCPing, ubOffsetCPong};
 
-        // C乒乓预初始化(FmaMulKernel免运行时分支的代价与前提):
-        //   CPing: 有bias时装入bias行并广播填充全baseM行(首k组C寄存器初值=bias), 无bias清零;
-        //   CPong: 清零(次k组从CPong装载需0初值; 单k组免Add免Out直读CPing, CPong不读免清);
-        // 预填充统一移入k循环j==0(置于CopyIn之后)再发射: 单k组(小k)路径上一tile的CopyOut直读CPing,
-        // 入口预填充(V管写CPing)与该MTE3读同址跨管竞态, 会污染上一tile的搬出数据(小k精度问题根因),
-        // 须等其读完再写; 此处仅先行载入bias行(GM->UB搬运暂存, 无跨管读者), MTE2完成后标量流等待,
-        // 保证k循环内BiasFillVfT发射时bias行已就绪; 填充与首组CopyInA/B(MTE2)两管线并行,
-        // V管程序序保证填充先于FmaMulKernel首组从CPing装载
+        // bias行先行载入(GM->UB搬运暂存, 无跨管读者), MTE2完成后标量流等待, 保证k循环内BiasFillVfT发射时bias行已就绪
         if (hasBias_) {
             // 上一tile的BiasFillVfT(V)已把bias行装入寄存器后才能覆盖该UB行
             AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(0x3);
@@ -534,174 +573,73 @@ public:
                 CopyInB(bGlobal[j * baseK_ * n_], ubLocal_[ubOffsetB[j & 0x1]]);
             }
             AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(j & 0x1);
-            if constexpr (TRANS_B) {
-                if (j == 0U) {
-                    // 免Out: 上一tile CopyOut读CPing(单k组直读结果/多k组读全局累加器), 首个k组前等其读完;
-                    // 置于CopyIn之后使MTE2搬入与上一tile CopyOut(MTE3)并行, 残余暴露仅为两者时差
-                    AscendC::WaitFlag<AscendC::HardEvent::MTE3_V>(0x0);
-                    if (hasBias_) {
-                        __ubuf__ float* cpingPtr = (__ubuf__ float*)ubLocal_[ubOffsetCPing].GetPhyAddr();
-                        __ubuf__ float* biasPtr = (__ubuf__ float*)ubLocal_[ubOffsetBias_].GetPhyAddr();
-                        switch (baseN_ / FMA_SUB_N) {
-                            case 1:
-                                AscendC::VF_CALL<BiasFillVfT<1>>(cpingPtr, biasPtr, baseM_,
-                                                                 static_cast<uint32_t>(baseN_));
-                                break;
-                            case 2:
-                                AscendC::VF_CALL<BiasFillVfT<2>>(cpingPtr, biasPtr, baseM_,
-                                                                 static_cast<uint32_t>(baseN_));
-                                break;
-                            case 3:
-                                AscendC::VF_CALL<BiasFillVfT<3>>(cpingPtr, biasPtr, baseM_,
-                                                                 static_cast<uint32_t>(baseN_));
-                                break;
-                            default:
-                                AscendC::VF_CALL<BiasFillVfT<4>>(cpingPtr, biasPtr, baseM_,
-                                                                 static_cast<uint32_t>(baseN_));
-                                break;
-                        }
-                    } else {
-                        AscendC::Duplicate<float>(ubLocal_[ubOffsetCPing], 0, static_cast<int32_t>(baseM_ * baseN_));
-                    }
-                    // CPong清零: 多k组为工作块0初值(各k组Process均累加其上, 周期flush后清零重累),
-                    // 单k组免Out直读CPing, CPong不读无需清
-                    if (loopK_ > 1U) {
-                        AscendC::Duplicate<float>(ubLocal_[ubOffsetCPong], 0, static_cast<int32_t>(baseM_ * baseN_));
-                    }
-                    if (hasBias_) {
-                        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(0x3);
-                    }
+            if (j == 0U) {
+                // tile首组预初始化(FmaMulKernel免运行时分支的代价与前提), 置于CopyIn之后使MTE2搬入与上一tile
+                // CopyOut(MTE3)并行, 残余暴露仅为两者时差:
+                //   上一tile CopyOut读CPing(单k组直读结果)或Out(多k组全局累加器), 首写前等其读完(MTE3_V标志每tile
+                //   恰好消费一次, 与CopyOut后的Set配对1:1), 否则V/MTE3跨管竞态污染上一tile输出(小k精度问题根因);
+                //   CPing: 有bias时装入bias行并广播填充全baseM行(首组C寄存器初值=bias), 无bias清零;
+                //   多k组: Out/CPong/A0/A1/A2清零定义0初值(Out与A树为读改写累加, 上一tile收尾折叠后树内非零;
+                //   均无MTE3读者), 单k组免Add免Out直读CPing, 其余缓冲不读免清
+                AscendC::WaitFlag<AscendC::HardEvent::MTE3_V>(0x0);
+                PrefillCping(ubOffsetCPing);
+                if (loopK_ > 1U) {
+                    AscendC::Duplicate<float>(ubLocal_[ubOffsetOut], 0, cElemsI);
+                    AscendC::Duplicate<float>(ubLocal_[ubOffsetCPong], 0, cElemsI);
+                    AscendC::Duplicate<float>(ubLocal_[ubOffsetA0], 0, cElemsI);
+                    AscendC::Duplicate<float>(ubLocal_[ubOffsetA1], 0, cElemsI);
+                    AscendC::Duplicate<float>(ubLocal_[ubOffsetA2], 0, cElemsI);
                 }
-            } else {
-                // CPing/CPong预填充(与transB同款移入此处): 单k组免Add免Out路径CopyOut直读CPing,
-                // 先等上一tile的CopyOut(MTE3)读完CPing再预填充; 多k组CopyOut读Out, CPing/CPong
-                // 无MTE3读者免等待(Out的MTE3_V标志由k循环内首次flush的Wait配对消费)
-                if (j == 0U) {
-                    if (loopK_ == 1U) {
-                        // 置于CopyIn之后使MTE2搬入与上一tile CopyOut(MTE3)并行, 残余暴露仅为两者时差
-                        AscendC::WaitFlag<AscendC::HardEvent::MTE3_V>(0x0);
-                    }
-                    if (hasBias_) {
-                        __ubuf__ float* cpingPtr = (__ubuf__ float*)ubLocal_[ubOffsetCPing].GetPhyAddr();
-                        __ubuf__ float* biasPtr = (__ubuf__ float*)ubLocal_[ubOffsetBias_].GetPhyAddr();
-                        switch (baseN_ / FMA_SUB_N) {
-                            case 1:
-                                AscendC::VF_CALL<BiasFillVfT<1>>(cpingPtr, biasPtr, baseM_,
-                                                                 static_cast<uint32_t>(baseN_));
-                                break;
-                            case 2:
-                                AscendC::VF_CALL<BiasFillVfT<2>>(cpingPtr, biasPtr, baseM_,
-                                                                 static_cast<uint32_t>(baseN_));
-                                break;
-                            case 3:
-                                AscendC::VF_CALL<BiasFillVfT<3>>(cpingPtr, biasPtr, baseM_,
-                                                                 static_cast<uint32_t>(baseN_));
-                                break;
-                            default:
-                                AscendC::VF_CALL<BiasFillVfT<4>>(cpingPtr, biasPtr, baseM_,
-                                                                 static_cast<uint32_t>(baseN_));
-                                break;
-                        }
-                    } else {
-                        AscendC::Duplicate<float>(ubLocal_[ubOffsetCPing], 0, static_cast<int32_t>(baseM_ * baseN_));
-                    }
-                    // CPong清零: 多k组为次组块的0初值(周期flush后清零重累), 单k组免Out直读CPing,
-                    // CPong不读无需清
-                    if (loopK_ > 1U) {
-                        AscendC::Duplicate<float>(ubLocal_[ubOffsetCPong], 0, static_cast<int32_t>(baseM_ * baseN_));
-                    }
-                    if (hasBias_) {
-                        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(0x3);
-                    }
+                if (hasBias_) {
+                    // bias行填充已装入寄存器, 允许下一tile CopyInBias(MTE2)覆盖
+                    AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(0x3);
                 }
             }
             AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(j & 0x1);
-            // 微指令完成(tailM, currentK) * (currentK, tailN) -> (tailM, tailN), 累加到本组C缓冲;
-            // transB多k组: C目标恒为工作块CPong(CPing为全局累加器), 其余布局为C[j&1]乒乓块
-            Process(ubOffsetA[j & 0x1], TRANS_B ? ubOffsetBPing : ubOffsetB[j & 0x1],
-                    (TRANS_B && loopK_ > 1U) ? ubOffsetCPong : ubOffsetC[j & 0x1]);
+            // 微指令完成(tailM, currentK) * (currentK, tailN) -> (tailM, tailN), 累加到本组C缓冲:
+            // 工作链按k组奇偶乒乓(单k组即CPing); transB的B为staging(Process内先转置pass成BT再FMA)
+            Process(ubOffsetA[j & 0x1], TRANS_B ? ubOffsetBPing : ubOffsetB[j & 0x1], ubOffsetC[j & 0x1]);
             // A矩阵和B矩阵使用完毕，可以搬新的进来了
             AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(j & 0x1);
-            // 分块累加flush(多k组, 周期flushGroups_组=单C缓冲singleCoreK个k元素, host按sqrt(K)选优下发):
-            // 周期末块结果加到全局累加器后清零重累, 等价multi_mul的reduceSum后再累加——链内乘积只与
-            // 从小长大的部分和相加, 只有块和碰全局累加器, 消除"K个乘积逐个加到不断长大的结果上"的
-            // 大数吃小数; Add/Duplicate均为V管操作, V程序序保证先于本组Process写完/后于下组Process装载,
-            // 免新增事件标志; flush点与加法顺序tiling期固定, 结果可复现
+            // 分块累加flush(多k组, 周期flushGroups_组=两条工作链各singleCoreK个k元素): 周期末两链合并为周期块和
+            // (CPing+=CPong, 块和数量级舍入)后清零重累, 块和进A树折叠, Out每8周期仅累加一次——链内乘积只与
+            // 从小长大的部分和相加, 消除"K个乘积逐个加到不断长大的结果上"的大数吃小数; Add/Duplicate均为V管操作,
+            // V程序序保证先于本组Process写完/后于下组Process装载, 免新增事件标志; flush点与加法顺序tiling期固定,
+            // 结果可复现
             if (loopK_ > 1U && ((j + 1U) % flushGroups_) == 0U) {
-                if constexpr (TRANS_B) {
-                    // transB免Out(UB预算218KB): CPing兼任全局累加器(j==0装bias/0初值, MTE3保护由j==0
-                    // 的Wait完成), CPong为工作块, 原地累加dst==src0后工作块清零
-                    AscendC::Add(ubLocal_[ubOffsetCPing], ubLocal_[ubOffsetCPing], ubLocal_[ubOffsetCPong],
-                                 static_cast<int32_t>(baseM_ * baseN_));
-                    AscendC::Duplicate<float>(ubLocal_[ubOffsetCPong], 0, static_cast<int32_t>(baseM_ * baseN_));
-                } else {
-                    if (j + 1U == flushGroups_) {
-                        // 首次flush直接定义Out(=CPing+CPong)免清零; Out为上一tile CopyOut读对象,
-                        // Wait置于此处保持上一tile CopyOut与本tile首个flush周期内的搬入/计算两管线并行
-                        // (与上一tile CopyOut后的Set配对1:1, 替代原多k组末尾Add前的Wait)
-                        AscendC::WaitFlag<AscendC::HardEvent::MTE3_V>(0x0);
-                        AscendC::Add(ubLocal_[ubOffsetOut], ubLocal_[ubOffsetCPing], ubLocal_[ubOffsetCPong],
-                                     static_cast<int32_t>(baseM_ * baseN_));
-                    } else {
-                        AscendC::Add(ubLocal_[ubOffsetOut], ubLocal_[ubOffsetOut], ubLocal_[ubOffsetCPing],
-                                     static_cast<int32_t>(baseM_ * baseN_));
-                        AscendC::Add(ubLocal_[ubOffsetOut], ubLocal_[ubOffsetOut], ubLocal_[ubOffsetCPong],
-                                     static_cast<int32_t>(baseM_ * baseN_));
-                    }
-                    // 块清零: 下一周期从0重累(bias仅由j==0预填充进入一次)
-                    AscendC::Duplicate<float>(ubLocal_[ubOffsetCPing], 0, static_cast<int32_t>(baseM_ * baseN_));
-                    AscendC::Duplicate<float>(ubLocal_[ubOffsetCPong], 0, static_cast<int32_t>(baseM_ * baseN_));
+                AscendC::Add(ubLocal_[ubOffsetCPing], ubLocal_[ubOffsetCPing], ubLocal_[ubOffsetCPong], cElemsI);
+                AscendC::Add(ubLocal_[ubOffsetA0], ubLocal_[ubOffsetA0], ubLocal_[ubOffsetCPing], cElemsI);
+                AscendC::Duplicate<float>(ubLocal_[ubOffsetCPing], 0, cElemsI);
+                AscendC::Duplicate<float>(ubLocal_[ubOffsetCPong], 0, cElemsI);
+                const uint64_t periodIdx = (j + 1U) / flushGroups_ - 1U;
+                FoldTree(periodIdx, ubOffsetA0, ubOffsetA1, ubOffsetA2);
+                if ((periodIdx & 7U) == 7U) {
+                    AscendC::Add(ubLocal_[ubOffsetOut], ubLocal_[ubOffsetOut], ubLocal_[ubOffsetA2], cElemsI);
+                    AscendC::Duplicate<float>(ubLocal_[ubOffsetA2], 0, cElemsI);
                 }
             }
         }
-        if constexpr (TRANS_B) {
-            if (loopK_ == 1U) {
-                // 单k组: CPing即最终结果(含预填充的bias初值), 免Add直接CopyOut
-                AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(0x0);
-                AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(0x0);
-                CopyOut(cGlobal, ubLocal_[ubOffsetCPing]);
-                AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(0x0);
-            } else {
-                // 分块累加: 各周期flush已将CPong工作块逐块累入CPing(全局累加器, 含bias初值);
-                // 尾段(不足一个flush周期, 含K小于周期的整链情形)的CPong工作链补累后CopyOut直读CPing;
-                // CPing的MTE3保护已由k循环j==0的Wait(MTE3_V)完成(上一tile CopyOut读CPing), 免二次等待
-                if ((loopK_ % flushGroups_) != 0U) {
-                    AscendC::Add(ubLocal_[ubOffsetCPing], ubLocal_[ubOffsetCPing], ubLocal_[ubOffsetCPong],
-                                 static_cast<int32_t>(baseM_ * baseN_));
-                }
-                AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(0x0);
-                AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(0x0);
-                CopyOut(cGlobal, ubLocal_[ubOffsetCPing]);
-                AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(0x0);
-            }
+        if (loopK_ == 1U) {
+            // 单k组: CPing即最终结果(含预填充的bias初值), 免Add直接CopyOut
+            AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(0x0);
+            AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(0x0);
+            CopyOut(cGlobal, ubLocal_[ubOffsetCPing]);
+            AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(0x0);
         } else {
-            if (loopK_ == 1U) {
-                // 单k组: CPing即最终结果(含预填充的bias初值), 免Add与CPong
-                AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(0x0);
-                AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(0x0);
-                CopyOut(cGlobal, ubLocal_[ubOffsetCPing]);
-                AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(0x0);
-            } else {
-                // 分块累加: 各周期flush已将块和逐次累入Out; 尾段(不足一个flush周期)补累——flush后
-                // 两缓冲已清零, 尾段仅单缓冲有值时另一缓冲加0无害
-                if (loopK_ < flushGroups_) {
-                    // K不足单个flush周期(链长singleCoreK覆盖大半K): 无周期flush, 末尾一次性合并定义Out
-                    // (=CPing+CPong); Out首次写需等上一tile CopyOut(MTE3)读完(与周期flush的Wait互斥,
-                    // 每tile恰好消费一次MTE3_V标志)
-                    AscendC::WaitFlag<AscendC::HardEvent::MTE3_V>(0x0);
-                    AscendC::Add(ubLocal_[ubOffsetOut], ubLocal_[ubOffsetCPing], ubLocal_[ubOffsetCPong],
-                                 static_cast<int32_t>(baseM_ * baseN_));
-                } else if ((loopK_ % flushGroups_) != 0U) {
-                    AscendC::Add(ubLocal_[ubOffsetOut], ubLocal_[ubOffsetOut], ubLocal_[ubOffsetCPing],
-                                 static_cast<int32_t>(baseM_ * baseN_));
-                    AscendC::Add(ubLocal_[ubOffsetOut], ubLocal_[ubOffsetOut], ubLocal_[ubOffsetCPong],
-                                 static_cast<int32_t>(baseM_ * baseN_));
-                }
-                AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(0x0);
-                AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(0x0);
-                CopyOut(cGlobal, ubLocal_[ubOffsetOut]);
-                AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(0x0);
+            // 分块累加收尾: 各周期已折叠进A树(Out每8周期累加一次); 尾段(不足一个周期)与整周期同款——两链先合并
+            // (尾段仅单链有值时另一链为0, 加0无害)再进A树, 然后整体折叠A1+=A0/A2+=A1/Out+=A2一次性碰Out
+            // (树空时加0/0初值加法均精确)
+            if ((loopK_ % flushGroups_) != 0U) {
+                AscendC::Add(ubLocal_[ubOffsetCPing], ubLocal_[ubOffsetCPing], ubLocal_[ubOffsetCPong], cElemsI);
+                AscendC::Add(ubLocal_[ubOffsetA0], ubLocal_[ubOffsetA0], ubLocal_[ubOffsetCPing], cElemsI);
             }
+            AscendC::Add(ubLocal_[ubOffsetA1], ubLocal_[ubOffsetA1], ubLocal_[ubOffsetA0], cElemsI);
+            AscendC::Add(ubLocal_[ubOffsetA2], ubLocal_[ubOffsetA2], ubLocal_[ubOffsetA1], cElemsI);
+            AscendC::Add(ubLocal_[ubOffsetOut], ubLocal_[ubOffsetOut], ubLocal_[ubOffsetA2], cElemsI);
+            AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(0x0);
+            AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(0x0);
+            CopyOut(cGlobal, ubLocal_[ubOffsetOut]);
+            AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(0x0);
         }
     }
 
@@ -723,6 +661,8 @@ private:
     constexpr static uint32_t FMA_BSTRIDE = 72;
     // strided 2D DataCopyPad单批行数上限分块(staging按n方向分批搬入)
     constexpr static uint32_t FMA_COPY_ROWS = 32;
+    // C侧缓冲数(两种布局相同): 工作链CPing/CPong + 全局累加器Out + 折叠树A0/A1/A2, UB布局与bias/BT偏移依据
+    constexpr static uint64_t FMA_C_BUFS = 6;
     AscendC::LocalTensor<float> ubLocal_{AscendC::TPosition::VECIN, 0, AscendC::TOTAL_UB_SIZE};
 };
 } // namespace Block

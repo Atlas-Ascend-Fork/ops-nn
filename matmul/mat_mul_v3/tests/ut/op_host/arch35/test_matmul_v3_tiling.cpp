@@ -1652,7 +1652,7 @@ static TilingTestParam dav3510_cases_params[] = {
      0,
      10,
      16449UL,
-     "10 10 192 4096 72 192 64 4 3 0 1 64 ",
+     "10 10 192 4096 24 192 64 4 3 0 1 64 ",
      ge::DT_FLOAT,
      ge::DT_FLOAT},
     {"MatMulV3_dav3510_4buffer_bias",
@@ -2912,7 +2912,7 @@ static TilingTestParam dav9201_cases_params[] = {
      0,
      10,
      16449UL,
-     "10 10 192 4096 72 192 64 4 3 0 1 64 ",
+     "10 10 192 4096 24 192 64 4 3 0 1 64 ",
      ge::DT_FLOAT,
      ge::DT_FLOAT},
     {"MatMulV3_dav9201_4buffer_bias",
@@ -4112,7 +4112,7 @@ static TilingTestParam dav9202_cases_params[] = {
      0,
      10,
      16449UL,
-     "10 10 192 4096 72 192 64 4 3 0 1 64 ",
+     "10 10 192 4096 24 192 64 4 3 0 1 64 ",
      ge::DT_FLOAT,
      ge::DT_FLOAT},
     {"MatMulV3_dav9202_4buffer_bias",
@@ -7839,7 +7839,7 @@ TEST_F(MatMulV3FmaTilingDirectTest, IsCapable_TransposedTax_ReturnTrue)
     EXPECT_TRUE(tiling->IsCapablePublic());
 }
 
-// DoOpTiling：NN(m=128,n=256,k=4096) baseN档=256/MR=4/NS=4，UB满波baseM=32，
+// DoOpTiling：NN(m=128,n=256,k=4096) baseN档=256/MR=4/NS=4，UB满波baseM=16(deep 6缓冲)，
 // baseK=64，singleCoreK=64，无满波(mTileFull=0)，尾波128行均摊到16核(baseMTail=8)
 TEST_F(MatMulV3FmaTilingDirectTest, DoOpTiling_NnShape_TilingParams)
 {
@@ -7849,7 +7849,7 @@ TEST_F(MatMulV3FmaTilingDirectTest, DoOpTiling_NnShape_TilingParams)
     EXPECT_EQ(tiling->GetRunInfoBaseN(), 256UL);
     EXPECT_EQ(tiling->GetRunInfoMr(), 4UL);
     EXPECT_EQ(tiling->GetRunInfoNs(), 4UL);
-    EXPECT_EQ(tiling->GetRunInfoBaseM(), 32UL);
+    EXPECT_EQ(tiling->GetRunInfoBaseM(), 16UL);
     EXPECT_EQ(tiling->GetRunInfoBaseK(), 64UL);
     EXPECT_EQ(tiling->GetRunInfoSingleCoreK(), 64UL);
     EXPECT_EQ(tiling->GetRunInfoMTileFull(), 0UL);
@@ -7890,7 +7890,7 @@ TEST_F(MatMulV3FmaTilingDirectTest, GetTilingData_FillsFmaTilingData)
     EXPECT_EQ(fmaData->m, 128U);
     EXPECT_EQ(fmaData->n, 256U);
     EXPECT_EQ(fmaData->k, 4096U);
-    EXPECT_EQ(fmaData->baseM, 32U);
+    EXPECT_EQ(fmaData->baseM, 16U);
     EXPECT_EQ(fmaData->baseN, 256U);
     EXPECT_EQ(fmaData->baseK, 64U);
     EXPECT_EQ(fmaData->mr, 4U);
@@ -7898,6 +7898,64 @@ TEST_F(MatMulV3FmaTilingDirectTest, GetTilingData_FillsFmaTilingData)
     EXPECT_EQ(fmaData->mTileFull, 0U);
     EXPECT_EQ(fmaData->baseMTail, 8U);
     EXPECT_EQ(fmaData->singleCoreK, 64U);
+}
+
+// 分块累加baseM(精度优先, 不做tile数门控)：NN(m=4,n=256,k=4096) baseM按6个C侧缓冲取UB上限=16(slope=128+6*256)
+TEST_F(MatMulV3FmaTilingDirectTest, DoOpTiling_NnSmallM_BaseMForCBufs)
+{
+    SetShape(4UL, 256UL, 4096UL);
+    RebuildContext();
+    auto tiling = CreateTiling();
+    ASSERT_TRUE(tiling->IsCapablePublic());
+    ASSERT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling->GetRunInfoBaseM(), 16UL);
+    EXPECT_EQ(tiling->GetRunInfoBaseN(), 256UL);
+}
+
+// 分块累加baseM(精度优先, 不做tile数门控)：NN(m=128,n=256) baseM=16使tile数增多也不放大baseM
+TEST_F(MatMulV3FmaTilingDirectTest, DoOpTiling_NnLargeM_BaseMNotGated)
+{
+    auto tiling = CreateTiling();
+    ASSERT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling->GetRunInfoBaseM(), 16UL);
+}
+
+// 分块累加baseM(精度优先, 不做tile数门控)：NT(m=4,n=64,k=7168) 与非transB同款结构, baseM按6缓冲取UB上限=104
+// (mr=8档), 链长取最小baseK
+TEST_F(MatMulV3FmaTilingDirectTest, DoOpTiling_NtSmallM_BaseMForCBufs)
+{
+    args_.isBTrans = true;
+    SetShape(4UL, 64UL, 7168UL);
+    RebuildContext();
+    auto tiling = CreateTiling();
+    ASSERT_TRUE(tiling->IsCapablePublic());
+    ASSERT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling->GetRunInfoBaseM(), 104UL);
+    EXPECT_EQ(tiling->GetRunInfoBaseN(), 64UL);
+    EXPECT_EQ(tiling->GetRunInfoMr(), 8UL);
+    EXPECT_EQ(tiling->GetRunInfoSingleCoreK(), 64UL);
+}
+
+// 分块累加baseM(精度优先, 不做tile数门控)：NT(m=48,n=256) baseM=16(slope=128+6*256)
+TEST_F(MatMulV3FmaTilingDirectTest, DoOpTiling_NtMediumM_BaseMNotGated)
+{
+    args_.isBTrans = true;
+    SetShape(48UL, 256UL, 4096UL);
+    RebuildContext();
+    auto tiling = CreateTiling();
+    ASSERT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling->GetRunInfoBaseM(), 16UL);
+}
+
+// 分块累加baseM(精度优先, 不做tile数门控)：NT(m=128,n=256) baseM=16
+TEST_F(MatMulV3FmaTilingDirectTest, DoOpTiling_NtLargeM_BaseMNotGated)
+{
+    args_.isBTrans = true;
+    SetShape(128UL, 256UL, 4096UL);
+    RebuildContext();
+    auto tiling = CreateTiling();
+    ASSERT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling->GetRunInfoBaseM(), 16UL);
 }
 
 // =================================================================================================
