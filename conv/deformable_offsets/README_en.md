@@ -44,7 +44,7 @@ English | [简体中文](./README.md)
   Use bilinear interpolation to compute the values of the offset points:
 
   $$
-  (x_{0}, y_{0}) = (int(x), int(y)) \\
+  (x_{0}, y_{0}) = (\lfloor x \rfloor, \lfloor y \rfloor) \\
   (x_{1}, y_{1}) = (x_{0} + 1, y_{0} + 1)
   $$
 
