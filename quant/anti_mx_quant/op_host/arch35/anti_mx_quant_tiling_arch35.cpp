@@ -18,7 +18,6 @@
 #include "quant/anti_mx_quant/op_kernel/arch35/anti_mx_quant_struct.h"
 #include <cmath>
 #include <string>
-#include <vector>
 #include "op_common/op_host/util/platform_util.h"
 #include "platform/platform_info.h"
 #include "tiling/platform/platform_ascendc.h"
@@ -35,16 +34,6 @@ using namespace Ops::Base;
 using namespace AntiMxQuantOp;
 
 namespace optiling {
-namespace {
-ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
-{
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
-    return ge::GRAPH_FAILED;
-}
-} // namespace
 
 constexpr int64_t INDEX_ATTR_AXIS = 0;
 constexpr int64_t INDEX_ATTR_DST_DTYPE = 1;
@@ -228,13 +217,13 @@ static ge::graphStatus GetPlatInfo(const gert::TilingContext* context, AntiMxQua
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
 
     tilingParam.totalCoreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((tilingParam.totalCoreNum <= 0), ReportTilingFailure(context->GetNodeName(), "Failed to get core num."),
+    OP_CHECK_IF((tilingParam.totalCoreNum <= 0), OP_LOGE(context->GetNodeName(), "Failed to get core num."),
                 return ge::GRAPH_FAILED);
 
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     tilingParam.ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF((tilingParam.ubSize <= 0), ReportTilingFailure(context->GetNodeName(), "Failed to get ub size."),
+    OP_CHECK_IF((tilingParam.ubSize <= 0), OP_LOGE(context->GetNodeName(), "Failed to get ub size."),
                 return ge::GRAPH_FAILED);
 
     tilingParam.vfLen = Ops::Base::GetVRegSize(context);
