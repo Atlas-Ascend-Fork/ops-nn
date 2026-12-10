@@ -58,6 +58,9 @@ public:
         }
         epsilon_ = tilingData->epsilon;
         needDx_ = (outputMask_ & OUTPUT_MASK_DX) != OUTPUT_MASK_NONE;
+        // dgamma 依赖 x，dbias 只依赖 dy：未请求的输出连输入带计算一起跳过。
+        needDgamma_ = (outputMask_ & OUTPUT_MASK_DGAMMA) != OUTPUT_MASK_NONE;
+        needDbeta_ = (outputMask_ & OUTPUT_MASK_DBETA) != OUTPUT_MASK_NONE;
         blockIdx_ = GetBlockIdx();
         tilingData_ = tilingData;
         int64_t offset = blockIdx_ * tilingData_->blockFactor * tilingData_->aDim;
@@ -206,8 +209,8 @@ private:
         for (uint32_t idx = 0; idx < tilingData_->aLoopTimes; idx++) {
             int64_t aLength = (idx == tilingData_->aLoopTimes - 1) ? tilingData_->aFactorTail : tilingData_->aFactor;
             int64_t baseOffset = idx * tilingData_->aFactor;
-            LoadMeanRstdToUb(baseOffset, aLength);
-            DeQueMeanRstd(aLength);
+            LoadMeanRstdToUb(baseOffset, aLength, needDgamma_);
+            DeQueMeanRstd(aLength, needDgamma_);
 
             dbetaWsTensor_ = dbetaWsOutQue_.AllocTensor<float>();
             dgammaWsTensor_ = dbetaWsTensor_[aFactorAlign_];
@@ -217,7 +220,10 @@ private:
             int64_t mainOffset = baseOffset;
             LoadDyXToUb(mainOffset, currLoopFactor_, aLength, aFactorAlign_, tilingData_->aDim);
             LocalTensor<DY_TYPE> dyMainInput = dyInQue_.DeQue<DY_TYPE>();
-            LocalTensor<DY_TYPE> xMainInput = xInQue_.DeQue<DY_TYPE>();
+            LocalTensor<DY_TYPE> xMainInput;
+            if (needDgamma_) {
+                xMainInput = xInQue_.DeQue<DY_TYPE>();
+            }
             dyMainTensor_ = dyTmpQue_.Get<float>();
             xMainTensor_ = xTmpQue_.Get<float>();
             ProcessMainBlock(currLoopFactor_, aLength, dyMainInput, xMainInput);
@@ -225,13 +231,23 @@ private:
             int64_t foldOffset = baseOffset + currLoopFactor_ * tilingData_->aDim;
             LoadDyXToUb(foldOffset, binaryBlockTail_, aLength, aFactorAlign_, tilingData_->aDim);
             dyFoldTensor_ = dyInQue_.DeQue<DY_TYPE>();
-            xFoldTensor_ = xInQue_.DeQue<DY_TYPE>();
+            if (needDgamma_) {
+                xFoldTensor_ = xInQue_.DeQue<DY_TYPE>();
+            }
             ProcessFoldBlock(binaryBlockTail_, aLength);
             ProcessSummation(0, currLoopFactor_, aLength);
 
             int64_t cacheOffset = resultCacheId_ * aFactorAlign_;
-            DataCopy(dbetaWsTensor_, dbetaCacheTensor_[cacheOffset], aFactorAlign_);
-            DataCopy(dgammaWsTensor_, dgammaCacheTensor_[cacheOffset], aFactorAlign_);
+            if (needDbeta_) {
+                DataCopy(dbetaWsTensor_, dbetaCacheTensor_[cacheOffset], aFactorAlign_);
+            } else {
+                Duplicate(dbetaWsTensor_, float(0.0), aFactorAlign_);
+            }
+            if (needDgamma_) {
+                DataCopy(dgammaWsTensor_, dgammaCacheTensor_[cacheOffset], aFactorAlign_);
+            } else {
+                Duplicate(dgammaWsTensor_, float(0.0), aFactorAlign_);
+            }
             dbetaWsOutQue_.EnQue(dbetaWsTensor_);
             int64_t wsOffset = baseOffset + blockIdx_ * tilingData_->aDim;
             StoreDbetaDgammaToWs(wsOffset, aLength);
@@ -257,9 +273,11 @@ private:
             }
 
             dyInQue_.FreeTensor(dyMainInput);
-            xInQue_.FreeTensor(xMainInput);
+            if (needDgamma_) {
+                xInQue_.FreeTensor(xMainInput);
+                xInQue_.FreeTensor(xFoldTensor_);
+            }
             dyInQue_.FreeTensor(dyFoldTensor_);
-            xInQue_.FreeTensor(xFoldTensor_);
             meanInQue_.FreeTensor(meanTensor_);
         }
     }
@@ -308,8 +326,8 @@ private:
                                                       LocalTensor<DY_TYPE>& dyFoldInput,
                                                       LocalTensor<DY_TYPE>& xFoldInput)
     {
-        LoadMeanRstdToUb(baseOffset, aLength);
-        DeQueMeanRstd(aLength);
+        LoadMeanRstdToUb(baseOffset, aLength, needDgamma_);
+        DeQueMeanRstd(aLength, needDgamma_);
 
         dbetaWsTensor_ = dbetaWsOutQue_.AllocTensor<float>();
         dgammaWsTensor_ = dbetaWsTensor_[aFactorAlign_];
@@ -319,7 +337,9 @@ private:
         int64_t mainOffset = baseOffset;
         LoadDyXToUb(mainOffset, currLoopFactor_, aLength, aFactorAlign_, tilingData_->aDim);
         dyMainInput = dyInQue_.DeQue<DY_TYPE>();
-        xMainInput = xInQue_.DeQue<DY_TYPE>();
+        if (needDgamma_) {
+            xMainInput = xInQue_.DeQue<DY_TYPE>();
+        }
         dyMainTensor_ = dyTmpQue_.Get<float>();
         xMainTensor_ = xTmpQue_.Get<float>();
         ProcessMainBlock(currLoopFactor_, aLength, dyMainInput, xMainInput);
@@ -327,15 +347,25 @@ private:
         int64_t foldOffset = baseOffset + currLoopFactor_ * tilingData_->aDim;
         LoadDyXToUb(foldOffset, binaryBlockTail_, aLength, aFactorAlign_, tilingData_->aDim);
         dyFoldInput = dyInQue_.DeQue<DY_TYPE>();
-        xFoldInput = xInQue_.DeQue<DY_TYPE>();
         dyFoldTensor_ = dyFoldInput;
-        xFoldTensor_ = xFoldInput;
+        if (needDgamma_) {
+            xFoldInput = xInQue_.DeQue<DY_TYPE>();
+            xFoldTensor_ = xFoldInput;
+        }
         ProcessFoldBlock(binaryBlockTail_, aLength);
         ProcessSummation(0, currLoopFactor_, aLength);
 
         int64_t cacheOffset = resultCacheId_ * aFactorAlign_;
-        DataCopy(dbetaWsTensor_, dbetaCacheTensor_[cacheOffset], aFactorAlign_);
-        DataCopy(dgammaWsTensor_, dgammaCacheTensor_[cacheOffset], aFactorAlign_);
+        if (needDbeta_) {
+            DataCopy(dbetaWsTensor_, dbetaCacheTensor_[cacheOffset], aFactorAlign_);
+        } else {
+            Duplicate(dbetaWsTensor_, float(0.0), aFactorAlign_);
+        }
+        if (needDgamma_) {
+            DataCopy(dgammaWsTensor_, dgammaCacheTensor_[cacheOffset], aFactorAlign_);
+        } else {
+            Duplicate(dgammaWsTensor_, float(0.0), aFactorAlign_);
+        }
         dbetaWsOutQue_.EnQue(dbetaWsTensor_);
         int64_t wsOffset = baseOffset + blockIdx_ * tilingData_->aDim;
         StoreDbetaDgammaToWs(wsOffset, aLength);
@@ -364,9 +394,11 @@ private:
             meanInQue_.FreeTensor(meanTensor_);
         }
         dyInQue_.FreeTensor(dyMainInput);
-        xInQue_.FreeTensor(xMainInput);
         dyInQue_.FreeTensor(dyFoldInput);
-        xInQue_.FreeTensor(xFoldInput);
+        if (needDgamma_) {
+            xInQue_.FreeTensor(xMainInput);
+            xInQue_.FreeTensor(xFoldInput);
+        }
     }
 
     __aicore__ inline void Stage0InitBuffer()
@@ -398,17 +430,33 @@ private:
         dbetaCacheTensor_ = dbetaCacheBuffer_.Get<float>();
         dgammaCacheTensor_ = dgammaCacheBuffer_.Get<float>();
         int64_t baseOffset = idx * tilingData_->aFactor;
-        LoadMeanRstdToUb(baseOffset, aLength);
-        DeQueMeanRstd(aLength);
+        LoadMeanRstdToUb(baseOffset, aLength, needDgamma_);
+        DeQueMeanRstd(aLength, needDgamma_);
         ProcessOneAFactor(baseOffset, aLength);
         meanInQue_.FreeTensor(meanTensor_);
         int64_t cacheOffset = resultCacheId_ * aFactorAlign_;
         if constexpr (MODE == MODE_PACKED) {
-            PackedFinalize(dbetaWsTensor_, dbetaCacheTensor_[cacheOffset]);
-            PackedFinalize(dgammaWsTensor_, dgammaCacheTensor_[cacheOffset]);
+            if (needDbeta_) {
+                PackedFinalize(dbetaWsTensor_, dbetaCacheTensor_[cacheOffset]);
+            } else {
+                Duplicate(dbetaWsTensor_, float(0.0), aFactorAlign_);
+            }
+            if (needDgamma_) {
+                PackedFinalize(dgammaWsTensor_, dgammaCacheTensor_[cacheOffset]);
+            } else {
+                Duplicate(dgammaWsTensor_, float(0.0), aFactorAlign_);
+            }
         } else {
-            DataCopy(dbetaWsTensor_, dbetaCacheTensor_[cacheOffset], aFactorAlign_);
-            DataCopy(dgammaWsTensor_, dgammaCacheTensor_[cacheOffset], aFactorAlign_);
+            if (needDbeta_) {
+                DataCopy(dbetaWsTensor_, dbetaCacheTensor_[cacheOffset], aFactorAlign_);
+            } else {
+                Duplicate(dbetaWsTensor_, float(0.0), aFactorAlign_);
+            }
+            if (needDgamma_) {
+                DataCopy(dgammaWsTensor_, dgammaCacheTensor_[cacheOffset], aFactorAlign_);
+            } else {
+                Duplicate(dgammaWsTensor_, float(0.0), aFactorAlign_);
+            }
         }
         dbetaWsOutQue_.EnQue(dbetaWsTensor_);
         int64_t wsOffset = baseOffset + blockIdx_ * tilingData_->aDim;
@@ -423,31 +471,42 @@ private:
             // 只有main部分的场景
             LoadDyXToUb(mainOffset, currLoopFactor_, aLength, aFactorAlign_, tilingData_->aDim);
             LocalTensor<DY_TYPE> dyTensor = dyInQue_.DeQue<DY_TYPE>();
-            LocalTensor<DY_TYPE> xTensor = xInQue_.DeQue<DY_TYPE>();
+            LocalTensor<DY_TYPE> xTensor;
+            if (needDgamma_) {
+                xTensor = xInQue_.DeQue<DY_TYPE>();
+            }
             dyMainTensor_ = dyTmpQue_.Get<float>();
             xMainTensor_ = xTmpQue_.Get<float>();
             ProcessMainBlock(currLoopFactor_, aLength, dyTensor, xTensor);
             dyInQue_.FreeTensor(dyTensor);
-            xInQue_.FreeTensor(xTensor);
+            if (needDgamma_) {
+                xInQue_.FreeTensor(xTensor);
+            }
             if (loopIdx < foldCnt) {
                 int64_t foldOffset = baseOffset + (loopIdx + binaryFoldPoint_) * currLoopFactor_ * tilingData_->aDim;
                 int64_t rLength = (loopIdx == foldCnt - 1) ? binaryBlockTail_ : currLoopFactor_;
                 LoadDyXToUb(foldOffset, rLength, aLength, aFactorAlign_, tilingData_->aDim);
                 dyFoldTensor_ = dyInQue_.DeQue<DY_TYPE>();
-                xFoldTensor_ = xInQue_.DeQue<DY_TYPE>();
+                if (needDgamma_) {
+                    xFoldTensor_ = xInQue_.DeQue<DY_TYPE>();
+                }
                 ProcessFoldBlock(rLength, aLength);
                 dyInQue_.FreeTensor(dyFoldTensor_);
-                xInQue_.FreeTensor(xFoldTensor_);
+                if (needDgamma_) {
+                    xInQue_.FreeTensor(xFoldTensor_);
+                }
             }
             ProcessSummation(loopIdx, currLoopFactor_, aLength);
         }
     }
 
+    // xTensor 仅在 needDgamma_ 时有效；dbias 只需要 dy。
     __aicore__ inline void ProcessMainBlock(const int64_t rLength, const int64_t aLength,
                                             const LocalTensor<DY_TYPE> dyTensor, const LocalTensor<DY_TYPE> xTensor)
     {
         if constexpr (MODE == MODE_PACKED) {
-            PackedInputs<false>(rLength, dyTensor, xTensor);
+            // 未请求 dgamma 时 x 未加载，传 dy 占位（结果不会被使用）。
+            PackedInputs<false>(rLength, dyTensor, needDgamma_ ? xTensor : dyTensor);
             return;
         }
         uint16_t outerLoopTimes = CeilDiv(aLength, VL_FP32);
@@ -455,28 +514,48 @@ private:
         uint16_t outerLoopStride = VL_FP32;
         uint16_t innerLoopStride = aFactorAlign_;
 
-        __VEC_SCOPE__
-        {
-            __ubuf__ DY_TYPE* xAddr = (__ubuf__ DY_TYPE*)xTensor.GetPhyAddr();
-            __ubuf__ DY_TYPE* dyAddr = (__ubuf__ DY_TYPE*)dyTensor.GetPhyAddr();
-            __ubuf__ float* meanAddr = (__ubuf__ float*)meanTensor_.GetPhyAddr();
-            __ubuf__ float* xMainAddr = (__ubuf__ float*)xMainTensor_.GetPhyAddr();
-            __ubuf__ float* dyMainAddr = (__ubuf__ float*)dyMainTensor_.GetPhyAddr();
-            Reg::MaskReg pMask;
-            uint32_t count = aLength;
-            Reg::RegTensor<float> xMainReg, dyMainReg, meanReg;
-            for (uint16_t i = 0; i < outerLoopTimes; ++i) {
-                pMask = Reg::UpdateMask<float>(count);
-                LoadOneTensor<float>(meanAddr, meanReg, pMask, i * outerLoopStride);
-                for (uint16_t j = 0; j < innerLoopTimes; ++j) {
-                    int32_t offset = i * outerLoopStride + j * innerLoopStride;
-                    LoadOneTensor<DY_TYPE>(xAddr, xMainReg, pMask, offset);
-                    LoadOneTensor<DY_TYPE>(dyAddr, dyMainReg, pMask, offset);
-                    Reg::Sub<float, Reg::MaskMergeMode::ZEROING>(xMainReg, xMainReg, meanReg, pMask);
-                    Reg::Mul<float, Reg::MaskMergeMode::ZEROING>(xMainReg, xMainReg, dyMainReg, pMask);
-                    // dgamma 先归约后乘 rstd（段内不乘，归约终点统一乘一次）
-                    StoreOneTensor<float>(xMainAddr, xMainReg, pMask, offset);
-                    StoreOneTensor<float>(dyMainAddr, dyMainReg, pMask, offset);
+        // 分支放在循环外：needDgamma_ 为真时保持与训练版一致的指令顺序。
+        if (needDgamma_) {
+            __VEC_SCOPE__
+            {
+                __ubuf__ DY_TYPE* xAddr = (__ubuf__ DY_TYPE*)xTensor.GetPhyAddr();
+                __ubuf__ DY_TYPE* dyAddr = (__ubuf__ DY_TYPE*)dyTensor.GetPhyAddr();
+                __ubuf__ float* meanAddr = (__ubuf__ float*)meanTensor_.GetPhyAddr();
+                __ubuf__ float* xMainAddr = (__ubuf__ float*)xMainTensor_.GetPhyAddr();
+                __ubuf__ float* dyMainAddr = (__ubuf__ float*)dyMainTensor_.GetPhyAddr();
+                Reg::MaskReg pMask;
+                uint32_t count = aLength;
+                Reg::RegTensor<float> xMainReg, dyMainReg, meanReg;
+                for (uint16_t i = 0; i < outerLoopTimes; ++i) {
+                    pMask = Reg::UpdateMask<float>(count);
+                    LoadOneTensor<float>(meanAddr, meanReg, pMask, i * outerLoopStride);
+                    for (uint16_t j = 0; j < innerLoopTimes; ++j) {
+                        int32_t offset = i * outerLoopStride + j * innerLoopStride;
+                        LoadOneTensor<DY_TYPE>(xAddr, xMainReg, pMask, offset);
+                        LoadOneTensor<DY_TYPE>(dyAddr, dyMainReg, pMask, offset);
+                        Reg::Sub<float, Reg::MaskMergeMode::ZEROING>(xMainReg, xMainReg, meanReg, pMask);
+                        Reg::Mul<float, Reg::MaskMergeMode::ZEROING>(xMainReg, xMainReg, dyMainReg, pMask);
+                        // dgamma 先归约后乘 rstd（段内不乘，归约终点统一乘一次）
+                        StoreOneTensor<float>(xMainAddr, xMainReg, pMask, offset);
+                        StoreOneTensor<float>(dyMainAddr, dyMainReg, pMask, offset);
+                    }
+                }
+            }
+        } else {
+            __VEC_SCOPE__
+            {
+                __ubuf__ DY_TYPE* dyAddr = (__ubuf__ DY_TYPE*)dyTensor.GetPhyAddr();
+                __ubuf__ float* dyMainAddr = (__ubuf__ float*)dyMainTensor_.GetPhyAddr();
+                Reg::MaskReg pMask;
+                uint32_t count = aLength;
+                Reg::RegTensor<float> dyMainReg;
+                for (uint16_t i = 0; i < outerLoopTimes; ++i) {
+                    pMask = Reg::UpdateMask<float>(count);
+                    for (uint16_t j = 0; j < innerLoopTimes; ++j) {
+                        int32_t offset = i * outerLoopStride + j * innerLoopStride;
+                        LoadOneTensor<DY_TYPE>(dyAddr, dyMainReg, pMask, offset);
+                        StoreOneTensor<float>(dyMainAddr, dyMainReg, pMask, offset);
+                    }
                 }
             }
         }
@@ -485,7 +564,7 @@ private:
     __aicore__ inline void ProcessFoldBlock(int64_t rLength, int64_t aLength)
     {
         if constexpr (MODE == MODE_PACKED) {
-            PackedInputs<true>(rLength, dyFoldTensor_, xFoldTensor_);
+            PackedInputs<true>(rLength, dyFoldTensor_, needDgamma_ ? xFoldTensor_ : dyFoldTensor_);
             return;
         }
         uint16_t outerLoopTimes = CeilDiv(aLength, VL_FP32);
@@ -493,32 +572,54 @@ private:
         uint16_t outerLoopStride = VL_FP32;
         uint16_t innerLoopStride = aFactorAlign_;
 
-        __VEC_SCOPE__
-        {
-            __ubuf__ float* dyMainAddr = (__ubuf__ float*)dyMainTensor_.GetPhyAddr();
-            __ubuf__ float* xMainAddr = (__ubuf__ float*)xMainTensor_.GetPhyAddr();
-            __ubuf__ DY_TYPE* dyFoldAddr = (__ubuf__ DY_TYPE*)dyFoldTensor_.GetPhyAddr();
-            __ubuf__ DY_TYPE* xFoldAddr = (__ubuf__ DY_TYPE*)xFoldTensor_.GetPhyAddr();
-            __ubuf__ float* meanAddr = (__ubuf__ float*)meanTensor_.GetPhyAddr();
-            Reg::MaskReg pMask;
-            uint32_t count = aLength;
-            Reg::RegTensor<float> dyMainReg, dyFoldReg, xMainReg, xFoldReg, meanReg;
-            for (uint16_t i = 0; i < outerLoopTimes; ++i) {
-                pMask = Reg::UpdateMask<float>(count);
-                LoadOneTensor<float>(meanAddr, meanReg, pMask, i * outerLoopStride);
-                for (uint16_t j = 0; j < innerLoopTimes; ++j) {
-                    int32_t offset = i * outerLoopStride + j * innerLoopStride;
-                    LoadOneTensor<float>(dyMainAddr, dyMainReg, pMask, offset);
-                    LoadOneTensor<DY_TYPE>(dyFoldAddr, dyFoldReg, pMask, offset);
-                    Reg::Add<float, Reg::MaskMergeMode::ZEROING>(dyMainReg, dyMainReg, dyFoldReg, pMask);
-                    StoreOneTensor<float>(dyMainAddr, dyMainReg, pMask, offset);
-                    LoadOneTensor<float>(xMainAddr, xMainReg, pMask, offset);
-                    LoadOneTensor<DY_TYPE>(xFoldAddr, xFoldReg, pMask, offset);
-                    Reg::Sub<float, Reg::MaskMergeMode::ZEROING>(xFoldReg, xFoldReg, meanReg, pMask);
-                    Reg::Mul<float, Reg::MaskMergeMode::ZEROING>(xFoldReg, xFoldReg, dyFoldReg, pMask);
-                    // dgamma 先归约后乘 rstd（段内不乘，归约终点统一乘一次）
-                    Reg::Add<float, Reg::MaskMergeMode::ZEROING>(xMainReg, xMainReg, xFoldReg, pMask);
-                    StoreOneTensor<float>(xMainAddr, xMainReg, pMask, offset);
+        // 分支放在循环外：needDgamma_ 为真时保持与训练版一致的指令顺序。
+        if (needDgamma_) {
+            __VEC_SCOPE__
+            {
+                __ubuf__ float* dyMainAddr = (__ubuf__ float*)dyMainTensor_.GetPhyAddr();
+                __ubuf__ float* xMainAddr = (__ubuf__ float*)xMainTensor_.GetPhyAddr();
+                __ubuf__ DY_TYPE* dyFoldAddr = (__ubuf__ DY_TYPE*)dyFoldTensor_.GetPhyAddr();
+                __ubuf__ DY_TYPE* xFoldAddr = (__ubuf__ DY_TYPE*)xFoldTensor_.GetPhyAddr();
+                __ubuf__ float* meanAddr = (__ubuf__ float*)meanTensor_.GetPhyAddr();
+                Reg::MaskReg pMask;
+                uint32_t count = aLength;
+                Reg::RegTensor<float> dyMainReg, dyFoldReg, xMainReg, xFoldReg, meanReg;
+                for (uint16_t i = 0; i < outerLoopTimes; ++i) {
+                    pMask = Reg::UpdateMask<float>(count);
+                    LoadOneTensor<float>(meanAddr, meanReg, pMask, i * outerLoopStride);
+                    for (uint16_t j = 0; j < innerLoopTimes; ++j) {
+                        int32_t offset = i * outerLoopStride + j * innerLoopStride;
+                        LoadOneTensor<float>(dyMainAddr, dyMainReg, pMask, offset);
+                        LoadOneTensor<DY_TYPE>(dyFoldAddr, dyFoldReg, pMask, offset);
+                        Reg::Add<float, Reg::MaskMergeMode::ZEROING>(dyMainReg, dyMainReg, dyFoldReg, pMask);
+                        StoreOneTensor<float>(dyMainAddr, dyMainReg, pMask, offset);
+                        LoadOneTensor<float>(xMainAddr, xMainReg, pMask, offset);
+                        LoadOneTensor<DY_TYPE>(xFoldAddr, xFoldReg, pMask, offset);
+                        Reg::Sub<float, Reg::MaskMergeMode::ZEROING>(xFoldReg, xFoldReg, meanReg, pMask);
+                        Reg::Mul<float, Reg::MaskMergeMode::ZEROING>(xFoldReg, xFoldReg, dyFoldReg, pMask);
+                        // dgamma 先归约后乘 rstd（段内不乘，归约终点统一乘一次）
+                        Reg::Add<float, Reg::MaskMergeMode::ZEROING>(xMainReg, xMainReg, xFoldReg, pMask);
+                        StoreOneTensor<float>(xMainAddr, xMainReg, pMask, offset);
+                    }
+                }
+            }
+        } else {
+            __VEC_SCOPE__
+            {
+                __ubuf__ float* dyMainAddr = (__ubuf__ float*)dyMainTensor_.GetPhyAddr();
+                __ubuf__ DY_TYPE* dyFoldAddr = (__ubuf__ DY_TYPE*)dyFoldTensor_.GetPhyAddr();
+                Reg::MaskReg pMask;
+                uint32_t count = aLength;
+                Reg::RegTensor<float> dyMainReg, dyFoldReg;
+                for (uint16_t i = 0; i < outerLoopTimes; ++i) {
+                    pMask = Reg::UpdateMask<float>(count);
+                    for (uint16_t j = 0; j < innerLoopTimes; ++j) {
+                        int32_t offset = i * outerLoopStride + j * innerLoopStride;
+                        LoadOneTensor<float>(dyMainAddr, dyMainReg, pMask, offset);
+                        LoadOneTensor<DY_TYPE>(dyFoldAddr, dyFoldReg, pMask, offset);
+                        Reg::Add<float, Reg::MaskMergeMode::ZEROING>(dyMainReg, dyMainReg, dyFoldReg, pMask);
+                        StoreOneTensor<float>(dyMainAddr, dyMainReg, pMask, offset);
+                    }
                 }
             }
         }
@@ -532,11 +633,16 @@ private:
             aLength *= rowsPerGroup_;
         }
         uint32_t srcShape[2] = {rLength, static_cast<uint32_t>(aFactorAlign_)};
-        ReduceSum<float, Pattern::Reduce::RA, true>(dbetaWsTensor_, dyMainTensor_, srcShape, false);
-        ReduceSum<float, Pattern::Reduce::RA, true>(dgammaWsTensor_, xMainTensor_, srcShape, false);
-        // 当前的dbeta, dgamma保存到中，读取Cache中的Tensor， 更新到cacheTensor中
-        UpdateCache(dbetaCacheTensor_, dbetaWsTensor_, cacheId, aLength);
-        UpdateCache(dgammaCacheTensor_, dgammaWsTensor_, cacheId, aLength);
+        // 未请求的输出连归约一起跳过；dyMain/xMain 仍由上游建好（另一条归约需要）。
+        if (needDbeta_) {
+            ReduceSum<float, Pattern::Reduce::RA, true>(dbetaWsTensor_, dyMainTensor_, srcShape, false);
+            // 当前的dbeta, dgamma保存到中，读取Cache中的Tensor， 更新到cacheTensor中
+            UpdateCache(dbetaCacheTensor_, dbetaWsTensor_, cacheId, aLength);
+        }
+        if (needDgamma_) {
+            ReduceSum<float, Pattern::Reduce::RA, true>(dgammaWsTensor_, xMainTensor_, srcShape, false);
+            UpdateCache(dgammaCacheTensor_, dgammaWsTensor_, cacheId, aLength);
+        }
     }
 
     __aicore__ inline int64_t GetCacheID(const int64_t idx) { return ScalarGetCountOfValue<1>(idx ^ (idx + 1)) - 1; }
@@ -879,6 +985,10 @@ private:
         DataCopyPad(dyTensor, dyGm_[offset], params, padParam);
         dyInQue_.EnQue(dyTensor);
 
+        // 未请求 dgamma 时 x 完全不读。
+        if (!needDgamma_) {
+            return;
+        }
         LocalTensor<DY_TYPE> xTensor = xInQue_.template AllocTensor<DY_TYPE>();
         DataCopyPad(xTensor, xGm_[offset], params, padParam);
         xInQue_.EnQue(xTensor);
@@ -1022,11 +1132,15 @@ private:
     __aicore__ inline void PackedLoadInputs(int64_t offset, uint32_t rows)
     {
         LocalTensor<DY_TYPE> dy = dyInQue_.template AllocTensor<DY_TYPE>();
-        LocalTensor<DY_TYPE> x = xInQue_.template AllocTensor<DY_TYPE>();
         bool dense = PackedInputStride(tilingData_->aDim) == PackedLanes(tilingData_->aDim);
         PackedCopyInput(dy, dyGm_[offset], rows, tilingData_->aDim, rowsPerGroup_, dense);
-        PackedCopyInput(x, xGm_[offset], rows, tilingData_->aDim, rowsPerGroup_, dense);
         dyInQue_.EnQue(dy);
+        // 未请求 dgamma 时 x 完全不读。
+        if (!needDgamma_) {
+            return;
+        }
+        LocalTensor<DY_TYPE> x = xInQue_.template AllocTensor<DY_TYPE>();
+        PackedCopyInput(x, xGm_[offset], rows, tilingData_->aDim, rowsPerGroup_, dense);
         xInQue_.EnQue(x);
     }
 
@@ -1087,6 +1201,8 @@ private:
     int64_t aFactorAlign_{0};
     float epsilon_{0.0f};
     bool needDx_{false};
+    bool needDgamma_{false};
+    bool needDbeta_{false};
 };
 } // namespace BNGV3InferGradRASplitR
 

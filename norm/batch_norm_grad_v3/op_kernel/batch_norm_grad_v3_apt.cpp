@@ -29,6 +29,7 @@
 #include "arch35/batch_norm_grad_v3_infer_grad_rar_recompute_split_r0_regbase.h"
 #include "arch35/batch_norm_grad_v3_infer_grad_rar_split_r1_regbase.h"
 #include "arch35/batch_norm_grad_v3_infer_grad_rar_split_core_r1.h"
+#include "arch35/batch_norm_grad_v3_infer_grad_rar_split_core_r0.h"
 #include "arch35/batch_norm_grad_v3_infer_grad_ra_full_load_regbase.h"
 #include "arch35/batch_norm_grad_v3_infer_grad_ra_recompute_regbase.h"
 #include "arch35/batch_norm_grad_v3_infer_grad_ra_split_r_regbase.h"
@@ -41,6 +42,7 @@ using namespace BNGV3InferGradRARFullLoad;
 using namespace BNGV3InferGradRARRecomputeSplitR0;
 using namespace BNGV3InferGradRARSplitR1;
 using namespace BNGV3InferGradRARSplitCoreR1;
+using namespace BNGV3InferGradRARSplitCoreR0;
 using namespace BNGV3InferGradRAFullLoad;
 using namespace BNGV3InferGradRARecompute;
 namespace InferGradSplitR = BNGV3InferGradRASplitR;
@@ -61,6 +63,7 @@ namespace InferGradSplitR = BNGV3InferGradRASplitR;
 // template (training key 1000) uses 1000 * 1000 + 100000000 instead. Keep in sync with
 // batch_norm_grad_v3_tiling_infer_grad.h on the host side.
 #define BATCH_NORM_GRAD_V3_INFER_GRAD_RAR_SPLIT_CORE_R1_KEY 101000000UL
+#define BATCH_NORM_GRAD_V3_INFER_GRAD_RAR_SPLIT_CORE_R0_KEY 102000000UL
 #define BATCH_NORM_GRAD_V3_INFER_GRAD_RAR_FULL_LOAD_KEY 110000000UL
 #define BATCH_NORM_GRAD_V3_INFER_GRAD_RA_FULL_LOAD_KEY 120000000UL
 #define BATCH_NORM_GRAD_V3_INFER_GRAD_RA_FULL_LOAD_PACKED_KEY 121000000UL
@@ -174,6 +177,13 @@ extern "C" __global__ __aicore__ void batch_norm_grad_v3(GM_ADDR dy, GM_ADDR x, 
         GET_TILING_DATA_WITH_STRUCT(BatchNormGradV3InferGradRARSplitCoreR1TilingData, tiling_data_in, tiling);
         const BatchNormGradV3InferGradRARSplitCoreR1TilingData* __restrict tilingData = &tiling_data_in;
         BatchNormGradV3InferGradRARSplitCoreR1<DTYPE_DY, DTYPE_WEIGHT, DTYPE_RUNNING_MEAN, DTYPE_RUNNING_VAR> op(
+            &pipe, tilingData);
+        op.Init(dy, x, running_mean, running_var, weight, dx, dweight, dbias, usrWorkspace);
+        op.Process();
+    } else if (TILING_KEY_IS(BATCH_NORM_GRAD_V3_INFER_GRAD_RAR_SPLIT_CORE_R0_KEY)) {
+        GET_TILING_DATA_WITH_STRUCT(BatchNormGradV3InferGradRARSplitCoreR0TilingData, tiling_data_in, tiling);
+        const BatchNormGradV3InferGradRARSplitCoreR0TilingData* __restrict tilingData = &tiling_data_in;
+        BatchNormGradV3InferGradRARSplitCoreR0<DTYPE_DY, DTYPE_WEIGHT, DTYPE_RUNNING_MEAN, DTYPE_RUNNING_VAR> op(
             &pipe, tilingData);
         op.Init(dy, x, running_mean, running_var, weight, dx, dweight, dbias, usrWorkspace);
         op.Process();

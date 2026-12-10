@@ -32,11 +32,11 @@ static void ReportTilingStageError(const char* opName, const std::string& reason
 
 static constexpr uint64_t BATCH_NORM_GRAD_V3_RAR_SPLIT_CORE_R1_TILING_KEY = BNG_V3_INFER_GRAD_RAR_SPLIT_CORE_R1_KEY;
 static constexpr int64_t A_SPLIT_CORE_TEMPLATE_ENABLE_FACTOR = 4; // a > usedCore/4 走A分核
-static constexpr int64_t R1_SPLIT_CORE_TEMPLATE_ENABLE_FACTOR = 5;
 static constexpr int64_t DOUBLE_BUFFER = 2;
 static constexpr int64_t CONST_TWO = 2;
 static constexpr int32_t ULONG_BIT_LEN = 64;
 static constexpr int64_t CACHE_BUFFER_COUNT_MAX = 63; // 按int64最大值代入计算
+static constexpr int64_t CACHE_TENSOR_NUM = 2;        // dbeta、dgamma 各一份二分 cache
 static constexpr int64_t FLOAT32_BYTES = 4;
 static constexpr int64_t FLOAT16_BYTES = 2;
 static constexpr int64_t SMALL_SHAPES_STG0 = 4;
@@ -110,15 +110,24 @@ bool BatchNormGradV3InferGradRARSplitCoreR1::IsCapable()
         return false;
     }
 
-    // 剔除全载场景
-    // For positive integers, R * factor < UB iff R <= (UB - 1) / factor.
-    // Divide before multiplying so a large reduction cannot wrap into the full-load range.
-    if (ubSize > 0 && static_cast<uint64_t>(r1Dim) <=
-                          (ubSize - 1) / R1_SPLIT_CORE_TEMPLATE_ENABLE_FACTOR / static_cast<uint64_t>(r0Dim)) {
-        OP_LOGD(context_->GetNodeName(),
-                "RAR split core template not support shape: (%ld, %ld, %ld), r0Dim * r1Dim < %ld", r1Dim, aDim, r0Dim,
-                ubSize / R1_SPLIT_CORE_TEMPLATE_ENABLE_FACTOR);
-        return false;
+    // 剔除全载场景：只有 RAR 全载模板确实能把整个 R1*R0 归约块搬进 UB 时，才把 shape 让给全载。
+    // 判据与 BatchNormGradV3InferGradRARFullLoadTiling::IsCapable 共用同一份 UB 预算。
+    // 早先按“r1*r0 <= UB/5 个元素”判断，与全载实际需求（dy + fp32 的 x，再开双缓冲，fp32 约 16B/元素）
+    // 量纲不一致：全载装不下的中等长度归约会被这条判据挡在跨核模板之外，只能落到按 C 分核的 recompute，
+    // 例如 NCHW (10000,3,1,2) 全载需约 320KB > UB，跨核又被排除，最终只用 3 个核。
+    if (ubSize > 0) {
+        const int64_t dyDtypeSize = dyDtype == ge::DT_FLOAT ? FLOAT32_BYTES : FLOAT16_BYTES;
+        const int64_t weightDtypeSize = weightDtype == ge::DT_FLOAT ? FLOAT32_BYTES : FLOAT16_BYTES;
+        const BngV3InferGradRarFullLoadUbBudget budget = CalcBngV3InferGradRarFullLoadUbBudget(
+            r1Dim, r0Dim, dyDtypeSize, weightDtypeSize, blockSize, vlFp32);
+        if (BngV3InferGradRarFullLoadFitsUb(budget, ubSize)) {
+            OP_LOGD(context_->GetNodeName(),
+                    "RAR split core template not support shape: (%ld, %ld, %ld), RAR full load fits UB, "
+                    "onceUbNeed: %ld reserve: %ld binaryAdd: %ld ub: %ld",
+                    r1Dim, aDim, r0Dim, budget.onceProcUbNeed, budget.reservUbSizeForAlign, budget.binaryAddUbNeed,
+                    ubSize);
+            return false;
+        }
     }
 
     return true;
@@ -162,13 +171,13 @@ ge::graphStatus BatchNormGradV3InferGradRARSplitCoreR1::DoOpTilingStage0()
 
     // 计算公式: ubsize >= r0InnerStg0 * r1InnerInner * aInner * (sizeof(dy) * DOUBLE_BUFFER * BIG_SHAPES_STG0 +
     // binAddTmpFactor*sizeof(float)) + aInnerAligned * sizeof(float) * DOUBLE_BUFFER * SMALL_SHAPES_STG0 +
-    // cacheBufferCount）
+    // CACHE_TENSOR_NUM * cacheBufferCount）
 
     // dbeta二分预处理，fp32直接用拷贝输入，b16增加cast输出缓存
     int64_t reduceTmpBufNum = dyDtype == ge::DT_FLOAT ? REDUCE_TMP_BUF_NUM_FP32 : REDUCE_TMP_BUF_NUM_FP16;
     // 切r0
-    int64_t factorMax = (ubSize -
-                         aInnerAligned * FLOAT32_BYTES * (DOUBLE_BUFFER * SMALL_SHAPES_STG0 + cacheBufferCount)) /
+    int64_t factorMax = (ubSize - aInnerAligned * FLOAT32_BYTES *
+                                      (DOUBLE_BUFFER * SMALL_SHAPES_STG0 + CACHE_TENSOR_NUM * cacheBufferCount)) /
                         dyBaseLen_ / (DOUBLE_BUFFER * dyDtypeSize_ * BIG_SHAPES_STG0 + reduceTmpBufNum * FLOAT32_BYTES);
 
     OP_TILING_CHECK(factorMax <= 0,
@@ -204,10 +213,10 @@ ge::graphStatus BatchNormGradV3InferGradRARSplitCoreR1::DoOpTilingStage0()
 
     // 切a, 取（aInner + (blockFp32Nums_ -1)) == aAligned 简化计算
     int64_t aInnerMax = (ubSize - (blockFp32Nums_ - CONST_ONE) * FLOAT32_BYTES *
-                                      (DOUBLE_BUFFER * SMALL_SHAPES_STG0 + cacheBufferCount)) /
+                                      (DOUBLE_BUFFER * SMALL_SHAPES_STG0 + CACHE_TENSOR_NUM * cacheBufferCount)) /
                         (r0Inner * r1InnerInner *
                              (dyDtypeSize_ * DOUBLE_BUFFER * BIG_SHAPES_STG0 + reduceTmpBufNum * FLOAT32_BYTES) +
-                         (DOUBLE_BUFFER * SMALL_SHAPES_STG0 + cacheBufferCount + 2) * FLOAT32_BYTES);
+                         (DOUBLE_BUFFER * SMALL_SHAPES_STG0 + CACHE_TENSOR_NUM * cacheBufferCount + 2) * FLOAT32_BYTES);
 
     aInner = aInnerMax < aDim ? aInnerMax : aDim;
     aInnerAligned = Ops::Base::CeilAlign(aInner, blockFp32Nums_);

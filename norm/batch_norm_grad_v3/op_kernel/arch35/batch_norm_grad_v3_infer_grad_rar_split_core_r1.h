@@ -56,6 +56,9 @@ public:
         }
         epsilon_ = tilingData_->epsilon;
         needDx_ = (outputMask_ & OUTPUT_MASK_DX) != OUTPUT_MASK_NONE;
+        // dgamma 依赖 x，dbias 只依赖 dy：未请求的输出连输入带计算一起跳过。
+        needDgamma_ = (outputMask_ & OUTPUT_MASK_DGAMMA) != OUTPUT_MASK_NONE;
+        needDbeta_ = (outputMask_ & OUTPUT_MASK_DBETA) != OUTPUT_MASK_NONE;
         blkIdx_ = GetBlockIdx();
         isLastCore_ = blkIdx_ == (tilingData_->usedCoreNums - 1) ? true : false;
 
@@ -273,14 +276,23 @@ public:
                                             const uint32_t curR0Len, const uint32_t curR0AlignedLen,
                                             const int64_t dyOffset)
     {
-        CopyInDyAndX(curAInnerLen, curR1Len, curR0Len, curR0AlignedLen, dyOffset);
+        if (needDgamma_) {
+            CopyInDyAndX(curAInnerLen, curR1Len, curR0Len, curR0AlignedLen, dyOffset);
+        } else {
+            CopyInDy(curAInnerLen, curR1Len, curR0Len, curR0AlignedLen, dyOffset);
+        }
 
         LocalTensor<DY_DTYPE> dyTensor = dyInQue_.DeQue<DY_DTYPE>();
-        LocalTensor<DY_DTYPE> xTensor = xInQue_.DeQue<DY_DTYPE>();
-
-        CalcDyAndX(dyTensor, xTensor, reduceInTmpTensor_, meanLocal, rstdLocal, curR0AlignedLen, curAInnerLen,
-                   curR1Len);
-        xInQue_.FreeTensor(xTensor);
+        if (needDgamma_) {
+            LocalTensor<DY_DTYPE> xTensor = xInQue_.DeQue<DY_DTYPE>();
+            // 不需要 dgamma 时 xTensor 传 dyTensor 占位，CalcDyAndX 不会解引用它。
+            CalcDyAndX(dyTensor, xTensor, reduceInTmpTensor_, meanLocal, curR0AlignedLen, curAInnerLen, curR1Len);
+            xInQue_.FreeTensor(xTensor);
+        } else {
+            if constexpr (!IsSameType<DY_DTYPE, float>::value) {
+                CalcDyAndX(dyTensor, dyTensor, reduceInTmpTensor_, meanLocal, curR0AlignedLen, curAInnerLen, curR1Len);
+            }
+        }
         if constexpr (!IsSameType<DY_DTYPE, float>::value) {
             dyInQue_.FreeTensor(dyTensor);
         }
@@ -292,17 +304,23 @@ public:
         Duplicate(dbetaMainTmpTensor_, float(0.0), tilingData_->aInnerAlignedStg0);
         Duplicate(dgammaMainTmpTensor_, float(0.0), tilingData_->aInnerAlignedStg0);
 
+        if (needDbeta_) {
+            if constexpr (IsSameType<DY_DTYPE, float>::value) {
+                AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(dbetaMainTmpTensor_, dyTensor, srcShape,
+                                                                              false);
+            } else {
+                AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(
+                    dbetaMainTmpTensor_, reduceInTmpTensor_[reduceTmpBufOffset_], srcShape, false);
+            }
+        }
         if constexpr (IsSameType<DY_DTYPE, float>::value) {
-            AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(dbetaMainTmpTensor_, dyTensor, srcShape,
-                                                                          false);
             dyInQue_.FreeTensor(dyTensor);
-        } else {
-            AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(
-                dbetaMainTmpTensor_, reduceInTmpTensor_[reduceTmpBufOffset_], srcShape, false);
         }
 
-        AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(dgammaMainTmpTensor_, reduceInTmpTensor_[0],
-                                                                      srcShape, false);
+        if (needDgamma_) {
+            AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(dgammaMainTmpTensor_, reduceInTmpTensor_[0],
+                                                                          srcShape, false);
+        }
     }
 
     // fold cast fp32 加到main
@@ -311,15 +329,22 @@ public:
                                             const uint32_t curR0Len, const uint32_t curR0AlignedLen,
                                             const int64_t dyOffset)
     {
-        CopyInDyAndX(curAInnerLen, curR1Len, curR0Len, curR0AlignedLen, dyOffset);
+        if (needDgamma_) {
+            CopyInDyAndX(curAInnerLen, curR1Len, curR0Len, curR0AlignedLen, dyOffset);
+        } else {
+            CopyInDy(curAInnerLen, curR1Len, curR0Len, curR0AlignedLen, dyOffset);
+        }
 
         LocalTensor<DY_DTYPE> dyTensor = dyInQue_.DeQue<DY_DTYPE>();
-        LocalTensor<DY_DTYPE> xTensor = xInQue_.DeQue<DY_DTYPE>();
-
-        CalcDyAndX(dyTensor, xTensor, reduceInTmpTensor_, meanLocal, rstdLocal, curR0AlignedLen, curAInnerLen,
-                   curR1Len);
-
-        xInQue_.FreeTensor(xTensor);
+        if (needDgamma_) {
+            LocalTensor<DY_DTYPE> xTensor = xInQue_.DeQue<DY_DTYPE>();
+            CalcDyAndX(dyTensor, xTensor, reduceInTmpTensor_, meanLocal, curR0AlignedLen, curAInnerLen, curR1Len);
+            xInQue_.FreeTensor(xTensor);
+        } else {
+            if constexpr (!IsSameType<DY_DTYPE, float>::value) {
+                CalcDyAndX(dyTensor, dyTensor, reduceInTmpTensor_, meanLocal, curR0AlignedLen, curAInnerLen, curR1Len);
+            }
+        }
         if constexpr (!IsSameType<DY_DTYPE, float>::value) {
             dyInQue_.FreeTensor(dyTensor);
         }
@@ -334,17 +359,23 @@ public:
         Duplicate(dbetaFoldTmpTensor, float(0.0), tilingData_->aInnerAlignedStg0);
         Duplicate(dgammaFoldTmpTensor, float(0.0), tilingData_->aInnerAlignedStg0);
 
+        if (needDbeta_) {
+            if constexpr (IsSameType<DY_DTYPE, float>::value) {
+                AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(dbetaFoldTmpTensor, dyTensor, srcShape,
+                                                                              false);
+            } else {
+                AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(
+                    dbetaFoldTmpTensor, reduceInTmpTensor_[reduceTmpBufOffset_], srcShape, false);
+            }
+        }
         if constexpr (IsSameType<DY_DTYPE, float>::value) {
-            AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(dbetaFoldTmpTensor, dyTensor, srcShape,
-                                                                          false);
             dyInQue_.FreeTensor(dyTensor);
-        } else {
-            AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(
-                dbetaFoldTmpTensor, reduceInTmpTensor_[reduceTmpBufOffset_], srcShape, false);
         }
 
-        AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(dgammaFoldTmpTensor, reduceInTmpTensor_[0],
-                                                                      srcShape, false);
+        if (needDgamma_) {
+            AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, true>(dgammaFoldTmpTensor, reduceInTmpTensor_[0],
+                                                                          srcShape, false);
+        }
 
         Add(dbetaMainTmpTensor_, dbetaMainTmpTensor_, dbetaFoldTmpTensor, tilingData_->aInnerAlignedStg0);
         Add(dgammaMainTmpTensor_, dgammaMainTmpTensor_, dgammaFoldTmpTensor, tilingData_->aInnerAlignedStg0);
@@ -353,10 +384,10 @@ public:
         dgammaTmpOutQue_.FreeTensor(dgammaFoldTmpTensor);
     }
 
+    // withDgamma 为 false 时不读 x（xTensor 仅占位），只做 fp16/bf16 的 dy 转 fp32。
     __aicore__ inline void CalcDyAndX(LocalTensor<DY_DTYPE>& dyTensor, LocalTensor<DY_DTYPE>& xTensor,
                                       LocalTensor<float>& reduceTmpBufferTensor, __ubuf__ float* meanLocal,
-                                      __ubuf__ float* rstdLocal, uint32_t curR0AlignedLen, uint16_t curAInnerLen,
-                                      uint16_t curR1Len)
+                                      uint32_t curR0AlignedLen, uint16_t curAInnerLen, uint16_t curR1Len)
     {
         __ubuf__ DY_DTYPE* dyLocal = (__ubuf__ DY_DTYPE*)dyTensor.GetPhyAddr();
         __ubuf__ DY_DTYPE* xLocal = (__ubuf__ DY_DTYPE*)xTensor.GetPhyAddr();
@@ -366,29 +397,57 @@ public:
 
         uint16_t loopNum = ops::CeilDiv(curR0AlignedLen, VL_FP32);
 
-        __VEC_SCOPE__
-        {
-            MaskReg pregMask;
-            MaskReg pregMaskAll = AscendC::Reg::CreateMask<float, AscendC::Reg::MaskPattern::ALL>();
-            RegTensor<float> regMean, regDy, regX;
+        // 分支放在循环外：需要 dgamma 时保持与训练版一致的指令顺序，不引入逐元素分支。
+        if (needDgamma_) {
+            __VEC_SCOPE__
+            {
+                MaskReg pregMask;
+                MaskReg pregMaskAll = AscendC::Reg::CreateMask<float, AscendC::Reg::MaskPattern::ALL>();
+                RegTensor<float> regMean, regDy, regX;
 
-            for (uint16_t i = 0; i < curAInnerLen; i++) {
-                uint32_t sreg = curR0AlignedLen;
-                LoadsTensorForDtypeT<float>(meanLocal, regMean, pregMaskAll, i);
-                for (uint16_t j = 0; j < loopNum; j++) {
-                    pregMask = UpdateMask<float>(sreg);
-                    for (uint16_t k = 0; k < curR1Len; k++) {
-                        uint32_t offset = i * curR1Len * curR0AlignedLen + k * curR0AlignedLen + j * VL_FP32;
-                        LoadOneTensor<DY_DTYPE>(dyLocal, regDy, pregMask, offset);
-                        LoadOneTensor<DY_DTYPE>(xLocal, regX, pregMask, offset);
+                for (uint16_t i = 0; i < curAInnerLen; i++) {
+                    uint32_t sreg = curR0AlignedLen;
+                    LoadsTensorForDtypeT<float>(meanLocal, regMean, pregMaskAll, i);
+                    for (uint16_t j = 0; j < loopNum; j++) {
+                        pregMask = UpdateMask<float>(sreg);
+                        for (uint16_t k = 0; k < curR1Len; k++) {
+                            uint32_t offset = i * curR1Len * curR0AlignedLen + k * curR0AlignedLen + j * VL_FP32;
+                            LoadOneTensor<DY_DTYPE>(xLocal, regX, pregMask, offset);
+                            LoadOneTensor<DY_DTYPE>(dyLocal, regDy, pregMask, offset);
 
-                        Sub(regX, regX, regMean, pregMask);
-                        Mul(regX, regX, regDy, pregMask);
-                        // dgamma 先归约后乘 rstd（段内不乘，归约终点统一乘一次）
-                        StoreAlign((__ubuf__ float*)dgammaReduceTmpLocal + offset, regX, pregMask);
+                            Sub(regX, regX, regMean, pregMask);
+                            Mul(regX, regX, regDy, pregMask);
+                            // dgamma 先归约后乘 rstd（段内不乘，归约终点统一乘一次）
+                            StoreAlign((__ubuf__ float*)dgammaReduceTmpLocal + offset, regX, pregMask);
 
-                        if constexpr (!IsSameType<DY_DTYPE, float>::value) {
-                            StoreAlign((__ubuf__ float*)dbetaReduceTmpLocal + offset, regDy, pregMask);
+                            if constexpr (!IsSameType<DY_DTYPE, float>::value) {
+                                if (needDbeta_) {
+                                    StoreAlign((__ubuf__ float*)dbetaReduceTmpLocal + offset, regDy, pregMask);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            __VEC_SCOPE__
+            {
+                MaskReg pregMask;
+                RegTensor<float> regDy;
+
+                for (uint16_t i = 0; i < curAInnerLen; i++) {
+                    uint32_t sreg = curR0AlignedLen;
+                    for (uint16_t j = 0; j < loopNum; j++) {
+                        pregMask = UpdateMask<float>(sreg);
+                        for (uint16_t k = 0; k < curR1Len; k++) {
+                            uint32_t offset = i * curR1Len * curR0AlignedLen + k * curR0AlignedLen + j * VL_FP32;
+                            LoadOneTensor<DY_DTYPE>(dyLocal, regDy, pregMask, offset);
+
+                            if constexpr (!IsSameType<DY_DTYPE, float>::value) {
+                                if (needDbeta_) {
+                                    StoreAlign((__ubuf__ float*)dbetaReduceTmpLocal + offset, regDy, pregMask);
+                                }
+                            }
                         }
                     }
                 }
@@ -867,6 +926,8 @@ private:
     int64_t reduceTmpBufOffset_{0};
     float epsilon_{0.0f};
     bool needDx_{false};
+    bool needDgamma_{false};
+    bool needDbeta_{false};
     bool isLastCore_{false};
 };
 } // namespace BNGV3InferGradRARSplitCoreR1

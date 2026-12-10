@@ -52,7 +52,6 @@ static constexpr int64_t INDEX_6 = 6;
 static constexpr int64_t FLOAT_BYTE_NUMBER = 4;
 static constexpr int64_t FLOAT16_BYTE_NUMBER = 2;
 static constexpr int64_t BNG_PER_CORE_PROCESS_MIN_UB_SIZE = 1024;
-static constexpr int64_t BNG_NEED_RESERVE_UB_PARAM_NUM = 5; // mean rstd gamma dbeta dgamma
 static constexpr uint64_t BNG_V3_TK_DEFAULT = 0;
 static constexpr int64_t RA_FULL_LOAD_UNROLLED_ROWS = 4;
 static constexpr int64_t RA_PACKED_MAX_CHANNELS = 32;
@@ -631,32 +630,16 @@ bool BatchNormGradV3InferGradRARFullLoadTiling::IsCapable()
     }
     int64_t dtypeSize = dyDtype == ge::DataType::DT_FLOAT ? FLOAT_BYTE_NUMBER : FLOAT16_BYTE_NUMBER;
     int64_t weightDtypeSize = weightDtype == ge::DataType::DT_FLOAT ? FLOAT_BYTE_NUMBER : FLOAT16_BYTE_NUMBER;
-    int64_t rAlignTo32B = Ops::Base::CeilDiv(static_cast<uint64_t>(r1Dim * r0Dim * dtypeSize), blockSize) * blockSize;
-    rAlign = rAlignTo32B / dtypeSize;
-    int64_t onceDyUseUbSize = rAlign * dtypeSize;
-    // x dbeta dgamma都按照fp32存储，否则dgamma和dx的精度会有损失
-    // 同时为了能原地做fp16->fp32，fp16的数据需要存储在buffer后半段
-    // 因此x的buffer需要对齐到2个block
-    int64_t onceXUseUbSize = Ops::Base::CeilDiv(rAlign * sizeof(float), 2 * blockSize) * 2 * blockSize;
-    int64_t onceMeanUseUbSize = FLOAT_BYTE_NUMBER;
-    int64_t onceRstdUseUbSize = FLOAT_BYTE_NUMBER;
-    int64_t onceGammaUseUbSize = weightDtypeSize;
-    int64_t onceDbetaUseUbSize = sizeof(float);
-    int64_t onceDgammaUseUbSize = sizeof(float);
-    onceProcUbNeed = onceDyUseUbSize + onceXUseUbSize + onceMeanUseUbSize + onceRstdUseUbSize + onceGammaUseUbSize +
-                     onceDbetaUseUbSize + onceDgammaUseUbSize;
-
-    reservUbSizeForAlign = BNG_NEED_RESERVE_UB_PARAM_NUM * blockSize;
-
-    binaryAddQuotient = (1L << (ULONG_BIT_LEN - 1 - __builtin_clzl(r1Dim * r0Dim)));
-    binaryAddQuotient = binaryAddQuotient == r1Dim * r0Dim ? binaryAddQuotient / TWO : binaryAddQuotient;
-    int64_t quotientVcaddNum = binaryAddQuotient / vlFp32;
-    binaryAddUbNeed = Ops::Base::CeilDiv(quotientVcaddNum * sizeof(float), blockSize) * blockSize;
-    // Kernel keeps one binary-add scratch region per pipeline buffer. Store the total here so both
-    // admission and formerUbDim deduct the same allocation as InitBuffer(binaryAddBuf_).
-    binaryAddUbNeed *= DOUBLE_BUFFER;
+    // 与 RAR 跨核切 R1 模板共用同一份 UB 预算，两边对"全载能否装下"的判断保持一致。
+    const BngV3InferGradRarFullLoadUbBudget budget = CalcBngV3InferGradRarFullLoadUbBudget(
+        r1Dim, r0Dim, dtypeSize, weightDtypeSize, blockSize, vlFp32);
+    rAlign = budget.rAlign;
+    onceProcUbNeed = budget.onceProcUbNeed;
+    reservUbSizeForAlign = budget.reservUbSizeForAlign;
+    binaryAddQuotient = budget.binaryAddQuotient;
+    binaryAddUbNeed = budget.binaryAddUbNeed;
     // 开DB占用UB乘以 2
-    if ((onceProcUbNeed + reservUbSizeForAlign) * DOUBLE_BUFFER + binaryAddUbNeed > static_cast<int64_t>(ubSize)) {
+    if (!BngV3InferGradRarFullLoadFitsUb(budget, ubSize)) {
         OP_LOGD(context_->GetNodeName(),
                 "shape: %ld_%ld_%ld onceUbNeed: %ld bigger than "
                 "ub: %ld reserve: %ld binaryAdd %ld core: %d, not all load template",

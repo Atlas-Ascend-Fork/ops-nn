@@ -3514,15 +3514,14 @@ struct InferGradDtypes {
     ge::DataType runningVar = ge::DT_FLOAT;
 };
 
-// Builds a BatchNormGradV3 node with the given dtypes (FP32 by default, UB 240 KiB, 64 AIV cores) and records
+// Builds a BatchNormGradV3 node with the given dtypes (FP32, UB 240 KiB and 64 AIV cores by default) and records
 // what the op tiling selected. `training` selects is_training; the mask and epsilon are passed as node attributes.
 static void RunInferGradTilingCase(int64_t n, int64_t c, int64_t spatial, ge::Format format,
                                    const std::vector<bool>& mask, bool training, float epsilon,
                                    InferGradTilingResult& result, const InferGradDtypes& dtypes = {},
-                                   ge::graphStatus expectedStatus = ge::GRAPH_SUCCESS)
+                                   ge::graphStatus expectedStatus = ge::GRAPH_SUCCESS,
+                                   uint32_t ubSize = TEST_UB_BYTES_240_KIB, uint32_t coreNum = TEST_AIV_CORE_NUM_64)
 {
-    constexpr uint32_t ubSize = TEST_UB_BYTES_240_KIB;
-    constexpr uint32_t coreNum = TEST_AIV_CORE_NUM_64;
     gert::StorageShape dy_shape = {{n, c, 1, spatial}, {n, c, 1, spatial}};
     gert::StorageShape x_shape = {{n, c, 1, spatial}, {n, c, 1, spatial}};
     if (format == ge::FORMAT_NHWC) {
@@ -3666,8 +3665,10 @@ TEST_F(BatchNormGradV3Tiling, inference_parameter_gradients_follow_training_rout
     const std::vector<std::tuple<int64_t, int64_t, int64_t, ge::Format, uint64_t, uint64_t>> cases = {
         {1, 4097, 4099, ge::FORMAT_NCHW, 10000000, optiling::BNG_V3_INFER_GRAD_RAR_ALL_LOAD_KEY},
         {64, 3, 4096, ge::FORMAT_NCHW, 1000, optiling::BNG_V3_INFER_GRAD_RAR_SPLIT_CORE_R1_KEY},
-        {40, 3, 4096, ge::FORMAT_NCHW, 31000000, optiling::BNG_V3_INFER_GRAD_RAR_RECOMPUTE_SPLIT_R1_KEY},
-        {1, 3, 1048589, ge::FORMAT_NCHW, 32000000, optiling::BNG_V3_INFER_GRAD_RAR_RECOMPUTE_SPLIT_R0_KEY},
+        // The RAR split-core-R0 template claims these two shapes: the A axis cannot fill the cores and R1 is
+        // too short for the split-core-R1 template, so the inference side no longer mirrors the training one.
+        {40, 3, 4096, ge::FORMAT_NCHW, 31000000, optiling::BNG_V3_INFER_GRAD_RAR_SPLIT_CORE_R0_KEY},
+        {1, 3, 1048589, ge::FORMAT_NCHW, 32000000, optiling::BNG_V3_INFER_GRAD_RAR_SPLIT_CORE_R0_KEY},
         {1, 3, 3, ge::FORMAT_NHWC, 20000000, optiling::BNG_V3_INFER_GRAD_RA_ALL_LOAD_KEY},
         {1, 3, 1024, ge::FORMAT_NHWC, 21000000, optiling::BNG_V3_INFER_GRAD_RA_ALL_LOAD_PACKED_KEY},
         {1, 4096, 512, ge::FORMAT_NHWC, 40000000, optiling::BNG_V3_INFER_GRAD_RA_RECOMPUTE_KEY},
@@ -3695,6 +3696,11 @@ TEST_F(BatchNormGradV3Tiling, inference_parameter_gradients_follow_training_rout
             EXPECT_EQ(training.tilingKey, std::get<4>(c)) << shape;
             EXPECT_EQ(infer.tilingKey, std::get<5>(c)) << shape;
             EXPECT_LE(infer.blockDim, TEST_AIV_CORE_NUM_64) << shape;
+            // The split-core-R0 template has no training counterpart, so its partition, workspace and
+            // tiling data are not the training ones followed by epsilon; only the routing is checked above.
+            if (infer.tilingKey == optiling::BNG_V3_INFER_GRAD_RAR_SPLIT_CORE_R0_KEY) {
+                continue;
+            }
             if (training.tilingKey != std::get<4>(c) || infer.tilingKey != std::get<5>(c)) {
                 continue;
             }
@@ -3707,6 +3713,74 @@ TEST_F(BatchNormGradV3Tiling, inference_parameter_gradients_follow_training_rout
             EXPECT_EQ(std::memcmp(infer.tilingData.data(), training.tilingData.data(), outputMaskOffset), 0) << shape;
             ExpectInferGradMaskAndEpsilon(infer, MaskBits(mask), INFER_GRAD_TEST_EPSILON);
         }
+    }
+}
+
+// The RAR split-core admission only yields when the RAR full-load template really keeps the whole R1*R0
+// reduction tile in UB. A shape the full-load template cannot take must not be pushed onto the C-split
+// recompute templates, which run on aDim cores only.
+TEST_F(BatchNormGradV3Tiling, inference_parameter_gradients_prefer_split_core_over_c_split_recompute)
+{
+    const std::vector<std::vector<bool>> parameterGradientMasks = {
+        {false, true, false}, {false, false, true}, {false, true, true},
+        {true, true, false},  {true, false, true},  {true, true, true},
+    };
+    for (const auto& mask : parameterGradientMasks) {
+        InferGradTilingResult infer;
+        // NCHW (10000, 3, 1, 2): R1*R0 = 20000 fp32 elements need about 320KB in the full-load template,
+        // which does not fit in UB, while the old "R1*R0 <= UB/5 elements" test kept it out of split-core.
+        RunInferGradTilingCase(10000, 3, 2, ge::FORMAT_NCHW, mask, false, INFER_GRAD_TEST_EPSILON, infer);
+        EXPECT_EQ(infer.tilingKey, optiling::BNG_V3_INFER_GRAD_RAR_SPLIT_CORE_R1_KEY);
+        EXPECT_GT(infer.blockDim, 3) << "split core must use more cores than the 3 channels";
+        ExpectInferGradMaskAndEpsilon(infer, MaskBits(mask), INFER_GRAD_TEST_EPSILON);
+    }
+}
+
+// Stage0 of both split-core templates allocates one binary-add cache for dbeta and one for dgamma. On Ascend 950PR
+// (248 KiB UB, 56 cores) the shapes below made that stage request 254016 bytes while the budget counted one cache.
+TEST_F(BatchNormGradV3Tiling, inference_split_core_stage0_ub_stays_within_ub)
+{
+    constexpr uint32_t ubSize = TEST_UB_BYTES_248_KIB;
+    constexpr uint32_t coreNum = TEST_AIV_CORE_NUM_56;
+    const std::vector<bool> mask = {false, true, false};
+    const auto tailField = [](const InferGradTilingResult& result, size_t slot) {
+        int64_t value = 0;
+        std::memcpy(&value, result.tilingData.data() + result.tilingData.size() - slot * sizeof(value), sizeof(value));
+        return value;
+    };
+    struct Case {
+        int64_t n;
+        int64_t spatial;
+        bool isFp32;
+        uint64_t tilingKey;
+    };
+    const std::vector<Case> cases = {
+        {17, 576 * 616, true, optiling::BNG_V3_INFER_GRAD_RAR_SPLIT_CORE_R0_KEY},
+        {17, 576 * 770, false, optiling::BNG_V3_INFER_GRAD_RAR_SPLIT_CORE_R0_KEY},
+        {1000, 6336, true, optiling::BNG_V3_INFER_GRAD_RAR_SPLIT_CORE_R1_KEY},
+        {1000, 7920, false, optiling::BNG_V3_INFER_GRAD_RAR_SPLIT_CORE_R1_KEY},
+    };
+    for (const auto& c : cases) {
+        InferGradDtypes dtypes;
+        if (!c.isFp32) {
+            dtypes.dy = ge::DT_FLOAT16;
+        }
+        InferGradTilingResult result;
+        RunInferGradTilingCase(c.n, 2, c.spatial, ge::FORMAT_NCHW, mask, false, INFER_GRAD_TEST_EPSILON, result, dtypes,
+                               ge::GRAPH_SUCCESS, ubSize, coreNum);
+        EXPECT_EQ(result.tilingKey, c.tilingKey) << "N=" << c.n << " spatial=" << c.spatial;
+        const bool isR0 = c.tilingKey == optiling::BNG_V3_INFER_GRAD_RAR_SPLIT_CORE_R0_KEY;
+        const int64_t r0Inner = tailField(result, isR0 ? 42 : 38);
+        const int64_t r1Inner = tailField(result, 34);
+        const int64_t aInner = tailField(result, isR0 ? 31 : 29);
+        const int64_t aInnerAligned = tailField(result, isR0 ? 30 : 28);
+        const int64_t cacheCount = tailField(result, 7);
+        const int64_t dyBytes = c.isFp32 ? sizeof(float) : sizeof(float) / 2;
+        const int64_t tmpNum = c.isFp32 ? 1 : 2;
+        const int64_t stage0Ub = r0Inner * r1Inner * aInner * (4 * dyBytes + tmpNum * sizeof(float)) +
+                                 aInnerAligned * sizeof(float) * (8 + 2 * cacheCount);
+        EXPECT_LE(stage0Ub, static_cast<int64_t>(ubSize))
+            << "N=" << c.n << " spatial=" << c.spatial << " stage0Ub=" << stage0Ub;
     }
 }
 

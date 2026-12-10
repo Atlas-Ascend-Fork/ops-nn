@@ -43,6 +43,9 @@ public:
         }
         epsilon_ = tilingData->epsilon;
         needDx_ = (outputMask_ & OUTPUT_MASK_DX) != OUTPUT_MASK_NONE;
+        // dgamma 依赖 x，dbias 只依赖 dy：未请求的输出连输入带计算一起跳过。
+        needDgamma_ = (outputMask_ & OUTPUT_MASK_DGAMMA) != OUTPUT_MASK_NONE;
+        needDbeta_ = (outputMask_ & OUTPUT_MASK_DBETA) != OUTPUT_MASK_NONE;
         const BatchNormGradV3BaseTilingData baseTilingData = tilingData->baseTilingData;
         r1Dim_ = baseTilingData.r1Dim;
         aDim_ = baseTilingData.aDim;
@@ -148,36 +151,48 @@ public:
     {
         CopyInDyTwo(offset1, offset2, tailLen);
         LocalTensor<DY_TYPE> dyLocal = dyInQue_.template DeQue<DY_TYPE>();
-        CalcDbetaTailPre(dyLocal, level1Idx, tailLen);
-        CopyInXTwo(offset1, offset2, tailLen);
-        LocalTensor<DY_TYPE> xLocal = xInQue_.template DeQue<DY_TYPE>();
-        CalcDgammaTailPre(xLocal, dyLocal, level1Idx, tailLen);
+        if (needDbeta_) {
+            CalcDbetaTailPre(dyLocal, level1Idx, tailLen);
+        }
+        if (needDgamma_) {
+            CopyInXTwo(offset1, offset2, tailLen);
+            LocalTensor<DY_TYPE> xLocal = xInQue_.template DeQue<DY_TYPE>();
+            CalcDgammaTailPre(xLocal, dyLocal, level1Idx, tailLen);
+            xInQue_.FreeTensor(xLocal);
+        }
         dyInQue_.FreeTensor(dyLocal);
-        xInQue_.FreeTensor(xLocal);
     }
 
     __aicore__ inline void ProcessHalfMain(int64_t offset1, uint32_t level1Idx)
     {
         CopyInDyOne(offset1, ubRDimTailFactor_);
         LocalTensor<DY_TYPE> dyLocal = dyInQue_.template DeQue<DY_TYPE>();
-        CalcDbetaPre(dyLocal, level1Idx, true);
-        CopyInXOne(offset1, ubRDimTailFactor_);
-        LocalTensor<DY_TYPE> xLocal = xInQue_.template DeQue<DY_TYPE>();
-        CalcDgammaPre(xLocal, dyLocal, level1Idx, true);
+        if (needDbeta_) {
+            CalcDbetaPre(dyLocal, level1Idx, true);
+        }
+        if (needDgamma_) {
+            CopyInXOne(offset1, ubRDimTailFactor_);
+            LocalTensor<DY_TYPE> xLocal = xInQue_.template DeQue<DY_TYPE>();
+            CalcDgammaPre(xLocal, dyLocal, level1Idx, true);
+            xInQue_.FreeTensor(xLocal);
+        }
         dyInQue_.FreeTensor(dyLocal);
-        xInQue_.FreeTensor(xLocal);
     }
 
     __aicore__ inline void ProcessMain(int64_t offset1, uint32_t level1Idx)
     {
         CopyInDyOne(offset1, ubRDimFactor_);
         LocalTensor<DY_TYPE> dyLocal = dyInQue_.template DeQue<DY_TYPE>();
-        CalcDbetaPre(dyLocal, level1Idx, false);
-        CopyInXOne(offset1, ubRDimFactor_);
-        LocalTensor<DY_TYPE> xLocal = xInQue_.template DeQue<DY_TYPE>();
-        CalcDgammaPre(xLocal, dyLocal, level1Idx, false);
+        if (needDbeta_) {
+            CalcDbetaPre(dyLocal, level1Idx, false);
+        }
+        if (needDgamma_) {
+            CopyInXOne(offset1, ubRDimFactor_);
+            LocalTensor<DY_TYPE> xLocal = xInQue_.template DeQue<DY_TYPE>();
+            CalcDgammaPre(xLocal, dyLocal, level1Idx, false);
+            xInQue_.FreeTensor(xLocal);
+        }
         dyInQue_.FreeTensor(dyLocal);
-        xInQue_.FreeTensor(xLocal);
     }
 
     __aicore__ inline void ProcessTailTail(int64_t offset1, int64_t offset2, uint32_t& totalLoop, uint32_t& level2Idx,
@@ -973,6 +988,8 @@ private:
     GlobalTensor<VAR_TYPE> runningVarGm_;
     float epsilon_{0.0f};
     bool needDx_{false};
+    bool needDgamma_{false};
+    bool needDbeta_{false};
 
     LocalTensor<float> mean_;
     LocalTensor<float> rstd_;

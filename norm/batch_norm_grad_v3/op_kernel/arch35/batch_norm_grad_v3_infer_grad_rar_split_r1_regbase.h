@@ -70,6 +70,9 @@ public:
         }
         epsilon_ = tilingData->epsilon;
         needDx_ = (outputMask_ & OUTPUT_MASK_DX) != OUTPUT_MASK_NONE;
+        // dgamma 依赖 x，dbias 只依赖 dy：未请求的输出连输入带计算一起跳过。
+        needDgamma_ = (outputMask_ & OUTPUT_MASK_DGAMMA) != OUTPUT_MASK_NONE;
+        needDbeta_ = (outputMask_ & OUTPUT_MASK_DBETA) != OUTPUT_MASK_NONE;
         const BatchNormGradV3BaseTilingData& baseTilingData = tilingData->baseTilingData;
         r1Dim_ = baseTilingData.r1Dim;
         aDim_ = baseTilingData.aDim;
@@ -293,16 +296,20 @@ public:
         dyInQue_.EnQue(dyLocal);
         dyLocal = dyInQue_.template DeQue<DY_TYPE>();
 
-        CalcDbeta(dyLocal, dBetaCacheLocal_, binaryAddTensor_, basicBlockIdx, r1Factor * r0Dim_, binaryAddParam_);
-        LocalTensor<DY_TYPE> xLocal = xInQue_.template AllocTensor<DY_TYPE>();
-        PrepareInX(xLocal, 0, offset, r1Factor);
-        xInQue_.EnQue(xLocal);
-        xLocal = xInQue_.template DeQue<DY_TYPE>();
-        CalcDgamma(dyLocal, xLocal, meanLocal_, rstdLocal_, dGammaCacheLocal_, binaryAddTensor_, basicBlockIdx,
-                   r1Factor * r0Dim_, binaryAddParam_);
+        if (needDbeta_) {
+            CalcDbeta(dyLocal, dBetaCacheLocal_, binaryAddTensor_, basicBlockIdx, r1Factor * r0Dim_, binaryAddParam_);
+        }
+        if (needDgamma_) {
+            LocalTensor<DY_TYPE> xLocal = xInQue_.template AllocTensor<DY_TYPE>();
+            PrepareInX(xLocal, 0, offset, r1Factor);
+            xInQue_.EnQue(xLocal);
+            xLocal = xInQue_.template DeQue<DY_TYPE>();
+            CalcDgamma(dyLocal, xLocal, meanLocal_, rstdLocal_, dGammaCacheLocal_, binaryAddTensor_, basicBlockIdx,
+                       r1Factor * r0Dim_, binaryAddParam_);
+            xInQue_.FreeTensor(xLocal);
+        }
 
         dyInQue_.FreeTensor(dyLocal);
-        xInQue_.FreeTensor(xLocal);
     }
 
     __aicore__ inline void ProcessFoldBlock(uint64_t ni, uint64_t basicBlockIdx, uint64_t r1Factor,
@@ -317,18 +324,22 @@ public:
         dyInQue_.EnQue(dyLocal);
         dyLocal = dyInQue_.template DeQue<DY_TYPE>();
 
-        CalcDbetaFold(dyLocal, dBetaCacheLocal_, binaryAddTensor_, basicBlockIdx, r1Factor * r0Dim_,
-                      r1TailFactor * r0Dim_, tailBinaryAddParam_);
-        LocalTensor<DY_TYPE> xLocal = xInQue_.template AllocTensor<DY_TYPE>();
-        PrepareInX(xLocal, 0, offset, r1Factor);
-        PrepareInX(xLocal, halfXBufOffset_, tailOffset, r1TailFactor);
-        xInQue_.EnQue(xLocal);
-        xLocal = xInQue_.template DeQue<DY_TYPE>();
-        CalcDgammaFold(dyLocal, xLocal, meanLocal_, rstdLocal_, dGammaCacheLocal_, binaryAddTensor_, basicBlockIdx,
-                       r1Factor * r0Dim_, r1TailFactor * r0Dim_, tailBinaryAddParam_);
+        if (needDbeta_) {
+            CalcDbetaFold(dyLocal, dBetaCacheLocal_, binaryAddTensor_, basicBlockIdx, r1Factor * r0Dim_,
+                          r1TailFactor * r0Dim_, tailBinaryAddParam_);
+        }
+        if (needDgamma_) {
+            LocalTensor<DY_TYPE> xLocal = xInQue_.template AllocTensor<DY_TYPE>();
+            PrepareInX(xLocal, 0, offset, r1Factor);
+            PrepareInX(xLocal, halfXBufOffset_, tailOffset, r1TailFactor);
+            xInQue_.EnQue(xLocal);
+            xLocal = xInQue_.template DeQue<DY_TYPE>();
+            CalcDgammaFold(dyLocal, xLocal, meanLocal_, rstdLocal_, dGammaCacheLocal_, binaryAddTensor_, basicBlockIdx,
+                           r1Factor * r0Dim_, r1TailFactor * r0Dim_, tailBinaryAddParam_);
+            xInQue_.FreeTensor(xLocal);
+        }
 
         dyInQue_.FreeTensor(dyLocal);
-        xInQue_.FreeTensor(xLocal);
 
         uint64_t foldOffset = ni * r0Dim_ + basicBlockIdx * nFactor_ * r0Dim_ * aDim_ + r1Factor * r0Dim_ * aDim_;
         dyLocal = dyInQue_.template AllocTensor<DY_TYPE>();
@@ -340,21 +351,24 @@ public:
         dyInQue_.EnQue(dyLocal);
         dyLocal = dyInQue_.template DeQue<DY_TYPE>();
 
-        CalcDbetaFold(dyLocal, dBetaFoldCacheLocal_, binaryAddTensor_, foldCacheIdx, r1Factor * r0Dim_,
-                      r1TailTailFactor * r0Dim_, tailBinaryAddParam_);
-
-        xLocal = xInQue_.template AllocTensor<DY_TYPE>();
-        PrepareInX(xLocal, 0, foldOffset, r1Factor);
-        if (r1TailTailFactor > 0) {
-            PrepareInX(xLocal, halfXBufOffset_, foldTailOffset, r1TailTailFactor);
+        if (needDbeta_) {
+            CalcDbetaFold(dyLocal, dBetaFoldCacheLocal_, binaryAddTensor_, foldCacheIdx, r1Factor * r0Dim_,
+                          r1TailTailFactor * r0Dim_, tailBinaryAddParam_);
         }
-        xInQue_.EnQue(xLocal);
-        xLocal = xInQue_.template DeQue<DY_TYPE>();
-        CalcDgammaFold(dyLocal, xLocal, meanLocal_, rstdLocal_, dGammaFoldCacheLocal_, binaryAddTensor_, foldCacheIdx,
-                       r1Factor * r0Dim_, r1TailTailFactor * r0Dim_, tailBinaryAddParam_);
+        if (needDgamma_) {
+            LocalTensor<DY_TYPE> xLocal = xInQue_.template AllocTensor<DY_TYPE>();
+            PrepareInX(xLocal, 0, foldOffset, r1Factor);
+            if (r1TailTailFactor > 0) {
+                PrepareInX(xLocal, halfXBufOffset_, foldTailOffset, r1TailTailFactor);
+            }
+            xInQue_.EnQue(xLocal);
+            xLocal = xInQue_.template DeQue<DY_TYPE>();
+            CalcDgammaFold(dyLocal, xLocal, meanLocal_, rstdLocal_, dGammaFoldCacheLocal_, binaryAddTensor_,
+                           foldCacheIdx, r1Factor * r0Dim_, r1TailTailFactor * r0Dim_, tailBinaryAddParam_);
+            xInQue_.FreeTensor(xLocal);
+        }
 
         dyInQue_.FreeTensor(dyLocal);
-        xInQue_.FreeTensor(xLocal);
     }
 
     __aicore__ inline void ProcessDx(uint64_t ni, uint64_t basicBlockIdx, uint64_t r1Factor)
@@ -1123,6 +1137,8 @@ private:
     GlobalTensor<VAR_TYPE> runningVarGm_;
     float epsilon_{0.0f};
     bool needDx_{false};
+    bool needDgamma_{false};
+    bool needDbeta_{false};
 
     event_t V_MTE3_EVENT;
     event_t MTE3_MTE2_EVENT;
