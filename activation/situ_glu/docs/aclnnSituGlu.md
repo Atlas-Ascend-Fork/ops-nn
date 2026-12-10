@@ -155,7 +155,7 @@ aclnnStatus aclnnSituGlu(
       <td>beta（double）</td>
       <td>输入</td>
       <td>公式中的输入beta，SiTU门控部分的缩放系数。</td>
-      <td>建议为非零值。</td>
+      <td>必须为非零值，传入0会返回参数校验失败。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
