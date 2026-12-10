@@ -2072,16 +2072,6 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>index</td>
-    <td><a href="../../index/inplace_sub/README_en.md">inplace_sub</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✗</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>Subtracts the values in v from the corresponding slices of x at the positions specified by indices along dimension 0, and outputs the updated tensor.</td>
-  </tr>
-  <tr>
-    <td>index</td>
     <td><a href="../../index/inplace_update/README_en.md">inplace_update</a></td>
     <td>✓</td>
     <td>✓</td>
