@@ -5672,16 +5672,6 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>rnn</td>
-    <td><a href="../../rnn/thnn_fused_gru_cell/README_en.md">thnn_fused_gru_cell</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>Executes gated fusion computation for a single time step of a GRU (Gated Recurrent Unit). Takes two gated pre-activations (input side and hidden layer side), the previous hidden state, and two optional biases as input, and produces the new hidden state hy and the intermediate storage reused for backward computation in one pass.</td>
-  </tr>
-  <tr>
-    <td>rnn</td>
     <td><a href="../../rnn/thnn_fused_lstm_cell/README_en.md">thnn_fused_lstm_cell</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5699,16 +5689,6 @@ All operator categories and operators provided by the project are as follows:
     <td>✗</td>
     <td>AI Core</td>
     <td>Backward propagation of the remaining computation after matmul in the four gates of an LSTM cell. Computes the gradients of the pre-activation values gates of the four forward output gates, the input cx, and the bias b.</td>
-  </tr>
-  <tr>
-    <td>rnn</td>
-    <td><a href="../../rnn/thnn_fused_gru_cell_grad/README_en.md">thnn_fused_gru_cell_grad</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>Backward propagation of the remaining computation after matmul in the three gates of a GRU cell. Computes the gradients of the pre-activation values gates of the three forward output gates, the forward workspace (five planes [r, z, n, hx, hn]), the input hx, and the bias b.</td>
   </tr>
   <tr>
     <td>vfusion</td>

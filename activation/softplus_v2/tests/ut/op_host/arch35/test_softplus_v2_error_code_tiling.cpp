@@ -121,7 +121,7 @@ static optiling::SoftplusV2CompileInfo g_compileInfo{};
 using TensorDesc = gert::TilingContextPara::TensorDescription;
 using OpAttr = gert::TilingContextPara::OpAttr;
 
-// gert::StorageShape 只能逐维 Append（与 rnn/thnn_fused_gru_cell_grad 的 UT 写法一致）
+// gert::StorageShape 只能逐维 Append
 gert::StorageShape MakeShape(const std::vector<int64_t>& dims)
 {
     gert::StorageShape shape{};
