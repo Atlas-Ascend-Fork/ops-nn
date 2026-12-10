@@ -581,7 +581,7 @@ aclnnStatus aclnnLayerNormWithImplMode(
 
 - aclnnLayerNorm示例：
 
-  ```Cpp
+  ```cpp
   #include <iostream>
   #include <vector>
   #include "acl/acl.h"
@@ -787,7 +787,7 @@ aclnnStatus aclnnLayerNormWithImplMode(
 
 - aclnnLayerNormWithImplMode示例：
 
-  ```Cpp
+  ```cpp
   #include <iostream>
   #include <vector>
   #include "acl/acl.h"

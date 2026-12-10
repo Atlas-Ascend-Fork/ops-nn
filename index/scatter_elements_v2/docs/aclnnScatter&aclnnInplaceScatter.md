@@ -491,7 +491,7 @@ aclnnStatus aclnnInplaceScatter(
 
 **aclnnScatter示例代码：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -645,7 +645,7 @@ int main() {
 
 **aclnnInplaceScatter示例代码：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

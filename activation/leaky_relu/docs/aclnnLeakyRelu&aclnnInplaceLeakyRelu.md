@@ -398,7 +398,7 @@ aclnnStatus aclnnInplaceLeakyRelu(
 
 **aclnnLeakyRelu示例代码：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -537,7 +537,7 @@ int main() {
 
 **aclnnInplaceLeakyRelu示例代码：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

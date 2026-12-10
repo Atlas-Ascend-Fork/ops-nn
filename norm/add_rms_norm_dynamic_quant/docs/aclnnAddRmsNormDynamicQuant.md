@@ -426,7 +426,7 @@ g++ -std=c++11 "$SAMPLE" -o add_rms_norm_dynamic_quant_example \
 LD_LIBRARY_PATH="$vendor/lib:$CANN_ROOT/lib64:${LD_LIBRARY_PATH:-}" ./add_rms_norm_dynamic_quant_example
 ```
 
-```Cpp
+```cpp
 #include <cmath>
 #include <functional>
 #include <iostream>

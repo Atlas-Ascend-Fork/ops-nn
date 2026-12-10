@@ -392,7 +392,7 @@ aclnnStatus aclnnInplaceHardsigmoid(
 
 [示例源码](../examples/test_aclnn_hard_sigmoid.cpp)
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -572,7 +572,7 @@ int main()
 
 [示例源码](../examples/test_aclnn_inplace_hard_sigmoid.cpp)
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

@@ -545,7 +545,7 @@ aclnnStatus aclnnInplaceScatterReduce(
 
 **aclnnScatterReduce示例代码：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

@@ -532,7 +532,7 @@ aclnnStatus aclnnSwigluGroupQuantV3(
 示例使用`quantMode=0`、`groupListType=2`和`[[7,20],[1,12]]`，在64个输入token中仅处理前32个token。
 group_id不会改变输入顺序或作为token下标。
 
-```Cpp
+```cpp
 #include <cstdint>
 #include <cstring>
 #include <iostream>

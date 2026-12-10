@@ -411,7 +411,7 @@ aclnnStatus aclnnInplaceCelu(
 
 **aclnnCelu接口示例代码：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -550,7 +550,7 @@ int main() {
 
 **aclnnInplaceCelu接口示例代码：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

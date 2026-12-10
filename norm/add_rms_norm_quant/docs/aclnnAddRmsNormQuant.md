@@ -452,7 +452,7 @@ aclnnStatus aclnnAddRmsNormQuant(
 本示例的归一化轴长度为2。<term>Atlas推理系列产品</term>需按[约束说明](#约束说明)调整相应张量的shape。
 <!-- end id16 -->
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

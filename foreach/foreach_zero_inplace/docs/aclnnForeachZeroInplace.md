@@ -209,7 +209,7 @@ aclnnStatus aclnnForeachZeroInplace(
 
 以下代码展示初始化、输入构造、两段式调用、同步、结果回传和资源释放。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

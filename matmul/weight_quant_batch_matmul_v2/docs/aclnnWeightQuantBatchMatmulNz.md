@@ -1226,6 +1226,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulNz(
       return 0;
   }
   ```
+
 <!-- end id8 -->
 
 <!-- npu="950" id9 -->
@@ -1576,6 +1577,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulNz(
       return 0;
   }
   ```
+
 <!-- end id9 -->
 
 <!-- npu="950" id10 -->
@@ -1924,4 +1926,5 @@ aclnnStatus aclnnWeightQuantBatchMatmulNz(
       return 0;
   }
   ```
+
 <!-- end id10 -->

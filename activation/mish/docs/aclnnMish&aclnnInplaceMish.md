@@ -377,7 +377,7 @@ aclnnStatus aclnnInplaceMish(
 
 **aclnnMish接口调用示例：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -520,7 +520,7 @@ int main()
 
 **aclnnInplaceMish接口调用示例：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

@@ -302,7 +302,7 @@ aclnnStatus aclnnDynamicBlockQuant(
 <!-- npu="A3,910b" id9 -->
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
 
-  ```Cpp
+  ```cpp
   #include <iostream>
   #include <vector>
   #include "acl/acl.h"
@@ -477,7 +477,7 @@ aclnnStatus aclnnDynamicBlockQuant(
 <!-- npu="950" id10 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
 
-  ```Cpp
+  ```cpp
   #include <iostream>
   #include <vector>
   #include "acl/acl.h"

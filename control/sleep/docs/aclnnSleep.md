@@ -218,7 +218,7 @@ aclnnStatus aclnnSleep(
 
 <term>Ascend 950PR&950DT系列产品</term>：
 
-```Cpp
+```cpp
 
 #include <iostream>
 #include "acl/acl.h"

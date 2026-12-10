@@ -349,7 +349,7 @@ $$s_w >= (W_{in} + padding\_size) / (W_{out} - 1)$$
 
 示例代码如下，运行后会打印out的池化结果与indices的mask值，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <cstdio>
 #include <iostream>
 #include <vector>

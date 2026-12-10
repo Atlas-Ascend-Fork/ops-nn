@@ -503,7 +503,7 @@
 
 - **aclnnRenorm示例代码：**
 
-  ```Cpp
+  ```cpp
   #include <iostream>
   #include <vector>
   #include "acl/acl.h"
@@ -653,7 +653,7 @@
 
 - **aclnnInplaceRenorm示例代码：**
 
-  ```Cpp
+  ```cpp
   #include <iostream>
   #include <vector>
   #include "acl/acl.h"

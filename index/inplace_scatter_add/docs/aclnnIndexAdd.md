@@ -269,7 +269,7 @@ aclnnStatus aclnnIndexAdd(
 
 本示例使用dim=0、alpha=1.0，out的预期结果为`[[1, 2], [3, 5], [6, 7], [9, 10]]`，示例按行打印这8个值。
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

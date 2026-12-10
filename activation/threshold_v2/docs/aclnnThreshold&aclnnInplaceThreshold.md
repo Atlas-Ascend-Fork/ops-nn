@@ -386,7 +386,7 @@ aclnnStatus aclnnInplaceThreshold(
 
 **aclnnThreshold接口调用示例：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -535,7 +535,7 @@ int main()
 
 **aclnnInplaceThreshold接口调用示例：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

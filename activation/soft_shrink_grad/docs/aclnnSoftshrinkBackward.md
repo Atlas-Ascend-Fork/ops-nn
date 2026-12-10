@@ -258,7 +258,7 @@ aclnnStatus aclnnSoftshrinkBackward(
 
 以下代码演示基本调用流程，编译和执行方法请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 #include <cstdio>
 #include <iostream>
 #include <vector>

@@ -373,7 +373,7 @@ aclnnStatus aclnnInplaceRelu(
 
 **aclnnRelu接口调用示例：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -499,7 +499,7 @@ int main() {
 
 **aclnnInplaceRelu接口调用示例：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

@@ -417,7 +417,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
   x1和x2数据类型为float16，x2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-  ```Cpp
+  ```cpp
   #include <iostream>
   #include <memory>
   #include <vector>
@@ -680,7 +680,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
 - <term>Ascend 950PR&950DT系列产品</term>：
   x1和x2数据类型为float16，x2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-  ```Cpp
+  ```cpp
   #include <iostream>
   #include <vector>
   #include <cmath>

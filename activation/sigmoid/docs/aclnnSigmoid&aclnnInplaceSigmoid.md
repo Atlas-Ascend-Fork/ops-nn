@@ -363,7 +363,7 @@ aclnnStatus aclnnInplaceSigmoid(
 
 **aclnnSigmoid接口调用示例：**
 
-```Cpp
+```cpp
 #include <cinttypes>
 #include <iostream>
 #include <vector>
@@ -496,7 +496,7 @@ int main() {
 
 **aclnnInplaceSigmoid接口调用示例：**
 
-```Cpp
+```cpp
 #include <cinttypes>
 #include <iostream>
 #include <vector>

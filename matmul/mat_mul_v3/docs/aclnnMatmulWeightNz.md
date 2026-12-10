@@ -295,7 +295,7 @@ aclnnStatus aclnnMatmulWeightNz(
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
   self和mat2数据类型为float16，mat2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-  ```Cpp
+  ```cpp
   #include <iostream>
   #include <vector>
   #include <cmath>
@@ -522,7 +522,7 @@ aclnnStatus aclnnMatmulWeightNz(
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
   线性层或输入权重转置场景（数学语义：`out = self @ mat2.T`）下的示例代码如下。本示例中weight物理布局为 `[N, K]`，通过 `aclCreateTensor` 同时配置 `view_shape=[K, N]`、对应 `view_strides` 与 `storage_shape=[N, K]` 后，再调用 `aclnnTransMatmulWeight` 与 `aclnnMatmulWeightNz`，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-  ```Cpp
+  ```cpp
   #include <iostream>
   #include <memory>
   #include <vector>
@@ -753,7 +753,7 @@ aclnnStatus aclnnMatmulWeightNz(
 - <term>Ascend 950PR&950DT系列产品</term>：
   self和mat2数据类型为bfloat16，mat2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-  ```Cpp
+  ```cpp
     #include <iostream>
     #include <vector>
     #include "acl/acl.h"

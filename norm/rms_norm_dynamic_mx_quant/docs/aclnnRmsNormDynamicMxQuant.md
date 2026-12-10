@@ -418,7 +418,7 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-使用本仓构建并按默认路径安装的 `custom_nn` 算子包时，将下方代码保存为 `test_aclnn_rms_norm_dynamic_mx_quant.cpp`，并将 `CANN_INSTALL_DIR` 替换为实际 CANN 安装目录。若安装算子包时指定了 `--install-path`，请将 `VENDOR_OPP_PATH` 改为 `<install-path>/vendors/custom_nn`，并在编译前加载该目录下的 `bin/set_env.bash`。
+使用本仓构建并按默认路径安装的 `custom_nn` 算子包时，将下方代码保存为 `test_aclnn_rms_norm_dynamic_mx_quant.cpp`，并将 `CANN_INSTALL_DIR` 替换为实际CANN安装目录。若安装算子包时指定了 `--install-path`，请将 `VENDOR_OPP_PATH` 改为 `<install-path>/vendors/custom_nn`，并在编译前加载该目录下的 `bin/set_env.bash`。
 
 ```bash
 CANN_INSTALL_DIR=/path/to/Ascend/cann

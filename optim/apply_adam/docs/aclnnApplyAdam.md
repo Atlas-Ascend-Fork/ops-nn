@@ -344,7 +344,7 @@ aclnnStatus aclnnApplyAdam(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```Cpp
+```cpp
 // 示例：构造varRef等输入张量，调用aclnnApplyAdam更新参数，并将结果拷贝回host侧打印
 #include <iostream>
 #include <vector>

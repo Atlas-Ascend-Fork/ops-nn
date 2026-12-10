@@ -458,7 +458,7 @@ aclnnStatus aclnnInplaceIndexFillTensor(
 
 **aclnnIndexFillTensor调用示例：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -601,7 +601,7 @@ int main() {
 
 **aclnnInplaceIndexFillTensor调用示例：**
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

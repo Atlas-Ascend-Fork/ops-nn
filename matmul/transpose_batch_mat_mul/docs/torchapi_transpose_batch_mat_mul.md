@@ -110,6 +110,7 @@ cann_ops_nn.transpose_batch_mat_mul(
   bias = torch.randn(N, dtype=torch.float32).npu()
   y_with_bias = cann_ops_nn.transpose_batch_mat_mul(x1, x2, bias=bias)
   ```
+
 <!-- end id8 -->
 
 - 单算子模式调用（fp16输入 + scale，输出INT8）：
