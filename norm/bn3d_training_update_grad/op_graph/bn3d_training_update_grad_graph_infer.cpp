@@ -54,15 +54,17 @@ static ge::graphStatus InferDataTypeForBN3DTrainingUpdateGrad(gert::InferDataTyp
     // Input-legality check: grads and x must carry the SAME dtype.
     //   The proto declares "grads: same dtype as x" and the supported combinations are
     //   only {fp16/fp16, fp32/fp32, bf16/bf16}. A mismatched pair
-    //   (e.g. fp16 grads + fp32 x) is illegal; the kernel casts both through one shared
-    //   path and would silently mis-read x otherwise. Reject here so GE fails graph
-    //   compilation instead of executing an unsupported combination.
+    //   (e.g. fp16 grads + fp32 x) is a user input error; the kernel casts both through one shared
+    //   path and would silently mis-read x otherwise. Reject here (parameter-error report, not an
+    //   internal-error report) so GE fails graph compilation instead of executing an unsupported
+    //   combination.
     const ge::DataType grads_dtype = context->GetInputDataType(INPUT_GRADS_INDEX);
     const ge::DataType x_dtype = context->GetInputDataType(INPUT_X_INDEX);
     const char* node = (context->GetNodeName() == nullptr) ? "BN3DTrainingUpdateGrad" : context->GetNodeName();
     OP_CHECK_IF(grads_dtype != x_dtype,
-                OP_LOGE(node, "grads dtype (%d) must equal x dtype (%d).", static_cast<int32_t>(grads_dtype),
-                        static_cast<int32_t>(x_dtype)),
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                    node, "grads, x", (Ops::Base::ToString(grads_dtype) + ", " + Ops::Base::ToString(x_dtype)).c_str(),
+                    "grads and x must carry the same dtype (supported pairs: fp16/fp16, fp32/fp32, bf16/bf16)"),
                 return ge::GRAPH_FAILED);
 
     context->SetOutputDataType(OUTPUT_DIFF_SCALE_INDEX, ge::DT_FLOAT);

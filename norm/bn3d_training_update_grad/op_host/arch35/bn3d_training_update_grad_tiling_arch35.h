@@ -15,9 +15,12 @@
 // ROLE: Tiling header for arch35 (Ascend 950 series).
 //   Bridges the shared TilingData struct (defined in the op_kernel arch35
 //   tiling_struct.h, included below) into the host tiling translation unit.
-//   Platform facts (coreNum / ubSize) are read directly inside the tiling
-//   function via GetPlatformInfo(), so no compile-info carrier struct is
-//   defined here and no TilingParse is registered (HOST-4).
+//   A TilingParse<CompileInfo> registration is required by the op-tiling compile
+//   interface (TbeOptilingPyInterfaceNew), so an empty compile-info carrier
+//   struct is defined below and the no-op TilingParse is registered in the .cpp.
+//   The carrier holds NO platform facts: platform info (coreNum / ubSize) is
+//   read directly inside TilingFuncBN3DTrainingUpdateGrad via GetPlatformInfo(),
+//   never through compile info (HOST-4).
 //
 //   The arch35 directory indicates this is for the daVinci arch 3.5 which
 //   corresponds to the Ascend 950 series NPU.

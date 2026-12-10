@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string>
 
 #include "register/op_def_registry.h"                // IMPL_OP_OPTILING, OP_ADD
 #include "op_common/log/log.h"                       // OP_LOGE / OP_CHECK_NULL_WITH_CONTEXT
@@ -49,12 +50,40 @@ namespace {
 inline int64_t CeilDiv(int64_t a, int64_t b) { return (b == 0) ? 0 : (a + b - 1) / b; }
 inline int64_t CeilAlign(int64_t v, int64_t f) { return (f == 0) ? v : CeilDiv(v, f) * f; }
 inline int64_t FloorAlign(int64_t v, int64_t f) { return (f == 0) ? v : (v / f) * f; }
+// Binary-cache-tree helpers, host mirror of the device-side Bn3dFindNearestPower2 /
+// Bn3dCalLog2 (base_kernel.h): the host cannot include __aicore__ inline functions,
+// so the same semantics are re-implemented here for the tree-capacity pre-check.
+inline int64_t HostFindNearestPower2(int64_t v)
+{
+    if (v == 0) {
+        return 0;
+    }
+    if (v <= 2) {
+        return 1;
+    }
+    int64_t p = 1;
+    // cap p at 2^62: (p << 1) would leave the int64 range once v > 2^62; the
+    // loop then stops at 2^62, the largest power-of-2 strictly less than such v.
+    while (p < (INT64_MAX >> 1) && (p << 1) < v) {
+        p <<= 1; // largest power-of-2 strictly less than v
+    }
+    return p;
+}
+inline int64_t HostCalLog2(int64_t v)
+{
+    int64_t l = 0;
+    while ((static_cast<int64_t>(1) << (l + 1)) <= v) {
+        ++l;
+    }
+    return l;
+}
 
 // ---- platform / paradigm constants ----------------------------------------
-constexpr int64_t kBlockSize = 32;   // UB block bytes (Ascend950)
-constexpr int64_t kMaxDtypeSize = 4; // compute dtype 恒 fp32 → max(sizeof(D_T),4)=4
-constexpr int64_t kCacheLineSize = 512; // arch35 cache line bytes（Step1 联合爬坡上界；GAP：非 oracle 断言项）
-constexpr int64_t kSysWorkspace = 16 * 1024 * 1024; // 框架系统 workspace 兜底（非 oracle 断言项）
+constexpr int64_t kBlockSize = 32;                            // UB block bytes (Ascend950)
+constexpr int64_t kMaxDtypeSize = 4;                          // compute dtype 恒 fp32 → max(sizeof(D_T),4)=4
+constexpr int64_t kCacheLineSize = 512;                       // arch35 cache line bytes（Step1 联合爬坡上界）
+constexpr int64_t kSysWorkspace = 16 * 1024 * 1024;           // 框架系统 workspace 兜底
+constexpr int64_t kMaxGroupWorkspaceBytes = 50 * 1024 * 1024; // group 用户 workspace 上限（canndev 同口径）
 constexpr int kMaxRank = 8;
 
 const char* NodeName(gert::TilingContext* context)
@@ -75,15 +104,17 @@ int LocateChannelAxis(int32_t fmt, int rank)
     return 1; // 非枚举 format 已在 format 白名单校验拒绝，此处不可达
 }
 
-// 读 shape 到定长栈数组（避免堆分配；rank>8 记为非法，返回 n=-1）
+// 读 shape 到定长栈数组（避免堆分配；rank>8 记为非法，返回 n=-1；rawN 保留实际维数供日志取值）
 struct ShapeBuf {
     int64_t d[kMaxRank];
     int n;
+    int rawN;
 };
 ShapeBuf ReadShape(const gert::Shape& s)
 {
     ShapeBuf b{};
     const size_t nn = s.GetDimNum();
+    b.rawN = static_cast<int>(nn);
     if (nn > static_cast<size_t>(kMaxRank)) {
         b.n = -1;
         return b;
@@ -93,6 +124,19 @@ ShapeBuf ReadShape(const gert::Shape& s)
         b.d[i] = s.GetDim(static_cast<size_t>(i));
     }
     return b;
+}
+
+std::string ShapeToString(const ShapeBuf& s)
+{
+    std::string r = "[";
+    for (int i = 0; i < s.n; ++i) {
+        if (i > 0) {
+            r += ",";
+        }
+        r += std::to_string(s.d[i]);
+    }
+    r += "]";
+    return r;
 }
 
 bool ShapeEqual(const ShapeBuf& a, const ShapeBuf& b)
@@ -380,6 +424,70 @@ ge::graphStatus GetInputFacts(gert::TilingContext* context, InputFacts& out)
 }
 
 // -------------------------------------------------------------------------
+// 维值元数据算术守卫：
+//   到达 TilingFunc 的实参 shape 为图编译期解析后的具体维值（非负性由框架在调度前
+//   保证，此处不做符号校验）；grads 全维乘积不得溢出 int64（后续 FuseAxes 合轴乘积 /
+//   axisStride 前缀积 / aLoopCntTotal 等有符号乘法的元数据前提）。任一维为 0 表示空
+//   张量（元素总数为 0），跳过乘积检查，交由空张量短路分支处理，避免前缀大维的
+//   溢出累计先于 0 维触发误拒。x 与 grads 同 shape 由 CheckInputs (3) 保证，统计量
+//   仅经通道维比对，不参与上述乘法。溢出用除法判定，守卫自身不回绕。
+// -------------------------------------------------------------------------
+static bool CheckShapeDimValues(const char* node, const ShapeBuf& g)
+{
+    for (int i = 0; i < g.n; ++i) {
+        if (g.d[i] == 0) {
+            return true; // 空张量：元素总数为 0，由空张量短路分支处理
+        }
+    }
+    int64_t total = 1;
+    for (int i = 0; i < g.n; ++i) {
+        if (g.d[i] > 0 && total > INT64_MAX / g.d[i]) {
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                node, "grads", std::to_string(g.d[i]),
+                "dim[" + std::to_string(i) + "] makes the total element count overflow int64 (running product " +
+                    std::to_string(total) + ")");
+            return false;
+        }
+        total *= g.d[i];
+    }
+    return true;
+}
+
+// 二分缓存树容量校验：
+//   kernel（base_kernel.h / group_kernel.h）按 R 循环数推导树层数
+//   levels = log2(nearestPow2(rLoopCount)) + 1，每层占 CeilAlign(laneA, 8) 个 fp32
+//   （laneA = aUbFactor × innerAProdAlign），levelOff = cacheID × levelStride 在固定
+//   kCacheBufUbSize = 16KB 的 cacheBuf_ 内寻址。host 侧按同口径预检（base 取
+//   rLoopCntTotal，group 取单组最大 R 循环数），超容拒绝，防止 kernel 向 cacheBuf_
+//   之外写出。触发域为不可物化的极大输入元数据（常规用例域零触发）。
+static bool CheckCacheTreeCapacity(const char* node, int64_t laneA, int64_t rLoopCount)
+{
+    const int64_t levelStride = CeilAlign(laneA, kBlockSize / kMaxDtypeSize); // fp32 元素/层（8/块）
+    const int64_t levels = HostCalLog2(HostFindNearestPower2(rLoopCount)) + 1;
+    if (levelStride <= 0 || levels > kCacheBufUbSize / (levelStride * kFp32Bytes)) {
+        OP_LOGE(node,
+                "cache tree capacity exceeded: needs %ld levels x %ld fp32 elements (rLoopCnt=%ld, laneA=%ld), "
+                "fixed cacheBuf is %ld bytes",
+                levels, levelStride, rLoopCount, laneA, kCacheBufUbSize);
+        return false;
+    }
+    return true;
+}
+
+// group 用户 workspace 总量门控：rGroupCnt × aTotal × sizeof(float) 超过
+// kMaxGroupWorkspaceBytes（canndev reduce_tiling_v3.cc MAX_WORKSPACE_SIZE=50MB 家族口径）
+// 时回退 base 路径（base 不需要用户 workspace，功能等价仅性能差异）。外层乘积经除法
+// 判定防 int64 回绕；内层 aTotal × sizeof(float) 由 group 路由的前置条件封顶（切分
+// 几何约束下 aTotal 量级远低于 int64 溢出界，回绕域不可达）。
+static bool GroupWorkspaceWithinLimit(int64_t rGroupCnt, int64_t aTotal)
+{
+    if (aTotal <= 0) {
+        return true; // 空/退化通道：workspace 为 0
+    }
+    return rGroupCnt <= kMaxGroupWorkspaceBytes / (aTotal * static_cast<int64_t>(sizeof(float)));
+}
+
+// -------------------------------------------------------------------------
 // (1)~(4) 输入校验：dtype → format 白名单/一致性/秩一致 → rank/shape → 统计量通道。
 // 拦截序（dtype→format→rank→stats）与 OP_LOGE 文案逐字保留；通过后产出
 // rank / chAxis / C 供空 tensor 短路与合轴使用。
@@ -395,13 +503,13 @@ ge::graphStatus CheckInputs(const char* node, const InputFacts& in, CheckedShape
     // ===== (1) dtype 校验（grads/x∈{fp16,fp32,bf16} 且同 dtype；stats 恒 fp32）=====
     const bool gxOk = (in.gDtype == ge::DT_FLOAT16 || in.gDtype == ge::DT_FLOAT || in.gDtype == ge::DT_BF16);
     if (!gxOk || in.gDtype != in.xDtype) {
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
             node, "grads, x", (Ops::Base::ToString(in.gDtype) + ", " + Ops::Base::ToString(in.xDtype)).c_str(),
             "grads/x must be one of {float16,float32,bfloat16} and share the same dtype");
         return ge::GRAPH_FAILED;
     }
     if (in.mDtype != ge::DT_FLOAT || in.vDtype != ge::DT_FLOAT) {
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
             node, "batch_mean, batch_variance",
             (Ops::Base::ToString(in.mDtype) + ", " + Ops::Base::ToString(in.vDtype)).c_str(),
             "batch_mean/batch_variance must be float32");
@@ -409,11 +517,17 @@ ge::graphStatus CheckInputs(const char* node, const InputFacts& in, CheckedShape
     }
 
     // ===== (2) format 校验（读 origin format，白名单仅 NCDHW/NCHW/NHWC）=====
-    // ⛔ 用 GetOriginFormat()（不用 GetStorageFormat()）：OpDef 声明 grads/x storage=ND
-    // 且 DynamicFormatFlag(false)，逻辑通道位仅由 origin format 反映（对齐 CANN 先例
-    // bn_training_update_grad 读 ori_format）。ND/NDHWC/其它 → 通道轴不可判别，拒绝。
+    // ⛔ 用 GetOriginFormat()（不用 GetStorageFormat()）：OpDef 对 grads/x 按 dtype 显式
+    // 声明 NCDHW/NCHW/NHWC 具名格式槽（9 槽，无 ND 槽，UnknownShapeFormat 同组），逻辑
+    // 通道位由 origin format 反映（对齐 CANN 先例 bn_training_update_grad 读 ori_format；
+    // storage format 经框架转换后可与 origin format 不一致，通道轴判定以 origin format
+    // 为准）。ND/NDHWC/其它 → 通道轴不可判别，拒绝。
     if (in.gradsShape.n < 0 || in.xShape.n < 0 || in.meanShape.n < 0 || in.varShape.n < 0) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "shape", "invalid shape rank exceeds 8");
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            node, "grads, x, batch_mean, batch_variance",
+            (std::to_string(in.gradsShape.rawN) + ", " + std::to_string(in.xShape.rawN) + ", " +
+             std::to_string(in.meanShape.rawN) + ", " + std::to_string(in.varShape.rawN)),
+            "shape rank must not exceed 8");
         return ge::GRAPH_FAILED;
     }
     const int rank = in.gradsShape.n;
@@ -423,8 +537,9 @@ ge::graphStatus CheckInputs(const char* node, const InputFacts& in, CheckedShape
     // （unsupported_format；rank<=1 单轴无歧义豁免）。
     if (rank >= 2 && fmt != static_cast<int32_t>(ge::FORMAT_NCDHW) && fmt != static_cast<int32_t>(ge::FORMAT_NCHW) &&
         fmt != static_cast<int32_t>(ge::FORMAT_NHWC)) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
-            node, "grads", "grads format must be NCDHW/NCHW/NHWC; ND/other rejected (channel axis undecidable)");
+        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
+            node, "grads", Ops::Base::ToString(static_cast<ge::Format>(fmt)),
+            "grads format must be NCDHW/NCHW/NHWC; ND/other rejected (channel axis undecidable)");
         return ge::GRAPH_FAILED;
     }
 
@@ -433,7 +548,10 @@ ge::graphStatus CheckInputs(const char* node, const InputFacts& in, CheckedShape
     // 仅 rank>=2 生效（与 format 白名单一致；rank≤1 单轴无歧义豁免）。
     const int32_t xFmt = ge::GetPrimaryFormat(static_cast<int32_t>(in.xT->GetOriginFormat()));
     if (rank >= 2 && fmt != xFmt) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "grads", "grads and x must share the same format");
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(node, "grads, x",
+                                                (Ops::Base::ToString(static_cast<ge::Format>(fmt)) + ", " +
+                                                 Ops::Base::ToString(static_cast<ge::Format>(xFmt))),
+                                                "grads and x must share the same origin format");
         return ge::GRAPH_FAILED;
     }
 
@@ -443,21 +561,30 @@ ge::graphStatus CheckInputs(const char* node, const InputFacts& in, CheckedShape
     // （rank!=4 的 NCHW/NHWC 与 rank!=5 的 NCDHW 均在此拒绝，log 含 "format"）。
     if (rank >= 2 && (fmt == static_cast<int32_t>(ge::FORMAT_NCHW) || fmt == static_cast<int32_t>(ge::FORMAT_NHWC)) &&
         rank != 4) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "input", "NCHW/NHWC require rank 4");
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            node, "grads", std::to_string(rank),
+            "origin format " + Ops::Base::ToString(static_cast<ge::Format>(fmt)) + " requires rank 4");
         return ge::GRAPH_FAILED;
     }
     if (rank >= 2 && fmt == static_cast<int32_t>(ge::FORMAT_NCDHW) && rank != 5) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "input", "NCDHW require rank 5");
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(node, "grads", std::to_string(rank),
+                                                 "origin format NCDHW requires rank 5");
         return ge::GRAPH_FAILED;
     }
 
     // ===== (3) rank/shape 校验 =====
     if (rank < 1) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "shape", "invalid shape rank-0 scalar grads is not supported");
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(node, "grads", std::to_string(rank),
+                                                 "rank-0 scalar grads is not supported; minimum rank is 1");
+        return ge::GRAPH_FAILED;
+    }
+    if (!CheckShapeDimValues(node, in.gradsShape)) {
         return ge::GRAPH_FAILED;
     }
     if (!ShapeEqual(in.gradsShape, in.xShape)) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "shape", "invalid shape grads and x must have identical shape");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(node, "grads, x",
+                                               (ShapeToString(in.gradsShape) + ", " + ShapeToString(in.xShape)),
+                                               "grads and x must have identical shape");
         return ge::GRAPH_FAILED;
     }
 
@@ -465,9 +592,11 @@ ge::graphStatus CheckInputs(const char* node, const InputFacts& in, CheckedShape
     const int chAxis = LocateChannelAxis(fmt, rank);
     const int64_t C = (chAxis >= 0 && chAxis < rank) ? in.gradsShape.d[chAxis] : 1;
     if (!MatchesC(in.meanShape, C) || !MatchesC(in.varShape, C)) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "grads",
-                                                 "batch_mean/batch_variance channel dim mismatch must equal grads "
-                                                 "channel dim C, non-channel dims must be 1");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            node, "batch_mean, batch_variance", (ShapeToString(in.meanShape) + ", " + ShapeToString(in.varShape)),
+            "batch_mean/batch_variance channel dim mismatch: must have exactly one non-1 dim equal to grads "
+            "channel dim C=" +
+                std::to_string(C) + ", other dims must be 1");
         return ge::GRAPH_FAILED;
     }
 
@@ -863,7 +992,21 @@ static ge::graphStatus TilingFuncBN3DTrainingUpdateGrad(gert::TilingContext* con
     const int64_t rOuter = mc.rLoopCntTotal;
 
     // ===== (9) 路由：ShouldUseGroup → group；否则 base 兜底 =====
-    const GroupSplit grp = ComputeGroupSplit(aOuter, rOuter, coreNum);
+    GroupSplit grp = ComputeGroupSplit(aOuter, rOuter, coreNum);
+    // group 用户 workspace 总量门控：超上限回退 base（base 不需要用户 workspace，
+    // 功能等价仅性能差异；正常域 group 例的 workspace 远低于上限，路由不变）。
+    if (grp.useGroup && !GroupWorkspaceWithinLimit(grp.rGroupCnt, aTotal)) {
+        OP_LOGI(node, "group workspace exceeds %ld bytes (rGroupCnt=%ld, aTotal=%ld); fall back to base path",
+                kMaxGroupWorkspaceBytes, grp.rGroupCnt, aTotal);
+        grp.useGroup = false;
+    }
+
+    // ===== (9b) 二分缓存树容量校验（base 按 rLoopCntTotal、group 按单组最大 R 循环数）=====
+    const int64_t laneA = aUb.aUbFactor * aUb.innerAProdAlign;
+    const int64_t treeRCount = grp.useGroup ? CeilDiv(mc.rLoopCntTotal, grp.rGroupCnt) : mc.rLoopCntTotal;
+    if (!CheckCacheTreeCapacity(node, laneA, treeRCount)) {
+        return ge::GRAPH_FAILED;
+    }
 
     // ===== (10) 填 TilingData + SetBlockDim + SetTilingKey =====
     return FillTilingData(context, axisNum, axisShape, axisStride, aTotal, aUb, rUb, mc, grp);

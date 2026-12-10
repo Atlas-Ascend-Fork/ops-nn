@@ -9,7 +9,7 @@
  */
 
 // =============================================================================
-// bn3d_training_update_grad_package/op_kernel/bn3d_training_update_grad_apt.cpp
+// bn3d_training_update_grad_package/op_kernel/bn3d_training_update_grad.cpp
 // =============================================================================
 //
 // Ascend C kernel entry for BN3DTrainingUpdateGrad (arch35 / Ascend950).

@@ -32,6 +32,7 @@
 #include <vector>
 #include <map>
 #include <string>
+#include <limits>
 #include <gtest/gtest.h>
 
 #include "log/log.h"
@@ -517,4 +518,187 @@ TEST_F(BN3DTrainingUpdateGradTiling, B20_TinyUbBudgetRejected)
     c.ubSize = 512; // < cacheBufUbSize(16384)
     RunTiling(c);
     EXPECT_FALSE(retOk_) << "tiny UB budget must fail tiling";
+}
+
+// ===========================================================================
+// 守卫路径补充（T16）：每个用例锚定 tiling_arch35.cpp 的一条守卫分支，
+// 覆盖项 = 输入校验序中的拒绝路径 + UB 切分/路由后置校验的拒绝或回退路径。
+// ===========================================================================
+
+// rank>8 守卫：9 维 grads → ReadShape 记 n=-1，CheckInputs 在 format 白名单前拒绝。
+TEST_F(BN3DTrainingUpdateGradTiling, A9_Rank9Rejected)
+{
+    CaseIn c;
+    c.inputShapes = {{1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1}, {1}, {1}};
+    c.outputShapes = {{1}, {1}};
+    c.inputDtypes = {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT};
+    c.outputDtypes = {ge::DT_FLOAT, ge::DT_FLOAT};
+    c.inputFormats = {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND};
+    c.outputFormats = {ge::FORMAT_ND, ge::FORMAT_ND};
+    RunTiling(c);
+    EXPECT_FALSE(retOk_) << "rank-9 input must be rejected (kMaxRank=8)";
+}
+
+// 维值乘积守卫（int64 溢出）：维值全非负但全维乘积 > INT64_MAX → 拒绝
+// （守卫自身用除法判溢出，不回绕）。
+TEST_F(BN3DTrainingUpdateGradTiling, B_DimProductOverflowRejected)
+{
+    CaseIn c = StdCase({1, 3, 3037000500, 3037000500, 2}, ge::DT_FLOAT, ge::FORMAT_NCDHW);
+    RunTiling(c);
+    EXPECT_FALSE(retOk_) << "dim product overflowing int64 must be rejected";
+}
+
+// 维值乘积守卫 corner（前缀溢出 × 后继 0）：前缀两维乘积已超界但存在 0 维（空张量）
+// → 守卫跳过溢出检查放行，由空张量短路分支处理（EMPTY_R）。若按自左扫描无零维预检，
+// 溢出累计会先于 0 维触发拒绝，与 0 位于溢出前缀之前的形态行为不对称。
+TEST_F(BN3DTrainingUpdateGradTiling, Success_DimProductOverflowPrefixWithZeroDimAccepted)
+{
+    CaseIn c = StdCase({2, 3, 3037000500, 3037000500, 0}, ge::DT_FLOAT, ge::FORMAT_NCDHW);
+    RunTiling(c);
+    ASSERT_TRUE(retOk_) << "empty tensor with overflowing prefix must skip the overflow guard";
+    EXPECT_EQ(tilingKey_, kKeyEmpty) << "must route to the empty-tensor shortcut";
+}
+
+// 维值乘积守卫 corner（单维 INT64_MAX）：1 × INT64_MAX 恰不溢出（除法判定边界）→
+// 守卫放行；后续切分/容量层按元数据量级自行裁决，守卫仅保证不误拒边界乘积。
+TEST_F(BN3DTrainingUpdateGradTiling, B_DimProductMaxSingleDimNotOverflowRejected)
+{
+    CaseIn c = StdCase({std::numeric_limits<int64_t>::max()}, ge::DT_FLOAT, ge::FORMAT_NCDHW);
+    RunTiling(c);
+    EXPECT_TRUE(retOk_) << "single INT64_MAX dim (product exactly INT64_MAX) must not be rejected by the guard";
+}
+
+// 极大 R 向元数据 corner（R 乘积 = 2^62，元素总数在 int64 乘积守卫界内）：合轴后
+// 单 A=1、R=2^62；R 循环数被 UB 覆盖步长压缩为商（~2^49），cache 树层数在界 →
+// tiling 正常完成、不挂死、不误拒（多核切分/容量校验按自身量级裁决）。
+TEST_F(BN3DTrainingUpdateGradTiling, Success_ExtremeRProduct2Pow62Tiles)
+{
+    CaseIn c = StdCase({1, 1, 2147483648, 2147483648, 1}, ge::DT_FLOAT, ge::FORMAT_NCDHW);
+    RunTiling(c);
+    ASSERT_TRUE(retOk_) << "R-product 2^62 metadata (total within int64) must tile without hang";
+    ExpectBaseGroupStructure(c, 0, /*pinKey=*/false);
+}
+
+// grads/x origin format 不一致（grads=NHWC, x=NCHW，rank4 均在白名单）→ 拒绝。
+TEST_F(BN3DTrainingUpdateGradTiling, B_GradsXFormatMismatchRejected)
+{
+    CaseIn c = StdCase({2, 8, 8, 16}, ge::DT_FLOAT, ge::FORMAT_NHWC);
+    c.inputFormats[1] = ge::FORMAT_NCHW;
+    RunTiling(c);
+    EXPECT_FALSE(retOk_) << "grads/x origin format mismatch must be rejected";
+}
+
+// format/rank 绑定（NCHW/NHWC 必 rank4）：NHWC 5 维 → 拒绝。
+TEST_F(BN3DTrainingUpdateGradTiling, B_NhwcRank5Rejected)
+{
+    CaseIn c = StdCase({2, 3, 4, 5, 6}, ge::DT_FLOAT, ge::FORMAT_NHWC);
+    RunTiling(c);
+    EXPECT_FALSE(retOk_) << "NHWC requires rank 4";
+}
+
+// 平台参数合法性（HOST-3 ①）：coreNum<=0 → 拒绝。
+TEST_F(BN3DTrainingUpdateGradTiling, HOST3_PlatformCoreNumZeroRejected)
+{
+    CaseIn c = StdCase({2, 32, 8, 8, 8}, ge::DT_FLOAT, ge::FORMAT_NCDHW);
+    c.coreNum = 0;
+    RunTiling(c);
+    EXPECT_FALSE(retOk_) << "platform coreNum<=0 must be rejected";
+}
+
+// 平台参数合法性（HOST-3 ②）：ubSize==0 → 拒绝。
+TEST_F(BN3DTrainingUpdateGradTiling, HOST3_PlatformUbSizeZeroRejected)
+{
+    CaseIn c = StdCase({2, 32, 8, 8, 8}, ge::DT_FLOAT, ge::FORMAT_NCDHW);
+    c.ubSize = 0;
+    RunTiling(c);
+    EXPECT_FALSE(retOk_) << "platform ubSize==0 must be rejected";
+}
+
+// UB 预算（r_i_max < 一个 block）：ubAvailable>0 但每 R 元素字节数过大（tail-A padding
+// 使 aUnit=128），r_i_max=1 < bsElem=8 → 拒绝。
+TEST_F(BN3DTrainingUpdateGradTiling, B_UbBudgetBelowOneBlockRejected)
+{
+    CaseIn c = StdCase({1, 8, 8, 128}, ge::DT_FLOAT, ge::FORMAT_NHWC);
+    c.ubSize = 20000; // ubAvailable=3616 > 0, r_i_max = 3616/(7*128*4) = 1 < 8
+    RunTiling(c);
+    EXPECT_FALSE(retOk_) << "r_i_max below one block must be rejected";
+}
+
+// 二分缓存树容量校验（tail-A 大 laneA + 巨量 R 循环）：NHWC [2,2^20,~2.6e9,128]
+// laneA=128（levelStride=128），rLoopCntTotal 巨大使树层数 > 16KB/4B/128=32 → 拒绝。
+// 维值乘积 7.0e17 < INT64_MAX（不触发溢出守卫，纯容量拒绝）。
+TEST_F(BN3DTrainingUpdateGradTiling, B_CacheTreeCapacityRejected)
+{
+    CaseIn c = StdCase({2, 1048576, 2621440000, 128}, ge::DT_FLOAT, ge::FORMAT_NHWC);
+    RunTiling(c);
+    EXPECT_FALSE(retOk_) << "cache tree capacity exceeded must be rejected";
+}
+
+// 同 laneA 小 R 循环对照例：容量在界 → 成功（证明上一例拒绝由容量驱动而非形态拒绝）。
+TEST_F(BN3DTrainingUpdateGradTiling, Success_CacheTreeWithinCapacity)
+{
+    CaseIn c = StdCase({2, 8, 8, 128}, ge::DT_FLOAT, ge::FORMAT_NHWC);
+    RunTiling(c);
+    ASSERT_TRUE(retOk_);
+    ExpectBaseGroupStructure(c, 0, /*pinKey=*/false);
+}
+
+// group 用户 workspace 总量门控：同一 shape，注入超大 coreNum 使 group 被选中且
+// rGroupCnt*aTotal*4 > 50MB → 回退 base（tilingKey=0）；默认 coreNum=24 时 group
+// workspace 在界 → group 路径（tilingKey=1）。两例对照证明门控改变路由。
+TEST_F(BN3DTrainingUpdateGradTiling, CODE15_GroupWorkspaceFallsBackToBase)
+{
+    CaseIn c = StdCase({1, 1000, 1000, 1024}, ge::DT_FLOAT, ge::FORMAT_NHWC);
+    c.coreNum = 200000;
+    RunTiling(c);
+    ASSERT_TRUE(retOk_) << "workspace over-limit degrades to base path, not a failure";
+    EXPECT_EQ(tilingKey_, kKeyBase) << "over-limit group must fall back to base (key 0)";
+}
+
+TEST_F(BN3DTrainingUpdateGradTiling, CODE15_GroupRoutedWhenWithinLimit)
+{
+    CaseIn c = StdCase({1, 1000, 1000, 1024}, ge::DT_FLOAT, ge::FORMAT_NHWC);
+    c.coreNum = 24;
+    RunTiling(c);
+    ASSERT_TRUE(retOk_);
+    ExpectBaseGroupStructure(c, kKeyGroup, /*pinKey=*/true);
+}
+
+// C=1（统计量全 1）：FuseAxes Step1 跳过 size-1 的 A 轴；MatchesC 全 1 分支接受。
+TEST_F(BN3DTrainingUpdateGradTiling, Success_ChannelOne)
+{
+    CaseIn c = StdCase({2, 1, 2, 2, 2}, ge::DT_FLOAT, ge::FORMAT_NCDHW);
+    RunTiling(c);
+    ASSERT_TRUE(retOk_);
+    ExpectBaseGroupStructure(c, 0, /*pinKey=*/false);
+}
+
+// rank-1 NHWC [1]：Step1 删尽 A 轴（cnt2==0 补 [A=1]），Step4 纯 A 单 1 → 补 R=1。
+TEST_F(BN3DTrainingUpdateGradTiling, Success_Rank1NhwcChannelOne)
+{
+    CaseIn c;
+    c.inputShapes = {{1}, {1}, {1}, {1}};
+    c.outputShapes = {{1}, {1}};
+    c.inputDtypes = {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT};
+    c.outputDtypes = {ge::DT_FLOAT, ge::DT_FLOAT};
+    c.inputFormats = {ge::FORMAT_NHWC, ge::FORMAT_NHWC, ge::FORMAT_ND, ge::FORMAT_ND};
+    c.outputFormats = {ge::FORMAT_ND, ge::FORMAT_ND};
+    RunTiling(c);
+    ASSERT_TRUE(retOk_) << "rank-1 single-element input is a legal degenerate case";
+    ExpectBaseGroupStructure(c, kKeyBase, /*pinKey=*/true);
+}
+
+// rank-1 NHWC [5]：Step4 纯 A 非单一 1 → 补 [A=1, R=1] 前缀（axisNum=3, tail-A）。
+TEST_F(BN3DTrainingUpdateGradTiling, Success_Rank1NhwcChannelFive)
+{
+    CaseIn c;
+    c.inputShapes = {{5}, {5}, {5}, {5}};
+    c.outputShapes = {{5}, {5}};
+    c.inputDtypes = {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT};
+    c.outputDtypes = {ge::DT_FLOAT, ge::DT_FLOAT};
+    c.inputFormats = {ge::FORMAT_NHWC, ge::FORMAT_NHWC, ge::FORMAT_ND, ge::FORMAT_ND};
+    c.outputFormats = {ge::FORMAT_ND, ge::FORMAT_ND};
+    RunTiling(c);
+    ASSERT_TRUE(retOk_);
+    ExpectBaseGroupStructure(c, kKeyBase, /*pinKey=*/true);
 }

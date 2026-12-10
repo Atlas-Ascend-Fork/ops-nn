@@ -30,6 +30,8 @@
 //   tuple-reduce: two serial passes over the same UB-split / binary-cache-tree:
 //     processIdx 0 (p_offset): preOut = cast(grads)          -> Sum_R -> diff_offset
 //     processIdx 1 (p_scale) : preOut = cast(grads) * x_norm -> Sum_R -> diff_scale
+//       lanes whose x_norm overflows fp32 (|x_norm| > FLT_MAX, while g * x_norm is finite in
+//       exact arithmetic) are re-evaluated as (cast(grads) * rstd) * (cast(x) - batch_mean).
 //
 //   Structurally adapted from the reduction binary-base reference kernel
 //   (euclidean_norm_base.h): TBuf + Mutex Lock/Unlock segment sync, ReduceSum(AR/RA),
@@ -74,7 +76,9 @@ __aicore__ inline int64_t Bn3dFindNearestPower2(int64_t v)
     if (v <= 2)
         return 1;
     int64_t p = 1;
-    while ((p << 1) < v)
+    // cap p at 2^62: (p << 1) would leave the int64 range once v > 2^62; the
+    // loop then stops at 2^62, the largest power-of-2 strictly less than such v.
+    while (p < (INT64_MAX >> 1) && (p << 1) < v)
         p <<= 1; // largest power-of-2 strictly less than v
     return p;
 }
@@ -133,31 +137,70 @@ __simd_vf__ inline void Bn3dCastGradsVfImpl(__ubuf__ DType* src, __ubuf__ float*
 }
 
 // p_scale invStd (per-A): var_eps = var + eps -> std = sqrt(var_eps) -> invStd = 1/std.
+// Subnormal guard: the default INTRINSIC Sqrt flushes a subnormal input (var+eps in
+// (0, 2^-126)) to zero, which yields invStd = 1/0 = +Inf while the true 1/sqrt(var+eps)
+// is finite (~[9.2e18, 2.7e22]). Lanes in that domain re-evaluate invStd as
+// (1 / sqrt((var+eps) * 2^126)) * 2^63: both scale factors are exact powers of two, so
+// every intermediate stays in the normal range (no flush applies) and the mantissa path
+// of the direct evaluation is preserved. All other lanes keep the direct result
+// bit-for-bit (mask bit 0 side of the Select).
+// Overflow guard: var and eps are each finite but their fp32 sum can saturate to +Inf
+// (var+eps > FLT_MAX while the true sum is finite, e.g. var = eps = 2e38); the direct
+// path then yields invStd = 1/sqrt(+Inf) = 0 while the true value is finite. Lanes in
+// that domain re-evaluate invStd as (1 / sqrt(var*0.5 + eps*0.5)) * 2^-0.5: the halved
+// sum stays within the fp32 range and the identity sqrt(var+eps) = sqrt(2) *
+// sqrt(var*0.5 + eps*0.5) holds exactly in real arithmetic, so the reassociated result
+// carries the direct mantissa path to ~1 ulp. All other lanes keep the direct result
+// bit-for-bit (mask bit 0 side of the Select).
+constexpr float kFp32MinNormal = 1.17549435e-38f;        // 2^-126, min positive normal fp32
+constexpr float kSubnormScaleUp = 8.50705917e+37f;       // 2^126, lifts subnormal into normal range
+constexpr float kSubnormScaleDown = 9.22337204e+18f;     // 2^63, compensates sqrt(2^126)
+constexpr float kFp32Max = 3.40282347e+38f;              // FLT_MAX, fp32 finite upper bound
+constexpr float kOvfScaleDown = 0.70710678118654752440f; // 2^-0.5, compensates sqrt(var*0.5+eps*0.5)
 __simd_vf__ inline void Bn3dInvStdPerAVfImpl(__ubuf__ float* varUb, __ubuf__ float* invStdOut, float eps,
                                              uint32_t laneAValid, uint16_t repeatTime)
 {
-    AscendC::Reg::RegTensor<float> vReg, oneReg;
-    AscendC::Reg::MaskReg mask;
+    AscendC::Reg::RegTensor<float> vReg, oneReg, sReg, fbReg, hReg;
+    AscendC::Reg::MaskReg mask, subMask, posMask, subnMask, ovfMask;
     AscendC::Reg::Duplicate(oneReg, 1.0f);
     uint32_t remaining = laneAValid;
     for (uint16_t i = 0; i < repeatTime; ++i) {
         int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepF32);
         mask = AscendC::Reg::UpdateMask<float>(remaining);
         AscendC::Reg::LoadAlign(vReg, varUb + off);
-        AscendC::Reg::Adds(vReg, vReg, eps, mask);   // var + eps
-        AscendC::Reg::Sqrt(vReg, vReg, mask);        // std = sqrt(var+eps)
-        AscendC::Reg::Div(vReg, oneReg, vReg, mask); // invStd = 1 / std
+        AscendC::Reg::Muls(hReg, vReg, 0.5f, mask);       // var*0.5 (exact power of two)
+        AscendC::Reg::Adds(hReg, hReg, eps * 0.5f, mask); // var*0.5 + eps*0.5 (no saturation)
+        AscendC::Reg::Adds(vReg, vReg, eps, mask);        // var + eps
+        AscendC::Reg::Compares<float, AscendC::CMPMODE::GT>(ovfMask, vReg, kFp32Max, mask); // == +Inf
+        AscendC::Reg::Compares<float, AscendC::CMPMODE::LT>(subMask, vReg, kFp32MinNormal, mask);
+        AscendC::Reg::Compares<float, AscendC::CMPMODE::GT>(posMask, vReg, 0.0f, mask);
+        AscendC::Reg::And(subnMask, subMask, posMask, mask);       // 0 < var+eps < 2^-126
+        AscendC::Reg::Muls(sReg, vReg, kSubnormScaleUp, mask);     // (var+eps)*2^126 (normal)
+        AscendC::Reg::Sqrt(vReg, vReg, mask);                      // std = sqrt(var+eps)
+        AscendC::Reg::Div(vReg, oneReg, vReg, mask);               // invStd = 1 / std
+        AscendC::Reg::Sqrt(hReg, hReg, mask);                      // sqrt(halved sum), in range
+        AscendC::Reg::Div(hReg, oneReg, hReg, mask);               // 1 / sqrt(halved sum)
+        AscendC::Reg::Muls(hReg, hReg, kOvfScaleDown, mask);       // * 2^-0.5
+        AscendC::Reg::Select(vReg, hReg, vReg, ovfMask);           // saturated lanes <- reassociated
+        AscendC::Reg::Sqrt(sReg, sReg, mask);                      // sqrt(s), s normal
+        AscendC::Reg::Div(fbReg, oneReg, sReg, mask);              // 1 / sqrt(s)
+        AscendC::Reg::Muls(fbReg, fbReg, kSubnormScaleDown, mask); // * 2^63
+        AscendC::Reg::Select(vReg, fbReg, vReg, subnMask);         // subnormal lanes <- scaled
         AscendC::Reg::StoreAlign(invStdOut + off, vReg, mask);
     }
 }
 
 // p_scale VFCHAIN_001 (tail-R / AB): x_f32=cast(x); x_centered=x_f32-mean_bc; x_norm=x_centered*inv_std_bc.
+// xCtrOut additionally saves halfDiff = (x*0.5)-(m*0.5) (same tile layout as x_norm) for the fallback chain:
+// the halved subtraction is the exact value (x-m)*0.5 rounded once and never overflows (|x-m| <= 2*FLT_MAX),
+// while the full subtraction saturates to +-Inf when x and m are opposite-sign extremes.
+// x_norm itself keeps the original (x-m)*invstd evaluation bit-for-bit.
 template <typename DType>
 __simd_vf__ inline void Bn3dXNormTailRVfImpl(__ubuf__ DType* xUb, __ubuf__ float* meanBc, __ubuf__ float* invStdPerA,
-                                             __ubuf__ float* xNormOut, uint32_t rBundle, uint16_t aEntriesU16,
-                                             uint16_t repPerRow)
+                                             __ubuf__ float* xNormOut, __ubuf__ float* xCtrOut, uint32_t rBundle,
+                                             uint16_t aEntriesU16, uint16_t repPerRow)
 {
-    AscendC::Reg::RegTensor<float> xReg, mReg, invReg;
+    AscendC::Reg::RegTensor<float> xReg, mReg, invReg, hxReg, hdReg;
     AscendC::Reg::MaskReg mask;
     for (uint16_t a = 0; a < aEntriesU16; ++a) {
         AscendC::Reg::LoadAlign<float, AscendC::Reg::LoadDist::DIST_BRC_B32>(invReg,
@@ -175,7 +218,11 @@ __simd_vf__ inline void Bn3dXNormTailRVfImpl(__ubuf__ DType* xUb, __ubuf__ float
                 AscendC::Reg::LoadAlign(xReg, reinterpret_cast<__ubuf__ float*>(xUb) + off);
             }
             AscendC::Reg::LoadAlign(mReg, meanBc + off);
-            AscendC::Reg::Sub(xReg, xReg, mReg, mask);
+            AscendC::Reg::Muls(hxReg, xReg, 0.5f, mask);  // x*0.5 (exact power of two)
+            AscendC::Reg::Muls(hdReg, mReg, 0.5f, mask);  // m*0.5 (exact power of two)
+            AscendC::Reg::Sub(hdReg, hxReg, hdReg, mask); // halfDiff = (x-m)*0.5, no overflow
+            AscendC::Reg::StoreAlign(xCtrOut + off, hdReg, mask);
+            AscendC::Reg::Sub(xReg, xReg, mReg, mask); // x-m (may saturate, feeds x_norm only)
             AscendC::Reg::Mul(xReg, xReg, invReg, mask);
             AscendC::Reg::StoreAlign(xNormOut + off, xReg, mask);
         }
@@ -183,12 +230,13 @@ __simd_vf__ inline void Bn3dXNormTailRVfImpl(__ubuf__ DType* xUb, __ubuf__ float
 }
 
 // p_scale VFCHAIN_001 (tail-A / BA): inv_std varies along inner A (tail axis), repeats along outer R rows.
+// xCtrOut saves halfDiff = (x*0.5)-(m*0.5) (overflow-free (x-m)*0.5), mirror of the tail-R variant.
 template <typename DType>
 __simd_vf__ inline void Bn3dXNormTailAVfImpl(__ubuf__ DType* xUb, __ubuf__ float* meanBc, __ubuf__ float* invStdPerA,
-                                             __ubuf__ float* xNormOut, uint32_t aBundle, uint16_t rRowsU16,
-                                             uint16_t repPerRow)
+                                             __ubuf__ float* xNormOut, __ubuf__ float* xCtrOut, uint32_t aBundle,
+                                             uint16_t rRowsU16, uint16_t repPerRow)
 {
-    AscendC::Reg::RegTensor<float> xReg, mReg, invReg;
+    AscendC::Reg::RegTensor<float> xReg, mReg, invReg, hxReg, hdReg;
     AscendC::Reg::MaskReg mask;
     for (uint16_t r = 0; r < rRowsU16; ++r) {
         int32_t rowBase = static_cast<int32_t>(r) * static_cast<int32_t>(aBundle);
@@ -206,7 +254,11 @@ __simd_vf__ inline void Bn3dXNormTailAVfImpl(__ubuf__ DType* xUb, __ubuf__ float
             }
             AscendC::Reg::LoadAlign(mReg, meanBc + off);
             AscendC::Reg::LoadAlign(invReg, invStdPerA + segOff);
-            AscendC::Reg::Sub(xReg, xReg, mReg, mask);
+            AscendC::Reg::Muls(hxReg, xReg, 0.5f, mask);  // x*0.5 (exact power of two)
+            AscendC::Reg::Muls(hdReg, mReg, 0.5f, mask);  // m*0.5 (exact power of two)
+            AscendC::Reg::Sub(hdReg, hxReg, hdReg, mask); // halfDiff = (x-m)*0.5, no overflow
+            AscendC::Reg::StoreAlign(xCtrOut + off, hdReg, mask);
+            AscendC::Reg::Sub(xReg, xReg, mReg, mask); // x-m (may saturate, feeds x_norm only)
             AscendC::Reg::Mul(xReg, xReg, invReg, mask);
             AscendC::Reg::StoreAlign(xNormOut + off, xReg, mask);
         }
@@ -234,6 +286,90 @@ __simd_vf__ inline void Bn3dScaleMulVfImpl(__ubuf__ DType* gradsUb, __ubuf__ flo
         AscendC::Reg::LoadAlign(xnReg, xNorm + off);
         AscendC::Reg::Mul(gReg, gReg, xnReg, mask);
         AscendC::Reg::StoreAlign(preOut + off, gReg, mask);
+    }
+}
+
+// Largest finite fp32 value; |x_norm| is strictly greater only when x_norm is +-Inf.
+constexpr float kXNormFltMax = 3.402823466e+38f;
+
+// p_scale VFCHAIN_002 (tail-R / AB) overflow fallback: on lanes with |x_norm| > FLT_MAX, overwrite preOut with
+// ((g_f32*inv_std_bc)*2)*halfDiff through the lane mask; every other lane keeps its VFCHAIN_000 value.
+// halfDiff = (x-m)*0.5 (from Bn3dXNormTailRVfImpl) is always finite for finite x/m, so the halved form evaluates
+// the mathematically identical (g*invstd)*(x-m) without the 0*Inf=NaN saturation the full-width subtraction
+// suffers on opposite-sign-extreme inputs (g=0 -> true contribution 0). When x or m itself is NaN/+-Inf,
+// halfDiff is NaN/+-Inf and IEEE propagation (incl. 0*Inf=NaN) is preserved bit-for-bit.
+template <typename DType>
+__simd_vf__ inline void Bn3dScaleMulFallbackTailRVfImpl(__ubuf__ DType* gradsUb, __ubuf__ float* invStdPerA,
+                                                        __ubuf__ float* xCtr, __ubuf__ float* xNorm,
+                                                        __ubuf__ float* preOut, uint32_t rBundle, uint16_t aEntriesU16,
+                                                        uint16_t repPerRow)
+{
+    AscendC::Reg::RegTensor<float> gReg, hdReg, invReg, xnReg, gInvReg;
+    AscendC::Reg::MaskReg mask, badMask, ovfMask;
+    auto allMask = AscendC::Reg::CreateMask<float, AscendC::Reg::MaskPattern::ALL>();
+    for (uint16_t a = 0; a < aEntriesU16; ++a) {
+        AscendC::Reg::LoadAlign<float, AscendC::Reg::LoadDist::DIST_BRC_B32>(invReg,
+                                                                             invStdPerA + a); // read1->all lanes
+        int32_t rowBase = static_cast<int32_t>(a) * static_cast<int32_t>(rBundle);
+        uint32_t remaining = rBundle;
+        for (uint16_t r = 0; r < repPerRow; ++r) {
+            int32_t off = rowBase + static_cast<int32_t>(r) * static_cast<int32_t>(kRepF32);
+            mask = AscendC::Reg::UpdateMask<float>(remaining);
+            if constexpr (Bn3dNeedCast<DType>()) {
+                AscendC::Reg::RegTensor<DType> bReg;
+                AscendC::Reg::LoadAlign<DType, AscendC::Reg::LoadDist::DIST_UNPACK_B16>(bReg, gradsUb + off);
+                AscendC::Reg::Cast<float, DType, kCastTraitToFp32>(gReg, bReg, mask);
+            } else {
+                AscendC::Reg::LoadAlign(gReg, reinterpret_cast<__ubuf__ float*>(gradsUb) + off);
+            }
+            AscendC::Reg::LoadAlign(hdReg, xCtr + off);
+            AscendC::Reg::Mul(gInvReg, gReg, invReg, mask); // gInv = g*invstd
+            AscendC::Reg::Muls(gReg, gInvReg, 2.0f, mask);  // gInv*2 (exact power of two)
+            AscendC::Reg::Mul(gReg, gReg, hdReg, mask);     // (gInv*2)*halfDiff == gInv*(x-m)
+            AscendC::Reg::LoadAlign(xnReg, xNorm + off);
+            AscendC::Reg::Abs(xnReg, xnReg, mask);
+            AscendC::Reg::Compares<float, AscendC::CMPMODE::GT>(badMask, xnReg, kXNormFltMax, mask);
+            AscendC::Reg::And(ovfMask, badMask, mask, allMask);
+            AscendC::Reg::StoreAlign(preOut + off, gReg, ovfMask);
+        }
+    }
+}
+
+// p_scale VFCHAIN_002 (tail-A / BA) overflow fallback: same rule as tail-R, inv_std taken per inner-A segment.
+template <typename DType>
+__simd_vf__ inline void Bn3dScaleMulFallbackTailAVfImpl(__ubuf__ DType* gradsUb, __ubuf__ float* invStdPerA,
+                                                        __ubuf__ float* xCtr, __ubuf__ float* xNorm,
+                                                        __ubuf__ float* preOut, uint32_t aBundle, uint16_t rRowsU16,
+                                                        uint16_t repPerRow)
+{
+    AscendC::Reg::RegTensor<float> gReg, hdReg, invReg, xnReg, gInvReg;
+    AscendC::Reg::MaskReg mask, badMask, ovfMask;
+    auto allMask = AscendC::Reg::CreateMask<float, AscendC::Reg::MaskPattern::ALL>();
+    for (uint16_t r = 0; r < rRowsU16; ++r) {
+        int32_t rowBase = static_cast<int32_t>(r) * static_cast<int32_t>(aBundle);
+        uint32_t remaining = aBundle;
+        for (uint16_t j = 0; j < repPerRow; ++j) {
+            int32_t segOff = static_cast<int32_t>(j) * static_cast<int32_t>(kRepF32);
+            int32_t off = rowBase + segOff;
+            mask = AscendC::Reg::UpdateMask<float>(remaining);
+            if constexpr (Bn3dNeedCast<DType>()) {
+                AscendC::Reg::RegTensor<DType> bReg;
+                AscendC::Reg::LoadAlign<DType, AscendC::Reg::LoadDist::DIST_UNPACK_B16>(bReg, gradsUb + off);
+                AscendC::Reg::Cast<float, DType, kCastTraitToFp32>(gReg, bReg, mask);
+            } else {
+                AscendC::Reg::LoadAlign(gReg, reinterpret_cast<__ubuf__ float*>(gradsUb) + off);
+            }
+            AscendC::Reg::LoadAlign(hdReg, xCtr + off);
+            AscendC::Reg::LoadAlign(invReg, invStdPerA + segOff);
+            AscendC::Reg::Mul(gInvReg, gReg, invReg, mask); // gInv = g*invstd
+            AscendC::Reg::Muls(gReg, gInvReg, 2.0f, mask);  // gInv*2 (exact power of two)
+            AscendC::Reg::Mul(gReg, gReg, hdReg, mask);     // (gInv*2)*halfDiff == gInv*(x-m)
+            AscendC::Reg::LoadAlign(xnReg, xNorm + off);
+            AscendC::Reg::Abs(xnReg, xnReg, mask);
+            AscendC::Reg::Compares<float, AscendC::CMPMODE::GT>(badMask, xnReg, kXNormFltMax, mask);
+            AscendC::Reg::And(ovfMask, badMask, mask, allMask);
+            AscendC::Reg::StoreAlign(preOut + off, gReg, ovfMask);
+        }
     }
 }
 
@@ -345,6 +481,117 @@ __simd_vf__ inline void Bn3dDuplicateVfImpl(__ubuf__ DType* outPtr, DType value,
     }
 }
 
+// Scaled-reduction guard (retest#74 hole-2): in-place multiply a fp32 tile by an exact power of two.
+// Scaling by 2^k is lossless (exponent shift only), keeps +-Inf/NaN lanes propagating untouched, and lets the
+// reduction tree accumulate partial sums that would otherwise saturate to +-Inf and collide into NaN.
+__simd_vf__ inline void Bn3dMulsVfImpl(__ubuf__ float* src, __ubuf__ float* dst, float scale, uint32_t totalElems,
+                                       uint16_t repeatTime)
+{
+    AscendC::Reg::RegTensor<float> vReg;
+    AscendC::Reg::MaskReg mask;
+    uint32_t remaining = totalElems;
+    for (uint16_t i = 0; i < repeatTime; ++i) {
+        int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepF32);
+        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        AscendC::Reg::LoadAlign(vReg, src + off);
+        AscendC::Reg::Muls(vReg, vReg, scale, mask);
+        AscendC::Reg::StoreAlign(dst + off, vReg, mask);
+    }
+}
+
+// Scaled-reduction guard: |v| with non-finite lanes (NaN/+-Inf) zeroed out.
+// Used to derive the magnitude bound from finite terms only (Inf terms cannot be rescued by any scaling and
+// their true partial sum is already +-Inf/NaN, which the tree reproduces).
+__simd_vf__ inline void Bn3dAbsFiniteVfImpl(__ubuf__ float* src, __ubuf__ float* dst, uint32_t totalElems,
+                                            uint16_t repeatTime)
+{
+    AscendC::Reg::RegTensor<float> vReg, aReg, zeroReg;
+    AscendC::Reg::MaskReg mask, leMask, eqMask, finMask;
+    AscendC::Reg::Duplicate(zeroReg, 0.0f);
+    uint32_t remaining = totalElems;
+    for (uint16_t i = 0; i < repeatTime; ++i) {
+        int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepF32);
+        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        AscendC::Reg::LoadAlign(vReg, src + off);
+        AscendC::Reg::Abs(aReg, vReg, mask); // |v| (NaN stays NaN, compares false)
+        AscendC::Reg::Compares<float, AscendC::CMPMODE::LE>(leMask, aReg, kXNormFltMax, mask);
+        AscendC::Reg::Compare<float, AscendC::CMPMODE::EQ>(eqMask, vReg, vReg, mask); // NaN != NaN
+        AscendC::Reg::And(finMask, leMask, eqMask, mask);
+        AscendC::Reg::Select(aReg, aReg, zeroReg, finMask); // finite -> |v|, else 0
+        AscendC::Reg::StoreAlign(dst + off, aReg, mask);
+    }
+}
+
+// Scaled-reduction guard: element-wise max accumulation (acc = max(acc, rhs), both tiles totalElems wide).
+__simd_vf__ inline void Bn3dMaxVfImpl(__ubuf__ float* acc, __ubuf__ float* rhs, uint32_t totalElems,
+                                      uint16_t repeatTime)
+{
+    AscendC::Reg::RegTensor<float> aReg, bReg;
+    AscendC::Reg::MaskReg mask;
+    uint32_t remaining = totalElems;
+    for (uint16_t i = 0; i < repeatTime; ++i) {
+        int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepF32);
+        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        AscendC::Reg::LoadAlign(aReg, acc + off);
+        AscendC::Reg::LoadAlign(bReg, rhs + off);
+        AscendC::Reg::Max(aReg, aReg, bReg, mask);
+        AscendC::Reg::StoreAlign(acc + off, aReg, mask);
+    }
+}
+
+// Scaled-reduction guard: make preceding vector-pipe stores visible to the scalar pipe before UB scalar
+// reads (asc_vf_call/vector intrinsics are asynchronously executed; a plain scalar load may observe stale
+// memory). The V->S hardware event pair is the official fence for this direction.
+__aicore__ inline void Bn3dVfToScalarSync()
+{
+    AscendC::SetFlag<AscendC::HardEvent::V_S>(0);
+    AscendC::WaitFlag<AscendC::HardEvent::V_S>(0);
+}
+
+// Scaled-reduction guard: power-of-two down-shift k so that (max |term| * addendCount) * 2^-k < 2^127 <=
+// FLT_MAX — every partial sum of the scaled tree stays in the finite fp32 range. k is derived from the biased
+// exponent of maxAbs (maxAbs < 2^(eMax+1)) and ceil(log2(addendCount)) (addendCount <= 2^eR), with +1 slack.
+__aicore__ inline int32_t Bn3dComputeOverflowShift(float maxAbs, int64_t addendCount)
+{
+    union Bn3dFloatBits {
+        float f;
+        uint32_t u;
+    };
+    Bn3dFloatBits b;
+    b.f = maxAbs;
+    if (!(b.f > 0.0f)) { // 0 / NaN / negative -> no scaling possible or needed
+        return 0;
+    }
+    const int32_t eMax = static_cast<int32_t>((b.u >> 23) & 0xFFu) - 127;
+    int32_t eR = 0;
+    while ((static_cast<int64_t>(1) << eR) < addendCount && eR < 62) {
+        ++eR;
+    }
+    int32_t k = eMax + eR - 126; // 2^(eMax+1) * 2^eR * 2^-k < 2^127
+    if (k < 0) {
+        return 0;
+    }
+    return (k > 126) ? 126 : k;
+}
+
+// Scaled-reduction guard: exact 2^e for e in [-126, 126] (normal range, exponent-field construction).
+__aicore__ inline float Bn3dPow2i(int32_t e)
+{
+    union Bn3dFloatBits {
+        float f;
+        uint32_t u;
+    };
+    Bn3dFloatBits b;
+    if (e < -126) {
+        e = -126;
+    }
+    if (e > 126) {
+        e = 126;
+    }
+    b.u = static_cast<uint32_t>(e + 127) << 23;
+    return b.f;
+}
+
 // GM->UB axis mapping descriptor.
 struct Bn3dUBAxisDesc {
     int32_t gmIdx;
@@ -371,6 +618,10 @@ public:
         bisectionPos_ = Bn3dFindNearestPower2(td_->rLoopCntTotal);
         bisectionTail_ = td_->rLoopCntTotal - bisectionPos_;
         cacheCount_ = Bn3dCalLog2(bisectionPos_) + 1;
+        rTotal_ = 1; // total R elements per channel (upper bound of addends per reduced lane)
+        for (int32_t i = 1; i < td_->axisNum; i += kAxisInterval) {
+            rTotal_ *= td_->axisShape[i];
+        }
 
         int64_t acc = 1;
         for (int32_t i = td_->axisNum - 1; i >= 0; --i) {
@@ -389,7 +640,7 @@ public:
 
         pipe_ = pipe;
         pipe_->InitBuffer(meanBcBuf_, td_->preBufSize);           // SLOT_000
-        pipe_->InitBuffer(varBuf_, td_->preBufSize);              // SLOT_004
+        pipe_->InitBuffer(varBuf_, td_->preBufSize);              // SLOT_004 (variance tile, then x_centered tile)
         pipe_->InitBuffer(preInBuf_, td_->preBufSize);            // SLOT_005
         pipe_->InitBuffer(invStdBuf_, td_->preBufSize);           // SLOT_006
         pipe_->InitBuffer(xNormBuf_, td_->preBufSize);            // SLOT_007
@@ -580,6 +831,26 @@ private:
             DoCachingVf(cacheID);
             AscendC::Mutex::Unlock<PIPE_V>(mutexId_);
         }
+
+        // ── Scaled-reduction guard (retest#74 hole-2) ──
+        // fp32 partial sums that saturate to +-Inf and collide (+Inf + -Inf) destroy the true finite value as
+        // NaN. When the tree root carries any non-finite lane, re-derive the magnitude bound (max |finite term|),
+        // pick an exact power-of-two down-shift k with Bn3dComputeOverflowShift, and redo the whole reduction
+        // with every term scaled by 2^-k; the rebuilt root is then scaled back by 2^k. Power-of-two scaling is
+        // lossless, so cases whose unscaled tree never overflowed keep bit-identical results (this whole block
+        // is skipped), and cases whose true value exceeds fp32 legitimately round back to +-Inf.
+        if (RootNonFinite(levelStride, laneA)) {
+            const float maxAbs = ScanMaxLoop(processIdx, chunkGmOff, aLen);
+            int32_t shift = Bn3dComputeOverflowShift(maxAbs, rTotal_);
+            if (shift == 0) {
+                // The scan pass overwrote the root level (cache level 0 doubles as the running-max slot when
+                // the tree has a single level), so the tree is always rebuilt; shift 1 is an exact power of
+                // two and reproduces the unscaled tree bit-for-bit (including its +-Inf/NaN propagation).
+                shift = 1;
+            }
+            ScaledReduceLoop(processIdx, chunkGmOff, aLen, Bn3dPow2i(-shift));
+            RootRescaleMuls(cacheCount_ - 1, levelStride, laneA, shift);
+        }
     }
 
     // One R chunk: CopyIn + PreElewise VF chain + pad clear -> preOut (in one MTE2/V segment pair).
@@ -588,9 +859,10 @@ private:
     {
         __ubuf__ DT* preIn = reinterpret_cast<__ubuf__ DT*>(preInBuf_.Get<DT>().GetPhyAddr());
 
-        if (processIdx == 1) { // p_scale: x -> x_norm; grads -> scale_mul
+        if (processIdx == 1) { // p_scale: x -> x_norm; grads -> scale_mul (+ x_norm overflow fallback)
             __ubuf__ float* meanBc = reinterpret_cast<__ubuf__ float*>(meanBcBuf_.Get<float>().GetPhyAddr());
             __ubuf__ float* invStd = reinterpret_cast<__ubuf__ float*>(invStdBuf_.Get<float>().GetPhyAddr());
+            __ubuf__ float* xCtr = reinterpret_cast<__ubuf__ float*>(varBuf_.Get<float>().GetPhyAddr());
             __ubuf__ float* xNorm = reinterpret_cast<__ubuf__ float*>(xNormBuf_.Get<float>().GetPhyAddr());
 
             AscendC::Mutex::Lock<PIPE_MTE2>(mutexId_);
@@ -598,7 +870,7 @@ private:
             AscendC::Mutex::Unlock<PIPE_MTE2>(mutexId_);
 
             AscendC::Mutex::Lock<PIPE_V>(mutexId_);
-            XNormChainVf(preIn, meanBc, invStd, xNorm, aLen);
+            XNormChainVf(preIn, meanBc, invStd, xNorm, xCtr, aLen);
             AscendC::Mutex::Unlock<PIPE_V>(mutexId_);
 
             AscendC::Mutex::Lock<PIPE_MTE2>(mutexId_);
@@ -607,6 +879,7 @@ private:
 
             AscendC::Mutex::Lock<PIPE_V>(mutexId_);
             ScaleMulChainVf(preIn, xNorm, preOut);
+            ScaleMulFallbackChainVf(preIn, invStd, xCtr, xNorm, preOut, aLen);
             ClearChunkExtensionVf(preOut, rLen);
             if (isTailR_) {
                 ClearInnerBurstTailPadVf(preOut, rLen);
@@ -685,18 +958,18 @@ private:
         asc_vf_call<Bn3dCastGradsVfImpl<DT>>(gradsUb, preOut, totalElems, repeatTime);
     }
     __aicore__ inline void XNormChainVf(__ubuf__ DT* xUb, __ubuf__ float* meanBc, __ubuf__ float* invStd,
-                                        __ubuf__ float* xNorm, int64_t aLen)
+                                        __ubuf__ float* xNorm, __ubuf__ float* xCtr, int64_t aLen)
     {
         const uint32_t laneA = static_cast<uint32_t>(td_->aUbFactor * td_->innerAProdAlign);
         const uint32_t rBundle = static_cast<uint32_t>(td_->rUbFactorAlign * td_->innerRProdAlign);
         if (isTailR_) {
             const uint16_t repPerRow = static_cast<uint16_t>(Bn3dCeilDiv(rBundle, kRepF32U16));
-            asc_vf_call<Bn3dXNormTailRVfImpl<DT>>(xUb, meanBc, invStd, xNorm, rBundle, static_cast<uint16_t>(laneA),
-                                                  repPerRow);
+            asc_vf_call<Bn3dXNormTailRVfImpl<DT>>(xUb, meanBc, invStd, xNorm, xCtr, rBundle,
+                                                  static_cast<uint16_t>(laneA), repPerRow);
         } else {
             const uint16_t repPerRow = static_cast<uint16_t>(Bn3dCeilDiv(laneA, kRepF32U16));
-            asc_vf_call<Bn3dXNormTailAVfImpl<DT>>(xUb, meanBc, invStd, xNorm, laneA, static_cast<uint16_t>(rBundle),
-                                                  repPerRow);
+            asc_vf_call<Bn3dXNormTailAVfImpl<DT>>(xUb, meanBc, invStd, xNorm, xCtr, laneA,
+                                                  static_cast<uint16_t>(rBundle), repPerRow);
         }
     }
     __aicore__ inline void ScaleMulChainVf(__ubuf__ DT* gradsUb, __ubuf__ float* xNorm, __ubuf__ float* preOut)
@@ -705,6 +978,21 @@ private:
                                                           td_->innerRProdAlign);
         const uint16_t repeatTime = static_cast<uint16_t>(Bn3dCeilDiv(totalElems, kRepF32U16));
         asc_vf_call<Bn3dScaleMulVfImpl<DT>>(gradsUb, xNorm, preOut, totalElems, repeatTime);
+    }
+    __aicore__ inline void ScaleMulFallbackChainVf(__ubuf__ DT* gradsUb, __ubuf__ float* invStd, __ubuf__ float* xCtr,
+                                                   __ubuf__ float* xNorm, __ubuf__ float* preOut, int64_t aLen)
+    {
+        const uint32_t laneA = static_cast<uint32_t>(td_->aUbFactor * td_->innerAProdAlign);
+        const uint32_t rBundle = static_cast<uint32_t>(td_->rUbFactorAlign * td_->innerRProdAlign);
+        if (isTailR_) {
+            const uint16_t repPerRow = static_cast<uint16_t>(Bn3dCeilDiv(rBundle, kRepF32U16));
+            asc_vf_call<Bn3dScaleMulFallbackTailRVfImpl<DT>>(gradsUb, invStd, xCtr, xNorm, preOut, rBundle,
+                                                             static_cast<uint16_t>(laneA), repPerRow);
+        } else {
+            const uint16_t repPerRow = static_cast<uint16_t>(Bn3dCeilDiv(laneA, kRepF32U16));
+            asc_vf_call<Bn3dScaleMulFallbackTailAVfImpl<DT>>(gradsUb, invStd, xCtr, xNorm, preOut, laneA,
+                                                             static_cast<uint16_t>(rBundle), repPerRow);
+        }
     }
     __aicore__ inline void MergeTmpBufVf(__ubuf__ float* mainBuf, __ubuf__ float* tailBuf)
     {
@@ -721,6 +1009,155 @@ private:
         const uint16_t repeatTime = static_cast<uint16_t>(Bn3dCeilDiv(laneN, kRepF32U16));
         __ubuf__ float* cachePtr = reinterpret_cast<__ubuf__ float*>(cacheBuf_.Get<float>().GetPhyAddr());
         asc_vf_call<Bn3dDoCachingVfImpl>(cachePtr, laneN, levelStride, levelOff, repeatTime, cacheID);
+    }
+
+    // ── Scaled-reduction guard helpers (retest#74 hole-2) ──
+    // Non-finite detection reads the root lanes directly from the scalar side (NaN fails both <= FLT_MAX
+    // comparisons, so every non-finite lane is caught); runs once per A-chunk only on the slow path check.
+    __aicore__ inline bool RootNonFinite(uint32_t levelStride, uint32_t laneN)
+    {
+        const int32_t rootOff = static_cast<int32_t>(cacheCount_ - 1) * static_cast<int32_t>(levelStride);
+        Bn3dVfToScalarSync(); // tree-root stores from the normal pass must be visible to the scalar read
+        auto root = cacheBuf_.Get<float>();
+        for (uint32_t i = 0; i < laneN; ++i) {
+            const float v = root.GetValue(static_cast<uint32_t>(rootOff) + i);
+            if (!(v >= -kXNormFltMax && v <= kXNormFltMax)) {
+                return true; // NaN (all compares false) or +-Inf
+            }
+        }
+        return false;
+    }
+
+    // Magnitude scan: redo the per-chunk elementwise chain (not the reduction), copy |finite term| into the
+    // dead preInBuf_ tile, reduce per-A-lane max with the same AR/RA srcShape the main ReduceSum uses (dst =
+    // cache root level, the scan pass builds no tree so the whole cacheBuf is idle), accumulate the running
+    // per-lane max into cache level 0, and fold the global max on the scalar side once at the end.
+    __aicore__ inline float ScanMaxLoop(int32_t processIdx, int64_t chunkGmOff, int64_t aLen)
+    {
+        __ubuf__ float* preRes = reinterpret_cast<__ubuf__ float*>(preReduceResult_.Get<float>().GetPhyAddr());
+        __ubuf__ float* preResTail = reinterpret_cast<__ubuf__ float*>(preReduceResultTail_.Get<float>().GetPhyAddr());
+        __ubuf__ float* scanTmp = reinterpret_cast<__ubuf__ float*>(preInBuf_.Get<float>().GetPhyAddr());
+        const uint32_t laneA = static_cast<uint32_t>(td_->aUbFactor * td_->innerAProdAlign);
+        const uint32_t levelStride = static_cast<uint32_t>(Bn3dCeilAlign(laneA, kUbBlockF32));
+        const int32_t rootOff = static_cast<int32_t>(cacheCount_ - 1) * static_cast<int32_t>(levelStride);
+        __ubuf__ float* maxAcc = reinterpret_cast<__ubuf__ float*>(cacheBuf_.Get<float>().GetPhyAddr());
+        __ubuf__ float* chunkMax = maxAcc + rootOff;
+        const uint32_t totalElems = static_cast<uint32_t>(td_->aUbFactor * td_->innerAProdAlign * td_->rUbFactorAlign *
+                                                          td_->innerRProdAlign);
+        const uint16_t repeatTime = static_cast<uint16_t>(Bn3dCeilDiv(totalElems, kRepF32U16));
+        const uint16_t accRep = static_cast<uint16_t>(Bn3dCeilDiv(laneA, kRepF32U16));
+
+        AscendC::Mutex::Lock<PIPE_V>(mutexId_);
+        asc_vf_call<Bn3dDuplicateVfImpl<float>>(maxAcc, 0.0f, laneA, accRep);
+        AscendC::Mutex::Unlock<PIPE_V>(mutexId_);
+
+        for (int64_t rIdx = 0; rIdx < bisectionPos_; ++rIdx) {
+            int64_t rOuterIdx[MAX_PATTERN_RANK] = {0};
+            int64_t rChunkIdxMain = 0, rLenMain = 0;
+            const int64_t rOffMain = UnravelRLoop(rIdx, rOuterIdx, rChunkIdxMain, rLenMain);
+            ProcessOneRChunk(processIdx, chunkGmOff + rOffMain, aLen, rLenMain, preRes);
+
+            if (rIdx < bisectionTail_) {
+                int64_t rOuterIdxTail[MAX_PATTERN_RANK] = {0};
+                int64_t rChunkIdxTail = 0, rLenTail = 0;
+                const int64_t rOffTail = UnravelRLoop(rIdx + bisectionPos_, rOuterIdxTail, rChunkIdxTail, rLenTail);
+                ProcessOneRChunk(processIdx, chunkGmOff + rOffTail, aLen, rLenTail, preResTail);
+
+                AscendC::Mutex::Lock<PIPE_V>(mutexId_);
+                MergeTmpBufVf(preRes, preResTail);
+                AscendC::Mutex::Unlock<PIPE_V>(mutexId_);
+            }
+
+            AscendC::Mutex::Lock<PIPE_V>(mutexId_);
+            asc_vf_call<Bn3dAbsFiniteVfImpl>(preRes, scanTmp, totalElems, repeatTime);
+            if (isTailR_) {
+                uint32_t srcShape[kReduceShapeDim] = {
+                    laneA, static_cast<uint32_t>(td_->rUbFactorAlign * td_->innerRProdAlign)};
+                AscendC::ReduceMax<float, AscendC::Pattern::Reduce::AR, /*isReuseSource=*/false>(
+                    cacheBuf_.Get<float>()[rootOff], preInBuf_.Get<float>(), preReduceResultTail_.Get<uint8_t>(),
+                    srcShape, /*srcInnerPad=*/true);
+            } else {
+                uint32_t srcShape[kReduceShapeDim] = {static_cast<uint32_t>(td_->rUbFactorAlign * td_->innerRProdAlign),
+                                                      laneA};
+                AscendC::ReduceMax<float, AscendC::Pattern::Reduce::RA, /*isReuseSource=*/false>(
+                    cacheBuf_.Get<float>()[rootOff], preInBuf_.Get<float>(), preReduceResultTail_.Get<uint8_t>(),
+                    srcShape, /*srcInnerPad=*/true);
+            }
+            asc_vf_call<Bn3dMaxVfImpl>(maxAcc, chunkMax, laneA, accRep);
+            AscendC::Mutex::Unlock<PIPE_V>(mutexId_);
+        }
+        Bn3dVfToScalarSync(); // vector maxAcc stores must be visible before the scalar fold below
+        float maxSoFar = 0.0f;
+        for (uint32_t i = 0; i < laneA; ++i) {
+            const float v = cacheBuf_.Get<float>().GetValue(i);
+            if (v > maxSoFar) {
+                maxSoFar = v;
+            }
+        }
+        return maxSoFar;
+    }
+
+    // Scaled redo of the full reduction: same chunk pipeline, but preOut is scaled by an exact power of two
+    // before entering ReduceSum/DoCaching, so no partial sum saturates.
+    __aicore__ inline void ScaledReduceLoop(int32_t processIdx, int64_t chunkGmOff, int64_t aLen, float scaleDown)
+    {
+        __ubuf__ float* preRes = reinterpret_cast<__ubuf__ float*>(preReduceResult_.Get<float>().GetPhyAddr());
+        __ubuf__ float* preResTail = reinterpret_cast<__ubuf__ float*>(preReduceResultTail_.Get<float>().GetPhyAddr());
+        const uint32_t laneA = static_cast<uint32_t>(td_->aUbFactor * td_->innerAProdAlign);
+        const uint32_t levelStride = static_cast<uint32_t>(Bn3dCeilAlign(laneA, kUbBlockF32));
+        const uint32_t totalElems = static_cast<uint32_t>(td_->aUbFactor * td_->innerAProdAlign * td_->rUbFactorAlign *
+                                                          td_->innerRProdAlign);
+        const uint16_t repeatTime = static_cast<uint16_t>(Bn3dCeilDiv(totalElems, kRepF32U16));
+        for (int64_t rIdx = 0; rIdx < bisectionPos_; ++rIdx) {
+            int64_t rOuterIdx[MAX_PATTERN_RANK] = {0};
+            int64_t rChunkIdxMain = 0, rLenMain = 0;
+            const int64_t rOffMain = UnravelRLoop(rIdx, rOuterIdx, rChunkIdxMain, rLenMain);
+            ProcessOneRChunk(processIdx, chunkGmOff + rOffMain, aLen, rLenMain, preRes);
+
+            if (rIdx < bisectionTail_) {
+                int64_t rOuterIdxTail[MAX_PATTERN_RANK] = {0};
+                int64_t rChunkIdxTail = 0, rLenTail = 0;
+                const int64_t rOffTail = UnravelRLoop(rIdx + bisectionPos_, rOuterIdxTail, rChunkIdxTail, rLenTail);
+                ProcessOneRChunk(processIdx, chunkGmOff + rOffTail, aLen, rLenTail, preResTail);
+
+                AscendC::Mutex::Lock<PIPE_V>(mutexId_);
+                MergeTmpBufVf(preRes, preResTail);
+                AscendC::Mutex::Unlock<PIPE_V>(mutexId_);
+            }
+
+            const uint16_t cacheID = Bn3dGetCacheID(rIdx);
+            const int32_t levelOff = static_cast<int32_t>(cacheID) * static_cast<int32_t>(levelStride);
+
+            AscendC::Mutex::Lock<PIPE_V>(mutexId_);
+            asc_vf_call<Bn3dMulsVfImpl>(preRes, preRes, scaleDown, totalElems, repeatTime);
+            if (isTailR_) {
+                uint32_t srcShape[kReduceShapeDim] = {
+                    laneA, static_cast<uint32_t>(td_->rUbFactorAlign * td_->innerRProdAlign)};
+                AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, /*isReuseSource=*/true>(
+                    cacheBuf_.Get<float>()[levelOff], preReduceResult_.Get<float>(),
+                    preReduceResultTail_.Get<uint8_t>(), srcShape, /*srcInnerPad=*/true);
+            } else {
+                uint32_t srcShape[kReduceShapeDim] = {static_cast<uint32_t>(td_->rUbFactorAlign * td_->innerRProdAlign),
+                                                      laneA};
+                AscendC::ReduceSum<float, AscendC::Pattern::Reduce::RA, /*isReuseSource=*/true>(
+                    cacheBuf_.Get<float>()[levelOff], preReduceResult_.Get<float>(),
+                    preReduceResultTail_.Get<uint8_t>(), srcShape, /*srcInnerPad=*/true);
+            }
+            DoCachingVf(cacheID);
+            AscendC::Mutex::Unlock<PIPE_V>(mutexId_);
+        }
+    }
+
+    // Scale the rebuilt tree root back by 2^shift (exact power of two; overflow of the true value lands on
+    // the correct +-Inf, cancellation-free finite values are restored losslessly).
+    __aicore__ inline void RootRescaleMuls(int32_t rootLevel, uint32_t levelStride, uint32_t laneN, int32_t shift)
+    {
+        const int32_t rootOff = rootLevel * static_cast<int32_t>(levelStride);
+        const uint16_t repeatTime = static_cast<uint16_t>(Bn3dCeilDiv(laneN, kRepF32U16));
+        __ubuf__ float* root = reinterpret_cast<__ubuf__ float*>(cacheBuf_.Get<float>().GetPhyAddr()) + rootOff;
+        AscendC::Mutex::Lock<PIPE_V>(mutexId_);
+        asc_vf_call<Bn3dMulsVfImpl>(root, root, Bn3dPow2i(shift), laneN, repeatTime);
+        AscendC::Mutex::Unlock<PIPE_V>(mutexId_);
     }
 
     // ── ExtensionPad / BurstPad clear (sum reducer, fp32) ──
@@ -870,13 +1307,23 @@ private:
         const int64_t target0Bytes = ubAxes[0].paddedNum * dtBytes;
         ext.dstStride = (target0Bytes - copyPadBytes) / static_cast<int64_t>(kUbBlockBytes);
 
+        int64_t srcStrideBytes = 0;
         if (axisCnt > 1) {
             ext.blockCount = static_cast<uint16_t>(ubAxes[1].actualNum);
-            ext.srcStride = ubAxes[1].gmStride * dtBytes - static_cast<int64_t>(ext.blockLen);
+            // ext.srcStride is a uint32 field: the byte stride between blocks must fit
+            // uint32. Compute it in int64 first, then narrow explicitly.
+            srcStrideBytes = ubAxes[1].gmStride * dtBytes - static_cast<int64_t>(ext.blockLen);
+            ext.srcStride = static_cast<uint32_t>(srcStrideBytes);
         } else {
             ext.blockCount = 1;
             ext.srcStride = 0;
         }
+        // A byte stride outside [0, 0xFFFFFFFF] cannot be expressed by the hardware
+        // stride field: fold the ubAxes[1] block loop into a software loop with int64
+        // offsets. Positive overflow is a true stride >= 2^32; a negative value can
+        // only arise when ubAxes[1].gmStride * dtBytes wraps int64 (inner GM extent
+        // beyond ~2^61 elements), so both int64-overflow directions divert here.
+        const bool srcStrideOverflow = (axisCnt > 1) && (srcStrideBytes > 0xFFFFFFFFLL || srcStrideBytes < 0);
 
         int64_t ubStride[MAX_PATTERN_RANK] = {0};
         ubStride[0] = dtBytes;
@@ -915,7 +1362,24 @@ private:
                 addGm += ix * ubAxes[k].gmStride;
                 addUbBytes += ix * ubStride[k];
             }
-            DataCopyPad(preInLocal[addUbBytes / dtBytes], srcGm[baseGmOff + addGm], ext, padParams);
+            if (srcStrideOverflow) {
+                // Software block loop: per-block copy with explicit int64 GM/UB offsets.
+                // Source block step = ubAxes[1].gmStride elements (= blockLen + srcStride);
+                // destination block step = target0Bytes bytes, the same layout the
+                // hardware block loop lays out via dstStride.
+                DataCopyExtParams seg = ext;
+                seg.blockCount = 1;
+                seg.srcStride = 0;
+                seg.dstStride = 0;
+                const int64_t blockCnt = static_cast<int64_t>(ubAxes[1].actualNum);
+                for (int64_t b = 0; b < blockCnt; ++b) {
+                    const int64_t srcOff = baseGmOff + addGm + b * ubAxes[1].gmStride;
+                    const int64_t dstBytes = addUbBytes + b * target0Bytes;
+                    DataCopyPad(preInLocal[dstBytes / dtBytes], srcGm[srcOff], seg, padParams);
+                }
+            } else {
+                DataCopyPad(preInLocal[addUbBytes / dtBytes], srcGm[baseGmOff + addGm], ext, padParams);
+            }
         }
         if (useLoopMode) {
             ResetLoopModePara(DataCopyMVType::OUT_TO_UB);
@@ -961,13 +1425,14 @@ private:
     int64_t bisectionPos_ = 0;
     int64_t bisectionTail_ = 0;
     int64_t cacheCount_ = 0;
+    int64_t rTotal_ = 1;
     int64_t outStride_[MAX_PATTERN_RANK] = {0};
 
     GlobalTensor<DT> gradsGm_, xGm_;
     GlobalTensor<float> batchMeanGm_, batchVarianceGm_, diffScaleGm_, diffOffsetGm_;
     TPipe* pipe_ = nullptr;
     TBuf<QuePosition::VECCALC> meanBcBuf_;           // SLOT_000
-    TBuf<QuePosition::VECCALC> varBuf_;              // SLOT_004
+    TBuf<QuePosition::VECCALC> varBuf_;              // SLOT_004 (variance tile -> x_centered tile, p_scale)
     TBuf<QuePosition::VECCALC> preInBuf_;            // SLOT_005
     TBuf<QuePosition::VECCALC> invStdBuf_;           // SLOT_006
     TBuf<QuePosition::VECCALC> xNormBuf_;            // SLOT_007

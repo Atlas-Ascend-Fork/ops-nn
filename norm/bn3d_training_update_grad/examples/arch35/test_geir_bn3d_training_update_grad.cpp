@@ -41,29 +41,31 @@ using std::string;
 using std::unique_ptr;
 using std::vector;
 
-// GEIR 专用宏：添加输入placeholder到图中
-#define ADD_INPUT(inputIndex, inputName, inputShape, inputFormat)                                          \
-    do {                                                                                                   \
-        vector<int64_t> placeholder##inputIndex##_shape = inputShape;                                      \
-        auto placeholder##inputIndex = op::Data("placeholder" + inputIndex).set_attr_index(0);             \
-        TensorDesc placeholder##inputIndex##_desc = TensorDesc(ge::Shape(placeholder##inputIndex##_shape), \
-                                                               inputFormat, DT_FLOAT);                     \
-        placeholder##inputIndex##_desc.SetPlacement(ge::kPlacementHost);                                   \
-        placeholder##inputIndex##_desc.SetFormat(inputFormat);                                             \
-        placeholder##inputIndex##_desc.SetOriginFormat(inputFormat);                                       \
-        Tensor tensor_placeholder##inputIndex;                                                             \
-        ret = GenOnesDataFloat32(placeholder##inputIndex##_shape, tensor_placeholder##inputIndex,          \
-                                 placeholder##inputIndex##_desc, inputDataHolder);                         \
-        if (ret != SUCCESS) {                                                                              \
-            printf("%s - ERROR - [XIR]: Generate input data failed\n", GetTime().c_str());                 \
-            return FAILED;                                                                                 \
-        }                                                                                                  \
-        placeholder##inputIndex.update_input_desc_x(placeholder##inputIndex##_desc);                       \
-        placeholder##inputIndex.update_output_desc_y(placeholder##inputIndex##_desc);                      \
-        input.push_back(tensor_placeholder##inputIndex);                                                   \
-        graph.AddOp(placeholder##inputIndex);                                                              \
-        bn3d_training_update_grad_op.set_input_##inputName(placeholder##inputIndex);                       \
-        inputs.push_back(placeholder##inputIndex);                                                         \
+// GEIR 专用宏：添加输入placeholder到图中（inputIndex 1..4 绑定 RunGraph 输入向量的
+// 第 inputIndex-1 路；节点名按索引拼接，供构图日志辨识）
+#define ADD_INPUT(inputIndex, inputName, inputShape, inputFormat)                                                      \
+    do {                                                                                                               \
+        vector<int64_t> placeholder##inputIndex##_shape = inputShape;                                                  \
+        auto placeholder##inputIndex = op::Data(std::string("placeholder").append(std::to_string(inputIndex)).c_str()) \
+                                           .set_attr_index(inputIndex - 1);                                            \
+        TensorDesc placeholder##inputIndex##_desc = TensorDesc(ge::Shape(placeholder##inputIndex##_shape),             \
+                                                               inputFormat, DT_FLOAT);                                 \
+        placeholder##inputIndex##_desc.SetPlacement(ge::kPlacementHost);                                               \
+        placeholder##inputIndex##_desc.SetFormat(inputFormat);                                                         \
+        placeholder##inputIndex##_desc.SetOriginFormat(inputFormat);                                                   \
+        Tensor tensor_placeholder##inputIndex;                                                                         \
+        ret = GenOnesDataFloat32(placeholder##inputIndex##_shape, tensor_placeholder##inputIndex,                      \
+                                 placeholder##inputIndex##_desc, inputDataHolder);                                     \
+        if (ret != SUCCESS) {                                                                                          \
+            printf("%s - ERROR - [XIR]: Generate input data failed\n", GetTime().c_str());                             \
+            return FAILED;                                                                                             \
+        }                                                                                                              \
+        placeholder##inputIndex.update_input_desc_x(placeholder##inputIndex##_desc);                                   \
+        placeholder##inputIndex.update_output_desc_y(placeholder##inputIndex##_desc);                                  \
+        input.push_back(tensor_placeholder##inputIndex);                                                               \
+        graph.AddOp(placeholder##inputIndex);                                                                          \
+        bn3d_training_update_grad_op.set_input_##inputName(placeholder##inputIndex);                                   \
+        inputs.push_back(placeholder##inputIndex);                                                                     \
     } while (0)
 
 #define LOG_PRINT(message, ...)         \
@@ -154,6 +156,7 @@ int main(int argc, char* argv[])
     ret = CreateOppInGraph(input, inputs, outputs, graph, inputDataHolder);
     if (ret != SUCCESS) {
         printf("%s - ERROR - [XIR]: Create ir graph failed\n", GetTime().c_str());
+        ge::GEFinalize(); // GE 已初始化，失败路径须释放 GE 全局上下文（与 AddGraph/RunGraph 失败路径一致）
         return FAILED;
     }
 

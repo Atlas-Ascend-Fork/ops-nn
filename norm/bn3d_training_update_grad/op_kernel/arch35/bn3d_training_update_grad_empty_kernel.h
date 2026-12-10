@@ -42,6 +42,9 @@ public:
         diffScaleGm_.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(diffScale));
         diffOffsetGm_.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(diffOffset));
         pipe_ = pipe;
+        if (td_->usedCoreNum == 0) {
+            return; // EMPTY_A：零工作量，全核早退，不创建 UB buffer（TPipe InitBuffer 要求 len > 0）
+        }
         pipe_->InitBuffer(outBuf_, td_->postBufSize);
     }
 

@@ -31,8 +31,11 @@ namespace ge {
 * gradient, with format NCDHW (5D) or NCHW/NHWC (4D).
 * @li x: A tensor of type float16 or float32 or bfloat16, the forward BatchNorm3D
 * input, with the same dtype/shape/format as "grads".
-* @li batch_mean: A 1D tensor of type float32, for the mean of "x". shape must be C channel.
-* @li batch_variance: A 1D tensor of type float32, for the variance of "x". shape must be C channel. \n
+ * @li batch_mean: A tensor of type float32, for the mean of "x". The shape has
+ * 0 to 8 dims, with at most one non-1 dim, which must equal the channel count
+ * C of "grads" (for example, (C,) or (1,C,1,1)).
+ * @li batch_variance: A tensor of type float32, for the variance of "x". The
+ * shape follows the same rule as batch_mean. \n
 
 * @par Attributes:
 * epsilon: An optional float32. Defaults to "0.0001". A small float number
@@ -40,14 +43,17 @@ namespace ge {
 
 * @par Outputs:
 * Two outputs, including:
-* @li diff_scale: A 1D tensor of type float32, the gradient to the scale (dL/dgamma).
-* shape must be C channel.
-* @li diff_offset: A 1D tensor of type float32, the gradient to the offset (dL/dbeta).
-* shape must be C channel. \n
+ * @li diff_scale: A tensor of type float32, the gradient to the scale (dL/dgamma).
+ * The shape is the same as that of batch_mean.
+ * @li diff_offset: A tensor of type float32, the gradient to the offset (dL/dbeta).
+ * The shape is the same as that of batch_mean. \n
 
-* @par Third-party framework compatibility
-* Compatible with the TensorFlow operator FusedBatchNormGradV3 (parameter-gradient part).
-*/
+ * @par Third-party framework compatibility
+ * Semantically corresponds to the parameter-gradient part of the TensorFlow operator
+ * FusedBatchNormGradV3 (grads w.r.t. scale and offset). This is a statement of semantic
+ * correspondence only: this operator is delivered as an Ascend C operator without any
+ * TensorFlow-facing adapter or plugin interface.
+ */
 #ifndef OPS_PROTO_DEF_BN3DTRAININGUPDATEGRAD
 #define OPS_PROTO_DEF_BN3DTRAININGUPDATEGRAD
 REG_OP(BN3DTrainingUpdateGrad)
