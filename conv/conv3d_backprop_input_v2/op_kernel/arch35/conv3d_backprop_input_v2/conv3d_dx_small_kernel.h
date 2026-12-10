@@ -538,7 +538,7 @@ private:
                 SetFlag<HardEvent::MTE1_M>(eventId);
                 WaitFlag<HardEvent::MTE1_M>(eventId);
                 bool segLastK = kOff + tiling_->baseK >= segEndK;
-                if (b1SegCnt_ > 1 && segLastK && gseg + 2 < b1TotalGseg_) {
+                if (b1SegCnt_ > 1 && segLastK && gseg + SMALL_KERNEL_B1_SEG_DB_CNT < b1TotalGseg_) {
                     // 本段 buffer 将被 gseg+2 装载覆写才需释放（镜像 A1 的 needReuseA1 同构判定）
                     SetFlag<HardEvent::MTE1_MTE2>(GetB1EventId(b1Buf));
                 }
