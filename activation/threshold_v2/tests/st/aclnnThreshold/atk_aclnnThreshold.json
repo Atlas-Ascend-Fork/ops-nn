@@ -1,0 +1,4524 @@
+[
+  {
+    "id": 0,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int64",
+        "shape": [
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 1,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int8",
+        "shape": [
+          8
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": -3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 2,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int8",
+        "shape": [
+          9
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": 4,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": -4,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 3,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          15
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 4,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          16
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": 9,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 5,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int64",
+        "shape": [
+          8,
+          17
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": 10,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": -7,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 6,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int32",
+        "shape": [
+          20,
+          16
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 7,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int32",
+        "shape": [
+          7,
+          256
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": -6,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": 8,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 8,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          7,
+          19,
+          7,
+          19
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": 7,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": 8,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 9,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [],
+        "range_values": [
+          -2
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 10,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          31
+        ],
+        "range_values": [
+          -3
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 11,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          33
+        ],
+        "range_values": [
+          -1
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 12,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          2,
+          0,
+          3
+        ],
+        "range_values": [
+          0,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 13,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          3,
+          257
+        ],
+        "range_values": [
+          -9,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 14,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          3,
+          17,
+          31
+        ],
+        "range_values": [
+          -2
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 15,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          4097
+        ],
+        "range_values": [
+          -8,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 16,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [],
+        "range_values": [
+          -2
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 17,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          31
+        ],
+        "range_values": [
+          -3
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 18,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          33
+        ],
+        "range_values": [
+          -1
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 19,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          2,
+          0,
+          3
+        ],
+        "range_values": [
+          0,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 20,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          3,
+          257
+        ],
+        "range_values": [
+          -9,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 21,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          2,
+          1,
+          5,
+          33
+        ],
+        "range_values": [
+          -2.5,
+          -1.5
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 22,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          4097
+        ],
+        "range_values": [
+          -8,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "bf16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 23,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [],
+        "range_values": [
+          -2
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 24,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          31
+        ],
+        "range_values": [
+          -3
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 25,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          33
+        ],
+        "range_values": [
+          -1
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 26,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          2,
+          0,
+          3
+        ],
+        "range_values": [
+          0,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 27,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          3,
+          257
+        ],
+        "range_values": [
+          -9,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 28,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          4097
+        ],
+        "range_values": [
+          -8,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "fp32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 29,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int8",
+        "shape": [],
+        "range_values": [
+          -2
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 30,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int8",
+        "shape": [
+          31
+        ],
+        "range_values": [
+          -3
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 31,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int8",
+        "shape": [
+          33
+        ],
+        "range_values": [
+          -1
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 32,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int8",
+        "shape": [
+          2,
+          0,
+          3
+        ],
+        "range_values": [
+          0,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 33,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int8",
+        "shape": [
+          3,
+          257
+        ],
+        "range_values": [
+          -9,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 34,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int8",
+        "shape": [
+          1,
+          1,
+          2,
+          1,
+          3,
+          1,
+          1,
+          17
+        ],
+        "range_values": [
+          -128
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 35,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int8",
+        "shape": [
+          4097
+        ],
+        "range_values": [
+          -8,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int8",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 36,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "uint8",
+        "shape": [],
+        "range_values": [
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 8,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 37,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "uint8",
+        "shape": [
+          31
+        ],
+        "range_values": [
+          7
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 8,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 38,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "uint8",
+        "shape": [
+          33
+        ],
+        "range_values": [
+          9
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 8,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 39,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "uint8",
+        "shape": [
+          2,
+          0,
+          3
+        ],
+        "range_values": [
+          0,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 8,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 40,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "uint8",
+        "shape": [
+          3,
+          257
+        ],
+        "range_values": [
+          0,
+          20
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 8,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 41,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "uint8",
+        "shape": [
+          1,
+          1,
+          2,
+          1,
+          3,
+          1,
+          1,
+          17
+        ],
+        "range_values": [
+          255
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 8,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 42,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "uint8",
+        "shape": [
+          4097
+        ],
+        "range_values": [
+          0,
+          12
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 8,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "uint8",
+        "shape": null,
+        "range_values": 8,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 43,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int16",
+        "shape": [],
+        "range_values": [
+          -2
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 44,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int16",
+        "shape": [
+          31
+        ],
+        "range_values": [
+          -3
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 45,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int16",
+        "shape": [
+          33
+        ],
+        "range_values": [
+          -1
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 46,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int16",
+        "shape": [
+          2,
+          0,
+          3
+        ],
+        "range_values": [
+          0,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 47,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int16",
+        "shape": [
+          3,
+          257
+        ],
+        "range_values": [
+          -9,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 48,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int16",
+        "shape": [
+          1,
+          1,
+          2,
+          1,
+          3,
+          1,
+          1,
+          17
+        ],
+        "range_values": [
+          -32768
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 49,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int16",
+        "shape": [
+          4097
+        ],
+        "range_values": [
+          -8,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int16",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 50,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int32",
+        "shape": [],
+        "range_values": [
+          -2
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 51,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int32",
+        "shape": [
+          31
+        ],
+        "range_values": [
+          -3
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 52,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int32",
+        "shape": [
+          33
+        ],
+        "range_values": [
+          -1
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 53,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int32",
+        "shape": [
+          2,
+          0,
+          3
+        ],
+        "range_values": [
+          0,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 54,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int32",
+        "shape": [
+          3,
+          257
+        ],
+        "range_values": [
+          -9,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 55,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int32",
+        "shape": [
+          1,
+          1,
+          2,
+          1,
+          3,
+          1,
+          1,
+          17
+        ],
+        "range_values": [
+          -16777216
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 56,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int32",
+        "shape": [
+          4097
+        ],
+        "range_values": [
+          -8,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int32",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 57,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int64",
+        "shape": [],
+        "range_values": [
+          -2
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 58,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int64",
+        "shape": [
+          31
+        ],
+        "range_values": [
+          -3
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 59,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int64",
+        "shape": [
+          33
+        ],
+        "range_values": [
+          -1
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 60,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int64",
+        "shape": [
+          2,
+          0,
+          3
+        ],
+        "range_values": [
+          0,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 61,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int64",
+        "shape": [
+          3,
+          257
+        ],
+        "range_values": [
+          -9,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 62,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int64",
+        "shape": [
+          1,
+          1,
+          2,
+          1,
+          3,
+          1,
+          1,
+          17
+        ],
+        "range_values": [
+          16777216
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": 3,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 63,
+    "name": "Threshold",
+    "aclnn_name": "aclnnThreshold",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "Threshold",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "int64",
+        "shape": [
+          4097
+        ],
+        "range_values": [
+          -8,
+          8
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "threshold",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      },
+      {
+        "name": "value",
+        "type": "scalar",
+        "required": true,
+        "dtype": "int64",
+        "shape": null,
+        "range_values": -2,
+        "backward": false,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": true,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  }
+]
