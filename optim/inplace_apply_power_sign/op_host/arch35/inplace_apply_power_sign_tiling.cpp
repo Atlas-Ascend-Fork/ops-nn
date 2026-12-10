@@ -31,12 +31,11 @@
 
 namespace optiling {
 
+// 内部状态类失败统一走 OP_LOGE 自带的 EZ9999 内部错误码上报，
+// 不占用用户错误码段（EZ1008 注册项缺 Possible Cause/Symptom，用户无法闭环）。
 static ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    OP_LOGE(opName, "%s", reason.c_str());
     return ge::GRAPH_FAILED;
 }
 
@@ -305,7 +304,7 @@ static ge::graphStatus ComputeTiling(gert::TilingContext* context, int64_t dim0,
 
 static ge::graphStatus InplaceApplyPowerSignTilingFunc(gert::TilingContext* context)
 {
-    if (!ops::HasInplaceApplyPowerSignRequiredIo(context, "EZ1008")) {
+    if (!ops::HasInplaceApplyPowerSignRequiredIo(context)) {
         return ge::GRAPH_FAILED;
     }
     OP_LOGI(context->GetNodeName(), "Enter InplaceApplyPowerSignTilingFunc");

@@ -17,60 +17,54 @@ namespace ops {
 
 constexpr const char* POWER_SIGN_INPUT_NAMES[] = {"var", "m", "lr", "logbase", "sign_decay", "beta", "grad"};
 
-inline ge::graphStatus ReportPowerSignFailure(const char* opName, const std::string& reason,
-                                              const char* errorCode = "EZ1014")
+// 内部状态类失败（回调上下文/节点元数据校验）统一走 OP_LOGE 自带的 EZ9999 内部错误码上报，
+// 不占用用户错误码段（EZ10xx 注册项缺 Possible Cause/Symptom，用户无法闭环）。
+inline ge::graphStatus ReportPowerSignFailure(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG(errorCode, keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    OP_LOGE(opName, "%s", reason.c_str());
     return ge::GRAPH_FAILED;
 }
 
 // Check node instances before a fixed input index can address kernel extension data.
 // This validates the callback context, not connectivity in the source GE graph.
-inline bool HasInplaceApplyPowerSignRequiredIo(const gert::ExtendedKernelContext* context,
-                                               const char* errorCode = "EZ1014")
+inline bool HasInplaceApplyPowerSignRequiredIo(const gert::ExtendedKernelContext* context)
 {
     if (context == nullptr) {
-        ReportPowerSignFailure("InplaceApplyPowerSign", "Callback context is nullptr", errorCode);
+        ReportPowerSignFailure("InplaceApplyPowerSign", "Callback context is nullptr");
         return false;
     }
     const auto* nodeInfo = context->GetComputeNodeInfo();
     constexpr size_t REQUIRED_INPUTS = 7;
     constexpr size_t REQUIRED_OUTPUTS = 2;
     if (nodeInfo == nullptr) {
-        ReportPowerSignFailure(context->GetNodeName(), "ComputeNodeInfo is nullptr", errorCode);
+        ReportPowerSignFailure(context->GetNodeName(), "ComputeNodeInfo is nullptr");
         return false;
     }
     if (nodeInfo->GetInputsNum() != REQUIRED_INPUTS || nodeInfo->GetOutputsNum() != REQUIRED_OUTPUTS) {
         ReportPowerSignFailure(
             context->GetNodeName(),
             "Callback I/O slot count is invalid: inputs=" + std::to_string(nodeInfo->GetInputsNum()) +
-                ", outputs=" + std::to_string(nodeInfo->GetOutputsNum()) + "; expected seven inputs and two outputs",
-            errorCode);
+                ", outputs=" + std::to_string(nodeInfo->GetOutputsNum()) + "; expected seven inputs and two outputs");
         return false;
     }
     if (nodeInfo->GetIrInputsNum() != REQUIRED_INPUTS) {
-        ReportPowerSignFailure(context->GetNodeName(), "IR input metadata must contain seven entries", errorCode);
+        ReportPowerSignFailure(context->GetNodeName(), "IR input metadata must contain seven entries");
         return false;
     }
     for (size_t i = 0; i < REQUIRED_INPUTS; ++i) {
         const auto* instance = nodeInfo->GetInputInstanceInfo(i);
         if (instance == nullptr) {
             ReportPowerSignFailure(context->GetNodeName(),
-                                   "Input instance metadata is nullptr for " + std::string(POWER_SIGN_INPUT_NAMES[i]),
-                                   errorCode);
+                                   "Input instance metadata is nullptr for " + std::string(POWER_SIGN_INPUT_NAMES[i]));
             return false;
         }
         OP_CHECK_IF(instance->GetInstanceNum() == 0,
                     OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), POWER_SIGN_INPUT_NAMES[i]), return false);
         if (instance->GetInstanceNum() != 1) {
-            ReportPowerSignFailure(context->GetNodeName(),
-                                   "Invalid required-input instance metadata for " +
-                                       std::string(POWER_SIGN_INPUT_NAMES[i]) +
-                                       ": count=" + std::to_string(instance->GetInstanceNum()) + "; expected one",
-                                   errorCode);
+            ReportPowerSignFailure(context->GetNodeName(), "Invalid required-input instance metadata for " +
+                                                               std::string(POWER_SIGN_INPUT_NAMES[i]) +
+                                                               ": count=" + std::to_string(instance->GetInstanceNum()) +
+                                                               "; expected one");
             return false;
         }
     }
