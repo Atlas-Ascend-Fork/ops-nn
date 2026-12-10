@@ -270,6 +270,9 @@ aclnnStatus aclnnGather(
 
 - 确定性计算：
   - aclnnGather默认确定性实现。
+<!-- npu="950" id9 -->
+- <term>Ascend 950PR&950DT系列产品</term>：index不支持负索引，取值范围为[0, self.shape[dim] - 1]。
+<!-- end id9 -->
 - FLOAT8_E8M0数据类型不支持非连续Tensor场景。
 
 ## 调用示例
