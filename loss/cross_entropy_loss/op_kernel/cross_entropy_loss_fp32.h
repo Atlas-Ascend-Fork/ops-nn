@@ -23,9 +23,9 @@ namespace CrossEntropyLossCustom {
 
 template <>
 __aicore__ inline void CrossEntropyLoss<float>::GetLogProbOut(const LocalTensor<float>& inputBuf, uint64_t& offset,
-                                                              const float& logBatchSum, float& batchLogProb,
-                                                              const uint64_t& target, float& smoothingLoss,
-                                                              bool isIgnore)
+                                                              const float& rowMax, const float& logExpSum,
+                                                              float& batchLogProb, const uint64_t& target,
+                                                              float& smoothingLoss, bool isIgnore)
 {
     AscendC::LocalTensor<float> workLocal = this->calcBuf.template GetWithOffset<float>(NUM_1024,
                                                                                         this->workLocalOffset);
@@ -35,7 +35,10 @@ __aicore__ inline void CrossEntropyLoss<float>::GetLogProbOut(const LocalTensor<
         SetFlag<HardEvent::MTE3_MTE2>(eventMTE3MTE2);
         WaitFlag<HardEvent::MTE3_MTE2>(eventMTE3MTE2);
         this->CopyIn(inputBuf, offset, uint32_t(this->inputUbSize));
-        AscendC::Adds(inputBuf, inputBuf, -logBatchSum, this->inputUbSize);
+        AscendC::Adds(inputBuf, inputBuf, -rowMax, this->inputUbSize);
+        PipeBarrier<PIPE_V>();
+        AscendC::Adds(inputBuf, inputBuf, -logExpSum, this->inputUbSize);
+        PipeBarrier<PIPE_V>();
         if (isIgnore) {
             batchLogProb = 0.0;
         } else if (target >= offset && target < offset + this->inputUbSize) {
@@ -53,7 +56,10 @@ __aicore__ inline void CrossEntropyLoss<float>::GetLogProbOut(const LocalTensor<
         SetFlag<HardEvent::MTE3_MTE2>(eventMTE3MTE2);
         WaitFlag<HardEvent::MTE3_MTE2>(eventMTE3MTE2);
         this->CopyIn(inputBuf, offset, uint32_t(this->ubTailNum));
-        AscendC::Adds(inputBuf, inputBuf, -logBatchSum, this->ubTailNum);
+        AscendC::Adds(inputBuf, inputBuf, -rowMax, this->ubTailNum);
+        PipeBarrier<PIPE_V>();
+        AscendC::Adds(inputBuf, inputBuf, -logExpSum, this->ubTailNum);
+        PipeBarrier<PIPE_V>();
         if (isIgnore) {
             batchLogProb = 0.0;
         } else if (target >= offset) {
@@ -144,7 +150,7 @@ __aicore__ inline void CrossEntropyLoss<float>::ProcessFp32()
     float batchWeight = 0.0;
     float rowMax = 0.0;
     float batchLogProb = 0.0;
-    float logBatchSum = 0.0;
+    float logExpSum = 0.0;
     float batchSum = 0.0;
     float smoothingLoss = 0.0;
     bool isIgnore = false;
@@ -168,10 +174,11 @@ __aicore__ inline void CrossEntropyLoss<float>::ProcessFp32()
         GetExpSum(this->inputLocal, offset, batchSum, rowMax);
         this->reduceCalc.SetValue(0, batchSum);
         AscendC::Log(this->reduceRes, this->reduceCalc, 1);
-        logBatchSum = this->reduceRes(0) + rowMax;
+        logExpSum = this->reduceRes(0);
         batchTargetOffset = batchTarget + batchIdx * this->targetNum;
         smoothingLoss = 0.0;
-        GetLogProbOut(this->inputLocal, offset, logBatchSum, batchLogProb, batchTargetOffset, smoothingLoss, isIgnore);
+        GetLogProbOut(this->inputLocal, offset, rowMax, logExpSum, batchLogProb, batchTargetOffset, smoothingLoss,
+                      isIgnore);
         this->smoothingLossLocal.SetValue(batchIdx, -smoothingLoss);
         this->lnLocal.SetValue(batchIdx, batchLogProb);
     }
