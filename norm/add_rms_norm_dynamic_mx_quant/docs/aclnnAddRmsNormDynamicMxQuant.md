@@ -157,7 +157,7 @@ aclnnStatus aclnnAddRmsNormDynamicMxQuant(
     <tr>
       <td>x2（const aclTensor*）</td>
       <td>输入</td>
-      <td>表示标准化过程中的源数据张量。对应公式中的x2。</td>
+      <td>表示归一化过程中的源数据张量。对应公式中的x2。</td>
       <td><ul><li>支持空Tensor。</li><li>shape和数据类型需要与x1保持一致。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -168,7 +168,7 @@ aclnnStatus aclnnAddRmsNormDynamicMxQuant(
       <td>gamma（const aclTensor*）</td>
       <td>输入</td>
       <td>表示标准化过程中的权重张量。对应公式中的gamma。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape只能为一维，需要与x1最后一维维度匹配。</li><li>数据类型默认与输入x1一致；若不一致，则显式设为FLOAT32。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>shape只能为一维，需要与x1最后一维匹配。</li><li>数据类型默认与输入x1一致；若不一致，则显式设为FLOAT32。</li></ul></td>
       <td>FLOAT16、BFLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>1</td>

@@ -226,7 +226,7 @@ aclnnStatus aclnnForeachErfc(
 
 ## 约束说明
 
-- x/out中单个Tensor列表的Tensor数量不能超过256。
+- x/out中单个张量列表的Tensor数量不能超过256。
 - x与out数量为0（空列表）时，接口直接返回成功，不执行计算。
 - 支持非连续Tensor：非连续输入/输出自动转连续计算，结果按原布局写回。
 - 确定性计算：

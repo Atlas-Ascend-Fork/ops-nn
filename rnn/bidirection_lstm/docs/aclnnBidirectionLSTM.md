@@ -160,7 +160,7 @@ aclnnStatus aclnnBidirectionLSTM(
       <tr>
       <td>bIhOptional（aclTensor*）</td>
       <td>输入</td>
-      <td>input-hidden偏移，公式中的b。</td>
+      <td>input-hidden偏置，公式中的b。</td>
       <td><ul><li>支持空Tensor。</li><li>shape支持一维（4 * hidden_size）。</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
@@ -200,7 +200,7 @@ aclnnStatus aclnnBidirectionLSTM(
        <tr>
       <td>bIhReverseOptional（aclTensor*）</td>
       <td>输入</td>
-      <td>逆向input-hidden偏移，公式中的b。</td>
+      <td>逆向input-hidden偏置，公式中的b。</td>
       <td><ul><li>支持空Tensor。</li><li>shape支持一维（4 * hidden_size）。</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
@@ -270,7 +270,7 @@ aclnnStatus aclnnBidirectionLSTM(
        <tr>
       <td>outputHOut（aclTensor*）</td>
       <td>输出</td>
-      <td>最终hidden状态，公式中的h。</td>
+      <td>最终隐藏状态，公式中的h。</td>
       <td>shape支持三维（num_layers, batch_size, hidden_size）或者当bidirection为True时（2 * num_layers, batch_size, hidden_size）。</td>
       <td>FLOAT16</td>
       <td>ND</td>
@@ -331,7 +331,7 @@ aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/co
   <tr>
     <td>ACLNN_ERR_PARAM_NULLPTR</td>
     <td>161001</td>
-    <td>如果传入参数是必选输入，输出或者必选属性，且是空指针。</td>
+    <td>如果传入参数是必选输入、输出或者必选属性，且是空指针。</td>
   </tr>
   <tr>
     <td>ACLNN_ERR_PARAM_INVALID</td>

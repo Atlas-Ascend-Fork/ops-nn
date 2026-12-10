@@ -258,7 +258,7 @@ aclnnStatus aclnnApplyTopKTopP(
   - aclnnApplyTopKTopP默认确定性实现。
 - 其他约束：
   - 当logits最后一维的size为1时，不做过滤，输出与输入logits一致。
-  - 当logits、p、k中任意一个为空tensor时，接口直接返回，且不写out。
+  - 当logits、p、k中任意一个为空Tensor时，接口直接返回，且不写out。
 
 ## 调用示例
 

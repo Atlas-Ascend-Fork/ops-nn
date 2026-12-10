@@ -44,7 +44,7 @@
   h(x)=^{arg \  max}_{l \in L^{ \leq T}} \ p(l|x).\tag{3}
   $$
 
-  当zeroInfinity为True时
+  当zeroInfinity为True时：
 
   $$
   h(x)=\begin{cases}0,&h(x) == Inf \text{ or } h(x) == -Inf \\h(x),&\text { else }\end{cases}

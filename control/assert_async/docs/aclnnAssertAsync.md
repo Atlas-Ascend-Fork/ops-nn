@@ -39,7 +39,7 @@
   - 复数类型（COMPLEX64、COMPLEX128）实部与虚部精确同时为0（含 `-0.0` 分量）判失败；`NaN`/`±inf` 分量通过。
   - 整型与布尔类型判全字节零：`0`（含bool的 `False`）判失败，非0（含 `True`）判通过。
 
-- 失败通路：Kernel内以 `AscendC::printf` 打印 `"<assertMsg>\n"` 后调用 `AscendC::Trap()`
+- 失败通路：kernel 内以 `AscendC::printf` 打印 `"<assertMsg>\n"` 后调用 `AscendC::Trap()`
   中断AI Core，使算子执行失败；失败状态经stream同步回传给上层。
 
 ## 函数原型
@@ -227,13 +227,13 @@ aclnnStatus aclnnAssertAsync(
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
-  若 `inputCondition` 的数值为0（含bool的 `False`），则断言失败：设备侧打印 `assertMsg` 并触发算子失败，
+  若 `inputCondition` 的数值为0（含bool的 `False`），则断言失败：Device侧打印 `assertMsg` 并触发算子失败，
   需通过stream同步（如 `aclrtSynchronizeStream`）感知失败返回。
 
 ## 约束说明
 
 - 确定性说明：aclnnAssertAsync默认确定性实现。
-- 本接口无输出张量、无浮点计算，判定按位bit-exact进行，不适用输出张量的浮点容差（atol/rtol）精度标准。
+- 本接口无输出张量、无浮点计算，判定按行为 bit-exact 进行，不适用输出张量的浮点容差（atol/rtol）精度标准。
 - 断言失败发生在设备侧kernel内，需通过stream同步感知算子失败。
 - 本算子仅支持aclnn接口直调通路，不支持动态图（动态shape）场景。
 

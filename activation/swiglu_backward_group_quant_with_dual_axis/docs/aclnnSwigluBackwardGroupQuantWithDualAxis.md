@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：融合算子，完成带可选Clamp和weight的SwiGLU反向计算，并对grad_x分别沿-1轴和-2轴进行CuBLAS算法的动态MX量化，输出FP8结果及E8M0缩放因子。
+- 接口功能：融合算子，完成带可选Clamp和weight的SwiGLU反向计算，并对grad_x分别沿-1轴和-2轴进行cuBLAS算法的动态MX量化，输出FP8结果及E8M0缩放因子。
 
 - 反向计算公式：
 
@@ -426,7 +426,7 @@ aclnnStatus aclnnSwigluBackwardGroupQuantWithDualAxis(
 ## 约束说明
 
 - 默认支持确定性计算。
-- 不支持Batch一致性。
+- 不支持batch一致性。
 
 ## 调用示例
 

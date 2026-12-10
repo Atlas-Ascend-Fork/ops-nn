@@ -49,13 +49,13 @@
     out = x1@x2 * x2Scale * x1Scale
     $$
 
-  - 有x1Scale，bias INT32：
+  - 有x1Scale、bias INT32：
 
     $$
     out = (x1@x2 + bias) * x2Scale * x1Scale
     $$
 
-  - 有x1Scale，bias FLOAT32：
+  - 有x1Scale、bias FLOAT32：
 
     $$
     out = x1@x2 * x2Scale * x1Scale + bias
@@ -111,7 +111,7 @@
     out[m,n] = \sum_{j=0}^{kLoops-1} ((\sum_{k=0}^{gsK-1} (x1Slice * x2Slice))* (x1Scale[m/gsM, j] * x2Scale[j, n/gsN]))+bias[n]
     $$
 
-    其中，gsM，gsN和gsK分别代表groupSizeM，groupSizeN和groupSizeK；x1Slice代表x1第m行长度为groupSizeK的向量，x2Slice代表x2第n列长度为groupSizeK的向量；K轴均从j*groupSizeK起始切片，j的取值范围为[0, kLoops)，kLoops = ceil(K / groupSizeK)，K为K轴长度，支持最后的切片长度不足groupSizeK。仅在对应模式支持且传入bias时累加偏置，否则该项为0。
+    其中，gsM、gsN和gsK分别代表groupSizeM、groupSizeN和groupSizeK；x1Slice代表x1第m行长度为groupSizeK的向量，x2Slice代表x2第n列长度为groupSizeK的向量；K轴均从j*groupSizeK起始切片，j的取值范围为[0, kLoops)，kLoops = ceil(K / groupSizeK)，K为K轴长度，支持最后的切片长度不足groupSizeK。仅在对应模式支持且传入bias时累加偏置，否则该项为0。
   </details>
   <!-- end id9 -->
 
@@ -189,7 +189,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
         <td>x2（const aclTensor*）</td>
         <td>输入</td>
         <td>公式中的输入x2。</td>
-        <td><ul><li>逻辑shape在transposeX2=false时为(batch,K,N)，为true时为(batch,N,K)。batch可不存在。</li><li>必须按NZ布局准备存储，存储shape及打包要求见下方产品和量化模式说明，不能将物理分块轴作为逻辑矩阵轴。</li></ul></td>
+        <td><ul><li>逻辑shape在transposeX2=false时为(batch,K,N)，为true时为(batch,N,K)。batch可不存在。</li><li>必须按NZ格式准备存储，存储shape及打包要求见下方产品和量化模式说明，不能将物理分块轴作为逻辑矩阵轴。</li></ul></td>
         <td>INT4<sup>1、3</sup>、INT8、INT32<sup>1、3</sup>、HIFLOAT8<sup>1、2</sup>、FLOAT4_E2M1<sup>1、2</sup>、FLOAT32<sup>1、2</sup>、FLOAT8_E4M3FN<sup>1、2</sup></td>
         <td>FRACTAL_NZ</td>
         <td>逻辑2～6；存储4～8</td>
@@ -575,7 +575,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 
   - x1、x2、x1Scale、x2Scale和groupSize的取值关系：
 
-      | 量化类型 | x1 shape | x2 shape | x1Scale shape | x2Scale shape | yScale shape | [gsM，gsN，gsK] | groupSize |
+      | 量化类型 | x1 shape | x2 shape | x1Scale shape | x2Scale shape | yScale shape | [gsM, gsN, gsK] | groupSize |
       | ------- | -------- | -------- | ------------- | ------------- | ------------ | --- | --- |
       | B-B量化 | <ul><li>非转置：(batch, m, k)</li></ul> | <ul><li>非转置：(batch, k, n)</li><li>转置：(batch, n, k)</li></ul> | <ul><li>非转置：(batch, ceil(m / 128), ceil(k / 128))</li></ul> | <ul><li>非转置：(batch, ceil(k / 128), ceil(n / 128))</li><li>转置：(batch, ceil(n / 128), ceil(k / 128))</li></ul> | null | [128, 128, 128] | 549764202624 |
       | G-B量化 | <ul><li>非转置：(batch, m, k)</li></ul> | <ul><li>非转置：(batch, k, n)</li><li>转置：(batch, n, k)</li></ul> | <ul><li>非转置：(batch, m, ceil(k / 128))</li></ul> | <ul><li>非转置：(batch, ceil(k / 128), ceil(n / 128))</li><li>转置：(batch, ceil(n / 128), ceil(k / 128))</li></ul> | null | [1, 128, 128] | 4303356032 |

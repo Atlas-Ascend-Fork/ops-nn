@@ -118,7 +118,7 @@ aclnnStatus aclnnNLLLossBackward(
         <td>self（aclTensor*）</td>
         <td>输入</td>
         <td>输入aclTensor。</td>
-        <td>数据类型与出参out的数据类型一致，shape与出参out的shape一致。<ul><li>shape为(N,C)或者(C)，其中N表示batch size，C表示类别数。</li><li>当target的shape为(N)时，self的shape需为(N,C)。</li><li>当target的shape为()，self的shape需为(C)。</li><li>空Tensor支持：当self为空Tensor（元素总数为0，含零长度维）时，接口在入参校验通过后直接返回成功，workspaceSize为0，不执行计算，out内容保持不变。</li></ul></td>
+        <td>数据类型与出参out的数据类型一致，shape与出参out的shape一致。<ul><li>shape为(N,C)或者(C)，其中N表示Batch size，C表示类别数。</li><li>当target的shape为(N)时，self的shape需为(N,C)。</li><li>当target的shape为()，self的shape需为(C)。</li><li>空Tensor支持：当self为空Tensor（元素总数为0，含零长度维）时，接口在入参校验通过后直接返回成功，workspaceSize为0，不执行计算，out内容保持不变。</li></ul></td>
         <td>FLOAT、FLOAT16、BFLOAT16</td>
         <td>ND</td>
         <td>-</td>
@@ -240,10 +240,10 @@ aclnnStatus aclnnNLLLossBackward(
       <td>gradOutput、self、weight、totalWeight、out的数据类型不一致。</td>
       </tr>
       <tr>
-      <td>self非1D或2D tensor。</td>
+      <td>self非1D或2D Tensor。</td>
       </tr>
       <tr>
-      <td>target非0D或1D tensor。</td>
+      <td>target非0D或1D Tensor。</td>
       </tr>
       <tr>
       <td>target与self的第0维shape不匹配（self为(C,)且target为()的场景除外）。</td>
@@ -255,7 +255,7 @@ aclnnStatus aclnnNLLLossBackward(
       <td>totalWeight的元素个数不是1。</td>
       </tr>
       <tr>
-      <td>gradOutput的shape不正确：reduction为0且self为2D时，gradOutput需为(N)；其它场景gradOutput需为单元素tensor。</td>
+      <td>gradOutput的shape不正确：reduction为0且self为2D时，gradOutput需为(N)；其它场景gradOutput需为单元素Tensor。</td>
       </tr>
       <tr>
       <td>out的shape与self不一致。</td>

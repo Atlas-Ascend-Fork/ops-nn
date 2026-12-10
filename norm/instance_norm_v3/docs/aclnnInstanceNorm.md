@@ -292,7 +292,7 @@ aclnnStatus aclnnInstanceNorm(
   - 数据格式支持：ND。
   - x、y的shape要求4维，gamma/beta的维度要求1维，且和x、y的C轴一致。
   - x、y的H\*W大小需要大于等于32字节，且C轴大于等于32字节。
-  - 参数dataFormat仅支持"NHWC"和"NCHW"。
+  - 参数dataFormat仅支持“NHWC”和“NCHW”。
 - 边界值场景说明：
   - 当输入是Inf时，输出为Inf。
   - 当输入是NaN时，输出为NaN。

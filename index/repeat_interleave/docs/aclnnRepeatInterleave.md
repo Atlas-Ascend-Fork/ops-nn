@@ -23,15 +23,15 @@
 
 ## 功能说明
 
-- 接口功能：将tensor self进行flatten后，重复Tensor repeats中的相应次数。
+- 接口功能：将Tensor self进行flatten后，重复Tensor repeats中的相应次数。
 
 - 示例：
   假设input tensor是([[a, b], [c, d], [e, f]])，repeats为([1, 2, 2, 1, 1, 1])。
-  那么最后生成的tensor为tensor([a, b, b, c, c, d, e, f])，输出tensor的元素个数为8，与repeats中所有元素之和相同。
-  将tensor进行flatten后，input转变为([a, b, c, d, e, f])。该tensor与repeats一一对应进行复制，a重复1次、b重复2次、c重复2次，以此类推。
+  那么最后生成的Tensor为tensor([a, b, b, c, c, d, e, f])，输出tensor的元素个数为8，与repeats中所有元素之和相同。
+  将Tensor进行flatten后，input转变为([a, b, c, d, e, f])。该tensor与repeats一一对应进行复制，a重复1次、b重复2次、c重复2次，以此类推。
 
-  假设input tensor是([[a, b], [c, d], [e, f]])，repeats为([2])。那么最后生成的tensor为tensor([a, a, b, b, c, c, d, d, e, e, f, f])。
-  将tensor进行flatten后，input转变为([a, b, c, d, e, f])。该tensor中的每个元素复制repeats中的元素次数，也就是每个元素复制2次。
+  假设input tensor是([[a, b], [c, d], [e, f]])，repeats为([2])。那么最后生成的Tensor为tensor([a, a, b, b, c, c, d, d, e, e, f, f])。
+  将Tensor进行flatten后，input转变为([a, b, c, d, e, f])。该tensor中的每个元素复制repeats中的元素次数，也就是每个元素复制2次。
   注意：该场景等效于repeats为(2)。
 
 ## 函数原型
@@ -105,7 +105,7 @@ aclnnStatus aclnnRepeatInterleave(
       <tr>
         <td>outputSize（int64_t）</td>
         <td>输入</td>
-        <td>进行重复后的tensor最终大小。</td>
+        <td>进行重复后的Tensor最终大小。</td>
         <td>当repeats中只有一个元素时，outputSize = self的元素个数 * repeats的值。<br>当repeats中有多个值时，outputSize = repeats的值之和。</td>
         <td>-</td>
         <td>-</td>
@@ -179,16 +179,16 @@ aclnnStatus aclnnRepeatInterleave(
         <td>repeats不为0D/1D Tensor。</td>
       </tr>
       <tr>
-        <td>当repeats为1D tensor，repeats的size不为1，且不为self的元素个数。</td>
+        <td>当repeats为1D Tensor，repeats的size不为1，且不为self的元素个数。</td>
       </tr>
       <tr>
         <td>self的维度数超过8。</td>
       </tr>
       <tr>
-        <td>当self为空tensor时，repeats不为空tensor，不为0维1元素，不为1维1元素。</td>
+        <td>当self为空Tensor时，repeats不为空Tensor，不为0维1元素，不为1维1元素。</td>
       </tr>
       <tr>
-        <td>当self不为空tensor，但repeats为空tensor时。</td>
+        <td>当self不为空Tensor，但repeats为空Tensor时。</td>
       </tr>
     </tbody></table>
 
@@ -239,7 +239,7 @@ aclnnStatus aclnnRepeatInterleave(
 - 确定性计算：
   - aclnnRepeatInterleave默认确定性实现。
 - 输入shape限制：repeats只能为0D/1D Tensor。如果为1D Tensor，那么repeats的size必须为1或self的元素个数。
-- 输入值域限制：repeats tensor中的值必须为自然数。
+- 输入值域限制：repeats Tensor中的值必须为自然数。
 - 其他限制：outputSize的值必须符合以下计算结果：当repeats中只有一个元素时，outputSize = self的元素个数 * repeats的值。当repeats中有多个值时，outputSize = repeats的值之和。
 
 ## 调用示例

@@ -404,7 +404,7 @@ aclnnStatus aclnnAddLayerNormQuant(
       <li>当量化模式为动态，即输入quantMode的值为"dynamic"时，outScales1Out的shape不为输入x1的shape剔除掉最后一维。</li></ol></td>
     </tr>
     <tr>
-      <td>全部输入tensor的shape出现以下任一情况：
+      <td>全部输入Tensor的shape出现以下任一情况：
       <ol>
       <li>x1、x2、xOut、y1的shape不相同；当scales2Optional可选输入存在时，该条件严格化为x1、x2、xOut、y1、y2的shape不相同。</li>
       <li>gamma、beta的shape不相同；当可选输入scales1Optional、scales2Optional、zeroPoints1Optional、zeroPoints2Optional存在时，它们的shape和gamma相异。</li>
@@ -463,7 +463,7 @@ aclnnStatus aclnnAddLayerNormQuant(
 
 ## 约束说明
 
-- 输入张量应使用有限值。输入含NaN或±Inf时，接口可能返回成功，受影响的输出结果不保证。
+- 输入张量应为有限值。输入含NaN或±Inf时，接口可能返回成功，受影响的输出结果不保证。
 - 功能维度：
 
   * 可选输入（scales1Optional、scales2Optional、zeroPoints1Optional、zeroPoints2Optional）支持的可选输入组合如下所示：
@@ -487,8 +487,8 @@ aclnnStatus aclnnAddLayerNormQuant(
     | X               | X               | X                   | T                   | "dynamic"         | F       |
 
     其中：
-    - `T`代表可选输入存在，`/`合法。
-    - `F`代表可选输入不存在，`/`不合法。
+    - `T`代表可选输入存在或组合方式合法。
+    - `F`代表可选输入不存在或组合方式不合法。
     - `X`代表任意情况均可。
 - 数据类型支持说明：
   - 当`quantMode`为"static"时：

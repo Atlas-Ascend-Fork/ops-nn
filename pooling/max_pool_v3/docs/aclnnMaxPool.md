@@ -24,15 +24,15 @@
 ## 功能说明
 
 - 接口功能：
-对于dim=3或4维的输入张量，进行最大池化（max pooling）操作。
+对于dim=3或4的输入张量，进行最大池化（max pooling）操作。
 - 计算公式：
-  - 当ceilMode=False时，out tensor的shape中H和W维度推导公式：
+  - 当ceilMode=False时，out Tensor的shape中H和W维度推导公式：
 
     $$
     [H_{out}, W_{out}]=[\lfloor{\frac{H_{in}+ padding\_size_{Htop} + padding\_size_{Hbottom} - dilation\_size \times(k_h - 1) - 1}{s_h}}\rfloor + 1,\lfloor{\frac{W_{in}+ padding\_size_{Wleft} + padding\_size_{Wright} - dilation\_size \times(k_w - 1) - 1}{s_w}}\rfloor + 1]
     $$
 
-  - 当ceilMode=True时，out tensor的shape中H和W维度推导公式：
+  - 当ceilMode=True时，out Tensor的shape中H和W维度推导公式：
 
     $$
     [H_{out}, W_{out}]=[\lceil{\frac{H_{in}+ padding\_size_{Htop} + padding\_size_{Hbottom} - dilation\_size \times(k_h - 1) - 1}{s_h}}\rceil + 1,\lceil{\frac{W_{in}+ padding\_size_{Wleft} + padding\_size_{Wright} - dilation\_size \times(k_w - 1) - 1}{s_w}}\rceil + 1]
@@ -142,7 +142,7 @@ aclnnStatus aclnnMaxPool(
       <td>pads（const aclIntArray*）</td>
       <td>输入</td>
       <td>沿着空间轴方向开始和结束的位置填充，对应公式中的padding_size。</td>
-      <td>长度为0、1、2或4。当长度为2时，padding = {上(下),左(右)}，长度为4时，padding = {上,左,下,右}</td>
+      <td>长度为0、1、2或4。当长度为2时，padding = {上(下),左(右)}，长度为4时，padding = {上,左,下,右}。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -299,7 +299,7 @@ aclnnStatus aclnnMaxPool(
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>

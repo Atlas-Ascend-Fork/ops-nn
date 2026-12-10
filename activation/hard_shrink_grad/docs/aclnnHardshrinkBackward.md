@@ -88,7 +88,7 @@ aclnnStatus aclnnHardshrinkBackward(
       <td>gradOutput（aclTensor*）</td>
       <td>输入</td>
       <td>反向传播过程中上一步输出的梯度，作为本反向算子的输入，公式中的grad。</td>
-      <td><ul><li>gradOutput与self的shape满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li><li>支持空Tensor。</li><li>gradOutput与self的数据类型可以不同，不同时内部转换为数据类型提升后的数据类型进行计算。</li></ul></td>
+      <td><ul><li>gradOutput与self的shape满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast关系</a>。</li><li>支持空Tensor。</li><li>gradOutput与self的数据类型可以不同，不同时内部转换为数据类型提升后的数据类型进行计算。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>0-8</td>
@@ -98,7 +98,7 @@ aclnnStatus aclnnHardshrinkBackward(
       <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>表示输入的Tensor、公式中的x。</td>
-      <td><ul><li>gradOutput与self的shape满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li><li>支持空Tensor。</li><li>gradOutput与self的数据类型可以不同，不同时内部转换为数据类型提升后的数据类型进行计算。</li></ul></td>
+      <td><ul><li>gradOutput与self的shape满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast关系</a>。</li><li>支持空Tensor。</li><li>gradOutput与self的数据类型可以不同，不同时内部转换为数据类型提升后的数据类型进行计算。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>0-8</td>
@@ -118,7 +118,7 @@ aclnnStatus aclnnHardshrinkBackward(
       <td>gradInput（aclTensor*）</td>
       <td>输出</td>
       <td>公式中的HardshrinkBackward(x,grad)。</td>
-      <td><ul><li>gradInput与self和gradOutput的broadcast后的Tensor的shape一致。</li><li>支持空Tensor。</li><li>gradInput的数据类型须支持从gradOutput与self数据类型提升后的数据类型转换。</li></ul></td>
+      <td><ul><li>gradInput与self和gradOutput的Broadcast后的Tensor的shape一致。</li><li>支持空Tensor。</li><li>gradInput的数据类型须支持从gradOutput与self数据类型提升后的数据类型转换。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>0-8</td>
@@ -187,10 +187,10 @@ aclnnStatus aclnnHardshrinkBackward(
       <td>gradOutput、self或gradInput的维度大于8。</td>
     </tr>
     <tr>
-      <td>self和gradOutput的shape不满足broadcast条件。</td>
+      <td>self和gradOutput的shape不满足Broadcast条件。</td>
     </tr>
     <tr>
-      <td>gradInput的shape与self和gradOutput的broadcast结果不一致。</td>
+      <td>gradInput的shape与self和gradOutput的Broadcast结果不一致。</td>
     </tr>
   </tbody></table>
 

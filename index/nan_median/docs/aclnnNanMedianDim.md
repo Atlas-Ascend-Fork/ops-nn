@@ -145,7 +145,7 @@
       <tr>
         <td>keepDim</td>
         <td>输入</td>
-        <td>是否在输出张量中保留输入张量的维度</td>
+        <td>是否在输出Tensor中保留输入Tensor的维度</td>
         <td>若为true，则将对应维度的size置为1，若为false，则删除对应维度。</td>
         <td></td>
         <td></td>

@@ -91,7 +91,7 @@ aclnnStatus aclnnNLLLoss2dBackward(
         <td>self（aclTensor*）</td>
         <td>输入</td>
         <td>输入aclTensor。</td>
-        <td><ul><li>shape为四维，第一维是N表示batch size，第二维是C表示类别。</li><li>H、W维必须为正整数。</li><li>要求self的第0维、第2维、第3维的shape分别与target的第0维、第1维、第2维的shape一致，否则报错。</li><li>空Tensor支持：当self为空Tensor（元素总数为0，含零长度维）时，接口在入参校验通过后直接返回成功，workspaceSize为0，不执行计算，out内容保持不变。</li></ul></td>
+        <td><ul><li>shape为四维，第一维是N表示Batch size，第二维是C表示类别。</li><li>H、W维必须为正整数。</li><li>要求self的第0维、第2维、第3维的shape分别与target的第0维、第1维、第2维的shape一致，否则报错。</li><li>空Tensor支持：当self为空Tensor（元素总数为0，含零长度维）时，接口在入参校验通过后直接返回成功，workspaceSize为0，不执行计算，out内容保持不变。</li></ul></td>
         <td>FLOAT、FLOAT16、BFLOAT16</td>
         <td>ND</td>
         <td>-</td>

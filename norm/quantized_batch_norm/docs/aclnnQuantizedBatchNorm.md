@@ -25,7 +25,7 @@
 
 - 接口功能：
 
-  将输入Tensor执行反量化计算，再根据输入的weight、bias、epsilon执行归一化，最后根据输入的outputScale以及outputZeroPoint执行量化。
+  对输入Tensor执行反量化计算，再根据输入的weight、bias、epsilon执行归一化，最后根据输入的outputScale以及outputZeroPoint执行量化。
 - 计算公式：
 
   1. 反量化计算：
@@ -146,7 +146,7 @@ aclnnStatus aclnnQuantizedBatchNorm(
     <tr>
       <td>inputZeroPoint（aclScalar*）</td>
       <td>输入</td>
-      <td>表示模型输入数据的偏置，对应公式中的`inputZeroPoint`。</td>
+      <td>表示模型输入数据的零点，对应公式中的`inputZeroPoint`。</td>
       <td>转换为FLOAT32后参与反量化计算。常规量化时，建议在`input`数据类型的表示范围内选取零点，例如INT8为[-128,127]。</td>
       <td>INT32</td>
       <td>ND</td>
@@ -166,7 +166,7 @@ aclnnStatus aclnnQuantizedBatchNorm(
     <tr>
       <td>outputZeroPoint（aclScalar*）</td>
       <td>输入</td>
-      <td>表示模型输出数据的偏置，对应公式中的`outputZeroPoint`。</td>
+      <td>表示模型输出数据的零点，对应公式中的`outputZeroPoint`。</td>
       <td>转换为FLOAT32后参与量化计算。常规量化时，建议在`output`数据类型的表示范围内选取零点，例如INT8为[-128,127]。</td>
       <td>INT32</td>
       <td>ND</td>

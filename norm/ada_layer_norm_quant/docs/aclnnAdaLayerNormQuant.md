@@ -207,7 +207,7 @@ aclnnStatus aclnnAdaLayerNormQuant(
     <tr>
       <td>quantScale（aclTensor*）</td>
       <td>输出</td>
-      <td>表示量化系数。对应公式中的`quantScale`。</td>
+      <td>表示量化因子。对应公式中的`quantScale`。</td>
       <td><ul><li>不支持空Tensor。</li><li>shape为[B…, S]，其中B支持0到6个维度，维度数量和大小与`x`中的B保持一致，S与`x`中S维一致。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>

@@ -26,7 +26,7 @@
 - 接口功能：将hidden与可选的markovEmbOptional沿最后一维逻辑拼接，与weight做矩阵向量乘，加上可选的biasOptional，经temperatureOptional缩放、可选截断和Sigmoid计算后，输出每行的置信度。矩阵乘累加、后处理及输出的数据类型为FLOAT32。
 - 计算公式：
 
-  以下以三维输入为例；二维输入省略batch下标$b$。$K_1$为hidden的最后一维长度；markovEmbOptional为nullptr时$K_2=0$，否则$K_2$为其最后一维长度。weight的长度为$K_1+K_2$。
+  以下以三维输入为例；二维输入省略Batch下标$b$。$K_1$为hidden的最后一维长度；markovEmbOptional为nullptr时$K_2=0$，否则$K_2$为其最后一维长度。weight的长度为$K_1+K_2$。
 
   1. 沿最后一维逻辑拼接后，计算矩阵向量乘并加偏置：
 
@@ -35,7 +35,7 @@
      +\sum_{k=0}^{K_2-1}\mathrm{markovEmbOptional}_{b,n,k}\,\mathrm{weight}_{K_1+k}+p_n
      $$
 
-     $K_2=0$时第二项为0。biasOptional为nullptr时$p_n=0$，否则$p_n=\mathrm{biasOptional}_n$，并在各batch共用。
+     $K_2=0$时第二项为0。biasOptional为nullptr时$p_n=0$，否则$p_n=\mathrm{biasOptional}_n$，并在各Batch共用。
 
   2. 按温度缩放，得到指数函数的输入：
 
@@ -157,7 +157,7 @@ aclnnStatus aclnnConfidenceHeadFused(
         <td>biasOptional</td>
         <td>输入</td>
         <td>按N维添加的偏置，用于确定公式中的p_n。</td>
-        <td><li>可选参数。传入nullptr时不加偏置；非空时shape为[N]，同一n在各batch使用相同的biasOptional[n]。N&gt;1时不接受[1]广播。</li></td>
+        <td><li>可选参数。传入nullptr时不加偏置；非空时shape为[N]，同一n在各Batch使用相同的biasOptional[n]。N&gt;1时不接受[1]广播。</li></td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>1</td>
@@ -311,7 +311,7 @@ aclnnStatus aclnnConfidenceHeadFused(
 
 ## 调用示例
 
-示例使用FP16三维特征、Markov特征、biasOptional[N] 和值为2的temperatureOptional；两个batch的预期输出均约为 [0.5621765,0.6791787,0.7772999]。FP16数据按真实16位编码传入。切换为BF16时，将特征常数1的编码改为0x3F80，权重常数0.5的编码改为0x3F00，并将对应Tensor的dtype改为ACL_BF16。
+示例使用FP16三维特征、Markov特征、biasOptional[N] 和值为2的temperatureOptional；两个Batch的预期输出均约为 [0.5621765,0.6791787,0.7772999]。FP16数据按真实16位编码传入。切换为BF16时，将特征常数1的编码改为0x3F80，权重常数0.5的编码改为0x3F00，并将对应Tensor的dtype改为ACL_BF16。
 
 完整示例请参见 [test_aclnn_confidence_head_fused.cpp](../examples/arch35/test_aclnn_confidence_head_fused.cpp)。编译与执行过程参见[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)，通过`--soc=ascend950`选择目标芯片。
 

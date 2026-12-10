@@ -101,7 +101,7 @@
             mkdir -p build
             ```
 
-        - 进入build目录，执行cmake命令编译，再执行make命令生成可执行文件。
+        - 进入build目录，执行CMake命令编译，再执行make命令生成可执行文件。
 
           ```bash
           cd build

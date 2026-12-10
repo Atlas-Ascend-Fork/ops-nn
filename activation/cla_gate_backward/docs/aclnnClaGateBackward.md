@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：融合算子，实现CLA（Cross-Layer Attention）gate merge的反向梯度计算。输入上游梯度G = ∂L/∂O、两路原始Attention输出O_g/O_l与两路gate logits z_g/z_l，一次性计算并返回四个梯度：两路Attention输出梯度（dO_g、dO_l）与两路gate logits梯度（dz_g、dz_l）。本接口不做梯度量化：输出保持输入精度（BF16/FP16），不生成FP8梯度。反向算子不接收前向sigmoid中间结果，s_g/s_l由算子内重新计算。
+- 接口功能：融合算子，实现CLA（Cross-Layer Attention）gate merge的反向梯度计算。输入上游梯度G = ∂L/∂O、两路原始Attention输出O_g/O_l与两路gate logits z_g/z_l，一次性计算并返回四个梯度：两路Attention输出梯度（dO_g、dO_l）与两路gate logits梯度（dz_g、dz_l）。本接口不做梯度量化：输出保持输入精度（BF16/FP16），不生成FP8梯度。反向算子不接收前向Sigmoid中间结果，s_g/s_l由算子内重新计算。
 
 - 计算公式：
 
@@ -160,7 +160,7 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>inputAttnLayout（const char*）</td>
       <td>输入</td>
-      <td>输入tensor的排布格式字符串。</td>
+      <td>输入Tensor的排布格式字符串。</td>
       <td><ul><li>当前仅支持"TND"。</li><li>默认值为"TND"，传空指针时按默认值处理。</li></ul></td>
       <td>-</td>
       <td>-</td>

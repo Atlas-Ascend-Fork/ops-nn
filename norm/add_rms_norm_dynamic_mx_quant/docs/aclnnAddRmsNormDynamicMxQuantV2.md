@@ -147,7 +147,7 @@ aclnnStatus aclnnAddRmsNormDynamicMxQuantV2(
         <th>使用说明</th>
         <th>数据类型</th>
         <th>数据格式</th>
-        <th>维度(shape)</th>
+        <th>维度（shape）</th>
         <th>非连续Tensor</th>
       </tr></thead>
     <tbody>
@@ -164,7 +164,7 @@ aclnnStatus aclnnAddRmsNormDynamicMxQuantV2(
     <tr>
       <td>x2（const aclTensor*）</td>
       <td>输入</td>
-      <td>表示标准化过程中的源数据张量。对应公式中的x2。</td>
+      <td>表示归一化过程中的源数据张量。对应公式中的x2。</td>
       <td><ul><li>支持空Tensor。</li><li>shape和数据类型需要与x1保持一致。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -463,7 +463,7 @@ aclnnStatus aclnnAddRmsNormDynamicMxQuantV2(
   <!-- end id7 -->
 
 - mxscaleOut的shape约束说明如下：
-  - rank(mxscaleOut) = rank(x1) + 1。
+  - 维度数(mxscaleOut) = 维度数(x1) + 1。
   - mxscaleOut.shape[-2] = ceil(ceil(x1.shape[-1] / 32) / 2)，即x1尾轴按blocksize=32分组后的块数向上取整到偶数，再除以2。
   - mxscaleOut.shape[-1] = 2。
   - 其他维度与输入x1一致。
@@ -482,7 +482,7 @@ aclnnStatus aclnnAddRmsNormDynamicMxQuantV2(
 ## 调用示例
 
 <!-- npu="950" id8 -->
-通用编译流程参见[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。使用本仓构建并按默认路径安装的 `custom_nn` 算子包时，将下方代码保存为 `example.cpp`，并将 `CANN_INSTALL_DIR` 替换为实际CANN安装目录。若安装算子包时指定了 `--install-path`，请将 `CUSTOM_OP_DIR` 改为 `<install-path>/vendors/custom_nn`，并在编译前加载该目录下的 `bin/set_env.bash`。 需要g++ 及<term>Ascend 950PR&950DT系列产品</term>，示例使用设备0。
+通用编译流程参见[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。使用本仓构建并按默认路径安装的 `custom_nn` 算子包时，将下方代码保存为 `example.cpp`，并将 `CANN_INSTALL_DIR` 替换为实际CANN安装目录。若安装算子包时指定了 `--install-path`，请将 `CUSTOM_OP_DIR` 改为 `<install-path>/vendors/custom_nn`，并在编译前加载该目录下的 `bin/set_env.bash`。需要g++ 及<term>Ascend 950PR&950DT系列产品</term>，示例使用设备0。
 <!-- end id8 -->
 
 ```bash

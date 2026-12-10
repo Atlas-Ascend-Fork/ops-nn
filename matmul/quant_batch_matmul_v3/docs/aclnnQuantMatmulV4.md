@@ -277,7 +277,7 @@ aclnnStatus aclnnQuantMatmulV4(
     - x1数据类型支持INT8。
     - x2数据类型支持INT8，为NZ格式时，不支持transposeX2为false的场景。当pertokenScaleOptional不为空Tensor时，必须调用aclnnTransMatmulWeight对format为ND的x2处理得到AI处理器亲和数据排布格式。
     - bias数据类型支持INT32。当pertokenScaleOptional不为空Tensor时，bias数据类型还支持FLOAT32。
-    - 当pertokenScaleOptional不为空Tensor时，scale的数据类型支持FLOAT32；当pertokenScaleOptional为空tensor时，scale数据类型支持UINT64、INT64。
+    - 当pertokenScaleOptional不为空Tensor时，scale的数据类型支持FLOAT32；当pertokenScaleOptional为空Tensor时，scale数据类型支持UINT64、INT64。
     - out数据类型支持FLOAT16、INT8，当pertokenScaleOptional不为空Tensor时，out数据类型只支持FLOAT16。
 
   <!-- end id9 -->
@@ -289,7 +289,7 @@ aclnnStatus aclnnQuantMatmulV4(
     - x2数据类型支持INT8、INT32、INT4。当数据类型为INT32、INT4时，为INT4量化场景，当前仅支持2维ND格式。
     - 数据类型为INT4时，在transposeX2为true情况下各个维度表示：（n，k），要求k为偶数；在transposeX2为false情况下各个维度表示：（k，n），要求n为偶数。
     - 数据类型为INT32时，每个INT32数据存放8个INT4数据，在transposeX2为true情况下各个维度表示：（n，k // 8），要求k为8的倍数；在transposeX2为false情况下各个维度表示：（k，n // 8），要求n为8的倍数。
-    - 可使用aclnnConvertWeightToINT4Pack接口完成x2从INT32（1个int32在0~3bit位存储1个int4）到INT32（1个int32存储8个int4）或INT4（1个int4表示1个int4）的数据格式转换，具体参见[aclnnConvertWeightToINT4Pack接口](../../convert_weight_to_int4_pack/docs/aclnnConvertWeightToINT4Pack.md)。
+    - 可使用aclnnConvertWeightToINT4Pack接口完成x2从INT32（1个INT32在0~3bit位存储1个INT4）到INT32（1个INT32存储8个INT4）或INT4（1个INT4表示1个INT4）的数据格式转换，具体参见[aclnnConvertWeightToINT4Pack接口](../../convert_weight_to_int4_pack/docs/aclnnConvertWeightToINT4Pack.md)。
     - bias数据类型支持INT32、BFLOAT16、FLOAT16、FLOAT32。当x1和x2为INT32、INT4时，bias的shape只支持1维（n，）。
     - x1和x2为INT32、INT4时，transposeX1仅支持false。
     - out数据类型支持FLOAT16、INT8、BFLOAT16、INT32。
@@ -415,7 +415,7 @@ aclnnStatus aclnnQuantMatmulV4(
 - <term>Ascend 950PR&950DT系列产品</term>：
   - A4W4全量化场景下，x2仅支持ND格式。
   - A8W8全量化场景下，x2支持ND、NZ格式。支持调用本接口前，通过[aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md)或[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)将ND格式的x2转换为NZ格式，转换时必须使用0填充，避免引入脏数据。
-  - A8W8全量化场景下，当原始ND格式x2的后两维中任一维度为1（即n=1或k=1）时，不支持转换为NZ格式，x2应使用ND格式。
+  - A8W8全量化场景下，当原始ND格式x2的后两维中任一维度为1（即n = 1或k = 1）时，不支持转换为NZ格式，x2应使用ND格式。
 
 <!-- end id15 -->
 
@@ -983,7 +983,7 @@ x2为NZ格式场景（transposeX2=false）。
   }
   ```
 
-x2为NZ格式场景(transposeX2=true)。
+x2为NZ格式场景（transposeX2=true）。
 
   ```cpp
   #include <cstdint>
@@ -1313,7 +1313,7 @@ x2为NZ格式场景(transposeX2=true)。
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
 <!-- end id21 -->
 
-INT4量化场景(x1和x2数据类型为INT4，transposeX2=false)。
+INT4量化场景（x1和x2数据类型为INT4，transposeX2=false）。
 
   ```cpp
   #include <cstdint>

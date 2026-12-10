@@ -1,6 +1,6 @@
 # 数据格式
 
-数据格式（format）是用于描述一个多维Tensor的轴的业务语义，表示数据的物理排布格式，如1D、2D、3D、4D、5D等，一般在CNN（Convolutional Neural Networks）类的API中需要描述具体的格式。
+数据格式（format）是用于描述一个多维Tensor的轴的业务语义，表示数据的物理排布格式，如1D、2D、3D、4D、5D等，一般在CNN（Convolutional Neural Network）类的API中需要描述具体的格式。
 
 关于aclTensor支持的**全量数据格式范围**参见《[Runtime运行时API](https://hiascend.com/document/redirect/CannCommunityRuntimeApi)》中“数据类型及其操作接口>aclFormat”。
 

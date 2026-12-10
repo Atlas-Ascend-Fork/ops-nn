@@ -108,7 +108,7 @@
       <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>公式中的输入self，表示待转换的目标张量。</td>
-      <td><ul><li>shape需要与other满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li><li>与other的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li></ul></td>
+      <td><ul><li>shape需要与other满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast关系</a>。</li><li>与other的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32、INT8、UINT8、INT16、INT32、INT64</td>
       <td>ND</td>
       <td>0-8</td>
@@ -118,7 +118,7 @@
       <td>other（aclTensor*）</td>
       <td>输入</td>
       <td>公式中的输入other。</td>
-      <td><ul><li>shape需要与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li><li>与self的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li></ul></td>
+      <td><ul><li>shape需要与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast关系</a>。</li><li>与self的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32、INT8、UINT8、INT16、INT32、INT64</td>
       <td>ND</td>
       <td>0-8</td>
@@ -138,7 +138,7 @@
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>公式中的out。</td>
-      <td>数据类型需要是self与other推导之后可转换的数据类型，shape需要是self与other broadcast之后的shape。推导结果为浮点类型时，不支持将out指定为INT8、UINT8、INT16、INT32或INT64。</td>
+      <td>数据类型需要是self与other推导之后可转换的数据类型，shape需要是self与other Broadcast之后的shape。推导结果为浮点类型时，不支持将out指定为INT8、UINT8、INT16、INT32或INT64。</td>
       <td>BFLOAT16、FLOAT16、FLOAT32、DOUBLE、INT8、UINT8、INT16、INT32、INT64</td>
       <td>ND</td>
       <td>0-8</td>
@@ -208,7 +208,7 @@
         <td>推导结果为浮点类型时，out被指定为INT8、UINT8、INT16、INT32或INT64。</td>
       </tr>
       <tr>
-        <td>self和other的shape无法做broadcast。</td>
+        <td>self和other的shape无法做Broadcast。</td>
       </tr>
       <tr>
         <td>alpha无法转换为self和other推导后的数据类型。</td>
@@ -252,7 +252,7 @@
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>
@@ -291,7 +291,7 @@
       <td>selfRef（aclTensor*）</td>
       <td>输入|输出</td>
       <td>公式中的self与out，表示待转换的目标张量。</td>
-      <td>与other的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>），且需要是推导之后可转换的数据类型；推导结果为浮点类型时，不支持将selfRef指定为INT8、UINT8、INT16、INT32或INT64；selfRef的shape必须等于selfRef与other广播后的shape，即other需能广播到selfRef。</td>
+      <td>与other的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>），且需要是推导之后可转换的数据类型；推导结果为浮点类型时，不支持将selfRef指定为INT8、UINT8、INT16、INT32或INT64；selfRef的shape必须等于selfRef与other Broadcast后的shape，即other需能Broadcast到selfRef。</td>
       <td>BFLOAT16、FLOAT16、FLOAT32、INT8、UINT8、INT16、INT32、INT64</td>
       <td>ND</td>
       <td>0-8</td>
@@ -301,7 +301,7 @@
       <td>other（aclTensor*）</td>
       <td>输入</td>
       <td>公式中的输入other。</td>
-      <td><ul><li>shape需要与selfRef满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li><li>与selfRef的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li></ul></td>
+      <td><ul><li>shape需要与selfRef满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast关系</a>。</li><li>与selfRef的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32、INT8、UINT8、INT16、INT32、INT64</td>
       <td>ND</td>
       <td>0-8</td>
@@ -384,7 +384,7 @@
         <td>推导结果为浮点类型时，selfRef被指定为INT8、UINT8、INT16、INT32或INT64。</td>
       </tr>
       <tr>
-        <td>selfRef和other的shape无法做broadcast。</td>
+        <td>selfRef和other的shape无法做Broadcast。</td>
       </tr>
       <tr>
         <td>alpha无法转换为selfRef和other推导后的数据类型。</td>
@@ -426,7 +426,7 @@
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>

@@ -28,7 +28,7 @@
 
 - 计算公式：
 
-  - output tensor中每个元素的计算公式：
+  - output Tensor中每个元素的计算公式：
 
     $$
     out(N_j, C_j, h, w) = \max\limits_{{m\in[0,k_{H}-1],n\in[0,k_{W}-1]}}input(N_i,C_j,stride[0]\times h + m, stride[1]\times w + n)

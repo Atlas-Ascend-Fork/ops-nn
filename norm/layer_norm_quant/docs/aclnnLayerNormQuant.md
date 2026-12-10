@@ -165,7 +165,7 @@ aclnnStatus aclnnLayerNormQuant(
     <tr>
       <td>quantMode（int）</td>
       <td>输入</td>
-      <td>量化模式，用于确定融合算子的是静态还是动态量化算子。对应公式中的`quantMode`。取值为0（静态量化）或1（动态量化）。</td>
+      <td>量化模式，用于确定融合算子是静态还是动态量化算子。对应公式中的`quantMode`。取值为0（静态量化）或1（动态量化）。</td>
       <td>当前仅支持取值为0。</td>
       <td>-</td>
       <td>-</td>
@@ -269,7 +269,7 @@ aclnnStatus aclnnLayerNormQuant(
       <td>输入数据类型不满足约束。</td>
     </tr>
     <tr>
-      <td>gamma的最后一维和x最后一维不一致。</td>
+      <td>gamma的最后一维和x的最后一维不一致。</td>
     </tr>
     <tr>
       <td>x、res的shape不相同。</td>

@@ -121,7 +121,7 @@ aclnnStatus aclnnIndexPutImpl(
         <td>accumulate</td>
         <td>输入</td>
         <td>累加或更新的操作类型标志位，Host侧的布尔值。</td>
-        <td><ul><li>accumulate为True时为累加；</li><li>accumulate为False时为更新。</li></ul></td>
+        <td><ul><li>accumulate为True时为累加。</li><li>accumulate为False时为更新。</li></ul></td>
         <td>-</td>
         <td>-</td>
         <td>-</td>

@@ -28,7 +28,7 @@
   <!-- npu="A3,910b" id7 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
 
-    兼容aclnnQuantMatmulV3、aclnnQuantMatmulV4接口功能。完成量化的矩阵乘计算。x1支持2～6维，x2在ND格式下支持2～6维、NZ格式下支持4～8维；具体量化场景的维度限制见[约束说明](#约束说明)。相似接口有aclnnMm（仅支持2维Tensor作为输入的矩阵乘）。
+    兼容aclnnQuantMatmulV3、aclnnQuantMatmulV4接口功能。完成量化的矩阵乘计算。x1支持2~6维，x2在ND格式下支持2~6维、NZ格式下支持4~8维；具体量化场景的维度限制见[约束说明](#约束说明)。相似接口有aclnnMm（仅支持2维Tensor作为输入的矩阵乘）。
   <!-- end id7 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
@@ -175,7 +175,7 @@
         $$
 
     - x1，x2为INT8，无x1Scale，x2Scale为INT64/UINT64，可选参数bias为INT32；
-      或x1，x2为FLOAT8_E4M3FN/FLOAT8_E5M2/HIFLOAT8，无x1Scale，x2Scale为INT64/UINT64，可选参数bias为FLOAT32；
+      或x1，x2为FLOAT8_E4M3FN/FLOAT8_E5M2/HIFLOAT8，无x1Scale，x2Scale为INT64/UINT64，可选参数bias为FLOAT32。
       或x1，x2为INT4，无x1Scale，x2Scale为INT64/UINT64，可选参数bias为INT32：
 
         $$
@@ -207,10 +207,10 @@
         out = (x1@x2 + bias) * x2Scale * x1Scale
         $$
 
-    - x1，x2为INT8，x1Scale为FLOAT32，x2Scale为BFLOAT16/FLOAT32，可选参数bias为BFLOAT16/FLOAT32；
-      或x1，x2为INT8，x1Scale为FLOAT32，x2Scale为FLOAT32，可选参数bias为FLOAT16/FLOAT32；
-      或x1，x2为INT4，x1Scale为FLOAT32，x2Scale为BFLOAT16/FLOAT32，可选参数bias为BFLOAT16/FLOAT32；
-      或x1，x2为INT4，x1Scale为FLOAT32，x2Scale为FLOAT32，可选参数bias为FLOAT16/FLOAT32；
+    - x1，x2为INT8，x1Scale为FLOAT32，x2Scale为BFLOAT16/FLOAT32，可选参数bias为BFLOAT16/FLOAT32。
+      或x1，x2为INT8，x1Scale为FLOAT32，x2Scale为FLOAT32，可选参数bias为FLOAT16/FLOAT32。
+      或x1，x2为INT4，x1Scale为FLOAT32，x2Scale为BFLOAT16/FLOAT32，可选参数bias为BFLOAT16/FLOAT32。
+      或x1，x2为INT4，x1Scale为FLOAT32，x2Scale为FLOAT32，可选参数bias为FLOAT16/FLOAT32。
       或x1，x2为FLOAT8_E4M3FN/FLOAT8_E5M2/HIFLOAT8，x1Scale为FLOAT32，x2Scale为FLOAT32，可选参数bias为FLOAT32：
 
         $$
@@ -616,12 +616,12 @@ aclnnStatus aclnnQuantMatmulV5(
 
 - **公共约束：**
   <a id="公共约束1"></a>
-  - transposeX1为false情况下X1各个维度表示：(batch, m, k)。transposeX1为true情况下X1各个维度表示：(batch, k, m)，batch可不存在。
+  - transposeX1为false情况下x1各个维度表示：(batch, m, k)。transposeX1为true情况下x1各个维度表示：(batch, k, m)，batch可不存在。
   - transposeX2的约束如下：
-    - ND格式下，为false时X2维度为：(batch, k, n)，为true时维度为：(batch, n, k)，batch可不存在，其中k与x1的shape中的k一致。
+    - ND格式下，为false时x2维度为：(batch, k, n)，为true时维度为：(batch, n, k)，batch可不存在，其中k与x1的shape中的k一致。
     - NZ格式下：
-      - 为true时X2维度为：(batch, k1, n1, n0, k0)，batch可不存在，其中k0 = 32，n0 = 16，x1 shape中的k和x2 shape中的k1需要满足以下关系：ceil(k / 32) = k1。
-      - 为false时X2维度为：(batch, n1, k1, k0, n0)，batch可不存在，其中k0 = 16，n0 = 32，x1 shape中的k和x2 shape中的k1需要满足以下关系：ceil(k / 16) = k1。
+      - 为true时x2维度为：(batch, k1, n1, n0, k0)，batch可不存在，其中k0 = 32，n0 = 16，x1 shape中的k和x2 shape中的k1需要满足以下关系：ceil(k / 32) = k1。
+      - 为false时x2维度为：(batch, n1, k1, k0, n0)，batch可不存在，其中k0 = 16，n0 = 32，x1 shape中的k和x2 shape中的k1需要满足以下关系：ceil(k / 16) = k1。
       - 可使用aclnnCalculateMatmulWeightSizeV2接口以及aclnnTransMatmulWeight接口完成输入Format从ND到NZ格式的转换。
   - 当x2Scale的原始输入类型不满足量化场景约束中组合时，需提前调用aclnnTransQuantParamV2接口来将scale转成INT64、UINT64数据类型。
   - 当前版本不支持yScale，需要传入nullptr。
@@ -759,7 +759,7 @@ aclnnStatus aclnnQuantMatmulV5(
   - 当x2Scale的原始输入类型不满足量化场景约束中组合时，需提前调用aclnnTransQuantParamV2接口来将scale转成INT64、UINT64数据类型。
   - yScale仅当x1为FLOAT8_E4M3FN，x2为FLOAT4_E2M1时支持，其他场景暂不支持。shape是2维(1, n)，其中n与x2的n一致。
   - x2Offset在INT8输入、INT8输出场景支持FLOAT32，shape为(1,)或(n,)；INT4非对称K-G场景支持FLOAT16，shape为(ceil(k / 256), n)。其他场景传入nullptr。
-  - yOffset为预留参数，当前版本不支持，需要传入nullptr或空tensor。
+  - yOffset为预留参数，当前版本不支持，需要传入nullptr或空Tensor。
   - bias相关约束：
     - 可选参数，支持传入nullptr。
     - 当out的shape为2维时，bias的shape支持1维(n,)或2维(1, n)。

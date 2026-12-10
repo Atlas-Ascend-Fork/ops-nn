@@ -139,8 +139,8 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
     <tr>
       <td>x1（const aclTensor*）</td>
       <td>输入</td>
-      <td>表示标准化过程中的源数据张量。对应公式中的`x1`。</td>
-      <td><ul><li>支持空Tensor。</li><li>当输出`y1Out`或`y2Out`的数据类型为INT4时，`x1`的尾轴必须能被2整除。</li><li>当输出`y1Out`或`y2Out`的数据类型为INT32时，`x1`的尾轴必须是输出`y1Out`或`y2Out`尾轴的8倍。</li></ul></td>
+      <td>表示归一化过程中的源数据张量。对应公式中的`x1`。</td>
+      <td><ul><li>支持空Tensor。</li><li>当输出`y1Out`或`y2Out`的数据类型为INT4时，`x1`的最后一维必须能被2整除。</li><li>当输出`y1Out`或`y2Out`的数据类型为INT32时，`x1`的尾轴必须是输出`y1Out`或`y2Out`尾轴的8倍。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>2-8</td>
@@ -149,7 +149,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
     <tr>
       <td>x2（const aclTensor*）</td>
       <td>输入</td>
-      <td>表示标准化过程中的源数据张量。对应公式中的`x2`。</td>
+      <td>表示归一化过程中的源数据张量。对应公式中的`x2`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape和数据类型需要与`x1`保持一致。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -220,7 +220,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>y1Out（aclTensor*）</td>
       <td>输出</td>
       <td>表示量化输出Tensor，对应公式中的`y1Out`。</td>
-      <td><ul><li>支持空Tensor。</li><li>如果`y1Out`为有效输出时，量化数据类型满足下述产品约束；INT32打包视图的shape与`x1`一致但尾轴为其1/8，其他量化类型的shape与`x1`一致；如果`y1Out`为无效输出时，shape为[1]。</li><li>具体约束详见约束说明。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>如果`y1Out`为有效输出时，量化数据类型满足下述产品约束；INT32打包视图的shape与`x1`一致但最后一维为其1/8，其他量化类型的shape与`x1`一致；如果`y1Out`为无效输出时，shape为[1]。</li><li>具体约束详见约束说明。</li></ul></td>
       <td>INT4、INT32、INT8、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>2-8</td>
@@ -230,7 +230,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>y2Out（aclTensor*）</td>
       <td>输出</td>
       <td>表示量化输出Tensor，对应公式中的`y2Out`。</td>
-      <td><ul><li>支持空Tensor。</li><li>如果`y2Out`为有效输出时，量化数据类型满足下述产品约束；INT32打包视图的shape与`x1`一致但尾轴为其1/8，其他量化类型的shape与`x1`一致；如果`y2Out`为无效输出时，shape为[1]。</li><li>仅当`y1Out`和`y2Out`均为有效输出时，两者的数据类型需要一致。</li><li>具体约束详见约束说明。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>如果`y2Out`为有效输出时，量化数据类型满足下述产品约束；INT32打包视图的shape与`x1`一致但最后一维为其1/8，其他量化类型的shape与`x1`一致；如果`y2Out`为无效输出时，shape为[1]。</li><li>仅当`y1Out`和`y2Out`均为有效输出时，两者的数据类型需要一致。</li><li>具体约束详见约束说明。</li></ul></td>
       <td>INT4、INT32、INT8、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>2-8</td>
@@ -328,7 +328,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>y1Out和y2Out都为有效输出时，两者的数据类型不同。</td>
     </tr>
     <tr>
-      <td>y1Out或y2Out的数据类型为DT_INT32时，y1Out或y2Out的尾轴不为x1尾轴的1/8。</td>
+      <td>y1Out或y2Out的数据类型为DT_INT32时，y1Out或y2Out的最后一维不为x1最后一维的1/8。</td>
     </tr>
     <tr>
       <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
@@ -344,7 +344,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
     <tr>
       <td rowspan="3">ACLNN_ERR_INNER_NULLPTR</td>
       <td rowspan="3">561103</td>
-      <td>y1Out或y2Out的数据类型为DT_INT32时，除尾轴满足与x1尾轴的1/8关系外，其他维度与x1不一致。</td>
+      <td>y1Out或y2Out的数据类型为DT_INT32时，除最后一维满足与x1最后一维的1/8关系外，其他维度与x1不一致。</td>
     </tr>
     <tr>
       <td>y2Out为无效输出时，其占位shape不为[1]。</td>
@@ -395,7 +395,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
 
 - **返回值**
 
-  aclnnStatus：返回状态码。（具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)）
+  aclnnStatus：返回状态码（具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)）。
 
 ## 约束说明
 
@@ -415,7 +415,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
   - 当outputMask[1]为True时，y2Out和scale2Out为有效输出；当outputMask[1]为False时，y2Out和scale2Out为无效输出。
   - 当outputMask为空时，y1Out和scale1Out始终为有效输出。
   - 当outputMask为空时，y2Out和scale2Out在smoothScale1Optional和smoothScale2Optional均有效时为有效输出，否则为无效输出。
-  - 在<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>上，当`x1`、`x2`或`gamma`为空tensor时，接口整体早退不执行计算：`y1Out`、`y2Out`、`xOut`、`scale1Out`、`scale2Out`为无效输出，输出为空或不写入，调用方不应读取其值。
+  - 在<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>上，当`x1`、`x2`或`gamma`为空Tensor时，接口整体早退不执行计算：`y1Out`、`y2Out`、`xOut`、`scale1Out`、`scale2Out`为无效输出，输出为空或不写入，调用方不应读取其值。
 
 - **各产品型号支持数据类型说明**
 

@@ -266,7 +266,7 @@ aclnnStatus aclnnForeachLerpScalar(
 - 空TensorList（长度为0）按no-op处理：第一段接口返回成功，workspaceSize为0。
 - 输出不支持非连续Tensor。
 - weight支持FLOAT32、DOUBLE；DOUBLE会转换为FLOAT32 参与计算；weight与x1/x2/out的dtype不要求一致。
-- lerp按fp32 中间精度求值；张量位的NaN/±Inf/-0.0/subnormal输入未做特殊处理，遵循IEEE 754 浮点语义；有限极值输入下中间量溢出或0×inf也可能产生 ±Inf/NaN，输出取决于x1、x2 与weight的组合（如x1=+Inf、x2 有限、weight=1 时结果为NaN）。
+- lerp按fp32 中间精度求值；张量值的NaN/±Inf/-0.0/subnormal输入未做特殊处理，遵循IEEE 754 浮点语义；有限极值输入下中间量溢出或0×Inf也可能产生 ±Inf/NaN，输出取决于x1、x2 与weight的组合（如x1=+Inf、x2 有限、weight=1 时结果为NaN）。
 - 单成员元素数/字节数无公开上限，请确保不超过Device可分配范围。
 
 ## 调用示例

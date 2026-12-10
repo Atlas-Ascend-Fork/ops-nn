@@ -29,21 +29,21 @@
 
 - 计算公式：
 
-  - out tensor中每个元素的计算公式：
+  - out Tensor中每个元素的计算公式：
 
     $$
     out(N_i, C_i, h, w) = \max\limits_{{m\in[0,k_{H}-1],n\in[0,k_{W}-1]}}input(N_i,C_i,stride[0]\times h + m, stride[1]\times w + n)
     $$
 
-  - out tensor的shape推导公式，indices tensor的shape和out tensor相同。
+  - out Tensor的shape推导公式，indices Tensor的shape和out Tensor相同。
 
-  - out tensor的shape推导公式（ceilMode=false，即向下取整）：
+  - out Tensor的shape推导公式（ceilMode=false，即向下取整）：
 
     $$
     [N, C, H_{out}, W_{out}]=[N,C,\lfloor{\frac{H_{in}+2 \times padding[0] - dilation[0] \times (kernelSize[0] - 1) - 1}{stride[0]}}\rfloor + 1,\lfloor{\frac{W_{in}+2 \times padding[1] - dilation[1] \times (kernelSize[1] - 1) - 1}{stride[1]}}\rfloor + 1]
     $$
 
-  - out tensor的shape推导公式（ceilMode=true，即向上取整）：
+  - out Tensor的shape推导公式（ceilMode=true，即向上取整）：
 
     $$
     [N, C, H_{out}, W_{out}]=[N,C,\lceil{\frac{H_{in}+2 \times padding[0] - dilation[0] \times (kernelSize[0] - 1) - 1}{stride[0]}}\rceil + 1,\lceil{\frac{W_{in}+2 \times padding[1] - dilation[1] \times (kernelSize[1] - 1) - 1}{stride[1]}}\rceil + 1]
@@ -126,7 +126,7 @@ aclnnStatus aclnnMaxPool2dWithIndices(
     <td>stride</td>
     <td>输入</td>
     <td>窗口移动的步长。</td>
-    <td>数组长度必须为0，1或2，且数组元素必须都大于0。当数组的长度为0时，内部会取kernelSize的值作为strides。</td>
+    <td>数组长度必须为0、1或2，且数组元素必须都大于0。当数组的长度为0时，内部会取kernelSize的值作为strides。</td>
     <td>INT64</td>
     <td>-</td>
     <td>-</td>
@@ -165,7 +165,7 @@ aclnnStatus aclnnMaxPool2dWithIndices(
   <tr>
     <td>out</td>
     <td>输出</td>
-    <td>输出的tensor，池化后的结果。</td>
+    <td>输出的Tensor，池化后的结果。</td>
     <td>shape由上述公式推导出。数据格式和数据类型与self保持一致</td>
     <td>BFLOAT16、FLOAT16、FLOAT32</td>
     <td>NCHW、NHWC、ND</td>
@@ -252,7 +252,7 @@ aclnnStatus aclnnMaxPool2dWithIndices(
       <td>kernelSize中的数值中存在小于等于0的数值。</td>
     </tr>
     <tr>
-      <td>stride的长度不等于0，1或2。</td>
+      <td>stride的长度不等于0、1或2。</td>
     </tr>
     <tr>
       <td>stride的数值中存在小于等于0的值。</td>

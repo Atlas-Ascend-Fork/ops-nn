@@ -102,7 +102,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
     <tr>
       <td>input（aclTensor*）</td>
       <td>输入</td>
-      <td>表示进行统计的样本值。对应公式中的`x`。</td>
+      <td>表示进行统计的样本值，对应公式中的`x`。</td>
       <td><ul><li>不支持空Tensor。</li><li>第2维固定为channel轴。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -162,7 +162,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
     <tr>
       <td>eps（double）</td>
       <td>输入</td>
-      <td>表示添加到方差中的值，以避免出现除以零的情况。对应公式中的`eps`。</td>
+      <td>表示添加到方差中的值，以避免出现除以零的情况，对应公式中的`eps`。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

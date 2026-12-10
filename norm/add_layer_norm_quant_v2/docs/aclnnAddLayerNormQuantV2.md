@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：LayerNorm算子是大模型常用的归一化操作。AddLayerNormQuantV2算子将LayerNorm前的Add算子和LayerNorm归一化输出给1个或2个下游的量化算子融合起来，减少搬入搬出操作。LayerNorm下游的量化算子可以是Quantize、AscendQuantV2或DynamicQuant算子，具体的量化算子类型由attr入参divMode和quantMode决定。当下游有2个量化算子时，2个量化算子的算子类型、输入输出dtype组合和可选输入的组合需要完全一致。本接口相较于[aclnnAddLayerNormQuant](../../add_layer_norm_quant/docs/aclnnAddLayerNormQuant.md)，增加了LayerNorm的输出，请根据实际情况选择合适的接口。
+- 接口功能：LayerNorm算子是大模型常用的归一化操作。AddLayerNormQuantV2算子将LayerNorm前的Add算子和LayerNorm归一化输出与1个或2个下游的量化算子融合起来，减少搬入搬出操作。LayerNorm下游的量化算子可以是Quantize、AscendQuantV2或DynamicQuant算子，具体的量化算子类型由attr入参divMode和quantMode决定。当下游有2个量化算子时，2个量化算子的算子类型、输入输出dtype组合和可选输入的组合需要完全一致。本接口相较于[aclnnAddLayerNormQuant](../../add_layer_norm_quant/docs/aclnnAddLayerNormQuant.md)，增加了LayerNorm的输出，请根据实际情况选择合适的接口。
 
 - 计算公式：
 
@@ -35,7 +35,7 @@
   y = {{x-E(x)}\over\sqrt {Var(x)+epsilon}} * gamma + beta
   $$
 
-  - 当quantMode输入为"static"时，输出outScales1Out和outScales2Out无实际意义。取决于divMode的输入，融合的量化算子可能是Quantize或AscendQuantV2。
+  - 当quantMode输入为"static"时，输出outScales1Out和outScales2Out无实际意义，取决于divMode的输入，融合的量化算子可能是Quantize或AscendQuantV2：
 
     - 当divMode输入为true时，融合的量化算子为Quantize，计算公式如下所示：
 
@@ -59,7 +59,7 @@
 
   - 当quantMode输入为"dynamic"时，输入zeroPoints1Optional和zeroPoints2Optional无实际意义。融合的量化算子是DynamicQuant，此时divMode无效：
 
-    - 若scales1Optional和scales2Optional均无输入，则y2Out和scale2Out输出无实际意义，可忽略。计算公式如下所示：
+    - 若scales1Optional和scales2Optional均无输入，则y2Out和outScales2Out输出无实际意义，可忽略。计算公式如下所示：
 
       $$
       outScales1Out = row\_max(abs(y))/127
@@ -69,7 +69,7 @@
       y1Out = round(y / outScales1Out)
       $$
 
-    - 若仅输入scales1Optional，则y2Out和scale2Out输出无实际意义，可忽略。计算公式如下所示：
+    - 若仅输入scales1Optional，则y2Out和outScales2Out输出无实际意义，可忽略。计算公式如下所示：
 
       $$
       tmp1 = y * scales1Optional
@@ -83,7 +83,7 @@
       y1Out = round(tmp1 / outScales1Out)
       $$
 
-    - 若scales1Optional和scales2Optional均存在，则y2Out和scale2Out输出有效。计算公式如下所示：
+    - 若scales1Optional和scales2Optional均存在，则y2Out和outScales2Out输出有效。计算公式如下所示：
 
       $$
       tmp1 = y * scales1Optional, \quad tmp2 = y * scales2Optional
@@ -255,7 +255,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
     <tr>
       <td>quantMode（char*）</td>
       <td>输入</td>
-      <td>量化模式，用于确定融合算子的是静态还是动态量化算子。对应公式描述中的quantMode。取值可以是"static"或"dynamic"。</td>
+      <td>量化模式，用于确定融合算子是静态还是动态量化算子。对应公式描述中的quantMode。取值可以是"static"或"dynamic"。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -325,7 +325,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
     <tr>
       <td>layernormRes（aclTensor*）</td>
       <td>输出</td>
-      <td>表示layernorm的结果输出layernormRes。对应公式中的y。</td>
+      <td>表示LayerNorm的结果输出layernormRes。对应公式中的y。</td>
       <td><ul><li>支持空Tensor。</li><li>数据类型和shape需要与输入x1/x2保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -405,7 +405,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
       <td>quantMode的值不是"static"或"dynamic"。</td>
     </tr>
     <tr>
-      <td>输入数据类型组合不合法，合法的数据类型组合参见下文约束与说明。</td>
+      <td>输入数据类型组合不合法，合法的数据类型组合参见下文约束说明。</td>
     </tr>
     <tr>
       <td>x1、gamma、outScales1Out的shape满足如下任一条件：

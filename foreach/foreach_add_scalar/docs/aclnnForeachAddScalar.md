@@ -86,7 +86,7 @@ aclnnStatus aclnnForeachAddScalar(
     <tr>
       <td>x（aclTensorList*）</td>
       <td>输入</td>
-      <td>表示加法运算的输入张量列表。对应公式中的`x`。</td>
+      <td>表示加法运算的输入张量列表，对应公式中的`x`。</td>
       <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、INT32、INT16、INT8、UINT8</td>
       <td>ND</td>
@@ -96,7 +96,7 @@ aclnnStatus aclnnForeachAddScalar(
     <tr>
       <td>scalar（aclTensor*）</td>
       <td>输入</td>
-      <td>表示加法运算的输入张量。对应公式中的`scalar`。</td>
+      <td>表示加法运算的输入张量，对应公式中的`scalar`。</td>
       <td><ul><li>不支持空Tensor。</li><li>元素个数为1。</li></ul></td>
       <td>FLOAT32、FLOAT16、INT32</td>
       <td>ND</td>
@@ -106,7 +106,7 @@ aclnnStatus aclnnForeachAddScalar(
     <tr>
       <td>out（aclTensorList*）</td>
       <td>输出</td>
-      <td>表示加法运算的输出张量列表。对应公式中的`y`。</td>
+      <td>表示加法运算的输出张量列表，对应公式中的`y`。</td>
       <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape与入参`x`一致，out与x的tensorList长度需满足一定约束关系，参见<a href="#约束说明"> 约束说明</a>。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、INT32、INT16、INT8、UINT8</td>
       <td>ND</td>

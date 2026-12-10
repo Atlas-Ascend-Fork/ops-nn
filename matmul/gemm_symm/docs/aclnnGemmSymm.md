@@ -24,7 +24,7 @@
 ## 功能说明
 
 - 接口功能：计算 α 乘以A与B的乘积，再与 β 和C的乘积求和，结果写入独立输出Y。调用方保证A @ B与C对称；kernel按对称矩阵写出完整方阵，对角块只写一次，非对角块用同一次乘积同时写出 (m, n) 和 (n, m)。
-- 计算公式（transposeA、transposeB均为false，a为 (…, m, k)，b为 (…, k, m)，2 维或带一个batch轴的3 维）：
+- 计算公式（transposeA、transposeB均为false，a为 (…, m, k)，b为 (…, k, m)，2 维或带一个Batch轴的3 维）：
 
   <div>
   Y = α × (A @ B) + β × C
@@ -82,7 +82,7 @@ aclnnStatus aclnnGemmSymm(
       <th>数据类型</th>
       <th>数据格式</th>
       <th>维度(shape)</th>
-      <th>非连续tensor</th>
+      <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
@@ -102,7 +102,7 @@ aclnnStatus aclnnGemmSymm(
       <td>表示矩阵乘的右矩阵，公式中的B。</td>
       <td><ul><li>数据类型、维度数与a一致。</li>
       <li>transposeB为false时shape为 (…, k, m)；为true时shape为 (…, m, k)。</li>
-      <li>3 维时batch轴需要与a一致。</li></ul></td>
+      <li>3 维时Batch轴需要与a一致。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>2~3</td>
@@ -112,7 +112,7 @@ aclnnStatus aclnnGemmSymm(
       <td>c</td>
       <td>输入</td>
       <td>表示残差矩阵，公式中的C。可选。</td>
-      <td><ul><li>β 不为0 时必须传入，shape为 (…, m, m)，batch轴与a一致。</li>
+      <td><ul><li>β 不为0 时必须传入，shape为 (…, m, m)，Batch轴与a一致。</li>
       <li>β 为0 时可以传nullptr，此时不读取C。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -123,7 +123,7 @@ aclnnStatus aclnnGemmSymm(
       <td>y</td>
       <td>输出</td>
       <td>表示计算结果，公式中的Y。</td>
-      <td>shape为 (…, m, m)，维度数和batch轴与a一致。结果写入y，不原地覆盖c。</td>
+      <td>shape为 (…, m, m)，维度数和Batch轴与a一致。结果写入y，不原地覆盖c。</td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>2~3</td>
@@ -245,7 +245,7 @@ aclnnStatus aclnnGemmSymm(
       <td>维度数不是2 或3，或a、b、y以及已传入的c维度数不一致。</td>
     </tr>
     <tr>
-      <td>m、k或batch超出取值范围，或b、y的shape与a不匹配。</td>
+      <td>m、k或Batch超出取值范围，或b、y的shape与a不匹配。</td>
     </tr>
     <tr>
       <td>fillMode不是空指针且不为 "full"。</td>
@@ -311,11 +311,11 @@ aclnnStatus aclnnGemmSymm(
 - 确定性说明：
 
   <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：aclnnGemmSymm默认确定性实现。每个输出元素由单条cube乘积写出，对角块只写一次，非对角块的两处写出使用同一次乘积。
+  - <term>Ascend 950PR&950DT系列产品</term>：aclnnGemmSymm默认确定性实现。每个输出元素由单条Cube乘积写出，对角块只写一次，非对角块的两处写出使用同一次乘积。
   <!-- end id11 -->
 
-- 支持FLOAT16 和BFLOAT16，格式只支持ND，维度只支持2 或3。同一调用里a、b、c、y的数据类型必须一致。3 维的最高维是batch，a、b、c、y的batch必须一致。
-- m的取值范围为 `[1, INT32_MAX]`，k和batch的取值范围为 `[0, INT32_MAX]`。`INT32_MAX` 是32 位有符号整数的最大值。
+- 支持FLOAT16 和BFLOAT16，格式只支持ND，维度只支持2 或3。同一调用里a、b、c、y的数据类型必须一致。3 维的最高维是Batch，a、b、c、y的Batch必须一致。
+- m的取值范围为 `[1, INT32_MAX]`，k和Batch的取值范围为 `[0, INT32_MAX]`。`INT32_MAX` 是32 位有符号整数的最大值。
 - k为0 或 α 为0 时跳过矩阵乘，输出为 β × C。此时若 β 也为0，输出为全0。
 - β 不为0 时必须传入c。调用方需要保证A @ B对称；β 不为0 时，输出的对称性还依赖C对称。
 - y是独立输出，不原地更新c。

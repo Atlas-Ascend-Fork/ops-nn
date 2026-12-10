@@ -27,7 +27,7 @@
 
 - 计算公式：
 
-1. 先计算gelu得到geluOut
+1. 先计算Gelu得到geluOut
 
     - approximate = tanh
 
@@ -181,7 +181,7 @@ aclnnStatus aclnnGeluQuant(
        <tr>
       <td>roundMode（char*）</td>
       <td>输入</td>
-      <td>公式中的round_mode，量化舍入模式。</td>
+      <td>公式中的roundMode，量化舍入模式。</td>
       <td><ul><li>支持{"rint", "round", "hybrid"}模式。</li><li>dstType为2/35/36，对应的数据类型为INT8/FLOAT8_E4M3FN/FLOAT8_E5M2时，仅支持{"rint"}。</li><li>dstType为34，对应的数据类型为HIFLOAT8，支持{"round", "hybrid"}。</li></ul></td>
       <td>-</td>
       <td>-</td>
@@ -191,7 +191,7 @@ aclnnStatus aclnnGeluQuant(
       <tr>
       <td>dstType（int64_t）</td>
       <td>输入</td>
-      <td>公式中的dst_type。</td>
+      <td>公式中的dstType。</td>
       <td>指定数据转换后y的类型，输入范围为{2, 34, 35, 36}，分别对应输出y的数据类型为{2: INT8, 34: HIFLOAT8, 35: FLOAT8_E5M2, 36: FLOAT8_E4M3FN}。</td>
       <td>-</td>
       <td>-</td>

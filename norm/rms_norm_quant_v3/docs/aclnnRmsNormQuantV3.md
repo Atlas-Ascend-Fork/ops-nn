@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：RmsNorm算子是大模型常用的标准化操作，相比LayerNorm算子，其去掉了减去均值的部分。RmsNormQuantV3算子将RmsNorm算子以及RmsNorm后的Quantize算子融合起来，减少搬入搬出操作。同时在RmsNormQuantV2算子的基础上新增了Rstd的输出。
+- 接口功能：RmsNorm算子是大模型常用的标准化操作，相比LayerNorm算子，其去掉了减去均值的部分。RmsNormQuantV3算子将RmsNorm算子以及RmsNorm后的Quantize算子融合起来，减少搬入搬出操作。同时在RmsNormQuantV2算子的基础上新增了rstd的输出。
 - 计算公式：
 
   $$
@@ -118,7 +118,7 @@ aclnnStatus aclnnRmsNormQuantV3(
     <tr>
       <td>scale（const aclTensor*）</td>
       <td>输入</td>
-      <td>表示量化过程中得到y进行的scale张量，对应公式中的`scale`。</td>
+      <td>表示量化过程中用于计算y的scale张量，对应公式中的`scale`。</td>
       <td><ul><li>支持空Tensor。</li><li>维度为1。shape大小为1或者为x的最后一维的维度。</li><li>数据类型约束详见约束说明。</li><li>该参数的值不能为0。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -128,7 +128,7 @@ aclnnStatus aclnnRmsNormQuantV3(
     <tr>
       <td>offset（const aclTensor*）</td>
       <td>可选输入</td>
-      <td>表示量化过程中得到y进行的offset张量，对应公式中的`offset`。</td>
+      <td>表示量化过程中用于计算y的offset张量，对应公式中的`offset`。</td>
       <td><ul><li>支持空Tensor。</li><li>可选参数，支持传入空指针。</li><li>shape需要与`scale`保持一致。</li><li>数据类型约束详见约束说明。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、INT8、INT32</td>
       <td>ND</td>
@@ -337,7 +337,7 @@ aclnnStatus aclnnRmsNormQuantV3(
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：不支持本接口，调用时返回ACLNN_ERR_PARAM_INVALID。
 <!-- end id11 -->
 <!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT4时，`x`、`gamma`以及`beta`的最后一维必须为偶数。
+- <term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT4时，`x`、`gamma`以及`beta`的尾轴大小必须为偶数。
 <!-- end id7 -->
 <!-- npu="950" id8 -->
 - <term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT32时，`x`的尾轴大小必须是8的倍数。

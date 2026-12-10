@@ -30,13 +30,13 @@
 
 * 计算公式：
 
-  * out tensor中每个元素的计算公式：
+  * out Tensor中每个元素的计算公式：
 
     $$
     out(N_i, C_j, d, h, w) = \max\limits_{{k\in[0,k_{D}-1],m\in[0,k_{H}-1],n\in[0,k_{W}-1]}}input(N_i,C_j,stride[0]\times d + k, stride[1]\times h + m, stride[2]\times w + n)
     $$
 
-  * out tensor的shape推导公式（默认ceilMode=false，即向下取整）：
+  * out Tensor的shape推导公式（默认ceilMode=false，即向下取整）：
 
 $$
 [N, C, D_{out}, H_{out}, W_{out}]=[N,C,\lfloor{\frac{D_{in}+2 \times padding[0] - dilation[0] \times (kernelSize[0] - 1) - 1}{stride[0]}}\rfloor + 1,\\
@@ -44,7 +44,7 @@ $$
 \lfloor{\frac{W_{in}+2 \times padding[2] - dilation[2] \times (kernelSize[2] - 1) - 1}{stride[2]}}\rfloor + 1]
 $$
 
-  * out tensor的shape推导公式（ceilMode=true，即向上取整）：
+  * out Tensor的shape推导公式（ceilMode=true，即向上取整）：
 
 $$
 [N, C, D_{out}, H_{out}, W_{out}]=[N,C,\lceil{\frac{D_{in}+2 \times padding[0] - dilation[0] \times (kernelSize[0] - 1) - 1}{stride[0]}}\rceil + 1,\\
@@ -127,7 +127,7 @@ aclnnStatus aclnnMaxPool3dWithArgmax(
       <td>stride</td>
       <td>输入</td>
       <td>窗口移动的步长。</td>
-      <td>数组长度必须为0，1或3，且数组元素必须都大于0。当数组的长度为0时，内部会取kernelSize的值作为strides。</td>
+      <td>数组长度必须为0、1或3，且数组元素必须都大于0。当数组的长度为0时，内部会取kernelSize的值作为strides。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -166,7 +166,7 @@ aclnnStatus aclnnMaxPool3dWithArgmax(
     <tr>
       <td>out</td>
       <td>输出</td>
-      <td>输出的Tensor，池化后的结果。</td>
+      <td>输出的张量，池化后的结果。</td>
       <td>数据类型与self保持一致。shape由上述公式推导出。</td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>NCDHW、NDHWC、ND</td>
@@ -206,13 +206,13 @@ aclnnStatus aclnnMaxPool3dWithArgmax(
   </tbody></table>
 
    <!-- npu="A3,910b" id7 -->
-   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：`dilation`元素值仅支持为1；`indices`数据类型不支持INT64。输入数据排布不支持NDHWC。depth *height* width不支持大于max int32。
+   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：`dilation`元素值仅支持为1；`indices`数据类型不支持INT64。输入数据排布不支持NDHWC。depth * height * width不支持大于max int32。
 
    <!-- end id7 -->
 
 * **返回值**：
 
-  aclnnStatus: 返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
+  aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
   第一段接口完成入参校验，出现以下场景时报错：
   <table style="undefined;table-layout: fixed; width: 1166px"><colgroup>
