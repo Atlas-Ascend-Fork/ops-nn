@@ -61,6 +61,7 @@
 - 输出`sum`与`square_sum`的shape恒为rank-5：NCHW输入时，输出的`sum`与`square_sum`shape为[N,num_groups,1,1,1]，NHWC输入时，输出shape为[N,1,1,num_groups,1]。
 - 空Tensor合法：N=0时输出为空Tensor；N>0且C=0、H=0或W=0时为空分组，归约为空和，`sum`与`square_sum`均写出0。
 - 本算子不支持输入广播。
+- 算子支持动态Shape与动态Rank。
 
 ## 调用说明
 

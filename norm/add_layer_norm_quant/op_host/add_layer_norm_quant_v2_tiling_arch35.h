@@ -98,6 +98,7 @@ private:
 
     bool CheckTensorAndAttr();
     bool CheckOptionalTensor();
+    bool CheckWorkspaceSize();
 
     bool GetPlatformInfo();
     bool GetAttrs();

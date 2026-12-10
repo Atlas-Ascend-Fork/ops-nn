@@ -63,6 +63,7 @@ English | [简体中文](./README.md)
 - The shapes of the outputs `sum` and `square_sum` are always rank-5: for an NCHW input, the shapes of the outputs `sum` and `square_sum` are [N,num_groups,1,1,1]; for an NHWC input, the output shapes are [N,1,1,num_groups,1].
 - Empty tensors are legal: when N=0, the outputs are empty tensors; when N>0 and C=0, H=0, or W=0, the group is empty and the reduction is an empty sum, so both `sum` and `square_sum` are written as 0.
 - This operator does not support input broadcasting.
+- The operator supports dynamic shapes and dynamic ranks.
 
 ## Invocation Description
 

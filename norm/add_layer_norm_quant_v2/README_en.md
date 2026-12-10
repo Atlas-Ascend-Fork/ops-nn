@@ -172,6 +172,48 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
+      <td>y1</td>
+      <td>Output</td>
+      <td>Quantization output tensor, corresponding to y1Out in the formula.</td>
+      <td>INT8</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>y2</td>
+      <td>Output</td>
+      <td>Quantization output tensor, corresponding to y2Out in the formula.</td>
+      <td>INT8</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>x</td>
+      <td>Output</td>
+      <td>Sum of x1 and x2, corresponding to `x` in the formula.</td>
+      <td>FLOAT32, FLOAT16, BFLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>layernorm_res</td>
+      <td>Output</td>
+      <td>Result output of layernorm, corresponding to y in the formula.</td>
+      <td>FLOAT32, FLOAT16, BFLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>out_scales1</td>
+      <td>Output</td>
+      <td>Dynamic quantization scaling result computed through scales1, corresponding to out_scales1 in the formula.</td>
+      <td>FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>out_scales2</td>
+      <td>Output</td>
+      <td>Dynamic quantization scaling result computed through scales2, corresponding to out_scales2 in the formula.</td>
+      <td>FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>quant_mode</td>
       <td>Optional attribute</td>
       <td><ul><li>Determines whether the fused operator fuses a static or dynamic quantization operator, corresponding to quant_mode in the formula. The value can be "static" or "dynamic".</li><li>Default value: "dynamic".</li></ul></td>
@@ -198,48 +240,6 @@ English | [简体中文](./README.md)
       <td><ul><li>Specifies whether the static quantization processes scale by multiplication or division, corresponding to div_mode in the formula.</li><li>Default value: true.</li></ul></td>
       <td>BOOL</td>
       <td>-</td>
-    </tr>
-    <tr>
-      <td>y1</td>
-      <td>Output</td>
-      <td>Quantization output tensor, corresponding to y1Out in the formula.</td>
-      <td>INT8</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>y2</td>
-      <td>Output</td>
-      <td>Quantization output tensor, corresponding to y2Out in the formula.</td>
-      <td>INT8</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>x</td>
-      <td>Output</td>
-      <td>Sum of x1 and x2, corresponding to `x` in the formula.</td>
-      <td>FLOAT32, FLOAT16, BFLOAT16</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>layernormRes</td>
-      <td>Output</td>
-      <td>Result output of layernorm, corresponding to y in the formula.</td>
-      <td>FLOAT32, FLOAT16, BFLOAT16</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>out_scales1</td>
-      <td>Output</td>
-      <td>Dynamic quantization scaling result computed through scales1, corresponding to out_scales1 in the formula.</td>
-      <td>FLOAT32</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>out_scales2</td>
-      <td>Output</td>
-      <td>Dynamic quantization scaling result computed through scales2, corresponding to out_scales2 in the formula.</td>
-      <td>FLOAT32</td>
-      <td>ND</td>
     </tr>
   </tbody></table>
 
@@ -268,10 +268,11 @@ English | [简体中文](./README.md)
 
 - Shape constraints:
 
+  - The shape of `x2` must be the same as `x1`.
   - The shape of `beta` must be the same as `gamma`.
   - When `bias` exists, its shape must be the same as `x1` or `gamma`.
-  - The number of dimensions of `gamma` cannot exceed the number of dimensions of `x1`. In perTensor mode, the shape of `gamma` is `[1, the last dimension of x1]`; in other cases, the shape of `gamma` must be equal to the shape composed of the last `gammaDimNum` dimensions of `x1`.
-  - When `quant_mode="dynamic"`, the number of dimensions of `x1` must be no less than 2, and `out_scales1` and `out_scales2` are the prefix of `x1` after removing the trailing dimensions occupied by `gamma`.
+  - The number of dimensions of `x1` and `gamma` must be in the range of 1 to 8, and the number of dimensions of `gamma` cannot exceed that of `x1`. In perTensor mode, the shape of `gamma` is `[1, the last dimension of x1]`; in other cases, the shape of `gamma` must be equal to the shape composed of the last `gammaDimNum` dimensions of `x1`.
+  - When `quant_mode="dynamic"`, the number of dimensions of `x1` must be in the range of 2 to 8, and `out_scales1` and `out_scales2` are the prefix shape of `x1` after removing the trailing dimensions occupied by `gamma` (number of dimensions = number of dimensions of `x1` − number of dimensions of `gamma`).
 
 - Functional dimensions:
 

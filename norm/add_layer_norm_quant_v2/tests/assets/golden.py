@@ -11,7 +11,7 @@
 # ----------------------------------------------------------------------------
 """AddLayerNormQuantV2 多通路 golden（TestSpec 范式）。
 
-通路支持面（见 01_requirement.md §3.3）：
+通路支持面：
   kernel ✅ / geir ❌（未注册 V2 infershape，图模式不可编译）/ aclnn ✅ /
   e2e ❌（torch_npu 二进制未引用 aclnnAddLayerNormQuantV2，对照 aclnnAddRmsNormQuant 有命中）。
 """
