@@ -3349,3 +3349,137 @@ TEST_F(GroupNormGradTiling, RegbaseRecomputeHasSpecificLoopFailure)
     RunGroupNormGradRecomputeResourceCase(true, false);
     RunGroupNormGradRecomputeResourceCase(true, true);
 }
+
+// Negative: a minimal ubSizePlatForm keeps mode0/mode1 capacity at 0 so MODE_3 runs and mode2UbCapacityEle
+// computes to 0; tiling fails and the EZ1008 report must carry the current value ("... must be positive, but got 0").
+TEST_F(GroupNormGradTiling, GroupNormGrad_tiling_mode2_ub_capacity_zero)
+{
+    std::string op_type("GroupNormGrad");
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 48, "socVersion": "Ascend910B"}
+                          })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    map<string, string> version;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics, version);
+
+    // platform info
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    struct GroupNormGradCombineXCompileInfo {
+        int32_t totalCoreNum = 0;
+        uint32_t sysWorkspaceSize = 0;
+        uint64_t ubSizePlatForm = 0;
+        uint32_t vectorLen = 0;
+        uint32_t blockSize = 0;
+        bool isRegBase{false};
+    } compile_info;
+
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    // Skip gracefully in partial CI builds where the op's tiling registration may be incomplete.
+    if (tiling_func == nullptr || tiling_parse_func == nullptr) {
+        GTEST_SKIP() << "tiling/parse function not registered (partial build)";
+    }
+
+    // tilingParseFunc simulate
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", version);
+    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    // Inject a minimal UB after tiling parse (parse overwrites compile info from the platform):
+    // 1280 keeps mode0/mode1 capacity at 0 so MODE_3 runs and mode2UbCapacityEle floors to 0.
+    compile_info.ubSizePlatForm = 1280;
+
+    // tilingFunc simulate
+    auto param = gert::TilingData::CreateCap(5120);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    ASSERT_NE(param, nullptr);
+
+    uint32_t N = 1;
+    uint32_t C = 64;
+    uint32_t H = 128;
+    uint32_t W = 128;
+    uint32_t G = 32;
+    gert::StorageShape dy_shape = {{N, C, H, W}, {N, C, H, W}};
+    gert::StorageShape mean_shape = {{N, G}, {N, G}};
+    gert::StorageShape rstd_shape = {{N, G}, {N, G}};
+    gert::StorageShape x_shape = {{N, C, H, W}, {N, C, H, W}};
+    gert::StorageShape gamma_shape = {{C}, {C}};
+
+    gert::StorageShape dx_shape = {{N, C, H, W}, {N, C, H, W}};
+    gert::StorageShape dgamma_shape = {{C}, {C}};
+    gert::StorageShape dbeta_shape = {{C}, {C}};
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("GroupNormGrad")
+                      .NodeIoNum(5, 3)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&dy_shape, &mean_shape, &rstd_shape, &x_shape, &gamma_shape})
+                      .OutputShapes({&dx_shape, &dgamma_shape, &dbeta_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"num_groups", Ops::NN::AnyValue::CreateFrom<int64_t>(32)},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")},
+                                  {"dx_is_require", Ops::NN::AnyValue::CreateFrom<bool>(true)},
+                                  {"dgamma_is_require", Ops::NN::AnyValue::CreateFrom<bool>(true)},
+                                  {"dbeta_is_require", Ops::NN::AnyValue::CreateFrom<bool>(true)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", version);
+
+    auto& errorManager = ErrorManager::GetInstance();
+    ASSERT_EQ(errorManager.Init(), 0);
+    errorManager.GetRawErrorMessages();
+    // TilingGroupNormGrad currently ignores the return value of Init(), so the tiling still reports
+    // success after the EZ1008 failure below; the captured error report is the observable coverage.
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    const auto errors = errorManager.GetRawErrorMessages();
+    // The swallowed Init() failure also triggers an internal EZ9999 report afterwards, so locate the
+    // target EZ1008 entry instead of asserting an exact report count.
+    bool found = false;
+    for (const auto& err : errors) {
+        if (err.error_id == "EZ1008" &&
+            err.args_map.at("reason").find("mode2UbCapacityEle calculated by tiling must be positive, but got 0") !=
+                std::string::npos) {
+            found = true;
+        }
+    }
+    EXPECT_TRUE(found);
+}

@@ -646,12 +646,13 @@ ge::graphStatus TilingAddRmsNormRegbase(gert::TilingContext* context)
     bool enableBatchInvariant = (context->GetDeterministicLevel() == BATCH_INVARIANT_LEVEL);
     OP_LOGD(context, " TilingAddRmsNormRegbase enableBatchInvariant: %d", enableBatchInvariant);
 
-    OP_CHECK_IF(ubSize <= UB_USED,
-                Ops::NN::ErrorReport::UnsupportedCapability(
-                    context->GetNodeName(),
-                    "Available UB=" + std::to_string(ubSize) + " must exceed reservedBytes=" + std::to_string(UB_USED) +
-                        "; select a platform with sufficient UB or a supported implementation."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        ubSize <= UB_USED,
+        Ops::NN::ErrorReport::UnsupportedCapability(
+            context->GetNodeName(), "Available UB=" + std::to_string(ubSize) +
+                                        " bytes must exceed reservedBytes=" + std::to_string(UB_USED) +
+                                        " bytes; select a platform with sufficient UB or a supported implementation."),
+        return ge::GRAPH_FAILED);
     ubSize = ubSize - UB_USED;
     SetDtypeKey(dataType, dtypeKey);
 
