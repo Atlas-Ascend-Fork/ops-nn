@@ -15,6 +15,7 @@
 #include "level0/unsqueeze.h"
 #include "aclnn_kernels/cast.h"
 #include "level0/mul.h"
+#include "level0/reduce_sum_op.h"
 #include "level0/squeeze.h"
 #include "aclnn_kernels/contiguous.h"
 #include "aclnn_kernels/common/op_error_check.h"
@@ -128,6 +129,41 @@ aclnnStatus CheckABCDxABCED2ABCE(const aclTensorList* tensors, const aclTensor* 
     return ACLNN_SUCCESS;
 }
 
+static const aclTensor* CastToDtype(const aclTensor* tensor, op::DataType dtype, aclOpExecutor* executor)
+{
+    if (tensor->GetDataType() == dtype) {
+        return tensor;
+    }
+    return l0op::Cast(tensor, dtype, executor);
+}
+
+// output[a,b,c,e] = sum_d tensor1[a,b,c,e,d] * tensor0[a,b,c,d]
+// 在 int64 上做乘加。fp32 尾数只有 24 位，|v|>2^24 的整数会被静默舍入。
+// int32/int16/uint16 的乘积都能放进 int64。int64 自身的乘加按整数溢出。
+// uint32 的乘积、uint64 大于 INT64_MAX 的值放不进 int64，这一段仍会回绕。
+static aclnnStatus IntegerContractABCDxABCED2ABCE(const aclTensor* tensor0, const aclTensor* tensor1, aclTensor* output,
+                                                  op::DataType outputDtype, aclOpExecutor* executor)
+{
+    auto tensor0Int = CastToDtype(tensor0, op::DataType::DT_INT64, executor);
+    CHECK_RET(tensor0Int != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    auto tensor1Int = CastToDtype(tensor1, op::DataType::DT_INT64, executor);
+    CHECK_RET(tensor1Int != nullptr, ACLNN_ERR_INNER_NULLPTR);
+
+    auto tensor0Expand = l0op::UnsqueezeNd(tensor0Int, DIM_THREE, executor);
+    CHECK_RET(tensor0Expand != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    auto product = l0op::Mul(tensor1Int, tensor0Expand, executor);
+    CHECK_RET(product != nullptr, ACLNN_ERR_INNER_NULLPTR);
+
+    const int64_t reduceDim = DIM_FOUR;
+    auto reduced = l0op::ReduceSumOp(product, executor->AllocIntArray(&reduceDim, 1), false, executor);
+    CHECK_RET(reduced != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    auto castResult = CastToDtype(reduced, outputDtype, executor);
+    CHECK_RET(castResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    auto viewCopyResult = l0op::ViewCopy(castResult, output, executor);
+    CHECK_RET(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    return ACLNN_SUCCESS;
+}
+
 // Einsum 具体实现
 aclnnStatus HandleABCDxABCED2ABCE(const aclTensorList* tensors, aclTensor* output, uint64_t* workspaceSize,
                                   aclOpExecutor** executor)
@@ -165,14 +201,12 @@ aclnnStatus HandleABCDxABCED2ABCE(const aclTensorList* tensors, aclTensor* outpu
 
     auto inputDtype = (*tensors)[0]->GetDataType();
     if (inputDtype != op::DataType::DT_FLOAT && inputDtype != op::DataType::DT_FLOAT16) {
-        tensor0Cast = l0op::Cast(tensor0Contiguous, op::DataType::DT_FLOAT16, uniqueExecutor.get());
-        CHECK_RET(tensor0Cast != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        tensor1Cast = l0op::Cast(tensor1Contiguous, op::DataType::DT_FLOAT16, uniqueExecutor.get());
-        CHECK_RET(tensor1Cast != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        auto outputContiguous = l0op::Contiguous(output, uniqueExecutor.get());
-        CHECK_RET(outputContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        outputCast = l0op::Cast(outputContiguous, op::DataType::DT_FLOAT16, uniqueExecutor.get());
-        CHECK_RET(outputCast != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        auto intRet = IntegerContractABCDxABCED2ABCE(tensor0Contiguous, tensor1Contiguous, output, inputDtype,
+                                                     uniqueExecutor.get());
+        CHECK_RET(intRet == ACLNN_SUCCESS, intRet);
+        *workspaceSize = uniqueExecutor->GetWorkspaceSize();
+        uniqueExecutor.ReleaseTo(executor);
+        return ACLNN_SUCCESS;
     }
     auto expandA = l0op::UnsqueezeNd(tensor0Cast, DIM_FOUR, uniqueExecutor.get());
     CHECK_RET(expandA != nullptr, ACLNN_ERR_INNER_NULLPTR);
