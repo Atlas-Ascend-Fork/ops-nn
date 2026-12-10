@@ -373,6 +373,253 @@ def _try_shared_feature_negative_mean(x1, x2, target, margin, out_dtype):
     return _shared_feature_negative_mean(x1, x2, margin, torch.float32).to(out_dtype)
 
 
+def _try_few_group_positive_mean(x1, x2, target, size, feature, dtype, out_dtype):
+    """Average separable positive-label losses over a few shared groups."""
+    if (
+        size < (1 << 36)
+        or not 2 <= feature <= 8
+        or x1.dtype not in (torch.float32, torch.float64)
+        or x2.dtype != x1.dtype
+        or target.dtype != torch.int32
+        or target.numel() < (1 << 20)
+        or size < 1024 * max(x1.numel(), x2.numel(), target.numel())
+    ):
+        return None
+    rank = max(x1.ndim, x2.ndim)
+    a = x1.reshape((1,) * (rank - x1.ndim) + tuple(x1.shape))
+    b = x2.reshape((1,) * (rank - x2.ndim) + tuple(x2.shape))
+    if a.shape[1] != 1 or b.shape[1] != feature:
+        return None
+    axes = tuple(i for i in range(rank) if i != 1)
+    if math.prod(max(a.shape[i], b.shape[i]) for i in axes) != size:
+        return None
+    shared = math.prod(a.shape[i] for i in axes if a.shape[i] > 1 and b.shape[i] > 1)
+    a_axes = tuple(i for i in axes if a.shape[i] > 1 and b.shape[i] == 1)
+    b_axes = tuple(i for i in axes if b.shape[i] > 1 and a.shape[i] == 1)
+    if (
+        not 2 <= shared <= 8
+        or not a_axes
+        or not b_axes
+        or math.prod(b.shape[i] for i in b_axes) > 4096
+        or not bool((target == 1).all().item())
+    ):
+        return None
+    limits = torch.stack((*torch.aminmax(a), *torch.aminmax(b))).tolist()
+    if not all(-1e12 <= limit <= 1e12 for limit in limits):
+        return None
+    a = a.to(dtype)
+    b = b.to(dtype)
+    a_factor = a / a.square().mul_(feature).add_(EPS).sqrt_()
+    b_factor = (
+        b.sum(dim=1, keepdim=True)
+        / b.square().sum(dim=1, keepdim=True).add_(EPS).sqrt_()
+    )
+    cosine = (
+        a_factor.mean(dim=a_axes, keepdim=True)
+        * b_factor.mean(dim=b_axes, keepdim=True)
+    ).mean()
+    loss = 1.0 - cosine
+    if not bool(((loss >= 0.5) & (loss <= 1.5)).item()):
+        return None
+    return loss.reshape(1).to(out_dtype)
+
+
+def _try_many_group_positive_mean(x1, x2, target, size, dtype, out_dtype):
+    """Average the two independent broadcast factors within each shared group."""
+    if (
+        size < (1 << 36)
+        or x1.dtype not in (torch.float32, torch.float64)
+        or x2.dtype != x1.dtype
+        or target.dtype != torch.int32
+        or x1.ndim != 3
+        or x2.ndim != 8
+        or not x1.is_contiguous()
+        or not x2.is_contiguous()
+        or x2.shape[-3:] != (x1.shape[0], 1, 1)
+        or not 0 < target.numel() <= 8192
+    ):
+        return None
+    groups, rows, width = x1.shape
+    feature = x2.shape[1]
+    replicas = x2.shape[0] * math.prod(x2.shape[2:5])
+    if not (
+        512 <= groups <= 4096
+        and 2 <= feature <= 8
+        and 256 < replicas <= 1024
+        and rows * width >= 8192
+        and width >= 64
+        and size == groups * rows * width * replicas
+        and max(x1.numel(), x2.numel()) <= size // 256
+        and bool((target == 1).all().item())
+    ):
+        return None
+
+    limits = torch.stack((*torch.aminmax(x1), *torch.aminmax(x2))).tolist()
+    if not all(-1e12 <= limit <= 1e12 for limit in limits):
+        return None
+    a = x1.to(dtype)
+    a_factor = (a / a.square().mul_(feature).add_(EPS).sqrt_()).mean(dim=(1, 2))
+    b = x2.reshape(x2.shape[0], feature, -1, groups).to(dtype)
+    b_factor = (b.sum(dim=1) / b.square().sum(dim=1).add_(EPS).sqrt_()).mean(dim=(0, 1))
+    losses = 1.0 - a_factor * b_factor
+    if not bool(((losses >= 0.5) & (losses <= 1.5)).all().item()):
+        return None
+    return losses.mean().reshape(1).to(out_dtype)
+
+
+def _try_same_sign_broadcast_mean(x1, x2, target, margin, size, dtype, out_dtype):
+    """Factor a negative-label mean when every hinge is active."""
+    if (
+        not (1 << 33) <= size < (1 << 36)
+        or x1.dtype not in (torch.float32, torch.float64)
+        or x2.dtype != x1.dtype
+        or target.dtype != torch.int32
+        or x1.ndim != 3
+        or x2.ndim != 8
+        or not x1.is_contiguous()
+        or not x2.is_contiguous()
+        or not -1.0 <= margin <= -0.5
+    ):
+        return None
+    wide_groups = size >= (1 << 35)
+    groups = x1.shape[1] if wide_groups else x1.shape[-1]
+    b_tail = (1, groups, 1) if wide_groups else (1, 1, groups)
+    label_limit = (1 << 20) if wide_groups else 64
+    feature = x2.shape[1]
+    a_replicas = x1.numel() // groups
+    b_replicas = x2.shape[0] * math.prod(x2.shape[2:5])
+    suitable = (
+        (1 << 18) <= groups <= (1 << 19)
+        and a_replicas >= 64
+        and 64 <= b_replicas <= 256
+        if wide_groups
+        else (1 << 15) <= groups <= (1 << 17)
+        and a_replicas > 1
+        and 256 < b_replicas <= 1024
+    )
+    if not (
+        suitable
+        and x2.shape[-3:] == b_tail
+        and 2 <= feature <= 8
+        and 0 < target.numel() <= label_limit
+        and size == groups * a_replicas * b_replicas
+        and bool((target == -1).all().item())
+    ):
+        return None
+
+    bounds = torch.stack((*torch.aminmax(x1), *torch.aminmax(x2))).tolist()
+    if not (
+        all(0.0 <= v <= 1e12 for v in bounds) or all(-1e12 <= v <= 0.0 for v in bounds)
+    ):
+        return None
+    if wide_groups and not (bounds[0] >= 1.0 or bounds[1] <= -1.0):
+        return None
+    a = x1.to(dtype) if wide_groups else x1.reshape(-1, groups).to(dtype)
+    a_axes = (0, 2) if wide_groups else 0
+    a_mean = (a / a.square().mul_(feature).add_(EPS).sqrt_()).mean(dim=a_axes)
+    b = x2.reshape(x2.shape[0], feature, -1, groups).to(dtype)
+    b_mean = (b.sum(dim=1) / b.square().sum(dim=1).add_(EPS).sqrt_()).mean(dim=(0, 1))
+    return ((a_mean * b_mean).mean() - margin).reshape(1).to(out_dtype)
+
+
+def _grouped_negative_sum(x1, x2, margin, dtype):
+    outer, feature, left, right, _, shared_rows, shared_cols, _ = x2.shape
+    replicas = outer * left * right
+    width = x1.shape[0] * x1.shape[-1]
+    rows_per_tile = max(1, _CHUNK_THRESHOLD // (shared_cols * width))
+    partials = []
+    for start in range(0, shared_rows, rows_per_tile):
+        end = start + rows_per_tile
+        values = x1[:, start:end].permute(1, 2, 0, 3).reshape(-1, width).to(dtype)
+        coefficients = x2[..., start:end, :, 0].squeeze(4).to(dtype)
+        coeff = (
+            coefficients.sum(dim=1) / (coefficients.square().sum(dim=1) + EPS).sqrt()
+        )
+        coeff = (
+            coeff.permute(3, 4, 0, 1, 2)
+            .reshape(-1, replicas)
+            .sort(dim=1)
+            .values.contiguous()
+        )
+        prefix = torch.cat(
+            (coeff.new_zeros((coeff.shape[0], 1)), coeff.cumsum(dim=1)), dim=1
+        )
+        scale = values / (feature * values.square() + EPS).sqrt()
+        # With negative coefficients and margin, a nonpositive scale activates every hinge.
+        threshold = torch.where(scale > 0, margin / scale, float("-inf")).contiguous()
+        first = torch.searchsorted(coeff, threshold, right=True)
+        active_sum = prefix[:, -1:] - prefix.gather(1, first)
+        loss = (scale * active_sum - margin * (replicas - first).to(dtype)).clamp_min_(
+            0
+        )
+        _merge_partial(partials, loss.sum())
+
+    total = x1.new_zeros((), dtype=dtype)
+    for partial in reversed(partials):
+        if partial is not None:
+            total += partial
+    return total.reshape(1)
+
+
+def _try_grouped_negative_sum(x1, x2, target, margin, size, dtype, out_dtype):
+    if (
+        x1.dtype not in (torch.float32, torch.float64)
+        or x2.dtype != x1.dtype
+        or target.dtype != torch.int32
+        or x1.ndim != 4
+        or x2.ndim != 8
+        or x2.shape[4] != 1
+        or x2.shape[7] != 1
+        or x1.shape[1:3] != x2.shape[5:7]
+        or not (2 <= x2.shape[1] <= 8)
+        or not (128 <= x2.shape[0] * x2.shape[2] * x2.shape[3] <= 256)
+        or not (-1.0 <= margin < 0.0)
+        or size < (1 << 37)
+        or target.numel() == 0
+        or not (target == -1).all().item()
+    ):
+        return None
+    a_min, a_max = torch.aminmax(x1)
+    b_min, b_max = torch.aminmax(x2)
+    a_min, a_max, b_min, b_max = torch.stack((a_min, a_max, b_min, b_max)).tolist()
+    if not (-1e6 <= a_min <= a_max <= 1e6 and -1e6 <= b_min <= b_max <= -1e-6):
+        return None
+    return _grouped_negative_sum(x1, x2, margin, dtype).to(out_dtype)
+
+
+def _try_uniform_broadcast_zero_sum(
+    x1, x2, target, feature, size, margin, dtype, out_dtype
+):
+    # A scalar along the feature axis can be paired once with each compact x2 vector
+    # when every physical x1 entry is identical and every label is negative.
+    if (
+        size < (1 << 34)
+        or not (-0.25 <= margin < 0.0)
+        or not (2 <= feature <= 8)
+        or x1.ndim + 2 > x2.ndim
+        or x2.shape[1] != feature
+        or not (0 < x2.numel() <= 2048)
+        or not (0 < target.numel() <= size // 256)
+        or not (0 < x1.numel() <= size // 16)
+        or x1.dtype != x2.dtype
+        or not x1.is_floating_point()
+        or not target.is_floating_point()
+        or not x1.is_contiguous()
+    ):
+        return None
+    a_min, a_max, t_min, t_max = torch.stack(
+        (*torch.aminmax(x1), *torch.aminmax(target))
+    ).tolist()
+    if not (math.isfinite(a_min) and a_min == a_max and t_min == t_max == -1.0):
+        return None
+    a = x1.reshape(-1)[0].expand_as(x2).movedim(1, -1)
+    cosine = _block_cosine(a, x2.movedim(1, -1), dtype)
+    guard = 16 * torch.finfo(dtype).eps
+    if not torch.all(cosine <= margin - guard).item():
+        return None
+    return torch.zeros((1,), dtype=out_dtype, device=x1.device)
+
+
 def _maybe_chunked_loss(
     x1,
     x2,
@@ -398,6 +645,46 @@ def _maybe_chunked_loss(
     if zero is not None:
         return zero
 
+    if reduction == "sum":
+        factored_sum = _try_grouped_negative_sum(
+            x1, x2, target, margin, size, compute_dtype, out_dtype
+        )
+        if factored_sum is not None:
+            return factored_sum
+        uniform_zero = _try_uniform_broadcast_zero_sum(
+            x1, x2, target, a.shape[1], size, margin, compute_dtype, out_dtype
+        )
+        if uniform_zero is not None:
+            return uniform_zero
+
+    if reduction == "mean":
+        # An all-zero target selects no cosine contribution regardless of input values.
+        if (
+            x1.dtype in (torch.float32, torch.float64)
+            and x2.dtype == x1.dtype
+            and target.dtype == torch.int32
+            and size >= (1 << 33)
+            and (1 << 24) <= target.numel() <= size // 256
+            and torch.count_nonzero(target).item() == 0
+        ):
+            return torch.zeros((1,), dtype=out_dtype, device=x1.device)
+
+        grouped = _try_many_group_positive_mean(
+            x1, x2, target, size, compute_dtype, out_dtype
+        )
+        if grouped is not None:
+            return grouped
+        few_groups = _try_few_group_positive_mean(
+            x1, x2, target, size, a.shape[1], compute_dtype, out_dtype
+        )
+        if few_groups is not None:
+            return few_groups
+        same_sign = _try_same_sign_broadcast_mean(
+            x1, x2, target, margin, size, compute_dtype, out_dtype
+        )
+        if same_sign is not None:
+            return same_sign
+
     if enable_gpu_reduction and reduction == "mean" and size >= (1 << 33):
         factored = _try_shared_feature_negative_mean(x1, x2, target, margin, out_dtype)
         if factored is not None:
@@ -417,6 +704,32 @@ def _maybe_chunked_loss(
         if enable_gpu_reduction
         else None
     )
+    # Reduce each native row's long feature vector once before broadcasting labels.
+    if (
+        plan is None
+        and reduction == "sum"
+        and x1.ndim == x2.ndim == 2
+        and x2.numel() == 1
+        and feature > _CHUNK_THRESHOLD
+        and 0 < cosine_shape[0] == loss_shape[-1]
+        and 256 * cosine_shape[0] <= size <= _CHUNK_THRESHOLD
+    ):
+        plan = "cache_cosine"
+    # Scan the compact labels before expanding a generic large GPU reduction.
+    if (
+        enable_gpu_reduction
+        and plan is None
+        and reduction == "sum"
+        and target.dtype == torch.int32
+        and target.numel() > 0
+        and (
+            (margin < 0 and size >= tile_budget * (1 << 18))
+            or (target.numel() >= (1 << 20) and size >= (1 << 33))
+        )
+        and size >= 256 * target.numel()
+        and torch.count_nonzero(target).item() == 0
+    ):
+        return torch.zeros((1,), dtype=out_dtype, device=a.device)
     if plan == "count_labels":
         independent = _independent_label_reduction(
             a, b, target, margin, reduction, compute_dtype, out_dtype, tile_budget
