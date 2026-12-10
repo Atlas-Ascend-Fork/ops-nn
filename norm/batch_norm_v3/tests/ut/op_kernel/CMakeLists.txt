@@ -9,4 +9,5 @@
 # ----------------------------------------------------------------------------
 if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
     AddOpTestCase(batch_norm_v3 "ascend910B1" "" norm_common)
+    AddOpTestCase(batch_norm_v3 "ascend950pr_9599" "" MULTI_KERNEL_TARGET norm_common)
 endif()

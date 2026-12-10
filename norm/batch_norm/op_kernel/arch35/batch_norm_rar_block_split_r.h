@@ -121,13 +121,15 @@ public:
         }
 
         // 计算 allcount
-        uint32_t nowCoreRConut = r1BlockInner * r0BlockInner;
-        uint32_t rPowOfTwo = FindCofFactor(tilingData->patternR1 * tilingData->patternR0);
-        uint32_t nowCoreRConutPowOfTwo = FindCofFactor(nowCoreRConut);
+        uint64_t nowCoreRConut = r1BlockInner * r0BlockInner;
+        uint64_t rPowOfTwo = FindCofFactor(static_cast<uint64_t>(tilingData->patternR1) *
+                                           static_cast<uint64_t>(tilingData->patternR0));
+        uint64_t nowCoreRConutPowOfTwo = FindCofFactor(nowCoreRConut);
         this->nCorrectionFactor = static_cast<float>(nowCoreRConutPowOfTwo) / static_cast<float>(nowCoreRConut);
         this->nFactor = static_cast<float>(1) / static_cast<float>(nowCoreRConutPowOfTwo);
         this->lastNCorrectionFactor = static_cast<float>(rPowOfTwo) /
-                                      static_cast<float>(tilingData->patternR1 * tilingData->patternR0);
+                                      static_cast<float>(static_cast<uint64_t>(tilingData->patternR1) *
+                                                         static_cast<uint64_t>(tilingData->patternR0));
         this->lastNFactor = static_cast<float>(1) / static_cast<float>(rPowOfTwo);
 
         xGm.SetGlobalBuffer((__gm__ T1*)x + xyGmOffset);

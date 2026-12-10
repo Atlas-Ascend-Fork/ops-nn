@@ -63,10 +63,12 @@ public:
                             tilingData->tailCoreBlockFactor * (blockIdx - tilingData->formerCoreNums)) *
                            tilingData->rUbFactor;
         }
-        uint32_t nowCoreRConut = (blockIdx == (usedCoreNum - 1)) ? tilingData->rUbFactor * rLoop + tilingData->tailR :
-                                                                   tilingData->rUbFactor * rLoop;
-        uint32_t nowCoreRConutPowOfTow = FindCofFactor(nowCoreRConut);
-        uint32_t rPowOfTow = FindCofFactor(tilingData->patternR);
+        uint64_t nowCoreRConut = (blockIdx == (usedCoreNum - 1)) ?
+                                     static_cast<uint64_t>(tilingData->rUbFactor) * static_cast<uint64_t>(rLoop) +
+                                         static_cast<uint64_t>(tilingData->tailR) :
+                                     static_cast<uint64_t>(tilingData->rUbFactor) * static_cast<uint64_t>(rLoop);
+        uint64_t nowCoreRConutPowOfTow = FindCofFactor(nowCoreRConut);
+        uint64_t rPowOfTow = FindCofFactor(static_cast<uint64_t>(tilingData->patternR));
         this->nFactor = static_cast<float>(1) / static_cast<float>(nowCoreRConutPowOfTow);
         this->nCorrectionFactor = static_cast<float>(nowCoreRConutPowOfTow) / static_cast<float>(nowCoreRConut);
         this->lastNFactor = static_cast<float>(1) / static_cast<float>(rPowOfTow);

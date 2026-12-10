@@ -53,6 +53,7 @@ constexpr static uint32_t SHIFT_BITS_TWO = 2;
 constexpr static uint32_t SHIFT_BITS_FOUR = 4;
 constexpr static uint32_t SHIFT_BITS_EIGHT = 8;
 constexpr static uint32_t SHIFT_BITS_SIXTEEN = 16;
+constexpr static uint32_t SHIFT_BITS_THIRTYTWO = 32;
 constexpr static AscendC::Reg::CastTrait castTraitB162B32 = {
     AscendC::Reg::RegLayout::ZERO,
     AscendC::Reg::SatMode::UNKNOWN,
@@ -68,15 +69,18 @@ constexpr static AscendC::Reg::CastTrait castTraitB322B16 = {
 };
 
 // 找到比n大的最邻近的二次幂数, n = 15，结果为16
-__aicore__ inline uint32_t FindCofFactor(uint32_t n)
+// 入参为 uint64：统计元素数 R 可达 (2^31, 2^32) 区间，uint32 版本在 temp+1 处回绕为 0，
+// 导致下游 1/0 得 inf（输出全 NaN）。
+__aicore__ inline uint64_t FindCofFactor(uint64_t n)
 {
     if ((n & (n - 1)) != 0) {
-        uint32_t temp = n - 1;
+        uint64_t temp = n - 1;
         temp |= temp >> SHIFT_BITS_ONE;
         temp |= temp >> SHIFT_BITS_TWO;
         temp |= temp >> SHIFT_BITS_FOUR;
         temp |= temp >> SHIFT_BITS_EIGHT;
         temp |= temp >> SHIFT_BITS_SIXTEEN;
+        temp |= temp >> SHIFT_BITS_THIRTYTWO;
         return (temp + 1);
     } else {
         return n;

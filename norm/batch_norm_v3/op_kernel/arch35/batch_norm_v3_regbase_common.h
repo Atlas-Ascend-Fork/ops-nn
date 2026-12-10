@@ -39,6 +39,7 @@ constexpr static uint32_t BATCH_NORM_V3_INDEX_TWO = 2;
 constexpr static uint32_t BATCH_NORM_V3_INDEX_FOUR = 4;
 constexpr static uint32_t BATCH_NORM_V3_INDEX_EIGHT = 8;
 constexpr static uint32_t BATCH_NORM_V3_INDEX_SIXTEEN = 16;
+constexpr static uint32_t BATCH_NORM_V3_INDEX_THIRTYTWO = 32;
 constexpr static int64_t MERGED_QUE_NODE_NUM = 2;
 constexpr static float BATCH_NORM_V3_POS_INF = 3.40282366920938E+38;
 
@@ -214,7 +215,9 @@ __aicore__ inline void CopyInBetaGammaMeanVar(int64_t offset, int64_t curTileALe
     varQueue.EnQue(varLocal);
 }
 
-__aicore__ inline uint32_t BatchNormV3FindCofFactor(uint32_t n)
+// 求不小于 n 的最小二次幂（ceil-pow2）。入参为 uint64：统计元素数 R 可达 (2^31, 2^32) 区间，
+// uint32 版本在 temp+1 处回绕为 0，导致下游 1/0 得 inf。R 为 2 的幂时直接返回 n。
+__aicore__ inline uint64_t BatchNormV3FindCofFactor(uint64_t n)
 {
     if (n == 0) {
         return 0;
@@ -222,12 +225,13 @@ __aicore__ inline uint32_t BatchNormV3FindCofFactor(uint32_t n)
     if ((n & (n - 1)) == 0) {
         return n;
     }
-    uint32_t temp = n - 1;
+    uint64_t temp = n - 1;
     temp |= temp >> BATCH_NORM_V3_INDEX_ONE;
     temp |= temp >> BATCH_NORM_V3_INDEX_TWO;
     temp |= temp >> BATCH_NORM_V3_INDEX_FOUR;
     temp |= temp >> BATCH_NORM_V3_INDEX_EIGHT;
     temp |= temp >> BATCH_NORM_V3_INDEX_SIXTEEN;
+    temp |= temp >> BATCH_NORM_V3_INDEX_THIRTYTWO;
     return (temp + 1);
 }
 
