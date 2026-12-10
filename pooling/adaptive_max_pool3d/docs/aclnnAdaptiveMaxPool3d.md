@@ -123,7 +123,8 @@ aclnnStatus aclnnAdaptiveMaxPool3d(
         <td>outputSize</td>
         <td>输入</td>
         <td>输出窗口大小。</td>
-        <td>表示输出结果在Dout，Hout，Wout维度上的空间大小。</td>
+        <td>表示输出结果在Dout、Hout、Wout维度上的空间大小。</td>
+        <td>INT64</td>
         <td>-</td>
         <td>INT32</td>
         <td>-</td>

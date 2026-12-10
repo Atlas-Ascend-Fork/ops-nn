@@ -144,6 +144,22 @@ TEST_F(l2_avgpool2d_test, test_avgpool2d_kernel_illegal_shape_2)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+// A longer kernelSize remains valid and uses the first two elements.
+TEST_F(l2_avgpool2d_test, test_avgpool2d_kernel_size_with_extra_element)
+{
+    auto self_desc = TensorDesc({1, 16, 12, 12}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto kernel_desc = IntArrayDesc(vector<int64_t>{12, 12, 99});
+    auto stride_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{0, 0});
+    auto out_desc = TensorDesc({1, 16, 1, 1}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnAvgPool2d,
+                        INPUT(self_desc, kernel_desc, stride_desc, padding_desc, false, true, int64_t{0}, cubeMathType),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
 // 参数stride的shape取值不合法拦截
 TEST_F(l2_avgpool2d_test, test_avgpool2d_stride_illegal_shape)
 {

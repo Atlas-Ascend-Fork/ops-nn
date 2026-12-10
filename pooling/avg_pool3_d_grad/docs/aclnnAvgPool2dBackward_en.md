@@ -33,6 +33,8 @@
   \frac{\partial L}{\partial X_{i,j}}=\frac{1}{k^2}\sum_{n=0}^{k-1}\frac{\partial L}{\partial Y_{\lfloor\frac{i*s+m}{k}\rfloor,\lfloor\frac{j*s+n}{k}\rfloor}}
   $$
 
+  This formula assumes zero padding and full pooling windows. Use zero-based indices and sum only over valid output positions (h, w).
+
   The parameters are described as follows:
 
   * $L$ is the loss function, and $\lfloor\cdot\rfloor$ indicates rounding up.
@@ -100,7 +102,7 @@ aclnnStatus aclnnAvgPool2dBackward(
       <td>gradOutput</td>
       <td>Input</td>
       <td>Input gradient.</td>
-      <td>Empty tensors are not supported.</td>
+      <td>Empty tensors are supported after parameter validation. If an input is empty and gradInput is nonempty, the executor fills gradInput with zeros.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>NCHW, NCL</td>
       <td>3-4</td>
@@ -110,7 +112,7 @@ aclnnStatus aclnnAvgPool2dBackward(
       <td>self</td>
       <td>Input</td>
       <td>Input in the forward propagation.</td>
-      <td>Empty tensors are not supported.</td>
+      <td>Empty tensors are supported after parameter validation. If an input is empty and gradInput is nonempty, the executor fills gradInput with zeros.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>NCHW, NCL</td>
       <td>3-4</td>
@@ -283,7 +285,7 @@ aclnnStatus aclnnAvgPool2dBackward(
       <td>The data type/data format of the passed-in gradOutput or gradInput is out of the supported range.</td>
     </tr>
     <tr>
-      <td>The data type or data format of the passed-in self and gradInput are inconsistent.</td>
+      <td>gradOutput and gradInput have different data types.</td>
     </tr>
     <tr>
       <td>The dimensions of the passed-in gradOutput, self, kernelSize, stride, or gradInput are out of the supported range.</td>

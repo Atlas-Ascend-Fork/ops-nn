@@ -146,7 +146,7 @@ aclnnStatus aclnnMaxPool2dWithIndices(
     <td>dilation</td>
     <td>输入</td>
     <td>控制窗口中元素的步幅。</td>
-    <td>数组长度必须为1或2。</td>
+    <td>传入长度为1或2的正整数数组，单位为输入元素。长度为1时，高、宽共用该值。Ascend 950PR/950DT 支持正整数，其他受支持平台仅支持1。连续采样时请传入 [1]。</td>
     <td>INT64</td>
     <td>-</td>
     <td>-</td>

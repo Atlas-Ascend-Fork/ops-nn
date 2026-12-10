@@ -89,7 +89,7 @@ English | [简体中文](./README.md)
       <td>indices</td>
       <td>Output</td>
       <td><ul><li>Indicates the index positions of the elements of y in input x. Its shape is consistent with that of output parameter y.</li><li>The shape is [N, C, Hout, Wout] or [C, Hout, Wout].</li></ul></td>
-      <td>INT32</td>
+      <td>INT32 (default), INT64 (Ascend 950, selected by argmax_dtype)</td>
       <td>ND</td>
     </tr>
   </tbody></table>

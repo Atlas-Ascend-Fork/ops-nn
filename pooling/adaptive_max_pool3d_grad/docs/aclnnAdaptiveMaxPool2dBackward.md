@@ -165,7 +165,7 @@ aclnnStatus aclnnAdaptiveMaxPool2dBackward(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的gradOutput、self或indices是空指针。</td>
+      <td>传入的gradOutput、self、indices或gradInput是空指针。</td>
     </tr>
     <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>

@@ -36,21 +36,21 @@
     <tr>
       <td>input_grad</td>
       <td>输入</td>
-      <td>待进行AdaptiveAvgPool2dGrad计算的入参，表示当前节点的梯度。数据类型、数据格式、shape的总维数与入参`orig_input_shape`保持一致。</td>
+      <td>待进行AdaptiveAvgPool2dGrad计算的入参，表示当前节点的梯度。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>orig_input_shape</td>
-      <td>输入</td>
-      <td>待进行AdaptiveAvgPool2dGrad计算的入参。数据类型、数据格式、shape的总维数与入参`input_grad`保持一致。</td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
+      <td>属性</td>
+      <td>正向输入的 shape，以各维度大小组成的列表表示。</td>
+      <td>INT64</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>output_grad</td>
       <td>输出</td>
-      <td>待进行AdaptiveAvgPool2dGrad计算的出参。数据类型、shape与入参`orig_input_shape`的保持一致。</td>
+      <td>待进行AdaptiveAvgPool2dGrad计算的出参。shape 由 orig_input_shape 指定。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>

@@ -87,7 +87,7 @@
       <td>indices</td>
       <td>输出</td>
       <td><ul><li>表示y元素在输入x中的索引位置。shape与出参y的保持一致。</li><li>shape为[N, C, Hout, Wout]或[C, Hout, Wout]。</li></ul></td>
-      <td>INT32</td>
+      <td>INT32（默认）、INT64（Ascend 950，由 argmax_dtype 选择）</td>
       <td>ND</td>
     </tr>
   </tbody></table>

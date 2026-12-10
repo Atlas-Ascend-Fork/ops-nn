@@ -26,7 +26,7 @@
 - 接口功能：三维平均池化的反向传播，计算三维平均池化正向传播的输入梯度。
 
 - 计算公式：
-  反向时的输出数据input($N,C,D_{in},H_{in},W_{in}$)、梯度gradOutput($N,C,D_{out},H_{out},W_{out}$)和池化步长($stride$)、池化窗口大小kernelSize($kD,kH,kW$)的关系是
+  反向时的输入数据input($N,C,D_{in},H_{in},W_{in}$)、梯度gradOutput($N,C,D_{out},H_{out},W_{out}$)和池化步长($stride$)、池化窗口大小kernelSize($kD,kH,kW$)的关系是
 
   $$
   D_{in} = (D_{out} - 1) * {stride[0]} + kernel\_size[0] - 2 * padding[0]
@@ -232,7 +232,7 @@ aclnnStatus aclnnAvgPool3dBackward(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的gradOutput、self、kernelSize、padding或output是空指针。</td>
+      <td>传入的gradOutput、self、kernelSize、stride、padding或output是空指针。</td>
     </tr>
     <tr>
       <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>

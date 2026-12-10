@@ -78,7 +78,7 @@ aclnnStatus aclnnAdaptiveMaxPool2d(
         <td>输入</td>
         <td>待计算张量。</td>
         <td>与outputOut的数据类型一致。</td>
-        <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE</td>
+        <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE<br>Atlas训练系列和Atlas推理系列产品不支持 BFLOAT16。</td>
         <td>NCHW、NCL、NHWC</td>
         <td>3-4</td>
         <td>√</td>
@@ -98,7 +98,7 @@ aclnnStatus aclnnAdaptiveMaxPool2d(
         <td>输出</td>
         <td>池化后的结果。</td>
         <td>与self的数据类型一致，shape与indicesOut一致。</td>
-        <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE</td>
+        <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE<br>Atlas训练系列和Atlas推理系列产品不支持 BFLOAT16。</td>
         <td>NCHW、NCL、NHWC</td>
         <td>3-4</td>
         <td>√</td>

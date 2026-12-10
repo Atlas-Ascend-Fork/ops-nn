@@ -141,7 +141,7 @@ aclnnStatus aclnnMaxPool2dWithMask(
       <td>dilation</td>
       <td>输入</td>
       <td>控制窗口中元素的步幅。</td>
-      <td>值仅支持1。</td>
+      <td>数组长度必须为1或2，元素值均为1。长度为1时，高、宽共用该值。dilation 表示池化窗口内相邻采样点的间隔，以输入元素为单位，参与输出 shape 的计算。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>

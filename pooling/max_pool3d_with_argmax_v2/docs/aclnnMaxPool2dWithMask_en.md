@@ -143,7 +143,7 @@ aclnnStatus aclnnMaxPool2dWithMask(
       <td>dilation</td>
       <td>Input</td>
       <td>Controls the stride of elements in the window.</td>
-      <td>Only the value 1 is supported.</td>
+      <td>The array has one or two elements, each equal to 1. A single element applies to both height and width. Dilation is the spacing between adjacent samples in input elements and is used to calculate the output shape.</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>

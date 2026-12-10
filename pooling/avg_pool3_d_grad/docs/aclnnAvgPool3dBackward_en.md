@@ -28,7 +28,7 @@
 - Description: Backward propagation of 3D average pooling. Computes the input gradient of the forward 3D average pooling operation.
 
 - Formula:
-  The relationship between the output data input($N,C,D_{in},H_{in},W_{in}$), gradient gradOutput($N,C,D_{out},H_{out},W_{out}$), pooling stride($stride$), and pooling kernel size kernelSize($kD,kH,kW$) during backward propagation is:
+  The relationship between the input data input($N,C,D_{in},H_{in},W_{in}$), gradient gradOutput($N,C,D_{out},H_{out},W_{out}$), pooling stride($stride$), and pooling kernel size kernelSize($kD,kH,kW$) during backward propagation is:
 
   $$
   D_{in} = (D_{out} - 1) * {stride[0]} + kernel\_size[0] - 2 * padding[0]
@@ -234,7 +234,7 @@ aclnnStatus aclnnAvgPool3dBackward(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>gradOutput, self, kernelSize, padding, or output is a null pointer.</td>
+      <td>gradOutput, self, kernelSize, stride, padding, or output is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>

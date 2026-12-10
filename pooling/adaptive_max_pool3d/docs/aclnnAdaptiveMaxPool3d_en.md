@@ -126,6 +126,7 @@ aclnnStatus aclnnAdaptiveMaxPool3d(
         <td>Input</td>
         <td>Output window size.</td>
         <td>Represents the spatial size of the output result in the Dout, Hout, and Wout dimensions.</td>
+        <td>INT64</td>
         <td>-</td>
         <td>INT32</td>
         <td>-</td>

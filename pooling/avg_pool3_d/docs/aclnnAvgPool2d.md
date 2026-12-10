@@ -103,7 +103,7 @@ aclnnStatus aclnnAvgPool2d(
       <td>self</td>
       <td>输入</td>
       <td>表示待进行平均池化的输入张量，公式中的input。</td>
-      <td>不支持空Tensor。</td>
+      <td>参数校验通过后，若 self 或 out 为空 Tensor，接口返回成功，workspaceSize 为 0。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCHW、NCL</td>
       <td>3-4</td>
@@ -325,6 +325,8 @@ aclnnStatus aclnnAvgPool2d(
 
 - 确定性计算：
   - aclnnAvgPool2d默认确定性实现。
+
+- kernelSize长度仅支持1（kH=kW）或2（kH, kW）。长度大于2时仅前两个元素参与计算，其余元素忽略，并打印告警。
 
 - divisorOverride使用INT64类型作为属性输入，而内部按FLOAT32进行计算。当divisorOverride的绝对值大于2^24（16777216）时，可能无法精确表示，存在精度损失。
 
