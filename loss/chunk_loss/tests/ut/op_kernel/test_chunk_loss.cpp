@@ -82,7 +82,6 @@ TEST_F(chunk_loss_test, test_case_fp16_small)
     tilingData->tileM = 128;
     tilingData->alpha = 4.0f;
     tilingData->ignoreIndex = -100;
-    tilingData->syncBaseAddr = 0;
 
     AscendC::SetKernelMode(KernelMode::MIX_MODE);
     ICPU_SET_TILING_KEY(0);
@@ -146,7 +145,6 @@ TEST_F(chunk_loss_test, test_case_fp16_m1)
     tilingData->tileM = 128;
     tilingData->alpha = 1.0f;
     tilingData->ignoreIndex = -100;
-    tilingData->syncBaseAddr = 0;
 
     AscendC::SetKernelMode(KernelMode::MIX_MODE);
     ICPU_SET_TILING_KEY(0);

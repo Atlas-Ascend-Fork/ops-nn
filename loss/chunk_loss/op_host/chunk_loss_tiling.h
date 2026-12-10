@@ -28,7 +28,6 @@ TILING_DATA_FIELD_DEF(uint32_t, deterministic); // arch35 ordered dH uses mode 2
 TILING_DATA_FIELD_DEF(uint32_t, tileM);         // Row span selected by host tiling.
 TILING_DATA_FIELD_DEF(float, alpha);
 TILING_DATA_FIELD_DEF(int64_t, ignoreIndex);
-TILING_DATA_FIELD_DEF(uint64_t, syncBaseAddr); // Soft FFTS 基址（CrossCore）
 END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(ChunkLoss, ChunkLossTilingData)
