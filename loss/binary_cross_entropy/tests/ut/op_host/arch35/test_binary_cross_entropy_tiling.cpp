@@ -14,6 +14,7 @@
 #include "log/log.h"
 #include "kernel_run_context_facker.h"
 #include "test_cube_util.h"
+#include "base/err_mgr.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
 #include "platform/platform_infos_def.h"
@@ -32,10 +33,13 @@ protected:
 };
 
 static void InitPlatForm(fe::PlatFormInfos& platFormInfo, map<string, string>& socInfos,
-                         map<string, string>& aicoreSpec, map<string, string>& intrinsics)
+                         map<string, string>& aicoreSpec, map<string, string>& intrinsics, bool setCoreNum = true)
 {
-    string hardwareInfo = R"({
+    string hardwareInfo = setCoreNum ? R"({
         "hardware_info": {"UB_SIZE": 253952, "CORE_NUM": 64}
+                          })" :
+                                       R"({
+        "hardware_info": {"UB_SIZE": 253952}
                           })";
     GetPlatFormInfos(hardwareInfo.c_str(), socInfos, aicoreSpec, intrinsics);
 
@@ -43,14 +47,14 @@ static void InitPlatForm(fe::PlatFormInfos& platFormInfo, map<string, string>& s
 }
 
 static void DoBceTilingDtypeCase(ge::DataType xDtype, ge::DataType yDtype, ge::DataType weightDtype, bool hasWeight,
-                                 std::string reduction, ge::graphStatus expectedStatus)
+                                 std::string reduction, ge::graphStatus expectedStatus, bool setCoreNum = true)
 {
     fe::PlatFormInfos platFormInfo;
     map<string, string> socInfos;
     map<string, string> aicoreSpec;
     map<string, string> intrinsics;
     std::map<std::string, std::string> socVersion = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
-    InitPlatForm(platFormInfo, socInfos, aicoreSpec, intrinsics);
+    InitPlatForm(platFormInfo, socInfos, aicoreSpec, intrinsics, setCoreNum);
 
     optiling::BinaryCrossEntropyCompileInfo compileInfo;
     compileInfo.dtype = xDtype;
@@ -132,4 +136,21 @@ TEST_F(BinaryCrossEntropyTilingTest, binary_cross_entropy_tiling_matrix)
             DoBceTilingDtypeCase(dtype, dtype, dtype, true, reduction, ge::GRAPH_SUCCESS);
         }
     }
+}
+
+TEST_F(BinaryCrossEntropyTilingTest, reduce_lower_error_is_not_rereported)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    DoBceTilingDtypeCase(ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, false, "sum", ge::GRAPH_FAILED, false);
+    auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_GE(errors.size(), 1U);
+    ASSERT_LE(errors.size(), 2U);
+    EXPECT_EQ(std::string(errors[0].error_id.get()), "EZ0026");
+    std::map<std::string, std::string> fields;
+    for (size_t i = 0; i < errors[0].args_key.size(); ++i) {
+        fields.emplace(errors[0].args_key[i].get(), errors[0].args_value[i].get());
+    }
+    EXPECT_EQ(fields.at("param_name"), "vectorCoreNum");
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }

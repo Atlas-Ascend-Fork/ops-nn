@@ -23,6 +23,7 @@
 #include "exe_graph/runtime/storage_shape.h"
 #include "platform/platform_infos_def.h"
 #include "ut_op_util.h"
+#include "base/err_mgr.h"
 
 using namespace ut_util;
 using namespace std;
@@ -65,7 +66,7 @@ static void DoSCEWithLogtisSplitRTilingCase(std::initializer_list<int64_t>& feat
                                             std::initializer_list<int64_t>& labelsShape,
                                             std::initializer_list<int64_t>& lossShape,
                                             std::initializer_list<int64_t>& backPropShape, ge::DataType inputDtype,
-                                            std::string& expectStr)
+                                            std::string& expectStr, ge::graphStatus expectedStatus = ge::GRAPH_SUCCESS)
 {
     // init platform
     fe::PlatFormInfos platFormInfo;
@@ -139,7 +140,10 @@ static void DoSCEWithLogtisSplitRTilingCase(std::initializer_list<int64_t>& feat
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
     // workspaces nullptr return failed
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_func(tiling_context), expectedStatus);
+    if (expectedStatus != ge::GRAPH_SUCCESS) {
+        return;
+    }
     // todo check tiling result
     auto tiling_key = tiling_context->GetTilingKey();
     auto block_dim = tiling_context->GetBlockDim();
@@ -243,4 +247,26 @@ TEST_F(SoftmaxCrossEntropyWithLogitsRegBaseSplitRTiling, test_tiling_NHWC_brc)
     std::string expectStr = "24 24 5 1 1 8 8 0 0 1 1 0 0 0 0 0 0 1 ";
 
     DoSCEWithLogtisSplitRTilingCase(featuresShape, labelsShape, lossShape, backPropShape, inputDtype, expectStr);
+}
+
+TEST_F(SoftmaxCrossEntropyWithLogitsRegBaseSplitRTiling, collapsed_rank_invalid_reports_ez0012)
+{
+    std::initializer_list<int64_t> featuresShape = {2, 1, 2, 1};
+    std::initializer_list<int64_t> labelsShape = {1, 2, 1, 2};
+    std::initializer_list<int64_t> lossShape = {8};
+    std::initializer_list<int64_t> backPropShape = {2, 2, 2, 2};
+    std::string expectStr;
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    DoSCEWithLogtisSplitRTilingCase(featuresShape, labelsShape, lossShape, backPropShape, ge::DT_FLOAT, expectStr,
+                                    ge::GRAPH_FAILED);
+    auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(std::string(errors[0].error_id.get()), "EZ0012");
+    bool hasBackpropParam = false;
+    for (const auto& value : errors[0].args_value) {
+        hasBackpropParam = hasBackpropParam || std::string(value.get()).find("backprop") != std::string::npos;
+    }
+    EXPECT_TRUE(hasBackpropParam);
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }

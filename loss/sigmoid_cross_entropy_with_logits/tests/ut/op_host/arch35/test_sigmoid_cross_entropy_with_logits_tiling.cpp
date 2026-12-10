@@ -25,6 +25,7 @@
 #include "exe_graph/runtime/storage_shape.h"
 #include "kernel_run_context_facker.h"
 #include "test_cube_util.h"
+#include "base/err_mgr.h"
 
 using namespace ut_util;
 using namespace std;
@@ -70,10 +71,18 @@ static void InitPlatForm(fe::PlatFormInfos& platFormInfo, map<string, string>& s
 
 struct SigmoidCrossEntropyWithLogitsUtCompileInfo {};
 
-static void DoSigmoidCrossEntropyWithLogitsTilingCase(std::initializer_list<int64_t>& inputShape,
-                                                      ge::DataType inputDtype, ge::Format inputFormat,
-                                                      int64_t expectKey, std::string& expectStr)
+static void DoSigmoidCrossEntropyWithLogitsTilingCase(
+    std::initializer_list<int64_t>& inputShape, ge::DataType inputDtype, ge::Format inputFormat, int64_t expectKey,
+    std::string& expectStr, ge::graphStatus expectedStatus = ge::GRAPH_SUCCESS,
+    ge::DataType targetDtype = ge::DT_UNDEFINED, ge::DataType outputDtype = ge::DT_UNDEFINED,
+    std::initializer_list<int64_t> targetShape = {}, std::initializer_list<int64_t> outputShape = {})
 {
+    if (targetDtype == ge::DT_UNDEFINED) {
+        targetDtype = inputDtype;
+    }
+    if (outputDtype == ge::DT_UNDEFINED) {
+        outputDtype = inputDtype;
+    }
     // init platform
     fe::PlatFormInfos platFormInfo;
     map<string, string> socInfos;
@@ -94,6 +103,10 @@ static void DoSigmoidCrossEntropyWithLogitsTilingCase(std::initializer_list<int6
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
     ASSERT_NE(param, nullptr);
     gert::StorageShape tensorShape = {inputShape, inputShape};
+    gert::StorageShape targetTensorShape = targetShape.size() != 0 ? gert::StorageShape{targetShape, targetShape} :
+                                                                     tensorShape;
+    gert::StorageShape outputTensorShape = outputShape.size() != 0 ? gert::StorageShape{outputShape, outputShape} :
+                                                                     tensorShape;
 
     SigmoidCrossEntropyWithLogitsUtCompileInfo compileInfo;
 
@@ -101,13 +114,13 @@ static void DoSigmoidCrossEntropyWithLogitsTilingCase(std::initializer_list<int6
                       .SetOpType(opType)
                       .NodeIoNum(2, 1)
                       .IrInstanceNum({1, 1})
-                      .InputShapes({&tensorShape, &tensorShape})
-                      .OutputShapes({&tensorShape})
+                      .InputShapes({&tensorShape, &targetTensorShape})
+                      .OutputShapes({&outputTensorShape})
                       .CompileInfo(&compileInfo)
                       .PlatformInfo(reinterpret_cast<char*>(&platFormInfo))
                       .NodeInputTd(0, inputDtype, inputFormat, inputFormat)
-                      .NodeInputTd(1, inputDtype, inputFormat, inputFormat)
-                      .NodeOutputTd(0, inputDtype, inputFormat, inputFormat)
+                      .NodeInputTd(1, targetDtype, inputFormat, inputFormat)
+                      .NodeOutputTd(0, outputDtype, inputFormat, inputFormat)
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -121,7 +134,10 @@ static void DoSigmoidCrossEntropyWithLogitsTilingCase(std::initializer_list<int6
     tiling_context->GetPlatformInfo()->SetPlatformRes("version", socVersion);
 
     // workspaces nullptr return failed
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_func(tiling_context), expectedStatus);
+    if (expectedStatus != ge::GRAPH_SUCCESS) {
+        return;
+    }
 
     auto tiling_data_result = TilingData2Str(tiling_context->GetRawTilingData());
     auto tiling_key = tiling_context->GetTilingKey();
@@ -271,4 +287,62 @@ TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logit
     auto expectKey = 0; // TPL_FP16
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
+}
+
+static void ExpectSingleError(const std::string& caseName, const std::string& expectCode,
+                              const std::string& expectParam)
+{
+    auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U) << caseName;
+    EXPECT_EQ(std::string(errors[0].error_id.get()), expectCode) << caseName;
+    std::map<std::string, std::string> fields;
+    for (size_t i = 0; i < errors[0].args_key.size(); ++i) {
+        fields.emplace(errors[0].args_key[i].get(), errors[0].args_value[i].get());
+    }
+    EXPECT_NE(fields.find(expectParam), fields.end()) << caseName;
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}
+
+TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, invalid_predict_dtype_reports_ez0020)
+{
+    std::initializer_list<int64_t> inputShape = {4, 4};
+    std::string expectStr;
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, ge::DT_INT32, ge::FORMAT_ND, 0, expectStr, ge::GRAPH_FAILED);
+    ExpectSingleError("invalid_predict_dtype", "EZ0020", "param_name");
+}
+
+TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, dtype_mismatch_reports_ez0021)
+{
+    std::initializer_list<int64_t> inputShape = {4, 4};
+    std::string expectStr;
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, ge::DT_FLOAT16, ge::FORMAT_ND, 0, expectStr, ge::GRAPH_FAILED,
+                                              ge::DT_INT32);
+    ExpectSingleError("dtype_mismatch", "EZ0021", "param_names");
+}
+
+TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, output_shape_mismatch_reports_ez0010)
+{
+    std::initializer_list<int64_t> inputShape = {4, 4};
+    std::initializer_list<int64_t> outputShape = {4, 5};
+    std::string expectStr;
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, ge::DT_FLOAT16, ge::FORMAT_ND, 0, expectStr, ge::GRAPH_FAILED,
+                                              ge::DT_FLOAT16, ge::DT_FLOAT16, {}, outputShape);
+    ExpectSingleError("output_shape_mismatch", "EZ0010", "param_names");
+}
+
+TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, empty_predict_reports_ez0015)
+{
+    std::initializer_list<int64_t> inputShape = {0};
+    std::string expectStr;
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, ge::DT_FLOAT16, ge::FORMAT_ND, 0, expectStr,
+                                              ge::GRAPH_FAILED);
+    ExpectSingleError("empty_predict", "EZ0015", "param_name");
 }

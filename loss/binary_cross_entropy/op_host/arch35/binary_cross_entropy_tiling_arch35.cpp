@@ -143,29 +143,33 @@ ge::graphStatus BinaryCrossEntropyTiling::RunFp16ReduceTiling(ReduceOpInputParam
     bool hasWeight = static_cast<int32_t>(bceTilingKey.hasWeight) == 1;
     if (this->isReductionSum && !hasWeight) {
         // reducesum and optional input weight is null
-        OP_CHECK_IF((Tiling4ReduceOp<BCESumDag<half, float>::OpDag>(tilingContext, opInput, bceTilingKey.reduceTiling,
-                                                                    &compileInfo->opInfo,
-                                                                    &tiling->reduceTiling) == ge::GRAPH_FAILED),
-                    OP_LOGE(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed for FP16 Sum"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            (Tiling4ReduceOp<BCESumDag<half, float>::OpDag>(tilingContext, opInput, bceTilingKey.reduceTiling,
+                                                            &compileInfo->opInfo,
+                                                            &tiling->reduceTiling) == ge::GRAPH_FAILED),
+            OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed for FP16 Sum"),
+            return ge::GRAPH_FAILED);
     } else if (this->isReductionSum && hasWeight) {
         // reducesum and optional input weight is not null
         OP_CHECK_IF((Tiling4ReduceOp<BCEHasWeightSumDag<half, float>::OpDag>(
                          tilingContext, opInput, bceTilingKey.reduceTiling, &compileInfo->opInfo,
                          &tiling->reduceTiling) == ge::GRAPH_FAILED),
-                    OP_LOGE(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"), return ge::GRAPH_FAILED);
+                    OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"),
+                    return ge::GRAPH_FAILED);
     } else if (this->isReductionMean && !hasWeight) {
         // reducemean and optional input weight is null
         OP_CHECK_IF((Tiling4ReduceOp<BCEMeanDag<half, float>::OpDag>(tilingContext, opInput, bceTilingKey.reduceTiling,
                                                                      &compileInfo->opInfo,
                                                                      &tiling->reduceTiling) == ge::GRAPH_FAILED),
-                    OP_LOGE(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"), return ge::GRAPH_FAILED);
+                    OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"),
+                    return ge::GRAPH_FAILED);
     } else if (this->isReductionMean && hasWeight) {
         // reducemean and optional input weight is not null
         OP_CHECK_IF((Tiling4ReduceOp<BCEHasWeightMeanDag<half, float>::OpDag>(
                          tilingContext, opInput, bceTilingKey.reduceTiling, &compileInfo->opInfo,
                          &tiling->reduceTiling) == ge::GRAPH_FAILED),
-                    OP_LOGE(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"), return ge::GRAPH_FAILED);
+                    OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"),
+                    return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
 }
@@ -180,28 +184,32 @@ ge::graphStatus BinaryCrossEntropyTiling::RunFp32ReduceTiling(ReduceOpInputParam
             (Tiling4ReduceOp<BCESumDag<float, float>::OpDag>(tilingContext, opInput, bceTilingKey.reduceTiling,
                                                              &compileInfo->opInfo,
                                                              &tiling->reduceTiling) == ge::GRAPH_FAILED),
-            OP_LOGE(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"), return ge::GRAPH_FAILED);
+            OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"),
+            return ge::GRAPH_FAILED);
     } else if (this->isReductionSum && hasWeight) {
         OP_CHECK_IF(
             // reducesum and optional input weight is not null
             (Tiling4ReduceOp<BCEHasWeightSumDag<float, float>::OpDag>(tilingContext, opInput, bceTilingKey.reduceTiling,
                                                                       &compileInfo->opInfo,
                                                                       &tiling->reduceTiling) == ge::GRAPH_FAILED),
-            OP_LOGE(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"), return ge::GRAPH_FAILED);
+            OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"),
+            return ge::GRAPH_FAILED);
     } else if (this->isReductionMean && !hasWeight) {
         OP_CHECK_IF(
             // reducemean and optional input weight is null
             (Tiling4ReduceOp<BCEMeanDag<float, float>::OpDag>(tilingContext, opInput, bceTilingKey.reduceTiling,
                                                               &compileInfo->opInfo,
                                                               &tiling->reduceTiling) == ge::GRAPH_FAILED),
-            OP_LOGE(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"), return ge::GRAPH_FAILED);
+            OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"),
+            return ge::GRAPH_FAILED);
     } else if (this->isReductionMean && hasWeight) {
         OP_CHECK_IF(
             // reducemean and optional input weight is not null
             (Tiling4ReduceOp<BCEHasWeightMeanDag<float, float>::OpDag>(tilingContext, opInput,
                                                                        bceTilingKey.reduceTiling, &compileInfo->opInfo,
                                                                        &tiling->reduceTiling) == ge::GRAPH_FAILED),
-            OP_LOGE(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"), return ge::GRAPH_FAILED);
+            OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "BinaryCrossEntropy tiling failed"),
+            return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
 }
@@ -216,13 +224,15 @@ ge::graphStatus BinaryCrossEntropyTiling::DoReduceTiling(const BinaryCrossEntrop
         opInput.axes[i] = i;
     }
     if (this->outputDtype == ge::DT_FLOAT16 || this->outputDtype == ge::DT_BF16) {
-        OP_CHECK_IF(RunFp16ReduceTiling(opInput, compileInfo) == ge::GRAPH_FAILED,
-                    OP_LOGE(tilingContext->GetNodeName(), "BinaryCrossEntropy reduce tiling failed (FP16)"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            RunFp16ReduceTiling(opInput, compileInfo) == ge::GRAPH_FAILED,
+            OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "BinaryCrossEntropy reduce tiling failed (FP16)"),
+            return ge::GRAPH_FAILED);
     } else if (this->outputDtype == ge::DT_FLOAT) {
-        OP_CHECK_IF(RunFp32ReduceTiling(opInput, compileInfo) == ge::GRAPH_FAILED,
-                    OP_LOGE(tilingContext->GetNodeName(), "BinaryCrossEntropy reduce tiling failed (FP32)"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            RunFp32ReduceTiling(opInput, compileInfo) == ge::GRAPH_FAILED,
+            OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "BinaryCrossEntropy reduce tiling failed (FP32)"),
+            return ge::GRAPH_FAILED);
     } else {
         OP_LOGE_FOR_INVALID_DTYPE(tilingContext->GetNodeName(), "output",
                                   Ops::Base::ToString(this->outputDtype).c_str(), "float16, bfloat16 and float");
@@ -294,7 +304,8 @@ ge::graphStatus BinaryCrossEntropyTiling::RunTiling(const BinaryCrossEntropyComp
     } else if (this->isReductionMean || this->isReductionSum) {
         OP_LOGD(tilingContext->GetNodeName(), "use reduce pattern");
         OP_CHECK_IF(DoReduceTiling(compileInfo) == ge::GRAPH_FAILED,
-                    OP_LOGE(tilingContext->GetNodeName(), "reduceTiling failed"), return ge::GRAPH_FAILED);
+                    OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "reduceTiling failed"),
+                    return ge::GRAPH_FAILED);
     }
     return SetTilingData();
 }

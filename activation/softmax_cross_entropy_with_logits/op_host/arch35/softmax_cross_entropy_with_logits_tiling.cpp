@@ -380,7 +380,8 @@ ge::graphStatus SoftmaxCrossEntropyWithLogitsRegbaseTiling::DoDimCollapse()
     uint64_t shapeLen = collapseOutput.size();
     OP_CHECK_IF(
         shapeLen != DIM_NUM,
-        OP_LOGE(context_->GetNodeName(), "broadcast only supports dim size 2, current dim size is %lu.", shapeLen),
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "backprop", std::to_string(shapeLen).c_str(),
+                                                 "broadcast only supports 2 dimensions after dimension collapse"),
         return ge::GRAPH_FAILED);
 
     baseTiling_.a = collapseOutput[0];
@@ -414,8 +415,8 @@ ge::graphStatus SoftmaxCrossEntropyWithLogitsRegbaseTiling::DoTiling()
     OP_CHECK_NULL_WITH_CONTEXT(context_, featureShape);
     auto featureStorageShape = featureShape->GetStorageShape();
     if (featuresBroc == NEED_BROC || labelsBroc == NEED_BROC) {
-        OP_CHECK_IF(DoDimCollapse() != ge::GRAPH_SUCCESS, OP_LOGE(context_->GetNodeName(), "DoDimCollapse failed."),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(DoDimCollapse() != ge::GRAPH_SUCCESS,
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "DoDimCollapse failed."), return ge::GRAPH_FAILED);
     } else {
         auto output = context_->GetOutputShape(OUTPUT_BACKPROP_IDX);
         OP_CHECK_NULL_WITH_CONTEXT(context_, output);
@@ -462,7 +463,8 @@ ge::graphStatus Tiling4SoftmaxCrossEntropyWithLogits(gert::TilingContext* contex
     }
 
     if (tilingImpl.DoTiling() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Tiling4SoftmaxCrossEntropyWithLogitsForAscendC do tiling failed.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                               "Tiling4SoftmaxCrossEntropyWithLogitsForAscendC do tiling failed.");
         return ge::GRAPH_FAILED;
     }
     OP_LOGD(context->GetNodeName(), "end Tiling4SoftmaxCrossEntropyWithLogitsRegbase");

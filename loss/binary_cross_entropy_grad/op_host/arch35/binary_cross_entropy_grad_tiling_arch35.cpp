@@ -159,7 +159,8 @@ ge::graphStatus BinaryCrossEntropyGradTiling::DoOpTiling()
                 return ge::GRAPH_FAILED);
     if (input0DType == ge::DT_FLOAT16 || input0DType == ge::DT_BF16) {
         OP_CHECK_IF(RunFp16BroadcastTiling(this->meanCof_) == ge::GRAPH_FAILED,
-                    OP_LOGE(context_->GetNodeName(), "RunFp16BroadcastTiling failed"), return ge::GRAPH_FAILED);
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "RunFp16BroadcastTiling failed"),
+                    return ge::GRAPH_FAILED);
     } else if (input0DType == ge::DT_FLOAT) {
         OP_CHECK_IF(RunFp32BroadcastTiling(this->meanCof_) == ge::GRAPH_FAILED,
                     OP_LOGE(context_->GetNodeName(), "RunFp32BroadcastTiling failed"), return ge::GRAPH_FAILED);
@@ -179,8 +180,9 @@ ge::graphStatus BinaryCrossEntropyGradTiling::RunFp16BroadcastTiling(float meanC
             BroadcastBaseTiling<BinaryCrossEntropyGrad::BCEGMeanHasWeight<half, float>::OpDag> brcBaseTiling(context_);
             brcBaseTiling.SetScalar(meanCof);
             OP_CHECK_IF(brcBaseTiling.DoTiling() == ge::GRAPH_FAILED,
-                        OP_LOGE(context_->GetNodeName(), "Do tiling failed in Fp16BroadcastTiling(reductionMean, "
-                                                         "hasWeight). Please check the detailed log."),
+                        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                               "Do tiling failed in Fp16BroadcastTiling(reductionMean, "
+                                               "hasWeight). Please check the detailed log."),
                         return ge::GRAPH_FAILED);
             this->tilingKey_ = GET_TPL_TILING_KEY(brcBaseTiling.GetSchMode(), REDUCTION_MEAN, BCEG_HAS_WEIGHT);
         } else {
