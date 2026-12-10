@@ -180,7 +180,7 @@ mode 5的MX量化计算详见[aclnnSwigluGroupQuantV2](aclnnSwigluGroupQuantV2.m
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnSwigluGroupQuantV3GetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnSwigluGroupQuantV3”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnSwigluGroupQuantV3GetWorkspaceSize(
   const aclTensor *x,
   const aclTensor *weightOptional,
@@ -203,7 +203,7 @@ aclnnStatus aclnnSwigluGroupQuantV3GetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnSwigluGroupQuantV3(
   void          *workspace,
   uint64_t       workspaceSize,

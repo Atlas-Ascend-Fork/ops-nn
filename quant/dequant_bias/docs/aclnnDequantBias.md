@@ -50,7 +50,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnDequantBiasGetWorkspaceSize”接口获取入参并根据流程计算所需workspace大小，再调用“aclnnDequantBias”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnDequantBiasGetWorkspaceSize(
   const aclTensor *x,
   const aclTensor *weightScale,
@@ -62,7 +62,7 @@ aclnnStatus aclnnDequantBiasGetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnDequantBias(
   void           *workspace,
   uint64_t        workspaceSize,

@@ -34,7 +34,7 @@
 
 - 计算约定：
 
-  `x` 的 shape 为 `[T, 2H]`，`grad_y` 的 shape 为 `[T, H]`。`group_index` 采用 cumsum 模式，表示每个 group 的累计行终点。
+  `x` 的shape为 `[T, 2H]`，`grad_y` 的shape为 `[T, H]`。`group_index` 采用cumsum模式，表示每个group的累计行终点。
 
 ## 函数原型
 
@@ -58,20 +58,20 @@ cann_ops_nn.swiglu_backward_group_quant_with_dual_axis(
 
 |参数名|参数类型|可选/必选|描述|数据类型|维度(shape)|
 |:---|:---|:---|:---|:---|:---|
-|`grad_y`|Tensor|必选|SwiGLU 输出的反向梯度。|`torch.float16`、`torch.bfloat16`|`[T, H]`|
-|`x`|Tensor|必选|SwiGLU 前向输入，最后一维被均分为两部分。|`torch.float16`、`torch.bfloat16`|`[T, 2H]`|
-|`weight`|Tensor|可选|每个 token 的权重，仅 group 场景支持。|`torch.float16`、`torch.bfloat16`、`torch.float32`|`[T]`|
-|`y_origin`|Tensor|可选|SwiGLU 前向输出的原始值，与 `weight` 成对传入时用于计算 `grad_weight`。|与 `x` 相同|`[T, H]`|
-|`group_index`|Tensor|可选|group 的累计行终点，采用 cumsum 模式。|`torch.int64`|`[G]`|
-|`clamp_limit`|float|可选|Clamp 阈值，默认 `-1.0` 表示不启用 Clamp。|—|—|
-|`alpha`|float|可选|SwiGLU 反向计算中的 alpha 系数，默认 `1.0`。|—|—|
-|`bias`|float|可选|SwiGLU 反向计算中的 bias 系数，默认 `0.0`。|—|—|
+|`grad_y`|Tensor|必选|SwiGLU输出的反向梯度。|`torch.float16`、`torch.bfloat16`|`[T, H]`|
+|`x`|Tensor|必选|SwiGLU前向输入，最后一维被均分为两部分。|`torch.float16`、`torch.bfloat16`|`[T, 2H]`|
+|`weight`|Tensor|可选|每个token的权重，仅group场景支持。|`torch.float16`、`torch.bfloat16`、`torch.float32`|`[T]`|
+|`y_origin`|Tensor|可选|SwiGLU前向输出的原始值，与 `weight` 成对传入时用于计算 `grad_weight`。|与 `x` 相同|`[T, H]`|
+|`group_index`|Tensor|可选|group的累计行终点，采用cumsum模式。|`torch.int64`|`[G]`|
+|`clamp_limit`|float|可选|Clamp阈值，默认 `-1.0` 表示不启用Clamp。|—|—|
+|`alpha`|float|可选|SwiGLU反向计算中的alpha系数，默认 `1.0`。|—|—|
+|`bias`|float|可选|SwiGLU反向计算中的bias系数，默认 `0.0`。|—|—|
 |`quant_mode`|int|可选|量化模式，当前仅支持 `1`。|—|—|
-|`dst_type`|int|可选|目标 FP8 类型，默认 `36`。|—|—|
+|`dst_type`|int|可选|目标FP8 类型，默认 `36`。|—|—|
 
-### dst_type 编码说明
+### dst_type编码说明
 
-|`dst_type`|对应类型|输出 Tensor 数据类型|
+|`dst_type`|对应类型|输出Tensor数据类型|
 |:---:|:---|:---|
 |`35`|FLOAT8_E5M2|`torch.float8_e5m2`|
 |`36`|FLOAT8_E4M3FN|`torch.float8_e4m3fn`|
@@ -80,25 +80,25 @@ cann_ops_nn.swiglu_backward_group_quant_with_dual_axis(
 
 |参数名|参数类型|描述|数据类型|维度(shape)|
 |:---|:---|:---|:---|:---|
-|`y1`|Tensor|沿最后一维的 MX 量化结果。|`torch.float8_e4m3fn` 或 `torch.float8_e5m2`|与 `x` 相同|
-|`scale1`|Tensor|沿最后一维的 E8M0 缩放因子。|`torch.float8_e8m0fnu`|`[T, ceil(2H/64), 2]`|
-|`y2`|Tensor|沿倒数第二维的 MX 量化结果。|`torch.float8_e4m3fn` 或 `torch.float8_e5m2`|与 `x` 相同|
-|`scale2`|Tensor|沿倒数第二维的 E8M0 缩放因子。|`torch.float8_e8m0fnu`|非 group 为 `[ceil(T/64), 2H, 2]`；group 为 `[floor(T/64)+G, 2H, 2]`|
+|`y1`|Tensor|沿最后一维的MX量化结果。|`torch.float8_e4m3fn` 或 `torch.float8_e5m2`|与 `x` 相同|
+|`scale1`|Tensor|沿最后一维的E8M0 缩放因子。|`torch.float8_e8m0fnu`|`[T, ceil(2H/64), 2]`|
+|`y2`|Tensor|沿倒数第二维的MX量化结果。|`torch.float8_e4m3fn` 或 `torch.float8_e5m2`|与 `x` 相同|
+|`scale2`|Tensor|沿倒数第二维的E8M0 缩放因子。|`torch.float8_e8m0fnu`|非group为 `[ceil(T/64), 2H, 2]`；group为 `[floor(T/64)+G, 2H, 2]`|
 |`grad_weight`|Tensor|`weight` 的梯度，仅在同时传入 `weight` 和 `y_origin` 时返回。|与 `weight` 相同|`[T]`|
 
-其中，非 group 场景或未传入 `weight` 的 group 场景返回前四个 Tensor；只有传入 `weight` 和 `y_origin` 时返回第五个 Tensor。
+其中，非group场景或未传入 `weight` 的group场景返回前四个Tensor；只有传入 `weight` 和 `y_origin` 时返回第五个Tensor。
 
 ## 约束说明
 
 - 该接口支持单算子模式和TorchAir图模式调用。
-- `grad_y` 和 `x` 必须为 NPU Tensor，且分别为二维 `[T, H]` 和 `[T, 2H]`；`x` 的最后一维必须为 64 的整数倍。
-- 非 group 场景不传入 `group_index`、`weight` 和 `y_origin`；group 场景必须传入 `group_index`。
-- `group_index` 采用 cumsum 模式；`T>0`时必须严格递增且末元素等于`T`。
-- `weight` 仅支持 group 场景；`weight` 和 `y_origin` 必须同时传入或同时不传入。
+- `grad_y` 和 `x` 必须为NPU Tensor，且分别为二维 `[T, H]` 和 `[T, 2H]`；`x` 的最后一维必须为64 的整数倍。
+- 非group场景不传入 `group_index`、`weight` 和 `y_origin`；group场景必须传入 `group_index`。
+- `group_index` 采用cumsum模式；`T>0`时必须严格递增且末元素等于`T`。
+- `weight` 仅支持group场景；`weight` 和 `y_origin` 必须同时传入或同时不传入。
 - `quant_mode` 仅支持 `1`；`dst_type` 仅支持 `35` 和 `36`。
-- `clamp_limit` 仅支持 `-1.0` 或大于 0 的值，`alpha` 必须大于 0。
-- 支持非连续 Tensor，算子原型会将输入转换为连续布局。
-- 不支持 `interleaved`、`dim` 等未定义参数，也不支持 Batch 一致性配置。
+- `clamp_limit` 仅支持 `-1.0` 或大于0 的值，`alpha` 必须大于0。
+- 支持非连续Tensor，算子原型会将输入转换为连续布局。
+- 不支持 `interleaved`、`dim` 等未定义参数，也不支持Batch一致性配置。
 
 ## 确定性计算
 

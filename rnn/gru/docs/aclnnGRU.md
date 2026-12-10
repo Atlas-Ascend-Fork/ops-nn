@@ -26,8 +26,8 @@
 - 接口功能：实现门控循环单元（Gated Recurrent Unit, GRU）计算，支持多层堆叠、双向、定长序列和不定长序列（PackedSequence）两种输入模式。训练模式下可输出各门控中间结果（r、z、n、hn、h），用于反向传播。
 
 - 输入输出shape：
-  - 定长模式（batchSizes为nullptr）：如果输入张量 input 的shape为(T, B, I)（batchFirst=false）或(B, T, I)（batchFirst=true），则输出张量 output 的shape为(T, B, D*H)（batchFirst=false）或(B, T, D*H)（batchFirst=true），最终隐状态 hy 的shape为(L*D, B, H)。
-  - 不定长模式（batchSizes非nullptr）：输入张量 input 的shape为(sum(batch_size), I)，输出张量 output 的shape为(sum(batch_size), D*H)，最终隐状态 hy 的shape为(L*D, B, H)。
+  - 定长模式（batchSizes为nullptr）：如果输入张量input的shape为(T, B, I)（batchFirst=false）或(B, T, I)（batchFirst=true），则输出张量output的shape为(T, B, D*H)（batchFirst=false）或(B, T, D*H)（batchFirst=true），最终隐状态hy的shape为(L*D, B, H)。
+  - 不定长模式（batchSizes非nullptr）：输入张量input的shape为(sum(batch_size), I)，输出张量output的shape为(sum(batch_size), D*H)，最终隐状态hy的shape为(L*D, B, H)。
 
 - 计算公式：
 
@@ -48,13 +48,13 @@
   $$
 
   其中：
-  - $\sigma$ 为 sigmoid 激活函数。
+  - $\sigma$ 为sigmoid激活函数。
   - $\odot$ 表示逐元素乘法（Hadamard积）。
   - $r_t$、$z_t$、$n_t$ 分别为重置门、更新门和新门。
   - $h_t$ 为当前时刻的隐状态。
   - $W_{ir}$、$W_{iz}$、$W_{in}$ 为输入权重矩阵，形状为 $[H, I]$（按门顺序堆叠存储为 $[3H, I]$）。
   - $W_{hr}$、$W_{hz}$、$W_{hn}$ 为隐状态权重矩阵，形状为 $[H, H]$（按门顺序堆叠存储为 $[3H, H]$）。
-  - 若 hasBias=true，则 $b_{ir}$、$b_{iz}$、$b_{in}$ 和 $b_{hr}$、$b_{hz}$、$b_{hn}$ 分别为输入偏置和隐状态偏置，形状均为 $[H]$（存储为 $[3H]$）。
+  - 若hasBias=true，则 $b_{ir}$、$b_{iz}$、$b_{in}$ 和 $b_{hr}$、$b_{hz}$、$b_{hn}$ 分别为输入偏置和隐状态偏置，形状均为 $[H]$（存储为 $[3H]$）。
 
 ## 函数原型
 
@@ -133,7 +133,7 @@ aclnnStatus aclnnGRU(
       <td>params（aclTensorList*）</td>
       <td>输入</td>
       <td>GRU每层的权重和偏置张量列表，对应公式中的w与b。</td>
-      <td><ul><li>bidirection为True时 `D = 2`，否则 `D = 1`，hasBias为True时 `B = 2`，否则 `B = 1`。列表长度为 2 * B * D * num_layers（2为每层每方向的权重个数W_ih、W_hh）。</li><li>当bidirection和hasBias均为True时排布为：[weight_ih_0, weight_hh_0, bias_ih_0, bias_hh_0, weight_ih_reverse_0, weight_hh_reverse_0, bias_ih_reverse_0, bias_hh_reverse_0]。</li>
+      <td><ul><li>bidirection为True时 `D = 2`，否则 `D = 1`，hasBias为True时 `B = 2`，否则 `B = 1`。列表长度为2 * B * D * num_layers（2为每层每方向的权重个数W_ih、W_hh）。</li><li>当bidirection和hasBias均为True时排布为：[weight_ih_0, weight_hh_0, bias_ih_0, bias_hh_0, weight_ih_reverse_0, weight_hh_reverse_0, bias_ih_reverse_0, bias_hh_reverse_0]。</li>
       <li>hasBias为False时无bias项；bidirection为False时无reverse项。</li><li>多层时逐层排布。</li><li>数据类型与input一致。</li><li>weight_ih: [3*hidden_size, cur_input_size]（首层cur_input_size=input_size，非首层cur_input_size=D*hidden_size）<br>weight_hh: [3*hidden_size, hidden_size]<br>bias_ih: [3*hidden_size]<br>bias_hh: [3*hidden_size]</li></ul></td>
       <td>FLOAT32、FLOAT16</td>
       <td>ND</td>
@@ -346,10 +346,10 @@ aclnnStatus aclnnGRU(
       <td>input、params中元素、hx、output、hy或训练模式下的门控输出数据类型不一致。</td>
     </tr>
     <tr>
-      <td>params列表长度不正确（应为 2 * B * D * numLayers）。</td>
+      <td>params列表长度不正确（应为2 * B * D * numLayers）。</td>
     </tr>
     <tr>
-      <td>训练模式下rOut、zOut、nOut、hnOut、hOut列表长度不正确（应为 D * numLayers）。</td>
+      <td>训练模式下rOut、zOut、nOut、hnOut、hOut列表长度不正确（应为D * numLayers）。</td>
     </tr>
     <tr>
       <td>input维度与模式不匹配：batchSizes为空指针时input必须为3维，batchSizes非空指针时input必须为2维。</td>

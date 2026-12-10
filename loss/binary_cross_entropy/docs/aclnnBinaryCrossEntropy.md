@@ -45,7 +45,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnBinaryCrossEntropyGetWorkspaceSize”接口获取入参并根据流程计算所需workspace大小，再调用“aclnnBinaryCrossEntropy”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnBinaryCrossEntropyGetWorkspaceSize(
   const aclTensor* self,
   const aclTensor* target,
@@ -56,7 +56,7 @@ aclnnStatus aclnnBinaryCrossEntropyGetWorkspaceSize(
   aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnBinaryCrossEntropy(
   void          *workspace,
   uint64_t       workspaceSize,

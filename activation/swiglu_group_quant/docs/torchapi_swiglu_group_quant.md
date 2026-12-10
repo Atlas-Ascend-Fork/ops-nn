@@ -75,7 +75,7 @@ cann_ops_nn.swiglu_group_quant(
 | `bias` | float | 可选 | SwiGLU第二分支的加法偏置，默认值为`0.0`，仅`quant_mode=5`生效。 | - | - |
 | `group_list_type` | int | 可选 | `1`（默认）使用一维count列表`[G]`。`2`要求传入`[E, 2]`的`[group_id, count]`二元组。 | - | - |
 
-### quant_mode 与 dst_type
+### quant_mode与dst_type
 
 | `quant_mode` | 含义 | `dst_type`支持值 | `y`的torch dtype | `y_scale`的torch dtype |
 | --- | --- | --- | --- | --- |
@@ -85,7 +85,7 @@ cann_ops_nn.swiglu_group_quant(
 | `3` | HiFloat8动态量化 |  `290`表示HiFloat8 | `torch.uint8` | `torch.float32` |
 | `5` | MX V2 FP8 | `23`、`24`、`291`、`292` | `torch.float8_e5m2`或`torch.float8_e4m3fn` | `torch.float8_e8m0fnu` |
 
-#### dst_type 编码说明
+#### dst_type编码说明
 
 | `dst_type` | 对应类型 | 来源 | 下发到GE/ACL的类型 | 适用`quant_mode` |
 | --- | --- | --- | --- | --- |
@@ -101,8 +101,8 @@ cann_ops_nn.swiglu_group_quant(
 
 | 参数名 | 参数类型 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- |
-| `y` | Tensor | 量化输出。 | 参见“quant_mode 与 dst_type”章节 | `x.shape[:-1] + [D/2]` |
-| `y_scale` | Tensor | 量化scale输出。 | 参见“quant_mode 与 dst_type”章节 | `quant_mode=0`为`x.shape[:-1] + [ceil((D/2)/128)]`；`quant_mode=1/5`为`x.shape[:-1] + [ceil(ceil((D/2)/32)/2), 2]`；`quant_mode=2`为`[0]`；`quant_mode=3`为`[group_index.shape[0]]`或`[1]` |
+| `y` | Tensor | 量化输出。 | 参见“quant_mode与dst_type”章节 | `x.shape[:-1] + [D/2]` |
+| `y_scale` | Tensor | 量化scale输出。 | 参见“quant_mode与dst_type”章节 | `quant_mode=0`为`x.shape[:-1] + [ceil((D/2)/128)]`；`quant_mode=1/5`为`x.shape[:-1] + [ceil(ceil((D/2)/32)/2), 2]`；`quant_mode=2`为`[0]`；`quant_mode=3`为`[group_index.shape[0]]`或`[1]` |
 | `y_origin` | Tensor | weight加权前的SwiGLU结果或占位Tensor。 | 与`x`相同 | `output_origin=True`时为`x.shape[:-1] + [D/2]`，否则为`[0]` |
 
 其中`D = x.shape[-1]`。
@@ -112,7 +112,7 @@ cann_ops_nn.swiglu_group_quant(
 - 该接口支持单算子模式和TorchAir图模式调用。
 - `x`、`weight`、`group_index`、`scale`均需为NPU Tensor；可选Tensor可以传`None`。
 - quant_mode=5时输入`x`仅支持二维`[T,D]`，高于二维直接报错；其他模式为2-8维（quant_mode为1时为2-7维）。最后一维`D`的约束按量化模式区分：quant_mode=0时`D`必须大于等于256且能被256整除；quant_mode=1/5时`D`必须大于等于64且能被64整除；quant_mode=2/3时`D`必须为正偶数。
-- `dst_type`支持FP8和HiFloat8对应的torch dtype编码，详见“dst_type 编码说明”章节。
+- `dst_type`支持FP8和HiFloat8对应的torch dtype编码，详见“dst_type编码说明”章节。
 - `quant_mode=0`时仅支持FP8输出，`dst_type`支持`23`、`24`、`291`、`292`，`block_size`支持`0`或`128`。
 - `quant_mode=1`时支持FP8输出，`dst_type`支持`23`、`24`、`291`、`292`，`block_size`支持`0`或`32`，`round_scale`必须为`True`。
 - `quant_mode=5`时使用MX V2量化公式，仅支持FP8输出；`block_size`支持`0`或`32`，`round_scale`必须为`True`，要求`group_list_type=1`且`group_index`和`scale`为`None`。

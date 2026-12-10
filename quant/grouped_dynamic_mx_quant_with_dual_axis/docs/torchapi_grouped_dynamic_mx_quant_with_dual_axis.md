@@ -29,7 +29,7 @@
 
 - 计算说明：
 
-    量化以32个元素为一个MX block。scale_alg=1时，每个block生成FLOAT8_E8M0类型的scale，并使用该scale的倒数将block内元素转换为 dst_type指定的数据类型。
+    量化以32个元素为一个MX block。scale_alg=1时，每个block生成FLOAT8_E8M0类型的scale，并使用该scale的倒数将block内元素转换为dst_type指定的数据类型。
 
 - 计算公式：
 

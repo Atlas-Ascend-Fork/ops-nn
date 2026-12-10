@@ -39,7 +39,7 @@
 
 - 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnLeakyReluGetWorkspaceSize”或者“aclnnInplaceLeakyReluGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnLeakyRelu”或者“aclnnInplaceLeakyRelu”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnLeakyReluGetWorkspaceSize(
   const aclTensor *self,
   const aclScalar *negativeSlope,
@@ -48,7 +48,7 @@ aclnnStatus aclnnLeakyReluGetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnLeakyRelu(
   void           *workspace,
   uint64_t        workspaceSize,
@@ -56,7 +56,7 @@ aclnnStatus aclnnLeakyRelu(
   aclrtStream     stream)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceLeakyReluGetWorkspaceSize(
   aclTensor       *selfRef,
   const aclScalar *negativeSlope,
@@ -64,7 +64,7 @@ aclnnStatus aclnnInplaceLeakyReluGetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceLeakyRelu(
   void           *workspace,
   uint64_t        workspaceSize,

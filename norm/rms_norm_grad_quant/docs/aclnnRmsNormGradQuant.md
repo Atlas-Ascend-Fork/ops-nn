@@ -54,7 +54,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用`aclnnRmsNormGradQuantGetWorkspaceSize`接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用`aclnnRmsNormGradQuant`接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnRmsNormGradQuantGetWorkspaceSize(
   const aclTensor *dy,
   const aclTensor *x,
@@ -70,7 +70,7 @@ aclnnStatus aclnnRmsNormGradQuantGetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnRmsNormGradQuant(
   void          *workspace,
   uint64_t       workspaceSize,
@@ -127,7 +127,7 @@ aclnnStatus aclnnRmsNormGradQuant(
     <tr>
       <td>rstd（aclTensor*）</td>
       <td>输入</td>
-      <td>表示正向计算保存的均方根倒数，对应公式中的 1/Rms(x)。</td>
+      <td>表示正向计算保存的均方根倒数，对应公式中的1/Rms(x)。</td>
       <td><ul><li>支持空Tensor。</li><li>shape需要满足rstd_shape = x_shape[0:n]，n < x_shape.dims()，n与gamma的n一致。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>

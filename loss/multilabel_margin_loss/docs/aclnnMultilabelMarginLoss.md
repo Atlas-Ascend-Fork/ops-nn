@@ -61,7 +61,7 @@ self为输入，shape为(N,C)或者(C)，其中N表示batch size，C表示类别
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnMultilabelMarginLossGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnMultilabelMarginLoss”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnMultilabelMarginLossGetWorkspaceSize(
     const aclTensor* self,
     const aclTensor* target,
@@ -72,7 +72,7 @@ aclnnStatus aclnnMultilabelMarginLossGetWorkspaceSize(
     aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnMultilabelMarginLoss(
     void            *workspace,
     uint64_t         workspaceSize,

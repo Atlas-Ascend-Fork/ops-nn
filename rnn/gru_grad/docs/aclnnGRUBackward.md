@@ -46,7 +46,7 @@
 
  每个算子分为两段式接口，必须先调用“aclnnGRUBackwardGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnGRUBackward”接口执行计算。
 
-```Cpp
+```cpp
  aclnnStatus aclnnGRUBackwardGetWorkspaceSize(
    const aclTensor     *input,
    const aclTensorList *params,
@@ -70,7 +70,7 @@
    aclOpExecutor       **executor)
 ```
 
-```Cpp
+```cpp
  aclnnStatus aclnnGRUBackward(
    void            *workspace,
    uint64_t        workspaceSize,
@@ -121,7 +121,7 @@
        <td>params</td>
        <td>输入</td>
        <td>GRU每层的权重和偏置张量列表，对应公式中的w与b。</td>
-       <td><ul><li>bidirection为True时 `D = 2`，否则 `D = 1`，hasBias为True时 `B = 2`，否则 `B = 1`。列表长度为 D * B * num_layers * 2。</li><li>当bidirection和hasBias均为True时排布为：[weight_ih_0, weight_hh_0, bias_ih_0, bias_hh_0, weight_ih_reverse_0, weight_hh_reverse_0, bias_ih_reverse_0, bias_hh_reverse_0]。</li>
+       <td><ul><li>bidirection为True时 `D = 2`，否则 `D = 1`，hasBias为True时 `B = 2`，否则 `B = 1`。列表长度为D * B * num_layers * 2。</li><li>当bidirection和hasBias均为True时排布为：[weight_ih_0, weight_hh_0, bias_ih_0, bias_hh_0, weight_ih_reverse_0, weight_hh_reverse_0, bias_ih_reverse_0, bias_hh_reverse_0]。</li>
        <li>hasBias为False时无bias项；bidirection为False时无reverse项。</li><li>多层时逐层排布。</li><li>数据类型与input一致。</li></ul></td>
        <td>FLOAT32、FLOAT16</td>
        <td>ND、NCL</td>
@@ -165,7 +165,7 @@
        <td>r</td>
        <td>输入</td>
        <td>GRU正向中每层每个时刻重置门的激活值。对应公式中的r。</td>
-       <td><ul><li>列表长度为 D * num_layers。</li><li>多层双向时tensor间按先双向后多层排布。</li><li>数据类型与input一致。</li></ul></td>
+       <td><ul><li>列表长度为D * num_layers。</li><li>多层双向时tensor间按先双向后多层排布。</li><li>数据类型与input一致。</li></ul></td>
        <td>FLOAT32、FLOAT16</td>
        <td>ND、NCL</td>
        <td><ul>
@@ -178,7 +178,7 @@
        <td>z</td>
        <td>输入</td>
        <td>GRU正向中每层每个时刻更新门的激活值。对应公式中的z。</td>
-       <td><ul><li>列表长度为 D * num_layers。</li><li>多层双向时tensor间按先双向后多层排布。</li><li>数据类型与input一致。</li></ul></td>
+       <td><ul><li>列表长度为D * num_layers。</li><li>多层双向时tensor间按先双向后多层排布。</li><li>数据类型与input一致。</li></ul></td>
        <td>FLOAT32、FLOAT16</td>
        <td>ND、NCL</td>
        <td><ul>
@@ -191,7 +191,7 @@
        <td>n</td>
        <td>输入</td>
        <td>GRU正向中每层每个时刻候选隐藏状态的激活值。对应公式中的n。</td>
-       <td><ul><li>列表长度为 D * num_layers。</li><li>多层双向时tensor间按先双向后多层排布。</li><li>数据类型与input一致。</li></ul></td>
+       <td><ul><li>列表长度为D * num_layers。</li><li>多层双向时tensor间按先双向后多层排布。</li><li>数据类型与input一致。</li></ul></td>
        <td>FLOAT32、FLOAT16</td>
        <td>ND、NCL</td>
        <td><ul>
@@ -204,7 +204,7 @@
        <td>hn</td>
        <td>输入</td>
        <td>GRU正向中每层每个时刻候选隐藏状态的中间值。对应公式中的$W_{hn}h_{t-1} + b_{hn}$。</td>
-       <td><ul><li>列表长度为 D * num_layers。</li><li>多层双向时tensor间按先双向后多层排布。</li><li>数据类型与input一致。</li></ul></td>
+       <td><ul><li>列表长度为D * num_layers。</li><li>多层双向时tensor间按先双向后多层排布。</li><li>数据类型与input一致。</li></ul></td>
        <td>FLOAT32、FLOAT16</td>
        <td>ND、NCL</td>
        <td><ul>
@@ -217,7 +217,7 @@
        <td>h</td>
        <td>输入</td>
        <td>GRU正向中每层每个时刻的隐藏状态。对应公式中的h。</td>
-       <td><ul><li>列表长度为 D * num_layers。</li><li>多层双向时tensor间按先双向后多层排布。</li><li>数据类型与input一致。</li></ul></td>
+       <td><ul><li>列表长度为D * num_layers。</li><li>多层双向时tensor间按先双向后多层排布。</li><li>数据类型与input一致。</li></ul></td>
        <td>FLOAT32、FLOAT16</td>
        <td>ND、NCL</td>
        <td><ul>
@@ -303,7 +303,7 @@
        <td>dparamsOut(total_grad_w_ih, total_grad_w_hh)</td>
        <td>输出</td>
        <td>权重和偏置的梯度张量列表。对应公式中的δw和δb。</td>
-        <td><ul><li>列表长度为 D * B * num_layers * 2。</li><li>排布与输入params一致。</li><li>数据类型与input一致。</li></ul></td>
+        <td><ul><li>列表长度为D * B * num_layers * 2。</li><li>排布与输入params一致。</li><li>数据类型与input一致。</li></ul></td>
        <td>FLOAT32、FLOAT16</td>
        <td>ND、NCL</td>
        <td>dweight_ih: [3*hidden_size, cur_input_size]<br>dweight_hh: [3*hidden_size, hidden_size]<br>dbias: [3*hidden_size]<br>不支持空tensor</td>
@@ -426,7 +426,7 @@
 
   - aclnnGRUBackward默认确定性实现。
   - 支持FLOAT32、FLOAT16，所有输入的数据类型需保持一致。
-  - 当 W = numLayers・D・T・B・H・(I+H) ≥ 9,622,080时，可能产生超时现象。
+  - 当W = numLayers・D・T・B・H・(I+H) ≥ 9,622,080时，可能产生超时现象。
 
 ## 调用示例
 

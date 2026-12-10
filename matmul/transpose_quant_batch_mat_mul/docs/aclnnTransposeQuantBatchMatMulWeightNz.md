@@ -355,7 +355,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMulWeightNz(
 - 确定性说明：aclnnTransposeQuantBatchMatMulWeightNz默认确定性实现。
 
 <!-- npu="A3,910b" id7 -->
-- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：仅支持 INT8 W8A8 K-C。x1 为 INT8 ND，形状 [M, B, K]；x2 为 INT8 FRACTAL_NZ，逻辑形状 [B, K, N]。x1Scale、x2Scale 为 FLOAT32，x1Scale 为 [M, B]，x2Scale 为 [B, N]，y 为 BF16 [M, B, N]。permX1、permY 为 [1, 0, 2]，permX2 为 [0, 1, 2]。K 为 32 的倍数，N 为 16 的倍数，batchSplitFactor 为 1。A2 上 B*K 小于 65536。dtype 仅支持 27（BF16）。
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：仅支持INT8 W8A8 K-C。x1 为INT8 ND，形状 [M, B, K]；x2 为INT8 FRACTAL_NZ，逻辑形状 [B, K, N]。x1Scale、x2Scale为FLOAT32，x1Scale为 [M, B]，x2Scale为 [B, N]，y为BF16 [M, B, N]。permX1、permY为 [1, 0, 2]，permX2 为 [0, 1, 2]。K为32 的倍数，N为16 的倍数，batchSplitFactor为1。A2 上B*K小于65536。dtype仅支持27（BF16）。
 <!-- end id7 -->
 
 <!-- npu="950" id8 -->

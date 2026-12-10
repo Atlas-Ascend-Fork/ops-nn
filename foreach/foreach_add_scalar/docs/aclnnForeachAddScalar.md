@@ -40,7 +40,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnForeachAddScalarGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnForeachAddScalar”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachAddScalarGetWorkspaceSize(
   const aclTensorList *x,
   const aclTensor     *scalar,
@@ -49,7 +49,7 @@ aclnnStatus aclnnForeachAddScalarGetWorkspaceSize(
   aclOpExecutor      **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachAddScalar(
   void          *workspace,
   uint64_t       workspaceSize,
@@ -259,11 +259,11 @@ aclnnStatus aclnnForeachAddScalar(
 
 - 确定性计算：
   - aclnnForeachAddScalar默认确定性实现。
-- 单个 TensorList 最多 256 个 Tensor，超出返回 161002。
-- aclnn 接口的 x、out 为运行时张量，维度为 0-8，不支持负维（-1/-2）。
-- 空 TensorList（长度为 0）按 no-op 处理：第一段接口返回成功，workspaceSize 为 0。
-- 数据格式：公开参数表为 ND；私有格式在首段返回 161002。
-- 浮点 subnormal（次正规数）及 FP16 溢出输入未做特殊处理，遵循设备默认浮点语义；FP16 溢出可能产生 ±Inf 或饱和到 ±65504，不保证与其他中间精度实现逐位一致。
+- 单个TensorList最多256 个Tensor，超出返回161002。
+- aclnn接口的x、out为运行时张量，维度为0-8，不支持负维（-1/-2）。
+- 空TensorList（长度为0）按no-op处理：第一段接口返回成功，workspaceSize为0。
+- 数据格式：公开参数表为ND；私有格式在首段返回161002。
+- 浮点subnormal（次正规数）及FP16 溢出输入未做特殊处理，遵循设备默认浮点语义；FP16 溢出可能产生 ±Inf或饱和到 ±65504，不保证与其他中间精度实现逐位一致。
 - 不同产品中out与x的tensorList长度约束关系如下：
   <!-- npu="A3,910b" id10 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：

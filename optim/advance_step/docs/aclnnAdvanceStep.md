@@ -29,7 +29,7 @@
 
 - 计算公式：
 
-  记query行序号 i ∈ [0, numQueries)（与AIV核数无关），pos_i为更新前的seqLens[i]，blockTablesFlat为blockTables按行展开的一维视图：
+  记query行序号i ∈ [0, numQueries)（与AIV核数无关），pos_i为更新前的seqLens[i]，blockTablesFlat为blockTables按行展开的一维视图：
 
   $$
   blockTablesStride = blockTables.stride(0)
@@ -51,13 +51,13 @@
   slotMapping[i] = blockTablesFlat[blockTablesStride * i + ⌊pos_i / blockSize⌋] * blockSize + (pos_i \% blockSize)
   $$
 
-  padding行为：numSeqs大于numQueries时，kernel对所有padding行 j ∈ [numQueries, numSeqs) 写入 inputTokens[j]=0、inputPositions[j]=0、slotMapping[j]=-1，seqLens的padding行保留输入原值；该写回作用于调用方输入Tensor的对应区域，调用方须保证其可写。
+  padding行为：numSeqs大于numQueries时，kernel对所有padding行j ∈ [numQueries, numSeqs) 写入inputTokens[j]=0、inputPositions[j]=0、slotMapping[j]=-1，seqLens的padding行保留输入原值；该写回作用于调用方输入Tensor的对应区域，调用方须保证其可写。
 
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnAdvanceStepGetWorkspaceSize”接口获取入参并根据计算流程计算所需workspace大小，再调用“aclnnAdvanceStep”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnAdvanceStepGetWorkspaceSize(
   aclTensor *inputTokensRef,
   const aclTensor *sampledTokenIds,
@@ -72,7 +72,7 @@ aclnnStatus aclnnAdvanceStepGetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnAdvanceStep(
   void            *workspace,
   uint64_t         workspaceSize,
@@ -259,7 +259,7 @@ aclnnStatus aclnnAdvanceStep(
     <td>输入的存储格式非ND。</td>
   </tr>
   <tr>
-    <td>进入 Tiling 校验时，任一必选输入为空 Tensor。若四个原地输出（inputTokens、inputPositions、seqLens、slotMapping）均为空 Tensor，运行时可能跳过 Tiling 校验，返回成功但不执行计算。</td>
+    <td>进入Tiling校验时，任一必选输入为空Tensor。若四个原地输出（inputTokens、inputPositions、seqLens、slotMapping）均为空Tensor，运行时可能跳过Tiling校验，返回成功但不执行计算。</td>
   </tr>
   <tr>
     <td>输入sampledTokenIds的shape的第一维长度与numQueries不一致，或者shape的第二维长度不为1。</td>

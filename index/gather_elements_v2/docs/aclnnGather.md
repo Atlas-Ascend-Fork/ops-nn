@@ -57,7 +57,7 @@
 
   每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnGatherGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnGather”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnGatherGetWorkspaceSize(
  const aclTensor*  self,
  const int64_t     dim,
@@ -67,7 +67,7 @@ aclnnStatus aclnnGatherGetWorkspaceSize(
  aclOpExecutor**   executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnGather(
  void*             workspace,
  uint64_t          workspaceSize,
@@ -168,7 +168,7 @@ aclnnStatus aclnnGather(
   <!-- end id7 -->
 
   <!-- npu="910b" id8 -->
-  - <term>Atlas A2系列产品</term>：`self` 或 `index` 由 `expand` 产生零 stride 的非连续 Tensor 时，接口内部的连续化处理可能物化完整的逻辑形状，产生额外临时显存。仅当 `self` 来自同一行表沿查询维的扩展，且 `index` 在特征维共享相同的行索引时，可以在保证索引语义等价的前提下，对扩展前的行表和索引使用 `reshape`/`index_select` 组合，再将结果恢复为目标形状，以避免整体物化扩展后的输入。该方式适用于从共享行表中选取整行的场景，不能直接替换一般 Gather 调用。
+  - <term>Atlas A2系列产品</term>：`self` 或 `index` 由 `expand` 产生零stride的非连续Tensor时，接口内部的连续化处理可能物化完整的逻辑形状，产生额外临时显存。仅当 `self` 来自同一行表沿查询维的扩展，且 `index` 在特征维共享相同的行索引时，可以在保证索引语义等价的前提下，对扩展前的行表和索引使用 `reshape`/`index_select` 组合，再将结果恢复为目标形状，以避免整体物化扩展后的输入。该方式适用于从共享行表中选取整行的场景，不能直接替换一般Gather调用。
   <!-- end id8 -->
 
   - **返回值**

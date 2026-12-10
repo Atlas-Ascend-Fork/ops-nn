@@ -58,7 +58,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnFastBatchNormBackwardGetWorkspaceSize”接口获取入参并根据流程计算所需workspace大小，再调用“aclnnFastBatchNormBackward”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnFastBatchNormBackwardGetWorkspaceSize(
   const aclTensor    *gradOut,
   const aclTensor    *input,
@@ -78,7 +78,7 @@ aclnnStatus aclnnFastBatchNormBackwardGetWorkspaceSize(
   aclOpExecutor     **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnFastBatchNormBackward(
   void                *workspace,
   uint64_t             workspaceSize,

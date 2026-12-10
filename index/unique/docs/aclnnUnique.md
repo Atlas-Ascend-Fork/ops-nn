@@ -27,7 +27,7 @@
 
 ## 函数原型
 
-每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用 `aclnnUniqueGetWorkspaceSize` 接口获取计算所需 workspace 大小以及包含了算子计算流程的执行器，再调用 `aclnnUnique` 接口执行计算。
+每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用 `aclnnUniqueGetWorkspaceSize` 接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用 `aclnnUnique` 接口执行计算。
 
 ```cpp
 aclnnStatus aclnnUniqueGetWorkspaceSize(
@@ -87,7 +87,7 @@ aclnnStatus aclnnUnique(
     <tr>
       <td>sorted</td>
       <td>输入</td>
-      <td>表示是否对 valueOut 按升序进行排序。True 时排序，False 时乱序。</td>
+      <td>表示是否对valueOut按升序进行排序。True时排序，False时乱序。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -97,7 +97,7 @@ aclnnStatus aclnnUnique(
     <tr>
       <td>returnInverse</td>
       <td>输入</td>
-      <td>表示是否返回输入数据中各个元素在 valueOut 中的下标。</td>
+      <td>表示是否返回输入数据中各个元素在valueOut中的下标。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -108,10 +108,10 @@ aclnnStatus aclnnUnique(
       <td>valueOut</td>
       <td>输出</td>
       <td>第一个输出张量，保存输入张量中的唯一元素。</td>
-      <td>数据类型与 self 一致。</td>
+      <td>数据类型与self一致。</td>
       <td>BOOL、FLOAT、FLOAT16、DOUBLE、UINT8、INT8、UINT16、INT16、INT32、UINT32、UINT64、INT64、BFLOAT16</td>
       <td>ND</td>
-      <td>与 self 一致</td>
+      <td>与self一致</td>
       <td>-</td>
     </tr>
     <tr>
@@ -121,13 +121,13 @@ aclnnStatus aclnnUnique(
       <td>-</td>
       <td>INT64</td>
       <td>ND</td>
-      <td>与 self 一致</td>
+      <td>与self一致</td>
       <td>-</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>输出</td>
-      <td>返回需要在 Device 侧申请的 workspace 大小。</td>
+      <td>返回需要在Device侧申请的workspace大小。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -137,7 +137,7 @@ aclnnStatus aclnnUnique(
     <tr>
       <td>executor</td>
       <td>输出</td>
-      <td>返回 op 执行器，包含了算子计算流程。</td>
+      <td>返回op执行器，包含了算子计算流程。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -167,21 +167,21 @@ aclnnStatus aclnnUnique(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的 self 或 valueOut 或 inverseOut 是空指针时。</td>
+      <td>传入的self或valueOut或inverseOut是空指针时。</td>
     </tr>
     <tr>
       <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="4">161002</td>
-      <td>self 的数据类型不在支持的范围之内，或 valueOut 的数据类型与 self 不一致。</td>
+      <td>self的数据类型不在支持的范围之内，或valueOut的数据类型与self不一致。</td>
     </tr>
     <tr>
-      <td>self 为非连续张量。</td>
+      <td>self为非连续张量。</td>
     </tr>
     <tr>
-      <td>returnInverse 为 True，且 inverseOut 与 self shape 不一致。</td>
+      <td>returnInverse为True，且inverseOut与self shape不一致。</td>
     </tr>
     <tr>
-      <td>returnInverse 为 True，inverseOut 的数据类型不为 INT64。</td>
+      <td>returnInverse为True，inverseOut的数据类型不为INT64。</td>
     </tr>
   </tbody>
   </table>
@@ -205,22 +205,22 @@ aclnnStatus aclnnUnique(
     <tr>
       <td>workspace</td>
       <td>输入</td>
-      <td>在 Device 侧申请的 workspace 内存地址。</td>
+      <td>在Device侧申请的workspace内存地址。</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>输入</td>
-      <td>在 Device 侧申请的 workspace 大小，由第一段接口 aclnnUniqueGetWorkspaceSize 获取。</td>
+      <td>在Device侧申请的workspace大小，由第一段接口aclnnUniqueGetWorkspaceSize获取。</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>输入</td>
-      <td>op 执行器，包含了算子计算流程。</td>
+      <td>op执行器，包含了算子计算流程。</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的 Stream。</td>
+      <td>指定执行任务的Stream。</td>
     </tr>
   </tbody>
   </table>
@@ -232,15 +232,15 @@ aclnnStatus aclnnUnique(
 ## 约束说明
 
 - 确定性计算：
-  - aclnnUnique 默认确定性实现。
+  - aclnnUnique默认确定性实现。
   <!-- npu="950" id7 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
-      - 由于去重算法实现差异，当满足下列所有条件时，算子将无视 sorted 入参的值，固定对输出结果进行升序排序：
-          - self 输入为 1D
-          - self 的数据类型为下列类型：FLOAT、FLOAT16、UINT8、INT8、UINT16、INT16、INT32、UINT32、UINT64、INT64、BFLOAT16
+      - 由于去重算法实现差异，当满足下列所有条件时，算子将无视sorted入参的值，固定对输出结果进行升序排序：
+          - self输入为1D
+          - self的数据类型为下列类型：FLOAT、FLOAT16、UINT8、INT8、UINT16、INT16、INT32、UINT32、UINT64、INT64、BFLOAT16
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：在输入 self 包含 0 的情况下，算子的输出中会包含正 0 和负 0，而非只输出一个 0。
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：在输入self包含0 的情况下，算子的输出中会包含正0 和负0，而非只输出一个0。
   <!-- end id8 -->
 
 ## 调用示例

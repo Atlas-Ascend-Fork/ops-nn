@@ -25,11 +25,11 @@
 
 - 接口功能：
 
-输入 `x` 支持按 `groupListOptional` 分组（不传 `groupListOptional` 时整个 tensor 视为单组，即 Per-Tensor），对每组求 `|x|` 的最大值 `amax`，并输出量化结果 `y`。`amax` 为必选输出。传入 `xScaleOptional`时为静态量化；不传时为动态量化。静态量化不输出 `yScaleOutOptional`（传 `nullptr`）；动态量化时输出 `yScaleOutOptional`（shape 为 `[numGroups]`，Per-Tensor 为 `[1]`）。
+输入 `x` 支持按 `groupListOptional` 分组（不传 `groupListOptional` 时整个tensor视为单组，即Per-Tensor），对每组求 `|x|` 的最大值 `amax`，并输出量化结果 `y`。`amax` 为必选输出。传入 `xScaleOptional`时为静态量化；不传时为动态量化。静态量化不输出 `yScaleOutOptional`（传 `nullptr`）；动态量化时输出 `yScaleOutOptional`（shape为 `[numGroups]`，Per-Tensor为 `[1]`）。
 
 相较于 `aclnnGroupedQuantMax`，V2接口支持"scale系数可选、groupList分组可选、动态量化输出 `yScale`"三项能力，`amax` 升级为必选输出，并新增属性 `dstTypeMax`。
 
-本算子支持静态量化与动态量化两种模式、Per-Group 与 Per-Tensor（不传 groupListOptional 时 Per-Group 退化为单组）两类实现，其组合关系如下：
+本算子支持静态量化与动态量化两种模式、Per-Group与Per-Tensor（不传groupListOptional时Per-Group退化为单组）两类实现，其组合关系如下：
 
 <table style="undefined;table-layout: fixed; width: 1100px"><colgroup>
   <col style="width: 180px">
@@ -73,7 +73,7 @@
 
 - 计算公式：
 
-  `groupListOptional` 沿 dim-0 将 `x` 切分为 `numGroups`（记 `G`）组，`groupList[g]` 为前 `g+1` 组在 dim-0 上的累计结束位置（cumsum 语义）。对每个 group（`g = 0, 1, ..., G-1`）：
+  `groupListOptional` 沿dim-0 将 `x` 切分为 `numGroups`（记 `G`）组，`groupList[g]` 为前 `g+1` 组在dim-0 上的累计结束位置（cumsum语义）。对每个group（`g = 0, 1, ..., G-1`）：
 
   $$
   x_g = x\left[\,groupList[g-1] : groupList[g],\ \ldots\,\right] \qquad(\ g = 0\ \text{时下界为}\ 0\ )
@@ -185,7 +185,7 @@ aclnnStatus aclnnQuantMaxV2(
         <td>groupListOptional（aclTensor*）</td>
         <td>可选输入</td>
         <td>表示输入x在0轴上每个group的偏移（cumsum模式），对应公式中groupList。</td>
-        <td><ul><li>表示量化分组的累计结束位置，要求每个值在 <code>[0, x.shape[0]]</code> 范围内、非递减（允许相等，即空 group），且最后一个数必须与x的0轴大小相等；与V1一致，该数值约束由调用方保证，aclnn C接口与PyTorch接口（<code>cann_ops_nn.quant_max</code>）均不做校验（避免同步D2H开销），违反约束的结果未定义。</li></ul><ul><li><code>nullptr</code>：表示Per-Tensor（整个tensor视为单组）。</li></ul><ul><li>非<code>nullptr</code>：表示Per-Group。</li></ul><ul><li>shape为[numGroups]，numGroups取值范围为1-384。</li></ul><ul><li>不支持空Tensor。</li></ul></td>
+        <td><ul><li>表示量化分组的累计结束位置，要求每个值在 <code>[0, x.shape[0]]</code> 范围内、非递减（允许相等，即空group），且最后一个数必须与x的0轴大小相等；与V1一致，该数值约束由调用方保证，aclnn C接口与PyTorch接口（<code>cann_ops_nn.quant_max</code>）均不做校验（避免同步D2H开销），违反约束的结果未定义。</li></ul><ul><li><code>nullptr</code>：表示Per-Tensor（整个tensor视为单组）。</li></ul><ul><li>非<code>nullptr</code>：表示Per-Group。</li></ul><ul><li>shape为[numGroups]，numGroups取值范围为1-384。</li></ul><ul><li>不支持空Tensor。</li></ul></td>
         <td>INT64</td>
         <td>ND</td>
         <td>1</td>
@@ -225,7 +225,7 @@ aclnnStatus aclnnQuantMaxV2(
         <td>yOut（aclTensor*）</td>
         <td>输出</td>
         <td>表示量化结果，对应公式中的 <code>y</code>。</td>
-        <td><ul><li>shape 与 <code>x</code> 完全一致。</li></ul><ul><li>dtype 由 <code>dstType</code> 决定。</li></ul></td>
+        <td><ul><li>shape与 <code>x</code> 完全一致。</li></ul><ul><li>dtype由 <code>dstType</code> 决定。</li></ul></td>
         <td>HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN</td>
         <td>ND（与 <code>x</code> 相同）</td>
         <td>2-8</td>
@@ -235,7 +235,7 @@ aclnnStatus aclnnQuantMaxV2(
         <td>amaxOut（aclTensor*）</td>
         <td>输出</td>
         <td>表示量化前分组的 <code>x</code> 绝对值最大值。</td>
-        <td><ul><li>必选输出。</li></ul><ul><li>shape 必须为 <code>[numGroups]</code>（Per-Tensor 为 <code>[1]</code>）。</li></ul><ul><li>数据类型必须与 <code>x</code> 一致。</li></ul></td>
+        <td><ul><li>必选输出。</li></ul><ul><li>shape必须为 <code>[numGroups]</code>（Per-Tensor为 <code>[1]</code>）。</li></ul><ul><li>数据类型必须与 <code>x</code> 一致。</li></ul></td>
         <td>FLOAT32、FLOAT16、BFLOAT16</td>
         <td>ND</td>
         <td>1</td>
@@ -245,7 +245,7 @@ aclnnStatus aclnnQuantMaxV2(
         <td>yScaleOutOptional（aclTensor*）</td>
         <td>可选输出</td>
         <td>表示 <code>y</code> 的量化系数（<code>yScale = 1/q</code>，动态量化下为 <code>amax/dstTypeMax</code>）。</td>
-        <td><ul><li>仅动态量化（不传 <code>xScaleOptional</code>）时输出，shape 必须为 <code>[numGroups]</code>（Per-Tensor 为 <code>[1]</code>）。</li></ul><ul><li>静态量化传 <code>nullptr</code>。</li></ul><ul><li>支持非连续视图（内部 Contiguous 计算 + ViewCopy 按原 strides 回写）。</li></ul></td>
+        <td><ul><li>仅动态量化（不传 <code>xScaleOptional</code>）时输出，shape必须为 <code>[numGroups]</code>（Per-Tensor为 <code>[1]</code>）。</li></ul><ul><li>静态量化传 <code>nullptr</code>。</li></ul><ul><li>支持非连续视图（内部Contiguous计算 + ViewCopy按原strides回写）。</li></ul></td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>1</td>
@@ -302,19 +302,19 @@ aclnnStatus aclnnQuantMaxV2(
         <td><code>x</code> 或 <code>amaxOut</code> 的数据类型不在支持的范围之内。</td>
       </tr>
       <tr>
-        <td><code>xScaleOptional</code> 的数据类型非 FLOAT32、<code>groupListOptional</code> 的数据类型非 INT64。</td>
+        <td><code>xScaleOptional</code> 的数据类型非FLOAT32、<code>groupListOptional</code> 的数据类型非INT64。</td>
       </tr>
       <tr>
-        <td><code>amaxOut</code> 为 <code>nullptr</code>，或 <code>amaxOut</code> 的 shape 不为 <code>[numGroups]</code>（Per-Tensor 为 <code>[1]</code>）。</td>
+        <td><code>amaxOut</code> 为 <code>nullptr</code>，或 <code>amaxOut</code> 的shape不为 <code>[numGroups]</code>（Per-Tensor为 <code>[1]</code>）。</td>
       </tr>
       <tr>
         <td><code>amaxOut</code> 的数据类型与 <code>x</code> 不一致。</td>
       </tr>
       <tr>
-        <td><code>yScaleOutOptional</code> 的数据类型非 FLOAT32。</td>
+        <td><code>yScaleOutOptional</code> 的数据类型非FLOAT32。</td>
       </tr>
       <tr>
-        <td>不传 <code>xScaleOptional</code>（Dynamic）但 <code>yScaleOutOptional</code> 为 <code>nullptr</code>，或 <code>yScaleOutOptional</code> 的 shape 不为 <code>[numGroups]</code>（Per-Tensor 为 <code>[1]</code>）。</td>
+        <td>不传 <code>xScaleOptional</code>（Dynamic）但 <code>yScaleOutOptional</code> 为 <code>nullptr</code>，或 <code>yScaleOutOptional</code> 的shape不为 <code>[numGroups]</code>（Per-Tensor为 <code>[1]</code>）。</td>
       </tr>
       <tr>
         <td>传入 <code>xScaleOptional</code>（Static）但 <code>yScaleOutOptional</code> 非 <code>nullptr</code>（静态量化不输出 <code>yScale</code>）。</td>
@@ -326,10 +326,10 @@ aclnnStatus aclnnQuantMaxV2(
         <td><code>dstTypeMax</code> 超出 <code>0 ~ 32768</code>。</td>
       </tr>
       <tr>
-        <td><code>x</code> 的维度数不在 2~8，或 <code>yOut</code> 的 shape 与 <code>x</code> 不一致。</td>
+        <td><code>x</code> 的维度数不在2~8，或 <code>yOut</code> 的shape与 <code>x</code> 不一致。</td>
       </tr>
       <tr>
-        <td><code>groupListOptional</code> 的维度数不为 1，或 <code>numGroups</code> 不在 <code>1 ~ 384</code>。</td>
+        <td><code>groupListOptional</code> 的维度数不为1，或 <code>numGroups</code> 不在 <code>1 ~ 384</code>。</td>
       </tr>
       <tr>
         <td>同时传入 <code>xScaleOptional</code> 与 <code>groupListOptional</code> 时两者 <code>numGroups</code> 不一致。</td>

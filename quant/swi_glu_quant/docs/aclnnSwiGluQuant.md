@@ -54,7 +54,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnSwiGluQuantGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnSwiGluQuant”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnSwiGluQuantGetWorkspaceSize(
   const aclTensor *x,
   const aclTensor *smoothScalesOptional,
@@ -68,7 +68,7 @@ aclnnStatus aclnnSwiGluQuantGetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnSwiGluQuant(
   void            *workspace,
   uint64_t         workspaceSize,

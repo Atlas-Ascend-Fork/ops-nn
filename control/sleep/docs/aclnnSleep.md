@@ -52,14 +52,14 @@
 
 > **说明**：`cycles` 参数为 `aclIntArray*` 类型，直接传值，数组包含1个元素即休眠周期数。
 
-```Cpp
+```cpp
 aclnnStatus aclnnSleepGetWorkspaceSize(
   const aclIntArray* cycles,
   uint64_t*          workspaceSize,
   aclOpExecutor**    executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnSleep(
   void*          workspace,
   uint64_t       workspaceSize,

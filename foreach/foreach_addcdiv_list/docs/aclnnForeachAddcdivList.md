@@ -39,7 +39,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnForeachAddcdivListGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnForeachAddcdivList”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachAddcdivListGetWorkspaceSize(
   const aclTensorList *x1,
   const aclTensorList *x2,
@@ -50,7 +50,7 @@ aclnnStatus aclnnForeachAddcdivListGetWorkspaceSize(
   aclOpExecutor      **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachAddcdivList(
   void          *workspace,
   uint64_t       workspaceSize,
@@ -217,14 +217,14 @@ aclnnStatus aclnnForeachAddcdivList(
   <!-- npu="950" id13 -->
   > 说明：
   >
-  > <term>Ascend 950PR&950DT系列产品</term>：x1与out的tensorList长度（包含的Tensor个数）不一致，报错的返回码和错误码分别为：'ACLNN_ERR_INNER_TILING_ERROR 和 561002'。
+  > <term>Ascend 950PR&950DT系列产品</term>：x1与out的tensorList长度（包含的Tensor个数）不一致，报错的返回码和错误码分别为：'ACLNN_ERR_INNER_TILING_ERROR和561002'。
 
   <!-- end id13 -->
 
   <!-- npu="A3,910b" id14 -->
   > 说明：
   >
-  > <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：x1的tensorList长度（包含的Tensor个数）大于out的tensorList长度（包含的Tensor个数），报错的返回码和错误码分别为：'ACLNN_ERR_INNER_TILING_ERROR 和 561002'。
+  > <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：x1的tensorList长度（包含的Tensor个数）大于out的tensorList长度（包含的Tensor个数），报错的返回码和错误码分别为：'ACLNN_ERR_INNER_TILING_ERROR和561002'。
   <!-- end id14 -->
 
 ## aclnnForeachAddcdivList

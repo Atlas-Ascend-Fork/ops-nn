@@ -25,9 +25,9 @@
 
 - 接口功能：实现输入输出维度为**T**（时间或空间维度）、**B**（批次）、**C**（通道）的一维卷积的反向传播。
 
-- 计算公式：假定 Conv_tbc 正向的输入 $input$ 的 shape 是 $(T_{\text{in}},B,C_{\text{in}})$，输出梯度 $gradOutput$
-  的 shape 是 $(T_{\text{out}},B,C_{\text{out}})$，卷积核 $weight$ 的 shape 是 $(K,C_{\text{in}},C_{\text{out}})$，偏置 $bias$
-  的 shape 为 $(C_{\text{out}})$，反向传播过程中对于输入的填充为 $pad$，上述参数的关系是：
+- 计算公式：假定Conv_tbc正向的输入 $input$ 的shape是 $(T_{\text{in}},B,C_{\text{in}})$，输出梯度 $gradOutput$
+  的shape是 $(T_{\text{out}},B,C_{\text{out}})$，卷积核 $weight$ 的shape是 $(K,C_{\text{in}},C_{\text{out}})$，偏置 $bias$
+  的shape为 $(C_{\text{out}})$，反向传播过程中对于输入的填充为 $pad$，上述参数的关系是：
 
   $$
   T_{out} = T_{in} + 2 \cdot pad - K + 1
@@ -51,7 +51,7 @@
       \sum_{b=0}^{B-1} \sum_{t=0}^{T_{out}-1}
       x_{t+k-pad,b,c_{in}} \cdot \frac{\partial L}{\partial y_{t,b,c_{out}}}
       $$
-      其中，$x_{t+k-pad,b,c_{in}}$ 在 $t+k-pad$ 超出输入张量有效范围时按 0 处理。
+      其中，$x_{t+k-pad,b,c_{in}}$ 在 $t+k-pad$ 超出输入张量有效范围时按0 处理。
 
     - 对于 $b$ 的梯度 $\frac{\partial L}{\partial b}$（对应函数原型中的gradBias参数）：
 
@@ -62,7 +62,7 @@
 
       其中，$T$ 表示时间或空间维度，$B$ 表示批次大小（batch size），$C_{\text{in}}$ 和 $C_{\text{out}}$ 分别表示输入和输出通道数，$K$ 表示卷积核大小，$L$
       表示损失函数，$\frac{\partial L}{\partial y}$ 代表输出张量 $y$ 对 $L$ 的梯度（对应函数原型中的self参数）。$t$、$b$、$k$、$c_{\text{in}}$ 和 $c_{\text{out}}$
-      分别是对应维度上的索引；索引超出输出张量有效范围时，梯度按 0 处理。
+      分别是对应维度上的索引；索引超出输出张量有效范围时，梯度按0 处理。
 
 ## 函数原型
 
@@ -424,14 +424,14 @@ aclnnStatus aclnnConvTbcBackward(
       <ul>
         <li>支持空Tensor。</li>
         <li>T<sub>out</sub>、B、C<sub>out</sub> 均需大于等于0。</li>
-        <li>非空时需满足 T<sub>out</sub> = T<sub>in</sub> + 2 × pad - K + 1，且 self 的 B、C<sub>out</sub> 分别与 input 的 B、weight 的 C<sub>out</sub> 一致。</li>
+        <li>非空时需满足T<sub>out</sub> = T<sub>in</sub> + 2 × pad - K + 1，且self的B、C<sub>out</sub> 分别与input的B、weight的C<sub>out</sub> 一致。</li>
       </ul>
      </td>
      <td colspan="2">
         <ul>
           <li>支持空Tensor。</li>
           <li>T<sub>out</sub>、B、C<sub>out</sub> 均需大于等于0。</li>
-          <li>非空时需满足 T<sub>out</sub> = T<sub>in</sub> + 2 × pad - K + 1，且 self 的 B、C<sub>out</sub> 分别与 input 的 B、weight 的 C<sub>out</sub> 一致。</li>
+          <li>非空时需满足T<sub>out</sub> = T<sub>in</sub> + 2 × pad - K + 1，且self的B、C<sub>out</sub> 分别与input的B、weight的C<sub>out</sub> 一致。</li>
         </ul>
      </td>
    </tr>
@@ -441,23 +441,23 @@ aclnnStatus aclnnConvTbcBackward(
       <ul>
         <li>支持空Tensor。</li>
         <li>T<sub>in</sub>、B、C<sub>in</sub> 均需大于等于0。</li>
-        <li>C<sub>in</sub> 必须等于 weight 的第二维。</li>
+        <li>C<sub>in</sub> 必须等于weight的第二维。</li>
       </ul>
       </td>
      <td>
         <ul>
           <li>支持空Tensor。</li>
           <li>T<sub>in</sub>、B、C<sub>in</sub> 均需大于等于0。</li>
-          <li>C<sub>in</sub> 必须等于 weight 的第二维。</li>
-          <li>input 数据类型不支持HIFLOAT8。</li>
+          <li>C<sub>in</sub> 必须等于weight的第二维。</li>
+          <li>input数据类型不支持HIFLOAT8。</li>
         </ul>
      </td>
      <td>
         <ul>
           <li>支持空Tensor。</li>
           <li>T<sub>in</sub>、B、C<sub>in</sub> 均需大于等于0。</li>
-          <li>C<sub>in</sub> 必须等于 weight 的第二维。</li>
-          <li>input 数据类型不支持BFLOAT16、HIFLOAT8。</li>
+          <li>C<sub>in</sub> 必须等于weight的第二维。</li>
+          <li>input数据类型不支持BFLOAT16、HIFLOAT8。</li>
         </ul>
      </td>
    </tr>
@@ -467,24 +467,24 @@ aclnnStatus aclnnConvTbcBackward(
         <ul>
           <li>支持空Tensor。</li>
           <li>K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0。</li>
-          <li>C<sub>in</sub> 必须等于 input 的第三维，C<sub>out</sub> 必须等于 bias 和 self 的最后一维。</li>
-          <li>非空Tensor时，K 的大小应在 [1,255] 的范围内。</li>
+          <li>C<sub>in</sub> 必须等于input的第三维，C<sub>out</sub> 必须等于bias和self的最后一维。</li>
+          <li>非空Tensor时，K的大小应在 [1,255] 的范围内。</li>
         </ul>
      </td>
      <td>
         <ul>
           <li>支持空Tensor。</li>
           <li>K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0。</li>
-          <li>C<sub>in</sub> 必须等于 input 的第三维，C<sub>out</sub> 必须等于 bias 和 self 的最后一维。</li>
-          <li>weight 数据类型不支持HIFLOAT8。</li>
+          <li>C<sub>in</sub> 必须等于input的第三维，C<sub>out</sub> 必须等于bias和self的最后一维。</li>
+          <li>weight数据类型不支持HIFLOAT8。</li>
         </ul>
      </td>
      <td>
         <ul>
           <li>支持空Tensor。</li>
           <li>K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0。</li>
-          <li>C<sub>in</sub> 必须等于 input 的第三维，C<sub>out</sub> 必须等于 bias 和 self 的最后一维。</li>
-          <li>weight 数据类型不支持BFLOAT16、HIFLOAT8。</li>
+          <li>C<sub>in</sub> 必须等于input的第三维，C<sub>out</sub> 必须等于bias和self的最后一维。</li>
+          <li>weight数据类型不支持BFLOAT16、HIFLOAT8。</li>
         </ul>
      </td>
    </tr>

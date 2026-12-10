@@ -30,8 +30,8 @@
 - 计算流程：
 
   1. 接收前向量化输出的梯度`grad_y`和前向输入`x`。
-  2. 根据前向 SwiGLU 的输入分段和量化参数，沿量化路径和 SwiGLU 激活路径反向传播梯度。
-  3. 输出`grad_x`（与`x`同 shape/dtype）和`grad_weight`（与`weight`同 shape，若`weight`未提供则为空 Tensor）。
+  2. 根据前向SwiGLU的输入分段和量化参数，沿量化路径和SwiGLU激活路径反向传播梯度。
+  3. 输出`grad_x`（与`x`同shape/dtype）和`grad_weight`（与`weight`同shape，若`weight`未提供则为空Tensor）。
 
 ## 函数原型
 
@@ -53,17 +53,17 @@ cann_ops_nn.swiglu_group_quant_backward(
 | --- | --- | --- | --- | --- | --- |
 |`grad_y`| Tensor | 必选 | 梯度输入张量，即前向量化输出`y`的梯度。 |`torch.float16`、`torch.bfloat16`、`torch.float32`| ND，与前向输出`y`相同 |
 |`x`| Tensor | 必选 | 前向计算的输入张量。 |`torch.float16`、`torch.bfloat16`、`torch.float32`| ND，与前向输入`x`相同 |
-|`weight`| Tensor | 可选 | 前向计算使用的 topk 权重张量。 |`torch.float32`| ND，与前向`weight`相同 |
-|`y_origin`| Tensor | 可选 | 前向量化前的 SwiGLU 输出张量。 |`torch.float16`、`torch.bfloat16`、`torch.float32`| ND，与前向`y_origin`相同 |
+|`weight`| Tensor | 可选 | 前向计算使用的topk权重张量。 |`torch.float32`| ND，与前向`weight`相同 |
+|`y_origin`| Tensor | 可选 | 前向量化前的SwiGLU输出张量。 |`torch.float16`、`torch.bfloat16`、`torch.float32`| ND，与前向`y_origin`相同 |
 |`group_index`| Tensor | 可选 | 前向动态量化使用的分组索引张量。 |`torch.int64`| ND，与前向`group_index`相同 |
-|`clamp_limit`| float | 可选 | 梯度掩码的截断值，默认`-1.0`表示不截断。设为正值时在激活前对 SwiGLU 输入做截断。必须为`-1.0`或大于`0`，且需与前向`clamp_limit`一致。 | - | - |
+|`clamp_limit`| float | 可选 | 梯度掩码的截断值，默认`-1.0`表示不截断。设为正值时在激活前对SwiGLU输入做截断。必须为`-1.0`或大于`0`，且需与前向`clamp_limit`一致。 | - | - |
 
 ## 返回值说明
 
 | 参数名 | 参数类型 | 描述 | 数据类型 | 维度(shape) |
 | --- | --- | --- | --- | --- |
 |`grad_x`| Tensor | 输入`x`的梯度，类型与`x`相同。 | 与`x`相同 | ND，与`x`相同 |
-|`grad_weight`| Tensor | 权重`weight`的梯度。若`weight`未提供则返回 shape 为`[0]`的空 Tensor。 |`torch.float32`| ND，与`weight`相同，或`[0]`|
+|`grad_weight`| Tensor | 权重`weight`的梯度。若`weight`未提供则返回shape为`[0]`的空Tensor。 |`torch.float32`| ND，与`weight`相同，或`[0]`|
 
 ## 约束说明
 

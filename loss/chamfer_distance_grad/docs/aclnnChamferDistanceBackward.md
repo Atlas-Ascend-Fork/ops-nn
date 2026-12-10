@@ -68,7 +68,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnChamferDistanceBackwardGetWorkspaceSize”接口获取入参并根据流程计算所需workspace大小，再调用“aclnnChamferDistanceBackward”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnChamferDistanceBackwardGetWorkspaceSize(
     const aclTensor* xyz1,
     const aclTensor* xyz2,
@@ -82,7 +82,7 @@ aclnnStatus aclnnChamferDistanceBackwardGetWorkspaceSize(
     aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnChamferDistanceBackward(
     void*            workspace,
     uint64_t         workspaceSize,

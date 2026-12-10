@@ -23,21 +23,21 @@
 
 ## 功能说明
 
-对输入最后一维按长度 K 划分，每段与对应的旋转矩阵相乘，再对乘积进行量化，返回量化结果和缩放因子。
+对输入最后一维按长度K划分，每段与对应的旋转矩阵相乘，再对乘积进行量化，返回量化结果和缩放因子。
 
-令 B=N/K，输入第 m 行的第 b 段为 $X_{m,b}\in\mathbb{R}^{K}$，则旋转结果为：
+令B=N/K，输入第m行的第b段为 $X_{m,b}\in\mathbb{R}^{K}$，则旋转结果为：
 
 $$
 Z_{m,b}=X_{m,b}R_b.
 $$
 
-rotation 为 (K,K) 时所有段共享同一旋转矩阵；为 (B,K,K) 时第 b 段使用 rotation[b]。分组模式沿 M 轴连续划分 X，第 e 组为 $X_e$，计算规则为：
+rotation为 (K,K) 时所有段共享同一旋转矩阵；为 (B,K,K) 时第b段使用rotation[b]。分组模式沿M轴连续划分X，第e组为 $X_e$，计算规则为：
 
 $$
 Z_{e,m,b}=X_{e,m,b}R_{e,b}.
 $$
 
-rotation 为 (E,K,K) 时组内所有段共享 rotation[e]；为 (E,B,K,K) 时使用 rotation[e,b]。各组的旋转结果按原 M 轴位置组成输出。
+rotation为 (E,K,K) 时组内所有段共享rotation[e]；为 (E,B,K,K) 时使用rotation[e,b]。各组的旋转结果按原M轴位置组成输出。
 
 完整数学语义分别见 [aclnnRotateQuant](aclnnRotateQuant.md) 和 [aclnnRotateQuantV2](aclnnRotateQuantV2.md)。
 

@@ -38,7 +38,7 @@ $$
 
 - 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnReluGetWorkspaceSize”或者“aclnnInplaceReluGetWorkspaceSize”接口获取入参并根据计算流程计算所需workspace大小，再调用“aclnnRelu”或者“aclnnInplaceRelu”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnReluGetWorkspaceSize(
   const aclTensor* self,
   const aclTensor* out,
@@ -46,7 +46,7 @@ aclnnStatus aclnnReluGetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnRelu(
   void*             workspace,
   uint64_t          workspaceSize,
@@ -54,14 +54,14 @@ aclnnStatus aclnnRelu(
   const aclrtStream stream)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceReluGetWorkspaceSize(
   aclTensor*        selfRef,
   uint64_t         *workspaceSize,
   aclOpExecutor   **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceRelu(
   void             *workspace,
   uint64_t          workspaceSize,

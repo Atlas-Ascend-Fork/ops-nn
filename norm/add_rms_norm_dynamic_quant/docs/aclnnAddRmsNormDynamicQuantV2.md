@@ -83,7 +83,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用`aclnnAddRmsNormDynamicQuantV2GetWorkspaceSize`接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用`aclnnAddRmsNormDynamicQuantV2`接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnAddRmsNormDynamicQuantV2GetWorkspaceSize(
   const aclTensor    *x1,
   const aclTensor    *x2,
@@ -102,7 +102,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2GetWorkspaceSize(
   aclOpExecutor     **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnAddRmsNormDynamicQuantV2(
   void          *workspace,
   uint64_t       workspaceSize,

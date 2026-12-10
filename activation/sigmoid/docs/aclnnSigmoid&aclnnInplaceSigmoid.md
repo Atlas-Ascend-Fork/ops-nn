@@ -38,7 +38,7 @@ $$
   - aclnnInplaceSigmoid：无需新建输出Tensor对象，直接在输入Tensor的内存中存储计算结果。
 - 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnSigmoidGetWorkspaceSize”或者“aclnnInplaceSigmoidGetWorkspaceSize”接口获取入参并根据计算流程计算所需workspace大小，再调用“aclnnSigmoid”或者“aclnnInplaceSigmoid”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnSigmoidGetWorkspaceSize(
   const aclTensor  *self,
   aclTensor        *out,
@@ -46,7 +46,7 @@ aclnnStatus aclnnSigmoidGetWorkspaceSize(
   aclOpExecutor   **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnSigmoid(
   void*             workspace,
   uint64_t          workspaceSize,
@@ -54,14 +54,14 @@ aclnnStatus aclnnSigmoid(
   const aclrtStream stream)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceSigmoidGetWorkspaceSize(
   aclTensor*      selfRef,
   uint64_t*       workspaceSize,
   aclOpExecutor** executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceSigmoid(
   void*             workspace,
   uint64_t          workspaceSize,

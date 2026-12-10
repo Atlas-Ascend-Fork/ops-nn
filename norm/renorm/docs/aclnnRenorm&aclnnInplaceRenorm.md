@@ -79,7 +79,7 @@
 
 - 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnRenormGetWorkspaceSize”或者“aclnnInplaceRenormGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnRenorm”或者“aclnnInplaceRenorm”接口执行计算。
 
-  ```Cpp
+  ```cpp
   aclnnStatus aclnnRenormGetWorkspaceSize(
     const aclTensor* self,
     const aclScalar* p,
@@ -90,7 +90,7 @@
     aclOpExecutor**  executor)
   ```
 
-  ```Cpp
+  ```cpp
   aclnnStatus aclnnRenorm(
     void*          workspace,
     uint64_t       workspaceSize,
@@ -98,7 +98,7 @@
     aclrtStream    stream)
   ```
 
-  ```Cpp
+  ```cpp
   aclnnStatus aclnnInplaceRenormGetWorkspaceSize(
     aclTensor*       selfRef,
     const aclScalar* p,
@@ -108,7 +108,7 @@
     aclOpExecutor**  executor)
   ```
 
-  ```Cpp
+  ```cpp
   aclnnStatus aclnnInplaceRenorm(
     void*          workspace,
     uint64_t       workspaceSize,

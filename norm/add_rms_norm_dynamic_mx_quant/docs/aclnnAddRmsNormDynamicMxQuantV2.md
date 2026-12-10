@@ -184,7 +184,7 @@ aclnnStatus aclnnAddRmsNormDynamicMxQuantV2(
     <tr>
       <td>beta（const aclTensor*）</td>
       <td>输入</td>
-      <td>表示标准化过程中的偏置项，对应公式中的 beta。传入空指针时不加偏置。</td>
+      <td>表示标准化过程中的偏置项，对应公式中的beta。传入空指针时不加偏置。</td>
       <td><ul><li>支持空Tensor。</li><li>可选参数，支持传入空指针。</li><li>如果提供，shape和数据类型需要与gamma保持一致。</li></ul></td>
       <td>FLOAT16、BFLOAT16、FLOAT32</td>
       <td>ND</td>

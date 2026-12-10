@@ -166,22 +166,22 @@ aclnnStatus：返回状态码，参见[aclnn返回码](../../../docs/zh/context/
 - sparseBlockIdx为[H,T,K]，sparseBlockCount为[H,T]。`isInputIdxSorted=true`时每行有效前缀须非降序；false允许无序，两者均允许重复。块编号相对于请求的KV起点；负编号及超过该请求有效KV逻辑域的编号忽略。`residual=0`保留合法显式块。`residual=1`按`query`选择块：显式块仅保留完整位于可见范围内的块（`d < floor(max(V,0)/Y)`），并在`V>0`且`V%Y!=0`时加入不完整尾块`floor(V/Y)`，然后合并去重；尾块同时参与`unionSparseIdx`、`unionSparseCount`和`exactMask`。`maskType=1`时`V=KV-Q+query局部位置+1`，`maskType=0`时V为该请求实际有效KV长度。完整尾块不自动补入，已选择的尾块不会重复计数。
 - cuSqlenQOptional非空时为[B+1]，从0开始、非降序、末项为T；请求存储起点为cuQ[b]，Q容量为相邻差分。seqUsedQOptional非空时为[B]，其值须在对应Q容量内。
 
-  Q、KV 独立选择长度来源：`seqUsed`优先，其次为`cu`相邻差分；对应`cu`、`seqUsed`任意一个非空时，`max`的任意`int64`值均被忽略。两者均为空时才使用`max`作为每个请求的定长有效长度，要求`max≥0`。
+  Q、KV独立选择长度来源：`seqUsed`优先，其次为`cu`相邻差分；对应`cu`、`seqUsed`任意一个非空时，`max`的任意`int64`值均被忽略。两者均为空时才使用`max`作为每个请求的定长有效长度，要求`max≥0`。
 
   | cuX | seqUsedX | 有效长度 | maxX |
   | --- | --- | --- | --- |
-  | 传入 | 传入 | `seqUsedX[b]`，不得超过 cuX 差分容量 | 完全忽略 |
+  | 传入 | 传入 | `seqUsedX[b]`，不得超过cuX差分容量 | 完全忽略 |
   | 传入 | nullptr | `cuX[b+1]−cuX[b]` | 完全忽略 |
   | nullptr | 传入 | `seqUsedX[b]` | 完全忽略 |
   | nullptr | nullptr | `Q=min(maxQ,剩余Q行)`，KV=maxKV | 定长槽宽/长度，必须非负 |
 
-  Q 有 cu 时通过前缀定位。Q 只有 seqUsed 时，B 由其长度确定，要求 `T%B=0`，`slot=T/B`，请求 b 从 `b×slot` 开始，`seqUsedQ[b]≤slot`。Q 两个长度 Tensor 都为空时，`slot=maxQ`，`B=ceil(T/slot)`，请求 b 从 `b×slot` 开始，有效Q=`min(slot,T-b×slot)`，允许最后一槽不足 slot。
+  Q有cu时通过前缀定位。Q只有seqUsed时，B由其长度确定，要求 `T%B=0`，`slot=T/B`，请求b从 `b×slot` 开始，`seqUsedQ[b]≤slot`。Q两个长度Tensor都为空时，`slot=maxQ`，`B=ceil(T/slot)`，请求b从 `b×slot` 开始，有效Q=`min(slot,T-b×slot)`，允许最后一槽不足slot。
 
-  KV 只有 seqUsed 时不受 Q slot 限制。所有已传长度 Tensor 必须具有相同 B；cu 形状为 [B+1]，seqUsed 为 [B]。
+  KV只有seqUsed时不受Q slot限制。所有已传长度Tensor必须具有相同B；cu形状为 [B+1]，seqUsed为 [B]。
 
-  四个 Tensor 均为空时，正 maxQ 通过 `ceil(T/maxQ)` 确定 B，最后不足一槽也计为一个 batch；`maxQ=0` 时必须 `T=0`，并按空 batch 处理。有 KV 长度 Tensor 时可确定非空 B，允许 `maxQ=0`、`T=0`。`B=0` 时 `T=0`、实际组数为0；显式提供额外输出组时全部填充为空。定长 KV 要求 `ceil(maxKV/Y)≤INT32_MAX`；不要求 `KV≥Q`。默认 `max=-1` 仅在被忽略时合法。
+  四个Tensor均为空时，正maxQ通过 `ceil(T/maxQ)` 确定B，最后不足一槽也计为一个batch；`maxQ=0` 时必须 `T=0`，并按空batch处理。有KV长度Tensor时可确定非空B，允许 `maxQ=0`、`T=0`。`B=0` 时 `T=0`、实际组数为0；显式提供额外输出组时全部填充为空。定长KV要求 `ceil(maxKV/Y)≤INT32_MAX`；不要求 `KV≥Q`。默认 `max=-1` 仅在被忽略时合法。
 
-- ACLNN 的 G、L 和 U 按上述规则确定，支持 `G=0` 空输出；空输出也校验属性与 shape。
+- ACLNN的G、L和U按上述规则确定，支持 `G=0` 空输出；空输出也校验属性与shape。
 - 容量由公式自动确定，不能静默截断。`residual=0`时，两种mask类型下并集和count相同；尾部越界token及padding mask均为0。位掩码采用INT32位模式。
 - aclnnUnionSparseGen默认确定性实现。
 

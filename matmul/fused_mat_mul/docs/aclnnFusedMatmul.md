@@ -343,8 +343,8 @@ aclnnStatus aclnnFusedMatmul(
 
 ## 约束说明
 
-- 所有支持 bias 的融合模式均要求 bias 的 shape 为 (N,) 或 (1, N)，其中 N 为 x2 逻辑 shape 的最后一维。bias 的数据类型必须与矩阵输入一致或为 FLOAT32；传入 bias 时，矩阵乘的 K 轴必须大于 0。
-- GELU（gelu_erf、gelu_tanh）和 Sigmoid（sigmoid）的计算顺序为先计算矩阵乘并加 bias，再逐元素执行激活；未传入 bias 时不加偏置。
+- 所有支持bias的融合模式均要求bias的shape为 (N,) 或 (1, N)，其中N为x2 逻辑shape的最后一维。bias的数据类型必须与矩阵输入一致或为FLOAT32；传入bias时，矩阵乘的K轴必须大于0。
+- GELU（gelu_erf、gelu_tanh）和Sigmoid（sigmoid）的计算顺序为先计算矩阵乘并加bias，再逐元素执行激活；未传入bias时不加偏置。
 - 当fusedOpType取值为"sigmoid"时，仅支持Ascend 950PR&950DT系列产品，x1、x2和y必须为二维，数据类型必须同为FLOAT16或同为BFLOAT16；x1的shape为(M, K)，x2的shape为(K, N)，y的shape为(M, N)，M、N和K均必须大于0，x3必须传入空指针。
 <!-- npu="A3,910b" id12 -->
 - <term>Atlas A2系列产品</term>和<term>Atlas A3系列产品</term>仅支持fusedOpType为"relu"。输入输出为ND，x1/x2/y的数据类型为FLOAT16、BFLOAT16或FLOAT32。FLOAT32支持cubeMathType=KEEP_DTYPE（真FP32）以及cubeMathType=3（HF32）。计算公式为y = relu(x1 @ x2 + bias)。二维走MatMulV3，三维到六维且batch维一致时走BatchMatMulV3。不支持<term>Ascend 950PR&950DT系列产品</term>上relu共享x2的batch合轴场景。

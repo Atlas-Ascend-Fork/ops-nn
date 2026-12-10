@@ -36,7 +36,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnBatchNormGetWorkspaceSize”接口获取入参并根据流程计算所需workspace大小，再调用“aclnnBatchNorm”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnBatchNormGetWorkspaceSize(
   const aclTensor *input,
   const aclTensor *weight,
@@ -53,7 +53,7 @@ aclnnStatus aclnnBatchNormGetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnBatchNorm(
   void          *workspace,
   uint64_t       workspaceSize,

@@ -31,7 +31,7 @@
 
   对给定的输入张量 `x`，其维度为 `[a, b, c, d, e, f, g, ...]`，`clipped_swiglu` 进行以下计算：
 
-  1. 将 `x` 基于输入参数 `dim` 进行合轴，合轴后维度为 `[pre, cut, after]`。其中 `cut` 轴为合轴之后需要切分为两个张量的轴，切分方式分为前后切分或者奇偶切分；`pre`、`after` 可以等于 1。例如当 `dim` 为 3 时，合轴后 `x` 的维度为 `[a*b*c, d, e*f*g*...]`。由于 `after` 轴元素连续存放且计算为逐元素的，将 `cut` 轴与 `after` 轴合并，得到 `x` 的维度为 `[pre, cut]`。
+  1. 将 `x` 基于输入参数 `dim` 进行合轴，合轴后维度为 `[pre, cut, after]`。其中 `cut` 轴为合轴之后需要切分为两个张量的轴，切分方式分为前后切分或者奇偶切分；`pre`、`after` 可以等于1。例如当 `dim` 为3 时，合轴后 `x` 的维度为 `[a*b*c, d, e*f*g*...]`。由于 `after` 轴元素连续存放且计算为逐元素的，将 `cut` 轴与 `after` 轴合并，得到 `x` 的维度为 `[pre, cut]`。
 
   2. 根据输入参数 `group_index`，对 `x` 的 `pre` 轴进行过滤处理：
 
@@ -65,7 +65,7 @@
 
   1. 根据 `alpha`、`limit`、`bias`、`clamp_mode` 进行变体SwiGLU计算（`alpha`、`bias` 仅在 `clamp_mode=0` 时生效，`clamp_mode=1` 时二者不参与计算）：
 
-     当 `clamp_mode=0`（clamp 操作在 silu 之前）：
+     当 `clamp_mode=0`（clamp操作在silu之前）：
 
      $$
      A = A.clamp(min=\text{None}, max=limit)
@@ -83,7 +83,7 @@
      y = y\_glu \cdot (B + bias)
      $$
 
-     当 `clamp_mode=1`（clamp 操作在 silu 之后，需底层支持 V2 接口）：
+     当 `clamp_mode=1`（clamp操作在silu之后，需底层支持V2 接口）：
 
      $$
      y\_glu = A \cdot sigmoid(A)
@@ -124,24 +124,24 @@ cann_ops_nn.clipped_swiglu(
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- | --- |
 | `x` | Tensor | 必选 | 公式中的输入 `x`，在 `dim` 对应维度上必须为偶数。 | `torch.float16`、`torch.bfloat16`、`torch.float32` | 1-8 维 |
-| `group_index` | Tensor | 可选 | 公式中的 `group_index`。第 `i` 个元素代表第 `i` 组需要处理 `x` 的 batch 数量。传入 `None` 表示不分组。 | `torch.int64` | 1 维，每个元素必须为大于等于 0 的整数，所有元素之和必须大于 0，且必须小于等于 `x` 的 shape 中 `dim` 轴之前所有维度的乘积（即总行数）；当 `dim=0` 时，`dim` 轴之前无维度，该乘积视为 1，所有元素之和必须大于 0 且小于等于 1。支持的 group 分组数量由 UB 空间大小决定。 |
+| `group_index` | Tensor | 可选 | 公式中的 `group_index`。第 `i` 个元素代表第 `i` 组需要处理 `x` 的batch数量。传入 `None` 表示不分组。 | `torch.int64` | 1 维，每个元素必须为大于等于0 的整数，所有元素之和必须大于0，且必须小于等于 `x` 的shape中 `dim` 轴之前所有维度的乘积（即总行数）；当 `dim=0` 时，`dim` 轴之前无维度，该乘积视为1，所有元素之和必须大于0 且小于等于1。支持的group分组数量由UB空间大小决定。 |
 | `dim` | int | 可选 | 对 `x` 进行合轴以及切分的维度序号，取值范围 `[-x.dim(), x.dim()-1]`。默认值 `-1`。 | - | - |
 | `alpha` | float | 可选 | 变体SwiGLU的缩放参数，建议值 `1.702`。默认值 `1.702`。仅 `clamp_mode=0` 时生效。 | - | - |
-| `limit` | float | 可选 | 变体SwiGLU的门限值，必须大于 0，建议值 `7.0`。默认值 `7.0`。 | - | - |
+| `limit` | float | 可选 | 变体SwiGLU的门限值，必须大于0，建议值 `7.0`。默认值 `7.0`。 | - | - |
 | `bias` | float | 可选 | 变体SwiGLU的偏差参数，建议值 `1.0`。默认值 `1.0`。仅 `clamp_mode=0` 时生效。 | - | - |
 | `interleaved` | bool | 可选 | 切分 `x` 的方式。`True` 表示奇偶切分，`False` 表示前后切分。默认值 `True`。 | - | - |
-| `clamp_mode` | int | 可选 | clamp 操作与 silu 操作的先后顺序。`0` 表示 clamp 在 silu 之前，`1` 表示 clamp 在 silu 之后。默认值 `0`。 | - | - |
+| `clamp_mode` | int | 可选 | clamp操作与silu操作的先后顺序。`0` 表示clamp在silu之前，`1` 表示clamp在silu之后。默认值 `0`。 | - | - |
 
 ## 返回值说明
 
 | 参数名 | 参数类型 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- |
-| `y` | Tensor | ClippedSwiGLU 激活结果。 | 与 `x` 相同 | 未传 `group_index` 时与 `x` 相同，但 `dim` 对应维度上为 `x.shape[dim] // 2`；传入 `group_index` 时输出 shape 不变，仅前 `sum(group_index)` 行参与计算，未覆盖行由 kernel 补零 |
+| `y` | Tensor | ClippedSwiGLU激活结果。 | 与 `x` 相同 | 未传 `group_index` 时与 `x` 相同，但 `dim` 对应维度上为 `x.shape[dim] // 2`；传入 `group_index` 时输出shape不变，仅前 `sum(group_index)` 行参与计算，未覆盖行由kernel补零 |
 
 ## 约束说明
 
-- 该接口支持单算子模式和 TorchAir 图模式调用。
-- `x`、`group_index` 均需为 NPU Tensor；可选 Tensor 可以传 `None`。
+- 该接口支持单算子模式和TorchAir图模式调用。
+- `x`、`group_index` 均需为NPU Tensor；可选Tensor可以传 `None`。
 - `clamp_mode` 仅支持取值 `0` 或 `1`；当目标芯片未注册 `aclnnClippedSwigluV2` 内核时，会调用 `aclnnClippedSwiglu`，传入 `clamp_mode=1` 会被忽略并按 `clamp_mode=0` 执行。
 - 该接口返回新张量，不修改`x`或`group_index`，也不与输入共用存储空间。
 

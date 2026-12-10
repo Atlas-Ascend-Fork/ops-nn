@@ -57,7 +57,7 @@
   \end{cases}
   $$
 
-  其中 v_eff 为算子内部中间量（不写回任何输出；vRef 写回常规的 v_t 更新值），仅参与 var 更新公式的分母计算。
+  其中v_eff为算子内部中间量（不写回任何输出；vRef写回常规的v_t更新值），仅参与var更新公式的分母计算。
 
   $$
   \hat{m}_{t}=\frac{m_{t}}{1-\beta_{1}^{t}} \\
@@ -77,7 +77,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnApplyAdamWGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnApplyAdamW”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnApplyAdamWGetWorkspaceSize(
     aclTensor*       varRef,
     aclTensor*       mRef,
@@ -97,7 +97,7 @@ aclnnStatus aclnnApplyAdamWGetWorkspaceSize(
     aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnApplyAdamW(
     void            *workspace,
     uint64_t         workspaceSize,

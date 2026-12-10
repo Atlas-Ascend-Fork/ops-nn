@@ -23,18 +23,18 @@
 
 ## 功能说明
 
-- 接口功能：将 tensor self 进行 flatten 后，每个元素复制 repeats 的相应次数。
+- 接口功能：将tensor self进行flatten后，每个元素复制repeats的相应次数。
 
 - 示例：
-  假设 input tensor 是([[a, b], [c, d], [e, f]])，repeats 为 2。
-  那么最后生成的 tensor 为 tensor([a, a, b, b, c, c, d, d, e, e, f, f])。
-  将 tensor 进行 flatten 后，input 转变为([a, b, c, d, e, f])。该 tensor 中的每个元素复制 repeats 次，也就是每个元素复制 2 次。
+  假设input tensor是([[a, b], [c, d], [e, f]])，repeats为2。
+  那么最后生成的tensor为tensor([a, a, b, b, c, c, d, d, e, e, f, f])。
+  将tensor进行flatten后，input转变为([a, b, c, d, e, f])。该tensor中的每个元素复制repeats次，也就是每个元素复制2 次。
 
 ## 函数原型
 
-每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用 `aclnnRepeatInterleaveIntGetWorkspaceSize` 接口获取计算所需 workspace 大小以及包含了算子计算流程的执行器，再调用 `aclnnRepeatInterleaveInt` 接口执行计算。
+每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用 `aclnnRepeatInterleaveIntGetWorkspaceSize` 接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用 `aclnnRepeatInterleaveInt` 接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnRepeatInterleaveIntGetWorkspaceSize(
   const aclTensor* self,
   int64_t          repeats,
@@ -44,7 +44,7 @@ aclnnStatus aclnnRepeatInterleaveIntGetWorkspaceSize(
   aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnRepeatInterleaveInt(
   void*          workspace,
   uint64_t       workspaceSize,
@@ -75,14 +75,14 @@ aclnnStatus aclnnRepeatInterleaveInt(
         <th>数据类型</th>
         <th>数据格式</th>
         <th>维度(shape)</th>
-        <th>非连续 Tensor</th>
+        <th>非连续Tensor</th>
       </tr></thead>
     <tbody>
       <tr>
         <td>self（aclTensor*）</td>
         <td>输入</td>
-        <td>功能说明中待被数据复制的输入 tensor。</td>
-        <td>支持空 Tensor。</td>
+        <td>功能说明中待被数据复制的输入tensor。</td>
+        <td>支持空Tensor。</td>
         <td>UINT8、UINT16、UINT32、UINT64、INT8、INT16、INT32、INT64、BOOL、FLOAT16、BFLOAT16、FLOAT</td>
         <td>ND</td>
         <td>0-8</td>
@@ -92,7 +92,7 @@ aclnnStatus aclnnRepeatInterleaveInt(
         <td>repeats（int64_t）</td>
         <td>输入</td>
         <td>复制的次数。</td>
-        <td>repeats 的值必须为非负数。</td>
+        <td>repeats的值必须为非负数。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -101,8 +101,8 @@ aclnnStatus aclnnRepeatInterleaveInt(
       <tr>
         <td>outputSize（int64_t）</td>
         <td>输入</td>
-        <td>进行复制后的 tensor 最终大小。</td>
-        <td>outputSize 必须等于 self 的元素个数 * repeats 的值。</td>
+        <td>进行复制后的tensor最终大小。</td>
+        <td>outputSize必须等于self的元素个数 * repeats的值。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -111,7 +111,7 @@ aclnnStatus aclnnRepeatInterleaveInt(
       <tr>
         <td>out（aclTensor*）</td>
         <td>输出</td>
-        <td>功能说明中数据复制完成的输出 tensor。</td>
+        <td>功能说明中数据复制完成的输出tensor。</td>
         <td>支持空Tensor。<br>数据类型需要与self一致。<br>shape为一维，元素个数与outputSize相同。</td>
         <td>UINT8、UINT16、UINT32、UINT64、INT8、INT16、INT32、INT64、BOOL、FLOAT16、BFLOAT16、FLOAT</td>
         <td>ND</td>
@@ -121,7 +121,7 @@ aclnnStatus aclnnRepeatInterleaveInt(
       <tr>
         <td>workspaceSize（uint64_t*）</td>
         <td>输出</td>
-        <td>返回需要在 Device 侧申请的 workspace 大小。</td>
+        <td>返回需要在Device侧申请的workspace大小。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -131,7 +131,7 @@ aclnnStatus aclnnRepeatInterleaveInt(
       <tr>
         <td>executor（aclOpExecutor**）</td>
         <td>输出</td>
-        <td>返回 op 执行器，包含了算子计算流程。</td>
+        <td>返回op执行器，包含了算子计算流程。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -161,21 +161,21 @@ aclnnStatus aclnnRepeatInterleaveInt(
       <tr>
         <td>ACLNN_ERR_PARAM_NULLPTR</td>
         <td>161001</td>
-        <td>self 或 out 存在空指针。</td>
+        <td>self或out存在空指针。</td>
       </tr>
       <tr>
         <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
         <td rowspan="4">161002</td>
-        <td>self 的数据类型不在支持范围内。</td>
+        <td>self的数据类型不在支持范围内。</td>
       </tr>
       <tr>
-        <td>self、out 的数据类型不一致。</td>
+        <td>self、out的数据类型不一致。</td>
       </tr>
       <tr>
-        <td>repeats 为负数，或 repeats 为 0 时 outputSize 或输出形状不符合要求。</td>
+        <td>repeats为负数，或repeats为0 时outputSize或输出形状不符合要求。</td>
       </tr>
       <tr>
-        <td>self 的维度数超过8。</td>
+        <td>self的维度数超过8。</td>
       </tr>
     </tbody></table>
 
@@ -198,22 +198,22 @@ aclnnStatus aclnnRepeatInterleaveInt(
       <tr>
         <td>workspace</td>
         <td>输入</td>
-        <td>在 Device 侧申请的 workspace 内存地址。</td>
+        <td>在Device侧申请的workspace内存地址。</td>
       </tr>
       <tr>
         <td>workspaceSize</td>
         <td>输入</td>
-        <td>在 Device 侧申请的 workspace 大小，由第一段接口 aclnnRepeatInterleaveIntGetWorkspaceSize 获取。</td>
+        <td>在Device侧申请的workspace大小，由第一段接口aclnnRepeatInterleaveIntGetWorkspaceSize获取。</td>
       </tr>
       <tr>
         <td>executor</td>
         <td>输入</td>
-        <td>op 执行器，包含了算子计算流程。</td>
+        <td>op执行器，包含了算子计算流程。</td>
       </tr>
       <tr>
         <td>stream</td>
         <td>输入</td>
-        <td>指定执行任务的 Stream。</td>
+        <td>指定执行任务的Stream。</td>
       </tr>
     </tbody></table>
 
@@ -224,8 +224,8 @@ aclnnStatus aclnnRepeatInterleaveInt(
 ## 约束说明
 
 - 确定性计算：
-  - aclnnRepeatInterleaveInt 默认确定性实现。
-- 其他限制：outputSize 的值必须等于 repeats 的值 * 元素个数。
+  - aclnnRepeatInterleaveInt默认确定性实现。
+- 其他限制：outputSize的值必须等于repeats的值 * 元素个数。
 
 ## 调用示例
 

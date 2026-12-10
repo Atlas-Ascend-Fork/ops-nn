@@ -48,7 +48,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnGroupNormBackwardGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnGroupNormBackward”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnGroupNormBackwardGetWorkspaceSize(
   const aclTensor*     gradOut,
   const aclTensor*     input,
@@ -67,7 +67,7 @@ aclnnStatus aclnnGroupNormBackwardGetWorkspaceSize(
   aclOpExecutor**      executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnGroupNormBackward(
   void                *workspace,
   uint64_t             workspaceSize,

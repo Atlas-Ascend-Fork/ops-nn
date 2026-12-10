@@ -61,7 +61,7 @@
   grad\_weight = \Sigma(grad\_output \cdot y\_origin) \text{ along hidden dim}
   $$
 
-  其中`I`为开区间指示函数（边界值时 mask=0），`m_r`为group_index mask，`w_t`为weight的broadcast。
+  其中`I`为开区间指示函数（边界值时mask=0），`m_r`为group_index mask，`w_t`为weight的broadcast。
 
 ## 函数原型
 
@@ -82,7 +82,7 @@ torch.ops.cann_ops_nn.swiglu_group_backward(
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- | --- |
 | `grad_output`| Tensor | 必选 | 上游梯度。 | `torch.float16`、`torch.bfloat16`、`torch.float32`| 1-8维 |
-| `x`| Tensor | 必选 | 前向输入，包含 gate 和 up 分支。 | `torch.float16`、`torch.bfloat16`、`torch.float32`| 1-8维，最后一维为 `2 * grad_output.shape[-1]`|
+| `x`| Tensor | 必选 | 前向输入，包含gate和up分支。 | `torch.float16`、`torch.bfloat16`、`torch.float32`| 1-8维，最后一维为 `2 * grad_output.shape[-1]`|
 | `weight`| Tensor | 可选 | MoE top-k路由权重，缺省视作全1。 | `torch.float32`| 元素个数等于`grad_output`除最后一维外的元素个数 |
 | `y_origin`| Tensor | 可选 | 未乘weight的前向激活值`SiLU(g̃)·ũ`。自动反向会在weight需要梯度时用`weight=None`的前向结果生成。 | 与`grad_output`相同 | 最后一维与`grad_output`相同，非尾轴元素个数等于`grad_output`非尾轴元素个数 |
 | `group_index`| Tensor | 可选 | 各分组token数量索引，缺省视作全部行有效。 | `torch.int64`| 1维 |

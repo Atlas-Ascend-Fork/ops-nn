@@ -39,7 +39,7 @@
   - aclnnInplaceSelu：无需新建输出张量对象，直接在输入张量的内存中存储计算结果。
 - 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnSeluGetWorkspaceSize”或者“aclnnInplaceSeluGetWorkspaceSize”接口获取入参并根据流程计算所需workspace大小，再调用“aclnnSelu”或者“aclnnInplaceSelu”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnSeluGetWorkspaceSize(
   const aclTensor    *self,
   aclTensor          *out,
@@ -47,7 +47,7 @@ aclnnStatus aclnnSeluGetWorkspaceSize(
   aclOpExecutor     **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnSelu(
   void              *workspace,
   uint64_t           workspaceSize,
@@ -55,14 +55,14 @@ aclnnStatus aclnnSelu(
   aclrtStream        stream)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceSeluGetWorkspaceSize(
   aclTensor         *selfRef,
   uint64_t          *workspaceSize,
   aclOpExecutor    **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceSelu(
   void             *workspace,
   uint64_t          workspaceSize,

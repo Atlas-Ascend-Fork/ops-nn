@@ -23,11 +23,11 @@
 
 ## 功能说明
 
-- 接口功能：`quant_max` 按 `group_list` 给出的分组（`group_list=None` 时整个 tensor 视为单组，即 Per-Tensor）对输入 `x` 求每组 `|x|` 的最大值 `amax`，并输出量化结果 `y`。传入 `scale` 时为静态量化；不传（`None`）时为动态量化，此时额外输出量化系数 `y_scale`。`amax` 恒为必选输出。底层封装 aclnnQuantMaxV2，详细参数契约参见 [aclnnQuantMaxV2](aclnnQuantMaxV2.md)。
+- 接口功能：`quant_max` 按 `group_list` 给出的分组（`group_list=None` 时整个tensor视为单组，即Per-Tensor）对输入 `x` 求每组 `|x|` 的最大值 `amax`，并输出量化结果 `y`。传入 `scale` 时为静态量化；不传（`None`）时为动态量化，此时额外输出量化系数 `y_scale`。`amax` 恒为必选输出。底层封装aclnnQuantMaxV2，详细参数契约参见 [aclnnQuantMaxV2](aclnnQuantMaxV2.md)。
 
 - 计算公式：
 
-  `group_list` 沿 dim-0 将 `x` 切分为 `numGroups`（记 `G`）组，`group_list[g]` 为前 `g+1` 组在 dim-0 上的累计结束位置（cumsum 语义）。对每组：
+  `group_list` 沿dim-0 将 `x` 切分为 `numGroups`（记 `G`）组，`group_list[g]` 为前 `g+1` 组在dim-0 上的累计结束位置（cumsum语义）。对每组：
 
   $$
   a_g = \max\left(|x_g|\right)
@@ -117,13 +117,13 @@ torch.ops.cann_ops_nn.quant_max(
         <td>可选</td>
         <td>量化系数 <code>s</code> 的倒数，对应公式中的 <code>scale</code>。<code>None</code> 表示动态量化（系数按本组 <code>amax</code> 现算）；传入表示静态量化。</td>
         <td>float32</td>
-        <td><code>[numGroups]</code>（Per-Tensor 为 <code>[1]</code>）</td>
+        <td><code>[numGroups]</code>（Per-Tensor为 <code>[1]</code>）</td>
     </tr>
     <tr>
         <td>group_list</td>
         <td>Tensor</td>
         <td>可选</td>
-        <td>输入 <code>x</code> 在 dim-0 上各分组的累计结束位置（cumsum 语义），对应公式中的 <code>group_list</code>。<code>None</code> 表示 Per-Tensor。</td>
+        <td>输入 <code>x</code> 在dim-0 上各分组的累计结束位置（cumsum语义），对应公式中的 <code>group_list</code>。<code>None</code> 表示Per-Tensor。</td>
         <td>int64</td>
         <td><code>[numGroups]</code>，<code>numGroups ∈ [1, 384]</code></td>
     </tr>
@@ -179,7 +179,7 @@ torch.ops.cann_ops_nn.quant_max(
         <td>y</td>
         <td>Tensor</td>
         <td>必选</td>
-        <td>量化结果，对应公式中的 <code>y</code>，shape 与 <code>x</code> 一致。<code>dst_type=34</code> 时为承载 HIFLOAT8 位模式的 <code>torch.uint8</code>（PyTorch 无原生 HIFLOAT8 类型）。</td>
+        <td>量化结果，对应公式中的 <code>y</code>，shape与 <code>x</code> 一致。<code>dst_type=34</code> 时为承载HIFLOAT8 位模式的 <code>torch.uint8</code>（PyTorch无原生HIFLOAT8 类型）。</td>
         <td>uint8（34）、float8_e5m2（35）、float8_e4m3fn（36）</td>
         <td>与 <code>x</code> 相同</td>
     </tr>
@@ -187,7 +187,7 @@ torch.ops.cann_ops_nn.quant_max(
         <td>y_scale</td>
         <td>Tensor</td>
         <td>可选</td>
-        <td><code>y</code> 的量化系数（<code>1/q</code>，动态量化下为 <code>amax/dstTypeMax</code>），满足 <code>x ≈ y × y_scale</code>。仅动态量化输出；静态量化返回 shape 为 <code>[0]</code> 的占位张量（不写入）。</td>
+        <td><code>y</code> 的量化系数（<code>1/q</code>，动态量化下为 <code>amax/dstTypeMax</code>），满足 <code>x ≈ y × y_scale</code>。仅动态量化输出；静态量化返回shape为 <code>[0]</code> 的占位张量（不写入）。</td>
         <td>float32</td>
         <td><code>[numGroups]</code>（静态为 <code>[0]</code> 占位）</td>
     </tr>
@@ -197,18 +197,18 @@ torch.ops.cann_ops_nn.quant_max(
         <td>必选</td>
         <td>各组 <code>x</code> 的绝对值最大值，对应公式中的 <code>amax</code>，恒输出。</td>
         <td>与 <code>x</code> 一致</td>
-        <td><code>[numGroups]</code>（Per-Tensor 为 <code>[1]</code>）</td>
+        <td><code>[numGroups]</code>（Per-Tensor为 <code>[1]</code>）</td>
     </tr>
 </tbody>
 </table>
 
 ## 约束说明
 
-- 输入和输出必须位于 NPU，`scale`/`group_list` 必须与 `x` 同设备。
-- `group_list` 的取值（单调不减、位于 `[0, x.shape[0]]`、末值等于 `x.shape[0]`）由调用方保证，与 V1 一致，接口不做同步 D2H 校验；相邻元素相等表示空组。
-- `dst_type_max` 仅对 `dst_type=34` 生效；`35/36` 场景在 tiling 内覆盖为类型最大有限值（57344/448）。
+- 输入和输出必须位于NPU，`scale`/`group_list` 必须与 `x` 同设备。
+- `group_list` 的取值（单调不减、位于 `[0, x.shape[0]]`、末值等于 `x.shape[0]`）由调用方保证，与V1 一致，接口不做同步D2H校验；相邻元素相等表示空组。
+- `dst_type_max` 仅对 `dst_type=34` 生效；`35/36` 场景在tiling内覆盖为类型最大有限值（57344/448）。
 - 该接口支持训练、推理场景下使用。
-- 支持单算子模式（eager）与 aclgraph 捕获/重放（`torch.npu.graph`）；**不支持 TorchAir（GE）图模式**（`torch.compile(backend="npu")`）——当前交付形态的 vendor 算子信息未提供图编译所需的 kernel-lib 与 op_select_format 字段，GE 图编译会退回 TBE 动态编译并失败。
+- 支持单算子模式（eager）与aclgraph捕获/重放（`torch.npu.graph`）；**不支持TorchAir（GE）图模式**（`torch.compile(backend="npu")`）——当前交付形态的vendor算子信息未提供图编译所需的kernel-lib与op_select_format字段，GE图编译会退回TBE动态编译并失败。
 
 ## 确定性/Batch一致性
 
@@ -246,7 +246,7 @@ torch.ops.cann_ops_nn.quant_max(
     print("static y_scale:", y_scale.shape)   # [0]
     ```
 
-- aclgraph 捕获/重放
+- aclgraph捕获/重放
 
     ```python
     graph = torch.npu.NPUGraph()

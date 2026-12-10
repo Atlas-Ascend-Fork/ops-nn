@@ -39,7 +39,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnForeachLerpScalarGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnForeachLerpScalar”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachLerpScalarGetWorkspaceSize(
   const aclTensorList *x1,
   const aclTensorList *x2,
@@ -49,7 +49,7 @@ aclnnStatus aclnnForeachLerpScalarGetWorkspaceSize(
   aclOpExecutor      **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachLerpScalar(
   void          *workspace,
   uint64_t       workspaceSize,
@@ -262,12 +262,12 @@ aclnnStatus aclnnForeachLerpScalar(
 
 - 确定性计算：
   - aclnnForeachLerpScalar默认确定性实现。
-- aclnn 接口的 x1、x2、out 为运行时张量，维度为 0-8，不支持负维（-1/-2）。
-- 空 TensorList（长度为 0）按 no-op 处理：第一段接口返回成功，workspaceSize 为 0。
-- 输出不支持非连续 Tensor。
-- weight 支持 FLOAT32、DOUBLE；DOUBLE 会转换为 FLOAT32 参与计算；weight 与 x1/x2/out 的 dtype 不要求一致。
-- lerp 按 fp32 中间精度求值；张量位的 NaN/±Inf/-0.0/subnormal 输入未做特殊处理，遵循 IEEE 754 浮点语义；有限极值输入下中间量溢出或 0×inf 也可能产生 ±Inf/NaN，输出取决于 x1、x2 与 weight 的组合（如 x1=+Inf、x2 有限、weight=1 时结果为 NaN）。
-- 单成员元素数/字节数无公开上限，请确保不超过 Device 可分配范围。
+- aclnn接口的x1、x2、out为运行时张量，维度为0-8，不支持负维（-1/-2）。
+- 空TensorList（长度为0）按no-op处理：第一段接口返回成功，workspaceSize为0。
+- 输出不支持非连续Tensor。
+- weight支持FLOAT32、DOUBLE；DOUBLE会转换为FLOAT32 参与计算；weight与x1/x2/out的dtype不要求一致。
+- lerp按fp32 中间精度求值；张量位的NaN/±Inf/-0.0/subnormal输入未做特殊处理，遵循IEEE 754 浮点语义；有限极值输入下中间量溢出或0×inf也可能产生 ±Inf/NaN，输出取决于x1、x2 与weight的组合（如x1=+Inf、x2 有限、weight=1 时结果为NaN）。
+- 单成员元素数/字节数无公开上限，请确保不超过Device可分配范围。
 
 ## 调用示例
 

@@ -74,7 +74,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnDynamicQuantV4GetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnDynamicQuantV4”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnDynamicQuantV4GetWorkspaceSize(
   const aclTensor *x,
   const aclTensor *smoothScalesOptional,
@@ -90,7 +90,7 @@ aclnnStatus aclnnDynamicQuantV4GetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnDynamicQuantV4(
   void          *workspace,
   uint64_t       workspaceSize,
@@ -279,7 +279,7 @@ aclnnStatus aclnnDynamicQuantV4(
     <tr>
       <td>ACLNN_ERR_INNER</td>
       <td>561000</td>
-      <td>当前平台不支持该算子（如 Atlas A2/910B 系列），第一阶段入参校验前即返回该错误码，此时 161001/161002 参数校验不执行。</td>
+      <td>当前平台不支持该算子（如Atlas A2/910B系列），第一阶段入参校验前即返回该错误码，此时161001/161002 参数校验不执行。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>

@@ -111,7 +111,7 @@ aclnnStatus aclnnGroupNormSilu(
         <td>gamma（aclTensor*）</td>
         <td>可选输入</td>
         <td>公式中的γ。</td>
-        <td>数据类型与self保持一致或为FLOAT，元素数量需与输入self的第2维大小保持相同。gamma 与 beta 的数据类型须一致。</td>
+        <td>数据类型与self保持一致或为FLOAT，元素数量需与输入self的第2维大小保持相同。gamma与beta的数据类型须一致。</td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>1</td>
@@ -121,7 +121,7 @@ aclnnStatus aclnnGroupNormSilu(
         <td>beta（aclTensor*）</td>
         <td>可选输入</td>
         <td>公式中的β。</td>
-        <td>数据类型与self保持一致或为FLOAT，元素数量需与输入self的第2维大小保持相同。gamma 与 beta 的数据类型须一致。</td>
+        <td>数据类型与self保持一致或为FLOAT，元素数量需与输入self的第2维大小保持相同。gamma与beta的数据类型须一致。</td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>1</td>
@@ -131,7 +131,7 @@ aclnnStatus aclnnGroupNormSilu(
         <td>group（int64_t）</td>
         <td>输入</td>
         <td>表示将输入self的第2维分为group组。</td>
-        <td>group需可以整除self的第2维（C），且 group 需大于 0。</td>
+        <td>group需可以整除self的第2维（C），且group需大于0。</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -161,7 +161,7 @@ aclnnStatus aclnnGroupNormSilu(
         <td>meanOut（aclTensor*）</td>
         <td>输出</td>
         <td>公式中的meanOut。</td>
-        <td>数据类型与self保持一致（Ascend 950PR&950DT 上当 gamma 或 beta 不为空时与 gamma/beta 相同），shape中N是self第1维的大小。</td>
+        <td>数据类型与self保持一致（Ascend 950PR&950DT上当gamma或beta不为空时与gamma/beta相同），shape中N是self第1维的大小。</td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>(N, group)</td>
@@ -171,7 +171,7 @@ aclnnStatus aclnnGroupNormSilu(
         <td>rstdOut（aclTensor*）</td>
         <td>输出</td>
         <td>公式中的rstdOut。</td>
-        <td>数据类型与self保持一致（Ascend 950PR&950DT 上当 gamma 或 beta 不为空时与 gamma/beta 相同），shape中N是self第1维的大小。</td>
+        <td>数据类型与self保持一致（Ascend 950PR&950DT上当gamma或beta不为空时与gamma/beta相同），shape中N是self第1维的大小。</td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>(N, group)</td>
@@ -282,7 +282,7 @@ aclnnStatus aclnnGroupNormSilu(
 
 ## 约束说明
 
-- 本接口（V1）固定执行 Silu；如需通过 activateSilu 控制是否执行 Silu，请使用 aclnnGroupNormSiluV2。
+- 本接口（V1）固定执行Silu；如需通过activateSilu控制是否执行Silu，请使用aclnnGroupNormSiluV2。
 - 确定性计算：aclnnGroupNormSilu默认确定性实现。
 
 - 输入shape限制：

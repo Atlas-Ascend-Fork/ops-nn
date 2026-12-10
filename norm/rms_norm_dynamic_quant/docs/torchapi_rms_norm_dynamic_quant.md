@@ -131,7 +131,7 @@ cann_ops_nn.rms_norm_dynamic_quant(x, gamma, smooth_scales=None, beta=None, *, e
         <td>dst_type</td>
         <td>int</td>
         <td>可选</td>
-        <td>输出 y 的数据类型枚举值。当前仅支持INT8量化，默认值：2。</td>
+        <td>输出y的数据类型枚举值。当前仅支持INT8量化，默认值：2。</td>
         <td>int</td>
         <td>-</td>
     </tr>
@@ -171,7 +171,7 @@ cann_ops_nn.rms_norm_dynamic_quant(x, gamma, smooth_scales=None, beta=None, *, e
         <td>scale</td>
         <td>Tensor</td>
         <td>必选</td>
-        <td>量化 scale 因子，公式中的scaleOut，shape为x去掉最后一维。</td>
+        <td>量化scale因子，公式中的scaleOut，shape为x去掉最后一维。</td>
         <td>float32</td>
         <td>(...,)</td>
     </tr>

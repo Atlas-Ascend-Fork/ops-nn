@@ -75,7 +75,7 @@ cann_ops_nn.swiglu_group_quant_with_dual_axis(
 | `alpha` | float | 可选 | Sigmoid输入缩放系数，默认`1.0`，必须为有限正数。 | - | - |
 | `bias` | float | 可选 | 线性分支偏置，默认`0.0`，必须为有限数。 | - | - |
 
-### quant_mode 与 dst_type
+### quant_mode与dst_type
 
 本接口仅支持`quant_mode=1`（双轴MX FP8），对应的输出类型如下：
 
@@ -83,7 +83,7 @@ cann_ops_nn.swiglu_group_quant_with_dual_axis(
 | --- | --- | --- | --- | --- |
 | `1` | 双轴MX FP8 | `35`、`36`、`291`、`292` | `torch.float8_e5m2`或`torch.float8_e4m3fn` | `torch.float8_e8m0fnu` |
 
-#### dst_type 编码说明
+#### dst_type编码说明
 
 | `dst_type` | 对应类型 | 来源 | 下发到GE/ACL的类型 | 适用`quant_mode` |
 | --- | --- | --- | --- | --- |

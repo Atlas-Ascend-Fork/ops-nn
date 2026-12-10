@@ -47,7 +47,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnMseLossGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnMseLoss”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnMseLossGetWorkspaceSize(
     const aclTensor* self,
     const aclTensor* target,
@@ -57,7 +57,7 @@ aclnnStatus aclnnMseLossGetWorkspaceSize(
     aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnMseLoss(
     void            *workspace,
     uint64_t         workspaceSize,
@@ -255,8 +255,8 @@ aclnnStatus aclnnMseLoss(
     - reduction为0('none')时，输出为空Tensor，不写入任何元素。
     - reduction为1('mean')时，输出为NaN。
     - reduction为2('sum')时，输出为0。
-- 输入包含inf 时的输出语义：
-    - reduction为1('mean')或2('sum')时，归约结果为NaN。注意与 PyTorch 的差异：PyTorch 中 inf 会正常传播（mean/sum 结果为 inf），本接口实测返回 NaN，调用方需自行处理含非有限值的输入。
+- 输入包含inf时的输出语义：
+    - reduction为1('mean')或2('sum')时，归约结果为NaN。注意与PyTorch的差异：PyTorch中inf会正常传播（mean/sum结果为inf），本接口实测返回NaN，调用方需自行处理含非有限值的输入。
 
 ## 调用示例
 

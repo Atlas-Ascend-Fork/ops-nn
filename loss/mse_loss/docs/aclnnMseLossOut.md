@@ -50,7 +50,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnMseLossOutGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnMseLossOut”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnMseLossOutGetWorkspaceSize(
     const aclTensor* self,
     const aclTensor* target,
@@ -60,7 +60,7 @@ aclnnStatus aclnnMseLossOutGetWorkspaceSize(
     aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnMseLossOut(
     void            *workspace,
     uint64_t         workspaceSize,

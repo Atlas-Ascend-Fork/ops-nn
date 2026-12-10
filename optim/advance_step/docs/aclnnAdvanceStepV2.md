@@ -35,13 +35,13 @@
   blockTablesStride = blockTables.stride(0)
   $$
 
-  记序列序号 i ∈ [0, numSeqs)、序列内token序号 j ∈ [0, tokenEachReqs)，更新后位置 nextPos_{i,j} = inputPositions[i * tokenEachReqs + j] + acceptedNum[i] + 1：
+  记序列序号i ∈ [0, numSeqs)、序列内token序号j ∈ [0, tokenEachReqs)，更新后位置nextPos_{i,j} = inputPositions[i * tokenEachReqs + j] + acceptedNum[i] + 1：
 
   $$
   inputTokens[i * tokenEachReqs] = lastToken_i
   $$
 
-  其中lastToken_i取sampledTokenIds[i]行末补-1后首个-1的前一元素；行首为-1时 lastToken_i = -1。
+  其中lastToken_i取sampledTokenIds[i]行末补-1后首个-1的前一元素；行首为-1时lastToken_i = -1。
 
   $$
   inputTokens[i * tokenEachReqs + 1 : (i+1) * tokenEachReqs] = specToken[i, :]
@@ -63,7 +63,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnAdvanceStepV2GetWorkspaceSize”接口获取入参并根据计算流程计算所需workspace大小，再调用“aclnnAdvanceStepV2”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnAdvanceStepV2GetWorkspaceSize(
   aclTensor *inputTokens,
   const aclTensor *sampledTokenIds,
@@ -80,7 +80,7 @@ aclnnStatus aclnnAdvanceStepV2GetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnAdvanceStepV2(
   void            *workspace,
   uint64_t         workspaceSize,
@@ -363,7 +363,7 @@ aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/co
 - 用户保证约束（涉及数据内容或内存布局，Host侧与kernel侧均不校验数据值，由调用方保证，违反时可能导致计算错误或未定义行为）：
   - 所有输入Tensor必须连续，不支持非连续Tensor。
   - 入参默认值域：输入数据值须为符合业务语义的非负整数（token ID、序列长度、block编号、物理槽位等，0为合法值），token ID按INT64非负全域取值；sampledTokenIds另支持-1哨兵值（表示无接受token，行首为-1时lastToken为-1）；其中inputTokens、slotMapping为原地输出张量（输入值不参与计算，V2路径全量覆盖写回）。
-  - blockTables查表覆盖约束：blockTables第二维须覆盖更新后位置的block索引，即满足 pos + acceptedNum + 1 < blockTablesStride * blockSize（pos为更新前的inputPositions值）。
+  - blockTables查表覆盖约束：blockTables第二维须覆盖更新后位置的block索引，即满足pos + acceptedNum + 1 < blockTablesStride * blockSize（pos为更新前的inputPositions值）。
   - 越界防护行为：V2路径对契约外查表列号（q ∉ [0, blockTablesStride)，含跨行平坦下标与负值）防御性写0——块号与余数同时屏蔽，不发生GM越界读；该输入域的计算语义未定义。
 - V2路径规模约束：
   - specNum受每序列输入缓冲的UB预算限制：tokenEachReqs = specNum + 1过大时tiling以Invalid ubRequired失败（561002拒绝），specNum规模上限取决于芯片可用UB。

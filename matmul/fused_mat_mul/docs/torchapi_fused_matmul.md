@@ -85,7 +85,7 @@ cann_ops_nn.fused_matmul(
 ## 约束说明
 
 - 所有支持bias的融合模式均要求bias的shape为(N,)或(1,N)，其中N为x2逻辑shape的最后一维。bias的数据类型必须与x一致或为torch.float32；传入bias时，矩阵乘的K轴必须大于0。
-- GELU（gelu_erf、gelu_tanh）和 Sigmoid（sigmoid）的计算顺序为先计算矩阵乘并加 bias，再逐元素执行激活；未传入 bias 时不加偏置。
+- GELU（gelu_erf、gelu_tanh）和Sigmoid（sigmoid）的计算顺序为先计算矩阵乘并加bias，再逐元素执行激活；未传入bias时不加偏置。
 - 当fused_op_type="sigmoid"时，仅支持Ascend 950PR&950DT系列产品，x、x2和输出必须为二维，数据类型必须同为torch.float16或同为torch.bfloat16；x的shape为(M,K)，x2的shape为(K,N)，输出的shape为(M,N)，M、N和K均必须大于0，x3必须为None，alpha和beta只能为None或1。
 <!-- npu="A3,910b" id7 -->
 - <term>Atlas A2系列产品</term>和<term>Atlas A3系列产品</term>仅支持fused_op_type为"relu"的ND输入。数据类型为float16、bfloat16或float32。float32默认KEEP_DTYPE为真FP32；开启torch_npu.npu.matmul.allow_hf32时走HF32。计算公式为y = relu(x @ x2 + bias)。

@@ -51,7 +51,7 @@
   - aclnnInplaceRReluWithNoise：无需新建输出张量对象，直接在输入张量的内存中存储计算结果。
 - 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnRReluWithNoiseGetWorkspaceSize”或“aclnnInplaceRReluWithNoiseGetWorkspaceSize”接口获取入参并根据流程计算所需workspace大小，再调用“aclnnRReluWithNoise”或“aclnnInplaceRReluWithNoise”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnRReluWithNoiseGetWorkspaceSize(
   const aclTensor *self,
   const aclTensor *noise,
@@ -65,7 +65,7 @@ aclnnStatus aclnnRReluWithNoiseGetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnRReluWithNoise(
   void*             workspace,
   uint64_t          workspaceSize,
@@ -73,7 +73,7 @@ aclnnStatus aclnnRReluWithNoise(
   const aclrtStream stream)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceRReluWithNoiseGetWorkspaceSize(
   const aclTensor* self,
   const aclTensor* noise,
@@ -86,7 +86,7 @@ aclnnStatus aclnnInplaceRReluWithNoiseGetWorkspaceSize(
   aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceRReluWithNoise(
   void*             workspace,
   uint64_t          workspaceSize,

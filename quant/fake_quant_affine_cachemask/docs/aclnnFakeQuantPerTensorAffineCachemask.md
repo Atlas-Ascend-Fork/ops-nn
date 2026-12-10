@@ -49,7 +49,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnFakeQuantPerTensorAffineCachemaskGetWorkspaceSize”接口获取入参并根据流程计算所需workspace大小，再调用“aclnnFakeQuantPerTensorAffineCachemask”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnFakeQuantPerTensorAffineCachemaskGetWorkspaceSize(
   const aclTensor   *self,
   const aclTensor   *scale,
@@ -63,7 +63,7 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemaskGetWorkspaceSize(
   aclOpExecutor     **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnFakeQuantPerTensorAffineCachemask(
   void          *workspace,
   uint64_t       workspaceSize,

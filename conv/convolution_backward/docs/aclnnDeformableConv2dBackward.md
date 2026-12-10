@@ -77,7 +77,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnDeformableConv2dBackwardGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnDeformableConv2dBackward”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnDeformableConv2dBackwardGetWorkspaceSize(
   const aclTensor*   input,
   const aclTensor*   gradOutput,
@@ -99,7 +99,7 @@ aclnnStatus aclnnDeformableConv2dBackwardGetWorkspaceSize(
   aclOpExecutor**    executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnDeformableConv2dBackward(
   void*          workspace,
   uint64_t       workspaceSize,

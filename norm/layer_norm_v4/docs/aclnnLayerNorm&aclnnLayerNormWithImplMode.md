@@ -45,7 +45,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnLayerNormGetWorkspaceSize”或者“aclnnLayerNormWithImplModeGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnLayerNorm”或者“aclnnLayerNormWithImplMode”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnLayerNormGetWorkspaceSize(
   const aclTensor   *input,
   const aclIntArray *normalizedShape,
@@ -59,7 +59,7 @@ aclnnStatus aclnnLayerNormGetWorkspaceSize(
   aclOpExecutor    **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnLayerNorm(
   void          *workspace,
   uint64_t       workspaceSize,
@@ -67,7 +67,7 @@ aclnnStatus aclnnLayerNorm(
   aclrtStream    stream)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnLayerNormWithImplModeGetWorkspaceSize(
   const aclTensor    *input,
   const aclIntArray  *normalizedShape,
@@ -82,7 +82,7 @@ aclnnStatus aclnnLayerNormWithImplModeGetWorkspaceSize(
   aclOpExecutor     **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnLayerNormWithImplMode(
   void          *workspace,
   uint64_t       workspaceSize,

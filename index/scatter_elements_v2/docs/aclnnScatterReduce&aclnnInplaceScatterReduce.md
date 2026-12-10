@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：将 tensor `src` 中的值按指定的轴和 `index` 指定的位置关系写入或规约到 tensor `self` 中。
+- 接口功能：将tensor `src` 中的值按指定的轴和 `index` 指定的位置关系写入或规约到tensor `self` 中。
 - 接口定义的规约语义：
   - `none`：替换写入。
   - `add`：累加。
@@ -41,7 +41,7 @@
   - 若仅需要传统 `scatter/scatter_value` 语义且不显式暴露 `include_self`，使用 `aclnnScatter/aclnnInplaceScatter/aclnnScatterValue/aclnnInplaceScatterValue`。
 
 - 示例：
-  对于一个 3D tensor，`self` 会按照如下规则进行更新：
+  对于一个3D tensor，`self` 会按照如下规则进行更新：
 
   ```text
   out[index[i][j][k]][j][k] = src[i][j][k]                                 # 如果 dim == 0 && reduce == 0(none)
@@ -54,19 +54,19 @@
   - 对于每一个维度 `d`，有 `index.size(d) <= src.size(d)` 的限制。
   - 对于每一个维度 `d`，如果 `d != dim`，有 `index.size(d) <= self.size(d)` 的限制。
   - `dim` 的值必须在 `[-self 的维度数量, self 的维度数量-1]` 之间。
-  - `self` 的维度数应该小于等于 8。
+  - `self` 的维度数应该小于等于8。
   - `index` 中对应维度 `dim` 的值必须在 `[0, self.size(dim)-1]` 之间。
 
 ## 函数原型
 
-aclnnScatterReduce 和 aclnnInplaceScatterReduce 实现相同的规约 scatter 功能，使用区别如下，请根据自身实际场景选择合适的算子。
+aclnnScatterReduce和aclnnInplaceScatterReduce实现相同的规约scatter功能，使用区别如下，请根据自身实际场景选择合适的算子。
 
 - `aclnnScatterReduce`：需新建一个输出张量对象存储计算结果。
 - `aclnnInplaceScatterReduce`：无需新建输出张量对象，直接在输入张量的内存中存储计算结果。
 
-每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnScatterReduceGetWorkspaceSize”或者“aclnnInplaceScatterReduceGetWorkspaceSize”接口获取计算所需 workspace 大小以及包含了算子计算流程的执行器，再调用“aclnnScatterReduce”或者“aclnnInplaceScatterReduce”接口执行计算。
+每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnScatterReduceGetWorkspaceSize”或者“aclnnInplaceScatterReduceGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnScatterReduce”或者“aclnnInplaceScatterReduce”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnScatterReduceGetWorkspaceSize(
   const aclTensor* self,
   int64_t          dim,
@@ -79,7 +79,7 @@ aclnnStatus aclnnScatterReduceGetWorkspaceSize(
   aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnScatterReduce(
   void*               workspace,
   uint64_t            workspaceSize,
@@ -87,7 +87,7 @@ aclnnStatus aclnnScatterReduce(
   const aclrtStream   stream)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceScatterReduceGetWorkspaceSize(
   aclTensor*       selfRef,
   int64_t          dim,
@@ -99,7 +99,7 @@ aclnnStatus aclnnInplaceScatterReduceGetWorkspaceSize(
   aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceScatterReduce(
   void*          workspace,
   uint64_t       workspaceSize,
@@ -531,12 +531,12 @@ aclnnStatus aclnnInplaceScatterReduce(
   - `reduce` 仅支持1（add）和3（max）。
   - `reduce=1(add)`：
     - `self/src/out` 的数据类型仅支持 `FLOAT32`。
-    - `includeSelf=false` 且输入非空时，将 `dim` 归一化为非负轴 `d`：`d=0` 时，除首轴和末轴外，`self/index/src` 的各维大小分别相同；`d>0` 时，除第 0 轴和第 `d` 轴外，各维大小分别相同。
+    - `includeSelf=false` 且输入非空时，将 `dim` 归一化为非负轴 `d`：`d=0` 时，除首轴和末轴外，`self/index/src` 的各维大小分别相同；`d>0` 时，除第0 轴和第 `d` 轴外，各维大小分别相同。
   - `reduce=3(max)`：
     - `self/src/out` 的数据类型支持 `FLOAT32`、`FLOAT16` 和 `BFLOAT16`。
-    - 支持一维向量和二维矩阵。一维时 `dim` 为 0 或 -1；二维时 `dim` 为 0 或 -2。`index` 使用 `INT64` 类型，形状与 `src` 相同；二维时 `src` 与 `self` 的列数相同。
-    - `index` 非空时，`self/src` 的各维大小及各自元素总数均不超过 4294967295。
-    - 参与比较的值中出现 NaN，结果为 NaN；正负无穷按大小正常比较；+0 与 -0 相等时，保留先参与比较的零值符号。
+    - 支持一维向量和二维矩阵。一维时 `dim` 为0 或 -1；二维时 `dim` 为0 或 -2。`index` 使用 `INT64` 类型，形状与 `src` 相同；二维时 `src` 与 `self` 的列数相同。
+    - `index` 非空时，`self/src` 的各维大小及各自元素总数均不超过4294967295。
+    - 参与比较的值中出现NaN，结果为NaN；正负无穷按大小正常比较；+0 与 -0 相等时，保留先参与比较的零值符号。
 <!-- end id8 -->
 
 ## 调用示例

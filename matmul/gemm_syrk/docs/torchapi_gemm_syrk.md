@@ -25,11 +25,11 @@
 
 - 接口功能：
 
-  实现对称秩k更新（syrk，参考 cublas `syrk`）计算。原地更新对称矩阵 C：底层封装
-  `aclnnGemmSyrk`，将 c 同时绑定为算子的输入与输出（同一 device buffer），计算结果
+  实现对称秩k更新（syrk，参考cublas `syrk`）计算。原地更新对称矩阵C：底层封装
+  `aclnnGemmSyrk`，将c同时绑定为算子的输入与输出（同一device buffer），计算结果
   默认fill_mode="full"时完整写回整个对称矩阵；fill_mode="up"/"low"时仅写目标三角（含对角），
-  另一侧保持原值不动。transpose_x 为 True 时 a 以转置的
-  (k, m) 布局存储，对应 cublas syrk 的 OP_T 语义。
+  另一侧保持原值不动。transpose_x为True时a以转置的
+  (k, m) 布局存储，对应cublas syrk的OP_T语义。
 
 - 计算公式（transpose_x = False，a为（…, m, k），2~6维，前面为batch轴）：
 
@@ -37,7 +37,7 @@
   C = α × (A @ A<sup>T</sup>) + β × C
   </div>
 
-  transpose_x = True 时，a 为转置的 (…, k, m) 存储：
+  transpose_x = True时，a为转置的 (…, k, m) 存储：
 
   <div>
   C = α × (A<sup>T</sup> @ A) + β × C

@@ -41,7 +41,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnForeachDivScalarListGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnForeachDivScalarList”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachDivScalarListGetWorkspaceSize(
   const aclTensorList *x,
   const aclScalarList *scalars,
@@ -50,7 +50,7 @@ aclnnStatus aclnnForeachDivScalarListGetWorkspaceSize(
   aclOpExecutor      **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachDivScalarList(
   void          *workspace,
   uint64_t       workspaceSize,
@@ -170,7 +170,7 @@ aclnnStatus aclnnForeachDivScalarList(
       <td>x和out的数据类型不一致。</td>
     </tr>
     <tr>
-      <td>空 TensorList（长度为 0）。</td>
+      <td>空TensorList（长度为0）。</td>
     </tr>
     <tr>
       <td>x、scalars或out中单个Tensor列表的Tensor数量超过256。</td>
@@ -241,11 +241,11 @@ aclnnStatus aclnnForeachDivScalarList(
 
 - 确定性计算：
   - aclnnForeachDivScalarList默认确定性实现。
-- aclnn 接口的 x、out 为运行时张量，维度为 0-8；scalars 元素个数与 x 的 Tensor 个数相等；不支持负维（-1/-2）。
-- 空 TensorList（长度为 0）按 no-op 处理。
-- scalars 为 FLOAT32，元素取值无额外限制，除 0 时遵循 IEEE 浮点语义。
-- 浮点次正规数按设备默认浮点语义处理（FTZ，按 0 处理）；结果可能与高精度参考的有限值不同。
-- 单成员元素数/字节数无公开上限，请确保不超过 Device 可分配范围。
+- aclnn接口的x、out为运行时张量，维度为0-8；scalars元素个数与x的Tensor个数相等；不支持负维（-1/-2）。
+- 空TensorList（长度为0）按no-op处理。
+- scalars为FLOAT32，元素取值无额外限制，除0 时遵循IEEE浮点语义。
+- 浮点次正规数按设备默认浮点语义处理（FTZ，按0 处理）；结果可能与高精度参考的有限值不同。
+- 单成员元素数/字节数无公开上限，请确保不超过Device可分配范围。
 
 ## 调用示例
 

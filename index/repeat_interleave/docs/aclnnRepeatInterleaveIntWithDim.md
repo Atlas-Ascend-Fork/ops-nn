@@ -35,7 +35,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnRepeatInterleaveIntWithDimGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnRepeatInterleaveIntWithDim”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnRepeatInterleaveIntWithDimGetWorkspaceSize(
   const aclTensor* self,
   int64_t          repeats,
@@ -46,7 +46,7 @@ aclnnStatus aclnnRepeatInterleaveIntWithDimGetWorkspaceSize(
   aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnRepeatInterleaveIntWithDim(
   void*          workspace,
   uint64_t       workspaceSize,
@@ -184,7 +184,7 @@ aclnnStatus aclnnRepeatInterleaveIntWithDim(
         <td>self、out的数据类型不一样。</td>
       </tr>
       <tr>
-        <td>repeats 为负数，或 repeats 为 0 时 outputSize 或输出形状不符合要求。</td>
+        <td>repeats为负数，或repeats为0 时outputSize或输出形状不符合要求。</td>
       </tr>
       <tr>
         <td>dim的值不在[-self的维度数量，self的维度数量-1]之间。</td>

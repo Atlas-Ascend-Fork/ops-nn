@@ -38,7 +38,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnThresholdBackwardGetWorkspaceSize”接口获取入参并根据计算流程计算所需workspace大小，再调用“aclnnThresholdBackward”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnThresholdBackwardGetWorkspaceSize(
   const aclTensor *gradOutput,
   const aclTensor *self,
@@ -48,7 +48,7 @@ aclnnStatus aclnnThresholdBackwardGetWorkspaceSize(
   aclOpExecutor  **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnThresholdBackward(
   void             *workspace,
   uint64_t          workspaceSize,

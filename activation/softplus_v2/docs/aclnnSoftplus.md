@@ -37,7 +37,7 @@ $$
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnSoftplusGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnSoftplus”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnSoftplusGetWorkspaceSize(
   const aclTensor* self,
   const aclScalar* beta,
@@ -47,7 +47,7 @@ aclnnStatus aclnnSoftplusGetWorkspaceSize(
   aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnSoftplus(
   void*             workspace,
   uint64_t          workspaceSize,

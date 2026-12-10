@@ -40,7 +40,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnForeachAddcmulScalarGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnForeachAddcmulScalar”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachAddcmulScalarGetWorkspaceSize(
   const aclTensorList *x1,
   const aclTensorList *x2,
@@ -51,7 +51,7 @@ aclnnStatus aclnnForeachAddcmulScalarGetWorkspaceSize(
   aclOpExecutor      **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachAddcmulScalar(
   void          *workspace,
   uint64_t       workspaceSize,
@@ -274,10 +274,10 @@ aclnnStatus aclnnForeachAddcmulScalar(
 - 确定性计算：
   - aclnnForeachAddcmulScalar默认确定性实现。
 - 参数x1、x2、x3、out的TensorList中Tensor的个数不超过256。
-- aclnn 接口的 x1、x2、x3、out 为运行时张量，维度为 0-8，不支持负维（-1/-2）。
-- 空 TensorList（长度为 0）按 no-op 处理。
-- 数据格式：公开参数表为 ND；私有格式在首段返回 161002。
-- 张量位的 NaN/±Inf/-0.0/subnormal 输入未做特殊处理，遵循 IEEE 754 浮点语义；有限极值输入下中间量溢出或 0×inf 可能产生 ±Inf/NaN；计算按 (x2×x3)×scalar + x1 求值，不保证与其他结合顺序逐位一致。
+- aclnn接口的x1、x2、x3、out为运行时张量，维度为0-8，不支持负维（-1/-2）。
+- 空TensorList（长度为0）按no-op处理。
+- 数据格式：公开参数表为ND；私有格式在首段返回161002。
+- 张量位的NaN/±Inf/-0.0/subnormal输入未做特殊处理，遵循IEEE 754 浮点语义；有限极值输入下中间量溢出或0×inf可能产生 ±Inf/NaN；计算按 (x2×x3)×scalar + x1 求值，不保证与其他结合顺序逐位一致。
 
 ## 调用示例
 

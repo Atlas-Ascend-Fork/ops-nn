@@ -23,10 +23,10 @@
 
 ## 功能说明
 
-- 接口功能：完成 GRU（门控循环单元）单时间步的融合反向梯度计算。输入上游梯度 `gradHy (B, H)` 与前向 `_thnn_fused_gru_cell` 保存的 `storage (B, 5H)`（行内按 `[r, z, n, hx, hn]` 五个 H 宽平面顺序存放），单 kernel 融合计算 5 路梯度输出。对标 PyTorch `aten::_thnn_fused_gru_cell_backward`。
+- 接口功能：完成GRU（门控循环单元）单时间步的融合反向梯度计算。输入上游梯度 `gradHy (B, H)` 与前向 `_thnn_fused_gru_cell` 保存的 `storage (B, 5H)`（行内按 `[r, z, n, hx, hn]` 五个H宽平面顺序存放），单kernel融合计算5 路梯度输出。对标PyTorch `aten::_thnn_fused_gru_cell_backward`。
 - 计算公式：
 
-  对每个 batch 行 $b \in [0, B)$、hidden 列 $j \in [0, H)$，从 `storage` 行内拆分五个平面（$h = H$）：
+  对每个batch行 $b \in [0, B)$、hidden列 $j \in [0, H)$，从 `storage` 行内拆分五个平面（$h = H$）：
 
   $$r_{b,j} = \mathrm{storage}_{b,\ j},\quad z_{b,j} = \mathrm{storage}_{b,\ h+j},\quad n_{b,j} = \mathrm{storage}_{b,\ 2h+j},\quad hx_{b,j} = \mathrm{storage}_{b,\ 3h+j},\quad hn_{b,j} = \mathrm{storage}_{b,\ 4h+j}$$
 
@@ -52,7 +52,7 @@
 
   $$\mathrm{grad\_input\_bias}_{k} = \sum_{b=0}^{B-1} \mathrm{grad\_input\_gates}_{b,k},\qquad \mathrm{grad\_hidden\_bias}_{k} = \sum_{b=0}^{B-1} \mathrm{grad\_hidden\_gates}_{b,k}$$
 
-  `hasBias = false` 时两路 bias 输出为空张量 `(0,)`；此时两槽亦可传入空指针（表示不索取该输出）或任意张量（原样返回，不读不写）。
+  `hasBias = false` 时两路bias输出为空张量 `(0,)`；此时两槽亦可传入空指针（表示不索取该输出）或任意张量（原样返回，不读不写）。
 
 ## 函数原型
 
@@ -109,7 +109,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>gradHy（const aclTensor*）</td>
       <td>输入</td>
-      <td>上游梯度 ∂L/∂hy（前向输出 hy 的梯度），对应计算公式中 go。</td>
+      <td>上游梯度 ∂L/∂hy（前向输出hy的梯度），对应计算公式中go。</td>
       <td><li>支持空Tensor。</li><li>数据类型须为FLOAT、FLOAT16或BFLOAT16，与storage数据类型一致。</li><li>支持非连续Tensor（框架自动归一为连续后计算）。</li></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -119,8 +119,8 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>storage（const aclTensor*）</td>
       <td>输入</td>
-      <td>前向 _thnn_fused_gru_cell 保存的 storage，行内按 [r, z, n, hx, hn] 五个 H 宽平面顺序存放，对应计算公式中 r、z、n、hx、hn。</td>
-      <td><li>支持空Tensor。</li><li>数据类型与gradHy保持一致。</li><li>shape须满足 (B, 5H) 约束，即第二维为 gradHy 第二维（H）的 5 倍，B 维与 gradHy 一致。</li><li>支持非连续Tensor（框架自动归一为连续后计算）。</li></td>
+      <td>前向 _thnn_fused_gru_cell保存的storage，行内按 [r, z, n, hx, hn] 五个H宽平面顺序存放，对应计算公式中r、z、n、hx、hn。</td>
+      <td><li>支持空Tensor。</li><li>数据类型与gradHy保持一致。</li><li>shape须满足 (B, 5H) 约束，即第二维为gradHy第二维（H）的5 倍，B维与gradHy一致。</li><li>支持非连续Tensor（框架自动归一为连续后计算）。</li></td>
       <td>数据类型与gradHy保持一致。</td>
       <td>ND</td>
       <td>2，(B, 5H)</td>
@@ -129,8 +129,8 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>hasBias（bool）</td>
       <td>输入</td>
-      <td>表示前向 input_bias 是否定义，对应属性 has_bias。true 时输出两路 bias 梯度 (3H,)；false 时输出空张量 (0,)。</td>
-      <td>取值为 true 或 false。</td>
+      <td>表示前向input_bias是否定义，对应属性has_bias。true时输出两路bias梯度 (3H,)；false时输出空张量 (0,)。</td>
+      <td>取值为true或false。</td>
       <td>BOOL</td>
       <td>-</td>
       <td>-</td>
@@ -139,7 +139,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>gradInputGatesOut（const aclTensor*）</td>
       <td>输出</td>
-      <td>input 侧门预激活梯度，行内 [grg, gig, gin] 三段拼接，对应计算公式中 grad_input_gates。</td>
+      <td>input侧门预激活梯度，行内 [grg, gig, gin] 三段拼接，对应计算公式中grad_input_gates。</td>
       <td><li>支持空Tensor。</li><li>数据类型与gradHy保持一致。</li><li>shape为 (B, 3H)。</li></td>
       <td>数据类型与gradHy保持一致。</td>
       <td>ND</td>
@@ -149,7 +149,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>gradHiddenGatesOut（const aclTensor*）</td>
       <td>输出</td>
-      <td>hidden 侧门预激活梯度，行内 [grg, gig, ghn] 三段拼接，对应计算公式中 grad_hidden_gates。</td>
+      <td>hidden侧门预激活梯度，行内 [grg, gig, ghn] 三段拼接，对应计算公式中grad_hidden_gates。</td>
       <td><li>支持空Tensor。</li><li>数据类型与gradHy保持一致。</li><li>shape为 (B, 3H)。</li></td>
       <td>数据类型与gradHy保持一致。</td>
       <td>ND</td>
@@ -159,7 +159,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>gradHxOut（const aclTensor*）</td>
       <td>输出</td>
-      <td>隐状态直连梯度，对应计算公式中 grad_hx。</td>
+      <td>隐状态直连梯度，对应计算公式中grad_hx。</td>
       <td><li>支持空Tensor。</li><li>数据类型与gradHy保持一致。</li><li>shape为 (B, H)。</li></td>
       <td>数据类型与gradHy保持一致。</td>
       <td>ND</td>
@@ -169,8 +169,8 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>gradInputBiasOutOptional（const aclTensor*）</td>
       <td>输出</td>
-      <td>grad_input_gates 沿 batch（axis 0）归约结果，对应计算公式中 grad_input_bias。hasBias=false 时为空张量 (0,)。</td>
-      <td><li>hasBias=true 时必传且不能为空指针，shape为 (3H,)；B=0 时为全零 (3H,)。</li><li>hasBias=false 时可传空指针（推荐，表示不索取该输出）或任意张量（原样返回，不读不写）；张量形态时 shape为 (0,)。</li><li>数据类型与gradHy保持一致。</li></td>
+      <td>grad_input_gates沿batch（axis 0）归约结果，对应计算公式中grad_input_bias。hasBias=false时为空张量 (0,)。</td>
+      <td><li>hasBias=true时必传且不能为空指针，shape为 (3H,)；B=0 时为全零 (3H,)。</li><li>hasBias=false时可传空指针（推荐，表示不索取该输出）或任意张量（原样返回，不读不写）；张量形态时shape为 (0,)。</li><li>数据类型与gradHy保持一致。</li></td>
       <td>数据类型与gradHy保持一致。</td>
       <td>ND</td>
       <td>1，(3H,) 或 (0,)</td>
@@ -179,8 +179,8 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>gradHiddenBiasOutOptional（const aclTensor*）</td>
       <td>输出</td>
-      <td>grad_hidden_gates 沿 batch（axis 0）独立归约结果，对应计算公式中 grad_hidden_bias。hasBias=false 时为空张量 (0,)。</td>
-      <td><li>hasBias=true 时必传且不能为空指针，shape为 (3H,)；B=0 时为全零 (3H,)。</li><li>hasBias=false 时可传空指针（推荐，表示不索取该输出）或任意张量（原样返回，不读不写）；张量形态时 shape为 (0,)。</li><li>数据类型与gradHy保持一致。</li></td>
+      <td>grad_hidden_gates沿batch（axis 0）独立归约结果，对应计算公式中grad_hidden_bias。hasBias=false时为空张量 (0,)。</td>
+      <td><li>hasBias=true时必传且不能为空指针，shape为 (3H,)；B=0 时为全零 (3H,)。</li><li>hasBias=false时可传空指针（推荐，表示不索取该输出）或任意张量（原样返回，不读不写）；张量形态时shape为 (0,)。</li><li>数据类型与gradHy保持一致。</li></td>
       <td>数据类型与gradHy保持一致。</td>
       <td>ND</td>
       <td>1，(3H,) 或 (0,)</td>
@@ -230,7 +230,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td> ACLNN_ERR_PARAM_NULLPTR </td>
       <td> 161001 </td>
-      <td>gradHy、storage、gradInputGatesOut、gradHiddenGatesOut、gradHxOut、workspaceSize、executor存在空指针；或 hasBias=true 时 gradInputBiasOutOptional、gradHiddenBiasOutOptional 存在空指针。</td>
+      <td>gradHy、storage、gradInputGatesOut、gradHiddenGatesOut、gradHxOut、workspaceSize、executor存在空指针；或hasBias=true时gradInputBiasOutOptional、gradHiddenBiasOutOptional存在空指针。</td>
     </tr>
     <tr>
       <td rowspan="7"> ACLNN_ERR_PARAM_INVALID </td>
@@ -253,7 +253,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
       <td>输出的shape与派生期望不符（gradInputGatesOut、gradHiddenGatesOut期望(B, 3H)，gradHxOut期望(B, H)，两路bias在hasBias=true时期望(3H,)）。</td>
     </tr>
     <tr>
-      <td>当前芯片非Ascend 950PR&Ascend 950DT系列产品（IsRegbase 门控拒绝：本算子仅支持Ascend 950PR&Ascend 950DT系列产品）。</td>
+      <td>当前芯片非Ascend 950PR&Ascend 950DT系列产品（IsRegbase门控拒绝：本算子仅支持Ascend 950PR&Ascend 950DT系列产品）。</td>
     </tr>
     </tbody></table>
 

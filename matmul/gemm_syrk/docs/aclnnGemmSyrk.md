@@ -24,7 +24,7 @@
 ## 功能说明
 
 - 接口功能：完成对称秩k更新（syrk，参考cuBLAS `syrk`），计算 α 乘以A与其转置的乘积，再与
-  β 和 C 的乘积求和，结果原地写回 C（默认fillMode="full"时写出完整对称矩阵；fillMode="up"/"low"时仅写目标三角（含对角），另一侧保持原值不动）。
+  β 和C的乘积求和，结果原地写回C（默认fillMode="full"时写出完整对称矩阵；fillMode="up"/"low"时仅写目标三角（含对角），另一侧保持原值不动）。
   支持通过`cubeMathType`指定Cube单元的计算逻辑；FLOAT32输入支持HF32（cubeMathType=1/3）或FP16（cubeMathType=2）计算路径，但fillMode为"up"/"low"时仅支持HF32。
 - 计算公式（transposeX = false，a为(…, m, k)，2~6维，前面为batch轴）：
 
@@ -32,8 +32,8 @@
   C = α × (A @ A<sup>T</sup>) + β × C
   </div>
 
-  transposeX = true 时，a 以转置的 (…, k, m) 布局存储，计算
-  C = α × (A<sup>T</sup> @ A) + β × C（对应 cublas syrk 的 OP_T 语义）。
+  transposeX = true时，a以转置的 (…, k, m) 布局存储，计算
+  C = α × (A<sup>T</sup> @ A) + β × C（对应cublas syrk的OP_T语义）。
 
 ## 函数原型
 

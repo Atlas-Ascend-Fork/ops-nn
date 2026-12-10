@@ -37,7 +37,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnMaxUnpool2dBackwardGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnMaxUnpool2dBackward”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnMaxUnpool2dBackwardGetWorkspaceSize(
   const aclTensor*     gradOutput,
   const aclTensor*     self,
@@ -48,7 +48,7 @@ aclnnStatus aclnnMaxUnpool2dBackwardGetWorkspaceSize(
   aclOpExecutor**      executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnMaxUnpool2dBackward(
   void*          workspace,
   uint64_t       workspaceSize,

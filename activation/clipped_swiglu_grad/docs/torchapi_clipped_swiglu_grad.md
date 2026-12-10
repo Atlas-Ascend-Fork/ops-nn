@@ -30,7 +30,7 @@
 - 计算流程：
 
   1. 将`x`基于参数`dim`进行合轴，合轴后维度为`[pre, dim2H]`；`grad_y`合轴后维度为`[pre, dim2H // 2]`。
-  2. 根据`group_index`，对`x`的`pre`轴进行过滤处理，仅前`group`行（`group`为`group_index`各元素之和）参与计算，其余行梯度为 0。
+  2. 根据`group_index`，对`x`的`pre`轴进行过滤处理，仅前`group`行（`group`为`group_index`各元素之和）参与计算，其余行梯度为0。
   3. 根据`interleaved`，对`x`进行切分，得到`x0`和`x1`两部分（与正向一致）。
   4. 重算正向中间量：
      - $\mathbf{x}_0' = \min(\mathbf{x}_0, \text{limit})$
@@ -66,10 +66,10 @@ cann_ops_nn.clipped_swiglu_grad(
 | --- | --- | --- | --- | --- | --- |
 | `grad_y` | Tensor | 必选 | 正向输出`y`的梯度，`dim`维为`x`的一半。 | `torch.float16`、`torch.bfloat16`、`torch.float32` | 与`x`相同，但`dim`维为`x`对应维度的一半 |
 | `x` | Tensor | 必选 | 正向输入，用于重算正向中间量。 | `torch.float16`、`torch.bfloat16`、`torch.float32` | 1-8维，`dim`维大小为偶数 |
-| `group_index` | Tensor | 可选 | 分组索引，第`i`个元素表示第`i`组处理的batch数量。 | `torch.int64` | 1维，元素个数不超过 8192 |
+| `group_index` | Tensor | 可选 | 分组索引，第`i`个元素表示第`i`组处理的batch数量。 | `torch.int64` | 1维，元素个数不超过8192 |
 | `dim` | int | 可选 | 合轴及切分的维度序号，取值范围`[-x.dim(), x.dim()-1]`，默认`-1`。 | - | - |
 | `alpha` | float | 可选 | SwiGLU激活系数，默认`1.702`。 | - | - |
-| `limit` | float | 可选 | 截断门限值，必须大于 0，默认`7.0`。 | - | - |
+| `limit` | float | 可选 | 截断门限值，必须大于0，默认`7.0`。 | - | - |
 | `bias` | float | 可选 | 线性计算偏差，默认`1.0`。 | - | - |
 | `interleaved` | bool | 可选 | 切分方式。`true`=奇偶切分，`false`=前后切分，默认`true`。 | - | - |
 | `clamp_mode` | int | 可选 | clamp位置控制，默认`0`。当前仅支持`0`（clamp在silu之前），后续版本将支持`1`（clamp移至silu之后）。 | - | - |
@@ -85,9 +85,9 @@ cann_ops_nn.clipped_swiglu_grad(
 - 该接口支持单算子模式和TorchAir图模式调用。
 - `grad_y`、`x`均需为NPU Tensor；`group_index`可传`None`。
 - `grad_y`与`x`的数据类型必须一致。
-- `x`的rank必须大于 0，`dim`维大小必须为偶数。
+- `x`的rank必须大于0，`dim`维大小必须为偶数。
 - `grad_y`的`dim`维大小必须等于`x`对应维度的一半，其余维度与`x`一致。
-- `limit`必须大于 0。
+- `limit`必须大于0。
 - `clamp_mode`当前仅支持取值`0`。
 - 不支持空Tensor和非连续Tensor。
 

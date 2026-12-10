@@ -26,7 +26,7 @@
 - 算子功能：完成ModulateBackward反向传播中参数的计算，进行梯度更新。
 - 计算公式：
 
-    设输入input的shape为[B, L, D]（即参数表中的 batch_size、seq_len、hidden_dim），计算公式如下：
+    设输入input的shape为[B, L, D]（即参数表中的batch_size、seq_len、hidden_dim），计算公式如下：
 
     $$
     \begin{cases}
@@ -46,7 +46,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnModulateBackwardGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnModulateBackward”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnModulateBackwardGetWorkspaceSize(
     const aclTensor* grad_output,
     const aclTensor* input,
@@ -59,7 +59,7 @@ aclnnStatus aclnnModulateBackwardGetWorkspaceSize(
     aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnModulateBackward(
     void*          workspace,
     uint64_t       workspaceSize,
@@ -287,7 +287,7 @@ aclnnStatus aclnnModulateBackward(
 - 精度说明：
   - Kernel内部以FP32累加归约（grad_scale = Σ input·grad_output, grad_shift = Σ grad_output），结果经RNE舍入输出dtype。
   - 测试参考（golden）以fp64计算后同样经RNE舍入输出dtype，与Kernel舍入路径一致。
-  - FP32 累加饱和行为与普通求和一致：同号上溢输出 ±Inf（与 torch 求和一致）；仅当 ±Inf 项与相反符号项相遇产生 NaN 时输出 NaN。
+  - FP32 累加饱和行为与普通求和一致：同号上溢输出 ±Inf（与torch求和一致）；仅当 ±Inf项与相反符号项相遇产生NaN时输出NaN。
 
 ## 调用示例
 

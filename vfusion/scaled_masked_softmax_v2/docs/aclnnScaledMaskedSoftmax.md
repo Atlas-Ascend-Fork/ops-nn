@@ -35,7 +35,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnScaledMaskedSoftmaxGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnScaledMaskedSoftmax”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnScaledMaskedSoftmaxGetWorkspaceSize(
     const aclTensor* x,
     const aclTensor* mask,
@@ -46,7 +46,7 @@ aclnnStatus aclnnScaledMaskedSoftmaxGetWorkspaceSize(
     aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnScaledMaskedSoftmax(
     void*          workspace,
     uint64_t       workspaceSize,

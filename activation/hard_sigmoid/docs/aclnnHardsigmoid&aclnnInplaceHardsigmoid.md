@@ -51,7 +51,7 @@
 
 - 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnHardsigmoidGetWorkspaceSize”或者“aclnnInplaceHardsigmoidGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnHardsigmoid”或者“aclnnInplaceHardsigmoid”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnHardsigmoidGetWorkspaceSize(
   const aclTensor*  self,
   aclTensor*        out,
@@ -59,7 +59,7 @@ aclnnStatus aclnnHardsigmoidGetWorkspaceSize(
   aclOpExecutor**   executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnHardsigmoid(
   void*             workspace,
   uint64_t          workspaceSize,
@@ -67,14 +67,14 @@ aclnnStatus aclnnHardsigmoid(
   const aclrtStream stream)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceHardsigmoidGetWorkspaceSize(
   const aclTensor*  self,
   uint64_t*         workspaceSize,
   aclOpExecutor**   executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceHardsigmoid(
   void*             workspace,
   uint64_t          workspaceSize,

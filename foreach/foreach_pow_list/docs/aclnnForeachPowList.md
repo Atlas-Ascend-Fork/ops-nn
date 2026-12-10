@@ -40,7 +40,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnForeachPowListGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的op执行器，再调用“aclnnForeachPowList”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachPowListGetWorkspaceSize(
   const aclTensorList *x1,
   const aclTensorList *x2,
@@ -49,7 +49,7 @@ aclnnStatus aclnnForeachPowListGetWorkspaceSize(
   aclOpExecutor      **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachPowList(
   void          *workspace,
   uint64_t       workspaceSize,

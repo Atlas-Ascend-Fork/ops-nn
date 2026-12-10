@@ -39,7 +39,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnForeachAddcmulScalarV2GetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnForeachAddcmulScalarV2”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachAddcmulScalarV2GetWorkspaceSize(
   const aclTensorList *x1,
   const aclTensorList *x2,
@@ -50,7 +50,7 @@ aclnnStatus aclnnForeachAddcmulScalarV2GetWorkspaceSize(
   aclOpExecutor      **executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnForeachAddcmulScalarV2(
   void          *workspace,
   uint64_t       workspaceSize,
@@ -270,8 +270,8 @@ aclnnStatus aclnnForeachAddcmulScalarV2(
 
 - 确定性计算：
   - aclnnForeachAddcmulScalarV2默认确定性实现。
-- aclnn 接口的 x1、x2、x3、out 为运行时张量，维度为 0-8，不支持负维（-1/-2）。
-- 张量位的 NaN/±Inf/-0.0/subnormal 输入未做特殊处理，遵循 IEEE 754 浮点语义；有限极值输入下中间量溢出或 0×inf 可能产生 ±Inf/NaN；计算按 (x2×x3)×scalar + x1 求值，不保证与其他结合顺序逐位一致。
+- aclnn接口的x1、x2、x3、out为运行时张量，维度为0-8，不支持负维（-1/-2）。
+- 张量位的NaN/±Inf/-0.0/subnormal输入未做特殊处理，遵循IEEE 754 浮点语义；有限极值输入下中间量溢出或0×inf可能产生 ±Inf/NaN；计算按 (x2×x3)×scalar + x1 求值，不保证与其他结合顺序逐位一致。
 
 ## 调用示例
 

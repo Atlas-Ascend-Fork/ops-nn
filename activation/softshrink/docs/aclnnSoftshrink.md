@@ -41,7 +41,7 @@
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnSoftshrinkGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnSoftshrink”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnSoftshrinkGetWorkspaceSize(
   const aclTensor* self,
   const aclScalar* lambd,
@@ -50,7 +50,7 @@ aclnnStatus aclnnSoftshrinkGetWorkspaceSize(
   aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnSoftshrink(
   void*            workspace,
   uint64_t         workspaceSize,
@@ -180,7 +180,7 @@ aclnnStatus aclnnSoftshrink(
       <td>self或out的维数大于8。</td>
     </tr>
     <tr>
-      <td>lambd < 0 或 lambd 为 NaN。</td>
+      <td>lambd < 0 或lambd为NaN。</td>
     </tr>
   </tbody></table>
 

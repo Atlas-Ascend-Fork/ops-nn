@@ -38,7 +38,7 @@
   - aclnnInplaceErfinv：无需新建输出张量对象，直接在输入张量的内存中存储计算结果。
 - 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnErfinvGetWorkspaceSize”或者“aclnnInplaceErfinvGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnErfinv”或者“aclnnInplaceErfinv”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnErfinvGetWorkspaceSize(
   const aclTensor*  self,
   aclTensor*        out,
@@ -46,7 +46,7 @@ aclnnStatus aclnnErfinvGetWorkspaceSize(
   aclOpExecutor**   executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnErfinv(
   void*             workspace,
   uint64_t          workspaceSize,
@@ -54,14 +54,14 @@ aclnnStatus aclnnErfinv(
   const aclrtStream stream)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceErfinvGetWorkspaceSize(
   const aclTensor*  selfRef,
   uint64_t*         workspaceSize,
   aclOpExecutor**   executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnInplaceErfinv(
   void*             workspace,
   uint64_t          workspaceSize,

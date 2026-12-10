@@ -83,13 +83,13 @@
      targetMaskOut[k] = 0b(maskBit[8*k:8*k+8])
      $$
 
-  其中$0 \le b \lt input.size(0), 0 \le n \lt weight.size(0), 0 \le p \lt alignNum, 0 \le k \lt alignNum / 8$。padding位以 pad target=0 参与与公式5相同的掩码比较：当$vocabStartIndex=0$且$vocabEndIndex>0$时padding位为0，否则为1。
+  其中$0 \le b \lt input.size(0), 0 \le n \lt weight.size(0), 0 \le p \lt alignNum, 0 \le k \lt alignNum / 8$。padding位以pad target=0 参与与公式5相同的掩码比较：当$vocabStartIndex=0$且$vocabEndIndex>0$时padding位为0，否则为1。
 
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnFusedLinearOnlineMaxSumGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnFusedLinearOnlineMaxSum”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnFusedLinearOnlineMaxSumGetWorkspaceSize(
   const aclTensor* input,
   const aclTensor* weight,
@@ -106,7 +106,7 @@ aclnnStatus aclnnFusedLinearOnlineMaxSumGetWorkspaceSize(
   aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnFusedLinearOnlineMaxSum(
   void*           workspace,
   uint64_t        workspaceSize,

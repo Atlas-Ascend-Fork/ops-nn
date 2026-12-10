@@ -23,9 +23,9 @@
 
 ## 功能说明
 
-- 接口功能：断言输入张量 `inputCondition`（要求 `numel == 1`）的数值非 0。若其数值为 0（含 bool 的 `False`），
-  Device侧打印 `assertMsg` 指定的消息并触发算子失败；数值非 0 直接通过。本接口**无输出张量**，
-  语义对齐 PyTorch 的 `torch._assert_async`（含 `.msg` 重载语义），可用于在设备侧异步校验条件值。
+- 接口功能：断言输入张量 `inputCondition`（要求 `numel == 1`）的数值非0。若其数值为0（含bool的 `False`），
+  Device侧打印 `assertMsg` 指定的消息并触发算子失败；数值非0 直接通过。本接口**无输出张量**，
+  语义对齐PyTorch的 `torch._assert_async`（含 `.msg` 重载语义），可用于在设备侧异步校验条件值。
 
 - 判定规则（bit-exact，无浮点计算）：
 
@@ -34,19 +34,19 @@
   inputCondition 的单一元素值非 0 (含 bool True)   ->  断言通过: 无任何输出 / 无副作用
   ```
 
-  - 浮点类型（FLOAT16、FLOAT、DOUBLE、BFLOAT16）按符号位掩码判定：FLOAT 取 `& 0x7FFFFFFF`，FLOAT16/BFLOAT16 取 `& 0x7FFF`，
-    DOUBLE 取 `& 0x7FFFFFFFFFFFFFFF`；`+0.0` 与 `-0.0` 均判失败，`NaN`、`+inf`、`-inf` 判通过。
-  - 复数类型（COMPLEX64、COMPLEX128）实部与虚部精确同时为 0（含 `-0.0` 分量）判失败；`NaN`/`±inf` 分量通过。
-  - 整型与布尔类型判全字节零：`0`（含 bool 的 `False`）判失败，非 0（含 `True`）判通过。
+  - 浮点类型（FLOAT16、FLOAT、DOUBLE、BFLOAT16）按符号位掩码判定：FLOAT取 `& 0x7FFFFFFF`，FLOAT16/BFLOAT16 取 `& 0x7FFF`，
+    DOUBLE取 `& 0x7FFFFFFFFFFFFFFF`；`+0.0` 与 `-0.0` 均判失败，`NaN`、`+inf`、`-inf` 判通过。
+  - 复数类型（COMPLEX64、COMPLEX128）实部与虚部精确同时为0（含 `-0.0` 分量）判失败；`NaN`/`±inf` 分量通过。
+  - 整型与布尔类型判全字节零：`0`（含bool的 `False`）判失败，非0（含 `True`）判通过。
 
 - 失败通路：Kernel内以 `AscendC::printf` 打印 `"<assertMsg>\n"` 后调用 `AscendC::Trap()`
-  中断 AI Core，使算子执行失败；失败状态经 stream 同步回传给上层。
+  中断AI Core，使算子执行失败；失败状态经stream同步回传给上层。
 
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnAssertAsyncGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnAssertAsync”接口执行计算。
 
-```Cpp
+```cpp
 aclnnStatus aclnnAssertAsyncGetWorkspaceSize(
   const aclTensor* inputCondition,
   const char*      assertMsg,
@@ -54,7 +54,7 @@ aclnnStatus aclnnAssertAsyncGetWorkspaceSize(
   aclOpExecutor**  executor)
 ```
 
-```Cpp
+```cpp
 aclnnStatus aclnnAssertAsync(
   void*          workspace,
   uint64_t       workspaceSize,
@@ -91,8 +91,8 @@ aclnnStatus aclnnAssertAsync(
     <tr>
       <td>inputCondition（aclTensor*）</td>
       <td>输入</td>
-      <td>待断言的条件张量，对应算子输入 input_condition。数值为 0（含 bool 的 False）判失败。</td>
-      <td><ul><li>不支持空Tensor（numel 必须为 1）。</li><li>numel 必须为 1（rank-0 或任意收缩为单元素的 shape），否则返回 ACLNN_ERR_PARAM_INVALID（161002）。</li><li>维度不超过 8 维，否则返回 ACLNN_ERR_PARAM_INVALID（161002）。</li><li>数据类型须在支持范围内，否则返回 ACLNN_ERR_PARAM_INVALID（161002）。</li></ul></td>
+      <td>待断言的条件张量，对应算子输入input_condition。数值为0（含bool的False）判失败。</td>
+      <td><ul><li>不支持空Tensor（numel必须为1）。</li><li>numel必须为1（rank-0 或任意收缩为单元素的shape），否则返回ACLNN_ERR_PARAM_INVALID（161002）。</li><li>维度不超过8 维，否则返回ACLNN_ERR_PARAM_INVALID（161002）。</li><li>数据类型须在支持范围内，否则返回ACLNN_ERR_PARAM_INVALID（161002）。</li></ul></td>
       <td>BOOL、INT8、INT16、INT32、INT64、UINT8、FLOAT16、FLOAT、DOUBLE、BFLOAT16、COMPLEX64、COMPLEX128</td>
       <td>ND</td>
       <td>0-8 维（numel == 1）</td>
@@ -102,7 +102,7 @@ aclnnStatus aclnnAssertAsync(
       <td>assertMsg（char*）</td>
       <td>输入</td>
       <td>断言失败时打印的消息字符串。</td>
-      <td><ul><li>可为 nullptr，此时按空字符串 "" 处理。</li><li>为 C 字符串，需以 '\0' 结尾。</li><li>可用长度上限 254 字节（长度须小于 255；缓冲 256 字节，含结尾 '\0'），超出时返回 ACLNN_ERR_PARAM_INVALID（161002），不截断。</li></ul></td>
+      <td><ul><li>可为nullptr，此时按空字符串 "" 处理。</li><li>为C字符串，需以 '\0' 结尾。</li><li>可用长度上限254 字节（长度须小于255；缓冲256 字节，含结尾 '\0'），超出时返回ACLNN_ERR_PARAM_INVALID（161002），不截断。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -153,34 +153,34 @@ aclnnStatus aclnnAssertAsync(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>workspaceSize 或 executor 为空指针。</td>
+      <td>workspaceSize或executor为空指针。</td>
     </tr>
     <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="5">161002</td>
-      <td>inputCondition 为空指针。</td>
+      <td>inputCondition为空指针。</td>
     </tr>
     <tr>
-      <td>inputCondition 的维度超过 8 维。</td>
+      <td>inputCondition的维度超过8 维。</td>
     </tr>
     <tr>
-      <td>inputCondition 的 numel 不为 1（含空Tensor）。</td>
+      <td>inputCondition的numel不为1（含空Tensor）。</td>
     </tr>
     <tr>
-      <td>inputCondition 的数据类型不在支持范围之内。</td>
+      <td>inputCondition的数据类型不在支持范围之内。</td>
     </tr>
     <tr>
-      <td>assertMsg 的长度超出上限（长度须小于 255 字节，可用长度上限为 254 字节）。</td>
+      <td>assertMsg的长度超出上限（长度须小于255 字节，可用长度上限为254 字节）。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
       <td>561101</td>
-      <td>API内部创建 aclOpExecutor 失败。</td>
+      <td>API内部创建aclOpExecutor失败。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_NULLPTR</td>
       <td>561103</td>
-      <td>API内部转连续（l0op::Contiguous）返回空指针，或内部 L0 启动器添加算子（ADD_TO_LAUNCHER_LIST_AICORE）失败。</td>
+      <td>API内部转连续（l0op::Contiguous）返回空指针，或内部L0 启动器添加算子（ADD_TO_LAUNCHER_LIST_AICORE）失败。</td>
     </tr>
   </tbody></table>
 
@@ -227,15 +227,15 @@ aclnnStatus aclnnAssertAsync(
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
-  若 `inputCondition` 的数值为 0（含 bool 的 `False`），则断言失败：设备侧打印 `assertMsg` 并触发算子失败，
-  需通过 stream 同步（如 `aclrtSynchronizeStream`）感知失败返回。
+  若 `inputCondition` 的数值为0（含bool的 `False`），则断言失败：设备侧打印 `assertMsg` 并触发算子失败，
+  需通过stream同步（如 `aclrtSynchronizeStream`）感知失败返回。
 
 ## 约束说明
 
 - 确定性说明：aclnnAssertAsync默认确定性实现。
 - 本接口无输出张量、无浮点计算，判定按位bit-exact进行，不适用输出张量的浮点容差（atol/rtol）精度标准。
-- 断言失败发生在设备侧 kernel 内，需通过 stream 同步感知算子失败。
-- 本算子仅支持 aclnn 接口直调通路，不支持动态图（动态 shape）场景。
+- 断言失败发生在设备侧kernel内，需通过stream同步感知算子失败。
+- 本算子仅支持aclnn接口直调通路，不支持动态图（动态shape）场景。
 
 ## 调用示例
 
