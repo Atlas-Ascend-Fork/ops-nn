@@ -191,14 +191,9 @@ private:
     TBuf<QuePosition::VECCALC> castParamBuf_;
     TBuf<QuePosition::VECCALC> castmBuf_;
     TQue<QuePosition::VECIN, 1> m1InRQue_; // r_in(bf16)
-    TQue<QuePosition::VECIN, 1> m1InSQue_; // sum_u_r(fp32)
     TQue<QuePosition::VECIN, 1> m1InMQue_; // m(bf16)
     TQue<QuePosition::VECIN, 1> m1InPQue_; // param(bf16)
     TQue<QuePosition::VECOUT, 1> m1OutPQue_;
-    TBuf<QuePosition::VECCALC> m1FpRBuf_; // fp32 r_out
-    TBuf<QuePosition::VECCALC> m1FpMBuf_; // fp32 m
-    TBuf<QuePosition::VECCALC> m1FpPBuf_; // fp32 param
-    TBuf<QuePosition::VECCALC> m1FpTBuf_; // fp32 out
 
     // Pre phase buffers (allocated on prePipe_, only when sum_r input is absent)
     TQue<QuePosition::VECIN, 1> preInQue_;
@@ -395,17 +390,9 @@ __aicore__ inline void ApplyCamePart4<T>::Init(GM_ADDR paramIn, GM_ADDR m, GM_AD
     if (mShape_ == 1) {
         int64_t mb = M1_CHUNK * sizeof(T);
         prePipe_.InitBuffer(m1InRQue_, 1, mb);
-        prePipe_.InitBuffer(m1InSQue_, 1, M1_CHUNK * sizeof(float));
         prePipe_.InitBuffer(m1InMQue_, 1, mb);
         prePipe_.InitBuffer(m1InPQue_, 1, mb);
         prePipe_.InitBuffer(m1OutPQue_, 1, mb);
-        if constexpr (IS_REDUCED) {
-            int64_t fb = M1_CHUNK * sizeof(float);
-            prePipe_.InitBuffer(m1FpRBuf_, fb);
-            prePipe_.InitBuffer(m1FpMBuf_, fb);
-            prePipe_.InitBuffer(m1FpPBuf_, fb);
-            prePipe_.InitBuffer(m1FpTBuf_, fb);
-        }
     }
 
     if (sumRAddr_ == nullptr) {
@@ -821,14 +808,12 @@ __aicore__ inline void ApplyCamePart4<T>::ProcessParamM1()
         auto out = m1OutPQue_.AllocTensor<T>();
         // register VF does bf16->fp32 Cast, compute, fp32->bf16 Cast (all Reg::)
         {
-#ifdef __CCE_AICORE__
             __ubuf__ T* rAddr = (__ubuf__ T*)rT.GetPhyAddr();
             __ubuf__ T* mAddr = (__ubuf__ T*)mT.GetPhyAddr();
             __ubuf__ T* pAddr = (__ubuf__ T*)pT.GetPhyAddr();
             __ubuf__ T* oAddr = (__ubuf__ T*)out.GetPhyAddr();
             uint32_t totalLen = (uint32_t)cur;
-            M1ParamUpdateVecFull<T>(totalLen, rAddr, mAddr, pAddr, oAddr, c0rc, lr_, mScalar);
-#endif
+            asc_vf_call<M1ParamUpdateVecFull<T>>(totalLen, rAddr, mAddr, pAddr, oAddr, c0rc, lr_, mScalar);
         }
         m1OutPQue_.EnQue<T>(out);
         auto oD = m1OutPQue_.DeQue<T>();

@@ -93,6 +93,48 @@ def _checked_param_update(param, m, r_out, c_out, denom, lr, weight_decay, out_d
     return param_out
 
 
+_TORCH_DTYPE_BY_NAME = {
+    "float16": torch.float16,
+    "fp16": torch.float16,
+    "half": torch.float16,
+    "bfloat16": torch.bfloat16,
+    "bf16": torch.bfloat16,
+    "float32": torch.float32,
+    "fp32": torch.float32,
+    "float": torch.float32,
+    "float64": torch.float64,
+    "fp64": torch.float64,
+    "double": torch.float64,
+}
+
+
+# 算子的输出 dtype（= grad/param 输入 dtype）在 customize_inputs 阶段捕获。
+# TTK 对 mixed/cross_check 判据会强制 golden 走 Promote（fp16→fp32、fp32→fp64），
+# 此时 golden 拿到的输入/输出 dtype 都已被升精度，无法再反推算子真实输出位宽；
+# 而 promote 前调用的 customize_inputs 仍能看到原始的 fp16/fp32，故在此缓存。
+_DECLARED_OUT_DTYPE = None
+
+
+def _declared_out_dtype(kwargs):
+    """解析算子声明的输出 dtype；不可用时返回 None。
+
+    输出是多少位必须由算子契约（CSV/op def 的 output_dtypes）决定，不能用输入
+    数组的 dtype 反推：TTK 对 mixed 判据会强制 golden 走 Promote，把 float16
+    输入以 float32 数组喂给 golden，此时若按输入 dtype 推断就会漏掉 r_out/c_out
+    的 fp16 round，与 kernel 实际读取的 fp16 r/c 不一致。
+    """
+    raw = kwargs.get("output_dtypes")
+    if not raw:
+        return None
+    first = raw
+    while isinstance(first, (tuple, list)):
+        if not first:
+            return None
+        first = first[0]
+    name = str(first).lower().replace("torch.", "").replace("numpy.", "").strip()
+    return _TORCH_DTYPE_BY_NAME.get(name)
+
+
 def apply_came_part4_golden(
     param_in,
     m,
@@ -109,7 +151,10 @@ def apply_came_part4_golden(
     *attr_values,
     **kwargs,
 ):
-    out_dtype = _dtype_of(param_in)
+    declared_out_dtype = _DECLARED_OUT_DTYPE or _declared_out_dtype(kwargs)
+    out_dtype = (
+        declared_out_dtype if declared_out_dtype is not None else _dtype_of(param_in)
+    )
 
     param_f = _to_compute(param_in)
     m_f = _to_compute(m)
@@ -163,6 +208,9 @@ def customize_inputs(
     **kwargs,
 ):
     """约束常规随机用例取值域；边界用例由 golden 显式检查，拒绝非有限参考结果。"""
+    global _DECLARED_OUT_DTYPE
+    # 在 TTK Promote 升精度之前捕获算子真实输出 dtype（= grad/param 输入 dtype）。
+    _DECLARED_OUT_DTYPE = _dtype_of(param_in)
     for tensor in (r_in, c_in, sum_u_r, sum_u_c):
         tensor[...] = np.abs(np.asarray(tensor)) + 0.1
     if sum_r is not None:

@@ -433,8 +433,15 @@ ge::graphStatus FillTilingData(gert::TilingContext* context, const TilingInputs&
         eachCoreBsNum = eachCoreGroups;
     }
 
-    const int64_t ubBytesPerElement = inputs.updateDtypeSize + static_cast<int64_t>(sizeof(int8_t)) +
-                                      (inputs.hasSmoothScales ? inputs.updateDtypeSize : 0);
+    // UB budget per element. The segment-parallel pipelined kernel additionally
+    // allocates a depth-2 updates prefetch queue (pipeUpdatesQ_) on top of the base
+    // depth-1 updates queue, i.e. 2 extra update-dtype buffers per element. Account
+    // for it here so tileElements never lets base+pipeline buffers overrun UB.
+    int64_t ubBytesPerElement = inputs.updateDtypeSize + static_cast<int64_t>(sizeof(int8_t)) +
+                                (inputs.hasSmoothScales ? inputs.updateDtypeSize : 0);
+    if (segmentParallel != 0) {
+        ubBytesPerElement += 2 * inputs.updateDtypeSize;
+    }
     int64_t tileElements = (inputs.ubSize - UB_RESERVED_BYTES) / ubBytesPerElement;
     tileElements = tileElements / VECTOR_LENGTH_FP32 * VECTOR_LENGTH_FP32;
     if (tileElements == 0) {

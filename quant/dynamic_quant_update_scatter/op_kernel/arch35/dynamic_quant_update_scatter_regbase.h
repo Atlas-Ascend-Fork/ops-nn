@@ -164,8 +164,13 @@ protected:
     {
         const int64_t rowLength = tiling_->varOrigLastDimSize;
         int64_t outputOffset = 0;
-        if (!GetOutputOffset(seg0, outputOffset)) {
-            // Fall back to per-row handling if the first index is out of range.
+        int64_t outputOffset1 = 0;
+        const bool ok0 = GetOutputOffset(seg0, outputOffset);
+        const bool ok1 = ok0 && GetOutputOffset(seg0 + 1, outputOffset1);
+        // Only pack when both rows are valid and their outputs are strictly contiguous
+        // (offset(seg0+1) == offset(seg0) + rowLength). Otherwise fall back to per-row
+        // handling so an invalid/non-adjacent second segment is never written blindly.
+        if (!ok1 || outputOffset1 != outputOffset + rowLength) {
             ProcessSegment(seg0);
             ProcessSegment(seg0 + 1);
             return;
