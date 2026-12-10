@@ -203,8 +203,8 @@ aclnnStatus aclnnForeachZeroInplace(
 ## Constraints
 
 - All tensors in the TensorList must use the same data type.
-- aclnnForeachZeroInplace supports in-place zeroing of non-contiguous tensors on Atlas A2/A3 products. It updates only the elements corresponding to the logical view of each tensor. The shape, stride, and offset remain unchanged. The storage data outside the view range remains unchanged.
-- When x is an empty TensorList or all tensors are empty, a successful no-op is executed.
+- On supported products, aclnnForeachZeroInplace supports in-place zeroing of non-contiguous tensors. Only the elements in each tensor's logical view are updated. The shape, stride, and offset remain unchanged, and storage outside the view is preserved.
+- If x is an empty TensorList or all tensors in x are empty, the API returns success without performing computation.
 - The caller must ensure that the logical elements of writable tensors and the writable regions of tensors in the list do not overlap. Multiple non-overlapping views that share storage can be used.
 - Deterministic computation:
   - aclnnForeachZeroInplace defaults to a deterministic implementation.

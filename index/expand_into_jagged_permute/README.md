@@ -74,7 +74,7 @@ $$
       <td>output_size</td>
       <td>属性</td>
       <td><ul><li>输出结果的长度。</li></ul></td>
-      <td>INT32、INT64</td>
+      <td>INT64</td>
       <td>-</td>
     </tr>
   </tbody></table>
@@ -82,11 +82,15 @@ $$
 ## 约束说明
 
 设P为permute的长度，input_offsets和output_offsets的长度均为P+1。
-P=0时output_size必须为0；P>0时output_size必须大于等于P。
 
-input_offsets和output_offsets必须从0开始，P>0时严格单调递增。
-input_offsets的末值等于输入侧总元素数。
-output_offsets的末值必须等于output_size。
+- `output_size`为必选属性；P=0时必须为0，P>0时必须大于等于P。取值范围：
+  - <term>Ascend 950PR&950DT系列产品</term>（arch35）：[0, INT32_MAX]。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>（arch22）：非负。
+- `input_offsets`和`output_offsets`首值必须为0，P>0时严格单调递增；`input_offsets`末值等于输入侧总元素数，`output_offsets`末值等于`output_size`。
+- 参数表中的ND为内部主格式；ACLNN会将NCHW等默认格式元数据规范化为ND，不支持FRACTAL_NZ等私有格式。
+- 非连续Tensor：aclnn接口的三个输入支持非连续Tensor，计算前转换为连续Tensor；`out`的支持情况如下：
+  - <term>Ascend 950PR&950DT系列产品</term>：支持一维非连续Tensor，storage offset和元素stride非负，`output_size`大于1时stride大于0，且按`output_size`、storage offset和stride计算的物理地址不溢出。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：仅支持连续Tensor。
 
 ## 调用说明
 

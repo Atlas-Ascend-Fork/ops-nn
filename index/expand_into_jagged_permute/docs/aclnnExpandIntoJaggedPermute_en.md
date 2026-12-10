@@ -86,57 +86,57 @@ aclnnStatus aclnnExpandIntoJaggedPermute(
     </tr></thead>
     <tbody>
     <tr>
-        <td>permute</td>
+        <td>permute (const aclTensor *)</td>
         <td>Input</td>
         <td>The input permute in the formula, which represents the table-level permutation index.</td>
-        <td>Must be a one-dimensional tensor with values in the range [0, inputLen-1].</td>
+        <td>Shape is (inputLen,). For empty-tensor constraints, see Constraints.</td>
         <td>INT32</td>
         <td>ND</td>
         <td>inputLen</td>
         <td>√</td>
     </tr>
     <tr>
-        <td>inputOffsets</td>
+        <td>inputOffsets (const aclTensor *)</td>
         <td>Input</td>
         <td>The inputOffsets in the formula, which represents the mutually exclusive offsets of table-level lengths.</td>
-        <td>Must be a one-dimensional tensor. The first value is 0. When permute is non-empty, values are strictly monotonically increasing, and the last value is equal to the total number of elements on the input side.</td>
+        <td>Shape is (inputLen+1,). For value constraints, see Constraints.</td>
         <td>Consistent with permute.</td>
         <td>ND</td>
         <td>inputLen+1</td>
         <td>√</td>
     </tr>
     <tr>
-        <td>outputOffsets</td>
+        <td>outputOffsets (const aclTensor *)</td>
         <td>Input</td>
         <td>The outputOffsets in the formula, which represents the mutually exclusive offsets of the target segments in the flattened output space.</td>
-        <td>Must be a one-dimensional tensor. The first value is 0. When permute is non-empty, values are strictly monotonically increasing, and the last value is equal to outputSize.</td>
+        <td>Shape is (inputLen+1,). For value constraints, see Constraints.</td>
         <td>Consistent with permute.</td>
         <td>ND</td>
         <td>inputLen+1</td>
         <td>√</td>
     </tr>
     <tr>
-        <td>outputSize</td>
+        <td>outputSize (int64_t)</td>
         <td>Input</td>
         <td>Represents the length of the output result.</td>
-        <td>-</td>
-        <td>INT32, INT64</td>
+        <td>Required. Ascend 950PR&950DT: [0, INT32_MAX]; Atlas A3/A2: nonnegative.</td>
+        <td>INT64</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
     </tr>
     <tr>
-        <td>out</td>
+        <td>out (const aclTensor *)</td>
         <td>Output</td>
         <td>The output in the formula.</td>
-        <td>The shape is (outputSize). Only contiguous tensors are supported.</td>
+        <td>Shape is (outputSize,). For empty-tensor constraints, see Constraints.</td>
         <td>Consistent with permute.</td>
         <td>ND</td>
-        <td>-</td>
-        <td>×</td>
+        <td>outputSize</td>
+        <td>Ascend 950PR&950DT: √; Atlas A3/A2: ×</td>
     </tr>
     <tr>
-        <td>workspaceSize</td>
+        <td>workspaceSize (uint64_t *)</td>
         <td>Output</td>
         <td>Returns the workspace size to be allocated on the Device side.</td>
         <td>-</td>
@@ -146,7 +146,7 @@ aclnnStatus aclnnExpandIntoJaggedPermute(
         <td>-</td>
     </tr>
     <tr>
-        <td>executor</td>
+        <td>executor (aclOpExecutor **)</td>
         <td>Output</td>
         <td>Returns the op executor, which contains the operator computation flow.</td>
         <td>-</td>
@@ -214,21 +214,21 @@ aclnnStatus aclnnExpandIntoJaggedPermute(
             </thead>
             <tbody>
                 <tr>
-                <td>workspace</td>
+                <td>workspace (void *)</td>
                 <td>Input</td>
                 <td>The workspace memory address allocated on the Device side.</td>
                 </tr>
                 <tr>
-                <td>workspaceSize</td>
+                <td>workspaceSize (uint64_t)</td>
                 <td>Input</td>
                 <td>The workspace size allocated on the Device side, obtained by the first-phase API aclnnExpandIntoJaggedPermuteGetWorkspaceSize.</td>
                 </tr>
                 <tr>
-                <td>executor</td>
+                <td>executor (aclOpExecutor *)</td>
                 <td>Input</td><td> The op executor, which contains the operator computation flow.</td>
                 </tr>
                 <tr>
-                <td>stream</td>
+                <td>stream (aclrtStream)</td>
                 <td>Input</td>
                 <td> Specifies the stream for task execution.</td>
                 </tr>
@@ -253,7 +253,20 @@ aclnnStatus aclnnExpandIntoJaggedPermute(
 
 4. Let P be the length of permute. When P=0, outputSize must be 0. When P>0, outputSize must be greater than or equal to P.
 
-5. out does not support non-contiguous tensors. Only contiguous tensors are supported.
+5. Empty tensors are allowed only when P is 0: permute and out are empty, inputOffsets and outputOffsets are both
+   [0], and outputSize is 0. When P is greater than 0, no input or output tensor may be empty.
+
+6. ND in the parameter table is the internal primary format seen by Tiling. ACLNN normalizes default-format
+   metadata such as NCHW to ND. Private formats such as FRACTAL_NZ are not supported.
+
+- Non-contiguous tensors:
+  - permute, inputOffsets, and outputOffsets support non-contiguous tensors. The API converts them to contiguous
+    tensors before computation.
+  <!-- npu="950" id7 -->
+  - out supports one-dimensional non-contiguous tensors. The storage offset and element stride must be nonnegative,
+    the stride must be greater than 0 when outputSize is greater than 1, and the physical address computed from
+    outputSize, storage offset, and stride must not overflow.
+  <!-- end id7 -->
 
 ## Examples
 

@@ -76,6 +76,67 @@ void CheckOverflowRejected(int64_t stride)
         assert(output[pos] == SENTINEL);
     }
 }
+void CheckCachedSimtOverflowRejected()
+{
+    // segmentCount >= 64 with contiguous output enters the cached segment kernel;
+    // the overflowing source segment is rejected at segment granularity and keeps SENTINEL.
+    constexpr int64_t SEGMENTS = 64;
+    constexpr int64_t SEGMENT_LENGTH = 4;
+    constexpr int64_t OUTPUT_SIZE = SEGMENTS * SEGMENT_LENGTH;
+    constexpr int64_t BAD_SEGMENT = 8;
+    constexpr int64_t BAD_BEGIN = BAD_SEGMENT * SEGMENT_LENGTH;
+    std::vector<int32_t> permute(SEGMENTS);
+    std::iota(permute.begin(), permute.end(), 0);
+    std::vector<int32_t> inputOffsets(SEGMENTS + 1, 0);
+    std::vector<int32_t> outputOffsets(SEGMENTS + 1, 0);
+    for (int64_t segment = 0; segment <= SEGMENTS; ++segment) {
+        inputOffsets[static_cast<size_t>(segment)] = static_cast<int32_t>(segment * SEGMENT_LENGTH);
+        outputOffsets[static_cast<size_t>(segment)] = static_cast<int32_t>(segment * SEGMENT_LENGTH);
+    }
+    // A 4-element target range starting at INT32_MAX - 1 cannot fit in INT32 output.
+    inputOffsets[BAD_SEGMENT] = INT32_MAX - 1;
+    std::vector<int32_t> output(OUTPUT_SIZE + GUARD_ELEMENTS, SENTINEL);
+    ExpandIntoJaggedPermuteTilingData tiling{SEGMENTS, OUTPUT_SIZE, MIN_CORE_OUTPUT, 1, 1, 0};
+    AscendC::blockIdx.x = 0;
+    NsExpandIntoJaggedPermute::Process<int32_t>(
+        reinterpret_cast<GM_ADDR>(permute.data()), reinterpret_cast<GM_ADDR>(inputOffsets.data()),
+        reinterpret_cast<GM_ADDR>(outputOffsets.data()), reinterpret_cast<GM_ADDR>(output.data()), &tiling);
+    for (int64_t pos = 0; pos < OUTPUT_SIZE; ++pos) {
+        if (pos >= BAD_BEGIN && pos < BAD_BEGIN + SEGMENT_LENGTH) {
+            assert(output[static_cast<size_t>(pos)] == SENTINEL);
+        } else {
+            assert(output[static_cast<size_t>(pos)] == static_cast<int32_t>(pos));
+        }
+    }
+    for (size_t pos = OUTPUT_SIZE; pos < output.size(); ++pos) {
+        assert(output[pos] == SENTINEL);
+    }
+}
+void CheckCachedSimtMalformedOffsetsRejected()
+{
+    // segmentCount >= 64: the offsets header contract (first offset 0 and last offset equal
+    // to outputSize) is checked by every thread, so the whole output stays SENTINEL.
+    constexpr int64_t SEGMENTS = 64;
+    constexpr int64_t OUTPUT_SIZE = SEGMENTS * 4;
+    std::vector<int32_t> permute(SEGMENTS);
+    std::iota(permute.begin(), permute.end(), 0);
+    std::vector<int32_t> inputOffsets(SEGMENTS + 1, 0);
+    std::vector<int32_t> outputOffsets(SEGMENTS + 1, 0);
+    for (int64_t segment = 0; segment <= SEGMENTS; ++segment) {
+        inputOffsets[static_cast<size_t>(segment)] = static_cast<int32_t>(segment * 4);
+        outputOffsets[static_cast<size_t>(segment)] = static_cast<int32_t>(segment * 4);
+    }
+    outputOffsets[SEGMENTS] = static_cast<int32_t>(OUTPUT_SIZE - 4); // Violates the header contract.
+    std::vector<int32_t> output(OUTPUT_SIZE + GUARD_ELEMENTS, SENTINEL);
+    ExpandIntoJaggedPermuteTilingData tiling{SEGMENTS, OUTPUT_SIZE, MIN_CORE_OUTPUT, 1, 1, 0};
+    AscendC::blockIdx.x = 0;
+    NsExpandIntoJaggedPermute::Process<int32_t>(
+        reinterpret_cast<GM_ADDR>(permute.data()), reinterpret_cast<GM_ADDR>(inputOffsets.data()),
+        reinterpret_cast<GM_ADDR>(outputOffsets.data()), reinterpret_cast<GM_ADDR>(output.data()), &tiling);
+    for (int32_t value : output) {
+        assert(value == SENTINEL);
+    }
+}
 } // namespace
 
 int main()
@@ -95,6 +156,8 @@ int main()
         RunCase({1, 0}, {0, INT32_MAX_VALUE - 1, INT32_MAX_VALUE}, {0, 2, 4}, stride);
         CheckOverflowRejected(stride);
     }
+    CheckCachedSimtOverflowRejected();
+    CheckCachedSimtMalformedOffsetsRejected();
     std::mt19937 random(RANDOM_SEED);
     for (int trial = 0; trial < RANDOM_CASE_COUNT; ++trial) {
         const int segments = 1 + random() % MAX_SEGMENTS;
@@ -110,5 +173,5 @@ int main()
         RunCase(permute, inputOffsets, outputOffsets, 1);
         RunCase(permute, inputOffsets, outputOffsets, STRIDED_OUTPUT);
     }
-    std::cout << "208 SIMT CPU regression cases passed (not device execution)\n";
+    std::cout << "210 SIMT CPU regression cases passed (not device execution)\n";
 }
