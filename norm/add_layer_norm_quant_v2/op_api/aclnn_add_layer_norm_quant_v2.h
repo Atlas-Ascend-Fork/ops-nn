@@ -60,9 +60,9 @@ extern "C" {
  * 支持 "dynamic" 或 "static", 分别表示动态量化/静态量化。
  * @param [in] epsilon: double 类型，层归一化中用到的防止除0的参数。
  * @param [in] additionalOutput: bool
-类型，用于指定Add的计算结果x是否输出。当为Fasle时，算子不会给xOut输出，xOut此时为脏数据。
+类型，用于指定Add的计算结果x是否输出。当为False时，算子不会给xOut输出，xOut此时为脏数据。
  * @param [in] divMode: bool
-类型，用于指定静态量化计算的算法。当为False时，静态量化计算计算使用乘法，反之亦然。仅仅在quantMode为"dynamic"时生效。
+类型，用于指定静态量化计算的算法。当为False时，静态量化计算计算使用乘法，反之亦然。仅在quantMode为"static"时生效。
  * @param [in] y1Out:
  * 公式中的输出`y1`，数据类型支持INT8，shape需要与x1一致。
  * 支持非连续的Tensor，数据格式支持ND。

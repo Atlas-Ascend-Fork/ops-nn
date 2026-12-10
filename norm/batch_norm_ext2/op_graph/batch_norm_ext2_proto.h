@@ -23,7 +23,7 @@ namespace ge {
 *@brief Performs batch normalization .
 
 *@par Inputs:
-* Five inputs, including: (NHWC or NCHW supported)
+* Five inputs, including: (NCHW, NHWC or ND supported)
 *@li input_x: A 4D Tensor of type float16 or float32.
 *@li input_scale: A 1D Tensor of type float32, for the scaling factor.
 *@li input_offset: A 1D Tensor of type float32, for the scaling offset.
@@ -40,7 +40,7 @@ added to variance to avoid dividing by zero. Defaults to "0.0001".
 is used for training or inference. Defaults to "True" . \n
 
 *@par Outputs:
-* Five outputs, including: (NHWC or NCHW supported)
+* Five outputs, including: (NCHW, NHWC or ND supported)
 *@li output_y: A 4D Tensor of type float16 or float32, for the normalized "x".
 *@li output_mean: A 1D Tensor of type float32, for the mean of "x".
 *@li output_variance: A 1D Tensor of type float32, for the variance of "x".

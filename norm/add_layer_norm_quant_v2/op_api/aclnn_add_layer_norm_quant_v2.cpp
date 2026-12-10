@@ -325,6 +325,13 @@ static bool CheckShapeEqsV2(const aclTensor* x1, const aclTensor* x2, const aclT
     OP_CHECK(weightShapeEqs2, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Tensors scales2/zeroPoints2 shape not same."),
              return false);
 
+    if (isDual && (scales1Optional != nullptr) &&
+        Ops::NN::AclnnUtil::IsRegbase(GetCurrentPlatformInfo().GetCurNpuArch())) {
+        bool scaleShapeEqs = (scales1Optional->GetViewShape() == scales2Optional->GetViewShape());
+        OP_CHECK(scaleShapeEqs, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Tensors scales1/scales2 shape not same."),
+                 return false);
+    }
+
     bool biasShapeEqs = ShapeEqs2OptV2(gamma, biasOptional) || ShapeEqs2OptV2(x1, biasOptional);
     OP_CHECK(biasShapeEqs, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Shape of bias is not same as x1 or gamma."), return false);
 
@@ -556,6 +563,8 @@ aclnnStatus aclnnAddLayerNormQuantV2GetWorkspaceSize(
     bool additionalOutput, bool divMode, aclTensor* y1Out, aclTensor* y2Out, aclTensor* xOut, aclTensor* layernormRes,
     aclTensor* outScales1Out, aclTensor* outScales2Out, uint64_t* workspaceSize, aclOpExecutor** executor)
 {
+    OP_CHECK_COMM_INPUT(workspaceSize, executor);
+
     OP_LOGD("Enter aclnnAddLayerNormQuantV2GetWorkspaceSize");
 
     L2_DFX_PHASE_1(aclnnAddLayerNormQuantV2,

@@ -170,6 +170,48 @@
       <td>ND</td>
     </tr>
     <tr>
+      <td>y1</td>
+      <td>输出</td>
+      <td>表示量化输出Tensor，对应公式中的y1Out。</td>
+      <td>INT8</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>y2</td>
+      <td>输出</td>
+      <td>表示量化输出Tensor，对应公式中的y2Out。</td>
+      <td>INT8</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>x</td>
+      <td>输出</td>
+      <td>表示x1+x2+bias，对应公式中的x。</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>layernorm_res</td>
+      <td>输出</td>
+      <td>表示layernorm的结果输出，对应公式中的y。</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>out_scales1</td>
+      <td>输出</td>
+      <td>表示通过scales1计算的动态量化缩放结果，对应公式中的out_scales1。</td>
+      <td>FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>out_scales2</td>
+      <td>输出</td>
+      <td>表示通过scales2计算的动态量化缩放结果，对应公式中的out_scales2。</td>
+      <td>FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>quant_mode</td>
       <td>可选属性</td>
       <td><ul><li>用于确定融合算子融合的是静态还是动态量化算子，对应公式中的quant_mode。取值可以是"static"或"dynamic"。</li><li>默认值为"dynamic"。</li></ul></td>
@@ -196,48 +238,6 @@
       <td><ul><li>表示静态量化处理scale的方法是乘法或除法，对应公式中的div_mode。</li><li>默认值为true。</li></ul></td>
       <td>BOOL</td>
       <td>-</td>
-    </tr>
-    <tr>
-      <td>y1</td>
-      <td>输出</td>
-      <td>表示量化输出Tensor，对应公式中的y1Out。</td>
-      <td>INT8</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>y2</td>
-      <td>输出</td>
-      <td>表示量化输出Tensor，对应公式中的y2Out。</td>
-      <td>INT8</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>x</td>
-      <td>输出</td>
-      <td>表示x1+x2+bias，对应公式中的x。</td>
-      <td>FLOAT32、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>layernormRes</td>
-      <td>输出</td>
-      <td>表示layernorm的结果输出，对应公式中的y。</td>
-      <td>FLOAT32、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>out_scales1</td>
-      <td>输出</td>
-      <td>表示通过scales1计算的动态量化缩放结果，对应公式中的out_scales1。</td>
-      <td>FLOAT32</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>out_scales2</td>
-      <td>输出</td>
-      <td>表示通过scales2计算的动态量化缩放结果，对应公式中的out_scales2。</td>
-      <td>FLOAT32</td>
-      <td>ND</td>
     </tr>
   </tbody></table>
 
@@ -266,10 +266,11 @@
 
 - 形状约束：
 
+  - `x2`的shape需与`x1`一致。
   - `beta`的shape需与`gamma`一致。
   - `bias`存在时，其shape需与`x1`或`gamma`一致。
-  - `gamma`的维度数不能超过`x1`的维度数。perTensor模式时，`gamma`的shape为`[1, x1的最后一维]`；其他情况时，`gamma`的shape需等于`x1`的后`gammaDimNum`维所构成的shape。
-  - `quant_mode="dynamic"`时，`x1`的维数需不小于2，`out_scales1`、`out_scales2`为`x1`去掉`gamma`所占尾维后的前缀。
+  - `x1`、`gamma`的维度数支持1-8维，且`gamma`的维度数不能超过`x1`的维度数。perTensor模式时，`gamma`的shape为`[1, x1的最后一维]`；其他情况时，`gamma`的shape需等于`x1`的后`gammaDimNum`维所构成的shape。
+  - `quant_mode="dynamic"`时，`x1`的维度数支持2-8维；`out_scales1`、`out_scales2`的shape为`x1`去掉`gamma`所占尾维后的前缀shape（维度数 = `x1`维度数 − `gamma`维度数）。
 
 - 功能维度：
 
@@ -318,4 +319,4 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_add_layer_norm_quant_v2](examples/test_aclnn_add_layer_norm_quant_v2.cpp) | 通过[aclnnAddLayerNormQuantV2](docs/aclnnAddLayerNormQuantV2.md)接口方式调用AddLayerNormQuantV2算子。 |
+| aclnn API  | [test_aclnn_add_layer_norm_quant_v2](examples/test_aclnn_add_layer_norm_quant_v2.cpp) | 通过[aclnnAddLayerNormQuantV2](docs/aclnnAddLayerNormQuantV2.md)接口方式调用AddLayerNormQuantV2算子。 |

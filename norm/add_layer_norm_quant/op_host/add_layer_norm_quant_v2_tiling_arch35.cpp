@@ -305,7 +305,44 @@ bool AddLayerNormQuantV2RegbaseTiling::DoTiling()
                 return false);
     OP_CHECK_IF(!DoUbTiling(), OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "DoUbTiling failed, return false"),
                 return false);
+    OP_CHECK_IF(!CheckWorkspaceSize(),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckWorkspaceSize failed, return false"),
+                return false);
     OP_LOGW(context_->GetNodeName(), "Finish DoTiling");
+    return true;
+}
+
+// dynamic-quant welford 的用户 workspace 随 cols_ 线性增长；按 30GB 上限（与库内
+// apply_came_part2 的 MAX_WORKSPACE 同口径）反推允许的最大 cols_，用“先除后比”避免溢出。
+constexpr uint64_t V2_MAX_USER_WORKSPACE_BYTES = 30ULL * 1024ULL * 1024ULL * 1024ULL; // 30GB
+
+bool AddLayerNormQuantV2RegbaseTiling::CheckWorkspaceSize()
+{
+    if ((!this->isDynamicQuant_) || (this->ubTilingPolicy_ != UB_TILING_POLICY::WELFORD)) {
+        return true;
+    }
+    // 与 SetTilingDataAndTilingKeyAndWorkSpace 的公式一致：fixed + usedCoreNum*bufferNum*outQuantNums*cols*4
+    const uint64_t fixed = static_cast<uint64_t>(this->sysWorkspaceSize_) +
+                           ((1 == this->rowsPerCore_) ? static_cast<uint64_t>(this->usedCoreNum_) * 128ULL * 2ULL :
+                                                        0ULL);
+    const uint64_t perCol = static_cast<uint64_t>(this->usedCoreNum_) * static_cast<uint64_t>(this->bufferNum_) *
+                            static_cast<uint64_t>(this->outQuantNums_) * sizeof(float);
+    OP_CHECK_IF((perCol == 0),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                       "Invalid workspace factor (usedCoreNum/bufferNum/outQuantNums is zero)"),
+                return false);
+    OP_CHECK_IF(
+        (fixed >= V2_MAX_USER_WORKSPACE_BYTES),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "workspace", std::to_string(fixed).c_str(),
+                                              "The system workspace reaches the user workspace limit (30GB)"),
+        return false);
+    const uint64_t maxCols = (V2_MAX_USER_WORKSPACE_BYTES - fixed) / perCol;
+    OP_CHECK_IF((static_cast<uint64_t>(this->cols_) > maxCols),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context_->GetNodeName(), "cols", std::to_string(this->cols_).c_str(),
+                    "The dynamic-quant welford workspace exceeds the user workspace limit (30GB); "
+                    "reduce the normalization length"),
+                return false);
     return true;
 }
 
@@ -853,6 +890,14 @@ bool AddLayerNormQuantV2RegbaseTiling::CheckOptionalTensor()
     this->offset1Exist_ = (nullptr != offset1Shape);
     this->offset2Exist_ = (nullptr != offset2Shape);
 
+    OP_CHECK_IF((this->scale1Exist_ && this->scale2Exist_) && ((*scale1Shape) != (*scale2Shape)),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "scales1 and scales2",
+                                                       (Ops::Base::ToString(scale1Shape->GetStorageShape()) + " and " +
+                                                        Ops::Base::ToString(scale2Shape->GetStorageShape()))
+                                                           .c_str(),
+                                                       "The shapes of scales1 and scales2 should be the same"),
+                return false);
+
     // static per-tensor 判据与 aclnn L2 一致：gamma 为 [1, x1 的最后一维]，
     // 且 scales1 为 1 维、元素数为 1。
     if ((!this->isDynamicQuant_) && this->scale1Exist_) {
@@ -919,6 +964,11 @@ bool AddLayerNormQuantV2RegbaseTiling::CheckOptionalTensor()
     size_t outScaleDimNum = outScale1Shape->GetStorageShape().GetDimNum();
     OP_LOGI("CheckOptionalTensor", "outScaleDimNum=%zu", outScaleDimNum);
     if (this->isDynamicQuant_) {
+        OP_CHECK_IF((elewiseDimNum < 2),
+                    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                        context_->GetNodeName(), "x1", std::to_string(elewiseDimNum).c_str(),
+                        "In dynamic quant mode, the shape dim of x1 must be greater than or equal to 2"),
+                    return false);
         // gamma维度数不能大于x的维度数
         bool gammaShapeMatched = (weightDimNum <= elewiseDimNum);
         size_t tailDimOffset = gammaShapeMatched ? (elewiseDimNum - weightDimNum) : 0;

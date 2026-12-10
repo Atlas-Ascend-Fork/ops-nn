@@ -99,18 +99,18 @@
       <td>ND</td>
     </tr>
     <tr>
-      <td>epsilon</td>
-      <td>可选属性</td>
-      <td><ul><li>数值稳定性常量，加在batch_variance上再开方，公式中的epsilon，必须大于0。</li><li>默认值为0.0001。</li></ul></td>
-      <td>FLOAT32</td>
-      <td>-</td>
-    </tr>
-    <tr>
       <td>y</td>
       <td>输出</td>
       <td>损失对前向输入x的梯度dx，公式中的y。shape、数据格式、数据类型与grads一致。</td>
       <td>FLOAT16、FLOAT、BFLOAT16</td>
       <td>NCDHW、NDHWC、NDC1HWC0</td>
+    </tr>
+    <tr>
+      <td>epsilon</td>
+      <td>可选属性</td>
+      <td><ul><li>数值稳定性常量，加在batch_variance上再开方，公式中的epsilon，必须大于0。</li><li>默认值为0.0001。</li></ul></td>
+      <td>FLOAT32</td>
+      <td>-</td>
     </tr>
   </tbody></table>
 

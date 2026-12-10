@@ -25,18 +25,18 @@ namespace ge {
 *  rstd = 1 / (sqrt(Var(x) + eps)) \n
 *  layernorm_res = (x - E(x)) * rstd * gamma + beta \n
 *  when quant_mode = "static" and div_mode=true, output out_scales1 and out_scales2 are invalid: \n
-*  y1 = round(y / scales1) + zero_points1 \n
-*  y2 = round(y / scales2) + zero_points2 \n
+*  y1Out = round(y / scales1 + zero_points1) \n
+*  y2Out = round(y / scales2 + zero_points2) \n
 *  when quant_mode = "static" and div_mode=false, output out_scales1 and out_scales2 are invalid: \n
-*  y1 = round(y * scales1) + zero_points1 \n
-*  y2 = round(y * scales2) + zero_points2 \n
+*  y1Out = round(y * scales1 + zero_points1) \n
+*  y2Out = round(y * scales2 + zero_points2) \n
 *  when quant_mode = "dynamic": \n
 *  tmp1 = y * scales1 \n
 *  tmp2 = y * scales2 \n
 *  out_scales1 = reduce_max(abs(tmp1))/127 \n
 *  out_scales2 = reduce_max(abs(tmp2))/127 \n
-*  y1 = round(tmp1 / out_scales1) \n
-*  y2 = round(tmp2 / out_scales2) \n
+*  y1Out = round(tmp1 / out_scales1) \n
+*  y2Out = round(tmp2 / out_scales2) \n
 
 * @par Inputs
 * @li x1: A tensor for add compute. Support dtype: float32, float16, bfloat16, support format: ND.

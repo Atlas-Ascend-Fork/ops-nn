@@ -148,6 +148,10 @@ struct BatchNormExt2RARBlockSplitRTilingData {
     float momentum;
     float momentumReverse;
     int32_t useRunningMeanVar;
+    float nHi;
+    float nLo;
+    float nMinusOneHi;
+    float nMinusOneLo;
 };
 
 struct BatchNormExt2InferTilingData {

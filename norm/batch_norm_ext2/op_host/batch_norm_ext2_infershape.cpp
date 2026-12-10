@@ -23,6 +23,7 @@ using namespace ge;
 namespace ops {
 static constexpr int64_t X_INPUT_IDX = 0;
 static constexpr int64_t SCALE_INPUT_IDX = 1;
+static constexpr int64_t OFFSET_INPUT_IDX = 2;
 static constexpr int64_t MEAN_INPUT_IDX = 3;
 static constexpr int64_t VARIANCE_INPUT_IDX = 4;
 static constexpr int64_t Y_OUTPUT_IDX = 0;
@@ -32,6 +33,20 @@ static constexpr int64_t RESERVE_SPACE_1_OUTPUT_IDX = 3;
 static constexpr int64_t RESERVE_SPACE_2_OUTPUT_IDX = 4;
 // def 属性顺序: epsilon(0) / data_format(1) / is_training(2)
 static constexpr int64_t IS_TRAINING_ATTR_IDX = 2;
+
+// 空张量判定: 任一维为 0 即视作空张量。未知维(-1)与未知秩(-2)不参与该判定。
+static bool HasZeroDim(const gert::Shape* shape)
+{
+    if (shape == nullptr) {
+        return false;
+    }
+    for (size_t i = 0; i < shape->GetDimNum(); ++i) {
+        if (shape->GetDim(i) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
 
 static ge::graphStatus BatchNormExt2InferShape(gert::InferShapeContext* context)
 {
@@ -70,6 +85,20 @@ static ge::graphStatus BatchNormExt2InferShape(gert::InferShapeContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, reserveSpace1Shape);
     gert::Shape* reserveSpace2Shape = context->GetOutputShape(RESERVE_SPACE_2_OUTPUT_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context, reserveSpace2Shape);
+
+    // 空张量校验: README 声明不支持空张量。x 任一维为 0、1D 参数长度为 0 均拒绝。
+    // 未知维(-1)/未知秩(-2)不参与该判定（未知秩在下方早退）。
+    if (HasZeroDim(xShape)) {
+        OP_LOGE(context->GetNodeName(), "input_x does not support empty tensor.");
+        return GRAPH_FAILED;
+    }
+    const gert::Shape* offsetShape = context->GetInputShape(OFFSET_INPUT_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, offsetShape);
+    if (HasZeroDim(scaleShape) || HasZeroDim(offsetShape) || HasZeroDim(meanInShape) || HasZeroDim(varianceInShape)) {
+        OP_LOGE(context->GetNodeName(),
+                "input_scale/input_offset/input_mean/input_variance do not support empty tensor.");
+        return GRAPH_FAILED;
+    }
 
     // 动态 rank(-2):输出 shape 随输入传递未知 rank,避免把 -2 标记值推成非法形状
     if (Ops::Base::IsUnknownRank(*xShape)) {

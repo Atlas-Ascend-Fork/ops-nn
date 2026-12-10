@@ -45,9 +45,9 @@
       y1Out = round(y / scales1Optional + zeroPoints1Optional)
       $$
 
-      $
+      $$
       y2Out = round(y / scales2Optional + zeroPoints2Optional), \quad \text{ if and only if scales2Optional exists}
-      $
+      $$
 
     - When divMode is set to false, the fused quantization operator is AscendQuantV2, and the formula is as follows:
 
@@ -55,9 +55,9 @@
       y1Out = round(y * scales1Optional + zeroPoints1Optional)
       $$
 
-      $
+      $$
       y2Out = round(y * scales2Optional + zeroPoints2Optional), \quad \text{ if and only if scales2Optional exists}
-      $
+      $$
 
   - When quantMode is set to "dynamic", the inputs zeroPoints1Optional and zeroPoints2Optional have no practical significance. The fused quantization operator is DynamicQuant, and divMode is ineffective in this case:
 
@@ -206,7 +206,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
     </tr>
     <tr>
       <td>biasOptional (aclTensor*)</td>
-      <td>Input</td>
+      <td>Optional input</td>
       <td>Optional input parameter. An aclTensor that satisfies the following constraints can be passed in, or nullptr can be used as a placeholder to indicate that the optional input does not exist. Indicates the input of the addition computation in AddLayerNorm. The computation x1 + x2 + biasOptional is performed within the operator, and layer normalization is performed on the computation result. Corresponds to biasOptional in the formula.</td>
       <td><ul><li>Supports empty tensor.</li><li>When quantMode = "static", the shape supports 1-8 dimensions.</li><li>When quantMode = "dynamic", the shape supports 2-8 dimensions.</li><li>The data type must be consistent with x1.</li><li>The shape can be consistent with gamma or x1. In perTensor mode, the shape is consistent with x1.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
@@ -216,7 +216,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
     </tr>
     <tr>
       <td>scales1Optional (aclTensor*)</td>
-      <td>Input</td>
+      <td>Optional input</td>
       <td>Optional input parameter. Indicates the scale/smooth input in the first fused quantization operator. Corresponds to scales1Optional in the formula.</td>
       <td><ul><li>Supports empty tensor.</li><li>The shape can be consistent with gamma or be [1]. In perTensor mode, the shape is [1].</li><li>When an optional input parameter is passed in, see <a href="#constraints">Constraints</a> for the data type and value constraints.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
@@ -226,7 +226,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
     </tr>
     <tr>
       <td>scales2Optional (aclTensor*)</td>
-      <td>Input</td>
+      <td>Optional input</td>
       <td>Optional input parameter. Indicates the scale/smooth input in the second fused quantization operator. Corresponds to scales2Optional in the formula.</td>
       <td><ul><li>Supports empty tensor.</li><li>The data type and shape must be consistent with scales1Optional.</li><li>When an optional input parameter is passed in, see <a href="#constraints">Constraints</a> for the value constraints.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
@@ -236,7 +236,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
     </tr>
     <tr>
       <td>zeroPoints1Optional (aclTensor*)</td>
-      <td>Input</td>
+      <td>Optional input</td>
       <td>Optional input parameter. Indicates the zeroPoints input in the first fused quantization operator. Valid only when quantMode = "static". Corresponds to zeroPoints1Optional in the formula.</td>
       <td><ul><li>Supports empty tensor.</li><li>The data type and shape must be consistent with scales1Optional.</li><li>When an optional input parameter is passed in, see <a href="#constraints">Constraints</a> for the value constraints.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
@@ -246,7 +246,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
     </tr>
     <tr>
       <td>zeroPoints2Optional (aclTensor*)</td>
-      <td>Input</td>
+      <td>Optional input</td>
       <td>Optional input parameter. Indicates the zeroPoints input in the second fused quantization operator. Valid only when quantMode = "static". Corresponds to zeroPoints2Optional in the formula.</td>
       <td><ul><li>Supports empty tensor.</li><li>The data type and shape must be consistent with scales1Optional.</li><li>When an optional input parameter is passed in, see <a href="#constraints">Constraints</a> for the value constraints.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
@@ -480,8 +480,8 @@ aclnnStatus aclnnAddLayerNormQuantV2(
   <!-- npu="950" id7 -->
   - <term>Ascend 950PR&950DT products</term>:
     - Supports `quantMode` values "static" or "dynamic". When `quantMode="dynamic"`, `gamma` supports 2-8 dimensions.
-    - Supports perChannel and perTensor quantization modes. In perChannel mode, the shapes of `scales1Optional`, `scales2Optional`, `zeroPoints1Optional`, and `zeroPoints2Optional` are consistent with `gamma`. In perTensor mode, the shape of the above inputs is `[1]`, and `gamma` is [1, the last dimension of x1].
-    - The data type of `scales1Optional`, `scales2Optional`, `zeroPoints1Optional`, and `zeroPoints2Optional` can be consistent with `x1`, or be FLOAT32 (when `x1` is FLOAT16/BFLOAT16).
+    - `quantMode="static"` supports perChannel and perTensor quantization modes, and `quantMode="dynamic"` supports perChannel mode only. In perChannel mode, the shapes of `scales1Optional`, `scales2Optional`, `zeroPoints1Optional`, and `zeroPoints2Optional` are consistent with `gamma`. In perTensor mode, the shape of the above inputs is `[1]`, and `gamma` is [1, the last dimension of x1].
+    - The data type of `scales1Optional`, `scales2Optional`, `zeroPoints1Optional`, and `zeroPoints2Optional` can be consistent with `x1`, or be FLOAT32 (when `x1` is FLOAT16/BFLOAT16). For `quantMode="dynamic"`, they must be consistent with `x1` (FLOAT16 or BFLOAT16).
   <!-- end id7 -->
 
   <!-- npu="A3,910b" id8 -->
@@ -560,6 +560,7 @@ The sample code is as follows, for reference only. For the specific compilation 
 #include <iostream>
 #include <vector>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include "acl/acl.h"
 #include "aclnnop/aclnn_add_layer_norm_quant_v2.h"
@@ -571,9 +572,9 @@ The sample code is as follows, for reference only. For the specific compilation 
         }                            \
     } while (0)
 
-#define LOG_PRINT(message, ...)         \
-    do {                                \
-        printf(message, ##__VA_ARGS__); \
+#define LOG_PRINT(message, ...)              \
+    do {                                     \
+        std::printf(message, ##__VA_ARGS__); \
     } while (0)
 
 int64_t GetShapeSize(const std::vector<int64_t>& shape)
@@ -625,13 +626,22 @@ std::vector<uint16_t> MakeFp16Data(size_t size, float value)
 
 int Init(int32_t deviceId, aclrtStream* stream)
 {
-    // Boilerplate. Initialize resources.
+    // Boilerplate. Initialize resources; on failure, release resources allocated in this function to avoid context leak.
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+    if (ret != ACL_SUCCESS) {
+        LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret);
+        aclFinalize();
+        return ret;
+    }
     ret = aclrtCreateStream(stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+    if (ret != ACL_SUCCESS) {
+        LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret);
+        aclrtResetDevice(deviceId);
+        aclFinalize();
+        return ret;
+    }
     return 0;
 }
 
@@ -642,10 +652,20 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
     auto size = GetShapeSize(shape) * sizeof(T);
     // Call aclrtMalloc to allocate device-side memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-    // Call aclrtMemcpy to copy host-side data to device-side memory.
+    if (ret != ACL_SUCCESS) {
+        LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret);
+        *deviceAddr = nullptr;
+        return ret;
+    }
+    // Call aclrtMemcpy to copy host data to device-side memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+    if (ret != ACL_SUCCESS) {
+        LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret);
+        // Free the device memory allocated in this call when copy fails, so the caller does not hold an invalid address.
+        aclrtFree(*deviceAddr);
+        *deviceAddr = nullptr;
+        return ret;
+    }
 
     // Compute the strides of the contiguous tensor.
     std::vector<int64_t> strides(shape.size(), 1);
@@ -653,7 +673,7 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // Call aclCreateTensor to create an aclTensor.
+    // Call aclCreateTensor to create the aclTensor.
     *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                               shape.data(), shape.size(), *deviceAddr);
     return 0;
@@ -661,15 +681,15 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
 
 int main()
 {
-    // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+    // 1. (Boilerplate) device/stream initialization, see the ACL API manual.
     // Fill in deviceId according to the actual device.
     int32_t deviceId = 0;
-    aclrtStream stream;
+    aclrtStream stream = nullptr;
     auto ret = Init(deviceId, &stream);
-    // Handle check according to your own needs.
+    // Init already releases resources on failure; return directly here.
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-    // 2. Construct inputs and outputs. Custom construction is required based on the API. This example calls the use case without the bias optional input.
+    // 2. Construct inputs and outputs according to the API definition. This example uses no optional bias input.
     float eps = 1e-6;
     bool additionalOut = false;
     bool divMode = false;
@@ -677,11 +697,11 @@ int main()
 
     std::vector<int64_t> xShape = {1, 32};
     std::vector<int64_t> gammaShape = {1, 32};
-    // scales/zeroPoints must have the same shape as gamma (per-channel quantization). The AddLayerNormQuant kernel on A5 requires this constraint.
     std::vector<int64_t> scaleShape = {1, 32};
 
     std::vector<int64_t> reduceShape = {1};
 
+    // Declare and initialize all resource handles as null, so failure paths can also release them via the cleanup label.
     void* x1DeviceAddr = nullptr;
     void* x2DeviceAddr = nullptr;
     void* betaDeviceAddr = nullptr;
@@ -690,13 +710,17 @@ int main()
     void* s1DeviceAddr = nullptr;
     void* z1DeviceAddr = nullptr;
 
-    // Device address for the output without bias.
+    // Device addresses for outputs used in the no-bias case.
     void* y1DeviceAddr = nullptr;
     void* y2DeviceAddr = nullptr;
     void* xDeviceAddr = nullptr;
     void* layernormResDeviceAddr = nullptr;
     void* outScales1DeviceAddr = nullptr;
     void* outScales2DeviceAddr = nullptr;
+
+    void* workspaceAddr = nullptr;
+    uint64_t workspaceSize = 0;
+    aclOpExecutor* executor = nullptr;
 
     aclTensor* x1 = nullptr;
     aclTensor* x2 = nullptr;
@@ -706,7 +730,7 @@ int main()
     aclTensor* s1 = nullptr;
     aclTensor* z1 = nullptr;
 
-    // aclTensor without bias.
+    // aclTensors used in the no-bias case.
     aclTensor* y1 = nullptr;
     aclTensor* y2 = nullptr;
     aclTensor* x = nullptr;
@@ -718,6 +742,9 @@ int main()
     int64_t gammaShapeSize = GetShapeSize(gammaShape);
     int64_t scaleShapeSize = GetShapeSize(scaleShape);
     int64_t reduceShapeSize = GetShapeSize(reduceShape);
+    int64_t y1Size = GetShapeSize(xShape);
+    int64_t xSize = GetShapeSize(xShape);
+    int64_t layernormResSize = GetShapeSize(xShape);
 
     std::vector<uint16_t> x1HostData = MakeFp16Data(xShapeSize, 1.0f);
     std::vector<uint16_t> x2HostData = MakeFp16Data(xShapeSize, 1.0f);
@@ -728,7 +755,7 @@ int main()
     std::vector<uint16_t> s1HostData = MakeFp16Data(scaleShapeSize, 1.0f);
     std::vector<uint16_t> z1HostData = MakeFp16Data(scaleShapeSize, 1.0f);
 
-    // HostData without bias.
+    // Host data used in the no-bias case.
     std::vector<int8_t> y1HostData(xShapeSize, 0);
     std::vector<int8_t> y2HostData(xShapeSize, 0);
     std::vector<uint16_t> xHostData(xShapeSize, 0);
@@ -736,146 +763,199 @@ int main()
     std::vector<float> outScales1HostData(reduceShapeSize, 0);
     std::vector<float> outScales2HostData(reduceShapeSize, 0);
 
-    // Create the self aclTensor.
-    ret = CreateAclTensor(x1HostData, xShape, &x1DeviceAddr, aclDataType::ACL_FLOAT16, &x1);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
-    ret = CreateAclTensor(x2HostData, xShape, &x2DeviceAddr, aclDataType::ACL_FLOAT16, &x2);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
-    ret = CreateAclTensor(gammaHostData, gammaShape, &gammaDeviceAddr, aclDataType::ACL_FLOAT16, &gamma);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
-    ret = CreateAclTensor(betaHostData, gammaShape, &betaDeviceAddr, aclDataType::ACL_FLOAT16, &beta);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
-    ret = CreateAclTensor(biasHostData, gammaShape, &biasDeviceAddr, aclDataType::ACL_FLOAT16, &bias);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
-    ret = CreateAclTensor(s1HostData, scaleShape, &s1DeviceAddr, aclDataType::ACL_FLOAT16, &s1);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
-    ret = CreateAclTensor(z1HostData, scaleShape, &z1DeviceAddr, aclDataType::ACL_FLOAT16, &z1);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    // Result buffers are also declared up front so that goto cleanup never jumps over initialized local variables.
+    std::vector<int8_t> resultDataY1(xShapeSize, 0);
+    std::vector<int8_t> resultDataY2(xShapeSize, 0);
+    std::vector<uint16_t> resultDataX(xShapeSize, 0);
+    std::vector<uint16_t> resultDataLayernormRes(xShapeSize, 0);
 
-    // Create the aclTensor without bias.
+    // Create input aclTensors.
+    ret = CreateAclTensor(x1HostData, xShape, &x1DeviceAddr, aclDataType::ACL_FLOAT16, &x1);
+    CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
+    ret = CreateAclTensor(x2HostData, xShape, &x2DeviceAddr, aclDataType::ACL_FLOAT16, &x2);
+    CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
+    ret = CreateAclTensor(gammaHostData, gammaShape, &gammaDeviceAddr, aclDataType::ACL_FLOAT16, &gamma);
+    CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
+    ret = CreateAclTensor(betaHostData, gammaShape, &betaDeviceAddr, aclDataType::ACL_FLOAT16, &beta);
+    CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
+    ret = CreateAclTensor(biasHostData, gammaShape, &biasDeviceAddr, aclDataType::ACL_FLOAT16, &bias);
+    CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
+    ret = CreateAclTensor(s1HostData, scaleShape, &s1DeviceAddr, aclDataType::ACL_FLOAT16, &s1);
+    CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
+    ret = CreateAclTensor(z1HostData, scaleShape, &z1DeviceAddr, aclDataType::ACL_FLOAT16, &z1);
+    CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
+
+    // Create output aclTensors for the no-bias case.
     ret = CreateAclTensor(y1HostData, xShape, &y1DeviceAddr, aclDataType::ACL_INT8, &y1);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
     ret = CreateAclTensor(y2HostData, xShape, &y2DeviceAddr, aclDataType::ACL_INT8, &y2);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
     ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT16, &x);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
     ret = CreateAclTensor(layernormResHostData, xShape, &layernormResDeviceAddr, aclDataType::ACL_FLOAT16,
                           &layernormRes);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
     ret = CreateAclTensor(outScales1HostData, reduceShape, &outScales1DeviceAddr, aclDataType::ACL_FLOAT, &outScales1);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
     ret = CreateAclTensor(outScales2HostData, reduceShape, &outScales2DeviceAddr, aclDataType::ACL_FLOAT, &outScales2);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
 
-    // Example of calling the aclnnAddLayerNormQuantV2 API.
+    // Example of calling aclnnAddLayerNormQuantV2.
 
-    // 1. Example without the bias optional input.
-    // Call the first-phase API of aclnnAddLayerNormQuantV2.
-    uint64_t workspaceSize = 0;
-    aclOpExecutor* executor;
+    // 1. Example without the optional bias input.
+    // Call the first-stage interface of aclnnAddLayerNormQuantV2.
     ret = aclnnAddLayerNormQuantV2GetWorkspaceSize(x1, x2, gamma, beta, nullptr, s1, nullptr, z1, nullptr, quantMode,
                                                    eps, additionalOut, divMode, y1, y2, x, layernormRes, outScales1,
                                                    outScales2, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnAddLayerNormQuantV2GetWorkspaceSize failed. ERROR: %d\n", ret);
-              return ret);
+              goto cleanup);
 
-    // 2. Allocate device memory based on the workspaceSize computed by the first-phase API.
-    void* workspaceAddr = nullptr;
+    // 2. Allocate device memory according to workspaceSize returned by the first-stage interface.
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret;);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); goto cleanup);
     }
-    // 3. Call the second-phase API of aclnnAddLayerNormQuantV2.
+    // 3. Call the second-stage interface of aclnnAddLayerNormQuantV2.
     ret = aclnnAddLayerNormQuantV2(workspaceAddr, workspaceSize, executor, stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnAddLayerNormQuantV2 failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnAddLayerNormQuantV2 failed. ERROR: %d\n", ret); goto cleanup);
 
-    // 4. (Boilerplate) Synchronize and wait for the task to finish.
+    // 4. (Boilerplate) Synchronize to wait for task completion.
     ret = aclrtSynchronizeStream(stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); goto cleanup);
 
-    // 5. Obtain the output value. Copy the result from device-side memory to the host side. Modify based on the specific API definition.
+    // 5. Copy the output results from device to host according to the API definition.
 
-    auto y1Size = GetShapeSize(xShape);
-    std::vector<int8_t> resultDataY1(y1Size, 0);
     ret = aclrtMemcpy(resultDataY1.data(), resultDataY1.size() * sizeof(resultDataY1[0]), y1DeviceAddr,
                       y1Size * sizeof(resultDataY1[0]), ACL_MEMCPY_DEVICE_TO_HOST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from Device to host failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from Device to host failed. ERROR: %d\n", ret); goto cleanup);
     LOG_PRINT("==== AddLayerNormQuantV2 y1 output\n");
     for (int64_t i = 0; i < y1Size; i++) {
         LOG_PRINT("result[%ld] is: %d\n", i, resultDataY1[i]);
     }
 
-    auto y2Size = GetShapeSize(xShape);
-    std::vector<int8_t> resultDataY2(y2Size, 0);
-    ret = aclrtMemcpy(resultDataY2.data(), resultDataY2.size() * sizeof(resultDataY2[0]), y2DeviceAddr,
-                      y2Size * sizeof(resultDataY2[0]), ACL_MEMCPY_DEVICE_TO_HOST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from Device to host failed. ERROR: %d\n", ret); return ret);
-    LOG_PRINT("==== AddLayerNormQuantV2 y2 output\n");
-    for (int64_t i = 0; i < y2Size; i++) {
-        LOG_PRINT("result[%ld] is: %d\n", i, resultDataY2[i]);
+    // y2 has no actual meaning in this example: scales2 and zeroPoints2 are passed as nullptr to GetWorkspaceSize.
+    // Per README "when scales2 is absent, y2Out is meaningless and can be ignored", y2 is not read or printed,
+    // to avoid printing undefined output.
+    LOG_PRINT("==== AddLayerNormQuantV2 y2 output: skipped (scales2 is nullptr, y2Out is undefined)\n");
+
+    // x is valid only when additionalOut=true: per additionalOutput in aclnn_add_layer_norm_quant_v2.h,
+    // when it is false the operator does not write xOut, so xOut contains dirty data and must not be read or printed.
+    if (additionalOut) {
+        ret = aclrtMemcpy(resultDataX.data(), resultDataX.size() * sizeof(resultDataX[0]), xDeviceAddr,
+                          xSize * sizeof(resultDataX[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from Device to host failed. ERROR: %d\n", ret);
+                  goto cleanup);
+        LOG_PRINT("==== AddLayerNormQuantV2 x output\n");
+        for (int64_t i = 0; i < xSize; i++) {
+            LOG_PRINT("result[%ld] is: %f\n", i, Fp16ToFloat(resultDataX[i]));
+        }
+    } else {
+        LOG_PRINT("==== AddLayerNormQuantV2 x output: skipped (additionalOut=false, xOut is undefined)\n");
     }
 
-    auto xSize = GetShapeSize(xShape);
-    std::vector<uint16_t> resultDataX(xSize, 0);
-    ret = aclrtMemcpy(resultDataX.data(), resultDataX.size() * sizeof(resultDataX[0]), xDeviceAddr,
-                      xSize * sizeof(resultDataX[0]), ACL_MEMCPY_DEVICE_TO_HOST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from Device to host failed. ERROR: %d\n", ret); return ret);
-    LOG_PRINT("==== AddLayerNormQuantV2 x output\n");
-    for (int64_t i = 0; i < xSize; i++) {
-        LOG_PRINT("result[%ld] is: %f\n", i, Fp16ToFloat(resultDataX[i]));
-    }
-
-    auto layernormResSize = GetShapeSize(xShape);
-    std::vector<uint16_t> resultDataLayernormRes(layernormResSize, 0);
     ret = aclrtMemcpy(resultDataLayernormRes.data(), resultDataLayernormRes.size() * sizeof(resultDataLayernormRes[0]),
                       layernormResDeviceAddr, layernormResSize * sizeof(resultDataLayernormRes[0]),
                       ACL_MEMCPY_DEVICE_TO_HOST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from Device to host failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from Device to host failed. ERROR: %d\n", ret); goto cleanup);
     LOG_PRINT("==== AddLayerNormQuantV2 layernormRes output\n");
     for (int64_t i = 0; i < layernormResSize; i++) {
         LOG_PRINT("result[%ld] is: %f\n", i, Fp16ToFloat(resultDataLayernormRes[i]));
     }
 
-    // 6. Release aclTensor and aclScalar. Modify based on the specific API definition.
-    aclDestroyTensor(x1);
-    aclDestroyTensor(x2);
-    aclDestroyTensor(beta);
-    aclDestroyTensor(gamma);
-    aclDestroyTensor(bias);
-    aclDestroyTensor(s1);
-    aclDestroyTensor(z1);
+cleanup:
+    // 6. Destroy aclTensor and aclScalar according to the API definition; both success and failure paths release here.
+    if (x1 != nullptr) {
+        aclDestroyTensor(x1);
+    }
+    if (x2 != nullptr) {
+        aclDestroyTensor(x2);
+    }
+    if (beta != nullptr) {
+        aclDestroyTensor(beta);
+    }
+    if (gamma != nullptr) {
+        aclDestroyTensor(gamma);
+    }
+    if (bias != nullptr) {
+        aclDestroyTensor(bias);
+    }
+    if (s1 != nullptr) {
+        aclDestroyTensor(s1);
+    }
+    if (z1 != nullptr) {
+        aclDestroyTensor(z1);
+    }
 
-    aclDestroyTensor(y1);
-    aclDestroyTensor(y2);
-    aclDestroyTensor(x);
-    aclDestroyTensor(layernormRes);
-    aclDestroyTensor(outScales1);
-    aclDestroyTensor(outScales2);
+    if (y1 != nullptr) {
+        aclDestroyTensor(y1);
+    }
+    if (y2 != nullptr) {
+        aclDestroyTensor(y2);
+    }
+    if (x != nullptr) {
+        aclDestroyTensor(x);
+    }
+    if (layernormRes != nullptr) {
+        aclDestroyTensor(layernormRes);
+    }
+    if (outScales1 != nullptr) {
+        aclDestroyTensor(outScales1);
+    }
+    if (outScales2 != nullptr) {
+        aclDestroyTensor(outScales2);
+    }
 
-    // 7. Release device resources. Modify based on the specific API definition.
-    aclrtFree(x1DeviceAddr);
-    aclrtFree(x2DeviceAddr);
-    aclrtFree(gammaDeviceAddr);
-    aclrtFree(betaDeviceAddr);
-    aclrtFree(biasDeviceAddr);
-    aclrtFree(s1DeviceAddr);
-    aclrtFree(z1DeviceAddr);
+    // 7. Release device resources according to the API definition.
+    if (x1DeviceAddr != nullptr) {
+        aclrtFree(x1DeviceAddr);
+    }
+    if (x2DeviceAddr != nullptr) {
+        aclrtFree(x2DeviceAddr);
+    }
+    if (gammaDeviceAddr != nullptr) {
+        aclrtFree(gammaDeviceAddr);
+    }
+    if (betaDeviceAddr != nullptr) {
+        aclrtFree(betaDeviceAddr);
+    }
+    if (biasDeviceAddr != nullptr) {
+        aclrtFree(biasDeviceAddr);
+    }
+    if (s1DeviceAddr != nullptr) {
+        aclrtFree(s1DeviceAddr);
+    }
+    if (z1DeviceAddr != nullptr) {
+        aclrtFree(z1DeviceAddr);
+    }
 
-    aclrtFree(y1DeviceAddr);
-    aclrtFree(y2DeviceAddr);
-    aclrtFree(xDeviceAddr);
-    aclrtFree(layernormResDeviceAddr);
-    aclrtFree(outScales1DeviceAddr);
-    aclrtFree(outScales2DeviceAddr);
+    if (y1DeviceAddr != nullptr) {
+        aclrtFree(y1DeviceAddr);
+    }
+    if (y2DeviceAddr != nullptr) {
+        aclrtFree(y2DeviceAddr);
+    }
+    if (xDeviceAddr != nullptr) {
+        aclrtFree(xDeviceAddr);
+    }
+    if (layernormResDeviceAddr != nullptr) {
+        aclrtFree(layernormResDeviceAddr);
+    }
+    if (outScales1DeviceAddr != nullptr) {
+        aclrtFree(outScales1DeviceAddr);
+    }
+    if (outScales2DeviceAddr != nullptr) {
+        aclrtFree(outScales2DeviceAddr);
+    }
 
-    if (workspaceSize > 0) {
+    if (workspaceSize > 0 && workspaceAddr != nullptr) {
         aclrtFree(workspaceAddr);
     }
 
-    aclrtDestroyStream(stream);
+    if (stream != nullptr) {
+        aclrtDestroyStream(stream);
+    }
     aclrtResetDevice(deviceId);
     aclFinalize();
-    return 0;
+    return ret;
 }
-
 ```
