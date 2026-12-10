@@ -23,9 +23,15 @@ static ge::graphStatus TilingPrepare4ForeachScalarTiling(gert::TilingParseContex
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
     if (platformInfoPtr == nullptr) {
         const std::string msgOpName = std::string(Ops::Base::GetOpInfo(context));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "platformInfoPtr is null");
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{msgOpName.c_str(), "platformInfoPtr is null"}));
+        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
+                               "Platform information is unavailable for tiling; check that the CANN toolkit and "
+                               "operator package match the SoC");
+        REPORT_PREDEFINED_ERR_MSG(
+            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
+            (std::vector<const char*>{
+                msgOpName.c_str(),
+                "Platform information is unavailable for tiling; check that the CANN toolkit and operator package "
+                "match the SoC"}));
         return ge::GRAPH_FAILED;
     };
     auto compileInfoPtr = context->GetCompiledInfo<ForeachCompileInfo>();

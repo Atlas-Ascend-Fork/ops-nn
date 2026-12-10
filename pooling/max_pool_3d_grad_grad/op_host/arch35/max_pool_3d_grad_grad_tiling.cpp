@@ -13,6 +13,7 @@
 #include <array>
 #include <climits>
 #include <string>
+#include <vector>
 #include "log/log.h"
 #include "platform/platform_ascendc.h"
 #include "register/op_impl_registry.h"
@@ -22,6 +23,15 @@
 
 namespace optiling {
 namespace {
+// Tiling阶段平台信息/框架API类失败统一上报EZ1008, 不再生成EZ9999内部码
+void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+}
+
 constexpr int32_t ORIG_X_IDX = 0;
 constexpr int32_t ORIG_Y_IDX = 1;
 constexpr int32_t GRADS_IDX = 2;
@@ -235,8 +245,10 @@ ge::graphStatus ComputePoolDim(gert::TilingContext* context, int64_t input, int6
 {
     if (!same) {
         OP_CHECK_IF(kernel > input,
-                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), "ksize, orig_x shape",
-                                                           "kernel exceeds input", "VALID kernel must fit input"),
+                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                        context->GetNodeName(), "ksize, orig_x shape",
+                        ("kernel is " + std::to_string(kernel) + ", input is " + std::to_string(input)).c_str(),
+                        "kernel exceeds input, VALID kernel must fit input"),
                     return ge::GRAPH_FAILED);
         const int64_t span = input - kernel + 1;
         dim.output = span / stride + static_cast<int64_t>(span % stride != 0);
@@ -267,11 +279,15 @@ ge::graphStatus ValidateExpectedOutput(gert::TilingContext* context, const PoolD
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "y", std::to_string(y.GetDimNum()).c_str(), "5"),
                 return ge::GRAPH_FAILED);
     for (size_t i = 0; i < RANK_5; ++i) {
-        OP_CHECK_IF(origY.GetDim(i) != expected[i] || y.GetDim(i) != expected[i],
-                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "orig_y, y",
-                                                           "shape does not match inferred pooling output",
-                                                           "orig_y and y must equal the inferred output shape"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            origY.GetDim(i) != expected[i] || y.GetDim(i) != expected[i],
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context->GetNodeName(), "orig_y, y",
+                ("dim " + std::to_string(i) + ": orig_y is " + std::to_string(origY.GetDim(i)) + ", y is " +
+                 std::to_string(y.GetDim(i)) + ", expected is " + std::to_string(expected[i]))
+                    .c_str(),
+                "shape does not match inferred pooling output, orig_y and y must equal the inferred output shape"),
+            return ge::GRAPH_FAILED);
     }
     if (ValidateShapeBounds(context, y, "y") != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
@@ -350,17 +366,31 @@ ge::graphStatus SetPlatformResources(gert::TilingContext* context, int64_t total
 {
     auto platform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
     const int64_t coreNum = platform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum <= 0, OP_LOGE(context, "AIV core number must be positive"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum <= 0,
+                ReportTilingStageError(
+                    context->GetNodeName(),
+                    "SetPlatformResources: AIV core number must be positive, coreNum is " + std::to_string(coreNum)),
+                return ge::GRAPH_FAILED);
     uint64_t ubSize = 0;
     platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize < MIN_PLATFORM_UB_SIZE, OP_LOGE(context, "UB size is insufficient"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        ubSize < MIN_PLATFORM_UB_SIZE,
+        ReportTilingStageError(context->GetNodeName(), "SetPlatformResources: UB size is insufficient, ubSize is " +
+                                                           std::to_string(ubSize) + " bytes, minimum required is " +
+                                                           std::to_string(MIN_PLATFORM_UB_SIZE) + " bytes"),
+        return ge::GRAPH_FAILED);
     int64_t perCore = total / coreNum + static_cast<int64_t>(total % coreNum != 0);
     if (perCore < PER_CORE_MIN)
         perCore = PER_CORE_MIN;
     t->needCoreNum = total / perCore + static_cast<int64_t>(total % perCore != 0);
     context->SetBlockDim(t->needCoreNum);
-    OP_CHECK_IF(context->SetLocalMemorySize(LOCAL_MEMORY_SIZE) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "SetLocalMemorySize failed"), return ge::GRAPH_FAILED);
+    const ge::graphStatus localMemRet = context->SetLocalMemorySize(LOCAL_MEMORY_SIZE);
+    OP_CHECK_IF(localMemRet != ge::GRAPH_SUCCESS,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "SetPlatformResources: SetLocalMemorySize failed with rc " +
+                                           std::to_string(static_cast<uint32_t>(localMemRet)) +
+                                           ", requested LOCAL_MEMORY_SIZE is " + std::to_string(LOCAL_MEMORY_SIZE)),
+                return ge::GRAPH_FAILED);
     size_t* workspace = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, workspace);
     workspace[0] = static_cast<size_t>(platform.GetLibApiWorkSpaceSize());

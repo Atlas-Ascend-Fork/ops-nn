@@ -14,6 +14,8 @@
  */
 #include <map>
 #include <cmath>
+#include <string>
+#include <vector>
 #include <cfloat>
 #include <sstream>
 #include <algorithm>
@@ -34,6 +36,14 @@
 #include "masked_softmax_with_rel_pos_bias_tiling.h"
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(平台信息对象为空)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "MaskedSoftmaxWithRelPosBias",
+                                               reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 static const uint32_t BYTE_BLOCK = 32;
 static const int32_t DIM_0 = 0;
 static const int32_t DIM_1 = 1;
@@ -188,7 +198,11 @@ protected:
 ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::GetPlatformInfo()
 {
     auto platformInfo = context_->GetPlatformInfo();
-    OP_CHECK_IF(platformInfo == nullptr, OP_LOGE(context_, "fail to get platform info"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(platformInfo == nullptr,
+                ReportTilingStageError(context_->GetNodeName(),
+                                       "GetPlatformInfo: platform info is null; check the platform info query and "
+                                       "the OPP/SoC installation"),
+                return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     // 因为只是vector算子，所以只获取vector的核数
     aivNum = ascendcPlatform.GetCoreNumAiv();
@@ -200,7 +214,10 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::GetPlatformInfo()
     aicoreParams_.ubSize = ubSizePlatForm;
     socVersion = ascendcPlatform.GetSocVersion();
     if ((!isAligned) && (socVersion == platform_ascendc::SocVersion::ASCEND310P)) {
-        OP_LOGE(context_, "Do tiling failed, s2 is not aligned.");
+        auto xShape = context_->GetRequiredInputShape(X_INPUT_INDEX);
+        const std::string xShapeStr = (xShape != nullptr) ? Ops::Base::ToString(xShape->GetStorageShape()) : "-";
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "x", xShapeStr.c_str(),
+                                              "the last dim of x must be 32-byte aligned on Ascend310P");
         return ge::GRAPH_FAILED;
     }
 
@@ -209,23 +226,36 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::GetPlatformInfo()
 
 ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::CheckOutShape()
 {
+    auto x_shape = context_->GetRequiredInputShape(X_INPUT_INDEX);
     auto y_shape = context_->GetOutputShape(Y_OUTPUT_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, y_shape);
     if (y_shape->GetStorageShape().GetDimNum() == 5) { // 5 is for 5 dim
         if (y_shape->GetStorageShape().GetDim(DIM_0) != b_ || y_shape->GetStorageShape().GetDim(DIM_1) != w_ ||
             y_shape->GetStorageShape().GetDim(DIM_2) != n_ || y_shape->GetStorageShape().GetDim(DIM_3) != s1_ ||
             y_shape->GetStorageShape().GetDim(DIM_4) != s2_) {
-            OP_LOGE(context_, "Do tiling failed, output shape is not legal, please check it.");
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context_->GetNodeName(), "x, y",
+                ((x_shape != nullptr ? Ops::Base::ToString(x_shape->GetStorageShape()) : "-") + ", " +
+                 Ops::Base::ToString(y_shape->GetStorageShape()))
+                    .c_str(),
+                "y must equal the broadcast shape derived from x and relative_pos_bias in 5D mode");
             return ge::GRAPH_FAILED;
         }
     } else if (y_shape->GetStorageShape().GetDimNum() == 4) { // 4 is for 4 dim
         if (y_shape->GetStorageShape().GetDim(DIM_0) != b_ * w_ || y_shape->GetStorageShape().GetDim(DIM_1) != n_ ||
             y_shape->GetStorageShape().GetDim(DIM_2) != s1_ || y_shape->GetStorageShape().GetDim(DIM_3) != s2_) {
-            OP_LOGE(context_, "Do tiling failed, output shape is not legal, please check it.");
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context_->GetNodeName(), "x, y",
+                ((x_shape != nullptr ? Ops::Base::ToString(x_shape->GetStorageShape()) : "-") + ", " +
+                 Ops::Base::ToString(y_shape->GetStorageShape()))
+                    .c_str(),
+                "y must equal the broadcast shape derived from x and relative_pos_bias in 4D mode");
             return ge::GRAPH_FAILED;
         }
     } else {
-        OP_LOGE(context_, "Do tiling failed, output shape is not legal, please check it.");
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "y",
+                                                 (std::to_string(y_shape->GetStorageShape().GetDimNum()) + "D").c_str(),
+                                                 "the rank of y must be 4 or 5, matching x");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -237,8 +267,9 @@ static ge::graphStatus CheckDimsUint32(const gert::StorageShape* shape, const ch
     for (size_t i = 0; i < dims.GetDimNum(); ++i) {
         int64_t d = dims.GetDim(i);
         if (!ge::IntegerChecker<uint32_t>::Compat(d)) {
-            OP_LOGE(ctx, "Do tiling failed, %s dim %zu is out of uint32 range: %lld", name, i,
-                    static_cast<long long>(d));
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                ctx->GetNodeName(), name, std::to_string(d).c_str(),
+                "dimension " + std::to_string(i) + " is out of the uint32 range supported by this operator");
             return ge::GRAPH_FAILED;
         }
     }
@@ -263,12 +294,18 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::GetXTensorDims(const gert
         s1_ = static_cast<uint32_t>(x_shape->GetStorageShape().GetDim(DIM_2));
         s2_ = static_cast<uint32_t>(x_shape->GetStorageShape().GetDim(DIM_3));
     } else {
-        OP_LOGE(context_, "Do tiling failed, x dim num only support 4 or 5, but got dim num is %zu",
-                x_shape->GetStorageShape().GetDimNum());
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x",
+                                                 (std::to_string(x_shape->GetStorageShape().GetDimNum()) + "D").c_str(),
+                                                 "the rank of x must be 4 or 5");
         return ge::GRAPH_FAILED;
     }
     if (b_ == 0 || w_ == 0 || n_ == 0 || s1_ == 0 || s2_ == 0) {
-        OP_LOGE(context_, "Do tiling failed, b_[%u]), w_[%u], n_[%u], s1[%u], s2_[%u]", b_, w_, n_, s1_, s2_);
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            context_->GetNodeName(), "x",
+            (std::to_string(b_) + ", " + std::to_string(w_) + ", " + std::to_string(n_) + ", " + std::to_string(s1_) +
+             ", " + std::to_string(s2_))
+                .c_str(),
+            "all dims of x (b, w, n, s1, s2) must be greater than 0");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -304,12 +341,18 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::GetAttenMaskTensorDims(co
     }
 
     if (att_b_ != 1 || att_n_ != 1) {
-        OP_LOGE(context_, "Do tiling failed, att_b_[%u]), att_n_[%u]", att_b_, att_n_);
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context_->GetNodeName(), "atten_mask",
+                                               (std::to_string(att_b_) + ", " + std::to_string(att_n_)).c_str(),
+                                               "att_b and att_n of atten_mask must both be 1");
         return ge::GRAPH_FAILED;
     }
     if (att_b_ == 0 || att_w_ == 0 || att_n_ == 0 || att_s1_ == 0 || att_s2_ == 0) {
-        OP_LOGE(context_, "Do tiling failed,  att_b_[%u],  att_w_[%u], att_n_[%u], att_s1_[%u], att_s2_[%u]", att_b_,
-                att_w_, att_n_, att_s1_, att_s2_);
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            context_->GetNodeName(), "atten_mask",
+            (std::to_string(att_b_) + ", " + std::to_string(att_w_) + ", " + std::to_string(att_n_) + ", " +
+             std::to_string(att_s1_) + ", " + std::to_string(att_s2_))
+                .c_str(),
+            "all dims of atten_mask (att_b, att_w, att_n, att_s1, att_s2) must be greater than 0");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -404,10 +447,11 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::GetTensorDims()
         }
         if (x_shape->GetStorageShape().GetDimNum() == 4) { // 4 is for 4 dim
             if ((b_ / att_w_) == 0) {
-                OP_LOGE(context_,
-                        "Do tiling failed,  x shape %s and attenMask shape %s is not compatible, please check it.",
-                        Ops::Base::ToString(x_shape->GetStorageShape()).c_str(),
-                        Ops::Base::ToString(attention_shape->GetStorageShape()).c_str());
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "x, atten_mask",
+                                                       (Ops::Base::ToString(x_shape->GetStorageShape()) + ", " +
+                                                        Ops::Base::ToString(attention_shape->GetStorageShape()))
+                                                           .c_str(),
+                                                       "b of x must be divisible by att_w of atten_mask in 4D mode");
                 return ge::GRAPH_FAILED;
             } else {
                 b_ = b_ / att_w_;
@@ -416,8 +460,12 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::GetTensorDims()
         }
 
         if (!(w_ == att_w_ && s1_ == att_s1_ && s2_ == att_s2_)) {
-            OP_LOGE(context_, "Do tiling failed, w_[%u], att_w_[%u], s1_[%u], att_s1_[%u], s2_[%u], att_s2_[%u]", w_,
-                    att_w_, s1_, att_s1_, s2_, att_s2_);
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                context_->GetNodeName(), "x, atten_mask",
+                (std::to_string(w_) + ", " + std::to_string(att_w_) + ", " + std::to_string(s1_) + ", " +
+                 std::to_string(att_s1_) + ", " + std::to_string(s2_) + ", " + std::to_string(att_s2_))
+                    .c_str(),
+                "w, s1 and s2 of x must equal att_w, att_s1 and att_s2 of atten_mask");
             return ge::GRAPH_FAILED;
         }
     }
@@ -497,7 +545,9 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::GetShapeAttrsInfo()
     OP_LOGD(context_, "scaleValue %f.", *scaleValueAttr);
     // 属性值域校验：scale_value 仅支持有限值，NaN/Inf 会污染 softmax 结果
     if (!std::isfinite(*scaleValueAttr)) {
-        OP_LOGE(context_, "Do tiling failed, scale_value must be a finite float, but got %f.", *scaleValueAttr);
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "scale_value",
+                                              std::to_string(*scaleValueAttr).c_str(),
+                                              "scale_value must be a finite float; NaN and Inf are rejected");
         return ge::GRAPH_FAILED;
     }
     if (std::fabs(*scaleValueAttr - 1) > FLT_EPSILON) {
@@ -510,8 +560,9 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::GetShapeAttrsInfo()
     const int64_t* innerPrecisionModeAttr = attrs->GetAttrPointer<int64_t>(1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, innerPrecisionModeAttr);
     if (*innerPrecisionModeAttr != 0) {
-        OP_LOGE(context_, "Do tiling failed, inner_precision_mode only support 0 now, but got %ld.",
-                static_cast<long>(*innerPrecisionModeAttr));
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context_->GetNodeName(), "inner_precision_mode", std::to_string(*innerPrecisionModeAttr).c_str(),
+            "inner_precision_mode only supports 0 now; other values are reserved for future use");
         return ge::GRAPH_FAILED;
     }
     tilingData.set_w(w_);
@@ -576,7 +627,8 @@ private:
 bool MaskedSoftmaxWithRelPosBiasBTiling::IsCapable()
 {
     if (b_ < aivNum) {
-        OP_LOGD(context_, "Do B tiling failed, b should greater than aivNum, but b is %u, aivNum is %u.", b_, aivNum);
+        OP_LOGD(context_, "Do B tiling failed, b should be greater than aivNum, but b is %u, aivNum is %u.", b_,
+                aivNum);
         return false;
     }
     // initBuf 需要32B对齐
@@ -622,7 +674,8 @@ bool MaskedSoftmaxWithRelPosBiasBTiling::IsCapable()
         OP_LOGD(context_, "Do B tiling success, totalSize is %lu, dtypeSize is %u.", totalSize, dtypeSize);
         return true;
     } else {
-        OP_LOGD(context_, "Do B tiling failed, totalSize is %lu, dtypeSize is %u.", totalSize, dtypeSize);
+        OP_LOGD(context_, "Do B tiling failed, totalSize is %lu, dtypeSize is %u, ubSize is %lu.", totalSize, dtypeSize,
+                aicoreParams_.ubSize);
         return false;
     }
 }
@@ -659,7 +712,7 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasBTiling::DoSoftMaxFlashV2Tiling(uint3
     OP_LOGD(context_, "MaskedSoftmaxWithRelPosBiasBTiling stackNum=%u, loopNum=%u, loopTailNum=%u.", stackNum, loopNum,
             loopTailNum);
     if (stackNum == 0 && loopTailNum == 0) {
-        OP_LOGD(context_, "stackNum and LoopTailNum both all are zero.");
+        OP_LOGD(context_, "stackNum and LoopTailNum are both zero.");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -868,7 +921,7 @@ bool MaskedSoftmaxWithRelPosBiasBWTiling::IsCapable()
 {
     if (static_cast<uint64_t>(b_) * w_ < aivNum) {
         OP_LOGD(context_,
-                "Do BW tiling failed, b * w should greater than aivNum, "
+                "Do BW tiling failed, b * w should be greater than aivNum, "
                 "but b * w is %u, aivNum is %u.",
                 b_ * w_, aivNum);
         return false;
@@ -893,17 +946,19 @@ bool MaskedSoftmaxWithRelPosBiasBWTiling::IsCapable()
     } else if (dataType == ge::DT_FLOAT) {
         softMaxMinTmpSize = AscendC::GetSoftMaxFlashV2MinTmpSize(softMaxSrcShape, dtypeSize, dtypeSize, false, false);
     } else {
-        OP_LOGE(context_, " dataType not Support.");
+        // 能力判断(非失败路径): 仅打 DEBUG 日志, 不进 ErrorManager, 交给下一个模板
+        OP_LOGD(context_, "Do BW tiling failed, dataType is not supported: %s.", Ops::Base::ToString(dataType).c_str());
         return false;
     }
-    OP_LOGD(context_, "softMaxMinTmpSize[%u], totalSize[%u].", softMaxMinTmpSize, totalSize);
+    OP_LOGD(context_, "softMaxMinTmpSize[%u], totalSize[%lu].", softMaxMinTmpSize, totalSize);
     totalSize += static_cast<uint64_t>(softMaxMinTmpSize);
 
     if (totalSize <= aicoreParams_.ubSize) {
         OP_LOGD(context_, "Do BW tiling success, totalSize is %lu, dtypeSize is %u.", totalSize, dtypeSize);
         return true;
     } else {
-        OP_LOGD(context_, "Do BW tiling failed, totalSize is %lu, dtypeSize is %u.", totalSize, dtypeSize);
+        OP_LOGD(context_, "Do BW tiling failed, totalSize is %lu, dtypeSize is %u, ubSize is %lu.", totalSize,
+                dtypeSize, aicoreParams_.ubSize);
         return false;
     }
 }
@@ -1024,7 +1079,7 @@ private:
 bool MaskedSoftmaxWithRelPosBiasS1BiasTiling::IsCapable()
 {
     if (existAtten) {
-        OP_LOGD(context_, "Do tiling failed, existAtten is false.");
+        OP_LOGD(context_, "Do tiling failed, the S1Bias template requires existAtten to be false.");
         return false;
     }
     // initBuf 需要32B对齐
@@ -1049,11 +1104,11 @@ bool MaskedSoftmaxWithRelPosBiasS1BiasTiling::IsCapable()
                 dtypeSize);
         return true;
     } else {
-        OP_LOGE(
-            context_,
-            "Do BWNS1 tiling failed with no atten, min used size is %lu which has execeed UB space %lu, dtypeSize is "
-            "%u, please check your shape size.",
-            totalSize, aicoreParams_.ubSize, dtypeSize);
+        // 能力判断(非失败路径): 仅打 DEBUG 日志, 不进 ErrorManager, 交给下一个模板
+        OP_LOGD(context_,
+                "Do BWNS1 tiling failed with no atten, min used size is %lu bytes which has exceeded UB space %lu "
+                "bytes, dtypeSize is %u, please check your shape size.",
+                totalSize, aicoreParams_.ubSize, dtypeSize);
         return false;
     }
 }
@@ -1092,7 +1147,7 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasS1BiasTiling::DoSoftMaxFlashV2Tiling(
     OP_LOGD(context_, "MaskedSoftmaxWithRelPosBiasS1BiasTiling stackNum=%u, loopNum=%u, loopTailNum=%u.", stackNum,
             loopNum, loopTailNum);
     if (stackNum == 0 && loopTailNum == 0) {
-        OP_LOGD(context_, "stackNum and LoopTailNum both all are zero.");
+        OP_LOGD(context_, "stackNum and LoopTailNum are both zero.");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -1251,9 +1306,9 @@ bool MaskedSoftmaxWithRelPosBiasBWNTiling::IsCapable()
 {
     if (static_cast<uint64_t>(b_) * w_ * n_ < aivNum) {
         OP_LOGD(context_,
-                "Do BWN tiling failed, b * w * n should greater than aivNum, "
-                "but b * w * n is %u, aivNum is %u.",
-                b_, aivNum);
+                "Do BWN tiling failed, b * w * n should be greater than aivNum, "
+                "but b * w * n is %lu, aivNum is %u.",
+                static_cast<uint64_t>(b_) * w_ * n_, aivNum);
         return false;
     }
     minUsedSize = 0;
@@ -1282,7 +1337,8 @@ bool MaskedSoftmaxWithRelPosBiasBWNTiling::IsCapable()
         OP_LOGD(context_, "Do BWN tiling success, minUsedSize is %lu, dtypeSize is %u.", minUsedSize, dtypeSize);
         return true;
     } else {
-        OP_LOGD(context_, "Do BWN tiling failed, minUsedSize is %lu, dtypeSize is %u.", minUsedSize, dtypeSize);
+        OP_LOGD(context_, "Do BWN tiling failed, minUsedSize is %lu, dtypeSize is %u, ubSize is %lu.", minUsedSize,
+                dtypeSize, aicoreParams_.ubSize);
         return false;
     }
 }
@@ -1330,7 +1386,7 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasBWNTiling::PostTiling()
     context_->GetRawTilingData()->SetDataSize(tilingData.GetDataSize()); // already check capcity in CheckContext
     const uint64_t totalBatches64 = static_cast<uint64_t>(b_) * static_cast<uint64_t>(w_) * static_cast<uint64_t>(n_);
     context_->SetBlockDim(static_cast<uint32_t>(std::min<uint64_t>(totalBatches64, aivNum)));
-    OP_LOGD(context_, "tiling data size: %zu.", tilingData.GetDataSize());
+    OP_LOGD(context_, "tiling data size: %zu bytes.", tilingData.GetDataSize());
     return ge::GRAPH_SUCCESS;
 }
 
@@ -1437,11 +1493,11 @@ bool MaskedSoftmaxWithRelPosBiasBWNS1Tiling::IsCapable()
         OP_LOGD(context_, "Do tiling BWNS1 success, minUsedSize is %lu, dtypeSize is %u.", minUsedSize, dtypeSize);
         return true;
     } else {
-        OP_LOGE(
-            context_,
-            "Do tiling BWNS1 failed, minUsedSize is %lu which has exceed UB space %lu, dtypeSize is %u, Please check "
-            "your shape size.",
-            minUsedSize, aicoreParams_.ubSize, dtypeSize);
+        // 能力判断(非失败路径): 仅打 DEBUG 日志, 不进 ErrorManager, 交给下一个模板
+        OP_LOGD(context_,
+                "Do tiling BWNS1 failed, minUsedSize is %lu bytes which has exceeded UB space %lu bytes, dtypeSize is "
+                "%u, please check your shape size.",
+                minUsedSize, aicoreParams_.ubSize, dtypeSize);
         return false;
     }
 }

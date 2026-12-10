@@ -15,6 +15,8 @@
  * \brief arch35 (Ascend950) tiling implementation for foreach_maximum_list
  */
 
+#include <string>
+#include <vector>
 #include "log/log.h"
 #include "util/math_util.h"
 #include "util/platform_util.h"
@@ -25,6 +27,13 @@
 #include "op_api/op_api_def_nn.h"
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(平台信息 coreNum/ubSize 非法)统一上报 EZ1008(对齐 nn 仓主流写法), 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "ForeachMaximumList", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 using namespace Ops::NN::Optiling;
 
@@ -45,9 +54,16 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: coreNum is 0, expected > 0; check the SoC platform info"),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: ubSize is 0 bytes, expected > 0 bytes; check the SoC "
+                                       "platform info"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -78,7 +94,7 @@ static ge::graphStatus ForeachMaximumListTilingFunc(gert::TilingContext* context
     uint64_t ubSize;
     int64_t coreNum;
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
 
     auto computeNodeInfoPtr = context->GetComputeNodeInfo();
     OP_CHECK_NULL_WITH_CONTEXT(context, computeNodeInfoPtr);
@@ -90,10 +106,13 @@ static ge::graphStatus ForeachMaximumListTilingFunc(gert::TilingContext* context
     if (tensorNum > 0) {
         auto idxInstanceInfoX2Ptr = computeNodeInfoPtr->GetInputInstanceInfo(INPUT_IDX_1);
         OP_CHECK_NULL_WITH_CONTEXT(context, idxInstanceInfoX2Ptr);
-        OP_CHECK_IF(idxInstanceInfoX2Ptr->GetInstanceNum() != tensorNum,
-                    OP_LOGE(context, "x1 instance num[%lu] is not equal to x2 instance num[%lu]", tensorNum,
-                            idxInstanceInfoX2Ptr->GetInstanceNum()),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            idxInstanceInfoX2Ptr->GetInstanceNum() != tensorNum,
+            OP_LOGE_FOR_INVALID_TENSORNUMS_WITH_REASON(
+                context->GetNodeName(), "x1, x2",
+                (std::to_string(tensorNum) + " and " + std::to_string(idxInstanceInfoX2Ptr->GetInstanceNum())).c_str(),
+                "x1 and x2 must contain the same number of tensors"),
+            return ge::GRAPH_FAILED);
     }
 
     auto inputDesc = context->GetDynamicInputDesc(INPUT_IDX_0, 0);
@@ -107,17 +126,25 @@ static ge::graphStatus ForeachMaximumListTilingFunc(gert::TilingContext* context
                 OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(tensorNum > MAX_TENSOR_NUM,
-                OP_LOGE(context, "tensorNum[%lu] should be less than or equal to %u", tensorNum, MAX_TENSOR_NUM),
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                    context->GetNodeName(), "x1",
+                    ("x1 has " + std::to_string(tensorNum) + " tensors, exceeding the maximum tensor num " +
+                     std::to_string(MAX_TENSOR_NUM))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
     for (uint64_t i = 0; i < tensorNum; i++) {
         auto shapePtr = context->GetDynamicInputShape(INPUT_IDX_0, i);
         OP_CHECK_NULL_WITH_CONTEXT(context, shapePtr);
         auto x2ShapePtr = context->GetDynamicInputShape(INPUT_IDX_1, i);
         OP_CHECK_NULL_WITH_CONTEXT(context, x2ShapePtr);
-        OP_CHECK_IF(shapePtr->GetStorageShape().GetDimNum() > op::MAX_SUPPORT_DIMS_NUMS,
-                    OP_LOGE(context, "x1[%lu] dim num %zu exceeds the max support dim num %zu", i,
-                            shapePtr->GetStorageShape().GetDimNum(), op::MAX_SUPPORT_DIMS_NUMS),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            shapePtr->GetStorageShape().GetDimNum() > op::MAX_SUPPORT_DIMS_NUMS,
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), ("x1[" + std::to_string(i) + "]").c_str(),
+                                                     std::to_string(shapePtr->GetStorageShape().GetDimNum()).c_str(),
+                                                     ("x1[" + std::to_string(i) + "] supports at most " +
+                                                      std::to_string(op::MAX_SUPPORT_DIMS_NUMS) + " dimensions")
+                                                         .c_str()),
+            return ge::GRAPH_FAILED);
         OP_CHECK_IF(
             shapePtr->GetStorageShape() != x2ShapePtr->GetStorageShape(),
             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
@@ -134,8 +161,12 @@ static ge::graphStatus ForeachMaximumListTilingFunc(gert::TilingContext* context
         // TilingKey由x1[0]的dtype决定；同一x1列表内混用dtype会让其余成员按错误
         // 的schMode解释（如float32成员被当作half读写），必须逐成员校验一致。
         OP_CHECK_IF(x1DescPtr->GetDataType() != dataType,
-                    OP_LOGE(context, "x1[%lu] dtype[%d] is not equal to x1[0] dtype[%d]", i,
-                            static_cast<int32_t>(x1DescPtr->GetDataType()), static_cast<int32_t>(dataType)),
+                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                        context->GetNodeName(), ("x1[" + std::to_string(i) + "]").c_str(),
+                        Ops::Base::ToString(x1DescPtr->GetDataType()).c_str(),
+                        ("all tensors in the x1 list must have the same dtype: the dtype of x1[" + std::to_string(i) +
+                         "] is inconsistent with that (" + Ops::Base::ToString(dataType) + ") of other tensors")
+                            .c_str()),
                     return ge::GRAPH_FAILED);
         OP_CHECK_IF(
             x1DescPtr->GetDataType() != x2DescPtr->GetDataType(),
@@ -145,11 +176,20 @@ static ge::graphStatus ForeachMaximumListTilingFunc(gert::TilingContext* context
                     .c_str(),
                 "corresponding tensor-list members must have the same dtype"),
             return ge::GRAPH_FAILED);
-        OP_CHECK_IF(
-            !IsSupportedPublicFormat(x1DescPtr->GetFormat().GetStorageFormat()) ||
-                !IsSupportedPublicFormat(x2DescPtr->GetFormat().GetStorageFormat()),
-            OP_LOGE(context, "x1[%lu]/x2[%lu] format is private, only ND/NCHW/NHWC/HWCN/NDHWC/NCDHW supported", i, i),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(!IsSupportedPublicFormat(x1DescPtr->GetFormat().GetStorageFormat()),
+                    OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
+                        context->GetNodeName(), ("x1[" + std::to_string(i) + "]").c_str(),
+                        Ops::Base::ToString(x1DescPtr->GetFormat().GetStorageFormat()).c_str(),
+                        "only public formats ND/NCHW/NHWC/HWCN/NDHWC/NCDHW are supported; private formats are "
+                        "rejected"),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(!IsSupportedPublicFormat(x2DescPtr->GetFormat().GetStorageFormat()),
+                    OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
+                        context->GetNodeName(), ("x2[" + std::to_string(i) + "]").c_str(),
+                        Ops::Base::ToString(x2DescPtr->GetFormat().GetStorageFormat()).c_str(),
+                        "only public formats ND/NCHW/NHWC/HWCN/NDHWC/NCDHW are supported; private formats are "
+                        "rejected"),
+                    return ge::GRAPH_FAILED);
         auto storageShape = shapePtr->GetStorageShape();
         int64_t numel = storageShape.GetShapeSize();
         tiling->tensorSizes[i] = numel;
@@ -161,7 +201,10 @@ static ge::graphStatus ForeachMaximumListTilingFunc(gert::TilingContext* context
     auto outDesc = context->GetOutputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, outDesc);
     OP_CHECK_IF(!IsSupportedPublicFormat(outDesc->GetFormat().GetStorageFormat()),
-                OP_LOGE(context, "output format is private, only ND/NCHW/NHWC/HWCN/NDHWC/NCDHW supported"),
+                OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
+                    context->GetNodeName(), "y", Ops::Base::ToString(outDesc->GetFormat().GetStorageFormat()).c_str(),
+                    "only public formats ND/NCHW/NHWC/HWCN/NDHWC/NCDHW are supported; private formats are "
+                    "rejected"),
                 return ge::GRAPH_FAILED);
 
     if (totalElements == 0) {
@@ -196,7 +239,8 @@ static ge::graphStatus ForeachMaximumListTilingFunc(gert::TilingContext* context
     } else if (dataType == ge::DT_INT32) {
         tilingKey = GET_TPL_TILING_KEY(FOREACH_MAXIMUM_LIST_TPL_SCH_MODE_INT32);
     } else {
-        OP_LOGE(context, "unsupported dtype for foreach_maximum_list");
+        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "x1", Ops::Base::ToString(dataType).c_str(),
+                                  "float16 or int32");
         return ge::GRAPH_FAILED;
     }
     context->SetTilingKey(tilingKey);

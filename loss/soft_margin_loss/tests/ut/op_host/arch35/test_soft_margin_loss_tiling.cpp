@@ -27,6 +27,7 @@ using namespace ge;
 using namespace ut_util;
 
 namespace {
+
 // 注册入口 TilingForSoftMarginLoss 仅要求 GetCompileInfo() 非空（负向路径不读取其字段），
 // 此处以本地桩结构替代 op_host 头文件（其头文件链依赖 op_kernel 路径，UT 目标不可见）。
 struct SoftMarginLossUtCompileInfo {
@@ -204,14 +205,15 @@ TEST_F(SoftMarginLossTilingTest, reduce_get_input_param_failed_reports_ez0012)
     auto result = RunSoftMarginLossTiling({2, -1}, {2, -1}, {}, ge::DT_FLOAT, ge::DT_FLOAT, "sum");
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
     const auto errors = DrainAllErrorFields();
-    // 首错为正式宏 EZ0012；ReduceOpTmpl 库内层另有普通 OP_LOGE 包装产生的 EZ9999，
-    // 本算子的 WITHOUT_REPORT 出口不再追加第三条
+    // 首错为本算子根因层的正式宏 EZ0012；第二条 EZ9999 来自 CANN Toolkit 的
+    // atvoss/reduce/reduce_tiling.h（Tiling4ReduceOp 内层的普通 OP_LOGE 包装），属外部库行为，
+    // 本仓库源码无法消除，已作为有据保留项记录；本算子自身的 WITHOUT_REPORT 出口不再追加第三条
     ASSERT_EQ(errors.size(), 2U);
     EXPECT_EQ(errors[0].errorId, "EZ0012");
     EXPECT_EQ(errors[0].fields.at("param_name"), "x");
     EXPECT_EQ(errors[0].fields.at("incorrect_dim"), "-1");
     EXPECT_FALSE(errors[0].fields.at("op_name").empty());
-    EXPECT_EQ(errors[1].errorId, "EZ9999");
+    EXPECT_EQ(errors[1].errorId, "EZ9999"); // 外部库(atvoss/reduce)产生的内部码, 见上方说明
     EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
 
@@ -224,14 +226,15 @@ TEST_F(SoftMarginLossTilingTest, reduce_half_sum_dtype_illegal_reports_ez0020)
     auto result = RunSoftMarginLossTiling({4, 8}, {4, 8}, {}, ge::DT_UNDEFINED, ge::DT_FLOAT16, "sum");
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
     const auto errors = DrainAllErrorFields();
-    // 首错为正式宏 EZ0020；ReduceOpTiling::DoTiling 的普通 OP_LOGE 包装产生 EZ9999，
-    // 本算子的 WITHOUT_REPORT 出口不再追加第三条
+    // 首错为本算子根因层的正式宏 EZ0020；第二条 EZ9999 来自 CANN Toolkit 的
+    // atvoss/reduce/reduce_tiling.h（Tiling4ReduceOp 内层的普通 OP_LOGE 包装），属外部库行为，
+    // 本仓库源码无法消除，已作为有据保留项记录；本算子自身的 WITHOUT_REPORT 出口不再追加第三条
     ASSERT_EQ(errors.size(), 2U);
     EXPECT_EQ(errors[0].errorId, "EZ0020");
     EXPECT_EQ(errors[0].fields.at("param_name"), "x");
     EXPECT_EQ(errors[0].fields.at("reason"), "dtype of input x is illegal");
     EXPECT_FALSE(errors[0].fields.at("op_name").empty());
-    EXPECT_EQ(errors[1].errorId, "EZ9999");
+    EXPECT_EQ(errors[1].errorId, "EZ9999"); // 外部库(atvoss/reduce)产生的内部码, 见上方说明
     EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
 
@@ -251,4 +254,32 @@ TEST_F(SoftMarginLossTilingTest, reduce_float_mean_dtype_illegal_failed)
 {
     auto result = RunSoftMarginLossTiling({4, 8}, {4, 8}, {}, ge::DT_UNDEFINED, ge::DT_FLOAT, "mean");
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}
+
+// ---------------------------------------------------------------------------
+// 错误码整改(批次B)负向用例: reduction 非法值时产出 EZ0024 唯一正式首报。
+// ---------------------------------------------------------------------------
+TEST_F(SoftMarginLossTilingTest, tiling_reduction_invalid_reports_ez0024)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    auto result = RunSoftMarginLossTiling({4, 8}, {4, 8}, {4, 8}, ge::DT_FLOAT, ge::DT_FLOAT, "avg");
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors.front().error_id, nullptr);
+    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ0024");
+    ASSERT_EQ(errors.front().args_key.size(), 4U);
+    ASSERT_EQ(errors.front().args_value.size(), 4U);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < errors.front().args_key.size(); ++i) {
+        ASSERT_NE(errors.front().args_key[i], nullptr);
+        ASSERT_NE(errors.front().args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(errors.front().args_key[i].get(), errors.front().args_value[i].get()).second);
+    }
+    EXPECT_EQ(actual.at("param_name"), "reduction");
+    EXPECT_EQ(actual.at("incorrect_value"), "avg");
+    EXPECT_EQ(actual.at("correct_value"), "none, sum or mean");
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }

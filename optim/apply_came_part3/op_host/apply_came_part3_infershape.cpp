@@ -64,8 +64,10 @@ static ge::graphStatus CheckGlobalShape(const gert::InferShapeContext* context)
         return ge::GRAPH_SUCCESS;
     }
     if (globalShape->GetDimNum() != 1 || globalShape->GetDim(0) != 2) {
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "global_shape", "rank or length",
-                                              "global_shape must be a 1D tensor with 2 elements");
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+            context->GetNodeName(), "global_shape",
+            (std::to_string(globalShape->GetDimNum()) + "D, " + std::to_string(globalShape->GetDim(0))).c_str(),
+            "global_shape must be a 1D tensor with 2 elements (rank=1 and length=2)");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -75,7 +77,10 @@ static ge::graphStatus ResolveMatrixShape(const gert::InferShapeContext* context
                                           const gert::Shape& mInShape, gert::Shape& resolvedShape)
 {
     if (uShape.GetDimNum() != kRank || mInShape.GetDimNum() != kRank) {
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "u/m", "rank", "u and m must be rank-2 tensors");
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            context->GetNodeName(), "u, m",
+            (std::to_string(uShape.GetDimNum()) + "D, " + std::to_string(mInShape.GetDimNum()) + "D").c_str(),
+            "u and m must both be rank-2 tensors");
         return ge::GRAPH_FAILED;
     }
 
@@ -91,14 +96,17 @@ static ge::graphStatus ResolveMatrixShape(const gert::InferShapeContext* context
         } else if (uDim == mDim) {
             resolvedDim = uDim;
         } else {
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "u/m", "dimensions",
-                                                  "known dimensions of u and m must be equal");
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context->GetNodeName(), "u, m",
+                (Ops::Base::ToString(uShape) + ", " + Ops::Base::ToString(mInShape)).c_str(),
+                ("known dimensions of u and m must be equal; dim " + std::to_string(i) + " differs").c_str());
             return ge::GRAPH_FAILED;
         }
 
         if (resolvedDim == 0 || resolvedDim < -1) {
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "u/m", "dimension value",
-                                                  "u and m dimensions must be positive or unknown (-1)");
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                context->GetNodeName(), "u, m", std::to_string(resolvedDim).c_str(),
+                ("the dimension value at dim " + std::to_string(i) + " must be > 0 or the unknown marker -1").c_str());
             return ge::GRAPH_FAILED;
         }
         resolvedShape.SetDim(i, resolvedDim);

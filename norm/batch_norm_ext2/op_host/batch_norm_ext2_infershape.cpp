@@ -17,6 +17,8 @@
 #include "op_api/runtime2_util_nn.h"
 #include "util/shape_util.h"
 
+#include <string>
+
 using namespace ge;
 namespace ops {
 static constexpr int64_t X_INPUT_IDX = 0;
@@ -45,7 +47,12 @@ static ge::graphStatus BatchNormExt2InferShape(gert::InferShapeContext* context)
         }
     }
     if (isTraining && (meanInShape != nullptr || varianceInShape != nullptr)) {
-        OP_LOGE(context->GetNodeName(), "input_mean/input_variance must be None in training mode.");
+        const std::string actualValues = std::string(meanInShape != nullptr ? "provided" : "none") + ", " +
+                                         std::string(varianceInShape != nullptr ? "provided" : "none");
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), "input_mean, input_variance",
+                                               actualValues.c_str(),
+                                               "both must be omitted in training mode; only the inference mode "
+                                               "accepts them");
         return GRAPH_FAILED;
     }
 

@@ -51,6 +51,14 @@
 #include <vector>
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(context/平台信息/workspace 非法)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成
+// EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "GnTrainingUpdate", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 namespace {
 
 constexpr const char* kOpName = "GnTrainingUpdate";
@@ -266,8 +274,12 @@ private:
         if (static_cast<int64_t>(outDims_[0].size()) != kRankX ||
             static_cast<int64_t>(outDims_[1].size()) != kRankStats ||
             static_cast<int64_t>(outDims_[2].size()) != kRankStats) {
-            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(NodeName(ctx_), "y/batch_mean/batch_variance", "-",
-                                                     "output ranks must be y=4, batch_mean/batch_variance=5");
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                NodeName(ctx_), "y/batch_mean/batch_variance",
+                (std::to_string(outDims_[0].size()) + "D, " + std::to_string(outDims_[1].size()) + "D, " +
+                 std::to_string(outDims_[2].size()) + "D")
+                    .c_str(),
+                "output ranks must be y=4, batch_mean/batch_variance=5");
             return false;
         }
         return true;
@@ -290,14 +302,16 @@ private:
             }
         }
         if (outDtypes_[0] != xdt) {
-            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(NodeName(ctx_), "y",
-                                                  std::to_string(static_cast<int>(outDtypes_[0])).c_str(),
-                                                  "y dtype must equal x dtype");
+            OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                NodeName(ctx_), "x, y", (Ops::Base::ToString(xdt) + ", " + Ops::Base::ToString(outDtypes_[0])).c_str(),
+                "y dtype must equal x dtype");
             return false;
         }
         if (outDtypes_[1] != ge::DT_FLOAT || outDtypes_[2] != ge::DT_FLOAT) {
-            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(NodeName(ctx_), "batch_mean/batch_variance", "-",
-                                                  "statistics output dtype must be float32");
+            OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                NodeName(ctx_), "batch_mean, batch_variance",
+                (Ops::Base::ToString(outDtypes_[1]) + ", " + Ops::Base::ToString(outDtypes_[2])).c_str(),
+                "the dtype of the statistics outputs must be FLOAT");
             return false;
         }
         return true;
@@ -333,11 +347,13 @@ private:
     bool CheckAttrValueRange()
     {
         if (numGroups_ < 1) {
-            OP_LOGE(NodeName(ctx_), "num_groups check failed: num_groups %ld must be >= 1", numGroups_);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(NodeName(ctx_), "num_groups", std::to_string(numGroups_).c_str(),
+                                                  "num_groups must be >= 1");
             return false;
         }
         if (!(epsilon_ > 0.0f)) { // also rejects NaN (spec: lower_exclusive 0.0)
-            OP_LOGE(NodeName(ctx_), "epsilon check failed: epsilon must be > 0");
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(NodeName(ctx_), "epsilon", std::to_string(epsilon_).c_str(),
+                                                  "epsilon must be > 0; NaN is rejected");
             return false;
         }
         return true;
@@ -395,24 +411,37 @@ private:
         }
         dimN_ = n;
         if (dimC_ % numGroups_ != 0) {
-            OP_LOGE(NodeName(ctx_), "num_groups check failed: C %% num_groups != 0 (C=%ld, num_groups=%ld)", dimC_,
-                    numGroups_);
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(NodeName(ctx_), "num_groups",
+                                                   (std::to_string(dimC_) + " % " + std::to_string(numGroups_)).c_str(),
+                                                   "C must be divisible by num_groups");
             return false;
         }
         if (dimC_ <= 0 || dimH_ <= 0 || dimW_ <= 0) { // N=0 合法（空 batch 短路）
-            OP_LOGE(NodeName(ctx_), "C/H/W/G check failed: C/H/W must be > 0 (C=%ld, H=%ld, W=%ld)", dimC_, dimH_,
-                    dimW_);
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                NodeName(ctx_), "x",
+                (std::to_string(dimC_) + ", " + std::to_string(dimH_) + ", " + std::to_string(dimW_)).c_str(),
+                "the C, H and W dims of x must all be > 0 (N=0 is legal for an empty batch)");
             return false;
         }
         // numel 溢出守卫（int64 元素计数域；spec.yaml boundary_conditions）
         const __int128 numel = static_cast<__int128>(n) * dimC_ * dimH_ * dimW_;
         if (numel > std::numeric_limits<int64_t>::max()) {
-            OP_LOGE(NodeName(ctx_), "overflow check failed: numel N*C*H*W exceeds int64 max");
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                NodeName(ctx_), "x",
+                (std::to_string(n) + " * " + std::to_string(dimC_) + " * " + std::to_string(dimH_) + " * " +
+                 std::to_string(dimW_))
+                    .c_str(),
+                "the element count N*C*H*W overflows int64; the shape is too large");
             return false;
         }
         const __int128 m = static_cast<__int128>(dimC_ / numGroups_) * dimH_ * dimW_;
         if (m > std::numeric_limits<int64_t>::max()) {
-            OP_LOGE(NodeName(ctx_), "overflow check failed: group size M=(C/G)*H*W exceeds int64 max");
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                NodeName(ctx_), "x",
+                (std::to_string(dimC_) + "/" + std::to_string(numGroups_) + " * " + std::to_string(dimH_) + " * " +
+                 std::to_string(dimW_))
+                    .c_str(),
+                "the group size M=(C/G)*H*W overflows int64; the shape is too large");
             return false;
         }
         return true;
@@ -541,10 +570,10 @@ private:
                 if (ref == -1) {
                     ref = s[d];
                 } else if (s[d] != ref) {
-                    OP_LOGE(NodeName(ctx_),
-                            "broadcast check failed: dim %ld input sizes incompatible (%ld vs %ld), "
-                            "sizes must be equal or 1",
-                            d, s[d], ref);
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        NodeName(ctx_), "input tensors", (std::to_string(s[d]) + ", " + std::to_string(ref)).c_str(),
+                        ("dim " + std::to_string(d) + " of the inputs is incompatible; sizes must be equal or 1")
+                            .c_str());
                     return false;
                 }
             }
@@ -555,10 +584,10 @@ private:
                 if (ref == -1) {
                     ref = s[d];
                 } else if (s[d] != ref) {
-                    OP_LOGE(NodeName(ctx_),
-                            "broadcast check failed: dim %ld output sizes incompatible (%ld vs %ld), "
-                            "sizes must be equal or 1",
-                            d, s[d], ref);
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        NodeName(ctx_), "output tensors", (std::to_string(s[d]) + ", " + std::to_string(ref)).c_str(),
+                        ("dim " + std::to_string(d) + " of the outputs is incompatible; sizes must be equal or 1")
+                            .c_str());
                     return false;
                 }
             }
@@ -648,15 +677,20 @@ private:
         auto ap = platform_ascendc::PlatformAscendC(platformInfo);
         coreNum_ = ap.GetCoreNumAiv();
         if (coreNum_ < 1) {
-            OP_LOGE(NodeName(ctx_), "coreNum is 0 (coreNum %lu must be >= 1)", static_cast<unsigned long>(coreNum_));
+            ReportTilingStageError(NodeName(ctx_),
+                                   "GetPlatformInfo: coreNum " + std::to_string(coreNum_) +
+                                       " is invalid, must be >= 1; check the SoC platform info and the OPP package");
             return ge::GRAPH_FAILED;
         }
         ap.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize_);
         perBufBytes_ = (static_cast<int64_t>(ubSize_) / PHYS_NODES) & kUbAlignMask;
         if (perBufBytes_ < kFp32Bytes) {
             // perBufElems < 1：UB 低于一个最小 32B block，任何 tile 都装不下
-            OP_LOGE(NodeName(ctx_), "ubSize check failed: ubSize %lu too small, perBufBytes %ld < 4",
-                    static_cast<unsigned long>(ubSize_), perBufBytes_);
+            ReportTilingStageError(NodeName(ctx_),
+                                   "GetPlatformInfo: ubSize " + std::to_string(ubSize_) +
+                                       " bytes is too small to hold one 32B block (perBufBytes " +
+                                       std::to_string(perBufBytes_) +
+                                       " bytes < 4 bytes); check the SoC platform info and the OPP package");
             return ge::GRAPH_FAILED;
         }
         return ge::GRAPH_SUCCESS;
@@ -908,7 +942,7 @@ private:
 ge::graphStatus TilingFuncGnTrainingUpdate(gert::TilingContext* context)
 {
     if (context == nullptr) {
-        OP_LOGE(kOpName, "context is nullptr");
+        ReportTilingStageError(kOpName, "TilingFunc: TilingContext is null; the tiling framework contract is broken");
         return ge::GRAPH_FAILED;
     }
     gert::TilingData* rawTilingData = context->GetRawTilingData();
@@ -931,7 +965,7 @@ ge::graphStatus TilingFuncGnTrainingUpdate(gert::TilingContext* context)
     }
     size_t* workspaces = context->GetWorkspaceSizes(1);
     if (workspaces == nullptr) {
-        OP_LOGE(kOpName, "workspace sizes is nullptr");
+        ReportTilingStageError(kOpName, "GetWorkspaceSizes(1) returned null; the workspace contract is broken");
         return ge::GRAPH_FAILED;
     }
     workspaces[0] = 0; // Broadcast 无 workspace，显式置 0
@@ -955,9 +989,17 @@ ge::graphStatus TilingPrepareForGnTrainingUpdate(gert::TilingParseContext* conte
     OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
     auto ap = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ap.GetCoreNumAiv();
-    OP_CHECK_IF(compileInfo->coreNum == 0, OP_LOGE(context->GetNodeName(), "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfo->coreNum == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "TilingPrepare: queried coreNum is 0, must be >= 1; check the SoC platform "
+                                       "info and the OPP package"),
+                return ge::GRAPH_FAILED);
     ap.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfo->ubSize);
-    OP_CHECK_IF(compileInfo->ubSize == 0, OP_LOGE(context->GetNodeName(), "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfo->ubSize == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "TilingPrepare: queried ubSize is 0 bytes, must be > 0; check the SoC "
+                                       "platform info and the OPP package"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

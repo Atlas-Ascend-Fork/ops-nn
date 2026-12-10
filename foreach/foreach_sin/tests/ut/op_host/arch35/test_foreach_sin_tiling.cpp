@@ -273,6 +273,7 @@ TEST_F(ForeachSinTilingTest, foreach_sin_dim_over_8_rejected)
 #include <map>
 #include <string>
 #include "base/err_mgr.h"
+#include "graph/utils/type_utils.h"
 
 TEST_F(ForeachSinTilingTest, get_platform_info_failure_reports_single_error)
 {
@@ -303,7 +304,9 @@ TEST_F(ForeachSinTilingTest, get_platform_info_failure_reports_single_error)
     ASSERT_NE(param, nullptr);
     auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
     auto wsSize = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
+    // SetOpType 同时设置节点名：实现用 context->GetNodeName() 作为 opName 上报，不设置时框架默认 "fakeOp"
     auto holder = gert::TilingContextFaker()
+                      .SetOpType("ForeachSin")
                       .NodeIoNum(1, 1)
                       .IrInstanceNum({1}, {1})
                       .InputShapes({&xS})
@@ -324,9 +327,89 @@ TEST_F(ForeachSinTilingTest, get_platform_info_failure_reports_single_error)
     ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
     (void)error_message::GetErrMgrRawErrorMessages();
     EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
-    // Inner GetPlatformInfo check owns the first (internal) report; the outer wrapper must
-    // not add a second ErrorManager entry after the WITHOUT_REPORT remediation.
+    // Inner GetPlatformInfo check owns the first report (platform-value failure now reported as
+    // the formal EZ1008); the outer wrapper must not add a second ErrorManager entry.
     const auto errors = error_message::GetErrMgrRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors.front().error_id, nullptr);
+    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ1008");
+    ASSERT_EQ(errors.front().args_key.size(), 2U);
+    ASSERT_EQ(errors.front().args_value.size(), 2U);
+    std::map<std::string, std::string> args;
+    for (size_t i = 0; i < errors.front().args_key.size(); ++i) {
+        ASSERT_NE(errors.front().args_key[i], nullptr);
+        ASSERT_NE(errors.front().args_value[i], nullptr);
+        EXPECT_TRUE(args.emplace(errors.front().args_key[i].get(), errors.front().args_value[i].get()).second);
+    }
+    EXPECT_EQ(args.at("opName"), "ForeachSin");
+    EXPECT_EQ(args.at("reason"),
+              "GetPlatformInfo: coreNum is 0, expected > 0; check the SoC platform info and the OPP package");
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}
+
+// ---------------------------------------------------------------------------
+// 错误码整改负向用例（12-05 批次）：x 携带不支持 dtype（DT_INT32）时，
+// 前置 dtype 白名单以 OP_LOGE_FOR_INVALID_DTYPE 首报唯一 EZ0019，字段携带
+// 实际 dtype 与支持集合（tilingKey else 分支为白名单守卫后的防御路径，
+// 日志文案已按 12-05 明细补全实际值与集合）。
+// ---------------------------------------------------------------------------
+TEST_F(ForeachSinTilingTest, unsupported_dtype_reports_single_formal_error)
+{
+    const std::string opType("ForeachSin");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aicoreSpec;
+    std::map<std::string, std::string> intrinsics;
+    GetPlatFormInfos(FOREACH_SIN_PLATFORM_JSON, socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    struct ForeachSinCompileInfo {
+    } compileInfo;
+
+    gert::StorageShape xS = MakeStorageShape({4, 4});
+    gert::StorageShape yS = MakeStorageShape({4, 4});
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("ForeachSin")
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1}, {1})
+                      .InputShapes({&xS})
+                      .OutputShapes({&yS})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+    auto* tilingContext = holder.GetContext<gert::TilingContext>();
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors.front().error_id, nullptr);
+    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ0019");
+    std::map<std::string, std::string> actual;
+    for (size_t j = 0; j < errors.front().args_key.size(); ++j) {
+        EXPECT_TRUE(actual.emplace(errors.front().args_key[j].get(), errors.front().args_value[j].get()).second);
+    }
+    const std::map<std::string, std::string> expected = {
+        {"param_name", "x"},
+        {"op_name", "ForeachSin"},
+        {"incorrect_dtype", ge::TypeUtils::DataTypeToSerialString(ge::DT_INT32)},
+        {"correct_dtype", "DT_FLOAT, DT_FLOAT16 or DT_BF16"}};
+    EXPECT_EQ(actual, expected);
     EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }

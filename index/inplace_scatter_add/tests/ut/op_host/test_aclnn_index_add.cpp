@@ -378,6 +378,41 @@ TEST_F(l2_index_add_test, case_dim_out_of_range)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
+// self and source share the same rank but differ in size on an axis other than dim:
+// rejected with ACLNN_ERR_PARAM_INVALID (CheckShape requires equal sizes on every non-dim axis).
+TEST_F(l2_index_add_test, case_source_size_mismatch_at_non_dim_axis)
+{
+    auto tensor_desc = TensorDesc({2, 3, 4}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    int64_t dims = 0;
+    auto index_desc = TensorDesc({2}, ACL_INT32, ACL_FORMAT_NCHW).Value(vector<int32_t>{0, 1});
+    auto source_desc = TensorDesc({2, 5, 4}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    auto scalar_desc = ScalarDesc(1.0f);
+
+    auto ut = OP_API_UT(aclnnIndexAdd, INPUT(tensor_desc, dims, index_desc, source_desc, scalar_desc),
+                        OUTPUT(tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// index is 1-D but its length differs from source.size(dim): rejected with ACLNN_ERR_PARAM_INVALID.
+TEST_F(l2_index_add_test, case_index_length_mismatch_with_source_at_dim)
+{
+    auto tensor_desc = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    int64_t dims = 1;
+    auto index_desc = TensorDesc({2}, ACL_INT32, ACL_FORMAT_NCHW).Value(vector<int32_t>{0, 1});
+    auto source_desc = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    auto scalar_desc = ScalarDesc(1.0f);
+
+    auto ut = OP_API_UT(aclnnIndexAdd, INPUT(tensor_desc, dims, index_desc, source_desc, scalar_desc),
+                        OUTPUT(tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
 // Guard for definedStride[0] > INT32_MAX on the deterministic index_put path: overflowing strides
 // fall back to the AICPU IndexPut path instead of ConvertToTensor(DT_INT32) narrowing. The UT builds
 // descriptors only (GetWorkspaceSize does not allocate real memory); NpuArchManager(DAV_3510) enables

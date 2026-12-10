@@ -587,7 +587,7 @@ TEST_F(DataFormatDimMapTilingTest, test_hwnc_to_nhwc_int64_large)
 
 TEST_F(DataFormatDimMapTilingTest, test_reject_rank9_input)
 {
-    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::PROCESS_MODE), 0);
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
     auto para = MakeTilingPara({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_INT32, "NHWC", "NCHW");
     TilingInfo tilingInfo;
     error_message::GetErrMgrRawErrorMessages();
@@ -611,7 +611,7 @@ TEST_F(DataFormatDimMapTilingTest, test_reject_rank9_input)
 
 TEST_F(DataFormatDimMapTilingTest, test_reject_unsupported_input_dtype)
 {
-    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::PROCESS_MODE), 0);
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
     auto para = MakeTilingPara({64}, ge::DT_FLOAT, "NHWC", "NCHW");
     TilingInfo tilingInfo;
     error_message::GetErrMgrRawErrorMessages();
@@ -686,6 +686,65 @@ TEST_F(DataFormatDimMapTilingTest, test_reject_y_nonempty_while_x_empty)
     auto para = MakeTilingParaMismatchedY({0}, {4}, ge::DT_INT32, ge::DT_INT32, "NHWC", "NCHW");
     TilingInfo tilingInfo;
     EXPECT_FALSE(ExecuteTiling(para, tilingInfo)) << "non-empty y with empty x should be rejected at tiling gate";
+}
+
+} // namespace DataFormatDimMapUT
+
+namespace DataFormatDimMapUT {
+
+TEST_F(DataFormatDimMapTilingTest, test_reject_empty_src_format)
+{
+    // 错误码整改负向用例（12-05 批次）：src_format 为空串（长度 0 < 1）时，
+    // BuildExpandedTable 以 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON 首报唯一 EZ0026，
+    // 字段携带实际长度与合法范围 [1, MAX_FORMAT_LEN]。
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    auto para = MakeTilingPara({64}, ge::DT_INT32, "", "NCHW");
+    TilingInfo tilingInfo;
+    error_message::GetErrMgrRawErrorMessages();
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors[0].error_id, nullptr);
+    EXPECT_EQ(std::string(errors[0].error_id.get()), "EZ0026");
+    std::map<std::string, std::string> args;
+    for (size_t i = 0; i < errors[0].args_key.size(); ++i) {
+        args[errors[0].args_key[i].get()] = errors[0].args_value[i].get();
+    }
+    EXPECT_EQ(args["op_name"], "DataFormatDimMap");
+    EXPECT_EQ(args["param_name"], "src_format");
+    EXPECT_EQ(args["incorrect_value"], "0");
+    EXPECT_EQ(args["reason"], "the length of src_format must be within [1, 5]");
+}
+
+} // namespace DataFormatDimMapUT
+
+namespace DataFormatDimMapUT {
+
+// 错误码整改负向用例（review 修复）：平台 UB_SIZE 为 0 时，GetPlatformInfo 此前上报泛化内部码，
+// 现以 EZ1008 首报唯一首错，reason 说明值来自平台信息。
+TEST_F(DataFormatDimMapTilingTest, test_zero_ub_size_reports_single_ez1008)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    auto para = MakeTilingPara({64}, ge::DT_INT32, "NHWC", "NCHW", 20U, 0U); // ubSize = 0
+    TilingInfo tilingInfo;
+    error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    EXPECT_FALSE(ExecuteTiling(para, tilingInfo));
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors[0].error_id, nullptr);
+    EXPECT_EQ(std::string(errors[0].error_id.get()), "EZ1008");
+    ASSERT_EQ(errors[0].args_key.size(), 2U);
+    ASSERT_EQ(errors[0].args_value.size(), 2U);
+    std::map<std::string, std::string> args;
+    for (size_t i = 0; i < errors[0].args_key.size(); ++i) {
+        ASSERT_NE(errors[0].args_key[i], nullptr);
+        ASSERT_NE(errors[0].args_value[i], nullptr);
+        args[errors[0].args_key[i].get()] = errors[0].args_value[i].get();
+    }
+    EXPECT_EQ(args["opName"], "DataFormatDimMap");
+    EXPECT_EQ(args["reason"], "GetPlatformInfo: ubSize is 0 bytes, expected > 0 bytes; check the SoC platform info");
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
 
 } // namespace DataFormatDimMapUT

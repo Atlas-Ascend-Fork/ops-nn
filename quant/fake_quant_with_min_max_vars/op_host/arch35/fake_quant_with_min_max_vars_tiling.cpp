@@ -26,6 +26,7 @@
 
 #include <cmath>
 #include <string>
+#include <vector>
 #include <algorithm>
 #include "register/op_def_registry.h"
 #include "op_common/log/log.h"
@@ -35,6 +36,14 @@
 #include "../../op_kernel/arch35/fake_quant_with_min_max_vars_tiling_key.h"
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(平台信息/memset 失败)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成 EZ9999
+// 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "FakeQuantWithMinMaxVars", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 using Ops::Base::CeilAlign;
 using Ops::Base::CeilDiv;
@@ -65,9 +74,17 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t* u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     *coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(*coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(*coreNum == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: queried coreNum is 0, must be >= 1; check the SoC platform "
+                                       "info and the OPP package"),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, *ubSize);
-    OP_CHECK_IF(*ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(*ubSize == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: queried ubSize is 0 bytes, must be > 0; check the SoC "
+                                       "platform info and the OPP package"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -155,14 +172,16 @@ static ge::graphStatus FakeQuantWithMinMaxVarsTilingFunc(gert::TilingContext* co
     uint64_t ubSize;
     int64_t coreNum;
     OP_CHECK_IF(GetPlatformInfo(context, &ubSize, &coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetPlatformInfo error; preserve the helper first error"),
+                return ge::GRAPH_FAILED);
 
     // 2. Get shape and attrs (no min/max scalar loading — kernel loads from GM)
     int64_t totalLength;
     int64_t numBits;
     bool narrowRange;
     OP_CHECK_IF(GetShapeAttrsInfo(context, &totalLength, &numBits, &narrowRange) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetShapeAttrsInfo error"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetShapeAttrsInfo error; preserve the helper first error"),
+                return ge::GRAPH_FAILED);
 
     // 2.5 min/max scalar shape check — must run before the empty-tensor fast
     // path below so that an x-only-empty input with invalid min/max is still
@@ -172,8 +191,8 @@ static ge::graphStatus FakeQuantWithMinMaxVarsTilingFunc(gert::TilingContext* co
                 return ge::GRAPH_FAILED);
 
     // 3. Workspace size
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "GetWorkspaceSize error"), return ge::GRAPH_FAILED);
 
     // 4. SelectMode = PER_TENSOR, MergeInputShape → (1, N, 1)
     int64_t N = totalLength;
@@ -181,9 +200,13 @@ static ge::graphStatus FakeQuantWithMinMaxVarsTilingFunc(gert::TilingContext* co
     // 5. Allocate and zero TilingData
     FakeQuantWithMinMaxVarsTilingData* tiling = context->GetTilingData<FakeQuantWithMinMaxVarsTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    OP_CHECK_IF(memset_s(tiling, sizeof(FakeQuantWithMinMaxVarsTilingData), 0,
-                         sizeof(FakeQuantWithMinMaxVarsTilingData)) != EOK,
-                OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
+    const errno_t memsetRet = memset_s(tiling, sizeof(FakeQuantWithMinMaxVarsTilingData), 0,
+                                       sizeof(FakeQuantWithMinMaxVarsTilingData));
+    OP_CHECK_IF(
+        memsetRet != EOK,
+        ReportTilingStageError(context->GetNodeName(), "memset_s failed to zero the tiling data buffer with errno " +
+                                                           std::to_string(memsetRet)),
+        return ge::GRAPH_FAILED);
 
     tiling->dim0 = 1;
     tiling->dim1 = N;

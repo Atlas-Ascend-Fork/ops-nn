@@ -15,7 +15,18 @@
 
 #include "batch_norm_ext2_tiling.h"
 
+#include <string>
+#include <vector>
+
 namespace optiling {
+
+// TilingPrepare 阶段平台/编译信息契约类失败统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "BatchNormExt2", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 static ge::graphStatus Tiling4BatchNormExt2(gert::TilingContext* context)
 {
@@ -32,28 +43,36 @@ ge::graphStatus TilingPrepare4BatchNormExt2(gert::TilingParseContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((compileInfo->coreNum <= 0),
-                OP_LOGE(context->GetNodeName(), "Get core num failed, core num: %u",
-                        static_cast<uint32_t>(compileInfo->coreNum)),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (compileInfo->coreNum <= 0),
+        ReportTilingStageError(context->GetNodeName(),
+                               "TilingPrepare: queried coreNum is " + std::to_string(compileInfo->coreNum) +
+                                   ", expected a positive value; check the SoC platform info and the OPP package"),
+        return ge::GRAPH_FAILED);
 
     uint64_t ubSizePlatForm;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ubSize = ubSizePlatForm;
-    OP_CHECK_IF(
-        (compileInfo->ubSize <= 0),
-        OP_LOGE(context->GetNodeName(), "Get ub size failed, ub size: %u", static_cast<uint32_t>(compileInfo->ubSize)),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((compileInfo->ubSize <= 0),
+                ReportTilingStageError(
+                    context->GetNodeName(),
+                    "TilingPrepare: queried UB size is " + std::to_string(compileInfo->ubSize) +
+                        " bytes, expected a positive value; check the SoC platform info and the OPP package"),
+                return ge::GRAPH_FAILED);
     compileInfo->blockSize = Ops::Base::GetUbBlockSize(context);
-    OP_CHECK_IF((compileInfo->blockSize <= 0),
-                OP_LOGE(context->GetNodeName(), "Get block Size failed, block size: %u",
-                        static_cast<uint32_t>(compileInfo->blockSize)),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (compileInfo->blockSize <= 0),
+        ReportTilingStageError(context->GetNodeName(),
+                               "TilingPrepare: queried blockSize is " + std::to_string(compileInfo->blockSize) +
+                                   ", expected a positive value; check the SoC platform info and the OPP package"),
+        return ge::GRAPH_FAILED);
     compileInfo->vectorLength = Ops::Base::GetVRegSize(context);
-    OP_CHECK_IF((compileInfo->vectorLength <= 0),
-                OP_LOGE(context->GetNodeName(), "Get vector Length failed, vector Length: %u",
-                        static_cast<uint32_t>(compileInfo->vectorLength)),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (compileInfo->vectorLength <= 0),
+        ReportTilingStageError(context->GetNodeName(),
+                               "TilingPrepare: queried vectorLength is " + std::to_string(compileInfo->vectorLength) +
+                                   ", expected a positive value; check the SoC platform info and the OPP package"),
+        return ge::GRAPH_FAILED);
 
     OP_LOGD(context->GetNodeName(),
             "TilingPrepare4BatchNormExt2 exit, coreNum: %lu, ubSize: %lu, blockSize: %lu, vectorLen: %u.",

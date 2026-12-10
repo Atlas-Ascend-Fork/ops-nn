@@ -124,7 +124,8 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensorList* indices,
         bf16Invalid = (self->GetDataType() == op::DataType::DT_BF16);
     }
     if (bf16Invalid) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self not implemented for DT_BF16, when SocVersion is less than ASCEND910B.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "self is not implemented for DT_BF16 when SocVersion is less than ASCEND910B.");
         return false;
     }
     OP_CHECK_DTYPE_NOT_MATCH(self, out->GetDataType(), return false);

@@ -945,3 +945,67 @@ TEST_F(BatchNormExt2TilingTest, invalid_data_format_registry_preserves_first_tem
     RunBatchNormExt2InferTilingForTest(xShape, ge::FORMAT_ND, 3, 0, nullptr, nullptr, "INVALID", true);
     CheckBatchNormInvalidFormatFirstError("BatchNormExt2");
 }
+
+// ---------------------------------------------------------------------------
+// 错误码整改(批次B)负向用例: 推理模式缺失可选输入 input_mean/input_variance 时,
+// CheckSmallShapesValid 产出 EZ0037 唯一正式首报(param_name/op_name/reason 字段齐全)。
+// ---------------------------------------------------------------------------
+TEST_F(BatchNormExt2TilingTest, inference_missing_mean_reports_ez0037)
+{
+    gert::StorageShape xShape = {{2, 3, 4, 5}, {2, 3, 4, 5}};
+    gert::StorageShape channelShape = {{3}, {3}};
+    optiling::BatchNormExt2CompileInfo compileInfo;
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    auto tilingData = gert::TilingData::CreateCap(4096);
+    auto workspace = gert::ContinuousVector::Create<size_t>(4096);
+    ASSERT_NE(tilingData, nullptr);
+    ASSERT_NE(workspace, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("BatchNormExt2")
+                      .NodeIoNum(5, 5)
+                      .IrInstanceNum({1, 1, 1, 0, 0}, {1, 1, 1, 1, 1})
+                      .InputShapes({&xShape, &channelShape, &channelShape})
+                      .OutputShapes({&xShape, &channelShape, &channelShape, &channelShape, &channelShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-5f)},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")},
+                                  {"is_training", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .TilingData(tilingData.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                      .Build();
+    auto context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    BatchNormInferAttrsProbe probe(context);
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    EXPECT_EQ(probe.GetShapeAttrsInfo(), ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors.front().error_id, nullptr);
+    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ0037");
+    ASSERT_EQ(errors.front().args_key.size(), 3U);
+    ASSERT_EQ(errors.front().args_value.size(), 3U);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < errors.front().args_key.size(); ++i) {
+        ASSERT_NE(errors.front().args_key[i], nullptr);
+        ASSERT_NE(errors.front().args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(errors.front().args_key[i].get(), errors.front().args_value[i].get()).second);
+    }
+    EXPECT_EQ(actual.at("param_name"), "input_mean");
+    EXPECT_EQ(actual.at("reason"), "the input is required in inference mode; only the training mode may omit it");
+    EXPECT_FALSE(actual.at("op_name").empty());
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}

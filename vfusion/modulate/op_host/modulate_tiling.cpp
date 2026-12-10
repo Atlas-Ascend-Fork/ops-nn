@@ -13,6 +13,7 @@
  * \brief
  */
 
+#include <vector>
 #include "modulate_tiling.h"
 #include "modulate_regbase_tiling.h"
 #include "log/log.h"
@@ -60,7 +61,7 @@ enum class TilingStrategy { TilingB, TilingL, TilingD };
 
 class ModulateTilingOp {
 public:
-    explicit ModulateTilingOp(gert::TilingContext* context_) : context(context_){};
+    explicit ModulateTilingOp(gert::TilingContext* context_) : context(context_) {};
     void Init();
 
 private:
@@ -216,7 +217,9 @@ static ge::graphStatus ModulateTilingFunc(gert::TilingContext* context)
         OP_LOGD(context, "ModulateTilingForRegbase start.");
         ModulateTilingForRegbase tilingOp(context);
         auto ret = tilingOp.DoTiling();
-        OP_CHECK_IF((ret == ge::GRAPH_FAILED), OP_LOGD(context, "ModulateTilingForRegbase tiling failed!"),
+        OP_CHECK_IF((ret == ge::GRAPH_FAILED),
+                    OP_LOGE_WITHOUT_REPORT(context, "ModulateTilingForRegbase tiling failed; propagate the reported "
+                                                    "root cause."),
                     return ge::GRAPH_FAILED);
         OP_LOGD(context, "ModulateTilingForRegbase end.");
         return ge::GRAPH_SUCCESS;
@@ -239,14 +242,19 @@ ge::graphStatus TilingPrepareForModulate(gert::TilingParseContext* context)
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     if (compileInfo->totalCoreNum == 0) {
-        OP_LOGE(context, "coreNum %d", compileInfo->totalCoreNum);
+        OP_LOGE_WITHOUT_REPORT(context, "Tiling prepare failed: coreNum is 0, it must be greater than 0.");
+        const std::vector<const char*> reportKeys = {"opName", "reason"};
+        const std::vector<const char*> reportValues = {
+            context->GetNodeName() != nullptr ? context->GetNodeName() : "Modulate",
+            "Tiling prepare failed: coreNum is 0, it must be greater than 0."};
+        REPORT_PREDEFINED_ERR_MSG("EZ1008", reportKeys, reportValues);
         return ge::GRAPH_FAILED;
     }
     compileInfo->isRegBase = Ops::NN::OpTiling::IsRegbaseSocVersion(context);
     uint64_t ubSizePlatForm;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ubSizePlatForm = ubSizePlatForm;
-    OP_LOGD(context, "ub_size_platform is %lu.", compileInfo->ubSizePlatForm);
+    OP_LOGD(context, "ub_size_platform is %lu bytes.", compileInfo->ubSizePlatForm);
     OP_LOGD(context, "Tiling Prepare For Modulate end.");
     return ge::GRAPH_SUCCESS;
 }

@@ -52,8 +52,10 @@
 //
 // =============================================================================
 
+#include <string>
 #include "register/op_impl_registry.h" // IMPL_OP macro for operator registration
 #include "op_common/log/log.h"         // OP_LOGE
+#include "graph/utils/type_utils.h"    // DataTypeToSerialString
 #include <vector>
 
 using namespace ge;
@@ -74,9 +76,16 @@ namespace {
 // optional input reports DT_UNDEFINED and is skipped.
 ge::graphStatus CheckInputDtypes(const std::vector<ge::DataType>& dtypes, const char* op_name)
 {
+    // 与算子原型输入顺序一致, 用于按索引定位 dtype 不符的具体输入
+    static const char* kInputParamNames[] = {"x", "sum", "square_sum", "scale", "offset", "mean", "variance"};
+    const size_t kInputParamNum = sizeof(kInputParamNames) / sizeof(kInputParamNames[0]);
+    auto inputName = [&](size_t idx) -> std::string {
+        return idx < kInputParamNum ? std::string(kInputParamNames[idx]) : ("input " + std::to_string(idx));
+    };
     const ge::DataType x_dtype = dtypes[0];
     if (x_dtype != ge::DT_FLOAT16 && x_dtype != ge::DT_FLOAT) {
-        OP_LOGE(op_name, "x dtype must be float16 or float32.");
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(op_name, "x", ge::TypeUtils::DataTypeToSerialString(x_dtype).c_str(),
+                                              "supported dtypes are FLOAT16 and FLOAT");
         return ge::GRAPH_FAILED;
     }
     for (size_t i = 1; i < dtypes.size(); ++i) {
@@ -85,7 +94,9 @@ ge::graphStatus CheckInputDtypes(const std::vector<ge::DataType>& dtypes, const 
             continue; // absent optional input
         }
         if (dt != ge::DT_FLOAT) {
-            OP_LOGE(op_name, "input %zu dtype must be float32.", i);
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(op_name, inputName(i).c_str(),
+                                                  ge::TypeUtils::DataTypeToSerialString(dt).c_str(),
+                                                  "the dtype of every present statistics/affine input must be FLOAT");
             return ge::GRAPH_FAILED;
         }
     }

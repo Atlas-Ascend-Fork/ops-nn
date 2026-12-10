@@ -22,12 +22,20 @@
 #include "register/op_def_registry.h"
 #include <graph/utils/type_utils.h>
 #include <string>
+#include <vector>
 #include "op_common/log/log.h"
 #include "op_common/op_host/util/math_util.h"
 #include "op_common/op_host/util/platform_util.h"
 #include "../../op_kernel/arch35/apply_ftrl_v2_tiling_data.h"
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(memset 失败)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "ApplyFtrlV2", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 using Ops::Base::CeilAlign;
 using Ops::Base::CeilDiv;
@@ -282,7 +290,8 @@ static ge::graphStatus ApplyFtrlV2TilingFunc(gert::TilingContext* context)
     uint64_t ubSize;
     int64_t coreNum;
     OP_CHECK_IF(GetPlatformInfo(context, &ubSize, &coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetPlatformInfo error; preserve the helper first error"),
+                return ge::GRAPH_FAILED);
 
     // 2. 获取 shape/dtype
     int64_t totalElements;
@@ -293,14 +302,18 @@ static ge::graphStatus ApplyFtrlV2TilingFunc(gert::TilingContext* context)
                 return ge::GRAPH_FAILED);
 
     // 3. Workspace
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "GetWorkspaceSize error"), return ge::GRAPH_FAILED);
 
     // 4. 初始化 TilingData
     ApplyFtrlV2TilingData* tiling = context->GetTilingData<ApplyFtrlV2TilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    OP_CHECK_IF(memset_s(tiling, sizeof(ApplyFtrlV2TilingData), 0, sizeof(ApplyFtrlV2TilingData)) != EOK,
-                OP_LOGE(context, "memset tiling error"), return ge::GRAPH_FAILED);
+    const errno_t memsetRet = memset_s(tiling, sizeof(ApplyFtrlV2TilingData), 0, sizeof(ApplyFtrlV2TilingData));
+    OP_CHECK_IF(
+        memsetRet != EOK,
+        ReportTilingStageError(context->GetNodeName(), "memset_s failed to zero the tiling data buffer with errno " +
+                                                           std::to_string(memsetRet)),
+        return ge::GRAPH_FAILED);
 
     // 5. dtype 相关参数
     uint32_t minDtypeBits = ((dataType == ge::DT_FLOAT) ? BYTES_PER_FP32 : BYTES_PER_HALF) * BITS_PER_BYTE;

@@ -18,6 +18,8 @@
  *   - TilingParse 平台核数为 0     -> EZ0026 (TilingPrepareReverseV2ForAscendC, regbase 分支)
  *   - TilingParse 平台 UB 为 0     -> EZ0026 (TilingPrepareReverseV2ForAscendC, regbase 分支)
  *   - compile info 缺 dtype_rate   -> EZ0020 (TilingPrepare4ReverseV2, legacy 分支)
+ *   - axes 含重复维度              -> EZ0026 (ReverseV2Tiling::GetShapeAttrsInfo, regbase 分支)
+ *   - axes 数量超过 input 维度数    -> EZ0026 (ReverseV2Tiling::GetShapeAttrsInfo, regbase 分支)
  *
  * 断言口径：公开返回值（GRAPH_FAILED）+ ErrorManager 正式首报码（GetRawErrorMessages）
  *          + 消息关键字段（参数名/实际值/reason）+ 同一路径首错唯一（仅 1 条上报，无内部泛化码残留）。
@@ -381,4 +383,149 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_parse_dtype_rate_missing)
     EXPECT_EQ(errs[0].error_id, "EZ0020");
     EXPECT_NE(errs[0].error_message.find("x"), string::npos);
     EXPECT_NE(errs[0].error_message.find("dtype_rate"), string::npos);
+}
+
+// axes 含重复维度（归一化后为 {1, 1}）：regbase 分支 ReverseV2Tiling::GetShapeAttrsInfo 的重复 axis 校验
+// 以 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON 首报唯一 EZ0026，incorrect_value 为实际 axis 列表 "[1, 1]"
+TEST_F(ReverseV2ErrCodeTiling, test_tiling_duplicate_axes)
+{
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 48, "version": "Ascend950"}
+    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    // 平台 "version" 资源携带 NpuArch=3510（Regbase），使 Tiling4ReverseV2 分发到 arch35 regbase 实现
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+
+    ReverseV2CompileInfo compile_info;
+
+    std::string op_type("ReverseV2");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    gert::StorageShape x = {{4, 4}, {4, 4}};
+    gert::StorageShape axes = {{2}, {2}};
+    gert::StorageShape y = {{4, 4}, {4, 4}};
+    int32_t axes_value[] = {1, 1}; // 同一维度被反转两次
+    vector<pair<size_t, unique_ptr<uint8_t[]>>> const_tensors;
+    SetConstInput(1, DT_INT32, axes_value, 2, const_tensors);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&x, &axes})
+                      .OutputShapes({&y})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .ConstInput(const_tensors)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+
+    ClearRawErrorMessages();
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+    auto errs = PopRawErrorMessages();
+    DumpRawErrorMessages(errs);
+    ASSERT_EQ(errs.size(), 1UL); // 首错唯一
+    EXPECT_EQ(errs[0].error_id, "EZ0026");
+    EXPECT_NE(errs[0].error_message.find("axis"), string::npos);
+    EXPECT_NE(errs[0].error_message.find("[1, 1]"), string::npos); // incorrect_value 为实际 axis 列表
+    EXPECT_NE(errs[0].error_message.find("duplicated"), string::npos);
+}
+
+// axes 数量（3）超过 input 维度数（2），且各 axis 值互不重复：regbase 分支
+// ReverseV2Tiling::GetShapeAttrsInfo 的 axis 数量校验首报唯一 EZ0026，reason 携带 input dim num
+TEST_F(ReverseV2ErrCodeTiling, test_tiling_axes_num_exceeds_input_dim_num)
+{
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 48, "version": "Ascend950"}
+    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    // 平台 "version" 资源携带 NpuArch=3510（Regbase），使 Tiling4ReverseV2 分发到 arch35 regbase 实现
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+
+    ReverseV2CompileInfo compile_info;
+
+    std::string op_type("ReverseV2");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    gert::StorageShape x = {{4, 4}, {4, 4}};
+    gert::StorageShape axes = {{3}, {3}};
+    gert::StorageShape y = {{4, 4}, {4, 4}};
+    int32_t axes_value[] = {0, 1, 5}; // 三个互不重复的 axis，多于 input 的 2 个维度
+    vector<pair<size_t, unique_ptr<uint8_t[]>>> const_tensors;
+    SetConstInput(1, DT_INT32, axes_value, 3, const_tensors);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&x, &axes})
+                      .OutputShapes({&y})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .ConstInput(const_tensors)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+
+    ClearRawErrorMessages();
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+    auto errs = PopRawErrorMessages();
+    DumpRawErrorMessages(errs);
+    ASSERT_EQ(errs.size(), 1UL); // 首错唯一
+    EXPECT_EQ(errs[0].error_id, "EZ0026");
+    EXPECT_NE(errs[0].error_message.find("axis"), string::npos);
+    EXPECT_NE(errs[0].error_message.find("input shape dim num 2"), string::npos); // reason 携带 input dim num
 }

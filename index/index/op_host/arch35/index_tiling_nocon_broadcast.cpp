@@ -82,8 +82,12 @@ ge::graphStatus IndexNoConBroadcastTiling::ComputeBroadcastInfo()
                 if (mergedDim == 1) {
                     mergedDim = curDim;
                 } else if (curDim != mergedDim) {
-                    OP_LOGE(context_->GetNodeName(), "indices shapes are not broadcastable at dim %u: %ld vs %ld", d,
-                            curDim, mergedDim);
+                    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                        context_->GetNodeName(), "indices",
+                        (std::to_string(curDim) + " vs " + std::to_string(mergedDim)).c_str(),
+                        ("indices tensors must be broadcastable to each other, but dim " + std::to_string(d) +
+                         " has conflicting sizes")
+                            .c_str());
                     return ge::GRAPH_FAILED;
                 }
             }

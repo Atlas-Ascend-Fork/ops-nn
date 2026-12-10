@@ -26,6 +26,17 @@ using namespace AscendC;
 using namespace SwigluBackwardMxQuantWithDualAxisOp;
 
 namespace optiling {
+// Tiling阶段框架契约类失败(框架对象为空/Tiling数据容器异常/资源计算失败)统一上报EZ1008, 不再生成EZ9999内部码
+namespace {
+void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+}
+} // namespace
+
 // Attribute index constants (must match _def.cpp Attr declaration order)
 constexpr int64_t INDEX_ATTR_DST_DTYPE = 3;
 constexpr int64_t INDEX_ATTR_SCALE_ALG = 2;
@@ -91,7 +102,7 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::GetAttr()
     OP_CHECK_IF((Y_SUPPORT_DTYPE_FP8_SET.count(tilingParams_.yDtype) != 0 && roundMode != RoundModeList::MODE_RINT),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     context_->GetNodeName(), "round_mode", roundModeStr.c_str(),
-                    "When output y's data type is FLOAT8_E4M3FN or FLOAT8_E5M2, round_mode only support rint"),
+                    "When output y's data type is FLOAT8_E4M3FN or FLOAT8_E5M2, round_mode only supports rint"),
                 return ge::GRAPH_FAILED);
 
     tilingParams_.roundMode = static_cast<int64_t>(roundMode);
@@ -198,7 +209,8 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::CheckScaleShape(const g
 {
     int64_t xDimNum = xShape.GetDimNum();
     int64_t expectScaleDimNum = xDimNum + 1;
-    std::string dimMsg = std::to_string(mxScale1Shape.GetDimNum()) + " and" + std::to_string(mxScale2Shape.GetDimNum());
+    std::string dimMsg = std::to_string(mxScale1Shape.GetDimNum()) + " and " +
+                         std::to_string(mxScale2Shape.GetDimNum());
     OP_CHECK_IF(mxScale1Shape.GetDimNum() != expectScaleDimNum || mxScale2Shape.GetDimNum() != expectScaleDimNum,
                 OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
                     context_->GetNodeName(), "mxscale1_out and mxscale2_out", dimMsg.c_str(),
@@ -230,8 +242,8 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::CheckMxScale1Shape(cons
 {
     if (batchDimCount > 0) {
         for (int64_t i = 0; i < batchDimCount; i++) {
-            std::string reasonMsgBatch = "x shape is " + Ops::Base::ToString(xShape) + ", the " + std::to_string(i) +
-                                         "th dimension of mxscale1_out must match x";
+            std::string reasonMsgBatch = "x shape is " + Ops::Base::ToString(xShape) + ", dimension index " +
+                                         std::to_string(i) + " of mxscale1_out must match x";
             OP_CHECK_IF(mxScale1Shape.GetDim(i) != xShape.GetDim(i),
                         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "mxscale1_out",
                                                               Ops::Base::ToString(mxScale1Shape).c_str(),
@@ -267,8 +279,8 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::CheckMxScale2Shape(cons
 {
     if (batchDimCount > 0) {
         for (int64_t i = 0; i < batchDimCount; i++) {
-            std::string reasonMsgBatch = "x shape is " + Ops::Base::ToString(xShape) + ", the " + std::to_string(i) +
-                                         "th dimension of mxscale2_out must match x";
+            std::string reasonMsgBatch = "x shape is " + Ops::Base::ToString(xShape) + ", dimension index " +
+                                         std::to_string(i) + " of mxscale2_out must match x";
             OP_CHECK_IF(mxScale2Shape.GetDim(i) != xShape.GetDim(i),
                         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "mxscale2_out",
                                                               Ops::Base::ToString(mxScale2Shape).c_str(),
@@ -343,8 +355,8 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::CheckYShape(const gert:
     // Check all batch dimensions match between x and y1_out
     for (int64_t i = 0; i < xDimNum - 2; i++) {
         std::string reasonBatch = "x shape is " + Ops::Base::ToString(xShape) + ", y1_out shape is " +
-                                  Ops::Base::ToString(y1Shape) + ", the " + std::to_string(i) +
-                                  "th dimension must match";
+                                  Ops::Base::ToString(y1Shape) + ", dimension index " + std::to_string(i) +
+                                  " of y1_out must match x";
         OP_CHECK_IF(xShape.GetDim(i) != y1Shape.GetDim(i),
                     OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "y1_out",
                                                           Ops::Base::ToString(y1Shape).c_str(), reasonBatch.c_str()),
@@ -414,7 +426,7 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::CheckShape()
     std::string sizeMsg = std::to_string(xSize) + " and " + std::to_string(y1Size);
     OP_CHECK_IF(xSize <= 0 || y1Size <= 0,
                 OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(context_->GetNodeName(), "x and y1_out", sizeMsg.c_str(),
-                                                           "x and y1_out shape size must > 0"),
+                                                           "x and y1_out shape size must be greater than 0"),
                 return ge::GRAPH_FAILED);
     auto mxScale1ShapePtr = context_->GetOutputShape(INDEX_OUTPUT_MX_SCALE1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, mxScale1ShapePtr);
@@ -428,7 +440,8 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::CheckShape()
     OP_CHECK_IF(mxScale1Size <= 0 || mxScale2Size <= 0,
                 OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(context_->GetNodeName(), "mxscale1_out and mxscale2_out",
                                                            sizeMxscaleMsg.c_str(),
-                                                           "mxscale1_out and mxscale2_out shape size must > 0"),
+                                                           "mxscale1_out and mxscale2_out shape size must be greater "
+                                                           "than 0"),
                 return ge::GRAPH_FAILED);
 
     // Input x must be 2D to 6D: [batch..., m, 2n]
@@ -467,8 +480,6 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::CheckShape()
 
 ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::GetPlatformInfo()
 {
-    OP_LOGI(context_->GetNodeName(), "Enter GetPlatformInfo.");
-
     auto platformInfo = context_->GetPlatformInfo();
     OP_CHECK_NULL_WITH_CONTEXT(context_, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
@@ -492,6 +503,8 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::GetPlatformInfo()
 
     tilingParams_.workspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
 
+    OP_LOGD(context_->GetNodeName(), "GetPlatformInfo done: AIV core num is %ld, ub size is %ld bytes.",
+            tilingParams_.totalCoreNum, tilingParams_.ubSize);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -528,8 +541,10 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::ComputeTilingParams()
     int64_t allNeedUb = xUb + yGradUb + gradXUb + y1Ub + y2Ub + scale1Ub + scale2Ub + tmpScale1Ub + tmpScale2Ub;
     OP_CHECK_IF(
         (allNeedUb > tilingParams_.ubSize),
-        OP_LOGE(context_->GetNodeName(), "The basic split block (64, 128) cannot fit, allNeedUb is %ld, ubSize is %ld",
-                allNeedUb, tilingParams_.ubSize),
+        ReportTilingStageError(context_->GetNodeName(),
+                               "ComputeTilingParams: the basic split block (64, 128) cannot fit, allNeedUb is " +
+                                   std::to_string(allNeedUb) + " bytes, ubSize is " +
+                                   std::to_string(tilingParams_.ubSize) + " bytes"),
         return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -562,13 +577,19 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::SetTilingData()
 {
     // Get tiling data pointer
     tilingData_ = context_->GetTilingData<SwigluBackwardMxQuantWithDualAxisTilingData>();
-    OP_CHECK_IF(tilingData_ == nullptr, OP_LOGE(context_->GetNodeName(), "get tilingdata ptr failed"),
+    OP_CHECK_IF(tilingData_ == nullptr,
+                ReportTilingStageError(context_->GetNodeName(),
+                                       "SetTilingData: the tiling data container is null; check the TilingContext "
+                                       "construction"),
                 return ge::GRAPH_FAILED);
 
     // Clear tiling data
-    OP_CHECK_IF((memset_s(tilingData_, sizeof(SwigluBackwardMxQuantWithDualAxisTilingData), 0,
-                          sizeof(SwigluBackwardMxQuantWithDualAxisTilingData)) != EOK),
-                OP_LOGE(context_->GetNodeName(), "memset tilingData failed"), return ge::GRAPH_FAILED);
+    const errno_t memsetRet = memset_s(tilingData_, sizeof(SwigluBackwardMxQuantWithDualAxisTilingData), 0,
+                                       sizeof(SwigluBackwardMxQuantWithDualAxisTilingData));
+    OP_CHECK_IF((memsetRet != EOK),
+                ReportTilingStageError(context_->GetNodeName(),
+                                       "SetTilingData: memset tilingData failed, rc=" + std::to_string(memsetRet)),
+                return ge::GRAPH_FAILED);
     tilingData_->usedCoreNum = tilingParams_.usedCoreNum;
     tilingData_->dstType = tilingParams_.dstType;
     tilingData_->activateLeft = tilingParams_.activateLeft;
@@ -601,7 +622,9 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::DoTiling()
 {
     OP_LOGI(context_->GetNodeName(), "Enter SwigluBackwardMxQuantWithDualAxisTiling DoTiling.");
     tilingParams_.isGroupIdx = 0;
-    OP_CHECK_IF(GetPlatformInfo() != ge::GRAPH_SUCCESS, OP_LOGE(context_->GetNodeName(), "GetPlatformInfo failed."),
+    OP_CHECK_IF(GetPlatformInfo() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                       "DoTiling: GetPlatformInfo failed; propagate the reported root cause."),
                 return ge::GRAPH_FAILED);
 
     if (CheckDtype() != ge::GRAPH_SUCCESS) {
@@ -620,10 +643,14 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::DoTiling()
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(ComputeTilingParams() != ge::GRAPH_SUCCESS,
-                OP_LOGE(context_->GetNodeName(), "ComputeTilingParams failed."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                       "DoTiling: ComputeTilingParams failed; propagate the reported root cause."),
+                return ge::GRAPH_FAILED);
 
     SetTilingKeyAndCore();
-    OP_CHECK_IF(SetTilingData() != ge::GRAPH_SUCCESS, OP_LOGE(context_->GetNodeName(), "SetTilingData failed."),
+    OP_CHECK_IF(SetTilingData() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                       "DoTiling: SetTilingData failed; propagate the reported root cause."),
                 return ge::GRAPH_FAILED);
     PrintTilingData();
     size_t* workspaces = context_->GetWorkspaceSizes(1);
@@ -650,7 +677,7 @@ ge::graphStatus SwigluBackwardMxQuantWithDualAxisTiling::CheckYGradShape(const g
         OP_CHECK_IF(yGradShape.GetDim(i) != xShape.GetDim(i),
                     OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                         context_->GetNodeName(), "y_grad", yGradShapeMsg.c_str(),
-                        ("The " + std::to_string(i) + "th dimension of y_grad must match x").c_str()),
+                        ("dimension index " + std::to_string(i) + " of y_grad must match x").c_str()),
                     return ge::GRAPH_FAILED);
     }
     OP_CHECK_IF(yGradShape.GetDim(yGradDimNum - 2) != xShape.GetDim(xDimNum - 2),
@@ -673,7 +700,10 @@ ge::graphStatus TilingForSwigluBackwardMxQuantWithDualAxis(gert::TilingContext* 
 {
     OP_LOGI("SwigluBackwardMxQuantWithDualAxisTiling", "Enter TilingForSwigluBackwardMxQuantWithDualAxis");
 
-    OP_CHECK_IF(context == nullptr, OP_LOGE("SwigluBackwardMxQuantWithDualAxisTiling", "Tiling context is null."),
+    OP_CHECK_IF(context == nullptr,
+                ReportTilingStageError("SwigluBackwardMxQuantWithDualAxisTiling",
+                                       "TilingForSwigluBackwardMxQuantWithDualAxis: the tiling context is null; "
+                                       "check the TilingContext construction"),
                 return ge::GRAPH_FAILED);
 
     SwigluBackwardMxQuantWithDualAxisTiling tiling(context);
@@ -682,7 +712,10 @@ ge::graphStatus TilingForSwigluBackwardMxQuantWithDualAxis(gert::TilingContext* 
 
 ge::graphStatus TilingPrepareForSwigluBackwardMxQuantWithDualAxis(gert::TilingParseContext* context)
 {
-    OP_CHECK_IF(context == nullptr, OP_LOGE("SwigluBackwardMxQuantWithDualAxisTiling", "TilingParse context is null."),
+    OP_CHECK_IF(context == nullptr,
+                ReportTilingStageError("SwigluBackwardMxQuantWithDualAxisTiling",
+                                       "TilingPrepareForSwigluBackwardMxQuantWithDualAxis: the tiling parse context "
+                                       "is null; check the TilingParseContext construction"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

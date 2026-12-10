@@ -408,3 +408,34 @@ TEST_F(SoftmaxFocalLossGradTiling, test_tiling_attr_order_alpha_before_gamma)
     EXPECT_FLOAT_EQ(gamma, 3.0f);
     EXPECT_FLOAT_EQ(alpha, 0.75f);
 }
+
+// ---------------------------------------------------------------------------
+// 错误码整改(批次B)负向用例: dout shape 与 pred 不一致时产出 EZ0010 唯一正式首报。
+// ---------------------------------------------------------------------------
+TEST_F(SoftmaxFocalLossGradTiling, test_tiling_dout_shape_mismatch_reports_ez0010)
+{
+    uint64_t tilingKey = 0;
+    uint32_t blockDim = 0;
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    EXPECT_EQ(DoSoftmaxFocalLossGradTilingCase({32, 128}, ge::DT_FLOAT, false, 2.0f, 0.25f, "mean", tilingKey, blockDim,
+                                               {}, {32, 127}),
+              ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors.front().error_id, nullptr);
+    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ0010");
+    ASSERT_EQ(errors.front().args_key.size(), 4U);
+    ASSERT_EQ(errors.front().args_value.size(), 4U);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < errors.front().args_key.size(); ++i) {
+        ASSERT_NE(errors.front().args_key[i], nullptr);
+        ASSERT_NE(errors.front().args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(errors.front().args_key[i].get(), errors.front().args_value[i].get()).second);
+    }
+    EXPECT_EQ(actual.at("param_names"), "pred, dout");
+    EXPECT_EQ(actual.at("incorrect_shapes"), "[32, 128], [32, 127]");
+    EXPECT_EQ(actual.at("reason"), "dout must have the same shape as pred");
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}

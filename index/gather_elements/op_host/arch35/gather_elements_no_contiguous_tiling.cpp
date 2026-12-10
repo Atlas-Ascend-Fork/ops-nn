@@ -232,8 +232,11 @@ inline ge::graphStatus GatherElementsNoContiguousTiling::GetAttrInfo()
 
     auto axisVal = static_cast<int64_t>(*axis);
     OP_CHECK_IF(axisVal < -dimSize_ || axisVal >= dimSize_,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "axis", std::to_string(axisVal).c_str(),
-                                                      "axis value should be in range [-dimSize, dimSize-1]"),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    opName_, "axis", std::to_string(axisVal).c_str(),
+                    ("axis value should be in range [" + std::to_string(-dimSize_) + ", " +
+                     std::to_string(dimSize_ - 1) + "], where dimSize is " + std::to_string(dimSize_))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
 
     axis_ = axisVal < 0 ? axisVal + dimSize_ : axisVal;
@@ -245,7 +248,10 @@ inline ge::graphStatus GatherElementsNoContiguousTiling::GetAttrInfo()
                     OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                         opName_, "x, index",
                         (std::to_string(xShape_.GetDim(i)) + ", " + std::to_string(indexShape_.GetDim(i))).c_str(),
-                        "x should be larger than or equal to index of each dim value, except axis"),
+                        ("dimension " + std::to_string(i) +
+                         " of x must be larger than or equal to that of index, "
+                         "except axis")
+                            .c_str()),
                     return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;

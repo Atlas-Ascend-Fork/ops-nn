@@ -263,3 +263,34 @@ TEST_F(SwigluBackwardMxQuantWithDualAxisTilingTest, test_tiling_invalid_dst_type
                     ge::DT_FLOAT8_E8M0, xShape, yGradShape, y1Shape, mxScale1Shape, y2Shape, mxScale2Shape, false,
                     "rint", 99, 1, ge::GRAPH_FAILED);
 }
+
+// 负向用例：注册回调入口收到空 TilingContext（框架契约破坏）。根因层应产出唯一 EZ1008 正式首错
+// （对齐 trans_quant_param_v2 的 Tiling 阶段框架契约类失败上报），外层不重复上报。
+TEST_F(SwigluBackwardMxQuantWithDualAxisTilingTest, null_tiling_context_reports_single_ez1008_error)
+{
+    std::string op_type("SwigluBackwardMxQuantWithDualAxis");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    ASSERT_NE(tiling_func, nullptr);
+
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    EXPECT_EQ(tiling_func(nullptr), ge::GRAPH_FAILED);
+    const auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), "EZ1008");
+    ASSERT_EQ(message.args_key.size(), 2U);
+    ASSERT_EQ(message.args_value.size(), 2U);
+    std::map<std::string, std::string> arguments;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        ASSERT_NE(message.args_key[i], nullptr);
+        ASSERT_NE(message.args_value[i], nullptr);
+        EXPECT_TRUE(arguments.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    EXPECT_EQ(arguments.at("opName"), "SwigluBackwardMxQuantWithDualAxisTiling");
+    EXPECT_NE(arguments.at("reason").find("tiling context is null"), std::string::npos);
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}

@@ -95,7 +95,7 @@ static bool CheckShape(const aclTensor* self, const aclTensor* scaleOptional, co
     if (self->GetStorageFormat() != op::Format::FORMAT_ND ||
         (scaleOptional != nullptr && scaleOptional->GetStorageFormat() != op::Format::FORMAT_ND) ||
         (shiftOptional != nullptr && shiftOptional->GetStorageFormat() != op::Format::FORMAT_ND)) {
-        OP_LOGW("aclnnModulate only support ND format");
+        OP_LOGW("aclnnModulate only supports ND format");
     }
     // self的维度必须为3
     if (selfDimNum != 3) {
@@ -123,14 +123,20 @@ static bool CheckShape(const aclTensor* self, const aclTensor* scaleOptional, co
         // 第一和最后一个维度是否匹配
         if (optionalDimNum == 2) {
             if ((selfShape.GetDim(0) != optionalShape.GetDim(0)) || (selfShape.GetDim(2) != optionalShape.GetDim(1))) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The first and last dimension of self and %s must be the same.",
-                        tensorName);
+                OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                        "The first and last dimension of self and %s must be the same, but self dim0 is %ld, %s dim0 "
+                        "is %ld, self dim2 is %ld, %s last dim is %ld.",
+                        tensorName, selfShape.GetDim(0), tensorName, optionalShape.GetDim(0), selfShape.GetDim(2),
+                        tensorName, optionalShape.GetDim(1));
                 return false;
             }
         } else {
             if ((selfShape.GetDim(0) != optionalShape.GetDim(0)) || (selfShape.GetDim(2) != optionalShape.GetDim(2))) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The first and last dimension of self and %s must be the same.",
-                        tensorName);
+                OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                        "The first and last dimension of self and %s must be the same, but self dim0 is %ld, %s dim0 "
+                        "is %ld, self dim2 is %ld, %s dim2 is %ld.",
+                        tensorName, selfShape.GetDim(0), tensorName, optionalShape.GetDim(0), selfShape.GetDim(2),
+                        tensorName, optionalShape.GetDim(2));
                 return false;
             }
             // 可选参数维度为3时，第二维必须为1

@@ -35,12 +35,22 @@
 #include "../../op_kernel/arch35/lp_norm_update_v2_tiling_key.h"
 
 #include <cmath>
+#include <string>
+#include <vector>
 #include <cfloat>
 #include <cstdint>
 #include <limits>
 #include <algorithm>
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(平台信息非法/memset 失败)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成 EZ9999
+// 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "LpNormUpdateV2", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 using Ops::Base::CeilAlign;
 using Ops::Base::CeilDiv;
@@ -83,7 +93,11 @@ static ge::graphStatus ComputeElementCount(gert::TilingContext* context, const g
     for (size_t i = 0; i < shape.GetDimNum(); ++i) {
         const int64_t dim = shape.GetDim(i);
         if (dim < 0) {
-            OP_LOGE(context, "LpNormUpdateV2: invalid shape: dim[%zu]=%ld is negative", i, dim);
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                context->GetNodeName(), "x", Ops::Base::ToString(shape).c_str(),
+                ("x dimension " + std::to_string(i) + " has value " + std::to_string(dim) +
+                 "; all dimensions must be nonnegative at tiling")
+                    .c_str());
             return ge::GRAPH_FAILED;
         }
         hasZeroDim = hasZeroDim || (dim == 0);
@@ -96,7 +110,8 @@ static ge::graphStatus ComputeElementCount(gert::TilingContext* context, const g
     }
     *totalIdx = shape.GetShapeSize();
     if (*totalIdx < 0) {
-        OP_LOGE(context, "LpNormUpdateV2: element count overflow");
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(shape).c_str(),
+                                                  "the element count of x overflows int64; the shape is too large");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -109,9 +124,17 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t* u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     *coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(*coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(*coreNum == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: queried coreNum is 0, must be >= 1; check the SoC platform "
+                                       "info and the OPP package"),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, *ubSize);
-    OP_CHECK_IF(*ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(*ubSize == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: queried ubSize is 0 bytes, must be > 0; check the SoC "
+                                       "platform info and the OPP package"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -263,7 +286,8 @@ static ge::graphStatus LpNormUpdateV2TilingFunc(gert::TilingContext* context)
     uint64_t ubSize = 0;
     int64_t availableCoreNum = 0;
     OP_CHECK_IF(GetPlatformInfo(context, &ubSize, &availableCoreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetPlatformInfo error; preserve the helper first error"),
+                return ge::GRAPH_FAILED);
 
     // Step 2: 获取 shape、属性信息
     int64_t dim0 = 0;
@@ -277,14 +301,18 @@ static ge::graphStatus LpNormUpdateV2TilingFunc(gert::TilingContext* context)
         return ge::GRAPH_FAILED);
 
     // Step 3: 获取 WorkspaceSize
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "GetWorkspaceSize error"), return ge::GRAPH_FAILED);
 
     // Step 4: 设置 TilingData
     LpNormUpdateV2TilingData* tiling = context->GetTilingData<LpNormUpdateV2TilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    OP_CHECK_IF(memset_s(tiling, sizeof(LpNormUpdateV2TilingData), 0, sizeof(LpNormUpdateV2TilingData)) != EOK,
-                OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
+    const errno_t memsetRet = memset_s(tiling, sizeof(LpNormUpdateV2TilingData), 0, sizeof(LpNormUpdateV2TilingData));
+    OP_CHECK_IF(
+        memsetRet != EOK,
+        ReportTilingStageError(context->GetNodeName(), "memset_s failed to zero the tiling data buffer with errno " +
+                                                           std::to_string(memsetRet)),
+        return ge::GRAPH_FAILED);
 
     // 计算 TilingKey、epsilonEff、invP
     int32_t tilingKey = ComputeTilingKey(p);
@@ -310,7 +338,8 @@ static ge::graphStatus LpNormUpdateV2TilingFunc(gert::TilingContext* context)
     // Step 6: 多核与 UB 切分
     OP_CHECK_IF(
         ComputeTilingSplit(context, tiling, dim0, dataType, tilingKey, ubSize, availableCoreNum) != ge::GRAPH_SUCCESS,
-        OP_LOGE(context, "ComputeTilingSplit error"), return ge::GRAPH_FAILED);
+        OP_LOGE_WITHOUT_REPORT(context, "ComputeTilingSplit error; preserve the helper first error"),
+        return ge::GRAPH_FAILED);
 
     context->SetBlockDim(tiling->coreNum);
     ASCENDC_TPL_SEL_PARAM(context, static_cast<uint64_t>(tilingKey));

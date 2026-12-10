@@ -86,13 +86,17 @@ static bool CheckShapeValid(const aclTensor* logits, const aclTensor* p, const a
         OP_CHECK_WRONG_DIMENSION(k, EXPECTED_DIM_ONE, return false);
     }
     if (p != nullptr && p->GetViewShape().GetDim(0) != logits->GetViewShape().GetDim(0)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "expected p.size(0) is equal to logits.size(0), but got %ld.",
-                p->GetViewShape().GetDim(0));
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "expected p.size(0) is equal to logits.size(0), but p.size(0) is %ld and "
+                "logits.size(0) is %ld.",
+                p->GetViewShape().GetDim(0), logits->GetViewShape().GetDim(0));
         return false;
     }
     if (k != nullptr && k->GetViewShape().GetDim(0) != logits->GetViewShape().GetDim(0)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "expected k.size(0) is equal to logits.size(0), but got %ld.",
-                k->GetViewShape().GetDim(0));
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "expected k.size(0) is equal to logits.size(0), but k.size(0) is %ld and "
+                "logits.size(0) is %ld.",
+                k->GetViewShape().GetDim(0), logits->GetViewShape().GetDim(0));
         return false;
     }
     return true;
@@ -101,19 +105,19 @@ static bool CheckShapeValid(const aclTensor* logits, const aclTensor* p, const a
 static bool CheckFormatValid(const aclTensor* logits, const aclTensor* p, const aclTensor* k, const aclTensor* out)
 {
     if (logits->GetStorageFormat() != Format::FORMAT_ND) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "logits format only support ND");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "logits format only supports ND");
         return false;
     }
     if (p != nullptr && p->GetStorageFormat() != Format::FORMAT_ND) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "p format only support ND");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "p format only supports ND");
         return false;
     }
     if (k != nullptr && k->GetStorageFormat() != Format::FORMAT_ND) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "k format only support ND");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "k format only supports ND");
         return false;
     }
     if (out->GetStorageFormat() != Format::FORMAT_ND) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "out format only support ND");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "out format only supports ND");
         return false;
     }
     return true;

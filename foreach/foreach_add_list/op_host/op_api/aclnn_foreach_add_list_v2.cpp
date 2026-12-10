@@ -71,7 +71,7 @@ static inline bool ForeachAddListV2CheckFormat(const aclTensorList* self, const 
         if (IsPrivateFormat((*self)[i]->GetStorageFormat()) || IsPrivateFormat((*x2)[i]->GetStorageFormat()) ||
             IsPrivateFormat((*out)[i]->GetStorageFormat())) {
             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s",
-                                   "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
+                                   "Format only supports ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
             REPORT_PREDEFINED_ERR_MSG(
                 "EZ0035", (std::vector<const char*>{"param_name", "op_name", "incorrect_format", "reason"}),
                 (std::vector<const char*>{
@@ -86,7 +86,7 @@ static inline bool ForeachAddListV2CheckFormat(const aclTensorList* self, const 
                               (IsPrivateFormat((*x2)[i]->GetStorageFormat()) ? (*x2)[i]->GetStorageFormat() :
                                                                                (*out)[i]->GetStorageFormat())))))
                         .c_str(),
-                    "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW."}));
+                    "Format only supports ND, NCHW, NHWC, HWCN, NDHWC, NCDHW."}));
             return false;
         }
     }
@@ -160,8 +160,8 @@ static inline bool ForeachAddListV2CheckShape(const aclTensorList* self, const a
 {
     // tensorlist size检查
     if (self->Size() != x2->Size()) {
-        const std::string reason = (("Tensor lists must have the same number of tensors, got " +
-                                     std::to_string(self->Size()) + " and " + std::to_string(x2->Size())));
+        const std::string reason = (("Tensor lists must have the same number of tensors, got x1=" +
+                                     std::to_string(self->Size()) + " and x2=" + std::to_string(x2->Size())));
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s", reason.c_str());
         REPORT_PREDEFINED_ERR_MSG("EZ0038",
                                   (std::vector<const char*>{"param_name", "op_name", "incorrect_size", "reason"}),

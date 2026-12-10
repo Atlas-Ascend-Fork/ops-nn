@@ -82,8 +82,6 @@ public:
 protected:
     bool IsCapable() override
     {
-        OP_LOGI(context_->GetNodeName(),
-                "BatchNormExt2RARBlockSplitRTiling IsCapable: enter IsCapable function to judge.");
         // 不按 format 过滤：基类已把五种 format 统一折算成 (r1_, a_, r0_)，本模板往下只用这三个值，
         // 同 dims 的 ND 与 NCHW 在这里不可区分。
         if (a_ * NUM_TWO >= static_cast<int64_t>(aicoreParams_.blockDim)) {
@@ -139,7 +137,11 @@ bool BatchNormExt2RARBlockSplitRTiling::BinaryAddTiling(const int64_t binaryAddN
         binaryAddK = binaryAddK - 1;
         binaryAddLast = 1;
     } else {
-        OP_LOGI(context_->GetNodeName(), "BinaryAddTiling binaryAddNum %ld case not supported", binaryAddNum);
+        // 回退分支(返回 GRAPH_PARAM_INVALID 即"换下一个模板"), 只打日志不进 ErrorManager
+        OP_LOGI(context_->GetNodeName(),
+                "BatchNormExt2RARBlockSplitRTiling BinaryAddTiling binaryAddNum %ld case not supported, try the "
+                "next tiling template",
+                binaryAddNum);
         return false;
     }
     return true;
@@ -295,7 +297,11 @@ ge::graphStatus BatchNormExt2RARBlockSplitRTiling::DoOpTiling()
                            betaGammaSize - blockDimAlignSize - tmpbuffer3AlignSize - UB_RESERVE_SIZE;
     OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling DoOpTiling: ubSizeCanUse is %lu !",
             ubSizeCanUse);
-    OP_CHECK_IF(ubSizeCanUse <= 0, OP_LOGI(context_->GetNodeName(), "ubSizeCanUse is not a positive number."),
+    OP_CHECK_IF(ubSizeCanUse <= 0,
+                OP_LOGI(context_->GetNodeName(),
+                        "BatchNormExt2RARBlockSplitRTiling ubSizeCanUse is %ld bytes, not a positive number, try the "
+                        "next tiling template",
+                        ubSizeCanUse),
                 return ge::GRAPH_PARAM_INVALID);
 
     // Step2: 根据ubSizeCanUse，算出ubFactor，并进行对齐操作
@@ -307,9 +313,13 @@ ge::graphStatus BatchNormExt2RARBlockSplitRTiling::DoOpTiling()
 
     ubFactor = Ops::Base::FloorAlign(ubFactor, blockSize_ / elemSize);
 
-    OP_CHECK_IF(ubFactor == 0, OP_LOGI(context_->GetNodeName(), "ubFactor is 0."), return ge::GRAPH_PARAM_INVALID);
+    OP_CHECK_IF(ubFactor == 0,
+                OP_LOGI(context_->GetNodeName(),
+                        "BatchNormExt2RARBlockSplitRTiling ubFactor is 0 after floor alignment, try the next tiling "
+                        "template"),
+                return ge::GRAPH_PARAM_INVALID);
     batchNormTilingData.set_ubFactor(ubFactor);
-    OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling DoOpTiling: ubFactor is %lu !\n", ubFactor);
+    OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling DoOpTiling: ubFactor is %lu !", ubFactor);
 
     // 根据ubFactor计算ub切分参数
     int64_t formerCoreR1BlockInner = 0;
@@ -346,18 +356,18 @@ ge::graphStatus BatchNormExt2RARBlockSplitRTiling::DoOpTiling()
             formerCoreUbSplitAxis);
     OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling DoOpTiling: formerCoreUbOuter is %lu !",
             formerCoreUbOuter);
-    OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling DoOpTiling: formerCoreUbInner is %lu !\n",
+    OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling DoOpTiling: formerCoreUbInner is %lu !",
             formerCoreUbInner);
     OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling DoOpTiling: tailCoreUbSplitAxis is %lu !",
             tailCoreUbSplitAxis);
     OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling DoOpTiling: tailCoreUbOuter is %lu !",
             tailCoreUbOuter);
-    OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling DoOpTiling: tailCoreUbInner is %lu !\n\n",
+    OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling DoOpTiling: tailCoreUbInner is %lu !",
             tailCoreUbInner);
 
     OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling DoOpTiling: formerCoreProcessRNum is %lu !",
             formerCoreProcessRNum);
-    OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling DoOpTiling: tailCoreProcessRNum is %lu !\n",
+    OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling DoOpTiling: tailCoreProcessRNum is %lu !",
             tailCoreProcessRNum);
 
     int64_t formerCoreBinaryAddQuotient = FindBinaryQuotient(formerCoreProcessRNum);
@@ -373,9 +383,12 @@ ge::graphStatus BatchNormExt2RARBlockSplitRTiling::DoOpTiling()
     int64_t lastBinaryAddK = 0;
     int64_t lastBinaryAddLast = 0;
     auto res = BinaryAddTiling(lastBinaryAddQuotient, lastBinaryAddK, lastBinaryAddLast);
-    OP_CHECK_IF(res == false,
-                OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling BinaryAddTiling param invalid"),
-                return ge::GRAPH_PARAM_INVALID);
+    // BinaryAddTiling 内部已打印原因, 这里只打日志不进 ErrorManager, 也不重复上报
+    OP_CHECK_IF(
+        res == false,
+        OP_LOGI(context_->GetNodeName(), "BatchNormExt2RARBlockSplitRTiling BinaryAddTiling param invalid, try the "
+                                         "next tiling template"),
+        return ge::GRAPH_PARAM_INVALID);
 
     // 全局除数 R（及 R-1）的双肢：host 侧用 double 算 R，再取 fl32(R) 与精确余量。
     // |R - fl32(R)| ≤ 1（R < 2^25 时），落 fp32 精确。

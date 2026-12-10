@@ -14,6 +14,8 @@
  */
 
 #include <algorithm>
+#include <string>
+#include <vector>
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "util/math_util.h"
@@ -23,6 +25,15 @@
 using namespace Ops::Base;
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(平台信息 coreNum/ubSize/vRegSize 非法)统一上报 EZ1008(对齐 nn 仓主流写法),
+// 平台值不是用户可修改的参数, 不再按 EZ0026 "参数值非法" 上报
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "NonZero", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
+
 constexpr size_t ATTR_TRANSPOSE_IDX = 0;
 constexpr size_t ATTR_DTYPE_IDX = 1;
 constexpr size_t INPUT_X_IDX = 0;
@@ -188,13 +199,14 @@ ge::graphStatus NonZeroAscendCTilingImpl::Init(const NonZeroCompileInfo* compile
     coreNum_ = compileInfo->coreNum;
     ubSize_ = compileInfo->ubSize;
     vRegSize_ = compileInfo->vRegSize;
-    OP_CHECK_IF(
-        coreNum_ <= 0 || ubSize_ <= 0 || vRegSize_ <= 0,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            context_->GetNodeName(), "coreNum, ubSize, vRegSize",
-            (std::to_string(coreNum_) + ", " + std::to_string(ubSize_) + ", " + std::to_string(vRegSize_)).c_str(),
-            "value must be greater than 0"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum_ <= 0 || ubSize_ <= 0 || vRegSize_ <= 0,
+                ReportTilingStageError(
+                    context_->GetNodeName(),
+                    "Init: platform coreNum=" + std::to_string(coreNum_) + ", ubSize=" + std::to_string(ubSize_) +
+                        " bytes, vRegSize=" + std::to_string(vRegSize_) +
+                        " bytes; all of them must be greater than 0, check the SoC platform info and the "
+                        "OPP package"),
+                return ge::GRAPH_FAILED);
 
     // get attrs: transpose
     auto attrs = context_->GetAttrs();
@@ -334,10 +346,17 @@ void NonZeroAscendCTilingImpl::PrintTilingData()
 
             tilingData_.get_xInputSize(), tilingData_.get_maskSize());
 
+    // 循环体内不再逐次打印（高频日志问题）：汇总为单次日志输出
+    std::string mulInDimRListMsg;
+    std::string quickDivRKListMsg;
+    std::string quickDivRMListMsg;
     for (int64_t i = 0; i < SHAPE_DIM_MAX; i++) {
-        OP_LOGI(context_->GetNodeName(), "mulInDimRList:%ld, quickDivRKList:%ld, quickDivRMList:%ld", mulInDimRList_[i],
-                quickDivRKList_[i], quickDivRMList_[i]);
+        mulInDimRListMsg += std::to_string(mulInDimRList_[i]) + " ";
+        quickDivRKListMsg += std::to_string(quickDivRKList_[i]) + " ";
+        quickDivRMListMsg += std::to_string(quickDivRMList_[i]) + " ";
     }
+    OP_LOGI(context_->GetNodeName(), "mulInDimRList:[%s], quickDivRKList:[%s], quickDivRMList:[%s]",
+            mulInDimRListMsg.c_str(), quickDivRKListMsg.c_str(), quickDivRMListMsg.c_str());
 }
 
 void NonZeroAscendCTilingImpl::CalcMulInDim(std::vector<int64_t> shape, int64_t dimSize)
@@ -572,12 +591,16 @@ static ge::graphStatus Tiling4NonZero(gert::TilingContext* context)
 
     NonZeroAscendCTilingImpl tilingImpl = NonZeroAscendCTilingImpl(context);
     if (tilingImpl.Init(compileInfo) != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Tiling4NonZero init failed.");
+        // Init 内部（如 coreNum/ubSize/vRegSize 校验）已产出正式首错，本层仅补上下文日志并透传
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                               "Tiling4NonZero init failed; propagate the reported root cause.");
         return ge::GRAPH_FAILED;
     }
 
     if (tilingImpl.DoTiling() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Tiling4NonZero do tiling failed.");
+        // DoTiling 内部已产出正式首错，本层仅补上下文日志并透传
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                               "Tiling4NonZero do tiling failed; propagate the reported root cause.");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -593,20 +616,25 @@ static ge::graphStatus TilingPrepare4NonZero(gert::TilingParseContext* context)
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((compileInfo->coreNum <= 0),
-                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "coreNum",
-                                          std::to_string(compileInfo->coreNum).c_str(), "> 0"),
+                ReportTilingStageError(context->GetNodeName(),
+                                       "TilingPrepare: platform coreNum=" + std::to_string(compileInfo->coreNum) +
+                                           ", expected > 0; check the SoC platform info and the OPP package"),
                 return ge::GRAPH_FAILED);
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = static_cast<int64_t>(ubSize);
     OP_CHECK_IF(
         (compileInfo->ubSize <= 0),
-        OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "ubSize", std::to_string(compileInfo->ubSize).c_str(), "> 0"),
+        ReportTilingStageError(context->GetNodeName(),
+                               "TilingPrepare: platform ubSize=" + std::to_string(compileInfo->ubSize) +
+                                   " bytes, expected > 0 bytes; check the SoC platform info and the OPP package"),
         return ge::GRAPH_FAILED);
     compileInfo->vRegSize = static_cast<int64_t>(GetVRegSize(context));
     OP_CHECK_IF((compileInfo->vRegSize <= 0),
-                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "vRegSize",
-                                          std::to_string(compileInfo->vRegSize).c_str(), "> 0"),
+                ReportTilingStageError(context->GetNodeName(),
+                                       "TilingPrepare: platform vRegSize=" + std::to_string(compileInfo->vRegSize) +
+                                           " bytes, expected > 0 bytes; check the SoC platform info and the OPP "
+                                           "package"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

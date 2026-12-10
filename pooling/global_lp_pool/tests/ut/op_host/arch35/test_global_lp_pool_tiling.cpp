@@ -164,9 +164,11 @@ TEST_P(GlobalLpPoolTilingRunTime, general_cases)
     } else {
         ASSERT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
         if (param.p == 0.0f) {
-            CheckRawError("EZ0037",
-                          {{"param_name", "p"},
-                           {"reason", "p must be a finite non-zero value; 0, +inf, -inf and NaN are rejected"}});
+            CheckRawError(
+                "EZ0037",
+                {{"param_name", "p"},
+                 {"reason",
+                  "p is 0.000000, but it must be a finite non-zero value; 0, +inf, -inf and NaN are rejected"}});
         } else {
             CheckRawError("EZ0011",
                           {{"param_name", "x"}, {"incorrect_dim", "3"}, {"correct_dim", "4 (NCHW) or 5 (NCD0D1D2)"}});

@@ -164,7 +164,7 @@ static GraphUniqPtr Replacement(const GNode& matchedNode)
     Format xFormat = xDesc.GetFormat();
 
     if (matchedNode.GetInputsSize() == 0) {
-        OPS_LOG_E(kPassName.c_str(), "GetInputsSize is 0, invalid for IndexByTensor.");
+        OPS_LOG_E(kPassName.c_str(), "GetInputsSize is 0, invalid for IndexByTensor, expected at least 1.");
         return nullptr;
     }
 
@@ -261,7 +261,7 @@ static bool ReplaceIndexByTensor(const GNode& node, CustomPassContext& passConte
     if (SubgraphRewriterReplaceWithCtx != nullptr) {
         ret = SubgraphRewriterReplaceWithCtx(*boundary, *replacement, passContext);
     } else {
-        OPS_LOG_D(kPassName.c_str(), "Three-arg Replace is unavailable, fallback to two-arg version.");
+        OPS_LOG_D(kPassName.c_str(), "Three-arg Replace is unavailable, falling back to the two-arg version.");
         ret = SubgraphRewriter::Replace(*boundary, *replacement);
     }
     if (ret != SUCCESS) {

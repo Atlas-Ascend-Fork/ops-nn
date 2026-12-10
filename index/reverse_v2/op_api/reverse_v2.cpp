@@ -80,7 +80,7 @@ const aclTensor* ReverseV2(const aclTensor* self, const aclIntArray* dims, aclOp
 {
     op::Shape outShape;
     if (!ReverseV2InferShape(self->GetViewShape(), outShape)) {
-        OP_LOGE(ACL_ERROR_INVALID_PARAM, "infer shape failed. StroageShape[%s], ViewShape[%s] ",
+        OP_LOGE(ACL_ERROR_INVALID_PARAM, "infer shape failed. StorageShape[%s], ViewShape[%s] ",
                 op::ToString(self->GetStorageShape()).GetString(), op::ToString(self->GetViewShape()).GetString());
         return nullptr;
     }

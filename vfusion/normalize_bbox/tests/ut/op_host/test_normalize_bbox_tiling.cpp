@@ -973,3 +973,71 @@ TEST_F(NormalizeBBoxTiling, shape_hw_element_count_overflow_reports_ez0026)
     EXPECT_FALSE(fields.at("op_name").empty());
     EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
+
+// 错误码整改负向用例：TilingParse 阶段平台 AIV 核数为 0（平台信息中 CORE_NUM=0，GetCoreNumAiv 读到 0），
+// ReportTilingStageError 上报 EZ1008 首错并返回失败。平台对象的构造发生在 drain 之前, 不会影响计数;
+// 这里断言唯一首错 + 精确码 + 字段(opName/reason)。
+// 注意与 tiling_fail_platform_zero_corenum 区分：后者测的是 Tiling 阶段 GetPlatformInfo 的核数保护，不经过
+// TilingParse。
+TEST_F(NormalizeBBoxTiling, tiling_parse_zero_core_num_reports_ez1008)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+
+    std::string opType("NormalizeBBox");
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling_parse, nullptr);
+
+    // 与 tiling_parse_prepare_and_run 相同的平台信息，仅把核数改为 0
+    std::string compileInfoString = R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                                                           "Intrinsic_fix_pipe_l0c2out": false,
+                                                           "Intrinsic_data_move_l12ub": true,
+                                                           "Intrinsic_data_move_l0c2ub": true,
+                                                           "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                           "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                                                           "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                                                           "CORE_NUM": 0}
+                                        })";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    std::map<std::string, std::string> socVersionInfos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    NormalizeBBoxCompileInfoStub compileInfo;
+
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs(
+                                {const_cast<char*>(compileInfoString.c_str()), reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    auto parseCtx = kernelHolder.GetContext<gert::TilingParseContext>();
+    parseCtx->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    parseCtx->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    parseCtx->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    parseCtx->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    parseCtx->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+
+    EXPECT_EQ(opImpl->tiling_parse(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
+    EXPECT_EQ(compileInfo.totalCoreNum, 0);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors.front().error_id, nullptr);
+    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ1008");
+    ASSERT_EQ(errors.front().args_key.size(), 2U);
+    ASSERT_EQ(errors.front().args_value.size(), 2U);
+    std::map<std::string, std::string> fields;
+    for (size_t i = 0; i < errors.front().args_key.size(); ++i) {
+        ASSERT_NE(errors.front().args_key[i], nullptr);
+        ASSERT_NE(errors.front().args_value[i], nullptr);
+        EXPECT_TRUE(fields.emplace(errors.front().args_key[i].get(), errors.front().args_value[i].get()).second);
+    }
+    EXPECT_FALSE(fields.at("opName").empty());
+    EXPECT_NE(fields.at("reason").find("queried coreNum is 0"), std::string::npos);
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}

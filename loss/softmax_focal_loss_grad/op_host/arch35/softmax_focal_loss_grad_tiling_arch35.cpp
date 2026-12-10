@@ -17,6 +17,7 @@
 #include <cctype>
 #include <cstring>
 #include <string>
+#include <vector>
 #include "error_util.h"
 #include "register/op_def_registry.h"
 #include "tiling/platform/platform_ascendc.h"
@@ -28,6 +29,14 @@
 #include "../op_kernel/arch35/softmax_focal_loss_grad_tiling_key.h"
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(硬件信息/tiling data 非法/memset 失败)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法),
+// 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "SoftmaxFocalLossGrad", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 using namespace Ops::Base;
 
 namespace {
@@ -128,7 +137,7 @@ ge::graphStatus SoftmaxFocalLossGradTiling::CheckDtypes()
     OPS_CHECK_NULL_WITH_CONTEXT(context_, doutDesc);
     OP_CHECK_IF((doutDesc->GetDataType() != predDtype),
                 OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "dout", ToString(doutDesc->GetDataType()).c_str(),
-                                          "the same as pred dtype"),
+                                          ("the same as pred dtype " + ToString(predDtype)).c_str()),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -152,16 +161,20 @@ ge::graphStatus SoftmaxFocalLossGradTiling::CheckShapes()
     auto targetShape = context_->GetInputShape(INPUT_TARGET_IDX);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, targetShape);
     OP_CHECK_IF((predShape->GetStorageShape() != targetShape->GetStorageShape()),
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "target",
-                                                      Ops::Base::ToString(targetShape->GetStorageShape()).c_str(),
-                                                      "must be the same as pred shape"),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "pred, target",
+                                                       (Ops::Base::ToString(predShape->GetStorageShape()) + ", " +
+                                                        Ops::Base::ToString(targetShape->GetStorageShape()))
+                                                           .c_str(),
+                                                       "target must have the same shape as pred"),
                 return ge::GRAPH_FAILED);
     auto doutShape = context_->GetInputShape(INPUT_DOUT_IDX);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, doutShape);
     OP_CHECK_IF((predShape->GetStorageShape() != doutShape->GetStorageShape()),
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "dout",
-                                                      Ops::Base::ToString(doutShape->GetStorageShape()).c_str(),
-                                                      "must be the same as pred shape"),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "pred, dout",
+                                                       (Ops::Base::ToString(predShape->GetStorageShape()) + ", " +
+                                                        Ops::Base::ToString(doutShape->GetStorageShape()))
+                                                           .c_str(),
+                                                       "dout must have the same shape as pred"),
                 return ge::GRAPH_FAILED);
 
     auto weightShape = context_->GetOptionalInputShape(INPUT_WEIGHT_IDX);
@@ -174,13 +187,15 @@ ge::graphStatus SoftmaxFocalLossGradTiling::CheckShapes()
         // 内核入口的 DTYPE_WEIGHT 兜底值依赖该前提, 故此处必须收成硬校验而非独立判 fp16/fp32。
         OP_CHECK_IF((weightDtype != predDtype_),
                     OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "weight", ToString(weightDtype).c_str(),
-                                              "the same as pred dtype"),
+                                              ("the same as pred dtype " + ToString(predDtype_)).c_str()),
                     return ge::GRAPH_FAILED);
         weightDtypeLen_ = (weightDtype == ge::DT_FLOAT) ? DTYPE_LEN_FP32 : DTYPE_LEN_FP16;
         OP_CHECK_IF((weightShape->GetStorageShape() != predShape->GetStorageShape()),
-                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "weight",
-                                                          Ops::Base::ToString(weightShape->GetStorageShape()).c_str(),
-                                                          "must be the same as pred shape"),
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "pred, weight",
+                                                           (Ops::Base::ToString(predShape->GetStorageShape()) + ", " +
+                                                            Ops::Base::ToString(weightShape->GetStorageShape()))
+                                                               .c_str(),
+                                                           "weight must have the same shape as pred"),
                     return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
@@ -188,9 +203,11 @@ ge::graphStatus SoftmaxFocalLossGradTiling::CheckShapes()
 
 ge::graphStatus SoftmaxFocalLossGradTiling::CheckInput()
 {
-    OP_CHECK_IF((CheckDtypes() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "CheckDtypes failed"),
+    OP_CHECK_IF((CheckDtypes() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckDtypes failed; preserve the helper first error"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF((CheckShapes() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "CheckShapes failed"),
+    OP_CHECK_IF((CheckShapes() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckShapes failed; preserve the helper first error"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -231,7 +248,11 @@ ge::graphStatus SoftmaxFocalLossGradTiling::CalUbSplit()
     for (int32_t it = 0; it < TILING_ITER; ++it) {
         int64_t usable = avail - reserve - vlFp32_ * bytesPerElem;
         OP_CHECK_IF((usable <= bytesPerElem),
-                    OP_LOGE(context_->GetNodeName(), "ub size %ld is too small for one element", avail),
+                    ReportTilingStageError(context_->GetNodeName(),
+                                           "CalUbSplit: ubSize " + std::to_string(avail) +
+                                               " bytes is too small to hold one element after the reserved buffers "
+                                               "(usable " +
+                                               std::to_string(usable) + " bytes)"),
                     return ge::GRAPH_FAILED);
         int64_t elemBudget = usable / bytesPerElem;
 
@@ -281,22 +302,41 @@ ge::graphStatus SoftmaxFocalLossGradTiling::Init()
 {
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo());
     coreNum_ = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((coreNum_ <= 0), OP_LOGE(context_->GetNodeName(), "GetHardwareInfo failed, aivCoreNum %ld", coreNum_),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (coreNum_ <= 0),
+        ReportTilingStageError(context_->GetNodeName(),
+                               "Init: aivCoreNum " + std::to_string(coreNum_) +
+                                   " is invalid, expected > 0; check the SoC platform info and the OPP package"),
+        return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize_);
     OP_CHECK_IF((ubSize_ <= SIMD_SIMT_DCACHE_SIZE),
-                OP_LOGE(context_->GetNodeName(), "GetHardwareInfo failed, ubSize %lu", ubSize_),
+                ReportTilingStageError(context_->GetNodeName(),
+                                       "Init: ubSize " + std::to_string(ubSize_) + " bytes is invalid, expected > " +
+                                           std::to_string(SIMD_SIMT_DCACHE_SIZE) +
+                                           " bytes (SIMD_SIMT_DCACHE_SIZE); check the SoC platform info and the OPP "
+                                           "package"),
                 return ge::GRAPH_FAILED);
     ubSize_ -= SIMD_SIMT_DCACHE_SIZE;
     vlFp32_ = static_cast<int64_t>(Ops::Base::GetVRegSize(context_)) / DTYPE_LEN_FP32;
-    OP_CHECK_IF((vlFp32_ <= 0), OP_LOGE(context_->GetNodeName(), "GetVRegSize failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (vlFp32_ <= 0),
+        ReportTilingStageError(context_->GetNodeName(),
+                               "Init: vlFp32 " + std::to_string(vlFp32_) +
+                                   " is invalid, expected > 0; check the SoC platform info and the OPP package"),
+        return ge::GRAPH_FAILED);
 
     tilingData_ = context_->GetTilingData<SoftmaxFocalLossGradArch35TilingData>();
-    OP_CHECK_IF((tilingData_ == nullptr), OP_LOGE(context_->GetNodeName(), "get tilingdata ptr failed"),
+    OP_CHECK_IF((tilingData_ == nullptr),
+                ReportTilingStageError(context_->GetNodeName(),
+                                       "Init: GetTilingData returned null; the tiling framework contract is broken"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF((memset_s(tilingData_, sizeof(SoftmaxFocalLossGradArch35TilingData), 0,
-                          sizeof(SoftmaxFocalLossGradArch35TilingData)) != EOK),
-                OP_LOGE(context_->GetNodeName(), "memset tilingdata failed"), return ge::GRAPH_FAILED);
+    const errno_t memsetRet = memset_s(tilingData_, sizeof(SoftmaxFocalLossGradArch35TilingData), 0,
+                                       sizeof(SoftmaxFocalLossGradArch35TilingData));
+    OP_CHECK_IF((memsetRet != EOK),
+                ReportTilingStageError(
+                    context_->GetNodeName(),
+                    "Init: memset_s failed to zero the tiling data buffer with errno " + std::to_string(memsetRet)),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -343,7 +383,8 @@ ge::graphStatus SoftmaxFocalLossGradTiling::ParseAttrs()
 
 ge::graphStatus SoftmaxFocalLossGradTiling::DoTiling()
 {
-    OP_CHECK_IF((CheckInput() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "CheckInput failed"),
+    OP_CHECK_IF((CheckInput() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInput failed; preserve the helper first error"),
                 return ge::GRAPH_FAILED);
 
     auto predShape = context_->GetInputShape(INPUT_PRED_IDX);
@@ -364,7 +405,8 @@ ge::graphStatus SoftmaxFocalLossGradTiling::DoTiling()
                 return ge::GRAPH_FAILED);
 
     CalCoreSplit();
-    OP_CHECK_IF((CalUbSplit() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "CalUbSplit failed"),
+    OP_CHECK_IF((CalUbSplit() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CalUbSplit failed; preserve the helper first error"),
                 return ge::GRAPH_FAILED);
     // Distribute the available cores evenly across a small number of long rows.
     const int64_t coresPerRow = tilingData_->a > 0 ? coreNum_ / tilingData_->a : 0;
@@ -397,7 +439,7 @@ static ge::graphStatus Tiling4SoftmaxFocalLossGrad(gert::TilingContext* context)
     }
     SoftmaxFocalLossGradTiling tilingImpl(context);
     if (tilingImpl.Init() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Tiling4SoftmaxFocalLossGrad init failed.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Tiling4SoftmaxFocalLossGrad init failed.");
         return ge::GRAPH_FAILED;
     }
     if (tilingImpl.DoTiling() != ge::GRAPH_SUCCESS) {
@@ -411,7 +453,8 @@ static ge::graphStatus Tiling4SoftmaxFocalLossGrad(gert::TilingContext* context)
 static ge::graphStatus TilingParse4SoftmaxFocalLossGrad(gert::TilingParseContext* context)
 {
     if (context == nullptr) {
-        OP_LOGE("SoftmaxFocalLossGrad", "Tiling parse context is nullptr");
+        ReportTilingStageError("SoftmaxFocalLossGrad",
+                               "TilingParse: TilingParseContext is null; the tiling framework contract is broken");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;

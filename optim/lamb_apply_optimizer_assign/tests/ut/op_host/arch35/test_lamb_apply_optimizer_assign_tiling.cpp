@@ -523,3 +523,34 @@ void CheckDtypeNameDiagnostic(bool outputMismatch)
 } // namespace
 TEST_F(LambApplyOptimizerAssignTilingTest, exact_input_dtype_parameter_names) { CheckDtypeNameDiagnostic(false); }
 TEST_F(LambApplyOptimizerAssignTilingTest, exact_output_dtype_parameter_names) { CheckDtypeNameDiagnostic(true); }
+
+// 负向用例：注册回调入口收到空 TilingContext（框架契约破坏）。根因层（TilingForLambApplyOptimizerAssign）
+// 应产出唯一 EZ1008 正式首错，外层不重复上报。
+TEST_F(LambApplyOptimizerAssignTilingTest, null_tiling_context_reports_single_ez1008_error)
+{
+    const std::string opType("LambApplyOptimizerAssign");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    EXPECT_EQ(tilingFunc(nullptr), ge::GRAPH_FAILED);
+    const auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), "EZ1008");
+    ASSERT_EQ(message.args_key.size(), 2U);
+    ASSERT_EQ(message.args_value.size(), 2U);
+    std::map<std::string, std::string> arguments;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        ASSERT_NE(message.args_key[i], nullptr);
+        ASSERT_NE(message.args_value[i], nullptr);
+        EXPECT_TRUE(arguments.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    EXPECT_EQ(arguments.at("opName"), "LambApplyOptimizerAssignTiling");
+    EXPECT_NE(arguments.at("reason").find("tiling context is null"), std::string::npos);
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}

@@ -106,8 +106,11 @@ ge::graphStatus UnsortedSegmentSumDetermSmallInnerDimTiling::DoOpTiling()
 
     int64_t rowsNumInUB = FindMaxRowsInUb();
     if (rowsNumInUB <= 0) {
-        OP_LOGW(context_->GetNodeName(), "Cannot fit any rows in UB (ubSize is %lu), current module does not support.",
-                ubSize_);
+        // 回退分支(返回 GRAPH_PARAM_INVALID 即"换下一个模板"), 只打 WARN 日志不进 ErrorManager
+        OP_LOGW(context_->GetNodeName(),
+                "Cannot fit any row in UB: innerDim is %lu, ubSize is %lu bytes, rowsNumInUB is %ld (expected > 0), "
+                "current module does not support this shape",
+                innerDim_, ubSize_, rowsNumInUB);
         return ge::GRAPH_PARAM_INVALID;
     }
 
@@ -131,7 +134,8 @@ ge::graphStatus UnsortedSegmentSumDetermSmallInnerDimTiling::PostTiling()
     context_->SetScheduleMode(1);
     auto res = context_->SetLocalMemorySize(ubSize_);
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
-                OP_LOGE(context_->GetNodeName(), "SetLocalMemorySize ubSize = %lu failed.", ubSize_),
+                OP_LOGE(context_->GetNodeName(), "SetLocalMemorySize failed, ubSize = %lu bytes, ret = %d.", ubSize_,
+                        static_cast<int32_t>(res)),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

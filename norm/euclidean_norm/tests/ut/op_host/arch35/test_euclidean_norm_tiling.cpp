@@ -814,3 +814,64 @@ TEST_F(EuclideanNormTiling, tiling_fp16_cachabuf_spit_axis_fallback)
                          result.td.postReduceUbSize;
     EXPECT_LE(sum4, kUtUbSize); // 回退重算后四缓冲总量仍守预算
 }
+
+// ---------------------------------------------------------------------------
+// 错误码整改(批次B)负向用例: 标量 x(0-D) + 非空 axes 时产出 EZ0026 唯一正式首报。
+// ---------------------------------------------------------------------------
+static void CheckScalarAxesRejected(const std::vector<int32_t>& axes)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    fe::PlatFormInfos platformInfo;
+    map<string, string> socInfos, aicoreSpec, intrinsics;
+    SetupPlatform(platformInfo, socInfos, aicoreSpec, intrinsics);
+    EuclideanNormCompileInfoForTest compileInfo;
+    gert::KernelRunContextHolder kernelHolder;
+    SetupKernelHolder(platformInfo, compileInfo, socInfos, aicoreSpec, intrinsics, kernelHolder);
+    gert::StorageShape xShape = {{}, {}};
+    gert::StorageShape yShape = {{}, {}};
+    gert::StorageShape axesShape = {{static_cast<int64_t>(axes.size())}, {static_cast<int64_t>(axes.size())}};
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> consts;
+    consts.emplace_back(1U, MakeAxesConstTensor(axes));
+    auto param = gert::TilingData::CreateCap(4096);
+    auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("EuclideanNorm")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&xShape, &axesShape})
+                      .OutputShapes({&yShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"keep_dims", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .ConstInput(consts)
+                      .TilingData(param.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(wsHolder.get()))
+                      .Build();
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("EuclideanNorm");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+    EXPECT_EQ(impl->tiling(holder.GetContext<gert::TilingContext>()), ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors.front().error_id, nullptr);
+    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ0026");
+    ASSERT_EQ(errors.front().args_key.size(), 4U);
+    ASSERT_EQ(errors.front().args_value.size(), 4U);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < errors.front().args_key.size(); ++i) {
+        ASSERT_NE(errors.front().args_key[i], nullptr);
+        ASSERT_NE(errors.front().args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(errors.front().args_key[i].get(), errors.front().args_value[i].get()).second);
+    }
+    EXPECT_EQ(actual.at("param_name"), "axes");
+    EXPECT_EQ(actual.at("incorrect_value"), "1");
+    EXPECT_EQ(actual.at("reason"), "x is a scalar (0-D), so axes must be empty; any non-empty axes list is invalid");
+    EXPECT_FALSE(actual.at("op_name").empty());
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}
+
+TEST_F(EuclideanNormTiling, scalar_input_with_axes_reports_ez0026) { CheckScalarAxesRejected({0}); }

@@ -51,9 +51,9 @@ ge::graphStatus NonZeroAscendCTilingImpl::GetCompileInfo()
     coreNum_ = compileInfo->coreNum;
     ubSize_ = compileInfo->ubSize;
     if (coreNum_ <= 0 || ubSize_ <= 0) {
-        return ReportTilingFailure(context_->GetNodeName(), "invalid platform resources: AIV core count " +
-                                                                std::to_string(coreNum_) + ", UB size " +
-                                                                std::to_string(ubSize_));
+        return ReportTilingFailure(context_->GetNodeName(),
+                                   "invalid platform resources: AIV core count " + std::to_string(coreNum_) +
+                                       ", UB size " + std::to_string(ubSize_) + " bytes, both must be greater than 0");
     }
     return ge::GRAPH_SUCCESS;
 }

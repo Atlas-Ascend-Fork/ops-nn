@@ -14,6 +14,9 @@
  */
 #include "batch_norm_ext2_tiling.h"
 
+#include <string>
+#include <vector>
+
 using namespace ge;
 
 namespace optiling {
@@ -21,6 +24,14 @@ constexpr float FLT_EPSILON = 1e-6f;
 static const char* inputParamNames[] = {"input_x", "input_scale", "input_offset", "input_mean", "input_variance"};
 static const char* outputParamNames[] = {"output_y", "output_mean", "output_variance", "output_reserve_space_1",
                                          "output_reserve_space_2"};
+
+// Tiling 阶段框架契约类失败(TilingContext 为空)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "BatchNormExt2", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 static string BNTensorDesc2String(const gert::StorageShape* shape, const gert::CompileTimeTensorDesc* tensor)
 {
@@ -65,7 +76,8 @@ static string BNDebugTilingContext(gert::TilingContext* context)
 ge::graphStatus BatchNormExt2TilingBase::GetAttrsAndCheckValid()
 {
     if (context_ == nullptr) {
-        OP_LOGE("BatchNormExt2TilingBase", "TilingContext is nullptr.");
+        ReportTilingStageError("BatchNormExt2TilingBase",
+                               "GetAttrsAndCheckValid: TilingContext is null; the tiling framework contract is broken");
         return ge::GRAPH_FAILED;
     }
 
@@ -178,7 +190,9 @@ ge::graphStatus BatchNormExt2TilingBase::CheckSmallShapesValid(int64_t aDimLen)
     for (int64_t i = CONST_THREE; i < CONST_FIVE; i++) {
         auto desc = context_->GetOptionalInputDesc(i);
         OP_CHECK_IF(desc == nullptr && !isTraining_,
-                    OP_LOGE(context_->GetNodeName(), "Input %ld is required in inference mode.", i),
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                        context_->GetNodeName(), inputParamNames[i],
+                        "the input is required in inference mode; only the training mode may omit it"),
                     return ge::GRAPH_FAILED);
         // 训练模式下 mean/var 必须为空的校验在 infershape(BatchNormExt2InferShape)落地,
         // 与 A2 TBE _shape_check 语义一致; 此处 tiling 不重复校验, 避免 UT 需要构造缺省可选输入。
@@ -322,7 +336,7 @@ ge::graphStatus BatchNormExt2TilingInferBase::GetShapeAttrsInfo()
                     "stage=GetShapeAttrsInfo callee=GetAttrsAndCheckValid rc=GRAPH_FAILED; preserve first error"),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(isTraining_, OP_LOGI(context_, "This node only support infer."), return ge::GRAPH_PARAM_INVALID);
+    OP_CHECK_IF(isTraining_, OP_LOGI(context_, "This node only supports inference."), return ge::GRAPH_PARAM_INVALID);
 
     OP_CHECK_IF(GetXYShapesAndCheckValid() != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
 
@@ -339,10 +353,14 @@ ge::graphStatus BatchNormExt2TilingInferBase::GetShapeAttrsInfo()
         fusedALen_ = xStorageShape.GetDim(DIM_1);
         fusedB1Len_ = xStorageShape.GetShapeSize() / fusedB0Len_ / fusedALen_;
     }
-    OP_CHECK_IF(CheckSmallShapesValid(fusedALen_) != ge::GRAPH_SUCCESS, OP_LOGE(opName, "CheckSmallShapesValid failed"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(GetDtypesAndCheckValid() != ge::GRAPH_SUCCESS, OP_LOGE(opName, "GetDtypesAndCheckValid failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        CheckSmallShapesValid(fusedALen_) != ge::GRAPH_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(opName, "stage=GetShapeAttrsInfo callee=CheckSmallShapesValid; preserve first error"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        GetDtypesAndCheckValid() != ge::GRAPH_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(opName, "stage=GetShapeAttrsInfo callee=GetDtypesAndCheckValid; preserve first error"),
+        return ge::GRAPH_FAILED);
 
     OP_LOGD(opName, "GetShapeAttrsInfo success. Fused shape is (%ld, %ld, %ld)", fusedB0Len_, fusedALen_, fusedB1Len_);
 
@@ -358,7 +376,7 @@ ge::graphStatus BatchNormExt2RegbaseTilingBase::GetShapeAttrsInfo()
                     "stage=GetShapeAttrsInfo callee=GetAttrsAndCheckValid rc=GRAPH_FAILED; preserve first error"),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(!isTraining_, OP_LOGI(context_, "This node only support training."), return ge::GRAPH_PARAM_INVALID);
+    OP_CHECK_IF(!isTraining_, OP_LOGI(context_, "This node only supports training."), return ge::GRAPH_PARAM_INVALID);
 
     OP_CHECK_IF(GetXYShapesAndCheckValid() != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
 
@@ -376,10 +394,14 @@ ge::graphStatus BatchNormExt2RegbaseTilingBase::GetShapeAttrsInfo()
         a_ = xStorageShape.GetDim(DIM_3);
         r0_ = CONST_ONE;
     }
-    OP_CHECK_IF(CheckSmallShapesValid(a_) != ge::GRAPH_SUCCESS, OP_LOGE(opName, "CheckSmallShapesValid failed"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(GetDtypesAndCheckValid() != ge::GRAPH_SUCCESS, OP_LOGE(opName, "GetDtypesAndCheckValid failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        CheckSmallShapesValid(a_) != ge::GRAPH_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(opName, "stage=GetShapeAttrsInfo callee=CheckSmallShapesValid; preserve first error"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        GetDtypesAndCheckValid() != ge::GRAPH_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(opName, "stage=GetShapeAttrsInfo callee=GetDtypesAndCheckValid; preserve first error"),
+        return ge::GRAPH_FAILED);
 
     // BatchNormExt2 无 running stats（无 exponential_avg_factor），batch mean/var 直接输出
     useRunningMeanVar_ = 0;

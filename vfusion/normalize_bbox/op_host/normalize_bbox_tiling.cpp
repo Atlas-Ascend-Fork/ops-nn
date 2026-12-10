@@ -13,6 +13,9 @@
  * \brief IMPL_OP_OPTILING entry + TilingParse (Ascend950 / arch35 only)
  */
 
+#include <string>
+#include <vector>
+
 #include "normalize_bbox_tiling.h"
 #include "normalize_bbox_regbase_tiling.h"
 #include "log/log.h"
@@ -24,6 +27,13 @@
 #include "util/math_util.h"
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(平台信息非法)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "NormalizeBBox", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 static ge::graphStatus NormalizeBBoxTilingFunc(gert::TilingContext* context)
 {
@@ -48,7 +58,11 @@ static ge::graphStatus TilingPrepareForNormalizeBBox(gert::TilingParseContext* c
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((compileInfo->totalCoreNum == 0), OP_LOGE(context, "coreNum is 0."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((compileInfo->totalCoreNum == 0),
+                ReportTilingStageError(context->GetNodeName(),
+                                       "TilingPrepare: queried coreNum is 0, must be >= 1; check the SoC platform "
+                                       "info and the OPP package"),
+                return ge::GRAPH_FAILED);
     uint64_t ubSizePlatForm = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ubSizePlatForm = ubSizePlatForm;

@@ -149,7 +149,9 @@ ge::graphStatus UnsortedSegmentSumDeterministicBigInnerDimTiling::DoOpTiling()
     int64_t colsNumInUB = FindMaxColsInUb();
     if (colsNumInUB <= 0) {
         OP_LOGE(context_->GetNodeName(),
-                "One column data size is too large (innerDim is %lu), current module does not support.", innerDim_);
+                "One column data size is too large (innerDim is %lu, available UB is %lu bytes), current module "
+                "does not support.",
+                innerDim_, ubSize_ - NUMBER_THREE * ubBlockSize_);
         return ge::GRAPH_PARAM_INVALID;
     }
     baseA_ = colsNumInUB / HALF_UB_ALIGN * HALF_UB_ALIGN;

@@ -44,6 +44,14 @@
 using namespace ge;
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(平台信息/UB 约束/memset 失败)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成
+// EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "WtsARQ", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 namespace {
 constexpr size_t INPUT_W_IDX = 0;
@@ -209,9 +217,18 @@ ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, 
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = static_cast<int64_t>(ascendcPlatform.GetCoreNumAiv());
-    OP_CHECK_IF(coreNum <= 0, OP_LOGE(context->GetNodeName(), "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum <= 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: coreNum " + std::to_string(coreNum) +
+                                           " is invalid, must be > 0; check the SoC platform info and the OPP package"),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context->GetNodeName(), "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: ubSize " + std::to_string(ubSize) +
+                                           " bytes is invalid, must be > 0; check the SoC platform info and the OPP "
+                                           "package"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -459,8 +476,12 @@ ge::graphStatus DoTilingAndSet(gert::TilingContext* context, const CollapseResul
 {
     auto* tiling = context->GetTilingData<WtsArqTilingData<R>>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    OP_CHECK_IF(memset_s(tiling, sizeof(WtsArqTilingData<R>), 0, sizeof(WtsArqTilingData<R>)) != EOK,
-                OP_LOGE(context->GetNodeName(), "set tiling data error"), return ge::GRAPH_FAILED);
+    const errno_t memsetRet = memset_s(tiling, sizeof(WtsArqTilingData<R>), 0, sizeof(WtsArqTilingData<R>));
+    OP_CHECK_IF(
+        memsetRet != EOK,
+        ReportTilingStageError(context->GetNodeName(), "memset_s failed to zero the tiling data buffer with errno " +
+                                                           std::to_string(memsetRet)),
+        return ge::GRAPH_FAILED);
 
     const int64_t shapeLen = static_cast<int64_t>(collapse.dims.size());
     const bool isOneDim = (shapeLen == 1);
@@ -471,8 +492,14 @@ ge::graphStatus DoTilingAndSet(gert::TilingContext* context, const CollapseResul
 
     int64_t perBufElems = (static_cast<int64_t>(ubSize) - UB_EXTRA_RESERVE) / bytesPerElem;
     perBufElems = Ops::Base::FloorAlign(perBufElems, alignElems);
-    OP_CHECK_IF(perBufElems <= 0, OP_LOGE(context->GetNodeName(), "UB size is too small for WtsARQ"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        perBufElems <= 0,
+        ReportTilingStageError(context->GetNodeName(),
+                               "UB size " + std::to_string(ubSize) + " bytes is too small for WtsARQ; perBufElems " +
+                                   std::to_string(perBufElems) +
+                                   " after floor alignment is not positive; the UB cannot hold one aligned "
+                                   "element buffer"),
+        return ge::GRAPH_FAILED);
 
     UbSplitResult split;
     BlockSplitResult block;

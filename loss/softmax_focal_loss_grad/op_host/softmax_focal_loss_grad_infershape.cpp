@@ -48,11 +48,11 @@ static graphStatus InferShape4SoftmaxFocalLossGrad(gert::InferShapeContext* cont
             if (shapes[i] == nullptr || Ops::Base::IsUnknownRank(*shapes[i])) {
                 continue;
             }
-            OP_CHECK_IF(
-                shapes[i]->GetDimNum() != predShape->GetDimNum(),
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                    context->GetNodeName(), names[i], std::to_string(shapes[i]->GetDimNum()).c_str(), "rank mismatch"),
-                return ge::GRAPH_FAILED);
+            OP_CHECK_IF(shapes[i]->GetDimNum() != predShape->GetDimNum(),
+                        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                            context->GetNodeName(), names[i], std::to_string(shapes[i]->GetDimNum()).c_str(),
+                            ("rank mismatch, expected " + std::to_string(predShape->GetDimNum())).c_str()),
+                        return ge::GRAPH_FAILED);
             for (size_t d = 0; d < predShape->GetDimNum(); d++) {
                 int64_t predDim = predShape->GetDim(d);
                 int64_t otherDim = shapes[i]->GetDim(d);

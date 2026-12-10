@@ -44,3 +44,18 @@ TEST_F(l2_foreach_pow_list_test, ascend910B2_foreach_pow_list_test_non_contiguou
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
 }
+
+// 私有格式：x1/x2/out 任一 tensor 为私有格式时，CheckFormat 应拦截并返回 ACLNN_ERR_PARAM_INVALID
+TEST_F(l2_foreach_pow_list_test, ascend910B2_foreach_pow_list_test_private_format)
+{
+    vector<int64_t> dims = {2, 4};
+    auto t = TensorDesc(dims, ACL_FLOAT, ACL_FORMAT_FRACTAL_NZ);
+    auto x1List = TensorListDesc({t});
+    auto x2List = TensorListDesc({t});
+    auto outList = TensorListDesc({t});
+
+    auto ut = OP_API_UT(aclnnForeachPowList, INPUT(x1List, x2List), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}

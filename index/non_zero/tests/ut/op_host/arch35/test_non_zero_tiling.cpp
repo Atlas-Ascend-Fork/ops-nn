@@ -1,12 +1,11 @@
 /**
- * This program is free software, you can redistribute it and/or modify.
- * Copyright (c) 2025 Huawei Technologies Co., Ltd.
- * This file is a part of the CANN Open Software.
- * Licensed under CANN Open Software License Agreement Version 2.0 (the "License").
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
- * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING
- * BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE. See LICENSE in the root of
- * the software repository for the full text of the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
  */
 
 #include <iostream>
@@ -16,7 +15,10 @@
 #include "index/non_zero/op_host/arch35/non_zero_tiling_arch35.h"
 #include "test_cube_util.h"
 #include "kernel_run_context_facker.h"
+#include <map>
+#include <string>
 #include "log/log.h"
+#include "base/err_mgr.h"
 #include "register/op_impl_registry.h"
 
 using namespace ge;
@@ -1711,4 +1713,83 @@ TEST_F(NonZeroTilingAscendcTest, NonZeroTiling_ascendc_fp16_dtype)
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
     EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+}
+// 负向用例：CompileInfo 的 coreNum=0（平台信息异常）。根因层（NonZeroAscendCTilingImpl::Init）应产出
+// 唯一 EZ1008 正式首报（平台值类失败，opName/reason 字段齐全），外层 Tiling4NonZero 只补日志不重复上报
+// （本轮整改：外层 OP_LOGE 改为 OP_LOGE_WITHOUT_REPORT 透传）。
+TEST_F(NonZeroTilingAscendcTest, invalid_core_num_reports_single_ez1008_first_error)
+{
+    fe::PlatFormInfos platformInfo;
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    InitPlatForm(platformInfo, socInfos, aicoreSpec, intrinsics);
+
+    gert::StorageShape xShape = {{1, 128, 2}, {1, 128, 2}};
+    gert::StorageShape yShape = {{3, 159}, {3, 159}};
+    gert::StorageShape out_shape = {{2}, {2}};
+
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> keysToValue;
+    keysToValue.push_back(std::make_pair("transpose", Ops::NN::AnyValue::CreateFrom<bool>(false)));
+    keysToValue.push_back(std::make_pair("dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(2)));
+
+    optiling::NonZeroCompileInfo compileInfo;
+    compileInfo.coreNum = 0; // 触发 Init 的 coreNum/ubSize/vRegSize 越限分支
+    compileInfo.ubSize = 253952;
+    compileInfo.vRegSize = 256;
+    compileInfo.block_dim = 64;
+    std::string opType("NonZero");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(64 * 8);
+    auto workspaceSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    ASSERT_NE(param, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      // SetOpType 同时设置节点名：实现用 context->GetNodeName() 作为 opName 上报，不设置时框架默认
+                      // "fakeOp"
+                      .SetOpType("NonZero")
+                      .NodeIoNum(1, 2)
+                      .IrInstanceNum({1})
+                      .InputShapes({&xShape})
+                      .OutputShapes({&yShape, &out_shape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs(keysToValue)
+                      .TilingData(param.get())
+                      .Workspace(workspaceSize)
+                      .Build();
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
+    const auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), "EZ1008");
+    ASSERT_EQ(message.args_key.size(), 2U);
+    ASSERT_EQ(message.args_value.size(), 2U);
+    std::map<std::string, std::string> arguments;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        ASSERT_NE(message.args_key[i], nullptr);
+        ASSERT_NE(message.args_value[i], nullptr);
+        EXPECT_TRUE(arguments.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    EXPECT_EQ(arguments.at("opName"), "NonZero");
+    EXPECT_EQ(arguments.at("reason"),
+              "Init: platform coreNum=0, ubSize=253952 bytes, vRegSize=256 bytes; all of them must be greater than 0, "
+              "check the SoC platform info and the OPP package");
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }

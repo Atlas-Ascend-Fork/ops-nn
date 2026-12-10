@@ -13,6 +13,7 @@
  * \brief
  */
 
+#include <vector>
 #include "tiling/tiling_api.h"
 #include "register/tilingdata_base.h"
 #include "util/math_util.h"
@@ -23,6 +24,17 @@
 #include "../op_kernel/arch35/modulate_struct.h"
 
 namespace optiling {
+// Tiling阶段框架/平台信息类失败(UB信息异常/框架API失败)统一上报EZ1008, 不再生成EZ9999内部码
+namespace {
+void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+}
+} // namespace
+
 static constexpr uint64_t SECTOR_LINE = 128;
 static constexpr uint64_t BLOCK_SIZE = 32;
 static constexpr uint64_t MIN_MULTI_ROWS = 2;
@@ -45,7 +57,11 @@ ge::graphStatus ModulateTilingForRegbase::GetPlatformInfo()
 
     totalCoreNum_ = static_cast<uint64_t>(compileInfo->totalCoreNum);
     ubSize_ = compileInfo->ubSizePlatForm;
-    OP_CHECK_IF((ubSize_ <= 0), OP_LOGE(opName_, "ub size is invalid."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (ubSize_ <= 0),
+        ReportTilingStageError(opName_.c_str(), "GetPlatformInfo: ub size is invalid, ubSize is " +
+                                                    std::to_string(ubSize_) + " bytes, it must be greater than 0"),
+        return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -110,7 +126,7 @@ uint64_t ModulateTilingForRegbase::GetTilingKey() const
 
     const uint64_t tilingKey = GET_TPL_TILING_KEY(static_cast<uint8_t>(tilingStrategy_), isScale_, isShift_);
     OP_LOGD(opName_, "tilingKey is: [%lu]", tilingKey);
-    OP_LOGD(opName_, "tilingStrategy_, isScale_, isShift_ is: [%u, %u, %u]", tilingStrategy_, isScale_, isShift_);
+    OP_LOGD(opName_, "tilingStrategy_, isScale_, isShift_ are: [%u, %u, %u]", tilingStrategy_, isScale_, isShift_);
 
     return tilingKey;
 }
@@ -133,10 +149,16 @@ ge::graphStatus ModulateTilingForRegbase::PostTiling()
     workspaces[0] = workspaceSize_;
 
     auto res = context_->SetBlockDim(static_cast<uint32_t>(blockDim_));
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(opName_, "SetBlockDim failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
+                ReportTilingStageError(opName_.c_str(), "PostTiling: SetBlockDim failed with rc " +
+                                                            std::to_string(static_cast<uint32_t>(res))),
+                return ge::GRAPH_FAILED);
 
     res = context_->SetLocalMemorySize(ubSize_);
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(opName_, "SetLocalMemorySize failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
+                ReportTilingStageError(opName_.c_str(), "PostTiling: SetLocalMemorySize failed with rc " +
+                                                            std::to_string(static_cast<uint32_t>(res))),
+                return ge::GRAPH_FAILED);
 
     errno_t ret = memcpy_s(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity(),
                            &tilingData_, sizeof(ModulateRegbaseTilingData));

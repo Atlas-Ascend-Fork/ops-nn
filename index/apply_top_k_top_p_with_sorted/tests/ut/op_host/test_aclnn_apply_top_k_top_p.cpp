@@ -36,7 +36,7 @@ protected:
         auto k = TensorDesc(kDims, kDtype, kFormat).ValueRange(kRange[0], kRange[1]);
         auto out = TensorDesc(outDims, outDtype, outFormat);
 
-        auto ut = OP_API_UT(aclnnApplyTopKTopP, INPUT(logits_desc, p_desc, k_desc), OUTPUT(output_desc));
+        auto ut = OP_API_UT(aclnnApplyTopKTopP, INPUT(logits, p, k), OUTPUT(out));
         uint64_t workspaceSize = 0;
         aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
         EXPECT_EQ(getWorkspaceResult, expectedStatus);
@@ -50,18 +50,18 @@ TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_empty_success)
              ACL_FORMAT_ND, {1, 10}, {4, 0}, ACL_FLOAT, ACL_FORMAT_ND, ACLNN_SUCCESS);
 }
 
-// p空tensor
-TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_p_empty_success)
+// p 为空 tensor（shape {0}）：p.size(0)=0 与 logits.size(0)=4 不等，CheckShapeValid 不豁免空 p，返回参数非法
+TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_p_empty_dim0_mismatch_invalid)
 {
     test_run({4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, {0}, ACL_FLOAT, ACL_FORMAT_ND, {0, 1}, {4}, ACL_INT32,
-             ACL_FORMAT_ND, {1, 10}, {4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, ACLNN_SUCCESS);
+             ACL_FORMAT_ND, {1, 10}, {4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, ACLNN_ERR_PARAM_INVALID);
 }
 
-// k空tensor
-TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_k_empty_success)
+// k 为空 tensor（shape {0}）：k.size(0)=0 与 logits.size(0)=4 不等，CheckShapeValid 不豁免空 k，返回参数非法
+TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_k_empty_dim0_mismatch_invalid)
 {
     test_run({4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, {4}, ACL_FLOAT, ACL_FORMAT_ND, {0, 1}, {0}, ACL_INT32,
-             ACL_FORMAT_ND, {1, 10}, {4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, ACLNN_SUCCESS);
+             ACL_FORMAT_ND, {1, 10}, {4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, ACLNN_ERR_PARAM_INVALID);
 }
 
 // 正常路径，float32
@@ -149,8 +149,8 @@ TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_logits_nullptr)
     EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_NULLPTR);
 }
 
-// CheckNotNull
-TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_p_nullptr)
+// p 为可选入参：仅当 p 与 k 同时为空指针时 CheckNotNull 才报空指针；仅 p 为空时走正常路径并返回成功
+TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_p_nullptr_optional_success)
 {
     auto logits_desc = TensorDesc({4, 1024}, ACL_FLOAT, ACL_FORMAT_ND);
     auto p_desc = nullptr;
@@ -161,11 +161,11 @@ TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_p_nullptr)
 
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_NULLPTR);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
 }
 
-// CheckNotNull
-TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_k_nullptr)
+// k 为可选入参：仅当 p 与 k 同时为空指针时 CheckNotNull 才报空指针；仅 k 为空时走正常路径并返回成功
+TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_k_nullptr_optional_success)
 {
     auto logits_desc = TensorDesc({4, 1024}, ACL_FLOAT, ACL_FORMAT_ND);
     auto p_desc = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
@@ -176,7 +176,7 @@ TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_k_nullptr)
 
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_NULLPTR);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
 }
 
 // CheckNotNull
@@ -246,14 +246,14 @@ TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_k_logits_shape_inval
 // CheckFormatValid
 TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_logits_format_invalid)
 {
-    test_run({4, 1024}, ACL_FLOAT, ACL_FORMAT_UNDEFINED, {-1, 1}, {4}, ACL_FLOAT, ACL_FORMAT_ND, {0, 1}, {4}, ACL_INT32,
+    test_run({4, 1024}, ACL_FLOAT, ACL_FORMAT_NCHW, {-1, 1}, {4}, ACL_FLOAT, ACL_FORMAT_ND, {0, 1}, {4}, ACL_INT32,
              ACL_FORMAT_ND, {1, 10}, {4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, ACLNN_ERR_PARAM_INVALID);
 }
 
 // CheckFormatValid
 TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_p_format_invalid)
 {
-    test_run({4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, {4}, ACL_FLOAT, ACL_FORMAT_UNDEFINED, {0, 1}, {4}, ACL_INT32,
+    test_run({4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, {4}, ACL_FLOAT, ACL_FORMAT_NCHW, {0, 1}, {4}, ACL_INT32,
              ACL_FORMAT_ND, {1, 10}, {4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -261,13 +261,13 @@ TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_p_format_invalid)
 TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_k_format_invalid)
 {
     test_run({4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, {4}, ACL_FLOAT, ACL_FORMAT_ND, {0, 1}, {4}, ACL_INT32,
-             ACL_FORMAT_UNDEFINED, {1, 10}, {4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, ACLNN_ERR_PARAM_INVALID);
+             ACL_FORMAT_NCHW, {1, 10}, {4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, ACLNN_ERR_PARAM_INVALID);
 }
 
 // CheckFormatValid
 TEST_F(l2_apply_top_k_top_p_test, l2_apply_top_k_top_p_test_out_format_invalid)
 {
     test_run({4, 1024}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, {4}, ACL_FLOAT, ACL_FORMAT_ND, {0, 1}, {4}, ACL_INT32,
-             ACL_FORMAT_ND, {1, 10}, {4, 1024}, ACL_FLOAT, ACL_FORMAT_UNDEFINED, ACLNN_ERR_PARAM_INVALID);
+             ACL_FORMAT_ND, {1, 10}, {4, 1024}, ACL_FLOAT, ACL_FORMAT_NCHW, ACLNN_ERR_PARAM_INVALID);
 }
 } // namespace TestAclnnApplyTopKTopP

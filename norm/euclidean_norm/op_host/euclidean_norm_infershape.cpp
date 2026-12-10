@@ -25,6 +25,7 @@
  */
 
 #include <set>
+#include <string>
 #include <vector>
 
 #include "op_host/infershape_reduce_util.h"
@@ -117,7 +118,9 @@ static ge::graphStatus HandleScalarInput(gert::InferShapeContext* context, const
 
     const gert::Tensor* axesTensor = context->GetInputTensor(kInputAxesIdx);
     if (axesTensor != nullptr && axesTensor->GetShapeSize() > 0) {
-        OP_LOGE(context->GetNodeName(), "scalar input: axes must be empty, got %ld axes", axesTensor->GetShapeSize());
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context->GetNodeName(), "axes", std::to_string(axesTensor->GetShapeSize()).c_str(),
+            "x is a scalar (0-D), so axes must be empty; any non-empty axes list is invalid");
         return GRAPH_FAILED;
     }
 
@@ -166,8 +169,12 @@ static ge::graphStatus CountPatternAxesAfterPreprocess(gert::InferShapeContext* 
             if (!fused.empty() && fusedIsR.back() == isR[i]) {
                 int64_t prod = 0;
                 if (__builtin_mul_overflow(fused.back(), shape[i], &prod)) {
-                    OP_LOGE(context->GetNodeName(), "fused axis shape multiply overflow at dim %zu: %ld * %ld", i,
-                            fused.back(), shape[i]);
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                        context->GetNodeName(), "x",
+                        (std::to_string(fused.back()) + " * " + std::to_string(shape[i])).c_str(),
+                        ("multiplying fused dimensions at dim " + std::to_string(i) +
+                         " overflows int64; the shape is too large")
+                            .c_str());
                     return ge::GRAPH_FAILED;
                 }
                 fused.back() = prod;
@@ -249,8 +256,9 @@ static ge::graphStatus InferShape4EuclideanNorm(gert::InferShapeContext* context
     std::string errMsg;
     bool axesDataNotAvailable = false;
     if (!LoadAxesFromTensor(axesTensor, xRank, axes, axesDataNotAvailable, errMsg)) {
-        OP_LOGE(context->GetNodeName(), "%s; xRank=%ld, axes size=%ld", errMsg.c_str(), xRank,
-                axesTensor->GetShapeSize());
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "axes",
+                                              std::to_string(axesTensor->GetShapeSize()).c_str(),
+                                              (errMsg + "; xRank=" + std::to_string(xRank)).c_str());
         return GRAPH_FAILED;
     }
     if (axesDataNotAvailable) {

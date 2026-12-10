@@ -89,8 +89,9 @@ bool IndexPutWithSortV2SIMDTiling::IsCapable()
                     nonIndexedDimSize_ *= selfDims_[i];
                 } else {
                     OP_LOGI(context_->GetNodeName(),
-                            "IsCapable: nonIndexedDimSize_ multiplication overflow detected, nonIndexedDimSize_=%ld",
-                            static_cast<int64_t>(nonIndexedDimSize_));
+                            "IsCapable: nonIndexedDimSize_ multiplication overflow detected, selfDims_[%zu]=%ld, "
+                            "current product=%ld, max=%ld",
+                            i, selfDims_[i], nonIndexedDimSize_, MAX_SAFE_MULTIPLY);
                     return false;
                 }
             } else {
@@ -128,7 +129,9 @@ bool IndexPutWithSortV2SIMDTiling::CheckIndexedSizesPattern()
     }
 
     if (selfDimNum_ == 0 || selfDimNum_ > MAX_DIM_NUM) {
-        OP_LOGI(context_->GetNodeName(), "CheckIndexedSizesPattern: invalid selfDimNum_=%u", selfDimNum_);
+        OP_LOGI(context_->GetNodeName(),
+                "CheckIndexedSizesPattern: invalid selfDimNum_=%u, it must be in range [1, %zu]", selfDimNum_,
+                MAX_DIM_NUM);
         return false;
     }
 

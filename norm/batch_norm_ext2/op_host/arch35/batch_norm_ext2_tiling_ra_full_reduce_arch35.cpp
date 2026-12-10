@@ -118,7 +118,11 @@ ge::graphStatus BatchNormExt2RAFullReduceTilingBase::BinaryAddTiling()
         batchNormTilingData.set_binaryAddK(binaryAddK - 1);
         batchNormTilingData.set_binaryAddLast(1);
     } else {
-        OP_LOGE(context_->GetNodeName(), "Binary add calculate error.");
+        OP_LOGE(context_->GetNodeName(),
+                "BatchNormExt2RAFullReduceTiling BinaryAddTiling: binaryAddNum %ld with curBinaryAddNum %ld does not "
+                "match any supported "
+                "binary-add case",
+                binaryAddNum, curBinaryAddNum);
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;

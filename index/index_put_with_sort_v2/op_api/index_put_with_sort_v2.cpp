@@ -73,7 +73,9 @@ static bool CheckIndicesWithSelf(const aclTensor* selfRef, const aclTensorList* 
         return false;
     }
     if (indicesSize > selfRefSize) {
-        OP_LOGD("IndexPutWithSortV2 Op does not support the number of indices greater than dims of selfRef!");
+        OP_LOGD("IndexPutWithSortV2 Op does not support the number of indices greater than dims of selfRef! The "
+                "number of indices is %ld, and the dims of selfRef is %ld!",
+                indicesSize, selfRefSize);
         return false;
     }
     for (int64_t i = 0; i < indicesSize; i++) {
@@ -94,13 +96,17 @@ static bool CheckValuesShape(const aclTensorList* indices, const aclTensor* valu
 {
     auto valuesSize = values->GetViewShape().GetDimNum();
     if (valuesSize < (*indices)[0]->GetViewShape().GetDimNum()) {
-        OP_LOGD("IndexPutWithSortV2 Op does not support dims of values smaller than dims of indices!");
+        OP_LOGD("IndexPutWithSortV2 Op does not support dims of values smaller than dims of indices! The dims of "
+                "values is %zu, and the dims of indices is %zu!",
+                valuesSize, (*indices)[0]->GetViewShape().GetDimNum());
         return false;
     }
     for (size_t i = 0; i < (*indices)[0]->GetViewShape().GetDimNum(); i++) {
         if (values->GetViewShape().GetDim(i) != (*indices)[0]->GetViewShape().GetDim(i) &&
             values->GetViewShape().GetDim(i) != 1) {
-            OP_LOGD("IndexPutWithSortV2 Op does not support values that need broadcast!");
+            OP_LOGD("IndexPutWithSortV2 Op does not support values that need broadcast! The dim %zu of values is %ld, "
+                    "but the corresponding dim of indices is %ld!",
+                    i, values->GetViewShape().GetDim(i), (*indices)[0]->GetViewShape().GetDim(i));
             return false;
         }
     }
@@ -115,14 +121,19 @@ static bool CheckSliceSize(const aclTensor* selfRef, const aclTensorList* indice
     auto indexDimNum = (*indices)[0]->GetViewShape().GetDimNum();
     auto valuesDimNum = values->GetViewShape().GetDimNum();
     if (valuesDimNum < indexDimNum + numTailDims) {
-        OP_LOGD("IndexPutWithSortV2 Op does not support values dims less than required!");
+        OP_LOGD("IndexPutWithSortV2 Op does not support values dims less than required! The dims of values is %zu, "
+                "but the required dims (dims of indices + tail dims of selfRef) is %ld (indexDimNum %zu + numTailDims "
+                "%ld)!",
+                valuesDimNum, indexDimNum + numTailDims, indexDimNum, numTailDims);
         return false;
     }
     for (int64_t i = 0; i < numTailDims; i++) {
         auto selfTailDimSize = selfRef->GetViewShape().GetDim(numIndexTensors + i);
         auto valuesTailDimSize = values->GetViewShape().GetDim(indexDimNum + i);
         if (selfTailDimSize != valuesTailDimSize && valuesTailDimSize != 1) {
-            OP_LOGD("IndexPutWithSortV2 Op requires values tail shape to match selfRef or be broadcastable (1)!");
+            OP_LOGD("IndexPutWithSortV2 Op requires values tail shape to match selfRef or be broadcastable! The "
+                    "tail dim %ld of selfRef is %ld, but the corresponding dim of values is %ld!",
+                    numIndexTensors + i, selfTailDimSize, valuesTailDimSize);
             return false;
         }
     }
@@ -142,7 +153,9 @@ static bool CheckDataSize(const aclTensor* selfRef, const aclTensorList* indices
         shapeProd *= selfRef->GetViewShape().GetDim(i);
     }
     if (shapeProd > INT32_MAX_LIMIT) {
-        OP_LOGD("IndexPutWithSortV2 Op does not support the number of indexed data greater than %ld!", INT32_MAX_LIMIT);
+        OP_LOGD("IndexPutWithSortV2 Op does not support the number of indexed data greater than %ld! The current "
+                "number of indexed data is %ld!",
+                INT32_MAX_LIMIT, shapeProd);
         return false;
     }
     return true;
@@ -159,17 +172,24 @@ static bool CheckIndicesDtypeAndShape(const aclTensorList* indices)
             }
         } else {
             if ((*indices)[i]->GetDataType() != (*indices)[0]->GetDataType()) {
-                OP_LOGD("IndexPutWithSortV2 Op only supports one dtype of indices!");
+                OP_LOGD("IndexPutWithSortV2 Op only supports one dtype of indices! The dtype of indices[%ld] is %s, "
+                        "but the dtype of indices[0] is %s!",
+                        i, op::ToString((*indices)[i]->GetDataType()).GetString(),
+                        op::ToString((*indices)[0]->GetDataType()).GetString());
                 return false;
             }
             // 索引之间需要广播不支持
             if ((*indices)[i]->GetViewShape().GetDimNum() != (*indices)[0]->GetViewShape().GetDimNum()) {
-                OP_LOGD("IndexPutWithSortV2 Op only supports the same dims of indices!");
+                OP_LOGD("IndexPutWithSortV2 Op only supports the same dims of indices! The dims of indices[%ld] is "
+                        "%zu, but the dims of indices[0] is %zu!",
+                        i, (*indices)[i]->GetViewShape().GetDimNum(), (*indices)[0]->GetViewShape().GetDimNum());
                 return false;
             }
             for (size_t j = 0; j < (*indices)[0]->GetViewShape().GetDimNum(); j++) {
                 if ((*indices)[0]->GetViewShape().GetDim(j) != (*indices)[i]->GetViewShape().GetDim(j)) {
-                    OP_LOGD("IndexPutWithSortV2 Op only supports the same shape of indices!");
+                    OP_LOGD("IndexPutWithSortV2 Op only supports the same shape of indices! The dim %zu of indices[0] "
+                            "is %ld, but the corresponding dim of indices[%ld] is %ld!",
+                            j, (*indices)[0]->GetViewShape().GetDim(j), i, (*indices)[i]->GetViewShape().GetDim(j));
                     return false;
                 }
             }
@@ -196,7 +216,9 @@ static bool IsSortV2PerformanceOptimal(const aclTensor* selfRef, const aclTensor
         tailElementsCount *= static_cast<int64_t>(selfShape.GetDim(i));
     }
     if (tailElementsCount < MIN_TAIL_AXIS_ELEMENTS) {
-        OP_LOGD("IndexPutWithSortV2 Opt skip: tail elements count is less than %ld!", MIN_TAIL_AXIS_ELEMENTS);
+        OP_LOGD("IndexPutWithSortV2 Opt skip: tail elements count is less than %ld! The current tail elements count "
+                "is %ld!",
+                MIN_TAIL_AXIS_ELEMENTS, tailElementsCount);
         return false;
     }
     // self和values总大小>=64M
@@ -210,7 +232,9 @@ static bool IsSortV2PerformanceOptimal(const aclTensor* selfRef, const aclTensor
     int64_t selfTypeSize = ge::GetSizeByDataType(selfDtype);
     int64_t memLimit = (selfTypeSize / 2) > 1 ? MEMORY_LIMIT_BYTES * selfTypeSize / 2 : MEMORY_LIMIT_BYTES;
     if (dataNums < (memLimit / selfTypeSize)) {
-        OP_LOGD("IndexPutWithSortV2 Opt skip: total data size is less than %ld bytes!", memLimit);
+        OP_LOGD("IndexPutWithSortV2 Opt skip: total data size is less than %ld bytes! The current total data size is "
+                "%ld bytes (dataNums %ld * %ld bytes per element)!",
+                memLimit, dataNums * selfTypeSize, dataNums, selfTypeSize);
         return false;
     }
 
@@ -224,7 +248,9 @@ static bool IsSortV2PerformanceOptimal(const aclTensor* selfRef, const aclTensor
         }
     }
     if (selfDtype == ge::DT_INT8 && indexNums < MIN_INDEX_NUM) {
-        OP_LOGD("IndexPutWithSortV2 Opt skip: SelfDtype is INT8 And Too few indexes!");
+        OP_LOGD("IndexPutWithSortV2 Opt skip: SelfDtype is INT8 And Too few indexes! The current index nums is %ld, "
+                "and the minimum required is %ld!",
+                indexNums, MIN_INDEX_NUM);
         return false;
     }
     OP_LOGD("IsSortV2PerformanceOptimal!");
@@ -297,7 +323,7 @@ bool IsSortV2Scene(const aclTensor* selfRef, const aclTensorList* indices, const
 
     if (selfDtype != op::DataType::DT_FLOAT16 && selfDtype != op::DataType::DT_BF16 &&
         selfDtype != op::DataType::DT_INT8 && selfDtype != op::DataType::DT_UINT8) {
-        OP_LOGD("IndexPutWithSortV2 Opt skip: selfDtype does not need to be casted!");
+        OP_LOGD("IndexPutWithSortV2 Opt skip: selfDtype does not need to be cast!");
         return false;
     }
 
@@ -363,7 +389,8 @@ const aclTensor* IndexPutWithSortV2(const aclTensor* self, const aclTensor* line
     auto ret = ADD_TO_LAUNCHER_LIST_AICORE(IndexPutWithSortV2, OP_INPUT(self, linearIndex, posIdx, values),
                                            OP_OUTPUT(out), OP_ATTR(indexed_sizes, accumulate));
     OP_CHECK_ADD_TO_LAUNCHER_LIST_AICORE(ret != ACLNN_SUCCESS, return nullptr,
-                                         "IndexPutWithSortV2 ADD_TO_LAUNCHER_LIST_AICORE failed.");
+                                         "IndexPutWithSortV2 ADD_TO_LAUNCHER_LIST_AICORE failed, ret=%d.",
+                                         static_cast<int32_t>(ret));
     return out;
 }
 } // namespace l0op

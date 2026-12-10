@@ -375,7 +375,7 @@ void IndexNonContinuousTiling::PrintTilingData()
             m_tilingData_->accumulateMode, m_tilingData_->valueDimNum);
 
     for (int64_t i = 0; i < ARRAY_LEN_FOUR; i++) {
-        OP_LOGI(context_->GetNodeName(),
+        OP_LOGD(context_->GetNodeName(),
                 "index%ld: xShape[%ld] = %ld, indexShape[%ld] = %ld, valueShape[%ld] = %ld, xStride[%ld] = %ld, "
                 "indexStride1[%ld] = %ld, indexStride2[%ld] = %ld, indexStride3[%ld] = %ld, "
                 "indexStride4[%ld] = %ld, valueStride[%ld] = %ld, yStride[%ld] = %ld",

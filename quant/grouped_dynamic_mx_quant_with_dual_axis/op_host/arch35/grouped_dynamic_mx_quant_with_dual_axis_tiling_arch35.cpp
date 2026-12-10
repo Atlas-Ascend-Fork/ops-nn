@@ -14,6 +14,7 @@
  */
 
 #include <string>
+#include <vector>
 #include "grouped_dynamic_mx_quant_with_dual_axis_tiling_arch35.h"
 #include "op_common/op_host/util/math_util.h"
 #include "op_common/op_host/util/platform_util.h"
@@ -23,6 +24,15 @@
 
 namespace optiling {
 namespace {
+// Tiling阶段框架契约类失败(框架对象为空/平台信息异常/资源计算失败)统一上报EZ1008, 不再生成EZ9999内部码
+void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+}
+
 constexpr size_t INDEX_INPUT_X = 0;
 constexpr size_t INDEX_INPUT_GROUP_INDEX = 1;
 constexpr size_t INDEX_OUTPUT_Y1 = 0;
@@ -103,12 +113,15 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context,
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     tilingParam.totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF(tilingParam.totalCoreNum <= 0,
-                OP_LOGE(context, "Failed to get AIV core num, got %ld.", tilingParam.totalCoreNum),
+                ReportTilingStageError(context->GetNodeName(), "GetPlatformInfo: failed to get AIV core num, got " +
+                                                                   std::to_string(tilingParam.totalCoreNum)),
                 return ge::GRAPH_FAILED);
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     tilingParam.ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF((tilingParam.ubSize <= 0), OP_LOGE(context, "Failed to get UB size, got %ld.", tilingParam.ubSize),
+    OP_CHECK_IF((tilingParam.ubSize <= 0),
+                ReportTilingStageError(context->GetNodeName(), "GetPlatformInfo: failed to get UB size, got " +
+                                                                   std::to_string(tilingParam.ubSize)),
                 return ge::GRAPH_FAILED);
     tilingParam.workspaceSize = static_cast<int64_t>(ascendcPlatform.GetLibApiWorkSpaceSize());
     return ge::GRAPH_SUCCESS;
@@ -361,11 +374,17 @@ static void PrintTilingParam(gert::TilingContext* context,
 
 static ge::graphStatus Tiling4GroupedDynamicMxQuantWithDualAxis(gert::TilingContext* context)
 {
-    OP_CHECK_IF(context == nullptr, OP_LOGE("GroupedDynamicMxQuantWithDualAxisTiling", "Tiling context is null."),
+    OP_CHECK_IF(context == nullptr,
+                ReportTilingStageError("GroupedDynamicMxQuantWithDualAxisTiling",
+                                       "Tiling4GroupedDynamicMxQuantWithDualAxis: the tiling context is null; check "
+                                       "the TilingContext construction"),
                 return ge::GRAPH_FAILED);
     OP_LOGD(context, "Tiling4GroupedDynamicMxQuantWithDualAxis running begin.");
     GroupedDynamicMxQuantWithDualAxisTilingParam tilingParam;
-    OP_CHECK_IF(GetPlatformInfo(context, tilingParam) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetPlatformInfo failed."),
+    OP_CHECK_IF(GetPlatformInfo(context, tilingParam) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                       "Tiling4GroupedDynamicMxQuantWithDualAxis: GetPlatformInfo failed; propagate "
+                                       "the reported root cause."),
                 return ge::GRAPH_FAILED);
     if (CheckInputShape(context, tilingParam) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
@@ -380,8 +399,10 @@ static ge::graphStatus Tiling4GroupedDynamicMxQuantWithDualAxis(gert::TilingCont
         return ge::GRAPH_FAILED;
     }
     OP_CHECK_IF(ComputeTilingParam(tilingParam) != ge::GRAPH_SUCCESS,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "parameter", "invalid",
-                                                      "ComputeTilingParam failed"),
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                       "Tiling4GroupedDynamicMxQuantWithDualAxis: ComputeTilingParam failed, m=%ld, "
+                                       "n=%ld, groupNum=%ld; propagate the reported root cause.",
+                                       tilingParam.m, tilingParam.n, tilingParam.groupNum),
                 return ge::GRAPH_FAILED);
 
     int64_t ubBlockSize = static_cast<int64_t>(Ops::Base::GetUbBlockSize(context));
@@ -393,11 +414,18 @@ static ge::graphStatus Tiling4GroupedDynamicMxQuantWithDualAxis(gert::TilingCont
     int64_t allNeedUb = CalculateBasicBlockUbSize(GetXTypeSize(static_cast<ge::DataType>(tilingParam.inputDtype)),
                                                   ubBlockSize);
     OP_CHECK_IF((allNeedUb > tilingParam.ubSize),
-                OP_LOGE(context, "Basic split block (%ld, %ld) cannot fit UB, allNeedUb=%ld, ubSize=%ld.",
-                        ROW_BLOCK_SIZE, COL_BLOCK_SIZE, allNeedUb, tilingParam.ubSize),
+                ReportTilingStageError(context->GetNodeName(),
+                                       "Tiling4GroupedDynamicMxQuantWithDualAxis: the basic split block (" +
+                                           std::to_string(ROW_BLOCK_SIZE) + ", " + std::to_string(COL_BLOCK_SIZE) +
+                                           ") cannot fit UB, allNeedUb is " + std::to_string(allNeedUb) +
+                                           " bytes, ubSize is " + std::to_string(tilingParam.ubSize) + " bytes"),
                 return ge::GRAPH_FAILED);
     auto* tilingData = context->GetTilingData<GroupedDynamicMxQuantWithDualAxisTilingData>();
-    OP_CHECK_IF(tilingData == nullptr, OP_LOGE(context, "Get tiling data pointer failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(tilingData == nullptr,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "Tiling4GroupedDynamicMxQuantWithDualAxis: the tiling data container is null; "
+                                       "check the TilingContext construction"),
+                return ge::GRAPH_FAILED);
     SetTilingData(tilingParam, tilingData);
 
     using namespace GroupedDynamicMxQuantWithDualAxisOp;
@@ -413,7 +441,10 @@ static ge::graphStatus Tiling4GroupedDynamicMxQuantWithDualAxis(gert::TilingCont
 
 static ge::graphStatus TilingPrepare4GroupedDynamicMxQuantWithDualAxis(gert::TilingParseContext* context)
 {
-    OP_CHECK_IF(context == nullptr, OP_LOGE("GroupedDynamicMxQuantWithDualAxisTiling", "TilingParse context is null."),
+    OP_CHECK_IF(context == nullptr,
+                ReportTilingStageError("GroupedDynamicMxQuantWithDualAxisTiling",
+                                       "TilingPrepare4GroupedDynamicMxQuantWithDualAxis: the tiling parse context is "
+                                       "null; check the TilingParseContext construction"),
                 return ge::GRAPH_FAILED);
     OP_LOGD(context, "TilingPrepare4GroupedDynamicMxQuantWithDualAxis entering.");
     return ge::GRAPH_SUCCESS;

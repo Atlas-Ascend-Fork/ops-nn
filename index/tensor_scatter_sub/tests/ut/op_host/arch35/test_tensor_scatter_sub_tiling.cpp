@@ -508,3 +508,87 @@ TEST_F(TestTensorScatterSubTiling, tensor_scatter_sub_updates_dtype_mismatch_sin
     EXPECT_EQ(arguments, expected);
     EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
+
+// 负向用例：平台 UB_SIZE 小于 DCACHE_SIZE + STATIC_UB_ESTIMATE。SetLocalMemory 应产出唯一 EZ1008 正式首错
+// （UB 资源类失败由本层首报，不再只打 PLOG 导致零上报，也不再生成 EZ9999 内部码）。
+TEST_F(TestTensorScatterSubTiling, tensor_scatter_sub_ub_too_small_reports_single_ez1008)
+{
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    map<string, string> socVersion = {{"Short_SoC_version", "ASCEND950"}};
+    // UB_SIZE = 65536 bytes < DCACHE_SIZE(128KB) + STATIC_UB_ESTIMATE(0)，且非 0（可通过 GetPlatformInfo 的 ubSize
+    // 校验）
+    string compile_info_string = R"({
+         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                           "Intrinsic_fix_pipe_l0c2out": false,
+                           "Intrinsic_data_move_l12ub": true,
+                           "Intrinsic_data_move_l0c2ub": true,
+                           "Intrinsic_data_move_out2l1_nd2nz": false,
+                           "UB_SIZE": 65536, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                           "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                           "CORE_NUM": 64, "socVersion": "Ascend950"}})";
+    GetPlatFormInfos(compile_info_string.c_str(), socInfos, aicoreSpec, intrinsics, socVersion);
+    fe::PlatFormInfos platFormInfo;
+    platFormInfo.Init();
+
+    std::string opType("TensorScatterSub");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspaceSizeHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
+
+    gert::StorageShape xStorage = {{4, 5, 6}, {4, 5, 6}};
+    gert::StorageShape indicesStorage = {{3, 1}, {3, 1}};
+    gert::StorageShape updatesStorage = {{3, 5, 6}, {3, 5, 6}};
+    TensorScatterSubUtCompileInfo compileInfo;
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(opType)
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&xStorage, &indicesStorage, &updatesStorage})
+                      .OutputShapes({&xStorage})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platFormInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("version", socVersion);
+
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
+    const auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), "EZ1008");
+    ASSERT_EQ(message.args_key.size(), 2U);
+    ASSERT_EQ(message.args_value.size(), 2U);
+    std::map<std::string, std::string> arguments;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        ASSERT_NE(message.args_key[i], nullptr);
+        ASSERT_NE(message.args_value[i], nullptr);
+        EXPECT_TRUE(arguments.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    EXPECT_FALSE(arguments.at("opName").empty());
+    // reason 形如 "SetLocalMemory: ubSize 65536 bytes must be greater than 131072 bytes
+    // (DCACHE_SIZE + STATIC_UB_ESTIMATE); ..."
+    EXPECT_NE(arguments.at("reason").find("SetLocalMemory: ubSize "), std::string::npos);
+    EXPECT_NE(arguments.at("reason").find(" bytes must be greater than 131072 bytes"), std::string::npos);
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}

@@ -20,6 +20,17 @@
 namespace optiling {
 using namespace Ops::NN::OpTiling;
 
+// Tiling阶段框架契约类失败(框架对象为空)统一上报EZ1008, 不再生成EZ9999内部码
+namespace {
+void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+}
+} // namespace
+
 constexpr int64_t INPUT_NUM = 4;
 constexpr int64_t OUTPUT_NUM = 1;
 constexpr int64_t ATTR_INDEX_0 = 0;
@@ -59,17 +70,22 @@ ge::graphStatus IndexPutWithSortV2Tiling::CheckShapeAllPositive(gert::Shape& sha
 
 ge::graphStatus IndexPutWithSortV2Tiling::CheckShapesEqual(gert::Shape& shape0, gert::Shape& shape1)
 {
-    OP_CHECK_IF(shape0.GetDimNum() != shape1.GetDimNum(),
-                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context_->GetNodeName(), "shape0, shape1",
-                                                          std::to_string(shape0.GetDimNum()).c_str(),
-                                                          "dimNum of both parameters must be equal"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        shape0.GetDimNum() != shape1.GetDimNum(),
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            context_->GetNodeName(), "shape0, shape1",
+            (std::to_string(shape0.GetDimNum()) + "D and " + std::to_string(shape1.GetDimNum()) + "D").c_str(),
+            "dimNum of both parameters must be equal, dimNum of shape0 is " + std::to_string(shape0.GetDimNum()) +
+                " and dimNum of shape1 is " + std::to_string(shape1.GetDimNum())),
+        return ge::GRAPH_FAILED);
 
     for (size_t i = 0; i < shape0.GetDimNum(); i++) {
         OP_CHECK_IF(shape0.GetDim(i) != shape1.GetDim(i),
-                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "shape0, shape1",
-                                                           std::to_string(shape0.GetDim(i)).c_str(),
-                                                           "dimension values must be equal"),
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        context_->GetNodeName(), "shape0, shape1", std::to_string(shape0.GetDim(i)).c_str(),
+                        ("dimension " + std::to_string(i) + " must be equal, shape0 is " +
+                         std::to_string(shape0.GetDim(i)) + ", shape1 is " + std::to_string(shape1.GetDim(i)))
+                            .c_str()),
                     return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
@@ -188,14 +204,17 @@ bool IndexPutWithSortV2Tiling::IsIndexedContinuous(const int64_t* arr, int64_t s
 ge::graphStatus IndexPutWithSortV2Tiling::GetShapeAttrsInfo()
 {
     if (context_ == nullptr) {
-        OP_LOGE("IndexPutWithSortV2", "Tiling context is null");
+        ReportTilingStageError("IndexPutWithSortV2",
+                               "GetShapeAttrsInfo: the tiling context is null; check the TilingContext construction");
         return ge::GRAPH_FAILED;
     }
 
     // check inputs shape
     if (CheckInputsShape() != ge::GRAPH_SUCCESS) {
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "inputs", "self/linear_index/pos_idx/values",
-                                              "input shape is invalid, details in previous logs");
+        // CheckInputsShape 内部（rank/dim/size 校验）已产出正式首错（如 EZ0012），外层仅补日志透传，
+        // 不再汇总上报，保证一次故障一个 ErrorManager 首错
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                               "GetShapeAttrsInfo: input shape is invalid; propagate the reported root cause.");
         return ge::GRAPH_FAILED;
     }
     auto attrs = context_->GetAttrs();

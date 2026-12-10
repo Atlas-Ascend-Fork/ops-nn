@@ -62,7 +62,9 @@ ge::graphStatus SetTilingData(gert::TilingContext* context, const ApplyCamePart3
     OPS_CHECK_NULL_WITH_CONTEXT(context, raw);
     OP_TILING_CHECK(
         sizeof(data) > raw->GetCapacity(),
-        VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(), "ApplyCamePart3 tiling data exceeds capacity"),
+        VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(),
+                                        "ApplyCamePart3 tiling data size %zu exceeds the tiling data capacity %zu",
+                                        sizeof(data), raw->GetCapacity()),
         return ge::GRAPH_FAILED);
     auto ret = memcpy_s(raw->GetData(), raw->GetCapacity(), &data, sizeof(data));
     OP_TILING_CHECK(ret != EOK,
@@ -157,7 +159,11 @@ ge::graphStatus ComputeTileShape(const gert::TilingContext* context, ApplyCamePa
     platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     OP_TILING_CHECK(coreNum <= 0 || coreNum > APPLY_CAME_PART3_MAX_SYNC_CORE_COUNT ||
                         ubSize <= static_cast<uint64_t>(kDetWorkspaceBytes),
-                    VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(), "invalid Ascend950 platform resources"),
+                    VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(),
+                                                    "invalid Ascend950 platform resources: coreNum=%ld (expected in "
+                                                    "[1, %ld]), ubSize=%lu bytes (expected > %ld bytes)",
+                                                    coreNum, APPLY_CAME_PART3_MAX_SYNC_CORE_COUNT, ubSize,
+                                                    static_cast<int64_t>(kDetWorkspaceBytes)),
                     return ge::GRAPH_FAILED);
 
     data.rCoreNum = std::min<int64_t>(data.curN, coreNum);
@@ -202,12 +208,17 @@ ge::graphStatus ComputeTileShape(const gert::TilingContext* context, ApplyCamePa
     }
     OP_TILING_CHECK(
         data.baseM <= 0 || data.baseN <= 0,
-        VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(), "ApplyCamePart3 has no valid tile within UB limits"),
+        VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(),
+                                        "ApplyCamePart3 has no valid tile within UB limits: baseM=%ld, baseN=%ld are "
+                                        "not positive; the UB size cannot hold the smallest aligned tile",
+                                        data.baseM, data.baseN),
         return ge::GRAPH_FAILED);
     data.usedCoreNum = data.rCoreNum * data.cCoreNum;
     OP_TILING_CHECK(data.usedCoreNum <= 0 || data.usedCoreNum > APPLY_CAME_PART3_MAX_SYNC_CORE_COUNT,
                     VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(),
-                                                    "ApplyCamePart3 used core count exceeds synchronization capacity"),
+                                                    "ApplyCamePart3 used core count %ld is invalid, must be in "
+                                                    "[1, %ld] (APPLY_CAME_PART3_MAX_SYNC_CORE_COUNT)",
+                                                    data.usedCoreNum, APPLY_CAME_PART3_MAX_SYNC_CORE_COUNT),
                     return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -293,7 +304,11 @@ ge::graphStatus TilingApplyCamePart3(gert::TilingContext* context)
     const size_t systemWorkspaceSize = static_cast<size_t>(platform.GetLibApiWorkSpaceSize());
     size_t workspaceSize = 0;
     OP_TILING_CHECK(!ComputeWorkspaceSize(data, systemWorkspaceSize, workspaceSize),
-                    VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(), "ApplyCamePart3 workspace size overflows"),
+                    VECTOR_INNER_ERR_REPORT_TILIING(
+                        context->GetNodeName(),
+                        "ApplyCamePart3 workspace size overflows size_t; systemWorkspaceSize=%zu cannot be combined "
+                        "with the per-core buffer request",
+                        systemWorkspaceSize),
                     return ge::GRAPH_FAILED);
     workspace[0] = workspaceSize;
     context->SetBlockDim(data.usedCoreNum);

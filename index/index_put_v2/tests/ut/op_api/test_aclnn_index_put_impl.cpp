@@ -14,6 +14,8 @@
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
 #include "opdev/platform.h"
+#include "acl/acl_rt.h"
+#include <dlfcn.h>
 
 using namespace std;
 class l2_index_put_impl_test : public testing::Test {
@@ -897,5 +899,41 @@ TEST_F(l2_index_put_impl_test, l2_index_put_impl_test_int32_noacc)
                         OUTPUT());
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+// 确定性模式（ACL_OPT_DETERMINISTIC >= 1）下 IsUseSortedV2OptScene 恒为 false，regbase 平台的
+// IndexPutProcessArch3510 因而进入 SortedIndexPutProcess，并由非空索引生成 definedStride / definedValueSize。
+// 进程级确定性开关经 dlsym 运行时解析后设置，用例结束后恢复为 0，避免污染同进程的其他用例。
+// 索引只含 1 个元素，使 ProcessIndicesArch3510 走 row == 1 分支（不调用 Sort）。
+TEST_F(l2_index_put_impl_test, deterministic_mode_enters_sorted_index_put_process)
+{
+    bool unsafe = false;
+    bool accumulate = true;
+    vector<int64_t> self = {4, 8};
+    vector<int64_t> value = {1, 8};
+    vector<int64_t> indices = {1};
+
+    auto self_desc = TensorDesc(self, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(1, 4);
+    auto value_desc = TensorDesc(value, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(1, 3);
+    auto indices_desc = TensorDesc(indices, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 3);
+    auto tensor_list_desc = TensorListDesc({indices_desc});
+
+    using SetSysParamOptFn = aclError (*)(aclSysParamOpt, int64_t);
+    auto setSysParamOpt = reinterpret_cast<SetSysParamOptFn>(dlsym(RTLD_DEFAULT, "aclrtSetSysParamOpt"));
+    ASSERT_NE(setSysParamOpt, nullptr);
+
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    aclError setRet = setSysParamOpt(ACL_OPT_DETERMINISTIC, 1);
+
+    auto ut = OP_API_UT(aclnnIndexPutImpl,
+                        INPUT(self_desc, tensor_list_desc, value_desc, accumulate, unsafe), // host api输入
+                        OUTPUT());
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    // 先恢复进程级确定性开关再断言，保证用例无论通过与否都不遗留全局状态
+    (void)setSysParamOpt(ACL_OPT_DETERMINISTIC, 0);
+    ASSERT_EQ(setRet, ACL_SUCCESS);
     EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
 }

@@ -405,3 +405,99 @@ TEST_F(ModulateTiling, post_tiling_reports_insufficient_buffer_capacity)
     EXPECT_EQ(errors[0].error_id, "EZ0026");
     EXPECT_NE(errors[0].error_message.find("capacity 1 B"), std::string::npos) << errors[0].error_message;
 }
+
+// 负向用例：CompileInfo 的 ubSizePlatForm <= 0（平台信息异常）。根因层（GetPlatformInfo）应产出唯一
+// EZ1008 正式首错，reason 携带 ubSize 实际值与合法范围（本次整改补齐），外层不重复上报。
+TEST_F(ModulateTiling, get_platform_info_invalid_ub_size_reports_single_ez1008_error)
+{
+    class ModulateGetPlatformInfo : public optiling::ModulateTilingForRegbase {
+    public:
+        using ModulateTilingForRegbase::GetPlatformInfo;
+        using ModulateTilingForRegbase::ModulateTilingForRegbase;
+    };
+
+    optiling::ModulateCompileInfo compileInfo;
+    compileInfo.totalCoreNum = 30;
+    compileInfo.ubSizePlatForm = 0; // 触发 GetPlatformInfo 的 UB 越限分支
+    compileInfo.isRegBase = true;
+    fe::PlatFormInfos platformInfo;
+    gert::StorageShape shape = {{1, 1, 8}, {1, 1, 8}};
+    auto buffer = gert::TilingData::CreateCap(256);
+    auto workspace = gert::ContinuousVector::Create<size_t>(4);
+    ASSERT_NE(buffer, nullptr);
+    ASSERT_NE(workspace, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("Modulate")
+                      .NodeIoNum(3, 1)
+                      .InputShapes({&shape, &shape, &shape})
+                      .OutputShapes({&shape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .TilingData(buffer.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
+    EXPECT_EQ(ModulateGetPlatformInfo(context).GetPlatformInfo(), ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_NE(errors[0].error_message.find("ubSize is 0 bytes"), std::string::npos) << errors[0].error_message;
+    EXPECT_NE(errors[0].error_message.find("must be greater than 0"), std::string::npos) << errors[0].error_message;
+}
+
+// 负向用例：TilingParse 阶段平台 AIV 核数为 0（平台信息中 CORE_NUM=0，GetCoreNumAiv 读到 0）。根因层应上报
+// EZ1008 正式首错并返回失败，不生成 EZ9999 内部码。
+// 平台对象的构造发生在 drain 之前, 不会影响计数; 这里与同文件其他负向用例一致断言唯一首错 + 精确码 + 字段。
+TEST_F(ModulateTiling, tiling_parse_zero_core_num_reports_ez1008_error)
+{
+    std::string opType("Modulate");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
+
+    // 与 test_modulate_tiling_000 相同的平台信息，仅把核数改为 0
+    string compileInfoString = R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                                                       "Intrinsic_fix_pipe_l0c2out": false,
+                                                       "Intrinsic_data_move_l12ub": true,
+                                                       "Intrinsic_data_move_l0c2ub": true,
+                                                       "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                       "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                                                       "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                                                       "CORE_NUM": 0}
+                                    })";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    // platform info
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    // compile info
+    optiling::ModulateCompileInfo compileInfo;
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs(
+                                {const_cast<char*>(compileInfoString.c_str()), reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                           intrinsics);
+
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
+    EXPECT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
+    EXPECT_EQ(compileInfo.totalCoreNum, 0);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_NE(errors[0].error_message.find("coreNum is 0"), std::string::npos) << errors[0].error_message;
+    EXPECT_NE(errors[0].error_message.find("Tiling prepare failed"), std::string::npos) << errors[0].error_message;
+    EXPECT_TRUE(manager.GetRawErrorMessages().empty());
+}

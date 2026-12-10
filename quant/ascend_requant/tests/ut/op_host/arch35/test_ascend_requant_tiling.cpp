@@ -944,3 +944,72 @@ TEST_F(AscendRequantTilingTest, tiling_flat_contig_route_rank2)
     EXPECT_EQ(tilingContext->GetBlockDim(), static_cast<uint32_t>(kUtCoreNum));
     CheckFlatTilingInvariants(tilingData->flat);
 }
+
+// ---------------------------------------------------------------------------
+// 错误码整改(批次B)负向用例: x rank 9 超 8 时产出 EZ0013 唯一正式首报。
+// 说明: rank 越界由前置的 x/req_scale 联合校验(ValidateDimensions, OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON)
+// 首报 EZ0013; 此后广播 shape 的 rank 恒等于 x rank(<= 8), GetShapeAttrsInfo 后段 rank_ > 8 的
+// 单参数 EZ0012 分支为不可达的防御分支。
+// ---------------------------------------------------------------------------
+TEST_F(AscendRequantTilingTest, tiling_rank_exceeds_eight_reports_ez0013)
+{
+    fe::PlatFormInfos platformInfo;
+    map<string, string> socInfos, aicoreSpec, intrinsics;
+    SetupPlatform(platformInfo, socInfos, aicoreSpec, intrinsics);
+    AscendRequantCompileInfoForTest compileInfo;
+    gert::KernelRunContextHolder kernelHolder;
+    SetupKernelHolder(platformInfo, compileInfo, socInfos, aicoreSpec, intrinsics, kernelHolder);
+
+    gert::StorageShape xShape = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
+    gert::StorageShape sShape = {{1}, {1}};
+    gert::StorageShape yShape = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
+
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("AscendRequant")->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto* wsSize = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
+
+    bool reluFlag = false;
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("AscendRequant")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&xShape, &sShape})
+                      .OutputShapes({&yShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_UINT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"relu_flag", Ops::NN::AnyValue::CreateFrom<bool>(reluFlag)}})
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
+    const auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), "EZ0013");
+    ASSERT_EQ(message.args_key.size(), 4U);
+    ASSERT_EQ(message.args_value.size(), 4U);
+    std::map<std::string, std::string> arguments;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        ASSERT_NE(message.args_key[i], nullptr);
+        ASSERT_NE(message.args_value[i], nullptr);
+        EXPECT_TRUE(arguments.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    EXPECT_EQ(arguments.at("param_names"), "x, req_scale");
+    EXPECT_EQ(arguments.at("incorrect_dims"), "9D, 1D");
+    EXPECT_EQ(arguments.at("reason"),
+              "The rank of x must be in [1, 8], the rank of req_scale must be in [0, 8], and the rank of req_scale "
+              "must not exceed the rank of x");
+    EXPECT_FALSE(arguments.at("op_name").empty());
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}
