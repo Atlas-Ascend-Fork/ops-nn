@@ -14,7 +14,7 @@
 
 公式 (Proximal Adagrad 语义):
     accum_new = accum + grad * grad
-    eta       = lr / sqrt(accum_new)
+    eta       = lr * rsqrt(accum_new)
     prox      = var - eta * grad
     若 l1 > 0:
         thresh        = max(|prox| - eta * l1, 0)
@@ -26,32 +26,30 @@
 输入 (6 个, 位置参数顺序与 def.cpp 一致):
     var, accum, lr, l1, l2, grad
     - var/accum/grad: FP32/FP16/BF16, ND, 三者 shape 一致
-    - lr/l1/l2:       FP32 固定, 标量 (shape=())
+    - lr/l1/l2:       FP32/FP16/BF16 (与 var 同 dtype), 标量 (shape=())
 
 输出 (2 个):
-    var_out, accum_out  (与输入 var/accum 同 shape 同 dtype, inplace 语义)
+    var_out, accum_out  (与输入 var/accum 同 shape; dtype 为 golden 收到的 var 的
+    dtype, inplace 语义)
 
 升精度策略 (golden):
-    FP16 / BF16 在任何计算之前一次性升精度到 FP32, 全部计算在 FP32 下完成后
-    再 Cast 回原始 dtype。golden 使用 torch 纯实现 (CPU 标杆)。
+    FP16 / BF16 在任何计算之前一次性升精度到 FP32, 全部计算在 FP32 下完成;
+    收到的输入已是 FP64 时 (比对框架提升精度后调用) 在 FP64 下计算。
+    输出按就近取偶 (round-to-nearest-even) 转换为收到的 dtype, 不回投到更低精度:
+    FP32 结果超出 FP16 可表示范围时为 +/-inf (IEEE 754 溢出, 不做饱和钳位),
+    BF16 输出以 2 字节 void 位型承载。golden 为 numpy + torch 纯实现 (CPU 标杆)。
 
 三方策略 (ThirdPartyImpl):
-    不进行升精度, 直接在输入原始 dtype 下调用 TF 竞品算子
-    ResourceApplyProximalAdagrad (原生 dtype), 作为 golden 的独立交叉验证参照。
-
-派生说明 (T03 asset-sourcing, 2026-10-22, issues/changwei_liuyi-80):
-    本文件为 OA 现行 golden 的派生件 (derived), 基线来源:
-    tools/operator-artifacts/InplaceApplyProximalAdagrad(ApplyProximalAdagradD)/Golden文件/golden.py
-    (sha256 e3741bad0f1acaa501dadd3d699f9c96f6ac0fa6b8b2fecd5f541d8634090118)
-    仅做两处格式适配, 数值语义零改动 (逐函数比对见 checks/GOLDEN_CROSSCHECK.md):
-    1) __spec__ 注册键按 S3 并集补 GE 类型名变体: snake_case
-       (inplace_apply_proximal_adagrad, GEIR/kernel CSV op_name 口径) +
-       CamelCase (InplaceApplyProximalAdagrad, REG_OP @ op_graph proto.h:68
-       GE 类型名口径), 只增不删;
-    2) 竞品框架 import (tensorflow/torch) 由模块顶层改为函数体内延迟导入
-       (asset-sourcing Skill 惰性导入纪律: TTK 加载 golden 顶层 import 有
-       SIGSEGV 风险; 且 tf/torch 分离镜像上顶层互踩——Issue #80 三方服务端
-       tf 镜像缺 torch 即此现象)。numpy 保持全局。
+    主 golden 为 torch/numpy 组合, 不在主路径直接调用 TF (golden 须在无 TF
+    环境可执行; fp16/bf16 的升精度语义由算子契约定义)。spec 的 reference_oracle
+    (tf.raw_ops.ResourceApplyProximalAdagrad) 作为 third_party 独立交叉验证腿,
+    逐 dtype 依据:
+      - float32: TF ResourceApplyProximalAdagrad 有原生 CPU/GPU kernel,
+        third_party 直接在原生 dtype 下调用。
+      - float16: TF 的 CPU 注册仅 float/double; GPU half kernel 以 half 域计算。
+        为与算子 fp16→fp32 计算契约一致, third_party 以 fp32 调用 TF 后回写 fp16。
+      - bfloat16: TF 该 op 无 CPU/GPU bf16 kernel (仅 XLA_JIT 注册),
+        third_party 以 fp32 计算后回写 bf16, 与 NPU kernel 内部 fp32 计算一致。
 """
 
 import numpy as np
@@ -59,6 +57,8 @@ import numpy as np
 
 __spec__ = {
     "inplace_apply_proximal_adagrad": "InplaceApplyProximalAdagradTestSpec",
+    "tf.raw_ops.ApplyProximalAdagrad": "InplaceApplyProximalAdagradTfSpec",
+    "tf.raw_ops.ResourceApplyProximalAdagrad": "InplaceApplyProximalAdagradTfSpec",
     "InplaceApplyProximalAdagrad": "InplaceApplyProximalAdagradTestSpec",
 }
 
@@ -80,26 +80,29 @@ def _resolve_tf_dtype(np_arr):
     return tf.float32
 
 
-def _to_bridge_numpy_fp32(arr):
-    """将任意 dtype 的 numpy 数组转为 FP32 numpy (升精度, 无损)。
+def _to_compute_numpy(arr):
+    """将 numpy 数组转为计算域 numpy: FP16/BF16 升 FP32, 其余保持收到精度。
 
     BF16-as-void: uint16 → uint32<<16 → float32 view。
-    float64: 降为 float32 (对齐 kernel SCH_MODE=1)。
-    FP16/FP32: 转 float32 (无损)。
+    float64: 原样保留 —— cross_check Promote 下 golden 按收到的精度计算真值,
+    不回投原生 dtype; FP16/BF16 按算子契约先升 FP32 再计算。
+    FP32: 转 float32 (无损)。
     """
     a = np.asarray(arr)
     if a.dtype.kind == "V" and a.dtype.itemsize == 2:
         u16 = a.view(np.uint16).reshape(-1)
         u32 = u16.astype(np.uint32) << 16
         return u32.view(np.float32).reshape(a.shape)
+    if a.dtype == np.float64:
+        return a
     return np.asarray(a, dtype=np.float32)
 
 
 def _to_bridge_numpy_native(arr, tf_dtype):
-    """将 numpy 数组转为指定 TF dtype 对应的 numpy (不升精度)。
+    """将 numpy 数组转为指定 TF dtype 对应的 numpy。
 
-    BF16-as-void: uint16 → uint32<<16 → float32 view → cast 回 BF16 numpy。
-    其他: 转为对应 dtype 的 numpy。
+    BF16-as-void: uint16 → uint32<<16 → float32 view → cast 回目标 dtype。
+    其他: 转为目标 dtype 的 numpy。
     """
     import tensorflow as tf
 
@@ -125,47 +128,54 @@ def _to_bridge_numpy_native(arr, tf_dtype):
 
 
 def _resolve_out_numpy_dtype(np_arr):
-    """确定输出 numpy dtype (BF16-as-void → ml_dtypes.bfloat16)。"""
-    import tensorflow as tf
-
+    """确定输出 numpy dtype (BF16 以 2 字节 void 位型承载)。"""
     arr = np.asarray(np_arr)
     if arr.dtype.kind == "V" and arr.dtype.itemsize == 2:
-        return tf.bfloat16.as_numpy_dtype
+        return np.dtype("V2")
     if "bfloat16" in str(arr.dtype):
-        return tf.bfloat16.as_numpy_dtype
+        return np.dtype("V2")
     return arr.dtype
 
 
-def _cast_back(var_out, accum_out, out_np_dtype, tf_dtype):
-    """将 FP32 计算结果 Cast 回原始 dtype。"""
-    import tensorflow as tf
-    import torch
+def _fp32_to_bf16_void(arr):
+    """FP32 → BF16 位型 (round-to-nearest-even), 以 2 字节 void 数组承载。"""
+    f32 = np.asarray(arr, dtype=np.float32)
+    if not f32.flags["C_CONTIGUOUS"]:
+        f32 = np.ascontiguousarray(f32).reshape(f32.shape)
+    bits = f32.view(np.uint32)
+    rounding_bias = np.uint32(0x7FFF) + ((bits >> 16) & np.uint32(1))
+    bf16 = ((bits + rounding_bias) >> 16).astype(np.uint16)
+    # NaN 保持 NaN (quiet), 避免舍入进位把尾数非零的 NaN 误转成 Inf
+    nan_mask = ((bits & np.uint32(0x7F800000)) == np.uint32(0x7F800000)) & (
+        (bits & np.uint32(0x007FFFFF)) != np.uint32(0)
+    )
+    nan_bf16 = ((bits >> 16) | np.uint32(0x0040)).astype(np.uint16)
+    bf16 = np.where(nan_mask, nan_bf16, bf16).astype(np.uint16)
+    return bf16.reshape(f32.shape).view(np.void)
 
-    if tf_dtype == tf.float16:
-        fp16_max = 65504.0
-        var_out = (
-            torch.clamp(torch.from_numpy(var_out), -fp16_max, fp16_max)
-            .numpy()
-            .astype(np.float16)
-        )
-        accum_out = (
-            torch.clamp(torch.from_numpy(accum_out), -fp16_max, fp16_max)
-            .numpy()
-            .astype(np.float16)
-        )
-    elif tf_dtype == tf.bfloat16:
-        var_out = tf.cast(tf.constant(var_out, dtype=tf.float32), tf.bfloat16).numpy()
-        accum_out = tf.cast(
-            tf.constant(accum_out, dtype=tf.float32), tf.bfloat16
-        ).numpy()
+
+def _cast_back(var_out, accum_out, out_np_dtype):
+    """将计算结果按就近取偶 (round-to-nearest-even) 转换为 out_np_dtype。
+
+    out_np_dtype 为 golden 收到的 var 的 dtype (比对框架提升精度后调用时即提升后的
+    dtype, 不回投原生 dtype)。FP32 结果超出 FP16 可表示范围时转换为 +/-inf
+    (IEEE 754 溢出, 不做饱和钳位); BF16 以 2 字节 void 位型承载。
+    """
+    if out_np_dtype == np.dtype(np.float16):
+        with np.errstate(over="ignore"):
+            var_out = var_out.astype(np.float16)
+            accum_out = accum_out.astype(np.float16)
+    elif np.dtype(out_np_dtype).kind == "V":
+        var_out = _fp32_to_bf16_void(var_out)
+        accum_out = _fp32_to_bf16_void(accum_out)
     else:
         var_out = var_out.astype(out_np_dtype)
         accum_out = accum_out.astype(out_np_dtype)
     return var_out, accum_out
 
 
-def _torch_proximal_adagrad_fp32(var, accum, lr, l1, l2, grad):
-    """Proximal Adagrad 纯 torch FP32 实现 (golden 升精度计算核心)。
+def _torch_proximal_adagrad(var, accum, lr, l1, l2, grad):
+    """Proximal Adagrad 纯 torch 实现 (golden 计算核心, 精度跟随输入)。
 
     对齐 TF ApplyProximalAdagrad 五步公式 (training_ops.cc):
         1. accum_out = accum + grad^2
@@ -174,12 +184,15 @@ def _torch_proximal_adagrad_fp32(var, accum, lr, l1, l2, grad):
         4. 若 l1 > 0: signed_thresh = sign(prox) * max(|prox| - eta*l1, 0)
            否则:      signed_thresh = prox
         5. var_out   = signed_thresh / (1 + l2 * eta)
+
+    FP16/BF16 在调用前已升为 FP32; cross_check Promote 的 FP64 输入按 FP64 计算。
     """
     import torch
 
-    var = var.to(torch.float32)
-    accum = accum.to(torch.float32)
-    grad = grad.to(torch.float32)
+    compute_dtype = torch.float64 if var.dtype == torch.float64 else torch.float32
+    var = var.to(compute_dtype)
+    accum = accum.to(compute_dtype)
+    grad = grad.to(compute_dtype)
     lr = float(lr)
     l1 = float(l1)
     l2 = float(l2)
@@ -228,7 +241,7 @@ class InplaceApplyProximalAdagradTestSpec:
 
     golden: torch 纯实现, FP16/BF16 计算前一次性升精度到 FP32 (CPU 标杆)。
     third_party (ThirdPartyImpl): TF 竞品算子 ResourceApplyProximalAdagrad,
-        不升精度, 直接在原 dtype 计算 (三方交叉验证参照)。
+        FP16/BF16 以 FP32 域计算后回写, FP32 原生调用 (三方交叉验证参照)。
     """
 
     def golden(var, accum, lr, l1, l2, grad, use_locking=False, **kwargs):
@@ -237,45 +250,51 @@ class InplaceApplyProximalAdagradTestSpec:
         Args:
             var: numpy array, 待更新变量 (FP32/FP16/BF16)
             accum: numpy array, 累加器 (同 var dtype/shape)
-            lr: numpy array (scalar), 学习率 (CSV 中为 FP32)
-            l1: numpy array (scalar), L1 正则系数 (CSV 中为 FP32)
-            l2: numpy array (scalar), L2 正则系数 (CSV 中为 FP32)
+            lr: numpy array (scalar), 学习率 (与 var 同 dtype)
+            l1: numpy array (scalar), L1 正则系数 (与 var 同 dtype)
+            l2: numpy array (scalar), L2 正则系数 (与 var 同 dtype)
             grad: numpy array, 梯度 (同 var dtype/shape)
             use_locking: bool, 是否加锁 (不影响数值)
             **kwargs: 框架元信息 (input_dtypes, shapes, formats, soc_version 等)
 
         Returns:
-            [var_out, accum_out]: 两个 numpy array, 与输入 var/accum 同 shape/dtype
+            [var_out, accum_out]: 两个 numpy array, 与输入 var/accum 同 shape;
+            dtype 为收到的 var 的 dtype (比对框架提升精度后调用时为提升后的 dtype)
         """
         import torch
 
         if var.size == 0:
             return [var.copy(), accum.copy()]
 
-        tf_dtype = _resolve_tf_dtype(var)
         out_np_dtype = _resolve_out_numpy_dtype(var)
 
         lr_scalar = np.asarray(lr).reshape(())
         l1_scalar = np.asarray(l1).reshape(())
         l2_scalar = np.asarray(l2).reshape(())
 
-        # ---- 升精度: FP16/BF16 -> FP32, 在任何计算之前全部完成 ----
-        var_fp32 = _to_bridge_numpy_fp32(var)
-        accum_fp32 = _to_bridge_numpy_fp32(accum)
-        lr_fp32 = _to_bridge_numpy_fp32(lr_scalar)
-        l1_fp32 = _to_bridge_numpy_fp32(l1_scalar)
-        l2_fp32 = _to_bridge_numpy_fp32(l2_scalar)
-        grad_fp32 = _to_bridge_numpy_fp32(grad)
+        # ---- 计算域: FP16/BF16 -> FP32, FP32 保持, Promote 的 FP64 保持 FP64 ----
+        var_compute = _to_compute_numpy(var)
+        accum_compute = _to_compute_numpy(accum)
+        lr_compute = _to_compute_numpy(lr_scalar)
+        l1_compute = _to_compute_numpy(l1_scalar)
+        l2_compute = _to_compute_numpy(l2_scalar)
+        grad_compute = _to_compute_numpy(grad)
 
-        # ---- 转 torch, 以下全部在 FP32 下计算 ----
-        var_t = torch.from_numpy(np.ascontiguousarray(var_fp32))
-        accum_t = torch.from_numpy(np.ascontiguousarray(accum_fp32))
-        grad_t = torch.from_numpy(np.ascontiguousarray(grad_fp32))
-        lr_t = torch.from_numpy(np.ascontiguousarray(lr_fp32)).reshape(())
-        l1_t = torch.from_numpy(np.ascontiguousarray(l1_fp32)).reshape(())
-        l2_t = torch.from_numpy(np.ascontiguousarray(l2_fp32)).reshape(())
+        # ---- 转 torch, 以下全部在计算域 dtype 下完成 ----
+        var_t = torch.from_numpy(np.ascontiguousarray(var_compute)).reshape(
+            var_compute.shape
+        )
+        accum_t = torch.from_numpy(np.ascontiguousarray(accum_compute)).reshape(
+            accum_compute.shape
+        )
+        grad_t = torch.from_numpy(np.ascontiguousarray(grad_compute)).reshape(
+            grad_compute.shape
+        )
+        lr_t = torch.from_numpy(np.ascontiguousarray(lr_compute)).reshape(())
+        l1_t = torch.from_numpy(np.ascontiguousarray(l1_compute)).reshape(())
+        l2_t = torch.from_numpy(np.ascontiguousarray(l2_compute)).reshape(())
 
-        var_out, accum_out = _torch_proximal_adagrad_fp32(
+        var_out, accum_out = _torch_proximal_adagrad(
             var_t,
             accum_t,
             lr_t,
@@ -284,17 +303,18 @@ class InplaceApplyProximalAdagradTestSpec:
             grad_t,
         )
 
-        # ---- 还原回 numpy, 再 Cast 回原始 dtype ----
+        # ---- 还原回 numpy, 再 Cast 回输入 dtype ----
         var_out = var_out.numpy()
         accum_out = accum_out.numpy()
-        var_out, accum_out = _cast_back(var_out, accum_out, out_np_dtype, tf_dtype)
+        var_out, accum_out = _cast_back(var_out, accum_out, out_np_dtype)
         return [var_out, accum_out]
 
     class ThirdPartyImpl:
-        """三方标杆实现 — 不进行升精度, 直接在原始 dtype 下计算。
+        """三方标杆实现 — FP16/BF16 以 FP32 域计算后回写, FP32 原生调用。
 
-        用 TF raw_ops ResourceApplyProximalAdagrad 在 var 原始 dtype
-        (FP16/BF16/FP32) 下计算, 作为 golden (升精度) 的独立交叉验证参照。
+        用 TF raw_ops ResourceApplyProximalAdagrad 作为 golden 的独立交叉验证参照:
+        FP16/BF16 先升 FP32 调用 TF (CPU 仅注册 float/double, GPU half 域与算子
+        fp16→fp32 契约不符), 结果再回写输入 dtype; FP32 直接在原生 dtype 下调用。
         """
 
         def __init__(self, *, use_locking=False, **kwargs):
@@ -309,12 +329,12 @@ class InplaceApplyProximalAdagradTestSpec:
             l1_scalar = np.asarray(l1).reshape(())
             l2_scalar = np.asarray(l2).reshape(())
 
-            # [测试适配 2026-09-16] TF ResourceApplyProximalAdagrad 无 CPU/GPU
-            # bf16 kernel（仅 XLA_JIT 注册）；bf16 中转 fp32 计算（与 NPU kernel
-            # 内部 fp32 计算路径一致）后回写 bf16。fp16 有原生 kernel 不动。
-            compute_dtype = tf.float32 if tf_dtype == tf.bfloat16 else tf_dtype
+            # TF 的 CPU 注册仅 float/double; fp16 GPU half kernel 以 half 域计算,
+            # 与算子 fp16→fp32 契约不符。fp16/bf16 统一以 fp32 调用 TF 后回写。
+            compute_dtype = (
+                tf.float32 if tf_dtype in (tf.bfloat16, tf.float16) else tf_dtype
+            )
 
-            # ---- 不升精度, 直接在原始 dtype 下计算 ----
             var_np = _to_bridge_numpy_native(var, compute_dtype)
             accum_np = _to_bridge_numpy_native(accum, compute_dtype)
             lr_np = _to_bridge_numpy_native(lr_scalar, compute_dtype)
@@ -332,19 +352,34 @@ class InplaceApplyProximalAdagradTestSpec:
                 compute_dtype,
                 self.use_locking,
             )
-            if tf_dtype == tf.bfloat16:
-                bf16_np = tf.bfloat16.as_numpy_dtype
-                var_out = np.asarray(var_out, dtype=np.float32).astype(bf16_np)
-                accum_out = np.asarray(accum_out, dtype=np.float32).astype(bf16_np)
+            out_np_dtype = _resolve_out_numpy_dtype(var)
+            var_out, accum_out = _cast_back(var_out, accum_out, out_np_dtype)
             return [var_out, accum_out]
 
-    # [测试适配 2026-09-15] 补 "tf" 桥接键：ThirdPartyImpl 实为 TF 实现
-    # （tf.raw_ops.ResourceApplyProximalAdagrad），原键 "npu_decompose" 无法被
-    # xpu_server 的 provider 体系解析（server 仅暴露 torch/tf）
-    third_party = {"tf": ThirdPartyImpl, "npu_decompose": ThirdPartyImpl}
+    # ThirdPartyImpl 为 TF 实现（tf.raw_ops.ResourceApplyProximalAdagrad）；
+    # fp16/bf16 走 fp32 桥接后回写。三方比对仅注册竞品框架键 "tf"。
+    third_party = {"tf": ThirdPartyImpl}
 
     tolerance = {
         "bfloat16": {"standard": "cross_check", "level": "L1"},
         "float16": {"standard": "cross_check", "level": "L1"},
         "float32": {"standard": "cross_check", "level": "L1"},
+    }
+
+
+def tf_golden(var, accum, lr, l1, l2, grad, use_locking=False, **kwargs):
+    """TF 通路参考真值——复用 kernel golden 的数学。"""
+    del use_locking, kwargs
+    return InplaceApplyProximalAdagradTestSpec.golden(var, accum, lr, l1, l2, grad)
+
+
+class InplaceApplyProximalAdagradTfSpec:
+    golden = staticmethod(tf_golden)
+    # 与 kernel TestSpec 共用同一 TF third_party 实现: fp16/bf16 走 fp32 桥接
+    # (TF CPU 无 half/bf16 kernel), 字符串形式会绕过该桥接。
+    third_party = {"tf": InplaceApplyProximalAdagradTestSpec.ThirdPartyImpl}
+    tolerance = {
+        "float32": {"standard": "cross_check", "level": "L1"},
+        "float16": {"standard": "cross_check", "level": "L1"},
+        "bfloat16": {"standard": "cross_check", "level": "L1"},
     }

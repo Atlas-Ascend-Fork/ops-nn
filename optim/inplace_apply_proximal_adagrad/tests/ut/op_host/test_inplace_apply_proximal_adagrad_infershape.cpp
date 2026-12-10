@@ -12,175 +12,129 @@
 
 /*!
  * \file test_inplace_apply_proximal_adagrad_infershape.cpp
- * \brief InplaceApplyProximalAdagrad InferShape 独立逻辑测试
+ * \brief InplaceApplyProximalAdagrad InferShape/InferDataType 注册回调测试
  *
- * 测试策略：从 inplace_apply_proximal_adagrad_infershape.cpp 复制 static 函数逻辑，
- * 不依赖 CANN faker 框架，使用独立编译验证形状推导正确性。
+ * 测试策略：通过 gert::OpImplRegistry 获取注册的真实 infer_shape / infer_datatype 回调，
+ * 用 gert::InferShapeContextFaker / gert::InferDataTypeContextFaker 构造上下文后调用。
  *
  * InferShape 逻辑：双输出 inplace 操作
  *   - output var (index 0).shape = input var (index 0).shape
  *   - output accum (index 1).shape = input accum (index 1).shape
- *   - output var.dtype = input var.dtype
- *   - output accum.dtype = input var.dtype
+ *
+ * InferDataType 逻辑：两个输出 dtype 均与输入 var 相同。
  */
 
 #include <gtest/gtest.h>
 #include <cstdint>
 #include <vector>
-#include <string>
-#include <utility>
 
-// ===================== 被测逻辑（从源文件复制） =====================
+#include "register/op_impl_registry.h"
+#include "kernel_run_context_facker.h"
+#include "exe_graph/runtime/infer_shape_context.h"
+#include "exe_graph/runtime/infer_datatype_context.h"
+#include "exe_graph/runtime/storage_shape.h"
+// op_host UT 二进制不链接 op_graph 模块，InferDataType 的注册位于
+// op_graph/inplace_apply_proximal_adagrad_graph_infer.cpp；在此引入源文件使
+// GetOpImpl("InplaceApplyProximalAdagrad")->infer_datatype 在 UT 中可用
+// (生产交付中 infershape/graph_infer/optiling 以多注册器方式合并同一 op 类型，语义一致)。
+#include "../../../op_graph/inplace_apply_proximal_adagrad_graph_infer.cpp"
 
-using Shape = std::vector<int64_t>;
+namespace {
+constexpr const char* OP_TYPE = "InplaceApplyProximalAdagrad";
+constexpr size_t INPUT_NUM = 6;
+constexpr size_t OUTPUT_NUM = 2;
 
-enum LocalDataType {
-    DT_FLOAT = 0,
-    DT_FLOAT16 = 1,
-    DT_BF16 = 3,
-};
-
-static constexpr size_t VAR_INDEX = 0;
-static constexpr size_t ACCUM_INDEX = 1;
-
-/*!
- * \brief InferShape4InplaceApplyProximalAdagrad 逻辑复制
- *
- * 原始逻辑（inplace_apply_proximal_adagrad_infershape.cpp）：
- *   const gert::Shape* varShape = context->GetInputShape(VAR_INDEX);
- *   gert::Shape* varOutShape = context->GetOutputShape(VAR_INDEX);
- *   *varOutShape = *varShape;
- *   const gert::Shape* accumShape = context->GetInputShape(ACCUM_INDEX);
- *   gert::Shape* accumOutShape = context->GetOutputShape(ACCUM_INDEX);
- *   *accumOutShape = *accumShape;
- *
- * 双输出 inplace 操作：var 输出形状等于 var 输入形状，accum 输出形状等于 accum 输入形状
- */
-static std::pair<Shape, Shape> InferShape4InplaceApplyProximalAdagrad(const Shape& inputVarShape,
-                                                                      const Shape& inputAccumShape)
+gert::Shape MakeShape(const std::vector<int64_t>& dims)
 {
-    Shape outputVarShape = inputVarShape;
-    Shape outputAccumShape = inputAccumShape;
-    return {outputVarShape, outputAccumShape};
+    gert::Shape shape;
+    for (const int64_t dim : dims) {
+        shape.AppendDim(dim);
+    }
+    return shape;
 }
 
-/*!
- * \brief InferDataType4InplaceApplyProximalAdagrad 逻辑复制
- *
- * 原始逻辑：
- *   const ge::DataType dtype = context->GetInputDataType(VAR_INDEX);
- *   context->SetOutputDataType(VAR_INDEX, dtype);
- *   context->SetOutputDataType(ACCUM_INDEX, dtype);
- *
- * 双输出 dtype 推导：两个输出 dtype 均与输入 var 相同
- */
-static std::pair<LocalDataType, LocalDataType> InferDataType4InplaceApplyProximalAdagrad(LocalDataType inputVarDtype)
+void RunInferShape(const std::vector<int64_t>& varDims, const std::vector<int64_t>& accumDims)
 {
-    return {inputVarDtype, inputVarDtype};
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl(OP_TYPE);
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+
+    gert::Shape varShape = MakeShape(varDims);
+    gert::Shape accumShape = MakeShape(accumDims);
+    gert::Shape lrShape = MakeShape({1});
+    gert::Shape l1Shape = MakeShape({1});
+    gert::Shape l2Shape = MakeShape({1});
+    gert::Shape gradShape = varShape;
+    gert::Shape outVarShape;
+    gert::Shape outAccumShape;
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(INPUT_NUM, OUTPUT_NUM)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1})
+                      .InputShapes({&varShape, &accumShape, &lrShape, &l1Shape, &l2Shape, &gradShape})
+                      .OutputShapes({&outVarShape, &outAccumShape})
+                      .Build();
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+
+    ASSERT_EQ(impl->infer_shape(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(*context->GetOutputShape(0), varShape);
+    EXPECT_EQ(*context->GetOutputShape(1), accumShape);
 }
 
-// ===================== 测试用例 =====================
-
-TEST(InplaceApplyProximalAdagradInferShape, infershape_basic_2d)
+void RunInferDataType(ge::DataType dtype)
 {
-    Shape varShape = {8, 16};
-    Shape accumShape = {8, 16};
-    auto [outVar, outAccum] = InferShape4InplaceApplyProximalAdagrad(varShape, accumShape);
-    EXPECT_EQ(outVar.size(), varShape.size());
-    EXPECT_EQ(outVar, varShape);
-    EXPECT_EQ(outAccum.size(), accumShape.size());
-    EXPECT_EQ(outAccum, accumShape);
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl(OP_TYPE);
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_datatype, nullptr);
+
+    auto holder = gert::InferDataTypeContextFaker()
+                      .SetOpType(OP_TYPE)
+                      .NodeIoNum(INPUT_NUM, OUTPUT_NUM)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1})
+                      .NodeInputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(5, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_UNDEFINED, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_UNDEFINED, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    auto* context = holder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_NE(context, nullptr);
+
+    ASSERT_EQ(impl->infer_datatype(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), dtype);
+    EXPECT_EQ(context->GetOutputDataType(1), dtype);
+}
+} // namespace
+
+TEST(InplaceApplyProximalAdagradInferShape, infershape_basic_2d) { RunInferShape({8, 16}, {8, 16}); }
+
+TEST(InplaceApplyProximalAdagradInferShape, infershape_1d) { RunInferShape({256}, {256}); }
+
+TEST(InplaceApplyProximalAdagradInferShape, infershape_3d) { RunInferShape({4, 1, 8}, {4, 1, 8}); }
+
+TEST(InplaceApplyProximalAdagradInferShape, infershape_4d) { RunInferShape({2, 3, 4, 8}, {2, 3, 4, 8}); }
+
+TEST(InplaceApplyProximalAdagradInferShape, infershape_5d) { RunInferShape({1, 2, 3, 4, 5}, {1, 2, 3, 4, 5}); }
+
+TEST(InplaceApplyProximalAdagradInferShape, infershape_empty_tensor) { RunInferShape({0}, {0}); }
+
+TEST(InplaceApplyProximalAdagradInferShape, infershape_empty_mid_dim) { RunInferShape({2, 0, 3}, {2, 0, 3}); }
+
+TEST(InplaceApplyProximalAdagradInferShape, infershape_large) { RunInferShape({1024, 2048}, {1024, 2048}); }
+
+TEST(InplaceApplyProximalAdagradInferShape, infershape_single_elem) { RunInferShape({1}, {1}); }
+
+TEST(InplaceApplyProximalAdagradInferShape, infershape_var_accum_shapes_follow_inputs)
+{
+    RunInferShape({3, 5, 7}, {3, 5});
 }
 
-TEST(InplaceApplyProximalAdagradInferShape, infershape_1d)
-{
-    Shape varShape = {256};
-    Shape accumShape = {256};
-    auto [outVar, outAccum] = InferShape4InplaceApplyProximalAdagrad(varShape, accumShape);
-    EXPECT_EQ(outVar, varShape);
-    EXPECT_EQ(outAccum, accumShape);
-}
+TEST(InplaceApplyProximalAdagradInferShape, infershape_fp32_dtype) { RunInferDataType(ge::DT_FLOAT); }
 
-TEST(InplaceApplyProximalAdagradInferShape, infershape_3d)
-{
-    Shape varShape = {4, 1, 8};
-    Shape accumShape = {4, 1, 8};
-    auto [outVar, outAccum] = InferShape4InplaceApplyProximalAdagrad(varShape, accumShape);
-    EXPECT_EQ(outVar, varShape);
-    EXPECT_EQ(outAccum, accumShape);
-}
+TEST(InplaceApplyProximalAdagradInferShape, infershape_fp16_dtype) { RunInferDataType(ge::DT_FLOAT16); }
 
-TEST(InplaceApplyProximalAdagradInferShape, infershape_4d)
-{
-    Shape varShape = {2, 3, 4, 8};
-    Shape accumShape = {2, 3, 4, 8};
-    auto [outVar, outAccum] = InferShape4InplaceApplyProximalAdagrad(varShape, accumShape);
-    EXPECT_EQ(outVar, varShape);
-    EXPECT_EQ(outAccum, accumShape);
-}
-
-TEST(InplaceApplyProximalAdagradInferShape, infershape_5d)
-{
-    Shape varShape = {1, 2, 3, 4, 5};
-    Shape accumShape = {1, 2, 3, 4, 5};
-    auto [outVar, outAccum] = InferShape4InplaceApplyProximalAdagrad(varShape, accumShape);
-    EXPECT_EQ(outVar, varShape);
-    EXPECT_EQ(outAccum, accumShape);
-}
-
-TEST(InplaceApplyProximalAdagradInferShape, infershape_empty_tensor)
-{
-    Shape varShape = {0};
-    Shape accumShape = {0};
-    auto [outVar, outAccum] = InferShape4InplaceApplyProximalAdagrad(varShape, accumShape);
-    EXPECT_EQ(outVar, varShape);
-    EXPECT_EQ(outAccum, accumShape);
-}
-
-TEST(InplaceApplyProximalAdagradInferShape, infershape_empty_mid_dim)
-{
-    Shape varShape = {2, 0, 3};
-    Shape accumShape = {2, 0, 3};
-    auto [outVar, outAccum] = InferShape4InplaceApplyProximalAdagrad(varShape, accumShape);
-    EXPECT_EQ(outVar, varShape);
-    EXPECT_EQ(outAccum, accumShape);
-}
-
-TEST(InplaceApplyProximalAdagradInferShape, infershape_large)
-{
-    Shape varShape = {1024, 2048};
-    Shape accumShape = {1024, 2048};
-    auto [outVar, outAccum] = InferShape4InplaceApplyProximalAdagrad(varShape, accumShape);
-    EXPECT_EQ(outVar, varShape);
-    EXPECT_EQ(outAccum, accumShape);
-}
-
-TEST(InplaceApplyProximalAdagradInferShape, infershape_single_elem)
-{
-    Shape varShape = {1};
-    Shape accumShape = {1};
-    auto [outVar, outAccum] = InferShape4InplaceApplyProximalAdagrad(varShape, accumShape);
-    EXPECT_EQ(outVar, varShape);
-    EXPECT_EQ(outAccum, accumShape);
-}
-
-TEST(InplaceApplyProximalAdagradInferShape, infershape_fp32_dtype)
-{
-    auto [outVarDtype, outAccumDtype] = InferDataType4InplaceApplyProximalAdagrad(DT_FLOAT);
-    EXPECT_EQ(outVarDtype, DT_FLOAT);
-    EXPECT_EQ(outAccumDtype, DT_FLOAT);
-}
-
-TEST(InplaceApplyProximalAdagradInferShape, infershape_fp16_dtype)
-{
-    auto [outVarDtype, outAccumDtype] = InferDataType4InplaceApplyProximalAdagrad(DT_FLOAT16);
-    EXPECT_EQ(outVarDtype, DT_FLOAT16);
-    EXPECT_EQ(outAccumDtype, DT_FLOAT16);
-}
-
-TEST(InplaceApplyProximalAdagradInferShape, infershape_bf16_dtype)
-{
-    auto [outVarDtype, outAccumDtype] = InferDataType4InplaceApplyProximalAdagrad(DT_BF16);
-    EXPECT_EQ(outVarDtype, DT_BF16);
-    EXPECT_EQ(outAccumDtype, DT_BF16);
-}
+TEST(InplaceApplyProximalAdagradInferShape, infershape_bf16_dtype) { RunInferDataType(ge::DT_BF16); }

@@ -61,62 +61,62 @@
     <td>var</td>
     <td>输入</td>
     <td>公式中的var，待更新的模型参数（Ref Tensor，原地更新）。shape与accum/grad一致。</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT、FLOAT16、BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>accum</td>
     <td>输入</td>
     <td>公式中的accum，梯度平方累加器（Ref Tensor，原地更新）。shape与var/grad一致，要求各元素非负。</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT、FLOAT16、BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>lr</td>
     <td>输入</td>
     <td>公式中的lr，学习率。0-D或1元素1-D Tensor，要求lr &gt; 0。</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT、FLOAT16、BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>l1</td>
     <td>输入</td>
     <td>公式中的l1，L1正则化强度。0-D或1元素1-D Tensor，要求l1 ≥ 0。</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT、FLOAT16、BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>l2</td>
     <td>输入</td>
     <td>公式中的l2，L2正则化强度。0-D或1元素1-D Tensor，要求l2 ≥ 0。</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT、FLOAT16、BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>grad</td>
     <td>输入</td>
     <td>公式中的grad，当前步的梯度张量。shape与var/accum一致。</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT、FLOAT16、BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
-    <td>var (output)</td>
+    <td>var</td>
     <td>输出</td>
     <td>更新后的参数，与输入var共享存储（inplace更新）。</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT、FLOAT16、BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
-    <td>accum (output)</td>
+    <td>accum</td>
     <td>输出</td>
     <td>更新后的梯度平方累加器，与输入accum共享存储（inplace更新）。</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT、FLOAT16、BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>use_locking</td>
     <td>属性</td>
-    <td>是否使用锁保护var和accum的更新操作。默认为False。</td>
+    <td>兼容属性。当前实现不读取该属性，取值为True或False均不改变计算结果。默认值为False。</td>
     <td>BOOL</td>
     <td>-</td>
   </tr>
@@ -124,8 +124,10 @@
 
 ## 约束说明
 
-- 支持`float32` / `float16` / `bfloat16`三种数据类型；所有tensor（var / accum / lr / l1 / l2 / grad）数据类型必须严格一致。
-- `var`、`accum`、`grad`三者shape必须完全一致，且均为连续排布的ND Tensor。
+- 数据类型仅支持`float32`、`float16`、`bfloat16`，且所有tensor（var / accum / lr / l1 / l2 / grad）的数据类型必须严格一致。
+- `var`、`accum`、`grad`三者shape必须完全一致。
+- `var`、`accum`、`grad`的张量秩rank ∈ [0, 8]。
+- `var`、`accum`、`grad`为空Tensor（numel为0）时跳过计算。
 - `lr`、`l1`、`l2`必须为0-D或1元素1-D的标量Tensor。
 - 调用方需保证`accum ≥ 0`、`lr > 0`、`l1 ≥ 0`、`l2 ≥ 0`；算子内部不做运行时值域校验。
 - `accum + grad^2 == 0`时`rsqrt`输出Inf/NaN，行为与PyTorch / TensorFlow原生实现一致，需由上游调用方规避。
@@ -135,4 +137,4 @@
 
 | 调用方式 | 样例代码 | 说明 |
 | -------- | -------- | ---- |
-| 图模式 | [test_geir_inplace_apply_proximal_adagrad.cpp](examples/test_geir_inplace_apply_proximal_adagrad.cpp) | 通过GE IR图模式构建并运行InplaceApplyProximalAdagrad算子。示例按`var → accum → lr → l1 → l2 → grad`顺序串接6个`Data`/标量输入，输出端口声明`var`和`accum`两个inplace输出。可执行参数`fp16` / `bf16`切换数据类型。 |
+| 图模式 | [test_geir_inplace_apply_proximal_adagrad.cpp](examples/test_geir_inplace_apply_proximal_adagrad.cpp) | 通过[算子IR](op_graph/inplace_apply_proximal_adagrad_proto.h)构图方式构建并运行InplaceApplyProximalAdagrad算子。示例按`var → accum → lr → l1 → l2 → grad`顺序串接6个`Data`/标量输入，输出端口声明`var`和`accum`两个inplace输出。 |

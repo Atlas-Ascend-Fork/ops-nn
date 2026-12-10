@@ -34,7 +34,7 @@
  *   - D_T_VAR = half        : fp16 input -> Cast to fp32 (CAST_NONE) on CopyIn,
  *       compute in fp32, Cast back to fp16 (CAST_RINT) on CopyOut.
  *   - D_T_VAR = bfloat16_t  : bf16 input -> Cast to fp32 (CAST_NONE) on CopyIn,
- *       compute in fp32, Cast back to bf16 (CAST_ROUND) on CopyOut.
+ *       compute in fp32, Cast back to bf16 (CAST_RINT, round-to-nearest-even) on CopyOut.
  *       LoadScalar uses a 32B-aligned LocalTensor + Vector Cast to convert
  *       lr/l1/l2 from bf16 GM to fp32 register.
  *   - L1=0 fast path: runtime l1Scalar_ == 0 check inside ComputeFp32Core.
@@ -431,8 +431,8 @@ __aicore__ inline void InplaceApplyProximalAdagradKernel<T>::Compute(int64_t cur
         ComputeFp32Core(varF32, accumF32, gradF32, varF32, accumF32, n);
 
         if constexpr (std::is_same_v<T, bfloat16_t>) {
-            Cast(varOutLocal, varF32, RoundMode::CAST_ROUND, n);
-            Cast(accumOutLocal, accumF32, RoundMode::CAST_ROUND, n);
+            Cast(varOutLocal, varF32, RoundMode::CAST_RINT, n);
+            Cast(accumOutLocal, accumF32, RoundMode::CAST_RINT, n);
         } else {
             Cast(varOutLocal, varF32, RoundMode::CAST_RINT, n);
             Cast(accumOutLocal, accumF32, RoundMode::CAST_RINT, n);
