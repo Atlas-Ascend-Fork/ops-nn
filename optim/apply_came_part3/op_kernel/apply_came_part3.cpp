@@ -8,7 +8,6 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include "arch35/apply_came_part3_tiling_data.h"
-#include "arch35/apply_came_part3_tiling_key.h"
 #include "arch35/apply_came_part3_fp32.cpp"
 #include "arch35/apply_came_part3_fp16.cpp"
 #include "arch35/apply_came_part3_post.h"
@@ -57,7 +56,7 @@ __global__ __aicore__ void apply_came_part3(GM_ADDR u, GM_ADDR m_in, GM_ADDR eps
         op.Init(camePart3InOut, userWS, &tiling_data);
         op.Process();
         PipeBarrier<PIPE_ALL>();
-        ApplyCamePart3Post<float> op_post;
+        ApplyCamePart3Post<D_T> op_post;
         op_post.Init(camePart3InOut, userWS, &tiling_data);
         op_post.Process();
     }

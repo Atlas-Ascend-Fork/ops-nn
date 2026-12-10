@@ -175,10 +175,19 @@ ge::graphStatus ComputeTileShape(const gert::TilingContext* context, ApplyCamePa
     data.cNumCalc = std::min(data.cNumCalc, data.curM);
     data.cCoreNum = CeilDiv(data.curM, data.cNumCalc);
     const int64_t bytesPerElement = mDesc->GetDataType() == ge::DT_FLOAT ? 4 : 2;
-    if (data.useFirstMoment != 0 && data.curM * bytesPerElement % kGmCacheLineBytes != 0) {
-        data.cCoreNum = 1;
-        data.cNumCalc = data.curM;
-    }
+    // m_out (useFirstMoment) is written per column-core. Two column cores can
+    // only contend for the same GM write block when there is more than one row
+    // and the row stride (curM * element bytes) is not write-block aligned.
+    // A single-row matrix (N == 1) starts its only row at offset 0 while the
+    // 64-element aligned column split keeps every core boundary block-aligned,
+    // so no two cores share a write block and column parallelism stays safe.
+    // Keep column parallelism for m_out (useFirstMoment) even when the row
+    // stride is not write-block aligned, by staging updated m in fp32 workspace
+    // (per column-core contiguous) and writing m_out back row-parallel in the
+    // post stage. Direct column-slice writes remain for single-row (N == 1) or
+    // write-block-aligned row strides.
+    const bool mOutDirectSafe = data.curN == 1 || data.curM * bytesPerElement % kGmCacheLineBytes == 0;
+    data.mOutDecouple = (data.useFirstMoment != 0 && data.cCoreNum > 1 && !mOutDirectSafe) ? 1 : 0;
     // Maximum simultaneously alive tile buffers: one input queue, one output
     // queue and four FP32 calculation planes. Reduced-precision queue tensors
     // need no more bytes than the corresponding FP32-aligned tile, so all six
@@ -194,7 +203,14 @@ ge::graphStatus ComputeTileShape(const gert::TilingContext* context, ApplyCamePa
     while (data.baseN > 0) {
         const int64_t alignedN = CeilAlign(data.baseN, tileAlignment);
         const int64_t rowAccumulatorElements = kRowAccumulatorBufferCount * CeilAlign(data.baseN, kFp32PerDataBlock);
-        const int64_t tileBudgetElements = usableUbElements - rowAccumulatorElements;
+        // Narrow-column (curM in {2,3}, single column core) paths also allocate per-tile
+        // index (and fp32 pack) buffers of ~curM*baseN elements; reserve them here so
+        // 6*tile + rowAcc + idx/pack stays within UB (avoids scalar-UB OOB, errcode 271).
+        int64_t narrowExtraElements = 0;
+        if (data.cCoreNum == 1 && (data.curM == 2 || data.curM == 3)) {
+            narrowExtraElements = 2 * data.curM * data.baseN;
+        }
+        const int64_t tileBudgetElements = usableUbElements - rowAccumulatorElements - narrowExtraElements;
         if (tileBudgetElements > 0) {
             const int64_t maxTileElements = tileBudgetElements / kTileBufferCount;
             const int64_t maxAlignedM = FloorAlign(maxTileElements / alignedN, tileAlignment);
@@ -262,9 +278,27 @@ bool ComputeWorkspaceSize(const ApplyCamePart3TilingData& data, size_t systemWor
         return false;
     }
     size_t workspaceCCompensatedElements = 0;
+    // Per-core compensated partials for the distributed sum_u_rc reduction
+    // (high/low pair per launched core), appended after the C region.
+    size_t rcPartialElements = 0;
+    size_t rcPartialBytes = 0;
+    // fp32 staging for updated m, [cCoreNum][curN][cNumCalc], after RC.
+    size_t mOutWorkspaceBytes = 0;
+    if (data.mOutDecouple != 0) {
+        size_t mElems = 0;
+        if (!CheckedMultiply(static_cast<size_t>(data.cCoreNum), static_cast<size_t>(data.curN), mElems) ||
+            !CheckedMultiply(mElems, static_cast<size_t>(data.cNumCalc), mElems) ||
+            !CheckedMultiply(mElems, sizeof(float), mOutWorkspaceBytes)) {
+            return false;
+        }
+    }
     if (!CheckedMultiply(workspaceCElements, 2, workspaceCCompensatedElements) ||
+        !CheckedMultiply(static_cast<size_t>(data.usedCoreNum), static_cast<size_t>(kFp32PerDataBlock),
+                         rcPartialElements) ||
+        !CheckedMultiply(rcPartialElements, sizeof(float), rcPartialBytes) ||
         !CheckedMultiply(workspaceCCompensatedElements, sizeof(float), userBytes) ||
-        !CheckedAdd(userBytes, workspaceRBytes, userBytes) ||
+        !CheckedAdd(userBytes, workspaceRBytes, userBytes) || !CheckedAdd(userBytes, rcPartialBytes, userBytes) ||
+        !CheckedAdd(userBytes, mOutWorkspaceBytes, userBytes) ||
         !CheckedAdd(userBytes, static_cast<size_t>(kDetWorkspaceBytes), userBytes) ||
         !CheckedAdd(systemWorkspaceSize, userBytes, workspaceSize)) {
         return false;

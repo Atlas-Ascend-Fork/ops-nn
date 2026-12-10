@@ -27,6 +27,10 @@ struct ApplyCamePart3TilingData {
     int64_t cCoreNum = 0;
     int64_t isGlobalShape = 0;
     int64_t useFirstMoment = 0;
+    // Staging updated m in fp32 workspace (per column-core contiguous) and
+    // writing m_out back row-parallel in the post stage, so column parallelism
+    // stays enabled even when the row stride is not write-block aligned.
+    int64_t mOutDecouple = 0;
 };
 
 #endif // OPS_NN_APPLY_CAME_PART3_TILING_DATA_H
