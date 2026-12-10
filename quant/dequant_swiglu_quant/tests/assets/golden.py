@@ -291,23 +291,26 @@ def _torch_split_glu_linear(xf, swiglu_mode, activate_left):
     return xf[..., half:], xf[..., :half]
 
 
-def _torch_dequant(x_rows, bias_part, weight_scale_part, activation_scale_part):
+def _torch_dequant(
+    x_rows, bias_part, weight_scale_part, activation_scale_part, dtype=None
+):
     """int32 x: (+int bias in int32 domain) -> f32 -> *ws -> *as -> (+float bias)."""
     import torch
 
+    dtype = torch.float32 if dtype is None else dtype
     if x_rows.dtype == torch.int32 or x_rows.dtype == torch.int64:
         xw = x_rows
         if bias_part is not None and torch.is_floating_point(bias_part) is False:
             xw = xw + bias_part
-        xf = xw.to(torch.float32)
+        xf = xw.to(dtype)
         if weight_scale_part is not None:
             xf = xf * weight_scale_part
         if activation_scale_part is not None:
             xf = xf * activation_scale_part
         if bias_part is not None and torch.is_floating_point(bias_part):
-            xf = xf + bias_part.to(torch.float32)
+            xf = xf + bias_part.to(dtype)
         return xf
-    return x_rows.to(torch.float32)
+    return x_rows.to(dtype)
 
 
 def _group_param(param, group_idx, num_groups):
@@ -346,7 +349,7 @@ def _torch_quant_last_axis(
     # device contract (kernel Reduce-MAX over an abs buffer seeded with 0,
     # then Div by scalarMax; verified on Ascend950PR): an all-zero row yields
     # scale = 0 and y = 0/0 = NaN, which the saturating cast maps to 0.
-    scale = (row_max / scalar_max).to(torch.float32)
+    scale = (row_max / scalar_max).to(yv.dtype)
     return yv / scale, scale
 
 
@@ -366,12 +369,21 @@ def _torch_run(
     is_dynamic,
     scalar_max,
     activate_dim,
+    *,
+    dtype=None,
 ):
-    """Full dequant->swiglu->quant chain in torch fp32.
+    """Full dequant->swiglu->quant chain in torch, fp32 by default.
 
-    Returns (y_scaled torch fp32, scale torch fp32 or None for static).
+    dtype selects the compute precision: fp32 reproduces the device chain
+    bit-for-bit, float64 gives a reference free of the fp32 rounding that the
+    device and the fp32 golden share.
+
+    Returns (y_scaled, scale) as torch tensors of dtype (scale is None for
+    static quantization).
     """
     import torch
+
+    dtype = torch.float32 if dtype is None else dtype
 
     ndim = x_t.dim()
     if activate_dim < 0:
@@ -420,7 +432,7 @@ def _torch_run(
             b_part = (
                 bias_t[gi if bias_t.shape[0] > 1 else 0] if bias_t is not None else None
             )
-            xf = _torch_dequant(x_part, b_part, ws_part, as_part)
+            xf = _torch_dequant(x_part, b_part, ws_part, as_part, dtype)
             x_glu, x_linear = _torch_split_glu_linear(xf, swiglu_mode, activate_left)
             yv = _torch_swiglu_core(
                 x_glu, x_linear, swiglu_mode, clamp_limit, glu_alpha, glu_bias
@@ -445,7 +457,7 @@ def _torch_run(
         return y, scale
 
     # non-grouped / non-last-axis path
-    xf = _torch_dequant(x2, bias_t, weight_scale_t, activation_scale_t)
+    xf = _torch_dequant(x2, bias_t, weight_scale_t, activation_scale_t, dtype)
     if last_axis:
         x_glu, x_linear = _torch_split_glu_linear(xf, swiglu_mode, activate_left)
         # y/scale must carry the input's leading axes: the device emits
@@ -482,7 +494,7 @@ def _torch_run(
         row_max = torch.max(torch.abs(yv), dim=-1, keepdim=True).values
         # device contract: all-zero row -> scale = 0 (no guard), y = 0/0 = NaN
         # -> saturating cast maps NaN to 0 (verified on Ascend950PR)
-        scale = (row_max / scalar_max).to(torch.float32)
+        scale = (row_max / scalar_max).to(yv.dtype)
         y = yv / scale
         scale = scale[:, 0]
     if out_raw_shape is not None:
@@ -849,6 +861,12 @@ def npu_dequant_swiglu_quant_golden(
 # ---------------------------------------------------------------------------
 # Input normalization (group_index hygiene, shared by aclnn/e2e)
 # ---------------------------------------------------------------------------
+# groupIndex position in the parameter sequence after x (C header order):
+# weightScale, activationScale, bias, quantScale, quantOffset, groupIndex
+GROUP_INDEX_IN_EXTRA = 5
+GROUP_INDEX_KWARGS = ("group_index", "groupIndex", "groupIndexOptional")
+
+
 def _group_row_counts(values, rows):
     """Map generated values onto a valid per-group row partition.
 
@@ -875,21 +893,20 @@ def dequant_swiglu_quant_group_index_input(x, *extra, **kwargs):
 
     extra follows the C header order after x:
     (weightScale, activationScale, bias, quantScale, quantOffset, groupIndex,
-    yOut, scaleOut, ...). Only the int-typed tensor is normalized; torch
-    tensors are handled without np.asarray (bf16 tensors cannot convert).
+    yOut, scaleOut, ...), so groupIndex is taken by position: scanning for the
+    first int-typed tensor instead would pick up an int32 bias. torch tensors
+    are handled without np.asarray (bf16 tensors cannot convert).
     """
-    gi = None
-    for cand in extra[:6]:
-        if cand is None or not hasattr(cand, "shape"):
-            continue
-        is_int = False
-        if hasattr(cand, "dtype"):
-            dstr = str(cand.dtype)
-            is_int = dstr.startswith("torch.int") or dstr.startswith("int")
-        if is_int:
-            gi = cand
-            break
+    gi = extra[GROUP_INDEX_IN_EXTRA] if len(extra) > GROUP_INDEX_IN_EXTRA else None
     if gi is None:
+        for key in GROUP_INDEX_KWARGS:
+            if kwargs.get(key) is not None:
+                gi = kwargs[key]
+                break
+    if gi is None or not hasattr(gi, "shape") or not hasattr(gi, "dtype"):
+        return
+    dstr = str(gi.dtype)
+    if not (dstr.startswith("torch.int") or dstr.startswith("int")):
         return
     xshape = tuple(x.shape) if hasattr(x, "shape") else np.asarray(x).shape
     dim_s = int(np.prod(xshape[:-1])) if len(xshape) > 1 else 1
@@ -1012,9 +1029,25 @@ def _quant_1lsb_compare(actual, expected, output_name):
     }
 
 
-def _scale_compare(actual, expected, output_name):
-    a = _ensure_np(actual).astype(np.float32)
-    e = _ensure_np(expected).astype(np.float32)
+# scale is row_max(|y|)/scalarMax, so it inherits the accuracy of whatever
+# computes y. The device holds about one fp32 ULP per step of the chain
+# (dequant, sigmoid-div, reduce-max, div); measured against the float64 replay
+# on Ascend950PR its worst row over 16 sampled dynamic cases is 2.0e-7, so this
+# budget keeps a factor of five while staying far below the fp32 golden drift.
+SCALE_REL_TOL = 1e-6
+
+# The fp32 golden rounds at the same width as the device, so where the row max
+# lands on an element whose dequant and sigmoid-div rounding is amplified, the
+# golden itself drifts ~3e-5 from a float64 recomputation of the same chain
+# (case 428, 3226x548, int32 x with int32 bias: device within 2.2e-7 of float64,
+# fp32 golden off by 2.8e-5). That budget has to cover the reference instead of
+# the device, so it is only used when the float64 replay is unavailable.
+SCALE_REL_TOL_FP32_REF = 1e-4
+
+
+def _scale_compare(actual, expected, output_name, rel_tol=SCALE_REL_TOL_FP32_REF):
+    a = _ensure_np(actual).astype(np.float64)
+    e = _ensure_np(expected).astype(np.float64)
     if a.shape != e.shape:
         return {
             "pass": False,
@@ -1023,7 +1056,7 @@ def _scale_compare(actual, expected, output_name):
         }
     same_inf = (np.isinf(a) & np.isinf(e)) | (~np.isinf(a) & ~np.isinf(e))
     rel = np.abs(a - e) / np.maximum(np.abs(e), 1e-30)
-    bad = (rel > 1e-6) & same_inf
+    bad = (rel > rel_tol) & same_inf
     precision = 100.0 * (1.0 - bad.mean()) if bad.size else 100.0
     return {
         "pass": not bad.any(),
@@ -1077,12 +1110,14 @@ def _dst_type_of(golden_array):
     return None
 
 
-def _recompute_pre_cast(compare_context, dst_type):
-    """Pre-cast fp32 y rebuilt from the compare context (None when unavailable).
+def _replay_chain(compare_context, dst_type, dtype=None):
+    """Replay the torch core on the compare context (None when unavailable).
 
     The first seven tensor slots are the op inputs in definition order on every
     path (kernel CSV, ACLNN V1/V2 C order, op-plugin signature), so the shared
     torch core can be replayed here.
+
+    Returns (y_scaled, scale) torch tensors of dtype.
     """
     if compare_context is None or dst_type is None:
         return None
@@ -1105,7 +1140,7 @@ def _recompute_pre_cast(compare_context, dst_type):
         _attr(attrs, "glu_bias", 1.0),
     )
     params_t = _torch_params_from(*slots)
-    y_scaled, _ = _torch_run(
+    return _torch_run(
         *params_t,
         norm[4],
         bool(_attr(attrs, "activate_left", False)),
@@ -1115,8 +1150,31 @@ def _recompute_pre_cast(compare_context, dst_type):
         norm[0],
         SCALAR_MAX_NUM.get(dst_type, 127.0),
         norm[3],
+        dtype=dtype,
     )
-    return y_scaled.cpu().numpy().astype(np.float32)
+
+
+def _recompute_pre_cast(compare_context, dst_type):
+    """Pre-cast fp32 y rebuilt from the compare context (None when unavailable)."""
+    replay = _replay_chain(compare_context, dst_type)
+    if replay is None:
+        return None
+    return replay[0].cpu().numpy().astype(np.float32)
+
+
+def _recompute_scale_ref(compare_context, dst_type):
+    """float64 scale reference rebuilt from the compare context.
+
+    The fp32 golden shares its rounding with the device, so it cannot resolve
+    deviations near the device's own accuracy; this replay of the same chain in
+    float64 can. Returns None when the context does not allow a replay.
+    """
+    import torch
+
+    replay = _replay_chain(compare_context, dst_type, dtype=torch.float64)
+    if replay is None or replay[1] is None:
+        return None
+    return replay[1].cpu().numpy().astype(np.float64)
 
 
 def _quant_boundary_compare(actual, expected, pre, dst_type, round_mode, output_name):
@@ -1174,7 +1232,9 @@ def dequant_swiglu_quant_compare(
       - y fp8 e4m3/e5m2: requant, |err| <= 1 LSB
       - y fp4 packed  : nibble-exact (binary)
       - y hifloat8    : bit-view binary
-      - scale (dynamic): fp32 compared (relative 1e-6)
+      - scale (dynamic): relative 1e-6 against a float64 replay of the chain
+                         (relative 1e-4 against the fp32 golden when the
+                         replay is unavailable)
       - scale (static) : NOT compared (contract: static does not compute scaleOut)
     Grouped cases compare only rows covered by group_index (rest is garbage
     memory per doc).
@@ -1229,7 +1289,18 @@ def dequant_swiglu_quant_compare(
         results.append(_bin_compare(y_npu, y_gold, "y"))
 
     if is_dynamic:
-        results.append(_scale_compare(scale_npu, scale_gold, "scale"))
+        scale_ref = None
+        if dst_type is not None:
+            try:
+                scale_ref = _recompute_scale_ref(compare_context, dst_type)
+            except Exception:  # replay is best-effort: fall back to the golden
+                scale_ref = None
+        if scale_ref is not None and scale_ref.shape == _ensure_np(scale_gold).shape:
+            results.append(
+                _scale_compare(scale_npu, scale_ref, "scale(f64 ref)", SCALE_REL_TOL)
+            )
+        else:
+            results.append(_scale_compare(scale_npu, scale_gold, "scale"))
     else:
         results.append(
             {

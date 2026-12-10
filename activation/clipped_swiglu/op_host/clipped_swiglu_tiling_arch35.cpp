@@ -130,15 +130,21 @@ ge::graphStatus ClippedSwigluArch35Tiling::GetPlatformInfo()
     OP_CHECK_NULL_EXEC_FAILURE(context_, platformInfo, "platform info is null");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     coreNumAll_ = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((coreNumAll_ <= 0), ReportTilingExecutionFailure(context_->GetNodeName(), "core num must > 0"),
+    OP_CHECK_IF((coreNumAll_ <= 0),
+                ReportTilingExecutionFailure(context_->GetNodeName(), "AIV core count is 0, expected a positive count"),
                 return ge::GRAPH_FAILED);
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     ubSize_ = ubSize;
-    OP_CHECK_IF((ubSize_ == 0), ReportTilingExecutionFailure(context_->GetNodeName(), "ubSize must > 0"),
+    OP_CHECK_IF((ubSize_ == 0),
+                ReportTilingExecutionFailure(context_->GetNodeName(), "UB size is 0 bytes, expected a positive size"),
                 return ge::GRAPH_FAILED);
     blockSize_ = Ops::Base::GetUbBlockSize(context_);
-    OP_CHECK_IF((blockSize_ <= 0), ReportTilingExecutionFailure(context_->GetNodeName(), "block size is invalid."),
+    // GetUbBlockSize 当前是恒返回 32U 的占位实现（其注释为 "will using AscendC api later"），
+    // 改为读平台信息后该值可能为 0，这里保留拦截，避免 CountUbFactor 的除法被零除。
+    OP_CHECK_IF((blockSize_ <= 0),
+                ReportTilingExecutionFailure(context_->GetNodeName(), "UB block size must be positive, got " +
+                                                                          std::to_string(blockSize_) + " bytes"),
                 return ge::GRAPH_FAILED);
     workspaceSize_ = 0;
     return ge::GRAPH_SUCCESS;
@@ -163,7 +169,7 @@ ge::graphStatus ClippedSwigluArch35Tiling::DoTiling()
     context_->SetBlockDim(realCoreNum_);
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     if (workspaces == nullptr) {
-        return ReportTilingExecutionFailure(context_->GetNodeName(), "workspace sizes is null");
+        return ReportTilingExecutionFailure(context_->GetNodeName(), "GetWorkspaceSizes(1) returned a null pointer");
     }
     workspaces[0] = workspaceSize_;
     return ge::GRAPH_SUCCESS;
@@ -177,7 +183,7 @@ ge::graphStatus ClippedSwigluArch35Tiling::CheckInputX(const gert::Shape& inputS
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(xSize <= 0,
                 OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(context_->GetNodeName(), "x", std::to_string(xSize),
-                                                           "x shape size must > 0"),
+                                                           "The number of elements in x must be greater than 0"),
                 return ge::GRAPH_FAILED);
     xCutDimNum_ = inputShapeX.GetDim(cutDim_);
     dimBatchSize_ = 1;
@@ -308,7 +314,7 @@ ge::graphStatus ClippedSwigluArch35Tiling::CheckAfterDim(const gert::Shape& xSha
             int64_t xShapeValue = xShape.GetDim(i);
             int64_t yShapeValue = inputShapeY.GetDim(i);
             std::string shapeMsgValue = "xShape[" + std::to_string(i) + "] should be equal yShape[" +
-                                        std::to_string(i) + "].";
+                                        std::to_string(i) + "]";
             OP_CHECK_IF(
                 xShapeValue != yShapeValue,
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "x and y", shapeMsg, shapeMsgValue),
@@ -360,7 +366,7 @@ ge::graphStatus ClippedSwigluArch35Tiling::CheckY()
         int64_t xShapeValue = xShape.GetDim(i);
         int64_t yShapeValue = inputShapeY.GetDim(i);
         std::string shapeMsgValue = "xShape[" + std::to_string(i) + "] should be equal yShape[" + std::to_string(i) +
-                                    "].";
+                                    "]";
         OP_CHECK_IF(xShapeValue != yShapeValue,
                     OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "x and y", shapeMsg, shapeMsgValue),
                     return ge::GRAPH_FAILED);
@@ -387,7 +393,8 @@ ge::graphStatus ClippedSwigluArch35Tiling::CountUbFactor()
     int64_t groupUb = groupNumAlign * CONST_8;
     OP_CHECK_IF((groupUb > (ubFactor * CONST_2) || ubFactor <= 0),
                 ReportTilingExecutionFailure(context_->GetNodeName(),
-                                             "ubFactor must > 0 and groupUb <= (ubFactor*CONST_2), but ubFactor is " +
+                                             "ubFactor must be greater than 0 and groupUb must be less than or "
+                                             "equal to (ubFactor * 2), but ubFactor is " +
                                                  std::to_string(ubFactor) + ", groupUb is " + std::to_string(groupUb)),
                 return ge::GRAPH_FAILED);
     if ((dimH_ < hUbFactor_) && (isInterleaved_ == 0)) {

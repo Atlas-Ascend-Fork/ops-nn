@@ -24,6 +24,7 @@
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
 #include "register/op_impl_registry.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 
 class DequantSwigluQuant : public testing::Test {
 protected:
@@ -89,3 +90,57 @@ TEST_F(DequantSwigluQuant, DequantSwigluQuant_inferdtype)
     EXPECT_EQ(context->GetOutputDataType(0), ge::DT_INT8);
     EXPECT_EQ(context->GetOutputDataType(1), ge::DT_FLOAT);
 }
+
+// InferShape框架对象缺失的首报：输出y/scale的shape缺失必须上报EZ1014且reason面向用户。
+static std::vector<ErrorManager::ErrorItem> RunDsqMissingOutputShape(size_t nullOutputIndex)
+{
+    auto impl = gert::OpImplRegistry::GetInstance().GetOpImpl("DequantSwigluQuant");
+    EXPECT_NE(impl, nullptr);
+    auto inferShapeFunc = impl->infer_shape;
+    EXPECT_NE(inferShapeFunc, nullptr);
+
+    gert::StorageShape xShape = {{32, 128}, {32, 128}};
+    gert::StorageShape out0Shape;
+    gert::StorageShape out1Shape;
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(7, 2)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes({&xShape, &xShape, &xShape, &xShape, &xShape, &xShape, &xShape})
+                      .OutputShapes({&out0Shape, &out1Shape})
+                      .NodeAttrs({})
+                      .Build();
+    auto* slot = holder.GetContext<gert::KernelContext>()->GetOutput(nullOutputIndex);
+    EXPECT_NE(slot, nullptr);
+    slot->Set(nullptr, nullptr);
+    EXPECT_EQ(holder.GetContext<gert::InferShapeContext>()->GetOutputShape(nullOutputIndex), nullptr);
+
+    auto& manager = ErrorManager::GetInstance();
+    EXPECT_EQ(manager.Init(), 0);
+    manager.GetRawErrorMessages();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+    return manager.GetRawErrorMessages();
+}
+
+TEST_F(DequantSwigluQuant, InferShapeReportsMissingYOutputShape)
+{
+    const auto errors = RunDsqMissingOutputShape(0);
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1014");
+    EXPECT_EQ(errors[0].args_map.at("reason"),
+              "Shape inference failed because the shape of output [y] is not available in the current graph context.");
+}
+
+TEST_F(DequantSwigluQuant, InferShapeReportsMissingScaleOutputShape)
+{
+    const auto errors = RunDsqMissingOutputShape(1);
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1014");
+    EXPECT_EQ(errors[0].args_map.at("reason"),
+              "Shape inference failed because the shape of output [scale] is not available in the current graph "
+              "context.");
+}
+
+// 说明：InferDtype4DequantSwigluQuant 的 attrsPtr==nullptr 分支为框架对象防御检查。
+// InferDataTypeContext::GetAttrs 仅在 ComputeNodeInfo 缺失时返回空
+// （extended_kernel_context.h:133-139），而 attrs 是 ComputeNodeInfo 的内联存储，
+// InferDataTypeContextFaker 无法单独构造 attrs 为空，故该分支不做 UT 触发，以编译验证为准。

@@ -432,8 +432,8 @@ ge::graphStatus TilingPrepareForClippedSwiglu(gert::TilingParseContext* context)
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = ubSize;
     if ((compileInfo->ubSize <= 0)) {
-        ReportTilingError(context,
-                          "Get ub size failed, ub size: " + std::to_string(static_cast<uint32_t>(compileInfo->ubSize)));
+        ReportTilingError(context, "Get ub size failed, ub size: " +
+                                       std::to_string(static_cast<uint32_t>(compileInfo->ubSize)) + " bytes");
         return ge::GRAPH_FAILED;
     };
 

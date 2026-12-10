@@ -108,10 +108,12 @@ static ge::graphStatus InferShapeForClippedSwiglu(gert::InferShapeContext* conte
     if (xShape->GetDim(splitDim) == -1) {
         return ge::GRAPH_SUCCESS;
     }
-    if (xShape->GetDim(splitDim) < 0 || xShape->GetDim(splitDim) % SPLIT_NUM != 0) {
+    const int64_t splitDimSize = xShape->GetDim(splitDim);
+    if (splitDimSize < 0 || splitDimSize % SPLIT_NUM != 0) {
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
             "ClippedSwiglu", "x", Ops::Base::ToString(*xShape),
-            ("The shape [" + std::string(Ops::Base::ToString(*xShape).c_str()) + "] is not divisible by 2."));
+            ("The size of x on split axis [" + std::to_string(splitDim) + "] is " + std::to_string(splitDimSize) +
+             ", but it must be a non-negative even number."));
         return ge::GRAPH_FAILED;
     }
 

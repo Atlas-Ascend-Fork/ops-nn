@@ -46,10 +46,13 @@ at::Tensor clipped_swiglu(const at::Tensor& x, const c10::optional<at::Tensor>& 
     CheckOptionalNpuTensor(group_index, "group_index");
     TORCH_CHECK(clamp_mode == 0 || clamp_mode == 1, "clamp_mode should be 0 or 1, but got ", clamp_mode);
 
+    const int64_t origin_dim = dim;
+    const int64_t x_rank = static_cast<int64_t>(x.sizes().size());
     if (dim < 0) {
-        dim += static_cast<int64_t>(x.sizes().size());
+        dim += x_rank;
     }
-    TORCH_CHECK(dim >= 0 && dim < static_cast<int64_t>(x.sizes().size()), "dim out of range, got ", dim);
+    TORCH_CHECK(dim >= 0 && dim < x_rank, "dim out of range, expected it to be in [", -x_rank, ", ", x_rank - 1,
+                "], but got ", origin_dim);
     TORCH_CHECK(x.size(dim) % NUM_TWO == 0, "x size at dim ", dim, " must be even, but got ", x.size(dim));
     auto y_shape = op_infer::array_to_small_vector(x.sizes());
     y_shape[dim] /= NUM_TWO;

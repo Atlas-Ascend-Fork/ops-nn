@@ -95,6 +95,39 @@ TEST_F(ClippedSwigluTest, InferShapeReportsOriginalOutOfRangeDim)
     EXPECT_NE(reason.find("got [-3]"), std::string::npos);
 }
 
+TEST_F(ClippedSwigluTest, InferShapeNamesSplitAxisSizeInsteadOfWholeShape)
+{
+    // dim=0 keeps the last axis even, so only the split axis violates the even-size constraint.
+    ge::op::ClippedSwiglu op;
+    op.UpdateInputDesc("x", create_desc({3, 8}, ge::DT_FLOAT16));
+    op.SetAttr("dim", static_cast<int64_t>(0));
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    manager.GetRawErrorMessages();
+    ASSERT_EQ(InferShapeTest(op, {{"dim"}, {}, {}}), ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0009");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "x");
+    const auto& reason = errors[0].args_map.at("reason");
+    EXPECT_NE(reason.find("split axis [0] is 3"), std::string::npos) << reason;
+    EXPECT_NE(reason.find("non-negative even number"), std::string::npos) << reason;
+}
+
+TEST_F(ClippedSwigluTest, InferShapeKeepsDynamicSplitAxisUnchecked)
+{
+    // 动态split轴(-1)仍须成功返回且不产生错误上报，避免文案整改误伤动态shape分支。
+    ge::op::ClippedSwiglu op;
+    op.UpdateInputDesc("x", create_desc({4, -1}, ge::DT_FLOAT16));
+    op.SetAttr("dim", static_cast<int64_t>(-1));
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    manager.GetRawErrorMessages();
+    ASSERT_EQ(InferShapeTest(op, {{"dim"}, {}, {}}), ge::GRAPH_SUCCESS);
+    EXPECT_TRUE(manager.GetRawErrorMessages().empty());
+    std::vector<int64_t> expected = {4, -1};
+    EXPECT_EQ(op.GetOutputDesc(0).GetShape().GetDims(), expected);
+}
 TEST_F(ClippedSwigluTest, ClippedSwiglu_infer_dtype_test)
 {
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ClippedSwiglu"), nullptr);
