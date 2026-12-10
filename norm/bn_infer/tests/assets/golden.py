@@ -27,7 +27,8 @@ __spec__ = {
 __input__ = {"kernel": {"bn_infer": "bn_infer_input"}}
 
 _TOL = {
-    "float32": {"standard": "cross_check", "level": "L1"},
+    # Cancellation leaves ~eps*|term| residue above the 2^-30 default; cf. apply_adagrad.
+    "float32": {"standard": "cross_check", "level": "L1", "small_value_atol": 1e-8},
     "float16": {"standard": "cross_check", "level": "L1"},
     "bfloat16": {"standard": "cross_check", "level": "L1"},
 }
