@@ -389,7 +389,9 @@ bool BatchMatmulV3BaseTiling::CheckNd2NzOnTheFlyLimit()
 {
     uint64_t innerSizeA = args_.isATrans ? args_.mValue : args_.kValue;
     uint64_t innerSizeB = args_.isBTrans ? args_.kValue : args_.nValue;
-    return innerSizeA > ND2NZ_ON_THE_FLY_LIMIT || innerSizeB > ND2NZ_ON_THE_FLY_LIMIT;
+    // An operand already in NZ does not require on-the-fly ND-to-NZ conversion.
+    return (args_.aFormat == ge::FORMAT_ND && innerSizeA > ND2NZ_ON_THE_FLY_LIMIT) ||
+           (args_.bFormat == ge::FORMAT_ND && innerSizeB > ND2NZ_ON_THE_FLY_LIMIT);
 }
 
 void BatchMatmulV3BaseTiling::DoMultiBatchAndL1FullLoadTiling()

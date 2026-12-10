@@ -298,6 +298,13 @@ __aicore__ inline constexpr uint32_t GetC0Size()
     }
 }
 
+template <typename T>
+__aicore__ inline uint64_t GetNzWeightBatchStride(uint64_t k, uint64_t n, bool transpose)
+{
+    constexpr uint32_t c0 = GetC0Size<T>();
+    return transpose ? Align(k, c0) * Align(n, BMM_BLOCK_NUM) : Align(k, BMM_BLOCK_NUM) * Align(n, c0);
+}
+
 template <typename T, bool isLut = false>
 __aicore__ inline constexpr uint64_t GetSizeWithDataType(uint64_t shapeSize)
 {

@@ -25,6 +25,7 @@
 #include "tiling_context_faker.h"
 #include "../../../../mat_mul_v3/op_host/op_tiling/matmul_v3_compile_info.h"
 #include "../../../../common/op_host/op_tiling/debug_tiling.h"
+#include "../../../op_host/op_tiling/batch_mat_mul_v3_base_tiling.h"
 #include "../../../op_host/op_tiling/arch35/batch_matmul_v3_tiling_key.h"
 #include "../../../op_host/op_tiling/arch35/batch_matmul_v3_iterbatch_tiling.h"
 #include "../../../op_host/op_tiling/arch35/batch_matmul_v3_k_equal_zero_tiling.h"
@@ -158,6 +159,34 @@ protected:
 
     static void TearDownTestCase() { std::cout << "BatchMatMulV3TilingRuntime TearDown" << std::endl; }
 };
+
+class BatchMatMulV3Nd2NzTiling : public optiling::batch_mat_mul_v3::BatchMatmulV3BaseTiling {
+public:
+    using BatchMatmulV3BaseTiling::BatchMatmulV3BaseTiling;
+
+    bool RequiresSeparateNd2Nz(ge::Format formatA, ge::Format formatB, uint64_t k, uint64_t n)
+    {
+        args_.aFormat = formatA;
+        args_.bFormat = formatB;
+        args_.isATrans = false;
+        args_.isBTrans = false;
+        args_.kValue = k;
+        args_.nValue = n;
+        return CheckNd2NzOnTheFlyLimit();
+    }
+};
+
+TEST(BatchMatMulV3Nd2NzLimit, OnlyCountsNdOperands)
+{
+    gert::TilingContext context{};
+    BatchMatMulV3Nd2NzTiling tiling(&context);
+
+    EXPECT_FALSE(tiling.RequiresSeparateNd2Nz(ge::FORMAT_ND, ge::FORMAT_ND, 16, 65535));
+    EXPECT_TRUE(tiling.RequiresSeparateNd2Nz(ge::FORMAT_ND, ge::FORMAT_ND, 16, 65536));
+    EXPECT_FALSE(tiling.RequiresSeparateNd2Nz(ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ, 16, 65536));
+    EXPECT_TRUE(tiling.RequiresSeparateNd2Nz(ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ, 65536, 16));
+    EXPECT_FALSE(tiling.RequiresSeparateNd2Nz(ge::FORMAT_FRACTAL_NZ, ge::FORMAT_ND, 65536, 16));
+}
 
 static string to_string(const std::stringstream& tiling_data)
 {

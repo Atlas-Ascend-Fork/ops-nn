@@ -472,8 +472,9 @@ std::shared_ptr<MatmulGraphImpl> CreateAddbmmGraphImpl(const aclTensor* self, co
     }
 
     // 以下全部是 alpha != 0 && beta != 0
-    // beta == 1 && alpha == 1 && self.shape[0] == mat2.shape[1] && 不属于切k，直接走matmul的bias模式
-    if (NeedToConvertBias(self, batch1, batch2, beta, alpha)) {
+    // The fused graph adds bias before reducing batch, so it can only add self once for a single result batch.
+    const bool singleBatch = batch1->GetViewShape().GetDim(0) == 1 && batch2->GetViewShape().GetDim(0) == 1;
+    if (singleBatch && NeedToConvertBias(self, batch1, batch2, beta, alpha)) {
         OP_LOGI("addbmm run in NeedToConvertBias branch");
         matmulGraph = std::make_shared<AddbmmMmOpWithBiasGraph>(batch1, batch2, self, out, alpha, beta, cubeMathType,
                                                                 executor);

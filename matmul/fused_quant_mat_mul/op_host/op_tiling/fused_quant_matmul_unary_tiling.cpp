@@ -330,6 +330,27 @@ bool FusedQuantMatMulUnaryTiling::AnalyzeDtype()
     return true;
 }
 
+ge::graphStatus FusedQuantMatMulUnaryTiling::DoLibApiTiling()
+{
+    const auto status = QuantBatchMatmulV3BasicTiling::DoLibApiTiling();
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
+    }
+    tilingData_.params.batchA1 = inputParams_.batchA1;
+    tilingData_.params.batchA2 = inputParams_.batchA2;
+    tilingData_.params.batchA3 = inputParams_.batchA3;
+    tilingData_.params.batchA4 = inputParams_.batchA4;
+    tilingData_.params.batchB1 = inputParams_.batchB1;
+    tilingData_.params.batchB2 = inputParams_.batchB2;
+    tilingData_.params.batchB3 = inputParams_.batchB3;
+    tilingData_.params.batchB4 = inputParams_.batchB4;
+    tilingData_.params.batchC1 = inputParams_.batchC1;
+    tilingData_.params.batchC2 = inputParams_.batchC2;
+    tilingData_.params.batchC3 = inputParams_.batchC3;
+    tilingData_.params.batchC4 = inputParams_.batchC4;
+    return status;
+}
+
 uint64_t FusedQuantMatMulUnaryTiling::GetTilingKey() const
 {
     uint64_t trans = (static_cast<uint64_t>(inputParams_.transA) << 1) | static_cast<uint64_t>(inputParams_.transB);
