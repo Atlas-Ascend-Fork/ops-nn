@@ -115,7 +115,7 @@ __aicore__ inline void KernelHuberLossGrad<T>::Init(GM_ADDR predictions, GM_ADDR
     pipe.InitBuffer(signBuf, this->tileDataNum * sizeof(T));
     pipe.InitBuffer(gradLargeBuf, this->tileDataNum * sizeof(T));
     pipe.InitBuffer(maskBuf, this->tileDataNum * sizeof(uint8_t));
-    // signTmpBuf大小由host侧GetSignMaxMinTmpSize计算并通过tiling下发，不再硬编码sizeof(T)
+    // signTmpBuf大小由host侧GetSignMaxMinTmpSize计算并通过tiling下发
     pipe.InitBuffer(signTmpBuf, tilingData->signTmpSize);
 }
 
@@ -288,7 +288,7 @@ __aicore__ inline void NsHuberLossGrad::KernelHuberLossGrad<bfloat16_t>::Init(GM
     pipe.InitBuffer(gradLargeBuf, this->tileDataNum * sizeof(float));
     pipe.InitBuffer(gradOutputFloatBuf, this->tileDataNum * sizeof(float));
     pipe.InitBuffer(maskBuf, this->tileDataNum * sizeof(uint8_t));
-    // signTmpBuf大小由host侧GetSignMaxMinTmpSize计算并通过tiling下发，不再硬编码sizeof(uint8_t)
+    // signTmpBuf大小由host侧GetSignMaxMinTmpSize计算并通过tiling下发
     pipe.InitBuffer(signTmpBuf, tilingData->signTmpSize);
 }
 

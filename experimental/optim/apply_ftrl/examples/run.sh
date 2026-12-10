@@ -45,7 +45,7 @@ done
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 echo "=== [1/3] 设置 CANN 环境 ==="
-# 需先 source <CANN 安装路径>/set_env.sh，使 ASCEND_HOME_PATH 指向本机 CANN 安装（不硬编码容器路径）。
+# 需先 source <CANN 安装路径>/set_env.sh，使 ASCEND_HOME_PATH 指向本机 CANN 安装。
 [ -n "${ASCEND_HOME_PATH:-}" ] || die "ASCEND_HOME_PATH 未设置，请先 source <CANN 安装路径>/set_env.sh"
 source "${ASCEND_HOME_PATH}/set_env.sh" || die "set_env.sh 执行失败"
 

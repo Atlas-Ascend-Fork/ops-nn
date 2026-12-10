@@ -73,7 +73,7 @@ ret = aclnnLogSoftmaxBackward(workspace, workspaceSize, executor, stream);
 - 如果 axis 中指定的**最小** reduce 轴是 0，说明 reduce 轴之前没有维度，那么 `mergedDim0 = 1`；
 - 如果 axis 中指定的**最大** reduce 轴是最后一个轴（即 `dimNum-1`），说明 reduce 轴之后没有维度，那么 `mergedDim2 = 1`。
 
-通过平台信息动态获取 UbSize、CoreNum 与 UB block 大小（不再硬编码 BLOCK_SIZE），以保证不同芯片平台的兼容性。
+通过平台信息动态获取 UbSize、CoreNum 与 UB block 大小，以保证不同芯片平台的兼容性。
 
 **分核策略：**
 

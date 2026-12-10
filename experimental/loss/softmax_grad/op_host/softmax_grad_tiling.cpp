@@ -53,10 +53,10 @@ constexpr uint32_t BUFFER_NUM = 2;
 #define UB_NUM_FLOAT 6U
 #define UB_NUM_OTHER 9U
 
-struct SoftmaxGradCompileInfo {
-};
+struct SoftmaxGradCompileInfo {};
 
-static int64_t GetTypeSize(ge::DataType dtype) {
+static int64_t GetTypeSize(ge::DataType dtype)
+{
     if (dtype == ge::DT_FLOAT16 || dtype == ge::DT_BF16) {
         return 2;
     }
@@ -126,32 +126,24 @@ static ge::graphStatus SoftmaxGradTilingFunc(gert::TilingContext* context)
 {
     uint64_t ubSize;
     int64_t coreNum;
-    OP_CHECK_IF(
-        GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
-        OP_LOGE(context, "GetPlatformInfo error"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
 
     uint64_t N;
     uint64_t C;
     ge::DataType dataType;
 
-    OP_CHECK_IF(
-        GetShapeAttrsInfo(context, N, C, dataType) != ge::GRAPH_SUCCESS,
-        OP_LOGE(context, "GetShapeAttrsInfo error"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(GetShapeAttrsInfo(context, N, C, dataType) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "GetShapeAttrsInfo error"), return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(
-        GetWorkspaceSize(context) != ge::GRAPH_SUCCESS,
-        OP_LOGE(context, "GetWorkspaceSize error"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
+                return ge::GRAPH_FAILED);
 
     SoftmaxGradTilingData* tiling = context->GetTilingData<SoftmaxGradTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
 
-    OP_CHECK_IF(
-        memset_s(tiling, sizeof(SoftmaxGradTilingData), 0, sizeof(SoftmaxGradTilingData)) != EOK,
-        OP_LOGE(context, "set tiling data error"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(memset_s(tiling, sizeof(SoftmaxGradTilingData), 0, sizeof(SoftmaxGradTilingData)) != EOK,
+                OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
 
     if (N == 0 || C == 0) {
         OP_LOGE(context, "N or C is 0");
@@ -161,7 +153,7 @@ static ge::graphStatus SoftmaxGradTilingFunc(gert::TilingContext* context)
     // 数据类型大小
     int64_t typeSize = GetTypeSize(dataType);
 
-    // 使用 GetUbBlockSize 获取对齐单位，避免硬编码
+    // 使用 GetUbBlockSize 获取对齐单位
     int64_t ubBlockSize = Ops::Base::GetUbBlockSize(context);
     if (ubBlockSize == 0) {
         return ge::GRAPH_FAILED;
@@ -174,8 +166,8 @@ static ge::graphStatus SoftmaxGradTilingFunc(gert::TilingContext* context)
     // 验证 CPadded 行数据能放入 UB
     uint64_t ubDataNumber = (dataType == ge::DT_FLOAT) ? UB_NUM_FLOAT : UB_NUM_OTHER;
     uint64_t tileBlockNum = (ubSize / static_cast<uint64_t>(ubBlockSize)) / ubDataNumber;
-    int64_t ubPartDataNum = static_cast<int64_t>(
-        (tileBlockNum * static_cast<uint64_t>(ubBlockSize)) / static_cast<uint64_t>(typeSize));
+    int64_t ubPartDataNum = static_cast<int64_t>((tileBlockNum * static_cast<uint64_t>(ubBlockSize)) /
+                                                 static_cast<uint64_t>(typeSize));
     if (ubPartDataNum <= 0) {
         OP_LOGE(context, "ubPartDataNum <= 0");
         return ge::GRAPH_FAILED;
@@ -212,5 +204,7 @@ static ge::graphStatus TilingParseForSoftmaxGrad([[maybe_unused]] gert::TilingPa
     return ge::GRAPH_SUCCESS;
 }
 
-IMPL_OP_OPTILING(SoftmaxGrad).Tiling(SoftmaxGradTilingFunc).TilingParse<SoftmaxGradCompileInfo>(TilingParseForSoftmaxGrad);
+IMPL_OP_OPTILING(SoftmaxGrad)
+    .Tiling(SoftmaxGradTilingFunc)
+    .TilingParse<SoftmaxGradCompileInfo>(TilingParseForSoftmaxGrad);
 } // namespace optiling
