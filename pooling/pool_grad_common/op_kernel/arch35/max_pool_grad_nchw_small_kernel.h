@@ -19,8 +19,8 @@
 #include "pool_utils/arch35/compute/max_pool_negative_value.h"
 #include "pool_utils/arch35/index/max_pool_with_argmax_index.h"
 #include "pool_utils/arch35/data_move/pool_calc_buffer_data_move.h"
-#include "../pool_3d_common/arch35/pool_big_kernel_utils.h"
-#include "../pool_3d_common/arch35/pool_3d_common.h"
+#include "../../pool_3d_common/arch35/pool_big_kernel_utils.h"
+#include "../../pool_3d_common/arch35/pool_3d_common.h"
 #include "simt_api/asc_simt.h"
 
 namespace MaxPoolGradNCHWSmallKernelNameSpace {

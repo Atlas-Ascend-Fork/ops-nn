@@ -38,8 +38,8 @@ ge::graphStatus MaxPoolV3GradSimtTiling::DoOpTiling()
     constexpr int64_t SIMT_THREAD_DIM = 256; // 必须与 kernel 侧 MaxPoolGrad::THREAD_DIM 一致
     const int64_t gridStride = static_cast<int64_t>(needCoreNum) * SIMT_THREAD_DIM;
     const int64_t maxUint32LoopCount = MAX_UINT32 + 1 - gridStride;
-    needInt64Indices_ = inputHW_ > MAX_INT32 || totalInputElements_ > maxUint32LoopCount ||
-                        totalOutputElements_ > maxUint32LoopCount;
+    needInt64Indices_ = inputHW_ > MAX_INT32 || inputData.hGrad > MAX_INT32 || inputData.wGrad > MAX_INT32 ||
+                        totalInputElements_ > maxUint32LoopCount || totalOutputElements_ > maxUint32LoopCount;
 
     auto tilingData = context_->GetTilingData<MaxPoolGradWithArgmaxSimtTilingCommonData>();
     OP_CHECK_NULL_WITH_CONTEXT(context_, tilingData);

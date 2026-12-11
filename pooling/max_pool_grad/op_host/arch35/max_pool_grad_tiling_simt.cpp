@@ -61,7 +61,10 @@ uint64_t MaxPoolGradTiling::GetTilingKey() const
     uint32_t kernelMode = TPL_SIMT_KERNEL;
     uint32_t format = (inputData.inputFormat == ge::Format::FORMAT_NHWC) ? TPL_NHWC_FORMAT : TPL_NCHW_FORMAT;
     int64_t planeSize = inputData.hX * inputData.wX;
-    uint32_t indicesDtype = (planeSize > static_cast<int64_t>(MAX_INT32)) ? TPL_INT64 : TPL_INT32;
+    uint32_t indicesDtype = (planeSize > static_cast<int64_t>(MAX_INT32) || inputData.hGrad > MAX_INT32 ||
+                             inputData.wGrad > MAX_INT32) ?
+                                TPL_INT64 :
+                                TPL_INT32;
     uint32_t isCheckRange = TPL_NO_CHECK_RANGE;
     return GET_TPL_TILING_KEY(kernelMode, format, indicesDtype, isCheckRange);
 }
