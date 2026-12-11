@@ -439,20 +439,16 @@ __aicore__ inline void InplaceApplyPowerSign<T>::ComputeFp32(AscendC::LocalTenso
     PowerSignFlushFp32(mFp32, count);
     PowerSignFlushFp32(gradFp32, count);
 
-    // Step 3: m_new = beta * m + (1 - beta) * grad
-    PowerSignMuls(tmpBuf, mFp32, beta_, count);
-    float oneMinusBeta = 1.0f - beta_;
+    // TF GPU rounds the gradient term first and fuses beta * m into that addend.
+    const float oneMinusBeta = 1.0f - beta_;
+    PowerSignMuls(mOutLocal, gradFp32, oneMinusBeta, count);
+    AscendC::Duplicate(signGBuf, beta_, count);
     AscendC::PipeBarrier<PIPE_V>();
-    PowerSignMuls(mFp32, gradFp32, oneMinusBeta, count);
-    AscendC::PipeBarrier<PIPE_V>();
-    PowerSignAdd(mFp32, tmpBuf, mFp32, count);
-
-    // Save m_new to output BEFORE Sign overwrites mFp32's dependencies
-    AscendC::PipeBarrier<PIPE_V>();
-    AscendC::DataCopy(mOutLocal, mFp32, count);
+    AscendC::MulAddDst(mOutLocal, mFp32, signGBuf, static_cast<int32_t>(count));
+    PowerSignFlushFp32(mOutLocal, count);
 
     // Step 4: sign_gm = Sign(m_new) * Sign(grad)
-    PowerSignSign(tmpBuf, mFp32, count);
+    PowerSignSign(tmpBuf, mOutLocal, count);
     PowerSignSign(signGBuf, gradFp32, count);
     AscendC::PipeBarrier<PIPE_V>();
     PowerSignMul(tmpBuf, tmpBuf, signGBuf, count);
@@ -460,20 +456,17 @@ __aicore__ inline void InplaceApplyPowerSign<T>::ComputeFp32(AscendC::LocalTenso
     // Step 5: exp_val = Exp(logbase * sign_decay * sign_gm)
     float coeff = PowerSignFlushScalarFp32(logbase_ * signDecay_);
     AscendC::PipeBarrier<PIPE_V>();
-    PowerSignMuls(tmpBuf, tmpBuf, coeff, count);
-    AscendC::PipeBarrier<PIPE_V>();
-    PowerSignExp(signGBuf, tmpBuf, count);
+    PowerSignExpFp32(signGBuf, tmpBuf, coeff, logbase_, signDecay_, count);
     PowerSignFlushFp32(signGBuf, count);
 
     // Step 6-7: var_new = var - lr * exp_val * grad
     AscendC::PipeBarrier<PIPE_V>();
-    // Keep TensorFlow's left-associated (lr * exp_val) * grad order:
-    // reassociation changes underflow/overflow and cancellation residuals.
-    PowerSignMuls(tmpBuf, signGBuf, lr_, count);
+    // Round lr * exp_val first, then fuse the final multiply-subtract as in TF GPU.
+    PowerSignMuls(tmpBuf, signGBuf, -lr_, count);
+    AscendC::Muls(varOutLocal, varFp32, 1.0f, count);
     AscendC::PipeBarrier<PIPE_V>();
-    PowerSignMul(tmpBuf, tmpBuf, gradFp32, count);
-    AscendC::PipeBarrier<PIPE_V>();
-    PowerSignSub(varOutLocal, varFp32, tmpBuf, count);
+    AscendC::MulAddDst(varOutLocal, tmpBuf, gradFp32, static_cast<int32_t>(count));
+    PowerSignFlushFp32(varOutLocal, count);
 }
 
 // Shared Steps 3-7 core for non-FP32 paths (3-param Sign + basic Exp)
