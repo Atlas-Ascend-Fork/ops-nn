@@ -25,6 +25,7 @@
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
 #include "aclnn_kernels/common/op_error_check.h"
+#include "log/log.h"
 #include "opdev/common_types.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/format_utils.h"
@@ -83,7 +84,21 @@ struct DynamicQuantParams {
     const aclTensor* y = nullptr;
     const aclTensor* scale = nullptr;
     const aclTensor* offset = nullptr;
+    const char* opName = "aclnnDynamicQuant";
 };
+
+// aclnn op_api 层空指针失败出口统一上报 EZ1011（nnopbase 注册码，Arglist={functionName,paraName}）。
+// op_api 编译单元带 -DOP_LOG_LIBOPAPI_ONLY，log/log.h 内 OP_LOGE_WITHOUT_REPORT（opName 版）不可见，
+// 日志走始终可见的 OP_LOGE_LIBOPAPI_REPORT。
+void ReportNullPointerError(const char* opName, const char* paraName)
+{
+    std::string paramName = paraName;
+    std::string msg = std::string(opName) + " failed because " + paramName + " cannot be a NULL pointer.";
+    OP_LOGE_LIBOPAPI_REPORT(opName, "%s", msg.c_str());
+    const std::vector<const char*> msgKey = {"functionName", "paraName"};
+    const std::vector<const char*> msgValue = {opName, paramName.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1011", msgKey, msgValue);
+}
 
 static inline const std::initializer_list<op::DataType>& GetDtypeSupportListByNpuArch()
 {
@@ -130,9 +145,12 @@ static inline const std::initializer_list<op::DataType>& GetOutputSupportListByN
 
 static aclnnStatus CheckNotNull(const DynamicQuantParams& dynamicQuantParams)
 {
-    CHECK_COND(dynamicQuantParams.x != nullptr, ACLNN_ERR_PARAM_NULLPTR, "x must not be nullptr.");
-    CHECK_COND(dynamicQuantParams.y != nullptr, ACLNN_ERR_PARAM_NULLPTR, "y must not be nullptr.");
-    CHECK_COND(dynamicQuantParams.scale != nullptr, ACLNN_ERR_PARAM_NULLPTR, "scale must not be nullptr.");
+    OP_CHECK(dynamicQuantParams.x != nullptr, ReportNullPointerError(dynamicQuantParams.opName, "x"),
+             return ACLNN_ERR_PARAM_NULLPTR);
+    OP_CHECK(dynamicQuantParams.y != nullptr, ReportNullPointerError(dynamicQuantParams.opName, "yOut"),
+             return ACLNN_ERR_PARAM_NULLPTR);
+    OP_CHECK(dynamicQuantParams.scale != nullptr, ReportNullPointerError(dynamicQuantParams.opName, "scaleOut"),
+             return ACLNN_ERR_PARAM_NULLPTR);
     return ACLNN_SUCCESS;
 }
 
@@ -151,9 +169,12 @@ static aclnnStatus CheckOpDim(const op::Shape& shape1, const op::Shape& shape2, 
 }
 
 static aclnnStatus CheckInt32OutputShape(const op::Shape& shape1, const op::Shape& shape2, uint32_t shape1Dim,
-                                         uint32_t shape2Dim)
+                                         uint32_t shape2Dim, const char* opName)
 {
     if (shape1Dim != shape2Dim) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            opName, "yOut", std::to_string(shape2Dim).c_str(),
+            "the dimNum of yOut must be the same as that of x, which is " + std::to_string(shape1Dim));
         return ACLNN_ERR_PARAM_INVALID;
     }
 
@@ -161,20 +182,19 @@ static aclnnStatus CheckInt32OutputShape(const op::Shape& shape1, const op::Shap
     int64_t dimOutput = shape2.GetDim(shape2Dim - 1);
     // check last dim
     if (dimInput != (dimOutput * INT4_NUMS_IN_INT32_SPACE)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "If output dtype is int32, "
-                "the last dimension of output must be 1/8 of the last dimension of input, "
-                "the last dim of input is (%ld), the last dim of output is (%ld).",
-                dimInput, dimOutput);
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            opName, "yOut", std::to_string(dimOutput).c_str(),
+            "if the dtype of yOut is int32, the last dim of yOut must be 1/8 of the last dim of x, which is " +
+                std::to_string(dimInput));
         return ACLNN_ERR_PARAM_INVALID;
     }
 
     for (int64_t i = 0; i < shape1Dim - 1; i++) {
         if (shape1.GetDim(i) != shape2.GetDim(i)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "The (%ld)-th dim of input must be the same as (%ld)-th dim of output, "
-                    "where input is (%ld) and output is (%ld).",
-                    i, i, shape1.GetDim(i), shape2.GetDim(i));
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(opName, "yOut", std::to_string(shape2.GetDim(i)).c_str(),
+                                                     "the " + std::to_string(i) +
+                                                         "-th dim of yOut must be the same as that of x, which is " +
+                                                         std::to_string(shape1.GetDim(i)));
             return ACLNN_ERR_PARAM_INVALID;
         }
     }
@@ -184,22 +204,25 @@ static aclnnStatus CheckInt32OutputShape(const op::Shape& shape1, const op::Shap
 static aclnnStatus CheckAttr(const DynamicQuantParams& dynamicQuantParams)
 {
     if (dynamicQuantParams.isSymmetrical && dynamicQuantParams.offset != nullptr) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "If isSymmetrical is True, offset must be nullptr.");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(dynamicQuantParams.opName, "offsetOut",
+                                                 "if isSymmetrical is true, offsetOut must be nullptr");
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (!dynamicQuantParams.isSymmetrical && dynamicQuantParams.offset == nullptr) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "If isSymmetrical is False, offset can't be nullptr.");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(dynamicQuantParams.opName, "offsetOut",
+                                                 "if isSymmetrical is false, offsetOut cannot be nullptr");
         return ACLNN_ERR_PARAM_INVALID;
     }
     const std::string mode = std::string(dynamicQuantParams.quantMode);
     if (mode != "pertensor" && mode != "pertoken" && mode != "perchannel") {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "quantMode only supports pertensor, pertoken and perchannel, but got %s.",
-                mode.c_str());
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(dynamicQuantParams.opName, "quantMode", mode.c_str(),
+                                              "quantMode only supports pertensor, pertoken and perchannel");
         return ACLNN_ERR_PARAM_INVALID;
     }
 
     if (mode == "perchannel" && dynamicQuantParams.groupIndex != nullptr) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "If quantMode is perchannel, groupIndexOptional must be nullptr.");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(dynamicQuantParams.opName, "groupIndexOptional",
+                                                 "if quantMode is perchannel, groupIndexOptional must be nullptr");
         return ACLNN_ERR_PARAM_INVALID;
     }
     return ACLNN_SUCCESS;
@@ -209,56 +232,93 @@ static aclnnStatus CheckShape(const DynamicQuantParams& dynamicQuantParams)
 {
     auto xDimNum = dynamicQuantParams.x->GetViewShape().GetDimNum();
     int64_t xLastDimInput = dynamicQuantParams.x->GetViewShape().GetDim(xDimNum - 1);
-    CHECK_COND(xDimNum > 1, ACLNN_ERR_PARAM_INVALID, "The dimNum[%lu] of x should be greater than 1", xDimNum);
-    CHECK_COND(xDimNum < DIM_MAX, ACLNN_ERR_PARAM_INVALID, "The dimNum[%lu] of x should be less than 9", xDimNum);
+    OP_CHECK(xDimNum > 1,
+             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(dynamicQuantParams.opName, "x", std::to_string(xDimNum).c_str(),
+                                                      "the dimNum of x should be greater than 1"),
+             return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(xDimNum < DIM_MAX,
+             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(dynamicQuantParams.opName, "x", std::to_string(xDimNum).c_str(),
+                                                      "the dimNum of x should be less than 9"),
+             return ACLNN_ERR_PARAM_INVALID);
     int64_t xLastToSecondDimInput = dynamicQuantParams.x->GetViewShape().GetDim(xDimNum - NUM_TWO);
     const std::string mode = std::string(dynamicQuantParams.quantMode);
 
     if (dynamicQuantParams.groupIndex != nullptr) {
-        CHECK_COND(dynamicQuantParams.smoothScales != nullptr, ACLNN_ERR_PARAM_INVALID,
-                   "If group_index is provided, smooth_scales must not be nullptr.");
+        OP_CHECK(
+            dynamicQuantParams.smoothScales != nullptr,
+            OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(dynamicQuantParams.opName, "smoothScalesOptional",
+                                                     "smoothScales must not be nullptr when groupIndex is provided"),
+            return ACLNN_ERR_PARAM_INVALID);
     }
     if (dynamicQuantParams.smoothScales) {
         if (dynamicQuantParams.groupIndex) {
             auto groupDimNum = dynamicQuantParams.groupIndex->GetViewShape().GetDimNum();
-            CHECK_COND(groupDimNum == 1, ACLNN_ERR_PARAM_INVALID,
-                       "The dimNum[%lu] of group_indexs should be equal to one.", groupDimNum);
+            OP_CHECK(groupDimNum == 1,
+                     OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(dynamicQuantParams.opName, "groupIndexOptional",
+                                                              std::to_string(groupDimNum).c_str(),
+                                                              "the dimNum of groupIndex should be equal to 1"),
+                     return ACLNN_ERR_PARAM_INVALID);
             auto smoothDimNum = dynamicQuantParams.smoothScales->GetViewShape().GetDimNum();
-            CHECK_COND(smoothDimNum == NUM_TWO, ACLNN_ERR_PARAM_INVALID,
-                       "When group_index is provided, the dimNum[%lu] of smooth_scales should be equal to two.",
-                       smoothDimNum);
+            OP_CHECK(smoothDimNum == NUM_TWO,
+                     OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                         dynamicQuantParams.opName, "smoothScalesOptional", std::to_string(smoothDimNum).c_str(),
+                         "when groupIndex is provided, the dimNum of smoothScales should be equal to 2"),
+                     return ACLNN_ERR_PARAM_INVALID);
             int64_t expertNum = dynamicQuantParams.smoothScales->GetViewShape().GetDim(0);
-            CHECK_COND(expertNum == dynamicQuantParams.groupIndex->GetViewShape().GetDim(0), ACLNN_ERR_PARAM_INVALID,
-                       "The first dim[%ld] of smooth_scales should be equal to the dim[%ld] of group_index.", expertNum,
-                       dynamicQuantParams.groupIndex->GetViewShape().GetDim(0));
-            CHECK_COND(expertNum <= MAX_EXPERT_NUM, ACLNN_ERR_PARAM_INVALID,
-                       "The expert num[%ld] of smooth_scales should not be greater than 1024.", expertNum);
-            CHECK_COND(dynamicQuantParams.smoothScales->GetViewShape().GetDim(smoothDimNum - 1) == xLastDimInput,
-                       ACLNN_ERR_PARAM_INVALID,
-                       "The last dim[%ld] of x and the last dim[%ld] of smooth_scales should be equal.", xLastDimInput,
-                       dynamicQuantParams.smoothScales->GetViewShape().GetDim(smoothDimNum - 1));
+            OP_CHECK(expertNum == dynamicQuantParams.groupIndex->GetViewShape().GetDim(0),
+                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                         dynamicQuantParams.opName, "smoothScalesOptional", std::to_string(expertNum).c_str(),
+                         "the first dim of smoothScales should be equal to the first dim of groupIndex, which is " +
+                             std::to_string(dynamicQuantParams.groupIndex->GetViewShape().GetDim(0))),
+                     return ACLNN_ERR_PARAM_INVALID);
+            OP_CHECK(expertNum <= MAX_EXPERT_NUM,
+                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(dynamicQuantParams.opName, "smoothScalesOptional",
+                                                           std::to_string(expertNum).c_str(),
+                                                           "the expert num should not be greater than 1024"),
+                     return ACLNN_ERR_PARAM_INVALID);
+            OP_CHECK(
+                dynamicQuantParams.smoothScales->GetViewShape().GetDim(smoothDimNum - 1) == xLastDimInput,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    dynamicQuantParams.opName, "smoothScalesOptional",
+                    std::to_string(dynamicQuantParams.smoothScales->GetViewShape().GetDim(smoothDimNum - 1)).c_str(),
+                    "the last dim of smoothScales should be equal to the last dim of x, which is " +
+                        std::to_string(xLastDimInput)),
+                return ACLNN_ERR_PARAM_INVALID);
             if (!dynamicQuantParams.x->IsEmpty()) {
-                CHECK_COND(expertNum >= 1, ACLNN_ERR_PARAM_INVALID,
-                           "When x is not empty, the expert num (the first dim of smooth_scales and the dim of "
-                           "group_index) [%ld] should be greater than or equal to one.",
-                           expertNum);
+                OP_CHECK(expertNum >= 1,
+                         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                             dynamicQuantParams.opName, "smoothScalesOptional", std::to_string(expertNum).c_str(),
+                             "when x is not empty, the expert num (the first dim of smoothScales and the dim of "
+                             "groupIndex) should be greater than or equal to 1"),
+                         return ACLNN_ERR_PARAM_INVALID);
             }
         } else {
             auto smoothDimNum = dynamicQuantParams.smoothScales->GetViewShape().GetDimNum();
-            CHECK_COND(smoothDimNum == 1, ACLNN_ERR_PARAM_INVALID,
-                       "The dimNum[%lu] of smooth_scales should be equal to one.", smoothDimNum);
+            OP_CHECK(smoothDimNum == 1,
+                     OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                         dynamicQuantParams.opName, "smoothScalesOptional", std::to_string(smoothDimNum).c_str(),
+                         "the dimNum of smoothScales should be equal to 1 when groupIndex is not provided"),
+                     return ACLNN_ERR_PARAM_INVALID);
             if (mode == "perchannel") {
-                CHECK_COND(
+                OP_CHECK(
                     dynamicQuantParams.smoothScales->GetViewShape().GetDim(smoothDimNum - 1) == xLastToSecondDimInput,
-                    ACLNN_ERR_PARAM_INVALID,
-                    "If quantMode is perchannel, the second to last dim[%ld] of x and the last dim[%ld] of "
-                    "smooth_scales should be equal.",
-                    xLastToSecondDimInput, dynamicQuantParams.smoothScales->GetViewShape().GetDim(smoothDimNum - 1));
+                    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                        dynamicQuantParams.opName, "smoothScalesOptional",
+                        std::to_string(dynamicQuantParams.smoothScales->GetViewShape().GetDim(smoothDimNum - 1))
+                            .c_str(),
+                        "if quantMode is perchannel, the last dim of smoothScales should be equal to the second to "
+                        "last dim of x, which is " +
+                            std::to_string(xLastToSecondDimInput)),
+                    return ACLNN_ERR_PARAM_INVALID);
             } else {
-                CHECK_COND(dynamicQuantParams.smoothScales->GetViewShape().GetDim(smoothDimNum - 1) == xLastDimInput,
-                           ACLNN_ERR_PARAM_INVALID,
-                           "The last dim[%ld] of x and the dim[%ld] of smooth_scales should be equal.", xLastDimInput,
-                           dynamicQuantParams.smoothScales->GetViewShape().GetDim(smoothDimNum - 1));
+                OP_CHECK(dynamicQuantParams.smoothScales->GetViewShape().GetDim(smoothDimNum - 1) == xLastDimInput,
+                         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                             dynamicQuantParams.opName, "smoothScalesOptional",
+                             std::to_string(dynamicQuantParams.smoothScales->GetViewShape().GetDim(smoothDimNum - 1))
+                                 .c_str(),
+                             "the last dim of smoothScales should be equal to the last dim of x, which is " +
+                                 std::to_string(xLastDimInput)),
+                         return ACLNN_ERR_PARAM_INVALID);
             }
         }
     }
@@ -266,26 +326,30 @@ static aclnnStatus CheckShape(const DynamicQuantParams& dynamicQuantParams)
     auto yDtype = dynamicQuantParams.y->GetDataType();
     auto yDimNum = dynamicQuantParams.y->GetViewShape().GetDimNum();
     if (yDtype != op::DataType::DT_INT32) {
-        CHECK_COND(CheckOpDim(dynamicQuantParams.x->GetViewShape(), dynamicQuantParams.y->GetViewShape(), xDimNum,
-                              yDimNum) == ACLNN_SUCCESS,
-                   ACLNN_ERR_PARAM_INVALID, "The shapes of x and y are inconsistent. x shape:%s, y shape:%s",
-                   op::ToString(dynamicQuantParams.x->GetViewShape()).GetString(),
-                   op::ToString(dynamicQuantParams.y->GetViewShape()).GetString());
+        OP_CHECK(CheckOpDim(dynamicQuantParams.x->GetViewShape(), dynamicQuantParams.y->GetViewShape(), xDimNum,
+                            yDimNum) == ACLNN_SUCCESS,
+                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                     dynamicQuantParams.opName, "x, yOut",
+                     (std::string(op::ToString(dynamicQuantParams.x->GetViewShape()).GetString()) + ", " +
+                      op::ToString(dynamicQuantParams.y->GetViewShape()).GetString())
+                         .c_str(),
+                     "the shapes of x and yOut should be consistent"),
+                 return ACLNN_ERR_PARAM_INVALID);
     }
 
     // check y dtype int32
     if (yDtype == op::DataType::DT_INT32) {
         CHECK_RET(CheckInt32OutputShape(dynamicQuantParams.x->GetViewShape(), dynamicQuantParams.y->GetViewShape(),
-                                        xDimNum, yDimNum) == ACLNN_SUCCESS,
+                                        xDimNum, yDimNum, dynamicQuantParams.opName) == ACLNN_SUCCESS,
                   ACLNN_ERR_PARAM_INVALID);
     }
 
     // check y dtype int4
     if (yDtype == op::DataType::DT_INT4) {
         if (xLastDimInput % INT4_NUMS_IN_INT8_SPACE) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "If y dtype is int4, the last dim of x must be divisible by 2, but the last dim is (%ld).",
-                    xLastDimInput);
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                dynamicQuantParams.opName, "x", std::to_string(xLastDimInput).c_str(),
+                "if the dtype of yOut is int4, the last dim of x must be divisible by 2");
             return ACLNN_ERR_PARAM_INVALID;
         }
     }
@@ -293,36 +357,48 @@ static aclnnStatus CheckShape(const DynamicQuantParams& dynamicQuantParams)
     // check scale shape
     auto scaleNum = dynamicQuantParams.scale->GetViewShape().GetDimNum();
     if (mode == "pertoken") {
-        CHECK_COND(CheckOpDim(dynamicQuantParams.x->GetViewShape(), dynamicQuantParams.scale->GetViewShape(),
-                              xDimNum - 1, scaleNum) == ACLNN_SUCCESS,
-                   ACLNN_ERR_PARAM_INVALID,
-                   "The shapes of x and scale should be consistent except for the last dimension of x. "
-                   "x shape:%s, scale shape:%s",
-                   op::ToString(dynamicQuantParams.x->GetViewShape()).GetString(),
-                   op::ToString(dynamicQuantParams.scale->GetViewShape()).GetString());
+        OP_CHECK(CheckOpDim(dynamicQuantParams.x->GetViewShape(), dynamicQuantParams.scale->GetViewShape(), xDimNum - 1,
+                            scaleNum) == ACLNN_SUCCESS,
+                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                     dynamicQuantParams.opName, "x, scaleOut",
+                     (std::string(op::ToString(dynamicQuantParams.x->GetViewShape()).GetString()) + ", " +
+                      op::ToString(dynamicQuantParams.scale->GetViewShape()).GetString())
+                         .c_str(),
+                     "if quantMode is pertoken, the shapes of x and scale should be consistent "
+                     "except for the last dimension of x"),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else if (mode == "pertensor") {
-        CHECK_COND(scaleNum == 1, ACLNN_ERR_PARAM_INVALID,
-                   "If quantMode is pertensor, the shape of scale must be (1,). scale shape:%s",
-                   op::ToString(dynamicQuantParams.scale->GetViewShape()).GetString());
-        CHECK_COND(dynamicQuantParams.scale->GetViewShape().GetDim(0) == 1, ACLNN_ERR_PARAM_INVALID,
-                   "If quantMode is pertensor, the shape of scale must be (1,). scale shape:%s",
-                   op::ToString(dynamicQuantParams.scale->GetViewShape()).GetString());
+        OP_CHECK(scaleNum == 1,
+                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(dynamicQuantParams.opName, "scaleOut",
+                                                          std::to_string(scaleNum).c_str(),
+                                                          "if quantMode is pertensor, the dimNum of scale should be 1"),
+                 return ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(dynamicQuantParams.scale->GetViewShape().GetDim(0) == 1,
+                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                     dynamicQuantParams.opName, "scaleOut",
+                     std::to_string(dynamicQuantParams.scale->GetViewShape().GetDim(0)).c_str(),
+                     "if quantMode is pertensor, the shape of scale must be (1,)"),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else if (mode == "perchannel") {
-        CHECK_COND(CheckOpDim(dynamicQuantParams.x->GetViewShape(), dynamicQuantParams.scale->GetViewShape(),
-                              xDimNum - NUM_TWO, scaleNum - 1) == ACLNN_SUCCESS,
-                   ACLNN_ERR_PARAM_INVALID,
-                   "If quantMode is perchannel, the shapes of x excluding the last two dimensions "
-                   "must be the same as the shape of scale excluding the last dimension. "
-                   "x shape:%s, scale shape:%s",
-                   op::ToString(dynamicQuantParams.x->GetViewShape()).GetString(),
-                   op::ToString(dynamicQuantParams.scale->GetViewShape()).GetString());
-        CHECK_COND((dynamicQuantParams.scale->GetViewShape().GetDim(scaleNum - 1) ==
-                    dynamicQuantParams.x->GetViewShape().GetDim(xDimNum - 1)),
-                   ACLNN_ERR_PARAM_INVALID,
-                   "If quantMode is perchannel, the last dim of scale must be equal to the last dim of x, "
-                   "but the last dim of scale is (%ld) and the last dim of x is (%ld).",
-                   dynamicQuantParams.scale->GetViewShape().GetDim(scaleNum - 1),
-                   dynamicQuantParams.x->GetViewShape().GetDim(xDimNum - 1));
+        OP_CHECK(CheckOpDim(dynamicQuantParams.x->GetViewShape(), dynamicQuantParams.scale->GetViewShape(),
+                            xDimNum - NUM_TWO, scaleNum - 1) == ACLNN_SUCCESS,
+                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                     dynamicQuantParams.opName, "x, scaleOut",
+                     (std::string(op::ToString(dynamicQuantParams.x->GetViewShape()).GetString()) + ", " +
+                      op::ToString(dynamicQuantParams.scale->GetViewShape()).GetString())
+                         .c_str(),
+                     "if quantMode is perchannel, the shapes of x excluding the last two dimensions should be the "
+                     "same as the shape of scale excluding the last dimension"),
+                 return ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK((dynamicQuantParams.scale->GetViewShape().GetDim(scaleNum - 1) ==
+                  dynamicQuantParams.x->GetViewShape().GetDim(xDimNum - 1)),
+                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                     dynamicQuantParams.opName, "scaleOut",
+                     std::to_string(dynamicQuantParams.scale->GetViewShape().GetDim(scaleNum - 1)).c_str(),
+                     "if quantMode is perchannel, the last dim of scale should be equal to the last dim of x, which "
+                     "is " +
+                         std::to_string(dynamicQuantParams.x->GetViewShape().GetDim(xDimNum - 1))),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "quantMode is invalid, must be pertoken, pertensor or perchannel.");
         return ACLNN_ERR_PARAM_INVALID;
@@ -340,34 +416,64 @@ static aclnnStatus CheckDtype(const DynamicQuantParams& dynamicQuantParams)
 {
     // 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
     const std::initializer_list<op::DataType> dtypeSupportList = GetDtypeSupportListByNpuArch();
-    OP_CHECK_DTYPE_NOT_SUPPORT(dynamicQuantParams.x, dtypeSupportList, return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckType(dynamicQuantParams.x->GetDataType(), dtypeSupportList),
+             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                 dynamicQuantParams.opName, "x", op::ToString(dynamicQuantParams.x->GetDataType()).GetString(),
+                 std::string("the dtype of x should be one of ") + op::ToString(dtypeSupportList).GetString()),
+             return ACLNN_ERR_PARAM_INVALID);
     if (dynamicQuantParams.smoothScales) {
         // 检查smooth的数据类型是否在add算子的支持列表内
-        OP_CHECK_DTYPE_NOT_SUPPORT(dynamicQuantParams.smoothScales, dtypeSupportList, return ACLNN_ERR_PARAM_INVALID);
-        CHECK_COND(dynamicQuantParams.x->GetDataType() == dynamicQuantParams.smoothScales->GetDataType(),
-                   ACLNN_ERR_PARAM_INVALID, "The dtypes of x(%s) and smooth_scales(%s) are not equal.",
-                   op::ToString(dynamicQuantParams.x->GetDataType()).GetString(),
-                   op::ToString(dynamicQuantParams.smoothScales->GetDataType()).GetString());
+        OP_CHECK(CheckType(dynamicQuantParams.smoothScales->GetDataType(), dtypeSupportList),
+                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                     dynamicQuantParams.opName, "smoothScalesOptional",
+                     op::ToString(dynamicQuantParams.smoothScales->GetDataType()).GetString(),
+                     std::string("the dtype of smoothScalesOptional should be one of ") +
+                         op::ToString(dtypeSupportList).GetString()),
+                 return ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(dynamicQuantParams.x->GetDataType() == dynamicQuantParams.smoothScales->GetDataType(),
+                 OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                     dynamicQuantParams.opName, "x, smoothScalesOptional",
+                     (std::string(op::ToString(dynamicQuantParams.x->GetDataType()).GetString()) + ", " +
+                      op::ToString(dynamicQuantParams.smoothScales->GetDataType()).GetString())
+                         .c_str(),
+                     "x and smoothScalesOptional must have the same dtype"),
+                 return ACLNN_ERR_PARAM_INVALID);
         if (dynamicQuantParams.groupIndex) {
-            OP_CHECK_DTYPE_NOT_SUPPORT(dynamicQuantParams.groupIndex, GROUP_INDEX_DTYPE_SUPPORT_LIST,
-                                       return ACLNN_ERR_PARAM_INVALID);
+            OP_CHECK(CheckType(dynamicQuantParams.groupIndex->GetDataType(), GROUP_INDEX_DTYPE_SUPPORT_LIST),
+                     OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                         dynamicQuantParams.opName, "groupIndexOptional",
+                         op::ToString(dynamicQuantParams.groupIndex->GetDataType()).GetString(),
+                         "the dtype of groupIndexOptional must be INT32 or INT64"),
+                     return ACLNN_ERR_PARAM_INVALID);
         }
     }
     const std::initializer_list<op::DataType> outputSupportList = GetOutputSupportListByNpuArch();
-    OP_CHECK_DTYPE_NOT_SUPPORT(dynamicQuantParams.y, outputSupportList, return ACLNN_ERR_PARAM_INVALID);
-    OP_CHECK_DTYPE_NOT_MATCH(dynamicQuantParams.scale, op::DataType::DT_FLOAT, return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckType(dynamicQuantParams.y->GetDataType(), outputSupportList),
+             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                 dynamicQuantParams.opName, "yOut", op::ToString(dynamicQuantParams.y->GetDataType()).GetString(),
+                 std::string("the dtype of yOut should be one of ") + op::ToString(outputSupportList).GetString()),
+             return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(dynamicQuantParams.scale->GetDataType() == op::DataType::DT_FLOAT,
+             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(dynamicQuantParams.opName, "scaleOut",
+                                                   op::ToString(dynamicQuantParams.scale->GetDataType()).GetString(),
+                                                   "the dtype of scaleOut must be FLOAT"),
+             return ACLNN_ERR_PARAM_INVALID);
     if (dynamicQuantParams.offset) {
-        OP_CHECK_DTYPE_NOT_MATCH(dynamicQuantParams.offset, op::DataType::DT_FLOAT, return ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(
+            dynamicQuantParams.offset->GetDataType() == op::DataType::DT_FLOAT,
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(dynamicQuantParams.opName, "offsetOut",
+                                                  op::ToString(dynamicQuantParams.offset->GetDataType()).GetString(),
+                                                  "the dtype of offsetOut must be FLOAT"),
+            return ACLNN_ERR_PARAM_INVALID);
     }
     return ACLNN_SUCCESS;
 }
 
 inline static aclnnStatus CheckParams(DynamicQuantParams& dynamicQuantParams)
 {
-    CHECK_COND(CheckNotNull(dynamicQuantParams) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_NULLPTR,
-               "One of the required inputs is nullptr.");
+    CHECK_RET(CheckNotNull(dynamicQuantParams) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_NULLPTR);
     CHECK_RET(CheckAttr(dynamicQuantParams) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
-    CHECK_COND(CheckDtype(dynamicQuantParams) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID, "invalid dtype.");
+    CHECK_RET(CheckDtype(dynamicQuantParams) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckShape(dynamicQuantParams) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }
@@ -553,7 +659,8 @@ aclnnStatus aclnnDynamicQuantV2GetWorkspaceSize(const aclTensor* x, const aclTen
     bool isSymmetrical = (offsetOut == nullptr);
     const char* quantMode = "pertoken";
     DynamicQuantParams dynamicQuantParams{
-        x, smoothScalesOptional, groupIndexOptional, dstType, isSymmetrical, quantMode, 0.0, yOut, scaleOut, offsetOut};
+        x,         smoothScalesOptional, groupIndexOptional, dstType, isSymmetrical, quantMode, 0.0, yOut, scaleOut,
+        offsetOut, "aclnnDynamicQuantV2"};
     return GetDynamicQuantResultByL0Api(dynamicQuantParams, workspaceSize, executor);
 }
 
@@ -582,7 +689,8 @@ aclnnStatus aclnnDynamicQuantV3GetWorkspaceSize(const aclTensor* x, const aclTen
         return ACLNN_ERR_INNER;
     }
     DynamicQuantParams dynamicQuantParams{
-        x, smoothScalesOptional, groupIndexOptional, dstType, isSymmetrical, quantMode, 0.0, yOut, scaleOut, offsetOut};
+        x,         smoothScalesOptional, groupIndexOptional, dstType, isSymmetrical, quantMode, 0.0, yOut, scaleOut,
+        offsetOut, "aclnnDynamicQuantV3"};
     return GetDynamicQuantResultByL0Api(dynamicQuantParams, workspaceSize, executor);
 }
 
@@ -620,7 +728,8 @@ aclnnStatus aclnnDynamicQuantV4GetWorkspaceSize(const aclTensor* x, const aclTen
                                           dstTypeMax,
                                           yOut,
                                           scaleOut,
-                                          offsetOut};
+                                          offsetOut,
+                                          "aclnnDynamicQuantV4"};
     return GetDynamicQuantResultByL0Api(dynamicQuantParams, workspaceSize, executor);
 }
 

@@ -15,6 +15,8 @@
 #include "gtest/gtest.h"
 #include <gmock/gmock.h>
 #include "../../../../op_host/op_api/aclnn_dynamic_quant.h"
+#include "../../../../op_host/op_api/aclnn_dynamic_quant_v4.h"
+#include "../../../../../dynamic_quant_v2/op_host/op_api/aclnn_dynamic_quant_v2.h"
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
 #include "opdev/platform.h"
@@ -181,6 +183,193 @@ TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_bf16_smooth_dtype_f
     TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
 
     auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, smooth_desc), OUTPUT(y_desc, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// 必选输入x为nullptr
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_null_x_fail_05)
+{
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT((aclTensor*)nullptr, (aclTensor*)nullptr), OUTPUT(y_desc, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// V2基础调用
+TEST_F(l2_dynamic_quant_test, ascend910B2_dynamic_quant_v2_fp16_int8_testcase_01)
+{
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+    int64_t dstType = static_cast<int32_t>(ACL_INT8);
+
+    auto ut = OP_API_UT(aclnnDynamicQuantV2, INPUT(x_desc, nullptr, nullptr, dstType),
+                        OUTPUT(y_desc, scale_desc, nullptr));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+// V4调用（pertoken下scale shape不匹配，触发参数校验）
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_v4_scale_shape_fail_01)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    int64_t dstType = static_cast<int32_t>(ACL_INT8);
+    const char* quantMode = "pertoken";
+    float dstTypeMax = 0.0;
+
+    auto ut = OP_API_UT(aclnnDynamicQuantV4, INPUT(x_desc, nullptr, nullptr, dstType, true, quantMode, dstTypeMax),
+                        OUTPUT(y_desc, scale_desc, nullptr));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// int32输出y维度数与x不一致
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_bf16_int32_dimnum_fail_06)
+{
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 4, 4}, ACL_INT32, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, (aclTensor*)nullptr), OUTPUT(y_desc, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// int32输出y尾维不满足1/8约束
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_bf16_int32_lastdim_fail_07)
+{
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 5}, ACL_INT32, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, (aclTensor*)nullptr), OUTPUT(y_desc, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// int32输出y非尾维与x不一致
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_bf16_int32_perdim_fail_08)
+{
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({4, 4}, ACL_INT32, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, (aclTensor*)nullptr), OUTPUT(y_desc, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// 必选输出yOut为nullptr
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_null_yout_fail_09)
+{
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, (aclTensor*)nullptr), OUTPUT((aclTensor*)nullptr, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// 必选输出scaleOut为nullptr
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_null_scaleout_fail_10)
+{
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_INT8, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, (aclTensor*)nullptr), OUTPUT(y_desc, (aclTensor*)nullptr));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+}
+
+// x dtype不在支持列表
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_x_dtype_fail_11)
+{
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_INT32, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, (aclTensor*)nullptr), OUTPUT(y_desc, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// smoothScales dtype不在支持列表
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_smooth_dtype_fail_12)
+{
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc smooth_desc = TensorDesc({32}, ACL_INT32, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, smooth_desc), OUTPUT(y_desc, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// yOut dtype不在支持列表
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_y_dtype_fail_13)
+{
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, (aclTensor*)nullptr), OUTPUT(y_desc, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// scaleOut dtype非FLOAT
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_scale_dtype_fail_14)
+{
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_BF16, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, (aclTensor*)nullptr), OUTPUT(y_desc, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// x维度数为1（触发维度数下限校验上报）
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_x_dimnum_one_fail_15)
+{
+    TensorDesc x_desc = TensorDesc({32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, (aclTensor*)nullptr), OUTPUT(y_desc, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// x维度数为9（触发维度数上限校验上报）
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_x_dimnum_nine_fail_16)
+{
+    TensorDesc x_desc = TensorDesc({1, 1, 1, 1, 1, 1, 1, 1, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({1, 1, 1, 1, 1, 1, 1, 1, 32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({1, 1, 1, 1, 1, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, (aclTensor*)nullptr), OUTPUT(y_desc, scale_desc));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
