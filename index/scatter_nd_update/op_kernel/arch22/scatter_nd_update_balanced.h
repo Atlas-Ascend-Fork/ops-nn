@@ -269,9 +269,13 @@ public:
                     WaitFlag<HardEvent::MTE2_MTE3>(event);
                     for (uint64_t j = 0; j < rows; ++j) {
                         uint64_t row = (task + j * taskStep) / slices;
-                        uint64_t key = keys.GetValue(row);
-                        uint64_t dst = ResolveOutOffset<isViewStride0>(key, rowLength_, rowsPerFirstDim_, stride0_,
-                                                                       offset);
+                        int key = keys.GetValue(row);
+                        // 与旧排序路径一致：无效索引不写回目标张量。
+                        if (key < 0 || static_cast<uint64_t>(key) >= targetRows_) {
+                            continue;
+                        }
+                        uint64_t dst = ResolveOutOffset<isViewStride0>(static_cast<uint64_t>(key), rowLength_,
+                                                                       rowsPerFirstDim_, stride0_, offset);
                         DataCopyPad(outputGm_[dst], data[j * tileStride], copy);
                     }
                     PipeMte3ToS();
