@@ -120,10 +120,12 @@ bool DepthwiseDfFusionPass::ValidateArch35Descs(const bool isInputSizeConst)
     ge::Format gradOutputFormat = dedyDesc.GetOriginFormat();
     ge::Format outputFormat = outputDesc.GetOriginFormat();
     if (outputFormat != gradOutputFormat) {
-        OP_LOGE(GetNodeType().GetString(),
-                "output origin format[%s] and out_backprop origin format[%s] are not consistent.",
-                TypeUtils::FormatToSerialString(outputFormat).c_str(),
-                TypeUtils::FormatToSerialString(gradOutputFormat).c_str());
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(
+            GetNodeType().GetString(), "y and out_backprop",
+            (TypeUtils::FormatToSerialString(outputFormat) + " and " +
+             TypeUtils::FormatToSerialString(gradOutputFormat))
+                .c_str(),
+            "The origin format of y must be the same as the origin format of out_backprop.");
         return false;
     }
     return true;

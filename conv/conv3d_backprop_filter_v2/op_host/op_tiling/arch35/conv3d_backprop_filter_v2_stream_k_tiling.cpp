@@ -44,7 +44,11 @@ bool Conv3DBackpropFilterV2StreamKTiling::IsCapable()
 
     if (dtypeByte_ != ge::GetSizeByDataType(ge::DT_BF16) && dtypeByte_ != ge::GetSizeByDataType(ge::DT_FLOAT16) &&
         dtypeByte_ != ge::GetSizeByDataType(ge::DT_FLOAT)) {
-        OP_LOGD(opName_, "Stream K tiling is only supported for bf16/fp16/fp32/hf32 dataType.");
+        OP_LOGD(opName_,
+                "Stream K tiling is only supported for bf16/fp16/fp32/hf32 dataType, dtype size:%d, expected dtype "
+                "size:%u, %u or %u",
+                dtypeByte_, ge::GetSizeByDataType(ge::DT_BF16), ge::GetSizeByDataType(ge::DT_FLOAT16),
+                ge::GetSizeByDataType(ge::DT_FLOAT));
         return false;
     }
     // DW默认支持确定性，不再使用开关
@@ -140,7 +144,11 @@ void Conv3DBackpropFilterV2StreamKTiling::AdjustSmallCaseBaseBlockForStreamK(uin
         }
 
         if (singleShapeM * blockTiling_.blockBaseN * L0C_DTYPE_BYTE > platformInfo_.l0c_size) {
-            OP_LOGD(opName_, "Base block exceeds L0C size after adjustment, stop adjusting block baseM");
+            OP_LOGD(opName_,
+                    "Base block exceeds L0C size after adjustment, stop adjusting block baseM, singleShapeM:%lu, "
+                    "baseN:%u, required size:%lu bytes, L0C size:%lu bytes",
+                    singleShapeM, blockTiling_.blockBaseN, singleShapeM * blockTiling_.blockBaseN * L0C_DTYPE_BYTE,
+                    platformInfo_.l0c_size);
             break;
         }
 
@@ -177,7 +185,11 @@ void Conv3DBackpropFilterV2StreamKTiling::AdjustSmallCaseBaseBlockForSingleCoreN
 
         uint64_t blockBaseK = GetBaseK(blockTiling_.blockBaseM, singleCoreN);
         if (singleCoreN * blockTiling_.blockBaseM * L0C_DTYPE_BYTE > platformInfo_.l0c_size) {
-            OP_LOGD(opName_, "Base block exceeds L0C size after adjustment, singleCoreN[%lu].", singleCoreN);
+            OP_LOGD(opName_,
+                    "Base block exceeds L0C size after adjustment, singleCoreN[%lu], baseM[%u], required size[%lu "
+                    "bytes], L0C size[%lu bytes]",
+                    singleCoreN, blockTiling_.blockBaseM, singleCoreN * blockTiling_.blockBaseM * L0C_DTYPE_BYTE,
+                    platformInfo_.l0c_size);
             continue;
         }
 
@@ -227,7 +239,8 @@ void Conv3DBackpropFilterV2StreamKTiling::AdjustSmallCaseBaseBlock()
     totalCnt = mBlockCnt * nBlockCnt * runInfo_.kd * runInfo_.real_g;
     if (totalCnt > (platformInfo_.core_num >> 1) && totalCnt < platformInfo_.core_num &&
         blockTiling_.blockBaseN >= blockTiling_.blockBaseM) {
-        OP_LOGD(opName_, "begin adjust the block baseN: totalCnt[%lu]", totalCnt);
+        OP_LOGD(opName_, "begin adjust the block baseN: totalCnt[%lu], coreNum[%u], baseN[%u], baseM[%u]", totalCnt,
+                platformInfo_.core_num, blockTiling_.blockBaseN, blockTiling_.blockBaseM);
         AdjustSmallCaseBaseBlockForSingleCoreN(mBlockCnt, nBlockCnt);
     }
 }
@@ -394,14 +407,25 @@ void Conv3DBackpropFilterV2StreamKTiling::DoStreamKTiling()
     if (streamkCnt == CONST_ZERO) {
         // 没有尾轮基本块
         blockTiling_.streamkType = NO_STREAMK_CALC;
-        OP_LOGD(opName_, "The basic block streamk template does not need to process the tail block.");
+        OP_LOGD(opName_,
+                "The basic block streamk template does not need to process the tail block, totalCnt[%lu], "
+                "coreNum[%u], streamkCnt[%lu].",
+                totalCnt, platformInfo_.core_num, streamkCnt);
     } else if (streamkCnt > (platformInfo_.core_num >> 1)) {
         // 尾轮的基本块超过一半的核，不做streamk
         blockTiling_.streamkType = NO_STREAMK_CALC;
-        OP_LOGD(opName_, "The basic block streamk template does not process the tail block.");
+        OP_LOGD(opName_,
+                "The basic block streamk template does not process the tail block, totalCnt[%lu], coreNum[%u], "
+                "streamkCnt[%lu], max streamkCnt[%u].",
+                totalCnt, platformInfo_.core_num, streamkCnt, platformInfo_.core_num >> 1);
     } else if (deterNotSupportFormat_) {
         blockTiling_.streamkType = NO_STREAMK_CALC;
-        OP_LOGD(opName_, "The basic block streamk template only processes the format of NCDHW/NHWC/HWCN.");
+        OP_LOGD(opName_,
+                "The basic block streamk template does not support current formats, x format:%s, out_backprop "
+                "format:%s, filter format:%s",
+                ge::TypeUtils::FormatToSerialString(format_.fmapFormat).c_str(),
+                ge::TypeUtils::FormatToSerialString(format_.dedyFormat).c_str(),
+                ge::TypeUtils::FormatToSerialString(format_.filterFormat).c_str());
     } else {
         blockTiling_.coreStreamK = platformInfo_.core_num / streamkCnt;
 
@@ -424,8 +448,10 @@ void Conv3DBackpropFilterV2StreamKTiling::DoStreamKTiling()
     }
 
     blockTiling_.usedCoreNum = CalcUsedCoreNum(totalCnt);
-    OP_LOGD(opName_, "Finish doing basic block stream k tiling, totalCnt[%lu], coreStreamK[%u], usedCoreNum[%u].",
-            totalCnt, blockTiling_.coreStreamK, blockTiling_.usedCoreNum);
+    OP_LOGD(opName_,
+            "Finish doing basic block stream k tiling, totalCnt[%lu], coreStreamK[%u], usedCoreNum[%u], "
+            "streamkType[%u].",
+            totalCnt, blockTiling_.coreStreamK, blockTiling_.usedCoreNum, blockTiling_.streamkType);
 }
 
 uint32_t Conv3DBackpropFilterV2StreamKTiling::CalcUsedCoreNum(uint64_t totalCnt) const

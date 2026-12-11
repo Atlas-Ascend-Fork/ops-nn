@@ -289,7 +289,9 @@ bool SetOutputPaddingAttr(const gert::TilingContext* context, Conv3dBpFilterV2Ru
     // output_padding is OpDef attr at fixed index 6, after enable_hf32(5) and before padding(7)
     const auto outputPadding = attrs->GetAttrPointer<gert::ContinuousVector>(OUTPUT_PADDING_INDEX);
     if (outputPadding == nullptr || outputPadding->GetSize() != CONV_BACKPROP_SHAPE_DIM) {
-        OP_LOGD(op_name, "output_padding not found or invalid, use default value 0");
+        OP_LOGD(op_name, "output_padding not found or invalid, use default value 0, size:%zu, expected size:%zu",
+                outputPadding == nullptr ? 0U : static_cast<size_t>(outputPadding->GetSize()),
+                static_cast<size_t>(CONV_BACKPROP_SHAPE_DIM));
         runInfoV2.output_padding.output_padding_d = 0;
         runInfoV2.output_padding.output_padding_h = 0;
         runInfoV2.output_padding.output_padding_w = 0;
@@ -511,7 +513,8 @@ bool SetFmapDesc(const gert::TilingContext* context, Conv3dBpFilterV2RunInfo& ru
     runInfoV2.a_dtype = inputDesc->GetDataType();
     int32_t a_dtype_bytes = ge::GetSizeByDataType(runInfoV2.a_dtype);
     if (a_dtype_bytes == -1) {
-        CUBE_INNER_ERR_REPORT(op_name, "failed to get x dtype size");
+        CUBE_INNER_ERR_REPORT(op_name, "failed to get x dtype size, x dtype:%s, dtype size:%d",
+                              ge::TypeUtils::DataTypeToSerialString(runInfoV2.a_dtype).c_str(), a_dtype_bytes);
         return false;
     }
     runInfoV2.a_dtype_bytes = a_dtype_bytes;
@@ -593,7 +596,8 @@ static bool SetGradOutputDtypeBytes(const char* op_name, const gert::CompileTime
     runInfoV2.b_dtype = gradOutputDesc->GetDataType();
     int32_t b_dtype_bytes = ge::GetSizeByDataType(runInfoV2.b_dtype);
     if (b_dtype_bytes == -1) {
-        CUBE_INNER_ERR_REPORT(op_name, "failed to get filter_shape dtype size");
+        CUBE_INNER_ERR_REPORT(op_name, "failed to get out_backprop dtype size, dtype:%s, dtype size:%d",
+                              ge::TypeUtils::DataTypeToSerialString(runInfoV2.b_dtype).c_str(), b_dtype_bytes);
         return false;
     }
     runInfoV2.b_dtype_bytes = b_dtype_bytes;
@@ -721,7 +725,8 @@ static bool SetOutputDtypeBytes(const char* op_name, const gert::CompileTimeTens
     runInfoV2.c_dtype = outputDesc->GetDataType();
     int32_t c_dtype_bytes = ge::GetSizeByDataType(runInfoV2.c_dtype);
     if (c_dtype_bytes == -1) {
-        CUBE_INNER_ERR_REPORT(op_name, "failed to get output_shape dtype size");
+        CUBE_INNER_ERR_REPORT(op_name, "failed to get y dtype size, dtype:%s, dtype size:%d",
+                              ge::TypeUtils::DataTypeToSerialString(runInfoV2.c_dtype).c_str(), c_dtype_bytes);
         return false;
     }
     runInfoV2.c_dtype_bytes = c_dtype_bytes;
@@ -950,7 +955,8 @@ bool SetConvBackpropFilterAttrs(const gert::TilingContext* context, Conv3dBpFilt
 
     const auto attrs = context->GetAttrs();
     if (attrs->GetAttrNum() <= PADDING_INDEX) {
-        OP_LOGD(op_name, "no padding attr, skip calc and check");
+        OP_LOGD(op_name, "no padding attr, skip calc and check, attr num:%zu, padding attr index:%zu",
+                attrs->GetAttrNum(), static_cast<size_t>(PADDING_INDEX));
         return true;
     }
 
@@ -968,10 +974,13 @@ bool SetConvBackpropFilterAttrs(const gert::TilingContext* context, Conv3dBpFilt
         return false;
     }
 
-    if (std::max({runInfoV2.pad_f, runInfoV2.pad_b, runInfoV2.pad_u, runInfoV2.pad_d, runInfoV2.pad_l,
-                  runInfoV2.pad_r}) > 0) {
-        OP_LOGD(op_name, "gradient calculation in padding regions is shape-dependent. Certain kernel optimizations "
-                         "may skip computation and explicitly force these gradients to 0");
+    const int32_t maxPad = std::max(
+        {runInfoV2.pad_f, runInfoV2.pad_b, runInfoV2.pad_u, runInfoV2.pad_d, runInfoV2.pad_l, runInfoV2.pad_r});
+    if (maxPad > 0) {
+        OP_LOGD(op_name,
+                "gradient calculation in padding regions is shape-dependent. Certain kernel optimizations "
+                "may skip computation and explicitly force these gradients to 0, max pad:%d",
+                maxPad);
     }
     return CheckGradOutputShape(context, runInfoV2);
 }

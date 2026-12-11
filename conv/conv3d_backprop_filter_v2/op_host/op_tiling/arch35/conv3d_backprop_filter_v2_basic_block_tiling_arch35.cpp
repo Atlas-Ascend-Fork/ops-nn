@@ -502,6 +502,13 @@ bool Conv3DDWV2BasicBlockTilingArch35::checkLargeSpecs()
         runInfo_.dilation_w > MAX_DILATION_W || runInfo_.stride_h > MAX_STRIDE_H || runInfo_.stride_w > MAX_STRIDE_W ||
         runInfo_.pad_l > MAX_PADDING_W || runInfo_.pad_r > MAX_PADDING_W || runInfo_.pad_u > MAX_PADDING_H ||
         runInfo_.pad_d > MAX_PADDING_H) {
+        OP_LOGD(opName_,
+                "kernel, dilation, stride or padding exceeds load3d limits, kh:%d, kw:%d, dilation[h, w]:[%d, %d], "
+                "stride[h, w]:[%d, %d], pad[l, r, u, d]:[%d, %d, %d, %d], limits: kernel, dilation and padding:%d, "
+                "stride:%d",
+                runInfo_.kh, runInfo_.kw, runInfo_.dilation_h, runInfo_.dilation_w, runInfo_.stride_h,
+                runInfo_.stride_w, runInfo_.pad_l, runInfo_.pad_r, runInfo_.pad_u, runInfo_.pad_d, MAX_KERNEL_H,
+                MAX_STRIDE_H);
         return true;
     }
 
@@ -515,7 +522,10 @@ bool Conv3DDWV2BasicBlockTilingArch35::checkLargeSpecs()
         // kStartPt就有可能大于65535
         // 超出kStartPt的上限导致翻转
         // 因此k轴大小超过65536时也按超大kernel做切分处理
-        OP_LOGD(opName_, "the kernel is too large, may exceed load3d kStartPt limit");
+        OP_LOGD(opName_,
+                "the kernel is too large, may exceed load3d kStartPt limit, kh:%d, kw:%d, k0:%u, k axis size:%d, "
+                "limit:%d",
+                runInfo_.kh, runInfo_.kw, runInfo_.k0, load3dK, LOAD3D_KSTART_MAX + 1);
         return true;
     }
 
@@ -770,6 +780,12 @@ uint64_t Conv3DDWV2BasicBlockTilingArch35::IsCurBlockL1Invalid(const BasicBlockT
     uint64_t al1LoadSize = CalAL1Bound(blockTiling) * static_cast<uint64_t>(dtypeByte_) * blockTiling.dbL1A;
     uint64_t bl1LoadSize = CalBL1Bound(blockTiling) * static_cast<uint64_t>(dtypeByte_) * blockTiling.dbL1B;
     bool invalidL1LoadSize = al1LoadSize + bl1LoadSize > platformInfo_.l1_size;
+    if (invalidL1LoadSize) {
+        OP_LOGD(opName_,
+                "current block exceeds L1 size, al1LoadSize:%lu bytes, bl1LoadSize:%lu bytes, total:%lu bytes, L1 "
+                "size:%lu bytes",
+                al1LoadSize, bl1LoadSize, al1LoadSize + bl1LoadSize, platformInfo_.l1_size);
+    }
 
     return invalidL1LoadSize;
 }
@@ -1209,7 +1225,11 @@ bool Conv3DDWV2BasicBlockTilingArch35::CheckFormat()
                               (runInfo_.kd != 1 || runInfo_.di != 1 || runInfo_.dout != 1);
     if (isNo2DFilterFormat) {
         OP_LOGD(opName_,
-                "When filterFormat is NDHWC or DHWCN and the D axis is greater than 1, streamK is not supported");
+                "When filterFormat is NDHWC or DHWCN and the D axis is greater than 1, streamK is not supported, "
+                "filter format:%s, kd:%d, di:%d, dout:%d, supported: filter format is not NDHWC or DHWCN, or kd, di "
+                "and dout are all 1",
+                ge::TypeUtils::FormatToSerialString(format_.filterFormat).c_str(), runInfo_.kd, runInfo_.di,
+                runInfo_.dout);
     }
     deterNotSupportFormat_ = (format_.fmapFormat != ge::FORMAT_NCDHW && format_.fmapFormat != ge::FORMAT_NDHWC) ||
                              (format_.dedyFormat != ge::FORMAT_NCDHW && format_.dedyFormat != ge::FORMAT_NDHWC) ||
