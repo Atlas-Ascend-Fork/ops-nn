@@ -1,1 +1,4306 @@
-[{"id": 0, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [21, 7, 1, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 1, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [21, 7], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 2, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [257], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 3, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [21, 1, 21, 1, 1, 15, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 4, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [7, 15, 1, 15, 7], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 5, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [15, 17, 8, 9], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 6, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [21, 9, 1, 1, 9, 1, 17, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 7, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [20, 19, 1, 16, 1, 9], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 8, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [255, 1, 255], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 9, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [8, 1, 15, 15, 1, 7, 1, 9], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 10, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 11, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 12, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 13, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [1, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 14, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [7], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 15, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [1, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 16, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [7, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 17, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [8], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 18, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [1, 7], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 19, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [7], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 20, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [8, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 21, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [7], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 22, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [1, 7], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 23, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [9, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 24, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [8], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 25, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [8], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 26, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [1, 9], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 27, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [8, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 28, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [8, 1, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 29, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [9, 1, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 30, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [9], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 31, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [8, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 32, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [9], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 33, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [1, 9], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 34, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [1, 1, 9], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 35, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [15], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 36, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [9, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 37, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [9], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 38, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [16], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 39, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [9, 1, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 40, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [1, 9], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 41, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [1, 16], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 42, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [15], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 43, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [15], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 44, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [16, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 45, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [16], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 46, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [15, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 47, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [17], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 48, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [16, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 49, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [16], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 50, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [17, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 51, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [17], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 52, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [16, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 53, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [1, 17, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 54, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [17, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 55, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [1, 16], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 56, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [19], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 57, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [1, 17], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 58, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [17], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 59, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [20], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 60, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [19], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 61, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [1, 1, 17], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 62, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp16", "shape": [1, 20], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 63, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "bf16", "shape": [19, 1], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}, {"id": 64, "name": "hard_swish", "aclnn_name": "aclnnHardswish", "triton_name": null, "version": "v2.1", "expected_error_msg": null, "api": "pytorch", "api_type": "hard_swish_function", "aclnn_api_type": "aclnn_function", "triton_api_type": "triton_function", "fusion_api_type": "fusion_function", "fusion_mode": null, "dist_api_type": "dist_function", "backward": false, "standard": {"acc": "single_bm", "perf": "not_key"}, "outputs": null, "inputs": [{"name": "self", "type": "tensor", "required": true, "dtype": "fp32", "shape": [1, 19], "range_values": [-10, 10], "backward": true, "align_32B": null, "outlier_values": null}], "acl_json": "", "method_inputs": null, "tensor_input": null, "save_name": null, "uuid": null, "downloaded": false, "is_boundary": false, "xrun_cs_name": null, "xrun_data": null}]
+[
+  {
+    "id": 0,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          21,
+          7,
+          1,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 1,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          21,
+          7
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 2,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          257
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 3,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          21,
+          1,
+          21,
+          1,
+          1,
+          15,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 4,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          7,
+          15,
+          1,
+          15,
+          7
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 5,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          15,
+          17,
+          8,
+          9
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 6,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          21,
+          9,
+          1,
+          1,
+          9,
+          1,
+          17,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 7,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          20,
+          19,
+          1,
+          16,
+          1,
+          9
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 8,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          255,
+          1,
+          255
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 9,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          8,
+          1,
+          15,
+          15,
+          1,
+          7,
+          1,
+          9
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 10,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 11,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 12,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 13,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          1,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 14,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          7
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 15,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          1,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 16,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          7,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 17,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          8
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 18,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          1,
+          7
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 19,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          7
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 20,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          8,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 21,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          7
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 22,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          1,
+          7
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 23,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          9,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 24,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          8
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 25,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          8
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 26,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          1,
+          9
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 27,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          8,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 28,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          8,
+          1,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 29,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          9,
+          1,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 30,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          9
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 31,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          8,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 32,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          9
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 33,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          1,
+          9
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 34,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          1,
+          1,
+          9
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 35,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          15
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 36,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          9,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 37,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          9
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 38,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          16
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 39,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          9,
+          1,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 40,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          1,
+          9
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 41,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          1,
+          16
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 42,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          15
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 43,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          15
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 44,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          16,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 45,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          16
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 46,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          15,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 47,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          17
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 48,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          16,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 49,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          16
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 50,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          17,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 51,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          17
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 52,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          16,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 53,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          1,
+          17,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 54,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          17,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 55,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          1,
+          16
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 56,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          19
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 57,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          1,
+          17
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 58,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          17
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 59,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          20
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 60,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          19
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 61,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          1,
+          1,
+          17
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 62,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          1,
+          20
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 63,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          19,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 64,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          1,
+          19
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 65,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          131073
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 66,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          7,
+          21,
+          16,
+          1,
+          19,
+          1,
+          8,
+          1
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 67,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          1,
+          8,
+          1,
+          7,
+          7,
+          8,
+          21,
+          8
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 68,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          15,
+          1,
+          17,
+          15,
+          257
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 69,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          7,
+          16,
+          1,
+          256,
+          8,
+          15
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 70,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 71,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          0
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 72,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          0
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 73,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          1023,
+          65
+        ],
+        "range_values": [
+          -3.5,
+          -2.5
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 74,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          1023,
+          65
+        ],
+        "range_values": [
+          2.5,
+          3.5
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 75,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          2048,
+          3
+        ],
+        "range_values": [
+          -3.2,
+          3.2
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 76,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          2048,
+          5
+        ],
+        "range_values": [
+          -3.01,
+          2.99
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 77,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          3,
+          7,
+          15,
+          31
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 78,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          2,
+          3,
+          5,
+          7,
+          11
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 79,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          2,
+          3,
+          5,
+          7,
+          9,
+          11
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 80,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          2,
+          2,
+          3,
+          5,
+          7,
+          11,
+          13
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 81,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          1048577
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 82,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          4097,
+          257
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 83,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "bf16",
+        "shape": [
+          2,
+          2,
+          2,
+          3,
+          3,
+          5,
+          5,
+          7
+        ],
+        "range_values": [
+          -10,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 84,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          513,
+          129
+        ],
+        "range_values": [
+          0,
+          10
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 85,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp32",
+        "shape": [
+          1023,
+          65
+        ],
+        "range_values": [
+          "-inf",
+          "inf"
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  },
+  {
+    "id": 86,
+    "name": "hard_swish",
+    "aclnn_name": "aclnnHardswish",
+    "triton_name": null,
+    "version": "v2.1",
+    "expected_error_msg": null,
+    "api": "pytorch",
+    "api_type": "hard_swish_function",
+    "aclnn_api_type": "aclnn_function",
+    "triton_api_type": "triton_function",
+    "fusion_api_type": "fusion_function",
+    "fusion_mode": null,
+    "dist_api_type": "dist_function",
+    "backward": false,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "outputs": null,
+    "inputs": [
+      {
+        "name": "self",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [
+          2048,
+          63
+        ],
+        "range_values": [
+          "nan"
+        ],
+        "backward": true,
+        "align_32B": null,
+        "outlier_values": null
+      }
+    ],
+    "acl_json": "",
+    "method_inputs": null,
+    "tensor_input": null,
+    "save_name": null,
+    "uuid": null,
+    "downloaded": false,
+    "is_boundary": false,
+    "xrun_cs_name": null,
+    "xrun_data": null
+  }
+]

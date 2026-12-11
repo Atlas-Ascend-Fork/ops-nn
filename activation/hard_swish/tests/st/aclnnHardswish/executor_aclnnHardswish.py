@@ -10,14 +10,28 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 import torch
+
 from atk.configs.dataset_config import InputDataset
 from atk.tasks.api_execute import register
 from atk.tasks.api_execute.base_api import BaseApi
+from atk.tasks.api_execute.aclnn_base_api import AclnnBaseApi
 
 
 @register("hard_swish_function")
-class AclnnHardswish(BaseApi):
+class HardswishApi(BaseApi):
+    """Hardswish标杆执行器: x>3取x, x<=-3取0, 中段x*(x+3)/6."""
+
     def __call__(self, input_data: InputDataset, with_output: bool = False):
         input_self = input_data.kwargs["self"]
+
         output = torch.nn.functional.hardswish(input_self)
         return output
+
+
+@register("aclnn_function")
+class AclnnHardswish(AclnnBaseApi):
+    def get_cpp_func_signature_type(self):
+        return (
+            "aclnnStatus aclnnHardswishGetWorkspaceSize(const aclTensor* self, "
+            "const aclTensor* out, uint64_t* workspaceSize, aclOpExecutor** executor)"
+        )
