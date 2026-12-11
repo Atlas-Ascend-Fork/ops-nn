@@ -46,7 +46,7 @@
 
 矩阵乘后依次连接`AscendDequant`和`AscendQuant`，且满足[使用约束](#使用约束)以及下述常量和输出连接要求时，将三个节点融合为表中对应的矩阵乘算子，输出为INT8。
 
-三节点融合要求在编译期能够取得`AscendDequant.deq_scale`的常量值，以及`AscendQuant.scale`、`AscendQuant.offset`的属性值。本规则按[三节点 scale 编码](#三节点-scale-编码)生成一维UINT64常量张量，并将其连接到融合后的缩放参数输入。图中的`scale_fused`表示这个常量张量。
+三节点融合要求在编译期能够取得`AscendDequant.deq_scale`的常量值，以及`AscendQuant.scale`、`AscendQuant.offset`的属性值。本规则按[三节点scale编码](#三节点scale编码)生成一维UINT64常量张量，并将其连接到融合后的缩放参数输入。图中的`scale_fused`表示这个常量张量。
 
 图中的`offset=o`是`AscendQuant`的属性，不是`QuantBatchMatmulV3.offset`输入。三节点融合将该偏移信息编码在新生成的缩放参数中，不单独连接`offset`输入，也不为参数合并新增运行期乘法或加法节点。
 
@@ -108,12 +108,12 @@
 
 | 检查项 | 要求 |
 | ---- | ---- |
-| 矩阵乘节点的输入 | input 0和input 1须连接数据，类型符合[融合模式](#融合模式)的输入识别范围。除input 2的可选`bias`外，其他输入不得连接数据。bias端口的三种状态见[bias 与可选输入](#bias-与可选输入) |
+| 矩阵乘节点的输入 | input 0和input 1须连接数据，类型符合[融合模式](#融合模式)的输入识别范围。除input 2的可选`bias`外，其他输入不得连接数据。bias端口的三种状态见[bias与可选输入](#bias与可选输入) |
 | INT8×INT8输入的数据格式 | 第一个输入为ND、NCHW、NHWC、HWCN、CHWN、NDHWC、NCDHW、DHWCN或DHWNC；第二个输入支持这些格式及FRACTAL_NZ |
 | 仅权重量化输入的数据格式 | 两个数据输入均为ND、NCHW、NHWC、HWCN、CHWN、NDHWC、NCDHW、DHWCN或DHWNC |
 | `AscendDequant`两节点融合的输出 | 融合后固定为FLOAT16；即使融合前`AscendDequant`输出为FLOAT32，融合后也不会保留该输出类型 |
 | `AscendRequant`两节点融合的输出 | 融合规则沿用源`AscendRequant`输出描述中的INT8、FLOAT16或FLOAT32数据类型，执行规格见[矩阵乘与AscendRequant融合](#矩阵乘与ascendrequant融合) |
-| 三节点融合 | `AscendQuant`输出为INT8。编译期须能读取UINT64编码的`deq_scale`常量和`AscendQuant.scale`、`AscendQuant.offset`，并按[三节点 scale 编码](#三节点-scale-编码)生成缩放参数。生成的参数须符合目标算子在所用平台上的输入要求 |
+| 三节点融合 | `AscendQuant`输出为INT8。编译期须能读取UINT64编码的`deq_scale`常量和`AscendQuant.scale`、`AscendQuant.offset`，并按[三节点scale编码](#三节点scale编码)生成缩放参数。生成的参数须符合目标算子在所用平台上的输入要求 |
 
 输出类型需要与下游节点的输入要求一致。尤其是`AscendDequant`的两节点融合，不能假定融合后仍提供FLOAT32结果。
 
