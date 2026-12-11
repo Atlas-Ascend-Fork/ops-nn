@@ -160,6 +160,74 @@ __aicore__ inline void PowerSignExp(const AscendC::LocalTensor<float>& dst, cons
     AscendC::PipeBarrier<PIPE_V>();
 }
 
+__simd_vf__ inline void PowerSignReducedExpVf(__ubuf__ float* dst, __ubuf__ float* signs, float coefficient,
+                                              float logbase, float signDecay, uint32_t count)
+{
+    using namespace AscendC;
+    constexpr uint32_t width = GetVecLen() / sizeof(float);
+    const uint16_t repeats = static_cast<uint16_t>((count + width - 1) / width);
+    static constexpr Reg::CastTrait exponentToInt = {Reg::RegLayout::UNKNOWN, Reg::SatMode::NO_SAT,
+                                                     Reg::MaskMergeMode::ZEROING, RoundMode::CAST_FLOOR};
+    constexpr float log2e = 1.4426950216293335f;
+    Reg::RegTensor<float> input, x, zero, base2, exponent, fraction, result, negativeLn2Hi, negativeLn2Lo, sign;
+    Reg::RegTensor<int32_t> powerOfTwo;
+    Reg::RegTensor<float> logbaseReg, decayReg, negCoefficient, low;
+    Reg::MaskReg active, ordered;
+    Reg::Duplicate(zero, 0.0f);
+    Reg::Duplicate(logbaseReg, logbase);
+    Reg::Duplicate(decayReg, signDecay);
+    Reg::Duplicate(negCoefficient, -coefficient);
+    uint32_t lanes = width;
+    auto all = Reg::UpdateMask<float>(lanes);
+    // Recover the low part of logbase * signDecay once per vector function call.
+    PowerSignFma(low, logbaseReg, decayReg, negCoefficient, all);
+    Reg::Duplicate(negativeLn2Hi, -0.693145751953125f);
+    Reg::Duplicate(negativeLn2Lo, -1.428606765330187e-6f);
+    for (uint16_t i = 0; i < repeats; ++i) {
+        active = Reg::UpdateMask<float>(count);
+        Reg::LoadAlign<float, Reg::DataCopyMode::DATA_BLOCK_COPY>(sign, signs + i * width, 1, active);
+        Reg::Muls(input, sign, coefficient, active);
+        Reg::Compare<float, CMPMODE::EQ>(ordered, input, input, active);
+        Reg::Select(x, input, zero, ordered);
+
+        // Use k = ceil(x * log2(e)) so the residual x - k * ln(2) stays near [-ln(2), 0].
+        // Splitting ln(2) keeps cancellation in the range reduction accurate.
+        Reg::Muls(base2, x, log2e, active);
+        Reg::Truncate<float, RoundMode::CAST_CEIL>(exponent, base2, active);
+        PowerSignFma(fraction, exponent, negativeLn2Hi, x, active);
+        PowerSignFma(fraction, exponent, negativeLn2Lo, fraction, active);
+        // Add the signed low part after removing k * ln(2) to retain it in FP32.
+        PowerSignFma(fraction, sign, low, fraction, active);
+        Reg::Exp(result, fraction, active);
+
+        // The caller bounds x so the scale 2^exponent is a normal FP32 value.
+        Reg::Cast<int32_t, float, exponentToInt>(powerOfTwo, exponent, active);
+        Reg::Adds(powerOfTwo, powerOfTwo, 127, active);
+        Reg::ShiftLefts(powerOfTwo, powerOfTwo, static_cast<int16_t>(23), active);
+        Reg::Mul(result, result, reinterpret_cast<Reg::RegTensor<float>&>(powerOfTwo), active);
+        Reg::Select(result, result, input, ordered);
+        Reg::StoreAlign(dst + i * width, result, active);
+    }
+}
+
+__aicore__ inline void PowerSignExpFp32(const AscendC::LocalTensor<float>& dst,
+                                        const AscendC::LocalTensor<float>& signs, float coefficient, float logbase,
+                                        float signDecay, uint32_t count)
+{
+    // A finite sign product gives an exponent of zero or +/-coefficient. Bound the
+    // reduced path so both the scale and the final exponential stay normal in FP32.
+    const float magnitude = coefficient < 0.0f ? -coefficient : coefficient;
+    if (magnitude > 0.25f && magnitude <= 87.0f) {
+        PowerSignReducedExpVf(reinterpret_cast<__ubuf__ float*>(dst.GetPhyAddr()),
+                              reinterpret_cast<__ubuf__ float*>(signs.GetPhyAddr()), coefficient, logbase, signDecay,
+                              count);
+        AscendC::PipeBarrier<PIPE_V>();
+    } else {
+        PowerSignMuls(signs, signs, coefficient, count);
+        PowerSignExp(dst, signs, count);
+    }
+}
+
 // Eigen's floating-point sign preserves NaN. AscendC::Sign selects zero
 // when both comparisons are false, which would hide NaN in the momentum.
 __simd_vf__ inline void PowerSignSignFp32(__ubuf__ float* dst, __ubuf__ float* src, uint32_t count)
