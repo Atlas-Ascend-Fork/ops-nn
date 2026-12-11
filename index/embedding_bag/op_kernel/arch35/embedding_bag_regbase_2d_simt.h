@@ -28,7 +28,7 @@ template <typename W, typename I, typename O, typename P, typename COMP_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_NUM) inline void SimtComputeSumWithPerSample2D(
     __gm__ W* weights, __gm__ I* indices, __gm__ W* perSampleWeights, __gm__ W* y, __gm__ P* offset2bag,
     __gm__ P* bagSize, COMP_T numBags, COMP_T numIndices, COMP_T indicesSize, COMP_T chunkPerBag, COMP_T magic,
-    COMP_T shift, COMP_T embeddingDimSize, COMP_T paddingIdx)
+    COMP_T shift, COMP_T embeddingDimSize, int64_t paddingIdx)
 {
     COMP_T numChunks = numBags * chunkPerBag;
     COMP_T chunkStride = gridDim.x * blockDim.y;
@@ -66,7 +66,7 @@ template <typename W, typename I, typename O, typename P, typename COMP_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_NUM) inline void SimtComputeSum2D(
     __gm__ W* weights, __gm__ I* indices, __gm__ W* y, __gm__ P* offset2bag, __gm__ P* bagSize, COMP_T numBags,
     COMP_T numIndices, COMP_T indicesSize, COMP_T chunkPerBag, COMP_T magic, COMP_T shift, COMP_T embeddingDimSize,
-    COMP_T paddingIdx)
+    int64_t paddingIdx)
 {
     COMP_T chunkOffset = blockIdx.x * blockDim.y + threadIdx.y;
     COMP_T chunkStride = gridDim.x * blockDim.y;
@@ -103,7 +103,7 @@ template <typename W, typename I, typename O, typename P, typename COMP_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_NUM) inline void SimtComputeMean2D(
     __gm__ W* weights, __gm__ I* indices, __gm__ W* y, __gm__ P* offset2bag, __gm__ P* bagSize, COMP_T numBags,
     COMP_T numIndices, COMP_T indicesSize, COMP_T chunkPerBag, COMP_T magic, COMP_T shift, COMP_T embeddingDimSize,
-    COMP_T paddingIdx)
+    int64_t paddingIdx)
 {
     COMP_T numChunks = numBags * chunkPerBag;
     COMP_T chunkOffset = blockIdx.x * blockDim.y + threadIdx.y;
@@ -143,7 +143,7 @@ template <typename W, typename I, typename O, typename P, typename COMP_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_NUM) inline void SimtComputeMax2D(
     __gm__ W* weights, __gm__ I* indices, __gm__ W* y, __gm__ P* offset2bag, __gm__ P* bagSize, __gm__ P* maxIndices,
     COMP_T numBags, COMP_T numIndices, COMP_T indicesSize, COMP_T chunkPerBag, COMP_T magic, COMP_T shift,
-    COMP_T embeddingDimSize, COMP_T paddingIdx)
+    COMP_T embeddingDimSize, int64_t paddingIdx)
 {
     W negInf = GetNegInf<W>();
     COMP_T chunkStride = gridDim.x * blockDim.y;
@@ -229,7 +229,7 @@ __aicore__ inline void EmbeddingBagRegBaseSimt2D<W, I, O, P, COMP_T>::Process()
     int64_t mode = tilingData_.mode;
     int64_t isNeedSampleWeight = tilingData_.isNeedSampleWeight;
     COMP_T numBags = tilingData_.nBags;
-    COMP_T paddingIdx = tilingData_.paddingIdx;
+    int64_t paddingIdx = tilingData_.paddingIdx;
     COMP_T indicesSize = tilingData_.indiceSize;
     COMP_T numIndices = tilingData_.indicesNumel;
     COMP_T embeddingDimSize = tilingData_.embeddingDim;

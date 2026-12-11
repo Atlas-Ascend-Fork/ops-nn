@@ -116,9 +116,9 @@ TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_0)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -219,9 +219,9 @@ TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_1)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -322,9 +322,9 @@ TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_3)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -776,6 +776,7 @@ TEST_F(EmbeddingBagRegbaseTiling, optional_offsets_preserves_sample_weights_and_
                           .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                           .NodeInputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
                           .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                           .NodeAttrs({{"mode", Ops::NN::AnyValue::CreateFrom<std::string>("sum")},
                                       {"scale_grad_by_freq", Ops::NN::AnyValue::CreateFrom<bool>(false)},
                                       {"sparse", Ops::NN::AnyValue::CreateFrom<bool>(false)},
@@ -794,4 +795,316 @@ TEST_F(EmbeddingBagRegbaseTiling, optional_offsets_preserves_sample_weights_and_
         EXPECT_EQ(tiling.sampleWeightNum_, 6);
         EXPECT_FALSE(tiling.inclueLastOfst_);
     }
+}
+
+namespace {
+uint64_t RunEmbeddingBagRegbaseTiling(
+    gert::StorageShape& weight, gert::StorageShape& indices, gert::StorageShape& offsets, gert::StorageShape& output,
+    gert::StorageShape& offset2bag, gert::StorageShape& bagSize, gert::StorageShape& maxIndices,
+    ge::DataType indicesDtype, ge::DataType offsetsDtype, gert::StorageShape* perSampleWeights = nullptr,
+    const char* mode = "max", ge::graphStatus* status = nullptr, ge::DataType weightDtype = ge::DT_FLOAT,
+    ge::DataType perSampleWeightsDtype = ge::DT_FLOAT, ge::DataType yDtype = ge::DT_FLOAT)
+{
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("EmbeddingBag");
+    EXPECT_NE(opImpl, nullptr);
+    string compile_info_string = R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                                                        "Intrinsic_fix_pipe_l0c2out": false,
+                                                        "Intrinsic_data_move_l12ub": true,
+                                                        "Intrinsic_data_move_l0c2ub": true,
+                                                        "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                        "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                                                        "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                                                        "CORE_NUM": 48}
+                                    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    map<string, string> npuarchs = {{"NpuArch", "3510"}};
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    struct EmbeddingBagCompileInfo {
+        int32_t totalCoreNum = 0;
+        int64_t sysWorkspaceSize = 0;
+        int64_t ubSizePlatForm = 0;
+        bool isRegBase = true;
+    } compile_info;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    EXPECT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", npuarchs);
+    EXPECT_EQ(opImpl->tiling_parse(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    EXPECT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+
+    gert::TilingContextFaker faker;
+    faker.NodeIoNum(perSampleWeights == nullptr ? 3 : 4, 4)
+        .IrInstanceNum(perSampleWeights == nullptr ? std::vector<uint32_t>{1, 1, 1} : std::vector<uint32_t>{1, 1, 1, 1})
+        .InputShapes(perSampleWeights == nullptr ?
+                         std::vector<gert::StorageShape*>{&weight, &indices, &offsets} :
+                         std::vector<gert::StorageShape*>{&weight, &indices, &offsets, perSampleWeights})
+        .OutputShapes({&output, &offset2bag, &bagSize, &maxIndices})
+        .CompileInfo(&compile_info)
+        .NodeAttrs({{"mode", Ops::NN::AnyValue::CreateFrom<std::string>(mode)},
+                    {"scale_grad_by_freq", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                    {"sparse", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                    {"include_last_offset", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                    {"padding_idx", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)}})
+        .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+        .NodeInputTd(0, weightDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(1, indicesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(2, offsetsDtype, ge::FORMAT_ND, ge::FORMAT_ND);
+    if (perSampleWeights != nullptr) {
+        faker.NodeInputTd(3, perSampleWeightsDtype, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    auto holder = faker.NodeOutputTd(0, yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, indicesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, indicesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, indicesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    EXPECT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", npuarchs);
+    auto tilingStatus = opImpl->tiling(tiling_context);
+    if (status != nullptr) {
+        *status = tilingStatus;
+    } else {
+        EXPECT_EQ(tilingStatus, ge::GRAPH_SUCCESS);
+    }
+    return tiling_context->GetTilingKey();
+}
+} // namespace
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_simt_301_large_nbags)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{67108864}, {67108864}};
+    gert::StorageShape offsets = {{67108864}, {67108864}};
+    gert::StorageShape output = {{67108864, 64}, {67108864, 64}};
+    gert::StorageShape offset2bag = {{67108864}, {67108864}};
+    gert::StorageShape bagSize = {{67108864}, {67108864}};
+    gert::StorageShape maxIndices = {{67108864, 64}, {67108864, 64}};
+    EXPECT_EQ(RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices,
+                                           ge::DT_INT32, ge::DT_INT32),
+              301);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_simt_300_large_nbags_boundary)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{67108863}, {67108863}};
+    gert::StorageShape offsets = {{67108863}, {67108863}};
+    gert::StorageShape output = {{67108863, 64}, {67108863, 64}};
+    gert::StorageShape offset2bag = {{67108863}, {67108863}};
+    gert::StorageShape bagSize = {{67108863}, {67108863}};
+    gert::StorageShape maxIndices = {{67108863, 64}, {67108863, 64}};
+    EXPECT_EQ(RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices,
+                                           ge::DT_INT32, ge::DT_INT32),
+              300);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_simt_401_large_indices_numel)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{33554432, 128}, {33554432, 128}};
+    gert::StorageShape offsets = {{1}, {1}};
+    gert::StorageShape output = {{33554432, 64}, {33554432, 64}};
+    gert::StorageShape offset2bag = {{33554432, 128}, {33554432, 128}};
+    gert::StorageShape bagSize = {{33554432}, {33554432}};
+    gert::StorageShape maxIndices = {{33554432, 64}, {33554432, 64}};
+    EXPECT_EQ(RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices,
+                                           ge::DT_INT32, ge::DT_INT32),
+              401);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_per_sample_weights_empty)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{512}, {512}};
+    gert::StorageShape offsets = {{32}, {32}};
+    gert::StorageShape perSampleWeights = {{0}, {0}};
+    gert::StorageShape output = {{32, 64}, {32, 64}};
+    gert::StorageShape offset2bag = {{512}, {512}};
+    gert::StorageShape bagSize = {{32}, {32}};
+    gert::StorageShape maxIndices = {{0}, {0}};
+    ge::graphStatus status = ge::GRAPH_SUCCESS;
+    RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices, ge::DT_INT32,
+                                 ge::DT_INT32, &perSampleWeights, "sum", &status);
+    EXPECT_EQ(status, ge::GRAPH_FAILED);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_per_sample_weights_size_mismatch)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{512}, {512}};
+    gert::StorageShape offsets = {{32}, {32}};
+    gert::StorageShape perSampleWeights = {{100}, {100}};
+    gert::StorageShape output = {{32, 64}, {32, 64}};
+    gert::StorageShape offset2bag = {{512}, {512}};
+    gert::StorageShape bagSize = {{32}, {32}};
+    gert::StorageShape maxIndices = {{0}, {0}};
+    ge::graphStatus status = ge::GRAPH_SUCCESS;
+    RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices, ge::DT_INT32,
+                                 ge::DT_INT32, &perSampleWeights, "sum", &status);
+    EXPECT_EQ(status, ge::GRAPH_FAILED);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_per_sample_weights_size_match)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{512}, {512}};
+    gert::StorageShape offsets = {{32}, {32}};
+    gert::StorageShape perSampleWeights = {{512}, {512}};
+    gert::StorageShape output = {{32, 64}, {32, 64}};
+    gert::StorageShape offset2bag = {{512}, {512}};
+    gert::StorageShape bagSize = {{32}, {32}};
+    gert::StorageShape maxIndices = {{0}, {0}};
+    EXPECT_EQ(RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices,
+                                           ge::DT_INT32, ge::DT_INT32, &perSampleWeights, "sum"),
+              300);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_per_sample_weights_empty_with_empty_indices)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{0}, {0}};
+    gert::StorageShape offsets = {{0}, {0}};
+    gert::StorageShape perSampleWeights = {{0}, {0}};
+    gert::StorageShape output = {{0, 64}, {0, 64}};
+    gert::StorageShape offset2bag = {{0}, {0}};
+    gert::StorageShape bagSize = {{0}, {0}};
+    gert::StorageShape maxIndices = {{0}, {0}};
+    EXPECT_EQ(RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices,
+                                           ge::DT_INT32, ge::DT_INT32, &perSampleWeights, "sum"),
+              300);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_indices_zero_dim)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{}, {}};
+    gert::StorageShape offsets = {{2}, {2}};
+    gert::StorageShape output = {{2, 64}, {2, 64}};
+    gert::StorageShape offset2bag = {{1}, {1}};
+    gert::StorageShape bagSize = {{2}, {2}};
+    gert::StorageShape maxIndices = {{2, 64}, {2, 64}};
+    ge::graphStatus status = ge::GRAPH_SUCCESS;
+    RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices, ge::DT_INT32,
+                                 ge::DT_INT32, nullptr, "max", &status);
+    EXPECT_EQ(status, ge::GRAPH_FAILED);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_indices_three_dim)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{4, 8, 2}, {4, 8, 2}};
+    gert::StorageShape offsets = {{4}, {4}};
+    gert::StorageShape output = {{4, 64}, {4, 64}};
+    gert::StorageShape offset2bag = {{64}, {64}};
+    gert::StorageShape bagSize = {{4}, {4}};
+    gert::StorageShape maxIndices = {{4, 64}, {4, 64}};
+    ge::graphStatus status = ge::GRAPH_SUCCESS;
+    RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices, ge::DT_INT32,
+                                 ge::DT_INT32, nullptr, "max", &status);
+    EXPECT_EQ(status, ge::GRAPH_FAILED);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_offsets_two_dim)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{512}, {512}};
+    gert::StorageShape offsets = {{2, 4}, {2, 4}};
+    gert::StorageShape output = {{8, 64}, {8, 64}};
+    gert::StorageShape offset2bag = {{512}, {512}};
+    gert::StorageShape bagSize = {{8}, {8}};
+    gert::StorageShape maxIndices = {{8, 64}, {8, 64}};
+    ge::graphStatus status = ge::GRAPH_SUCCESS;
+    RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices, ge::DT_INT32,
+                                 ge::DT_INT32, nullptr, "max", &status);
+    EXPECT_EQ(status, ge::GRAPH_FAILED);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_per_sample_weights_three_dim)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{32}, {32}};
+    gert::StorageShape offsets = {{4}, {4}};
+    gert::StorageShape perSampleWeights = {{2, 4, 4}, {2, 4, 4}};
+    gert::StorageShape output = {{4, 64}, {4, 64}};
+    gert::StorageShape offset2bag = {{32}, {32}};
+    gert::StorageShape bagSize = {{4}, {4}};
+    gert::StorageShape maxIndices = {{0}, {0}};
+    ge::graphStatus status = ge::GRAPH_SUCCESS;
+    RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices, ge::DT_INT32,
+                                 ge::DT_INT32, &perSampleWeights, "sum", &status);
+    EXPECT_EQ(status, ge::GRAPH_FAILED);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_per_sample_weights_dtype_mismatch)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{32}, {32}};
+    gert::StorageShape offsets = {{4}, {4}};
+    gert::StorageShape perSampleWeights = {{32}, {32}};
+    gert::StorageShape output = {{4, 64}, {4, 64}};
+    gert::StorageShape offset2bag = {{32}, {32}};
+    gert::StorageShape bagSize = {{4}, {4}};
+    gert::StorageShape maxIndices = {{0}, {0}};
+    ge::graphStatus status = ge::GRAPH_SUCCESS;
+    RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices, ge::DT_INT32,
+                                 ge::DT_INT32, &perSampleWeights, "sum", &status, ge::DT_FLOAT, ge::DT_FLOAT16);
+    EXPECT_EQ(status, ge::GRAPH_FAILED);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_y_dtype_mismatch)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{512}, {512}};
+    gert::StorageShape offsets = {{32}, {32}};
+    gert::StorageShape output = {{32, 64}, {32, 64}};
+    gert::StorageShape offset2bag = {{512}, {512}};
+    gert::StorageShape bagSize = {{32}, {32}};
+    gert::StorageShape maxIndices = {{32, 64}, {32, 64}};
+    ge::graphStatus status = ge::GRAPH_SUCCESS;
+    RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices, ge::DT_INT32,
+                                 ge::DT_INT32, nullptr, "max", &status, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT16);
+    EXPECT_EQ(status, ge::GRAPH_FAILED);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_mode_invalid)
+{
+    gert::StorageShape weight = {{1024, 64}, {1024, 64}};
+    gert::StorageShape indices = {{512}, {512}};
+    gert::StorageShape offsets = {{32}, {32}};
+    gert::StorageShape output = {{32, 64}, {32, 64}};
+    gert::StorageShape offset2bag = {{512}, {512}};
+    gert::StorageShape bagSize = {{32}, {32}};
+    gert::StorageShape maxIndices = {{32, 64}, {32, 64}};
+    ge::graphStatus status = ge::GRAPH_SUCCESS;
+    RunEmbeddingBagRegbaseTiling(weight, indices, offsets, output, offset2bag, bagSize, maxIndices, ge::DT_INT32,
+                                 ge::DT_INT32, nullptr, "avg", &status);
+    EXPECT_EQ(status, ge::GRAPH_FAILED);
 }

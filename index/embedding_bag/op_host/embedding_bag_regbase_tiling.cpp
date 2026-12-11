@@ -133,6 +133,9 @@ ge::graphStatus EmbeddingBagRegBaseTiling::GetShapeAttrsInfo()
         return ge::GRAPH_FAILED;
     }
     auto indiceShape = indices->GetStorageShape();
+    if (indiceShape.GetDimNum() != 1 && indiceShape.GetDimNum() != DIM_TWO) {
+        return ReportTilingFailure(opName, "indices must be 1D or 2D");
+    }
     indicesNumel_ = indiceShape.GetShapeSize();
 
     auto indicesDesc = context_->GetInputDesc(1);
@@ -153,7 +156,10 @@ ge::graphStatus EmbeddingBagRegBaseTiling::GetShapeAttrsInfo()
     }
     if (offsets != nullptr) {
         auto offsetsShape = offsets->GetStorageShape();
-        offsetsNum_ = offsetsShape.GetDim(0);
+        if (offsetsShape.GetDimNum() > 1) {
+            return ReportTilingFailure(opName, "offsets must be 1D");
+        }
+        offsetsNum_ = offsetsShape.GetShapeSize();
 
         auto offsetsDesc = context_->GetOptionalInputDesc(OFFSETS_IDX);
         if (offsetsDesc == nullptr) {
@@ -172,16 +178,43 @@ ge::graphStatus EmbeddingBagRegBaseTiling::GetShapeAttrsInfo()
     auto sampleWeight = context_->GetOptionalInputShape(PER_SAMPLE_WEIGHT_IDX);
     if (sampleWeight != nullptr) {
         auto sampleWeightShape = sampleWeight->GetStorageShape();
+        if (sampleWeightShape.GetDimNum() < 1 || sampleWeightShape.GetDimNum() > DIM_TWO) {
+            return ReportTilingFailure(opName, "per_sample_weights must be 1D or 2D");
+        }
+        auto sampleWeightDesc = context_->GetOptionalInputDesc(PER_SAMPLE_WEIGHT_IDX);
+        if (sampleWeightDesc == nullptr) {
+            return ReportTilingFailure(opName, "per_sample_weights desc is null");
+        }
+        if (sampleWeightDesc->GetDataType() != weightType) {
+            return ReportTilingFailure(opName, "per_sample_weights must have the same dtype as weight");
+        }
         sampleWeightNum_ = sampleWeightShape.GetShapeSize();
+        if (sampleWeightNum_ != indicesNumel_) {
+            return ReportTilingFailure(opName, "per_sample_weights must have the same number of elements as indices");
+        }
         isNeedSampleWeight_ = 1;
+    }
+    auto yDesc = context_->GetOutputDesc(OUTPUT_IDX);
+    if (yDesc == nullptr) {
+        return ReportTilingFailure(opName, "output desc of y is null");
+    }
+    if (yDesc->GetDataType() != weightType) {
+        return ReportTilingFailure(opName, "y must have the same dtype as weight");
     }
 
     auto attrs = context_->GetAttrs();
     if (attrs == nullptr) {
         return ReportTilingFailure(opName, "attrs is null");
     }
-    const std::string modeStr = std::string(attrs->GetAttrPointer<char>(MODE_INDEX));
+    auto modePtr = attrs->GetAttrPointer<char>(MODE_INDEX);
+    if (modePtr == nullptr) {
+        return ReportTilingFailure(opName, "attr mode is null");
+    }
+    const std::string modeStr = std::string(modePtr);
     std::map<std::string, int64_t> modeMap = {{"sum", MDOE_SUM}, {"mean", MDOE_MEAN}, {"max", MDOE_MAX}};
+    if (modeMap.find(modeStr) == modeMap.end()) {
+        return ReportTilingFailure(opName, "mode should be one of [sum, mean, max]");
+    }
     mode_ = modeMap[modeStr];
     if (mode_ != MDOE_SUM) {
         isNeedSampleWeight_ = 0;
@@ -568,7 +601,10 @@ uint64_t EmbeddingBagRegBaseTiling::GetTilingKey() const
     if (isSimt_ == 1) {
         tilingKey = (isNeedOffset_ == 1 ? TILING_KEY_SIMT_1D : TILING_KEY_SIMT_2D);
 
-        if (weightShapeSize_ <= UINT32_MAX) {
+        const int64_t maxUint32 = static_cast<int64_t>(UINT32_MAX);
+        bool isUint32Range = weightShapeSize_ <= UINT32_MAX && indicesNumel_ <= maxUint32 &&
+                             numBags_ <= maxUint32 / embeddingDim_;
+        if (isUint32Range) {
             tilingKey += (offsetsType_ == indicesType_) ? 0 : OFFSET_DIFF_TYPE_SMALL;
         } else {
             tilingKey += (offsetsType_ == indicesType_) ? 1 : OFFSET_DIFF_TYPE_LARGE;

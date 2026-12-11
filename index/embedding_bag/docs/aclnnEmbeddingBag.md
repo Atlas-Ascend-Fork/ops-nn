@@ -164,10 +164,10 @@ aclnnStatus aclnnEmbeddingBag(
         <td>indices</td>
         <td>输入</td>
         <td>包含索引的张量，指定要从weight中提取哪些词的嵌入向量。</td>
-        <td>-</td>
+        <td>取值范围为[0, weight.shape[0])，不支持负数和越界值。</td>
         <td>INT32、INT64、INT16、INT8、UINT8</td>
         <td>ND</td>
-        <td>0-2</td>
+        <td>1-2</td>
         <td>√</td>
       </tr>
       <tr>
@@ -233,7 +233,7 @@ aclnnStatus aclnnEmbeddingBag(
       <tr>
         <td>paddingIdx</td>
         <td>输入</td>
-        <td>控制不参与计算的indices。</td>
+        <td>指定不参与计算的索引值，indices中等于该值的元素不参与计算。默认值为-1，表示不指定这样的索引值。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -254,7 +254,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>offset2bag</td>
         <td>输出</td>
         <td>记录每个输入索引所属的bag编号。</td>
-        <td>offset2bag的数据类型和indices与offsets中精度高的一致。</td>
+        <td>offset2bag的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>0-1</td>
@@ -308,7 +308,7 @@ aclnnStatus aclnnEmbeddingBag(
 
   <!-- end id9 -->
   <!-- npu="950" id10 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：indices支持0-2维，非nullptr的perSampleWeights支持1-2维。
+  - <term>Ascend 950PR&950DT系列产品</term>：indices支持1-2维，非nullptr的perSampleWeights支持1-2维。
   <!-- end id10 -->
 
 - **返回值**
@@ -412,6 +412,8 @@ aclnnStatus aclnnEmbeddingBag(
   - aclnnEmbeddingBag默认确定性实现。
 
 `sparse`与`scaleGradByFreq`仅支持输入`false`。
+
+- indices中每个元素的取值必须满足0 <= indices[i] < weight.shape[0]。接口不检查indices的取值范围，调用方需保证取值合法，传入负数或越界值时行为未定义。
 
 ## 调用示例
 

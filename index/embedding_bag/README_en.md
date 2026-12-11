@@ -82,7 +82,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>indices</td>
       <td>Input</td>
-      <td>Tensor containing indices, specifying which words' embedding vectors to extract from weight.</td>
+      <td>Tensor containing indices, specifying which words' embedding vectors to extract from weight. The value range of indices is [0, weight.shape[0]). Negative and out-of-range values are not supported.</td>
       <td>INT32, INT64</td>
       <td>ND</td>
     </tr>
@@ -159,7 +159,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>padding_idx</td>
       <td>Optional Attribute</td>
-      <td><ul><li>Controls whether to include the last offset.</li><li>Default value: -1.</li></ul></td>
+      <td><ul><li>Specifies the index value excluded from the computation. Elements in indices equal to this value do not participate in the computation.</li><li>Default value: -1, which indicates that no such index value is specified.</li></ul></td>
       <td>Int</td>
       <td>-</td>
     </tr>
@@ -170,7 +170,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-None
+- The value range of indices is [0, weight.shape[0]). Negative and out-of-range values are not supported. The interface does not check the value range of indices; the caller must ensure that the values are valid.
 
 ## Invocation Description
 
