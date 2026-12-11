@@ -78,11 +78,10 @@ __aicore__ inline void CalcCastNonZeroVF(__ubuf__ U* dst, __ubuf__ T* src, uint3
             if constexpr (IsSameType<T, U>::value) {
                 Reg::LoadAlign<T, Reg::PostLiteral::POST_MODE_UPDATE>(regIn, src, (int32_t)oneRepeat);
             } else {
-                RegTensor<T> regPacked;
-                RegTensor<T> regWide;
-                Reg::LoadAlign<T, Reg::PostLiteral::POST_MODE_UPDATE>(regPacked, src, (int32_t)oneRepeat);
-                Reg::UnPack((RegTensor<int32_t>&)regWide, (RegTensor<int16_t>&)regPacked);
-                Reg::Cast<U, T, CAST_16_TO_32>(regIn, regWide, pregUp);
+                RegTensor<T> regSrc;
+                Reg::LoadAlign<T, Reg::PostLiteral::POST_MODE_UPDATE, Reg::LoadDist::DIST_UNPACK_B16>(
+                    regSrc, src, (int32_t)oneRepeat);
+                Reg::Cast<U, T, CAST_16_TO_32>(regIn, regSrc, pregUp);
             }
             Reg::Compares<U, CMPMODE::EQ>(pregIsZero, regIn, (U)0, pregUp);
             Reg::Duplicate(regZero, (U)0, pregUp);
@@ -112,11 +111,10 @@ __aicore__ inline void CalcCastAbsVF(__ubuf__ U* dst, __ubuf__ T* src, uint32_t 
             if constexpr (IsSameType<T, U>::value) {
                 Reg::LoadAlign<T, Reg::PostLiteral::POST_MODE_UPDATE>(regIn, src, (int32_t)oneRepeat);
             } else {
-                RegTensor<T> regPacked;
-                RegTensor<T> regWide;
-                Reg::LoadAlign<T, Reg::PostLiteral::POST_MODE_UPDATE>(regPacked, src, (int32_t)oneRepeat);
-                Reg::UnPack((RegTensor<int32_t>&)regWide, (RegTensor<int16_t>&)regPacked);
-                Reg::Cast<U, T, CAST_16_TO_32>(regIn, regWide, pregUp);
+                RegTensor<T> regSrc;
+                Reg::LoadAlign<T, Reg::PostLiteral::POST_MODE_UPDATE, Reg::LoadDist::DIST_UNPACK_B16>(
+                    regSrc, src, (int32_t)oneRepeat);
+                Reg::Cast<U, T, CAST_16_TO_32>(regIn, regSrc, pregUp);
             }
             Reg::Abs(regOut, regIn, pregUp);
 
@@ -142,11 +140,10 @@ __aicore__ inline void CalcCastSquareVF(__ubuf__ U* dst, __ubuf__ T* src, uint32
             if constexpr (IsSameType<T, U>::value) {
                 Reg::LoadAlign<T, Reg::PostLiteral::POST_MODE_UPDATE>(regIn, src, (int32_t)oneRepeat);
             } else {
-                RegTensor<T> regPacked;
-                RegTensor<T> regWide;
-                Reg::LoadAlign<T, Reg::PostLiteral::POST_MODE_UPDATE>(regPacked, src, (int32_t)oneRepeat);
-                Reg::UnPack((RegTensor<int32_t>&)regWide, (RegTensor<int16_t>&)regPacked);
-                Reg::Cast<U, T, CAST_16_TO_32>(regIn, regWide, pregUp);
+                RegTensor<T> regSrc;
+                Reg::LoadAlign<T, Reg::PostLiteral::POST_MODE_UPDATE, Reg::LoadDist::DIST_UNPACK_B16>(
+                    regSrc, src, (int32_t)oneRepeat);
+                Reg::Cast<U, T, CAST_16_TO_32>(regIn, regSrc, pregUp);
             }
             Reg::Mul(regOut, regIn, regIn, pregUp);
 
@@ -174,11 +171,10 @@ __aicore__ inline void CalcCastCubeVF(__ubuf__ U* dst, __ubuf__ T* src, uint32_t
             if constexpr (IsSameType<T, U>::value) {
                 Reg::LoadAlign<T, Reg::PostLiteral::POST_MODE_UPDATE>(regIn, src, (int32_t)oneRepeat);
             } else {
-                RegTensor<T> regPacked;
-                RegTensor<T> regWide;
-                Reg::LoadAlign<T, Reg::PostLiteral::POST_MODE_UPDATE>(regPacked, src, (int32_t)oneRepeat);
-                Reg::UnPack((RegTensor<int32_t>&)regWide, (RegTensor<int16_t>&)regPacked);
-                Reg::Cast<U, T, CAST_16_TO_32>(regIn, regWide, pregUp);
+                RegTensor<T> regSrc;
+                Reg::LoadAlign<T, Reg::PostLiteral::POST_MODE_UPDATE, Reg::LoadDist::DIST_UNPACK_B16>(
+                    regSrc, src, (int32_t)oneRepeat);
+                Reg::Cast<U, T, CAST_16_TO_32>(regIn, regSrc, pregUp);
             }
             Reg::Abs(regAbs, regIn, pregUp);
             Reg::Mul(regSquare, regAbs, regAbs, pregUp);
@@ -210,12 +206,9 @@ __aicore__ inline void CalcMaxsCastVF(__ubuf__ T* dst, __ubuf__ U* src, U epsilo
                 Reg::StoreAlign<T, Reg::PostLiteral::POST_MODE_UPDATE>(dst, regOut, (int32_t)oneRepeat, pregUp);
             } else {
                 RegTensor<T> regNarrow;
-                RegTensor<T> regPacked;
-                Reg::MaskReg pregNarrow;
                 Reg::Cast<T, U, CAST_32_TO_16>(regNarrow, regOut, pregUp);
-                Reg::Pack((RegTensor<uint16_t>&)regPacked, (RegTensor<uint32_t>&)regNarrow);
-                Reg::Pack(pregNarrow, pregUp);
-                Reg::StoreAlign<T, Reg::PostLiteral::POST_MODE_UPDATE>(dst, regPacked, (int32_t)oneRepeat, pregNarrow);
+                Reg::StoreAlign<T, Reg::PostLiteral::POST_MODE_UPDATE, Reg::StoreDist::DIST_PACK_B32>(
+                    dst, regNarrow, (int32_t)oneRepeat, pregUp);
             }
         }
     }
@@ -248,12 +241,9 @@ __aicore__ inline void CalcSqrtMaxsCastVF(__ubuf__ T* dst, __ubuf__ U* src, U ep
                 Reg::StoreAlign<T, Reg::PostLiteral::POST_MODE_UPDATE>(dst, regOut, (int32_t)oneRepeat, pregUp);
             } else {
                 RegTensor<T> regNarrow;
-                RegTensor<T> regPacked;
-                Reg::MaskReg pregNarrow;
                 Reg::Cast<T, U, CAST_32_TO_16>(regNarrow, regOut, pregUp);
-                Reg::Pack((RegTensor<uint16_t>&)regPacked, (RegTensor<uint32_t>&)regNarrow);
-                Reg::Pack(pregNarrow, pregUp);
-                Reg::StoreAlign<T, Reg::PostLiteral::POST_MODE_UPDATE>(dst, regPacked, (int32_t)oneRepeat, pregNarrow);
+                Reg::StoreAlign<T, Reg::PostLiteral::POST_MODE_UPDATE, Reg::StoreDist::DIST_PACK_B32>(
+                    dst, regNarrow, (int32_t)oneRepeat, pregUp);
             }
         }
     }
