@@ -13,12 +13,17 @@
  * \brief
  */
 
+#include <array>
+#include <limits>
+#include <string>
+
 #include "exe_graph/runtime/shape.h"
 #include "pool_tiling_templates_registry.h"
 #include "error_util.h"
 #include "platform/platform_info.h"
 #include "op_host/tiling_util.h"
 #include "max_pool_3d_tiling_common.h"
+#include "utils/extern_math_util.h"
 
 using namespace AscendC;
 using namespace ge;
@@ -41,6 +46,67 @@ static const int32_t MP_MAX_3D_DIM_THREE = 3;
 static const int32_t MP_MAX_3D_DIM_FOUR = 4;
 
 static const int32_t DIGIT_TWO = 2;
+
+static const int64_t MAX_ATTR_VALUE = static_cast<int64_t>(std::numeric_limits<int32_t>::max());
+
+template <size_t N>
+bool HasValueAbove(const std::array<int64_t, N>& values, const int64_t upperBound)
+{
+    for (int64_t value : values) {
+        if (value > upperBound) {
+            return true;
+        }
+    }
+    return false;
+}
+
+template <size_t N>
+std::string ValuesToString(const std::array<int64_t, N>& values)
+{
+    std::string text = "[";
+    for (int64_t value : values) {
+        text += std::to_string(value) + " ";
+    }
+    return text + "]";
+}
+
+static std::string AttrRangeToString(const int64_t lowerBound)
+{
+    return "[" + std::to_string(lowerBound) + ", " + std::to_string(MAX_ATTR_VALUE) + "]";
+}
+
+static bool IsOutDimCalcOverflow(const int64_t dimSize, const int64_t stride, const bool ceilMode = false,
+                                 const int64_t padL = 0, const int64_t padR = 0)
+{
+    int64_t totalInput = 0;
+    bool overflow = ge::AddOverflow(dimSize, padL, totalInput) || ge::AddOverflow(totalInput, padR, totalInput) ||
+                    ge::AddOverflow(totalInput - 1, stride, totalInput);
+    if (ceilMode) {
+        overflow = overflow || ge::AddOverflow(totalInput, stride - 1, totalInput);
+    }
+    return overflow;
+}
+
+static bool IsPadNeedCalcOverflow(const int64_t outDim, const int64_t stride, const int64_t effKsize)
+{
+    int64_t outSpan = 0;
+    int64_t spanWithKernel = 0;
+    return ge::MulOverflow(outDim - 1, stride, outSpan) || ge::AddOverflow(outSpan, effKsize, spanWithKernel);
+}
+
+static bool IsOutDimCalcOverflow(const Pool3DInputInfo& inputData)
+{
+    return IsOutDimCalcOverflow(inputData.inputShape[D_DIM], inputData.stride[D_DIM]) ||
+           IsOutDimCalcOverflow(inputData.inputShape[H_DIM], inputData.stride[H_DIM]) ||
+           IsOutDimCalcOverflow(inputData.inputShape[W_DIM], inputData.stride[W_DIM]);
+}
+
+static void ReportCalcOverflow(gert::TilingContext* context_, const Pool3DInputInfo& inputData, const char* paramNames,
+                               const char* reason)
+{
+    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context_->GetNodeName(), paramNames,
+                                           ("x d/h/w: " + ValuesToString(inputData.inputShape)).c_str(), reason);
+}
 
 ge::graphStatus GetMaxPool3DPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, uint64_t& coreNum)
 {
@@ -219,6 +285,13 @@ static ge::graphStatus GetDilationInfo(gert::TilingContext* context_, const gert
                                                         "MaxPool3D: not support dilation shape [%ld, %ld, %ld]",
                                                         dDilation, hDilation, wDilation),
                         return ge::GRAPH_FAILED);
+        OP_CHECK_IF(dDilation > MAX_ATTR_VALUE || hDilation > MAX_ATTR_VALUE || wDilation > MAX_ATTR_VALUE,
+                    OP_LOGE_FOR_INVALID_VALUE(context_->GetNodeName(), "dilation",
+                                              ("d=" + std::to_string(dDilation) + ", h=" + std::to_string(hDilation) +
+                                               ", w=" + std::to_string(wDilation))
+                                                  .c_str(),
+                                              AttrRangeToString(1).c_str()),
+                    return ge::GRAPH_FAILED);
         inputData.dilation = {dDilation, hDilation, wDilation};
     }
 
@@ -268,6 +341,13 @@ static ge::graphStatus GetStrideInfo(gert::TilingContext* context_, const gert::
             "MaxPool3D: The stride of the D, H and W dimensions should be greater than 0, not support [%ld, %ld, %ld]",
             dStride, hStride, wStride),
         return ge::GRAPH_FAILED);
+    OP_CHECK_IF(dStride > MAX_ATTR_VALUE || hStride > MAX_ATTR_VALUE || wStride > MAX_ATTR_VALUE,
+                OP_LOGE_FOR_INVALID_VALUE(context_->GetNodeName(), "strides",
+                                          ("d=" + std::to_string(dStride) + ", h=" + std::to_string(hStride) +
+                                           ", w=" + std::to_string(wStride))
+                                              .c_str(),
+                                          AttrRangeToString(1).c_str()),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -314,6 +394,13 @@ static ge::graphStatus GetKernelKsizeInfo(gert::TilingContext* context_, const g
             "MaxPool3D: The ksize of the D, H and W dimensions should be greater than 0, not support [%ld, %ld, %ld]",
             dKernelSize, hKernelSize, wKernelSize),
         return ge::GRAPH_FAILED);
+    OP_CHECK_IF(dKernelSize > MAX_ATTR_VALUE || hKernelSize > MAX_ATTR_VALUE || wKernelSize > MAX_ATTR_VALUE,
+                OP_LOGE_FOR_INVALID_VALUE(context_->GetNodeName(), "ksize",
+                                          ("d=" + std::to_string(dKernelSize) + ", h=" + std::to_string(hKernelSize) +
+                                           ", w=" + std::to_string(wKernelSize))
+                                              .c_str(),
+                                          AttrRangeToString(1).c_str()),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -347,9 +434,25 @@ static ge::graphStatus GetPadInfo(gert::TilingContext* context_, const gert::Run
 be greater than or equal to 0 and smaller than the corresponding kernel size",
                 frontPad, backendPad, topPad, bottomPad, leftPad, rightPad, fixdkD, fixdkH, fixdKW),
             return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            HasValueAbove(inputData.pad, MAX_ATTR_VALUE),
+            OP_LOGE_FOR_INVALID_VALUE(context_->GetNodeName(), "pads", ValuesToString(inputData.pad).c_str(),
+                                      ("in [0, " + std::to_string(MAX_ATTR_VALUE) +
+                                       "] and less than the effective kernel size of the corresponding dimension")
+                                          .c_str()),
+            return ge::GRAPH_FAILED);
     } else if (commInfo.padModeStr == "VALID") {
         inputData.pad = {0, 0, 0, 0, 0, 0};
     } else if (commInfo.padModeStr == "SAME") {
+        OP_CHECK_IF(IsPadNeedCalcOverflow(inputData.outShape[D_DIM], inputData.stride[D_DIM],
+                                          (inputData.kernelSize[D_DIM] - 1) * inputData.dilation[D_DIM] + 1) ||
+                        IsPadNeedCalcOverflow(inputData.outShape[H_DIM], inputData.stride[H_DIM],
+                                              (inputData.kernelSize[H_DIM] - 1) * inputData.dilation[H_DIM] + 1) ||
+                        IsPadNeedCalcOverflow(inputData.outShape[W_DIM], inputData.stride[W_DIM],
+                                              (inputData.kernelSize[W_DIM] - 1) * inputData.dilation[W_DIM] + 1),
+                    ReportCalcOverflow(context_, inputData, "x, y, ksize, strides, dilation",
+                                       "the padding calculation of MaxPool3D in SAME mode overflows int64"),
+                    return ge::GRAPH_FAILED);
         int64_t dPadNeed = std::max(int64_t{0}, (inputData.outShape[D_DIM] - 1) * inputData.stride[D_DIM] +
                                                     (inputData.kernelSize[D_DIM] - 1) * inputData.dilation[D_DIM] + 1 -
                                                     inputData.inputShape[D_DIM]);
@@ -407,6 +510,10 @@ static ge::graphStatus GetAttrsInfo(gert::TilingContext* context_, const gert::R
 
 static ge::graphStatus CheckOutPutShapeForValid(gert::TilingContext* context_, Pool3DInputInfo& inputData)
 {
+    OP_CHECK_IF(IsOutDimCalcOverflow(inputData),
+                ReportCalcOverflow(context_, inputData, "x, strides",
+                                   "the output dim calculation of MaxPool3D in VALID mode overflows int64"),
+                return ge::GRAPH_FAILED);
     int64_t expectedD = (inputData.inputShape[D_DIM] - (inputData.kernelSize[D_DIM] - 1) * inputData.dilation[D_DIM] -
                          1 + inputData.stride[D_DIM]) /
                         inputData.stride[D_DIM];
@@ -429,6 +536,10 @@ d-dim, h-dim and w-dim should be [%ld] [%ld] [%ld], but got [%ld] [%ld] [%ld]",
 
 static ge::graphStatus CheckOutPutShapeForSame(gert::TilingContext* context_, Pool3DInputInfo& inputData)
 {
+    OP_CHECK_IF(IsOutDimCalcOverflow(inputData),
+                ReportCalcOverflow(context_, inputData, "x, strides",
+                                   "the output dim calculation of MaxPool3D in SAME mode overflows int64"),
+                return ge::GRAPH_FAILED);
     int64_t expectedD = (inputData.inputShape[D_DIM] + inputData.stride[D_DIM] - 1) / inputData.stride[D_DIM];
     int64_t expectedH = (inputData.inputShape[H_DIM] + inputData.stride[H_DIM] - 1) / inputData.stride[H_DIM];
     int64_t expectedW = (inputData.inputShape[W_DIM] + inputData.stride[W_DIM] - 1) / inputData.stride[W_DIM];
@@ -462,6 +573,15 @@ int64_t InferCalculateOutShape(const int64_t ksize, const int64_t padL, const in
 
 static ge::graphStatus CheckOutPutShapeForCalculated(gert::TilingContext* context_, Pool3DInputInfo& inputData)
 {
+    OP_CHECK_IF(IsOutDimCalcOverflow(inputData.inputShape[D_DIM], inputData.stride[D_DIM], inputData.ceilMode,
+                                     inputData.pad[FRONT_PAD_INDEX], inputData.pad[BACKEND_PAD_INDEX]) ||
+                    IsOutDimCalcOverflow(inputData.inputShape[H_DIM], inputData.stride[H_DIM], inputData.ceilMode,
+                                         inputData.pad[TOP_PAD_INDEX], inputData.pad[BOTTOM_PAD_INDEX]) ||
+                    IsOutDimCalcOverflow(inputData.inputShape[W_DIM], inputData.stride[W_DIM], inputData.ceilMode,
+                                         inputData.pad[LEFT_PAD_INDEX], inputData.pad[RIGHT_PAD_INDEX]),
+                ReportCalcOverflow(context_, inputData, "x, pads, strides",
+                                   "the output dim calculation of MaxPool3D in CALCULATED mode overflows int64"),
+                return ge::GRAPH_FAILED);
     int64_t expectedD = InferCalculateOutShape(
         inputData.kernelSize[D_DIM], inputData.pad[FRONT_PAD_INDEX], inputData.pad[BACKEND_PAD_INDEX],
         inputData.stride[D_DIM], inputData.ceilMode, inputData.dilation[D_DIM], inputData.inputShape[D_DIM]);

@@ -13,10 +13,12 @@
  * \brief
  */
 #include <algorithm>
+#include <limits>
 #include <string>
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "util/shape_util.h"
+#include "utils/extern_math_util.h"
 
 using namespace ge;
 namespace ops {
@@ -48,6 +50,46 @@ static std::string Int64ToString(const int64_t* data, size_t size)
     }
     r = r + "]";
     return r;
+}
+
+static const int64_t MAX_ATTR_VALUE = static_cast<int64_t>(std::numeric_limits<int32_t>::max());
+
+static std::string AttrRangeToString(const int64_t lowerBound)
+{
+    return "[" + std::to_string(lowerBound) + ", " + std::to_string(MAX_ATTR_VALUE) + "]";
+}
+
+static std::string DhwToString(const int64_t dValue, const int64_t hValue, const int64_t wValue)
+{
+    return "d=" + std::to_string(dValue) + ", h=" + std::to_string(hValue) + ", w=" + std::to_string(wValue);
+}
+
+static bool IsDhwValueOutOfRange(const int64_t* data, size_t dDim, size_t hDim, size_t wDim, const int64_t lowerBound)
+{
+    return data[dDim] < lowerBound || data[hDim] < lowerBound || data[wDim] < lowerBound ||
+           data[dDim] > MAX_ATTR_VALUE || data[hDim] > MAX_ATTR_VALUE || data[wDim] > MAX_ATTR_VALUE;
+}
+
+static bool HasValueOutOfRange(const int64_t* data, size_t size, const int64_t lowerBound)
+{
+    for (size_t i = 0; i < size; i++) {
+        if (data[i] < lowerBound || data[i] > MAX_ATTR_VALUE) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool IsOutDimCalcOverflow(const int64_t dimSize, const int64_t stride, const bool ceilMode = false,
+                                 const int64_t padL = 0, const int64_t padR = 0)
+{
+    int64_t totalInput = 0;
+    bool overflow = ge::AddOverflow(dimSize, padL, totalInput) || ge::AddOverflow(totalInput, padR, totalInput) ||
+                    ge::AddOverflow(totalInput - 1, stride, totalInput);
+    if (ceilMode) {
+        overflow = overflow || ge::AddOverflow(totalInput, stride - 1, totalInput);
+    }
+    return overflow;
 }
 
 static int64_t SameUpdateDim(const int64_t ksize, const int64_t strides, int64_t dim_size)
@@ -89,6 +131,11 @@ static ge::graphStatus InferShapePaddingCalculated(gert::InferShapeContext* cont
                                              std::to_string(SHAPE_SIZE).c_str()),
                 return GRAPH_FAILED);
     auto ksize_data = static_cast<const int64_t*>(ksize->GetData());
+    OP_CHECK_IF(IsDhwValueOutOfRange(ksize_data, d_dim, h_dim, w_dim, 1),
+                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "ksize_d, ksize_h, ksize_w",
+                                          DhwToString(ksize_data[d_dim], ksize_data[h_dim], ksize_data[w_dim]).c_str(),
+                                          AttrRangeToString(1).c_str()),
+                return GRAPH_FAILED);
     auto pads = attrs->GetAttrPointer<gert::ContinuousVector>(INDEX_PADS);
     OP_CHECK_IF(
         pads == nullptr,
@@ -127,6 +174,12 @@ static ge::graphStatus InferShapePaddingCalculated(gert::InferShapeContext* cont
                                                    stridesVals.c_str(), "strides d/h/w dimension values must be >0");
         },
         return GRAPH_FAILED);
+    OP_CHECK_IF(
+        IsDhwValueOutOfRange(strides_data, d_dim, h_dim, w_dim, 1),
+        OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "strides_d, strides_h, strides_w",
+                                  DhwToString(strides_data[d_dim], strides_data[h_dim], strides_data[w_dim]).c_str(),
+                                  AttrRangeToString(1).c_str()),
+        return GRAPH_FAILED);
     auto pads_data = static_cast<const int64_t*>(pads->GetData());
 
     auto dilations = attrs->GetAttrPointer<gert::ContinuousVector>(INDEX_DILATION);
@@ -144,6 +197,16 @@ static ge::graphStatus InferShapePaddingCalculated(gert::InferShapeContext* cont
     if (dilations->GetSize() == DIM_SIZE6) {
         OP_LOGW("InferShapePaddingCalculated", "The size of dilationList: 6 is deprecated, should be 5");
     }
+    OP_CHECK_IF(IsDhwValueOutOfRange(dilations_data, d_dim, h_dim, w_dim, 1),
+                OP_LOGE_FOR_INVALID_VALUE(
+                    context->GetNodeName(), "dilations_d, dilations_h, dilations_w",
+                    DhwToString(dilations_data[d_dim], dilations_data[h_dim], dilations_data[w_dim]).c_str(),
+                    AttrRangeToString(1).c_str()),
+                return GRAPH_FAILED);
+    OP_CHECK_IF(HasValueOutOfRange(pads_data, PAD_SIZE, 0),
+                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "pads", Int64ToString(pads_data, PAD_SIZE).c_str(),
+                                          AttrRangeToString(0).c_str()),
+                return GRAPH_FAILED);
 
     auto in_shape = context->GetInputShape(0);
     OP_CHECK_IF(
@@ -158,6 +221,17 @@ static ge::graphStatus InferShapePaddingCalculated(gert::InferShapeContext* cont
                                                                     "out_shape is null; InferShape cannot continue"})),
                 return ge::GRAPH_FAILED);
 
+    OP_CHECK_IF(IsOutDimCalcOverflow(in_shape->GetDim(d_dim), strides_data[d_dim], *ceil_mode, pads_data[PAD_FRONT],
+                                     pads_data[PAD_BACK]) ||
+                    IsOutDimCalcOverflow(in_shape->GetDim(h_dim), strides_data[h_dim], *ceil_mode, pads_data[PAD_TOP],
+                                         pads_data[PAD_BOTTOM]) ||
+                    IsOutDimCalcOverflow(in_shape->GetDim(w_dim), strides_data[w_dim], *ceil_mode, pads_data[PAD_LEFT],
+                                         pads_data[PAD_RIGHT]),
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context->GetNodeName(), "x, ksize, dilations, pads, strides",
+                    DhwToString(in_shape->GetDim(d_dim), in_shape->GetDim(h_dim), in_shape->GetDim(w_dim)).c_str(),
+                    "the output dim calculation of MaxPool3D in CALCULATED mode overflows int64"),
+                return GRAPH_FAILED);
     *out_shape = *in_shape;
     int64_t dim_size = in_shape->GetDim(d_dim);
     int64_t out_dim_size = dim_size + pads_data[PAD_FRONT] + pads_data[PAD_BACK];
@@ -200,6 +274,11 @@ static ge::graphStatus InferShapePaddingValid(gert::InferShapeContext* context, 
                                              std::to_string(SHAPE_SIZE).c_str()),
                 return GRAPH_FAILED);
     auto ksize_data = static_cast<const int64_t*>(ksize->GetData());
+    OP_CHECK_IF(IsDhwValueOutOfRange(ksize_data, d_dim, h_dim, w_dim, 1),
+                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "ksize_d, ksize_h, ksize_w",
+                                          DhwToString(ksize_data[d_dim], ksize_data[h_dim], ksize_data[w_dim]).c_str(),
+                                          AttrRangeToString(1).c_str()),
+                return GRAPH_FAILED);
     auto strides = attrs->GetAttrPointer<gert::ContinuousVector>(INDEX_STRIDES);
     OP_CHECK_IF(
         strides == nullptr,
@@ -222,6 +301,12 @@ static ge::graphStatus InferShapePaddingValid(gert::InferShapeContext* context, 
                                                    stridesVals.c_str(), "strides d/h/w dimension values must be >0");
         },
         return GRAPH_FAILED);
+    OP_CHECK_IF(
+        IsDhwValueOutOfRange(strides_data, d_dim, h_dim, w_dim, 1),
+        OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "strides_d, strides_h, strides_w",
+                                  DhwToString(strides_data[d_dim], strides_data[h_dim], strides_data[w_dim]).c_str(),
+                                  AttrRangeToString(1).c_str()),
+        return GRAPH_FAILED);
 
     auto dilations = attrs->GetAttrPointer<gert::ContinuousVector>(INDEX_DILATION);
     OP_CHECK_IF(
@@ -238,6 +323,12 @@ static ge::graphStatus InferShapePaddingValid(gert::InferShapeContext* context, 
     if (dilations->GetSize() == DIM_SIZE6) {
         OP_LOGW("InferShapePaddingValid", "The size of dilationList: 6 is deprecated, should be 5");
     }
+    OP_CHECK_IF(IsDhwValueOutOfRange(dilations_data, d_dim, h_dim, w_dim, 1),
+                OP_LOGE_FOR_INVALID_VALUE(
+                    context->GetNodeName(), "dilations_d, dilations_h, dilations_w",
+                    DhwToString(dilations_data[d_dim], dilations_data[h_dim], dilations_data[w_dim]).c_str(),
+                    AttrRangeToString(1).c_str()),
+                return GRAPH_FAILED);
 
     auto in_shape = context->GetInputShape(0);
     OP_CHECK_IF(
@@ -252,6 +343,14 @@ static ge::graphStatus InferShapePaddingValid(gert::InferShapeContext* context, 
                                                                     "out_shape is null; InferShape cannot continue"})),
                 return ge::GRAPH_FAILED);
 
+    OP_CHECK_IF(IsOutDimCalcOverflow(in_shape->GetDim(d_dim), strides_data[d_dim]) ||
+                    IsOutDimCalcOverflow(in_shape->GetDim(h_dim), strides_data[h_dim]) ||
+                    IsOutDimCalcOverflow(in_shape->GetDim(w_dim), strides_data[w_dim]),
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context->GetNodeName(), "x, ksize, strides",
+                    DhwToString(in_shape->GetDim(d_dim), in_shape->GetDim(h_dim), in_shape->GetDim(w_dim)).c_str(),
+                    "the output dim calculation of MaxPool3D in VALID mode overflows int64"),
+                return GRAPH_FAILED);
     *out_shape = *in_shape;
 
     int64_t dim_size = in_shape->GetDim(d_dim);
@@ -289,6 +388,12 @@ static ge::graphStatus InferShapePaddingSame(gert::InferShapeContext* context, s
                                                    stridesVals.c_str(), "strides d/h/w dimension values must be >0");
         },
         return GRAPH_FAILED);
+    OP_CHECK_IF(
+        IsDhwValueOutOfRange(strides_data, d_dim, h_dim, w_dim, 1),
+        OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "strides_d, strides_h, strides_w",
+                                  DhwToString(strides_data[d_dim], strides_data[h_dim], strides_data[w_dim]).c_str(),
+                                  AttrRangeToString(1).c_str()),
+        return GRAPH_FAILED);
 
     auto in_shape = context->GetInputShape(0);
     OP_CHECK_IF(
@@ -303,6 +408,14 @@ static ge::graphStatus InferShapePaddingSame(gert::InferShapeContext* context, s
                                                                     "out_shape is null; InferShape cannot continue"})),
                 return ge::GRAPH_FAILED);
 
+    OP_CHECK_IF(IsOutDimCalcOverflow(in_shape->GetDim(d_dim), strides_data[d_dim]) ||
+                    IsOutDimCalcOverflow(in_shape->GetDim(h_dim), strides_data[h_dim]) ||
+                    IsOutDimCalcOverflow(in_shape->GetDim(w_dim), strides_data[w_dim]),
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context->GetNodeName(), "x, strides",
+                    DhwToString(in_shape->GetDim(d_dim), in_shape->GetDim(h_dim), in_shape->GetDim(w_dim)).c_str(),
+                    "the output dim calculation of MaxPool3D in SAME mode overflows int64"),
+                return GRAPH_FAILED);
     *out_shape = *in_shape;
 
     int64_t dim_size = in_shape->GetDim(d_dim);
