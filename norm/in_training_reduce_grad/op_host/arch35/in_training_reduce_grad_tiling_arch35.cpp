@@ -462,7 +462,9 @@ private:
                     ((ctx_) != nullptr && (ctx_)->GetNodeName() != nullptr ? (ctx_)->GetNodeName() :
                                                                              "INTrainingReduceGrad"),
                     "variance", Ops::Base::ToString(ctx_->GetInputShape(2)->GetStorageShape()),
-                    "in NCHW the N and C dims of variance must match dy");
+                    std::string("in NCHW the N and C dims of variance must match dy(variance N/C=[") +
+                        std::to_string(varShape[0]) + ", " + std::to_string(varShape[1]) + "], dy N/C=[" +
+                        std::to_string(dy[0]) + ", " + std::to_string(dy[1]) + "])");
                 return ge::GRAPH_FAILED;
             }
         } else {
@@ -479,7 +481,9 @@ private:
                     ((ctx_) != nullptr && (ctx_)->GetNodeName() != nullptr ? (ctx_)->GetNodeName() :
                                                                              "INTrainingReduceGrad"),
                     "variance", Ops::Base::ToString(ctx_->GetInputShape(2)->GetStorageShape()),
-                    "in NHWC the N and C dims of variance must match dy");
+                    std::string("in NHWC the N and C dims of variance must match dy(variance N/C=[") +
+                        std::to_string(varShape[0]) + ", " + std::to_string(varShape[3]) + "], dy N/C=[" +
+                        std::to_string(dy[0]) + ", " + std::to_string(dy[3]) + "])");
                 return ge::GRAPH_FAILED;
             }
         }
@@ -489,7 +493,9 @@ private:
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                 ((ctx_) != nullptr && (ctx_)->GetNodeName() != nullptr ? (ctx_)->GetNodeName() :
                                                                          "INTrainingReduceGrad"),
-                "pd_x", std::to_string(pdxShape.size()) + "D", "rank of pd_x must be the same as dy");
+                "pd_x", std::to_string(pdxShape.size()) + "D",
+                std::string("rank of pd_x must be the same as dy(pd_x=") + std::to_string(pdxShape.size()) +
+                    "D, dy=" + std::to_string(dyRank) + "D)");
             return ge::GRAPH_FAILED;
         }
         for (int64_t d = 0; d < dyRank; d++) {
@@ -498,7 +504,9 @@ private:
                     ((ctx_) != nullptr && (ctx_)->GetNodeName() != nullptr ? (ctx_)->GetNodeName() :
                                                                              "INTrainingReduceGrad"),
                     "pd_x", Ops::Base::ToString(ctx_->GetOutputShape(0)->GetStorageShape()),
-                    "shape of pd_x must be the same as dy");
+                    std::string("shape of pd_x must be the same as dy(pd_x=") +
+                        Ops::Base::ToString(ctx_->GetOutputShape(0)->GetStorageShape()) +
+                        ", dy=" + Ops::Base::ToString(ctx_->GetInputShape(0)->GetStorageShape()) + ")");
                 return ge::GRAPH_FAILED;
             }
         }

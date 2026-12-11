@@ -110,7 +110,8 @@ static inline bool CheckDtypeValid(const aclTensor* selfRef, const aclTensor* in
 static inline bool CheckShape(const aclTensor* selfRef, const aclTensor* updates)
 {
     if (selfRef->GetViewShape().GetDimNum() != updates->GetViewShape().GetDimNum()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dimension of selfRef and updates should equal");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dimension of selfRef %zu and updates %zu should be equal.",
+                selfRef->GetViewShape().GetDimNum(), updates->GetViewShape().GetDimNum());
         return false;
     }
     return true;

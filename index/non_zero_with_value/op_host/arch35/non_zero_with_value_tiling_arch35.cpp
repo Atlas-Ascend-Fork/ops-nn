@@ -62,7 +62,10 @@ public:
         ubSize_ = compileInfo->ubSize;
         vRegSize_ = compileInfo->vRegSize;
         OP_CHECK_IF(coreNum_ <= 0 || ubSize_ <= 0 || vRegSize_ <= 0,
-                    OP_LOGE(context_->GetNodeName(), "invalid compile info: coreNum/ubSize/vRegSize must be > 0"),
+                    OP_LOGE(context_->GetNodeName(),
+                            "invalid compile info, coreNum, ubSize and vRegSize must be > 0, but got coreNum: %ld, "
+                            "ubSize: %ld, vRegSize: %ld.",
+                            coreNum_, ubSize_, vRegSize_),
                     return ge::GRAPH_FAILED);
 
         auto attrs = context_->GetAttrs();
@@ -89,12 +92,14 @@ public:
         auto xDesc = context_->GetInputDesc(INPUT_X_IDX);
         OP_CHECK_NULL_WITH_CONTEXT(context_, xDesc);
         valueDtypeSize_ = static_cast<int64_t>(ge::GetSizeByDataType(xDesc->GetDataType()));
-        OP_CHECK_IF(valueDtypeSize_ <= 0,
-                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                        (context_ != nullptr && context_->GetNodeName() != nullptr ? context_->GetNodeName() :
-                                                                                     "NonZeroWithValue"),
-                        "x", Ops::Base::ToString(xDesc->GetDataType()).c_str(), "invalid x dtype size"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            valueDtypeSize_ <= 0,
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                (context_ != nullptr && context_->GetNodeName() != nullptr ? context_->GetNodeName() :
+                                                                             "NonZeroWithValue"),
+                "x", Ops::Base::ToString(xDesc->GetDataType()).c_str(),
+                "invalid x dtype size, the dtype size is " + std::to_string(valueDtypeSize_) + " and must be > 0"),
+            return ge::GRAPH_FAILED);
 
         // 严格 2D
         OP_CHECK_IF(xShape.GetDimNum() != INPUT_RANK_2D,
@@ -316,7 +321,11 @@ static ge::graphStatus TilingPrepare4NonZeroWithValue(gert::TilingParseContext* 
     compileInfo->ubSize = static_cast<int64_t>(ubSize);
     compileInfo->vRegSize = static_cast<int64_t>(Ops::Base::GetVRegSize(context));
     OP_CHECK_IF(compileInfo->coreNum <= 0 || compileInfo->ubSize <= 0 || compileInfo->vRegSize <= 0,
-                OP_LOGE(context->GetNodeName(), "invalid platform info."), return ge::GRAPH_FAILED);
+                OP_LOGE(context->GetNodeName(),
+                        "invalid platform info, coreNum, ubSize and vRegSize must be > 0, but got coreNum: %ld, "
+                        "ubSize: %ld, vRegSize: %ld.",
+                        compileInfo->coreNum, compileInfo->ubSize, compileInfo->vRegSize),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

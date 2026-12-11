@@ -450,7 +450,7 @@ ge::graphStatus SituGluGroupGradArch35Tiling::CheckOutputInfo()
     OP_CHECK_IF((gradXDesc->GetDataType() != xDtype_),
                 OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "grad_x",
                                           ge::TypeUtils::DataTypeToSerialString(gradXDesc->GetDataType()).c_str(),
-                                          "the same as input x"),
+                                          ge::TypeUtils::DataTypeToSerialString(xDtype_).c_str()),
                 return ge::GRAPH_FAILED);
     auto gradXShape = context_->GetOutputShape(GRADX_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, gradXShape);
@@ -464,9 +464,11 @@ ge::graphStatus SituGluGroupGradArch35Tiling::CheckOutputInfo()
     const gert::Shape& xStorageShape = shapeX->GetStorageShape();
     for (int64_t i = 0; i < xDims_; ++i) {
         OP_CHECK_IF((gradXStorageShape.GetDim(i) != xStorageShape.GetDim(i)),
-                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "grad_x",
-                                                          std::to_string(gradXStorageShape.GetDim(i)),
-                                                          "grad_x should have the same shape as x"),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        context_->GetNodeName(), "grad_x", std::to_string(gradXStorageShape.GetDim(i)),
+                        std::string("grad_x should have the same shape as x(dim ") + std::to_string(i) +
+                            ": grad_x=" + std::to_string(gradXStorageShape.GetDim(i)) +
+                            ", x=" + std::to_string(xStorageShape.GetDim(i)) + ")"),
                     return ge::GRAPH_FAILED);
     }
 

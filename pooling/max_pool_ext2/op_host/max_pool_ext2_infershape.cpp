@@ -238,7 +238,7 @@ static ge::graphStatus InferShape4MaxPoolExt2(gert::InferShapeContext* context)
                                return item.first == paddingMode;
                            });
     if (it == kFuncMap.end()) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "padding", paddingMode, "must in (VALID, SAME)");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "padding", paddingMode, "must be in (VALID, SAME)");
         return GRAPH_FAILED;
     }
 

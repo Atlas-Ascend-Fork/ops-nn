@@ -674,7 +674,7 @@ ge::graphStatus QuantUpdateScatterRegbaseTiling::DoTiling()
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             context_->GetNodeName(), "TilingDataSize,Capacity",
             std::to_string(tilingData_.GetDataSize()) + "," + std::to_string(rawTilingData->GetCapacity()),
-            "The value of TilingDataSize must be greater than that of Capacity");
+            "The value of TilingDataSize must not be greater than that of Capacity");
         return ge::GRAPH_FAILED;
     }
     tilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());

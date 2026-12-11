@@ -103,8 +103,10 @@ static inline bool CheckShape(const aclTensor* gradOutput, const aclTensor* self
             }
             if (!weightShapeValid) {
                 OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                        "when weight is multi-dim, its dim num must be same as self, the 2nd dim must be "
-                        "self channel size and other dims must be 1.");
+                        "when weight is multi-dim, its dim num must be the same as self, the 2nd dim must be "
+                        "self channel size and other dims must be 1, but got weight shape %s, self dim num %zu and "
+                        "self channel size %ld.",
+                        op::ToString(weight->GetViewShape()).GetString(), selfDimNum, channelSize);
                 return false;
             }
         }

@@ -324,7 +324,7 @@ TEST_F(INTrainingReduceGradTilingTest, Reject_OutputShapeBroadcastCompatibleMism
     EXPECT_EQ(ErrorValue(error, "param_name"), "pd_x");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "[4, 2, 4, 1]");
-    EXPECT_EQ(ErrorValue(error, "reason"), "shape of pd_x must be the same as dy");
+    EXPECT_EQ(ErrorValue(error, "reason"), "shape of pd_x must be the same as dy(pd_x=[4, 2, 4, 1], dy=[4, 2, 4, 6])");
 }
 
 TEST_F(INTrainingReduceGradTilingTest, Reject_OutputShapeRankMismatch)
@@ -336,7 +336,7 @@ TEST_F(INTrainingReduceGradTilingTest, Reject_OutputShapeRankMismatch)
     EXPECT_EQ(ErrorValue(error, "param_name"), "pd_x");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_dim"), "3D");
-    EXPECT_EQ(ErrorValue(error, "reason"), "rank of pd_x must be the same as dy");
+    EXPECT_EQ(ErrorValue(error, "reason"), "rank of pd_x must be the same as dy(pd_x=3D, dy=4D)");
 }
 
 TEST_F(INTrainingReduceGradTilingTest, Reject_DyDtypeUnsupported)
@@ -512,7 +512,8 @@ TEST_F(INTrainingReduceGradTilingTest, Reject_NC_Mismatch_NCHW_N)
     EXPECT_EQ(ErrorValue(error, "param_name"), "variance");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "[1, 4, 1, 1]");
-    EXPECT_EQ(ErrorValue(error, "reason"), "in NCHW the N and C dims of variance must match dy");
+    EXPECT_EQ(ErrorValue(error, "reason"),
+              "in NCHW the N and C dims of variance must match dy(variance N/C=[1, 4], dy N/C=[2, 4])");
 }
 
 TEST_F(INTrainingReduceGradTilingTest, Reject_NC_Mismatch_NCHW_C)
@@ -525,7 +526,8 @@ TEST_F(INTrainingReduceGradTilingTest, Reject_NC_Mismatch_NCHW_C)
     auto error = ExpectTilingReject(desc, "EZ0009");
     EXPECT_EQ(ErrorValue(error, "param_name"), "variance");
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "[2, 3, 1, 1]");
-    EXPECT_EQ(ErrorValue(error, "reason"), "in NCHW the N and C dims of variance must match dy");
+    EXPECT_EQ(ErrorValue(error, "reason"),
+              "in NCHW the N and C dims of variance must match dy(variance N/C=[2, 3], dy N/C=[2, 4])");
 }
 
 TEST_F(INTrainingReduceGradTilingTest, Reject_NCHW_SpatialMismatch)
@@ -554,7 +556,8 @@ TEST_F(INTrainingReduceGradTilingTest, Reject_NC_Mismatch_NHWC_N)
     EXPECT_EQ(ErrorValue(error, "param_name"), "variance");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "[1, 1, 1, 4]");
-    EXPECT_EQ(ErrorValue(error, "reason"), "in NHWC the N and C dims of variance must match dy");
+    EXPECT_EQ(ErrorValue(error, "reason"),
+              "in NHWC the N and C dims of variance must match dy(variance N/C=[1, 4], dy N/C=[2, 4])");
 }
 
 TEST_F(INTrainingReduceGradTilingTest, Reject_NC_Mismatch_NHWC_C)
@@ -568,7 +571,8 @@ TEST_F(INTrainingReduceGradTilingTest, Reject_NC_Mismatch_NHWC_C)
     auto error = ExpectTilingReject(desc, "EZ0009");
     EXPECT_EQ(ErrorValue(error, "param_name"), "variance");
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "[2, 1, 1, 3]");
-    EXPECT_EQ(ErrorValue(error, "reason"), "in NHWC the N and C dims of variance must match dy");
+    EXPECT_EQ(ErrorValue(error, "reason"),
+              "in NHWC the N and C dims of variance must match dy(variance N/C=[2, 3], dy N/C=[2, 4])");
 }
 
 TEST_F(INTrainingReduceGradTilingTest, Reject_NHWC_SpatialMismatch)

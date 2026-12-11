@@ -51,10 +51,10 @@ const aclTensor* LogSigmoidGrad(const aclTensor* gradOutput, const aclTensor* se
     if (IsAiCoreSupport(self)) {
         return LogSigmoidGradAiCore(gradOutput, self, gradInput, executor);
     } else {
-        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "%s", "LogSigmoidGrad do not have AiCpu kernel.");
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "%s", "LogSigmoidGrad does not have an AiCpu kernel.");
         REPORT_PREDEFINED_ERR_MSG(
             "EZ3002", (std::vector<const char*>{"optype", "opskernel", "reason"}),
-            (std::vector<const char*>{"LogSigmoidGrad", "AiCpu", "LogSigmoidGrad do not have AiCpu kernel."}));
+            (std::vector<const char*>{"LogSigmoidGrad", "AiCpu", "LogSigmoidGrad does not have an AiCpu kernel."}));
         return nullptr;
     }
 }

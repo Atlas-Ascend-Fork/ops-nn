@@ -101,11 +101,12 @@ ge::graphStatus InTrainingUpdateGradTilingBase::CheckDtype()
 
     auto xDesc = context_->GetInputDesc(INPUT_X_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, xDesc);
-    OP_CHECK_IF((xDesc->GetDataType() != dyDataType_),
-                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context_->GetNodeName(), "dy and x",
-                                                       ToString(xDesc->GetDataType()).c_str(),
-                                                       "The dtypes of input dy and input x must be the same"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (xDesc->GetDataType() != dyDataType_),
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context_->GetNodeName(), "dy and x",
+                                               (ToString(dyDataType_) + ", " + ToString(xDesc->GetDataType())).c_str(),
+                                               "The dtypes of input dy and input x must be the same"),
+        return ge::GRAPH_FAILED);
 
     const std::vector<std::pair<int64_t, std::string>> fp32Params = {{INPUT_VARIANCE_IDX, "variance"},
                                                                      {INPUT_MEAN_IDX, "mean"}};
@@ -361,7 +362,7 @@ ge::graphStatus InTrainingUpdateGradReduceEmptyTiling::PostTiling()
                         sizeof(td_), rawTilingData->GetCapacity()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(memcpy_s(rawTilingData->GetData(), rawTilingData->GetCapacity(), &td_, sizeof(td_)) != 0,
-                OP_LOGE(context_->GetNodeName(), "Set tiling data is failed!"), return ge::GRAPH_FAILED);
+                OP_LOGE(context_->GetNodeName(), "Failed to set tiling data!"), return ge::GRAPH_FAILED);
     rawTilingData->SetDataSize(sizeof(td_));
     return ge::GRAPH_SUCCESS;
 }
@@ -435,7 +436,7 @@ ge::graphStatus InTrainingUpdateGradFullLoadTiling::PostTiling()
                         sizeof(td_), rawTilingData->GetCapacity()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(memcpy_s(rawTilingData->GetData(), rawTilingData->GetCapacity(), &td_, sizeof(td_)) != 0,
-                OP_LOGE(context_->GetNodeName(), "Set tiling data is failed!"), return ge::GRAPH_FAILED);
+                OP_LOGE(context_->GetNodeName(), "Failed to set tiling data!"), return ge::GRAPH_FAILED);
     rawTilingData->SetDataSize(sizeof(td_));
     return ge::GRAPH_SUCCESS;
 }
@@ -557,7 +558,7 @@ ge::graphStatus InTrainingUpdateGradStreamTiling::PostTiling()
                         sizeof(td_), rawTilingData->GetCapacity()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(memcpy_s(rawTilingData->GetData(), rawTilingData->GetCapacity(), &td_, sizeof(td_)) != 0,
-                OP_LOGE(context_->GetNodeName(), "Set tiling data is failed!"), return ge::GRAPH_FAILED);
+                OP_LOGE(context_->GetNodeName(), "Failed to set tiling data!"), return ge::GRAPH_FAILED);
     rawTilingData->SetDataSize(sizeof(td_));
     return ge::GRAPH_SUCCESS;
 }

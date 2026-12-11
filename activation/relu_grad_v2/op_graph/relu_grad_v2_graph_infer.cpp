@@ -24,7 +24,7 @@ ge::graphStatus InferDataTypeReluGradV2(gert::InferDataTypeContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, context);
     OP_LOGD(context->GetNodeName(), "Begin to do InferDataTypeReluGradV2");
     context->SetOutputDataType(IDX_0, context->GetInputDataType(IDX_0));
-    OP_LOGD(context->GetNodeName(), "End to do InferDataTypeReluGradV2");
+    OP_LOGD(context->GetNodeName(), "Finish InferDataTypeReluGradV2");
     return ge::GRAPH_SUCCESS;
 }
 

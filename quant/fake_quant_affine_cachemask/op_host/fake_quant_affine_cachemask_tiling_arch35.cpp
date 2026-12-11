@@ -246,14 +246,6 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, ShapeInfo
                     "mask shape must be the same as x"),
                 return ge::GRAPH_FAILED);
 
-    // x 仅支持 ND 格式（拒绝 FRACTAL_NZ 等非 ND 布局）
-    auto xFormat = xDesc->GetStorageFormat();
-    OP_CHECK_IF(
-        xFormat != ge::FORMAT_ND && xFormat != ge::FORMAT_RESERVED,
-        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON("FakeQuantAffineCachemask", "x", Ops::Base::ToString(xFormat).c_str(),
-                                               "only ND format is supported"),
-        return ge::GRAPH_FAILED);
-
     // axis 越界直接拒绝（不做静默钳制）
     int64_t rank = static_cast<int64_t>(info->xShape.GetDimNum());
     int64_t axisVal = *axisPtr;

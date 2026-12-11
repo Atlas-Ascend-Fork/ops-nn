@@ -117,7 +117,7 @@ static bool CheckShape(const aclTensor* self, const aclTensor* weight, const acl
     int64_t weightSize = weight->GetViewShape().GetShapeSize();
     if (weightSize != input_channels && weightSize != 1) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "expected weight tensor size equal input channels, but found %ld does not equal %ld", weightSize,
+                "expected weight tensor size to equal input channels, but found %ld does not equal %ld", weightSize,
                 input_channels);
         return false;
     }

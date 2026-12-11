@@ -133,8 +133,8 @@ static ge::graphStatus TilingPrepare4PreluGradReduce(gert::TilingParseContext* c
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     OP_CHECK_IF(ubSize <= CACHE_BUF_SIZE,
                 OP_LOGE(context->GetNodeName(),
-                        "TilingPrepare4PreluGradReduce GetHardwareInfo Failed, ubSize:%lu, at least:%lu.",
-                        compileInfo->ubSize, CACHE_BUF_SIZE),
+                        "TilingPrepare4PreluGradReduce GetHardwareInfo Failed, ubSize:%lu, at least:%lu.", ubSize,
+                        CACHE_BUF_SIZE),
                 return ge::GRAPH_FAILED);
     compileInfo->ubSize = ubSize;
 

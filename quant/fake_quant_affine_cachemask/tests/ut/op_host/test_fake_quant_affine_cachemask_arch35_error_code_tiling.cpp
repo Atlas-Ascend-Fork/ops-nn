@@ -176,20 +176,6 @@ TEST_F(FakeQuantAffineCachemaskErrorCodeTiling, arch35_mask_shape_mismatch_ez001
     fake_quant_ut::ExpectSingleFormalCode("EZ0010", "arch35_mask_shape_mismatch");
 }
 
-// x format 非 ND → EZ0035
-TEST_F(FakeQuantAffineCachemaskErrorCodeTiling, arch35_x_format_not_nd_ez0035)
-{
-    gert::StorageShape xShape = {{2, 3}, {2, 3}};
-    gert::StorageShape scaleShape = {{1}, {1}};
-    gert::StorageShape zpShape = {{1}, {1}};
-    gert::StorageShape yShape = {{2, 3}, {2, 3}};
-    gert::StorageShape maskShape = {{2, 3}, {2, 3}};
-    TilingCaseParam param;
-    param.xFormat = ge::FORMAT_FRACTAL_NZ;
-    EXPECT_EQ(RunArch35TilingCase(xShape, scaleShape, zpShape, yShape, maskShape, param), ge::GRAPH_FAILED);
-    fake_quant_ut::ExpectSingleFormalCode("EZ0035", "arch35_x_format_not_nd");
-}
-
 // x dtype 不支持 → EZ0020
 TEST_F(FakeQuantAffineCachemaskErrorCodeTiling, arch35_x_dtype_unsupported_ez0020)
 {

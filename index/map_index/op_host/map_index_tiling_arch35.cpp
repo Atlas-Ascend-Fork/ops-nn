@@ -153,7 +153,8 @@ static ge::graphStatus CheckShape(const gert::TilingContext* context, MapIndexTi
         OP_CHECK_IF(tilingParam.Dim0Size != levelIndexShape.GetDim(0),
                     OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                         context->GetNodeName(), "level_index", std::to_string(levelIndexShape.GetDim(0)),
-                        "Shape[0] of level_index must be equal to shape[0] of data_seq"),
+                        "Shape[0] of level_index must be equal to shape[0] of data_seq / x, which is " +
+                            std::to_string(tilingParam.Dim0Size)),
                     return ge::GRAPH_FAILED);
     }
 
@@ -239,8 +240,8 @@ inline static ge::graphStatus SetTilingData(gert::TilingContext* context, const 
     tilingData.set_doubleBuffNum(tilingParam.doubleBuffNum);
 
     OP_CHECK_IF(tilingData.GetDataSize() > context->GetRawTilingData()->GetCapacity(),
-                OP_LOGE(context->GetNodeName(), "tiling datasize: %zu is bigger than %zu", tilingData.GetDataSize(),
-                        context->GetRawTilingData()->GetCapacity()),
+                OP_LOGE(context->GetNodeName(), "tiling data size: %zu is bigger than capacity: %zu",
+                        tilingData.GetDataSize(), context->GetRawTilingData()->GetCapacity()),
                 return ge::GRAPH_FAILED);
     tilingData.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
     context->GetRawTilingData()->SetDataSize(tilingData.GetDataSize());

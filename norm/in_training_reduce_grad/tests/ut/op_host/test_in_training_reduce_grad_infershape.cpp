@@ -264,7 +264,7 @@ TEST_F(INTrainingReduceGradInferShape, infershape_reject_x_not_equal_dy)
     EXPECT_EQ(ErrorValue(error, "param_name"), "x");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "[2, 3, 8, 8]");
-    EXPECT_EQ(ErrorValue(error, "reason"), "shape of x must be the same as dy");
+    EXPECT_EQ(ErrorValue(error, "reason"), "shape of x must be the same as dy(x=[2, 3, 8, 8], dy=[2, 4, 8, 8])");
 }
 
 TEST_F(INTrainingReduceGradInferShape, infershape_reject_zero_dim)
@@ -361,7 +361,8 @@ TEST_F(INTrainingReduceGradInferShape, infershape_reject_declared_output_mismatc
     EXPECT_EQ(ErrorValue(error, "param_name"), "pd_x");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "[9, 9, 9, 9]");
-    EXPECT_EQ(ErrorValue(error, "reason"), "declared shape of pd_x must be the same as x");
+    EXPECT_EQ(ErrorValue(error, "reason"),
+              "declared shape of pd_x must be the same as x(pd_x=[9, 9, 9, 9], x=[2, 4, 8, 8])");
 
     // 声明 pd_x 秩与 x 不同：同一分支首报（EZ0009），不错位到 EZ0012
     error = ExpectInferShapeReject({tensor, tensor, channel, channel, channel, channel, channel}, {2, 4, 8}, "EZ0009");
@@ -406,7 +407,8 @@ TEST_F(INTrainingReduceGradInferShape, infershape_declared_output_partial_unknow
     EXPECT_EQ(error.code, "EZ0009");
     EXPECT_EQ(ErrorValue(error, "param_name"), "pd_x");
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "[2, -1, 8, 999]");
-    EXPECT_EQ(ErrorValue(error, "reason"), "declared shape of pd_x must be the same as x");
+    EXPECT_EQ(ErrorValue(error, "reason"),
+              "declared shape of pd_x must be the same as x(pd_x=[2, -1, 8, 999], x=[2, 4, 8, 34])");
 
     // 通配一致（-1 对应维放行）仍通过
     auto holder2 = gert::InferShapeContextFaker()

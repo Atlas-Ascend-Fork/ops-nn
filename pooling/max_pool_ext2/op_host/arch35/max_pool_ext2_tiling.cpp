@@ -227,7 +227,7 @@ static ge::graphStatus ComputeOutputShapeAndPadding(gert::TilingContext* context
         tPad = 0;
         lPad = 0;
     } else {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "padding", padding, "must in (VALID, SAME)");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "padding", padding, "must be in (VALID, SAME)");
         return ge::GRAPH_FAILED;
     }
     // 输出维度不能为负
