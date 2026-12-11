@@ -33,7 +33,7 @@ static constexpr uint16_t INPUT_IDX_INDICES = 1;
 static constexpr uint16_t INPUT_IDX_UPDATES = 2;
 static constexpr uint16_t OUTPUT_IDX_SHAPE = 0;
 static constexpr uint16_t RANK_MIN_VALUE = 1;
-static constexpr uint16_t RANK_MAX_VALUE = 7;
+static constexpr uint16_t RANK_MAX_VALUE = 8;
 static constexpr uint16_t STRIDE_MAX_VALUE = 8;
 static constexpr uint64_t MIN_TILING_SIZE = 128;
 static constexpr uint32_t DCACHE_SIZE = 32U * 1024U;
@@ -159,7 +159,7 @@ ge::graphStatus ScatterNdUpdateTiling::ValidateIndicesInfo(const gert::Tensor* i
 
     if (RANK_MIN_VALUE > static_cast<uint16_t>(rankSize_) || static_cast<uint16_t>(rankSize_) > RANK_MAX_VALUE) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "rankSize", std::to_string(rankSize_).c_str(),
-                                              "rankSize must be in the range [1, 7]");
+                                              "rankSize must be in the range [1, 8]");
         return ge::GRAPH_FAILED;
     }
 
