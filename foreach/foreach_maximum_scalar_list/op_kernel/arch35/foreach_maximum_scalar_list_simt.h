@@ -19,6 +19,8 @@
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
 #include "simt_api/asc_simt.h"
+#include "simt_api/asc_fp16.h"
+#include "simt_api/asc_bf16.h"
 #include "foreach_maximum_scalar_list_tiling_data.h"
 #include "foreach_maximum_scalar_list_tiling_key.h"
 #include <type_traits>
@@ -73,6 +75,28 @@ __simt_callee__ inline float SimtMaximum(float a, float b)
 
 __simt_callee__ inline int64_t SimtMaximum(int64_t a, int64_t b) { return (a >= b) ? a : b; }
 
+// Element-wise maximum for 8 packed 16-bit values (16B) in float32 domain,
+// keeping the same NaN propagation and signed-zero semantics as SimtMaximum.
+template <typename T>
+__simt_callee__ inline void SimtMaximumPacked16(uint4& raw, float sVal)
+{
+    if constexpr (std::is_same<T, half>::value) {
+        half2* pairs = reinterpret_cast<half2*>(&raw);
+#pragma unroll
+        for (int32_t k = 0; k < 4; ++k) {
+            float2 f = make_float2(SimtMaximum(__low2float(pairs[k]), sVal), SimtMaximum(__high2float(pairs[k]), sVal));
+            pairs[k] = __float22half2_rn(f);
+        }
+    } else {
+        bfloat16x2_t* pairs = reinterpret_cast<bfloat16x2_t*>(&raw);
+#pragma unroll
+        for (int32_t k = 0; k < 4; ++k) {
+            float2 f = make_float2(SimtMaximum(__low2float(pairs[k]), sVal), SimtMaximum(__high2float(pairs[k]), sVal));
+            pairs[k] = __float22bfloat162_rn(f);
+        }
+    }
+}
+
 template <typename IDX_T>
 struct MakeUnsigned;
 template <>
@@ -90,6 +114,9 @@ constexpr int64_t SMALL_MAP_MAX_AVG = 8;
 // tensor (e.g. [2048, 0, ..., 0]) must not be pushed through it, otherwise the
 // work degenerates to one serial lane while the other lanes idle.
 constexpr int64_t SMALL_MAP_MAX_ELEMS = 8;
+// Small per-tensor workloads are launch/latency bound and the scalar path is faster there;
+// 16B packing only pays off once the tensor is large enough to be bandwidth bound.
+constexpr int64_t VEC16_MIN_ELEMS = 262144;
 
 template <typename T, typename S>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachMaximumScalarListTensorMap(
@@ -155,6 +182,52 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachMaximumScal
         C xVal = static_cast<C>(xData[idx]);
         yData[idx] = static_cast<T>(SimtMaximum(xVal, sVal));
     }
+}
+
+// Separate VF for the 16B packed 16-bit path. Keeping it out of the scalar VF avoids
+// inflating the scalar path's register footprint for the many small-tensor cases.
+template <typename T, typename S, typename IDX_T>
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachMaximumScalarListPerTensorVec16(
+    int32_t tensorId, IDX_T count, GM_ADDR xList, GM_ADDR scalars, GM_ADDR yList)
+{
+    using C = typename ComputeType<T>::type;
+    using UIDX_T = typename MakeUnsigned<IDX_T>::type;
+    __gm__ T* xData = SimtGetTensorAddr<T>(xList, tensorId);
+    __gm__ T* yData = SimtGetTensorAddr<T>(yList, tensorId);
+    __gm__ S* scalarsGm = reinterpret_cast<__gm__ S*>(scalars);
+    C sVal = static_cast<C>(scalarsGm[tensorId]);
+    UIDX_T stride = static_cast<UIDX_T>(blockDim.x) * static_cast<UIDX_T>(gridDim.x);
+    UIDX_T start = static_cast<UIDX_T>(blockIdx.x) * static_cast<UIDX_T>(blockDim.x) + static_cast<UIDX_T>(threadIdx.x);
+    UIDX_T cnt = static_cast<UIDX_T>(count);
+    // 8 packed 16-bit elements (16B) per access, same alignment rule as the float4 path.
+    const uint64_t addrBits = reinterpret_cast<uint64_t>(xData) | reinterpret_cast<uint64_t>(yData);
+    const bool vecAligned = (addrBits & 0xFULL) == 0;
+    UIDX_T vecCnt = vecAligned ? (cnt >> 3) : 0;
+    __gm__ uint4* xv = reinterpret_cast<__gm__ uint4*>(xData);
+    __gm__ uint4* yv = reinterpret_cast<__gm__ uint4*>(yData);
+    for (UIDX_T i = start; i < vecCnt; i += stride) {
+        uint4 v = xv[i];
+        SimtMaximumPacked16<T>(v, sVal);
+        yv[i] = v;
+    }
+    for (UIDX_T idx = (vecCnt << 3) + start; idx < cnt; idx += stride) {
+        C xVal = static_cast<C>(xData[idx]);
+        yData[idx] = static_cast<T>(SimtMaximum(xVal, sVal));
+    }
+}
+
+template <typename T, typename S, typename IDX_T>
+__aicore__ inline void RunPerTensor(int32_t tensorId, IDX_T count, uint32_t perThreads, GM_ADDR x, GM_ADDR scalars,
+                                    GM_ADDR y)
+{
+    if constexpr (std::is_same<T, half>::value || std::is_same<T, bfloat16_t>::value) {
+        if (count >= static_cast<IDX_T>(VEC16_MIN_ELEMS)) {
+            asc_vf_call<OpForeachMaximumScalarListPerTensorVec16<T, S, IDX_T>>(dim3(perThreads), tensorId, count, x,
+                                                                               scalars, y);
+            return;
+        }
+    }
+    asc_vf_call<OpForeachMaximumScalarListPerTensor<T, S, IDX_T>>(dim3(perThreads), tensorId, count, x, scalars, y);
 }
 
 constexpr uint32_t PACKED_SCALAR_THREAD_NUM = 4;
@@ -231,11 +304,9 @@ __aicore__ inline void Process(GM_ADDR x, GM_ADDR scalars, GM_ADDR y,
             perThreads = THREAD_NUM;
         }
         if (count <= static_cast<int64_t>(2147483647)) {
-            asc_vf_call<OpForeachMaximumScalarListPerTensor<T, S, int32_t>>(dim3(perThreads), tensorId,
-                                                                            static_cast<int32_t>(count), x, scalars, y);
+            RunPerTensor<T, S, int32_t>(tensorId, static_cast<int32_t>(count), perThreads, x, scalars, y);
         } else {
-            asc_vf_call<OpForeachMaximumScalarListPerTensor<T, S, int64_t>>(dim3(perThreads), tensorId, count, x,
-                                                                            scalars, y);
+            RunPerTensor<T, S, int64_t>(tensorId, count, perThreads, x, scalars, y);
         }
     }
 }
