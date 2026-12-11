@@ -5812,16 +5812,6 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>optim</td>
-    <td><a href="../../optim/sparse_apply_proximal_adagrad/README_en.md">sparse_apply_proximal_adagrad</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✗</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>Performs a ProximalAdagrad optimization on the sparse rows specified by indices, combining Adagrad adaptive learning rate with FOBOS proximal L1 soft thresholding and L2 scaling. Updates var/accum in place. Equivalent to the TensorFlow SparseApplyProximalAdagrad API.</td>
-  </tr>
-  <tr>
-    <td>optim</td>
     <td><a href="../../optim/sparse_apply_ftrl/README_en.md">sparse_apply_ftrl</a></td>
     <td>✓</td>
     <td>✓</td>
