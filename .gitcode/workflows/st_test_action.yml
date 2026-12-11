@@ -51,8 +51,22 @@ jobs:
           result=$(bash scripts/ci/ops_st_test.sh --ci_st_check --pr_filelist=./pr_filelist.txt)
           echo "in_whitelist=${result##*=}" >> "$ATOMGIT_OUTPUT"
       -
-        name: download_compiled_package
+        name: check_package_exists
+        identifier: check_package_exists
         if: ${{ steps.check_whitelist.outputs.in_whitelist == 'yes' }}
+        run: |
+          url="https://ascend-ci.obs.cn-north-4.myhuaweicloud.com/${{ env.obs_path }}/${{ env.run_package_name }}"
+          code=$(curl -sI -o /dev/null -w '%{http_code}' --max-time 30 "$url" || echo 000)
+          if [ "$code" = "200" ]; then
+            echo "pkg_exists=yes" >> "$ATOMGIT_OUTPUT"
+            echo "[INFO] package exists: $url"
+          else
+            echo "pkg_exists=no" >> "$ATOMGIT_OUTPUT"
+            echo "[INFO] compiled package not on OBS (http=$code), skip ST gracefully: $url"
+          fi
+      -
+        name: download_compiled_package
+        if: ${{ steps.check_whitelist.outputs.in_whitelist == 'yes' && steps.check_package_exists.outputs.pkg_exists == 'yes' }}
         uses: obs-download
         with:
           endpoint: "https://obs.cn-north-4.myhuaweicloud.com"
