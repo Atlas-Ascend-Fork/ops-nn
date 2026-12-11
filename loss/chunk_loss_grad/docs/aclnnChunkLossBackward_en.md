@@ -188,7 +188,7 @@ aclnnStatus aclnnChunkLossBackward(
       <td>
         <ul>
           <li>Does not support an empty tensor.</li>
-          <li>Non-ignoreIndex entries must satisfy 0≤labels[i]<V.</li>
+          <li>Non-ignoreIndex entries must satisfy 0≤labels[i]&lt;V.</li>
         </ul>
       </td>
       <td>INT64</td>
@@ -229,11 +229,12 @@ aclnnStatus aclnnChunkLossBackward(
     <tr>
       <td>alpha (double)</td>
       <td>Input</td>
-      <td>Normalization coefficient of the loss, corresponding to α in the corresponding formula.</td>
+      <td>Normalization multiplier of loss, corresponding to α in the formula.</td>
       <td>
         <ul>
-          <li>Host-side scalar. Must be a finite positive number and must not exceed the maximum finite value of FLOAT32.</li>
-          <li>Must still be greater than 0 after conversion to FLOAT32. The converted value is used in computation.</li>
+          <li>Must be a finite number, greater than 0, and no greater than the maximum finite value of FLOAT32. The value converted to FLOAT32 is used in computation.</li>
+          <li>Must be the same as the alpha passed to the forward API. For sum reduction, 1.0 is recommended; for mean reduction, it is usually the reciprocal of the number of valid tokens. Tokens whose label equals ignoreIndex are not counted as valid tokens.</li>
+          <li>If gradOutput already contains the required reduction ratio, 1.0 is recommended.</li>
         </ul>
       </td>
       <td>-</td>
@@ -244,11 +245,11 @@ aclnnStatus aclnnChunkLossBackward(
     <tr>
       <td>ignoreIndex (int64_t)</td>
       <td>Input</td>
-      <td>Label value that does not participate in weight gradient computation, corresponding to ignoreIndex in the corresponding formula.</td>
+      <td>The value in labels to be ignored, corresponding to ignoreIndex in the formula.</td>
       <td>
         <ul>
-          <li>Host-side scalar. Must be explicitly passed in when calling.</li>
-          <li>Must be consistent with the forward pass. The value can be within [0,V) or outside the range. Tokens matching the label do not contribute to the weight gradient.</li>
+          <li>Labels equal to this value do not contribute to the weight gradient. The caller must pass it in explicitly (commonly -100).</li>
+          <li>It must be consistent with the value used in the forward computation.</li>
         </ul>
       </td>
       <td>-</td>
@@ -264,7 +265,6 @@ aclnnStatus aclnnChunkLossBackward(
         <ul>
           <li>Does not support an empty tensor. Must be pre-allocated by the caller.</li>
           <li>The shape and data type are consistent with weight.</li>
-          <li>The output storage must not overlap with any input, and output elements must not share storage locations.</li>
         </ul>
       </td>
       <td>FLOAT16, BFLOAT16</td>
@@ -359,12 +359,9 @@ aclnnStatus aclnnChunkLossBackward(
 
 ## Constraints
 
-- All tensors are mandatory parameters, use the ND format, are located on the same device, and do not support empty tensors. The data types of `hidden`, `weight`, and `gradWeightOut` must be the same.
+- All tensors are mandatory parameters and are located on the same device. The data types of `hidden`, `weight`, and `gradWeightOut` must be the same.
 - N, H, and V are positive integers and do not exceed 2147483647. N×H and V×H do not exceed ⌊(2^63−1)/4⌋.
-- Non-ignored labels must satisfy 0 ≤ labels[i] < V.
-- `alpha` is the reciprocal of the forward loss normalization denominator. It must be a finite positive number and must not exceed the maximum finite value of FLOAT32. It must still be greater than 0 after conversion to FLOAT32. When calling across chunks, the same global `alpha` is shared, and the caller accumulates the outputs of each call.
-- `softmaxMax` must be a finite value, and `softmaxSum` must be a finite positive value.
-- The shape of `gradOutput` is [1]. Positive, negative, or zero values are supported.
+- When calling across chunks, each chunk uses the same `alpha`, and the caller accumulates the outputs of each call.
 - Deterministic computation:
 
   - aclnnChunkLossBackward defaults to a deterministic implementation.
@@ -381,7 +378,12 @@ The sample code is as follows, for reference only. For the specific compilation 
 #include "aclnnop/aclnn_chunk_loss_backward.h"
 
 #define LOG_PRINT(...) std::printf(__VA_ARGS__)
-#define CHECK_RET(cond, action) do { if (!(cond)) { action; } } while (0)
+#define CHECK_RET(cond, action) \
+    do {                        \
+        if (!(cond)) {          \
+            action;             \
+        }                       \
+    } while (0)
 
 struct Resources {
     bool initialized = false;
@@ -391,19 +393,33 @@ struct Resources {
     std::vector<void*> allocations;
     ~Resources()
     {
-        if (stream != nullptr) { aclrtSynchronizeStream(stream); }
-        for (auto tensor : tensors) { aclDestroyTensor(tensor); }
-        for (auto address : allocations) { aclrtFree(address); }
-        if (stream != nullptr) { aclrtDestroyStream(stream); }
-        if (deviceSet) { aclrtResetDevice(0); }
-        if (initialized) { aclFinalize(); }
+        if (stream != nullptr) {
+            aclrtSynchronizeStream(stream);
+        }
+        for (auto tensor : tensors) {
+            aclDestroyTensor(tensor);
+        }
+        for (auto address : allocations) {
+            aclrtFree(address);
+        }
+        if (stream != nullptr) {
+            aclrtDestroyStream(stream);
+        }
+        if (deviceSet) {
+            aclrtResetDevice(0);
+        }
+        if (initialized) {
+            aclFinalize();
+        }
     }
 };
 
 int64_t GetShapeSize(const std::vector<int64_t>& shape)
 {
     int64_t size = 1;
-    for (auto dim : shape) { size *= dim; }
+    for (auto dim : shape) {
+        size *= dim;
+    }
     return size;
 }
 
@@ -417,23 +433,27 @@ bool Init(Resources& resources)
 }
 
 template <typename T>
-aclTensor* CreateAclTensor(const std::vector<T>& data, const std::vector<int64_t>& shape,
-    aclDataType dtype, Resources& resources, void** deviceAddress = nullptr)
+aclTensor* CreateAclTensor(const std::vector<T>& data, const std::vector<int64_t>& shape, aclDataType dtype,
+                           Resources& resources, void** deviceAddress = nullptr)
 {
     auto bytes = GetShapeSize(shape) * sizeof(T);
     void* address = nullptr;
     CHECK_RET(aclrtMalloc(&address, bytes, ACL_MEM_MALLOC_HUGE_FIRST) == ACL_SUCCESS, return nullptr);
     resources.allocations.push_back(address);
     CHECK_RET(aclrtMemcpy(address, bytes, data.data(), bytes, ACL_MEMCPY_HOST_TO_DEVICE) == ACL_SUCCESS,
-        return nullptr);
+              return nullptr);
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = static_cast<int64_t>(shape.size()) - 2; i >= 0; --i) {
         strides[i] = strides[i + 1] * shape[i + 1];
     }
-    auto tensor = aclCreateTensor(shape.data(), shape.size(), dtype, strides.data(), 0,
-        ACL_FORMAT_ND, shape.data(), shape.size(), address);
-    if (tensor != nullptr) { resources.tensors.push_back(tensor); }
-    if (deviceAddress != nullptr) { *deviceAddress = address; }
+    auto tensor = aclCreateTensor(shape.data(), shape.size(), dtype, strides.data(), 0, ACL_FORMAT_ND, shape.data(),
+                                  shape.size(), address);
+    if (tensor != nullptr) {
+        resources.tensors.push_back(tensor);
+    }
+    if (deviceAddress != nullptr) {
+        *deviceAddress = address;
+    }
     return tensor;
 }
 
@@ -454,12 +474,13 @@ int main()
     void* outputAddress = nullptr;
     auto output = CreateAclTensor<uint16_t>({0, 0}, {2, 1}, ACL_FLOAT16, resources, &outputAddress);
     CHECK_RET(hidden && weight && labels && softmaxMax && softmaxSum && gradOutput && output,
-        LOG_PRINT("Tensor construction failed\n"); return 1);
+              LOG_PRINT("Tensor construction failed\n");
+              return 1);
     // 3. Query the workspace and create the executor.
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
-    auto status = aclnnChunkLossBackwardGetWorkspaceSize(gradOutput, hidden, weight, labels,
-        softmaxMax, softmaxSum, alpha, -100, output, &workspaceSize, &executor);
+    auto status = aclnnChunkLossBackwardGetWorkspaceSize(gradOutput, hidden, weight, labels, softmaxMax, softmaxSum,
+                                                         alpha, -100, output, &workspaceSize, &executor);
     CHECK_RET(status == ACL_SUCCESS, LOG_PRINT("GetWorkspaceSize failed: %d\n", status); return 1);
     void* workspace = nullptr;
     if (workspaceSize > 0) {
@@ -472,8 +493,9 @@ int main()
     CHECK_RET(aclrtSynchronizeStream(resources.stream) == ACL_SUCCESS, return 1);
     // 5. Copy the output. The expected FLOAT16 bit representation is [-0.5, 0.5], that is, [0xb800, 0x3800].
     uint16_t result[2] = {};
-    CHECK_RET(aclrtMemcpy(result, sizeof(result), outputAddress, sizeof(result),
-        ACL_MEMCPY_DEVICE_TO_HOST) == ACL_SUCCESS, return 1);
+    CHECK_RET(
+        aclrtMemcpy(result, sizeof(result), outputAddress, sizeof(result), ACL_MEMCPY_DEVICE_TO_HOST) == ACL_SUCCESS,
+        return 1);
     LOG_PRINT("dW bits: [0x%04x, 0x%04x], expected [0xb800, 0x3800]\n", result[0], result[1]);
     return result[0] == 0xb800 && result[1] == 0x3800 ? 0 : 1;
 }
