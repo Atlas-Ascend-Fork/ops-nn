@@ -127,10 +127,22 @@ void Conv2DSplitWInfo::InitConv2DSplitWInfo(const aclTensor* input, const aclTen
     strideW = (*stride)[1];
     dilationH = (*dilation)[0];
     dilationW = (*dilation)[1];
-    padU = (*padding)[0];
-    padD = (*padding)[1];
-    padL = (*padding)[SplitWInfo::LEFT_INDEX_ATTR];
-    padR = (*padding)[SplitWInfo::RIGHT_INDEX_ATTR];
+    if (padding->Size() == SplitWInfo::CONV_ATTR_DIM_4) {
+        padU = (*padding)[0];
+        padD = (*padding)[1];
+        padL = (*padding)[SplitWInfo::LEFT_INDEX_ATTR];
+        padR = (*padding)[SplitWInfo::RIGHT_INDEX_ATTR];
+    } else if (padding->Size() == SplitWInfo::CONV_ATTR_DIM_2) {
+        padU = (*padding)[0];
+        padD = (*padding)[0];
+        padL = (*padding)[1];
+        padR = (*padding)[1];
+    } else {
+        padU = 0;
+        padD = 0;
+        padL = 0;
+        padR = 0;
+    }
 }
 
 bool Conv2DSplitWInfo::CanSwitchSplitW(const aclTensor* bias, aclTensor* output, int64_t groups,
@@ -447,8 +459,15 @@ bool CheckDmaLimits(const aclTensor* input, const aclTensor* weight, const aclIn
     int64_t strideW = (*stride)[1];
     int64_t dilationH = (*dilation)[0];
     int64_t dilationW = (*dilation)[1];
-    int64_t padLeft = (*padding)[SplitWInfo::LEFT_INDEX_ATTR];
-    int64_t padRight = (*padding)[SplitWInfo::RIGHT_INDEX_ATTR];
+    int64_t padLeft = 0;
+    int64_t padRight = 0;
+    if (padding->Size() == SplitWInfo::CONV_ATTR_DIM_4) {
+        padLeft = (*padding)[SplitWInfo::LEFT_INDEX_ATTR];
+        padRight = (*padding)[SplitWInfo::RIGHT_INDEX_ATTR];
+    } else if (padding->Size() == SplitWInfo::CONV_ATTR_DIM_2) {
+        padLeft = (*padding)[1];
+        padRight = (*padding)[1];
+    }
     uint64_t m0 = SplitWInfo::BLK_M;
     uint64_t n0 = SplitWInfo::BLK_N;
     auto weightDtypeIt = SplitWInfo::gDataTypeSizeTab.find(weight->GetDataType());
@@ -478,6 +497,9 @@ bool CheckDmaLimits(const aclTensor* input, const aclTensor* weight, const aclIn
     uint64_t weightL1Size = ConvAlignB(kBL1min * nBL1min * weightDtypeSize, SplitWInfo::BLK_LEN);
     uint64_t inputL1Size = 0;
     uint64_t orgWo = (win + padLeft + padRight - (dilationW * (orgKw - 1) + 1)) / strideW + 1;
+    if (orgWo == 0) {
+        return true;
+    }
     uint64_t hoAL1min = orgWo < m0 ? (m0 + orgWo - 1) / orgWo : 1;
     uint64_t khDilated = (orgKh - 1) * dilationH + 1;
     uint64_t hiAL1min = Conv2DInferHiL1(hoAL1min, khDilated, hin, strideH);

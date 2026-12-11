@@ -2721,6 +2721,37 @@ TEST_F(convolution_test, ascend910B2_test_conv2D_C04)
     }
 }
 
+TEST_F(convolution_test, ascend950_test_conv2D_C04_dma_limits)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    const int64_t groups = 1;
+    bool transposed = false;
+    vector<int64_t> inp_dims = {320, 3, 224, 224};
+    vector<int64_t> weight_dims = {768, 3 / groups, 32, 32};
+    vector<int64_t> output_dims = {320, 768, 7, 7};
+    vector<int64_t> strides_dims = {32, 32};
+    vector<int64_t> padding_dims = {0, 0};
+    vector<int64_t> dilation_dims = {1, 1};
+    vector<int64_t> output_padding_dims = {0, 0};
+
+    auto inp_desc = TensorDesc(inp_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(0, 2);
+    auto weight_desc = TensorDesc(weight_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(0, 2);
+    auto bias_desc = nullptr;
+    auto strides_desc = IntArrayDesc(strides_dims);
+    auto padding_desc = IntArrayDesc(padding_dims);
+    auto dilation_desc = IntArrayDesc(dilation_dims);
+    auto output_padding_desc = IntArrayDesc(output_padding_dims);
+    auto output_desc = TensorDesc(output_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).Precision(0.01, 0.01);
+
+    auto ut = OP_API_UT(aclnnConvolution,
+                        INPUT(inp_desc, weight_desc, bias_desc, strides_desc, padding_desc, dilation_desc, transposed,
+                              output_padding_desc, groups),
+                        OUTPUT(output_desc), cubeMathType);
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
 // conv2DTranposeV2To3D
 TEST_F(convolution_test, ascend910B2_test_conv2DTranposeV2To3D)
 {

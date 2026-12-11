@@ -24,6 +24,8 @@
 #include "opdev/fast_vector.h"
 #include "op_common/op_host/util/op_const_def.h"
 
+#define CONVOLUTION_UTIL_API __attribute__((visibility("default")))
+
 namespace Ops {
 namespace NN {
 const bool NAMESPACE_PLACEHOLDER = true;
@@ -97,8 +99,9 @@ struct ConvolutionOpInfo {
 
 class Conv2DSplitWInfo {
 public:
-    void InitConv2DSplitWInfo(const aclTensor* input, const aclTensor* weight, const aclIntArray* stride,
-                              const aclIntArray* padding, const aclIntArray* dilation);
+    CONVOLUTION_UTIL_API void InitConv2DSplitWInfo(const aclTensor* input, const aclTensor* weight,
+                                                   const aclIntArray* stride, const aclIntArray* padding,
+                                                   const aclIntArray* dilation);
     bool CanSwitchSplitW(const aclTensor* bias, aclTensor* output, int64_t groups, const ConvolutionOpInfo& opInfo);
 
 private:
@@ -137,8 +140,9 @@ const aclTensor* View4DSwapHWForTensor(const aclTensor* input, aclOpExecutor* ex
 bool CheckDisContinuousStride(const aclTensor* input, const std::vector<int64_t>& newStrides, uint32_t dims);
 void GetUbSize();
 void GetL1Size();
-bool CheckDmaLimits(const aclTensor* input, const aclTensor* weight, const aclIntArray* stride,
-                    const aclIntArray* padding, const aclIntArray* dilation, const aclTensor* bias);
+CONVOLUTION_UTIL_API bool CheckDmaLimits(const aclTensor* input, const aclTensor* weight, const aclIntArray* stride,
+                                         const aclIntArray* padding, const aclIntArray* dilation,
+                                         const aclTensor* bias);
 bool CheckL1SizeLimitsDma(uint32_t inputDtypeSize, uint64_t biasL1Size, uint32_t weightDtypeSize, int64_t k0);
 uint64_t Conv2DInferHiL1(uint64_t inputHoL1, uint64_t khDilated, uint64_t hi, uint64_t strideH);
 uint64_t ConvAlignB(uint64_t a, uint64_t b);

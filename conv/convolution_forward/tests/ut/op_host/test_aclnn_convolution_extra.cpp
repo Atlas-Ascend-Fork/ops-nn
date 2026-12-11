@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "../../../op_host/op_api/aclnn_convolution.h"
+#include "../../../op_host/op_api/convolution_util.h"
 #include "op_api_ut_common/op_api_ut.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/tensor_desc.h"
@@ -254,4 +255,56 @@ TEST_F(convolution_extra_test, grouped_conv2d_case)
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(convolution_extra_test, dma_limits_2d_pad_branch)
+{
+    auto input = TensorDesc({2, 16, 32, 16}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    auto weight = TensorDesc({16, 16, 3, 3}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    auto stride = IntArrayDesc(std::vector<int64_t>{1, 2}).ToAclType();
+    auto padding = IntArrayDesc(std::vector<int64_t>{1, 2}).ToAclType();
+    auto dilation = IntArrayDesc(std::vector<int64_t>{1, 2}).ToAclType();
+    EXPECT_TRUE(ConvolutionUtil::CheckDmaLimits(input.get(), weight.get(), stride.get(), padding.get(), dilation.get(),
+                                                nullptr));
+}
+
+TEST_F(convolution_extra_test, dma_limits_orgwo_zero_guard)
+{
+    auto input = TensorDesc({2, 4, 2, 1}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    auto weight = TensorDesc({8, 4, 2, 2}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    auto stride = IntArrayDesc(std::vector<int64_t>{1, 1}).ToAclType();
+    auto padding = IntArrayDesc(std::vector<int64_t>{0, 0, 0, 0}).ToAclType();
+    auto dilation = IntArrayDesc(std::vector<int64_t>{1, 1}).ToAclType();
+    EXPECT_TRUE(ConvolutionUtil::CheckDmaLimits(input.get(), weight.get(), stride.get(), padding.get(), dilation.get(),
+                                                nullptr));
+}
+
+TEST_F(convolution_extra_test, init_conv2d_split_w_info_other_pad_size)
+{
+    auto input = TensorDesc({2, 16, 32, 16}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    auto weight = TensorDesc({16, 16, 3, 3}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    auto stride = IntArrayDesc(std::vector<int64_t>{1, 2}).ToAclType();
+    auto padding = IntArrayDesc(std::vector<int64_t>{1, 2, 1}).ToAclType();
+    auto dilation = IntArrayDesc(std::vector<int64_t>{1, 2}).ToAclType();
+    ConvolutionUtil::Conv2DSplitWInfo info;
+    info.InitConv2DSplitWInfo(input.get(), weight.get(), stride.get(), padding.get(), dilation.get());
+    EXPECT_EQ(info.padU, 0);
+    EXPECT_EQ(info.padD, 0);
+    EXPECT_EQ(info.padL, 0);
+    EXPECT_EQ(info.padR, 0);
+}
+
+TEST_F(convolution_extra_test, init_conv2d_split_w_info_2d_pad)
+{
+    auto input = TensorDesc({2, 16, 32, 16}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    auto weight = TensorDesc({16, 16, 3, 3}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    auto stride = IntArrayDesc(std::vector<int64_t>{1, 2}).ToAclType();
+    auto padding = IntArrayDesc(std::vector<int64_t>{1, 2}).ToAclType();
+    auto dilation = IntArrayDesc(std::vector<int64_t>{1, 2}).ToAclType();
+    ConvolutionUtil::Conv2DSplitWInfo info;
+    info.InitConv2DSplitWInfo(input.get(), weight.get(), stride.get(), padding.get(), dilation.get());
+    EXPECT_EQ(info.padU, 1);
+    EXPECT_EQ(info.padD, 1);
+    EXPECT_EQ(info.padL, 2);
+    EXPECT_EQ(info.padR, 2);
 }
