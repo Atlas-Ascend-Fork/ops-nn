@@ -118,7 +118,10 @@ bool BatchMatMulV3IterBatchTiling::IsCapable()
             ops::CeilDiv(ops::CeilDiv(batchInfo_->batchC, iterBatchL1), compileInfo_.aicNum) * iterBatchL1);
         double formulateBalanceRateOfBatch = avgIterBatch / actualMaxIterBatch; // calculate fb rate of batch
         if (formulateBalanceRateOfBatch < defaultBalanceOfBatch) {
-            OP_LOGI(args_.opName, "FormulateBalanceRate lower than 0.8, unable to enter in bmm iterbatch module");
+            OP_LOGI(args_.opName,
+                    "FormulateBalanceRate lower than %f, unable to enter in bmm iterbatch module, "
+                    "formulateBalanceRateOfBatch is %f.",
+                    defaultBalanceOfBatch, formulateBalanceRateOfBatch);
             return false;
         }
     }

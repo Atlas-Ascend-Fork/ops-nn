@@ -42,8 +42,10 @@ static std::tuple<aclTensor*, aclTensor*> FlatQuantAICore(const aclTensor* x, co
     auto retAicore = ADD_TO_LAUNCHER_LIST_AICORE(FlatQuant, OP_INPUT(x, kroneckerP1, kroneckerP2, groupListOptional),
                                                  OP_OUTPUT(out, quantScale),
                                                  OP_ATTR(clipRatio, dstDtype, dstTypeMax, groupListType));
-    OP_CHECK_ADD_TO_LAUNCHER_LIST_AICORE(retAicore != ACLNN_SUCCESS, return std::tuple(nullptr, nullptr),
-                                         "FlatQuant add to aicore launch list failed.");
+    if (retAicore != ACLNN_SUCCESS) {
+        OP_LOGE(retAicore, "FlatQuant add to aicore launch list failed.");
+        return std::tuple(nullptr, nullptr);
+    }
     return std::tie(out, quantScale);
 }
 

@@ -72,7 +72,7 @@ static Status ParseParamsMatMul(const ge::Operator& op_src, ge::Operator& op_des
             OP_LOGE(GetOpName(op_dest).c_str(), "JSON parse error: %s", e.what());
             return FAILED;
         } catch (...) {
-            OP_LOGE(GetOpName(op_dest).c_str(), "get unknown exception, please check compile info json.");
+            OP_LOGE(GetOpName(op_dest).c_str(), "An unknown exception was caught, please check compile info json.");
             return FAILED;
         }
     }

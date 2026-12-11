@@ -481,7 +481,8 @@ ge::graphStatus FusedMatMulTiling::ValidateDtype()
     }
     OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
         args_.opName, nameStr.c_str(), valueStr.c_str(),
-        Ops::NN::FormatString("The dtypes of %s must be within the range %s", nameStr.c_str(), "dtype support list")
+        Ops::NN::FormatString("The dtypes of %s must match one of the dtype combinations supported by opType '%s'",
+                              nameStr.c_str(), opType_.c_str())
             .c_str());
     return ge::GRAPH_FAILED;
 }
