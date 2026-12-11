@@ -248,6 +248,22 @@ TEST_F(ReverseSequenceTiling, test_tiling_ascendc_int8) // SAB
     ExecuteTestCase(ge::DT_INT8, ge::DT_INT64, shape1, shape2, batchDim, seqDim, tilingKeyValue, expectTilingData, 0);
 }
 
+// 950(非arch92): BSA 边界形态 A*dtypeSize==128(fp32 A=32) 走 gather, 预算须计入 indexBuf;
+// 修复前 ubFactorS=479(预算漏 indexBuf), kernel UB 总占用 306560>245760 越界; 修复后 383, 总 245120<=245248
+// bDim sDim aDim blockFactor blockTail ubFactorB ubFactorS ubFactorA bLoop sLoop aLoop inUbSize usedCoreNum
+// gatherMode copyMode splitMode gatherUbSize dtypeSize
+TEST_F(ReverseSequenceTiling, test_tiling_ascend950_bsa_gather_threshold_boundary)
+{
+    gert::StorageShape shape1 = {{64, 512, 32}, {64, 512, 32}};
+    gert::StorageShape shape2 = {{64}, {64}};
+    string expectTilingData = "64 512 32 2 0 1 383 32 64 2 1 12256 64 0 0 2 12256 4 ";
+    uint64_t tilingKeyValue = 97; // BSA(1) | fp32(2<<4) | INT64(1<<6)
+    int64_t batchDim = 0;
+    int64_t seqDim = 1;
+
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_INT32, shape1, shape2, batchDim, seqDim, tilingKeyValue, expectTilingData, 0);
+}
+
 // 负例：seq_lengths dtype 非法（仅支持 INT32/INT64），内层正式码首报后外层包装仅日志
 TEST_F(ReverseSequenceTiling, test_tiling_ascendc_invalid_seq_dtype)
 {

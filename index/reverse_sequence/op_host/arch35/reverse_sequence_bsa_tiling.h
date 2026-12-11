@@ -65,6 +65,7 @@ private:
     void CalcSplitDimS();
     void CalcSplitDimB();
     void CalcGatherMode();
+    bool UseGather() const;
     std::string TilingDataToString();
 
     int64_t blockFactor_{0};
