@@ -66,6 +66,7 @@ constexpr int64_t B8_BYTES = 1;
 constexpr int64_t B16_BYTES = 2;
 constexpr int64_t B32_BYTES = 4;
 constexpr int64_t B64_BYTES = 8;
+constexpr int64_t INT32_MAX_LIMIT = 2147483647LL;
 constexpr int64_t UB_REG_SIZE = 32;
 constexpr int64_t VLEN_SIZE = 256;
 constexpr int64_t UNPACK_NUM = 8;
@@ -550,6 +551,23 @@ ge::graphStatus NonZeroAscendCTilingImpl::DoTiling()
     if (xShape_.GetShapeSize() == 0) {
         return DoTilingForNullInputTensor();
     }
+    // rank 必须落在 [1, 8]：CalcMulInDim 的 innerMul 容量为 SHAPE_DIM_MAX=7，rank>=9 时 innerMul[7] 越界；
+    // 且 big-mask tilingKey 仅覆盖 1~8 维，rank>8 会得到无匹配 key 的静默 no-op，故在此显式拒绝（对齐 arch22 与 aclnn
+    // 契约）
+    OP_CHECK_IF(inputDims_ < 1 || inputDims_ > static_cast<int64_t>(SHAPE_DIM_8),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x",
+                                                         std::to_string(inputDims_).c_str(), "rank must be in [1, 8]"),
+                return ge::GRAPH_FAILED);
+    // int32 输出以坐标值存储，任一维度都必须能用 int32 表示，否则坐标会溢出，直接报错
+    if (outputDtype_ == ge::DT_INT32) {
+        for (size_t i = 0; i < xShape_.GetDimNum(); i++) {
+            OP_CHECK_IF(xShape_.GetDim(i) > INT32_MAX_LIMIT,
+                        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x",
+                                                                 std::to_string(xShape_.GetDim(i)).c_str(),
+                                                                 "each dim must be <= INT32_MAX for int32 output"),
+                        return ge::GRAPH_FAILED);
+        }
+    }
     // calculate shape multiplier in the R dimension
     CalcMulInDim(xRunShape, dimSize_);
     // calculate and verify quick division parameters
@@ -568,6 +586,13 @@ ge::graphStatus NonZeroAscendCTilingImpl::DoTiling()
     } else {
         MatchTilingStrategyAndCalcUbSizeInfo(innerSize_);
     }
+    // big-mask kernel 以 int32 记录单核 tile 圈数（numPerCore / ubFactorNum，尾核 +1 后向上取整），圈数达到 INT32_MAX
+    // 时 窄化截断会导致循环次数错误，此处显式拦截；small-mask / full-load 的圈数受 UB 容量约束，天然满足
+    OP_CHECK_IF(loopNumPerCore_ >= INT32_MAX_LIMIT,
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context_->GetNodeName(), "x", std::to_string(innerSize_),
+                    "total element count is too large, per-core tile loop count must be at most INT32_MAX - 1"),
+                return ge::GRAPH_FAILED);
 
     // fill data
     FillTilingData();
@@ -579,6 +604,7 @@ ge::graphStatus NonZeroAscendCTilingImpl::DoTiling()
     context_->SetScheduleMode(1);
 
     size_t* workspaces = context_->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
     workspaces[0] = GetWorkspaceSize();
     OP_LOGD(context_->GetNodeName(), "Exit NonZeroAscendCTilingImpl DoTiling.");
     return ge::GRAPH_SUCCESS;

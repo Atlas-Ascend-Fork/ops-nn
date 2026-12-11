@@ -1793,3 +1793,92 @@ TEST_F(NonZeroTilingAscendcTest, invalid_core_num_reports_single_ez1008_first_er
               "check the SoC platform info and the OPP package");
     EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
+
+// int32 输入 / int32 输出、transpose=false 的 NonZero tiling 公共流程：返回 tiling 结果，并回传 tilingKey
+static ge::graphStatus RunNonZeroTilingInt32(gert::StorageShape xShape, gert::StorageShape yShape, uint64_t& tilingKey)
+{
+    fe::PlatFormInfos platformInfo;
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    InitPlatForm(platformInfo, socInfos, aicoreSpec, intrinsics);
+
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> keysToValue;
+    keysToValue.push_back(std::make_pair("transpose", Ops::NN::AnyValue::CreateFrom<bool>(false)));
+    keysToValue.push_back(std::make_pair("dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(2)));
+
+    optiling::NonZeroCompileInfo compileInfo;
+    compileInfo.coreNum = 64;
+    compileInfo.ubSize = 253952;
+    compileInfo.vRegSize = 256;
+    compileInfo.block_dim = 64;
+    std::string opType("NonZero");
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(64 * 8);
+    auto workspaceSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("NonZero")
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1})
+                      .InputShapes({&xShape})
+                      .OutputShapes({&yShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs(keysToValue)
+                      .TilingData(param.get())
+                      .Workspace(workspaceSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ge::graphStatus status = tilingFunc(tilingContext);
+    tilingKey = tilingContext->GetTilingKey();
+    return status;
+}
+
+// big-mask 单核圈数（numPerCore / ubFactorNum）为 INT32_MAX - 1 时仍在 kernel int32 计数范围内，tiling 正常通过。
+// 64 核、int32 输入 / int32 输出、3 维时 ubFactorNum = 6080，元素总数 = (2^31 - 2) * 6080 * 64
+TEST_F(NonZeroTilingAscendcTest, big_mask_per_core_loop_count_below_int32_max_passes_tiling)
+{
+    uint64_t tilingKey = 0;
+    gert::StorageShape xShape = {{2147483646L, 4096, 95}, {2147483646L, 4096, 95}};
+    gert::StorageShape yShape = {{3, 0}, {3, 0}};
+    EXPECT_EQ(RunNonZeroTilingInt32(xShape, yShape, tilingKey), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingKey, 20003);
+}
+
+// 负向用例：big-mask 单核圈数达到 INT32_MAX（元素总数 = (2^31 - 1) * 6080 * 64）。kernel 侧该圈数以 int32 记录，
+// 尾核 +1 后向上取整会溢出截断，host tiling 必须拒收并产出唯一 EZ0015 正式首报，不得静默下发错误 tiling
+TEST_F(NonZeroTilingAscendcTest, big_mask_per_core_loop_count_reaching_int32_max_reports_ez0015)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    uint64_t tilingKey = 0;
+    gert::StorageShape xShape = {{2147483647L, 4096, 95}, {2147483647L, 4096, 95}};
+    gert::StorageShape yShape = {{3, 0}, {3, 0}};
+    EXPECT_EQ(RunNonZeroTilingInt32(xShape, yShape, tilingKey), ge::GRAPH_FAILED);
+    const auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), "EZ0015");
+    std::map<std::string, std::string> arguments;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        ASSERT_NE(message.args_key[i], nullptr);
+        ASSERT_NE(message.args_value[i], nullptr);
+        EXPECT_TRUE(arguments.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    EXPECT_EQ(arguments.at("param_name"), "x");
+    EXPECT_EQ(arguments.at("op_name"), "NonZero");
+    EXPECT_EQ(arguments.at("incorrect_size"), std::to_string(2147483647L * 4096L * 95L));
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}
