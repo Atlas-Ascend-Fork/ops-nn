@@ -13,6 +13,8 @@
  * \brief
  */
 
+#include <string>
+#include <vector>
 #include "op_api/runtime2_util_nn.h"
 #include "op_api/op_util.h"
 #include "log/log.h"
@@ -54,16 +56,23 @@ ge::graphStatus CheckSupportForHif4(gert::TilingContext* context, IndexFillInput
     bool isAscend960DT = ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_9201 ||
                          ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_9202;
 
-    OP_CHECK_IF(
-        !isAscend960DT,
-        OP_LOGE(context->GetNodeName(), "DT_HIFLOAT4, DT_FLOAT4_E2M1 and DT_FLOAT4_E1M2 not support on this platform"),
-        return ge::GRAPH_FAILED);
-
-    OP_CHECK_IF(inputData.Q % TWO != 0,
+    OP_CHECK_IF(!isAscend960DT,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                     context->GetNodeName(), "x", ge::TypeUtils::DataTypeToSerialString(inputData.dtype).c_str(),
-                    "the number of elements in the last dimension must be even for DT_HIFLOAT4, DT_FLOAT4_E2M1 and "
-                    "DT_FLOAT4_E1M2 dtypes"),
+                    "DT_HIFLOAT4, DT_FLOAT4_E2M1 and DT_FLOAT4_E1M2 are not supported on this platform; "
+                    "they are only supported on Ascend960"),
+                return ge::GRAPH_FAILED);
+
+    auto xShapePtr = context->GetInputShape(INDEX_INPUT_X);
+    OP_CHECK_NULL_WITH_CONTEXT(context, xShapePtr);
+    const gert::Shape& xShape = Ops::Base::EnsureNotScalar(xShapePtr->GetStorageShape());
+    OP_CHECK_IF(inputData.Q % TWO != 0,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context->GetNodeName(), "x", Shape2String(xShape).c_str(),
+                    ("the tail size after the dim axis must be even for DT_HIFLOAT4, DT_FLOAT4_E2M1 and "
+                     "DT_FLOAT4_E1M2 dtypes, but the actual tail size is " +
+                     std::to_string(inputData.Q))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
     // HIFLOAT4在kernel按int8进行搬运，尾轴长度减半
     inputData.Q = inputData.Q / TWO;
@@ -156,7 +165,7 @@ ge::graphStatus GetIndexFillShapeAttrsInfo(gert::TilingContext* context, IndexFi
     inputData.indicesNum = indicesNum;
     inputData.numel = xShape.GetShapeSize();
     OP_CHECK_IF(CheckSupportForHif4(context, inputData) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "CheckSupportForHif4 failed."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "CheckSupportForHif4 failed."), return ge::GRAPH_FAILED);
 
     auto indicesDesc = context->GetInputDesc(INDEX_INPUT_INDICES);
     OP_CHECK_NULL_WITH_CONTEXT(context, indicesDesc);

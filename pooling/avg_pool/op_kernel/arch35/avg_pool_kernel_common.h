@@ -632,13 +632,13 @@ __aicore__ inline void ComputeDivisorImplB32(__ubuf__ float* divAddr, const Calc
 }
 
 template <bool countIncludePad, bool PAD_MULTI_BATCH>
-__aicore__ inline void ComputeDivisorImplB64(__ubuf__ float* divAddr, const CalcDivisorParam& param, int32_t start,
-                                             int32_t total)
+__aicore__ inline void ComputeDivisorImplB64(__ubuf__ float* divAddr, const CalcDivisorParam& param, int64_t start,
+                                             int64_t total)
 {
     __ubuf__ float* dstAddr = divAddr;
     int64_t oneRegLength = Ops::Base::GetVRegSize() / sizeof(float32_t);
-    int32_t oneBatchOut = param.outH * param.outW;
-    int32_t outPlane = param.outW;
+    int64_t oneBatchOut = param.outH * param.outW;
+    int64_t outPlane = param.outW;
     int64_t totalNum = total;
     uint16_t loopNum = Ops::Base::CeilDiv(totalNum, oneRegLength);
     int64_t kH = param.kH;
