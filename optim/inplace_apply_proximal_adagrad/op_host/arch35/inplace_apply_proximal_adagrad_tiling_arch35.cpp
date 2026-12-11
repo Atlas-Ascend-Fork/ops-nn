@@ -62,9 +62,9 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0; expected > 0 cores."), return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0 bytes; expected > 0 bytes."), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -177,7 +177,8 @@ static ge::graphStatus ComputeMultiCoreSplit(gert::TilingContext* context, int64
                                              int64_t& blockFactor, int64_t& usedCoreNum, int64_t& ubBlockSize)
 {
     ubBlockSize = Ops::Base::GetUbBlockSize(context);
-    OP_CHECK_IF(ubBlockSize <= 0, OP_LOGE(context, "invalid ubBlockSize=%ld", ubBlockSize), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubBlockSize <= 0, OP_LOGE(context, "Invalid ubBlockSize=%ld bytes; expected > 0 bytes.", ubBlockSize),
+                return ge::GRAPH_FAILED);
 
     blockFactor = CeilAlign(CeilDiv(totalElements, coreNum), ubBlockSize);
     usedCoreNum = CeilDiv(totalElements, blockFactor);
@@ -191,8 +192,11 @@ static ge::graphStatus ComputeUbSplit(gert::TilingContext* context, uint64_t ubS
     int64_t perElemBytes = SIZE_FP32;
 
     int64_t ubCapacityElem = FloorAlign(FloorDiv(static_cast<int64_t>(ubSize) / perElemBytes, ubBufCount), ubBlockSize);
-    OP_CHECK_IF(ubCapacityElem <= 0, OP_LOGE(context, "UB too small: ubCapacityElem=%ld", ubCapacityElem),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        ubCapacityElem <= 0,
+        OP_LOGE(context, "UB too small: ubCapacityElem=%ld, expected at least 1; ubSize=%llu bytes, bufCount=%ld",
+                ubCapacityElem, static_cast<unsigned long long>(ubSize), ubBufCount),
+        return ge::GRAPH_FAILED);
 
     ubFactor = (TILE_ELEM_NUM_TARGET < ubCapacityElem) ? TILE_ELEM_NUM_TARGET : ubCapacityElem;
 

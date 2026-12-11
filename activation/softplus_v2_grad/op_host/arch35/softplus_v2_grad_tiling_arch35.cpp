@@ -329,8 +329,11 @@ ge::graphStatus SoftplusV2GradTiling::GetShapeInfo()
     }
 
     // 维测: 输入预处理结果
-    OP_LOGI(ctx_->GetNodeName(), "GetShapeInfo done rank %lld dtype %lld ub %llu core %llu", rank_, dtype_size_,
-            compileInfo->ubSize, compileInfo->coreNum);
+    OP_LOGI(ctx_->GetNodeName(),
+            "GetShapeInfo done: rank=%lld, dtypeSize=%lld bytes, ubSize=%llu bytes, coreNum=%llu cores.",
+            static_cast<long long>(rank_), static_cast<long long>(dtype_size_),
+            static_cast<unsigned long long>(compileInfo->ubSize),
+            static_cast<unsigned long long>(compileInfo->coreNum));
 
     OP_CHECK_IF(
         !CheckBroadcastShape(normal_input_shapes_, normal_output_shapes_, rank_),
@@ -425,10 +428,10 @@ static void LogTilingData(const char* nodeName, int64_t rank, const SoftplusV2Gr
             static_cast<double>(tiling->threshold));
 
     for (int64_t i = 0; i < num_in; i++)
-        OP_LOGI(nodeName, "TilingData input[%lld]: shape=%s stride=%s", i,
+        OP_LOGD(nodeName, "TilingData input[%lld]: shape=%s stride=%s", i,
                 Arr2String(tiling->input_shapes[i], R).c_str(), Arr2String(tiling->input_strides[i], R).c_str());
     for (int64_t i = 0; i < num_out; i++)
-        OP_LOGI(nodeName, "TilingData output[%lld]: shape=%s stride=%s", i,
+        OP_LOGD(nodeName, "TilingData output[%lld]: shape=%s stride=%s", i,
                 Arr2String(tiling->output_shapes[i], R).c_str(), Arr2String(tiling->output_strides[i], R).c_str());
 }
 

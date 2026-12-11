@@ -254,7 +254,7 @@ ge::graphStatus TilingPrepareForModulate(gert::TilingParseContext* context)
     uint64_t ubSizePlatForm;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ubSizePlatForm = ubSizePlatForm;
-    OP_LOGD(context, "ub_size_platform is %lu bytes.", compileInfo->ubSizePlatForm);
+    OP_LOGD(context, "ub_size_platform=%llu bytes.", static_cast<unsigned long long>(compileInfo->ubSizePlatForm));
     OP_LOGD(context, "Tiling Prepare For Modulate end.");
     return ge::GRAPH_SUCCESS;
 }

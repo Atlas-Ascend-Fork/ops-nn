@@ -337,7 +337,7 @@ void GruGradTilingArch35::LogShapeCheck(bool isInput, int index, const std::vect
         for (size_t d = 0; d < expected.size(); d++)
             exp += std::to_string(expected[d]) + (d + 1 < expected.size() ? "," : "");
         OP_LOGI(nodeName_, "Check%s[%d] %s expected=[%s] actual=[%s] %s", isInput ? "Input" : "Output", index, name,
-                exp.c_str(), actual.c_str(), ok ? "PASS" : "FAIL");
+                exp.c_str(), actual.c_str(), ok ? "match" : "mismatch");
     } else {
         OP_LOGI(nodeName_, "Check%s[%d] %s shape is nullptr, FAIL", isInput ? "Input" : "Output", index, name);
     }

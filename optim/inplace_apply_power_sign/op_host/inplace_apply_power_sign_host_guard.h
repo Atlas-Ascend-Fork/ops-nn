@@ -48,7 +48,9 @@ inline bool HasInplaceApplyPowerSignRequiredIo(const gert::ExtendedKernelContext
         return false;
     }
     if (nodeInfo->GetIrInputsNum() != REQUIRED_INPUTS) {
-        ReportPowerSignFailure(context->GetNodeName(), "IR input metadata must contain seven entries");
+        ReportPowerSignFailure(
+            context->GetNodeName(),
+            "IR input metadata count=" + std::to_string(nodeInfo->GetIrInputsNum()) + "; expected seven entries");
         return false;
     }
     for (size_t i = 0; i < REQUIRED_INPUTS; ++i) {

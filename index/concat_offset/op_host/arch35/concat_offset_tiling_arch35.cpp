@@ -41,13 +41,17 @@ static ge::graphStatus TilingPrepare4ConcatOffset(gert::TilingParseContext* cont
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compile_info->core_num = ascendcPlatform.GetCoreNumAiv();
-    OP_TILING_CHECK((compile_info->core_num <= 0), OP_LOGE(context->GetNodeName(), "core_num must be greater than 0"),
+    OP_TILING_CHECK((compile_info->core_num <= 0),
+                    OP_LOGE(context->GetNodeName(), "core_num(%ld) must be greater than 0",
+                            static_cast<long>(compile_info->core_num)),
                     return ge::GRAPH_FAILED);
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compile_info->ubSize = static_cast<int64_t>(ubSize);
-    OP_TILING_CHECK((compile_info->ubSize <= 0), OP_LOGE(context->GetNodeName(), "ubSize must be greater than 0"),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        (compile_info->ubSize <= 0),
+        OP_LOGE(context->GetNodeName(), "ubSize(%ld) must be greater than 0", static_cast<long>(compile_info->ubSize)),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

@@ -46,8 +46,7 @@ TEST_F(GruBackwardApiTest, case_single_layer_unidirectional_fp32_no_bias)
     int64_t gateNum = 3;
 
     auto input = TensorDesc({T, B, I}, ACL_FLOAT, ACL_FORMAT_ND);
-    auto hx0 = TensorDesc({B, H}, ACL_FLOAT, ACL_FORMAT_ND);
-    auto hx = TensorListDesc({hx0});
+    auto hx = TensorDesc({1, B, H}, ACL_FLOAT, ACL_FORMAT_ND);
 
     auto wi = TensorDesc({gateNum * H, I}, ACL_FLOAT, ACL_FORMAT_ND);
     auto wh = TensorDesc({gateNum * H, H}, ACL_FLOAT, ACL_FORMAT_ND);
@@ -73,10 +72,52 @@ TEST_F(GruBackwardApiTest, case_single_layer_unidirectional_fp32_no_bias)
     //        hasBias(false), numLayers(1), bidirectional(false), batchFirst(false)
     auto ut = OP_API_UT(
         aclnnGRUBackward,
-        INPUT(input, hx, params, dy, dh, rList, zList, nList, hnList, hList, nullptr, false, 1, false, false),
+        INPUT(input, params, hx, dy, dh, rList, zList, nList, hnList, hList, nullptr, false, 1, false, false),
         OUTPUT(dxOut, dhPrevOut, dparamsOut));
 
     uint64_t workspaceSize = 0;
     aclnnStatus ret = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(ret, ACLNN_SUCCESS);
+}
+
+namespace {
+aclnnStatus RunGruBackwardInvalidFormatCase(bool invalidInputFormat, bool invalidBatchSizesFormat)
+{
+    const int64_t T = 2, B = 3, I = 4, H = 5, gateNum = 3;
+    const auto inputFormat = invalidInputFormat ? ACL_FORMAT_NCHW : ACL_FORMAT_ND;
+    const auto batchSizesFormat = invalidBatchSizesFormat ? ACL_FORMAT_NCHW : ACL_FORMAT_ND;
+    auto input = TensorDesc({T, B, I}, ACL_FLOAT, inputFormat);
+    auto hx = TensorDesc({1, B, H}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto params = TensorListDesc({TensorDesc({gateNum * H, I}, ACL_FLOAT, ACL_FORMAT_ND),
+                                  TensorDesc({gateNum * H, H}, ACL_FLOAT, ACL_FORMAT_ND)});
+    auto dy = TensorDesc({T, B, H}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dh = TensorDesc({1, B, H}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gate = TensorDesc({T, B, H}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto rList = TensorListDesc({gate});
+    auto zList = TensorListDesc({gate});
+    auto nList = TensorListDesc({gate});
+    auto hnList = TensorListDesc({gate});
+    auto hList = TensorListDesc({gate});
+    auto batchSizes = TensorDesc({T}, ACL_INT64, batchSizesFormat);
+    auto dxOut = TensorDesc({T, B, I}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dhPrevOut = TensorDesc({1, B, H}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dparamsOut = TensorListDesc({TensorDesc({gateNum * H, I}, ACL_FLOAT, ACL_FORMAT_ND),
+                                      TensorDesc({gateNum * H, H}, ACL_FLOAT, ACL_FORMAT_ND)});
+    auto ut = OP_API_UT(
+        aclnnGRUBackward,
+        INPUT(input, params, hx, dy, dh, rList, zList, nList, hnList, hList, batchSizes, false, 1, false, false),
+        OUTPUT(dxOut, dhPrevOut, dparamsOut));
+    uint64_t workspaceSize = 0;
+    return ut.TestGetWorkspaceSize(&workspaceSize);
+}
+} // namespace
+
+TEST_F(GruBackwardApiTest, rejects_unsupported_input_format)
+{
+    EXPECT_EQ(RunGruBackwardInvalidFormatCase(true, false), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(GruBackwardApiTest, rejects_non_nd_batch_sizes_format)
+{
+    EXPECT_EQ(RunGruBackwardInvalidFormatCase(false, true), ACLNN_ERR_PARAM_INVALID);
 }

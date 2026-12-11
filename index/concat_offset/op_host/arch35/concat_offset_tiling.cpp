@@ -44,7 +44,8 @@ ge::graphStatus ConcatOffsetTiling::GetPlatformInfo()
     totalCoreNum_ = compileInfo->core_num;
     ubSize_ = compileInfo->ubSize;
     OP_TILING_CHECK((totalCoreNum_ <= 0 || ubSize_ <= 0),
-                    OP_LOGE(context_->GetNodeName(), "core_num and ubSize must be greater than 0"),
+                    OP_LOGE(context_->GetNodeName(), "core_num(%ld) and ubSize(%ld) must be greater than 0",
+                            totalCoreNum_, ubSize_),
                     return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -145,7 +146,9 @@ inline ge::graphStatus ConcatOffsetTiling::GetAttrInfoAndCheck()
     sizeN_ = *NPtr;
     OP_TILING_CHECK(sizeN_ != static_cast<int64_t>(inputNum),
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "N", std::to_string(sizeN_).c_str(),
-                                                          "The value of N must be equal to the input tensor number."),
+                                                          "The value of N(" + std::to_string(sizeN_) +
+                                                              ") must be equal to the input tensor number(" +
+                                                              std::to_string(inputNum) + ")."),
                     return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
