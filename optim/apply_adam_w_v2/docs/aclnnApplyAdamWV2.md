@@ -63,6 +63,8 @@
   otherwise : \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
 
+  公式中的t是算子内部的迭代序号，等于step加1。
+
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnApplyAdamWV2GetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnApplyAdamWV2”接口执行计算。
@@ -155,7 +157,7 @@ aclnnStatus aclnnApplyAdamWV2(
         <td>输入/输出</td>
         <td>输入maxGradNormOptionalRef与更新后的vRef比较后，得到的最大值输出到maxGradNormOptionalRef。</td>
         <td>此参数在amsgrad参数为true时必选，在amsgrad参数为false时可选。</td>
-        <td>与“varRef”参数一致。</td>
+        <td>FLOAT16、BFLOAT16（部分平台支持）、FLOAT32</td>
         <td>ND</td>
         <td>与“varRef”参数一致。</td>
         <td>√</td>
@@ -165,7 +167,7 @@ aclnnStatus aclnnApplyAdamWV2(
         <td>输入</td>
         <td>梯度数据，公式中的g<sub>t</sub>。</td>
         <td>-</td>
-        <td>与“varRef”参数一致。</td>
+        <td>FLOAT16、BFLOAT16（部分平台支持）、FLOAT32</td>
         <td>ND</td>
         <td>与“varRef”参数一致。</td>
         <td>√</td>
@@ -173,8 +175,8 @@ aclnnStatus aclnnApplyAdamWV2(
       <tr>
         <td>step（aclTensor*）</td>
         <td>输入</td>
-        <td>迭代次数，公式中的t，需要大于0。</td>
-        <td>元素个数为1。</td>
+        <td>已完成的更新步数，公式中的t = step + 1。</td>
+        <td>元素个数为1，取值需不小于0。</td>
         <td>INT64、FLOAT32</td>
         <td>ND</td>
         <td>-</td>
@@ -224,7 +226,7 @@ aclnnStatus aclnnApplyAdamWV2(
         <td>eps（float）</td>
         <td>输入</td>
         <td>防止除数为0。</td>
-        <td>-</td>
+        <td>取值范围为(0, +∞)，需为大于0的有限值。</td>
         <td>FLOAT</td>
         <td>-</td>
         <td>-</td>
