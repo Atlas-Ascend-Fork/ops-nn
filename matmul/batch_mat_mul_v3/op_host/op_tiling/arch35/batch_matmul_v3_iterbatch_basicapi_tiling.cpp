@@ -146,7 +146,8 @@ bool BatchMatMulV3IterBatchBasicApiTiling::IsCapable()
                     defaultBalanceOfBatch, balanceRateOfBatch);
             return false;
         }
-        if (iterBatchL0C_ < 1UL) {
+        uint64_t iterBatchL0CNoDB = ops::FloorDiv(compileInfo_.l0CSize, alignMValue_ * alignNValue_ * DATA_SIZE_FP32);
+        if (iterBatchL0CNoDB < 1UL) {
             OP_LOGI(args_.opName, "baseM/baseN should load multi times, skip iterbatch");
             return false;
         }
@@ -199,7 +200,7 @@ ge::graphStatus BatchMatMulV3IterBatchBasicApiTiling::DoOpTiling()
         runInfo_.baseK = alignKValue_;
     } else { // l0 cannot load multi batch, adjust baseM, baseN, baseK for l0
         // 与aswt一致：一个 batch 输出能整块放下 L0C 时，优先整维覆盖 baseM/baseN （不切 M/N）, baseK 最后按 L0 适配
-        if (alignMValue_ * alignNValue_ * DATA_SIZE_FP32 * DB_SIZE <= compileInfo_.l0CSize &&
+        if (alignMValue_ * alignNValue_ * DATA_SIZE_FP32 <= compileInfo_.l0CSize &&
             std::max(alignMValue_, alignNValue_) * BASIC_BLOCK_SIZE_16 <=
                 compileInfo_.l0ASize / DB_SIZE / args_.aDtypeSize) {
             runInfo_.baseM = alignMValue_;

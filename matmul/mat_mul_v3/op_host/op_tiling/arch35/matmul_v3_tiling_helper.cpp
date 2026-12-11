@@ -303,8 +303,7 @@ static double GetBalanceRateWithTail(const MatMulV3Args& args, NpuArch npuArch, 
         }
     }
     totalTailSplit = mTail * nTail;
-    double tailRound = static_cast<double>(tailCnt * totalTailSplit) / usedCoreNum;
-    return totalWork / ((mainRound + tailRound) * baseM * baseN);
+    return totalWork / ((mainRound + static_cast<double>(1) / totalTailSplit) * baseM * baseN);
 }
 
 static void GetBaseK(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args, MatMulV3RunInfo& runInfo)

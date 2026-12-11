@@ -20,7 +20,7 @@ namespace optiling {
 namespace matmul_v3_advanced {
 class MatMulV3AswTiling : public MatMulV3BaseTiling {
 public:
-    MatMulV3AswTiling(gert::TilingContext* context, MatMulTilingCfg& cfg) : MatMulV3BaseTiling(context, cfg){};
+    MatMulV3AswTiling(gert::TilingContext* context, MatMulTilingCfg& cfg) : MatMulV3BaseTiling(context, cfg) {};
 
     ~MatMulV3AswTiling() override = default;
 
@@ -34,6 +34,9 @@ protected:
     ge::graphStatus GetTilingData(TilingResult& tiling) const override;
 
     void CalcTailBasicBlock();
+
+    bool NeedSplit(uint64_t splitCnt, uint64_t otherCnt, uint64_t tailCnt, uint64_t base, uint64_t dtypeSize,
+                   bool isTrans) const;
 };
 } // namespace matmul_v3_advanced
 } // namespace optiling

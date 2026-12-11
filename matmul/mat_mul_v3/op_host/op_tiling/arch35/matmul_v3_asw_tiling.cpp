@@ -27,6 +27,14 @@ MM_REGISTER_TILING_TEMPLATE(MatMulV3, MatMulV3AswTiling, DAV_3510, BASE);
 MM_REGISTER_TILING_TEMPLATE(MatMulV3, MatMulV3AswTiling, DAV_9201, BASE);
 MM_REGISTER_TILING_TEMPLATE(MatMulV3, MatMulV3AswTiling, DAV_9202, BASE);
 
+bool MatMulV3AswTiling::NeedSplit(uint64_t splitCnt, uint64_t otherCnt, uint64_t tailCnt, uint64_t base,
+                                  uint64_t dtypeSize, bool isTrans) const
+{
+    // 容量: 再切一刀后尾轮总块数不超过核数; 转置场景切后子块沿对齐轴仍大于128B
+    return (splitCnt + 1UL) * otherCnt * tailCnt <= compileInfo_.aicNum &&
+           (!isTrans || MathUtil::CeilDivision(base, splitCnt) * dtypeSize > BASIC_BLOCK_K_128_BYTE);
+}
+
 void MatMulV3AswTiling::CalcTailBasicBlock()
 {
     uint64_t mCnt = MathUtil::CeilDivision(args_.mValue, runInfo_.baseM);
@@ -35,16 +43,18 @@ void MatMulV3AswTiling::CalcTailBasicBlock()
     uint64_t tailCnt = mnCnt <= compileInfo_.aicNum ? 0UL : mnCnt % compileInfo_.aicNum;
     runInfo_.tailInfo.mCnt = 1UL;
     runInfo_.tailInfo.nCnt = 1UL;
-    if (tailCnt != 0UL) {
-        while ((runInfo_.tailInfo.mCnt + 1UL) * runInfo_.tailInfo.nCnt * tailCnt <= compileInfo_.aicNum &&
-               (!args_.isATrans || MathUtil::CeilDivision(runInfo_.baseM, runInfo_.tailInfo.mCnt) * args_.aDtypeSize >
-                                       BASIC_BLOCK_K_128_BYTE)) {
-            runInfo_.tailInfo.mCnt += 1UL;
-            if (runInfo_.tailInfo.mCnt * (runInfo_.tailInfo.nCnt + 1UL) * tailCnt <= compileInfo_.aicNum &&
-                (args_.isBTrans || MathUtil::CeilDivision(runInfo_.baseN, runInfo_.tailInfo.nCnt) * args_.bDtypeSize >
-                                       BASIC_BLOCK_K_128_BYTE)) {
-                runInfo_.tailInfo.nCnt += 1UL;
-            }
+    uint64_t& mTailCnt = runInfo_.tailInfo.mCnt;
+    uint64_t& nTailCnt = runInfo_.tailInfo.nCnt;
+    while (tailCnt != 0UL) {
+        bool needSplitM = NeedSplit(mTailCnt, nTailCnt, tailCnt, runInfo_.baseM, args_.aDtypeSize, args_.isATrans);
+        bool needSplitN = NeedSplit(nTailCnt, mTailCnt, tailCnt, runInfo_.baseN, args_.bDtypeSize, !args_.isBTrans);
+        if (!needSplitM && !needSplitN) {
+            break;
+        }
+        if (needSplitM && (!needSplitN || runInfo_.baseM * nTailCnt > runInfo_.baseN * mTailCnt)) {
+            ++mTailCnt;
+        } else {
+            ++nTailCnt;
         }
     }
 }
