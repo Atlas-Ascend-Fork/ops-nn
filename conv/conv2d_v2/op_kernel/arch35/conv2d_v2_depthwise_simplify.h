@@ -738,14 +738,12 @@ __aicore__ inline void DepthwiseConv2dSimplifiedKernel<CONV_CFG, DTYPE, FmapForm
     // L0C buffer size: half (128KB) for pingpong, full (256KB) when single buffer.
     const uint32_t l0cBufBytes = l0cPingPong_ ? G_L0C_HALF_BYTES : (G_L0C_HALF_BYTES * 2);
 
-    // Load bias: GM→L1 (MTE2) + L1→C2 (MTE1), with sync
-    if (enableBias_) {
-        constexpr uint32_t BT_SIZE = 64;
-        uint32_t btElemNum = GAlignUp(curN * sizeof(float), BT_SIZE) / sizeof(float);
+    // Bias buffer in L1 (whole group, loaded once; used per N0 block below)
+    LocalTensor<DTYPE> biasL1(TPosition::A1, biasL1OffBytes_, t.coutOpt);
 
-        // GM→L1: MTE2 writes bias to L1
+    // GM→L1: MTE2 writes bias to L1 (once per group)
+    if (enableBias_) {
         uint64_t biasByteNum = curN * sizeof(DTYPE);
-        LocalTensor<DTYPE> biasL1(TPosition::A1, biasL1OffBytes_, t.coutOpt);
         InitConstValueParams<DTYPE> initParams(1, static_cast<uint16_t>(AlignB(curN, N0) * sizeof(DTYPE) / C0_SIZE), 0,
                                                0);
         WaitFlag<HardEvent::MTE1_MTE2>(EVENT_ID2);
@@ -757,16 +755,6 @@ __aicore__ inline void DepthwiseConv2dSimplifiedKernel<CONV_CFG, DTYPE, FmapForm
         DataCopyPad<DTYPE>(biasL1, biasGm_[0], biasCp, padParams);
         SetFlag<HardEvent::MTE2_MTE1>(EVENT_ID2);
         WaitFlag<HardEvent::MTE2_MTE1>(EVENT_ID2);
-
-        // L1→C2: MTE1 reads L1, writes biasTable
-        WaitFlag<HardEvent::M_MTE1>(EVENT_ID3);
-        LocalTensor<L0cT> biasBT(TPosition::C2, 0, btElemNum);
-        uint32_t blkCnt = GAlignUp(curN, N0) * sizeof(DTYPE) / BLOCK_BYTES;
-        DataCopyParams cp(1, blkCnt, 0, 0);
-        DataCopy(biasBT, biasL1[nIter], cp);
-        SetFlag<HardEvent::MTE1_MTE2>(EVENT_ID2);
-        SetFlag<HardEvent::MTE1_M>(EVENT_ID3);
-        WaitFlag<HardEvent::MTE1_M>(EVENT_ID3);
     }
 
     for (uint32_t mL0It = 0; mL0It < curMAL1; mL0It += mL0) {
@@ -802,6 +790,19 @@ __aicore__ inline void DepthwiseConv2dSimplifiedKernel<CONV_CFG, DTYPE, FmapForm
             WaitFlag<HardEvent::FIX_M>(static_cast<event_t>(cl0BufId));
             LocalTensor<L0cT> cl0(TPosition::CO1, cl0BufId * l0cBufBytes, l0cBufBytes / sizeof(float));
 
+            // L1→C2: copy current N0 block's bias to C2 biasTable
+            if (enableBias_) {
+                constexpr uint32_t BT_SIZE = 64;
+                uint32_t btElemNum = GAlignUp(curNL0 * sizeof(float), BT_SIZE) / sizeof(float);
+                LocalTensor<L0cT> biasBT(TPosition::C2, 0, btElemNum);
+                uint32_t blkCnt = GAlignUp(curNL0, N0) * sizeof(DTYPE) / BLOCK_BYTES;
+                DataCopyParams cp(1, blkCnt, 0, 0);
+                WaitFlag<HardEvent::M_MTE1>(EVENT_ID3);
+                DataCopy(biasBT, biasL1[nIter + nL0It], cp);
+                SetFlag<HardEvent::MTE1_M>(EVENT_ID3);
+                WaitFlag<HardEvent::MTE1_M>(EVENT_ID3);
+            }
+
             for (uint32_t kIt = 0; kIt < kTotal; kIt += kL0) {
                 uint32_t curK = kL0;
                 if (kIt + curK > kTotal)
@@ -831,13 +832,16 @@ __aicore__ inline void DepthwiseConv2dSimplifiedKernel<CONV_CFG, DTYPE, FmapForm
 
             SetFlag<HardEvent::M_FIX>(static_cast<event_t>(cl0BufId));
             WaitFlag<HardEvent::M_FIX>(static_cast<event_t>(cl0BufId));
+            if (enableBias_) {
+                SetFlag<HardEvent::M_MTE1>(EVENT_ID3); // 本块 Mmad 用完 bias
+            }
             DoCopyOut(cl0, mGlobal + mL0It, nIter + nL0It, curML0, curNL0, safeMAlign);
             SetFlag<HardEvent::FIX_M>(static_cast<event_t>(cl0BufId));
             l0cPP++;
         }
     }
     if (enableBias_) {
-        SetFlag<HardEvent::M_MTE1>(EVENT_ID3); // bias
+        SetFlag<HardEvent::MTE1_MTE2>(EVENT_ID2); // biasL1 全部读完，可复用
     }
 }
 
