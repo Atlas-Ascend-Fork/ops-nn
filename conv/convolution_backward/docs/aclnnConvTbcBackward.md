@@ -61,7 +61,7 @@
       $$
 
       其中，$T$ 表示时间或空间维度，$B$ 表示批次大小（batch size），$C_{\text{in}}$ 和 $C_{\text{out}}$ 分别表示输入和输出通道数，$K$ 表示卷积核大小，$L$
-      表示损失函数，$\frac{\partial L}{\partial y}$ 代表输出张量 $y$ 对 $L$ 的梯度（对应函数原型中的self参数）。$t$、$b$、$k$、$c_{\text{in}}$ 和 $c_{\text{out}}$
+      表示损失函数，$\frac{\partial L}{\partial y}$ 代表损失函数 $L$ 对输出张量 $y$ 的梯度（对应函数原型中的self参数）。$t$、$b$、$k$、$c_{\text{in}}$ 和 $c_{\text{out}}$
       分别是对应维度上的索引；索引超出输出张量有效范围时，梯度按0 处理。
 
 ## 函数原型
@@ -121,7 +121,7 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>self</td>
      <td>输入</td>
-     <td>公式中的输出张量y对L的梯度，表示卷积反向的输入。</td>
+     <td>公式中的损失函数L对输出张量y的梯度，表示卷积反向的输入。</td>
      <td>
        <ul><li>支持空Tensor。</li><li>shape为(T<sub>out</sub>,B,C<sub>out</sub>)。</li><li>数据类型与weight的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>）。</li></ul>
      </td>
@@ -209,7 +209,7 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>gradInput</td>
      <td>输出</td>
-     <td>公式中的输入张量x对L的梯度。</td>
+     <td>公式中的损失函数L对输入张量x的梯度。</td>
      <td>
        <ul>
         <li>支持空Tensor。</li>
@@ -224,13 +224,13 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>gradWeight</td>
      <td>输出</td>
-     <td>卷积核权重张量w对L的梯度。</td>
+     <td>损失函数L对卷积核权重张量w的梯度。</td>
      <td>
        <ul><li>支持空Tensor。</li>
        <li>数据类型需在支持范围内；非空Tensor时与weight类型一致。</li>
        <li>shape为(K,C<sub>in</sub>,C<sub>out</sub>)。</li></ul>
      </td>
-     <td>FLOAT、FLOAT16、BFLOAT16、HIFLOAT8、FLOAT8_E4M3FN</td>
+     <td>FLOAT、FLOAT16、BFLOAT16</td>
      <td>ND、NCL</td>
      <td>-</td>
      <td>×</td>
@@ -238,7 +238,7 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>gradBias</td>
      <td>输出</td>
-     <td>偏置b对L的梯度。</td>
+     <td>损失函数L对偏置b的梯度。</td>
      <td>
       <ul><li>支持空Tensor。</li>
       <li>数据类型需在支持范围内，具体约束参见下文。</li>
@@ -390,8 +390,8 @@ aclnnStatus aclnnConvTbcBackward(
 
 - 确定性计算
 
-  <!-- npu="A3,910b,910,310b" id7 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>、<term>Atlas训练系列产品</term>：aclnnConvTbcBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
+  <!-- npu="A3,910b,910" id7 -->
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>：aclnnConvTbcBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
   <!-- end id7 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT系列产品</term>：aclnnConvTbcBackward默认确定性实现。
@@ -491,7 +491,7 @@ aclnnStatus aclnnConvTbcBackward(
    <tr>
      <th scope="row">dtype约束</th>
      <td>
-        只有在gradWeight参数中，才支持HIFLOAT8、FLOAT8_E4M3FN，在其他参数中不支持HIFLOAT8、FLOAT8_E4M3FN。
+        不支持HIFLOAT8、FLOAT8_E4M3FN。
      </td>
      <td>
         不支持HIFLOAT8、FLOAT8_E4M3FN。
@@ -505,7 +505,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>
         <ul>
         <li>枚举值为1：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。</li>
-        <li>枚举值为2：当输入是BFLOAT16时不支持该选项。当输入为其他数据类型时不做处理。</li>
+        <li>枚举值为2：输入为FLOAT或BFLOAT16时转换为FLOAT16计算，输出数据类型保持不变。</li>
         <li>枚举值为3：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。</li>
         </ul>
      </td>

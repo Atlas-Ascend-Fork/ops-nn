@@ -39,25 +39,25 @@
     W_{out}=\lfloor \frac{W_{in}+padding[2]+padding[3]-((K_W - 1) * dilation[3] + 1)}{stride[3]}+1 \rfloor
   $$
 
-  The backward propagation of deformable convolution requires computing the gradients of the input tensor $x$ of the forward convolution (input in the prototype), the convolution kernel weight tensor $w$ (weight in the prototype), the bias $b$ (bias in the prototype), and the offset $o$ (offset in the prototype).
+  The backward propagation of deformable convolution requires computing the gradients of the input tensor $x$ of the forward convolution (input in the prototype), the convolution kernel weight tensor $w$ (weight in the prototype), the bias $b$ (its gradient is returned by the gradBias parameter in the prototype), and the offset $o$ (offset in the prototype).
 
-  For deformable convolution, the sampling position of each output position is dynamically determined by the offset. Let the output position be $(n, c_{out}, i, j)$ and the corresponding offset be $\Delta p_{n,c_{out},i,j}$. The actual sampling position is $p_{n,c_{out},i,j} = (i \cdot s_H, j \cdot s_W) + \Delta p_{n,c_{out},i,j}$, where $s_H$ and $s_W$ are the strides in the height and width directions, respectively.
+  For deformable convolution, the sampling position of each output position is dynamically determined by the offset. Let the kernel position be $(p, q)$ and let $g$ be the deformable group that the input channel $c_{in}$ belongs to ($g = \lfloor c_{in} / (C_{in} / deformableGroups) \rfloor$, where deformableGroups is the number of deformable groups, and $C_{in}$ must be divisible by deformableGroups). The corresponding offset is $\Delta p_{n,g,p,q,i,j}$, and the actual sampling position is $p_{n,g,p,q,i,j} = (i \cdot s_H + p \cdot d_H - padding[0], j \cdot s_W + q \cdot d_W - padding[2]) + \Delta p_{n,g,p,q,i,j}$, where $s_H$ and $s_W$ are the strides in the height and width directions respectively, $d_H$ and $d_W$ are the dilation coefficients in the height and width directions respectively, and $padding[0]$ and $padding[2]$ are the top and left padding respectively.
 
   - For the gradient of $x$, $\frac{\partial L}{\partial x}$ (corresponding to the gradInput parameter in the function prototype):
 
     $$
-    \frac{\partial L}{\partial x_{n, c_{in}, h, w}} = \sum_{c_{out}=1}^{C_{out}} \sum_{i=1}^{H_{out}} \sum_{j=1}^{W_{out}} \frac{\partial L}{\partial y_{n, c_{out}, i, j}} \cdot w_{c_{out}, c_{in}, p, q} \cdot \delta(p_{n,c_{out},i,j} = (h, w))
+    \frac{\partial L}{\partial x_{n, c_{in}, h, w}} = \sum_{c_{out}=1}^{C_{out}} \sum_{i=1}^{H_{out}} \sum_{j=1}^{W_{out}} \sum_{p=0}^{K_H-1} \sum_{q=0}^{K_W-1} \frac{\partial L}{\partial y_{n, c_{out}, i, j}} \cdot w_{c_{out}, c_{in}, p, q} \cdot \delta(p_{n,g,p,q,i,j} = (h, w))
     $$
 
-    where $L$ is the loss function, $\frac{\partial L}{\partial y}$ is the gradient of the output tensor $y$ with respect to $L$ (the gradOutput parameter in the prototype), $w_{c_{out}, c_{in}, p, q}$ denotes the $(p, q)$ element of the convolution kernel weight tensor $w$ (the weight parameter in the prototype, with shape $(C_{out}, C_{in}/groups, K_H, K_W)$), where $p$ and $q$ are the coordinate indexes of the kernel in the height and width directions, respectively, $p \in [1, K_H]$, $q \in [1, K_W]$, and $\delta(\cdot)$ is the indicator function, which is 1 when the sampling position coincides with the input position $(h,w)$ and 0 otherwise. In the actual implementation, the gradient is distributed to neighboring pixel positions through bilinear interpolation.
+    where $L$ is the loss function, $\frac{\partial L}{\partial y}$ is the gradient of the loss function $L$ with respect to the output tensor $y$ (the gradOutput parameter in the prototype), $w_{c_{out}, c_{in}, p, q}$ denotes the $(p, q)$ element of the convolution kernel weight tensor $w$ (the weight parameter in the prototype, with shape $(C_{out}, C_{in}/groups, K_H, K_W)$), where $p$ and $q$ are the coordinate indexes of the kernel in the height and width directions, respectively, $p \in [0, K_H-1]$, $q \in [0, K_W-1]$, and $\delta(\cdot)$ is the indicator function, which is 1 when the sampling position coincides with the input position $(h,w)$ and 0 otherwise. In the actual implementation, the gradient is distributed to neighboring pixel positions through bilinear interpolation.
 
   - For the gradient of $w$, $\frac{\partial L}{\partial w}$ (corresponding to the gradWeight parameter in the function prototype):
 
     $$
-    \frac{\partial L}{\partial w_{c_{out}, c_{in}, p, q}} = \sum_{n=1}^{N} \sum_{i=1}^{H_{out}} \sum_{j=1}^{W_{out}} x_{n, c_{in}, p_{n,c_{out},i,j}.h, p_{n,c_{out},i,j}.w} \cdot \frac{\partial L}{\partial y_{n, c_{out}, i, j}}
+    \frac{\partial L}{\partial w_{c_{out}, c_{in}, p, q}} = \sum_{n=1}^{N} \sum_{i=1}^{H_{out}} \sum_{j=1}^{W_{out}} x_{n, c_{in}, p_{n,g,p,q,i,j}.h, p_{n,g,p,q,i,j}.w} \cdot \frac{\partial L}{\partial y_{n, c_{out}, i, j}}
     $$
 
-    where $p_{n,c_{out},i,j}.h$ and $p_{n,c_{out},i,j}.w$ indicate the height and width coordinates of the sampling position respectively, obtained by sampling from the input tensor $x$ through bilinear interpolation.
+    where $p_{n,g,p,q,i,j}.h$ and $p_{n,g,p,q,i,j}.w$ indicate the height and width coordinates of the sampling position respectively, obtained by sampling from the input tensor $x$ through bilinear interpolation.
 
   - For the gradient of $b$, $\frac{\partial L}{\partial b}$ (corresponding to the gradBias parameter in the function prototype):
 
@@ -68,10 +68,10 @@
   - For the gradient of $o$ $\frac{\partial L}{\partial o}$ (corresponding to the gradOffset parameter in the prototype):
 
     $$
-    \frac{\partial L}{\partial o_{n, c_{out}, i, j}} = \sum_{c_{in}=1}^{C_{in}} \frac{\partial L}{\partial y_{n, c_{out}, i, j}} \cdot w_{c_{out}, c_{in}, p, q} \cdot \frac{\partial x_{n, c_{in}, p_{n,c_{out},i,j}.h, p_{n,c_{out},i,j}.w}}{\partial o_{n, c_{out}, i, j}}
+    \frac{\partial L}{\partial o_{n, g, p, q, i, j}} = \sum_{c_{in} \in \mathcal{G}_g} \sum_{c_{out}=1}^{C_{out}} \frac{\partial L}{\partial y_{n, c_{out}, i, j}} \cdot w_{c_{out}, c_{in}, p, q} \cdot \frac{\partial x_{n, c_{in}, p_{n,g,p,q,i,j}.h, p_{n,g,p,q,i,j}.w}}{\partial o_{n, g, p, q, i, j}}
     $$
 
-    where the computation of the gradient of the offset involves the backward propagation of bilinear interpolation. The partial derivative of the input value with respect to the offset must be computed. This partial derivative reflects the impact of offset changes on the sampling point position.
+    where $\mathcal{G}_g$ denotes the set of input channels in deformable group $g$. The computation of the gradient of the offset involves the backward propagation of bilinear interpolation. The partial derivative of the input value with respect to the offset must be computed. This partial derivative reflects the impact of offset changes on the sampling point position.
 
     The channel order of gradOffset is consistent with that of offset. When modulated is True, it consists of the dx, dy, and mask blocks; when modulated is False, it consists of only the dx and dy blocks. The gradient of the dx and dy blocks is computed by multiplying the mask value, while the gradient of the mask block is computed without multiplying the mask value.
 

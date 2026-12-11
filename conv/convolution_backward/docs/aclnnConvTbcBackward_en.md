@@ -63,7 +63,7 @@
       $$
 
       where $T$ represents the time or spatial dimension, $B$ represents the batch size, $C_{\text{in}}$ and $C_{\text{out}}$ represent the input and output channel counts respectively, $K$ represents the convolution kernel size, $L$
-      represents the loss function, and $\frac{\partial L}{\partial y}$ represents the gradient of the output tensor $y$ with respect to $L$ (corresponding to the self parameter in the Function Prototype). $t$, $b$, $k$, $c_{\text{in}}$, and $c_{\text{out}}$
+      represents the loss function, and $\frac{\partial L}{\partial y}$ represents the gradient of the loss function $L$ with respect to the output tensor $y$ (corresponding to the self parameter in the Function Prototype). $t$, $b$, $k$, $c_{\text{in}}$, and $c_{\text{out}}$
       are the indices on the corresponding dimensions. When an index exceeds the valid range of the output tensor, the gradient is treated as 0.
 
 ## Prototype
@@ -123,7 +123,7 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>self</td>
      <td>Input</td>
-     <td>The gradient of the output tensor y with respect to L in the formula, representing the input of the convolution backward.</td>
+     <td>The gradient of the loss function L with respect to the output tensor y in the formula, representing the input of the convolution backward.</td>
      <td>
        <ul><li>Supports null Tensor.</li><li>Shape is (T<sub>out</sub>,B,C<sub>out</sub>).</li><li>The data type and the data type of weight must satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a>).</li></ul>
      </td>
@@ -211,7 +211,7 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>gradInput</td>
      <td>Output</td>
-     <td>The gradient of the input tensor x with respect to L in the formula.</td>
+     <td>The gradient of the loss function L with respect to the input tensor x in the formula.</td>
      <td>
        <ul>
         <li>Supports null Tensor.</li>
@@ -226,13 +226,13 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>gradWeight</td>
      <td>Output</td>
-     <td>The gradient of the convolution kernel weight tensor w with respect to L.</td>
+     <td>The gradient of the loss function L with respect to the convolution kernel weight tensor w.</td>
      <td>
        <ul><li>Supports null Tensor.</li>
        <li>The data type must be within the supported range. When non-null, it must be the same type as weight.</li>
        <li>Shape is (K,C<sub>in</sub>,C<sub>out</sub>).</li></ul>
      </td>
-     <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8, FLOAT8_E4M3FN</td>
+     <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND, NCL</td>
      <td>-</td>
      <td>×</td>
@@ -240,7 +240,7 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>gradBias</td>
      <td>Output</td>
-     <td>The gradient of the bias b with respect to L.</td>
+     <td>The gradient of the loss function L with respect to the bias b.</td>
      <td>
       <ul><li>Supports null Tensor.</li>
       <li>The data type must be within the supported range. For specific constraints, see the following.</li>
@@ -392,8 +392,8 @@ aclnnStatus aclnnConvTbcBackward(
 
 - Deterministic computation
 
-  <!-- npu="A3,910b,910,310b" id7 -->
-  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas 200I/500 A2 inference products</term>, and <term>Atlas training products</term>: aclnnConvTbcBackward defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtSetSysParamOpt.
+  <!-- npu="A3,910b,910" id7 -->
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, and <term>Atlas training products</term>: aclnnConvTbcBackward defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtSetSysParamOpt.
   <!-- end id7 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>: aclnnConvTbcBackward defaults to a deterministic implementation.
@@ -493,7 +493,7 @@ aclnnStatus aclnnConvTbcBackward(
    <tr>
      <th scope="row">dtype constraint</th>
      <td>
-        HIFLOAT8 and FLOAT8_E4M3FN are supported only in the gradWeight parameter. They are not supported in other parameters.
+        HIFLOAT8 and FLOAT8_E4M3FN are not supported.
      </td>
      <td>
         HIFLOAT8 and FLOAT8_E4M3FN are not supported.
@@ -507,7 +507,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>
         <ul>
         <li>Enumeration value 1: When the input is FLOAT, convert to HFLOAT32 for computation. When the input is another data type, no processing is performed.</li>
-        <li>Enumeration value 2: When the input is BFLOAT16, this option is not supported. When the input is another data type, no processing is performed.</li>
+        <li>Enumeration value 2: When the input is FLOAT or BFLOAT16, convert to FLOAT16 for computation, and the output data type remains unchanged.</li>
         <li>Enumeration value 3: When the input is FLOAT, convert to HFLOAT32 for computation. When the input is another data type, no processing is performed.</li>
         </ul>
      </td>

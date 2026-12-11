@@ -51,7 +51,7 @@
     \frac{\partial L}{\partial x_{n, c_{in}, i, j}} = \sum_{c_{out}=1}^{C_{out}} \sum_{p=1}^{k_H} \sum_{q=1}^{k_W} \frac{\partial L}{\partial y_{n, c_{out}, i-p, j-q}}\cdot w_{c_{out}, c_{in}, p, q}
     $$
 
-    Where $L$ is the loss function, and $\frac{\partial L}{\partial y}$ is the gradient of the output tensor $y$ with respect to $L$ (corresponding to the gradOutput parameter in the function prototype).
+    Where $L$ is the loss function, and $\frac{\partial L}{\partial y}$ is the gradient of the loss function $L$ with respect to the output tensor $y$ (corresponding to the gradOutput parameter in the function prototype).
 
   - For the gradient of $w$, $\frac{\partial L}{\partial w}$ (corresponding to the gradWeight parameter in the function prototype):
 
@@ -127,14 +127,14 @@ aclnnStatus aclnnConvolutionBackward(
     <tr>
       <td>gradOutput</td>
       <td>Input</td>
-      <td>Gradient of the output tensor y with respect to L.</td>
+      <td>Gradient of the loss function L with respect to the output tensor y.</td>
       <td>
        <ul><li>Supports empty tensors.</li>
        <li>The data type and input, weight satisfy the data type deduction rules (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">Deduction Relationship</a> and <a href="#constraints" target="_blank">Constraints</a>).</li>
        <li>The shape does not support broadcast and must satisfy the convolution input and output shape deduction relationship with input and weight.</li>
        <li>The data format must be consistent with input and gradInput.</li></ul>
       </td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
       <td>NCL, NCHW, NCDHW</td>
       <td>See <a href="#constraints" target="_blank">Constraints.</a></td>
       <td>√</td>
@@ -149,7 +149,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>The shape does not support broadcast and must satisfy the convolution input and output shape deduction relationship with gradOutput and weight.</li>
        <li>The data format must be consistent with gradOutput and gradInput.</li></ul>
       </td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
       <td>NCL, NCHW, NCDHW</td>
       <td>See <a href="#constraints" target="_blank">Constraints.</a></td>
       <td>√</td>
@@ -164,7 +164,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>The shape does not support broadcast and must satisfy the convolution input and output shape deduction relationship with gradOutput and input.</li>
        <li>The data format must be consistent with gradWeight.</li></ul>
       </td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
       <td>NCL, NCHW, NCDHW</td>
       <td>See <a href="#constraints" target="_blank">Constraints.</a></td>
       <td>√</td>
@@ -292,14 +292,14 @@ aclnnStatus aclnnConvolutionBackward(
     <tr>
       <td>gradInput</td>
       <td>Output</td>
-      <td>Gradient of the input tensor x with respect to L.</td>
+      <td>Gradient of the loss function L with respect to the input tensor x.</td>
       <td>
        <ul><li>Supports empty tensors.</li>
        <li>The data type is consistent with input.</li>
        <li>The shape must be consistent with input. When input is an empty tensor, gradInput must also use the same empty shape.</li>
        <li>The data format must be consistent with input and gradOutput.</li></ul>
       </td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
       <td>NCL, NCHW, NCDHW</td>
       <td>-</td>
       <td>×</td>
@@ -307,12 +307,12 @@ aclnnStatus aclnnConvolutionBackward(
     <tr>
       <td>gradWeight</td>
       <td>Output</td>
-      <td>Gradient of the convolution kernel weight tensor w with respect to L.</td>
+      <td>Gradient of the loss function L with respect to the convolution kernel weight tensor w.</td>
       <td>
        <ul><li>Supports empty tensors.</li>
        <li>The data format must be consistent with weight.</li></ul>
       </td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
       <td>NCL, NCHW, NCDHW</td>
       <td>-</td>
       <td>×</td>
@@ -320,12 +320,12 @@ aclnnStatus aclnnConvolutionBackward(
     <tr>
       <td>gradBias</td>
       <td>Output</td>
-      <td>Gradient of bias b with respect to L.</td>
+      <td>Gradient of the loss function L with respect to bias b.</td>
       <td>
        <ul><li>Supports empty tensors.</li>
        <li>The data type is consistent with gradOutput.</li></ul>
       </td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td>FLOAT, FLOAT16, BFLOAT16 (BFLOAT16 is not supported on Atlas inference products and Atlas training products)</td>
       <td>ND</td>
       <td>-</td>
       <td>×</td>
@@ -461,8 +461,8 @@ aclnnStatus aclnnConvolutionBackward(
 
 - Deterministic computation
 
-  <!-- npu="A3,910b,910,310b" id7 -->
-  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas 200I/500 A2 inference products</term>, <term>Atlas training products</term>: aclnnConvolutionBackward defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtSetSysParamOpt.
+  <!-- npu="A3,910b,910" id7 -->
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas training products</term>: aclnnConvolutionBackward defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtSetSysParamOpt.
   <!-- end id7 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>: aclnnConvolutionBackward defaults to a deterministic implementation.
@@ -588,7 +588,7 @@ aclnnStatus aclnnConvolutionBackward(
      <td colspan="2">
         <ul><li>Enumeration value 0: no constraint currently.</li>
         <li>Enumeration value 1: when the input is FLOAT, convert to HFLOAT32 for computation. When the input is another data type, no processing is performed.</li>
-        <li>Enumeration value 2: when the input is BFLOAT16, this option is not supported. When the input is another data type, no processing is performed.</li>
+        <li>Enumeration value 2: when the input is FLOAT or BFLOAT16, convert to FLOAT16 for computation, and the output data type remains unchanged.</li>
         <li>Enumeration value 3: when the input is FLOAT, convert to HFLOAT32 for computation. When the input is another data type, no processing is performed.</li>
         </ul>
      </td>

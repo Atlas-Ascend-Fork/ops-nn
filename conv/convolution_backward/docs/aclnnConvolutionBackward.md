@@ -49,7 +49,7 @@
     \frac{\partial L}{\partial x_{n, c_{in}, i, j}} = \sum_{c_{out}=1}^{C_{out}} \sum_{p=1}^{k_H} \sum_{q=1}^{k_W} \frac{\partial L}{\partial y_{n, c_{out}, i-p, j-q}}\cdot w_{c_{out}, c_{in}, p, q}
     $$
 
-    其中，$L$ 为损失函数，$\frac{\partial L}{\partial y}$ 为输出张量 $y$ 对 $L$ 的梯度（对应函数原型中的gradOutput参数）。
+    其中，$L$ 为损失函数，$\frac{\partial L}{\partial y}$ 为损失函数 $L$ 对输出张量 $y$ 的梯度（对应函数原型中的gradOutput参数）。
 
   - 对于 $w$ 的梯度 $\frac{\partial L}{\partial w}$（对应函数原型中的gradWeight参数）：
 
@@ -125,14 +125,14 @@ aclnnStatus aclnnConvolutionBackward(
     <tr>
       <td>gradOutput</td>
       <td>输入</td>
-      <td>输出张量y对L的梯度。</td>
+      <td>损失函数L对输出张量y的梯度。</td>
       <td>
        <ul><li>支持空Tensor。</li>
        <li>数据类型与input、weight满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>和<a href="#约束说明" target="_blank">约束说明</a>）。</li>
        <li>shape不支持broadcast，要求和input、weight满足卷积输入输出shape的推导关系。</li>
        <li>数据格式需要与input、gradInput一致。</li></ul>
       </td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>FLOAT、FLOAT16、BFLOAT16（Atlas推理系列产品和Atlas训练系列产品不支持BFLOAT16）</td>
       <td>ND、NCL、NCHW、NCDHW</td>
       <td>参见<a href="#约束说明" target="_blank">约束说明</a></td>
       <td>√</td>
@@ -147,7 +147,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>shape不支持broadcast，要求和gradOutput、weight满足卷积输入输出shape的推导关系。</li>
        <li>数据格式需要与gradOutput、gradInput一致。</li></ul>
       </td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>FLOAT、FLOAT16、BFLOAT16（Atlas推理系列产品和Atlas训练系列产品不支持BFLOAT16）</td>
       <td>ND、NCL、NCHW、NCDHW</td>
       <td>参见<a href="#约束说明" target="_blank">约束说明</a></td>
       <td>√</td>
@@ -162,7 +162,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>shape不支持broadcast，要求和gradOutput、input满足卷积输入输出shape的推导关系。</li>
        <li>数据格式需要与gradWeight一致。</li></ul>
       </td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>FLOAT、FLOAT16、BFLOAT16（Atlas推理系列产品和Atlas训练系列产品不支持BFLOAT16）</td>
       <td>ND、NCL、NCHW、NCDHW</td>
       <td>参见<a href="#约束说明" target="_blank">约束说明</a></td>
       <td>√</td>
@@ -290,14 +290,14 @@ aclnnStatus aclnnConvolutionBackward(
     <tr>
       <td>gradInput</td>
       <td>输出</td>
-      <td>输入张量x对L的梯度。</td>
+      <td>损失函数L对输入张量x的梯度。</td>
       <td>
        <ul><li>支持空Tensor。</li>
        <li>数据类型与input保持一致。</li>
        <li>shape必须与input一致；当input为空Tensor时，gradInput也必须使用相同的空shape。</li>
        <li>数据格式需要与input、gradOutput一致。</li></ul>
       </td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>FLOAT、FLOAT16、BFLOAT16（Atlas推理系列产品和Atlas训练系列产品不支持BFLOAT16）</td>
       <td>ND、NCL、NCHW、NCDHW</td>
       <td>-</td>
       <td>×</td>
@@ -305,12 +305,12 @@ aclnnStatus aclnnConvolutionBackward(
     <tr>
       <td>gradWeight</td>
       <td>输出</td>
-      <td>卷积核权重张量w对L的梯度。</td>
+      <td>损失函数L对卷积核权重张量w的梯度。</td>
       <td>
        <ul><li>支持空Tensor。</li>
        <li>数据格式需要与weight一致。</li></ul>
       </td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>FLOAT、FLOAT16、BFLOAT16（Atlas推理系列产品和Atlas训练系列产品不支持BFLOAT16）</td>
       <td>ND、NCL、NCHW、NCDHW</td>
       <td>-</td>
       <td>×</td>
@@ -318,12 +318,12 @@ aclnnStatus aclnnConvolutionBackward(
     <tr>
       <td>gradBias</td>
       <td>输出</td>
-      <td>偏置b对L的梯度。</td>
+      <td>损失函数L对偏置b的梯度。</td>
       <td>
        <ul><li>支持空Tensor。</li>
        <li>数据类型与gradOutput一致。</li></ul>
       </td>
-      <td>FLOAT、FLOAT16、BFLOAT16</td>
+      <td>FLOAT、FLOAT16、BFLOAT16（Atlas推理系列产品和Atlas训练系列产品不支持BFLOAT16）</td>
       <td>ND</td>
       <td>-</td>
       <td>×</td>
@@ -459,8 +459,8 @@ aclnnStatus aclnnConvolutionBackward(
 
 - 确定性计算
 
-  <!-- npu="A3,910b,910,310b" id7 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>、<term>Atlas训练系列产品</term>：aclnnConvolutionBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
+  <!-- npu="A3,910b,910" id7 -->
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>：aclnnConvolutionBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
   <!-- end id7 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT系列产品</term>：aclnnConvolutionBackward默认确定性实现。
@@ -591,7 +591,7 @@ aclnnStatus aclnnConvolutionBackward(
      <td colspan="2">
         <ul><li>枚举值为0：暂无约束。</li>
         <li>枚举值为1：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。</li>
-        <li>枚举值为2：当输入是BFLOAT16时不支持该选项。当输入为其他数据类型时不做处理。</li>
+        <li>枚举值为2：输入为FLOAT或BFLOAT16时转换为FLOAT16计算，输出数据类型保持不变。</li>
         <li>枚举值为3：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。</li>
         </ul>
      </td>

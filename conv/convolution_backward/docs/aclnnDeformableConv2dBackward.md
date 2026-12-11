@@ -37,25 +37,25 @@
     W_{out}=\lfloor \frac{W_{in}+padding[2]+padding[3]-((K_W - 1) * dilation[3] + 1)}{stride[3]}+1 \rfloor
   $$
 
-  可变形卷积反向传播需要计算对卷积正向的输入张量 $x$（对应函数原型中的input）、卷积核权重张量 $w$（对应函数原型中的weight）、偏置 $b$（对应函数原型中的bias）和偏移量 $o$（对应函数原型中的offset）的梯度。
+  可变形卷积反向传播需要计算对卷积正向的输入张量 $x$（对应函数原型中的input）、卷积核权重张量 $w$（对应函数原型中的weight）、偏置 $b$（其梯度由函数原型中的gradBias参数返回）和偏移量 $o$（对应函数原型中的offset）的梯度。
 
-  对于可变形卷积，每个输出位置的采样位置由偏移量动态决定。设输出位置为$(n, c_{out}, i, j)$，对应的偏移量为$\Delta p_{n,c_{out},i,j}$，则实际采样位置为$p_{n,c_{out},i,j} = (i \cdot s_H, j \cdot s_W) + \Delta p_{n,c_{out},i,j}$，其中$s_H$和$s_W$分别为高度和宽度方向的步长。
+  对于可变形卷积，每个输出位置的采样位置由偏移量动态决定。设卷积核位置为$(p, q)$，输入通道$c_{in}$所属的可变形分组为$g$（$g = \lfloor c_{in} / (C_{in} / deformableGroups) \rfloor$，其中deformableGroups为可变形分组数，要求$C_{in}$能被deformableGroups整除），对应的偏移量为$\Delta p_{n,g,p,q,i,j}$，则实际采样位置为$p_{n,g,p,q,i,j} = (i \cdot s_H + p \cdot d_H - padding[0], j \cdot s_W + q \cdot d_W - padding[2]) + \Delta p_{n,g,p,q,i,j}$，其中$s_H$和$s_W$分别为高度和宽度方向的步长，$d_H$和$d_W$分别为高度和宽度方向的膨胀系数，$padding[0]$和$padding[2]$分别为高度和宽度方向的上侧和左侧填充。
 
   - 对于 $x$ 的梯度 $\frac{\partial L}{\partial x}$（对应函数原型中的gradInput参数）：
 
     $$
-    \frac{\partial L}{\partial x_{n, c_{in}, h, w}} = \sum_{c_{out}=1}^{C_{out}} \sum_{i=1}^{H_{out}} \sum_{j=1}^{W_{out}} \frac{\partial L}{\partial y_{n, c_{out}, i, j}} \cdot w_{c_{out}, c_{in}, p, q} \cdot \delta(p_{n,c_{out},i,j} = (h, w))
+    \frac{\partial L}{\partial x_{n, c_{in}, h, w}} = \sum_{c_{out}=1}^{C_{out}} \sum_{i=1}^{H_{out}} \sum_{j=1}^{W_{out}} \sum_{p=0}^{K_H-1} \sum_{q=0}^{K_W-1} \frac{\partial L}{\partial y_{n, c_{out}, i, j}} \cdot w_{c_{out}, c_{in}, p, q} \cdot \delta(p_{n,g,p,q,i,j} = (h, w))
     $$
 
-    其中，$L$ 为损失函数，$\frac{\partial L}{\partial y}$ 为输出张量 $y$ 对 $L$ 的梯度（对应函数原型中的gradOutput参数），$w_{c_{out}, c_{in}, p, q}$ 表示卷积核权重张量 $w$（对应函数原型中的weight参数，shape为$(C_{out}, C_{in}/groups, K_H, K_W)$）中第$(p, q)$个元素，$p$ 和 $q$ 分别为卷积核内高度和宽度方向的坐标索引，$p \in [1, K_H]$，$q \in [1, K_W]$，$\delta(\cdot)$ 为指示函数，当采样位置与输入位置$(h,w)$重合时为1，否则为0。实际实现中通过双线性插值将梯度分配到邻近的像素位置。
+    其中，$L$ 为损失函数，$\frac{\partial L}{\partial y}$ 为损失函数 $L$ 对输出张量 $y$ 的梯度（对应函数原型中的gradOutput参数），$w_{c_{out}, c_{in}, p, q}$ 表示卷积核权重张量 $w$（对应函数原型中的weight参数，shape为$(C_{out}, C_{in}/groups, K_H, K_W)$）中第$(p, q)$个元素，$p$ 和 $q$ 分别为卷积核内高度和宽度方向的坐标索引，$p \in [0, K_H-1]$，$q \in [0, K_W-1]$，$\delta(\cdot)$ 为指示函数，当采样位置与输入位置$(h,w)$重合时为1，否则为0。实际实现中通过双线性插值将梯度分配到邻近的像素位置。
 
   - 对于 $w$ 的梯度 $\frac{\partial L}{\partial w}$（对应函数原型中的gradWeight参数）：
 
     $$
-    \frac{\partial L}{\partial w_{c_{out}, c_{in}, p, q}} = \sum_{n=1}^{N} \sum_{i=1}^{H_{out}} \sum_{j=1}^{W_{out}} x_{n, c_{in}, p_{n,c_{out},i,j}.h, p_{n,c_{out},i,j}.w} \cdot \frac{\partial L}{\partial y_{n, c_{out}, i, j}}
+    \frac{\partial L}{\partial w_{c_{out}, c_{in}, p, q}} = \sum_{n=1}^{N} \sum_{i=1}^{H_{out}} \sum_{j=1}^{W_{out}} x_{n, c_{in}, p_{n,g,p,q,i,j}.h, p_{n,g,p,q,i,j}.w} \cdot \frac{\partial L}{\partial y_{n, c_{out}, i, j}}
     $$
 
-    其中，$p_{n,c_{out},i,j}.h$和$p_{n,c_{out},i,j}.w$分别表示采样位置的高度和宽度坐标，通过双线性插值从输入张量$x$中采样得到。
+    其中，$p_{n,g,p,q,i,j}.h$和$p_{n,g,p,q,i,j}.w$分别表示采样位置的高度和宽度坐标，通过双线性插值从输入张量$x$中采样得到。
 
   - 对于 $b$ 的梯度 $\frac{\partial L}{\partial b}$（对应函数原型中的gradBias参数）：
 
@@ -66,10 +66,10 @@
   - 对于 $o$ 的梯度 $\frac{\partial L}{\partial o}$（对应函数原型中的gradOffset参数）：
 
     $$
-    \frac{\partial L}{\partial o_{n, c_{out}, i, j}} = \sum_{c_{in}=1}^{C_{in}} \frac{\partial L}{\partial y_{n, c_{out}, i, j}} \cdot w_{c_{out}, c_{in}, p, q} \cdot \frac{\partial x_{n, c_{in}, p_{n,c_{out},i,j}.h, p_{n,c_{out},i,j}.w}}{\partial o_{n, c_{out}, i, j}}
+    \frac{\partial L}{\partial o_{n, g, p, q, i, j}} = \sum_{c_{in} \in \mathcal{G}_g} \sum_{c_{out}=1}^{C_{out}} \frac{\partial L}{\partial y_{n, c_{out}, i, j}} \cdot w_{c_{out}, c_{in}, p, q} \cdot \frac{\partial x_{n, c_{in}, p_{n,g,p,q,i,j}.h, p_{n,g,p,q,i,j}.w}}{\partial o_{n, g, p, q, i, j}}
     $$
 
-    其中，偏移量梯度的计算涉及双线性插值的反向传播，需要计算输入值对偏移量的偏导数，该偏导数反映了偏移量变化对采样点位置的影响。
+    其中，$\mathcal{G}_g$ 表示可变形分组$g$内的输入通道集合。偏移量梯度的计算涉及双线性插值的反向传播，需要计算输入值对偏移量的偏导数，该偏导数反映了偏移量变化对采样点位置的影响。
 
     当modulated为True时，gradOffset的通道顺序与offset保持一致，分为dx、dy、mask三个块；当modulated为False时，仅有dx、dy两个块，其中dx段和dy段的梯度计算时需乘以掩码mask的值，mask段的梯度计算时不乘以掩码mask的值。
 
