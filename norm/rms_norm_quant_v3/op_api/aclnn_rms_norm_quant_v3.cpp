@@ -24,7 +24,7 @@
 #include "aclnn_kernels/cast.h"
 #include "aclnn_kernels/contiguous.h"
 #include "aclnn_kernels/reshape.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 
 #include "rms_norm_quant_v3.h"
 #include "aclnn_rms_norm_quant_v3.h"

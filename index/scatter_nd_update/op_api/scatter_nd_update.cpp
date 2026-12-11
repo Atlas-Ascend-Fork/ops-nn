@@ -19,7 +19,7 @@
 #include "opdev/aicpu/aicpu_task.h"
 #include "opdev/op_def.h"
 #include "opdev/op_executor.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "../../../common/inc/op_host/op_const_def_nn.h"
 

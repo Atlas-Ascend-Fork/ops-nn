@@ -15,7 +15,7 @@
 #define OP_API_INC_FUSED_CROSS_ENTROPY_LOSS_WITH_MAX_SUM_H_
 
 #include "aclnn/aclnn_base.h"
-#include "aclnn_util.h"
+#include "aclnnop/aclnn_util.h"
 
 #ifdef __cplusplus
 extern "C" {

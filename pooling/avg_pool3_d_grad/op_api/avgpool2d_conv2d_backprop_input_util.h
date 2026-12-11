@@ -10,7 +10,7 @@
 #ifndef AVGPOOL2D_CONV2D_BACKPROP_INPUT_UTIL_H_
 #define AVGPOOL2D_CONV2D_BACKPROP_INPUT_UTIL_H_
 #include "aclnn/aclnn_base.h"
-#include "aclnn_util.h"
+#include "aclnn_util_nn.h"
 
 #ifdef __cplusplus
 extern "C" {

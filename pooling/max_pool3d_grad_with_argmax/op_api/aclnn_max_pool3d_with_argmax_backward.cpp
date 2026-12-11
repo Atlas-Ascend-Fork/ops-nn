@@ -23,7 +23,7 @@
 #include "opdev/make_op_executor.h"
 #include "opdev/platform.h"
 #include "opdev/framework_op.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "pooling/pool_3d_common/op_api/pool_3d_util.h"
 #include "op_common/op_host/util/op_const_def.h"
 using namespace Pool3DCommon;

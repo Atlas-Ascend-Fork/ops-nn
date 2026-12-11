@@ -18,7 +18,7 @@
 #include "opdev/op_log.h"
 #include "opdev/platform.h"
 #include "opdev/tensor_view_utils.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "aclnn_trans_quant_param_v3.h"
 #include "aclnn_trans_quant_param_v2.h"
 #include "aclnnInner_trans_quant_param_v2.h"

@@ -27,7 +27,7 @@
 #include "opdev/platform.h"
 #include "aclnn/aclnn_base.h"
 #include "aclnn_kernels/common/op_error_check.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "opdev/common_types.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/shape_utils.h"

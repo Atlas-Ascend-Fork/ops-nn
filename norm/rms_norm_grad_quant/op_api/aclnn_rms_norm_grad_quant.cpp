@@ -11,7 +11,7 @@
 #include <initializer_list>
 
 #include "aclnn/aclnn_base.h"
-#include "aclnn_util.h"
+#include "aclnn_util_nn.h"
 #include "opdev/common_types.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/format_utils.h"

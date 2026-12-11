@@ -29,6 +29,7 @@
 #include "opdev/platform.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "opdev/make_op_executor.h"
+#include "op_api/aclnn_util_nn.h"
 using namespace op;
 
 #ifdef __cplusplus

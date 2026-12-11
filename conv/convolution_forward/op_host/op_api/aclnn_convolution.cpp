@@ -49,7 +49,7 @@
 #include "../../../../matmul/common/op_host/op_api/matmul_util.h"
 #include "../../../../matmul/common/op_host/op_api/batch_matmul_util.h"
 #include "../../../convolution_backward/op_api/convolutionbackward.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 
 using namespace op;
 using namespace ge;

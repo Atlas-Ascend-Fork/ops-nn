@@ -22,7 +22,7 @@
 #include "opdev/tensor_view_utils.h"
 #include "aclnn_kernels/contiguous.h"
 #include "aclnn_kernels/common/op_error_check.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 
 #include "thnn_fused_gru_cell.h"
 

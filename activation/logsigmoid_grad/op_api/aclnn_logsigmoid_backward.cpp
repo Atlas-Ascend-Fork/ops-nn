@@ -26,7 +26,7 @@
 #include "opdev/op_log.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "opdev/platform.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 
 #include "logsigmoid_grad.h"
 #include "aclnn_kernels/cast.h"

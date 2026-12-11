@@ -16,7 +16,7 @@
 #define OP_API_INC_LEVEL0_OP_NONZERO_ARCH_H_
 
 #include "opdev/platform.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "op_common/op_host/util/op_const_def.h"
 
 namespace NonZeroArch {

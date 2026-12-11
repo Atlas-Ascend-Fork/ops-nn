@@ -12,7 +12,7 @@
 #define OP_API_ACLNN_HARDSIGMOID_BACKWARD_V3_H_
 
 #include "aclnn/aclnn_base.h"
-#include "aclnn_util.h"
+#include "aclnnop/aclnn_util.h"
 
 #ifdef __cplusplus
 extern "C" {

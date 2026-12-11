@@ -17,7 +17,7 @@
 #include "aclnn_kernels/common/op_error_check.h"
 #include "aclnn_kernels/contiguous.h"
 #include "turbo_quant.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"

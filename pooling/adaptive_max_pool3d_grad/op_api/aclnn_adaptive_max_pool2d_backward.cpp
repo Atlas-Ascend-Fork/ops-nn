@@ -21,6 +21,7 @@
 #include "aclnn_kernels/cast.h"
 #include "pooling/pool_3d_common/op_api/pool_3d_util.h"
 #include "adaptive_max_pool_common.h"
+#include "op_api/aclnn_util_nn.h"
 using namespace op;
 using namespace AdaptiveMaxPoolCommon;
 using namespace Pool3DCommon;

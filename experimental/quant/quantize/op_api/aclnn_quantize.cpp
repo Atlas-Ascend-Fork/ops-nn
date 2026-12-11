@@ -25,7 +25,7 @@
 #include "opdev/tensor_view_utils.h"
 #include "opdev/small_vector.h"
 #include "opdev/platform.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "quantize.h"
 #include "aclnn_quantize.h"
 

@@ -12,7 +12,7 @@
 #define OP_API_INC_MEDIAN_H_
 
 #include "aclnn/aclnn_base.h"
-#include "aclnn_util.h"
+#include "aclnnop/aclnn_util.h"
 #include "aclnn_nan_median.h"
 
 #ifdef __cplusplus

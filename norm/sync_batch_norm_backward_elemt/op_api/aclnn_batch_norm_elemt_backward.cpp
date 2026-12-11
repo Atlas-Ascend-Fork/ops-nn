@@ -27,6 +27,7 @@
 #include "norm/norm_common/op_host/op_api/norm_tensor_util.h"
 #include "batch_norm_elemt_backward.h"
 #include "aclnn_batch_norm_elemt_backward.h"
+#include "op_api/aclnn_util_nn.h"
 
 using namespace op;
 #ifdef __cplusplus

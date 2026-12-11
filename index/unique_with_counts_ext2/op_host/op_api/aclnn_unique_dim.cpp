@@ -26,7 +26,7 @@
 #include "log/log.h"
 #include "opdev/op_log.h"
 #include "opdev/tensor_view_utils.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "opdev/make_op_executor.h"
 #include "unique_with_counts_ext2.h"
 #include "aclnn_kernels/contiguous.h"

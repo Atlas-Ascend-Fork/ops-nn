@@ -26,7 +26,7 @@
 #include "opdev/op_executor.h"
 #include "opdev/op_log.h"
 #include "opdev/tensor_view_utils.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "op_common/op_host/util/op_const_def.h"
 
 #include "batch_norm_graph.h"

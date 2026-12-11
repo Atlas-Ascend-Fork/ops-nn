@@ -27,7 +27,7 @@
 #include "opdev/platform.h"
 #include "aclnn_kernels/cast.h"
 #include "aclnn_rms_norm_quant.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 
 using namespace op;
 

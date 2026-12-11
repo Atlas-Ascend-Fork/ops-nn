@@ -9,7 +9,7 @@
  */
 #include <numeric>
 #include <vector>
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "aclnn/aclnn_base.h"
 #include "aclnn_adaptive_avg_pool2d_backward.h"
 #include "pooling/common/op_api/adaptive_avg_pool3d_backward.h"

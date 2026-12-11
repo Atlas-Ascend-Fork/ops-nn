@@ -12,7 +12,7 @@
 #define OP_API_INC_QUANT_MATMUL_ACTIVATION_QUANT_NZ_H
 
 #include "aclnn/aclnn_base.h"
-#include "aclnn_util.h"
+#include "aclnnop/aclnn_util.h"
 
 #ifdef __cplusplus
 extern "C" {

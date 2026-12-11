@@ -12,7 +12,7 @@
  * \file aclnn_gather.cpp
  * \brief
  */
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "aclnn_kernels/cast.h"
 #include "index/common/op_api/gather_elements.h"
 #include "gather_elements_v2.h"

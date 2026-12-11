@@ -28,7 +28,7 @@
 #include "opdev/tensor_view_utils.h"
 #include "opdev/shape_utils.h"
 #include "opdev/platform.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "runtime/context.h"
 #include "acl/acl_rt.h"
 #include "log/log.h"

@@ -11,7 +11,7 @@
 #ifndef ACLNN_FOREACH_ADD_SCALAR_LIST_H_
 #define ACLNN_FOREACH_ADD_SCALAR_LIST_H_
 #include "aclnn/aclnn_base.h"
-#include "aclnn_util.h"
+#include "aclnnop/aclnn_util.h"
 #ifdef __cplusplus
 extern "C" {
 #endif

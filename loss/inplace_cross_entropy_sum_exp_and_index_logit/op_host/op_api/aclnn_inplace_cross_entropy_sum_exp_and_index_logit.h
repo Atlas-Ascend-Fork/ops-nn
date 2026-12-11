@@ -12,7 +12,7 @@
 #define OP_API_INC_INPLACE_CROSS_ENTROPY_SUMEXP_AND_INDEX_LOGIT_H_
 
 #include "aclnn/aclnn_base.h"
-#include "aclnn_util.h"
+#include "aclnnop/aclnn_util.h"
 
 #ifdef __cplusplus
 extern "C" {

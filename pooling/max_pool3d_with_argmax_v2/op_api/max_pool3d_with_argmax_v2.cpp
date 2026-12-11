@@ -17,7 +17,7 @@
 #include "opdev/op_log.h"
 #include "opdev/shape_utils.h"
 #include "opdev/platform.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "pooling/common/op_api/max_pool3d_with_argmax_v2.h"
 #include "op_common/op_host/util/op_const_def.h"
 

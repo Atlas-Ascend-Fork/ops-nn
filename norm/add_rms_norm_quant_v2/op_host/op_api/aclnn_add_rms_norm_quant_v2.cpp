@@ -34,6 +34,7 @@
 #include "aclnn_add_rms_norm_quant_v2.h"
 #include "norm/add_rms_norm_quant/op_host/op_api/add_rms_norm_quant.h"
 #include "op_common/op_host/util/op_const_def.h"
+#include "op_api/aclnn_util_nn.h"
 
 using namespace op;
 #ifdef __cplusplus

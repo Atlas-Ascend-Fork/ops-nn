@@ -23,7 +23,7 @@
 #include "opdev/make_op_executor.h"
 #include "opdev/platform.h"
 #include "opdev/tensor_view_utils.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "../../foreach_utils/op_host/foreach_null_check_helper.h"
 #include <string>
 #include <vector>

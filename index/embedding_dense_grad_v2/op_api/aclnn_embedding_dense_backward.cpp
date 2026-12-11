@@ -29,6 +29,7 @@
 #include "aclnn_embedding_dense_backward.h"
 #include "acl/acl_rt.h"
 #include "op_common/op_host/util/op_const_def.h"
+#include "op_api/aclnn_util_nn.h"
 
 using namespace op;
 

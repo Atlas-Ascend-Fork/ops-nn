@@ -20,7 +20,7 @@
 #include "opdev/op_dfx.h"
 #include "opdev/common_types.h"
 #include "opdev/data_type_utils.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "aclnn_batch_norm_backward_reduce.h"
 
 using namespace op;

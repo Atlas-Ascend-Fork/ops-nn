@@ -13,7 +13,7 @@
 #include "aclnn_kernels/common/op_error_check.h"
 #include "aclnn_kernels/contiguous.h"
 #include "swish.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "op_api/level2_base_nn.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/op_dfx.h"

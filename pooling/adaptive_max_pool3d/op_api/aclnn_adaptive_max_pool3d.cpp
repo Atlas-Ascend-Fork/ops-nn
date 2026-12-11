@@ -27,7 +27,7 @@
 #include "aclnn/aclnn_base.h"
 #include "aclnn_kernels/reshape.h"
 #include "aclnn_adaptive_max_pool3d.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 
 using namespace op;
 #ifdef __cplusplus

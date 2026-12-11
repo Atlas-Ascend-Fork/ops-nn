@@ -27,6 +27,7 @@
 #include "aclnn_kernels/contiguous.h"
 #include "selu.h"
 #include "aclnn_kernels/transdata.h"
+#include "op_api/aclnn_util_nn.h"
 
 using namespace op;
 #ifdef __cplusplus

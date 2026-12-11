@@ -16,7 +16,7 @@
 
 #include "acl/acl.h"
 #include "aclnn/aclnn_base.h"
-#include "aclnn_util.h"
+#include "aclnnop/aclnn_util.h"
 
 namespace nonzero_example {
 inline int64_t ElementCount(const std::vector<int64_t>& shape)

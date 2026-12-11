@@ -27,6 +27,7 @@
 
 #include "add_rms_norm_dynamic_quant.h"
 #include "aclnn_add_rms_norm_dynamic_quant_v2.h"
+#include "op_api/aclnn_util_nn.h"
 
 using namespace op;
 #ifdef __cplusplus

@@ -31,7 +31,7 @@
 #include "level0/sort.h"
 #include "runtime/context.h"
 #include "acl/acl_rt.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "aclnn_kernels/reshape.h"
 
 using namespace op;

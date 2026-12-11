@@ -11,7 +11,7 @@
 #include "convtbc_backward_checker.h"
 #include "log/log.h"
 #include "matmul/common/op_host/log_format_util.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 
 using namespace op;
 

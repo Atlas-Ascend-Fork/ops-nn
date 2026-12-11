@@ -22,7 +22,7 @@
 #include "opdev/make_op_executor.h"
 #include "opdev/tensor_view_utils.h"
 #include "opdev/platform.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "bucketize_v2.h"
 #include "level0/fill.h"
 #include "aclnn_bucketize.h"

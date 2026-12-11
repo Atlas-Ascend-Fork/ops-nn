@@ -18,7 +18,7 @@
 #include "aclnn_kernels/transpose.h"
 #include "opdev/tensor_view_utils.h"
 #include "fake_quant_common.h"
-#include "aclnn_util.h"
+#include "aclnn_util_nn.h"
 
 using namespace op;
 using namespace FakeQuantCommon;

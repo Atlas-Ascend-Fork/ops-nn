@@ -17,7 +17,7 @@
 #define OP_API_INC_LEVEL2_ACLNN_THNN_FUSED_LSTM_CELL_H_
 
 #include "aclnn/aclnn_base.h"
-#include "aclnn_util.h"
+#include "aclnnop/aclnn_util.h"
 
 #ifdef __cplusplus
 extern "C" {

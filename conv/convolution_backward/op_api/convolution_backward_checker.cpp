@@ -15,7 +15,7 @@
 using namespace op;
 using namespace l0op;
 using namespace Ops::NN;
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "log/log.h"
 #ifdef __cplusplus
 extern "C" {

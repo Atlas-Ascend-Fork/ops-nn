@@ -11,7 +11,7 @@
 #define OP_API_INC_GLU_BACKWARD_H_
 
 #include "aclnn/aclnn_base.h"
-#include "aclnn_util.h"
+#include "aclnnop/aclnn_util.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -58,7 +58,8 @@ extern "C" {
  *    C0 -->F0([l0op::ViewCopy])--> J0[(out)]
  * ```
  *
- * @param [in] gradOut: 表示梯度更新系数，数据类型支持DOUBLE,FLOAT,FLOAT16,BFLOAT16数据类型，数据类型必须与self的数据类型一致，
+ * @param [in] gradOut:
+ * 表示梯度更新系数，数据类型支持DOUBLE,FLOAT,FLOAT16,BFLOAT16数据类型，数据类型必须与self的数据类型一致，
  * shape为$(*_1,M,*_2)$其中$*$表示self中对应维度，$M = N /2$，支持非连续的Tensor，数据格式支持ND。
  * @param [in] self:
  * 数据类型支持DOUBLE,FLOAT,FLOAT16,BFLOAT16数据类型，tensor的维度必须大于0，且shape必须在入参dim对应的维度上可以整除2，
@@ -71,8 +72,8 @@ extern "C" {
  * @return aclnnStatus: 返回状态码。
  */
 ACLNN_API aclnnStatus aclnnGluBackwardGetWorkspaceSize(const aclTensor* gradOut, const aclTensor* self, int64_t dim,
-                                                        const aclTensor* out, uint64_t* workspaceSize,
-                                                        aclOpExecutor** executor);
+                                                       const aclTensor* out, uint64_t* workspaceSize,
+                                                       aclOpExecutor** executor);
 
 /**
  * @brief aclnnGluBackward的第二段接口，用于执行计算。

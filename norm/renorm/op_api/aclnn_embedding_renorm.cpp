@@ -33,6 +33,7 @@
 #include "opdev/tensor_view_utils.h"
 #include "opdev/make_op_executor.h"
 #include "opdev/platform.h"
+#include "op_api/aclnn_util_nn.h"
 
 using namespace op;
 static const int64_t EMBEDDING_RENORM_RENORM_DEFAULT_DIM = 0;

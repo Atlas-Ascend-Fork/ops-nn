@@ -17,7 +17,7 @@
 #define OP_API_INC_ACLNN_FOREACH_ROUND_OFF_NUMBER_V2_H_
 
 #include "aclnn/aclnn_base.h"
-#include "aclnn_util.h"
+#include "aclnnop/aclnn_util.h"
 
 #ifdef __cplusplus
 extern "C" {

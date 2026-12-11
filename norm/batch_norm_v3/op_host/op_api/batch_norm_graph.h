@@ -10,7 +10,7 @@
 #ifndef OPS_NN_BATCH_NORM_GRAPH_H
 #define OPS_NN_BATCH_NORM_GRAPH_H
 
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "opdev/format_utils.h"
 #include "opdev/tensor_view_utils.h"
 

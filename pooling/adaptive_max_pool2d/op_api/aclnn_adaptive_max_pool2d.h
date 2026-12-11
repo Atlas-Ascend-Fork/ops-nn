@@ -11,7 +11,7 @@
 #ifndef OP_API_INC_ADAPTIVE_MAX_POOL2D_H_
 #define OP_API_INC_ADAPTIVE_MAX_POOL2D_H_
 #include "aclnn/aclnn_base.h"
-#include "aclnn_util.h"
+#include "aclnnop/aclnn_util.h"
 #include <array>
 
 #ifdef __cplusplus

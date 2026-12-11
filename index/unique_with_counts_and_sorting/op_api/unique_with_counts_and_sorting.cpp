@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "opdev/tensor_view_utils.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/aicpu/aicpu_task.h"

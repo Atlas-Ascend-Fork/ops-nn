@@ -9,11 +9,11 @@
  */
 
 /*!
- * \file aclnn_util.h
+ * \file aclnn_util_nn.h
  * \brief
  */
-#ifndef COMMON_NN_ACLNN_UTIL_H
-#define COMMON_NN_ACLNN_UTIL_H
+#ifndef COMMON_NN_ACLNN_UTIL_NN_H
+#define COMMON_NN_ACLNN_UTIL_NN_H
 
 #define ACLNN_API __attribute__((visibility("default")))
 
@@ -49,4 +49,4 @@ inline static bool IsRegbase(NpuArch npuArch)
 } // namespace NN
 } // namespace Ops
 
-#endif // COMMON_NN_ACLNN_UTIL_H
+#endif // COMMON_NN_ACLNN_UTIL_NN_H

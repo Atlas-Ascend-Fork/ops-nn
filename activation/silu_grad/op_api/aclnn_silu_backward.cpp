@@ -20,7 +20,7 @@
 #include "opdev/op_log.h"
 #include "opdev/platform.h"
 #include "op_api/op_api_def_nn.h"
-#include "op_api/aclnn_util.h"
+#include "op_api/aclnn_util_nn.h"
 #include "aclnn_kernels/common/op_error_check.h"
 
 #include "silu_grad.h"

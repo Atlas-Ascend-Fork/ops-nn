@@ -27,6 +27,7 @@
 
 #include "add_rms_norm_quant.h"
 #include "aclnn_add_rms_norm_quant.h"
+#include "op_api/aclnn_util_nn.h"
 
 using namespace op;
 #ifdef __cplusplus
