@@ -48,13 +48,6 @@ def main():
         return_logits=True,
     )
 
-    print(f"logits_max: {logits_max.cpu()}")
-    print(f"sum_exp_logits: {sum_exp_logits.cpu()}")
-    print(f"predicted_logits: {predicted_logits.cpu()}")
-    print(f"target_mask: {target_mask.cpu()}")
-    print(f"masked_target: {masked_target.cpu()}")
-    print(f"vocab_parallel_logits shape: {tuple(vocab_parallel_logits.shape)}")
-
     # CPU float32 参考实现，验证 NPU 输出
     logits = torch.matmul(input_tensor.float(), weight_tensor.float().t())
     ref_max = logits.max(dim=-1).values
@@ -81,8 +74,6 @@ def main():
     assert np.array_equal(target_mask.cpu().numpy(), ref_mask_byte), (
         f"target_mask mismatch: {target_mask.cpu().numpy()} vs {ref_mask_byte}"
     )
-
-    print("FusedLinearOnlineMaxSum e2e example passed.")
 
 
 if __name__ == "__main__":

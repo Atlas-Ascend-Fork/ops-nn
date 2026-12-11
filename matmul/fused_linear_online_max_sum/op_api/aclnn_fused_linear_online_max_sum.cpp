@@ -116,7 +116,7 @@ inline static bool CheckShapeValid(FusedLinearOnlineMaxSumInputTensor& inputTens
     auto m = inputShape.GetDim(DIM_NUM_ZERO);
     auto n = weightShape.GetDim(DIM_NUM_ZERO);
     if (n == 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "weight.size(0) should be greater than 0.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "weight.size(0) should be greater than 0, but got %ld", n);
         return false;
     }
 

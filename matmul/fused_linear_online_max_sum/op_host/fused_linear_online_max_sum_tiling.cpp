@@ -147,27 +147,41 @@ bool FusedLinearOnlineMaxSumTiling::CheckShapeInfoValid()
     auto weightShape = tilingContext_->GetInputShape(INPUT_WEIGHT_IDX)->GetStorageShape();
     auto targetShape = tilingContext_->GetInputShape(INPUT_TARGET_IDX)->GetStorageShape();
     OP_TILING_CHECK(inputShape.GetDimNum() != EXPECTED_DIM_NUM_TWO,
-                    Ops::NN::ReportMatmulParamError(opName_, "the dim of input should be 2."), return false);
+                    Ops::NN::ReportMatmulParamError(opName_, "the dim of input should be 2, but got " +
+                                                                 std::to_string(inputShape.GetDimNum()) + "."),
+                    return false);
 
     OP_TILING_CHECK(weightShape.GetDimNum() != EXPECTED_DIM_NUM_TWO,
-                    Ops::NN::ReportMatmulParamError(opName_, "the dim of weight should be 2."), return false);
+                    Ops::NN::ReportMatmulParamError(opName_, "the dim of weight should be 2, but got " +
+                                                                 std::to_string(weightShape.GetDimNum()) + "."),
+                    return false);
 
     OP_TILING_CHECK(targetShape.GetDimNum() != EXPECTED_DIM_NUM_ONE,
-                    Ops::NN::ReportMatmulParamError(opName_, "the dim of target should be 1."), return false);
+                    Ops::NN::ReportMatmulParamError(opName_, "the dim of target should be 1, but got " +
+                                                                 std::to_string(targetShape.GetDimNum()) + "."),
+                    return false);
     btSize_ = inputShape.GetDim(DIM_INDEX0);
     hSize_ = inputShape.GetDim(DIM_INDEX1);
     vSize_ = weightShape.GetDim(DIM_INDEX0);
 
-    OP_TILING_CHECK(hSize_ > MAX_INPUT_DIM_ONE_SIZE,
-                    Ops::NN::ReportMatmulParamError(opName_, "input.size(1) should be less than or equal to 65534."),
-                    return false);
+    OP_TILING_CHECK(
+        hSize_ > MAX_INPUT_DIM_ONE_SIZE,
+        Ops::NN::ReportMatmulParamError(
+            opName_, "input.size(1) should be less than or equal to 65534, but got " + std::to_string(hSize_) + "."),
+        return false);
 
     OP_TILING_CHECK(static_cast<uint64_t>(weightShape.GetDim(DIM_INDEX1)) != hSize_,
-                    Ops::NN::ReportMatmulParamError(opName_, "weight.size(1) should be equal to input.size(1)."),
+                    Ops::NN::ReportMatmulParamError(opName_, "weight.size(1) should be equal to input.size(1), but got "
+                                                             "weight.size(1) " +
+                                                                 std::to_string(weightShape.GetDim(DIM_INDEX1)) +
+                                                                 ", input.size(1) " + std::to_string(hSize_) + "."),
                     return false);
 
     OP_TILING_CHECK(static_cast<uint64_t>(targetShape.GetDim(DIM_INDEX0)) != btSize_,
-                    Ops::NN::ReportMatmulParamError(opName_, "the size of target should be equal to input.size(0)."),
+                    Ops::NN::ReportMatmulParamError(opName_, "the size of target should be equal to input.size(0), but "
+                                                             "got target.size(0) " +
+                                                                 std::to_string(targetShape.GetDim(DIM_INDEX0)) +
+                                                                 ", input.size(0) " + std::to_string(btSize_) + "."),
                     return false);
 
     return true;
