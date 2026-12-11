@@ -47,7 +47,10 @@ namespace optiling {
 namespace {
 
 // ---- arithmetic helpers ---------------------------------------------------
-inline int64_t CeilDiv(int64_t a, int64_t b) { return (b == 0) ? 0 : (a + b - 1) / b; }
+// CeilDiv: 向上取整除法（调用点恒有 a>=0、b>0；b==0 返回 0）。按 a/b + (a%b != 0) 求值，
+// 全程不产生超出 int64 范围的中间量——(a+b-1) 形式的中间量在 a > INT64_MAX-(b-1) 时
+// 有符号溢出并回绕为负；a>=0、b>0 时两种写法逐值相等。
+inline int64_t CeilDiv(int64_t a, int64_t b) { return (b == 0) ? 0 : a / b + ((a % b != 0) ? 1 : 0); }
 inline int64_t CeilAlign(int64_t v, int64_t f) { return (f == 0) ? v : CeilDiv(v, f) * f; }
 inline int64_t FloorAlign(int64_t v, int64_t f) { return (f == 0) ? v : (v / f) * f; }
 // Binary-cache-tree helpers, host mirror of the device-side Bn3dFindNearestPower2 /

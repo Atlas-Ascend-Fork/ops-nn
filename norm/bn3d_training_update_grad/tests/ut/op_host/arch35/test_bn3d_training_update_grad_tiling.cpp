@@ -33,6 +33,7 @@
 #include <map>
 #include <string>
 #include <limits>
+#include <utility>
 #include <gtest/gtest.h>
 
 #include "log/log.h"
@@ -577,6 +578,77 @@ TEST_F(BN3DTrainingUpdateGradTiling, Success_ExtremeRProduct2Pow62Tiles)
     RunTiling(c);
     ASSERT_TRUE(retOk_) << "R-product 2^62 metadata (total within int64) must tile without hang";
     ExpectBaseGroupStructure(c, 0, /*pinKey=*/false);
+}
+
+// 极端 R 向元数据 corner（R 乘积 = INT64_MAX，全维积恰为 INT64_MAX → 过维值乘积守卫）：合轴后
+// 单 A=1、R=INT64_MAX。rLoopCntTotal = ceil(INT64_MAX / rUbFactor) 须为精确正值
+// 1433981970904039（rUbFactor=6432）——向上取整除法不得经 a+b-1 中间量溢出而回绕为负。
+// 全部 tiling 字段非负，并与独立推算值（math.ceil 大整数推算；coreNum=24 / ubSize=196608
+// 下走 group 路由、24 分组、缓存树容量在界）逐字段一致。
+TEST_F(BN3DTrainingUpdateGradTiling, Success_ExtremeRProductInt64MaxTiles)
+{
+    constexpr int64_t kInt64Max = std::numeric_limits<int64_t>::max();
+    CaseIn c = StdCase({1, 1, kInt64Max, 1, 1}, ge::DT_FLOAT, ge::FORMAT_NCDHW);
+    RunTiling(c);
+    ASSERT_TRUE(retOk_) << "R-product INT64_MAX metadata (total == INT64_MAX) must tile";
+    ExpectBaseGroupStructure(c, kKeyGroup, /*pinKey=*/true);
+    ASSERT_NE(rawTd_, nullptr);
+    const auto* td = AsGeneric();
+
+    // 全部 tiling 字段非负
+    const std::pair<const char*, int64_t> nonNeg[] = {{"aLoopCntTotal", td->aLoopCntTotal},
+                                                      {"aSplitChunkCnt", td->aSplitChunkCnt},
+                                                      {"aBigCoreLoopCnt", td->aBigCoreLoopCnt},
+                                                      {"aSmallCoreLoopCnt", td->aSmallCoreLoopCnt},
+                                                      {"aBigCoreCnt", td->aBigCoreCnt},
+                                                      {"usedCoreNum", td->usedCoreNum},
+                                                      {"aUbFactor", td->aUbFactor},
+                                                      {"rUbFactor", td->rUbFactor},
+                                                      {"rUbFactorAlign", td->rUbFactorAlign},
+                                                      {"innerAProdAlign", td->innerAProdAlign},
+                                                      {"innerRProdAlign", td->innerRProdAlign},
+                                                      {"rLoopCntTotal", td->rLoopCntTotal},
+                                                      {"preBufSize", td->preBufSize},
+                                                      {"postBufSize", td->postBufSize},
+                                                      {"cacheBufUbSize", td->cacheBufUbSize},
+                                                      {"rGroupCnt", td->rGroupCnt},
+                                                      {"aTotal", td->aTotal}};
+    for (const auto& f : nonNeg) {
+        EXPECT_GE(f.second, 0) << f.first << " must be non-negative";
+    }
+    for (int i = 0; i < MAX_PATTERN_RANK; ++i) {
+        EXPECT_GE(td->axisShape[i], 0) << "axisShape[" << i << "]";
+        EXPECT_GE(td->axisStride[i], 0) << "axisStride[" << i << "]";
+    }
+
+    // 与独立推算值逐字段一致
+    EXPECT_EQ(td->rLoopCntTotal, 1433981970904039LL) << "must equal ceil(INT64_MAX / 6432)";
+    EXPECT_EQ(td->axisNum, 2);
+    const int64_t expectShape[MAX_PATTERN_RANK] = {1, kInt64Max, 1, 1};
+    const int64_t expectStride[MAX_PATTERN_RANK] = {kInt64Max, 1, 0, 0};
+    for (int i = 0; i < MAX_PATTERN_RANK; ++i) {
+        EXPECT_EQ(td->axisShape[i], expectShape[i]) << "axisShape[" << i << "]";
+        EXPECT_EQ(td->axisStride[i], expectStride[i]) << "axisStride[" << i << "]";
+    }
+    EXPECT_EQ(td->aLoopCntTotal, 1);
+    EXPECT_EQ(td->aSplitChunkCnt, 1);
+    EXPECT_EQ(td->aBigCoreLoopCnt, 1);
+    EXPECT_EQ(td->aSmallCoreLoopCnt, 0);
+    EXPECT_EQ(td->aBigCoreCnt, 1);
+    EXPECT_EQ(td->usedCoreNum, 24);
+    EXPECT_EQ(td->aSplitIdx, 0);
+    EXPECT_EQ(td->rSplitIdx, 1);
+    EXPECT_EQ(td->aUbFactor, 1);
+    EXPECT_EQ(td->rUbFactor, 6432);
+    EXPECT_EQ(td->rUbFactorAlign, 6432);
+    EXPECT_EQ(td->innerAProdAlign, 1);
+    EXPECT_EQ(td->innerRProdAlign, 1);
+    EXPECT_EQ(td->preBufSize, 25728);
+    EXPECT_EQ(td->postBufSize, 32);
+    EXPECT_EQ(td->cacheBufUbSize, kCacheBufUbSize);
+    EXPECT_EQ(td->rGroupCnt, 24);
+    EXPECT_EQ(td->aTotal, 1);
+    EXPECT_EQ(blockDim_, 24u);
 }
 
 // grads/x origin format 不一致（grads=NHWC, x=NCHW，rank4 均在白名单）→ 拒绝。
