@@ -77,6 +77,8 @@ private:
     template <bool VALID, bool HAS_TAIL>
     static __simd_vf__ inline void ReduceWeightVfImpl(__ubuf__ float* dataAddr, uint32_t count);
     static __aicore__ inline void ReduceWeightVf(__ubuf__ float* dataAddr, uint32_t count, bool valid);
+    static __simd_callee__ inline void ReduceWeightInplace(__ubuf__ float* dataAddr, uint32_t count,
+                                                           RegTensor<float>& reduced);
     static __simd_callee__ inline void PackWeightBlock(__ubuf__ float* input, __ubuf__ float* output, uint32_t count,
                                                        uint32_t rowStride, MaskReg& fullMask);
     template <bool HAS_TAIL>
@@ -435,37 +437,51 @@ __aicore__ inline int64_t SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, H
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
+__simd_callee__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
+                                                HAS_GROUP_INDEX>::ReduceWeightInplace(__ubuf__ float* dataAddr,
+                                                                                      uint32_t count,
+                                                                                      RegTensor<float>& reduced)
+{
+    // Compact each VL sum into the consumed prefix, then reduce the next level.
+    // The caller supplies 32-byte aligned, block-padded storage and a positive count.
+    for (uint32_t levelCount = count; levelCount > 1U;
+         levelCount = (levelCount + FP32_VECTOR_LENGTH - 1U) / FP32_VECTOR_LENGTH) {
+        __ubuf__ float* output = dataAddr;
+        UnalignRegForStore storeReg;
+        RegTensor<float> values;
+        const uint32_t repeats = (levelCount + FP32_VECTOR_LENGTH - 1U) / FP32_VECTOR_LENGTH;
+        for (uint32_t repeat = 0; repeat < repeats; ++repeat) {
+            const uint32_t offset = repeat * FP32_VECTOR_LENGTH;
+            uint32_t validCount = levelCount - offset;
+            uint32_t loadCount = (validCount + FP32_BLOCK_ELEMENTS - 1U) & ~(FP32_BLOCK_ELEMENTS - 1U);
+            MaskReg loadMask = UpdateMask<float>(loadCount);
+            MaskReg activeMask = UpdateMask<float>(validCount);
+            LoadAlign<float, DataCopyMode::DATA_BLOCK_COPY>(values, dataAddr + offset, 1, loadMask);
+            Reg::ReduceSum(reduced, values, activeMask);
+            // Write only one FP32 value per VL; never overwrite unread input.
+            Reg::LocalMemBar<Reg::MemType::VEC_LOAD, Reg::MemType::VEC_STORE>();
+            Reg::StoreUnAlign(output, reduced, storeReg, 1);
+        }
+        Reg::StoreUnAlignPost(output, storeReg, 0);
+        Reg::LocalMemBar<Reg::MemType::VEC_STORE, Reg::MemType::VEC_LOAD>();
+    }
+    LoadAlign<float, LoadDist::DIST_BRC_B32>(reduced, dataAddr);
+}
+
+template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
 template <bool VALID, bool HAS_TAIL>
 __simd_vf__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
                                             HAS_GROUP_INDEX>::ReduceWeightVfImpl(__ubuf__ float* dataAddr,
                                                                                  uint32_t count)
 {
     MaskReg fullMask = CreateMask<float, MaskPattern::ALL>();
-    RegTensor<float> accumulator, values, neutral, tailValues, reduced;
-    Duplicate(neutral, -0.0f, fullMask);
-    Duplicate(accumulator, -0.0f, fullMask);
+    MaskReg oneMask = CreateMask<float, MaskPattern::VL1>();
+    RegTensor<float> reduced;
     if constexpr (VALID) {
-        uint32_t fullRepeatCount = count / FP32_VECTOR_LENGTH;
-        for (uint32_t repeat = 0; repeat < fullRepeatCount; ++repeat) {
-            LoadAlign(values, dataAddr + repeat * FP32_VECTOR_LENGTH);
-            Add(accumulator, accumulator, values, fullMask);
-        }
-        if constexpr (HAS_TAIL) {
-            uint32_t tail = count - fullRepeatCount * FP32_VECTOR_LENGTH;
-            uint32_t loadCount = (tail + 7U) & ~7U;
-            uint32_t validCount = tail;
-            MaskReg loadMask = UpdateMask<float>(loadCount);
-            MaskReg tailMask = UpdateMask<float>(validCount);
-            LoadAlign<float, DataCopyMode::DATA_BLOCK_COPY>(values, dataAddr + fullRepeatCount * FP32_VECTOR_LENGTH, 1,
-                                                            loadMask);
-            Select<float>(tailValues, values, neutral, tailMask);
-            Add(accumulator, accumulator, tailValues, fullMask);
-        }
-        AscendC::Reg::Reduce<AscendC::Reg::ReduceType::SUM>(reduced, accumulator, fullMask);
+        ReduceWeightInplace(dataAddr, count, reduced);
     } else {
         Duplicate(reduced, 0.0f, fullMask);
     }
-    MaskReg oneMask = CreateMask<float, MaskPattern::VL1>();
     StoreAlign(dataAddr, reduced, oneMask);
 }
 
@@ -474,7 +490,7 @@ __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_
                                            HAS_GROUP_INDEX>::ReduceWeightVf(__ubuf__ float* dataAddr, uint32_t count,
                                                                             bool valid)
 {
-    if (valid) {
+    if (valid && count != 0U) {
         if ((count % FP32_VECTOR_LENGTH) != 0U) {
             ReduceWeightVfImpl<true, true>(dataAddr, count);
         } else {
@@ -672,15 +688,12 @@ SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_IND
     __ubuf__ float* gradWeightProductAddress, __ubuf__ DataType* yOriginAddress, float clampLimit, float rowMaskValue,
     uint32_t elementCount, MaskReg& fullMask, MaskReg& oneMask, RegTensor<float>& ones, RegTensor<float>& zeros)
 {
-    RegTensor<float> weight, accumulator, neutral;
+    RegTensor<float> weight;
+    __ubuf__ float* weightPartials = reinterpret_cast<__ubuf__ float*>(gateAddress);
+    __ubuf__ float* partialWrite = weightPartials;
+    UnalignRegForStore partialStore;
     if constexpr (HAS_WEIGHT) {
         LoadAlign<float, LoadDist::DIST_BRC_B32>(weight, weightAddress);
-    }
-    if constexpr (WRITE_GRAD_WEIGHT && VALID_ROW) {
-        Duplicate(accumulator, -0.0f, fullMask);
-        if constexpr (HAS_TAIL) {
-            Duplicate(neutral, -0.0f, fullMask);
-        }
     }
 
     const uint32_t repeatCount = (elementCount + FP32_VECTOR_LENGTH - 1) / FP32_VECTOR_LENGTH;
@@ -722,22 +735,20 @@ SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_IND
             if constexpr (!HAS_Y_ORIGIN) {
                 Mul(gradWeightProduct, gradUp, up, activeMask);
             }
-            if constexpr (HAS_TAIL) {
-                RegTensor<float> tailValues;
-                Select<float>(tailValues, gradWeightProduct, neutral, activeMask);
-                Add(accumulator, accumulator, tailValues, fullMask);
-            } else {
-                Add(accumulator, accumulator, gradWeightProduct, fullMask);
-            }
+            RegTensor<float> vlSum;
+            Reg::ReduceSum(vlSum, gradWeightProduct, activeMask);
+            // Gate VL has been loaded. Compact into its consumed prefix.
+            Reg::LocalMemBar<Reg::MemType::VEC_LOAD, Reg::MemType::VEC_STORE>();
+            Reg::StoreUnAlign(partialWrite, vlSum, partialStore, 1);
         }
 
-        // SiLU derivative: sigmoid + silu - silu * sigmoid; preserve the +Inf guard.
+        // SiLU derivative: sigmoid + silu * (1 - sigmoid); preserve the +Inf guard.
         MaskReg posInfMask;
-        RegTensor<float> siluPrime, siluTimesSigmoid, rawSiluPrime;
+        RegTensor<float> siluPrime, oneMinusSigmoid, rawSiluPrime;
         CompareScalar<float, CMPMODE::EQ>(posInfMask, gate, __builtin_inff(), activeMask);
-        Mul(siluTimesSigmoid, gate, sigmoid, activeMask);
-        Add(rawSiluPrime, sigmoid, gate, activeMask);
-        Sub(rawSiluPrime, rawSiluPrime, siluTimesSigmoid, activeMask);
+        Sub(oneMinusSigmoid, ones, sigmoid, activeMask);
+        Mul(rawSiluPrime, gate, oneMinusSigmoid, activeMask);
+        Add(rawSiluPrime, sigmoid, rawSiluPrime, activeMask);
         Select<float>(siluPrime, ones, rawSiluPrime, posInfMask);
         Mul(gradGate, gradY, siluPrime, activeMask);
         Mul(gradGate, gradGate, up, activeMask);
@@ -770,7 +781,9 @@ SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_IND
     if constexpr (WRITE_GRAD_WEIGHT) {
         RegTensor<float> reduced;
         if constexpr (VALID_ROW) {
-            AscendC::Reg::Reduce<AscendC::Reg::ReduceType::SUM>(reduced, accumulator, fullMask);
+            Reg::StoreUnAlignPost(partialWrite, partialStore, 0);
+            Reg::LocalMemBar<Reg::MemType::VEC_STORE, Reg::MemType::VEC_LOAD>();
+            ReduceWeightInplace(weightPartials, repeatCount, reduced);
         } else {
             Duplicate(reduced, 0.0f, fullMask);
         }
@@ -885,9 +898,10 @@ SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_IND
     __ubuf__ DataType* yOriginAddress, __ubuf__ float* resultAddress, float clampLimit, uint32_t elementCount)
 {
     MaskReg fullMask = CreateMask<float, MaskPattern::ALL>();
-    RegTensor<float> acc, neutral, ones, zeros, gradY, gate, up, sigmoid, product, reduced;
-    Duplicate(acc, -0.0f, fullMask);
-    Duplicate(neutral, -0.0f, fullMask);
+    RegTensor<float> ones, zeros, gradY, gate, up, sigmoid, product, reduced;
+    __ubuf__ float* weightPartials = reinterpret_cast<__ubuf__ float*>(gradYAddress);
+    __ubuf__ float* partialWrite = weightPartials;
+    UnalignRegForStore partialStore;
     Duplicate(ones, 1.0f, fullMask);
     Duplicate(zeros, 0.0f, fullMask);
     const uint32_t repeats = (elementCount + FP32_VECTOR_LENGTH - 1) / FP32_VECTOR_LENGTH;
@@ -914,15 +928,13 @@ SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_IND
             Mul(product, gradY, gate, active);
             Mul(product, product, up, active);
         }
-        if constexpr (HAS_TAIL) {
-            RegTensor<float> tail;
-            Select<float>(tail, product, neutral, active);
-            Add(acc, acc, tail, fullMask);
-        } else {
-            Add(acc, acc, product, fullMask);
-        }
+        Reg::ReduceSum(reduced, product, active);
+        Reg::LocalMemBar<Reg::MemType::VEC_LOAD, Reg::MemType::VEC_STORE>();
+        Reg::StoreUnAlign(partialWrite, reduced, partialStore, 1);
     }
-    AscendC::Reg::Reduce<AscendC::Reg::ReduceType::SUM>(reduced, acc, fullMask);
+    Reg::StoreUnAlignPost(partialWrite, partialStore, 0);
+    Reg::LocalMemBar<Reg::MemType::VEC_STORE, Reg::MemType::VEC_LOAD>();
+    ReduceWeightInplace(weightPartials, repeats, reduced);
     MaskReg oneMask = CreateMask<float, MaskPattern::VL1>();
     StoreAlign(resultAddress, reduced, oneMask);
 }
