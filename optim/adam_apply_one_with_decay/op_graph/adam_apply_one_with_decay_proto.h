@@ -27,16 +27,20 @@ namespace ge {
 * @li input1: A ND tensor specifying second moment. Support float16, float32, bfloat16.
 * @li input2: A ND tensor specifying first moment. Support float16, float32, bfloat16.
 * @li input3: A ND tensor specifying parameters to be updated. Support float16, float32, bfloat16.
-* @li input4: A ND tensor specifying the learning rate. Values must be greater than 0. Support float16, float32,
-bfloat16.
-* @li mul0_x: A ND tensor specifying beta1. Values must be greater than 0. Support float16, float32, bfloat16.
-* @li mul1_x: A ND tensor specifying 1 - beta1. Values must range from 0 to 1. Support float16, float32, bfloat16.
-* @li mul2_x: A ND tensor specifying beta2. Values must be greater than 0. Support float16, float32, bfloat16.
-* @li mul3_x: A ND tensor specifying 1 - beta2. Values must range from 0 to 1. Support float16, float32, bfloat16.
-* @li mul4_x: A ND tensor specifying weight. Values must be greater than or equal to 0. Support float16, float32,
-bfloat16.
-* @li add2_y: A ND tensor ued for improving numerical stability. Values must be greater than 0. Support float16,
-float32, bfloat16. \n
+* @li input4: A scalar tensor (single element) specifying the learning rate. Values must be greater than 0. Support
+float16, float32, bfloat16.
+* @li mul0_x: A scalar tensor (single element) specifying beta1. Values must be greater than 0. Support float16,
+float32, bfloat16.
+* @li mul1_x: A scalar tensor (single element) specifying 1 - beta1. Values must range from 0 to 1. Support float16,
+float32, bfloat16.
+* @li mul2_x: A scalar tensor (single element) specifying beta2. Values must be greater than 0. Support float16,
+float32, bfloat16.
+* @li mul3_x: A scalar tensor (single element) specifying 1 - beta2. Values must range from 0 to 1. Support float16,
+float32, bfloat16.
+* @li mul4_x: A scalar tensor (single element) specifying weight. Values must be greater than or equal to 0. Support
+float16, float32, bfloat16.
+* @li add2_y: A scalar tensor (single element) used for improving numerical stability. Values must be greater than 0.
+Support float16, float32, bfloat16. \n
 
 *@par Outputs:
 *Three outputs, including:
@@ -56,6 +60,7 @@ float32, bfloat16. \n
 *@par attention Constraints:
 *@li The empty tensor is not allowed in the shape of all inputs. \n
 *@li The first four input shapes must satisfy the broadcast relationship.
+*@li The input4, mul0_x, mul1_x, mul2_x, mul3_x, mul4_x and add2_y must be scalar tensors (single-element tensors).
 *@li All output shapes must be the same with the input broadcasted shape. \n
 *@li All input and output data types must be consistent.
 */

@@ -94,7 +94,7 @@
     <tr>
     <td>lr</td>
     <td>输入</td>
-    <td>缩放因子，标量。</td>
+    <td>学习率，标量。</td>
     <td>BFLOAT16、FLOAT16、FLOAT</td>
     <td>ND</td>
     </tr>
@@ -115,7 +115,7 @@
     <tr>
     <td>lr_power</td>
     <td>输入</td>
-    <td>缩放因子的幂次，标量。</td>
+    <td>学习率的幂次，标量。</td>
     <td>BFLOAT16、FLOAT16、FLOAT</td>
     <td>ND</td>
     </tr>

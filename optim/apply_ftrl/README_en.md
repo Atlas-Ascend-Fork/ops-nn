@@ -96,7 +96,7 @@ English | [简体中文](./README.md)
     <tr>
     <td>lr</td>
     <td>Input</td>
-    <td>Scale factor, scalar.</td>
+    <td>Learning rate, scalar.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
@@ -117,7 +117,7 @@ English | [简体中文](./README.md)
     <tr>
     <td>lr_power</td>
     <td>Input</td>
-    <td>Power of the scale factor, scalar.</td>
+    <td>Power of the learning rate, scalar.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
