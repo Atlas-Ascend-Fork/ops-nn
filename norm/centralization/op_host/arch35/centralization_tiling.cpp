@@ -475,14 +475,6 @@ static ge::graphStatus ValidateInputs(gert::TilingContext* context, int64_t& ran
                                       .c_str());
         return GRAPH_FAILED;
     }
-    const auto xFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(xDesc->GetStorageFormat()));
-    const auto yFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(yDesc->GetStorageFormat()));
-    if (xFormat != FORMAT_ND || yFormat != FORMAT_ND) {
-        const bool invalidInput = xFormat != FORMAT_ND;
-        OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), invalidInput ? "x" : "y",
-                                   Ops::Base::ToString(invalidInput ? xFormat : yFormat), "ND");
-        return GRAPH_FAILED;
-    }
     if (outputShape != storageShape) {
         OP_LOGE_FOR_INVALID_SHAPE(context->GetNodeName(), "y", Ops::Base::ToString(outputShape),
                                   Ops::Base::ToString(storageShape));

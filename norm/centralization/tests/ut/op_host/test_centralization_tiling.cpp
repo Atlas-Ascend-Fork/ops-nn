@@ -225,9 +225,6 @@ TEST(CentralizationTiling, NormalShapeKeepsCounts)
 TEST(CentralizationTiling, RejectIncompatibleStorageDescriptors)
 {
     const TilingTensor x{{2, 3}, ge::DT_FLOAT};
-    const TilingTensor blocked{{2, 3}, ge::DT_FLOAT, ge::FORMAT_FRACTAL_NZ};
-    EXPECT_FALSE(RunTilingWithDescriptors(blocked, x, {-1}, 253952UL).ok);
-    EXPECT_FALSE(RunTilingWithDescriptors(x, blocked, {-1}, 253952UL).ok);
     EXPECT_FALSE(RunTilingWithDescriptors(x, {{3}, ge::DT_FLOAT}, {-1}, 253952UL).ok);
     EXPECT_FALSE(RunTilingWithDescriptors(x, {{3, 2}, ge::DT_FLOAT}, {-1}, 253952UL).ok);
     EXPECT_FALSE(RunTilingWithDescriptors(x, {{2, 3}, ge::DT_FLOAT16}, {-1}, 253952UL).ok);

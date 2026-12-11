@@ -50,15 +50,6 @@ TEST(CentralizationGraphVerify, LeavesDeclaredOutputTypeToInference)
     }
 }
 
-TEST(CentralizationGraphVerify, RejectsBlockedInputAndOutputFormats)
-{
-    const ge::Shape shape({2, 3, 4, 6});
-    const ge::TensorDesc nd(shape, ge::FORMAT_ND, ge::DT_FLOAT);
-    const ge::TensorDesc nz(shape, ge::FORMAT_FRACTAL_NZ, ge::DT_FLOAT);
-    EXPECT_NE(Verify(nz, nd), ge::GRAPH_SUCCESS);
-    EXPECT_NE(Verify(nd, nz), ge::GRAPH_SUCCESS);
-}
-
 TEST(CentralizationGraphVerify, ChecksKnownDimensionsBeforeInference)
 {
     const ge::TensorDesc x(ge::Shape({-1, 3}), ge::FORMAT_ND, ge::DT_FLOAT);

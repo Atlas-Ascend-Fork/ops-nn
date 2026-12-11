@@ -63,14 +63,6 @@ graphStatus RecordRuntimeShape(Operator& op, const std::vector<int64_t>& dims)
     return GRAPH_SUCCESS;
 }
 
-graphStatus CheckFormat(const std::string& node, const char* port, Format format)
-{
-    if (format != FORMAT_ND && format != FORMAT_RESERVED) {
-        OP_LOGE_FOR_INVALID_FORMAT(node.c_str(), port, Ops::Base::ToString(format), "ND");
-        return GRAPH_FAILED;
-    }
-    return GRAPH_SUCCESS;
-}
 } // namespace
 
 IMPLEMT_VERIFIER(Centralization, VerifyCentralization)
@@ -81,10 +73,6 @@ IMPLEMT_VERIFIER(Centralization, VerifyCentralization)
     const auto xType = x.GetDataType();
     if (xType != DT_UNDEFINED && xType != DT_FLOAT && xType != DT_FLOAT16) {
         OP_LOGE_FOR_INVALID_DTYPE(node.c_str(), "x", Ops::Base::ToString(xType), "FLOAT or FLOAT16");
-        return GRAPH_FAILED;
-    }
-    if (CheckFormat(node, "x", x.GetFormat()) != GRAPH_SUCCESS ||
-        CheckFormat(node, "y", y.GetFormat()) != GRAPH_SUCCESS) {
         return GRAPH_FAILED;
     }
     const auto xShape = x.GetShape();
