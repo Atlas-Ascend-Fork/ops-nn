@@ -340,79 +340,21 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
 - 确定性计算
   - aclnnQuantConvolutionWeightNz默认确定性实现。
 
-<table style="undefined;table-layout: fixed; width: 850px"><colgroup>
-    <col style="width:150px">
-    <col style="width:700px">
-    </colgroup>
-   <thead>
-    <tr>
-     <th>约束类型</th>
-     <!-- npu="A3,910b" id7 -->
-     <th><term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term></th>
-     <!-- end id7 -->
-   </tr>
-   </thead>
-   <tbody>
-   <tr>
-     <th scope="row">input、weight</th>
-     <td>
-        -
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">bias</th>
-     <td>
-          -
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">scale</th>
-     <td>
-          -
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">padding</th>
-     <td>
-          padding的数组长度需要等于3。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">groups</th>
-     <td>
-          groups数值必须为1。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">offsetx</th>
-     <td>
-          offsetx暂不支持，传入0值即可。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">roundMode</th>
-     <td>
-          roundMode暂不支持，传入空指针nullptr。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">output</th>
-     <td>
-          -
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">其他约束</th>
-     <td>
-        <ul>
-          <li>算子仅支持在推理场景下调用。</li>
-          <li>仅支持正向三维卷积。</li>
-          <li>input, weight原shape, bias, scale中每一组tensor的每一维大小都应小于1000000。</li>
-        </ul>
-     </td>
-   </tr>
-   </tbody>
-  </table>
+<!-- npu="A3,910b" id7 -->
+- Atlas A2系列产品、Atlas A3系列产品支持的约束类型如下：
+  - padding：
+    - padding的数组长度需要等于3。
+  - groups：
+    - groups数值必须为1。
+  - offsetx：
+    - offsetx暂不支持，传入0值即可。
+  - roundMode：
+    - roundMode暂不支持，传入空指针nullptr。
+  - 其他约束：
+    - 算子仅支持在推理场景下调用。
+    - 仅支持正向三维卷积。
+    - input, weight原shape, bias, scale中每一组tensor的每一维大小都应小于1000000。
+<!-- end id7 -->
 
 ## 调用示例
 

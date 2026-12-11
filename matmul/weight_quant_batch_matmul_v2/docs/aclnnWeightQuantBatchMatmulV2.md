@@ -391,7 +391,9 @@ aclnnStatus aclnnWeightQuantBatchMatmulV2(
 </details>
 <!-- end id10 -->
 
+<!-- npu="310p" id15 -->
 <a id="Atlas推理系列产品"></a>
+<!-- end id15 -->
 
 <!-- npu="310p" id11 -->
 <details>

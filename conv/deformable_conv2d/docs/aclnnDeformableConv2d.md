@@ -380,35 +380,13 @@ aclnnStatus aclnnDeformableConv2d(
 
 - 确定性计算：
   - aclnnDeformableConv2d默认确定性实现。
-
-<table style="undefined;table-layout: fixed; width: 1146px"><colgroup>
-    <col style="width:345px">
-    <col style="width:491px">
-    <col style="width:310px">
-    </colgroup>
-   <thead>
-    <tr>
-     <th>参数名</th>
-     <!-- npu="A3,910b" id7 -->
-     <th><term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term></th>
-     <!-- end id7 -->
-     <!-- npu="950" id8 -->
-     <th><term>Ascend 950PR&950DT系列产品</term></th>
-     <!-- end id8 -->
-   </tr>
-   </thead>
-   <tbody>
-   <tr>
-     <th scope="row">input、weight、offset、out、deformOutOptional</th>
-     <td>
-           数据格式支持ND、NCHW。
-     </td>
-     <td>
-           数据格式仅支持NCHW。
-     </td>
-   </tr>
-   </tbody>
-  </table>
+- 数据格式约束，不同系列产品的数据格式支持情况如下所示：
+  <!-- npu="A3,910b" id7 -->
+  - x、weight、offset、out、deformOutOptional：Atlas A2系列产品、Atlas A3系列产品支持的数据格式为ND、NCHW。
+  <!-- end id7 -->
+  <!-- npu="950" id8 -->
+  - x、weight、offset、out、deformOutOptional：Ascend 950PR&950DT系列产品支持的数据格式为NCHW。
+  <!-- end id8 -->
 
 ## 调用示例
 

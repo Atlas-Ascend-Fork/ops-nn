@@ -340,10 +340,14 @@ aclnnStatus aclnnCrossEntropyLossGrad(
       <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td><ul><li>传入的gradLoss、logProb、target、weightOptional的shape不在支持范围内。</li><li>gradLoss与logProb的数据类型不一致。</li><li>weightOptional的数据类型不是FLOAT。</li><li>reductionOptional的取值不在none、mean、sum范围内。</li><li>labelSmoothing的取值超出[0.0, 1.0]范围。</li><li>target为INT32类型时，ignoreIndex大于2147483647（仅Ascend 950PR&950DT系列产品）。</li></ul></td>
+      <td><ul><li>传入的gradLoss、logProb、target、weightOptional的shape不在支持范围内。</li><li>gradLoss与logProb的数据类型不一致。</li><li>weightOptional的数据类型不是FLOAT。</li><li>reductionOptional的取值不在none、mean、sum范围内。</li><li>labelSmoothing的取值超出[0.0, 1.0]范围。</li><li>target为INT32类型时，ignoreIndex大于2147483647。</li></ul></td>
       </tr>
     </tbody>
     </table>
+
+<!-- npu="950" id9 -->
+- 仅Ascend 950PR&950DT系列产品：target为INT32类型时，ignoreIndex大于2147483647会返回该错误码。
+<!-- end id9 -->
 
 ## aclnnCrossEntropyLossGrad
 
@@ -400,7 +404,9 @@ aclnnStatus aclnnCrossEntropyLossGrad(
   - 预留参数当前不生效：传入gradZlossOptional、lseForZlossOptional，或将lseSquareScaleForZloss设置为非0.0，均不会改变计算结果。
   - 空Tensor：当logProb的元素数为0（N为0或C为0）时，算子走空Tensor早退路径直接返回，out为与logProb同形的空Tensor，不做计算；此时gradLoss/target须满足各自shape约束（N为0时二者相应为空Tensor），不参与计算。
   - 非连续Tensor：全部输入支持非连续Tensor，算子内部自动转换为连续内存后计算；输出要求为连续Tensor。
+  <!-- npu="950" id10 -->
   - 动态shape：<term>Ascend 950PR&950DT系列产品</term>支持未知维（-1）与未知rank（-2）的输入描述，具体化后仍须满足参数说明中各参数的shape约束。
+  <!-- end id10 -->
   - 取值域：输入要求为有限值。当gradLoss、logProb、weightOptional中包含inf、nan或浮点类型边界值（如类型最大值、最小正规数）时，输出不保证与参考实现一致。
 
   - 确定性计算：

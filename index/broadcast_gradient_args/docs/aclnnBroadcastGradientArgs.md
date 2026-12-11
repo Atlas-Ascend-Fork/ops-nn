@@ -235,6 +235,10 @@ aclnnStatus aclnnBroadcastGradientArgs(
   </tbody>
   </table>
 
+<!-- npu="950" id7 -->
+- 仅Ascend 950PR&950DT系列产品支持该算子；当前设备不属于该产品系列时，算子不支持该架构。
+<!-- end id7 -->
+
 ## aclnnBroadcastGradientArgs
 
 - **参数说明：**

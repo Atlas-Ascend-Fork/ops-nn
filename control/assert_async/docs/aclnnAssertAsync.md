@@ -241,6 +241,7 @@ aclnnStatus aclnnAssertAsync(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
+<!-- npu="950" id7 -->
 <term>Ascend 950PR&950DT系列产品</term>：
 
 ```Cpp
@@ -345,3 +346,4 @@ int main()
     return 0;
 }
 ```
+<!-- end id7 -->

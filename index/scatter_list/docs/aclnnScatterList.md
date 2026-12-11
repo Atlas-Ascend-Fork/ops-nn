@@ -260,12 +260,14 @@ aclnnStatus aclnnScatterList(
 - 确定性计算：
   - aclnnScatterList默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
 
+<!-- npu="950" id7 -->
 - <term>Ascend 950PR&950DT系列产品</term>：各输入的shape需满足以下关系，不满足时第一段接口返回561002。记varRef列表中的张量个数为B。
   - varRef：列表中每个张量的shape需相同，每个张量的维度数需大于等于1。
   - updates：维度数等于varRef中单个张量的维度数加1；第一维大小等于B；axis轴的大小不大于varRef对应轴；其余维度与varRef一致。
   - indice：shape支持1维或2维。1维时shape为(B,)，只给出写入起始位置；2维时shape为(B, 2)，给出写入起始位置与长度。
   - maskOptional：shape支持1维，第一维大小等于B。
   - axis：归一化（负数按updates的维度数折算）后的取值必须落在开区间(0, updates的维度数)内，即不能指向第0维，也不能越界。默认值-2要求updates的维度数大于等于3。
+<!-- end id7 -->
 
 - indice语义（取值范围见参数说明，取值由调用方保证，算子不做校验）：indice给出的是**写入起始位置**，不是散射目标下标。写入是从该位置开始的一段连续区间。
   - 1维：`indice[i]`为第i个张量的写入起始位置，写入长度为updates在axis轴上的大小。

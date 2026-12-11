@@ -124,8 +124,8 @@ cann_ops_nn.situ_glu_group_grad(
 | --- | --- | --- | --- | --- | --- |
 | `grad_y` | Tensor | 必选 | 前向输出`y`的梯度。 | float16、float32、bfloat16 | 与`x`一致，但`dim`维度大小为`x.shape[dim] // 2` |
 | `x` | Tensor | 必选 | 前向输入，`dim`维度会被均分为gate与up两部分。`grad_y`与`x`数据类型需一致。 | float16、float32、bfloat16 | 1-8维，`dim`维度为偶数 |
-| `weight` | Tensor | 可选 | 前向的每行路由权重，元素个数须等于`x`在`dim`轴之前各维度的乘积。仅Ascend 950PR&950DT系列产品支持，默认`None`。 | float32 | 1-8维 |
-| `group_index` | Tensor | 可选 | 各组token数，一维非空、元素非负，含义由`group_list_type`决定。仅前`min(总行数, 行数)`行被计算并写回。仅Ascend 950PR&950DT系列产品支持，默认`None`。 | int64 | 1维 |
+| `weight` | Tensor | 可选 | 前向的每行路由权重，元素个数须等于`x`在`dim`轴之前各维度的乘积。默认`None`。 | float32 | 1-8维 |
+| `group_index` | Tensor | 可选 | 各组token数，一维非空、元素非负，含义由`group_list_type`决定。仅前`min(总行数, 行数)`行被计算并写回。默认`None`。 | int64 | 1维 |
 | `dim` | int | 可选 | 切分维度，取值范围`[-x.dim(), x.dim()-1]`，默认`-1`。需与前向`situ_glu`一致。 | - | - |
 | `beta` | float | 可选 | SiTU门控部分的缩放系数，需与前向`situ_glu`保持一致，默认`1.0`。 | - | - |
 | `linear_beta` | float | 可选 | up路径线性tanh的缩放系数，需与前向`situ_glu`保持一致。默认`0.0`。 | - | - |
@@ -146,7 +146,9 @@ cann_ops_nn.situ_glu_group_grad(
 - 该接口支持单算子模式和TorchAir图模式调用。
 - `dim`非last维时，若尾部维度组合不满足半行32B对齐，会回退到Long-H路径，功能正确但性能略降。
 - `beta`、`linear_beta`、`activate_left`、`dim`需与前向`situ_glu`调用时的取值一致，否则梯度结果不正确。
+<!-- npu="950" id8 -->
 - 仅Ascend 950PR&950DT系列产品支持（`weight`、`group_index`为可选输入，返回值`grad_weight`为必选输出）。
+<!-- end id8 -->
 - 传入`group_index`时，`grad_x`与`grad_weight`中行号 ≥ `realBs`的行不会被写入；如需严格零值请自行将对应行清零。
 - `group_list_type`必须从[0, 1]中取值，传入其他值会返回参数校验失败。
 - `group_index`的数值需要满足以下条件，否则无法保证输出是否符合预期：

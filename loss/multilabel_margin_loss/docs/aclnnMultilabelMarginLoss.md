@@ -111,7 +111,7 @@ aclnnStatus aclnnMultilabelMarginLoss(
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">输入张量，公式中的输入x。</td>
       <td class="tg-0pky">shape为(N,C)或者(C)，其中N表示batch size，C表示类别数。</td>
-      <td class="tg-0pky"><term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：FLOAT、FLOAT16、BFLOAT16<br><term>Atlas训练系列产品</term>：FLOAT、FLOAT16</td>
+      <td class="tg-0pky">见下方说明</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1、2</td>
       <td class="tg-0pky">√</td>
@@ -178,6 +178,13 @@ aclnnStatus aclnnMultilabelMarginLoss(
     </tr>
   </tbody></table>
 
+<!-- npu="950,A3,910b" id7 -->
+- self的数据类型：Ascend 950PR&950DT系列产品、Atlas A3系列产品、Atlas A2系列产品支持FLOAT、FLOAT16、BFLOAT16。
+<!-- end id7 -->
+<!-- npu="910" id8 -->
+- self的数据类型：Atlas训练系列产品支持FLOAT、FLOAT16。
+<!-- end id8 -->
+
 - **返回值：**
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
@@ -204,7 +211,7 @@ aclnnStatus aclnnMultilabelMarginLoss(
     <tr>
       <td class="tg-0pky" rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
       <td class="tg-0pky" rowspan="6">161002</td>
-      <td class="tg-0pky">self的数据类型不在支持的范围之内（Ascend 950PR&950DT、Atlas A3、Atlas A2系列产品支持FLOAT/FLOAT16/BFLOAT16，Atlas训练系列产品支持FLOAT/FLOAT16）。</td>
+      <td class="tg-0pky">self的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td class="tg-0pky">out或isTarget的数据类型与self不一致（aclnn路径校验out==self、isTarget==self，三者须为同一浮点类型）。</td>
@@ -223,6 +230,13 @@ aclnnStatus aclnnMultilabelMarginLoss(
     </tr>
   </tbody>
   </table>
+
+<!-- npu="950,A3,910b" id9 -->
+- self的数据类型不在支持的范围之内时触发；Ascend 950PR&950DT、Atlas A3、Atlas A2系列产品支持FLOAT/FLOAT16/BFLOAT16。
+<!-- end id9 -->
+<!-- npu="910" id10 -->
+- self的数据类型不在支持的范围之内时触发；Atlas训练系列产品支持FLOAT/FLOAT16。
+<!-- end id10 -->
 
 ## aclnnMultilabelMarginLoss
 

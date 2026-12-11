@@ -273,76 +273,35 @@ aclnnStatus aclnnConvDepthwise2d(
 - 确定性计算
   - aclnnConvDepthwise2d默认确定性实现。
 
-<table style="undefined;table-layout: fixed; width: 1500px"><colgroup>
-  <col style="width:150px">
-  <col style="width:500px">
-  <col style="width:500px">
-  </colgroup>
-  <thead>
-  <tr>
-    <th>约束类型</th>
-    <!-- npu="A3,910b" id7 -->
-    <th><term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term></th>
-    <!-- end id7 -->
-    <!-- npu="950" id8 -->
-    <th><term>Ascend 950PR&950DT系列产品</term></th>
-    <!-- end id8 -->
-  </tr>
-  </thead>
-  <tbody>
-  <tr>
-    <th scope="row">self、weight</th>
-    <td>
-      <ul>
-        <li>self、weight数据类型不支持HIFLOAT8。</li>
-        <li>self通道数应小于等于65535。</li>
-      </ul>
-    </td>
-    <td> - </td>
-  </tr>
-  <tr>
-    <th scope="row">bias</th>
-    <td>
-      bias数据类型不支持HIFLOAT8、FLOAT8_E4M3FN。数据类型与input、weight一致。
-    </td>
-    <td>
-      当self数据类型为HIFLOAT8时，bias数据类型最终会转成FLOAT参与计算。
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">cubeMathType</th>
-    <td>
-      <ul>
-        <li>为1（ALLOW_FP32_DOWN_PRECISION）时，当输入是FLOAT允许转换为HFLOAT32计算。</li>
-        <li>为2（USE_FP16）时，当输入是BFLOAT16不支持该选项。</li>
-        <li>为3（USE_HF32）时，当输入是FLOAT转换为HFLOAT32计算。</li>
-      </ul>
-    </td>
-    <td>
-      <ul>
-        <li>为1（ALLOW_FP32_DOWN_PRECISION）时，当输入是FLOAT允许转换为HFLOAT32计算。</li>
-        <li>为2（USE_FP16）时，当输入是BFLOAT16不支持该选项。</li>
-        <li>为3（USE_HF32）时，当输入是FLOAT转换为HFLOAT32计算。</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">kernelSize约束</th>
-    <td colspan="2">
-      kernelSize数值为weight的H、W两维的大小。
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">其他约束</th>
-    <td>
-      self、weight、bias中每一组tensor的每一维大小都应不大于1000000。
-    </td>
-    <td>
-      self、weight、bias中每一组tensor的每一维大小都应不大于1000000，其中W轴维度（self的w、weight的kernel_w、output的w）最大支持到10000000。
-    </td>
-  </tr>
-  </tbody>
-</table>
+<!-- npu="A3,910b" id7 -->
+- Atlas A2系列产品、Atlas A3系列产品支持的约束类型如下：
+  - self、weight：
+    - self、weight数据类型不支持HIFLOAT8。
+    - self通道数应小于等于65535。
+  - bias：
+    - bias数据类型不支持HIFLOAT8、FLOAT8_E4M3FN。数据类型与input、weight一致。
+  - cubeMathType：
+    - 为1（ALLOW_FP32_DOWN_PRECISION）时，当输入是FLOAT允许转换为HFLOAT32计算。
+    - 为2（USE_FP16）时，当输入是BFLOAT16不支持该选项。
+    - 为3（USE_HF32）时，当输入是FLOAT转换为HFLOAT32计算。
+  - kernelSize约束：
+    - kernelSize数值为weight的H、W两维的大小。
+  - 其他约束：
+    - self、weight、bias中每一组tensor的每一维大小都应不大于1000000。
+<!-- end id7 -->
+<!-- npu="950" id8 -->
+- Ascend 950PR&950DT系列产品支持的约束类型如下：
+  - bias：
+    - 当self数据类型为HIFLOAT8时，bias数据类型最终会转成FLOAT参与计算。
+  - cubeMathType：
+    - 为1（ALLOW_FP32_DOWN_PRECISION）时，当输入是FLOAT允许转换为HFLOAT32计算。
+    - 为2（USE_FP16）时，当输入是BFLOAT16不支持该选项。
+    - 为3（USE_HF32）时，当输入是FLOAT转换为HFLOAT32计算。
+  - kernelSize约束：
+    - kernelSize数值为weight的H、W两维的大小。
+  - 其他约束：
+    - self、weight、bias中每一组tensor的每一维大小都应不大于1000000，其中W轴维度（self的w、weight的kernel_w、output的w）最大支持到10000000。
+<!-- end id8 -->
 
 ## 调用示例
 

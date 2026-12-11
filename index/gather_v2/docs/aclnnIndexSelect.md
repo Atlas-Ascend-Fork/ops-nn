@@ -151,8 +151,10 @@ aclnnStatus aclnnIndexSelect(
 
     <!-- npu="910,310p" id7 -->
     - <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：数据类型不支持BFLOAT16。
-    - <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>、<term>Atlas A2系列产品</term>：数据类型不支持HIFLOAT8。
     <!-- end id7 -->
+    <!-- npu="910,310p,910b" id8 -->
+    - <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>、<term>Atlas A2系列产品</term>：数据类型不支持HIFLOAT8。
+    <!-- end id8 -->
 
 - **返回值**
 

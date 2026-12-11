@@ -40,7 +40,7 @@
 
 ## 功能说明
 
-- 接口功能：SiTU门控线性单元（SiTU Gated Linear Unit）激活函数的反向梯度计算。根据上游梯度gradY和前向输入x，计算输入x的梯度gradX与weight的梯度gradWeight；传入可选输入weight时按行对gradX加权并计算gradWeight，未传入weight时gradWeight为空Tensor（shape [0]）；传入可选输入groupIndex时仅计算前realBs = min(总行数, 行数)行，总行数由groupListType决定（cumsum模式取groupIndex[-1]，count模式取sum(groupIndex)）。仅Ascend 950PR&950DT系列产品支持。
+- 接口功能：SiTU门控线性单元（SiTU Gated Linear Unit）激活函数的反向梯度计算。根据上游梯度gradY和前向输入x，计算输入x的梯度gradX与weight的梯度gradWeight；传入可选输入weight时按行对gradX加权并计算gradWeight，未传入weight时gradWeight为空Tensor（shape [0]）；传入可选输入groupIndex时仅计算前realBs = min(总行数, 行数)行，总行数由groupListType决定（cumsum模式取groupIndex[-1]，count模式取sum(groupIndex)）。
 
 - 计算公式：
 
@@ -177,7 +177,7 @@ aclnnStatus aclnnSituGluGroupGrad(
       <td>weightOptional（aclTensor*）</td>
       <td>输入</td>
       <td>公式中的可选输入weight，前向的每行路由权重。</td>
-      <td><ul><li>仅Ascend 950PR&950DT系列产品支持，可为nullptr。</li><li>元素个数必须等于x在dim轴之前各维度的乘积。</li></ul></td>
+      <td><ul><li>可为nullptr。</li><li>元素个数必须等于x在dim轴之前各维度的乘积。</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -187,7 +187,7 @@ aclnnStatus aclnnSituGluGroupGrad(
       <td>groupIndexOptional（aclTensor*）</td>
       <td>输入</td>
       <td>公式中的可选输入groupIndex，各组token数，含义由groupListType决定。</td>
-      <td><ul><li>仅Ascend 950PR&950DT系列产品支持，可为nullptr。</li><li>必须为一维非空Tensor，元素非负。</li><li>仅前min(总行数, 行数)行被计算并写回，总行数由groupListType决定。</li></ul></td>
+      <td><ul><li>可为nullptr。</li><li>必须为一维非空Tensor，元素非负。</li><li>仅前min(总行数, 行数)行被计算并写回，总行数由groupListType决定。</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1</td>
@@ -257,7 +257,7 @@ aclnnStatus aclnnSituGluGroupGrad(
       <td>gradWeightOut（aclTensor*）</td>
       <td>输出</td>
       <td>公式中的输出grad_weight，表示weight的梯度。</td>
-      <td><ul><li>仅Ascend 950PR&950DT系列产品支持。</li><li>传入weight时shape与weight一致，元素个数等于x在dim轴之前各维度的乘积；未传入weight时须为空Tensor（shape [0]）。</li><li>传入groupIndex时，行号 ≥ realBs的行不写（保持buffer原值）。</li></ul></td>
+      <td><ul><li>传入weight时shape与weight一致，元素个数等于x在dim轴之前各维度的乘积；未传入weight时须为空Tensor（shape [0]）。</li><li>传入groupIndex时，行号 ≥ realBs的行不写（保持buffer原值）。</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -386,7 +386,9 @@ aclnnStatus aclnnSituGluGroupGrad(
 ## 约束说明
 
 - 确定性说明：aclnnSituGluGroupGrad默认确定性实现。
+<!-- npu="950" id8 -->
 - 仅Ascend 950PR&950DT系列产品支持（weightOptional、groupIndexOptional为可选输入，gradWeightOut为必选输出）。
+<!-- end id8 -->
 - 未传入weightOptional时，gradWeightOut必须为空Tensor（shape [0]），此时不产生weight梯度。
 - 传入groupIndexOptional时，gradXOut与gradWeightOut中行号 ≥ realBs的行不会被写入，调用方如需严格零值请自行清零buffer。
 - groupListType必须从[0, 1]中取值。

@@ -338,79 +338,29 @@ aclnnStatus aclnnQuantConvolution(
 - 确定性计算
   - aclnnQuantConvolution默认确定性实现。
 
-<table style="undefined;table-layout: fixed; width: 1000px"><colgroup>
-    <col style="width:150px">
-    <col style="width:700px">
-    </colgroup>
-   <thead>
-    <tr>
-     <th>约束类型</th>
-     <!-- npu="A3,910b" id7 -->
-     <th><term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term></th>
-     <!-- end id7 -->
-   </tr>
-   </thead>
-   <tbody>
-   <tr>
-     <th scope="row">input、weight</th>
-     <td>
-        input、weight数据类型不支持FLOAT8_E4M3FN、HIFLOAT8，数据格式不支持NCHW。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">bias</th>
-     <td>
-          bias数据类型不支持INT32，会转成FLOAT参与计算。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">scale</th>
-     <td>
-          scale数据类型不支持INT64、UINT64。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">padding</th>
-     <td>
-          padding的数组长度需要等于3。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">groups</th>
-     <td>
-          groups数值必须为1。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">offsetx</th>
-     <td>
-          offsetx暂不支持，传入0值即可。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">roundMode</th>
-     <td>
-          roundMode暂不支持，传入空指针nullptr。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">output</th>
-     <td>
-          output数据类型支持BFLOAT16、FLOAT16，数据格式仅支持NCDHW。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">其他约束</th>
-     <td>
-        <ul>
-          <li>算子仅支持在推理场景下调用。</li>
-          <li>仅支持正向三维卷积。</li>
-          <li>input、weight、bias、scale中每一组tensor的每一维大小都应小于1000000。</li>
-        </ul>
-     </td>
-   </tr>
-   </tbody>
-  </table>
+<!-- npu="A3,910b" id7 -->
+- Atlas A2系列产品、Atlas A3系列产品支持的约束类型如下：
+  - input、weight：
+    - input、weight数据类型不支持FLOAT8_E4M3FN、HIFLOAT8，数据格式不支持NCHW。
+  - bias：
+    - bias数据类型不支持INT32，会转成FLOAT参与计算。
+  - scale：
+    - scale数据类型不支持INT64、UINT64。
+  - padding：
+    - padding的数组长度需要等于3。
+  - groups：
+    - groups数值必须为1。
+  - offsetx：
+    - offsetx暂不支持，传入0值即可。
+  - roundMode：
+    - roundMode暂不支持，传入空指针nullptr。
+  - output：
+    - output数据类型支持BFLOAT16、FLOAT16，数据格式仅支持NCDHW。
+  - 其他约束：
+    - 算子仅支持在推理场景下调用。
+    - 仅支持正向三维卷积。
+    - input、weight、bias、scale中每一组tensor的每一维大小都应小于1000000。
+<!-- end id7 -->
 
 ## 调用示例
 

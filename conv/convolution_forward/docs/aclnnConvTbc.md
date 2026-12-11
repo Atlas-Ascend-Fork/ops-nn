@@ -265,80 +265,37 @@ aclnnStatus aclnnConvTbc(
 - 确定性计算
   - aclnnConvTbc默认确定性实现。
 
-<table style="undefined;table-layout: fixed; width: 1150px"><colgroup>
-    <col style="width:150px">
-    <col style="width:500px">
-    <col style="width:500px">
-    </colgroup>
-   <thead>
-    <tr>
-     <th>约束类型</th>
-     <!-- npu="A3,910b" id7 -->
-     <th><term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term></th>
-     <!-- end id7 -->
-     <!-- npu="950" id8 -->
-     <th><term>Ascend 950PR&950DT系列产品</term></th>
-     <!-- end id8 -->
-   </tr>
-   </thead>
-   <tbody>
-   <tr>
-     <th scope="row">self、weight</th>
-     <td>
-        <ul>
-          <li>self、weight数据类型不支持HIFLOAT8。</li>
-          <li>self支持N、C、L维度大于等于0。</li>
-          <li>weight支持N、C维度大于等于0，L维度（卷积核大小）大于0。</li>
-        </ul>
-     </td>
-     <td>
-        <ul>
-           <li>self支持N、C维度大于等于0，支持L维度大于等于0（等于0的场景仅在output推导的L维度也等于0时支持）。</li>
-           <li>weight支持N、C维度大于等于0（N等于0的场景仅在bias的N维度和output的C维度也等于0时支持；C维度大小的支持情况与self的C维度一致），L维度的大小应该在 [1,255] 的范围内。</li>
-        </ul>
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">bias</th>
-     <td>
-          数据格式无强校验，可传入ND、NCL等格式，但shape和维度大小仍需满足约束。
-     </td>
-     <td>
-          当self数据类型为HIFLOAT8时，bias数据类型最终会转成FLOAT参与计算。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">output</th>
-     <td>
-        output支持N、C、L维度大于等于0（等于0的场景仅在self的N或C或L维度等于0时支持）。
-     </td>
-     <td>
-        <ul>
-          <li>支持N维度大于等于0，支持C维度大于等于0（等于0的场景仅在weight的N维度等于0时支持）。</li>
-          <li>支持L维度大于等于0（等于0的场景仅在self的L维度等于0时支持）。</li>
-        </ul>
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">cubeMathType</th>
-     <td>
-        <ul>
-          <li>为0（KEEP_DTYPE）时，当输入是FLOAT暂不支持。</li>
-          <li>为1（ALLOW_FP32_DOWN_PRECISION）时，当输入是FLOAT允许转换为HFLOAT32计算。</li>
-          <li>为2（USE_FP16）时，当输入是BFLOAT16不支持该选项。</li>
-          <li>为3（USE_HF32）时，当输入是FLOAT转换为HFLOAT32计算。</li>
-        </ul>
-     </td>
-     <td>
-        <ul>
-          <li>为1（ALLOW_FP32_DOWN_PRECISION）时，当输入是FLOAT允许转换为HFLOAT32计算。</li>
-          <li>为2（USE_FP16）时，当输入是BFLOAT16不支持该选项。</li>
-          <li>为3（USE_HF32）时，当输入是FLOAT转换为HFLOAT32计算。</li>
-        </ul>
-     </td>
-   </tr>
-   </tbody>
-  </table>
+<!-- npu="A3,910b" id7 -->
+- Atlas A2系列产品、Atlas A3系列产品支持的约束类型如下：
+  - self、weight：
+    - self、weight数据类型不支持HIFLOAT8。
+    - self支持N、C、L维度大于等于0。
+    - weight支持N、C维度大于等于0，L维度（卷积核大小）大于0。
+  - bias：
+    - 数据格式无强校验，可传入ND、NCL等格式，但shape和维度大小仍需满足约束。
+  - output：
+    - output支持N、C、L维度大于等于0（等于0的场景仅在self的N或C或L维度等于0时支持）。
+  - cubeMathType：
+    - 为0（KEEP_DTYPE）时，当输入是FLOAT暂不支持。
+    - 为1（ALLOW_FP32_DOWN_PRECISION）时，当输入是FLOAT允许转换为HFLOAT32计算。
+    - 为2（USE_FP16）时，当输入是BFLOAT16不支持该选项。
+    - 为3（USE_HF32）时，当输入是FLOAT转换为HFLOAT32计算。
+<!-- end id7 -->
+<!-- npu="950" id8 -->
+- Ascend 950PR&950DT系列产品支持的约束类型如下：
+  - self、weight：
+    - self支持N、C维度大于等于0，支持L维度大于等于0（等于0的场景仅在output推导的L维度也等于0时支持）。
+    - weight支持N、C维度大于等于0（N等于0的场景仅在bias的N维度和output的C维度也等于0时支持；C维度大小的支持情况与self的C维度一致），L维度的大小应该在 [1,255] 的范围内。
+  - bias：
+    - 当self数据类型为HIFLOAT8时，bias数据类型最终会转成FLOAT参与计算。
+  - output：
+    - 支持N维度大于等于0，支持C维度大于等于0（等于0的场景仅在weight的N维度等于0时支持）。
+    - 支持L维度大于等于0（等于0的场景仅在self的L维度等于0时支持）。
+  - cubeMathType：
+    - 为1（ALLOW_FP32_DOWN_PRECISION）时，当输入是FLOAT允许转换为HFLOAT32计算。
+    - 为2（USE_FP16）时，当输入是BFLOAT16不支持该选项。
+    - 为3（USE_HF32）时，当输入是FLOAT转换为HFLOAT32计算。
+<!-- end id8 -->
 
 ## 调用示例
 
