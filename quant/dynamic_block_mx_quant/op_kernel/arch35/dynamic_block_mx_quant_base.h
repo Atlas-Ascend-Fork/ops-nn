@@ -456,8 +456,8 @@ __aicore__ inline void DynamicBlockMxQuantBase<T, U, roundMode, scaleAlg>::CopyI
                                    colBlockSize;
             DataCopyExtParams copyParams = {
                 static_cast<uint16_t>(rowBlockSize), static_cast<uint32_t>(colBlockSize * sizeof(T)),
-                static_cast<uint32_t>((colNum_ - colBlockSize) * sizeof(T)),
-                static_cast<uint32_t>((blockW_ - colBlockSize) * sizeof(T) / ubBlockSize_), 0};
+                static_cast<int64_t>((colNum_ - colBlockSize) * sizeof(T)),
+                static_cast<int64_t>((blockW_ - colBlockSize) * sizeof(T) / ubBlockSize_), 0};
             DataCopyPadExtParams<T> padParams{true, 0, static_cast<uint8_t>(rightPadding), 0};
             DataCopyPad(inLocal[ubOffset], xGm_[gmOffset], copyParams, padParams);
             int64_t blockTotalNum = rowBlockSize * blockW_;
@@ -1124,8 +1124,8 @@ __aicore__ inline void DynamicBlockMxQuantBase<T, U, roundMode, scaleAlg>::CopyO
     int64_t outScale1GmRowOffset = 0;
     int64_t outScale1UbRowOffset = 0;
     uint32_t outBlockLen = 0;
-    uint32_t srcStride = 0;
-    uint32_t dstStride = 0;
+    int64_t srcStride = 0;
+    int64_t dstStride = 0;
     int64_t yOffset = 0;
     for (int32_t rowIdx = 0; rowIdx < blockRow; rowIdx++) {
         int64_t tmpBlock = nowRowBlock + rowIdx;
@@ -1160,7 +1160,7 @@ __aicore__ inline void DynamicBlockMxQuantBase<T, U, roundMode, scaleAlg>::CopyO
             DataCopyPad(mxScale1Gm_[scale1GmOffset], scale1Local[scale1UbOffset], scale1CopyParams);
 
             DataCopyExtParams outCopyParams = {static_cast<uint16_t>(rowBlockSize), static_cast<uint32_t>(outBlockLen),
-                                               srcStride, static_cast<uint32_t>(dstStride), 0};
+                                               srcStride, static_cast<int64_t>(dstStride), 0};
 
             DataCopyPad(yGm_[yOffset], outLocal[outUbOffset], outCopyParams);
             if constexpr ((IsSameType<U, fp8_e4m3fn_t>::value) || (IsSameType<U, fp8_e5m2_t>::value)) {
