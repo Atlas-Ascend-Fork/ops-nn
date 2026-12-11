@@ -60,6 +60,8 @@ constexpr event_t EVT_CL0_DONE = static_cast<event_t>(0);
 constexpr event_t EVT_WBS_DONE = static_cast<event_t>(0);
 constexpr event_t EVT_FMAP_BUF0 = static_cast<event_t>(1);
 constexpr event_t EVT_FMAP_BUF1 = static_cast<event_t>(2);
+// Own id: EVT_MTE2_DONE (2) aliases the cin-split fmap buffer-1 token; id 0 is unused on MTE2_MTE1.
+constexpr event_t EVT_CIN_WT_L1_DONE = static_cast<event_t>(0);
 
 // cin-split thresholds (mirror ops-nn)
 constexpr uint32_t CIN_L1_SPLIT_QUARTER = 4;
@@ -94,6 +96,7 @@ struct SmallTraits {
     static constexpr uint32_t L0C_ELEMS = static_cast<uint32_t>(ASC_L0C_SIZE) / sizeof(L0cT);
     static constexpr uint32_t AL0_BUF_ELEMS = AL0_BUF_BYTES / sizeof(FmapT_);
     static constexpr uint32_t BL0_BUF_ELEMS = BL0_BUF_BYTES / sizeof(WeightT_);
+    static constexpr uint32_t BL0_FULL_ELEMS = static_cast<uint32_t>(ASC_L0B_SIZE) / sizeof(WeightT_);
 };
 
 // L1 byte offsets for the per-core buffers (full dual-output chain).

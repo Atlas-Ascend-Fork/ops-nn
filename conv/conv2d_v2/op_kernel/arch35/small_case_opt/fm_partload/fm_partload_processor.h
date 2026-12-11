@@ -24,7 +24,7 @@
 
 namespace small_conv {
 
-template <typename BlockCtx, typename TilingData, typename Scheme, bool OneBatch = false>
+template <typename BlockCtx, typename TilingData, typename Scheme, bool OneBatch = false, bool IsL0BFullLoad = false>
 struct FmPartloadProcessor {
     using FmapT = typename BlockCtx::FmapT;
     using WeightT = typename BlockCtx::WeightT;
@@ -35,7 +35,7 @@ struct FmPartloadProcessor {
     using State = CinState<BlockCtx, TilingData>;
 
     Scheme scheme_;
-    CinSplitProcessor<BlockCtx, TilingData, Scheme, OneBatch> base_;
+    CinSplitProcessor<BlockCtx, TilingData, Scheme, OneBatch, IsL0BFullLoad> base_;
     SetupGmTool<BlockCtx, TilingData> setupGm_;
     SetupFmapGmBatchTool<BlockCtx, TilingData> setupFmapGmBatch_;
     LoadWeightL1Tool<BlockCtx, TilingData> loadWeight_;
@@ -152,38 +152,32 @@ private:
             // Per-group N stride for the shared LoadWeightL1Block addressing.
             state.n1Total = static_cast<uint32_t>(AlignB(blockCtx.groupCoutStep, GN0)) / GN0;
 
-            if (tiling.hasBias) {
-                WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
-            }
-            WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
-            loadBiasScale_(blockCtx, tiling, biasGm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, state.l1);
             LocalTensor<WeightT> bl1Full(TPosition::B1, state.l1.bl1OffBytes, state.l1.bl1ElemCount);
             WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_L1_DONE);
             loadWeight_(blockCtx, tiling, state.filterGm, bl1Full);
 
             SetFlag<HardEvent::MTE2_MTE1>(EVT_MTE2_DONE);
             WaitFlag<HardEvent::MTE2_MTE1>(EVT_MTE2_DONE);
-            // Gate every later Fixpipe on the bias/scale/relu L1 copy. Legacy
-            // behaviour armed this whenever the (single) bias load ran, regardless
-            // of hasBias — vector quant/relu must be covered too.
-            SetFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
-            WaitFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
+            if constexpr (IsL0BFullLoad) {
+                base_.LoadL0BFull(blockCtx, bl1Full);
+            }
 
             uint32_t kL0 = static_cast<uint32_t>(tiling.kL0);
             uint32_t kL0Iters = static_cast<uint32_t>(CeilDiv(blockCtx.kTotalFmap, kL0));
+            bool biasScaleLoaded = false;
             if constexpr (OneBatch) {
                 // BatchOne key: fmapGm is already based at batchStart (SetupGmTool) and
                 // curBatchIdx was set by the scheduler; skip the loop and the re-base.
-                base_.ProcessOneBatch(blockCtx, tiling, state, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, kL0,
-                                      kL0Iters, y, y1, x, groupPlan.groupCoutOff, groupPlan.groupChanOff, 0, false,
-                                      needLoadBias);
+                base_.ProcessOneBatch(blockCtx, tiling, state, biasGm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm,
+                                      kL0, kL0Iters, y, y1, x, groupPlan.groupCoutOff, groupPlan.groupChanOff, 0, false,
+                                      needLoadBias, biasScaleLoaded);
             } else {
                 for (uint32_t batchIdx = 0; batchIdx < blockCtx.singleCoreBatch; batchIdx++) {
                     blockCtx.curBatchIdx = blockCtx.batchStart + batchIdx;
                     setupFmapGmBatch_(tiling, x, blockCtx.curBatchIdx, groupPlan.groupChanOff, state.fmapGm);
-                    base_.ProcessOneBatch(blockCtx, tiling, state, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm,
-                                          kL0, kL0Iters, y, y1, x, groupPlan.groupCoutOff, groupPlan.groupChanOff,
-                                          batchIdx, false, needLoadBias);
+                    base_.ProcessOneBatch(blockCtx, tiling, state, biasGm, scale0Gm, scale1Gm, reluWeight0Gm,
+                                          reluWeight1Gm, kL0, kL0Iters, y, y1, x, groupPlan.groupCoutOff,
+                                          groupPlan.groupChanOff, batchIdx, false, needLoadBias, biasScaleLoaded);
                 }
             }
             if (tiling.hasBias && tiling.nL0 < tiling.nBL1) {

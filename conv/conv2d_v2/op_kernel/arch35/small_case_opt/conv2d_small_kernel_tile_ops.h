@@ -506,6 +506,31 @@ struct LoadBL0BlockTool {
     }
 };
 
+template <typename BlockCtx>
+struct LoadBL0FullTool {
+    __aicore__ inline void operator()(const BlockCtx& blockCtx, LocalTensor<typename BlockCtx::WeightT>& bl0Full,
+                                      LocalTensor<typename BlockCtx::WeightT>& bl1) const
+    {
+        using WeightT = typename BlockCtx::WeightT;
+        Load2DBitModeParam param;
+        param.SetMStartPosition(0);
+        param.SetKStartPosition(0);
+        param.SetMStep(static_cast<uint16_t>(blockCtx.n1PerCore));
+        param.SetKStep(static_cast<uint16_t>(blockCtx.k1Total));
+        param.SetSrcStride(static_cast<int32_t>(blockCtx.n1PerCore));
+        param.SetDstStride(static_cast<uint16_t>(blockCtx.n1PerCore));
+        param.SetIfTranspose(false);
+        LoadData<TPosition::B2, TPosition::B1, WeightT>(bl0Full, bl1, param);
+    }
+};
+
+// kOff is a multiple of GK0, so the chunk starts exactly on a fractal row of the L0B-resident slice.
+template <typename BlockCtx>
+__aicore__ inline uint32_t L0BFullChunkOffset(const BlockCtx& blockCtx, uint32_t kOff)
+{
+    return (kOff / BlockCtx::GK0) * blockCtx.n1PerCore * GN0 * BlockCtx::GK0;
+}
+
 // ------------------------------------------------------------------ Mmad
 // fixShiftVal applies to every small-kernel variant under __DAV_35_FAMILY__
 // (the legacy fm-partload used a separate arch id that is equivalent to this

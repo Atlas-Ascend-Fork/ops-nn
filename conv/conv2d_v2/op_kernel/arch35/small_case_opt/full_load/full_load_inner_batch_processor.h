@@ -28,10 +28,10 @@
 
 namespace small_conv {
 
-template <typename BlockCtx, typename TilingData, typename Scheme, int8_t InnerBatchMode>
-struct InnerBatchProcessor : FullLoadProcessor<BlockCtx, TilingData, Scheme, InnerBatchMode,
+template <typename BlockCtx, typename TilingData, typename Scheme, int8_t InnerBatchMode, bool IsL0BFullLoad = false>
+struct InnerBatchProcessor : FullLoadProcessor<BlockCtx, TilingData, Scheme, InnerBatchMode, IsL0BFullLoad,
                                                CopyOutInnerBatchTool<BlockCtx, TilingData, InnerBatchMode>> {
-    using Base = FullLoadProcessor<BlockCtx, TilingData, Scheme, InnerBatchMode,
+    using Base = FullLoadProcessor<BlockCtx, TilingData, Scheme, InnerBatchMode, IsL0BFullLoad,
                                    CopyOutInnerBatchTool<BlockCtx, TilingData, InnerBatchMode>>;
     using FmapT = typename BlockCtx::FmapT;
     using WeightT = typename BlockCtx::WeightT;
@@ -111,6 +111,7 @@ private:
             this->loadWeight_(blockCtx, tiling, filterGm, bl1);
             SetFlag<HardEvent::MTE2_MTE1>(EVT_MTE2_DONE);
             WaitFlag<HardEvent::MTE2_MTE1>(EVT_MTE2_DONE);
+            this->LoadL0BFull(blockCtx, bl1);
 
             // Arm the M<->FIX handshake so the first tile's Mmad may write L0C.
             SetFlag<HardEvent::FIX_M>(EVT_CL0_DONE);

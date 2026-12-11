@@ -23,7 +23,7 @@ namespace small_conv {
 
 template <typename FmapT, typename WeightT, typename BiasT, typename OutputT, typename Output1T, bool IsNHWCin,
           bool IsNHWCout, ConvFormat WeightFmt, bool IsHwMode, bool OneBatch, typename TilingData,
-          int8_t InnerBatchMode = 0>
+          int8_t InnerBatchMode = 0, bool IsL0BFullLoad = false>
 struct FmPartloadPipeline {
     using Traits = SmallTraits<FmapT, WeightT, BiasT, OutputT, Output1T>;
     using BlockCtxT = BlockCtx<Traits, IsNHWCin, IsNHWCout, WeightFmt>;
@@ -38,10 +38,11 @@ struct FmPartloadPipeline {
         if (!blockCtx.active || blockCtx.actualCo == 0)
             return;
         if constexpr (InnerBatchMode == 0) {
-            FmPartloadProcessor<BlockCtxT, TilingData, Scheme, OneBatch> processor;
+            FmPartloadProcessor<BlockCtxT, TilingData, Scheme, OneBatch, IsL0BFullLoad> processor;
             processor(blockCtx, tiling, x, filter, bias, y, ep);
         } else {
-            FmPartloadInnerBatchProcessor<BlockCtxT, TilingData, Scheme, OneBatch, InnerBatchMode> processor;
+            FmPartloadInnerBatchProcessor<BlockCtxT, TilingData, Scheme, OneBatch, InnerBatchMode, IsL0BFullLoad>
+                processor;
             processor(blockCtx, tiling, x, filter, bias, y, ep);
         }
     }

@@ -169,6 +169,8 @@ __global__ __aicore__ void conv2dv2(GM_ADDR x, GM_ADDR filter, GM_ADDR bias, GM_
 
     CONV2D_V2_ASWT_DISPATCH();
 
+    constexpr bool l0bFullLoad = (SmallWeight == CONV_WEIGHT_SMALLER_THAN_BL0);
+
     // Weight partload (dedicated key, NZ weight only; not arch-gated — every build that
     // can instantiate the key must also compile its dispatch branch).
     if constexpr (SmallKernel == CONV_SMALL_KERNEL_WEIGHT_PARTLOAD) {
@@ -208,7 +210,7 @@ __global__ __aicore__ void conv2dv2(GM_ADDR x, GM_ADDR filter, GM_ADDR bias, GM_
         constexpr bool isHw = (OutputOrder == static_cast<int8_t>(ConvOutputOrder::HW_MODE));
         constexpr bool oneBatch = (BatchOne == CONV_ONE_BATCH);
         small_conv::FmPartloadPipeline<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y, half, isNHWCin, isNHWCout,
-                                       ConvFormat::FRACTAL_Z, isHw, oneBatch, Conv2DTilingData, InnerBatch>
+                                       ConvFormat::FRACTAL_Z, isHw, oneBatch, Conv2DTilingData, InnerBatch, l0bFullLoad>
             op;
         op(tilingData, x, filter, bias, y, nullptr);
     } else if constexpr (SmallKernel == CONV_SMALL_KERNEL) {
@@ -237,18 +239,18 @@ __global__ __aicore__ void conv2dv2(GM_ADDR x, GM_ADDR filter, GM_ADDR bias, GM_
 
             if (isParallelism) {
                 small_conv::CinSplitPipeline<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y, half, isNHWCin, isNHWCout,
-                                             ConvFormat::FRACTAL_Z, isHw, oneBatch, Conv2DTilingData>
+                                             ConvFormat::FRACTAL_Z, isHw, oneBatch, Conv2DTilingData, l0bFullLoad>
                     op;
                 op(tilingData, x, filter, bias, y, nullptr);
             } else {
                 small_conv::FullLoadPipeline<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y, half, isNHWCin, isNHWCout,
-                                             ConvFormat::FRACTAL_Z, isHw, InnerBatch, Conv2DTilingData>
+                                             ConvFormat::FRACTAL_Z, isHw, InnerBatch, Conv2DTilingData, l0bFullLoad>
                     op;
                 op(tilingData, x, filter, bias, y, nullptr);
             }
         } else {
             small_conv::FullLoadPipeline<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y, half, isNHWCin, isNHWCout,
-                                         weightFormat, isHw, InnerBatch, Conv2DTilingData>
+                                         weightFormat, isHw, InnerBatch, Conv2DTilingData, l0bFullLoad>
                 op;
             op(tilingData, x, filter, bias, y, nullptr);
         }

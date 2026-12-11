@@ -28,7 +28,7 @@
 namespace small_conv {
 
 template <typename BlockCtx, typename TilingData, typename Scheme, int8_t InnerBatchMode = 0,
-          typename CopyOutT = CopyOutTool<BlockCtx, TilingData>>
+          bool IsL0BFullLoad = false, typename CopyOutT = CopyOutTool<BlockCtx, TilingData>>
 struct FullLoadProcessor {
     // InnerBatchMode is the tiling-key InnerBatch SEL value (defaults to
     // SINGLE): the folded mode's small per-instruction branches live here so
@@ -36,6 +36,7 @@ struct FullLoadProcessor {
     static constexpr bool isInnerBatchFlag = InnerBatchMode != 0;
     static constexpr bool isKernel1x1InnerBatch = InnerBatchMode ==
                                                   static_cast<int8_t>(ConvInnerBatch::KERNEL_1X1_MULTI_BATCH);
+    static constexpr bool isL0BFullLoad = IsL0BFullLoad;
 
     using FmapT = typename BlockCtx::FmapT;
     using WeightT = typename BlockCtx::WeightT;
@@ -56,6 +57,7 @@ struct FullLoadProcessor {
     SetupLoad3DBaseTool<BlockCtx, TilingData, InnerBatchMode> setupLoad3d_;
     LoadAL0Tool<BlockCtx> loadAl0_;
     LoadBL0Tool<BlockCtx> loadBl0_;
+    LoadBL0FullTool<BlockCtx> loadBl0Full_;
     InitMmadParamsTool<BlockCtx, TilingData> initMmadParams_;
     CopyOutT copyOut_;
 
@@ -142,21 +144,10 @@ protected:
                      groupPlan.groupChanOff, scheme_.OutBaseOff(blockCtx, tiling), fmapGm, filterGm, biasGm, outputGm,
                      output1Gm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm);
 
-            // Bias-L1 handoff wait: only when a bias reload actually happens.
-            // The event is armed once at entry and re-armed by the BT load /
-            // the iteration end; an unconditional wait would unbalance it for
-            // !hasBias and deadlock the M pipe.
-            if (tiling.hasBias) {
-                WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
-            }
-            WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
-            loadBiasScale_(blockCtx, tiling, biasGm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, l1Layout);
-            SetFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
-            WaitFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
-
             // Block-level Load3D context: the whole block window stays in L1
             // and the chunk loop selects its window via POSM.
             Load3DCtx ctx = setupLoad3d_(blockCtx, tiling, blockWindow, scheme_.BlockBasePosM(blockCtx, tiling));
+
             if (blockCtx.singleCoreBatch <= 1) {
                 scheme_.LoadFmapWindow(tiling, fmapGm, al1, blockWindow.curHi, blockWindow.hiStart, blockWindow.curWi,
                                        blockWindow.wiStart, 0, curGroupCin);
@@ -164,12 +155,16 @@ protected:
                 loadWeight_(blockCtx, tiling, filterGm, bl1);
                 SetFlag<HardEvent::MTE2_MTE1>(EVT_MTE2_DONE);
                 WaitFlag<HardEvent::MTE2_MTE1>(EVT_MTE2_DONE);
+                LoadL0BFull(blockCtx, bl1);
+                LoadBiasScaleL1Deferred(blockCtx, tiling, biasGm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm,
+                                        l1Layout);
                 ProcessChunks(blockCtx, tiling, l1Layout, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, kTotalCur,
                               y, y1, groupPlan.groupCoutOff, needLoadBias, al1, bl1, ctx, l0pp);
             } else if (!enableBatchDoubleBuffer) {
                 loadWeight_(blockCtx, tiling, filterGm, bl1);
                 SetFlag<HardEvent::MTE2_MTE1>(EVT_MTE2_DONE);
                 WaitFlag<HardEvent::MTE2_MTE1>(EVT_MTE2_DONE);
+                LoadL0BFull(blockCtx, bl1);
                 for (uint32_t batchIdx = 0; batchIdx < blockCtx.singleCoreBatch; batchIdx++) {
                     blockCtx.curBatchIdx = blockCtx.batchStart + batchIdx;
                     GlobalTensor<FmapT> fmapGmB;
@@ -178,6 +173,10 @@ protected:
                                            blockWindow.curWi, blockWindow.wiStart, 0, curGroupCin);
                     SetFlag<HardEvent::MTE2_MTE1>(EVT_BATCH_BUF0);
                     WaitFlag<HardEvent::MTE2_MTE1>(EVT_BATCH_BUF0);
+                    if (batchIdx == 0) {
+                        LoadBiasScaleL1Deferred(blockCtx, tiling, biasGm, scale0Gm, scale1Gm, reluWeight0Gm,
+                                                reluWeight1Gm, l1Layout);
+                    }
                     ProcessChunks(blockCtx, tiling, l1Layout, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm,
                                   kTotalCur, y, y1, groupPlan.groupCoutOff, needLoadBias, al1, bl1, ctx, l0pp);
                     if (batchIdx + 1 < blockCtx.singleCoreBatch) {
@@ -189,6 +188,7 @@ protected:
                 loadWeight_(blockCtx, tiling, filterGm, bl1);
                 SetFlag<HardEvent::MTE2_MTE1>(EVT_MTE2_DONE);
                 WaitFlag<HardEvent::MTE2_MTE1>(EVT_MTE2_DONE);
+                LoadL0BFull(blockCtx, bl1);
                 uint32_t al1ElemPerBuf = l1Layout.al1ElemCount / DOUBLE_BUFFER_NUM;
                 {
                     GlobalTensor<FmapT> fmapGm0;
@@ -198,6 +198,9 @@ protected:
                                            blockWindow.curWi, blockWindow.wiStart, 0, curGroupCin);
                 }
                 SetFlag<HardEvent::MTE2_MTE1>(EVT_BATCH_BUF0);
+                // Before the loop: the MTE2_FIX arm must not cover the next batch's fmap prefetch issued inside.
+                LoadBiasScaleL1Deferred(blockCtx, tiling, biasGm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm,
+                                        l1Layout);
                 for (uint32_t batchIdx = 0; batchIdx < blockCtx.singleCoreBatch; batchIdx++) {
                     blockCtx.curBatchIdx = blockCtx.batchStart + batchIdx;
                     uint32_t curBuf = batchIdx & 1;
@@ -235,6 +238,38 @@ protected:
         WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
     }
 
+    // Runs after the group's fmap/weight DMAs; FIX_MTE2 guards the single-buffered scale/relu L1 (read by Fixpipe).
+    __aicore__ inline void LoadBiasScaleL1Deferred(const BlockCtx& blockCtx, const TilingData& tiling,
+                                                   const GlobalTensor<BiasT>& biasGm,
+                                                   const GlobalTensor<uint64_t>& scale0Gm,
+                                                   const GlobalTensor<uint64_t>& scale1Gm,
+                                                   const GlobalTensor<float>& reluWeight0Gm,
+                                                   const GlobalTensor<float>& reluWeight1Gm,
+                                                   const L1Layout& l1Layout) const
+    {
+        if (tiling.hasBias) {
+            WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
+        }
+        WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
+        loadBiasScale_(blockCtx, tiling, biasGm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, l1Layout);
+        SetFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
+        WaitFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
+    }
+
+    // The copy overwrites both L0B ping-pong halves: drain and re-arm the two M_MTE1 tokens.
+    // SetFlag/WaitFlag kept: the K-loop-spanning token protocol is not expressible as section-scoped Lock/Unlock.
+    __aicore__ inline void LoadL0BFull(const BlockCtx& blockCtx, LocalTensor<WeightT>& bl1) const
+    {
+        if constexpr (isL0BFullLoad) {
+            WaitFlag<HardEvent::M_MTE1>(static_cast<event_t>(0));
+            WaitFlag<HardEvent::M_MTE1>(static_cast<event_t>(1));
+            LocalTensor<WeightT> bl0Full(TPosition::B2, 0, BlockCtx::BL0_FULL_ELEMS);
+            loadBl0Full_(blockCtx, bl0Full, bl1);
+            SetFlag<HardEvent::M_MTE1>(static_cast<event_t>(0));
+            SetFlag<HardEvent::M_MTE1>(static_cast<event_t>(1));
+        }
+    }
+
     // K-loop: accumulates one output chunk over all K0 blocks.
     __aicore__ inline void MmadAccumulateTile(const BlockCtx& blockCtx, const TilingData& tiling,
                                               LocalTensor<FmapT>& al1, LocalTensor<WeightT>& bl1,
@@ -269,7 +304,17 @@ protected:
             uint32_t buf = l0pp & 1;
             event_t ev = static_cast<event_t>(buf);
             LocalTensor<FmapT> al0(TPosition::A2, buf * AL0_BUF_BYTES, BlockCtx::AL0_BUF_ELEMS);
-            LocalTensor<WeightT> bl0(TPosition::B2, buf * BL0_BUF_BYTES, BlockCtx::BL0_BUF_ELEMS);
+            uint32_t bl0OffBytes;
+            uint32_t bl0Elems;
+            if constexpr (isL0BFullLoad) {
+                uint32_t bl0Off = L0BFullChunkOffset(blockCtx, kOff);
+                bl0OffBytes = bl0Off * sizeof(WeightT);
+                bl0Elems = BlockCtx::BL0_FULL_ELEMS - bl0Off;
+            } else {
+                bl0OffBytes = buf * BL0_BUF_BYTES;
+                bl0Elems = BlockCtx::BL0_BUF_ELEMS;
+            }
+            LocalTensor<WeightT> bl0(TPosition::B2, bl0OffBytes, bl0Elems);
 
             WaitFlag<HardEvent::M_MTE1>(ev);
             if (isInnerBatchFlag && !isKernel1x1InnerBatch) {
@@ -283,7 +328,9 @@ protected:
             } else {
                 loadAl0_(al1, al0, kOff, curKAL0, ctx);
             }
-            loadBl0_(blockCtx, bl0, bl1, kOff, curK, nOff, mmadN);
+            if constexpr (!isL0BFullLoad) {
+                loadBl0_(blockCtx, bl0, bl1, kOff, curK, nOff, mmadN);
+            }
             if (tiling.hasBias) {
                 if (needLoadBias) {
                     WaitFlag<HardEvent::MTE2_MTE1>(EVT_BIAS_DONE);

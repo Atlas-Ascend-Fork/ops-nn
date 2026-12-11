@@ -342,34 +342,26 @@ private:
             gm.y1 = (tiling.dualOutput != 0) ? ep->y1 : y;
             gm.groupCoutOff = groupPlan.groupCoutOff;
             gm.n1Total = static_cast<uint32_t>(AlignB(blockCtx.groupCoutStep, GN0)) / GN0;
-            GlobalTensor<BiasT> biasGm;
             GlobalTensor<OutputT> outputGm;
             GlobalTensor<Output1T> output1Gm;
             setupGm_(blockCtx, tiling, x, filter, bias, y, ep, groupIter, groupPlan.groupCoutOff,
-                     groupPlan.groupChanOff, scheme_.OutBaseOff(blockCtx, tiling), gm.fmapGm, gm.filterGm, biasGm,
+                     groupPlan.groupChanOff, scheme_.OutBaseOff(blockCtx, tiling), gm.fmapGm, gm.filterGm, gm.biasGm,
                      outputGm, output1Gm, gm.scale0Gm, gm.scale1Gm, gm.reluWeight0Gm, gm.reluWeight1Gm);
 
-            // Wait only when a reload happens, else the token unbalances (!hasBias).
-            if (tiling.hasBias) {
-                WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
-            }
-            WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
-            loadBiasScale_(blockCtx, tiling, biasGm, gm.scale0Gm, gm.scale1Gm, gm.reluWeight0Gm, gm.reluWeight1Gm, l1);
-            SetFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
-            WaitFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
             bool biasL1Waited = false;
+            bool biasScaleLoaded = false;
 
             WpFmCache fmCache = {
                 {WP_INVALID_IDX, WP_INVALID_IDX}, {false, false}, {{}, {}}, {WP_INVALID_IDX, WP_INVALID_IDX}, 0};
             if constexpr (OneBatch) {
                 ProcessChunks(blockCtx, tiling, l1, gm, x, groupPlan.groupChanOff, cinSpan, 0, fmCache, l0pp, btUsed,
-                              biasL1Waited);
+                              biasL1Waited, biasScaleLoaded);
             } else {
                 for (uint32_t batchIdx = 0; batchIdx < blockCtx.singleCoreBatch; batchIdx++) {
                     blockCtx.curBatchIdx = blockCtx.batchStart + batchIdx;
                     setupFmapGmBatch_(tiling, x, blockCtx.curBatchIdx, groupPlan.groupChanOff, gm.fmapGm);
                     ProcessChunks(blockCtx, tiling, l1, gm, x, groupPlan.groupChanOff, cinSpan, batchIdx, fmCache, l0pp,
-                                  btUsed, biasL1Waited);
+                                  btUsed, biasL1Waited, biasScaleLoaded);
                 }
             }
             if (tiling.hasBias) {
@@ -386,7 +378,7 @@ private:
     __aicore__ inline void ProcessChunks(const BlockCtx& blockCtx, const TilingData& tiling, const L1Layout& l1,
                                          GroupCtx& gm, GM_ADDR x, uint32_t groupChanOff, uint32_t cinSpan,
                                          uint32_t batchIdx, WpFmCache& fmCache, uint32_t& l0pp, bool& btUsed,
-                                         bool& biasL1Waited) const
+                                         bool& biasL1Waited, bool& biasScaleLoaded) const
     {
         if constexpr (FmMode == FmapLoadMode::FULL) {
             FmapRange blockWindow = scheme_.ResolveBlockWindow(blockCtx, tiling);
@@ -421,7 +413,7 @@ private:
             }
 
             ProcessTiles(blockCtx, tiling, l1, gm, x, groupChanOff, cinSpan, chunk, nextUnit, fmCache, l0pp, btUsed,
-                         biasL1Waited);
+                         biasL1Waited, biasScaleLoaded);
             fmCache.gen++;
         }
         if constexpr (FmMode == FmapLoadMode::FULL) {
@@ -436,7 +428,7 @@ private:
     __aicore__ inline void ProcessTiles(const BlockCtx& blockCtx, const TilingData& tiling, const L1Layout& l1,
                                         GroupCtx& gm, GM_ADDR x, uint32_t groupChanOff, uint32_t cinSpan,
                                         const SpatialChunk& chunk, const WpNextUnit& nextUnit, WpFmCache& fmCache,
-                                        uint32_t& l0pp, bool& btUsed, bool& biasL1Waited) const
+                                        uint32_t& l0pp, bool& btUsed, bool& biasL1Waited, bool& biasScaleLoaded) const
     {
         // K walk extent from the real span; full windows yield kTotalFmap.
         uint32_t effK = static_cast<uint32_t>(AlignB(cinSpan, GK0Fmap)) * tiling.kh * tiling.kw;
@@ -487,6 +479,18 @@ private:
                         SetFlag<HardEvent::MTE2_MTE1>(WEv(wbuf));
                         wLoaded[wbuf] = kBlk;
                         wPend[wbuf] = true;
+                    }
+                    if (!biasScaleLoaded) {
+                        // Armed before the next weight-block prefetch so the MTE2_FIX pair does not cover it.
+                        if (tiling.hasBias) {
+                            WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
+                        }
+                        WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
+                        loadBiasScale_(blockCtx, tiling, gm.biasGm, gm.scale0Gm, gm.scale1Gm, gm.reluWeight0Gm,
+                                       gm.reluWeight1Gm, l1);
+                        SetFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
+                        WaitFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
+                        biasScaleLoaded = true;
                     }
                     if (wtBufCnt == DOUBLE_BUFFER_NUM && kBlk + 1 < kBlkCnt && wLoaded[(kBlk + 1) & 1] != kBlk + 1) {
                         uint32_t nextOff = (kBlk + 1) * kBL1;

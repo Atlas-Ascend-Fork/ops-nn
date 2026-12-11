@@ -25,9 +25,10 @@
 
 namespace small_conv {
 
-template <typename BlockCtx, typename TilingData, typename Scheme, bool OneBatch, int8_t InnerBatchMode>
-struct FmPartloadInnerBatchProcessor : FmPartloadProcessor<BlockCtx, TilingData, Scheme, OneBatch> {
-    using Base = FmPartloadProcessor<BlockCtx, TilingData, Scheme, OneBatch>;
+template <typename BlockCtx, typename TilingData, typename Scheme, bool OneBatch, int8_t InnerBatchMode,
+          bool IsL0BFullLoad = false>
+struct FmPartloadInnerBatchProcessor : FmPartloadProcessor<BlockCtx, TilingData, Scheme, OneBatch, IsL0BFullLoad> {
+    using Base = FmPartloadProcessor<BlockCtx, TilingData, Scheme, OneBatch, IsL0BFullLoad>;
     using FmapT = typename BlockCtx::FmapT;
     using WeightT = typename BlockCtx::WeightT;
     using BiasT = typename BlockCtx::BiasT;
@@ -37,6 +38,7 @@ struct FmPartloadInnerBatchProcessor : FmPartloadProcessor<BlockCtx, TilingData,
     using State = CinState<BlockCtx, TilingData>;
     static constexpr bool isKernel1x1InnerBatch = InnerBatchMode ==
                                                   static_cast<int8_t>(ConvInnerBatch::KERNEL_1X1_MULTI_BATCH);
+    static constexpr bool isL0BFullLoad = IsL0BFullLoad;
 
     LoadFmapChunkInnerBatchTool<BlockCtx, TilingData, InnerBatchMode> loadFmapIb_;
     LoadAL0InnerBatchTool<BlockCtx, InnerBatchMode> loadAl0Ib_;
@@ -127,6 +129,9 @@ private:
             this->loadWeight_(blockCtx, tiling, state.filterGm, bl1Full);
             SetFlag<HardEvent::MTE2_MTE1>(EVT_MTE2_DONE);
             WaitFlag<HardEvent::MTE2_MTE1>(EVT_MTE2_DONE);
+            if constexpr (isL0BFullLoad) {
+                this->base_.LoadL0BFull(blockCtx, bl1Full);
+            }
 
             // Bias/scale L1 and L1->BT copies are deferred to just after the first
             // AL1 (fmap) DMA is issued (RunChunkCinBlocksFold); the scale/relu L1
@@ -411,13 +416,25 @@ private:
             uint32_t lbuf = state.l0pp & 1;
             event_t lev = static_cast<event_t>(lbuf);
             LocalTensor<FmapT> al0(TPosition::A2, lbuf * AL0_BUF_BYTES, BlockCtx::AL0_BUF_ELEMS);
-            LocalTensor<WeightT> bl0(TPosition::B2, lbuf * BL0_BUF_BYTES, BlockCtx::BL0_BUF_ELEMS);
+            uint32_t bl0OffBytes;
+            uint32_t bl0Elems;
+            if constexpr (isL0BFullLoad) {
+                uint32_t bl0Off = L0BFullChunkOffset(blockCtx, kOffInner);
+                bl0OffBytes = bl0Off * sizeof(WeightT);
+                bl0Elems = BlockCtx::BL0_FULL_ELEMS - bl0Off;
+            } else {
+                bl0OffBytes = lbuf * BL0_BUF_BYTES;
+                bl0Elems = BlockCtx::BL0_BUF_ELEMS;
+            }
+            LocalTensor<WeightT> bl0(TPosition::B2, bl0OffBytes, bl0Elems);
 
             WaitFlag<HardEvent::M_MTE1>(lev);
             // B0 does not depend on the fmap DMA: the weight was fully loaded and
             // synced once after loadWeight_, so only the A0 load waits for the AL1
             // chunk (once per Cin chunk, at its first K0 step).
-            this->base_.loadBl0_(blockCtx, bl0, bl1, kOffInner, curKInner, nOff, curN);
+            if constexpr (!isL0BFullLoad) {
+                this->base_.loadBl0_(blockCtx, bl0, bl1, kOffInner, curKInner, nOff, curN);
+            }
             if (kl0 == kl0Start) {
                 WaitFlag<HardEvent::MTE2_MTE1>(relEv);
             }

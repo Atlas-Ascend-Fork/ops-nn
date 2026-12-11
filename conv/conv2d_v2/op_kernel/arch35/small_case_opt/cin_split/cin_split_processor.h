@@ -61,7 +61,7 @@ struct NextUnitInfo {
     uint32_t nextWiLoadOff;
 };
 
-template <typename BlockCtx, typename TilingData, typename Scheme, bool OneBatch = false>
+template <typename BlockCtx, typename TilingData, typename Scheme, bool OneBatch = false, bool IsL0BFullLoad = false>
 struct CinSplitProcessor {
     using FmapT = typename BlockCtx::FmapT;
     using WeightT = typename BlockCtx::WeightT;
@@ -71,6 +71,7 @@ struct CinSplitProcessor {
     using L0cT = typename BlockCtx::L0cT;
     static constexpr uint32_t GK0 = BlockCtx::GK0;
     static constexpr uint32_t GK0Fmap = BlockCtx::GK0Fmap;
+    static constexpr bool isL0BFullLoad = IsL0BFullLoad;
     using State = CinState<BlockCtx, TilingData>;
 
     Scheme scheme_;
@@ -78,10 +79,12 @@ struct CinSplitProcessor {
     SetupFmapGmBatchTool<BlockCtx, TilingData> setupFmapGmBatch_;
     SetupLoad3DChunkTool<BlockCtx, TilingData> setupLoad3dChunk_;
     LoadFmapChunkTool<BlockCtx, TilingData> loadFmapChunk_;
+    LoadWeightL1Tool<BlockCtx, TilingData> loadWeight_;
     LoadBiasScaleL1Tool<BlockCtx, TilingData> loadBiasScale_;
     LoadBiasToBTTool<BlockCtx, TilingData> loadBiasToBt_;
     LoadAL0Tool<BlockCtx> loadAl0_;
     LoadBL0Tool<BlockCtx> loadBl0_;
+    LoadBL0FullTool<BlockCtx> loadBl0Full_;
     InitMmadParamsTool<BlockCtx, TilingData> initMmadParams_;
     CopyOutTool<BlockCtx, TilingData> copyOut_;
 
@@ -194,6 +197,20 @@ struct CinSplitProcessor {
         }
     }
 
+    // The copy overwrites both L0B ping-pong halves: drain and re-arm the two M_MTE1 tokens.
+    // SetFlag/WaitFlag kept: the K-loop-spanning token protocol is not expressible as section-scoped Lock/Unlock.
+    __aicore__ inline void LoadL0BFull(const BlockCtx& blockCtx, LocalTensor<WeightT>& bl1) const
+    {
+        if constexpr (isL0BFullLoad) {
+            WaitFlag<HardEvent::M_MTE1>(static_cast<event_t>(0));
+            WaitFlag<HardEvent::M_MTE1>(static_cast<event_t>(1));
+            LocalTensor<WeightT> bl0Full(TPosition::B2, 0, BlockCtx::BL0_FULL_ELEMS);
+            loadBl0Full_(blockCtx, bl0Full, bl1);
+            SetFlag<HardEvent::M_MTE1>(static_cast<event_t>(0));
+            SetFlag<HardEvent::M_MTE1>(static_cast<event_t>(1));
+        }
+    }
+
     __aicore__ inline void RunKL0Loop(const BlockCtx& blockCtx, const TilingData& tiling, State& state,
                                       LocalTensor<FmapT>& al1, LocalTensor<WeightT>& bl1, LocalTensor<L0cT>& cl0,
                                       MmadParams& mmadParams, uint32_t kOff, uint32_t curKL1Fmap, uint32_t kl1,
@@ -220,11 +237,23 @@ struct CinSplitProcessor {
             uint32_t lbuf = state.l0pp & 1;
             event_t lev = static_cast<event_t>(lbuf);
             LocalTensor<FmapT> al0(TPosition::A2, lbuf * AL0_BUF_BYTES, BlockCtx::AL0_BUF_ELEMS);
-            LocalTensor<WeightT> bl0(TPosition::B2, lbuf * BL0_BUF_BYTES, BlockCtx::BL0_BUF_ELEMS);
+            uint32_t bl0OffBytes;
+            uint32_t bl0Elems;
+            if constexpr (isL0BFullLoad) {
+                uint32_t bl0Off = L0BFullChunkOffset(blockCtx, kOffInner);
+                bl0OffBytes = bl0Off * sizeof(WeightT);
+                bl0Elems = BlockCtx::BL0_FULL_ELEMS - bl0Off;
+            } else {
+                bl0OffBytes = lbuf * BL0_BUF_BYTES;
+                bl0Elems = BlockCtx::BL0_BUF_ELEMS;
+            }
+            LocalTensor<WeightT> bl0(TPosition::B2, bl0OffBytes, bl0Elems);
 
             WaitFlag<HardEvent::M_MTE1>(lev);
             loadAl0_(al1, al0, kOffInner - kOff, curKInnerKAL0, ctx);
-            loadBl0_(blockCtx, bl0, bl1, kOffInner, curKInner, nOff, curN);
+            if constexpr (!isL0BFullLoad) {
+                loadBl0_(blockCtx, bl0, bl1, kOffInner, curKInner, nOff, curN);
+            }
             if (tiling.hasBias) {
                 if (needLoadBias) {
                     WaitFlag<HardEvent::MTE2_MTE1>(EVT_BIAS_DONE);
@@ -278,7 +307,11 @@ struct CinSplitProcessor {
                                              LocalTensor<L0cT>& cl0, const SpatialChunk& chunk, uint32_t kL0,
                                              uint32_t kL0Iters, bool loadWeight, bool firstCinPrefetched,
                                              const NextUnitInfo& nextUnit, GM_ADDR x, uint32_t curGroupChanOff,
-                                             uint32_t nOff, uint32_t curN, bool& needLoadBias) const
+                                             uint32_t nOff, uint32_t curN, bool& needLoadBias,
+                                             const GlobalTensor<BiasT>& biasGm, const GlobalTensor<uint64_t>& scale0Gm,
+                                             const GlobalTensor<uint64_t>& scale1Gm,
+                                             const GlobalTensor<float>& reluWeight0Gm,
+                                             const GlobalTensor<float>& reluWeight1Gm, bool& biasScaleLoaded) const
     {
         uint32_t kernelHxW = tiling.kh * tiling.kw;
         // Tail merged group: clamp the cin-block extents to the remaining channels.
@@ -300,6 +333,19 @@ struct CinSplitProcessor {
             uint32_t cin0 = (state.cinL1 > groupCinAvail) ? groupCinAvail : state.cinL1;
             PrefetchAl1Chunk(blockCtx, tiling, state, b0, 0, cin0, chunk.curHi, chunk.hiLoadOff, chunk.curWi,
                              chunk.wiLoadOff, loadWeight, kernelHxW);
+        }
+
+        if (!biasScaleLoaded) {
+            // Deferred until the first AL1 (fmap/weight) DMA is queued, so the big GM->L1 traffic overlaps
+            // the previous group's Fixpipe tail; FIX_MTE2 guards the single-buffered scale/relu L1.
+            if (tiling.hasBias) {
+                WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
+            }
+            WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
+            loadBiasScale_(blockCtx, tiling, biasGm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, state.l1);
+            SetFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
+            WaitFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
+            biasScaleLoaded = true;
         }
 
         for (uint32_t kl1 = 0; kl1 < cinBlocks; kl1++) {
@@ -421,6 +467,10 @@ struct CinSplitProcessor {
         bool needLoadBias = true;
         SetFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
         SetFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
+        // BL1 is refilled per group, so MTE2 must wait for the previous group's BL1 readers.
+        if constexpr (isL0BFullLoad) {
+            SetFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_L1_DONE);
+        }
         for (uint32_t groupIter = 0; groupIter < scheme_.GroupIters(blockCtx); groupIter++) {
             GroupPlan groupPlan = scheme_.GroupAt(blockCtx, tiling, groupIter);
             if (!groupPlan.valid) {
@@ -436,41 +486,46 @@ struct CinSplitProcessor {
             // groupCoutStep channels, not the whole cout (legacy n1Total_ update).
             state.n1Total = static_cast<uint32_t>(AlignB(blockCtx.groupCoutStep, GN0)) / GN0;
 
-            // Bias-L1 handoff wait: only when a bias reload actually happens,
-            // otherwise the event would unbalance and deadlock for !hasBias.
-            if (tiling.hasBias) {
-                WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
+            if constexpr (isL0BFullLoad) {
+                WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_L1_DONE);
+                LocalTensor<WeightT> bl1Full(TPosition::B1, state.l1.bl1OffBytes, state.l1.bl1ElemCount);
+                loadWeight_(blockCtx, tiling, state.filterGm, bl1Full);
+                SetFlag<HardEvent::MTE2_MTE1>(EVT_CIN_WT_L1_DONE);
+                WaitFlag<HardEvent::MTE2_MTE1>(EVT_CIN_WT_L1_DONE);
+                LoadL0BFull(blockCtx, bl1Full);
             }
-            WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
-            loadBiasScale_(blockCtx, tiling, biasGm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, state.l1);
-            // The Fixpipe reads vector scale/relu from L1 and does not sync on
-            // MTE2 by itself: gate every later Fixpipe on the bias/scale copy.
-            SetFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
-            WaitFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
 
+            constexpr bool weightWithFirstChunk = !isL0BFullLoad;
+            bool biasScaleLoaded = false;
             if constexpr (OneBatch) {
                 // BatchOne key: fmapGm is already based at batchStart (SetupGmTool) and
                 // curBatchIdx was set by the scheduler; skip the loop and the re-base.
-                ProcessOneBatch(blockCtx, tiling, state, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, kL0,
-                                kL0Iters, y, y1, x, groupPlan.groupCoutOff, groupPlan.groupChanOff, 0, true,
-                                needLoadBias);
+                ProcessOneBatch(blockCtx, tiling, state, biasGm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, kL0,
+                                kL0Iters, y, y1, x, groupPlan.groupCoutOff, groupPlan.groupChanOff, 0,
+                                weightWithFirstChunk, needLoadBias, biasScaleLoaded);
             } else {
                 for (uint32_t batchIdx = 0; batchIdx < blockCtx.singleCoreBatch; batchIdx++) {
                     blockCtx.curBatchIdx = blockCtx.batchStart + batchIdx;
                     setupFmapGmBatch_(tiling, x, blockCtx.curBatchIdx, groupPlan.groupChanOff, state.fmapGm);
-                    ProcessOneBatch(blockCtx, tiling, state, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, kL0,
-                                    kL0Iters, y, y1, x, groupPlan.groupCoutOff, groupPlan.groupChanOff, batchIdx, true,
-                                    needLoadBias);
+                    ProcessOneBatch(blockCtx, tiling, state, biasGm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm,
+                                    kL0, kL0Iters, y, y1, x, groupPlan.groupCoutOff, groupPlan.groupChanOff, batchIdx,
+                                    weightWithFirstChunk, needLoadBias, biasScaleLoaded);
                 }
             }
             if (tiling.hasBias && tiling.nL0 < tiling.nBL1) {
                 SetFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
+            }
+            if constexpr (isL0BFullLoad) {
+                SetFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_L1_DONE);
             }
             SetFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
             needLoadBias = true;
         }
         WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
         WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
+        if constexpr (isL0BFullLoad) {
+            WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_L1_DONE);
+        }
     }
 
     // One inner batch: scheme-driven spatial chunk loop x N-tile loop. Shared
@@ -478,11 +533,12 @@ struct CinSplitProcessor {
     // only in weightWithFirstChunk (cin-split streams the weight with the first
     // chunk's cin blocks; fm-partload weight-loads once up front).
     __aicore__ inline void ProcessOneBatch(const BlockCtx& blockCtx, const TilingData& tiling, State& state,
-                                           GlobalTensor<uint64_t>& scale0Gm, GlobalTensor<uint64_t>& scale1Gm,
-                                           GlobalTensor<float>& reluWeight0Gm, GlobalTensor<float>& reluWeight1Gm,
-                                           uint32_t kL0, uint32_t kL0Iters, GM_ADDR y, GM_ADDR y1, GM_ADDR x,
-                                           uint32_t groupCoutOff, uint32_t groupChanOff, uint32_t batchIdx,
-                                           bool weightWithFirstChunk, bool& needLoadBias) const
+                                           const GlobalTensor<BiasT>& biasGm, GlobalTensor<uint64_t>& scale0Gm,
+                                           GlobalTensor<uint64_t>& scale1Gm, GlobalTensor<float>& reluWeight0Gm,
+                                           GlobalTensor<float>& reluWeight1Gm, uint32_t kL0, uint32_t kL0Iters,
+                                           GM_ADDR y, GM_ADDR y1, GM_ADDR x, uint32_t groupCoutOff,
+                                           uint32_t groupChanOff, uint32_t batchIdx, bool weightWithFirstChunk,
+                                           bool& needLoadBias, bool& biasScaleLoaded) const
     {
         bool hasNextBatch = (batchIdx + 1 < blockCtx.singleCoreBatch);
         uint32_t nextBatchIdx = blockCtx.batchStart + batchIdx + 1;
@@ -522,7 +578,8 @@ struct CinSplitProcessor {
                     nextUnit.nextWiLoadOff = first.wiLoadOff;
                 }
                 RunChunkCinBlocks(blockCtx, tiling, state, cl0, chunk, kL0, kL0Iters, loadWeight, chunkPrefetched,
-                                  nextUnit, x, groupChanOff, nOff, curN, needLoadBias);
+                                  nextUnit, x, groupChanOff, nOff, curN, needLoadBias, biasGm, scale0Gm, scale1Gm,
+                                  reluWeight0Gm, reluWeight1Gm, biasScaleLoaded);
                 firstChunk = false;
                 firstCinPrefetched = hasNextChunk;
 

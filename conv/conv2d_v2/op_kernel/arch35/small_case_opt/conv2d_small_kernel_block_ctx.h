@@ -46,6 +46,7 @@ struct BlockCtx {
     static constexpr uint32_t L0C_ELEMS = Traits::L0C_ELEMS;
     static constexpr uint32_t AL0_BUF_ELEMS = Traits::AL0_BUF_ELEMS;
     static constexpr uint32_t BL0_BUF_ELEMS = Traits::BL0_BUF_ELEMS;
+    static constexpr uint32_t BL0_FULL_ELEMS = Traits::BL0_FULL_ELEMS;
     static constexpr bool isNHWCin = IsNHWCin_;
     static constexpr bool isNHWCout = IsNHWCout_;
     static constexpr ConvFormat weightFmt = WeightFmt_;

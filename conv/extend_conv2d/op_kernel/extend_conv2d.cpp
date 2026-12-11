@@ -135,6 +135,7 @@ __global__ __aicore__ void extend_conv2d(GM_ADDR x, GM_ADDR filter, GM_ADDR bias
     // Small-kernel pipelines (FRACTAL_Z/NZ weight only). The guard matches the include
     // guard above: only these builds can instantiate the keys, so other formats skip the
     // whole dispatch chain and fall through to the base/group kernel below.
+    constexpr bool l0bFullLoad = (SmallWeight == CONV_WEIGHT_SMALLER_THAN_BL0);
     if constexpr (SmallKernel == CONV_SMALL_KERNEL_WEIGHT_PARTLOAD) {
         if constexpr (weightFormat == ConvFormat::FRACTAL_Z) {
             constexpr bool isNHWCin = (fmapFormat == ConvFormat::NHWC);
@@ -173,7 +174,7 @@ __global__ __aicore__ void extend_conv2d(GM_ADDR x, GM_ADDR filter, GM_ADDR bias
         constexpr bool isHw = (OutputOrder == static_cast<int8_t>(ConvOutputOrder::HW_MODE));
         constexpr bool oneBatch = (BatchOne == CONV_ONE_BATCH);
         small_conv::FmPartloadPipeline<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type, isNHWCin, isNHWCout,
-                                       ConvFormat::FRACTAL_Z, isHw, oneBatch, Conv2DTilingData, InnerBatch>
+                                       ConvFormat::FRACTAL_Z, isHw, oneBatch, Conv2DTilingData, InnerBatch, l0bFullLoad>
             op;
         op(tilingData, x, filter, bias, y0, &extendParams);
     } else if constexpr (SmallKernel == CONV_SMALL_KERNEL && weightFormat == ConvFormat::FRACTAL_Z) {
@@ -201,12 +202,12 @@ __global__ __aicore__ void extend_conv2d(GM_ADDR x, GM_ADDR filter, GM_ADDR bias
 
         if (isParallelism) {
             small_conv::CinSplitPipeline<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type, isNHWCin, isNHWCout,
-                                         ConvFormat::FRACTAL_Z, isHw, oneBatch, Conv2DTilingData>
+                                         ConvFormat::FRACTAL_Z, isHw, oneBatch, Conv2DTilingData, l0bFullLoad>
                 op;
             op(tilingData, x, filter, bias, y0, &extendParams);
         } else {
             small_conv::FullLoadPipeline<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y0, output1Type, isNHWCin, isNHWCout,
-                                         ConvFormat::FRACTAL_Z, isHw, InnerBatch, Conv2DTilingData>
+                                         ConvFormat::FRACTAL_Z, isHw, InnerBatch, Conv2DTilingData, l0bFullLoad>
                 op;
             op(tilingData, x, filter, bias, y0, &extendParams);
         }

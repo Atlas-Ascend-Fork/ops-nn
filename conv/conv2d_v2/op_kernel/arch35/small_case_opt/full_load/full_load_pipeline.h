@@ -24,7 +24,8 @@
 namespace small_conv {
 
 template <typename FmapT, typename WeightT, typename BiasT, typename OutputT, typename Output1T, bool IsNHWCin,
-          bool IsNHWCout, ConvFormat WeightFmt, bool IsHwMode, int8_t InnerBatch, typename TilingData>
+          bool IsNHWCout, ConvFormat WeightFmt, bool IsHwMode, int8_t InnerBatch, typename TilingData,
+          bool IsL0BFullLoad = false>
 struct FullLoadPipeline {
     using Traits = SmallTraits<FmapT, WeightT, BiasT, OutputT, Output1T>;
     using BlockCtxT = BlockCtx<Traits, IsNHWCin, IsNHWCout, WeightFmt>;
@@ -43,10 +44,10 @@ struct FullLoadPipeline {
         // modes get their own processor template; SINGLE maps keep the base
         // full-load processor untouched.
         if constexpr (InnerBatch != CONV_INNER_BATCH_SINGLE) {
-            InnerBatchProcessor<BlockCtxT, TilingData, Scheme, InnerBatch> processor;
+            InnerBatchProcessor<BlockCtxT, TilingData, Scheme, InnerBatch, IsL0BFullLoad> processor;
             processor(blockCtx, tiling, x, filter, bias, y, ep);
         } else {
-            FullLoadProcessor<BlockCtxT, TilingData, Scheme> processor;
+            FullLoadProcessor<BlockCtxT, TilingData, Scheme, CONV_INNER_BATCH_SINGLE, IsL0BFullLoad> processor;
             processor(blockCtx, tiling, x, filter, bias, y, ep);
         }
     }
