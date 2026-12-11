@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <optional>
 #include "log/log.h"
 #include "kernel_run_context_facker.h"
 #include "test_cube_util.h"
@@ -77,9 +78,10 @@ void SetConstInput(size_t const_index, ge::DataType dtype, T* const_data, int64_
     const_tensors.push_back(std::move(pair));
 }
 
-static void ExecuteTestCase(const OpsParamInfosRepeatInterleave& opsParamInfos, string& expectTilingData,
+static void ExecuteTestCase(const OpsParamInfosRepeatInterleave& opsParamInfos, const string& expectTilingData,
                             std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>>& const_tensors,
-                            ge::graphStatus status = ge::GRAPH_SUCCESS, uint64_t expectTilingKey = 0)
+                            ge::graphStatus status = ge::GRAPH_SUCCESS, uint64_t expectTilingKey = 0,
+                            std::optional<uint32_t> expectScheduleMode = std::nullopt)
 {
     string compileInfoString = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -166,12 +168,16 @@ static void ExecuteTestCase(const OpsParamInfosRepeatInterleave& opsParamInfos, 
     if (status == ge::GRAPH_FAILED) {
         return;
     }
-    // todo check tiling result
-    auto rawTilingData = tilingContext->GetRawTilingData();
-    auto tilingDataResult = ToString<int64_t>(rawTilingData->GetData(), rawTilingData->GetDataSize());
-    EXPECT_EQ(tilingDataResult, expectTilingData);
+    if (!expectTilingData.empty()) {
+        auto rawTilingData = tilingContext->GetRawTilingData();
+        auto tilingDataResult = ToString<int64_t>(rawTilingData->GetData(), rawTilingData->GetDataSize());
+        EXPECT_EQ(tilingDataResult, expectTilingData);
+    }
     if (expectTilingKey != 0) {
         EXPECT_EQ(tilingContext->GetTilingKey(), expectTilingKey);
+    }
+    if (expectScheduleMode.has_value()) {
+        EXPECT_EQ(tilingContext->GetScheduleMode(), expectScheduleMode.value());
     }
 }
 
@@ -1056,6 +1062,42 @@ TEST_F(RepeatInterleaveTilingAscendC, Repeats_Tensor_Axis_1_test25)
 
     string expectTilingData = "1 70 70 1 1 70 70 70 -1 64 43 8 49 0 1 0 0 0 1 1380 2 70 256 ";
     ExecuteTestCase(opsParamInfos, expectTilingData, const_tensors, ge::GRAPH_SUCCESS, 3000);
+}
+
+template <typename RepeatType>
+static void ExpectTensorRepeatSchedule(int64_t batch, int64_t repeatCount, int64_t cp, ge::DataType repeatType,
+                                       uint64_t expectedKey, uint32_t expectedScheduleMode)
+{
+    const int64_t outputAxisSize = repeatCount * 2;
+    const OpsParamInfosRepeatInterleave params{ge::DT_FLOAT,
+                                               repeatType,
+                                               ge::DT_FLOAT,
+                                               {{batch, repeatCount, cp}, {batch, repeatCount, cp}},
+                                               {{repeatCount}, {repeatCount}},
+                                               {{batch, outputAxisSize, cp}, {batch, outputAxisSize, cp}},
+                                               1};
+    std::vector<RepeatType> repeats(repeatCount, 2);
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
+    SetConstInput(1, repeatType, repeats.data(), repeatCount, constTensors);
+    ExecuteTestCase(params, "", constTensors, ge::GRAPH_SUCCESS, expectedKey, expectedScheduleMode);
+}
+
+TEST_F(RepeatInterleaveTilingAscendC, SplitShapeInt32SchedulesBatchAt16KiB)
+{
+    ExpectTensorRepeatSchedule<int32_t>(2, 4095, 32, ge::DT_INT32, 201, 0);
+    ExpectTensorRepeatSchedule<int32_t>(2, 4096, 32, ge::DT_INT32, 201, 1);
+}
+
+TEST_F(RepeatInterleaveTilingAscendC, SplitShapeInt64SchedulesBatchAt16KiB)
+{
+    ExpectTensorRepeatSchedule<int64_t>(2, 2047, 32, ge::DT_INT64, 202, 0);
+    ExpectTensorRepeatSchedule<int64_t>(2, 2048, 32, ge::DT_INT64, 202, 1);
+}
+
+TEST_F(RepeatInterleaveTilingAscendC, SplitBatchSchedulesNormalForUbAndBatchForGm)
+{
+    ExpectTensorRepeatSchedule<int32_t>(64, 64, 4, ge::DT_INT32, 15000, 0);
+    ExpectTensorRepeatSchedule<int32_t>(64, 2048, 4, ge::DT_INT32, 5000, 1);
 }
 
 TEST_F(RepeatInterleaveTilingAscendC, tiling_failed_unsupported_dtype)

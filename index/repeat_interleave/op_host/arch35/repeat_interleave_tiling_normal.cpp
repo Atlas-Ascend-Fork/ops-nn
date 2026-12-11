@@ -36,6 +36,8 @@ static constexpr int64_t BATCH_TILING_SPLIT_REPEATS_SHAPE_INT32 = 201;
 static constexpr int64_t BATCH_TILING_SPLIT_REPEATS_SHAPE_INT64 = 202;
 static constexpr int64_t MIN_TOTAL_REPEATS_SUM = 1024;
 static constexpr int64_t REDUCE_SUM_BUFFER = 32;
+// Match the split-shape synchronization threshold in repeat_interleave_small.h.
+static constexpr uint64_t SPLIT_COMPUTE_THRESHOLD = 16 * 1024;
 static constexpr int64_t INT32_MAX_LIM = 2147483647;
 constexpr int32_t DCACHE_SIZE = 128 * 1024;
 const static uint32_t SIMT_ADDR_KEY = 100U;
@@ -323,7 +325,13 @@ ge::graphStatus RepeatInterleaveTilingKernelNorm::PostTiling()
     }
     const bool useCumSum = isSimtSplitRepeatSum_ || isSimtSplitBatch_;
     context_->SetBlockDim(useCumSum ? std::max(usedCoreNum_, cumSumCoreNum_) : usedCoreNum_);
-    context_->SetScheduleMode(1);
+    // Split-shape kernels synchronize only when computing output offsets across blocks.
+    const bool splitShapeNeedsSync = isSplitShape_ &&
+                                     static_cast<uint64_t>(mergedDim_[1]) * ge::GetSizeByDataType(repeatDtype_) >=
+                                         SPLIT_COMPUTE_THRESHOLD;
+    const bool needsBatchSchedule = isSimtSplitRepeatSum_ || (isSimtSplitBatch_ && !isCumSumInUb_) ||
+                                    splitShapeNeedsSync;
+    context_->SetScheduleMode(needsBatchSchedule ? 1U : 0U);
     if (useCumSum) {
         setCumSumTilingData();
         return ge::GRAPH_SUCCESS;

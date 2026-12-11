@@ -209,7 +209,10 @@ void RepeatInterleaveTilingKernelRepeatTiling::SetRepeatKernelTilingData()
 ge::graphStatus RepeatInterleaveTilingKernelRepeatTiling::PostTiling()
 {
     context_->SetBlockDim(std::max(cumSumCoreNum_, usedCoreNum_));
-    context_->SetScheduleMode(1);
+    // Scalar repeat (600/601/611) has no SyncAll; batch scheduling can wait for
+    // all blocks to be resident and hang when blockDim exceeds free AIV cores.
+    const bool isScalarRepeat = repeatShape_.GetDimNum() == 0 || repeatShape_.GetDim(0) == 1;
+    context_->SetScheduleMode(isScalarRepeat ? 0U : 1U);
     const auto ubBytes = ubSize_ - UB_FOR_SIMT_CACHE;
     const auto status = context_->SetDynUBufSize(ubBytes);
     if (status != ge::GRAPH_SUCCESS) {
