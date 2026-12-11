@@ -262,7 +262,7 @@ int main(int argc, char* argv[])
         uint64_t data_size = static_cast<uint64_t>(input_shape) *
                              GetDataTypeSize(inputTensors[i].GetTensorDesc().GetDataType());
         if (WriteDataToFile(input_file, data_size, input_data_i) != SUCCESS) {
-            printf("%s - ERROR - [XIR]: Write input data to file failed\n", GetTime().c_str());
+            printf("%s - ERROR - [XIR]: Write input data to file %s failed\n", GetTime().c_str(), input_file.c_str());
         }
     }
 
@@ -274,7 +274,7 @@ int main(int argc, char* argv[])
         uint64_t data_size = static_cast<uint64_t>(output_shape) *
                              GetDataTypeSize(output[i].GetTensorDesc().GetDataType());
         if (WriteDataToFile(output_file, data_size, output_data_i) != SUCCESS) {
-            printf("%s - ERROR - [XIR]: Write output data to file failed\n", GetTime().c_str());
+            printf("%s - ERROR - [XIR]: Write output data to file %s failed\n", GetTime().c_str(), output_file.c_str());
         }
     }
 

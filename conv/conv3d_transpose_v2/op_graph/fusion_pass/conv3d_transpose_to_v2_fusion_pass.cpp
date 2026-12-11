@@ -168,10 +168,13 @@ bool Conv3DTransposeToV2FusionPass::CheckDtypeSupported()
                                                           "The bias dtype must be float16, bfloat16 or float32."),
                     return false);
         OP_CHECK_IF(biasDtype != filterDtype && biasDtype != DT_FLOAT,
-                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(GetNodeType().GetString(), "bias",
-                                                          TypeUtils::DataTypeToSerialString(biasDtype),
-                                                          "The bias dtype must be the same as the filter dtype or "
-                                                          "float32."),
+                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                        GetNodeType().GetString(), "bias", TypeUtils::DataTypeToSerialString(biasDtype),
+                        (std::string("The bias dtype must be the same as the filter dtype or float32, but bias dtype "
+                                     "is ") +
+                         TypeUtils::DataTypeToSerialString(biasDtype) + " and filter dtype is " +
+                         TypeUtils::DataTypeToSerialString(filterDtype) + ".")
+                            .c_str()),
                     return false);
     }
 
@@ -194,8 +197,11 @@ bool Conv3DTransposeToV2FusionPass::CheckTransposeNeeded()
 
     auto filterShape = input2Desc.GetShape().GetDims();
     for (size_t i = 0; i < filterShape.size(); ++i) {
-        OP_CHECK_IF(filterShape[i] < 0, OP_LOGD(GetNodeType().GetString(), "filter shape must be specified"),
-                    return false);
+        OP_CHECK_IF(
+            filterShape[i] < 0,
+            OP_LOGD(GetNodeType().GetString(),
+                    "filter shape[%zu]=%ld must be specified, expected greater than or equal to 0", i, filterShape[i]),
+            return false);
     }
 
     uint64_t cout = filterShape[N_DIM_NCDHW_INDEX];
@@ -204,15 +210,25 @@ bool Conv3DTransposeToV2FusionPass::CheckTransposeNeeded()
     uint64_t hk = filterShape[H_DIM_NCDHW_INDEX];
     uint64_t wk = filterShape[W_DIM_NCDHW_INDEX];
 
-    OP_CHECK_IF(dk * hk * wk <= MIN_KERNEL_VOLUME,
-                OP_LOGD(GetNodeType().GetString(), "dk*hk*wk=%lu, too small", dk * hk * wk), return false);
+    OP_CHECK_IF(
+        dk * hk * wk <= MIN_KERNEL_VOLUME,
+        OP_LOGD(GetNodeType().GetString(), "dk*hk*wk=%lu, must be greater than %lu", dk * hk * wk, MIN_KERNEL_VOLUME),
+        return false);
 
     OP_CHECK_IF((cin != CIN_SPECIAL_VALUE && cin < CIN_MIN_THRESHOLD) || cin <= hk * wk,
-                OP_LOGD(GetNodeType().GetString(), "cin=%lu, hk*wk=%lu, condition not met", cin, hk * wk),
+                OP_LOGD(GetNodeType().GetString(),
+                        "cin=%lu, hk*wk=%lu, condition not met, expected cin greater than or equal to %lu or cin "
+                        "equals %lu, and cin greater than hk*wk",
+                        cin, hk * wk, CIN_MIN_THRESHOLD, CIN_SPECIAL_VALUE),
                 return false);
 
     bool ratioOk = (cout > cin) ? (cout < COUT_CIN_RATIO_THRESHOLD * cin) : (cin < COUT_CIN_RATIO_THRESHOLD * cout);
-    OP_CHECK_IF(!ratioOk, OP_LOGD(GetNodeType().GetString(), "cout/cin ratio not in range"), return false);
+    OP_CHECK_IF(
+        !ratioOk,
+        OP_LOGD(GetNodeType().GetString(), "cout/cin ratio %f is not in range (%f, %f)",
+                static_cast<double>(cout) / static_cast<double>(cin),
+                static_cast<double>(1.0f / COUT_CIN_RATIO_THRESHOLD), static_cast<double>(COUT_CIN_RATIO_THRESHOLD)),
+        return false);
 
     return true;
 }

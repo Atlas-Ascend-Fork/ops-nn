@@ -40,7 +40,9 @@ bool Conv2DTransposeToV2FusionPass::IsInputInt8(const GNode& matchedNode) const
     OP_CHECK_IF(matchedNode.GetInputDesc(FILTER_INDEX, filterDesc) != GRAPH_SUCCESS,
                 OP_LOGE(GetNodeType().GetString(), "Failed to get filter desc."), return false);
     OP_CHECK_IF(xDesc.GetDataType() == DT_INT8 || filterDesc.GetDataType() == DT_INT8,
-                OP_LOGD(GetNodeType().GetString(), "Input dtype is INT8, skip fusion."), return true);
+                OP_LOGD(GetNodeType().GetString(), "Input dtype is INT8, skip fusion, x dtype: %d, filter dtype: %d.",
+                        static_cast<int32_t>(xDesc.GetDataType()), static_cast<int32_t>(filterDesc.GetDataType())),
+                return true);
     return false;
 }
 
@@ -59,8 +61,10 @@ bool Conv2DTransposeToV2FusionPass::MeetRequirements(const GNode& matchedNode)
     OP_CHECK_IF(matchedNode.GetInputDesc(FILTER_INDEX, filterDesc) != GRAPH_SUCCESS,
                 OP_LOGD(GetNodeType().GetString(), "Get filter desc failed."), return false);
     const auto& filterOriShape = filterDesc.GetOriginShape().GetDims();
-    OP_CHECK_IF(filterOriShape.size() == 1 && filterOriShape[0] == -2,
-                OP_LOGD(GetNodeType().GetString(), "filter shape [-2] is not supported, skip fusion."), return false);
+    OP_CHECK_IF(
+        filterOriShape.size() == 1 && filterOriShape[0] == -2,
+        OP_LOGD(GetNodeType().GetString(), "filter shape [-2] is not supported, only -1 is allowed, skip fusion."),
+        return false);
 
     return true;
 }
@@ -132,11 +136,15 @@ bool Conv2DTransposeToV2FusionPass::ConnectOptionalInput(EsGraphBuilder& builder
                 return false);
     auto rInput = builder.CreateInput(static_cast<int64_t>(inputIndex));
     auto* producer = rInput.GetProducer();
-    OP_CHECK_IF(producer == nullptr, OP_LOGE(GetNodeType().GetString(), "Optional input producer is nullptr"),
+    OP_CHECK_IF(producer == nullptr,
+                OP_LOGE(GetNodeType().GetString(),
+                        "Optional input producer is nullptr, input index: %zu, node inputs size: %zu.", inputIndex,
+                        nodeInputsSize),
                 return false);
     OP_CHECK_IF(AddEdgeAndUpdatePeerDesc(*graph, *producer, rInput.GetProducerOutIndex(), outNode,
                                          static_cast<int32_t>(inputIndex)) != GRAPH_SUCCESS,
-                OP_LOGE(GetNodeType().GetString(), "Add edge for optional input failed"), return false);
+                OP_LOGE(GetNodeType().GetString(), "Add edge for optional input failed, input index: %zu.", inputIndex),
+                return false);
     outNode.UpdateInputDesc(inputIndex, inputDesc);
 
     return true;

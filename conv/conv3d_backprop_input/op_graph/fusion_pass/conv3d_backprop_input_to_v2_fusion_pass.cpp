@@ -43,7 +43,9 @@ bool Conv3DBackpropInputToV2FusionPass::MeetRequirements(const GNode& matchedNod
     OP_CHECK_IF(matchedNode.GetInputDesc(FILTER_IDX, filterDescForCheck) != GRAPH_SUCCESS,
                 OP_LOGD(GetNodeType().GetString(), "Get filter desc failed."), return false);
     OP_CHECK_IF(ConvBackpropFusionUtilsPass::IsUnknownRankShape(filterDescForCheck.GetShape().GetDims()),
-                OP_LOGD(GetNodeType().GetString(), "filter shape [-2] is not supported, skip fusion."), return false);
+                OP_LOGD(GetNodeType().GetString(),
+                        "filter shape of unknown rank (sentinel dim -2) is not supported, skip fusion."),
+                return false);
 
     return true;
 }
@@ -98,7 +100,11 @@ bool Conv3DBackpropInputToV2FusionPass::CheckTransposeNeeded()
 
     if (convBpAttr.strides.size() != CONV_DIM_LENGTH || convBpAttr.dilations.size() != CONV_DIM_LENGTH ||
         convBpAttr.groups != 1) {
-        OP_LOGD(GetNodeType().GetString(), "Transpose not needed: attr check failed or groups != 1");
+        OP_LOGD(GetNodeType().GetString(),
+                "Transpose not needed: attr check failed, strides size: %zu (expected %d), dilations size: %zu "
+                "(expected %d), groups: %lld (expected 1)",
+                convBpAttr.strides.size(), CONV_DIM_LENGTH, convBpAttr.dilations.size(), CONV_DIM_LENGTH,
+                convBpAttr.groups);
         return false;
     }
 
@@ -106,7 +112,12 @@ bool Conv3DBackpropInputToV2FusionPass::CheckTransposeNeeded()
         convBpAttr.strides[W_DIM_NDHWC_INDEX] != REQUIRED_STRIDE_VALUE ||
         convBpAttr.dilations[H_DIM_NDHWC_INDEX] != REQUIRED_DILATION_VALUE ||
         convBpAttr.dilations[W_DIM_NDHWC_INDEX] != REQUIRED_DILATION_VALUE) {
-        OP_LOGD(GetNodeType().GetString(), "Transpose not needed: strides or dilations constraint not met");
+        OP_LOGD(GetNodeType().GetString(),
+                "Transpose not needed: strides or dilations constraint not met, strides[H]=%lld, strides[W]=%lld, "
+                "dilations[H]=%lld, dilations[W]=%lld, expected strides H/W: %lld, expected dilations H/W: %lld",
+                convBpAttr.strides[H_DIM_NDHWC_INDEX], convBpAttr.strides[W_DIM_NDHWC_INDEX],
+                convBpAttr.dilations[H_DIM_NDHWC_INDEX], convBpAttr.dilations[W_DIM_NDHWC_INDEX], REQUIRED_STRIDE_VALUE,
+                REQUIRED_DILATION_VALUE);
         return false;
     }
 

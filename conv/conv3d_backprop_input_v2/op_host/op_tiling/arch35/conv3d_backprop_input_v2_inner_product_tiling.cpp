@@ -207,7 +207,7 @@ void Conv3DDXV2InnerProductTiling::Reset()
 
     OP_TILING_CHECK(memset_s(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity(), 1,
                              context_->GetRawTilingData()->GetCapacity()) != EOK,
-                    CUBE_INNER_ERR_REPORT(opName_, "Fail to clear tiling data"), return);
+                    CUBE_INNER_ERR_REPORT(opName_, "Failed to clear tiling data"), return);
     auto& dxt = tilingData_;
     dxt.set_coreNum(1);
     dxt.set_al0Pbuffer(1);
@@ -393,7 +393,9 @@ ge::graphStatus Conv3DDXV2InnerProductTiling::GetPublicShapeAttrsInfo()
     coreNum_ = context_->GetCompileInfo<Conv3DBackpropV2CompileInfo>()->core_num;
     OP_TILING_CHECK(
         coreNum_ <= 0,
-        CUBE_INNER_ERR_REPORT(this->opName_, "Failed to get valid core number from platform information. core num: %d",
+        CUBE_INNER_ERR_REPORT(this->opName_,
+                              "Failed to get valid core number from platform information. core num: %d, it must be "
+                              "greater than 0",
                               coreNum_),
         return ge::GRAPH_FAILED);
     SetRunInfoTiling(tilingData_);
@@ -489,8 +491,8 @@ ge::graphStatus Conv3DDXV2InnerProductTiling::SetCoreMemSizeInfo()
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::L1, platformInfo_.l1_size);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, platformInfo_.ub_size);
 
-    OP_LOGD(opName_, "L0ab size:%d, L0c size:%d, L1 size:%d, UB size:%d", platformInfo_.l0_ab_size,
-            platformInfo_.l0_c_size, platformInfo_.l1_size, platformInfo_.ub_size);
+    OP_LOGD(opName_, "L0ab size:%lu bytes, L0c size:%lu bytes, L1 size:%lu bytes, UB size:%lu bytes",
+            platformInfo_.l0_ab_size, platformInfo_.l0_c_size, platformInfo_.l1_size, platformInfo_.ub_size);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -694,7 +696,7 @@ ge::graphStatus Conv3DDXV2InnerProductTiling::GetShapeAttrsInfoBase()
         return ge::GRAPH_FAILED;
     }
 
-    OP_TILING_CHECK(!GetShapeFormatInfo(), CUBE_INNER_ERR_REPORT(opName_, "fail to shape format info"),
+    OP_TILING_CHECK(!GetShapeFormatInfo(), CUBE_INNER_ERR_REPORT(opName_, "failed to get shape format info"),
                     return ge::GRAPH_FAILED);
     OP_TILING_CHECK(!AnalyzeDtype(), CUBE_INNER_ERR_REPORT(opName_, "fail to analyze context info"),
                     return ge::GRAPH_FAILED);
@@ -752,7 +754,7 @@ bool Conv3DDXV2InnerProductTiling::CheckVectorCoreNum()
     uint64_t aivCoreCount = ascendcPlatform.GetCoreNumAiv();
     uint64_t aicCoreCount = ascendcPlatform.GetCoreNumAic();
     if (aicCoreCount == 0) {
-        OP_LOGE(opName_, "CheckVectorCoreNum failed, aicCoreCount is 0");
+        OP_LOGE(opName_, "CheckVectorCoreNum failed, aicCoreCount is 0, expected greater than 0");
         return false;
     }
     uint64_t aivAicRatio = AIV_AIC_RATIO_1;
@@ -1672,7 +1674,7 @@ ge::graphStatus Conv3DDXV2InnerProductTiling::DoLibApiTiling()
     OP_LOGD(opName_, "Enable InnerProduct tiling");
     if (isGetTilingFromRepo) {
         OP_LOGD(context_->GetNodeName(),
-                "Conv3DBackpropInputV2 AscendC: InnerProduct get tiling from knowledge_tiling success.");
+                "Conv3DBackpropInputV2 AscendC: InnerProduct got tiling from knowledge_tiling successfully.");
         PrintTilingSummary();
         return ge::GRAPH_SUCCESS;
     }
@@ -1709,7 +1711,12 @@ ge::graphStatus Conv3DDXV2InnerProductTiling::DoLibApiTiling()
             }
         }
         if (!IsL1ParamsValid(l1Params, l0Params)) {
-            CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "params exceed max L1 limit size.");
+            CUBE_INNER_ERR_REPORT(context_->GetNodeName(),
+                                  "params exceed max L1 limit size. baseM:%u, baseN:%u, baseK:%u, stepKa:%u, "
+                                  "stepKb:%u, al1Pbuffer:%u, bl1Pbuffer:%u, l1Size:%lu bytes",
+                                  l0Params.baseM, l0Params.baseN, l0Params.baseK, l1Params.stepKa, l1Params.stepKb,
+                                  static_cast<uint32_t>(l1Params.al1Pbuffer),
+                                  static_cast<uint32_t>(l1Params.bl1Pbuffer), platformInfo_.l1_size);
             return ge::GRAPH_FAILED;
         }
     }
@@ -1767,7 +1774,7 @@ ge::graphStatus Conv3DDXV2InnerProductTiling::GetWorkspaceSize()
                                                                 static_cast<uint64_t>(tilingRunInfo_.n0)) *
                                            dtypeByteL0b_; // n0即Cin0
         workspaces[0] += usrSpaceSizeForVecTrans;
-        OP_LOGD(opName_, "Enable vector transpose weight matrix before cube, usrSpaceSize = %ld",
+        OP_LOGD(opName_, "Enable vector transpose weight matrix before cube, usrSpaceSize = %ld bytes",
                 usrSpaceSizeForVecTrans);
     }
 
@@ -1784,9 +1791,9 @@ ge::graphStatus Conv3DDXV2InnerProductTiling::GetWorkspaceSize()
         uint64_t singleCoreUsrSpaceSize = singleCoreDin * singleCoreCin * singleCoreM * sizeof(float);
         uint64_t usrSpaceSizeForSplitK = tilingData_.get_coreNum() * singleCoreUsrSpaceSize;
         workspaces[0] += usrSpaceSizeForSplitK;
-        OP_LOGD(opName_, "SplitK non-fp32 workspace size = %ld", usrSpaceSizeForSplitK);
+        OP_LOGD(opName_, "SplitK non-fp32 workspace size = %lu bytes", usrSpaceSizeForSplitK);
     }
-    OP_LOGD(opName_, "workspaces[0] = %ld", workspaces[0]);
+    OP_LOGD(opName_, "workspaces[0] = %ld bytes", workspaces[0]);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -1795,7 +1802,7 @@ uint64_t Conv3DDXV2InnerProductTiling::GetTilingKey() const
 {
     const uint8_t keyLoadB1 = loadB1Condition_ == ENABLE_LOCAL_W ? TPL_GM_TO_L1 : loadB1Condition_;
     const uint64_t tilingKey = GET_TPL_TILING_KEY(loadB2Condition_, 0, keyLoadB1);
-    OP_LOGD(context_->GetNodeName(), "loadB2Condition_, loadB1Condition_, kernelSplitMode_ is: [%u, %u, %u]",
+    OP_LOGD(context_->GetNodeName(), "loadB2Condition_, loadB1Condition_, kernelSplitMode_ are: [%u, %u, %u]",
             loadB2Condition_, loadB1Condition_, kernelSplitMode_);
     return tilingKey;
 }
@@ -1803,17 +1810,19 @@ uint64_t Conv3DDXV2InnerProductTiling::GetTilingKey() const
 ge::graphStatus Conv3DDXV2InnerProductTiling::PostTiling()
 {
     const size_t tilingDataSize = tilingData_.GetDataSize();
-    OP_LOGD(opName_, "final tiling data size: %zu", tilingDataSize);
+    OP_LOGD(opName_, "final tiling data size: %zu bytes", tilingDataSize);
 
     OP_TILING_CHECK(tilingDataSize % sizeof(uint64_t) != 0,
                     CUBE_INNER_ERR_REPORT(opName_, "tiling data size[%zu] not aligned to 8", tilingDataSize),
                     return ge::GRAPH_FAILED);
     OP_TILING_CHECK(tilingDataSize > context_->GetRawTilingData()->GetCapacity(),
-                    CUBE_INNER_ERR_REPORT(opName_, "tiling data size[%zu] exceeds capacity[%zu]", tilingDataSize,
-                                          context_->GetRawTilingData()->GetCapacity()),
+                    CUBE_INNER_ERR_REPORT(opName_, "tiling data size[%zu bytes] exceeds capacity[%zu bytes]",
+                                          tilingDataSize, context_->GetRawTilingData()->GetCapacity()),
                     return ge::GRAPH_FAILED);
     uint32_t dstStride = tilingData_.get_baseM() / blockSize_; // 为load3d的dstStride做截断保护
-    OP_TILING_CHECK(dstStride > MAX_UINT16, CUBE_INNER_ERR_REPORT(opName_, "dstStride > MAX_UINT16"),
+    OP_TILING_CHECK(dstStride > MAX_UINT16,
+                    CUBE_INNER_ERR_REPORT(opName_, "dstStride[%u] exceeds max uint16 value[%u]", dstStride,
+                                          static_cast<uint32_t>(MAX_UINT16)),
                     return ge::GRAPH_FAILED);
     context_->SetBlockDim(tilingData_.get_coreNum());
     tilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
@@ -1881,9 +1890,10 @@ bool Conv3DDXV2InnerProductTiling::ValidateLoadB1Copy(const L1TilingParams& l1Pa
     if (blockCount > MAX_DATA_COPY_BLOCK_COUNT || blockLen > MAX_DATA_COPY_BLOCK_LEN ||
         srcStride > MAX_DATA_COPY_SRC_STRIDE || copyDstBytes > bMatrixByteSize) {
         OP_LOGD(context_->GetNodeName(),
-                "LoadB1FractalZ DataCopyPad invalid: blockCount=%lu, blockLen=%lu, srcStride=%lu, "
-                "copyDstBytes=%lu, bMatrixByteSize=%lu",
-                blockCount, blockLen, srcStride, copyDstBytes, bMatrixByteSize);
+                "LoadB1FractalZ DataCopyPad invalid: blockCount=%lu (max=%lu), blockLen=%lu (max=%lu), "
+                "srcStride=%lu (max=%lu), copyDstBytes=%lu (limit=%lu)",
+                blockCount, MAX_DATA_COPY_BLOCK_COUNT, blockLen, MAX_DATA_COPY_BLOCK_LEN, srcStride,
+                MAX_DATA_COPY_SRC_STRIDE, copyDstBytes, bMatrixByteSize);
         return false;
     }
     return true;
@@ -2831,15 +2841,20 @@ bool Conv3DDXV2InnerProductTiling::UpdateIsBiasFullLoad(L1TilingParams& l1Params
     uint64_t biasSize = l0Params.baseN * dtypeByteBtBuffer;
     if (biasSize > BT_BUFFER_SIZE) {
         l1Params.isBiasFullLoad = 0U;
-        OP_LOGD(opName_, "biasSize: %lu, BT_BUFFER_SIZE: %lu, isBiasFullLoad: false", biasSize, BT_BUFFER_SIZE);
+        OP_LOGD(opName_, "biasSize: %lu bytes, BT_BUFFER_SIZE: %lu bytes, isBiasFullLoad: false", biasSize,
+                BT_BUFFER_SIZE);
         if (hasBiasFlag_ && IsArchAfter35(context_)) {
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "bias", "size exceeds BT buffer limit",
-                                                  "The bias size exceeds the BT buffer limit and is not supported.");
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                opName_, "bias", std::to_string(biasSize).c_str(),
+                ("The bias size[" + std::to_string(biasSize) + "] exceeds the BT buffer limit[" +
+                 std::to_string(BT_BUFFER_SIZE) + "] and is not supported.")
+                    .c_str());
             return false;
         }
     } else {
         l1Params.isBiasFullLoad = 1U;
-        OP_LOGD(opName_, "biasSize: %lu, BT_BUFFER_SIZE: %lu, isBiasFullLoad: true", biasSize, BT_BUFFER_SIZE);
+        OP_LOGD(opName_, "biasSize: %lu bytes, BT_BUFFER_SIZE: %lu bytes, isBiasFullLoad: true", biasSize,
+                BT_BUFFER_SIZE);
     }
     return true;
 }
@@ -3454,7 +3469,7 @@ void Conv3DDXV2InnerProductTiling::PrintOpAttrs(const std::string& opName,
                                    TRANSPOSE_ENABLE_HF32_INDEX :
                                    ENABLE_HF32_INDEX; // dx hf32 idx 5 | transpose hf32 idx 7
     const auto enableHf32 = attrs->GetAttrPointer<bool>(enable_hf32_index);
-    OP_CHECK_IF(groups == nullptr, CUBE_INNER_ERR_REPORT(opName, "get groups from context fail."), return);
+    OP_CHECK_IF(groups == nullptr, CUBE_INNER_ERR_REPORT(opName, "failed to get groups from context."), return);
     if (opType_ == optiling::OpTypeV2::kConv3DTransposeV2) {
         auto output_paddingShape = GetAttrVector(context_, OUTPUT_PADDING_INDEX, kConv3DbpDim, "output_padding");
         const auto offset = attrs->GetAttrPointer<int64_t>(OFFSET_X_INDEX);

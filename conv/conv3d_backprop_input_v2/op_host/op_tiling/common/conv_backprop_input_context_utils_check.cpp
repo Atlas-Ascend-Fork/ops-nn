@@ -50,7 +50,7 @@ bool GetFusionMode(Conv3dBpInputV2RunInfo& runInfoV2, const char* opName, const 
             runInfoV2.enRelu0 = ((fusionModeValue & 0x1ULL) != 0ULL) ? 1 : 0;
             runInfoV2.enRelu1 = ((fusionModeValue & 0x2ULL) != 0ULL) ? 1 : 0;
         } else {
-            OP_LOGW(opName, "relu flag is not support, so we set 0 as default");
+            OP_LOGW(opName, "relu flag is not supported, so we set 0 as default");
             runInfoV2.enRelu0 = 0; // for extendConvTranspose fixpipe fusion pass, default value is 0
             runInfoV2.enRelu1 = 0;
         }
@@ -367,18 +367,30 @@ bool CheckGroupsDivisibility(const char* opName, const OtherParams& otherParams,
                              const Conv3dBpInputV2RunInfo& runInfoV2)
 {
     OP_CHECK_IF(!CheckValue(static_cast<int32_t>(otherParams.a_shape.c % static_cast<int64_t>(runInfoV2.groups)), 0),
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "cout", std::to_string(otherParams.a_shape.c),
-                                                      "cout must be exactly divisible by groups"),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    opName, "cout", std::to_string(otherParams.a_shape.c),
+                    FormatString("cout must be exactly divisible by groups, groups is %d, remainder is %ld",
+                                 runInfoV2.groups, otherParams.a_shape.c % static_cast<int64_t>(runInfoV2.groups))
+                        .c_str()),
                 return false);
     OP_CHECK_IF(!CheckValue(static_cast<int32_t>(otherParams.c_shape.c % static_cast<int64_t>(runInfoV2.groups)), 0),
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "cin", std::to_string(otherParams.c_shape.c),
-                                                      "cin must be exactly divisible by groups"),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    opName, "cin", std::to_string(otherParams.c_shape.c),
+                    FormatString("cin must be exactly divisible by groups, groups is %d, remainder is %ld",
+                                 runInfoV2.groups, otherParams.c_shape.c % static_cast<int64_t>(runInfoV2.groups))
+                        .c_str()),
                 return false);
-    OP_CHECK_IF(!CheckValue(static_cast<int32_t>(otherParams.c_shape.c),
-                            static_cast<int32_t>(otherParams.b_shape.c * static_cast<int64_t>(runInfoV2.groups))),
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "cout", std::to_string(otherParams.c_shape.c),
-                                                      "c dim of fmap must be equal with filter c multiplied groups"),
-                return false);
+    OP_CHECK_IF(
+        !CheckValue(static_cast<int32_t>(otherParams.c_shape.c),
+                    static_cast<int32_t>(otherParams.b_shape.c * static_cast<int64_t>(runInfoV2.groups))),
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            opName, "cout", std::to_string(otherParams.c_shape.c),
+            FormatString("c dim of fmap must be equal to filter c multiplied by groups, filter c is %ld, groups "
+                         "is %d, expected value is %ld",
+                         otherParams.b_shape.c, runInfoV2.groups,
+                         otherParams.b_shape.c * static_cast<int64_t>(runInfoV2.groups))
+                .c_str()),
+        return false);
     return true;
 }
 
@@ -436,24 +448,33 @@ bool CheckOutputShapeMatch(const char* opName, const OtherParams& otherParams, c
         do_temp != otherParams.a_shape.d,
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
             opName, "dout", std::to_string(otherParams.a_shape.d),
-            FormatString(
-                "the value of dout must be equal to (fmap_d + pad_h + pad_t - filter_d_dilation) / stride_d + 1")
+            FormatString("the value of dout must be equal to (fmap_d + pad_h + pad_t - filter_d_dilation) / stride_d + "
+                         "1, fmap_d is %ld, pad_h is %d, pad_t is %d, filter_d_dilation is %ld, stride_d is %d, "
+                         "expected dout is %ld",
+                         otherParams.fmap_d_padding, otherParams.pad_head_before, otherParams.pad_tail_after,
+                         otherParams.filter_d_dilation, runInfoV2.stride_d, do_temp)
                 .c_str()),
         return false);
     OP_CHECK_IF(
         ho_temp != otherParams.a_shape.h,
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
             opName, "hout", std::to_string(otherParams.a_shape.h),
-            FormatString(
-                "the value of hout must be equal to (fmap_h + pad_u + pad_d - filter_h_dilation) / stride_h + 1")
+            FormatString("the value of hout must be equal to (fmap_h + pad_u + pad_d - filter_h_dilation) / stride_h + "
+                         "1, fmap_h is %ld, pad_u is %d, pad_d is %d, filter_h_dilation is %ld, stride_h is %d, "
+                         "expected hout is %ld",
+                         otherParams.fmap_h_padding, otherParams.pad_up_before, otherParams.pad_down_after,
+                         otherParams.filter_h_dilation, runInfoV2.stride_h, ho_temp)
                 .c_str()),
         return false);
     OP_CHECK_IF(
         wo_temp != otherParams.a_shape.w,
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
             opName, "wout", std::to_string(otherParams.a_shape.w),
-            FormatString(
-                "the value of wout must be equal to (fmap_w + pad_l + pad_r - filter_w_dilation) / stride_w + 1")
+            FormatString("the value of wout must be equal to (fmap_w + pad_l + pad_r - filter_w_dilation) / stride_w + "
+                         "1, fmap_w is %ld, pad_l is %d, pad_r is %d, filter_w_dilation is %ld, stride_w is %d, "
+                         "expected wout is %ld",
+                         otherParams.fmap_w_padding, otherParams.pad_left_before, otherParams.pad_right_after,
+                         otherParams.filter_w_dilation, runInfoV2.stride_w, wo_temp)
                 .c_str()),
         return false);
     return true;
@@ -568,7 +589,10 @@ bool CheckParams(Conv3dBpInputV2RunInfo& runInfoV2, gert::TilingContext* context
                                  dedx_size, filter_size)) {
         return false;
     }
-    OP_CHECK_IF(!CheckL1SizeLimit(runInfoV2, context, otherParams), OP_LOGW("this case may exceed size"), return false);
+    OP_CHECK_IF(!CheckL1SizeLimit(runInfoV2, context, otherParams),
+                OP_LOGW(opName, "this case may exceed L1 size limit, the current size and the upper limit are "
+                                "printed in the detailed size information above"),
+                return false);
     if (!CheckBackpropPadRange(opName, otherParams, kPadUpTmp)) {
         return false;
     }

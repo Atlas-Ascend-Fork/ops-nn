@@ -93,7 +93,7 @@ bool Conv3DDXV2KernelSplitTiling::IsCapable()
 uint64_t Conv3DDXV2KernelSplitTiling::GetTilingKey() const
 {
     const uint64_t tilingKey = GET_TPL_TILING_KEY(loadB2Condition_, kernelSplitMode_, 0);
-    OP_LOGD(context_->GetNodeName(), "loadB2Condition_, loadB1Condition_, kernelSplitMode_ is: [%u, %u, %u]",
+    OP_LOGD(context_->GetNodeName(), "loadB2Condition_, loadB1Condition_, kernelSplitMode_ are: [%u, %u, %u]",
             loadB2Condition_, loadB1Condition_, kernelSplitMode_);
     return tilingKey;
 }
@@ -573,7 +573,7 @@ ge::graphStatus Conv3DDXV2KernelSplitTiling::DoLibApiTiling()
     OP_LOGD(opName_, "Enable kernel split tiling");
     if (isGetTilingFromRepo) {
         OP_LOGD(context_->GetNodeName(),
-                "Conv3DBackpropInputV2 AscendC: KernelSplit get tiling from knowledge_tiling success.");
+                "Conv3DBackpropInputV2 AscendC: KernelSplit got tiling from knowledge_tiling successfully.");
         PrintTilingSummary();
         return ge::GRAPH_SUCCESS;
     }
@@ -599,7 +599,12 @@ ge::graphStatus Conv3DDXV2KernelSplitTiling::DoLibApiTiling()
             // 重新设置核间切分数据，只允许调小baseMN
             SetSingleCoreInfo(coreParams, l0Params);
         } else {
-            CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "params exceed max L1 limit size.");
+            CUBE_INNER_ERR_REPORT(context_->GetNodeName(),
+                                  "params exceed max L1 limit size. baseM:%u, baseN:%u, baseK:%u, stepKa:%u, "
+                                  "stepKb:%u, al1Pbuffer:%u, bl1Pbuffer:%u, l1Size:%lu bytes",
+                                  l0Params.baseM, l0Params.baseN, l0Params.baseK, l1Params.stepKa, l1Params.stepKb,
+                                  static_cast<uint32_t>(l1Params.al1Pbuffer),
+                                  static_cast<uint32_t>(l1Params.bl1Pbuffer), platformInfo_.l1_size);
             return ge::GRAPH_FAILED;
         }
     }
@@ -642,15 +647,15 @@ ge::graphStatus Conv3DDXV2KernelSplitTiling::GetWorkspaceSize()
                                                               static_cast<size_t>(tilingRunInfo_.n0)) *
                                          dtypeByteL0b_; // n0即Cin0
         workspaces[0] += usrSpaceSizeForVecTrans;
-        OP_LOGD(opName_, "Enable vector transpose weight matrix before cube, usrSpaceSize = %ld",
+        OP_LOGD(opName_, "Enable vector transpose weight matrix before cube, usrSpaceSize = %ld bytes",
                 usrSpaceSizeForVecTrans);
     }
 
     if (usrSpaceSizeForKernelSplit_ > 0) {
         workspaces[0] += usrSpaceSizeForKernelSplit_;
-        OP_LOGD(opName_, "Enable kernel split, usrSpaceSize = %ld", usrSpaceSizeForKernelSplit_);
+        OP_LOGD(opName_, "Enable kernel split, usrSpaceSize = %ld bytes", usrSpaceSizeForKernelSplit_);
     }
-    OP_LOGD(opName_, "workspaces[0] = %ld", workspaces[0]);
+    OP_LOGD(opName_, "workspaces[0] = %ld bytes", workspaces[0]);
 
     return ge::GRAPH_SUCCESS;
 }

@@ -60,7 +60,7 @@ ge::graphStatus Conv3DDXV2KernelSplitFullLoadTiling::DoLibApiTiling()
     OP_LOGD(opName_, "Enable kernel split full load tiling");
     if (isGetTilingFromRepo) {
         OP_LOGD(context_->GetNodeName(),
-                "Conv3DBackpropInputV2 AscendC: KernelSplitFullLoad get tiling from knowledge_tiling success.");
+                "Conv3DBackpropInputV2 AscendC: KernelSplitFullLoad got tiling from knowledge_tiling successfully.");
         PrintTilingSummary();
         return ge::GRAPH_SUCCESS;
     }
@@ -85,7 +85,12 @@ ge::graphStatus Conv3DDXV2KernelSplitFullLoadTiling::DoLibApiTiling()
         if (Conv3DDXV2KernelSplitTiling::IsL1ParamsValid(l1Params, l0Params)) {
             Conv3DDXV2KernelSplitTiling::SetSingleCoreInfo(coreParams, l0Params); // 重新设置核间切分数据
         } else {
-            CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "params exceed max L1 limit size.");
+            CUBE_INNER_ERR_REPORT(context_->GetNodeName(),
+                                  "params exceed max L1 limit size. baseM:%u, baseN:%u, baseK:%u, stepKa:%u, "
+                                  "stepKb:%u, al1Pbuffer:%u, bl1Pbuffer:%u, l1Size:%lu bytes",
+                                  l0Params.baseM, l0Params.baseN, l0Params.baseK, l1Params.stepKa, l1Params.stepKb,
+                                  static_cast<uint32_t>(l1Params.al1Pbuffer),
+                                  static_cast<uint32_t>(l1Params.bl1Pbuffer), platformInfo_.l1_size);
             return ge::GRAPH_FAILED;
         }
     }

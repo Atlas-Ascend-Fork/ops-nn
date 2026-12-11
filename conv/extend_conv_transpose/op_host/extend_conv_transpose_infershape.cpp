@@ -89,9 +89,10 @@ static bool GetConv3DXShape(const InferShapeContext* context, size_t x_idx, Form
         shapes.ic = x_shape->GetDim(idx++);
         shapes.in = x_shape->GetDim(idx++);
     } else {
-        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), "x",
-                                               ge::TypeUtils::FormatToAscendString(x_format).GetString(),
-                                               "the format of input x is not supported.");
+        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
+            context->GetNodeName(), "x", ge::TypeUtils::FormatToAscendString(x_format).GetString(),
+            avg_pool3d ? "the format of input x is not supported. Supported formats are NCDHW, NDHWC or DHWCN." :
+                         "the format of input x is not supported. Supported formats are NCDHW or NDHWC.");
         return false;
     }
 
@@ -229,11 +230,15 @@ static bool GetConv3DPads(const InferShapeContext* context, size_t pads_idx, Con
 
     bool negative_pad = std::any_of(pads_list_data, pads_list_data + pads_list->GetSize(),
                                     [](int64_t val) -> bool { return val < 0; });
-    OP_CHECK_IF(
-        negative_pad,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "pads attribute", "less than 0",
-                                              "Each value of pads attribute must be greater than or equal to 0"),
-        return false);
+    OP_CHECK_IF(negative_pad,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "pads attribute",
+                    (std::string("padf=") + std::to_string(attrs.padf) + ", padb=" + std::to_string(attrs.padb) +
+                     ", padu=" + std::to_string(attrs.padu) + ", padd=" + std::to_string(attrs.padd) +
+                     ", padl=" + std::to_string(attrs.padl) + ", padr=" + std::to_string(attrs.padr))
+                        .c_str(),
+                    "Each value of pads attribute must be greater than or equal to 0"),
+                return false);
 
     return true;
 }
