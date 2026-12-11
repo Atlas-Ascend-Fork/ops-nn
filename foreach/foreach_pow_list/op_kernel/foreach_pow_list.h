@@ -327,4 +327,4 @@ __aicore__ inline __gm__ uint64_t ForeachPowList<T>::GetTmpBufferUBSize()
 
 } // namespace ForeachPow
 
-#endif // FOREACH_POW_LIST
+#endif // FOREACH_POW_LIST_H

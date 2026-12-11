@@ -352,7 +352,7 @@ int main() {
   std::vector<aclTensor*> tempOutput{out1, out2};
   aclTensorList* tensorListOutput = aclCreateTensorList(tempOutput.data(), tempOutput.size());
 
-  // 3. Call the CANN operator library API. Replace it with the specific API name.
+  // 3. Call aclnnForeachRoundOffNumber API.
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
   // Call the first-phase API of aclnnForeachRoundOffNumber.

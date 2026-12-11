@@ -200,7 +200,7 @@ aclnnStatus aclnnForeachZeroInplace(
 
 - TensorList中的所有Tensor必须使用相同的数据类型。
 - aclnnForeachZeroInplace在支持的产品上支持非连续Tensor的原地清零，仅更新各Tensor逻辑view对应的元素，shape、stride和offset保持不变，view范围之外的storage数据保持不变。
-- x为空TensorList或所有Tensor均为空时，执行成功空操作。
+- x为空TensorList或所有Tensor均为空时，执行成功，不执行任何计算。
 - 调用方需保证可写Tensor的逻辑元素以及列表中各Tensor的可写区域不重叠；共享storage的多个互不重叠view可以使用。
 - 确定性计算：
   - aclnnForeachZeroInplace默认确定性实现。

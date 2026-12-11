@@ -97,7 +97,7 @@ aclnnStatus aclnnForeachNonFiniteCheckAndUnscale(
     <tr>
       <td>foundInf（aclTensor*）</td>
       <td>输入/输出</td>
-      <td>表示用来标记输入scaledGrads中是否存在Inf或NaN的张量，对应公式中的`foundInf`。发现非有限输入时设为1.0，否则保留调用前值。</td>
+      <td>表示用来标记输入scaledGrads中是否存在Inf或NaN的张量，对应公式中的`foundInf`。发现Inf或NaN输入时设为1.0，否则保留调用前值。</td>
       <td><ul><li>不支持空Tensor。</li><li>仅包含一个元素。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
