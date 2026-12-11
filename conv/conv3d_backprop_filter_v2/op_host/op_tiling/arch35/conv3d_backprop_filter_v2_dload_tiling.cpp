@@ -54,17 +54,18 @@ bool Conv3DBackpropFilterV2DLoadTiling::CheckFormat()
     const auto fmapDesc = context_->GetInputDesc(OUTPUT_BP_INDEX);
     OP_TILING_CHECK(fmapDesc == nullptr, CUBE_INNER_ERR_REPORT("Conv3DBackpropFilterV2", "fmap_desc is null"),
                     return false);
-    auto fmapFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(fmapDesc->GetStorageFormat()));
+    format_.fmapFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(fmapDesc->GetStorageFormat()));
     const auto dedyDesc = context_->GetInputDesc(Y_INDEX);
     OP_TILING_CHECK(dedyDesc == nullptr, CUBE_INNER_ERR_REPORT("Conv3DBackpropFilterV2", "dedyDesc is null"),
                     return false);
-    auto dedyFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(dedyDesc->GetStorageFormat()));
+    format_.dedyFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(dedyDesc->GetStorageFormat()));
     const auto filterDesc = context_->GetOutputDesc(FILTER_INDEX);
     OP_TILING_CHECK(filterDesc == nullptr, CUBE_INNER_ERR_REPORT("Conv3DBackpropFilterV2", "filterDesc is null"),
                     return false);
-    auto filterFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(filterDesc->GetStorageFormat()));
+    format_.filterFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(filterDesc->GetStorageFormat()));
 
-    return fmapFormat == ge::FORMAT_NCDHW && dedyFormat == ge::FORMAT_NCDHW && filterFormat == ge::FORMAT_NCDHW;
+    return format_.fmapFormat == ge::FORMAT_NCDHW && format_.dedyFormat == ge::FORMAT_NCDHW &&
+           format_.filterFormat == ge::FORMAT_NCDHW;
 }
 
 bool Conv3DBackpropFilterV2DLoadTiling::CheckDLoadDtype()
@@ -72,11 +73,14 @@ bool Conv3DBackpropFilterV2DLoadTiling::CheckDLoadDtype()
     // 仅放通 hf32
     if (runInfo_.a_dtype != ge::DataType::DT_FLOAT || runInfo_.b_dtype != ge::DataType::DT_FLOAT ||
         runInfo_.c_dtype != ge::DataType::DT_FLOAT) {
-        OP_LOGD(opName_, "DLoad tiling only supports float");
+        OP_LOGD(opName_, "DLoad tiling only supports float, x dtype:%s, out_backprop dtype:%s, y dtype:%s",
+                ge::TypeUtils::DataTypeToSerialString(runInfo_.a_dtype).c_str(),
+                ge::TypeUtils::DataTypeToSerialString(runInfo_.b_dtype).c_str(),
+                ge::TypeUtils::DataTypeToSerialString(runInfo_.c_dtype).c_str());
         return false;
     }
     if (runInfo_.hf32Flag != 1) {
-        OP_LOGD(opName_, "DLoad tiling only supports hf32");
+        OP_LOGD(opName_, "DLoad tiling only supports hf32, hf32Flag:%u, expected: 1", runInfo_.hf32Flag);
         return false;
     }
     return true;
@@ -87,21 +91,27 @@ bool Conv3DBackpropFilterV2DLoadTiling::CheckDLoadAttrs()
     // kernel 3³、stride/dilation dhw 全 1、pad 六值全 1、groups=1
     if (runInfo_.kd != DLOAD_KERNEL_SIZE_3 || runInfo_.kh != DLOAD_KERNEL_SIZE_3 ||
         runInfo_.kw != DLOAD_KERNEL_SIZE_3) {
-        OP_LOGD(opName_, "DLoad tiling only supports 3*3*3 kernel");
+        OP_LOGD(opName_, "DLoad tiling only supports 3*3*3 kernel, kd:%d, kh:%d, kw:%d, expected kernel size:%u",
+                runInfo_.kd, runInfo_.kh, runInfo_.kw, DLOAD_KERNEL_SIZE_3);
         return false;
     }
     if (runInfo_.stride_d != 1 || runInfo_.stride_h != 1 || runInfo_.stride_w != 1 || runInfo_.dilation_d != 1 ||
         runInfo_.dilation_h != 1 || runInfo_.dilation_w != 1) {
-        OP_LOGD(opName_, "DLoad tiling only supports stride/dilation 1");
+        OP_LOGD(opName_,
+                "DLoad tiling only supports stride/dilation 1, stride[d, h, w]:[%d, %d, %d], dilation[d, h, "
+                "w]:[%d, %d, %d]",
+                runInfo_.stride_d, runInfo_.stride_h, runInfo_.stride_w, runInfo_.dilation_d, runInfo_.dilation_h,
+                runInfo_.dilation_w);
         return false;
     }
     if (runInfo_.pad_f != 1 || runInfo_.pad_b != 1 || runInfo_.pad_u != 1 || runInfo_.pad_d != 1 ||
         runInfo_.pad_l != 1 || runInfo_.pad_r != 1) {
-        OP_LOGD(opName_, "DLoad tiling only supports pad 1");
+        OP_LOGD(opName_, "DLoad tiling only supports pad 1, pad[f, b, u, d, l, r]:[%d, %d, %d, %d, %d, %d]",
+                runInfo_.pad_f, runInfo_.pad_b, runInfo_.pad_u, runInfo_.pad_d, runInfo_.pad_l, runInfo_.pad_r);
         return false;
     }
     if (runInfo_.groups != 1) {
-        OP_LOGD(opName_, "DLoad tiling only supports groups 1");
+        OP_LOGD(opName_, "DLoad tiling only supports groups 1, groups:%d, expected: 1", runInfo_.groups);
         return false;
     }
     return true;
@@ -121,7 +131,9 @@ bool Conv3DBackpropFilterV2DLoadTiling::CheckShape()
             return true;
         }
     }
-    OP_LOGD(opName_, "DLoad tiling shape mismatch");
+    OP_LOGD(opName_, "DLoad tiling shape mismatch, batch:%d, co:%d, dout:%d, ho:%d, wo:%d, ci:%d, di:%d, hi:%d, wi:%d",
+            runInfo_.batch, runInfo_.co, runInfo_.dout, runInfo_.ho, runInfo_.wo, runInfo_.ci, runInfo_.di, runInfo_.hi,
+            runInfo_.wi);
     return false;
 }
 
@@ -131,7 +143,13 @@ bool Conv3DBackpropFilterV2DLoadTiling::IsCapable()
         return false;
     }
     if (!CheckFormat()) {
-        OP_LOGD(opName_, "current format is not supported by DLoad tiling");
+        OP_LOGD(opName_,
+                "current format is not supported by DLoad tiling, x format:%s, out_backprop format:%s, filter "
+                "format:%s, expected format:%s",
+                ge::TypeUtils::FormatToSerialString(format_.fmapFormat).c_str(),
+                ge::TypeUtils::FormatToSerialString(format_.dedyFormat).c_str(),
+                ge::TypeUtils::FormatToSerialString(format_.filterFormat).c_str(),
+                ge::TypeUtils::FormatToSerialString(ge::FORMAT_NCDHW).c_str());
         return false;
     }
     if (!CheckDLoadDtype()) {
