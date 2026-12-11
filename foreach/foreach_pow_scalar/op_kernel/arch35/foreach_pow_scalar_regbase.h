@@ -51,6 +51,10 @@ constexpr Reg::CastTrait POW_CAST_FLOAT_TO_STORAGE = {
     RoundMode::CAST_RINT,
 };
 
+// 高精度除法（对齐 math/Pow ComputeRec / ComputeSquareRec 的 DivSpecificMode{..., true}）。
+// 用于 -1 / -2 次幂（倒数），避免默认近似除法相对 torch 精确 1/x 的 1 ULP 偏差。
+constexpr Reg::DivSpecificMode POW_DIV_HIGH_PRECISION = {Reg::MaskMergeMode::ZEROING, true};
+
 // float classes (exponent classified once per launch) and the two int32 modes.
 enum PowClass : int32_t {
     POW_ZERO = 0,
@@ -247,11 +251,11 @@ __aicore__ inline void PowVF(__ubuf__ T* inAddr, __ubuf__ T* outAddr, int32_t sI
                     Reg::Mul(yf, tmp, xf, mask);
                 } else if constexpr (MODE == POW_NEG_ONE) {
                     Reg::Duplicate(tmp, 1.0f, mask);
-                    Reg::Div(yf, tmp, xf, mask);
+                    Reg::Div<float, &POW_DIV_HIGH_PRECISION>(yf, tmp, xf, mask);
                 } else if constexpr (MODE == POW_NEG_TWO) {
                     Reg::Mul(tmp, xf, xf, mask);
-                    Reg::Duplicate(yf, 1.0f, mask);
-                    Reg::Div(yf, yf, tmp, mask);
+                    Reg::Duplicate(absf, 1.0f, mask);
+                    Reg::Div<float, &POW_DIV_HIGH_PRECISION>(yf, absf, tmp, mask);
                 } else if constexpr (MODE == POW_GENERAL_INT) {
                     Reg::Abs(tmp, xf, mask);
                     Reg::Ln(tmp, tmp, mask);
