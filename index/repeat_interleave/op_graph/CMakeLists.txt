@@ -8,5 +8,4 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-message(STATUS "=== Debug: start ops.index.repeat_interleave.op_host.CMakeLists.txt ")
 add_graph_plugin_sources()
