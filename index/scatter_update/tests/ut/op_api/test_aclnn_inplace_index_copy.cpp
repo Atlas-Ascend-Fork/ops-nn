@@ -378,6 +378,37 @@ TEST_F(l2_inplace_index_copy_test, aclnnInplaceIndexCopy_float_nd_empty_tensor)
     ut.TestPrecision();
 }
 
+// 空 source 且 index 非空（selfRef 为标量、source 在非 dim 轴上长度为 0 时才能通过 shape 校验）：
+// inplace 语义为 selfRef 保持不变，第一段接口走早退且不下发算子，workspace 为 0。
+TEST_F(l2_inplace_index_copy_test, aclnnInplaceIndexCopy_empty_source_nonempty_index)
+{
+    // self input
+    const vector<int64_t>& selfShape = {};
+    aclDataType selfDtype = ACL_FLOAT;
+    aclFormat selfFormat = ACL_FORMAT_ND;
+    // index input
+    const vector<int64_t>& indexShape = {1};
+    aclDataType indexDtype = ACL_INT64;
+    aclFormat indexFormat = ACL_FORMAT_ND;
+    // source input
+    const vector<int64_t>& sourceShape = {1, 0};
+    aclDataType sourceDtype = ACL_FLOAT;
+    aclFormat sourceFormat = ACL_FORMAT_ND;
+
+    auto selfTensorDesc = TensorDesc(selfShape, selfDtype, selfFormat).Value(vector<float>{5.0});
+    auto indexTensorDesc = TensorDesc(indexShape, indexDtype, indexFormat).Value(vector<int32_t>{0});
+    auto sourceTensorDesc = TensorDesc(sourceShape, sourceDtype, sourceFormat);
+
+    auto ut = OP_API_UT(aclnnInplaceIndexCopy, INPUT(selfTensorDesc, 0, indexTensorDesc, sourceTensorDesc), OUTPUT());
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+    EXPECT_EQ(workspaceSize, 0U);
+
+    ut.TestPrecision();
+}
+
 // 边界值
 TEST_F(l2_inplace_index_copy_test, aclnnInplaceIndexCopy_float32_nd_boundary_value)
 {

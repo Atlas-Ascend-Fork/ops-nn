@@ -273,3 +273,33 @@ TEST_F(l2_scatter_nd_test, case_17)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+// 空 indices/updates（issue #8183）：语义为 out = data 的拷贝，
+// 第一段接口需成功并正常编排拷贝（不得静默跳过输出写入）。
+TEST_F(l2_scatter_nd_test, case_18_empty_indices_updates)
+{
+    auto self = TensorDesc({8, 4}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>(8 * 4, 1.0f));
+    auto indices = TensorDesc({0, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto updates = TensorDesc({0, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({8, 4}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>(8 * 4, 0.0f));
+    auto ut = OP_API_UT(aclnnScatterNd, INPUT(self, indices, updates, out), OUTPUT());
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    // UT 中 l0 算子（Contiguous/ViewCopy）链接为桩实现，无法断言拷贝是否被编排，
+    // 本用例仅做冒烟校验；out == data 的数值校验需在 NPU 上进行
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// data 为空（indices/updates 同为空）：out 为空无需拷贝，第一段接口成功返回且 workspace 为 0
+TEST_F(l2_scatter_nd_test, case_19_empty_data)
+{
+    auto self = TensorDesc({0, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indices = TensorDesc({0, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto updates = TensorDesc({0, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({0, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnScatterNd, INPUT(self, indices, updates, out), OUTPUT());
+    uint64_t workspaceSize = 1;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+    EXPECT_EQ(workspaceSize, 0);
+}

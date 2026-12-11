@@ -137,7 +137,17 @@ aclnnStatus aclnnScatterNdGetWorkspaceSize(const aclTensor* data, const aclTenso
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
 
     if (data->IsEmpty() || indices->IsEmpty() || updates->IsEmpty()) {
-        *workspaceSize = 0;
+        if (!data->IsEmpty()) {
+            // 空 indices/updates 语义为 out = data 的拷贝，早退前需补一次拷贝写入 out；
+            // data/out 均为空时无需写入
+            auto dataContiguous = l0op::Contiguous(data, uniqueExecutor.get());
+            CHECK_RET(dataContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            auto viewCopyResult = l0op::ViewCopy(dataContiguous, out, uniqueExecutor.get());
+            CHECK_RET(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            *workspaceSize = uniqueExecutor->GetWorkspaceSize();
+        } else {
+            *workspaceSize = 0;
+        }
         uniqueExecutor.ReleaseTo(executor);
         return ACLNN_SUCCESS;
     }
