@@ -24,17 +24,6 @@ const static uint64_t SIMD_TWO_DIM_TILING_KEY_INT32 = 1000000299UL;
 const static uint64_t SIMD_TWO_DIM_TILING_KEY_INT64 = 1000000300UL;
 const static uint64_t SIMT_TWO_DIM_BASE_KEY = 2000000000UL;
 
-static bool IsPcieThroughImpl(gert::TilingContext* context)
-{
-#if defined(METADEF_VERSION_NUM) && METADEF_VERSION_NUM >= 90200000
-    return context->GetPcieThroughFlag();
-#else
-    return false;
-#endif
-}
-
-bool EmbeddingTilingBase::IsPcieThrough() { return IsPcieThroughImpl(context_); }
-
 ge::graphStatus EmbeddingTilingBase::DoOpTilingForSimd()
 {
     tilingMode_ = TILING_SIMD_TWO_DIM;

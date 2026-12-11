@@ -273,7 +273,7 @@ ge::graphStatus EmbeddingTilingBase::DoOpTiling()
     if (MargeAxis() != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
-    if (IsPcieThrough()) {
+    if (ops::IsPcieThrough(context_)) {
         return DoOpTilingForSimd();
     }
     if (IsSimtTwoDim()) {

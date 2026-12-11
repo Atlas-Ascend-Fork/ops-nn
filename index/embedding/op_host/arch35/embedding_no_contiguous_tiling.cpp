@@ -265,23 +265,6 @@ void EmbeddingNoContiguousTiling::CalcuCore()
     lastCoreElements_ = ySize_ - perCoreElements_ * (usedCoreNum_ - 1);
 }
 
-bool EmbeddingNoContiguousTiling::IsPcieThrough()
-{
-#if defined(METADEF_VERSION_NUM) && METADEF_VERSION_NUM >= 90200000
-    return context_->GetPcieThroughFlag();
-#else
-    return false;
-#endif
-}
-
-bool EmbeddingNoContiguousTiling::IsUseSimdForNoContiguous()
-{
-    if (IsPcieThrough()) {
-        return true;
-    }
-    return false;
-}
-
 void EmbeddingNoContiguousTiling::SimdCalcuCore()
 {
     int64_t aivNum = totalCoreNum_;
@@ -401,7 +384,7 @@ ge::graphStatus EmbeddingNoContiguousTiling::DoOpTiling()
     bool yEnableInt64 = IsEnableInt64(yShape_, yStride_);
     enableInt64_ = (xEnableInt64 || indicesEnableInt64 || yEnableInt64) ? 1 : 0;
 
-    isSimd_ = IsUseSimdForNoContiguous();
+    isSimd_ = ops::IsPcieThrough(context_);
     if (isSimd_) {
         SimdCalcuCore();
         SetSimdTilingData();

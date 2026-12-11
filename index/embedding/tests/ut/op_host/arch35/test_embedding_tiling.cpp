@@ -1364,3 +1364,233 @@ TEST_F(EmbeddingTiling, no_contiguous_y_dim2_x_dim1_mismatch)
 
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
 }
+
+// ==================== embedding_no_contiguous_tiling.cpp 正向用例 ====================
+// 以下用例使用 InputTensors（非连续stride），触发 EmbeddingNoContiguousTiling（priority=0）的 DoOpTiling 成功路径
+struct NoContiguousTilingCase {
+    ge::DataType xDtype;
+    ge::DataType indicesDtype;
+    gert::StorageShape xShape;
+    gert::Stride xStride;
+    gert::StorageShape indicesShape;
+    gert::Stride indicesStride;
+    gert::StorageShape yShape;
+    uint64_t expectedTilingKey;
+    uint64_t expectedBlockDim;
+    const char* expectedTilingData;
+    // PCIe through 场景：ops::IsPcieThrough 返回 true，走 SIMD 切分，按以下三个期望值校验
+    bool pcieThrough = false;
+    int64_t expectedBlockFactor = 0;
+    int64_t expectedTailBlockFactor = 0;
+    int64_t expectedMaxElement = 0;
+};
+
+class EmbeddingNoContiguousPositiveTiling : public EmbeddingTiling,
+                                            public testing::WithParamInterface<NoContiguousTilingCase> {};
+
+TEST_P(EmbeddingNoContiguousPositiveTiling, no_contiguous_tiling)
+{
+    const auto& testCase = GetParam();
+    gert::TensorV2 xTensor(testCase.xShape, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                           gert::TensorPlacement::kOnHost, testCase.xDtype, nullptr, nullptr, testCase.xStride, 0);
+    gert::TensorV2 indicesTensor(testCase.indicesShape, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                                 gert::TensorPlacement::kOnHost, testCase.indicesDtype, nullptr, nullptr,
+                                 testCase.indicesStride, 0);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    string compileInfoString = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true, "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 64}
+                          })";
+    optiling::EmbeddingCompileInfo compileInfo;
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs(
+                                {const_cast<char*>(compileInfoString.c_str()), reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    map<string, string> socVersion;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics, socVersion);
+
+    std::string opType("Embedding");
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
+    ASSERT_NE(impl, nullptr);
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersion);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                           intrinsics);
+    ASSERT_EQ(impl->tiling_parse(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto tilingData = gert::TilingData::CreateCap(4096);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    ASSERT_NE(tilingData, nullptr);
+    std::vector<gert::TensorV2*> inputTensors = {&xTensor, &indicesTensor};
+    std::vector<gert::StorageShape> outputShapes(1, testCase.yShape);
+    std::vector<void*> outputShapesRef(1, &outputShapes[0]);
+    gert::TilingContextFaker tilingContextFaker;
+    tilingContextFaker.SetOpType(opType)
+        .NodeIoNum(2, 1)
+        .IrInstanceNum({1, 1}, {1})
+        .OutputShapes(outputShapesRef)
+        .InputTensors(inputTensors)
+        .NodeInputTd(0, testCase.xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(1, testCase.indicesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(0, testCase.xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+        .TilingData(tilingData.get())
+        .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()));
+    if (testCase.pcieThrough) {
+        tilingContextFaker.SetPcieThroughFlag(true);
+    }
+    auto holder = tilingContextFaker.Build();
+
+    auto tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    // InputTensors supplies the TensorV2 objects; set their descriptor types explicitly.
+    auto* nodeInfo = tilingContext->GetComputeNodeInfo();
+    ASSERT_NE(nodeInfo, nullptr);
+    nodeInfo->MutableInputTdInfo(0)->SetDataType(testCase.xDtype);
+    nodeInfo->MutableInputTdInfo(1)->SetDataType(testCase.indicesDtype);
+
+    EXPECT_EQ(impl->tiling(tilingContext), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingContext->GetTilingKey(), testCase.expectedTilingKey);
+    EXPECT_EQ(tilingContext->GetBlockDim(), testCase.expectedBlockDim);
+    if (!testCase.pcieThrough) {
+        EXPECT_EQ(TilingData2Str(tilingContext->GetRawTilingData()), testCase.expectedTilingData);
+    } else {
+        // 字段顺序与 EmbeddingNoContiguousSimdTilingData 保持一致
+        struct {
+            int16_t needCoreNum;
+            int32_t indiceFactor;
+            int32_t dtypeSize;
+            int64_t gatherDimSize;
+            int64_t gatherSize;
+            int64_t innerSize;
+            int64_t indicesDim1Size;
+            int64_t xDim0Stride;
+            int64_t xDim1Stride;
+            int64_t indicesDim0Stride;
+            int64_t indicesDim1Stride;
+            int64_t blockFactor;
+            int64_t tailBlockFactor;
+            int64_t maxElement;
+        } simdResult{};
+        ASSERT_GE(tilingContext->GetRawTilingData()->GetDataSize(), sizeof(simdResult));
+        ASSERT_EQ(
+            memcpy_s(&simdResult, sizeof(simdResult), tilingContext->GetRawTilingData()->GetData(), sizeof(simdResult)),
+            EOK);
+        EXPECT_EQ(static_cast<uint64_t>(simdResult.needCoreNum), testCase.expectedBlockDim);
+        EXPECT_EQ(simdResult.indiceFactor, static_cast<int32_t>(8192 / ge::GetSizeByDataType(testCase.indicesDtype)));
+        EXPECT_EQ(simdResult.dtypeSize, static_cast<int32_t>(ge::GetSizeByDataType(testCase.xDtype)));
+        EXPECT_EQ(simdResult.gatherDimSize, testCase.xShape.GetShape().GetDim(0));
+        EXPECT_EQ(simdResult.gatherSize, testCase.indicesShape.GetShape().GetShapeSize());
+        EXPECT_EQ(simdResult.innerSize, testCase.xShape.GetShape().GetDim(1));
+        EXPECT_EQ(simdResult.indicesDim1Size, testCase.indicesShape.GetShape().GetDim(1));
+        EXPECT_EQ(simdResult.xDim0Stride, testCase.xStride.GetStride(0));
+        EXPECT_EQ(simdResult.xDim1Stride, testCase.xStride.GetStride(1));
+        EXPECT_EQ(simdResult.indicesDim0Stride, testCase.indicesStride.GetStride(0));
+        EXPECT_EQ(simdResult.indicesDim1Stride, testCase.indicesStride.GetStride(1));
+        EXPECT_EQ(simdResult.blockFactor, testCase.expectedBlockFactor);
+        EXPECT_EQ(simdResult.tailBlockFactor, testCase.expectedTailBlockFactor);
+        EXPECT_EQ(simdResult.maxElement, testCase.expectedMaxElement);
+    }
+    ASSERT_NE(tilingContext->GetWorkspaceSizes(1), nullptr);
+    EXPECT_EQ(tilingContext->GetWorkspaceSizes(1)[0], 16 * 1024 * 1024);
+}
+
+INSTANTIATE_TEST_SUITE_P(NoContiguous, EmbeddingNoContiguousPositiveTiling,
+                         testing::Values(NoContiguousTilingCase{ge::DT_FLOAT,
+                                                                ge::DT_INT32,
+                                                                {{100, 2048}, {100, 2048}},
+                                                                {4096, 1},
+                                                                {{10, 50}, {10, 50}},
+                                                                {100, 1},
+                                                                {{10, 50, 2048}, {10, 50, 2048}},
+                                                                104,
+                                                                63,
+                                                                "2048 1024000 100 2048 50 4096 1 100 1 63 16384 8192 "},
+                                         NoContiguousTilingCase{
+                                             ge::DT_FLOAT16,
+                                             ge::DT_INT64,
+                                             {{1000, 2048}, {1000, 2048}},
+                                             {4194304, 1},
+                                             {{10, 50}, {10, 50}},
+                                             {100, 1},
+                                             {{10, 50, 2048}, {10, 50, 2048}},
+                                             112,
+                                             63,
+                                             "1024 1024000 1000 2048 50 4194304 1 100 1 63 16384 8192 "},
+                                         NoContiguousTilingCase{ge::DT_INT8,
+                                                                ge::DT_INT32,
+                                                                {{100, 2048}, {100, 2048}},
+                                                                {4096, 1},
+                                                                {{10, 50}, {10, 50}},
+                                                                {50, 1},
+                                                                {{10, 50, 2048}, {10, 50, 2048}},
+                                                                101,
+                                                                63,
+                                                                "2048 1024000 100 2048 50 4096 1 50 1 63 16384 8192 "},
+                                         NoContiguousTilingCase{ge::DT_FLOAT16,
+                                                                ge::DT_INT32,
+                                                                {{100, 8}, {100, 8}},
+                                                                {4096, 1},
+                                                                {{2, 3}, {2, 3}},
+                                                                {100, 1},
+                                                                {{2, 3, 8}, {2, 3, 8}},
+                                                                102,
+                                                                1,
+                                                                "128 48 100 8 3 4096 1 100 1 1 48 48 "},
+                                         NoContiguousTilingCase{ge::DT_FLOAT,
+                                                                ge::DT_INT64,
+                                                                {{100, 10}, {100, 10}},
+                                                                {4096, 1},
+                                                                {{10, 3}, {10, 3}},
+                                                                {100, 1},
+                                                                {{10, 3, 10}, {10, 3, 10}},
+                                                                104,
+                                                                3,
+                                                                "128 300 100 10 3 4096 1 100 1 3 128 44 "},
+                                         NoContiguousTilingCase{ge::DT_FLOAT,
+                                                                ge::DT_INT32,
+                                                                {{100, 2048}, {100, 2048}},
+                                                                {4096, 1},
+                                                                {{10, 50}, {10, 50}},
+                                                                {100, 1},
+                                                                {{10, 50, 2048}, {10, 50, 2048}},
+                                                                150,
+                                                                64,
+                                                                "",
+                                                                true,
+                                                                7,
+                                                                52,
+                                                                23552},
+                                         NoContiguousTilingCase{ge::DT_FLOAT16,
+                                                                ge::DT_INT64,
+                                                                {{100, 8}, {100, 8}},
+                                                                {4096, 1},
+                                                                {{2, 3}, {2, 3}},
+                                                                {100, 1},
+                                                                {{2, 3, 8}, {2, 3, 8}},
+                                                                151,
+                                                                6,
+                                                                "",
+                                                                true,
+                                                                0,
+                                                                6,
+                                                                47104}));
