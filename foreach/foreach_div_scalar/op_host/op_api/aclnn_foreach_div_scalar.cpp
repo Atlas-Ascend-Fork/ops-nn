@@ -78,7 +78,7 @@ static inline bool CheckFormat(const aclTensorList* self, const aclTensorList* o
     for (uint64_t i = 0; i < self->Size(); i++) {
         if (IsPrivateFormat((*out)[i]->GetStorageFormat()) || IsPrivateFormat((*self)[i]->GetStorageFormat())) {
             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s",
-                                   "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
+                                   "Format only supports ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
             REPORT_PREDEFINED_ERR_MSG(
                 "EZ0035", (std::vector<const char*>{"param_name", "op_name", "incorrect_format", "reason"}),
                 (std::vector<const char*>{

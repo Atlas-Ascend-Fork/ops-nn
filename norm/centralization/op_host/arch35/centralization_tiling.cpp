@@ -470,7 +470,9 @@ static ge::graphStatus ValidateInputs(gert::TilingContext* context, int64_t& ran
     OP_CHECK_NULL_WITH_CONTEXT(context, yDesc);
     if (yDesc->GetDataType() != dtype) {
         OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "y", Ops::Base::ToString(yDesc->GetDataType()).c_str(),
-                                  "the same dtype as x");
+                                  ("the same dtype as x, but got y [" + Ops::Base::ToString(yDesc->GetDataType()) +
+                                   "] and x [" + Ops::Base::ToString(dtype) + "]")
+                                      .c_str());
         return GRAPH_FAILED;
     }
     const auto xFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(xDesc->GetStorageFormat()));

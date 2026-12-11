@@ -96,8 +96,7 @@ static ge::graphStatus ReadScalarAsFp32(gert::TilingContext* context, int32_t in
         if (data == nullptr) {
             // TTK/aclnn tiling context: data 为设备地址或 nullptr，host 端不可访问
             OP_LOGD(context,
-                    "InplaceApplyCenteredRMSProp: scalar input %d data is nullptr, "
-                    "kernel will read from GM",
+                    "InplaceApplyCenteredRMSProp: host cannot read scalar input %d data, kernel will read from GM",
                     index);
             return ge::GRAPH_FAILED;
         }
@@ -108,8 +107,7 @@ static ge::graphStatus ReadScalarAsFp32(gert::TilingContext* context, int32_t in
         if (data == nullptr) {
             // TTK/aclnn tiling context: data 为设备地址或 nullptr，host 端不可访问
             OP_LOGD(context,
-                    "InplaceApplyCenteredRMSProp: scalar input %d (FP16) data is nullptr, "
-                    "kernel will read from GM",
+                    "InplaceApplyCenteredRMSProp: host cannot read FP16 scalar input %d data, kernel will read from GM",
                     index);
             return ge::GRAPH_FAILED;
         }

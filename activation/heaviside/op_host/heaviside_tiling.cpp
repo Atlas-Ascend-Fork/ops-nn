@@ -137,7 +137,9 @@ ge::graphStatus HeavisideTiling::RunBigKernelTiling()
     if (inputShapeSize == std::numeric_limits<int64_t>::min() ||
         valuesShapeSize == std::numeric_limits<int64_t>::min()) {
         OP_LOGE(tilingContext->GetNodeName(),
-                "input/values shape size overflow (GetShapeSize returned the invalid sentinel).");
+                "input/values shape size overflow, inputShapeSize=%ld, valuesShapeSize=%ld (GetShapeSize returned the "
+                "invalid sentinel)",
+                inputShapeSize, valuesShapeSize);
         return ge::GRAPH_FAILED;
     }
     if (inputShape.GetDimNum() > static_cast<size_t>(MAX_INPUT_DIM_NUM)) {

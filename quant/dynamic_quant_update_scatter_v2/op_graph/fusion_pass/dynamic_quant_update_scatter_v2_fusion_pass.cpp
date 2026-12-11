@@ -500,7 +500,7 @@ bool DynamicQuantUpdateScatterV2FusionPass::MeetRequirements(const std::unique_p
     }
 
     if (!IsAllNodeNotNull(input_nodes)) {
-        OPS_LOG_I(PASS_NAME.c_str(), "Check All NodeNotNull Fail");
+        OPS_LOG_I(PASS_NAME.c_str(), "All NodeNotNull check not passed, skip fusion.");
         return false;
     }
 
@@ -517,22 +517,22 @@ bool DynamicQuantUpdateScatterV2FusionPass::MeetRequirements(const std::unique_p
     GetOutputDtype(output_dtypes, input_nodes, output_nodes);
 
     if (!IsTargetPlatform()) {
-        OPS_LOG_I(PASS_NAME.c_str(), "CheckPlatform Fail");
+        OPS_LOG_I(PASS_NAME.c_str(), "CheckPlatform check not passed, skip fusion.");
         return false;
     }
 
     if (!IsAllInputShapeRight(input_shapes)) {
-        OPS_LOG_I(PASS_NAME.c_str(), "CheckAllInputShape Fail");
+        OPS_LOG_I(PASS_NAME.c_str(), "CheckAllInputShape check not passed, skip fusion.");
         return false;
     }
 
     if (!IsAllInputDtypeRight(input_dtypes)) {
-        OPS_LOG_I(PASS_NAME.c_str(), "CheckAllInputDtype Fail");
+        OPS_LOG_I(PASS_NAME.c_str(), "CheckAllInputDtype check not passed, skip fusion.");
         return false;
     }
 
     if (!IsAllOutputDtypeRight(output_dtypes)) {
-        OPS_LOG_I(PASS_NAME.c_str(), "CheckAllOutputDtype Fail");
+        OPS_LOG_I(PASS_NAME.c_str(), "CheckAllOutputDtype check not passed, skip fusion.");
         return false;
     }
     return true;

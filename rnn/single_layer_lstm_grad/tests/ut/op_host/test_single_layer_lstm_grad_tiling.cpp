@@ -281,7 +281,8 @@ TEST_F(SingleLayerLstmGradTiling, rejects_overflowing_generic_workspace_shapes)
 // oversized hidden use the Cube/wide pipeline (key 0).
 void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64_t inputSize, int64_t hiddenSize,
                                           bool hasSeq, ge::DataType dataType, uint64_t expectTilingKey,
-                                          bool checkWorkspace = false)
+                                          bool checkWorkspace = false, uint64_t ubSizeOverride = 0,
+                                          ge::graphStatus expectStatus = ge::GRAPH_SUCCESS)
 {
     gert::StorageShape xShape = {{timeStep, batch, inputSize}, {timeStep, batch, inputSize}};
     gert::StorageShape inith0Shape = {{1, batch, hiddenSize}, {1, batch, hiddenSize}};
@@ -300,7 +301,11 @@ void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64
     "UB_SIZE": 253952, "L2_SIZE": 134217728, "L1_SIZE": 524288,
     "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144,
     "CORE_NUM": 64, "socVersion": "Ascend950"}})";
-    GetPlatFormInfos(COMPILE_INFO_STRING_950.c_str(), socInfos, aicoreSpec, intrinsics, socVersion);
+    std::string compileInfoStr = COMPILE_INFO_STRING_950;
+    if (ubSizeOverride != 0) {
+        compileInfoStr.replace(compileInfoStr.find("253952"), 6, std::to_string(ubSizeOverride));
+    }
+    GetPlatFormInfos(compileInfoStr.c_str(), socInfos, aicoreSpec, intrinsics, socVersion);
 
     fe::PlatFormInfos platformInfo;
     platformInfo.Init();
@@ -362,7 +367,10 @@ void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64
     tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     tilingContext->GetPlatformInfo()->SetPlatformRes("version", socVersion);
 
-    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingFunc(tilingContext), expectStatus);
+    if (expectStatus != ge::GRAPH_SUCCESS) {
+        return;
+    }
     ASSERT_EQ(tilingContext->GetTilingKey(), expectTilingKey);
     if (checkWorkspace) {
         /* Every AscendC operator reserves the library's own workspace, so the total is never zero;
@@ -422,6 +430,11 @@ TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_seq_fallback)
 }
 
 // A hidden axis that fits the small-path UB budget also stays on the regbase path at fp32.
+TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_insufficient_ub)
+{
+    TestSingleLayerLstmGradTilingRegbase(8, 4, 32, 128, false, ge::DT_FLOAT, 20000, false, 32 * 1024, ge::GRAPH_FAILED);
+}
+
 TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_blocked_hidden)
 {
     TestSingleLayerLstmGradTilingRegbase(8, 4, 32, 128, false, ge::DT_FLOAT, 20000);

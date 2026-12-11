@@ -347,7 +347,7 @@ ge::graphStatus BatchNorm3DGradInferBase::GetShapeAttrsInfo()
 
     const bool* isTrainingPtr = attrs->GetBool(PARAM_ATTRS_ISTRAING_INDEX);
     bool isTraining = (isTrainingPtr == nullptr) ? true : *isTrainingPtr;
-    OP_CHECK_IF(isTraining == true, OP_LOGD(context_, "This node only support inference."),
+    OP_CHECK_IF(isTraining == true, OP_LOGD(context_, "This node only supports inference."),
                 return ge::GRAPH_PARAM_INVALID);
 
     const float* epsilonPtr = attrs->GetFloat(PARAM_ATTRS_EPSILON_INDEX);

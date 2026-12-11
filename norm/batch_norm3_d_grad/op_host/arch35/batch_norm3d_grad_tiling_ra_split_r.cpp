@@ -92,9 +92,10 @@ ge::graphStatus BatchNorm3DGradTilingRASplitR::Stage0Stage1UbTiling()
     uint64_t aElemUbSize = Ops::Base::CeilAlign(aFactorAlign_ * STAGE0_A_ELEM_NUM * DOUBLE_BUFF * FLOAT_BYTE_SIZE,
                                                 blockSize / FLOAT_BYTE_SIZE);
     uint64_t oneStepUbSize = rElemUbSize + cacheBuffSize + aElemUbSize;
-    OP_CHECK_IF(ubSize < oneStepUbSize,
-                OP_LOGE_WITHOUT_REPORT(context_, "ubSize %lu less than oneStepUbSize: %lu.", ubSize, oneStepUbSize),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        ubSize < oneStepUbSize,
+        OP_LOGE_WITHOUT_REPORT(context_, "ubSize %lu bytes less than oneStepUbSize %lu bytes.", ubSize, oneStepUbSize),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -106,7 +107,7 @@ ge::graphStatus BatchNorm3DGradTilingRASplitR::Stage2UbTiling()
                                                 blockSize / dyTypeSize_);
     // 相等时 FloorDiv 结果为 0，后续 CeilDiv/取模会除零，必须按不可行处理。
     OP_CHECK_IF(ubSize <= aElemUbSize + rElemUbSize,
-                OP_LOGE_WITHOUT_REPORT(context_, "ubSize %lu not greater than oneTileUbSize: %lu.", ubSize,
+                OP_LOGE_WITHOUT_REPORT(context_, "ubSize %lu bytes not greater than oneTileUbSize %lu bytes.", ubSize,
                                        aElemUbSize + rElemUbSize),
                 return ge::GRAPH_FAILED);
     int64_t dxLoopFactor = Ops::Base::FloorDiv(ubSize - aElemUbSize, rElemUbSize);
@@ -125,7 +126,7 @@ uint64_t BatchNorm3DGradTilingRASplitR::GetTilingKey() const { return BNG_RA_SPL
 ge::graphStatus BatchNorm3DGradTilingRASplitR::GetWorkspaceSize()
 {
     workspaceSize_ = BNG_WORKSPACE_RESERVED + usedCoreNum_ * aDim * FLOAT_BYTE_SIZE * WORKSPACE_NUM;
-    OP_LOGI(context_->GetNodeName(), "Workspace size: %ld", workspaceSize_);
+    OP_LOGI(context_->GetNodeName(), "Workspace size: %ld bytes", workspaceSize_);
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
     workspaces[0] = workspaceSize_;

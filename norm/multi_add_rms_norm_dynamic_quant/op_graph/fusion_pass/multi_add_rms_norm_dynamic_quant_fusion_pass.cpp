@@ -127,7 +127,7 @@ static bool IsTargetPlatform()
     bool is_platform910_93 = soc == SOC_ASCEND910_93;
     OPS_LOG_I(PASS_NAME.c_str(), "Platform short soc: %s", soc.c_str());
     if (!is_platform910b && !is_platform910_93) {
-        OPS_LOG_I(PASS_NAME.c_str(), "Platform is not support, only work on 910b or 910_93.");
+        OPS_LOG_I(PASS_NAME.c_str(), "Platform is not supported, only works on 910b or 910_93.");
         return false;
     }
     return true;
@@ -137,7 +137,6 @@ static bool IsAllNodeNotNull(const std::vector<NodeIo>& input_nodes)
 {
     AscendString node_type;
     for (const auto& input_node : input_nodes) {
-        OPS_LOG_I(PASS_NAME.c_str(), "Check if node not null.");
         input_node.node.GetType(node_type);
         OP_LOGE_IF(&input_node.node == nullptr, false, PASS_NAME.c_str(), "node %s can't be null.",
                    node_type.GetString());
@@ -328,7 +327,7 @@ static std::tuple<int64_t, int64_t, bool> GetMatchedNodes(const std::vector<Node
                                                           std::vector<NodeIo>& matched_adds,
                                                           std::vector<NodeIo>& matched_addrns)
 {
-    OPS_LOG_I(PASS_NAME.c_str(), "GetMatchedNodes for specify subgraph.");
+    OPS_LOG_I(PASS_NAME.c_str(), "GetMatchedNodes for the specified subgraph.");
     int64_t p_add_num = 0;
     int64_t p_smooth_num = 0;
     bool has_reshape = false;
@@ -361,7 +360,7 @@ static std::tuple<int64_t, int64_t, bool> GetMatchedNodes(const std::vector<Node
 
 static bool IsMaxAdd(const std::vector<NodeIo>& input_nodes)
 {
-    OPS_LOG_I(PASS_NAME.c_str(), "Check IsMaxAdd for specify subgraph.");
+    OPS_LOG_I(PASS_NAME.c_str(), "Check IsMaxAdd for the specified subgraph.");
     std::vector<NodeIo> local_matched_adds;
     for (const auto& input_node : input_nodes) {
         AscendString node_type;
@@ -383,7 +382,7 @@ static bool IsMaxAdd(const std::vector<NodeIo>& input_nodes)
 
 static bool IsMaxSmooth(const std::vector<NodeIo>& input_nodes, int64_t& patern_smooth_num)
 {
-    OPS_LOG_I(PASS_NAME.c_str(), "Check IsMaxSmooth for specify subgraph.");
+    OPS_LOG_I(PASS_NAME.c_str(), "Check IsMaxSmooth for the specified subgraph.");
     int64_t smooth_cnt = 0;
     for (const auto& input_node : input_nodes) {
         AscendString node_type;
@@ -449,7 +448,7 @@ static bool IsAddRmsNormOutputValid(const std::vector<NodeIo>& matched_addrns, i
 static bool IsMaxSubGraph(const std::vector<NodeIo>& input_nodes, int64_t& patern_add_num, int64_t& patern_smooth_num,
                           bool& out_has_reshape)
 {
-    OPS_LOG_I(PASS_NAME.c_str(), "Check IsMaxSubGraph for specify subgraph.");
+    OPS_LOG_I(PASS_NAME.c_str(), "Check IsMaxSubGraph for the specified subgraph.");
     std::vector<NodeIo> matched_adds;
     std::vector<NodeIo> matched_addrns;
 
@@ -466,7 +465,7 @@ static bool IsMaxSubGraph(const std::vector<NodeIo>& input_nodes, int64_t& pater
         return false;
     }
     if (!IsAddRmsNormOutputValid(matched_addrns, patern_smooth_num, has_reshape)) {
-        OPS_LOG_I(PASS_NAME.c_str(), "Check IsAddRmsNormOutputValid failed, skip MultiAdd fusion.");
+        OPS_LOG_I(PASS_NAME.c_str(), "IsAddRmsNormOutputValid check not passed, skip MultiAdd fusion.");
         return false;
     }
 
@@ -632,7 +631,7 @@ bool MultiAddRmsNormDynamicQuantFusionPass::MeetRequirements(const std::unique_p
 {
     OPS_LOG_I(PASS_NAME.c_str(), "Enter MeetRequirements");
     if (!IsTargetPlatform()) {
-        OPS_LOG_I(PASS_NAME.c_str(), "CheckPlatform Fail");
+        OPS_LOG_I(PASS_NAME.c_str(), "CheckPlatform check not passed, skip MultiAdd fusion.");
         return false;
     }
 
@@ -648,7 +647,7 @@ bool MultiAddRmsNormDynamicQuantFusionPass::MeetRequirements(const std::unique_p
     }
 
     if (!IsAllNodeNotNull(input_nodes)) {
-        OPS_LOG_I(PASS_NAME.c_str(), "Check All NodeNotNull Fail");
+        OPS_LOG_I(PASS_NAME.c_str(), "All NodeNotNull check not passed, skip MultiAdd fusion.");
         return false;
     }
     // check if num of Add nodes properly matched
@@ -656,15 +655,15 @@ bool MultiAddRmsNormDynamicQuantFusionPass::MeetRequirements(const std::unique_p
     int64_t patern_smooth_num = 0;
     bool out_has_reshape = false;
     if (!IsMaxSubGraph(input_nodes, patern_add_num, patern_smooth_num, out_has_reshape)) {
-        OPS_LOG_I(PASS_NAME.c_str(), "Check IsMaxSubGraph Fail");
+        OPS_LOG_I(PASS_NAME.c_str(), "IsMaxSubGraph check not passed, skip MultiAdd fusion.");
         return false;
     }
     if (!IsInputDtypeValid(input_nodes)) {
-        OPS_LOG_I(PASS_NAME.c_str(), "Check InputDtype Fail");
+        OPS_LOG_I(PASS_NAME.c_str(), "InputDtype check not passed, skip MultiAdd fusion.");
         return false;
     }
     if (!IsGammaShapeValid(input_nodes)) {
-        OPS_LOG_I(PASS_NAME.c_str(), "Check GammaShape Fail");
+        OPS_LOG_I(PASS_NAME.c_str(), "GammaShape check not passed, skip MultiAdd fusion.");
         return false;
     }
 

@@ -58,7 +58,7 @@ constexpr int64_t H = 17;
 
 gert::TilingContextPara MakePara(ge::DataType dtype, int badIndex = -1, ge::DataType badDtype = ge::DT_FLOAT16,
                                  bool withSequence = false, bool wrongWeight = false, int64_t inputSize = I,
-                                 int64_t biasComponents = 1)
+                                 int64_t biasComponents = 1, uint64_t ubSize = 248 * 1024)
 {
     const TensorDesc sequence{{{T, B, H}, {T, B, H}}, dtype, ge::FORMAT_ND};
     const TensorDesc state{{{1, B, H}, {1, B, H}}, dtype, ge::FORMAT_ND};
@@ -105,7 +105,7 @@ gert::TilingContextPara MakePara(ge::DataType dtype, int badIndex = -1, ge::Data
         {"direction", Ops::NN::AnyValue::CreateFrom<std::string>("UNIDIRECTIONAL")},
         {"gate_order", Ops::NN::AnyValue::CreateFrom<std::string>("ifjo")},
     };
-    return gert::TilingContextPara("SingleLayerLstmGradRegbaseUT", inputs, outputs, attrs, &compileInfo, 72, 248 * 1024,
+    return gert::TilingContextPara("SingleLayerLstmGradRegbaseUT", inputs, outputs, attrs, &compileInfo, 72, ubSize,
                                    4096);
 }
 } // namespace

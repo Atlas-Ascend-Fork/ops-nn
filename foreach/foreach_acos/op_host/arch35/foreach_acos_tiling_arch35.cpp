@@ -236,9 +236,12 @@ static ge::graphStatus ForeachAcosTilingFunc(gert::TilingContext* context)
         OP_CHECK_NULL_WITH_CONTEXT(context, idxTensorShapePtr);
         auto idxTensorShape = idxTensorShapePtr->GetStorageShape();
         int64_t numel = idxTensorShape.GetShapeSize();
-        OP_CHECK_IF((numel < 0 || totalElements > INT64_MAX - numel),
-                    OP_LOGE(context, "totalElements of %luth tensor is overflow when accumulating ", i),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            (numel < 0 || totalElements > INT64_MAX - numel),
+            OP_LOGE(context,
+                    "totalElements of %luth tensor would overflow when accumulating, totalElements=%ld, numel=%ld", i,
+                    totalElements, numel),
+            return ge::GRAPH_FAILED);
         totalElements += numel;
         tilingData->prefixSums[i + 1] = totalElements;
 
@@ -249,7 +252,8 @@ static ge::graphStatus ForeachAcosTilingFunc(gert::TilingContext* context)
         if (i == 0) {
             dataType = curDtype;
         } else if (curDtype != dataType) {
-            OP_LOGE(context, "dtype of %luth tensor is inconsistent with the first tensor's dtype", i);
+            OP_LOGE(context, "dtype of %luth tensor [%s] is inconsistent with the first tensor's dtype [%s]", i,
+                    Ops::Base::ToString(curDtype).c_str(), Ops::Base::ToString(dataType).c_str());
             return ge::GRAPH_FAILED;
         }
     }
@@ -258,7 +262,9 @@ static ge::graphStatus ForeachAcosTilingFunc(gert::TilingContext* context)
     // totalElements + needCoreNum - 1 (needCoreNum <= maxCoreNum < MIN_PER_CORE_ELEMENTS)
     // must not overflow int64.
     OP_CHECK_IF((totalElements > INT64_MAX - (MIN_PER_CORE_ELEMENTS - 1)),
-                OP_LOGE(context, "totalElements %ld exceeds safe upper bound", totalElements), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "totalElements %ld exceeds the safe upper bound %ld", totalElements,
+                        INT64_MAX - (MIN_PER_CORE_ELEMENTS - 1)),
+                return ge::GRAPH_FAILED);
 
     // 4. Compute needCoreNum first (MDE Section 2.1):
     //    needCoreNum = min(maxCoreNum, max(1, ceil(totalElements / MIN_PER_CORE_ELEMENTS)))

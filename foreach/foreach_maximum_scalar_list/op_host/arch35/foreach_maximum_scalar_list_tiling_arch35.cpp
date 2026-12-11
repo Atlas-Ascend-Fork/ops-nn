@@ -163,7 +163,9 @@ static ge::graphStatus ForeachMaximumScalarListTilingFunc(gert::TilingContext* c
                     OP_LOGE(context, "The element count of x[%lu] must be non-negative, but got %ld.", i, numel),
                     return ge::GRAPH_FAILED);
         OP_CHECK_IF(totalElements > std::numeric_limits<int64_t>::max() - numel - MIN_PER_CORE,
-                    OP_LOGE(context, "The total element count overflows at x[%lu].", i), return ge::GRAPH_FAILED);
+                    OP_LOGE(context, "The total element count overflows at x[%lu], totalElements=%ld, numel=%ld.", i,
+                            totalElements, numel),
+                    return ge::GRAPH_FAILED);
         auto outputDesc = context->GetOutputDesc(i);
         OP_CHECK_NULL_WITH_CONTEXT(context, outputDesc);
         auto outputShape = context->GetOutputShape(i);
@@ -173,7 +175,10 @@ static ge::graphStatus ForeachMaximumScalarListTilingFunc(gert::TilingContext* c
             outputDesc->GetDataType() != dataType,
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                 context->GetNodeName(), "y", ge::TypeUtils::DataTypeToSerialString(outputDesc->GetDataType()).c_str(),
-                "The dtype of y must be the same as x"),
+                ("The dtype of y must be the same as x, but got y [" +
+                 std::string(ge::TypeUtils::DataTypeToSerialString(outputDesc->GetDataType())) + "] and x [" +
+                 std::string(ge::TypeUtils::DataTypeToSerialString(dataType)) + "]")
+                    .c_str()),
             return ge::GRAPH_FAILED);
         // 校验 y 的 storage format 与 x 一致
         OP_CHECK_IF(outputDesc->GetStorageFormat() != tensorDesc->GetStorageFormat(),
@@ -201,7 +206,8 @@ static ge::graphStatus ForeachMaximumScalarListTilingFunc(gert::TilingContext* c
                         context->GetNodeName(), "x and y",
                         (Ops::Base::ToString(xOrigin) + " and " + Ops::Base::ToString(yOrigin)).c_str(),
                         ("The view shape of the " + std::to_string(i) +
-                         "th tensor in tensor list y must be the same as that of the tensor in the same position of x")
+                         "th tensor in tensor list y must be the same as that of the tensor in the same position of "
+                         "the other tensor list x")
                             .c_str()),
                     return ge::GRAPH_FAILED);
         // 校验 y 的元素个数不小于对应位置的 x，Kernel 按 x 的 numel 写 y，y 过小会越界写
@@ -246,7 +252,8 @@ static ge::graphStatus ForeachMaximumScalarListTilingFunc(gert::TilingContext* c
     } else if (dataType == ge::DT_BF16) {
         tilingKey = GET_TPL_TILING_KEY(FOREACH_MAXIMUM_SCALAR_LIST_TPL_SCH_MODE_BF16);
     } else {
-        OP_LOGE(context, "unsupported dtype for foreach_maximum_scalar_list");
+        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "x", Ops::Base::ToString(dataType).c_str(),
+                                  "fp16, fp32 or bf16");
         return ge::GRAPH_FAILED;
     }
     context->SetTilingKey(tilingKey);

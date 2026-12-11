@@ -49,10 +49,11 @@ ge::graphStatus FakeQuantWithMinMaxArgsTiling::GetCompileInfo()
     OP_CHECK_NULL_WITH_CONTEXT(context_, compileInfo);
     coreNum_ = compileInfo->vectorCoreNum;
     ubSize_ = compileInfo->ubSize;
-    OP_CHECK_IF((coreNum_ <= 0 || ubSize_ <= 0),
-                OP_LOGE(context_->GetNodeName(),
-                        "FakeQuantWithMinMaxArgs GetCompileInfo Failed, coreNum:%ld, ubSize:%lu.", coreNum_, ubSize_),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (coreNum_ <= 0 || ubSize_ <= 0),
+        OP_LOGE(context_->GetNodeName(),
+                "FakeQuantWithMinMaxArgs GetCompileInfo Failed, coreNum:%ld, ubSize:%lu bytes.", coreNum_, ubSize_),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -76,7 +77,8 @@ ge::graphStatus FakeQuantWithMinMaxArgsTiling::GetOpParam()
     auto xDesc = context_->GetInputDesc(INPUT_X_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, xDesc);
     OP_CHECK_IF((xDesc->GetDataType() != ge::DT_FLOAT),
-                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "x", "not FLOAT32", "FLOAT"),
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "x",
+                                                      Ops::Base::ToString(xDesc->GetDataType()).c_str(), "FLOAT"),
                 return ge::GRAPH_FAILED);
 
     // Attrs.
@@ -155,12 +157,13 @@ ge::graphStatus FakeQuantWithMinMaxArgsTiling::CalcNudge()
     const bool nudgeFinite = std::isfinite(scale) && std::isfinite(scaleInv) && std::isfinite(zeroPointFromMin) &&
                              std::isfinite(nudgedMin) && std::isfinite(nudgedMax) && std::isfinite(quantZero) &&
                              std::isfinite(nudgedZeroPoint);
-    OP_CHECK_IF(!nudgeFinite || scale <= 0.0f,
-                OP_LOGE(context_->GetNodeName(),
-                        "FakeQuantWithMinMaxArgs: interval [%f,%f] not representable in float32 (scale=%f "
-                        "scaleInv=%f zp=%f nudgedMin=%f nudgedMax=%f quantZero=%f)",
-                        fMin_, fMax_, scale, scaleInv, zeroPointFromMin, nudgedMin, nudgedMax, quantZero),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        !nudgeFinite || scale <= 0.0f,
+        OP_LOGE(context_->GetNodeName(),
+                "FakeQuantWithMinMaxArgs: interval [%f,%f] not representable in float32 (scale=%f "
+                "scaleInv=%f zp=%f nudgedMin=%f nudgedMax=%f quantZero=%f nudgedZeroPoint=%f)",
+                fMin_, fMax_, scale, scaleInv, zeroPointFromMin, nudgedMin, nudgedMax, quantZero, nudgedZeroPoint),
+        return ge::GRAPH_FAILED);
 
     tilingData_.nudgedMin = nudgedMin;
     tilingData_.nudgedMax = nudgedMax;
@@ -189,7 +192,10 @@ ge::graphStatus FakeQuantWithMinMaxArgsTiling::CalcTiling()
     // （否则 baseLen<64 时单次 256B 加载即越过 baseLen*4B 的缓冲边界）。
     maxBaseLen = (maxBaseLen / VL_ELEM_FP32) * VL_ELEM_FP32;
     if (maxBaseLen <= 0) {
-        OP_LOGE(context_->GetNodeName(), "UB size %lu too small for fake_quant_with_min_max_args.", ubSize_);
+        OP_LOGE(context_->GetNodeName(),
+                "UB size %lu bytes too small for fake_quant_with_min_max_args, maxBaseLen=%ld is invalid, expected "
+                "greater than 0.",
+                ubSize_, maxBaseLen);
         return ge::GRAPH_FAILED;
     }
     baseLen_ = (DEFAULT_BASE_LEN < maxBaseLen) ? DEFAULT_BASE_LEN : maxBaseLen;
@@ -313,11 +319,11 @@ static ge::graphStatus TilingPrepareForFakeQuantWithMinMaxArgs(gert::TilingParse
     compileInfo->vectorCoreNum = ascendcPlatform.GetCoreNumAiv();
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfo->ubSize);
 
-    OP_CHECK_IF(
-        (compileInfo->vectorCoreNum <= 0 || compileInfo->ubSize <= 0),
-        OP_LOGE(context->GetNodeName(), "FakeQuantWithMinMaxArgs GetHardwareInfo failed, vectorCoreNum:%d, ubSize:%lu.",
-                compileInfo->vectorCoreNum, compileInfo->ubSize),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((compileInfo->vectorCoreNum <= 0 || compileInfo->ubSize <= 0),
+                OP_LOGE(context->GetNodeName(),
+                        "FakeQuantWithMinMaxArgs GetHardwareInfo failed, vectorCoreNum:%d, ubSize:%lu bytes.",
+                        compileInfo->vectorCoreNum, compileInfo->ubSize),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

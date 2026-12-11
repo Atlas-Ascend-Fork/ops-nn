@@ -102,11 +102,13 @@ static ge::graphStatus ComputeScatterTilingParams(gert::TilingContext* context, 
     for (int32_t i = 0; !updatesShapeMismatch && i < xRank - K; i++) {
         updatesShapeMismatch = (updatesShape.GetDim((indicesRank - 1) + i) != xShape.GetDim(K + i));
     }
-    OP_CHECK_IF(
-        updatesShapeMismatch,
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "updates", "incorrect",
-                                              "updates.shape must be equal to indices.shape[:-1] + x.shape[K:]"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(updatesShapeMismatch,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context->GetNodeName(), "updates", "incorrect",
+                    ("updates.shape must be equal to indices.shape[:-1] + x.shape[K:], but got updates shape [" +
+                     Ops::Base::ToString(updatesShape) + "]")
+                        .c_str()),
+                return ge::GRAPH_FAILED);
     totalElements = xShape.GetShapeSize();
     totalScatters = 1;
     for (int32_t i = 0; i < indicesRank - 1; i++) {

@@ -178,7 +178,9 @@ ge::graphStatus BNInferenceTiling::GetPlatformInfo()
         uint64_t ubSize = 0;
         platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
         OP_CHECK_IF(ubSize > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),
-                    OP_LOGE(context_, "BNInference: UB size exceeds int64"), return ge::GRAPH_FAILED);
+                    OP_LOGE(context_, "BNInference: UB size %lu exceeds max int64 value %ld", ubSize,
+                            std::numeric_limits<int64_t>::max()),
+                    return ge::GRAPH_FAILED);
         ubSize_ = static_cast<int64_t>(ubSize);
         vectorLength_ = static_cast<int64_t>(Ops::Base::GetVRegSize(context_));
         blockSize_ = static_cast<int64_t>(Ops::Base::GetUbBlockSize(context_));
@@ -190,12 +192,12 @@ ge::graphStatus BNInferenceTiling::GetPlatformInfo()
         vectorLength_ = compileInfo->vectorLength;
         blockSize_ = compileInfo->blockSize;
     }
-    OP_CHECK_IF(
-        coreNum_ <= 0 || ubSize_ <= PIPE_META_RESERVE || vectorLength_ <= 0 || blockSize_ <= 0,
-        OP_LOGE(context_,
-                "BNInference: invalid platform values core=%" PRId64 " ub=%" PRId64 " vreg=%" PRId64 " block=%" PRId64,
-                coreNum_, ubSize_, vectorLength_, blockSize_),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum_ <= 0 || ubSize_ <= PIPE_META_RESERVE || vectorLength_ <= 0 || blockSize_ <= 0,
+                OP_LOGE(context_,
+                        "BNInference: invalid platform values (expect core>0, ub>PIPE_META_RESERVE, vreg>0, block>0) "
+                        "core=%" PRId64 " ub=%" PRId64 " vreg=%" PRId64 " block=%" PRId64,
+                        coreNum_, ubSize_, vectorLength_, blockSize_),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         vectorLength_ % FP32_BYTES != 0,
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "x", std::to_string(vectorLength_).c_str(),
@@ -801,7 +803,9 @@ ge::graphStatus BNInferenceTiling::SelectTiling()
     }
     const bool selected = channelLast_ ? (TrySelectPackedChannelLast() || SelectGenericChannelLast()) :
                                          (TrySelectPackedChannelFirst() || SelectGenericChannelFirst());
-    OP_CHECK_IF(!selected || totalTiles_ <= 0, OP_LOGE(context_, "BNInference: no UB-safe tiling can be selected"),
+    OP_CHECK_IF(!selected || totalTiles_ <= 0,
+                OP_LOGE(context_, "BNInference: no UB-safe tiling can be selected, selected=%d, totalTiles=%ld, ub=%ld",
+                        static_cast<int32_t>(selected), totalTiles_, ubSize_),
                 return ge::GRAPH_FAILED);
     usedCoreNum_ = std::min(coreNum_, totalTiles_);
     OP_CHECK_IF(usedCoreNum_ <= 0 || static_cast<uint64_t>(usedCoreNum_) > std::numeric_limits<uint32_t>::max(),
@@ -880,7 +884,9 @@ static ge::graphStatus TilingPrepareForBNInference(gert::TilingParseContext* con
     uint64_t ubSize = 0;
     platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     OP_CHECK_IF(ubSize > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),
-                OP_LOGE(context, "BNInference: UB size exceeds int64"), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "BNInference: UB size %lu exceeds max int64 value %ld", ubSize,
+                        std::numeric_limits<int64_t>::max()),
+                return ge::GRAPH_FAILED);
     compileInfo->ubSize = static_cast<int64_t>(ubSize);
     compileInfo->vectorLength = static_cast<int64_t>(Ops::Base::GetVRegSize(context));
     compileInfo->blockSize = static_cast<int64_t>(Ops::Base::GetUbBlockSize(context));

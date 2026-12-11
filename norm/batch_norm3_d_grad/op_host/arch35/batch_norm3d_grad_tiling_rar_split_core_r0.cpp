@@ -112,9 +112,12 @@ ge::graphStatus BatchNorm3DGradRARSplitCoreR0::DoOpTiling()
     r0Tail_ = r0Dim - r0Inner_ * (usedCoreNums_ - CONST_ONE);
     aDimAligned_ = Ops::Base::CeilAlign(aDim, blockFp32Nums_);
 
-    OP_CHECK_IF(DoOpTilingStage0() != ge::GRAPH_SUCCESS, , return ge::GRAPH_PARAM_INVALID);
-    OP_CHECK_IF(DoOpTilingStage1() != ge::GRAPH_SUCCESS, , return ge::GRAPH_PARAM_INVALID);
-    OP_CHECK_IF(DoOpTilingStage2() != ge::GRAPH_SUCCESS, , return ge::GRAPH_PARAM_INVALID);
+    OP_CHECK_IF(DoOpTilingStage0() != ge::GRAPH_SUCCESS,
+                OP_LOGE(context_, "RAR split core R0: DoOpTilingStage0 failed."), return ge::GRAPH_PARAM_INVALID);
+    OP_CHECK_IF(DoOpTilingStage1() != ge::GRAPH_SUCCESS,
+                OP_LOGE(context_, "RAR split core R0: DoOpTilingStage1 failed."), return ge::GRAPH_PARAM_INVALID);
+    OP_CHECK_IF(DoOpTilingStage2() != ge::GRAPH_SUCCESS,
+                OP_LOGE(context_, "RAR split core R0: DoOpTilingStage2 failed."), return ge::GRAPH_PARAM_INVALID);
 
     tilingData_.r1Dim = r1Dim;
     tilingData_.aDim = aDim;
@@ -337,7 +340,7 @@ ge::graphStatus BatchNorm3DGradRARSplitCoreR0::GetWorkspaceSize()
     // dbeta/dgamma 各 hi/lo 两肢，共 4 个平面
     workspaceSize_ = BNG_WORKSPACE_RESERVED + usedCoreNums_ * aDimAligned_ * FLOAT32_BYTES * CONST_FOUR;
 
-    OP_LOGI(context_, "Workspace size: %ld", workspaceSize_);
+    OP_LOGI(context_, "Workspace size: %ld bytes", workspaceSize_);
 
     size_t* workspaces = context_->GetWorkspaceSizes(CONST_ONE);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);

@@ -345,7 +345,8 @@ ge::graphStatus TilingSingleLayerLstmGrad4RegbaseSmall(gert::TilingContext* cont
         stateFloats = RECURRENT_STATE_PLANE_NUM;
         for (int64_t extent : {usedCores, batch, hidden}) {
             if (stateFloats > std::numeric_limits<size_t>::max() / sizeof(float) / extent) {
-                OP_LOGE(context->GetNodeName(), "Recurrent state workspace size overflow.");
+                OP_LOGE(context->GetNodeName(), "Recurrent state workspace size overflow: stateFloats=%lu, extent=%ld.",
+                        stateFloats, extent);
                 return ge::GRAPH_FAILED;
             }
             stateFloats *= extent;

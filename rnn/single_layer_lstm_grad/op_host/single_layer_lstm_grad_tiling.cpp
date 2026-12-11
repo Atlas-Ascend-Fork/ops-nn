@@ -656,9 +656,13 @@ ge::graphStatus SingleLayerLstmGradTiling::Init()
     size_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     uint64_t ubSizePlatForm;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
-    OP_TILING_CHECK(isRegbase_ && ubSizePlatForm <= REGBASE_DCACHE_SIZE + DEFAULT_UB_RESERVE_SIZE,
-                    VECTOR_INNER_ERR_REPORT_TILIING(nodeName_, "Ascend950 UB size is insufficient."),
-                    return ge::GRAPH_FAILED);
+    if (isRegbase_ && ubSizePlatForm <= REGBASE_DCACHE_SIZE + DEFAULT_UB_RESERVE_SIZE) {
+        std::string ubMsg = "Ascend950 UB size " + std::to_string(ubSizePlatForm) +
+                            " bytes is insufficient, requires greater than " +
+                            std::to_string(REGBASE_DCACHE_SIZE + DEFAULT_UB_RESERVE_SIZE) + " bytes.";
+        VECTOR_INNER_ERR_REPORT_TILIING(nodeName_, "%s", ubMsg.c_str());
+        return ge::GRAPH_FAILED;
+    }
     OP_TILING_CHECK(
         !CheckParamsShape(),
         OP_LOGE_WITHOUT_REPORT(nodeName_, "CheckParamsShape failed; propagate the lower-layer first error."),

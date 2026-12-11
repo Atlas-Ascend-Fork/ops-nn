@@ -371,14 +371,14 @@ bool MultiAddRmsNormDynamicQuantRegbaseTiling::CheckInputDtype()
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
             nodeName.c_str(), "x1 and smoothScale1",
             (Ops::Base::ToString(x1Dtype) + " and " + Ops::Base::ToString(smoothScale1Dtype)).c_str(),
-            "The dtypes of x1 and smoothScale1 should be the same when smoothScale1 is existed");
+            "The dtypes of x1 and smoothScale1 should be the same when smoothScale1 exists");
         return false;
     }
     if (tilingParams.hasSmoothScale2 && (x1Dtype != smoothScale2Dtype)) {
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
             nodeName.c_str(), "x1 and smoothScale2",
             (Ops::Base::ToString(x1Dtype) + " and " + Ops::Base::ToString(smoothScale2Dtype)).c_str(),
-            "The dtypes of x1 and smoothScale2 should be the same when smoothScale2 is existed");
+            "The dtypes of x1 and smoothScale2 should be the same when smoothScale2 exists");
         return false;
     }
     if (tilingParams.hasBeta) {
@@ -527,7 +527,7 @@ ge::graphStatus MultiAddRmsNormDynamicQuantRegbaseTiling::GetPlatformInfo()
 {
     OP_LOGD(nodeName.c_str(), "Enter MultiAddRmsNormDynamicQuantRegbaseTiling GetPlatformInfo.");
     if (context_->GetCompileInfo() == nullptr) {
-        OP_LOGD(nodeName.c_str(), "GetPlatformInfo return nullptr, need re get later.");
+        OP_LOGD(nodeName.c_str(), "GetPlatformInfo returned nullptr; need to retry getting it later.");
         tilingParams.needGetCompileInfo = true;
     } else {
         auto compileInfo = reinterpret_cast<const MultiAddRmsNormDynamicQuantCompileInfo*>(context_->GetCompileInfo());

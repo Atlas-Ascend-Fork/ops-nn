@@ -907,11 +907,11 @@ static bool CheckFormatValid(const aclTensor* input, const aclTensorList* hc, co
         return false;
     }
     if (dh != nullptr && dh->GetStorageFormat() != Format::FORMAT_NCL) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dh format only support NCL");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dh format only supports NCL");
         return false;
     }
     if (dc != nullptr && dc->GetStorageFormat() != Format::FORMAT_NCL) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dc format only support NCL");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dc format only supports NCL");
         return false;
     }
     if (dx->GetStorageFormat() != inputFormat) {
@@ -1020,13 +1020,15 @@ static bool ValidateInputShape(const aclTensor* input, const std::vector<int64_t
 {
     auto shape = input->GetViewShape();
     if (shape.GetDimNum() != expected_dims.size()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor %s has wrong dimension count", tensorName);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "tensor %s dim count: expected %zu, actual %zu.", tensorName,
+                expected_dims.size(), shape.GetDimNum());
         return false;
     }
 
     for (size_t i = 0; i < expected_dims.size(); ++i) {
         if (expected_dims[i] != shape.GetDim(i)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor %s dim %zu mismatch", tensorName, i);
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "tensor %s dim %zu mismatch: expected %ld, actual %ld.", tensorName, i,
+                    expected_dims[i], shape.GetDim(i));
             return false;
         }
     }
@@ -1218,7 +1220,7 @@ static bool CheckShapeValid(const aclTensor* input, const aclTensorList* hc, con
                        batchFirst   ? inputShape[BATCH_DIM] :
                                       inputShape[SEQUENCE_DIM];
     if (Ops::NN::AclnnUtil::IsRegbase() && timeStep <= 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "time_step must be positive on ascend950.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "time_step must be positive on ascend950, actual time_step=%ld.", timeStep);
         return false;
     }
     int64_t bid = bidirectional ? BI_DIRECTION : SINGLE_DIRECTION;
@@ -1756,13 +1758,13 @@ aclnnStatus aclnnLstmBackwardGetWorkspaceSize(
     if (outputMask != nullptr) {
         uint64_t maskSize = 0;
         if (aclGetBoolArraySize(outputMask, &maskSize) != ACLNN_SUCCESS || maskSize != GATE_COUNT) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outputMask length must be 4 when provided.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outputMask length must be 4 when provided, actual length=%lu.", maskSize);
             return ACLNN_ERR_PARAM_INVALID;
         }
     }
     if (Ops::NN::AclnnUtil::IsRegbase() && train && numLayers > 1 && !IsDropoutZero(dropout)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "dropout must be zero on ascend950 when train is true and numLayers is greater than 1.");
+                "dropout must be zero on ascend950 when train and numLayers is greater than 1, dropout=%f.", dropout);
         return ACLNN_ERR_PARAM_INVALID;
     }
     auto ret = CheckParams(input, hx, params, dy, dh, dc, i, g, f, o, h, c, tanhc, dxOut, dhPrevOut, dcPrevOut,

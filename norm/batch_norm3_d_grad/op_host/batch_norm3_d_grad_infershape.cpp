@@ -55,8 +55,12 @@ static ge::graphStatus BatchNorm3DGradInferShape(gert::InferShapeContext* contex
     OP_CHECK_NULL_WITH_CONTEXT(context, dyTensor);
     OP_CHECK_NULL_WITH_CONTEXT(context, xTensor);
     OP_CHECK_IF(dyTensor->GetStorageFormat() != xTensor->GetStorageFormat(),
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "x",
-                                                         "format of x must be the same as y_backprop"),
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                    context->GetNodeName(), "x",
+                    ("format of x must be the same as y_backprop, but got x format [" +
+                     Ops::Base::ToString(xTensor->GetStorageFormat()) + "] and y_backprop format [" +
+                     Ops::Base::ToString(dyTensor->GetStorageFormat()) + "]")
+                        .c_str()),
                 return ge::GRAPH_FAILED);
     auto attrs = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
@@ -67,7 +71,11 @@ static ge::graphStatus BatchNorm3DGradInferShape(gert::InferShapeContext* contex
         OP_CHECK_IF(dyTensor->GetStorageFormat() != attrFormat,
                     OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
                         context->GetNodeName(), "y_backprop",
-                        "format of y_backprop must match data_format (NCDHW/NDHWC/NCHW/NHWC)"),
+                        ("format of y_backprop must match data_format (NCDHW/NDHWC/NCHW/NHWC), but got y_backprop "
+                         "format [" +
+                         Ops::Base::ToString(dyTensor->GetStorageFormat()) + "] and data_format [" +
+                         std::string(dataFormat) + "]")
+                            .c_str()),
                     return ge::GRAPH_FAILED);
     }
     gert::Shape* dxShape = context->GetOutputShape(DX_OUTPUT_IDX);
@@ -120,8 +128,11 @@ static ge::graphStatus BatchNorm3DGradInferDataType(gert::InferDataTypeContext* 
 
     // x 与 y_backprop 的 dtype 须一致
     OP_CHECK_IF(dyDtype != xDtype,
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "x",
-                                                         "dtype of y_backprop and x must be the same"),
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                    context->GetNodeName(), "x",
+                    ("dtype of y_backprop and x must be the same, but got y_backprop [" + Ops::Base::ToString(dyDtype) +
+                     "] and x [" + Ops::Base::ToString(xDtype) + "]")
+                        .c_str()),
                 return ge::GRAPH_FAILED);
 
     context->SetOutputDataType(DX_OUTPUT_IDX, dyDtype);

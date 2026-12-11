@@ -38,11 +38,9 @@ protected:
     bool IsCapable() override
     {
         // R1AR0, R0 == 1时走RA模板
-        OP_CHECK_IF(
-            r0Dim == 1,
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "r0Dim", std::to_string(r0Dim).c_str(),
-                                                  "RAR template is not capable when r0Dim is 1"),
-            return false);
+        OP_CHECK_IF(r0Dim == 1,
+                    OP_LOGI(context_->GetNodeName(), "RAR template is not capable when r0Dim is 1, r0Dim=%ld", r0Dim),
+                    return false);
 
         CalcBasicInfo();
 

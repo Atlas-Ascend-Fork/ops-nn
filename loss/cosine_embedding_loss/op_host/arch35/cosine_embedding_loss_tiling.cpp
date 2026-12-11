@@ -173,8 +173,11 @@ ge::graphStatus GetPlatform(gert::TilingContext* context, int64_t& coreNum, uint
     coreNum = static_cast<int64_t>(platform.GetCoreNumAiv());
     platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     OP_CHECK_IF(coreNum <= 0 || ubSize == 0,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "platform", "invalid",
-                                                      "AIV core num and UB size should be positive"),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "platform", "invalid",
+                    ("AIV core num and UB size should be positive, but got coreNum=" + std::to_string(coreNum) +
+                     " and ubSize=" + std::to_string(ubSize))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

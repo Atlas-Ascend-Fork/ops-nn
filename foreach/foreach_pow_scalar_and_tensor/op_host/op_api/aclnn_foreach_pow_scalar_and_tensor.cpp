@@ -59,7 +59,7 @@ static inline bool CheckFormat(const aclTensorList* x, const aclTensorList* out)
     for (uint64_t i = 0; i < x->Size(); i++) {
         // x格式不能是私有格式
         if (IsPrivateFormat((*x)[i]->GetStorageFormat()) || IsPrivateFormat((*out)[i]->GetStorageFormat())) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only supports ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
             return false;
         }
     }
@@ -101,7 +101,7 @@ static inline bool CheckDtypeValid(const aclScalar* scalar, const aclTensorList*
 static inline bool CheckShape(const aclTensorList* x, const aclTensorList* out)
 {
     if (x->Size() != out->Size()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Tensor lists must have the same number of tensors");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x size %lu must equal out size %lu.", x->Size(), out->Size());
         return false;
     }
 

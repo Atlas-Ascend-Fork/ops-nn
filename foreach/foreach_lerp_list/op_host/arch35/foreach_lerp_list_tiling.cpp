@@ -119,7 +119,12 @@ static ge::graphStatus CheckForeachLerpListInputConsistency(gert::TilingContext*
         }
         OP_CHECK_IF((x1DescPtr->GetDataType() != refDtype) || (x2DescPtr->GetDataType() != refDtype) ||
                         (weightDescPtr->GetDataType() != refDtype),
-                    OP_LOGE(context, "dtype mismatch at index %lu among x1/x2/weight", i), return ge::GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                        context->GetNodeName(), "x1, x2, weight", Ops::Base::ToString(x1DescPtr->GetDataType()).c_str(),
+                        ("dtype mismatch at index " + std::to_string(i) + " among x1/x2/weight, ref dtype [" +
+                         Ops::Base::ToString(refDtype) + "]")
+                            .c_str()),
+                    return ge::GRAPH_FAILED);
 
         auto yDescPtr = context->GetOutputDesc(i);
         OP_CHECK_NULL_WITH_CONTEXT(context, yDescPtr);
@@ -154,7 +159,10 @@ static ge::graphStatus CheckForeachLerpListInputConsistency(gert::TilingContext*
                             x1Shape.GetShapeSize()),
                     return ge::GRAPH_FAILED);
         OP_CHECK_IF((x2ShapePtr->GetStorageShape() != x1Shape) || (weightShapePtr->GetStorageShape() != x1Shape),
-                    OP_LOGE(context, "shape mismatch at index %lu among x1/x2/weight", i), return ge::GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        context->GetNodeName(), "x1, x2, weight", Ops::Base::ToString(x1Shape).c_str(),
+                        ("shape mismatch at index " + std::to_string(i) + " among x1/x2/weight").c_str()),
+                    return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
 }
