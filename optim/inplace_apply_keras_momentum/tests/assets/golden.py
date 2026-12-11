@@ -46,6 +46,8 @@ Golden 公式（Keras Momentum 语义，由 TF op 内部实现）:
       及若干 context 信息（short_soc_version/testcase_name 等，由 **kwargs 吸收）。
 """
 
+from contextlib import nullcontext
+
 import numpy as np
 
 __golden__ = {
@@ -86,23 +88,29 @@ class InplaceApplyKerasMomentumTestSpec:
 
             var_t = to_tf(var)
             dtype = var_t.dtype
-            var_v = tf.Variable(var_t)
-            accum_v = tf.Variable(tf.cast(to_tf(accum), dtype))
-            lr_t = tf.reshape(tf.cast(to_tf(np.asarray(lr).reshape(())), dtype), ())
-            grad_t = tf.cast(to_tf(grad), dtype)
-            mom_t = tf.reshape(
-                tf.cast(to_tf(np.asarray(momentum).reshape(())), dtype), ()
-            )
-            tf.raw_ops.ResourceApplyKerasMomentum(
-                var=var_v.handle,
-                accum=accum_v.handle,
-                lr=lr_t,
-                grad=grad_t,
-                momentum=mom_t,
-                use_locking=self.use_locking,
-                use_nesterov=self.use_nesterov,
-            )
-            return [var_v.read_value(), accum_v.read_value()]
+            # ResourceApplyKerasMomentum 无 BF16 GPU kernel（GPU 仅 fp16/fp32/double）：
+            # 远端 XPU GPU server 将输入钉在 GPU:0，变量共置继承 GPU 放置后 op 无法
+            # 分配设备 → InvalidArgumentError → server 500 → third_party unavailable
+            # → cross_check GOLDEN_FAILURE。BF16 时变量创建 + op 调用整体回退 CPU 放置。
+            device = "/CPU:0" if dtype == tf.bfloat16 else None
+            with tf.device(device) if device else nullcontext():
+                var_v = tf.Variable(var_t)
+                accum_v = tf.Variable(tf.cast(to_tf(accum), dtype))
+                lr_t = tf.reshape(tf.cast(to_tf(np.asarray(lr).reshape(())), dtype), ())
+                grad_t = tf.cast(to_tf(grad), dtype)
+                mom_t = tf.reshape(
+                    tf.cast(to_tf(np.asarray(momentum).reshape(())), dtype), ()
+                )
+                tf.raw_ops.ResourceApplyKerasMomentum(
+                    var=var_v.handle,
+                    accum=accum_v.handle,
+                    lr=lr_t,
+                    grad=grad_t,
+                    momentum=mom_t,
+                    use_locking=self.use_locking,
+                    use_nesterov=self.use_nesterov,
+                )
+                return [var_v.read_value(), accum_v.read_value()]
 
     class TorchThirdPartyImpl:
         """torch 三方兜底（GPU 端仅 torch 可用时）：FP32 中间精度 + FMA 口径。"""
