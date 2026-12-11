@@ -37,8 +37,7 @@ __global__ __aicore__ void softsign(GM_ADDR x, GM_ADDR y, GM_ADDR workspace, GM_
         return;
     }
     TPipe pipe;
-    using InputT = DTYPE_X;
-    using OpDag = GraphSoftsignByDtype<InputT>::OpDag;
+    using OpDag = GraphSoftsign<DTYPE_X>::OpDag;
     ElementwiseSch<0UL, OpDag> sch(&(tilingData.baseTiling), &pipe);
     sch.Init(x, y);
     sch.Process();

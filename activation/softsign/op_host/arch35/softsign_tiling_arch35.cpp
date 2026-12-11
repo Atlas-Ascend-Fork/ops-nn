@@ -31,6 +31,8 @@ using Ops::Base::bfloat16_t;
 using Ops::Base::ElewiseBaseTiling;
 using Ops::Base::half;
 
+const size_t ASCEND_WORKSPACE = 0; // 0M
+
 template <typename OpDag>
 static ge::graphStatus RunEleTiling(gert::TilingContext* context, SoftsignTilingData* tilingData)
 {
@@ -44,11 +46,11 @@ static ge::graphStatus RunEleTiling(gert::TilingContext* context, SoftsignTiling
 static ge::graphStatus DoTilingByDtype(gert::TilingContext* context, ge::DataType dtype, SoftsignTilingData* tilingData)
 {
     if (dtype == ge::DT_FLOAT) {
-        return RunEleTiling<SoftsignOp::GraphSoftsignByDtype<float>::OpDag>(context, tilingData);
+        return RunEleTiling<SoftsignOp::GraphSoftsign<float>::OpDag>(context, tilingData);
     } else if (dtype == ge::DT_FLOAT16) {
-        return RunEleTiling<SoftsignOp::GraphSoftsignByDtype<half>::OpDag>(context, tilingData);
+        return RunEleTiling<SoftsignOp::GraphSoftsign<half>::OpDag>(context, tilingData);
     } else if (dtype == ge::DT_BF16) {
-        return RunEleTiling<SoftsignOp::GraphSoftsignByDtype<bfloat16_t>::OpDag>(context, tilingData);
+        return RunEleTiling<SoftsignOp::GraphSoftsign<bfloat16_t>::OpDag>(context, tilingData);
     }
     OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "input",
                                           std::to_string(static_cast<int>(dtype)).c_str(), "unsupported dtype");
@@ -57,10 +59,9 @@ static ge::graphStatus DoTilingByDtype(gert::TilingContext* context, ge::DataTyp
 
 static ge::graphStatus PrepareWorkspace(gert::TilingContext* context)
 {
-    constexpr uint64_t WORKSPACE_RESERVE_BYTE = 16UL * 1024 * 1024;
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
-    currentWorkspace[0] = WORKSPACE_RESERVE_BYTE;
+    currentWorkspace[0] = ASCEND_WORKSPACE;
     return ge::GRAPH_SUCCESS;
 }
 
@@ -74,14 +75,25 @@ static ge::graphStatus SoftsignTilingFunc(gert::TilingContext* context)
     auto inputShape = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputShape);
     auto storageShape = inputShape->GetStorageShape();
-    const int64_t unknownRankDim = -2;
-    const size_t inputRank = storageShape.GetDimNum();
 
-    bool isUnknownRank = (inputRank == 1 && storageShape.GetDim(0) == unknownRankDim);
+    // 输入元素总量不允许为负: 维度乘积为负(含未知维 -1、未知秩 -2 单维哨兵形态)或乘积
+    // 溢出为 INT64_MIN 时,参与分块算术会以 0 为除数计算分块参数,拒绝。总量为 0 的空
+    // tensor 走早退路径;真实 tensor 各维非负由框架保证,本检查不限制 rank 数量。
+    OP_CHECK_IF(
+        storageShape.GetShapeSize() < 0,
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            context->GetNodeName(), "x",
+            (Ops::Base::ToString(storageShape) + ", shape size " + std::to_string(storageShape.GetShapeSize())).c_str(),
+            "negative shape size is not supported"),
+        return ge::GRAPH_FAILED);
 
-    // 标量(rank==0)与空 tensor(totalNum==0)统一放行：SetBlockDim(1) + return SUCCESS，
-    // 与 relu6/selu/hard_shrink 等 15 个同类 arch35 elementwise 算子一致
-    if (!isUnknownRank && storageShape.GetShapeSize() == 0) {
+    // 空 tensor(totalNum==0)放行：SetBlockDim(1) + return SUCCESS；
+    // 标量(rank==0)的 totalNum==1，走下方正常 tiling 路径。
+    // workspace 大小须与正常路径一致声明，保证调用方按 x/y/workspace/tiling
+    // 完整参数信封构造 launch 参数，kernel 从固定槽位读取 tiling 指针
+    if (storageShape.GetShapeSize() == 0) {
+        OP_CHECK_IF(PrepareWorkspace(context) != ge::GRAPH_SUCCESS,
+                    OP_LOGE(context, "Softsign: PrepareWorkspace failed"), return ge::GRAPH_FAILED);
         auto tilingData = context->GetTilingData<SoftsignTilingData>();
         OP_CHECK_NULL_WITH_CONTEXT(context, tilingData);
         OP_CHECK_IF(memset_s(tilingData, sizeof(SoftsignTilingData), 0, sizeof(SoftsignTilingData)) != EOK,

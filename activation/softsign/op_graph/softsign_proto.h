@@ -31,7 +31,8 @@ namespace ge {
 
 *@par Inputs:
 * One input:
-*x: A Tensor. Support 1D ~ 8D. Must be one of the following types: bfloat16, float16, float32 or double.
+*x: A Tensor. Supports any-rank tensors, including 0-dimensional scalars. Must be one of the following types: bfloat16,
+float16, float32, double.
 
 *@par Outputs:
 *y: The activations tensor. Has the same type and format as "x"
