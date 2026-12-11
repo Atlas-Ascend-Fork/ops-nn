@@ -42,6 +42,8 @@ ge::graphStatus MaxPoolWithArgmaxTilingSIMT::DoOpTiling()
     tilingData->includeBatchInIndex = inputData.includeBatchInIndex;
 
     outputDataCount = tilingData->nDim * tilingData->cDim * tilingData->hOutDim * tilingData->wOutDim;
+    // offset/idx 是输入 GM 偏移，索引宽度需按输入元素数一并判断，避免输入超过 INT32_MAX 时 int32 溢出
+    inputDataCount = tilingData->nDim * tilingData->cDim * tilingData->hInDim * tilingData->wInDim;
     int64_t threads = std::min(outputDataCount, MAX_THREAD_NUM);
     int64_t blockNum = Ops::Base::CeilDiv(outputDataCount, threads);
     blockNum = std::min(blockNum, static_cast<int64_t>(coreNum));
@@ -54,14 +56,12 @@ ge::graphStatus MaxPoolWithArgmaxTilingSIMT::DoOpTiling()
 uint64_t MaxPoolWithArgmaxTilingSIMT::GetTilingKey() const
 {
     uint64_t tilingKey = 0;
-    if (inputData.inputFormat == ge::Format::FORMAT_NHWC && outputDataCount <= MAX_INT32) {
-        tilingKey = SIMT_NHWC_TILING_KEY_INT32; // 500002
-    } else if (inputData.inputFormat == ge::Format::FORMAT_NCHW && outputDataCount <= MAX_INT32) {
-        tilingKey = SIMT_NCHW_TILING_KEY_INT32; // 500001
-    } else if (inputData.inputFormat == ge::Format::FORMAT_NHWC && outputDataCount > MAX_INT32) {
-        tilingKey = SIMT_NHWC_TILING_KEY_INT64; // 500012
-    } else if (inputData.inputFormat == ge::Format::FORMAT_NCHW && outputDataCount > MAX_INT32) {
-        tilingKey = SIMT_NCHW_TILING_KEY_INT64; // 500011
+    // 索引宽度同时受输出量(kernel 循环量)与输入元素数(offset/idx)约束
+    const bool needInt64 = (outputDataCount > MAX_INT32) || (inputDataCount > MAX_INT32);
+    if (inputData.inputFormat == ge::Format::FORMAT_NHWC) {
+        tilingKey = needInt64 ? SIMT_NHWC_TILING_KEY_INT64 : SIMT_NHWC_TILING_KEY_INT32; // 500012 / 500002
+    } else if (inputData.inputFormat == ge::Format::FORMAT_NCHW) {
+        tilingKey = needInt64 ? SIMT_NCHW_TILING_KEY_INT64 : SIMT_NCHW_TILING_KEY_INT32; // 500011 / 500001
     }
 
     return tilingKey + NAN_BASE * static_cast<uint64_t>(inputData.nanProp);

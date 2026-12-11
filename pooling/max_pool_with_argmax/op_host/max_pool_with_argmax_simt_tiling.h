@@ -48,6 +48,7 @@ protected:
 private:
     uint64_t GenerateTilingKey(uint64_t innerKey);
     int64_t outputDataCount = 0;
+    int64_t inputDataCount = 0;
 };
 
 } // namespace optiling

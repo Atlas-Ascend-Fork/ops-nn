@@ -37,6 +37,7 @@ static const int MP_MAX_2D_DIM_TWO = 2;
 static const int MP_MAX_2D_DIM_THREE = 3;
 static const int64_t MP_MAX_2D_TYPE_INT32 = 3;
 static const int64_t MP_MAX_2D_TYPE_INT64 = 9;
+static const int64_t MP_MAX_2D_INT32_MAX = 2147483647;
 static const int64_t DIGIT_ONE = 1;
 static const uint32_t DIGIT_TWO = 2;
 static const gert::Shape g_vec_1_shape = {1};
@@ -226,10 +227,10 @@ ge::graphStatus MaxPoolWithArgmaxBaseTiling::GetShapeAttrsInfo()
                                                     uint64_t(inputShape.GetDim(w_dim))};
     inputData.outShape = array<uint64_t, HW_DIMS>{uint64_t(outShape.GetDim(h_dim)), uint64_t(outShape.GetDim(w_dim))};
 
-    int32_t nValue = 0;
-    int32_t cValue = 0;
-    int32_t hValue = 0;
-    int32_t wValue = 0;
+    int64_t nValue = 0;
+    int64_t cValue = 0;
+    int64_t hValue = 0;
+    int64_t wValue = 0;
     const gert::TypedContinuousVector<int64_t>* kernelSize = runtimeAttrs->GetListInt(KERNEL_POS);
     OP_CHECK_IF(kernelSize == nullptr,
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "ksize",
@@ -340,6 +341,20 @@ ge::graphStatus MaxPoolWithArgmaxBaseTiling::GetShapeAttrsInfo()
                                                          "required parameter nan_prop is missing"),
                 return ge::GRAPH_FAILED);
     inputData.nanProp = static_cast<int64_t>(*nanProp);
+
+    // argmax 索引值上界：include_batch_in_index 为 true 时为 N*C*H*W-1，否则 C*H*W-1。
+    // 若输出 dtype 为 int32(Targmax=3) 且上界超 INT32_MAX，int64 计算后写回 int32 会静默截断，此处显式拦截。
+    const int64_t chwSize = static_cast<int64_t>(inputData.cInput) * static_cast<int64_t>(inputData.inputShape[H_DIM]) *
+                            static_cast<int64_t>(inputData.inputShape[W_DIM]);
+    const int64_t argmaxBound = (inputData.includeBatchInIndex != 0 ? static_cast<int64_t>(inputData.nInput) * chwSize :
+                                                                      chwSize) -
+                                1;
+    OP_TILING_CHECK(inputData.indexDtype == ge::DataType::DT_INT32 && argmaxBound > MP_MAX_2D_INT32_MAX,
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                        context_->GetNodeName(), "dtype(Targmax)",
+                        ("argmax index bound " + std::to_string(argmaxBound) + " exceeds INT32_MAX").c_str(),
+                        "argmax index exceeds INT32_MAX; use dtype(Targmax)=9(int64)"),
+                    return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
