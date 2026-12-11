@@ -271,7 +271,7 @@ bool Conv2dBaseTiling::IsEnableC04()
         return false;
     }
 
-    if (featureFlagInfo_ == ConvAscendcFeatureFlag::IS_DMA_FLAG || descInfo_.weightFormat == ge::Format::FORMAT_NHWC) {
+    if (featureFlagInfo_ == ConvAscendcFeatureFlag::IS_DMA_FLAG) {
         return false;
     }
 
@@ -734,7 +734,6 @@ void Conv2dBaseTiling::FillMNFullLoadKPartialTiling(Ops::NN::Conv2dV2::Conv2DMNF
     tiling.hf32TransMode = tilingData_.get_hf32TransMode();
     tiling.hasBias = tilingData_.get_hasBias();
     tiling.offsetx = tilingData_.get_offsetx();
-    // weight 5HD（WeightUbTrans=OPEN 时非 0；NHWC 直读场景为 0，kernel 侧不使用）
     tiling.bUbNStep = tilingData_.get_bUbNStep();
     tiling.bUbKStep = tilingData_.get_bUbKStep();
 }

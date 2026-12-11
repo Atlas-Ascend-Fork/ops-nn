@@ -200,8 +200,6 @@ TEST_F(convolution_test, test_conv2D_input_FP32_weight_FP16_output_FP32)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -241,8 +239,6 @@ TEST_F(convolution_test, test_conv2D_input_FP16_weight_FP32_output_FP32)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();  // comment bcz of timeout in model tests (269616 ms)
     }
 }
 
@@ -320,8 +316,6 @@ TEST_F(convolution_test, test_conv2D_NCHW)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -393,8 +387,6 @@ TEST_F(convolution_test, test_conv2D_NHWC)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_NE(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -466,8 +458,6 @@ TEST_F(convolution_test, test_conv1D_FP32)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-    // ut.TestPrecision();
 }
 
 TEST_F(convolution_test, test_specialConv1D_FP16_DATA_ONES)
@@ -504,8 +494,6 @@ TEST_F(convolution_test, test_specialConv1D_FP16_DATA_ONES)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
-
-    // ut.TestPrecision();
 }
 
 TEST_F(convolution_test, test_specialConv1D_FP16)
@@ -539,8 +527,6 @@ TEST_F(convolution_test, test_specialConv1D_FP16)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
-
-    // ut.TestPrecision();
 }
 
 TEST_F(convolution_test, test_conv2DTranspose_NCHW)
@@ -578,8 +564,6 @@ TEST_F(convolution_test, test_conv2DTranspose_NCHW)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -618,8 +602,6 @@ TEST_F(convolution_test, test_conv2DTranspose_NHWC)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_NE(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -654,8 +636,6 @@ TEST_F(convolution_test, test_conv1DTranspose_FP16)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-    // ut.TestPrecision();
 }
 
 TEST_F(convolution_test, test_conv1DTranspose_FP32)
@@ -689,8 +669,6 @@ TEST_F(convolution_test, test_conv1DTranspose_FP32)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-    // ut.TestPrecision();
 }
 
 TEST_F(convolution_test, test_conv1D_infershape_error)
@@ -1294,7 +1272,6 @@ TEST_F(convolution_test, test_shape_transpose_pass)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     EXPECT_EQ(aclRet, ACL_SUCCESS);
-    // ut.TestPrecision();
 }
 
 // bias shape
@@ -1639,7 +1616,6 @@ TEST_F(convolution_test, test_empty_tensor_conv2d_Batch)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
-    // // ut.TestPrecision();
 }
 
 // weight的cin为0的空tensor场景
@@ -1876,8 +1852,6 @@ TEST_F(convolution_test, test_conv2D_FP16_no_contiguous)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-    // ut.TestPrecision();
 }
 
 TEST_F(convolution_test, ascend910B2_test_conv3DTranspose)
@@ -1915,7 +1889,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3DTranspose)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
     }
 }
 
@@ -1954,7 +1927,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3DTranspose_depthwise)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
     }
 }
 
@@ -1993,7 +1965,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3DTranspose_NDHWC)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
     }
 }
 
@@ -2032,7 +2003,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3DTranspose_dilation)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
     }
 }
 
@@ -2071,7 +2041,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3DTranspose_stride)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
     }
 }
 
@@ -2110,7 +2079,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3DTranspose_pad)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
     }
 }
 
@@ -2149,7 +2117,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3DTranspose_outputPad)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
     }
 }
 
@@ -2188,7 +2155,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3DTranspose_kernel)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
     }
 }
 
@@ -2227,7 +2193,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3DTranspose_strideD_GT_kernelD)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
     }
 }
 
@@ -2266,7 +2231,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3DTranspose_pad_GE_kernel)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
     }
 }
 
@@ -2305,7 +2269,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3DTranspose_dout_limit)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
     }
 }
 
@@ -2344,7 +2307,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3DTranspose_v1)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
     }
 }
 
@@ -2448,8 +2410,6 @@ TEST_F(convolution_test, ascend910B2_test_conv2D_NCHW)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -2484,8 +2444,6 @@ TEST_F(convolution_test, ascend910B2_test_conv1D_FP32)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-    // ut.TestPrecision();
 }
 
 TEST_F(convolution_test, ascend910B2_test_conv2DTranspose_NCHW_SwitchHW)
@@ -2522,8 +2480,6 @@ TEST_F(convolution_test, ascend910B2_test_conv2DTranspose_NCHW_SwitchHW)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -2561,8 +2517,6 @@ TEST_F(convolution_test, ascend910B2_test_conv1DTranspose_NCHW_SwitchHW)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
                                                                        // EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -2601,8 +2555,6 @@ TEST_F(convolution_test, ascend910B2_test_conv2DTranspose_NCHW)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -2641,8 +2593,6 @@ TEST_F(convolution_test, ascend910B2_test_conv2DTranspose_NCHW_pad4dim)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -2716,8 +2666,6 @@ TEST_F(convolution_test, ascend910B2_test_conv2D_C04)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -2788,8 +2736,6 @@ TEST_F(convolution_test, ascend910B2_test_conv2DTranposeV2To3D)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -3007,7 +2953,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3D_bias)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-        // ut.TestPrecision();
     }
 }
 
@@ -3046,7 +2991,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3D_nonbias)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-        // ut.TestPrecision();
     }
 }
 
@@ -3085,7 +3029,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3Dfp32_bias)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-        // ut.TestPrecision();
     }
 }
 
@@ -3242,7 +3185,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3D_pointwise_bias)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-        // ut.TestPrecision();
     }
 }
 
@@ -3281,7 +3223,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3D_pointwise_nonbias)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-        // ut.TestPrecision();
     }
 }
 
@@ -3320,7 +3261,6 @@ TEST_F(convolution_test, ascend910B2_test_conv3DTransPose_outputpadding)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-        // ut.TestPrecision();
     }
 }
 
@@ -3818,7 +3758,6 @@ TEST_F(convolution_test, ascend_test_conv3DTransPose_outputpadding)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-        // ut.TestPrecision();
     }
 }
 
@@ -3900,7 +3839,6 @@ TEST_F(convolution_test, ascend_test_conv2DTransPose_outputpadding)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-        // ut.TestPrecision();
     }
 }
 
@@ -4344,8 +4282,6 @@ TEST_F(convolution_test, ascend310B_test_conv2D_NCHW)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -4388,8 +4324,6 @@ TEST_F(convolution_test, dav3510_test_conv2D_HWNC)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -4431,8 +4365,6 @@ TEST_F(convolution_test, dav3510_test_conv1D_LNC)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -4467,7 +4399,6 @@ TEST_F(convolution_test, ascend960dt_968B7_test_conv3D_weight_NDHWC_transpose)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     // EXPECT_EQ(aclRet, ACL_SUCCESS);
-    // ut.TestPrecision();
 }
 
 // fmap ncdhw; weight ndhwc ACL_FLOAT16
@@ -4501,7 +4432,6 @@ TEST_F(convolution_test, ascend960dt_968B7_test_conv3D_weight_NDHWC_no_transpose
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     // EXPECT_EQ(aclRet, ACL_SUCCESS);
-    // ut.TestPrecision();
 }
 
 // fmap ncdhw; weight ndhwc groups > 1
@@ -4535,7 +4465,6 @@ TEST_F(convolution_test, ascend960dt_968B7_test_conv3D_weight_NDHWC_no_transpose
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     // EXPECT_EQ(aclRet, ACL_SUCCESS);
-    // ut.TestPrecision();
 }
 
 // fmap ncdhw; weight ncdhw ACL_FLOAT
@@ -4569,7 +4498,6 @@ TEST_F(convolution_test, ascend960dt_968B7_test_conv3D_weight_NDHWC_transpose_fl
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     // EXPECT_EQ(aclRet, ACL_SUCCESS);
-    // ut.TestPrecision();
 }
 
 // fmap ncdhw; weight ndhwc ACL_FLOAT
@@ -4603,7 +4531,6 @@ TEST_F(convolution_test, ascend960dt_968B7_test_conv3D_weight_NDHWC_no_transpose
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     // EXPECT_EQ(aclRet, ACL_SUCCESS);
-    // ut.TestPrecision();
 }
 
 // conv2d bmm
@@ -5055,8 +4982,6 @@ TEST_F(convolution_test, ascend91096_test_conv1D_FP32)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-    // ut.TestPrecision();
 }
 
 TEST_F(convolution_test, ascend91096_test_conv1D_FP16)
@@ -5088,8 +5013,6 @@ TEST_F(convolution_test, ascend91096_test_conv1D_FP16)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-    // ut.TestPrecision();
 }
 
 TEST_F(convolution_test, ascend91096_test_conv1D_BF16)
@@ -5121,8 +5044,6 @@ TEST_F(convolution_test, ascend91096_test_conv1D_BF16)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
     EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-    // ut.TestPrecision();
 }
 
 // C04
@@ -5158,8 +5079,6 @@ TEST_F(convolution_test, ascend91096_test_conv2D_C04)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -5195,8 +5114,6 @@ TEST_F(convolution_test, ascend91096_test_conv2D_groups_no_C04)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -5232,8 +5149,6 @@ TEST_F(convolution_test, ascend91096_test_conv2D_ub_no_C04)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -5271,8 +5186,6 @@ TEST_F(convolution_test, ascend960dt_test_conv2d_dilation_dma)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -5311,8 +5224,6 @@ TEST_F(convolution_test, ascend960dt_test_conv2D_HWNC)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -5350,8 +5261,6 @@ TEST_F(convolution_test, ascend960dt_test_conv1D_LNC)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -5417,8 +5326,6 @@ TEST_F(convolution_test, ascend960dt_test_conv2D_weight5HD)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }
 
@@ -5454,7 +5361,5 @@ TEST_F(convolution_test, ascend960dt_test_conv3D_weight5HD)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
         EXPECT_EQ(aclRet, ACL_SUCCESS);
-
-        // ut.TestPrecision();
     }
 }

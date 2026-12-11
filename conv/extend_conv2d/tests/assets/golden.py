@@ -75,25 +75,44 @@ def simulate_hf32_precision(data):
 def _dtype_name_of(dtype_like):
     """Normalize the output_dtypes value received by the golden into a dtype name string.
 
-    TTK may pass either the CSV string ("float16") or a numpy/ml_dtypes dtype object
-    (e.g. float8_e4m3fn resolved to a dtype), or even a torch.dtype / torch_npu int
-    code. The original implementation only looked up strings and silently fell back
-    to float32, leaving the output unrounded for the target dtype (1 ulp on fp8).
+    TTK may pass either the CSV string ("float16") or a numpy/ml_dtypes/en_dtypes
+    dtype object (an np.dtype instance carrying .name, or the module-level dtype
+    class itself, e.g. ml_dtypes.float8_e4m3fn / en_dtypes.hifloat8), or even a
+    torch.dtype / torch_npu int code / ge::DataType enum code. The original
+    implementation only looked up strings and silently fell back to float32,
+    leaving the output unrounded for the target dtype (1 ulp on fp8), so every
+    documented form must resolve to a real dtype name instead of degrading the
+    cast to fp32.
     """
     if isinstance(dtype_like, str):
         return dtype_like
-    name = getattr(dtype_like, "name", None)
-    if isinstance(name, str) and name:
-        return name
     if isinstance(dtype_like, int):
+        # torch_npu dtype codes and ge::DataType enum codes (graph/c_types.h)
         return {
+            # torch_npu
             256: "float32",
             257: "float16",
             258: "int8",
             283: "bfloat16",
             290: "hifloat8",
             292: "float8_e4m3fn",
+            # ge::DataType
+            0: "float32",
+            1: "float16",
+            2: "int8",
+            3: "int32",
+            27: "bfloat16",
+            34: "hifloat8",
+            36: "float8_e4m3fn",
         }.get(dtype_like, "float32")
+    name = getattr(dtype_like, "name", None)
+    if isinstance(name, str) and name:
+        return name
+    if isinstance(dtype_like, type):
+        # module-level dtype classes (ml_dtypes.float8_e4m3fn, en_dtypes.hifloat8,
+        # np.float16) carry no .name; str() would yield "<class '...'>" fragments
+        # such as "float8_e4m3fn'>" which never match the dtype map
+        return dtype_like.__name__
     return str(dtype_like).split(".")[-1]
 
 
@@ -136,23 +155,8 @@ def convert_output_dtype(out, output_dtype, enable_hf32=False, round_mode="rint"
         "int8": (np.int8, False, False),
         "int32": (np.int32, False, False),
     }
-    dtype_torch_npu_map = {
-        256: "float32",
-        257: "float16",
-        258: "int8",
-        283: "bfloat16",
-        290: "hifloat8",
-        292: "float8_e4m3fn",
-    }
 
-    if isinstance(output_dtype, int):
-        dtype_name = dtype_torch_npu_map.get(output_dtype, "float32")
-    elif isinstance(output_dtype, torch.dtype):
-        dtype_name = str(output_dtype).split(".")[-1]
-    else:
-        dtype_name = output_dtype
-
-    dtype_info = dtype_map.get(dtype_name)
+    dtype_info = dtype_map.get(output_dtype)
     if dtype_info is None:
         return out.astype(np.float32)
 
@@ -160,7 +164,7 @@ def convert_output_dtype(out, output_dtype, enable_hf32=False, round_mode="rint"
     if need_overflow:
         out = due_fp16_overflow(out)
 
-    if dtype_name == "int8":
+    if output_dtype == "int8":
         # the hardware rounds (CAST_RINT) and saturates; a plain astype would truncate
         # toward zero, which is inconsistent with the device
         out = _round_to_int8(out, round_mode)

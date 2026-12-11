@@ -42,11 +42,21 @@ def _conv2d_attrs(kwargs, node):
 
 
 def _fixpipe_scale_f32(scale):
-    """NPU fixpipe 取低 32 位中的 bits[31:13]（19 位）作为 fp32 dequant 值。"""
-    scale_arr = scale if isinstance(scale, np.ndarray) else np.array(scale)
+    """NPU fixpipe 取低 32 位中的 bits[31:13]（19 位）作为 fp32 dequant 值。
+    scale 支持 (OC,) 数组或单值标量（标量按位型转换后随乘法广播到全通道）。"""
+    scale_arr = np.atleast_1d(np.array(scale))
     return np.bitwise_and(scale_arr.astype(np.uint32), np.uint32(0xFFFFE000)).view(
         np.float32
     )
+
+
+def _scale_bcast(scale, data_format):
+    """deq/fixpipe scale (OC,) 或标量 → 按输出布局广播：NCHW 需 (oc,1,1)
+    （numpy 尾维对齐，(oc,) 会错配到 W 维），NHWC 尾维对齐可直接乘。"""
+    arr = _fixpipe_scale_f32(scale)
+    if str(data_format).upper() != "NHWC":
+        arr = arr.reshape(-1, 1, 1)
+    return arr
 
 
 def _simulate_hf32(data):
@@ -108,10 +118,17 @@ def _to_torch_filter(filt, kwargs, filt_idx=1):
 
 class Conv2dQuantProcessFuseSpec:
     """conv2d_quant_process_fuse：d0→ascend_quant.x、d1→conv2d.filter、d2→ascend_dequant.deq_scale。
-    图输出 [o0:y（int8 量化结果）, o1:y（conv int32 输出）, o2:y（最终输出）]。
-    Bias 优化模式（C>16）：quant/dequant 结构保留 + QuantBiasOptimization 折算 int32 bias
+    图输出两种形态：
+    - 单输出 o2:y（最终输出）：中间节点 quant.y/conv.y 经 @pin_output_desc 固化 desc，
+      不作输出锚点（不影响融合触发），Bias 优化模式（C>16）与量化回退模式（C≤16）
+      由 pass 按 C 自动选择；
+    - 三输出 [o0:y（int8 量化结果）, o1:y（conv int32 输出）, o2:y（最终输出）]（历史形态）。
+    deq_scale（d2）可配单值标量（如 1065353216=1.0f 位型）——TTK 广播填满 (OC,) const
+    张量，golden 的逐通道乘法天然兼容标量/数组两种形态。
+    Bias 优化模式：quant/dequant 结构保留 + QuantBiasOptimization 折算 int32 bias
     （用例无 bias → 补零 bias，scale=1/offset=0/deq_scale=1 时折算不改变数值）：
-    y = dequant(conv_int8(xq, w))，xq = clip(round(x*scale+offset))。"""
+    y = dequant(conv_int8(xq, w))，xq = clip(round(x*scale+offset))；
+    量化回退模式：weight/bias 回退 fp16 后 conv_fp16（整值无损），y 数值同式。"""
 
     def golden(*args, **kwargs):
         x, filt, deq_scale = args[0], args[1], args[2]
@@ -132,7 +149,10 @@ class Conv2dQuantProcessFuseSpec:
             groups,
             data_format,
         ).astype(np.int32)
-        y = conv32.astype(np.float64) * _fixpipe_scale_f32(deq_scale)
+        y = conv32.astype(np.float64) * _scale_bcast(deq_scale, data_format)
+        dts = kwargs.get("output_dtypes") or ()
+        if len(dts) <= 1:
+            return [y.astype(_out_dtype(kwargs, 0))]
         return [xq, conv32, y.astype(_out_dtype(kwargs, 2))]
 
 
@@ -196,7 +216,7 @@ class Conv2DFixPipeToExtendFuseSpec:
         # （fp32 卷积对 int8 输入精确等价 int32 累加：|乘积|≤127²、部分和
         # <2^24 均为 fp32 可精确表示整数，累加无舍入，故 astype(int32) 无损）
         out32 = out.astype(np.int32)
-        y = out32.astype(np.float64) * _fixpipe_scale_f32(scale)
+        y = out32.astype(np.float64) * _scale_bcast(scale, data_format)
         dts = kwargs.get("output_dtypes") or ()
         if len(dts) <= 1:
             # 融合后 ExtendConv2D 仅保留 fp16 输出（int32 中间量不可作图输出）

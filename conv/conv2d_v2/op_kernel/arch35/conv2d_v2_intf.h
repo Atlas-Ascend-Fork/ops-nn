@@ -142,8 +142,7 @@ struct Conv2dIntf {
         ConvParam::weightUbTrans == static_cast<int8_t>(ConvWeightUbTrans::OPEN) ||
         ConvParam::fmapCopyMode == static_cast<int8_t>(ConvFmapCopyMode::DMA));
     constexpr static bool weightUbTrans = false;
-    constexpr static bool weight5HDFlag = ConvParam::weightUbTrans == static_cast<int8_t>(ConvWeightUbTrans::OPEN) &&
-                                          !AscendC::IsSameType<WeightT, fp8_e4m3fn_t>::value;
+    constexpr static bool weight5HDFlag = ConvParam::weightUbTrans == static_cast<int8_t>(ConvWeightUbTrans::OPEN);
 #else
     constexpr static bool preAllocateFlag = false;
     constexpr static bool weightUbTrans = ConvParam::weightUbTrans == static_cast<int8_t>(ConvWeightUbTrans::OPEN);

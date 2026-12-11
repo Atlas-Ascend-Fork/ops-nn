@@ -67,7 +67,7 @@ __global__ __aicore__ void quant_conv2d(GM_ADDR x, GM_ADDR filter, GM_ADDR scale
             Conv2DV1Param<FmapTiling, WeightTiling, L1PingPong, L0PingPong, OutputOrder, GroupType, EnableSmallChannel,
                           WeightUbTrans, FmapCopyMode, InnerBatch, BatchOne, NoPad, SmallWeight>>
             baseConv2d;
-        baseConv2d.RunConv2dKernel(x, filter, bias, y, tilingData, &extendParams);
+        baseConv2d.RunConv2dKernel(x, filter, bias, y, tilingData, &extendParams, user);
     } else {
         GroupConv2d<
             fmapType, weightType, outputType, biasType, scaleType,

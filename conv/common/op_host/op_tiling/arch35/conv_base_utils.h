@@ -142,21 +142,11 @@ const std::vector<std::vector<ge::Format>> SUPPORT_CONV2D_FORMAT_LIST_FUSE = {
     {ge::Format::FORMAT_NHWC, ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW},
     {ge::Format::FORMAT_NHWC, ge::Format::FORMAT_HWCN, ge::Format::FORMAT_NCHW}};
 
-// Ascend960DT (9201/9202) fmap, weight, output support format list
-const std::vector<std::vector<ge::Format>> SUPPORT_CONV2D_FORMAT_LIST_9201 = {
-    {ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW},
-    {ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NHWC, ge::Format::FORMAT_NCHW},
-    {ge::Format::FORMAT_NHWC, ge::Format::FORMAT_HWCN, ge::Format::FORMAT_NHWC}};
-
 const std::vector<std::vector<ge::Format>> SUPPORT_CONV2D_FORMAT_LIST_5162 = {
     {ge::Format::FORMAT_NCHW, ge::Format::FORMAT_FRACTAL_Z, ge::Format::FORMAT_NCHW}};
 
 const std::vector<std::vector<ge::Format>> SUPPORT_QUANT_CONV2D_FORMAT_LIST = {
     {ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW}};
-
-const std::vector<std::vector<ge::Format>> SUPPORT_QUANT_CONV2D_FORMAT_LIST_9201 = {
-    {ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW},
-    {ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NHWC, ge::Format::FORMAT_NCHW}};
 
 const std::vector<std::vector<ge::Format>> SUPPORT_CONV3D_FORMAT_LIST = {
     {ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_NCDHW},
@@ -174,19 +164,13 @@ const std::vector<std::vector<ge::Format>> SUPPORT_QUANT_CONV3D_FORMAT_LIST = {
     {ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_NCDHW}};
 
 const std::vector<std::vector<ge::Format>> SUPPORT_QUANT_CONV3D_FORMAT_LIST_9201 = {
-    {ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_NCDHW},
-    {ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_NDHWC, ge::Format::FORMAT_NCDHW}};
+    {ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_NCDHW}};
 
 const std::vector<std::vector<ge::Format>> SUPPORT_CONV2D_DEFAULT_FORMAT_LIST = {
     {ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW}};
 
 const std::vector<std::vector<ge::Format>> SUPPORT_CONV3D_DEFAULT_FORMAT_LIST = {
     {ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_NCDHW}};
-
-// Ascend960DT (9201/9202) fmap, weight, output support format list for HIFLOAT8
-const std::vector<std::vector<ge::Format>> SUPPORT_CONV2D_DEFAULT_FORMAT_LIST_9201 = {
-    {ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW},
-    {ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NHWC, ge::Format::FORMAT_NCHW}};
 
 const std::vector<std::vector<ge::Format>> SUPPORT_CONV3D_DEFAULT_FORMAT_LIST_9201 = {
     {ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_NCDHW},
@@ -208,12 +192,6 @@ const std::vector<std::vector<ge::Format>> EXTENDCONV2D_SUPPORT_FORMAT_LIST_FUSE
     {ge::Format::FORMAT_NHWC, ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW},
     {ge::Format::FORMAT_NHWC, ge::Format::FORMAT_HWCN, ge::Format::FORMAT_NCHW}};
 
-// ExtendConv2D fmap, weight, output support format list for Ascend960DT (9201/9202)
-const std::vector<std::vector<ge::Format>> EXTENDCONV2D_SUPPORT_FORMAT_LIST_9201 = {
-    {ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NCHW},
-    {ge::Format::FORMAT_NCHW, ge::Format::FORMAT_NHWC, ge::Format::FORMAT_NCHW},
-    {ge::Format::FORMAT_NHWC, ge::Format::FORMAT_HWCN, ge::Format::FORMAT_NHWC}};
-
 const std::vector<std::vector<ge::Format>> EXTENDCONV2D_SUPPORT_FORMAT_LIST_5162 = {
     {ge::Format::FORMAT_NCHW, ge::Format::FORMAT_FRACTAL_Z, ge::Format::FORMAT_NCHW}};
 
@@ -221,14 +199,14 @@ const std::vector<std::vector<ge::Format>> EXTENDCONV2D_SUPPORT_FORMAT_LIST_5162
 const std::map<std::string, std::vector<std::vector<ge::Format>>> SUPPORT_CONV2D_FORMAT_LIST_MAP = {
     {NPU_ARCH_KEY_3510, SUPPORT_CONV2D_FORMAT_LIST},
     {NPU_ARCH_KEY_FUSE, SUPPORT_CONV2D_FORMAT_LIST_FUSE},
-    {NPU_ARCH_KEY_9201, SUPPORT_CONV2D_FORMAT_LIST_9201},
+    {NPU_ARCH_KEY_9201, SUPPORT_CONV2D_FORMAT_LIST},
     {NPU_ARCH_KEY_5162, SUPPORT_CONV2D_FORMAT_LIST_5162}};
 
 const std::map<std::string, std::vector<std::vector<ge::Format>>> SUPPORT_CONV3D_FORMAT_LIST_MAP = {
     {NPU_ARCH_KEY_3510, SUPPORT_CONV3D_FORMAT_LIST}, {NPU_ARCH_KEY_9201, SUPPORT_CONV3D_FORMAT_LIST_9201}};
 
 const std::map<std::string, std::vector<std::vector<ge::Format>>> SUPPORT_QUANT_CONV2D_FORMAT_LIST_MAP = {
-    {NPU_ARCH_KEY_3510, SUPPORT_QUANT_CONV2D_FORMAT_LIST}, {NPU_ARCH_KEY_9201, SUPPORT_QUANT_CONV2D_FORMAT_LIST_9201}};
+    {NPU_ARCH_KEY_3510, SUPPORT_QUANT_CONV2D_FORMAT_LIST}, {NPU_ARCH_KEY_9201, SUPPORT_QUANT_CONV2D_FORMAT_LIST}};
 
 const std::map<std::string, std::vector<std::vector<ge::Format>>> SUPPORT_QUANT_CONV3D_FORMAT_LIST_MAP = {
     {NPU_ARCH_KEY_3510, SUPPORT_QUANT_CONV3D_FORMAT_LIST}, {NPU_ARCH_KEY_9201, SUPPORT_QUANT_CONV3D_FORMAT_LIST_9201}};
@@ -236,12 +214,11 @@ const std::map<std::string, std::vector<std::vector<ge::Format>>> SUPPORT_QUANT_
 const std::map<std::string, std::vector<std::vector<ge::Format>>> EXTENDCONV2D_SUPPORT_FORMAT_LIST_MAP = {
     {NPU_ARCH_KEY_3510, EXTENDCONV2D_SUPPORT_FORMAT_LIST},
     {NPU_ARCH_KEY_FUSE, EXTENDCONV2D_SUPPORT_FORMAT_LIST_FUSE},
-    {NPU_ARCH_KEY_9201, EXTENDCONV2D_SUPPORT_FORMAT_LIST_9201},
+    {NPU_ARCH_KEY_9201, EXTENDCONV2D_SUPPORT_FORMAT_LIST},
     {NPU_ARCH_KEY_5162, EXTENDCONV2D_SUPPORT_FORMAT_LIST_5162}};
 
 const std::map<std::string, std::vector<std::vector<ge::Format>>> SUPPORT_CONV2D_DEFAULT_FORMAT_LIST_MAP = {
-    {NPU_ARCH_KEY_3510, SUPPORT_CONV2D_DEFAULT_FORMAT_LIST},
-    {NPU_ARCH_KEY_9201, SUPPORT_CONV2D_DEFAULT_FORMAT_LIST_9201}};
+    {NPU_ARCH_KEY_3510, SUPPORT_CONV2D_DEFAULT_FORMAT_LIST}, {NPU_ARCH_KEY_9201, SUPPORT_CONV2D_DEFAULT_FORMAT_LIST}};
 
 const std::map<std::string, std::vector<std::vector<ge::Format>>> SUPPORT_CONV3D_DEFAULT_FORMAT_LIST_MAP = {
     {NPU_ARCH_KEY_3510, SUPPORT_CONV3D_DEFAULT_FORMAT_LIST},

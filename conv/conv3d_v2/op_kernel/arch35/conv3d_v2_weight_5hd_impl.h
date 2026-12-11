@@ -40,7 +40,10 @@ public:
     using WeightT = typename Intf::WeightT;
     static constexpr bool IS_FP32 = AscendC::IsSameType<WeightT, float>::value;
     static constexpr bool IS_HIF8 = AscendC::IsSameType<WeightT, hifloat8_t>::value;
-    using Weight5HDT = typename Conditional<IS_HIF8, uint8_t, WeightT>::type;
+    static constexpr bool IS_FP8 = AscendC::IsSameType<WeightT, fp8_e4m3fn_t>::value;
+    static constexpr bool IS_INT8 = AscendC::IsSameType<WeightT, int8_t>::value;
+    static constexpr bool IS_ONE_BYTE_DTYPE = IS_HIF8 || IS_FP8 || IS_INT8;
+    using Weight5HDT = typename Conditional<IS_ONE_BYTE_DTYPE, uint8_t, WeightT>::type;
 
     __aicore__ inline void SetParams(Intf* self, uint64_t chunk)
     {
@@ -124,7 +127,7 @@ public:
 
     __aicore__ inline void TransTo5HD(uint64_t curCoutChunk, uint64_t cinCoverAligned, uint64_t curDkChunk)
     {
-        if constexpr (IS_HIF8) {
+        if constexpr (IS_ONE_BYTE_DTYPE) {
             TransTo5HDHif8(curCoutChunk, cinCoverAligned, curDkChunk);
         } else if constexpr (IS_FP32) {
             TransTo5HDFp32(curCoutChunk, cinCoverAligned, curDkChunk);

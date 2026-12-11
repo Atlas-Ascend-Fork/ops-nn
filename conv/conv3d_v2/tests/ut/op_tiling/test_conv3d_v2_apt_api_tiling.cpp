@@ -605,6 +605,24 @@ TEST_F(TestConv3dV2Tiling, api_tiling_weight5hd_off_3510)
     EXPECT_EQ(tilingData.bUbNStep, 0U);
 }
 
+TEST_F(TestConv3dV2Tiling, api_tiling_weight5hd_quant)
+{
+    auto tilingInfo = MakeWeight5HDTilingInfo();
+    tilingInfo.descInfo.weightDtype = ge::DataType::DT_INT8;
+    tilingInfo.descInfo.fMapDtype = ge::DataType::DT_INT8;
+    tilingInfo.descInfo.outDtype = ge::DataType::DT_FLOAT16;
+    tilingInfo.flagInfo.quantFlag = true;
+    auto tilingData = MakeWeight5HDTilingData();
+    conv_tiling::Conv3dTiling convApiTiling(SetPlatFormInfo_960DT());
+
+    EXPECT_EQ(
+        convApiTiling.GetTilingData(tilingInfo.attrInfo, tilingInfo.descInfo, tilingInfo.flagInfo, tilingInfo.shapeInfo,
+                                    tilingInfo.convOpsConstParams, tilingInfo.numBlocksRes, tilingData),
+        0);
+    EXPECT_GT(tilingData.bUbKStep, 0U);
+    EXPECT_GT(tilingData.bUbNStep, 0U);
+}
+
 TEST_F(TestConv3dV2Tiling, L0Range_cout_prime)
 {
     conv_tiling::Conv3dTiling* testTiling = new conv_tiling::Conv3dTiling(platform);
