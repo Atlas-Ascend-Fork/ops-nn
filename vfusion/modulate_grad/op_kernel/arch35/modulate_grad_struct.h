@@ -33,6 +33,10 @@ struct ModulateGradRegbaseTilingData {
     uint32_t has_shift;
     // 运行时切分策略(与模板参数一致,同为安全网)
     uint32_t split_by_d;
+    // 沿 L 的切分数(>1 时各核算部分和, 经 workspace + SyncAll 合并)
+    uint32_t lSplit;
+    // workspace 中每个核、每个输出的行步长(批数)
+    uint32_t wsStrideRows;
 };
 #pragma pack(pop)
 
