@@ -68,6 +68,19 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     return ge::GRAPH_SUCCESS;
 }
 
+static ge::graphStatus CheckVarShapeElements(gert::TilingContext* context, const gert::Shape& varShape,
+                                             int64_t& totalElements)
+{
+    const char* opName = context->GetNodeName();
+    totalElements = varShape.GetShapeSize();
+    OP_CHECK_IF(totalElements < 0,
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(opName, "var",
+                                                          std::to_string(static_cast<long>(totalElements)).c_str(),
+                                                          "the element count of var overflows int64"),
+                return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
+}
+
 static ge::graphStatus GetShapeInfo(gert::TilingContext* context, int64_t& totalElements, ge::DataType& dataType)
 {
     const char* opName = context->GetNodeName();
@@ -75,7 +88,6 @@ static ge::graphStatus GetShapeInfo(gert::TilingContext* context, int64_t& total
     auto inputVar = context->GetInputShape(IDX_VAR);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputVar);
     auto varShape = EnsureNotScalar(inputVar->GetStorageShape());
-    totalElements = varShape.GetShapeSize();
 
     OP_CHECK_IF(varShape.GetDimNum() > MAX_DIM_NUM,
                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(opName, "var", std::to_string(varShape.GetDimNum()).c_str(),
@@ -96,15 +108,13 @@ static ge::graphStatus GetShapeInfo(gert::TilingContext* context, int64_t& total
         return ge::GRAPH_FAILED;
     }
 
+    if (CheckVarShapeElements(context, varShape, totalElements) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+
     auto inputDesc = context->GetInputDesc(IDX_VAR);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
     dataType = inputDesc->GetDataType();
-
-    auto varFormat = inputDesc->GetFormat().GetStorageFormat();
-    OP_CHECK_IF(varFormat != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(opName, "var", Ops::Base::ToString(varFormat).c_str(),
-                                                       "only ND format is supported"),
-                return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(dataType != ge::DT_FLOAT && dataType != ge::DT_FLOAT16 && dataType != ge::DT_BF16,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(opName, "var", Ops::Base::ToString(dataType).c_str(),

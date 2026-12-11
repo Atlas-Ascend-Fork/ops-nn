@@ -63,62 +63,62 @@ English | [简体中文](./README.md)
     <td>var</td>
     <td>Input</td>
     <td>var in the formula, the model parameters to be updated (Ref Tensor, updated in place). The shape is the same as accum/grad.</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT, FLOAT16, BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>accum</td>
     <td>Input</td>
     <td>accum in the formula, the gradient square accumulator (Ref Tensor, updated in place). The shape is the same as var/grad, and all elements are required to be non-negative.</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT, FLOAT16, BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>lr</td>
     <td>Input</td>
     <td>lr in the formula, the learning rate. A 0-D or 1-element 1-D Tensor, requiring lr &gt; 0.</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT, FLOAT16, BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>l1</td>
     <td>Input</td>
     <td>l1 in the formula, the L1 regularization strength. A 0-D or 1-element 1-D Tensor, requiring l1 ≥ 0.</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT, FLOAT16, BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>l2</td>
     <td>Input</td>
     <td>l2 in the formula, the L2 regularization strength. A 0-D or 1-element 1-D Tensor, requiring l2 ≥ 0.</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT, FLOAT16, BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>grad</td>
     <td>Input</td>
     <td>grad in the formula, the gradient tensor of the current step. The shape is the same as var/accum.</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT, FLOAT16, BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
-    <td>var (output)</td>
+    <td>var</td>
     <td>Output</td>
     <td>The updated parameters, sharing storage with input var (inplace update).</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT, FLOAT16, BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
-    <td>accum (output)</td>
+    <td>accum</td>
     <td>Output</td>
     <td>The updated gradient square accumulator, sharing storage with input accum (inplace update).</td>
-    <td>FLOAT32, FLOAT16, BFLOAT16</td>
+    <td>FLOAT, FLOAT16, BFLOAT16</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>use_locking</td>
     <td>Attribute</td>
-    <td>Specifies whether to use a lock to protect the update operations of var and accum. The default is False.</td>
+    <td>Compatibility attribute. The current implementation does not read this attribute, and the value (True or False) does not affect the computation result. The default value is False.</td>
     <td>BOOL</td>
     <td>-</td>
   </tr>
@@ -126,8 +126,10 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- Supports the three data types `float32` / `float16` / `bfloat16`; the data types of all tensors (var / accum / lr / l1 / l2 / grad) must be strictly the same.
-- The shapes of `var`, `accum`, and `grad` must be exactly the same, and all three are contiguously laid out ND Tensors.
+- Only `float32`, `float16`, and `bfloat16` are supported; the data types of all tensors (var / accum / lr / l1 / l2 / grad) must be strictly the same.
+- The shapes of `var`, `accum`, and `grad` must be exactly the same.
+- The rank of `var`, `accum`, and `grad` must be in the range [0, 8].
+- When `var`, `accum`, and `grad` are empty tensors (numel = 0), no computation is performed.
 - `lr`, `l1`, and `l2` must be 0-D or 1-element 1-D scalar Tensors.
 - The caller must ensure `accum ≥ 0`, `lr > 0`, `l1 ≥ 0`, and `l2 ≥ 0`; the operator does not perform runtime value range validation.
 - When `accum + grad^2 == 0`, `rsqrt` outputs Inf/NaN. This behavior is consistent with the native implementations of PyTorch / TensorFlow, and upstream callers must work around it.
@@ -137,4 +139,4 @@ English | [简体中文](./README.md)
 
 | Invocation method | Sample code | Description |
 | -------- | -------- | ---- |
-| Graph-mode invocation | [test_geir_inplace_apply_proximal_adagrad.cpp](examples/test_geir_inplace_apply_proximal_adagrad.cpp) | Builds and runs the InplaceApplyProximalAdagrad operator in GE IR graph mode. The sample chains 6 `Data`/scalar inputs in the order of `var → accum → lr → l1 → l2 → grad`, and the output ports declare two inplace outputs, `var` and `accum`. The executable parameter `fp16` / `bf16` switches the data type. |
+| Graph-mode invocation | [test_geir_inplace_apply_proximal_adagrad.cpp](examples/test_geir_inplace_apply_proximal_adagrad.cpp) | Builds and runs the InplaceApplyProximalAdagrad operator through the operator IR ([InplaceApplyProximalAdagrad IR](op_graph/inplace_apply_proximal_adagrad_proto.h)). The sample chains 6 `Data`/scalar inputs in the order of `var → accum → lr → l1 → l2 → grad`, and the output ports declare two inplace outputs, `var` and `accum`. |

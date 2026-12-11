@@ -46,8 +46,8 @@ namespace ge {
 
  *@par Attributes:
  * @li use_locking: An optional bool. Defaults to "False".
- *    If "True", updating of the "var" and "accum" tensors will be protected by a lock;
- *    otherwise the behavior is undefined, but may exhibit less contention. \n
+ *    This attribute is reserved for compatibility; the operator does not read it and
+ *    the computation result is not affected by its value. \n
 
  *@par Outputs:
  *Two outputs, including:
