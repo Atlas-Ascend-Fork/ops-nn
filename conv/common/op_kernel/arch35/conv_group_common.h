@@ -431,6 +431,9 @@ __aicore__ __forceinline__ void ConvGroupCommon<CONV, CONV_TILING>::ConvKernelIm
         ConvKernelImplOptGroupPreload();
         return;
     }
+    // 本核实际迭代的groupOpt组数（组维尾核经CalcDimData逐核截断，小于singleCoreGroupOpt），
+    // ConvPreProcess 据此截断 scale 多块装载的块数，避免尾核越过 scale 张量尾部读 GM
+    convOps->conv.ctx.groupOptIterTotal = convOps->singleGroupOpt;
     for (uint64_t groupOptIter = 0; groupOptIter < convOps->singleGroupOpt; ++groupOptIter) {
         if (unlikely(convOps->isGroupDimTail && enlargeTail != 0 && groupOptIter == convOps->singleGroupOpt - 1)) {
             if (unlikely(convOps->singleCoOpt == 0)) {

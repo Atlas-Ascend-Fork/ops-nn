@@ -128,6 +128,11 @@ bool ConvTilingAlgorithmMmode::CheckL1Buffer()
                                              tilingIns_->shapeInfo.channelWiseCoeff * FP16_DTYPE_SIZE :
                                          this->l0TilingParams.nL0 * tilingIns_->shapeInfo.channelWiseCoeff *
                                              FP16_DTYPE_SIZE;
+    // kernel 侧 InitBuffer 对 extend/quant 多组全载场景按 singleCoreGroupOpt*singleCoreCo 扩容 scale L1，
+    // host 预算同步乘组因子，避免贴近 L1 上限的用例 kernel 实际分配超过 l1Size
+    if (this->l1TilingFlag.isFixpFullLoad && tilingIns_->optGroupFlag && tilingIns_->shapeInfo.singleGroupOpt > 1) {
+        currentFixpParamsSize *= static_cast<uint64_t>(tilingIns_->shapeInfo.singleGroupOpt);
+    }
 
     // cal current fm in L1
     if (this->l1TilingFlag.abL1Mode == L1TilingMode::ALL_FULL_LOAD) {

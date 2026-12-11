@@ -60,11 +60,11 @@ __aicore__ inline void LoadChannelWiseL1Tools<Intf, ChannelWiseT>::LoadChannelWi
     if constexpr (Intf::isKL1NL0FullLoad) {
         LoadChannelWiseL1FullLoad(tensorL1, tensorGm, currentNL0_, 0);
     } else {
+        // 组推进由 DealFixpiepParams 的逐组 GM 重指完成（SetBias/SetFixpipeParams/SetScale），
+        // 此处不再追加 groupOptIter*singleCoreCo 偏移：否则与重指叠加成双偏移，
+        // g>=1 时 bias/scale 均读到下一组的 GM 数据（bias 实测 100% 命中下一组同通道）
         uint64_t tensorGmOffset = self_->ctx.nBL1Iter * self_->ctx.convTilingData->nBL1 +
                                   self_->ctx.nL0Iter * self_->ctx.convTilingData->nL0;
-        if constexpr (Intf::groupOptFlag && Intf::isQuantScene && !Intf::isExtendConv2d) {
-            tensorGmOffset += static_cast<uint64_t>(self_->ctx.groupOptIter) * self_->ctx.convTilingData->singleCoreCo;
-        }
         LoadChannelWiseL1FullLoad(tensorL1, tensorGm, currentNL0_, tensorGmOffset);
     }
 }
