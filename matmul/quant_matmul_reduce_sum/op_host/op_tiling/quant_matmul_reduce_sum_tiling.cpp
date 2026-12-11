@@ -49,7 +49,11 @@ void QuantMatmulReduceSumTiling::InitCompileInfo()
 {
     auto platformInfoPtr = context_->GetPlatformInfo();
     if (platformInfoPtr == nullptr) {
-        Ops::NN::ReportMatmulTilingError(context_->GetNodeName(), "platformInfoPtr is null");
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "platformInfoPtr is null");
+        Ops::NN::ReportMatmulTilingError(
+            context_->GetNodeName(),
+            "Target device information is unavailable during tiling. Check the compilation target "
+            "and install the operator package for that device.");
         return;
     }
 

@@ -34,16 +34,22 @@ static ge::graphStatus MatmulEmuSplitWeightTilingFunc(gert::TilingContext* conte
     OP_TILING_CHECK(
         context == nullptr,
         {
-            Ops::NN::ReportMatmulTilingError("MatmulEmuSplitWeight",
-                                             "Tiling context is null; check the registered tiling invocation.");
+            OP_LOGE_WITHOUT_REPORT("MatmulEmuSplitWeight", "Tiling context is null");
+            Ops::NN::ReportMatmulTilingError(
+                "MatmulEmuSplitWeight",
+                "Operator information is unavailable during tiling. Verify that the framework and operator "
+                "package match the installed CANN version.");
         },
         return ge::GRAPH_FAILED);
     auto platformInfo = context->GetPlatformInfo();
     OP_TILING_CHECK(
         platformInfo == nullptr,
         {
-            Ops::NN::ReportMatmulTilingError("MatmulEmuSplitWeight",
-                                             "Platform information is null; check tiling platform initialization.");
+            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Platform information is null");
+            Ops::NN::ReportMatmulTilingError(
+                context->GetNodeName(),
+                "Target device information is unavailable during tiling. Check the compilation target "
+                "and install the operator package for that device.");
         },
         return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
@@ -61,24 +67,31 @@ static ge::graphStatus TilingPrepareForMatmulEmuSplitWeight(gert::TilingParseCon
     OP_TILING_CHECK(
         context == nullptr,
         {
-            Ops::NN::ReportMatmulTilingError("MatmulEmuSplitWeight",
-                                             "Tiling context is null; check the registered tiling invocation.");
+            OP_LOGE_WITHOUT_REPORT("MatmulEmuSplitWeight", "Tiling preparation context is null");
+            Ops::NN::ReportMatmulTilingError(
+                "MatmulEmuSplitWeight",
+                "Operator information is unavailable during tiling preparation. Verify that the framework "
+                "and operator package match the installed CANN version.");
         },
         return ge::GRAPH_FAILED);
     fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
     OP_TILING_CHECK(
         platformInfo == nullptr,
         {
-            Ops::NN::ReportMatmulTilingError("MatmulEmuSplitWeight",
-                                             "Platform information is null; check tiling platform initialization.");
+            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Platform information is null during tiling preparation");
+            Ops::NN::ReportMatmulTilingError(
+                context->GetNodeName(), "Target device information is unavailable during tiling preparation. Check the "
+                                        "compilation target and install the operator package for that device.");
         },
         return ge::GRAPH_FAILED);
     auto compileInfoPtr = context->GetCompiledInfo<MatmulEmuSplitWeightCompileInfo>();
     OP_TILING_CHECK(
         compileInfoPtr == nullptr,
         {
+            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Compile-info storage is null during tiling preparation");
             Ops::NN::ReportMatmulTilingError(
-                "MatmulEmuSplitWeight", "Compile-info storage is null; check tiling-prepare context initialization.");
+                context->GetNodeName(), "Operator compilation information is unavailable during tiling preparation. "
+                                        "Verify that the operator package matches the installed CANN toolkit.");
         },
         return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);

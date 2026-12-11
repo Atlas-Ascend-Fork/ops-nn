@@ -278,9 +278,9 @@ const aclIntArray* GetOutputSize(const aclTensor* x1, const aclTensor* x2, const
     size_t x1DimSize = x1->GetViewShape().GetDimNum();
     size_t x2DimSize = x2->GetViewShape().GetDimNum();
     if ((x1DimSize < minDim || x1DimSize > maxDim) || (x2DimSize < minDim || x2DimSize > maxDim)) {
-        const std::string
-            message = "Calculate BatchMatMul out unsuccessfully, one of input dim belows 2 or exceeds 8, which is " +
-                      std::to_string(x1DimSize) + " and " + std::to_string(x2DimSize) + ".";
+        const std::string message = "BatchMatMul requires each input tensor to have 2 to 8 dimensions, but x1 has " +
+                                    std::to_string(x1DimSize) + " and x2 has " + std::to_string(x2DimSize) +
+                                    ". Adjust the input tensor shapes to the supported dimension range.";
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "%s", message.c_str());
         const std::vector<const char*> msgKey = {"message"};
         const std::vector<const char*> msgValue = {message.c_str()};

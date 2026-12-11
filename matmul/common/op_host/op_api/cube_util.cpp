@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 #include "aclnn_kernels/contiguous.h"
+#include "opdev/data_type_utils.h"
 #include "opdev/tensor_view_utils.h"
 #include "opdev/platform.h"
 using namespace op;
@@ -63,10 +64,15 @@ static bool CheckSocSupportDtype(const op::DataType cubeTensorDtype, bool allowF
 bool CheckUnSupportDtype(const aclTensor* input, const aclTensor* weight)
 {
     if ((input->GetDataType() == op::DataType::DT_HIFLOAT8) != (weight->GetDataType() == op::DataType::DT_HIFLOAT8)) {
-        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_RUNTIME_ERROR, "Hif8 not in aclnn framework support dtype list");
-        const char* msg = "Hif8 not in aclnn framework support dtype list";
+        const std::string message = std::string("When either input tensor has data type HIFLOAT8, both input and "
+                                                "weight must have data type ") +
+                                    "HIFLOAT8, but input is " + op::ToString(input->GetDataType()).GetString() +
+                                    " and weight is " + op::ToString(weight->GetDataType()).GetString() +
+                                    ". Use HIFLOAT8 for both tensors or a supported "
+                                    "combination without HIFLOAT8.";
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_RUNTIME_ERROR, "%s", message.c_str());
         const std::vector<const char*> msgKey = {"message"};
-        const std::vector<const char*> msgValue = {msg};
+        const std::vector<const char*> msgValue = {message.c_str()};
         REPORT_PREDEFINED_ERR_MSG("EZ1001", msgKey, msgValue);
         return true;
     }

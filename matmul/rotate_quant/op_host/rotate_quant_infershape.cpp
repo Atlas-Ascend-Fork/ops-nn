@@ -118,10 +118,13 @@ static ge::graphStatus InferShapeCheck(gert::InferShapeContext* context)
 
     for (uint32_t i = 0; i < OUTPUT_NUM_ROTATE_QUANT; ++i) {
         if (context->GetOutputShape(i) == nullptr) {
+            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Output shape storage at index %u is null", i);
             Ops::NN::ReportMatmulInferShapeError(
                 context->GetNodeName(),
                 Ops::NN::FormatString(
-                    "Output shape storage at index %u is null; check InferShape output initialization.", i)
+                    "Output %u information is unavailable during shape inference. Check that the operator provides "
+                    "both required outputs y and scale according to the RotateQuant output definition.",
+                    i)
                     .c_str());
             return ge::GRAPH_FAILED;
         }
@@ -348,8 +351,11 @@ static ge::graphStatus InferShape4Mx(gert::InferShapeContext* context)
 static ge::graphStatus RotateQuantInferShape(gert::InferShapeContext* context)
 {
     if (context == nullptr) {
-        Ops::NN::ReportMatmulInferShapeError("RotateQuant",
-                                             "InferShape context is null; check the shape inference invocation.");
+        OP_LOGE_WITHOUT_REPORT("RotateQuant", "InferShape context is null");
+        Ops::NN::ReportMatmulInferShapeError(
+            "RotateQuant",
+            "Operator information is unavailable during output shape inference. Confirm that the framework and "
+            "operator package match the installed CANN version.");
         return ge::GRAPH_FAILED;
     }
     OP_LOGD(context->GetNodeName(), "Begin to do InferShape RotateQuant");
@@ -407,8 +413,11 @@ static ge::graphStatus RotateQuantInferShape(gert::InferShapeContext* context)
 static ge::graphStatus RotateQuantInferDataType(gert::InferDataTypeContext* context)
 {
     if (context == nullptr) {
-        Ops::NN::ReportMatmulInferShapeError("RotateQuant",
-                                             "InferDataType context is null; check the dtype inference invocation.");
+        OP_LOGE_WITHOUT_REPORT("RotateQuant", "InferDataType context is null");
+        Ops::NN::ReportMatmulInferShapeError(
+            "RotateQuant",
+            "Operator information is unavailable during output data type inference. Confirm that the framework and "
+            "operator package match the installed CANN version.");
         return ge::GRAPH_FAILED;
     }
 

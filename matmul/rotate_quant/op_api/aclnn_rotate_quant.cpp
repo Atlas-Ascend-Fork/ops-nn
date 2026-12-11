@@ -119,10 +119,12 @@ static const std::initializer_list<op::DataType>& GetDtypeSupportList(
         return *(found->second);
     }
     Ops::NN::ReportMatmulExecutionError(
-        kOpName, Ops::NN::FormatString("Architecture %u has no RotateQuant implementation; supported "
-                                       "architectures are DAV_2201, DAV_3510, DAV_9201 and DAV_9202.",
-                                       static_cast<uint32_t>(curArch))
-                     .c_str());
+        kOpName,
+        Ops::NN::FormatString("Architecture %u has no RotateQuant implementation; supported "
+                              "architectures are DAV_2201, DAV_3510, DAV_9201 and DAV_9202. Run RotateQuant "
+                              "on a supported device or use an implementation supported by the current device.",
+                              static_cast<uint32_t>(curArch))
+            .c_str());
     return EMPTY_LIST;
 }
 

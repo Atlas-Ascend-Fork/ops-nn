@@ -358,6 +358,29 @@ TEST_F(QuantMatmulReduceSumTilingStateTest, PlatformWithNoCoresDoesNotInventCore
     EXPECT_EQ(probe.compileInfo_.ubSize, 196608U);
 }
 
+TEST_F(QuantMatmulReduceSumTilingStateTest, MissingPlatformLeavesCompileInformationEmpty)
+{
+    QuantMatmulReduceSumTestContext missing;
+    auto missingContext = missing.Build();
+    ASSERT_NE(missingContext, nullptr);
+    const auto nodeInfo = missingContext->GetComputeNodeInfo();
+    ASSERT_NE(nodeInfo, nullptr);
+    const auto platformIndex = nodeInfo->GetInputsNum() + nodeInfo->GetOutputsNum() + 1;
+    auto kernelContext = reinterpret_cast<gert::KernelContext*>(missingContext);
+    ASSERT_NE(kernelContext->MutableInput(platformIndex), nullptr);
+    kernelContext->MutableInput(platformIndex)->Set(nullptr, nullptr);
+    ASSERT_EQ(missingContext->GetPlatformInfo(), nullptr);
+
+    QuantMatmulReduceSumTilingProbe probe(missingContext);
+    EXPECT_EQ(probe.compileInfo_.aicNum, 0U);
+    EXPECT_EQ(probe.compileInfo_.ubSize, 0U);
+    EXPECT_EQ(probe.compileInfo_.l1Size, 0U);
+    EXPECT_EQ(probe.compileInfo_.l2Size, 0U);
+    EXPECT_EQ(probe.compileInfo_.l0ASize, 0U);
+    EXPECT_EQ(probe.compileInfo_.l0BSize, 0U);
+    EXPECT_EQ(probe.compileInfo_.l0CSize, 0U);
+}
+
 TEST_F(QuantMatmulReduceSumTilingStateTest, ReusesParsedShapeInformation)
 {
     ASSERT_EQ(tiling->GetShapeAttrsInfo(), ge::GRAPH_SUCCESS);

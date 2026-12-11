@@ -14,8 +14,8 @@
  */
 
 #include <string>
-#include <vector>
 #include "log/log.h"
+#include "matmul/common/op_host/matmul_error_report.h"
 #include "op_graph/fallback_common_2stages_nn.h"
 
 #ifdef __cplusplus
@@ -34,34 +34,60 @@ constexpr size_t kMmDimNum = 2;
 constexpr float kBetaValue = 1.0f;
 constexpr float kAlphaValue = 1.0f;
 
-static void ReportMissingBatchMatmulObject(const char* functionName, const char* objectName)
+static void ReportMissingBatchMatmulObject(const char* functionName, const char* objectName, const char* description)
 {
-    const std::string reason = std::string(functionName) + ": Fallback prepare framework-provided " + objectName +
-                               " is nullptr; check fallback context construction and operator registration";
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {"aclnnBatchMatMul", reason.c_str()};
-    OP_LOGE_WITHOUT_REPORT("aclnnBatchMatMul", "%s", reason.c_str());
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    OP_LOGE_WITHOUT_REPORT("aclnnBatchMatMul", "%s: fallback preparation object %s is null", functionName, objectName);
+    Ops::NN::ReportMatmulTilingError("aclnnBatchMatMul", description);
 }
 
 static graphStatus BatchMatmulExecuteFunc(OpExecutePrepareContext* host_api_ctx)
 {
-    OP_CHECK_IF(host_api_ctx == nullptr, ReportMissingBatchMatmulObject(__func__, "host_api_ctx"), return GRAPH_FAILED);
+    OP_CHECK_IF(host_api_ctx == nullptr,
+                ReportMissingBatchMatmulObject(__func__, "host_api_ctx",
+                                               "Operator preparation information is unavailable. Confirm that the "
+                                               "framework and operator package match the installed CANN version."),
+                return GRAPH_FAILED);
 
     auto self_ge = host_api_ctx->GetInputTensor(kBmmInputSelf);
-    OP_CHECK_IF(self_ge == nullptr, ReportMissingBatchMatmulObject(__func__, "self"), return GRAPH_FAILED);
+    OP_CHECK_IF(self_ge == nullptr,
+                ReportMissingBatchMatmulObject(__func__, "self",
+                                               "Input x1 is unavailable during operator preparation. "
+                                               "Provide both x1 and x2 tensors."),
+                return GRAPH_FAILED);
     auto mat2_ge = host_api_ctx->GetInputTensor(kBmmInputMat2);
-    OP_CHECK_IF(mat2_ge == nullptr, ReportMissingBatchMatmulObject(__func__, "mat2"), return GRAPH_FAILED);
+    OP_CHECK_IF(mat2_ge == nullptr,
+                ReportMissingBatchMatmulObject(__func__, "mat2",
+                                               "Input x2 is unavailable during operator preparation. "
+                                               "Provide both x1 and x2 tensors."),
+                return GRAPH_FAILED);
     auto bias_ge = host_api_ctx->GetOptionalInputTensor(kBmmInputBias);
     auto out_ge = host_api_ctx->GetOutputTensor(kBmmOutput);
-    OP_CHECK_IF(out_ge == nullptr, ReportMissingBatchMatmulObject(__func__, "out"), return GRAPH_FAILED);
+    OP_CHECK_IF(out_ge == nullptr,
+                ReportMissingBatchMatmulObject(__func__, "out",
+                                               "Output y is unavailable during operator preparation. "
+                                               "Check that the operator node declares its required output y."),
+                return GRAPH_FAILED);
 
     auto attrs = host_api_ctx->GetAttrs();
-    OP_CHECK_IF(attrs == nullptr, ReportMissingBatchMatmulObject(__func__, "attrs"), return GRAPH_FAILED);
+    OP_CHECK_IF(attrs == nullptr,
+                ReportMissingBatchMatmulObject(__func__, "attrs",
+                                               "Operator attributes are unavailable during preparation. "
+                                               "Collect the operator error logs and contact technical support."),
+                return GRAPH_FAILED);
     auto transSelfPtr = attrs->GetAttrPointer<bool>(0);
-    OP_CHECK_IF(transSelfPtr == nullptr, ReportMissingBatchMatmulObject(__func__, "transSelf"), return GRAPH_FAILED);
+    OP_CHECK_IF(transSelfPtr == nullptr,
+                ReportMissingBatchMatmulObject(
+                    __func__, "transSelf",
+                    "Could not resolve the Boolean attribute adj_x1 or its default value. "
+                    "Set adj_x1 explicitly to true to transpose x1 or false to keep x1 untransposed."),
+                return GRAPH_FAILED);
     auto transMat2Ptr = attrs->GetAttrPointer<bool>(1);
-    OP_CHECK_IF(transMat2Ptr == nullptr, ReportMissingBatchMatmulObject(__func__, "transMat2"), return GRAPH_FAILED);
+    OP_CHECK_IF(transMat2Ptr == nullptr,
+                ReportMissingBatchMatmulObject(
+                    __func__, "transMat2",
+                    "Could not resolve the Boolean attribute adj_x2 or its default value. "
+                    "Set adj_x2 explicitly to true to transpose x2 or false to keep x2 untransposed."),
+                return GRAPH_FAILED);
     auto transSelf = *transSelfPtr;
     auto transMat2 = *transMat2Ptr;
     auto self_acl = ConvertMmType(self_ge, transSelf);
