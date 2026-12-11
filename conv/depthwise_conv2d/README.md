@@ -50,6 +50,7 @@
 
 - Ascend 950PR&950DT、Ascend 960DT：
 
+  - 算子默认提供确定性计算。
   - `x`、`filter`仅支持4D；`x`的format支持NCHW、NHWC，`filter`的format支持NCHW、HWCN。
   - `x`与`filter`的数据类型需一致。
   - `filter`的`kh`、`kw`不能为0。

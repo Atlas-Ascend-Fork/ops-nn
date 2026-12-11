@@ -52,6 +52,7 @@ English | [简体中文](./README.md)
 
 - Ascend 950PR&950DT products and Ascend 960DT products:
 
+  - The operator provides deterministic computation by default.
   - `x` and `filter` support only 4D; the format of `x` supports NCHW and NHWC, and the format of `filter` supports NCHW and HWCN.
   - The data types of `x` and `filter` must be the same.
   - `kh` and `kw` of `filter` cannot be 0.

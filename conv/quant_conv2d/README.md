@@ -54,6 +54,7 @@
 
 - Ascend 950PR&950DT系列产品、Ascend 960DT系列产品：
 
+  - 算子默认提供确定性计算。
   - `x`的数据类型必须与`filter`一致。
   - `x`、`filter`、`bias`、`scale`、`y`中每一组`tensor`的每一维大小都应该在[1, 1000000]范围内，其中W轴维度（`x`的`w`、`filter`的`kernel_w`、`y`的`w`）最大支持到10000000。
   - `strides`、`dilations`的值应该在[1, 1000000]范围内。

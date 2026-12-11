@@ -308,7 +308,7 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
     <th scope="row">bias</th>
     <td>
-      The data type of bias does not support HIFLOAT8 or FLOAT8_E4M3FN. Its data type is consistent with input and weight.
+      The data type of bias does not support HIFLOAT8 or FLOAT8_E4M3FN. Its data type is consistent with self and weight.
     </td>
     <td>
       When the data type of self is HIFLOAT8, the data type of bias is ultimately converted to FLOAT for computation.
@@ -541,7 +541,10 @@ int main() {
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = aclnnConvDepthwise2dTest(deviceId, stream);
-  CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnConvDepthwise2dTest failed. ERROR: %d\n", ret); return ret);
+  if (ret != ACL_SUCCESS) {
+    LOG_PRINT("aclnnConvDepthwise2dTest failed. ERROR: %d\n", ret);
+    return ret;
+  }
 
   Finalize(deviceId, stream);
   return 0;

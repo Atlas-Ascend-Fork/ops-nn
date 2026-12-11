@@ -148,7 +148,7 @@ aclnnStatus aclnnConvolution(
   <td>padding (aclIntArray*)</td>
   <td>Input</td>
   <td>The padding applied to input.</td>
-  <td>When the dimension of input is 3 and transposed=false, the padding array length must be equal to 1 or 2. When the dimension of input is 3 and transposed=true, the padding array length must be equal to 1. When the dimension of input is 4, the padding array length must be equal to 2 or 4. When the dimension of input is 5, the padding array length must be equal to 3. The padding value should be greater than or equal to 0.</td>
+  <td>When the dimension of input is 3 and transposed=false, the padding array length must be equal to 1 or 2. If the length is 2, the two values indicate the front and back padding respectively, and the output formula needs to use the two padding values accordingly. When the dimension of input is 3 and transposed=true, the padding array length must be equal to 1. When the dimension of input is 4, the padding array length must be equal to 2 or 4. If the length is 4, the four values indicate the front and back padding of H and the front and back padding of W respectively, and the output formula needs to use the four padding values accordingly. When the dimension of input is 5, the padding array length must be equal to 3. The padding value should be greater than or equal to 0.</td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -198,7 +198,7 @@ aclnnStatus aclnnConvolution(
   <td>output (aclTensor*)</td>
   <td>Output</td>
   <td>Represents the convolution output.</td>
-  <td><ul><li>Empty tensor is supported.</li><li>When transposed=false, output may have a data type different from the resulting data type after deduction of input and weight.</li><li>When transposed=true and output is FLOAT, the data type must be consistent with the resulting data type after deduction of input and weight.</li><li>For the FLOAT, FLOAT16, and BFLOAT16 data types, when transposed=true and output is not FLOAT, output may have a different supported data type, for example, FLOAT input with FLOAT16 output, FLOAT input with BFLOAT16 output, or FLOAT16 input with BFLOAT16 output. The computation uses the data type after deduction of input and weight, and the result is then converted to the output data type, which may cause precision loss.</li><li>The number of channels is equal to the first dimension of weight, and other dimensions are greater than or equal to 0.</li></ul></td>
+  <td><ul><li>Empty tensor is supported.</li><li>When transposed=false, output may have a data type different from the resulting data type after deduction of input and weight.</li><li>When transposed=true and output is FLOAT, the data type must be consistent with the resulting data type after deduction of input and weight.</li><li>For the FLOAT, FLOAT16, and BFLOAT16 data types, when transposed=true and output is not FLOAT, output may have a different supported data type, for example, FLOAT input with FLOAT16 output, FLOAT input with BFLOAT16 output, or FLOAT16 input with BFLOAT16 output. The computation uses the data type after deduction of input and weight, and the result is then converted to the output data type, which may cause precision loss.</li><li>When transposed=false, the number of channels equals the first dimension of weight; when transposed=true, the number of channels equals weight.shape[1] * groups. Other dimensions are greater than or equal to 0.</li></ul></td>
   <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8, FLOAT8_E4M3FN</td>
   <td>NCL, NCHW, NCDHW</td>
   <td>3-5</td>
