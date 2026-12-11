@@ -134,7 +134,8 @@ private:
         int64_t offset = inBaseOffset + (colIndex * COL_TEMPLATE) +
                          rowIndex * colAlignV_ * workspaceNum_ * ROW_TEMPLATE;
 
-#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310
+#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310 || \
+    (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202))
         if ASCEND_IS_AIV {
             // DataCopyExtParams encodes the inter-row gap in bytes in a uint32.
             if (static_cast<uint64_t>(colAlignV_ * workspaceNum_ - colSize) <= UINT32_MAX / sizeof(float)) {

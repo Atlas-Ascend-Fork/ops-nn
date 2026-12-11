@@ -67,6 +67,8 @@ public:
             .PrecisionReduceFlag(false)
             .ExtendCfgInfo("opFile.value", "apply_proximal_gradient_descent");
         this->AICore().AddConfig("ascend950", aiCoreConfig);
+        this->AICore().AddConfig("ascend960dt", aiCoreConfig);
+        this->AICore().AddConfig("ascend960pr", aiCoreConfig);
         this->AICore().AddConfig("ascend350", aiCoreConfig);
     }
 };

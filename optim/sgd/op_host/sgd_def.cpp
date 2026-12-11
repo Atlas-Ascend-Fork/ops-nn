@@ -73,6 +73,8 @@ public:
             .PrecisionReduceFlag(false)    // 对齐 ascend910b precision_reduce.flag=false
             .ExtendCfgInfo("opInterface.value", "sgd");
         this->AICore().AddConfig("ascend950", aicoreConfig);
+        this->AICore().AddConfig("ascend960dt", aicoreConfig);
+        this->AICore().AddConfig("ascend960pr", aicoreConfig);
         this->AICore().AddConfig("ascend350", aicoreConfig);
     }
 };
