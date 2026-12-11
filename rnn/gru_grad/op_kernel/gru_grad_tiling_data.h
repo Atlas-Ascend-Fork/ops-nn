@@ -10,23 +10,17 @@
 
 /*!
  * \file gru_grad_tiling_data.h
- * \brief GRU 反向 TilingData —— 基线(arch22/KFC)/优化栈(arch35/基础 API) 公用单一声明。
+ * \brief GRU 反向 TilingData —— arch22 host tiling 与 kernel 公用单一声明。
  *
- * - 基线 kernel 只消费前段字段与四路 TCubeTiling；deprecated 的四个 CutBatchTiling
- *   （早期 concat [x|h] 方案遗留）保留为字段布局不变量。优化栈 kernel 全量消费。
- * - host 两套 tiling 实现（arch22/arch35，按 TILING_DIR 构建 SoC 选源）写同一 struct。
- * - TCubeTiling 按编译侧选头（三棵头文件布局一致）：dav_3510 kernel 用 asc 树
- *   adv_api/kernel_tiling.h；其余 kernel 用 kernel_tiling/kernel_tiling.h
+ * - kernel 只消费前段字段与四路 TCubeTiling；deprecated 的四个 CutBatchTiling
+ *   （早期 concat [x|h] 方案遗留）保留为字段布局不变量。
+ * - TCubeTiling 按编译侧选头（两棵头文件布局一致）：kernel 用 kernel_tiling/kernel_tiling.h
  *   （__CCE_ARCH__ 兜底 bisheng 直调）；host 侧用 tiling/tiling_api.h。
- * - 优化栈 kernel 经 GruGradLoadTilingData 字节循环拷贝消费（dav_3510 无
- *   GET_TILING_DATA_WITH_STRUCT）；基线走框架宏（同为字节 memcpy 语义）。
  */
 #ifndef _GRU_GRAD_TILING_DATA_H_
 #define _GRU_GRAD_TILING_DATA_H_
 
-#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
-#include "adv_api/kernel_tiling.h"
-#elif defined(__CCE_AICORE__) || defined(__NPU_ARCH__) || defined(__CCE_ARCH__)
+#if defined(__CCE_AICORE__) || defined(__NPU_ARCH__) || defined(__CCE_ARCH__)
 #include "kernel_tiling/kernel_tiling.h"
 #else
 #include "tiling/tiling_api.h"
@@ -83,8 +77,6 @@ struct GruGradTilingData {
     TCubeTiling dwHhMMParam;
     TCubeTiling dgateMMParam;
     TCubeTiling dxMMParam;
-    int64_t wNzEnabled = 0; // 巨型 shape w_hh NZ 像预暂存段使能（arch35 消费；host 按域设 1, kernel 复核）
-    int64_t s1Enabled = 0; // 巨型 shape dgate K 维切分+跨簇部分和规约使能（arch35 消费；依赖 wNz 域）
 };
 
 #endif // _GRU_GRAD_TILING_DATA_H_

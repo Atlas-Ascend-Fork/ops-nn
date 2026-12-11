@@ -33,8 +33,7 @@ struct GruGradCompileInfo {
     int64_t ubSizePlatForm{0};
 };
 
-// CompileInfo 解析（平台核数/UB/系统 workspace）——arch22 与 arch35 两套 tiling 共用，
-// 经本头文件 inline 提供（两 arch 目录互不链接，仅头文件共享）。
+// CompileInfo 解析（平台核数/UB/系统 workspace），经本头文件 inline 提供。
 inline ge::graphStatus TilingPrepareForGruGrad(gert::TilingParseContext* context)
 {
     OP_LOGD(context->GetNodeName(), "TilingPrepareForGruGrad start.");

@@ -14,8 +14,8 @@
  *
  * 说明: 正例 (tiling 成功) 路径会进入 matmul tiling, 该库在 UT 伪平台下会段错误
  *       (CANN 框架限制, 非本算子问题), 因此本用例覆盖 tiling 校验路径:
- *       输出 shape 在该 UT 框架中不由 infershape 回填, CheckParamsShape 会以 shape 契约
- *       拒绝并上报正式码 EZ0010; 用例校验失败返回、正式码以及不再产生 EZ9999/E89999。
+ *       用完整的输入槽位构造固定长度路径，并让 dx 输出 shape 人为不匹配，确保
+ *       在 CheckParamsShape 阶段拒绝并上报正式码 EZ0010，不进入后续 tiling。
  */
 
 #include <cstdint>
@@ -25,13 +25,13 @@
 #include "base/err_mgr.h"
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
-#include "op_host/arch22/gru_grad_tiling.h"
+#include "op_host/gru_grad_tiling.h"
 
 namespace {
 using TensorDesc = gert::TilingContextPara::TensorDescription;
 
 constexpr int64_t GATE_NUM = 3;
-const std::vector<uint32_t> kInputIr{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0}; // 12 输入, batch_sizes 缺省
+const std::vector<uint32_t> kInputIr{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}; // batch_sizes 槽位保留为空 Tensor
 const std::vector<uint32_t> kOutputIr{1, 1, 1, 1, 1, 1};                  // 6 输出
 
 // 使用独立的 ErrorManager 上下文隔离本用例记录，避免共享 Host UT 进程内串扰。
@@ -118,9 +118,10 @@ TEST_F(GruGradTiling, gru_grad_tiling_invalid_shape_reports_formal_code)
         {{{1, B, H}, {1, B, H}}, dtype, ge::FORMAT_ND},     {{{}, {}}, dtype, ge::FORMAT_ND},
     };
     std::vector<TensorDesc> outputs = {
-        {{{T, B, I}, {T, B, I}}, dtype, ge::FORMAT_ND},     {{{1, B, H}, {1, B, H}}, dtype, ge::FORMAT_ND},
-        {{{threeH, I}, {threeH, I}}, dtype, ge::FORMAT_ND}, {{{threeH, H}, {threeH, H}}, dtype, ge::FORMAT_ND},
-        {{{threeH}, {threeH}}, dtype, ge::FORMAT_ND},       {{{threeH}, {threeH}}, dtype, ge::FORMAT_ND},
+        {{{T, B, I + 1}, {T, B, I + 1}}, dtype, ge::FORMAT_ND}, // dx 故意设置为错误 shape
+        {{{1, B, H}, {1, B, H}}, dtype, ge::FORMAT_ND},         {{{threeH, I}, {threeH, I}}, dtype, ge::FORMAT_ND},
+        {{{threeH, H}, {threeH, H}}, dtype, ge::FORMAT_ND},     {{{threeH}, {threeH}}, dtype, ge::FORMAT_ND},
+        {{{threeH}, {threeH}}, dtype, ge::FORMAT_ND},
     };
     std::vector<gert::TilingContextPara::OpAttr> attrs = {
         {"direction", Ops::NN::AnyValue::CreateFrom<std::string>("UNIDIRECTIONAL")},
