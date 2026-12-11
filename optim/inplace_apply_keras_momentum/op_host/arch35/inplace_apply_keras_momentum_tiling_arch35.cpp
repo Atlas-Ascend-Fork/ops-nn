@@ -116,7 +116,10 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     OP_CHECK_NULL_WITH_CONTEXT(context, inputGrad);
     auto gradShape = EnsureNotScalar(inputGrad->GetStorageShape());
     if (varShape != accumShape || varShape != gradShape) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName, "var, accum, grad", "var, accum, grad",
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName, "var, accum, grad",
+                                               (Ops::Base::ToString(varShape) + ", " + Ops::Base::ToString(accumShape) +
+                                                ", " + Ops::Base::ToString(gradShape))
+                                                   .c_str(),
                                                "var, accum, grad shapes must be identical");
         return ge::GRAPH_FAILED;
     }
@@ -171,14 +174,22 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     OP_CHECK_NULL_WITH_CONTEXT(context, lrShape);
     auto lrStorageShape = lrShape->GetStorageShape();
     if (!lrStorageShape.IsScalar() && lrStorageShape.GetShapeSize() != 1) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName, "lr", "not scalar", "lr must be scalar or size=1");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            opName, "lr",
+            (Ops::Base::ToString(lrStorageShape) + " (size=" + std::to_string(lrStorageShape.GetShapeSize()) + ")")
+                .c_str(),
+            "lr must be scalar or size=1");
         return ge::GRAPH_FAILED;
     }
     auto momentumShape = context->GetInputShape(4);
     OP_CHECK_NULL_WITH_CONTEXT(context, momentumShape);
     auto momentumStorageShape = momentumShape->GetStorageShape();
     if (!momentumStorageShape.IsScalar() && momentumStorageShape.GetShapeSize() != 1) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName, "momentum", "not scalar", "momentum must be scalar or size=1");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName, "momentum",
+                                               (Ops::Base::ToString(momentumStorageShape) +
+                                                " (size=" + std::to_string(momentumStorageShape.GetShapeSize()) + ")")
+                                                   .c_str(),
+                                               "momentum must be scalar or size=1");
         return ge::GRAPH_FAILED;
     }
 

@@ -301,7 +301,7 @@ static uint64_t GetOptionalInputTensorSize(const gert::TilingContext* context,
     if (hwNum <= NDDMA_MAX_SIZE && useNddma) {
         int32_t xDtype = ge::GetSizeByDataType(context->GetInputDesc(INPUT_IDX_X)->GetDataType());
         if (xDtype == 0) {
-            OP_LOGE(context, "Division by zero!");
+            OP_LOGE(context, "xDtype size is 0, cannot compute blockSize / xDtype for tiling.");
             return 0;
         }
         int64_t eleNumAlign = RoundUp(tilingData.get_elemNum(), blockSize / xDtype);
@@ -1136,11 +1136,16 @@ static ge::graphStatus TilingParse4GroupNormSiluQuantRegBase(gert::TilingParseCo
                 return ge::GRAPH_FAILED);
     compileInfo->isRegbase = 1;
     uint32_t vectorLength = Ops::Base::GetVRegSize(context);
-    OP_CHECK_IF((vectorLength <= FLOAT32_BYTES), OP_LOGE(context->GetNodeName(), "vector length is invalid."),
+    OP_CHECK_IF((vectorLength <= FLOAT32_BYTES),
+                OP_LOGE(context->GetNodeName(), "vector length is invalid, vectorLength=%u, expected greater than %lu.",
+                        vectorLength, FLOAT32_BYTES),
                 return ge::GRAPH_FAILED);
     compileInfo->vectorLength = vectorLength;
     int32_t blockSize = Ops::Base::GetUbBlockSize(context);
-    OP_CHECK_IF((blockSize <= 0), OP_LOGE(context->GetNodeName(), "block size is invalid."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (blockSize <= 0),
+        OP_LOGE(context->GetNodeName(), "block size is invalid, blockSize=%d, expected greater than 0.", blockSize),
+        return ge::GRAPH_FAILED);
     compileInfo->blockSizePlatform = blockSize;
     uint64_t ubSizePlatForm = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);

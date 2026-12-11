@@ -500,7 +500,10 @@ ge::graphStatus Tiling4GroupedDynamicBlockQuant(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     tilingParam.totalCoreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((tilingParam.totalCoreNum <= 0), OP_LOGE(context, "Failed to core num."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((tilingParam.totalCoreNum <= 0),
+                OP_LOGE(context, "Failed to get core num, totalCoreNum=%ld, expected greater than 0.",
+                        static_cast<int64_t>(tilingParam.totalCoreNum)),
+                return ge::GRAPH_FAILED);
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     tilingParam.ubSize = static_cast<int64_t>(ubSize);
@@ -510,11 +513,11 @@ ge::graphStatus Tiling4GroupedDynamicBlockQuant(gert::TilingContext* context)
 
     GroupedDynamicBlockQuantTilingData tilingData;
     OP_CHECK_IF(DoTiling(context, tilingParam) != ge::GRAPH_SUCCESS,
-                OP_LOGE_WITHOUT_REPORT(context, "Dotiling failed."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "DoTiling failed."), return ge::GRAPH_FAILED);
     SetTilingData(tilingData, tilingParam);
 
     OP_CHECK_IF(GroupedDynamicBlockQuantSetTilingData(context, tilingData) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GroupedDynamicBlockQuantSetTilingData set tiling data fail."),
+                OP_LOGE(context, "GroupedDynamicBlockQuantSetTilingData failed to set tiling data."),
                 return ge::GRAPH_FAILED);
 
     context->SetBlockDim(tilingData.get_usedCoreNum());

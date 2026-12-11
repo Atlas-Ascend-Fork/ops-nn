@@ -70,7 +70,9 @@ ge::graphStatus DynamicMxQuantOptimzieTiling::SetTilingParam()
     OP_LOGD(context_->GetNodeName(), "Enter DynamicMxQuantOptimzieTiling SetTilingParam.");
 
     OP_CHECK_IF(tilingParam_.groupPerUb == 0,
-                OP_LOGE(context_->GetNodeName(), "Shape too large to fit the optimal template."),
+                OP_LOGE(context_->GetNodeName(),
+                        "Shape too large to fit the optimal template, groupPerUb is %ld, expected greater than 0.",
+                        tilingParam_.groupPerUb),
                 return ge::GRAPH_FAILED);
     SplitCore();
 

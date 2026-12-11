@@ -127,8 +127,9 @@ ge::graphStatus GroupedQuantMaxRegbase::CheckDtype()
     amaxDtype_ = amaxOutputDesc->GetDataType();
     OP_CHECK_IF(
         amaxDtype_ != xDtype_,
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "amax", Ops::Base::ToString(amaxDtype_).c_str(),
-                                              "The dtype of amax must be the same as x"),
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+            context_->GetNodeName(), "amax", Ops::Base::ToString(amaxDtype_).c_str(),
+            (std::string("The dtype of amax must be the same as x(") + Ops::Base::ToString(xDtype_) + ")").c_str()),
         return ge::GRAPH_FAILED);
 
     dtypeSizeX_ = ge::GetSizeByDataType(xDtype_);
@@ -176,9 +177,9 @@ ge::graphStatus GroupedQuantMaxRegbase::CheckAttrs()
         return ge::GRAPH_FAILED;
     }
     if (dstType_ != yDtype_) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "dstType",
-                                              ToString(static_cast<ge::DataType>(dstType_)).c_str(),
-                                              "dstType must be equal to output y dtype");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context_->GetNodeName(), "dstType", Ops::Base::ToString(static_cast<ge::DataType>(dstType_)).c_str(),
+            (std::string("dstType must be equal to output y dtype(") + Ops::Base::ToString(yDtype_) + ")").c_str());
         return ge::GRAPH_FAILED;
     }
 

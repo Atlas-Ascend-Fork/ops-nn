@@ -33,7 +33,7 @@ const std::string GetApproximateStr(int64_t approximate)
     if (approximate == Approximate::NONE) {
         return "none";
     }
-    OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Approximate should be 0 or 1, but current is %ld", approximate);
+    OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Approximate should be none (0) or tanh (1), but current is %ld", approximate);
     return "none";
 }
 
@@ -80,7 +80,7 @@ static bool checkApproximate(int64_t approximate)
 {
     const int64_t APPROXIMATE_NUM = 1;
     if (approximate < 0 || approximate > APPROXIMATE_NUM) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Approximate should be 0 or 1, but current is %ld", approximate);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Approximate should be none (0) or tanh (1), but current is %ld", approximate);
         return false;
     }
     return true;

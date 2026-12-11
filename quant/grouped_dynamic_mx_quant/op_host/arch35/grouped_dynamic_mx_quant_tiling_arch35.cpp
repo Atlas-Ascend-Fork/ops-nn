@@ -413,7 +413,7 @@ ge::graphStatus Tiling4GroupedDynamicMxQuant(gert::TilingContext* context)
     SetTilingKeyParam(context, tilingParam);
 
     OP_CHECK_IF(SetTilingData(tilingParam, tilingData) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "SetTilingData set tiling data fail."), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "SetTilingData failed to set tiling data."), return ge::GRAPH_FAILED);
 
     context->SetBlockDim(tilingData->usedCoreNum);
     size_t* workspaces = context->GetWorkspaceSizes(1);

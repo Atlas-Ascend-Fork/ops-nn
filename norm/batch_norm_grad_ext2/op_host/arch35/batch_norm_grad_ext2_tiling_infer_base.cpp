@@ -71,7 +71,7 @@ void BatchNormGradExt2InferBase::CalcBasicInfo()
         bytesPerRunningVar_ = FLOAT16_BYTES;
     }
 
-    OP_LOGD(context_, "aTileBase_: %ld, bytesPerDy_: %ld, bytesPerWeight_: %ld,bytesPerRunningVar_: %ld.", aTileBase_,
+    OP_LOGD(context_, "aTileBase_: %ld, bytesPerDy_: %ld, bytesPerWeight_: %ld, bytesPerRunningVar_: %ld.", aTileBase_,
             bytesPerDy_, bytesPerWeight_, bytesPerRunningVar_);
 }
 
@@ -348,7 +348,7 @@ ge::graphStatus BatchNormGradExt2InferBase::GetShapeAttrsInfo()
 
     const bool* isTrainingPtr = attrs->GetBool(PARAM_ATTRS_ISTRAING_INDEX);
     bool isTraining = (isTrainingPtr == nullptr) ? true : *isTrainingPtr;
-    OP_CHECK_IF(isTraining == true, OP_LOGD(context_, "This node only support inference."),
+    OP_CHECK_IF(isTraining == true, OP_LOGE(context_, "This node only supports inference, but got is_training=true."),
                 return ge::GRAPH_PARAM_INVALID);
 
     const float* epsilonPtr = attrs->GetFloat(PARAM_ATTRS_EPSILON_INDEX);

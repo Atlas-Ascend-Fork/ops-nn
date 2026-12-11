@@ -424,7 +424,7 @@ TEST_F(INTrainingReduceGradTilingTest, Reject_PdXFormatMismatch)
     EXPECT_EQ(ErrorValue(error, "param_name"), "pd_x");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_format"), "NHWC");
-    EXPECT_EQ(ErrorValue(error, "reason"), "format of pd_x must be the same as dy");
+    EXPECT_EQ(ErrorValue(error, "reason"), "format of pd_x must be the same as dy(pd_x=NHWC, dy=NCHW)");
 }
 
 TEST_F(INTrainingReduceGradTilingTest, Reject_XDtypeMismatch)
@@ -436,7 +436,7 @@ TEST_F(INTrainingReduceGradTilingTest, Reject_XDtypeMismatch)
     EXPECT_EQ(ErrorValue(error, "param_name"), "x");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_dtype"), "DT_FLOAT16");
-    EXPECT_EQ(ErrorValue(error, "reason"), "dtype of x must be the same as dy");
+    EXPECT_EQ(ErrorValue(error, "reason"), "dtype of x must be the same as dy(x=DT_FLOAT16, dy=DT_FLOAT)");
 }
 
 TEST_F(INTrainingReduceGradTilingTest, Reject_ChannelDtypeNotFp32)
@@ -460,7 +460,7 @@ TEST_F(INTrainingReduceGradTilingTest, Reject_PdXDtypeMismatch)
     EXPECT_EQ(ErrorValue(error, "param_name"), "pd_x");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_dtype"), "DT_FLOAT16");
-    EXPECT_EQ(ErrorValue(error, "reason"), "dtype of pd_x must be the same as dy");
+    EXPECT_EQ(ErrorValue(error, "reason"), "dtype of pd_x must be the same as dy(pd_x=DT_FLOAT16, dy=DT_FLOAT)");
 }
 
 TEST_F(INTrainingReduceGradTilingTest, Reject_XShapeMismatch)
@@ -472,7 +472,7 @@ TEST_F(INTrainingReduceGradTilingTest, Reject_XShapeMismatch)
     EXPECT_EQ(ErrorValue(error, "param_name"), "x");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "[2, 3, 8, 8]");
-    EXPECT_EQ(ErrorValue(error, "reason"), "shape of x must be the same as dy");
+    EXPECT_EQ(ErrorValue(error, "reason"), "shape of x must be the same as dy(x=[2, 3, 8, 8], dy=[2, 4, 8, 8])");
 }
 
 TEST_F(INTrainingReduceGradTilingTest, Reject_VarianceRankMismatch)
@@ -486,7 +486,7 @@ TEST_F(INTrainingReduceGradTilingTest, Reject_VarianceRankMismatch)
     EXPECT_EQ(ErrorValue(error, "param_name"), "variance");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_dim"), "3D");
-    EXPECT_EQ(ErrorValue(error, "reason"), "rank of variance must be the same as dy");
+    EXPECT_EQ(ErrorValue(error, "reason"), "rank of variance must be the same as dy(variance=3D, dy=4D)");
 }
 
 TEST_F(INTrainingReduceGradTilingTest, Reject_ChannelShapeMismatch)
@@ -498,7 +498,7 @@ TEST_F(INTrainingReduceGradTilingTest, Reject_ChannelShapeMismatch)
     EXPECT_EQ(ErrorValue(error, "param_name"), "channel tensor");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "[2, 4, 1, 2]");
-    EXPECT_EQ(ErrorValue(error, "reason"), "input index 3 must be the same shape as variance");
+    EXPECT_EQ(ErrorValue(error, "reason"), "input index 3 must be the same shape as variance(variance=[2, 4, 1, 1])");
 }
 
 TEST_F(INTrainingReduceGradTilingTest, Reject_NC_Mismatch_NCHW_N)

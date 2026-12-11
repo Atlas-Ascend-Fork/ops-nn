@@ -143,11 +143,11 @@ ge::graphStatus BNTrainingReduceGradTiling::CheckGradsDescAndShape()
     // x 与 grads 同 dtype（def 位置配对语义；kernel 单模板 T 直通）
     auto xDesc = context_->GetInputDesc(INPUT_X_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, xDesc);
-    OP_CHECK_IF(
-        xDesc->GetDataType() != gradsDtype,
-        OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "x", Ops::Base::ToString(xDesc->GetDataType()).c_str(),
-                                  "must equal dtype of grads"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(xDesc->GetDataType() != gradsDtype,
+                OP_LOGE_FOR_INVALID_DTYPE(
+                    context_->GetNodeName(), "x", Ops::Base::ToString(xDesc->GetDataType()).c_str(),
+                    (std::string("must equal dtype of grads(") + Ops::Base::ToString(gradsDtype) + ")").c_str()),
+                return ge::GRAPH_FAILED);
 
     auto gradsShape = context_->GetRequiredInputShape(INPUT_GRADS_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, gradsShape);
@@ -163,11 +163,12 @@ ge::graphStatus BNTrainingReduceGradTiling::CheckGradsDescAndShape()
     // x 与 grads 同 shape（逐元素对应，A2 ELEWISE_WITH_BROADCAST 契约）
     auto xShape = context_->GetRequiredInputShape(INPUT_X_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, xShape);
-    OP_CHECK_IF(xShape->GetStorageShape() != gradsStorageShape,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "x",
-                                                      Ops::Base::ToString(xShape->GetStorageShape()).c_str(),
-                                                      "shape must equal shape of grads"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        xShape->GetStorageShape() != gradsStorageShape,
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            context_->GetNodeName(), "x", Ops::Base::ToString(xShape->GetStorageShape()).c_str(),
+            (std::string("shape must equal shape of grads(") + Ops::Base::ToString(gradsStorageShape) + ")").c_str()),
+        return ge::GRAPH_FAILED);
 
     numN_ = gradsStorageShape.GetDim(0);
     numC_ = gradsStorageShape.GetDim(1);

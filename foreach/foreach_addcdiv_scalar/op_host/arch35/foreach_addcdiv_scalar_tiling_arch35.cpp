@@ -214,7 +214,9 @@ static ge::graphStatus CheckTensorListInfo(gert::TilingContext* context, uint64_
                         ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
                                                                                        "ForeachAddcdivScalar"),
                         "x1", Ops::Base::ToString(x1DescPtr->GetDataType()).c_str(),
-                        "all tensors in x1 must have the same dtype as x1[0]"),
+                        (std::string("all tensors in x1 must have the same dtype as x1[0](") +
+                         Ops::Base::ToString(dataType) + ")")
+                            .c_str()),
                     return ge::GRAPH_FAILED);
 
         for (int64_t listIdx = INPUT_X2_IDX; listIdx <= INPUT_X3_IDX; listIdx++) {
@@ -236,13 +238,15 @@ static ge::graphStatus CheckTensorListInfo(gert::TilingContext* context, uint64_
                             (std::string("x") + std::to_string(listIdx + 1)).c_str(),
                             Ops::Base::ToString(shape).c_str(), "all dims must be non-negative"),
                         return ge::GRAPH_FAILED);
-            OP_CHECK_IF(shape != x1Shape,
-                        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                            ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
-                                                                                           "ForeachAddcdivScalar"),
-                            (std::string("x") + std::to_string(listIdx + 1)).c_str(),
-                            Ops::Base::ToString(shape).c_str(), "shape of x2/x3 must be the same as x1"),
-                        return ge::GRAPH_FAILED);
+            OP_CHECK_IF(
+                shape != x1Shape,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
+                                                                                   "ForeachAddcdivScalar"),
+                    (std::string("x") + std::to_string(listIdx + 1)).c_str(), Ops::Base::ToString(shape).c_str(),
+                    (std::string("shape of x2/x3 must be the same as x1(") + Ops::Base::ToString(x1Shape) + ")")
+                        .c_str()),
+                return ge::GRAPH_FAILED);
             auto descPtr = context->GetDynamicInputDesc(listIdx, i);
             OP_CHECK_NULL_WITH_CONTEXT(context, descPtr);
             OP_CHECK_IF(
@@ -251,7 +255,9 @@ static ge::graphStatus CheckTensorListInfo(gert::TilingContext* context, uint64_
                     ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
                                                                                    "ForeachAddcdivScalar"),
                     (std::string("x") + std::to_string(listIdx + 1)).c_str(),
-                    Ops::Base::ToString(descPtr->GetDataType()).c_str(), "dtype of x2/x3 must be the same as x1"),
+                    Ops::Base::ToString(descPtr->GetDataType()).c_str(),
+                    (std::string("dtype of x2/x3 must be the same as x1(") + Ops::Base::ToString(dataType) + ")")
+                        .c_str()),
                 return ge::GRAPH_FAILED);
         }
 
@@ -287,7 +293,8 @@ static ge::graphStatus CheckTensorListInfo(gert::TilingContext* context, uint64_
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                 ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
                                                                                "ForeachAddcdivScalar"),
-                "y", Ops::Base::ToString(outDescPtr->GetDataType()).c_str(), "dtype of y must be the same as x1"),
+                "y", Ops::Base::ToString(outDescPtr->GetDataType()).c_str(),
+                (std::string("dtype of y must be the same as x1(") + Ops::Base::ToString(dataType) + ")").c_str()),
             return ge::GRAPH_FAILED);
     }
 
@@ -316,7 +323,10 @@ static ge::graphStatus CheckTensorListInfo(gert::TilingContext* context, uint64_
                         ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
                                                                                        "ForeachAddcdivScalar"),
                         "scalar", Ops::Base::ToString(scalarDtype).c_str(),
-                        "scalar dtype must be float32 when x1 is float32/bfloat16, and float16 when x1 is float16"),
+                        (std::string("scalar dtype must be float32 when x1 is float32/bfloat16, and float16 when x1 "
+                                     "is float16; x1 dtype is ") +
+                         Ops::Base::ToString(dataType))
+                            .c_str()),
                     return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;

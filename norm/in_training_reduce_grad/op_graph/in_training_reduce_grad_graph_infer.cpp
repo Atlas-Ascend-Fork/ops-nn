@@ -39,7 +39,10 @@ static ge::graphStatus InferDataTypeForINTrainingReduceGrad(gert::InferDataTypeC
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(context->GetInputDataType(1) != dyDataType,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(node, "x", Ops::Base::ToString(context->GetInputDataType(1)),
-                                                      "dtype of x must be the same as dy"),
+                                                      (std::string("dtype of x must be the same as dy(x=") +
+                                                       Ops::Base::ToString(context->GetInputDataType(1)) +
+                                                       ", dy=" + Ops::Base::ToString(dyDataType) + ")")
+                                                          .c_str()),
                 return ge::GRAPH_FAILED);
     for (size_t i = 2; i < 7; ++i) {
         OP_CHECK_IF(context->GetInputDataType(i) != ge::DT_FLOAT,
@@ -50,8 +53,11 @@ static ge::graphStatus InferDataTypeForINTrainingReduceGrad(gert::InferDataTypeC
     }
     const ge::DataType declaredOutDataType = context->GetOutputDataType(0);
     OP_CHECK_IF(declaredOutDataType != ge::DT_UNDEFINED && declaredOutDataType != dyDataType,
-                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(node, "pd_x", Ops::Base::ToString(declaredOutDataType),
-                                                      "declared dtype of pd_x must be DT_UNDEFINED or the same as dy"),
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                    node, "pd_x", Ops::Base::ToString(declaredOutDataType),
+                    (std::string("declared dtype of pd_x must be DT_UNDEFINED or the same as dy(pd_x=") +
+                     Ops::Base::ToString(declaredOutDataType) + ", dy=" + Ops::Base::ToString(dyDataType) + ")")
+                        .c_str()),
                 return ge::GRAPH_FAILED);
     if (context->SetOutputDataType(0, dyDataType) != ge::GRAPH_SUCCESS) {
         OP_LOGE(node, "SetOutputDataType for pd_x failed.");

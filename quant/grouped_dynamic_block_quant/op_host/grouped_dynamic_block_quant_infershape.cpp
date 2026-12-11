@@ -126,12 +126,14 @@ ge::graphStatus InferShapeForGroupedDynamicBlockQuant(gert::InferShapeContext* c
     const int64_t* colBlockSize = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_COL_BLOCK_SIZE);
 
     if (rowBlockSize == nullptr || colBlockSize == nullptr) {
-        OP_LOGD(context, "rowBlockSize or colBlockSize is nullptr, please check!");
+        OP_LOGE(context, "rowBlockSize or colBlockSize is nullptr, please check the operator attributes.");
         return ge::GRAPH_FAILED;
     }
 
     if ((*rowBlockSize) <= 0 || (*colBlockSize) <= 0) {
-        OP_LOGD(context, "rowBlockSize or colBlockSize is invalid, please check!");
+        OP_LOGE(context,
+                "rowBlockSize or colBlockSize is invalid, rowBlockSize=%ld, colBlockSize=%ld, expected greater than 0.",
+                *rowBlockSize, *colBlockSize);
         return ge::GRAPH_FAILED;
     }
 
