@@ -353,6 +353,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMulWeightNz(
 ## 约束说明
 
 - 确定性说明： aclnnTransposeQuantBatchMatMulWeightNz默认确定性实现。
+- x1、x2的batch轴若由expand得到（batch轴的stride为0且长度大于1，即单Batch数据被expand成多个Batch），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当Batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
 
 <!-- npu="A3,910b" id7 -->
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：仅支持 INT8 W8A8 K-C。x1 为 INT8 ND，形状 [M, B, K]；x2 为 INT8 FRACTAL_NZ，逻辑形状 [B, K, N]。x1Scale、x2Scale 为 FLOAT32，x1Scale 为 [M, B]，x2Scale 为 [B, N]，y 为 BF16 [M, B, N]。permX1、permY 为 [1, 0, 2]，permX2 为 [0, 1, 2]。K 为 32 的倍数，N 为 16 的倍数，batchSplitFactor 为 1。A2 上 B*K 小于 65536。dtype 仅支持 27（BF16）。
