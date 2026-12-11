@@ -27,6 +27,7 @@
 #include "exe_graph/runtime/tiling_parse_context.h"
 #include "foreach_tiling_def.h"
 #include "common_dtype.h"
+#include <cinttypes>
 #include <string>
 #include <vector>
 #include "base/err_msg.h"
@@ -482,16 +483,10 @@ private:
         for (size_t tensorIndex = 0; tensorIndex < totalTensorCount; ++tensorIndex) {
             auto x1Shape = tilingContext->GetDynamicInputShape(inputIndexZero, tensorIndex);
             if (x1Shape == nullptr) {
-                const std::string msgOpName = (tilingContext == nullptr || tilingContext->GetNodeName() == nullptr ?
-                                                   "Foreach" :
-                                                   tilingContext->GetNodeName());
-                const std::string msgReason = std::string(
-                    ("The input " + std::to_string(inputIndexZero) + " shape is null."));
-                OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
+                OP_LOGE(tilingContext, "Shape is unavailable for input list %" PRIu64 ", tensor %zu", inputIndexZero,
+                        tensorIndex);
                 return ge::GRAPH_FAILED;
-            };
+            }
 
             // check max dim
             OP_CHECK_IF(x1Shape->GetStorageShape().GetDimNum() > MAX_SUPPORT_DIMS_NUMS,
@@ -532,39 +527,23 @@ private:
         }
         auto computeNodeInfo = tilingContext->GetComputeNodeInfo();
         if (computeNodeInfo == nullptr) {
-            const std::string msgOpName = (tilingContext == nullptr || tilingContext->GetNodeName() == nullptr ?
-                                               "Foreach" :
-                                               tilingContext->GetNodeName());
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "GetComputeNodeInfo failed.");
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{msgOpName.c_str(), "GetComputeNodeInfo failed."}));
+            OP_LOGE(tilingContext, "Compute node information is unavailable during tiling");
             return ge::GRAPH_FAILED;
-        };
+        }
 
         auto anchorInstanceInfo = computeNodeInfo->GetInputInstanceInfo(startIndex);
         if (anchorInstanceInfo == nullptr) {
-            const std::string msgOpName = (tilingContext == nullptr || tilingContext->GetNodeName() == nullptr ?
-                                               "Foreach" :
-                                               tilingContext->GetNodeName());
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "GetInputInstanceInfo failed.");
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{msgOpName.c_str(), "GetInputInstanceInfo failed."}));
+            OP_LOGE(tilingContext, "Instance information is unavailable for input list %" PRIu64, startIndex);
             return ge::GRAPH_FAILED;
-        };
+        }
         size_t xSize = anchorInstanceInfo->GetInstanceNum();
 
         for (uint64_t i = startIndex + 1U; i < static_cast<uint64_t>(inputTensorsNum); i++) {
             auto tempAnchorInstanceInfo = computeNodeInfo->GetInputInstanceInfo(i);
             if (tempAnchorInstanceInfo == nullptr) {
-                const std::string msgOpName = (tilingContext == nullptr || tilingContext->GetNodeName() == nullptr ?
-                                                   "Foreach" :
-                                                   tilingContext->GetNodeName());
-                OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "GetInputInstanceInfo failed.");
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{msgOpName.c_str(), "GetInputInstanceInfo failed."}));
+                OP_LOGE(tilingContext, "Instance information is unavailable for input list %" PRIu64, i);
                 return ge::GRAPH_FAILED;
-            };
+            }
             size_t otherSize = tempAnchorInstanceInfo->GetInstanceNum();
             if (otherSize != xSize) {
                 std::string otherName = "x" + std::to_string(i + 1);
@@ -588,24 +567,14 @@ private:
         uint64_t anchorIdx = opCode == FOREACH_POW_SCALAR_AND_TENSOR_OP_CODE ? 1 : 0;
         auto computeNodeInfo = tilingContext->GetComputeNodeInfo();
         if (computeNodeInfo == nullptr) {
-            const std::string msgOpName = (tilingContext == nullptr || tilingContext->GetNodeName() == nullptr ?
-                                               "Foreach" :
-                                               tilingContext->GetNodeName());
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "GetComputeNodeInfo failed.");
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{msgOpName.c_str(), "GetComputeNodeInfo failed."}));
+            OP_LOGE(tilingContext, "Compute node information is unavailable during tiling");
             return ge::GRAPH_FAILED;
-        };
+        }
         auto anchorInstanceInfo = computeNodeInfo->GetInputInstanceInfo(anchorIdx);
         if (anchorInstanceInfo == nullptr) {
-            const std::string msgOpName = (tilingContext == nullptr || tilingContext->GetNodeName() == nullptr ?
-                                               "Foreach" :
-                                               tilingContext->GetNodeName());
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "GetInputInstanceInfo failed.");
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{msgOpName.c_str(), "GetInputInstanceInfo failed."}));
+            OP_LOGE(tilingContext, "Instance information is unavailable for input list %" PRIu64, anchorIdx);
             return ge::GRAPH_FAILED;
-        };
+        }
         // The tiling data buffers are sized for MAX_TENSOR_CONT tensors and the enumeration in Init stops at the
         // same bound without any error, so a longer tensor list must be rejected here instead of being truncated.
         size_t tensorListSize = anchorInstanceInfo->GetInstanceNum();
@@ -624,14 +593,9 @@ private:
     {
         auto computeNodeInfo = tilingContext->GetComputeNodeInfo();
         if (computeNodeInfo == nullptr) {
-            const std::string msgOpName = (tilingContext == nullptr || tilingContext->GetNodeName() == nullptr ?
-                                               "Foreach" :
-                                               tilingContext->GetNodeName());
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "GetComputeNodeInfo failed.");
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{msgOpName.c_str(), "GetComputeNodeInfo failed."}));
+            OP_LOGE(tilingContext, "Compute node information is unavailable during tiling");
             return ge::GRAPH_FAILED;
-        };
+        }
 
         auto inputTensorsNum = computeNodeInfo->GetIrInputsNum();
         if (opInputType != ForeachInputType::TYPE_TENSORS) {
@@ -662,18 +626,9 @@ private:
                     return ge::GRAPH_FAILED);
 
         // check tensor list dtype
-        OP_CHECK_IF(
-            CheckTensorListDtype(static_cast<size_t>(inputTensorsNum)) != ge::GRAPH_SUCCESS,
-            do {
-                if (dataType == ge::DT_UNDEFINED) {
-                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(tilingContext->GetNodeName(), "x1",
-                                                          std::to_string(static_cast<int>(dataType)),
-                                                          "The input tensor-list dtype must be defined and supported.");
-                } else {
-                    OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "CheckTensorListDtype() failed.");
-                }
-            } while (0),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(CheckTensorListDtype(static_cast<size_t>(inputTensorsNum)) != ge::GRAPH_SUCCESS,
+                    OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "CheckTensorListDtype() failed."),
+                    return ge::GRAPH_FAILED);
         return ge::GRAPH_SUCCESS;
     }
 
@@ -690,41 +645,27 @@ private:
 
         auto computeNodeInfo = tilingContext->GetComputeNodeInfo();
         if (computeNodeInfo == nullptr) {
-            const std::string msgOpName = (tilingContext == nullptr || tilingContext->GetNodeName() == nullptr ?
-                                               "Foreach" :
-                                               tilingContext->GetNodeName());
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "GetComputeNodeInfo failed.");
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{msgOpName.c_str(), "GetComputeNodeInfo failed."}));
+            OP_LOGE(tilingContext, "Compute node information is unavailable during tiling");
             return ge::GRAPH_FAILED;
-        };
+        }
         for (uint64_t i = startIndex; i < inputTensorsNum; i++) {
             auto anchorInstanceInfo = computeNodeInfo->GetInputInstanceInfo(i);
             if (anchorInstanceInfo == nullptr) {
-                const std::string msgOpName = (tilingContext == nullptr || tilingContext->GetNodeName() == nullptr ?
-                                                   "Foreach" :
-                                                   tilingContext->GetNodeName());
-                OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "GetInputInstanceInfo failed.");
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{msgOpName.c_str(), "GetInputInstanceInfo failed."}));
+                OP_LOGE(tilingContext, "Instance information is unavailable for input list %" PRIu64, i);
                 return ge::GRAPH_FAILED;
-            };
+            }
             for (uint32_t j = 0; j < totalTensorCount; j++) {
                 auto tempDesc = tilingContext->GetDynamicInputDesc(i, j);
                 if (tempDesc == nullptr) {
-                    const std::string msgOpName = (tilingContext == nullptr || tilingContext->GetNodeName() == nullptr ?
-                                                       "Foreach" :
-                                                       tilingContext->GetNodeName());
-                    const std::string msgReason = std::string(("The input " + std::to_string(j) + " desc is null."));
-                    OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
-                    REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                              (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
+                    OP_LOGE(tilingContext, "Descriptor is unavailable for input list %" PRIu64 ", tensor %u", i, j);
                     return ge::GRAPH_FAILED;
-                };
+                }
                 auto checkDtype = tempDesc->GetDataType();
                 // Determine whether all data types are consistent.
                 if (dataType == ge::DT_UNDEFINED) {
+                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(tilingContext->GetNodeName(), "x1",
+                                                          std::to_string(static_cast<int>(dataType)),
+                                                          "The input tensor-list dtype must be defined and supported.");
                     return ge::GRAPH_FAILED;
                 } else if (dataType != checkDtype) {
                     std::string paramName = "x" + std::to_string(i + 1);

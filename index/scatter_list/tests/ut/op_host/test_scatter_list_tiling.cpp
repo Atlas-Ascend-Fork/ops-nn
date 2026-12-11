@@ -93,8 +93,50 @@ TEST_F(ScatterListTiling, arch35_reports_missing_axis)
     EXPECT_EQ(impl->tiling(context), ge::GRAPH_FAILED);
     const auto reports = manager.GetRawErrorMessages();
     ASSERT_EQ(reports.size(), 1U);
-    EXPECT_EQ(reports[0].error_id, "EZ1008");
-    EXPECT_NE(reports[0].error_message.find("axis attribute is null"), std::string::npos) << reports[0].error_message;
+    EXPECT_EQ(reports[0].error_id.substr(0, 3), "EZ9");
+    EXPECT_NE(reports[0].error_message.find("ScatterList tiling failed. axis attribute is null"), std::string::npos)
+        << reports[0].error_message;
+}
+
+TEST_F(ScatterListTiling, legacy_reports_missing_vector_cores)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterList");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+
+    fe::PlatFormInfos platform;
+    ASSERT_TRUE(platform.Init());
+    std::map<std::string, std::string> version = {{"NpuArch", "2201"}};
+    platform.SetPlatformRes("version", version);
+    gert::StorageShape var = {{2, 2}, {2, 2}};
+    gert::StorageShape indice = {{1}, {1}};
+    gert::StorageShape updates = {{1, 2, 2}, {1, 2, 2}};
+    ScatterListCompileInfo compileInfo;
+    auto tilingData = gert::TilingData::CreateCap(128);
+    auto workspace = gert::ContinuousVector::Create<size_t>(1);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("ScatterList")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1, 0})
+                      .InputShapes({&var, &indice, &updates})
+                      .OutputShapes({&var})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>("update")}})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platform)
+                      .TilingData(tilingData.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
+    EXPECT_EQ(impl->tiling(context), ge::GRAPH_FAILED);
+    const auto reports = manager.GetRawErrorMessages();
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_EQ(reports[0].error_id.substr(0, 3), "EZ9");
+    EXPECT_NE(reports[0].error_message.find("AIV core count must be positive"), std::string::npos)
+        << reports[0].error_message;
 }
 
 TEST_F(ScatterListTiling, test_tiling_200)
