@@ -43,6 +43,38 @@ struct HcclCombinOpParam {
     uint32_t rankDim;
 };
 
+TEST_F(fused_quant_mat_mul_test, nz_weight_batch_stride_uses_padded_dimensions)
+{
+    EXPECT_EQ(3072U, DequantBmm::GetNzWeightBatchStride<int8_t>(48, 33, true));
+    EXPECT_EQ(3072U, DequantBmm::GetNzWeightBatchStride<int8_t>(35, 48, false));
+    EXPECT_EQ(2048U, DequantBmm::GetNzWeightBatchStride<int8_t>(32, 64, false));
+    EXPECT_EQ(6144U, DequantBmm::GetNzWeightBatchStride<AscendC::int4b_t>(48, 65, false));
+}
+
+TEST_F(fused_quant_mat_mul_test, batch_indices_follow_each_broadcast_axis)
+{
+    const AscendC::PertokenBatchShape output{1, 1, 2, 3};
+    const AscendC::PertokenBatchShape inputA{1, 1, 2, 1};
+    const AscendC::PertokenBatchShape inputB{1, 1, 1, 3};
+    const std::array<uint32_t, 6> expectedA{0, 0, 0, 1, 1, 1};
+    const std::array<uint32_t, 6> expectedB{0, 1, 2, 0, 1, 2};
+    for (uint32_t i = 0; i < expectedA.size(); ++i) {
+        EXPECT_EQ(expectedA[i], AscendC::GetPertokenBatchIndex(i, 2, 6, inputA, output));
+        EXPECT_EQ(expectedB[i], AscendC::GetPertokenBatchIndex(i, 3, 6, inputB, output));
+    }
+
+    const AscendC::PertokenBatchShape output6d{2, 2, 2, 2};
+    EXPECT_EQ(5U, AscendC::GetPertokenBatchIndex(9, 8, 16, {2, 1, 2, 2}, output6d));
+    EXPECT_EQ(1U, AscendC::GetPertokenBatchIndex(9, 8, 16, {1, 2, 2, 2}, output6d));
+    EXPECT_EQ(5U, AscendC::GetPertokenBatchIndex(5, 6, 6, output, output));
+    EXPECT_EQ(0U, AscendC::GetPertokenBatchIndex(5, 1, 6, {1, 1, 1, 1}, output));
+    EXPECT_EQ(2U, AscendC::GetPertokenBatchIndex(5, 3, 6, {}, {}));
+    EXPECT_EQ(2U, AscendC::GetPertokenBatchIndex(5, 3, 6, inputB, {1, 0, 2, 3}));
+    EXPECT_EQ(2U, AscendC::GetPertokenBatchIndex(5, 3, 6, inputB, {1, 1, 0, 3}));
+    EXPECT_EQ(2U, AscendC::GetPertokenBatchIndex(5, 3, 6, inputB, {1, 1, 2, 0}));
+    EXPECT_EQ(0U, AscendC::GetPertokenBatchIndex(5, 0, 6, {}, {}));
+}
+
 TEST_F(fused_quant_mat_mul_test, fused_quant_mat_mul_test_1)
 {
     AscendC::SetKernelMode(KernelMode::MIX_MODE);

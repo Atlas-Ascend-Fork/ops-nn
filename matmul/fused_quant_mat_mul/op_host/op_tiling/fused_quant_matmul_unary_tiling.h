@@ -38,6 +38,7 @@ public:
     ~FusedQuantMatMulUnaryTiling() override = default;
 
 protected:
+    ge::graphStatus DoLibApiTiling() override;
     uint64_t GetTilingKey() const override;
 
     uint32_t GetX1Idx() const override { return X1_INDEX_FQMM; }

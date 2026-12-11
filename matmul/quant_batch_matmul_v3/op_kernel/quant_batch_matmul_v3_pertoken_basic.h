@@ -34,7 +34,39 @@ struct EpilogueTypeTraits<FusedOpType::GELU_ERF> {
     using Type = EpilogueDequantGeluErf;
 };
 
-template <TemplateBasicTypeForClass>
+struct PertokenBatchShape {
+    uint32_t dim1;
+    uint32_t dim2;
+    uint32_t dim3;
+    uint32_t dim4;
+};
+
+__aicore__ inline uint32_t GetPertokenBatchIndex(uint32_t batchIndex, uint32_t inputBatch, uint32_t outputBatch,
+                                                 const PertokenBatchShape& input, const PertokenBatchShape& output)
+{
+    if (inputBatch <= 1) {
+        return 0;
+    }
+    if (inputBatch == outputBatch) {
+        return batchIndex;
+    }
+    // Use the flattened batch sizes if per-axis tiling data is missing.
+    if (output.dim2 == 0 || output.dim3 == 0 || output.dim4 == 0) {
+        return batchIndex % inputBatch;
+    }
+    const uint32_t coord4 = batchIndex % output.dim4;
+    batchIndex /= output.dim4;
+    const uint32_t coord3 = batchIndex % output.dim3;
+    batchIndex /= output.dim3;
+    const uint32_t coord2 = batchIndex % output.dim2;
+    const uint32_t coord1 = batchIndex / output.dim2;
+    return (((input.dim1 == 1 ? 0 : coord1) * input.dim2 + (input.dim2 == 1 ? 0 : coord2)) * input.dim3 +
+            (input.dim3 == 1 ? 0 : coord3)) *
+               input.dim4 +
+           (input.dim4 == 1 ? 0 : coord4);
+}
+
+template <TemplateBasicTypeForClass, bool useFusedBatchLayout = false>
 class BmmDequantPertokenBasic {
 public:
     __aicore__ inline BmmDequantPertokenBasic() {}
@@ -89,10 +121,14 @@ public:
         loop_ = 0;
         uint64_t pingOffsetC = offsetWorkspaceC_;
         for (uint64_t batchIndex = 0; batchIndex < batch_; batchIndex++) {
+            QBmmBlockOffset batchOffset;
+            if constexpr (useFusedBatchLayout) {
+                batchOffset = GetBatchOffset(static_cast<uint32_t>(batchIndex));
+            }
             bool reverse = true;
             // 首块计算，兼容无L2cache切分场景，减少scalar计算
             block_.InitFirstTileBlockIndex();
-            OneTileCompute(0, 0, pingOffsetC, batchIndex, pongSwitch);
+            OneTileCompute(0, 0, pingOffsetC, batchIndex, batchOffset, pongSwitch);
 
             for (uint64_t mTileIndex = 0; mTileIndex < block_.params_.mTileCntL2; mTileIndex++) {
                 reverse = !reverse;
@@ -101,7 +137,7 @@ public:
                     if (mTileIndex > 0 || nTileIndex > 0) { // 跳过首块
                         block_.UpdateBlockCnt(mTileIndex, nTileIndex);
                         block_.InitBlockIndex();
-                        OneTileCompute(mTileIndex, nTileIndex, pingOffsetC, batchIndex, pongSwitch);
+                        OneTileCompute(mTileIndex, nTileIndex, pingOffsetC, batchIndex, batchOffset, pongSwitch);
                     }
                 }
             }
@@ -113,8 +149,23 @@ public:
     __aicore__ inline UPDATE_TYPE& GetUpdateObj() { return update_; }
 
 private:
+    __aicore__ inline QBmmBlockOffset GetBatchOffset(uint32_t batchIndex) const
+    {
+        const uint64_t batchAIndex = GetPertokenBatchIndex(batchIndex, batchA_, batch_, batchShapeA_, batchShapeC_);
+        const uint64_t batchBIndex = GetPertokenBatchIndex(batchIndex, batchB_, batch_, batchShapeB_, batchShapeC_);
+        QBmmBlockOffset batchOffset;
+        batchOffset.offsetA = batchAIndex * ka_ * m_;
+        batchOffset.offsetB = batchBIndex * weightBatchStride_;
+        batchOffset.offsetC = static_cast<uint64_t>(batchIndex) * m_ * n_;
+        if (biasThreeDim_) {
+            batchOffset.offsetBias = static_cast<uint64_t>(batchIndex) * n_;
+        }
+        return batchOffset;
+    }
+
     __aicore__ inline void InitTilingData(const QuantBatchMatmulV3TilingData* tilingData)
     {
+        const auto& params = tilingData->params;
         isPerTensor_ = tilingData->params.isPerTensor;
         m_ = tilingData->matmulTiling.M;
         n_ = tilingData->matmulTiling.N;
@@ -122,9 +173,18 @@ private:
 
         baseM_ = tilingData->matmulTiling.baseM;
         baseN_ = tilingData->matmulTiling.baseN;
-        batchA_ = tilingData->params.batchA;
-        batchB_ = tilingData->params.batchB;
-        batch_ = tilingData->params.batchC;
+        batchA_ = params.batchA;
+        batchB_ = params.batchB;
+        batch_ = params.batchC;
+        if constexpr (useFusedBatchLayout) {
+            batchShapeA_ = {params.batchA1, params.batchA2, params.batchA3, params.batchA4};
+            batchShapeB_ = {params.batchB1, params.batchB2, params.batchB3, params.batchB4};
+            batchShapeC_ = {params.batchC1, params.batchC2, params.batchC3, params.batchC4};
+            weightBatchStride_ = static_cast<uint64_t>(ka_) * n_;
+            if constexpr (DequantBmm::GetFormat(x2Format) == CubeFormat::NZ) {
+                weightBatchStride_ = DequantBmm::GetNzWeightBatchStride<x2Type>(ka_, n_, bTrans);
+            }
+        }
         biasThreeDim_ = tilingData->params.biasThreeDim;
 
         hasBias_ = tilingData->matmulTiling.isBias;
@@ -208,14 +268,21 @@ private:
     }
 
     __aicore__ inline void OneTileCompute(uint64_t mTileIndex, uint64_t nTileIndex, uint64_t pingOffsetC,
-                                          uint64_t batchIndex, bool& pongSwitch)
+                                          uint64_t batchIndex, const QBmmBlockOffset& batchOffset, bool& pongSwitch)
     {
         for (uint64_t j = 0; j < block_.realRound_; j++) {
             // 更新此次基本块的大小和输入输出地址
             update_.template UpdateBlockParamsAndCalcGmOffset<x1Format, x2Format, aTrans, bTrans, x1Type, x2Type>(
                 block_.params_, offset_, mTileIndex, nTileIndex);
 
-            UpdateBatchOffset(batchIndex, offset_);
+            if constexpr (useFusedBatchLayout) {
+                offset_.offsetA += batchOffset.offsetA;
+                offset_.offsetB += batchOffset.offsetB;
+                offset_.offsetC += batchOffset.offsetC;
+                offset_.offsetBias += batchOffset.offsetBias;
+            } else {
+                UpdateBatchOffset(batchIndex, offset_);
+            }
             offsetWorkspaceC_ = pingOffsetC + pongSwitch * baseM_ * baseN_;
             BasicMMCVFusionCompute(block_.params_.singleCoreM, block_.params_.singleCoreN, C2V_PING_FLAG | pongSwitch,
                                    V2C_PING_FLAG | pongSwitch);
@@ -325,6 +392,7 @@ private:
     uint32_t m_;
     uint32_t n_;
     uint32_t ka_;
+    uint64_t weightBatchStride_;
     uint32_t baseM_;
     uint32_t baseN_;
     uint32_t hasBias_;
@@ -333,6 +401,9 @@ private:
     uint32_t batch_ = 1;
     uint32_t batchA_ = 1;
     uint32_t batchB_ = 1;
+    PertokenBatchShape batchShapeA_;
+    PertokenBatchShape batchShapeB_;
+    PertokenBatchShape batchShapeC_;
     uint32_t biasThreeDim_;
     // vector
     uint32_t ubCalcM_;

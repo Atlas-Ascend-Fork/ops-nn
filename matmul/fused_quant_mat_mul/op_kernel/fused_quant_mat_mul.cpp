@@ -82,7 +82,7 @@ constexpr CubeFormat format_y = CubeFormat::ND;
     do {                                                                                                        \
         const QuantBatchMatmulV3TilingData* qBmmV3TilingData = &tilingData;                                     \
         BmmDequantPertokenBasic<DTYPE_X1, DTYPE_X2, DTYPE_X2_SCALE, DTYPE_Y, FORMAT_X1, FORMAT_X2, transposeX1, \
-                                transposeX2, QuantBatchMatmulV3Update, epilogueClass>                           \
+                                transposeX2, QuantBatchMatmulV3Update, epilogueClass, true>                     \
             op;                                                                                                 \
         op.Init(x1, x2, x2_scale, bias, x1_scale, y, user1, qBmmV3TilingData, &tPipe);                          \
         op.Process();                                                                                           \
