@@ -90,6 +90,6 @@ For API constraints, see [aclnnForeachMulScalar](docs/aclnnForeachMulScalar_en.m
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn interface  | [test_aclnn_foreach_mul_scalar](examples/test_aclnn_foreach_mul_scalar.cpp) | Invokes the ForeachMulScalar operator through the [aclnnForeachMulScalar](docs/aclnnForeachMulScalar_en.md) interface. |
-| aclnn interface  | [test_aclnn_foreach_mul_scalar_v2](examples/test_aclnn_foreach_mul_scalar_v2.cpp) | Invokes the ForeachMulScalar operator through the [aclnnForeachMulScalarV2](docs/aclnnForeachMulScalarV2_en.md) interface. |
-| Graph mode | -  | Invokes the ForeachMulScalar operator through the [operator IR](op_graph/foreach_mul_scalar_proto.h) graph construction method.         |
+| aclnn API  | [test_aclnn_foreach_mul_scalar](examples/test_aclnn_foreach_mul_scalar.cpp) | Invokes the ForeachMulScalar operator through the [aclnnForeachMulScalar](docs/aclnnForeachMulScalar_en.md) interface. |
+| aclnn API  | [test_aclnn_foreach_mul_scalar_v2](examples/test_aclnn_foreach_mul_scalar_v2.cpp) | Invokes the ForeachMulScalar operator through the [aclnnForeachMulScalarV2](docs/aclnnForeachMulScalarV2_en.md) interface. |
+| GE graph mode | -  | Invokes the ForeachMulScalar operator through the [operator IR](op_graph/foreach_mul_scalar_proto.h) graph construction method.         |

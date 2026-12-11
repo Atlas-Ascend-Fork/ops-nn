@@ -11,11 +11,54 @@
 
 import numpy as np
 
+try:
+    from ml_dtypes import bfloat16 as _BF16
+except ImportError:  # pragma: no cover
+    _BF16 = None
+
 
 __golden__ = {
     "kernel": {"foreach_mul_scalar_list": "foreach_mul_scalar_list_golden"},
     "aclnn": {"aclnnForeachMulScalarList": "aclnn_foreach_mul_scalar_list_golden"},
+    "e2e": {
+        "torch._foreach_mul.ScalarList": "e2e_foreach_mul_scalar_list_golden",
+        "torch._foreach_mul": "e2e_foreach_mul_scalar_list_golden",
+    },
 }
+
+
+def _flatten_dtypes(dtypes):
+    if dtypes is None:
+        return []
+    flattened = []
+    for dtype in dtypes:
+        if isinstance(dtype, (list, tuple)):
+            flattened.extend(dtype)
+        else:
+            flattened.append(dtype)
+    return flattened
+
+
+def _to_torch_tensor(value):
+    import torch
+
+    array = np.asarray(value)
+    if array.dtype.kind == "V":
+        if _BF16 is None:
+            raise TypeError("Raw V2 bfloat16 input requires ml_dtypes.")
+        array = array.view(_BF16)
+    if array.dtype == np.float16 or (_BF16 is not None and array.dtype == _BF16):
+        array = array.astype(np.float32)
+    return torch.from_numpy(np.ascontiguousarray(array))
+
+
+def _cast_result(value, target, input_dtype):
+    target = str(target) if target is not None else ""
+    if target == "bfloat16" or (input_dtype.kind == "V" and not target):
+        if _BF16 is None:
+            raise TypeError("Bfloat16 output requires ml_dtypes.")
+        return value.numpy().astype(_BF16)
+    return value.numpy().astype(target or input_dtype)
 
 
 def foreach_mul_scalar_list_golden(x, scalars, **kwargs):
@@ -34,16 +77,13 @@ def foreach_mul_scalar_list_golden(x, scalars, **kwargs):
     import torch
 
     dtype = x[0].dtype
-    dtype_str = str(dtype)
     scalars_dtype = getattr(scalars, "dtype", None)
+    output_dtypes = _flatten_dtypes(kwargs.get("output_dtypes"))
 
     input_pts = []
     scalar_pts = []
     for idx, inp in enumerate(x):
-        if "float16" in dtype_str:
-            inp = inp.astype(np.float32)
-        inp_pt = torch.from_numpy(inp)
-        input_pts.append(inp_pt)
+        input_pts.append(_to_torch_tensor(inp))
 
         if scalars_dtype and scalars_dtype.name == "int64":
             scalar_tensor = torch.scalar_tensor(scalars[idx], dtype=torch.int64)
@@ -51,10 +91,16 @@ def foreach_mul_scalar_list_golden(x, scalars, **kwargs):
             scalar_tensor = torch.scalar_tensor(scalars[idx], dtype=torch.float32)
         scalar_pts.append(scalar_tensor)
 
-    input_tuple = tuple(input_pt for input_pt in input_pts)
-    result_pts = torch._foreach_mul(input_tuple, scalar_pts)
+    result_pts = torch._foreach_mul(tuple(input_pts), scalar_pts)
 
-    return tuple(result_pt.numpy().astype(dtype) for result_pt in result_pts)
+    return tuple(
+        _cast_result(
+            result_pt,
+            output_dtypes[idx] if idx < len(output_dtypes) else None,
+            dtype,
+        )
+        for idx, result_pt in enumerate(result_pts)
+    )
 
 
 def aclnn_foreach_mul_scalar_list_golden(x, scalars, out, **kwargs):
@@ -94,3 +140,71 @@ def aclnn_foreach_mul_scalar_list_golden(x, scalars, out, **kwargs):
     if use_torch:
         return tuple(result_pt.to(dtype) for result_pt in result_pts)
     return tuple(result_pt.numpy().astype(dtype) for result_pt in result_pts)
+
+
+# 显式 TestSpec 注册（kernel/aclnn），避免仅依赖历史 __golden__ 扫描；
+# kernel key 同时注册蛇形与驼峰，兼容冻结设计 CSV 的 op_name 写法。
+__spec__ = {
+    "foreach_mul_scalar_list": "ForeachMulScalarListKernelSpec",
+    "ForeachMulScalarList": "ForeachMulScalarListKernelSpec",
+    "aclnnForeachMulScalarList": "AclnnForeachMulScalarListSpec",
+    "torch._foreach_mul.ScalarList": "TorchForeachMulScalarListSpec",
+    "torch._foreach_mul": "TorchForeachMulScalarListSpec",
+}
+
+
+class _TorchForeachMulScalarListImpl:
+    """TestSpec.third_party：以 torch._foreach_mul(scalar_list) 作为跨实现参考。"""
+
+    def __call__(self, x, scalars, **kwargs):
+        del kwargs
+        import torch
+
+        dtype = x[0].dtype
+        scalar_dtype = torch.int64 if "int" in str(dtype) else torch.float32
+        inputs = [_to_torch_tensor(t) for t in x]
+        scalar_tensors = [
+            torch.scalar_tensor(
+                int(scalars[i]) if scalar_dtype == torch.int64 else float(scalars[i]),
+                dtype=scalar_dtype,
+            )
+            for i in range(len(inputs))
+        ]
+        return list(torch._foreach_mul(tuple(inputs), scalar_tensors))
+
+
+class ForeachMulScalarListKernelSpec:
+    """Kernel/GEIR 路径 — (list[np.ndarray], scalars)。"""
+
+    def golden(x, scalars, **kwargs):
+        return foreach_mul_scalar_list_golden(x, scalars, **kwargs)
+
+    third_party = {"torch": _TorchForeachMulScalarListImpl}
+
+
+class AclnnForeachMulScalarListSpec:
+    """ACLNN 路径 — (list[torch.Tensor], scalars, out)。"""
+
+    def golden(x, scalars, out=None, **kwargs):
+        result = aclnn_foreach_mul_scalar_list_golden(x, scalars, out, **kwargs)
+        if out is None:
+            return list(result)
+        for target, value in zip(out, result):
+            target.copy_(value)
+        return list(out)
+
+    third_party = {"torch": _TorchForeachMulScalarListImpl}
+
+
+def e2e_foreach_mul_scalar_list_golden(x, scalars, **kwargs):
+    """e2e（torch 图/eager）golden：复用 aclnn 参考实现，输入为 torch.Tensor 列表。"""
+    return aclnn_foreach_mul_scalar_list_golden(x, scalars, None, **kwargs)
+
+
+class TorchForeachMulScalarListSpec:
+    """E2E 路径（torch._foreach_mul，scalar list 形态）。"""
+
+    def golden(x, scalars, **kwargs):
+        return e2e_foreach_mul_scalar_list_golden(x, scalars, **kwargs)
+
+    third_party = {"torch": _TorchForeachMulScalarListImpl}

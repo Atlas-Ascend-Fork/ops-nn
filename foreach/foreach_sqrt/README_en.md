@@ -66,6 +66,9 @@ English | [简体中文](./README.md)
 - <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: BFLOAT16 is not supported.
 
 - <term>Ascend 950PR&950DT products</term>: Each tensor in `y` must have the same shape as the tensor at the corresponding position in `x`. `x` and `y` each support at most 256 tensors.
+- The input `x` and output `y` tensor lists have the same length. An empty TensorList (0 members) is different from a list containing empty tensors (zero-element tensors), and their support is product-specific:
+  - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: Empty tensor lists are supported; both `x` and `y` are empty lists.
+  - <term>Ascend 950PR&950DT products</term>: Empty tensor lists are not supported; the `x` and `y` list lengths must be in the range [1, 256].
 
 ## Constraints
 

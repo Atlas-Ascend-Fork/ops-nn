@@ -149,7 +149,7 @@ aclnnStatus aclnnForeachNorm(
       <td>out (aclTensorList*)</td>
       <td>Output</td>
       <td>Output tensor list of the norm operation, corresponding to y in the corresponding formula.</td>
-      <td><ul><li>The number of tensors in this parameter is the same as that of input parameter x; when x is an empty list, out is also an empty list.</li><li>All tensors in this parameter have the same data type.</li><li>Shape size of each tensor is 1, that is, empty tensors in the list are not supported.</li><li>The data type and data format are the same as those of input parameter x.</li></ul></td>
+      <td><ul><li>The number of tensors in this parameter is the same as that of input parameter x. On products that support empty tensor lists, when x is an empty list, out is also an empty list.</li><li>All tensors in this parameter have the same data type.</li><li>Shape size of each tensor is 1, that is, empty tensors in the list are not supported.</li><li>The data type and data format are the same as those of input parameter x.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -178,8 +178,14 @@ aclnnStatus aclnnForeachNorm(
   </tbody>
   </table>
 
+  - The `x` and `out` lists have the same length, with a maximum of 256 tensors each. An empty TensorList is not the same as a list containing empty tensors. Support for an empty TensorList is product-specific:
+
+  <!-- npu="A3,910b" id12 -->
+  - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: Empty tensor lists are supported; both `x` and `out` are empty lists.
+  <!-- end id12 -->
+
   <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>: The parameters `x` and `out` support a maximum length of 256.
+  - <term>Ascend 950PR&950DT products</term>: Empty tensor lists are not supported; the `x` and `out` list lengths must be in the range [1, 256].
   <!-- end id9 -->
 
 - **Return Value**

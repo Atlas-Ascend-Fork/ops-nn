@@ -64,6 +64,9 @@
 - <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：不支持BFLOAT16。
 
 - <term>Ascend 950PR&950DT系列产品</term>：`y`中每个Tensor的shape与入参`x`中对应位置Tensor的shape一致。`x`、`y`支持包含的最大Tensor个数均为256。
+- 输入`x`、输出`y`的Tensor列表长度一致。空TensorList（0成员）与列表内包含空Tensor（0元素张量）含义不同，二者支持情况如下：
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：支持空TensorList，此时`x`和`y`均为空列表。
+  - <term>Ascend 950PR&950DT系列产品</term>：不支持空TensorList，`x`和`y`的列表长度范围为[1, 256]。
 
 ## 约束说明
 

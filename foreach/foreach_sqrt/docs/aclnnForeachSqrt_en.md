@@ -126,11 +126,15 @@ aclnnStatus aclnnForeachSqrt(
   </table>
 
     <!-- npu="A3,910b" id7 -->
-    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: The shape size of input parameter `x` is less than or equal to the shape size of output `out`.
+    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: The shape size of input parameter `x` is less than or equal to the shape size of output `out`. Empty tensor lists (0 members) are supported; both `x` and `out` are empty lists.
     <!-- end id7 -->
 
+    <!-- npu="A3,910b" id10 -->
+    - An empty TensorList (0 members) is different from a list containing empty tensors (zero-element tensors); for an empty tensor list, `x` and `out` are not required to have the same shape size.
+    <!-- end id10 -->
+
     <!-- npu="950" id8 -->
-    - <term>Ascend 950PR&950DT products</term>: The shape size of input parameter `x` is the same as the shape size of output `out`. The maximum number of tensors supported by both input parameter `x` and output `out` is 256.
+    - <term>Ascend 950PR&950DT products</term>: The shape size of input parameter `x` is the same as the shape size of output `out`. The maximum number of tensors supported by both input parameter `x` and output `out` is 256, the list length must be in the range [1, 256], and empty tensor lists (0 members) are not supported.
     <!-- end id8 -->
 
 - **Return Value**

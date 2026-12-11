@@ -23,6 +23,9 @@ namespace ge {
  * One inputs:
  * x: A tensor list containing multiple tensors. Format supports ND. The type support float16, float, bfloat16.
  * Maximum length of x is 256 on Ascend 950PR/950DT or 50 on Atlas A2/A3.
+ * An empty tensor list (0 members), which differs from a list containing empty tensors,
+ * is supported on Atlas A2/A3 (x and y are both empty) but not on Ascend 950PR/950DT,
+ * where the list length must be in [1, 256].
  * @par Outputs:
  * y: A tensor list which store the tensors whose value are the sqrt value of the x. Format supports ND.
  * The type support float16, float, bfloat16 and is consistent with x. Maximum length of y is 256 on Ascend 950PR/950DT

@@ -65,7 +65,7 @@ TEST_F(foreach_mul_scalar_test, test_case_float_1)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./mul_scalar_data/ && python3 compare_data.py 'float32'");
+    EXPECT_EQ(system("cd ./mul_scalar_data/ && python3 compare_data.py 'float32'"), 0);
 }
 
 TEST_F(foreach_mul_scalar_test, test_case_float16_2)
@@ -101,7 +101,7 @@ TEST_F(foreach_mul_scalar_test, test_case_float16_2)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./mul_scalar_data/ && python3 compare_data.py 'float16'");
+    EXPECT_EQ(system("cd ./mul_scalar_data/ && python3 compare_data.py 'float16'"), 0);
 }
 
 TEST_F(foreach_mul_scalar_test, test_case_int32_3)
@@ -137,7 +137,7 @@ TEST_F(foreach_mul_scalar_test, test_case_int32_3)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./mul_scalar_data/ && python3 compare_data.py 'int32'");
+    EXPECT_EQ(system("cd ./mul_scalar_data/ && python3 compare_data.py 'int32'"), 0);
 }
 
 TEST_F(foreach_mul_scalar_test, test_case_bfloat16_4)
@@ -173,5 +173,5 @@ TEST_F(foreach_mul_scalar_test, test_case_bfloat16_4)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./mul_scalar_data/ && python3 compare_data.py 'bfloat16_t'");
+    EXPECT_EQ(system("cd ./mul_scalar_data/ && python3 compare_data.py 'bfloat16_t'"), 0);
 }

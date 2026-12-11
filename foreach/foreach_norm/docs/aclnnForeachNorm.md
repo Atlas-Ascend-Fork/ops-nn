@@ -147,7 +147,7 @@ aclnnStatus aclnnForeachNorm(
       <td>out（aclTensorList*）</td>
       <td>输出</td>
       <td>表示范数运算的输出张量列表，对应公式中的y。</td>
-      <td><ul><li>该参数中Tensor的个数与入参x一致；当x为空列表时，out也为空列表。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>每个Tensor的shape size为1，即列表中不支持空Tensor。</li><li>数据类型和数据格式与入参x的数据类型和数据格式一致。</li></ul></td>
+      <td><ul><li>该参数中Tensor的个数与入参x一致；在支持空TensorList的产品上，当x为空列表时，out也为空列表。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>每个Tensor的shape size为1，即列表中不支持空Tensor。</li><li>数据类型和数据格式与入参x的数据类型和数据格式一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -176,8 +176,14 @@ aclnnStatus aclnnForeachNorm(
   </tbody>
   </table>
 
+  - 参数`x`、`out`的列表长度一致，最大长度均为256个。空TensorList不等同于列表内包含空Tensor，空TensorList的支持情况如下：
+
+  <!-- npu="A3,910b" id12 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：支持空TensorList，此时`x`和`out`均为空列表。
+  <!-- end id12 -->
+
   <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：参数`x`、`out`支持的最大长度为256个。
+  - <term>Ascend 950PR&950DT系列产品</term>：不支持空TensorList，参数`x`、`out`的列表长度范围为[1, 256]。
   <!-- end id9 -->
 
   <!-- npu="A3,910b" id10 -->

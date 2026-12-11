@@ -13,18 +13,16 @@ import numpy as np
 
 
 __golden__ = {
-    "kernel": {
-        "foreach_mul_scalar": "foreach_mul_scalar_golden"
-    },
+    "kernel": {"foreach_mul_scalar": "foreach_mul_scalar_golden"},
     "aclnn": {
         "aclnnForeachMulScalar": "aclnn_foreach_mul_scalar_golden",
-        "aclnnForeachMulScalarV2": "aclnn_foreach_mul_scalar_golden"
-    }
+        "aclnnForeachMulScalarV2": "aclnn_foreach_mul_scalar_golden",
+    },
 }
 
 
 def foreach_mul_scalar_golden(x, scalar, **kwargs):
-    '''
+    """
     Golden function for foreach_mul_scalar.
     All the parameters (names and order) follow @foreach_mul_scalar_def.cpp without outputs.
     All the input Tensors are numpy.ndarray.
@@ -35,7 +33,7 @@ def foreach_mul_scalar_golden(x, scalar, **kwargs):
 
     Returns:
         Tuple of output tensors
-    '''
+    """
     import torch
 
     scalar_val = scalar[0] if isinstance(scalar, np.ndarray) else scalar
@@ -45,7 +43,7 @@ def foreach_mul_scalar_golden(x, scalar, **kwargs):
 
     input_pts = []
     for inp in x:
-        if 'float16' in dtype_str:  # bfloat16 & float16
+        if "float16" in dtype_str:  # bfloat16 & float16
             inp = inp.astype(np.float32)
         inp_pt = torch.from_numpy(inp)
         input_pts.append(inp_pt)
@@ -57,7 +55,7 @@ def foreach_mul_scalar_golden(x, scalar, **kwargs):
 
 
 def aclnn_foreach_mul_scalar_golden(x, scalar, out, **kwargs):
-    '''
+    """
     Aclnn golden for aclnnForeachMulScalar and aclnnForeachMulScalarV2.
     All the parameters (name & order) follow
         function `aclnnForeachMulScalarGetWorkspaceSize` in @aclnn_foreach_mul_scalar.h
@@ -75,7 +73,7 @@ def aclnn_foreach_mul_scalar_golden(x, scalar, out, **kwargs):
 
     Returns:
         Output tensors.
-    '''
+    """
     import torch
 
     dtype = x[0].dtype
@@ -83,18 +81,22 @@ def aclnn_foreach_mul_scalar_golden(x, scalar, out, **kwargs):
 
     input_pts = []
     for inp in x:
-        if 'float16' in dtype_str:  # bfloat16 & float16
+        if "float16" in dtype_str:  # bfloat16 & float16
             inp_pt = inp.to(torch.float32)
         else:
             inp_pt = inp
         input_pts.append(inp_pt)
 
-    scalar_val = scalar.item() if hasattr(scalar, 'item') else scalar
-    if 'float16' in dtype_str:  # bfloat16 & float16
+    scalar_val = scalar.item() if hasattr(scalar, "item") else scalar
+    if "float16" in dtype_str:  # bfloat16 & float16
         if isinstance(scalar_val, (int, float)):
             pass
-        elif hasattr(scalar_val, 'to'):
-            scalar_val = scalar_val.to(torch.float32).item() if hasattr(scalar_val, 'item') else scalar_val
+        elif hasattr(scalar_val, "to"):
+            scalar_val = (
+                scalar_val.to(torch.float32).item()
+                if hasattr(scalar_val, "item")
+                else scalar_val
+            )
 
     result_pts = torch._foreach_mul(input_pts, scalar_val)
 

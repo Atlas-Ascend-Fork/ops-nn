@@ -47,7 +47,7 @@ English | [简体中文](./README.md)
 
     where $x_i$ denotes the $i$-th tensor in the input list, $m_i$ denotes the number of elements in $x_i$, and $y_i$ denotes the norm result corresponding to $x_i$:
 
-    - scalar = +Inf:
+    - scalar = +Inf (supported only on <term>Ascend 950PR&950DT products</term>, with a FLOAT32 scalar):
 
       $$
       y_i = \max_{0 \le j < m_i}|x_{i,j}|
@@ -106,9 +106,13 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Ascend 950PR&950DT products</term>:
-  - The maximum length supported by the input `x` and the output `y` is 256.
-  - For the value of the input `scalar`, only 1 or 2 is supported.
+- The input `x` and output `y` lists have the same length, with a maximum of 256 tensors each.
+- The input `scalar` follows the formulas above: `int(scalar) = 1` selects the L1 norm and other values enter the L2 norm branch.
+  - <term>Ascend 950PR&950DT products</term>: A FLOAT32 `scalar` equal to `+Inf` selects the max norm; other values (including `-Inf`) compute the L2 norm.
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Kirin X90 processor series products</term>, and <term>Kirin 9030 processor series products</term>: only 1 and 2 are supported for `scalar`; 1 selects the L1 norm, other values compute the L2 norm, and the `+Inf` max-norm branch is not supported.
+- Support for an empty TensorList is product-specific. An empty TensorList is not the same as a list containing empty tensors:
+  - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: Empty tensor lists are supported; both `x` and `y` are empty lists.
+  - <term>Ascend 950PR&950DT products</term>: Empty tensor lists are not supported; the `x` and `y` list lengths must be in the range [1, 256].
 
 - <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: the data types of x and y do not support BFLOAT16.
 
@@ -120,5 +124,5 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn invocation  | [test_aclnn_foreach_norm](examples/test_aclnn_foreach_norm.cpp) | Invokes the ForeachNorm operator through the [aclnnForeachNorm](docs/aclnnForeachNorm_en.md) interface. |
-| Graph-mode invocation | -  | Builds the graph and invokes the ForeachNorm operator through the [operator IR](op_graph/foreach_norm_proto.h).         |
+| aclnn API  | [test_aclnn_foreach_norm](examples/test_aclnn_foreach_norm.cpp) | Invokes the ForeachNorm operator through the [aclnnForeachNorm](docs/aclnnForeachNorm_en.md) interface. |
+| GE graph mode | -  | Builds the graph and invokes the ForeachNorm operator through the [operator IR](op_graph/foreach_norm_proto.h).         |

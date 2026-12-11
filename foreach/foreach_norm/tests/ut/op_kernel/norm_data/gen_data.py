@@ -14,7 +14,13 @@ import sys
 import os
 import numpy as np
 import re
-import tensorflow as tf
+
+try:
+    import tensorflow as tf
+
+    _BF16 = tf.bfloat16.as_numpy_dtype
+except ImportError:
+    from ml_dtypes import bfloat16 as _BF16
 
 
 def parse_str_to_shape_list(shape_str):
@@ -31,15 +37,18 @@ def gen_data_and_golden(shape_str, scalar=1, d_type="float32"):
         "float32": np.float32,
         "float16": np.float16,
         "int32": np.int32,
-        "bfloat16_t": tf.bfloat16.as_numpy_dtype
+        "bfloat16_t": _BF16,
     }
     np_type = d_type_dict[d_type]
     shape_list = parse_str_to_shape_list(shape_str)
     for index, shape in enumerate(shape_list):
         tmp_input = (np.random.rand(*shape) * 2 - 1) * 100
-        tmp_golden = np.linalg.norm(tmp_input.astype(np.float32), ord = int(scalar), axis = -1)
+        quantized_input = tmp_input.astype(np_type)
+        tmp_golden = np.linalg.norm(
+            quantized_input.astype(np.float32), ord=int(scalar), axis=-1
+        )
 
-        tmp_input.astype(np_type).tofile(f"{d_type}_input_t_foreach_norm_{index}.bin")
+        quantized_input.tofile(f"{d_type}_input_t_foreach_norm_{index}.bin")
         tmp_golden.astype(np_type).tofile(f"{d_type}_golden_t_foreach_norm_{index}.bin")
 
 

@@ -29,6 +29,7 @@ static ge::graphStatus InferShape4ForeachNorm(gert::InferShapeContext* context)
     uint32_t outputNum = context->GetComputeNodeOutputNum();
     const auto inputInfo = context->GetIrInputInstanceInfo(0);
     if (inputInfo == nullptr) {
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Failed to get instance information for input x.");
         return ge::GRAPH_FAILED;
     }
 
@@ -52,7 +53,12 @@ static ge::graphStatus InferShape4ForeachNorm(gert::InferShapeContext* context)
     for (uint32_t i = 0; i < inputInfo->GetInstanceNum(); i++) {
         auto xShape = context->GetDynamicInputShape(0, i);
         auto yShape = context->GetOutputShape(i);
-        if ((xShape == nullptr) || (yShape == nullptr)) {
+        if (xShape == nullptr) {
+            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Failed to get shape for input x at index %u.", i);
+            return ge::GRAPH_FAILED;
+        }
+        if (yShape == nullptr) {
+            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Failed to get shape for output y at index %u.", i);
             return ge::GRAPH_FAILED;
         }
         // Each output is a scalar norm (shape size 1, rank 0), matching torch._foreach_norm semantics.
@@ -66,6 +72,7 @@ static ge::graphStatus InferDataType4ForeachNorm(gert::InferDataTypeContext* con
     uint32_t outputNum = context->GetComputeNodeOutputNum();
     const auto inputInfo = context->GetIrInputInstanceInfo(0);
     if (inputInfo == nullptr) {
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Failed to get instance information for input x.");
         return ge::GRAPH_FAILED;
     }
 

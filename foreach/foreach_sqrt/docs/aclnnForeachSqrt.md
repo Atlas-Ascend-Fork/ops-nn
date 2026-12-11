@@ -124,11 +124,15 @@ aclnnStatus aclnnForeachSqrt(
   </table>
 
     <!-- npu="A3,910b" id7 -->
-    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：入参`x`的shape size小于等于出参`out`的shape size。
+    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：入参`x`的shape size小于等于出参`out`的shape size。支持空TensorList（0成员），此时`x`和`out`均为空列表。
     <!-- end id7 -->
 
+    <!-- npu="A3,910b" id10 -->
+    - 空TensorList（0成员）与列表内包含空Tensor（0元素张量）含义不同；空TensorList不要求`x`和`out`的shape size一致。
+    <!-- end id10 -->
+
     <!-- npu="950" id8 -->
-    - <term>Ascend 950PR&950DT系列产品</term>：入参`x`的shape size与出参`out`的shape size一致。入参`x`和出参`out`支持包含的最大Tensor个数均为256。
+    - <term>Ascend 950PR&950DT系列产品</term>：入参`x`的shape size与出参`out`的shape size一致。入参`x`和出参`out`支持包含的最大Tensor个数均为256，列表长度范围为[1, 256]，不支持空TensorList（0成员）。
     <!-- end id8 -->
 
 - **返回值**

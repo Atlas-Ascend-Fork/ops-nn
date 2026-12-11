@@ -18,6 +18,14 @@ __golden__ = {
     "aclnn": {"aclnnForeachNorm": "aclnn_foreach_norm_golden"},
 }
 
+# 显式 TestSpec 注册：kernel / aclnn / torch 三条通路均声明，避免依赖命名约定推导。
+__spec__ = {
+    "foreach_norm": "ForeachNormKernelSpec",
+    "ForeachNorm": "ForeachNormKernelSpec",
+    "aclnnForeachNorm": "AclnnForeachNormSpec",
+    "torch._foreach_norm": "TorchForeachNormSpec",
+}
+
 
 def _scalar_value(scalar):
     if isinstance(scalar, np.ndarray):
@@ -40,7 +48,7 @@ def _norm_fp32(array, mode):
 
 def foreach_norm_golden(x, scalar, **kwargs):
     dtype = x[0].dtype
-    scalar_val = scalar[0] if isinstance(scalar, np.ndarray) else scalar
+    scalar_val = _scalar_value(scalar)
     if math.isinf(scalar_val):
         mode = float("inf")
     elif int(scalar_val) == 1:
@@ -76,3 +84,73 @@ def aclnn_foreach_norm_golden(x, scalar, out, **kwargs):
             torch.as_tensor(np.asarray(value, dtype=np.float32), dtype=dtype)
         )
     return tuple(results)
+
+
+def _to_ord(scalar):
+    """与 kernel 分派保持一致：int(scalar)==1 取 L1，+Inf 取 max，其余取 L2。"""
+    value = _scalar_value(scalar)
+    if isinstance(value, np.ndarray):
+        value = value.reshape(-1)[0]
+    if hasattr(value, "item"):
+        value = value.item()
+    value = float(value)
+    if math.isinf(value):
+        return float("inf")
+    return 1 if int(value) == 1 else 2
+
+
+def _to_torch(value):
+    """numpy（含 ml_dtypes.bfloat16 / V2 原始载体）→ torch.Tensor；已是 Tensor 则原样返回。"""
+    import torch
+
+    if isinstance(value, torch.Tensor):
+        return value
+    array = np.ascontiguousarray(np.asarray(value))
+    if array.dtype.kind == "V" and array.dtype.itemsize == 2:
+        return torch.from_numpy(array.view(np.uint16)).view(torch.bfloat16)
+    return torch.from_numpy(array)
+
+
+class _TorchForeachNormImpl:
+    """TestSpec.third_party：以 torch._foreach_norm 作为跨实现参考。"""
+
+    def __call__(self, x, scalar, **kwargs):
+        del kwargs
+        import torch
+
+        return list(torch._foreach_norm([_to_torch(t) for t in x], _to_ord(scalar)))
+
+
+class ForeachNormKernelSpec:
+    """Kernel/GEIR 路径 — (list[np.ndarray], scalar) -> tuple[np.ndarray]。"""
+
+    def golden(x, scalar, **kwargs):
+        return foreach_norm_golden(x, scalar, **kwargs)
+
+    third_party = {"torch": _TorchForeachNormImpl}
+
+
+class AclnnForeachNormSpec:
+    """ACLNN 路径 — (list[torch.Tensor], scalar, out) -> list[torch.Tensor]。"""
+
+    def golden(x, scalar, out=None, **kwargs):
+        result = aclnn_foreach_norm_golden(x, scalar, out, **kwargs)
+        if out is None:
+            return list(result)
+        for target, value in zip(out, result):
+            target.copy_(value)
+        return list(out)
+
+    third_party = {"torch": _TorchForeachNormImpl}
+
+
+class TorchForeachNormSpec:
+    """E2E 路径（torch._foreach_norm）— (list[torch.Tensor], scalar) -> list[torch.Tensor]。"""
+
+    def golden(x, scalar, **kwargs):
+        del kwargs
+        import torch
+
+        return list(torch._foreach_norm([_to_torch(t) for t in x], _to_ord(scalar)))
+
+    third_party = {"torch": _TorchForeachNormImpl}
