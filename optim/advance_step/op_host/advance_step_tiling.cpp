@@ -104,23 +104,23 @@ bool AdvanceStepTilingHelper::CheckAttrs()
     OP_CHECK_IF(
         this->numSeqs_ < 1,
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "num_seqs", std::to_string(this->numSeqs_),
-                                              "Non-positive attr num_seqs, tiling failed."),
+                                              "Non-positive attr num_seqs, tiling failed"),
         return false);
     OP_CHECK_IF(
         this->numQueries_ < 1,
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "num_queries", std::to_string(this->numQueries_),
-                                              "Non-positive attr num_queries, tiling failed."),
+                                              "Non-positive attr num_queries, tiling failed"),
         return false);
     OP_CHECK_IF(
         this->blockSize_ < 1,
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "block_size", std::to_string(this->blockSize_),
-                                              "Non-positive attr block_size, tiling failed."),
+                                              "Non-positive attr block_size, tiling failed"),
         return false);
-    OP_CHECK_IF(
-        this->numSeqs_ >= MAX_NUMSEQS,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "num_seqs", std::to_string(this->numSeqs_),
-                                              "num_seqs should be smaller than 200000000."),
-        return false);
+    OP_CHECK_IF(this->numSeqs_ >= MAX_NUMSEQS,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context_->GetNodeName(), "num_seqs", std::to_string(this->numSeqs_),
+                    ("num_seqs should be smaller than " + std::to_string(MAX_NUMSEQS)).c_str()),
+                return false);
     OP_LOGD(context_, "End CheckAttr");
     return true;
 }
@@ -196,7 +196,7 @@ bool AdvanceStepTilingHelper::CheckOptionalInputs()
                     (this->specTokenShape_->GetDimNum() != 2 || this->specTokenShape_->GetDim(0) != this->numSeqs_),
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "spec_token",
                                                       Ops::Base::ToString(*this->specTokenShape_),
-                                                      "specToken shape is not [num_seqs, spec_num]."),
+                                                      "specToken shape is not [num_seqs, spec_num]"),
                 return false);
     this->specNum_ = this->specTokenExist ? this->specTokenShape_->GetDim(1) : 0;
     this->tokenEachReqs_ = this->specNum_ + 1;
@@ -204,7 +204,7 @@ bool AdvanceStepTilingHelper::CheckOptionalInputs()
                     (this->acceptedNumShape_->GetDimNum() != 1 || this->acceptedNumShape_->GetDim(0) != this->numSeqs_),
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "accepted_num",
                                                       Ops::Base::ToString(*this->acceptedNumShape_),
-                                                      "acceptedNum shape is not [num_seqs, ]."),
+                                                      "acceptedNum shape is not [num_seqs, ]"),
                 return false);
     OP_LOGD(context_, "End CheckOptionalInputs");
     return true;
@@ -217,46 +217,46 @@ bool AdvanceStepTilingHelper::CheckInputOutputShape()
                 OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
                     context_->GetNodeName(), "num_seqs, num_queries",
                     std::to_string(this->numSeqs_) + ", " + std::to_string(this->numQueries_),
-                    "num_seqs should be equal to num_queries."),
+                    "num_seqs should be equal to num_queries"),
                 return false);
     OP_CHECK_IF(this->inputTokensShape_->GetDimNum() != 1 ||
                     this->inputTokensShape_->GetDim(0) != this->numSeqs_ * this->tokenEachReqs_,
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "input_tokens",
                                                       Ops::Base::ToString(*this->inputTokensShape_),
-                                                      "inputTokens shape is not [num_seqs * (1 + spec_num),]."),
+                                                      "inputTokens shape is not [num_seqs * (1 + spec_num),]"),
                 return false);
     OP_CHECK_IF(this->sampledTokenIdsShape_->GetDimNum() != 2 ||
                     this->sampledTokenIdsShape_->GetDim(0) != this->numSeqs_ ||
                     this->sampledTokenIdsShape_->GetDim(1) != this->tokenEachReqs_,
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "sampled_token_ids",
                                                       Ops::Base::ToString(*this->sampledTokenIdsShape_),
-                                                      "sampledTokenIds shape is not [num_seqs, (1 + spec_num)]."),
+                                                      "sampledTokenIds shape is not [num_seqs, (1 + spec_num)]"),
                 return false);
     OP_CHECK_IF(*this->inputPositionsShape_ != *this->inputTokensShape_,
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "input_positions",
                                                       Ops::Base::ToString(*this->inputPositionsShape_),
-                                                      "inputPosisiongs shape is not [num_seqs * (1 + spec_num),]."),
+                                                      "inputPositions shape is not [num_seqs * (1 + spec_num),]"),
                 return false);
     OP_CHECK_IF(*this->seqLensShape_ != *this->inputTokensShape_,
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "seq_lens",
                                                       Ops::Base::ToString(*this->seqLensShape_),
-                                                      "seqLens shape is not [num_seqs * (1 + spec_num),]."),
+                                                      "seqLens shape is not [num_seqs * (1 + spec_num),]"),
                 return false);
     OP_CHECK_IF(*this->slotMappingShape_ != *this->inputTokensShape_,
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "slot_mapping",
                                                       Ops::Base::ToString(*this->slotMappingShape_),
-                                                      "slotMapping shape is not [num_seqs * (1 + spec_num),]."),
+                                                      "slotMapping shape is not [num_seqs * (1 + spec_num),]"),
                 return false);
     OP_CHECK_IF(this->blockTablesShape_->GetDimNum() != 2 || this->blockTablesShape_->GetDim(0) != this->numSeqs_,
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "block_tables",
                                                       Ops::Base::ToString(*this->blockTablesShape_),
-                                                      "blockTables shape 1st dim is not num_seqs."),
+                                                      "blockTables shape 1st dim is not num_seqs"),
                 return false);
     this->blockTablesStride_ = this->blockTablesShape_->GetDim(1);
     OP_CHECK_IF(this->blockTablesStride_ < 1,
                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "block_tables",
                                                          std::to_string(this->blockTablesStride_),
-                                                         "2nd dim must be positive, empty tensor is not supported."),
+                                                         "2nd dim must be positive, empty tensor is not supported"),
                 return false);
     OP_LOGD(context_, "End CheckInputOutputShape");
     return true;
@@ -326,38 +326,38 @@ bool AdvanceStepTilingHelper::CheckInputOutputDType() const
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                     context_->GetNodeName(), "input_tokens",
                     std::to_string(static_cast<int>(context_->GetInputDesc(IDX_INPUT__INPUT_TOKENS)->GetDataType())),
-                    "inputTokensDType is not DT_INT64."),
+                    "inputTokensDType is not DT_INT64"),
                 return false);
     OP_CHECK_IF(
         context_->GetInputDesc(IDX_INPUT__SAMPLED_TOKEN_IDS)->GetDataType() != ge::DT_INT64,
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
             context_->GetNodeName(), "sampled_token_ids",
             std::to_string(static_cast<int>(context_->GetInputDesc(IDX_INPUT__SAMPLED_TOKEN_IDS)->GetDataType())),
-            "sampledTokenIdsDType is not DT_INT64."),
+            "sampledTokenIdsDType is not DT_INT64"),
         return false);
     OP_CHECK_IF(context_->GetInputDesc(IDX_INPUT__INPUT_POSITIONS)->GetDataType() != ge::DT_INT64,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                     context_->GetNodeName(), "input_positions",
                     std::to_string(static_cast<int>(context_->GetInputDesc(IDX_INPUT__INPUT_POSITIONS)->GetDataType())),
-                    "inputPositionsDType is not DT_INT64."),
+                    "inputPositionsDType is not DT_INT64"),
                 return false);
     OP_CHECK_IF(context_->GetInputDesc(IDX_INPUT__SEQ_LENS)->GetDataType() != ge::DT_INT64,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                     context_->GetNodeName(), "seq_lens",
                     std::to_string(static_cast<int>(context_->GetInputDesc(IDX_INPUT__SEQ_LENS)->GetDataType())),
-                    "seqLensDType is not DT_INT64."),
+                    "seqLensDType is not DT_INT64"),
                 return false);
     OP_CHECK_IF(context_->GetInputDesc(IDX_INPUT__SLOT_MAPPING)->GetDataType() != ge::DT_INT64,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                     context_->GetNodeName(), "slot_mapping",
                     std::to_string(static_cast<int>(context_->GetInputDesc(IDX_INPUT__SLOT_MAPPING)->GetDataType())),
-                    "slotMappingDType is not DT_INT64."),
+                    "slotMappingDType is not DT_INT64"),
                 return false);
     OP_CHECK_IF(context_->GetInputDesc(IDX_INPUT__BLOCK_TABLES)->GetDataType() != ge::DT_INT64,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                     context_->GetNodeName(), "block_tables",
                     std::to_string(static_cast<int>(context_->GetInputDesc(IDX_INPUT__BLOCK_TABLES)->GetDataType())),
-                    "blockTablesDType is not DT_INT64."),
+                    "blockTablesDType is not DT_INT64"),
                 return false);
     // check OptionalInputDType if exist
     OP_CHECK_IF(this->specTokenExist &&
@@ -366,7 +366,7 @@ bool AdvanceStepTilingHelper::CheckInputOutputDType() const
                     context_->GetNodeName(), "spec_token",
                     std::to_string(static_cast<int>(
                         context_->GetOptionalInputDesc(IDX_OPTIONAL_INPUT__SPEC_TOKEN)->GetDataType())),
-                    "specTokenDType is not DT_INT64."),
+                    "specTokenDType is not DT_INT64"),
                 return false);
     OP_CHECK_IF(this->acceptedNumExist &&
                     context_->GetOptionalInputDesc(IDX_OPTIONAL_INPUT__ACCEPTED_NUM)->GetDataType() != ge::DT_INT64,
@@ -374,7 +374,7 @@ bool AdvanceStepTilingHelper::CheckInputOutputDType() const
                     context_->GetNodeName(), "accepted_num",
                     std::to_string(static_cast<int>(
                         context_->GetOptionalInputDesc(IDX_OPTIONAL_INPUT__ACCEPTED_NUM)->GetDataType())),
-                    "acceptedNumDType is not DT_INT64."),
+                    "acceptedNumDType is not DT_INT64"),
                 return false);
     OP_LOGD(context_, "End CheckInputOutputDType");
     return true;
@@ -552,9 +552,9 @@ ge::graphStatus AdvanceStepTilingHelper::Tiling4AdvanceStepLegacy()
     auto input5_storage_shape = context_->GetInputShape(5)->GetStorageShape();
     OP_CHECK_IF(this->numSeqs_ <= this->numQueries_,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                    "CheckAdvTiling", "num_seqs,num_queries",
+                    context_->GetNodeName(), "num_seqs,num_queries",
                     std::to_string(this->numSeqs_) + "," + std::to_string(this->numQueries_),
-                    ("numSeqs " + std::to_string(this->numSeqs_) + " should not be smaller or equal to numQueries " +
+                    ("numSeqs " + std::to_string(this->numSeqs_) + " should be greater than numQueries " +
                      std::to_string(this->numQueries_) + " ")),
                 return ge::GRAPH_FAILED);
     // rank 校验必须先于 GetDim 调用：rank 不足时 GetDim 读取 shape 维度数组外的
@@ -562,28 +562,28 @@ ge::graphStatus AdvanceStepTilingHelper::Tiling4AdvanceStepLegacy()
     // slotMapping 为 1-D、sampledTokenIds 为 2-D、blockTables 为 2-D）
     OP_CHECK_IF(input0_storage_shape.GetDimNum() != 1,
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    "CheckAdvTiling", "input_tokens", std::to_string(input0_storage_shape.GetDimNum()),
+                    context_->GetNodeName(), "input_tokens", std::to_string(input0_storage_shape.GetDimNum()),
                     ("inputTokens must be 1-D, got rank " + std::to_string(input0_storage_shape.GetDimNum()) + " ")),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         input1_storage_shape.GetDimNum() != 2,
         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-            "CheckAdvTiling", "sampled_token_ids", std::to_string(input1_storage_shape.GetDimNum()),
+            context_->GetNodeName(), "sampled_token_ids", std::to_string(input1_storage_shape.GetDimNum()),
             ("sampledTokenIds must be 2-D, got rank " + std::to_string(input1_storage_shape.GetDimNum()) + " ")),
         return ge::GRAPH_FAILED);
     OP_CHECK_IF(input2_storage_shape.GetDimNum() != 1,
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    "CheckAdvTiling", "input_positions", std::to_string(input2_storage_shape.GetDimNum()),
+                    context_->GetNodeName(), "input_positions", std::to_string(input2_storage_shape.GetDimNum()),
                     ("inputPositions must be 1-D, got rank " + std::to_string(input2_storage_shape.GetDimNum()) + " ")),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(input3_storage_shape.GetDimNum() != 1,
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    "CheckAdvTiling", "seq_lens", std::to_string(input3_storage_shape.GetDimNum()),
+                    context_->GetNodeName(), "seq_lens", std::to_string(input3_storage_shape.GetDimNum()),
                     ("seqLens must be 1-D, got rank " + std::to_string(input3_storage_shape.GetDimNum()) + " ")),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(input4_storage_shape.GetDimNum() != 1,
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    "CheckAdvTiling", "slot_mapping", std::to_string(input4_storage_shape.GetDimNum()),
+                    context_->GetNodeName(), "slot_mapping", std::to_string(input4_storage_shape.GetDimNum()),
                     ("slotMapping must be 1-D, got rank " + std::to_string(input4_storage_shape.GetDimNum()) + " ")),
                 return ge::GRAPH_FAILED);
     // blockTables 契约为 2-D [numSeqs, blockTablesStride]（torch_npu 公开文档声明
@@ -592,59 +592,60 @@ ge::graphStatus AdvanceStepTilingHelper::Tiling4AdvanceStepLegacy()
     // 与公开资料的 2-D 声明不一致，统一收紧并同步资料（2026-10-16）
     OP_CHECK_IF(input5_storage_shape.GetDimNum() != 2,
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    "CheckAdvTiling", "block_tables", std::to_string(input5_storage_shape.GetDimNum()),
+                    context_->GetNodeName(), "block_tables", std::to_string(input5_storage_shape.GetDimNum()),
                     ("blockTables must be 2-D [numSeqs, blockTablesStride], got rank " +
                      std::to_string(input5_storage_shape.GetDimNum()) + " ")),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(input0_storage_shape.GetDim(0) != this->numSeqs_,
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    "CheckAdvTiling", "input_tokens", std::to_string(input0_storage_shape.GetDim(0)),
-                    ("numSeqs " + std::to_string(this->numSeqs_) + " should equal to inputTokens's dim " +
+                    context_->GetNodeName(), "input_tokens", std::to_string(input0_storage_shape.GetDim(0)),
+                    ("numSeqs " + std::to_string(this->numSeqs_) + " should be equal to inputTokens's dim " +
                      std::to_string(input0_storage_shape.GetDim(0)) + " ")),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(input2_storage_shape.GetDim(0) != this->numSeqs_,
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    "CheckAdvTiling", "input_positions", std::to_string(input2_storage_shape.GetDim(0)),
-                    ("numSeqs " + std::to_string(this->numSeqs_) + " should equal to inputPositions's dim " +
+                    context_->GetNodeName(), "input_positions", std::to_string(input2_storage_shape.GetDim(0)),
+                    ("numSeqs " + std::to_string(this->numSeqs_) + " should be equal to inputPositions's dim " +
                      std::to_string(input2_storage_shape.GetDim(0)) + " ")),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(input3_storage_shape.GetDim(0) != this->numSeqs_,
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    "CheckAdvTiling", "seq_lens", std::to_string(input3_storage_shape.GetDim(0)),
-                    ("numSeqs " + std::to_string(this->numSeqs_) + " should equal to seqLens's dim " +
+                    context_->GetNodeName(), "seq_lens", std::to_string(input3_storage_shape.GetDim(0)),
+                    ("numSeqs " + std::to_string(this->numSeqs_) + " should be equal to seqLens's dim " +
                      std::to_string(input3_storage_shape.GetDim(0)) + " ")),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(input4_storage_shape.GetDim(0) != this->numSeqs_,
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    "CheckAdvTiling", "slot_mapping", std::to_string(input4_storage_shape.GetDim(0)),
-                    ("numSeqs " + std::to_string(this->numSeqs_) + " should equal to slotMapping's dim " +
+                    context_->GetNodeName(), "slot_mapping", std::to_string(input4_storage_shape.GetDim(0)),
+                    ("numSeqs " + std::to_string(this->numSeqs_) + " should be equal to slotMapping's dim " +
                      std::to_string(input4_storage_shape.GetDim(0)) + " ")),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(input5_storage_shape.GetDim(0) != this->numSeqs_,
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    "CheckAdvTiling", "block_tables", std::to_string(input5_storage_shape.GetDim(0)),
-                    ("numSeqs " + std::to_string(this->numSeqs_) + " should equal to blockTables's first dim " +
+                    context_->GetNodeName(), "block_tables", std::to_string(input5_storage_shape.GetDim(0)),
+                    ("numSeqs " + std::to_string(this->numSeqs_) + " should be equal to blockTables's first dim " +
                      std::to_string(input5_storage_shape.GetDim(0)) + " ")),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         input1_storage_shape.GetDim(0) != this->numQueries_,
         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-            "CheckAdvTiling", "sampled_token_ids", std::to_string(input1_storage_shape.GetDim(0)),
-            ("numQueries " + std::to_string(this->numQueries_) + " should equal to sampledTokenIds's first dim " +
+            context_->GetNodeName(), "sampled_token_ids", std::to_string(input1_storage_shape.GetDim(0)),
+            ("numQueries " + std::to_string(this->numQueries_) + " should be equal to sampledTokenIds's first dim " +
              std::to_string(input1_storage_shape.GetDim(0)) + " ")),
         return ge::GRAPH_FAILED);
     OP_CHECK_IF(input1_storage_shape.GetDim(1) != 1,
-                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON("CheckAdvTiling", "sampled_token_ids",
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context_->GetNodeName(), "sampled_token_ids",
                                                           std::to_string(input1_storage_shape.GetDim(1)),
                                                           "sampledTokenIds's last dim should be 1"),
                 return ge::GRAPH_FAILED);
     this->blockTablesStride_ = input5_storage_shape.GetShapeSize() / input5_storage_shape.GetDim(0);
     // 空 blockTables 防护：stride < 1（如 [numSeqs, 0] 使 GetShapeSize()==0）被放行时，
     // kernel 将以未受限下标读取该 0 元素张量并越界；空 Tensor 语义由可选输入承载
-    OP_CHECK_IF(this->blockTablesStride_ < 1,
-                OP_LOGE("CheckAdvTiling", "blockTables stride %ld must be positive, empty tensor is not supported.",
-                        this->blockTablesStride_),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        this->blockTablesStride_ < 1,
+        OP_LOGE(context_->GetNodeName(), "blockTables stride %ld must be positive, empty tensor is not supported.",
+                this->blockTablesStride_),
+        return ge::GRAPH_FAILED);
 
     // Each SIMT lane owns one row, including the padding suffix.
     constexpr int64_t rowsPerBlock = 256;
@@ -662,7 +663,8 @@ ge::graphStatus AdvanceStepTilingHelper::Tiling4AdvanceStepLegacy()
     // kernel V1 分区为连续切块：核 b 处理 [b*perCoreSeqs, min((b+1)*perCoreSeqs, numQueries))；
     // padding 行由核 0 密集清零（issue #7889 修复），needCoreNum 不再承担稀疏标记步长契约
     this->perCoreSeqs_ = CeilDiv(this->numQueries_, static_cast<int64_t>(this->aivNum_));
-    OP_CHECK_IF(this->perCoreSeqs_ <= 0, OP_LOGE("CheckAdvTiling", "Invalid perCoreQueries %ld", this->perCoreSeqs_),
+    OP_CHECK_IF(this->perCoreSeqs_ <= 0,
+                OP_LOGE(context_->GetNodeName(), "perCoreSeqs must be greater than 0, got %ld", this->perCoreSeqs_),
                 return ge::GRAPH_FAILED);
     if (this->perCoreSeqs_ >= ADV_V1_MULTICORE_MIN_PERCORE) {
         this->needCoreNum_ = CeilDiv(this->numQueries_, this->perCoreSeqs_);
@@ -685,7 +687,6 @@ static ge::graphStatus Tiling4AdvanceStep(gert::TilingContext* context)
         return ge::GRAPH_FAILED;
     };
     OP_LOGD(context->GetNodeName(), "Begin the tiling process for Arch35 architecture");
-    OP_LOGI(context, "Enter Tiling4AdvanceStep");
     AdvanceStepTilingData tiling;
     AdvanceStepTilingHelper instanceAdvanceStepTilingHelper(context);
     auto status = instanceAdvanceStepTilingHelper.DoTiling();

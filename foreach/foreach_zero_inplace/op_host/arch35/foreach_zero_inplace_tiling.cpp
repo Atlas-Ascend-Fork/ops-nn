@@ -70,7 +70,7 @@ ge::graphStatus GetTilingKey(gert::TilingContext* context, ge::DataType dtype, u
         default:
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "x", ToString(dtype).c_str(),
                                                   "The dtype of x should be one of DT_FLOAT16, DT_FLOAT, DT_INT32, "
-                                                  "DT_BF16, DT_INT16.");
+                                                  "DT_BF16, DT_INT16");
             return ge::GRAPH_FAILED;
     }
 }
@@ -149,14 +149,14 @@ static ge::graphStatus Tiling4ForeachZeroInplace(gert::TilingContext* context)
     OP_CHECK_IF(tensorNum == 0 || tensorNum > FOREACH_ZERO_INPLACE_MAX_TENSOR_NUM,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", std::to_string(tensorNum).c_str(),
                                                       ("The tensor count of x must be in [1, " +
-                                                       std::to_string(FOREACH_ZERO_INPLACE_MAX_TENSOR_NUM) + "].")
+                                                       std::to_string(FOREACH_ZERO_INPLACE_MAX_TENSOR_NUM) + "]")
                                                           .c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(context->GetComputeNodeOutputNum() != tensorNum,
                 OP_LOGE_FOR_INVALID_TENSORNUMS_WITH_REASON(
                     context->GetNodeName(), "x, ref",
                     (std::to_string(tensorNum) + ", " + std::to_string(context->GetComputeNodeOutputNum())).c_str(),
-                    "The input count of x and the output count of ref must match."),
+                    "The input count of x and the output count of ref must match"),
                 return ge::GRAPH_FAILED);
 
     auto tiling = context->GetTilingData<ForeachZeroInplaceTilingData>();
@@ -181,7 +181,7 @@ static ge::graphStatus Tiling4ForeachZeroInplace(gert::TilingContext* context)
                     OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
                         context->GetNodeName(), "x, ref",
                         (ToString(currentDtype) + ", " + ToString(outputDesc->GetDataType())).c_str(),
-                        "The dtype of x[i] and the ref output must match."),
+                        "The dtype of x[i] and the ref output must match"),
                     return ge::GRAPH_FAILED);
         if (i == 0) {
             dtype = currentDtype;
@@ -189,7 +189,7 @@ static ge::graphStatus Tiling4ForeachZeroInplace(gert::TilingContext* context)
             OP_CHECK_IF(currentDtype != dtype,
                         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
                             context->GetNodeName(), "x", (ToString(dtype) + ", " + ToString(currentDtype)).c_str(),
-                            "The dtypes of all tensors in x must match."),
+                            "The dtypes of all tensors in x must match"),
                         return ge::GRAPH_FAILED);
         }
         const auto& storageShape = shape->GetStorageShape();
@@ -200,21 +200,20 @@ static ge::graphStatus Tiling4ForeachZeroInplace(gert::TilingContext* context)
             originShape != storageShape && !isScalarStorage,
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                 context->GetNodeName(), ("x[" + std::to_string(i) + "]").c_str(), ToString(storageShape).c_str(),
-                "The origin and storage shapes of x[i] must match, except for scalar storage [1]."),
+                "The origin and storage shapes of x[i] must match, except for scalar storage [1]"),
             return ge::GRAPH_FAILED);
         OP_CHECK_IF(outputShape->GetStorageShape() != storageShape || outputShape->GetOriginShape() != originShape,
                     OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                         context->GetNodeName(), ("x[" + std::to_string(i) + "], ref"),
                         (ToString(storageShape) + ", " + ToString(outputShape->GetOriginShape())).c_str(),
-                        "Each input x[i] and its ref output must share the same storage and origin shapes."),
+                        "Each input x[i] and its ref output must share the same storage and origin shapes"),
                     return ge::GRAPH_FAILED);
         OP_CHECK_IF(
             originShape.GetDimNum() > kMaxTensorRank,
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                 context->GetNodeName(), ("x[" + std::to_string(i) + "]").c_str(),
                 std::to_string(originShape.GetDimNum()).c_str(),
-                ("The rank of x[" + std::to_string(i) + "] must not exceed " + std::to_string(kMaxTensorRank) + ".")
-                    .c_str()),
+                ("The rank of x[" + std::to_string(i) + "] must not exceed " + std::to_string(kMaxTensorRank)).c_str()),
             return ge::GRAPH_FAILED);
         bool hasZeroDim = false;
         for (size_t dim = 0; dim < storageShape.GetDimNum(); ++dim) {

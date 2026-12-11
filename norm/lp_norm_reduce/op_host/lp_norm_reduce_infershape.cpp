@@ -119,8 +119,9 @@ static ge::graphStatus InferShape4LpNormReduce(gert::InferShapeContext* context)
             if (xShape->GetDim(static_cast<size_t>(axis)) == 0) {
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     context->GetNodeName(), "p", std::to_string(p),
-                    "p=+-inf sentinel cannot reduce over the whole (empty) tensor or an empty dim "
-                    "(canndev constraint, spec.yaml shape_constraints)");
+                    ("p=+-inf sentinel cannot reduce over an empty dim: dim " + std::to_string(axis) +
+                     " has size 0; the reduce axes must be non-empty when p is infinite")
+                        .c_str());
                 return ge::GRAPH_FAILED;
             }
         }

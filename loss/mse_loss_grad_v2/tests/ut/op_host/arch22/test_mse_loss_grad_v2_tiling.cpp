@@ -33,7 +33,7 @@ protected:
     static void TearDownTestCase() { std::cout << "MseLossGradV2Tiling TearDown" << std::endl; }
 };
 
-// EZ码采集辅助: 验证错误路径不再产生EZ9999内部码, 而是上报预定义EZ码
+// EZ码采集辅助: 验证错误路径不再产生内部码, 而是上报预定义EZ码
 static std::vector<std::string> g_ezCodes;
 static bool g_ezCodesLoaded = false;
 
@@ -217,7 +217,7 @@ TEST_F(MseLossGradV2Tiling, test_tiling_mean_bp16_001)
     ASSERT_EQ(tiling_key, 3);
 }
 
-// 错误路径UT: TilingParse收到nullptr context时上报EZ0037(ARGUMENT类预定义码), 不产生EZ9999
+// 错误路径UT: TilingParse收到nullptr context时上报EZ0037(ARGUMENT类预定义码), 不产生内部码
 TEST_F(MseLossGradV2Tiling, test_tiling_parse_context_null_report_ez0037)
 {
     std::string op_type("MseLossGradV2");

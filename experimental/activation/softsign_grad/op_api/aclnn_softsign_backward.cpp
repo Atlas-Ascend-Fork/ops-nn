@@ -102,7 +102,8 @@ static bool CheckShape(const aclTensor* gradients, const aclTensor* features, co
 static aclnnStatus CheckParams(const aclTensor* gradients, const aclTensor* features, const aclTensor* out)
 {
     if (!CheckNotNull(gradients, features, out)) {
-        OP_LOGE(ACLNN_ERR_PARAM_NULLPTR, "CheckNotNull failed");
+        OP_LOGE(ACLNN_ERR_PARAM_NULLPTR,
+                "SoftsignBackward CheckNotNull failed, one of gradients, features or out is nullptr.");
         return ACLNN_ERR_PARAM_NULLPTR;
     }
     if (!CheckDtypeValid(gradients, features, out)) {

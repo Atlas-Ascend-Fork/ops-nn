@@ -40,3 +40,30 @@ TEST_F(GLU, GLU_infershape_diff_test_legal_input)
     std::vector<int64_t> expected_output_shape = {4, 4, 2};
     EXPECT_EQ(output_y_desc.GetShape().GetDims(), expected_output_shape);
 }
+
+TEST_F(GLU, GLU_infershape_dim_out_of_range)
+{
+    ge::op::GLU op;
+    op.UpdateInputDesc("x", create_desc({4, 4, 4}, ge::DT_FLOAT16));
+    op.SetAttr("dim", 5);
+    Runtime2TestParam param{{"dim"}, {}, {}};
+    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_FAILED);
+}
+
+TEST_F(GLU, GLU_infershape_scalar_input)
+{
+    ge::op::GLU op;
+    op.UpdateInputDesc("x", create_desc({}, ge::DT_FLOAT16));
+    op.SetAttr("dim", -1);
+    Runtime2TestParam param{{"dim"}, {}, {}};
+    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_FAILED);
+}
+
+TEST_F(GLU, GLU_infershape_unknown_rank)
+{
+    ge::op::GLU op;
+    op.UpdateInputDesc("x", create_desc({-2}, ge::DT_FLOAT16));
+    op.SetAttr("dim", -1);
+    Runtime2TestParam param{{"dim"}, {}, {}};
+    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_SUCCESS);
+}

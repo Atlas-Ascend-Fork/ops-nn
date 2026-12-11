@@ -51,6 +51,7 @@
 #include "op_common/log/log.h"                                 // OP_LOGE, OP_LOGI, OP_CHECK_NULL_WITH_CONTEXT
 #include "op_common/op_host/util/math_util.h"                  // CeilDiv / CeilAlign / FloorAlign
 #include "op_common/op_host/util/platform_util.h"              // platform_ascendc::PlatformAscendC
+#include "util/shape_util.h"                                   // Ops::Base::ToString(gert::Shape)
 #include "graph/utils/type_utils.h"                            // ge::TypeUtils::DataTypeToSerialString
 #include "securec.h"                                           // memset_s, EOK
 #include "../../op_kernel/arch35/lp_norm_reduce_tiling_data.h" // TilingData 汇总结构体（base/group + empty）
@@ -200,11 +201,13 @@ static ge::graphStatus GetShapeAndDtype(gert::TilingContext* context, LpNormRedu
     const gert::Shape& storageShape = xShapePtr->GetStorageShape();
     // GE may store a logical scalar as [1]. Axis normalization must still use rank zero.
     const bool materializedScalar = xS.GetDimNum() == 0 && storageShape.GetDimNum() == 1 && storageShape.GetDim(0) == 1;
-    OP_CHECK_IF(
-        !materializedScalar && storageShape != xS,
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", "",
-                                              "ND storage shape must match the logical shape; a scalar may use [1]"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!materializedScalar && storageShape != xS,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context->GetNodeName(), "x", Ops::Base::ToString(storageShape).c_str(),
+                    ("ND storage shape must match the logical shape; a scalar may use [1], expected logical shape " +
+                     Ops::Base::ToString(xS))
+                        .c_str()),
+                return ge::GRAPH_FAILED);
     const size_t rank = xS.GetDimNum();
     // 本算子 rank ∈ [0,8]（批 b-5 对齐 canndev/changwei rank 0-8：rank-0 标量 +
     // 空 axes = 单元素全归约，A/R 规整第 4 步自动补 [A1,R1]；rank-0 + 非空 axes
@@ -372,10 +375,11 @@ static ge::graphStatus CheckOutputDesc(gert::TilingContext* context, const LpNor
     auto yDesc = context->GetOutputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, yDesc);
     OP_CHECK_IF(yDesc->GetDataType() != ctx.xDtype,
-                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                    context->GetNodeName(), "y", ge::TypeUtils::DataTypeToSerialString(yDesc->GetDataType()).c_str(),
-                    "output dtype must be identical to input dtype (y.dtype = x.dtype, "
-                    "no cross-dtype promotion)"),
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "y, x",
+                                                       (ge::TypeUtils::DataTypeToSerialString(yDesc->GetDataType()) +
+                                                        ", " + ge::TypeUtils::DataTypeToSerialString(ctx.xDtype))
+                                                           .c_str(),
+                                                       "The dtype of y must be identical to the dtype of x"),
                 return ge::GRAPH_FAILED);
     const auto* xDesc = context->GetInputDesc(INPUT_X_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
@@ -421,18 +425,27 @@ static ge::graphStatus CheckOutputDesc(gert::TilingContext* context, const LpNor
         return true;
     };
 
+    gert::Shape expectedShape;
+    for (const int64_t d : expected) {
+        expectedShape.AppendDim(d);
+    }
     auto yShapePtr = context->GetOutputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, yShapePtr);
     OP_CHECK_IF(!shapeMatches(yShapePtr->GetOriginShape()),
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                    context->GetNodeName(), "y", "",
-                    "the logical shape of y must match x, axes and keepdim; a scalar may use [] or [1]"),
+                    context->GetNodeName(), "y", Ops::Base::ToString(yShapePtr->GetOriginShape()).c_str(),
+                    ("the logical shape of y must match x, axes and keepdim; a scalar may use [] or [1], expected " +
+                     Ops::Base::ToString(expectedShape))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         !shapeMatches(yShapePtr->GetStorageShape()),
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "y", "",
-                                              "the storage shape of y must be concrete and match x, axes and keepdim; "
-                                              "a scalar may use [] or [1]"),
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            context->GetNodeName(), "y", Ops::Base::ToString(yShapePtr->GetStorageShape()).c_str(),
+            ("the storage shape of y must be concrete and match x, axes and keepdim; a scalar may use [] or [1], "
+             "expected " +
+             Ops::Base::ToString(expectedShape))
+                .c_str()),
         return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -462,8 +475,9 @@ static ge::graphStatus RejectInfSentinelOnEmptyReduceAxis(gert::TilingContext* c
         if (ctx.isReduceAxis[i] && ctx.xShape[i] == 0) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                 context->GetNodeName(), "p", std::to_string(ctx.pOrder),
-                "p=+-inf sentinel cannot reduce over the whole (empty) tensor or an empty dim "
-                "(canndev constraint, spec.yaml shape_constraints)");
+                ("p=+-inf sentinel cannot reduce over an empty dim: dim " + std::to_string(i) +
+                 " has size 0; the reduce axes must be non-empty when p is infinite")
+                    .c_str());
             return ge::GRAPH_FAILED;
         }
     }
@@ -601,10 +615,11 @@ static ge::graphStatus PreprocessPattern(gert::TilingContext* context, LpNormRed
     for (int32_t i = 0; i < ctx.axisNum; ++i) {
         const bool wantR = (i % AXIS_INTERVAL == 1);
         OP_CHECK_IF(ctx.isReduceAxis[static_cast<size_t>(i)] != wantR,
-                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "isReduceAxis",
-                                                             "axis[" + std::to_string(i) +
-                                                                 "] type mismatch after A/R regularization "
-                                                                 "(expected alternating [A,R] pattern)"),
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                        context->GetNodeName(), "isReduceAxis",
+                        "axis[" + std::to_string(i) + "] type mismatch after A/R regularization, got " +
+                            (ctx.isReduceAxis[static_cast<size_t>(i)] ? "R" : "A") + ", expected " +
+                            (wantR ? "R" : "A") + " (alternating [A,R] pattern)"),
                     return ge::GRAPH_FAILED);
     }
     ctx.isTailR = (ctx.axisNum % AXIS_INTERVAL == 0);
@@ -968,17 +983,20 @@ static ge::graphStatus SetWorkspaceSize(gert::TilingContext* context, const LpNo
         // sizeof(float) 超 size_t 表示域 → 干净拒绝，杜绝 wrap 后的小尺寸申报。
         // 上界再扣 sysWorkspaceSize，保证 ws[0] = usr + sys 不回绕。
         const size_t usrLimit = std::numeric_limits<size_t>::max() - sysWorkspaceSize;
-        OP_CHECK_IF(ctx.rGroupCnt <= 0 ||
-                        static_cast<size_t>(aTotal) > usrLimit / static_cast<size_t>(ctx.rGroupCnt) / sizeof(float),
-                    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                        context->GetNodeName(), "x", std::to_string(aTotal),
-                        "group workspace size (rGroupCnt * aTotal * sizeof(float)) exceeds the size_t range"),
+        OP_CHECK_IF(ctx.rGroupCnt <= 0,
+                    OP_LOGE(context->GetNodeName(), "rGroupCnt must be greater than 0, got %ld", ctx.rGroupCnt),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(static_cast<size_t>(aTotal) > usrLimit / static_cast<size_t>(ctx.rGroupCnt) / sizeof(float),
+                    OP_LOGE(context->GetNodeName(),
+                            "group workspace size (rGroupCnt * aTotal * sizeof(float)) exceeds the size_t range, "
+                            "rGroupCnt=%ld, aTotal=%ld, usrLimit=%zu",
+                            ctx.rGroupCnt, aTotal, usrLimit),
                     return ge::GRAPH_FAILED);
         usrSize = static_cast<size_t>(ctx.rGroupCnt) * static_cast<size_t>(aTotal) * sizeof(float);
     }
 
     ws[0] = usrSize + sysWorkspaceSize;
-    OP_LOGI(context, "Set ws size:%lu, usrSize:%lu", static_cast<unsigned long>(ws[0]),
+    OP_LOGI(context, "Set ws size:%lu bytes, usrSize:%lu bytes", static_cast<unsigned long>(ws[0]),
             static_cast<unsigned long>(usrSize));
     return ge::GRAPH_SUCCESS;
 }
@@ -1032,8 +1050,9 @@ static ge::graphStatus FillEmptyTilingData(gert::TilingContext* context, const L
 {
     LpNormReduceEmptyTilingData* td = context->GetTilingData<LpNormReduceEmptyTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, td);
-    OP_CHECK_IF(memset_s(td, sizeof(LpNormReduceEmptyTilingData), 0, sizeof(LpNormReduceEmptyTilingData)) != EOK,
-                OP_LOGE(context, "Memset tilingdata error"), return ge::GRAPH_FAILED);
+    const int32_t memsetRet = memset_s(td, sizeof(LpNormReduceEmptyTilingData), 0, sizeof(LpNormReduceEmptyTilingData));
+    OP_CHECK_IF(memsetRet != EOK, OP_LOGE(context, "Memset tilingdata failed, ret=%d", memsetRet),
+                return ge::GRAPH_FAILED);
 
     if (ctx.emptyKind == LpNormReduceEmptyKind::EMPTY_A) {
         OP_LOGI(context, "EMPTY_A: dtype=%d usedCoreNum=0", static_cast<int>(ctx.xDtype));
@@ -1048,7 +1067,7 @@ static ge::graphStatus FillEmptyTilingData(gert::TilingContext* context, const L
     td->aSmallCoreLoopCnt = ctx.aSmallCoreLoopCnt;
     td->postBufSize = ctx.postBufSize;
 
-    OP_LOGI(context, "EMPTY_R: dtype=%d aTotal=%ld aUbFactor=%ld usedCoreNum=%d postBuf=%ld",
+    OP_LOGI(context, "EMPTY_R: dtype=%d aTotal=%ld aUbFactor=%ld usedCoreNum=%d postBuf=%ld bytes",
             static_cast<int>(ctx.xDtype), ctx.aTotalEmpty, td->aUbFactor, td->usedCoreNum, td->postBufSize);
     return ge::GRAPH_SUCCESS;
 }
@@ -1065,7 +1084,9 @@ static ge::graphStatus HandleEmptyTensor(gert::TilingContext* context, LpNormRed
     } else {
         ctx.usedCoreNum = 0;
     }
-    OP_CHECK_IF(FillEmptyTilingData(context, ctx) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
+    OP_CHECK_IF(FillEmptyTilingData(context, ctx) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "FillEmptyTilingData failed; see the preceding error"),
+                return ge::GRAPH_FAILED);
 
     const uint64_t tilingKey = GET_TPL_TILING_KEY(static_cast<uint64_t>(0U), static_cast<uint64_t>(1U));
     context->SetTilingKey(tilingKey);
@@ -1140,8 +1161,11 @@ static ge::graphStatus CheckCacheCapacity(gert::TilingContext* context, const Lp
     }
     const int64_t levelStride = Ops::Base::CeilAlign(ctx.aUbFactor * ctx.innerAProdAlign, ctx.blockSize / FP32_BYTES);
     OP_CHECK_IF(levelStride <= 0 || levelStride > CACHE_BUF_BYTES / FP32_BYTES / cacheLevels,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x", std::to_string(localRLoops),
-                                                         "reduction tree exceeds the fixed UB cache capacity"),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context->GetNodeName(), "x", std::to_string(levelStride),
+                    ("levelStride must be in (0, " + std::to_string(CACHE_BUF_BYTES / FP32_BYTES / cacheLevels) +
+                     "] elements (fixed UB cache capacity per level), cacheLevels=" + std::to_string(cacheLevels))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -1165,8 +1189,9 @@ static ge::graphStatus FillAndLogTilingData(gert::TilingContext* context, const 
 {
     LpNormReduceTilingData* td = context->GetTilingData<LpNormReduceTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, td);
-    OP_CHECK_IF(memset_s(td, sizeof(LpNormReduceTilingData), 0, sizeof(LpNormReduceTilingData)) != EOK,
-                OP_LOGE(context, "Memset tilingdata error"), return ge::GRAPH_FAILED);
+    const int32_t memsetRet = memset_s(td, sizeof(LpNormReduceTilingData), 0, sizeof(LpNormReduceTilingData));
+    OP_CHECK_IF(memsetRet != EOK, OP_LOGE(context, "Memset tilingdata failed, ret=%d", memsetRet),
+                return ge::GRAPH_FAILED);
 
     int64_t axisStride[MAX_PATTERN_RANK] = {0};
     ComputeAxisStrides(ctx, axisStride);
@@ -1210,7 +1235,8 @@ static ge::graphStatus FillAndLogTilingData(gert::TilingContext* context, const 
             td->aUbFactor, td->rSplitIdx, td->rUbFactor, td->rUbFactorAlign);
     OP_LOGI(context, "  innerAProdAlign=%ld innerRProdAlign=%ld rLoopCntTotal=%ld", td->innerAProdAlign,
             td->innerRProdAlign, td->rLoopCntTotal);
-    OP_LOGI(context, "  UB: preBuf=%ld postBuf=%ld cache=%ld", td->preBufSize, td->postBufSize, td->cacheBufUbSize);
+    OP_LOGI(context, "  UB: preBuf=%ld bytes postBuf=%ld bytes cache=%ld bytes", td->preBufSize, td->postBufSize,
+            td->cacheBufUbSize);
     OP_LOGI(context, "  aLoopCntTotal=%ld aSplitChunkCnt=%ld aBigCoreLoopCnt=%ld aSmallCoreLoopCnt=%ld aBigCoreCnt=%d",
             td->aLoopCntTotal, td->aSplitChunkCnt, td->aBigCoreLoopCnt, td->aSmallCoreLoopCnt, td->aBigCoreCnt);
     OP_LOGI(context, "  rGroupCnt=%ld pOrder=%ld", td->rGroupCnt, td->pOrder);
@@ -1290,16 +1316,19 @@ static ge::graphStatus TilingFuncLpNormReduce(gert::TilingContext* context)
     OP_LOGD(context->GetNodeName(), "MultiCore: aLoopCntTotal=%ld aSplitChunkCnt=%ld usedCoreNum=%d rLoopCntTotal=%ld",
             ctx.aLoopCntTotal, ctx.aSplitChunkCnt, ctx.usedCoreNum, ctx.rLoopCntTotal);
     if (ShouldUseGroup(ctx)) {
-        OP_CHECK_IF(!ComputeGroupSplit(ctx),
-                    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                        context->GetNodeName(), "x", std::to_string(ctx.aLoopCntTotal),
-                        "group total loop count (aLoopCntTotal * rLoopCntTotal) exceeds the int64 range"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            !ComputeGroupSplit(ctx),
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                context->GetNodeName(), "x", std::to_string(ctx.aLoopCntTotal),
+                ("group total loop count (aLoopCntTotal * rLoopCntTotal) exceeds the int64 range, aLoopCntTotal=" +
+                 std::to_string(ctx.aLoopCntTotal) + ", rLoopCntTotal=" + std::to_string(ctx.rLoopCntTotal))
+                    .c_str()),
+            return ge::GRAPH_FAILED);
         OP_LOGD(context->GetNodeName(), "Group: rGroupCnt=%ld usedCoreNum=%d", ctx.rGroupCnt, ctx.usedCoreNum);
         OP_CHECK_IF(context->SetScheduleMode(1) != ge::GRAPH_SUCCESS,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "schedule_mode", "1",
                                                           "failed to set group schedule mode; group split state may "
-                                                          "exceed the framework limit."),
+                                                          "exceed the framework limit"),
                     return ge::GRAPH_FAILED);
     }
     OP_CHECK_IF(CheckCacheCapacity(context, ctx) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);

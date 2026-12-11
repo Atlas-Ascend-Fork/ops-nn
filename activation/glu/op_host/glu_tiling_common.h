@@ -147,7 +147,7 @@ inline ge::graphStatus CheckInputParams(gert::TilingContext* context)
     OP_CHECK_IF(
         dtype != ge::DT_FLOAT16 && dtype != ge::DT_BF16 && dtype != ge::DT_FLOAT,
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "x", std::to_string(static_cast<int>(dtype)),
-                                              "input dtype only supports fp16, fp32, bf16 currently, please check."),
+                                              "input dtype only supports fp16, fp32, bf16 currently, please check"),
         return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
@@ -163,26 +163,20 @@ inline size_t GetAttrSplitDim(const gert::TilingContext* context)
     if (attrs == nullptr) {
         const std::string msgOpName = std::string(
             ((context) == nullptr || (context)->GetNodeName() == nullptr ? "glu" : (context)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(
-            msgOpName.c_str(), "%s",
-            "Tiling framework object attrs is unavailable; check the operator registration and context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object attrs is unavailable; check the "
-                                                         "operator registration and context construction."}));
+        const std::string msgReason = "Tiling framework object attrs is unavailable; check the operator registration "
+                                      "and context construction.";
+        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                                  (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
         return SPLIT_ERROR_STATUS;
     };
     auto* attrDim = attrs->GetAttrPointer<int64_t>(ATTR_DIM_INDEX);
     if (attrDim == nullptr) {
         const std::string msgOpName = std::string(
             ((context) == nullptr || (context)->GetNodeName() == nullptr ? "glu" : (context)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                               "Tiling framework object attrDim is unavailable; check the operator registration and "
-                               "context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object attrDim is unavailable; check the "
-                                                         "operator registration and context construction."}));
+        const std::string msgReason = "Tiling framework object attrDim is unavailable; check the operator registration "
+                                      "and context construction.";
+        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                                  (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
         return SPLIT_ERROR_STATUS;
     };
     auto splitDim = static_cast<int64_t>(*attrDim);
@@ -193,15 +187,18 @@ inline size_t GetAttrSplitDim(const gert::TilingContext* context)
     OP_CHECK_IF((splitDimU >= inputShapeSize),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     context->GetNodeName(), "dim", std::to_string(splitDim),
-                    ("The value of attr [dim] must be in the range [-" + std::to_string(inputShapeSize) + ", " +
-                     std::to_string(inputShapeSize) + "], but got [" + std::to_string(splitDimU) + "].")),
+                    (inputShapeSize > 0 ?
+                         ("The value of attr [dim] must be in the range [-" + std::to_string(inputShapeSize) + ", " +
+                          std::to_string(inputShapeSize - 1) + "], but got [" + std::to_string(splitDim) + "]") :
+                         ("The input rank is 0, so attr [dim] has no valid value, but got [" +
+                          std::to_string(splitDim) + "]"))),
                 return SPLIT_ERROR_STATUS);
 
     OP_CHECK_IF((inputShape.GetDim(splitDimU) % SPLIT_FACTOR != 0),
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                     context->GetNodeName(), "x", std::to_string(inputShape.GetDim(splitDimU)),
                     ("The dim of: " + std::to_string(splitDimU) + " can not be split with factor: " +
-                     std::to_string(SPLIT_FACTOR) + " on value " + std::to_string(inputShape.GetDim(splitDimU)) + ".")),
+                     std::to_string(SPLIT_FACTOR) + " on value " + std::to_string(inputShape.GetDim(splitDimU)))),
                 return SPLIT_ERROR_STATUS);
 
     return splitDimU;
@@ -228,7 +225,7 @@ inline ge::graphStatus GetTilingParam(const gert::TilingContext* context, Tiling
     OP_CHECK_IF((x == 0 || ny == 0),
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                     context->GetNodeName(), "x", Ops::Base::ToString(inputShape),
-                    "Empty input dimensions are unsupported by this GLU Tiling implementation."),
+                    "Empty input dimensions are unsupported by this GLU Tiling implementation"),
                 return ge::GRAPH_FAILED);
 
     auto compileInfo = context->GetCompileInfo<GluCompileInfo>();
@@ -237,8 +234,8 @@ inline ge::graphStatus GetTilingParam(const gert::TilingContext* context, Tiling
     tilingParam.coreNum = compileInfo->totalCoreNum;
     tilingParam.ubSize = compileInfo->ubSizePlatForm;
 
-    OP_LOGI(context, "tilingParm is x:%ld, coreNum: %ld, ubSize: %lu splitDim: %zu", tilingParam.x, tilingParam.coreNum,
-            tilingParam.ubSize, splitDim);
+    OP_LOGI(context, "tilingParam is x:%ld, coreNum: %ld, ubSize: %lu splitDim: %zu", tilingParam.x,
+            tilingParam.coreNum, tilingParam.ubSize, splitDim);
 
     return ge::GRAPH_SUCCESS;
 }
