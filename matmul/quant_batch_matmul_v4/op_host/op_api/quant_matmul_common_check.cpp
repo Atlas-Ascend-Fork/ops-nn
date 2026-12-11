@@ -111,7 +111,8 @@ bool CheckWeightNzStorageShape(const op::Shape& nzShape, const op::Shape& storag
 const aclTensor* SetTensorToNZFormat(const aclTensor* input, op::Shape& shape, aclOpExecutor* executor)
 {
     auto formatTensor = executor->CreateView(input, shape, input->GetViewOffset());
-    CHECK_RET(formatTensor != nullptr, nullptr);
+    OP_CHECK(formatTensor != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check formatTensor != nullptr failed."), return nullptr);
     formatTensor->SetStorageFormat(op::Format::FORMAT_FRACTAL_NZ);
     formatTensor->SetOriginalFormat(op::Format::FORMAT_ND);
     formatTensor->SetViewShape(input->GetViewShape());
@@ -134,7 +135,9 @@ bool TensorContiguousProcess(const aclTensor*& contiguousTensor, bool& transpose
     } else {
         contiguousTensor = l0op::Contiguous(contiguousTensor, executor);
     }
-    CHECK_RET(contiguousTensor != nullptr, false);
+    OP_CHECK(contiguousTensor != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check contiguousTensor != nullptr failed."),
+             return false);
     return true;
 }
 
@@ -145,10 +148,17 @@ aclnnStatus WeightNZCaseProcess(const aclTensor*& x2, bool& transposeX2, aclOpEx
         ge::GetPrimaryFormat(x2->GetStorageFormat()) == op::Format::FORMAT_FRACTAL_NZ_C0_32) {
         x2->SetOriginalShape(x2->GetViewShape());
         if (ge::GetPrimaryFormat(x2->GetStorageFormat()) == op::Format::FORMAT_FRACTAL_NZ_C0_32) {
-            CHECK_RET(SetSpecilNZTensorToNormalNZFormat(x2, executor) == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
+            OP_CHECK(SetSpecilNZTensorToNormalNZFormat(x2, executor) == ACLNN_SUCCESS,
+                     OP_LOGE_WITHOUT_REPORT(
+                         ACLNN_ERR_INNER_NULLPTR,
+                         "Check SetSpecilNZTensorToNormalNZFormat(x2, executor) == ACLNN_SUCCESS failed."),
+                     return ACLNN_ERR_INNER_NULLPTR);
         }
     } else {
-        CHECK_RET(TensorContiguousProcess(x2, transposeX2, executor), ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(TensorContiguousProcess(x2, transposeX2, executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check TensorContiguousProcess(x2, transposeX2, executor) failed."),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     return ACLNN_SUCCESS;
 }
@@ -159,7 +169,8 @@ aclTensor* ConvertTensorToInt4(const aclTensor* input, aclOpExecutor* executor)
     auto viewShape = input->GetViewShape();
     viewShape[viewShape.GetDimNum() - 1] = viewShape[viewShape.GetDimNum() - 1] * INT4_NUMS_IN_INT32;
     auto inputTemp = executor->CreateView(input, viewShape, input->GetViewOffset());
-    CHECK_RET(inputTemp != nullptr, nullptr);
+    OP_CHECK(inputTemp != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check inputTemp != nullptr failed."), return nullptr);
     inputTemp->SetDataType(DataType::DT_INT4);
     OP_LOGD("The conversion from int32 to int4 is completed.");
     return inputTemp;
@@ -169,18 +180,23 @@ aclnnStatus InputPreProcessA4W4(const aclTensor*& x1, const aclTensor*& x2, aclO
 {
     if (x2->GetDataType() == DataType::DT_INT32) {
         x2 = ConvertTensorToInt4(x2, executor);
-        CHECK_RET(x2 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(x2 != nullptr, OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check x2 != nullptr failed."),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     if (x1->GetDataType() == DataType::DT_INT32) {
         x1 = ConvertTensorToInt4(x1, executor);
-        CHECK_RET(x1 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(x1 != nullptr, OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check x1 != nullptr failed."),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     return ACLNN_SUCCESS;
 }
 
 aclnnStatus A4W4CaseProcess(const aclTensor*& x1, const aclTensor*& x2, aclOpExecutor* executor)
 {
-    CHECK_RET(InputPreProcessA4W4(x1, x2, executor) == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(InputPreProcessA4W4(x1, x2, executor) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check InputPreProcessA4W4(x1, x2, executor) == ACLNN_SUCCESS failed."),
+             return ACLNN_ERR_INNER_NULLPTR);
     return ACLNN_SUCCESS;
 }
 
@@ -223,7 +239,9 @@ aclnnStatus SetSpecilNZTensorToNormalNZFormat(const aclTensor*& input, aclOpExec
 {
     OP_LOGD("QuantMatmulV4 set special NZ format to normal NZ format.");
     auto nzTensorTmp = executor->CreateView(input, input->GetViewShape(), input->GetViewOffset());
-    CHECK_RET(nzTensorTmp != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(nzTensorTmp != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check nzTensorTmp != nullptr failed."),
+             return ACLNN_ERR_INNER_NULLPTR);
     nzTensorTmp->SetViewFormat(op::Format::FORMAT_ND);
     nzTensorTmp->SetOriginalFormat(op::Format::FORMAT_ND);
     nzTensorTmp->SetStorageFormat(op::Format::FORMAT_FRACTAL_NZ);
@@ -247,19 +265,29 @@ aclnnStatus SpecialOutputProcess(const aclTensor* x1, const aclTensor* x2, const
     if (x1DimNum == 2 && x2DimNum == 2 && outDimNum == 3 && outMDim == 1) {
         matmulRet = l0op::Reshape(matmulRet, outShape, executor);
     }
-    CHECK_RET(matmulRet != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(matmulRet != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check matmulRet != nullptr failed."),
+             return ACLNN_ERR_INNER_NULLPTR);
     return ACLNN_SUCCESS;
 }
 
 aclnnStatus PostMatmulCalcProcess(const aclTensor* matmulRet, const aclTensor* x1, const aclTensor* x2,
                                   const aclTensor* out, aclOpExecutor* executor)
 {
-    CHECK_RET(matmulRet != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    CHECK_RET(SpecialOutputProcess(x1, x2, out, matmulRet, executor) == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(matmulRet != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check matmulRet != nullptr failed."),
+             return ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(
+        SpecialOutputProcess(x1, x2, out, matmulRet, executor) == ACLNN_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                               "Check SpecialOutputProcess(x1, x2, out, matmulRet, executor) == ACLNN_SUCCESS failed."),
+        return ACLNN_ERR_INNER_NULLPTR);
 
     // 如果出参out是非连续Tensor，需要把计算完的连续Tensor转非连续
     auto viewCopyResult = l0op::ViewCopy(matmulRet, out, executor);
-    CHECK_RET(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(viewCopyResult != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check viewCopyResult != nullptr failed."),
+             return ACLNN_ERR_INNER_NULLPTR);
 
     return ACLNN_SUCCESS;
 }

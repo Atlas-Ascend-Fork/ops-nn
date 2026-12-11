@@ -130,16 +130,27 @@ static inline bool CheckShape(const aclTensor* scale, const aclTensor* offset, i
 static aclnnStatus CheckParams(const aclTensor* scale, const aclTensor* offset, int64_t roundMode, const aclTensor* out)
 {
     // 1. 检查参数是否为空指针
-    CHECK_RET(CheckNotNull(scale, out), ACLNN_ERR_PARAM_NULLPTR);
+    OP_CHECK(CheckNotNull(scale, out),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_NULLPTR, "Check CheckNotNull(scale, out) failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_NULLPTR);
 
     // 2. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
-    CHECK_RET(CheckDtypeValid(scale, offset, out), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckDtypeValid(scale, offset, out),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckDtypeValid(scale, offset, out) failed in %s.",
+                                    __func__),
+             return ACLNN_ERR_PARAM_INVALID);
 
     // 3. 检查format是否符合要求
-    CHECK_RET(CheckFormat(scale, offset, out), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckFormat(scale, offset, out),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckFormat(scale, offset, out) failed in %s.",
+                                    __func__),
+             return ACLNN_ERR_PARAM_INVALID);
 
     // 4. 检查shape是否符合要求
-    CHECK_RET(CheckShape(scale, offset, roundMode), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckShape(scale, offset, roundMode),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckShape(scale, offset, roundMode) failed in %s.",
+                                    __func__),
+             return ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }
 } // namespace
@@ -149,7 +160,9 @@ aclnnStatus aclnnTransQuantParamV2GetWorkspaceSize(const aclTensor* scale, const
                                                    aclOpExecutor** executor)
 {
     auto ret = CheckParams(scale, offset, 0, out);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed after CheckParams() in %s.", __func__),
+             return ret);
     auto outX = const_cast<aclTensor*>(out);
     outX->SetDataType(op::DataType::DT_UINT64);
     return aclnnInnerTransQuantParamV2GetWorkspaceSize(scale, offset, 0, outX, workspaceSize, executor);
@@ -160,7 +173,9 @@ aclnnStatus aclnnTransQuantParamV3GetWorkspaceSize(const aclTensor* scale, const
                                                    aclOpExecutor** executor)
 {
     auto ret = CheckParams(scale, offset, roundMode, out);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed after CheckParams() in %s.", __func__),
+             return ret);
     auto outX = const_cast<aclTensor*>(out);
     outX->SetDataType(op::DataType::DT_UINT64);
     return aclnnInnerTransQuantParamV2GetWorkspaceSize(scale, offset, roundMode, outX, workspaceSize, executor);

@@ -623,7 +623,9 @@ bool QuantMatmulChecker::CheckDimValueGroupedScale(int64_t groupSize, int64_t sc
         return false;
     }
     if (checkFp4ParamsForAllInputs || IsFp4Input(x1_, x2_)) {
-        CHECK_RET(CheckMXFP4FP8ParamsNDOrNZ(), false);
+        OP_CHECK(CheckMXFP4FP8ParamsNDOrNZ(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckMXFP4FP8ParamsNDOrNZ() failed."),
+                 return false);
     }
     return true;
 }
@@ -809,9 +811,18 @@ bool QuantMatmulChecker::InferGroupSize(int64_t& groupSize)
     auto transX2 = std::get<INDEX_X2_IN_INPUT_TUPLE>(boolsTrans_);
     auto groupSizeMnk = DecodeGroupSizeMnk(groupSize);
 
-    CHECK_RET(InferGroupSizeM(x1, x1Scale, x2Scale, transX1, groupSizeMnk.m), false);
-    CHECK_RET(InferGroupSizeK(x1, x1Scale, x2Scale, transX1, groupSizeMnk.k), false);
-    CHECK_RET(InferGroupSizeN(x2, x1Scale, x2Scale, transX2, groupSizeMnk.n), false);
+    OP_CHECK(InferGroupSizeM(x1, x1Scale, x2Scale, transX1, groupSizeMnk.m),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check InferGroupSizeM(x1, x1Scale, x2Scale, transX1, groupSizeMnk.m) failed."),
+             return false);
+    OP_CHECK(InferGroupSizeK(x1, x1Scale, x2Scale, transX1, groupSizeMnk.k),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check InferGroupSizeK(x1, x1Scale, x2Scale, transX1, groupSizeMnk.k) failed."),
+             return false);
+    OP_CHECK(InferGroupSizeN(x2, x1Scale, x2Scale, transX2, groupSizeMnk.n),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check InferGroupSizeN(x2, x1Scale, x2Scale, transX2, groupSizeMnk.n) failed."),
+             return false);
 
     OP_LOGD("Inferred groupSize: groupSizeM: %lu, groupSizeN: %lu, groupSizeK: %lu.", groupSizeMnk.m, groupSizeMnk.n,
             groupSizeMnk.k);
@@ -941,18 +952,31 @@ bool QuantMatmulChecker::CheckDimValue() const
 {
     if (x1Scale_ != nullptr) {
         if (IsMicroScaling(x1Scale_, x2Scale_)) {
-            CHECK_RET(CheckDimValueGroupedScale(MXFP_DIVISOR_SIZE, MXFP_MULTI_BASE_SIZE, true, false, "mx"), false);
+            OP_CHECK(
+                CheckDimValueGroupedScale(MXFP_DIVISOR_SIZE, MXFP_MULTI_BASE_SIZE, true, false, "mx"),
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckDimValueGroupedScale(MXFP_DIVISOR_SIZE, "
+                                                                "MXFP_MULTI_BASE_SIZE, true, false, \"mx\") failed."),
+                return false);
             return true;
         } else if (IsHif4Input(x1_, x2_)) {
-            CHECK_RET(CheckDimValueGroupedScale(HIFP4_GROUP_SIZE, HIFP4_SCALE_LAST_DIM, false, true, "hif4"), false);
+            OP_CHECK(
+                CheckDimValueGroupedScale(HIFP4_GROUP_SIZE, HIFP4_SCALE_LAST_DIM, false, true, "hif4"),
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckDimValueGroupedScale(HIFP4_GROUP_SIZE, "
+                                                                "HIFP4_SCALE_LAST_DIM, false, true, \"hif4\") failed."),
+                return false);
             return true;
         } else if (IsA4W4PergroupNonSymmetric()) {
             return CheckDimValueA4W4PergroupNonSymmetric();
         } else if (IsPerblock(x1_, x2_, x1Scale_, x2Scale_)) {
-            CHECK_RET(CheckDimValuePerblock(), false);
+            OP_CHECK(CheckDimValuePerblock(),
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckDimValuePerblock() failed."),
+                     return false);
             return true;
         } else {
-            CHECK_RET(CheckDimValuePertokenDoubleScale(), false);
+            OP_CHECK(
+                CheckDimValuePertokenDoubleScale(),
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckDimValuePertokenDoubleScale() failed."),
+                return false);
         }
     }
     if (ge::GetPrimaryFormat(x2_->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ && (x2KDim_ == 1 || x2NDim_ == 1)) {
@@ -974,7 +998,11 @@ bool QuantMatmulChecker::CheckDimValue() const
     }
 
     if (x2Offset_ != nullptr) {
-        CHECK_RET(OpCheckWrongDimension(interfaceType_, X2OFFSET_NAME, x2Offset_, 1UL, apiName_), false);
+        OP_CHECK(OpCheckWrongDimension(interfaceType_, X2OFFSET_NAME, x2Offset_, 1UL, apiName_),
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_PARAM_INVALID,
+                     "Check OpCheckWrongDimension(interfaceType_, X2OFFSET_NAME, x2Offset_, 1UL, apiName_) failed."),
+                 return false);
         if (x2Offset_->GetViewShape().GetDim(0) != x2NDim_ && x2Offset_->GetViewShape().GetDim(0) != 1) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                 apiName_, GetX2OffsetName().c_str(), std::to_string(x2Offset_->GetViewShape().GetDim(0)).c_str(),
@@ -1313,15 +1341,36 @@ bool QuantMatmulChecker::CheckScaleDimRange() const
     auto x1ScaleDim = x1Scale_->GetViewShape().GetDimNum();
     auto x2ScaleDim = x2Scale_->GetViewShape().GetDimNum();
     if (IsMicroScaling(x1Scale_, x2Scale_)) {
-        CHECK_RET(CheckGroupedScaleDimRange(x1ScaleDim, x2ScaleDim, "mx"), false);
+        OP_CHECK(CheckGroupedScaleDimRange(x1ScaleDim, x2ScaleDim, "mx"),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckGroupedScaleDimRange(x1ScaleDim, x2ScaleDim, \"mx\") failed."),
+                 return false);
     } else if (IsHif4Input(x1_, x2_)) {
-        CHECK_RET(CheckGroupedScaleDimRange(x1ScaleDim, x2ScaleDim, "hif4"), false);
+        OP_CHECK(CheckGroupedScaleDimRange(x1ScaleDim, x2ScaleDim, "hif4"),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckGroupedScaleDimRange(x1ScaleDim, x2ScaleDim, \"hif4\") failed."),
+                 return false);
     } else if (IsA4W4PergroupNonSymmetric()) {
-        CHECK_RET(OpCheckWrongDimension(interfaceType_, X1SCALE_NAME, x1Scale_, 2UL, apiName_), false);
-        CHECK_RET(OpCheckWrongDimension(interfaceType_, X2SCALE_NAME, x2Scale_, 2UL, apiName_), false);
-        CHECK_RET(OpCheckWrongDimension(interfaceType_, X2OFFSET_NAME, x2Offset_, 2UL, apiName_), false);
+        OP_CHECK(OpCheckWrongDimension(interfaceType_, X1SCALE_NAME, x1Scale_, 2UL, apiName_),
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_PARAM_INVALID,
+                     "Check OpCheckWrongDimension(interfaceType_, X1SCALE_NAME, x1Scale_, 2UL, apiName_) failed."),
+                 return false);
+        OP_CHECK(OpCheckWrongDimension(interfaceType_, X2SCALE_NAME, x2Scale_, 2UL, apiName_),
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_PARAM_INVALID,
+                     "Check OpCheckWrongDimension(interfaceType_, X2SCALE_NAME, x2Scale_, 2UL, apiName_) failed."),
+                 return false);
+        OP_CHECK(OpCheckWrongDimension(interfaceType_, X2OFFSET_NAME, x2Offset_, 2UL, apiName_),
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_PARAM_INVALID,
+                     "Check OpCheckWrongDimension(interfaceType_, X2OFFSET_NAME, x2Offset_, 2UL, apiName_) failed."),
+                 return false);
     } else {
-        CHECK_RET(CheckNormalScaleDimRange(x1ScaleDim, x2ScaleDim), false);
+        OP_CHECK(CheckNormalScaleDimRange(x1ScaleDim, x2ScaleDim),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckNormalScaleDimRange(x1ScaleDim, x2ScaleDim) failed."),
+                 return false);
     }
     OP_LOGD("QuantMatmul check dimension range success.");
     return true;
@@ -1334,13 +1383,25 @@ bool QuantMatmulChecker::CheckGroupSize() const
     }
     const GroupSizeMNK groupSizeMnk = DecodeGroupSizeMnk(groupSize_);
     if (IsA4W4PergroupNonSymmetric()) {
-        CHECK_RET(CheckA4W4PergroupNonSymmetricGroupSize(groupSizeMnk, apiName_), false);
+        OP_CHECK(CheckA4W4PergroupNonSymmetricGroupSize(groupSizeMnk, apiName_),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckA4W4PergroupNonSymmetricGroupSize(groupSizeMnk, apiName_) failed."),
+                 return false);
     } else if (IsHif4Input(x1_, x2_)) {
-        CHECK_RET(CheckHif4GroupSize(groupSize_, groupSizeMnk, apiName_), false);
+        OP_CHECK(CheckHif4GroupSize(groupSize_, groupSizeMnk, apiName_),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckHif4GroupSize(groupSize_, groupSizeMnk, apiName_) failed."),
+                 return false);
     } else if (IsMicroScaling(x1Scale_, x2Scale_)) {
-        CHECK_RET(CheckMxGroupSize(groupSize_, groupSizeMnk, apiName_), false);
+        OP_CHECK(CheckMxGroupSize(groupSize_, groupSizeMnk, apiName_),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckMxGroupSize(groupSize_, groupSizeMnk, apiName_) failed."),
+                 return false);
     } else if (IsPerblock(x1_, x2_, x1Scale_, x2Scale_)) {
-        CHECK_RET(CheckPerblockGroupSize(groupSizeMnk, apiName_), false);
+        OP_CHECK(CheckPerblockGroupSize(groupSizeMnk, apiName_),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckPerblockGroupSize(groupSizeMnk, apiName_) failed."),
+                 return false);
     } else if (groupSize_ != 0UL) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             apiName_, "groupSize, groupSizeM, groupSizeN, groupSizeK",
@@ -1358,8 +1419,10 @@ bool QuantMatmulChecker::CheckShape() const
     auto x1DimNum = x1_->GetViewShape().GetDimNum();
     auto x2DimNum = x2_->GetViewShape().GetDimNum();
 
-    CHECK_RET(CheckScaleDimRange(), false);
-    CHECK_RET(CheckGroupSize(), false);
+    OP_CHECK(CheckScaleDimRange(),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckScaleDimRange() failed."), return false);
+    OP_CHECK(CheckGroupSize(), OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckGroupSize() failed."),
+             return false);
     if (isA4W4_ && !CheckShapeInt4()) {
         return false;
     }
@@ -1370,9 +1433,12 @@ bool QuantMatmulChecker::CheckShape() const
              return false);
 
     if (ge::GetPrimaryFormat(x2_->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ) {
-        CHECK_RET(CheckShapeForWeightNz(), false);
+        OP_CHECK(CheckShapeForWeightNz(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckShapeForWeightNz() failed."),
+                 return false);
     }
-    CHECK_RET(CheckDimValue(), false);
+    OP_CHECK(CheckDimValue(), OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckDimValue() failed."),
+             return false);
 
     std::vector<int64_t> batchRecord;
     int64_t inferredOutbatchValue = InferOutputShape(batchRecord);
@@ -1385,7 +1451,10 @@ bool QuantMatmulChecker::CheckShape() const
         }
     }
     bool twoDimMatmulCaseFlag = x1DimNum == x2DimNum && x2DimNum == 2;
-    CHECK_RET(CheckOutShape(twoDimMatmulCaseFlag, batchRecord), false);
+    OP_CHECK(CheckOutShape(twoDimMatmulCaseFlag, batchRecord),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckOutShape(twoDimMatmulCaseFlag, batchRecord) failed."),
+             return false);
     return true;
 }
 
@@ -1565,15 +1634,28 @@ bool QuantMatmulChecker::CheckFormat() const
     if (x1Scale_ != nullptr && npuArch_ == NpuArch::DAV_2002) {
         OP_LOGD("QuantMatmul pertoken mode in Arch 2002: x1 should be FORMAT_FRACTAL_NZ");
     } else {
-        CHECK_RET(x1_->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(x1_->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check x1_->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
     if (npuArch_ == NpuArch::DAV_2002) {
-        CHECK_RET(x2_->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ, false);
+        OP_CHECK(x2_->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check x2_->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ failed."),
+                 return false);
     } else {
-        CHECK_RET(x2StorageFormat == op::Format::FORMAT_ND || x2StorageFormat == op::Format::FORMAT_FRACTAL_NZ, false);
+        OP_CHECK(
+            x2StorageFormat == op::Format::FORMAT_ND || x2StorageFormat == op::Format::FORMAT_FRACTAL_NZ,
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check x2StorageFormat == op::Format::FORMAT_ND || "
+                                                            "x2StorageFormat == op::Format::FORMAT_FRACTAL_NZ failed."),
+            return false);
     }
     if (x1Scale_ != nullptr) {
-        CHECK_RET(x1Scale_->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(x1Scale_->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check x1Scale_->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
     if (quant_matmul_v4::IsScaleNzFormat(x2Scale_)) {
         const bool fp8Inputs = x1_->GetDataType() == op::DataType::DT_FLOAT8_E4M3FN &&
@@ -1586,10 +1668,15 @@ bool QuantMatmulChecker::CheckFormat() const
             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s: ScaleNZ requires NZ x2 (WeightNZ).", apiName_);
             return false;
         }
-        CHECK_RET(npuArch_ == NpuArch::DAV_3510 && (fp8Inputs || fp8Weight4Inputs || fp4Inputs) &&
-                      x1Scale_ != nullptr && x1Scale_->GetDataType() == op::DataType::DT_FLOAT8_E8M0 &&
-                      x2Scale_->GetDataType() == op::DataType::DT_FLOAT8_E8M0,
-                  false);
+        OP_CHECK(npuArch_ == NpuArch::DAV_3510 && (fp8Inputs || fp8Weight4Inputs || fp4Inputs) && x1Scale_ != nullptr &&
+                     x1Scale_->GetDataType() == op::DataType::DT_FLOAT8_E8M0 &&
+                     x2Scale_->GetDataType() == op::DataType::DT_FLOAT8_E8M0,
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_PARAM_INVALID,
+                     "Check npuArch_ == NpuArch::DAV_3510 && (fp8Inputs || fp8Weight4Inputs || fp4Inputs) && x1Scale_ "
+                     "!= nullptr && x1Scale_->GetDataType() == op::DataType::DT_FLOAT8_E8M0 && x2Scale_->GetDataType() "
+                     "== op::DataType::DT_FLOAT8_E8M0 failed."),
+                 return false);
         if (!QuantBatchMatmul::CheckMxScaleNzShape(x2Scale_->GetViewShape(), x2Scale_->GetStorageShape(), x2NDim_,
                                                    x2KDim_)) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
@@ -1599,25 +1686,43 @@ bool QuantMatmulChecker::CheckFormat() const
                     apiName_, x2KDim_, x2NDim_);
             return false;
         }
-        CHECK_RET(x2Scale_->GetViewOffset() == 0, false);
+        OP_CHECK(x2Scale_->GetViewOffset() == 0,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check x2Scale_->GetViewOffset() == 0 failed."),
+                 return false);
         int64_t stride = 1;
         for (int64_t i = static_cast<int64_t>(x2Scale_->GetViewShape().GetDimNum()) - 1; i >= 0; --i) {
-            CHECK_RET(x2Scale_->GetViewStrides()[i] == stride, false);
+            OP_CHECK(x2Scale_->GetViewStrides()[i] == stride,
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                            "Check x2Scale_->GetViewStrides()[i] == stride failed."),
+                     return false);
             const int64_t dim = x2Scale_->GetViewShape().GetDim(i);
-            CHECK_RET(dim > 0 && stride <= INT64_MAX / dim, false);
+            OP_CHECK(
+                dim > 0 && stride <= INT64_MAX / dim,
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check dim > 0 && stride <= INT64_MAX / dim failed."),
+                return false);
             stride *= dim;
         }
     } else {
-        CHECK_RET(x2Scale_->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(x2Scale_->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check x2Scale_->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
     if (x2Offset_ != nullptr) {
-        CHECK_RET(x2Offset_->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(x2Offset_->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check x2Offset_->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
     if (bias_ != nullptr) {
-        CHECK_RET(bias_->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(bias_->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check bias_->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
     if (isA4W4_) {
-        CHECK_RET(CheckFormatInt4(), false);
+        OP_CHECK(CheckFormatInt4(), OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckFormatInt4() failed."),
+                 return false);
     }
     return true;
 }
@@ -1644,7 +1749,11 @@ bool QuantMatmulChecker::CheckL0c2outPertensorPerchannel() const
 bool QuantMatmulChecker::CheckFloat16OutBiasAndOffset() const
 {
     if (bias_ != nullptr) {
-        CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_INT32, apiName_), false);
+        OP_CHECK(
+            OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_INT32, apiName_),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, "
+                                                            "bias_, op::DataType::DT_INT32, apiName_) failed."),
+            return false);
     }
     if (x2Offset_ != nullptr) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
@@ -1657,21 +1766,40 @@ bool QuantMatmulChecker::CheckFloat16OutBiasAndOffset() const
 
 bool QuantMatmulChecker::CheckL0c2outAndL0c2ubPertensorPerchannel() const
 {
-    CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X1_NAME, x1_, op::DataType::DT_INT8, apiName_), false);
-    CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X2_NAME, x2_, op::DataType::DT_INT8, apiName_), false);
+    OP_CHECK(OpCheckDtypeNotMatch(interfaceType_, X1_NAME, x1_, op::DataType::DT_INT8, apiName_),
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check OpCheckDtypeNotMatch(interfaceType_, X1_NAME, x1_, op::DataType::DT_INT8, apiName_) failed."),
+             return false);
+    OP_CHECK(OpCheckDtypeNotMatch(interfaceType_, X2_NAME, x2_, op::DataType::DT_INT8, apiName_),
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check OpCheckDtypeNotMatch(interfaceType_, X2_NAME, x2_, op::DataType::DT_INT8, apiName_) failed."),
+             return false);
     if (outType_ == op::DataType::DT_INT32) {
-        CHECK_RET(CheckL0c2outPertensorPerchannel(), false);
+        OP_CHECK(CheckL0c2outPertensorPerchannel(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckL0c2outPertensorPerchannel() failed."),
+                 return false);
     } else if (outType_ == op::DataType::DT_BF16) {
-        CHECK_RET(
+        OP_CHECK(
             OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, BF16_OUT_X2SCALE_SUPPORT_LIST, apiName_),
-            false);
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                   "Check OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, "
+                                   "BF16_OUT_X2SCALE_SUPPORT_LIST, apiName_) failed."),
+            return false);
         if (groupSize_ != 0UL) {
-            CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, x2Scale_, op::DataType::DT_BF16, apiName_),
-                      false);
+            OP_CHECK(OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, x2Scale_, op::DataType::DT_BF16, apiName_),
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                            "Check OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, x2Scale_, "
+                                            "op::DataType::DT_BF16, apiName_) failed."),
+                     return false);
         }
         if (bias_ != nullptr) {
-            CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, BIAS_TYPE_SUPPORT_LIST, apiName_),
-                      false);
+            OP_CHECK(OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, BIAS_TYPE_SUPPORT_LIST, apiName_),
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                            "Check OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, "
+                                            "BIAS_TYPE_SUPPORT_LIST, apiName_) failed."),
+                     return false);
         }
         if (x2Offset_ != nullptr) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
@@ -1680,21 +1808,36 @@ bool QuantMatmulChecker::CheckL0c2outAndL0c2ubPertensorPerchannel() const
             return false;
         }
     } else if (outType_ == op::DataType::DT_INT8) {
-        CHECK_RET(
+        OP_CHECK(
             OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, UINT64_X2_SCALE_TYPE_SUPPORT_LIST, apiName_),
-            false);
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                   "Check OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, "
+                                   "UINT64_X2_SCALE_TYPE_SUPPORT_LIST, apiName_) failed."),
+            return false);
         if (bias_ != nullptr) {
-            CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_INT32, apiName_), false);
+            OP_CHECK(
+                OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_INT32, apiName_),
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, "
+                                                                "bias_, op::DataType::DT_INT32, apiName_) failed."),
+                return false);
         }
         if (x2Offset_ != nullptr) {
-            CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X2OFFSET_NAME, x2Offset_, op::DataType::DT_FLOAT, apiName_),
-                      false);
+            OP_CHECK(OpCheckDtypeNotMatch(interfaceType_, X2OFFSET_NAME, x2Offset_, op::DataType::DT_FLOAT, apiName_),
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                            "Check OpCheckDtypeNotMatch(interfaceType_, X2OFFSET_NAME, x2Offset_, "
+                                            "op::DataType::DT_FLOAT, apiName_) failed."),
+                     return false);
         }
     } else if (outType_ == op::DataType::DT_FLOAT16) {
-        CHECK_RET(
+        OP_CHECK(
             OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, UINT64_X2_SCALE_TYPE_SUPPORT_LIST, apiName_),
-            false);
-        CHECK_RET(CheckFloat16OutBiasAndOffset(), false);
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                   "Check OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, "
+                                   "UINT64_X2_SCALE_TYPE_SUPPORT_LIST, apiName_) failed."),
+            return false);
+        OP_CHECK(CheckFloat16OutBiasAndOffset(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckFloat16OutBiasAndOffset() failed."),
+                 return false);
     } else {
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(apiName_, GetInputName(OUT_NAME, interfaceType_).c_str(),
                                               RemoveDtInDtype(op::ToString(outType_).GetString()).c_str(),
@@ -1706,25 +1849,43 @@ bool QuantMatmulChecker::CheckL0c2outAndL0c2ubPertensorPerchannel() const
 
 bool QuantMatmulChecker::CheckOnlyL0c2outPertoken() const
 {
-    CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, X2_NAME, x2_, X1_X2_L0C2OUT_PERTOKEN_SUPPORT_LIST, apiName_),
-              false);
-    CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X1SCALE_NAME, x1Scale_, op::DataType::DT_FLOAT, apiName_), false);
+    OP_CHECK(
+        OpCheckDtypeNotSupport(interfaceType_, X2_NAME, x2_, X1_X2_L0C2OUT_PERTOKEN_SUPPORT_LIST, apiName_),
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotSupport(interfaceType_, X2_NAME, x2_, "
+                                                        "X1_X2_L0C2OUT_PERTOKEN_SUPPORT_LIST, apiName_) failed."),
+        return false);
+    OP_CHECK(OpCheckDtypeNotMatch(interfaceType_, X1SCALE_NAME, x1Scale_, op::DataType::DT_FLOAT, apiName_),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, X1SCALE_NAME, "
+                                                             "x1Scale_, op::DataType::DT_FLOAT, apiName_) failed."),
+             return false);
     if (outType_ == op::DataType::DT_BF16) {
-        CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, PERTOKEN_BF16_OUT_X2SCALE_SUPPORT_LIST,
-                                         apiName_),
-                  false);
+        OP_CHECK(OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, PERTOKEN_BF16_OUT_X2SCALE_SUPPORT_LIST,
+                                        apiName_),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, "
+                                        "PERTOKEN_BF16_OUT_X2SCALE_SUPPORT_LIST, apiName_) failed."),
+                 return false);
         if (bias_ != nullptr) {
-            CHECK_RET(
+            OP_CHECK(
                 OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, PERTOKEN_BF16_OUT_BIAS_SUPPORT_LIST, apiName_),
-                false);
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                       "Check OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, "
+                                       "PERTOKEN_BF16_OUT_BIAS_SUPPORT_LIST, apiName_) failed."),
+                return false);
         }
     } else if (outType_ == op::DataType::DT_FLOAT16) {
-        CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, x2Scale_, op::DataType::DT_FLOAT, apiName_),
-                  false);
+        OP_CHECK(
+            OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, x2Scale_, op::DataType::DT_FLOAT, apiName_),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, "
+                                                            "x2Scale_, op::DataType::DT_FLOAT, apiName_) failed."),
+            return false);
         if (bias_ != nullptr) {
-            CHECK_RET(
+            OP_CHECK(
                 OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, PERTOKEN_FP16_OUT_BIAS_SUPPORT_LIST, apiName_),
-                false);
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                       "Check OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, "
+                                       "PERTOKEN_FP16_OUT_BIAS_SUPPORT_LIST, apiName_) failed."),
+                return false);
         }
     } else {
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
@@ -1789,9 +1950,15 @@ aclnnStatus QuantMatmulChecker::CheckDtypeOnlyL0c2ub() const
                 op::ToString(socVersion_).GetString());
     }
     if (x1Scale_ != nullptr) {
-        CHECK_RET(CheckOnlyL0c2ubPertoken(), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(
+            CheckOnlyL0c2ubPertoken(),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckOnlyL0c2ubPertoken() failed in %s.", __func__),
+            return ACLNN_ERR_PARAM_INVALID);
     } else {
-        CHECK_RET(CheckL0c2outAndL0c2ubPertensorPerchannel(), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckL0c2outAndL0c2ubPertensorPerchannel(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckL0c2outAndL0c2ubPertensorPerchannel() failed in %s.", __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
     }
     return ACLNN_SUCCESS;
 }
@@ -1799,13 +1966,25 @@ aclnnStatus QuantMatmulChecker::CheckDtypeOnlyL0c2ub() const
 aclnnStatus QuantMatmulChecker::CheckDtypeOnlyL0c2out() const
 {
     if (isA4W4_ && x1Scale_ == nullptr) { // pertensor/perchannel
-        CHECK_RET(CheckDtypeValidOnOnlyL0c2outForA4W4(), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckDtypeValidOnOnlyL0c2outForA4W4(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckDtypeValidOnOnlyL0c2outForA4W4() failed in %s.", __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else if (!isA4W4_ && x1Scale_ == nullptr) { // pertensor/perchannel
-        CHECK_RET(CheckL0c2outAndL0c2ubPertensorPerchannel(), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckL0c2outAndL0c2ubPertensorPerchannel(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckL0c2outAndL0c2ubPertensorPerchannel() failed in %s.", __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else if (IsA4W4PergroupNonSymmetric()) {
-        CHECK_RET(CheckL0C2outOrL0C2ubPertokenPergroup(), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckL0C2outOrL0C2ubPertokenPergroup(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckL0C2outOrL0C2ubPertokenPergroup() failed in %s.", __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else if (x1_->GetDataType() == op::DataType::DT_INT8 || (isA4W4_ && x1Scale_ != nullptr)) { // pertoken
-        CHECK_RET(CheckOnlyL0c2outPertoken(), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(
+            CheckOnlyL0c2outPertoken(),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckOnlyL0c2outPertoken() failed in %s.", __func__),
+            return ACLNN_ERR_PARAM_INVALID);
     } else {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             apiName_, FormatString("x1, x2, %s, %s, out", GetX1ScaleName().c_str(), GetX2ScaleName().c_str()).c_str(),
@@ -1824,17 +2003,26 @@ aclnnStatus QuantMatmulChecker::CheckDtypeOnlyL0c2out() const
 bool QuantMatmulChecker::CheckL0c2outOrL0c2ubPertensorPerchannel4Int8Input() const
 {
     if (outType_ == op::DataType::DT_BF16) {
-        CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, X2_INT8_X2_SCALE_TYPE_SUPPORT_LIST,
-                                         apiName_),
-                  false);
+        OP_CHECK(OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, X2_INT8_X2_SCALE_TYPE_SUPPORT_LIST,
+                                        apiName_),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, "
+                                        "X2_INT8_X2_SCALE_TYPE_SUPPORT_LIST, apiName_) failed."),
+                 return false);
     } else if (outType_ == op::DataType::DT_INT8 || outType_ == op::DataType::DT_FLOAT16) {
-        CHECK_RET(
+        OP_CHECK(
             OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, UINT64_X2_SCALE_TYPE_SUPPORT_LIST, apiName_),
-            false);
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                   "Check OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, "
+                                   "UINT64_X2_SCALE_TYPE_SUPPORT_LIST, apiName_) failed."),
+            return false);
     } else if (outType_ == op::DataType::DT_INT32) {
-        CHECK_RET(
+        OP_CHECK(
             OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, INT32_OUT_X2SCALE_SUPPORT_LIST, apiName_),
-            false);
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                   "Check OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, "
+                                   "INT32_OUT_X2SCALE_SUPPORT_LIST, apiName_) failed."),
+            return false);
     }
     if (bias_ != nullptr) {
         if (outType_ == op::DataType::DT_INT32 && bias_->GetDataType() != op::DataType::DT_INT32) {
@@ -1845,13 +2033,20 @@ bool QuantMatmulChecker::CheckL0c2outOrL0c2ubPertensorPerchannel4Int8Input() con
         }
         if (outType_ == op::DataType::DT_BF16 &&
             (x2ScaleType_ == op::DataType::DT_FLOAT || x2ScaleType_ == op::DataType::DT_BF16)) {
-            CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, BIAS_TYPE_SUPPORT_LIST, apiName_),
-                      false);
+            OP_CHECK(OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, BIAS_TYPE_SUPPORT_LIST, apiName_),
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                            "Check OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, "
+                                            "BIAS_TYPE_SUPPORT_LIST, apiName_) failed."),
+                     return false);
         }
         if ((outType_ == op::DataType::DT_INT8 || outType_ == op::DataType::DT_FLOAT16 ||
              outType_ == op::DataType::DT_BF16) &&
             (x2ScaleType_ == op::DataType::DT_UINT64 || x2ScaleType_ == op::DataType::DT_INT64)) {
-            CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_INT32, apiName_), false);
+            OP_CHECK(
+                OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_INT32, apiName_),
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, "
+                                                                "bias_, op::DataType::DT_INT32, apiName_) failed."),
+                return false);
         }
     }
     if (x2Offset_ != nullptr) {
@@ -1863,10 +2058,16 @@ bool QuantMatmulChecker::CheckL0c2outOrL0c2ubPertensorPerchannel4Int8Input() con
                     .c_str());
             return false;
         }
-        CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X2OFFSET_NAME, x2Offset_, op::DataType::DT_FLOAT, apiName_),
-                  false);
+        OP_CHECK(
+            OpCheckDtypeNotMatch(interfaceType_, X2OFFSET_NAME, x2Offset_, op::DataType::DT_FLOAT, apiName_),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, X2OFFSET_NAME, "
+                                                            "x2Offset_, op::DataType::DT_FLOAT, apiName_) failed."),
+            return false);
     }
-    CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, INT8_OUT_TYPE_SUPPORT_LIST, apiName_), false);
+    OP_CHECK(OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, INT8_OUT_TYPE_SUPPORT_LIST, apiName_),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, "
+                                                             "out_, INT8_OUT_TYPE_SUPPORT_LIST, apiName_) failed."),
+             return false);
     return true;
 }
 
@@ -1882,13 +2083,23 @@ bool QuantMatmulChecker::CheckL0c2outOrL0c2ubPertensorPerchannel() const
         return false;
     }
     if (IsInt8Input(x1_, x2_) || IsInt4Input(x1_, x2_)) {
-        CHECK_RET(CheckL0c2outOrL0c2ubPertensorPerchannel4Int8Input(), false);
+        OP_CHECK(CheckL0c2outOrL0c2ubPertensorPerchannel4Int8Input(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckL0c2outOrL0c2ubPertensorPerchannel4Int8Input() failed."),
+                 return false);
     } else if (IsHif8Input(x1_, x2_) || IsFp8Input(x1_, x2_)) {
-        CHECK_RET(
+        OP_CHECK(
             OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, UINT64_X2_SCALE_TYPE_SUPPORT_LIST, apiName_),
-            false);
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                   "Check OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, "
+                                   "UINT64_X2_SCALE_TYPE_SUPPORT_LIST, apiName_) failed."),
+            return false);
         if (bias_ != nullptr) {
-            CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_FLOAT, apiName_), false);
+            OP_CHECK(
+                OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_FLOAT, apiName_),
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, "
+                                                                "bias_, op::DataType::DT_FLOAT, apiName_) failed."),
+                return false);
         }
         if (x2Offset_ != nullptr) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
@@ -1898,11 +2109,17 @@ bool QuantMatmulChecker::CheckL0c2outOrL0c2ubPertensorPerchannel() const
             return false;
         }
         if (IsHif8Input(x1_, x2_)) {
-            CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, HIF8_OUT_TYPE_SUPPORT_LIST, apiName_),
-                      false);
+            OP_CHECK(OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, HIF8_OUT_TYPE_SUPPORT_LIST, apiName_),
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                            "Check OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, "
+                                            "HIF8_OUT_TYPE_SUPPORT_LIST, apiName_) failed."),
+                     return false);
         } else {
-            CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, FP8_OUT_TYPE_SUPPORT_LIST, apiName_),
-                      false);
+            OP_CHECK(OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, FP8_OUT_TYPE_SUPPORT_LIST, apiName_),
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                            "Check OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, "
+                                            "FP8_OUT_TYPE_SUPPORT_LIST, apiName_) failed."),
+                     return false);
         }
     } else {
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
@@ -1933,11 +2150,17 @@ bool QuantMatmulChecker::CheckMicroScaling() const
         return false;
     }
     if (bias_ != nullptr) {
-        CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_FLOAT, apiName_), false);
+        OP_CHECK(
+            OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_FLOAT, apiName_),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, "
+                                                            "bias_, op::DataType::DT_FLOAT, apiName_) failed."),
+            return false);
     }
-    CHECK_RET(
+    OP_CHECK(
         OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, FP8_AND_HIF8_COMMON_OUT_TYPE_SUPPORT_LIST, apiName_),
-        false);
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, "
+                                                        "FP8_AND_HIF8_COMMON_OUT_TYPE_SUPPORT_LIST, apiName_) failed."),
+        return false);
     if (x2Offset_ != nullptr) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
             apiName_, GetX2OffsetName().c_str(), "not null",
@@ -1962,14 +2185,26 @@ bool QuantMatmulChecker::CheckMicroScaling() const
 
 bool QuantMatmulChecker::CheckL0c2outOrL0c2ubPertoken() const
 {
-    CHECK_RET(
+    OP_CHECK(
         OpCheckDtypeNotSupport(interfaceType_, X1_NAME, x1_, {op::DataType::DT_INT4, op::DataType::DT_INT8}, apiName_),
-        false);
-    CHECK_RET(
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                               "Check OpCheckDtypeNotSupport(interfaceType_, X1_NAME, x1_, {op::DataType::DT_INT4, "
+                               "op::DataType::DT_INT8}, apiName_) failed."),
+        return false);
+    OP_CHECK(
         OpCheckDtypeNotSupport(interfaceType_, X2_NAME, x2_, {op::DataType::DT_INT4, op::DataType::DT_INT8}, apiName_),
-        false);
-    CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, PERTOKEN_OUT_TYPE_SUPPORT_LIST, apiName_), false);
-    CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X1SCALE_NAME, x1Scale_, op::DataType::DT_FLOAT, apiName_), false);
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                               "Check OpCheckDtypeNotSupport(interfaceType_, X2_NAME, x2_, {op::DataType::DT_INT4, "
+                               "op::DataType::DT_INT8}, apiName_) failed."),
+        return false);
+    OP_CHECK(OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, PERTOKEN_OUT_TYPE_SUPPORT_LIST, apiName_),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, "
+                                                             "out_, PERTOKEN_OUT_TYPE_SUPPORT_LIST, apiName_) failed."),
+             return false);
+    OP_CHECK(OpCheckDtypeNotMatch(interfaceType_, X1SCALE_NAME, x1Scale_, op::DataType::DT_FLOAT, apiName_),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, X1SCALE_NAME, "
+                                                             "x1Scale_, op::DataType::DT_FLOAT, apiName_) failed."),
+             return false);
 
     if (x2Offset_ != nullptr) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(apiName_, GetX2OffsetName().c_str(), "not null",
@@ -1980,21 +2215,33 @@ bool QuantMatmulChecker::CheckL0c2outOrL0c2ubPertoken() const
     }
 
     if (outType_ == op::DataType::DT_BF16) {
-        CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, PERTOKEN_BF16_OUT_X2SCALE_SUPPORT_LIST,
-                                         apiName_),
-                  false);
+        OP_CHECK(OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, PERTOKEN_BF16_OUT_X2SCALE_SUPPORT_LIST,
+                                        apiName_),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, "
+                                        "PERTOKEN_BF16_OUT_X2SCALE_SUPPORT_LIST, apiName_) failed."),
+                 return false);
         if (bias_ != nullptr) {
-            CHECK_RET(
+            OP_CHECK(
                 OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, PERTOKEN_BF16_OUT_BIAS_SUPPORT_LIST, apiName_),
-                false);
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                       "Check OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, "
+                                       "PERTOKEN_BF16_OUT_BIAS_SUPPORT_LIST, apiName_) failed."),
+                return false);
         }
     } else if (outType_ == op::DataType::DT_FLOAT16) {
-        CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, x2Scale_, op::DataType::DT_FLOAT, apiName_),
-                  false);
+        OP_CHECK(
+            OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, x2Scale_, op::DataType::DT_FLOAT, apiName_),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, "
+                                                            "x2Scale_, op::DataType::DT_FLOAT, apiName_) failed."),
+            return false);
         if (bias_ != nullptr) {
-            CHECK_RET(
+            OP_CHECK(
                 OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, PERTOKEN_FP16_OUT_BIAS_SUPPORT_LIST, apiName_),
-                false);
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                       "Check OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, "
+                                       "PERTOKEN_FP16_OUT_BIAS_SUPPORT_LIST, apiName_) failed."),
+                return false);
         }
     }
 
@@ -2007,21 +2254,39 @@ bool QuantMatmulChecker::CheckL0C2outOrL0C2ubPertokenPergroup() const
         x2Offset_ == nullptr) {
         return false;
     }
-    CHECK_RET(
+    OP_CHECK(
         OpCheckDtypeNotSupport(interfaceType_, X1_NAME, x1_, {op::DataType::DT_INT8, op::DataType::DT_INT4}, apiName_),
-        false);
-    CHECK_RET(
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                               "Check OpCheckDtypeNotSupport(interfaceType_, X1_NAME, x1_, {op::DataType::DT_INT8, "
+                               "op::DataType::DT_INT4}, apiName_) failed."),
+        return false);
+    OP_CHECK(
         OpCheckDtypeNotSupport(interfaceType_, X2_NAME, x2_, {op::DataType::DT_INT8, op::DataType::DT_INT4}, apiName_),
-        false);
-    CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, {op::DataType::DT_FLOAT16, op::DataType::DT_BF16},
-                                     apiName_),
-              false);
-    CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, X1SCALE_NAME, x1Scale_, {op::DataType::DT_FLOAT}, apiName_),
-              false);
-    CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, {op::DataType::DT_FLOAT}, apiName_),
-              false);
-    CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, X2OFFSET_NAME, x2Offset_, {op::DataType::DT_FLOAT16}, apiName_),
-              false);
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                               "Check OpCheckDtypeNotSupport(interfaceType_, X2_NAME, x2_, {op::DataType::DT_INT8, "
+                               "op::DataType::DT_INT4}, apiName_) failed."),
+        return false);
+    OP_CHECK(OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, {op::DataType::DT_FLOAT16, op::DataType::DT_BF16},
+                                    apiName_),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, "
+                                    "{op::DataType::DT_FLOAT16, op::DataType::DT_BF16}, apiName_) failed."),
+             return false);
+    OP_CHECK(
+        OpCheckDtypeNotSupport(interfaceType_, X1SCALE_NAME, x1Scale_, {op::DataType::DT_FLOAT}, apiName_),
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotSupport(interfaceType_, X1SCALE_NAME, "
+                                                        "x1Scale_, {op::DataType::DT_FLOAT}, apiName_) failed."),
+        return false);
+    OP_CHECK(
+        OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, x2Scale_, {op::DataType::DT_FLOAT}, apiName_),
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotSupport(interfaceType_, X2SCALE_NAME, "
+                                                        "x2Scale_, {op::DataType::DT_FLOAT}, apiName_) failed."),
+        return false);
+    OP_CHECK(
+        OpCheckDtypeNotSupport(interfaceType_, X2OFFSET_NAME, x2Offset_, {op::DataType::DT_FLOAT16}, apiName_),
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotSupport(interfaceType_, X2OFFSET_NAME, "
+                                                        "x2Offset_, {op::DataType::DT_FLOAT16}, apiName_) failed."),
+        return false);
 
     if (bias_ != nullptr) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(apiName_, "bias", "not null",
@@ -2044,11 +2309,19 @@ bool QuantMatmulChecker::CheckDoubleScaleAndFp8Hif8PertokenPerblock() const
         return false;
     }
 
-    CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X1SCALE_NAME, x1Scale_, op::DataType::DT_FLOAT, apiName_), false);
-    CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, x2Scale_, op::DataType::DT_FLOAT, apiName_), false);
-    CHECK_RET(
+    OP_CHECK(OpCheckDtypeNotMatch(interfaceType_, X1SCALE_NAME, x1Scale_, op::DataType::DT_FLOAT, apiName_),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, X1SCALE_NAME, "
+                                                             "x1Scale_, op::DataType::DT_FLOAT, apiName_) failed."),
+             return false);
+    OP_CHECK(OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, x2Scale_, op::DataType::DT_FLOAT, apiName_),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, "
+                                                             "x2Scale_, op::DataType::DT_FLOAT, apiName_) failed."),
+             return false);
+    OP_CHECK(
         OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, FP8_AND_HIF8_COMMON_OUT_TYPE_SUPPORT_LIST, apiName_),
-        false);
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, "
+                                                        "FP8_AND_HIF8_COMMON_OUT_TYPE_SUPPORT_LIST, apiName_) failed."),
+        return false);
     if (IsPerblock(x1_, x2_, x1Scale_, x2Scale_)) {
         if (bias_ != nullptr) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(apiName_, GetInputName(BIAS_NAME, interfaceType_).c_str(), "not null",
@@ -2057,7 +2330,11 @@ bool QuantMatmulChecker::CheckDoubleScaleAndFp8Hif8PertokenPerblock() const
         }
     }
     if (bias_ != nullptr) {
-        CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_FLOAT, apiName_), false);
+        OP_CHECK(
+            OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_FLOAT, apiName_),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, "
+                                                            "bias_, op::DataType::DT_FLOAT, apiName_) failed."),
+            return false);
     }
     if (x2Offset_ != nullptr) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
@@ -2099,9 +2376,16 @@ bool QuantMatmulChecker::CheckHif4Scaling() const
     }
 
     if (bias_ != nullptr) {
-        CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_FLOAT, apiName_), false);
+        OP_CHECK(
+            OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_FLOAT, apiName_),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, "
+                                                            "bias_, op::DataType::DT_FLOAT, apiName_) failed."),
+            return false);
     }
-    CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, HIFP4_OUT_TYPE_SUPPORT_LIST, apiName_), false);
+    OP_CHECK(OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, HIFP4_OUT_TYPE_SUPPORT_LIST, apiName_),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, "
+                                                             "out_, HIFP4_OUT_TYPE_SUPPORT_LIST, apiName_) failed."),
+             return false);
     if (x2Offset_ != nullptr) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
             apiName_, GetX2OffsetName().c_str(), "not null",
@@ -2123,18 +2407,34 @@ aclnnStatus QuantMatmulChecker::CheckDtypeL0c2outOrL0c2ub() const
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (x1Scale_ == nullptr) { // pertensor/perchannel
-        CHECK_RET(CheckL0c2outOrL0c2ubPertensorPerchannel(), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckL0c2outOrL0c2ubPertensorPerchannel(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckL0c2outOrL0c2ubPertensorPerchannel() failed in %s.", __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else if (IsMicroScaling(x1Scale_, x2Scale_)) { // micro scaling
-        CHECK_RET(CheckMicroScaling(), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckMicroScaling(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckMicroScaling() failed in %s.", __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else if (IsHif4Input(x1_, x2_)) { // hif4
-        CHECK_RET(CheckHif4Scaling(), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckHif4Scaling(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckHif4Scaling() failed in %s.", __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else if (IsA4W4PergroupNonSymmetric()) { // pertoken-pergroup
-        CHECK_RET(CheckL0C2outOrL0C2ubPertokenPergroup(), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckL0C2outOrL0C2ubPertokenPergroup(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckL0C2outOrL0C2ubPertokenPergroup() failed in %s.", __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else if (IsInt8Input(x1_, x2_) || IsInt4Input(x1_, x2_)) { // pertoken
-        CHECK_RET(CheckL0c2outOrL0c2ubPertoken(), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckL0c2outOrL0c2ubPertoken(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckL0c2outOrL0c2ubPertoken() failed in %s.",
+                                        __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else if (IsHif8Input(x1_, x2_) ||
                IsFp8Input(x1_, x2_)) { // double scale, pertensor-perchannel, fp8/hif8 pertoken, perblock/pertile
-        CHECK_RET(CheckDoubleScaleAndFp8Hif8PertokenPerblock(), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckDoubleScaleAndFp8Hif8PertokenPerblock(),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckDoubleScaleAndFp8Hif8PertokenPerblock() failed in %s.", __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else {
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
             apiName_, "x1, x2",
@@ -2151,16 +2451,33 @@ aclnnStatus QuantMatmulChecker::CheckDtypeL0c2outOrL0c2ub() const
 
 bool QuantMatmulChecker::CheckOnlyL0c2ubPertoken() const
 {
-    CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X1_NAME, x1_, op::DataType::DT_INT8, apiName_), false);
-    CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X2_NAME, x2_, op::DataType::DT_INT8, apiName_), false);
-    CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X1SCALE_NAME, x1Scale_, op::DataType::DT_FLOAT, apiName_), false);
+    OP_CHECK(OpCheckDtypeNotMatch(interfaceType_, X1_NAME, x1_, op::DataType::DT_INT8, apiName_),
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check OpCheckDtypeNotMatch(interfaceType_, X1_NAME, x1_, op::DataType::DT_INT8, apiName_) failed."),
+             return false);
+    OP_CHECK(OpCheckDtypeNotMatch(interfaceType_, X2_NAME, x2_, op::DataType::DT_INT8, apiName_),
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check OpCheckDtypeNotMatch(interfaceType_, X2_NAME, x2_, op::DataType::DT_INT8, apiName_) failed."),
+             return false);
+    OP_CHECK(OpCheckDtypeNotMatch(interfaceType_, X1SCALE_NAME, x1Scale_, op::DataType::DT_FLOAT, apiName_),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, X1SCALE_NAME, "
+                                                             "x1Scale_, op::DataType::DT_FLOAT, apiName_) failed."),
+             return false);
     if (outType_ == op::DataType::DT_FLOAT16) {
-        CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, x2Scale_, op::DataType::DT_FLOAT, apiName_),
-                  false);
+        OP_CHECK(
+            OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, x2Scale_, op::DataType::DT_FLOAT, apiName_),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check OpCheckDtypeNotMatch(interfaceType_, X2SCALE_NAME, "
+                                                            "x2Scale_, op::DataType::DT_FLOAT, apiName_) failed."),
+            return false);
         if (bias_ != nullptr) {
-            CHECK_RET(
+            OP_CHECK(
                 OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, L0C2UB_PERTOKEN_BIAS_SUPPORT_LIST, apiName_),
-                false);
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                       "Check OpCheckDtypeNotSupport(interfaceType_, BIAS_NAME, bias_, "
+                                       "L0C2UB_PERTOKEN_BIAS_SUPPORT_LIST, apiName_) failed."),
+                return false);
         }
         if (x2Offset_ != nullptr) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
@@ -2192,15 +2509,25 @@ aclnnStatus QuantMatmulChecker::CheckDtype() const
     }
     switch (npuArch_) {
         case NpuArch::DAV_2201:
-            CHECK_RET(CheckDtypeOnlyL0c2out() == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+            OP_CHECK(CheckDtypeOnlyL0c2out() == ACLNN_SUCCESS,
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                            "Check CheckDtypeOnlyL0c2out() == ACLNN_SUCCESS failed in %s.", __func__),
+                     return ACLNN_ERR_PARAM_INVALID);
             break;
         case Ops::Base::DAV_3510:
         case Ops::Base::DAV_9201:
         case Ops::Base::DAV_9202:
-            CHECK_RET(CheckDtypeL0c2outOrL0c2ub() == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+            OP_CHECK(
+                CheckDtypeL0c2outOrL0c2ub() == ACLNN_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                       "Check CheckDtypeL0c2outOrL0c2ub() == ACLNN_SUCCESS failed in %s.", __func__),
+                return ACLNN_ERR_PARAM_INVALID);
             break;
         case NpuArch::DAV_2002:
-            CHECK_RET(CheckDtypeOnlyL0c2ub() == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+            OP_CHECK(CheckDtypeOnlyL0c2ub() == ACLNN_SUCCESS,
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                            "Check CheckDtypeOnlyL0c2ub() == ACLNN_SUCCESS failed in %s.", __func__),
+                     return ACLNN_ERR_PARAM_INVALID);
             break;
         default:
             OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "AclnnQuantMatmul does not support platform %s.",
@@ -2214,16 +2541,25 @@ aclnnStatus QuantMatmulChecker::CheckParams() const
 {
     // 1. 分平台校验dtype
     aclnnStatus dtypeRet = CheckDtype();
-    CHECK_RET(dtypeRet == ACLNN_SUCCESS, dtypeRet);
+    OP_CHECK(
+        dtypeRet == ACLNN_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(dtypeRet, "Check dtypeRet == ACLNN_SUCCESS failed after CheckDtype() in %s.", __func__),
+        return dtypeRet);
 
     // 2. 检查shape是否符合要求
-    CHECK_RET(CheckShape(), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckShape(),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckShape() failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
 
     // 3. 检查format是否符合要求
-    CHECK_RET(CheckFormat(), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckFormat(),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckFormat() failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
 
     // 4. 空Tensor处理逻辑
-    CHECK_RET(CheckEmptyTensor(), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckEmptyTensor(),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckEmptyTensor() failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
 
     OP_LOGD("QuantMatmul check params success.");
     return ACLNN_SUCCESS;

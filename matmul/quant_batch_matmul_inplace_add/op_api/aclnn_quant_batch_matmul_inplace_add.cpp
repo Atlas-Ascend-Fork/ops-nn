@@ -567,7 +567,8 @@ static inline bool MxScaleContiguousProcess(const aclTensor*& mxScaleTensor, acl
     } else {
         mxScaleTensor = Ops::NN::ContiguousMxScale(mxScaleTensor, executor);
     }
-    CHECK_RET(mxScaleTensor != nullptr, false);
+    OP_CHECK(mxScaleTensor != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check mxScaleTensor != nullptr failed."), return false);
     return true;
 }
 
@@ -735,10 +736,23 @@ static aclnnStatus CheckDtype(const QBMMInplaceAdd::QuantBatchMatmulInplaceAddPa
 
 static aclnnStatus CheckParams(const QBMMInplaceAdd::QuantBatchMatmulInplaceAddParams& params)
 {
-    CHECK_RET(CheckRequiredTensorsNotNull(params) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
-    CHECK_RET(CheckFormat(params) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
-    CHECK_RET(CheckDtype(params) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
-    CHECK_RET(CheckShape(params) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(
+        CheckRequiredTensorsNotNull(params) == ACLNN_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                               "Check CheckRequiredTensorsNotNull(params) == ACLNN_SUCCESS failed in %s.", __func__),
+        return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckFormat(params) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckFormat(params) == ACLNN_SUCCESS failed in %s.",
+                                    __func__),
+             return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckDtype(params) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckDtype(params) == ACLNN_SUCCESS failed in %s.",
+                                    __func__),
+             return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckShape(params) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckShape(params) == ACLNN_SUCCESS failed in %s.",
+                                    __func__),
+             return ACLNN_ERR_PARAM_INVALID);
     OP_LOGD("QuantBatchMatmulInplaceAdd check params success.");
 
     return ACLNN_SUCCESS;
@@ -813,7 +827,10 @@ static inline bool InferGroupSize(QBMMInplaceAdd::QuantBatchMatmulInplaceAddPara
         scaleSizeM = transX1 ? x1Scale->GetViewShape().GetDim(x1ScaleDimNum - 1) :
                                x1Scale->GetViewShape().GetDim(x1ScaleDimNum - PENULTIMATE_DIM);
     }
-    CHECK_RET(ReCalcGroupSize(inputSizeM, scaleSizeM, groupSizeM, "m"), false);
+    OP_CHECK(ReCalcGroupSize(inputSizeM, scaleSizeM, groupSizeM, "m"),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check ReCalcGroupSize(inputSizeM, scaleSizeM, groupSizeM, \"m\") failed."),
+             return false);
     auto inputSizeK = transX1 ? x1->GetViewShape().GetDim(x1DimNum - PENULTIMATE_DIM) :
                                 x1->GetViewShape().GetDim(x1DimNum - 1);
     int64_t scaleSizeK = 0;
@@ -827,7 +844,10 @@ static inline bool InferGroupSize(QBMMInplaceAdd::QuantBatchMatmulInplaceAddPara
         scaleSizeK = transX1 ? x1Scale->GetViewShape().GetDim(x1ScaleDimNum - PENULTIMATE_DIM) :
                                x1Scale->GetViewShape().GetDim(x1ScaleDimNum - 1);
     }
-    CHECK_RET(ReCalcGroupSize(inputSizeK, scaleSizeK, groupSizeK, "k"), false);
+    OP_CHECK(ReCalcGroupSize(inputSizeK, scaleSizeK, groupSizeK, "k"),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check ReCalcGroupSize(inputSizeK, scaleSizeK, groupSizeK, \"k\") failed."),
+             return false);
     auto inputSizeN = transX2 ? x2->GetViewShape().GetDim(x2DimNum - PENULTIMATE_DIM) :
                                 x2->GetViewShape().GetDim(x2DimNum - 1);
     int64_t scaleSizeN = 0;
@@ -837,7 +857,10 @@ static inline bool InferGroupSize(QBMMInplaceAdd::QuantBatchMatmulInplaceAddPara
         scaleSizeN = transX2 ? x2Scale->GetViewShape().GetDim(x2ScaleDimNum - PENULTIMATE_DIM) :
                                x2Scale->GetViewShape().GetDim(x2ScaleDimNum - 1);
     }
-    CHECK_RET(ReCalcGroupSize(inputSizeN, scaleSizeN, groupSizeN, "n"), false);
+    OP_CHECK(ReCalcGroupSize(inputSizeN, scaleSizeN, groupSizeN, "n"),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check ReCalcGroupSize(inputSizeN, scaleSizeN, groupSizeN, \"n\") failed."),
+             return false);
     OP_LOGD("Inferred groupSize: groupSizeM: %lu, groupSizeN: %lu, groupSizeK: %lu.", groupSizeM, groupSizeN,
             groupSizeK);
     params.groupSize = static_cast<int64_t>((groupSizeM << GROUP_M_OFFSET) | (groupSizeN << GROUP_N_OFFSET) |
@@ -873,34 +896,74 @@ static bool QBMMIAGetTransposeAttrValue(const aclTensor* tensor, bool transpose,
 static aclnnStatus aclnnQuantBatchMatmulInplaceAddGetWorkspaceSizeCommon(
     QBMMInplaceAdd::QuantBatchMatmulInplaceAddParams& params, aclOpExecutor* executor)
 {
-    CHECK_RET(CheckRequiredTensorsNotNull(params) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_NULLPTR);
-    CHECK_RET(CheckInputOutDims(params) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(
+        CheckRequiredTensorsNotNull(params) == ACLNN_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_NULLPTR,
+                               "Check CheckRequiredTensorsNotNull(params) == ACLNN_SUCCESS failed in %s.", __func__),
+        return ACLNN_ERR_PARAM_NULLPTR);
+    OP_CHECK(CheckInputOutDims(params) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckInputOutDims(params) == ACLNN_SUCCESS failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
     OP_CHECK(op::IsContiguous(params.yRef),
              OP_LOGE_FOR_INVALID_STRIDE("aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize", "yRef",
                                         op::ToString(params.yRef->GetViewStrides()).GetString(), "contiguous"),
              return ACLNN_ERR_PARAM_INVALID);
     // torch非连续转连续处理
     auto x2ScaleNd = SetTensorToNDFormat(params.x2Scale);
-    CHECK_RET(x2ScaleNd != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(x2ScaleNd != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check x2ScaleNd != nullptr failed after SetTensorToNDFormat() in %s.", __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
     auto x1ScaleNd = SetTensorToNDFormat(params.x1ScaleOptional);
-    CHECK_RET(x1ScaleNd != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(x1ScaleNd != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check x1ScaleNd != nullptr failed after SetTensorToNDFormat() in %s.", __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
     params.x2Scale = x2ScaleNd;
     params.x1ScaleOptional = x1ScaleNd;
-    CHECK_RET(TensorContiguousProcess(params.x1, params.transposeX1, executor), ACLNN_ERR_INNER_NULLPTR);
-    CHECK_RET(TensorContiguousProcess(params.x2, params.transposeX2, executor), ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(TensorContiguousProcess(params.x1, params.transposeX1, executor),
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_INNER_NULLPTR,
+                 "Check TensorContiguousProcess(params.x1, params.transposeX1, executor) failed in %s.", __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(TensorContiguousProcess(params.x2, params.transposeX2, executor),
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_INNER_NULLPTR,
+                 "Check TensorContiguousProcess(params.x2, params.transposeX2, executor) failed in %s.", __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
     if (IsHiFloat8Input(params.x1, params.x2)) {
         // Normalize scalar scale views before tiling reads their storage/origin shapes.
         params.x1ScaleOptional = l0op::Contiguous(params.x1ScaleOptional, executor);
-        CHECK_RET(params.x1ScaleOptional != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(params.x1ScaleOptional != nullptr,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check params.x1ScaleOptional != nullptr failed in %s.", __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
         params.x2Scale = l0op::Contiguous(params.x2Scale, executor);
-        CHECK_RET(params.x2Scale != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(
+            params.x2Scale != nullptr,
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check params.x2Scale != nullptr failed in %s.", __func__),
+            return ACLNN_ERR_INNER_NULLPTR);
     } else {
-        CHECK_RET(MxScaleContiguousProcess(params.x1ScaleOptional, executor), ACLNN_ERR_INNER_NULLPTR);
-        CHECK_RET(MxScaleContiguousProcess(params.x2Scale, executor), ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(MxScaleContiguousProcess(params.x1ScaleOptional, executor),
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_INNER_NULLPTR,
+                     "Check MxScaleContiguousProcess(params.x1ScaleOptional, executor) failed in %s.", __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(
+            MxScaleContiguousProcess(params.x2Scale, executor),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                   "Check MxScaleContiguousProcess(params.x2Scale, executor) failed in %s.", __func__),
+            return ACLNN_ERR_INNER_NULLPTR);
     }
     auto ret = CheckParams(params);
-    CHECK_RET(ret == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
-    CHECK_RET(InferGroupSize(params), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(ret == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check ret == ACLNN_SUCCESS failed after CheckParams() in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(InferGroupSize(params),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check InferGroupSize(params) failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
     OP_LOGD("Infer groupSize success. groupSize: %ld.", params.groupSize);
     OP_CHECK(CheckGroupSize(params), OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "CheckGroupSize failed."),
              return ACLNN_ERR_PARAM_INVALID);
@@ -915,9 +978,16 @@ static aclnnStatus aclnnQuantBatchMatmulInplaceAddGetWorkspaceSizeCommon(
     auto result = l0op::QuantBatchMatmulInplaceAdd(params.x1, params.x2, params.x2Scale, params.yRef,
                                                    params.x1ScaleOptional, transposeX1, transposeX2, params.groupSize,
                                                    executor);
-    CHECK_RET(result != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(result != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check result != nullptr failed after l0op::QuantBatchMatmulInplaceAdd() in %s.",
+                                    __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
     auto viewCopyResult = l0op::ViewCopy(result, params.yRef, executor);
-    CHECK_RET(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(viewCopyResult != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check viewCopyResult != nullptr failed after l0op::ViewCopy() in %s.", __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
     return ACLNN_SUCCESS;
 }
 
@@ -946,7 +1016,13 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize(const aclTensor* x1,
              return ACLNN_ERR_INNER_CREATE_EXECUTOR);
     auto executorPtr = uniqueExecutor.get();
     auto ret = aclnnQuantBatchMatmulInplaceAddGetWorkspaceSizeCommon(params, executorPtr);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(
+        ret == ACLNN_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(
+            ret,
+            "Check ret == ACLNN_SUCCESS failed after aclnnQuantBatchMatmulInplaceAddGetWorkspaceSizeCommon() in %s.",
+            __func__),
+        return ret);
     // Standard syntax, get the size of workspace needed during computation.
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();
     uniqueExecutor.ReleaseTo(executor);

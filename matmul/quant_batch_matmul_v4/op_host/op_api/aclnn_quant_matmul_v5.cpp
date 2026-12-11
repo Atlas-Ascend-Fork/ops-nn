@@ -594,24 +594,48 @@ static inline bool CheckFormat(const TupleInput& inputTensors, const TupleQuant&
     auto yScale = std::get<INDEX_Y_SCALE_IN_QUANT_TUPLE>(quantTensors);
     auto yOffset = std::get<INDEX_Y_OFFSET_IN_QUANT_TUPLE>(quantTensors);
 
-    CHECK_RET(x1->GetStorageFormat() == op::Format::FORMAT_ND, false);
+    OP_CHECK(x1->GetStorageFormat() == op::Format::FORMAT_ND,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check x1->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+             return false);
     if (op::GetCurrentPlatformInfo().GetCurNpuArch() != Ops::Base::DAV_3510 && !IsNpuArch92()) {
-        CHECK_RET(x2->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(x2->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check x2->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
-    CHECK_RET(x2Scale->GetStorageFormat() == op::Format::FORMAT_ND, false);
+    OP_CHECK(x2Scale->GetStorageFormat() == op::Format::FORMAT_ND,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check x2Scale->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+             return false);
     if (yScale != nullptr) {
-        CHECK_RET(yScale->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(yScale->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check yScale->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
     if (bias != nullptr) {
-        CHECK_RET(bias->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(bias->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check bias->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
     if (x1Scale != nullptr) {
-        CHECK_RET(x1Scale->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(x1Scale->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check x1Scale->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
     if (yOffset != nullptr) {
-        CHECK_RET(yOffset->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(yOffset->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check yOffset->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
-    CHECK_RET(out->GetStorageFormat() == op::Format::FORMAT_ND, false);
+    OP_CHECK(out->GetStorageFormat() == op::Format::FORMAT_ND,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check out->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+             return false);
     return true;
 }
 
@@ -642,7 +666,10 @@ static inline bool CheckScaleX1Shape(const TupleQuant& quantTensors, int64_t x1M
     auto x2Scale = std::get<INDEX_X2_SCALE_IN_QUANT_TUPLE>(quantTensors);
     if (isA8W4INT) { // isA8W4INT对x1scale的校验
         if (x1Scale != nullptr) {
-            CHECK_RET(CheckA8W4ScaleShape(x1Scale, x1MDim), false);
+            OP_CHECK(
+                CheckA8W4ScaleShape(x1Scale, x1MDim),
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckA8W4ScaleShape(x1Scale, x1MDim) failed."),
+                return false);
         }
     } else if (IsMicroScaling(x1Scale, x2Scale)) {
         // MX_SCALE_LAST_DIM_SIZE: x1Scale (m, k / GroupSize / MX_SCALE_LAST_DIM_SIZE, MX_SCALE_LAST_DIM_SIZE)
@@ -851,15 +878,28 @@ static inline bool CheckShape(const TupleInput& inputTensors, const TupleQuant& 
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the m-dim must be > 0, which is %ld", x1MDim);
         return false;
     }
-    CHECK_RET(CheckX1X2Shape(inputTensors, quantTensors, x1KDim, x2KDim, x2NDim), false);
+    OP_CHECK(CheckX1X2Shape(inputTensors, quantTensors, x1KDim, x2KDim, x2NDim),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckX1X2Shape(inputTensors, quantTensors, x1KDim, x2KDim, x2NDim) failed."),
+             return false);
     int64_t groupSizeX1 = isA8W4INT ? SUPPORTED_GROUP_SIZE_A8W4_INT : SUPPORTED_GROUP_SIZE;
     int64_t groupDimX1 = (x2KDim + groupSizeX1 - 1) / groupSizeX1;
     int64_t groupSizeX2 = isA8W4INT ? SUPPORTED_GROUP_SIZE_A8W4_INT : SUPPORTED_GROUP_SIZE;
     int64_t groupDimX2 = (x2KDim + groupSizeX2 - 1) / groupSizeX2;
 
-    CHECK_RET(CheckScaleX1Shape(quantTensors, x1MDim, groupDimX1, isA8W4INT), false);
-    CHECK_RET(CheckScaleX2Shape(quantTensors, x2NDim, groupDimX2, transposeX2, isA8W4INT), false);
-    CHECK_RET(CheckOutAndOffsetShape(quantTensors, x1MDim, x2NDim, out), false);
+    OP_CHECK(CheckScaleX1Shape(quantTensors, x1MDim, groupDimX1, isA8W4INT),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckScaleX1Shape(quantTensors, x1MDim, groupDimX1, isA8W4INT) failed."),
+             return false);
+    OP_CHECK(CheckScaleX2Shape(quantTensors, x2NDim, groupDimX2, transposeX2, isA8W4INT),
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check CheckScaleX2Shape(quantTensors, x2NDim, groupDimX2, transposeX2, isA8W4INT) failed."),
+             return false);
+    OP_CHECK(CheckOutAndOffsetShape(quantTensors, x1MDim, x2NDim, out),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckOutAndOffsetShape(quantTensors, x1MDim, x2NDim, out) failed."),
+             return false);
     return true;
 }
 
@@ -868,11 +908,20 @@ static inline aclnnStatus CheckParamsA8W4Float(const TupleInput& inputTensors, c
 {
     if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510 || IsNpuArch92()) {
         // 1. 校验dtype是否符合要求
-        CHECK_RET(CheckDtype(inputTensors, quantTensors, out), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckDtype(inputTensors, quantTensors, out),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckDtype(inputTensors, quantTensors, out) failed."),
+                 return ACLNN_ERR_PARAM_INVALID);
         // 2. 检查format是否符合要求
-        CHECK_RET(CheckFormat(inputTensors, quantTensors, out), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckFormat(inputTensors, quantTensors, out),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckFormat(inputTensors, quantTensors, out) failed."),
+                 return ACLNN_ERR_PARAM_INVALID);
         // 3. 检查shape是否符合要求
-        CHECK_RET(CheckShape(inputTensors, quantTensors, boolsTrans, out), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckShape(inputTensors, quantTensors, boolsTrans, out),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckShape(inputTensors, quantTensors, boolsTrans, out) failed."),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else {
         OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "A8W4 floating-point mode requires NpuArch DAV_3510, DAV_9201, or DAV_9202.");
         return ACLNN_ERR_RUNTIME_ERROR;
@@ -886,11 +935,20 @@ static inline aclnnStatus CheckParamsA8W4Int(const TupleInput& inputTensors, con
     auto socVer = GetCurrentPlatformInfo().GetSocVersion();
     if (socVer == SocVersion::ASCEND910B || socVer == SocVersion::ASCEND910_93) {
         // 1. 校验dtype是否符合要求
-        CHECK_RET(CheckDtypeA8W4Int(inputTensors, quantTensors, out), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckDtypeA8W4Int(inputTensors, quantTensors, out),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckDtypeA8W4Int(inputTensors, quantTensors, out) failed."),
+                 return ACLNN_ERR_PARAM_INVALID);
         // 2. 检查format是否符合要求
-        CHECK_RET(CheckFormat(inputTensors, quantTensors, out), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckFormat(inputTensors, quantTensors, out),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckFormat(inputTensors, quantTensors, out) failed."),
+                 return ACLNN_ERR_PARAM_INVALID);
         // 3. 检查shape是否符合要求
-        CHECK_RET(CheckShape(inputTensors, quantTensors, boolsTrans, out), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckShape(inputTensors, quantTensors, boolsTrans, out),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckShape(inputTensors, quantTensors, boolsTrans, out) failed."),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else {
         OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "A8W4 integer mode requires an Ascend A2 or A3 SoC.");
         return ACLNN_ERR_RUNTIME_ERROR;
@@ -909,14 +967,17 @@ static aclnnStatus CheckParams(const QuantMatmulChecker& qmmV3Checker, bool isA8
                                     qmmV3Checker.out_);
     }
     aclnnStatus ret = qmmV3Checker.CheckParams();
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
     OP_LOGD("QuantMatmul check params success.");
     return ACLNN_SUCCESS;
 }
 
 static aclIntArray* GetPerm(int64_t dim, aclOpExecutor* executor)
 {
-    CHECK_RET(static_cast<size_t>(dim) >= MIN_DIM_NUM_ND, nullptr);
+    OP_CHECK(
+        static_cast<size_t>(dim) >= MIN_DIM_NUM_ND,
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check static_cast<size_t>(dim) >= MIN_DIM_NUM_ND failed."),
+        return nullptr);
     std::vector<int64_t> valuePerm(dim);
     for (int64_t i = 0; i < dim; i++) {
         valuePerm[i] = i;
@@ -930,9 +991,11 @@ static aclnnStatus TransposeAndTransDataForInputs(const aclTensor*& x1, const ac
 {
     if (transposeX1) {
         auto perm = GetPerm(x1->GetViewShape().GetDimNum(), executor);
-        CHECK_RET(perm != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(perm != nullptr, OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check perm != nullptr failed."),
+                 return ACLNN_ERR_INNER_NULLPTR);
         x1 = l0op::Transpose(x1, perm, executor);
-        CHECK_RET(x1 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(x1 != nullptr, OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check x1 != nullptr failed."),
+                 return ACLNN_ERR_INNER_NULLPTR);
         transposeX1 = !transposeX1;
     }
     if (ge::GetPrimaryFormat(x2->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ) {
@@ -941,13 +1004,16 @@ static aclnnStatus TransposeAndTransDataForInputs(const aclTensor*& x1, const ac
     x2 = SetTensorToNDFormat(x2);
     if (!transposeX2) {
         auto perm = GetPerm(x2->GetViewShape().GetDimNum(), executor);
-        CHECK_RET(perm != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(perm != nullptr, OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check perm != nullptr failed."),
+                 return ACLNN_ERR_INNER_NULLPTR);
         x2 = l0op::Transpose(x2, perm, executor);
-        CHECK_RET(x2 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(x2 != nullptr, OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check x2 != nullptr failed."),
+                 return ACLNN_ERR_INNER_NULLPTR);
         transposeX2 = !transposeX2;
     }
     x2 = l0op::TransData(x2, Format::FORMAT_FRACTAL_NZ, 0, executor);
-    CHECK_RET(x2 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(x2 != nullptr, OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check x2 != nullptr failed."),
+             return ACLNN_ERR_INNER_NULLPTR);
     return ACLNN_SUCCESS;
 }
 
@@ -986,7 +1052,8 @@ static inline bool MxScaleContiguousProcess(const aclTensor*& mxScaleTensor, acl
     } else {
         mxScaleTensor = Ops::NN::ContiguousMxScale(mxScaleTensor, executor);
     }
-    CHECK_RET(mxScaleTensor != nullptr, false);
+    OP_CHECK(mxScaleTensor != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check mxScaleTensor != nullptr failed."), return false);
     return true;
 }
 
@@ -1025,53 +1092,110 @@ static aclnnStatus PreMatmulCalcProcess(TupleInput& inputTensors, TupleQuant& qu
     bool& transposeX1 = std::get<INDEX_X1_IN_INPUT_TUPLE>(boolsTrans);
     bool& transposeX2 = std::get<INDEX_X2_IN_INPUT_TUPLE>(boolsTrans);
 
-    CHECK_RET(executor != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
+    OP_CHECK(executor != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_CREATE_EXECUTOR, "Check executor != nullptr failed."),
+             return ACLNN_ERR_INNER_CREATE_EXECUTOR);
     auto existenceRet = CheckInputExistence(inputTensors, quantTensors, out, isA8W4);
-    CHECK_RET(existenceRet == ACLNN_SUCCESS, existenceRet);
+    OP_CHECK(existenceRet == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(existenceRet, "Check existenceRet == ACLNN_SUCCESS failed."), return existenceRet);
 
     Ops::NN::QuantMatmulBatchShapes shapes;
     if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x1, x2, x1Scale, out, shapes)) {
-        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, x1Scale, shapes, executor), ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, x1Scale, shapes, executor),
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_INNER_NULLPTR,
+                     "Check Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, x1Scale, shapes, executor) failed in %s.",
+                     __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x2, x1, x2Scale, out, shapes)) {
-        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, x2Scale, shapes, executor), ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, x2Scale, shapes, executor),
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_INNER_NULLPTR,
+                     "Check Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, x2Scale, shapes, executor) failed in %s.",
+                     __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
 
     bool tempTransposeValue = false;
-    CHECK_RET(TensorContiguousProcess(x1, transposeX1, executor), ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(TensorContiguousProcess(x1, transposeX1, executor),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check TensorContiguousProcess(x1, transposeX1, executor) failed."),
+             return ACLNN_ERR_INNER_NULLPTR);
     if (x1Scale != nullptr) {
         if (IsMicroScaling(x1Scale, x2Scale) && (IsFp4Input(x1, x2) || IsFp8Input(x1, x2) || isA8W4Float(x1, x2))) {
-            CHECK_RET(MxScaleContiguousProcess(x1Scale, executor), ACLNN_ERR_INNER_NULLPTR);
+            OP_CHECK(MxScaleContiguousProcess(x1Scale, executor),
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                            "Check MxScaleContiguousProcess(x1Scale, executor) failed."),
+                     return ACLNN_ERR_INNER_NULLPTR);
         } else if (IsHifp4(x1, x2)) {
-            CHECK_RET(MxScaleContiguousProcess(x1Scale, executor), ACLNN_ERR_INNER_NULLPTR);
+            OP_CHECK(MxScaleContiguousProcess(x1Scale, executor),
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                            "Check MxScaleContiguousProcess(x1Scale, executor) failed."),
+                     return ACLNN_ERR_INNER_NULLPTR);
         } else {
-            CHECK_RET(TensorContiguousProcess(x1Scale, tempTransposeValue, executor), ACLNN_ERR_INNER_NULLPTR);
+            OP_CHECK(
+                TensorContiguousProcess(x1Scale, tempTransposeValue, executor),
+                OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                       "Check TensorContiguousProcess(x1Scale, tempTransposeValue, executor) failed."),
+                return ACLNN_ERR_INNER_NULLPTR);
         }
     }
     if (IsMicroScaling(x1Scale, x2Scale) && (IsFp4Input(x1, x2) || IsFp8Input(x1, x2) || isA8W4Float(x1, x2))) {
-        CHECK_RET(MxScaleContiguousProcess(x2Scale, executor), ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(MxScaleContiguousProcess(x2Scale, executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check MxScaleContiguousProcess(x2Scale, executor) failed."),
+                 return ACLNN_ERR_INNER_NULLPTR);
     } else if (IsHifp4(x1, x2)) {
-        CHECK_RET(MxScaleContiguousProcess(x2Scale, executor), ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(MxScaleContiguousProcess(x2Scale, executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check MxScaleContiguousProcess(x2Scale, executor) failed."),
+                 return ACLNN_ERR_INNER_NULLPTR);
     } else {
-        CHECK_RET(TensorContiguousProcess(x2Scale, tempTransposeValue, executor), ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(TensorContiguousProcess(x2Scale, tempTransposeValue, executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check TensorContiguousProcess(x2Scale, tempTransposeValue, executor) failed."),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
-    CHECK_RET(TensorContiguousProcess(bias, tempTransposeValue, executor), ACLNN_ERR_INNER_NULLPTR);
-    CHECK_RET(TensorContiguousProcess(x2Offset, tempTransposeValue, executor), ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(TensorContiguousProcess(bias, tempTransposeValue, executor),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check TensorContiguousProcess(bias, tempTransposeValue, executor) failed."),
+             return ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(TensorContiguousProcess(x2Offset, tempTransposeValue, executor),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check TensorContiguousProcess(x2Offset, tempTransposeValue, executor) failed."),
+             return ACLNN_ERR_INNER_NULLPTR);
     if (yScale != nullptr) {
-        CHECK_RET(TensorContiguousProcess(yScale, tempTransposeValue, executor), ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(TensorContiguousProcess(yScale, tempTransposeValue, executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check TensorContiguousProcess(yScale, tempTransposeValue, executor) failed."),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     auto ret = WeightNZCaseProcess(x2, transposeX2, executor);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
     if (isA8W4) {
         bool isA8W4INT = isA8W4Int(x1, x2);
-        CHECK_RET(CheckA8W4FloatQuantType(x1, x2, x1Scale, x2Scale), ACLNN_ERR_PARAM_INVALID);
-        CHECK_RET(CheckInputAttrExistence(boolsTrans, groupSize, x2, quantTensors, isA8W4INT), ACLNN_ERR_PARAM_INVALID);
-        CHECK_RET(CheckDimRangeA8W4(inputTensors, quantTensors, out), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckA8W4FloatQuantType(x1, x2, x1Scale, x2Scale),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckA8W4FloatQuantType(x1, x2, x1Scale, x2Scale) failed."),
+                 return ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckInputAttrExistence(boolsTrans, groupSize, x2, quantTensors, isA8W4INT),
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_PARAM_INVALID,
+                     "Check CheckInputAttrExistence(boolsTrans, groupSize, x2, quantTensors, isA8W4INT) failed."),
+                 return ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckDimRangeA8W4(inputTensors, quantTensors, out),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckDimRangeA8W4(inputTensors, quantTensors, out) failed."),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else {
-        CHECK_RET(CheckDimRange(inputTensors, quantTensors, out), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckDimRange(inputTensors, quantTensors, out),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckDimRange(inputTensors, quantTensors, out) failed."),
+                 return ACLNN_ERR_PARAM_INVALID);
     }
     ret = A4W4CaseProcess(x1, x2, executor);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
     return ACLNN_SUCCESS;
 }
 
@@ -1090,7 +1214,9 @@ static aclnnStatus A8W4ProcessYScaleTensor(const aclTensor* x1Scale, const aclTe
         // A8W4场景输入的INT64转为UINT64
         if (x1Scale == nullptr && yScale != nullptr && yScale->GetDataType() == op::DataType::DT_INT64) {
             auto castedYScale = executor->CreateView(yScale, yScale->GetViewShape(), yScale->GetViewOffset());
-            CHECK_RET(castedYScale != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            OP_CHECK(castedYScale != nullptr,
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check castedYScale != nullptr failed."),
+                     return ACLNN_ERR_INNER_NULLPTR);
             castedYScale->SetDataType(op::DataType::DT_UINT64);
             yScale = castedYScale;
             OP_LOGD("The conversion from INT64 to UINT64 is completed.");
@@ -1138,7 +1264,9 @@ static aclnnStatus InferA8W4GroupSize(const aclTensor* x1, const aclTensor* x2, 
                                       int64_t& groupSize)
 {
     if (isA8W4F) {
-        CHECK_RET(A8W4InferGroupSize(groupSize), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(A8W4InferGroupSize(groupSize),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check A8W4InferGroupSize(groupSize) failed."),
+                 return ACLNN_ERR_PARAM_INVALID);
         OP_LOGD("Infer groupSize success. groupSize: %ld.", groupSize);
     }
 
@@ -1187,19 +1315,25 @@ static aclnnStatus ReformatQuantMatmulInputs(const aclTensor* x1, const aclTenso
                                              const aclTensor*& reformatedX2)
 {
     reformatedX1 = SetTensorToNDFormat(x1);
-    CHECK_RET(reformatedX1 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(reformatedX1 != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check reformatedX1 != nullptr failed."),
+             return ACLNN_ERR_INNER_NULLPTR);
     reformatedX2 = x2;
     if (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND310P) {
         auto ret = TransposeAndTransDataForInputs(reformatedX1, reformatedX2, transposeX1, transposeX2, executor);
-        CHECK_RET(ret == ACLNN_SUCCESS, ret);
+        OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
         if (x1Scale != nullptr && !x1Scale->IsEmpty()) {
             OP_LOGD("Ascend 310P per-token mode requires format conversion for x1.");
             reformatedX1 = l0op::TransData(reformatedX1, Format::FORMAT_FRACTAL_NZ, 0, executor);
-            CHECK_RET(reformatedX1 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            OP_CHECK(reformatedX1 != nullptr,
+                     OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check reformatedX1 != nullptr failed."),
+                     return ACLNN_ERR_INNER_NULLPTR);
         }
     } else if (!isA8W4F) {
         reformatedX2 = SetTensorToNDFormat(x2);
-        CHECK_RET(reformatedX2 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(reformatedX2 != nullptr,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check reformatedX2 != nullptr failed."),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     return ACLNN_SUCCESS;
 }
@@ -1214,10 +1348,17 @@ static aclnnStatus InferQuantGroupSizeReal(TupleInput& inputTensors, TupleQuant&
         QuantMatmulChecker qmmV3Checker(inputTensors, quantTensors, boolsTrans, out, false,
                                         "aclnnQuantMatmulV5GetWorkspaceSize");
         qmmV3Checker.Init();
-        CHECK_RET(qmmV3Checker.InferGroupSize(groupSizeReal), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(
+            qmmV3Checker.InferGroupSize(groupSizeReal),
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check qmmV3Checker.InferGroupSize(groupSizeReal) failed."),
+            return ACLNN_ERR_PARAM_INVALID);
         OP_LOGD("Infer groupSize success. groupSize: %ld.", groupSizeReal);
     } else {
-        CHECK_RET(A8W4ProcessYScaleTensor(x1Scale, yScale, executor) == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(
+            A8W4ProcessYScaleTensor(x1Scale, yScale, executor) == ACLNN_SUCCESS,
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                   "Check A8W4ProcessYScaleTensor(x1Scale, yScale, executor) == ACLNN_SUCCESS failed."),
+            return ACLNN_ERR_INNER_NULLPTR);
     }
     return ACLNN_SUCCESS;
 }
@@ -1270,35 +1411,38 @@ static aclnnStatus aclnnQuantMatmulGetWorkspaceSizeCommonProcess(TupleInput& inp
     bool& transposeX2 = std::get<INDEX_X2_IN_INPUT_TUPLE>(boolsTrans);
     bool isA8W4 = false;
     auto existenceRet = CheckInputExistence(inputTensors, quantTensors, out, isA8W4);
-    CHECK_RET(existenceRet == ACLNN_SUCCESS, existenceRet);
+    OP_CHECK(existenceRet == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(existenceRet, "Check existenceRet == ACLNN_SUCCESS failed."), return existenceRet);
 
     auto ret = CheckA8W4Platform(x1, x2, isA8W4);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
 
     const bool isA8W8Perblock = IsA8W8Perblock(x1, x2, x1Scale, x2Scale);
     if (isA8W8Perblock) {
-        CHECK_RET(CheckA8W8PerblockBiasDtype(bias), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckA8W8PerblockBiasDtype(bias),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckA8W8PerblockBiasDtype(bias) failed."),
+                 return ACLNN_ERR_PARAM_INVALID);
     }
     bool isA8W4F = isA8W4Float(x1, x2);
     bool isPseudoQuant = isA8W4F || isA8W4Int(x1, x2);
     ret = InferA8W4GroupSize(x1, x2, x1Scale, isA8W4F, groupSize);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
 
     if (NeedSkipForEmptyInput3510(x1, x2, transposeX1, transposeX2, isPseudoQuant)) {
         return ACLNN_SUCCESS;
     }
     ret = PreMatmulCalcProcess(inputTensors, quantTensors, boolsTrans, out, isA8W4, executor);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
 
     const aclTensor* reformatedX1 = nullptr;
     const aclTensor* reformatedX2 = nullptr;
     ret = ReformatQuantMatmulInputs(x1, x2, x1Scale, isA8W4F, transposeX1, transposeX2, executor, reformatedX1,
                                     reformatedX2);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
 
     int64_t groupSizeReal = groupSize;
     ret = InferQuantGroupSizeReal(inputTensors, quantTensors, boolsTrans, out, isA8W4, groupSizeReal, executor);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
 
     const aclTensor* reformatedX1Scale = GetNDFormat(x1Scale);
     const aclTensor* reformatedX2Scale = GetNDFormat(x2Scale);
@@ -1320,7 +1464,7 @@ static aclnnStatus aclnnQuantMatmulGetWorkspaceSizeCommonProcess(TupleInput& inp
     bool isA4W4PergroupNonSymmetric = qmmV3Checker.IsA4W4PergroupNonSymmetric() &&
                                       CheckFormat(inputTensors, quantTensors, out);
     ret = CheckParams(qmmV3Checker, isA8W4I, isA8W4F);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
 
     const aclTensor* matmulRet = ComputeQuantMatmulRet(
         reformatedX1, reformatedX2, reformatedBias, reformatedX1Scale, castedScale, reformatedYScale, x1Offset,
@@ -1328,7 +1472,7 @@ static aclnnStatus aclnnQuantMatmulGetWorkspaceSizeCommonProcess(TupleInput& inp
         transposeX1, transposeX2, x1Scale, executor);
 
     ret = PostMatmulCalcProcess(matmulRet, x1, x2, out, executor);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
     return ACLNN_SUCCESS;
 }
 } // namespace
@@ -1360,7 +1504,9 @@ aclnnStatus aclnnQuantMatmulV5GetWorkspaceSize(const aclTensor* x1, const aclTen
     }
 
     auto uniqueExecutor = CREATE_EXECUTOR();
-    CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
+    OP_CHECK(uniqueExecutor.get() != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_CREATE_EXECUTOR, "Check uniqueExecutor.get() != nullptr failed."),
+             return ACLNN_ERR_INNER_CREATE_EXECUTOR);
     TupleInput inputTuple = std::tie(x1, x2);
     // 5 represents the aclnnQuantMatmulV5 interface
     const int64_t interfaceType = 5;
@@ -1370,7 +1516,7 @@ aclnnStatus aclnnQuantMatmulV5GetWorkspaceSize(const aclTensor* x1, const aclTen
     auto ret = aclnnQuantMatmulGetWorkspaceSizeCommonProcess(inputTuple, quantTuple, attrTuple, out,
                                                              uniqueExecutor.get());
 
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS, OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed."), return ret);
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();
     uniqueExecutor.ReleaseTo(executor);
     return ACLNN_SUCCESS;

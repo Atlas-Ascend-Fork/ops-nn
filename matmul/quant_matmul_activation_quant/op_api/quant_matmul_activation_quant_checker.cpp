@@ -67,12 +67,20 @@ bool CheckWeightNzStorageShape(const op::Shape& nzShape, const op::Shape& storag
 
 bool NormalizeWeightNzView(const aclTensor*& input, bool& transpose, aclOpExecutor* executor)
 {
-    CHECK_RET(input != nullptr && executor != nullptr, false);
+    OP_CHECK(input != nullptr && executor != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check input != nullptr && executor != nullptr failed."),
+             return false);
     // NZ storage must describe the entire padded matrix starting at its base address.
-    CHECK_RET(input->GetViewOffset() == 0, false);
+    OP_CHECK(input->GetViewOffset() == 0,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check input->GetViewOffset() == 0 failed."),
+             return false);
     auto shape = input->GetViewShape();
     auto strides = input->GetViewStrides();
-    CHECK_RET(shape.GetDimNum() >= LAST_SECOND_DIM_INDEX && strides.size() == shape.GetDimNum(), false);
+    OP_CHECK(shape.GetDimNum() >= LAST_SECOND_DIM_INDEX && strides.size() == shape.GetDimNum(),
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check shape.GetDimNum() >= LAST_SECOND_DIM_INDEX && strides.size() == shape.GetDimNum() failed."),
+             return false);
     const auto last = shape.GetDimNum() - LAST_FIRST_DIM_INDEX;
     const auto penultimate = shape.GetDimNum() - LAST_SECOND_DIM_INDEX;
     // NZ batch strides may include padding; only the matrix view strides determine transpose.
@@ -83,7 +91,8 @@ bool NormalizeWeightNzView(const aclTensor*& input, bool& transpose, aclOpExecut
         std::swap(strides[last], strides[penultimate]);
     }
     auto formatTensor = executor->CreateView(input, input->GetStorageShape(), 0);
-    CHECK_RET(formatTensor != nullptr, false);
+    OP_CHECK(formatTensor != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check formatTensor != nullptr failed."), return false);
     formatTensor->SetViewShape(shape);
     formatTensor->SetViewStrides(strides);
     formatTensor->SetStorageFormat(op::Format::FORMAT_FRACTAL_NZ);
@@ -101,7 +110,8 @@ bool TensorContiguousProcess(const aclTensor*& contiguousTensor, bool& transpose
         OP_LOGD("Input tensor is null; skipping contiguous conversion.");
         return true;
     }
-    CHECK_RET(executor != nullptr, false);
+    OP_CHECK(executor != nullptr, OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check executor != nullptr failed."),
+             return false);
     const bool isNzTensor = static_cast<ge::Format>(ge::GetPrimaryFormat(contiguousTensor->GetStorageFormat())) ==
                             op::Format::FORMAT_FRACTAL_NZ;
     const auto storageShape = contiguousTensor->GetStorageShape();
@@ -113,12 +123,16 @@ bool TensorContiguousProcess(const aclTensor*& contiguousTensor, bool& transpose
     if (transposeFlag) {
         contiguousTensor = executor->CreateView(contiguousTensor, SwapLastTwoDimValue(contiguousTensor->GetViewShape()),
                                                 contiguousTensor->GetViewOffset());
-        CHECK_RET(contiguousTensor != nullptr, false);
+        OP_CHECK(contiguousTensor != nullptr,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check contiguousTensor != nullptr failed."),
+                 return false);
         transpose = !transpose;
     } else {
         contiguousTensor = l0op::Contiguous(contiguousTensor, executor);
     }
-    CHECK_RET(contiguousTensor != nullptr, false);
+    OP_CHECK(contiguousTensor != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check contiguousTensor != nullptr failed."),
+             return false);
     if (isNzTensor) {
         contiguousTensor->SetStorageShape(storageShape); // 对NZ的场景需要用原NZshape刷新
         contiguousTensor->SetOriginalShape(storageShape);

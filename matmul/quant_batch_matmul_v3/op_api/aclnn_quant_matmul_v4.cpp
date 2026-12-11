@@ -53,21 +53,37 @@ aclnnStatus aclnnQuantMatmulV3GetWorkspaceSize(const aclTensor* x1, const aclTen
     const aclTensor* tempPtr = nullptr;
     const aclTensor* tempYScalePtr = nullptr;
     const aclTensor* tempYOffsetPtr = nullptr;
-    CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
+    OP_CHECK(uniqueExecutor.get() != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_CREATE_EXECUTOR,
+                                    "Check uniqueExecutor.get() != nullptr failed in %s.", __func__),
+             return ACLNN_ERR_INNER_CREATE_EXECUTOR);
     Ops::NN::QuantMatmulBatchShapes shapes;
     if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x1, x2, tempPtr, out, shapes)) {
-        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, tempPtr, shapes, uniqueExecutor.get()),
-                  ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, tempPtr, shapes, uniqueExecutor.get()),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, tempPtr, shapes, "
+                                        "uniqueExecutor.get()) failed in %s.",
+                                        __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x2, x1, scale, out, shapes)) {
-        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, scale, shapes, uniqueExecutor.get()),
-                  ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, scale, shapes, uniqueExecutor.get()),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, scale, shapes, "
+                                        "uniqueExecutor.get()) failed in %s.",
+                                        __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     int64_t groupSize = 0;
     auto ret = quant_matmul_v4::internal::aclnnQuantMatmulGetWorkspaceSizeCommonProcess(
         std::tie(x1, x2, scale), std::tie(offset, tempPtr, bias, tempYScalePtr, tempYOffsetPtr, groupSize),
         std::tie(transposeX1, transposeX2), out, uniqueExecutor.get(), "aclnnQuantMatmulV3GetWorkspaceSize");
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ret,
+                                    "Check ret == ACLNN_SUCCESS failed after "
+                                    "quant_matmul_v4::internal::aclnnQuantMatmulGetWorkspaceSizeCommonProcess() in %s.",
+                                    __func__),
+             return ret);
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();
     uniqueExecutor.ReleaseTo(executor);
     return ACLNN_SUCCESS;
@@ -86,22 +102,38 @@ aclnnStatus aclnnQuantMatmulV4GetWorkspaceSize(const aclTensor* x1, const aclTen
     auto uniqueExecutor = CREATE_EXECUTOR();
     const aclTensor* tempYScalePtr = nullptr;
     const aclTensor* tempYOffsetPtr = nullptr;
-    CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
+    OP_CHECK(uniqueExecutor.get() != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_CREATE_EXECUTOR,
+                                    "Check uniqueExecutor.get() != nullptr failed in %s.", __func__),
+             return ACLNN_ERR_INNER_CREATE_EXECUTOR);
     Ops::NN::QuantMatmulBatchShapes shapes;
     if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x1, x2, pertokenScaleOptional, out, shapes)) {
-        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, pertokenScaleOptional, shapes, uniqueExecutor.get()),
-                  ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, pertokenScaleOptional, shapes, uniqueExecutor.get()),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, pertokenScaleOptional, "
+                                        "shapes, uniqueExecutor.get()) failed in %s.",
+                                        __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x2, x1, scale, out, shapes)) {
-        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, scale, shapes, uniqueExecutor.get()),
-                  ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, scale, shapes, uniqueExecutor.get()),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, scale, shapes, "
+                                        "uniqueExecutor.get()) failed in %s.",
+                                        __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     int64_t groupSize = 0;
     auto ret = quant_matmul_v4::internal::aclnnQuantMatmulGetWorkspaceSizeCommonProcess(
         std::tie(x1, x2, scale),
         std::tie(offset, pertokenScaleOptional, bias, tempYScalePtr, tempYOffsetPtr, groupSize),
         std::tie(transposeX1, transposeX2), out, uniqueExecutor.get(), "aclnnQuantMatmulV4GetWorkspaceSize");
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ret,
+                                    "Check ret == ACLNN_SUCCESS failed after "
+                                    "quant_matmul_v4::internal::aclnnQuantMatmulGetWorkspaceSizeCommonProcess() in %s.",
+                                    __func__),
+             return ret);
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();
     uniqueExecutor.ReleaseTo(executor);
     return ACLNN_SUCCESS;

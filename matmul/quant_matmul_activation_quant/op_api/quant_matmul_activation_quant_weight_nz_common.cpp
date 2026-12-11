@@ -54,7 +54,10 @@ static aclnnStatus CheckInputRanks(const QuantMatmulActivationQuantParams& param
 static aclnnStatus CheckWeightNzInputs(const aclTensor* x1, const aclTensor* x2, const char* apiName)
 {
     const auto status = CheckPlatformAndInputs(x1, x2, apiName);
-    CHECK_RET(status == ACLNN_SUCCESS, status);
+    OP_CHECK(status == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(
+                 status, "Check status == ACLNN_SUCCESS failed after CheckPlatformAndInputs() in %s.", __func__),
+             return status);
 
     if (static_cast<ge::Format>(ge::GetPrimaryFormat(x2->GetStorageFormat())) != Format::FORMAT_FRACTAL_NZ) {
         OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(apiName, "x2", op::ToString(x2->GetStorageFormat()).GetString(),
@@ -75,7 +78,11 @@ static aclnnStatus CheckWeightNzInputs(const aclTensor* x1, const aclTensor* x2,
 static aclnnStatus CheckShape(const QuantMatmulActivationQuantParams& params, const char* apiName)
 {
     const auto shapeInfo = GetMatmulShapeInfo(params);
-    CHECK_RET(CheckKDimensionsMatch(params, shapeInfo, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckKDimensionsMatch(params, shapeInfo, apiName) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check CheckKDimensionsMatch(params, shapeInfo, apiName) == ACLNN_SUCCESS failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
 
     // NZ情况下，x2的k和n不能为1
     int64_t dim1 = params.x2->GetViewShape().GetDimNum() - 1;
@@ -90,7 +97,11 @@ static aclnnStatus CheckShape(const QuantMatmulActivationQuantParams& params, co
         return ACLNN_ERR_PARAM_INVALID;
     }
 
-    CHECK_RET(CheckMKN(shapeInfo.mDim, shapeInfo.kDim, shapeInfo.nDim, apiName), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckMKN(shapeInfo.mDim, shapeInfo.kDim, shapeInfo.nDim, apiName),
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check CheckMKN(shapeInfo.mDim, shapeInfo.kDim, shapeInfo.nDim, apiName) failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
     if (IsMxFp4Input(params.x1, params.x2, params.y, params.yScale)) {
         if (params.transposeX1) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
@@ -98,24 +109,58 @@ static aclnnStatus CheckShape(const QuantMatmulActivationQuantParams& params, co
                 "when the format of x2 is FRACTAL_NZ and the dtypes of x1, x2 and y are FP4, x1 cannot be transposed");
             return ACLNN_ERR_PARAM_INVALID;
         }
-        CHECK_RET(CheckFp4Shape(params, shapeInfo, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckFp4Shape(params, shapeInfo, apiName) == ACLNN_SUCCESS,
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_PARAM_INVALID,
+                     "Check CheckFp4Shape(params, shapeInfo, apiName) == ACLNN_SUCCESS failed in %s.", __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
     }
-    CHECK_RET(CheckMxScaleLastDim(params, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(
+        CheckMxScaleLastDim(params, apiName) == ACLNN_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                               "Check CheckMxScaleLastDim(params, apiName) == ACLNN_SUCCESS failed in %s.", __func__),
+        return ACLNN_ERR_PARAM_INVALID);
 
-    CHECK_RET(CheckBiasShape(params, shapeInfo.nDim, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckBiasShape(params, shapeInfo.nDim, apiName) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check CheckBiasShape(params, shapeInfo.nDim, apiName) == ACLNN_SUCCESS failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
 
-    CHECK_RET(CheckInputScaleShapes(params, shapeInfo, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
-    CHECK_RET(CheckOutputShape(params, shapeInfo, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckInputScaleShapes(params, shapeInfo, apiName) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check CheckInputScaleShapes(params, shapeInfo, apiName) == ACLNN_SUCCESS failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckOutputShape(params, shapeInfo, apiName) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckOutputShape(params, shapeInfo, apiName) == ACLNN_SUCCESS failed in %s.",
+                                    __func__),
+             return ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }
 
 static aclnnStatus CheckParams(const QuantMatmulActivationQuantParams& params, const char* apiName)
 {
     OP_LOGD("Parameter validation started.");
-    CHECK_RET(CheckDtype(params, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
-    CHECK_RET(CheckShape(params, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
-    CHECK_RET(CheckInputFormats(params, Format::FORMAT_FRACTAL_NZ, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
-    CHECK_RET(CheckAttributes(params, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckDtype(params, apiName) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckDtype(params, apiName) == ACLNN_SUCCESS failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckShape(params, apiName) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckShape(params, apiName) == ACLNN_SUCCESS failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckInputFormats(params, Format::FORMAT_FRACTAL_NZ, apiName) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check CheckInputFormats(params, Format::FORMAT_FRACTAL_NZ, apiName) == ACLNN_SUCCESS failed in %s.",
+                 __func__),
+             return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckAttributes(params, apiName) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckAttributes(params, apiName) == ACLNN_SUCCESS failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
     OP_LOGD("Parameter validation succeeded.");
 
     return ACLNN_SUCCESS;
@@ -124,24 +169,43 @@ static aclnnStatus CheckParams(const QuantMatmulActivationQuantParams& params, c
 static aclnnStatus BuildExecutor(QuantMatmulActivationQuantParams& params, bool transposeX2View,
                                  aclOpExecutor* executor, const char* apiName)
 {
-    CHECK_RET(CheckX3(params, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckX3(params, apiName) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckX3(params, apiName) == ACLNN_SUCCESS failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
     const bool transposeX1Before = params.transposeX1;
-    CHECK_RET(PrepareCommonInputs(params, executor) == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(
+        PrepareCommonInputs(params, executor) == ACLNN_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                               "Check PrepareCommonInputs(params, executor) == ACLNN_SUCCESS failed in %s.", __func__),
+        return ACLNN_ERR_INNER_NULLPTR);
     op::Shape x1ScaleExpectShape;
     op::Shape x2ScaleExpectShape;
     GetExpectedScaleShapes(params, GetMatmulShapeInfo(params), x1ScaleExpectShape, x2ScaleExpectShape);
     auto ret = MxScaleContiguousProcess(params.x1Scale, params.transposeX1 != transposeX1Before, x1ScaleExpectShape,
                                         executor, "x1, x1Scale", apiName);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed after MxScaleContiguousProcess() in %s.",
+                                    __func__),
+             return ret);
     ret = MxScaleContiguousProcess(params.x2Scale, transposeX2View, x2ScaleExpectShape, executor, "x2, x2Scale",
                                    apiName);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed after MxScaleContiguousProcess() in %s.",
+                                    __func__),
+             return ret);
 
     // x2 was normalized once before NZ storage validation. Do not infer transpose again.
-    CHECK_RET(CheckGroupSize(params, apiName), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckGroupSize(params, apiName),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckGroupSize(params, apiName) failed in %s.",
+                                    __func__),
+             return ACLNN_ERR_PARAM_INVALID);
 
     ret = CheckParams(params, apiName);
-    CHECK_RET(ret == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(ret == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check ret == ACLNN_SUCCESS failed after CheckParams() in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
     return AddQuantMatmulActivationQuantTasks(params, executor);
 }
 
@@ -153,24 +217,49 @@ aclnnStatus GetWeightNzWorkspaceSize(const char* apiName, QuantMatmulActivationQ
                                      uint64_t* workspaceSize, aclOpExecutor** executor)
 {
     auto ret = CheckWeightNzInputs(params.x1, params.x2, apiName);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(
+        ret == ACLNN_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed after CheckWeightNzInputs() in %s.", __func__),
+        return ret);
 
     params.yDtype = params.x1->GetDataType();
 
-    CHECK_RET(CheckNotNull(params) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_NULLPTR);
+    OP_CHECK(CheckNotNull(params) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_NULLPTR,
+                                    "Check CheckNotNull(params) == ACLNN_SUCCESS failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_NULLPTR);
 
-    CHECK_RET(CheckTensorViews(params, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckTensorViews(params, apiName) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckTensorViews(params, apiName) == ACLNN_SUCCESS failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
 
-    CHECK_RET(CheckInputRanks(params, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckInputRanks(params, apiName) == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckInputRanks(params, apiName) == ACLNN_SUCCESS failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
 
-    CHECK_RET(Ops::NN::CheckWeightNzViewStrideValid(params.x2), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(Ops::NN::CheckWeightNzViewStrideValid(params.x2),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check Ops::NN::CheckWeightNzViewStrideValid(params.x2) failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
     auto uniqueExecutor = CREATE_EXECUTOR();
     auto executorPtr = uniqueExecutor.get();
-    CHECK_RET(executorPtr != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
-    CHECK_RET(PrepareInputViews(params, executorPtr), ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(executorPtr != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_CREATE_EXECUTOR,
+                                    "Check executorPtr != nullptr failed after uniqueExecutor.get() in %s.", __func__),
+             return ACLNN_ERR_INNER_CREATE_EXECUTOR);
+    OP_CHECK(PrepareInputViews(params, executorPtr),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check PrepareInputViews(params, executorPtr) failed in %s.", __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
     const bool transposeX2Before = params.transposeX2;
-    CHECK_RET(QuantMatmulActivationQuantAclnnCheck::NormalizeWeightNzView(params.x2, params.transposeX2, executorPtr),
-              ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(QuantMatmulActivationQuantAclnnCheck::NormalizeWeightNzView(params.x2, params.transposeX2, executorPtr),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check QuantMatmulActivationQuantAclnnCheck::NormalizeWeightNzView(params.x2, "
+                                    "params.transposeX2, executorPtr) failed in %s.",
+                                    __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
 
     const auto weightNzShape = QuantMatmulActivationQuantAclnnCheck::GetWeightNzShape(params.x2, params.transposeX2);
     if (!QuantMatmulActivationQuantAclnnCheck::CheckWeightNzStorageShape(weightNzShape, params.x2->GetStorageShape())) {
@@ -182,10 +271,16 @@ aclnnStatus GetWeightNzWorkspaceSize(const char* apiName, QuantMatmulActivationQ
     }
 
     ret = BuildExecutor(params, params.transposeX2 != transposeX2Before, executorPtr, apiName);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed after BuildExecutor() in %s.", __func__),
+             return ret);
 
-    CHECK_RET(workspaceSize != nullptr, ACLNN_ERR_PARAM_NULLPTR);
-    CHECK_RET(executor != nullptr, ACLNN_ERR_PARAM_NULLPTR);
+    OP_CHECK(workspaceSize != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_NULLPTR, "Check workspaceSize != nullptr failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_NULLPTR);
+    OP_CHECK(executor != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_NULLPTR, "Check executor != nullptr failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_NULLPTR);
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();
     uniqueExecutor.ReleaseTo(executor);
 

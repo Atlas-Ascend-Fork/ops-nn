@@ -553,7 +553,11 @@ static inline aclnnStatus CheckDtype(const QuantMatmulActivationQuantParams& par
 
     if (IsMxFp8Input(params.x1, params.x2, params.y, params.yScale) ||
         IsMxFp4Input(params.x1, params.x2, params.y, params.yScale)) {
-        CHECK_RET(CheckMxScaleRanks(params, apiName) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(
+            CheckMxScaleRanks(params, apiName) == ACLNN_SUCCESS,
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                   "Check CheckMxScaleRanks(params, apiName) == ACLNN_SUCCESS failed in %s.", __func__),
+            return ACLNN_ERR_PARAM_INVALID);
         if (params.bias != nullptr && params.bias->GetDataType() != op::DataType::DT_FLOAT) {
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(apiName, "bias", op::ToString(params.bias->GetDataType()).GetString(),
                                                   "the dtype of bias must be FLOAT");
@@ -630,7 +634,10 @@ static inline aclnnStatus CheckX3(const QuantMatmulActivationQuantParams& params
 
 static inline aclnnStatus CheckAttributes(const QuantMatmulActivationQuantParams& params, const char* apiName)
 {
-    CHECK_RET(params.activationType != nullptr, ACLNN_ERR_PARAM_NULLPTR);
+    OP_CHECK(params.activationType != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_NULLPTR, "Check params.activationType != nullptr failed in %s.",
+                                    __func__),
+             return ACLNN_ERR_PARAM_NULLPTR);
     const std::string activationType(params.activationType);
     if (activationType != "gelu_tanh" && activationType != "gelu_erf" && activationType != "swiglu" &&
         activationType != "silu" && activationType != "sigmoid") {
@@ -655,13 +662,19 @@ static inline aclnnStatus CheckAttributes(const QuantMatmulActivationQuantParams
                                               "SwiGLU, SiLU and sigmoid MX only support MXFP8");
         return ACLNN_ERR_PARAM_INVALID;
     }
-    CHECK_RET(params.quantMode != nullptr, ACLNN_ERR_PARAM_NULLPTR);
+    OP_CHECK(
+        params.quantMode != nullptr,
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_NULLPTR, "Check params.quantMode != nullptr failed in %s.", __func__),
+        return ACLNN_ERR_PARAM_NULLPTR);
     const std::string quantMode(params.quantMode);
     if (quantMode != "mx") {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(apiName, "quantMode", quantMode, "The quantMode must be mx");
         return ACLNN_ERR_PARAM_INVALID;
     }
-    CHECK_RET(params.roundMode != nullptr, ACLNN_ERR_PARAM_NULLPTR);
+    OP_CHECK(
+        params.roundMode != nullptr,
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_NULLPTR, "Check params.roundMode != nullptr failed in %s.", __func__),
+        return ACLNN_ERR_PARAM_NULLPTR);
     std::string roundMode(params.roundMode);
     if (roundMode != "rint" && roundMode != "floor" && roundMode != "round") {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(apiName, "roundMode", roundMode,
@@ -935,7 +948,8 @@ static inline bool CheckGroupSize(QuantMatmulActivationQuantParams& params, cons
 // Preserve caller descriptors; all preprocessing metadata belongs to executor-owned views.
 static inline bool PrepareInputViews(QuantMatmulActivationQuantParams& params, aclOpExecutor* executor)
 {
-    CHECK_RET(executor != nullptr, false);
+    OP_CHECK(executor != nullptr, OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check executor != nullptr failed."),
+             return false);
     for (auto* input : {&params.x1, &params.x2, &params.x1Scale, &params.x2Scale, &params.bias, &params.x3}) {
         if (*input == nullptr) {
             continue;
@@ -944,7 +958,8 @@ static inline bool PrepareInputViews(QuantMatmulActivationQuantParams& params, a
         // the offset itself. Its result (or the transpose fast path) has compact storage for kernel launch.
         // Do not create an offset-reduced explicit-stride view and then restore its original storage shape.
         auto view = executor->CreateView(*input, (*input)->GetStorageShape(), 0);
-        CHECK_RET(view != nullptr, false);
+        OP_CHECK(view != nullptr, OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check view != nullptr failed."),
+                 return false);
         view->SetViewShape((*input)->GetViewShape());
         view->SetViewStrides((*input)->GetViewStrides());
         view->SetViewOffset((*input)->GetViewOffset());
@@ -965,7 +980,9 @@ static inline aclnnStatus MxScaleContiguousProcess(const aclTensor*& mxScaleTens
         OP_LOGD("MX scale tensor is absent or does not require contiguous conversion.");
         return ACLNN_SUCCESS;
     }
-    CHECK_RET(executor != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(executor != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check executor != nullptr failed in %s.", __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
     const auto& scaleShape = mxScaleTensor->GetViewShape();
     const auto& scaleStrides = mxScaleTensor->GetViewStrides();
     const auto rowAxis = scaleShape.GetDimNum() - LAST_THIRD_DIM_INDEX;
@@ -1008,7 +1025,11 @@ static inline aclnnStatus MxScaleContiguousProcess(const aclTensor*& mxScaleTens
         shape.SetDim(columnAxis, rowDim);
         std::swap(strides[rowAxis], strides[columnAxis]);
         auto scaleView = executor->CreateView(mxScaleTensor, mxScaleTensor->GetStorageShape(), 0);
-        CHECK_RET(scaleView != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(
+            scaleView != nullptr,
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                   "Check scaleView != nullptr failed after executor->CreateView() in %s.", __func__),
+            return ACLNN_ERR_INNER_NULLPTR);
         scaleView->SetViewShape(shape);
         scaleView->SetViewStrides(strides);
         scaleView->SetViewOffset(mxScaleTensor->GetViewOffset());
@@ -1025,41 +1046,80 @@ static inline aclnnStatus PrepareCommonInputs(QuantMatmulActivationQuantParams& 
 {
     Ops::NN::QuantMatmulBatchShapes shapes;
     if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(params.x1, params.x2, params.x1Scale, params.y, shapes)) {
-        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(params.x1, params.x1Scale, shapes, executor),
-                  ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(Ops::NN::CollapseQuantMatmulBroadcastBatch(params.x1, params.x1Scale, shapes, executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check Ops::NN::CollapseQuantMatmulBroadcastBatch(params.x1, params.x1Scale, "
+                                        "shapes, executor) failed in %s.",
+                                        __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(params.x2, params.x1, params.x2Scale, params.y, shapes)) {
-        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(params.x2, params.x2Scale, shapes, executor),
-                  ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(Ops::NN::CollapseQuantMatmulBroadcastBatch(params.x2, params.x2Scale, shapes, executor),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check Ops::NN::CollapseQuantMatmulBroadcastBatch(params.x2, params.x2Scale, "
+                                        "shapes, executor) failed in %s.",
+                                        __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     auto x2ScaleNd = QuantMatmulActivationQuantAclnnCheck::SetTensorToNDFormat(params.x2Scale);
-    CHECK_RET(x2ScaleNd != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(x2ScaleNd != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check x2ScaleNd != nullptr failed after "
+                                    "QuantMatmulActivationQuantAclnnCheck::SetTensorToNDFormat() in %s.",
+                                    __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
     params.x2Scale = x2ScaleNd;
     auto x1ScaleNd = QuantMatmulActivationQuantAclnnCheck::SetTensorToNDFormat(params.x1Scale);
-    CHECK_RET(x1ScaleNd != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(x1ScaleNd != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check x1ScaleNd != nullptr failed after "
+                                    "QuantMatmulActivationQuantAclnnCheck::SetTensorToNDFormat() in %s.",
+                                    __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
     params.x1Scale = x1ScaleNd;
 
     if (params.bias != nullptr) {
         auto biasNd = QuantMatmulActivationQuantAclnnCheck::SetTensorToNDFormat(params.bias);
-        CHECK_RET(biasNd != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(biasNd != nullptr,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check biasNd != nullptr failed after "
+                                        "QuantMatmulActivationQuantAclnnCheck::SetTensorToNDFormat() in %s.",
+                                        __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
         params.bias = biasNd;
     }
 
     if (params.x3 != nullptr) {
         // Torch labels dense rank-3/4/5 inputs as NCL/NCHW/NCDHW; the kernel consumes ND.
         params.x3 = QuantMatmulActivationQuantAclnnCheck::SetTensorToNDFormat(params.x3);
-        CHECK_RET(params.x3 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(params.x3 != nullptr,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check params.x3 != nullptr failed in %s.", __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
         params.x3 = l0op::Contiguous(params.x3, executor);
-        CHECK_RET(params.x3 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(params.x3 != nullptr,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check params.x3 != nullptr failed in %s.", __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     auto reformattedX1 = QuantMatmulActivationQuantAclnnCheck::SetTensorToNDFormat(params.x1);
-    CHECK_RET(reformattedX1 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(reformattedX1 != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check reformattedX1 != nullptr failed after "
+                                    "QuantMatmulActivationQuantAclnnCheck::SetTensorToNDFormat() in %s.",
+                                    __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
     params.x1 = reformattedX1;
-    CHECK_RET(QuantMatmulActivationQuantAclnnCheck::TensorContiguousProcess(params.x1, params.transposeX1, executor),
-              ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(QuantMatmulActivationQuantAclnnCheck::TensorContiguousProcess(params.x1, params.transposeX1, executor),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check QuantMatmulActivationQuantAclnnCheck::TensorContiguousProcess(params.x1, "
+                                    "params.transposeX1, executor) failed in %s.",
+                                    __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
     if (params.bias != nullptr) {
         params.bias = l0op::Contiguous(params.bias, executor);
-        CHECK_RET(params.bias != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(
+            params.bias != nullptr,
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check params.bias != nullptr failed in %s.", __func__),
+            return ACLNN_ERR_INNER_NULLPTR);
     }
     return ACLNN_SUCCESS;
 }
@@ -1071,11 +1131,23 @@ static inline aclnnStatus AddQuantMatmulActivationQuantTasks(const QuantMatmulAc
         params.x1, params.x2, params.bias, params.x1Scale, params.x2Scale, params.x3, params.transposeX1,
         params.transposeX2, params.groupSize, params.activationType, params.yDtype, params.quantMode, params.roundMode,
         params.scaleAlg, params.dstTypeMax, executor);
-    CHECK_RET(yResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    CHECK_RET(yScaleResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(yResult != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check yResult != nullptr failed in %s.", __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(yScaleResult != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check yScaleResult != nullptr failed in %s.", __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
 
-    CHECK_RET(l0op::ViewCopy(yResult, params.y, executor) != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    CHECK_RET(l0op::ViewCopy(yScaleResult, params.yScale, executor) != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(
+        l0op::ViewCopy(yResult, params.y, executor) != nullptr,
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                               "Check l0op::ViewCopy(yResult, params.y, executor) != nullptr failed in %s.", __func__),
+        return ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(l0op::ViewCopy(yScaleResult, params.yScale, executor) != nullptr,
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_INNER_NULLPTR,
+                 "Check l0op::ViewCopy(yScaleResult, params.yScale, executor) != nullptr failed in %s.", __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
     return ACLNN_SUCCESS;
 }
 

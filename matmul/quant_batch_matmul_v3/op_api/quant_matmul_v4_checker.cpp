@@ -416,7 +416,10 @@ bool CheckDimRange(const aclTensor* x1, const aclTensor* x2, const aclTensor* sc
     int64_t x2MaxDimNum = x2StorageFormat == op::Format::FORMAT_FRACTAL_NZ ? MAX_DIM_NUM_NZ : MAX_DIM_NUM_ND;
     int64_t x2MinDimNum = x2StorageFormat == op::Format::FORMAT_FRACTAL_NZ ? MIN_DIM_NUM_NZ : MIN_DIM_NUM_ND;
     int64_t x2DimNum = x2->GetStorageShape().GetDimNum();
-    CHECK_RET(x2DimNum >= x2MinDimNum && x2DimNum <= x2MaxDimNum, false);
+    OP_CHECK(x2DimNum >= x2MinDimNum && x2DimNum <= x2MaxDimNum,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check x2DimNum >= x2MinDimNum && x2DimNum <= x2MaxDimNum failed."),
+             return false);
     OP_CHECK_MIN_DIM(x1, MIN_DIM_NUM_ND, return false);
     OP_CHECK_MIN_DIM(out, MIN_DIM_NUM_ND, return false);
     OP_CHECK_MAX_DIM(x1, MAX_DIM_NUM_ND, return false);
@@ -711,11 +714,17 @@ static inline bool CheckShape(TupleTensor& mandatoryTensors, TupleOptional& opti
              return false);
     bool inputSupport = IsValidForLargeInput(x1, x2, scale, pertokenScaleOptional);
     if (!(op::GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201 && inputSupport)) {
-        CHECK_RET(MaxDimCheck(x1DimNum, x2DimNum, x1Shape, x2Shape), false);
+        OP_CHECK(MaxDimCheck(x1DimNum, x2DimNum, x1Shape, x2Shape),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check MaxDimCheck(x1DimNum, x2DimNum, x1Shape, x2Shape) failed."),
+                 return false);
     }
 
     if (static_cast<ge::Format>(ge::GetPrimaryFormat(x2->GetStorageFormat())) == Format::FORMAT_FRACTAL_NZ) {
-        CHECK_RET(CheckShapeForWeightNz(x1, x2, transposeX1, transposeX2), false);
+        OP_CHECK(CheckShapeForWeightNz(x1, x2, transposeX1, transposeX2),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckShapeForWeightNz(x1, x2, transposeX1, transposeX2) failed."),
+                 return false);
     }
 
     const auto& scaleShape = scale->GetViewShape();
@@ -723,7 +732,11 @@ static inline bool CheckShape(TupleTensor& mandatoryTensors, TupleOptional& opti
                  (scaleShape.GetDimNum() == 1 && scaleShape.GetDim(0) == x2NDim),
              OP_LOGE(ACLNN_ERR_PARAM_INVALID, "310P per-token quantization requires scale shape [%ld].", x2NDim),
              return false);
-    CHECK_RET(CheckDimValue(scale, offset, pertokenScaleOptional, x2NDim, x1MDim), false);
+    OP_CHECK(
+        CheckDimValue(scale, offset, pertokenScaleOptional, x2NDim, x1MDim),
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                               "Check CheckDimValue(scale, offset, pertokenScaleOptional, x2NDim, x1MDim) failed."),
+        return false);
 
     std::vector<int64_t> batchRecord;
     int64_t inferedOutbatchValue = InferOutputShape(x1, x2, batchRecord);
@@ -736,7 +749,11 @@ static inline bool CheckShape(TupleTensor& mandatoryTensors, TupleOptional& opti
         }
     }
     bool twoDimMatmulCaseFlag = x1DimNum == x2DimNum && x2DimNum == 2;
-    CHECK_RET(CheckOutShape(out, twoDimMatmulCaseFlag, x1MDim, x2NDim, batchRecord), false);
+    OP_CHECK(
+        CheckOutShape(out, twoDimMatmulCaseFlag, x1MDim, x2NDim, batchRecord),
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                               "Check CheckOutShape(out, twoDimMatmulCaseFlag, x1MDim, x2NDim, batchRecord) failed."),
+        return false);
     return true;
 }
 
@@ -912,29 +929,57 @@ static inline bool CheckA8W4Format(const TupleTensor& mandatoryTensors, const Tu
     auto bias = std::get<INDEX_BIAS_IN_OPTIONAL_TUPLE>(optionalTensors);
     auto yScale = std::get<INDEX_Y_SCALE_IN_OPTIONAL_TUPLE>(optionalTensors);
     auto yOffset = std::get<INDEX_Y_OFFSET_IN_OPTIONAL_TUPLE>(optionalTensors);
-    CHECK_RET(x1->GetStorageFormat() == op::Format::FORMAT_ND, false);
-    CHECK_RET(x2->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ, false);
+    OP_CHECK(x1->GetStorageFormat() == op::Format::FORMAT_ND,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check x1->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+             return false);
+    OP_CHECK(x2->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check x2->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ failed."),
+             return false);
     if (IsScaleNzFormat(x2Scale)) {
-        CHECK_RET(IsMicroScaling(x1Scale, x2Scale) && x1->GetDataType() == DataType::DT_FLOAT8_E4M3FN &&
-                      x2->GetDataType() == DataType::DT_FLOAT4_E2M1,
-                  false);
+        OP_CHECK(IsMicroScaling(x1Scale, x2Scale) && x1->GetDataType() == DataType::DT_FLOAT8_E4M3FN &&
+                     x2->GetDataType() == DataType::DT_FLOAT4_E2M1,
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_PARAM_INVALID,
+                     "Check IsMicroScaling(x1Scale, x2Scale) && x1->GetDataType() == DataType::DT_FLOAT8_E4M3FN && "
+                     "x2->GetDataType() == DataType::DT_FLOAT4_E2M1 failed."),
+                 return false);
     } else {
-        CHECK_RET(x2Scale->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(x2Scale->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check x2Scale->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
 
     if (x1Scale != nullptr) {
-        CHECK_RET(x1Scale->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(x1Scale->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check x1Scale->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
     if (bias != nullptr) {
-        CHECK_RET(bias->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(bias->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check bias->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
     if (yScale != nullptr) {
-        CHECK_RET(yScale->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(yScale->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check yScale->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
     if (IsNpuArch92() && yOffset != nullptr) {
-        CHECK_RET(yOffset->GetStorageFormat() == op::Format::FORMAT_ND, false);
+        OP_CHECK(yOffset->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check yOffset->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+                 return false);
     }
-    CHECK_RET(out->GetStorageFormat() == op::Format::FORMAT_ND, false);
+    OP_CHECK(out->GetStorageFormat() == op::Format::FORMAT_ND,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check out->GetStorageFormat() == op::Format::FORMAT_ND failed."),
+             return false);
     return true;
 }
 
@@ -1141,7 +1186,11 @@ static inline bool CheckA8W4Shape(const TupleTensor& mandatoryTensors, const Tup
     }
     const bool isArch92S8S4 = isA8W4Int(x1, x2);
     const bool isHiF4 = x2->GetDataType() == Ops::NN::DT_HIFLOAT4;
-    CHECK_RET(CheckA8W4X1X2Shape(mandatoryTensors, optionalTensors, x1KDim, x2KDim, x2NDim), false);
+    OP_CHECK(CheckA8W4X1X2Shape(mandatoryTensors, optionalTensors, x1KDim, x2KDim, x2NDim),
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check CheckA8W4X1X2Shape(mandatoryTensors, optionalTensors, x1KDim, x2KDim, x2NDim) failed."),
+             return false);
     const int64_t groupSizeX2 = isArch92S8S4 ? std::get<INDEX_GROUP_SIZE_IN_OPTIONAL_TUPLE>(optionalTensors) :
                                                (isHiF4 ? SUPPORTED_GROUP_SIZE_HIF4 : SUPPORTED_GROUP_SIZE);
     if (isArch92S8S4 && !IsAligned(x2KDim, groupSizeX2)) {
@@ -1154,9 +1203,20 @@ static inline bool CheckA8W4Shape(const TupleTensor& mandatoryTensors, const Tup
     int64_t groupDimX2 = (x2KDim + groupSizeX2 - 1) / groupSizeX2;
     int64_t groupDimM = x1MDim;
     int64_t groupDimN = x2NDim;
-    CHECK_RET(CheckA8W4ScaleX1Shape(optionalTensors, mandatoryTensors, groupDimM, groupDimK), false);
-    CHECK_RET(CheckA8W4ScaleX2Shape(optionalTensors, mandatoryTensors, groupDimN, groupDimX2, transposeX2), false);
-    CHECK_RET(CheckA8W4OutAndBiasShape(optionalTensors, x1MDim, x2NDim, out), false);
+    OP_CHECK(CheckA8W4ScaleX1Shape(optionalTensors, mandatoryTensors, groupDimM, groupDimK),
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check CheckA8W4ScaleX1Shape(optionalTensors, mandatoryTensors, groupDimM, groupDimK) failed."),
+             return false);
+    OP_CHECK(CheckA8W4ScaleX2Shape(optionalTensors, mandatoryTensors, groupDimN, groupDimX2, transposeX2),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckA8W4ScaleX2Shape(optionalTensors, mandatoryTensors, groupDimN, "
+                                    "groupDimX2, transposeX2) failed."),
+             return false);
+    OP_CHECK(CheckA8W4OutAndBiasShape(optionalTensors, x1MDim, x2NDim, out),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                    "Check CheckA8W4OutAndBiasShape(optionalTensors, x1MDim, x2NDim, out) failed."),
+             return false);
     return true;
 }
 
@@ -1164,11 +1224,23 @@ static inline aclnnStatus CheckParamsA8W4(const TupleTensor& mandatoryTensors, c
                                           const TupleAttr& boolsTrans, const aclTensor* out)
 {
     // 1. 校验dtype是否符合要求
-    CHECK_RET(CheckA8W4Dtype(mandatoryTensors, optionalTensors, out), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(
+        CheckA8W4Dtype(mandatoryTensors, optionalTensors, out),
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                               "Check CheckA8W4Dtype(mandatoryTensors, optionalTensors, out) failed in %s.", __func__),
+        return ACLNN_ERR_PARAM_INVALID);
     // 2. 检查format是否符合要求
-    CHECK_RET(CheckA8W4Format(mandatoryTensors, optionalTensors, out), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(
+        CheckA8W4Format(mandatoryTensors, optionalTensors, out),
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                               "Check CheckA8W4Format(mandatoryTensors, optionalTensors, out) failed in %s.", __func__),
+        return ACLNN_ERR_PARAM_INVALID);
     // 3. 检查shape是否符合要求
-    CHECK_RET(CheckA8W4Shape(mandatoryTensors, optionalTensors, boolsTrans, out), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckA8W4Shape(mandatoryTensors, optionalTensors, boolsTrans, out),
+             OP_LOGE_WITHOUT_REPORT(
+                 ACLNN_ERR_PARAM_INVALID,
+                 "Check CheckA8W4Shape(mandatoryTensors, optionalTensors, boolsTrans, out) failed in %s.", __func__),
+             return ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }
 
@@ -1198,7 +1270,10 @@ static aclnnStatus CheckParamsDAV3510(TupleTensor mandatoryTensors, TupleOptiona
     if (isMx(scale)) {
         QuantMatmulChecker qmmV3Checker(inputTensors, quantTensors, boolsTrans, out, false, apiName);
         qmmV3Checker.Init();
-        CHECK_RET(qmmV3Checker.InferGroupSize(groupSizeReal), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(qmmV3Checker.InferGroupSize(groupSizeReal),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check qmmV3Checker.InferGroupSize(groupSizeReal) failed in %s.", __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
         OP_LOGD("Infer groupSize success. groupSize: %ld.", groupSizeReal);
     }
     const TupleQuant quantTuples = std::tie(
@@ -1303,16 +1378,32 @@ aclnnStatus CheckParams(TupleTensor mandatoryTensors, TupleOptional optionalTens
         return CheckParamsDAV3510(mandatoryTensors, optionalTensors, boolsTrans, out, apiName);
     } else {
         // 1. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
-        CHECK_RET(CheckDtypeValid(mandatoryTensors, optionalTensors, out, isA4W4), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckDtypeValid(mandatoryTensors, optionalTensors, out, isA4W4),
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_PARAM_INVALID,
+                     "Check CheckDtypeValid(mandatoryTensors, optionalTensors, out, isA4W4) failed in %s.", __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
 
         // 2. 检查shape是否符合要求
-        CHECK_RET(CheckShape(mandatoryTensors, optionalTensors, boolsTrans, isA4W4, out), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(
+            CheckShape(mandatoryTensors, optionalTensors, boolsTrans, isA4W4, out),
+            OP_LOGE_WITHOUT_REPORT(
+                ACLNN_ERR_PARAM_INVALID,
+                "Check CheckShape(mandatoryTensors, optionalTensors, boolsTrans, isA4W4, out) failed in %s.", __func__),
+            return ACLNN_ERR_PARAM_INVALID);
 
         // 3. 检查format是否符合要求
-        CHECK_RET(CheckFormat(mandatoryTensors, optionalTensors, isA4W4), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckFormat(mandatoryTensors, optionalTensors, isA4W4),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckFormat(mandatoryTensors, optionalTensors, isA4W4) failed in %s.",
+                                        __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
 
         // 4. 空Tensor处理逻辑
-        CHECK_RET(CheckEmptyTensor(mandatoryTensors), ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckEmptyTensor(mandatoryTensors),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckEmptyTensor(mandatoryTensors) failed in %s.", __func__),
+                 return ACLNN_ERR_PARAM_INVALID);
     }
     OP_LOGD("QuantMatmul check params success.");
     return ACLNN_SUCCESS;

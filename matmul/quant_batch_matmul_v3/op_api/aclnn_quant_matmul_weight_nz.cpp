@@ -90,7 +90,8 @@ static bool CheckWeightNzStorageShape(const op::Shape& nzShape, const op::Shape&
 static const aclTensor* SetTensorToNZFormat(const aclTensor* input, op::Shape& shape, aclOpExecutor* executor)
 {
     auto formatTensor = executor->CreateView(input, shape, input->GetViewOffset());
-    CHECK_RET(formatTensor != nullptr, nullptr);
+    OP_CHECK(formatTensor != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Check formatTensor != nullptr failed."), return nullptr);
     formatTensor->SetStorageFormat(op::Format::FORMAT_FRACTAL_NZ);
     formatTensor->SetOriginalFormat(op::Format::FORMAT_ND);
     formatTensor->SetViewShape(input->GetViewShape());
@@ -261,12 +262,18 @@ static aclnnStatus preProcessTensor(const aclTensor* x1, const aclTensor* x2, co
         // mx场景下修正x1_scale和x2_scale的1维的storage shape
         if (x1Scale != nullptr) {
             auto ret = modifyScaleStorageShape(x1Scale);
-            CHECK_RET(ret == ACLNN_SUCCESS, ret);
+            OP_CHECK(ret == ACLNN_SUCCESS,
+                     OP_LOGE_WITHOUT_REPORT(
+                         ret, "Check ret == ACLNN_SUCCESS failed after modifyScaleStorageShape() in %s.", __func__),
+                     return ret);
         }
 
         if (x2Scale != nullptr) {
             auto ret = modifyScaleStorageShape(x2Scale);
-            CHECK_RET(ret == ACLNN_SUCCESS, ret);
+            OP_CHECK(ret == ACLNN_SUCCESS,
+                     OP_LOGE_WITHOUT_REPORT(
+                         ret, "Check ret == ACLNN_SUCCESS failed after modifyScaleStorageShape() in %s.", __func__),
+                     return ret);
         }
     }
 
@@ -312,11 +319,19 @@ aclnnStatus aclnnQuantMatmulWeightNzGetWorkspaceSize(const aclTensor* x1, const 
         return ACLNN_ERR_PARAM_INVALID;
     }
     auto ret = quant_matmul_v4::internal::CheckWeightNzParamsDAV3510(x1, x2, x1Scale, x2Scale, out);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(
+        ret == ACLNN_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(
+            ret,
+            "Check ret == ACLNN_SUCCESS failed after quant_matmul_v4::internal::CheckWeightNzParamsDAV3510() in %s.",
+            __func__),
+        return ret);
 
     // 修改传入tensor的format和shape
     ret = preProcessTensor(x1, x2, x1Scale, x2Scale);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ret, "Check ret == ACLNN_SUCCESS failed after preProcessTensor() in %s.", __func__),
+             return ret);
 
     if (!isA8W4Int(x1, x2)) {
         transposeX2 = quant_matmul_v4::internal::GetTransposeAttrValue(x2, transposeX2, false);
@@ -332,19 +347,34 @@ aclnnStatus aclnnQuantMatmulWeightNzGetWorkspaceSize(const aclTensor* x1, const 
     }
 
     auto uniqueExecutor = CREATE_EXECUTOR();
-    CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
+    OP_CHECK(uniqueExecutor.get() != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_CREATE_EXECUTOR,
+                                    "Check uniqueExecutor.get() != nullptr failed in %s.", __func__),
+             return ACLNN_ERR_INNER_CREATE_EXECUTOR);
     // Check the ND activation against the original weight strides before building the private NZ view.
     Ops::NN::QuantMatmulBatchShapes shapes;
     if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x1, x2, x1Scale, out, shapes)) {
-        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, x1Scale, shapes, uniqueExecutor.get()),
-                  ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, x1Scale, shapes, uniqueExecutor.get()),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                        "Check Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, x1Scale, shapes, "
+                                        "uniqueExecutor.get()) failed in %s.",
+                                        __func__),
+                 return ACLNN_ERR_INNER_NULLPTR);
     }
     x2 = SetTensorToNZFormat(x2, weightNzShape, uniqueExecutor.get());
-    CHECK_RET(x2 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    OP_CHECK(x2 != nullptr,
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                    "Check x2 != nullptr failed after SetTensorToNZFormat() in %s.", __func__),
+             return ACLNN_ERR_INNER_NULLPTR);
     ret = quant_matmul_v4::internal::aclnnQuantMatmulGetWorkspaceSizeCommonProcess(
         std::tie(x1, x2, x2Scale), std::tie(x2Offset, x1Scale, bias, yScale, yOffset, groupSize),
         std::tie(transposeX1, transposeX2), out, uniqueExecutor.get(), "aclnnQuantMatmulWeightNzGetWorkspaceSize");
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    OP_CHECK(ret == ACLNN_SUCCESS,
+             OP_LOGE_WITHOUT_REPORT(ret,
+                                    "Check ret == ACLNN_SUCCESS failed after "
+                                    "quant_matmul_v4::internal::aclnnQuantMatmulGetWorkspaceSizeCommonProcess() in %s.",
+                                    __func__),
+             return ret);
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();
     uniqueExecutor.ReleaseTo(executor);
     return ACLNN_SUCCESS;
