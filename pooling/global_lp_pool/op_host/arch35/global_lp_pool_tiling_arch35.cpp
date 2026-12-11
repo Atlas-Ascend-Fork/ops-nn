@@ -430,6 +430,16 @@ void ComputeFusedALoopSplit(TilingCtx& tc)
     tc.usedCoreNum = (tc.aSmallCoreLoopCnt > 0) ? static_cast<int32_t>(cn) : tc.aBigCoreCnt;
 }
 
+// ─── SetInvP: 1/p 以 double-float（invP + invPLo）下发 ───
+// 后处理 y = s^(1/p) 的相对误差等于指数的绝对误差，单个 fp32 的 1/p 舍入误差
+// （≤ 2^-24）会被 |ln y| 放大成系统性的输出偏差，故把低位一并传给 kernel。
+static void SetInvP(GlobalLpPoolTilingData* td, float p)
+{
+    const double invP = (p != 0.0f) ? (1.0 / static_cast<double>(p)) : 0.0;
+    td->invP = static_cast<float>(invP);
+    td->invPLo = static_cast<float>(invP - static_cast<double>(td->invP));
+}
+
 // ─── 5. FillAndLogTilingData ───
 ge::graphStatus FillAndLogTilingData(gert::TilingContext* ctx, const TilingCtx& tc)
 {
@@ -501,7 +511,7 @@ ge::graphStatus FillAndLogTilingData(gert::TilingContext* ctx, const TilingCtx& 
 
     // Operator-specific
     tilingData->p = tc.p;
-    tilingData->invP = (tc.p != 0.0f) ? (1.0f / tc.p) : 0.0f;
+    SetInvP(tilingData, tc.p);
 
     // 全量 INFO 日志：pattern / UB 切分 / 多核 / buffer 一次打全，便于问题定位
     OP_LOGI(ctx, "tiling pattern: axisNum=%d isTailA=%d A=%ld R=%ld aSplitAxisIdx=%d rSplitAxisIdx=%d",
@@ -546,7 +556,7 @@ static void FillEmptyTilingCommon(gert::TilingContext* ctx, TilingCtx& tc)
     td->innerRProd = INNER_R_PROD;
     td->innerRProdAlign = INNER_R_PROD;
     td->p = tc.p;
-    td->invP = (tc.p != 0.0f) ? (1.0f / tc.p) : 0.0f;
+    SetInvP(td, tc.p);
 }
 
 static void FillEmptyATilingData(gert::TilingContext* ctx, TilingCtx& tc)

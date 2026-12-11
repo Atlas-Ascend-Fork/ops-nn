@@ -9,6 +9,8 @@
  */
 #pragma once
 
+#include <limits>
+
 #include "kernel_operator.h"
 #include "global_lp_pool_tiling_data.h"
 #include "global_lp_pool_tiling_key.h"
@@ -28,6 +30,18 @@ static constexpr AscendC::Reg::ExpSpecificMode kExpFtzFalse = {AscendC::Reg::Mas
                                                                AscendC::ExpAlgo::PRECISION_1ULP_FTZ_FALSE};
 static constexpr AscendC::Reg::SqrtSpecificMode kSqrtFtzFalse = {AscendC::Reg::MaskMergeMode::ZEROING, false,
                                                                  AscendC::SqrtAlgo::PRECISION_0ULP_FTZ_FALSE};
+
+// ln(FLT_MAX)：正常 fp32 数的 |ln s| 上界。|1/p| 超过 FLT_MAX / |ln FLT_MAX| 时指数
+// ln(s)·(1/p) 会溢出成 ±inf，其低位 e_lo 也随之变成 ∓inf，结果会变号（inf·-inf）
+// 或成为 NaN（0·inf），此时退回单链。
+static constexpr float kInvPExpOverflow = std::numeric_limits<float>::max() / 88.7228390f;
+
+// 补偿结果 exp(e_hi)·(1 + e_lo) 用 1 + e_lo 近似 exp(e_lo)，一阶截断误差约为 e_lo²/2。
+// 只在 |e_lo| ≤ 2^-13 时采用补偿结果：此时截断误差 ≤ 2^-27（1/16 ulp），低于补偿链
+// 自身两次舍入的量级（各 ≤ 2^-24）。|e_lo| 约为 3u·|ln(s)/p| + 2u·|1/p|：前者在
+// exp(e_hi) 未溢出时 ≤ 1.6e-5，后者随 |1/p| 增大；p 很小时 |e_lo| 可达 O(1) 以上，
+// 而 exp(e_hi) 已是 ±inf / 0，乘上 1 + e_lo 会变号或产生 NaN，必须沿用单链结果。
+static constexpr float kMaxExpLo = 1.220703125e-4f; // 2^-13
 
 // ─── FindNearestPower2 (using ScalarCountLeadingZero) ──────────────────────
 __aicore__ static inline uint64_t FindNearestPower2(uint64_t value)
@@ -95,6 +109,7 @@ public:
         isTailR_ = ((tilingData->axisNum % GLLP_AXIS_INTERVAL) == 0);
         p_ = tilingData->p;
         invP_ = tilingData->invP;
+        invPLo_ = tilingData->invPLo;
 
         int64_t rTotal = rLoopCntTotal_;
         bisectionPos_ = static_cast<int64_t>(FindNearestPower2(static_cast<uint64_t>(rTotal)));
@@ -414,8 +429,8 @@ private:
     }
     // ─── PostCastAndStoreVf (eliminates 3× duplicate cast+store in PostElewiseVf) ──
     template <typename DT, bool kNeedCast>
-    __aicore__ inline void PostCastAndStoreVf(AscendC::Reg::RegTensor<float>& f32Reg, AscendC::Reg::MaskReg mask,
-                                              __ubuf__ DT* outPtr, int32_t off)
+    __aicore__ static inline void PostCastAndStoreVf(AscendC::Reg::RegTensor<float>& f32Reg, AscendC::Reg::MaskReg mask,
+                                                     __ubuf__ DT* outPtr, int32_t off)
     {
         if constexpr (kNeedCast) {
             static constexpr AscendC::Reg::CastTrait kCtNarrow = {
@@ -426,6 +441,84 @@ private:
             AscendC::Reg::StoreAlign<DT, AscendC::Reg::StoreDist::DIST_PACK_B32>(outPtr + off, b16Reg, mask);
         } else {
             AscendC::Reg::StoreAlign<float>(outPtr + off, f32Reg, mask);
+        }
+    }
+
+    // ─── PostInvPowerVf: s^(1/p)，指数按 double-float（hi + lo）计算 ──
+    // exp(e) 的输出相对误差就是指数 e 的绝对误差。Ln 的 1 ulp 是对 L=ln(s) 的
+    // 相对误差，进入指数后变成 |L|·ulp 的绝对误差并被 1/p 放大，单条
+    // exp(ln(s)·invP) 链的误差上界为 (|ln y| + 1)·3u（输出离 1 越远越差）。
+    // 这里把低位补回来，每一步都只依赖 FMA 的单次舍入：
+    //   L_lo = s·exp(-L_hi) - 1                    Ln 丢掉的低位（误差与 |L| 无关）
+    //   e_lo = fma(L_hi, invP, -e_hi) + L_hi·invP_lo + L_lo·invP
+    //                                              乘法舍入掉的低位 + 1/p 的低位 + L_lo 的贡献
+    //   y    = exp(e_hi)·(1 + e_lo)            不能写成 y_hi + y_hi·e_lo：y_hi=inf 且
+    //                                          e_lo<0 时会得到 inf-inf=NaN
+    // 仅对正常范围内的 s、且 |e_lo| ≤ kMaxExpLo 的通道生效（一阶近似成立的前提）；
+    // 其余通道保留单链结果：0 / 次正规 / inf / NaN 的 s（次正规 s 会让 exp(-L_hi) 溢出，
+    // s=0/inf 会产生 inf·0），以及 p 很小导致 |e_lo| 过大的通道（此时 exp(e_hi) 已是
+    // ±inf / 0，乘上 1 + e_lo 会变号或产生 NaN）。
+    // invPReg / invPLoReg 是循环不变的寄存器常量，由调用方在循环外 Duplicate。
+    __aicore__ static inline void PostInvPowerVf(AscendC::Reg::RegTensor<float>& sReg,
+                                                 AscendC::Reg::RegTensor<float>& outReg, AscendC::Reg::MaskReg& mask,
+                                                 float invPVal, AscendC::Reg::RegTensor<float>& invPReg,
+                                                 AscendC::Reg::RegTensor<float>& invPLoReg)
+    {
+        AscendC::Reg::RegTensor<float> lHi, lLo, eHi, tmp;
+        AscendC::Reg::MaskReg mLow, mHigh, mNormal;
+
+        AscendC::Reg::Ln<float, &kLnFtzFalse>(lHi, sReg, mask);
+        AscendC::Reg::Muls(tmp, lHi, invPVal, mask);
+        AscendC::Reg::Exp<float, &kExpFtzFalse>(outReg, tmp, mask);
+
+        AscendC::Reg::Compares<float, CMPMODE::GE>(mLow, sReg, std::numeric_limits<float>::min(), mask);
+        AscendC::Reg::Compares<float, CMPMODE::LE>(mHigh, sReg, std::numeric_limits<float>::max(), mask);
+        AscendC::Reg::MaskAnd(mNormal, mLow, mHigh, mask);
+
+        AscendC::Reg::Neg(tmp, lHi, mask);
+        AscendC::Reg::Exp<float, &kExpFtzFalse>(eHi, tmp, mask);
+        AscendC::Reg::Duplicate(lLo, -1.0f, mask);
+        AscendC::Reg::MulAddDst(lLo, sReg, eHi, mask);
+
+        AscendC::Reg::Muls(eHi, lHi, invPVal, mask);
+        AscendC::Reg::Neg(tmp, eHi, mask);
+        AscendC::Reg::MulAddDst(tmp, lHi, invPReg, mask);
+        AscendC::Reg::MulAddDst(tmp, lHi, invPLoReg, mask);
+        AscendC::Reg::MulAddDst(tmp, lLo, invPReg, mask);
+
+        AscendC::Reg::Exp<float, &kExpFtzFalse>(lHi, eHi, mask);
+        AscendC::Reg::Abs(eHi, tmp, mask);
+        AscendC::Reg::Compares<float, CMPMODE::LE>(mLow, eHi, kMaxExpLo, mask);
+        AscendC::Reg::MaskAnd(mHigh, mNormal, mLow, mask);
+        AscendC::Reg::Adds(lLo, tmp, 1.0f, mask);
+        AscendC::Reg::Mul(lHi, lHi, lLo, mask);
+        AscendC::Reg::Select(outReg, lHi, outReg, mHigh);
+    }
+
+    // ─── PostInvPowerPlainVf: 单链 exp(ln(Σ)·invP) ───
+    // 用于两类情形：R == 1（每个输出只对应一个输入元素，后处理与前置逐元素计算
+    // 等量，属于向量瓶颈路径，double-float 会显著拖慢该形态）；|invP| 大到让
+    // 指数 ln(Σ)·invP 溢出（见 kInvPExpOverflow）。
+    template <typename DT, bool kNeedCast>
+    __aicore__ static inline void PostInvPowerPlainVf(__ubuf__ float* rootPtr, __ubuf__ DT* outPtr, uint32_t laneN,
+                                                      float invPVal, uint16_t repeatTime)
+    {
+        __VEC_SCOPE__
+        {
+            AscendC::Reg::RegTensor<float> f32Reg;
+            AscendC::Reg::RegTensor<float> f32Res;
+            AscendC::Reg::MaskReg mask;
+            uint32_t remaining = laneN;
+            for (uint16_t i = 0; i < repeatTime; ++i) {
+                int32_t off = static_cast<int32_t>(i) * VF_VL_F32;
+                mask = AscendC::Reg::UpdateMask<float>(remaining);
+                AscendC::Reg::LoadAlign(f32Reg, rootPtr + off);
+                AscendC::Reg::Ln<float, &kLnFtzFalse>(f32Reg, f32Reg, mask);
+                AscendC::Reg::Muls(f32Reg, f32Reg, invPVal, mask);
+                // FTZ_FALSE 档 Exp 必须非原地（dst != src）。
+                AscendC::Reg::Exp<float, &kExpFtzFalse>(f32Res, f32Reg, mask);
+                PostCastAndStoreVf<DT, kNeedCast>(f32Res, mask, outPtr, off);
+            }
         }
     }
 
@@ -465,23 +558,26 @@ private:
                     PostCastAndStoreVf<D_T, kNeedCast>(f32Reg, mask, outPtr, off);
                 }
             }
+        } else if (axisShape1_ == 1 || invPVal > kInvPExpOverflow || invPVal < -kInvPExpOverflow) {
+            PostInvPowerPlainVf<D_T, kNeedCast>(rootPtr, outPtr, laneN, invPVal, repeatTime);
         } else {
             __VEC_SCOPE__
             {
                 AscendC::Reg::RegTensor<float> f32Reg;
-                AscendC::Reg::RegTensor<float> f32Exp;
+                AscendC::Reg::RegTensor<float> f32Res;
+                AscendC::Reg::RegTensor<float> invPReg;
+                AscendC::Reg::RegTensor<float> invPLoReg;
                 AscendC::Reg::MaskReg mask;
+                AscendC::Reg::Duplicate(invPReg, invPVal);
+                AscendC::Reg::Duplicate(invPLoReg, invPLo_);
                 uint32_t remaining = laneN;
                 for (uint16_t i = 0; i < repeatTime; ++i) {
                     int32_t off = static_cast<int32_t>(i) * VF_VL_F32;
                     mask = AscendC::Reg::UpdateMask<float>(remaining);
                     AscendC::Reg::LoadAlign(f32Reg, rootPtr + off);
-                    // (Σ)^(1/p) = exp(ln(Σ)/p)，同为 Reg:: 寄存器级链。
-                    AscendC::Reg::Ln<float, &kLnFtzFalse>(f32Reg, f32Reg, mask);
-                    AscendC::Reg::Muls(f32Reg, f32Reg, static_cast<float>(invPVal), mask);
-                    // 同 Pre：FTZ_FALSE 档 Exp 必须非原地（dst != src）。
-                    AscendC::Reg::Exp<float, &kExpFtzFalse>(f32Exp, f32Reg, mask);
-                    PostCastAndStoreVf<D_T, kNeedCast>(f32Exp, mask, outPtr, off);
+                    // (Σ)^(1/p)：指数按 double-float 计算，见 PostInvPowerVf。
+                    PostInvPowerVf(f32Reg, f32Res, mask, invPVal, invPReg, invPLoReg);
+                    PostCastAndStoreVf<D_T, kNeedCast>(f32Res, mask, outPtr, off);
                 }
             }
         }
@@ -814,6 +910,7 @@ private:
     bool isTailR_ = true;
     float p_ = 2.0f;
     float invP_ = 0.5f;
+    float invPLo_ = 0.0f;
 
     int64_t bisectionPos_ = 0;
     int64_t bisectionTail_ = 0;

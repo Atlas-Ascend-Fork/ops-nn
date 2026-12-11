@@ -55,6 +55,7 @@ struct GlobalLpPoolTilingData {
     int64_t is_fast_path;     // 1 = no need ClearInnerBurstTailPadVf
 
     // ─── operator-specific ───
-    float p;    // Lp norm power exponent
-    float invP; // = 1.0f / p, precomputed for post-elewise
+    float p;      // Lp norm power exponent
+    float invP;   // = 1.0 / p, high part (precomputed on host for post-elewise)
+    float invPLo; // low part: 1/p ≈ invP + invPLo (double-float, precomputed on host)
 };
