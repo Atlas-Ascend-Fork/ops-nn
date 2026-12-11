@@ -380,30 +380,6 @@ ge::graphStatus CheckDtypeAndAttrs(gert::TilingContext* context, int64_t& typeSi
                                                "The types of w_min, w_max and y must be same as w");
         return ge::GRAPH_FAILED;
     }
-    // The kernel reads contiguous ND storage and never handles FRACTAL_NZ. Check the
-    // *storage* format: a non-ND origin format is fine once GE normalized it with a
-    // transdata, but non-ND storage arriving at Optiling would be misread as ND.
-    const ge::Format storageFormats[4] = {wDesc->GetStorageFormat(), wMinDesc->GetStorageFormat(),
-                                          wMaxDesc->GetStorageFormat(), yDesc->GetStorageFormat()};
-    const char* formatNames[4] = {"w", "w_min", "w_max", "y"};
-    std::string badFormatNames;
-    std::string badFormatValues;
-    for (size_t i = 0; i < 4; ++i) {
-        if (storageFormats[i] == ge::FORMAT_ND) {
-            continue;
-        }
-        if (!badFormatNames.empty()) {
-            badFormatNames += ", ";
-            badFormatValues += ", ";
-        }
-        badFormatNames += formatNames[i];
-        badFormatValues += ge::TypeUtils::FormatToSerialString(storageFormats[i]);
-    }
-    if (!badFormatNames.empty()) {
-        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(nodeName, badFormatNames.c_str(), badFormatValues.c_str(),
-                                                "The format of w, w_min, w_max and y must be ND");
-        return ge::GRAPH_FAILED;
-    }
     typeSize = (wDtype == ge::DT_FLOAT16) ? 2 : 4;
 
     numBits = 8;

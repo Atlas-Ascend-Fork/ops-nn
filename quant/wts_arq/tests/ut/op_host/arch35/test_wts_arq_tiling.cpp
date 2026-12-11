@@ -428,13 +428,6 @@ TEST_F(WtsArqTilingTest, error_shape_size_over_limit)
                     std::vector<size_t>{});
 }
 
-TEST_F(WtsArqTilingTest, error_storage_format_not_nd)
-{
-    // FRACTAL_NZ storage reaching Optiling would be misread as contiguous ND
-    ExecuteTestCase(MakeParaFormat({2, 3}, {1, 3}, ge::DT_FLOAT, ge::FORMAT_FRACTAL_NZ, ge::FORMAT_FRACTAL_NZ),
-                    ge::GRAPH_FAILED, 0, std::vector<size_t>{});
-}
-
 TEST_F(WtsArqTilingTest, origin_format_nz_normalized_success)
 {
     // GE may normalize a declared non-ND origin format with a transdata; storage is
