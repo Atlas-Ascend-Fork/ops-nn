@@ -67,6 +67,7 @@ protected:
     ge::graphStatus DoOpTiling();
     ge::graphStatus DoLibApiTiling();
     uint64_t GetTilingKey() const;
+    uint64_t GetComputeDtypeMode() const;
 
 public:
     int64_t coreNum = 1;

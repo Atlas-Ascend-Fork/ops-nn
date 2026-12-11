@@ -31,10 +31,13 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_NUM) inline void InplaceIndexFil
 {
     COM_T threadIdx = static_cast<COM_T>(blockIdx * Simt::GetThreadNum() + Simt::GetThreadIdx());
     COM_T threadNum = static_cast<COM_T>(blockNum * Simt::GetThreadNum());
+    int64_t nSigned = static_cast<int64_t>(n);
     for (COM_T idx = threadIdx; idx < indicesNum; idx += threadNum) {
-        INDICES_T nIdx = static_cast<INDICES_T>(indices[idx]);
-        nIdx = nIdx >= 0 ? nIdx : nIdx + static_cast<INDICES_T>(n);
-        if (nIdx < 0 || nIdx >= static_cast<INDICES_T>(n)) {
+        int64_t nIdx = static_cast<int64_t>(indices[idx]);
+        if (nIdx < 0) {
+            nIdx += nSigned;
+        }
+        if (nIdx < 0 || nIdx >= nSigned) {
             continue;
         }
         mask[nIdx] = static_cast<int8_t>(1);
