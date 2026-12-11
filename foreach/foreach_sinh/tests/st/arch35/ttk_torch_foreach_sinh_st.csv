@@ -1,0 +1,8 @@
+testcase_name,api_name,tensor_view_shapes,tensor_dtypes,tensor_formats,tensor_storage_shapes,tensor_view_strides,tensor_view_offsets,attributes,output_tensor_indexes,golden_api,input_data_ranges,precision_tolerances,absolute_precision,remark
+S1_fp16_min_subnormal_to_zero,torch._foreach_sinh,"(((1,),),((1,),),)","(('float16',),('float16',),)","(('ND',),('ND',),)",,,,,"(1,)",,"(((5.960464477539063e-08,5.960464477539063e-08,),),None,)",,,fp16 最小次正规数 2^-24
+S2_fp16_subnormal_pos_1ulp,torch._foreach_sinh,"(((1,),),((1,),),)","(('float16',),('float16',),)","(('ND',),('ND',),)",,,,,"(1,)",,"(((3e-05,3e-05,),),None,)",,,fp16 次正规正数
+S3_fp16_subnormal_neg_1ulp,torch._foreach_sinh,"(((1,),),((1,),),)","(('float16',),('float16',),)","(('ND',),('ND',),)",,,,,"(1,)",,"(((-3e-05,-3e-05,),),None,)",,,fp16 次正规负数（符号分支）
+S4_bf16_tiny_half_ulp,torch._foreach_sinh,"(((1,),),((1,),),)","(('bfloat16',),('bfloat16',),)","(('ND',),('ND',),)",,,,,"(1,)",,"(((5e-08,5e-08,),),None,)",,,bf16 小值
+S5_fp32_tiny_rel_err,torch._foreach_sinh,"(((8,),),((8,),),)","(('float32',),('float32',),)","(('ND',),('ND',),)",,,,,"(1,)",,"(((2.5e-05,4.5e-05,),),None,)",,,fp32 小值（非次正规），8 元素窄区间
+S6_fp32_extreme_underflow,torch._foreach_sinh,"(((8,),),((8,),),)","(('float32',),('float32',),)","(('ND',),('ND',),)",,,,,"(1,)",,"(((3e-08,7e-08,),),None,)",,,fp32 极小数，8 元素窄区间
+S7_tensorlist_fp16_mixed_tiny,torch._foreach_sinh,"(((1,),(1,),(1,),),((1,),(1,),(1,),),)","(('float16','float16','float16',),('float16','float16','float16',),)","(('ND','ND','ND',),('ND','ND','ND',),)",,,,,"(1,)",,"(((5.960464477539063e-08,5.960464477539063e-08,),(3e-05,3e-05,),(-3e-05,-3e-05,),),None,)",,,TensorList：3 个单元素 fp16 张量
