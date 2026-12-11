@@ -248,6 +248,59 @@ TEST_P(QuantMatmulActivationQuantAclnnTest, CsvTest)
     EXPECT_EQ(aclRet, expectRet) << "caseName=" << param.caseName;
 }
 
+TEST(QuantMatmulActivationQuantBroadcastBatch, SharedOperandAndScaleUseSingletonWorkspace)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    struct Case {
+        bool sharedX1;
+        bool weightNz;
+    };
+    // B=4, M=32, K=256, N=128. MX pairs scales for groups of 32 along K (inputs) or N (output).
+    const Case cases[] = {{true, false}, {false, false}, {true, true}};
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.sharedX1 ? "shared x1" : "shared x2");
+        SCOPED_TRACE(c.weightNz ? "WeightNZ" : "ND");
+        auto query = [&c](int64_t batch, int64_t scaleBatch, uint64_t& workspace) {
+            const auto x1 = c.sharedX1 ? TensorDesc({batch, 32, 256}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND, {0, 256, 1}, 0,
+                                                    {1, 32, 256}) :
+                                         TensorDesc({4, 32, 256}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+            auto x2 = c.sharedX1 ? TensorDesc({4, 256, 128}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND) :
+                                   TensorDesc({batch, 256, 128}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND, {0, 128, 1}, 0,
+                                              {1, 256, 128});
+            if (c.weightNz) {
+                // FP8 NZ storage is [B, N/32, K/16, 16, 32].
+                x2 = TensorDesc({4, 256, 128}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_FRACTAL_NZ, {}, 0, {4, 4, 16, 16, 32});
+            }
+            const auto x1Scale = c.sharedX1 ? TensorDesc({scaleBatch, 32, 4, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND,
+                                                         {0, 8, 2, 1}, 0, {1, 32, 4, 2}) :
+                                              TensorDesc({4, 32, 4, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+            const auto x2Scale = c.sharedX1 ? TensorDesc({4, 4, 128, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND) :
+                                              TensorDesc({scaleBatch, 4, 128, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND,
+                                                         {0, 256, 2, 1}, 0, {1, 4, 128, 2});
+            char activation[] = "gelu_tanh";
+            char quantMode[] = "mx";
+            char roundMode[] = "rint";
+            // groupSize=0 uses MX (1, 1, 32). scaleAlg=0 selects OCP shared exponents and ignores dstTypeMax.
+            const auto inputs = INPUT(x1, x2, x1Scale, x2Scale, nullptr, false, false, int64_t{0}, activation,
+                                      quantMode, roundMode, int64_t{0}, 0.0);
+            const auto outputs = OUTPUT(TensorDesc({4, 32, 128}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND),
+                                        TensorDesc({4, 32, 2, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND));
+            if (c.weightNz) {
+                auto ut = OP_API_UT(aclnnQuantMatmulActivationQuantWeightNz, inputs, outputs);
+                return ut.TestGetWorkspaceSize(&workspace);
+            }
+            auto ut = OP_API_UT(aclnnQuantMatmulActivationQuant, inputs, outputs);
+            return ut.TestGetWorkspaceSize(&workspace);
+        };
+        uint64_t expanded = 0;
+        uint64_t singleton = 0;
+        ASSERT_EQ(query(4, 4, expanded), ACLNN_SUCCESS);
+        ASSERT_EQ(query(1, 1, singleton), ACLNN_SUCCESS);
+        EXPECT_EQ(expanded, singleton);
+        EXPECT_EQ(query(4, 1, expanded), ACLNN_ERR_PARAM_INVALID);
+    }
+}
+
 TEST(QuantMatmulActivationQuantBias, StridedViewsKeepLogicalShapeForBothInterfaces)
 {
     // These stride/offset combinations cannot be represented by the current CSV schema.

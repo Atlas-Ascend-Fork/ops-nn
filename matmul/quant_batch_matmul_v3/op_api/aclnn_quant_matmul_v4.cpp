@@ -21,6 +21,7 @@
 #include "log/log.h"
 #include "matmul/common/op_host/log_format_util.h"
 #include "matmul/common/op_host/op_api/matmul_util.h"
+#include "matmul/common/op_host/op_api/quant_matmul_util.h"
 #include "quant_matmul_v3.h"
 #include "matmul/common/op_host/op_api/quant_matmul_v4.h"
 #include "aclnn_kernels/transdata.h"
@@ -53,6 +54,15 @@ aclnnStatus aclnnQuantMatmulV3GetWorkspaceSize(const aclTensor* x1, const aclTen
     const aclTensor* tempYScalePtr = nullptr;
     const aclTensor* tempYOffsetPtr = nullptr;
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
+    Ops::NN::QuantMatmulBatchShapes shapes;
+    if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x1, x2, tempPtr, out, shapes)) {
+        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, tempPtr, shapes, uniqueExecutor.get()),
+                  ACLNN_ERR_INNER_NULLPTR);
+    }
+    if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x2, x1, scale, out, shapes)) {
+        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, scale, shapes, uniqueExecutor.get()),
+                  ACLNN_ERR_INNER_NULLPTR);
+    }
     int64_t groupSize = 0;
     auto ret = quant_matmul_v4::internal::aclnnQuantMatmulGetWorkspaceSizeCommonProcess(
         std::tie(x1, x2, scale), std::tie(offset, tempPtr, bias, tempYScalePtr, tempYOffsetPtr, groupSize),
@@ -77,6 +87,15 @@ aclnnStatus aclnnQuantMatmulV4GetWorkspaceSize(const aclTensor* x1, const aclTen
     const aclTensor* tempYScalePtr = nullptr;
     const aclTensor* tempYOffsetPtr = nullptr;
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
+    Ops::NN::QuantMatmulBatchShapes shapes;
+    if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x1, x2, pertokenScaleOptional, out, shapes)) {
+        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, pertokenScaleOptional, shapes, uniqueExecutor.get()),
+                  ACLNN_ERR_INNER_NULLPTR);
+    }
+    if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x2, x1, scale, out, shapes)) {
+        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, scale, shapes, uniqueExecutor.get()),
+                  ACLNN_ERR_INNER_NULLPTR);
+    }
     int64_t groupSize = 0;
     auto ret = quant_matmul_v4::internal::aclnnQuantMatmulGetWorkspaceSizeCommonProcess(
         std::tie(x1, x2, scale),

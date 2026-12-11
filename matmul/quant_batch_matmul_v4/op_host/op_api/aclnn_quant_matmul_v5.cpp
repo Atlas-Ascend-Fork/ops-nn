@@ -1029,6 +1029,14 @@ static aclnnStatus PreMatmulCalcProcess(TupleInput& inputTensors, TupleQuant& qu
     auto existenceRet = CheckInputExistence(inputTensors, quantTensors, out, isA8W4);
     CHECK_RET(existenceRet == ACLNN_SUCCESS, existenceRet);
 
+    Ops::NN::QuantMatmulBatchShapes shapes;
+    if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x1, x2, x1Scale, out, shapes)) {
+        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x1, x1Scale, shapes, executor), ACLNN_ERR_INNER_NULLPTR);
+    }
+    if (Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(x2, x1, x2Scale, out, shapes)) {
+        CHECK_RET(Ops::NN::CollapseQuantMatmulBroadcastBatch(x2, x2Scale, shapes, executor), ACLNN_ERR_INNER_NULLPTR);
+    }
+
     bool tempTransposeValue = false;
     CHECK_RET(TensorContiguousProcess(x1, transposeX1, executor), ACLNN_ERR_INNER_NULLPTR);
     if (x1Scale != nullptr) {

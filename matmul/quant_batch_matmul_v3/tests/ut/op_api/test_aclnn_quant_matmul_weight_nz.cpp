@@ -468,6 +468,40 @@ TEST(QuantBatchMatmulWeightNzEmptyTensor, RejectsZeroKWithNonEmptyOutput)
     EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
 }
 
+TEST(QuantMatmulWeightNzBroadcastBatch, SharedActivationAndScaleUseSingletonWorkspace)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t MX_GROUP_SIZE = 0x0001'0001'0020; // 16-bit M, N, K fields for (1, 1, 32).
+    // For B=4, M=32, K=256, N=128, NZ stores [B, N/32, K/16, 16, 32] and MX stores K/32 scales in pairs.
+    const TensorDesc weight({4, 256, 128}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_FRACTAL_NZ, {}, 0, {4, 4, 16, 16, 32});
+    const TensorDesc weightScale({4, 4, 128, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+    const TensorDesc out({4, 32, 128}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto query = [MX_GROUP_SIZE, &weightScale, &out](int64_t batch, int64_t scaleBatch, const TensorDesc& x2,
+                                                     uint64_t& workspace, bool torchFormats = false) {
+        const TensorDesc x1({batch, 32, 256}, ACL_FLOAT8_E4M3FN, torchFormats ? ACL_FORMAT_NCL : ACL_FORMAT_ND,
+                            {0, 256, 1}, 0, {1, 32, 256});
+        const TensorDesc x1Scale({scaleBatch, 32, 4, 2}, ACL_FLOAT8_E8M0,
+                                 torchFormats ? ACL_FORMAT_NCHW : ACL_FORMAT_ND, {0, 8, 2, 1}, 0, {1, 32, 4, 2});
+        auto ut = OP_API_UT(aclnnQuantMatmulWeightNz,
+                            INPUT(x1, x2, x1Scale, weightScale, nullptr, nullptr, nullptr, nullptr, nullptr, false,
+                                  false, MX_GROUP_SIZE),
+                            OUTPUT(out));
+        return ut.TestGetWorkspaceSize(&workspace);
+    };
+    uint64_t expanded = 0;
+    uint64_t singleton = 0;
+    for (bool torchFormats : {false, true}) {
+        SCOPED_TRACE(torchFormats);
+        ASSERT_EQ(query(4, 4, weight, expanded, torchFormats), ACLNN_SUCCESS);
+        ASSERT_EQ(query(1, 1, weight, singleton, torchFormats), ACLNN_SUCCESS);
+        EXPECT_EQ(expanded, singleton);
+    }
+    EXPECT_EQ(query(4, 1, weight, expanded), ACLNN_ERR_PARAM_INVALID);
+    const TensorDesc compactWeight({4, 256, 128}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_FRACTAL_NZ, {0, 128, 1}, 0,
+                                   {1, 4, 16, 16, 32});
+    EXPECT_EQ(query(4, 4, compactWeight, expanded), ACLNN_ERR_PARAM_INVALID);
+}
+
 TEST(QuantBatchMatmulWeightNzScaleStorage, ModifyScaleStorageShapeNormal)
 {
     op::NpuArchManager archManager(Ops::Base::DAV_3510);
