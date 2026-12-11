@@ -302,6 +302,11 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
 ```cpp
+// 本示例演示 aclnnThnnFusedGruCellBackward 的完整两段式调用流程。
+// 示例构造 gradHy (4, 8)、storage (4, 40)、门梯度输出 gradInputGates/gradHiddenGates (4, 24)、
+// gradHx (4, 8) 和 bias 输出 (24,)。先调用 aclnnThnnFusedGruCellBackwardGetWorkspaceSize
+// 获取 workspaceSize 和 executor，再调用 aclnnThnnFusedGruCellBackward 执行计算。
+// 预期两段接口均返回 ACLNN_SUCCESS，输出形状与上述构造一致。
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -347,7 +352,7 @@ int main() {
     int64_t gatesStrides[2] = {3 * H, 1};
     int64_t biasDims[1] = {3 * H};
     int64_t biasStrides[1] = {1};
-    size_t elemBytes = 4;  // FLOAT = 4 bytes
+    size_t elemBytes = 4;  // FLOAT = 4 Byte
 
     void* devGradHy = nullptr;
     void* devStorage = nullptr;

@@ -300,6 +300,12 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
 The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```cpp
+// This example demonstrates the complete two-phase call flow of aclnnThnnFusedGruCellBackward.
+// It constructs gradHy (4, 8), storage (4, 40), the gate-gradient outputs
+// gradInputGates/gradHiddenGates (4, 24), gradHx (4, 8), and the bias outputs (24,).
+// It first calls aclnnThnnFusedGruCellBackwardGetWorkspaceSize to obtain workspaceSize and executor,
+// then calls aclnnThnnFusedGruCellBackward to execute the computation.
+// Both calls are expected to return ACLNN_SUCCESS, and the output shapes match those constructed above.
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -345,7 +351,7 @@ int main() {
     int64_t gatesStrides[2] = {3 * H, 1};
     int64_t biasDims[1] = {3 * H};
     int64_t biasStrides[1] = {1};
-    size_t elemBytes = 4;  // FLOAT = 4 bytes
+    size_t elemBytes = 4;  // FLOAT = 4 Byte
 
     void* devGradHy = nullptr;
     void* devStorage = nullptr;
