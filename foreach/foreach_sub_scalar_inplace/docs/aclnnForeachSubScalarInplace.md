@@ -149,20 +149,21 @@ aclnnStatus aclnnForeachSubScalarInplace(
       <td>传入的xRef、scalar是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="2">161002</td>
-      <td>xRef、scalar的数据类型不在支持的范围之内。</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
+      <td>xRef、scalar的数据类型不在支持的范围之内，或scalar与xRef的数据类型组合不支持。</td>
     </tr>
     <tr>
       <td>xRef中存在空指针Tensor。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="4">561002</td>
       <td>xRef中的Tensor的数据类型不一致。</td>
     </tr>
     <tr>
       <td>xRef中的Tensor维度超过8维。</td>
+    </tr>
+    <tr>
+      <td>xRef的Tensor格式为私有格式。</td>
     </tr>
     <tr>
       <td>scalar元素个数不为1。</td>

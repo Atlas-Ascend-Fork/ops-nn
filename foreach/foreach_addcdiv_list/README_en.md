@@ -57,14 +57,14 @@ English | [简体中文](./README.md)
     <tr>
       <td>x2</td>
       <td>Input</td>
-      <td>Empty tensors are supported. Represents the first input tensor list of the division in the mixed operation, which corresponds to `x2` in the formula. The data type and data format are the same as those of the input parameter `x1`, and the shape size (total number of elements) is the same as that of the tensor at the corresponding position in `x1`. The number of dimensions (Dim) of each tensor is not greater than 8. All tensors in this parameter have the same data type.</td>
+      <td>Empty tensors are supported. Represents the first input tensor list of the division in the mixed operation, which corresponds to `x2` in the formula. The data type and data format are the same as those of the input parameter `x1`, and the shape is exactly the same as that of the tensor at the corresponding position in `x1`. The number of dimensions (Dim) of each tensor is not greater than 8. All tensors in this parameter have the same data type.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>x3</td>
       <td>Input</td>
-      <td>Empty tensors are supported. Represents the second input tensor list (divisor) of the division in the mixed operation, which corresponds to `x3` in the formula. The data type and data format are the same as those of the input parameter `x1`, and the shape size (total number of elements) is the same as that of the tensor at the corresponding position in `x1`. The number of dimensions (Dim) of each tensor is not greater than 8. All tensors in this parameter have the same data type.</td>
+      <td>Empty tensors are supported. Represents the second input tensor list (divisor) of the division in the mixed operation, which corresponds to `x3` in the formula. The data type and data format are the same as those of the input parameter `x1`, and the shape is exactly the same as that of the tensor at the corresponding position in `x1`. The number of dimensions (Dim) of each tensor is not greater than 8. All tensors in this parameter have the same data type.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -90,7 +90,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - The tensor lists `x1`, `x2`, and `x3` must contain the same number of tensors, which must be consistent with the number of elements of `y` and `scalars`. A single tensor list contains no more than 256 tensors.
-- The tensors at corresponding positions in the tensor lists `x1`, `x2`, and `x3` must have the same shape size (total number of elements).
+- The tensors at corresponding positions in the tensor lists `x1`, `x2`, and `x3` must have exactly the same shape, meaning that each dimension must be equal.
 
 ## Invocation Description
 

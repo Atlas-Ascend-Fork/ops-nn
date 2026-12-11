@@ -134,7 +134,7 @@ aclnnStatus aclnnForeachAddcdivList(
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize (uint64_t*)</td>
@@ -184,8 +184,8 @@ aclnnStatus aclnnForeachAddcdivList(
       <td>The passed x1, x2, x3, scalars, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>The data type of x1, x2, x3, scalars, or out is not within the supported range.</td>
     </tr>
     <tr>
@@ -195,39 +195,21 @@ aclnnStatus aclnnForeachAddcdivList(
       <td>A null pointer tensor exists in x1, x2, x3, or out.</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="5">561002</td>
-      <td>The shape of x1, x2, x3, or out does not satisfy the constraint.</td>
-    </tr>
-    <tr>
-      <td>The element data types of the tensors in x1, x2, x3, or out are inconsistent.</td>
-    </tr>
-    <tr>
-      <td>The dimension of a tensor in x1, x2, x3, or out exceeds 8.</td>
+      <td>The number of tensors in x1, x2, and x3 must be equal, and out must contain the same number of tensors as x1.</td>
     </tr>
     <tr>
       <td>The number of elements in scalars is inconsistent with the number of tensors in x1.</td>
     </tr>
     <tr>
-      <td>The number of tensors in out and x1 does not satisfy the constraint relationship.</td>
+      <td>The tensor format of x1, x2, x3, or out is a private format.</td>
     </tr>
     <tr>
-      <td>The dimension of scalars exceeds 8.</td>
+      <td>The shape size of x2 or x3 is not equal to that of x1, or the shape size of out is smaller than that of x1.</td>
+    </tr>
+    <tr>
+      <td>A tensor in x1, x2, x3, scalars, or out has more than 8 dimensions.</td>
     </tr>
   </tbody></table>
-
-  <!-- npu="950" id13 -->
-  > Note:
-  >
-  > <term>Ascend 950PR&950DT products</term>: If the tensorList lengths (the number of contained tensors) of x and out are inconsistent, the returned and error codes for the error are respectively: 'ACLNN_ERR_INNER_TILING_ERROR and 561002'.
-
-  <!-- end id13 -->
-
-  <!-- npu="A3,910b" id14 -->
-  > Note:
-  >
-  > <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: If the tensorList length (the number of contained tensors) of x is greater than the tensorList length (the number of contained tensors) of out, the returned and error codes for the error are respectively: 'ACLNN_ERR_INNER_TILING_ERROR and 561002'.
-  <!-- end id14 -->
 
 ## aclnnForeachAddcdivList
 
@@ -276,16 +258,8 @@ aclnnStatus aclnnForeachAddcdivList(
 
 - Deterministic computation:
   - aclnnForeachAddcdivList defaults to a deterministic implementation.
-- The constraint relationship of the tensorList lengths of out and x1 in different products is as follows:
-  <!-- npu="A3,910b" id10 -->
-  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
-    The tensorList length (the number of contained tensors) of out must be greater than or equal to the tensorList length (the number of contained tensors) of x1.
-  <!-- end id10 -->
-
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT products</term>
-    The tensorList lengths (the number of contained tensors) of x1 and out must be consistent.
-  <!-- end id11 -->
+- The tensor lists x1, x2, and x3 must contain the same number of tensors, which must also be equal to the number of elements in out and scalars.
+- The tensors at the same position in x1, x2, and x3 must have the same shape size (total number of elements). The shape size of the corresponding tensor in out must be greater than or equal to that in x1.
 
 ## Examples
 

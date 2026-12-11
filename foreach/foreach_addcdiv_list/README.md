@@ -55,14 +55,14 @@
     <tr>
       <td>x2</td>
       <td>输入</td>
-      <td>支持空Tensor。表示混合运算中除法的第一个输入张量列表，对应公式中的`x2`。数据类型和数据格式与入参`x1`一致，shape size（元素总数）与`x1`对应位置的Tensor一致；每个Tensor的维度数（Dim）不大于8。该参数中所有Tensor的数据类型保持一致。</td>
+      <td>支持空Tensor。表示混合运算中除法的第一个输入张量列表，对应公式中的`x2`。数据类型和数据格式与入参`x1`一致，shape与`x1`对应位置的Tensor完全相同；每个Tensor的维度数（Dim）不大于8。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>x3</td>
       <td>输入</td>
-      <td>支持空Tensor。表示混合运算中除法的第二个输入张量列表（除数），对应公式中的`x3`。数据类型和数据格式与入参`x1`一致，shape size（元素总数）与`x1`对应位置的Tensor一致；每个Tensor的维度数（Dim）不大于8。该参数中所有Tensor的数据类型保持一致。</td>
+      <td>支持空Tensor。表示混合运算中除法的第二个输入张量列表（除数），对应公式中的`x3`。数据类型和数据格式与入参`x1`一致，shape与`x1`对应位置的Tensor完全相同；每个Tensor的维度数（Dim）不大于8。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -88,7 +88,7 @@
 ## 约束说明
 
 - 张量列表`x1`、`x2`、`x3`包含的Tensor个数必须相等，且与`y`及`scalars`的元素个数一致，单个Tensor列表中Tensor的数量不超过256个。
-- 张量列表`x1`、`x2`、`x3`对应位置的Tensor的shape size（元素总数）必须相等。
+- 张量列表`x1`、`x2`、`x3`对应位置的Tensor的shape必须完全相同，即各维度逐维相等。
 
 ## 调用说明
 

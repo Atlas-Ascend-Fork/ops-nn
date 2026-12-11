@@ -132,7 +132,7 @@ aclnnStatus aclnnForeachAddcdivList(
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize（uint64_t*）</td>
@@ -182,8 +182,8 @@ aclnnStatus aclnnForeachAddcdivList(
       <td>传入的x1、x2、x3、scalars、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>x1、x2、x3、scalars、out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -193,39 +193,21 @@ aclnnStatus aclnnForeachAddcdivList(
       <td>x1、x2、x3、out中存在空指针Tensor。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="6">561002</td>
-      <td>x1、x2、x3、out的shape不满足约束。</td>
-    </tr>
-    <tr>
-      <td>x1、x2、x3或out中的Tensor的元素数据类型不一致。</td>
-    </tr>
-    <tr>
-      <td>x1、x2、x3或out中的Tensor维度超过8维。</td>
+      <td>x1、x2、x3的TensorList元素个数不一致，或out与x1的TensorList元素个数不一致。</td>
     </tr>
     <tr>
       <td>scalars的元素个数与x1的Tensor数量不一致。</td>
     </tr>
     <tr>
-      <td>out与x1的Tensor数量不满足约束关系。</td>
+      <td>x1、x2、x3、out的Tensor格式为私有格式。</td>
     </tr>
     <tr>
-      <td>scalars维度超过8维。</td>
+      <td>x2、x3的shape size与x1不相等，或out的shape size小于x1。</td>
+    </tr>
+    <tr>
+      <td>x1、x2、x3、scalars、out中Tensor的维度超过8维。</td>
     </tr>
   </tbody></table>
-
-  <!-- npu="950" id13 -->
-  > 说明：
-  >
-  > <term>Ascend 950PR&950DT系列产品</term>：x1与out的tensorList长度（包含的Tensor个数）不一致，报错的返回码和错误码分别为：“ACLNN_ERR_INNER_TILING_ERROR和561002”。
-
-  <!-- end id13 -->
-
-  <!-- npu="A3,910b" id14 -->
-  > 说明：
-  >
-  > <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：x1的tensorList长度（包含的Tensor个数）大于out的tensorList长度（包含的Tensor个数），报错的返回码和错误码分别为：“ACLNN_ERR_INNER_TILING_ERROR和561002”。
-  <!-- end id14 -->
 
 ## aclnnForeachAddcdivList
 
@@ -274,16 +256,8 @@ aclnnStatus aclnnForeachAddcdivList(
 
 - 确定性计算：
   - aclnnForeachAddcdivList默认确定性实现。
-- 不同产品中out与x1的tensorList长度约束关系如下：
-  <!-- npu="A3,910b" id10 -->
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
-    out的tensorList长度（包含的Tensor个数）需大于等于x1的tensorList长度（包含的Tensor个数）。
-  <!-- end id10 -->
-
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
-    x1与out的tensorList长度（包含的Tensor个数）需一致。
-  <!-- end id11 -->
+- x1、x2、x3的tensorList长度（包含的Tensor个数）必须相等，且与out及scalars的元素个数一致。
+- x1、x2、x3对应位置Tensor的shape size（元素总数）必须相等，out对应位置的shape size必须大于等于x1。
 
 ## 调用示例
 
