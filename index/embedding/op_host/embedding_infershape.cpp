@@ -14,6 +14,7 @@
  */
 #include "register/op_impl_registry.h"
 #include "log/log.h"
+#include "util/shape_util.h"
 #include "version/metadef_version.h"
 
 using namespace ge;
@@ -28,22 +29,34 @@ static ge::graphStatus InferShapeForEmbedding(gert::InferShapeContext* context)
     OP_LOGD(context->GetNodeName(), "infershape begins");
     auto xShape = context->GetInputShape(INPUT_IDX_X);
     OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
+    auto indicesShape = context->GetInputShape(INPUT_IDX_INDICES);
+    OP_CHECK_NULL_WITH_CONTEXT(context, indicesShape);
+
+    auto outShape = context->GetOutputShape(OUTPUT_IDX_Y);
+    OP_CHECK_NULL_WITH_CONTEXT(context, outShape);
+    if (Ops::Base::IsUnknownRank(*xShape)) {
+        OP_LOGD(context->GetNodeName(), "x shape is unknown rank, set output shape to (-2, ).");
+        Ops::Base::SetUnknownRank(*outShape);
+        return ge::GRAPH_SUCCESS;
+    }
+
     int64_t xDim = xShape->GetDimNum();
     OP_CHECK_IF(xDim != DIM_TWO,
                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x", std::to_string(xDim),
                                                          "the rank of x must be 2"),
                 return ge::GRAPH_FAILED);
 
-    auto indiesShape = context->GetInputShape(INPUT_IDX_INDICES);
-    OP_CHECK_NULL_WITH_CONTEXT(context, indiesShape);
-    int64_t rankIndices = indiesShape->GetDimNum();
+    if (Ops::Base::IsUnknownRank(*indicesShape)) {
+        OP_LOGD(context->GetNodeName(), "indices shape is unknown rank, set output shape to (-2, ).");
+        Ops::Base::SetUnknownRank(*outShape);
+        return ge::GRAPH_SUCCESS;
+    }
 
-    auto outShape = context->GetOutputShape(INPUT_IDX_X);
-    OP_CHECK_NULL_WITH_CONTEXT(context, outShape);
+    int64_t rankIndices = indicesShape->GetDimNum();
     outShape->SetDimNum(rankIndices + 1);
 
     for (int64_t i = 0; i < rankIndices; i++) {
-        outShape->SetDim(i, indiesShape->GetDim(i));
+        outShape->SetDim(i, indicesShape->GetDim(i));
     }
 
     outShape->SetDim(rankIndices, xShape->GetDim(xDim - 1));
