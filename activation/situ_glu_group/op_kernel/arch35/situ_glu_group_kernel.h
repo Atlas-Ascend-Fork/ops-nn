@@ -1169,7 +1169,9 @@ public:
         // is only a few bytes. The whole row tile is copied as one contiguous burst and the layout is
         // rebuilt inside the vector pipe:
         //   - fp32 splitD in [1, 7]  -> Reg::Gather (with per-row weight)
-        //   - 16-bit splitD == 1     -> split each 32-bit word into low/high 16-bit halves
+        //   - 16-bit splitD == 1 without weight -> split each 32-bit word into low/high 16-bit halves
+        //   - 16-bit splitD >= 1 (incl. splitD == 1 with weight) -> convert the row tile to float and
+        //     reuse the fp32 gather, whose per-lane weight table supports the weighted case
         // Every other shape uses the two-buffer SPLIT path. (The DIST_DINTLV variant for splitD == 1
         // was removed: its 16-bit unpack / per-row weight layouts were incorrect on device.)
         copyMode_ = COPY_MODE_SPLIT;
@@ -1192,7 +1194,7 @@ public:
             } else if (!IsSameType<T, float>::value && tilingData_->splitD == 1 && !hasWeight_ &&
                        tilingData_->rowFactor >= PAIR16_MIN_ROW_FACTOR) {
                 copyMode_ = COPY_MODE_PAIR16;
-            } else if (!IsSameType<T, float>::value && tilingData_->splitD >= 2 &&
+            } else if (!IsSameType<T, float>::value && tilingData_->splitD >= 1 &&
                        tilingData_->splitD * static_cast<int64_t>(sizeof(T)) < BLOCK_SIZE) {
                 // Convert the 16-bit tile to float and reuse the fp32 gather. Only when the y
                 // StoreAlign offsets can stay 32B aligned (rowsPerIter * splitD % blockElems == 0).

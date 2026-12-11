@@ -566,11 +566,14 @@ int64_t SituGluGroupArch35Tiling::CalcTotalSize(int64_t rowFactor, int64_t dFact
     bufBytes = SaturatingMul(bufBytes, xElemSize_);
     bufBytes = SaturatingMul(bufBytes, DOUBLE_BUFFER);
     int64_t totalSize = SaturatingMul(bufBytes, UB_BUFFER_NUM); // gate + up + y
-    // 16-bit narrow_f32 path (splitD >= 2): the whole row tile (rowFactor * d) is converted to a
-    // float UB copy before the packed gather, so reserve that buffer in the budget. Only reserve it
-    // when the kernel can actually pick that path (same alignment rule as the kernel): the y store
-    // offsets stay 32B aligned only when rowsPerIter * splitD is a multiple of blockElems.
-    if (xElemSize_ == B16_BYTES && splitD_ >= GLU_SPLIT_FACTOR && splitD_ * B16_BYTES < BLOCK_SIZE) {
+    // 16-bit narrow_f32 path (splitD >= 1): the whole row tile (rowFactor * d) is converted to a
+    // float UB copy before the packed gather, so reserve that buffer in the budget. The kernel also
+    // selects this path for splitD == 1 when a per-row weight is present (weighted cases must not
+    // fall back to the per-row SPLIT copies); reserving it for every splitD == 1 tile is safe (at
+    // worst the PAIR16 path over-reserves a few bytes per row). Only reserve when the alignment rule
+    // the kernel uses can hold: the y store offsets stay 32B aligned only when
+    // rowsPerIter * splitD is a multiple of blockElems.
+    if (xElemSize_ == B16_BYTES && splitD_ >= 1 && splitD_ * B16_BYTES < BLOCK_SIZE) {
         const int64_t blockElems = BLOCK_SIZE / B16_BYTES;
         const int64_t maxRows = VECTOR_LANES_FP32 / splitD_;
         const int64_t alignRows = blockElems / std::gcd(splitD_, blockElems);

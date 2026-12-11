@@ -68,6 +68,36 @@ def _as_f32_attr(value):
         return float(numpy.float32(value))
 
 
+_F32_MIN_NORMAL = float(numpy.finfo(numpy.float32).tiny)
+
+
+def _f32_sigmoid_subnormal_mask(s):
+    """回算子 fp32 sigmoid 的次正规/下溢掩码（参考姊妹算子 situ_glu_group golden 的
+    _f32_sigmoid_subnormal_mask，同一语义）。
+
+    算子侧 sigmoid 的 fp32 次正规结果被 flush-to-zero：a=β·t·s=0、grad_gate 的 s
+    因子=0；gradY=±inf 时 inf×0=NaN。golden 的 _stable_sigmoid 按稳定式保留次正规
+    值并算出 ±inf，需在此判别次正规位并对齐置 0（L1_rangebound_highpre_025：
+    分歧位 gate ∈ [-103.5, -87.5]，恰为 sigmoid 落入次正规区的窗口）。"""
+    return numpy.abs(s) < _F32_MIN_NORMAL
+
+
+def _f32_tanh_saturation_mask(q):
+    """回算子 fp32 tanh(up/linearBeta) 的饱和掩码（L1_rangebound_highpre_019 实测对齐）。
+
+    算子按 (e^{2x}−1)/(e^{2x}+1) 的 fp32 收敛路径计算 tanh：e^{2x} 舍入到 fp32 网格
+    后分子/分母可能重合，使 tanh 精确=1.0 → 1−t_u²=0，gradY=±inf 时 inf×0=NaN；
+    numpy.tanh 饱和于 nextafter(1,0)（永不精确=1），golden 会算出 ±inf。此处按同
+    路径（fp64 exp → fp32，再 fp32 减/加/除）复算判别饱和位，与算子位级一致；
+    |x| ≥ 128 时 e^{2x} 溢出为 inf，同样视为饱和。"""
+    with numpy.errstate(over="ignore", invalid="ignore"):
+        two_q = numpy.float32(2) * q
+        e2 = numpy.exp(two_q.astype(numpy.float64)).astype(numpy.float32)
+        sat = numpy.isinf(e2)
+        t_op = (e2 - numpy.float32(1)) / (e2 + numpy.float32(1))
+    return sat | (t_op == numpy.float32(1))
+
+
 def _compute_situ_glu_group_grad(
     grad_y, x, weight, dim, beta, linear_beta, activate_left
 ):
@@ -115,11 +145,16 @@ def _compute_situ_glu_group_grad(
     linear_beta = _as_f32_attr(linear_beta)
     t = numpy.tanh(gate / beta)
     s = _stable_sigmoid(gate)
+    # 算子 fp32 sigmoid 次正规 flush-to-zero 对齐（见 _f32_sigmoid_subnormal_mask）
+    s = numpy.where(_f32_sigmoid_subnormal_mask(s), numpy.float32(0), s)
     a = beta * t * s
     if linear_beta > 0.0:
-        t_u = numpy.tanh(up / linear_beta)
+        q_u = up / linear_beta
+        t_u = numpy.tanh(q_u)
         up_prime = linear_beta * t_u
         up_grad = 1.0 - t_u * t_u
+        # 算子 fp32 tanh 饱和位对齐（见 _f32_tanh_saturation_mask）
+        up_grad = numpy.where(_f32_tanh_saturation_mask(q_u), numpy.float32(0), up_grad)
     else:
         up_prime = up
         up_grad = numpy.ones_like(up, dtype=numpy.float32)
