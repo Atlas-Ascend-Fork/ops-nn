@@ -85,6 +85,17 @@ static inline bool TQBMMIsValidPermutation(const int64_t* perm)
     return true;
 }
 
+static inline std::string TQBMMFormatPermValues(const int64_t* aPerm, const int64_t* bPerm)
+{
+    const std::string aPermValues = aPerm == nullptr ?
+                                        std::string("nullptr") :
+                                        Ops::NN::FormatString("[%ld, %ld, %ld]", aPerm[0], aPerm[1], aPerm[2]);
+    const std::string bPermValues = bPerm == nullptr ?
+                                        std::string("nullptr") :
+                                        Ops::NN::FormatString("[%ld, %ld, %ld]", bPerm[0], bPerm[1], bPerm[2]);
+    return Ops::NN::FormatString("permX1 %s, permX2 %s", aPermValues.c_str(), bPermValues.c_str());
+}
+
 static inline ge::graphStatus TQBMMCheckNotNull(const gert::TilingContext* context)
 {
     OPS_CHECK_NULL_WITH_CONTEXT(context, context->GetAttrs());
@@ -619,11 +630,12 @@ ge::graphStatus TransposeQuantBatchMatMulTiling::CheckArgs()
     }
     const int64_t* aPerm = static_cast<const int64_t*>(aPermList->GetData());
     const int64_t* bPerm = static_cast<const int64_t*>(bPermList->GetData());
-    OP_TILING_CHECK(
-        !TQBMMIsValidPermutation(aPerm) || !TQBMMIsValidPermutation(bPerm),
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(args_.opName, "permX1, permX2", "invalid perm list",
-                                               "Each perm must have 3 elements and each element must be in [0, 2]"),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(!TQBMMIsValidPermutation(aPerm) || !TQBMMIsValidPermutation(bPerm),
+                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(args_.opName, "permX1, permX2",
+                                                           TQBMMFormatPermValues(aPerm, bPerm).c_str(),
+                                                           "Each perm must have 3 elements and each element must be in "
+                                                           "[0, 2]"),
+                    return ge::GRAPH_FAILED);
     // check scale
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetOptionalInputDesc(SCALE_X2_IDX));
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetOptionalInputShape(SCALE_X2_IDX));
