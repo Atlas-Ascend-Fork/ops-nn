@@ -15,11 +15,27 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <string>
 #include "register/op_impl_registry.h"
+#include "graph/utils/type_utils.h"
 #include "op_common/log/log.h"
 #include "l2_normalize_proto.h"
 
 namespace {
+std::string ShapeToString(const ge::Shape& shape)
+{
+    const auto dims = shape.GetDims();
+    std::string str = "[";
+    for (size_t i = 0U; i < dims.size(); ++i) {
+        if (i > 0U) {
+            str += ", ";
+        }
+        str += std::to_string(dims[i]);
+    }
+    str += "]";
+    return str;
+}
+
 bool DeclaredShapeCompatible(const ge::Shape& declared, const ge::Shape& input)
 {
     if (declared.GetDimNum() == 0U || declared.GetDims() == ge::UNKNOWN_RANK || input.GetDims() == ge::UNKNOWN_RANK) {
@@ -50,15 +66,18 @@ IMPLEMT_VERIFIER(L2Normalize, VerifyL2Normalize)
     }
     const auto shape = x.GetShape();
     if (shape.GetDims() != UNKNOWN_RANK && (shape.GetDimNum() == 0U || shape.GetDimNum() > 8U)) {
-        OP_LOGE("L2Normalize", "x rank must be in [1, 8].");
+        OP_LOGE("L2Normalize", "x rank must be in [1, 8], but got %zu.", shape.GetDimNum());
         return GRAPH_FAILED;
     }
     if (!DeclaredShapeCompatible(y.GetShape(), shape)) {
-        OP_LOGE("L2Normalize", "Declared y shape must match x shape.");
+        OP_LOGE("L2Normalize", "Declared y shape must match x shape, but got y shape %s, x shape %s.",
+                ShapeToString(y.GetShape()).c_str(), ShapeToString(shape).c_str());
         return GRAPH_FAILED;
     }
     if (y.GetDataType() != DT_UNDEFINED && y.GetDataType() != x.GetDataType()) {
-        OP_LOGE("L2Normalize", "Declared y dtype must match x dtype.");
+        OP_LOGE("L2Normalize", "Declared y dtype must match x dtype, but got y dtype %s, x dtype %s.",
+                TypeUtils::DataTypeToSerialString(y.GetDataType()).c_str(),
+                TypeUtils::DataTypeToSerialString(x.GetDataType()).c_str());
         return GRAPH_FAILED;
     }
     const std::initializer_list<Format> formats = {FORMAT_RESERVED, FORMAT_ND,    FORMAT_NCHW, FORMAT_NHWC,

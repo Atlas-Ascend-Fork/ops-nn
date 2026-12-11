@@ -181,7 +181,7 @@ static bool CheckShapeValid(const aclTensor* x, const aclTensor* scales, const a
     int64_t xDim = static_cast<int64_t>(inputShape.GetDimNum());
     auto scalesShape = scales->GetViewShape();
     if (scalesShape.GetDimNum() != 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input scales shape only support 1 dimension.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input scales shape only supports 1 dimension.");
         return false;
     }
     auto scalesSize = scalesShape.GetDim(0);
@@ -189,11 +189,14 @@ static bool CheckShapeValid(const aclTensor* x, const aclTensor* scales, const a
         auto zeroPointsShape = zeroPoints->GetViewShape();
         auto zeroPointsSize = zeroPointsShape.GetDim(0);
         if (zeroPointsShape.GetDimNum() != 1) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input zeroPoints shape only support 1 dimension.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input zeroPoints shape only supports 1 dimension.");
             return false;
         }
         if (zeroPointsSize != scalesSize) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Scales size should be equal to zeroPoints size.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "Scales size should be equal to zeroPoints size, but got scales size: %ld, "
+                    "zeroPoints size: %ld.",
+                    scalesSize, zeroPointsSize);
             return false;
         }
     }
@@ -212,7 +215,8 @@ static bool CheckShapeValid(const aclTensor* x, const aclTensor* scales, const a
     if (scalesSize != xAxisSize) {
         // Scales' shape 不满足条件
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "The size of scales must equal to 1 or the specified dimension of x, which is %ld.", xAxisSize);
+                "The size of scales must be equal to 1 or the specified dimension of x, which is %ld, but got %ld.",
+                xAxisSize, scalesSize);
         return false;
     }
     return true;
@@ -223,12 +227,12 @@ static bool CheckFormat(const aclTensor* x, const aclTensor* scales, const aclTe
     // 如果输入格式是私有格式，记录日志，直接报错
     if (op::IsPrivateFormat(x->GetStorageFormat()) || op::IsPrivateFormat(scales->GetStorageFormat()) ||
         op::IsPrivateFormat(out->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of x, scales or out only support ND.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of x, scales or out only supports ND.");
         return false;
     }
 
     if ((zeroPoints != nullptr) && op::IsPrivateFormat(zeroPoints->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of zeroPoints only support ND.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of zeroPoints only supports ND.");
         return false;
     }
 

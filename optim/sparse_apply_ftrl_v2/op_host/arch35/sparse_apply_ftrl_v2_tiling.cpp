@@ -320,8 +320,12 @@ static int32_t CalcNeedCoreNum(int64_t totalElements, int64_t coreNum)
 // Set local (UB) memory size after reserving the DCACHE region.
 static ge::graphStatus SetUbLocalMemory(gert::TilingContext* context, uint64_t ubSize)
 {
-    OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE), OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE", ubSize),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
+        OP_LOGE(context, "ubSize %lu bytes <= required minimum %lu bytes (DCACHE_SIZE %lu + STATIC_UB_ESTIMATE %lu)",
+                ubSize, static_cast<uint64_t>(DCACHE_SIZE) + static_cast<uint64_t>(STATIC_UB_ESTIMATE),
+                static_cast<uint64_t>(DCACHE_SIZE), static_cast<uint64_t>(STATIC_UB_ESTIMATE)),
+        return ge::GRAPH_FAILED);
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetLocalMemorySize failed"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;

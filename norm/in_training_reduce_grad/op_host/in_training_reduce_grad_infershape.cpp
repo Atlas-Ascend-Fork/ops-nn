@@ -135,7 +135,9 @@ static ge::graphStatus InferShape4INTrainingReduceGrad(gert::InferShapeContext* 
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
             ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
                                                                            "INTrainingReduceGrad"),
-            "x", Ops::Base::ToString(*xShape), "shape of x must be the same as dy");
+            "x", Ops::Base::ToString(*xShape),
+            std::string("shape of x must be the same as dy(x=") + Ops::Base::ToString(*xShape) +
+                ", dy=" + Ops::Base::ToString(*dyShape) + ")");
         return ge::GRAPH_FAILED;
     }
 
@@ -182,7 +184,9 @@ static ge::graphStatus InferShape4INTrainingReduceGrad(gert::InferShapeContext* 
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
             ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
                                                                            "INTrainingReduceGrad"),
-            "pd_x", Ops::Base::ToString(*pdXShape), "declared shape of pd_x must be the same as x");
+            "pd_x", Ops::Base::ToString(*pdXShape),
+            std::string("declared shape of pd_x must be the same as x(pd_x=") + Ops::Base::ToString(*pdXShape) +
+                ", x=" + Ops::Base::ToString(*xShape) + ")");
         return ge::GRAPH_FAILED;
     }
 

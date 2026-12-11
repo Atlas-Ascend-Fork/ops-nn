@@ -47,7 +47,8 @@ ge::graphStatus SoftmaxGradExtTilingARA::BinaryAddTiling()
         binaryAddK -= 1;
         binaryAddLast = 1;
     } else if (curBinaryAddNum != binaryAddNum) {
-        OP_LOGE(context_->GetNodeName(), "Binary add calculate error.");
+        OP_LOGE(context_->GetNodeName(), "Binary add calculate error, curBinaryAddNum: %ld, binaryAddNum: %ld.",
+                curBinaryAddNum, binaryAddNum);
         return ge::GRAPH_FAILED;
     }
 

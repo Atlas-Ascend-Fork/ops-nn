@@ -53,10 +53,10 @@ const aclTensor* LogSigmoid(const aclTensor* x, aclOpExecutor* executor)
     if (IsAiCoreSupport(x)) {
         return LogSigmoidAiCore(x, LogSigmoidOut, executor);
     } else {
-        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "%s", "LogSigmoid do not have AiCpu kernel.");
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "%s", "LogSigmoid does not have an AiCpu kernel.");
         REPORT_PREDEFINED_ERR_MSG(
             "EZ3002", (std::vector<const char*>{"optype", "opskernel", "reason"}),
-            (std::vector<const char*>{"LogSigmoid", "AiCpu", "LogSigmoid do not have AiCpu kernel."}));
+            (std::vector<const char*>{"LogSigmoid", "AiCpu", "LogSigmoid does not have an AiCpu kernel."}));
         return nullptr;
     }
 }

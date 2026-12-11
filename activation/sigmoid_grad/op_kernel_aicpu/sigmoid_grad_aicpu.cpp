@@ -57,7 +57,7 @@ uint32_t SigmoidGradCpuKernel::Compute(CpuKernelContext& ctx)
         case DT_DOUBLE:
             return SigmoidGradCompute<double>(ctx);
         default:
-            KERNEL_LOG_ERROR("SigmoidGrad kernel data type [%s] not support.", DTypeStr(data_type).c_str());
+            KERNEL_LOG_ERROR("SigmoidGrad kernel data type [%s] is not supported.", DTypeStr(data_type).c_str());
             return KERNEL_STATUS_PARAM_INVALID;
     }
 }
@@ -70,17 +70,17 @@ uint32_t SigmoidGradCpuKernel::SigmoidGradCheck(const CpuKernelContext& ctx)
     DataType input0_type = input_0->GetDataType();
     DataType input1_type = input_1->GetDataType();
     KERNEL_CHECK_FALSE((input0_type == input1_type), KERNEL_STATUS_PARAM_INVALID,
-                       "The data type of input0 [%s] need be same with input1 [%s].", DTypeStr(input0_type).c_str(),
+                       "The data type of input0 [%s] must be the same as input1 [%s].", DTypeStr(input0_type).c_str(),
                        DTypeStr(input1_type).c_str())
 
     auto input0_size = input_0->GetDataSize();
     auto input1_size = input_1->GetDataSize();
     auto output_size = output->GetDataSize();
     KERNEL_CHECK_FALSE((input0_size == output_size), KERNEL_STATUS_PARAM_INVALID,
-                       "The data size of output [%lu] need be same with input0 [%lu].", output_size, input0_size)
+                       "The data size of output [%lu] must be the same as input0 [%lu].", output_size, input0_size)
 
     KERNEL_CHECK_FALSE((input0_size == input1_size), KERNEL_STATUS_PARAM_INVALID,
-                       "The data size of input1 [%lu] need be same with input0 [%lu].", input1_size, input0_size)
+                       "The data size of input1 [%lu] must be the same as input0 [%lu].", input1_size, input0_size)
 
     return KERNEL_STATUS_OK;
 }

@@ -95,13 +95,13 @@ static inline const std::initializer_list<op::DataType>& GetDtypeSupportListBySo
 static void CheckFormat(const aclTensor* self, const aclTensor* other, const aclTensor* out)
 {
     OP_CHECK_NO_RETURN(self->GetStorageFormat() != Format::FORMAT_FRACTAL_NZ,
-                       OP_LOGW("Format of self gets [%s], this format mat lead to precision failure",
+                       OP_LOGW("Format of self gets [%s], this format may lead to precision failure",
                                op::ToString(Format::FORMAT_FRACTAL_NZ).GetString()));
     OP_CHECK_NO_RETURN(other->GetStorageFormat() != Format::FORMAT_FRACTAL_NZ,
-                       OP_LOGW("Format of other gets [%s], this format mat lead to precision failure",
+                       OP_LOGW("Format of other gets [%s], this format may lead to precision failure",
                                op::ToString(Format::FORMAT_FRACTAL_NZ).GetString()));
     OP_CHECK_NO_RETURN(out->GetStorageFormat() != Format::FORMAT_FRACTAL_NZ,
-                       OP_LOGW("Format of out gets [%s], this format mat lead to precision failure",
+                       OP_LOGW("Format of out gets [%s], this format may lead to precision failure",
                                op::ToString(Format::FORMAT_FRACTAL_NZ).GetString()));
 }
 

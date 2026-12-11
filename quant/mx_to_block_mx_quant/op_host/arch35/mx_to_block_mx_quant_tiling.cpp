@@ -208,11 +208,14 @@ static ge::graphStatus CheckShape(const gert::TilingContext* context)
     auto scale1ShapePtr = context->GetOutputShape(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, scale1ShapePtr);
     auto scale1Shape = scale1ShapePtr->GetStorageShape();
-    OP_CHECK_IF(scale1Shape.GetDimNum() != xShape.GetDimNum() + 1,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "scale1",
-                                                         std::to_string(scale1Shape.GetDimNum()).c_str(),
-                                                         "the rank of scale1 must be the rank of x plus 1"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        scale1Shape.GetDimNum() != xShape.GetDimNum() + 1,
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            context->GetNodeName(), "scale1", std::to_string(scale1Shape.GetDimNum()).c_str(),
+            ("the rank of scale1 must be the rank of x plus 1, the rank of x is " + std::to_string(xShape.GetDimNum()) +
+             " and the expected rank is " + std::to_string(xShape.GetDimNum() + 1))
+                .c_str()),
+        return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         scale1Shape != mxScaleShape,
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "scale1", Shape2String(scale1Shape).c_str(),
@@ -222,11 +225,14 @@ static ge::graphStatus CheckShape(const gert::TilingContext* context)
     auto scale2ShapePtr = context->GetOutputShape(2);
     OP_CHECK_NULL_WITH_CONTEXT(context, scale2ShapePtr);
     auto scale2Shape = scale2ShapePtr->GetStorageShape();
-    OP_CHECK_IF(scale2Shape.GetDimNum() != xShape.GetDimNum() + 1,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "scale2",
-                                                         std::to_string(scale2Shape.GetDimNum()).c_str(),
-                                                         "the rank of scale2 must be the rank of x plus 1"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        scale2Shape.GetDimNum() != xShape.GetDimNum() + 1,
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            context->GetNodeName(), "scale2", std::to_string(scale2Shape.GetDimNum()).c_str(),
+            ("the rank of scale2 must be the rank of x plus 1, the rank of x is " + std::to_string(xShape.GetDimNum()) +
+             " and the expected rank is " + std::to_string(xShape.GetDimNum() + 1))
+                .c_str()),
+        return ge::GRAPH_FAILED);
     int64_t expectedScale2Dim3 = ((CeilDiv(xShape.GetDim(xShape.GetDimNum() - DIGIT_TWO), BLOCK_SIZE) + DIGIT_ONE) /
                                   DIGIT_TWO) *
                                  DIGIT_TWO / DIGIT_TWO;
@@ -236,13 +242,15 @@ static ge::graphStatus CheckShape(const gert::TilingContext* context)
                     context->GetNodeName(), "scale2", Shape2String(scale2Shape).c_str(),
                     ("when x is 3-D, scale2.shape[0] must be " + std::to_string(xShape.GetDim(0))).c_str()),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        scale2Shape.GetDim(scale2Shape.GetDimNum() - DIM_OFFSET_3) != expectedScale2Dim3 ||
-            scale2Shape.GetDim(scale2Shape.GetDimNum() - DIGIT_TWO) != expectedScale2Dim2 ||
-            scale2Shape.GetDim(scale2Shape.GetDimNum() - 1) != DIGIT_TWO,
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "scale2", Shape2String(scale2Shape).c_str(),
-                                              "the last three dims of scale2 are incorrect"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(scale2Shape.GetDim(scale2Shape.GetDimNum() - DIM_OFFSET_3) != expectedScale2Dim3 ||
+                    scale2Shape.GetDim(scale2Shape.GetDimNum() - DIGIT_TWO) != expectedScale2Dim2 ||
+                    scale2Shape.GetDim(scale2Shape.GetDimNum() - 1) != DIGIT_TWO,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context->GetNodeName(), "scale2", Shape2String(scale2Shape).c_str(),
+                    ("the last three dims of scale2 must be [" + std::to_string(expectedScale2Dim3) + ", " +
+                     std::to_string(expectedScale2Dim2) + ", " + std::to_string(DIGIT_TWO) + "]")
+                        .c_str()),
+                return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }

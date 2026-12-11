@@ -119,7 +119,7 @@ static inline bool CheckPromoteType(const DataType gradOutputDtype, const DataTy
     DataType promoteType = PromoteType(gradOutputDtype, selfDtype);
     if (promoteType == DataType::DT_UNDEFINED) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Expected gradOutputDtype %s and selfDtype %s can promote dtype but check fail.",
+                "Expected gradOutputDtype %s and selfDtype %s to be promotable, but the dtype promotion check failed.",
                 ToString(gradOutputDtype).GetString(), ToString(selfDtype).GetString());
         return false;
     }

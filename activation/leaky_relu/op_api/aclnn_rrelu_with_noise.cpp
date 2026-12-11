@@ -105,13 +105,13 @@ static bool CheckFormatValid(const aclTensor* self, const aclTensor* noise, cons
     OP_CHECK_MAX_DIM(noise, max_support_dim, return false);
 
     if (self->GetStorageFormat() != out->GetStorageFormat()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor self's format[%s] should be same with output's format[%s].",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor self's format[%s] should be the same as output's format[%s].",
                 op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
         return false;
     }
 
     if (noise->GetStorageFormat() != out->GetStorageFormat()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor noise's format[%s] should be same with output's format[%s].",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor noise's format[%s] should be the same as output's format[%s].",
                 op::ToString(noise->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
         return false;
     }
@@ -129,7 +129,7 @@ static bool CheckShapeValid(const aclTensor* self, const aclTensor* out, bool tr
     }
 
     if (selfTensorSize > noiseTensorSize) {
-        OP_LOGE(ACL_ERROR_INVALID_PARAM, "tesnor size of self larger than noise, self: %ld, noise: %ld.",
+        OP_LOGE(ACL_ERROR_INVALID_PARAM, "tensor size of self larger than noise, self: %ld, noise: %ld.",
                 selfTensorSize, noiseTensorSize);
         return false;
     }

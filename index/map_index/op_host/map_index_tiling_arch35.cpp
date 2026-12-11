@@ -152,7 +152,8 @@ static ge::graphStatus CheckShape(const gert::TilingContext* context, MapIndexTi
         OP_CHECK_IF(tilingParam.Dim0Size != levelIndexShape.GetDim(0),
                     OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                         context->GetNodeName(), "level_index", std::to_string(levelIndexShape.GetDim(0)),
-                        "Shape[0] of level_index must be equal to shape[0] of data_seq"),
+                        "Shape[0] of level_index must be equal to shape[0] of data_seq / x, which is " +
+                            std::to_string(tilingParam.Dim0Size)),
                     return ge::GRAPH_FAILED);
     }
 
@@ -199,7 +200,11 @@ static ge::graphStatus DoTiling(const gert::TilingContext* context, MapIndexTili
     tilingParam.tailCoreProcessNum = tilingParam.Dim0Size -
                                      tilingParam.normalCoreProcessNum * (tilingParam.usedCoreNum - 1);
     const int64_t alignUnit = static_cast<int64_t>(tilingParam.vfLen) / static_cast<int64_t>(sizeof(int32_t));
-    OP_CHECK_IF(alignUnit == 0, OP_LOGE(context->GetNodeName(), "invalid alignUnit: %ld", alignUnit),
+    OP_CHECK_IF(alignUnit == 0,
+                OP_LOGE(context->GetNodeName(),
+                        "invalid alignUnit: %ld, alignUnit must be greater than 0, vfLen must be at least %zu bytes "
+                        "but got %u",
+                        alignUnit, sizeof(int32_t), tilingParam.vfLen),
                 return ge::GRAPH_FAILED);
     tilingParam.Dim1SizeAlign = Ops::Base::CeilAlign(tilingParam.Dim1Size, alignUnit);
 
@@ -241,8 +246,8 @@ inline static ge::graphStatus SetTilingData(gert::TilingContext* context, const 
     tilingData.set_doubleBuffNum(tilingParam.doubleBuffNum);
 
     OP_CHECK_IF(tilingData.GetDataSize() > context->GetRawTilingData()->GetCapacity(),
-                OP_LOGE(context->GetNodeName(), "tiling datasize: %zu is bigger than %zu", tilingData.GetDataSize(),
-                        context->GetRawTilingData()->GetCapacity()),
+                OP_LOGE(context->GetNodeName(), "tiling data size: %zu is bigger than capacity: %zu",
+                        tilingData.GetDataSize(), context->GetRawTilingData()->GetCapacity()),
                 return ge::GRAPH_FAILED);
     tilingData.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
     context->GetRawTilingData()->SetDataSize(tilingData.GetDataSize());

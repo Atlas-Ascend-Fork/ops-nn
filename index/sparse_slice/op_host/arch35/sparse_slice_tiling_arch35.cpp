@@ -123,7 +123,8 @@ ge::graphStatus SparseSliceTiling::GetWorkspaceSize() { return ge::GRAPH_SUCCESS
 ge::graphStatus SparseSliceTiling::PostTiling()
 {
     if (tilingData.GetDataSize() > context_->GetRawTilingData()->GetCapacity()) {
-        OP_LOGD(context_->GetNodeName(), "Tiling DataSize Greater than capacity, please check.");
+        OP_LOGE(context_->GetNodeName(), "Tiling data size %zu is greater than capacity %zu, please check.",
+                tilingData.GetDataSize(), context_->GetRawTilingData()->GetCapacity());
         return ge::GRAPH_FAILED;
     }
     tilingData.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
@@ -157,7 +158,7 @@ ge::graphStatus SparseSliceTiling::PostTiling()
 uint64_t SparseSliceTiling::GetTilingKey() const
 {
     int64_t tilingKey = tilingParams.tilingKey;
-    OP_LOGD(nodeName.c_str(), "TilingKey is %lu.", tilingKey);
+    OP_LOGD(nodeName.c_str(), "TilingKey is %ld.", tilingKey);
     return tilingKey;
 }
 
@@ -380,7 +381,7 @@ ge::graphStatus SparseSliceTiling::CalcYShape()
             tmpYShapeValue = 0;
             tilingParams.IsEmptyYShape = true;
         }
-        OP_LOGD(context_->GetNodeName(), "Print curent Y value %ld. ", tmpYShapeValue);
+        OP_LOGD(context_->GetNodeName(), "Print current Y value %ld. ", tmpYShapeValue);
         tilingParams.yShapeOut[i] = tmpYShapeValue;
         tilingParams.sliceStart[i] = tmpStart;
         tilingParams.sliceEnd[i] = tmpEndValue;
@@ -400,7 +401,7 @@ void SparseSliceTiling::GetValueList(size_t idx, const gert::Tensor* tensor, int
             GetConstValueToShape<int64_t>(tensor, size, &valueList);
             OP_LOGD(context_->GetNodeName(), "GetConstValueToShape successfully");
         } else {
-            OP_LOGD(context_->GetNodeName(), "input[%zu] data type is invalid: %d", idx, tensor->GetDataType());
+            OP_LOGW(context_->GetNodeName(), "input[%zu] data type is invalid: %d", idx, tensor->GetDataType());
         }
     }
 }

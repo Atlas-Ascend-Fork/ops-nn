@@ -1417,7 +1417,7 @@ static ge::graphStatus RenormTilingFunc(gert::TilingContext* context)
         // C51 publishes one positive-p partial vector per participating core.
         workspaceSize = ASCENDC_TOOLS_WORKSPACE +
                         static_cast<size_t>(coreNum) * static_cast<size_t>(wsStride) * sizeof(float);
-        OP_LOGI(context, "Renorm: C18 direct-pow with rebased large GM view");
+        OP_LOGI(context, "Renorm: packed B1 direct-pow template with rebased large GM view");
     } else if (needStablePackedB1CrossCore) {
         templateId = TEMPLATE_PACKED_B1_STABLE_CROSS_CORE;
         int64_t blocksPerCore = CeilDiv(numBlocks, coreNum);
@@ -1506,7 +1506,7 @@ static ge::graphStatus RenormTilingFunc(gert::TilingContext* context)
                 static_cast<long long>(numBlocks), static_cast<long long>(usedCoreNum));
     } else if (needPrecisionTemplateF) {
         templateId = TEMPLATE_BLOCK_MAJOR_VECTOR_GROUPED;
-        OP_LOGI(context, "Renorm: precision fallback to packed F for former T48 row");
+        OP_LOGI(context, "Renorm: precision fallback to block-major vector-grouped template");
     } else if (needSliceMajorIntegerP10) {
         // T50's cross-core overflow decision is not reliable on A5 after a
         // long sequence of kernels. Reuse the existing compact H4 kernel for
@@ -1523,7 +1523,7 @@ static ge::graphStatus RenormTilingFunc(gert::TilingContext* context)
         int64_t wsStride = (sliceCount + ATOMIC_ALIGN_ELEMENTS - 1) / ATOMIC_ALIGN_ELEMENTS * ATOMIC_ALIGN_ELEMENTS;
         workspaceSize = ASCENDC_TOOLS_WORKSPACE +
                         static_cast<size_t>(usedCoreNum) * static_cast<size_t>(wsStride) * sizeof(float);
-        OP_LOGI(context, "Renorm: p=77 row uses stable compact H4 kernel");
+        OP_LOGI(context, "Renorm: p=77 row uses stable inner-split compact kernel");
     } else if (needNativePackedBmVg) {
         templateId = TEMPLATE_BLOCK_MAJOR_VECTOR_GROUPED_NATIVE_PINF;
         OP_LOGI(context,
@@ -1576,7 +1576,7 @@ static ge::graphStatus RenormTilingFunc(gert::TilingContext* context)
         // while retaining cross-core reduction over the full R axis.
         templateId = TEMPLATE_SLICE_MAJOR_CROSS_CORE_UNALIGNED;
         OP_LOGI(context,
-                "Renorm: narrow short-tile C14 fallback for unaligned dense row, "
+                "Renorm: narrow short-tile slice-major cross-core fallback for unaligned dense row, "
                 "sliceCount=%lld, blockSize=%lld, numBlocks=%lld",
                 static_cast<long long>(sliceCount), static_cast<long long>(blockSize),
                 static_cast<long long>(numBlocks));
@@ -2204,8 +2204,12 @@ static ge::graphStatus RenormTilingFunc(gert::TilingContext* context)
                                        0;
         int64_t availableUb = static_cast<int64_t>(ubSize) - 8192 - nativeMergeBytes;
         if (availableUb <= 0) {
-            OP_LOGE(context, "Renorm: native RA workspace exceeds UB, sliceCount=%lld, cores=%lld",
-                    static_cast<long long>(sliceCount), static_cast<long long>(usedCoreNum));
+            OP_LOGE(context,
+                    "Renorm: native RA workspace exceeds UB, availableUb=%lld bytes (expected > 0), ubSize=%lld "
+                    "bytes, nativeMergeBytes=%lld bytes, sliceCount=%lld, cores=%lld",
+                    static_cast<long long>(availableUb), static_cast<long long>(ubSize),
+                    static_cast<long long>(nativeMergeBytes), static_cast<long long>(sliceCount),
+                    static_cast<long long>(usedCoreNum));
             return ge::GRAPH_FAILED;
         }
         int64_t batchBlocks = availableUb / (perElementBytes * elementsPerBatchBlock);

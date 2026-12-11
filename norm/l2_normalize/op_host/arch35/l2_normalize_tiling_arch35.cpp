@@ -211,10 +211,13 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, L2Normalize
 
     uint64_t ub = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ub);
-    OP_CHECK_IF(ub <= SIMT_DCACHE_BYTES || ub > std::numeric_limits<uint32_t>::max(),
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "platform.ubSize",
-                                                         "invalid UB capacity for a mixed SIMD/SIMT kernel"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        ub <= SIMT_DCACHE_BYTES || ub > std::numeric_limits<uint32_t>::max(),
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+            context->GetNodeName(), "platform.ubSize",
+            "invalid UB capacity for a mixed SIMD/SIMT kernel, ubSize=" + std::to_string(ub) + " must be in (" +
+                std::to_string(SIMT_DCACHE_BYTES) + ", " + std::to_string(std::numeric_limits<uint32_t>::max()) + "]"),
+        return ge::GRAPH_FAILED);
     ctx.ubSize = static_cast<uint32_t>(ub) - SIMT_DCACHE_BYTES;
     OP_CHECK_IF(context->SetDynUBufSize(static_cast<uint32_t>(ctx.ubSize)) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context->GetNodeName(), "Failed to set dynamic UB size"), return ge::GRAPH_FAILED);
@@ -242,7 +245,8 @@ static ge::graphStatus CheckOutputDesc(gert::TilingContext* context, const L2Nor
     OP_CHECK_IF(yDesc->GetDataType() != ctx.xDtype,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                     context->GetNodeName(), "y", ge::TypeUtils::DataTypeToSerialString(yDesc->GetDataType()).c_str(),
-                    "y dtype must be the same as x dtype"),
+                    std::string("y dtype must be the same as x dtype(x=") +
+                        ge::TypeUtils::DataTypeToSerialString(ctx.xDtype) + ")"),
                 return ge::GRAPH_FAILED);
     const auto* xDesc = context->GetInputDesc(INPUT_X_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
@@ -993,14 +997,18 @@ static ge::graphStatus ComputeGroupSplit(gert::TilingContext* context, L2Normali
     }
 
     OP_CHECK_IF(numBlocks <= 0 || numBlocks > ctx.coreNum,
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "group blocks",
-                                                         "computed group block count is out of range"),
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                    context->GetNodeName(), "group blocks",
+                    "computed group block count is out of range, numBlocks=" + std::to_string(numBlocks) +
+                        " must be in (0, coreNum=" + std::to_string(ctx.coreNum) + "]"),
                 return ge::GRAPH_FAILED);
     ctx.usedCoreNum = static_cast<int32_t>(numBlocks);
     ctx.rGroupCnt = numBlocks / ctx.aLoopCntTotal;
     OP_CHECK_IF(ctx.rGroupCnt <= 0,
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "rGroupCnt",
-                                                         "computed rGroupCnt must be positive"),
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                    context->GetNodeName(), "rGroupCnt",
+                    "computed rGroupCnt must be positive, rGroupCnt=" + std::to_string(ctx.rGroupCnt) + ", numBlocks=" +
+                        std::to_string(numBlocks) + ", aLoopCntTotal=" + std::to_string(ctx.aLoopCntTotal)),
                 return ge::GRAPH_FAILED);
     ctx.isGroup = true;
     return ge::GRAPH_SUCCESS;
@@ -1037,8 +1045,12 @@ static ge::graphStatus ComputeUbSizes(gert::TilingContext* context, L2NormalizeC
     // fallback tiling policy.
     OP_CHECK_IF(ubUsed > ctx.ubSize || ctx.preBufSize > std::numeric_limits<uint32_t>::max() ||
                     ctx.postBufSize > std::numeric_limits<uint32_t>::max(),
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "UB buffer sizes",
-                                                         "computed buffers exceed UB or uint32 addressable range"),
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                    context->GetNodeName(), "UB buffer sizes",
+                    "computed buffers exceed UB or uint32 addressable range, ubUsed=" + std::to_string(ubUsed) +
+                        ", preBufSize=" + std::to_string(ctx.preBufSize) +
+                        ", postBufSize=" + std::to_string(ctx.postBufSize) + ", ubSize=" + std::to_string(ctx.ubSize) +
+                        ", uint32 max=" + std::to_string(std::numeric_limits<uint32_t>::max())),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

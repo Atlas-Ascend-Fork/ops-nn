@@ -112,7 +112,7 @@ static ge::graphStatus InferShapeRangeForSparseSlice(gert::InferShapeRangeContex
             Ops::Base::ToString(*(y_shape_range->GetMax())).c_str());
     OP_LOGD(context->GetNodeName(), "Get y_shape_range MIN %s.",
             Ops::Base::ToString(*(y_shape_range->GetMin())).c_str());
-    OP_LOGI(context->GetNodeName(), "InferShapeRangeForSparseSlice run success");
+    OP_LOGI(context->GetNodeName(), "InferShapeRangeForSparseSlice ran successfully");
     return GRAPH_SUCCESS;
 }
 

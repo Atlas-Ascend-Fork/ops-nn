@@ -691,7 +691,7 @@ void Quantize::WriteTilingData()
     context_->SetTilingKey(tilingKey_);
 
     OP_LOGD(context_->GetNodeName(),
-            "actCoreNum:%ld, blockAxis:%ld, blockFactor:%ld, blockTailFactor:%ld,"
+            "actCoreNum:%ld, blockAxis:%ld, blockFactor:%ld, blockTailFactor:%ld, "
             "ubAxis:%ld, baseN:%ld, baseLen:%ld, axis:%ld",
             actCoreNum_, blockAxis_, blockFactor_, blockTailFactor_, ubAxis_, baseN_, baseLen_, axis_);
     QuantizeTilingData* tilingData_ = context_->GetTilingData<QuantizeTilingData>();
