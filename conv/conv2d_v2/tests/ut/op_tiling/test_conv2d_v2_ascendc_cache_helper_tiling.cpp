@@ -21,4 +21,14 @@ void ResetConv2dTilingCacheSocVersion()
     optiling::conv_ops_tiling::Conv2dTilingCache::GetInstance().SetSocVersion(
         NpuArch::DAV_RESV, optiling::conv_ops_tiling::ConvTilingParseInfo());
 }
+
+void ClearConv2dTilingCacheEntries()
+{
+    optiling::conv_ops_tiling::Conv2dTilingCache::GetInstance().cachedTiling.clear();
+}
+
+size_t GetConv2dTilingCacheEntries()
+{
+    return optiling::conv_ops_tiling::Conv2dTilingCache::GetInstance().GetCacheSize();
+}
 } // namespace conv_ut

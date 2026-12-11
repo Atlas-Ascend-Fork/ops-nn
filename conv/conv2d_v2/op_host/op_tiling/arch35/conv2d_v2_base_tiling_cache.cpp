@@ -182,6 +182,8 @@ void Conv2dBaseTiling::GetCacheTilingInputArgs()
     cacheInputArgs_.padRight = attrInfo_.padRight;
     cacheInputArgs_.biasFlag = flagInfo_.hasBias;
     cacheInputArgs_.hf32Flag = (attrInfo_.hf32Mode == 1);
+    cacheInputArgs_.aicNum = opInfo_->aicoreNum;
+    cacheInputArgs_.aivNum = opInfo_->aivNum;
     GetCacheTilingInputArgsExtend();
 }
 
