@@ -120,13 +120,6 @@ aclnnStatus aclnnInverse(
       </tr>
     </tbody></table>
 
-    <!-- npu="910" id7 -->
-    - <term>Atlas训练系列产品</term>：数据类型不支持FLOAT16。
-    <!-- end id7 -->
-    <!-- npu="910b" id8 -->
-    - <term>Atlas A2系列产品</term>：数据类型不支持DOUBLE。
-    <!-- end id8 -->
-
 - **返回值**
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。

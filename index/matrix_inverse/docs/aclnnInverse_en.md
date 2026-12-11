@@ -122,13 +122,6 @@ aclnnStatus aclnnInverse(
       </tr>
     </tbody></table>
 
-    <!-- npu="910" id7 -->
-    - <term>Atlas training products</term>: The FLOAT16 data type is not supported.
-    <!-- end id7 -->
-    <!-- npu="910b" id8 -->
-    - <term>Atlas A2 products</term>: The data type DOUBLE is not supported.
-    <!-- end id8 -->
-
 - **Return Value**
 
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
