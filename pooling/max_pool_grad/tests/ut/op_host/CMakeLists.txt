@@ -10,6 +10,13 @@
 
 file(GLOB CURRENT_DIRS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*)
 if(UT_TEST_ALL OR OP_HOST_UT)
+    # 保留所有架构的 InferShape UT，仅在编入对应实现时继续收集 arch35 tiling UT。
+    get_npu_arch_by_soc_version("${ASCEND_COMPUTE_UNIT}" max_pool_grad_ut_arch)
+    set(max_pool_grad_tiling_archs dav_3510 dav_9201 dav_9202)
+    if(NOT max_pool_grad_ut_arch IN_LIST max_pool_grad_tiling_archs)
+        add_modules_ut_sources(HOSTNAME ${OP_INFERSHAPE_MODULE_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR})
+        return()
+    endif()
     # 存量 tiling 用例（test_max_pool_grad_tiling.cpp）在本仓 UT 环境存在既有失败
     # （5 个 NCHW success 用例的 ksize 参数与 NCHW 布局校验不匹配，实现归属算子 owner），
     # 参照 avg_pool1d_avg_matrix 先例暂不收集顶层 tiling 用例，待算子 owner 修复后恢复。

@@ -10,7 +10,7 @@
 /*!
  * \file max_pool_with_argmax_v1_graph_infer.cpp
  * \brief MaxPoolWithArgmaxV1 operator graph infer (InferDataType).
- *        InferShape is registered by the runtime provider.
+ *        InferShape is registered separately in ../op_host/max_pool_with_argmax_v1_infershape.cpp.
  */
 
 #include <cstdint>
