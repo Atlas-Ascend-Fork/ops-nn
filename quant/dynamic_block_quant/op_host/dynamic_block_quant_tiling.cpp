@@ -754,7 +754,7 @@ ge::graphStatus Tiling4DynamicBlockQuant(gert::TilingContext* context)
     }
 
     OP_CHECK_IF(DynamicBlockQuantSetTilingData(context, tilingData) != ge::GRAPH_SUCCESS,
-                OP_LOGE_WITHOUT_REPORT(context, "DynamicBlockQuantSetTilingData set tiling data fail."),
+                OP_LOGE_WITHOUT_REPORT(context, "DynamicBlockQuantSetTilingData set tiling data failed."),
                 return ge::GRAPH_FAILED);
 
     context->SetBlockDim(tilingData.get_usedCoreNum());

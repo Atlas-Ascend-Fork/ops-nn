@@ -405,20 +405,20 @@ ge::graphStatus AscendQuantV2Regbase::GetOpParam()
     const gert::Shape& xInputShape = EnsureNotScalar(xInput->GetStorageShape());
     const gert::Shape& scaleInputShape = EnsureNotScalar(scaleInput->GetStorageShape());
     OP_CHECK_IF((CheckAttrs(xInputShape) != ge::GRAPH_SUCCESS),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "op attrs is invalid."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "op attrs are invalid."), return ge::GRAPH_FAILED);
     // check the shape of the scale is valid
     OP_CHECK_IF((CheckInputValid(xInputShape, scaleInputShape, axis_, "scale") != ge::GRAPH_SUCCESS),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "x and scale is invalid."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "x and scale are invalid."), return ge::GRAPH_FAILED);
     // if offset is not null, check the shape of the offset
     if (hasOffset_) {
         const gert::Shape& offsetInputShape = EnsureNotScalar(offsetInput->GetStorageShape());
         // check scale and offset is same
         OP_CHECK_IF((CheckShapeEqual(scaleInputShape, offsetInputShape) != ge::GRAPH_SUCCESS),
-                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "scale and offset is invalid."),
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "scale and offset are invalid."),
                     return ge::GRAPH_FAILED);
         // check the shape of the offset is valid
         OP_CHECK_IF((CheckInputValid(xInputShape, offsetInputShape, axis_, "offset") != ge::GRAPH_SUCCESS),
-                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "x and offset is invalid."),
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "x and offset are invalid."),
                     return ge::GRAPH_FAILED);
     }
     // check excute mode
@@ -751,7 +751,7 @@ void AscendQuantV2Regbase::WriteTilingData()
     tilingData_->roundMode = static_cast<int64_t>(roundMode_);
 
     OP_LOGD(context_->GetNodeName(),
-            "actCoreNum:%ld, blockAxis:%d, blockUnion:%ld, blockFactor:%ld, blockTailFactor:%ld,"
+            "actCoreNum:%ld, blockAxis:%d, blockUnion:%ld, blockFactor:%ld, blockTailFactor:%ld, "
             "ubAxis:%d, baseN:%ld, baseLen:%ld",
             actCoreNum_, blockAxis_, blockUnion_, blockFactor_, blockTailFactor_, ubAxis_, baseN_, baseLen_);
     tilingData_->numCore = actCoreNum_;

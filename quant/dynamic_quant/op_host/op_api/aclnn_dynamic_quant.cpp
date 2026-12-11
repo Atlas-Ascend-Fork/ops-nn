@@ -193,7 +193,7 @@ static aclnnStatus CheckAttr(const DynamicQuantParams& dynamicQuantParams)
     }
     const std::string mode = std::string(dynamicQuantParams.quantMode);
     if (mode != "pertensor" && mode != "pertoken" && mode != "perchannel") {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "quantMode only support pertensor, pertoken and perchannel, but got %s.",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "quantMode only supports pertensor, pertoken and perchannel, but got %s.",
                 mode.c_str());
         return ACLNN_ERR_PARAM_INVALID;
     }

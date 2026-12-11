@@ -338,7 +338,8 @@ static ge::graphStatus TilingForAntiHiF4Quant(gert::TilingContext* context)
     AntiHiF4QuantTilingParam tilingParams;
 
     OP_CHECK_IF(GetPlatformInfo(tilingParams, context) != ge::GRAPH_SUCCESS,
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "The platforminfo get failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Failed to get platform info."),
+                return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(CheckDtype(context) != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "The data type check failed."), return ge::GRAPH_FAILED);

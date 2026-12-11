@@ -165,6 +165,27 @@ protected:
             graphBuilder.GetCGraphBuilder()->GetTensorHolderFromNode(scatterNode, 0));
         return scatterOutput;
     }
+
+    static void SetQuantInputDtype(es::EsTensorHolder& quantV2, int32_t port, DataType dtype)
+    {
+        TensorDesc quantInputDesc;
+        quantV2.GetProducer()->GetInputDesc(port, quantInputDesc);
+        quantInputDesc.SetDataType(dtype);
+        quantV2.GetProducer()->UpdateInputDesc(port, quantInputDesc);
+    }
+
+    static int64_t CountNodesOfType(Graph& graph, const char* nodeType)
+    {
+        int64_t count = 0;
+        for (auto node : graph.GetAllNodes()) {
+            AscendString type;
+            node.GetType(type);
+            if (type == nodeType) {
+                count++;
+            }
+        }
+        return count;
+    }
 };
 
 // Test 1: Pattern creation test
@@ -357,6 +378,109 @@ TEST_F(AscendQuantV2ScatterFusionPassTest, ascend_quant_v2_scatter_fusion_hifloa
     }
     EXPECT_EQ(findQuantUpdateScatter, true);
     EXPECT_EQ(fusedRoundMode, "round");
+}
+
+// 负向用例：AscendQuantV2 的 x dtype 为 DT_FLOAT（仅支持 DT_FLOAT16/DT_BF16）：不融合
+TEST_F(AscendQuantV2ScatterFusionPassTest, ascend_quant_v2_scatter_fusion_input0_dtype_invalid)
+{
+    std::vector<int64_t> dims1{16, 1, 16};
+    std::vector<int64_t> dims2{16};
+    std::vector<int64_t> dims3{16, 16, 16};
+    Shape shape1(dims1);
+    Shape shape2(dims2);
+    Shape shape3(dims3);
+
+    auto graph_builder = es::EsGraphBuilder("ascend_quant_v2_scatter_fusion_input0_dtype_invalid_test");
+    auto x = graph_builder.CreateInput(0, "input0", DT_BF16, FORMAT_ND, shape1.GetDims());
+    auto scale = graph_builder.CreateInput(1, "input1", DT_BF16, FORMAT_ND, shape2.GetDims());
+    auto var = graph_builder.CreateInput(2, "input2", DT_INT8, FORMAT_ND, shape3.GetDims());
+    auto indices = graph_builder.CreateInput(3, "input3", DT_INT64, FORMAT_ND, shape2.GetDims());
+
+    auto ascend_quant_v2 = BuildAscendQuantV2(graph_builder, x, scale);
+    auto scatter = BuildScatter(graph_builder, var, indices, ascend_quant_v2);
+
+    InferShapeForTest(DT_BF16, shape1, DT_INT8, shape2, DT_INT64, shape3, x, scale, var, indices, ascend_quant_v2,
+                      scatter);
+    SetQuantInputDtype(ascend_quant_v2, 0, DT_FLOAT);
+
+    std::shared_ptr<Graph> graph = graph_builder.BuildAndReset(std::vector<es::EsTensorHolder>{scatter});
+
+    CustomPassContext pass_contex;
+    ops::AscendQuantV2ScatterFusionPass pass;
+    Status status = pass.Run(graph, pass_contex);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodesOfType(*graph, "QuantUpdateScatter"), 0);
+    EXPECT_EQ(CountNodesOfType(*graph, "AscendQuantV2"), 1);
+    EXPECT_EQ(CountNodesOfType(*graph, "Scatter"), 1);
+}
+
+// 负向用例：AscendQuantV2 的 scale dtype 为 DT_FLOAT16（仅支持 DT_BF16/DT_FLOAT）：不融合
+TEST_F(AscendQuantV2ScatterFusionPassTest, ascend_quant_v2_scatter_fusion_input1_dtype_invalid)
+{
+    std::vector<int64_t> dims1{16, 1, 16};
+    std::vector<int64_t> dims2{16};
+    std::vector<int64_t> dims3{16, 16, 16};
+    Shape shape1(dims1);
+    Shape shape2(dims2);
+    Shape shape3(dims3);
+
+    auto graph_builder = es::EsGraphBuilder("ascend_quant_v2_scatter_fusion_input1_dtype_invalid_test");
+    auto x = graph_builder.CreateInput(0, "input0", DT_BF16, FORMAT_ND, shape1.GetDims());
+    auto scale = graph_builder.CreateInput(1, "input1", DT_BF16, FORMAT_ND, shape2.GetDims());
+    auto var = graph_builder.CreateInput(2, "input2", DT_INT8, FORMAT_ND, shape3.GetDims());
+    auto indices = graph_builder.CreateInput(3, "input3", DT_INT64, FORMAT_ND, shape2.GetDims());
+
+    auto ascend_quant_v2 = BuildAscendQuantV2(graph_builder, x, scale);
+    auto scatter = BuildScatter(graph_builder, var, indices, ascend_quant_v2);
+
+    InferShapeForTest(DT_BF16, shape1, DT_INT8, shape2, DT_INT64, shape3, x, scale, var, indices, ascend_quant_v2,
+                      scatter);
+    SetQuantInputDtype(ascend_quant_v2, 1, DT_FLOAT16);
+
+    std::shared_ptr<Graph> graph = graph_builder.BuildAndReset(std::vector<es::EsTensorHolder>{scatter});
+
+    CustomPassContext pass_contex;
+    ops::AscendQuantV2ScatterFusionPass pass;
+    Status status = pass.Run(graph, pass_contex);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodesOfType(*graph, "QuantUpdateScatter"), 0);
+    EXPECT_EQ(CountNodesOfType(*graph, "AscendQuantV2"), 1);
+    EXPECT_EQ(CountNodesOfType(*graph, "Scatter"), 1);
+}
+
+// 负向用例：AscendQuantV2 的 offset dtype 为 DT_FLOAT16（仅支持 DT_BF16/DT_INT32）：不融合
+TEST_F(AscendQuantV2ScatterFusionPassTest, ascend_quant_v2_scatter_fusion_offset_dtype_invalid)
+{
+    std::vector<int64_t> dims1{16, 1, 16};
+    std::vector<int64_t> dims2{16};
+    std::vector<int64_t> dims3{16, 16, 16};
+    Shape shape1(dims1);
+    Shape shape2(dims2);
+    Shape shape3(dims3);
+
+    auto graph_builder = es::EsGraphBuilder("ascend_quant_v2_scatter_fusion_offset_dtype_invalid_test");
+    auto x = graph_builder.CreateInput(0, "input0", DT_BF16, FORMAT_ND, shape1.GetDims());
+    auto scale = graph_builder.CreateInput(1, "input1", DT_BF16, FORMAT_ND, shape2.GetDims());
+    auto offset = graph_builder.CreateInput(2, "input2", DT_BF16, FORMAT_ND, shape2.GetDims());
+    auto var = graph_builder.CreateInput(3, "input3", DT_INT8, FORMAT_ND, shape3.GetDims());
+    auto indices = graph_builder.CreateInput(4, "input4", DT_INT64, FORMAT_ND, shape2.GetDims());
+
+    auto ascend_quant_v2 = BuildAscendQuantV2(graph_builder, x, scale, &offset);
+    auto scatter = BuildScatter(graph_builder, var, indices, ascend_quant_v2);
+
+    InferShapeForTest(DT_BF16, shape1, DT_INT8, shape2, DT_INT64, shape3, x, scale, var, indices, ascend_quant_v2,
+                      scatter, 2, &offset);
+    SetQuantInputDtype(ascend_quant_v2, 2, DT_FLOAT16);
+
+    std::shared_ptr<Graph> graph = graph_builder.BuildAndReset(std::vector<es::EsTensorHolder>{scatter});
+
+    CustomPassContext pass_contex;
+    ops::AscendQuantV2ScatterFusionPass pass;
+    Status status = pass.Run(graph, pass_contex);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodesOfType(*graph, "QuantUpdateScatter"), 0);
+    EXPECT_EQ(CountNodesOfType(*graph, "AscendQuantV2"), 1);
+    EXPECT_EQ(CountNodesOfType(*graph, "Scatter"), 1);
 }
 
 TEST_F(AscendQuantV2ScatterFusionPassTest, ascend_quant_v2_scatter_fusion_int8_with_offset_OK)

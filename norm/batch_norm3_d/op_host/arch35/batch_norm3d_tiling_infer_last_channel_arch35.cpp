@@ -41,7 +41,7 @@ protected:
     bool IsCapable() override
     {
         if (fusedB1Len_ != 1) {
-            OP_LOGD(context_, "BatchNorm3D Infer channel_last template not support fused shape(%ld, %ld, %ld).",
+            OP_LOGD(context_, "BatchNorm3D Infer channel_last template does not support fused shape(%ld, %ld, %ld).",
                     fusedB0Len_, fusedALen_, fusedB1Len_);
             return false;
         }

@@ -195,7 +195,7 @@ static ge::graphStatus InferShapeForGeGluGradV2(gert::InferShapeContext* context
 
     OP_CHECK_IF(
         Ops::Base::IsUnknownRank(*xShape) || Ops::Base::IsUnknownRank(*dyShape) || Ops::Base::IsUnknownRank(*geluShape),
-        OP_LOGD("GEGLUGRADV2", "inputs have unknown rank, no need check."),
+        OP_LOGD("GEGLUGRADV2", "inputs have unknown rank, no need to check."),
         return CopyShapeInput2OutputWithIdx(context, 1, 0));
 
     OP_CHECK_IF(

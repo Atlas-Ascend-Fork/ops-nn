@@ -92,5 +92,22 @@ TEST_F(l2_foreach_minimum_scalar_test, ascend910B2_foreach_minimum_scalar_test_s
     auto ut = OP_API_UT(aclnnForeachMinimumScalar, INPUT(xList, scalar), OUTPUT(outList));
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+// self 为私有格式（NC1HWC0）：应拒绝（命中 CheckFormat 的私有格式分支）
+TEST_F(l2_foreach_minimum_scalar_test, ascend910B2_foreach_minimum_scalar_test_private_format)
+{
+    vector<int64_t> selfDims = {2, 4};
+    auto scalar = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    vector<int64_t> outDims = {2, 4};
+    auto x = TensorDesc(selfDims, ACL_FLOAT, ACL_FORMAT_NC1HWC0).ValueRange(-1, 1);
+    auto out = TensorDesc(outDims, ACL_FLOAT, ACL_FORMAT_ND).Precision(0.001, 0.001);
+    auto xList = TensorListDesc({x});
+    auto outList = TensorListDesc({out});
+
+    auto ut = OP_API_UT(aclnnForeachMinimumScalar, INPUT(xList, scalar), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
 }

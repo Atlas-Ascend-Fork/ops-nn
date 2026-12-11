@@ -110,7 +110,7 @@ static ge::graphStatus InferShapeForGeGluV2(gert::InferShapeContext* context)
     OP_CHECK_IF(x_dim_num == 0,
                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                     "GEGLUV2", "x", std::to_string(x_dim_num),
-                    ("input x dim num is " + std::to_string(x_dim_num) + ", not support input x is scalar")),
+                    ("input x dim num is " + std::to_string(x_dim_num) + ", scalar input is not supported")),
                 return GRAPH_FAILED);
 
     OP_CHECK_IF(Ops::Base::IsUnknownRank(*xShape), OP_LOGD("GEGLUV2", "input x is unknown rank, no need check."),

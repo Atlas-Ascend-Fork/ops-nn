@@ -250,7 +250,10 @@ static bool CheckInt32OutputShape(const aclTensor* x, const aclTensor* y)
     if (dimInput != (dimOutput * INT4_NUMS_IN_INT32_SPACE)) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
             "aclnnAscendQuantV3", "y", std::to_string(dimOutput).c_str(),
-            "if the dtype of y is int32, the last dim of y must be 1/8 of the last dim of x");
+            ("if the dtype of y is int32, the last dim of y must be 1/8 of the last dim of x, but the last dim of x "
+             "is " +
+             std::to_string(dimInput))
+                .c_str());
         return false;
     }
     // check others dim
@@ -258,8 +261,11 @@ static bool CheckInt32OutputShape(const aclTensor* x, const aclTensor* y)
         dimInput = x->GetViewShape().GetDim(i);
         dimOutput = y->GetViewShape().GetDim(i);
         if (dimInput != dimOutput) {
-            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnAscendQuantV3", "x", std::to_string(dimInput).c_str(),
-                                                     "dims of x must match the corresponding dims of y");
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                "aclnnAscendQuantV3", "x", std::to_string(dimInput).c_str(),
+                ("dims of x must match the corresponding dims of y, but got dim " + std::to_string(i) +
+                 " of x: " + std::to_string(dimInput) + ", of y: " + std::to_string(dimOutput))
+                    .c_str());
             return false;
         }
     }

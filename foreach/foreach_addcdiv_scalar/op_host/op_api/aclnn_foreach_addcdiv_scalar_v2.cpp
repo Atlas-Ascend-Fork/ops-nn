@@ -69,7 +69,7 @@ static inline bool ForeachAddcdivScalarV2CheckFormat(const aclTensorList* addcdi
         const char* names[TENSOR_LIST_NUM] = {"x1", "x2", "x3", "out"};
         for (uint32_t j = 0; j < TENSOR_LIST_NUM; ++j) {
             if (IsPrivateFormat(tensors[j]->GetStorageFormat())) {
-                const std::string reason = "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.";
+                const std::string reason = "Format only supports ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.";
                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s", reason.c_str());
                 REPORT_PREDEFINED_ERR_MSG(
                     "EZ0035", (std::vector<const char*>{"param_name", "op_name", "incorrect_format", "reason"}),

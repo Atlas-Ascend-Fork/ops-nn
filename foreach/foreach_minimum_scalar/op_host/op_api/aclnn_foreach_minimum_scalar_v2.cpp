@@ -70,7 +70,7 @@ static inline bool CheckFormat(const aclTensorList* minimumScalarV2Self, const a
         if (IsPrivateFormat((*minimumScalarV2Self)[m]->GetStorageFormat()) ||
             IsPrivateFormat((*out)[m]->GetStorageFormat())) {
             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s",
-                                   "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
+                                   "Format only supports ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
             REPORT_PREDEFINED_ERR_MSG(
                 "EZ0035", (std::vector<const char*>{"param_name", "op_name", "incorrect_format", "reason"}),
                 (std::vector<const char*>{
@@ -80,7 +80,7 @@ static inline bool CheckFormat(const aclTensorList* minimumScalarV2Self, const a
                                                           (*minimumScalarV2Self)[m]->GetStorageFormat() :
                                                           (*out)[m]->GetStorageFormat()))))
                         .c_str(),
-                    "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW."}));
+                    "Format only supports ND, NCHW, NHWC, HWCN, NDHWC, NCDHW."}));
             return false;
         }
     }

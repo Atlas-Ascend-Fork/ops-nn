@@ -271,8 +271,9 @@ static ge::graphStatus PlanUbBuffers(gert::TilingContext* context, ApplyCamePart
     data.set_directValueBytes(plan.directValueBytes);
     data.set_directReduceBytes(plan.directReduceBytes);
     OP_LOGI(context->GetNodeName(),
-            "UB plan: total=%lu tile=%lu persistent=%lu producerPeak=%lu arena=%lu postElements=%lu", ubBytes,
-            plan.tile, plan.persistentBytes, plan.producerPeakBytes, plan.arenaBytes, plan.postElements);
+            "UB plan: totalBytes=%lu tile=%lu persistentBytes=%lu producerPeakBytes=%lu arenaBytes=%lu "
+            "postElements=%lu",
+            ubBytes, plan.tile, plan.persistentBytes, plan.producerPeakBytes, plan.arenaBytes, plan.postElements);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -432,9 +433,11 @@ static ge::graphStatus InitializeApplyCamePart1Tiling(gert::TilingContext* conte
     OPS_CHECK_NULL_WITH_CONTEXT(context, input);
     auto epsInput = context->GetInputDesc(1);
     OPS_CHECK_NULL_WITH_CONTEXT(context, epsInput);
-    OP_TILING_CHECK(epsInput->GetDataType() != ge::DT_FLOAT,
-                    VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(), "ApplyCamePart1 eps must be float32."),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        epsInput->GetDataType() != ge::DT_FLOAT,
+        VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(), "ApplyCamePart1 eps dtype is %s, expected float32.",
+                                        Ops::Base::ToString(epsInput->GetDataType()).c_str()),
+        return ge::GRAPH_FAILED);
     dataType = input->GetDataType();
     int64_t inputElementBytes = 0;
     if (dataType == ge::DT_FLOAT16 || dataType == ge::DT_BF16) {
