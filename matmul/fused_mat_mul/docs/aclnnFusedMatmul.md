@@ -364,6 +364,7 @@ aclnnStatus aclnnFusedMatmul(
 
 - 当fusedOpType取值为"gelu_erf"、"gelu_tanh"时，x1、x2的数据类型必须为BFLOAT16、FLOAT16，且x1、x2、y仅支持二维；当fusedOpType为""、"relu"时，x1、x2的数据类型必须为FLOAT32（Atlas A2系列产品和Atlas A3系列产品以外的产品仅支持cubeMathType=3）、BFLOAT16、FLOAT16；当fusedOpType取值为"16cast32"时，x1、x2的数据类型必须为BFLOAT16、FLOAT16，且x1、x2、y支持二维，或Batch轴为1的三维；当fusedOpType为"add"、"mul"时，x1、x2、x3的数据类型必须为FLOAT32（Atlas A2系列产品和Atlas A3系列产品以外的产品仅支持cubeMathType=3）、BFLOAT16、FLOAT16。
 - 当fusedOpType取值为""、"relu"、"add"、"mul"时，在多维场景下不支持Batch轴Broadcast，Batch维度需要一致；以下relu共享x2场景除外。
+- x1、x2、x3的前置Batch轴若由expand得到（某个Batch轴的stride为0且长度大于1，即单Batch数据被expand成多个Batch），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当Batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各Batch轴的数据独立存放。
 <!-- npu="950" -->
 - 当fusedOpType取值为"relu"时，支持x1为3-6维、x1不转置且x2的所有Batch轴均为1（包括x2为二维）的场景。此时x1和x2的维度数可以不同，输出shape按MatMul的Batch轴广播规则确定；x1的所有Batch轴与M轴长度的乘积不能超过INT32_MAX。
 <!-- end -->

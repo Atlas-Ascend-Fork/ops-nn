@@ -294,6 +294,7 @@ aclnnStatus aclnnGemmSyrk(
 - k为0或alpha为0时，接口自动路由为逐元素计算C = β × C（`l0op::Muls`），不进入matmul计算路径；此时若β为0则输出全0（`l0op::ZerosLike`）。
 - β为0时对齐cuBLAS语义：不读取C，输出为α × (A @ A<sup>T</sup>)。
 - m轴或batch轴乘积为0时，接口直接返回成功，不启动kernel。
+- a与cRef的batch轴需逐一对齐；若a或cRef的batch轴由expand得到（stride为0且长度大于1），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
 - 建议输入C为对称矩阵：β ≠ 0时输出矩阵的对称性依赖输入C对称。
 - fillMode为"up"/"low"时仅写出目标三角（含对角），未写出三角保持原值不动；对角块内按元素粒度掩码，边界元素逐元素精确处理。该场景下k = 0或alphaOptional为0的退化路径不可用。
 - a、cRef支持FLOAT16、BFLOAT16、FLOAT32，且两者数据类型需一致；FLOAT32输入可选择HF32（cubeMathType=1/3，累加器与输出保持FLOAT32）或FP16（cubeMathType=2，FP16计算后转回FLOAT32输出）路径；FLOAT32输入且fillMode为"up"/"low"时仅支持HF32（cubeMathType=1/3）。

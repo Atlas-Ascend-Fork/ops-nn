@@ -444,6 +444,7 @@ aclnnStatus aclnnRotateQuant(
   - scaleOut的shape仅支持1维。
 
 <!-- end id10 -->
+- x的batch轴（除最后一维外的各维）若由expand得到（stride为0且长度大于1），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
 - 确定性计算：
   - aclnnRotateQuant默认确定性实现。
 
