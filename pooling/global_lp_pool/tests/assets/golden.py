@@ -17,8 +17,11 @@ Implements the GlobalLpPool formula per spec.yaml math_semantics + DESIGN.md §1
     y = (sum(|x|^p over spatial dims))^(1/p), keepdims=True
 
   Spatial dims = dims[2:] (H,W for 4D NCHW; D0,D1,D2 for 5D NCD0D1D2).
-  All intermediate computation done in FP32 for precision (per spec.yaml
-  numerical_stability: intermediate_accumulation_in_float32).
+  Intermediate computation runs in the dtype the framework hands over, but
+  never below FP32 (fp16/bf16 -> FP32; an FP64 input from golden-mode Promote
+  stays FP64).
+  p is a float (FP32) operator attribute, so the reference uses the FP32
+  value of p — the same value the kernel receives.
 
 Operator classification: computational (max_relative tolerance, not bitwise_equal).
   -> cross_check tolerance (NPU vs torch third_party reference).
@@ -73,16 +76,19 @@ def _torch_to_np(t):
 
 
 def _norm_p(v):
-    """Normalize p attribute (numpy scalar / tensor / python float) -> python float."""
-    if isinstance(v, (np.ndarray, np.generic)):
-        return float(v.item()) if v.ndim == 0 else float(v.reshape(-1)[0])
-    if isinstance(v, torch.Tensor):
-        return float(v.item()) if v.ndim == 0 else float(v.reshape(-1)[0])
-    return float(v)
+    """Normalize p attribute (numpy scalar / tensor / python float) -> python float.
+
+    p is declared as a float (FP32) attribute, so it is quantized to FP32 to
+    match the value the kernel actually receives."""
+    if isinstance(v, (np.ndarray, np.generic, torch.Tensor)):
+        raw = float(v.item()) if v.ndim == 0 else float(v.reshape(-1)[0])
+    else:
+        raw = float(v)
+    return float(np.float32(raw))
 
 
 def _core_compute(x_t, p):
-    """Core compute in torch (FP32 intermediate). Returns torch.Tensor.
+    """Core compute in torch (FP32, or the input dtype if wider). Returns torch.Tensor.
 
     y = (sum(|x|^p over spatial dims))^(1/p), keepdims=True.
 
@@ -91,7 +97,7 @@ def _core_compute(x_t, p):
         p:   python float, Lp norm exponent (p > 0)
 
     Computation order (per DESIGN.md §10.6/§10.10):
-        1. Cast to FP32 (if not already)
+        1. Cast to at least FP32 (if not already)
         2. |x|^p  (torch.abs + torch.pow)
         3. ReduceSum over spatial dims (dims[2:]), keepdims=True
         4. ^(1/p)  (torch.pow)
@@ -106,11 +112,11 @@ def _core_compute(x_t, p):
         out_shape = tuple(x_t.shape[:2]) + (1,) * (x_t.ndim - 2)
         return torch.zeros(out_shape, dtype=orig_dtype, device=x_t.device)
 
-    x_f32 = x_t.to(torch.float32)
+    x_calc = x_t.to(torch.promote_types(x_t.dtype, torch.float32))
 
-    spatial_dims = list(range(2, x_f32.ndim))
+    spatial_dims = list(range(2, x_calc.ndim))
 
-    powered = torch.pow(torch.abs(x_f32), p)
+    powered = torch.pow(torch.abs(x_calc), p)
     summed = torch.sum(powered, dim=spatial_dims, keepdim=True)
     result = torch.pow(summed, 1.0 / p)
 
