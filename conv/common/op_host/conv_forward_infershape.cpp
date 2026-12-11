@@ -20,11 +20,10 @@
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 
-#define OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, ptr)                                               \
+#define OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, ptr, param_name)                                   \
     if ((ptr) == nullptr) {                                                                          \
         const char* name = ((context)->GetNodeName() == nullptr) ? "nil" : (context)->GetNodeName(); \
-        OP_LOGE(name, "%s is nullptr!", #ptr);                                                       \
-        REPORT_INNER_ERR_MSG("EZ9999", "op[%s], %s is nullptr!", name, #ptr);                        \
+        OP_LOGE_FOR_INVALID_VALUE(name, param_name, "nullptr", "not nullptr");                       \
         return false;                                                                                \
     }
 
@@ -286,7 +285,7 @@ static void GetConvShapeIdx(const ge::Format format, std::vector<size_t>& idx)
 static bool GetConvXShape(const InferShapeContext* context, ConvOpInfo& opInfo)
 {
     const gert::Shape* xShape = context->GetInputShape(opInfo.paramIdx.fMapIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, xShape);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, xShape, "x_shape");
 
     opInfo.unknownShapeX = Ops::Base::IsUnknownShape(*xShape);
     opInfo.unknownRankX = Ops::Base::IsUnknownRank(*xShape);
@@ -317,7 +316,7 @@ static bool GetConvXShape(const InferShapeContext* context, ConvOpInfo& opInfo)
 static bool GetConvFilterShape(const InferShapeContext* context, ConvOpInfo& opInfo)
 {
     const auto filterShape = context->GetInputShape(opInfo.paramIdx.weightIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, filterShape);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, filterShape, "filter_shape");
 
     opInfo.unknownShapeW = Ops::Base::IsUnknownShape(*filterShape);
     opInfo.unknownRankW = Ops::Base::IsUnknownRank(*filterShape);
@@ -383,11 +382,11 @@ static bool CheckConvBiasDimLegal(const InferShapeContext* context, const gert::
     }
     // Get bias channel index
     auto biasDesc = context->GetOptionalInputDesc(opInfo.paramIdx.biasIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, biasDesc);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, biasDesc, "bias_desc");
     ge::Format biasFormat = biasDesc->GetOriginFormat();
     GetConvShapeIdx(biasFormat, opInfo.biasFormatIdx);
     auto filterShape = context->GetInputShape(opInfo.paramIdx.weightIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, filterShape);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, filterShape, "filter_shape");
     std::vector<const gert::Shape*> biasFilterShape = {biasShape, filterShape};
     std::string reason = "Shape[" + std::to_string(opInfo.biasFormatIdx[IDX_LIST_C_IDX]) +
                          "] of bias must be equal to shape[" + std::to_string(opInfo.wFormatIdx[IDX_LIST_N_IDX]) +
@@ -443,10 +442,10 @@ template <typename T>
 static bool GetConvStrides(const T* context, ConvOpInfo& opInfo)
 {
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs, "attrs");
     const gert::ContinuousVector* stridesList = attrs->GetAttrPointer<gert::ContinuousVector>(
         opInfo.paramIdx.strideIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, stridesList);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, stridesList, "strides");
     // already checked in first infer shape logic, double check just for security
     const size_t stridesSupportedSize = opInfo.isConv3DLike ? CONV3DV2_SUPPORTED_DIM_NUM : CONV2DV2_SUPPORTED_DIM_NUM;
     if (stridesList->GetSize() != stridesSupportedSize) {
@@ -482,10 +481,10 @@ template <typename T>
 static bool GetConvDilations(const T* context, ConvOpInfo& opInfo)
 {
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs, "attrs");
     const gert::ContinuousVector* dilationsList = attrs->GetAttrPointer<gert::ContinuousVector>(
         opInfo.paramIdx.dilationIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, dilationsList);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, dilationsList, "dilations");
     const size_t dilationsSupportedSize = opInfo.isConv3DLike ? CONV3DV2_SUPPORTED_DIM_NUM : CONV2DV2_SUPPORTED_DIM_NUM;
     if (dilationsList->GetSize() != dilationsSupportedSize) {
         OP_LOGE_FOR_INVALID_LISTSIZE(context->GetNodeName(), "dilations",
@@ -592,9 +591,9 @@ static bool GetPadModeAndUpdatePad(const T* context, ConvOpInfo& opInfo)
     }
 
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs, "attrs");
     const char* padMode = attrs->GetAttrPointer<char>(opInfo.paramIdx.padModeIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, padMode);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, padMode, "pad_mode");
     opInfo.padMode = padMode;
 
     if constexpr (std::is_same<T, gert::InferShapeRangeContext>::value) {
@@ -645,9 +644,9 @@ template <typename T>
 static bool GetConvPads(const T* context, ConvOpInfo& opInfo)
 {
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs, "attrs");
     const gert::ContinuousVector* padsList = attrs->GetAttrPointer<gert::ContinuousVector>(opInfo.paramIdx.padIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, padsList);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, padsList, "pads");
     const size_t padsSupportedSize = opInfo.isConv3DLike ? CONV3DV2_PAD_SIZE_LIMIT : CONV2DV2_PAD_SIZE_LIMIT;
     if (padsList->GetSize() != padsSupportedSize) {
         OP_LOGE_FOR_INVALID_LISTSIZE(context->GetNodeName(), "pads", std::to_string(padsList->GetSize()).c_str(),
@@ -687,9 +686,9 @@ static bool GetConvPads(const T* context, ConvOpInfo& opInfo)
 static bool CheckConvGroupValue(const InferShapeContext* context, ConvOpInfo& opInfo, int64_t groups)
 {
     const gert::Shape* xShape = context->GetInputShape(opInfo.paramIdx.fMapIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, xShape);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, xShape, "x_shape");
     const gert::Shape* filterShape = context->GetInputShape(opInfo.paramIdx.weightIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, filterShape);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, filterShape, "filter_shape");
     std::vector<const gert::Shape*> xFilterShape = {xShape, filterShape};
 
     if ((opInfo.opType == ConvOptype::CONV2DV2 || opInfo.opType == ConvOptype::CONV3DV2 ||
@@ -734,9 +733,9 @@ static bool CheckConvGroups(const InferShapeContext* context, ConvOpInfo& opInfo
         return true;
     }
 
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, context->GetAttrs());
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, context->GetAttrs(), "attrs");
     auto groupPtr = context->GetAttrs()->GetInt(opInfo.paramIdx.groupsIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, groupPtr);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, groupPtr, "groups");
     int64_t groups = *groupPtr;
     bool unknownShape = opInfo.unknownShapeX || opInfo.unknownShapeW;
     if (groups == 0 || (!unknownShape && groups <= 0)) {
@@ -763,16 +762,16 @@ static bool CheckConvGroups(const InferShapeContext* context, ConvOpInfo& opInfo
 static bool ReportInputWithPadError(const InferShapeContext* context, const ConvOpInfo& opInfo, std::string reason)
 {
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs, "attrs");
     const gert::ContinuousVector* dilationsList = attrs->GetAttrPointer<gert::ContinuousVector>(
         opInfo.paramIdx.dilationIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, dilationsList);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, dilationsList, "dilations");
     const int64_t* dilationsPtr = static_cast<const int64_t*>(dilationsList->GetData());
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, dilationsPtr);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, dilationsPtr, "dilations");
     const gert::Shape* xShapePtr = context->GetInputShape(opInfo.paramIdx.fMapIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, xShapePtr);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, xShapePtr, "x_shape");
     const gert::Shape* filterShapePtr = context->GetInputShape(opInfo.paramIdx.weightIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, filterShapePtr);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, filterShapePtr, "filter_shape");
     std::vector<int64_t> dilations;
     std::vector<int64_t> pads;
     if (opInfo.isConv3DLike) {
@@ -909,7 +908,7 @@ static bool CheckOutputZeroTensor(const InferShapeContext* context, ConvOpInfo& 
 static bool SetConvYDim(InferShapeContext* context, ConvOpInfo& opInfo, const ge::Format yFormat)
 {
     gert::Shape* yShape = context->GetOutputShape(opInfo.paramIdx.outputIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, yShape);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, yShape, "y_shape");
 
     yShape->SetDimNum(0);
     if (yFormat == ge::Format::FORMAT_NCDHW) {
@@ -951,7 +950,7 @@ static bool SetConvYDim(InferShapeContext* context, ConvOpInfo& opInfo, const ge
 static bool SetConvYShape(InferShapeContext* context, ConvOpInfo& opInfo)
 {
     const gert::CompileTimeTensorDesc* yDesc = context->GetOutputDesc(opInfo.paramIdx.outputIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, yDesc);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, yDesc, "y_desc");
     const ge::Format yFormat = yDesc->GetOriginFormat();
     if (yFormat == ge::Format::FORMAT_RESERVED) {
         const char* correctFormat = opInfo.isConv3DLike ? "NCDHW, NDHWC" : "NCHW, NHWC";
@@ -996,11 +995,11 @@ static bool CheckQuantRoundMode(const InferShapeContext* context, ConvOpInfo& op
     }
 
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs, "attrs");
     const char* roundMode = attrs->GetAttrPointer<char>(opInfo.paramIdx.roundModeIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, roundMode);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, roundMode, "round_mode");
     const auto yDesc = context->GetOutputDesc(opInfo.paramIdx.outputIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, yDesc);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, yDesc, "y_desc");
     const ge::DataType yDtype = yDesc->GetDataType();
     if (yDtype == ge::DT_HIFLOAT8) {
         if (strcmp(roundMode, "round") != 0) {
@@ -1022,11 +1021,11 @@ static bool CheckQuantRoundMode(const InferShapeContext* context, ConvOpInfo& op
 static bool CheckDualOutputCase(const InferShapeContext* context, ConvOpInfo& opInfo)
 {
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs, "attrs");
     const bool* dualOut = attrs->GetAttrPointer<bool>(opInfo.paramIdx.dualOutIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, dualOut);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, dualOut, "dual_output");
     const bool* enableRelu1 = attrs->GetAttrPointer<bool>(opInfo.paramIdx.enableRelu1Idx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, enableRelu1);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, enableRelu1, "enable_relu1");
     const auto scale1Desc = context->GetOptionalInputDesc(opInfo.paramIdx.scale1Idx);
     const auto reluWeight1Desc = context->GetOptionalInputDesc(opInfo.paramIdx.reluWeight1Idx);
     const auto clipValue1Desc = context->GetOptionalInputDesc(opInfo.paramIdx.clipValue1Idx);
@@ -1105,7 +1104,7 @@ static ge::graphStatus CheckInputZeroTensor(const InferShapeContext* context, Co
     bool conv2dInputZeroFlag = opInfo.ic == 0 || opInfo.in == 0 || opInfo.ih == 0 || opInfo.iw == 0 || opInfo.kn == 0;
     bool conv2dUnsupportZeroFlag = opInfo.kh == 0 || opInfo.kw == 0;
     const auto filterShape = context->GetInputShape(opInfo.paramIdx.weightIdx);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, filterShape);
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, filterShape, "filter_shape");
     if (opInfo.isConv2DLike) {
         if (conv2dUnsupportZeroFlag) {
             std::string reason = "Shape[" + std::to_string(opInfo.wFormatIdx[IDX_LIST_H_IDX]) + "] and shape[" +
@@ -1247,13 +1246,13 @@ static bool CheckConvShapeRange(const gert::InferShapeRangeContext* context,
                                 const gert::Range<gert::Shape>* wShapeRange,
                                 const gert::Range<gert::Shape>* outShapeRange)
 {
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, fmShapeRange);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, wShapeRange);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, outShapeRange);
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, fmShapeRange->GetMax());
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, fmShapeRange->GetMin());
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, wShapeRange->GetMax());
-    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, wShapeRange->GetMin());
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, fmShapeRange, "x_shape_range");
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, wShapeRange, "filter_shape_range");
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, outShapeRange, "y_shape_range");
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, fmShapeRange->GetMax(), "x_shape_range_max");
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, fmShapeRange->GetMin(), "x_shape_range_min");
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, wShapeRange->GetMax(), "filter_shape_range_max");
+    OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, wShapeRange->GetMin(), "filter_shape_range_min");
     return true;
 }
 

@@ -3641,6 +3641,9 @@ static aclIntArray* ViewConv1dPad1dAs4d(const aclIntArray* intArray, aclOpExecut
 {
     constexpr uint64_t newDimSize = 4;
     int64_t data[newDimSize];
+    if (intArray == nullptr || intArray->Size() != 1) {
+        return nullptr;
+    }
     data[0] = 0;
     data[1] = 0;
     data[PAD_LEFT_INDEX] = (*intArray)[0];
@@ -4399,7 +4402,7 @@ public:
         stride = View1dAs2d(stride, 1, executor);
         CHECK_RET(stride != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-        padding = View1dAs2d(padding, 0, executor);
+        padding = ViewConv1dPad1dAs4d(padding, executor);
         CHECK_RET(padding != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
         dilation = View1dAs2d(dilation, 1, executor);

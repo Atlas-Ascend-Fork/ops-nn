@@ -23,14 +23,6 @@ namespace optiling {
 namespace conv_ops_tiling {
 using conv_tiling::DTYPE_TO_STR;
 
-#define OPS_CHECK_NOT_NULL_WITH_CONTEXT(context, ptr)                                                    \
-    if ((ptr) != nullptr) {                                                                              \
-        const char* nodeType = ((context)->GetNodeType() == nullptr) ? "nil" : (context)->GetNodeType(); \
-        OP_LOGE_WITHOUT_REPORT(nodeType, "%s not support now, must be nullptr!", #ptr);                  \
-        REPORT_INNER_ERR_MSG("EZ9999", "op[%s], %s not support now, must be nullptr!", nodeType, #ptr);  \
-        return ge::GRAPH_FAILED;                                                                         \
-    }
-
 constexpr uint32_t FORMAT_NCHW_N_INDEX = 0;
 constexpr uint32_t FORMAT_NCHW_C_INDEX = 1;
 constexpr uint32_t FORMAT_NCHW_H_INDEX = 2;
