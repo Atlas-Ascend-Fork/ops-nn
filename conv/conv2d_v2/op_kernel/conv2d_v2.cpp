@@ -161,7 +161,11 @@ __global__ __aicore__ void conv2dv2(GM_ADDR x, GM_ADDR filter, GM_ADDR bias, GM_
 
     CONV2D_V2_FULL_MN_DISPATCH();
 
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202) && !defined(KERNELUT)
+    GET_TILING_DATA_WITH_STRUCT(Ops::NN::Conv2dV2::Conv2DTilingData, tilingData, tiling);
+#else
     GET_TILING_DATA(tilingData, tiling);
+#endif
 
     CONV2D_V2_ASWT_DISPATCH();
 
