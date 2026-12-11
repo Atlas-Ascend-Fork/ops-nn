@@ -186,7 +186,7 @@ aclnnStatus aclnnChunkLossBackward(
       <td>
         <ul>
           <li>不支持空Tensor。</li>
-          <li>非ignoreIndex项须满足0≤labels[i]<V。</li>
+          <li>非ignoreIndex项须满足0≤labels[i]&lt;V。</li>
         </ul>
       </td>
       <td>INT64</td>
@@ -201,7 +201,7 @@ aclnnStatus aclnnChunkLossBackward(
       <td>
         <ul>
           <li>不支持空Tensor。</li>
-          <li>-</li>
+          <li>元素须为有限值，与同一次正向计算得到的softmaxSum配套使用。</li>
         </ul>
       </td>
       <td>FLOAT32</td>
@@ -216,7 +216,7 @@ aclnnStatus aclnnChunkLossBackward(
       <td>
         <ul>
           <li>不支持空Tensor。</li>
-          <li>-</li>
+          <li>元素须为有限正值。</li>
         </ul>
       </td>
       <td>FLOAT32</td>
@@ -227,11 +227,12 @@ aclnnStatus aclnnChunkLossBackward(
     <tr>
       <td>alpha（double）</td>
       <td>输入</td>
-      <td>损失的归一化系数，对应公式中的α。</td>
+      <td>loss的归一化乘子，对应公式中的α。</td>
       <td>
         <ul>
-          <li>Host侧标量，须为有限正数，且不超过FLOAT32最大有限值。</li>
-          <li>转换为FLOAT32后仍须大于0，计算时使用该转换值。</li>
+          <li>必须是有限数，且大于0，不超过FLOAT32最大有限值；计算时使用转换为FLOAT32后的值。</li>
+          <li>须与正向接口传入的alpha相同。sum归约时建议传入1.0；mean归约时通常取有效token数的倒数。标签等于ignoreIndex的token不计入有效token数。</li>
+          <li>gradOutput已包含所需归约比例时，建议取1.0。</li>
         </ul>
       </td>
       <td>-</td>
@@ -242,11 +243,11 @@ aclnnStatus aclnnChunkLossBackward(
     <tr>
       <td>ignoreIndex（int64_t）</td>
       <td>输入</td>
-      <td>不参与权重梯度计算的标签值，对应公式中的ignoreIndex。</td>
+      <td>labels中需要忽略的取值，对应公式中的ignoreIndex。</td>
       <td>
         <ul>
-          <li>Host侧标量，调用时须显式传入。</li>
-          <li>须与正向一致，取值可位于[0,V)内或范围外；匹配标签的token不贡献权重梯度。</li>
+          <li>与该值相等的label不贡献权重梯度。调用方需显式传入（常见为-100）。</li>
+          <li>须与正向计算使用的值一致。</li>
         </ul>
       </td>
       <td>-</td>
@@ -262,7 +263,6 @@ aclnnStatus aclnnChunkLossBackward(
         <ul>
           <li>不支持空Tensor，须由调用方预分配。</li>
           <li>shape和数据类型与weight一致。</li>
-          <li>输出存储不得与任一输入重叠，且输出元素之间不得共享存储位置。</li>
         </ul>
       </td>
       <td>FLOAT16、BFLOAT16</td>
@@ -273,7 +273,7 @@ aclnnStatus aclnnChunkLossBackward(
     <tr>
       <td>workspaceSize（uint64_t*）</td>
       <td>输出</td>
-      <td>返回需要在Device侧申请的workspace大小，单位为字节。</td>
+      <td>返回需要在Device侧申请的workspace大小。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -283,7 +283,7 @@ aclnnStatus aclnnChunkLossBackward(
     <tr>
       <td>executor（aclOpExecutor**）</td>
       <td>输出</td>
-      <td>返回包含算子计算流程的执行器。</td>
+      <td>返回op执行器，包含了算子计算流程。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -292,6 +292,7 @@ aclnnStatus aclnnChunkLossBackward(
     </tr>
   </tbody>
   </table>
+
 - **返回值**
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
@@ -355,11 +356,9 @@ aclnnStatus aclnnChunkLossBackward(
 
 ## 约束说明
 
-- 所有Tensor均为必选参数，采用ND格式，位于同一Device，不支持空Tensor。`hidden`、`weight`和`gradWeightOut`的数据类型须相同。
+- 所有Tensor均为必选参数，位于同一Device。`hidden`、`weight`和`gradWeightOut`的数据类型须相同。
 - N、H、V均为正整数且不超过2147483647，N×H和V×H均不超过⌊(2^63−1)/4⌋。
-- 非忽略标签须满足0 ≤ labels[i] < V。
-- `alpha`为正向损失归一化分母的倒数，须为有限正数且不超过FLOAT32最大有限值，转换为FLOAT32后仍须大于0。跨chunk调用时共用同一全局`alpha`，由调用方累加各次输出。
-- `gradOutput`的shape为[1]，支持正、负或零值。
+- 跨chunk调用时各段传入同一`alpha`，由调用方累加各次输出。
 - 确定性计算：
 
   - aclnnChunkLossBackward默认确定性实现。
@@ -376,7 +375,12 @@ aclnnStatus aclnnChunkLossBackward(
 #include "aclnnop/aclnn_chunk_loss_backward.h"
 
 #define LOG_PRINT(...) std::printf(__VA_ARGS__)
-#define CHECK_RET(cond, action) do { if (!(cond)) { action; } } while (0)
+#define CHECK_RET(cond, action) \
+    do {                        \
+        if (!(cond)) {          \
+            action;             \
+        }                       \
+    } while (0)
 
 struct Resources {
     bool initialized = false;
@@ -386,19 +390,33 @@ struct Resources {
     std::vector<void*> allocations;
     ~Resources()
     {
-        if (stream != nullptr) { aclrtSynchronizeStream(stream); }
-        for (auto tensor : tensors) { aclDestroyTensor(tensor); }
-        for (auto address : allocations) { aclrtFree(address); }
-        if (stream != nullptr) { aclrtDestroyStream(stream); }
-        if (deviceSet) { aclrtResetDevice(0); }
-        if (initialized) { aclFinalize(); }
+        if (stream != nullptr) {
+            aclrtSynchronizeStream(stream);
+        }
+        for (auto tensor : tensors) {
+            aclDestroyTensor(tensor);
+        }
+        for (auto address : allocations) {
+            aclrtFree(address);
+        }
+        if (stream != nullptr) {
+            aclrtDestroyStream(stream);
+        }
+        if (deviceSet) {
+            aclrtResetDevice(0);
+        }
+        if (initialized) {
+            aclFinalize();
+        }
     }
 };
 
 int64_t GetShapeSize(const std::vector<int64_t>& shape)
 {
     int64_t size = 1;
-    for (auto dim : shape) { size *= dim; }
+    for (auto dim : shape) {
+        size *= dim;
+    }
     return size;
 }
 
@@ -412,23 +430,27 @@ bool Init(Resources& resources)
 }
 
 template <typename T>
-aclTensor* CreateAclTensor(const std::vector<T>& data, const std::vector<int64_t>& shape,
-    aclDataType dtype, Resources& resources, void** deviceAddress = nullptr)
+aclTensor* CreateAclTensor(const std::vector<T>& data, const std::vector<int64_t>& shape, aclDataType dtype,
+                           Resources& resources, void** deviceAddress = nullptr)
 {
     auto bytes = GetShapeSize(shape) * sizeof(T);
     void* address = nullptr;
     CHECK_RET(aclrtMalloc(&address, bytes, ACL_MEM_MALLOC_HUGE_FIRST) == ACL_SUCCESS, return nullptr);
     resources.allocations.push_back(address);
     CHECK_RET(aclrtMemcpy(address, bytes, data.data(), bytes, ACL_MEMCPY_HOST_TO_DEVICE) == ACL_SUCCESS,
-        return nullptr);
+              return nullptr);
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = static_cast<int64_t>(shape.size()) - 2; i >= 0; --i) {
         strides[i] = strides[i + 1] * shape[i + 1];
     }
-    auto tensor = aclCreateTensor(shape.data(), shape.size(), dtype, strides.data(), 0,
-        ACL_FORMAT_ND, shape.data(), shape.size(), address);
-    if (tensor != nullptr) { resources.tensors.push_back(tensor); }
-    if (deviceAddress != nullptr) { *deviceAddress = address; }
+    auto tensor = aclCreateTensor(shape.data(), shape.size(), dtype, strides.data(), 0, ACL_FORMAT_ND, shape.data(),
+                                  shape.size(), address);
+    if (tensor != nullptr) {
+        resources.tensors.push_back(tensor);
+    }
+    if (deviceAddress != nullptr) {
+        *deviceAddress = address;
+    }
     return tensor;
 }
 
@@ -449,12 +471,13 @@ int main()
     void* outputAddress = nullptr;
     auto output = CreateAclTensor<uint16_t>({0, 0}, {2, 1}, ACL_FLOAT16, resources, &outputAddress);
     CHECK_RET(hidden && weight && labels && softmaxMax && softmaxSum && gradOutput && output,
-        LOG_PRINT("Tensor construction failed\n"); return 1);
+              LOG_PRINT("Tensor construction failed\n");
+              return 1);
     // 3. 查询workspace并创建执行器。
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
-    auto status = aclnnChunkLossBackwardGetWorkspaceSize(gradOutput, hidden, weight, labels,
-        softmaxMax, softmaxSum, alpha, -100, output, &workspaceSize, &executor);
+    auto status = aclnnChunkLossBackwardGetWorkspaceSize(gradOutput, hidden, weight, labels, softmaxMax, softmaxSum,
+                                                         alpha, -100, output, &workspaceSize, &executor);
     CHECK_RET(status == ACL_SUCCESS, LOG_PRINT("GetWorkspaceSize failed: %d\n", status); return 1);
     void* workspace = nullptr;
     if (workspaceSize > 0) {
@@ -467,8 +490,9 @@ int main()
     CHECK_RET(aclrtSynchronizeStream(resources.stream) == ACL_SUCCESS, return 1);
     // 5. 拷贝输出，预期FLOAT16位表示为[-0.5, 0.5]，即[0xb800, 0x3800]。
     uint16_t result[2] = {};
-    CHECK_RET(aclrtMemcpy(result, sizeof(result), outputAddress, sizeof(result),
-        ACL_MEMCPY_DEVICE_TO_HOST) == ACL_SUCCESS, return 1);
+    CHECK_RET(
+        aclrtMemcpy(result, sizeof(result), outputAddress, sizeof(result), ACL_MEMCPY_DEVICE_TO_HOST) == ACL_SUCCESS,
+        return 1);
     LOG_PRINT("dW bits: [0x%04x, 0x%04x], expected [0xb800, 0x3800]\n", result[0], result[1]);
     return result[0] == 0xb800 && result[1] == 0x3800 ? 0 : 1;
 }
