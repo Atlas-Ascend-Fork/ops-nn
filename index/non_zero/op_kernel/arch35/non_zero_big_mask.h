@@ -121,6 +121,7 @@ private:
     __aicore__ inline void AddTileBaseToInt64(__ubuf__ int64_t* dstPtr);
     template <bool Interleaved>
     __aicore__ inline void AddTileBaseToCoord(__ubuf__ int64_t* dstPtr, __ubuf__ uint32_t* carryPtr);
+    __aicore__ inline void AddTileBaseToCoord32(LocalTensor<int32_t>& yUb, bool interleaved);
 
     template <typename CLS_NAME, void (CLS_NAME::*ComputeOutputPtr)(LocalTensor<int32_t>& yUb)>
     __aicore__ inline void ProcessPerFactor(CLS_NAME* objPtr);
@@ -171,18 +172,23 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::InitBase(GM_ADDR x, GM_ADDR y, GM
     shapeGm_.SetGlobalBuffer((__gm__ uint64_t*)outShape);
     // 归约区按实际参与计算的核数分配，核数不超过 CORE_NUM_CAP 时与历史大小一致
     int32_t reduceRegionSize = GetReduceRegionSize(tilingData->realCoreNum, REDUCE_SLOT_NUM_BIG);
-    if constexpr (sizeof(T1) == sizeof(int64_t)) {
-        workspaceGmB64_.SetGlobalBuffer((__gm__ int64_t*)workspace, reduceRegionSize);
-    } else {
-        workspaceGm_.SetGlobalBuffer((__gm__ int32_t*)workspace, reduceRegionSize);
-    }
     blockIdx_ = GetBlockIdx();
     tiling_ = tilingData;
     processSize_ = tiling_->ubFactorNum;
     shapeDim_ = tiling_->inputDims;
     int64_t totalNum = tiling_->numPerCore * tiling_->realCoreNum + tiling_->numTailCore;
-    relativeIdx_ = IsSameType<T2, int64_t>::value && totalNum > INT32_MAX_NUM;
-    if constexpr (IsSameType<T2, int64_t>::value) {
+    // relativeIdx_ 表示"元素总数超 int32"：此时原始线性下标无法用 int32 表示，必须使用
+    // 相对本 tile 的下标，并在坐标反解后回加 tile 基址；跨核非零计数也必须走 64 位通道。
+    // 该判断与输出 dtype 无关：int32 输出的每个坐标值仍可落在 int32 范围内（维度 <= INT32_MAX）。
+    relativeIdx_ = totalNum > INT32_MAX_NUM;
+    if constexpr (sizeof(T1) == sizeof(int64_t)) {
+        workspaceGmB64_.SetGlobalBuffer((__gm__ int64_t*)workspace, reduceRegionSize);
+    } else if (relativeIdx_) {
+        workspaceGmB64_.SetGlobalBuffer((__gm__ int64_t*)workspace, reduceRegionSize);
+    } else {
+        workspaceGm_.SetGlobalBuffer((__gm__ int32_t*)workspace, reduceRegionSize);
+    }
+    if (IsSameType<T2, int64_t>::value || relativeIdx_) {
         dimSize_[IDX_NUM_0] = totalNum / tiling_->mulInDimRList[IDX_NUM_0];
         for (int32_t j = 1; j < shapeDim_; j++) {
             int64_t stride = j + 1 < shapeDim_ ? tiling_->mulInDimRList[j] : 1;
@@ -225,6 +231,8 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::ProcessBase(CLS_NAME* objPtr)
     SetMultipDim();
     if constexpr (sizeof(T1) == sizeof(int64_t)) {
         GetAllNumAndOffsetB64();
+    } else if (relativeIdx_) {
+        GetAllNumAndOffsetB64();
     } else {
         GetAllNumAndOffset();
     }
@@ -235,8 +243,10 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::ProcessBase(CLS_NAME* objPtr)
 template <typename T1, typename T2>
 __aicore__ inline void NonZeroBigMask<T1, T2>::CalcNonZeroNumPerCore()
 {
-    int32_t loopInner = CeilDivision(blkProcessNum_, processSize_);
-    int32_t tailSize = blkProcessNum_ - (loopInner - 1) * processSize_;
+    int64_t loopInner64 = (blkProcessNum_ + static_cast<int64_t>(processSize_) - 1) /
+                          static_cast<int64_t>(processSize_);
+    int32_t loopInner = static_cast<int32_t>(loopInner64);
+    int32_t tailSize = static_cast<int32_t>(blkProcessNum_ - (loopInner64 - 1) * processSize_);
 
     int32_t loopOutter = CeilDivision(loopInner, repeatElmB32_);
     int32_t tailLoop = loopInner - (loopOutter - 1) * repeatElmB32_;
@@ -262,6 +272,16 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::CalcNonZeroNumPerCore()
     // vcadd tailOutter个数
     VfReduceSum(addUbSize, tailLoop);
     // 搬运到workspace
+    if (relativeIdx_) {
+        // 非零总数可能超过 INT32_MAX：每核计数按 int64 落盘，供跨核 64 位归约使用
+        LocalTensor<int64_t> addUbSizeB64 = addUb.Get<int64_t>();
+        addUbSizeB64.SetValue(0, nonZeroNum_);
+        event_t eventIdS2Mte3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_MTE3));
+        SetFlag<HardEvent::S_MTE3>(eventIdS2Mte3);
+        WaitFlag<HardEvent::S_MTE3>(eventIdS2Mte3);
+        DataCopyPad(workspaceGmB64_[blockIdx_ * OFFSET_NUM_16], addUbSizeB64, {1, sizeof(int64_t), 0, 0});
+        return;
+    }
     addUbSize.SetValue(0, nonZeroNum_);
     event_t eventIdS2Mte3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_MTE3));
     SetFlag<HardEvent::S_MTE3>(eventIdS2Mte3);
@@ -272,8 +292,10 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::CalcNonZeroNumPerCore()
 template <typename T1, typename T2>
 __aicore__ inline void NonZeroBigMask<T1, T2>::CalcNonZeroNumPerCoreB64()
 {
-    int32_t loopInner = CeilDivision(blkProcessNum_, processSize_);
-    int32_t tailSize = blkProcessNum_ - (loopInner - 1) * processSize_;
+    int64_t loopInner64 = (blkProcessNum_ + static_cast<int64_t>(processSize_) - 1) /
+                          static_cast<int64_t>(processSize_);
+    int32_t loopInner = static_cast<int32_t>(loopInner64);
+    int32_t tailSize = static_cast<int32_t>(blkProcessNum_ - (loopInner64 - 1) * processSize_);
 
     int32_t loopOutter = CeilDivision(loopInner, repeatElmB64_);
     int32_t tailLoop = loopInner - (loopOutter - 1) * repeatElmB64_;
@@ -400,8 +422,9 @@ template <typename T1, typename T2>
 template <typename CLS_NAME, void (CLS_NAME::*ComputeOutputPtr)(LocalTensor<int32_t>& yUb)>
 __aicore__ inline void NonZeroBigMask<T1, T2>::ProcessPerFactor(CLS_NAME* objPtr)
 {
-    int32_t loopInner = blkProcessNum_ / processSize_;
-    int32_t tailSize = blkProcessNum_ - loopInner * processSize_;
+    int64_t loopInner64 = blkProcessNum_ / static_cast<int64_t>(processSize_);
+    int32_t loopInner = static_cast<int32_t>(loopInner64);
+    int32_t tailSize = static_cast<int32_t>(blkProcessNum_ - loopInner64 * processSize_);
     for (int32_t idx = 0; idx < loopInner; idx++) {
         CopyIn(processSize_, idx);
         ComputeAndCopyOut<CLS_NAME, ComputeOutputPtr>(processSize_, idx, objPtr);
@@ -422,8 +445,8 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::CopyInAndCalcNum(LocalTensor<int3
     copyParams_.blockLen = copyNum * sizeof(T1);
     copyParams_.srcStride = 0;
     copyParams_.dstStride = 0;
-    DataCopyPad(xUb, xGm_[blockOffset_ + (idxOutter * repeatElmB32_ + idxInner) * processSize_], copyParams_,
-                padParams_);
+    DataCopyPad(xUb, xGm_[blockOffset_ + (static_cast<int64_t>(idxOutter) * repeatElmB32_ + idxInner) * processSize_],
+                copyParams_, padParams_);
     inQueX_.EnQue(xUb);
     LocalTensor<T1> xUbCalc = inQueX_.DeQue<T1>();
     if constexpr (sizeof(T1) == sizeof(int8_t)) {
@@ -448,8 +471,8 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::CopyInAndCalcNumB64(LocalTensor<i
     copyParams_.blockLen = copyNum * sizeof(T1);
     copyParams_.srcStride = 0;
     copyParams_.dstStride = 0;
-    DataCopyPad(xUb, xGm_[blockOffset_ + (idxOutter * repeatElmB64_ + idxInner) * processSize_], copyParams_,
-                padParams_);
+    DataCopyPad(xUb, xGm_[blockOffset_ + (static_cast<int64_t>(idxOutter) * repeatElmB64_ + idxInner) * processSize_],
+                copyParams_, padParams_);
     inQueX_.EnQue(xUb);
     LocalTensor<T1> xUbCalc = inQueX_.DeQue<T1>();
     GetNonZeroNumB64(copyNum, (__ubuf__ T1*)xUbCalc.GetPhyAddr(), (__ubuf__ int64_t*)addUbSize[idxInner].GetPhyAddr());
@@ -549,8 +572,8 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::ClacAllNumB64(LocalTensor<int64_t
     uint32_t realCoreNum = tiling_->realCoreNum;
     uint32_t oneMask = 1;
     uint32_t blockNum = blockIdx_;
-    uint16_t loopNum = CeilDivision(realCoreNum, repeatElmT1_);
-    uint32_t repeatElmT1 = repeatElmT1_;
+    uint16_t loopNum = CeilDivision(realCoreNum, repeatElmB64_);
+    uint32_t repeatElm = repeatElmB64_;
     __VEC_SCOPE__
     {
         AscendC::Reg::RegTensor<int64_t> idxReg;
@@ -575,7 +598,7 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::ClacAllNumB64(LocalTensor<int64_t
             AscendC::Reg::Reduce<Reg::ReduceType::SUM>(offsetRegTmp, addReg, blockMask);
             Add(dstReg, dstReg, dstRegTmp, oneMaskReg);
             Add(offsetReg, offsetReg, offsetRegTmp, oneMaskReg);
-            AscendC::Reg::Adds(idxReg, idxReg, repeatElmT1, coreMask);
+            AscendC::Reg::Adds(idxReg, idxReg, repeatElm, coreMask);
         }
         AscendC::Reg::StoreAlign(addUbPtr, dstReg, oneMaskReg);
         AscendC::Reg::StoreAlign(addUbPtr + 8, offsetReg, oneMaskReg);
@@ -1013,6 +1036,11 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::CastOutput(LocalTensor<int32_t>& 
                                           reinterpret_cast<__ubuf__ uint32_t*>(yUb.GetPhyAddr()));
             }
         }
+    } else if (relativeIdx_) {
+        // int32 输出：坐标先按相对本 tile 的下标反解（可 int32 表示），再回加 tile 基址。
+        // 仅当元素总数超 int32 时才需要该补偿；此时维度必须 <= INT32_MAX（Host 侧校验）。
+        bool interleaved = (dims == 1) && (shapeDim_ > 1);
+        AddTileBaseToCoord32(yUb, interleaved);
     }
 }
 
@@ -1074,6 +1102,48 @@ __simd_vf__ inline void AddNonZeroCoordBaseVf(__ubuf__ int64_t* coordPtr, __ubuf
     }
 }
 
+template <bool HasCarryIn>
+__simd_vf__ inline void AddNonZeroCoordBaseVfU32(__ubuf__ uint32_t* coordPtr, __ubuf__ uint32_t* carryPtr,
+                                                 uint32_t step, uint32_t base, uint32_t dimSize, uint32_t count,
+                                                 uint32_t repeatSize, uint16_t repeats)
+{
+    AscendC::Reg::RegTensor<uint32_t> coordReg;
+    AscendC::Reg::RegTensor<uint32_t> baseReg;
+    AscendC::Reg::RegTensor<uint32_t> dimReg;
+    AscendC::Reg::RegTensor<uint32_t> carryReg;
+    AscendC::Reg::RegTensor<uint32_t> zeroReg;
+    AscendC::Reg::RegTensor<uint32_t> indexReg;
+    AscendC::Reg::RegTensor<uint32_t> sequenceReg;
+    AscendC::Reg::RegTensor<uint32_t> carryOutReg;
+    AscendC::Reg::RegTensor<uint32_t> oneReg;
+    AscendC::Reg::RegTensor<uint32_t> zero32Reg;
+    AscendC::Reg::MaskReg cmpMask;
+    AscendC::Reg::Duplicate(baseReg, base);
+    AscendC::Reg::Duplicate(dimReg, dimSize);
+    AscendC::Reg::Duplicate(zeroReg, 0U);
+    AscendC::Reg::Duplicate(oneReg, 1U);
+    AscendC::Reg::Duplicate(zero32Reg, 0U);
+    AscendC::Reg::Arange(reinterpret_cast<AscendC::Reg::RegTensor<int32_t>&>(sequenceReg), 0);
+    auto allMask = AscendC::Reg::CreateMask<uint32_t, AscendC::Reg::MaskPattern::ALL>();
+    AscendC::Reg::Muls(indexReg, sequenceReg, step, allMask);
+    for (uint16_t i = 0; i < repeats; i++) {
+        auto mask = AscendC::Reg::UpdateMask<uint32_t>(count);
+        AscendC::Reg::Gather(coordReg, coordPtr + i * repeatSize * step, indexReg, mask);
+        // coord/base 均 < dimSize <= INT32_MAX，累加和 < 2^32，用 uint32 运算不会回绕
+        AscendC::Reg::Add(coordReg, coordReg, baseReg, mask);
+        if constexpr (HasCarryIn) {
+            AscendC::Reg::LoadAlign(carryReg, carryPtr + i * repeatSize);
+            AscendC::Reg::Add(coordReg, coordReg, carryReg, mask);
+        }
+        AscendC::Reg::Compare<uint32_t, CMPMODE::GE>(cmpMask, coordReg, dimReg, mask);
+        AscendC::Reg::Select(carryReg, dimReg, zeroReg, cmpMask);
+        AscendC::Reg::Sub(coordReg, coordReg, carryReg, mask);
+        AscendC::Reg::Select(carryOutReg, oneReg, zero32Reg, cmpMask);
+        AscendC::Reg::StoreAlign(carryPtr + i * repeatSize, carryOutReg, mask);
+        AscendC::Reg::Scatter(coordPtr + i * repeatSize * step, coordReg, indexReg, mask);
+    }
+}
+
 template <typename T1, typename T2>
 __aicore__ inline void NonZeroBigMask<T1, T2>::AddTileBaseToInt64(__ubuf__ int64_t* dstPtr)
 {
@@ -1104,6 +1174,35 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::AddTileBaseToCoord(__ubuf__ int64
             asc_vf_call<AddNonZeroCoordBaseVf<true>>(coordPtr, carryPtr, step, baseCoord_[j], dimSize_[j],
                                                      static_cast<uint32_t>(arNum_),
                                                      static_cast<uint32_t>(repeatElmB32_), repeats);
+        }
+    }
+}
+
+template <typename T1, typename T2>
+__aicore__ inline void NonZeroBigMask<T1, T2>::AddTileBaseToCoord32(LocalTensor<int32_t>& yUb, bool interleaved)
+{
+    int64_t rem = tileStart_;
+    for (int32_t j = 0; j < shapeDim_; j++) {
+        int64_t stride = j + 1 < shapeDim_ ? tiling_->mulInDimRList[j] : 1;
+        baseCoord_[j] = rem / stride;
+        rem %= stride;
+    }
+    // int32 输出的坐标区从 yUb[processSize_] 开始（原始下标区在 yUb 起始，已不再使用，可复用为进位缓冲）
+    auto coordBase = reinterpret_cast<__ubuf__ uint32_t*>(yUb[processSize_].GetPhyAddr());
+    auto carryPtr = reinterpret_cast<__ubuf__ uint32_t*>(yUb.GetPhyAddr());
+    uint32_t step = interleaved ? shapeDim_ : 1U;
+    uint16_t repeats = static_cast<uint16_t>(
+        CeilDivision(static_cast<int32_t>(arNum_), static_cast<int32_t>(repeatElmB32_)));
+    for (int32_t j = shapeDim_ - 1; j >= 0; j--) {
+        __ubuf__ uint32_t* coordPtr = interleaved ? coordBase + j : coordBase + static_cast<int64_t>(j) * processSize_;
+        if (j == shapeDim_ - 1) {
+            asc_vf_call<AddNonZeroCoordBaseVfU32<false>>(coordPtr, carryPtr, step, static_cast<uint32_t>(baseCoord_[j]),
+                                                         static_cast<uint32_t>(dimSize_[j]),
+                                                         static_cast<uint32_t>(arNum_), repeatElmB32_, repeats);
+        } else {
+            asc_vf_call<AddNonZeroCoordBaseVfU32<true>>(coordPtr, carryPtr, step, static_cast<uint32_t>(baseCoord_[j]),
+                                                        static_cast<uint32_t>(dimSize_[j]),
+                                                        static_cast<uint32_t>(arNum_), repeatElmB32_, repeats);
         }
     }
 }
