@@ -4630,7 +4630,12 @@ private:
     bool isSpecialConv1d(const aclTensor* inputParam, const aclTensor* weightParam, const aclIntArray* strideParam,
                          const aclIntArray* paddingParam, const aclIntArray* dilationParam) const
     {
-        if ((*strideParam)[1] > op::specialStride &&
+        // With bias the matmul fallback drops it; skip the fallback on these arches for now.
+        const auto curNpuArch = GetCurrentPlatformInfo().GetCurNpuArch();
+        const bool biasBlocksMatmulFallback = (curNpuArch == NpuArch::DAV_3510 || curNpuArch == NpuArch::DAV_9201 ||
+                                               curNpuArch == NpuArch::DAV_9202) &&
+                                              bias != nullptr;
+        if (!biasBlocksMatmulFallback && (*strideParam)[1] > op::specialStride &&
             (*strideParam)[1] == weightParam->GetViewShape()[op::specialChannelIndex] &&
             (*paddingParam)[PAD_LEFT_INDEX] == 0 && (*paddingParam)[PAD_RIGHT_INDEX] == 0 && (*dilationParam)[1] == 1 &&
             inputParam->GetViewShape()[1] == 1) {
