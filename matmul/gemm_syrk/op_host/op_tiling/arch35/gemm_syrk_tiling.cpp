@@ -380,7 +380,10 @@ ge::graphStatus GemmSyrkTiling::RunBasicTilingByStrategy()
     }
     const TilingResult& result = cfg.GetResult();
     OP_TILING_CHECK(result.tilingData == nullptr || result.tilingDataSize != sizeof(BatchMatMulV3BasicTilingData),
-                    CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "unexpected basic tiling data size"),
+                    CUBE_INNER_ERR_REPORT(context_->GetNodeName(),
+                                          "basic tiling data is %s, tiling data size is %zu, expected size is %zu",
+                                          result.tilingData == nullptr ? "null" : "not null", result.tilingDataSize,
+                                          sizeof(BatchMatMulV3BasicTilingData)),
                     return ge::GRAPH_FAILED);
     bmmTiling_ = *static_cast<const BatchMatMulV3BasicTilingData*>(result.tilingData.get());
     return ge::GRAPH_SUCCESS;

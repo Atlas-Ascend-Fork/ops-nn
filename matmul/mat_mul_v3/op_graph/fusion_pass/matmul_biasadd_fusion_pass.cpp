@@ -258,7 +258,8 @@ bool ValidateFusionPreconditions(const GNode& matmulOpNode, const GNode& addOpNo
     }
 
     if (biasDataNode.GetOutputsSize() != 1) {
-        OPS_LOG_I(kPassName, "Bias node should only have 1 output, skip fusion.");
+        OPS_LOG_I(kPassName, "Bias node should only have 1 output, actual %zu, skip fusion.",
+                  biasDataNode.GetOutputsSize());
         return false;
     }
 

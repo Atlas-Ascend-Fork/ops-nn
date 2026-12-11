@@ -193,8 +193,10 @@ bool ToggleTransposeAttr(GNode& matmulNode, int32_t dataIndex, const char* attrP
 bool SwapLastTwoDims(TensorDesc& desc)
 {
     auto dims = desc.GetShape().GetDims();
-    FUSION_PASS_CHECK(dims.size() < static_cast<size_t>(kDimLimit),
-                      OPS_LOG_W(kPassName, "MatMul input shape dim must be >= 2."), return false);
+    FUSION_PASS_CHECK(
+        dims.size() < static_cast<size_t>(kDimLimit),
+        OPS_LOG_W(kPassName, "MatMul input shape dim must be >= 2, but current dim num is %zu.", dims.size()),
+        return false);
     std::swap(dims[dims.size() - 1], dims[dims.size() - static_cast<size_t>(kDimLimit)]);
     Shape shape(dims);
     desc.SetShape(shape);
@@ -204,7 +206,11 @@ bool SwapLastTwoDims(TensorDesc& desc)
     desc.GetShapeRange(shapeRange);
     if (!shapeRange.empty()) {
         FUSION_PASS_CHECK(shapeRange.size() != dims.size(),
-                          OPS_LOG_W(kPassName, "MatMul input shape dim and range dim are not equal."), return false);
+                          OPS_LOG_W(kPassName,
+                                    "MatMul input shape dim and range dim are not equal, shape dim is %zu, range dim "
+                                    "is %zu.",
+                                    dims.size(), shapeRange.size()),
+                          return false);
         std::swap(shapeRange[shapeRange.size() - 1], shapeRange[shapeRange.size() - static_cast<size_t>(kDimLimit)]);
         desc.SetShapeRange(shapeRange);
     }

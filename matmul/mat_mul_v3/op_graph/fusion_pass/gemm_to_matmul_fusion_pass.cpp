@@ -260,7 +260,8 @@ std::unique_ptr<Graph> GemmToMatmulFusionPass::Replacement(const std::unique_ptr
     std::vector<SubgraphInput> subgraphInputs;
     matchResult->ToSubgraphBoundary()->GetAllInputs(subgraphInputs);
     if (subgraphInputs.size() < static_cast<size_t>(kGemmInputBetaIdx + 1)) {
-        OPS_LOG_E(kPassName, "Subgraph inputs size[%zu] less than expected.", subgraphInputs.size());
+        OPS_LOG_E(kPassName, "Subgraph inputs size[%zu] is less than expected minimum %zu.", subgraphInputs.size(),
+                  static_cast<size_t>(kGemmInputBetaIdx + 1));
         return nullptr;
     }
 

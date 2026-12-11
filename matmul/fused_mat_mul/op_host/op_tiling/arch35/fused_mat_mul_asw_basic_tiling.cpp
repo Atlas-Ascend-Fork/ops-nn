@@ -85,7 +85,9 @@ bool CheckBatchDav3510(const MatMulV3Args& args)
 {
     if (args.batchInfo->batchC > 1) {
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-            args.opName, "y", "", Ops::NN::FormatString("Batch-axis of y cannot be greater than 1").c_str());
+            args.opName, "y", std::to_string(args.batchInfo->batchC).c_str(),
+            Ops::NN::FormatString("Batch-axis of y cannot be greater than 1, but got %lu", args.batchInfo->batchC)
+                .c_str());
         return false;
     }
     return true;
@@ -253,8 +255,8 @@ ge::graphStatus FusedMatMulAswBasicApiTiling::DoOpTiling()
         return status;
     }
     if (IsGeluOpType(opType)) {
-        OP_TILING_CHECK(MatMulV3AswTiling::DoOpTiling() != ge::GRAPH_SUCCESS,
-                        CUBE_INNER_ERR_REPORT(args_.opName, "Do MatMul AswTiling failed in FusedMatMul"),
+        OP_TILING_CHECK((MatMulV3AswTiling::DoOpTiling() != ge::GRAPH_SUCCESS),
+                        CUBE_INNER_ERR_REPORT(args_.opName, "Do MatMul AswTiling failed in FusedMatMul."),
                         return ge::GRAPH_FAILED);
         if (MatMulV3TilingHelper::GetAivToAicRatio(compileInfo_) != NUM_ONE) {
             if (IsSmallNShape(args_, opType)) {
@@ -267,8 +269,8 @@ ge::graphStatus FusedMatMulAswBasicApiTiling::DoOpTiling()
         return ge::GRAPH_SUCCESS;
     }
     if (opType == "sigmoid") {
-        OP_TILING_CHECK(MatMulV3AswTiling::DoOpTiling() != ge::GRAPH_SUCCESS,
-                        CUBE_INNER_ERR_REPORT(args_.opName, "Do MatMul AswTiling failed for FusedMatMul sigmoid"),
+        OP_TILING_CHECK((MatMulV3AswTiling::DoOpTiling() != ge::GRAPH_SUCCESS),
+                        CUBE_INNER_ERR_REPORT(args_.opName, "Do MatMul AswTiling failed for FusedMatMul sigmoid."),
                         return ge::GRAPH_FAILED);
         const bool isSingleAiv = MatMulV3TilingHelper::GetAivToAicRatio(compileInfo_) == NUM_ONE;
         if (!isSingleAiv) {

@@ -408,7 +408,7 @@ bool CheckPlatformSupport(const TensorDesc& inputDescX1, const TensorDesc& input
                       OPS_LOG_D(kPassName, "Not support dynamic shape."), return false);
     FUSION_PASS_CHECK(
         bmmNode.GetInputsSize() > kInputSizeWithoutBias,
-        OPS_LOG_D(kPassName, "Input node of bmm_node size is [%zu], which not equal to 2.", bmmNode.GetInputsSize()),
+        OPS_LOG_D(kPassName, "Input node of bmm_node size is [%zu], which is not equal to 2.", bmmNode.GetInputsSize()),
         return false);
     return true;
 }

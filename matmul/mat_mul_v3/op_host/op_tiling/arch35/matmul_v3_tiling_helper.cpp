@@ -192,7 +192,7 @@ MatMulV3L0C2Out GetL0C2OutDav9201(const MatmulV3CompileInfo& compileInfo, const 
                                   MatMulV3RunInfo& runInfo, bool isSplitK, fe::PlatFormInfos* platformInfo)
 {
     if (platformInfo == nullptr) {
-        OP_LOGE(args.opName, "platformInfo is null");
+        OP_LOGW(args.opName, "platformInfo is null");
         return MatMulV3L0C2Out::ON_THE_FLY;
     }
     if (isSplitK) {
@@ -534,7 +534,7 @@ void MatMulV3TilingHelper::GetRebalanceBlock(const MatmulV3CompileInfo& compileI
     // 获取规格，计算相关性能指标
     fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
     if (platformInfo == nullptr) {
-        OP_LOGE(context->GetNodeName(), "platformInfo is null");
+        OP_LOGW(context->GetNodeName(), "platformInfo is null");
         return;
     }
     double hbmBW = GetHbmBW(static_cast<int64_t>(compileInfo.aicNum), compileInfo, platformInfo);
