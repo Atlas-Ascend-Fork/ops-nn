@@ -446,6 +446,7 @@ aclnnStatus aclnnRotateQuant(
   - scaleOut supports only 1D shapes.
 
 <!-- end id10 -->
+- If a batch axis of x (all dimensions except the last one) is produced by expand (stride 0 and a length greater than 1), the underlying implementation does not support this broadcast, while the aclnn API converts the input into a contiguous tensor through Contiguous before computation. When the batch count or matrix dimensions are large, this materialization takes extra memory and may cause OOM. Ensure that the data of each batch axis is stored independently.
 - Deterministic computation:
   - aclnnRotateQuant defaults to a deterministic implementation.
 

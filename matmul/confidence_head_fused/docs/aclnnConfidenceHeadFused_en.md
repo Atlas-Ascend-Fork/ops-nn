@@ -303,6 +303,7 @@ When calling the API, explicitly pass in all parameters; when an optional input 
 - The data types of hidden, weight, and markovEmbOptional must all be FLOAT16 or all be BFLOAT16; temperatureOptional, biasOptional, and out are FLOAT32. The length of weight is K1+K2, the leading dimension of markovEmbOptional is consistent with hidden, the shape of biasOptional is [N], and the shape of out is consistent with the shape of hidden after removing the last dimension.
 - Each dimension, B*N, and K1+K2 must be within [0,UINT32_MAX]. A two-dimensional input is understood as B=1.
 - When K1+K2=0, biasOptional, temperatureOptional, optional truncation, and Sigmoid computation are still executed; when B=0 or N=0, the output is empty.
+- The batch axes of hidden and markovEmbOptional must be aligned one by one with out. If a batch axis of hidden or markovEmbOptional is produced by expand (stride 0 and a length greater than 1), the underlying implementation does not support this broadcast, while the aclnn API converts the input into a contiguous tensor through Contiguous before computation. When the batch count or dimensions are large, this materialization takes extra memory and may cause OOM. Ensure that the data of each batch axis is stored independently.
 - Deterministic computation: aclnnConfidenceHeadFused defaults to supporting deterministic computation.
 
 ## Examples

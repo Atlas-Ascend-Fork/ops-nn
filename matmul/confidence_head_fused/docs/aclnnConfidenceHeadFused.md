@@ -307,6 +307,7 @@ aclnnStatus aclnnConfidenceHeadFused(
 - 各维度、B*N和K1+K2须位于[0,UINT32_MAX]。二维输入按B=1理解。
 - 当B*N和K1+K2均大于0时，L1占用须满足`2*(align_up(K1,16)+align_up(K2,16))+262144+biasBytes<L1Bytes`。align_up(value,16)表示将value向上对齐到16的倍数。L1Bytes为设备每核L1容量（字节）。传入biasOptional时，biasBytes为2048，否则为0。
 - K1+K2=0时仍执行biasOptional、temperatureOptional、可选截断和Sigmoid计算；B=0或N=0时输出为空。
+- hidden、markovEmbOptional的batch轴需与out逐一对齐；若hidden或markovEmbOptional的batch轴由expand得到（stride为0且长度大于1），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当batch数或维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
 - 确定性计算：aclnnConfidenceHeadFused默认支持确定性计算。
 
 ## 调用示例

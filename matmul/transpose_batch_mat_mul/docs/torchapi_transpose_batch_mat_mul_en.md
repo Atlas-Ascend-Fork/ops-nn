@@ -69,6 +69,7 @@ cann_ops_nn.transpose_batch_mat_mul(
 ## Constraints
 
 - Only 3D tensors are supported. The batch axis and K axis of x1/x2 must match; batch broadcasting is not supported.
+- If a batch axis of x1 or x2 is produced by expand (the axis has stride 0 and a length greater than 1, that is, single-batch data expanded to multiple batches), the underlying implementation does not support this broadcast, while the aclnn API converts the input into a contiguous tensor through Contiguous before computation. When the batch count or matrix dimensions are large, this materialization takes extra memory and may cause OOM. Ensure that the data of each batch axis is stored independently.
 - x1/x2 must have the same dtype, which must be FLOAT16, BFLOAT16, or FLOAT32.
 - scale is only supported for FLOAT16 input with INT8 output. When scale is provided, batch_split_factor must be 1.
 - x2 supports FRACTAL_NZ (WeightNZ), which can be created by `torch_npu.npu_format_cast(x2, 29)`. In this format, x1/x2 only support FLOAT16 and BFLOAT16.

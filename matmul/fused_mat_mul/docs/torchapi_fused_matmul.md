@@ -94,6 +94,7 @@ cann_ops_nn.fused_matmul(
 - 该接口当前支持单算子模式调用。
 - x、x2、bias和x3必须是NPU Tensor，可选Tensor可以传入None。
 - x和x2的数据类型必须一致，shape必须满足矩阵乘关系；多维场景下x和x2的batch维度必须一致，不支持batch轴广播，以下relu共享x2场景除外。
+- x、x2、x3的前置batch轴若由expand得到（某个batch轴的stride为0且长度大于1，即单batch数据被expand成多个batch），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
 <!-- npu="950" -->
 - 当fused_op_type="relu"时，支持x为3-6维、x不转置且x2的所有batch轴均为1（包括x2为二维）的场景。此时x和x2的维度数可以不同，输出shape按MatMul的batch轴广播规则确定；x的所有batch轴与M轴长度的乘积不能超过INT32_MAX。
 <!-- end -->

@@ -69,6 +69,7 @@ cann_ops_nn.transpose_batch_mat_mul(
 ## 约束说明
 
 - 仅支持3维Tensor，x1/x2的batch轴和K轴必须一致，不支持batch轴广播。
+- x1、x2的batch轴若由expand得到（batch轴的stride为0且长度大于1，即单Batch数据被expand成多个Batch），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当Batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
 - x1/x2的数据类型必须一致且为FLOAT16、BFLOAT16或FLOAT32。
 - scale仅支持FLOAT16输入 + INT8输出；传入scale时batch_split_factor必须为1。
 - x2支持FRACTAL_NZ格式（WeightNZ），可通过`torch_npu.npu_format_cast(x2, 29)`构造；该格式下x1/x2仅支持FLOAT16、BFLOAT16。

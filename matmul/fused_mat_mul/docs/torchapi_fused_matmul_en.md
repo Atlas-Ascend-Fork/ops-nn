@@ -96,6 +96,7 @@ cann_ops_nn.fused_matmul(
 - This API currently supports calls in single-operator mode.
 - x, x2, bias, and x3 must be NPU tensors. None can be passed in for optional tensors.
 - The data types of x and x2 must be consistent, and their shapes must satisfy the matrix multiplication relationship. In multi-dimensional scenarios, the batch dimensions of x and x2 must be consistent. Batch axis broadcast is not supported, except for the following relu shared-x2 scenario.
+- If a leading batch axis of x, x2, or x3 is produced by expand (the axis has stride 0 and a length greater than 1, that is, single-batch data expanded to multiple batches), the underlying implementation does not support this broadcast, while the aclnn API converts the input into a contiguous tensor through Contiguous before computation. When the batch count or matrix dimensions are large, this materialization takes extra memory and may cause OOM. Ensure that the data of each batch axis is stored independently.
 <!-- npu="950" -->
 - When fused_op_type="relu", the scenario where x is 3-6 dimensions, x is not transposed, and all batch axes of x2 are 1 (including x2 being 2D) is supported. In this case, the number of dimensions of x and x2 can be different. The output shape is determined by the batch axis broadcast rule of MatMul. The product of all batch axes of x and the M axis length must not exceed INT32_MAX.
 <!-- end -->
