@@ -8,11 +8,11 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include "depthwise_to_conv2d_fusion_pass.h"
+
 #include <algorithm>
 
 #include "op_common/op_host/util/op_const_def.h"
-#include "depthwise_to_conv2d_fusion_pass.h"
-
 #include "graph/graph.h"
 #include "register/register_custom_pass.h"
 #include "version/ge-compiler_version.h"

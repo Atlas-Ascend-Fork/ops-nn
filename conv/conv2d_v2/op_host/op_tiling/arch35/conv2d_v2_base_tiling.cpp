@@ -282,7 +282,7 @@ bool Conv2dBaseTiling::IsEnableC04()
     if (descInfo_.weightDtype != ge::DataType::DT_FLOAT && descInfo_.weightDtype != ge::DataType::DT_FLOAT16 &&
         descInfo_.weightDtype != ge::DataType::DT_BF16) {
         OP_LOGD(paramInfo_.nodeType.c_str(),
-                "AscendC: unSupported datatype: %s for c04 mode, only support [FP16, BF16, FP32].",
+                "AscendC: unsupported datatype: %s for c04 mode, only support [FP16, BF16, FP32].",
                 DTYPE_TO_STR.at(dtypeMap.at(descInfo_.weightDtype)).c_str());
         return false;
     }
@@ -618,8 +618,12 @@ ge::graphStatus Conv2dBaseTiling::SetStrideWriteParams()
                                                                 ATTR_TOTAL_SHAPE_INDEX;
     const auto totalShapeAttr = context_->GetAttrs()->GetListInt(totalShapeAttrIdx);
     if (totalShapeAttr == nullptr || totalShapeAttr->GetSize() != CONV2D_DIM_SIZE_LIMIT) {
-        OP_LOGW(context_->GetNodeType(), "%s AscendC: strideWrite total_shape attr not found, idx: %zu, attrNum: %zu.",
-                paramInfo_.nodeType.c_str(), totalShapeAttrIdx, context_->GetAttrs()->GetAttrNum());
+        OP_LOGW(context_->GetNodeType(),
+                "%s AscendC: strideWrite total_shape attr not found or size mismatch, idx: %zu, attrNum: %zu, "
+                "size: %zu, expect size: %zu.",
+                paramInfo_.nodeType.c_str(), totalShapeAttrIdx, context_->GetAttrs()->GetAttrNum(),
+                totalShapeAttr == nullptr ? static_cast<size_t>(0) : totalShapeAttr->GetSize(),
+                static_cast<size_t>(CONV2D_DIM_SIZE_LIMIT));
         return ge::GRAPH_SUCCESS;
     }
     std::vector<int64_t> totalShape(totalShapeAttr->GetData(), totalShapeAttr->GetData() + totalShapeAttr->GetSize());

@@ -79,25 +79,43 @@ bool QuantUnsqueezeConv2DFusionPass::CheckMatchStructure(const GNode& matchNode)
 {
     auto unsqueezePair = matchNode.GetInDataNodesAndPortIndexs(INPUT_FMAP_INDEX);
     unsqueezeNode = unsqueezePair.first;
+    AscendString unsqueezeType("nullptr");
+    if (unsqueezeNode != nullptr) {
+        (void)unsqueezeNode->GetType(unsqueezeType);
+    }
     FUSION_PASS_CHECK(!IsNodeType(unsqueezeNode, UNSQUEEZE),
-                      OP_LOGD(convDescInfo.nodeNameStr, "Conv2D input producer is not Unsqueeze, no fusion."),
+                      OP_LOGD(convDescInfo.nodeNameStr, "Conv2D input producer [%s] is not Unsqueeze, no fusion.",
+                              unsqueezeType.GetString()),
                       return false);
 
     auto quantPair = unsqueezeNode->GetInDataNodesAndPortIndexs(INPUT_INDEX_0);
     quantNode = quantPair.first;
+    AscendString quantType("nullptr");
+    if (quantNode != nullptr) {
+        (void)quantNode->GetType(quantType);
+    }
     FUSION_PASS_CHECK(!IsNodeType(quantNode, ASCEND_QUANT),
-                      OP_LOGD(convDescInfo.nodeNameStr, "Unsqueeze input producer is not AscendQuant, no fusion."),
+                      OP_LOGD(convDescInfo.nodeNameStr, "Unsqueeze input producer [%s] is not AscendQuant, no fusion.",
+                              quantType.GetString()),
                       return false);
 
     squeezeNode = FindOutNodeByType(matchNode, SQUEEZE);
     FUSION_PASS_CHECK(squeezeNode == nullptr,
-                      OP_LOGD(convDescInfo.nodeNameStr, "Conv2D output consuimer is not Squeeze, no fusion."),
+                      OP_LOGD(convDescInfo.nodeNameStr, "Conv2D output consumer is not Squeeze, no fusion."),
                       return false);
 
     dequantNode = FindOutNodeByType(*squeezeNode, ASCEND_DEQUANT);
-    FUSION_PASS_CHECK(dequantNode == nullptr,
-                      OP_LOGD(convDescInfo.nodeNameStr, "Squeeze output consumer is not AscendDequant, no fusion."),
-                      return false);
+    if (dequantNode == nullptr) {
+        auto squeezeOutPairs = squeezeNode->GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
+        AscendString actualType("none");
+        if (!squeezeOutPairs.empty() && squeezeOutPairs[0].first != nullptr) {
+            (void)squeezeOutPairs[0].first->GetType(actualType);
+        }
+        OP_LOGD(convDescInfo.nodeNameStr,
+                "Squeeze output consumer num %zu, first consumer type %s, not AscendDequant, no fusion.",
+                squeezeOutPairs.size(), actualType.GetString());
+        return false;
+    }
     return true;
 }
 
@@ -113,7 +131,8 @@ bool QuantUnsqueezeConv2DFusionPass::CheckUnsqueezeDim() const
                       OP_LOGE(convDescInfo.nodeNameStr, "Get Unsqueeze input desc failed."), return false);
     int64_t dimSize = static_cast<int64_t>(desc.GetShape().GetDimNum());
     if (dimSize != CONV1D_DIM_SIZE) {
-        OP_LOGD(convDescInfo.nodeNameStr, "Unsqueeze input dim size [%lld] is invalid, no fusion.", dimSize);
+        OP_LOGD(convDescInfo.nodeNameStr, "Unsqueeze input dim size [%lld] is invalid, expected %lld, no fusion.",
+                static_cast<long long>(dimSize), static_cast<long long>(CONV1D_DIM_SIZE));
         return false;
     }
 

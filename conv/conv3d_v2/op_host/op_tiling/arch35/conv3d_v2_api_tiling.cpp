@@ -186,9 +186,10 @@ bool Conv3dTiling::CheckInputFormat()
 
     if (conv3dSupportFormatSet.find({descInfo.fMapType.format, descInfo.weightType.format}) ==
         conv3dSupportFormatSet.end()) {
-        OP_LOGE(nodeType, "unSupported format combo: fmap format: %s, weight format: %s.",
-                FORMAT_TO_STR.at(descInfo.fMapType.format).c_str(),
-                FORMAT_TO_STR.at(descInfo.weightType.format).c_str());
+        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
+            nodeType, "fmap/weight format",
+            FORMAT_TO_STR.at(descInfo.fMapType.format) + "/" + FORMAT_TO_STR.at(descInfo.weightType.format),
+            "the format combination is not supported by the current SoC");
         return false;
     }
 
@@ -510,11 +511,13 @@ bool Conv3dTiling::CheckWeightShapeBeforeCoreBind()
         return false;
     }
     if (shapeInfo.orgkH <= 0 || static_cast<uint64_t>(shapeInfo.orgkH) > MAX_31_BIT_NUM) {
-        OP_LOGE(nodeType, "Input illegal kH: %ld, which must in range [1, %lu].", shapeInfo.orgkH, MAX_31_BIT_NUM);
+        OP_LOGE(nodeType, "Input illegal kH: %ld (before core bind), which must in range [1, %lu].", shapeInfo.orgkH,
+                MAX_31_BIT_NUM);
         return false;
     }
     if (shapeInfo.orgkD <= 0 || static_cast<uint64_t>(shapeInfo.orgkD) > MAX_31_BIT_NUM) {
-        OP_LOGE(nodeType, "Input illegal kD: %ld, which must in range [1, %lu].", shapeInfo.orgkD, MAX_31_BIT_NUM);
+        OP_LOGE(nodeType, "Input illegal kD: %ld (before core bind), which must in range [1, %lu].", shapeInfo.orgkD,
+                MAX_31_BIT_NUM);
         return false;
     }
     if (shapeInfo.orgCo <= 0 || static_cast<uint64_t>(shapeInfo.orgCo) > MAX_31_BIT_NUM) {
@@ -538,9 +541,10 @@ bool Conv3dTiling::CheckFormat()
 
     if (conv3dSupportFormatSet.find({descInfo.fMapType.format, descInfo.weightType.format}) ==
         conv3dSupportFormatSet.end()) {
-        OP_LOGE(nodeType, "unSupported format combo: fmap format: %s, weight format: %s.",
-                FORMAT_TO_STR.at(descInfo.fMapType.format).c_str(),
-                FORMAT_TO_STR.at(descInfo.weightType.format).c_str());
+        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
+            nodeType, "fmap/weight format",
+            FORMAT_TO_STR.at(descInfo.fMapType.format) + "/" + FORMAT_TO_STR.at(descInfo.weightType.format),
+            "the format combination is not supported in Mmode core bind");
         return false;
     }
 
@@ -574,7 +578,9 @@ bool Conv3dTiling::CheckSoc()
 {
     if (this->platformInfo.npuArch != Ops::Base::DAV_3510 && this->platformInfo.npuArch != Ops::Base::DAV_9201 &&
         this->platformInfo.npuArch != Ops::Base::DAV_9202) {
-        OP_LOGE(nodeType, "current Soc Version does not support");
+        OP_LOGE(nodeType,
+                "current Soc version %u is not supported, only DAV_3510, DAV_9201 and DAV_9202 are supported.",
+                static_cast<uint32_t>(platformInfo.npuArch));
         return false;
     }
     return true;
@@ -609,7 +615,7 @@ bool Conv3dTiling::CheckInputParam()
 bool Conv3dTiling::CheckAlgorithmLimit()
 {
     if (isC04Flag) {
-        OP_LOGE(nodeType, "conv3d temporarily unSupport C04 format.");
+        OP_LOGE(nodeType, "conv3d temporarily does not support C04 format.");
         return false;
     }
     return true;

@@ -931,9 +931,10 @@ bool Conv2dTiling::CheckFormat()
 
     if (conv2dSupportFormatSet.find({descInfo.fMapType.format, descInfo.weightType.format}) ==
         conv2dSupportFormatSet.end()) {
-        OP_LOGE(nodeType, "unSupported format combo: fmap format: %s, weight format: %s.",
-                FORMAT_TO_STR.at(descInfo.fMapType.format).c_str(),
-                FORMAT_TO_STR.at(descInfo.weightType.format).c_str());
+        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
+            nodeType, "fmap/weight format",
+            FORMAT_TO_STR.at(descInfo.fMapType.format) + "/" + FORMAT_TO_STR.at(descInfo.weightType.format),
+            "the format combination is not supported by the current SoC");
         return false;
     }
 

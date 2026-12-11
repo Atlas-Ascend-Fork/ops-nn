@@ -2501,3 +2501,11 @@ TEST_F(TestConv2dTiling, test_algo_BB_GetTiling_weight_nchw_960DT)
     ret = testTiling.GetTiling(conv2DBasicBlockInfo, tilingData, apiStrategy);
     EXPECT_EQ(ret, true);
 }
+
+TEST_F(TestConv2dTiling, test_check_format_unsupported_combo)
+{
+    Conv2dTiling testTiling(SetPlatFormInfo());
+    testTiling.descInfo.fMapType.format = ConvFormat::NCDHW;
+    testTiling.descInfo.weightType.format = ConvFormat::HWCN;
+    EXPECT_FALSE(testTiling.CheckFormat());
+}

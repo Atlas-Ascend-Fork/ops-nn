@@ -539,9 +539,14 @@ ge::graphStatus Conv2dBaseTiling::CheckParamsDtype()
     }
     GetSupportedDataTypes(GetNpuArchKey(*platformInfoPtr), flagInfo_.quantFlag, descInfo_.fMapFormat,
                           flagInfo_.extendConvFlag, supportedTypesList);
-    OP_TILING_CHECK(supportedTypesList.size() == 0,
-                    OP_LOGE(context_->GetNodeType(), "AscendC: Get supported types list fail."),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        supportedTypesList.size() == 0,
+        OP_LOGE(context_->GetNodeType(),
+                "AscendC: Get supported types list fail, fmap format: %s, fmap dtype: %s, "
+                "quant flag: %u, extend conv flag: %u.",
+                GeFormatToString(descInfo_.fMapFormat).c_str(), GeDtypeToString(descInfo_.fMapDtype).c_str(),
+                static_cast<uint32_t>(flagInfo_.quantFlag), static_cast<uint32_t>(flagInfo_.extendConvFlag)),
+        return ge::GRAPH_FAILED);
 
     if (flagInfo_.hasBias) {
         return CheckParamsDtypeWithBias(supportedTypesList);

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <string>
 #include <vector>
 
 #include "arch_utils.h"
@@ -161,8 +162,12 @@ ge::Status Conv3DQuantProcessFusionPass::Run(GraphPtr& graph, CustomPassContext&
         }
 
         for (auto& nodeToRemove : nodesToRemove) {
-            FUSION_PASS_CHECK(graph->RemoveNode(*nodeToRemove) != GRAPH_SUCCESS,
-                              OP_LOGE(FUSION_NAME, "Remove node failed."), return FAILED);
+            if (graph->RemoveNode(*nodeToRemove) != GRAPH_SUCCESS) {
+                ge::AscendString removeNodeName("unknown");
+                (void)nodeToRemove->GetName(removeNodeName);
+                OP_LOGE(FUSION_NAME, "Remove node[%s] failed.", removeNodeName.GetString());
+                return FAILED;
+            }
         }
         std::vector<GNode> nodesForReport;
         nodesForReport.emplace_back(cubeNode);
@@ -197,27 +202,48 @@ bool Conv3DQuantProcessFusionPass::CheckQuantChain(const ge::GNode& cubeNode)
         quantNode_ = in0Node;
     } else if (IsNodeType(in0Node, PAD)) {
         auto quantPair = in0Node->GetInDataNodesAndPortIndexs(INPUT_FMAP_INDEX);
-        FUSION_PASS_CHECK(!IsNodeType(quantPair.first, ASCEND_QUANT),
-                          OP_LOGD(FUSION_NAME, "Pad input producer is not AscendQuant, no fusion."), return false);
+        ge::AscendString producerType("nullptr");
+        if (quantPair.first != nullptr) {
+            (void)quantPair.first->GetType(producerType);
+        }
+        FUSION_PASS_CHECK(
+            !IsNodeType(quantPair.first, ASCEND_QUANT),
+            OP_LOGD(FUSION_NAME, "Pad input producer is %s, not AscendQuant, no fusion.", producerType.GetString()),
+            return false);
         quantNode_ = quantPair.first;
         padNode_ = in0Node;
     } else {
-        OP_LOGD(FUSION_NAME, "Conv3D input producer is not AscendQuant or Pad, no fusion.");
+        ge::AscendString producerType("nullptr");
+        if (in0Node != nullptr) {
+            (void)in0Node->GetType(producerType);
+        }
+        OP_LOGD(FUSION_NAME, "Conv3D input producer is %s, not AscendQuant or Pad, no fusion.",
+                producerType.GetString());
         return false;
     }
 
     dequantNode_ = nullptr;
+    size_t fmapConsumerNum = 0U;
+    AscendString firstConsumerType("none");
     for (auto& consumerPair : cubeNode.GetOutDataNodesAndPortIndexs(OUTPUT_INDEX)) {
         if (consumerPair.first == nullptr || consumerPair.second != INPUT_FMAP_INDEX) {
             continue;
         }
+        ++fmapConsumerNum;
         if (IsNodeType(consumerPair.first, ASCEND_DEQUANT)) {
             dequantNode_ = consumerPair.first;
             break;
         }
+        if (fmapConsumerNum == 1U) {
+            (void)consumerPair.first->GetType(firstConsumerType);
+        }
     }
     FUSION_PASS_CHECK(dequantNode_ == nullptr,
-                      OP_LOGD(FUSION_NAME, "Conv3D output consumer is not AscendDequant, no fusion."), return false);
+                      OP_LOGD(FUSION_NAME,
+                              "Conv3D output consumer is not AscendDequant, consumer num %zu, first type %s, "
+                              "no fusion.",
+                              fmapConsumerNum, firstConsumerType.GetString()),
+                      return false);
     return true;
 }
 
@@ -246,12 +272,22 @@ bool Conv3DQuantProcessFusionPass::CheckOpSupported(const ge::GNode& node) const
         }
         const ge::DataType dtype = inputDesc.GetDataType();
         if (std::find(inputDtypes[i]->begin(), inputDtypes[i]->end(), dtype) == inputDtypes[i]->end()) {
-            OP_LOGD(FUSION_NAME, "Node input[%d] dtype[%s] is not in Conv3D supported dtypes.", inputIndexes[i],
-                    ge::TypeUtils::DataTypeToSerialString(dtype).c_str());
+            std::string supportedDtypes;
+            for (const auto supportedDtype : *inputDtypes[i]) {
+                supportedDtypes += ge::TypeUtils::DataTypeToSerialString(supportedDtype) + " ";
+            }
+            OP_LOGD(FUSION_NAME, "Node input[%d] dtype[%s] is not in Conv3D supported dtypes[%s].", inputIndexes[i],
+                    ge::TypeUtils::DataTypeToSerialString(dtype).c_str(), supportedDtypes.c_str());
             return false;
         }
         if (inputFormats[i] != nullptr && !IsOriginFormatSupported(inputDesc, *inputFormats[i])) {
-            OP_LOGD(FUSION_NAME, "Node input[%d] origin format is ND without a transferable format.", inputIndexes[i]);
+            std::string transferableFormats;
+            for (const auto supportedFormat : *inputFormats[i]) {
+                transferableFormats += ge::TypeUtils::FormatToSerialString(supportedFormat) + " ";
+            }
+            OP_LOGD(FUSION_NAME, "Node input[%d] origin format[%s] is ND without a transferable format[%s].",
+                    inputIndexes[i], ge::TypeUtils::FormatToSerialString(inputDesc.GetOriginFormat()).c_str(),
+                    transferableFormats.c_str());
             return false;
         }
     }
@@ -272,12 +308,13 @@ ge::Status Conv3DQuantProcessFusionPass::GetCoValue(const ge::GNodePtr& cubeNode
     std::vector<int64_t> filterDims = filterDesc.GetShape().GetDims();
     int32_t indexCo = ops::GetAxisIndexByFormat(filterFormat, "N");
     if (indexCo < 0) {
-        OP_LOGE(FUSION_NAME, "Node[%s] index_co is negative, check filter format.", convDescInfo.nodeNameStr.c_str());
+        OP_LOGE(FUSION_NAME, "Node[%s] index_co is %d, expected in [0, %zu), check filter format.",
+                convDescInfo.nodeNameStr.c_str(), indexCo, filterDims.size());
         return FAILED;
     }
     if (indexCo >= static_cast<int32_t>(filterDims.size())) {
-        OP_LOGE(FUSION_NAME, "Node[%s] index_co is larger than the size of filter dims.",
-                convDescInfo.nodeNameStr.c_str());
+        OP_LOGE(FUSION_NAME, "Node[%s] index_co[%d] is out of range, filter dims size[%zu].",
+                convDescInfo.nodeNameStr.c_str(), indexCo, filterDims.size());
         return FAILED;
     }
     co = filterDims[indexCo];

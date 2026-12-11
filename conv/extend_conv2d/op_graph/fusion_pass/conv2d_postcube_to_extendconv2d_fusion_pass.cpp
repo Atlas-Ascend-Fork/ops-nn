@@ -475,7 +475,8 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::GetPostCubeNodes(const GNode& convN
 
         AscendString curNodeType;
         FUSION_PASS_CHECK(nodePtr->GetType(curNodeType) != GRAPH_SUCCESS,
-                          OP_LOGE(convDescInfo.nodeNameStr, "Get node type failed."), return false);
+                          OP_LOGE(convDescInfo.nodeNameStr, "Get node type of Conv2D out node in loop failed."),
+                          return false);
         if (curNodeType == POST_CUBE_OP) {
             postCubeNodes.emplace_back(nodePtr);
         } else {
@@ -488,7 +489,8 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::GetPostCubeNodes(const GNode& convN
 
     AscendString firstNodeType;
     FUSION_PASS_CHECK(convOutputNodes[0].first->GetType(firstNodeType) != GRAPH_SUCCESS,
-                      OP_LOGE(convDescInfo.nodeNameStr, "Get node type failed."), return false);
+                      OP_LOGE(convDescInfo.nodeNameStr, "Get node type of first Conv2D out node failed."),
+                      return false);
     bool isPostCubeFirst = firstNodeType == POST_CUBE_OP;
 
     if ((postCubeNodes.size() > DUAL_OUTPUTNUM) || (!otherNodes.empty() && postCubeNodes.size() == DUAL_OUTPUTNUM)) {
@@ -843,8 +845,10 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::AdjustLayout(const GraphPtr& graph,
                       OP_LOGD(convDescInfo.nodeNameStr, "Multi output, skip post transpose."), return true);
 
     auto outNodes = fusedNode.GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
-    FUSION_PASS_CHECK(outNodes.size() != 1, OP_LOGD(convDescInfo.nodeNameStr, "Output consumers != 1, skip transpose."),
-                      return true);
+    FUSION_PASS_CHECK(
+        outNodes.size() != 1,
+        OP_LOGD(convDescInfo.nodeNameStr, "Output consumers count %zu != 1, skip transpose.", outNodes.size()),
+        return true);
     auto postNode = outNodes[0].first;
     FUSION_PASS_CHECK(postNode == nullptr, OP_LOGD(convDescInfo.nodeNameStr, "Output node is nullptr, skip transpose."),
                       return true);
@@ -988,7 +992,8 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::InsertA16W8WeightRearrange(const Gr
     }
 
     auto weightPreNode = extendConv2DNode.GetInDataNodesAndPortIndexs(INPUT_FILTER_INDEX).first;
-    FUSION_PASS_CHECK(weightPreNode == nullptr, OP_LOGE(convDescInfo.nodeNameStr, "Get weight producer failed."),
+    FUSION_PASS_CHECK(weightPreNode == nullptr,
+                      OP_LOGE(convDescInfo.nodeNameStr, "Get weight producer failed before a16w8 rearrange insert."),
                       return false);
     AscendString weightPreType;
     FUSION_PASS_CHECK(weightPreNode->GetType(weightPreType) != GRAPH_SUCCESS,
@@ -1030,7 +1035,8 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::InsertA16W8WeightRearrange(const Gr
                       OP_LOGE(convDescInfo.nodeNameStr, "Set groups for rearrange node failed."), return false);
 
     auto weightPair = extendConv2DNode.GetInDataNodesAndPortIndexs(INPUT_FILTER_INDEX);
-    FUSION_PASS_CHECK(weightPair.first == nullptr, OP_LOGE(convDescInfo.nodeNameStr, "Get weight producer failed."),
+    FUSION_PASS_CHECK(weightPair.first == nullptr,
+                      OP_LOGE(convDescInfo.nodeNameStr, "Get weight producer failed before rewiring weight edge."),
                       return false);
     auto weightProducer = weightPair.first;
     int32_t weightPort = weightPair.second;

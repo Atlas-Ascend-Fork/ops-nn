@@ -248,11 +248,11 @@ static ge::graphStatus CheckDfmDtype(const InferShapeContext* context)
     if (xDtype != wDtype) {
         const ge::AscendString xStr = ge::TypeUtils::DataTypeToAscendString(xDtype);
         const ge::AscendString wStr = ge::TypeUtils::DataTypeToAscendString(wDtype);
-        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "x, filter", "same dtype",
-                                               "input x dtype must be the same as filter dtype");
-        OP_LOGD(context->GetNodeName(), "x dtype is: %s, filter dtype is: %s.",
-                (xStr.GetString() == nullptr) ? "UNKNOWN" : xStr.GetString(),
-                (wStr.GetString() == nullptr) ? "UNKNOWN" : wStr.GetString());
+        const std::string xDtypeStr = (xStr.GetString() == nullptr) ? "UNKNOWN" : xStr.GetString();
+        const std::string wDtypeStr = (wStr.GetString() == nullptr) ? "UNKNOWN" : wStr.GetString();
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "x, filter",
+                                               (xDtypeStr + ", " + wDtypeStr).c_str(),
+                                               "The dtypes of x and filter must be the same");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -271,9 +271,9 @@ static ge::graphStatus CheckDfmBias(const InferShapeContext* context, const DfmI
         return ge::GRAPH_FAILED;
     }
     if (biasShape->GetDimNum() == 1 && biasShape->GetDim(0) != shapes.kn) {
+        const std::string reason = "input bias size should be equal to out_channels(" + std::to_string(shapes.kn) + ")";
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "bias",
-                                              std::to_string(biasShape->GetDim(0)).c_str(),
-                                              "input bias size should be equal to out_channels");
+                                              std::to_string(biasShape->GetDim(0)).c_str(), reason.c_str());
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -442,8 +442,9 @@ static ge::graphStatus CheckDfmGroups(const InferShapeContext* context, const Df
         return ge::GRAPH_FAILED;
     }
     if (shapes.kn % groups != 0) {
+        const std::string reason = "out_channels should be divisible by groups(" + std::to_string(groups) + ")";
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "filter", std::to_string(shapes.kn).c_str(),
-                                              "out_channels should be divisible by groups");
+                                              reason.c_str());
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -468,8 +469,10 @@ static ge::graphStatus CheckDfmOffsets(InferShapeContext* context, const DfmInpu
     OPS_CHECK_NULL_WITH_CONTEXT(context, dfmGroupsPtr);
     const int64_t dfmGroups = *dfmGroupsPtr;
     if (!shapes.unknownRankX && shapes.ic > 0 && (dfmGroups < 1 || shapes.ic % dfmGroups != 0)) {
+        const std::string reason = "deformable_groups should be positive and can divide in_channels(" +
+                                   std::to_string(shapes.ic) + ")";
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName, "deformable_groups", std::to_string(dfmGroups).c_str(),
-                                              "deformable_groups should be positive and can divide in_channels");
+                                              reason.c_str());
         return ge::GRAPH_FAILED;
     }
     // the restriction comes from DeformableOffsets.
@@ -491,9 +494,11 @@ static ge::graphStatus CheckDfmOffsets(InferShapeContext* context, const DfmInpu
     const bool isDynamic = shapes.unknownShapeX;
     if (isDynamic) {
         if (offsetsChannel != UNKNOWN_DIM && offsetsChannel != expChannel) {
+            const std::string
+                reason = "input offsets channel shape should match deformable_groups * kernel_h * kernel_w * 3(" +
+                         std::to_string(expChannel) + ")";
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName, "offsets", std::to_string(offsetsChannel).c_str(),
-                                                  "input offsets channel shape should match deformable_groups * "
-                                                  "kernel_h * kernel_w * 3");
+                                                  reason.c_str());
             return ge::GRAPH_FAILED;
         }
         return ge::GRAPH_SUCCESS;

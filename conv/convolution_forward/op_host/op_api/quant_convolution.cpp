@@ -79,11 +79,13 @@ static aclnnStatus ExtendConv2dL0Inner(const aclTensor* input, const aclTensor* 
 {
     L0_DFX(ExtendConv2dL0Inner, input, weight, scale, bias, stride, padding, dilation, groups, offsetx, roundMode);
     if (stride->Size() < DIM_2) {
-        OP_LOGE(ACLNN_ERR_INNER, "L0 func got stride dim < 2.");
+        OP_LOGE(ACLNN_ERR_INNER, "L0 func got stride dim %zu, expected >= %ld.", stride->Size(),
+                static_cast<long>(DIM_2));
         return ACLNN_ERR_INNER;
     }
     if (dilation->Size() < DIM_2) {
-        OP_LOGE(ACLNN_ERR_INNER, "L0 func got dilation dim < 2.");
+        OP_LOGE(ACLNN_ERR_INNER, "L0 func got dilation dim %zu, expected >= %ld.", dilation->Size(),
+                static_cast<long>(DIM_2));
         return ACLNN_ERR_INNER;
     }
     aclIntArray* stride4;
@@ -134,11 +136,13 @@ static aclnnStatus QuantConv3dL0Inner(const aclTensor* input, const aclTensor* w
 {
     L0_DFX(QuantConv3dL0Inner, input, weight, scale, bias, stride, padding, dilation, groups, offsetx, roundMode);
     if (stride->Size() < DIM_3) {
-        OP_LOGE(ACLNN_ERR_INNER, "L0 func got stride dim < 3.");
+        OP_LOGE(ACLNN_ERR_INNER, "L0 func got stride dim %zu, expected >= %ld.", stride->Size(),
+                static_cast<long>(DIM_3));
         return ACLNN_ERR_INNER;
     }
     if (dilation->Size() < DIM_3) {
-        OP_LOGE(ACLNN_ERR_INNER, "L0 func got dilation dim < 3.");
+        OP_LOGE(ACLNN_ERR_INNER, "L0 func got dilation dim %zu, expected >= %ld.", dilation->Size(),
+                static_cast<long>(DIM_3));
         return ACLNN_ERR_INNER;
     }
     aclIntArray* stride5;

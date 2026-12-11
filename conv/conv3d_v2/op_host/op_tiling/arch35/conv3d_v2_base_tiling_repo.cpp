@@ -248,17 +248,19 @@ bool Conv3dBaseTilingV2::TranslateApiTilingAux(shared_ptr<tuningtiling::Conv3DV2
     uint64_t kernelHxkernelWxkernelD = kernelHxkernelW * convRepoTiling->kernelD;
     if (kernelHxkernelWxkernelD > MAX_32_BIT_NUM) {
         OP_LOGW(paramInfo_.nodeType.c_str(),
-                "AscendC: repo tiling scalar overflow, kernelH: %lu, kernelW: %lu, kernelD: %lu, fall back to fast "
-                "tiling.",
-                convRepoTiling->kernelH, convRepoTiling->kernelW, convRepoTiling->kernelD);
+                "AscendC: repo tiling scalar overflow, kernelH: %lu, kernelW: %lu, kernelD: %lu, product: %lu, "
+                "which must not exceed %lu, fall back to fast tiling.",
+                convRepoTiling->kernelH, convRepoTiling->kernelW, convRepoTiling->kernelD, kernelHxkernelWxkernelD,
+                MAX_32_BIT_NUM);
         return false;
     }
     uint64_t kernelValueInKSize = flagInfo_.isKernelSplit ? convRepoTiling->khL1 * convRepoTiling->kwL1 :
                                                             kernelHxkernelW;
     if (kernelValueInKSize == 0) {
         OP_LOGE(paramInfo_.nodeType.c_str(),
-                "kernelValueInKSize is zero, khL1=%lu, kwL1=%lu, kernelH=%lu, kernelW=%lu.", convRepoTiling->khL1,
-                convRepoTiling->kwL1, convRepoTiling->kernelH, convRepoTiling->kernelW);
+                "kernelValueInKSize is zero, which must be greater than 0, khL1=%lu, kwL1=%lu, kernelH=%lu, "
+                "kernelW=%lu.",
+                convRepoTiling->khL1, convRepoTiling->kwL1, convRepoTiling->kernelH, convRepoTiling->kernelW);
         return false;
     }
     uint64_t cinAInCore = convRepoTiling->kAL1 / kernelValueInKSize;

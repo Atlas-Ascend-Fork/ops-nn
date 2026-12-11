@@ -137,7 +137,8 @@ ge::graphStatus Conv3dBaseTilingV2::CheckDataCopyLimits()
                 FormatString(ss.str().c_str(), "DataCopy",
                              paramInfo_.paramsIdxVec[paramInfo_.FMAP_PARAM_IDX][IDX_LIST_D_IDX],
                              paramInfo_.paramsIdxVec[paramInfo_.FMAP_PARAM_IDX][IDX_LIST_H_IDX],
-                             paramInfo_.paramsIdxVec[paramInfo_.FMAP_PARAM_IDX][IDX_LIST_W_IDX])
+                             paramInfo_.paramsIdxVec[paramInfo_.FMAP_PARAM_IDX][IDX_LIST_W_IDX],
+                             static_cast<long>(MAX_40_BIT_NUM))
                     .c_str());
             return ge::GRAPH_FAILED;
         }
@@ -180,7 +181,8 @@ ge::graphStatus Conv3dBaseTilingV2::CheckFixPipeLimits()
                 FormatString(ss.str().c_str(), "Fixpipe",
                              paramInfo_.paramsIdxVec[paramInfo_.OUT_PARAM_IDX][IDX_LIST_D_IDX],
                              paramInfo_.paramsIdxVec[paramInfo_.OUT_PARAM_IDX][IDX_LIST_H_IDX],
-                             paramInfo_.paramsIdxVec[paramInfo_.OUT_PARAM_IDX][IDX_LIST_W_IDX])
+                             paramInfo_.paramsIdxVec[paramInfo_.OUT_PARAM_IDX][IDX_LIST_W_IDX],
+                             static_cast<long>(MAX_32_BIT_NUM))
                     .c_str());
             return ge::GRAPH_FAILED;
         }

@@ -28,6 +28,7 @@
 #include "tests/ut/common/kernel_run_context_facker.h"
 #include "test_cube_util.h"
 #include "conv/conv3d_v2/op_host/op_tiling/conv3d_base_tiling.h"
+#include "conv/conv3d_v2/op_host/op_tiling/arch35/conv3d_v2_base_tiling.h"
 #include "conv/common/op_host/op_tiling/arch35/conv_base_utils.h"
 
 using namespace std;
@@ -869,4 +870,61 @@ TEST_F(TestConv3dCheckAttrs, normal_int8_valid)
                         0,
                         DT_INT8,
                         true});
+}
+
+// ============================================================================
+// ParseQuantRoundModeLegal：quant 场景下 round_mode 非空且包含非法字符（仅允许 0-9/a-z/A-Z/_）
+// ============================================================================
+TEST_F(TestConv3dCheckAttrs, parse_quant_round_mode_invalid_string)
+{
+    gert::StorageShape featuremap = {{1, 16, 8, 16, 16}, {1, 16, 8, 16, 16}};
+    gert::StorageShape weight = {{16, 16, 3, 3, 3}, {16, 16, 3, 3, 3}};
+    gert::StorageShape bias = {{16}, {16}};
+    gert::StorageShape scale = {{16}, {16}};
+    gert::StorageShape output = {{1, 16, 8, 16, 16}, {1, 16, 8, 16, 16}};
+    std::vector<void*> inputShapes = {&featuremap, &weight, &bias, &scale};
+    std::vector<void*> outputShapes = {&output};
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::conv_ops_tiling::ConvTilingParseInfo compileInfo;
+    auto tilingData = gert::TilingData::CreateCap(4096);
+    auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
+    ASSERT_NE(tilingData, nullptr);
+
+    // QuantConv3D 属性顺序与 ATTR_QUANT_* 索引一致：round_mode 位于 index 7。
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("QuantConv3D")
+                      .NodeIoNum(NUM_4, 1)
+                      .IrInstanceNum({1, 1, 1, 1})
+                      .InputShapes(inputShapes)
+                      .OutputShapes(outputShapes)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeAttrs({{"quant_dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                                  {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1, 1})},
+                                  {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0, 0, 0, 0})},
+                                  {"dilations", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1, 1})},
+                                  {"groups", Ops::NN::AnyValue::CreateFrom<int64_t>(1)},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCDHW")},
+                                  {"offset_x", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                                  {"round_mode", Ops::NN::AnyValue::CreateFrom<std::string>("bad_round_mode!")},
+                                  {"pad_mode", Ops::NN::AnyValue::CreateFrom<std::string>("SPECIFIC")}})
+                      .TilingData(tilingData.get())
+                      .Workspace(ws)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext, nullptr);
+    optiling::conv_ops_tiling::Conv3dBaseTilingV2 sut(tilingContext);
+    // 输出 dtype 为 FP16（非 int8/hifloat8/float8_e4m3fn），进入通用 round_mode 校验分支。
+    sut.flagInfo_.quantFlag = true;
+    sut.paramInfo_.nodeType = "QuantConv3D";
+    EXPECT_EQ(sut.ParseQuantRoundModeLegal(), ge::GRAPH_FAILED);
 }

@@ -127,7 +127,10 @@ ge::graphStatus Conv3dBaseTilingV2::CheckNullPtr()
     auto biasDescPtr = context_->GetOptionalInputDesc(INPUT_BIAS_INDEX);
     auto biasShapePtr = context_->GetOptionalInputShape(INPUT_BIAS_INDEX);
     if ((biasDescPtr == nullptr && biasShapePtr != nullptr) || (biasDescPtr != nullptr && biasShapePtr == nullptr)) {
-        OP_LOGE(paramInfo_.nodeType.c_str(), "AscendC: biasDescPtr and biasShapePtr are not consistent.");
+        OP_LOGE(paramInfo_.nodeType.c_str(),
+                "AscendC: biasDescPtr and biasShapePtr are not consistent, biasDescPtr is %s, biasShapePtr is %s.",
+                biasDescPtr == nullptr ? "nullptr" : "not nullptr",
+                biasShapePtr == nullptr ? "nullptr" : "not nullptr");
         return ge::GRAPH_FAILED;
     }
 
@@ -135,7 +138,10 @@ ge::graphStatus Conv3dBaseTilingV2::CheckNullPtr()
     auto scaleShapePtr = context_->GetOptionalInputShape(INPUT_SCALE_INDEX);
     if ((scaleDescPtr == nullptr && scaleShapePtr != nullptr) ||
         (scaleDescPtr != nullptr && scaleShapePtr == nullptr)) {
-        OP_LOGE(paramInfo_.nodeType.c_str(), "AscendC: scaleDescPtr and scaleShapePtr are not consistent.");
+        OP_LOGE(paramInfo_.nodeType.c_str(),
+                "AscendC: scaleDescPtr and scaleShapePtr are not consistent, scaleDescPtr is %s, scaleShapePtr is %s.",
+                scaleDescPtr == nullptr ? "nullptr" : "not nullptr",
+                scaleShapePtr == nullptr ? "nullptr" : "not nullptr");
         return ge::GRAPH_FAILED;
     }
 

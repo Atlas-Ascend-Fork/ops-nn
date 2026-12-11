@@ -64,10 +64,13 @@ ge::graphStatus Conv3dBaseTilingV2::ParseWeightShape()
     shapeInfo_.co = static_cast<uint64_t>(oriShapeAttrInfo_.oriWeightN);
 
     auto k0 = CUBE_MKN_MAP.GetMKN(dtypeMap.at(descInfo_.fMapDtype), MKN_K_IDX);
+    // LCOV_EXCL_START: MKN 表恒非 0，该防御分支构造上不可达
     if (k0 == 0) {
-        OP_LOGE(paramInfo_.nodeType.c_str(), "AscendC: Get k0 = 0.");
+        OP_LOGE(paramInfo_.nodeType.c_str(), "AscendC: Get k0 = 0 for fmap dtype %s.",
+                GeDtypeToString(descInfo_.fMapDtype).c_str());
         return ge::GRAPH_FAILED;
     }
+    // LCOV_EXCL_STOP
     return ge::GRAPH_SUCCESS;
 }
 
@@ -195,10 +198,13 @@ ge::graphStatus Conv3dBaseTilingV2::CheckWeightNZFormatShape()
     }
     auto c0 = static_cast<int64_t>(CUBE_MKN_MAP.GetMKN(dtypeMap.at(descInfo_.weightDtype), MKN_K_IDX));
     auto n0 = static_cast<int64_t>(CUBE_MKN_MAP.GetMKN(dtypeMap.at(descInfo_.weightDtype), MKN_N_IDX));
+    // LCOV_EXCL_START: MKN 表恒非 0，该防御分支构造上不可达
     if (c0 == 0 || n0 == 0) {
-        OP_LOGE(paramInfo_.nodeType.c_str(), "AscendC: Get c0 or n0 = 0.");
+        OP_LOGE(paramInfo_.nodeType.c_str(), "AscendC: Get c0 = %ld or n0 = %ld is 0, weight dtype: %s.", c0, n0,
+                GeDtypeToString(descInfo_.weightDtype).c_str());
         return ge::GRAPH_FAILED;
     }
+    // LCOV_EXCL_STOP
     int64_t n1 = (oriShapeAttrInfo_.oriWeightN + n0 - 1) / n0;
     int64_t dc1hw = oriShapeAttrInfo_.oriWeightD * ((oriShapeAttrInfo_.oriWeightC + c0 - 1) / c0) *
                     oriShapeAttrInfo_.oriWeightH * oriShapeAttrInfo_.oriWeightW;
@@ -224,7 +230,8 @@ bool Conv3dBaseTilingV2::GetPosByFormat(const ge::Format format, const std::stri
     string formatStr = formatToStrTab[format];
     // util func illegal scene protect, not a useful dfx
     OP_LOGE_IF(formatStr.length() != CONV3D_DIM_SIZE_LIMIT, false, paramInfo_.nodeType.c_str(),
-               "AscendC: %s format is not 5D.", inputStr.c_str());
+               "AscendC: %s format is not 5D, format string: %s, length: %zu, expected length: %u.", inputStr.c_str(),
+               formatStr.c_str(), formatStr.length(), CONV3D_DIM_SIZE_LIMIT);
     OP_LOGE_IF(pos.length() != 1 || formatStr.find(pos) == string::npos, false, paramInfo_.nodeType.c_str(),
                "AscendC: position %s not in 5d format: %s.", pos.c_str(), formatStr.c_str());
     posIdx = formatStr.find(pos);

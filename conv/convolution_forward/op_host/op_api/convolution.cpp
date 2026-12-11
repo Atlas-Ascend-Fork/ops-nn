@@ -346,7 +346,8 @@ static bool CheckV2Stride(const Conv3DTransPoseV2Prarams& params)
     const aclIntArray& stride = *(params.stride);
     for (size_t i = 0; i < stride.Size(); i++) {
         if (stride[i] > 2) { // 2: stride threshold for v2
-            OP_LOGD("Conv3d transpose v2 not support stride > 2");
+            OP_LOGD("Conv3d transpose v2 not support stride > 2, stride[%zu]=%lld.", i,
+                    static_cast<long long>(stride[i]));
             return false;
         }
     }
@@ -358,7 +359,8 @@ static bool CheckV2Pad(const Conv3DTransPoseV2Prarams& params)
     const aclIntArray& padding = *(params.padding);
     for (size_t i = 0; i < padding.Size(); i++) {
         if (padding[i] > 2) { // 2: padding threshold for v2
-            OP_LOGD("Conv3d transpose v2 not support pad > 2");
+            OP_LOGD("Conv3d transpose v2 not support pad > 2, padding[%zu]=%lld.", i,
+                    static_cast<long long>(padding[i]));
             return false;
         }
     }
@@ -375,7 +377,10 @@ static bool CheckV2OutputPad(const Conv3DTransPoseV2Prarams& params)
               params.output->GetDataType() == DataType::DT_FLOAT16) &&
             !(params.input->GetDataType() == DataType::DT_BF16 && params.weight->GetDataType() == DataType::DT_BF16 &&
               params.output->GetDataType() == DataType::DT_BF16)) {
-            OP_LOGD("Conv3d transpose v2 support outputPadding > 0 only if datatype is fp16/bf16");
+            OP_LOGD("Conv3d transpose v2 support outputPadding > 0 only if datatype is fp16/bf16, but "
+                    "outputPadding[%zu]=%lld, inputDtype=%d, weightDtype=%d, outputDtype=%d.",
+                    i, static_cast<long long>(outputPadding[i]), static_cast<int>(params.input->GetDataType()),
+                    static_cast<int>(params.weight->GetDataType()), static_cast<int>(params.output->GetDataType()));
             return false;
         }
     }
@@ -388,7 +393,8 @@ static bool CheckV2Kernel(const Conv3DTransPoseV2Prarams& params)
     auto kernelShape = kernel.GetViewShape();
     for (size_t i = D_DIM_NCDHW_INDEX; i < kernelShape.GetDimNum(); i++) {
         if (kernelShape.GetDim(i) > 4) { // 4: kernel threshold for v2
-            OP_LOGD("Conv3d transpose v2 not support kernel > 4");
+            OP_LOGD("Conv3d transpose v2 not support kernel > 4, kernel[%zu]=%lld.", i,
+                    static_cast<long long>(kernelShape.GetDim(i)));
             return false;
         }
     }
@@ -401,15 +407,22 @@ static bool CheckV2Functionality(const Conv3DTransPoseV2Prarams& params)
     const aclIntArray& dilation = *(params.dilation);
     auto kernelShape = params.weight->GetViewShape();
     if (stride[0] > kernelShape[D_DIM_NCDHW_INDEX]) {
-        OP_LOGD("Conv3d transpose v2 not support stride_d > kernel_d");
+        OP_LOGD("Conv3d transpose v2 not support stride_d > kernel_d, stride_d=%lld, kernel_d=%lld.",
+                static_cast<long long>(stride[0]), static_cast<long long>(kernelShape[D_DIM_NCDHW_INDEX]));
         return false;
     }
 
     const aclIntArray& padding = *(params.padding);
     for (size_t i = 0; i < padding.Size(); i++) {
-        if (((i + D_DIM_NCDHW_INDEX) >= kernelShape.GetDimNum()) ||
-            (padding[i] >= kernelShape[i + D_DIM_NCDHW_INDEX])) {
-            OP_LOGD("Conv3d transpose v2 not support pad >= kernel");
+        if ((i + D_DIM_NCDHW_INDEX) >= kernelShape.GetDimNum()) {
+            OP_LOGD("Conv3d transpose v2 not support pad dim index %lld out of kernel dim num %lld.",
+                    static_cast<long long>(i), static_cast<long long>(kernelShape.GetDimNum()));
+            return false;
+        }
+        if (padding[i] >= kernelShape[i + D_DIM_NCDHW_INDEX]) {
+            OP_LOGD("Conv3d transpose v2 not support pad >= kernel, pad[%lld]=%lld, kernel[%lld]=%lld.",
+                    static_cast<long long>(i), static_cast<long long>(padding[i]), static_cast<long long>(i),
+                    static_cast<long long>(kernelShape[i + D_DIM_NCDHW_INDEX]));
             return false;
         }
     }
@@ -421,7 +434,11 @@ static bool CheckV2Functionality(const Conv3DTransPoseV2Prarams& params)
             stride[0] >
         padding[0]) {
         OP_LOGD("Conv3d transpose v2 not support if the condition is not meet:");
-        OP_LOGD("mod((d_in + pad_h + pad_t - ((k_d - 1) * dilation_d + 1)), stride_d) <= pad_t");
+        OP_LOGD("mod((d_in + pad_h + pad_t - ((k_d - 1) * dilation_d + 1)), stride_d) <= pad_t is not met, "
+                "d_in=%lld, pad_h=%lld, pad_t=%lld, k_d=%lld, dilation_d=%lld, stride_d=%lld.",
+                static_cast<long long>(outputShape[D_DIM_NCDHW_INDEX]), static_cast<long long>(padding[0]),
+                static_cast<long long>(padding[0]), static_cast<long long>(kernelShape[D_DIM_NCDHW_INDEX]),
+                static_cast<long long>(dilation[0]), static_cast<long long>(stride[0]));
         return false;
     }
 
@@ -430,7 +447,11 @@ static bool CheckV2Functionality(const Conv3DTransPoseV2Prarams& params)
                      stride[DIM_1] <=
                  padding[DIM_1],
              OP_LOGD("Conv3dTransposeV2 not support: mod((h_o + pad_up + pad_down - ((k_h - 1) * dilation_h + 1)), "
-                     "stride_h) > pad_down"),
+                     "stride_h) > pad_down, h_o=%lld, pad_up=%lld, pad_down=%lld, k_h=%lld, dilation_h=%lld, "
+                     "stride_h=%lld.",
+                     static_cast<long long>(outputShape[H_DIM_NCDHW_INDEX]), static_cast<long long>(padding[DIM_1]),
+                     static_cast<long long>(padding[DIM_1]), static_cast<long long>(kernelShape[H_DIM_NCDHW_INDEX]),
+                     static_cast<long long>(dilation[DIM_1]), static_cast<long long>(stride[DIM_1])),
              return false);
 
     return true;
@@ -461,7 +482,8 @@ static bool IsConv3DTransposeUseV2(const Conv3DTransPoseV2Prarams& params)
     }
 
     if (params.input->GetOriginalFormat() != op::Format::FORMAT_NCDHW) {
-        OP_LOGD("Conv3d transpose v2 only support format FORMAT_NCDHW");
+        ge::AscendString formatStr = op::ToString(params.input->GetOriginalFormat());
+        OP_LOGD("Conv3d transpose v2 only support format FORMAT_NCDHW, but got %s.", formatStr.GetString());
         return false;
     }
 
@@ -492,7 +514,8 @@ static bool IsConv3DTransposeUseV2(const Conv3DTransPoseV2Prarams& params)
         fmapH = min(fmapH, 2 + (kernelShape[H_DIM_NCDHW_INDEX] - 1) * dilation[DIM_1]);
         int64_t l1SizeLimit = fmapH * inputShape[W_DIM_NCDHW_INDEX] * stride[DIM_2];
         if (l1SizeLimit > 4096) { // 4096: l1SizeLimit
-            OP_LOGD("Conv3d transpose v2 not support because L1 size limit is not meet");
+            OP_LOGD("Conv3d transpose v2 not support because l1SizeLimit %lld is greater than the limit 4096.",
+                    static_cast<long long>(l1SizeLimit));
             return false;
         }
     }
@@ -505,7 +528,10 @@ static bool IsConv3DTransposeUseV2(const Conv3DTransPoseV2Prarams& params)
     const int64_t DOUT_THRESHOLD = 85;
     int64_t dout = outputShape[D_DIM_NCDHW_INDEX];
     if (!CheckV2DoutCoreDim(dout) && (m < M_THRESHOLD || dout > DOUT_THRESHOLD)) {
-        OP_LOGD("Conv3d transpose v2 not support because shapes are not suitable");
+        OP_LOGD("Conv3d transpose v2 not support because shapes are not suitable: m=%lld (threshold %lld), "
+                "dout=%lld (threshold %lld) and dout cannot be split by cube cores.",
+                static_cast<long long>(m), static_cast<long long>(M_THRESHOLD), static_cast<long long>(dout),
+                static_cast<long long>(DOUT_THRESHOLD));
         return false;
     }
     return true;
@@ -820,7 +846,8 @@ static aclnnStatus ResetStorageShape(const aclTensor* input, aclTensor*& output)
 
     auto viewShape = output->GetViewShape();
     if (viewShape.GetDimNum() != conv3dDimNum) {
-        OP_LOGE(ACLNN_ERR_INNER, "L0 func get output view shapeDim != 5.");
+        OP_LOGE(ACLNN_ERR_INNER, "L0 func get output view shapeDim should be %lld, but got %lld.",
+                static_cast<long long>(conv3dDimNum), static_cast<long long>(viewShape.GetDimNum()));
         return ACLNN_ERR_INNER;
     }
 
@@ -836,7 +863,11 @@ static aclnnStatus Conv3dv2WithFlag(const aclTensor* input, const aclTensor* wei
     L0_DFX(Conv3dv2WithFlag, input, weight, bias, scale, offset, stride, padding, dilation, groups, useHf32);
 
     if (!IsSupportConv3DToConv3DV2()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Conv3dv2 does not support current soc version");
+        ge::AscendString socStr = op::ToString(GetCurrentPlatformInfo().GetSocVersion());
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "Conv3dv2 does not support current soc version %s, only ASCEND910B, ASCEND910_93 or regbase "
+                "platform is supported.",
+                socStr.GetString());
         output = nullptr;
         return ACLNN_ERR_PARAM_INVALID;
     }

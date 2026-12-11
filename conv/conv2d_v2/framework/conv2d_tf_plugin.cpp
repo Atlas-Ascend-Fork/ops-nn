@@ -34,7 +34,7 @@ static Status ParseParamsConv2D(const ge::Operator& opSrc, ge::Operator& op)
 {
     // Convert original tf graph conv2d attrs to GE graph attrs
     if (AutoMappingByOpFn(opSrc, op) != SUCCESS) {
-        OP_LOGE(GetOpName(op).c_str(), "auto mapping failed.");
+        OP_LOGE(GetOpName(op).c_str(), "auto mapping: AutoMappingByOpFn return failed.");
         return FAILED;
     }
 
@@ -44,7 +44,9 @@ static Status ParseParamsConv2D(const ge::Operator& opSrc, ge::Operator& op)
     orgTensorW.SetFormat(ge::FORMAT_HWCN);
     auto ret = op.UpdateInputDesc(kInputFilter, orgTensorW);
     if (ret != ge::GRAPH_SUCCESS) {
-        OP_LOGE(GetOpName(op).c_str(), "update filter format failed.");
+        OP_LOGE(GetOpName(op).c_str(),
+                "update filter format failed, filter input index %u, mapped input num %zu, ret %u.",
+                static_cast<uint32_t>(kInputFilter), op.GetInputsSize(), static_cast<uint32_t>(ret));
         return FAILED;
     }
 

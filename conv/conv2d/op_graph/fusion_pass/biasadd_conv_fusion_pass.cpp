@@ -74,7 +74,8 @@ bool IsConstCandidate(const GNode& consumer, int32_t inputIndex)
 }
 
 // Conv2D/DepthwiseConv2D/Conv3D require the bias channel dim to match Cout
-bool CheckCoutMatch(const TensorDesc& convOutputDesc, const AscendString& convType, int64_t biasDim)
+bool CheckCoutMatch(const TensorDesc& convOutputDesc, const AscendString& convType, int64_t biasDim,
+                    int64_t& expectedCout)
 {
     size_t channelIndex = 0U;
     if (convType == CONV2D || convType == DEPTHWISE_CONV2D) {
@@ -99,18 +100,22 @@ bool CheckCoutMatch(const TensorDesc& convOutputDesc, const AscendString& convTy
         return true;
     }
     const auto outputDims = convOutputDesc.GetOriginShape().GetDims();
-    return channelIndex < outputDims.size() && biasDim == outputDims[channelIndex];
+    if (channelIndex >= outputDims.size()) {
+        return false;
+    }
+    expectedCout = outputDims[channelIndex];
+    return biasDim == expectedCout;
 }
 
 bool NormalizeConstShape(const TensorDesc& convOutputDesc, const TensorDesc& biasDesc, const AscendString& convType,
-                         std::vector<int64_t>& normalizedShape)
+                         std::vector<int64_t>& normalizedShape, int64_t& expectedCout)
 {
     const auto dims = biasDesc.GetShape().GetDims();
     if (dims.empty()) {
         return false;
     }
     if (dims.size() == 1U) {
-        if (!CheckCoutMatch(convOutputDesc, convType, dims[0])) {
+        if (!CheckCoutMatch(convOutputDesc, convType, dims[0], expectedCout)) {
             return false;
         }
         normalizedShape = dims;
@@ -131,7 +136,7 @@ bool NormalizeConstShape(const TensorDesc& convOutputDesc, const TensorDesc& bia
     if (oneCount < MIN_ONE_DIM_COUNT) {
         return false;
     }
-    if (!CheckCoutMatch(convOutputDesc, convType, lastNonOne)) {
+    if (!CheckCoutMatch(convOutputDesc, convType, lastNonOne, expectedCout)) {
         return false;
     }
     normalizedShape = {lastNonOne};
@@ -142,11 +147,15 @@ bool CheckConstBias(const GNode& conv, const Tensor& biasTensor, const AscendStr
 {
     TensorDesc convOutputDesc;
     FUSION_PASS_CHECK(conv.GetOutputDesc(0, convOutputDesc) != GRAPH_SUCCESS,
-                      OP_LOGD(FUSION_NAME, "Get conv output desc failed, no fusion."), return false);
+                      OP_LOGD(FUSION_NAME, "Get conv output desc failed for Const bias, no fusion."), return false);
     std::vector<int64_t> normalizedShape;
-    FUSION_PASS_CHECK(!NormalizeConstShape(convOutputDesc, biasTensor.GetTensorDesc(), convType, normalizedShape),
-                      OP_LOGD(FUSION_NAME, "Const bias shape, Cout or format does not meet fusion requirements."),
-                      return false);
+    int64_t expectedCout = UNKNOWN_DIM_SENTINEL;
+    FUSION_PASS_CHECK(
+        !NormalizeConstShape(convOutputDesc, biasTensor.GetTensorDesc(), convType, normalizedShape, expectedCout),
+        OP_LOGD(FUSION_NAME, "Const bias dim num %zu, expected Cout %ld, conv output format %s, no fusion.",
+                biasTensor.GetTensorDesc().GetShape().GetDimNum(), static_cast<long>(expectedCout),
+                GeFormatToString(convOutputDesc.GetOriginFormat()).c_str()),
+        return false);
     return true;
 }
 
@@ -158,12 +167,15 @@ bool CheckPlaceholderBias(const GNode& conv, const GNode& addNode, const AscendS
     AscendString sourceType;
     TensorDesc desc;
     source->GetType(sourceType);
-    FUSION_PASS_CHECK(sourceType != DATA, OP_LOGD(FUSION_NAME, "Placeholder bias is not direct Data, no fusion."),
-                      return false);
+    FUSION_PASS_CHECK(
+        sourceType != DATA,
+        OP_LOGD(FUSION_NAME, "Placeholder bias is %s, not direct Data, no fusion.", sourceType.GetString()),
+        return false);
     FUSION_PASS_CHECK(source->GetOutputDesc(0, desc) != GRAPH_SUCCESS,
                       OP_LOGD(FUSION_NAME, "Get Placeholder bias desc failed, no fusion."), return false);
     const auto dims = desc.GetShape().GetDims();
-    FUSION_PASS_CHECK(dims.size() != 1U, OP_LOGD(FUSION_NAME, "Placeholder bias rank is not one, no fusion."),
+    FUSION_PASS_CHECK(dims.size() != 1U,
+                      OP_LOGD(FUSION_NAME, "Placeholder bias rank is %zu, not 1, no fusion.", dims.size()),
                       return false);
     FUSION_PASS_CHECK(dims[0] == -1 || dims[0] == UNKNOWN_DIM_SENTINEL,
                       OP_LOGD(FUSION_NAME, "Placeholder bias has unknown dimension, no fusion."), return false);
@@ -171,8 +183,11 @@ bool CheckPlaceholderBias(const GNode& conv, const GNode& addNode, const AscendS
     TensorDesc convOutputDesc;
     FUSION_PASS_CHECK(conv.GetOutputDesc(0, convOutputDesc) != GRAPH_SUCCESS,
                       OP_LOGD(FUSION_NAME, "Get conv output desc failed, no fusion."), return false);
-    FUSION_PASS_CHECK(!CheckCoutMatch(convOutputDesc, convType, dims[0]),
-                      OP_LOGD(FUSION_NAME, "Placeholder bias length mismatches Cout, no fusion."), return false);
+    int64_t expectedCout = UNKNOWN_DIM_SENTINEL;
+    FUSION_PASS_CHECK(!CheckCoutMatch(convOutputDesc, convType, dims[0], expectedCout),
+                      OP_LOGD(FUSION_NAME, "Placeholder bias length %ld mismatches Cout %ld, no fusion.",
+                              static_cast<long>(dims[0]), static_cast<long>(expectedCout)),
+                      return false);
     OP_LOGD(FUSION_NAME, "Platform supports direct Conv and Placeholder bias fusion.");
     return true;
 }
@@ -205,10 +220,12 @@ bool CheckReshapeBias(const GNode& conv, const GNode& reshape)
     }
     const auto dims = reshapeInputDesc.GetShape().GetDims();
     const auto dtype = biasOutputDesc.GetDataType();
-    FUSION_PASS_CHECK(dims.size() != 1U, OP_LOGD(FUSION_NAME, "Reshape bias rank is not one, no fusion."),
-                      return false);
-    FUSION_PASS_CHECK(dtype != DT_FLOAT16 && dtype != DT_FLOAT,
-                      OP_LOGD(FUSION_NAME, "Reshape bias dtype is not FP16 or FP32, no fusion."), return false);
+    FUSION_PASS_CHECK(dims.size() != 1U,
+                      OP_LOGD(FUSION_NAME, "Reshape bias rank is %zu, not 1, no fusion.", dims.size()), return false);
+    FUSION_PASS_CHECK(
+        dtype != DT_FLOAT16 && dtype != DT_FLOAT,
+        OP_LOGD(FUSION_NAME, "Reshape bias dtype is %s, not FP16 or FP32, no fusion.", GeDtypeToString(dtype).c_str()),
+        return false);
 
     TensorDesc convOutputDesc;
     FUSION_PASS_CHECK(conv.GetOutputDesc(0, convOutputDesc) != GRAPH_SUCCESS,
@@ -216,8 +233,11 @@ bool CheckReshapeBias(const GNode& conv, const GNode& reshape)
     const auto convOutputFormat = convOutputDesc.GetOriginFormat();
     if (dims[0] != -1 && dims[0] != UNKNOWN_DIM_SENTINEL &&
         (convOutputFormat == FORMAT_NCDHW || convOutputFormat == FORMAT_NDHWC)) {
-        FUSION_PASS_CHECK(!CheckCoutMatch(convOutputDesc, CONV3D, dims[0]),
-                          OP_LOGD(FUSION_NAME, "Reshape bias length mismatches Cout, no fusion."), return false);
+        int64_t expectedCout = UNKNOWN_DIM_SENTINEL;
+        FUSION_PASS_CHECK(!CheckCoutMatch(convOutputDesc, CONV3D, dims[0], expectedCout),
+                          OP_LOGD(FUSION_NAME, "Reshape bias length %ld mismatches Cout %ld, no fusion.",
+                                  static_cast<long>(dims[0]), static_cast<long>(expectedCout)),
+                          return false);
     }
     return true;
 }
@@ -253,7 +273,8 @@ bool GetReplacementBiasShape(const GNode& conv, const GNode& biasConsumer, int32
     FUSION_PASS_CHECK(biasConsumer.GetInputConstData(biasInputIndex, tensor) != GRAPH_SUCCESS,
                       OP_LOGD(FUSION_NAME, "Get Const bias data failed."), return false);
 
-    NormalizeConstShape(convOutputDesc, tensor.GetTensorDesc(), convType, normalizedShape);
+    int64_t expectedCout = UNKNOWN_DIM_SENTINEL;
+    NormalizeConstShape(convOutputDesc, tensor.GetTensorDesc(), convType, normalizedShape, expectedCout);
     return true;
 }
 

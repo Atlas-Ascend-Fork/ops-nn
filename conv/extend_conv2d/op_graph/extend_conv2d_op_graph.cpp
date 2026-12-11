@@ -575,7 +575,9 @@ inline bool CheckC04HwSplitModeL1Valid(const gert::OpCheckContext* context)
     if (stridesList->GetSize() <= posH || stridesList->GetSize() <= posW || dilationsList->GetSize() <= posH ||
         dilationsList->GetSize() <= posW || padsList->GetSize() < 4) {
         OP_LOGD(context->GetNodeName(),
-                "[OpSelectFormat] CheckC04HwSplitModeL1Valid: strides/dilations/pads size too small, return false.");
+                "[OpSelectFormat] CheckC04HwSplitModeL1Valid: size too small, strides %zu and dilations %zu must be "
+                "greater than H/W positions %zu/%zu, pads %zu must be at least 4, return false.",
+                stridesList->GetSize(), dilationsList->GetSize(), posH, posW, padsList->GetSize());
         return false;
     }
     int64_t strideH = strides[posH];
@@ -597,7 +599,9 @@ inline bool CheckC04HwSplitModeL1Valid(const gert::OpCheckContext* context)
     const auto& fmapOriShape = fmapShape->GetOriginShape();
     if (fmapOriShape.GetDimNum() <= fmapPosH || fmapOriShape.GetDimNum() <= fmapPosW) {
         OP_LOGD(context->GetNodeName(),
-                "[OpSelectFormat] CheckC04HwSplitModeL1Valid: fmap shape dim_num too small, return false.");
+                "[OpSelectFormat] CheckC04HwSplitModeL1Valid: fmap shape dim_num %zu too small, must be greater than "
+                "H/W positions %zu/%zu, return false.",
+                fmapOriShape.GetDimNum(), fmapPosH, fmapPosW);
         return false;
     }
     int64_t hIn = fmapOriShape.GetDim(fmapPosH);
@@ -615,7 +619,9 @@ inline bool CheckC04HwSplitModeL1Valid(const gert::OpCheckContext* context)
     const auto& weightOriShape = weightShape->GetOriginShape();
     if (weightOriShape.GetDimNum() <= weightPosH || weightOriShape.GetDimNum() <= weightPosW) {
         OP_LOGD(context->GetNodeName(),
-                "[OpSelectFormat] CheckC04HwSplitModeL1Valid: weight shape dim_num too small, return false.");
+                "[OpSelectFormat] CheckC04HwSplitModeL1Valid: weight shape dim_num %zu too small, must be greater "
+                "than H/W positions %zu/%zu, return false.",
+                weightOriShape.GetDimNum(), weightPosH, weightPosW);
         return false;
     }
     int64_t hK = weightOriShape.GetDim(weightPosH);

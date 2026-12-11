@@ -92,8 +92,11 @@ bool ASplitConv2dConcatPass::CheckConvWeight(const GNode& convNode, ConvBranchBa
     if (isFirst) {
         baseline.weightShape = weightShape;
         baseline.weightFormat = weightFormat;
-        FUSION_PASS_CHECK(baseline.weightFormat != FORMAT_HWCN && baseline.weightFormat != FORMAT_NCHW,
-                          OP_LOGD(splitNodeName.GetString(), "weight format only support HWCN or NCHW."), return false);
+        FUSION_PASS_CHECK(
+            baseline.weightFormat != FORMAT_HWCN && baseline.weightFormat != FORMAT_NCHW,
+            OP_LOGD(splitNodeName.GetString(), "weight format %s is not supported, only HWCN or NCHW are supported.",
+                    TypeUtils::FormatToAscendString(weightFormat).GetString()),
+            return false);
         return true;
     }
     FUSION_PASS_CHECK(weightShape != baseline.weightShape,
@@ -114,8 +117,10 @@ bool ASplitConv2dConcatPass::CheckConvOutputToConcat(const GNode& convNode, Conv
     AscendString outType;
     FUSION_PASS_CHECK(outNode->GetType(outType) != GRAPH_SUCCESS,
                       OP_LOGD(splitNodeName.GetString(), "get conv output type failed."), return false);
-    FUSION_PASS_CHECK(outType != CONCAT && outType != CONCAT_V2,
-                      OP_LOGD(splitNodeName.GetString(), "conv output is not Concat/ConcatV2."), return false);
+    FUSION_PASS_CHECK(
+        outType != CONCAT && outType != CONCAT_V2,
+        OP_LOGD(splitNodeName.GetString(), "conv output type %s is not Concat/ConcatV2.", outType.GetString()),
+        return false);
     if (isFirst) {
         concatNode = outNode;
         isConcatV2 = (outType == CONCAT_V2);
@@ -140,14 +145,19 @@ bool ASplitConv2dConcatPass::CheckConvNonFmapInputs(const GNode& convNode, bool 
         AscendString inType;
         FUSION_PASS_CHECK(inputPair.first->GetType(inType) != GRAPH_SUCCESS,
                           OP_LOGD(splitNodeName.GetString(), "get conv input type failed."), return false);
-        FUSION_PASS_CHECK(ALLOWED_CONST_LIST.find(inType) == ALLOWED_CONST_LIST.end(),
-                          OP_LOGD(splitNodeName.GetString(), "conv input %zu is not const type.", idx), return false);
+        FUSION_PASS_CHECK(
+            ALLOWED_CONST_LIST.find(inType) == ALLOWED_CONST_LIST.end(),
+            OP_LOGD(splitNodeName.GetString(), "conv input %zu type %s is not const type.", idx, inType.GetString()),
+            return false);
         if (isFirst) {
             TensorDesc bDesc;
             FUSION_PASS_CHECK(convNode.GetInputDesc(static_cast<int32_t>(idx), bDesc) != GRAPH_SUCCESS,
                               OP_LOGD(splitNodeName.GetString(), "get conv input %zu desc failed.", idx), return false);
             FUSION_PASS_CHECK(DATA_TYPE_IN.find(bDesc.GetDataType()) == DATA_TYPE_IN.end(),
-                              OP_LOGD(splitNodeName.GetString(), "conv input %zu dtype not supported.", idx),
+                              OP_LOGD(splitNodeName.GetString(),
+                                      "conv input %zu dtype %s is not supported, supported dtypes are "
+                                      "DT_FLOAT/DT_FLOAT16/DT_INT8/DT_INT32.",
+                                      idx, TypeUtils::DataTypeToSerialString(bDesc.GetDataType()).c_str()),
                               return false);
         }
     }
@@ -157,11 +167,14 @@ bool ASplitConv2dConcatPass::CheckConvNonFmapInputs(const GNode& convNode, bool 
 bool ASplitConv2dConcatPass::CheckOneConvBranch(const GNode& convNode, ConvBranchBaseline& baseline, bool isFirst)
 {
     size_t inputCnt = convNode.GetInputsSize();
-    FUSION_PASS_CHECK(inputCnt < REQUIRED_INPUT_NUMS, OP_LOGD(splitNodeName.GetString(), "conv2d inputs less than 2."),
+    FUSION_PASS_CHECK(inputCnt < REQUIRED_INPUT_NUMS,
+                      OP_LOGD(splitNodeName.GetString(), "conv2d input count %zu is less than the minimum %zu.",
+                              inputCnt, REQUIRED_INPUT_NUMS),
                       return false);
     // Conv2D proto declares at most [x, filter, bias, offset_w];
     FUSION_PASS_CHECK(inputCnt > CONV_COUNT_PARAMS_OFFSET_W,
-                      OP_LOGD(splitNodeName.GetString(), "conv2d inputs more than %zu.", CONV_COUNT_PARAMS_OFFSET_W),
+                      OP_LOGD(splitNodeName.GetString(), "conv2d input count %zu exceeds the maximum %zu.", inputCnt,
+                              CONV_COUNT_PARAMS_OFFSET_W),
                       return false);
     if (isFirst) {
         baseline.inputCnt = inputCnt;
@@ -187,10 +200,14 @@ bool ASplitConv2dConcatPass::AnalyzeMidLayer(const GNode& splitNode)
                           OP_LOGD(splitNodeName.GetString(), "split output %zu has multi consumers.", i), return false);
         GNode convNode = *consumers[FIRST_BRANCH_IDX].first;
         AscendString convType;
-        FUSION_PASS_CHECK(convNode.GetType(convType) != GRAPH_SUCCESS,
-                          OP_LOGD(splitNodeName.GetString(), "get conv type failed."), return false);
-        FUSION_PASS_CHECK(convType != CONV2D, OP_LOGD(splitNodeName.GetString(), "split output %zu is not Conv2D.", i),
-                          return false);
+        FUSION_PASS_CHECK(
+            convNode.GetType(convType) != GRAPH_SUCCESS,
+            OP_LOGD(splitNodeName.GetString(), "get conv type failed when analyzing split output %zu.", i),
+            return false);
+        FUSION_PASS_CHECK(
+            convType != CONV2D,
+            OP_LOGD(splitNodeName.GetString(), "split output %zu is %s, not Conv2D.", i, convType.GetString()),
+            return false);
         FUSION_PASS_CHECK(!CheckOneConvBranch(convNode, baseline, i == FIRST_BRANCH_IDX),
                           OP_LOGD(splitNodeName.GetString(), "check conv branch %zu failed.", i), return false);
         convNodes.push_back(convNode);
@@ -230,7 +247,8 @@ bool ASplitConv2dConcatPass::VerifySptCcatAxis(const GNode& splitNode)
     AscendString splitDimType;
     FUSION_PASS_CHECK(splitDimPair.first->GetType(splitDimType) != GRAPH_SUCCESS,
                       OP_LOGD(splitNodeName.GetString(), "get split dim type failed."), return false);
-    FUSION_PASS_CHECK(splitDimType != CONST, OP_LOGD(splitNodeName.GetString(), "split dim is not Const."),
+    FUSION_PASS_CHECK(splitDimType != CONST,
+                      OP_LOGD(splitNodeName.GetString(), "split dim type %s is not Const.", splitDimType.GetString()),
                       return false);
     TensorDesc splitDimOutDesc;
     FUSION_PASS_CHECK(splitDimPair.first->GetOutputDesc(OUTPUT_INDEX, splitDimOutDesc) != GRAPH_SUCCESS,
@@ -244,7 +262,8 @@ bool ASplitConv2dConcatPass::VerifySptCcatAxis(const GNode& splitNode)
     int32_t concatAxis = 0;
     FUSION_PASS_CHECK(!GetAxisValue(*concatNode, GetConcatDimInputIdx(), concatAxis),
                       OP_LOGD(splitNodeName.GetString(), "get concat axis failed."), return false);
-    FUSION_PASS_CHECK(concatAxis != splitAxis, OP_LOGD(splitNodeName.GetString(), "split axis != concat axis."),
+    FUSION_PASS_CHECK(concatAxis != splitAxis,
+                      OP_LOGD(splitNodeName.GetString(), "split axis %d != concat axis %d.", splitAxis, concatAxis),
                       return false);
 
     Format fmapOriginFormat = convDescInfo.fmapDesc.GetOriginFormat();
@@ -253,11 +272,17 @@ bool ASplitConv2dConcatPass::VerifySptCcatAxis(const GNode& splitNode)
                       return false);
     int32_t axisPos = GetFormatAxisPos(fmapOriginFormat, 'C');
     if (concatAxis == AXIS_FROM_END) {
-        FUSION_PASS_CHECK(axisPos != NHWC_C_POSITION, OP_LOGD(splitNodeName.GetString(), "axis=-1 only for NHWC."),
-                          return false);
+        FUSION_PASS_CHECK(
+            axisPos != NHWC_C_POSITION,
+            OP_LOGD(splitNodeName.GetString(), "axis=-1 only for NHWC, current format is %s with C at %d, expected %d.",
+                    TypeUtils::FormatToAscendString(fmapOriginFormat).GetString(), axisPos, NHWC_C_POSITION),
+            return false);
         return true;
     }
-    FUSION_PASS_CHECK(concatAxis != axisPos, OP_LOGD(splitNodeName.GetString(), "axis not on C dim."), return false);
+    FUSION_PASS_CHECK(
+        concatAxis != axisPos,
+        OP_LOGD(splitNodeName.GetString(), "concat axis %d is not on C dim, C dim pos is %d.", concatAxis, axisPos),
+        return false);
     return true;
 }
 
@@ -271,9 +296,15 @@ bool ASplitConv2dConcatPass::CheckFormatsConsistent(const GNode& splitNode)
                       OP_LOGD(splitNodeName.GetString(), "get concat output desc failed."), return false);
     Format splitFmt = splitDataDesc.GetOriginFormat();
     FUSION_PASS_CHECK(splitFmt != concatOutDesc.GetOriginFormat(),
-                      OP_LOGD(splitNodeName.GetString(), "split format is not equal to concat."), return false);
+                      OP_LOGD(splitNodeName.GetString(), "split format %s is not equal to concat format %s.",
+                              TypeUtils::FormatToAscendString(splitFmt).GetString(),
+                              TypeUtils::FormatToAscendString(concatOutDesc.GetOriginFormat()).GetString()),
+                      return false);
     FUSION_PASS_CHECK(splitFmt != convDescInfo.fmapDesc.GetOriginFormat(),
-                      OP_LOGD(splitNodeName.GetString(), "split format is not equal to conv2d."), return false);
+                      OP_LOGD(splitNodeName.GetString(), "split format %s is not equal to conv2d format %s.",
+                              TypeUtils::FormatToAscendString(splitFmt).GetString(),
+                              TypeUtils::FormatToAscendString(convDescInfo.fmapDesc.GetOriginFormat()).GetString()),
+                      return false);
     std::vector<int64_t> splitInShape = splitDataDesc.GetOriginShape().GetDims();
     fmapDesc = convDescInfo.fmapDesc;
     fmapDesc.SetShape(Shape(splitInShape));
@@ -297,7 +328,8 @@ bool ASplitConv2dConcatPass::CheckMatchStructure(const GNode& matchNode)
     FUSION_PASS_CHECK(convType != CONV2D, OP_LOGD(FUSION_NAME, "split first output is not Conv2D."), return false);
 
     auto convOutputs = convNode->GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
-    FUSION_PASS_CHECK(convOutputs.size() != SINGLE_REF_CNT, OP_LOGD(FUSION_NAME, "conv2d output is multi-refer."),
+    FUSION_PASS_CHECK(convOutputs.size() != SINGLE_REF_CNT,
+                      OP_LOGD(FUSION_NAME, "conv2d output is multi-refer when matching split structure."),
                       return false);
     GNodePtr outNode = convOutputs[FIRST_BRANCH_IDX].first;
     FUSION_PASS_CHECK(outNode == nullptr, OP_LOGD(FUSION_NAME, "conv output node is null."), return false);
@@ -450,8 +482,10 @@ bool ASplitConv2dConcatPass::ExpandNDimInDesc(TensorDesc& desc) const
     if (shape.size() == CONCAT_SHAPE_SIZE) {
         pos = static_cast<size_t>(GetFormatAxisPos(desc.GetOriginFormat(), 'N'));
     }
-    FUSION_PASS_CHECK(pos >= shape.size(), OP_LOGE(splitNodeName.GetString(), "N axis pos out of range."),
-                      return false);
+    FUSION_PASS_CHECK(
+        pos >= shape.size(),
+        OP_LOGE(splitNodeName.GetString(), "N axis pos %zu out of range, valid range is [0, %zu).", pos, shape.size()),
+        return false);
     shape[pos] *= groups;
     desc.SetShape(Shape(shape));
     desc.SetOriginShape(Shape(shape));
@@ -526,9 +560,11 @@ bool ASplitConv2dConcatPass::UpdateGroupConvDescs(GNode& groupConv)
 
     for (size_t j = 0; j < paramCnt; ++j) {
         TensorDesc paramDesc;
-        FUSION_PASS_CHECK(convNodes[FIRST_BRANCH_IDX].GetInputDesc(INPUT_FILTER_INDEX + static_cast<int32_t>(j),
-                                                                   paramDesc) != GRAPH_SUCCESS,
-                          OP_LOGE(splitNodeName.GetString(), "get conv param %zu desc failed.", j), return false);
+        FUSION_PASS_CHECK(
+            convNodes[FIRST_BRANCH_IDX].GetInputDesc(INPUT_FILTER_INDEX + static_cast<int32_t>(j), paramDesc) !=
+                GRAPH_SUCCESS,
+            OP_LOGE(splitNodeName.GetString(), "get conv param %zu desc failed when updating group conv descs.", j),
+            return false);
         FUSION_PASS_CHECK_NOLOG(!ExpandNDimInDesc(paramDesc), return false);
         FUSION_PASS_CHECK(
             groupConv.UpdateInputDesc(INPUT_FILTER_INDEX + static_cast<int32_t>(j), paramDesc) != GRAPH_SUCCESS,
@@ -544,14 +580,18 @@ bool ASplitConv2dConcatPass::BuildGroupConvNode(es::EsGraphBuilder& graphBuilder
                                                 const std::vector<es::EsTensorHolder>& inputs, GNode& groupConv)
 {
     Graph* geGraph = graphBuilder.GetCGraphBuilder()->GetGraph();
-    FUSION_PASS_CHECK(geGraph == nullptr, OP_LOGE(splitNodeName.GetString(), "get replacement graph failed."),
+    FUSION_PASS_CHECK(geGraph == nullptr,
+                      OP_LOGE(splitNodeName.GetString(), "get replacement graph failed when building group conv."),
                       return false);
-    FUSION_PASS_CHECK(inputs.empty() || inputs.size() > CONV_COUNT_PARAMS_OFFSET_W,
-                      OP_LOGE(splitNodeName.GetString(), "group conv input count %zu invalid.", inputs.size()),
-                      return false);
-    for (const auto& input : inputs) {
-        FUSION_PASS_CHECK(input.GetProducer() == nullptr,
-                          OP_LOGE(splitNodeName.GetString(), "group conv input producer is nullptr."), return false);
+    FUSION_PASS_CHECK(
+        inputs.empty() || inputs.size() > CONV_COUNT_PARAMS_OFFSET_W,
+        OP_LOGE(splitNodeName.GetString(), "group conv input count %zu is invalid, valid range is [1, %zu].",
+                inputs.size(), CONV_COUNT_PARAMS_OFFSET_W),
+        return false);
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        FUSION_PASS_CHECK(inputs[i].GetProducer() == nullptr,
+                          OP_LOGE(splitNodeName.GetString(), "group conv input %zu producer is nullptr.", i),
+                          return false);
     }
 
     groupConv = es::CompliantNodeBuilder(geGraph)
@@ -587,9 +627,11 @@ GraphUniqPtr ASplitConv2dConcatPass::Replacement(const GNode& splitNode)
                 graphBuilder.CreateInput(BOUNDARY_FILTER_INPUT_BASE + static_cast<int64_t>(j * convNodes.size() + i)));
         }
         TensorDesc paramDesc;
-        FUSION_PASS_CHECK(convNodes[FIRST_BRANCH_IDX].GetInputDesc(INPUT_FILTER_INDEX + static_cast<int32_t>(j),
-                                                                   paramDesc) != GRAPH_SUCCESS,
-                          OP_LOGE(splitNodeName.GetString(), "get conv param %zu desc failed.", j), return nullptr);
+        FUSION_PASS_CHECK(
+            convNodes[FIRST_BRANCH_IDX].GetInputDesc(INPUT_FILTER_INDEX + static_cast<int32_t>(j), paramDesc) !=
+                GRAPH_SUCCESS,
+            OP_LOGE(splitNodeName.GetString(), "get conv param %zu desc failed when building param concat.", j),
+            return nullptr);
         int32_t concatAxis = GetParamConcatAxis(paramDesc);
 
         GNode hostConcatNode;

@@ -221,6 +221,15 @@ TEST_F(DeformableConv2DRuntimeInferShape, groupsSuccess)
     EXPECT_EQ(y, "[1, 4, 6, 6]");
 }
 
+TEST_F(DeformableConv2DRuntimeInferShape, groupsNotDivisibleKnFail)
+{
+    std::string y;
+    DfmInferOpt opt;
+    opt.groups = 2;
+    // ic=4 == kc=2 * groups=2，但 kn=3 不能被 groups=2 整除
+    ASSERT_EQ(RunDfmInfer({1, 4, 8, 8}, {3, 2, 3, 3}, {1, 27, 6, 6}, &y, opt), ge::GRAPH_FAILED);
+}
+
 TEST_F(DeformableConv2DRuntimeInferShape, deformableGroups2Success)
 {
     std::string y;

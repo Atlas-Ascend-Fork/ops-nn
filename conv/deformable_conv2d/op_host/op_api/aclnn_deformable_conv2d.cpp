@@ -635,7 +635,7 @@ static bool CheckShape(DeformableConv2dInputTensor& inputTensor, ConvolutionOutp
                  ACLNN_API_NAME, "x, kernelSize",
                  ShapeToString(inputTensor.input->GetViewShape()) + ", " + ArrayToString(params.kernelSize),
                  "x[1] * kernelSize[0] * kernelSize[1] / groups(" + std::to_string(params.groups) + ") " +
-                     "must less than or equal to " + std::to_string(MAX_MATMUL_K)),
+                     "must be less than or equal to " + std::to_string(MAX_MATMUL_K)),
              return false);
     return true;
 }

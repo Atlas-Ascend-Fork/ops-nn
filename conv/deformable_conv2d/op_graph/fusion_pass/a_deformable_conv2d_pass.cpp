@@ -81,8 +81,8 @@ bool ADeformableConv2dPass::ParseFilter()
 {
     AscendString filterFmtStr = TypeUtils::FormatToAscendString(convDescInfo.filterDesc.GetOriginFormat());
     FUSION_PASS_CHECK(FILTER_FORMATS.find(filterFmtStr) == FILTER_FORMATS.end(),
-                      OP_LOGD(FUSION_NAME, "%s filter format %s unsupported.", convDescInfo.nodeNameStr.c_str(),
-                              filterFmtStr.GetString()),
+                      OP_LOGD(FUSION_NAME, "%s filter format %s unsupported, only support HWCN/NCHW.",
+                              convDescInfo.nodeNameStr.c_str(), filterFmtStr.GetString()),
                       return false);
     std::string fmt = filterFmtStr.GetString();
     size_t posH = fmt.find('H');
@@ -203,9 +203,11 @@ bool ADeformableConv2dPass::MeetRequirements(const GNode& convNode)
     isNdArch = ConvFusionUtilsPass::CheckArchList(ND_ARCH_LIST);
 
     size_t inSize = convNode.GetInputsSize();
-    FUSION_PASS_CHECK(inSize != INPUT_COUNT_WITHOUT_BIAS && inSize != INPUT_COUNT_WITH_BIAS,
-                      OP_LOGD(FUSION_NAME, "%s in-size %zu unsupported.", convDescInfo.nodeNameStr.c_str(), inSize),
-                      return false);
+    FUSION_PASS_CHECK(
+        inSize != INPUT_COUNT_WITHOUT_BIAS && inSize != INPUT_COUNT_WITH_BIAS,
+        OP_LOGD(FUSION_NAME, "%s in-size %zu unsupported, expected %zu or %zu.", convDescInfo.nodeNameStr.c_str(),
+                inSize, INPUT_COUNT_WITHOUT_BIAS, INPUT_COUNT_WITH_BIAS),
+        return false);
     convDescInfo.hasBias = (inSize == INPUT_COUNT_WITH_BIAS);
 
     FUSION_PASS_CHECK_NOLOG(!GetDfmDescInfo(convNode), return false);
@@ -216,15 +218,19 @@ bool ADeformableConv2dPass::MeetRequirements(const GNode& convNode)
 
     FUSION_PASS_CHECK(
         convDescInfo.fmapDesc.GetOriginShape().GetDims().size() != static_cast<size_t>(DIM_SIZE),
-        OP_LOGD(FUSION_NAME, "%s fmap origin shape dim not equal to %ld.", convDescInfo.nodeNameStr.c_str(), DIM_SIZE),
+        OP_LOGD(FUSION_NAME, "%s fmap origin shape dim %zu not equal to %ld.", convDescInfo.nodeNameStr.c_str(),
+                convDescInfo.fmapDesc.GetOriginShape().GetDims().size(), DIM_SIZE),
         return false);
-    FUSION_PASS_CHECK(convDescInfo.outputDesc.GetOriginShape().GetDims().size() != static_cast<size_t>(DIM_SIZE),
-                      OP_LOGD(FUSION_NAME, "%s output origin shape dim not equal to %ld.",
-                              convDescInfo.nodeNameStr.c_str(), DIM_SIZE),
-                      return false);
+    FUSION_PASS_CHECK(
+        convDescInfo.outputDesc.GetOriginShape().GetDims().size() != static_cast<size_t>(DIM_SIZE),
+        OP_LOGD(FUSION_NAME, "%s output origin shape dim %zu not equal to %ld.", convDescInfo.nodeNameStr.c_str(),
+                convDescInfo.outputDesc.GetOriginShape().GetDims().size(), DIM_SIZE),
+        return false);
     FUSION_PASS_CHECK_NOLOG(!GetDfmAttrs(convNode), return false);
     FUSION_PASS_CHECK(baseAttrs.strides.size() != static_cast<size_t>(DIM_SIZE),
-                      OP_LOGD(FUSION_NAME, "%s strides dim invalid.", convDescInfo.nodeNameStr.c_str()), return false);
+                      OP_LOGD(FUSION_NAME, "%s strides dim %zu not equal to %ld.", convDescInfo.nodeNameStr.c_str(),
+                              baseAttrs.strides.size(), DIM_SIZE),
+                      return false);
 
     FUSION_PASS_CHECK_NOLOG(!CalcDfmOutShape(), return false);
     return true;

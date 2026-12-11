@@ -263,7 +263,11 @@ inline bool CheckC04HwSplitModeL1Valid(const gert::OpCheckContext* context)
     if (stridesList->GetSize() <= posH || stridesList->GetSize() <= posW || dilationsList->GetSize() <= posH ||
         dilationsList->GetSize() <= posW || padsList->GetSize() < 4) {
         OP_LOGD(context->GetNodeName(),
-                "[OpSelectFormat] CheckC04HwSplitModeL1Valid: strides/dilations/pads size too small, return false.");
+                "[OpSelectFormat] CheckC04HwSplitModeL1Valid: strides/dilations/pads size too small, "
+                "strides size: %zu, dilations size: %zu, pads size: %zu, need > max(H idx: %zu, W idx: %zu) "
+                "for strides/dilations and >= 4 for pads, return false.",
+                static_cast<size_t>(stridesList->GetSize()), static_cast<size_t>(dilationsList->GetSize()),
+                static_cast<size_t>(padsList->GetSize()), posH, posW);
         return false;
     }
     int64_t strideH = strides[posH];
@@ -285,7 +289,9 @@ inline bool CheckC04HwSplitModeL1Valid(const gert::OpCheckContext* context)
     const auto& fmapOriShape = fmapShape->GetOriginShape();
     if (fmapOriShape.GetDimNum() <= fmapPosH || fmapOriShape.GetDimNum() <= fmapPosW) {
         OP_LOGD(context->GetNodeName(),
-                "[OpSelectFormat] CheckC04HwSplitModeL1Valid: fmap shape dim_num too small, return false.");
+                "[OpSelectFormat] CheckC04HwSplitModeL1Valid: fmap shape dim_num too small, dim_num: %zu, "
+                "need > H idx: %zu and > W idx: %zu, return false.",
+                fmapOriShape.GetDimNum(), fmapPosH, fmapPosW);
         return false;
     }
     int64_t hIn = fmapOriShape.GetDim(fmapPosH);
@@ -303,7 +309,9 @@ inline bool CheckC04HwSplitModeL1Valid(const gert::OpCheckContext* context)
     const auto& weightOriShape = weightShape->GetOriginShape();
     if (weightOriShape.GetDimNum() <= weightPosH || weightOriShape.GetDimNum() <= weightPosW) {
         OP_LOGD(context->GetNodeName(),
-                "[OpSelectFormat] CheckC04HwSplitModeL1Valid: weight shape dim_num too small, return false.");
+                "[OpSelectFormat] CheckC04HwSplitModeL1Valid: weight shape dim_num too small, dim_num: %zu, "
+                "need > H idx: %zu and > W idx: %zu, return false.",
+                weightOriShape.GetDimNum(), weightPosH, weightPosW);
         return false;
     }
     int64_t hK = weightOriShape.GetDim(weightPosH);

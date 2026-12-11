@@ -198,7 +198,8 @@ ge::Status Conv2DQuantProcessFusionPass::GetCoValue(const ge::GNodePtr& cubeNode
     }
     const auto& filterDims = filterDesc.GetShape().GetDims();
     if (static_cast<size_t>(iter->second) >= filterDims.size()) {
-        OP_LOGE(convDescInfo.nodeNameStr, "Filter dim num is less than Co axis index.");
+        OP_LOGE(convDescInfo.nodeNameStr, "Filter dim num %zu is not greater than Co axis index %d.", filterDims.size(),
+                iter->second);
         return ge::FAILED;
     }
     co = filterDims[static_cast<size_t>(iter->second)];
@@ -466,8 +467,10 @@ ge::Status Conv2DQuantProcessFusionPass::QuantParamRevise()
     ge::float32_t qScale = 0.0F;
     FUSION_PASS_CHECK(quantNode->GetAttr(ATTR_SCALE.c_str(), qScale) != ge::GRAPH_SUCCESS,
                       OP_LOGE(convDescInfo.nodeNameStr, "Get quant scale attr failed."), return ge::FAILED);
-    FUSION_PASS_CHECK(!std::isfinite(qScale) || FloatEqual(qScale, 0.0F),
-                      OP_LOGE(convDescInfo.nodeNameStr, "Quant scale is invalid."), return ge::FAILED);
+    FUSION_PASS_CHECK(
+        !std::isfinite(qScale) || FloatEqual(qScale, 0.0F),
+        OP_LOGE(convDescInfo.nodeNameStr, "Quant scale value %f is invalid, expected a finite non-zero value.", qScale),
+        return ge::FAILED);
     ge::float32_t newScale = FloatEqual(aippChnInfo.varReciChnVec[0], 0.0F) ? 0.0F :
                                                                               1.0F / aippChnInfo.varReciChnVec[0];
     FUSION_PASS_CHECK(quantNode->SetAttr(ATTR_SCALE.c_str(), newScale) != ge::GRAPH_SUCCESS,
@@ -497,8 +500,13 @@ ge::Status Conv2DQuantProcessFusionPass::ConvFusionPreImpl(ge::GraphPtr& graph, 
     if (!IsFirstLayerQuantEnabled(passContext)) {
         return ge::SUCCESS;
     }
-    if (quantNode == nullptr || quantNode->GetInputsSize() != 1) {
-        OP_LOGD(convDescInfo.nodeNameStr, "Quant node input data size is not one, no aipp adjust.");
+    if (quantNode == nullptr) {
+        OP_LOGD(convDescInfo.nodeNameStr, "Quant node is null, no aipp adjust.");
+        return ge::SUCCESS;
+    }
+    if (quantNode->GetInputsSize() != 1) {
+        OP_LOGD(convDescInfo.nodeNameStr, "Quant node input data size is %zu, not 1, no aipp adjust.",
+                quantNode->GetInputsSize());
         return ge::SUCCESS;
     }
     auto preNode = quantNode->GetInDataNodesAndPortIndexs(INPUT_INDEX_0).first;
@@ -609,7 +617,9 @@ bool Conv2DQuantProcessFusionPass::ConvFusionReplaceImpl(ge::GraphPtr& graph, ge
     FUSION_PASS_CHECK_NOLOG(!ReportFuseNodes(nodesBeforeFuse, nodesAfterFuse, passContext), return false);
     for (const auto& nodeToRemove : nodesToRemove) {
         if (nodeToRemove != nullptr && graph->RemoveNode(*nodeToRemove) != ge::GRAPH_SUCCESS) {
-            OP_LOGE(convDescInfo.nodeNameStr, "Remove node failed after report fuse.");
+            ge::AscendString removeNodeName("unknown");
+            (void)nodeToRemove->GetName(removeNodeName);
+            OP_LOGE(convDescInfo.nodeNameStr, "Remove node[%s] failed after report fuse.", removeNodeName.GetString());
             return false;
         }
     }

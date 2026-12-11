@@ -193,7 +193,7 @@ static const aclTensor* L0FuncWarperByOpType(std::map<std::string, L0FUNCTION> l
 {
     const aclTensor* result = nullptr;
     if (l0Functions.find(functionType) == l0Functions.end()) {
-        OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "no matched L0 function");
+        OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "no matched L0 function: %s.", functionType.c_str());
         return result;
     }
     L0FUNCTION fn = l0Functions.at(functionType);
@@ -1174,8 +1174,8 @@ public:
             }
 
             if (engine.params.transposed && biasFormat != Format::FORMAT_ND) {
-                OP_LOGW("Please set bias format to %s, other formats may cause precision issues.",
-                        GeFormatToString(Format::FORMAT_ND));
+                OP_LOGW("bias format is %s, expected %s, other formats may cause precision issues.",
+                        GeFormatToString(biasFormat).c_str(), GeFormatToString(Format::FORMAT_ND).c_str());
             }
         }
         size_t inputDimNum = engine.meta.input.shape.size();
@@ -1454,7 +1454,7 @@ private:
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                     engine.entityName, "filter", op::FVectorToString(engine.meta.weight.shape),
                     "shape[" + std::to_string(i) + "] of filter can be 0 only when shape[" + std::to_string(i) +
-                        "] of y is 0");
+                        "] of y is 0, but shape[" + std::to_string(i) + "] of y is " + std::to_string(outputShape[i]));
                 return ACLNN_ERR_PARAM_INVALID;
             }
         }
@@ -1592,7 +1592,8 @@ private:
                 if (inputShapeValueAfterPad < 0) {
                     OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                         entityName, "x", op::FVectorToString(input.shape),
-                        "These parameters must meet the following condition: " + formula);
+                        "These parameters must meet the following condition: " + formula +
+                            ", but the calculated value is " + std::to_string(inputShapeValueAfterPad));
                     return ACLNN_ERR_PARAM_INVALID;
                 }
             }
@@ -2112,7 +2113,9 @@ public:
                     OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                         engine.entityName, "x", std::to_string(inputDim),
                         "The shape dim of this parameter can only be " + std::to_string(CONV_2D_DIM_SIZE) +
-                            " when NpuArch is " + std::string(NpuArchToString(Ops::Base::DAV_3002)));
+                            " when NpuArch is " + std::string(NpuArchToString(Ops::Base::DAV_3002)) +
+                            ", and transposed must be false, but got transposed " +
+                            std::string(engine.params.transposed ? "true" : "false"));
                     return ACLNN_ERR_PARAM_INVALID;
                 }
                 break;
@@ -3860,11 +3863,13 @@ static aclnnStatus CheckConv2dWithWeightFZ(const string& entityName, const aclTe
     if (weight->GetStorageFormat() != Format::FORMAT_FRACTAL_Z) {
         return ACLNN_SUCCESS;
     }
-    if (GetCurrentPlatformInfo().GetSocVersion() != SocVersion::ASCEND310P) {
+    SocVersion curSocVersion = GetCurrentPlatformInfo().GetSocVersion();
+    if (curSocVersion != SocVersion::ASCEND310P) {
         OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
             entityName, "filter", GeFormatToString(Format::FORMAT_FRACTAL_Z),
             "The value of this parameter can be " + GeFormatToString(Format::FORMAT_FRACTAL_Z) +
-                " only when the SoC version is " + std::string(op::ToString(SocVersion::ASCEND310P).GetString()));
+                " only when the SoC version is " + std::string(op::ToString(SocVersion::ASCEND310P).GetString()) +
+                ", but the current SoC version is " + std::string(op::ToString(curSocVersion).GetString()));
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (input->GetDataType() != weight->GetDataType()) {
@@ -4045,7 +4050,7 @@ static bool IsSupportConvTranspose1DToBmm(ConvEngine engine)
         return false;
     }
     if (engine.meta.weight.shape[L_DIM_NCL_INDEX] != 1 && engine.params.bias != nullptr) {
-        OP_LOGD("L_DIM of weight is not 1");
+        OP_LOGD("L_DIM of weight is %ld, expected 1", static_cast<long>(engine.meta.weight.shape[L_DIM_NCL_INDEX]));
         return false;
     }
     return true;
@@ -4317,7 +4322,7 @@ public:
                             op::DataType::DT_BF16, op::Format::FORMAT_NDC1HWC0);
             REG_L0_FUNCTION(l0Functions, Conv3dv26HdFp32, op::DataType::DT_FLOAT, op::Format::FORMAT_NDC1HWC0,
                             op::DataType::DT_FLOAT, op::Format::FORMAT_NDC1HWC0);
-            OP_LOGD("convolution aclnn op inputDtype: %s, outputDtype: %s, biasDtype: %s, useHf32: %d.",
+            OP_LOGD("Conv2d splitW branch (NDC1HWC0) inputDtype: %s, outputDtype: %s, biasDtype: %s, useHf32: %d.",
                     op::ToString(opInfo.inputDtype).GetString(), op::ToString(opInfo.outputDtype).GetString(),
                     op::ToString(opInfo.biasDtype).GetString(), useHf32);
         } else {
@@ -4838,7 +4843,9 @@ private:
         }
         const int64_t kernelSize = weightShape.GetDim(2) * weightShape.GetDim(3) * weightShape.GetDim(4);
         if (kernelSize == 1 || weight->Numel() < minWeightNumel) {
-            OP_LOGD("Conv3d transpose REJECT: kernelSize=%ld numel=%ld", kernelSize, weight->Numel());
+            OP_LOGD("Conv3d transpose REJECT: kernelSize=%ld (expected > 1), numel=%ld (expected >= %ld)",
+                    static_cast<long>(kernelSize), static_cast<long>(weight->Numel()),
+                    static_cast<long>(minWeightNumel));
             return false;
         }
         return true;

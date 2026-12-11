@@ -101,8 +101,10 @@ bool AConv2dMulFusion::CheckInputConst(const GNode& convNode, int32_t inputIdx, 
     AscendString weightType;
     FUSION_PASS_CHECK(weightPair.first->GetType(weightType) != GRAPH_SUCCESS,
                       OP_LOGD(convDescInfo.nodeNameStr, "cannot get %s type, no fusion.", weightName), return false);
-    FUSION_PASS_CHECK(weightType != CONST, OP_LOGD(convDescInfo.nodeNameStr, "%s is not Const, no fusion.", weightName),
-                      return false);
+    FUSION_PASS_CHECK(
+        weightType != CONST,
+        OP_LOGD(convDescInfo.nodeNameStr, "%s is %s, not Const, no fusion.", weightName, weightType.GetString()),
+        return false);
     weightNode = weightPair.first;
     return true;
 }
@@ -120,7 +122,8 @@ bool AConv2dMulFusion::CheckScaleShape(const GNode& convNode) const
 {
     AscendString convType;
     FUSION_PASS_CHECK(convNode.GetType(convType) != GRAPH_SUCCESS,
-                      OP_LOGD(convDescInfo.nodeNameStr, "can not get conv type, no fusion."), return false);
+                      OP_LOGD(convDescInfo.nodeNameStr, "can not get conv type in scale shape check, no fusion."),
+                      return false);
     if (convType == CONV2D) {
         return CheckScaleShapeConv2d();
     }
@@ -140,9 +143,10 @@ bool AConv2dMulFusion::CheckScaleShapeConv2d() const
 
     TensorDesc scaleDesc;
     FUSION_PASS_CHECK(scaleNode->GetOutputDesc(OUTPUT_INDEX, scaleDesc) != GRAPH_SUCCESS,
-                      OP_LOGD(convDescInfo.nodeNameStr, "can not get scale desc, no fusion."), return false);
+                      OP_LOGD(convDescInfo.nodeNameStr, "can not get scale desc for conv2d, no fusion."), return false);
     FUSION_PASS_CHECK(ConvFusionUtilsPass::IsUnknownShape(scaleDesc),
-                      OP_LOGD(convDescInfo.nodeNameStr, "scale has unknown shape, no fusion."), return false);
+                      OP_LOGD(convDescInfo.nodeNameStr, "scale has unknown shape for conv2d, no fusion."),
+                      return false);
     auto scaleDims = scaleDesc.GetShape().GetDims();
     if (scaleDims.empty()) {
         return true;
@@ -179,13 +183,16 @@ bool AConv2dMulFusion::CheckScaleShapeConv3d() const
     }
     TensorDesc scaleDesc;
     FUSION_PASS_CHECK(scaleNode->GetOutputDesc(OUTPUT_INDEX, scaleDesc) != GRAPH_SUCCESS,
-                      OP_LOGD(convDescInfo.nodeNameStr, "can not get scale desc, no fusion."), return false);
+                      OP_LOGD(convDescInfo.nodeNameStr, "can not get scale desc for conv3d, no fusion."), return false);
     FUSION_PASS_CHECK(ConvFusionUtilsPass::IsUnknownShape(scaleDesc),
-                      OP_LOGD(convDescInfo.nodeNameStr, "scale has unknown shape, no fusion."), return false);
+                      OP_LOGD(convDescInfo.nodeNameStr, "scale has unknown shape for conv3d, no fusion."),
+                      return false);
     auto scaleDims = scaleDesc.GetShape().GetDims();
     if (scaleDims.size() == 1) {
-        FUSION_PASS_CHECK(scaleDims[0] != outputC, OP_LOGD(convDescInfo.nodeNameStr, "scale 1D C mismatch, no fusion."),
-                          return false);
+        FUSION_PASS_CHECK(
+            scaleDims[0] != outputC,
+            OP_LOGD(convDescInfo.nodeNameStr, "scale 1D C %ld != conv output C %ld, no fusion.", scaleDims[0], outputC),
+            return false);
         return true;
     }
     if (scaleDims.size() == static_cast<size_t>(CONV3D_DIM_SIZE)) {
@@ -217,7 +224,8 @@ bool AConv2dMulFusion::MeetRequirements(const GNode& convNode)
 
     AscendString convType;
     FUSION_PASS_CHECK(convNode.GetType(convType) != GRAPH_SUCCESS,
-                      OP_LOGD(convDescInfo.nodeNameStr, "can not get conv type, no fusion."), return false);
+                      OP_LOGD(convDescInfo.nodeNameStr, "can not get conv type in requirements check, no fusion."),
+                      return false);
     if (convType == CONV3D) {
         auto mulConsumers = mulNode->GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
         FUSION_PASS_CHECK(mulConsumers.size() > SINGLE_CONSUMER_CNT,

@@ -443,8 +443,10 @@ static ge::graphStatus CheckGroupsAndOutChannel(InferShapeContext* context, cons
                                                 const int64_t groups)
 {
     if (outChannel > 0 && groups > 0 && outChannel % groups != 0) {
+        const std::string reason = "out_channels[" + std::to_string(outChannel) + "] must be divisible by groups[" +
+                                   std::to_string(groups) + "]";
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "groups", std::to_string(groups).c_str(),
-                                              "out_channels must be divisible by groups");
+                                              reason.c_str());
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
