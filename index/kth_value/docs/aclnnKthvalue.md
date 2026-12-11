@@ -195,7 +195,7 @@ aclnnStatus aclnnKthvalue(
       <td>self、valuesOut或indicesOut的数据类型不在支持的范围之内，或shape不相互匹配。</td>
       </tr>
       <tr>
-      <td>dim的取值不在输入tensor self的维度范围中。</td>
+      <td>dim的取值不在输入Tensor self的维度范围中。</td>
       </tr>
       <tr>
       <td>k小于等于0或者k大于输入self在dim维度上的size大小。</td>

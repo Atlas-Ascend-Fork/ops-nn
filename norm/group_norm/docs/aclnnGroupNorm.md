@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：计算输入self的组归一化结果out，均值meanOut，标准差的倒数rstdOut。
+- 接口功能：计算输入self的组归一化结果out、均值meanOut、标准差的倒数rstdOut。
 - 计算公式：
 
   记$x=self$，$E[x] = \bar{x}$代表$x$的均值，$Var[x] = \frac{1}{n} * \sum_{i=1}^n(x_i - E[x])^2$代表$x$的总体方差，则
@@ -255,7 +255,7 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>如果传入参数是必选输入，输出或者必选属性，且是空指针。</td>
+      <td>如果传入参数是必选输入、输出或者必选属性，且是空指针。</td>
     </tr>
     <tr>
       <td rowspan="15">ACLNN_ERR_PARAM_INVALID</td>
@@ -340,7 +340,7 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>

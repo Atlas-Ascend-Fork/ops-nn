@@ -71,7 +71,7 @@
 
     其中，偏移量梯度的计算涉及双线性插值的反向传播，需要计算输入值对偏移量的偏导数，该偏导数反映了偏移量变化对采样点位置的影响。
 
-    当modulated为True时，gradOffset的通道顺序与offset保持一致，分为dx、dy、mask三个块；当modulated为False时，仅有dx、dy两个块。其中dx段和dy段的梯度计算时需乘以掩码mask的值，mask段的梯度计算时不乘以掩码mask的值。
+    当modulated为True时，gradOffset的通道顺序与offset保持一致，分为dx、dy、mask三个块；当modulated为False时，仅有dx、dy两个块，其中dx段和dy段的梯度计算时需乘以掩码mask的值，mask段的梯度计算时不乘以掩码mask的值。
 
 ## 函数原型
 
@@ -419,7 +419,7 @@ aclnnStatus aclnnDeformableConv2dBackward(
   - 当采样点在H方向越界（posH ≤ -1或posH ≥ inH）或在W方向越界（posW ≤ -1或posW ≥ inW）时，该采样点对应的gradOffset的dx、dy、mask三段梯度均置0，且不向gradInput散射梯度。
 
 - 确定性计算：
-  - aclnnDeformableConv2dBackward非确定性实现，不支持确定性计算（开启ACL_OPT_DETERMINISTIC开关无效）。
+  - aclnnDeformableConv2dBackward为非确定性实现，不支持确定性计算（开启ACL_OPT_DETERMINISTIC开关无效）。
 
 ## 调用示例
 

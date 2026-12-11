@@ -177,7 +177,7 @@ aclnnStatus aclnnForeachAtan(
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>x或out中单个Tensor列表的Tensor数量超过256。</td>
+      <td>x或out中单个张量列表的Tensor数量超过256。</td>
     </tr>
   </tbody></table>
 

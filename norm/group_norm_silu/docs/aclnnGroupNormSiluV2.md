@@ -153,7 +153,7 @@ aclnnStatus aclnnGroupNormSiluV2(
     <tr>
         <td>activateSilu（bool）</td>
         <td>输入</td>
-        <td>是否开启silu计算。</td>
+        <td>是否开启Silu计算。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>

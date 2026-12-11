@@ -25,9 +25,9 @@
 
 - 接口功能：
 
-输入 `x` 支持按 `groupListOptional` 分组（不传 `groupListOptional` 时整个tensor视为单组，即Per-Tensor），对每组求 `|x|` 的最大值 `amax`，并输出量化结果 `y`。`amax` 为必选输出。传入 `xScaleOptional`时为静态量化；不传时为动态量化。静态量化不输出 `yScaleOutOptional`（传 `nullptr`）；动态量化时输出 `yScaleOutOptional`（shape为 `[numGroups]`，Per-Tensor为 `[1]`）。
+输入 `x` 支持按 `groupListOptional` 分组（不传 `groupListOptional` 时整个Tensor视为单组，即Per-Tensor），对每组求 `|x|` 的最大值 `amax`，并输出量化结果 `y`。`amax` 为必选输出。传入 `xScaleOptional`时为静态量化；不传时为动态量化。静态量化不输出 `yScaleOutOptional`（传 `nullptr`）；动态量化时输出 `yScaleOutOptional`（shape为 `[numGroups]`，Per-Tensor为 `[1]`）。
 
-相较于 `aclnnGroupedQuantMax`，V2接口支持"scale系数可选、groupList分组可选、动态量化输出 `yScale`"三项能力，`amax` 升级为必选输出，并新增属性 `dstTypeMax`。
+相较于 `aclnnGroupedQuantMax`，V2接口支持“scale系数可选、groupList分组可选、动态量化输出 `yScale`”三项能力，`amax` 升级为必选输出，并新增属性 `dstTypeMax`。
 
 本算子支持静态量化与动态量化两种模式、Per-Group与Per-Tensor（不传groupListOptional时Per-Group退化为单组）两类实现，其组合关系如下：
 
@@ -73,7 +73,7 @@
 
 - 计算公式：
 
-  `groupListOptional` 沿dim-0 将 `x` 切分为 `numGroups`（记 `G`）组，`groupList[g]` 为前 `g+1` 组在dim-0 上的累计结束位置（cumsum语义）。对每个group（`g = 0, 1, ..., G-1`）：
+  `groupListOptional` 沿dim-0将 `x` 切分为 `numGroups`（记 `G`）组，`groupList[g]` 为前 `g+1` 组在dim-0上的累计结束位置（cumsum语义）。对每个group（`g = 0, 1, ..., G-1`）：
 
   $$
   x_g = x\left[\,groupList[g-1] : groupList[g],\ \ldots\,\right] \qquad(\ g = 0\ \text{时下界为}\ 0\ )
@@ -110,7 +110,7 @@
 
 ## 函数原型
 
-每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用"aclnnQuantMaxV2GetWorkspaceSize"接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用"aclnnQuantMaxV2"接口执行计算。
+每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnQuantMaxV2GetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnQuantMaxV2”接口执行计算。
 
 ```cpp
 aclnnStatus aclnnQuantMaxV2GetWorkspaceSize(
@@ -157,7 +157,7 @@ aclnnStatus aclnnQuantMaxV2(
         <th>使用说明</th>
         <th>数据类型</th>
         <th>数据格式</th>
-        <th>维度(shape)</th>
+        <th>维度（shape）</th>
         <th>非连续Tensor</th>
       </tr></thead>
     <tbody>
@@ -185,7 +185,7 @@ aclnnStatus aclnnQuantMaxV2(
         <td>groupListOptional（aclTensor*）</td>
         <td>可选输入</td>
         <td>表示输入x在0轴上每个group的偏移（cumsum模式），对应公式中groupList。</td>
-        <td><ul><li>表示量化分组的累计结束位置，要求每个值在 <code>[0, x.shape[0]]</code> 范围内、非递减（允许相等，即空group），且最后一个数必须与x的0轴大小相等；与V1一致，该数值约束由调用方保证，aclnn C接口与PyTorch接口（<code>cann_ops_nn.quant_max</code>）均不做校验（避免同步D2H开销），违反约束的结果未定义。</li></ul><ul><li><code>nullptr</code>：表示Per-Tensor（整个tensor视为单组）。</li></ul><ul><li>非<code>nullptr</code>：表示Per-Group。</li></ul><ul><li>shape为[numGroups]，numGroups取值范围为1-384。</li></ul><ul><li>不支持空Tensor。</li></ul></td>
+        <td><ul><li>表示量化分组的累计结束位置，要求每个值在 <code>[0, x.shape[0]]</code> 范围内、非递减（允许相等，即空group），且最后一个数必须与x的0轴大小相等；与V1一致，该数值约束由调用方保证，aclnn C接口与PyTorch接口（<code>cann_ops_nn.quant_max</code>）均不做校验（避免同步D2H开销），违反约束的结果未定义。</li></ul><ul><li><code>nullptr</code>：表示Per-Tensor（整个Tensor视为单组）。</li></ul><ul><li>非<code>nullptr</code>：表示Per-Group。</li></ul><ul><li>shape为[numGroups]，numGroups取值范围为1-384。</li></ul><ul><li>不支持空Tensor。</li></ul></td>
         <td>INT64</td>
         <td>ND</td>
         <td>1</td>

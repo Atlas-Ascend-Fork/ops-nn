@@ -297,7 +297,7 @@ aclnnStatus aclnnBatchNormElemt(
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>
@@ -314,7 +314,7 @@ aclnnStatus aclnnBatchNormElemt(
   - <term>Ascend 950PR&950DT系列产品</term>：5维输入支持NDHWC、4维输入支持NHWC，这两种存储格式的通道为末维；NDHWC仅接受5维、NHWC仅接受4维，其余维度组合（如6维NDHWC）在参数校验阶段拒绝。其余格式的通道为第2维。
   <!-- end id10 -->
   <!-- npu="A3,910b,910" id11 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>：通道轴固定为第2维，与存储格式无关。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>：channel轴固定为第2维，与存储格式无关。
   <!-- end id11 -->
 
 - eps与invstd取值：

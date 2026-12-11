@@ -40,6 +40,7 @@
   $$
 
   其中：
+
   - max\_of\_output\_type根据dstType确定：FLOAT8\_E5M2为FP8\_E5M2\_MAX（57344），FLOAT8\_E4M3FN为FP8\_E4M3\_MAX（448），HIFLOAT8为HIFLOAT8\_MAX（32768），INT8为INT8\_MAX（127）。
   - block\_reduce\_max代表求每个block中的最大值。
 
@@ -139,7 +140,7 @@ aclnnStatus aclnnDynamicBlockQuant(
       <td>rowBlockSize（int64_t）</td>
       <td>输入</td>
       <td>指定一个block的行大小。</td>
-      <td>支持取值1，64，128，256，512。</td>
+      <td>支持取值1、64、128、256、512。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -149,7 +150,7 @@ aclnnStatus aclnnDynamicBlockQuant(
       <td>colBlockSize（int64_t）</td>
       <td>输入</td>
       <td>指定一个block的列大小。</td>
-      <td>支持取值64，128，192，256。</td>
+      <td>支持取值64、128、192、256。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

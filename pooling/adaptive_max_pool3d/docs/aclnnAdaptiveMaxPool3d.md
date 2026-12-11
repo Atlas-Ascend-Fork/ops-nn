@@ -210,7 +210,7 @@ aclnnStatus aclnnAdaptiveMaxPool3d(
       <td>self和outputOut数据类型不一致。</td>
     </tr>
     <tr>
-      <td>outputOut和indicesOut的shape不一致</td>
+      <td>outputOut和indicesOut的shape不一致。</td>
     </tr>
     <tr>
       <td>平台不支持。</td>

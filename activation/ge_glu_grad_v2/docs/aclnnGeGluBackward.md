@@ -34,7 +34,7 @@
   \text{dim} = \text{the dimension along which chunk is performed}, \quad \text{approximate = 'approximate'}
   $$
 
-  其中，$A$表示$self$沿dim维对半切分的前一半（前$N/2$个切片），$B$表示后半一半，$A_j$、$B_j$（$j=1,\cdots,N/2$）为其中第$j$个元素；$gelu$为独立入参，其值等于$gelu(B)$。
+  其中，$A$表示$self$沿dim维对半切分的前一半（前$N/2$个切片），$B$表示后一半，$A_j$、$B_j$（$j=1,\cdots,N/2$）为其中第$j$个元素；$gelu$为独立入参，其值等于$gelu(B)$。
 
   输出：
 

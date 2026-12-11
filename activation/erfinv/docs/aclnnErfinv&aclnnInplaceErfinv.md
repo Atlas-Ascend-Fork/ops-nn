@@ -36,7 +36,7 @@
 - aclnnErfinv和aclnnInplaceErfinv实现相同的功能，使用区别如下，请根据自身实际场景选择合适的算子。
   - aclnnErfinv：需新建一个输出张量对象存储计算结果。
   - aclnnInplaceErfinv：无需新建输出张量对象，直接在输入张量的内存中存储计算结果。
-- 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnErfinvGetWorkspaceSize”或者“aclnnInplaceErfinvGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnErfinv”或者“aclnnInplaceErfinv”接口执行计算。
+- 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnErfinvGetWorkspaceSize”或者“aclnnInplaceErfinvGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的op执行器，再调用“aclnnErfinv”或者“aclnnInplaceErfinv”接口执行计算。
 
 ```cpp
 aclnnStatus aclnnErfinvGetWorkspaceSize(

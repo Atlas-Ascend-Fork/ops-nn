@@ -406,7 +406,7 @@ int main()
     CHECK_RET(ret == ACL_SUCCESS, ReleaseAclTensor(&input, &inputDeviceAddr);
               ReleaseAclTensor(&threshold, &threDeviceAddr); FinalizeAclResources(deviceId, stream); return ret);
 
-    // 3. 调用CANN算子库API，需要修改为具体的Api名称
+    // 3. 调用CANN算子库API，需要修改为具体的API名称
     uint64_t workspaceSize = 16 * 1024 * 1024;
     aclOpExecutor* executor;
 

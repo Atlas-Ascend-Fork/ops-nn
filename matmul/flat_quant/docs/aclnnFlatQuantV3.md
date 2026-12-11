@@ -30,11 +30,11 @@
 
 - **用户选择建议**：
   - 若需要指定量化的分组情况，请选择V3版本。
-  - 若需自定义float4_e2m1量化时的目标数据类型最大值（取值范围6.0-12.0），请选择V2和V3版本。
+  - 若需自定义FLOAT4_E2M1量化时的目标数据类型最大值（取值范围6.0-12.0），请选择V2和V3版本。
   - 若量化不进行分组，使用默认的目标精度最大值，使用INT4/INT32量化输出类型，V1、V2和V3版本均可使用。
   - 对于需要更精细控制量化范围以优化模型性能或精度的场景，推荐使用V2和V3版本。
 
-- 接口功能：该融合算子对输入矩阵x依次进行两次小矩阵乘法，即右乘输入矩阵kroneckerP2，左乘输入矩阵kroneckerP1，然后针对矩阵乘的结果进行量化处理。目前支持pertoken和pergroup量化方式，分别对应INT4和FLOAT4_E2M1量化输出类型。
+- 接口功能：该融合算子对输入矩阵x依次进行两次小矩阵乘法，即右乘输入矩阵kroneckerP2，左乘输入矩阵kroneckerP1，然后针对矩阵乘的结果进行量化处理。目前支持perToken和perGroup量化方式，分别对应INT4和FLOAT4_E2M1量化输出类型。
 
 - 矩阵乘计算公式：
 
@@ -51,7 +51,7 @@
 
 - 量化计算方式：
 
-  pertoken量化方式：
+  perToken量化方式：
 
   1. 沿着x''的0维计算最大绝对值并除以(7 / clipRatio)以计算需量化为INT4格式的量化因子：
 
@@ -64,11 +64,11 @@
      out = x'' / quantScale
      $$
 
-  pergroup量化方式：
+  perGroup量化方式：
 
   - 当dstTypeMax = 0.0时：
 
-    1. 矩阵乘后x''的shape为[M,N1,N2]，在计算pergroup量化方式中的mx_quantize时，需reshape为[M,N1*N2]，记为x2
+    1. 矩阵乘后x''的shape为[M,N1,N2]，在计算perGroup量化方式中的mx_quantize时，需reshape为[M,N1*N2]，记为x2
 
     2. 在x2第二维上按照groupSize进行分组，包含元素e0,e1...e31。emax为目标量化格式（FLOAT4_E2M1）最大正规数的指数位，取值为2（FLOAT4_E2M1的最大正规数为6.0，即1.5×2^2）。
 
@@ -93,7 +93,7 @@
        $$
 
   - 当dstTypeMax = 6.0/7.0时：
-    - 将输入x在axis维度上按k = blocksize个数分组，一组k个数  $\{\{V_i\}_{i=1}^{k}\}$ 动态量化为 $\{mxscale1, \{P_i\}_{i=1}^{k}\}$，k = blocksize：
+    - 将输入x在axis维度上按k = blocksize个数分组，一组k个数 $\{\{V_i\}_{i=1}^{k}\}$ 动态量化为 $\{mxscale1, \{P_i\}_{i=1}^{k}\}$，k = blocksize：
 
       $$
       shared\_exp = \begin{cases} ceil(log_2(max_i(|V_i|))) - emax, & \text{如果} 尾数位的高比特前一/两位 \text{为1，且尾数不全为0} \\ floor(log_2(max_i(|V_i|))) - emax, & \text{其他} \end{cases} \\
@@ -130,8 +130,8 @@
       E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为正规数，且} E_{int}^b < 254 \text{且} M_{fixp}^b > 0 \\ E_{int}^b, & \text{否则} \end{cases}
       $$
 
-    - 计算块缩放因子：$S_{ue8m0}^b=2^{E_{int}^b}$
-    - 计算块转换因子：$R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
+    - 计算块缩放因子：$S_{ue8m0}^b=2^{E_{int}^b}$。
+    - 计算块转换因子：$R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$。
     - 应用到量化的最终步骤，对于每个块内元素，$d^i = DType(d_{fp32}^i \cdot R_{fp32}^n)$，最终输出的量化结果是$\left(S^b, [d^i]_{i=1}^k\right)$，其中$S^b$代表块的缩放因子，这里指$S_{ue8m0}^b$，$[d^i]_{i=1}^k$代表块内量化后的数据。
     - 量化后的$P_{i}$按对应的$V_{i}$的位置组成输出yOut，mxscale按对应的axis维度上的分组组成输出mxscaleOut。
 
@@ -420,7 +420,7 @@ aclnnStatus aclnnFlatQuantV3(
       - groupListType必须从[0, 1, 2]中取值。
       - 当groupListType为0或1时，shape为[G]，当groupListType为2时，shape为[G, 2]，G表示分组数，G需要小于等于1024。
       - groupListOptional的数值需要满足以下条件，否则无法保证输出是否符合预期：
-        - 当groupListType为0时，groupListOptional必须为非负单调非递减数列，表示分组后每组大小的cumsum结果（累计和），最后一个值应小于等于x中tensor的第一维。
+        - 当groupListType为0时，groupListOptional必须为非负单调非递减数列，表示分组后每组大小的cumsum结果（累计和），最后一个值应小于等于x中Tensor的第一维。
         - 当groupListType为1时，groupListOptional必须为非负数列，表示分组后每组大小，数值的总和应小于等于x中tensor的第一维。
         - 当groupListType为2时，groupListOptional必须为非负数列，数据排布为[[groupIdx0, groupSize0], [groupIdx1, groupSize1]...]，其中groupSize为分组后每组大小，第二列数值的总和应小于等于x中tensor的第一维。
     - groupListOptional为nullptr时：

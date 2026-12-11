@@ -106,7 +106,7 @@ aclnnStatus aclnnForeachMinimumScalarV2(
       <td>out（aclTensorList*）</td>
       <td>输出</td>
       <td>对应公式中的`y`，表示取最小值运算的输出张量列表。</td>
-      <td><ul><li>支持空TensorList</li><li>数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape（逐张量view shape）与入参`x`完全一致，且Tensor个数与`x`的Tensor个数相同。</li><li>该参数中所有Tensor的数据类型保持一致。</li></ul></td>
+      <td><ul><li>支持空TensorList。</li><li>数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape（逐张量view shape）与入参`x`完全一致，且Tensor个数与`x`的Tensor个数相同。</li><li>该参数中所有Tensor的数据类型保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、INT32</td>
       <td>ND</td>
       <td>0-8</td>

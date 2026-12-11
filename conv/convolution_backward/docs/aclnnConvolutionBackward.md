@@ -60,7 +60,7 @@
   - 对于 $b$ 的梯度 $\frac{\partial L}{\partial b}$（对应函数原型中的gradBias参数）：
 
     $$
-    \frac{\partial L}{\partial b_{c_{out}}} = \sum_{n=1}^{N}       \sum_{i=1}^{H_{out}} \sum_{j=1}^{W_{out}} \frac{\partial L}{\partial y_{n, c_{out}, i, j}}
+    \frac{\partial L}{\partial b_{c_{out}}} = \sum_{n=1}^{N} \sum_{i=1}^{H_{out}} \sum_{j=1}^{W_{out}} \frac{\partial L}{\partial y_{n, c_{out}, i, j}}
     $$
 
 ## 函数原型
@@ -174,7 +174,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>
        <ul><li>数组长度是1。</li>
        <li>在普通卷积中等于[weight.shape[0]]，在转置卷积中等于[weight.shape[1] * groups]。</li>
-       <li>空Tensor场景下，当outputMask指定偏差的梯度需要计算时，biasSizes不能为nullptr。</li></ul>
+       <li>空Tensor场景下，当outputMask指定偏置的梯度需要计算时，biasSizes不能为nullptr。</li></ul>
       </td>
       <td>INT64</td>
       <td>-</td>
@@ -237,7 +237,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>输入</td>
       <td>反向传播过程中对于输出填充。</td>
       <td>
-        <ul><li>数组长度可以为weight维度减2，各维度的数值范围满足[0, max(stride对应维度数值, dilation对应维度数值)）。</li>
+        <ul><li>数组长度可以为weight维度减2，各维度的数值范围满足[0, max(stride对应维度数值, dilation对应维度数值))。</li>
         <li>transposed为False场景下，要求每个元素值为0。</li></ul>
       </td>
       <td>INT64</td>
@@ -261,7 +261,7 @@ aclnnStatus aclnnConvolutionBackward(
       <td>outputMask</td>
       <td>输入</td>
       <td>
-       <ul><li>输出掩码参数，指定输出中是否包含输入、权重、偏差的梯度。</li>
+       <ul><li>输出掩码参数，指定输出中是否包含输入、权重、偏置的梯度。</li>
        <li>反向传播过程输出掩码参数为True对应位置的梯度。</li></ul>
       </td>
       <td>-</td>
@@ -621,10 +621,10 @@ aclnnStatus aclnnConvolutionBackward(
 
   - 公式一：
     $$
-        (input_{dim} + pad_{dim} \times 2) \ge ((weight_{dim}  - 1) \times dilation_{dim} + 1)
+        (input_{dim} + pad_{dim} \times 2) \ge ((weight_{dim} - 1) \times dilation_{dim} + 1)
     $$
 
-- transposed=false的2D场景下，当outputMask[1]=true且gradOutput、input、weight提升后的数据类型为FLOAT32时，weight的H、W维度和dilation的H、W维度取值范围为[1,254]；取值大于等于255时，第一段接口返回ACLNN_ERR_PARAM_INVALID（161002）。
+  - transposed=false的2D场景下，当outputMask[1]=true且gradOutput、input、weight提升后的数据类型为FLOAT32时，weight的H、W维度和dilation的H、W维度取值范围为[1,254]；取值大于等于255时，第一段接口返回ACLNN_ERR_PARAM_INVALID（161002）。
 
 由于硬件资源限制，算子在部分参数取值组合场景下会执行失败，请根据日志信息提示分析并排查问题。若无法解决，请单击[昇腾社区技术支持页面](https://www.hiascend.com/support)获取技术支持。
 

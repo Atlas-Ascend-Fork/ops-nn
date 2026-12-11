@@ -30,7 +30,7 @@
 
 - 计算公式：
 
-  假定输入（input）的shape是 $(N, C_{\text{in}}, D, H, W)$，weight的原shape是 $(C_{\text{out}}, C_{\text{in}}, K_d, K_h, K_w)$，scale的shape是 $(C_{\text{out}})$，bias的shape是 $C_{\text{out}}$，输出（output）的shape是 $(N, C_{\text{out}}, D_{\text{out}}, H_{\text{out}}, W_{\text{out}})$，其中 $N$ 表示批次大小（batch size），$C$ 是通道数，$D$、$H$ 和 $W$ 分别是样本的深度、高度和宽度，$K_d$、$K_h$ 和 $K_w$ 分别是卷积核的深度、高度和宽度，那输出将被表示为：
+  假定输入（input）的shape是 $(N, C_{\text{in}}, D, H, W)$，weight的原shape是 $(C_{\text{out}}, C_{\text{in}}, K_d, K_h, K_w)$，scale的shape是 $(C_{\text{out}})$，bias的shape是 $C_{\text{out}}$，输出（output）的shape是 $(N, C_{\text{out}}, D_{\text{out}}, H_{\text{out}}, W_{\text{out}})$，其中 $N$ 表示批次大小（Batch size），$C$ 是通道数，$D$、$H$ 和 $W$ 分别是样本的深度、高度和宽度，$K_d$、$K_h$ 和 $K_w$ 分别是卷积核的深度、高度和宽度，那么输出将被表示为：
 
   $$
   \text{output}(N_i, C_{\text{out}_j}, D_{\text{out}}, H_{\text{out}}, W_{\text{out}}) = \left[\sum_{k = 0}^{C_{\text{in}} - 1} \text{weight}(C_{\text{out}_j}, k) \star \text{input}(N_i, k)\right] \times \text{scale}(C_{\text{out}_j}) + \text{bias}(C_{\text{out}_j})
@@ -105,7 +105,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <td>weight（aclTensor*）</td>
   <td>输入</td>
   <td>公式中的weight，表示卷积权重。</td>
-  <td><ul><li>其原shape的C维度需要与input的C维度保持一致。</li><li>不支持空Tensor。</li><li>数据类型与input的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>）。</li><li>FRACTAL_Z_3D是3D卷积权重格式。格式各个维度表示：（D * C1 * H * W，N1，N0，C0），其中D、H、W为transdata前的NCDHW。N0=16，C0=32，N1与C<sub>out</sub>满足关系：N1=CEIL(C<sub>out</sub>,N0)，C1与C<sub>in</sub>满足关系：C1=CEIL(C<sub>in</sub>,C0)。 </li><li>所有维度≥1。</li></ul></td>
+  <td><ul><li>其原shape的C维度需要与input的C维度保持一致。</li><li>不支持空Tensor。</li><li>数据类型与input的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>）。</li><li>FRACTAL_Z_3D是3D卷积权重格式。格式各个维度表示：（D * C1 * H * W，N1，N0，C0），其中D、H、W为transdata前的NCDHW。N0=16，C0=32，N1与C<sub>out</sub>满足关系：N1=CEIL(C<sub>out</sub>,N0)，C1与C<sub>in</sub>满足关系：C1=CEIL(C<sub>in</sub>,C0)。</li><li>所有维度≥1。</li></ul></td>
   <td>INT8</td>
   <td>FRACTAL_Z_3D</td>
   <td>4</td>
@@ -284,7 +284,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
     <tr><td align="left">groups输入不对的情况。</td></tr>
     <tr><td align="left">scale和bias输入shape不对。</td></tr>
     <tr><td align="left">output的shape不满足InferShape结果。</td></tr>
-    <tr><td align="left">传入tensor中任意维度为零的均不满足要求。</td></tr>
+    <tr><td align="left">传入Tensor中任意维度为零的均不满足要求。</td></tr>
     <tr><td align="left">input空间尺度在padding操作后小于weight（经过dilation扩张（如存在dilation>1的情况））的空间尺度。</td></tr>
     <tr><td align="left">weight和input通道数不满足要求。</td></tr>
     <tr><td align="left">weight的转换前后shape不满足转换关系。</td></tr>
@@ -293,7 +293,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
     <tr>
     <td align="left">ACLNN_ERR_INNER_NULLPTR</td>
     <td align="left">561103</td>
-    <td align="left">API内部校验错误，通常由于输入数据或属性的规格不在支持的范围之内导致。</td>
+    <td align="left">API内部校验错误，通常由输入数据或属性的规格不在支持的范围之内导致。</td>
     </tr>
     <tr>
     <td align="left">ACLNN_ERR_RUNTIME_ERROR</td>

@@ -171,7 +171,7 @@ aclnnStatus aclnnFlatQuant(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>输出张量，对应公式中的`out`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>数据类型为INT32时，shape的最后一维是入参x最后一维的1/8，其余维度和x一致。</li><li>数据类型为INT4时，shape与入参x一致。</li><li>数据类型为FLOAT4_E2M1时，shape为[M,N1*N2]。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>数据类型为INT32时，shape的尾轴是入参x尾轴的1/8，其余维度和x一致。</li><li>数据类型为INT4时，shape与入参x一致。</li><li>数据类型为FLOAT4_E2M1时，shape为[M,N1*N2]。</li></ul></td>
       <td>INT4、INT32、FLOAT4_E2M1</td>
       <td>ND</td>
       <td>3或2</td>
@@ -181,7 +181,7 @@ aclnnStatus aclnnFlatQuant(
       <td>quantScale（aclTensor*）</td>
       <td>输出</td>
       <td>输出的量化因子，对应公式中的`quantScale`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>量化输出类型为INT4或INT32时，shape为[M],M与x中M维度一致，数据类型为FLOAT32。</li><li>量化输出类型为FLOAT4_E2M1时，shape为[M,ceildiv(N1*N2,64),2]，数据类型为FLOAT8_E8M0。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>量化输出类型为INT4或INT32时，shape为[M]，M与x中M维度一致，数据类型为FLOAT32。</li><li>量化输出类型为FLOAT4_E2M1时，shape为[M,ceildiv(N1*N2,64),2]，数据类型为FLOAT8_E8M0。</li></ul></td>
       <td>FLOAT32、FLOAT8_E8M0</td>
       <td>ND</td>
       <td>1或3</td>

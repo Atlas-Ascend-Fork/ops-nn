@@ -31,7 +31,7 @@
   **场景一：** `indices`为1维。`indices`的第i个元素对应`updates`的第i个batch（`updates`的0轴），表示该batch写入`data`的第i个batch时在`axis`维上的起始偏移。
 
   ```text
-  样例输入：
+  样例输入:
   data:(a, b, c, d)
   if axis = -2: updates:(n, b, e, d), indices[i] + e <= c
   if axis = -1: updates:(n, b, c, e), indices[i] + e <= d
@@ -44,7 +44,7 @@
   **场景二：** `indices`为2维，shape的1轴为2。`indices`的第i行对应`updates`的第i个batch：`indices[i][0]`指定该batch写入`data`的0轴位置（不同i可以写入`data`的不同batch），`indices[i][1]`指定在`axis`维上的起始偏移；`updates`在`axis`维的大小s为每次写入的长度，需满足`indices[i][1] + s`不超过`data`在`axis`维的大小。
 
   ```text
-  样例输入：
+  样例输入:
   data:(a, b, c, d)
   if axis = -2: updates:(n, b, e, d), indices[i][1] + e <= c
   if axis = -1: updates:(n, b, c, e), indices[i][1] + e <= d
@@ -105,7 +105,7 @@ aclnnStatus aclnnInplaceScatterUpdate(
       <tr>
         <td>data（aclTensor*）</td>
         <td>输入/输出</td>
-        <td>待更新的tensor。</td>
+        <td>待更新的Tensor。</td>
         <td>维度数需要与updates一致，不支持空Tensor。</td>
         <td>INT8、UINT8、FLOAT16、FLOAT32、INT32、BFLOAT16、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
         <td>ND</td>
@@ -125,7 +125,7 @@ aclnnStatus aclnnInplaceScatterUpdate(
       <tr>
         <td>updates（aclTensor*）</td>
         <td>输入</td>
-        <td>存储更新数据的tensor。</td>
+        <td>存储更新数据的Tensor。</td>
         <td>数据类型需要与data相同，shape的维度数需要与data shape的维度数相同。不支持空Tensor。</td>
         <td>INT8、UINT8、FLOAT16、FLOAT32、INT32、BFLOAT16、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
         <td>ND</td>

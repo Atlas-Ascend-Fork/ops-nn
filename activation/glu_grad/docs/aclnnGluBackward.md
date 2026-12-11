@@ -90,7 +90,7 @@ aclnnStatus aclnnGluBackward(
       <td>gradOut（aclTensor*）</td>
       <td>输入</td>
       <td>表示梯度，公式中的grad_out。</td>
-      <td><ul><li>支持空Tensor。</li><li>数据类型必须与self的数据类型一致，shape为$(*_1,M,*_2)$其中$*$表示self中对应维度，$M = N /2$。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>数据类型必须与self的数据类型一致，shape为$(*_1,M,*_2)$，其中$*$表示self中对应维度，$M = N /2$。</li></ul></td>
       <td>DOUBLE、FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>-</td>
@@ -100,7 +100,7 @@ aclnnStatus aclnnGluBackward(
       <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>待进行GluBackward计算的入参。</td>
-      <td>Tensor的维度必须大于0，且shape必须在入参dim对应的维度上可以整除2，shape表示为$(*_1,N,*_2)$其中$*$表示任何数量的附加维，$N$表示dim指定的维度大小。</td>
+      <td>Tensor的维度必须大于0，且shape必须在入参dim对应的维度上可以整除2，shape表示为$(*_1,N,*_2)$，其中$*$表示任何数量的附加维，$N$表示dim指定的维度大小。</td>
       <td>DOUBLE、FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>-</td>
@@ -195,7 +195,7 @@ aclnnStatus aclnnGluBackward(
       <td>gradOut、out的数据类型不与self一致。</td>
     </tr>
       <tr>
-      <td>gradOut的shape不满足(*1,M,*2)其中M = N /2，N为self根据dim指定的该维度上的数值。</td>
+      <td>gradOut的shape不满足(*1,M,*2)，其中M = N /2，N为self根据dim指定的该维度上的数值。</td>
     </tr>
       <tr>
       <td>gradOut、self、out的维度大于8。</td>

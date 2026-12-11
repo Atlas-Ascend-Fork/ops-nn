@@ -28,7 +28,7 @@
 - 合轴说明：算子实现时，会对-2轴（不包含）之前的所有轴进行合轴处理，即对于输入shape为$(d_0, d_1, ..., d_{n-3}, d_{n-2}, d_{n-1})$的张量，-2轴之前的维度$(d_0, d_1, ..., d_{n-3})$会被合并为一个维度，等效于将输入reshape为$(d_0 \times d_1 \times ... \times d_{n-3}, d_{n-2}, d_{n-1})$后再进行量化计算。
 
 - 计算公式：
-  - 场景1，当scaleAlg为0时，即OCP Microscaling Formats (Mx) Specification实现：
+  - 场景1，当scaleAlg为0时，即OCP Microscaling Formats (MX) Specification实现：
     - 将输入x在-1轴上按照32个数进行分组，一组32个数 $\{\{V_i\}_{i=1}^{32}\}$ 量化为 $\{mxscale1, \{P_i\}_{i=1}^{32}\}$
 
       $$
@@ -69,7 +69,7 @@
       |  FLOAT8_E5M2  |  15  |
 
   - 场景2，当scaleAlg为1时，只涉及FP8类型（向上取整算法）：
-    - **-1轴量化**：将输入x在-1轴上按照32个数进行分组，每组长度为32，对每组单独计算一个块缩放因子$S_{fp32}^b$，再把组内所有元素用同一个$S_{fp32}^b$映射到目标低精度类型FP8。如果最后一组不足32个元素，把缺失值视为0，按照完整组处理。
+    - **-1轴量化**：将输入x在-1轴上按照32个数进行分组，每组长度为32，对每组单独计算一个块缩放因子$S_{fp32}^b$，再把组内所有元素用同一个$S_{fp32}^b$映射到目标数据类型FP8。如果最后一组不足32个元素，把缺失值视为0，按照完整组处理。
       - 找到该组中数值的最大绝对值：
         $$
         Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{32})
@@ -146,7 +146,7 @@ aclnnStatus aclnnDynamicMxQuantWithDualAxis(
       <td>x (aclTensor*)</td>
       <td>输入</td>
       <td>表示输入x，对应公式中V<sub>i</sub>。</td>
-      <td><ul><li>目的类型为FLOAT4_E2M1、FLOAT4_E1M2时，x的最后一维必须是偶数。</li></ul></td>
+      <td><ul><li>目的数据类型为FLOAT4_E2M1、FLOAT4_E1M2时，x的最后一维必须是偶数。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>2-7</td>
@@ -195,7 +195,7 @@ aclnnStatus aclnnDynamicMxQuantWithDualAxis(
     <tr>
       <td>mxscale1Out (aclTensor*)</td>
       <td>输出</td>
-      <td>表示-1轴每个分组对应的量化尺度，对应公式中的mxscale1。</td>
+      <td>表示-1轴每个分组对应的块缩放因子，对应公式中的mxscale1。</td>
       <td><ul><li>shape为x的-1轴的值除以32向上取整，并对其进行偶数pad，pad填充值为0。</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
@@ -215,7 +215,7 @@ aclnnStatus aclnnDynamicMxQuantWithDualAxis(
     <tr>
       <td>mxscale2Out (aclTensor*)</td>
       <td>输出</td>
-      <td>表示-2轴每个分组对应的量化尺度，对应公式中的mxscale2。</td>
+      <td>表示-2轴每个分组对应的块缩放因子，对应公式中的mxscale2。</td>
       <td><ul><li>shape为x的-2轴的值除以32向上取整，并对其进行偶数pad，pad填充值为0。</li><li>mxscale2Out输出需要对每两行数据进行交织处理。</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>

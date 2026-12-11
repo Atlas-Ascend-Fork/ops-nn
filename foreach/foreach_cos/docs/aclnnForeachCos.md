@@ -39,7 +39,7 @@
 
   1. 输入`x`为：[-1, -2]，dtype为`FLOAT32`。
   2. 调用`aclnnForeachCos`算子后。
-  3. 输出`out`为: [0.5403, -0.4161]，dtype为`FLOAT32`。
+  3. 输出`out`为：[0.5403, -0.4161]，dtype为`FLOAT32`。
 
 ## 函数原型
 
@@ -83,7 +83,7 @@ aclnnStatus aclnnForeachCos(
         <th>使用说明</th>
         <th>数据类型</th>
         <th>数据格式</th>
-        <th>维度(shape)</th>
+        <th>维度（shape）</th>
         <th>非连续Tensor</th>
       </tr></thead>
     <tbody>

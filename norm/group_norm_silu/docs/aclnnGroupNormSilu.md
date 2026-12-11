@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：计算输入self的组归一化结果groupnormOut、均值meanOut、标准差的倒数rstdOut，将groupnormOut进行silu运算得到最终的输出out。
+- 接口功能：计算输入self的组归一化结果groupnormOut、均值meanOut、标准差的倒数rstdOut，将groupnormOut进行Silu运算得到最终的输出out。
 - 计算公式：
   - **GroupNorm：**
 
@@ -161,7 +161,7 @@ aclnnStatus aclnnGroupNormSilu(
         <td>meanOut（aclTensor*）</td>
         <td>输出</td>
         <td>公式中的meanOut。</td>
-        <td>数据类型与self保持一致（Ascend 950PR&950DT上当gamma或beta不为空时与gamma/beta相同），shape中N是self第1维的大小。</td>
+        <td>数据类型与self保持一致（Ascend 950PR&950DT系列产品上当gamma或beta不为空时与gamma/beta相同），shape中N是self第1维的大小。</td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>(N, group)</td>
@@ -171,7 +171,7 @@ aclnnStatus aclnnGroupNormSilu(
         <td>rstdOut（aclTensor*）</td>
         <td>输出</td>
         <td>公式中的rstdOut。</td>
-        <td>数据类型与self保持一致（Ascend 950PR&950DT上当gamma或beta不为空时与gamma/beta相同），shape中N是self第1维的大小。</td>
+        <td>数据类型与self保持一致（Ascend 950PR&950DT系列产品上当gamma或beta不为空时与gamma/beta相同），shape中N是self第1维的大小。</td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>(N, group)</td>
@@ -229,7 +229,7 @@ aclnnStatus aclnnGroupNormSilu(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>如果传入参数是必选输入，输出或者必选属性，且是空指针，则返回161001。</td>
+      <td>如果传入参数是必选输入、输出或者必选属性，且是空指针，则返回161001。</td>
     </tr>
     <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
@@ -288,7 +288,7 @@ aclnnStatus aclnnGroupNormSilu(
 - 输入shape限制：
     1. 要求self第2维大小可以被group整除。
     2. meanOut与rstdOut的shape需为(N, group)，其中N为self第1维大小。
-- 输入属性限制：eps > 0
+- 输入属性限制：eps > 0。
 
 ## 调用示例
 

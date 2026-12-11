@@ -85,7 +85,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>mask</td>
         <td>输入</td>
         <td>输入Tensor。</td>
-        <td>shape不能大于selfRef，且需要和selfRef满足<a href="../../../docs/zh/context/broadcast_relationship.md">broadcast关系</a>。</td>
+        <td>shape不能大于selfRef，且需要和selfRef满足<a href="../../../docs/zh/context/broadcast_relationship.md">Broadcast关系</a>。</td>
         <td>BOOL、UINT8</td>
         <td>ND</td>
         <td>0-8</td>
@@ -151,7 +151,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
       <td>selfRef和mask的数据类型不在支持的范围之内。</td>
       </tr>
       <tr>
-      <td>selfRef和mask的shape无法做broadcast。</td>
+      <td>selfRef和mask的shape无法做Broadcast。</td>
       </tr>
       <tr>
       <td>mask的shape维度大于selfRef。</td>

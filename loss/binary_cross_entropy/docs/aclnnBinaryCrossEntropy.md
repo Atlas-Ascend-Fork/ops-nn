@@ -73,7 +73,7 @@ aclnnStatus aclnnBinaryCrossEntropy(
     | self（aclTensor*） | 输入 | 表示预测的概率值，公式中的输入`self`。 | 取值范围[0,1]。支持空张量，reduction=none时输出同shape空张量，mean/sum时输出标量。|  FLOAT16、FLOAT、BFLOAT16|ND|0-8（含标量）|√|
     | target（aclTensor*） | 输入 | 表示目标张量，公式中的输入`target`。 | 取值范围[0,1]。|  与`self`一致|ND|与`self`一致|√|
     | weight（aclTensor*） | 输入 | 表示权重张量，公式中的输入`weight`。 |weight可以是nullptr，等价于所有权重值都是1。权重值必须为正数。 |  与`self`一致|ND|与`self`一致|√|
-    | reduction（int64_t） | 输入 | 表示规约方式，公式中的输入`reduction`，输出规约的枚举值。 | 支持0(none)，1(mean)，2(sum)。枚举外取值会被拒绝（返回错误码161002）。<ul><li>当取值为0，即为Reduction::None，表示不做任何操作。</li><li>当取值为1，即为Reduction::Mean，表示对结果取平均值。</li><li>当取值为2，即为Reduction::Sum，表示对结果求和。</li></ul>| INT64 |-|-|-|
+    | reduction（int64_t） | 输入 | 表示归约方式，公式中的输入`reduction`，输出归约的枚举值。 | 支持0(none)，1(mean)，2(sum)。枚举外取值会被拒绝（返回错误码161002）。<ul><li>当取值为0，即为Reduction::None，表示不做任何操作。</li><li>当取值为1，即为Reduction::Mean，表示对结果取平均值。</li><li>当取值为2，即为Reduction::Sum，表示对结果求和。</li></ul>| INT64 |-|-|-|
     | out（aclTensor*） | 输出 | 表示计算输出，公式中的$\ell(self,target)$。 | 如果reduction = 0，shape与`self`一致；其他情况输出标量（rank-0张量，shape为()）。输出不支持别名写和零步长广播视图。|  与`self`一致|ND|0-8（含标量）|√|
     | workspaceSize（uint64_t*） | 输出 | 返回需要在Device侧申请的workspace大小。 | -|  -|-|-|-|
     | executor（aclOpExecutor**） | 输出 | 返回op执行器，包含了算子计算流程。 | -|  -|-|-|-|
@@ -341,4 +341,4 @@ int main() {
 }
 ```
 
-上述示例中self、target的shape均为2×2，weight全为1，reduction取0（none），运行后将打印4个loss值（均介于0和1之间），可用于校验计算结果是否符合预期。
+上述示例中self、target的shape均为2×2，weight全为1，reduction取0（none），运行后将打印4个Loss值（均介于0和1之间），可用于校验计算结果是否符合预期。

@@ -22,7 +22,7 @@
 <!-- end id6 -->
 ## 功能说明
 
-- 接口功能：在SwiGLU激活函数后添加quant操作，实现输入x的SwiGluQuant计算。
+- 接口功能：在SwiGLU后添加量化操作，实现输入x的SwiGluQuant计算。
 - 算子支持范围：当前SwiGluQuant**仅支持MoE场景**，SwiGluQuant的输入x和group_index来自于GroupedMatMul算子和MoeInitRouting的输出，通过group_index入参实现MoE分组动态量化、静态per_tensor量化、静态per_channel量化功能。
 - 动态量化计算公式：
 

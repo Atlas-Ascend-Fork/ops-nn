@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：SwigluGroupGrad算子实现SwiGLU反向传播计算。用于计算输入梯度`grad_x`和权重梯度`grad_weight`。
+- 接口功能：SwigluGroupGrad算子实现SwiGLU反向传播计算，用于计算输入梯度`grad_x`和权重梯度`grad_weight`。
 
 - 计算公式
 
@@ -201,7 +201,7 @@ $$
 
 ## 函数原型
 
-每个算子分为两段式接口，必须先调用"aclnnSwigluGroupGradGetWorkspaceSize"接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用"aclnnSwigluGroupGrad"接口执行计算。
+每个算子分为两段式接口，必须先调用“aclnnSwigluGroupGradGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnSwigluGroupGrad”接口执行计算。
 
 ```cpp
 aclnnStatus aclnnSwigluGroupGradGetWorkspaceSize(

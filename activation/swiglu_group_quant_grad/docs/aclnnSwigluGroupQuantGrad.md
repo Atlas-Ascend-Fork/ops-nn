@@ -62,7 +62,7 @@
   $$
     \frac{d\text{SiLU}}{d\mathbf{x}_0'} = \sigma(\mathbf{x}_0') \cdot \left(1 + \mathbf{x}_0' \cdot (1 - \sigma(\mathbf{x}_0'))\right)
   $$
-  其中：$\sigma(\mathbf{x}_0') = \frac{1}{1 + e^{-\mathbf{x}_0'}}$
+  其中：$\sigma(\mathbf{x}_0') = \frac{1}{1 + e^{-\mathbf{x}_0'}}$。
 
 - 输入梯度计算公式：
   $$
@@ -72,7 +72,7 @@
   $$
     \mathbf{grad}_{x_1}[t, h] = \mathbf{grad}_{y_0}[t, h] \cdot \text{SiLU}(\mathbf{x}_0'[t, h])
   $$
-  其中：如果提供了weight，则 $\mathbf{grad}_{y_0} = \mathbf{grad}_{y} \cdot \mathbf{weight}$；如果未提供weight，则 $\mathbf{grad}_{y_0} = \mathbf{grad}_{y}$
+  其中：如果提供了weight，则 $\mathbf{grad}_{y_0} = \mathbf{grad}_{y} \cdot \mathbf{weight}$；如果未提供weight，则 $\mathbf{grad}_{y_0} = \mathbf{grad}_{y}$。
 
 - Weight梯度计算公式（可选）：
    $$
@@ -292,7 +292,7 @@ aclnnStatus aclnnSwigluGroupQuantGrad(
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>多个输入tensor之间的shape信息不匹配、输入属性不在取值范围、可选输入groupIndex的数据类型非INT64（详见参数说明）。</td>
+      <td>多个输入Tensor之间的shape信息不匹配、输入属性不在取值范围、可选输入groupIndex的数据类型非INT64（详见参数说明）。</td>
     </tr>
   </tbody></table>
 

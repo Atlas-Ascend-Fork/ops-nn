@@ -383,7 +383,6 @@ aclnnStatus aclnnInplaceHardsigmoid(
 - 确定性计算：
   - aclnnHardsigmoid&aclnnInplaceHardsigmoid默认确定性实现。
 
-
 ## 调用示例
 
 编译和执行步骤见[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。

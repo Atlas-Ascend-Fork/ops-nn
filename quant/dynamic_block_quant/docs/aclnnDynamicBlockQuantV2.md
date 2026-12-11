@@ -40,6 +40,7 @@
   $$
 
   其中：
+
   - max\_of\_output\_type根据dstType确定：FLOAT8\_E5M2为FP8\_E5M2\_MAX（57344），FLOAT8\_E4M3FN为FP8\_E4M3\_MAX（448），HIFLOAT8为HIFLOAT8\_MAX（32768），INT8为INT8\_MAX（127）；当dstTypeMax非0时取dstTypeMax的值。
   - block\_reduce\_max代表求每个block中的最大值。
 
@@ -92,7 +93,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
       <th>使用说明</th>
       <th>数据类型</th>
       <th>数据格式</th>
-      <th>维度(shape)</th>
+      <th>维度（shape）</th>
       <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
@@ -139,7 +140,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
     <tr>
       <td>rowBlockSize（int64_t）</td>
       <td>输入</td>
-      <td>指定一个block的行大小。</td>
+      <td>指定一个数据块（block）的行大小。</td>
       <td>支持取值1、64、128、256、512。</td>
       <td>-</td>
       <td>-</td>
@@ -149,7 +150,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
     <tr>
       <td>colBlockSize（int64_t）</td>
       <td>输入</td>
-      <td>指定一个block的列大小。</td>
+      <td>指定一个数据块（block）的列大小。</td>
       <td>支持取值64、128、192、256。</td>
       <td>-</td>
       <td>-</td>
@@ -160,7 +161,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
       <td>dstTypeMax（double）</td>
       <td>输入</td>
       <td>目标数据类型的最大值。</td>
-      <td><ul><li>当前只支持目标数据类型为HIFLOAT8，且可选取值为0.0、15.0、56.0、224.0、32768.0</li><li>0.0表示使用数据类型原始的最大值。</li></ul></td>
+      <td><ul><li>当前只支持目标数据类型为HIFLOAT8，且可选取值为0.0、15.0、56.0、224.0、32768.0。</li><li>0.0表示使用数据类型原始的最大值。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

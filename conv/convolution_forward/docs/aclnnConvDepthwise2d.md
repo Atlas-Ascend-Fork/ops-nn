@@ -231,7 +231,7 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
   <td align="left">ACLNN_ERR_RUNTIME_ERROR</td>
   <td align="left">361001</td>
-  <td align="left">API调用npu runtime的接口异常，如soc_version不支持。</td>
+  <td align="left">API调用NPU runtime的接口异常，如soc_version不支持。</td>
   </tr>
   </table>
 

@@ -47,7 +47,7 @@
      o_i=\max\left(-256,\min\left(255,\operatorname{Round}_{\mathrm{away}}(\mathrm{offsetArray}[i])\right)\right)
      $$
 
-     将$o_i$转换为UINT64，取低9位写入$q_i$的bit 37～45，保留已写入的scale及bit 46：
+     将$o_i$转换为UINT64，取低9位写入$q_i$的bit 37~45，保留已写入的scale及bit 46：
 
      $$
      q_i=(q_i\mathbin{\&}0x4000FFFFFFFF)\mathbin{|}
@@ -143,7 +143,7 @@ aclnnStatus aclnnTransQuantParam(
       <tr>
         <td>quantParam（uint64_t**）</td>
         <td>输出</td>
-        <td>接收编码结果数组的地址，数组元素对应公式中的q。</td>
+        <td>接收输出数组的地址，数组元素对应公式中的q。</td>
         <td><ul><li>传入一个uint64_t*变量的地址，无需预先申请输出数组。</li><li>接口通过calloc申请Host内存并写入*quantParam，调用者使用后须通过std::free释放该内存。</li></ul></td>
         <td>UINT64</td>
         <td>-</td>

@@ -42,7 +42,7 @@
   gradInput = gradOutput * s^\prime(x)
   $$
 
-其中$\sigma(x)$为sigmoid函数，$s(x)$为silu函数，$s^\prime(x)$为silu函数的导数。
+其中$\sigma(x)$为sigmoid函数，$s(x)$为SiLU函数，$s^\prime(x)$为SiLU函数的导数。
 
 ## 函数原型
 
@@ -95,7 +95,7 @@ aclnnStatus aclnnSiluBackward(
       <td>gradOutput（aclTensor*）</td>
       <td>输入</td>
       <td>表示输入梯度。公式中的gradOutput。</td>
-      <td><ul><li>支持空Tensor。</li><li>gradOutput、self与gradInput的数据类型一致，shape满足broadcast关系（shape相同时视为满足broadcast的特例）。</li><li>gradOutput、self与gradInput的shape一致且满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>gradOutput、self与gradInput的数据类型一致，shape满足Broadcast关系（shape相同时视为满足Broadcast的特例）。</li><li>gradOutput、self与gradInput的shape一致且满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -105,7 +105,7 @@ aclnnStatus aclnnSiluBackward(
       <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>表示输入数据。公式中的x，且对应正向的输入参数。</td>
-      <td><ul><li>支持空Tensor。</li><li>gradOutput、self与gradInput的数据类型一致，shape满足broadcast关系（shape相同时视为满足broadcast的特例）。</li><li>gradOutput、self与gradInput的shape一致且满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>gradOutput、self与gradInput的数据类型一致，shape满足Broadcast关系（shape相同时视为满足Broadcast的特例）。</li><li>gradOutput、self与gradInput的shape一致且满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -115,7 +115,7 @@ aclnnStatus aclnnSiluBackward(
       <td>gradInput（aclTensor*）</td>
       <td>输出</td>
       <td>表示对输入数据self求的梯度。公式中的gradInput。</td>
-      <td><ul><li>gradOutput、self与gradInput的数据类型一致，shape满足broadcast关系（shape相同时视为满足broadcast的特例）。</li><li>gradOutput、self与gradInput的shape一致且满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li></ul></td>
+      <td><ul><li>gradOutput、self与gradInput的数据类型一致，shape满足Broadcast关系（shape相同时视为满足Broadcast的特例）。</li><li>gradOutput、self与gradInput的shape一致且满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -181,7 +181,7 @@ aclnnStatus aclnnSiluBackward(
       <td>gradOutput、self或gradInput的数据类型不同或不满足要求。</td>
     </tr>
     <tr>
-      <td>gradOutput、self或gradInput的shape不同或不满足broadcast关系。</td>
+      <td>gradOutput、self或gradInput的shape不同或不满足Broadcast关系。</td>
     </tr>
   </tbody></table>
 

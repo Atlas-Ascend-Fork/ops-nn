@@ -27,7 +27,7 @@
 
 - 计算公式：
 
-  每个通道的元素数`n`为除通道轴外各维长度的乘积。$x_i$、$\mathrm{gradOut}_i$分别为该通道的输入元素和上游梯度元素，$i=0,\ldots,n-1$。
+  每个通道的元素数`n`为除channel轴外各维长度的乘积。$x_i$、$\mathrm{gradOut}_i$分别为该通道的输入元素和上游梯度元素，$i=0,\ldots,n-1$。
 
   - 当`training`为true时：
 
@@ -133,7 +133,7 @@ aclnnStatus aclnnBatchNormBackward(
       <td>gradOut（aclTensor*）</td>
       <td>输入</td>
       <td>表示梯度Tensor，对应公式中的`gradOut`。</td>
-      <td><ul><li>支持空Tensor。</li><li>支持的shape和格式有：2维（对应的格式为NC），3维（对应的格式为NCL），4维（对应的格式为NCHW、NHWC），5维（对应的格式为NCDHW、NDHWC），6-8维（对应的格式为ND）。</li><li>NHWC、NDHWC的通道轴为最后一维，其余所列格式的通道轴为第2维。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>支持的shape和格式有：2维（对应的格式为NC），3维（对应的格式为NCL），4维（对应的格式为NCHW、NHWC），5维（对应的格式为NCDHW、NDHWC），6-8维（对应的格式为ND）。</li><li>NHWC、NDHWC的channel轴为最后一维，其余所列格式的channel轴为第2维。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NC、NCL、NCHW、NHWC、NCDHW、NDHWC、ND</td>
       <td>2-8</td>
@@ -348,10 +348,10 @@ aclnnStatus aclnnBatchNormBackward(
     <tr>
       <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="10">161002</td>
-      <td>input，gradOut，数据类型、数据格式和shape不在支持的范围之内。</td>
+      <td>input、gradOut、数据类型、数据格式和shape不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>weight，runningMean，runningVar，saveMean，saveInvstd非空时，数据类型、数据格式和shape不在支持的范围之内。</td>
+      <td>weight、runningMean、runningVar、saveMean、saveInvstd非空时，数据类型、数据格式和shape不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>outputMask的长度为0。</td>
@@ -366,7 +366,7 @@ aclnnStatus aclnnBatchNormBackward(
       <td>当outputMask[2]为true，gradBias数据类型、数据格式和shape不在支持的范围之内时。</td>
     </tr>
     <tr>
-      <td>weight，runningMean，runningVar，saveMean，saveInvstd，gradWeight（非空时），gradBias（非空时）的shape长度与input shape中channel轴的长度不相等。</td>
+      <td>weight、runningMean、runningVar、saveMean、saveInvstd、gradWeight（非空时）、gradBias（非空时）的shape长度与input shape中channel轴的长度不相等。</td>
     </tr>
     <tr>
       <td>input、gradOut、gradInput（非空时）的数据格式不一致。</td>
