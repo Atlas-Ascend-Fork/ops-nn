@@ -246,6 +246,10 @@ private:
         CalcReduceInput<false>(x, temp, mean, curA);
         AscendC::ReduceSum<float, Pattern::Reduce::RA, true>(mean, temp, reduceTmp, srcShape, false);
         CalcMeanOrRstd<false>(mean, curA);
+        if (r_ == NUM_TWO) {
+            CalcR2Variance(x, rstd, curA);
+            return;
+        }
         CalcReduceInput<true>(x, temp, mean, curA);
         AscendC::ReduceSum<float, Pattern::Reduce::RA, true>(rstd, temp, reduceTmp, srcShape, false);
         CalcMeanOrRstd<true>(rstd, curA);
@@ -288,6 +292,42 @@ private:
                         Muls(reduceReg, xReg, scale, mask);
                     }
                     StoreAlign(tempAddr + index, reduceReg, mask);
+                }
+            }
+        }
+    }
+
+    __aicore__ inline void CalcR2Variance(const LocalTensor<float>& x, const LocalTensor<float>& rstd, uint32_t curA)
+    {
+        __ubuf__ T* xAddr = (__ubuf__ T*)x.GetPhyAddr();
+        // Reuse the x buffer for deviations, same as the generic path.
+        __ubuf__ float* xSubMeanAddr = (__ubuf__ float*)x.GetPhyAddr();
+        __ubuf__ float* rstdAddr = (__ubuf__ float*)rstd.GetPhyAddr();
+        const uint32_t inputOffset = IsSameType<T, float>::value ? 0 : tileA_;
+        const uint32_t inputStride = tileA_ * sizeof(float) / sizeof(T);
+        const uint16_t aLoops = (curA + VL_B32 - 1) / VL_B32;
+        const float epsilon = td_->epsilon;
+        uint32_t maskCount = curA;
+        __VEC_SCOPE__
+        {
+            MaskReg mask;
+            RegTensor<float> x0, x1, h, negH, var, rstdReg;
+            for (uint16_t a = 0; a < aLoops; ++a) {
+                mask = UpdateMask<float>(maskCount);
+                const uint32_t aOffset = a * VL_B32;
+                LoadRegForDtype<T>(xAddr, x0, mask, inputOffset + aOffset);
+                LoadRegForDtype<T>(xAddr, x1, mask, inputOffset + inputStride + aOffset);
+                Sub(h, x0, x1, mask);
+                Muls(h, h, 0.5f, mask);
+                Mul(var, h, h, mask);
+                Muls(negH, h, -1.0f, mask);
+                StoreAlign(xSubMeanAddr + aOffset, h, mask);
+                StoreAlign(xSubMeanAddr + tileA_ + aOffset, negH, mask);
+                if constexpr (IsOutRstd) {
+                    NormCommon::ComputeRstdNewtonRaphsonReg<false>(var, rstdReg, mask, epsilon);
+                    StoreAlign(rstdAddr + aOffset, rstdReg, mask);
+                } else {
+                    StoreAlign(rstdAddr + aOffset, var, mask);
                 }
             }
         }

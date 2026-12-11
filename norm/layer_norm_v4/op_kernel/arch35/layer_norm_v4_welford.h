@@ -214,9 +214,9 @@ private:
                 copyInParamsTail.srcStride = 0;
                 copyInParamsTail.dstStride = 0;
                 DataCopyPad(meanGm[paramAddr + castDmaLoops * VL_F32],
-                            meanTensor[castDmaLoops * VL_MEAN].ReinterpretCast<M>(), copyInParamsTail);
+                            meanTensor.ReinterpretCast<M>()[castDmaLoops * VL_MEAN], copyInParamsTail);
                 DataCopyPad(rstdGm[paramAddr + castDmaLoops * VL_F32],
-                            rstdTensor[castDmaLoops * VL_MEAN].ReinterpretCast<M>(), copyInParamsTail);
+                            rstdTensor.ReinterpretCast<M>()[castDmaLoops * VL_MEAN], copyInParamsTail);
             }
             outQueueMean.FreeTensor(meanTensor);
             outQueueRstd.FreeTensor(rstdTensor);
