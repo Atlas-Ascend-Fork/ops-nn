@@ -111,8 +111,8 @@ cann_ops_nn.situ_glu_grad(
 
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度(shape) |
 | --- | --- | --- | --- | --- | --- |
-| `grad_y` | Tensor | 必选 | 前向输出`y`的梯度。 | float16、float32、bfloat16 | 与`x`一致，但`dim`维度大小为`x.shape[dim] // 2` |
-| `x` | Tensor | 必选 | 前向输入，`dim`维度会被均分为gate与up两部分。`grad_y`与`x`数据类型需一致。 | float16、float32、bfloat16 | 1-8维，`dim`维度为偶数 |
+| `grad_y` | Tensor | 必选 | 前向输出`y`的梯度。 | FLOAT16、FLOAT32、BFLOAT16 | 与`x`一致，但`dim`维度大小为`x.shape[dim] // 2` |
+| `x` | Tensor | 必选 | 前向输入，`dim`维度会被均分为gate与up两部分。`grad_y`与`x`数据类型需一致。 | FLOAT16、FLOAT32、BFLOAT16 | 1-8维，`dim`维度为偶数 |
 | `dim` | int | 可选 | 切分维度，取值范围`[-x.dim(), x.dim()-1]`，默认`-1`，需与前向`situ_glu`一致。 | - | - |
 | `beta` | float | 可选 | SiTU门控部分的缩放系数，需与前向`situ_glu`保持一致，默认`1.0`。 | - | - |
 | `linear_beta` | float | 可选 | up路径线性tanh的缩放系数，需与前向`situ_glu`保持一致，默认`0.0`。 | - | - |

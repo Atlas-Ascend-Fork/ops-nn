@@ -45,7 +45,7 @@
      y = y \cdot smoothScalesOptional
      $$
 
-  4. 然后对y计算最大绝对值并除以$(FP8\_MAX / HIF8\_MAX / INT8\_MAX)$以计算需量化为FLOAT8/HIF8/INT8格式的量化因子：
+  4. 然后对y计算最大绝对值并除以$(FP8\_MAX / HIF8\_MAX / INT8\_MAX)$以计算需量化为FP8/HIF8/INT8格式的量化因子：
 
      $$
      quantScale = row\_max(abs(y)) / (FP8\_MAX / HIF8\_MAX / INT8\_MAX)

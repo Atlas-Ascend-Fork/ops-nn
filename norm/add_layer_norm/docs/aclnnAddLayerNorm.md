@@ -354,7 +354,7 @@ aclnnStatus aclnnAddLayerNorm(
   - 数据格式支持：ND。
 
   <!-- npu="310p" id10 -->
-  - <term>Atlas推理系列产品</term>：x1、x2、beta、gamma、biasOptional五个输入的尾轴长度必须大于等于32 Bytes。
+  - <term>Atlas推理系列产品</term>：x1、x2、beta、gamma、biasOptional五个输入的尾轴长度必须大于等于32字节。
   <!-- end id10 -->
 
 - **各产品支持数据类型说明**

@@ -78,7 +78,7 @@ cann_ops_nn.matmul_emu_split_weight(x, w_high, w_low, *, w_low_scale=0.00390625,
         <td>Tensor</td>
         <td>必选</td>
         <td>激活矩阵，对应公式中的X。K维度必须与w_high/w_low的K维度一致。</td>
-        <td>bfloat16</td>
+        <td>BFLOAT16</td>
         <td>(M, K)</td>
     </tr>
     <tr>
@@ -86,7 +86,7 @@ cann_ops_nn.matmul_emu_split_weight(x, w_high, w_low, *, w_low_scale=0.00390625,
         <td>Tensor</td>
         <td>必选</td>
         <td>高位权重，对应公式中的W_high。由FP32权重截断BF16得到。</td>
-        <td>bfloat16</td>
+        <td>BFLOAT16</td>
         <td>(K, N)</td>
     </tr>
     <tr>
@@ -94,7 +94,7 @@ cann_ops_nn.matmul_emu_split_weight(x, w_high, w_low, *, w_low_scale=0.00390625,
         <td>Tensor</td>
         <td>必选</td>
         <td>低位残差权重，对应公式中的W_low。由FP32权重残差除以scale后截断BF16得到。shape必须与w_high完全一致。</td>
-        <td>bfloat16</td>
+        <td>BFLOAT16</td>
         <td>(K, N)</td>
     </tr>
     <tr>
@@ -151,7 +151,7 @@ cann_ops_nn.matmul_emu_split_weight(x, w_high, w_low, *, w_low_scale=0.00390625,
 ## 约束说明
 
 - 该接口支持推理场景下使用。
-- x、w_high、w_low的数据类型必须为bfloat16，且数据格式仅支持ND。
+- x、w_high、w_low的数据类型必须为BFLOAT16，且数据格式仅支持ND。
 - x、w_high、w_low、result均为2维。
 - x的shape为(M, K)，w_high的shape为(K, N)，w_low的shape必须与w_high完全一致。
 - x的K维度必须与w_high/w_low的K维度一致。

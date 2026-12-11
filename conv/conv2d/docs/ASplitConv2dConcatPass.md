@@ -16,7 +16,7 @@
 - Split/SplitV2节点的切分轴和Concat/ConcatV2节点的组合轴必须都为channel方向；split轴与concat轴的值必须相等，当轴值为-1时仅支持NHWC格式。
 - Split数据输入、Concat输出、Conv2d输入的格式必须一致。
 - Split的每个输出分支只能有一个节点，且该节点必须是Conv2d。
-- Conv2d的filter和bias输入数据类型只支持：float、float16、int8和int32。
+- Conv2d的filter和bias输入数据类型只支持：FLOAT、FLOAT16、INT8和INT32。
 
 ## 支持的型号
 

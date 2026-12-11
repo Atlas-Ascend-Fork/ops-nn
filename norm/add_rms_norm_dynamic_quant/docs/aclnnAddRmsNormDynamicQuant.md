@@ -195,7 +195,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>epsilon（double）</td>
       <td>输入</td>
       <td>用于防止除0，对应公式中的`epsilon`。</td>
-      <td>须为有限正数，建议取1e-6。该参数实际按float32精度参与计算，过小的正数转换后可能变为0，失去防止除0的作用。</td>
+      <td>须为有限正数，建议取1e-6。该参数实际按FLOAT32精度参与计算，过小的正数转换后可能变为0，失去防止除0的作用。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

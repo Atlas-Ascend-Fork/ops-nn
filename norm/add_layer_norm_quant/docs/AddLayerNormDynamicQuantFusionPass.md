@@ -18,10 +18,10 @@ DynamicQuant的smooth操作也可以使用Mul表达，这种情况下，DynamicQ
 
 - dtype约束
   <!-- npu="950" id3 -->
-  - Ascend 950PR&950DT系列产品场景下，AddLayerNorm的x1数据类型支持fp16、bf16、fp32。
+  - Ascend 950PR&950DT系列产品场景下，AddLayerNorm的x1数据类型支持FLOAT16、BFLOAT16、FLOAT32。
   <!-- end id3 -->
   <!-- npu="910b" id4 -->
-  - Atlas A2系列产品场景下，AddLayerNorm的x1数据类型支持fp16、bf16。
+  - Atlas A2系列产品场景下，AddLayerNorm的x1数据类型支持FLOAT16、BFLOAT16。
   <!-- end id4 -->
   - AddLayerNorm的其他输入x2、gamma、beta、bias的dtype须与x1一致。
   - DynamicQuant的输入x须与AddLayerNorm的x1数据类型一致。

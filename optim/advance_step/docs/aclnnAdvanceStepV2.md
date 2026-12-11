@@ -369,7 +369,7 @@ aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/co
   - specNum受每序列输入缓冲的UB预算限制：tokenEachReqs = specNum + 1过大时tiling以Invalid ubRequired失败（561002拒绝），specNum规模上限取决于芯片可用UB。
 - V2路径取值域约束：
   - blockSize与blockTablesStride须小于2^31（tiling校验，违反时报561002）。
-  - 中间计算以int32参与运算：inputPositions、acceptedNum的值及slotMapping计算结果须在int32表示域内。token ID（sampledTokenIds、specToken）按INT64非负全域取值，仅-1哨兵检索经fp32（fp32不可精确表示的非-1值不会误判为哨兵，边界外取值已由用例验证）。
+  - 中间计算以INT32参与运算：inputPositions、acceptedNum的值及slotMapping计算结果须在INT32表示域内。token ID（sampledTokenIds、specToken）按INT64非负全域取值，仅-1哨兵检索经FLOAT32（FLOAT32不可精确表示的非-1值不会误判为哨兵，边界外取值已由用例验证）。
 - 内存约束：本算子不使用workspace（GetWorkspaceSize返回的workspaceSize为0）。
 - 确定性计算：
   - aclnnAdvanceStepV2默认确定性实现。

@@ -124,7 +124,7 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>epsilon（double）</td>
       <td>输入</td>
       <td>表示添加到分母中的值，以确保数值稳定。对应公式中的`epsilon`。</td>
-      <td>取值需要为有限值且大于等于零，建议值为1e-6。该参数实际按float32精度承载：绝对值小于约1.4e-45的数值会下溢为±0（此时与传入0.0的行为一致），绝对值介于约1.4e-45与约1.18e-38之间的数值以非规格化数形式承载（非零但精度下降）。</td>
+      <td>取值需要为有限值且大于等于零，建议值为1e-6。该参数实际按FLOAT32精度承载：绝对值小于约1.4e-45的数值会下溢为±0（此时与传入0.0的行为一致），绝对值介于约1.4e-45与约1.18e-38之间的数值以非规格化数形式承载（非零但精度下降）。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -220,7 +220,7 @@ aclnnStatus aclnnAddRmsNormCast(
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>输入或输出的数据类型不在支持的范围之内；数据格式与ND排布不同（如FRACTAL_NZ）时被拒绝，NHWC/NCHW等连续排布格式不受影响；两输入数据类型不一致（如x2为bfloat16而x1为float16）等参数级违例。</td>
+      <td>输入或输出的数据类型不在支持的范围之内；数据格式与ND排布不同（如FRACTAL_NZ）时被拒绝，NHWC/NCHW等连续排布格式不受影响；两输入数据类型不一致（如x2为BFLOAT16而x1为FLOAT16）等参数级违例。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>

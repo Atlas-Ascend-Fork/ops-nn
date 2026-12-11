@@ -365,9 +365,9 @@ aclnnStatus aclnnMatmulCompressDequant(
     compressor.export(compress_info, './data/compress_info')
     ```
 
-  - **将原始float类型的反量化参数deqScale进行转换，得到aclnn接口需要的uint64数据**
+  - **将原始float类型的反量化参数deqScale进行转换，得到aclnn接口需要的UINT64数据**
 
-    deqScale原始为float类型，以int32读取并转换为int64。
+    deqScale原始为float类型，以INT32读取并转换为INT64。
 
     ```python
     import numpy as np

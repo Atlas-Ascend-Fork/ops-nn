@@ -50,7 +50,7 @@
 
   **阶段2：双轴动态块量化**
 
-  - 场景1，当scaleAlg为0时，即OCP Microscaling Formats (Mx) Specification实现：
+  - 场景1，当scaleAlg为0时，即OCP Microscaling Formats (MX) Specification实现：
     - **Row-wise量化（K方向）**：将X在K维度上按照32个数进行分组，一组32个数 $\{\{V_i\}_{i=1}^{32}\}$ 量化为 $\{mxscale\_row, \{P_i\}_{i=1}^{32}\}$
 
       $$
@@ -95,7 +95,7 @@
         $$
         Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{32})
         $$
-      - 将FP32映射到目标数据类型FP8可表示的范围内，其中$Amax(DType)$是目标精度能表示的最大值（FLOAT8_E4M3FN为448，FLOAT8_E5M2为57344）
+      - 将FLOAT32映射到目标数据类型FP8可表示的范围内，其中$Amax(DType)$是目标精度能表示的最大值（FLOAT8_E4M3FN为448，FLOAT8_E5M2为57344）
         $$
         S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
         $$
@@ -173,7 +173,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>globalAttn（aclTensor*）</td>
       <td>输入</td>
       <td>Global/CLA分支Attention输出，公式中的O_g。</td>
-      <td><ul><li>shape为[T, N, D]，T为动态维度（本rank token数）。</li><li>数据类型与localAttn一致，支持BF16/FP16。</li><li>数据格式为ND（逻辑排布TND，由inputAttnLayout入参指定）。</li><li>不支持空Tensor。</li></ul></td>
+      <td><ul><li>shape为[T, N, D]，T为动态维度（本rank token数）。</li><li>数据类型与localAttn一致，支持BFLOAT16/FLOAT16。</li><li>数据格式为ND（逻辑排布TND，由inputAttnLayout入参指定）。</li><li>不支持空Tensor。</li></ul></td>
       <td>BFLOAT16、FLOAT16</td>
       <td>ND</td>
       <td>3</td>
@@ -183,7 +183,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>localAttn（aclTensor*）</td>
       <td>输入</td>
       <td>Local/SWA分支Attention输出，公式中的O_l。</td>
-      <td><ul><li>shape与globalAttn一致，为[T, N, D]。</li><li>数据类型与globalAttn一致，支持BF16/FP16。</li><li>数据格式为ND（逻辑排布TND）。</li><li>不支持空Tensor。</li></ul></td>
+      <td><ul><li>shape与globalAttn一致，为[T, N, D]。</li><li>数据类型与globalAttn一致，支持BF16/FLOAT16。</li><li>数据格式为ND（逻辑排布TND）。</li><li>不支持空Tensor。</li></ul></td>
       <td>BFLOAT16、FLOAT16</td>
       <td>ND</td>
       <td>3</td>
@@ -223,7 +223,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>scaleAlg（int64_t）</td>
       <td>输入</td>
       <td>表示rowScaleOut和colScaleOut的计算方法。</td>
-      <td><ul><li>取值范围：{0, 1}，取值为0代表场景1（OCP Microscaling Formats (Mx) Specification实现），为1代表场景2（cuBLAS向上取整算法，仅FP8）。</li><li>当dstType为40/41（FP4）时仅支持scaleAlg为0。</li></ul></td>
+      <td><ul><li>取值范围：{0, 1}，取值为0代表场景1（OCP Microscaling Formats (MX) Specification实现），为1代表场景2（cuBLAS向上取整算法，仅FP8）。</li><li>当dstType为40/41（FP4）时仅支持scaleAlg为0。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>

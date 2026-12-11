@@ -105,9 +105,9 @@ cann_ops_nn.situ_glu_group(
 
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度(shape) |
 | --- | --- | --- | --- | --- | --- |
-| `x` | Tensor | 必选 | SiTU输入，`dim`维度会被均分为门控（gate）与上路径（up）两部分。 | float16、float32、bfloat16 | 1-8维，`dim`维度为偶数 |
-| `weight` | Tensor | 可选 | 逐行权重标量，乘到SiTU激活结果上。元素个数等于`x`在`dim`轴之前各维的乘积；`dim=-1`时等于除最后一维外各维的乘积。 | float32 | 1-8维 |
-| `group_index` | Tensor | 可选 | 分组token数，语义由`group_list_type`决定。1维非空，元素值必须大于等于0。count模式（1）下`sum(group_index)`为有效行数；cumsum模式（0）下仅最后一个元素为有效行数，中间元素不参与计算（不要求单调）。总量为0时`realBs`为0，不写出任何行，输出内容全部未定义；总量超过行数时按行数截断。传入时仅前`realBs`行参与计算并写出，其余行不写出（内容未定义），调用方需自行掩码。 | int64 | 1维 |
+| `x` | Tensor | 必选 | SiTU输入，`dim`维度会被均分为门控（gate）与上路径（up）两部分。 | FLOAT16、FLOAT32、BFLOAT16 | 1-8维，`dim`维度为偶数 |
+| `weight` | Tensor | 可选 | 逐行权重标量，乘到SiTU激活结果上。元素个数等于`x`在`dim`轴之前各维的乘积；`dim=-1`时等于除最后一维外各维的乘积。 | FLOAT32 | 1-8维 |
+| `group_index` | Tensor | 可选 | 分组token数，语义由`group_list_type`决定。1维非空，元素值必须大于等于0。count模式（1）下`sum(group_index)`为有效行数；cumsum模式（0）下仅最后一个元素为有效行数，中间元素不参与计算（不要求单调）。总量为0时`realBs`为0，不写出任何行，输出内容全部未定义；总量超过行数时按行数截断。传入时仅前`realBs`行参与计算并写出，其余行不写出（内容未定义），调用方需自行掩码。 | INT64 | 1维 |
 | `dim` | int | 可选 | 切分维度，取值范围`[-x.dim(), x.dim()-1]`，默认`-1`。 | - | - |
 | `beta` | float | 可选 | SiTU门控部分的缩放系数，控制tanh非线性强度。必须为非零值，默认`1.0`。 | - | - |
 | `linear_beta` | float | 可选 | up路径线性tanh的缩放系数。大于0时对up施加有界化变换；小于等于0时up直接透传。默认`0.0`。 | - | - |
@@ -129,7 +129,7 @@ cann_ops_nn.situ_glu_group(
 - `group_index`传入时，元素值必须大于等于0：count模式下总量为`sum(group_index)`，cumsum模式下总量为`group_index[-1]`（中间元素不参与计算，不要求单调）。总量为0时`realBs`为0，不写出任何行，输出内容全部未定义；总量超过行数时按行数截断。仅前realBs行写出，其余行内容未定义，调用方需自行掩码。
 - `group_list_type`支持`0`（cumsum模式）和`1`（count模式），默认`0`；不传`group_index`时无影响，传count语义数据时须显式传`1`；传入其他值返回参数校验失败。
 - 本算子同时支持Ascend 950与Ascend 350（两者共用arch35实现，支持情况相同）。
-- count模式下`sum(group_index)`按行数饱和累加，不会发生int64溢出；`group_index`含负值时算子内部报错终止。
+- count模式下`sum(group_index)`按行数饱和累加，不会发生INT64溢出；`group_index`含负值时算子内部报错终止。
 
 ## 确定性计算
 

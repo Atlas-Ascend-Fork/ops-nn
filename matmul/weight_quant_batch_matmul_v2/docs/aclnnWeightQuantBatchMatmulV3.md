@@ -132,7 +132,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulV3(
         <td>antiquantScale</td>
         <td>输入</td>
         <td>实现输入反量化计算的反量化scale参数，反量化公式中的输入`antiquantScale`。</td>
-        <td>当数据类型为FLOAT16、BFLOAT16时，要求和输入`x`的数据类型保持一致。当数据类型为UINT64、INT64时，x仅支持FLOAT16，不转置，weight仅支持int8，ND转置，模式仅支持per_channel，quantScaleOptional和quantOffsetOptional必须为空，m仅支持[1, 96]，k和n要求64对齐，需要首先配合aclnnCast接口完成FLOAT16到FLOAT32的转换，再配合aclnnTransQuantParamV2接口完成FLOAT32到UINT64的转换，<a href="../../../quant/trans_quant_param_v2/docs/aclnnTransQuantParamV2.md" target="_blank">详情可参考</a></td>
+        <td>当数据类型为FLOAT16、BFLOAT16时，要求和输入`x`的数据类型保持一致。当数据类型为UINT64、INT64时，x仅支持FLOAT16，不转置，weight仅支持INT8，ND转置，模式仅支持per_channel，quantScaleOptional和quantOffsetOptional必须为空，m仅支持[1, 96]，k和n要求64对齐，需要首先配合aclnnCast接口完成FLOAT16到FLOAT32的转换，再配合aclnnTransQuantParamV2接口完成FLOAT32到UINT64的转换，<a href="../../../quant/trans_quant_param_v2/docs/aclnnTransQuantParamV2.md" target="_blank">详情可参考</a></td>
         <td>FLOAT16、BFLOAT16、UINT64<sup>1</sup>、INT64<sup>1</sup>、FLOAT8_E8M0<sup>2</sup></td>
         <td>ND</td>
         <td>
@@ -148,7 +148,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulV3(
         <td>antiquantOffsetOptional</td>
         <td>输入</td>
         <td>实现输入反量化计算的反量化offset参数，反量化公式中的输入`antiquantOffset`。</td>
-        <td>当数据类型为FLOAT16、BFLOAT16时，要求和输入`x`的数据类型保持一致。当数据类型为INT32时，数据范围限制为[-128, 127]，x仅支持FLOAT16，weight仅支持int8，antiquantScale仅支持UINT64/INT64。可选输入，当不需要时为空指针</td>
+        <td>当数据类型为FLOAT16、BFLOAT16时，要求和输入`x`的数据类型保持一致。当数据类型为INT32时，数据范围限制为[-128, 127]，x仅支持FLOAT16，weight仅支持INT8，antiquantScale仅支持UINT64/INT64。可选输入，当不需要时为空指针</td>
         <td>FLOAT16、BFLOAT16、INT32<sup>1</sup></td>
         <td>ND</td>
         <td>要求与`antiquantScale`一致</td>
@@ -415,7 +415,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulV3(
     - `innerPrecise`参数不生效。
     - MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)下，`antiquantGroupSize`固定为32，且要求`k > 32`（即`k > antiquantGroupSize`）。
 
-    <a id="a16w8场景约束"></a>
+    <a id="A16W8场景约束"></a>
 
     <details>
     <summary>A16W8场景约束</summary>
@@ -438,7 +438,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulV3(
 
     </details>
 
-    <a id="a16w4场景约束"></a>
+    <a id="A16W4场景约束"></a>
 
     <details>
     <summary>A16W4场景约束</summary>

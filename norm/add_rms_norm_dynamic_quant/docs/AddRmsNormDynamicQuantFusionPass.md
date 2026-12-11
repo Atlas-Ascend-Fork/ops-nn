@@ -14,14 +14,14 @@
 
 ## 使用约束
 
-- 融合前AddRmsNorm和DynamicQuant算子输入类型需要保持一致（即全是fp16或者bf16）。
+- 融合前AddRmsNorm和DynamicQuant算子输入类型需要保持一致（即全是FLOAT16或者BFLOAT16）。
   <!-- npu="A3,910b" id4 -->
 - DynamicQuant的输出yout的约束：
   <!-- npu="910b" id5 -->
-  - Atlas A2系列产品：yout仅支持量化类型为int8。
+  - Atlas A2系列产品：yout仅支持量化类型为INT8。
   <!-- end id5 -->
   <!-- npu="A3" id6 -->
-  - Atlas A3系列产品：yout仅支持量化类型为int8。
+  - Atlas A3系列产品：yout仅支持量化类型为INT8。
   <!-- end id6 -->
   <!-- end id4 -->
 

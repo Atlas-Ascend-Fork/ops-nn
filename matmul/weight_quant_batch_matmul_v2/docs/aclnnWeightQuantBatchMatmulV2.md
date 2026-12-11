@@ -299,7 +299,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulV2(
         <td>传入x、weight、antiquantScale、antiquantOffsetOptional、quantScaleOptional、quantOffsetOptional、biasOptional、y的连续性不符合要求。</td>
       </tr>
       <tr>
-        <td>x为bfloat16，weight为float4_e2m1或者float32时，bias数据类型只支持bfloat16。</td>
+        <td>x为BFLOAT16，weight为float4_e2m1或者FLOAT32时，bias数据类型只支持BFLOAT16。</td>
       </tr>
       <tr>
         <td>ACLNN_ERR_RUNTIME_ERROR</td>
@@ -445,7 +445,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulV2(
     - `quantScaleOptional`和`quantOffsetOptional`为预留参数，暂未使用，固定传入空指针。
     - MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)下，`antiquantGroupSize`固定为32，且要求`k > 32`（即`k > antiquantGroupSize`）。
 
-    <a id="a16w8场景约束"></a>
+    <a id="A16W8场景约束"></a>
     <details>
     <summary>A16W8场景约束</summary>
 
@@ -467,7 +467,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulV2(
 
     </details>
 
-    <a id="a16w4场景约束"></a>
+    <a id="A16W4场景约束"></a>
     <details>
     <summary>A16W4场景约束</summary>
 

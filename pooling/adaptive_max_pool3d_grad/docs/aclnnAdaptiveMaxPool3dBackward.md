@@ -212,7 +212,7 @@ aclnnStatus aclnnAdaptiveMaxPool3dBackward(
         <td>gradOutput与indices的shape不一致，self和gradInput的shape不一致。</td>
       </tr>
       <tr>
-        <td>A2、A3的depth * height * width > max int32，超出了indices的表示范围。</td>
+        <td>A2、A3的depth * height * width > max INT32，超出了indices的表示范围。</td>
       </tr>
     </tbody>
     </table>

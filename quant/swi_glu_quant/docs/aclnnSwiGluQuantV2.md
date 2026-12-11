@@ -23,8 +23,8 @@
 
 ## 功能说明
 
-- 接口功能：在SwiGLU后添加quant操作，实现输入x的SwiGluQuant计算，支持int8或int4量化输出。
-- 接口功能差异点说明：相比于aclnnSwiGluQuant接口，aclnnSwiGluQuantV2新增支持groupIndexOptional传入cumsum模式和count模式，通过groupListType控制不同的模式；新增支持非MoE（groupIndexOptional传空）的场景；新增支持int8或int4量化输出yOut，通过dstType控制不同的量化输出数据类型。
+- 接口功能：在SwiGLU后添加quant操作，实现输入x的SwiGluQuant计算，支持INT8或INT4量化输出。
+- 接口功能差异点说明：相比于aclnnSwiGluQuant接口，aclnnSwiGluQuantV2新增支持groupIndexOptional传入cumsum模式和count模式，通过groupListType控制不同的模式；新增支持非MoE（groupIndexOptional传空）的场景；新增支持INT8或INT4量化输出yOut，通过dstType控制不同的量化输出数据类型。
 - 算子支持范围：当前SwiGluQuant支持MoE场景（传入groupIndexOptional）和非MoE场景（groupIndexOptional传空），SwiGluQuant的输入x和group_index来自于GroupedMatMul算子和MoeInitRouting的输出，通过group_index入参实现MoE分组动态量化、静态per_tensor量化、静态per_channel量化功能。
 - MoE场景动态量化计算公式：
   $$
@@ -37,7 +37,7 @@
   $$
     Y = Cast(Mul(Y_{tmp}, Scale))
   $$
-     其中，A表示输入x的前半部分，B表示输入x的后半部分，g表示group_index，G为group_index的分组数量。int8量化时，$dstTypeScale = 127$（127是int8的最大值）；int4量化时，$dstTypeScale = 7$（7是int4的最大值）。
+     其中，A表示输入x的前半部分，B表示输入x的后半部分，g表示group_index，G为group_index的分组数量。INT8量化时，$dstTypeScale = 127$（127是INT8的最大值）；INT4量化时，$dstTypeScale = 7$（7是INT4的最大值）。
 
 - MoE场景静态量化计算公式：
   $$
@@ -60,7 +60,7 @@
   $$
     Y = Cast(Mul(Y_{tmp}, Scale))
   $$
-     其中，A表示输入x的前半部分，B表示输入x的后半部分。int8量化时，$dstTypeScale = 127$（127是int8的最大值）；int4量化时，$dstTypeScale = 7$（7是int4的最大值）。
+     其中，A表示输入x的前半部分，B表示输入x的后半部分。INT8量化时，$dstTypeScale = 127$（127是INT8的最大值）；INT4量化时，$dstTypeScale = 7$（7是INT4的最大值）。
 
 - 非MoE场景（groupIndexOptional传空）静态量化计算公式：
   $$
@@ -200,7 +200,7 @@ aclnnStatus aclnnSwiGluQuantV2(
       <td>dstType（int64_t）</td>
       <td>输入</td>
       <td>计算输入。</td>
-      <td>用户必须传参，2表示yOut为int8量化输出、29表示yOut为int4量化输出。当前仅支持输入2和29，默认值是2。</td>
+      <td>用户必须传参，2表示yOut为INT8量化输出、29表示yOut为INT4量化输出。当前仅支持输入2和29，默认值是2。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

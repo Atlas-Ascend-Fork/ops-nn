@@ -113,7 +113,7 @@ aclnnStatus aclnnInplaceCelu(
       <td>alpha（aclScalar*）</td>
       <td>输入</td>
       <td>表示CELU激活函数的激活系数，公式中的α。</td>
-      <td><ul><li>数据类型需要是可转换为FLOAT的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</li><li>α转换为float32后必须为有限非零值。</li></ul></td>
+      <td><ul><li>数据类型需要是可转换为FLOAT的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</li><li>α转换为FLOAT32后必须为有限非零值。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -197,7 +197,7 @@ aclnnStatus aclnnInplaceCelu(
       <td>alpha等于0。</td>
     </tr>
     <tr>
-      <td>alpha转换为float32后为非有限值或下溢为0。</td>
+      <td>alpha转换为FLOAT32后为非有限值或下溢为0。</td>
     </tr>
   </tbody></table>
 
@@ -284,7 +284,7 @@ aclnnStatus aclnnInplaceCelu(
       <td>alpha（aclScalar*）</td>
       <td>输入</td>
       <td>表示CELU激活函数的激活系数，公式中的α。</td>
-      <td><ul><li>数据类型需要是可转换为FLOAT的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</li><li>α转换为float32后必须为有限非零值。</li></ul></td>
+      <td><ul><li>数据类型需要是可转换为FLOAT的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</li><li>α转换为FLOAT32后必须为有限非零值。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -353,7 +353,7 @@ aclnnStatus aclnnInplaceCelu(
       <td>alpha等于0。</td>
     </tr>
     <tr>
-      <td>alpha转换为float32后为非有限值或下溢为0。</td>
+      <td>alpha转换为FLOAT32后为非有限值或下溢为0。</td>
     </tr>
   </tbody></table>
 

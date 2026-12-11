@@ -41,7 +41,7 @@
 
   其中：
 
-  - max\_of\_output\_type根据dstType确定：FLOAT8\_E5M2为FP8\_E5M2\_MAX（57344），FLOAT8\_E4M3FN为FP8\_E4M3\_MAX（448），HIFLOAT8为HIFLOAT8\_MAX（32768），INT8为INT8\_MAX（127）；当dstTypeMax非0时取dstTypeMax的值。
+  - max\_of\_output\_type根据dstType确定：FP8\_E5M2为FP8\_E5M2\_MAX（57344），FP8\_E4M3FN为FP8\_E4M3\_MAX（448），HIFLOAT8为HIFLOAT8\_MAX（32768），INT8为INT8\_MAX（127）；当dstTypeMax非0时取dstTypeMax的值。
   - block\_reduce\_max代表求每个block中的最大值。
 
 ## 函数原型

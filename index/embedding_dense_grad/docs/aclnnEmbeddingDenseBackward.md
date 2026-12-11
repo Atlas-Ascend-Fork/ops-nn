@@ -122,13 +122,13 @@
 <!-- npu="910" id11 -->
 - <term>Atlas训练系列产品</term>：
   - 对于scale为true的场景，设定grad最后一维为embeddingDim，其大小超出指定范围时会被拦截报错。其合理范围如下：
-    - indices为int32时，需满足
+    - indices为INT32时，需满足
 
       $$
       embeddingDim < \frac{180192 - countsSize * 4}{36}
       $$
 
-      - indices为int64时，需满足
+      - indices为INT64时，需满足
 
       $$
       embeddingDim < \frac{180192 - countsSize * 8}{20}

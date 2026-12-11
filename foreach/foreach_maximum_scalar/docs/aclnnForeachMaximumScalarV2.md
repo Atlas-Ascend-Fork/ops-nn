@@ -118,7 +118,7 @@ aclnnStatus aclnnForeachMaximumScalarV2(
     <tr>
       <td>workspaceSize（uint64_t*）</td>
       <td>输出</td>
-      <td>返回需要在Device侧申请的workspace大小，单位为Byte。</td>
+      <td>返回需要在Device侧申请的workspace大小，单位为字节。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

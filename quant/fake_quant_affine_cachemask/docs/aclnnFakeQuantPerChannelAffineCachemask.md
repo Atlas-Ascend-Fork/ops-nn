@@ -245,7 +245,7 @@ aclnnStatus aclnnFakeQuantPerChannelAffineCachemask(
       <td>scale或zeroPoint的size与self在axis轴上的size大小不一致。</td>
     </tr>
     <tr>
-      <td>quantMin大于quantMax，或quantMin/quantMax绝对值不小于2^24（超出FP32可精确表示的整数域）。</td>
+      <td>quantMin大于quantMax，或quantMin/quantMax绝对值不小于2^24（超出FLOAT32可精确表示的整数域）。</td>
     </tr>
   </tbody>
   </table>

@@ -243,7 +243,7 @@ $$
 \mathbf{y}_{\text{quant}}[n, j] = \text{cast\_fp8\_rint}(\mathbf{y}_{\text{cast\_in}}[n, j])
 $$
 
-其中`cast_fp8_rint`为FP32到FP8的类型转换，采用**RINT（就近舍入）**模式。
+其中`cast_fp8_rint`为FLOAT32到FP8的类型转换，采用**RINT（就近舍入）**模式。
 
 </details>
 
@@ -285,7 +285,7 @@ $$
 e_i = \lceil \log_2(s_i^{\text{raw}}) \rceil
 $$
 
-等价于基于FP32位模式计算：
+等价于基于FLOAT32位模式计算：
 
 $$
 e_i = E(s_i^{\text{raw}}) - 127 + \mathbf{1}_{\text{mantissa}(s_i^{\text{raw}}) \ne 0}

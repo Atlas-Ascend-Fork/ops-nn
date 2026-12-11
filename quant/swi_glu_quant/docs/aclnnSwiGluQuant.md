@@ -36,7 +36,7 @@
   $$
     Y = Cast(Mul(Y_{tmp}, scale))
   $$
-     其中，A表示输入x的前半部分，B表示输入x的后半部分，g表示group_index，G为group_index的分组数量。int8量化时，$dstTypeScale = 127$（127是int8的最大值）；int4量化时，$dstTypeScale = 7$（7是int4的最大值）。INT4输出时每字节打包2个值，取值范围为[-8, 7]。
+     其中，A表示输入x的前半部分，B表示输入x的后半部分，g表示group_index，G为group_index的分组数量。INT8量化时，$dstTypeScale = 127$（127是INT8的最大值）；INT4量化时，$dstTypeScale = 7$（7是INT4的最大值）。INT4输出时每字节打包2个值，取值范围为[-8, 7]。
 
 - 静态量化计算公式：
 

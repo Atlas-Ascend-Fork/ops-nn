@@ -41,7 +41,7 @@
 ## 功能说明
 
 - 接口功能：稀疏SiTU门控激活与MXFP8（e4m3fn，blocksize=32）尾轴动态量化融合算子，面向MoE分组场景。输入`x`末维为拼接的gate/up两半（2\*EPR），输出量化结果`y`（float8_e4m3fn）与缩放因子`y_scale`（float8_e8m0）；激活结果驻留片上，与串联两个小算子`npu_situ_and_mul_sparse -> npu_dynamic_mx_quant(dst=e4m3fn)`在有效行内逐位一致。
-- 计算公式：同[aclnnSituGluGroupQuant](./aclnnSituGluGroupQuant.md)功能说明（激活在fp32域单次退出舍入；每32元素一组按OCP MX语义量化；可选weight按行缩放）。
+- 计算公式：同[aclnnSituGluGroupQuant](./aclnnSituGluGroupQuant.md)功能说明（激活在FLOAT32域单次退出舍入；每32元素一组按OCP MX语义量化；可选weight按行缩放）。
 
 ## 函数原型
 
@@ -66,9 +66,9 @@ cann_ops_nn.situ_glu_group_quant(
 
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度(shape) |
 | --- | --- | --- | --- | --- | --- |
-| `x` | Tensor | 必选 | 待激活量化的数据，末维为拼接的gate/up两半（2*EPR），末维必须为正偶数。 | float16、bfloat16 | 1-24维（y_scale比x多一维，框架shape上限25维）；EPR=末维/2 ∈ [128, 3072]且为32的倍数 |
-| `weight` | Tensor | 可选 | 逐token（行）缩放因子，按全局行号索引；元素个数必须等于`x`展开后的总行数；不传则不缩放。 | float32 | 1维 |
-| `group_index` | Tensor | 可选 | 每个专家分到的token行数；不传为全行模式，传入为分组语义（validRows = min(sum,总行数)，padding行不写出）。必须配合`group_list_type=1`。 | int64 | 1维 |
+| `x` | Tensor | 必选 | 待激活量化的数据，末维为拼接的gate/up两半（2*EPR），末维必须为正偶数。 | FLOAT16、BFLOAT16 | 1-24维（y_scale比x多一维，框架shape上限25维）；EPR=末维/2 ∈ [128, 3072]且为32的倍数 |
+| `weight` | Tensor | 可选 | 逐token（行）缩放因子，按全局行号索引；元素个数必须等于`x`展开后的总行数；不传则不缩放。 | FLOAT32 | 1维 |
+| `group_index` | Tensor | 可选 | 每个专家分到的token行数；不传为全行模式，传入为分组语义（validRows = min(sum,总行数)，padding行不写出）。必须配合`group_list_type=1`。 | INT64 | 1维 |
 | `beta` | float | 可选 | gate支路的SiTU激活参数，必须大于0。建议取值在[2^-10, 2^10]范围内：极大beta配合小幅度输入时，激活链的浮点大数相消会使结果退化为0（指令序实现口径，与上游实现逐位一致）。默认`1.0`。 | - | - |
 | `linear_beta` | float | 可选 | up支路软限幅参数：`<=0`禁用（up直通），`>0`启用（幅度钳位 ±linear_beta）。建议取值在[2^-10, 2^10]范围内（同beta的相消精度边界）。默认`0.0`（禁用）。 | - | - |
 | `activate_left` | bool | 可选 | gate/up方向选择：`True`表示gate为前半、up为后半；`False`表示gate为后半、up为前半。默认`False`。 | - | - |

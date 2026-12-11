@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：对张量x进行旋转变换，然后执行可选的clamp操作，最后执行对称动态量化（目的数据类型为int8或者quint4x2）或者MX量化（目的数据类型为FLOAT4类、FLOAT8类）。
+- 接口功能：对张量x进行旋转变换，然后执行可选的clamp操作，最后执行对称动态量化（目的数据类型为INT8或者quint4x2）或者MX量化（目的数据类型为FLOAT4类、FP8类）。
 - 计算公式：
   1. 旋转变换
 
@@ -53,7 +53,7 @@
         s_i = \frac{\max_{j \in [0,\ n-1]} |Y_{i,j}|}{C_{\text{MAX}}}
         $$
 
-        其中：$s_i$ 是第 $i$ 行的缩放因子；$C_{\text{MAX}}$ 是量化范围最大值，int8取127，quint4x2取7。
+        其中：$s_i$ 是第 $i$ 行的缩放因子；$C_{\text{MAX}}$ 是量化范围最大值，INT8取127，quint4x2取7。
       - 量化计算
 
         $$
@@ -91,7 +91,7 @@
           Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
           $$
 
-        - 将FP32映射到目标数据类型FP8可表示的范围内，其中$Amax(DType)$是目标精度能表示的最大值：
+        - 将FLOAT32映射到目标数据类型FP8可表示的范围内，其中$Amax(DType)$是目标精度能表示的最大值：
 
           $$
           S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
@@ -130,7 +130,7 @@
             Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
             $$
 
-          - 将FP32映射到目标数据类型可表示的范围内，其中当dst_max_value = 0时，$Amax(DType)$是目标精度能表示的最大值；当dst_max_value != 0时，$Amax(DType)$是dst_max_value传入值：
+          - 将FLOAT32映射到目标数据类型可表示的范围内，其中当dst_max_value = 0时，$Amax(DType)$是目标精度能表示的最大值；当dst_max_value != 0时，$Amax(DType)$是dst_max_value传入值：
 
             $$
             S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
@@ -427,8 +427,8 @@ aclnnStatus aclnnRotateQuant(
   - x的shape为(M, N)，rotation的shape为(K, K)。
   - rotation的shape必须是方阵(K, K)。
   - x第二维的长度(N)必须是K的整数倍，N必须可以整除8。
-  - 当yOut的输出类型为int8时，y的shape必须和x相同(M, N)。
-  - 当yOut的输出类型为int32时，y的shape必须为(M, N//8)。
+  - 当yOut的输出类型为INT8时，y的shape必须和x相同(M, N)。
+  - 当yOut的输出类型为INT32时，y的shape必须为(M, N//8)。
   - x和rotation的数据类型必须相同。
   - scaleOut的shape必须是(M)，数据类型为FLOAT。
   - alpha为可选输入，当前版本仅支持传入空指针。

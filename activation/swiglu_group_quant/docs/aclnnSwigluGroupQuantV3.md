@@ -79,7 +79,7 @@ $$
 未提供`groupIndexOptional`时，$T_{\text{valid}}=T$。
 
 例如，groupListType=1的`[2, 3, 0]`与groupListType=2的`[[7, 2], [1, 3], [9, 0]]`都表示前5个token有效
-（假设$T\geq5$）。Block/MX/HiFloat4的groupListType=2归约要求count及其总和处于int32非负范围。
+（假设$T\geq5$）。Block/MX/HiFloat4的groupListType=2归约要求count及其总和处于INT32非负范围。
 
 **quantMode=2/3：按组HiFloat8量化**
 
@@ -135,7 +135,7 @@ $$
 
 其中$\alpha=\text{alpha}$、$\beta=\text{bias}$。
 当`alpha=1.0`、`bias=0.0`时，激活的数学公式退化为标准SwiGLU。
-mode 5的激活结果会舍入到输入的FLOAT16/BFLOAT16类型，mode 1的FP8路径则保留FP32结果参与量化，
+mode 5的激活结果会舍入到输入的FLOAT16/BFLOAT16类型，mode 1的FP8路径则保留FLOAT32结果参与量化，
 因此两者不保证逐位一致。
 
 </details>
@@ -150,7 +150,7 @@ Y_{\text{weighted}}[t,h]=Y_{\text{act}}[t,h]\cdot w[t]
 $$
 
 未提供weight时，$Y_{\text{weighted}}=Y_{\text{act}}$。
-mode 5支持FLOAT16、BFLOAT16或FLOAT32的weight，乘法按FP32计算后再次舍入到输入类型。
+mode 5支持FLOAT16、BFLOAT16或FLOAT32的weight，乘法按FLOAT32计算后再次舍入到输入类型。
 其他模式的weight为FLOAT32。
 
 `outputOrigin=true`时，`yOriginOut`输出weight加权前的SwiGLU结果，数据类型与`x`一致。
@@ -514,7 +514,7 @@ aclnnStatus aclnnSwigluGroupQuantV3(
 - 确定性计算：aclnnSwigluGroupQuantV3沿用各量化模式的确定性实现。
 - **非连续输入**：x、weightOptional、groupIndexOptional支持由aclnn自动转连续，调用方无需预先自行连续化；连续化后仍须满足对应模式的shape和数据类型约束。
 - **groupListType**：仅支持1和2。groupListType=1为`[G]` count列表；groupListType=2为`[E, 2]`二元组列表，必须提供groupIndexOptional，非连续输入由aclnn自动转连续。0（cumsum边界列表）及其他值不支持。
-- **count约束**：count非负，提供的groupIndexOptional不得为空Tensor。groupListType=2中group_id不参与计算。Block/MX/HiFloat4的groupListType=2归约使用int32，要求各count及其总和不超过$2^{31}-1$。
+- **count约束**：count非负，提供的groupIndexOptional不得为空Tensor。groupListType=2中group_id不参与计算。Block/MX/HiFloat4的groupListType=2归约使用INT32，要求各count及其总和不超过$2^{31}-1$。
 - **分组语义**：mode 0/1/4仅按count总和截断有效token前缀；mode 2/3按列表顺序划分组区间，count总和不得超过$T$，scale按组序号而非group_id对应。
 - **mode 5**：groupListType必须为1，groupIndexOptional和scaleOptional必须为nullptr；输入为二维`[T,D]`，非空输入的`D >= 64`且`D % 64 == 0`；blockSize为0或32，roundScale为true。
 - **mode 0/1/4**：mode 1非空输入的`D >= 64`且`D % 64 == 0`；mode 0/4非空输入的`D >= 256`且`D % 256 == 0`。mode 1/4的输入维度为2-7维；mode 0为2-8维。支持空输入Tensor，传入的groupIndexOptional本身仍须非空。

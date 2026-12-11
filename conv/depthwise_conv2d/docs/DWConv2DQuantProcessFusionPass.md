@@ -6,13 +6,13 @@
 
 ### Bias优化模式
 
-平台支持DepthwiseConv2D量化实现且输入通道数大于fp16的C0（通常为16）或DepthwiseConv2D不支持float16时，保留量化计算结构，新增QuantBiasOptimization host cpu算子：将bias与AscendDequant的deq_scale、AscendQuant的offset/scale联合折算为int32量化bias；AscendQuant的offset写入DepthwiseConv2D的offset_x属性；无bias输入时自动补充全零bias。DepthwiseConv2D保持int8量化输入。
+平台支持DepthwiseConv2D量化实现且输入通道数大于FLOAT16的C0（通常为16）或DepthwiseConv2D不支持FLOAT16时，保留量化计算结构，新增QuantBiasOptimization host cpu算子：将bias与AscendDequant的deq_scale、AscendQuant的offset/scale联合折算为INT32量化bias；AscendQuant的offset写入DepthwiseConv2D的offset_x属性；无bias输入时自动补充全零bias。DepthwiseConv2D保持INT8量化输入。
 
 ![Bias优化模式](../../../docs/zh/figures/DWConv2DQuantProcessFusionPass_1.png)
 
 ### 量化回退模式
 
-平台不支持DepthwiseConv2D量化实现，或输入通道数不大于fp16的C0且DepthwiseConv2D支持float16时，删除AscendQuant与AscendDequant节点，weight与bias分别经QuantWeightRollBack、QuantBiasRollBack host cpu算子按scale预乘回退为float16数据，DepthwiseConv2D及其输入输出整链调整为float16。
+平台不支持DepthwiseConv2D量化实现，或输入通道数不大于FLOAT16的C0且DepthwiseConv2D支持FLOAT16时，删除AscendQuant与AscendDequant节点，weight与bias分别经QuantWeightRollBack、QuantBiasRollBack host cpu算子按scale预乘回退为FLOAT16数据，DepthwiseConv2D及其输入输出整链调整为FLOAT16。
 
 ![量化回退模式](../../../docs/zh/figures/DWConv2DQuantProcessFusionPass_2.png)
 

@@ -10,7 +10,7 @@
 
 ## 使用约束
 
-- 算子dtype只支持FP32。
+- 算子dtype只支持FLOAT32。
 - format只支持ND/NCHW/NHWC。
 - Matmul算子左矩阵输入必须为2维，右矩阵输入必须为三维，且右矩阵最后一维shape为1。
 - 所有Transpose算子输入必须是3维，且最后一维shape为1，其功能为交换shape前两维，不支持动态shape。

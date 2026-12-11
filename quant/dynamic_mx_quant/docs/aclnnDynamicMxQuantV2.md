@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：目的数据类型为FLOAT4类、FLOAT8类的MX量化。在给定的轴axis上，根据每blocksize个数，计算出这组数对应的量化尺度mxscale作为输出mxscaleOut的对应部分，然后对这组数每一个除以mxscale，根据round_mode转换到对应的dstType，得到量化结果y作为输出yOut的对应部分。在dstType为FLOAT8_E4M3FN、FLOAT8_E5M2时，根据scaleAlg的取值来指定计算mxscale的不同算法。相较于aclnnDynamicMxQuant，本接口新增dstTypeMax参数，可以根据dstTypeMax设置目标数据类型的最大值。
+- 接口功能：目的数据类型为FLOAT4类、FP8类的MX量化。在给定的轴axis上，根据每blocksize个数，计算出这组数对应的量化尺度mxscale作为输出mxscaleOut的对应部分，然后对这组数每一个除以mxscale，根据round_mode转换到对应的dstType，得到量化结果y作为输出yOut的对应部分。在dstType为FLOAT8_E4M3FN、FLOAT8_E5M2时，根据scaleAlg的取值来指定计算mxscale的不同算法。相较于aclnnDynamicMxQuant，本接口新增dstTypeMax参数，可以根据dstTypeMax设置目标数据类型的最大值。
 
 - 计算公式：
   - 场景1，当scaleAlg为0时：
@@ -52,7 +52,7 @@
       $$
       Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
       $$
-    - 将FP32映射到目标数据类型FP8可表示的范围内，其中$Amax(DType)$是目标精度能表示的最大值。
+    - 将FLOAT32映射到目标数据类型FP8可表示的范围内，其中$Amax(DType)$是目标精度能表示的最大值。
       $$
       S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
       $$
@@ -81,7 +81,7 @@
       $$
       Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
       $$
-      - 将FP32映射到目标数据类型可表示的范围内，其中当dstTypeMax = 0时，$Amax(DType)$是目标精度能表示的最大值；当dstTypeMax != 0时，$Amax(DType)$是dst_max_value传入值。
+      - 将FLOAT32映射到目标数据类型可表示的范围内，其中当dstTypeMax = 0时，$Amax(DType)$是目标精度能表示的最大值；当dstTypeMax != 0时，$Amax(DType)$是dst_max_value传入值。
       $$
       S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
       $$
@@ -203,7 +203,7 @@ aclnnStatus aclnnDynamicMxQuantV2(
       <td>scaleAlg（int64_t）</td>
       <td>输入</td>
       <td>表示mxscaleOut的计算方法，对应公式中的scaleAlg。</td>
-      <td><ul><li>支持取值0、1和2，取值为0代表场景1，为1代表场景2，为2代表场景3。</li><li>当dstType为FLOAT4_E1M2时仅支持取值为0；当dstType为FLOAT4_E2M1时仅支持取值为0和2；当dstType为FLOAT8时仅支持取值为0和1。</li></ul></td>
+      <td><ul><li>支持取值0、1和2，取值为0代表场景1，为1代表场景2，为2代表场景3。</li><li>当dstType为FLOAT4_E1M2时仅支持取值为0；当dstType为FLOAT4_E2M1时仅支持取值为0和2；当dstType为FP8时仅支持取值为0和1。</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>-</td>

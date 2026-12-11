@@ -6,13 +6,13 @@
 
 ### Bias优化模式
 
-输入通道数大于fp16的C0（通常为16）或Conv2D不支持float16时，保留量化计算结构，新增QuantBiasOptimization host cpu算子：将bias与AscendDequant的deq_scale、AscendQuant的offset/scale联合折算为int32量化bias；AscendQuant的offset写入Conv2D的offset_x属性；无bias输入时自动补充全零bias。Conv2D保持int8量化输入。
+输入通道数大于FLOAT16的C0（通常为16）或Conv2D不支持FLOAT16时，保留量化计算结构，新增QuantBiasOptimization host cpu算子：将bias与AscendDequant的deq_scale、AscendQuant的offset/scale联合折算为INT32量化bias；AscendQuant的offset写入Conv2D的offset_x属性；无bias输入时自动补充全零bias。Conv2D保持INT8量化输入。
 
 ![Bias优化模式](../../../docs/zh/figures/Conv2DQuantProcessFusionPass_1.png)
 
 ### 量化回退模式
 
-输入通道数不大于fp16的C0且Conv2D支持float16时，删除AscendQuant与AscendDequant节点，weight与bias分别经QuantWeightRollBack、QuantBiasRollBack host cpu算子按scale预乘回退为float16数据，Conv2D及其输入输出整链调整为float16。
+输入通道数不大于FLOAT16的C0且Conv2D支持FLOAT16时，删除AscendQuant与AscendDequant节点，weight与bias分别经QuantWeightRollBack、QuantBiasRollBack host cpu算子按scale预乘回退为FLOAT16数据，Conv2D及其输入输出整链调整为FLOAT16。
 
 ![量化回退模式](../../../docs/zh/figures/Conv2DQuantProcessFusionPass_2.png)
 
@@ -23,7 +23,7 @@
 - AscendQuant、Pad、Conv2D、AscendDequant候选节点融合后不能构成环。
 - Bias优化模式下，AscendDequant的deq_scale输入必须为常量且为一维Tensor。
 - AscendQuant输入的C维为未知（动态shape）时跳过融合。
-- 平台仅支持float16（不支持float32）或AIPP首层量化场景下，量化回退模式自动升级为Bias优化模式。
+- 平台仅支持FLOAT16（不支持FLOAT32）或AIPP首层量化场景下，量化回退模式自动升级为Bias优化模式。
 
 ## 支持的型号
 

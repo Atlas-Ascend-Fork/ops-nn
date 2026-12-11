@@ -34,7 +34,7 @@
 
 ## 使用约束
 
-- 仅支持Conv2D的输入输出Dtypes组合为：int8输入int32输出，或fp16输入fp16输出。
+- 仅支持Conv2D的输入输出Dtypes组合为：INT8输入INT32输出，或FLOAT16输入FLOAT16输出。
 - 仅支持Conv2D的输入输出Formats为NCHW或NHWC。
 
 ## 支持的型号

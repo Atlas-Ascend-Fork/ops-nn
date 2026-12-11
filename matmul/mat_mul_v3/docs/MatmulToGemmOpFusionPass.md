@@ -20,13 +20,13 @@
 - MatMul类型包括MatMul/MatMulV2/MatMulV3。
 - MatMul节点的输入dtype：
   <!-- npu="910b" id4 -->
-  - <term>Atlas A2系列产品</term>：仅支持float16和bfloat16。
+  - <term>Atlas A2系列产品</term>：仅支持FLOAT16和BFLOAT16。
   <!-- end id4 -->
   <!-- npu="A3" id5 -->
-  - <term>Atlas A3系列产品</term>：仅支持float16和bfloat16。
+  - <term>Atlas A3系列产品</term>：仅支持FLOAT16和BFLOAT16。
   <!-- end id5 -->
   <!-- npu="950" id6 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：支持float16、float32和bfloat16。
+  - <term>Ascend 950PR&950DT系列产品</term>：支持FLOAT16、FLOAT32和BFLOAT16。
   <!-- end id6 -->
 - MatMul节点的输入shape：
   <!-- npu="910b" id7 -->
@@ -35,7 +35,7 @@
   <!-- npu="A3" id8 -->
   - <term>Atlas A3系列产品</term>：仅支持白名单中的shape进行融合。
   <!-- end id8 -->
-- AssignAdd节点输入dtype仅支持float32。
+- AssignAdd节点输入dtype仅支持FLOAT32。
 - 不建议关闭，关闭后可能会影响网络精度。
 
 ## 支持的型号

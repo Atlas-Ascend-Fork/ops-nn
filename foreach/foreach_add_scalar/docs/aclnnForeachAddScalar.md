@@ -263,7 +263,7 @@ aclnnStatus aclnnForeachAddScalar(
 - aclnn接口的x、out为运行时张量，维度为0-8，不支持负维（-1/-2）。
 - 空TensorList（长度为0）按no-op处理：第一段接口返回成功，workspaceSize为0。
 - 数据格式：公开参数表为ND；私有格式在首段返回161002。
-- 浮点subnormal（次正规数）及FP16 溢出输入未做特殊处理，遵循设备默认浮点语义；FP16 溢出可能产生 ±Inf或饱和到 ±65504，不保证与其他中间精度实现逐位一致。
+- 浮点subnormal（次正规数）及FLOAT16溢出输入未做特殊处理，遵循设备默认浮点语义；FLOAT16溢出可能产生±Inf或饱和到±65504，不保证与其他中间精度实现逐位一致。
 - 不同产品中out与x的tensorList长度约束关系如下：
   <!-- npu="A3,910b" id10 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：

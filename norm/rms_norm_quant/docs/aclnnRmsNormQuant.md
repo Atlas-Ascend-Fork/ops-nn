@@ -274,7 +274,7 @@ aclnnStatus aclnnRmsNormQuant(
 - 当输入参数`scale`或`offset`的值为NaN，或者RmsNorm的计算结果（对应计算公式中的$quant\_in_i$）为NaN时，该接口的最终输出结果为0。
 
 <!-- npu="310p" id9 -->
-- <term>Atlas推理系列产品</term>：`x`、`y`的尾轴长度，以及`gamma`的尾轴长度必须大于等于32 Byte。
+- <term>Atlas推理系列产品</term>：`x`、`y`的尾轴长度，以及`gamma`的尾轴长度必须大于等于32字节。
 <!-- end id9 -->
 <!-- npu="950" id10 -->
 - <term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT4时，`x`、`gamma`以及`beta`的最后一维必须为偶数。

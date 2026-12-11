@@ -42,7 +42,7 @@
   $$
 
   - level1Scale的计算算法由scaleAlg指定：
-    - 当scaleAlg为0时（OCP Microscaling Formats (Mx) Specification）：
+    - 当scaleAlg为0时（OCP Microscaling Formats (MX) Specification）：
       $$
       shared\_exp = floor(log_2(max_i(|temp_i|))) - emax
       $$
@@ -181,7 +181,7 @@ aclnnStatus aclnnDynamicDualLevelMxQuantV2(
       <td>scaleAlg (int64_t)</td>
       <td>输入</td>
       <td>表示level1ScaleOut的计算方法，对应公式中的scaleAlg。</td>
-      <td><ul><li>支持取值0、1和2，取值为0代表OCP Microscaling Formats (Mx) Specification实现，为1代表ceil向上取整算法，为2代表Dynamic Dtype Range算法。</li></ul></td>
+      <td><ul><li>支持取值0、1和2，取值为0代表OCP Microscaling Formats (MX) Specification实现，为1代表ceil向上取整算法，为2代表Dynamic Dtype Range算法。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>

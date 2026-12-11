@@ -183,7 +183,7 @@ aclnnStatus aclnnGemmSymm(
       <td>cubeMathType</td>
       <td>输入</td>
       <td>指定Cube计算后的累加精度。</td>
-      <td>4 表示高精度，且只在传入C且beta不为0 时生效：Fixpipe把fp32 累加器原样写入UB，向量加完再cast回输入类型。没有x3 时与0、1、2、3 相同，Fixpipe直接cast成fp16 或bf16。其他值返回参数错误。</td>
+      <td>4 表示高精度，且只在传入C且beta不为0 时生效：Fixpipe把FLOAT32 累加器原样写入UB，向量加完再cast回输入类型。没有x3 时与0、1、2、3 相同，Fixpipe直接cast成FLOAT16 或bf16。其他值返回参数错误。</td>
       <td>INT8</td>
       <td>-</td>
       <td>-</td>

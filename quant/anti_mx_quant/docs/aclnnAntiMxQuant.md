@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：将调用`aclnnDynamicMxQuant/aclnnDynamicMxQuantV2`量化得到的FLOAT4/FLOAT8的Tensor反量化为FLOAT16/BFLOAT16/FLOAT32格式。
+- 接口功能：将调用`aclnnDynamicMxQuant/aclnnDynamicMxQuantV2`量化得到的FLOAT4/FP8的Tensor反量化为FLOAT16/BFLOAT16/FLOAT32格式。
 
 - 计算公式：
 
@@ -31,7 +31,7 @@
   X_{dq} = X_q \times 2^{sf - bias}
   $$
 
-  - 其中 $sf$ 是缩放因子，由输入mxscale提供；$bias$ 是指数位的偏移，对于FLOAT8_E8M0格式，$bias = 127$；$X_q$ 是量化得到的FLOAT4/FLOAT8张量；$X_{dq}$ 是反量化得到的FLOAT16/BFLOAT16/FLOAT32张量。
+  - 其中 $sf$ 是缩放因子，由输入mxscale提供；$bias$ 是指数位的偏移，对于FLOAT8_E8M0格式，$bias = 127$；$X_q$ 是量化得到的FLOAT4/FP8张量；$X_{dq}$ 是反量化得到的FLOAT16/BFLOAT16/FLOAT32张量。
 
 ## 函数原型
 
@@ -89,7 +89,7 @@ aclnnStatus aclnnAntiMxQuant(
       <td>FLOAT4_E2M1、FLOAT4_E1M2、FLOAT8_E4M3FN、FLOAT8_E5M2</td>
       <td>ND</td>
       <td>1-7，需要和DynamicMxQuant的输出保持一致</td>
-      <td>FLOAT8支持非连续，FLOAT4不支持非连续</td>
+      <td>FP8支持非连续，FLOAT4不支持非连续</td>
     </tr>
     <tr>
       <td>mxscale (aclTensor*)</td>

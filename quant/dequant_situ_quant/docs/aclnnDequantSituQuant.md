@@ -41,7 +41,7 @@
      dequantOut_i = cast\_to\_float(x_i) \times weight\_scale_i \times activation\_scale_i + bias_i
      $$
 
-   - BF16/FLOAT16路径（预反量化）
+   - BFLOAT16/FLOAT16路径（预反量化）
 
      $$
      dequantOut_i = cast\_to\_float(x_i)
@@ -144,7 +144,7 @@ aclnnStatus aclnnDequantSituQuant(
       <td>x（aclTensor*）</td>
       <td>输入</td>
       <td>公式中的输入x。</td>
-      <td><ul><li>不支持空Tensor。</li><li>当x的数据类型为INT8时，x维度≥2维；当x的数据类型为INT32/BF16/FLOAT16时，x维度为2维。</li><li>最后一维需要是2的倍数。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>当x的数据类型为INT8时，x维度≥2维；当x的数据类型为INT32/BFLOAT16/FLOAT16时，x维度为2维。</li><li>最后一维需要是2的倍数。</li></ul></td>
       <td>INT8、INT32、BFLOAT16、FLOAT16</td>
       <td>ND</td>
       <td>2-8</td>
@@ -154,7 +154,7 @@ aclnnStatus aclnnDequantSituQuant(
       <td>weightScaleOptional（aclTensor*）</td>
       <td>输入</td>
       <td>反量化的weight scale。</td>
-      <td><ul><li>不支持空Tensor。</li><li>shape为(2H,)或(1,)。</li><li>INT8和INT32必选，BF16/FLOAT16不使用。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>shape为(2H,)或(1,)。</li><li>INT8和INT32必选，BFLOAT16/FLOAT16不使用。</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>1</td>
@@ -174,7 +174,7 @@ aclnnStatus aclnnDequantSituQuant(
       <td>biasOptional（aclTensor*）</td>
       <td>输入</td>
       <td>反量化的bias。</td>
-      <td><ul><li>不支持空Tensor。</li><li>shape为(2H,)或(1,)。</li><li>INT8和INT32可选，BF16/FLOAT16不使用。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>shape为(2H,)或(1,)。</li><li>INT8和INT32可选，BFLOAT16/FLOAT16不使用。</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>1</td>
@@ -204,7 +204,7 @@ aclnnStatus aclnnDequantSituQuant(
       <td>groupIndexOptional（aclTensor*）</td>
       <td>输入</td>
       <td>MoE分组的group_index。</td>
-      <td><ul><li>不支持空Tensor。</li><li>INT32/BF16/FLOAT16可选，INT8不使用。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>INT32/BFLOAT16/FLOAT16可选，INT8不使用。</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1</td>
@@ -401,11 +401,11 @@ aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/co
   - aclnnDequantSituQuant默认确定性实现。
 
 - x的最后一维需要是2的倍数。
-- 当x的数据类型为INT8时，x维度≥2维；当x的数据类型为INT32/BF16/FLOAT16时，x维度为2维。
+- 当x的数据类型为INT8时，x维度≥2维；当x的数据类型为INT32/BFLOAT16/FLOAT16时，x维度为2维。
 - beta参数不能为0。
 - INT8：必须提供`weightScaleOptional`，禁止`activationScaleOptional`和`groupIndexOptional`。
 - INT32：必须提供`weightScaleOptional`和`activationScaleOptional`，禁止`quantScaleOptional`和`quantOffsetOptional`。
-- BF16/FLOAT16：除`groupIndexOptional`外其余可选输入均不使用（预反量化模式）；`groupIndexOptional`可选，
+- BFLOAT16/FLOAT16：除`groupIndexOptional`外其余可选输入均不使用（预反量化模式）；`groupIndexOptional`可选，
   为各专家连续排布的行计数（INT64段长），计数总和不超过x行数，超出计数总和的尾行不参与计算、输出保持0。
 - 当`quantTypeOptional`为static时，`quantScaleOptional`必须提供。
 - 当`quantTypeOptional`为static时，`quantOffsetOptional`可选，缺省按0处理；当`quantTypeOptional`为dynamic时，

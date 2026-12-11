@@ -79,7 +79,7 @@
     Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
     $$
 
-  - 将FP32映射到目标数据类型FP8可表示的范围内：
+  - 将FLOAT32映射到目标数据类型FP8可表示的范围内：
 
     $$
     S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
@@ -130,7 +130,7 @@ cann_ops_nn.add_rms_norm_dynamic_quant(x1, x2, gamma, beta=None, x3=None, epsilo
         <td>Tensor</td>
         <td>必选</td>
         <td>归一化过程中的源数据张量，公式中的x1。</td>
-        <td>float16、bfloat16</td>
+        <td>FLOAT16、BFLOAT16</td>
         <td>(..., D)</td>
     </tr>
     <tr>
@@ -138,7 +138,7 @@ cann_ops_nn.add_rms_norm_dynamic_quant(x1, x2, gamma, beta=None, x3=None, epsilo
         <td>Tensor</td>
         <td>必选</td>
         <td>归一化过程中的源数据张量，公式中的x2。shape和数据类型需与x1一致。</td>
-        <td>float16、bfloat16</td>
+        <td>FLOAT16、BFLOAT16</td>
         <td>(..., D)</td>
     </tr>
     <tr>
@@ -146,7 +146,7 @@ cann_ops_nn.add_rms_norm_dynamic_quant(x1, x2, gamma, beta=None, x3=None, epsilo
         <td>Tensor</td>
         <td>必选</td>
         <td>标准化过程中的权重张量，公式中的gamma。shape需与x1最后一维一致。</td>
-        <td>float16、bfloat16、float32</td>
+        <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>(D,)</td>
     </tr>
     <tr>
@@ -154,7 +154,7 @@ cann_ops_nn.add_rms_norm_dynamic_quant(x1, x2, gamma, beta=None, x3=None, epsilo
         <td>Tensor</td>
         <td>可选</td>
         <td>标准化过程中的偏置项，公式中的beta。shape和数据类型需与gamma一致。</td>
-        <td>float16、bfloat16、float32</td>
+        <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>(D,)</td>
     </tr>
     <tr>
@@ -162,7 +162,7 @@ cann_ops_nn.add_rms_norm_dynamic_quant(x1, x2, gamma, beta=None, x3=None, epsilo
         <td>Tensor</td>
         <td>可选</td>
         <td>三路残差加法的可选输入，公式中的x3。shape和数据类型需与x1一致；不传入时计算x = x1 + x2。</td>
-        <td>float16、bfloat16</td>
+        <td>FLOAT16、BFLOAT16</td>
         <td>(..., D)</td>
     </tr>
     <tr>
@@ -170,7 +170,7 @@ cann_ops_nn.add_rms_norm_dynamic_quant(x1, x2, gamma, beta=None, x3=None, epsilo
         <td>float</td>
         <td>可选</td>
         <td>用于防止除0错误，公式中的epsilon。默认值1e-6。</td>
-        <td>float32</td>
+        <td>FLOAT32</td>
         <td>-</td>
     </tr>
     <tr>
@@ -242,7 +242,7 @@ cann_ops_nn.add_rms_norm_dynamic_quant(x1, x2, gamma, beta=None, x3=None, epsilo
         <td>Tensor</td>
         <td>必选</td>
         <td>x1+x2（+x3）的加法结果，公式中的x。shape和数据类型与x1一致。</td>
-        <td>float16、bfloat16</td>
+        <td>FLOAT16、BFLOAT16</td>
         <td>(..., D)</td>
     </tr>
     <tr>
@@ -258,7 +258,7 @@ cann_ops_nn.add_rms_norm_dynamic_quant(x1, x2, gamma, beta=None, x3=None, epsilo
         <td>Tensor</td>
         <td>必选</td>
         <td>输入加法结果的均方根倒数（含epsilon），公式中Rms(x)的倒数。output_rstd为True时输出有效值；为False时为无效占位输出（内容未定义）。shape为x1.shape[:-1]拼接(1,)。</td>
-        <td>float32</td>
+        <td>FLOAT32</td>
         <td>(..., 1)</td>
     </tr>
 </tbody>
@@ -268,7 +268,7 @@ cann_ops_nn.add_rms_norm_dynamic_quant(x1, x2, gamma, beta=None, x3=None, epsilo
 
 - 该接口支持单算子模式和TorchAir图模式调用。
 - x1维度支持1-7维；x2的shape和数据类型需与x1一致；x3（若传入）的shape和数据类型需与x1一致。
-- gamma需为一维Tensor，长度等于x1最后一维，数据类型与x1一致或为float32；beta（若传入）的shape和数据类型需与gamma一致。
+- gamma需为一维Tensor，长度等于x1最后一维，数据类型与x1一致或为FLOAT32；beta（若传入）的shape和数据类型需与gamma一致。
 - dst_type为40/41（FP4）时，x1尾轴必须为偶数，且scale_alg仅支持0。
 - scale_alg为1（cuBLAS实现）时仅支持FP8输出。
 - 参数类型严格校验（eager直调，即`cann_ops_nn.add_rms_norm_dynamic_quant`、`cann_ops_nn.ops.add_rms_norm_dynamic_quant`或直接导入本函数时）：x1/x2/gamma须为`torch.Tensor`，beta/x3须为`torch.Tensor`或`None`；标量参数中dst_type、scale_alg仅接受Python原生int（bool拒绝，`enum.IntEnum`因其为int子类而接受），round_mode仅接受精确str，output_rstd仅接受精确bool，epsilon仅接受精确int/float。传入torch.dtype、numpy标量（含`np.float64`、`np.str_`这类Python内建类型的子类）等第三方类型会在入口直接抛出指明参数的TypeError（如`dst_type=torch.float8_e5m2`被拒绝），不做隐式转换或归一化。

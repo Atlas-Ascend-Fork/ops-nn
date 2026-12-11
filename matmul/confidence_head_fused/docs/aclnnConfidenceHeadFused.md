@@ -312,7 +312,7 @@ aclnnStatus aclnnConfidenceHeadFused(
 
 ## 调用示例
 
-示例使用FP16三维特征、Markov特征、biasOptional[N] 和值为2的temperatureOptional；两个Batch的预期输出均约为 [0.5621765,0.6791787,0.7772999]。FP16数据按真实16位编码传入。切换为BF16时，将特征常数1的编码改为0x3F80，权重常数0.5的编码改为0x3F00，并将对应Tensor的dtype改为ACL_BF16。
+示例使用FP16三维特征、Markov特征、biasOptional[N] 和值为2的temperatureOptional；两个Batch的预期输出均约为 [0.5621765,0.6791787,0.7772999]。FP16数据按真实16位编码传入。切换为BFLOAT16时，将特征常数1的编码改为0x3F80，权重常数0.5的编码改为0x3F00，并将对应Tensor的dtype改为ACL_BF16。
 
 完整示例请参见 [test_aclnn_confidence_head_fused.cpp](../examples/arch35/test_aclnn_confidence_head_fused.cpp)。编译与执行过程参见[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)，通过`--soc=ascend950`选择目标芯片。
 

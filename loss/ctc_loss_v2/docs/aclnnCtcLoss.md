@@ -78,7 +78,7 @@ aclnnStatus aclnnCtcLoss(
 
 ## aclnnCtcLossGetWorkspaceSize
 
-工作空间查询阶段会先执行长度合法性校验（负值、超过`T`的输入长度、int64溢出），
+工作空间查询阶段会先执行长度合法性校验（负值、超过`T`的输入长度、INT64溢出），
 不合法时返回`ACLNN_ERR_PARAM_INVALID`；校验范围与行为变更见下文“约束说明”。
 
 - **参数说明：**
@@ -245,7 +245,7 @@ aclnnStatus aclnnCtcLoss(
       <td>logProbs、targets、inputLengths、targetlengths的数据类型不在支持的范围之内。</td>
       </tr>
       <tr>
-      <td>logProbs、targets、inputLengths、targetlengths、negLogLikelihoodOut、logAlphaOut的Tensor不满足对应的shape要求，或者inputLengths、targetlengths的ArrayList的长度不满足要求。长度元素为负数、输入长度超过T，或长度求和及输出维度计算发生int64溢出。</td>
+      <td>logProbs、targets、inputLengths、targetlengths、negLogLikelihoodOut、logAlphaOut的Tensor不满足对应的shape要求，或者inputLengths、targetlengths的ArrayList的长度不满足要求。长度元素为负数、输入长度超过T，或长度求和及输出维度计算发生INT64溢出。</td>
       </tr>
       <tr>
       <td>blank不满足取值范围。</td>
@@ -314,9 +314,9 @@ aclnnStatus aclnnCtcLoss(
   - `inputLengths`的每个元素必须在$[0, T]$内，`targetlengths`的每个元素必须不小于0，
     否则返回`ACLNN_ERR_PARAM_INVALID`；上述越界值此前不会被host拒绝，会原样下发到device，
     落入上一段所述的越界行为，本次校验把该未定义行为收敛为确定的错误码。
-  - 当`targets`为一维时，`targetlengths`之和不允许超出int64，且必须等于`targets`的第0维；
+  - 当`targets`为一维时，`targetlengths`之和不允许超出INT64，且必须等于`targets`的第0维；
     当`targets`为二维时只使用`targetlengths`的最大值，不计算求和。
-  - `logAlphaOut`的宽度由`2*max(targetlengths)+1`及其8元素对齐得到，该计算不允许int64溢出。
+  - `logAlphaOut`的宽度由`2*max(targetlengths)+1`及其8元素对齐得到，该计算不允许INT64溢出。
   - 长度元素为0时沿用原有host行为（不报错）；`targetlengths`大于`inputLengths`亦不在
     host侧拒绝。这两类取值是否受device支持仍以算子实现为准。
 

@@ -99,12 +99,12 @@ cann_ops_nn.union_sparse_gen(
 
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度(shape) |
 |---|---|---|---|---|---|
-| sparse_block_idx | Tensor | 必选 | 设备上的块索引，用于构造选中块集合$S_i$，shape为[H,T,K]。 | int32 | 3 |
-| sparse_block_count | Tensor | 必选 | 与块索引位于同一设备，指定构造$S_i$时读取的有效前缀长度，shape为[H,T]。 | int32 | 2 |
-| cu_sqlen_q | Tensor | 可选 | CPU上的查询前缀和，shape为[B+1]，用于查询存储定位；默认None，省略时按等宽槽位定位。 | int32、int64 | 1 |
-| cu_sqlen_kv | Tensor | 可选 | CPU上的KV前缀和，shape为[B+1]；默认None，省略时按约束说明选择实际长度或定长属性。 | int32、int64 | 1 |
-| seq_used_q | Tensor | 可选 | CPU上的实际查询长度$Q_b$，shape为[B]；默认None，存在时优先于查询前缀和差分。 | int32、int64 | 1 |
-| seq_used_kv | Tensor | 可选 | CPU上的实际KV长度$V_b$，shape为[B]；默认None，存在时优先于KV前缀和差分。 | int32、int64 | 1 |
+| sparse_block_idx | Tensor | 必选 | 设备上的块索引，用于构造选中块集合$S_i$，shape为[H,T,K]。 | INT32 | 3 |
+| sparse_block_count | Tensor | 必选 | 与块索引位于同一设备，指定构造$S_i$时读取的有效前缀长度，shape为[H,T]。 | INT32 | 2 |
+| cu_sqlen_q | Tensor | 可选 | CPU上的查询前缀和，shape为[B+1]，用于查询存储定位；默认None，省略时按等宽槽位定位。 | INT32、INT64 | 1 |
+| cu_sqlen_kv | Tensor | 可选 | CPU上的KV前缀和，shape为[B+1]；默认None，省略时按约束说明选择实际长度或定长属性。 | INT32、INT64 | 1 |
+| seq_used_q | Tensor | 可选 | CPU上的实际查询长度$Q_b$，shape为[B]；默认None，存在时优先于查询前缀和差分。 | INT32、INT64 | 1 |
+| seq_used_kv | Tensor | 可选 | CPU上的实际KV长度$V_b$，shape为[B]；默认None，存在时优先于KV前缀和差分。 | INT32、INT64 | 1 |
 | block_shape | Tuple[int,int] | 可选 | 查询/KV块大小，默认(1,128)，支持(1,Y)，Y为4、8、16或128；第二个元素对应$Y$。 | - | - |
 | union_size | int | 可选 | 对应$W$，默认8且仅支持8。 | - | - |
 | mask_type | int | 可选 | 对应$m$，默认0；支持0（非因果）和1（右下对齐因果）。 | - | - |
@@ -120,16 +120,16 @@ cann_ops_nn.union_sparse_gen(
 
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度(shape) |
 |---|---|---|---|---|---|
-| union_sparse_idx | Tensor | 必选 | 对应$D$，shape为[H,G,U]；升序去重块索引，未使用位置填-1。 | int32 | 3 |
-| union_sparse_count | Tensor | 必选 | 对应$C$，shape为[H,G]；保存各组实际并集块数。 | int32 | 2 |
-| exact_mask | Tensor | 必选 | 对应$M$，shape为[H,G,UY]；第$i$位对应组内查询$i$，未使用和越界KV位置为0。 | int32 | 3 |
+| union_sparse_idx | Tensor | 必选 | 对应$D$，shape为[H,G,U]；升序去重块索引，未使用位置填-1。 | INT32 | 3 |
+| union_sparse_count | Tensor | 必选 | 对应$C$，shape为[H,G]；保存各组实际并集块数。 | INT32 | 2 |
+| exact_mask | Tensor | 必选 | 对应$M$，shape为[H,G,UY]；第$i$位对应组内查询$i$，未使用和越界KV位置为0。 | INT32 | 3 |
 
 ## 约束说明
 
 - 仅支持`block_shape=[1,Y]`（`Y∈{4,8,16,128}`）、`union_size=8`、`mask_type=0/1`、`layout_sparse_pattern=4`、`sorted=true/false`、`residual=0/1`。
 - `is_input_idx_sorted=true`时输入有效前缀须非降序，false允许无序，两者均允许重复，长度由sparse_block_count指定；非法块ID忽略。`residual=0` 保留合法显式块。`residual=1` 沿用旧版逐query选择规则：显式块仅保留完整位于可见范围内的块（`d < floor(max(V,0)/Y)`），并在 `V>0` 且 `V%Y!=0` 时加入不完整尾块 `floor(V/Y)`，然后合并去重；尾块同时参与unionSparseIdx、unionSparseCount和exactMask。`maskType=1` 时 `V=KV-Q+query局部位置+1`，`maskType=0` 时V为该请求实际有效KV长度。完整尾块不自动补入，已选择的尾块不会重复计数。
 
-- Q、KV独立选择长度来源：seqUsed优先，其次为cu相邻差分；对应cu、seqUsed任意一个非空时，max的任意int64 值均被忽略。两者均为空时才使用max作为每个请求的定长有效长度，要求 `max≥0`。
+- Q、KV独立选择长度来源：seqUsed优先，其次为cu相邻差分；对应cu、seqUsed任意一个非空时，max的任意INT64 值均被忽略。两者均为空时才使用max作为每个请求的定长有效长度，要求 `max≥0`。
 
   | cuX | seqUsedX | 有效长度 | maxX |
   | --- | --- | --- | --- |

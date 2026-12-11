@@ -59,7 +59,7 @@
       Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
       $$
     - 引入新的属性dstTypeMax，类型为double，默认为0（代表dstType为目标数据类型的最大值），如果传入其他数值，则需要按照传入的数值计算scale，有效值当前支持0.0、6.0和7.0，只支持在FLOAT4_E2M1场景设置该值。
-    - 将FP32映射到目标数据类型FLOAT4_E2M1可表示的范围内。
+    - 将FLOAT32映射到目标数据类型FLOAT4_E2M1可表示的范围内。
       $$
       S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{dst\_type\_max}
       $$
@@ -158,7 +158,7 @@ aclnnStatus aclnnDynamicBlockMxQuant(
       <td>scaleAlg (int64_t)</td>
       <td>输入</td>
       <td>表示scale1Out和scale2Out的计算方法。</td>
-      <td>当前支持取值0和2，分别代表OCP Microscaling Formats (Mx) Specification实现和Dynamic Dtype Range实现。</td>
+      <td>当前支持取值0和2，分别代表OCP Microscaling Formats (MX) Specification实现和Dynamic Dtype Range实现。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>

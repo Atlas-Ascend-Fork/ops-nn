@@ -145,7 +145,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMulWeightNz(
           <ul>
             <li>MX量化场景：permX2为[0, 1, 2]时，shape要求为(B, K/64, N, 2)；permX2为[0, 2, 1]时，shape要求为(B, N, K/64, 2)。</li>
             <li>INT8 W8A8 K-C：shape为[B, N]，数据类型为FLOAT32，permX2仅支持[0, 1, 2]。</li>
-            <li>HIFP8量化场景：shape要求为(N,)，元素为float32位模式（低32位有效），dtype按UINT64承载。</li>
+            <li>HIFP8量化场景：shape要求为(N,)，元素为FLOAT32位模式（低32位有效），dtype按UINT64承载。</li>
           </ul>
         </td>
         <td>FLOAT8_E8M0、UINT64、FLOAT32</td>

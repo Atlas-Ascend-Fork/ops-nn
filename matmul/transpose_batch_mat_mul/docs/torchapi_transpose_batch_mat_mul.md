@@ -54,11 +54,11 @@ cann_ops_nn.transpose_batch_mat_mul(
 | x2 | Tensor | 必选 | 矩阵乘运算中的右矩阵。默认`perm_x2=[0, 1, 2]`，即按(B, K, N)解释；支持FRACTAL_NZ（WeightNZ），该格式下仅支持FLOAT16、BFLOAT16。 | 同x1 | 3维 |
 | bias | Tensor | 可选 | 共享列偏置，默认None，具体支持情况参见[约束说明](#约束说明)。 | 同x1或torch.float32 | (N,)或(1,N) |
 | scale | Tensor | 可选 | 输出量化系数。传入时表示FLOAT16输入、INT8输出，shape必须为(B * N,)。scale需由`aclnnTransQuantParamV2`将FLOAT32转换为INT64/UINT64后传入。 | torch.int64 / torch.uint64 | 1维，(B * N,) |
-| perm_x1 | List[int] | 可选 | x1的轴位置，支持[0,1,2]、[1,0,2]、[0,2,1]，默认[1,0,2]，具体支持情况参见[约束说明](#约束说明)。 | int64 | - |
-| perm_x2 | List[int] | 可选 | x2的轴位置，支持[0,1,2]、[0,2,1]、[1,0,2]、[1,2,0]，默认[0,1,2]，具体支持情况参见[约束说明](#约束说明)。 | int64 | - |
-| perm_y | List[int] | 可选 | 输出轴位置，[1,0,2]输出MBN，[0,1,2]输出BMN，默认[1,0,2]，具体支持情况参见[约束说明](#约束说明)。 | int64 | - |
+| perm_x1 | List[int] | 可选 | x1的轴位置，支持[0,1,2]、[1,0,2]、[0,2,1]，默认[1,0,2]，具体支持情况参见[约束说明](#约束说明)。 | INT64 | - |
+| perm_x2 | List[int] | 可选 | x2的轴位置，支持[0,1,2]、[0,2,1]、[1,0,2]、[1,2,0]，默认[0,1,2]，具体支持情况参见[约束说明](#约束说明)。 | INT64 | - |
+| perm_y | List[int] | 可选 | 输出轴位置，[1,0,2]输出MBN，[0,1,2]输出BMN，默认[1,0,2]，具体支持情况参见[约束说明](#约束说明)。 | INT64 | - |
 | enable_hf32 | bool | 可选 | 是否开启HF32计算，仅对FLOAT32输入生效。内部映射为aclnn `cubeMathType`（True=3/USE_HF32，False=0/KEEP_DTYPE）。 | bool | - |
-| batch_split_factor | int | 可选 | 输出矩阵B维的切分大小，取值范围为[1, B]且B能被其整除，默认1。scale不为None时只能为1。 | int64 | - |
+| batch_split_factor | int | 可选 | 输出矩阵B维的切分大小，取值范围为[1, B]且B能被其整除，默认1。scale不为None时只能为1。 | INT64 | - |
 
 ## 返回值说明
 
@@ -114,7 +114,7 @@ cann_ops_nn.transpose_batch_mat_mul(
 
 <!-- end id8 -->
 
-- 单算子模式调用（fp16输入 + scale，输出INT8）：
+- 单算子模式调用（FLOAT16输入 + scale，输出INT8）：
 
   ```python
   import torch

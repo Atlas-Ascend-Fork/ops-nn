@@ -113,7 +113,7 @@ aclnnStatus aclnnAdaptiveMaxPool3d(
         <td>self</td>
         <td>输入</td>
         <td>待计算张量。</td>
-        <td>D轴、H轴、W轴3个维度的乘积D*H*W不能大于int32的最大表示范围，且与outputOut的数据类型保持一致。</td>
+        <td>D轴、H轴、W轴3个维度的乘积D*H*W不能大于INT32的最大表示范围，且与outputOut的数据类型保持一致。</td>
         <td>BFLOAT16、FLOAT16、FLOAT32</td>
         <td>NCHW、NCDHW、ND（ND仅Ascend 950PR&950DT系列产品支持）</td>
         <td>4-5</td>
@@ -216,7 +216,7 @@ aclnnStatus aclnnAdaptiveMaxPool3d(
       <td>平台不支持。</td>
     </tr>
     <tr>
-      <td>depth * height * width > max int32，超出了indices的表示范围。</td>
+      <td>depth * height * width > max INT32，超出了indices的表示范围。</td>
     </tr>
   </tbody>
   </table>

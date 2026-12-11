@@ -11,7 +11,7 @@
 - Pad不支持动态shape输入和动态shape输出。
 - 融合前DepthwiseConv2D需要有padding属性，且必须为VALID。
 - Pad的输出中DepthwiseConv2D输出节点个数只能为1且Pad节点的所有输出节点都必须为DepthwiseConv2D。
-- Pad的paddings输入必须是Const节点，且数据类型只支持int32或int64。
+- Pad的paddings输入必须是Const节点，且数据类型只支持INT32或INT64。
 - Pad算子的x输入格式只支持NCHW或NHWC。
 - Pad算子只支持在DepthwiseConv2D的H/W维度补pad，N/C维度pad必须为0。
 - 融合后的pad大小要在[0, 255]区间内。

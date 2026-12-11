@@ -60,7 +60,7 @@
       Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
       $$
 
-    - 将FP32映射到目标数据类型FP8可表示的范围内：
+    - 将FLOAT32映射到目标数据类型FP8可表示的范围内：
 
       $$
       S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}

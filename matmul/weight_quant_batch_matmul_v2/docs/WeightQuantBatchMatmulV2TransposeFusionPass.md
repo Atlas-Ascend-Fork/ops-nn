@@ -32,5 +32,5 @@ Ascend 950PR&950DT系列产品
 - 当weight节点连接Transpose节点时，才处理antiquant_scale和antiquant_offset所连接的Transpose/TransposeD或Reshape节点（融合模式一处理Transpose/TransposeD，融合模式二处理简单Reshape）。
 - 融合模式二中，antiquant_scale和antiquant_offset的Reshape节点需为简单Reshape（输入shape某一维度为1）。
 - 该融合规则不可关闭，关闭后会触发功能问题。
-- x输入数据类型仅支持FLOAT16、BF16，weight输入数据类型支持INT4、INT8、INT32、FLOAT、FLOAT4_E2M1、FLOAT8_E4M3FN、HIFLOAT8，输出数据类型仅支持FLOAT16、BF16、INT8。
+- x输入数据类型仅支持FLOAT16、BFLOAT16，weight输入数据类型支持INT4、INT8、INT32、FLOAT、FLOAT4_E2M1、FLOAT8_E4M3FN、HIFLOAT8，输出数据类型仅支持FLOAT16、BFLOAT16、INT8。
 - x和weight的输入shape必须为2D。

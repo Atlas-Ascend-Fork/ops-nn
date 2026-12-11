@@ -343,7 +343,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
       <td>
-      输入或输出的数据类型不在支持范围内，rank或维长超出接口限制，`x1`与`y1Out`、`y2Out`、`xOut`、`rmsNormOut`之间的shape不匹配，`gamma`与`x1`需要norm的维度不匹配，或参数组合不受当前产品支持。<term>Ascend 950PR&950DT系列产品</term>上，epsilon转换为float32后不是有限正数。
+      输入或输出的数据类型不在支持范围内，rank或维长超出接口限制，`x1`与`y1Out`、`y2Out`、`xOut`、`rmsNormOut`之间的shape不匹配，`gamma`与`x1`需要norm的维度不匹配，或参数组合不受当前产品支持。<term>Ascend 950PR&950DT系列产品</term>上，epsilon转换为FLOAT32后不是有限正数。
       </td>
     </tr>
   </tbody></table>

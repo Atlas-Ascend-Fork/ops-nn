@@ -136,7 +136,7 @@ aclnnStatus aclnnInplaceIndexFillTensor(
         <td>输入</td>
         <td>指定了self将要填充的维度。</td>
         <td>当self为1-8维时，dim的取值范围在[-self.dim(), self.dim())，当self为0维时，dim的取值范围在[-1, 1)。</td>
-        <td>int64</td>
+        <td>INT64</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -320,7 +320,7 @@ aclnnStatus aclnnInplaceIndexFillTensor(
         <td>输入</td>
         <td>指定了selfRef将要填充的维度。</td>
         <td>当selfRef为1-8维时，dim的取值范围在[-selfRef.dim(), selfRef.dim())，当selfRef为0维时，dim的取值范围在[-1, 1)。</td>
-        <td>int64</td>
+        <td>INT64</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>

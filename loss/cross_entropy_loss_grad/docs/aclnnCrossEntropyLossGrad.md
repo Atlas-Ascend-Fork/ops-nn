@@ -392,7 +392,7 @@ aclnnStatus aclnnCrossEntropyLossGrad(
 
   - target仅支持类标签索引，不支持概率输入。
   <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：当target为int32类型时，ignoreIndex取值不能大于2147483647，超出时返回参数校验失败。
+  - <term>Ascend 950PR&950DT系列产品</term>：当target为INT32类型时，ignoreIndex取值不能大于2147483647，超出时返回参数校验失败。
   <!-- end id7 -->
   - gradLoss、logProb、gradZlossOptional、lseForZlossOptional、out数据类型需保持一致。
   - weightOptional的shape需与logProb的第二维（即C）相等，传入空指针时按全1处理。

@@ -98,7 +98,7 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
         <td>Tensor</td>
         <td>必选</td>
         <td>全局vocab索引，公式中的target。支持非连续Tensor，数据格式ND，取值为非负整数。不支持空Tensor。</td>
-        <td>int32</td>
+        <td>INT32</td>
         <td>shape与vocab_parallel_logits.shape[:-1] 一致，展平后N范围 [1, 32K]</td>
     </tr>
     <tr>
@@ -170,7 +170,7 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
         <td>Tensor</td>
         <td>必选</td>
         <td>target - vocab_start_index，公式中的target_offset。target不在当前rank分片内时置0。</td>
-        <td>int32</td>
+        <td>INT32</td>
         <td>同target.shape</td>
     </tr>
     <tr>
@@ -178,7 +178,7 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
         <td>Tensor</td>
         <td>必选</td>
         <td>vocab越界掩码，1表示target不在当前rank分片内、0表示在内，公式中的target_mask。</td>
-        <td>int32</td>
+        <td>INT32</td>
         <td>同target.shape</td>
     </tr>
 </tbody>

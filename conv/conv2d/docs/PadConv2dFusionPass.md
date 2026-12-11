@@ -32,8 +32,8 @@
 - 不支持Pad/PadV3算子连接多个Conv2d结构，融合前的结构的第一个节点仅与后一个节点连接，不会连接多个节点。
 - Pad/PadV3节点的控制边不能连接到被融合的Cube节点（Conv2d/Conv2DBackpropFilterD）。
 - 不支持paddings值<0。
-- PadV3算子只支持mode为constant且constant\_values为0（dtype为fp32）的场景下进行融合。
-- Pad/PadV3算子的paddings输入必须是Const节点，且数据类型只支持int32或int64。
+- PadV3算子只支持mode为constant且constant\_values为0（dtype为FLOAT32）的场景下进行融合。
+- Pad/PadV3算子的paddings输入必须是Const节点，且数据类型只支持INT32或INT64。
 - Pad/PadV3算子的x输入格式只支持NCHW或NHWC。
 - Pad/PadV3算子N/C维度pad只支持为0，支持在Conv2d的H/W维度补pad，融合后的pad大小要在[0, 255]区间内。
 <!-- npu="A3,910b,910,310p,310b" id13 -->

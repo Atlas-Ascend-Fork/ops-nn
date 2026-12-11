@@ -3,7 +3,7 @@
 ## 融合模式
 
 <!-- npu="950,910b" id1 -->
-该融合将AscendAntiQuant（及可选的Add、Mul）与MatMul/BatchMatMul融合为WeightQuantBatchMatmulV2算子。通过常量折叠，在编译期预计算fp16的antiquant_scale和antiquant_offset，消除运行期的AntiQuant+Add+Mul计算。支持以下三种融合模式。
+该融合将AscendAntiQuant（及可选的Add、Mul）与MatMul/BatchMatMul融合为WeightQuantBatchMatmulV2算子。通过常量折叠，在编译期预计算FLOAT16的antiquant_scale和antiquant_offset，消除运行期的AntiQuant+Add+Mul计算。支持以下三种融合模式。
 
 融合模式一：AscendAntiQuant + Add + Mul + MatMul场景。AscendAntiQuant的输出经过Add（加常量offset）和Mul（乘常量scale）后进入MatMul。融合后Add的常量offset和Mul的常量scale与AscendAntiQuant的scale/offset属性折叠为antiquant_scale和antiquant_offset。如下图所示。
 

@@ -144,7 +144,7 @@ $$
 $$
 
 其中 $w[t]$ 为第 $t$ 个token的weight值，可按FLOAT16、BFLOAT16、FLOAT32传入，
-参与计算时按FP32处理。
+参与计算时按FLOAT32处理。
 
 **MoE场景**：weight来自专家路由器的softmax输出，表示该token对当前专家的权重。
 
@@ -209,7 +209,7 @@ $$
 \quad j \in \text{group } i
 $$
 
-其中`cast_fp8_rint`为FP32到FP8的类型转换，采用**RINT（就近舍入）**模式。
+其中`cast_fp8_rint`为FLOAT32到FP8的类型转换，采用**RINT（就近舍入）**模式。
 
 </details>
 

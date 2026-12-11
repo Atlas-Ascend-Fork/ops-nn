@@ -247,10 +247,10 @@
 ## 使用约束
 
 - 该融合规则默认开启且不能关闭。
-- Einsum算子的输入数量只能是1或2，且输入Tensor的元素数量没有溢出int64的表示范围。
+- Einsum算子的输入数量只能是1或2，且输入Tensor的元素数量没有溢出INT64的表示范围。
 - 静态shape场景下，仅支持单输入单输出或者双输入单输出形式的Einsum表达式。
 - 静态shape场景下，不支持输入或输出表达式中存在重复的维度label。
-- 静态shape场景下，当融合后的算子为BatchMatMul时，输入Tensor的数据类型仅支持float16,  float32。
+- 静态shape场景下，当融合后的算子为BatchMatMul时，输入Tensor的数据类型仅支持FLOAT16,  FLOAT32。
 - 存在动态shape的场景下，除通用分解场景外，仅支持以下这些形式的Einsum表达式（具体维度label仅为示例），共28个："abc,cde-\>abde", "abcd,aecd-\>aceb", "abcd,adbe-\>acbe", "abcd,cde-\>abe", "abc,cd-\>abd", "abc,dc-\>abd", "abc,abd-\>dc", "abc,dec-\>abde", "abc,abde-\>dec", "abcd,aecd-\>acbe", "abcd,acbe-\>aecd", "abcd,ecd-\>abe", "abcd,abe-\>ecd", "abcd,acbe-\>adbe", "abc,acd-\>abd", "abc,adc-\>abd", "abc,abd-\>acd", "ab,cb-\>ac", "a,b-\>ab", "abcd,abde-\>abce", "abcd,abce-\>abde", "abcd,abce-\>acde", "abcd,aebd-\>aebc", "abcd,ced-\>abce", "abcd,aecd-\>eb", "abcd,eb-\>aecd", "abcd,ebcd-\>bcae", "abcd,dabe-\>cabe"。
 - 存在动态shape的情况下，输入的维度数应当与对应的Einsum输入表达式中维度数一致。
 - 动态shape场景下，支持单输入单输出，或者双输入单输出，或者输出为空的Einsum表达式。不支持输入或输出的表达式中有重复的维度label，输出的维度label要在输入中出现过。

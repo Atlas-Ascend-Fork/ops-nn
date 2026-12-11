@@ -92,7 +92,7 @@ cann_ops_nn.rms_norm_dynamic_quant(x, gamma, smooth_scales=None, beta=None, *, e
         <td>Tensor</td>
         <td>必选</td>
         <td>标准化过程中的源数据张量，公式中的x。</td>
-        <td>float16、bfloat16</td>
+        <td>FLOAT16、BFLOAT16</td>
         <td>(..., D)</td>
     </tr>
     <tr>
@@ -100,7 +100,7 @@ cann_ops_nn.rms_norm_dynamic_quant(x, gamma, smooth_scales=None, beta=None, *, e
         <td>Tensor</td>
         <td>必选</td>
         <td>标准化过程中的权重张量，公式中的gamma。shape需与x最后一维一致。</td>
-        <td>float16、bfloat16</td>
+        <td>FLOAT16、BFLOAT16</td>
         <td>(D,)</td>
     </tr>
     <tr>
@@ -108,7 +108,7 @@ cann_ops_nn.rms_norm_dynamic_quant(x, gamma, smooth_scales=None, beta=None, *, e
         <td>Tensor</td>
         <td>可选</td>
         <td>量化过程中使用的smooth_scales张量，公式中的smooth_scales，shape和dtype需与gamma一致。</td>
-        <td>float16、bfloat16</td>
+        <td>FLOAT16、BFLOAT16</td>
         <td>(D,)</td>
     </tr>
     <tr>
@@ -116,7 +116,7 @@ cann_ops_nn.rms_norm_dynamic_quant(x, gamma, smooth_scales=None, beta=None, *, e
         <td>Tensor</td>
         <td>可选</td>
         <td>标准化过程中的偏置项，公式中的beta，shape和dtype需与gamma一致。</td>
-        <td>float16、bfloat16</td>
+        <td>FLOAT16、BFLOAT16</td>
         <td>(D,)</td>
     </tr>
     <tr>
@@ -124,7 +124,7 @@ cann_ops_nn.rms_norm_dynamic_quant(x, gamma, smooth_scales=None, beta=None, *, e
         <td>float</td>
         <td>可选</td>
         <td>用于防止除0错误，公式中的epsilon，必须大于零。默认值：1e-6。</td>
-        <td>float32</td>
+        <td>FLOAT32</td>
         <td>-</td>
     </tr>
     <tr>
@@ -164,7 +164,7 @@ cann_ops_nn.rms_norm_dynamic_quant(x, gamma, smooth_scales=None, beta=None, *, e
         <td>Tensor</td>
         <td>必选</td>
         <td>量化输出，公式中的yOut，shape与x一致。</td>
-        <td>int8</td>
+        <td>INT8</td>
         <td>(..., D)</td>
     </tr>
     <tr>
@@ -172,7 +172,7 @@ cann_ops_nn.rms_norm_dynamic_quant(x, gamma, smooth_scales=None, beta=None, *, e
         <td>Tensor</td>
         <td>必选</td>
         <td>量化scale因子，公式中的scaleOut，shape为x去掉最后一维。</td>
-        <td>float32</td>
+        <td>FLOAT32</td>
         <td>(...,)</td>
     </tr>
 </tbody>

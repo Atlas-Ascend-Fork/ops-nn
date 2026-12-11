@@ -17,8 +17,8 @@
 
 - 仅适用于静态场景，输入不带bias。
 - DType符合如下条件：
-  - 输入输出均为Float32。
-  - 输入输出均为Float16，BFloat16。
+  - 输入输出均为FLOAT32。
+  - 输入输出均为FLOAT16，BFLOAT16。
 
 ## 支持的型号
 

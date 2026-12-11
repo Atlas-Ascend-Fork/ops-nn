@@ -122,7 +122,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
       <td>不支持空Tensor。取值不支持±inf和nan。</td>
       <td>FLOAT、BFLOAT16</td>
       <td>ND</td>
-      <td><ul><li>仅支持2维 [N, V_local] 或3维 [S, B, V_local]。</li><li>shape[:-1] 需与target.shape完全一致。</li><li>最后一维V_local范围：[16, 200k]；BFLOAT16时需为16的倍数，FLOAT时需为8的倍数。</li></ul></td>
+      <td><ul><li>仅支持2维 [N, V_local] 或3维 [S, B, V_local]。</li><li>shape[:-1] 需与target.shape完全一致。</li><li>最后一维V_local范围：[16, 200K]；BFLOAT16时需为16的倍数，FLOAT时需为8的倍数。</li></ul></td>
       <td>√</td>
     </tr>
     <tr>
@@ -132,7 +132,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
       <td>不支持空Tensor。取值需为非负整数（算子不校验target取值，负值按越界处理，对应targetMaskOut为1）。</td>
       <td>INT32</td>
       <td>ND</td>
-      <td><ul><li>shape与vocabParallelLogits.shape[:-1] 完全一致。</li><li>展平后N = prod(shape) 范围：[1, 32k]。</li></ul></td>
+      <td><ul><li>shape与vocabParallelLogits.shape[:-1] 完全一致。</li><li>展平后N = prod(shape) 范围：[1, 32K]。</li></ul></td>
       <td>√</td>
     </tr>
     <tr>
@@ -286,7 +286,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
       <td>V_local不满足对齐约束（BFLOAT16时非16的倍数，FLOAT时非8的倍数）。</td>
   </tr>
   <tr>
-      <td>N不在 [1, 32k] 范围或V_local不在 [16, 200k] 范围。</td>
+      <td>N不在 [1, 32K] 范围或V_local不在 [16, 200K] 范围。</td>
   </tr>
   <tr>
       <td>vocabParallelLogits、target或globalLogitsMax为空Tensor（任一维为0）。</td>
@@ -353,8 +353,8 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
     - vocabParallelLogits.shape[:-1] 与target.shape完全一致。
     - globalLogitsMax.shape与target.shape完全一致。
     - V_local对齐约束：BFLOAT16输入时V_local需为16的倍数，FLOAT输入时V_local需为8的倍数（保证UB 32字节对齐）。
-    - N（prod(target.shape)）范围：[1, 32k]。
-    - V_local范围：[16, 200k]。
+    - N（prod(target.shape)）范围：[1, 32K]。
+    - V_local范围：[16, 200K]。
 
 ## 调用示例
 

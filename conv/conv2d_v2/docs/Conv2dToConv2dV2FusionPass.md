@@ -8,7 +8,7 @@
 
 ## 使用约束
 
-input的数据类型仅支持：Fp32、BF16、FP16、HIFloat8（HIFloat8场景bias为Fp32）。
+input的数据类型仅支持：FLOAT32、BFLOAT16、FLOAT16、HIFloat8（HIFloat8场景bias为FLOAT32）。
 
 ## 支持的型号
 

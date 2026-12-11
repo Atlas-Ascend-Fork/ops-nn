@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：将调用`aclnnDynamicMxQuantV2`量化得到的FLOAT4的Tensor结合FLOAT8_E8M0缩放系数，转换为FLOAT8分块量化格式，同时输出-1轴和-2轴方向的量化尺度。
+- 接口功能：将调用`aclnnDynamicMxQuantV2`量化得到的FLOAT4的Tensor结合FLOAT8_E8M0缩放系数，转换为FP8分块量化格式，同时输出-1轴和-2轴方向的量化尺度。
 
 - 计算公式：
 
@@ -35,7 +35,7 @@
   \end{aligned}
   $$
 
-  - 其中 $mxscale_{fp4\_block}$ 是输入mxscale提供的FLOAT8_E8M0缩放系数；$MAX\_OFFSET$ 是输入和输出数据类型之间的指数偏移量；$x_{fp4}$ 是量化得到的FLOAT4张量；$x_{fp8}$ 是转换得到的FLOAT8张量。
+  - 其中 $mxscale_{fp4\_block}$ 是输入mxscale提供的FLOAT8_E8M0缩放系数；$MAX\_OFFSET$ 是输入和输出数据类型之间的指数偏移量；$x_{fp4}$ 是量化得到的FLOAT4张量；$x_{fp8}$ 是转换得到的FP8张量。
 
   - MAX_OFFSET对照表：
 

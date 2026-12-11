@@ -26,7 +26,7 @@
 * 算子功能：
   * 对于输入信号的输入通道，提供3维最大池化（Max pooling）操作，输出池化后的值out和索引indices。
   * 输入dims的描述：N - 批次，C - 通道，D - 深度，H - 高度，W - 宽度。
-  * 当D*H*W超过int32时，建议在模型尺寸上分割D轴。
+  * 当D*H*W超过INT32时，建议在模型尺寸上分割D轴。
 
 * 计算公式：
 
@@ -206,7 +206,7 @@ aclnnStatus aclnnMaxPool3dWithArgmax(
   </tbody></table>
 
    <!-- npu="A3,910b" id7 -->
-   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：`dilation`元素值仅支持为1；`indices`数据类型不支持INT64。输入数据排布不支持NDHWC。depth * height * width不支持大于max int32。
+   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：`dilation`元素值仅支持为1；`indices`数据类型不支持INT64。输入数据排布不支持NDHWC。depth * height * width不支持大于max INT32。
 
    <!-- end id7 -->
 

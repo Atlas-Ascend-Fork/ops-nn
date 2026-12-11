@@ -12,7 +12,7 @@
 | FLOAT16 | INT8 | `WeightQuantBatchMatmulV2`，须满足仅权重量化场景的额外平台要求 |
 | FLOAT32 | INT8 | 可识别此类源图，但当前`WeightQuantBatchMatmulV2`不支持FLOAT32输入，不能将其视为设备可执行的组合 |
 
-融合规则的识别范围和目标算子的执行规格需要同时满足。当前`WeightQuantBatchMatmulV2`的第一个输入`x`只支持FLOAT16、BF16；其中BF16不在本融合规则的源图识别范围内。具体组合还须满足[数据类型与格式](#数据类型与格式)及[平台能力要求](#平台能力要求)。
+融合规则的识别范围和目标算子的执行规格需要同时满足。当前`WeightQuantBatchMatmulV2`的第一个输入`x`只支持FLOAT16、BFLOAT16；其中BFLOAT16不在本融合规则的源图识别范围内。具体组合还须满足[数据类型与格式](#数据类型与格式)及[平台能力要求](#平台能力要求)。
 
 以下三图仅展示INT8×INT8输入、INT32矩阵乘结果的典型场景。仅权重量化也匹配下述三种节点连接模式，目标为`WeightQuantBatchMatmulV2`，端口映射见[输入与输出的对应关系](#输入与输出的对应关系)。图中使用以下符号。
 
@@ -34,7 +34,7 @@
 
 矩阵乘结果直接输入`AscendRequant`时，将两个节点融合为表中对应的矩阵乘算子。`AscendRequant.req_scale`张量连接到融合后的缩放参数输入。融合规则读取源`AscendRequant`的输出描述，接受INT8、FLOAT16或FLOAT32，并将读取到的数据类型写入融合节点的输出描述和`dtype`属性。
 
-独立`AscendRequant`的算子IR仅声明INT8输出。实际执行还须符合融合目标的输出规格，例如`WeightQuantBatchMatmulV2`的输出规格为FLOAT16、BF16或INT8。
+独立`AscendRequant`的算子IR仅声明INT8输出。实际执行还须符合融合目标的输出规格，例如`WeightQuantBatchMatmulV2`的输出规格为FLOAT16、BFLOAT16或INT8。
 
 `req_scale`可以由运行期节点生成，该生成节点及其输入在融合后保留。
 
@@ -142,7 +142,7 @@
 ### 平台能力要求
 
 - 平台须具有`Intrinsic_fix_pipe_l0c2out`能力，且不具有`Intrinsic_data_move_l0c2ub`能力。
-- 若平台具有`Intrinsic_fix_pipe_l0c2ub`能力，还须具有支持BF16的`Intrinsic_data_move_l12bt`能力。
+- 若平台具有`Intrinsic_fix_pipe_l0c2ub`能力，还须具有支持BFLOAT16的`Intrinsic_data_move_l12bt`能力。
 - 三节点模式和仅权重量化的两节点模式另要求平台能力表中的`Intrinsic_mmad`包含`s8s4`。`s8s4`为平台能力标识，源输入类型见[融合模式](#融合模式)。
 
 平台满足前两项通用条件但缺少`s8s4`能力时，INT8×INT8的三节点图仍可在满足其他两节点条件的情况下只融合矩阵乘与`AscendDequant`，保留`AscendQuant`。仅权重量化的两节点也依赖该能力，因此在此情况下两种模式都不会融合。

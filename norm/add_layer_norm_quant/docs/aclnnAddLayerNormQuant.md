@@ -262,7 +262,7 @@ aclnnStatus aclnnAddLayerNormQuant(
       <td>epsilon（double）</td>
       <td>输入</td>
       <td>用于保证LayerNorm计算的数值稳定性，对应公式中的`epsilon`。</td>
-      <td>须为有限正数，建议取1e-6。转换为float32后仍须大于0。</td>
+      <td>须为有限正数，建议取1e-6。转换为FLOAT32后仍须大于0。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

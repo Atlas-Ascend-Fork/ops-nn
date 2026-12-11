@@ -15,7 +15,7 @@
 ## 使用约束
 
   <!-- npu="A3,910b,310p" id5 -->
-- 如下形态下，Quantize的输出仅支持量化类型为int8。
+- 如下形态下，Quantize的输出仅支持量化类型为INT8。
   <!-- npu="910b" id6 -->
   - Atlas A2系列产品
   <!-- end id6 -->
@@ -27,7 +27,7 @@
   <!-- end id8 -->
   <!-- end id5 -->
 
-- AddRmsNorm x1的数据类型仅支持float16和bfloat16，且x1的shape尾轴需32B对齐。
+- AddRmsNorm x1的数据类型仅支持FLOAT16和BFLOAT16，且x1的shape尾轴需32B对齐。
 - 融合前的AddRmsNorm不输出rstd。
 - 融合后的AddRmsNormQuant不输出y2。
 - 融合前后的输入scales、zero\_points中的元素个数须与输入gamma保持一致。当融合前输入gamma的shape维度与scales或者zero\_point的不一致时，建议使用场景二进行融合。

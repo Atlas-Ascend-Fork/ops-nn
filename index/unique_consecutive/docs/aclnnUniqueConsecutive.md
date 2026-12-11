@@ -111,7 +111,7 @@ aclnnStatus aclnnUniqueConsecutive(
       <td>输入</td>
       <td>表示进行去重的维度。取值范围为[-self.dim(), self.dim())，传入1000 表示不指定维度（展平模式，将输入展平后去重）。</td>
       <td>-</td>
-      <td>int64</td>
+      <td>INT64</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

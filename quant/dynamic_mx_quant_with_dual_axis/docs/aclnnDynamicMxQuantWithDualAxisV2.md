@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：在-1轴和-2轴上同时进行目标数据类型为FLOAT4类、FLOAT8类的MX量化。在给定的-1轴和-2轴上，每32个数，计算出这两组数对应的量化尺度mxscale1、mxscale2作为输出mxscale1Out、mxscale2Out的对应部分，然后分别对两组数所有元素除以对应的mxscale1或mxscale2，根据round_mode转换到对应的dstType，得到量化结果y1和y2分别作为输出y1Out和y2Out的对应部分。在dstType为FLOAT8_E4M3FN、FLOAT8_E5M2时，根据scaleAlg的取值来指定计算mxscale的不同算法。
+- 接口功能：在-1轴和-2轴上同时进行目标数据类型为FLOAT4类、FP8类的MX量化。在给定的-1轴和-2轴上，每32个数，计算出这两组数对应的量化尺度mxscale1、mxscale2作为输出mxscale1Out、mxscale2Out的对应部分，然后分别对两组数所有元素除以对应的mxscale1或mxscale2，根据round_mode转换到对应的dstType，得到量化结果y1和y2分别作为输出y1Out和y2Out的对应部分。在dstType为FLOAT8_E4M3FN、FLOAT8_E5M2时，根据scaleAlg的取值来指定计算mxscale的不同算法。
 
 - 合轴说明：算子实现时，会对-2轴（不包含）之前的所有轴进行合轴处理，即对于输入shape为$(d_0, d_1, ..., d_{n-3}, d_{n-2}, d_{n-1})$的张量，-2轴之前的维度$(d_0, d_1, ..., d_{n-3})$会被合并为一个维度，等效于将输入reshape为$(d_0 \times d_1 \times ... \times d_{n-3}, d_{n-2}, d_{n-1})$后再进行量化计算。
 
@@ -74,7 +74,7 @@
         $$
         Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{32})
         $$
-      - 将FP32映射到目标数据类型FP8可表示的范围内，其中$Amax(DType)$是目标精度能表示的最大值：
+      - 将FLOAT32映射到目标数据类型FP8可表示的范围内，其中$Amax(DType)$是目标精度能表示的最大值：
         $$
         S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
         $$
@@ -110,7 +110,7 @@
           $$
           Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{32})
           $$
-        - 将FP32映射到目标数据类型可表示的范围内，其中当dstTypeMax=0时，$Amax(DType)$是目标精度能表示的最大值；当dstTypeMax != 0时，$Amax(DType)$是dstTypeMax传入值。
+        - 将FLOAT32映射到目标数据类型可表示的范围内，其中当dstTypeMax=0时，$Amax(DType)$是目标精度能表示的最大值；当dstTypeMax != 0时，$Amax(DType)$是dstTypeMax传入值。
           $$
           S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
           $$
@@ -213,7 +213,7 @@ aclnnStatus aclnnDynamicMxQuantWithDualAxisV2(
       <td>scaleAlg (int64_t)</td>
       <td>输入</td>
       <td>表示mxscale1Out和mxscale2Out的计算方法，对应公式中的scaleAlg。</td>
-      <td><ul><li>支持取值0、1和2，取值为0代表场景1，为1代表场景2，为2代表场景3。</li><li>当dstType为FLOAT4_E1M2时仅支持取值为0。</li><li>当dstType为FLOAT4_E2M1时仅支持取值为0和2。</li><li>当dstType为FLOAT8时仅支持取值为0和1。</li></ul></td>
+      <td><ul><li>支持取值0、1和2，取值为0代表场景1，为1代表场景2，为2代表场景3。</li><li>当dstType为FLOAT4_E1M2时仅支持取值为0。</li><li>当dstType为FLOAT4_E2M1时仅支持取值为0和2。</li><li>当dstType为FP8时仅支持取值为0和1。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>

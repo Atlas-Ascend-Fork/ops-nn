@@ -252,7 +252,7 @@ aclnnStatus aclnnBatchMatMulWeightNz(
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
 <!-- end id8 -->
 
-self和mat2数据类型为float16，mat2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+self和mat2数据类型为FLOAT16，mat2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
   ```cpp
   #include <iostream>
@@ -478,7 +478,7 @@ self和mat2数据类型为float16，mat2为NZ格式场景下的示例代码如�
 
 <!-- npu="950" id9 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
-  self和mat2数据类型为float16，mat2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+  self和mat2数据类型为FLOAT16，mat2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
   ```cpp
   #include <iostream>

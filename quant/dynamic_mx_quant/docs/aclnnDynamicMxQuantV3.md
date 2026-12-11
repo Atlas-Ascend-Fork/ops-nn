@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：目的数据类型为FLOAT4类、FLOAT8类的MX量化。在给定的轴axis上，根据每blocksize个数，计算出这组数对应的共享的scale（mxscale）作为输出mxscaleOut的对应部分，然后对这组数每一个除以mxscale，根据round_mode转换到对应的dstType，得到量化结果y作为输出yOut的对应部分。通过scaleAlg指定scale的计算算法。当scaleAlg=3时执行blocksize为16的量化，yOut为FLOAT4_E2M1，mxscaleOut为FLOAT8_E4M3FN；其余支持的算法输出FLOAT8_E8M0类型的scale。相较于aclnnDynamicMxQuantV2，本接口新增maxLowBound参数，可以通过maxLowBound设置每个block计算出的最大绝对值的下界钳位值；同时新增scaleAlg=3对应的量化算法。
+- 接口功能：目的数据类型为FLOAT4类、FP8类的MX量化。在给定的轴axis上，根据每blocksize个数，计算出这组数对应的共享的scale（mxscale）作为输出mxscaleOut的对应部分，然后对这组数每一个除以mxscale，根据round_mode转换到对应的dstType，得到量化结果y作为输出yOut的对应部分。通过scaleAlg指定scale的计算算法。当scaleAlg=3时执行blocksize为16的量化，yOut为FLOAT4_E2M1，mxscaleOut为FLOAT8_E4M3FN；其余支持的算法输出FLOAT8_E8M0类型的scale。相较于aclnnDynamicMxQuantV2，本接口新增maxLowBound参数，可以通过maxLowBound设置每个block计算出的最大绝对值的下界钳位值；同时新增scaleAlg=3对应的量化算法。
 
 - 计算公式：
   - 场景1，当scaleAlg为0时：

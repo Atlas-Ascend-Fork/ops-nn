@@ -126,7 +126,7 @@ cann_ops_nn.dequant_situ_quant(
         <td>Tensor</td>
         <td>必选</td>
         <td>输入数据，对应公式中的x。不支持非连续，数据格式支持ND。</td>
-        <td>int8、int32、bfloat16、float16</td>
+        <td>INT8、INT32、BFLOAT16、FLOAT16</td>
         <td>INT8: 2-8维；其他: 2维，最后一维为2H</td>
     </tr>
     <tr>
@@ -134,7 +134,7 @@ cann_ops_nn.dequant_situ_quant(
         <td>Tensor</td>
         <td>可选</td>
         <td>反量化weight scale，对应公式中的weight_scale。不支持非连续，数据格式支持ND。</td>
-        <td>float32</td>
+        <td>FLOAT32</td>
         <td>1维，shape为(2H,)或(1,)</td>
     </tr>
     <tr>
@@ -142,7 +142,7 @@ cann_ops_nn.dequant_situ_quant(
         <td>Tensor</td>
         <td>可选</td>
         <td>反量化activation scale，对应公式中的activation_scale。不支持非连续，数据格式支持ND。</td>
-        <td>float32</td>
+        <td>FLOAT32</td>
         <td>1维，shape为(1,)</td>
     </tr>
     <tr>
@@ -150,7 +150,7 @@ cann_ops_nn.dequant_situ_quant(
         <td>Tensor</td>
         <td>可选</td>
         <td>反量化bias，对应公式中的bias。不支持非连续，数据格式支持ND。</td>
-        <td>float32</td>
+        <td>FLOAT32</td>
         <td>1维，shape为(2H,)或(1,)</td>
     </tr>
     <tr>
@@ -158,7 +158,7 @@ cann_ops_nn.dequant_situ_quant(
         <td>Tensor</td>
         <td>可选</td>
         <td>量化scale，对应公式中的quant_scale。不支持非连续，数据格式支持ND。</td>
-        <td>float32</td>
+        <td>FLOAT32</td>
         <td>1维，shape为(H,)或(1,)</td>
     </tr>
     <tr>
@@ -166,7 +166,7 @@ cann_ops_nn.dequant_situ_quant(
         <td>Tensor</td>
         <td>可选</td>
         <td>量化offset，对应公式中的quant_offset。不支持非连续，数据格式支持ND。</td>
-        <td>float32</td>
+        <td>FLOAT32</td>
         <td>1维，shape为(H,)或(1,)</td>
     </tr>
     <tr>
@@ -175,7 +175,7 @@ cann_ops_nn.dequant_situ_quant(
         <td>可选</td>
         <td>MoE group索引，各专家连续排布的行计数（段长），总和不超过x行数；
             超出计数总和的尾部多余行不参与计算、输出保持0。不支持非连续，数据格式支持ND。</td>
-        <td>int64</td>
+        <td>INT64</td>
         <td>1维，shape为(K,)</td>
     </tr>
     <tr>
@@ -239,7 +239,7 @@ cann_ops_nn.dequant_situ_quant(
         <td>Tensor</td>
         <td>必选</td>
         <td>量化输出，对应公式中的y。不支持非连续，数据格式支持ND。</td>
-        <td>int8</td>
+        <td>INT8</td>
         <td>INT8: x.shape[:-1]+[H]；其他: [M, H]</td>
     </tr>
     <tr>
@@ -247,7 +247,7 @@ cann_ops_nn.dequant_situ_quant(
         <td>Tensor</td>
         <td>必选</td>
         <td>动态量化scale，对应公式中的scale（仅dynamic模式有意义）。不支持非连续，数据格式支持ND。</td>
-        <td>float32</td>
+        <td>FLOAT32</td>
         <td>INT8: x.shape[:-1]；其他: [M]</td>
     </tr>
 </tbody>

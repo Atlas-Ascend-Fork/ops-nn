@@ -285,9 +285,9 @@ aclnnStatus aclnnModulateBackward(
 - 输出Tensor的视图stride不允许在非单例维上为0（如Broadcast/expand得到的零stride输出视图）：多个逻辑位置映射到同一物理元素时回拷语义未定义，接口以ACLNN_ERR_PARAM_INVALID拒绝；需要写broadcast视图时请先clone出连续输出。
 
 - 精度说明：
-  - Kernel内部以FP32累加归约（grad_scale = Σ input·grad_output，grad_shift = Σ grad_output），结果经RNE舍入输出dtype。
-  - 测试参考（golden）以fp64计算后同样经RNE舍入输出dtype，与Kernel舍入路径一致。
-  - FP32 累加饱和行为与普通求和一致：同号上溢输出 ±Inf（与torch求和一致）；仅当 ±Inf项与相反符号项相遇产生NaN时输出NaN。
+  - Kernel内部以FLOAT32累加归约（grad_scale = Σ input·grad_output，grad_shift = Σ grad_output），结果经RNE舍入输出dtype。
+  - 测试参考（golden）以FLOAT64计算后同样经RNE舍入输出dtype，与Kernel舍入路径一致。
+  - FLOAT32 累加饱和行为与普通求和一致：同号上溢输出 ±Inf（与torch求和一致）；仅当 ±Inf项与相反符号项相遇产生NaN时输出NaN。
 
 ## 调用示例
 

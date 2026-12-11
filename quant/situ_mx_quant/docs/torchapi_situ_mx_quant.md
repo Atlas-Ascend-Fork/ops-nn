@@ -98,7 +98,7 @@ cann_ops_nn.situ_mx_quant(
         <td>Tensor</td>
         <td>必选</td>
         <td>输入数据，对应公式中的x。不支持非连续，数据格式支持ND。</td>
-        <td>float16、bfloat16</td>
+        <td>FLOAT16、BFLOAT16</td>
         <td>1-7维，最后一维为2H</td>
     </tr>
     <tr>

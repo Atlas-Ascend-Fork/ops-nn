@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：根据传入的分组索引的起始值（groupList）对各个group以基本块的粒度进行量化，量化为（FP8/HIFLOAT8），并输出量化参数scale（FP32）。
+- 接口功能：根据传入的分组索引的起始值（groupList）对各个group以基本块的粒度进行量化，量化为（FP8/HIFLOAT8），并输出量化参数scale（FLOAT32）。
 
 - 计算公式：
 

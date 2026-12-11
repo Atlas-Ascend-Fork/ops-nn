@@ -26,7 +26,7 @@
 ## 功能说明
 
 - 接口功能：
-实现输入Tensor的dtype是FLOAT16，输出的dtype是int8的矩阵乘计算。
+实现输入Tensor的dtype是FLOAT16，输出的dtype是INT8的矩阵乘计算。
 
 - 计算公式：
 

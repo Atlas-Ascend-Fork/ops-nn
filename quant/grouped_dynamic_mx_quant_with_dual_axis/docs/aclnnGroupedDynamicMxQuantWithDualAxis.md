@@ -40,7 +40,7 @@
   Amax(D^{b})=\max_i(|d^{i}|)
   $$
 
-  当scaleAlg = 1时，根据目标FP8类型最大可表示值计算FP32 scale：
+  当scaleAlg = 1时，根据目标FP8类型最大可表示值计算FLOAT32 scale：
 
   $$
   S_{fp32}^{b}=\frac{Amax(D^{b})}{Amax(dstDtype)}

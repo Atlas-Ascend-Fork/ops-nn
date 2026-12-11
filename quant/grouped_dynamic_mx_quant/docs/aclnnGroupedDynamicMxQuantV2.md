@@ -62,7 +62,7 @@
       Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
       $$
 
-    - 将FP32映射到目标数据类型FP8可表示的范围内，其中$Amax(DType)$是目标精度能表示的最大值。
+    - 将FLOAT32映射到目标数据类型FP8可表示的范围内，其中$Amax(DType)$是目标精度能表示的最大值。
 
       $$
       S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
@@ -96,7 +96,7 @@
       $$
       Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
       $$
-      - 将FP32映射到目标数据类型可表示的范围内，其中当`dstTypeMax`为0时，$Amax(DType)$是目标精度能表示的最大值；当`dstTypeMax`不为0时，$Amax(DType)$是`dstTypeMax`传入值。
+      - 将FLOAT32映射到目标数据类型可表示的范围内，其中当`dstTypeMax`为0时，$Amax(DType)$是目标精度能表示的最大值；当`dstTypeMax`不为0时，$Amax(DType)$是`dstTypeMax`传入值。
       $$
       S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
       $$
@@ -187,7 +187,7 @@ aclnnStatus aclnnGroupedDynamicMxQuantV2(
       <td>roundMode (char*)</td>
       <td>输入</td>
       <td>公式中的round_mode，数据转换的模式。</td>
-      <td><ul><li>支持"rint"/"round"/"floor"模式。</li><li>对于FLOAT8，仅支持"rint"；对于FLOAT4，支持"rint"/"round"/"floor"三种。</li></ul></td>
+      <td><ul><li>支持"rint"/"round"/"floor"模式。</li><li>对于FP8，仅支持"rint"；对于FLOAT4，支持"rint"/"round"/"floor"三种。</li></ul></td>
       <td>STRING</td>
       <td>-</td>
       <td>-</td>
@@ -217,7 +217,7 @@ aclnnStatus aclnnGroupedDynamicMxQuantV2(
       <td>scaleAlg (int64_t)</td>
       <td>输入</td>
       <td>指定mxscale计算时采用的算法。</td>
-      <td><ul><li>当前取值支持0、1和2。取值为0代表场景1，取值为1代表场景2，取值为2代表场景3。</li><li>当dstType为FLOAT4时支持取值为0和2；当dstType为FLOAT8时支持取值0和1。</li></ul></td>
+      <td><ul><li>当前取值支持0、1和2。取值为0代表场景1，取值为1代表场景2，取值为2代表场景3。</li><li>当dstType为FLOAT4时支持取值为0和2；当dstType为FP8时支持取值0和1。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -241,7 +241,7 @@ aclnnStatus aclnnGroupedDynamicMxQuantV2(
       <td>FLOAT4_E2M1、FLOAT4_E1M2、FLOAT8_E4M3FN、FLOAT8_E5M2</td>
       <td>ND</td>
       <td>2</td>
-      <td>FLOAT8支持非连续，FLOAT4不支持非连续</td>
+      <td>FP8支持非连续，FLOAT4不支持非连续</td>
     </tr>
     <tr>
       <td>mxscale (aclTensor*)</td>

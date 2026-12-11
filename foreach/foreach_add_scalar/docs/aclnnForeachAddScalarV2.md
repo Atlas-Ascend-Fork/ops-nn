@@ -254,7 +254,7 @@ aclnnStatus aclnnForeachAddScalarV2(
 
 - 确定性计算：
   - aclnnForeachAddScalarV2默认确定性实现。
-- 浮点subnormal（次正规数）及FP16 溢出输入未做特殊处理，遵循设备默认浮点语义；FP16 溢出可能产生 ±Inf或饱和到 ±65504，不保证与其他中间精度实现逐位一致。
+- 浮点subnormal（次正规数）及FLOAT16 溢出输入未做特殊处理，遵循设备默认浮点语义；FLOAT16 溢出可能产生 ±Inf或饱和到 ±65504，不保证与其他中间精度实现逐位一致。
 - 单个TensorList最多256 个Tensor，超出返回161002。
 - aclnn接口的x、out为运行时张量，维度为0-8，不支持负维（-1/-2）。
 - 空TensorList（长度为0）按no-op处理：第一段接口返回成功，workspaceSize为0。

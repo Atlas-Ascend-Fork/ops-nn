@@ -108,7 +108,7 @@ torch.ops.cann_ops_nn.quant_max(
         <td>Tensor</td>
         <td>必选</td>
         <td>待量化张量，对应公式中的 <code>x</code>。</td>
-        <td>float32、float16、bfloat16</td>
+        <td>float32、FLOAT16、bfloat16</td>
         <td>2-8 维</td>
     </tr>
     <tr>
@@ -124,7 +124,7 @@ torch.ops.cann_ops_nn.quant_max(
         <td>Tensor</td>
         <td>可选</td>
         <td>输入 <code>x</code> 在dim-0 上各分组的累计结束位置（cumsum语义），对应公式中的 <code>group_list</code>。<code>None</code> 表示Per-Tensor。</td>
-        <td>int64</td>
+        <td>INT64</td>
         <td><code>[numGroups]</code>，<code>numGroups ∈ [1, 384]</code></td>
     </tr>
     <tr>

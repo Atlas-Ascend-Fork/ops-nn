@@ -8,7 +8,7 @@
 
 ## 使用约束
 
-- 仅支持Conv3d输入输出Dtype为int8输入int32输出。
+- 仅支持Conv3d输入输出Dtype为INT8输入INT32输出。
 - 仅支持Conv3d输入输出Format为NCDHW或NDHWC。
 - 仅支持Conv3d单输出。
 - AscendDequant的relu_flag和sqrt_mode必须为false。

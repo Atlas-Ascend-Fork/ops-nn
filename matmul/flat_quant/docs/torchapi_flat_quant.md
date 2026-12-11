@@ -78,7 +78,7 @@ cann_ops_nn.flat_quant(x, kronecker_p1, kronecker_p2, clip_ratio=1.0, dst_dtype=
         <td>Tensor</td>
         <td>必选</td>
         <td>输入矩阵，进行克罗内克积乘法和量化处理的数据张量。N2必须是8的整数倍（dst_dtype = torch.quint4x2时）或偶数（dst_dtype = torch_npu.float4_e2m1fn_x2时）。</td>
-        <td>float16、bfloat16</td>
+        <td>FLOAT16、BFLOAT16</td>
         <td>(M, N1, N2)</td>
     </tr>
     <tr>
@@ -86,7 +86,7 @@ cann_ops_nn.flat_quant(x, kronecker_p1, kronecker_p2, clip_ratio=1.0, dst_dtype=
         <td>Tensor</td>
         <td>必选</td>
         <td>第一个克罗内克积矩阵，N1维与x中N1维一致。</td>
-        <td>float16、bfloat16</td>
+        <td>FLOAT16、BFLOAT16</td>
         <td>(N1, N1)</td>
     </tr>
     <tr>
@@ -94,7 +94,7 @@ cann_ops_nn.flat_quant(x, kronecker_p1, kronecker_p2, clip_ratio=1.0, dst_dtype=
         <td>Tensor</td>
         <td>必选</td>
         <td>第二个克罗内克积矩阵，N2维与x中N2维一致。</td>
-        <td>float16、bfloat16</td>
+        <td>FLOAT16、BFLOAT16</td>
         <td>(N2, N2)</td>
     </tr>
     <tr>
@@ -126,7 +126,7 @@ cann_ops_nn.flat_quant(x, kronecker_p1, kronecker_p2, clip_ratio=1.0, dst_dtype=
         <td>Tensor</td>
         <td>可选</td>
         <td>分组列表，用于分组量化。支持1D或2D输入。默认值：None。</td>
-        <td>int64</td>
+        <td>INT64</td>
         <td>(G,) 或 (G, 2)</td>
     </tr>
     <tr>
@@ -165,16 +165,16 @@ cann_ops_nn.flat_quant(x, kronecker_p1, kronecker_p2, clip_ratio=1.0, dst_dtype=
         <td>out</td>
         <td>Tensor</td>
         <td>必选</td>
-        <td>量化输出。dst_dtype = torch.quint4x2时数据类型为int32，shape为(M, N1, N2//8)，dst_dtype = torch_npu.float4_e2m1fn_x2时数据类型为uint8，shape为(M, N1 * N2//2)。</td>
-        <td>int32、uint8</td>
+        <td>量化输出。dst_dtype = torch.quint4x2时数据类型为int32，shape为(M, N1, N2//8)，dst_dtype = torch_npu.float4_e2m1fn_x2时数据类型为UINT8，shape为(M, N1 * N2//2)。</td>
+        <td>int32、UINT8</td>
         <td>(M, N1, N2//8) 或 (M, N1 * N2//2)</td>
     </tr>
     <tr>
         <td>quant_scale</td>
         <td>Tensor</td>
         <td>必选</td>
-        <td>量化缩放因子。dst_dtype = torch.quint4x2时数据类型为float32，shape为(M,)，dst_dtype = torch_npu.float4_e2m1fn_x2时数据类型为uint8，shape为(M, ceildiv(N1*N2,64), 2)。</td>
-        <td>float32、uint8</td>
+        <td>量化缩放因子。dst_dtype = torch.quint4x2时数据类型为FLOAT32，shape为(M,)，dst_dtype = torch_npu.float4_e2m1fn_x2时数据类型为UINT8，shape为(M, ceildiv(N1*N2,64), 2)。</td>
+        <td>FLOAT32、UINT8</td>
         <td>(M,) 或 (M, ceildiv(N1*N2,64), 2)</td>
     </tr>
 </tbody>
@@ -189,8 +189,8 @@ cann_ops_nn.flat_quant(x, kronecker_p1, kronecker_p2, clip_ratio=1.0, dst_dtype=
   - dst_dtype = torch_npu.float4_e2m1fn_x2时，N2必须是偶数。
 - 输入kronecker_p1和kronecker_p2的数据类型必须与x一致。
 - dst_dtype支持torch.quint4x2（默认）、torch_npu.float4_e2m1fn_x2，输出说明如下：
-  - 如果dtype为torch.quint4x2时，输出out类型为int32，由8个int4拼接，查看具体值需自行解包，输出quant_scale类型为float32。
-  - 如果dtype为torch_npu.float4_e2m1fn_x2时，输出out类型为uint8，由2个float4_e2m1fn_x2拼接，查看具体值需自行解包，输出quant_scale类型为uint8，查看实际值需自行转换成float8_e8m0fnu。
+  - 如果dtype为torch.quint4x2时，输出out类型为int32，由8个INT4拼接，查看具体值需自行解包，输出quant_scale类型为FLOAT32。
+  - 如果dtype为torch_npu.float4_e2m1fn_x2时，输出out类型为UINT8，由2个float4_e2m1fn_x2拼接，查看具体值需自行解包，输出quant_scale类型为UINT8，查看实际值需自行转换成float8_e8m0fnu。
 - group_list_type取值范围为0-2，当group_list_type为0或1时，group_list的shape为(G,)，当group_list_type为2时，group_list的shape为(G, 2)，G表示分组数，G需要小于等于1024。
 - group_list需要满足以下条件：
   <!-- npu="950" id7 -->

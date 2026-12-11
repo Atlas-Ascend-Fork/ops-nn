@@ -281,7 +281,7 @@ aclnnStatus aclnnKlDivBackward(
 - 空Tensor：当self为空Tensor（包含长度为0的轴）时，本接口返回ACLNN_SUCCESS且workspaceSize为0，不向out写入任何数据，out内容保持调用前的内存内容，调用者不应读取out的值。
 - 动态shape：算子定义声明支持动态shape与动态rank，其他通路下-1表示未知维、-2表示未知rank。本接口为直调通路，所有输入shape必须已确定，不接受未知维。
 <!-- npu="950" id12 -->
-- <term>Ascend 950PR&950DT系列产品</term>：logTarget为true时计算包含exp(target)，exp在FP32精度下计算（输入先转FP32、结果再转回输入类型），exp溢出阈值约为88.72（target > 约88.72时exp(target)为inf）；最终结果是否为inf还取决于gradOutput的幅值与reduction缩放。最终输出是否为inf取决于exp(target)×gradOutput×缩放系数是否超出输出数据类型的表示范围，而非仅由target的输入域决定。
+- <term>Ascend 950PR&950DT系列产品</term>：logTarget为true时计算包含exp(target)，exp在FLOAT32精度下计算（输入先转FLOAT32、结果再转回输入类型），exp溢出阈值约为88.72（target > 约88.72时exp(target)为inf）；最终结果是否为inf还取决于gradOutput的幅值与reduction缩放。最终输出是否为inf取决于exp(target)×gradOutput×缩放系数是否超出输出数据类型的表示范围，而非仅由target的输入域决定。
 <!-- end id12 -->
 - 次正规数（subnormal）输入按IEEE 754语义参与计算，中间计算在FLOAT精度下进行。
 - 确定性计算：
