@@ -10,6 +10,10 @@ English | [简体中文](./README.md)
 <th style="text-align:center; width:100px">Support</th>
 </tr>
 <tr>
+<td><term>Ascend 960DT products</term></td>
+<td style="text-align:center">√</td>
+</tr>
+<tr>
 <td><term>Ascend 950PR&950DT products</term></td>
 <td style="text-align:center">√</td>
 </tr>
@@ -237,7 +241,7 @@ English | [简体中文](./README.md)
   </tr>
   </table>
 
-- Ascend 950PR&950DT products:
+- Ascend 950PR&950DT products and Ascend 960DT products:
   - When the data type of `x` is `HIFLOAT8`, the data type of `filter` must be consistent with that of `x`, and the formats of both `x` and `filter` support only `NCDHW`.
   - For the `filter` input, the sizes of `H` and `W` should be within the range [1, 511].
   - For `x`, `filter`, `bias`, `scale`, and `y`, the size of each dimension of each `tensor` should be within the range [1, 1000000], except that the D-axis dimensions (the `d` of `x`, the `kernel_d` of `filter`, and the `d` of `y`) support up to 10000000.

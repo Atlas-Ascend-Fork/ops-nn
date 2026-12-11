@@ -12,11 +12,14 @@
 - 当input数据类型为FP16时，额外约束如下：
   - input的输入节点为TransData且该TransData为NDHWC转NDC1HWC0（C维度为16的整数倍）的场景不融合，其余TransData场景不影响融合。
   - Conv3d输出节点的任意一路输入节点为IFMR算子时不融合。
-<!-- npu="950" id8 -->
+<!-- npu="950,960" id8 -->
 - 仅支持动态shape场景，支持的数据类型为Fp32/BF16/FP16/HIFloat8（HIFloat8场景bias为Fp32）。该约束适用于如下产品型号：
   <!-- npu="950" id4 -->
   - Ascend 950PR&950DT系列产品
   <!-- end id4 -->
+  <!-- npu="960" id9 -->
+  - Ascend 960DT系列产品
+  <!-- end id9 -->
 <!-- end id8 -->
 <!-- npu="A3,910b" id5 -->
 - 仅支持静态shape场景，支持的数据类型为Fp32/BF16/FP16（BF16场景bias为Fp32），融合后的Conv3dV2不支持Hf32。该约束适用于如下产品型号：
@@ -41,3 +44,7 @@ Atlas A3系列产品
 <!-- npu="950" id1 -->
 Ascend 950PR&950DT系列产品
 <!-- end id1 -->
+
+<!-- npu="960" id10 -->
+Ascend 960DT系列产品
+<!-- end id10 -->

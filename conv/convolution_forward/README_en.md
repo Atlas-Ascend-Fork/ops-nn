@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                       |    √     |
 | <term>Ascend 950PR&950DT products</term>                       |    √     |
 | <term>Atlas A3 products</term>      |    √     |
 | <term>Atlas A2 products</term>       |    √     |
@@ -57,7 +58,7 @@ English | [简体中文](./README.md)
     - When cubeMathType is 1 (ALLOW_FP32_DOWN_PRECISION) and the input is FLOAT, conversion to HFLOAT32 for computation is allowed.
     - When cubeMathType is 2 (USE_FP16) and the input is BFLOAT16, this option is not supported.
     - When cubeMathType is 3 (USE_HF32) and the input is FLOAT, the input is converted to HFLOAT32 for computation.
-* <term>Ascend 950PR&950DT products</term>:
+* <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
     - The data types of input and weight support FLOAT, FLOAT16, BFLOAT16, and HIFLOAT8.
     - When transposed=true: the data type of input additionally supports FLOAT8_E4M3FN, the N dimension supports a value greater than or equal to 0, and the sizes of all other dimensions must be greater than or equal to 1.
     - When transposed=false: when the data type of input is HIFLOAT8, the data type of weight must be consistent with input. The N dimension supports a value greater than or equal to 0; the D, H, and W dimensions support values greater than or equal to 0 (a value of 0 is supported only when the deduced D, H, and W dimensions of output are also 0); the C dimension supports a value greater than or equal to 0 (a value of 0 is supported only when one of the deduced N, C, D, H, and W dimensions of output is 0).
@@ -71,8 +72,8 @@ English | [简体中文](./README.md)
 ## Constraints
 
 * <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: the size of each dimension of each group of tensors in input, weight, and bias must not be greater than 1000000.
-* <term>Ascend 950PR&950DT products</term>: in the non-transposed 1D/2D convolution scenarios, the size of each dimension of each group of tensors in input/weight/bias must not be greater than 1000000, except that the W-axis dimensions (the `w` of input, the `kernel_w` of weight, and the `w` of output for 1D/2D convolution) support up to 10000000.
-* <term>Ascend 950PR&950DT products</term>: in the scenario where transposed is true, 1D, 2D, and 3D convolutions are supported, and empty tensors are supported.
+* <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: in the non-transposed 1D/2D convolution scenarios, the size of each dimension of each group of tensors in input/weight/bias must not be greater than 1000000, except that the W-axis dimensions (the `w` of input, the `kernel_w` of weight, and the `w` of output for 1D/2D convolution) support up to 10000000.
+* <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: in the scenario where transposed is true, 1D, 2D, and 3D convolutions are supported, and empty tensors are supported.
 * Due to hardware resource limits, the operator fails to execute for certain combinations of parameter values. Analyze and troubleshoot the problem according to the log information. If the problem cannot be resolved, click [Link](https://www.hiascend.com/support) to obtain technical support.
 
 ## Invocation Description

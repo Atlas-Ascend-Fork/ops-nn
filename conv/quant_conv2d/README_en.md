@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term>| × |
 | <term>Atlas A2 products</term> | × |
@@ -53,7 +54,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- Ascend 950PR&950DT products:
+- Ascend 950PR&950DT products and Ascend 960DT products:
 
   - The data type of `x` must be the same as that of `filter`.
   - Each dimension of each group of `tensor` in `x`, `filter`, `bias`, `scale`, and `y` should be within the range [1, 1000000], except that the W-axis dimensions (the `w` of `x`, the `kernel_w` of `filter`, and the `w` of `y`) support up to 10000000.

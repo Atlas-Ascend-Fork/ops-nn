@@ -31,7 +31,7 @@ namespace ge {
 * The data is stored in the order of: [out_channels].
 * @li offset: An optional quantitative offset tensor. Reserved.
 *\n
-* The following are the supported data types and data formats (for Ascend 950 AI Processor):
+* The following are the supported data types and data formats (for Ascend 950/960 AI Processor):
 *\n
 | Tensor    | x           | filter      | scale        | bias    | offset  | y                                   |\n
 | :-------: | :---------: | :---------: | :----------: | :------:| :------:| :---------------------------------: |\n
@@ -95,7 +95,7 @@ namespace ge {
 * @li The w dimension of the input image supports cases exceeding 4096, but it may
 * cause compilation errors.
 *\n
-* @li In Ascend 950 AI Processor: If any dimension of x/filter/bias/scale/offset/y shape exceeds max
+* @li In Ascend 950/960 AI Processor: If any dimension of x/filter/bias/scale/offset/y shape exceeds max
 * 1000000 (except that the W-axis dimensions, i.e. the w of x, the kernel_w
 * of filter and the w of y, support up to 10000000), the product of each
 * dimension of x/filter/bias/scale/offset/y

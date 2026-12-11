@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term>| × |
 | <term>Atlas A2系列产品</term> | × |
@@ -47,7 +48,7 @@
 
 ## 约束说明
 
-- Ascend 950PR&950DT：
+- Ascend 950PR&950DT、Ascend 960DT：
 
   - `x`、`filter`仅支持4D；`x`的format支持NCHW、NHWC，`filter`的format支持NCHW、HWCN。
   - `x`与`filter`的数据类型需一致。

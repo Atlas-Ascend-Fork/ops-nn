@@ -12,6 +12,9 @@ input的数据类型仅支持：Fp32、BF16、FP16、HIFloat8（HIFloat8场景bi
 
 ## 支持的型号
 
+<!-- npu="960" id2 -->
+Ascend 960DT系列产品
+<!-- end id2 -->
 <!-- npu="950" id1 -->
 Ascend 950PR&950DT系列产品
 <!-- end id1 -->

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | × |
 | <term>Atlas A2 products</term> | × |
@@ -49,7 +50,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- Ascend 950PR&950DT products:
+- Ascend 950PR&950DT products and Ascend 960DT products:
 
   - `x` and `filter` support only 4D; the format of `x` supports NCHW and NHWC, and the format of `filter` supports NCHW and HWCN.
   - The data types of `x` and `filter` must be the same.

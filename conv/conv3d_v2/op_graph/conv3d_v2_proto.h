@@ -30,33 +30,35 @@ namespace ge {
 * In Atlas A2 products or
 * Atlas A3 products,
 * a tensor with data type bfloat16, float16, float32, int8 and format "NCDHW" is supported. \n
-* In Ascend 950PR&950DT products, a tensor of type bfloat16, float16, float32 or hifloat8 and format "NCDHW" or
-* "NDHWC" can be supported.
+* In Ascend 950PR&950DT or Ascend 960DT products, a tensor of type bfloat16, float16, float32 or hifloat8 and
+* format "NCDHW" or "NDHWC" can be supported.
 * @li filter: A required 5D tensor of convolution kernel. \n
 * In Atlas A2 products or
 * Atlas A3 products,
 * a tensor with data type bfloat16, float16, float32, int8 and format "NCDHW" is supported.
 * Kernel_h and kernel_w should be both less than 512. \n
-* In Ascend 950PR&950DT products, a tensor with data type bfloat16, float16, float32 or hifloat8 and format "NCDHW" or
+* In Ascend 950PR&950DT or Ascend 960DT products, a tensor with data type bfloat16, float16, float32 or hifloat8
+* and format "NCDHW" or
 * "DHWCN" can be supported. Kernel_h and kernel_w should be both less than 256.
 * @li bias: An optional 1D tensor of additive biases to the outputs.
 * The data is stored in the order of: [out_channels]. \n
 * In Atlas A2 products or
 * Atlas A3 products,
 * a tensor with data type float16, float32 and format "ND" is supported. \n
-* In Ascend 950PR&950DT products, a tensor with data type bfloat16, float16 or float32 and format "ND" can be supported.
+* In Ascend 950PR&950DT or Ascend 960DT products, a tensor with data type bfloat16, float16 or float32 and format
+* "ND" can be supported.
 * @li scale: A optional 1D tensor of scaling factors.
 * The data is stored in the order of: [out_channels]. \n
 * In Atlas A2 products or
 * Atlas A3 products,
 * a tensor with data type float32 and format "ND" is supported. \n
-* In Ascend 950PR&950DT products, this parameter is not supported.
+* In Ascend 950PR&950DT or Ascend 960DT products, this parameter is not supported.
 * @li offset: An optional 1D tensor of bias.
 * The data is stored in the order of: [out_channels].
 * In Atlas A2 products or
 * Atlas A3 products,
 * a tensor with data type float32 and format "ND" is supported. \n
-* In Ascend 950PR&950DT products, this parameter is not supported.
+* In Ascend 950PR&950DT or Ascend 960DT products, this parameter is not supported.
 * @li offset_w: An optional quantitative offset tensor. A tensor of type int8. Reserved.
 *\n
 * @li The following are the supported data types and data formats for
@@ -71,7 +73,7 @@ namespace ge {
 |           | int8     | int8     | float32  | float32 | float32 | bfloat16 |\n
 | Format    | NCDHW    | NCDHW    | ND       | ND      | ND      | NCDHW    |\n
 \n
-* The following are the supported data types and data formats for Ascend 950PR&950DT products:
+* The following are the supported data types and data formats for Ascend 950PR&950DT or Ascend 960DT products:
 \n
 | Tensor    | x        | filter   | bias     |    y     |\n
 | :-------: | :------: | :------: | :------: | :------: |\n
@@ -114,8 +116,8 @@ namespace ge {
 * Atlas A3 products,
 * a tensor with data type bfloat16,float32,float16 and format "NCDHW" is supported,
 * which the data is stored in [n, out_channels, out_depth, out_height, out_width]. \n
-* In Ascend 950PR&950DT products, a tensor with data type bfloat16, float16, float32 or hifloat8 and
-* format "NCDHW" or "NDHWC" can be supported. which the data is stored in
+* In Ascend 950PR&950DT or Ascend 960DT products, a tensor with data type bfloat16, float16, float32 or
+* hifloat8 and format "NCDHW" or "NDHWC" can be supported. which the data is stored in
 * [n, out_channels, out_depth, out_height, out_width] or [n, out_depth, out_height, out_width, out_channels].
 *\n
 *     out_depth  = (d + pad_head + pad_tail -
@@ -169,7 +171,7 @@ namespace ge {
 * @li The w dimension of the input image supports cases exceeding 4096, but it may
 * cause compilation errors.
 *\n
-* @li In Ascend 950PR&950DT products: If any dimension of
+* @li In Ascend 950PR&950DT or Ascend 960DT products: If any dimension of
 * x/filter/bias/scale/offset/y shape exceeds max 1000000
 * (the D-axis dimensions, i.e., the d of x, the kernel_d of filter and the d of y,
 * support up to 10000000),

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term>| × |
 | <term>Atlas A2 products</term> | × |
@@ -52,7 +53,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- Ascend 950PR/Ascend 950DT:
+- Ascend 950PR/Ascend 950DT/Ascend 960DT:
 
   - The size of each dimension of each `tensor` in `x`, `filter`, `bias`, `offset_w`, and `y` should be within the range [1, 1000000], except that the W-axis dimensions (the `w` of `x`, the `kernel_w` of `filter`, and the `w` of `y`) support up to 10000000.
   - The values of `strides` and `dilations` should be within the range [1, 1000000].

@@ -60,3 +60,7 @@ Atlas A2 products
 <!-- npu="950" id5 -->
 Ascend 950PR&950DT products
 <!-- end id5 -->
+
+<!-- npu="960" id6 -->
+Ascend 960DT products
+<!-- end id6 -->

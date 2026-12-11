@@ -26,8 +26,8 @@ namespace ge {
     *     During graph shape inference, x may also have unknown rank (-2). \n
             The format of x is NCDHW or NDHWC.
             The data is stored in the order of: [n, in_channels, d, h, w] or [n, d, h, w, in_channels]. \n
-            Any dimension of x shape must be in [1, 2147483646] except Ascend 950 AI Processor. \n
-            In Ascend 950 AI Processor, any dimension of x shape must be in [1, 1000000],
+            Any dimension of x shape must be in [1, 2147483646] except Ascend 950/960 AI Processor. \n
+            In Ascend 950/960 AI Processor, any dimension of x shape must be in [1, 1000000],
             except that the d dimension supports up to 10000000.
     * @li filter: A required 5D tensor of convolution kernel.
                 Must have the same type as "x".
@@ -39,18 +39,18 @@ namespace ge {
                 The kernel_h and kernel_w dimensions must be in [1, 511]. \n
                 The other values of filter_size must be in [1, 2147483646]. \n
                 When format is DHWCN and type is float32,
-                filter should be a constants except Ascend 950 AI Processor. \n
-                In Ascend 950 AI Processor, the kernel_h and kernel_w dimensions must be in [1, 255],
+                filter should be a constants except Ascend 950/960 AI Processor. \n
+                In Ascend 950/960 AI Processor, the kernel_h and kernel_w dimensions must be in [1, 255],
                 And the other values of filter_size must be in [1, 1000000],
                 except that the kernel_d dimension supports up to 10000000.
     * @li bias: An optional 1D tensor of additive biases to the outputs.
                 The data is stored in the order of: [out_channels].
                 "out_channels" must equals to the "out_channels" of output y. \n
-                In Ascend 950 AI Processor, the out_channels dimension must be in [1, 1000000]
+                In Ascend 950/960 AI Processor, the out_channels dimension must be in [1, 1000000]
     * @li offset_w: An optional quantitative offset tensor. Reserved.
 *\n
 *\n
-* The following are the supported data types and data formats for Ascend 950 AI Processor:
+* The following are the supported data types and data formats for Ascend 950/960 AI Processor:
 *\n
 | Tensor    | x        | filter   | bias     |   y      |\n
 | :-------: | :------: | :------: | :------: | :------: |\n
@@ -77,21 +77,21 @@ namespace ge {
                 sliding window for each dimension of "x". The dimension order is determined by the data format of
 "x". The n and in_channels dimensions must be 1. \n When the format is "NDHWC", its shape is [1, stride_d, stride_h,
 stride_w, 1], when the format is "NCDHW", its shape is [1, 1, stride_d, stride_h, stride_w]. \n The stride_h and
-stride_w dimensions must be in [1, 63]. The stride_d must be in [1, 2147483646] except Ascend 950 AI Processor.
-\n In Ascend 950 AI Processor the stride_d must be in [1, 1000000].
+stride_w dimensions must be in [1, 63]. The stride_d must be in [1, 2147483646] except Ascend 950/960 AI Processor.
+\n In Ascend 950/960 AI Processor the stride_d must be in [1, 1000000].
     * @li pads: Required. A list of 1, 3 or 6 integers. Supports only padding along the d, h and w dimensions.
                 Length 6: explicit pads in sequence of pad_head, pad_tail, pad_top, pad_bottom, pad_left and
                 pad_right; length 3: [pad_d, pad_h, pad_w], broadcast to both sides of each dimension;
                 length 1: the same value for all dimensions. \n
                 The pad_top, pad_bottom, pad_left and pad_right must be in [0, 255].
-                The pad_head and pad_tail must be in [0, 2147483646] except Ascend 950 AI Processor. \n
-                In Ascend 950 AI Processor the pad_head and pad_tail must be in [1, 1000000].
+                The pad_head and pad_tail must be in [0, 2147483646] except Ascend 950/960 AI Processor. \n
+                In Ascend 950/960 AI Processor the pad_head and pad_tail must be in [1, 1000000].
     * @li dilations: Optional. A list of 5 integers. Specifies the dilation
                     factor for each dimension of "x". The dimension order is determined by the data format of "x".
 \n When the format is "NDHWC", its shape is [1, dilation_d, dilation_h, dilation_w, 1], when the format is "NCDHW",
 its shape is [1, 1, dilation_d, dilation_h, dilation_w]. \n Default value is [1, 1, 1, 1, 1]. \n The dilation_h and
-dilation_w dimensions must be in [1, 255]. The dilation_d dimensions must be in [0, 2147483646] except Ascend 950 AI
-Processor. \n In Ascend 950 AI Processor the dilation_d dimensions must be in [1, 1000000].
+dilation_w dimensions must be in [1, 255]. The dilation_d dimensions must be in [0, 2147483646] except Ascend 950/960 AI
+Processor. \n In Ascend 950/960 AI Processor the dilation_d dimensions must be in [1, 1000000].
     * @li groups: Optional. An integer of type int32. The number of groups
                 in group convolution. In_channels and out_channels must both be divisible by "groups".
                 The value of groups must be in [1, 65535]. Default value is 1.
@@ -117,8 +117,8 @@ Processor. \n In Ascend 950 AI Processor the dilation_d dimensions must be in [1
 *                  (dilation_w * (kernel_w - 1) + 1))
 *                 / stride_w + 1
 *\n
-        Any dimension of y shape must be in [1, 2147483646] except Ascend 950 AI Processor. \n
-        In Ascend 950 AI Processor, any dimension of y shape must be in [1, 1000000],
+        Any dimension of y shape must be in [1, 2147483646] except Ascend 950/960 AI Processor. \n
+        In Ascend 950/960 AI Processor, any dimension of y shape must be in [1, 1000000],
         except that the d dimension supports up to 10000000.
 * @attention Constraints:
     * @li The input x size after padding should be greater than the filter size.
@@ -128,7 +128,7 @@ Processor. \n In Ascend 950 AI Processor the dilation_d dimensions must be in [1
     * the product of each dimension of x/filter/bias/y shape exceeds max int32 minus one (2147483646) or
     * the value of strides/pads/dilations/offset_x exceeds the range which is described in Attributes,
     * the correctness of the operator cannot be guaranteed. \n
-    * In Ascend 950 AI Processor: If any dimension of x/filter/bias/y shape exceeds max
+    * In Ascend 950/960 AI Processor: If any dimension of x/filter/bias/y shape exceeds max
     * 1000000, the product of each dimension of x/filter/bias/y
     * shape exceeds max int32(2147483647) or the value of stride/padding/dilation/offset_x
     * exceeds the range in the above table, the correctness of the operator cannot be guaranteed.

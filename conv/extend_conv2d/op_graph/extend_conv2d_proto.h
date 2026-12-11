@@ -148,7 +148,7 @@ namespace ge {
 | enable_relu1      | -                    | [true, false] |\n
 | dual_output       | -                    | [true, false] |\n
 *\n
-* @li In Ascend 950PR&950DT products: If any dimension of
+* @li In Ascend 950PR&950DT or Ascend 960DT products: If any dimension of
 * x/filter/bias/offset_w/scale0/relu_weight0/clip_value0/scale1/relu_weight1/clip_value1/y shape exceeds max
 * 1000000 (except that the W-axis dimensions, i.e. the w of x, the kernel_w
 * of filter and the w of y, support up to 10000000), the product of each

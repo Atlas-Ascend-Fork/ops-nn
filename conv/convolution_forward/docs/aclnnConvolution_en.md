@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -348,8 +351,8 @@ aclnnStatus aclnnConvolution(
      <!-- npu="310p" id9 -->
      <th><term>Atlas inference products</term></th>
      <!-- end id9 -->
-     <!-- npu="950" id10 -->
-     <th><term>Ascend 950PR&950DT products</term></th>
+     <!-- npu="950,960" id10 -->
+     <th><term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term></th>
      <!-- end id10 -->
    </tr>
    </thead>

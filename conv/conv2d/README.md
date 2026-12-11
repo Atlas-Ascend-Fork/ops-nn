@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term>| × |
 | <term>Atlas A2系列产品</term> | × |
@@ -50,7 +51,7 @@
 
 ## 约束说明
 
-- Ascend 950PR/Ascend 950DT：
+- Ascend 950PR/Ascend 950DT/Ascend 960DT：
 
   - `x`、`filter`、`bias`、`offset_w`、`y`中每一组`tensor`的每一维大小都应该在[1, 1000000]范围内，其中W轴维度（`x`的`w`、`filter`的`kernel_w`、`y`的`w`）最大支持到10000000。
   - `strides`、`dilations`的值应该在[1, 1000000]范围内。
