@@ -1789,8 +1789,8 @@ __aicore__ inline void DynamicMxQuantWithDualAxisBase<xDtype, y1Dtype, y2Dtype, 
                            dataLen;
     DataCopyExtParams copyInParams = {
         static_cast<uint16_t>(blockCount), static_cast<uint32_t>(dataLen * sizeof(xDtype)),
-        static_cast<uint32_t>((tilingData_->dimNeg1 - dataLen) * sizeof(xDtype)),
-        static_cast<uint32_t>((ubRowLen_ - dataLen) * sizeof(xDtype) / UBBlockSize_), static_cast<uint32_t>(0)};
+        static_cast<int64_t>((tilingData_->dimNeg1 - dataLen) * sizeof(xDtype)),
+        static_cast<int64_t>((ubRowLen_ - dataLen) * sizeof(xDtype) / UBBlockSize_), static_cast<uint32_t>(0)};
     DataCopyPadExtParams<xDtype> padParams{true, 0, static_cast<uint8_t>(rightPadding), 0};
 
     LocalTensor<xDtype> xLocal = inQueue.template AllocTensor<xDtype>();
@@ -1810,8 +1810,8 @@ __aicore__ inline void DynamicMxQuantWithDualAxisBase<xDtype, y1Dtype, y2Dtype, 
 {
     uint16_t outBurst = 0;
     uint32_t outBlockLen = 0;
-    uint32_t srcStride = 0;
-    uint32_t dstStride = 0;
+    int64_t srcStride = 0;
+    int64_t dstStride = 0;
     int64_t YOffset = yOffset;
     // -2轴两行交织搬，考虑32对齐,计算偏移
     uint32_t scaleSrcStride = (DIGIT_TWO * ubRowLen_ - ops::CeilAlign(DIGIT_TWO * dataLen, UBBlockSize_)) /
@@ -1831,7 +1831,7 @@ __aicore__ inline void DynamicMxQuantWithDualAxisBase<xDtype, y1Dtype, y2Dtype, 
         YOffset = yOffset;
     }
     DataCopyExtParams yCopyOutParams = {static_cast<uint16_t>(outBurst), static_cast<uint32_t>(outBlockLen),
-                                        static_cast<uint32_t>(srcStride), static_cast<uint32_t>(dstStride),
+                                        static_cast<int64_t>(srcStride), static_cast<int64_t>(dstStride),
                                         static_cast<uint32_t>(0)};
 
     uint32_t dataLenReduce = static_cast<uint32_t>(ops::CeilDiv(dataLen, blockSize_));
@@ -1840,15 +1840,14 @@ __aicore__ inline void DynamicMxQuantWithDualAxisBase<xDtype, y1Dtype, y2Dtype, 
     DataCopyExtParams scale1CopyOutParams = {
         static_cast<uint16_t>(outBurst), static_cast<uint32_t>(scale1OutLen * sizeof(uint8_t)),
         static_cast<uint32_t>(0),
-        static_cast<uint32_t>(ops::CeilAlign(tilingData_->dimNeg1, blockSize_ * DIGIT_TWO) / blockSize_ -
-                              ops::CeilAlign(dataLen, blockSize_ * DIGIT_TWO) / blockSize_),
+        static_cast<int64_t>(ops::CeilAlign(tilingData_->dimNeg1, blockSize_ * DIGIT_TWO) / blockSize_ -
+                             ops::CeilAlign(dataLen, blockSize_ * DIGIT_TWO) / blockSize_),
         static_cast<uint32_t>(0)};
 
     DataCopyExtParams scale2CopyOutParams = {
         static_cast<uint16_t>(ops::CeilDiv(blockCount, DIGIT_TWO * blockSize_)),
-        static_cast<uint32_t>(dataLen * DIGIT_TWO * sizeof(uint8_t)), static_cast<uint32_t>(scaleSrcStride),
-        static_cast<uint32_t>(DIGIT_TWO * (tilingData_->dimNeg1 - dataLen) * sizeof(uint8_t)),
-        static_cast<uint32_t>(0)};
+        static_cast<uint32_t>(dataLen * DIGIT_TWO * sizeof(uint8_t)), static_cast<int64_t>(scaleSrcStride),
+        static_cast<int64_t>(DIGIT_TWO * (tilingData_->dimNeg1 - dataLen) * sizeof(uint8_t)), static_cast<uint32_t>(0)};
 
     LocalTensor<uint8_t> y1Local = outQueue1.template DeQue<uint8_t>();
     DataCopyPad(yGm1_[YOffset], y1Local, yCopyOutParams);
