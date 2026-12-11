@@ -193,7 +193,7 @@ aclnnStatus aclnnLeakyReluBackward(
       <td>gradOutput、self或out的shape超过8维。</td>
     </tr>
     <tr>
-      <td>gradOutput、self的shape不满足广播关系，或out的shape与广播结果不一致。</td>
+      <td>gradOutput、self的shape不满足Broadcast关系，或out的shape与广播结果不一致。</td>
     </tr>
     <tr>
       <td>selfIsResult为true时，negativeSlope是负数。</td>

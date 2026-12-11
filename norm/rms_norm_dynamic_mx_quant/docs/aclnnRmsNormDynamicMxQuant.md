@@ -226,7 +226,7 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td>mxscaleOut（aclTensor*）</td>
       <td>输出</td>
-      <td>表示每个分组对应的量化尺度，在场景1 中对应mxscale，在场景2 中对应块缩放因子S<sub>ue8m0</sub><sup>b</sup>。</td>
+      <td>表示每个分组对应的量化尺度，在场景1中对应mxscale，在场景2中对应块缩放因子S<sub>ue8m0</sub><sup>b</sup>。</td>
       <td><ul><li>支持空Tensor。</li><li>沿x的尾轴每32个元素对应一个量化尺度，尺度数量向上取整后补齐为偶数，补齐位置填充0。</li><li>shape为x.shape[:-1] + (ceil(ceil(x.shape[-1] / 32) / 2), 2)。</li><li>具体计算过程见约束说明。</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>

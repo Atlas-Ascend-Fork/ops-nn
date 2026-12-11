@@ -37,7 +37,7 @@
   $$
   l_n = \begin{cases}
   0.5(self_n-target_n)^2/beta, & if |self_n-target_n| < beta \\
-  |self_n-target_n| - 0.5*beta, &  otherwise
+  |self_n-target_n| - 0.5*beta, & otherwise
   \end{cases}
   $$
 
@@ -268,13 +268,13 @@ aclnnStatus aclnnSmoothL1Loss(
 - 确定性计算：
     - aclnnSmoothL1Loss默认确定性实现。
 - format与rank匹配约束：
-    - self、target、result的数据格式声明为固定维格式（NCL、NCHW、NHWC）时，该格式的维度语义须与tensor的实际rank一致（如NCHW要求rank为4）。
+    - self、target、result的数据格式声明为固定维格式（NCL、NCHW、NHWC）时，该格式的维度语义须与Tensor的实际rank一致（如NCHW要求rank为4）。
     - rank与固定维格式不匹配的输入，在第一段接口入参校验或后续格式转换阶段被拒绝，错误码为161002（ACLNN_ERR_PARAM_INVALID）或其映射码。
 - 空Tensor语义：
     - self或target为空Tensor时，按reduction差异化处理：reduction为0(none)时直接返回成功；reduction为1(mean)时result填充NaN；reduction为2(sum)时result填充0。
 - 特殊值行为：
     - 输入中的NaN会按计算公式逐元素传播到对应输出。
-    - Inf及极值输入在FLOAT16、BFLOAT16等低精度类型下，输出可能饱和为该数据类型的最大有限值（与高精度参考计算的inf结果存在差异），属已知精度行为。
+    - Inf及极值输入在FLOAT16、BFLOAT16等低精度类型下，输出可能饱和为该数据类型的最大有限值（与高精度参考计算的Inf结果存在差异），属已知精度行为。
 
 ## 调用示例
 

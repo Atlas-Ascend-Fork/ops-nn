@@ -140,7 +140,7 @@ aclnnStatus aclnnDeepNorm(
     <tr>
       <td>epsilon（double）</td>
       <td>输入</td>
-      <td>表示添加到方差中的值，以避免出现除以零的情况。对应公式中的`epsilon`。</td>
+      <td>表示添加到方差中的值，以避免出现除以零的情况，对应公式中的`epsilon`。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

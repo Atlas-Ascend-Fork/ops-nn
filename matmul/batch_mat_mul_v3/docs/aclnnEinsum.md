@@ -90,7 +90,7 @@ aclnnStatus aclnnEinsum(
       <td>equation</td>
       <td>输入</td>
       <td>表示爱因斯坦求和约定的简写公式。</td>
-      <td>字母名称不参与匹配：先按字母首次出现顺序归一化，再与注册表比对。目前注册表含"abcd,abced-&gt;abce"与"a,b-&gt;ab"两条，其它标签排列一律返回161002。Host侧表达式字符串。</td>
+      <td>字母名称不参与匹配：先按字母首次出现顺序归一化，再与注册表比对。目前注册表含“abcd,abced-&gt;abce”与“a,b-&gt;ab”两条，其它标签排列一律返回161002。Host侧表达式字符串。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -161,7 +161,7 @@ aclnnStatus aclnnEinsum(
       <td>tensors和output的数据类型不在支持的范围内。</td>
     </tr>
     <tr>
-      <td>equation(可扩充)不在注册表内。</td>
+      <td>equation（可扩充）不在注册表内。</td>
     </tr>
     <tr>
       <td>当equation=='abcd,abced-&gt;abce':

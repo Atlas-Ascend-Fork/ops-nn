@@ -35,20 +35,20 @@
   w_{c} = \text{weight}[c] \cdot \mathbb{1}\{c \not= \text{ignoreIndex}\},
   $$
 
-  其中$x$是self，$y$是target， $w$是weight，$N$是batch的大小。如果`reduction`不是`'none'`，那么：
+  其中$x$是self，$y$是target，$w$是weight，$N$是batch的大小。如果`reduction`不是`'none'`，那么：
 
   $$
   \ell(x, y) = \begin{cases}
       \sum_{n=1}^N \frac{1}{\sum_{n=1}^N w_{y_n}} l_n, &
       \text{if reduction} = \text{'mean'}\\
-      \sum_{n=1}^N l_n,  &
+      \sum_{n=1}^N l_n, &
       \text{if reduction} = \text{'sum'}
   \end{cases}
   $$
 
 ## 函数原型
 
-每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnNLLLoss2dGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnNLLLoss2d”接口执行计算。
+每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnNLLLoss2dGetWorkspaceSize”接口获取计算所需Workspace大小以及包含了算子计算流程的执行器，再调用“aclnnNLLLoss2d”接口执行计算。
 
 ```cpp
 aclnnStatus aclnnNLLLoss2dGetWorkspaceSize(
@@ -171,7 +171,7 @@ aclnnStatus aclnnNLLLoss2d(
       <tr>
         <td>workspaceSize（uint64_t*）</td>
         <td>输出</td>
-        <td>返回需要在Device侧申请的workspace大小。</td>
+        <td>返回需要在Device侧申请的Workspace大小。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -253,12 +253,12 @@ aclnnStatus aclnnNLLLoss2d(
     <tr>
       <td>workspace</td>
       <td>输入</td>
-      <td>在Device侧申请的workspace内存地址。</td>
+      <td>在Device侧申请的Workspace内存地址。</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>输入</td>
-      <td>在Device侧申请的workspace大小，由第一段接口aclnnNLLLoss2dGetWorkspaceSize获取。</td>
+      <td>在Device侧申请的Workspace大小，由第一段接口aclnnNLLLoss2dGetWorkspaceSize获取。</td>
     </tr>
     <tr>
       <td>executor</td>
@@ -283,7 +283,7 @@ aclnnStatus aclnnNLLLoss2d(
 - self的类别维C为0且target非空时属非法输入，接口报161002错误。
 - target元素取值范围为[0, C - 1]，或等于ignoreIndex；取值为ignoreIndex的元素不参与损失计算。当前实现未对越界取值做显式校验，越界取值的行为不在公开契约内。
 - ignoreIndex应取[0, C - 1]之外且与target数据类型可比较的整数值。
-- 精度说明：输出精度比较参考容差为rtol=1e-4、atol=1e-4（与仓内kernel ST用例声明一致）；FLOAT16、BFLOAT16输入在极值输入下输出可能存在1 ULP（最低位）量级的舍入偏差。
+- 精度说明：输出精度比较参考容差为rtol=1e-4、atol=1e-4（与仓内Kernel ST用例声明一致）；FLOAT16、BFLOAT16输入在极值输入下输出可能存在1 ULP（最低位）量级的舍入偏差。
 
 - 确定性计算
 

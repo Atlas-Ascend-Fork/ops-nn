@@ -235,7 +235,7 @@
 
 在计算时需要满足以下要求：
 
-- 如果repeats为0D Tensor或者size为1的1D Tensor，那么repeats的元素值必须为yGrad在axis上维数的约数。
+- 如果repeats为0D Tensor或者size为1的1D Tensor，那么repeats的元素值必须为yGrad在axis上的维数的约数。
     如果为1D tensor且size大于1，那么repeats的元素之和必须为yGrad在axis上的维数。
     repeats tensor中的值必须为自然数。
 - out的shape应与对yGrad沿axis轴执行分组ReduceSum后的shape一致，其他轴的大小保持不变。

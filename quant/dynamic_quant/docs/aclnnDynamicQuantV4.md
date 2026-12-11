@@ -175,7 +175,7 @@ aclnnStatus aclnnDynamicQuantV4(
       <td>-</td>
     </tr>
     <tr>
-      <td>quantMode（char*） </td>
+      <td>quantMode（char*）</td>
       <td>输入</td>
       <td>用于指定量化的模式。</td>
       <td><ul><li>当前支持“pertoken”、“pertensor”和“perchannel”。</li><li>当quantMode取“pertensor”或“perchannel”时，groupIndexOptional必须是nullptr。</li></ul></td>
@@ -185,7 +185,7 @@ aclnnStatus aclnnDynamicQuantV4(
       <td>-</td>
     </tr>
     <tr>
-      <td>dstTypeMax（float） </td>
+      <td>dstTypeMax（float）</td>
       <td>输入</td>
       <td>用于设置量化结果的范围。</td>
       <td><ul>当前支持取值0 ~ 32768。仅在dstType为34（HIFLOAT8）场景下生效。</ul></td>

@@ -21,7 +21,7 @@
   out = self \times (1 + scaleOptional) + shiftOptional
   $$
 
-  其中 $self \in R ^ {B \times L \times D}$，$scaleOptional \in R ^ {B \times 1 \times D}$，$shiftOptional \in R ^ {B \times 1 \times D}$（或者 $scaleOptional \in R ^ {B \times D}$，$shiftOptional \in R ^ {B \times D}$）
+  其中 $self \in R ^ {B \times L \times D}$，$scaleOptional \in R ^ {B \times 1 \times D}$，$shiftOptional \in R ^ {B \times 1 \times D}$（或者 $scaleOptional \in R ^ {B \times D}$，$shiftOptional \in R ^ {B \times D}$）。
 
 ## 函数原型
 
@@ -67,7 +67,7 @@ aclnnStatus aclnnModulate(
       <th>数据类型</th>
       <th>数据格式</th>
       <th>维度(shape)</th>
-      <th>非连续tensor</th>
+      <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
@@ -162,7 +162,7 @@ aclnnStatus aclnnModulate(
       <td>self、scaleOptional、shiftOptional之间的shape不满足约束。</td>
     </tr>
     <tr>
-      <td>self为空tensor，且scaleOptional或shiftOptional不为空tensor。</td>
+      <td>self为空Tensor，且scaleOptional或shiftOptional不为空Tensor。</td>
     </tr>
   </tbody>
   </table>

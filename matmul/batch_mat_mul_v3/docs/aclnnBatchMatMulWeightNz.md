@@ -85,7 +85,7 @@ aclnnStatus aclnnBatchMatMulWeightNz(
       <td><ul><li>数据类型需要与mat2满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。</li>
       <li>在self不转置的情况下各个维度表示：（b, m，k）。</li>
       <li>在self转置的情况下各个维度表示：（b, k，m）。</li>
-      <li>self的第一个维度b需要与mat2第一个维度b满足<a href="../../../docs/zh/context/broadcast_relationship.md">broadcast关系</a>。</li>
+      <li>self的第一个维度b需要与mat2第一个维度b满足<a href="../../../docs/zh/context/broadcast_relationship.md">Broadcast关系</a>。</li>
       </ul></td>
       <td>BFLOAT16、FLOAT16</td>
       <td>ND</td>
@@ -99,7 +99,7 @@ aclnnStatus aclnnBatchMatMulWeightNz(
       <td><ul><li>数据类型需要与self满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。</li><li>mat2的Reduce维度需要与self的Reduce维度大小相等。</li>
       <li>当B矩阵不转置时，NZ格式各个维度表示：（b, n1，k1，k0，n0），其中k0 = 16，n0为16。self shape中的k和mat2 shape中的k1需要满足以下关系：ceil(k, k0) = k1，mat2 shape中的n1与out的n满足以下关系：ceil(n, n0) = n1。</li>
       <li>当B矩阵转置时，NZ格式各个维度表示：（b, k1，n1，n0，k0），其中n0 = 16，k0为16。self shape中的k和mat2 shape中的k1需要满足以下关系：ceil(k, k0) = k1，mat2 shape中的n1与out的n满足以下关系：ceil(n, n0) = n1。</li>
-      <li>mat2的第一个维度b需要与self第一个维度b满足<a href="../../../docs/zh/context/broadcast_relationship.md">broadcast关系</a>。</li>
+      <li>mat2的第一个维度b需要与self第一个维度b满足<a href="../../../docs/zh/context/broadcast_relationship.md">Broadcast关系</a>。</li>
       </ul></td>
       <td>BFLOAT16、FLOAT16</td>
       <td>NZ</td>
@@ -111,7 +111,7 @@ aclnnStatus aclnnBatchMatMulWeightNz(
       <td>输出</td>
       <td>表示矩阵乘的输出矩阵，公式中的out。</td>
       <td><ul><li>数据类型需要与self与mat2推导之后的数据类型满足推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。</li>
-      <li>各个维度表示：（b, m，n），m与self的m一致，n与mat2的n1以及n0满足ceil(n / n0) = n1的关系，b要与self的b和mat2的b经过broadcast推导后一致。</li>
+      <li>各个维度表示：（b, m，n），m与self的m一致，n与mat2的n1以及n0满足ceil(n / n0) = n1的关系，b要与self的b和mat2的b经过Broadcast推导后一致。</li>
       </ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
@@ -244,7 +244,7 @@ aclnnStatus aclnnBatchMatMulWeightNz(
 <!-- end id7 -->
 - 不支持两个输入分别为BFLOAT16和FLOAT16的数据类型推导。
 - self只支持3维，mat2只支持昇腾私有格式，调用此接口之前，必须完成mat2从ND到昇腾私有格式的转换。
-- 不支持mat2最后两根轴其中一根轴为1，即k=1或者n=1。
+- 不支持mat2最后两根轴其中一根轴为1，即k = 1或者n = 1。
 
 ## 调用示例
 

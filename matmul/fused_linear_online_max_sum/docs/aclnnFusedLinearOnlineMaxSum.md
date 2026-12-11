@@ -44,17 +44,17 @@
      $$
      subRes[b][n] = vocabParallelLogitsOutOptional[b][n] - logitsMaxLocalOut[b]
      $$
-  4. 计算$subRes$经过指数运算后每行的和
+  4. 计算$subRes$经过指数运算后每行的和：
 
      $$
      sumExpLogitsLocalOut = sum(exp(subRes), dim=-1)
      $$
-  5. 计算$target$小于$vocabStartIndex$或$target$大于等于$vocabEndIndex$的mask
+  5. 计算$target$小于$vocabStartIndex$或$target$大于等于$vocabEndIndex$的mask：
 
      $$
      targetMask = (target < vocabStartIndex) | (target >= vocabEndIndex)
      $$
-  6. 计算$maskedTargetOut$
+  6. 计算$maskedTargetOut$：
 
      $$
      maskedTargetOut[b] =
@@ -63,7 +63,7 @@
      target[b] - vocabStartIndex & \text{targetMask[b]=false}
      \end{cases}
      $$
-  7. 计算$predictedLogitsLocalOut$
+  7. 计算$predictedLogitsLocalOut$：
 
      $$
      predictedLogitsLocalOut[b] =
@@ -72,7 +72,7 @@
      subRes[b][maskedTargetOut[b]] & \text{targetMask[b]=false}
      \end{cases}
      $$
-  8. 计算$targetMaskOut$
+  8. 计算$targetMaskOut$：
 
      $$
      alignNum = (input.size(0) + 7) / 8 * 8\\

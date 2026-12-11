@@ -117,7 +117,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
     <tr>
       <td>vocabParallelLogits (aclTensor*)</td>
       <td>输入/输出</td>
-      <td>当前TP rank的本地vocab shard logits，公式中的vocabParallelLogits。调用后该tensor被exp结果原地覆盖。</td>
+      <td>当前TP rank的本地vocab shard logits，公式中的vocabParallelLogits。调用后该Tensor被exp结果原地覆盖。</td>
       <td>不支持空Tensor。取值不支持±inf和nan。</td>
       <td>FLOAT、BFLOAT16</td>
       <td>ND</td>

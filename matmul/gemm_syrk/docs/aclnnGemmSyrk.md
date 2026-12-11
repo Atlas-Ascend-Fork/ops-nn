@@ -26,14 +26,14 @@
 - 接口功能：完成对称秩k更新（syrk，参考cuBLAS `syrk`），计算 α 乘以A与其转置的乘积，再与
   β 和C的乘积求和，结果原地写回C（默认fillMode="full"时写出完整对称矩阵；fillMode="up"/"low"时仅写目标三角（含对角），另一侧保持原值不动）。
   支持通过`cubeMathType`指定Cube单元的计算逻辑；FLOAT32输入支持HF32（cubeMathType=1/3）或FP16（cubeMathType=2）计算路径，但fillMode为"up"/"low"时仅支持HF32。
-- 计算公式（transposeX = false，a为(…, m, k)，2~6维，前面为batch轴）：
+- 计算公式（transposeX = false，a为(…, m, k)，2~6维，前面为Batch轴）：
 
   <div>
   C = α × (A @ A<sup>T</sup>) + β × C
   </div>
 
   transposeX = true时，a以转置的 (…, k, m) 布局存储，计算
-  C = α × (A<sup>T</sup> @ A) + β × C（对应cublas syrk的OP_T语义）。
+  C = α × (A<sup>T</sup> @ A) + β × C（对应cuBLAS syrk的OP_T语义）。
 
 ## 函数原型
 
@@ -82,7 +82,7 @@ aclnnStatus aclnnGemmSyrk(
       <th>数据类型</th>
       <th>数据格式</th>
       <th>维度(shape)</th>
-      <th>非连续tensor</th>
+      <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
@@ -99,9 +99,9 @@ aclnnStatus aclnnGemmSyrk(
     <tr>
       <td>cRef</td>
       <td>输入&输出</td>
-      <td>表示对称矩阵C，公式中的C。原地更新：结果直接写回该tensor的内存，输入输出为同一地址。</td>
-      <td><ul><li>shape为(…, m, m)（2~6维，与a的batch轴一致），最后两维相等且等于a的m轴（transposeX为true时m为a的最后一维）。</li>
-      <li>batch轴需要与a一致（原地更新不支持广播）。</li></ul></td>
+      <td>表示对称矩阵C，公式中的C。原地更新：结果直接写回该Tensor的内存，输入输出为同一地址。</td>
+      <td><ul><li>shape为(…, m, m)（2~6维，与a的Batch轴一致），最后两维相等且等于a的m轴（transposeX为true时m为a的最后一维）。</li>
+      <li>Batch轴需要与a一致（原地更新不支持广播）。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>2~6</td>
@@ -217,7 +217,7 @@ aclnnStatus aclnnGemmSyrk(
       <td>维度数不在[2, 6]范围内，或a和cRef维度数不一致。</td>
     </tr>
     <tr>
-      <td>cRef不是方阵，或m轴与a不匹配，或batch轴与a不一致。</td>
+      <td>cRef不是方阵，或m轴与a不匹配，或Batch轴与a不一致。</td>
     </tr>
     <tr>
       <td>fillMode不为"full"/"up"/"low"之一；或k = 0 / alphaOptional为0的退化路径下fillMode不为"full"。</td>
@@ -290,7 +290,7 @@ aclnnStatus aclnnGemmSyrk(
   - <term>Ascend 950PR&950DT系列产品</term>：aclnnGemmSyrk默认确定性实现（每个输出tile由单条Mmad链按固定顺序累加，无原子操作与切K归约）。
   <!-- end id11 -->
 
-- m、k各维度及多维batch乘积的取值范围为[0, 2147483647]。
+- m、k各维度及多维Batch乘积的取值范围为[0, 2147483647]。
 - k为0或alpha为0时，接口自动路由为逐元素计算C = β × C（`l0op::Muls`），不进入matmul计算路径；此时若β为0则输出全0（`l0op::ZerosLike`）。
 - β为0时对齐cuBLAS语义：不读取C，输出为α × (A @ A<sup>T</sup>)。
 - m轴或batch轴乘积为0时，接口直接返回成功，不启动kernel。

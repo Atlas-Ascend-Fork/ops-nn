@@ -61,7 +61,7 @@ $$
 <details>
 <summary><strong>阶段一：Clipped-SwiGLU激活</strong></summary>
 
-1. **切分**（仅沿末维 -1轴前后切分）：$A = x[:,\ :H]$，$B = x[:,\ H:]$
+1. **切分**（仅沿末维 -1轴前后切分）：$A = x[:,\ :H]$，$B = x[:,\ H:]$。
 2. **Clamp**（在SiLU之前，`clampLimit > 0`时生效）：
    $A' = \min(A, L)$，即仅对门控分支做上界截断；$B' = \min(\max(B, -L), L)$，即对线性分支做对称截断。
    `clampLimit = -1.0`时 $A'=A$、$B'=B$。
@@ -187,7 +187,7 @@ aclnnStatus aclnnSwigluGroupQuantWithDualAxis(
       <td>groupIndexOptional（aclTensor*）</td>
       <td>输入（可选）</td>
       <td><b>累积组端索引（cumsum语义，元素值本身即组端行索引）</b>，仅用于第二路分组量化。</td>
-      <td><ul><li>可选参数，不支持空Tensor。</li><li>NULL缺省 = 退化为non-group，第二路按全体行成块。</li><li>不为空时须INT64、1维 [G]，元素 ≥ 0且<b>非递减</b>、末元素等于T。</li><li>相邻元素相等表示空组，不产块。</li><li><b>不承担输出截断</b>：激活与第一路始终处理全部T行。</li><li>元素值在设备侧校验，详见“约束说明”。</li></ul></td>
+      <td><ul><li>可选参数，不支持空Tensor。</li><li>NULL缺省 = 退化为non-group，第二路按全体行成块。</li><li>不为空时须INT64、1维 [G]，元素 ≥ 0且<b>非递减</b>、末元素等于T。</li><li>相邻元素相等表示空组，不产块。</li><li><b>不承担输出截断</b>：激活与第一路始终处理全部T行。</li><li>元素值在Device侧校验，详见“约束说明”。</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1</td>

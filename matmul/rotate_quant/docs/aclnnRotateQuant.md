@@ -27,21 +27,21 @@
 - 计算公式：
   1. 旋转变换
 
-    $$
-    Y = (x.\text{reshape}(*,k) @ \text{rotation}).\text{reshape}(m, n)
-    $$
+      $$
+      Y = (x.\text{reshape}(*,k) @ \text{rotation}).\text{reshape}(m, n)
+      $$
 
-    其中：$\mathbf{x} \in \mathbb{R}^{m \times n}$，$\mathbf{Y} \in \mathbb{R}^{m \times n}$，$\mathbf{rotation} \in \mathbb{R}^{k \times k}$。
+      其中：$\mathbf{x} \in \mathbb{R}^{m \times n}$，$\mathbf{Y} \in \mathbb{R}^{m \times n}$，$\mathbf{rotation} \in \mathbb{R}^{k \times k}$。
 
   2. 当alpha在有效取值范围(0.0, 1.0)内，执行clamp计算
 
-    $$
-    groupMaxVal = GroupMax(|Y|) \\
-    limit = alpha * groupMaxVal \\
-    Y = Y.clamp(min=-limit, max=limit)
-    $$
+      $$
+      groupMaxVal = GroupMax(|Y|) \\
+      limit = alpha * groupMaxVal \\
+      Y = Y.clamp(min=-limit, max=limit)
+      $$
 
-    其中：GroupMax表示每32个为一组，计算组内最大值。
+      其中：GroupMax表示每32个为一组，计算组内最大值。
 
   3. 执行量化
 
@@ -130,7 +130,7 @@
             Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
             $$
 
-          - 将FP32映射到目标数据类型可表示的范围内，其中当dst_max_value=0时，$Amax(DType)$是目标精度能表示的最大值；当dst_max_value!=0时，$Amax(DType)$是dst_max_value传入值。
+          - 将FP32映射到目标数据类型可表示的范围内，其中当dst_max_value = 0时，$Amax(DType)$是目标精度能表示的最大值；当dst_max_value != 0时，$Amax(DType)$是dst_max_value传入值：
 
             $$
             S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
@@ -418,7 +418,7 @@ aclnnStatus aclnnRotateQuant(
   - axis目前只支持-1或者D-1，D为x的shape的维数。
   - roundMode支持"rint"、"round"、"floor"，传入空指针时，采用"rint"模式。当yOut的数据类型为FLOAT8_E4M3FN或FLOAT8_E5M2时，roundMode仅支持"rint"。
   - scaleAlg支持取值0、1、2，当yOut的数据类型为FLOAT8_E4M3FN或FLOAT8_E5M2时只支持0和1，当yOut的数据类型为FLOAT4_E2M1时只支持0和2。
-  - dstTypeMax：当scaleAlg=2时dstTypeMax必须在[6.0, 12.0]范围内，其余场景仅支持0.0。
+  - dstTypeMax：当scaleAlg = 2时dstTypeMax必须在[6.0, 12.0]范围内，其余场景仅支持0.0。
   - trans目前只支持false。
 
 <!-- end id9 -->

@@ -262,13 +262,13 @@ aclnnStatus aclnnRmsNormGrad(
 
 ## 约束说明
 
-- 空Tensor指shape中至少有一维大小为0 的张量。在参数满足上述shape关系、数据类型和数据格式约束的前提下，若`gamma` 的某一维为0，则`dxOut` 和`dgammaOut` 均为空Tensor。ACLNN跳过RmsNormGrad的tiling和kernel，两段接口均返回`ACLNN_SUCCESS`。该规则也适用于`x` 的非归一化维同时含0 的场景，例如`x=(0,0), gamma=(0,)`。
+- 空Tensor指shape中至少有一维大小为0 的张量。在参数满足上述shape关系、数据类型和数据格式约束的前提下，若`gamma` 的某一维为0，则`dxOut` 和`dgammaOut` 均为空Tensor。ACLNN跳过RmsNormGrad的tiling和kernel，两段接口均返回`ACLNN_SUCCESS`。该规则也适用于`x`的非归一化维同时含0的场景，例如`x=(0,0), gamma=(0,)`。
 
 <!-- npu="A3,910b,310p" id13 -->
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas推理系列产品</term>：非归一化维含0 且各归一化维均大于0 时，第一段接口返回561002。
 <!-- end id13 -->
 <!-- npu="950" id14 -->
-- <term>Ascend 950PR&950DT系列产品</term>：非归一化维含0 且各归一化维均大于0 时，`dy`、`x`、`rstd` 和`dxOut` 均为空Tensor。例如，若`x` 的shape为 (0, 16)，`gamma` 的shape为 (16,)，则`dgammaOut` 有16 个元素。由于参与求和的行数为0，每个元素均为0。
+- <term>Ascend 950PR&950DT系列产品</term>：非归一化维含0且各归一化维均大于0时，`dy`、`x`、`rstd`和`dxOut`均为空Tensor。例如，若`x` 的shape为 (0, 16)，`gamma` 的shape为 (16,)，则`dgammaOut` 有16 个元素。由于参与求和的行数为0，每个元素均为0。
 <!-- end id14 -->
 - `dy`、`x`、`dxOut`的shape必须相同；`dgammaOut`的shape与`gamma`相同。
 - `gamma`的维度数不能大于`x`的维度数；若`gamma`为`j`维，则`gamma`的shape必须与`x`的末尾`j`个维度完全相同，即`x`的shape为[A1,...,Ai,R1,...,Rj]时，`gamma`的shape必须为[R1,...,Rj]。
@@ -276,7 +276,7 @@ aclnnStatus aclnnRmsNormGrad(
 - 输入shape不支持-1/-2动态维标记：图模式构图期传播的动态维度不构成运行时合法输入，`dy`、`x`、`rstd`、`gamma`的具体shape各维必须大于等于0（0维支持条件见上方产品差异说明，负值维度第一段接口返回561002）。
 
 <!-- npu="310p" id8 -->
-- <term>Atlas推理系列产品</term>：当`dgammaOut` 非空时，归一化维的总数据量（即`gamma` 各维度大小之积×单个元素字节数）必须大于等于32 字节。
+- <term>Atlas推理系列产品</term>：当`dgammaOut`非空时，归一化维的总数据量（即`gamma`各维度大小之积×单个元素字节数）必须大于等于32字节。
 <!-- end id8 -->
 
 - 各产品支持数据类型说明：

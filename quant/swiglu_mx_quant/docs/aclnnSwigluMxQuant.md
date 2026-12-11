@@ -146,7 +146,7 @@
     $$
   - 计算块缩放因子：$S_{ue8m0}^b=2^{E_{int}^b}$
   - 计算块转换因子：$R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
-  - 应用到量化的最终步骤，对于每个块内元素，$d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$，最终输出的量化结果是$\left(S^b, [d^i]_{i=1}^k\right)$，其中$S^b$代表块的缩放因子，这里指$S_{ue8m0}^b$，$[d^i]_{i=1}^k$代表块内量化后的数据
+  - 应用到量化的最终步骤，对于每个块内元素，$d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$，最终输出的量化结果是$\left(S^b, [d^i]_{i=1}^k\right)$，其中$S^b$代表块的缩放因子，这里指$S_{ue8m0}^b$，$[d^i]_{i=1}^k$代表块内量化后的数据。
 
 ## 函数原型
 
@@ -204,7 +204,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <th>使用说明</th>
       <th>数据类型</th>
       <th>数据格式</th>
-      <th>维度(shape)</th>
+      <th>维度（shape）</th>
       <th>非连续Tensor</th>
     </tr></thead>
    <tbody>
@@ -291,7 +291,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <tr>
       <td>groupMode（int64_t）</td>
       <td>输入</td>
-      <td>表示groupIndexOptional对应的模式</td>
+      <td>表示groupIndexOptional对应的模式。</td>
       <td><ul><li>取值范围为：[0, 1]。</li><li>0：表示count模式。</li><li>1：表示cumsum模式。</li><li>当前仅支持取值为0。</li></ul></td>
       <td>-</td>
       <td>-</td>
@@ -301,7 +301,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <tr>
       <td>axis（int64_t）</td>
       <td>输入</td>
-      <td>表示DynamicMxQuant量化发生的轴</td>
+      <td>表示DynamicMxQuant量化发生的轴。</td>
       <td><ul><li>取值范围为：[-1, -2, xDim - 2, xDim - 1]（其中xDim指输入x的维度）。</li></ul></td>
       <td>-</td>
       <td>-</td>
@@ -361,7 +361,7 @@ aclnnStatus aclnnSwigluMxQuant(
     <tr>
       <td>mxscaleOut（aclTensor*）</td>
       <td>输出</td>
-      <td>表示每个分组对应的量化尺度，对应公式中的mxscale和Sb</td>
+      <td>表示每个分组对应的量化尺度，对应公式中的mxscale和Sb。</td>
       <td><ul><li>除axis轴和末尾新增的scale维外，其余维度与yOut一致。未分组或axis为尾轴时，axis轴大小为ceil(ceil(yOut对应axis轴长度/32)/2)，末尾新增的大小为2的维度存放相邻两个32元素块的scale；32元素块数为奇数时按偶数块补齐，补充值为0。</li><li>当axis为非尾轴且groupIndexOptional存在时，axis轴大小为yOut对应轴长度整除64再加groupNum，末尾scale维大小仍为2。</li><li>当axis为非尾轴时，mxscaleOut输出需要对每两行数据进行交织处理。</li><li>不支持空Tensor。</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>

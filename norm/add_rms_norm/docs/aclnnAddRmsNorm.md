@@ -119,7 +119,7 @@ aclnnStatus aclnnAddRmsNorm(
       <td>epsilon（double）</td>
       <td>输入</td>
       <td>表示添加到分母中的值，以确保数值稳定。对应公式中的`epsilon`。</td>
-      <td><ul><li>epsilon的值需要为有限值且大于等于零。</li><li>建议值为1e-6。</li><li>该参数实际按float32精度承载：绝对值小于约1.4e-45的数值会下溢为±0（此时与传入0.0的行为一致），绝对值介于约1.4e-45与约1.18e-38之间的数值以非规格化数形式承载（非零但精度下降）。</li></ul></td>
+      <td><ul><li>epsilon的值需要为有限值且大于等于零。</li><li>建议值为1e-6。</li><li>该参数实际按FLOAT32精度承载：绝对值小于约1.4e-45的数值会下溢为±0（此时与传入0.0的行为一致），绝对值介于约1.4e-45与约1.18e-38之间的数值以非规格化数形式承载（非零但精度下降）。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -139,7 +139,7 @@ aclnnStatus aclnnAddRmsNorm(
       <td>rstdOut（aclTensor*）</td>
       <td>输出</td>
       <td>表示归一化后的标准差的倒数。对应公式中`Rms(x)`的倒数。</td>
-      <td><ul><li>支持空Tensor。</li><li>维度数与`x1`保持一致，其中不需要norm的维度与`x1`对应维度保持一致，需要norm的维度（与`gamma`维度数相同的后几维）均为1。rstdOut shape与x1 shape，gamma shape关系举例：若x1 shape:(2，3，4，8)，gamma shape:(8)，rstdOut shape(2，3，4，1)；若x1 shape:(2，3，4，8)，gamma shape:(4，8)，rstdOut shape(2，3，1，1)。</li><li>仅在下方产品组合表标注为“空指针”的场景下可传入nullptr。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>维度数与`x1`保持一致，其中不需要norm的维度与`x1`对应维度保持一致，需要norm的维度（与`gamma`维度数相同的后几维）均为1。rstdOut shape与x1 shape、gamma shape关系举例：若x1 shape:(2, 3, 4, 8)，gamma shape:(8)，rstdOut shape(2, 3, 4, 1)；若x1 shape:(2, 3, 4, 8)，gamma shape:(4, 8)，rstdOut shape(2, 3, 1, 1)。</li><li>仅在下方产品组合表标注为“空指针”的场景下可传入nullptr。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -181,7 +181,7 @@ aclnnStatus aclnnAddRmsNorm(
   <!-- npu="310p" id7 -->
   - <term>Atlas推理系列产品</term>：
     - 参数`x1`、`x2`、`gamma`、`yOut`、`xOut`的数据类型不支持BFLOAT16。
-    - 参数`rstdOut`在当前产品使用场景下输出值无效，但任需按下方约束说明中的组合要求传入（不可传nullptr，除非组合表标注为“空指针”）。
+    - 参数`rstdOut`在当前产品使用场景下输出值无效，但仍需按下方约束说明中的组合要求传入（不可传nullptr，除非组合表标注为“空指针”）。
   <!-- end id7 -->
 
 - **返回值**
@@ -270,7 +270,7 @@ aclnnStatus aclnnAddRmsNorm(
 
 ## 约束说明
 
-- 边界值场景说明
+- 边界值场景说明：
 - 当输入含Inf时，Inf按输入位置与归约行传播：`x1`/`x2`中的Inf按元素位置传播到`xOut`；`gamma`不参与残差与`rstdOut`的计算。
 - 残差（`x1`+`x2`）某行含Inf（或该行平方均值溢出为Inf）时，该行`rstdOut`为0，该行`yOut`在残差为Inf的位置为NaN，其余位置在`gamma`为有限值时为0、在`gamma`为Inf的位置为NaN；不含Inf的行不受影响。
 - 仅`gamma`含Inf（残差为有限值）时，`rstdOut`与`xOut`不受影响，`yOut`在对应位置为Inf。

@@ -88,7 +88,7 @@ aclnnStatus aclnnHeaviside(
       <td>input（aclTensor*）</td>
       <td>输入</td>
       <td>输入的张量，公式中的input。</td>
-      <td><ul><li>支持空Tensor。</li><li>需要与values满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li><li>input与values的数据类型需保持一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>需要与values满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast关系</a>。</li><li>input与values的数据类型需保持一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>0-8</td>
@@ -98,7 +98,7 @@ aclnnStatus aclnnHeaviside(
       <td>values（aclTensor*）</td>
       <td>输入</td>
       <td>input值为零时使用的值的张量，公式中的values。</td>
-      <td><ul><li>支持空Tensor。</li><li>需要与input满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li><li>input与values的数据类型需保持一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>需要与input满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast关系</a>。</li><li>input与values的数据类型需保持一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>0-8</td>
@@ -108,7 +108,7 @@ aclnnStatus aclnnHeaviside(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>输出的张量。</td>
-      <td><ul><li>输出的数据类型与输入保持一致。</li><li>输出shape和输入input和values经过broadcast后的shape一致。</li></ul></td>
+      <td><ul><li>输出的数据类型与输入保持一致。</li><li>输出shape和输入input和values经过Broadcast后的shape一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>0-8</td>
@@ -170,10 +170,10 @@ aclnnStatus aclnnHeaviside(
       <td>输入参数input和values的数据类型不一致。</td>
     </tr>
     <tr>
-      <td>输入参数input和values的shape无法做broadcast。</td>
+      <td>输入参数input和values的shape无法做Broadcast。</td>
     </tr>
     <tr>
-      <td>输出参数out的shape与输入参数经过broadcast后的shape不一致。</td>
+      <td>输出参数out的shape与输入参数经过Broadcast后的shape不一致。</td>
     </tr>
     <tr>
       <td>输入的维度数超过8。</td>
@@ -214,7 +214,7 @@ aclnnStatus aclnnHeaviside(
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>

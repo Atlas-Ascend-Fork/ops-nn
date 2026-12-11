@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 算子功能：实现兼容tf.compat.v1.scatter_add和tf.compat.v1.scatter_nd_add的功能，将tensor updates中的值按指定的索引tensor indices加到tensor varRef的切片上。若有多于一个updates值被填入到varRef的同一个切片，那么这些值将会在这一切片上进行累加。规则如下：
+- 算子功能：实现兼容tf.compat.v1.scatter_add和tf.compat.v1.scatter_nd_add的功能，将Tensor updates中的值按指定的索引Tensor indices加到Tensor varRef的切片上。若有多于一个updates值被填入到varRef的同一个切片，那么这些值将会在这一切片上进行累加。规则如下：
 
 $$
 varRef[indices[i,...,j],...] = varRef[indices[i,...,j],...] + updates
@@ -166,7 +166,7 @@ aclnnStatus aclnnTfScatterAdd(
       <td>varRef、updates的dtype不一致。</td>
     </tr>
     <tr>
-      <td>varRef为空且indices不为空tensor。</td>
+      <td>varRef为空且indices不为空Tensor。</td>
     </tr>
     <tr>
       <td>updates的shape不满足对应shape约束。</td>

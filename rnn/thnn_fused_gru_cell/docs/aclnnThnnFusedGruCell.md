@@ -29,7 +29,7 @@
 ## 功能说明
 
 - 接口功能：完成GRU（Gated Recurrent Unit）单个时间步的门控融合计算。输入两路门控预激活（输入侧与隐层侧）、上一步隐状态及可选的两路bias，一次调用产出新隐状态hy与反向计算复用的中间量storage，适用于循环神经网络逐步推理或训练中的高频单步计算。
-- 计算公式：门控预激活input_gates与hidden_gates沿最后一维按门序[r, z, n]三等分为gi_r、gi_z、gi_n与gh_r、gh_z、gh_n；两路bias同步三等分为b1_r、b1_z、b1_n与b2_r、b2_z、b2_n，并沿batch维广播；hx为上一步隐状态。
+- 计算公式：门控预激活input_gates与hidden_gates沿最后一维按门序[r, z, n]三等分为gi_r、gi_z、gi_n与gh_r、gh_z、gh_n；两路bias同步三等分为b1_r、b1_z、b1_n与b2_r、b2_z、b2_n，并沿Batch维广播；hx为上一步隐状态。
 
   $$
   rg = \frac{1}{1 + e^{-(gi_r + gh_r + b1_r + b2_r)}}
@@ -230,7 +230,7 @@ aclnnStatus aclnnThnnFusedGruCell(
       <td>输入shape的rank不满足约束，如门控矩阵、hx、hyOut、storageOut的rank不等于2，或bias的rank不等于1。</td>
     </tr>
     <tr>
-      <td>门控矩阵（inputGates与hiddenGates）形状不满足：两者形状必须相同，且等于以hx推导的（B, 3H），即第0维等于hx的第0维、第1维等于hx第1维的3倍。</td>
+      <td>门控矩阵（inputGates与hiddenGates）形状不满足：两者形状必须相同，且等于以hx推导的（B, 3H），即第0维等于hx的第0维、第1维等于hx的第1维的3倍。</td>
     </tr>
     <tr>
       <td>输出张量形状不满足：hyOut的shape不等于（B, H）（与hx相同），或storageOut的shape不等于（B, 5H）。</td>

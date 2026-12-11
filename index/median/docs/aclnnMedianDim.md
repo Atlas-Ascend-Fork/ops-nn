@@ -110,7 +110,7 @@ aclnnStatus aclnnMedianDim(
     <tr>
       <td>valuesOut（aclTensor*）</td>
       <td>输出</td>
-      <td>输出tensor，在指定的维度上的中位数。</td>
+      <td>输出Tensor，在指定的维度上的中位数。</td>
       <td>需要与self数据类型相同，shape需要依据keepDim与self相对应。</td>
       <td>FLOAT、FLOAT16、UINT8、INT8、INT16、INT32、INT64、BFLOAT16</td>
       <td>ND</td>
@@ -120,7 +120,7 @@ aclnnStatus aclnnMedianDim(
     <tr>
       <td>indicesOut（aclTensor*）</td>
       <td>输出</td>
-      <td>输出tensor，在指定的维度上的中位数的位置。</td>
+      <td>输出Tensor，在指定的维度上的中位数的位置。</td>
       <td>shape需要依据keepDim与self相对应。</td>
       <td>INT64</td>
       <td>ND</td>

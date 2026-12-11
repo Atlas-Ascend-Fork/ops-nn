@@ -76,7 +76,7 @@ aclnnStatus aclnnLinalgVectorNorm(
       <th>使用说明</th>
       <th>数据类型</th>
       <th>数据格式</th>
-      <th>维度(shape)</th>
+      <th>维度（shape）</th>
       <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
@@ -190,7 +190,7 @@ aclnnStatus aclnnLinalgVectorNorm(
     <tr>
       <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="7">161002</td>
-      <td>dims超过[-N, N-1] (N表示self的维度)。</td>
+      <td>dims超过[-N, N-1]（N表示self的维度）。</td>
     </tr>
     <tr>
       <td>self和out的数据类型不在支持范围内。</td>

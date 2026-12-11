@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：融合计算语言模型头线性变换与稀疏交叉熵，并返回对隐状态的梯度。输入为一chunk的隐状态`hidden`、词表权重`weight`与标签`labels`，在Device侧按词表维流式计算，无需物化完整logits。输出包括标量`loss`、online状态`maxOut`/`sumOut`，以及对`hidden`的梯度`dH`。本接口不计算`weight`的梯度。调用方按`(M, H)`切块后逐段调用；各段使用同一`alpha`再将`loss`相加，结果与整段一次计算一致。本接口不接收chunkSize。
+- 接口功能：融合计算语言模型头线性变换与稀疏交叉熵，并返回对隐状态的梯度。输入为一chunk的隐状态`hidden`、语言模型头权重`weight`与标签`labels`，在Device侧按词表维流式计算，无需物化完整logits。输出包括标量`loss`、online状态`maxOut`/`sumOut`，以及对`hidden`的梯度`dH`。本接口不计算`weight`的梯度。调用方按`(M, H)`切块后逐段调用；各段使用同一`alpha`再将`loss`相加，结果与整段一次计算一致。本接口不接收chunkSize。
 - 计算公式：
 
   `hidden`即为$X$，形状为$[M, H]$。`labels`即为$y$，形状为$[M]$。`weight`即为$W$，形状为$[V, H]$。
@@ -117,7 +117,7 @@ aclnnStatus aclnnChunkLoss(
       <th>使用说明</th>
       <th>数据类型</th>
       <th>数据格式</th>
-      <th>维度(shape)</th>
+      <th>维度（shape）</th>
       <th>非连续Tensor</th>
     </tr>
   </thead>

@@ -33,21 +33,21 @@
 - 计算公式：
   1. 旋转变换
 
-    $$
-    Y = (x.\text{reshape}(*,k) @ \text{rotation}).\text{reshape}(m, n)
-    $$
+      $$
+      Y = (x.\text{reshape}(*,k) @ \text{rotation}).\text{reshape}(m, n)
+      $$
 
-    其中：$\mathbf{x} \in \mathbb{R}^{m \times n}$，$\mathbf{Y} \in \mathbb{R}^{m \times n}$，$\mathbf{rotation} \in \mathbb{R}^{k \times k}$。
+      其中：$\mathbf{x} \in \mathbb{R}^{m \times n}$，$\mathbf{Y} \in \mathbb{R}^{m \times n}$，$\mathbf{rotation} \in \mathbb{R}^{k \times k}$。
 
   2. 当alpha在有效取值范围(0.0, 1.0)内，执行clamp计算
 
-    $$
-    groupMaxVal = GroupMax(|Y|) \\
-    limit = alpha * groupMaxVal \\
-    Y = Y.clamp(min=-limit, max=limit)
-    $$
+      $$
+      groupMaxVal = GroupMax(|Y|) \\
+      limit = alpha * groupMaxVal \\
+      Y = Y.clamp(min=-limit, max=limit)
+      $$
 
-    其中：GroupMax表示每32个为一组，计算组内最大值。
+      其中：GroupMax表示每32个为一组，计算组内最大值。
 
   3. 执行量化
 
@@ -59,7 +59,7 @@
         s_i = \frac{\max_{j \in [0,\ n-1]} |Y_{i,j}|}{C_{\text{MAX}}}
         $$
 
-        其中：$s_i$ 是第 $i$ 行的缩放因子；$C_{\text{MAX}}$ 是量化范围最大值，int8取127，quint4x2取7。
+        其中：$s_i$ 是第 $i$ 行的缩放因子；$C_{\text{MAX}}$ 是量化范围最大值，INT8取127，quint4x2取7。
       - 量化计算
 
         $$
@@ -103,7 +103,7 @@
           S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
           $$
 
-        - 将块缩放因子$S_{fp32}^b$转换为FP8格式下可表示的缩放值$S_{ue8m0}^b$
+        - 将块缩放因子$S_{fp32}^b$转换为FP8格式下可表示的缩放值$S_{ue8m0}^b$。
         - 从块的浮点缩放因子$S_{fp32}^b$中提取无偏指数$E_{int}^b$和尾数$M_{fixp}^b$
         - 为保证量化时不溢出，对指数进行向上取整，且在FP8可表示的范围内：
 
@@ -115,7 +115,7 @@
         - 计算块转换因子：$R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
         - 应用到量化的最终步骤，对于每个块内元素，$d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$，最终输出的量化结果是$\left(S^b, [d^i]_{i=1}^k\right)$，其中$S^b$代表块的缩放因子，这里指$S_{ue8m0}^b$，$[d^i]_{i=1}^k$代表块内量化后的数据。
 
-      - 场景3，当scaleAlg为2时，只涉及FP4_E2M1类型：
+      - 场景3，当scaleAlg为2时，只涉及FLOAT4_E2M1类型：
         - 当dstTypeMax = 6.0/7.0时：
           - 将输入x在axis维度上按k = 32个数分组，一组k个数 $\{\{V_i\}_{i=1}^{k}\}$ 动态量化为 $\{mxscale1, \{P_i\}_{i=1}^{k}\}$，k = 32：
 
@@ -464,9 +464,9 @@ aclnnStatus aclnnRotateQuantV2(
   - groupList仅支持传入nullptr。
   - x的shape为(M, N)，rotation的shape为(K, K)。
   - rotation的shape必须是方阵(K, K)。
-  - x第二维的长度(N)必须是K的整数倍，N必须可以整除8。
-  - 当yOut的输出类型为int8时，y的shape必须和x相同(M, N)。
-  - 当yOut的输出类型为int32时，y的shape必须为(M, N//8)。
+  - x第二维的长度(N)必须是K的整数倍，N必须可以被8整除。
+  - 当yOut的输出类型为INT8时，y的shape必须和x相同(M, N)。
+  - 当yOut的输出类型为INT32时，y的shape必须为(M, N//8)。
   - x和rotation的数据类型必须相同。
   - scaleOut的shape必须是(M)，数据类型为FLOAT。
   - alpha为可选输入，当前版本仅支持传入空指针。

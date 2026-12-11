@@ -106,7 +106,7 @@ aclnnStatus aclnnLogit(
       <tr>
       <td>eps（double）</td>
       <td>输入</td>
-      <td>输入input的epsilon限制边界，防止除0错误，公式中的eps。取值为实数，小于0时不限制输入范围，直接使用原始输入参与计算；大于等于0时输入被限制在[eps, 1-eps]区间内。</td>
+      <td>输入input的epsilon限制边界，防止除0错误，公式中的eps，取值为实数，小于0时不限制输入范围，直接使用原始输入参与计算；大于等于0时输入被限制在[eps, 1-eps]区间内。</td>
       <td>建议值-1，即不对输入做限制。</td>
       <td>-</td>
       <td>-</td>

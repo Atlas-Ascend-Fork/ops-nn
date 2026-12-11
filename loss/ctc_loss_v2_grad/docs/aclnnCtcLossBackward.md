@@ -25,7 +25,7 @@
 
 - 算子功能：[aclnnCtcLoss](../../ctc_loss_v2/docs/aclnnCtcLoss.md)的反向传播，计算CTC的损失梯度。
 - 计算公式：
-定义$y_{k}^{t}$表示在时刻$t$时真实字符为$k$的概率。(一般地，$y_{k}^{t}$是经过softmax之后的输出矩阵中的一个元素)。将字符集$L^{'}$可以构成的所有序列的集合称为$L^{'T}$，将$L^{'T}$中的任意一个序列称为路径，并标记为$π$。$π$的分布为公式(1)：
+定义$y_{k}^{t}$表示在时刻$t$时真实字符为$k$的概率。（一般地，$y_{k}^{t}$是经过softmax之后的输出矩阵中的一个元素）。将字符集$L^{'}$可以构成的所有序列的集合称为$L^{'T}$，将$L^{'T}$中的任意一个序列称为路径，并标记为$π$。$π$的分布为公式(1)：
 
   $$
   p(π|x)=\prod_{t=1}^{T}y^{t}_{π_{t}} , \forall π \in L'^{T}. \tag{1}
@@ -166,7 +166,7 @@ aclnnStatus aclnnCtcLossBackward(
       <tr>
       <td>logAlpha（aclTensor*）</td>
       <td>输入</td>
-      <td>表示输入到目标的可能跟踪的概率。</td>
+      <td>表示输入到目标的可能路径的概率。</td>
       <td>数据类型必须和logProbs一致。shape必须为3维的非空Tensor，shape为(N,T,alpha)，满足(alpha−1)/2>=maxTargetLength。</td>
       <td>与logProbs一致</td>
       <td>ND</td>
@@ -299,7 +299,7 @@ aclnnStatus aclnnCtcLossBackward(
       <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
       </tr>
       </tbody>
     </table>

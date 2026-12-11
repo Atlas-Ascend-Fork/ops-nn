@@ -31,12 +31,12 @@
   $$
   \begin{aligned}
   (1)\qquad f_t &=\sigma(W_f[x_t, h_{t-1}] + b_f) \\
-  (2)\qquad     i_t &=\sigma(W_i[x_t, h_{t-1}] + b_i) \\
-  (3)\qquad     o_t &=\sigma(W_o[x_t, h_{t-1}] + b_o) \\
-  (4)\qquad     \tilde{c}_t &=tanh(W_c[x_t, h_{t-1}] + b_c) \\
-  (5)\qquad     c_t &=f_t ⊙ c_{t-1} + i_t ⊙ \tilde{c}_t \\
-  (6)\qquad     c_{o}^{t} &=tanh(c_t) \\
-  (7)\qquad     h_t &=o_t ⊙ c_{o}^{t} \\
+  (2)\qquad i_t &=\sigma(W_i[x_t, h_{t-1}] + b_i) \\
+  (3)\qquad o_t &=\sigma(W_o[x_t, h_{t-1}] + b_o) \\
+  (4)\qquad \tilde{c}_t &=tanh(W_c[x_t, h_{t-1}] + b_c) \\
+  (5)\qquad c_t &=f_t ⊙ c_{t-1} + i_t ⊙ \tilde{c}_t \\
+  (6)\qquad c_{o}^{t} &=tanh(c_t) \\
+  (7)\qquad h_t &=o_t ⊙ c_{o}^{t} \\
   \end{aligned}
   $$
 
@@ -127,7 +127,7 @@ aclnnStatus aclnnLSTM(
               <li>batchFirst=False：(time_step, batch_size, input_size)</li>
               <li>batchFirst=True：(batch_size, time_step, input_size)</li>
             </ul>
-            说明：batchFirst表示batch维度是否在第一维；time_step为时间维度；batch_size为每个时刻处理的样本数；input_size为输入特征数。
+            说明：batchFirst表示Batch维度是否在第一维；time_step为时间维度；batch_size为每个时刻处理的样本数；input_size为输入特征数。
           </li>
           <li><strong>若传入有效batchSizes：</strong>
             <br>shape格式：(time_step * batch_size, input_size)
@@ -148,8 +148,8 @@ aclnnStatus aclnnLSTM(
   <ul>
     <p>列表长度计算公式：<strong>D * numLayers * (hasBias ? 4 : 2)</strong></p>
     <ul>
-    <li>num_layers：对应参数numLayers，表示LSTM层数；</li>
-    <li>D：bidirectional=True时D=2，否则D=1；</li>
+    <li>num_layers：对应参数numLayers，表示LSTM层数。</li>
+    <li>D：bidirectional=True时D=2，否则D=1。</li>
     <li>hasBias=True时每层每方向含两份权重和两份bias；False时仅含两份权重。</li>
     </ul>
 
@@ -177,7 +177,7 @@ aclnnStatus aclnnLSTM(
       <tr>
       <td>hx</td>
       <td>可选输入</td>
-      <td>表示LSTM运算中的初始hidden和cell状态列表。</td>
+      <td>表示LSTM运算中的初始隐藏状态和cell状态列表。</td>
       <td>非空状态列表按[h_0, c_0]排列，每个shape为（D * num_layers, batch_size, hidden_size），不受batchFirst影响。</td>
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
@@ -247,7 +247,7 @@ aclnnStatus aclnnLSTM(
        <tr>
       <td>batchFirst</td>
       <td>输入</td>
-      <td>表示input和output的batch维度是否在第一轴。</td>
+      <td>表示input和output的Batch维度是否在第一轴。</td>
       <td>hx、hy、cy及七个保存输出列表的维度顺序固定，见各参数的shape说明。</td>
       <td>BOOL</td>
       <td>-</td>

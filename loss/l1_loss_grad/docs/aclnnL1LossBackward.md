@@ -205,10 +205,10 @@ aclnnStatus aclnnL1LossBackward(
         <td class="tg-0pky">gradOutput、self、target或gradInput的维度超过8维。</td>
       </tr>
       <tr>
-        <td class="tg-0lax">gradOutput、self和target的shape无法做<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>。</td>
+        <td class="tg-0lax">gradOutput、self和target的shape无法做<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast</a>。</td>
       </tr>
       <tr>
-        <td class="tg-0lax">gradOutput、self和target做<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>后的shape与gradInput不一致。</td>
+        <td class="tg-0lax">gradOutput、self和target做<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast</a>后的shape与gradInput不一致。</td>
       </tr>
     </tbody>
     </table>
@@ -248,7 +248,7 @@ aclnnStatus aclnnL1LossBackward(
         <tr>
           <td>stream</td>
           <td>输入</td>
-          <td>指定执行任务的Stream。</td>
+          <td>指定执行任务的stream。</td>
         </tr>
       </tbody>
     </table>

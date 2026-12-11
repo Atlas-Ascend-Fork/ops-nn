@@ -269,8 +269,8 @@ aclnnStatus aclnnSmoothL1LossBackward(
     - aclnnSmoothL1LossBackward默认确定性实现。
 - 空Tensor：
     - aclnn API通路：任一输入（gradOut、self、target）为空Tensor时，aclnnSmoothL1LossBackwardGetWorkspaceSize直接返回成功，workspaceSize为0，不执行计算。
-- 动态Shape与动态Rank：
-    - 算子定义开启动态编译、动态Rank与动态Shape能力，Host推导阶段接受未知维度（-1/-2）标记。
+- 动态shape与动态rank：
+    - 算子定义开启动态编译、动态rank与动态shape能力，Host推导阶段接受未知维度（-1/-2）标记。
     - Tiling阶段要求各维度为正数，具体化后维度小于等于0的输入会被拒绝。
 - 维度上界：各输入/输出Tensor的维度（rank）上限为8；rank-0标量输入会被按{1}归一化处理。
 - 数据格式：仅支持ND。

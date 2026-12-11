@@ -181,7 +181,7 @@ aclnnStatus aclnnApplyAdamWQuant(
     <tr>
       <td class="tg-0pky">absmaxVRef（aclTensor*）</td>
       <td class="tg-0pky">输入/输出</td>
-      <td class="tg-0pky">每blockSize(256)个vRef对应一个最大值，用于对vRef索引选择qmapV中的值乘以对应的absmaxVRef进行反量化。再通过更新后的vRef每blockSize(256)个选择出一个最大值，作为absmaxVRef的输出。</td>
+      <td class="tg-0pky">每blockSize(256)个vRef对应一个最大值，用于根据vRef索引选择qmapV中的值乘以对应的absmaxVRef进行反量化。再通过更新后的vRef每blockSize(256)个选择出一个最大值，作为absmaxVRef的输出。</td>
       <td class="tg-0pky">shape要求为“absmaxVRef.size = ceil(vRef.size/blockSize)”。</td>
       <td class="tg-0pky">FLOAT32</td>
       <td class="tg-0pky">ND</td>
@@ -271,7 +271,7 @@ aclnnStatus aclnnApplyAdamWQuant(
     <tr>
       <td class="tg-0pky">blockSize（int64_t）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">每个block参与计算的size大小，固定为256。为上述absmax中所说，每blockSize选择一个最大值。</td>
+      <td class="tg-0pky">每个block参与计算的size大小，固定为256。如上述absmax中所说，每blockSize选择一个最大值。</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>

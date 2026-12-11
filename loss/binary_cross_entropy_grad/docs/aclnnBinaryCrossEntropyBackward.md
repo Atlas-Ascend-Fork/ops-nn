@@ -153,7 +153,7 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
     <tr>
       <td>reduction（int64_t）</td>
       <td>输入</td>
-      <td>表示对二元交叉熵反向求梯度计算结果做的reduce操作。</td>
+      <td>表示对二元交叉熵反向求梯度计算结果做的归约操作。</td>
       <td><ul>仅支持0(none),1(mean),2(sum)三个值：<li>0表示不做任何操作。</li><li>1表示输出逐元素乘以1/N（N为self展开后的元素总数，输出shape不变）。</li><li>2表示与none完全相同（无聚合操作）。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
@@ -319,7 +319,7 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
 
 - 框架路由约束（PyTorch eager模式）：
   - 通过PyTorch eager路由调用时，torch_npu根据张量维度数推断存储格式。
-  - 若self的秩(rank）高于gradOutput/target的秩，且存在广播关系，可能因格式不一致被拒绝（ACLNN错误码161002："Format of self and target can't be different"）。
+  - 若self的秩（rank）高于gradOutput/target的秩，且存在广播关系，可能因格式不一致被拒绝（ACLNN错误码161002："Format of self and target can't be different"）。
   - 建议在PyTorch调用路径中确保self、gradOutput、target的秩一致，或显式指定存储格式以避免此问题。
 
 ## 调用示例

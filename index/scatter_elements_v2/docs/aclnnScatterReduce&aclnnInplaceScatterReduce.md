@@ -263,7 +263,7 @@ aclnnStatus aclnnInplaceScatterReduce(
         <td>self和out的shape不一致。</td>
       </tr>
       <tr>
-        <td>dim的值不在[-self的维度数量， self的维度数量-1]之间。</td>
+        <td>dim的值不在[-self的维度数量, self的维度数量-1]之间。</td>
       </tr>
       <tr>
         <td>self的维度数超过8。</td>

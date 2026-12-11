@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：[aclnnGroupNorm](../../group_norm/docs/aclnnGroupNorm.md)的反向计算。用于计算输入张量的梯度，以便在反向传播过程中更新模型参数。
+- 接口功能：[aclnnGroupNorm](../../group_norm/docs/aclnnGroupNorm.md)的反向计算，用于计算输入张量的梯度，以便在反向传播过程中更新模型参数。
 - 计算公式：
 
   $$
@@ -194,7 +194,7 @@ aclnnStatus aclnnGroupNormBackward(
     <tr>
       <td>outputMask（aclBoolArray*）</td>
       <td>输入</td>
-      <td>表示输出掩码，标识是否输出`gradInput`，`gradGammaOut`，`gradBetaOut`。</td>
+      <td>表示输出掩码，标识是否输出`gradInput`、`gradGammaOut`、`gradBetaOut`。</td>
       <td><ul><li>size为3，分别表示是否输出`gradInput`、`gradGammaOut`、`gradBetaOut`，若为true则输出，否则输出对应位置返回空。</li></ul></td>
       <td>BoolArray</td>
       <td>-</td>
@@ -214,7 +214,7 @@ aclnnStatus aclnnGroupNormBackward(
     <tr>
       <td>gradGammaOut（aclTensor*）</td>
       <td>输出</td>
-      <td>表示计算输出的梯度，用于更新缩放参数的梯度，对应公式中的`gradGammaOut`。</td>
+      <td>表示计算输出的梯度，用于更新缩放系数的梯度，对应公式中的`gradGammaOut`。</td>
       <td><ul><li>支持空Tensor。</li><li>数据类型与`mean`相同。</li><li>shape与`gamma`相同。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -394,7 +394,7 @@ aclnnStatus aclnnGroupNormBackward(
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>
