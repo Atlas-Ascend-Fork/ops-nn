@@ -1665,8 +1665,10 @@ TEST_F(BatchNormGradV3Tiling, batch_norm_grad_v3_infer_ba)
                       .NodeOutputTd(0, ge::DT_BF16, ge::FORMAT_NHWC, ge::FORMAT_NHWC)
                       .NodeOutputTd(1, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(2, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"is_training", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                                  {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-05)}})
+                      .NodeAttrs(
+                          {{"is_training", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                           {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-05)},
+                           {"output_mask", Ops::NN::AnyValue::CreateFrom<std::vector<bool>>({true, false, false})}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1689,7 +1691,7 @@ TEST_F(BatchNormGradV3Tiling, batch_norm_grad_v3_infer_ba)
     std::memcpy(&outputMask,
                 static_cast<const uint8_t*>(tilingData->GetData()) + tilingData->GetDataSize() - sizeof(outputMask),
                 sizeof(outputMask));
-    EXPECT_EQ(outputMask, 7);
+    EXPECT_EQ(outputMask, 1);
     ASSERT_NE(tilingData, nullptr);
     EXPECT_EQ(to_string<int32_t>(tilingData->GetData(), tilingData->GetDataSize() - sizeof(int64_t)),
               "1 0 1 0 1 0 4 0 1 0 1 0 128 0 4 0 124 0 30 0 30 0 925353388 0 ");
@@ -1781,8 +1783,10 @@ TEST_F(BatchNormGradV3Tiling, batch_norm_grad_v3_infer_bab)
                       .NodeOutputTd(0, ge::DT_BF16, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
                       .NodeOutputTd(1, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(2, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"is_training", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                                  {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-05)}})
+                      .NodeAttrs(
+                          {{"is_training", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                           {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-05)},
+                           {"output_mask", Ops::NN::AnyValue::CreateFrom<std::vector<bool>>({true, false, false})}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1806,7 +1810,7 @@ TEST_F(BatchNormGradV3Tiling, batch_norm_grad_v3_infer_bab)
     std::memcpy(&outputMask,
                 static_cast<const uint8_t*>(tilingData->GetData()) + tilingData->GetDataSize() - sizeof(outputMask),
                 sizeof(outputMask));
-    EXPECT_EQ(outputMask, 7);
+    EXPECT_EQ(outputMask, 1);
     ASSERT_NE(tilingData, nullptr);
     EXPECT_EQ(to_string<int32_t>(tilingData->GetData(), tilingData->GetDataSize() - sizeof(int64_t)),
               "1 0 1 0 1 0 5 0 2 0 12 0 1 0 1 0 1 0 5 0 5 0 2 0 2 0 128 0 12 0 0 0 925353388 0 ");

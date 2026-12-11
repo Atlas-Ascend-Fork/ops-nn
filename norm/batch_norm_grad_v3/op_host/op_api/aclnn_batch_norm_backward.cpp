@@ -15,14 +15,6 @@
 #include "aclnn_kernels/transdata.h"
 #include "aclnn_kernels/transpose.h"
 #include "norm/norm_common/op_host/op_api/norm_tensor_util.h"
-#include "level0/unsqueeze.h"
-#include "level0/mul.h"
-#include "level0/reduce_sum_op.h"
-#include "level0/add.h"
-#include "level0/sub.h"
-#include "level0/pow.h"
-#include "level0/div.h"
-#include "level0/unsqueeze.h"
 #include "aclnn/aclnn_base.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "opdev/common_types.h"
@@ -65,9 +57,6 @@ constexpr size_t MAX_BN_DIMS = 5;
 constexpr size_t BN2D_INPUT_DIMS = 4;
 constexpr size_t UPDATE_GRAD_RESULT_CNT = 2;
 constexpr size_t BN_GRAD_V3_RESULT_CNT = 3;
-namespace {
-static constexpr float EXP_INV_SQRT = -0.5f;
-}
 
 // 根据API定义，需要列出所能支持的所有dtype
 static const std::initializer_list<op::DataType> ASCEND910_DTYPE_DTYPE_SUPPORT_LIST = {op::DataType::DT_FLOAT,
@@ -596,111 +585,6 @@ aclnnStatus BatchNormBackward(const aclTensor* gradOut, const aclTensor* input, 
     }
     return ACLNN_SUCCESS;
 }
-static aclnnStatus ComputeGradWeight(const aclIntArray* reduceDim, const aclTensor* gradOutCasted,
-                                     const aclTensor* inputCasted, const aclTensor* meanCasted,
-                                     const aclTensor* varCasted, const float eps, aclTensor** gradWeight,
-                                     aclOpExecutor* executor)
-{
-    // compute invstd
-    auto epsScalar = executor->AllocScalar(static_cast<float>(eps));
-    CHECK_RET(epsScalar != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto epsTensor = executor->ConvertToTensor(epsScalar, op::DataType::DT_FLOAT);
-    CHECK_RET(epsTensor != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    auto var1 = l0op::Add(varCasted, epsTensor, executor);
-    CHECK_RET(var1 != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    auto expScalar = executor->AllocScalar(EXP_INV_SQRT);
-    CHECK_RET(expScalar != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto invSqrtExp = executor->ConvertToTensor(expScalar, op::DataType::DT_FLOAT);
-    CHECK_RET(invSqrtExp != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    auto invstd = l0op::Pow(var1, invSqrtExp, executor);
-    CHECK_RET(invstd != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    // unsqueeze
-    auto unsqueezeMean = meanCasted;
-    auto unsqueezeInvstd = invstd;
-    if (inputCasted->GetStorageFormat() == Format::FORMAT_NCDHW ||
-        inputCasted->GetStorageFormat() == Format::FORMAT_NCHW) {
-        uint64_t repeatCnt = inputCasted->GetViewShape().GetDimNum() - 2;
-        for (uint64_t i = 0; i < repeatCnt; i++) {
-            unsqueezeMean = l0op::UnsqueezeNd(unsqueezeMean, -1, executor);
-            CHECK_RET(unsqueezeMean != nullptr, ACLNN_ERR_INNER_NULLPTR);
-            unsqueezeInvstd = l0op::UnsqueezeNd(unsqueezeInvstd, -1, executor);
-            CHECK_RET(unsqueezeInvstd != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        }
-    }
-
-    // compute grad weight
-    auto xHat = l0op::Sub(inputCasted, unsqueezeMean, executor);
-    CHECK_RET(xHat != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto xHatMul = l0op::Mul(xHat, unsqueezeInvstd, executor);
-    CHECK_RET(xHatMul != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    auto mulRet = l0op::Mul(gradOutCasted, xHatMul, executor);
-    CHECK_RET(mulRet != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto reduceSumDyXRet = l0op::ReduceSumOp(mulRet, reduceDim, false, executor);
-    CHECK_RET(reduceSumDyXRet != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    *gradWeight = const_cast<aclTensor*>(reduceSumDyXRet);
-
-    return ACLNN_SUCCESS;
-}
-
-static aclnnStatus CalcGradWeightGradBias(const aclTensor* gradOut, const aclTensor* input,
-                                          const aclTensor* runningMean, const aclTensor* runningVar, const float eps,
-                                          const aclBoolArray* outputMask, aclTensor** gradWeight, aclTensor** gradBias,
-                                          aclOpExecutor* executor)
-{
-    if (!(*outputMask)[GRAD_WEIGHT_INDEX] && !(*outputMask)[GRAD_BIAS_INDEX]) {
-        return ACLNN_SUCCESS;
-    }
-
-    // cast
-    auto gradOutCasted = l0op::Cast(gradOut, op::DataType::DT_FLOAT, executor);
-    CHECK_RET(gradOutCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    auto inputCasted = l0op::Cast(input, op::DataType::DT_FLOAT, executor);
-    CHECK_RET(inputCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    auto meanCasted = l0op::Cast(runningMean, op::DataType::DT_FLOAT, executor);
-    CHECK_RET(meanCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    auto varCasted = l0op::Cast(runningVar, op::DataType::DT_FLOAT, executor);
-    CHECK_RET(varCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    // reduce轴计算
-    size_t inputDim = inputCasted->GetViewShape().GetDimNum();
-    uint64_t dimCIdx = inputDim - 1UL;
-    if (inputCasted->GetStorageFormat() == Format::FORMAT_NCDHW ||
-        inputCasted->GetStorageFormat() == Format::FORMAT_NCHW) {
-        dimCIdx = 1UL;
-    }
-    int64_t appendDim[inputDim - 1UL];
-    uint64_t dimIdx = 0;
-    for (uint64_t i = 0; i < inputDim; i++) {
-        if (i == dimCIdx) {
-            continue;
-        }
-        appendDim[dimIdx++] = static_cast<int64_t>(i);
-    }
-    aclIntArray* dim = executor->AllocIntArray(appendDim, inputDim - 1);
-
-    // grad weight计算
-    if ((*outputMask)[GRAD_WEIGHT_INDEX]) {
-        auto ret = ComputeGradWeight(dim, gradOutCasted, inputCasted, meanCasted, varCasted, eps, gradWeight, executor);
-        CHECK_RET(ret == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
-    }
-
-    // grad bias计算
-    if ((*outputMask)[GRAD_BIAS_INDEX]) {
-        auto reduceSumDyRet = l0op::ReduceSumOp(gradOutCasted, dim, false, executor);
-        CHECK_RET(reduceSumDyRet != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        *gradBias = const_cast<aclTensor*>(reduceSumDyRet);
-    }
-    return ACLNN_SUCCESS;
-}
-
 static aclnnStatus PrepareRegbaseGradCasts(const aclTensor* gradOut, const aclTensor* input, const aclTensor* weight,
                                            const aclTensor* runningMean, const aclTensor* runningVar,
                                            const aclTensor* saveMean, const aclTensor* saveInvstd,
@@ -788,15 +672,6 @@ aclnnStatus BatchNormBackwardProcRegbase(const aclTensor* gradOut, const aclTens
         gradOutContiguous, inputContiguous, weightContiguous, runningMeanContiguous, runningVarContiguous, saveMeanCast,
         saveInvstdCast, training, eps, outputMask, executor);
 
-    if (!training) {
-        CHECK_RET(
-            CalcGradWeightGradBias(gradOutContiguous, inputContiguous, runningMeanContiguous, runningVarContiguous, eps,
-                                   outputMask, gradWeight, gradBias, executor) == ACLNN_SUCCESS,
-            ACLNN_ERR_INNER_NULLPTR);
-        *gradInput = grad[0];
-        return ACLNN_SUCCESS;
-    }
-
     size_t idx = 0;
     *gradInput = grad[idx++];
     *gradWeight = grad[idx++];
@@ -830,6 +705,13 @@ aclnnStatus BatchNormBackwardRegbase(const aclTensor* gradOut, const aclTensor* 
     if (saveInvstd == nullptr) {
         saveInvstd = op::FillScalar(dimC, 1, executor);
         CHECK_RET(saveInvstd != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    }
+
+    // Inference parameter gradients are accumulated/output in FP32 before the API's final cast.
+    // Keep dx's scale values unchanged while avoiding a half-precision intermediate for FP32 API outputs.
+    if (!training && ((*outputMask)[GRAD_WEIGHT_INDEX] || (*outputMask)[GRAD_BIAS_INDEX])) {
+        weight = l0op::Cast(weight, op::DataType::DT_FLOAT, executor);
+        CHECK_RET(weight != nullptr, ACLNN_ERR_INNER_NULLPTR);
     }
 
     size_t dimNum = input->GetViewShape().GetDimNum();

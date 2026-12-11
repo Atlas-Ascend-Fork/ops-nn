@@ -171,8 +171,8 @@ const std::array<aclTensor*, BN_GRAD_V3_OUTPUT_NUM> BatchNormGradV3(
     L0_DFX(BatchNormGradV3, gradOut, input, weight, runningMean, runningVar, saveMean, saveInvstd, training, eps,
            outputMask);
     auto gradInput = executor->AllocTensor(input->GetViewShape(), input->GetDataType(), input->GetViewFormat());
-    auto gradWeight = executor->AllocTensor(saveMean->GetViewShape(), weight->GetDataType(), weight->GetViewFormat());
-    auto gradBias = executor->AllocTensor(saveMean->GetViewShape(), weight->GetDataType(), weight->GetViewFormat());
+    auto gradWeight = executor->AllocTensor(weight->GetViewShape(), weight->GetDataType(), weight->GetViewFormat());
+    auto gradBias = executor->AllocTensor(weight->GetViewShape(), weight->GetDataType(), weight->GetViewFormat());
 
     auto ret = ADD_TO_LAUNCHER_LIST_AICORE(
         BatchNormGradV3, OP_INPUT(gradOut, input, weight, runningMean, runningVar, saveMean, saveInvstd),

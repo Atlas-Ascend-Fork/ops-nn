@@ -19,9 +19,8 @@ Empty tensors are handled before native ATen (some CPU versions crash on N=0).
 Input hooks leave optional None values, invalid shapes and broadcast views intact.
 Only writable ACLNN output buffers are filled with the disabled-output sentinel.
 
-Kernel inference computes dx only: its two unspecified auxiliary outputs, and
-masked Kernel outputs, return None. TTK reports those slots as SUPPRESSED; they
-are not numerical comparisons. ACLNN inference computes all requested outputs.
+Kernel inference and ACLNN compute all requested gradients. Only masked
+outputs return None; TTK reports those slots as SUPPRESSED.
 Torch/E2E targets the torch_npu ACLNN binding, including its 0/1
 default-fill policy. Disabled Torch outputs remain None. Raw CPU ATen does not
 accept every optional combination supported by that binding.
@@ -375,8 +374,6 @@ def _kernel_values(
         raise ValueError("Kernel/GEIR BatchNormGradV3 requires all seven input tensors")
     training = bool(_attr(kwargs, "is_training", True))
     mask = _mask(_attr(kwargs, "output_mask", None))
-    if not training:
-        mask = (mask[0], False, False)
     return _native_reference(
         dy,
         x,

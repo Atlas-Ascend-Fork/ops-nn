@@ -14,7 +14,10 @@
  */
 #include "op_common/log/log.h"
 #include "error_util.h"
+#include "op_common/op_host/util/op_const_def.h"
+#include "platform/platform_info.h"
 #include "register/op_impl_registry.h"
+#include <cstdint>
 
 using namespace ge;
 namespace ops {
@@ -37,6 +40,19 @@ static constexpr int DIM_1 = 1;
 static constexpr int DIM_3 = 3;
 static constexpr int DIM_4 = 4;
 static constexpr int DIM_LEN_ONE = 1;
+
+static bool SupportsEmptyReductionInInference()
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optionalInfo;
+    if (fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) !=
+        ge::GRAPH_SUCCESS) {
+        return false;
+    }
+    const int32_t npuArch = platformInfo.soc_info.arch_type;
+    return npuArch == static_cast<int32_t>(Ops::Base::DAV_3510) ||
+           npuArch == static_cast<int32_t>(Ops::Base::DAV_9201) || npuArch == static_cast<int32_t>(Ops::Base::DAV_9202);
+}
 
 static ge::graphStatus BatchNormGradV3InferShape(gert::InferShapeContext* context)
 {
@@ -81,11 +97,9 @@ static ge::graphStatus BatchNormGradV3InferShape(gert::InferShapeContext* contex
     *dweightShape = *weightShape;
     *dbiasShape = *weightShape;
 
-    // 推理模式仅计算 dx；dy 明确为空时，将无数值语义的辅助输出也推为空，交由 GE 处理。
-    // 训练模式的参数梯度包含归约：归约轴为 0 不代表 [C] 输出为空，须保留 weight 的形状。
     const auto* attrs = context->GetAttrs();
     const bool* isTraining = attrs == nullptr ? nullptr : attrs->GetBool(0);
-    if (isTraining != nullptr && !*isTraining && dyShape->GetShapeSize() == 0) {
+    if (isTraining != nullptr && !*isTraining && dyShape->GetShapeSize() == 0 && !SupportsEmptyReductionInInference()) {
         *dweightShape = {0};
         *dbiasShape = {0};
     }
