@@ -380,10 +380,11 @@ static ge::graphStatus CheckDtype(const gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const auto* alg = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_SCALE_ALG);
     OP_CHECK_NULL_WITH_CONTEXT(context, alg);
-    OP_CHECK_IF(scaleDtype != (*alg == SCALE_ALG_PER_TOKEN ? ge::DT_FLOAT8_E4M3FN : ge::DT_FLOAT8_E8M0),
-                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "mxscale",
-                                          ge::TypeUtils::DataTypeToSerialString(scaleDtype), "[DT_FLOAT8_E8M0]"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        scaleDtype != (*alg == SCALE_ALG_PER_TOKEN ? ge::DT_FLOAT8_E4M3FN : ge::DT_FLOAT8_E8M0),
+        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "mxscale", ge::TypeUtils::DataTypeToSerialString(scaleDtype),
+                                  (*alg == SCALE_ALG_PER_TOKEN) ? "[DT_FLOAT8_E4M3FN]" : "[DT_FLOAT8_E8M0]"),
+        return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -815,13 +816,13 @@ ge::graphStatus Tiling4DynamicMxQuant(gert::TilingContext* context)
     }
 
     OP_CHECK_IF(DoTiling(context, tilingParam) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "Dotiling failed."), return ge::GRAPH_FAILED);
+                OP_LOGE(context->GetNodeName(), "DoTiling failed."), return ge::GRAPH_FAILED);
 
     auto* tilingData = context->GetTilingData<DynamicMxQuantTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tilingData);
 
     OP_CHECK_IF(DynamicMxQuantSetTilingData(tilingData, tilingParam) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "DynamicMxQuantSetTilingData set tiling data fail."),
+                OP_LOGE(context->GetNodeName(), "DynamicMxQuantSetTilingData failed to set tiling data."),
                 return ge::GRAPH_FAILED);
 
     // 与 SetTilingKey 的 isOddScale 判定保持一致：非尾轴模板恒为 ODD_SCALE（scale post + SyncAll），

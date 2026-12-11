@@ -23,7 +23,9 @@ static ge::graphStatus Tiling4BN3DTrainingReduce(gert::TilingContext* context)
     if (Ops::NN::OpTiling::IsRegbaseSocVersion(context)) {
         return Ops::NN::Optiling::TilingRegistry::GetInstance().DoTilingImpl(context);
     }
-    OP_LOGE(context, "BN3DTrainingReduce is not supported on the current chip!");
+    OP_LOGE(context,
+            "BN3DTrainingReduce is only supported on Ascend950 (regbase/DAV_3510/arch35) chips, but the current chip "
+            "is not supported!");
     return ge::GRAPH_FAILED;
 }
 

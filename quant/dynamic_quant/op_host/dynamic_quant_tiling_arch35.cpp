@@ -457,7 +457,7 @@ ge::graphStatus DynamicQuantRegbaseTiling::CheckOpParams(const gert::TilingConte
     OP_CHECK_IF((CheckOutputDtype(context) != ge::GRAPH_SUCCESS),
                 OP_LOGE_WITHOUT_REPORT(context, "op output dtype is invalid."), return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF((CheckAttrs(context) != ge::GRAPH_SUCCESS), OP_LOGE_WITHOUT_REPORT(context, "op attrs is invalid."),
+    OP_CHECK_IF((CheckAttrs(context) != ge::GRAPH_SUCCESS), OP_LOGE_WITHOUT_REPORT(context, "op attrs are invalid."),
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF((CheckOpShape(context) != ge::GRAPH_SUCCESS),
@@ -929,7 +929,7 @@ void DynamicQuantRegbaseTiling::PrintTilingDataForPerChannel(gert::TilingContext
     OP_LOGD(context,
             "tilingData is totalBatchLen:%ld, mLen:%ld, mBlockSize:%ld, mTailBlockSize:%ld, mBlockNum:%ld, "
             "nLen:%ld, nBlockSize:%ld, nTailBlockSize:%ld, nBlockNum:%ld, "
-            "nBaseSize:%ld, nBaseLoopNum:%ld, blockPerHead:%ld, blockPerTail:%ld, totalBlockNum:%ld"
+            "nBaseSize:%ld, nBaseLoopNum:%ld, blockPerHead:%ld, blockPerTail:%ld, totalBlockNum:%ld, "
             "batchBlockSize:%ld, batchTailBlockSize:%ld, batchBlockNum:%ld",
             tilingDataPtr->totalBatchLen, tilingDataPtr->mLen, tilingDataPtr->mBlockSize, tilingDataPtr->mTailBlockSize,
             tilingDataPtr->mBlockNum, tilingDataPtr->nLen, tilingDataPtr->nBlockSize, tilingDataPtr->nTailBlockSize,

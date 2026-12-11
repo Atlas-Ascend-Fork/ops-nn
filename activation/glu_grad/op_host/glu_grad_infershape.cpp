@@ -52,11 +52,11 @@ static ge::graphStatus InferShapeForGluGrad(gert::InferShapeContext* context)
         const std::string msgOpName = std::string(
             ((context) == nullptr || (context)->GetNodeName() == nullptr ? "glu_grad" : (context)->GetNodeName()));
         OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                               "InferShape framework object attrs is unavailable; check the operator registration and "
+                               "InferShape framework object attrs are unavailable; check the operator registration and "
                                "context construction.");
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "InferShape framework object attrs is unavailable; check the "
+            (std::vector<const char*>{msgOpName.c_str(), "InferShape framework object attrs are unavailable; check the "
                                                          "operator registration and context construction."}));
         return ge::GRAPH_FAILED;
     };
@@ -81,7 +81,7 @@ static ge::graphStatus InferShapeForGluGrad(gert::InferShapeContext* context)
     OP_CHECK_IF(self_dim_num == 0,
                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                     "GLUGrad", "self", std::to_string(self_dim_num),
-                    ("input self dim num is " + std::to_string(self_dim_num) + ", not support scalar")),
+                    ("input self dim num is " + std::to_string(self_dim_num) + ", scalar is not supported")),
                 return GRAPH_FAILED);
 
     OP_CHECK_IF(Ops::Base::IsUnknownRank(*self_shape), OP_LOGD("GLUGrad", "input self is unknown rank, no need check."),

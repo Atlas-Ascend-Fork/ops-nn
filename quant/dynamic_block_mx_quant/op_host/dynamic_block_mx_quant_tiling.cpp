@@ -177,7 +177,7 @@ ge::graphStatus DynamicBlockMxQuantTiling::GetAttr()
                  (tilingParams.scaleAlg != DIGIT_TWO || yDtype != ge::DT_FLOAT4_E2M1)),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     context_->GetNodeName(), "dst_type_max", std::to_string(tilingParams.dstTypeMax),
-                    "When scale_alg is not 2 or the yDtype is not FLOAT4_E2M1,the value of dst_type_max must be 0.0"),
+                    "When scale_alg is not 2 or the yDtype is not FLOAT4_E2M1, the value of dst_type_max must be 0.0"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         (tilingParams.scaleAlg == DIGIT_TWO && yDtype == ge::DT_FLOAT4_E2M1 &&
@@ -321,19 +321,19 @@ ge::graphStatus DynamicBlockMxQuantTiling::CheckShape() const
                           Ops::Base::CeilDiv(xShape.GetDim(xShape.GetDimNum() - DIGIT_TWO), DIGIT_64));
     newScale2Shape.AppendDim(DIGIT_TWO);
 
-    OP_CHECK_IF(
-        newScale1Shape != scale1Shape,
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "x, scale1",
-                                               Ops::Base::ToString(xShape) + ", " + Ops::Base::ToString(scale1Shape),
-                                               "The shapes of x and scale1 must be the same"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(newScale1Shape != scale1Shape,
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context_->GetNodeName(), "scale1",
+                    (Ops::Base::ToString(newScale1Shape) + ", " + Ops::Base::ToString(scale1Shape)).c_str(),
+                    "the shape of scale1 must be the same as the shape derived from x"),
+                return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(
-        newScale2Shape != scale2Shape,
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "x, scale2",
-                                               Ops::Base::ToString(xShape) + ", " + Ops::Base::ToString(scale2Shape),
-                                               "The shapes of x and scale2 must be the same"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(newScale2Shape != scale2Shape,
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context_->GetNodeName(), "scale2",
+                    (Ops::Base::ToString(newScale2Shape) + ", " + Ops::Base::ToString(scale2Shape)).c_str(),
+                    "the shape of scale2 must be the same as the shape derived from x"),
+                return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -353,7 +353,10 @@ ge::graphStatus DynamicBlockMxQuantTiling::GetPlatformInfo()
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     tilingParams.totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((tilingParams.totalCoreNum <= 0),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Failed to core num."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                       "Failed to get core num, totalCoreNum=%ld, expected greater than 0.",
+                                       tilingParams.totalCoreNum),
+                return ge::GRAPH_FAILED);
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     tilingParams.ubSize = static_cast<int64_t>(ubSize);
@@ -508,7 +511,7 @@ ge::graphStatus DynamicBlockMxQuantTiling::DoTiling()
     OP_LOGD(context_->GetNodeName(), "Enter DynamicBlockMxQuantTiling DoTiling.");
 
     OP_CHECK_IF(GetPlatformInfo() != ge::GRAPH_SUCCESS,
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "The platforminfo get failed"),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Failed to get platform info."),
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(CheckDtype() != ge::GRAPH_SUCCESS,

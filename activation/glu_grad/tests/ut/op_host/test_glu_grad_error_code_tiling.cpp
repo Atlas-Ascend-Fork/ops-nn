@@ -176,7 +176,7 @@ TEST_F(GluGradTilingErrorCodeTest, tiling_unsupported_dtype_reports_ez0020)
     EXPECT_EQ(ErrorValue(error, "param_name"), "self");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_dtype"), std::to_string(static_cast<int>(ge::DT_INT32)));
-    EXPECT_EQ(ErrorValue(error, "reason"), "input dtype only support fp16, fp32, bf16 currently, please check.");
+    EXPECT_EQ(ErrorValue(error, "reason"), "input dtype only supports fp16, fp32, bf16 currently, please check.");
 }
 
 // 2) dim 越界（self 3 维，合法范围 [-3,2]，传入 3）→ EZ0026。

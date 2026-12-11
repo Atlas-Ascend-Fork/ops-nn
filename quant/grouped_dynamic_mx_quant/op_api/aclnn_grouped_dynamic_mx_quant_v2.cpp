@@ -106,7 +106,7 @@ static bool CheckShape(const aclTensor* x, const aclTensor* groupIndex, int64_t 
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "mxscale dim1 is %ld, should be same as x dim1 (%ld).", mxscaleDim1, xDim1),
         return false);
     OP_CHECK(mxscaleDim0 == mxscaleDim0Count,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "mxscale dim0 is %ld, should be same with mxscaleDim0Count (%ld).",
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "mxscale dim0 is %ld, should be the same as mxscaleDim0Count (%ld).",
                      mxscaleDim0, mxscaleDim0Count),
              return false);
     return true;
@@ -259,7 +259,7 @@ aclnnStatus aclnnGroupedDynamicMxQuantV2(void* workspace, uint64_t workspaceSize
     L2_DFX_PHASE_2(aclnnGroupedDynamicMxQuantV2);
     auto ret = CommonOpExecutorRun(workspace, workspaceSize, executor, stream);
     if (ret != ACLNN_SUCCESS) {
-        OP_LOGE(ACLNN_ERR_INNER, "This is an error in GroupedDynamicMxQuant launch aicore");
+        OP_LOGE(ACLNN_ERR_INNER, "Failed to launch aicore for GroupedDynamicMxQuant.");
         return ACLNN_ERR_INNER;
     }
     return ACLNN_SUCCESS;

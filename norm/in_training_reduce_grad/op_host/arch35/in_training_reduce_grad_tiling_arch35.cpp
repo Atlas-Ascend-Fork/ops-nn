@@ -328,7 +328,9 @@ private:
             OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
                 ((ctx_) != nullptr && (ctx_)->GetNodeName() != nullptr ? (ctx_)->GetNodeName() :
                                                                          "INTrainingReduceGrad"),
-                "pd_x", Ops::Base::ToString(pdxFmt), "format of pd_x must be the same as dy");
+                "pd_x", Ops::Base::ToString(pdxFmt),
+                std::string("format of pd_x must be the same as dy(pd_x=") + Ops::Base::ToString(pdxFmt) +
+                    ", dy=" + Ops::Base::ToString(dyFmt) + ")");
             return ge::GRAPH_FAILED;
         }
 
@@ -356,7 +358,9 @@ private:
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                 ((ctx_) != nullptr && (ctx_)->GetNodeName() != nullptr ? (ctx_)->GetNodeName() :
                                                                          "INTrainingReduceGrad"),
-                "x", Ops::Base::ToString(xDesc->GetDataType()), "dtype of x must be the same as dy");
+                "x", Ops::Base::ToString(xDesc->GetDataType()),
+                std::string("dtype of x must be the same as dy(x=") + Ops::Base::ToString(xDesc->GetDataType()) +
+                    ", dy=" + Ops::Base::ToString(dyDtype) + ")");
             return ge::GRAPH_FAILED;
         }
         for (int i = 2; i < MAX_INPUT_SLOTS; i++) {
@@ -377,7 +381,9 @@ private:
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                 ((ctx_) != nullptr && (ctx_)->GetNodeName() != nullptr ? (ctx_)->GetNodeName() :
                                                                          "INTrainingReduceGrad"),
-                "pd_x", Ops::Base::ToString(pdxDesc->GetDataType()), "dtype of pd_x must be the same as dy");
+                "pd_x", Ops::Base::ToString(pdxDesc->GetDataType()),
+                std::string("dtype of pd_x must be the same as dy(pd_x=") +
+                    Ops::Base::ToString(pdxDesc->GetDataType()) + ", dy=" + Ops::Base::ToString(dyDtype) + ")");
             return ge::GRAPH_FAILED;
         }
         dyDtype_ = dyDtype;
@@ -414,7 +420,9 @@ private:
                 ((ctx_) != nullptr && (ctx_)->GetNodeName() != nullptr ? (ctx_)->GetNodeName() :
                                                                          "INTrainingReduceGrad"),
                 "x", Ops::Base::ToString(ctx_->GetInputShape(1)->GetStorageShape()),
-                "shape of x must be the same as dy");
+                std::string("shape of x must be the same as dy(x=") +
+                    Ops::Base::ToString(ctx_->GetInputShape(1)->GetStorageShape()) +
+                    ", dy=" + Ops::Base::ToString(ctx_->GetInputShape(0)->GetStorageShape()) + ")");
             return ge::GRAPH_FAILED;
         }
 
@@ -423,7 +431,9 @@ private:
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                 ((ctx_) != nullptr && (ctx_)->GetNodeName() != nullptr ? (ctx_)->GetNodeName() :
                                                                          "INTrainingReduceGrad"),
-                "variance", std::to_string(varShape.size()) + "D", "rank of variance must be the same as dy");
+                "variance", std::to_string(varShape.size()) + "D",
+                std::string("rank of variance must be the same as dy(variance=") + std::to_string(varShape.size()) +
+                    "D, dy=" + std::to_string(dyRank) + "D)");
             return ge::GRAPH_FAILED;
         }
         for (int i = 2; i < MAX_INPUT_SLOTS; i++) {
@@ -432,7 +442,8 @@ private:
                     ((ctx_) != nullptr && (ctx_)->GetNodeName() != nullptr ? (ctx_)->GetNodeName() :
                                                                              "INTrainingReduceGrad"),
                     "channel tensor", Ops::Base::ToString(ctx_->GetInputShape(i)->GetStorageShape()),
-                    std::string("input index ") + std::to_string(i) + " must be the same shape as variance");
+                    std::string("input index ") + std::to_string(i) + " must be the same shape as variance(variance=" +
+                        Ops::Base::ToString(ctx_->GetInputShape(2)->GetStorageShape()) + ")");
                 return ge::GRAPH_FAILED;
             }
         }

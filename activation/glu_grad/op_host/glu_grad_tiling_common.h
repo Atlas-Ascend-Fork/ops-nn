@@ -148,7 +148,7 @@ inline ge::graphStatus CheckInputParams(gert::TilingContext* context)
     OP_CHECK_IF(
         dtype != ge::DT_FLOAT16 && dtype != ge::DT_BF16 && dtype != ge::DT_FLOAT,
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "self", std::to_string(static_cast<int>(dtype)),
-                                              "input dtype only support fp16, fp32, bf16 currently, please check."),
+                                              "input dtype only supports fp16, fp32, bf16 currently, please check."),
         return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(
@@ -179,10 +179,10 @@ inline size_t GetAttrSplitDim(const gert::TilingContext* context)
             ((context) == nullptr || (context)->GetNodeName() == nullptr ? "glu_grad" : (context)->GetNodeName()));
         OP_LOGE_WITHOUT_REPORT(
             msgOpName.c_str(), "%s",
-            "Tiling framework object attrs is unavailable; check the operator registration and context construction.");
+            "Tiling framework object attrs are unavailable; check the operator registration and context construction.");
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object attrs is unavailable; check the "
+            (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object attrs are unavailable; check the "
                                                          "operator registration and context construction."}));
         return SPLIT_ERROR_STATUS;
     };

@@ -99,7 +99,7 @@ static bool CheckShape(const aclTensor* x, const aclTensor* groupIndex, int64_t 
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "mxscale dim1 is %ld, should be same as x dim1 (%ld).", mxscaleDim1, xDim1),
         return false);
     OP_CHECK(mxscaleDim0 == mxscaleDim0Count,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "mxscale dim0 is %ld, should be same with mxscaleDim0Count (%ld).",
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "mxscale dim0 is %ld, should be the same as mxscaleDim0Count (%ld).",
                      mxscaleDim0, mxscaleDim0Count),
              return false);
     return true;

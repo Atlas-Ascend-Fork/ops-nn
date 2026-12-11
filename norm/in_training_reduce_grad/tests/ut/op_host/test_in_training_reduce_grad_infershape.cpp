@@ -527,7 +527,7 @@ TEST_F(INTrainingReduceGradInferShape, inferdatatype_reject_invalid_dtype)
             ge::DT_FLOAT16, "EZ0020");
         EXPECT_EQ(ErrorValue(error, "param_name"), "x");
         EXPECT_EQ(ErrorValue(error, "incorrect_dtype"), "DT_BFLOAT16");
-        EXPECT_EQ(ErrorValue(error, "reason"), "dtype of x must be the same as dy");
+        EXPECT_EQ(ErrorValue(error, "reason"), "dtype of x must be the same as dy(x=DT_BFLOAT16, dy=DT_FLOAT16)");
 
         // I:49（9110）通道张量 dtype 非 FP32 → EZ0020，循环点用固定通用参数名，槽位写入 reason
         error = ExpectInferDataTypeReject(
@@ -549,6 +549,7 @@ TEST_F(INTrainingReduceGradInferShape, inferdatatype_reject_invalid_dtype)
         error = ExpectInferDataTypeReject(valid, ge::DT_FLOAT, "EZ0020");
         EXPECT_EQ(ErrorValue(error, "param_name"), "pd_x");
         EXPECT_EQ(ErrorValue(error, "incorrect_dtype"), "DT_FLOAT");
-        EXPECT_EQ(ErrorValue(error, "reason"), "declared dtype of pd_x must be DT_UNDEFINED or the same as dy");
+        EXPECT_EQ(ErrorValue(error, "reason"),
+                  "declared dtype of pd_x must be DT_UNDEFINED or the same as dy(pd_x=DT_FLOAT, dy=DT_FLOAT16)");
     }
 }

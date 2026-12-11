@@ -155,7 +155,8 @@ static ge::graphStatus CheckTensorListInfo(gert::TilingContext* context, uint64_
                         ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
                                                                                        "ForeachDivList"),
                         "x1", Ops::Base::ToString(x1DescPtr->GetDataType()),
-                        "the dtype of every tensor in x1 must be consistent with that of x1[0]"),
+                        std::string("the dtype of every tensor in x1 must be consistent with that of x1[0](") +
+                            Ops::Base::ToString(dataType) + ")"),
                     return ge::GRAPH_FAILED);
 
         auto x2ShapePtr = context->GetDynamicInputShape(INPUT_IDX_X2, i);
@@ -167,12 +168,14 @@ static ge::graphStatus CheckTensorListInfo(gert::TilingContext* context, uint64_
                                                                                        "ForeachDivList"),
                         "x2", std::to_string(x2Shape.GetDimNum()).c_str(), "dim num must be less than or equal to 8"),
                     return ge::GRAPH_FAILED);
-        OP_CHECK_IF(x2Shape != x1Shape,
-                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                        ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
-                                                                                       "ForeachDivList"),
-                        "x2", Ops::Base::ToString(x2Shape), "shape of x2 must be the same as that of x1"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            x2Shape != x1Shape,
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
+                                                                               "ForeachDivList"),
+                "x2", Ops::Base::ToString(x2Shape),
+                std::string("shape of x2 must be the same as that of x1(") + Ops::Base::ToString(x1Shape) + ")"),
+            return ge::GRAPH_FAILED);
         auto x2DescPtr = context->GetDynamicInputDesc(INPUT_IDX_X2, i);
         OP_CHECK_NULL_WITH_CONTEXT(context, x2DescPtr);
         OP_CHECK_IF(
@@ -180,7 +183,8 @@ static ge::graphStatus CheckTensorListInfo(gert::TilingContext* context, uint64_
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                 ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
                                                                                "ForeachDivList"),
-                "x2", Ops::Base::ToString(x2DescPtr->GetDataType()), "dtype of x2 must be the same as that of x1"),
+                "x2", Ops::Base::ToString(x2DescPtr->GetDataType()),
+                std::string("dtype of x2 must be the same as that of x1(") + Ops::Base::ToString(dataType) + ")"),
             return ge::GRAPH_FAILED);
 
         auto outShapePtr = context->GetOutputShape(i);
@@ -196,8 +200,9 @@ static ge::graphStatus CheckTensorListInfo(gert::TilingContext* context, uint64_
                     OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                         ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
                                                                                        "ForeachDivList"),
-                        "y", std::to_string(outShape.GetShapeSize()).c_str(),
-                        "shape size of y must be greater than or equal to that of x1"),
+                        "y", std::to_string(outShape.GetShapeSize()),
+                        std::string("shape size of y must be greater than or equal to that of x1(") +
+                            std::to_string(x1Shape.GetShapeSize()) + ")"),
                     return ge::GRAPH_FAILED);
         auto outDescPtr = context->GetOutputDesc(i);
         OP_CHECK_NULL_WITH_CONTEXT(context, outDescPtr);
@@ -206,7 +211,8 @@ static ge::graphStatus CheckTensorListInfo(gert::TilingContext* context, uint64_
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                 ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() :
                                                                                "ForeachDivList"),
-                "y", Ops::Base::ToString(outDescPtr->GetDataType()), "dtype of y must be the same as that of x1"),
+                "y", Ops::Base::ToString(outDescPtr->GetDataType()),
+                std::string("dtype of y must be the same as that of x1(") + Ops::Base::ToString(dataType) + ")"),
             return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;

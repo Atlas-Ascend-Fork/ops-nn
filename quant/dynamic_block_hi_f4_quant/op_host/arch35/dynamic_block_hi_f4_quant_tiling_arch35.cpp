@@ -113,10 +113,12 @@ ge::graphStatus DynamicBlockHiF4QuantTiling::GetAttr()
     if (attrScaleAlg != nullptr) {
         scaleAlg = *attrScaleAlg;
     }
-    OP_CHECK_IF((scaleAlg != 0 && scaleAlg != 1),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "scale_alg",
-                                                      std::to_string(scaleAlg).c_str(), "supported values are 0 and 1"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (scaleAlg != 0 && scaleAlg != 1),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "scale_alg", std::to_string(scaleAlg).c_str(),
+                                              "supported values are 0 (standard threshold) and 1 (relaxed "
+                                              "threshold)"),
+        return ge::GRAPH_FAILED);
     tilingParams.scaleAlg = scaleAlg;
     OP_LOGD(context_->GetNodeName(), "The attr scale_alg is %ld", scaleAlg);
     return ge::GRAPH_SUCCESS;
@@ -193,7 +195,7 @@ ge::graphStatus DynamicBlockHiF4QuantTiling::CheckShape() const
     OP_CHECK_IF(xShape != yShape,
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                     context_->GetNodeName(), "x, y", (Shape2String(yShape) + " vs " + Shape2String(xShape)).c_str(),
-                    "the shape of output y must be the same with the shape of input x"),
+                    "the shape of output y must be the same as the shape of input x"),
                 return ge::GRAPH_FAILED);
 
     // scale1: rank = rank(x)+1, scale1.shape[:-2]=x.shape[:-1],

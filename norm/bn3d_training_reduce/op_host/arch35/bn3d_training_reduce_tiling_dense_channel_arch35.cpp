@@ -427,7 +427,12 @@ ge::graphStatus BN3DTrainingReduceDenseChannelTiling::BuildDenseTilingData()
                     aicoreParams_.blockDim > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ||
                     aicoreParams_.ubSize > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ||
                     aicoreParams_.ubSize <= static_cast<uint64_t>(RESERVE_FOR_ALIGN),
-                OP_LOGE(context_->GetNodeName(), "Invalid platform tiling parameters"), return ge::GRAPH_FAILED);
+                OP_LOGE(context_->GetNodeName(),
+                        "Invalid platform tiling parameters, vlfp32:%ld, ubBlockSize:%ld, blockDim:%lu, "
+                        "ubSize:%lu, reserveForAlign:%lu",
+                        vlfp32_, ubBlockSize_, aicoreParams_.blockDim, aicoreParams_.ubSize,
+                        static_cast<uint64_t>(RESERVE_FOR_ALIGN)),
+                return ge::GRAPH_FAILED);
 
     const int64_t elemSize = (dataType_ == ge::DT_FLOAT) ? FP32_BYTE : B16_BYTE;
     // For a dense [N,C] matrix a block-aligned group of adjacent channels
@@ -562,7 +567,7 @@ ge::graphStatus BN3DTrainingReduceDenseChannelTiling::PostTiling()
     void* ptrStruct = static_cast<void*>(&td_);
     OP_CHECK_NULL_WITH_CONTEXT(context_, ptrStruct);
     OP_CHECK_IF(memcpy_s(ptrData, capSize, ptrStruct, sizeof(td_)) != 0,
-                OP_LOGE(context_->GetNodeName(), "Set tiling data is failed!"), return ge::GRAPH_FAILED);
+                OP_LOGE(context_->GetNodeName(), "Failed to set tiling data!"), return ge::GRAPH_FAILED);
     rawTilingData->SetDataSize(sizeof(td_));
     return ge::GRAPH_SUCCESS;
 }

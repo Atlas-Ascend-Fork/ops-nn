@@ -211,7 +211,7 @@ static aclnnStatus ComputeGluBackward(const aclTensor* selfContiguous, const acl
     CHECK_RET(splitResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     if (splitResult->Size() != static_cast<size_t>(SPLIT_NUM)) {
-        OP_LOGE(ACLNN_ERR_INNER, "The result of SplitV must be equal 2, but get %zu.", splitResult->Size());
+        OP_LOGE(ACLNN_ERR_INNER, "The result of SplitV must be equal to 2, but got %zu.", splitResult->Size());
         return ACLNN_ERR_INNER;
     }
 

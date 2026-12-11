@@ -51,8 +51,8 @@ ge::graphStatus GeluGradV2Tiling::CheckValid()
     ge::DataType xInputDtype = xInputDesc->GetDataType();
     OP_CHECK_IF(xInputDtype != dyInputDtype,
                 OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context_->GetNodeName(), "dy, x",
-                                                       ge::TypeUtils::DataTypeToSerialString(xInputDtype) + ", " +
-                                                           ge::TypeUtils::DataTypeToSerialString(dyInputDtype),
+                                                       ge::TypeUtils::DataTypeToSerialString(dyInputDtype) + ", " +
+                                                           ge::TypeUtils::DataTypeToSerialString(xInputDtype),
                                                        "The dtypes of dy and x must be the same"),
                 return ge::GRAPH_FAILED);
 
@@ -62,8 +62,8 @@ ge::graphStatus GeluGradV2Tiling::CheckValid()
     OP_CHECK_IF(this->outputDtype != dyInputDtype,
                 OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
                     context_->GetNodeName(), "dy, z",
-                    ge::TypeUtils::DataTypeToSerialString(static_cast<ge::DataType>(this->outputDtype)) + ", " +
-                        ge::TypeUtils::DataTypeToSerialString(dyInputDtype),
+                    ge::TypeUtils::DataTypeToSerialString(dyInputDtype) + ", " +
+                        ge::TypeUtils::DataTypeToSerialString(static_cast<ge::DataType>(this->outputDtype)),
                     "The dtypes of dy and z must be the same"),
                 return ge::GRAPH_FAILED);
 

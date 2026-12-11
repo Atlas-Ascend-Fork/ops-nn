@@ -86,12 +86,18 @@ graphStatus InferShapeForDynamicMxQuant(gert::InferShapeContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, blockSize);
 
     OP_CHECK_IF(dim >= xShape->GetDimNum() || *blockSize <= 0,
-                OP_LOGE(context->GetNodeName(), "Invalid axis or blocksize"), return ge::GRAPH_FAILED);
+                OP_LOGE(context->GetNodeName(),
+                        "Invalid axis or blocksize, axis=%ld, x dim num=%zu, blockSize=%ld, expected axis < dim num "
+                        "and blockSize > 0",
+                        dim, xShape->GetDimNum(), *blockSize),
+                return ge::GRAPH_FAILED);
     const auto* scaleAlg = attrsPtr->GetAttrPointer<int64_t>(INDEX_ATTR_SCALE_ALG);
     if (scaleAlg != nullptr && *scaleAlg == SCALE_ALG_PER_TOKEN) {
         OP_CHECK_IF(dim + 1 != xShape->GetDimNum() || *blockSize != NVFP4_BLOCK_SIZE ||
                         (xShape->GetDim(dim) >= 0 && xShape->GetDim(dim) % 2 != 0),
-                    OP_LOGE(context->GetNodeName(), "NVFP4 requires tail axis, block16 and even K"),
+                    OP_LOGE(context->GetNodeName(),
+                            "NVFP4 requires tail axis, block16 and even K, axis=%ld, x dim num=%zu, blockSize=%ld", dim,
+                            xShape->GetDimNum(), *blockSize),
                     return ge::GRAPH_FAILED);
     }
     int64_t dimSize = 0;
@@ -128,9 +134,13 @@ ge::graphStatus InferDataTypeForDynamicMxQuant(gert::InferDataTypeContext* conte
     context->SetOutputDataType(0, outDtype);
     const auto* scaleAlg = attrsPtr->GetAttrPointer<int64_t>(INDEX_ATTR_SCALE_ALG);
     const bool nvfp4 = scaleAlg != nullptr && *scaleAlg == SCALE_ALG_PER_TOKEN;
-    OP_CHECK_IF(nvfp4 && (outDtype != ge::DT_FLOAT4_E2M1 || (context->GetInputDataType(0) != ge::DT_FLOAT16 &&
-                                                             context->GetInputDataType(0) != ge::DT_BF16)),
-                OP_LOGE(context->GetNodeName(), "NVFP4 requires FP16/BF16 to E2M1"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        nvfp4 && (outDtype != ge::DT_FLOAT4_E2M1 ||
+                  (context->GetInputDataType(0) != ge::DT_FLOAT16 && context->GetInputDataType(0) != ge::DT_BF16)),
+        OP_LOGE(context->GetNodeName(), "NVFP4 requires FP16/BF16 to E2M1, but got input dtype %s and output dtype %s",
+                ge::TypeUtils::DataTypeToSerialString(context->GetInputDataType(0)).c_str(),
+                ge::TypeUtils::DataTypeToSerialString(outDtype).c_str()),
+        return ge::GRAPH_FAILED);
     context->SetOutputDataType(1, nvfp4 ? ge::DT_FLOAT8_E4M3FN : ge::DT_FLOAT8_E8M0);
     OP_LOGD(context->GetNodeName(), "End to do InferDataTypeForDynamicMxQuant");
     return ge::GRAPH_SUCCESS;

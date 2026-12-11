@@ -117,7 +117,7 @@ uint32_t EluCpuKernel::Compute(CpuKernelContext& ctx)
     if (computeFunc != kCalls.end()) {
         return computeFunc->second(ctx);
     }
-    KERNEL_LOG_ERROR("Elu kernel data type [%u] not support", inputDtype);
+    KERNEL_LOG_ERROR("Elu kernel data type [%u] is not supported", inputDtype);
     return KERNEL_STATUS_PARAM_INVALID;
 }
 

@@ -818,7 +818,10 @@ static ge::graphStatus FakeQuantAffineCachemaskTilingFunc(gert::TilingContext* c
 
     auto* tiling = context->GetTilingData<FakeQuantAffineCachemaskTilingDataArch35>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    OP_CHECK_IF(memset_s(tiling, sizeof(*tiling), 0, sizeof(*tiling)) != EOK, OP_LOGE(context, "memset tiling failed"),
+    auto memsetRet = memset_s(tiling, sizeof(*tiling), 0, sizeof(*tiling));
+    OP_CHECK_IF(memsetRet != EOK,
+                OP_LOGE(context, "Failed to memset tiling data, ret:%d, size:%zu.", static_cast<int>(memsetRet),
+                        sizeof(*tiling)),
                 return ge::GRAPH_FAILED);
 
     if (info.totalNum == 0) {

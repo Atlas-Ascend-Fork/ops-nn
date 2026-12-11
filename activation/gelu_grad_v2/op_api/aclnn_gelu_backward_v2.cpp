@@ -37,7 +37,7 @@ static bool CheckNotNull(const aclTensor* gradOutput, const aclTensor* self, con
     OP_CHECK_NULL(self, return false);
     OP_CHECK_NULL(gradInput, return false);
     if (!approximate) {
-        OP_LOGE(ACLNN_ERR_PARAM_NULLPTR, "approximate only supports to set none or tanh, but got null.");
+        OP_LOGE(ACLNN_ERR_PARAM_NULLPTR, "approximate only supports setting none or tanh, but got null.");
         return false;
     }
     return true;
@@ -72,7 +72,8 @@ static bool CheckPromoteType(const aclTensor* gradOutput, const aclTensor* self,
 
     // 检查promote后的dtype是否与gradInput的一致
     if (promoteType != gradInput->GetDataType()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Promote dtype of GradOutput and Self is %s, not matching with gradInput %s.",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "The promoted dtype of GradOutput and Self is %s, which does not match gradInput %s.",
                 op::ToString(promoteType).GetString(), op::ToString(gradInput->GetDataType()).GetString());
         return false;
     }
@@ -84,7 +85,7 @@ static bool CheckAttrValue(const char* approximate)
 {
     std::string approximate_mode(approximate);
     if (approximate_mode != "tanh" && approximate_mode != "none") {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "approximate only supports to set none or tanh, but got %s.",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "approximate only supports setting none or tanh, but got %s.",
                 approximate_mode.c_str());
         return false;
     }

@@ -51,11 +51,11 @@ ge::graphStatus BatchNormGradExt2TilingBase::GetPlatformInfo()
     vlFp32 = static_cast<uint64_t>(compileInfo->vlFp32);
     auto platformInfoPtr = context_->GetPlatformInfo();
     if (platformInfoPtr == nullptr) {
-        OP_LOGD(context_, "Entering into get core num from compile info.");
+        OP_LOGD(context_, "Getting core num from compile info.");
         coreNum = static_cast<int32_t>(compileInfo->coreNum);
         ubSize = static_cast<int64_t>(compileInfo->ubSize);
     } else {
-        OP_LOGD(context_, "Entering into get core num from platform.");
+        OP_LOGD(context_, "Getting core num from platform.");
         auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
         coreNum = static_cast<int64_t>(ascendcPlatform.GetCoreNumAiv());
         uint64_t ubSizeTemp = 0;
@@ -348,7 +348,7 @@ ge::graphStatus BatchNormGradExt2TilingBase::GetShapeAttrsInfo()
 
     const bool* isTrainingPtr = attrs->GetBool(PARAM_ATTRS_ISTRAING_INDEX);
     bool isTraining = (isTrainingPtr == nullptr) ? true : *isTrainingPtr;
-    OP_CHECK_IF(isTraining == false, OP_LOGD(context_, "This node only support training."),
+    OP_CHECK_IF(isTraining == false, OP_LOGE(context_, "This node only supports training, but got is_training=false."),
                 return ge::GRAPH_PARAM_INVALID);
 
     OP_CHECK_IF(GetShapesAndCheckValid() != ge::GRAPH_SUCCESS,
@@ -480,7 +480,7 @@ ge::graphStatus BatchNormGradExt2RARFullLoadTilingBase::DoOpTiling()
     tilingData.ubTailOfTailBlock = ubTailOfTailBlock;
     OP_LOGI(context_,
             "BatchNormGradExt2 do tiling finish. r1: %ld a: %ld r0: %ld rAlign: %ld "
-            "block: %ld tailBlock: %ld formerBlockDim: %ld tailBlockDIm: %ld formerUbDim: %ld "
+            "block: %ld tailBlock: %ld formerBlockDim: %ld tailBlockDim: %ld formerUbDim: %ld "
             "ubLoopOfFormerBlock: %ld ubTailOfFormerBlock: %ld ubLoopOfTailBlock: %ld ubTailOfTailBlock: %ld",
             r1Dim, aDim, r0Dim, rAlign, baseTilingData.blockNum, baseTilingData.tailBlockNum, formerBlockDim,
             tailBlockDim, formerUbDim, ubLoopOfFormerBlock, ubTailOfFormerBlock, ubLoopOfTailBlock, ubTailOfTailBlock);
@@ -640,7 +640,7 @@ ge::graphStatus BatchNormGradExt2RARRecomputeTilingBase::DoOpTiling()
 
     OP_LOGI(context_,
             "BatchNormGradExt2 do tiling finish. r1: %ld a: %ld r0: %ld rAlign: %ld "
-            "block: %ld tailBlock: %ld formerBlockDim: %ld tailBlockDIm: %ld "
+            "block: %ld tailBlock: %ld formerBlockDim: %ld tailBlockDim: %ld "
             "rDimFactor: %ld rDimFactorAlign: %ld rDimLoopNum: %ld "
             "rDimTail: %ld rDimTailFactor: %ld rDimTailFactorAlign: %ld rDimTailLoopNum: %ld "
             "rDimTailTail: %ld rDimTailTailFactor: %ld rDimTailTailFactorAlign: %ld rDimTailTailLoopNum: %ld",

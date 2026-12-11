@@ -188,7 +188,9 @@ ge::graphStatus FakeQuantWithMinMaxVarsPerChannelGradientTiling::Init()
     }
 
     if (channelNum <= 0) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(tilingContext->GetNodeName(), "channel_num", "channelNum <= 0");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+            tilingContext->GetNodeName(), "channel_num",
+            (std::string("channelNum must be greater than 0, but got ") + std::to_string(channelNum)).c_str());
         return ge::GRAPH_FAILED;
     }
     if (numel <= 0 || (numel % channelNum) != 0) {
@@ -221,8 +223,12 @@ ge::graphStatus FakeQuantWithMinMaxVarsPerChannelGradientTiling::Init()
     }
     for (size_t i = 0U; i < dimNum; ++i) {
         if (gradShape.GetDim(static_cast<int64_t>(i)) != xShape.GetDim(static_cast<int64_t>(i))) {
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(tilingContext->GetNodeName(), "gradients", std::to_string(i).c_str(),
-                                                  "gradients shape mismatch with x at dim");
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                tilingContext->GetNodeName(), "gradients",
+                (std::to_string(i) + ": gradients=" + std::to_string(gradShape.GetDim(static_cast<int64_t>(i))) +
+                 ", x=" + std::to_string(xShape.GetDim(static_cast<int64_t>(i))))
+                    .c_str(),
+                "gradients shape mismatch with x at dim");
             return ge::GRAPH_FAILED;
         }
     }
@@ -244,7 +250,9 @@ ge::graphStatus FakeQuantWithMinMaxVarsPerChannelGradientTiling::Init()
     }
     int64_t totalRows = numel / channelNum;
     if (totalRows <= 0) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(tilingContext->GetNodeName(), "total_rows", "totalRows <= 0");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+            tilingContext->GetNodeName(), "total_rows",
+            (std::string("totalRows must be greater than 0, but got ") + std::to_string(totalRows)).c_str());
         return ge::GRAPH_FAILED;
     }
     // Guard the narrowing into the uint32 TilingData fields. All later arithmetic that adds to
@@ -265,15 +273,18 @@ ge::graphStatus FakeQuantWithMinMaxVarsPerChannelGradientTiling::Init()
     int64_t freeBytes = static_cast<int64_t>(ubSizePlatForm_) - static_cast<int64_t>(RESERVED_UB);
     if (freeBytes <= 0) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-            tilingContext->GetNodeName(), "too",
-            (std::to_string(ubSizePlatForm_) + ", " + std::to_string(RESERVED_UB)).c_str(), "UB too small (reserved )");
+            tilingContext->GetNodeName(), "ub_size",
+            (std::to_string(ubSizePlatForm_) + ", " + std::to_string(RESERVED_UB)).c_str(),
+            "ub_size must be greater than the reserved UB size");
         return ge::GRAPH_FAILED;
     }
     int64_t rawDTileLen = freeBytes / static_cast<int64_t>(BYTES_PER_DTILE_ELEM);
     int64_t alignedDTileLen = (rawDTileLen / VL_FP32) * VL_FP32;
     if (alignedDTileLen <= 0) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(tilingContext->GetNodeName(), "d_tile_len",
-                                                 "dTileLen too small after alignment");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+            tilingContext->GetNodeName(), "d_tile_len",
+            (std::string("dTileLen after alignment must be greater than 0, but got ") + std::to_string(alignedDTileLen))
+                .c_str());
         return ge::GRAPH_FAILED;
     }
     // Cap dTileLen at ceil(D, VL): no benefit to going larger than D itself.

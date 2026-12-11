@@ -212,8 +212,10 @@ static aclnnStatus CheckOutputParams(const aclTensor* x, const aclTensor* groupL
 
     // amax 数据类型检查：必须与 x 一致
     if (amax->GetDataType() != x->GetDataType()) {
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(kOpName, "amax", op::ToString(amax->GetDataType()).GetString(),
-                                              "The dtype of amax must be the same as x");
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+            kOpName, "amax", op::ToString(amax->GetDataType()).GetString(),
+            (std::string("The dtype of amax must be the same as x(") + op::ToString(x->GetDataType()).GetString() + ")")
+                .c_str());
         return ACLNN_ERR_PARAM_INVALID;
     }
 

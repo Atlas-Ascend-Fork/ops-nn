@@ -127,7 +127,10 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t* u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     *coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(*coreNum <= 0, OP_LOGE(context, "FakeQuantPC: coreNum invalid"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        *coreNum <= 0,
+        OP_LOGE(context, "FakeQuantPC: coreNum is invalid, current value is %ld, expected greater than 0.", *coreNum),
+        return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, *ubSize);
     if (*ubSize == 0) {
         *ubSize = DEFAULT_UB_SIZE;
@@ -191,8 +194,8 @@ static int64_t SelectMode(gert::TilingContext* context, ge::DataType xDtype, con
             "the length of min and max must be equal to the last dim of x"),
         return -1);
 
-    OP_CHECK_IF(numBits < 2 || numBits > 16, OP_LOGE(context, "FakeQuantPC: num_bits must in [2,16], got %ld", numBits),
-                return -1);
+    OP_CHECK_IF(numBits < 2 || numBits > 16,
+                OP_LOGE(context, "FakeQuantPC: num_bits must be in [2, 16], but got %ld", numBits), return -1);
 
     return 2;
 }
