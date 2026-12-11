@@ -2218,6 +2218,41 @@ constexpr int8_t kCubeMathUseHf32 = 3;   // USE_HF32
 
 } // namespace
 
+TEST_F(BatchMatmulL0OpDirectTest, Util_GetOutputSize_RejectsUnsupportedRanks)
+{
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    auto* vector = MakeTensor(executor, {16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    auto* matrix = MakeTensor(executor, {16, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    auto* rankNine = MakeTensor(executor, {1, 1, 1, 1, 1, 1, 1, 16, 16}, op::DataType::DT_FLOAT16,
+                                op::Format::FORMAT_ND);
+    ASSERT_NE(vector, nullptr);
+    ASSERT_NE(matrix, nullptr);
+    ASSERT_NE(rankNine, nullptr);
+
+    EXPECT_EQ(bmmu::GetOutputSize(vector, matrix, false, false, executor), nullptr);
+    EXPECT_EQ(bmmu::GetOutputSize(matrix, vector, false, false, executor), nullptr);
+    EXPECT_EQ(bmmu::GetOutputSize(rankNine, matrix, false, false, executor), nullptr);
+    EXPECT_EQ(bmmu::GetOutputSize(matrix, rankNine, false, false, executor), nullptr);
+}
+
+TEST_F(BatchMatmulL0OpDirectTest, Util_CheckUnSupportDtype_RejectsMixedHifloat8)
+{
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    auto* hifloat8 = MakeTensor(executor, {16, 16}, op::DataType::DT_HIFLOAT8, op::Format::FORMAT_ND);
+    auto* float16 = MakeTensor(executor, {16, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(hifloat8, nullptr);
+    ASSERT_NE(float16, nullptr);
+
+    EXPECT_TRUE(Ops::NN::CheckUnSupportDtype(hifloat8, float16));
+    EXPECT_TRUE(Ops::NN::CheckUnSupportDtype(float16, hifloat8));
+    EXPECT_FALSE(Ops::NN::CheckUnSupportDtype(hifloat8, hifloat8));
+    EXPECT_FALSE(Ops::NN::CheckUnSupportDtype(float16, float16));
+}
+
 // ===================== L96~107 SetTensorToNDFormat =====================
 
 // L102~104：storage 格式非 NZ/ND（NCHW）时三种格式均被改写为 ND

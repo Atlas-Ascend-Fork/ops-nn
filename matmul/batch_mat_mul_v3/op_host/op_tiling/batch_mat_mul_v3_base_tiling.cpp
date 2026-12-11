@@ -1340,21 +1340,23 @@ bool BatchMatmulV3BaseTiling::CheckVectorComputationCondition()
 ge::graphStatus BatchMatmulV3BaseTiling::PostTiling()
 {
     size_t tilingDataSize = sizeof(BatchMatmulTilingData);
-    OP_TILING_CHECK(tilingDataSize % sizeof(uint64_t) != 0, ({
-                        const std::string _msg = "tiling data size[" + std::to_string(tilingDataSize) +
-                                                 "] is not aligned to 8";
-                        Ops::NN::ReportMatmulTilingError(args_.opName, _msg);
-                    }),
-                    return ge::GRAPH_FAILED);
+    if (tilingDataSize % sizeof(uint64_t) != 0) {
+        Ops::NN::ReportMatmulTilingError(
+            args_.opName, "BatchMatMulV3 generated a tiling descriptor of " + std::to_string(tilingDataSize) +
+                              " bytes. Its size must be a multiple of 8 bytes. Verify that the operator package "
+                              "matches the installed CANN toolkit.");
+        return ge::GRAPH_FAILED;
+    }
     errno_t ret = memcpy_s(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity(),
                            reinterpret_cast<void*>(&bmmTilingData_), tilingDataSize);
     if (ret != EOK) {
-        {
-            const std::string _msg = "memcpy_s failed, ret=" + std::to_string(ret) +
-                                     ", required bytes=" + std::to_string(tilingDataSize) +
-                                     ", capacity bytes=" + std::to_string(context_->GetRawTilingData()->GetCapacity());
-            Ops::NN::ReportMatmulTilingError(context_->GetNodeName(), _msg);
-        }
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Could not copy the tiling descriptor: memcpy_s returned %d.",
+                               ret);
+        Ops::NN::ReportMatmulTilingError(
+            context_->GetNodeName(),
+            "BatchMatMulV3 could not save its tiling descriptor (" + std::to_string(tilingDataSize) +
+                " bytes, buffer capacity " + std::to_string(context_->GetRawTilingData()->GetCapacity()) +
+                " bytes). Verify that the operator package matches the CANN toolkit and retry compilation.");
         return ge::GRAPH_FAILED;
     }
     context_->GetRawTilingData()->SetDataSize(tilingDataSize);

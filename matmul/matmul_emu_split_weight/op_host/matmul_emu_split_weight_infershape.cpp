@@ -32,8 +32,11 @@ ge::graphStatus InferShapeForMatmulEmuSplitWeight(gert::InferShapeContext* conte
     OP_CHECK_IF(
         context == nullptr,
         {
-            Ops::NN::ReportMatmulInferShapeError("MatmulEmuSplitWeight",
-                                                 "InferShapeContext is null; check the infer-shape invocation.");
+            OP_LOGE_WITHOUT_REPORT("MatmulEmuSplitWeight", "InferShapeContext is null");
+            Ops::NN::ReportMatmulInferShapeError(
+                "MatmulEmuSplitWeight",
+                "Operator information is unavailable during output shape inference. Confirm that the framework and "
+                "operator package match the installed CANN version.");
         },
         return ge::GRAPH_FAILED);
     auto op_name = context->GetNodeName();
@@ -50,8 +53,15 @@ ge::graphStatus InferShapeForMatmulEmuSplitWeight(gert::InferShapeContext* conte
                 OP_LOGE_WITH_INVALID_INPUT(op_name,
                                            xShape == nullptr ? "x" : (wHighShape == nullptr ? "w_high" : "w_low"));
             } else {
-                const char* reason = yShape == nullptr ? "Output y shape storage is null." :
-                                                         "Infer-shape attributes are null.";
+                OP_LOGE_WITHOUT_REPORT(
+                    op_name, "%s",
+                    yShape == nullptr ? "Output y shape storage is null" : "Infer-shape attributes are null");
+                const char* reason =
+                    yShape == nullptr ?
+                        "Output y information is unavailable during shape inference. Check that the operator provides "
+                        "output y according to the MatmulEmuSplitWeight output definition." :
+                        "Operator attributes are unavailable during shape inference. Check the attributes against the "
+                        "MatmulEmuSplitWeight interface documentation.";
                 Ops::NN::ReportMatmulInferShapeError(op_name, reason);
             }
         },

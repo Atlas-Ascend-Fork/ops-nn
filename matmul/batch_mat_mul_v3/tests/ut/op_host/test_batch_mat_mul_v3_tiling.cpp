@@ -29,12 +29,51 @@
 #include "../../../op_host/op_tiling/arch35/batch_matmul_v3_iterbatch_tiling.h"
 #include "../../../op_host/op_tiling/arch35/batch_matmul_v3_k_equal_zero_tiling.h"
 #include "../../../op_host/op_tiling/arch35/batch_matmul_v3_matmul2mul_tiling.h"
+#include "../../../op_host/op_tiling/batch_mat_mul_v3_base_tiling.h"
 
 using namespace std;
 using namespace ge;
 using namespace gert;
 
 namespace {
+class BatchMatmulV3PostTilingProbe : public optiling::batch_mat_mul_v3::BatchMatmulV3BaseTiling {
+public:
+    using BatchMatmulV3BaseTiling::BatchMatmulV3BaseTiling;
+    using BatchMatmulV3BaseTiling::PostTiling;
+};
+
+TEST(BatchMatMulV3PostTilingTest, InsufficientCapacityDoesNotPublishTiling)
+{
+    const size_t capacity = sizeof(BatchMatmulTilingData) - 1;
+    auto tilingData = gert::TilingData::CreateCap(capacity);
+    auto workspace = gert::ContinuousVector::Create<size_t>(1);
+    gert::StorageShape shape = {{1, 16, 16}, {1, 16, 16}};
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::MatmulV3CompileInfo compileInfo;
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("BatchMatMulV3")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&shape, &shape})
+                      .OutputShapes({&shape})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .TilingData(tilingData.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                      .Build();
+    auto context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    context->GetRawTilingData()->SetDataSize(0);
+
+    BatchMatmulV3PostTilingProbe tiling(context);
+    EXPECT_EQ(tiling.PostTiling(), ge::GRAPH_FAILED);
+    EXPECT_EQ(context->GetRawTilingData()->GetDataSize(), 0U);
+}
+
 string get_map_string(const std::map<string, string>& map, const string& key)
 {
     auto it = map.find(key);
