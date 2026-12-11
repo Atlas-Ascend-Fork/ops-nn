@@ -42,7 +42,7 @@ using namespace AscendC;
 static constexpr uint32_t THREAD_NUM = 1024;
 // indice 为 2 维时每个张量占两个元素: [轴上偏移, 实际更新长度]
 static constexpr int64_t INDICE_PAIR = 2;
-// 元素总量不超过该值时用 32 位做索引分解(整除序列更短), 否则退 64 位
+// 元素总量与 varAxisLen 均不超过该值时用 32 位做索引分解(整除序列更短), 否则退 64 位
 static constexpr int64_t IDX32_LIMIT = 2147483647;
 
 /*!
@@ -56,7 +56,7 @@ static constexpr int64_t IDX32_LIMIT = 2147483647;
  * 该式对任意合法更新轴统一成立: 更新轴为末轴时 trailLen 退化为 1, varAxisLen 即末维长度,
  * 偏移自然落在行内, 无需另设坐标系。
  *
- * \tparam IdxT 索引分解用的整型。各维长度与元素总量由 tiling 保证在该类型范围内; 但
+ * \tparam IdxT 索引分解用的整型。各维长度与元素总量由 32/64 位路径选择保证在该类型范围内; 但
  *              indice 给出的轴上偏移是用户数据(可为任意值, 含极端负值), 故偏移与边界
  *              判定一律用 int64_t, 避免溢出使判定失效。
  */
@@ -156,7 +156,10 @@ __aicore__ inline void Process(GM_ADDR var, GM_ADDR indice, GM_ADDR updates, GM_
     __gm__ T* updatesGm = reinterpret_cast<__gm__ T*>(updates);
     __gm__ uint8_t* maskGm = reinterpret_cast<__gm__ uint8_t*>(mask);
 
-    if (totalElements <= IDX32_LIMIT) {
+    // varAxisLen 不是 totalElements 的因子, 大 var 小 updates 时可越过 int32 上界(int8 轴长
+    // 2^31 即 2GB), 窄化回绕为负数后边界判定会把界内元素判为越界, 更新被静默丢弃; 其余参数
+    // 均为 totalElements 的因子, 恒不超过该值, 窄化安全。
+    if (totalElements <= IDX32_LIMIT && varAxisLen <= IDX32_LIMIT) {
         asc_vf_call<OpScatterListSimtKernel<T, TIdx, int32_t>>(
             dim3(THREAD_NUM), static_cast<int32_t>(totalElements), static_cast<int32_t>(leadNum),
             static_cast<int32_t>(updateAxisLen), static_cast<int32_t>(varAxisLen), static_cast<int32_t>(trailLen),
