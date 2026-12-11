@@ -123,6 +123,7 @@ cann_ops_nn.transpose_quant_batch_mat_mul(
 - x1、x2必须是NPU Tensor；x1_scale、x2_scale按量化模式要求传入（见下文"各量化模式的差异化约束"）。
 - MXFP4且perm_x2为[0, 1, 2]时，N必须为偶数：float4_e2m1fn_x2沿N轴拼包（两个FP4值占一个字节，x2最后一维为N/2），N为奇数时无法完整拼包，接口返回参数错误。MXFP8与perm_x2为[0, 2, 1]的场景不受此约束。
 - 仅支持3维Tensor：x1的shape为(M, B, K)，x2的shape为(B, K, N)或(B, N, K)，x1与x2的batch轴和K轴必须一致，不支持batch轴广播。
+- x1、x2的batch轴若由expand得到（batch轴的stride为0且长度大于1，即单Batch数据被expand成多个Batch），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当Batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
 - perm_x1仅支持[1, 0, 2]；perm_y仅支持[1, 0, 2]；perm_x2支持[0, 1, 2]和[0, 2, 1]（FP8（K-C）量化模式仅支持[0, 1, 2]）。
 - batch_split_factor当前仅支持取值1（单算子模式由Tiling校验，图模式由GE Converter在转换时校验）。
 - bias为预留参数，当前暂不支持。

@@ -364,6 +364,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
 ## Constraints
 
 - Deterministic computation description: aclnnTransposeQuantBatchMatMul defaults to a deterministic implementation.
+- If a batch axis of x1 or x2 is produced by expand (the axis has stride 0 and a length greater than 1, that is, single-batch data expanded to multiple batches), the underlying implementation does not support this broadcast, while the aclnn API converts the input into a contiguous tensor through Contiguous before computation. When the batch count or matrix dimensions are large, this materialization takes extra memory and may cause OOM. Ensure that the data of each batch axis is stored independently.
 
 <!-- npu="A3,910b" id7 -->
 - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: only supports INT8 W8A8 K-C. x1 and x2 are INT8 ND, x1Scale and x2Scale are FLOAT32, and y is BF16. x1 is [M, B, K], x2 is [B, K, N], x1Scale is [M, B], x2Scale is [B, N], and y is [M, B, N]. permX1 and permY are [1, 0, 2], and permX2 is [0, 1, 2]. K is a multiple of 32, N is a multiple of 16, and batchSplitFactor is 1. On A2, B*K is less than 65536. dtype only supports 27 (BF16). When x2 is FRACTAL_NZ, use [aclnnTransposeQuantBatchMatMulWeightNz](aclnnTransposeQuantBatchMatMulWeightNz.md).
