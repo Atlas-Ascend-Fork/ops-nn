@@ -759,12 +759,14 @@ inline void ForeachCommonTiling::DivideUbMemory8(uint64_t ubSizePlatForm)
     } else if (opCode == FOREACH_ADD_LIST_OP_CODE) {
         // The remaining UB size is split in six, double buffer enabled, and rounded down 32 bytes.
         // foreach_add_list
+        // FP16 (dataType == 2) computes in float inside the kernel: use the
+        // cast-compute UB budget, consistent with the runtime tiling.
         uint32_t totalSize = uint32_t(ubSizePlatForm - sizeof(ForeachCommonTilingData));
-        if (dataType == 4 || dataType == 5 || dataType == 7 || dataType == 8) {
+        if (dataType == 2 || dataType == 4 || dataType == 5 || dataType == 7 || dataType == 8) {
             totalSize = totalSize / UB_DIVIDER_FOR_TEMP_CASTING;
         }
         uint32_t canUseUbSize = totalSize / BINARY_LIST_UB_DIVIDER;
-        inputsTensorUbSize = (dataType == 4 || dataType == 5) ?
+        inputsTensorUbSize = (dataType == 2 || dataType == 4 || dataType == 5) ?
                                  canUseUbSize / BYTE_BLOCK_FOR_BF16 * BYTE_BLOCK_FOR_BF16 :
                                  canUseUbSize / BYTE_BLOCK * BYTE_BLOCK;
         if (dataType == 7 || dataType == 8) {

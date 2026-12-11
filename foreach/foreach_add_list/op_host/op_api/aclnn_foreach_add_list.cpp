@@ -35,7 +35,7 @@ static const std::initializer_list<DataType> ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPP
     DataType::DT_INT16, DataType::DT_INT8,    DataType::DT_UINT8};
 
 // alpha为aclTensor直接透传给kernel（无dtype转换通道），其合法dtype须与OpDef注册的
-// scalar_tensor_dtype_list及文档口径一致（F16->F16 / F32->F32 / BF16->F32 / 整型->INT32）。
+// scalar_tensor_dtype_list一致（F16->F16 / F32->F32 / BF16->F32 / 整型->INT32）。
 // 注：aclScalar语义的{DOUBLE,INT64}宽放行不适用于本接口，透传后会被OpDef原型校验拒绝。
 static const std::initializer_list<DataType> ALPHA_TENSOR_FLOAT_SUPPORT_LIST = {DataType::DT_FLOAT};
 static const std::initializer_list<DataType> ALPHA_TENSOR_FLOAT16_SUPPORT_LIST = {DataType::DT_FLOAT16};

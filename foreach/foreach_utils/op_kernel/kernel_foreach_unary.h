@@ -63,6 +63,17 @@ private:
     Predicate& pred;
 };
 
+// Cast-buffer detection: prefers the predicate's own kUseCastCompute flag,
+// which covers combinations invisible to the T-only rule; predicates without
+// this flag keep the original T-based rule.
+template <typename Predicate, typename T, typename = void>
+struct ForeachUnaryCastDetect : std::bool_constant<std::is_same_v<T, bfloat16_t> || std::is_same_v<T, int16_t> ||
+                                                   std::is_same_v<T, int8_t> || std::is_same_v<T, uint8_t>> {};
+
+template <typename Predicate, typename T>
+struct ForeachUnaryCastDetect<Predicate, T, std::void_t<decltype(Predicate::kUseCastCompute)>>
+    : std::bool_constant<Predicate::kUseCastCompute> {};
+
 template <typename T, typename Predicate, int32_t bufferNum, uint8_t paramsCount, bool needCopyOut>
 __aicore__ inline void KernelForeachUnary<T, Predicate, bufferNum, paramsCount, needCopyOut>::Init(
     GM_ADDR x, GM_ADDR y, GM_ADDR workspace, const ForeachCommonTilingData* tilingData)
@@ -73,8 +84,15 @@ __aicore__ inline void KernelForeachUnary<T, Predicate, bufferNum, paramsCount, 
     outTensorsPtr = y;
 
 #if __CCE_AICORE__ >= 220 && !(defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3003 || __NPU_ARCH__ == 3113))
-    if (std::is_same_v<T, bfloat16_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int8_t> ||
-        std::is_same_v<T, uint8_t>) {
+    if (ForeachUnaryCastDetect<Predicate, T>::value) {
+        // Override the T-based cast fields to cover P != T cases.
+        Base::totalTensorUbSize = Base::inputsTensorUbSize * COPY_SPACE_MULTIPLE;
+        Base::maxDataCount = Base::totalTensorUbSize / sizeof(T);
+        if constexpr (std::is_same_v<T, int8_t> || std::is_same_v<T, uint8_t>) {
+            Base::maxCastDataCount = Base::inputsTensorUbSize / sizeof(half);
+        } else {
+            Base::maxCastDataCount = Base::inputsTensorUbSize / sizeof(float);
+        }
         Base::pipe.InitBuffer(dataQueue, bufferNum, Base::totalTensorUbSize);
         if (needCopyOut) {
             Base::pipe.InitBuffer(outQueue, bufferNum, Base::totalTensorUbSize);
@@ -102,8 +120,7 @@ __aicore__ inline void KernelForeachUnary<T, Predicate, bufferNum, paramsCount, 
     /* 将中间量预留出来 */
     LocalTensor<float> float32Tensor;
 #if __CCE_AICORE__ >= 220 && !(defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3003 || __NPU_ARCH__ == 3113))
-    if (std::is_same_v<T, bfloat16_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int8_t> ||
-        std::is_same_v<T, uint8_t>) {
+    if (ForeachUnaryCastDetect<Predicate, T>::value) {
         float32Tensor = float32Queue.DeQue<float>();
     }
 #endif
@@ -132,8 +149,7 @@ __aicore__ inline void KernelForeachUnary<T, Predicate, bufferNum, paramsCount, 
     AfterProcess();
 
 #if __CCE_AICORE__ >= 220 && !(defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3003 || __NPU_ARCH__ == 3113))
-    if (std::is_same_v<T, bfloat16_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int8_t> ||
-        std::is_same_v<T, uint8_t>) {
+    if (ForeachUnaryCastDetect<Predicate, T>::value) {
         float32Queue.FreeTensor(float32Tensor);
     }
 #endif

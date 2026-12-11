@@ -93,6 +93,9 @@ template <OneScalarTernaryOp<float>* op>
 class InnerComputer<bfloat16_t, float, op> : public InnerComputerCastBase<bfloat16_t, float, op> {};
 
 template <OneScalarTernaryOp<float>* op>
+class InnerComputer<half, float, op> : public InnerComputerCastBase<half, float, op> {};
+
+template <OneScalarTernaryOp<float>* op>
 class InnerComputer<int16_t, float, op> : public InnerComputerCastBase<int16_t, float, op> {};
 
 template <OneScalarTernaryOp<half>* op>
@@ -111,6 +114,9 @@ public:
     using Base = KernelForeachUnary<T, ForeachOneScalarTernary<T, P, op, bufferNum, paramsCount, needCopyOut>,
                                     bufferNum, paramsCount, needCopyOut>;
     using Operator = OneScalarTernaryOp<P>;
+    // Whether the compute type differs from the storage type (P != T);
+    // KernelForeachUnary derives the cast buffer layout from this flag.
+    static constexpr bool kUseCastCompute = !std::is_same_v<T, P>;
     __aicore__ inline void Init(GM_ADDR x1, GM_ADDR x2, GM_ADDR scalar, GM_ADDR y, GM_ADDR workspace,
                                 const ForeachCommonTilingData* tilingData);
     __aicore__ inline ForeachOneScalarTernary() : Base(*this){};
@@ -122,9 +128,7 @@ protected:
     GM_ADDR inTensorsPtr_2 = nullptr;
     GlobalTensor<DTYPE_ALPHA> inScalarGM;
 #if __CCE_AICORE__ >= 220
-    using TT = std::conditional_t<std::is_same_v<T, bfloat16_t> || std::is_same_v<T, int16_t> ||
-                                      std::is_same_v<T, int8_t> || std::is_same_v<T, uint8_t>,
-                                  float, T>;
+    using TT = std::conditional_t<kUseCastCompute, float, T>;
     TT scalarVal = 0;
 #else
     T scalarVal = 0;
@@ -182,8 +186,7 @@ __aicore__ inline void ForeachOneScalarTernary<T, P, op, bufferNum, paramsCount,
 
     inScalarGM.SetGlobalBuffer((__gm__ DTYPE_ALPHA*)scalar, 1);
 #if __CCE_AICORE__ >= 220
-    if constexpr (std::is_same_v<T, bfloat16_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int8_t> ||
-                  std::is_same_v<T, uint8_t>) {
+    if constexpr (kUseCastCompute) {
         scalarVal = TT(inScalarGM.GetValue(0));
         uint64_t totalTensorUbSize = Base::inputsTensorUbSize * COPY_SPACE_MULTIPLE;
         Base::pipe.InitBuffer(InQueue_2, bufferNum, totalTensorUbSize);

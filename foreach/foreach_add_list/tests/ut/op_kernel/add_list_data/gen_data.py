@@ -25,7 +25,7 @@ def parse_str_to_shape_list(shape_str):
     return shape_list
 
 
-def gen_data_and_golden(shape_str, scale_value=2.0, d_type="float32"):
+def gen_data_and_golden(shape_str, scale_value=2.0, d_type="float32", mode="random"):
     scale_value = float(scale_value)
     d_type_dict = {
         "float32": np.float32,
@@ -42,8 +42,26 @@ def gen_data_and_golden(shape_str, scale_value=2.0, d_type="float32"):
         scalar = np.array(scale_value).astype(np.float32)
     else:
         scalar = np.array(scale_value).astype(np_type)
+    # seed在循环外，保证各Tensor数据不同
+    rng = np.random.RandomState(136)
     for index, shape in enumerate(shape_list):
-        if d_type in ["int32", "int16", "int8", "uint8"]:
+        if mode == "spurious_inf":
+            # 中间积超出fp16范围而真值有限
+            tmp_input_1 = np.full(shape, -60000.0, dtype=np.float32)
+            tmp_input_2 = np.full(shape, 40000.0, dtype=np.float32)
+            tmp_golden = (tmp_input_1 + tmp_input_2 * scale_value).astype(np_type)
+        elif mode == "cancel":
+            # 大值域异号抵消，golden按float计算后单次舍入
+            tmp_input_1 = (
+                rng.uniform(100.0, 250.0, size=shape).astype(np_type).astype(np.float32)
+            )
+            tmp_input_2 = (
+                rng.uniform(100.0, 250.0, size=shape).astype(np_type).astype(np.float32)
+            )
+            tmp_golden = (tmp_input_1 + tmp_input_2 * np.float32(scale_value)).astype(
+                np_type
+            )
+        elif d_type in ["int32", "int16", "int8", "uint8"]:
             max_val = 10 if d_type != "uint8" else 5
             min_val = -10 if d_type != "uint8" else 0
             tmp_input_1 = np.random.randint(min_val, max_val, size=shape).astype(
@@ -65,9 +83,10 @@ def gen_data_and_golden(shape_str, scale_value=2.0, d_type="float32"):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        print("Param num must be 4.")
+    if len(sys.argv) not in (4, 5):
+        print("Param num must be 4 or 5.")
         exit(1)
     # 清理bin文件
     os.system("rm -rf *.bin")
-    gen_data_and_golden(sys.argv[1], sys.argv[2], sys.argv[3])
+    mode = sys.argv[4] if len(sys.argv) == 5 else "random"
+    gen_data_and_golden(sys.argv[1], sys.argv[2], sys.argv[3], mode)

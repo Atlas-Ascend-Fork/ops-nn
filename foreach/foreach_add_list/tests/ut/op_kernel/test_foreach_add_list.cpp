@@ -335,3 +335,92 @@ TEST_F(foreach_add_list_test, test_case_uint8_8)
 
     system("cd ./add_list_data/ && python3 compare_data.py 'uint8'");
 }
+
+// FP16升精度防护用例：中间积超出fp16范围而真值有限。
+TEST_F(foreach_add_list_test, test_case_float16_spurious_inf_9)
+{
+    std::vector<std::vector<uint64_t>> shapeInfos = {{128, 64}, {16, 128}, {32, 128}};
+    // 数据准备失败即终止，防止沿用上一用例遗留文件。
+    ASSERT_EQ(system("cp -rf "
+                     "../../../../foreach/foreach_add_list/tests/ut/op_kernel/add_list_data ./"),
+              0)
+        << "copy add_list_data failed";
+    ASSERT_EQ(system("chmod -R 755 ./add_list_data/"), 0) << "chmod add_list_data failed";
+    int genRet = system(
+        "cd ./add_list_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 2.0 'float16' 'spurious_inf'");
+    ASSERT_EQ(genRet, 0) << "gen_data.py failed, add_list_data may be stale";
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    uint32_t blockDim = 4;
+    size_t sysWorkspaceSize = 16 * 1024 * 1024;
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(sysWorkspaceSize);
+    size_t tilingSize = sizeof(ForeachCommonTilingData);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tilingSize);
+
+    optiling::ForeachCommonTiling tilingFuncObj;
+    tilingFuncObj.Init(shapeInfos, 2, 28);
+    tilingFuncObj.RunBigKernelTiling(blockDim);
+    tilingFuncObj.FillTilingData(reinterpret_cast<ForeachCommonTilingData*>(tiling));
+
+    uint8_t* x1 = ForeachAddList::CreateTensorList<half>(shapeInfos, "float16", 1);
+    uint8_t* x2 = ForeachAddList::CreateTensorList<half>(shapeInfos, "float16", 2);
+    uint8_t* x3 = (uint8_t*)AscendC::GmAlloc(sizeof(float));
+    *((float*)x3) = 2.0f;
+
+    uint8_t* y = ForeachAddList::CreateTensorList<half>(shapeInfos, "float16", 0);
+    ICPU_SET_TILING_KEY(1);
+    ICPU_RUN_KF(foreach_add_list, blockDim, x1, x2, x3, y, workspace, tiling);
+
+    ForeachAddList::FreeTensorList<half>(y, shapeInfos, "float16", 0);
+    ForeachAddList::FreeTensorList<half>(x1, shapeInfos, "float16", 1);
+    ForeachAddList::FreeTensorList<half>(x2, shapeInfos, "float16", 2);
+    AscendC::GmFree((void*)x3);
+    AscendC::GmFree((void*)workspace);
+    AscendC::GmFree((void*)tiling);
+
+    int ret = system("cd ./add_list_data/ && python3 compare_data.py 'float16'");
+    EXPECT_EQ(ret, 0);
+}
+
+// FP16升精度防护用例：大值域异号抵消，golden按float计算后单次舍入。
+TEST_F(foreach_add_list_test, test_case_float16_cancellation_10)
+{
+    std::vector<std::vector<uint64_t>> shapeInfos = {{128, 64}, {16, 128}, {32, 128}};
+    ASSERT_EQ(system("cp -rf "
+                     "../../../../foreach/foreach_add_list/tests/ut/op_kernel/add_list_data ./"),
+              0)
+        << "copy add_list_data failed";
+    ASSERT_EQ(system("chmod -R 755 ./add_list_data/"), 0) << "chmod add_list_data failed";
+    int genRet = system(
+        "cd ./add_list_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' -1.05 'float16' 'cancel'");
+    ASSERT_EQ(genRet, 0) << "gen_data.py failed, add_list_data may be stale";
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    uint32_t blockDim = 4;
+    size_t sysWorkspaceSize = 16 * 1024 * 1024;
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(sysWorkspaceSize);
+    size_t tilingSize = sizeof(ForeachCommonTilingData);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tilingSize);
+
+    optiling::ForeachCommonTiling tilingFuncObj;
+    tilingFuncObj.Init(shapeInfos, 2, 28);
+    tilingFuncObj.RunBigKernelTiling(blockDim);
+    tilingFuncObj.FillTilingData(reinterpret_cast<ForeachCommonTilingData*>(tiling));
+
+    uint8_t* x1 = ForeachAddList::CreateTensorList<half>(shapeInfos, "float16", 1);
+    uint8_t* x2 = ForeachAddList::CreateTensorList<half>(shapeInfos, "float16", 2);
+    uint8_t* x3 = (uint8_t*)AscendC::GmAlloc(sizeof(float));
+    *((float*)x3) = -1.05f;
+
+    uint8_t* y = ForeachAddList::CreateTensorList<half>(shapeInfos, "float16", 0);
+    ICPU_SET_TILING_KEY(1);
+    ICPU_RUN_KF(foreach_add_list, blockDim, x1, x2, x3, y, workspace, tiling);
+
+    ForeachAddList::FreeTensorList<half>(y, shapeInfos, "float16", 0);
+    ForeachAddList::FreeTensorList<half>(x1, shapeInfos, "float16", 1);
+    ForeachAddList::FreeTensorList<half>(x2, shapeInfos, "float16", 2);
+    AscendC::GmFree((void*)x3);
+    AscendC::GmFree((void*)workspace);
+    AscendC::GmFree((void*)tiling);
+
+    int ret = system("cd ./add_list_data/ && python3 compare_data.py 'float16'");
+    EXPECT_EQ(ret, 0);
+}
