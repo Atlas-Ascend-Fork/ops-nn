@@ -937,8 +937,9 @@ public:
         ubRDimLoopNum_ = tilingData->ubRDimLoopNum;
 
         nFactor_ = tilingData->ubRDimFactor / r0Dim_;
-        tailNFactor_ = r1Dim_ % nFactor_ == 0 ? nFactor_ : r1Dim_ % nFactor_;
-        ubRDimTailLoopNum_ = CeilDiv(r1Dim_, nFactor_) - ubRDimLoopNum_;
+        const uint64_t remainder = r1Dim_ % nFactor_;
+        tailNFactor_ = remainder == 0 ? nFactor_ : remainder;
+        ubRDimTailLoopNum_ = r1Dim_ / nFactor_ + (remainder != 0) - ubRDimLoopNum_;
 
         gmOffset_ = GetBlockIdx() < tilingData->tailBlockNum ?
                         GetBlockIdx() * tilingData->tailBlockDim :
@@ -1982,17 +1983,17 @@ private:
     GlobalTensor<WEIGHT_TYPE> gammaGm_, dgammaGm_, dbetaGm_;
     GlobalTensor<float> meanGm_, varGm_;
 
-    uint32_t r1Dim_{0};
-    uint32_t aDim_{0};
-    uint32_t r0Dim_{0};
+    uint64_t r1Dim_{0};
+    uint64_t aDim_{0};
+    uint64_t r0Dim_{0};
     uint32_t rAlign_{0};
     uint32_t binaryAddQuotient_{0};
     uint32_t binaryAddK_{0};
     uint32_t binaryAddLastNum_{0};
     uint32_t aTailCoreNum_{0};
     uint32_t aDimTail_{0};
-    uint32_t gmOffset_{0};
-    uint32_t aDimLoopNum_{0};
+    uint64_t gmOffset_{0};
+    uint64_t aDimLoopNum_{0};
     uint32_t dyBufSize_{0};
     uint32_t xBufSize_{0};
     uint32_t halfXBufOffset_{0};

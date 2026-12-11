@@ -36,6 +36,22 @@ using AscendC::Reg::LoadAlign;
 using AscendC::Reg::Reduce;
 using AscendC::Reg::StoreAlign;
 
+// R is a signed 64-bit shape product. Its next power of two can exceed UINT32_MAX.
+__aicore__ inline uint64_t FindCofFactor(uint64_t n)
+{
+    if (n == 0) {
+        return 0;
+    }
+    uint64_t bits = n - 1;
+    bits |= bits >> 1;
+    bits |= bits >> 2;
+    bits |= bits >> 4;
+    bits |= bits >> 8;
+    bits |= bits >> 16;
+    bits |= bits >> 32;
+    return bits + 1;
+}
+
 constexpr static int64_t DOUBLE_BUFFER = 2;
 constexpr static int32_t BUFFER_DEPTH = 1;
 static constexpr uint16_t VECTOR_LENGTH = platform::GetVRegSize();

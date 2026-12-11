@@ -90,7 +90,7 @@ public:
     __aicore__ inline void Process()
     {
         LocalTensor<float> binaryAddTensor = binaryAddBuf_.Get<float>();
-        for (uint32_t i = 0; i < aDimLoopNum_; i++) {
+        for (uint64_t i = 0; i < aDimLoopNum_; i++) {
             uint32_t a = i == aDimLoopNum_ - 1 ? aDimLoopTail_ : aDimPerLoop_;
             uint64_t offset = i * aDimPerLoop_ * r0Dim_;
             uint64_t meanOffset = i * aDimPerLoop_;
@@ -560,9 +560,9 @@ private:
     event_t V_MTE3_EVENT;
     event_t MTE3_MTE2_EVENT;
 
-    uint32_t r1Dim_;
-    uint32_t aDim_;
-    uint32_t r0Dim_;
+    uint64_t r1Dim_;
+    uint64_t aDim_;
+    uint64_t r0Dim_;
     uint32_t rAlign_;
     uint32_t binaryAddQuotient_;
     uint32_t binaryAddK_;
@@ -570,9 +570,9 @@ private:
     uint32_t aDimPerCore_;
     uint32_t aTailCoreNum_;
     uint32_t aDimTail_;
-    uint32_t gmOffset_;
+    uint64_t gmOffset_;
     uint32_t aDimPerLoop_;
-    uint32_t aDimLoopNum_;
+    uint64_t aDimLoopNum_;
     uint32_t aDimLoopTail_;
     uint32_t dyBufSize_;
     uint32_t dyBufElemNum_;

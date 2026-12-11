@@ -267,6 +267,7 @@ ge::graphStatus BatchNorm3DGradTilingBase::CheckBigShapesValid()
         return ge::GRAPH_FAILED;
     }
 
+    int64_t elementCount = 1;
     // 校验shape的dims相同
     for (int64_t i = 0; i < dyDimNum; i++) {
         if (xStorageShape.GetDim(i) != dyStorageShape.GetDim(i) ||
@@ -285,8 +286,19 @@ ge::graphStatus BatchNorm3DGradTilingBase::CheckBigShapesValid()
                                                           Ops::Base::ToString(dyStorageShape).c_str(),
                                                           "All axes of y_backprop must be positive numbers"),
                     return ge::GRAPH_FAILED);
+        OP_CHECK_IF(__builtin_mul_overflow(elementCount, dyStorageShape.GetDim(i), &elementCount),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "y_backprop",
+                                                          Ops::Base::ToString(dyStorageShape).c_str(),
+                                                          "Element count exceeds the int64 range"),
+                    return ge::GRAPH_FAILED);
     }
 
+    const int64_t elementBytes = ge::GetSizeByDataType(dyDesc->GetDataType());
+    OP_CHECK_IF(elementBytes <= 0 || elementCount > INT64_MAX / elementBytes,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "y_backprop",
+                                                      Ops::Base::ToString(dyStorageShape).c_str(),
+                                                      "Tensor byte size exceeds the int64 address range"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -409,6 +421,10 @@ bool BatchNorm3DGradRARFullLoadTilingBase::IsCapable()
     }
     int64_t dtypeSize = dyDtype == ge::DataType::DT_FLOAT ? FLOAT_BYTE_NUMBER : FLOAT16_BYTE_NUMBER;
     int64_t weightDtypeSize = weightDtype == ge::DataType::DT_FLOAT ? FLOAT_BYTE_NUMBER : FLOAT16_BYTE_NUMBER;
+    // A full reduction must fit at least one FP32 buffer before accounting for alignment and double buffering.
+    if (static_cast<uint64_t>(r1Dim * r0Dim) > ubSize / sizeof(float)) {
+        return false;
+    }
     int64_t rAlignTo32B = Ops::Base::CeilDiv(static_cast<uint64_t>(r1Dim * r0Dim * dtypeSize), blockSize) * blockSize;
     rAlign = rAlignTo32B / dtypeSize;
     int64_t onceDyUseUbSize = rAlign * dtypeSize;
@@ -533,7 +549,7 @@ bool BatchNorm3DGradRARRecomputeTilingBase::IsCapable()
 
     // R0不可全载，核内切R0
     subTilingKey = BNG_RAR_RECOMPUTE_SPLIT_R0;
-    if (Ops::Base::CeilDiv(r0Dim * sizeof(float) * TWO, blockSize) * blockSize <= binaryAddBufSize) {
+    if (static_cast<uint64_t>(r0Dim) <= (binaryAddBufSize / blockSize * blockSize) / sizeof(float) / TWO) {
         // R0可全载，核内切R1
         subTilingKey = BNG_RAR_RECOMPUTE_SPLIT_R1;
     }
@@ -544,7 +560,7 @@ bool BatchNorm3DGradRARRecomputeTilingBase::IsCapable()
 
 void BatchNorm3DGradRARRecomputeTilingBase::DoRecomputeTilingSplitR1()
 {
-    if (Ops::Base::CeilDiv(r1Dim * r0Dim * sizeof(float), blockSize) * blockSize <= binaryAddBufSize) {
+    if (static_cast<uint64_t>(r1Dim * r0Dim) <= (binaryAddBufSize / blockSize * blockSize) / sizeof(float)) {
         ubRDimFactor = r1Dim * r0Dim;
         ubRDimFactorAlign = Ops::Base::CeilDiv(ubRDimFactor * sizeof(float), blockSize) * blockSize / sizeof(float);
         tilingData.ubRDimFactor = ubRDimFactor;

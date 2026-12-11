@@ -259,8 +259,8 @@ public:
         isLastCore = (blockIdx == realCoreNum - 1) && (numLastCore != 0);
         processNumPerCore = isLastCore ? numLastCore : aBlockFactor;
 
-        float cofFactor0 = static_cast<float>(FindCofFactor(static_cast<uint32_t>(elemNum)));
-        float cofFactor1 = static_cast<float>(FindCofFactor(static_cast<uint32_t>(parallelN)));
+        float cofFactor0 = static_cast<float>(FindCofFactor(elemNum));
+        float cofFactor1 = static_cast<float>(FindCofFactor(parallelN));
         // 真除法后再乘回该 2 的幂（精确），把「先按 1/cofFactor0 缩放累加」还原成除以 n / n-1。
         cofFactor0Value = cofFactor0;
         reduceScale0 = float(1.0) / cofFactor0;
@@ -323,22 +323,6 @@ public:
             dichotomyAddBufSize = static_cast<int64_t>(VECTOR_LENGTH);
         }
         pipe->InitBuffer(dichotomyAddBuf, dichotomyAddBufSize);
-    }
-
-    __aicore__ inline uint32_t FindCofFactor(uint32_t n)
-    {
-        // 找到比n大的最邻近的二次幂数, n = 15，结果为16
-        if ((n & (n - 1)) != 0) {
-            uint32_t temp = n - 1;
-            temp |= temp >> 1;
-            temp |= temp >> 2;
-            temp |= temp >> 4;
-            temp |= temp >> 8;
-            temp |= temp >> 16;
-            return (temp + 1);
-        } else {
-            return n;
-        }
     }
 
     __aicore__ inline void Process()
