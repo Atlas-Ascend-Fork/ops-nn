@@ -110,11 +110,11 @@ Provides the 3D max pooling operation for the input channels of the input signal
 ## Constraints
 
 - **Value range restrictions:**
-  - ksize: The array length must be 5, and the values corresponding to the N and C dimensions must be 1.
-  - strides: The array length must be 5, and the values corresponding to the N and C dimensions must be 1.
+  - ksize: The array length must be 5, and the values corresponding to the N and C dimensions must be 1. The value range of the D, H, and W dimensions is [1, 2147483647].
+  - strides: The array length must be 5, and the values corresponding to the N and C dimensions must be 1. The value range of the D, H, and W dimensions is [1, 2147483647].
   - padding: Only three modes are supported: "SAME", "VALID", and "CALCULATED".
-  - pads: This parameter takes effect only when the padding mode is "CALCULATED".
-  - dilations: The array length must be 5, and the values corresponding to the N and C dimensions must be 1.
+  - pads: This parameter takes effect only when the padding mode is "CALCULATED". The value range is [0, 2147483647].
+  - dilations: The array length must be 5, and the values corresponding to the N and C dimensions must be 1. The value range of the D, H, and W dimensions is [1, 2147483647].
   - ceilMode: A value of 0 means False with rounding down, and a non-zero value means True with rounding up. This parameter takes effect only when the padding mode is "CALCULATED".
 
 ## Invocation Description

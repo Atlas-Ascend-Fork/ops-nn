@@ -170,15 +170,12 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void MaxPool3dNcSimtCompu
         TYPE_T ph = quotientW - quotientH * SimtTilingData->hOutDim;
         TYPE_T pd = quotientH - quotientD * SimtTilingData->dOutDim;
         TYPE_T pnc = quotientD;
-        TYPE_T dStart = pd * SimtTilingData->sD - SimtTilingData->fPad;
-        TYPE_T hStart = ph * SimtTilingData->sH - SimtTilingData->tPad;
-        TYPE_T wStart = pw * SimtTilingData->sW - SimtTilingData->lPad;
-        TYPE_T dEnd = min(dStart + (TYPE_T)(SimtTilingData->kD - 1) * (TYPE_T)SimtTilingData->dD + 1,
-                          (TYPE_T)SimtTilingData->dInDim);
-        TYPE_T hEnd = min(hStart + (TYPE_T)(SimtTilingData->kH - 1) * (TYPE_T)SimtTilingData->dH + 1,
-                          (TYPE_T)SimtTilingData->hInDim);
-        TYPE_T wEnd = min(wStart + (TYPE_T)(SimtTilingData->kW - 1) * (TYPE_T)SimtTilingData->dW + 1,
-                          (TYPE_T)SimtTilingData->wInDim);
+        int64_t dStart = pd * SimtTilingData->sD - SimtTilingData->fPad;
+        int64_t hStart = ph * SimtTilingData->sH - SimtTilingData->tPad;
+        int64_t wStart = pw * SimtTilingData->sW - SimtTilingData->lPad;
+        int64_t dEnd = min(dStart + (SimtTilingData->kD - 1) * SimtTilingData->dD + 1, SimtTilingData->dInDim);
+        int64_t hEnd = min(hStart + (SimtTilingData->kH - 1) * SimtTilingData->dH + 1, SimtTilingData->hInDim);
+        int64_t wEnd = min(wStart + (SimtTilingData->kW - 1) * SimtTilingData->dW + 1, SimtTilingData->wInDim);
 
         while (dStart < 0)
             dStart += SimtTilingData->dD;
@@ -189,11 +186,11 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void MaxPool3dNcSimtCompu
 
         float maxval = *reinterpret_cast<const float*>(&F32_NEG_INF); // -Infinity
         auto xData = x + pnc * SimtTilingData->dInDim * SimtTilingData->hInDim * SimtTilingData->wInDim;
-        for (TYPE_T d = dStart; d < dEnd; d += SimtTilingData->dD) {
-            for (TYPE_T h = hStart; h < hEnd; h += SimtTilingData->dH) {
-                for (TYPE_T w = wStart; w < wEnd; w += SimtTilingData->dW) {
-                    TYPE_T idxOffset = d * SimtTilingData->hInDim * SimtTilingData->wInDim +
-                                       h * SimtTilingData->wInDim + w;
+        for (int64_t d = dStart; d < dEnd; d += SimtTilingData->dD) {
+            for (int64_t h = hStart; h < hEnd; h += SimtTilingData->dH) {
+                for (int64_t w = wStart; w < wEnd; w += SimtTilingData->dW) {
+                    int64_t idxOffset = d * SimtTilingData->hInDim * SimtTilingData->wInDim +
+                                        h * SimtTilingData->wInDim + w;
                     float val = static_cast<float>(xData[idxOffset]);
                     if ((static_cast<float>(val) > maxval) || isnan(val)) {
                         maxval = val;
@@ -231,15 +228,12 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void MaxPool3dNdSimtCompu
         TYPE_T ph = quotientW - quotientH * SimtTilingData->hOutDim;
         TYPE_T pd = quotientH - quotientD * SimtTilingData->dOutDim;
         TYPE_T pn = quotientD;
-        TYPE_T dStart = pd * SimtTilingData->sD - SimtTilingData->fPad;
-        TYPE_T hStart = ph * SimtTilingData->sH - SimtTilingData->tPad;
-        TYPE_T wStart = pw * SimtTilingData->sW - SimtTilingData->lPad;
-        TYPE_T dEnd = min(dStart + (TYPE_T)(SimtTilingData->kD - 1) * (TYPE_T)SimtTilingData->dD + 1,
-                          (TYPE_T)SimtTilingData->dInDim);
-        TYPE_T hEnd = min(hStart + (TYPE_T)(SimtTilingData->kH - 1) * (TYPE_T)SimtTilingData->dH + 1,
-                          (TYPE_T)SimtTilingData->hInDim);
-        TYPE_T wEnd = min(wStart + (TYPE_T)(SimtTilingData->kW - 1) * (TYPE_T)SimtTilingData->dW + 1,
-                          (TYPE_T)SimtTilingData->wInDim);
+        int64_t dStart = pd * SimtTilingData->sD - SimtTilingData->fPad;
+        int64_t hStart = ph * SimtTilingData->sH - SimtTilingData->tPad;
+        int64_t wStart = pw * SimtTilingData->sW - SimtTilingData->lPad;
+        int64_t dEnd = min(dStart + (SimtTilingData->kD - 1) * SimtTilingData->dD + 1, SimtTilingData->dInDim);
+        int64_t hEnd = min(hStart + (SimtTilingData->kH - 1) * SimtTilingData->dH + 1, SimtTilingData->hInDim);
+        int64_t wEnd = min(wStart + (SimtTilingData->kW - 1) * SimtTilingData->dW + 1, SimtTilingData->wInDim);
 
         while (dStart < 0)
             dStart += SimtTilingData->dD;
@@ -251,11 +245,11 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void MaxPool3dNdSimtCompu
         float maxval = *reinterpret_cast<const float*>(&F32_NEG_INF); // -Infinity
         auto xData = x + pn * SimtTilingData->dInDim * SimtTilingData->hInDim * SimtTilingData->wInDim *
                              SimtTilingData->cDim;
-        for (TYPE_T d = dStart; d < dEnd; d += SimtTilingData->dD) {
-            for (TYPE_T h = hStart; h < hEnd; h += SimtTilingData->dH) {
-                for (TYPE_T w = wStart; w < wEnd; w += SimtTilingData->dW) {
-                    TYPE_T idxOffset = d * SimtTilingData->hInDim * SimtTilingData->wInDim +
-                                       h * SimtTilingData->wInDim + w;
+        for (int64_t d = dStart; d < dEnd; d += SimtTilingData->dD) {
+            for (int64_t h = hStart; h < hEnd; h += SimtTilingData->dH) {
+                for (int64_t w = wStart; w < wEnd; w += SimtTilingData->dW) {
+                    int64_t idxOffset = d * SimtTilingData->hInDim * SimtTilingData->wInDim +
+                                        h * SimtTilingData->wInDim + w;
                     float val = static_cast<float>(xData[idxOffset * SimtTilingData->cDim + pc]);
                     if ((static_cast<float>(val) > maxval) || isnan(val)) {
                         maxval = val;

@@ -391,5 +391,55 @@ TEST_F(MaxPool3DExtraTiling, MaxPool3D_Ndhwc_Simt_Fallback)
 {
     ExecuteMaxPool3DCase({{1, 32, 64, 64, 8}, {1, 32, 64, 64, 8}}, {{1, 5, 9, 9, 8}, {1, 5, 9, 9, 8}}, {1, 2, 2, 2, 1},
                          {1, 8, 8, 8, 1}, "CALCULATED", {1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}, "NDHWC", 0, ge::DT_FLOAT16,
-                         ge::GRAPH_SUCCESS, 0UL, -1);
+                         ge::GRAPH_SUCCESS, 911101UL, 64);
+}
+
+TEST_F(MaxPool3DExtraTiling, MaxPool3D_Ndhwc_Simt_OutputElemExceedInt32Max_SelectInt64)
+{
+    ExecuteMaxPool3DCase({{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}}, {{1, 1627, 1627, 1627, 1}, {1, 1627, 1627, 1627, 1}},
+                         {1, 3, 3, 3, 1}, {1, 1, 1, 1, 1}, "CALCULATED", {1626, 1626, 1626, 1626, 1626, 1626},
+                         {1, 813, 813, 813, 1}, "NDHWC", 0, ge::DT_FLOAT16, ge::GRAPH_SUCCESS, 911111UL, 64);
+}
+
+TEST_F(MaxPool3DExtraTiling, MaxPool3D_KsizeExceedInt32Max_Failed)
+{
+    ExecuteMaxPool3DCase({{1, 8, 16, 16, 16}, {1, 8, 16, 16, 16}}, {{1, 8, 7, 7, 7}, {1, 8, 7, 7, 7}},
+                         {1, 1, 2147483648LL, 3, 3}, {1, 1, 2, 2, 2}, "VALID", {0, 0, 0, 0, 0, 0}, {1, 1, 1, 1, 1},
+                         "NCDHW", 0, ge::DT_FLOAT16, ge::GRAPH_FAILED, 0UL, -1);
+}
+
+TEST_F(MaxPool3DExtraTiling, MaxPool3D_DilationExceedInt32Max_Failed)
+{
+    ExecuteMaxPool3DCase({{1, 8, 16, 16, 16}, {1, 8, 16, 16, 16}}, {{1, 8, 7, 7, 7}, {1, 8, 7, 7, 7}}, {1, 1, 3, 3, 3},
+                         {1, 1, 2, 2, 2}, "VALID", {0, 0, 0, 0, 0, 0}, {1, 1, 2147483648LL, 1, 1}, "NCDHW", 0,
+                         ge::DT_FLOAT16, ge::GRAPH_FAILED, 0UL, -1);
+}
+
+TEST_F(MaxPool3DExtraTiling, MaxPool3D_StrideExceedInt32Max_Failed)
+{
+    ExecuteMaxPool3DCase({{1, 8, 16, 16, 16}, {1, 8, 16, 16, 16}}, {{1, 8, 7, 7, 7}, {1, 8, 7, 7, 7}}, {1, 1, 3, 3, 3},
+                         {1, 1, 2147483648LL, 2, 2}, "VALID", {0, 0, 0, 0, 0, 0}, {1, 1, 1, 1, 1}, "NCDHW", 0,
+                         ge::DT_FLOAT16, ge::GRAPH_FAILED, 0UL, -1);
+}
+
+TEST_F(MaxPool3DExtraTiling, MaxPool3D_PadsExceedInt32Max_Failed)
+{
+    ExecuteMaxPool3DCase({{1, 8, 16, 16, 16}, {1, 8, 16, 16, 16}}, {{1, 8, 7, 7, 7}, {1, 8, 7, 7, 7}}, {1, 1, 3, 3, 3},
+                         {1, 1, 1, 1, 1}, "CALCULATED", {2147483648LL, 0, 0, 0, 0, 0}, {1, 1, 2147483647LL, 1, 1},
+                         "NCDHW", 0, ge::DT_FLOAT16, ge::GRAPH_FAILED, 0UL, -1);
+}
+
+TEST_F(MaxPool3DExtraTiling, MaxPool3D_InDimPlusStrideOverflowInt64_Failed)
+{
+    ExecuteMaxPool3DCase({{1, 1, 9223372036854775807LL, 1, 1}, {1, 1, 9223372036854775807LL, 1, 1}},
+                         {{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}}, {1, 1, 1, 1, 1}, {1, 1, 2, 1, 1}, "VALID",
+                         {0, 0, 0, 0, 0, 0}, {1, 1, 1, 1, 1}, "NCDHW", 0, ge::DT_FLOAT16, ge::GRAPH_FAILED, 0UL, -1);
+}
+
+TEST_F(MaxPool3DExtraTiling, MaxPool3D_SamePadNeedOverflowInt64_Failed)
+{
+    ExecuteMaxPool3DCase({{1, 1, 8, 8, 8}, {1, 1, 8, 8, 8}},
+                         {{1, 1, 4611686018427387904LL, 1, 1}, {1, 1, 4611686018427387904LL, 1, 1}}, {1, 1, 3, 3, 3},
+                         {1, 1, 4, 1, 1}, "SAME", {0, 0, 0, 0, 0, 0}, {1, 1, 1, 1, 1}, "NCDHW", 0, ge::DT_FLOAT16,
+                         ge::GRAPH_FAILED, 0UL, -1);
 }

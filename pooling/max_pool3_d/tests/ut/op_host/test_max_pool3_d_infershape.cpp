@@ -498,4 +498,62 @@ TEST_F(MaxPool3DUT, InferShapeFailSAMEStridesZero)
     EXPECT_EQ(infer_shape_func(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
 
+static ge::graphStatus RunMaxPool3DInferShape(gert::StorageShape xShape, const std::vector<int64_t>& ksize,
+                                              const std::vector<int64_t>& strides, const std::string& padding,
+                                              const std::vector<int64_t>& pads, const std::vector<int64_t>& dilation)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPool3D")->infer_shape;
+    gert::StorageShape yShape;
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1})
+                      .InputShapes({&xShape})
+                      .OutputShapes({&yShape})
+                      .NodeAttrs({{"ksize", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(ksize)},
+                                  {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(strides)},
+                                  {"padding", Ops::NN::AnyValue::CreateFrom<std::string>(padding)},
+                                  {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(pads)},
+                                  {"dilation", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(dilation)},
+                                  {"ceil_mode", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCDHW")}})
+                      .Build();
+    return inferShapeFunc(holder.GetContext<gert::InferShapeContext>());
+}
+
+TEST_F(MaxPool3DUT, InferShapeFailCalculatedKsizeExceedInt32Max)
+{
+    EXPECT_EQ(RunMaxPool3DInferShape({{2, 2, 8, 8, 8}, {2, 2, 8, 8, 8}}, {1, 1, 2147483648LL, 2, 2}, {1, 1, 2, 2, 2},
+                                     "CALCULATED", {0, 0, 0, 0, 0, 0}, {1, 1, 1, 1, 1}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPool3DUT, InferShapeFailCalculatedDilationExceedInt32Max)
+{
+    EXPECT_EQ(RunMaxPool3DInferShape({{2, 2, 8, 8, 8}, {2, 2, 8, 8, 8}}, {1, 1, 2, 2, 2}, {1, 1, 2, 2, 2}, "CALCULATED",
+                                     {0, 0, 0, 0, 0, 0}, {1, 1, 2147483648LL, 1, 1}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPool3DUT, InferShapeFailCalculatedNegativePads)
+{
+    EXPECT_EQ(RunMaxPool3DInferShape({{2, 2, 8, 8, 8}, {2, 2, 8, 8, 8}}, {1, 1, 2, 2, 2}, {1, 1, 2, 2, 2}, "CALCULATED",
+                                     {-1, 0, 0, 0, 0, 0}, {1, 1, 1, 1, 1}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPool3DUT, InferShapeFailCalculatedOutDimOverflowInt64)
+{
+    EXPECT_EQ(
+        RunMaxPool3DInferShape({{1, 1, 9223372036854775807LL, 1, 1}, {1, 1, 9223372036854775807LL, 1, 1}},
+                               {1, 1, 1, 1, 1}, {1, 1, 2, 1, 1}, "CALCULATED", {0, 0, 0, 0, 0, 0}, {1, 1, 1, 1, 1}),
+        ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPool3DUT, InferShapeFailValidDilationExceedInt32Max)
+{
+    EXPECT_EQ(RunMaxPool3DInferShape({{2, 2, 8, 8, 8}, {2, 2, 8, 8, 8}}, {1, 1, 2, 2, 2}, {1, 1, 2, 2, 2}, "VALID",
+                                     {0, 0, 0, 0, 0, 0}, {1, 1, 2147483648LL, 1, 1}),
+              ge::GRAPH_FAILED);
+}
+
 } // namespace

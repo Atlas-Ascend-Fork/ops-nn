@@ -34,7 +34,8 @@ Ascend 950PR&950DT products.
 * the padding algorithm to use. It supports "SAME", "VALID" or "CALCULATED".
 * @li pads: An optional list of int8, int16, int32, or int64 values.
 * It must have 6 elements, specifying the front, backend, top, bottom, left, and right padding for input tensor.
-* The pads should be greater than or equal to 0 and smaller than the corresponding kernel size.
+ * The pads should be greater than or equal to 0, no greater than 2147483647,
+ * and smaller than the corresponding kernel size.
 * It only takes effect when padding is "CALCULATED". Default value is {0,0,0,0,0,0}.
 * @li dilation: Dilation of kernel. default value is {1,1,1,1,1}.
 * @li ceil_mode: Use the floor or ceil function to calculate output depth, height and width.
@@ -47,7 +48,8 @@ Ascend 950PR&950DT products.
 * y: A 5D tensor. Has the same type and format as input "x" . \n
 
 * @attention Constraints:
-* @li "ksize" is a list that has length 1, 3, or 5. The ksize of the H and W dimensions should be greater than 0.
+ * @li "ksize" is a list that has length 1, 3, or 5. The ksize of the D, H and W dimensions should be greater than 0
+ * and no greater than 2147483647.
 * The ksize of the N and C dimensions should be 1. e.g. For "data_format" is "NCDHW", ksize[0] = 1 and ksize[1] = 1.
 * For "data_format" is "NDHWC", ksize[0] = 1 and ksize[4] = 1.  \n
 * For Atlas training products, Atlas A2 products,
@@ -57,8 +59,9 @@ Ascend 950PR&950DT products.
 * For Atlas training products, Atlas A2 products,
 * Atlas A3 training products: The stride of the D, H and W dimensions should be greater than 0 and
 * smaller than 64.  \n
-* The stride of the D, H and W dimensions should be greater than 0.
-* @li "data_format" only support "NCDHW" and "NDHWC". \n
+ * The stride of the D, H and W dimensions should be greater than 0 and no greater than 2147483647.
+ * @li The dilation of the D, H and W dimensions should be greater than 0 and no greater than 2147483647.  \n
+ * @li "data_format" only support "NCDHW" and "NDHWC". \n
 * @li The output "y" shape at the N and C dimensions should be equal with input "x" shape at same dimensions. The output
 * shape at the D, H and W dimensions is calculated by below formula: \n
 * @code{.c}

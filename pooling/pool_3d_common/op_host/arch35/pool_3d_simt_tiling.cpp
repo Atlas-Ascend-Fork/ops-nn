@@ -52,7 +52,7 @@ uint64_t Pool3DSimtTiling::GetTilingKey() const
         }
         return POOL_3D_TILING_KEY_SIMT_NCDHW_INT64;
     } else if (inputData.inputFormat == ge::Format::FORMAT_NDHWC) {
-        if (xSize <= INT32_MAX) {
+        if (xSize <= INT32_MAX && ySize <= INT32_MAX) {
             return POOL_3D_TILING_KEY_SIMT_NDHWC_INT32;
         }
         return POOL_3D_TILING_KEY_SIMT_NDHWC_INT64;
