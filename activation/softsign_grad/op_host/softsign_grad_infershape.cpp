@@ -95,9 +95,8 @@ static ge::graphStatus InferShape4SoftsignGrad(gert::InferShapeContext* context)
 
     gert::Shape* output_shape = context->GetOutputShape(0);
     if (output_shape == nullptr) {
-        const std::string msgReason = (std::string(__func__) + ": " +
-                                       "InferShape output shape container is unavailable; check output registration "
-                                       "and context construction.");
+        const std::string msgReason = "Shape inference could not store the shape of output 0. "
+                                      "Contact technical support with the operator name and this message";
         OP_LOGE_WITHOUT_REPORT("SoftsignGrad", "%s", msgReason.c_str());
         REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
                                   (std::vector<const char*>{"SoftsignGrad", msgReason.c_str()}));
