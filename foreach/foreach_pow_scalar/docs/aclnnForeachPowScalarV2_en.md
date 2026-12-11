@@ -107,7 +107,7 @@ aclnnStatus aclnnForeachPowScalarV2(
       <td>out (aclTensorList*)</td>
       <td>Output</td>
       <td>`y` in the corresponding formula. Indicates the output result of the n-th power operation.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>The data type and data format must be the same as those of input `x`, and the shape size must be greater than or equal to the shape size of input `x`.</li><li>All tensors in this parameter must have the same data type.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>The data type and data format must be the same as those of input `x`, and the shape size must be equal to the shape size of input `x`.</li><li>All tensors in this parameter must have the same data type.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16, INT32</td>
       <td>ND</td>
       <td>0-8</td>
