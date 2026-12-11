@@ -187,16 +187,16 @@ using InplaceIndexFill::SIMT_THREAD_NUM;
 __aicore__ inline void InitMaskZero(GlobalTensor<int8_t>& maskGm, GM_ADDR workspace, int64_t n, uint32_t blockIdx,
                                     uint32_t blockNum)
 {
-    maskGm.SetGlobalBuffer((__gm__ int8_t*)(workspace), n * sizeof(int8_t));
+    maskGm.SetGlobalBuffer((__gm__ int8_t*)(workspace), static_cast<uint64_t>(n) * sizeof(int8_t));
 
     constexpr int64_t ALIGN_SIZE = 32;
     int64_t perCore = ((n + blockNum - 1) / blockNum + ALIGN_SIZE - 1) / ALIGN_SIZE * ALIGN_SIZE;
-    int64_t start = blockIdx * perCore;
+    int64_t start = static_cast<int64_t>(blockIdx) * perCore;
     if (start < n) {
-        int64_t len = (start + perCore <= n) ? perCore : ((n - start + ALIGN_SIZE - 1) / ALIGN_SIZE * ALIGN_SIZE);
+        int64_t len = (start + perCore <= n) ? perCore : (n - start);
         GlobalTensor<int8_t> maskSlice;
-        maskSlice.SetGlobalBuffer((__gm__ int8_t*)(workspace) + start, len);
-        InitOutput<int8_t>(maskSlice, len, int8_t(0));
+        maskSlice.SetGlobalBuffer((__gm__ int8_t*)(workspace) + start, static_cast<uint64_t>(len));
+        AscendC::Fill(maskSlice, static_cast<uint64_t>(len), int8_t(0));
     }
 
     SyncAll();

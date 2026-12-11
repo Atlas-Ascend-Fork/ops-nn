@@ -104,9 +104,7 @@ ge::graphStatus InplaceIndexFillTilingSimt::GetWorkspaceSize()
 uint64_t InplaceIndexFillTilingSimt::GetTilingKey() const
 {
     uint64_t templateMode = static_cast<uint64_t>(TPL_MODE_TEMPLATE_SIMT);
-    uint64_t dtypeMode = (inputData.xDtypeSize <= 4) ? static_cast<uint64_t>(TPL_MODE_DTYPE_B32) :
-                                                       static_cast<uint64_t>(TPL_MODE_DTYPE_B64);
-    return GET_TPL_TILING_KEY(templateMode, dtypeMode);
+    return GET_TPL_TILING_KEY(templateMode, GetComputeDtypeMode());
 }
 
 // ============================================================================

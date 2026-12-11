@@ -42,7 +42,7 @@ void InplaceIndexFillTilingSimd::BlockTiling()
     perBlockData_ = inputData.preDimProduct * inputData.indicesNum / coreNum;
     tailBlockData_ = inputData.preDimProduct * inputData.indicesNum - perBlockData_ * coreNum;
 
-    //如果无法整除，将tailBlockData数据平分到前面tailBlockData个核，每个核多处理的
+    // 如果无法整除，将tailBlockData数据平分到前面tailBlockData个核，每个核多处理的
     tailBlockNum_ = tailBlockData_;
     if (perBlockData_ > 0) {
         usedCoreNum_ = coreNum;
@@ -174,9 +174,7 @@ void InplaceIndexFillTilingSimd::SetTilingData()
 
 uint64_t InplaceIndexFillTilingSimd::GetTilingKey() const
 {
-    uint64_t dtypeMode = (inputData.xDtypeSize <= 4) ? static_cast<uint64_t>(TPL_MODE_DTYPE_B32) :
-                                                       static_cast<uint64_t>(TPL_MODE_DTYPE_B64);
-    return GET_TPL_TILING_KEY(TPL_MODE_TEMPLATE_SIMD, dtypeMode);
+    return GET_TPL_TILING_KEY(TPL_MODE_TEMPLATE_SIMD, GetComputeDtypeMode());
 }
 
 // mask 方案需要 workspace 上 N 字节存放位图, 且 InitMaskZero/MaskFill 后有 SyncAll 核间同步

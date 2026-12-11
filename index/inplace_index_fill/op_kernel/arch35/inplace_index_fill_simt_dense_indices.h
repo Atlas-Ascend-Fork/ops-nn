@@ -115,17 +115,20 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_NUM) inline void SetMaskSimt(__u
     COM_T threadNum = static_cast<COM_T>(Simt::GetThreadNum());
 
     // 遍历去重后的唯一索引
+    int64_t nSigned = static_cast<int64_t>(n);
     for (COM_T i = threadIdx; i < processNum; i += threadNum) {
         // uniqueIndicesAddr[i] 是排序后数组中的位置索引
         int32_t id = uniqueIndicesAddr[i];
         if (id < 0 || id >= length) {
             continue;
         }
-        // 通过位置索引找到实际的 indices 值
-        INDEX_TYPE index = indicesLocalAddr[id];
+        // 通过位置索引找到实际的 indices 值，使用 int64_t 避免 n > INT32_MAX 且 INDEX_TYPE=int32_t 时溢出
+        int64_t index = static_cast<int64_t>(indicesLocalAddr[id]);
         // 处理负索引
-        index = index < 0 ? index + n : index;
-        if (index < 0 || index >= n) {
+        if (index < 0) {
+            index += nSigned;
+        }
+        if (index < 0 || index >= nSigned) {
             continue;
         }
         // 填充 mask

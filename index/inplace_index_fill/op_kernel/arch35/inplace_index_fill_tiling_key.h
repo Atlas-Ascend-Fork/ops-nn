@@ -20,6 +20,7 @@
 #define TPL_MODE_TEMPLATE_SIMD 0
 #define TPL_MODE_TEMPLATE_SIMT 1
 #define TPL_MODE_TEMPLATE_SIMT_DENSE_INDICES 2
+// 控制 kernel 索引/偏移计算类型 COM_T 的位宽（uint32_t / uint64_t），与输入 x 的元素类型位宽无关
 #define TPL_MODE_DTYPE_B32 4
 #define TPL_MODE_DTYPE_B64 8
 

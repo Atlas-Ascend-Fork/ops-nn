@@ -13,6 +13,7 @@
  * \brief
  */
 
+#include <limits>
 #include "inplace_index_fill_tiling_base.h"
 #include "log/log.h"
 #include "../../op_kernel/arch35/inplace_index_fill_tiling_key.h"
@@ -229,11 +230,27 @@ ge::graphStatus InplaceIndexFillTilingBase::PostTiling()
     return ge::GRAPH_SUCCESS;
 }
 
+uint64_t InplaceIndexFillTilingBase::GetComputeDtypeMode() const
+{
+    // 阈值取 INT32_MAX (2^31 - 1)：
+    // 1) 避免 uint32_t 下 i += threadNum 在接近 UINT32_MAX 时回绕死循环
+    // 2) 满足 Simt::UintDiv uint32_t 重载 <= 2^31 - 1 的范围约束
+    constexpr int64_t maxComT32 = std::numeric_limits<int32_t>::max();
+    if (inputData.numel > maxComT32 || inputData.indicesNum > maxComT32 || inputData.preDimProduct > maxComT32 ||
+        inputData.dimSize > maxComT32 || inputData.postDimProduct > maxComT32) {
+        return static_cast<uint64_t>(TPL_MODE_DTYPE_B64);
+    }
+    // 安全判断 SIMT Path A 遍历量 P * indicesNum * Q 是否超过阈值（避免 int64 乘法溢出误判）
+    int64_t pq = inputData.preDimProduct * inputData.postDimProduct;
+    if (pq > maxComT32 || (pq > 0 && inputData.indicesNum > maxComT32 / pq)) {
+        return static_cast<uint64_t>(TPL_MODE_DTYPE_B64);
+    }
+    return static_cast<uint64_t>(TPL_MODE_DTYPE_B32);
+}
+
 uint64_t InplaceIndexFillTilingBase::GetTilingKey() const
 {
-    uint64_t dtypeMode = (inputData.xDtypeSize <= 4) ? static_cast<uint64_t>(TPL_MODE_DTYPE_B32) :
-                                                       static_cast<uint64_t>(TPL_MODE_DTYPE_B64);
-    return GET_TPL_TILING_KEY(TPL_MODE_TEMPLATE_SIMT, dtypeMode);
+    return GET_TPL_TILING_KEY(TPL_MODE_TEMPLATE_SIMT, GetComputeDtypeMode());
 }
 
 static ge::graphStatus InplaceIndexFillTilingArch35(gert::TilingContext* context_)

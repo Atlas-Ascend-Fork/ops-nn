@@ -84,12 +84,15 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_NUM) inline void InplaceIndexFil
     COM_T threadNum = static_cast<COM_T>(blockNum * Simt::GetThreadNum());
 
     // 每个线程以 stride=threadNum 遍历 indices 数组
+    int64_t nSigned = static_cast<int64_t>(n);
     for (COM_T idx = threadIdx; idx < indicesNum; idx += threadNum) {
-        // 读取 indices[idx]，处理负索引
-        INDEX_TYPE nIdx = static_cast<INDEX_TYPE>(indices[idx]);
-        nIdx = nIdx >= 0 ? nIdx : nIdx + n;
+        // 读取 indices[idx]，使用 int64_t 处理负索引，避免 n > INT32_MAX 且 INDEX_TYPE=int32_t 时溢出
+        int64_t nIdx = static_cast<int64_t>(indices[idx]);
+        if (nIdx < 0) {
+            nIdx += nSigned;
+        }
         // 越界检查：跳过无效索引
-        if (nIdx < 0 || nIdx >= static_cast<INDEX_TYPE>(n)) {
+        if (nIdx < 0 || nIdx >= nSigned) {
             continue;
         }
         // 将 mask[nIdx] 置 1，表示该位置需要填充
@@ -202,12 +205,15 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_NUM) inline void InplaceIndexFil
         // innerId = i - sliceId * slice_size = pIdx * Q + qIdx
         COM_T innerId = i - (sliceId * slice_size);
 
-        // 从 indices 数组读取 nIdx（随机读）
-        INDEX_TYPE nIdx = static_cast<INDEX_TYPE>(indices[sliceId]);
+        // 从 indices 数组读取 nIdx（随机读），使用 int64_t 避免 n > INT32_MAX 且 INDEX_TYPE=int32_t 时溢出
+        int64_t nSigned = static_cast<int64_t>(n);
+        int64_t nIdx = static_cast<int64_t>(indices[sliceId]);
         // 处理负索引：Python 风格的负索引转换
-        nIdx = nIdx >= 0 ? nIdx : nIdx + n;
+        if (nIdx < 0) {
+            nIdx += nSigned;
+        }
         // 越界检查
-        if (nIdx < 0 || nIdx >= static_cast<INDEX_TYPE>(n)) {
+        if (nIdx < 0 || nIdx >= nSigned) {
             continue;
         }
 
@@ -219,7 +225,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_NUM) inline void InplaceIndexFil
 
         // 计算目标地址：x 的布局是 [P, N, Q]
         // offset = pIdx * N * Q + nIdx * Q + qIdx
-        COM_T offset = pIdx * n * q + nIdx * q + qOffset;
+        COM_T offset = pIdx * n * q + static_cast<COM_T>(nIdx) * q + qOffset;
         // 写入填充值（随机写）
         x[offset] = value;
     }
