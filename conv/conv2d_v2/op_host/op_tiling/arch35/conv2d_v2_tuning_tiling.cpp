@@ -82,9 +82,11 @@ void GetAttrsInfo(const gert::TilingContext* context, std::shared_ptr<Conv2DV2In
 void GetBiasInfo(const gert::TilingContext* context, std::shared_ptr<Conv2DV2InputArgs>& conv2dArgs,
                  size_t biasInputIndex)
 {
-    conv2dArgs->biasFlag = context->GetOptionalInputShape(biasInputIndex) != nullptr;
+    auto biasShape = context->GetOptionalInputShape(biasInputIndex);
+    auto biasDesc = context->GetOptionalInputDesc(biasInputIndex);
+    conv2dArgs->biasFlag = biasShape != nullptr && biasDesc != nullptr;
     if (conv2dArgs->biasFlag) {
-        conv2dArgs->biasDtype = context->GetOptionalInputDesc(biasInputIndex)->GetDataType();
+        conv2dArgs->biasDtype = biasDesc->GetDataType();
     } else {
         conv2dArgs->biasDtype = ge::DT_FLOAT16;
     }
