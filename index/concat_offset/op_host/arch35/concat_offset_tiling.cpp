@@ -25,7 +25,6 @@ constexpr int64_t DIM1 = 1;
 constexpr int64_t DIM8 = 8;
 constexpr int64_t USE_ONE_CORE = 1;
 const static uint64_t SIMT_TILING_KEY = 1000;
-constexpr int32_t LOCAL_MEMORY_SIZE = 8192;
 constexpr int64_t ASCENDC_TOOLS_WORKSPACE = 16777216; // 16M
 
 static const std::set<ge::DataType> TENSOR_SUPPORTED_DTYPE = {ge::DT_INT32};
@@ -150,6 +149,13 @@ inline ge::graphStatus ConcatOffsetTiling::GetAttrInfoAndCheck()
                                                               ") must be equal to the input tensor number(" +
                                                               std::to_string(inputNum) + ")."),
                     return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        sizeN_ > MAX_INPUT_NUM,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "N", std::to_string(sizeN_).c_str(),
+                                              ("The value of N must be in [" + std::to_string(LEAST_INPUT_NUM) + ", " +
+                                               std::to_string(MAX_INPUT_NUM) + "].")
+                                                  .c_str()),
+        return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -201,7 +207,7 @@ ge::graphStatus ConcatOffsetTiling::PostTiling()
 
     context_->SetBlockDim(USE_ONE_CORE);
 
-    context_->SetLocalMemorySize(static_cast<uint32_t>(LOCAL_MEMORY_SIZE));
+    context_->SetLocalMemorySize(TBUF_SIZE);
     return ge::GRAPH_SUCCESS;
 }
 

@@ -173,3 +173,118 @@ TEST_F(ConcatOffsetTiling, concat_offset_simt_tiling_1)
     auto tiling_key = tiling_context->GetTilingKey();
     EXPECT_EQ(tiling_key, 1000);
 }
+
+static ge::graphStatus RunConcatOffsetTilingWithInputNum(uint32_t inputNum, int64_t perTensorShapeSize,
+                                                         ConcatOffsetTilingData& tilingResult)
+{
+    gert::StorageShape concatDimShape = {{1}, {1}};
+    std::vector<gert::StorageShape> xShapes(inputNum, {{perTensorShapeSize}, {perTensorShapeSize}});
+    std::vector<gert::StorageShape> yShapes(inputNum, {{perTensorShapeSize}, {perTensorShapeSize}});
+    std::vector<gert::StorageShape*> inputShapes{&concatDimShape};
+    std::vector<gert::StorageShape*> outputShapes;
+    for (uint32_t i = 0; i < inputNum; ++i) {
+        inputShapes.push_back(&xShapes[i]);
+        outputShapes.push_back(&yShapes[i]);
+    }
+    std::vector<uint32_t> inputInstanceNum{1, inputNum};
+    std::vector<uint32_t> outputInstanceNum(inputNum, 1);
+
+    int32_t concatDim[1] = {0};
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
+    SetConstInput(0, DT_INT32, concatDim, 1, constTensors);
+
+    string compileInfoString = R"({
+          "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                            "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true, "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                            "UB_SIZE": 253952, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                            "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                            "CORE_NUM": 64}
+                            })";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    std::map<std::string, std::string> socVersionInfos = {{"Short_SoC_version", "Ascend910_95"}};
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+
+    optiling::ConcatOffsetCompileParams compileInfo;
+    compileInfo.isAscendc = true;
+    compileInfo.ubSize = 253952;
+    compileInfo.core_num = 64;
+
+    std::string opType("ConcatOffset");
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
+    EXPECT_NE(opImpl, nullptr);
+    if (opImpl == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    auto tilingFunc = opImpl->tiling;
+    auto tilingParseFunc = opImpl->tiling_parse;
+
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>("{}"), reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    auto* parseContext = kernelHolder.GetContext<gert::TilingParseContext>();
+    EXPECT_TRUE(parseContext->GetPlatformInfo()->Init());
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    parseContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    parseContext->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    if (tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspaceSizeHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
+    gert::TilingContextFaker faker;
+    faker.NodeIoNum(1 + inputNum, inputNum)
+        .IrInstanceNum(inputInstanceNum, outputInstanceNum)
+        .InputShapes(inputShapes)
+        .OutputShapes(outputShapes)
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+        .NodeAttrs({{"N", Ops::NN::AnyValue::CreateFrom<int64_t>(static_cast<int64_t>(inputNum))}})
+        .ConstInput(constTensors)
+        .TilingData(param.get())
+        .Workspace(wsSize);
+    for (uint32_t i = 0; i <= inputNum; ++i) {
+        faker.NodeInputTd(i, DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    for (uint32_t i = 0; i < inputNum; ++i) {
+        faker.NodeOutputTd(i, DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    auto holder = faker.Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    EXPECT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ge::graphStatus ret = tilingFunc(tilingContext);
+    if (ret == ge::GRAPH_SUCCESS) {
+        tilingResult = *tilingContext->GetTilingData<ConcatOffsetTilingData>();
+    }
+    return ret;
+}
+
+TEST_F(ConcatOffsetTiling, concat_offset_simt_tiling_input_num_boundary)
+{
+    ConcatOffsetTilingData tilingData{};
+    ASSERT_EQ(RunConcatOffsetTilingWithInputNum(MAX_INPUT_NUM, 1, tilingData), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingData.needCalNum, MAX_INPUT_NUM);
+    EXPECT_EQ(tilingData.threadNum, MAX_INPUT_NUM);
+}
+
+TEST_F(ConcatOffsetTiling, concat_offset_simt_tiling_input_num_exceeds_limit)
+{
+    ConcatOffsetTilingData tilingData{};
+    ASSERT_EQ(RunConcatOffsetTilingWithInputNum(MAX_INPUT_NUM + 1, 1, tilingData), ge::GRAPH_FAILED);
+}

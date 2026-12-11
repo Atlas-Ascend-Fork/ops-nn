@@ -18,6 +18,9 @@
 
 #include <cstdint>
 
+constexpr uint32_t TBUF_SIZE = 8192;
+constexpr int64_t MAX_INPUT_NUM = static_cast<int64_t>(TBUF_SIZE / sizeof(int32_t));
+
 class ConcatOffsetTilingData {
 public:
     int64_t threadNum;
