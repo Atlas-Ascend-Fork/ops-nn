@@ -413,6 +413,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulV3(
       - MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)：输入shape为(⌈k/group_size⌉, n)，其中group_size表示k要分组的每组的大小，仅支持32。
     - `quantScaleOptional`和`quantOffsetOptional`为预留参数，暂未使用，固定传入空指针。
     - `innerPrecise`参数不生效。
+    - MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)下，`antiquantGroupSize`固定为32，且要求`k > 32`（即`k > antiquantGroupSize`）。
 
     <a id="a16w8场景约束"></a>
 

@@ -444,6 +444,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulV2(
       - pergroup [quantization mode](../../../docs/en/context/quant_mode_introduction.md): input shape is (⌈k/group_size⌉, n), where group_size indicates the size of each group into which k is grouped.
       - MX [quantization mode](../../../docs/en/context/quant_mode_introduction.md): input shape is (⌈k/group_size⌉, n), where group_size indicates the size of each group into which k is grouped; only 32 is supported.
     - `quantScaleOptional` and `quantOffsetOptional` are reserved parameters and not yet in use. Always pass a null pointer.
+    - In MX [quantization mode](../../../docs/en/context/quant_mode_introduction.md), `antiquantGroupSize` is fixed to 32, and `k > 32` (that is, `k > antiquantGroupSize`) is required.
 
     <a id="a16w8-scenario-constraints"></a>
     <details>

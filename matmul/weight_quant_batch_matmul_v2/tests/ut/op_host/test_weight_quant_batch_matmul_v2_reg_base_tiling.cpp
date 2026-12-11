@@ -628,6 +628,16 @@ TEST_F(TestWeightQuantBatchMatmulV2RegBaseTiling, test_int4_nd_transpose_downwar
     EXPECT_EQ(status, ge::GRAPH_SUCCESS);
 }
 
+TEST_F(TestWeightQuantBatchMatmulV2RegBaseTiling, test_int8_nd_not_transpose_odd_groups_single_k_block)
+{
+    for (const int64_t k : {96, 160, 224}) {
+        SCOPED_TRACE(k);
+        auto status = RunRegBaseTiling(16, k, 64, 0, 0, 0, 0, 32, ge::DT_FLOAT16, ge::DT_INT8, ge::DT_UINT64,
+                                       ge::DT_FLOAT16, 32, 64, 0);
+        EXPECT_EQ(status, ge::GRAPH_SUCCESS);
+    }
+}
+
 TEST_F(TestWeightQuantBatchMatmulV2RegBaseTiling, test_int8_nd_not_transpose_b1_full_load)
 {
     auto status = RunRegBaseTiling(8, 256, 512, 1, 0, 0, 0, 128, ge::DT_FLOAT16, ge::DT_INT8, ge::DT_UINT64,

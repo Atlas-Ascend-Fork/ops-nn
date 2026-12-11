@@ -491,13 +491,13 @@ bool WeightQuantBatchMatmulV2BasicBlockTiling::GetInvalidFlag(bool isCubeBoundSo
                        0 &&
                    basicBlockParam_.groupSize % (basicBlockParam_.l1Param.stepKb * basicBlockParam_.basicBlock.baseK) >
                        0);
-    // group-ND且非转置场景，进一步保证kBL1为groupsize的偶数倍或因子，避免group跨vector
+    // group-ND且非转置场景，kBL1覆盖完整K时允许奇数个group，两个vector按group边界切分。
+    // 其他场景仍要求kBL1为groupSize的偶数倍或因子，避免group跨vector。
+    const int64_t kBL1 = basicBlockParam_.l1Param.stepKb * basicBlockParam_.basicBlock.baseK;
     invalidFlag = invalidFlag ||
                   (basicBlockParam_.groupSize > 0 && !basicBlockParam_.weightNzFlag && !basicBlockParam_.transB &&
-                   basicBlockParam_.l1Param.stepKb * basicBlockParam_.basicBlock.baseK > basicBlockParam_.groupSize &&
-                   basicBlockParam_.l1Param.stepKb * basicBlockParam_.basicBlock.baseK %
-                           (basicBlockParam_.groupSize * BUFF_NUM_2) >
-                       0);
+                   kBL1 != basicBlockParam_.kSize && kBL1 > basicBlockParam_.groupSize &&
+                   kBL1 % (basicBlockParam_.groupSize * BUFF_NUM_2) > 0);
     invalidFlag = invalidFlag ||
                   (basicBlockParam_.l1Param.stepKa < stepKMax && basicBlockParam_.l1Param.stepKb < stepKMax &&
                    basicBlockParam_.l1Param.stepKa % basicBlockParam_.l1Param.stepKb > 0 &&
