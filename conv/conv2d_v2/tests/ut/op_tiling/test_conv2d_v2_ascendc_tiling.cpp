@@ -37,7 +37,9 @@ using namespace conv_tiling_utils;
 
 namespace conv_ut {
 void ResetConv2dTilingCacheSocVersion();
-}
+void ClearConv2dTilingCacheEntries();
+size_t GetConv2dTilingCacheEntries();
+} // namespace conv_ut
 
 namespace {
 struct TilingParam {
@@ -883,13 +885,27 @@ struct Conv2DParams {
     std::string weightFormat = "";
     // Optional feature marker: "", "aswt" or "fullmn"; used for feature specific checks.
     std::string feature = "";
+    // Emulate a device core limit (aclrtSetDeviceLimit / torch.npu.set_device_limit):
+    // override the AIC/AIV core counts visible in the tiling platform info. 0 keeps defaults.
+    uint32_t aicNumOverride = 0;
+    // -1: keep the default vector core count; >= 0: explicit override (0 emulates an AIV
+    // count of 0, e.g. query failure or vector cores limited to 0).
+    int64_t aivNumOverride = -1;
+    // Whether to reset the process-level Conv2dTilingCache soc version before/after the case.
+    // A same-shape rerun keeps the 1st run's soc version (false before) to exercise the
+    // restore-from-cache path, and still resets after to leave the cache clean.
+    bool resetCacheSocVersionBefore = true;
+    bool resetCacheSocVersionAfter = true;
 };
 
-void Conv2DTestCase(const Conv2DParams& params, TilingParam* outTiling = nullptr, uint64_t* outKey = nullptr)
+void Conv2DTestCase(const Conv2DParams& params, TilingParam* outTiling = nullptr, uint64_t* outKey = nullptr,
+                    uint32_t* outBlockDim = nullptr)
 {
     // The tiling cache is a process-level singleton. Reset its architecture before each case so
     // that DAV_9201 feature cases (ASWT / FullMN) and DAV_3510 cases do not contaminate each other.
-    conv_ut::ResetConv2dTilingCacheSocVersion();
+    if (params.resetCacheSocVersionBefore) {
+        conv_ut::ResetConv2dTilingCacheSocVersion();
+    }
 
     bool hasBias = params.isHasBias == 1;
     bool hasScale = params.isHasScale == 1;
@@ -997,6 +1013,18 @@ void Conv2DTestCase(const Conv2DParams& params, TilingParam* outTiling = nullptr
         compile_info.aicoreNum = AIC_NUM;
         compile_info.l0cSize = MEM_SIZE_256K;
     }
+    // Emulate a device core limit (aclrtSetDeviceLimit / torch.npu.set_device_limit): shrink the
+    // AIC/AIV core counts visible in the tiling platform info. On MIX SoCs (core_type_list
+    // "CubeCore,VectorCore") PlatformAscendC::GetCoreNumAic reads cube_core_cnt, so the limit
+    // must be applied to both ai_core_cnt and cube_core_cnt.
+    if (params.aicNumOverride != 0) {
+        soc_infos["ai_core_cnt"] = std::to_string(params.aicNumOverride);
+        soc_infos["cube_core_cnt"] = std::to_string(params.aicNumOverride);
+        compile_info.aicoreNum = params.aicNumOverride;
+    }
+    if (params.aivNumOverride >= 0) {
+        soc_infos["vector_core_cnt"] = std::to_string(params.aivNumOverride);
+    }
 
     // Create tiling data and workspace
     auto tilingDataPtr = gert::TilingData::CreateCap(MEM_SIZE_4K);
@@ -1083,6 +1111,9 @@ void Conv2DTestCase(const Conv2DParams& params, TilingParam* outTiling = nullptr
     if (outKey != nullptr) {
         *outKey = tilingKey;
     }
+    if (outBlockDim != nullptr) {
+        *outBlockDim = tiling_context->GetBlockDim();
+    }
     // hf32Enable must always equal (fp32-in/fp32-out && attr enable_hf32), both on first run
     // (computed from attrs) and on ConvTilingCache-hit runs (restored from snapshot)
     uint8_t expectedHf32 = (params.dtype == ge::DT_FLOAT && params.enableHf32Mode) ? 1 : 0;
@@ -1118,7 +1149,9 @@ void Conv2DTestCase(const Conv2DParams& params, TilingParam* outTiling = nullptr
         EXPECT_GT(tilingParam.tailRegionCuts[0] + tilingParam.tailRegionCuts[1] + tilingParam.tailRegionCuts[2], 0U);
     }
     // Leave the process-level cache in its default state for the following test suites.
-    conv_ut::ResetConv2dTilingCacheSocVersion();
+    if (params.resetCacheSocVersionAfter) {
+        conv_ut::ResetConv2dTilingCacheSocVersion();
+    }
 }
 } // namespace
 
@@ -1185,6 +1218,82 @@ TEST_F(Conv2dv2Tiling, run_conv2d_case_fp32_hf32on_cache_hit)
                                     false,
                                     "NCHW"});
     }
+}
+
+// Same-shape rerun after limiting the device core count (aclrtSetDeviceLimit /
+// torch.npu.set_device_limit): the ConvTilingCache key must contain the AIC/AIV core nums,
+// so the 2nd run re-tils with the limited cores instead of reusing the 1st run's tiling.
+TEST_F(Conv2dv2Tiling, run_conv2d_case_limit_core_after_first_run)
+{
+    conv_ut::ClearConv2dTilingCacheEntries();
+    // RUN1: default 32 AIC cores, same tiling cache entry is kept for the following rerun.
+    Conv2DParams params{{1, 32, 112, 112}, {32, 32, 3, 3}, {1, 1, 1, 1}, {1, 1}, {1, 1}, ge::DT_FLOAT, 1, 0, false, 1,
+                        "SPECIFIC",        false,          "NCHW"};
+    params.resetCacheSocVersionAfter = false;
+    TilingParam tiling1;
+    uint64_t key1 = 0;
+    uint32_t blockDim1 = 0;
+    Conv2DTestCase(params, &tiling1, &key1, &blockDim1);
+    EXPECT_GT(blockDim1, 4u) << "32-core tiling is expected to use more than 4 blocks";
+
+    // RUN2: same shape, core count limited to 4 AIC / 8 AIV. The soc version cached by RUN1 is
+    // kept (restore-from-cache path) exactly like the eager-mode rerun scenario.
+    Conv2DParams limitedParams = params;
+    limitedParams.aicNumOverride = 4;
+    limitedParams.aivNumOverride = 8;
+    limitedParams.resetCacheSocVersionBefore = false;
+    TilingParam tiling2;
+    uint64_t key2 = 0;
+    uint32_t blockDim2 = 0;
+    Conv2DTestCase(limitedParams, &tiling2, &key2, &blockDim2);
+    EXPECT_LE(blockDim2, 4u) << "limited core count must take effect on the same-shape rerun";
+    // Same shape but different core nums -> two distinct tiling cache entries.
+    EXPECT_EQ(conv_ut::GetConv2dTilingCacheEntries(), 2u);
+
+    // RUN3: same shape with the default core count restored: the key matches RUN1's entry again,
+    // so the cached 32-core tiling is reused (no new cache entry, tiling/key equal to RUN1).
+    Conv2DParams restoredParams = params;
+    restoredParams.resetCacheSocVersionBefore = false;
+    TilingParam tiling3;
+    uint64_t key3 = 0;
+    uint32_t blockDim3 = 0;
+    Conv2DTestCase(restoredParams, &tiling3, &key3, &blockDim3);
+    EXPECT_GT(blockDim3, 4u);
+    EXPECT_EQ(key3, key1) << "RUN3 is expected to hit RUN1's cached 32-core tiling";
+    EXPECT_EQ(blockDim3, blockDim1);
+    EXPECT_EQ(conv_ut::GetConv2dTilingCacheEntries(), 2u) << "cache hit must not add a new entry";
+    conv_ut::ClearConv2dTilingCacheEntries();
+}
+
+// Same-shape rerun whose platform reports AIC cores but no usable AIV count (query failure or
+// vector cores limited to 0): the AIC refresh must still take effect and the cached AIV count
+// must be kept, so aivPerAic stays non-zero instead of producing a degenerate tiling.
+TEST_F(Conv2dv2Tiling, run_conv2d_case_limit_core_with_zero_aiv)
+{
+    conv_ut::ClearConv2dTilingCacheEntries();
+    Conv2DParams params{{1, 32, 112, 112}, {32, 32, 3, 3}, {1, 1, 1, 1}, {1, 1}, {1, 1}, ge::DT_FLOAT, 1, 0, false, 1,
+                        "SPECIFIC",        false,          "NCHW"};
+    params.resetCacheSocVersionAfter = false;
+    TilingParam tiling1;
+    uint64_t key1 = 0;
+    uint32_t blockDim1 = 0;
+    Conv2DTestCase(params, &tiling1, &key1, &blockDim1);
+    EXPECT_GT(blockDim1, 4u);
+
+    // RUN2: AIC limited to 4 while the AIV count reads 0: only the AIC num is refreshed,
+    // the AIV num keeps RUN1's cached value (64).
+    Conv2DParams zeroAivParams = params;
+    zeroAivParams.aicNumOverride = 4;
+    zeroAivParams.aivNumOverride = 0;
+    zeroAivParams.resetCacheSocVersionBefore = false;
+    TilingParam tiling2;
+    uint64_t key2 = 0;
+    uint32_t blockDim2 = 0;
+    Conv2DTestCase(zeroAivParams, &tiling2, &key2, &blockDim2);
+    EXPECT_LE(blockDim2, 4u) << "AIC refresh must still take effect when the AIV count reads 0";
+    // key carries (aic=4, cached aiv=64) and differs from RUN1's (32, 64) entry.
+    EXPECT_EQ(conv_ut::GetConv2dTilingCacheEntries(), 2u);
+    conv_ut::ClearConv2dTilingCacheEntries();
 }
 
 // Tiling-key field bit offsets (PR#12878 layout):

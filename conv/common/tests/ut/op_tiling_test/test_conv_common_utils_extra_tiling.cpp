@@ -428,6 +428,12 @@ TEST_F(ConvCommonUtilsTest, ConvInputArgsEqualityAndHash)
     other = args;
     other.output1Dtype = ge::DT_FLOAT16;
     EXPECT_FALSE(args == other);
+    other = args;
+    other.aicNum = 32;
+    EXPECT_FALSE(args == other);
+    other = args;
+    other.aivNum = 64;
+    EXPECT_FALSE(args == other);
     args.inputFormat = ge::FORMAT_NCHW;
     args.weightFormat = ge::FORMAT_HWCN;
     args.outputFormat = ge::FORMAT_NHWC;
@@ -437,8 +443,11 @@ TEST_F(ConvCommonUtilsTest, ConvInputArgsEqualityAndHash)
     args.biasDtype = ge::DT_FLOAT16;
     args.biasFlag = true;
     args.hf32Flag = true;
+    args.aicNum = 32;
+    args.aivNum = 64;
     ConvInputArgsHash hasher;
     EXPECT_EQ(hasher(args), hasher(args));
+    EXPECT_NE(hasher(args), hasher(other));
     size_t seed = 0;
     HashCombine(seed, ge::FORMAT_NHWC);
     HashCombine(seed, ge::DT_FLOAT16);
@@ -446,6 +455,30 @@ TEST_F(ConvCommonUtilsTest, ConvInputArgsEqualityAndHash)
     HashCombine(seed, static_cast<uint8_t>(3));
     HashCombine(seed, static_cast<int64_t>(7));
     EXPECT_NE(seed, 0u);
+}
+
+TEST_F(ConvCommonUtilsTest, ConvTilingCacheKeyContainsCoreNum)
+{
+    ConvTilingCache<int> cache;
+    ConvInputArgs args;
+    args.aicNum = 32;
+    args.aivNum = 64;
+    int tiling = 0;
+    EXPECT_FALSE(cache.GetCachedTiling(args, tiling));
+    EXPECT_TRUE(cache.AddCachedTiling(args, 1));
+    // Same shape but a limited core count (e.g. aclrtSetDeviceLimit): the key must differ,
+    // so the 2nd run cannot reuse the tiling generated with the previous core count.
+    ConvInputArgs limitedArgs = args;
+    limitedArgs.aicNum = 4;
+    limitedArgs.aivNum = 8;
+    int limitedTiling = 0;
+    EXPECT_FALSE(cache.GetCachedTiling(limitedArgs, limitedTiling));
+    EXPECT_TRUE(cache.AddCachedTiling(limitedArgs, 2));
+    EXPECT_TRUE(cache.GetCachedTiling(args, tiling));
+    EXPECT_EQ(tiling, 1);
+    EXPECT_TRUE(cache.GetCachedTiling(limitedArgs, limitedTiling));
+    EXPECT_EQ(limitedTiling, 2);
+    EXPECT_EQ(cache.GetCacheSize(), 2u);
 }
 
 TEST_F(ConvCommonUtilsTest, ConvTilingCacheBasic)

@@ -36,12 +36,22 @@ ge::graphStatus Conv2dBaseTiling::GetPlatformInfoInner()
     if (platformInfoPtr != nullptr) {
         opInfo_->isCubeVectorFuse = IsCubeVectorFuseSoc(*platformInfoPtr);
     }
+
+    if (platformInfoPtr != nullptr) {
+        auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
+        uint32_t curAicNum = ascendcPlatform.GetCoreNumAic();
+        uint32_t curAivNum = ascendcPlatform.GetCoreNumAiv();
+        if (curAicNum != 0) {
+            opInfo_->aicoreNum = curAicNum;
+        }
+        if (curAivNum != 0) {
+            opInfo_->aivNum = curAivNum;
+        }
+    }
     if (opInfo_->npuArch == NpuArch::DAV_RESV) {
         OPS_CHECK_NULL_WITH_CONTEXT(context_, platformInfoPtr);
         auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
-        opInfo_->aicoreNum = ascendcPlatform.GetCoreNumAic();
         opInfo_->npuArch = ascendcPlatform.GetCurNpuArch();
-        opInfo_->aivNum = ascendcPlatform.GetCoreNumAiv();
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::L1, opInfo_->l1Size);
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::L0_A, opInfo_->l0aSize);
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::L0_B, opInfo_->l0bSize);

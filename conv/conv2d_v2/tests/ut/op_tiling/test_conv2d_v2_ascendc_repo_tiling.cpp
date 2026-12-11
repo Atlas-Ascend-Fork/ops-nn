@@ -371,6 +371,7 @@ using namespace optiling::conv_ops_tiling;
 void InitRepoTilingState(Conv2dBaseTiling& sut, ConvTilingParseInfo& opInfo, tuningtiling::Conv2DV2TunnerTiling& tunner)
 {
     opInfo.aicoreNum = AIC_NUM;
+    opInfo.aivNum = AIC_NUM * 2;
     opInfo.l1Size = MEM_SIZE_512K;
     opInfo.l0aSize = MEM_SIZE_64K;
     opInfo.l0bSize = MEM_SIZE_64K;
@@ -604,6 +605,9 @@ TEST_F(Conv2DTilingRepoTranslate, cache_tiling_support_and_translate)
     sut_->GetCacheTilingInputArgs();
     EXPECT_EQ(sut_->cacheInputArgs_.inputShapeN, 1);
     EXPECT_EQ(sut_->cacheInputArgs_.weightShapeN, 16);
+    // the cache key must carry the current AIC/AIV core nums
+    EXPECT_EQ(sut_->cacheInputArgs_.aicNum, AIC_NUM);
+    EXPECT_EQ(sut_->cacheInputArgs_.aivNum, AIC_NUM * 2);
 
     sut_->GetCachedTilingData();
     sut_->TranslateCachedTilingData();

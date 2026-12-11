@@ -360,6 +360,7 @@ void InitRepoTilingState3D(Conv3dBaseTilingV2& sut, ConvTilingParseInfo& opInfo,
                            tuningtiling::Conv3DV2TunnerTiling& tunner)
 {
     opInfo.aicoreNum = 32;
+    opInfo.aivNum = 64;
     opInfo.l1Size = 524288;
     opInfo.l0aSize = 65536;
     opInfo.l0bSize = 65536;
@@ -583,6 +584,9 @@ TEST_F(Conv3DTilingRepoTranslate, cache_tiling_support_and_translate)
 
     sut_->GetCacheTilingInputArgs();
     EXPECT_EQ(sut_->cacheInputArgs_.inputShapeD, 4);
+    // the cache key must carry the current AIC/AIV core nums
+    EXPECT_EQ(sut_->cacheInputArgs_.aicNum, 32u);
+    EXPECT_EQ(sut_->cacheInputArgs_.aivNum, 64u);
     ASSERT_TRUE(sut_->TranslateRepoTiling(tiling_));
     sut_->GetCachedTilingData();
     sut_->tilingData_ = {};
