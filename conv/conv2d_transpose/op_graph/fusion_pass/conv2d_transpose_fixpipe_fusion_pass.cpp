@@ -679,7 +679,7 @@ PostCubeFusionResult Conv2DTransposeFixpipeFusionPass::PostCubeFusionImpl(ge::Gr
     // conv2dtranspose must have output nodes before postcube fusion
     auto convOutputNodes = convTransposeNode.GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
     if (convOutputNodes.empty()) {
-        OP_LOGD(GetNodeType().GetString(), "Conv2DTranspose out nodes is empty, skip postcube fusion.");
+        OP_LOGD(GetNodeType().GetString(), "Conv2DTranspose out nodes are empty, skip postcube fusion.");
         return PostCubeFusionResult::kNoPostCube;
     }
 
@@ -689,7 +689,8 @@ PostCubeFusionResult Conv2DTransposeFixpipeFusionPass::PostCubeFusionImpl(ge::Gr
     OP_CHECK_IF(!ConvBackpropFusionUtilsPass::GetNodeName(convTransposeNode, nodeName) || nodeName.empty(),
                 OP_LOGE(GetNodeType().GetString(), "Get node name failed."), return PostCubeFusionResult::kNoPostCube);
     GNodePtr nodePtr = graph->FindNodeByName(nodeName.c_str());
-    OP_CHECK_IF(nodePtr == nullptr, OP_LOGE(GetNodeType().GetString(), "Find node by name failed."),
+    OP_CHECK_IF(nodePtr == nullptr,
+                OP_LOGE(GetNodeType().GetString(), "Find node by name failed, node name: %s.", nodeName.c_str()),
                 return PostCubeFusionResult::kNoPostCube);
 
     // [Step 1] Determine which nodes in the subsequent nodes satisfy postcube hardware unit
@@ -767,11 +768,15 @@ bool Conv2DTransposeFixpipeFusionPass::CheckPostCubePassesPrepared(
         size_t passFoldedNum = 0;
         for (size_t index = 1; index < postCubePass.m_opnodes.size(); ++index) {
             auto foldedNode = postCubePass.m_opnodes[index].GetNode();
-            FUSION_PASS_CHECK(foldedNode == nullptr, OP_LOGE(GetNodeType().GetString(), "Get folded post node failed."),
-                              return false);
+            FUSION_PASS_CHECK(
+                foldedNode == nullptr,
+                OP_LOGE(GetNodeType().GetString(), "Get folded post node failed, node index: %zu.", index),
+                return false);
             AscendString foldedType;
-            FUSION_PASS_CHECK(foldedNode->GetType(foldedType) != GRAPH_SUCCESS,
-                              OP_LOGE(GetNodeType().GetString(), "Get folded post node type failed."), return false);
+            FUSION_PASS_CHECK(
+                foldedNode->GetType(foldedType) != GRAPH_SUCCESS,
+                OP_LOGE(GetNodeType().GetString(), "Get folded post node type failed, node index: %zu.", index),
+                return false);
             AscendString foldedName;
             FUSION_PASS_CHECK(foldedNode->GetName(foldedName) != GRAPH_SUCCESS,
                               OP_LOGE(GetNodeType().GetString(), "Get folded post node name failed."), return false);
@@ -999,7 +1004,7 @@ bool Conv2DTransposeFixpipeFusionPass::BuildSetM1DequantNode(EsGraphBuilder& bui
     setM1NewNode.SetAttr(kAttrSingleOp, isSingleOp);
     int64_t m1OutDtype = 0;
     if (setM1Node.GetAttr(kAttrOutDtype, m1OutDtype) != GRAPH_SUCCESS) {
-        OP_LOGD(GetNodeType().GetString(), "Get dequantouttype attr failed, use the default value 0.");
+        OP_LOGD(GetNodeType().GetString(), "Get dequantouttype attr failed, use the default value 0 (DT_FLOAT).");
     }
     if (pathOutputDesc.GetDataType() == ge::DT_INT8) {
         m1OutDtype = static_cast<int64_t>(ge::DT_INT8);

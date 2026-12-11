@@ -156,7 +156,8 @@ GraphUniqPtr Conv2DBackpropInputToV2FusionPass::Replacement(const GNode& convBpI
 
     auto squeezeOutput = EsTensorHolder(builder.GetCGraphBuilder()->GetTensorHolderFromNode(squeezeNode, OUTPUT_INDEX));
     std::vector<EsTensorHolder> outputs = {squeezeOutput};
-    OP_LOGD(GetNodeType().GetString(), "Conv2DBackpropInput trans to Conv3DBackpropInput fusion success!");
+    OP_LOGD(GetNodeType().GetString(),
+            "Conv2DBackpropInput was successfully transformed to Conv3DBackpropInput by fusion!");
     return builder.BuildAndReset(outputs);
 }
 

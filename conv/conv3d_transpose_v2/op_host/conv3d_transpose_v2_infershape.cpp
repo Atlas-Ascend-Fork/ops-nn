@@ -14,6 +14,7 @@
  */
 
 #include <algorithm>
+#include <string>
 #include <log/log.h>
 #include <graph/utils/type_utils.h>
 #include "error_util.h"
@@ -258,11 +259,18 @@ static bool GetConv3DPads(const InferShapeContext* context, const Conv3DInputSha
 
     bool negative_pad = std::any_of(pads_list_data, pads_list_data + pads_list->GetSize(),
                                     [](int64_t val) -> bool { return val < 0; });
-    OP_CHECK_IF(
-        negative_pad,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "pads", "less than 0",
-                                              "Each value of pads attribute must be greater than or equal to 0"),
-        return false);
+    if (negative_pad) {
+        std::string invalidPads;
+        for (size_t i = 0; i < pads_list->GetSize(); ++i) {
+            if (pads_list_data[i] < 0) {
+                invalidPads += (invalidPads.empty() ? "" : ", ") + std::to_string(i) + ":" +
+                               std::to_string(pads_list_data[i]);
+            }
+        }
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "pads", invalidPads.c_str(),
+                                              "Each value of pads attribute must be greater than or equal to 0");
+        return false;
+    }
 
     return true;
 }
@@ -366,7 +374,7 @@ static ge::graphStatus InferShapeForConv3DTransposeZeroOutput(gert::InferShapeCo
             y_shape->AppendDim(output_w);
             y_shape->AppendDim(shapes.kc * attrs.groups);
         } else {
-            OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), "y",
+            OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), "x",
                                        ge::TypeUtils::FormatToSerialString(x_format).c_str(), "NCDHW or NDHWC");
             return ge::GRAPH_FAILED;
         }

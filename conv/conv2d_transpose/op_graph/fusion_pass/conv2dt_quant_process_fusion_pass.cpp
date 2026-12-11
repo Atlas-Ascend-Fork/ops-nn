@@ -63,7 +63,7 @@ ge::GNodePtr GetDequantConsumer(const ge::GNode& cube)
 ge::Status Conv2DTQuantProcessFusionPass::Run(ge::GraphPtr& graph, ge::CustomPassContext& passContext)
 {
     (void)passContext;
-    OPS_LOG_I(kPassName, "[OPS_NN_CONV2DT_QUANT_PROCESS] pass invoked.");
+    OPS_LOG_I(kPassName, "[Conv2DTranspose quant process] pass invoked.");
     if (graph == nullptr || !graph->IsValid()) {
         return ge::GRAPH_NOT_CHANGED;
     }
@@ -98,7 +98,7 @@ ge::Status Conv2DTQuantProcessFusionPass::Run(ge::GraphPtr& graph, ge::CustomPas
             }
         }
         if (!fusionNodes.empty()) {
-            OPS_LOG_I(kPassName, "[OPS_NN_CONV2DT_QUANT_PROCESS] optimized Conv2DTranspose quant chain.");
+            OPS_LOG_I(kPassName, "[Conv2DTranspose quant process] optimized Conv2DTranspose quant chain.");
         }
         changed = changed || !fusionNodes.empty();
     }

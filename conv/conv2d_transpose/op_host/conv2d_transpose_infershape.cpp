@@ -87,8 +87,8 @@ static ge::graphStatus CheckFilterShapeForConv2DTranspose(gert::InferShapeContex
     if (Ops::Base::IsUnknownRank(*filterShape)) {
         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
             context->GetNodeName(), "filter", std::to_string(filterShape->GetDimNum()),
-            "The filter shape [-2] must have 4 dimensions and its h and w must be positive when input_size is const "
-            "and x shape is static.");
+            "The filter shape of unknown rank must have 4 dimensions and its h and w must be positive when "
+            "input_size is const and x shape is static.");
         return ge::GRAPH_FAILED;
     }
     size_t hIndex = 0;
