@@ -119,9 +119,11 @@ void GetFmapInfo(const gert::TilingContext* context, std::shared_ptr<Conv3DV2Inp
 void GetBiasInfo(const gert::TilingContext* context, std::shared_ptr<Conv3DV2InputArgs>& conv3dArgs,
                  size_t biasInputIndex)
 {
-    conv3dArgs->biasFlag = context->GetOptionalInputShape(biasInputIndex) != nullptr;
+    auto biasShape = context->GetOptionalInputShape(biasInputIndex);
+    auto biasDesc = context->GetOptionalInputDesc(biasInputIndex);
+    conv3dArgs->biasFlag = biasShape != nullptr && biasDesc != nullptr;
     if (conv3dArgs->biasFlag) {
-        conv3dArgs->biasDtype = context->GetOptionalInputDesc(biasInputIndex)->GetDataType();
+        conv3dArgs->biasDtype = biasDesc->GetDataType();
     } else {
         conv3dArgs->biasDtype = ge::DT_FLOAT16;
     }

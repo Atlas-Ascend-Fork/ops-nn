@@ -88,7 +88,7 @@ gert::KernelRunContextHolder BuildTilingContext(const TilingContextBuildParams& 
         irInstanceNum = {1, 1, 1, 1};
     } else {
         inputShapes = {&fmapSs, &weightSs, nullptr, nullptr};
-        irInstanceNum = {1, 1, 0, 1};
+        irInstanceNum = {1, 1, 1, 1};
     }
     vector<void*> outputShapes = {&outputSs};
 
