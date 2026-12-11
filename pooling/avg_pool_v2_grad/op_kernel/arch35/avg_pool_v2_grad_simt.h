@@ -159,7 +159,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void AvgPoolV2GradSimtNch
     const auto& padWR = tilingDataParam[PAD_WR_IDX];
     const auto& divisorOverride = tilingDataParam[DIV_IDX];
 
-    for (IDX_T index = blockIdx.x * blockDim.x + threadIdx.x; index < count; index = index + gridDim.x * blockDim.x) {
+    for (UIDX_T index = blockIdx.x * blockDim.x + threadIdx.x; index < static_cast<UIDX_T>(count);
+         index = index + gridDim.x * blockDim.x) {
         UIDX_T dim0Idx = Simt::UintDiv(static_cast<UIDX_T>(index), magicW, shiftW);
         IDX_T w = index - dim0Idx * static_cast<UIDX_T>(width);
         UIDX_T dim1Idx = Simt::UintDiv(dim0Idx, magicH, shiftH);
@@ -206,7 +207,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void AvgPoolV2GradSimtNhw
     const auto& padWR = tilingDataParam[PAD_WR_IDX];
     const auto& divisorOverride = tilingDataParam[DIV_IDX];
 
-    for (IDX_T index = blockIdx.x * blockDim.x + threadIdx.x; index < count; index = index + gridDim.x * blockDim.x) {
+    for (UIDX_T index = blockIdx.x * blockDim.x + threadIdx.x; index < static_cast<UIDX_T>(count);
+         index = index + gridDim.x * blockDim.x) {
         UIDX_T dim0Idx = Simt::UintDiv(static_cast<UIDX_T>(index), magicC, shiftC);
         IDX_T c = index - dim0Idx * static_cast<UIDX_T>(channels);
         UIDX_T dim1Idx = Simt::UintDiv(dim0Idx, magicW, shiftW);

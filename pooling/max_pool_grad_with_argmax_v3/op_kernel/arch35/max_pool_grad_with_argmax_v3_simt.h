@@ -152,7 +152,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolGra
     DIV_T magicStrideW = SimtParam[6];
     DIV_T shiftStrideW = SimtParam[7];
 
-    for (FORMAT_TYPE index = blockIdx.x * blockDim.x + threadIdx.x; index < count;
+    for (DIV_T index = blockIdx.x * blockDim.x + threadIdx.x; index < static_cast<DIV_T>(count);
          index = index + gridDim.x * blockDim.x) {
         DIV_T nc = Simt::UintDiv<DIV_T>(index, magicHW, shiftHW);
         DIV_T tempH = index - nc * hDim * wDim;
