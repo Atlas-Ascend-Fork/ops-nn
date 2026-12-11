@@ -28,7 +28,7 @@
 #include "error_util.h"
 #include "op_common/op_host/util/platform_util.h"
 #include "op_api/runtime2_util_nn.h"
-#include "version/metadef_version.h"
+#include "op_host/pcie_through_util.h"
 #include "embedding_tiling_simd.h"
 
 namespace optiling {
@@ -92,7 +92,6 @@ private:
     ge::graphStatus SimdTwoDimTiling();
     int64_t XDtypeImprove();
     bool IsSimtTwoDim();
-    bool IsPcieThrough();
     ge::graphStatus DoOpTilingForSimd();
     int64_t aivNum_;
     const char* opName_ = "";
