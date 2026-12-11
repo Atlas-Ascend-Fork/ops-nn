@@ -70,6 +70,8 @@ private:
     void SetInputShape();
     void SetPaddingInfo();
     void SetMaskAdapt();
+    bool CalcAvailableLinePerIter(int64_t availableUbSize, uint64_t& availableLinePerIter);
+    void SetCoreSplitInfo(uint64_t totalLine, uint64_t coreNum, uint64_t availableLinePerIter);
     bool SetUbSplitInfo();
     void SetSoftmaxTiling();
     void SetTilingKey() const;
@@ -251,24 +253,13 @@ void ScaledMaskedSoftmaxV2Tiling::SetMaskAdapt()
     tiling.set_maskMode(maskMode);
 }
 
-bool ScaledMaskedSoftmaxV2Tiling::SetUbSplitInfo()
+bool ScaledMaskedSoftmaxV2Tiling::CalcAvailableLinePerIter(int64_t availableUbSize, uint64_t& availableLinePerIter)
 {
-    uint64_t totalUbSize;
-    const auto ascendCPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
-    ascendCPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, totalUbSize);
-    int64_t availableUbSize = totalUbSize;
-
     uint64_t padedWidth = tiling.get_padLineNum();
     uint64_t maskPaddedWidth = tiling.get_alignedMaskWidth();
     uint64_t maxByteLine = padedWidth * XY_PARAMS * xDtypeSize + padedWidth * FP32_SIZE + maskPaddedWidth * BOOL_SIZE;
 
-    uint64_t coreNum = tiling.get_coreNum();
-    uint64_t totalLine = batch * channel * height;
-    if (coreNum == 0) {
-        return false;
-    }
-
-    uint64_t availableLinePerIter = 0;
+    availableLinePerIter = 0;
     if (IsRegbaseSocVersion(context)) {
         auto shapeOf = [&padedWidth](uint64_t lineNum) {
             return ge::Shape({static_cast<int64_t>(lineNum), static_cast<int64_t>(padedWidth)});
@@ -287,10 +278,11 @@ bool ScaledMaskedSoftmaxV2Tiling::SetUbSplitInfo()
         // 910B维持原来
         availableLinePerIter = (availableUbSize - SOFTMAX_BUF_SIZE) / maxByteLine;
     }
-    if (availableLinePerIter == 0) {
-        return false;
-    }
+    return availableLinePerIter != 0;
+}
 
+void ScaledMaskedSoftmaxV2Tiling::SetCoreSplitInfo(uint64_t totalLine, uint64_t coreNum, uint64_t availableLinePerIter)
+{
     uint64_t lineTailCore = totalLine / coreNum;
     uint64_t headCoreNum = totalLine % coreNum;
     uint64_t lineHeadCore = lineTailCore + 1;
@@ -313,6 +305,27 @@ bool ScaledMaskedSoftmaxV2Tiling::SetUbSplitInfo()
     tiling.set_iterTailCore(iterTailCore);
     tiling.set_lineTailIter(lineTailIter);
     tiling.set_lineLastTailIter(lineLastTailIter);
+}
+
+bool ScaledMaskedSoftmaxV2Tiling::SetUbSplitInfo()
+{
+    uint64_t totalUbSize;
+    const auto ascendCPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
+    ascendCPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, totalUbSize);
+    int64_t availableUbSize = totalUbSize;
+
+    uint64_t coreNum = tiling.get_coreNum();
+    if (coreNum == 0) {
+        return false;
+    }
+
+    uint64_t availableLinePerIter = 0;
+    if (!CalcAvailableLinePerIter(availableUbSize, availableLinePerIter)) {
+        return false;
+    }
+
+    uint64_t totalLine = batch * channel * height;
+    SetCoreSplitInfo(totalLine, coreNum, availableLinePerIter);
     return true;
 }
 
