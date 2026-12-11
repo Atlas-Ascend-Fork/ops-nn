@@ -12,6 +12,7 @@
  * \brief
  */
 #include <algorithm>
+#include <cinttypes>
 #include <vector>
 #include <iostream>
 #include "register/op_impl_registry.h"
@@ -27,7 +28,6 @@ constexpr int64_t ADV_V1_MULTICORE_MIN_PERCORE = 1000;
 #include "advance_step_tiling_def.h"
 #include <string>
 #include "util/shape_util.h"
-#include "base/err_msg.h"
 
 namespace optiling {
 
@@ -91,13 +91,9 @@ bool AdvanceStepTilingHelper::CheckAttrs()
     OP_LOGD(context_, "Enter CheckAttr");
     const gert::RuntimeAttrs* attrs = context_->GetAttrs();
     if (nullptr == attrs) {
-        const std::string msgOpName = std::string(Ops::Base::GetOpInfo(context_));
-        const std::string msgReason = (std::string(__func__) + ": " + "Invalid RuntimeAttrs, tiling failed.");
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
+        OP_LOGE(context_, "Tiling failed. Runtime attributes are unavailable");
         return false;
-    };
+    }
     this->numSeqs_ = *(attrs->GetInt(IDX_ATTR__NUM_SEQS));
     this->numQueries_ = *(attrs->GetInt(IDX_ATTR__NUM_QUERIES));
     this->blockSize_ = *(attrs->GetInt(IDX_ATTR__BLOCK_SIZE));
@@ -385,16 +381,11 @@ bool AdvanceStepTilingHelper::Tiling4Seqs()
     OP_LOGD(context_, "Enter Tiling4Seqs");
     this->perCoreSeqs_ = CeilDiv(this->numSeqs_, static_cast<int64_t>(this->aivNum_));
     if (this->perCoreSeqs_ <= 0) {
-        const std::string msgOpName = std::string(Ops::Base::GetOpInfo(context_));
-        const std::string msgReason = (std::string(__func__) + ": " +
-                                       std::string("Tiling produced no sequences per core: num_seqs=") +
-                                       std::to_string(this->numSeqs_) +
-                                       ", platformCores=" + std::to_string(this->aivNum_));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
+        OP_LOGE(context_,
+                "Tiling assigned no sequences per core. num_seqs=%" PRId64 ", available vector cores=%" PRIu64,
+                this->numSeqs_, this->aivNum_);
         return false;
-    };
+    }
     this->needCoreNum_ = CeilDiv(this->numSeqs_, this->perCoreSeqs_);
     this->lastCoreSeqs_ = this->numSeqs_ - (this->needCoreNum_ - 1) * this->perCoreSeqs_;
 
@@ -681,11 +672,9 @@ ge::graphStatus AdvanceStepTilingHelper::Tiling4AdvanceStepLegacy()
 static ge::graphStatus Tiling4AdvanceStep(gert::TilingContext* context)
 {
     if (nullptr == context) {
-        OP_LOGE_WITHOUT_REPORT("AdvanceStep", "%s", "Context is null");
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{"AdvanceStep", "Context is null"}));
+        OP_LOGE("AdvanceStep", "Tiling context is unavailable");
         return ge::GRAPH_FAILED;
-    };
+    }
     OP_LOGD(context->GetNodeName(), "Begin the tiling process for Arch35 architecture");
     AdvanceStepTilingData tiling;
     AdvanceStepTilingHelper instanceAdvanceStepTilingHelper(context);

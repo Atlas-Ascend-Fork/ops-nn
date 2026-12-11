@@ -93,8 +93,9 @@ TEST_F(ScatterListTiling, arch35_reports_missing_axis)
     EXPECT_EQ(impl->tiling(context), ge::GRAPH_FAILED);
     const auto reports = manager.GetRawErrorMessages();
     ASSERT_EQ(reports.size(), 1U);
-    EXPECT_EQ(reports[0].error_id, "EZ1008");
-    EXPECT_NE(reports[0].error_message.find("axis attribute is null"), std::string::npos) << reports[0].error_message;
+    EXPECT_EQ(reports[0].error_id.substr(0, 3), "EZ9");
+    EXPECT_NE(reports[0].error_message.find("ScatterList tiling failed. axis attribute is null"), std::string::npos)
+        << reports[0].error_message;
 }
 
 TEST_F(ScatterListTiling, test_tiling_200)

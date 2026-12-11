@@ -24,19 +24,12 @@ static const size_t UPDATA_INDEX = 2;
 static const size_t MASK_INDEX = 3;
 static const size_t MAX_TENSOR_NUM = 256;
 
-static void ReportFallbackError(const char* opName, const char* reason)
-{
-    const char* name = opName != nullptr ? opName : "ScatterList";
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {name, reason};
-    REPORT_PREDEFINED_ERR_MSG("EZ1009", msgKey, msgValue);
-    OP_LOGE_WITHOUT_REPORT(name, "%s", reason);
-}
-
 static graphStatus ScatterListHostExecuteFunc(OpExecuteContext* hostApiCtx)
 {
-    OP_CHECK_IF(hostApiCtx == nullptr, ReportFallbackError("ScatterList", "fallback: OpExecuteContext is null"),
-                return GRAPH_FAILED);
+    if (hostApiCtx == nullptr) {
+        OP_LOGE("ScatterList", "ScatterList host fallback failed. Execution context is unavailable");
+        return GRAPH_FAILED;
+    }
     OP_LOGD(hostApiCtx->GetNodeName(), "ScatterListHostExecuteFunc in ");
 
     std::vector<const gert::Tensor*> geTenserListVar;
@@ -61,8 +54,10 @@ static graphStatus ScatterListHostExecuteFunc(OpExecuteContext* hostApiCtx)
 
     auto mask = hostApiCtx->GetOptionalInputTensor(MASK_INDEX);
     auto output = hostApiCtx->GetOutputTensor(0);
-    OP_CHECK_IF(output == nullptr, ReportFallbackError(hostApiCtx->GetNodeName(), "fallback: output tensor 0 is null"),
-                return GRAPH_FAILED);
+    if (output == nullptr) {
+        OP_LOGE(hostApiCtx->GetNodeName(), "ScatterList host fallback failed. Output tensor 0 is unavailable");
+        return GRAPH_FAILED;
+    }
 
     auto attrs = hostApiCtx->GetAttrs();
     const char* reduce = attrs->GetAttrPointer<char>(0);

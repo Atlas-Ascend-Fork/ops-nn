@@ -9,7 +9,9 @@
  */
 
 #include "gtest/gtest.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "op_impl_registry.h"
+#include "../../../op_host/foreach_tiling_class.h"
 
 class ForeachUtilsTilingTest : public testing::Test {};
 
@@ -22,4 +24,22 @@ TEST_F(ForeachUtilsTilingTest, register_common_tiling_functions)
         EXPECT_NE(impl->tiling, nullptr) << op;
         EXPECT_NE(impl->tiling_parse, nullptr) << op;
     }
+}
+
+TEST_F(ForeachUtilsTilingTest, reports_missing_compute_node_info)
+{
+    gert::TilingContext context{};
+    ASSERT_EQ(context.GetComputeNodeInfo(), nullptr);
+
+    optiling::ForeachCommonTiling tiling(&context);
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
+    EXPECT_EQ(tiling.Init(optiling::ZERO_OP_CODE, optiling::ForeachInputType::TYPE_TENSORS,
+                          optiling::ForeachReturnType::TYPE_INPLACE),
+              ge::GRAPH_FAILED);
+    const auto reports = manager.GetRawErrorMessages();
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_EQ(reports[0].error_id.substr(0, 3), "EZ9");
+    EXPECT_NE(reports[0].error_message.find("Compute node information is unavailable during tiling"), std::string::npos)
+        << reports[0].error_message;
 }

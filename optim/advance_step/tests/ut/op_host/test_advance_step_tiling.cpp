@@ -12,6 +12,7 @@
 #include <fstream>
 #include <vector>
 #include <gtest/gtest.h>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "../../../op_host/advance_step_tiling_def.h"
 #include "log/log.h"
 #include "ut_op_common.h"
@@ -35,6 +36,22 @@ protected:
 
     static void TearDownTestCase() { std::cout << "AdvanceStepTiling TearDown" << std::endl; }
 };
+
+TEST_F(AdvanceStepTiling, reports_missing_tiling_context)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("AdvanceStep");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
+    EXPECT_EQ(impl->tiling(nullptr), ge::GRAPH_FAILED);
+    const auto reports = manager.GetRawErrorMessages();
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_EQ(reports[0].error_id.substr(0, 3), "EZ9");
+    EXPECT_NE(reports[0].error_message.find("Tiling context is unavailable"), std::string::npos)
+        << reports[0].error_message;
+}
 
 static string TilingData2Str(const gert::TilingData* tiling_data)
 {
