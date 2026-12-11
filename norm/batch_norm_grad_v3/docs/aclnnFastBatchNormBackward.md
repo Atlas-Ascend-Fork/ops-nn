@@ -216,7 +216,7 @@ aclnnStatus aclnnFastBatchNormBackward(
       <td>version（int）</td>
       <td>输入</td>
       <td>表示算子内部使用的算法版本号。</td>
-      <td>目前支持可选值：0、1。默认值：0。</td>
+      <td>目前仅支持默认值：0。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
