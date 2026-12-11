@@ -58,8 +58,10 @@ struct CamePart4TilingExpect {
     int64_t rRcNumOnTailCore = 0;
     int64_t rRcNumPerLoop = 0;
     int64_t cRcNumPerLoop = 0;
-    int64_t cRcLoopCount = 0;
-    int64_t cRcNumTailLoop = 0;
+    // param 阶段列切核：核数预算与尾列覆盖
+    int64_t cRcNumPerCore = 0;
+    int64_t cRcCoreNumToUse = 0;
+    int64_t cRcNumOnTailCore = 0;
 };
 
 static void CamePart4TilingTest(std::initializer_list<int64_t> paramShape, ge::DataType tensorDtype,
@@ -174,15 +176,22 @@ static void CamePart4TilingTest(std::initializer_list<int64_t> paramShape, ge::D
     EXPECT_EQ(tilingData->rRcNumOnTailCore, expect.rRcNumOnTailCore);
     EXPECT_EQ(tilingData->rRcNumPerLoop, expect.rRcNumPerLoop);
     EXPECT_EQ(tilingData->cRcNumPerLoop, expect.cRcNumPerLoop);
-    EXPECT_EQ(tilingData->cRcLoopCount, expect.cRcLoopCount);
-    EXPECT_EQ(tilingData->cRcNumTailLoop, expect.cRcNumTailLoop);
+    EXPECT_EQ(tilingData->cRcNumPerCore, expect.cRcNumPerCore);
+    EXPECT_EQ(tilingData->cRcCoreNumToUse, expect.cRcCoreNumToUse);
+    EXPECT_EQ(tilingData->cRcNumOnTailCore, expect.cRcNumOnTailCore);
+    // 2D 切核预算：行核数 x 列核数 不得超过平台核数
+    EXPECT_LE(tilingData->rRcCoreNumToUse * tilingData->cRcCoreNumToUse, tilingData->totalCoreNum);
+    // 列覆盖：核划分数与每核列数必须恰好覆盖 m
+    EXPECT_EQ(tilingData->cRcNumPerCore * tilingData->cRcCoreNumToUse -
+                  (tilingData->cRcNumPerCore - tilingData->cRcNumOnTailCore),
+              m);
 }
 
 TEST_F(ApplyCamePart4Tiling, apply_came_part4_tiling_fp32)
 {
-    // param [64, 32] fp32:typeSize=4, numPerBlock=8, 期望分核 R=8 / C=4 / Param=8
+    // param [64, 32] fp32:typeSize=4, numPerBlock=8, 期望分核 R=8 / C=4 / Param=8x4
     CamePart4TilingExpect expect;
-    expect.blockDim = 8;
+    expect.blockDim = 32;
     expect.rNumPerCore = 8;
     expect.rCoreNumToUse = 8;
     expect.cNumPerCore = 8;
@@ -192,16 +201,17 @@ TEST_F(ApplyCamePart4Tiling, apply_came_part4_tiling_fp32)
     expect.rRcNumOnTailCore = 8;
     expect.rRcNumPerLoop = 8;  // (256 / 4) / 8
     expect.cRcNumPerLoop = 64; // 256 / 4
-    expect.cRcLoopCount = 1;
-    expect.cRcNumTailLoop = 32;
+    expect.cRcNumPerCore = 8;
+    expect.cRcCoreNumToUse = 4;
+    expect.cRcNumOnTailCore = 8;
     CamePart4TilingTest({64, 32}, ge::DT_FLOAT, true, ge::GRAPH_SUCCESS, expect);
 }
 
 TEST_F(ApplyCamePart4Tiling, apply_came_part4_tiling_fp16)
 {
-    // param [96, 256] fp16:typeSize=2, numPerBlock=16, 期望分核 R=6 / C=16 / Param=6
+    // param [96, 256] fp16:typeSize=2, numPerBlock=16, 期望分核 R=6 / C=16 / Param=6x8
     CamePart4TilingExpect expect;
-    expect.blockDim = 16;
+    expect.blockDim = 48;
     expect.rNumPerCore = 16;
     expect.rCoreNumToUse = 6;
     expect.cNumPerCore = 16;
@@ -211,16 +221,17 @@ TEST_F(ApplyCamePart4Tiling, apply_came_part4_tiling_fp16)
     expect.rRcNumOnTailCore = 16;
     expect.rRcNumPerLoop = 16;  // (256 / 2) / 8
     expect.cRcNumPerLoop = 128; // 256 / 2
-    expect.cRcLoopCount = 2;
-    expect.cRcNumTailLoop = 128;
+    expect.cRcNumPerCore = 32;  // ceil(256/colCores(10)) = 26 -> align16
+    expect.cRcCoreNumToUse = 8;
+    expect.cRcNumOnTailCore = 32;
     CamePart4TilingTest({96, 256}, ge::DT_FLOAT16, true, ge::GRAPH_SUCCESS, expect);
 }
 
 TEST_F(ApplyCamePart4Tiling, apply_came_part4_tiling_bf16)
 {
-    // param [48, 128] bf16:typeSize=2, numPerBlock=16, 期望分核 R=3 / C=8 / Param=3
+    // param [48, 128] bf16:typeSize=2, numPerBlock=16, 期望分核 R=3 / C=8 / Param=3x8
     CamePart4TilingExpect expect;
-    expect.blockDim = 8;
+    expect.blockDim = 24;
     expect.rNumPerCore = 16;
     expect.rCoreNumToUse = 3;
     expect.cNumPerCore = 16;
@@ -230,16 +241,17 @@ TEST_F(ApplyCamePart4Tiling, apply_came_part4_tiling_bf16)
     expect.rRcNumOnTailCore = 16;
     expect.rRcNumPerLoop = 16;
     expect.cRcNumPerLoop = 128;
-    expect.cRcLoopCount = 1;
-    expect.cRcNumTailLoop = 128;
+    expect.cRcNumPerCore = 16;
+    expect.cRcCoreNumToUse = 8;
+    expect.cRcNumOnTailCore = 16;
     CamePart4TilingTest({48, 128}, ge::DT_BF16, true, ge::GRAPH_SUCCESS, expect);
 }
 
 TEST_F(ApplyCamePart4Tiling, apply_came_part4_tiling_tail_block)
 {
-    // 尾块 shape:param [65, 65] fp32,尾核仅 1 行/列,cRcNumTailLoop=1
+    // 尾块 shape:param [65, 65] fp32,尾核仅 1 行,列尾端仅 1 列
     CamePart4TilingExpect expect;
-    expect.blockDim = 9;
+    expect.blockDim = 45; // 行核 9 x 列核 5
     expect.rNumPerCore = 8;
     expect.rCoreNumToUse = 9;
     expect.cNumPerCore = 8;
@@ -249,9 +261,31 @@ TEST_F(ApplyCamePart4Tiling, apply_came_part4_tiling_tail_block)
     expect.rRcNumOnTailCore = 1;
     expect.rRcNumPerLoop = 8;
     expect.cRcNumPerLoop = 64;
-    expect.cRcLoopCount = 2;
-    expect.cRcNumTailLoop = 1;
+    expect.cRcNumPerCore = 16; // ceil(65/colCores(7)) = 10 -> align8 = 16
+    expect.cRcCoreNumToUse = 5;
+    expect.cRcNumOnTailCore = 1; // 4*16 + 1 == 65，尾列 1 列
     CamePart4TilingTest({65, 65}, ge::DT_FLOAT, false, ge::GRAPH_SUCCESS, expect);
+}
+
+TEST_F(ApplyCamePart4Tiling, apply_came_part4_tiling_column_split_n1)
+{
+    // n=1 大 m:param 阶段必须按列切核，把 m 铺到多个核上
+    // param [1, 4096] fp16:rRc 行核 1 个，列核 = min(ceil(4096/64), CORE_NUM) = 64
+    CamePart4TilingExpect expect;
+    expect.blockDim = 64;
+    expect.rNumPerCore = 16;
+    expect.rCoreNumToUse = 1;
+    expect.cNumPerCore = 64; // (4096/64) -> align16 = 64
+    expect.cCoreNumToUse = 64;
+    expect.rRcNumPerCore = 16;
+    expect.rRcCoreNumToUse = 1;
+    expect.rRcNumOnTailCore = 1;
+    expect.rRcNumPerLoop = 16;
+    expect.cRcNumPerLoop = 128;
+    expect.cRcNumPerCore = 64;
+    expect.cRcCoreNumToUse = 64;
+    expect.cRcNumOnTailCore = 64;
+    CamePart4TilingTest({1, 4096}, ge::DT_FLOAT16, false, ge::GRAPH_SUCCESS, expect);
 }
 
 TEST_F(ApplyCamePart4Tiling, apply_came_part4_tiling_empty_tensor)

@@ -50,13 +50,13 @@ struct ApplyCamePart4TilingData {
     int64_t rRcCoreNumToUse = 0;
     int64_t rRcNumOnTailCore = 0;
     int64_t rRcNumPerLoop = 0; // rows per tile
-    int64_t rRcLoopCount = 0;
-    int64_t rRcNumTailLoop = 0;
-    int64_t rRcLoopCountTailCore = 0;
-    int64_t rRcNumTailLoopTailCore = 0;
     int64_t cRcNumPerLoop = 0; // columns per tile
-    int64_t cRcLoopCount = 0;
-    int64_t cRcNumTailLoop = 0;
+
+    // Param phase column split (cores over m in addition to rows), so that
+    // n==1 / few-row shapes don't serialize the whole param update on one core.
+    int64_t cRcNumPerCore = 0; // columns per non-tail column core
+    int64_t cRcCoreNumToUse = 0;
+    int64_t cRcNumOnTailCore = 0; // columns on the tail column core
 };
 
 #endif // _APPLY_CAME_PART4_TILING_DATA_H_
