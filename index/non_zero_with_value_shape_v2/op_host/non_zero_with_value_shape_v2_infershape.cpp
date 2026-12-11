@@ -68,10 +68,18 @@ static ge::graphStatus InferShapeRangeForNonZeroWithValueShapeV2(gert::InferShap
 
 static ge::graphStatus InferDataTypeForNonZeroWithValueShapeV2(gert::InferDataTypeContext* context)
 {
-    OP_CHECK_IF(context->GetInputDataType(kIndexInputIndex) != ge::DT_INT32,
-                OP_LOGE(context->GetNodeName(), "Dtype of index must be int32."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(context->GetInputDataType(kCountInputIndex) != ge::DT_INT32,
-                OP_LOGE(context->GetNodeName(), "Dtype of count must be int32."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        context->GetInputDataType(kIndexInputIndex) != ge::DT_INT32,
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "index",
+                                              Ops::Base::ToString(context->GetInputDataType(kIndexInputIndex)).c_str(),
+                                              "the dtype of index must be int32"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        context->GetInputDataType(kCountInputIndex) != ge::DT_INT32,
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "count",
+                                              Ops::Base::ToString(context->GetInputDataType(kCountInputIndex)).c_str(),
+                                              "the dtype of count must be int32"),
+        return ge::GRAPH_FAILED);
     context->SetOutputDataType(kV2OutValueIndex, context->GetInputDataType(kValueInputIndex));
     context->SetOutputDataType(kV2OutIndexIndex, context->GetInputDataType(kIndexInputIndex));
     return ge::GRAPH_SUCCESS;

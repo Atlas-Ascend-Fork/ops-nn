@@ -25,8 +25,8 @@ static ge::graphStatus InferDataTypeForBucketize(gert::InferDataTypeContext* con
     const ge::DataType* dtype = attrs->GetAttrPointer<ge::DataType>(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, dtype);
     if ((*dtype != ge::DT_INT32) && (*dtype != ge::DT_INT64)) {
-        OP_LOGE(context->GetNodeName(), "Bucketize output dtype must be int32 or int64, got %d",
-                static_cast<int>(*dtype));
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "dtype", Ops::Base::ToString(*dtype).c_str(),
+                                              "the output dtype must be int32 or int64");
         return GRAPH_FAILED;
     }
     context->SetOutputDataType(0, *dtype);
