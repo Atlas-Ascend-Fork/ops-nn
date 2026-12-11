@@ -164,7 +164,7 @@ aclnnStatus aclnnSituGlu(
     <tr>
       <td>linearBeta（double）</td>
       <td>输入</td>
-      <td>公式中的输入linearBeta，上路径线性tanh的缩放系数。小于等于0时上路径不进行变换。</td>
+      <td>公式中的输入linearBeta，up路径线性tanh的缩放系数。小于等于0时up路径不进行变换。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

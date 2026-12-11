@@ -157,7 +157,7 @@ aclnnStatus aclnnAddLayerNormGrad(
       <th>使用说明</th>
       <th>数据类型</th>
       <th>数据格式</th>
-      <th>维度(shape)</th>
+      <th>维度（shape）</th>
       <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
@@ -370,7 +370,7 @@ aclnnStatus aclnnAddLayerNormGrad(
 ## 约束说明
 
 - **功能维度**
-  - 数据类型支持。
+  - 数据类型支持：
 
     <!-- npu="310p" id8 -->
     - <term>Atlas推理系列产品</term>：dy、x1、x2、gamma、dsumOptional、dxOut支持FLOAT32、FLOAT16。

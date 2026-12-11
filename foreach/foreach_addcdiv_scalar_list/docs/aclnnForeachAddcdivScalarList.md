@@ -88,7 +88,7 @@ aclnnStatus aclnnForeachAddcdivScalarList(
     <tr>
       <td>x1（aclTensorList*）</td>
       <td>输入</td>
-      <td>表示进行混合运算中加法的第一个输入Tensor列表。对应公式中的`x1`。</td>
+      <td>表示混合运算中加法的第一个输入张量列表。对应公式中的`x1`。</td>
       <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>shape与入参`x2`、`x3`的shape一致。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -98,7 +98,7 @@ aclnnStatus aclnnForeachAddcdivScalarList(
     <tr>
       <td>x2（aclTensorList*）</td>
       <td>输入</td>
-      <td>表示进行混合运算中除法的第一个输入张量列表。对应公式中的`x2`。</td>
+      <td>表示混合运算中除法的第一个输入张量列表。对应公式中的`x2`。</td>
       <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型、数据格式和shape与入参`x1`一致。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -108,7 +108,7 @@ aclnnStatus aclnnForeachAddcdivScalarList(
     <tr>
       <td>x3（aclTensorList*）</td>
       <td>输入</td>
-      <td>表示进行混合运算中除法的第二个输入张量列表。对应公式中的`x3`。</td>
+      <td>表示混合运算中除法的第二个输入张量列表。对应公式中的`x3`。</td>
      <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型、数据格式和shape与入参`x1`一致。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -118,7 +118,7 @@ aclnnStatus aclnnForeachAddcdivScalarList(
     <tr>
       <td>scalars（aclTensor*）</td>
       <td>输入</td>
-      <td>表示进行混合运算中乘法的第二个输入张量。对应公式中的`scalars`。</td>
+      <td>表示混合运算中乘法的第二个输入张量。对应公式中的`scalars`。</td>
       <td><ul><li>不支持空Tensor（`x1`为空TensorList时除外）。</li><li>元素个数与`x1`中Tensor的个数相等。</li><li>数据类型和数据格式与入参`x1`一致。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>

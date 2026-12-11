@@ -86,7 +86,7 @@ aclnnStatus aclnnQuantMatmul(
       <td>x1</td>
       <td>输入</td>
       <td>公式中的输入x1。</td>
-      <td>维度与x2一致，不支持broadcast。<br>数据类型需要与x2满足<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>。</td>
+      <td>维度与x2一致，不支持Broadcast。<br>数据类型需要与x2满足<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>。</td>
       <td>INT8</td>
       <td>ND</td>
       <td>2-3</td>
@@ -96,7 +96,7 @@ aclnnStatus aclnnQuantMatmul(
       <td>x2</td>
       <td>输入</td>
       <td>公式中的输入x2。</td>
-      <td>维度与x1一致，不支持broadcast。<br>数据类型需要与x1满足<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>。</td>
+      <td>维度与x1一致，不支持Broadcast。<br>数据类型需要与x1满足<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>。</td>
       <td>INT8</td>
       <td>ND</td>
       <td>2-3</td>
@@ -192,7 +192,7 @@ aclnnStatus aclnnQuantMatmul(
       <td>bias的shape(n,)中的n与x2的最后一维不一致。</td>
     </tr>
     <tr>
-      <td>bias存在且m和n均不为0但k为0的空tensor。</td>
+      <td>bias存在且m和n均不为0但k为0的空Tensor。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_RUNTIME_ERROR</td>
@@ -236,7 +236,7 @@ aclnnStatus aclnnQuantMatmul(
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>

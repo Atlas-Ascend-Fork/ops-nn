@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 算子功能：进行l@r矩阵乘计算时，可先通过msModelSlim工具对r矩阵进行无损压缩，减少r矩阵的内存占用大小，然后通过本接口完成无损解压缩，矩阵乘，反量化计算。
+- 算子功能：进行l@r矩阵乘计算时，可先通过msModelSlim工具对r矩阵进行无损压缩，减少r矩阵的内存占用大小，然后通过本接口完成无损解压缩、矩阵乘、反量化计算。
 - 计算公式：
 
 $$
@@ -79,7 +79,7 @@ aclnnStatus aclnnMatmulCompress(
       <th>数据类型</th>
       <th>数据格式</th>
       <th>维度(shape)</th>
-      <th>非连续tensor</th>
+      <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
@@ -298,7 +298,7 @@ aclnnStatus aclnnMatmulCompress(
 2. 对数据进行预处理
 
     **原始权重通过msModelSlim压缩工具生成压缩后的x2、compressIndex以及compressInfo：**
-    使用以下接口时，需对CANN包中msModelSlim压缩工具进行编译，具体操作参考[Gitcode msmodelslim仓](https://gitcode.com/Ascend/msmodelslim)中docs/zh/user_guide/traditional_quantization_v0目录下的foundation_model_compression.md中第5条，权重压缩基本使用流程。
+    使用以下接口时，需对CANN包中msModelSlim压缩工具进行编译，具体操作参考[Gitcode msModelSlim仓](https://gitcode.com/Ascend/msmodelslim)中docs/zh/user_guide/traditional_quantization_v0目录下的foundation_model_compression.md中第5条，权重压缩基本使用流程。
 
     ```python
     from msmodelslim.pytorch.weight_compression import CompressConfig, Compressor

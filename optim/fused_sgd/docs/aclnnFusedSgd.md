@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 算子功能：实现fusedSgd算子。将传统SGD更新过程中原本分散的多个细粒度操作（如梯度缩放、权重衰减、动量更新、参数赋值等）融合为单个NPU Kernel执行。
+- 算子功能：实现fusedSgd算子，将传统SGD更新过程中原本分散的多个细粒度操作（如梯度缩放、权重衰减、动量更新、参数赋值等）融合为单个NPU Kernel执行。
 - 计算公式：
 
   $$
@@ -273,9 +273,9 @@ aclnnStatus aclnnFusedSgd(
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
       <td><ul><li>paramsRef、gradsRef、momentumBufferListOptionalRef、gradScaleOptional的数据类型不在支持的范围之内。</li>
-      <li>paramsRef、gradsRef与momentumBufferListOptionalRef及其中各个tensor的数据类型不同。</li>
-      <li>paramsRef、gradsRef与momentumBufferListOptionalRef中tensor的shape维度大于8。</li>
-      <li>paramsRef、gradsRef与momentumBufferListOptionalRef（momentumBufferListOptionalRef不为空时）中相同索引tensor的shape不同。</li>
+      <li>paramsRef、gradsRef与momentumBufferListOptionalRef及其中各个Tensor的数据类型不同。</li>
+      <li>paramsRef、gradsRef与momentumBufferListOptionalRef中Tensor的shape维度大于8。</li>
+      <li>paramsRef、gradsRef与momentumBufferListOptionalRef（momentumBufferListOptionalRef不为空时）中相同索引Tensor的shape不同。</li>
       <li>paramsRef、gradsRef与momentumBufferListOptionalRef（momentumBufferListOptionalRef不为空时）中有空指针。</li>
       <li>lr、momentum、weightDecay、dampening的值小于0。</li>
       </ul></td>
@@ -330,12 +330,12 @@ aclnnStatus aclnnFusedSgd(
 ## 约束说明
 
 1. paramsRef、gradsRef、momentumBufferListOptionalRef、gradScaleOptional的数据类型在支持的范围之内。
-2. paramsRef、gradsRef与momentumBufferListOptionalRef及其中各个tensor具有相同的数据类型。
-3. paramsRef、gradsRef与momentumBufferListOptionalRef中tensor的shape维度小于等于8。
-4. paramsRef、gradsRef与momentumBufferListOptionalRef（momentumBufferListOptionalRef不为空时）中相同索引tensor的shape相同。
+2. paramsRef、gradsRef与momentumBufferListOptionalRef及其中各个Tensor具有相同的数据类型。
+3. paramsRef、gradsRef与momentumBufferListOptionalRef中Tensor的shape维度小于等于8。
+4. paramsRef、gradsRef与momentumBufferListOptionalRef（momentumBufferListOptionalRef不为空时）中相同索引Tensor的shape相同。
 5. paramsRef、gradsRef与momentumBufferListOptionalRef（momentumBufferListOptionalRef不为空时）中不能有空指针。
 6. lr、momentum、weightDecay、dampening的值大于等于0。
-7. gradScale不等于0。
+7. gradScaleOptional不等于0。
 
 ## 调用示例
 

@@ -305,7 +305,7 @@ aclnnStatus aclnnAvgPool2dBackward(
 
 ## aclnnAvgPool2dBackward
 
-- **参数说明**
+- **参数说明**：
   <table style="undefined;table-layout: fixed; width: 1166px"><colgroup>
   <col style="width: 173px">
   <col style="width: 133px">

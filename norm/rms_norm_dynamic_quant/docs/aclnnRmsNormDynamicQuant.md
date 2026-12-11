@@ -112,7 +112,7 @@ aclnnStatus aclnnRmsNormDynamicQuant(
     <tr>
       <td>x（const aclTensor*）</td>
       <td>输入</td>
-      <td>表示归一化过程中的源数据张量。对应公式中的x。</td>
+      <td>表示归一化过程中的源数据张量，对应公式中的x。</td>
       <td>不支持空Tensor。</td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -122,7 +122,7 @@ aclnnStatus aclnnRmsNormDynamicQuant(
     <tr>
       <td>gamma（const aclTensor*）</td>
       <td>输入</td>
-      <td>表示归一化过程中的权重张量。对应公式中的gamma。</td>
+      <td>表示归一化过程中的权重张量，对应公式中的gamma。</td>
       <td><ul><li>不支持空Tensor。</li><li>数据类型需要与x保持一致。</li><li>shape需要与x最后一维一致。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -132,7 +132,7 @@ aclnnStatus aclnnRmsNormDynamicQuant(
     <tr>
       <td>smoothScalesOptional（const aclTensor*）</td>
       <td>输入</td>
-      <td>表示量化过程中使用的smoothScale张量。对应公式中的smoothScalesOptional。</td>
+      <td>表示量化过程中使用的smoothScale张量，对应公式中的smoothScalesOptional。</td>
       <td><ul><li>不支持空Tensor。</li><li>可选参数，支持传入空指针。</li><li>shape和数据类型需要与gamma保持一致。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -142,7 +142,7 @@ aclnnStatus aclnnRmsNormDynamicQuant(
     <tr>
       <td>betaOptional（const aclTensor*）</td>
       <td>输入</td>
-      <td>表示归一化过程中的偏置项。对应公式中的beta。</td>
+      <td>表示归一化过程中的偏置项，对应公式中的beta。</td>
       <td><ul><li>不支持空Tensor。</li><li>可选参数，支持传入空指针。</li><li>shape和数据类型需要与gamma保持一致。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>

@@ -47,7 +47,7 @@
   swigluOut_i = Swish(A_i) * B_i = \frac{A_i}{1 + e^{-A_i}} * B_i
   $$
 
-  - SwiGLU反向计算：
+  - SwiGLU反向梯度计算：
 
   $$
   grad\_A = yGrad * B * sigmoid(A) * (1 + A - (A * sigmoid(A))) \\
@@ -71,7 +71,7 @@
   P_i = cast\_to\_dst\_type(V_i/mxscale1, round\_mode), \space i\space from\space 1\space to\space 32
   $$
 
-- **-2轴量化（行方向）**：将SwiGLU结果在-2轴上按照32个数进行分组，一组32个数 $\{V_j\}_{j=1}^{32}$量化为$\{mxscale2, \{P_j\}_{j=1}^{32}\}$
+- **-2轴量化（行方向）**：将SwiGLU反向梯度结果在-2轴上按照32个数进行分组，一组32个数 $\{V_j\}_{j=1}^{32}$量化为$\{mxscale2, \{P_j\}_{j=1}^{32}\}$
 
   $$
   shared\_exp = floor(log_2(max_j(|V_j|))) - emax

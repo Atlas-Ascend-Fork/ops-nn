@@ -259,7 +259,7 @@ aclnnStatus aclnnForeachAddScalarList(
   <!-- end id10 -->
 
   <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>
+  - <term>Ascend 950PR&950DT系列产品</term>：
     x与out的tensorList长度（包含的Tensor个数）需一致。
   <!-- end id11 -->
 

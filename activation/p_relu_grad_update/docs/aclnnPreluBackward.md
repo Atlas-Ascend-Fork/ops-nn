@@ -98,7 +98,7 @@ aclnnStatus aclnnPreluBackward(
       <td>gradOutput（aclTensor*）</td>
       <td>输入</td>
       <td>反向传播的梯度值，公式中的gradOutput。</td>
-      <td><ul><li>支持空Tensor，输入不支持包含±inf或nan。</li><li>dtype需要与self相同。</li><li>shape需要与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>，且Broadcast后shape与self的shape相等。</li></ul></td>
+      <td><ul><li>支持空Tensor，输入不支持包含±inf或nan。</li><li>dtype需要与self相同。</li><li>shape需要与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast关系</a>，且Broadcast后shape与self的shape相等。</li></ul></td>
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -128,7 +128,7 @@ aclnnStatus aclnnPreluBackward(
       <td>gradInput（aclTensor*）</td>
       <td>输出</td>
       <td>为self的梯度值。</td>
-      <td><ul><li>dtype需要与self相同。</li><li>shape需要与gradOutput满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li><li>gradInput的shape和数据类型与self的相同。</li></ul></td>
+      <td><ul><li>dtype需要与self相同。</li><li>shape需要与gradOutput满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">Broadcast关系</a>。</li><li>gradInput的shape和数据类型与self的相同。</li></ul></td>
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -213,7 +213,7 @@ aclnnStatus aclnnPreluBackward(
       <td>weight的元素个数为1时，gradWeight的shape与weight不相同。</td>
     </tr>
     <tr>
-      <td>gradOutput和self的shape不满足broadcast关系，或广播后的shape与self的shape不一致。</td>
+      <td>gradOutput和self的shape不满足Broadcast关系，或Broadcast后的shape与self的shape不一致。</td>
     </tr>
   </tbody></table>
 

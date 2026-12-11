@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：完成GRU（门控循环单元）单时间步的融合反向梯度计算。输入上游梯度 `gradHy (B, H)` 与前向 `_thnn_fused_gru_cell` 保存的 `storage (B, 5H)`（行内按 `[r, z, n, hx, hn]` 五个H宽平面顺序存放），单kernel融合计算5 路梯度输出。对标PyTorch `aten::_thnn_fused_gru_cell_backward`。
+- 接口功能：完成GRU（门控循环单元）单时间步的融合反向梯度计算。输入上游梯度 `gradHy (B, H)` 与前向 `_thnn_fused_gru_cell` 保存的 `storage (B, 5H)`（行内按 `[r, z, n, hx, hn]` 五个H宽平面顺序存放），单kernel融合计算5路梯度输出。对标PyTorch `aten::_thnn_fused_gru_cell_backward`。
 - 计算公式：
 
   对每个batch行 $b \in [0, B)$、hidden列 $j \in [0, H)$，从 `storage` 行内拆分五个平面（$h = H$）：
@@ -120,7 +120,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
       <td>storage（const aclTensor*）</td>
       <td>输入</td>
       <td>前向 _thnn_fused_gru_cell保存的storage，行内按 [r, z, n, hx, hn] 五个H宽平面顺序存放，对应计算公式中r、z、n、hx、hn。</td>
-      <td><li>支持空Tensor。</li><li>数据类型与gradHy保持一致。</li><li>shape须满足 (B, 5H) 约束，即第二维为gradHy第二维（H）的5 倍，B维与gradHy一致。</li><li>支持非连续Tensor（框架自动归一为连续后计算）。</li></td>
+      <td><li>支持空Tensor。</li><li>数据类型与gradHy保持一致。</li><li>shape须满足 (B, 5H) 约束，即第二维为gradHy第二维（H）的5倍，B维与gradHy一致。</li><li>支持非连续Tensor（框架自动归一为连续后计算）。</li></td>
       <td>数据类型与gradHy保持一致。</td>
       <td>ND</td>
       <td>2，(B, 5H)</td>
@@ -253,7 +253,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
       <td>输出的shape与派生期望不符（gradInputGatesOut、gradHiddenGatesOut期望(B, 3H)，gradHxOut期望(B, H)，两路bias在hasBias=true时期望(3H,)）。</td>
     </tr>
     <tr>
-      <td>当前芯片非Ascend 950PR&Ascend 950DT系列产品（IsRegbase门控拒绝：本算子仅支持Ascend 950PR&Ascend 950DT系列产品）。</td>
+      <td>当前芯片非Ascend 950PR&950DT系列产品（IsRegbase门控拒绝：本算子仅支持Ascend 950PR&950DT系列产品）。</td>
     </tr>
     </tbody></table>
 

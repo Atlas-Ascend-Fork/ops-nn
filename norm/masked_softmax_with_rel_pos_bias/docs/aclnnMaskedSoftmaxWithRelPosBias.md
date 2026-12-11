@@ -266,7 +266,7 @@ aclnnStatus aclnnMaskedSoftmaxWithRelPosBias(
   - 空Tensor不支持；输出为空时接口返回成功但不保证结果；attenMaskOptional或relativePosBias为空且输出非空时报错。
 
 - 数据格式约束：
-  - ACLNN接口按ND布局解释输入/输出；NCHW、NCDHW等与ND同布局的格式可接受。
+  - aclnn接口按ND布局解释输入/输出；NCHW、NCDHW等与ND同布局的格式可接受。
 
 <!-- npu="310p" id8 -->
 - <term>Atlas推理系列产品</term>：不支持入参x的最后一个维度S2非32Byte对齐的场景。
@@ -276,7 +276,7 @@ aclnnStatus aclnnMaskedSoftmaxWithRelPosBias(
 
   - 对于attenMaskOptional存在的情况：
 
-    ```tex
+    ```text
     对于FLOAT类型，公式如下：
     dtypeSize = 4;
     xSize = s2AlignedSize * dtypeSize;
@@ -291,7 +291,7 @@ aclnnStatus aclnnMaskedSoftmaxWithRelPosBias(
 
   - 对于attenMaskOptional不存在的情况：
 
-    ```tex
+    ```text
     对于FLOAT类型，公式如下：
     dtypeSize = 4;
     xSize = s2AlignedSize * dtypeSize;

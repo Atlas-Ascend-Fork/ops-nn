@@ -234,7 +234,7 @@ aclnnStatus aclnnMaxPool3dWithArgmaxBackward(
       <td>kernelSize中存在小于等于0的数值。</td>
     </tr>
     <tr>
-      <td>stride的长度不等于0，1或3。</td>
+      <td>stride的长度不等于0、1或3。</td>
     </tr>
     <tr>
       <td>stride中存在小于等于0的数值。</td>
@@ -308,7 +308,7 @@ aclnnStatus aclnnMaxPool3dWithArgmaxBackward(
 
 - 未支持类型说明：
   - DOUBLE：指令不支持DOUBLE。
-  - 是否支持空tensor：不支持空进空出。
+  - 是否支持空Tensor：不支持空进空出。
 
 - 边界值场景说明：
   - 当输入是Inf时，输出为Inf。

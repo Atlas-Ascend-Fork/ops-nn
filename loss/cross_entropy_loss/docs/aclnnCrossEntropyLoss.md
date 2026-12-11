@@ -55,7 +55,7 @@
   则各归约方式下的损失为：
 
   $$
-  loss=\begin{cases}(1-labelSmoothing)*mean_n+\frac{labelSmoothing}{C}*\frac{\sum_{n=1}^Nsmooth_n}{\sum_{n=1}^Nweight_{y_n}*1\{y_n\ !=\ ignoreIndex \}},&\text{if reductionOptional = ‘mean’} \\(1-labelSmoothing)*\sum_{n=1}^Nl_n+\frac{labelSmoothing}{C}*\sum_{n=1}^Nsmooth_n,&\text{if reductionOptional = ‘sum’}\\(1-labelSmoothing)*l_n+\frac{labelSmoothing}{C}*smooth_n,&\text{if reductionOptional = ‘none’}\end{cases}
+  loss=\begin{cases}(1-labelSmoothing)*mean_n+\frac{labelSmoothing}{C}*\frac{\sum_{n=1}^Nsmooth_n}{\sum_{n=1}^Nweight_{y_n}*1\{y_n\ !=\ ignoreIndex \}},&\text{if reductionOptional = 'mean'} \\(1-labelSmoothing)*\sum_{n=1}^Nl_n+\frac{labelSmoothing}{C}*\sum_{n=1}^Nsmooth_n,&\text{if reductionOptional = 'sum'}\\(1-labelSmoothing)*l_n+\frac{labelSmoothing}{C}*smooth_n,&\text{if reductionOptional = 'none'}\end{cases}
   $$
 
   zloss计算公式为（当前版本未实现，仅作接口语义说明）：
@@ -318,7 +318,7 @@ aclnnStatus aclnnCrossEntropyLoss(
         <td>传入的input的N不为0且C为0。</td>
       </tr>
       <tr>
-        <td>传入的lossOut的shape与reductionOptional不自洽（reductionOptional为"none"时应与input第0维一致，否则应为[1]）。</td>
+        <td>传入的lossOut的shape与reductionOptional不自洽（reductionOptional为"none"时应与input第零维一致，否则应为[1]）。</td>
       </tr>
       <tr>
       <td>reductionOptional不为"none"时，传入的zlossOut的元素个数不为1（元素个数为0表示不需要该输出，跳过校验）。</td>
@@ -401,7 +401,7 @@ aclnnStatus aclnnCrossEntropyLoss(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```c++
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

@@ -94,7 +94,7 @@ aclnnStatus aclnnScatterList(
       <td>varRef（aclTensorList*）</td>
       <td>输入/输出</td>
       <td>待被更新的张量列表。</td>
-      <td>张量列表中的各tensor的shape与updates满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>各tensor的数据类型需与updates数据类型相同。</td>
+      <td>张量列表中的各Tensor的shape与updates满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>各Tensor的数据类型需与updates数据类型相同。</td>
       <td>INT8、INT16、INT32、UINT8、UINT16、UINT32、FLOAT16、BFLOAT16、FLOAT</td>
       <td>ND</td>
       <td>0-8</td>
@@ -114,7 +114,7 @@ aclnnStatus aclnnScatterList(
       <td>updates（aclTensor*）</td>
       <td>输入</td>
       <td>需要更新到var上的值张量。</td>
-      <td>数据类型需与var中的tensor数据类型相同。<br>shape需要与var中各tensor的shape满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</td>
+      <td>数据类型需与var中的Tensor数据类型相同。<br>shape需要与var中各Tensor的shape满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</td>
       <td>INT8、INT16、INT32、UINT8、UINT16、UINT32、FLOAT16、BFLOAT16、FLOAT</td>
       <td>ND</td>
       <td>0-8</td>
@@ -195,12 +195,12 @@ aclnnStatus aclnnScatterList(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的tensor或tensorList是空指针。</td>
+      <td>传入的Tensor或tensorList是空指针。</td>
     </tr>
     <tr>
       <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="4">161002</td>
-      <td>varRef中tensor的数据类型不在支持的范围之内。</td>
+      <td>varRef中Tensor的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>indice的数据类型不在支持的范围之内。</td>
@@ -209,7 +209,7 @@ aclnnStatus aclnnScatterList(
       <td>reduceOptional参数不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>varRef中tensor与updates的数据类型不一致。</td>
+      <td>varRef中Tensor与updates的数据类型不一致。</td>
     </tr>
   </tbody></table>
 
@@ -265,7 +265,7 @@ aclnnStatus aclnnScatterList(
   - updates：维度数等于varRef中单个张量的维度数加1；第一维大小等于B；axis轴的大小不大于varRef对应轴；其余维度与varRef一致。
   - indice：shape支持1维或2维。1维时shape为(B,)，只给出写入起始位置；2维时shape为(B, 2)，给出写入起始位置与长度。
   - maskOptional：shape支持1维，第一维大小等于B。
-  - axis：归一化（负数按updates的维度数折算）后的取值必须落在开区间(0, updates的维度数)内，即不能指向第0维，也不能越界。默认值-2要求updates的维度数大于等于3。
+  - axis：归一化（负数按updates的维度数折算）后的取值必须落在开区间(0, updates的维度数)内，既不能指向第0维，也不能越界。默认值-2要求updates的维度数大于等于3。
 
 - indice语义（取值范围见参数说明，取值由调用方保证，算子不做校验）：indice给出的是**写入起始位置**，不是散射目标下标。写入是从该位置开始的一段连续区间。
   - 1维：`indice[i]`为第i个张量的写入起始位置，写入长度为updates在axis轴上的大小。

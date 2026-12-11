@@ -231,13 +231,13 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
       <td>gradOutput、self、target、out的数据类型和数据格式不在支持的范围内。</td>
       </tr>
       <tr>
-      <td>当weightOptional和posWeightOptional不为空指针，其数据类型和数据格式不在支持的范围内。</td>
+      <td>当weightOptional和posWeightOptional不为空指针时，其数据类型和数据格式不在支持的范围内。</td>
       </tr>
       <tr>
       <td>self、target、out的shape不一致。</td>
       </tr>
       <tr>
-      <td>当weightOptional和posWeightOptional不为空指针，其shape不能<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>到self的shape。</td>
+      <td>当weightOptional和posWeightOptional不为空指针时，其shape不能<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>到self的shape。</td>
       </tr>
       <tr>
       <td>gradOutput不能<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>到self的shape。</td>

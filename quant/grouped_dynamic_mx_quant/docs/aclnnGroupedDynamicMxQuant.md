@@ -210,7 +210,7 @@ aclnnStatus aclnnGroupedDynamicMxQuant(
   <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_NULLPTR</td>
       <td rowspan="2">161001</td>
-      <td>如果传入参数是必选输入，输出或者必选属性，且是空指针，则返回161001。</td>
+      <td>如果传入参数是必选输入、输出或者必选属性，且是空指针，则返回161001。</td>
   </tr>
   <tr>
     <td>传入的roundMode是空指针。</td>

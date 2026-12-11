@@ -84,7 +84,7 @@ aclnnStatus aclnnForeachZeroInplace(
       <td>x（aclTensorList*）</td>
       <td>输入/输出</td>
       <td>表示进行置0运算的输入和输出张量列表，对应公式中的`x`。</td>
-      <td><ul><li>支持空Tensor。</li><li>Tensor列表的Tensor数量取值范围为0~256，数量为0（空列表）时接口直接返回成功、不执行计算。</li><li>该参数中所有Tensor的数据类型保持一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>TensorList中的Tensor数量取值范围为0~256，数量为0（空列表）时接口直接返回成功、不执行计算。</li><li>该参数中所有Tensor的数据类型保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、INT16、INT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -149,7 +149,7 @@ aclnnStatus aclnnForeachZeroInplace(
       <td>x中的Tensor维度超过8维。</td>
     </tr>
     <tr>
-      <td>x的长度超过256个。</td>
+      <td>x的长度超过256。</td>
     </tr>
   </tbody></table>
 

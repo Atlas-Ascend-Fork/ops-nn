@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：完成张量x1与张量x2量化的矩阵乘计算，支持K-C、MX、T-C[量化模式](../../../docs/zh/context/quant_mode_introduction.md)。仅支持三维的Tensor传入。Tensor支持转置，转置序列根据传入的数组进行变更。permX1代表张量x1的转置序列，permX2代表张量x2的转置序列，序列值为0的是batch维度，其余两个维度做矩阵乘法。
+- 接口功能：完成张量x1与张量x2量化的矩阵乘计算，支持K-C、MX、T-C[量化模式](../../../docs/zh/context/quant_mode_introduction.md)。仅支持三维的Tensor传入。Tensor支持转置，转置序列根据传入的数组进行变更。permX1代表张量x1的转置序列，permX2代表张量x2的转置序列，序列值为0的是Batch维度，其余两个维度做矩阵乘法。
 
 - 示例：
   假设x1的shape是(M, B, K)，x2的shape是(B, K, N)，x1Scale和x2Scale不为None，batchSplitFactor等于1时，计算输出out的shape是(M, B, N)。
@@ -166,7 +166,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
         <td>
         <ul>
           <li>取值为1，表示输出矩阵类型为FLOAT16。</li>
-          <li>取值为27，表示输出矩阵类型为BFLOAT16。INT8 W8A8 仅支持该取值。</li>
+          <li>取值为27，表示输出矩阵类型为BFLOAT16。INT8 W8A8仅支持该取值。</li>
           <li>取值为34，表示输出矩阵类型为HIFLOAT8（仅在T-C量化支持）。</li>
         </ul>
         </td>
@@ -369,7 +369,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
 
 <!-- npu="950" id8 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
-  - K-C[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，K仅支持512，N仅支持128。x1Scale和x2Scale仅支持1维，并且x1Scale要求shape为(M,), x2Scale要求shape为(N,)，groupSize仅支持配置为0，其他取值不生效。x1/x2输入支持FLOAT8_E5M2、FLOAT8_E4M3FN两种类型，x1Scale/x2Scale仅支持FLOAT32类型。
+  - K-C[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，K仅支持512，N仅支持128。x1Scale和x2Scale仅支持1维，并且x1Scale要求shape为(M,)，x2Scale要求shape为(N,)，groupSize仅支持配置为0，其他取值不生效。x1/x2输入支持FLOAT8_E5M2、FLOAT8_E4M3FN两种类型，x1Scale/x2Scale仅支持FLOAT32类型。
   - MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，支持MXFP8和MXFP4两种数据类型。K仅支持64的倍数。x1Scale和x2Scale仅支持4维，并且x1Scale要求shape为(M, B, K/64, 2)，当permX2为[0, 1, 2]时，x2Scale要求shape为(B, K/64, N, 2)；当permX2为[0, 2, 1]时，x2Scale要求shape为(B, N, K/64, 2)。groupSize的groupSizeM和groupSizeN仅支持0或1，groupSizeK仅支持32。x1/x2输入支持FLOAT8_E4M3FN、FLOAT4_E2M1数据类型，x1Scale/x2Scale仅支持FLOAT8_E8M0类型。MXFP4且permX2为[0, 1, 2]时，N必须为偶数（FLOAT4_E2M1沿N轴拼包，两个FP4值占一个字节），N为奇数时接口返回参数错误。
   - T-C[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，仅支持静态量化，x1Scale支持配置为空或(1,)，x2Scale要求shape为(N,)，groupSize配置不生效。x1Scale非空时仅支持UINT64/INT64类型，x2Scale需经过[trans_quant_param](../../../quant/trans_quant_param_v2/docs/aclnnTransQuantParamV2.md)预处理转换为UINT64/INT64类型，x1/x2仅支持HIFLOAT8类型。
   - groupSize相关约束：

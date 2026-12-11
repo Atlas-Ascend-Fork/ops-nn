@@ -100,7 +100,7 @@ $$
 
 **Clamp的作用**：
 
-- $\mathbf{x}_0$（门控分支）限制为正值范围$[0, c]$，防止sigmoid梯度消失
+- $\mathbf{x}_0$（门控分支）限制为正值范围$[0, c]$，防止Sigmoid梯度消失
 - $\mathbf{x}_1$（线性分支）限制为对称范围$[-c, c]$，防止数值溢出
 
 </details>
@@ -133,7 +133,7 @@ t_4[n, d] &= \frac{\mathbf{x}_0'[n, d]}{t_3[n, d]} = \text{Swish}(\mathbf{x}_0'[
 $$
 
 **yOrigin输出**：
-outputOrigin设置为True时，`yOrigin`输出SwiGLU的结果$\mathbf{y}_{\text{swiglu}}$。
+outputOrigin设置为true时，`yOrigin`输出SwiGLU的结果$\mathbf{y}_{\text{swiglu}}$。
 
 </details>
 
@@ -681,7 +681,7 @@ aclnnStatus aclnnSwigluGroupQuant(
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>多个输入tensor之间的shape信息不匹配、输入属性不在取值范围（详见参数说明）。</td>
+      <td>多个输入Tensor之间的shape信息不匹配、输入属性不在取值范围（详见参数说明）。</td>
     </tr>
   </tbody></table>
 

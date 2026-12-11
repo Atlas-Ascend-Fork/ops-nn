@@ -87,7 +87,7 @@ aclnnStatus aclnnQuantMatmulV2(
       <td>x1</td>
       <td>输入</td>
       <td>公式中的输入x1。</td>
-      <td>在adjX1为false情况下各个维度表示：（batch，m，k）。<br>在adjX1为true情况下各个维度表示：（batch，k，m），batch可不存在。</td>
+      <td>在adjX1为false情况下各个维度表示：（Batch，m，k）。<br>在adjX1为true情况下各个维度表示：（Batch，k，m），Batch可不存在。</td>
       <td>INT8</td>
       <td>ND</td>
       <td>2-3</td>
@@ -97,7 +97,7 @@ aclnnStatus aclnnQuantMatmulV2(
       <td>x2</td>
       <td>输入</td>
       <td>公式中的输入x2。</td>
-      <td>在adjX2为false情况下各个维度表示：（batch，k，n）。<br>在adjX2为true情况下各个维度表示：（batch，n，k），batch可不存在，其中k与x1的shape中的k一致。</td>
+      <td>在adjX2为false情况下各个维度表示：（Batch，k，n）。<br>在adjX2为true情况下各个维度表示：（Batch，n，k），Batch可不存在，其中k与x1的shape中的k一致。</td>
       <td>INT8</td>
       <td>ND</td>
       <td>2-3</td>
@@ -127,7 +127,7 @@ aclnnStatus aclnnQuantMatmulV2(
       <td>adjX1</td>
       <td>输入</td>
       <td>表示x1的输入shape是否包含transpose。</td>
-      <td>在adjX1为false情况下各个维度表示：（batch，m，k）。<br>在adjX1为true情况下各个维度表示：（batch，k，m），batch可不存在。</td>
+      <td>在adjX1为false情况下各个维度表示：（Batch，m，k）。<br>在adjX1为true情况下各个维度表示：（Batch，k，m），Batch可不存在。</td>
       <td>bool</td>
       <td>-</td>
       <td>-</td>
@@ -137,7 +137,7 @@ aclnnStatus aclnnQuantMatmulV2(
       <td>adjX2</td>
       <td>输入</td>
       <td>表示x2的输入shape是否包含transpose。</td>
-      <td>在adjX2为false情况下各个维度表示：（batch，k，n）。<br>在adjX2为true情况下各个维度表示：（batch，n，k），batch可不存在。</td>
+      <td>在adjX2为false情况下各个维度表示：（Batch，k，n）。<br>在adjX2为true情况下各个维度表示：（Batch，n，k），Batch可不存在。</td>
       <td>bool</td>
       <td>-</td>
       <td>-</td>
@@ -147,7 +147,7 @@ aclnnStatus aclnnQuantMatmulV2(
       <td>out</td>
       <td>输出</td>
       <td>公式中的输出out。</td>
-      <td>（batch，m，n），batch可不存在，支持x1与x2的batch维度broadcast，输出batch与broadcast之后的batch一致，m、n分别与x1的m、x2的n一致。</td>
+      <td>（Batch，m，n），Batch可不存在，支持x1与x2的Batch维度Broadcast，输出Batch与Broadcast之后的Batch一致，m、n分别与x1的m、x2的n一致。</td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>2-3</td>
@@ -213,7 +213,7 @@ aclnnStatus aclnnQuantMatmulV2(
       <td>deqScale的大小不是x2中的n的大小按照16向上取整后的值。</td>
     </tr>
     <tr>
-      <td>bias存在且m和n均不为0但k为0的空tensor。</td>
+      <td>bias存在且m和n均不为0但k为0的空Tensor。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_RUNTIME_ERROR</td>
@@ -257,7 +257,7 @@ aclnnStatus aclnnQuantMatmulV2(
     <tr>
       <td>stream</td>
       <td>输入</td>
-      <td>指定执行任务的Stream。</td>
+      <td>指定执行任务的stream。</td>
     </tr>
   </tbody>
   </table>

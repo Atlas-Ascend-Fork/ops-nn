@@ -203,7 +203,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>axis（int64_t）</td>
       <td>输入</td>
-      <td>表示需要进行量化的elementwise轴，其他的轴做broadcast，指定的轴不能超过输入`x1`的维度数。当前仅支持-1，传其他值均不生效。</td>
+      <td>表示需要进行量化的elementwise轴，其他的轴做Broadcast，指定的轴不能超过输入`x1`的维度数。当前仅支持-1，传其他值均不生效。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -398,7 +398,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
 - 参数表中标注支持非连续的输入由本接口连续化，启用的输出回写到调用者提供的视图。
 
 <!-- npu="950" id15 -->
-- <term>Ascend 950PR&950DT系列产品</term>的RMS归约覆盖`gamma`对应的完整归一化尾轴；`axis=-1`不把多维`gamma`的归约限制为最后一维。元素值约束（如除法量化的scale非零）由调用方保证，API不逐元素扫描Tensor并返回专用参数错误码。
+- <term>Ascend 950PR&950DT系列产品</term>的RmsNorm覆盖`gamma`对应的完整归一化尾轴；`axis=-1`不把多维`gamma`的归约限制为最后一维。元素值约束（如除法量化的scale非零）由调用方保证，API不逐元素扫描Tensor并返回专用参数错误码。
 <!-- end id15 -->
 - 参数`x1`、`x2`、`gamma`、`scales1`、`scales2Optional`、`zeroPoints1Optional`、`zeroPoints2Optional`、`betaOptional`、`y1Out`、`y2Out`、`xOut`、`rmsNormOut`的shape中每一维大小都不大于INT32的最大值2147483647。
 

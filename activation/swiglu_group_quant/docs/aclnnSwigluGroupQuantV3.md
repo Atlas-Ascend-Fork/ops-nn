@@ -30,12 +30,12 @@
 用于指定`groupIndexOptional`的列表格式：
 
 - **groupListType=1**：一维INT64 count列表`[G]`，每个元素表示对应组的token数。
-- **groupListType=2**：INT64二元组列表`[E, 2]`，每行为`[group_id, count]`，仅第二列count参与计算；支持非连续输入，由ACLNN自动转为连续布局。
-- **groupListType=其他值不支持**。类型2的group_id不参与求和、索引或token重排。
+- **groupListType=2**：INT64二元组列表`[E, 2]`，每行为`[group_id, count]`，仅第二列count参与计算；支持非连续输入，由aclnn自动转为连续布局。
+- **groupListType=其他值不支持**。groupListType=2的group_id不参与求和、索引或token重排。
 
 V3保留各量化模式的计算和参数约束。`quantMode=0/1`支持有效token前缀截断，
 `quantMode=2/3`支持按组HiFloat8量化；`quantMode=5`仍不支持`groupIndexOptional`和`scaleOptional`。
-在支持HiFloat4的平台和CANN版本上，`quantMode=4`同样支持count/pair格式的有效token前缀截断。
+在支持HiFloat4的平台和CANN版本上，`quantMode=4`同样支持count列表/二元组列表格式的有效token前缀截断。
 
 > **与V1/V2的关系**：V3在`bias`之后、输出参数之前新增`int64_t groupListType`。
 > V1/V2保持原函数签名，并自动使用`groupListType=1`；V3调用时需显式传入该参数。
@@ -48,14 +48,14 @@ V3保留各量化模式的计算和参数约束。`quantMode=0/1`支持有效tok
 **基础计算流程**
 
 ```txt
-步骤一：GroupIndex处理（可选）→ 确定有效token数或各组token区间
+步骤一：groupIndex处理（可选）→ 确定有效token数或各组token区间
 步骤二：输入切分、Clamp处理（可选）与SwiGLU激活
 步骤三：Weight加权（可选）
 步骤四：按quantMode执行量化
 ```
 
 <details>
-<summary><strong>步骤一：GroupIndex处理（可选）</strong></summary>
+<summary><strong>步骤一：groupIndex处理（可选）</strong></summary>
 
 定义组数$L$及每组token数$c_g$：
 
@@ -67,7 +67,7 @@ c_g =
 \end{cases}
 $$
 
-count必须非负。类型2中的第一列group_id仅为标识，不作为输入或scale的访问下标。
+count必须非负。groupListType=2中的第一列group_id仅为标识，不作为输入或scale的访问下标。
 
 **quantMode=0/1/4：有效token前缀截断**
 
@@ -78,8 +78,8 @@ $$
 仅处理前$T_{\text{valid}}$个token，只保证该前缀的输出有效，输出shape保持不变。
 未提供`groupIndexOptional`时，$T_{\text{valid}}=T$。
 
-例如，类型1的`[2, 3, 0]`与类型2的`[[7, 2], [1, 3], [9, 0]]`都表示前5个token有效
-（假设$T\geq5$）。Block/MX/HiFloat4的类型2归约要求count及其总和处于int32非负范围。
+例如，groupListType=1的`[2, 3, 0]`与groupListType=2的`[[7, 2], [1, 3], [9, 0]]`都表示前5个token有效
+（假设$T\geq5$）。Block/MX/HiFloat4的groupListType=2归约要求count及其总和处于int32非负范围。
 
 **quantMode=2/3：按组HiFloat8量化**
 
@@ -91,7 +91,7 @@ $$
 
 - 静态量化（mode 2）：第$g$组使用输入`scaleOptional[g]`作为invScale。
 - 动态量化（mode 3）：独立统计第$g$组的量化scale，并写入`yScaleOut[g]`。
-- 类型2的scale按pair的行顺序对应，长度为$E$；不使用group_id作为下标。
+- groupListType=2的scale按二元组的行顺序对应，长度为$E$；不使用group_id作为下标。
 - count总和不得超过$T$。未覆盖的尾部token的量化输出填0；启用`outputOrigin`时，尾部仍输出weight加权前的SwiGLU结果。
 - 未提供`groupIndexOptional`时，将所有token作为一组处理。
 
@@ -165,7 +165,7 @@ mode 5支持FLOAT16、BFLOAT16或FLOAT32的weight，乘法按FP32计算后再次
 - **quantMode=2**：HiFloat8静态量化，使用`scaleOptional`中的invScale。
 - **quantMode=3**：HiFloat8动态量化，按组或按整个输入计算FLOAT32 scale并写入`yScaleOut`。
 - **quantMode=4**：HiFloat4量化，特征维按64个元素分组；仅在支持的平台及CANN版本上可用。
-- **quantMode=5**：CuBLAS兼容MX FP8量化，特征维按32个元素计算一个FLOAT8_E8M0 scale，无amax下限。
+- **quantMode=5**：cuBLAS兼容MX FP8量化，特征维按32个元素计算一个FLOAT8_E8M0 scale，无amax下限。
 
 mode 1的FP8路径在计算scale前将amax限制为不小于$10^{-4}$；mode 5不设置该下限，
 全零块的scale编码和量化乘数均为0。两者均使用E8M0 scale，但中间舍入和边界值处理不同。
@@ -215,7 +215,7 @@ aclnnStatus aclnnSwigluGroupQuantV3(
 
 - **参数说明：**
 
-  x、weightOptional和groupIndexOptional支持非连续Tensor。ACLNN接口会在执行算子前自动将其转为连续布局，内核按转换后的连续数据访问；连续化所需的workspace包含在GetWorkspaceSize返回值中。
+  x、weightOptional和groupIndexOptional支持非连续Tensor。aclnn接口会在执行算子前自动将其转为连续布局，内核按转换后的连续数据访问；连续化所需的workspace包含在GetWorkspaceSize返回值中。
 
   <table style="undefined;table-layout: fixed; width: 1480px"><colgroup>
   <col style="width: 260px">
@@ -263,7 +263,7 @@ aclnnStatus aclnnSwigluGroupQuantV3(
       <td>groupIndexOptional（aclTensor*）</td>
       <td>输入（可选）</td>
       <td>各组token数或[group_id, count]列表。</td>
-      <td><ul><li>groupListType=1：一维INT64 count列表[G]。</li><li>groupListType=2：必填，INT64二元组表[E, 2]，仅第二列count参与计算；非连续输入由ACLNN自动转连续。</li><li>提供时必须为非空Tensor，count必须非负；group_id不参与索引或重排。</li><li>mode 0/1/4按count总和确定有效token前缀；mode 2/3按count划分组区间。</li><li>mode 5不支持，必须传nullptr。</li></ul></td>
+      <td><ul><li>groupListType=1：一维INT64 count列表[G]。</li><li>groupListType=2：必填，INT64二元组列表[E, 2]，仅第二列count参与计算；非连续输入由aclnn自动转连续。</li><li>提供时必须为非空Tensor，count必须非负；group_id不参与索引或重排。</li><li>mode 0/1/4按count总和确定有效token前缀；mode 2/3按count划分组区间。</li><li>mode 5不支持，必须传nullptr。</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1或2</td>
@@ -273,7 +273,7 @@ aclnnStatus aclnnSwigluGroupQuantV3(
       <td>scaleOptional（aclTensor*）</td>
       <td>输入（可选）</td>
       <td>静态量化输入invScale。</td>
-      <td><ul><li>仅mode 2使用，且该模式必须提供。</li><li>无groupIndex时shape为[1]；groupListType=1时为[G]；groupListType=2时为[E]，按pair行顺序对应。</li><li>mode 3的scale由数据动态计算，不读取该输入。mode 5必须传nullptr。</li></ul></td>
+      <td><ul><li>仅mode 2使用，且该模式必须提供。</li><li>无groupIndex时shape为[1]；groupListType=1时为[G]；groupListType=2时为[E]，按二元组行顺序对应。</li><li>mode 3的scale由数据动态计算，不读取该输入。mode 5必须传nullptr。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1</td>
@@ -373,7 +373,7 @@ aclnnStatus aclnnSwigluGroupQuantV3(
       <td>groupListType（int64_t）</td>
       <td>输入</td>
       <td><b>V3新增。</b>groupIndexOptional的列表格式。</td>
-      <td><ul><li>支持1（count列表）和2（[group_id, count]二元组）。0（cumsum模式）及其他值不支持。</li><li>类型2必须提供shape为[E, 2]的groupIndexOptional；支持非连续输入，由ACLNN自动转连续。</li><li>mode 5仅支持取1且groupIndexOptional必须为nullptr。</li><li>V3调用需显式传入。V1/V2兼容入口使用默认值1。</li></ul></td>
+      <td><ul><li>支持1（count列表）和2（[group_id, count]二元组列表）。0（cumsum模式）及其他值不支持。</li><li>groupListType=2必须提供shape为[E, 2]的groupIndexOptional；支持非连续输入，由aclnn自动转连续。</li><li>mode 5仅支持取1且groupIndexOptional必须为nullptr。</li><li>V3调用需显式传入。V1/V2兼容入口使用默认值1。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -463,7 +463,7 @@ aclnnStatus aclnnSwigluGroupQuantV3(
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>输入输出shape或属性不满足模式约束；groupListType不是1或2；类型2未提供groupIndexOptional或其shape不是[E, 2]；类型1的groupIndexOptional不是一维；groupIndexOptional为空Tensor；mode 5非法传入groupIndexOptional/scaleOptional；或mode 2缺失scaleOptional等。具体以参数说明和错误日志为准。</td>
+      <td>输入输出shape或属性不满足模式约束；groupListType不是1或2；groupListType=2未提供groupIndexOptional或其shape不是[E, 2]；groupListType=1的groupIndexOptional不是一维；groupIndexOptional为空Tensor；mode 5非法传入groupIndexOptional/scaleOptional；或mode 2缺失scaleOptional等。具体以参数说明和错误日志为准。</td>
     </tr>
   </tbody></table>
 
@@ -512,9 +512,9 @@ aclnnStatus aclnnSwigluGroupQuantV3(
 ## 约束说明
 
 - 确定性计算：aclnnSwigluGroupQuantV3沿用各量化模式的确定性实现。
-- **非连续输入**：x、weightOptional、groupIndexOptional支持由ACLNN自动转连续，调用方无需预先自行连续化；连续化后仍须满足对应模式的shape和数据类型约束。
-- **groupListType**：仅支持1和2。类型1为`[G]` count列表；类型2为`[E, 2]`二元组表，必须提供groupIndexOptional，非连续输入由ACLNN自动转连续。0（cumsum边界列表）及其他值不支持。
-- **count约束**：count非负，提供的groupIndexOptional不得为空Tensor。类型2中group_id不参与计算。Block/MX/HiFloat4的pair归约使用int32，要求各count及其总和不超过$2^{31}-1$。
+- **非连续输入**：x、weightOptional、groupIndexOptional支持由aclnn自动转连续，调用方无需预先自行连续化；连续化后仍须满足对应模式的shape和数据类型约束。
+- **groupListType**：仅支持1和2。groupListType=1为`[G]` count列表；groupListType=2为`[E, 2]`二元组列表，必须提供groupIndexOptional，非连续输入由aclnn自动转连续。0（cumsum边界列表）及其他值不支持。
+- **count约束**：count非负，提供的groupIndexOptional不得为空Tensor。groupListType=2中group_id不参与计算。Block/MX/HiFloat4的groupListType=2归约使用int32，要求各count及其总和不超过$2^{31}-1$。
 - **分组语义**：mode 0/1/4仅按count总和截断有效token前缀；mode 2/3按列表顺序划分组区间，count总和不得超过$T$，scale按组序号而非group_id对应。
 - **mode 5**：groupListType必须为1，groupIndexOptional和scaleOptional必须为nullptr；输入为二维`[T,D]`，非空输入的`D >= 64`且`D % 64 == 0`；blockSize为0或32，roundScale为true。
 - **mode 0/1/4**：mode 1非空输入的`D >= 64`且`D % 64 == 0`；mode 0/4非空输入的`D >= 256`且`D % 256 == 0`。mode 1/4的输入维度为2-7维；mode 0为2-8维。支持空输入Tensor，传入的groupIndexOptional本身仍须非空。

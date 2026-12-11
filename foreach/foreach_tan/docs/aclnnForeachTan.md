@@ -214,7 +214,7 @@ aclnnStatus aclnnForeachTan(
 
 - x与out的Tensor数量一致，且对应位置Tensor的shape完全相等。
 - x或out中Tensor数量不能超过256。
-- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：输入值域在[-65504, 65504]范围满足功能精度要求，超过数值范围无法保证精度。
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：输入值域在[-65504, 65504]范围内满足功能精度要求，超过数值范围无法保证精度。
 - 确定性计算：
   - aclnnForeachTan默认确定性实现。
 

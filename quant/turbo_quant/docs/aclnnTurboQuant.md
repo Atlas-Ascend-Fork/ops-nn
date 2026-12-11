@@ -241,7 +241,7 @@ aclnnStatus aclnnTurboQuant(
 
 ## 约束说明
 
-- `centroids` 的取值约束（严格升序、不含NAN/INF等非有限值）由内核在执行期校验：违反时内核断言失败（AI Core异常），错误在任务执行/同步阶段返回，而不会在第一段接口返回。
+- `centroids`的取值约束（严格升序、不含NAN/INF等非有限值）由内核在执行期校验：违反时内核断言失败（AI Core异常），错误在任务执行/同步阶段返回，而不会在第一段接口返回。
 - 确定性计算：
   - aclnnTurboQuant默认确定性实现。
 

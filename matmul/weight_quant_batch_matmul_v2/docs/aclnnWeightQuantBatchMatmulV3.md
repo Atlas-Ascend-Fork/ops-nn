@@ -386,7 +386,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulV3(
 
   - **性能优化建议**
     - per_channel模式：为提高性能，推荐使用transpose后的weight输入。m范围为[65, 96]时，推荐使用数据类型为UINT64/INT64的antiquantScale。
-    - per_group模式：在A16W4，batchSize<=16的场景下可设置innerPrecise参数为1，并且weight数据格式设为FRACTAL_NZ，来提升性能，但会存在一定的精度下降。
+    - per_group模式：在A16W4、batchSize<=16的场景下可设置innerPrecise参数为1，并且weight数据格式设为FRACTAL_NZ，来提升性能，但会存在一定的精度下降。
 
 </details>
 <!-- end id9 -->

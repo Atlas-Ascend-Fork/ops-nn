@@ -29,9 +29,9 @@
   对于输入self维度$[N,C,H,W]$，N（Batch）表示批量大小、C（Channels）表示特征图通道、H（Height）表示特征图高度、W（Width）表示特征图宽度，outputSize值为$[H_o,W_o]$的场景，其输出output维度为$[N,C,H_o,W_o]$，索引indices维度为$[N,C,H_o,W_o]$，其中$m$表示输出高度维度的索引（取值范围$[0, H_o)$），$n$表示输出宽度维度的索引（取值范围$[0, W_o)$），相应tensor中每个元素$(m,n)$的计算公式如下：
   $$
   H_{left}^m = \lfloor(m*H)/H_o\rfloor \\
-  H_{right}^m = \lceil((m+1)*H)/H_o\rceil  \\
+  H_{right}^m = \lceil((m+1)*H)/H_o\rceil \\
   W_{left}^n = \lfloor(n*W)/W_o\rfloor \\
-  W_{right}^n = \lceil((n+1)*W)/W_o\rceil  \\
+  W_{right}^n = \lceil((n+1)*W)/W_o\rceil \\
   output(N,C,m,n) = \mathop{\max}\limits_{j\in[H_{left}^m,H_{right}^m),k\in[W_{left}^n,W_{right}^n)} input(N,C,j,k) \\
   indices(N,C,m,n) = \mathop{\arg\max}\limits_{j\in[H_{left}^m,H_{right}^m),k\in[W_{left}^n,W_{right}^n)} input(N,C,j,k)
   $$

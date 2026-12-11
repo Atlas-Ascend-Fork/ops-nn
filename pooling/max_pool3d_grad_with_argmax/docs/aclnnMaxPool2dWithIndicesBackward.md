@@ -25,13 +25,13 @@
 
 正向最大池化[aclnnMaxPool2dWithIndices](../../max_pool3d_with_argmax_v2/docs/aclnnMaxPool2dWithIndices.md)的反向传播。
 
-- 输入tensor的推导公式：
-  - 当ceilMode=False时，indices tensor的shape中H和W维度推导公式：
+- 输入Tensor的推导公式：
+  - 当ceilMode=False时，indices Tensor的shape中H和W维度推导公式：
     $$
     [H_{out}, W_{out}]=[\lfloor{\frac{H_{in}+  padding\_size_{Htop} + padding\_size_{Hbottom} - dilation\_size \times(k_h - 1) - 1}{s_h}}\rfloor + 1,\lfloor{\frac{W_{in}+ padding\_size_{Wleft} + padding\_size_{Wright} - dilation\_size \times(k_w - 1) - 1}{s_w}}\rfloor + 1]
     $$
 
-  - 当ceilMode=True时，indices tensor的shape中H和W维度推导公式：
+  - 当ceilMode=True时，indices Tensor的shape中H和W维度推导公式：
     $$
     [H_{out}, W_{out}]=[\lceil{\frac{H_{in}+  padding\_size_{Htop} + padding\_size_{Hbottom} - dilation\_size \times(k_h - 1) - 1}{s_h}}\rceil + 1,\lceil{\frac{W_{in}+ padding\_size_{Wleft} + padding\_size_{Wright} - dilation\_size \times(k_w - 1) - 1}{s_w}}\rceil + 1]
     $$
@@ -40,7 +40,7 @@
     $$
     \begin{cases}
     H_{out}=H_{out} - 1& \text{if } (H_{out}-1)*s_h>=H_{in}+padding\_size_{Htop} \\
-    W_{out}=W_{out} - 1& \text{if } (W_{out}-1)*s_w>=W_{in}+padding\_size_{Wleft}  \\
+    W_{out}=W_{out} - 1& \text{if } (W_{out}-1)*s_w>=W_{in}+padding\_size_{Wleft} \\
     \end{cases}\\
     $$
 
@@ -219,7 +219,7 @@ aclnnStatus aclnnMaxPool2dWithIndicesBackward(
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
     - gradOutput和self数据类型支持FLOAT。
     - 数据格式支持ND和NCHW；输入3维时表示CHW取值，且仅支持ND格式。
-    - indices数据类型支持INT32。仅支持dilation为（1，1）。
+    - indices数据类型支持INT32。仅支持dilation为（1, 1）。
 
   <!-- end id8 -->
 
@@ -269,7 +269,7 @@ aclnnStatus aclnnMaxPool2dWithIndicesBackward(
       <td>stride的数值中存在小于等于0的值。</td>
     </tr>
     <tr>
-      <td>padding的元素个数不等于1或2</td>
+      <td>padding的元素个数不等于1或2。</td>
     </tr>
     <tr>
       <td>padding的数值中存在小于0或者大于kernelSize/2的数值。</td>

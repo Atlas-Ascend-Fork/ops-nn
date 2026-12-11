@@ -84,7 +84,7 @@ aclnnStatus aclnnForeachSinh(
     <tr>
       <td>x（aclTensorList*）</td>
       <td>输入</td>
-      <td>表示进行双曲正弦函数运算的输入张量列表，对应公式中的`x`。</td>
+      <td>表示进行双曲正弦函数运算的输入Tensor列表，对应公式中的`x`。</td>
       <td><ul><li>支持空Tensor。</li><li>Tensor列表的Tensor数量取值范围为0~256，数量为0（空列表）时接口直接返回成功、不执行计算。</li><li>该参数中所有Tensor的数据类型保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>

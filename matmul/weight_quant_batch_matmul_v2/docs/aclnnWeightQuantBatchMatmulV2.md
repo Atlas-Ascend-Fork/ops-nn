@@ -30,19 +30,19 @@
   y = x @ ANTIQUANT(weight) + bias
   $$
 
-  公式中的$weight$为伪量化场景的输入，其反量化公式$ANTIQUANT(weight)$为
+  公式中的$weight$为伪量化场景的输入，其反量化公式$ANTIQUANT(weight)$为：
 
   $$
   ANTIQUANT(weight) = (weight + antiquantOffset) * antiquantScale
   $$
 
-  - 当不需要对输出进行量化操作时，其计算公式为
+  - 当不需要对输出进行量化操作时，其计算公式为：
 
   $$
   y = x @ ANTIQUANT(weight) + bias
   $$
 
-  - 当需要对输出再进行量化处理时，其量化公式为
+  - 当需要对输出再进行量化处理时，其量化公式为：
 
   $$
   \begin{aligned}
@@ -180,7 +180,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulV2(
         <td>antiquantGroupSize</td>
         <td>输入</td>
         <td>表示在伪量化pergroup和MX<a href="../../../docs/zh/context/quant_mode_introduction.md" target="_blank">量化模式</a>下，对输入<code>weight</code>进行反量化计算的groupSize输入，描述一组反量化参数对应的待反量化数据量在Reduce方向的大小。</td>
-        <td>当伪量化算法不为pergroup和MX<a href="../../../docs/zh/context/quant_mode_introduction.md" target="_blank">量化模式</a>时传入0。<br>当伪量化算法为pergroup<a href="../../../docs/zh/context/quant_mode_introduction.md" target="_blank">量化模式</a>时传入值的范围为[32, k-1]且值要求是32的倍数。<br>在MX<a href="../../../docs/zh/context/quant_mode_introduction.md" target="_blank">量化模式</a>，仅支持32。</td>
+        <td>当伪量化算法模式不为pergroup和MX<a href="../../../docs/zh/context/quant_mode_introduction.md" target="_blank">量化模式</a>时传入0。<br>当伪量化算法模式为pergroup<a href="../../../docs/zh/context/quant_mode_introduction.md" target="_blank">量化模式</a>时传入值的范围为[32, k-1]且值要求是32的倍数。<br>在MX<a href="../../../docs/zh/context/quant_mode_introduction.md" target="_blank">量化模式</a>，仅支持32。</td>
         <td>INT</td>
         <td>-</td>
         <td>-</td>
@@ -380,7 +380,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulV2(
     - perchannel[量化模式](../../../docs/zh/context/quant_mode_introduction.md)：输入shape为(1, n)或(n,)。
   - `quantOffsetOptional`（aclTensor *,计算输入）：数据类型支持FLOAT，[数据格式](../../../docs/zh/context/data_format.md)支持ND。可选输入，当不需要时为空指针；存在时shape要求与`quantScaleOptional`一致。不支持[非连续的Tensor](../../../docs/zh/context/non_contiguous_tensor.md)。
   - `biasOptional`（aclTensor *,计算输入）：维度支持1维或2维，shape支持(n,)或(1, n)。数据类型支持FLOAT16、FLOAT。当`x`的数据类型为BFLOAT16时，本参数要求为FLOAT；当`x`的数据类型为FLOAT16时，本参数要求为FLOAT16。
-  - `antiquantGroupSize`（int,计算输入）：表示在伪量化pergroup和MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)下，对输入`weight`进行反量化计算的groupSize输入，描述一组反量化参数对应的待反量化数据量在Reduce方向的大小。当伪量化算法不为pergroup和MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)时传入0；当伪量化算法为pergroup[量化模式](../../../docs/zh/context/quant_mode_introduction.md)时传入值的范围为[32, k-1]且值要求是32的倍数；在MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，仅支持32。
+  - `antiquantGroupSize`（int,计算输入）：表示在伪量化pergroup和MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)下，对输入`weight`进行反量化计算的groupSize输入，描述一组反量化参数对应的待反量化数据量在Reduce方向的大小。当伪量化算法模式不为pergroup和MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)时传入0；当伪量化算法模式为pergroup[量化模式](../../../docs/zh/context/quant_mode_introduction.md)时传入值的范围为[32, k-1]且值要求是32的倍数；在MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)，仅支持32。
   - `y`（aclTensor *,计算输出）：维度支持2维，shape支持(m, n)。数据类型支持FLOAT16、BFLOAT16、INT8。当`quantScaleOptional`存在时，数据类型为INT8；当`quantScaleOptional`不存在时，数据类型支持FLOAT16、BFLOAT16，且与输入`x`的数据类型一致。
 
   - 性能优化建议：
@@ -415,8 +415,8 @@ aclnnStatus aclnnWeightQuantBatchMatmulV2(
   - `antiquantOffsetOptional`（aclTensor *,计算输入）：数据类型支持FLOAT16，数据类型要求和输入`x`保持一致。
   - `quantScaleOptional`（aclTensor *,计算输入）：预留参数，暂未使用，固定传入空指针。
   - `quantOffsetOptional`（aclTensor *,计算输入）：预留参数，暂未使用，固定传入空指针。
-  - `biasOptional`（aclTensor *,计算输入）：数据类型支持FLOAT16。维度支持1~6维，带batch时，输入shape需要为(batch，1，n)，batch要与x和weight的batch维度broadcast后的batch保持一致，不带batch时，输入shape需要为(n,)或(1, n)。
-  - `antiquantGroupSize`（int,计算输入）：表示在伪量化pergroup[量化模式](../../../docs/zh/context/quant_mode_introduction.md)下，对输入`weight`进行反量化计算的groupSize输入，描述一组反量化参数对应的待反量化数据量在Reduce方向的大小。当伪量化算法不为pergroup时传入0；当伪量化算法为pergroup时传入值的范围为[32, k-1]且值要求是32的倍数。
+  - `biasOptional`（aclTensor *,计算输入）：数据类型支持FLOAT16。维度支持1~6维，带batch时，输入shape需要为(batch, 1, n)，batch要与x和weight的batch维度broadcast后的batch保持一致，不带batch时，输入shape需要为(n,)或(1, n)。
+  - `antiquantGroupSize`（int,计算输入）：表示在伪量化pergroup[量化模式](../../../docs/zh/context/quant_mode_introduction.md)下，对输入`weight`进行反量化计算的groupSize输入，描述一组反量化参数对应的待反量化数据量在Reduce方向的大小。当伪量化算法模式不为pergroup时传入0；当伪量化算法模式为pergroup时传入值的范围为[32, k-1]且值要求是32的倍数。
   - `y`（aclTensor *,计算输出）：数据类型支持FLOAT16。维度支持2~6维，shape支持(batch, m, n)，batch可不存在，支持x与weight的batch维度broadcast，输出batch与broadcast之后的batch一致，m与x的m一致，n与weight的n一致。
 
 </details>
@@ -436,7 +436,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulV2(
   - **公共约束**
     - `x`和`weight`矩阵m、k、n大小在[1, 2^31-1]范围内。`weight`Reduce维度k需要与`x`的Reduce维度k大小相等。
     - 支持的量化模式：pertensor[量化模式](../../../docs/zh/context/quant_mode_introduction.md)、perchannel[量化模式](../../../docs/zh/context/quant_mode_introduction.md)、pergroup[量化模式](../../../docs/zh/context/quant_mode_introduction.md)和MX[量化模式](../../../docs/zh/context/quant_mode_introduction.md)。
-    - `x`不支持转置，因此不支持[非连续的Tensor](../../../docs/zh/context/non_contiguous_tensor.md)，weight仅转置场景支持非连续的Tensor；antiquantScale、antiquantOffsetOptional非连续Tensor仅支持转置场景并且连续性要求和weight保持一致。
+    - `x`不支持转置，因此不支持[非连续的Tensor](../../../docs/zh/context/non_contiguous_tensor.md)，weight仅转置场景支持非连续的Tensor；antiquantScale、antiquantOffsetOptional非连续的Tensor仅支持转置场景并且连续性要求和weight保持一致。
     - `antiquantScale`不同量化模式支持的shape：
       - pertensor[量化模式](../../../docs/zh/context/quant_mode_introduction.md)：(1,)或(1,1)。
       - perchannel[量化模式](../../../docs/zh/context/quant_mode_introduction.md)：输入shape为(1, n)或(n,)。

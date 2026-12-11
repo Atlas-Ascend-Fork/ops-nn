@@ -124,7 +124,7 @@ aclnnStatus aclnnGroupQuant(
       <td>dstType（int32_t）</td>
       <td>输入</td>
       <td>表示指定输出的数据类型。</td>
-      <td><ul><li>支持取值2、3、29，分别表示INT8、INT32、INT4。</li><li>取值为3时，每个INT32元素按低nibble在前的顺序打包8个4-bit有符号量化值，量化值值域为[-8, 7]，round结果超出该范围时饱和到边界值。</li><li>取值为29时，输出为不打包的INT4，每个元素存放1个4-bit量化值，`y`的shape与`x`一致；与取值为3的量化计算一致，仅存储方式不同。</li></ul></td>
+      <td><ul><li>支持取值2、3、29，分别表示INT8、INT32、INT4。</li><li>取值为3时，每个INT32元素按低nibble在前的顺序打包8个4-bit有符号量化值，量化值域为[-8, 7]，round结果超出该范围时饱和到边界值。</li><li>取值为29时，输出为不打包的INT4，每个元素存放1个4-bit量化值，`y`的shape与`x`一致；与取值为3的量化计算一致，仅存储方式不同。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -134,7 +134,7 @@ aclnnStatus aclnnGroupQuant(
       <td>y（aclTensor*）</td>
       <td>输出</td>
       <td>表示分组量化后的输出，对应公式中的`y`。</td>
-      <td><ul><li>支持空Tensor。</li><li>类型为INT32时，shape的最后一维是`x`最后一维的1/8，其余维度和x一致；此时每个INT32元素按低nibble在前的顺序打包8个4-bit有符号量化值，量化值值域为[-8, 7]，超出该范围时饱和到边界值。</li><li>其他类型时，shape与`x`一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>类型为INT32时，shape的最后一维是`x`最后一维的1/8，其余维度和x一致；此时每个INT32元素按低nibble在前的顺序打包8个4-bit有符号量化值，量化值域为[-8, 7]，超出该范围时饱和到边界值。</li><li>其他类型时，shape与`x`一致。</li></ul></td>
       <td>INT8、INT32、INT4</td>
       <td>ND</td>
       <td>2</td>

@@ -390,7 +390,7 @@ aclnnStatus aclnnSituGluGroupGrad(
 - 未传入weightOptional时，gradWeightOut必须为空Tensor（shape [0]），此时不产生weight梯度。
 - 传入groupIndexOptional时，gradXOut与gradWeightOut中行号 ≥ realBs的行不会被写入，调用方如需严格零值请自行清零buffer。
 - groupListType必须从[0, 1]中取值。
-- groupIndexOptional的数值需要满足以下条件，否则无法保证输出是否符合预期：
+- groupIndexOptional的数值需要满足以下条件，否则无法保证输出符合预期：
   - 当groupListType为0时，groupIndexOptional必须为非负单调非递减数列，表示分组后每组大小的cumsum结果（累计和），最后一个值应小于等于行数。
   - 当groupListType为1时，groupIndexOptional必须为非负数列，表示分组后每组大小，数值的总和应小于等于行数。
 
