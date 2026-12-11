@@ -73,14 +73,11 @@ bool Conv3DDWV2BasicBlockTilingArch35::CheckVectorCoreNum()
         OP_LOGE(opName_, "CheckVectorCoreNum failed, aicCoreCount is 0");
         return false;
     }
-    uint64_t aivAicRatio = AIV_AIC_RATIO_1;
-    if (platformInfo_.npuArch == NpuArch::DAV_3510) {
-        aivAicRatio = AIV_AIC_RATIO_2;
-    }
-    if (aivCoreCount < aicCoreCount * aivAicRatio) {
+    // 不同 Tiling 场景下 DW 要求的 C:V 配比不同，此处简化处理，按最低要求 1:1 进行拦截
+    if (aivCoreCount < aicCoreCount * AIV_AIC_RATIO_1) {
         OP_LOGE(opName_,
                 "CheckVectorCoreNum failed, aivCoreCount[%lu] and aicCoreCount[%lu] ratio is less than [%lu]:1",
-                aivCoreCount, aicCoreCount, aivAicRatio);
+                aivCoreCount, aicCoreCount, AIV_AIC_RATIO_1);
         return false;
     }
     return true;
