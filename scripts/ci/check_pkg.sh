@@ -20,7 +20,7 @@ op_category_list=$(grep -oP 'set\(OP_CATEGORY_LIST\s*\K".*"' $current_dir/$varia
 IFS=' ' read -r -a op_categories <<< "$op_category_list"
 
 THREAD_NUM="-j16"
-force=""
+ops_only=""
 pr_file="pr_filelist.txt"
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -37,8 +37,8 @@ while [[ $# -gt 0 ]]; do
             THREAD_NUM="$1"
             shift
             ;;
-        --no_force)
-            force="--no_force"
+        --ops_only)
+            ops_only="--ops_only"
             shift
             ;;
         -*)
@@ -178,8 +178,8 @@ for name in "${ops_name[@]}"
 do
     rm -rf build
     rm -rf build_out
-    echo "[EXECUTE_COMMAND] bash build.sh --pkg --vendor_name=$name --ops=$name ${THREAD_NUM} ${force}"
-    bash build.sh --pkg --vendor_name=$name --ops=$name --cann_3rd_lib_path=${ASCEND_3RD_LIB_PATH} ${THREAD_NUM} ${force}
+    echo "[EXECUTE_COMMAND] bash build.sh --pkg --vendor_name=$name --ops=$name ${THREAD_NUM} ${ops_only}"
+    bash build.sh --pkg --vendor_name=$name --ops=$name --cann_3rd_lib_path=${ASCEND_3RD_LIB_PATH} ${THREAD_NUM} ${ops_only}
     status=$?
     if [ $status -ne 0 ]; then
         echo "${name} check pkg fail"

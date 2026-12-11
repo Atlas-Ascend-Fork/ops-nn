@@ -231,8 +231,8 @@ print_pipeline() {
             log_echo "  [4] opgraph UT          : bash build.sh -u --opgraph -f $PR_FILELIST -j${THREAD_NUM}"
             log_echo "  [5] opkernel UT         : bash scripts/ci/check_kernel_ut.sh $PR_FILELIST --no_cov"
         fi
-        log_echo "  [6] single-op pkg       : bash scripts/ci/check_pkg.sh $PR_FILELIST -j${THREAD_NUM} --no_force"
-        log_echo "  [7] ascend950 pkg       : bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST --no_force -j${THREAD_NUM}"
+        log_echo "  [6] single-op pkg       : bash scripts/ci/check_pkg.sh $PR_FILELIST -j${THREAD_NUM} --ops_only"
+        log_echo "  [7] ascend950 pkg       : bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST --ops_only -j${THREAD_NUM}"
         log_echo "  [8] A2 smoke            : bash scripts/ci/check_example.sh $PR_FILELIST (needs 910B)"
         log_echo "  [9] experimental pkg    : bash scripts/ci/check_experimental_pkg.sh $PR_FILELIST"
     else
@@ -272,8 +272,8 @@ print_pipeline() {
             log_echo "  [--] opgraph/opkernel UT: SKIP (non-master branch)"
         fi
         if [[ "$has_arch35" == "true" ]]; then
-            local arch_flag="--no_force"
-            [[ "$has_kernel" == "false" ]] && arch_flag="-force_jit"
+            local arch_flag="--ops_only"
+            [[ "$has_kernel" == "false" ]] && arch_flag="-force_jit --ops_only"
             log_echo "  [$idx] ascend950 pkg    : bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST ${arch_flag} -j${THREAD_NUM}"
             idx=$((idx+1))
         else
@@ -408,10 +408,10 @@ run_fast_mode() {
     if [[ "$has_arch35" == "true" ]]; then
         if [[ "$has_kernel" == "false" ]]; then
             run_cmd_silent "ascend950 pkg" pre_push_build.log "" \
-                bash scripts/ci/compile_ascend950_pkg.sh "$PR_FILELIST" -force_jit -j${THREAD_NUM}
+                bash scripts/ci/compile_ascend950_pkg.sh "$PR_FILELIST" -force_jit --ops_only -j${THREAD_NUM}
         else
             run_cmd_silent "ascend950 pkg" pre_push_build.log "" \
-                bash scripts/ci/compile_ascend950_pkg.sh "$PR_FILELIST" -j${THREAD_NUM} --no_force
+                bash scripts/ci/compile_ascend950_pkg.sh "$PR_FILELIST" -j${THREAD_NUM} --ops_only
         fi
         clean_build
     fi

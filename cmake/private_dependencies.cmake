@@ -3,7 +3,7 @@ function(prepare_shared_execution_dependencies)
   if(NOT OPS_ONLY OR PREPROCESS_ONLY)
     return()
   endif()
-  if(NOT ENABLE_CUSTOM OR NOT ENABLE_PACKAGE OR ENABLE_TEST OR ENABLE_STATIC OR ENABLE_JIT
+  if(NOT ENABLE_CUSTOM OR NOT ENABLE_PACKAGE OR ENABLE_TEST OR ENABLE_STATIC
      OR ENABLE_ASC_BUILD OR ENABLE_EXPERIMENTAL OR (PACKAGE_TYPE AND NOT PACKAGE_TYPE STREQUAL "run"))
     message(FATAL_ERROR "Shared execution dependencies require a targeted custom package using the standard kernel build")
   endif()

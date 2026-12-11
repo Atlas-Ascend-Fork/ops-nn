@@ -484,14 +484,15 @@ check_param() {
   fi
 
   if [[ "$OPS_ONLY" == "TRUE" ]] && {
-    [[ "$ENABLE_PACKAGE" != "TRUE" || "$ENABLE_CUSTOM" != "TRUE" || -z "$COMPILED_OPS" ||
-       "$ENABLE_TEST" == "TRUE" || "$ENABLE_STATIC" == "TRUE" || "$ENABLE_JIT" == "TRUE" ||
-       "$ENABLE_EXPERIMENTAL" == "TRUE" || "$CI_MODE" == "TRUE" || "$PACKAGE_TYPE" != "run" ||
+    [[ "$ENABLE_PACKAGE" != "TRUE" || "$ENABLE_CUSTOM" != "TRUE" ||
+       ( -z "$COMPILED_OPS" && "$CI_MODE" != "TRUE" ) ||
+       "$ENABLE_TEST" == "TRUE" || "$ENABLE_STATIC" == "TRUE" ||
+       "$ENABLE_EXPERIMENTAL" == "TRUE" || "$PACKAGE_TYPE" != "run" ||
        "$OP_HOST" == "TRUE" || "$OP_GRAPH" == "TRUE" || "$OP_API" == "TRUE" ||
        "$ONNX_PLUGIN" == "TRUE" || "$TF_PLUGIN" == "TRUE" || "$ENABLE_RUN_EXAMPLE" == "TRUE" ||
        "$ENABLE_TORCH_EXTENSION" == "TRUE" || "$OP_KERNEL_AICPU" == "TRUE" ]]
   }; then
-    print_error "--ops_only requires --pkg --pkg-type=run with explicit --ops; SO, UT, static, JIT and experimental builds are unsupported"
+    print_error "--ops_only requires --pkg --pkg-type=run with explicit --ops, or -f filelist in CI mode; SO, UT, static and experimental builds are unsupported"
     exit 1
   fi
 

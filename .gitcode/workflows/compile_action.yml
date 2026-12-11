@@ -99,6 +99,14 @@ jobs:
           if [[ "${{ inputs.task_name }}" == compile_single ]]; then
               mv ../single.tar.gz ${{ inputs.package_name }}
               echo "mv: ../single.tar.gz -> ${{ inputs.package_name }}"
+          elif [[ "${{ inputs.task_name }}" == Compile_Ascend_X86_950 ]]; then
+              for f in cann-ops-nn-custom_linux*.run; do
+                  [ -f "$f" ] || continue
+                  [ "$f" = "${{ inputs.package_name }}" ] && continue
+                  mv "$f" "${{ inputs.package_name }}"
+                  echo "Renamed: $f -> ${{ inputs.package_name }}"
+                  break
+              done
           else
               for f in *.run; do
                   [ -f "$f" ] || continue

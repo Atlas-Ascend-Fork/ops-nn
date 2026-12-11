@@ -102,7 +102,7 @@ IFS=' ' read -r -a op_categories <<< "$op_category_list"
 builtin_dirs=()
 experimental_dirs=()
 force_jit="false"
-force=""
+ops_only=""
 pr_file="pr_filelist.txt"
 THREAD_NUM="-j16"
 while [[ $# -gt 0 ]]; do
@@ -123,8 +123,8 @@ while [[ $# -gt 0 ]]; do
             fi
             shift
             ;;
-        --no_force)
-            force="--no_force"
+        --ops_only)
+            ops_only="--ops_only"
             shift
             ;;
         -j)
@@ -247,20 +247,9 @@ echo "need build all: ${build_all}"
 echo "force_jit: ${force_jit}"
 a5_soc="ascend950"
 
-if [[ ${#builtin_ops_name[@]} -gt 0 ]]; then
-    builtin_ops_str=$(IFS=,; echo "${builtin_ops_name[*]}")
-    build_args=(bash build.sh --pkg)
-    [[ "$force_jit" == "true" ]] && build_args+=(--jit)
-    build_args+=(--ops="$builtin_ops_str" --soc="$a5_soc" "$THREAD_NUM" --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}")
-    [ -n "$force" ] && build_args+=("$force")
-    run_build_command "${build_args[@]}"
-    execute_run_file "custom"
-fi
-
 if [[ ${#experimental_ops_name[@]} -gt 0 && "$force_jit" = "false" ]]; then
     experimental_ops_str=$(IFS=,; echo "${experimental_ops_name[*]}")
-    build_args=(bash build.sh --pkg --experimental --ops="$experimental_ops_str" --soc="$a5_soc" "$THREAD_NUM" --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}")
-    [ -n "$force" ] && build_args+=("$force")
+    build_args=(bash build.sh --pkg --experimental --ops="$experimental_ops_str" --soc="$a5_soc" "$THREAD_NUM" --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}" --no_force)
     run_build_command "${build_args[@]}"
     execute_run_file "custom"
 fi
@@ -271,4 +260,13 @@ if [ "${build_all}" == "true" ]; then
     execute_run_file "builtin"
 fi
 
+if [[ ${#builtin_ops_name[@]} -gt 0 ]]; then
+    builtin_ops_str=$(IFS=,; echo "${builtin_ops_name[*]}")
+    build_args=(bash build.sh --pkg)
+    [[ "$force_jit" == "true" ]] && build_args+=(--jit)
+    build_args+=(--ops="$builtin_ops_str" --soc="$a5_soc" "$THREAD_NUM" --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}")
+    [ -n "$ops_only" ] && build_args+=("$ops_only")
+    run_build_command "${build_args[@]}"
+    execute_run_file "custom"
+fi
 exit 0

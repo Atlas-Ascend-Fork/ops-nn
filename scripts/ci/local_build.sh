@@ -252,8 +252,8 @@ if [[ "$ENABLE_SMOKE" == "true" ]]; then
         SINGLE_FILE="single.tar.gz"
         need_check_example="false"
         rm -rf single/*
-        echo "exec cmd: [bash scripts/ci/check_pkg.sh $PR_FILELIST -j${THREAD_NUM} --no_force]"
-        bash scripts/ci/check_pkg.sh "$PR_FILELIST" -j${THREAD_NUM} --no_force
+        echo "exec cmd: [bash scripts/ci/check_pkg.sh $PR_FILELIST -j${THREAD_NUM} --ops_only]"
+        bash scripts/ci/check_pkg.sh "$PR_FILELIST" -j${THREAD_NUM} --ops_only
         if [[ -f "$SINGLE_FILE" && -s "$SINGLE_FILE" ]]; then
             need_check_example="true"
             rm single.tar.gz
@@ -265,11 +265,11 @@ if [[ "$ENABLE_SMOKE" == "true" ]]; then
     ARCH=$(uname -m)
     # 判断是 x86 还是 ARM
     if [[ "$ARCH" == "x86_64" ]]; then
-        echo "exec cmd: [bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -j${THREAD_NUM} --no_force]"
-        bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -j${THREAD_NUM} --no_force
+        echo "exec cmd: [bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -j${THREAD_NUM} --ops_only]"
+        bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -j${THREAD_NUM} --ops_only
     elif [[ "$ARCH" == "aarch64" ]]; then
-        echo "exec cmd: [bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -force_jit -j${THREAD_NUM}]"
-        bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -force_jit -j${THREAD_NUM}
+        echo "exec cmd: [bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -force_jit --ops_only -j${THREAD_NUM}]"
+        bash scripts/ci/compile_ascend950_pkg.sh $PR_FILELIST -force_jit --ops_only -j${THREAD_NUM}
     else
         echo "[ERROR] Unsupported architecture: $ARCH"
         exit 1

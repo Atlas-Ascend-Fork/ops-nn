@@ -172,7 +172,6 @@ void MatMulV3BasicAswtTiling::DoAL1FullLoad()
 {
     ResetFullLoadLoadBalance();
     OP_LOGI(args_.opName, "MatMulV3 tiling enable state is DoAL1FullLoad.");
-
     uint64_t mAlignedValue = ops::CeilAlign(args_.mValue, BASIC_BLOCK_SIZE_16);
     uint64_t kAlignedValue = ops::CeilAlign(args_.kValue, BASIC_BLOCK_SIZE_16);
     runInfo_.stepM = MathUtil::CeilDivision(mAlignedValue, runInfo_.baseM);

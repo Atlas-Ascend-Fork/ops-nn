@@ -149,7 +149,7 @@ case "${task_name}" in
         ;;
     Compile_Ascend_X86_950*)
         export ASCEND_3RD_LIB_PATH=/home/jenkins/opensource
-        bash scripts/ci/compile_ascend950_pkg.sh "pr_filelist.txt" "-j32" "--no_force"
+        bash scripts/ci/compile_ascend950_pkg.sh "pr_filelist.txt" "-j32" "--ops_only"
         DP_ASSERT_EQUAL $? 0 "build ${task_name}"
         compile_package_name=$(ls "${WORKSPACE}/build_out/" |grep -E "*.run$"|head -n1)
         if [[ -z "${compile_package_name}" ]]; then
@@ -209,7 +209,7 @@ case "${task_name}" in
         ;;
     Compile_Ascend_ARM_950)
         export ASCEND_3RD_LIB_PATH=/home/jenkins/opensource
-        bash scripts/ci/compile_ascend950_pkg.sh "pr_filelist.txt" "-j16" "-force_jit" "--no_force"
+        bash scripts/ci/compile_ascend950_pkg.sh "pr_filelist.txt" "-j16" "-force_jit" "--ops_only"
         DP_ASSERT_EQUAL $? 0 "build ${task_name}"
         compile_package_name=$(ls "${WORKSPACE}/build_out/" |grep -E "*.run$"|head -n1)
         if [[ -z "${compile_package_name}" ]]; then
