@@ -160,6 +160,37 @@ TEST_F(TestConv2dTiling, test_algo_HW_InitPingPong)
     algo.InitPingPong();
 }
 
+TEST_F(TestConv2dTiling, test_algo_HW_CalcL0Conv_SetWeightBypassFlag_5162)
+{
+    // CalcL0Conv only runs on 5162 (other archs return early): it derives khConv from the kernel
+    // height and rejects a khConv that does not exceed the padding
+    PlatformInfo platformInfo = SetPlatFormInfo();
+    platformInfo.npuArch = Ops::Base::DAV_5162;
+    Conv2dTiling testTiling(platformInfo);
+    SetDtype(testTiling, ConvDtype::FLOAT16, ConvDtype::FLOAT16);
+    testTiling.InferCubeInfo();
+    testTiling.cubeInfo.k0 = CUBE_K0_32;
+    testTiling.cubeInfo.n0 = CUBE_N0;
+    testTiling.cubeInfo.m0 = CUBE_M0;
+    testTiling.shapeInfo.orgkH = 3;
+    testTiling.shapeInfo.orgkW = 1;
+    testTiling.attrInfo.padTop = 1;
+    testTiling.attrInfo.padBottom = 1;
+    ConvTilingAlgorithmHWmode algo(&testTiling);
+    algo.l0Params.nL0 = 16;
+
+    // khConv(3) exceeds padTop / padBottom(1): normal path, khConv is the full kernel height
+    EXPECT_EQ(algo.CalcL0Conv(), 0);
+    EXPECT_EQ(testTiling.l0TilingInfo.khConv, 3UL);
+
+    // nBL1 == nL0 and kBL1 == kL0, so the khConv comparison against orgkH is evaluated and holds
+    testTiling.l0TilingInfo.nL0 = 16;
+    testTiling.l1TilingInfo.nBL1 = 16;
+    testTiling.l1TilingInfo.kBL1 = testTiling.l0TilingInfo.kL0;
+    algo.SetWeightBypassFlag();
+    EXPECT_EQ(algo.GetIsWeightBypassFlag(), true);
+}
+
 TEST_F(TestConv2dTiling, test_algo_M_CoreL1TilingDecision_FULL_LOAD_AL1)
 {
     PlatformInfo platformInfo;
