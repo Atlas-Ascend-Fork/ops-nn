@@ -47,6 +47,30 @@ static ge::graphStatus DistributeCores(gert::TilingContext* context, uint32_t bl
         OP_LOGE(context, "modulate_grad got zero AIV core count.");
         return ge::GRAPH_FAILED;
     }
+    // Narrow batch dims leave cores idle under a B/D split; a long L can be split
+    // across the idle cores instead, each core reducing a contiguous L range.
+    constexpr uint64_t L_SPLIT_MIN_ROWS = 512;
+    constexpr uint64_t MAX_TILE_ELEMS = 12 * 1024 / sizeof(float);
+    const uint64_t L = tiling.L;
+    const bool lSplitMode = (B < numBlocks) && (D <= MAX_TILE_ELEMS) && (L >= 2 * L_SPLIT_MIN_ROWS);
+    if (lSplitMode) {
+        numBlocks = numBlocks < B ? numBlocks : B;
+        tiling.coresPerB = 1;
+        const uint64_t bPerCore = B / numBlocks;
+        const uint64_t remainderB = B % numBlocks;
+        tiling.formerNum = static_cast<uint32_t>(remainderB);
+        tiling.formerLength = static_cast<uint32_t>(bPerCore + (remainderB == 0 ? 0 : 1));
+        tiling.tailNum = static_cast<uint32_t>(remainderB == 0 ? numBlocks : numBlocks - remainderB);
+        tiling.tailLength = static_cast<uint32_t>(bPerCore);
+        uint64_t lSplit = L / L_SPLIT_MIN_ROWS;
+        const uint64_t maxSplit = static_cast<uint64_t>(blockDim) / numBlocks;
+        lSplit = lSplit < maxSplit ? lSplit : maxSplit;
+        lSplit = lSplit < 1 ? 1 : lSplit;
+        tiling.lSplit = static_cast<uint32_t>(lSplit);
+        tiling.usedCores = static_cast<uint32_t>(numBlocks * lSplit);
+        tiling.wsStrideRows = tiling.formerLength;
+        return ge::GRAPH_SUCCESS;
+    }
     numBlocks = numBlocks < B * D ? numBlocks : B * D;
     const uint64_t splitBlock = numBlocks / 2;
     const bool splitByD = (B < splitBlock);
@@ -76,7 +100,7 @@ static ge::graphStatus DistributeCores(gert::TilingContext* context, uint32_t bl
 }
 
 static ge::graphStatus SaveTilingData(gert::TilingContext* context, const ModulateGradRegbaseTilingData& tiling,
-                                      uint64_t ubSize)
+                                      uint64_t ubSize, uint64_t libApiWorkspace)
 {
     auto res = context->SetBlockDim(tiling.usedCores);
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
@@ -98,6 +122,13 @@ static ge::graphStatus SaveTilingData(gert::TilingContext* context, const Modula
     auto workspaces = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, workspaces);
     workspaces[0] = 0;
+    if (tiling.lSplit > 1 && (tiling.has_scale != 0 || tiling.has_shift != 0)) {
+        // fp32 partial sums of every (core, output, batch) row: [core][output][batch][d].
+        constexpr uint64_t STRIDE_ALIGN_ELEMS = 8;
+        const uint64_t rows = static_cast<uint64_t>(tiling.wsStrideRows) * tiling.D;
+        const uint64_t strideElems = (rows + STRIDE_ALIGN_ELEMS - 1) / STRIDE_ALIGN_ELEMS * STRIDE_ALIGN_ELEMS;
+        workspaces[0] = libApiWorkspace + static_cast<uint64_t>(tiling.usedCores) * 2 * strideElems * sizeof(float);
+    }
     return ge::GRAPH_SUCCESS;
 }
 
@@ -129,16 +160,17 @@ ge::graphStatus ModulateGradTilingArch35(gert::TilingContext* context, bool isSc
     tiling.D = D;
     tiling.has_scale = isScale ? 1 : 0;
     tiling.has_shift = isShift ? 1 : 0;
+    tiling.lSplit = 1;
     if (DistributeCores(context, block_dim, tiling) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
 
     const uint8_t tilingStrategy = tiling.split_by_d ? MODULATE_GRAD_TILING_D : MODULATE_GRAD_TILING_B;
-    OP_LOGD(context, "regbase tiling: strategy=%u isScale=%u isShift=%u B=%lu L=%lu D=%lu usedCores=%u.",
+    OP_LOGD(context, "regbase tiling: strategy=%u isScale=%u isShift=%u B=%lu L=%lu D=%lu usedCores=%u lSplit=%u.",
             static_cast<uint32_t>(tilingStrategy), static_cast<uint32_t>(isScale), static_cast<uint32_t>(isShift), B, L,
-            D, tiling.usedCores);
+            D, tiling.usedCores, tiling.lSplit);
 
     context->SetTilingKey(GET_TPL_TILING_KEY(tilingStrategy, isScale, isShift));
-    return SaveTilingData(context, tiling, ubSize);
+    return SaveTilingData(context, tiling, ubSize, ascendcPlatform.GetLibApiWorkSpaceSize());
 }
 } // namespace optiling
