@@ -87,6 +87,35 @@ bool Pool3DSmallKernelNDHWCTiling::IsCapable()
         // stride 较大的离散场景不处理
         return false;
     }
+    // NDHWC 的 gather/scatter 索引与 CopyPad 步长均为 uint32：若 padded 后的行/面/批跨度无法用
+    // uint32 表示，说明本模板不适用，返回 false（GRAPH_PARAM_INVALID），由注册表继续尝试下一个
+    // 模板（NDHWC big-kernel / SIMT，后者支持 int64 索引）。
+    constexpr int64_t U32_MAX_STRIDE = static_cast<int64_t>(0xFFFFFFFF);
+    int64_t alignedChannels = Ops::Base::CeilAlign(static_cast<int64_t>(inputData_.channels),
+                                                   static_cast<int64_t>(oneBlockNum_));
+    int64_t wPad = static_cast<int64_t>(inputData_.inputShape[W_DIM]) + inputData_.pad[LEFT_PAD_INDEX] +
+                   inputData_.pad[RIGHT_PAD_INDEX];
+    int64_t hPad = static_cast<int64_t>(inputData_.inputShape[H_DIM]) + inputData_.pad[TOP_PAD_INDEX] +
+                   inputData_.pad[BOTTOM_PAD_INDEX];
+    int64_t dPad = static_cast<int64_t>(inputData_.inputShape[D_DIM]) + inputData_.pad[FRONT_PAD_INDEX] +
+                   inputData_.pad[BACKEND_PAD_INDEX];
+    // 用除法逐级预判，避免 stride 连乘本身在 int64 上溢出（RED-3）；任一行/面/批跨度超过 uint32 即降级。
+    bool strideOverflow = (wPad > 0 && alignedChannels > U32_MAX_STRIDE / wPad);
+    if (!strideOverflow) {
+        int64_t rowStride = alignedChannels * wPad; // 已保证 <= U32_MAX_STRIDE
+        strideOverflow = (hPad > 0 && rowStride > U32_MAX_STRIDE / hPad);
+        if (!strideOverflow) {
+            int64_t planeStride = rowStride * hPad; // 已保证 <= U32_MAX_STRIDE
+            strideOverflow = (dPad > 0 && planeStride > U32_MAX_STRIDE / dPad);
+        }
+    }
+    if (strideOverflow) {
+        OP_LOGD(context_,
+                "Pool3D NDHWC uint32 index stride overflow (channels=%ld Wp=%ld Hp=%ld Dp=%ld), "
+                "fall back to next template.",
+                alignedChannels, wPad, hPad, dPad);
+        return false;
+    }
     if (IsBufferCapable()) {
         return true;
     }
@@ -536,6 +565,9 @@ ge::graphStatus Pool3DSmallKernelNDHWCTiling::DoOpTiling()
     CalcGatherMode();
     CalcDivisor();
     CalcDivisorMode();
+    if (GetTilingKey() == POOL_3D_TILING_KEY_SMALL_KERNEL_NDHWC_PAD_DIV && inputData_.dtypeSize == B16) {
+        outUbSize_ *= DIGIT_TWO;
+    }
     SetTilingData();
     return ge::GRAPH_SUCCESS;
 }

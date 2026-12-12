@@ -130,7 +130,11 @@ __aicore__ inline void Pool3DNDHWCBigKernel<T, OP_TYPE>::Init(GM_ADDR x, GM_ADDR
     pipe_->InitBuffer(inputQue_, BUFFER_NUM, tilingData_->inUbSize * byteWidth);
     pipe_->InitBuffer(outputBuf_, tilingData_->outUbSize * byteWidth);
     if constexpr (OP_TYPE == OP_TYPE_AVG_POOL_3D && !std::is_same<T, float>::value) {
-        pipe_->InitBuffer(sumBuf_, tilingData_->outUbSize * byteWidth);
+        // sumBuf_ 以 float 累加使用；tiling 在 2 字节 dtype 时已按 float 预留（sumBufferSize=oneOutChannelAlign*2），
+        // 这里必须按 float 宽度分配，避免 fp16/bf16（2字节）下欠分配导致越界。
+        constexpr int64_t sumElemBytes = sizeof(T) < sizeof(float) ? static_cast<int64_t>(sizeof(float)) :
+                                                                     static_cast<int64_t>(sizeof(T));
+        pipe_->InitBuffer(sumBuf_, tilingData_->outUbSize * sumElemBytes);
     }
 }
 

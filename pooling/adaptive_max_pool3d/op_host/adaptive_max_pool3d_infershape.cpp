@@ -111,7 +111,7 @@ static ge::graphStatus InferShape4AdaptiveMaxPool3d(gert::InferShapeContext* con
         indices_shape->SetDim(j, x_shape->GetDim(j));
     }
 
-    std::vector<int> realOutDims = {};
+    std::vector<int64_t> realOutDims = {};
     if (output_size_len == OUTPUT_SIZE_DIMS) {
         for (size_t i = 0; i < OUTPUT_SIZE_DIMS; i++) {
             realOutDims.push_back(output_size[i]);

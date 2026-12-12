@@ -25,7 +25,15 @@
 
 using namespace AscendC;
 
-constexpr size_t PARAM_NUM = 8;
+constexpr size_t SIMT_PARAM_H_IN_DIM = 10;
+constexpr size_t SIMT_PARAM_W_IN_DIM = 11;
+constexpr size_t SIMT_PARAM_H_OUT_DIM = 12;
+constexpr size_t SIMT_PARAM_W_OUT_DIM = 13;
+constexpr size_t PARAM_NUM = SIMT_PARAM_W_OUT_DIM + 1;
+constexpr size_t TILING_IDX_H_IN_DIM = 2;
+constexpr size_t TILING_IDX_W_IN_DIM = 3;
+constexpr size_t TILING_IDX_H_OUT_DIM = 4;
+constexpr size_t TILING_IDX_W_OUT_DIM = 5;
 constexpr size_t TILING_DATA_NUM = 16;
 constexpr size_t TILING_DATA_UB_NUM = 32;
 
@@ -68,16 +76,15 @@ __simt_callee__ __aicore__ inline static FORMAT_TYPE PEnd(int64_t size, int64_t 
 
 template <typename VALUE_T, typename INDICES_T, typename FORMAT_TYPE>
 __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolGradWithArgmaxNchw(
-    __ubuf__ FORMAT_TYPE* SimtParam, const __gm__ VALUE_T* bottomData, const int64_t nD, const int64_t cD, const int hD,
-    const int wD, const int hOutDim, const int wOutDim, const int kernelH, const int kernelW, const int strideH,
-    const int strideW, const int padH, const int padW, __gm__ VALUE_T* topData, __gm__ INDICES_T* topMask);
+    __ubuf__ FORMAT_TYPE* SimtParam, const __gm__ VALUE_T* bottomData, const int64_t nD, const int64_t cD,
+    const int kernelH, const int kernelW, const int strideH, const int strideW, const int padH, const int padW,
+    __gm__ VALUE_T* topData, __gm__ INDICES_T* topMask);
 
 template <typename VALUE_T, typename INDICES_T, typename FORMAT_TYPE>
 __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolGradWithArgmaxNhwc(
     __ubuf__ FORMAT_TYPE* SimtParam, const __gm__ VALUE_T* bottomData, const int64_t nD, const int64_t cD,
-    const int hDim, const int wDim, const int hOutDim, const int wOutDim, const int kernelH, const int kernelW,
-    const int strideH, const int strideW, const int padH, const int padW, __gm__ VALUE_T* topData,
-    __gm__ INDICES_T* topMask);
+    const int kernelH, const int kernelW, const int strideH, const int strideW, const int padH, const int padW,
+    __gm__ VALUE_T* topData, __gm__ INDICES_T* topMask);
 
 template <typename VALUE_T, typename INDICES_T, int Format_T, typename FORMAT_TYPE>
 class MaxPoolGradWithArgmaxSimt {
@@ -149,6 +156,11 @@ __aicore__ inline void MaxPoolGradWithArgmaxSimt<VALUE_T, INDICES_T, Format_T, F
     SimtParam.SetValue(7, static_cast<FORMAT_TYPE>(shiftStrideW));
     SimtParam.SetValue(8, static_cast<FORMAT_TYPE>(magicC));
     SimtParam.SetValue(9, static_cast<FORMAT_TYPE>(shiftC));
+    // 维度经 SimtParam 缓冲传递（int64 变体可承载大 shape），不放入 VF 标量形参以避免 MaxThreads 限制
+    SimtParam.SetValue(SIMT_PARAM_H_IN_DIM, static_cast<FORMAT_TYPE>(SimtTilingData(TILING_IDX_H_IN_DIM)));   // hInDim
+    SimtParam.SetValue(SIMT_PARAM_W_IN_DIM, static_cast<FORMAT_TYPE>(SimtTilingData(TILING_IDX_W_IN_DIM)));   // wInDim
+    SimtParam.SetValue(SIMT_PARAM_H_OUT_DIM, static_cast<FORMAT_TYPE>(SimtTilingData(TILING_IDX_H_OUT_DIM))); // hOutDim
+    SimtParam.SetValue(SIMT_PARAM_W_OUT_DIM, static_cast<FORMAT_TYPE>(SimtTilingData(TILING_IDX_W_OUT_DIM))); // wOutDim
     DataSyncBarrier<MemDsbT::UB>();
     auto gradData = (__gm__ VALUE_T*)grad_.GetPhyAddr();
     auto outputData = (__gm__ VALUE_T*)y_.GetPhyAddr();
@@ -157,24 +169,21 @@ __aicore__ inline void MaxPoolGradWithArgmaxSimt<VALUE_T, INDICES_T, Format_T, F
     if constexpr (Format_T == NCHW_FORMAT) {
         asc_vf_call<MaxPoolGradWithArgmaxNchw<VALUE_T, INDICES_T, FORMAT_TYPE>>(
             dim3(SimtProc::THREAD_DIM), (__ubuf__ FORMAT_TYPE*)SimtParam.GetPhyAddr(), gradData, SimtTilingData(0),
-            SimtTilingData(1), SimtTilingData(2), SimtTilingData(3), SimtTilingData(4), SimtTilingData(5),
-            SimtTilingData(6), SimtTilingData(7), SimtTilingData(8), SimtTilingData(9), SimtTilingData(10),
-            SimtTilingData(11), outputData, indicesData);
+            SimtTilingData(1), SimtTilingData(6), SimtTilingData(7), SimtTilingData(8), SimtTilingData(9),
+            SimtTilingData(10), SimtTilingData(11), outputData, indicesData);
     } else if constexpr (Format_T == NHWC_FORMAT) {
         asc_vf_call<MaxPoolGradWithArgmaxNhwc<VALUE_T, INDICES_T, FORMAT_TYPE>>(
             dim3(SimtProc::THREAD_DIM), (__ubuf__ FORMAT_TYPE*)SimtParam.GetPhyAddr(), gradData, SimtTilingData(0),
-            SimtTilingData(1), SimtTilingData(2), SimtTilingData(3), SimtTilingData(4), SimtTilingData(5),
-            SimtTilingData(6), SimtTilingData(7), SimtTilingData(8), SimtTilingData(9), SimtTilingData(10),
-            SimtTilingData(11), outputData, indicesData);
+            SimtTilingData(1), SimtTilingData(6), SimtTilingData(7), SimtTilingData(8), SimtTilingData(9),
+            SimtTilingData(10), SimtTilingData(11), outputData, indicesData);
     }
 }
 
 template <typename VALUE_T, typename INDICES_T, typename FORMAT_TYPE>
 __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolGradWithArgmaxNchw(
     __ubuf__ FORMAT_TYPE* SimtParam, const __gm__ VALUE_T* bottomData, const int64_t nDims, const int64_t cDims,
-    const int hDims, const int wDims, const int hOutDim, const int wOutDim, const int kernelH, const int kernelW,
-    const int strideH, const int strideW, const int padH, const int padW, __gm__ VALUE_T* topData,
-    __gm__ INDICES_T* topMask)
+    const int kernelH, const int kernelW, const int strideH, const int strideW, const int padH, const int padW,
+    __gm__ VALUE_T* topData, __gm__ INDICES_T* topMask)
 {
     FORMAT_TYPE magicH = SimtParam[0];
     FORMAT_TYPE shiftH = SimtParam[1];
@@ -187,6 +196,10 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolGra
     FORMAT_TYPE magicC = SimtParam[8];
     FORMAT_TYPE shiftC = SimtParam[9];
     using DIV_T = typename std::conditional<std::is_same<FORMAT_TYPE, int32_t>::value, uint32_t, uint64_t>::type;
+    DIV_T hDims = static_cast<DIV_T>(SimtParam[SIMT_PARAM_H_IN_DIM]);
+    DIV_T wDims = static_cast<DIV_T>(SimtParam[SIMT_PARAM_W_IN_DIM]);
+    FORMAT_TYPE hOutDim = SimtParam[SIMT_PARAM_H_OUT_DIM];
+    FORMAT_TYPE wOutDim = SimtParam[SIMT_PARAM_W_OUT_DIM];
     DIV_T count = nDims * cDims * hDims * wDims;
     for (DIV_T index = blockIdx.x * blockDim.x + threadIdx.x; index < count; index += gridDim.x * blockDim.x) {
         DIV_T temp1 = Simt::UintDiv(index, static_cast<DIV_T>(magicW), static_cast<DIV_T>(shiftW));
@@ -218,9 +231,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolGra
 template <typename VALUE_T, typename INDICES_T, typename FORMAT_TYPE>
 __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolGradWithArgmaxNhwc(
     __ubuf__ FORMAT_TYPE* SimtParam, const __gm__ VALUE_T* bottomData, const int64_t nDim, const int64_t cDim,
-    const int hDim, const int wDim, const int hOutDim, const int wOutDim, const int kernelH, const int kernelW,
-    const int strideH, const int strideW, const int padH, const int padW, __gm__ VALUE_T* topData,
-    __gm__ INDICES_T* topMask)
+    const int kernelH, const int kernelW, const int strideH, const int strideW, const int padH, const int padW,
+    __gm__ VALUE_T* topData, __gm__ INDICES_T* topMask)
 {
     using DIV_T = typename std::conditional<std::is_same<FORMAT_TYPE, int32_t>::value, uint32_t, uint64_t>::type;
     FORMAT_TYPE magicH = SimtParam[0];
@@ -233,6 +245,11 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SimtProc::THREAD_DIM) inline void MaxPoolGra
     FORMAT_TYPE shiftStrideH = SimtParam[5];
     FORMAT_TYPE magicStrideW = SimtParam[6];
     FORMAT_TYPE shiftStrideW = SimtParam[7];
+
+    DIV_T hDim = static_cast<DIV_T>(SimtParam[SIMT_PARAM_H_IN_DIM]);
+    DIV_T wDim = static_cast<DIV_T>(SimtParam[SIMT_PARAM_W_IN_DIM]);
+    FORMAT_TYPE hOutDim = SimtParam[SIMT_PARAM_H_OUT_DIM];
+    FORMAT_TYPE wOutDim = SimtParam[SIMT_PARAM_W_OUT_DIM];
 
     DIV_T count = nDim * hDim * cDim * wDim;
     for (DIV_T index = blockIdx.x * blockDim.x + threadIdx.x; index < count; index += gridDim.x * blockDim.x) {

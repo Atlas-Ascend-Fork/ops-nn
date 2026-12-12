@@ -208,6 +208,25 @@ __aicore__ inline void Pool3dNDHWCSmallKernelPad<T, OP_TYPE, OUT_DIV>::GenIndexI
         realOneBatchElements = realOnePlaneElements * tilingData_->dInDim;
     }
 
+    if (tilingData_->splitMode != SPLIT_COLS && copyMode_ != CopyPad::COPY_SINGLE_ROW) {
+        int64_t paddedRowElements = (static_cast<int64_t>(tilingData_->wInDim) + tilingData_->lPad +
+                                     tilingData_->rPad) *
+                                    static_cast<int64_t>(channels);
+        int64_t rowElements = static_cast<int64_t>(expectOneRowElements);
+        int64_t oldRowElements = rowElements == 0 ? ONE : rowElements;
+        int64_t planeMul = static_cast<int64_t>(expectOnePlaneElements) / oldRowElements;
+        int64_t batchMul = expectOnePlaneElements == 0 ? ONE :
+                                                         static_cast<int64_t>(expectOneBatchElements) /
+                                                             static_cast<int64_t>(expectOnePlaneElements);
+        int64_t newRowElements = rowElements > paddedRowElements ? rowElements : paddedRowElements;
+        // host tiling 的 IsCapable 已保证：padded 行/面/批跨度放不进 uint32 时不会选此模板，
+        // 故此处跨度必 <= uint32，直接窄化即可（不再静默钳制到 MAX_UINT32）。
+        expectOneRowElements = static_cast<uint32_t>(newRowElements);
+        int64_t newPlaneElements = static_cast<int64_t>(expectOneRowElements) * planeMul;
+        expectOnePlaneElements = static_cast<uint32_t>(newPlaneElements);
+        int64_t newBatchElements = static_cast<int64_t>(expectOnePlaneElements) * batchMul;
+        expectOneBatchElements = static_cast<uint32_t>(newBatchElements);
+    }
     GatherIndexImpl::ShapeInfo info = {
         {1, channels, expectOneRowElements, expectOnePlaneElements, expectOneBatchElements}, // input stride
         {channels, outUbFactorW, outUbFactorH, outUbFactorD,

@@ -255,7 +255,16 @@ __aicore__ inline void Pool3dNDHWCBigChannelPad<T, OP_TYPE, OUT_DIV>::CopyPadDat
     uint32_t inDim3Size = static_cast<uint32_t>(n);
     uint32_t dim2Stride = inDim0Size * inDim1Size;
     uint32_t dim3Stride = dim2Stride * inDim2Size;
-    uint32_t dstDim1Stride = static_cast<uint32_t>(alignChannels * cols);
+    int64_t dstRowCols = static_cast<int64_t>(cols);
+    if (tilingData_->outUbFactorW >= tilingData_->wOutDim) {
+        int64_t paddedCols = static_cast<int64_t>(tilingData_->wInDim) + tilingData_->lPad + tilingData_->rPad;
+        if (paddedCols > dstRowCols) {
+            dstRowCols = paddedCols;
+        }
+    }
+    int64_t dstRowStride = static_cast<int64_t>(alignChannels) * dstRowCols;
+    // host tiling 的 IsCapable 已保证放不进 uint32 时不会选此模板，这里直接窄化，不再钳制到 MAX_UINT32
+    uint32_t dstDim1Stride = static_cast<uint32_t>(dstRowStride);
     uint32_t dstDim2Stride = static_cast<uint32_t>(inRows * dstDim1Stride);
     uint32_t dstDim3Stride = static_cast<uint32_t>(inDeps * dstDim2Stride);
     uint32_t expectDim0Start = static_cast<uint32_t>(alignChannels * expectColStart);
@@ -298,6 +307,12 @@ __aicore__ inline void Pool3dNDHWCBigChannelPad<T, OP_TYPE, OUT_DIV>::ComputeSin
     uint16_t sH = tilingData_->sH;
     uint16_t sW = tilingData_->sW;
     uint16_t sD = tilingData_->sD;
+    if (tilingData_->outUbFactorW >= tilingData_->wOutDim) {
+        int64_t paddedColsIn = static_cast<int64_t>(tilingData_->wInDim) + tilingData_->lPad + tilingData_->rPad;
+        if (paddedColsIn > inCols) {
+            inCols = static_cast<int64_t>(paddedColsIn);
+        }
+    }
     uint32_t outUbFactorD = outDeps;
     uint32_t outUbFactorH = outRows;
     uint32_t outUbFactorW = outCols;

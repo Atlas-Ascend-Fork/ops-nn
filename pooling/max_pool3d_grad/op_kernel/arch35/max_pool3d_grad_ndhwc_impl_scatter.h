@@ -21,7 +21,7 @@
 
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
-#include "../pool_grad_common/arch35/pool3d_grad_struct_common.h"
+#include "../../pool_grad_common/arch35/pool3d_grad_struct_common.h"
 #include "max_pool3d_grad_small_kernel_scatter.h"
 
 namespace MaxPool3DGradNDHWCNameSpace {

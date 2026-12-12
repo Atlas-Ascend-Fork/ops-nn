@@ -287,10 +287,13 @@ __aicore__ inline void MaxPoolGradWithArgmaxKernelNHWCBase<T1, T2, T3, IS_CHECK_
     loopModeParamsT1.loop2DstStride = hArgmaxActual_ * wArgmaxActual_ * cOutputAligned_ * sizeof(T1);
 
     SetLoopModePara(loopModeParamsT1, DataCopyMVType::OUT_TO_UB);
-    DataCopyExtParams copyOutParamT1 = {static_cast<uint16_t>(wArgmaxActual_),
-                                        static_cast<uint32_t>(cOutputActual_ * sizeof(T1)),
-                                        static_cast<uint32_t>((cOutput_ - cOutputActual_) * sizeof(T1)),
-                                        static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
+    DataCopyExtParams copyOutParamT1;
+    copyOutParamT1.blockCount = static_cast<uint16_t>(wArgmaxActual_);
+    copyOutParamT1.blockLen = static_cast<uint32_t>(cOutputActual_ * sizeof(T1));
+    copyOutParamT1.srcStride = static_cast<decltype(copyOutParamT1.srcStride)>((cOutput_ - cOutputActual_) *
+                                                                               sizeof(T1));
+    copyOutParamT1.dstStride = 0;
+    copyOutParamT1.rsv = 0;
     DataCopyPad(gradLocal, gradGm_[argmaxGmOffset], copyOutParamT1, paramsT1);
 
     DataCopyPadExtParams<T2> paramsT2 = {false, 0, 0, 0};
@@ -304,10 +307,13 @@ __aicore__ inline void MaxPoolGradWithArgmaxKernelNHWCBase<T1, T2, T3, IS_CHECK_
 
     uint32_t dstStrideT2 = (cOutputAligned_ - cOutputActual_) * sizeof(T2) / BLOCK_SIZE;
     SetLoopModePara(loopModeParamsT2, DataCopyMVType::OUT_TO_UB);
-    DataCopyExtParams copyOutParamT2 = {static_cast<uint16_t>(wArgmaxActual_),
-                                        static_cast<uint32_t>(cOutputActual_ * sizeof(T2)),
-                                        static_cast<uint32_t>((cOutput_ - cOutputActual_) * sizeof(T2)),
-                                        static_cast<uint32_t>(dstStrideT2), static_cast<uint32_t>(0)};
+    DataCopyExtParams copyOutParamT2;
+    copyOutParamT2.blockCount = static_cast<uint16_t>(wArgmaxActual_);
+    copyOutParamT2.blockLen = static_cast<uint32_t>(cOutputActual_ * sizeof(T2));
+    copyOutParamT2.srcStride = static_cast<decltype(copyOutParamT2.srcStride)>((cOutput_ - cOutputActual_) *
+                                                                               sizeof(T2));
+    copyOutParamT2.dstStride = static_cast<decltype(copyOutParamT2.dstStride)>(dstStrideT2);
+    copyOutParamT2.rsv = 0;
 
     DataCopyPad(argmaxLocal, argmaxGm_[argmaxGmOffset], copyOutParamT2, paramsT2);
     ResetLoopModePara(DataCopyMVType::OUT_TO_UB);
@@ -336,10 +342,13 @@ __aicore__ inline void MaxPoolGradWithArgmaxKernelNHWCBase<T1, T2, T3, IS_CHECK_
     loopModeParamsT1.loop2DstStride = outputPlaneSize * sizeof(T1);
 
     SetLoopModePara(loopModeParamsT1, DataCopyMVType::UB_TO_OUT);
-    DataCopyExtParams copyOutParamT1 = {static_cast<uint16_t>(wOutputActual_),
-                                        static_cast<uint32_t>(cOutputActual_ * sizeof(T1)), static_cast<uint32_t>(0),
-                                        static_cast<uint32_t>((cOutput_ - cOutputActual_) * sizeof(T1)),
-                                        static_cast<uint32_t>(0)};
+    DataCopyExtParams copyOutParamT1;
+    copyOutParamT1.blockCount = static_cast<uint16_t>(wOutputActual_);
+    copyOutParamT1.blockLen = static_cast<uint32_t>(cOutputActual_ * sizeof(T1));
+    copyOutParamT1.srcStride = 0;
+    copyOutParamT1.dstStride = static_cast<decltype(copyOutParamT1.dstStride)>((cOutput_ - cOutputActual_) *
+                                                                               sizeof(T1));
+    copyOutParamT1.rsv = 0;
 
     DataCopyPad(yGm_[outputGmOffset], yLocal, copyOutParamT1);
     ResetLoopModePara(DataCopyMVType::UB_TO_OUT);

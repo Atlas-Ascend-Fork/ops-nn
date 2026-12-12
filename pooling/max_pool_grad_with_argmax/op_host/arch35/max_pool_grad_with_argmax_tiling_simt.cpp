@@ -24,8 +24,6 @@ using namespace ge;
 
 namespace optiling {
 
-int64_t outputDataCount = 0; // total elements in grad_input
-
 constexpr uint64_t SIMT_NCHW_TILING_KEY_INT32 = 801;
 constexpr uint64_t SIMT_NHWC_TILING_KEY_INT32 = 802;
 constexpr uint64_t SIMT_NCHW_TILING_KEY_INT64 = 803;
@@ -45,7 +43,7 @@ bool MaxPoolGradWithArgmaxTilingSIMT::IsCapable()
 
 uint64_t MaxPoolGradWithArgmaxTilingSIMT::GetTilingKey() const
 {
-    outputDataCount = inputData.nX * inputData.cX * inputData.wX * inputData.hX;
+    const int64_t outputDataCount = inputData.nX * inputData.cX * inputData.wX * inputData.hX;
     if (inputData.inputFormat == ge::Format::FORMAT_NCHW && outputDataCount <= MAX_INT32) {
         return SIMT_NCHW_TILING_KEY_INT32;
     } else if (inputData.inputFormat == ge::Format::FORMAT_NHWC && outputDataCount <= MAX_INT32) {

@@ -49,6 +49,7 @@ int64_t AdaptiveAvgPool3dGradTilingSimt::GetSimtThreadNum() const
 ge::graphStatus AdaptiveAvgPool3dGradTilingSimt::DoOpTiling()
 {
     OP_LOGD(context_->GetNodeName(), "Enter AdaptiveAvgPool3dGradTilingSimt DoOpTiling.");
+    OP_CHECK_NULL_WITH_CONTEXT(context_, tilingData_);
     tilingData_->nDim = inputData.nX;
     tilingData_->cDim = inputData.cX;
     tilingData_->dInDim = inputData.dX;

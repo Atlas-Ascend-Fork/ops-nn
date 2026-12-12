@@ -49,7 +49,7 @@ const int64_t MAX_INT32 = 2147483647;
 const int W_DIM = -1;
 const int H_DIM = -2;
 const int D_DIM = -3;
-static bool isSelf4D = false;
+static thread_local bool isSelf4D = false;
 static const std::initializer_list<op::DataType> dtypeSupportList = {op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16,
                                                                      op::DataType::DT_BF16};
 static const std::initializer_list<op::DataType> indicesSupportList = {op::DataType::DT_INT32};
@@ -421,6 +421,7 @@ static aclnnStatus SelectAdaptiveMaxPool3D(const aclTensor* self, const aclIntAr
                                                           outputRef[2];
         FVector<int64_t> outputSizeData{outputD, outputH, outputW};
         aclIntArray* outputSize3 = executor->AllocIntArray(outputSizeData.data(), DHW_DIMS);
+        CHECK_RET(outputSize3 != nullptr, ACLNN_ERR_INNER_NULLPTR);
         int64_t dValueRemainder = self->GetViewShape()[INDEX_DIM2] % (*outputSize3)[INDEX_DIM0];
         int64_t hValueRemainder = self->GetViewShape()[INDEX_DIM3] % (*outputSize3)[INDEX_DIM1];
         int64_t wValueRemainder = self->GetViewShape()[INDEX_DIM4] % (*outputSize3)[INDEX_DIM2];

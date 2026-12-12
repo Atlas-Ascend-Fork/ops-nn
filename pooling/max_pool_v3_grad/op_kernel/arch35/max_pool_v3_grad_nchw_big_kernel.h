@@ -21,8 +21,8 @@
 
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
-#include "../pool_grad_common/arch35/max_pool_grad_struct.h"
-#include "../pool_grad_common/arch35/max_pool_grad_nchw_big_kernel.h"
+#include "../../pool_grad_common/arch35/max_pool_grad_struct.h"
+#include "../../pool_grad_common/arch35/max_pool_grad_nchw_big_kernel.h"
 
 namespace MaxPoolV3GradNCHWBigKernelNameSpace {
 using namespace AscendC;

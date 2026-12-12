@@ -20,8 +20,8 @@
 #include "kernel_tiling/kernel_tiling.h"
 #include "../inc/platform.h"
 #include "max_pool3d_grad_with_argmax_struct.h"
-#include "../pool_3d_common/arch35/pool_3d_common.h"
-#include "../pool_3d_common/arch35/pool_3d_grad_kernel_base.h"
+#include "../../pool_3d_common/arch35/pool_3d_common.h"
+#include "../../pool_3d_common/arch35/pool_3d_grad_kernel_base.h"
 #include "../../pool_grad_common/arch35/pool_grad_index_common.h"
 #include "pool_utils/arch35/compute/pool_fast_div.h"
 
