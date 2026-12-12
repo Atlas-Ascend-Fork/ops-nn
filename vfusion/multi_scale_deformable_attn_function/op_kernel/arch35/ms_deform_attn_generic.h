@@ -230,12 +230,6 @@ private:
         SetFlag<HardEvent::V_MTE2>(eventIdStagingVToMte2);
     }
 
-    __aicore__ inline void ComputeGradSeparateHalf(float w1, float w2, float w3, float w4);
-
-    __aicore__ inline void ComputeGradSeparateFloat(float w1, float w2, float w3, float w4);
-
-    __aicore__ inline void AccumulateAndStore(float attentionWeight);
-
     __aicore__ inline void ComputeGradSeparate(float distHH, float distHW, float distLH, float distLW, float w1,
                                                float w2, float w3, float w4, float attentionWeight);
 
@@ -301,7 +295,7 @@ private:
     uint32_t queryOffset, queryOffsetv;
     uint32_t v1Id = 0, v2Id = 1, v3Id = 2, v4Id = 3;
     uint32_t thisCycleNum, thisCycleNumAlign, maxUbNum;
-    uint32_t twoBuffer = 2, TWO = 2, threeBuffer = 3, fourBuffer = 4;
+    uint32_t twoBuffer = 2, TWO = 2, threeBuffer = 3, fourBuffer = 4, eightBuffer = 8;
     uint32_t numQuerieBuffer = 12, numEmbedBuffer = 5;
     uint32_t useUbSize = 190 * 1024;
     uint32_t stagingStride = 0;

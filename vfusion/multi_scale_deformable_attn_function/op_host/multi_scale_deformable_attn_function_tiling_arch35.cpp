@@ -121,58 +121,6 @@ static void SetTilingData(MsdaRegBaseTilingData* tiling, const MsdaShapeDims& di
     tiling->realLevels = dims.realLevels;
 }
 
-static uint64_t GetCoreNum(gert::TilingContext* context, const MultiScaleDeformableAttnFunctionCompileInfo* compileInfo)
-{
-    uint64_t coreNum = compileInfo->totalCoreNum;
-    uint64_t deterministicFlag = context->GetDeterministic() == 1 ? 1 : 0;
-    if (deterministicFlag == 1) {
-        coreNum = 1;
-    }
-    OP_LOGD(context, "deterministicFlag is %lu, coreNum = %lu", deterministicFlag, coreNum);
-    return coreNum;
-}
-
-static ge::graphStatus CheckLevelDims(const MsdaShapeDims& dims, const gert::Shape& spatialShape,
-                                      const gert::Shape& locationShape, const gert::Shape& levelStartShape,
-                                      const gert::Shape& attnWeightShape)
-{
-    // numLevels 一致性校验：spatialShape[0]、attnWeight/location 的 level 维、levelStartIndex[0] 必须相等。
-    // aclnn 路径已在 op_api CheckShape 校验前两者，此处补全 location/levelStartIndex 并覆盖 GE 图直连 tiling
-    // 的路径，防止不一致 shape 绕过 host 校验进入 kernel（ GetValue/DataCopy 会越界读对应张量）
-    uint64_t levelStartIndexNumLevels = levelStartShape.GetDim(NUM_LEVEL_DIM);
-    if (dims.realLevels != dims.numLevels || dims.locationLevels != dims.numLevels ||
-        levelStartIndexNumLevels != dims.numLevels) {
-        const std::string shapes = Ops::Base::ToString(spatialShape) + ", " + Ops::Base::ToString(locationShape) +
-                                   ", " + Ops::Base::ToString(levelStartShape) + ", " +
-                                   Ops::Base::ToString(attnWeightShape);
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-            "MultiScaleDeformableAttnFunction",
-            "value_spatial_shapes, sampling_locations, value_level_start_index, attention_weights", shapes.c_str(),
-            "The level dimensions of all four inputs must match");
-        return ge::GRAPH_FAILED;
-    }
-    return ge::GRAPH_SUCCESS;
-}
-
-static ge::graphStatus SetWorkspaceSize(gert::TilingContext* context, const MsdaShapeDims& dims, uint64_t schMode,
-                                        const gert::Tensor* valueTensorPtr)
-{
-    size_t* currentWorkspace = context->GetWorkspaceSizes(1);
-    if (currentWorkspace == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(), "Tiling workspace size slot is missing"}));
-        return ge::GRAPH_FAILED;
-    }
-    size_t wsSize = sysWorkspaceSize;
-    auto valueDtype = valueTensorPtr->GetDataType();
-    if (schMode == MSDA_MODE_GENERIC && valueDtype != ge::DT_FLOAT) {
-        wsSize += dims.batchSize * dims.numQueries * dims.numHeads * dims.embedDims * sizeof(float);
-    }
-    currentWorkspace[0] = wsSize;
-    return ge::GRAPH_SUCCESS;
-}
-
 ge::graphStatus Tiling4MultiScaleDeformableAttnArch35(gert::TilingContext* context)
 {
     OP_LOGD(OP_NAME, "Tiling4MultiScaleDeformableAttnArch35 (950 SIMD/SIMT) start.");
@@ -205,13 +153,29 @@ ge::graphStatus Tiling4MultiScaleDeformableAttnArch35(gert::TilingContext* conte
             (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(), "Tiling compile info is missing"}));
         return ge::GRAPH_FAILED;
     }
-    uint64_t coreNum = GetCoreNum(context, compileInfo);
+    uint64_t coreNum = compileInfo->totalCoreNum;
+    uint64_t deterministicFlag = context->GetDeterministic() == 1 ? 1 : 0;
+    if (deterministicFlag == 1) {
+        coreNum = 1;
+    }
+    OP_LOGD(context, "deterministicFlag is %lu, coreNum = %lu", deterministicFlag, coreNum);
 
     auto dims = ParseShapeDims(valueShape, spatialShape, attnWeightShape, locationShape);
 
-    auto status = CheckLevelDims(dims, spatialShape, locationShape, levelStartShape, attnWeightShape);
-    if (status != ge::GRAPH_SUCCESS) {
-        return status;
+    // numLevels 一致性校验：spatialShape[0]、attnWeight/location 的 level 维、levelStartIndex[0] 必须相等。
+    // aclnn 路径已在 op_api CheckShape 校验前两者，此处补全 location/levelStartIndex 并覆盖 GE 图直连 tiling
+    // 的路径，防止不一致 shape 绕过 host 校验进入 kernel（ GetValue/DataCopy 会越界读对应张量）
+    uint64_t levelStartIndexNumLevels = levelStartShape.GetDim(NUM_LEVEL_DIM);
+    if (dims.realLevels != dims.numLevels || dims.locationLevels != dims.numLevels ||
+        levelStartIndexNumLevels != dims.numLevels) {
+        const std::string shapes = Ops::Base::ToString(spatialShape) + ", " + Ops::Base::ToString(locationShape) +
+                                   ", " + Ops::Base::ToString(levelStartShape) + ", " +
+                                   Ops::Base::ToString(attnWeightShape);
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            "MultiScaleDeformableAttnFunction",
+            "value_spatial_shapes, sampling_locations, value_level_start_index, attention_weights", shapes.c_str(),
+            "The level dimensions of all four inputs must match");
+        return ge::GRAPH_FAILED;
     }
 
     uint64_t schMode = SelectRoutingAndSetBlockDim(context, dims.embedDims, coreNum, dims.batchSize, dims.numQueries,
@@ -221,10 +185,19 @@ ge::graphStatus Tiling4MultiScaleDeformableAttnArch35(gert::TilingContext* conte
 
     SetTilingData(tiling, dims, coreNum);
 
-    status = SetWorkspaceSize(context, dims, schMode, valueTensorPtr);
-    if (status != ge::GRAPH_SUCCESS) {
-        return status;
+    size_t* currentWorkspace = context->GetWorkspaceSizes(1);
+    if (currentWorkspace == nullptr) {
+        REPORT_PREDEFINED_ERR_MSG(
+            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
+            (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(), "Tiling workspace size slot is missing"}));
+        return ge::GRAPH_FAILED;
     }
+    size_t wsSize = sysWorkspaceSize;
+    auto valueDtype = valueTensorPtr->GetDataType();
+    if (schMode == MSDA_MODE_GENERIC && valueDtype != ge::DT_FLOAT) {
+        wsSize += dims.batchSize * dims.numQueries * dims.numHeads * dims.embedDims * sizeof(float);
+    }
+    currentWorkspace[0] = wsSize;
 
     OP_LOGD(OP_NAME, "Tiling4MultiScaleDeformableAttnArch35 end.");
     return ge::GRAPH_SUCCESS;

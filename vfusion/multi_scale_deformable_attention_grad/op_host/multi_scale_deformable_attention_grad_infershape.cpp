@@ -21,10 +21,23 @@
 
 using namespace ge;
 namespace ops {
-static void SetGradOutputShapes(const gert::Shape* valueShape, const gert::Shape* samplingLocationsShape,
-                                gert::Shape* gradValueShape, gert::Shape* gradSampleLocShape,
-                                gert::Shape* gradAttnWeightShape)
+static ge::graphStatus InferShapeForMultiScaleDeformableAttentionGrad(gert::InferShapeContext* context)
 {
+    const gert::Shape* valueShape = context->GetInputShape(0);
+    if (valueShape == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    const gert::Shape* samplingLocationsShape = context->GetInputShape(3);
+    if (samplingLocationsShape == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+
+    gert::Shape* gradValueShape = context->GetOutputShape(0);
+    gert::Shape* gradSampleLocShape = context->GetOutputShape(1);
+    gert::Shape* gradAttnWeightShape = context->GetOutputShape(2);
+    if ((gradValueShape == nullptr) || (gradSampleLocShape == nullptr) || (gradAttnWeightShape == nullptr)) {
+        return ge::GRAPH_FAILED;
+    }
     gradValueShape->SetDimNum(0);
     gradValueShape->AppendDim(valueShape->GetDim(0));
     gradValueShape->AppendDim(valueShape->GetDim(1));
@@ -43,26 +56,6 @@ static void SetGradOutputShapes(const gert::Shape* valueShape, const gert::Shape
     gradAttnWeightShape->AppendDim(samplingLocationsShape->GetDim(2)); // dim 2
     gradAttnWeightShape->AppendDim(samplingLocationsShape->GetDim(3)); // dim 3
     gradAttnWeightShape->AppendDim(samplingLocationsShape->GetDim(5)); // dim5
-}
-
-static ge::graphStatus InferShapeForMultiScaleDeformableAttentionGrad(gert::InferShapeContext* context)
-{
-    const gert::Shape* valueShape = context->GetInputShape(0);
-    if (valueShape == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
-    const gert::Shape* samplingLocationsShape = context->GetInputShape(3);
-    if (samplingLocationsShape == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
-
-    gert::Shape* gradValueShape = context->GetOutputShape(0);
-    gert::Shape* gradSampleLocShape = context->GetOutputShape(1);
-    gert::Shape* gradAttnWeightShape = context->GetOutputShape(2);
-    if ((gradValueShape == nullptr) || (gradSampleLocShape == nullptr) || (gradAttnWeightShape == nullptr)) {
-        return ge::GRAPH_FAILED;
-    }
-    SetGradOutputShapes(valueShape, samplingLocationsShape, gradValueShape, gradSampleLocShape, gradAttnWeightShape);
     return GRAPH_SUCCESS;
 }
 

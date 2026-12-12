@@ -23,21 +23,30 @@
 #include "opdev/op_log.h"
 #include "opdev/tensor_view_utils.h"
 #include "op_api/aclnn_util.h"
-#include "op_api/msda_aclnn_util.h"
 
 using namespace op;
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-static const size_t FIRST_DIM = 0;
+static const size_t DIM_INDEX_0 = 0;
 static const size_t SECOND_DIM = 1;
 static const size_t THIRD_DIM = 2;
 static const size_t FOURTH_DIM = 3;
 static const size_t FIFTH_DIM = 4;
-static const size_t SIXTH_DIM = 5;
+static const size_t DIM_INDEX_5 = 5;
 
-static const int64_t NUM_KEYS = 1;
+static const size_t VALUE_SIZE = 4;
+static const size_t SPATIAL_SHAPES_SIZE = 2;
+static const size_t LEVEL_START_INDEX_SIZE = 1;
+static const size_t LOCATION_SIZE = 6;
+static const size_t ATTN_WEIGHT_DIM_NUM = 5;
+static const size_t GRAD_OUT_SIZE = 4;
+static const size_t GRAD_VALUE_SIZE = 4;
+static const size_t GRAD_LOCATION_SIZE = 6;
+static const size_t GRAD_ATTN_SIZE = 5;
+
+static const int64_t KEYS_DIM_INDEX = 1;
 static const int64_t NUM_HEADS = 2;
 static const int64_t NUM_LEVELS = 4;
 static const int64_t NUM_POINTS = 5;
@@ -170,9 +179,9 @@ static inline bool CheckShape(const aclTensor* value, const aclTensor* spatialSh
         return false;
     }
 
-    if (location->GetViewShape().GetDim(SIXTH_DIM) != INPUT_DIM_2) {
+    if (location->GetViewShape().GetDim(DIM_INDEX_5) != INPUT_DIM_2) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "parameter 'location' expects the last dimension to be 2, but got %lu",
-                location->GetViewShape().GetDim(SIXTH_DIM));
+                location->GetViewShape().GetDim(DIM_INDEX_5));
         return false;
     }
 
@@ -190,7 +199,7 @@ static inline bool CheckShape(const aclTensor* value, const aclTensor* spatialSh
 
     int64_t num_heads = value->GetViewShape().GetDim(THIRD_DIM);
     int64_t channels = value->GetViewShape().GetDim(FOURTH_DIM);
-    int64_t num_levels = spatialShape->GetViewShape().GetDim(FIRST_DIM);
+    int64_t num_levels = spatialShape->GetViewShape().GetDim(DIM_INDEX_0);
     int64_t num_queries = location->GetViewShape().GetDim(SECOND_DIM);
     int64_t num_points = location->GetViewShape().GetDim(FIFTH_DIM);
 
@@ -208,15 +217,15 @@ static inline bool CheckInputShapeConsistency(const aclTensor* value, const aclT
                                               const aclTensor* levelStartIndex, const aclTensor* location,
                                               const aclTensor* attnWeight, const aclTensor* gradOutput)
 {
-    int64_t bs = value->GetViewShape().GetDim(FIRST_DIM);
+    int64_t bs = value->GetViewShape().GetDim(DIM_INDEX_0);
     int64_t num_heads = value->GetViewShape().GetDim(THIRD_DIM);
     int64_t channels = value->GetViewShape().GetDim(FOURTH_DIM);
-    int64_t num_levels = spatialShape->GetViewShape().GetDim(FIRST_DIM);
+    int64_t num_levels = spatialShape->GetViewShape().GetDim(DIM_INDEX_0);
     int64_t num_queries = location->GetViewShape().GetDim(SECOND_DIM);
     int64_t num_points = location->GetViewShape().GetDim(FIFTH_DIM);
 
-    if (location->GetViewShape().GetDim(FIRST_DIM) != bs || attnWeight->GetViewShape().GetDim(FIRST_DIM) != bs ||
-        gradOutput->GetViewShape().GetDim(FIRST_DIM) != bs) {
+    if (location->GetViewShape().GetDim(DIM_INDEX_0) != bs || attnWeight->GetViewShape().GetDim(DIM_INDEX_0) != bs ||
+        gradOutput->GetViewShape().GetDim(DIM_INDEX_0) != bs) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "bs of value, location, attnWeight and gradOutput must be equal");
         return false;
     }
@@ -225,7 +234,7 @@ static inline bool CheckInputShapeConsistency(const aclTensor* value, const aclT
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "num_heads of value, location and attnWeight must be equal");
         return false;
     }
-    if (levelStartIndex->GetViewShape().GetDim(FIRST_DIM) != num_levels ||
+    if (levelStartIndex->GetViewShape().GetDim(DIM_INDEX_0) != num_levels ||
         location->GetViewShape().GetDim(FOURTH_DIM) != num_levels ||
         attnWeight->GetViewShape().GetDim(FOURTH_DIM) != num_levels) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
@@ -307,8 +316,8 @@ aclnnStatus aclnnMultiScaleDeformableAttentionGradGetWorkspaceSize(
                    DFX_IN(value, spatialShape, levelStartIndex, location, attnWeight, gradOutput),
                    DFX_OUT(gradValue, gradLocation, gradAttnWeight));
     // 固定写法，创建OpExecutor
-    auto uniqueExecutor = CREATE_EXECUTOR();
-    CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
+    auto gradExecutor = CREATE_EXECUTOR();
+    CHECK_RET(gradExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
 
     // 固定写法，参数检查
     auto ret = CheckParams(value, spatialShape, levelStartIndex, location, attnWeight, gradOutput, gradValue,
@@ -319,38 +328,43 @@ aclnnStatus aclnnMultiScaleDeformableAttentionGradGetWorkspaceSize(
     if (value->IsEmpty() || spatialShape->IsEmpty() || levelStartIndex->IsEmpty() || location->IsEmpty() ||
         attnWeight->IsEmpty() || gradOutput->IsEmpty()) {
         *workspaceSize = 0;
-        uniqueExecutor.ReleaseTo(executor);
+        gradExecutor.ReleaseTo(executor);
         return ACLNN_SUCCESS;
     }
 
     // 将输入转为连续tensor
-    Ops::NN::AclnnUtil::MsdaContiguousInputs contiguous;
-    ret = Ops::NN::AclnnUtil::MakeMsdaInputsContiguous(value, spatialShape, levelStartIndex, location, attnWeight,
-                                                       uniqueExecutor.get(), contiguous);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
-    auto valueContiguous = contiguous.value;
-    auto spatialShapeContiguous = contiguous.spatialShape;
-    auto levelStartIndexContiguous = contiguous.levelStartIndex;
-    auto locationContiguous = contiguous.location;
-    auto attnWeightContiguous = contiguous.attnWeight;
+    auto valueContiguous = l0op::Contiguous(value, gradExecutor.get());
+    CHECK_RET(valueContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-    auto gradOutputContiguous = l0op::Contiguous(gradOutput, uniqueExecutor.get());
+    auto spatialShapeContiguous = l0op::Contiguous(spatialShape, gradExecutor.get());
+    CHECK_RET(spatialShapeContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+
+    auto levelStartIndexContiguous = l0op::Contiguous(levelStartIndex, gradExecutor.get());
+    CHECK_RET(levelStartIndexContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+
+    auto locationContiguous = l0op::Contiguous(location, gradExecutor.get());
+    CHECK_RET(locationContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+
+    auto attnWeightContiguous = l0op::Contiguous(attnWeight, gradExecutor.get());
+    CHECK_RET(attnWeightContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+
+    auto gradOutputContiguous = l0op::Contiguous(gradOutput, gradExecutor.get());
     CHECK_RET(gradOutputContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // loc transpose
     const int64_t permuteLocList[] = {0, 2, 3, 4, 5, 1};
     int64_t locDimNum = static_cast<int64_t>(locationContiguous->GetViewShape().GetDimNum());
-    auto locAxes = uniqueExecutor.get()->AllocIntArray(permuteLocList, locDimNum);
+    auto locAxes = gradExecutor.get()->AllocIntArray(permuteLocList, locDimNum);
     CHECK_RET(locAxes != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto locationTrans = l0op::Transpose(locationContiguous, locAxes, uniqueExecutor.get());
+    auto locationTrans = l0op::Transpose(locationContiguous, locAxes, gradExecutor.get());
     CHECK_RET(locationTrans != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // attnWeight transpose
     const int64_t permuteAttnList[] = {0, 2, 3, 4, 1};
     int64_t attnDimNum = static_cast<int64_t>(attnWeightContiguous->GetViewShape().GetDimNum());
-    auto attnAxes = uniqueExecutor.get()->AllocIntArray(permuteAttnList, attnDimNum);
+    auto attnAxes = gradExecutor.get()->AllocIntArray(permuteAttnList, attnDimNum);
     CHECK_RET(attnAxes != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto attnWeightTrans = l0op::Transpose(attnWeightContiguous, attnAxes, uniqueExecutor.get());
+    auto attnWeightTrans = l0op::Transpose(attnWeightContiguous, attnAxes, gradExecutor.get());
     CHECK_RET(attnWeightTrans != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // Per-parameter cast strategy:
@@ -364,33 +378,33 @@ aclnnStatus aclnnMultiScaleDeformableAttentionGradGetWorkspaceSize(
                          Ops::NN::AclnnUtil::IsRegbase();
 
     auto valueCasted = allMatchValue ? valueContiguous :
-                                       l0op::Cast(valueContiguous, op::DataType::DT_FLOAT, uniqueExecutor.get());
+                                       l0op::Cast(valueContiguous, op::DataType::DT_FLOAT, gradExecutor.get());
     CHECK_RET(valueCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     auto locationCasted = allMatchValue ? locationTrans :
-                                          l0op::Cast(locationTrans, op::DataType::DT_FLOAT, uniqueExecutor.get());
+                                          l0op::Cast(locationTrans, op::DataType::DT_FLOAT, gradExecutor.get());
     CHECK_RET(locationCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     auto attnWeightCasted = allMatchValue ? attnWeightTrans :
-                                            l0op::Cast(attnWeightTrans, op::DataType::DT_FLOAT, uniqueExecutor.get());
+                                            l0op::Cast(attnWeightTrans, op::DataType::DT_FLOAT, gradExecutor.get());
     CHECK_RET(attnWeightCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     auto gradOutputCasted = allMatchValue ?
                                 gradOutputContiguous :
-                                l0op::Cast(gradOutputContiguous, op::DataType::DT_FLOAT, uniqueExecutor.get());
+                                l0op::Cast(gradOutputContiguous, op::DataType::DT_FLOAT, gradExecutor.get());
     CHECK_RET(gradOutputCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // 索引和spatialShape如果非int32类型，需要强转
-    auto spatialShapeCasted = l0op::Cast(spatialShapeContiguous, DataType::DT_INT32, uniqueExecutor.get());
+    auto spatialShapeCasted = l0op::Cast(spatialShapeContiguous, DataType::DT_INT32, gradExecutor.get());
     CHECK_RET(spatialShapeCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-    auto levelStartIndexCasted = l0op::Cast(levelStartIndexContiguous, DataType::DT_INT32, uniqueExecutor.get());
+    auto levelStartIndexCasted = l0op::Cast(levelStartIndexContiguous, DataType::DT_INT32, gradExecutor.get());
     CHECK_RET(levelStartIndexCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // 调用l0算子MultiScaleDeformableAttentionGrad进行计算
     auto multiScaleDeformableAttentionGradResult = l0op::MultiScaleDeformableAttentionGrad(
         valueCasted, spatialShapeCasted, levelStartIndexCasted, locationCasted, attnWeightCasted, gradOutputCasted,
-        uniqueExecutor.get());
+        gradExecutor.get());
     auto gradValueOut = std::get<0>(multiScaleDeformableAttentionGradResult);
     auto gradLocationNoTrans = std::get<1>(multiScaleDeformableAttentionGradResult);
     auto gradAttnWeightNoTrans = std::get<2>(multiScaleDeformableAttentionGradResult);
@@ -400,43 +414,43 @@ aclnnStatus aclnnMultiScaleDeformableAttentionGradGetWorkspaceSize(
 
     // locationGrad transpose
     const int64_t permuteLocResList[] = {0, 5, 1, 2, 3, 4};
-    auto locResAxes = uniqueExecutor.get()->AllocIntArray(permuteLocResList, locDimNum);
+    auto locResAxes = gradExecutor.get()->AllocIntArray(permuteLocResList, locDimNum);
     CHECK_RET(locResAxes != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto gradLocationOut = l0op::Transpose(gradLocationNoTrans, locResAxes, uniqueExecutor.get());
+    auto gradLocationOut = l0op::Transpose(gradLocationNoTrans, locResAxes, gradExecutor.get());
     CHECK_RET(gradLocationOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // attnWeightGrad transpose
     const int64_t permuteAttnResList[] = {0, 4, 1, 2, 3};
-    auto attnResAxes = uniqueExecutor.get()->AllocIntArray(permuteAttnResList, attnDimNum);
+    auto attnResAxes = gradExecutor.get()->AllocIntArray(permuteAttnResList, attnDimNum);
     CHECK_RET(attnResAxes != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto gradAttnWeightOut = l0op::Transpose(gradAttnWeightNoTrans, attnResAxes, uniqueExecutor.get());
+    auto gradAttnWeightOut = l0op::Transpose(gradAttnWeightNoTrans, attnResAxes, gradExecutor.get());
     CHECK_RET(gradAttnWeightOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // Output cast: when allMatchValue, kernel already outputs in valueDtype — skip cast.
     // Otherwise kernel outputs FP32, cast to each output's expected dtype.
     auto gradValueCastOut = allMatchValue ? gradValueOut :
-                                            l0op::Cast(gradValueOut, gradValue->GetDataType(), uniqueExecutor.get());
+                                            l0op::Cast(gradValueOut, gradValue->GetDataType(), gradExecutor.get());
     CHECK_RET(gradValueCastOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
     auto gradLocationCastOut = allMatchValue ?
                                    gradLocationOut :
-                                   l0op::Cast(gradLocationOut, gradLocation->GetDataType(), uniqueExecutor.get());
+                                   l0op::Cast(gradLocationOut, gradLocation->GetDataType(), gradExecutor.get());
     CHECK_RET(gradLocationCastOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
     auto gradAttnWeightCastOut = allMatchValue ?
                                      gradAttnWeightOut :
-                                     l0op::Cast(gradAttnWeightOut, gradAttnWeight->GetDataType(), uniqueExecutor.get());
+                                     l0op::Cast(gradAttnWeightOut, gradAttnWeight->GetDataType(), gradExecutor.get());
     CHECK_RET(gradAttnWeightCastOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // 如果出参out是非连续Tensor，需要把计算完的连续Tensor转非连续
-    auto viewCopygradValue = l0op::ViewCopy(gradValueCastOut, gradValue, uniqueExecutor.get());
+    auto viewCopygradValue = l0op::ViewCopy(gradValueCastOut, gradValue, gradExecutor.get());
     CHECK_RET(viewCopygradValue != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto viewCopygradLocation = l0op::ViewCopy(gradLocationCastOut, gradLocation, uniqueExecutor.get());
+    auto viewCopygradLocation = l0op::ViewCopy(gradLocationCastOut, gradLocation, gradExecutor.get());
     CHECK_RET(viewCopygradLocation != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto viewCopygradAttnWeight = l0op::ViewCopy(gradAttnWeightCastOut, gradAttnWeight, uniqueExecutor.get());
+    auto viewCopygradAttnWeight = l0op::ViewCopy(gradAttnWeightCastOut, gradAttnWeight, gradExecutor.get());
     CHECK_RET(viewCopygradAttnWeight != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // 固定写法，获取计算过程中需要使用的workspace大小
-    *workspaceSize = uniqueExecutor->GetWorkspaceSize();
-    uniqueExecutor.ReleaseTo(executor);
+    *workspaceSize = gradExecutor->GetWorkspaceSize();
+    gradExecutor.ReleaseTo(executor);
     return ACLNN_SUCCESS;
 }
 

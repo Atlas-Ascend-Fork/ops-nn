@@ -36,29 +36,6 @@ constexpr size_t OUTPUT_DIM_2 = 2;
 } // namespace
 
 namespace ops {
-static void SetMultiScaleDeformableAttnOutputShape(const gert::Shape* valueShape,
-                                                   const gert::Shape* samplingLocationsShape, gert::Shape* yShape)
-{
-    bool isTranspose = samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_1) < 32;
-    uint64_t numHeads = INPUT_LOCAT_DIM_2;
-    uint64_t numQueries = INPUT_LOCAT_DIM_1;
-    if (isTranspose) {
-        numHeads = INPUT_LOCAT_DIM_1;
-        numQueries = INPUT_LOCAT_DIM_5;
-    }
-    const size_t outputRank = 3;
-    yShape->SetDimNum(outputRank);
-
-    yShape->SetDim(OUTPUT_DIM_0, valueShape->GetDim(INPUT_VALUE_DIM_0));
-    yShape->SetDim(OUTPUT_DIM_1, samplingLocationsShape->GetDim(numQueries));
-    if (samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_1) == -1) {
-        yShape->SetDim(OUTPUT_DIM_2, samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_1));
-    } else {
-        yShape->SetDim(OUTPUT_DIM_2, samplingLocationsShape->GetDim(numHeads) *
-                                         valueShape->GetDim(INPUT_VALUE_DIM_3)); // 1: dim 2; 3: dim 3
-    }
-}
-
 static ge::graphStatus InferShapeForMultiScaleDeformableAttnFunction(gert::InferShapeContext* context)
 {
     const gert::Shape* valueShape = context->GetInputShape(INPUT_VALUE_INDEX);
@@ -77,7 +54,24 @@ static ge::graphStatus InferShapeForMultiScaleDeformableAttnFunction(gert::Infer
         Ops::Base::SetUnknownRank(*yShape);
         return ge::GRAPH_SUCCESS;
     }
-    SetMultiScaleDeformableAttnOutputShape(valueShape, samplingLocationsShape, yShape);
+    bool isTranspose = samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_1) < 32;
+    uint64_t numHeads = INPUT_LOCAT_DIM_2;
+    uint64_t numQueries = INPUT_LOCAT_DIM_1;
+    if (isTranspose) {
+        numHeads = INPUT_LOCAT_DIM_1;
+        numQueries = INPUT_LOCAT_DIM_5;
+    }
+    const size_t outputRank = 3;
+    yShape->SetDimNum(outputRank);
+
+    yShape->SetDim(OUTPUT_DIM_0, valueShape->GetDim(INPUT_VALUE_DIM_0));
+    yShape->SetDim(OUTPUT_DIM_1, samplingLocationsShape->GetDim(numQueries));
+    if (samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_1) == -1) {
+        yShape->SetDim(OUTPUT_DIM_2, samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_1));
+    } else {
+        yShape->SetDim(OUTPUT_DIM_2, samplingLocationsShape->GetDim(numHeads) *
+                                         valueShape->GetDim(INPUT_VALUE_DIM_3)); // 1: dim 2; 3: dim 3
+    }
 
     return GRAPH_SUCCESS;
 }

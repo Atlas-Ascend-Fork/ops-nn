@@ -19,7 +19,6 @@
 #include "register/op_impl_registry.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "op_host/tiling_util.h"
-#include "op_host/msda_tiling_util.h"
 #include "util/math_util.h"
 #include "multi_scale_deformable_attention_grad_tiling.h"
 
@@ -47,12 +46,6 @@ public:
 
 private:
     void SetTilingKeyMode(ge::DataType dType_str);
-    uint64_t InitCoreAndUb(const MultiScaleDeformableAttentionGradCompileInfo* compileInfo);
-    ge::graphStatus InitShapeInfo(const gert::Shape& value_shape, const gert::Shape& spatial_shapes,
-                                  const gert::Shape& level_start_index_shape, const gert::Shape& sampling_loc_shape,
-                                  const gert::Shape& attn_weight_shape);
-    void ComputeUbAndCore(const MultiScaleDeformableAttentionGradCompileInfo* compileInfo, ge::DataType dtype_str,
-                          uint64_t core_num);
     MultiScaleDeformableAttentionGradTilingData TilingData;
     gert::TilingContext* TilingContext = nullptr;
     uint64_t batch_size = 1;     // 1 size
@@ -77,9 +70,33 @@ void MultiScaleDeformableAttentionGradTiling::SetTilingKeyMode(ge::DataType dTyp
     TilingContext->SetTilingKey(FP32_MODE);
 }
 
-uint64_t MultiScaleDeformableAttentionGradTiling::InitCoreAndUb(
-    const MultiScaleDeformableAttentionGradCompileInfo* compileInfo)
+ge::graphStatus MultiScaleDeformableAttentionGradTiling::Init()
 {
+    OP_LOGD(TilingContext, "Tiling initing.");
+    auto value_shape_ptr = TilingContext->GetInputShape(0);
+    auto spatial_shapes_ptr = TilingContext->GetInputShape(1);
+    auto level_start_index_ptr = TilingContext->GetInputShape(2);
+    auto sampling_loc_shape_ptr = TilingContext->GetInputShape(3);
+    auto attn_weight_shape_ptr = TilingContext->GetInputShape(4);
+    if (value_shape_ptr == nullptr || spatial_shapes_ptr == nullptr || level_start_index_ptr == nullptr ||
+        sampling_loc_shape_ptr == nullptr || attn_weight_shape_ptr == nullptr) {
+        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                                  (std::vector<const char*>{Ops::Base::GetOpInfo(TilingContext).c_str(),
+                                                            "Tiling input shape metadata is missing"}));
+        return ge::GRAPH_FAILED;
+    }
+    auto value_shape = value_shape_ptr->GetStorageShape();
+    auto spatial_shapes = spatial_shapes_ptr->GetStorageShape();
+    auto level_start_index_shape = level_start_index_ptr->GetStorageShape();
+    auto sampling_loc_shape = sampling_loc_shape_ptr->GetStorageShape();
+    auto attn_weight_shape = attn_weight_shape_ptr->GetStorageShape();
+    auto compileInfo = reinterpret_cast<const MultiScaleDeformableAttentionGradCompileInfo*>(
+        TilingContext->GetCompileInfo());
+    OP_CHECK_IF(compileInfo == nullptr,
+                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                                          (std::vector<const char*>{Ops::Base::GetOpInfo(TilingContext).c_str(),
+                                                                    "Tiling compile info is missing"})),
+                return ge::GRAPH_FAILED);
     uint64_t total_ub_size = compileInfo->ub_size_platform;
     ub_size = total_ub_size - RESERVE_SAPCE;
     uint64_t core_num = compileInfo->total_core_num;
@@ -90,15 +107,7 @@ uint64_t MultiScaleDeformableAttentionGradTiling::InitCoreAndUb(
         core_num = 1;
     }
     OP_LOGD(TilingContext, "core_num is %lu.", core_num);
-    return core_num;
-}
 
-ge::graphStatus MultiScaleDeformableAttentionGradTiling::InitShapeInfo(const gert::Shape& value_shape,
-                                                                       const gert::Shape& spatial_shapes,
-                                                                       const gert::Shape& level_start_index_shape,
-                                                                       const gert::Shape& sampling_loc_shape,
-                                                                       const gert::Shape& attn_weight_shape)
-{
     uint32_t value_idx = 0U;   // 0: first idex
     uint32_t sample_idx = 2U;  // 2: levels idx
     uint32_t sample_step = 2U; // 2 step;
@@ -129,12 +138,11 @@ ge::graphStatus MultiScaleDeformableAttentionGradTiling::InitShapeInfo(const ger
             "The level dimensions of all four inputs must match");
         return ge::GRAPH_FAILED;
     }
-    return ge::GRAPH_SUCCESS;
-}
 
-void MultiScaleDeformableAttentionGradTiling::ComputeUbAndCore(
-    const MultiScaleDeformableAttentionGradCompileInfo* compileInfo, ge::DataType dtype_str, uint64_t core_num)
-{
+    auto dtype_str = TilingContext->GetInputDesc(0)->GetDataType(); // 0 value idex
+    valueDtype = dtype_str;
+    SetTilingKeyMode(dtype_str);
+
     uint64_t data_align = block_bytes / dtype_size;
     if (dtype_str != ge::DT_FLOAT) {
         data_align = block_bytes / 2; // FP16/BF16: align Q to 16 elements for overlap cast 32B alignment
@@ -165,48 +173,6 @@ void MultiScaleDeformableAttentionGradTiling::ComputeUbAndCore(
             core_used = 1;
         }
     }
-}
-
-ge::graphStatus MultiScaleDeformableAttentionGradTiling::Init()
-{
-    OP_LOGD(TilingContext, "Tiling initing.");
-    auto value_shape_ptr = TilingContext->GetInputShape(0);
-    auto spatial_shapes_ptr = TilingContext->GetInputShape(1);
-    auto level_start_index_ptr = TilingContext->GetInputShape(2);
-    auto sampling_loc_shape_ptr = TilingContext->GetInputShape(3);
-    auto attn_weight_shape_ptr = TilingContext->GetInputShape(4);
-    if (value_shape_ptr == nullptr || spatial_shapes_ptr == nullptr || level_start_index_ptr == nullptr ||
-        sampling_loc_shape_ptr == nullptr || attn_weight_shape_ptr == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(TilingContext).c_str(),
-                                                            "Tiling input shape metadata is missing"}));
-        return ge::GRAPH_FAILED;
-    }
-    auto value_shape = value_shape_ptr->GetStorageShape();
-    auto spatial_shapes = spatial_shapes_ptr->GetStorageShape();
-    auto level_start_index_shape = level_start_index_ptr->GetStorageShape();
-    auto sampling_loc_shape = sampling_loc_shape_ptr->GetStorageShape();
-    auto attn_weight_shape = attn_weight_shape_ptr->GetStorageShape();
-    auto compileInfo = reinterpret_cast<const MultiScaleDeformableAttentionGradCompileInfo*>(
-        TilingContext->GetCompileInfo());
-    OP_CHECK_IF(compileInfo == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(TilingContext).c_str(),
-                                                                    "Tiling compile info is missing"})),
-                return ge::GRAPH_FAILED);
-    uint64_t core_num = InitCoreAndUb(compileInfo);
-
-    auto ret = InitShapeInfo(value_shape, spatial_shapes, level_start_index_shape, sampling_loc_shape,
-                             attn_weight_shape);
-    if (ret != ge::GRAPH_SUCCESS) {
-        return ret;
-    }
-
-    auto dtype_str = TilingContext->GetInputDesc(0)->GetDataType(); // 0 value idex
-    valueDtype = dtype_str;
-    SetTilingKeyMode(dtype_str);
-
-    ComputeUbAndCore(compileInfo, dtype_str, core_num);
     OP_LOGD(TilingContext, "Tiling init finish.");
     return ge::GRAPH_SUCCESS;
 }
@@ -264,22 +230,28 @@ static ge::graphStatus TilingMultiScaleDeformableAttentionGrad(gert::TilingConte
     return tilingObject.RunKernelTiling();
 }
 
-static ge::graphStatus TilingPrepareForMultiScaleDeformableAttentionGrad(gert::TilingParseContext* context)
+static ge::graphStatus TilingPrepareForMultiScaleDeformableAttentionGrad(gert::TilingParseContext* parseContext)
 {
     OP_LOGD("MultiScaleDeformableAttentionGrad:", "TilingPrepareForMultiScaleDeformableAttentionGrad start.");
-    auto compileInfo = context->GetCompiledInfo<MultiScaleDeformableAttentionGradCompileInfo>();
-    auto prepareRet = Ops::NN::OpTiling::CheckMsdaTilingPrepare(context, compileInfo);
-    if (prepareRet != ge::GRAPH_SUCCESS) {
-        return prepareRet;
-    }
-    auto platformInfo = context->GetPlatformInfo();
+    auto compileInfo = parseContext->GetCompiledInfo<MultiScaleDeformableAttentionGradCompileInfo>();
+    OP_CHECK_IF(compileInfo == nullptr,
+                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                                          (std::vector<const char*>{Ops::Base::GetOpInfo(parseContext).c_str(),
+                                                                    "TilingPrepare compile info is missing"})),
+                return ge::GRAPH_FAILED);
+    auto platformInfo = parseContext->GetPlatformInfo();
+    OP_CHECK_IF(platformInfo == nullptr,
+                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                                          (std::vector<const char*>{Ops::Base::GetOpInfo(parseContext).c_str(),
+                                                                    "TilingPrepare platform info is missing"})),
+                return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->total_core_num = ascendcPlatform.GetCoreNumAiv();
-    compileInfo->isRegBase = Ops::NN::OpTiling::IsRegbaseSocVersion(context);
+    compileInfo->isRegBase = Ops::NN::OpTiling::IsRegbaseSocVersion(parseContext);
     OP_CHECK_IF(
         (compileInfo->total_core_num <= 0), // 0 negative number
         REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
+                                  (std::vector<const char*>{Ops::Base::GetOpInfo(parseContext).c_str(),
                                                             "TilingPrepare requires a positive AIV core count"})),
         return ge::GRAPH_FAILED);
 
@@ -288,7 +260,7 @@ static ge::graphStatus TilingPrepareForMultiScaleDeformableAttentionGrad(gert::T
     compileInfo->ub_size_platform = static_cast<int64_t>(ub_size_platform);
     OP_CHECK_IF((compileInfo->ub_size_platform <= 0), // 0
                 REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
+                                          (std::vector<const char*>{Ops::Base::GetOpInfo(parseContext).c_str(),
                                                                     "TilingPrepare requires positive UB capacity"})),
                 return ge::GRAPH_FAILED);
     OP_LOGD("MultiScaleDeformableAttentionGrad:", "TilingPrepareForMultiScaleDeformableAttentionGrad end.");
