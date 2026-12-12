@@ -99,13 +99,12 @@ __simd_vf__ inline void BatchMomentsVF(__ubuf__ float* sumAddr, __ubuf__ float* 
     }
 }
 
-__simd_vf__ inline void AffineCoeffVF(__ubuf__ float* multiplierAddr, __ubuf__ float* addendAddr,
-                                      __ubuf__ float* batchMeanAddr, __ubuf__ float* batchVarianceAddr,
-                                      __ubuf__ float* offsetAddr, uint32_t count, float epsilon, uint32_t oneRepeatSize,
-                                      uint16_t repeatTimes)
+__simd_vf__ inline void AffineCoeffVF(__ubuf__ float* multiplierAddr, __ubuf__ float* multiplierLowAddr,
+                                      __ubuf__ float* batchVarianceAddr, __ubuf__ float* offsetAddr, uint32_t count,
+                                      float epsilon, uint32_t oneRepeatSize, uint16_t repeatTimes)
 {
-    AscendC::Reg::RegTensor<float> scaleReg, offsetReg, meanReg, varianceReg;
-    AscendC::Reg::RegTensor<float> denomReg, multiplierReg, addendReg, tmpReg;
+    AscendC::Reg::RegTensor<float> scaleReg, offsetReg, varianceReg;
+    AscendC::Reg::RegTensor<float> denomReg, multiplierReg, tmpReg, zeroReg;
     AscendC::Reg::RegTensor<float> squareResidualReg, quotientResidualReg, correctionReg, negativeReg;
     AscendC::Reg::MaskReg mask, correctionMask;
     AscendC::Reg::AddrReg addr;
@@ -114,8 +113,7 @@ __simd_vf__ inline void AffineCoeffVF(__ubuf__ float* multiplierAddr, __ubuf__ f
         addr = AscendC::Reg::CreateAddrReg<float>(i, oneRepeatSize);
         mask = AscendC::Reg::UpdateMask<float>(remaining);
         AscendC::Reg::LoadAlign(scaleReg, multiplierAddr, addr);
-        AscendC::Reg::LoadAlign(offsetReg, addendAddr, addr);
-        AscendC::Reg::LoadAlign(meanReg, batchMeanAddr, addr);
+        AscendC::Reg::LoadAlign(offsetReg, multiplierLowAddr, addr);
         AscendC::Reg::LoadAlign(varianceReg, batchVarianceAddr, addr);
         AscendC::Reg::Adds(denomReg, varianceReg, epsilon, mask);
         AscendC::Reg::Adds(squareResidualReg, denomReg, 0.0f, mask);
@@ -142,11 +140,15 @@ __simd_vf__ inline void AffineCoeffVF(__ubuf__ float* multiplierAddr, __ubuf__ f
         // an extra one-ULP correction can flip y's overflow classification.
         AscendC::Reg::Abs(tmpReg, multiplierReg, mask);
         AscendC::Reg::CompareScalar<float, AscendC::CMPMODE::LT>(correctionMask, tmpReg, 0x1p64f, correctionMask);
+        // Keep the low part instead of discarding it when rounding the coefficient.
+        // Reuse the former addend buffer; normalization reconstructs the addend.
+        AscendC::Reg::Sub(tmpReg, multiplierReg, correctionReg, mask);
+        AscendC::Reg::Add(tmpReg, tmpReg, quotientResidualReg, mask);
+        AscendC::Reg::Duplicate(zeroReg, 0.0f, mask);
+        AscendC::Reg::Select<float>(tmpReg, tmpReg, zeroReg, correctionMask);
         AscendC::Reg::Select<float>(multiplierReg, correctionReg, multiplierReg, correctionMask);
-        AscendC::Reg::Mul(tmpReg, multiplierReg, meanReg, mask);
-        AscendC::Reg::Sub(addendReg, offsetReg, tmpReg, mask);
         AscendC::Reg::StoreAlign(multiplierAddr, multiplierReg, addr, mask);
-        AscendC::Reg::StoreAlign(addendAddr, addendReg, addr, mask);
+        AscendC::Reg::StoreAlign(multiplierLowAddr, tmpReg, addr, mask);
         AscendC::Reg::StoreAlign(offsetAddr, offsetReg, addr, mask);
     }
 }
@@ -187,11 +189,50 @@ __simd_callee__ inline void CenteredNormalize(AscendC::Reg::RegTensor<float>& yR
     AscendC::Reg::Select<float>(yReg, centeredReg, yReg, centeredMask);
 }
 
-__simd_vf__ inline void NormalizeVF(__ubuf__ float* yAddr, __ubuf__ float* multiplierAddr, __ubuf__ float* addendAddr,
-                                    __ubuf__ float* batchMeanAddr, __ubuf__ float* offsetAddr, uint32_t count,
-                                    uint32_t oneRepeatSize, uint16_t repeatTimes)
+__simd_callee__ inline void CompensatedNormalize(AscendC::Reg::RegTensor<float>& yReg,
+                                                 AscendC::Reg::RegTensor<float>& xReg,
+                                                 AscendC::Reg::RegTensor<float>& multiplierReg,
+                                                 AscendC::Reg::RegTensor<float>& multiplierLowReg,
+                                                 AscendC::Reg::RegTensor<float>& meanReg,
+                                                 AscendC::Reg::RegTensor<float>& offsetReg, AscendC::Reg::MaskReg& mask)
 {
-    AscendC::Reg::RegTensor<float> xReg, multiplierReg, addendReg, yReg, meanReg, offsetReg;
+    AscendC::Reg::RegTensor<float> productReg, meanProductReg, addendReg, errorReg, meanErrorReg;
+    AscendC::Reg::RegTensor<float> centeredReg, compensatedReg, tmpReg;
+    AscendC::Reg::MaskReg finiteMask;
+    AscendC::Reg::Mul(productReg, multiplierReg, xReg, mask);
+    AscendC::Reg::Mul(meanProductReg, multiplierReg, meanReg, mask);
+    AscendC::Reg::Sub(addendReg, offsetReg, meanProductReg, mask);
+    AscendC::Reg::Add(yReg, productReg, addendReg, mask);
+
+    // Recover product rounding and the coefficient's low part before rounding y.
+    // Subtract the mean-product residual too, so x == mean still cancels exactly.
+    AscendC::Reg::Muls(errorReg, productReg, -1.0f, mask);
+    AscendC::Reg::MulAddDst(errorReg, multiplierReg, xReg, mask);
+    AscendC::Reg::Muls(meanErrorReg, meanProductReg, -1.0f, mask);
+    AscendC::Reg::MulAddDst(meanErrorReg, multiplierReg, meanReg, mask);
+    AscendC::Reg::Sub(errorReg, errorReg, meanErrorReg, mask);
+    AscendC::Reg::Sub(centeredReg, xReg, meanReg, mask);
+    AscendC::Reg::MulAddDst(errorReg, multiplierLowReg, centeredReg, mask);
+    AscendC::Reg::Add(errorReg, errorReg, addendReg, mask);
+    AscendC::Reg::Add(compensatedReg, productReg, errorReg, mask);
+
+    // Preserve the existing overflow/NaN path and the large-coefficient contract.
+    AscendC::Reg::Abs(tmpReg, multiplierReg, mask);
+    AscendC::Reg::CompareScalar<float, AscendC::CMPMODE::LT>(finiteMask, tmpReg, 0x1p64f, mask);
+    AscendC::Reg::Abs(tmpReg, yReg, mask);
+    AscendC::Reg::CompareScalar<float, AscendC::CMPMODE::LT>(finiteMask, tmpReg, __builtin_inff(), finiteMask);
+    AscendC::Reg::Abs(tmpReg, compensatedReg, mask);
+    AscendC::Reg::CompareScalar<float, AscendC::CMPMODE::LT>(finiteMask, tmpReg, __builtin_inff(), finiteMask);
+    AscendC::Reg::Select<float>(yReg, compensatedReg, yReg, finiteMask);
+    CenteredNormalize(yReg, xReg, multiplierReg, meanReg, offsetReg, addendReg, mask);
+}
+
+__simd_vf__ inline void NormalizeVF(__ubuf__ float* yAddr, __ubuf__ float* multiplierAddr,
+                                    __ubuf__ float* multiplierLowAddr, __ubuf__ float* batchMeanAddr,
+                                    __ubuf__ float* offsetAddr, uint32_t count, uint32_t oneRepeatSize,
+                                    uint16_t repeatTimes)
+{
+    AscendC::Reg::RegTensor<float> xReg, multiplierReg, multiplierLowReg, yReg, meanReg, offsetReg;
     AscendC::Reg::MaskReg mask;
     AscendC::Reg::AddrReg addr;
     uint32_t remaining = count;
@@ -200,12 +241,10 @@ __simd_vf__ inline void NormalizeVF(__ubuf__ float* yAddr, __ubuf__ float* multi
         mask = AscendC::Reg::UpdateMask<float>(remaining);
         AscendC::Reg::LoadAlign(xReg, yAddr, addr);
         AscendC::Reg::LoadAlign(multiplierReg, multiplierAddr, addr);
-        AscendC::Reg::LoadAlign(addendReg, addendAddr, addr);
+        AscendC::Reg::LoadAlign(multiplierLowReg, multiplierLowAddr, addr);
         AscendC::Reg::LoadAlign(meanReg, batchMeanAddr, addr);
         AscendC::Reg::LoadAlign(offsetReg, offsetAddr, addr);
-        AscendC::Reg::Mul(yReg, multiplierReg, xReg, mask);
-        AscendC::Reg::Add(yReg, yReg, addendReg, mask);
-        CenteredNormalize(yReg, xReg, multiplierReg, meanReg, offsetReg, addendReg, mask);
+        CompensatedNormalize(yReg, xReg, multiplierReg, multiplierLowReg, meanReg, offsetReg, mask);
         AscendC::Reg::StoreAlign(yAddr, yReg, addr, mask);
     }
 }
@@ -220,13 +259,13 @@ __simd_vf__ inline void NormalizeVF(__ubuf__ float* yAddr, __ubuf__ float* multi
 constexpr int16_t kGatherFixedPointBits = 24;
 
 __simd_vf__ inline void NormalizeGatherVF(__ubuf__ float* yAddr, __ubuf__ float* multiplierAddr,
-                                          __ubuf__ float* addendAddr, __ubuf__ float* batchMeanAddr,
+                                          __ubuf__ float* multiplierLowAddr, __ubuf__ float* batchMeanAddr,
                                           __ubuf__ float* offsetAddr, uint32_t blockCount, uint32_t blockChannels,
                                           uint32_t blockXStride, uint32_t blockCoefStride, uint32_t totalChannels,
                                           uint32_t innerStride, int32_t gatherScale, uint32_t oneRepeatSize)
 {
-    AscendC::Reg::RegTensor<float> xReg, multReg, addReg;
-    AscendC::Reg::RegTensor<float> multBReg, addBReg, yReg, meanReg, offsetReg, meanBReg, offsetBReg;
+    AscendC::Reg::RegTensor<float> xReg, multReg, multLowReg;
+    AscendC::Reg::RegTensor<float> multBReg, multLowBReg, yReg, meanReg, offsetReg, meanBReg, offsetBReg;
     AscendC::Reg::RegTensor<int32_t> idxReg, baseIdxReg;
     AscendC::Reg::MaskReg mask;
     uint32_t full = oneRepeatSize;
@@ -239,15 +278,15 @@ __simd_vf__ inline void NormalizeGatherVF(__ubuf__ float* yAddr, __ubuf__ float*
         const uint32_t coefAligned = coefBase & ~static_cast<uint32_t>(7);
         const int32_t coefOffset = static_cast<int32_t>(coefBase - coefAligned);
         __ubuf__ float* multPtr = multiplierAddr + coefAligned;
-        __ubuf__ float* addPtr = addendAddr + coefAligned;
+        __ubuf__ float* multLowPtr = multiplierLowAddr + coefAligned;
         __ubuf__ float* xBase = yAddr + b * blockXStride;
         AscendC::Reg::LoadAlign(multReg, multPtr);
-        AscendC::Reg::LoadAlign(addReg, addPtr);
+        AscendC::Reg::LoadAlign(multLowReg, multLowPtr);
         AscendC::Reg::LoadAlign(meanReg, batchMeanAddr + coefAligned);
         AscendC::Reg::LoadAlign(offsetReg, offsetAddr + coefAligned);
         AscendC::Reg::Adds(idxReg, baseIdxReg, coefOffset, idxMask);
         AscendC::Reg::Gather<float>(multBReg, multReg, (AscendC::Reg::RegTensor<uint32_t>&)idxReg);
-        AscendC::Reg::Gather<float>(addBReg, addReg, (AscendC::Reg::RegTensor<uint32_t>&)idxReg);
+        AscendC::Reg::Gather<float>(multLowBReg, multLowReg, (AscendC::Reg::RegTensor<uint32_t>&)idxReg);
         AscendC::Reg::Gather<float>(meanBReg, meanReg, (AscendC::Reg::RegTensor<uint32_t>&)idxReg);
         AscendC::Reg::Gather<float>(offsetBReg, offsetReg, (AscendC::Reg::RegTensor<uint32_t>&)idxReg);
         // 尾块通道数收敛：最后一个不满通道块按实际通道数截断 blockElems，
@@ -263,9 +302,7 @@ __simd_vf__ inline void NormalizeGatherVF(__ubuf__ float* yAddr, __ubuf__ float*
             // UpdateMask consumes `remaining` (decrements by the repeat size).
             mask = AscendC::Reg::UpdateMask<float>(remaining);
             AscendC::Reg::LoadAlign(xReg, xPtr);
-            AscendC::Reg::Mul(yReg, multBReg, xReg, mask);
-            AscendC::Reg::Add(yReg, yReg, addBReg, mask);
-            CenteredNormalize(yReg, xReg, multBReg, meanBReg, offsetBReg, addBReg, mask);
+            CompensatedNormalize(yReg, xReg, multBReg, multLowBReg, meanBReg, offsetBReg, mask);
             AscendC::Reg::StoreAlign(xPtr, yReg, mask);
         }
     }
@@ -677,9 +714,8 @@ private:
         if (mode == StatMode::GATHER) {
             asc_vf_call<BatchMomentsVF>(b6 + compactOffset, b7 + compactOffset, static_cast<uint32_t>(statCount),
                                         numRec, oneRepeatSize, compactRepeatTimes);
-            asc_vf_call<AffineCoeffVF>(b4, b5, b6 + compactOffset, b7 + compactOffset, b0,
-                                       static_cast<uint32_t>(statCount), td_->epsilon, oneRepeatSize,
-                                       compactRepeatTimes);
+            asc_vf_call<AffineCoeffVF>(b4, b5, b7 + compactOffset, b0, static_cast<uint32_t>(statCount), td_->epsilon,
+                                       oneRepeatSize, compactRepeatTimes);
             {
                 const uint32_t stride = static_cast<uint32_t>(innerStride);
                 const int32_t gatherScale = static_cast<int32_t>(((1U << 24) / stride) +
@@ -696,7 +732,7 @@ private:
             return;
         }
         asc_vf_call<BatchMomentsVF>(b2, b3, static_cast<uint32_t>(count), numRec, oneRepeatSize, repeatTimes);
-        asc_vf_call<AffineCoeffVF>(b4, b5, b2, b3, b0, static_cast<uint32_t>(count), td_->epsilon, oneRepeatSize,
+        asc_vf_call<AffineCoeffVF>(b4, b5, b3, b0, static_cast<uint32_t>(count), td_->epsilon, oneRepeatSize,
                                    repeatTimes);
         asc_vf_call<NormalizeVF>(b1, b4, b5, b2, b0, static_cast<uint32_t>(count), oneRepeatSize, repeatTimes);
         if (writeStats) {

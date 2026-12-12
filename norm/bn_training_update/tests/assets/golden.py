@@ -46,20 +46,10 @@ __golden__ = {
 }
 
 
-def _mix_tolerance(rtol, atol):
-    return {
-        "standard": "mix_tolerance",
-        "rtol": rtol,
-        "atol": atol,
-        "required_matched_ratio": 1.0,
-        "max_abs_error_limit": float("inf"),
-    }
-
-
 TOLERANCE = {
-    "float16": _mix_tolerance(1.0e-3, 1.0e-3),
-    "float32": _mix_tolerance(1.0e-5, 1.0e-5),
-    "bfloat16": _mix_tolerance(4.0e-3, 4.0e-3),
+    "float16": {"standard": "cross_check", "level": "L1"},
+    "float32": {"standard": "cross_check", "level": "L1"},
+    "bfloat16": {"standard": "cross_check", "level": "L1"},
 }
 
 
