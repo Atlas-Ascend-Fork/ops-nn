@@ -47,12 +47,18 @@ __aicore__ inline void CalCutsAndTailBlock(uint32_t oriLen, uint32_t baseBlock, 
         tailBlock = baseBlock;
 }
 
+template <ConvFormat outputFormat>
 __aicore__ inline void CalcStartAddr(uint64_t curBatchOffset, uint64_t curNOffset, uint64_t orgM,
                                      const Ops::NN::Conv2dV2::Conv2DTilingData& convTilingData, ConvAWSTParams& params)
 {
     params.fmStartAddr = curBatchOffset * convTilingData.cin * convTilingData.hin * convTilingData.win;
     params.weightStartAddr = curNOffset * convTilingData.cin * convTilingData.kh * convTilingData.kw;
-    params.outputStartAddr = curBatchOffset * convTilingData.cout * orgM + curNOffset * orgM + params.curMOffset;
+    if constexpr (outputFormat == ConvFormat::NHWC) {
+        params.outputStartAddr = curBatchOffset * convTilingData.cout * orgM + params.curMOffset * convTilingData.cout +
+                                 curNOffset;
+    } else {
+        params.outputStartAddr = curBatchOffset * convTilingData.cout * orgM + curNOffset * orgM + params.curMOffset;
+    }
     params.biasStartAddr = curNOffset;
 }
 
@@ -100,7 +106,7 @@ __aicore__ inline uint8_t IsIllegalCore(uint16_t curCoreIdx, const Ops::NN::Conv
     }
 }
 
-template <uint8_t regionType, int8_t IsASWT>
+template <uint8_t regionType, int8_t IsASWT, ConvFormat outputFormat>
 __aicore__ inline void CalcTailRegionParams(const Ops::NN::Conv2dV2::Conv2DTilingData& convTilingData, uint32_t orgM,
                                             uint32_t allStandardCuts, uint32_t mWindowsAllCuts, uint16_t baseM,
                                             bool nReverse, uint16_t curCoreIdx, ConvAWSTParams& params)
@@ -144,9 +150,10 @@ __aicore__ inline void CalcTailRegionParams(const Ops::NN::Conv2dV2::Conv2DTilin
         }
     }
 
-    CalcStartAddr(curBatchOffset, curNOffset, orgM, convTilingData, params);
+    CalcStartAddr<outputFormat>(curBatchOffset, curNOffset, orgM, convTilingData, params);
 }
 
+template <ConvFormat outputFormat>
 __aicore__ inline void CalcStandardRegionParams(uint32_t curCuts,
                                                 const Ops::NN::Conv2dV2::Conv2DTilingData& convTilingData,
                                                 uint32_t orgM, uint32_t orgN, uint16_t baseM, uint16_t baseN,
@@ -173,7 +180,7 @@ __aicore__ inline void CalcStandardRegionParams(uint32_t curCuts,
     params.singleBlockN = curN == nCuts - 1 ? tailBaseN : baseN;
     params.curMOffset = curM * baseM;
 
-    CalcStartAddr(curBatch, curNOffset, orgM, convTilingData, params);
+    CalcStartAddr<outputFormat>(curBatch, curNOffset, orgM, convTilingData, params);
 }
 
 template <class FMAP_TYPE, class WEIGHT_TYPE, class OUTPUT_TYPE, class BIAS_TYPE, class SCALE_TYPE, class CONV_CFG>
@@ -240,8 +247,9 @@ __aicore__ inline void ASWTRunConv2dKernel(GM_ADDR x, GM_ADDR filter, GM_ADDR bi
         uint32_t curCuts = i * coreNum + curCoreIdx;
         nReverse = (curCuts / mWindowsAllCuts) % 2 != 0;
 
-        CalcStandardRegionParams(curCuts, convTilingData, orgM, orgN, baseM, baseN, mCuts, nCuts, mWindows,
-                                 mWindowsAllCuts, nReverse, tailBaseM, tailBaseN, params);
+        CalcStandardRegionParams<OUTPUT_TYPE::format>(curCuts, convTilingData, orgM, orgN, baseM, baseN, mCuts, nCuts,
+                                                      mWindows, mWindowsAllCuts, nReverse, tailBaseM, tailBaseN,
+                                                      params);
         ASWTConv2dKernelImpl<FMAP_TYPE, WEIGHT_TYPE, OUTPUT_TYPE, BIAS_TYPE, SCALE_TYPE, CONV_CFG>(
             x, filter, bias, y, convTilingData, params, conv);
     }
@@ -250,24 +258,24 @@ __aicore__ inline void ASWTRunConv2dKernel(GM_ADDR x, GM_ADDR filter, GM_ADDR bi
 
     if constexpr (IsASWT & CONV_ASWT_TAIL_REGION_0) {
         if (!IsIllegalCore<TAIL_REGION0>(curCoreIdx, convTilingData)) {
-            CalcTailRegionParams<TAIL_REGION0, IsASWT>(convTilingData, orgM, allStandardCuts, mWindowsAllCuts, baseM,
-                                                       nReverse, curCoreIdx, params);
+            CalcTailRegionParams<TAIL_REGION0, IsASWT, OUTPUT_TYPE::format>(
+                convTilingData, orgM, allStandardCuts, mWindowsAllCuts, baseM, nReverse, curCoreIdx, params);
             ASWTConv2dKernelImpl<FMAP_TYPE, WEIGHT_TYPE, OUTPUT_TYPE, BIAS_TYPE, SCALE_TYPE, CONV_CFG>(
                 x, filter, bias, y, convTilingData, params, conv);
         }
     }
     if constexpr (IsASWT & CONV_ASWT_TAIL_REGION_1) {
         if (!IsIllegalCore<TAIL_REGION1>(curCoreIdx, convTilingData)) {
-            CalcTailRegionParams<TAIL_REGION1, IsASWT>(convTilingData, orgM, allStandardCuts, mWindowsAllCuts, baseM,
-                                                       nReverse, curCoreIdx, params);
+            CalcTailRegionParams<TAIL_REGION1, IsASWT, OUTPUT_TYPE::format>(
+                convTilingData, orgM, allStandardCuts, mWindowsAllCuts, baseM, nReverse, curCoreIdx, params);
             ASWTConv2dKernelImpl<FMAP_TYPE, WEIGHT_TYPE, OUTPUT_TYPE, BIAS_TYPE, SCALE_TYPE, CONV_CFG>(
                 x, filter, bias, y, convTilingData, params, conv);
         }
     }
     if constexpr (IsASWT & CONV_ASWT_TAIL_REGION_2) {
         if (!IsIllegalCore<TAIL_REGION2>(curCoreIdx, convTilingData)) {
-            CalcTailRegionParams<TAIL_REGION2, IsASWT>(convTilingData, orgM, allStandardCuts, mWindowsAllCuts, baseM,
-                                                       nReverse, curCoreIdx, params);
+            CalcTailRegionParams<TAIL_REGION2, IsASWT, OUTPUT_TYPE::format>(
+                convTilingData, orgM, allStandardCuts, mWindowsAllCuts, baseM, nReverse, curCoreIdx, params);
             ASWTConv2dKernelImpl<FMAP_TYPE, WEIGHT_TYPE, OUTPUT_TYPE, BIAS_TYPE, SCALE_TYPE, CONV_CFG>(
                 x, filter, bias, y, convTilingData, params, conv);
         }

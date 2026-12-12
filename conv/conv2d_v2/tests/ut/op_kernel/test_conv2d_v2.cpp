@@ -337,7 +337,7 @@ namespace {
 void TestInnerBatchKernel(const std::vector<uint64_t>& inputShape, const std::vector<uint64_t>& weightShape,
                           uint64_t innerBatch, uint64_t hoL0)
 {
-    AscendC::SetKernelMode(KernelMode::MIX_MODE);
+    AscendC::SetKernelMode(KernelMode::AIC_MODE);
     const uint64_t numBlocks = 1;
     std::vector<uint64_t> pads = {0, 0, 0, 0};
     std::vector<uint64_t> strides = {1, 1};
@@ -413,7 +413,7 @@ namespace {
 // nL0=128 pBufferFlag=3 multiNBL1=1 mStep=64 nStep=8 kStep=2, with bias.
 void TestInnerBatchBoardCase()
 {
-    AscendC::SetKernelMode(KernelMode::MIX_MODE);
+    AscendC::SetKernelMode(KernelMode::AIC_MODE);
     const uint64_t numBlocks = 4; // batchDim: 32 maps / 8 per core
     std::vector<uint64_t> inputShape = {32, 64, 7, 7};
     std::vector<uint64_t> weightShape = {128, 64, 1, 1};
@@ -481,7 +481,7 @@ namespace {
 // per-map Mmad loop instantiation, which the 1x1 SEL never compiles.
 void TestInnerBatchMultiKernel()
 {
-    AscendC::SetKernelMode(KernelMode::MIX_MODE);
+    AscendC::SetKernelMode(KernelMode::AIC_MODE);
     const uint64_t numBlocks = 1;
     std::vector<uint64_t> inputShape = {8, 64, 7, 7};
     std::vector<uint64_t> weightShape = {64, 64, 3, 3};
@@ -581,7 +581,7 @@ namespace {
 template <int8_t InnerBatchMode>
 void TestWeightPartloadInnerBatchKernel(bool is3x3)
 {
-    AscendC::SetKernelMode(KernelMode::MIX_MODE);
+    AscendC::SetKernelMode(KernelMode::AIC_MODE);
     const uint64_t numBlocks = 1;
     const uint64_t batch = 8;
     const uint64_t ci = 64;
@@ -684,7 +684,7 @@ namespace {
 // the 3/2 fold groups (tail) and the cross-group prefetch.
 void TestFmPartloadInnerBatchKernel1x1()
 {
-    AscendC::SetKernelMode(KernelMode::MIX_MODE);
+    AscendC::SetKernelMode(KernelMode::AIC_MODE);
     const uint64_t numBlocks = 1;
     const uint64_t batch = 5;
     const uint64_t ci = 4096;

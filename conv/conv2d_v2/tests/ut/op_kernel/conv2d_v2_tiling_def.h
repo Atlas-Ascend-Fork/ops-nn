@@ -20,6 +20,10 @@
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
 
+#if defined(ASCENDC_CPU_DEBUG)
+typedef half float16_t;
+#endif
+
 #define __forceinline__
 #ifndef FORMAT_X
 #define FORMAT_X FORMAT_NCHW
