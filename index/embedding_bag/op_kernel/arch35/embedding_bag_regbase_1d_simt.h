@@ -28,7 +28,7 @@ template <typename W, typename I, typename O, typename P, typename COMP_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_NUM) inline void SimtComputeSumWithPerSample1D(
     __gm__ W* weights, __gm__ I* indices, __gm__ O* offsets, __gm__ W* perSampleWeights, __gm__ W* y,
     __gm__ P* offset2bag, __gm__ P* bagSize, COMP_T numBags, COMP_T numIndices, COMP_T chunkPerBag, COMP_T magic,
-    COMP_T shift, COMP_T embeddingDimSize, COMP_T paddingIdx, int64_t inclueLastOfst)
+    COMP_T shift, COMP_T embeddingDimSize, int64_t paddingIdx, int64_t inclueLastOfst)
 {
     COMP_T chunkStride = gridDim.x * blockDim.y;
     COMP_T numChunks = numBags * chunkPerBag;
@@ -69,7 +69,7 @@ template <typename W, typename I, typename O, typename P, typename COMP_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_NUM) inline void SimtComputeSum1D(
     __gm__ W* weights, __gm__ I* indices, __gm__ O* offsets, __gm__ W* y, __gm__ P* offset2bag, __gm__ P* bagSize,
     COMP_T numBags, COMP_T numIndices, COMP_T chunkPerBag, COMP_T magic, COMP_T shift, COMP_T embeddingDimSize,
-    COMP_T paddingIdx, int64_t inclueLastOfst)
+    int64_t paddingIdx, int64_t inclueLastOfst)
 {
     COMP_T chunkStride = gridDim.x * blockDim.y;
     COMP_T chunkOffset = blockIdx.x * blockDim.y + threadIdx.y;
@@ -108,7 +108,7 @@ template <typename W, typename I, typename O, typename P, typename COMP_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_NUM) inline void SimtComputeMean1D(
     __gm__ W* weights, __gm__ I* indices, __gm__ O* offsets, __gm__ W* y, __gm__ P* offset2bag, __gm__ P* bagSize,
     COMP_T numBags, COMP_T numIndices, COMP_T chunkPerBag, COMP_T magic, COMP_T shift, COMP_T embeddingDimSize,
-    COMP_T paddingIdx, int64_t inclueLastOfst)
+    int64_t paddingIdx, int64_t inclueLastOfst)
 {
     COMP_T chunkOffset = blockIdx.x * blockDim.y + threadIdx.y;
     COMP_T chunkStride = blockDim.y * gridDim.x;
@@ -150,7 +150,7 @@ template <typename W, typename I, typename O, typename P, typename COMP_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_NUM) inline void SimtComputeMax1D(
     __gm__ W* weights, __gm__ I* indices, __gm__ O* offsets, __gm__ W* y, __gm__ P* offset2bag, __gm__ P* bagSize,
     __gm__ P* maxIndices, COMP_T numBags, COMP_T numIndices, COMP_T chunkPerBag, COMP_T magic, COMP_T shift,
-    COMP_T embeddingDimSize, COMP_T paddingIdx, int64_t inclueLastOfst)
+    COMP_T embeddingDimSize, int64_t paddingIdx, int64_t inclueLastOfst)
 {
     W negInf = GetNegInf<W>();
     COMP_T numChunks = chunkPerBag * numBags;
@@ -241,7 +241,7 @@ __aicore__ inline void EmbeddingBagRegBaseSimt1D<W, I, O, P, COMP_T>::Process()
     COMP_T numBags = tilingData_.nBags;
     COMP_T numIndices = tilingData_.indicesNumel;
     COMP_T embeddingDimSize = tilingData_.embeddingDim;
-    COMP_T paddingIdx = tilingData_.paddingIdx;
+    int64_t paddingIdx = tilingData_.paddingIdx;
 
     COMP_T magic = 0;
     COMP_T shift = 0;

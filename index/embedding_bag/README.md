@@ -80,7 +80,7 @@
     <tr>
       <td>indices</td>
       <td>输入</td>
-      <td>包含索引的张量，指定要从weight中提取哪些词的嵌入向量。</td>
+      <td>包含索引的张量，指定要从weight中提取哪些词的嵌入向量。indices的取值范围为[0, weight.shape[0])，不支持负数和越界值。</td>
       <td>INT32、INT64</td>
       <td>ND</td>
     </tr>
@@ -157,7 +157,7 @@
     <tr>
       <td>padding_idx</td>
       <td>可选属性</td>
-      <td><ul><li>控制是否包含最后的偏移。</li><li>默认值为-1。</li></ul></td>
+      <td><ul><li>指定不参与计算的索引值，indices中等于该值的元素不参与计算。</li><li>默认值为-1，表示不指定这样的索引值。</li></ul></td>
       <td>Int</td>
       <td>-</td>
     </tr>
@@ -168,7 +168,7 @@
 
 ## 约束说明
 
-无
+- indices的取值范围为[0, weight.shape[0])，不支持负数和越界值。接口不检查indices的取值范围，由调用方保证取值合法。
 
 ## 调用说明
 

@@ -163,10 +163,10 @@ aclnnStatus aclnnEmbeddingBag(
         <td>indices</td>
         <td>Input</td>
         <td>Tensor containing the indices, which specify the words whose embedding vectors are extracted from weight.</td>
-        <td>-</td>
+        <td>The value range is [0, weight.shape[0]). Negative and out-of-range values are not supported.</td>
         <td>INT32, INT64, INT16, INT8, UINT8</td>
         <td>ND</td>
-        <td>0-2</td>
+        <td>1-2</td>
         <td>√</td>
       </tr>
       <tr>
@@ -216,7 +216,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>-</td>
         <td>FLOAT, FLOAT16, BFLOAT16</td>
         <td>-</td>
-        <td>0-2</td>
+        <td>1-2</td>
         <td>-</td>
       </tr>
       <tr>
@@ -232,7 +232,7 @@ aclnnStatus aclnnEmbeddingBag(
       <tr>
         <td>paddingIdx</td>
         <td>Input</td>
-        <td>Controls the indices excluded from computation.</td>
+        <td>Specifies the index value excluded from the computation. Elements in indices equal to this value do not participate in the computation. The default value is -1, which indicates that no such index value is specified.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -253,7 +253,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>offset2bag</td>
         <td>Output</td>
         <td>Start offset of each bag.</td>
-        <td>The data type of offset2bag is consistent with the higher-precision one between indices and offsets.</td>
+        <td>The shape of offset2bag is derived according to the rules in the Function section, and the data type is specified by the caller within the supported range.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>0-1</td>
@@ -263,7 +263,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>bagSize</td>
         <td>Output</td>
         <td>Size of each bag.</td>
-        <td>The data type of offset2bag is consistent with the higher precision one between indices and offsets.</td>
+        <td>The shape of bagSize is derived according to the rules in the Function section, and the data type is specified by the caller within the supported range.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>0-1</td>
@@ -273,10 +273,10 @@ aclnnStatus aclnnEmbeddingBag(
         <td>maxIndices</td>
         <td>Output</td>
         <td>The row containing the maximum value of the word embedding vector when mode is max.</td>
-        <td>The data type of offset2bag is consistent with the higher precision one between indices and offsets.</td>
+        <td>The shape of maxIndices is derived according to the rules in the Function section, and the data type is specified by the caller within the supported range.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
-        <td>1</td>
+        <td>2 in max mode; 1 in sum and mean modes.</td>
         <td>√</td>
       </tr>
       <tr>
@@ -405,6 +405,8 @@ aclnnStatus aclnnEmbeddingBag(
   - aclnnEmbeddingBag defaults to a deterministic implementation.
 
 `sparse` and `scaleGradByFreq` only support input `False`.
+
+- Each element in indices must satisfy 0 <= indices[i] < weight.shape[0]. The interface does not check the value range of indices. The caller must ensure that the values are valid; passing negative or out-of-range values results in undefined behavior.
 
 ## Example
 
