@@ -19,7 +19,7 @@
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
 #include "../inc/platform.h"
-#include "../pool_grad_common/arch35/max_pool_grad_nchw_scatter_common.h"
+#include "../../pool_grad_common/arch35/max_pool_grad_nchw_scatter_common.h"
 
 namespace MaxPoolGradWithArgmaxV3NCHWNameSpace {
 

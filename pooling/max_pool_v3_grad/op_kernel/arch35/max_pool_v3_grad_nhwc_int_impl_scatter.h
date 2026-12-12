@@ -19,7 +19,7 @@
 
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
-#include "../pool_grad_common/arch35/max_pool_grad_struct.h"
+#include "../../pool_grad_common/arch35/max_pool_grad_struct.h"
 #include "max_pool_v3_grad_nhwc_int.h"
 
 namespace MaxPoolV3GradNHWCIntNameSpace {

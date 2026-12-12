@@ -495,6 +495,7 @@ void AdaptiveAvgPool3dGradTilingSmallKernel::PrintSplitData() const
 
 ge::graphStatus AdaptiveAvgPool3dGradTilingSmallKernel::DoOpTiling()
 {
+    OP_CHECK_NULL_WITH_CONTEXT(context_, tilingData);
     DoUBTiling();
     DoBlockTiling();
     SetTilingData();

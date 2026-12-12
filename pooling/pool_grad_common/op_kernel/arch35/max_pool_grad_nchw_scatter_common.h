@@ -258,10 +258,13 @@ __aicore__ inline void MaxPoolGradKernelNCHWBase<T1, T2, T3, IS_CHECK_RANGE>::Co
 
     uint32_t dstStrideT2 = (wArgmaxAligned_ - wArgmaxActual_) * sizeof(T2) / BLOCK_SIZE;
     SetLoopModePara(loopModeParamsT2, DataCopyMVType::OUT_TO_UB);
-    DataCopyExtParams copyOutParamT2 = {static_cast<uint16_t>(hArgmaxActual_),
-                                        static_cast<uint32_t>(wArgmaxActual_ * sizeof(T2)),
-                                        static_cast<uint32_t>((wArgmax_ - wArgmaxActual_) * sizeof(T2)),
-                                        static_cast<uint32_t>(dstStrideT2), static_cast<uint32_t>(0)};
+    DataCopyExtParams copyOutParamT2;
+    copyOutParamT2.blockCount = static_cast<uint16_t>(hArgmaxActual_);
+    copyOutParamT2.blockLen = static_cast<uint32_t>(wArgmaxActual_ * sizeof(T2));
+    copyOutParamT2.srcStride = static_cast<decltype(copyOutParamT2.srcStride)>((wArgmax_ - wArgmaxActual_) *
+                                                                               sizeof(T2));
+    copyOutParamT2.dstStride = static_cast<decltype(copyOutParamT2.dstStride)>(dstStrideT2);
+    copyOutParamT2.rsv = 0;
 
     DataCopyPad(argmaxLocal, argmaxGm_[argmaxGmOffset], copyOutParamT2, paramsT2);
     ResetLoopModePara(DataCopyMVType::OUT_TO_UB);

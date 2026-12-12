@@ -20,7 +20,7 @@
 #include <limits>
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
-#include "../pool_grad_common/arch35/max_pool_grad_struct.h"
+#include "../../pool_grad_common/arch35/max_pool_grad_struct.h"
 #include "max_pool_v3_grad_scatter.h"
 
 namespace MaxPoolV3GradNHWCNameSpace {

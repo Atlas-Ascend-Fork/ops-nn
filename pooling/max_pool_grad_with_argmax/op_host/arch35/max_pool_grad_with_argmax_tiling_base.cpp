@@ -144,6 +144,12 @@ ge::graphStatus MaxPoolGradWithArgmaxBaseTiling::GetShapeAttrsInfo()
     if (inputData.inputFormat == ge::Format::FORMAT_NHWC) {
         const gert::TypedContinuousVector<int64_t>* kernelSizePtr = runtimeAttrs->GetListInt(ATTR_INDEX_KSIZE);
         OPS_CHECK_NULL_WITH_CONTEXT(context_, kernelSizePtr);
+        if (kernelSizePtr->GetSize() != DIMS_FOUR) {
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(opName_, "ksize[NHWC]",
+                                                   std::to_string(kernelSizePtr->GetSize()).c_str(),
+                                                   "ksize list length must be 4");
+            return ge::GRAPH_FAILED;
+        }
         inputData.hKernel = kernelSizePtr->GetData()[DIM_ONE];
         inputData.wKernel = kernelSizePtr->GetData()[DIM_TWO];
         if (kernelSizePtr->GetData()[DIM_ZERO] != 1 || kernelSizePtr->GetData()[DIM_THREE] != 1 ||
@@ -161,6 +167,12 @@ ge::graphStatus MaxPoolGradWithArgmaxBaseTiling::GetShapeAttrsInfo()
 
         const gert::TypedContinuousVector<int64_t>* stridePtr = runtimeAttrs->GetListInt(ATTR_INDEX_STRIDES);
         OPS_CHECK_NULL_WITH_CONTEXT(context_, stridePtr);
+        if (stridePtr->GetSize() != DIMS_FOUR) {
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(opName_, "strides[NHWC]",
+                                                   std::to_string(stridePtr->GetSize()).c_str(),
+                                                   "strides list length must be 4");
+            return ge::GRAPH_FAILED;
+        }
         inputData.hStride = stridePtr->GetData()[DIM_ONE];
         inputData.wStride = stridePtr->GetData()[DIM_TWO];
         if (stridePtr->GetData()[DIM_ZERO] != 1 || stridePtr->GetData()[DIM_THREE] != 1 || inputData.hStride <= 0 ||
@@ -177,6 +189,12 @@ ge::graphStatus MaxPoolGradWithArgmaxBaseTiling::GetShapeAttrsInfo()
     } else if (inputData.inputFormat == ge::Format::FORMAT_NCHW) {
         const gert::TypedContinuousVector<int64_t>* kernelSizePtr = runtimeAttrs->GetListInt(ATTR_INDEX_KSIZE);
         OPS_CHECK_NULL_WITH_CONTEXT(context_, kernelSizePtr);
+        if (kernelSizePtr->GetSize() != DIMS_FOUR) {
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(opName_, "ksize[NCHW]",
+                                                   std::to_string(kernelSizePtr->GetSize()).c_str(),
+                                                   "ksize list length must be 4");
+            return ge::GRAPH_FAILED;
+        }
         inputData.hKernel = kernelSizePtr->GetData()[DIM_TWO];
         inputData.wKernel = kernelSizePtr->GetData()[DIM_THREE];
         if (kernelSizePtr->GetData()[DIM_ZERO] != 1 || kernelSizePtr->GetData()[DIM_ONE] != 1 ||
@@ -193,6 +211,12 @@ ge::graphStatus MaxPoolGradWithArgmaxBaseTiling::GetShapeAttrsInfo()
         }
         const gert::TypedContinuousVector<int64_t>* stridePtr = runtimeAttrs->GetListInt(ATTR_INDEX_STRIDES);
         OPS_CHECK_NULL_WITH_CONTEXT(context_, stridePtr);
+        if (stridePtr->GetSize() != DIMS_FOUR) {
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(opName_, "strides[NCHW]",
+                                                   std::to_string(stridePtr->GetSize()).c_str(),
+                                                   "strides list length must be 4");
+            return ge::GRAPH_FAILED;
+        }
         inputData.hStride = stridePtr->GetData()[DIM_TWO];
         inputData.wStride = stridePtr->GetData()[DIM_THREE];
         if (stridePtr->GetData()[DIM_ZERO] != 1 || stridePtr->GetData()[DIM_ONE] != 1 || inputData.hStride <= 0 ||

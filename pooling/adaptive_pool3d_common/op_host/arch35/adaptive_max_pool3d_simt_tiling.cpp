@@ -63,11 +63,15 @@ ge::graphStatus AdaptiveMaxPool3DTilingSimt::DoOpTiling()
 
 uint64_t AdaptiveMaxPool3DTilingSimt::GetTilingKey() const
 {
-    if (indexNeedNum <= MAX_INT32 && divNeedNum < MAX_INT32) {
+    // FORMAT_T 同时承载输出总数 count 与索引分解，需同时覆盖 indexNeedNum 与 outputDataCount，
+    // 否则输出总数 > INT32_MAX 而上采样使 indexNeedNum 较小时，count 会在内核中被截断。
+    bool fmtNeedInt64 = (indexNeedNum > MAX_INT32) || (outputDataCount > MAX_INT32);
+    bool divNeedUint64 = (divNeedNum > MAX_INT32);
+    if (!fmtNeedInt64 && !divNeedUint64) {
         return GET_TPL_TILING_KEY(TPL_MODE_2, TPL_INT32_UINT32, TPL_MULTI_MODE_0, TPL_DATA_FORMAT_MODE_0);
-    } else if (indexNeedNum > MAX_INT32 && divNeedNum < MAX_INT32) {
+    } else if (fmtNeedInt64 && !divNeedUint64) {
         return GET_TPL_TILING_KEY(TPL_MODE_2, TPL_INT64_UINT32, TPL_MULTI_MODE_0, TPL_DATA_FORMAT_MODE_0);
-    } else if (indexNeedNum <= MAX_INT32 && divNeedNum > MAX_INT32) {
+    } else if (!fmtNeedInt64 && divNeedUint64) {
         return GET_TPL_TILING_KEY(TPL_MODE_2, TPL_INT32_UINT64, TPL_MULTI_MODE_0, TPL_DATA_FORMAT_MODE_0);
     } else {
         return GET_TPL_TILING_KEY(TPL_MODE_2, TPL_INT64_UINT64, TPL_MULTI_MODE_0, TPL_DATA_FORMAT_MODE_0);

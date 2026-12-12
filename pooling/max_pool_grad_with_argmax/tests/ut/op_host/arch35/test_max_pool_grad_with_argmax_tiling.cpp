@@ -34,7 +34,8 @@ protected:
 static void ExecuteTestCase(gert::StorageShape xShape, gert::StorageShape yShape, gert::StorageShape gradShape,
                             gert::StorageShape argmaxShape, std::vector<int64_t> ksize, std::vector<int64_t> strides,
                             std::string padding, ge::DataType dtype, ge::DataType dtypeIdx, bool include_batch_in_index,
-                            std::string data_format, uint64_t except_tilingkey)
+                            std::string data_format, uint64_t except_tilingkey,
+                            ge::graphStatus expect_status = ge::GRAPH_SUCCESS)
 {
     string compile_info_string = R"({
          "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -118,10 +119,12 @@ static void ExecuteTestCase(gert::StorageShape xShape, gert::StorageShape yShape
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", npuarchs);
     optiling::MaxPoolGradWithArgmaxBaseTiling* base = new optiling::MaxPoolGradWithArgmaxBaseTiling(tiling_context);
     base->GetShapeAttrsInfo();
-    // workspaces nullptr return failed
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
-    auto tiling_key = tiling_context->GetTilingKey();
-    ASSERT_EQ(tiling_key, except_tilingkey);
+    ge::graphStatus status = tiling_func(tiling_context);
+    EXPECT_EQ(status, expect_status);
+    if (expect_status == ge::GRAPH_SUCCESS) {
+        auto tiling_key = tiling_context->GetTilingKey();
+        ASSERT_EQ(tiling_key, except_tilingkey);
+    }
 }
 
 TEST_F(MaxPoolGradWithArgmaxTiling, MaxPoolGradWithArgmaxTiling_NHWC_Test701)
@@ -141,6 +144,30 @@ TEST_F(MaxPoolGradWithArgmaxTiling, MaxPoolGradWithArgmaxTiling_NHWC_Test701)
 
     ExecuteTestCase(xShape, yShape, gradShape, argmaxShape, ksize, strides, pads, dtype, dtypeIdx,
                     include_batch_in_index, data_format, except_tilingkey);
+}
+
+TEST_F(MaxPoolGradWithArgmaxTiling, MaxPoolGradWithArgmaxTiling_InvalidKsizeLen)
+{
+    gert::StorageShape xShape = {{23, 29, 31, 36}, {23, 29, 31, 36}};
+    gert::StorageShape yShape = xShape;
+    gert::StorageShape argmaxShape = {{23, 8, 6, 36}, {23, 8, 6, 36}};
+    gert::StorageShape gradShape = argmaxShape;
+    std::vector<int64_t> ksize = {1, 4};
+    std::vector<int64_t> strides = {1, 4, 6, 1};
+    ExecuteTestCase(xShape, yShape, gradShape, argmaxShape, ksize, strides, "SAME", ge::DT_FLOAT16, ge::DT_INT64, false,
+                    "NHWC", 0UL, ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPoolGradWithArgmaxTiling, MaxPoolGradWithArgmaxTiling_InvalidStridesLen)
+{
+    gert::StorageShape xShape = {{23, 29, 31, 36}, {23, 29, 31, 36}};
+    gert::StorageShape yShape = xShape;
+    gert::StorageShape argmaxShape = {{23, 8, 6, 36}, {23, 8, 6, 36}};
+    gert::StorageShape gradShape = argmaxShape;
+    std::vector<int64_t> ksize = {1, 4, 5, 1};
+    std::vector<int64_t> strides = {1, 4};
+    ExecuteTestCase(xShape, yShape, gradShape, argmaxShape, ksize, strides, "SAME", ge::DT_FLOAT16, ge::DT_INT64, false,
+                    "NHWC", 0UL, ge::GRAPH_FAILED);
 }
 
 TEST_F(MaxPoolGradWithArgmaxTiling, MaxPoolGradWithArgmaxTiling_NHWC_Test700)
@@ -349,4 +376,52 @@ TEST_F(MaxPoolGradWithArgmaxTiling, MaxPoolGradWithArgmaxTiling_NHWC_Test600)
 
     ExecuteTestCase(xShape, yShape, gradShape, argmaxShape, ksize, strides, pads, dtype, dtypeIdx,
                     include_batch_in_index, data_format, except_tilingkey);
+}
+
+TEST_F(MaxPoolGradWithArgmaxTiling, MaxPoolGradWithArgmaxTiling_InvalidKsizeLenNCHW)
+{
+    gert::StorageShape xShape = {{23, 36, 29, 31}, {23, 36, 29, 31}};
+    gert::StorageShape yShape = xShape;
+    gert::StorageShape argmaxShape = {{23, 36, 6, 8}, {23, 36, 6, 8}};
+    gert::StorageShape gradShape = argmaxShape;
+    std::vector<int64_t> ksize = {1, 4};
+    std::vector<int64_t> strides = {1, 4, 6, 1};
+    ExecuteTestCase(xShape, yShape, gradShape, argmaxShape, ksize, strides, "SAME", ge::DT_FLOAT16, ge::DT_INT64, false,
+                    "NCHW", 0UL, ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPoolGradWithArgmaxTiling, MaxPoolGradWithArgmaxTiling_InvalidStridesLenNCHW)
+{
+    gert::StorageShape xShape = {{23, 36, 29, 31}, {23, 36, 29, 31}};
+    gert::StorageShape yShape = xShape;
+    gert::StorageShape argmaxShape = {{23, 36, 6, 8}, {23, 36, 6, 8}};
+    gert::StorageShape gradShape = argmaxShape;
+    std::vector<int64_t> ksize = {1, 4, 5, 1};
+    std::vector<int64_t> strides = {1, 4};
+    ExecuteTestCase(xShape, yShape, gradShape, argmaxShape, ksize, strides, "SAME", ge::DT_FLOAT16, ge::DT_INT64, false,
+                    "NCHW", 0UL, ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPoolGradWithArgmaxTiling, MaxPoolGradWithArgmaxTiling_InvalidKsizeLenNHWC)
+{
+    gert::StorageShape xShape = {{23, 29, 31, 36}, {23, 29, 31, 36}};
+    gert::StorageShape yShape = xShape;
+    gert::StorageShape argmaxShape = {{23, 6, 8, 36}, {23, 6, 8, 36}};
+    gert::StorageShape gradShape = argmaxShape;
+    std::vector<int64_t> ksize = {1, 4};
+    std::vector<int64_t> strides = {1, 4, 6, 1};
+    ExecuteTestCase(xShape, yShape, gradShape, argmaxShape, ksize, strides, "SAME", ge::DT_FLOAT16, ge::DT_INT64, false,
+                    "NHWC", 0UL, ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPoolGradWithArgmaxTiling, MaxPoolGradWithArgmaxTiling_InvalidStridesLenNHWC)
+{
+    gert::StorageShape xShape = {{23, 29, 31, 36}, {23, 29, 31, 36}};
+    gert::StorageShape yShape = xShape;
+    gert::StorageShape argmaxShape = {{23, 6, 8, 36}, {23, 6, 8, 36}};
+    gert::StorageShape gradShape = argmaxShape;
+    std::vector<int64_t> ksize = {1, 4, 6, 1};
+    std::vector<int64_t> strides = {1, 4};
+    ExecuteTestCase(xShape, yShape, gradShape, argmaxShape, ksize, strides, "SAME", ge::DT_FLOAT16, ge::DT_INT64, false,
+                    "NHWC", 0UL, ge::GRAPH_FAILED);
 }

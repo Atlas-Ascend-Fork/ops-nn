@@ -235,10 +235,12 @@ __aicore__ inline void AdaptiveAvgPool3dGradNCDHWSmallKernel<T, INDEX>::CopyIn()
     const int64_t gradInputGmOffset = highAxisGradInputOffset_ + dAxisGradInputOffset_ + hAxisGradInputOffset_ +
                                       wAxisGradInputOffset_;
 
-    DataCopyExtParams paramsIn = {static_cast<uint16_t>(hGradInputActual_),
-                                  static_cast<uint32_t>(wGradInputActual_ * sizeof(T)),
-                                  static_cast<uint32_t>((wGradInput_ - wGradInputActual_) * sizeof(T)),
-                                  static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
+    DataCopyExtParams paramsIn;
+    paramsIn.blockCount = static_cast<uint16_t>(hGradInputActual_);
+    paramsIn.blockLen = static_cast<uint32_t>(wGradInputActual_ * sizeof(T));
+    paramsIn.srcStride = static_cast<decltype(paramsIn.srcStride)>((wGradInput_ - wGradInputActual_) * sizeof(T));
+    paramsIn.dstStride = 0;
+    paramsIn.rsv = 0;
 
     DataCopyPadExtParams<T> padParams = {false, 0, 0, 0};
 
@@ -518,7 +520,7 @@ __aicore__ inline void AdaptiveAvgPool3dGradNCDHWSmallKernel<T, INDEX>::CopyOut(
     valueParams.blockCount = static_cast<uint16_t>(hOutputActual_);
     valueParams.blockLen = static_cast<uint32_t>(wOutputActual_ * sizeof(T));
     valueParams.srcStride = 0;
-    valueParams.dstStride = static_cast<uint32_t>((wOutput_ - wOutputActual_) * sizeof(T));
+    valueParams.dstStride = static_cast<decltype(valueParams.dstStride)>((wOutput_ - wOutputActual_) * sizeof(T));
     valueParams.rsv = 0;
 
     const int64_t highAxisOutputOffset = highAxisIndex_ * highAxisInner_ * outputPlaneSize_;

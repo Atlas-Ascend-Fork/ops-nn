@@ -72,6 +72,7 @@ ge::graphStatus AdaptiveAvgPool3dGradTilingKsizeOne::DoOpTiling()
 
     AdaptiveAvgPool3dGradKsizeOneTilingDataV35*
         tilingData = context_->GetTilingData<AdaptiveAvgPool3dGradKsizeOneTilingDataV35>();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, tilingData);
     tilingData->usedCoreNum = usedCoreNum_;
     tilingData->blockFactor = blockFactor_;
     tilingData->tailBlockFactor = tailBlockFactor_;

@@ -19,8 +19,8 @@
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
 #include "../inc/platform.h"
-#include "../pool_grad_common/arch35/pool3d_grad_struct_common.h"
-#include "../pool_3d_common/arch35/pool_3d_grad_kernel_base.h"
+#include "../../pool_grad_common/arch35/pool3d_grad_struct_common.h"
+#include "../../pool_3d_common/arch35/pool_3d_grad_kernel_base.h"
 
 namespace MaxPool3DSmallKernelNameSpace {
 using namespace AscendC;

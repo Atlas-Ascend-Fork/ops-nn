@@ -20,7 +20,7 @@
 #include "kernel_tiling/kernel_tiling.h"
 #include "../inc/platform.h"
 #include "../inc/kernel_utils.h"
-#include "../pool_3d_common/arch35/pool_big_kernel_utils.h"
+#include "../../pool_3d_common/arch35/pool_big_kernel_utils.h"
 
 namespace MaxPoolWithArgMaxV3BigKernel {
 using namespace AscendC;

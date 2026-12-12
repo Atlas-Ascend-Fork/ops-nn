@@ -142,7 +142,7 @@ __aicore__ inline void DoSingleCNhwc(__local_mem__ PoolUtils::Compute::computeTy
                                      __local_mem__ T2* argmaxAddr, uint32_t argmaxOffset, uint32_t argmaxMaskCount,
                                      int64_t curHIndex, int64_t curWIndex, int32_t wOutputActual,
                                      int32_t cOutputAligned, int32_t cOffset, int32_t nOffset, int32_t cOutputActual,
-                                     int32_t cOutput, AscendC::Reg::RegTensor<int32_t>& zeroConstReg,
+                                     int64_t cOutput, AscendC::Reg::RegTensor<int32_t>& zeroConstReg,
                                      AscendC::Reg::RegTensor<int32_t>& wMaxReg,
                                      AscendC::Reg::RegTensor<int32_t>& hMaxReg,
                                      AscendC::Reg::RegTensor<T3>& wOutputConstReg)

@@ -191,11 +191,11 @@ __aicore__ inline void GetContinuousInput(AscendC::Reg::RegTensor<T3>& argmaxReg
 }
 
 template <typename T>
-__aicore__ inline void TransHWC2HW(AscendC::Reg::RegTensor<T>& argmaxReg, int32_t cOutputActual)
+__aicore__ inline void TransHWC2HW(AscendC::Reg::RegTensor<T>& argmaxReg, int64_t cOutputActual)
 {
     AscendC::Reg::MaskReg allMask = AscendC::Reg::CreateMask<T, AscendC::Reg::MaskPattern::ALL>();
     AscendC::Reg::RegTensor<T> constReg;
-    AscendC::Reg::Duplicate(constReg, cOutputActual);
+    AscendC::Reg::Duplicate(constReg, static_cast<T>(cOutputActual));
     AscendC::Reg::Div(argmaxReg, argmaxReg, constReg, allMask);
 }
 

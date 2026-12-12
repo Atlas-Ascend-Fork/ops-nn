@@ -158,7 +158,7 @@ ge::graphStatus AdaptivePool3dBaseTiling::GetShapeAttrsInfo()
         return ge::GRAPH_FAILED;
     }
     const int64_t* outputSize = static_cast<const int64_t*>(outputSizePtr->GetData());
-    std::vector<int> realOutDims = {};
+    std::vector<int64_t> realOutDims = {};
     if (output_size_len == OUTPUT_DIM_MAX) {
         for (size_t i = 0; i < OUTPUT_DIM_MAX; i++) {
             realOutDims.push_back(outputSize[i]);

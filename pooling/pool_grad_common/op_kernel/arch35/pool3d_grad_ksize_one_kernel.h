@@ -256,7 +256,7 @@ __aicore__ inline void Pool3DGradKsizeOne<T>::CopyInGrad()
     DataCopyExtParams copyParams;
     copyParams.blockCount = static_cast<uint16_t>(hGradActual_);
     copyParams.blockLen = static_cast<uint32_t>(wGradActual_ * sizeof(T));
-    copyParams.srcStride = static_cast<uint32_t>((wArgmax_ - wGradActual_) * sizeof(T));
+    copyParams.srcStride = static_cast<decltype(copyParams.srcStride)>((wArgmax_ - wGradActual_) * sizeof(T));
     copyParams.dstStride = 0;
     copyParams.rsv = 0;
     DataCopyPad(gradLocal, gradGm_[gradGmOffset_], copyParams, padParams);
@@ -367,7 +367,7 @@ __aicore__ inline void Pool3DGradKsizeOne<T>::CopyOut()
     copyParam.blockCount = static_cast<uint16_t>(hOutputActual_);
     copyParam.blockLen = static_cast<uint32_t>(wOutputActual_ * sizeof(T));
     copyParam.srcStride = 0;
-    copyParam.dstStride = static_cast<uint32_t>((wOutput_ - wOutputActual_) * sizeof(T));
+    copyParam.dstStride = static_cast<decltype(copyParam.dstStride)>((wOutput_ - wOutputActual_) * sizeof(T));
     copyParam.rsv = 0;
     DataCopyPad(yGm_[yGmOffset_], yLocal, copyParam);
     ResetLoopModePara(DataCopyMVType::UB_TO_OUT);

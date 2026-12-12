@@ -130,3 +130,58 @@ def max_pool_grad_with_argmax_golden(
             res = sess.run(maxpoolgrad_res)
 
     return res.astype(kwargs["output_dtypes"][0], copy=False)
+
+
+# ---------------------------------------------------------------------------
+# 三方比对（cross_check）支持：
+#   - 两方：仍走 __golden__（CPU golden，输入由 tests/assets/input.py 生成）
+#   - 三方：走 __spec__ + third_party=torch（把 grad 按 argmax 散射回输入位置，
+#           maxpool 梯度语义；与 CPU golden 的 TF 参考相互独立，不做输入生成重复）
+# ---------------------------------------------------------------------------
+_TOL_CROSS = {
+    "float32": {"standard": "cross_check", "level": "L1"},
+    "float16": {"standard": "cross_check", "level": "L1"},
+    "bfloat16": {"standard": "cross_check", "level": "L1"},
+}
+
+
+class _NumpyMaxPoolGradWithArgmax:
+    """独立 numpy 参考：把 grad 按 argmax 散射回输入位置（maxpool 梯度语义）。
+    刻意不 import torch，避免与本机 torch/torch_npu 冲突导致的段错误；与 TF golden 相互独立。"""
+
+    def __call__(self, x, grad, argmax, **kwargs):
+        import numpy as _np
+
+        def _to_np(t):
+            if hasattr(t, "detach"):
+                t = t.detach().cpu()
+                if "bfloat16" in str(getattr(t, "dtype", "")):
+                    return t.float().numpy()
+                return t.numpy()
+            return _np.asarray(t)
+
+        xa = _to_np(x)
+        ga = _to_np(grad)
+        ia = _to_np(argmax)
+        idx = ia.reshape(-1).astype(_np.int64)
+        g = ga.reshape(-1).astype(_np.float64)
+        n = xa.shape[0]
+        per = int(_np.prod(xa.shape[1:])) if xa.ndim > 1 else 1
+        if not bool(kwargs.get("include_batch_in_index", False)):
+            cnt = idx.size // max(n, 1)
+            idx = idx + (_np.arange(n, dtype=_np.int64) * per).repeat(cnt)
+        flat = _np.zeros(xa.size, dtype=_np.float64)
+        _np.add.at(flat, idx, g)
+        return [flat.reshape(xa.shape).astype(xa.dtype)]
+
+
+class MaxPoolGradWithArgmaxSpec:
+    @staticmethod
+    def golden(x, grad, argmax, **kwargs):
+        return [max_pool_grad_with_argmax_golden(x, grad, argmax, **kwargs)]
+
+    third_party = {"torch": _NumpyMaxPoolGradWithArgmax}
+    tolerance = _TOL_CROSS
+
+
+__spec__ = {"max_pool_grad_with_argmax": "MaxPoolGradWithArgmaxSpec"}

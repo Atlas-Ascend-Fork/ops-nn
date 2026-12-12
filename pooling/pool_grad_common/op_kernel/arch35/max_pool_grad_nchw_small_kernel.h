@@ -269,13 +269,15 @@ __aicore__ inline void PoolGradNCHWSmallKernel<TYPE_ORIG_X, IS_CHECK_RANGE>::For
     if (isPad_) {
         copyParams.blockCount = static_cast<uint16_t>(hInputActualNoPad_);
         copyParams.blockLen = static_cast<uint32_t>(wInputActualNoPad_ * sizeof(TYPE_ORIG_X));
-        copyParams.srcStride = static_cast<uint32_t>((Base::wOutput_ - wInputActualNoPad_) * sizeof(TYPE_ORIG_X));
+        copyParams.srcStride = static_cast<decltype(copyParams.srcStride)>((Base::wOutput_ - wInputActualNoPad_) *
+                                                                           sizeof(TYPE_ORIG_X));
         copyParams.dstStride = 0;
         copyParams.rsv = 0;
     } else {
         copyParams.blockCount = static_cast<uint16_t>(hInputActualPad_);
         copyParams.blockLen = static_cast<uint32_t>(wInputActualPad_ * sizeof(TYPE_ORIG_X));
-        copyParams.srcStride = static_cast<uint32_t>((Base::wOutput_ - wInputActualPad_) * sizeof(TYPE_ORIG_X));
+        copyParams.srcStride = static_cast<decltype(copyParams.srcStride)>((Base::wOutput_ - wInputActualPad_) *
+                                                                           sizeof(TYPE_ORIG_X));
         copyParams.dstStride = 0;
         copyParams.rsv = 0;
     }

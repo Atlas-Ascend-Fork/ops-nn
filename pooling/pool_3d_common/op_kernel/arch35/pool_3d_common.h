@@ -35,6 +35,9 @@ constexpr uint32_t FLOAT32_NEG_INF = 0xFF800000; // -inf 0xFF800000
 constexpr uint16_t BFLOAT16_NEG_INF = 0xFF80;    // -inf 0xFF80
 constexpr int32_t MIN_INT32 = -2147483648;
 constexpr int64_t MIN_INT64 = -9223372036854775807LL - 1;
+constexpr int32_t MAX_INT32 = 2147483647;
+constexpr uint32_t MAX_UINT32 = 0xFFFFFFFFU;
+constexpr int64_t DIVISOR_MODE_B64_OFFSET = 4;
 constexpr uint8_t MIN_UINT8 = 0;
 constexpr int16_t MIN_INT16 = -32768;
 constexpr int8_t MIN_INT8 = -128;
@@ -968,15 +971,21 @@ __aicore__ inline void ComputeDivisorImplB32(__ubuf__ float* divAddr, const Calc
 }
 
 template <bool countIncludePad, bool PAD_MULTI_BATCH>
-__aicore__ inline void ComputeDivisorImplB64(__ubuf__ float* divAddr, const CalcDivisorParam& param, int32_t start,
-                                             int32_t total)
+__aicore__ inline void ComputeDivisorImplB64(__ubuf__ float* divAddr, const CalcDivisorParam& param, int64_t start,
+                                             int64_t total)
 {
     __ubuf__ float* dstAddr = divAddr;
     int64_t oneRegLength = platform::GetVRegSize() / sizeof(float32_t);
-    int32_t oneBatchOut = param.outD * param.outH * param.outW;
-    int32_t outPlane = param.outH * param.outW;
+    int64_t oneBatchOut = param.outD * param.outH * param.outW;
+    int64_t outPlane = param.outH * param.outW;
     int64_t totalNum = total;
-    uint16_t loopNum = ops::CeilDiv(totalNum, oneRegLength);
+    int64_t loopNum = ops::CeilDiv(totalNum, oneRegLength);
+    // host tiling 已保证单次调用的元素数不超过 uint32，无需饱和：
+    //   - realCalcDivisor==0 时 oneBatchOut*sizeof(float) <= MAX_DIVISOR_UB，故 oneBatchOut <= 16384；
+    //   - 否则 totalNum 为 UB 内的 tile（outUbSize），远小于 UINT32_MAX。
+    // 同时 loop 次数 < 65535（见 CalcDivisorMode/CalcSplitMaxBatch），uint16_t 循环下标安全；
+    // 因此这里不再做 MAX_UINT32 钳位。
+    uint32_t sregBase = static_cast<uint32_t>(oneBatchOut < totalNum ? oneBatchOut : totalNum);
     int64_t kD = param.kD;
     int64_t kH = param.kH;
     int64_t kW = param.kW;
@@ -1019,20 +1028,21 @@ __aicore__ inline void ComputeDivisorImplB64(__ubuf__ float* divAddr, const Calc
         Reg::Duplicate(v2, outW, p0);
         Reg::Duplicate(v3, outH, p0);
 
-        uint32_t sreg = oneBatchOut;
+        uint32_t sregD = sregBase;
+        uint32_t sregH = sregBase;
+        uint32_t sregW = sregBase;
         for (uint16_t i = 0; i < loopNum; i++) {
             Reg::Arange(v0, i * oneRegLength + start);
             Reg::AddrReg resOffset = Reg::CreateAddrReg<float32_t>(i, oneRegLength);
-            Reg::MaskReg pWrite = Reg::UpdateMask<float32_t>(sreg);
+            Reg::MaskReg pWrite = Reg::UpdateMask<float32_t>(sregD);
             Reg::Div(vd1, v0, v1, p0); // i / outhw  -> didx(vd1)
             CalcWindowSize<int64_t, countIncludePad>(dWindow, vd1, kD, sD, negFrontPad, dIn, dInAndBackendPad, p0);
             Reg::StoreAlign(dstAddr, dWindow, resOffset, pWrite);
         }
-        uint32_t sreg1 = oneBatchOut;
         for (uint16_t i = 0; i < loopNum; i++) {
             Reg::Arange(v0, i * oneRegLength + start);
             Reg::AddrReg resOffset = Reg::CreateAddrReg<float32_t>(i, oneRegLength);
-            Reg::MaskReg pWrite = Reg::UpdateMask<float32_t>(sreg1);
+            Reg::MaskReg pWrite = Reg::UpdateMask<float32_t>(sregH);
             Reg::Div(vd1, v0, v1, p0);  // i / outhw
             Reg::Mul(vd2, vd1, v1, p0); // (i / outhw * outhw)
             Reg::Sub(vd3, v0, vd2, p0); // i % outhw
@@ -1042,11 +1052,10 @@ __aicore__ inline void ComputeDivisorImplB64(__ubuf__ float* divAddr, const Calc
             Reg::Mul(res, res, hWindow, p0);
             Reg::StoreAlign(dstAddr, res, resOffset, pWrite);
         }
-        uint32_t sreg2 = oneBatchOut;
         for (uint16_t i = 0; i < loopNum; i++) {
             Reg::Arange(v0, i * oneRegLength + start);
             Reg::AddrReg resOffset = Reg::CreateAddrReg<float32_t>(i, oneRegLength);
-            Reg::MaskReg pWrite = Reg::UpdateMask<float32_t>(sreg2);
+            Reg::MaskReg pWrite = Reg::UpdateMask<float32_t>(sregW);
             Reg::Div(vd3, v0, v2, p0);  // i / outw
             Reg::Mul(vd3, vd3, v2, p0); // (i / outhw * outhw)
             Reg::Sub(vd3, v0, vd3, p0); // i % outhw
@@ -1059,12 +1068,12 @@ __aicore__ inline void ComputeDivisorImplB64(__ubuf__ float* divAddr, const Calc
     }
 
     if (PAD_MULTI_BATCH && (oneBatchOut < total)) {
-        uint32_t diff = (total - oneBatchOut);
-        uint16_t loopNum = diff / oneBatchOut;
+        int64_t diff = (total - oneBatchOut);
+        int64_t loopNum = diff / oneBatchOut;
         auto startAddr = dstAddr;
         auto writeAddr = dstAddr + oneBatchOut;
         if (oneBatchOut < oneRegLength) {
-            uint32_t repeatElm = oneBatchOut;
+            uint32_t repeatElm = static_cast<uint32_t>(oneBatchOut);
             __VEC_SCOPE__
             {
                 auto curDstAddr = writeAddr;
@@ -1078,8 +1087,8 @@ __aicore__ inline void ComputeDivisorImplB64(__ubuf__ float* divAddr, const Calc
             }
         } else {
             uint32_t repeatElm = oneRegLength;
-            uint16_t loopInner = oneBatchOut / oneRegLength;
-            uint16_t tailInner = oneBatchOut - loopInner * oneRegLength;
+            int64_t loopInner = oneBatchOut / oneRegLength;
+            uint32_t tailInner = static_cast<uint32_t>(oneBatchOut - loopInner * oneRegLength);
             if (tailInner == 0) {
                 loopInner -= 1;
                 tailInner = oneRegLength;
@@ -1110,6 +1119,9 @@ __aicore__ inline void ComputeDivisorImplB64(__ubuf__ float* divAddr, const Calc
 __aicore__ inline void ComputeDivisorCommon(int64_t computeMode, __ubuf__ float* dstAddr, const CalcDivisorParam& param,
                                             int64_t start, int64_t num)
 {
+    if (computeMode < DIVISOR_MODE_B64_OFFSET && start + num > static_cast<int64_t>(MAX_INT32)) {
+        computeMode += DIVISOR_MODE_B64_OFFSET;
+    }
     switch (computeMode) {
         case 0:
             ComputeDivisorImplB32<false, false>(dstAddr, param, start, num);

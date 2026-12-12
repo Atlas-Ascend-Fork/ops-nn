@@ -222,7 +222,7 @@ __aicore__ inline void AdaptiveAvgPool3dGatherTrans<T>::CopyIn(int64_t ncTotal, 
     } else {
         params.blockCount = static_cast<uint16_t>(ncTotal);
         params.blockLen = static_cast<uint32_t>(spatialBlock * sizeof(T));
-        params.srcStride = static_cast<uint32_t>((spatialIn_ - spatialBlock) * sizeof(T));
+        params.srcStride = static_cast<decltype(params.srcStride)>((spatialIn_ - spatialBlock) * sizeof(T));
         params.dstStride = 0;
         params.rsv = 0;
         DataCopyPad<T, PaddingMode::Compact>(xLocal, xGm_[ncStart * spatialIn_ + dLo * inHW_], params, padParams);
@@ -404,7 +404,7 @@ __aicore__ inline void AdaptiveAvgPool3dGatherTrans<T>::CopyOut(int64_t ncTotal,
         params.blockCount = static_cast<uint16_t>(ncTotal);
         params.blockLen = static_cast<uint32_t>(outBlock * sizeof(T));
         params.srcStride = 0;
-        params.dstStride = static_cast<uint32_t>((outDHW_ - outBlock) * sizeof(T));
+        params.dstStride = static_cast<decltype(params.dstStride)>((outDHW_ - outBlock) * sizeof(T));
     }
     params.rsv = 0;
     int64_t yOffset = ncStart * outDHW_ + odStart * outHW_;
