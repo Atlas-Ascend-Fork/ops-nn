@@ -279,10 +279,10 @@ public:
                             tilingData->tailCoreBlockFactor * (blockIdx - tilingData->formerCoreNums)) *
                            tilingData->rUbFactor;
         }
-        uint32_t nowCoreRConut = (blockIdx == (usedCoreNum - 1)) ? tilingData->rUbFactor * rLoop + tilingData->tailR :
+        uint64_t nowCoreRConut = (blockIdx == (usedCoreNum - 1)) ? tilingData->rUbFactor * rLoop + tilingData->tailR :
                                                                    tilingData->rUbFactor * rLoop;
-        uint32_t nowCoreRConutPowOfTow = FindCofFactor(nowCoreRConut);
-        uint32_t rPowOfTow = FindCofFactor(tilingData->patternR);
+        uint64_t nowCoreRConutPowOfTow = FindCofFactor(nowCoreRConut);
+        uint64_t rPowOfTow = FindCofFactor(tilingData->patternR);
         this->nFactor = static_cast<float>(1) / static_cast<float>(nowCoreRConutPowOfTow);
         this->lastNFactor = static_cast<float>(1) / static_cast<float>(rPowOfTow);
         // mean / var 缩放走「真除法 + 乘回 2 的幂」，所需标量：
@@ -537,22 +537,6 @@ public:
     }
 
 private:
-    __aicore__ inline uint32_t FindCofFactor(uint32_t n)
-    {
-        // 找到比n大的最邻近的二次幂数, n = 15，结果为16
-        if ((n & (n - 1)) != 0) {
-            uint32_t temp = n - 1;
-            temp |= temp >> 1;
-            temp |= temp >> 2;
-            temp |= temp >> 4;
-            temp |= temp >> 8;
-            temp |= temp >> 16;
-            return (temp + 1);
-        } else {
-            return n;
-        }
-    }
-
     __aicore__ inline void CaculateCountBuf(LocalTensor<float>& tCountTensor1, LocalTensor<float>& tCountTensor2)
     {
         __ubuf__ float* tmpCountLocal1 = (__ubuf__ float*)tCountTensor1.GetPhyAddr();
@@ -1580,6 +1564,7 @@ private:
             RegTensor<float> nMinusOneRegLow;
             RegTensor<float> addLow; // 末级补偿归约的低位残差（每通道独立，逐次归约内复用）
             // 末级低阶修正（精确乘积残差 + per-core 均值低位肢）
+            RegTensor<float> tmpMeanQuotRem;
             RegTensor<float> lowCorr;
             RegTensor<float> bcCount;
             RegTensor<float> lowRow;
@@ -1655,20 +1640,9 @@ private:
                 // hi 为 ±inf 时残差肢会退化成 inf−inf=NaN；先钳成 0，让商按 IEEE 自然传播。
                 BatchSplitClampResidual(addLow, pregLoop);
                 // quot(+addLow) = Σ(count_i·mean_i)/2^m。除以**双肢除数** R 后乘回 2^m（精确）。
-                BatchSplitCorrectedDivDivisorDdVF(resMean, quot, addLow, nReg, nRegLow, quotCount, remCount, pregLoop);
-                // batch_mean 的低位肢（供 y 的双肢合成；不能随最后一步舍入丢掉）：
-                //   q_pre = fl((quot+addLow)/n)，余项 numerator = (quot+addLow) - q_pre·n，
-                //   再 ÷n、乘回 2^m（精确）→ mean_lo，使 (mean_hi, mean_lo) 精确到 ~48 bit。
-                //   FMA 一次取回 quotient - q_pre·n（乘积在 FMA 里精确）；仅 C 个通道跑一次。
-                //   quot 在此之后不再用于 mean（var 段会重新装载），可以原位覆盖。
-                Muls(remCount, resMean, -1.0f, pregLoop); // -q_pre
-                Mula(quot, remCount, nReg, pregLoop);     // quot - q_pre·n（FMA 单次舍入）
-                Add(quot, quot, addLow, pregLoop);        // 并入末级补偿归约的 carry
-                // ±inf 商时上面两步是 inf−inf=NaN；钳成 0 → 余项 0 → 低位肢 0，
-                // 绝不能把 NaN 传给 CalcY 的 d_lo（会把 y 一起污染成 NaN）。
-                BatchSplitClampResidual(quot, pregLoop);
-                Div(quot, quot, nReg, pregLoop);             // 余项 ÷ n
-                Muls(remCount, quot, powOfTwo, pregLoop);    // 乘回 2^m
+                BatchSplitCorrectedDivDivisorDdDdVF(resMean, remCount, quot, addLow, nReg, nRegLow, quotCount,
+                                                    tmpMeanQuotRem, lowCorr, pregLoop);
+                Muls(remCount, remCount, powOfTwo, pregLoop);
                 BatchSplitClampResidual(remCount, pregLoop); // 低位肢非有限一律置 0
                 StoreAlign(((__ubuf__ float*)batchMeanLowAddr + aLoopOffset), remCount, pregLoop);
                 Muls(resMean, resMean, powOfTwo, pregLoop);

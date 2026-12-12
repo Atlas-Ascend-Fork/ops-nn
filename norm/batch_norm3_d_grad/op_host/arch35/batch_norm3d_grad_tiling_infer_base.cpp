@@ -178,6 +178,7 @@ ge::graphStatus BatchNorm3DGradInferBase::CheckBigShapesFormatValid()
         return ge::GRAPH_FAILED;
     }
 
+    int64_t elementCount = 1;
     // 校验shape的dims相同
     for (int64_t i = 0; i < dyDimNum; i++) {
         if (xStorageShape.GetDim(i) != dyStorageShape.GetDim(i) ||
@@ -193,8 +194,19 @@ ge::graphStatus BatchNorm3DGradInferBase::CheckBigShapesFormatValid()
                                                   Ops::Base::ToString(dyStorageShape).c_str(), reasonMsg.c_str());
             return ge::GRAPH_FAILED;
         }
+        OP_CHECK_IF(__builtin_mul_overflow(elementCount, dyStorageShape.GetDim(i), &elementCount),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "y_backprop",
+                                                          Ops::Base::ToString(dyStorageShape).c_str(),
+                                                          "Element count exceeds the int64 range"),
+                    return ge::GRAPH_FAILED);
     }
 
+    const int64_t elementBytes = ge::GetSizeByDataType(dyDesc->GetDataType());
+    OP_CHECK_IF(elementBytes <= 0 || elementCount > INT64_MAX / elementBytes,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "y_backprop",
+                                                      Ops::Base::ToString(dyStorageShape).c_str(),
+                                                      "Tensor byte size exceeds the int64 address range"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -353,21 +365,9 @@ ge::graphStatus BatchNorm3DGradInferBase::GetShapeAttrsInfo()
     const float* epsilonPtr = attrs->GetFloat(PARAM_ATTRS_EPSILON_INDEX);
     epsilon_ = (epsilonPtr == nullptr) ? DEFAULT_EPSILON : *epsilonPtr;
 
-    auto outputMask = attrs->GetAttrPointer<gert::ContinuousVector>(PARAM_ATTRS_OUTPUT_MASK);
-    if (outputMask == nullptr) {
-        enableDx = true;
-        enableDgamma = true;
-        enableDbeta = true;
-    } else {
-        OP_CHECK_IF(outputMask->GetSize() != 3,
-                    OP_LOGE_FOR_INVALID_LISTSIZE(context_->GetNodeName(), "output_mask",
-                                                 std::to_string(outputMask->GetSize()).c_str(), "3"),
-                    return ge::GRAPH_PARAM_INVALID);
-        auto outputMaskData = static_cast<const bool*>(outputMask->GetData());
-        enableDx = static_cast<bool>(outputMaskData[0]);
-        enableDgamma = static_cast<bool>(outputMaskData[1]);
-        enableDbeta = static_cast<bool>(outputMaskData[2]);
-    }
+    enableDx = true;
+    enableDgamma = true;
+    enableDbeta = true;
 
     // 大shape shape和format检查
     OP_CHECK_IF(CheckBigShapesFormatValid() != ge::GRAPH_SUCCESS,
