@@ -1480,3 +1480,115 @@ TEST_F(AddLayerNormQuantTiling, FormalErrorsReportOnce)
         CheckQuantErrorReportsOnce(errorCase);
     }
 }
+
+TEST_F(AddLayerNormQuantTiling, add_layer_norm_quant_tiling_regbase_dyn_welford_cols_2pow32)
+{
+    // 回归：归一化维长度为 2^32 时，列数累乘若用 uint32 会回绕成 0，被误判成空张量（tiling key 9），
+    // 不下发 kernel，残差输出保持调用前内容。修复后应走 Regbase Welford 路径并下发 2^32 列。
+    constexpr int64_t cols = 1LL << 32;
+    gert::StorageShape input_shape = {{1, cols}, {1, cols}};
+    gert::StorageShape gamma_shape = {{cols}, {cols}};
+    gert::StorageShape out_shape = {{1, cols}, {1, cols}};
+    gert::StorageShape reduce_shape = {{1}, {1}};
+
+    std::map<std::string, std::string> soc_infos;
+    std::map<std::string, std::string> aicore_spec;
+    std::map<std::string, std::string> intrinsics;
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    map<string, string> npuarchs = {{"NpuArch", "3510"}};
+    std::string compile_info_string = R"({
+      "hardware_info": {
+        "BT_SIZE": 0, "load3d_constraints": "1",
+        "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+        "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+        "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+        "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072, "CORE_NUM": 64
+      }
+    })";
+    std::string op_type("AddLayerNormQuant");
+
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+
+    struct AddLayerNormQuantCompileInfo {
+        uint32_t aivCoreNum_ = 0;
+        uint32_t sysWorkspaceSize_ = 0;
+        uint64_t ubSize_ = 0;
+        uint32_t vecRegSize_ = 0;
+        uint32_t blockSize_ = 0;
+        bool isRegbase = false;
+    };
+    AddLayerNormQuantCompileInfo compile_info;
+
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl("AddLayerNormQuant")->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl("AddLayerNormQuant")->tiling_parse;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version",
+                                                                                            soc_version_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", npuarchs);
+    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
+    ASSERT_NE(param, nullptr);
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(7, 5)
+                      .IrInstanceNum({1, 1, 1, 1, 0, 0, 0})
+                      .InputShapes({&input_shape, &input_shape, &gamma_shape, &gamma_shape})
+                      .OutputShapes({&out_shape, &out_shape, &out_shape, &reduce_shape, &reduce_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"quant_mode", Ops::NN::AnyValue::CreateFrom<string>("dynamic")},
+                                  {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-5f)},
+                                  {"additional_output", Ops::NN::AnyValue::CreateFrom<bool>(true)},
+                                  {"div_mode", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", npuarchs);
+
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    // 修复前这里会命中空张量 tiling（key 9），不下发任何计算任务。
+    EXPECT_EQ(tiling_context->GetTilingKey(), 8120U);
+    EXPECT_EQ(tiling_context->GetBlockDim(), 1U);
+
+    // Welford 路径的 workspace 按列数分配（2 * cols * sizeof(float) 量级）；若列数仍被截断，
+    // 这里只会剩下小 shape 的 256 字节，可据此确认 2^32 列已完整传入 tiling data。
+    size_t* workspace_sizes = tiling_context->GetWorkspaceSizes(1);
+    ASSERT_NE(workspace_sizes, nullptr);
+    EXPECT_GT(workspace_sizes[0], static_cast<size_t>(cols) * sizeof(float));
+}
