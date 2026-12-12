@@ -111,7 +111,7 @@ aclnnStatus aclnnGroupNormSiluQuant(
         <td>self</td>
         <td>Input</td>
         <td>x in the formula.</td>
-        <td>Empty tensors are supported: N (dim 0) and C (dim 1) must be greater than 0, and the remaining dimensions can be 0. In this case, out is empty, meanOut is filled with 0, and rstdOut is filled with NAN.</td>
+        <td>Empty tensors are supported: out is an empty tensor, meanOut is filled with 0, and rstdOut is filled with NaN.</td>
         <td>FLOAT16, BFLOAT16</td>
         <td>ND</td>
         <td>2-8, where dim 0 is N and dim 1 is C</td>

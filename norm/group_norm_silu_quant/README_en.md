@@ -140,7 +140,7 @@ English | [简体中文](./README.md)
 - The shapes of `gamma` and `beta` must be `[C]`, and their data types must be consistent with `x`.
 - The shape of `quantScale` must be `[1]` (per-tensor) or `[C]` (per-channel).
 - This section describes the constraints of the operator (graph mode). The aclnn interface has its own constraints; for details, see [aclnnGroupNormSiluQuant](docs/aclnnGroupNormSiluQuant_en.md).
-- Empty tensors are supported: N (dimension 0) and C (dimension 1) must be greater than 0, and the other dimensions can be 0; in this case, `yOut` is empty, `meanOut` is filled with 0, and `rstdOut` is filled with NAN.
+- Empty tensors are supported: `yOut` is an empty tensor; `meanOut` is filled with 0, and `rstdOut` is filled with NAN.
 
 ## Invocation Description
 

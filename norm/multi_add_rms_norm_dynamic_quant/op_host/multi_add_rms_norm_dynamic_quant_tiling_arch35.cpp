@@ -898,21 +898,12 @@ ge::graphStatus MultiAddRmsNormDynamicQuantRegbaseTiling::DoLibApiTiling() { ret
 ge::graphStatus MultiAddRmsNormDynamicQuantRegbaseTiling::GetWorkspaceSize()
 {
     tilingParams.workspaceSize = 0;
+    // ws 整改(2335): 三面积 fp32 中间量(xOutTmp/y1Tmp/y2Tmp, 随 numN 线性增长)取消,
+    // Phase B/C 按 A2 加法链从输入重算。workspace 只留跨核合并槽(Σx² 部分和 + row-max,
+    // 每核 4×64B, 常数有界); legacy(nSplitNum==1) 不需要任何 workspace。
     if (TILING_TYPE_SPILT == tilingParams.tilingType || TILING_TYPE_NSPLIT == tilingParams.tilingType) {
         if (tilingParams.nSplitNum > 1) {
-            // N-split 2D: 暂存区按"每面积 M 整行"布局(各核只写自己 (row,seg) 段),
-            // 面积基址 = i*M*N, 段内偏移 = row*N + blockIdx_in_row*nSegLen, 与内核同源;
-            // 另加每核 4×64B 合并槽(块数 = M*K2)。
-            // 合并槽区基址须 64B(cacheline) 对齐: 内核每核 4 个 64B 槽靠 DCCI 逐槽 clean,
-            // 基址落在 cacheline 中间会让相邻两核的槽共享同一行而互相刷写。暂存三面积共
-            // 3*M*N 个 float, 仅 M*N % 16 == 0 时天然对齐(反例 M=18,N=30406)。
-            // 内核 partGmAll_/partGm_ 用同一个对齐表达式, 两侧必须同源。
-            const uint64_t areaBytes = WORKSPACE_COUNT * tilingParams.numM * tilingParams.numN * sizeof(float);
-            const uint64_t partBaseBytes = (areaBytes + PART_BASE_ALIGN_BYTES - 1) / PART_BASE_ALIGN_BYTES *
-                                           PART_BASE_ALIGN_BYTES;
-            tilingParams.workspaceSize = partBaseBytes + tilingParams.nSplitNum * N_SPLIT_PARTIAL_CORE_BYTES;
-        } else {
-            tilingParams.workspaceSize = WORKSPACE_COUNT * tilingParams.usedCoreNum * tilingParams.numN * sizeof(float);
+            tilingParams.workspaceSize = tilingParams.nSplitNum * N_SPLIT_PARTIAL_CORE_BYTES;
         }
     }
 

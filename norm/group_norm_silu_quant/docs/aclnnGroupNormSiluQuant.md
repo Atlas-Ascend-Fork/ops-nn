@@ -109,7 +109,7 @@ aclnnStatus aclnnGroupNormSiluQuant(
         <td>self</td>
         <td>输入</td>
         <td>计算公式中的x。</td>
-        <td>支持空Tensor：N（第0维）与C（第1维）需大于0，其余维度可为0。此时out为空，meanOut填充为0，rstdOut填充为NaN。</td>
+        <td>支持空Tensor：out为空 Tensor，meanOut填充为0，rstdOut填充为NaN。</td>
         <td>FLOAT16、BFLOAT16</td>
         <td>ND</td>
         <td>2-8，其中第0维为N，第1维为C</td>

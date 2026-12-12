@@ -45,7 +45,7 @@
 - `indices`与`updates`的shape必须完全一致。
 - 不支持保留`dimension`轴（即该轴长度为1，如$[2,3,1,5]$）或该轴长度大于1（如$[2,3,2,5]$）的输入。
 - `updates`的数据类型必须与`var`一致；`indices`的数据类型固定为INT32。
-- `var`的rank须不小于1，无上界（rank为0时拒收）。
+- `var`的rank取值范围为[1, 8]。
 - 被选轴长度$D=var.shape[dimension]$不超过INT32_MAX（轴下标与`indices`均以int32表示）。
 - 元素在`dimension`轴上的下标由算子内部按`dimension`与`var`的shape生成，无需用户构造，也不作为输入传入。
 

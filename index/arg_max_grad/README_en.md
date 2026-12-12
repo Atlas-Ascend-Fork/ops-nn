@@ -47,7 +47,7 @@ English | [简体中文](./README.md)
 - The shapes of `indices` and `updates` must be exactly the same.
 - Shapes that keep the `dimension` axis (length 1, e.g. $[2,3,1,5]$) or have that axis longer than 1 (e.g. $[2,3,2,5]$) are not supported.
 - The data type of `updates` must be consistent with that of `var`; the data type of `indices` is fixed to INT32.
-- The rank of `var` must be at least 1, with no upper bound (rank 0 is rejected).
+- The rank of `var` must be in the range [1, 8].
 - The selected axis length $D=var.shape[dimension]$ must not exceed INT32_MAX (axis indices and `indices` are represented as int32).
 - The indices of elements on the `dimension` axis are generated inside the operator based on `dimension` and the shape of `var`; users do not need to construct them, and they are not passed in as inputs.
 

@@ -282,7 +282,8 @@ ge::graphStatus ArgMaxGradTiling::CheckAttrAndSplitLayout()
     tilingData_->dimSize = dimSize;
     tilingData_->inner = inner;
 
-    // indices/updates 沿 dimension 轴长度为 1: 元素总数须等于 outer*inner
+    // indices/updates 沿 dimension 轴长度为 1：kernel 是"轴位置==下标值"的掩码选通
+    // （910B 同款），不是 scatter——空 indices 拒绝，整轴同形产出错误结果。
     int64_t indicesNum = 1;
     for (size_t i = 0; i < indicesShape.GetDimNum(); ++i) {
         OP_CHECK_IF(!CheckedMul(indicesNum, indicesShape.GetDim(i), indicesNum),

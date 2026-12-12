@@ -24,10 +24,6 @@ namespace MultiAddRmsNormDynamicQuant {
 // 标量↔向量序由 V_S/S_V 事件对表达(renorm_global.h 同款), 不使用 PIPE_ALL。
 constexpr uint64_t PART_SLOT_ELEMS = 16;
 constexpr uint64_t PART_SLOTS_PER_CORE = 4;
-// 暂存面积数(y1Tmp / xOutTmp / y2Tmp), 与 host GetWorkspaceSize 的 WORKSPACE_COUNT 同源。
-constexpr uint64_t NSPLIT_AREA_CNT = 3;
-// 合并槽区基址对齐粒度(64B = 16 个 float), 与 host 的对齐表达式同源。
-constexpr uint64_t PART_BASE_ALIGN_ELEMS = 16;
 
 template <typename T_X, typename T_Y>
 class KernelMultiAddRmsNormDynamicQuantRegbaseSpiltReduce {
@@ -122,17 +118,15 @@ public:
                                       GM_ADDR smooathScale2, GM_ADDR y1, GM_ADDR y2, GM_ADDR x, GM_ADDR y,
                                       GM_ADDR scale1, GM_ADDR scale2, GM_ADDR workspace)
     {
-        // nSplit: 输入/输出按段重绑(gmOffset=segStart_, gmLen=段长); 暂存区三面积基址改为
-        // i*oriNumN_(原为 i*blockNum_*numN_, 两语义在 M 分组下同值), 各核只写自己段的槽。
+        // ws 整改(2335): 输入/输出按段重绑(gmOffset=segStart_, gmLen=段长)。
+        // 原暂存三面积(xOutTmp/y1Tmp/y2Tmp, 随 numN 线性增长)已取消, Phase B/C 按 LoadFp32X 重算。
         bool nSplit = nSplitNum_ > 1;
         // nSplit 2D: 行/列输入输出按 (rowBase_+segStart_, 段长) 重绑; gamma/smooth 按列段共享;
-        // scale 按行(每行 group-0 核独写); 暂存面积基址 = i*M*oriNumN_(每面积 M 整行)。
+        // scale 按行(每行 group-0 核独写)。
         uint64_t gmOffset = nSplit ? (rowBase_ + segStart_) : static_cast<uint64_t>(blockIdx_) * mPerCore_ * numN_;
         uint64_t gmLen = nSplit ? numN_ : mCore_ * numN_;
         uint64_t gammaOffset = nSplit ? segStart_ : 0;
         uint64_t scalesGmOffset = nSplit ? rowIdx_ : static_cast<uint64_t>(blockIdx_) * mPerCore_;
-        uint64_t workSpaceOffset = nSplit ? (rowBase_ + segStart_) : static_cast<uint64_t>(blockIdx_) * numN_;
-        uint64_t workSpaceStart = nSplit ? oriNumN_ * numM_ : static_cast<uint64_t>(blockNum_) * numN_;
         // x1 为 TensorList:逐个 tensor 取地址(参照 ascend910b kernel GetTensorAddr<T>(i, x1))
         for (uint32_t i = 0; i < x1Num_; ++i) {
             x1GmList_[i].SetGlobalBuffer(GetTensorAddr<T_X>(i, x1) + gmOffset, gmLen);
@@ -143,8 +137,6 @@ public:
         xGm_.SetGlobalBuffer((__gm__ T_X*)x + gmOffset, gmLen);
         yGm_.SetGlobalBuffer((__gm__ T_X*)y + gmOffset, gmLen); // 增:y 输出(RmsNorm 结果)
         scale1Gm_.SetGlobalBuffer((__gm__ float*)scale1 + scalesGmOffset, mCore_);
-        y1TmpGm_.SetGlobalBuffer((__gm__ float*)workspace + workSpaceOffset, numN_);
-        xOutTmpGm_.SetGlobalBuffer((__gm__ float*)workspace + workSpaceStart + workSpaceOffset, numN_);
         if (hasSmoothScale1_) {
             smoothScale1Gm_.SetGlobalBuffer((__gm__ T_SMOOTH_SCALE*)smooathScale1 + gammaOffset, numN_);
         }
@@ -154,7 +146,6 @@ public:
         if (hasY2Scale2_) {
             y2Gm_.SetGlobalBuffer((__gm__ T_Y*)y2 + gmOffset, gmLen);
             scale2Gm_.SetGlobalBuffer((__gm__ float*)scale2 + scalesGmOffset, mCore_);
-            y2TmpGm_.SetGlobalBuffer((__gm__ float*)workspace + 2 * workSpaceStart + workSpaceOffset, numN_);
         } else {
             // ss2 缺省: y2/s2 退化为 1 元素占位输出(infershape 固定 6 输出)。必须绑定合法
             // 窗口 —— GlobalTensor 默认构造不初始化地址, 不绑定则 WritePlaceholderY2Scale2
@@ -209,12 +200,8 @@ public:
             // 布局/配方与 renorm_global.h 的 A5 跨核规约一致(host N_SPLIT_PARTIAL_CORE_BYTES 同源)。
             pipe_->InitBuffer(partOutBuf_, PART_SLOTS_PER_CORE * PART_SLOT_ELEMS * sizeof(float));
             pipe_->InitBuffer(partInBuf_, PART_SLOTS_PER_CORE * PART_SLOT_ELEMS * sizeof(float));
-            // 槽区基址必须 64B(16 个 float) 对齐: 每核 4 个 64B 槽靠 DCCI 逐槽 clean/invalidate,
-            // 基址落在 cacheline 中间会让相邻两核的槽共享同一 cacheline, 互相刷掉未落地的数据。
-            // 暂存三面积共 3*M*N 个 float, 仅当 M*N % 16 == 0 时天然对齐(反例: M=18,N=30406)。
-            // host GetWorkspaceSize 必须用同一个对齐表达式, 否则两侧基址或总量对不上。
-            const uint64_t partBase = (NSPLIT_AREA_CNT * oriNumN_ * numM_ + PART_BASE_ALIGN_ELEMS - 1) /
-                                      PART_BASE_ALIGN_ELEMS * PART_BASE_ALIGN_ELEMS;
+            // ws 整改(2335): 三面积取消后合并槽区基址为 workspace 起点(64B 天然对齐)。
+            const uint64_t partBase = 0;
             partGmAll_.SetGlobalBuffer((__gm__ float*)workspace + partBase,
                                        nSplitNum_ * PART_SLOTS_PER_CORE * PART_SLOT_ELEMS);
             partGm_.SetGlobalBuffer((__gm__ float*)workspace + partBase +
@@ -276,7 +263,7 @@ public:
             SubProcessReduceMax(scale1Local, scale2Local, rstdLocal, mIdx);
             // Copy out y(ComputeY 要用 row_max,故必须在 SubProcessScale 之前)
             PipeBarrier<PIPE_V>();
-            SubProcessY(scale1Local, scale2Local, mIdx);
+            SubProcessY(scale1Local, scale2Local, rstdLocal, mIdx);
             // Process scale:row_max -> 真实 scale(GM 语义不变)
             PipeBarrier<PIPE_V>();
             SubProcessScale(scale1Local, scale2Local);
@@ -364,7 +351,7 @@ public:
         // 顺序与 legacy Process 严格一致: ComputeY 要求 scaleLocal[0] 仍是 row_max
         // (den = row_max*PRE/127), 先 Y 后 Scale —— 若先换算成 scale(row_max/127),
         // 分母小 127 倍, y1 全行饱和(实测 62% 错位、边界元素 ±127 饱和)。
-        SubProcessY(scale1Local, scale2Local, 0);
+        SubProcessY(scale1Local, scale2Local, rstdLocal, 0);
         PipeBarrier<PIPE_V>();
         SubProcessScale(scale1Local, scale2Local);
         // 二维: 每行的 seg-0 核独写该行 scale(scale1Gm_ 已按 rowIdx_ 绑定, 长度 1)
@@ -643,6 +630,72 @@ private:
         inQueueBeta_.EnQue(betaLocal);
     }
 
+    // 重算 fp32 x(Σx1+x2, A2 加法次序), 与 ComputeFormerHandle 的产生值逐位一致。
+    // 用于 Phase B(row_max)/Phase C(最终量化) 在不落 workspace 三面积的前提下重算中间量。
+    __aicore__ inline void LoadFp32X(LocalTensor<float>& xFp32Local, uint64_t srcGmOffset, uint32_t count)
+    {
+        uint32_t calCount = Aligned((uint64_t)(count * sizeof(T_X)), ALIGN_32_FACTOR) / sizeof(T_X);
+        // 与 ComputeFormerHandle 同一条 A2 加法链: x = (x1[0]+x2)+x1[1]+..+x1[n-1],
+        // 否则 fp32 加法非结合律在相消点引入 1~2 ULP 偏差。
+        LocalTensor<float> x1Local = x1AccBuf_.Get<float>();
+        LocalTensor<float> x2Local = x2Fp32Buf_.Get<float>();
+        for (uint32_t i = 0; i < x1Num_; ++i) {
+            if (calCount == count) {
+                CopyInXNoPad(inQueueX1_, x1GmList_[i], srcGmOffset, count);
+            } else {
+                CopyInX(inQueueX1_, x1GmList_[i], srcGmOffset, count, 0, calCount - count);
+            }
+            LocalTensor<T_X> x1In = inQueueX1_.DeQue<T_X>();
+            if (i == 0) {
+                Cast(x1Local, x1In, RoundMode::CAST_NONE, calCount);
+                PipeBarrier<PIPE_V>();
+                inQueueX1_.FreeTensor(x1In);
+                if (x1Num_ > 1) {
+                    if (calCount == count) {
+                        CopyInXNoPad(inQueueX2_, x2Gm_, srcGmOffset, count);
+                    } else {
+                        CopyInX(inQueueX2_, x2Gm_, srcGmOffset, count, 0, calCount - count);
+                    }
+                    LocalTensor<T_X> x2First = inQueueX2_.DeQue<T_X>();
+                    Cast(x2Local, x2First, RoundMode::CAST_NONE, calCount);
+                    PipeBarrier<PIPE_V>();
+                    inQueueX2_.FreeTensor(x2First);
+                    Add(x1Local, x1Local, x2Local, calCount);
+                    PipeBarrier<PIPE_V>();
+                }
+                continue;
+            }
+            Cast(x2Local, x1In, RoundMode::CAST_NONE, calCount);
+            PipeBarrier<PIPE_V>();
+            inQueueX1_.FreeTensor(x1In);
+            if (i + 1 == x1Num_) {
+                break;
+            }
+            Add(x1Local, x1Local, x2Local, calCount);
+            PipeBarrier<PIPE_V>();
+        }
+        if (x1Num_ == 1) {
+            if (calCount == count) {
+                CopyInXNoPad(inQueueX2_, x2Gm_, srcGmOffset, count);
+            } else {
+                CopyInX(inQueueX2_, x2Gm_, srcGmOffset, count, 0, calCount - count);
+            }
+            LocalTensor<T_X> x2In = inQueueX2_.DeQue<T_X>();
+            Cast(x2Local, x2In, RoundMode::CAST_NONE, calCount);
+            PipeBarrier<PIPE_V>();
+            inQueueX2_.FreeTensor(x2In);
+        }
+        // 末项与首项和 = 最终 fp32 x, 与 ReduceSumRstd 的那次加法同源。
+        uint32_t calNum = Aligned((uint64_t)(count * sizeof(T_X)), ALIGN_512_FACTOR) / sizeof(T_X);
+        uint64_t dupLen = calNum - calCount;
+        if (dupLen > 0) {
+            Duplicate(x1Local[calCount], (float)0.0, dupLen);
+            Duplicate(x2Local[calCount], (float)0.0, dupLen);
+        }
+        Add(xFp32Local, x1Local, x2Local, calCount);
+        PipeBarrier<PIPE_V>();
+    }
+
     /**
      * @brief Copy in xGm_[srcGmOffset:srcGmOffset+count] and reduce to dst[dstOffset].
      */
@@ -734,13 +787,7 @@ private:
 
         AccumSqCompensated(xOutTmpLocal, count);
         PipeBarrier<PIPE_V>();
-        event_t eventVMTE3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
-        event_t eventMTE3V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_V));
-        SetFlag<HardEvent::V_MTE3>(eventVMTE3);
-        WaitFlag<HardEvent::V_MTE3>(eventVMTE3);
-        RmsNorm::DataCopyImpl<float>(xOutTmpGm_[workSpaceOffset], xOutTmpLocal, 1, count);
-        SetFlag<HardEvent::MTE3_V>(eventMTE3V);
-        WaitFlag<HardEvent::MTE3_V>(eventMTE3V);
+        // ws 整改(2335): fp32 x 不再落 workspace 三面积, Phase B/C 按 LoadFp32X 重算。
 
         LocalTensor<T_X> xOutLocal = outQueueX_.AllocTensor<T_X>();
         Cast(xOutLocal, xOutTmpLocal, RoundMode::CAST_RINT,
@@ -941,22 +988,10 @@ private:
                 betaLocal = inQueueBeta_.DeQue<T_X>();
             }
 
+            // ws 整改(2335): fp32 x 由 staged workspace 读取改为按 A2 加法链重算, 消除三面积。
             uint64_t gmOffsetX = mIdx * numN_ + nIdx * baseN_;
-            uint64_t gmOffsetYTmp = nIdx * baseN_;
+            LoadFp32X(xOutTmpLocal, gmOffsetX, realN);
             uint64_t gmOffsetScale = 0;
-            DataCopyPadExtParams<float> padParams{
-                true,                    // isPad
-                static_cast<uint8_t>(0), // leftPadding
-                static_cast<uint8_t>(0), // rightPadding
-                static_cast<float>(0.0)  // paddingValue
-            };
-            event_t eventVMTE2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE2));
-            event_t eventMTE2V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
-            SetFlag<HardEvent::V_MTE2>(eventVMTE2);
-            WaitFlag<HardEvent::V_MTE2>(eventVMTE2);
-            RmsNorm::DataCopyImpl<float>(xOutTmpLocal, xOutTmpGm_[gmOffsetYTmp], 1, realN, 0, 0, padParams);
-            SetFlag<HardEvent::MTE2_V>(eventMTE2V);
-            WaitFlag<HardEvent::MTE2_V>(eventMTE2V);
 
             SetOverflowMode<T_Y>(0);
             // row_max 的规约元素数必须是真实 N(与 PERF 路径传 baseN_ 一致), 不能传 32B 对齐长度:
@@ -991,17 +1026,7 @@ private:
                 inQueueBeta_.FreeTensor(betaLocal);
             }
 
-            // Copy (rmsOut * smooth) to workspace
-            event_t eventVMTE3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
-            event_t eventMTE3V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_V));
-            SetFlag<HardEvent::V_MTE3>(eventVMTE3);
-            WaitFlag<HardEvent::V_MTE3>(eventVMTE3);
-            RmsNorm::DataCopyImpl<float>(y1TmpGm_[gmOffsetYTmp], y1TmpLocal, 1, realN);
-            if (hasY2Scale2_) {
-                RmsNorm::DataCopyImpl<float>(y2TmpGm_[gmOffsetYTmp], y2TmpLocal, 1, realN);
-            }
-            SetFlag<HardEvent::MTE3_V>(eventMTE3V);
-            WaitFlag<HardEvent::MTE3_V>(eventMTE3V);
+            // ws 整改(2335): rmsOut*smooth 不再落 workspace, Phase C 按 LoadFp32X 重算。
         }
     }
 
@@ -1013,7 +1038,8 @@ private:
         }
     }
 
-    __aicore__ inline void SubProcessY(LocalTensor<float>& scale1Local, LocalTensor<float>& scale2Local, uint64_t mIdx)
+    __aicore__ inline void SubProcessY(LocalTensor<float>& scale1Local, LocalTensor<float>& scale2Local,
+                                       LocalTensor<float>& rstdLocal, uint64_t mIdx)
     {
         LocalTensor<float> y1TmpLocal = y1TmpBuf_.Get<float>();
         LocalTensor<float> y2TmpLocal;
@@ -1032,24 +1058,50 @@ private:
             if (hasY2Scale2_) {
                 y2Local = outQueueY2_.AllocTensor<T_Y>();
             }
-            // Copy (rmsOut * smooth) from workspace
-            DataCopyPadExtParams<float> padParams{
-                true,                    // isPad
-                static_cast<uint8_t>(0), // leftPadding
-                static_cast<uint8_t>(0), // rightPadding
-                static_cast<float>(0.0)  // paddingValue
-            };
-            event_t eventVMTE2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE2));
-            event_t eventMTE2V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
-            SetFlag<HardEvent::V_MTE2>(eventVMTE2);
-            WaitFlag<HardEvent::V_MTE2>(eventVMTE2);
-            RmsNorm::DataCopyImpl<float>(y1TmpLocal, y1TmpGm_[gmOffsetYTmp], 1, realN, 0, 0, padParams);
-            if (hasY2Scale2_) {
-                RmsNorm::DataCopyImpl<float>(y2TmpLocal, y2TmpGm_[gmOffsetYTmp], 1, realN, 0, 0, padParams);
+            // ws 整改(2335): 量化前 inp(含 smooth) 不落 workspace——重新加载 x/gamma/beta/smooth
+            // 并按同一公式重算(逐位一致), 再喂 ComputeY。
+            CopyInGamma(nIdx * baseN_, realN);
+            CopyInQuant(nIdx * baseN_, realN);
+            if (hasBeta_) {
+                CopyInBeta(nIdx * baseN_, realN);
             }
-            SetFlag<HardEvent::MTE2_V>(eventMTE2V);
-            WaitFlag<HardEvent::MTE2_V>(eventMTE2V);
-
+            LocalTensor<T_X> gammaLocal = inQueueGamma_.DeQue<T_X>();
+            LocalTensor<T_SMOOTH_SCALE> smoothScale1Local;
+            LocalTensor<T_SMOOTH_SCALE> smoothScale2Local;
+            if (hasSmoothScale1_) {
+                smoothScale1Local = inQueueSmoothScale1_.DeQue<T_SMOOTH_SCALE>();
+            }
+            if (hasSmoothScale2_) {
+                smoothScale2Local = inQueueSmoothScale2_.DeQue<T_SMOOTH_SCALE>();
+            }
+            LocalTensor<T_X> betaLocal;
+            if (hasBeta_) {
+                betaLocal = inQueueBeta_.DeQue<T_X>();
+            }
+            LocalTensor<float> xOutTmpLocal = xOutTmpBuf_.Get<float>();
+            LoadFp32X(xOutTmpLocal, gmOffsetXY, realN);
+            // rmsOut×smooth 重算(与 Phase B 的 staged 值逐位一致)。row_max 已合并不需要
+            // 跟踪——给 ComputeReduceMax 一个 tempBuf_ 专用 scratch 当 scale 累加器, 防止
+            // 回写覆盖 yTmp 缓冲。
+            LocalTensor<float> dummyMax = tempBuf_.Get<float>();
+            DispatchReduceMax<T_X, T_SMOOTH_SCALE, T_Y>(dummyMax, y1TmpLocal, xOutTmpLocal, rstdLocal, gammaLocal,
+                                                        betaLocal, smoothScale1Local, 0, realN, hasSmoothScale1_,
+                                                        hasBeta_);
+            if (hasY2Scale2_) {
+                DispatchReduceMax<T_X, T_SMOOTH_SCALE, T_Y>(dummyMax, y2TmpLocal, xOutTmpLocal, rstdLocal, gammaLocal,
+                                                            betaLocal, smoothScale2Local, 0, realN, hasSmoothScale2_,
+                                                            hasBeta_);
+            }
+            inQueueGamma_.FreeTensor(gammaLocal);
+            if (hasSmoothScale1_) {
+                inQueueSmoothScale1_.FreeTensor(smoothScale1Local);
+            }
+            if (hasSmoothScale2_) {
+                inQueueSmoothScale2_.FreeTensor(smoothScale2Local);
+            }
+            if (hasBeta_) {
+                inQueueBeta_.FreeTensor(betaLocal);
+            }
             // y1Tmp/y2Tmp 里已是量化前的 inp(含 smooth), ComputeY 只需 inp 与 row_max,
             // 不再按 slice 重取 smooth_scale。
             ComputeY<T_Y>(y1Local, scale1Local, y1TmpLocal, 0, baseNDtypeAlign_);
@@ -1103,9 +1155,7 @@ private:
     // GM Buffer
     GlobalTensor<float> scale1Gm_;
     GlobalTensor<float> scale2Gm_;
-    GlobalTensor<float> y1TmpGm_;
-    GlobalTensor<float> y2TmpGm_;
-    GlobalTensor<float> xOutTmpGm_;
+
     static constexpr uint32_t MAX_X1_NUM = 5; // x1 TensorList 最大长度(0~4 个 Add → 1~5 个 tensor)
     GlobalTensor<T_X> x1GmList_[MAX_X1_NUM];  // multi-add:x1 列表各 tensor
     GlobalTensor<T_X> x2Gm_;
