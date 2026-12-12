@@ -716,7 +716,8 @@ static ge::graphStatus TilingPrepare4AddLayerNormQuant(gert::TilingParseContext*
     return ge::GRAPH_SUCCESS;
 }
 
-static void UpdateShapeInfo(gert::TilingContext* context, uint32_t& tmp_cols, uint32_t& tmp_rows)
+// 列数/行数用 int64 累乘：归一化维长度达到 2^32 时 uint32 会回绕成 0，被误判成空张量而跳过 kernel 下发。
+static void UpdateShapeInfo(gert::TilingContext* context, int64_t& tmp_cols, int64_t& tmp_rows)
 {
     auto x1Shape = context->GetInputShape(X1_IDX)->GetStorageShape();
     auto gammaShape = context->GetInputShape(GAMMA_IDX)->GetStorageShape();
@@ -738,8 +739,8 @@ static ge::graphStatus Tiling4AddLayerNormQuant(gert::TilingContext* context)
     OP_CHECK_IF(CanUseRegbase(context, useRegbase) != ge::GRAPH_SUCCESS, OP_LOGE(context, "Check SocInfo Failed"),
                 return ge::GRAPH_FAILED);
     if (useRegbase) {
-        uint32_t tmp_cols = 1;
-        uint32_t tmp_rows = 1;
+        int64_t tmp_cols = 1;
+        int64_t tmp_rows = 1;
         UpdateShapeInfo(context, tmp_cols, tmp_rows);
         if (tmp_cols == 0 && tmp_rows != 0) {
             OP_LOGW(context, "AddLayerNormQuant Empty Input tiling start");
@@ -776,8 +777,8 @@ static ge::graphStatus Tiling4AddLayerNormQuantV2(gert::TilingContext* context)
                         (std::to_string(x1DimNumV2) + " and " + std::to_string(gammaDimNumV2)).c_str(),
                         "The shape dim of x1 should be greater than or equal to the shape dim of gamma"),
                     return ge::GRAPH_FAILED);
-        uint32_t tmp_cols = 1;
-        uint32_t tmp_rows = 1;
+        int64_t tmp_cols = 1;
+        int64_t tmp_rows = 1;
         UpdateShapeInfo(context, tmp_cols, tmp_rows);
         if (tmp_cols == 0 && tmp_rows != 0) {
             OP_LOGW(context, "AddLayerNormQuantV2 Empty Input tiling start");
