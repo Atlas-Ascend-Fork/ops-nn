@@ -135,7 +135,7 @@ uint32_t PerRowUbBytes(uint32_t C, uint32_t tSize, uint32_t isTgtSize, uint32_t 
 }
 
 // 解析 shape 与 reduction 属性。rank<=2: (N,C), rank==1 视作 (1,C)。
-ge::graphStatus ParseShapeAndReduction(gert::TilingContext* context, uint32_t& N, uint32_t& C, int32_t& reduction)
+ge::graphStatus ParseShapeAndReduction(gert::TilingContext* context, uint32_t& N, uint64_t& C, int32_t& reduction)
 {
     const gert::StorageShape* xShape = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
@@ -148,10 +148,10 @@ ge::graphStatus ParseShapeAndReduction(gert::TilingContext* context, uint32_t& N
                 return ge::GRAPH_FAILED);
     if (dimNum >= 2) {
         N = static_cast<uint32_t>(xShape->GetStorageShape().GetDim(0));
-        C = static_cast<uint32_t>(xShape->GetStorageShape().GetDim(1));
+        C = static_cast<uint64_t>(xShape->GetStorageShape().GetDim(1));
     } else if (dimNum == 1) {
         N = 1;
-        C = static_cast<uint32_t>(xShape->GetStorageShape().GetDim(0));
+        C = static_cast<uint64_t>(xShape->GetStorageShape().GetDim(0));
     }
 
     // 类别轴 C 为 0 必须拒收: 1/C 无意义, 且会让内核按 0 字节 InitBuffer 与 blockLen=0 搬运。
@@ -219,7 +219,7 @@ ge::graphStatus GetElemSizes(gert::TilingContext* context, uint32_t& tSize, uint
 }
 
 // 整行装不下就按 C 方向分块, 而不是拒收: 内核对 C 的支持面不应由"一行必须整条驻留 UB"决定
-ge::graphStatus SolveCFactor(gert::TilingContext* context, uint64_t ubSize, uint32_t fixedBytes, uint32_t C,
+ge::graphStatus SolveCFactor(gert::TilingContext* context, uint64_t ubSize, uint32_t fixedBytes, uint64_t C,
                              uint32_t tSize, uint32_t isTgtSize, uint32_t perTileBytes, uint32_t& cFactor,
                              uint32_t& perRowBytes, uint64_t& used)
 {
@@ -244,13 +244,14 @@ ge::graphStatus SolveCFactor(gert::TilingContext* context, uint64_t ubSize, uint
     }
     perRowBytes = PerRowUbBytes(cFactor, tSize, isTgtSize, SPLIT_FLOAT_BUFS);
     used = static_cast<uint64_t>(perRowBytes) + fixedBytes + UB_RESERVE_BYTES;
-    OP_LOGI(context->GetNodeName(), "C=%u exceeds one-row UB budget; split C into tiles of %u elements.", C, cFactor);
+    OP_LOGI(context->GetNodeName(), "C=%llu exceeds one-row UB budget; split C into tiles of %u elements.",
+            static_cast<unsigned long long>(C), cFactor);
     return ge::GRAPH_SUCCESS;
 }
 
 // 分块 buffer 的单元素开销:rowLossBuf(float) + gatherBuf(float) + gatherOutBuf(T)。
 ge::graphStatus SolveUbFactor(gert::TilingContext* context, uint64_t ubSize, uint64_t used, uint32_t perTileBytes,
-                              uint32_t N, uint32_t C, int32_t reduction, uint32_t& ubFactor)
+                              uint32_t N, uint64_t C, int32_t reduction, uint32_t& ubFactor)
 {
     // 除零守卫: perTileBytes = 2*sizeof(float)+tSize 恒 > 0, used < ubSize 由调用方保证,
     // 这里显式挡一道, 免得后续改动把前提破坏了还静默算下去。
@@ -286,13 +287,13 @@ ge::graphStatus SolveUbFactor(gert::TilingContext* context, uint64_t ubSize, uin
 // 标签分块粒度 labelBlock: accVec 顺序累加 B 个标签的相对误差 ~ eps*B/2, 其后对 C 个元素
 // 树规约的相对误差 ~ eps*k/2(k = ceil(log2 C))。取 B <= k 使前者不成为主导项, 再向上取到
 // 8 的倍数并钳进 [8, 64]; L <= B 时块数为 1, 不引入额外规约。
-static uint32_t SolveLabelBlock(uint32_t C)
+static uint32_t SolveLabelBlock(uint64_t C)
 {
     constexpr uint32_t LABEL_BLOCK_MIN = 8U;
     constexpr uint32_t LABEL_BLOCK_MAX = 64U;
     constexpr uint32_t LABEL_BLOCK_STEP = 8U;
     uint32_t k = 1U;
-    while ((1U << k) < C) { // k = ceil(log2 C)
+    while ((1ULL << k) < C) { // k = ceil(log2 C)
         k++;
     }
     // 向下取到 8 的倍数: 向上取整会让 B 超过 k, 块内顺序累加成为主导误差项。
@@ -310,7 +311,7 @@ static uint32_t SolveLabelBlock(uint32_t C)
 // 核0 按固定的 blockIdx 顺序 Kahan 合并 -> 结果可复现且更准)。
 ge::graphStatus WriteTilingAndWorkspace(gert::TilingContext* context,
                                         const platform_ascendc::PlatformAscendC& ascendcPlatform, uint32_t N,
-                                        uint32_t C, uint32_t usedCoreNum, int32_t reduction, uint32_t ubFactor,
+                                        uint64_t C, uint32_t usedCoreNum, int32_t reduction, uint32_t ubFactor,
                                         uint32_t cFactor, uint32_t partialUbElems)
 {
     auto* tiling = context->GetTilingData<MultilabelMarginLossArch35TilingData>();
@@ -352,7 +353,7 @@ ge::graphStatus DoMultilabelMarginLossTiling950(gert::TilingContext* context)
     }
 
     uint32_t N = 1;
-    uint32_t C = 1;
+    uint64_t C = 1;
     int32_t reduction = REDUCTION_INVALID;
     if (ParseShapeAndReduction(context, N, C, reduction) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
@@ -385,18 +386,21 @@ ge::graphStatus DoMultilabelMarginLossTiling950(gert::TilingContext* context)
     }
     uint32_t partialUbElems = CalcPartialUbElems(usedCoreNum);
     uint32_t fixedBytes = partialUbElems * static_cast<uint32_t>(sizeof(float)) + 32U;
-    uint32_t perRowBytes = PerRowUbBytes(C, tSize, isTgtSize);
+    // A row wider than UB must use the tiled path. Bound the size before byte arithmetic.
+    bool wideRow = C > ubSize;
+    uint32_t perRowBytes = wideRow ? 0U : PerRowUbBytes(static_cast<uint32_t>(C), tSize, isTgtSize);
     uint32_t perTileBytes = static_cast<uint32_t>(sizeof(float)) * 2U + tSize;
 
     uint64_t used = static_cast<uint64_t>(perRowBytes) + fixedBytes + UB_RESERVE_BYTES;
-    uint32_t cFactor = C;
+    uint32_t cFactor = wideRow ? 0U : static_cast<uint32_t>(C);
     // 切到 C 分块的条件不是"整行一点都装不下", 而是"整行装下后还得给 tile 缓冲留出至少
     // TILE_MIN 份" —— 否则存在一条夹缝: ubSize-used 落在 (0, TILE_MIN*perTileBytes) 区间时,
     // 整行装不下时按 C 方向分块而不是拒收: 判定口径必须与 SolveCFactor 内部一致(同一份
     // tileReserve), 否则会出现"整行判定通过、随后 SolveUbFactor 解出 ubFactor=0 而拒收"。
     uint64_t tileReserve = static_cast<uint64_t>(TILE_MIN) * perTileBytes;
-    if (used + tileReserve > ubSize && SolveCFactor(context, ubSize, fixedBytes, C, tSize, isTgtSize, perTileBytes,
-                                                    cFactor, perRowBytes, used) != ge::GRAPH_SUCCESS) {
+    if ((wideRow || used + tileReserve > ubSize) &&
+        SolveCFactor(context, ubSize, fixedBytes, C, tSize, isTgtSize, perTileBytes, cFactor, perRowBytes, used) !=
+            ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
 

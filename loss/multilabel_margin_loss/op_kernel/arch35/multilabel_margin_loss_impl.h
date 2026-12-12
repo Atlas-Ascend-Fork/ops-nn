@@ -262,7 +262,7 @@ private:
             return total;
         }
         if (this->reduction != RED_MEAN) { // RED_SUM:只除 C
-            return total / static_cast<float>(static_cast<int32_t>(this->C));
+            return total / static_cast<float>(static_cast<int64_t>(this->C));
         }
         if (this->N == 0u) {
             // 空 tensor 的 mean 按标准是 0/0=nan(与 torch .mean() 一致), 不是 0。
@@ -274,7 +274,7 @@ private:
         if (denom <= FP32_EXACT_INT_MAX) {
             return total / static_cast<float>(static_cast<int32_t>(denom));
         }
-        return total / static_cast<float>(static_cast<int32_t>(this->C)) /
+        return total / static_cast<float>(static_cast<int64_t>(this->C)) /
                static_cast<float>(static_cast<int32_t>(this->N));
     }
 
