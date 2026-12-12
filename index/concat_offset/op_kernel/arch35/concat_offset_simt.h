@@ -30,8 +30,6 @@ constexpr uint32_t THREAD_NUM_LAUNCH_BOUND = 512;
 constexpr uint32_t THREAD_NUM_LAUNCH_BOUND = 2048;
 #endif
 
-constexpr uint32_t TBUF_SIZE = 8192;
-
 namespace ConcatOffset {
 using namespace AscendC;
 
