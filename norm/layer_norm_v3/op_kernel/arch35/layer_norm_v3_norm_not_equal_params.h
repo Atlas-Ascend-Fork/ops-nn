@@ -923,7 +923,7 @@ private:
         uint32_t b = tl_->b;
         uint16_t loopCount = (reduceNum + VL_B32 - 1) / VL_B32;
 
-        uint32_t baseOffset = GetBlockIdx() * tl_->blockFactor + aOffset;
+        int64_t baseOffset = GetBlockIdx() * tl_->blockFactor + aOffset;
         uint32_t firstStart = baseOffset % b;
         uint32_t firstEnd = b - firstStart < currentANum ? b - firstStart : currentANum;
         uint32_t firstRemainderA = firstEnd / NUM_TWO * NUM_TWO;
