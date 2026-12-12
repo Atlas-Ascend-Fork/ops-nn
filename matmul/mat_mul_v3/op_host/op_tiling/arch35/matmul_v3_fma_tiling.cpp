@@ -18,7 +18,9 @@
 #include "matmul_tiling_registry.h"
 #include "matmul_v3_tiling_strategy.h"
 #include "matmul/common/op_host/math_util_nn.h"
-#include "version/metadef_version.h"
+#if __has_include("version/asc_devkit_version.h")
+#include "version/asc_devkit_version.h"
+#endif
 
 namespace optiling {
 namespace matmul_v3_advanced {
@@ -30,7 +32,8 @@ MM_REGISTER_TILING_TEMPLATE(MatMulV3, MatMulV3FmaTiling, DAV_9202, TO_FMA_MUL);
 
 bool MatMulV3FmaTiling::IsCapable()
 {
-#if defined(METADEF_VERSION_NUM) && METADEF_VERSION_NUM >= 90200000
+#if defined(ASC_DEVKIT_MAJOR) && defined(ASC_DEVKIT_MINOR) && \
+    (ASC_DEVKIT_MAJOR > 9 || (ASC_DEVKIT_MAJOR == 9 && ASC_DEVKIT_MINOR >= 2))
     // 未使能高精度模式
     if (!args_.isForceGrpAccForFp32) {
         return false;
