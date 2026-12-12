@@ -413,6 +413,24 @@ TEST_F(l2_geglu_backward_test, l2_geglu_backward_abnormal_CheckAttributeValue)
 }
 
 // CheckShape_rank_limit
+TEST_F(l2_geglu_backward_test, l2_geglu_backward_normal_rank_equals_max)
+{
+    auto gradOutputDesc = TensorDesc({2, 1, 2, 1, 2, 1, 2, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto selfDesc = TensorDesc({2, 1, 2, 1, 2, 1, 2, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto geluDesc = TensorDesc({2, 1, 2, 1, 2, 1, 2, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    int64_t dimDesc = -1;
+    int64_t approximateDesc = 1;
+    auto gradInputDesc = TensorDesc({2, 1, 2, 1, 2, 1, 2, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnGeGluBackward, INPUT(gradOutputDesc, selfDesc, geluDesc, dimDesc, approximateDesc),
+                        OUTPUT(gradInputDesc));
+
+    // only test GetWorkspaceSize
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
 TEST_F(l2_geglu_backward_test, l2_geglu_backward_abnormal_rank_exceeds_max)
 {
     auto gradOutputDesc = TensorDesc({2, 1, 2, 1, 2, 1, 2, 1, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
