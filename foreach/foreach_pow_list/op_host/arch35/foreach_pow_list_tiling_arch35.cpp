@@ -28,7 +28,6 @@ constexpr int32_t INPUT_IDX_0 = 0;
 constexpr uint32_t DCACHE_SIZE = 128 * 1024;
 constexpr int64_t ALIGN_SIZE = 32;
 constexpr int32_t MAX_TENSOR_NUM = 256;
-constexpr int64_t MAX_PER_CORE_ELEMENTS = 65536;
 
 struct ForeachPowListCompileInfo {};
 
@@ -99,7 +98,7 @@ static ge::graphStatus ForeachPowListTilingFunc(gert::TilingContext* context)
         tiling->perCoreElements = 0;
         context->SetBlockDim(1);
     } else {
-        tiling->perCoreElements = std::min(MAX_PER_CORE_ELEMENTS, Ops::Base::CeilDiv(totalElements, coreNum));
+        tiling->perCoreElements = Ops::Base::CeilDiv(totalElements, coreNum);
         tiling->perCoreElements = Ops::Base::CeilAlign(tiling->perCoreElements, ALIGN_SIZE);
         int64_t needCoreNum = Ops::Base::CeilDiv(totalElements, tiling->perCoreElements);
         OP_CHECK_IF(needCoreNum > std::numeric_limits<int32_t>::max(),
@@ -109,6 +108,8 @@ static ge::graphStatus ForeachPowListTilingFunc(gert::TilingContext* context)
                          " blocks, exceeding the tiling-data limit INT32_MAX")
                             .c_str()),
                     return ge::GRAPH_FAILED);
+        needCoreNum = std::max<int64_t>(needCoreNum, 1);
+        needCoreNum = std::min<int64_t>(needCoreNum, coreNum);
         tiling->needCoreNum = static_cast<int32_t>(needCoreNum);
         context->SetBlockDim(static_cast<uint32_t>(needCoreNum));
     }

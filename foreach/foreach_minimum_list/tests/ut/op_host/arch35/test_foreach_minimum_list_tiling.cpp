@@ -474,6 +474,7 @@ static void DoListTilingCase(const std::vector<int64_t>& tensorNumels, ge::DataT
     EXPECT_EQ(tilingData->perCoreElements, expectPerCoreElements);
     EXPECT_EQ(tilingData->needCoreNum, expectNeedCoreNum);
     EXPECT_EQ(tilingData->lastCoreElements, expectLastCoreElements);
+    EXPECT_EQ(tiling_context->GetBlockDim(), static_cast<uint32_t>(expectNeedCoreNum));
 }
 
 namespace {
@@ -483,14 +484,15 @@ constexpr int64_t MOCK_CORE_NUM = 64;
 
 inline int64_t CeilDivExpect(int64_t a, int64_t b) { return (a + b - 1) / b; }
 
-// 与 host tiling 切分公式一致：min(65536, CeilDiv(total, coreNum))，仅 >= 32 时做 32 对齐
+// 与 host tiling 切分公式一致：按可用核数均分，仅 >= 32 时做 32 对齐，核数不超过 coreNum
 void ExpectListTiling(int64_t totalElements, int64_t* perCoreElements, int64_t* needCoreNum, int64_t* lastCoreElements)
 {
-    int64_t perCore = std::min(static_cast<int64_t>(65536), CeilDivExpect(totalElements, MOCK_CORE_NUM));
+    int64_t perCore = CeilDivExpect(totalElements, MOCK_CORE_NUM);
     if (perCore >= 32) {
         perCore = CeilDivExpect(perCore, 32) * 32;
     }
     int64_t needCore = CeilDivExpect(totalElements, perCore);
+    needCore = std::max(static_cast<int64_t>(1), std::min(needCore, MOCK_CORE_NUM));
     *perCoreElements = perCore;
     *needCoreNum = needCore;
     *lastCoreElements = totalElements - perCore * (needCore - 1);
@@ -527,6 +529,24 @@ TEST_F(ForeachMinimumListTilingTest, large_shape_keeps_32_alignment)
     int64_t expectLast = 0;
     ExpectListTiling(4096, &expectPerCore, &expectNeedCore, &expectLast);
     DoListTilingCase({4096}, ge::DT_FLOAT, TILING_KEY_FLOAT, expectPerCore, expectNeedCore, expectLast);
+}
+
+TEST_F(ForeachMinimumListTilingTest, huge_shape_limits_block_dim_to_physical_cores)
+{
+    const std::vector<int64_t> totals = {
+        64LL * 65536 + 1, 4294967296LL, 4294967297LL, 4295098369LL, 8589934592LL,
+    };
+    for (int64_t total : totals) {
+        int64_t expectPerCore = 0;
+        int64_t expectNeedCore = 0;
+        int64_t expectLast = 0;
+        ExpectListTiling(total, &expectPerCore, &expectNeedCore, &expectLast);
+        ASSERT_GT(expectPerCore, 65536);
+        ASSERT_EQ(expectNeedCore, MOCK_CORE_NUM);
+        ASSERT_GT(expectLast, 0);
+        ASSERT_LE(expectLast, expectPerCore);
+        DoListTilingCase({total}, ge::DT_FLOAT16, TILING_KEY_FLOAT16, expectPerCore, expectNeedCore, expectLast);
+    }
 }
 
 // ---------------------------------------------------------------------------
