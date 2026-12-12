@@ -21,6 +21,14 @@
 #include "adv_api/reduce/reduce.h"
 #include "mvn_v2_tiling_data.h"
 
+template <typename D_T>
+__aicore__ inline void Mvnv2SlabProcess(const MVNV2TilingData* td, const AscendC::GlobalTensor<D_T>& gmX,
+                                        const AscendC::GlobalTensor<D_T>& gmY,
+                                        const AscendC::GlobalTensor<float>& gmWorkspace,
+                                        const AscendC::LocalTensor<D_T>& pre, const AscendC::LocalTensor<float>& tmp0,
+                                        const AscendC::LocalTensor<float>& tmp1,
+                                        const AscendC::LocalTensor<float>& cache);
+
 // VF forward declarations
 template <typename T>
 __simd_vf__ inline void Mvnv2SubSquareVf(__ubuf__ T* dstAddr, __ubuf__ T* src0Addr, __ubuf__ T* src1Addr,
@@ -36,8 +44,16 @@ __simd_vf__ inline void Mvnv2CompensatedLaneSumVf(__ubuf__ T* dstAddr, __ubuf__ 
 
 template <typename T, bool PRESERVE_ZERO>
 __simd_vf__ inline void Mvnv2ResidualDivTensorVf(__ubuf__ T* dst, __ubuf__ T* src, __ubuf__ T* origin,
-                                                 __ubuf__ T* invScale, __ubuf__ T* meanLow, __ubuf__ T* denominator,
-                                                 uint32_t count, uint32_t oneRepeatSize, uint16_t repeatTimes);
+                                                 __ubuf__ T* invScale, __ubuf__ T* meanLow, __ubuf__ T* meanLowLow,
+                                                 __ubuf__ T* denominator, uint32_t count, uint32_t oneRepeatSize,
+                                                 uint16_t repeatTimes);
+
+// residual = (x * invScale - origin) - mean, split exactly: dstHi = fl(h1 - mean), dstLo = lost low bits.
+template <typename T>
+__simd_vf__ inline void Mvnv2ShiftedResidualSplitVf(__ubuf__ T* dstHi, __ubuf__ T* dstLo, __ubuf__ T* src,
+                                                    __ubuf__ T* invScaleAddr, __ubuf__ T* originAddr,
+                                                    __ubuf__ T* meanAddr, uint32_t count, uint32_t oneRepeatSize,
+                                                    uint16_t repeatTimes);
 
 template <typename T>
 __simd_vf__ inline void Mvnv2R3EftVf(__ubuf__ T* row0, __ubuf__ T* row1, __ubuf__ T* row2, __ubuf__ T* originAddr,
@@ -109,6 +125,7 @@ class Mvnv2Kernel {
     static constexpr int32_t RARA5_MODE = 3;
     static constexpr int32_t TAIL_R2_MODE = 4;
     static constexpr int32_t IEEE_EPS_MODE = 5;
+    static constexpr int32_t SLAB_MODE = 7;
     static constexpr int64_t TS_SCALE = 0;
     static constexpr int64_t TS_INVSCALE = 1;
     static constexpr int64_t TS_SUM = 2;
@@ -122,6 +139,25 @@ class Mvnv2Kernel {
     static constexpr int64_t TS_BIN_COMP_BASE = 140;
     static constexpr int64_t TILE_A_BIN_COUNT = 128;
     static constexpr int64_t FP16_BIN_COUNT = 64;
+    // FP32 tile-A exact-residual walk: 8 Kahan bins for the residual high part (first 8 slots of the
+    // regular bin table), 8 for the low part, plus the mean's low part consumed by the post VF.
+    static constexpr int64_t TILE_A_LO_BIN_COUNT = 8;
+    static constexpr int64_t TS_MEANLOWLOW = TS_BIN_COMP_BASE + TILE_A_BIN_COUNT;
+    static constexpr int64_t TS_LO_BIN_BASE = TS_MEANLOWLOW + 1;
+    static constexpr int64_t TS_LO_COMP_BASE = TS_LO_BIN_BASE + TILE_A_LO_BIN_COUNT;
+    // Row-split tile-A keeps the exact-residual bins apart from the 128 variance bins of the same pass.
+    static constexpr int64_t TS_XBIN_SUM_BASE = TS_LO_COMP_BASE + TILE_A_LO_BIN_COUNT;
+    static constexpr int64_t TS_XBIN_COMP_BASE = TS_XBIN_SUM_BASE + TILE_A_LO_BIN_COUNT;
+    static constexpr int64_t TS_BLOCK_SCRATCH = TS_XBIN_COMP_BASE + TILE_A_LO_BIN_COUNT;
+    static constexpr int32_t TILE_A_MC_MODE = 6;
+    // Row-split tile-A workspace: one 64-float vector per (item, field), fields listed by MC_F_*.
+    static constexpr int64_t MC_WS_STRIDE = 64;
+    static constexpr int64_t MC_F_SCALE = 0;
+    static constexpr int64_t MC_F_SUM = 1;
+    static constexpr int64_t MC_F_RES_HI = 2;
+    static constexpr int64_t MC_F_RES_LO = 3;
+    static constexpr int64_t MC_F_VAR = 4;
+    static constexpr int64_t MC_F_COUNT = 6;
     static constexpr int64_t WS_SLOT_ELEMS = 8;
     // A nonzero residual can be one float ULP of max|x|. Scale inputs below
     // sqrt(FLT_MIN) / epsilon_float so that squaring that residual cannot underflow.
@@ -267,7 +303,8 @@ public:
         pipe_.InitBuffer(tmpBuf0_, tmpBufBytes_);
         pipe_.InitBuffer(tmpBuf1_, tmpBufBytes_);
         pipe_.InitBuffer(cacheBuf_, cacheBufBytes);
-        if ((kernelMode_ == TILE_A_MODE || kernelMode_ == RARA5_MODE) && axisNum_ >= 3) {
+        if ((kernelMode_ == TILE_A_MODE || kernelMode_ == TILE_A_MC_MODE || kernelMode_ == RARA5_MODE) &&
+            axisNum_ >= 3) {
             tSi_ = axisShape_[axisNum_ - 1];
             tRi_ = reduceSize_;
             tOuterA_ = realGroups_ / tSi_;
@@ -284,12 +321,13 @@ public:
 
     __aicore__ inline void Process()
     {
-        if (kernelMode_ == TILE_A_MODE) {
-            ProcessTileA();
+        if (kernelMode_ == SLAB_MODE) {
+            Mvnv2SlabProcess<D_T>(td_, gmX_, gmY_, gmWorkspace_, preBuf_.Get<D_T>(), tmpBuf0_.Get<F>(),
+                                  tmpBuf1_.Get<F>(), cacheBuf_.Get<F>());
             return;
         }
-        if (kernelMode_ == RARA5_MODE) {
-            ProcessRara5();
+        if (kernelMode_ == TILE_A_MODE || kernelMode_ == TILE_A_MC_MODE) {
+            ProcessTileA();
             return;
         }
         if constexpr (std::is_same_v<D_T, F>) {
@@ -297,6 +335,9 @@ public:
                 ProcessTailR2();
                 return;
             }
+        } else if (kernelMode_ == RARA5_MODE) {
+            ProcessRara5();
+            return;
         }
         if constexpr (std::is_same_v<D_T, F>) {
             if (kernelMode_ == 1) {
@@ -571,21 +612,13 @@ private:
 
     __aicore__ inline void Rara5LoadCalc(AscendC::LocalTensor<F> calc, AscendC::LocalTensor<D_T> pre, int64_t count)
     {
-        if constexpr (std::is_same_v<D_T, F>) {
-            AscendC::Copy<F>(calc, pre, static_cast<uint32_t>(count));
-        } else {
-            AscendC::Cast(calc, pre, AscendC::RoundMode::CAST_NONE, count);
-        }
+        AscendC::Cast(calc, pre, AscendC::RoundMode::CAST_NONE, count);
         AscendC::PipeBarrier<PIPE_V>();
     }
 
     __aicore__ inline void Rara5StoreCalc(AscendC::LocalTensor<D_T> pre, AscendC::LocalTensor<F> calc, int64_t count)
     {
-        if constexpr (std::is_same_v<D_T, F>) {
-            AscendC::Copy<F>(pre, calc, static_cast<uint32_t>(count));
-        } else {
-            AscendC::Cast(pre, calc, AscendC::RoundMode::CAST_RINT, count);
-        }
+        AscendC::Cast(pre, calc, AscendC::RoundMode::CAST_RINT, count);
         AscendC::PipeBarrier<PIPE_V>();
     }
 
@@ -610,7 +643,6 @@ private:
         AscendC::LocalTensor<D_T> pre = preBuf_.Get<D_T>();
         AscendC::LocalTensor<F> calc = tmpBuf0_.Get<F>();
         AscendC::LocalTensor<F> state = cacheBuf_.Get<F>();
-        AscendC::LocalTensor<F> scale = state[TS_SCALE * tPitch_];
         AscendC::LocalTensor<F> origin = state[TS_INVSCALE * tPitch_];
         AscendC::LocalTensor<F> sum = state[TS_SUM * tPitch_];
         AscendC::LocalTensor<F> partial = state[TS_MEANFULL * tPitch_];
@@ -620,47 +652,7 @@ private:
         AscendC::LocalTensor<F> next = state[7 * tPitch_];
         AscendC::LocalTensor<F> denom = state[TS_DENOM * tPitch_];
         AscendC::LocalTensor<F> comp = state[9 * tPitch_];
-        AscendC::LocalTensor<F> maxValue = state[10 * tPitch_];
-        AscendC::LocalTensor<F> minValue = state[11 * tPitch_];
         AscendC::LocalTensor<uint8_t> shared = tmpBuf1_.Get<uint8_t>();
-        // FP16 inputs are range-bounded, so the row-0 origin shift cannot overflow fp32
-        // statistics; the extra min/max scaling pass only added a full data read.
-        const bool useMidrangeScale = false;
-
-        if (useMidrangeScale) {
-            AscendC::Duplicate(maxValue, -3.402823466e38f, static_cast<int32_t>(count));
-            AscendC::Duplicate(minValue, 3.402823466e38f, static_cast<int32_t>(count));
-            AscendC::PipeBarrier<PIPE_V>();
-            for (int64_t row = 0; row < tRi_;) {
-                const int64_t rows = (tRi_ - row > tRows_) ? tRows_ : tRi_ - row;
-                TileDmaInRows(outerAIdx, row, colStart, rows, count);
-                Rara5LoadCalc(calc, pre, rows * tPitch_);
-                uint32_t shape[2] = {static_cast<uint32_t>(rows), static_cast<uint32_t>(tPitch_)};
-                AscendC::ReduceMax<F, AscendC::Pattern::Reduce::RA, false>(partial, calc, shared, shape, false);
-                AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
-                AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
-                AscendC::Max(maxValue, maxValue, partial, count);
-                AscendC::PipeBarrier<PIPE_V>();
-                AscendC::ReduceMin<F, AscendC::Pattern::Reduce::RA, false>(partial, calc, shared, shape, false);
-                AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
-                AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
-                AscendC::Min(minValue, minValue, partial, count);
-                AscendC::PipeBarrier<PIPE_V>();
-                row += rows;
-            }
-            AscendC::Add(origin, maxValue, minValue, count);
-            AscendC::PipeBarrier<PIPE_V>();
-            AscendC::Muls(origin, origin, 0.5f, count);
-            AscendC::PipeBarrier<PIPE_V>();
-            AscendC::Sub(scale, maxValue, origin, count);
-            AscendC::PipeBarrier<PIPE_V>();
-            AscendC::Sub(partial, origin, minValue, count);
-            AscendC::PipeBarrier<PIPE_V>();
-            AscendC::Max(scale, scale, partial, count);
-            AscendC::PipeBarrier<PIPE_V>();
-            AscendC::Maxs(scale, scale, 1.0f, count);
-            AscendC::PipeBarrier<PIPE_V>();
-        }
 
         AscendC::Duplicate(sum, 0.0f, static_cast<int32_t>(count));
         AscendC::Duplicate(comp, 0.0f, static_cast<int32_t>(count));
@@ -669,14 +661,11 @@ private:
             const int64_t rows = (tRi_ - row > tRows_) ? tRows_ : tRi_ - row;
             TileDmaInRows(outerAIdx, row, colStart, rows, count);
             Rara5LoadCalc(calc, pre, rows * tPitch_);
-            if (!useMidrangeScale && row == 0) {
+            if (row == 0) {
                 AscendC::Copy<F>(origin, calc, static_cast<uint32_t>(count));
                 AscendC::PipeBarrier<PIPE_V>();
             }
             TileBroadcastRows<1>(calc, origin, rows, count);
-            if (useMidrangeScale) {
-                TileBroadcastRows<2>(calc, scale, rows, count);
-            }
             uint32_t shape[2] = {static_cast<uint32_t>(rows), static_cast<uint32_t>(tPitch_)};
             AscendC::ReduceSum<F, AscendC::Pattern::Reduce::RA, true>(partial, calc, shared, shape, false);
             AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
@@ -686,10 +675,7 @@ private:
         }
         AscendC::Muls(mean, sum, invRTotal_, count);
         AscendC::PipeBarrier<PIPE_V>();
-        if (!useMidrangeScale) {
-            AscendC::Add(mean, mean, origin, count);
-            AscendC::PipeBarrier<PIPE_V>();
-        }
+        // Keep the mean in the shifted domain so a large origin cannot round away its low bits.
 
         AscendC::Duplicate(variance, 0.0f, static_cast<int32_t>(count));
         AscendC::Duplicate(comp, 0.0f, static_cast<int32_t>(count));
@@ -698,10 +684,7 @@ private:
             const int64_t rows = (tRi_ - row > tRows_) ? tRows_ : tRi_ - row;
             TileDmaInRows(outerAIdx, row, colStart, rows, count);
             Rara5LoadCalc(calc, pre, rows * tPitch_);
-            if (useMidrangeScale) {
-                TileBroadcastRows<1>(calc, origin, rows, count);
-                TileBroadcastRows<2>(calc, scale, rows, count);
-            }
+            TileBroadcastRows<1>(calc, origin, rows, count);
             TileBroadcastRows<1>(calc, mean, rows, count);
             AscendC::Mul(calc, calc, calc, rows * tPitch_);
             AscendC::PipeBarrier<PIPE_V>();
@@ -718,24 +701,13 @@ private:
         AscendC::PipeBarrier<PIPE_V>();
         AscendC::Sqrt(denom, variance, count);
         AscendC::PipeBarrier<PIPE_V>();
-        if (useMidrangeScale) {
-            AscendC::Duplicate(partial, eps_, static_cast<int32_t>(count));
-            AscendC::PipeBarrier<PIPE_V>();
-            AscendC::Div(partial, partial, scale, count);
-            AscendC::PipeBarrier<PIPE_V>();
-            AscendC::Add(denom, denom, partial, count);
-        } else {
-            AscendC::Adds(denom, denom, eps_, count);
-        }
+        AscendC::Adds(denom, denom, eps_, count);
         AscendC::PipeBarrier<PIPE_V>();
         for (int64_t row = 0; row < tRi_;) {
             const int64_t rows = (tRi_ - row > tRows_) ? tRows_ : tRi_ - row;
             TileDmaInRows(outerAIdx, row, colStart, rows, count);
             Rara5LoadCalc(calc, pre, rows * tPitch_);
-            if (useMidrangeScale) {
-                TileBroadcastRows<1>(calc, origin, rows, count);
-                TileBroadcastRows<2>(calc, scale, rows, count);
-            }
+            TileBroadcastRows<1>(calc, origin, rows, count);
             TileBroadcastRows<1>(calc, mean, rows, count);
             TileBroadcastRows<2>(calc, denom, rows, count);
             Rara5StoreCalc(pre, calc, rows * tPitch_);
@@ -750,14 +722,33 @@ private:
         if (blockIdx >= usedCoreNum_) {
             return;
         }
+        if (kernelMode_ == TILE_A_MC_MODE) {
+            // Row-split grid: one block per (work item, row group), item-major.
+            const int64_t item = blockIdx % tWorkItems_;
+            ProcessTileWorkItem(item / tColChunks_, item % tColChunks_, blockIdx / tWorkItems_);
+            return;
+        }
         for (int64_t w = blockIdx; w < tWorkItems_; w += usedCoreNum_) {
             ProcessTileWorkItem(w / tColChunks_, w % tColChunks_);
         }
     }
 
+    // A strided multi-block copy is only issued when the block and the GM row pitch are whole
+    // 32-byte blocks, the one shape the trailing-A path has proven on device.
+    __aicore__ inline bool StrideAligned(int64_t blockBytes) const
+    {
+        return blockBytes % 32 == 0 && (tSi_ * static_cast<int64_t>(sizeof(D_T))) % 32 == 0;
+    }
+
     __aicore__ inline void TileDmaIn(int64_t gmOff, int64_t rows, int64_t rowLen)
     {
         AscendC::LocalTensor<D_T> pre = preBuf_.Get<D_T>();
+        // The statistic passes write scratch and scaled rows back into pre with vector ops. The
+        // scalar unit issues this load while the vector pipe may still be draining those stores,
+        // and a late store then overwrites the freshly loaded tile (seen on a short tile that
+        // follows a long one), so the vector pipe must be empty before MTE2 writes pre.
+        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
+        AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
         const int64_t elemBytes = static_cast<int64_t>(sizeof(D_T));
         const int64_t blockBytes = rowLen * elemBytes;
         const int64_t ubOccupiedBytes = ((blockBytes + 31) / 32) * 32;
@@ -770,7 +761,18 @@ private:
             ext.dstStride = 0;
             ext.rsv = 0;
             AscendC::DataCopyPad(pre, gmX_[gmOff], ext, pad);
+        } else if (tDmaMode_ == 2 && StrideAligned(blockBytes)) {
+            AscendC::DataCopyExtParams ext;
+            ext.blockCount = static_cast<uint16_t>(rows);
+            ext.blockLen = static_cast<uint32_t>(blockBytes);
+            ext.srcStride = (tSi_ - rowLen) * elemBytes;
+            ext.dstStride = (tPitch_ * elemBytes - ubOccupiedBytes) / 32;
+            ext.rsv = 0;
+            AscendC::DataCopyPad(pre, gmX_[gmOff], ext, pad);
         } else if (tDmaMode_ == 2) {
+            // One descriptor per row: a multi-block descriptor whose GM stride is not a multiple
+            // of 32 bytes moved wrong data (and raised a vector core exception for unaligned block
+            // lengths) on Ascend950PR, so such rows keep the per-row copies.
             AscendC::DataCopyExtParams ext;
             ext.blockCount = 1;
             ext.blockLen = static_cast<uint32_t>(blockBytes);
@@ -807,6 +809,14 @@ private:
             ext.blockLen = static_cast<uint32_t>(rows * blockBytes);
             ext.srcStride = 0;
             ext.dstStride = 0;
+            ext.rsv = 0;
+            AscendC::DataCopyPad(gmY_[gmOff], pre, ext);
+        } else if (tDmaMode_ == 2 && StrideAligned(blockBytes)) {
+            AscendC::DataCopyExtParams ext;
+            ext.blockCount = static_cast<uint16_t>(rows);
+            ext.blockLen = static_cast<uint32_t>(blockBytes);
+            ext.srcStride = (tPitch_ * elemBytes - ubOccupiedBytes) / 32;
+            ext.dstStride = (tSi_ - rowLen) * elemBytes;
             ext.rsv = 0;
             AscendC::DataCopyPad(gmY_[gmOff], pre, ext);
         } else if (tDmaMode_ == 2) {
@@ -881,6 +891,10 @@ private:
             TileDmaIn(base + rowStart * tSi_, rows, rowLen);
             return;
         }
+        if constexpr (std::is_same_v<D_T, F>) {
+            AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
+            AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
+        }
         AscendC::LocalTensor<D_T> pre = preBuf_.Get<D_T>();
         const int64_t elemBytes = static_cast<int64_t>(sizeof(D_T));
         const int64_t blockBytes = rowLen * elemBytes;
@@ -950,7 +964,7 @@ private:
     }
 
     // Row-expanded constant for the 8-row block path: eight pitch-strided copies of
-    // `value` so one 64-float elementwise op covers eight rows lane-identically.
+    // `value` so one elementwise op covers eight rows lane-identically.
     __aicore__ inline void ExpandConstRows(AscendC::LocalTensor<F> exp, AscendC::LocalTensor<F> value, int64_t count)
     {
         for (int64_t g = 0; g < 8; ++g) {
@@ -978,19 +992,18 @@ private:
         AscendC::PipeBarrier<PIPE_V>();
     }
 
-    __aicore__ inline void ReduceBins(AscendC::LocalTensor<F> stats, AscendC::LocalTensor<F> dst, int64_t count)
+    __aicore__ inline void ReduceBins(AscendC::LocalTensor<F> stats, AscendC::LocalTensor<F> dst, int64_t binCount,
+                                      int64_t count)
     {
-        for (int64_t b = 0; b < TILE_A_BIN_COUNT; ++b) {
-            AscendC::LocalTensor<F> sumBin = stats[(TS_BIN_BASE + b) * tPitch_];
-            AscendC::LocalTensor<F> compBin = stats[(TS_BIN_COMP_BASE + b) * tPitch_];
-            AscendC::Sub(sumBin, sumBin, compBin, count);
+        for (int64_t b = 0; b < binCount; ++b) {
+            AscendC::Sub(stats[(TS_BIN_BASE + b) * tPitch_], stats[(TS_BIN_BASE + b) * tPitch_],
+                         stats[(TS_BIN_COMP_BASE + b) * tPitch_], count);
             AscendC::PipeBarrier<PIPE_V>();
         }
-        for (int64_t stride = 1; stride < TILE_A_BIN_COUNT; stride *= 2) {
-            for (int64_t b = 0; b < TILE_A_BIN_COUNT; b += 2 * stride) {
-                AscendC::LocalTensor<F> lhs = stats[(TS_BIN_BASE + b) * tPitch_];
-                AscendC::LocalTensor<F> rhs = stats[(TS_BIN_BASE + b + stride) * tPitch_];
-                AscendC::Add(lhs, lhs, rhs, count);
+        for (int64_t stride = 1; stride < binCount; stride *= 2) {
+            for (int64_t b = 0; b < binCount; b += 2 * stride) {
+                AscendC::Add(stats[(TS_BIN_BASE + b) * tPitch_], stats[(TS_BIN_BASE + b) * tPitch_],
+                             stats[(TS_BIN_BASE + b + stride) * tPitch_], count);
                 AscendC::PipeBarrier<PIPE_V>();
             }
         }
@@ -998,20 +1011,11 @@ private:
         AscendC::PipeBarrier<PIPE_V>();
     }
 
-    __aicore__ inline void InitBinsFp16(AscendC::LocalTensor<F> stats, int64_t count)
-    {
-        for (int64_t b = 0; b < FP16_BIN_COUNT; ++b) {
-            AscendC::Duplicate(stats[(TS_BIN_BASE + b) * tPitch_], 0.0f, static_cast<int32_t>(count));
-            AscendC::Duplicate(stats[(TS_BIN_COMP_BASE + b) * tPitch_], 0.0f, static_cast<int32_t>(count));
-        }
-        AscendC::PipeBarrier<PIPE_V>();
-    }
-
     __aicore__ inline void AccumulateBinFp16(AscendC::LocalTensor<F> stats, AscendC::LocalTensor<F> value,
                                              AscendC::LocalTensor<F> tmp, AscendC::LocalTensor<F> next,
                                              int64_t logicalRow, int64_t count)
     {
-        const int64_t bin = logicalRow & 63;
+        const int64_t bin = logicalRow & (FP16_BIN_COUNT - 1);
         AscendC::LocalTensor<F> sumBin = stats[(TS_BIN_BASE + bin) * tPitch_];
         AscendC::LocalTensor<F> compBin = stats[(TS_BIN_COMP_BASE + bin) * tPitch_];
         AscendC::Sub(tmp, value, compBin, count);
@@ -1026,23 +1030,103 @@ private:
         AscendC::PipeBarrier<PIPE_V>();
     }
 
-    __aicore__ inline void ReduceBinsFp16(AscendC::LocalTensor<F> stats, AscendC::LocalTensor<F> dst, int64_t count)
+    __aicore__ inline void InitBins8(AscendC::LocalTensor<F> stats, int64_t count, int64_t sumBase, int64_t compBase)
     {
-        for (int64_t b = 0; b < FP16_BIN_COUNT; ++b) {
-            AscendC::LocalTensor<F> sumBin = stats[(TS_BIN_BASE + b) * tPitch_];
-            AscendC::LocalTensor<F> compBin = stats[(TS_BIN_COMP_BASE + b) * tPitch_];
-            AscendC::Sub(sumBin, sumBin, compBin, count);
-            AscendC::PipeBarrier<PIPE_V>();
+        for (int64_t b = 0; b < TILE_A_LO_BIN_COUNT; ++b) {
+            AscendC::Duplicate(stats[(sumBase + b) * tPitch_], 0.0f, static_cast<int32_t>(count));
+            AscendC::Duplicate(stats[(compBase + b) * tPitch_], 0.0f, static_cast<int32_t>(count));
+            AscendC::Duplicate(stats[(TS_LO_BIN_BASE + b) * tPitch_], 0.0f, static_cast<int32_t>(count));
+            AscendC::Duplicate(stats[(TS_LO_COMP_BASE + b) * tPitch_], 0.0f, static_cast<int32_t>(count));
         }
-        for (int64_t stride = 1; stride < FP16_BIN_COUNT; stride *= 2) {
-            for (int64_t b = 0; b < FP16_BIN_COUNT; b += 2 * stride) {
-                AscendC::LocalTensor<F> lhs = stats[(TS_BIN_BASE + b) * tPitch_];
-                AscendC::LocalTensor<F> rhs = stats[(TS_BIN_BASE + b + stride) * tPitch_];
-                AscendC::Add(lhs, lhs, rhs, count);
+        AscendC::PipeBarrier<PIPE_V>();
+    }
+
+    __aicore__ inline void AccumulateLoBin(AscendC::LocalTensor<F> stats, AscendC::LocalTensor<F> value,
+                                           AscendC::LocalTensor<F> tmp, AscendC::LocalTensor<F> next,
+                                           int64_t logicalRow, int64_t count)
+    {
+        const int64_t bin = logicalRow & (TILE_A_LO_BIN_COUNT - 1);
+        AscendC::LocalTensor<F> sumBin = stats[(TS_LO_BIN_BASE + bin) * tPitch_];
+        AscendC::LocalTensor<F> compBin = stats[(TS_LO_COMP_BASE + bin) * tPitch_];
+        AscendC::Sub(tmp, value, compBin, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Add(next, sumBin, tmp, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Sub(compBin, next, sumBin, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Sub(compBin, compBin, tmp, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Copy<F>(sumBin, next, static_cast<uint32_t>(count));
+        AscendC::PipeBarrier<PIPE_V>();
+    }
+
+    // Exact two-float accumulate of one row into bin (logicalRow & 7): sum keeps the fp32 running
+    // total and comp the TwoSum errors, so sum + comp is the exact bin total. Plain Kahan is not
+    // enough here: the residuals are centred, partial sums keep crossing zero, and (t - s) stops
+    // being exact as soon as |s| and |y| differ by more than a factor of two.
+    __aicore__ inline void AccumulateBinExact(AscendC::LocalTensor<F> stats, AscendC::LocalTensor<F> value,
+                                              AscendC::LocalTensor<F> t1, AscendC::LocalTensor<F> t2,
+                                              AscendC::LocalTensor<F> t3, int64_t logicalRow, int64_t count,
+                                              int64_t sumBase, int64_t compBase)
+    {
+        const int64_t bin = logicalRow & (TILE_A_LO_BIN_COUNT - 1);
+        AscendC::LocalTensor<F> sumBin = stats[(sumBase + bin) * tPitch_];
+        AscendC::LocalTensor<F> compBin = stats[(compBase + bin) * tPitch_];
+        AscendC::Add(t1, sumBin, value, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Sub(t2, t1, value, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Sub(t3, t1, t2, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Sub(t2, sumBin, t2, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Sub(t3, value, t3, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Add(t3, t3, t2, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Add(compBin, compBin, t3, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Copy<F>(sumBin, t1, static_cast<uint32_t>(count));
+        AscendC::PipeBarrier<PIPE_V>();
+    }
+
+    // Exact merge of the 8 bins at (sumBase, compBase): each bin total is sum + comp, and a TwoSum
+    // tree keeps the low bits, so dstSum + dstLow is the exact total of the 8 bins. Each tree level
+    // runs as repeat-mode ops: pair i reads rows i * 2 * stride and i * 2 * stride + stride of t1,
+    // t2 and t3, so those three buffers must hold 8 rows at the stats pitch.
+    __aicore__ inline void ReduceBins8Exact(AscendC::LocalTensor<F> stats, AscendC::LocalTensor<F> dstSum,
+                                            AscendC::LocalTensor<F> dstLow, AscendC::LocalTensor<F> t1,
+                                            AscendC::LocalTensor<F> t2, AscendC::LocalTensor<F> t3, int64_t sumBase,
+                                            int64_t compBase, int64_t count)
+    {
+        for (int64_t stride = 1; stride < TILE_A_LO_BIN_COUNT; stride *= 2) {
+            for (int64_t b = 0; b < TILE_A_LO_BIN_COUNT; b += 2 * stride) {
+                AscendC::LocalTensor<F> a = stats[(sumBase + b) * tPitch_];
+                AscendC::LocalTensor<F> bv = stats[(sumBase + b + stride) * tPitch_];
+                AscendC::LocalTensor<F> ea = stats[(compBase + b) * tPitch_];
+                AscendC::LocalTensor<F> eb = stats[(compBase + b + stride) * tPitch_];
+                AscendC::Add(t1, a, bv, count);
+                AscendC::PipeBarrier<PIPE_V>();
+                AscendC::Sub(t2, t1, bv, count);
+                AscendC::PipeBarrier<PIPE_V>();
+                AscendC::Sub(t3, t1, t2, count);
+                AscendC::PipeBarrier<PIPE_V>();
+                AscendC::Sub(t2, a, t2, count);
+                AscendC::PipeBarrier<PIPE_V>();
+                AscendC::Sub(t3, bv, t3, count);
+                AscendC::PipeBarrier<PIPE_V>();
+                AscendC::Add(t3, t3, t2, count);
+                AscendC::PipeBarrier<PIPE_V>();
+                AscendC::Add(ea, ea, eb, count);
+                AscendC::PipeBarrier<PIPE_V>();
+                AscendC::Add(ea, ea, t3, count);
+                AscendC::PipeBarrier<PIPE_V>();
+                AscendC::Copy<F>(a, t1, static_cast<uint32_t>(count));
                 AscendC::PipeBarrier<PIPE_V>();
             }
         }
-        AscendC::Copy<F>(dst, stats[TS_BIN_BASE * tPitch_], static_cast<uint32_t>(count));
+        AscendC::Copy<F>(dstSum, stats[sumBase * tPitch_], static_cast<uint32_t>(count));
+        AscendC::Copy<F>(dstLow, stats[compBase * tPitch_], static_cast<uint32_t>(count));
         AscendC::PipeBarrier<PIPE_V>();
     }
 
@@ -1177,19 +1261,35 @@ private:
             AscendC::Max(sum, sum, work, count);
             AscendC::PipeBarrier<PIPE_V>();
         }
-        // Normalize every column independently. A tile-global switch would let one
+        // Scale every column independently by a power of two: x * 2^-E is exact, so the scaled
+        // computation equals the unscaled one bit for bit. A tile-global switch would let one
         // FLT_MAX column disable underflow protection for unrelated tiny columns.
         AscendC::Maxs(work, sum, MIN_NORMAL_F32, count);
         AscendC::PipeBarrier<PIPE_V>();
-        AscendC::Reciprocal(invScale, work, count);
-        AscendC::PipeBarrier<PIPE_V>();
-        AscendC::Mul(work2, work, invScale, count);
-        AscendC::PipeBarrier<PIPE_V>();
-        AscendC::Muls(work2, work2, -1.0f, count);
-        AscendC::Adds(work2, work2, 2.0f, count);
-        AscendC::PipeBarrier<PIPE_V>();
-        AscendC::Mul(invScale, invScale, work2, count);
-        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+        AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+        for (int64_t j = 0; j < count; ++j) {
+            F a = work.GetValue(j);
+            int32_t e = 0;
+            while (a >= 2.0f) {
+                a *= 0.5f;
+                ++e;
+            }
+            while (a < 1.0f) {
+                a *= 2.0f;
+                --e;
+            }
+            F inv = 1.0f;
+            for (int32_t i = 0; i < e; ++i) {
+                inv *= 0.5f;
+            }
+            for (int32_t i = 0; i > e; --i) {
+                inv *= 2.0f;
+            }
+            invScale.SetValue(j, inv);
+        }
+        AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
+        AscendC::WaitFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
         AscendC::Maxs(invScale, invScale, MIN_NORMAL_F32, count);
         AscendC::PipeBarrier<PIPE_V>();
         AscendC::Mins(invScale, invScale, InvScaleCap(), count);
@@ -1334,7 +1434,96 @@ private:
         TileDmaOutRows(outerAIdx, 0, colStart, 2, count);
     }
 
-    __aicore__ inline void ProcessTileWorkItem(int64_t outerAIdx, int64_t colChunkIdx)
+    // Row-split tile-A workspace, fp32 words: ((item * MC_F_COUNT + field) * groups + group) * pitch.
+    __aicore__ inline int64_t TileAWsOffset(int64_t item, int64_t field, int64_t group) const
+    {
+        return ((item * MC_F_COUNT + field) * rGroupCnt_ + group) * tPitch_;
+    }
+
+    __aicore__ inline void TileAStorePartial(int64_t item, int64_t field, int64_t group, AscendC::LocalTensor<F> src)
+    {
+        AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
+        AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
+        AscendC::DataCopy(gmWorkspace_[TileAWsOffset(item, field, group)], src, static_cast<uint32_t>(tPitch_));
+        AscendC::SetFlag<AscendC::HardEvent::MTE3_S>(EVENT_ID0);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE3_S>(EVENT_ID0);
+    }
+
+    // Loads every row group's partial of one field of `item` into `dst` as pitch-strided rows.
+    __aicore__ inline void TileALoadPartials(int64_t item, int64_t field, AscendC::LocalTensor<F> dst)
+    {
+        AscendC::DataCopy(dst, gmWorkspace_[TileAWsOffset(item, field, 0)],
+                          static_cast<uint32_t>(rGroupCnt_ * tPitch_));
+        AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
+    }
+
+    // `dst` still holds this group's own partial, so folding every row (its own included) is idempotent
+    // and no copy of a freshly loaded row is needed.
+    __aicore__ inline void TileAMergeMax(AscendC::LocalTensor<F> part, AscendC::LocalTensor<F> dst, int64_t count)
+    {
+        for (int64_t g = 0; g < rGroupCnt_; ++g) {
+            AscendC::Max(dst, dst, part[g * tPitch_], count);
+            AscendC::PipeBarrier<PIPE_V>();
+        }
+    }
+
+    // Kahan sum of the pitch-strided partial rows into dst; tmp, next and comp hold one row each.
+    __aicore__ inline void TileAMergeKahan(AscendC::LocalTensor<F> part, AscendC::LocalTensor<F> dst,
+                                           AscendC::LocalTensor<F> tmp, AscendC::LocalTensor<F> next,
+                                           AscendC::LocalTensor<F> comp, int64_t count)
+    {
+        AscendC::Duplicate(dst, 0.0f, static_cast<int32_t>(count));
+        AscendC::Duplicate(comp, 0.0f, static_cast<int32_t>(count));
+        AscendC::PipeBarrier<PIPE_V>();
+        for (int64_t g = 0; g < rGroupCnt_; ++g) {
+            AscendC::Sub(tmp, part[g * tPitch_], comp, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Add(next, dst, tmp, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Sub(comp, next, dst, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Sub(comp, comp, tmp, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Copy<F>(dst, next, static_cast<uint32_t>(count));
+            AscendC::PipeBarrier<PIPE_V>();
+        }
+    }
+
+    // Exact merge of two-float partials (hi + lo): a TwoSum over the hi rows keeps the rounding
+    // errors, the lo rows and the errors accumulate into `low`, so acc + low is the exact total.
+    __aicore__ inline void TileAMergeTwoFloat(AscendC::LocalTensor<F> partHi, AscendC::LocalTensor<F> partLo,
+                                              AscendC::LocalTensor<F> acc, AscendC::LocalTensor<F> low,
+                                              AscendC::LocalTensor<F> t, AscendC::LocalTensor<F> z,
+                                              AscendC::LocalTensor<F> u, AscendC::LocalTensor<F> e, int64_t count)
+    {
+        AscendC::Duplicate(acc, 0.0f, static_cast<int32_t>(count));
+        AscendC::Duplicate(low, 0.0f, static_cast<int32_t>(count));
+        AscendC::PipeBarrier<PIPE_V>();
+        for (int64_t g = 0; g < rGroupCnt_; ++g) {
+            AscendC::LocalTensor<F> x = partHi[g * tPitch_];
+            AscendC::Add(t, acc, x, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Sub(z, t, acc, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Sub(u, t, z, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Sub(e, acc, u, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Sub(u, x, z, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Add(e, e, u, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Copy<F>(acc, t, static_cast<uint32_t>(count));
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Add(low, low, partLo[g * tPitch_], count);
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Add(low, low, e, count);
+            AscendC::PipeBarrier<PIPE_V>();
+        }
+    }
+
+    __aicore__ inline void ProcessTileWorkItem(int64_t outerAIdx, int64_t colChunkIdx, int64_t rGroupIdx = 0)
     {
         if constexpr (!std::is_same_v<D_T, F>) {
             if (tRi_ == 2) {
@@ -1360,6 +1549,17 @@ private:
         }
         const int64_t count = rowLen;
         const int64_t totalRows = tRi_;
+        const bool rowSplit = kernelMode_ == TILE_A_MC_MODE;
+        // Row groups are cut on 128-row boundaries so every group starts on a bin-table boundary
+        // and its 8-row blocks keep aligned bins.
+        const int64_t groups = rowSplit ? rGroupCnt_ : 1;
+        const int64_t rowUnits = AscendC::CeilDivision(totalRows, TILE_A_BIN_COUNT);
+        const int64_t rowBegin = PartitionStart(rowUnits, rGroupIdx, groups) * TILE_A_BIN_COUNT;
+        int64_t rowEnd = PartitionStart(rowUnits, rGroupIdx + 1, groups) * TILE_A_BIN_COUNT;
+        if (rowEnd > totalRows) {
+            rowEnd = totalRows;
+        }
+        const int64_t workItem = outerAIdx * tColChunks_ + colChunkIdx;
         AscendC::LocalTensor<F> stats = cacheBuf_.Get<F>();
         AscendC::LocalTensor<F> scale = stats[TS_SCALE * tPitch_];
         AscendC::LocalTensor<F> invScale = stats[TS_INVSCALE * tPitch_];
@@ -1372,30 +1572,31 @@ private:
         AscendC::LocalTensor<F> work = tmpBuf0_.Get<F>();
         AscendC::LocalTensor<F> work2 = tmpBuf1_.Get<F>();
         AscendC::LocalTensor<D_T> pre = preBuf_.Get<D_T>();
-        // 8-row block mode (FP32, single R axis, pitch 8, block-aligned tiles): rows
-        // r..r+7 form one contiguous 64-float span and their bins (128-bin table, r
-        // multiple of 8) are contiguous without wrap, so each per-row elementwise/Kahan
-        // step runs once per block with lane 8*g+j holding row r+g column j -- the same
-        // per-lane operation sequence as the row loop, hence bit-identical accumulators.
-        // Padding lanes (j >= count) carry garbage that no count-wide read ever consumes.
-        // Block scratch and row-expanded constants live in the stats slack region
-        // [268*pitch, 268*pitch+384) reserved by the host (TILE_A_BLOCK_STAT_SLACK).
-        const bool blockMode = std::is_same_v<D_T, F> && axisNum_ == 3 && tPitch_ == 8 && totalRows >= 8 &&
-                               (totalRows <= tRows_ || tRows_ % 8 == 0);
+        // 8-row block mode (single R axis, block-aligned tiles): rows r..r+7 form one contiguous
+        // 8*pitch span and their bins (128-bin table, r multiple of 8) are contiguous without wrap,
+        // so each per-row elementwise/Kahan step runs once per block with lane g*pitch+j holding
+        // row r+g column j -- the same per-lane operation sequence as the row loop, hence
+        // bit-identical accumulators. Padding lanes (j >= count) carry garbage that no count-wide
+        // read ever consumes. Block scratch and the seven row-expanded 8*pitch constants live in
+        // the stats slack region [TS_BLOCK_SCRATCH*pitch, TS_BLOCK_SCRATCH*pitch+56*pitch) reserved
+        // by the host.
+        const bool blockMode = axisNum_ == 3 && totalRows >= 8 && (totalRows <= tRows_ || tRows_ % 8 == 0);
         const int64_t blkElems = 8 * tPitch_;
-        AscendC::LocalTensor<F> blockNext = stats[(TS_BIN_COMP_BASE + TILE_A_BIN_COUNT) * tPitch_];
-        AscendC::LocalTensor<F> originExp = blockNext[64];
-        AscendC::LocalTensor<F> invScaleExp = originExp[64];
-        AscendC::LocalTensor<F> meanLowExp = invScaleExp[64];
-        AscendC::LocalTensor<F> meanExp = meanLowExp[64];
-        AscendC::LocalTensor<F> denomExp = meanExp[64];
+        AscendC::LocalTensor<F> blockNext = stats[TS_BLOCK_SCRATCH * tPitch_];
+        AscendC::LocalTensor<F> originExp = blockNext[blkElems];
+        AscendC::LocalTensor<F> invScaleExp = originExp[blkElems];
+        AscendC::LocalTensor<F> meanLowExp = invScaleExp[blkElems];
+        AscendC::LocalTensor<F> meanExp = meanLowExp[blkElems];
+        AscendC::LocalTensor<F> denomExp = meanExp[blkElems];
+        AscendC::LocalTensor<F> meanLowLow = stats[TS_MEANLOWLOW * tPitch_];
+        AscendC::LocalTensor<F> meanLowLowExp = denomExp[blkElems];
 
         bool needScale = false;
         if constexpr (std::is_same_v<D_T, F>) {
             AscendC::Duplicate(scale, 0.0f, static_cast<int32_t>(tPitch_));
             AscendC::PipeBarrier<PIPE_V>();
-            for (int64_t lin = 0; lin < totalRows;) {
-                int64_t rows = totalRows - lin;
+            for (int64_t lin = rowBegin; lin < rowEnd;) {
+                int64_t rows = rowEnd - lin;
                 if (rows > tRows_) {
                     rows = tRows_;
                 }
@@ -1418,6 +1619,13 @@ private:
                 }
                 lin += rows;
             }
+            if (rowSplit) {
+                AscendC::LocalTensor<F> part = stats[TS_BIN_BASE * tPitch_];
+                TileAStorePartial(workItem, MC_F_SCALE, rGroupIdx, scale);
+                AscendC::SyncAll();
+                TileALoadPartials(workItem, MC_F_SCALE, part);
+                TileAMergeMax(part, scale, count);
+            }
             const int64_t countAlign = ((count + 7) / 8) * 8;
             uint32_t shape[2] = {1, static_cast<uint32_t>(countAlign)};
             AscendC::ReduceMax<F, AscendC::Pattern::Reduce::AR, true>(work2, scale, shape, true);
@@ -1427,12 +1635,39 @@ private:
             // Two-sided normalization; see ProcessTileSmallR for why the underflow side matters.
             const bool scaleUp = amaxGlobal < SCALE_UNDERFLOW_GUARD;
             needScale = (amaxGlobal > 1.0f) || scaleUp;
+            // Scale down by a power of two per column. x * 2^-E is exact, so the scaled computation
+            // equals the unscaled one bit for bit; a general reciprocal rounds every element once at
+            // the ULP of x, which is far above the small-value tolerance once divided by the std.
+            // Columns whose magnitude is already <= 1 keep invScale 1, as the floor did before.
+            constexpr F F32_MAX = 3.402823466e38f;
+            if (needScale && !scaleUp && amaxGlobal <= F32_MAX) {
+                for (int64_t j = 0; j < count; ++j) {
+                    const F amax = scale.GetValue(j);
+                    F inv = 1.0f;
+                    if (amax > 1.0f) {
+                        F a = amax;
+                        int32_t e = 0;
+                        while (a >= 2.0f) {
+                            a *= 0.5f;
+                            ++e;
+                        }
+                        const int32_t ceilLog2 = (a == 1.0f) ? e : e + 1;
+                        for (int32_t i = 0; i < ceilLog2; ++i) {
+                            inv *= 0.5f;
+                        }
+                    }
+                    invScale.SetValue(j, inv);
+                }
+            } else {
+                AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
+                AscendC::WaitFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
+                AscendC::Maxs(work, scale, scaleUp ? MIN_NORMAL_F32 : 1.0f, count);
+                AscendC::PipeBarrier<PIPE_V>();
+                AscendC::Reciprocal(invScale, work, count);
+                AscendC::PipeBarrier<PIPE_V>();
+            }
             AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
             AscendC::WaitFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
-            AscendC::Maxs(work, scale, scaleUp ? MIN_NORMAL_F32 : 1.0f, count);
-            AscendC::PipeBarrier<PIPE_V>();
-            AscendC::Reciprocal(invScale, work, count);
-            AscendC::PipeBarrier<PIPE_V>();
             AscendC::Maxs(invScale, invScale, MIN_NORMAL_F32, count);
             AscendC::PipeBarrier<PIPE_V>();
             AscendC::Mins(invScale, invScale, InvScaleCap(), count);
@@ -1445,13 +1680,32 @@ private:
             AscendC::PipeBarrier<PIPE_V>();
         }
 
-        if constexpr (std::is_same_v<D_T, F>) {
-            InitBins(stats, count);
-        } else {
-            InitBinsFp16(stats, count);
+        constexpr int64_t BIN_COUNT = std::is_same_v<D_T, F> ? TILE_A_BIN_COUNT : FP16_BIN_COUNT;
+        InitBins(stats, count);
+        if (rGroupIdx != 0) {
+            // Row 0 lies in another group's range: every group reads it straight from GM so they share
+            // the origin. A one-row DMA into pre[0] right here was once observed to be read before it
+            // landed (the previous pass's first row was used instead), so no DMA or event is involved.
+            const int64_t base = TileABase(outerAIdx, colStart);
+            AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+            AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+            for (int64_t j = 0; j < count; ++j) {
+                F v = static_cast<F>(gmX_.GetValue(base + j));
+                if constexpr (std::is_same_v<D_T, F>) {
+                    if (needScale) {
+                        v = v * invScale.GetValue(j);
+                    }
+                }
+                origin.SetValue(j, v);
+            }
+            AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
+            AscendC::WaitFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
+            if (blockMode) {
+                ExpandConstRows(originExp, origin, count);
+            }
         }
-        for (int64_t lin = 0; lin < totalRows;) {
-            int64_t rows = totalRows - lin;
+        for (int64_t lin = rowBegin; lin < rowEnd;) {
+            int64_t rows = rowEnd - lin;
             if (rows > tRows_) {
                 rows = tRows_;
             }
@@ -1495,6 +1749,21 @@ private:
                     AscendC::PipeBarrier<PIPE_V>();
                     AccumulateBin(stats, row, work, work2, TileStableBinRow(lin + r), count);
                 } else {
+                    if (blockMode && r % 8 == 0 && r + 8 <= rows) {
+                        AscendC::Cast(work, pre[r * tPitch_], AscendC::RoundMode::CAST_NONE,
+                                      static_cast<int32_t>(blkElems));
+                        AscendC::PipeBarrier<PIPE_V>();
+                        if (lin + r == 0) {
+                            AscendC::Copy<F>(origin, work, static_cast<uint32_t>(count));
+                            AscendC::PipeBarrier<PIPE_V>();
+                            ExpandConstRows(originExp, origin, count);
+                        }
+                        AscendC::Sub(work2, work, originExp, static_cast<int32_t>(blkElems));
+                        AscendC::PipeBarrier<PIPE_V>();
+                        AccumulateBinFp16(stats, work2, work, blockNext, TileStableBinRow(lin + r), blkElems);
+                        r += 7;
+                        continue;
+                    }
                     AscendC::Cast(work, pre[r * tPitch_], AscendC::RoundMode::CAST_NONE, count);
                     AscendC::PipeBarrier<PIPE_V>();
                     if (lin + r == 0) {
@@ -1508,10 +1777,14 @@ private:
             }
             lin += rows;
         }
-        if constexpr (std::is_same_v<D_T, F>) {
-            ReduceBins(stats, sum, count);
-        } else {
-            ReduceBinsFp16(stats, sum, count);
+        ReduceBins(stats, sum, BIN_COUNT, count);
+        if (rowSplit) {
+            AscendC::LocalTensor<F> part = stats[TS_BIN_BASE * tPitch_];
+            TileAStorePartial(workItem, MC_F_SUM, rGroupIdx, sum);
+            AscendC::SyncAll();
+            TileALoadPartials(workItem, MC_F_SUM, part);
+            TileAMergeKahan(part, sum, work, stats[TS_BIN_COMP_BASE * tPitch_], stats[(TS_BIN_COMP_BASE + 1) * tPitch_],
+                            count);
         }
         if constexpr (std::is_same_v<D_T, F>) {
             AscendC::Muls(meanLow, sum, invRTotal_, count);
@@ -1522,67 +1795,94 @@ private:
                 ExpandConstRows(meanLowExp, meanLow, count);
             }
 
-            for (int32_t correctionPass = 0; correctionPass < 1; ++correctionPass) {
-                InitBins(stats, count);
-                for (int64_t lin = 0; lin < totalRows;) {
-                    int64_t rows = totalRows - lin;
-                    if (rows > tRows_) {
-                        rows = tRows_;
-                    }
-                    TileDmaInRows(outerAIdx, lin, colStart, rows, rowLen);
-                    for (int64_t r = 0; r < rows; ++r) {
-                        AscendC::LocalTensor<F> row = pre[r * tPitch_];
-                        if (blockMode && r % 8 == 0 && r + 8 <= rows) {
-                            if (needScale) {
-                                AscendC::Mul(work, row, invScaleExp, static_cast<int32_t>(blkElems));
-                                AscendC::PipeBarrier<PIPE_V>();
-                                AscendC::Sub(work, work, originExp, static_cast<int32_t>(blkElems));
-                                AscendC::PipeBarrier<PIPE_V>();
-                            } else {
-                                AscendC::Sub(work, row, originExp, static_cast<int32_t>(blkElems));
-                                AscendC::PipeBarrier<PIPE_V>();
-                            }
-                            AscendC::Sub(work, work, meanLowExp, static_cast<int32_t>(blkElems));
-                            AscendC::PipeBarrier<PIPE_V>();
-                            AccumulateBin(stats, work, work2, blockNext, TileStableBinRow(lin + r), blkElems);
-                            r += 7;
-                            continue;
-                        }
-                        if (needScale) {
-                            AscendC::Mul(row, row, invScale, count);
+            // Exact residual walk. The residual (x*invScale - origin) - meanLow is split by TwoDiff so the
+            // per-element rounding never enters the sum: every fp32 value of one binade rounds the same way
+            // against a common centre, which turns a rounded residual sum into a bias of up to half an ULP
+            // per element. The walk yields the low part of the mean, which the post pass subtracts on its
+            // own because meanLow alone cannot resolve better than half an ULP of itself.
+            InitBins8(stats, count, TS_BIN_BASE, TS_BIN_COMP_BASE);
+            for (int64_t lin = rowBegin; lin < rowEnd;) {
+                int64_t rows = rowEnd - lin;
+                if (rows > tRows_) {
+                    rows = tRows_;
+                }
+                TileDmaInRows(outerAIdx, lin, colStart, rows, rowLen);
+                for (int64_t r = 0; r < rows; ++r) {
+                    AscendC::LocalTensor<F> row = pre[r * tPitch_];
+                    if (blockMode && r % 8 == 0 && r + 8 <= rows) {
+                        for (int64_t off = 0; off < blkElems; off += VL_F32) {
+                            asc_vf_call<Mvnv2ShiftedResidualSplitVf<F>>(
+                                (__ubuf__ F*)work.GetPhyAddr() + off, (__ubuf__ F*)work2.GetPhyAddr() + off,
+                                (__ubuf__ F*)row.GetPhyAddr() + off, (__ubuf__ F*)invScaleExp.GetPhyAddr() + off,
+                                (__ubuf__ F*)originExp.GetPhyAddr() + off, (__ubuf__ F*)meanLowExp.GetPhyAddr() + off,
+                                static_cast<uint32_t>(VL_F32), VL_F32, 1);
                             AscendC::PipeBarrier<PIPE_V>();
                         }
-                        AscendC::Sub(row, row, origin, count);
                         AscendC::PipeBarrier<PIPE_V>();
-                        AscendC::Sub(row, row, meanLow, count);
-                        AscendC::PipeBarrier<PIPE_V>();
-                        AccumulateBin(stats, row, work, work2, TileStableBinRow(lin + r), count);
+                        AccumulateLoBin(stats, work2, row, blockNext, TileStableBinRow(lin + r) & 7, blkElems);
+                        AccumulateBinExact(stats, work, row, blockNext, work2, TileStableBinRow(lin + r) & 7, blkElems,
+                                           TS_BIN_BASE, TS_BIN_COMP_BASE);
+                        r += 7;
+                        continue;
                     }
-                    lin += rows;
+                    const uint16_t repeat = static_cast<uint16_t>(
+                        AscendC::CeilDivision(static_cast<int64_t>(count), static_cast<int64_t>(VL_F32)));
+                    asc_vf_call<Mvnv2ShiftedResidualSplitVf<F>>(
+                        (__ubuf__ F*)work.GetPhyAddr(), (__ubuf__ F*)work2.GetPhyAddr(), (__ubuf__ F*)row.GetPhyAddr(),
+                        (__ubuf__ F*)invScale.GetPhyAddr(), (__ubuf__ F*)origin.GetPhyAddr(),
+                        (__ubuf__ F*)meanLow.GetPhyAddr(), static_cast<uint32_t>(count), VL_F32, repeat);
+                    AscendC::PipeBarrier<PIPE_V>();
+                    AccumulateLoBin(stats, work2, row, blockNext, TileStableBinRow(lin + r) & 7, count);
+                    AccumulateBinExact(stats, work, row, blockNext, work2, TileStableBinRow(lin + r) & 7, count,
+                                       TS_BIN_BASE, TS_BIN_COMP_BASE);
                 }
-                ReduceBins(stats, var, count);
-                AscendC::Muls(var, var, invRTotal_, count);
+                lin += rows;
+            }
+            AscendC::LocalTensor<F> preF = preBuf_.Get<F>();
+            ReduceBins8Exact(stats, sum, var, work, work2, preF, TS_BIN_BASE, TS_BIN_COMP_BASE, count);
+            // The low-part bins are plain Kahan (their values are tiny), whose total is sum - comp.
+            for (int64_t b = 0; b < TILE_A_LO_BIN_COUNT; ++b) {
+                AscendC::LocalTensor<F> compBin = stats[(TS_LO_COMP_BASE + b) * tPitch_];
+                AscendC::Muls(compBin, compBin, -1.0f, static_cast<int32_t>(count));
+            }
+            AscendC::PipeBarrier<PIPE_V>();
+            ReduceBins8Exact(stats, work, work2, work, work2, preF, TS_LO_BIN_BASE, TS_LO_COMP_BASE, count);
+            AscendC::Add(sum, sum, var, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Add(work, work, work2, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            if (rowSplit) {
+                // hi partial in sum, lo partial in work; the merge leaves the exact total as
+                // acc (sum) + low (var), and the combined value is formed by the add below.
+                TileAStorePartial(workItem, MC_F_RES_HI, rGroupIdx, sum);
+                TileAStorePartial(workItem, MC_F_RES_LO, rGroupIdx, work);
+                AscendC::SyncAll();
+                AscendC::LocalTensor<F> partHi = stats[TS_BIN_BASE * tPitch_];
+                AscendC::LocalTensor<F> partLo = stats[(TS_BIN_COMP_BASE + 2) * tPitch_];
+                TileALoadPartials(workItem, MC_F_RES_HI, partHi);
+                TileALoadPartials(workItem, MC_F_RES_LO, partLo);
+                TileAMergeTwoFloat(partHi, partLo, sum, var, work, work2, scale, denom, count);
+                AscendC::Copy<F>(work, var, static_cast<uint32_t>(count));
                 AscendC::PipeBarrier<PIPE_V>();
-                AscendC::Add(meanLow, meanLow, var, count);
-                AscendC::PipeBarrier<PIPE_V>();
-                if (blockMode) {
-                    ExpandConstRows(meanLowExp, meanLow, count);
-                }
+            }
+            AscendC::Add(sum, sum, work, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            AscendC::Muls(meanLowLow, sum, invRTotal_, count);
+            AscendC::PipeBarrier<PIPE_V>();
+            if (blockMode) {
+                ExpandConstRows(meanLowLowExp, meanLowLow, count);
             }
         } else {
             AscendC::Muls(mean, sum, invRTotal_, count);
             AscendC::PipeBarrier<PIPE_V>();
+            if (blockMode) {
+                ExpandConstRows(meanExp, mean, count);
+            }
         }
 
-        if constexpr (std::is_same_v<D_T, F>) {
-            InitBins(stats, count);
-        } else {
-            InitBinsFp16(stats, count);
-        }
-        AscendC::Duplicate(work2, 0.0f, static_cast<int32_t>(count));
-        AscendC::PipeBarrier<PIPE_V>();
-        for (int64_t lin = 0; lin < totalRows;) {
-            int64_t rows = totalRows - lin;
+        InitBins(stats, count);
+        for (int64_t lin = rowBegin; lin < rowEnd;) {
+            int64_t rows = rowEnd - lin;
             if (rows > tRows_) {
                 rows = tRows_;
             }
@@ -1601,10 +1901,12 @@ private:
                             AscendC::Sub(work, row, originExp, static_cast<int32_t>(blkElems));
                             AscendC::PipeBarrier<PIPE_V>();
                         }
-                        asc_vf_call<Mvnv2SubSquareVf<F>>((__ubuf__ F*)work.GetPhyAddr(), (__ubuf__ F*)work.GetPhyAddr(),
-                                                         (__ubuf__ F*)meanLowExp.GetPhyAddr(),
-                                                         static_cast<uint32_t>(blkElems), VL_F32,
-                                                         static_cast<uint16_t>(blkElems / VL_F32));
+                        for (int64_t off = 0; off < blkElems; off += VL_F32) {
+                            asc_vf_call<Mvnv2SubSquareVf<F>>(
+                                (__ubuf__ F*)work.GetPhyAddr() + off, (__ubuf__ F*)work.GetPhyAddr() + off,
+                                (__ubuf__ F*)meanLowExp.GetPhyAddr() + off, static_cast<uint32_t>(VL_F32), VL_F32, 1);
+                            AscendC::PipeBarrier<PIPE_V>();
+                        }
                         AscendC::PipeBarrier<PIPE_V>();
                         AccumulateBin(stats, work, work2, blockNext, TileStableBinRow(lin + r), blkElems);
                         r += 7;
@@ -1622,14 +1924,29 @@ private:
                     AscendC::PipeBarrier<PIPE_V>();
                     AccumulateBin(stats, work, work2, scale, TileStableBinRow(lin + r), count);
                 } else {
+                    if (blockMode && r % 8 == 0 && r + 8 <= rows) {
+                        AscendC::Cast(work, pre[r * tPitch_], AscendC::RoundMode::CAST_NONE,
+                                      static_cast<int32_t>(blkElems));
+                        AscendC::PipeBarrier<PIPE_V>();
+                        AscendC::Sub(work, work, originExp, static_cast<int32_t>(blkElems));
+                        AscendC::PipeBarrier<PIPE_V>();
+                        for (int64_t off = 0; off < blkElems; off += VL_F32) {
+                            asc_vf_call<Mvnv2SubSquareVf<F>>(
+                                (__ubuf__ F*)work.GetPhyAddr() + off, (__ubuf__ F*)work.GetPhyAddr() + off,
+                                (__ubuf__ F*)meanExp.GetPhyAddr() + off, static_cast<uint32_t>(VL_F32), VL_F32, 1);
+                            AscendC::PipeBarrier<PIPE_V>();
+                        }
+                        AscendC::PipeBarrier<PIPE_V>();
+                        AccumulateBinFp16(stats, work, work2, blockNext, TileStableBinRow(lin + r), blkElems);
+                        r += 7;
+                        continue;
+                    }
                     AscendC::Cast(work, pre[r * tPitch_], AscendC::RoundMode::CAST_NONE, count);
                     AscendC::PipeBarrier<PIPE_V>();
                     AscendC::Sub(work, work, origin, count);
                     AscendC::PipeBarrier<PIPE_V>();
-                    AscendC::Sub(work, work, mean, count);
-                    AscendC::PipeBarrier<PIPE_V>();
                     asc_vf_call<Mvnv2SubSquareVf<F>>((__ubuf__ F*)work.GetPhyAddr(), (__ubuf__ F*)work.GetPhyAddr(),
-                                                     (__ubuf__ F*)work2.GetPhyAddr(), static_cast<uint32_t>(count),
+                                                     (__ubuf__ F*)mean.GetPhyAddr(), static_cast<uint32_t>(count),
                                                      VL_F32, repeat);
                     AscendC::PipeBarrier<PIPE_V>();
                     AccumulateBinFp16(stats, work, scale, sum, TileStableBinRow(lin + r), count);
@@ -1637,10 +1954,14 @@ private:
             }
             lin += rows;
         }
-        if constexpr (std::is_same_v<D_T, F>) {
-            ReduceBins(stats, var, count);
-        } else {
-            ReduceBinsFp16(stats, var, count);
+        ReduceBins(stats, var, BIN_COUNT, count);
+        if (rowSplit) {
+            AscendC::LocalTensor<F> part = stats[TS_BIN_BASE * tPitch_];
+            TileAStorePartial(workItem, MC_F_VAR, rGroupIdx, var);
+            AscendC::SyncAll();
+            TileALoadPartials(workItem, MC_F_VAR, part);
+            TileAMergeKahan(part, var, work, stats[TS_BIN_COMP_BASE * tPitch_], stats[(TS_BIN_COMP_BASE + 1) * tPitch_],
+                            count);
         }
         AscendC::Muls(var, var, invRTotal_, count);
         AscendC::PipeBarrier<PIPE_V>();
@@ -1658,8 +1979,8 @@ private:
             ExpandConstRows(meanExp, mean, count);
             ExpandConstRows(denomExp, denom, count);
         }
-        for (int64_t lin = 0; lin < totalRows;) {
-            int64_t rows = totalRows - lin;
+        for (int64_t lin = rowBegin; lin < rowEnd;) {
+            int64_t rows = rowEnd - lin;
             if (rows > tRows_) {
                 rows = tRows_;
             }
@@ -1669,19 +1990,25 @@ private:
                 if constexpr (std::is_same_v<D_T, F>) {
                     const uint16_t repeat = static_cast<uint16_t>((count + VL_F32 - 1) / VL_F32);
                     if (blockMode && r % 8 == 0 && r + 8 <= rows) {
-                        const uint16_t blockRepeat = static_cast<uint16_t>(blkElems / VL_F32);
-                        if (eps_ > 0.0f) {
-                            asc_vf_call<Mvnv2ResidualDivTensorVf<F, true>>(
-                                (__ubuf__ F*)row.GetPhyAddr(), (__ubuf__ F*)row.GetPhyAddr(),
-                                (__ubuf__ F*)meanExp.GetPhyAddr(), (__ubuf__ F*)invScaleExp.GetPhyAddr(),
-                                (__ubuf__ F*)meanLowExp.GetPhyAddr(), (__ubuf__ F*)denomExp.GetPhyAddr(),
-                                static_cast<uint32_t>(blkElems), VL_F32, blockRepeat);
-                        } else {
-                            asc_vf_call<Mvnv2ResidualDivTensorVf<F, false>>(
-                                (__ubuf__ F*)row.GetPhyAddr(), (__ubuf__ F*)row.GetPhyAddr(),
-                                (__ubuf__ F*)meanExp.GetPhyAddr(), (__ubuf__ F*)invScaleExp.GetPhyAddr(),
-                                (__ubuf__ F*)meanLowExp.GetPhyAddr(), (__ubuf__ F*)denomExp.GetPhyAddr(),
-                                static_cast<uint32_t>(blkElems), VL_F32, blockRepeat);
+                        for (int64_t off = 0; off < blkElems; off += VL_F32) {
+                            if (eps_ > 0.0f) {
+                                asc_vf_call<Mvnv2ResidualDivTensorVf<F, true>>(
+                                    (__ubuf__ F*)row.GetPhyAddr() + off, (__ubuf__ F*)row.GetPhyAddr() + off,
+                                    (__ubuf__ F*)meanExp.GetPhyAddr() + off,
+                                    (__ubuf__ F*)invScaleExp.GetPhyAddr() + off,
+                                    (__ubuf__ F*)meanLowExp.GetPhyAddr() + off,
+                                    (__ubuf__ F*)meanLowLowExp.GetPhyAddr() + off,
+                                    (__ubuf__ F*)denomExp.GetPhyAddr() + off, static_cast<uint32_t>(VL_F32), VL_F32, 1);
+                                AscendC::PipeBarrier<PIPE_V>();
+                            } else {
+                                asc_vf_call<Mvnv2ResidualDivTensorVf<F, false>>(
+                                    (__ubuf__ F*)row.GetPhyAddr() + off, (__ubuf__ F*)row.GetPhyAddr() + off,
+                                    (__ubuf__ F*)meanExp.GetPhyAddr() + off,
+                                    (__ubuf__ F*)invScaleExp.GetPhyAddr() + off,
+                                    (__ubuf__ F*)meanLowExp.GetPhyAddr() + off,
+                                    (__ubuf__ F*)meanLowLowExp.GetPhyAddr() + off,
+                                    (__ubuf__ F*)denomExp.GetPhyAddr() + off, static_cast<uint32_t>(VL_F32), VL_F32, 1);
+                            }
                         }
                         AscendC::PipeBarrier<PIPE_V>();
                         r += 7;
@@ -1691,16 +2018,35 @@ private:
                         asc_vf_call<Mvnv2ResidualDivTensorVf<F, true>>(
                             (__ubuf__ F*)row.GetPhyAddr(), (__ubuf__ F*)row.GetPhyAddr(),
                             (__ubuf__ F*)mean.GetPhyAddr(), (__ubuf__ F*)invScale.GetPhyAddr(),
-                            (__ubuf__ F*)meanLow.GetPhyAddr(), (__ubuf__ F*)denom.GetPhyAddr(),
-                            static_cast<uint32_t>(count), VL_F32, repeat);
+                            (__ubuf__ F*)meanLow.GetPhyAddr(), (__ubuf__ F*)meanLowLow.GetPhyAddr(),
+                            (__ubuf__ F*)denom.GetPhyAddr(), static_cast<uint32_t>(count), VL_F32, repeat);
                     } else {
                         asc_vf_call<Mvnv2ResidualDivTensorVf<F, false>>(
                             (__ubuf__ F*)row.GetPhyAddr(), (__ubuf__ F*)row.GetPhyAddr(),
                             (__ubuf__ F*)mean.GetPhyAddr(), (__ubuf__ F*)invScale.GetPhyAddr(),
-                            (__ubuf__ F*)meanLow.GetPhyAddr(), (__ubuf__ F*)denom.GetPhyAddr(),
-                            static_cast<uint32_t>(count), VL_F32, repeat);
+                            (__ubuf__ F*)meanLow.GetPhyAddr(), (__ubuf__ F*)meanLowLow.GetPhyAddr(),
+                            (__ubuf__ F*)denom.GetPhyAddr(), static_cast<uint32_t>(count), VL_F32, repeat);
                     }
                 } else {
+                    if (blockMode && r % 8 == 0 && r + 8 <= rows) {
+                        AscendC::Cast(work, row, AscendC::RoundMode::CAST_NONE, static_cast<int32_t>(blkElems));
+                        AscendC::PipeBarrier<PIPE_V>();
+                        AscendC::Sub(work, work, originExp, static_cast<int32_t>(blkElems));
+                        AscendC::PipeBarrier<PIPE_V>();
+                        AscendC::Sub(work, work, meanExp, static_cast<int32_t>(blkElems));
+                        AscendC::PipeBarrier<PIPE_V>();
+                        for (int64_t off = 0; off < blkElems; off += VL_F32) {
+                            asc_vf_call<Mvnv2DivVf<F>>(
+                                (__ubuf__ F*)work.GetPhyAddr() + off, (__ubuf__ F*)work.GetPhyAddr() + off,
+                                (__ubuf__ F*)denomExp.GetPhyAddr() + off, static_cast<uint32_t>(VL_F32), VL_F32, 1);
+                            AscendC::PipeBarrier<PIPE_V>();
+                        }
+                        AscendC::PipeBarrier<PIPE_V>();
+                        AscendC::Cast(row, work, AscendC::RoundMode::CAST_RINT, static_cast<int32_t>(blkElems));
+                        AscendC::PipeBarrier<PIPE_V>();
+                        r += 7;
+                        continue;
+                    }
                     AscendC::Cast(work, row, AscendC::RoundMode::CAST_NONE, count);
                     AscendC::PipeBarrier<PIPE_V>();
                     AscendC::Sub(work, work, origin, count);
@@ -1727,8 +2073,7 @@ public:
         int64_t blockIdx = AscendC::GetBlockIdx();
         if (blockIdx >= usedCoreNum_) {
             constexpr int32_t baseBarriers = 6;
-            const bool flatGroup = axisNum_ == 2 && realGroups_ == 1 && axisStride_[1] == 1;
-            const int32_t correctionBarriers = std::is_same_v<D_T, F> && !flatGroup ? 4 : 0;
+            constexpr int32_t correctionBarriers = 0;
             for (int32_t i = 0; i < baseBarriers + correctionBarriers; ++i) {
                 AscendC::SyncAll();
             }
@@ -1839,33 +2184,9 @@ public:
         AscendC::SyncAll();
 
         if constexpr (std::is_same_v<D_T, F>) {
-            for (int32_t correctionPass = 0; correctionPass < 2; ++correctionPass) {
-                for (int64_t i = 0; i < gCount; ++i) {
-                    const int64_t g = gStart + i;
-                    const F invScale = LoadWorkspaceScalar(GroupGlobalSlot(g, 0));
-                    const F origin = LoadWorkspaceScalar(GroupGlobalSlot(g, 1));
-                    const F mean = LoadWorkspaceScalar(GroupGlobalSlot(g, 2));
-                    const F meanLow = LoadWorkspaceScalar(GroupGlobalSlot(g, 3));
-                    F acc = 0.0f;
-                    F comp = 0.0f;
-                    LoopRRangeCorrection(GroupGmBase(g), rBegin, rEnd, invScale, origin, mean, meanLow, acc, comp);
-                    StoreWorkspaceScalar(GroupPartialSlot(g, rGroupIdx, 0), acc - comp);
-                }
-                AscendC::SyncAll();
-                if (rGroupIdx == 0) {
-                    for (int64_t i = 0; i < gCount; ++i) {
-                        const int64_t g = gStart + i;
-                        F acc = 0.0f;
-                        F comp = 0.0f;
-                        for (int64_t r = 0; r < rGroupCnt_; ++r) {
-                            KahanAccumulateScalar(LoadWorkspaceScalar(GroupPartialSlot(g, r, 0)), acc, comp);
-                        }
-                        const F meanLow = LoadWorkspaceScalar(GroupGlobalSlot(g, 3));
-                        StoreWorkspaceScalar(GroupGlobalSlot(g, 3), meanLow + (acc - comp) * invRTotal_);
-                    }
-                }
-                AscendC::SyncAll();
-            }
+            // Pass1 already carries the low mean bits through the Neumaier partials and the
+            // two-product split; a centered residual walk rounds every element against the
+            // same fp32 grid, so its sum is biased by up to half an ULP per element.
         }
 
         for (int64_t i = 0; i < gCount; ++i) {
@@ -2309,33 +2630,6 @@ private:
         return CompensatedReduceTmpBuf0(blockElems);
     }
 
-    __aicore__ inline F ProcessRBlockCorrection(int64_t gmOff, int64_t blockElems, F invScale, F origin, F mean,
-                                                F meanLow)
-    {
-        CopyInBlock(gmOff, blockElems);
-        AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
-        AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
-        ZeroPadTmpBuf0(blockElems);
-        CastInToF32(blockElems);
-        AscendC::Adds(tmpBuf0_.Get<F>(), tmpBuf0_.Get<F>(), -origin, static_cast<int32_t>(blockElems));
-        AscendC::PipeBarrier<PIPE_V>();
-        if (invScale != 1.0f) {
-            AscendC::Muls(tmpBuf0_.Get<F>(), tmpBuf0_.Get<F>(), invScale, static_cast<int32_t>(blockElems));
-        }
-        AscendC::PipeBarrier<PIPE_V>();
-        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
-        AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
-        AscendC::Duplicate(tmpBuf1_.Get<F>(), mean, blockElems);
-        AscendC::PipeBarrier<PIPE_V>();
-        AscendC::Sub(tmpBuf0_.Get<F>(), tmpBuf0_.Get<F>(), tmpBuf1_.Get<F>(), static_cast<int64_t>(blockElems));
-        AscendC::PipeBarrier<PIPE_V>();
-        AscendC::Duplicate(tmpBuf1_.Get<F>(), meanLow, blockElems);
-        AscendC::PipeBarrier<PIPE_V>();
-        AscendC::Sub(tmpBuf0_.Get<F>(), tmpBuf0_.Get<F>(), tmpBuf1_.Get<F>(), static_cast<int64_t>(blockElems));
-        AscendC::PipeBarrier<PIPE_V>();
-        return ReduceSumR(blockElems);
-    }
-
     __aicore__ inline F ProcessRBlockPass2(int64_t gmOff, int64_t blockElems, F invScale, F origin, F mean, F meanLow)
     {
         CopyInBlock(gmOff, blockElems);
@@ -2457,23 +2751,6 @@ private:
         }
     }
 
-    __aicore__ inline void LoopRBlocksCorrection(int64_t gmBase, int64_t outerROffset, int64_t rChunkStart,
-                                                 int64_t rLen, F invScale, F origin, F mean, F meanLow, F& acc, F& comp)
-    {
-        int64_t rSplitStride = axisStride_[rSplitAxisIdx_];
-        if (rSplitStride == 1) {
-            int64_t gmOff = gmBase + outerROffset + rChunkStart;
-            KahanAccumulateScalar(ProcessRBlockCorrection(gmOff, rLen, invScale, origin, mean, meanLow), acc, comp);
-        } else {
-            int64_t blockSize = innerRContig_ ? innerRSize_ : 1;
-            for (int64_t r = 0; r < rLen; ++r) {
-                int64_t gmOff = gmBase + outerROffset + (rChunkStart + r) * rSplitStride;
-                KahanAccumulateScalar(ProcessRBlockCorrection(gmOff, blockSize, invScale, origin, mean, meanLow), acc,
-                                      comp);
-            }
-        }
-    }
-
     // Iterate R blocks for Pass 2 (var)
     __aicore__ inline void LoopRBlocksPass2(int64_t gmBase, int64_t outerROffset, int64_t rChunkStart, int64_t rLen,
                                             F invScale, F origin, F mean, F meanLow, F& acc, F& comp)
@@ -2546,20 +2823,6 @@ private:
             int64_t rLen = 0;
             if (DecodeRLoop(rIdx, outerROffset, rChunkStart, rLen)) {
                 LoopRBlocksPass1(gmBase, outerROffset, rChunkStart, rLen, invScale, origin, acc, comp);
-            }
-        }
-    }
-
-    __aicore__ inline void LoopRRangeCorrection(int64_t gmBase, int64_t rBegin, int64_t rEnd, F invScale, F origin,
-                                                F mean, F meanLow, F& acc, F& comp)
-    {
-        for (int64_t rIdx = rBegin; rIdx < rEnd; ++rIdx) {
-            int64_t outerROffset = 0;
-            int64_t rChunkStart = 0;
-            int64_t rLen = 0;
-            if (DecodeRLoop(rIdx, outerROffset, rChunkStart, rLen)) {
-                LoopRBlocksCorrection(gmBase, outerROffset, rChunkStart, rLen, invScale, origin, mean, meanLow, acc,
-                                      comp);
             }
         }
     }
@@ -2715,8 +2978,6 @@ private:
     }
 };
 
-// VF implementations
-
 template <typename T>
 __simd_vf__ inline void Mvnv2SubSquareVf(__ubuf__ T* dstAddr, __ubuf__ T* src0Addr, __ubuf__ T* src1Addr,
                                          uint32_t count, uint32_t oneRepeatSize, uint16_t repeatTimes)
@@ -2871,11 +3132,11 @@ __simd_callee__ inline void Mvnv2DdSquare(AscendC::Reg::RegTensor<T>& outHigh, A
 template <typename T, bool PRESERVE_ZERO>
 __simd_vf__ inline void Mvnv2ResidualDivTensorVf(__ubuf__ T* dst, __ubuf__ T* src, __ubuf__ T* originAddr,
                                                  __ubuf__ T* invScaleAddr, __ubuf__ T* meanLowAddr,
-                                                 __ubuf__ T* denominatorAddr, uint32_t count, uint32_t oneRepeatSize,
-                                                 uint16_t repeatTimes)
+                                                 __ubuf__ T* meanLowLowAddr, __ubuf__ T* denominatorAddr,
+                                                 uint32_t count, uint32_t oneRepeatSize, uint16_t repeatTimes)
 {
     using namespace AscendC::Reg;
-    RegTensor<T> x, origin, invScale, meanLow, denominator;
+    RegTensor<T> x, origin, invScale, meanLow, meanLowLow, denominator;
     RegTensor<T> residualHigh, residualLow, scaled, finalHigh, finalLow, numerator, result, zero;
     MaskReg mask, zeroMask;
     if constexpr (PRESERVE_ZERO) {
@@ -2889,19 +3150,51 @@ __simd_vf__ inline void Mvnv2ResidualDivTensorVf(__ubuf__ T* dst, __ubuf__ T* sr
         LoadAlign(origin, originAddr + offset);
         LoadAlign(invScale, invScaleAddr + offset);
         LoadAlign(meanLow, meanLowAddr + offset);
+        LoadAlign(meanLowLow, meanLowLowAddr + offset);
         LoadAlign(denominator, denominatorAddr + offset);
         Mul(scaled, x, invScale, mask);
         Mvnv2TwoDiff(residualHigh, residualLow, scaled, origin, mask);
         Mvnv2TwoDiff(finalHigh, finalLow, residualHigh, meanLow, mask);
         Add(residualLow, residualLow, finalLow, mask);
+        Sub(residualLow, residualLow, meanLowLow, mask);
         Add(numerator, finalHigh, residualLow, mask);
         Div(result, numerator, denominator, mask);
         if constexpr (PRESERVE_ZERO) {
-            Compares<T, AscendC::CMPMODE::EQ>(zeroMask, finalHigh, static_cast<T>(0), mask);
+            // The exact residual lives in numerator: finalHigh alone is 0 for every element that rounds
+            // onto meanLow while its low bits are not, and zeroing those loses a near-mean output.
+            Compares<T, AscendC::CMPMODE::EQ>(zeroMask, numerator, static_cast<T>(0), mask);
             Select(result, zero, result, zeroMask);
         }
         StoreAlign(dst + offset, result, mask);
-        remaining = remaining > oneRepeatSize ? remaining - oneRepeatSize : 0;
+        // UpdateMask POST_UPDATE already advances the counter by one repeat; decrementing it here as
+        // well made a call with repeatTimes > 1 cover every other 64-lane chunk only.
+    }
+}
+
+template <typename T>
+__simd_vf__ inline void Mvnv2ShiftedResidualSplitVf(__ubuf__ T* dstHi, __ubuf__ T* dstLo, __ubuf__ T* src,
+                                                    __ubuf__ T* invScaleAddr, __ubuf__ T* originAddr,
+                                                    __ubuf__ T* meanAddr, uint32_t count, uint32_t oneRepeatSize,
+                                                    uint16_t repeatTimes)
+{
+    using namespace AscendC::Reg;
+    RegTensor<T> x, invScale, origin, mean, scaled, residualHigh, residualLow, finalHigh, finalLow;
+    MaskReg mask;
+    uint32_t remaining = count;
+    for (uint16_t i = 0; i < repeatTimes; ++i) {
+        const uint32_t offset = static_cast<uint32_t>(i) * oneRepeatSize;
+        mask = UpdateMask<T>(remaining);
+        LoadAlign(x, src + offset);
+        LoadAlign(invScale, invScaleAddr + offset);
+        LoadAlign(origin, originAddr + offset);
+        LoadAlign(mean, meanAddr + offset);
+        Mul(scaled, x, invScale, mask);
+        Mvnv2TwoDiff(residualHigh, residualLow, scaled, origin, mask);
+        Mvnv2TwoDiff(finalHigh, finalLow, residualHigh, mean, mask);
+        Add(residualLow, residualLow, finalLow, mask);
+        StoreAlign(dstHi + offset, finalHigh, mask);
+        StoreAlign(dstLo + offset, residualLow, mask);
+        // UpdateMask POST_UPDATE already advances the counter by one repeat (see the note above).
     }
 }
 
@@ -3012,3 +3305,5 @@ __simd_vf__ inline void Mvnv2R3EftVf(__ubuf__ T* row0, __ubuf__ T* row1, __ubuf_
         StoreAlign(row2 + offset, result, mask);
     }
 }
+
+#include "mvn_v2_kernel_slab.h"
