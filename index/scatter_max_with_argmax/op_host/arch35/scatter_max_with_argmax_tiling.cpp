@@ -81,11 +81,13 @@ static ge::graphStatus ValidateInputs(gert::TilingContext* context, int64_t N, i
     for (int32_t i = 1; i < xDimNum; i++) {
         int64_t xDim = xInput->GetStorageShape().GetDim(i);
         int64_t updatesDim = updatesInput->GetStorageShape().GetDim(i);
-        OP_CHECK_IF(
-            xDim != updatesDim,
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "updates", std::to_string(updatesDim).c_str(),
-                                                  "Each dim of updates must equal the corresponding dim of x"),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(xDim != updatesDim,
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                        context->GetNodeName(), "updates", std::to_string(updatesDim).c_str(),
+                        ("Each dim of updates must equal the corresponding dim of x, but got dim " + std::to_string(i) +
+                         ": updates dim " + std::to_string(updatesDim) + " != x dim " + std::to_string(xDim))
+                            .c_str()),
+                    return ge::GRAPH_FAILED);
     }
     (void)D;
     (void)N;
@@ -163,7 +165,8 @@ static ge::graphStatus ScatterMaxWithArgmaxTilingFunc(gert::TilingContext* conte
         D *= xShape.GetDim(i);
     }
 
-    OP_CHECK_IF(ValidateInputs(context, N, M, D) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateInputs error"),
+    OP_CHECK_IF(ValidateInputs(context, N, M, D) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "ValidateInputs failed, N=%ld, M=%ld, D=%ld must be positive", N, M, D),
                 return ge::GRAPH_FAILED);
 
     // 核数切分（按元素空间切分，E=N*D，两步法）
@@ -205,7 +208,9 @@ static ge::graphStatus ScatterMaxWithArgmaxTilingFunc(gert::TilingContext* conte
 
     // SetLocalMemorySize（DCache 预留 128KB，无静态 UB）
     OP_CHECK_IF(ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE,
-                OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "ubSize %lu is not greater than DCACHE_SIZE + STATIC_UB_ESTIMATE (threshold %u)",
+                        ubSize, DCACHE_SIZE + STATIC_UB_ESTIMATE),
+                return ge::GRAPH_FAILED);
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
     OP_CHECK_IF(res != ge::GRAPH_SUCCESS, OP_LOGE(context, "SetLocalMemorySize failed"), return ge::GRAPH_FAILED);
 

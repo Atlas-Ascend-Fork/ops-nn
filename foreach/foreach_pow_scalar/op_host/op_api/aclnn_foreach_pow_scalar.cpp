@@ -57,7 +57,7 @@ static inline bool CheckFormat(const aclTensorList* powScalarSelf, const aclTens
         // self格式不能是私有格式
         if (IsPrivateFormat((*powScalarSelf)[i]->GetStorageFormat()) ||
             IsPrivateFormat((*out)[i]->GetStorageFormat())) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only supports ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
             return false;
         }
     }

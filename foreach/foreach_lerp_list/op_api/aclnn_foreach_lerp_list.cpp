@@ -59,7 +59,7 @@ static inline bool CheckFormat(const aclTensorList* x1, const aclTensorList* x2,
     for (uint64_t i = 0; i < x1->Size(); i++) {
         if (IsPrivateFormat((*out)[i]->GetStorageFormat()) || IsPrivateFormat((*x1)[i]->GetStorageFormat()) ||
             IsPrivateFormat((*x2)[i]->GetStorageFormat()) || IsPrivateFormat((*weight)[i]->GetStorageFormat())) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only supports ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
             return false;
         }
     }
@@ -102,7 +102,10 @@ static inline bool CheckShape(const aclTensorList* x1, const aclTensorList* x2, 
                               const aclTensorList* out)
 {
     if (x1->Size() != x2->Size() || x1->Size() != weight->Size() || x1->Size() != out->Size()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Tensor lists must have the same number of tensors");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "Tensor lists must have the same number of tensors, but got x1 size %lu, x2 size %lu, weight size %lu "
+                "and out size %lu.",
+                x1->Size(), x2->Size(), weight->Size(), out->Size());
         return false;
     }
 

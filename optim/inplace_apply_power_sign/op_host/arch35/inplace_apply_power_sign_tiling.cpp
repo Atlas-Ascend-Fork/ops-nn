@@ -278,7 +278,9 @@ static ge::graphStatus ComputeTiling(gert::TilingContext* context, int64_t dim0,
     OP_CHECK_IF(ubSize > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ||
                     ubSize < static_cast<uint64_t>(SCALAR_BUFFER_BYTES + elemAlign * perElemBudget),
                 ReportTilingFailure(context->GetNodeName(),
-                                    "UB cannot hold one aligned tile; ubSize=" + std::to_string(ubSize)),
+                                    "UB cannot hold one aligned tile; ubSize=" + std::to_string(ubSize) +
+                                        " bytes, required minimum=" +
+                                        std::to_string(SCALAR_BUFFER_BYTES + elemAlign * perElemBudget) + " bytes"),
                 return ge::GRAPH_FAILED);
     int64_t maxElemNum = FloorDiv(static_cast<int64_t>(ubSize) - SCALAR_BUFFER_BYTES, perElemBudget);
     maxElemNum = std::min(maxElemNum, static_cast<int64_t>(std::numeric_limits<int32_t>::max()));

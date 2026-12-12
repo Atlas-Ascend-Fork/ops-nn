@@ -107,7 +107,9 @@ static ge::graphStatus ForeachCosRegbaseTiling(gert::TilingContext* context)
     uint64_t storageBytes = (xDtype == ge::DT_FLOAT16 || xDtype == ge::DT_BF16) ? 2U : 4U;
     uint64_t maxTileElems = budget / (BUFFER_COPIES * storageBytes);
     maxTileElems = maxTileElems / TILE_VL_ELEMS * TILE_VL_ELEMS;
-    OP_CHECK_IF(maxTileElems == 0U, OP_LOGE(context, "UB[%lu] is too small for one vector tile", ubSize),
+    OP_CHECK_IF(maxTileElems == 0U,
+                OP_LOGE(context, "UB[%lu] is too small for one vector tile, maxTileElems is 0, expected greater than 0",
+                        ubSize),
                 return ge::GRAPH_FAILED);
     if (static_cast<uint64_t>(tiling->tileElems) > maxTileElems) {
         tiling->tileElems = static_cast<uint32_t>(maxTileElems);

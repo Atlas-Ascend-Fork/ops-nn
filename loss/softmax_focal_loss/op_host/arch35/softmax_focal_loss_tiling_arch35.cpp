@@ -180,7 +180,7 @@ ge::graphStatus SoftmaxFocalLossTiling::CalSingleColumnSplit()
     int64_t bytesPerElem = 2 * predDtypeLen_ + TARGET_BUF_BYTES + weightDtypeLen_ + DTYPE_LEN_FP32;
     int64_t tile = Ops::Base::FloorAlign(static_cast<int64_t>(ubSize_) / bytesPerElem, vlFp32_);
     OP_CHECK_IF((tile < vlFp32_),
-                OP_LOGE(context_->GetNodeName(), "ub size %lu is too small for a single-column tile", ubSize_),
+                OP_LOGE(context_->GetNodeName(), "ub size %lu bytes is too small for a single-column tile", ubSize_),
                 return ge::GRAPH_FAILED);
     tilingData_->rowsPerTile = std::min(tile, tilingData_->blockFactor);
     tilingData_->colsPerChunk = 1;
@@ -208,7 +208,7 @@ ge::graphStatus SoftmaxFocalLossTiling::CalUbSplit()
     for (int32_t it = 0; it < TILING_ITER; ++it) {
         int64_t usable = avail - reserve - vlFp32_ * bytesPerElem; // 末行 VF 整向量取数的余量
         OP_CHECK_IF((usable <= bytesPerElem),
-                    OP_LOGE(context_->GetNodeName(), "ub size %ld is too small for one element", avail),
+                    OP_LOGE(context_->GetNodeName(), "ub size %ld bytes is too small for one element", avail),
                     return ge::GRAPH_FAILED);
         int64_t elemBudget = usable / bytesPerElem;
 

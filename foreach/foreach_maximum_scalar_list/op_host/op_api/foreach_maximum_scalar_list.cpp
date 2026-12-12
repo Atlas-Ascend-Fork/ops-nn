@@ -25,7 +25,7 @@ const aclTensorList* ForeachMaximumScalarList(const aclTensorList* x, const aclT
     L0_DFX(ForeachMaximumScalarList, x, scalars);
     auto ret = ADD_TO_LAUNCHER_LIST_AICORE(ForeachMaximumScalarList, OP_INPUT(x, scalars), OP_OUTPUT(out));
     if (ret != ACLNN_SUCCESS) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "ADD_TO_LAUNCHER_LIST_AICORE failed.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Failed to add ForeachMaximumScalarList to launcher list, ret=%d.", ret);
         return nullptr;
     }
     return out;

@@ -43,3 +43,18 @@ TEST_F(l2_foreach_pow_scalar_test, ascend910B2_foreach_pow_scalar_test_non_conti
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
 }
+
+TEST_F(l2_foreach_pow_scalar_test, ascend910B2_foreach_pow_scalar_test_private_format)
+{
+    vector<int64_t> selfDims = {2, 4};
+    auto scalar = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto x = TensorDesc(selfDims, ACL_FLOAT, ACL_FORMAT_NC1HWC0);
+    auto out = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto xList = TensorListDesc({x});
+    auto outList = TensorListDesc({out});
+
+    auto ut = OP_API_UT(aclnnForeachPowScalar, INPUT(xList, scalar), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}

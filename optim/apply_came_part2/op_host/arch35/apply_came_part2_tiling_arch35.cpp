@@ -137,10 +137,11 @@ inline static int64_t CeilDiv(int64_t value, int64_t factor)
 
 static inline int64_t CalcLeastNumPerCore(const int32_t typeSize, const gert::TilingContext* context)
 {
-    OP_TILING_CHECK((typeSize <= 0),
-                    VECTOR_INNER_ERR_REPORT_TILIING(
-                        context, "Tiling4ApplyCamePart2 typeSize is invalid %d, please check.", typeSize),
-                    return -1);
+    OP_TILING_CHECK(
+        (typeSize <= 0),
+        VECTOR_INNER_ERR_REPORT_TILIING(
+            context, "Tiling4ApplyCamePart2 typeSize is invalid %d, expected range (0, %ld].", typeSize, BLOCK_SIZE),
+        return -1);
 
     int64_t leastNumPerCore = BLOCK_SIZE / typeSize;
     return (leastNumPerCore > 0) ? leastNumPerCore : 1;
@@ -159,7 +160,8 @@ static inline ge::graphStatus Tiling4CalcR(const int32_t typeSize, ApplyCamePart
     const int64_t leastNumPerCore = CalcLeastNumPerCore(typeSize, context);
     OP_TILING_CHECK(
         (leastNumPerCore <= 0),
-        VECTOR_INNER_ERR_REPORT_TILIING(context, "Tiling4ApplyCamePart2 leastNumPerCore is invalid, please check."),
+        VECTOR_INNER_ERR_REPORT_TILIING(
+            context, "Tiling4ApplyCamePart2 leastNumPerCore %ld is invalid, expected greater than 0.", leastNumPerCore),
         return ge::GRAPH_FAILED);
 
     const uint32_t totalCoreNum = tilingData.get_totalCoreNum();
@@ -209,7 +211,8 @@ static inline ge::graphStatus Tiling4CalcC(const int32_t typeSize, ApplyCamePart
     const int64_t leastNumPerCore = CalcLeastNumPerCore(typeSize, context);
     OP_TILING_CHECK(
         (leastNumPerCore <= 0),
-        VECTOR_INNER_ERR_REPORT_TILIING(context, "Tiling4ApplyCamePart2 leastNumPerCore is invalid, please check."),
+        VECTOR_INNER_ERR_REPORT_TILIING(
+            context, "Tiling4ApplyCamePart2 leastNumPerCore %ld is invalid, expected greater than 0.", leastNumPerCore),
         return ge::GRAPH_FAILED);
     const uint32_t totalCoreNum = tilingData.get_totalCoreNum();
     const int64_t m = tilingData.get_m();
@@ -368,13 +371,13 @@ static inline int64_t GetMaxCoreNumToUse(ApplyCamePart2TilingData& tilingData)
 static inline void Print(ApplyCamePart2TilingData& tilingData)
 {
     OP_LOGD(OP_NAME.c_str(),
-            "ubSize:%ld, totalCoreNum:%ld, n:%ld, m:%ld, rNumPerCore:%ld, rNumOnTailCore:%ld, rCoreNumToUse:%ld,\n\
-             cNumPerCore:%ld, cNumOnTailCore:%ld, cCoreNumToUse:%ld, rRcNumPerCore:%ld, rRcCoreNumToUse:%ld,\n\
-             rRcNumOnTailCore:%ld, rLoopCount:%ld, rNumPerLoop:%ld, rNumTailLoop:%ld, rLoopCountTailCore:%ld,\n\
-             rNumTailLoopTailCore:%ld, cLoopCount:%ld, cNumPerLoop:%ld, cNumTailLoop:%ld, cLoopCountTailCore:%ld,\n\
-             cNumTailLoopTailCore:%ld, rRcLoopCount:%ld, rRcNumPerLoop:%ld, rRcNumTailLoop:%ld,\n\
-             rRcLoopCountTailCore:%ld, rRcNumTailLoopTailCore:%ld, cRcLoopCount:%ld, cRcNumPerLoop:%ld,\n\
-             cRcNumTailLoop:%ld \n",
+            "ubSize:%ld, totalCoreNum:%ld, n:%ld, m:%ld, rNumPerCore:%ld, rNumOnTailCore:%ld, rCoreNumToUse:%ld, "
+            "cNumPerCore:%ld, cNumOnTailCore:%ld, cCoreNumToUse:%ld, rRcNumPerCore:%ld, rRcCoreNumToUse:%ld, "
+            "rRcNumOnTailCore:%ld, rLoopCount:%ld, rNumPerLoop:%ld, rNumTailLoop:%ld, rLoopCountTailCore:%ld, "
+            "rNumTailLoopTailCore:%ld, cLoopCount:%ld, cNumPerLoop:%ld, cNumTailLoop:%ld, cLoopCountTailCore:%ld, "
+            "cNumTailLoopTailCore:%ld, rRcLoopCount:%ld, rRcNumPerLoop:%ld, rRcNumTailLoop:%ld, "
+            "rRcLoopCountTailCore:%ld, rRcNumTailLoopTailCore:%ld, cRcLoopCount:%ld, cRcNumPerLoop:%ld, "
+            "cRcNumTailLoop:%ld",
             tilingData.get_ubSize(), tilingData.get_totalCoreNum(), tilingData.get_n(), tilingData.get_m(),
             tilingData.get_rNumPerCore(), tilingData.get_rNumOnTailCore(), tilingData.get_rCoreNumToUse(),
             tilingData.get_cNumPerCore(), tilingData.get_cNumOnTailCore(), tilingData.get_cCoreNumToUse(),
@@ -401,7 +404,8 @@ static ge::graphStatus SetWorkspace(ApplyCamePart2TilingData& tilingData, gert::
                                          512 / FLOAT_SIZE) *
                                FLOAT_SIZE;
     if (sumSquareUWsSize >= MAX_WORKSPACE) {
-        OP_LOGE(OP_NAME.c_str(), "sumSquareUWsSize set fail");
+        OP_LOGE(OP_NAME.c_str(), "sumSquareUWsSize %ld exceeds the max workspace size %ld.", sumSquareUWsSize,
+                MAX_WORKSPACE);
         return ge::GRAPH_FAILED;
     }
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);

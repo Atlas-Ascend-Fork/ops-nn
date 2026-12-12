@@ -40,7 +40,10 @@ static ge::graphStatus InferShape4LambUpdateWithLr(gert::InferShapeContext* cont
     // 小写 ops 命名空间下 —— 声明与实现命名空间不一致, 用它会编译期通过、加载期
     // undefined symbol 而装不上包。
     OP_CHECK_IF(!BroadcastShape(greater1Shape, subShape, &bcShape),
-                OP_LOGE(context->GetNodeName(), "input_greater1 and input_sub shapes cannot broadcast together"),
+                OP_LOGE(context->GetNodeName(),
+                        "input_greater1 and input_sub shapes cannot broadcast together, but got input_greater1 [%s] "
+                        "and input_sub [%s]",
+                        Ops::Base::ToString(*greater1Shape).c_str(), Ops::Base::ToString(*subShape).c_str()),
                 return ge::GRAPH_FAILED);
     if (bcShape.GetDimNum() == 0) {
         bcShape.SetDimNum(1);
@@ -57,6 +60,7 @@ static ge::graphStatus InferShape4LambUpdateWithLr(gert::InferShapeContext* cont
 static ge::graphStatus InferDataType4LambUpdateWithLr(gert::InferDataTypeContext* context)
 {
     if (context == nullptr) {
+        OP_LOGE("InferDataType4LambUpdateWithLr", "context is nullptr, cannot infer output data type.");
         return ge::GRAPH_FAILED;
     }
     OP_LOGD(context->GetNodeName(), "InferDataType4LambUpdateWithLr enter");

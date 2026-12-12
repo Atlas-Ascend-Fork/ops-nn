@@ -320,7 +320,9 @@ static ge::graphStatus SingleLayerLstmTilingFunc(gert::TilingContext* context)
     if (biasHhShape != nullptr) {
         const auto& shape = biasHhShape->GetStorageShape();
         if (shape.GetDimNum() != B_RANK || shape.GetDim(0) != gates4H) {
-            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "bias_hh must be [4 * hidden_size]");
+            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                   "bias_hh must be [4 * hidden_size] = [%ld], but got rank %zu with dim0 %ld", gates4H,
+                                   shape.GetDimNum(), shape.GetDim(0));
             return ge::GRAPH_FAILED;
         }
         tilingData->hasBiasHh = 1;

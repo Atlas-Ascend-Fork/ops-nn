@@ -86,21 +86,21 @@ bool BatchNorm3DGradRARSplitCoreR1::IsCapable()
 
     // a轴开核大于1/4
     if (aDim > static_cast<int64_t>(coreNum) / A_SPLIT_CORE_TEMPLATE_ENABLE_FACTOR) {
-        OP_LOGD(context_, "RAR split core template not support shape: (%ld, %ld, %ld), aDim > %ld", r1Dim, aDim, r0Dim,
-                static_cast<int64_t>(coreNum) / A_SPLIT_CORE_TEMPLATE_ENABLE_FACTOR);
+        OP_LOGD(context_, "RAR split core template does not support shape: (%ld, %ld, %ld), aDim > %ld", r1Dim, aDim,
+                r0Dim, static_cast<int64_t>(coreNum) / A_SPLIT_CORE_TEMPLATE_ENABLE_FACTOR);
         return false;
     }
 
     // r1 开核后大于一半
     if (r1Dim < static_cast<int64_t>(coreNum)) {
-        OP_LOGD(context_, "RAR split core template not support shape: (%ld, %ld, %ld), r1Dim < %ld", r1Dim, aDim, r0Dim,
-                static_cast<int64_t>(coreNum));
+        OP_LOGD(context_, "RAR split core template does not support shape: (%ld, %ld, %ld), r1Dim < %ld", r1Dim, aDim,
+                r0Dim, static_cast<int64_t>(coreNum));
         return false;
     }
 
     // 剔除全载场景
     if (r1Dim * r0Dim * R1_SPLIT_CORE_TEMPLATE_ENABLE_FACTOR < static_cast<int64_t>(ubSize)) {
-        OP_LOGD(context_, "RAR split core template not support shape: (%ld, %ld, %ld), r0Dim * r1Dim < %ld", r1Dim,
+        OP_LOGD(context_, "RAR split core template does not support shape: (%ld, %ld, %ld), r0Dim * r1Dim < %ld", r1Dim,
                 aDim, r0Dim, ubSize / R1_SPLIT_CORE_TEMPLATE_ENABLE_FACTOR);
         return false;
     }
@@ -122,9 +122,12 @@ ge::graphStatus BatchNorm3DGradRARSplitCoreR1::DoOpTiling()
     dyDtypeSize_ = dyDtype == ge::DT_FLOAT ? FLOAT32_BYTES : FLOAT16_BYTES;
     dyBaseLen_ = dyDtype == ge::DT_FLOAT ? blockFp32Nums_ : blockFp16Nums_;
 
-    OP_CHECK_IF(DoOpTilingStage0() != ge::GRAPH_SUCCESS, , return ge::GRAPH_PARAM_INVALID);
-    OP_CHECK_IF(DoOpTilingStage1() != ge::GRAPH_SUCCESS, , return ge::GRAPH_PARAM_INVALID);
-    OP_CHECK_IF(DoOpTilingStage2() != ge::GRAPH_SUCCESS, , return ge::GRAPH_PARAM_INVALID);
+    OP_CHECK_IF(DoOpTilingStage0() != ge::GRAPH_SUCCESS,
+                OP_LOGE(context_, "RAR split core R1: DoOpTilingStage0 failed."), return ge::GRAPH_PARAM_INVALID);
+    OP_CHECK_IF(DoOpTilingStage1() != ge::GRAPH_SUCCESS,
+                OP_LOGE(context_, "RAR split core R1: DoOpTilingStage1 failed."), return ge::GRAPH_PARAM_INVALID);
+    OP_CHECK_IF(DoOpTilingStage2() != ge::GRAPH_SUCCESS,
+                OP_LOGE(context_, "RAR split core R1: DoOpTilingStage2 failed."), return ge::GRAPH_PARAM_INVALID);
 
     tilingData_.r1Dim = r1Dim;
     tilingData_.aDim = aDim;
@@ -350,7 +353,7 @@ ge::graphStatus BatchNorm3DGradRARSplitCoreR1::GetWorkspaceSize()
     // dbeta/dgamma 各 hi/lo 两肢，共 4 个平面
     workspaceSize_ = BNG_WORKSPACE_RESERVED + usedCoreNums_ * aDimAligned_ * FLOAT32_BYTES * CONST_FOUR;
 
-    OP_LOGI(context_, "Workspace size: %ld", workspaceSize_);
+    OP_LOGI(context_, "Workspace size: %ld bytes", workspaceSize_);
 
     size_t* workspaces = context_->GetWorkspaceSizes(CONST_ONE);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);

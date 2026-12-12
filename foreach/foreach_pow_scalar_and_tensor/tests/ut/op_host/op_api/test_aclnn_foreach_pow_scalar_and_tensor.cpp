@@ -31,6 +31,33 @@ protected:
 };
 
 // A contiguous input must also support a transposed output view.
+TEST_F(l2_foreach_pow_scalar_and_tensor_test, foreach_pow_scalar_and_tensor_test_private_format)
+{
+    auto x = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_NC1HWC0);
+    auto out = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto xList = TensorListDesc({x});
+    auto outList = TensorListDesc({out});
+    auto scalar = ScalarDesc(2.0);
+
+    auto ut = OP_API_UT(aclnnForeachPowScalarAndTensor, INPUT(scalar, xList), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_foreach_pow_scalar_and_tensor_test, foreach_pow_scalar_and_tensor_test_list_size_mismatch)
+{
+    auto x1 = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto x2 = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto out = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto xList = TensorListDesc({x1, x2});
+    auto outList = TensorListDesc({out});
+    auto scalar = ScalarDesc(2.0);
+
+    auto ut = OP_API_UT(aclnnForeachPowScalarAndTensor, INPUT(scalar, xList), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
 TEST_F(l2_foreach_pow_scalar_and_tensor_test, foreach_pow_scalar_and_tensor_test_transposed_out)
 {
     auto x = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);

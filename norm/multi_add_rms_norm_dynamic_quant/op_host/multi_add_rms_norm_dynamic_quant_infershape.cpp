@@ -51,8 +51,8 @@ static bool InferReduceShape(const gert::Shape* xShape, const gert::Shape* gamma
     for (size_t i = 0; i < xDimNum - gammaDimNum; i++) {
         xDimValue = xShape->GetDim(i);
         reduceShape->SetDim(i, xDimValue);
-        OP_LOGI("InferShape4MultiAddRmsNormDynamicQuant", "reduceShape[%zu] = [%zu]", i, reduceShape->GetDim(i));
     }
+    OP_LOGI("InferShape4MultiAddRmsNormDynamicQuant", "reduceShape built, dimNum=%zu", xDimNum - gammaDimNum);
     return true;
 }
 
@@ -153,9 +153,11 @@ static ge::graphStatus InferShape4MultiAddRmsNormDynamicQuant(gert::InferShapeCo
     }
 
     OP_CHECK_IF(smooth1Exist && (*gammaShape != *smooth1Shape),
-                OP_LOGE(context->GetNodeName(), "GammaShape is not same to smooth1Shape."), return ge::GRAPH_FAILED);
+                OP_LOGE(context->GetNodeName(), "GammaShape is not the same as smooth1Shape."),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(smooth2Exist && (*gammaShape != *smooth2Shape),
-                OP_LOGE(context->GetNodeName(), "GammaShape is not same to smooth2Shape."), return ge::GRAPH_FAILED);
+                OP_LOGE(context->GetNodeName(), "GammaShape is not the same as smooth2Shape."),
+                return ge::GRAPH_FAILED);
 
     bool isOnlyExistSmooth2 = (!smooth1Exist) && smooth2Exist;
     OP_CHECK_IF(isOnlyExistSmooth2,

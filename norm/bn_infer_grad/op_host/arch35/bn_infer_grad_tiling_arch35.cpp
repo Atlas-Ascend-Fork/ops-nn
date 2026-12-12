@@ -269,10 +269,10 @@ ge::graphStatus BNInferGradTiling::ValidateInputTensorDescs(ge::DataType (&input
         inputFormats[i] = inputDesc->GetStorageFormat();
     }
 
-    OP_CHECK_IF(
-        inputDtypes[0] != ge::DT_FLOAT16 && inputDtypes[0] != ge::DT_FLOAT && inputDtypes[0] != ge::DT_BF16,
-        OP_LOGE(ctx_->GetNodeName(), "BNInferGrad: grads dtype %d is not supported", static_cast<int>(inputDtypes[0])),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(inputDtypes[0] != ge::DT_FLOAT16 && inputDtypes[0] != ge::DT_FLOAT && inputDtypes[0] != ge::DT_BF16,
+                OP_LOGE(ctx_->GetNodeName(), "grads dtype [%s] is not supported, only fp16, fp32 and bf16",
+                        Ops::Base::ToString(inputDtypes[0]).c_str()),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(inputDtypes[1] != ge::DT_FLOAT,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(ctx_->GetNodeName(), "scale",
                                                       Ops::Base::ToString(inputDtypes[1]).c_str(), "FLOAT"),
@@ -308,7 +308,7 @@ ge::graphStatus BNInferGradTiling::ValidateTensorDescs()
 
     data_format_ = inputFormats[0];
     OP_LOGI(ctx_->GetNodeName(),
-            "BNInferGrad: validated input/output dtypes; format metadata is not rejected by tiling, grads format=%d, "
+            "validated input/output dtypes; format metadata is not rejected by tiling, grads format=%d, "
             "input dtypes grads=%d scale=%d batch_variance=%d",
             static_cast<int>(data_format_), static_cast<int>(inputDtypes[0]), static_cast<int>(inputDtypes[1]),
             static_cast<int>(inputDtypes[2]));
@@ -378,15 +378,20 @@ ge::graphStatus BNInferGradTiling::GetShapeInfo()
     const int64_t gradsChannels = grads_dims[channelAxis];
     const int64_t scaleChannels = scaleShape.GetDim(0);
     const int64_t varianceChannels = varianceShape.GetDim(0);
-    OP_CHECK_IF(
-        scaleChannels < 0 || scaleChannels > kMaxDimSize || scaleChannels != gradsChannels,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(ctx_->GetNodeName(), "scale", std::to_string(scaleChannels).c_str(),
-                                              "The length of scale must equal the channel count of grads"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(scaleChannels < 0 || scaleChannels > kMaxDimSize || scaleChannels != gradsChannels,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    ctx_->GetNodeName(), "scale", std::to_string(scaleChannels).c_str(),
+                    ("The length of scale must equal the channel count of grads, but got scale length " +
+                     std::to_string(scaleChannels) + " and grads channels " + std::to_string(gradsChannels))
+                        .c_str()),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(varianceChannels < 0 || varianceChannels > kMaxDimSize || varianceChannels != gradsChannels,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     ctx_->GetNodeName(), "batch_variance", std::to_string(varianceChannels).c_str(),
-                    "The length of batch_variance must equal the channel count of grads"),
+                    ("The length of batch_variance must equal the channel count of grads, but got batch_variance "
+                     "length " +
+                     std::to_string(varianceChannels) + " and grads channels " + std::to_string(gradsChannels))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
 
     std::vector<int64_t> scale_dims = makeChannelShape(scaleChannels);
@@ -462,7 +467,10 @@ ge::graphStatus BNInferGradTiling::GetShapeInfo()
     rank_ = (int64_t)max_bro_shape_.size();
 
     OP_CHECK_IF(!CheckBroadcastShape(normal_input_shapes_, normal_output_shapes_, rank_),
-                OP_LOGE(ctx_->GetNodeName(), "BNInferGrad: check broadcast shape failed"), return ge::GRAPH_FAILED);
+                OP_LOGE(ctx_->GetNodeName(),
+                        "check broadcast shape failed, input dim count %zu, output dim count %zu, rank %ld",
+                        normal_input_shapes_.size(), normal_output_shapes_.size(), rank_),
+                return ge::GRAPH_FAILED);
 
     OP_LOGI(ctx_->GetNodeName(), "GetShapeInfo done grads_rank=%ld eff_rank=%ld dtype_size=%ld epsilon=%f", grads_rank,
             rank_, dtype_size_, epsilon_);
@@ -480,8 +488,8 @@ ge::graphStatus BNInferGradTiling::DoTilingAndSet()
     int64_t ub_per_core = (int64_t)compileInfo->ubSize;
     TilingCapacity capacity{};
     OP_CHECK_IF(!GetTilingCapacity(ub_per_core, kPhysNodes, dtype_size_, capacity),
-                OP_LOGE(ctx_->GetNodeName(), "BNInferGrad: invalid UB capacity, ub=%ld nodes=%ld dtype_size=%ld",
-                        ub_per_core, kPhysNodes, dtype_size_),
+                OP_LOGE(ctx_->GetNodeName(), "invalid UB capacity, ub=%ld nodes=%ld dtype_size=%ld", ub_per_core,
+                        kPhysNodes, dtype_size_),
                 return ge::GRAPH_FAILED);
 
     // C 维在归一化 max_bro_shape_ 中的下标：scale（slot 1）唯一的非 1 轴即 C 轴。
@@ -496,8 +504,11 @@ ge::graphStatus BNInferGradTiling::DoTilingAndSet()
         }
     }
 
-    OP_CHECK_IF(!FindSplitAxis(max_bro_shape_, dtype_size_, ub_per_core, kPhysNodes, c_axis, tiling->split),
-                OP_LOGE(ctx_->GetNodeName(), "BNInferGrad: failed to split UB safely"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        !FindSplitAxis(max_bro_shape_, dtype_size_, ub_per_core, kPhysNodes, c_axis, tiling->split),
+        OP_LOGE(ctx_->GetNodeName(), "failed to split UB safely, shape dim count %zu, dtype_size=%ld, ub_per_core=%ld",
+                max_bro_shape_.size(), dtype_size_, ub_per_core),
+        return ge::GRAPH_FAILED);
     MultiCoreSplit(max_bro_shape_, tiling->split, (int64_t)compileInfo->coreNum, tiling->multicore);
 
     // 空 tensor：强制走无计算路径。total_tiles=0 使 kernel 每核 [start,end) 均为空区间，
@@ -628,8 +639,7 @@ ge::graphStatus TilingPrepareForBNInferGrad(gert::TilingParseContext* context)
     auto ap = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ap.GetCoreNumAiv();
     ap.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfo->ubSize);
-    OP_CHECK_IF(compileInfo->ubSize == 0, OP_LOGE(context, "BNInferGrad: platform returned zero UB size"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfo->ubSize == 0, OP_LOGE(context, "platform returned zero UB size"), return ge::GRAPH_FAILED);
     return GRAPH_SUCCESS;
 }
 

@@ -51,11 +51,11 @@ ge::graphStatus BatchNorm3DGradTilingBase::GetPlatformInfo()
     vlFp32 = static_cast<uint64_t>(compileInfo->vlFp32);
     auto platformInfoPtr = context_->GetPlatformInfo();
     if (platformInfoPtr == nullptr) {
-        OP_LOGD(context_, "Entering into get core num from compile info.");
+        OP_LOGD(context_, "Entering: get core num from compile info.");
         coreNum = static_cast<int32_t>(compileInfo->coreNum);
         ubSize = static_cast<int64_t>(compileInfo->ubSize);
     } else {
-        OP_LOGD(context_, "Entering into get core num from platform.");
+        OP_LOGD(context_, "Entering: get core num from platform.");
         auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
         coreNum = static_cast<int64_t>(ascendcPlatform.GetCoreNumAiv());
         uint64_t ubSizeTemp = 0;
@@ -360,7 +360,7 @@ ge::graphStatus BatchNorm3DGradTilingBase::GetShapeAttrsInfo()
 
     const bool* isTrainingPtr = attrs->GetBool(PARAM_ATTRS_ISTRAING_INDEX);
     bool isTraining = (isTrainingPtr == nullptr) ? true : *isTrainingPtr;
-    OP_CHECK_IF(isTraining == false, OP_LOGD(context_, "This node only support training."),
+    OP_CHECK_IF(isTraining == false, OP_LOGD(context_, "This node only supports training."),
                 return ge::GRAPH_PARAM_INVALID);
 
     OP_CHECK_IF(GetShapesAndCheckValid() != ge::GRAPH_SUCCESS,
@@ -475,7 +475,8 @@ ge::graphStatus BatchNorm3DGradRARFullLoadTilingBase::DoOpTiling()
                 return ge::GRAPH_FAILED);
 
     int64_t formerUbDim = ((ubSize - binaryAddUbNeed) / DOUBLE_BUFFER - reservUbSizeForAlign) / onceProcUbNeed;
-    OP_CHECK_IF(formerUbDim <= 0, OP_LOGE_WITHOUT_REPORT(context_, "formerUbDim is 0, failed."),
+    OP_CHECK_IF(formerUbDim <= 0,
+                OP_LOGE_WITHOUT_REPORT(context_, "formerUbDim is %ld, expected greater than 0, failed.", formerUbDim),
                 return ge::GRAPH_FAILED);
 
     int64_t formerBlockDim = baseTilingData.formerBlockDim;
@@ -496,7 +497,7 @@ ge::graphStatus BatchNorm3DGradRARFullLoadTilingBase::DoOpTiling()
     tilingData.ubTailOfTailBlock = ubTailOfTailBlock;
     OP_LOGI(context_,
             "BatchNorm3DGrad do tiling finish. r1: %ld a: %ld r0: %ld rAlign: %ld "
-            "block: %ld tailBlock: %ld formerBlockDim: %ld tailBlockDIm: %ld formerUbDim: %ld "
+            "block: %ld tailBlock: %ld formerBlockDim: %ld tailBlockDim: %ld formerUbDim: %ld "
             "ubLoopOfFormerBlock: %ld ubTailOfFormerBlock: %ld ubLoopOfTailBlock: %ld ubTailOfTailBlock: %ld",
             r1Dim, aDim, r0Dim, rAlign, baseTilingData.blockNum, baseTilingData.tailBlockNum, formerBlockDim,
             tailBlockDim, formerUbDim, ubLoopOfFormerBlock, ubTailOfFormerBlock, ubLoopOfTailBlock, ubTailOfTailBlock);
@@ -656,7 +657,7 @@ ge::graphStatus BatchNorm3DGradRARRecomputeTilingBase::DoOpTiling()
 
     OP_LOGI(context_,
             "BatchNorm3DGrad do tiling finish. r1: %ld a: %ld r0: %ld rAlign: %ld "
-            "block: %ld tailBlock: %ld formerBlockDim: %ld tailBlockDIm: %ld "
+            "block: %ld tailBlock: %ld formerBlockDim: %ld tailBlockDim: %ld "
             "rDimFactor: %ld rDimFactorAlign: %ld rDimLoopNum: %ld "
             "rDimTail: %ld rDimTailFactor: %ld rDimTailFactorAlign: %ld rDimTailLoopNum: %ld "
             "rDimTailTail: %ld rDimTailTailFactor: %ld rDimTailTailFactorAlign: %ld rDimTailTailLoopNum: %ld",
@@ -736,7 +737,12 @@ ge::graphStatus BatchNorm3DGradRAFullLoadTilingBase::DoOpTiling()
     CalculateLoopFactors(dtypeSize, weightDtypeSize, rDim_, power2k);
     // factor=1 都放不进 UB 时 calculateLoopFactors 会留下 0，必须显式报错而不是带 0 下发。
     OP_CHECK_IF(tilingData.mainALoopFactor <= 0 || (tilingData.tailBlockFactor > 0 && tilingData.tailALoopFactor <= 0),
-                OP_LOGE_WITHOUT_REPORT(context_, "no feasible A loop factor within UB size."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_,
+                                       "no feasible A loop factor within UB size, mainALoopFactor=%ld, "
+                                       "tailBlockFactor=%ld, tailALoopFactor=%ld, ubSize=%ld.",
+                                       tilingData.mainALoopFactor, tilingData.tailBlockFactor,
+                                       tilingData.tailALoopFactor, ubSize),
+                return ge::GRAPH_FAILED);
     SetReduceLoopTimes(power2k, rDim_);
 
     return ge::GRAPH_SUCCESS;
@@ -968,10 +974,10 @@ ge::graphStatus TilingPrepareForBatchNorm3DGrad(gert::TilingParseContext* contex
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = ubSize;
     OP_CHECK_IF(compileInfo->ubSize <= 0,
-                OP_LOGE_WITHOUT_REPORT(context, "Get ub size failed, ub size: %ld", compileInfo->ubSize),
+                OP_LOGE_WITHOUT_REPORT(context, "Get ub size failed, ub size: %ld bytes", compileInfo->ubSize),
                 return ge::GRAPH_FAILED);
 
-    OP_LOGD(context->GetNodeName(), "TilingPrepareForBatchNorm3DGrad exit, ubSize: %lu.", ubSize);
+    OP_LOGD(context->GetNodeName(), "TilingPrepareForBatchNorm3DGrad exit, ubSize: %lu bytes.", ubSize);
     return ge::GRAPH_SUCCESS;
 }
 

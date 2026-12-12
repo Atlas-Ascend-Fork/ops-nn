@@ -91,8 +91,11 @@ ge::graphStatus TilingPrepareForDynamicQuantUpdateScatterV2Regbase(gert::TilingP
     compileInfo->vectorCoreNum = platform.GetCoreNumAiv();
     platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfo->ubSize);
     OP_CHECK_IF(compileInfo->vectorCoreNum <= 0 || compileInfo->ubSize == 0,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "platform", "coreNum/ubSize",
-                                                      "invalid platform coreNum or ubSize"),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "platform", "coreNum/ubSize",
+                    ("invalid platform coreNum or ubSize, but got coreNum=" +
+                     std::to_string(compileInfo->vectorCoreNum) + " and ubSize=" + std::to_string(compileInfo->ubSize))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -107,12 +110,19 @@ ge::graphStatus CheckDtype(gert::TilingContext* context)
     auto varOutDesc = context->GetOutputDesc(VAR_OUT_INDEX);
     auto scaleOutDesc = context->GetOutputDesc(VAR_SCALE_OUT_INDEX);
     auto offsetOutDesc = context->GetOutputDesc(VAR_OFFSET_OUT_INDEX);
-    OP_CHECK_IF(xDesc == nullptr || indicesDesc == nullptr || varDesc == nullptr || scaleDesc == nullptr ||
-                    offsetDesc == nullptr || varOutDesc == nullptr || scaleOutDesc == nullptr ||
-                    offsetOutDesc == nullptr,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "parameter", "invalid",
-                                                      "input or output desc is null"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        xDesc == nullptr || indicesDesc == nullptr || varDesc == nullptr || scaleDesc == nullptr ||
+            offsetDesc == nullptr || varOutDesc == nullptr || scaleOutDesc == nullptr || offsetOutDesc == nullptr,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context->GetNodeName(), "parameter", "invalid",
+            ("input or output desc is null, null descs: " + std::string(xDesc == nullptr ? "x " : "") +
+             std::string(indicesDesc == nullptr ? "indices " : "") + std::string(varDesc == nullptr ? "var " : "") +
+             std::string(scaleDesc == nullptr ? "scale " : "") + std::string(offsetDesc == nullptr ? "offset " : "") +
+             std::string(varOutDesc == nullptr ? "var_out " : "") +
+             std::string(scaleOutDesc == nullptr ? "scale_out " : "") +
+             std::string(offsetOutDesc == nullptr ? "offset_out" : ""))
+                .c_str()),
+        return ge::GRAPH_FAILED);
     OP_CHECK_IF(xDesc->GetDataType() != ge::DT_FLOAT16 && xDesc->GetDataType() != ge::DT_BF16,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x dtype", "invalid",
                                                       "x dtype should be fp16 or bf16"),
@@ -149,8 +159,12 @@ ge::graphStatus Tiling4DynamicQuantUpdateScatterV2Regbase(gert::TilingContext* c
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     OP_CHECK_IF(vectorCoreNum <= 0 || ubSize <= static_cast<uint64_t>(UB_RESERVED_BYTES),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "platform", "coreNum/ubSize",
-                                                      "invalid platform coreNum or ubSize"),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "platform", "coreNum/ubSize",
+                    ("invalid platform coreNum or ubSize, but got coreNum=" + std::to_string(vectorCoreNum) +
+                     ", ubSize=" + std::to_string(ubSize) +
+                     " and ubSize must be greater than UB_RESERVED_BYTES=" + std::to_string(UB_RESERVED_BYTES))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         CheckDtype(context) != ge::GRAPH_SUCCESS,
@@ -165,13 +179,18 @@ ge::graphStatus Tiling4DynamicQuantUpdateScatterV2Regbase(gert::TilingContext* c
         return ge::GRAPH_FAILED);
     const auto& xStorage = xShape->GetStorageShape();
     OP_CHECK_IF(xStorage.GetDimNum() != INPUT_X_DIM_NUM,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x rank", "invalid", "x rank must be 3"),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "x rank", std::to_string(xStorage.GetDimNum()).c_str(),
+                    ("x rank must be 3, but got " + std::to_string(xStorage.GetDimNum())).c_str()),
                 return ge::GRAPH_FAILED);
     const int64_t batchSize = xStorage.GetDim(0);
     const int64_t rowLen = xStorage.GetDim(2);
     OP_CHECK_IF(batchSize <= 0 || xStorage.GetDim(1) != 1 || rowLen <= 0 || (rowLen % DIM_TWO != 0),
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x", std::to_string(rowLen).c_str(),
-                                                         "x must be (B,1,H), with positive B and positive even H"),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context->GetNodeName(), "x", std::to_string(rowLen).c_str(),
+                    ("x must be (B,1,H), with positive B and positive even H, but got B=" + std::to_string(batchSize) +
+                     ", dim1=" + std::to_string(xStorage.GetDim(1)) + ", H=" + std::to_string(rowLen))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
 
     auto indicesShape = context->GetInputShape(INDICES_INDEX);
@@ -181,8 +200,12 @@ ge::graphStatus Tiling4DynamicQuantUpdateScatterV2Regbase(gert::TilingContext* c
         return ge::GRAPH_FAILED);
     const auto& indicesStorage = indicesShape->GetStorageShape();
     OP_CHECK_IF(indicesStorage.GetDimNum() != 1 || indicesStorage.GetDim(0) != batchSize,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "indices", "invalid shape",
-                                                      "indices must be 1D and its length must equal B"),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context->GetNodeName(), "indices", "invalid shape",
+                    ("indices must be 1D and its length must equal B, but got rank " +
+                     std::to_string(indicesStorage.GetDimNum()) + " and length " +
+                     std::to_string(indicesStorage.GetDim(0)) + ", expected B=" + std::to_string(batchSize))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
 
     auto varInShape = context->GetInputShape(VAR_INDEX);
@@ -191,11 +214,18 @@ ge::graphStatus Tiling4DynamicQuantUpdateScatterV2Regbase(gert::TilingContext* c
     auto varOutShape = context->GetOutputShape(VAR_OUT_INDEX);
     auto scaleOutShape = context->GetOutputShape(VAR_SCALE_OUT_INDEX);
     auto offsetOutShape = context->GetOutputShape(VAR_OFFSET_OUT_INDEX);
-    OP_CHECK_IF(varInShape == nullptr || scaleShape == nullptr || offsetShape == nullptr || varOutShape == nullptr ||
-                    scaleOutShape == nullptr || offsetOutShape == nullptr,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "parameter", "invalid",
-                                                      "input or output shape is null"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        varInShape == nullptr || scaleShape == nullptr || offsetShape == nullptr || varOutShape == nullptr ||
+            scaleOutShape == nullptr || offsetOutShape == nullptr,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context->GetNodeName(), "parameter", "invalid",
+            ("input or output shape is null, null shapes: " + std::string(varInShape == nullptr ? "var_in " : "") +
+             std::string(scaleShape == nullptr ? "scale " : "") + std::string(offsetShape == nullptr ? "offset " : "") +
+             std::string(varOutShape == nullptr ? "var_out " : "") +
+             std::string(scaleOutShape == nullptr ? "scale_out " : "") +
+             std::string(offsetOutShape == nullptr ? "offset_out" : ""))
+                .c_str()),
+        return ge::GRAPH_FAILED);
     const auto& varInStorage = varInShape->GetStorageShape();
     const auto& scaleStorage = scaleShape->GetStorageShape();
     const auto& offsetStorage = offsetShape->GetStorageShape();
@@ -206,27 +236,44 @@ ge::graphStatus Tiling4DynamicQuantUpdateScatterV2Regbase(gert::TilingContext* c
         varInStorage.GetDimNum() != INPUT_VAR_DIM_NUM || scaleStorage.GetDimNum() != INPUT_PARAM_DIM_NUM ||
             offsetStorage.GetDimNum() != INPUT_PARAM_DIM_NUM || varOutStorage.GetDimNum() != OUTPUT_VAR_DIM_NUM ||
             scaleOutStorage.GetDimNum() != OUTPUT_PARAM_DIM_NUM || offsetOutStorage.GetDimNum() != OUTPUT_PARAM_DIM_NUM,
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "var/scale/offset", "invalid rank",
-                                              "expected var input rank 4, parameter input rank 2, and output rank 3"),
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            context->GetNodeName(), "var/scale/offset", "invalid rank",
+            ("expected var input rank 4, parameter input rank 2, and output rank 3, but got var_in rank " +
+             std::to_string(varInStorage.GetDimNum()) + ", scale rank " + std::to_string(scaleStorage.GetDimNum()) +
+             ", offset rank " + std::to_string(offsetStorage.GetDimNum()) + ", var_out rank " +
+             std::to_string(varOutStorage.GetDimNum()) + ", scale_out rank " +
+             std::to_string(scaleOutStorage.GetDimNum()) + ", offset_out rank " +
+             std::to_string(offsetOutStorage.GetDimNum()))
+                .c_str()),
         return ge::GRAPH_FAILED);
 
     const int64_t dstSeqLen = varInStorage.GetDim(1);
-    OP_CHECK_IF(dstSeqLen <= 0 || varInStorage.GetDim(0) != batchSize || varInStorage.GetDim(2) != 1 ||
-                    varInStorage.GetDim(3) != rowLen || scaleStorage.GetDim(0) != batchSize ||
-                    scaleStorage.GetDim(1) != dstSeqLen || offsetStorage.GetDim(0) != batchSize ||
-                    offsetStorage.GetDim(1) != dstSeqLen || varOutStorage.GetDim(0) != batchSize ||
-                    varOutStorage.GetDim(1) != dstSeqLen || varOutStorage.GetDim(2) != rowLen ||
-                    scaleOutStorage.GetDim(0) != 1 || scaleOutStorage.GetDim(1) != batchSize ||
-                    scaleOutStorage.GetDim(2) != dstSeqLen || offsetOutStorage.GetDim(0) != 1 ||
-                    offsetOutStorage.GetDim(1) != batchSize || offsetOutStorage.GetDim(2) != dstSeqLen,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "input/output", "shape mismatch",
-                                                      "expected var=(B,S,1,H), params=(B,S), outputs=(B,S,H)/(1,B,S)"),
-                return ge::GRAPH_FAILED);
-
     OP_CHECK_IF(
-        rowLen > std::numeric_limits<int64_t>::max() - (VECTOR_LEN - 1),
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "H", "overflow", "H cannot be aligned safely"),
+        dstSeqLen <= 0 || varInStorage.GetDim(0) != batchSize || varInStorage.GetDim(2) != 1 ||
+            varInStorage.GetDim(3) != rowLen || scaleStorage.GetDim(0) != batchSize ||
+            scaleStorage.GetDim(1) != dstSeqLen || offsetStorage.GetDim(0) != batchSize ||
+            offsetStorage.GetDim(1) != dstSeqLen || varOutStorage.GetDim(0) != batchSize ||
+            varOutStorage.GetDim(1) != dstSeqLen || varOutStorage.GetDim(2) != rowLen ||
+            scaleOutStorage.GetDim(0) != 1 || scaleOutStorage.GetDim(1) != batchSize ||
+            scaleOutStorage.GetDim(2) != dstSeqLen || offsetOutStorage.GetDim(0) != 1 ||
+            offsetOutStorage.GetDim(1) != batchSize || offsetOutStorage.GetDim(2) != dstSeqLen,
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            context->GetNodeName(), "input/output", "shape mismatch",
+            ("expected var=(B,S,1,H), params=(B,S), outputs=(B,S,H)/(1,B,S), but got B=" + std::to_string(batchSize) +
+             ", H=" + std::to_string(rowLen) + ", var_in=(B,S,1,H) with S=" + std::to_string(varInStorage.GetDim(1)) +
+             ", params=(B,S) with scale S=" + std::to_string(scaleStorage.GetDim(1)) +
+             " and offset S=" + std::to_string(offsetStorage.GetDim(1)) +
+             ", var_out=(B,S,H) with S=" + std::to_string(varOutStorage.GetDim(1)))
+                .c_str()),
         return ge::GRAPH_FAILED);
+
+    OP_CHECK_IF(rowLen > std::numeric_limits<int64_t>::max() - (VECTOR_LEN - 1),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "H", std::to_string(rowLen).c_str(),
+                    ("H cannot be aligned safely, H=" + std::to_string(rowLen) + " exceeds the safe upper bound " +
+                     std::to_string(std::numeric_limits<int64_t>::max() - (VECTOR_LEN - 1)))
+                        .c_str()),
+                return ge::GRAPH_FAILED);
     const int64_t alignRowLen = Ops::Base::CeilAlign(rowLen, VECTOR_LEN);
     int64_t xBufferBytes = 0;
     int64_t totalBufferBytes = 0;
@@ -234,8 +281,11 @@ ge::graphStatus Tiling4DynamicQuantUpdateScatterV2Regbase(gert::TilingContext* c
                     !SafeAdd(xBufferBytes, alignRowLen / static_cast<int64_t>(DIM_TWO), totalBufferBytes) ||
                     !SafeAdd(totalBufferBytes, PARAM_BUFFER_BYTES, totalBufferBytes) ||
                     static_cast<uint64_t>(totalBufferBytes) > ubSize - static_cast<uint64_t>(UB_RESERVED_BYTES),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "H/UB", "out of range",
-                                                      "aligned input, packed output, and parameter buffers exceed UB"),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "H/UB", "out of range",
+                    ("aligned input, packed output, and parameter buffers exceed UB, totalBufferBytes=" +
+                     std::to_string(totalBufferBytes) + ", available UB=" + std::to_string(ubSize - UB_RESERVED_BYTES))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
 
     const int64_t rowPerHeadCore = Ops::Base::CeilDiv(batchSize, vectorCoreNum);

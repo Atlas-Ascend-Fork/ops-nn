@@ -22,7 +22,7 @@ const aclTensorList* ForeachAddScalarList(const aclTensorList* x, const aclTenso
     L0_DFX(ForeachAddScalarList, x, scalars);
     auto ret = ADD_TO_LAUNCHER_LIST_AICORE(ForeachAddScalarList, OP_INPUT(x, scalars), OP_OUTPUT(out));
     if (ret != ACLNN_SUCCESS) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "ADD_TO_LAUNCHER_LIST_AICORE failed.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Failed to add ForeachAddScalarList to launcher list, ret=%d.", ret);
         return nullptr;
     }
     return out;

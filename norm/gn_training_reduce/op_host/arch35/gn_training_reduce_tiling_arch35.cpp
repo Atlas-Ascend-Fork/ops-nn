@@ -615,7 +615,7 @@ ge::graphStatus TilingForGNTrainingReduce(gert::TilingContext* context)
         } else {
             rUbFactorAlign = rUbFactor;
             if (rUbFactor < 1) {
-                OP_LOGE(kOpName, "tiling fail: rUbFactor < 1");
+                OP_LOGE(kOpName, "tiling fail: rUbFactor=%ld, expected greater than or equal to 1", rUbFactor);
                 return ge::GRAPH_FAILED;
             }
         }

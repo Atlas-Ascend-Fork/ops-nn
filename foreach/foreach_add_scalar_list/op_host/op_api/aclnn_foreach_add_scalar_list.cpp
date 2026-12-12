@@ -60,8 +60,8 @@ static aclnnStatus CheckParams(const aclTensorList* x, const aclScalarList* scal
         const int64_t outSize = (*out)[i]->GetViewShape().GetShapeSize();
         const int64_t xSize = (*x)[i]->GetViewShape().GetShapeSize();
         if (outSize < xSize) {
-            const std::string reason = ("The shape size of the " + std::to_string(i) +
-                                        "th tensor in out must be greater than or equal to that of x, but got " +
+            const std::string reason = ("The shape size of the tensor at index " + std::to_string(i) +
+                                        " in out must be greater than or equal to that of x, but got " +
                                         std::to_string(outSize) + " and " + std::to_string(xSize) + ".");
             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s", reason.c_str());
             REPORT_PREDEFINED_ERR_MSG("EZ0015",
