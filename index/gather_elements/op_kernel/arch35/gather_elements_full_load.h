@@ -103,14 +103,18 @@ __aicore__ inline void GatherElementsFullLoadKernel<X_T, INDEX_T, DIM_NUM, AXIS>
                                                                                             int64_t dataLen)
 {
     DataCopyExtParams inParams = {rows, static_cast<uint32_t>(dataLen * sizeof(INDEX_T)), 0, 0, 0};
-    DataCopyPadExtParams<INDEX_T> padParams = {false, 0, 0, 0};
+    const int64_t rowPitch = ops::CeilAlign(dataLen * sizeof(INDEX_T),
+                                            static_cast<uint64_t>(platform::GetUbBlockSize())) /
+                             sizeof(INDEX_T);
+    const uint8_t padElems = static_cast<uint8_t>(rowPitch - dataLen);
+    DataCopyPadExtParams<INDEX_T> padParams = {true, 0, padElems, 0};
     LocalTensor<INDEX_T> idxLocal = indexQueue_.AllocTensor<INDEX_T>();
     DataCopyPad(idxLocal, indexGm_[offset], inParams, padParams);
     // MTE2→V 同步后再检查（参照 PR#16635：DataCopyPad 后加 SetFlag/WaitFlag）
     event_t eventIdMTE2ToV = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
     SetFlag<HardEvent::MTE2_V>(eventIdMTE2ToV);
     WaitFlag<HardEvent::MTE2_V>(eventIdMTE2ToV);
-    CheckIdx(idxLocal, dataLen * rows);
+    CheckIdx(idxLocal, rows * rowPitch);
     indexQueue_.EnQue(idxLocal);
 }
 
