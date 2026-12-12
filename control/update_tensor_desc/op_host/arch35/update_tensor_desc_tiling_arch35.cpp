@@ -12,7 +12,7 @@
  * \file update_tensor_desc_tiling_arch35.cpp
  * \brief UpdateTensorDesc host 侧 tiling（arch35 / Ascend 950）。
  *   固定形状极简 tiling：单核 RMW（blockDim=1），tilingKey 恒 0（无 TPL 模板参数），
- *   无 GM workspace。校验链顺序：dtype → format → 维度 → attr → shape，
+ *   无 GM workspace。校验链顺序：dtype → 维度 → attr → shape，
  *   任一失败 return GRAPH_FAILED，不进入 kernel。
  */
 
@@ -70,16 +70,6 @@ static ge::graphStatus TilingFuncUpdateTensorDesc(gert::TilingContext* context)
     }
     if (yDesc->GetDataType() != ge::DT_INT64) {
         OP_LOGE(nodeName, "y dtype(%d) must be DT_INT64", static_cast<int>(yDesc->GetDataType()));
-        return ge::GRAPH_FAILED;
-    }
-    if (xDesc->GetStorageFormat() != ge::FORMAT_ND) {
-        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-            nodeName, "x", std::to_string(static_cast<int>(xDesc->GetStorageFormat())).c_str(), "must be ND");
-        return ge::GRAPH_FAILED;
-    }
-    if (yDesc->GetStorageFormat() != ge::FORMAT_ND) {
-        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-            nodeName, "y", std::to_string(static_cast<int>(yDesc->GetStorageFormat())).c_str(), "must be ND");
         return ge::GRAPH_FAILED;
     }
     const int64_t xRank = static_cast<int64_t>(xShape->GetStorageShape().GetDimNum());

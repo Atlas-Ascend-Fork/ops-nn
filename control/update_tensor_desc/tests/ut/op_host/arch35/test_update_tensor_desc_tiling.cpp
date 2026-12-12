@@ -38,7 +38,8 @@ struct TilingResult {
 };
 
 TilingResult RunTilingCase(const std::vector<int64_t>& xDims, ge::DataType xDtype, const std::vector<int64_t>& yDims,
-                           ge::DataType yDtype, const std::vector<int64_t>& shapeAttr)
+                           ge::DataType yDtype, const std::vector<int64_t>& shapeAttr,
+                           ge::Format xFormat = ge::FORMAT_ND, ge::Format yFormat = ge::FORMAT_ND)
 {
     std::map<std::string, std::string> socInfos;
     std::map<std::string, std::string> aicoreSpec;
@@ -75,8 +76,8 @@ TilingResult RunTilingCase(const std::vector<int64_t>& xDims, ge::DataType xDtyp
                       .OutputShapes({&yShape})
                       .CompileInfo(&compileInfo)
                       .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
-                      .NodeInputTd(0, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(0, xDtype, xFormat, xFormat)
+                      .NodeOutputTd(0, yDtype, yFormat, yFormat)
                       .NodeAttrs({{"shape", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(shapeAttr)}})
                       .TilingData(tilingData.get())
                       .Workspace(workspace)
@@ -236,4 +237,14 @@ TEST_F(UpdateTensorDescTiling, update_tensor_desc_tiling_test14)
     // 非法场景：attr shape 为 [-2]（未知秩），host 侧校验链 fail-fast 拒绝
     const auto r = RunTilingCase({-2}, ge::DT_FLOAT, {-2}, ge::DT_INT64, {-2});
     EXPECT_EQ(r.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(UpdateTensorDescTiling, update_tensor_desc_tiling_test15)
+{
+    // format 不限制：x/y 为非 ND format 正常通过
+    const auto r = RunTilingCase({2, 3}, ge::DT_FLOAT, {4, 8, 4}, ge::DT_INT64, {4, 8, 4}, ge::FORMAT_NCHW,
+                                 ge::FORMAT_NHWC);
+    EXPECT_EQ(r.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(r.blockDim, 1U);
+    EXPECT_EQ(r.tilingData.rank, 3);
 }
