@@ -52,7 +52,7 @@ static ge::graphStatus Tiling4AddRmsNormDynamicQuantV2(gert::TilingContext* cont
         return ge::GRAPH_FAILED;
     }
     auto colStorageShape = optiling::EnsureNotScalar(colShape->GetStorageShape());
-    uint32_t colVal = colStorageShape.GetDim(0);
+    int64_t colVal = colStorageShape.GetDim(0);
     if (colVal == 0) {
         AddRmsNormDynamicQuantEmptyTiling emptyTiling(context);
         return emptyTiling.DoTiling();
