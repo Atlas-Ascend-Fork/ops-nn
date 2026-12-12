@@ -51,7 +51,7 @@ protected:
     __aicore__ inline bool IsNeedUpdateLevel2Cache(const int64_t basicBlockIdx);
     __aicore__ inline void UpdateCache(const int64_t basicBlockIdx, const LocalTensor<float>& cacheDbeta,
                                        const LocalTensor<float>& cacheDgamma);
-    __aicore__ inline void LoadMeanRstd(int32_t taskIdx);
+    __aicore__ inline void LoadMeanRstd(int64_t taskIdx);
     __aicore__ inline void LoadDataToUb(TQue<TPosition::VECIN, 1>& inQue, TBuf<TPosition::VECCALC>& tbuf,
                                         const GlobalTensor<U>& gm, const int64_t offset, const uint32_t count);
     __aicore__ inline void CopyInDyAndX(const LocalTensor<T>& dyTensor, const LocalTensor<T>& xTensor,
@@ -69,7 +69,7 @@ protected:
     __aicore__ inline void NonFp32DgammaDbeta2GM(int64_t channelIdx, const LocalTensor<float>& dsTensor,
                                                  const LocalTensor<float>& dbetaTensor, const float mean,
                                                  const float rstd);
-    __aicore__ inline void StoreDgammaDbeta(const int32_t taskIdx, const LocalTensor<float>& dsTensor,
+    __aicore__ inline void StoreDgammaDbeta(const int64_t taskIdx, const LocalTensor<float>& dsTensor,
                                             const LocalTensor<float>& dbetaTensor, const float mean, const float rstd);
     __aicore__ inline void ComputeSum1Sum2(const LocalTensor<float>& dbetaTensor, const LocalTensor<float>& dsTensor,
                                            const LocalTensor<float>& gammaTensor, float& sum1, float& sum2);
@@ -189,7 +189,7 @@ protected:
     uint32_t mode0UbCapGNum_ = 0;
     uint32_t mode1UbCapCNum_ = 0;
     uint32_t curCoreTaskNum_;
-    uint32_t workSpaceSize_;
+    int64_t workSpaceSize_;
     int32_t curBlockIdx_;
     int64_t startTaskId_;
     float meanScalar_;
@@ -276,7 +276,7 @@ __aicore__ inline void GroupNormGradMixBase<T, U>::InitCommon(
 
     if (this->curBlockIdx_ >= this->tailCore_) {
         this->curCoreTaskNum_ = this->taskNumPerTailCore_;
-        this->startTaskId_ = this->taskNumPerTailCore_ * this->curBlockIdx_ + this->tailCore_;
+        this->startTaskId_ = static_cast<int64_t>(this->taskNumPerTailCore_) * this->curBlockIdx_ + this->tailCore_;
     }
     this->elemTPerBlock_ = BLOCK_BYTES / sizeof(T);
     this->elemUPerBlock_ = BLOCK_BYTES / sizeof(U);
@@ -344,7 +344,7 @@ __aicore__ inline void GroupNormGradMixBase<T, U>::ParseTilingData(const GroupNo
     this->reduceNCnt_ = tilingData->gNGKernel2Params.reduceNCnt;
     this->stage2Mode_ = tilingData->gNGKernel2Params.stage2Mode;
     this->curCoreTaskNum_ = this->taskNumPerCore_;
-    this->startTaskId_ = this->taskNumPerCore_ * this->curBlockIdx_;
+    this->startTaskId_ = static_cast<int64_t>(this->taskNumPerCore_) * this->curBlockIdx_;
 
     GetStage2Mode2TilingData(tilingData);
 }
@@ -375,7 +375,7 @@ template <typename T, typename U>
 __aicore__ inline void GroupNormGradMixBase<T, U>::InitOutPutOrWorkSpace()
 {
     // init output or dgamma_workspace
-    auto clrBlockOffset = this->clrBlockSize_ * this->curBlockIdx_;
+    int64_t clrBlockOffset = static_cast<int64_t>(this->clrBlockSize_) * this->curBlockIdx_;
     uint32_t currClrBlockSize = 0;
     if (this->curBlockIdx_ == this->clrBlockNum_ - 1) {
         currClrBlockSize = this->clrTailBlockSize_;
@@ -408,7 +408,8 @@ __aicore__ inline void GroupNormGradMixBase<T, U>::Stage2Process()
                                                  this->cBlockFactor_;
                 uint32_t quotient = (stage2CurCoreCNum + this->cFactor_ - 1) / this->cFactor_;
                 for (uint32_t ubLoopIdx = 0; ubLoopIdx < quotient; ubLoopIdx++) {
-                    int64_t cOffset = ubLoopIdx * this->cFactor_ + this->curBlockIdx_ * this->cBlockFactor_;
+                    int64_t cOffset = static_cast<int64_t>(ubLoopIdx) * this->cFactor_ +
+                                      static_cast<int64_t>(this->curBlockIdx_) * this->cBlockFactor_;
                     uint32_t currentC = (ubLoopIdx == (quotient - 1)) ?
                                             (stage2CurCoreCNum - (quotient - 1) * this->cFactor_) :
                                             this->cFactor_;
@@ -488,7 +489,7 @@ __aicore__ inline void GroupNormGradMixBase<T, U>::UpdateCache(const int64_t bas
 }
 
 template <typename T, typename U>
-__aicore__ inline void GroupNormGradMixBase<T, U>::LoadMeanRstd(int32_t taskIdx)
+__aicore__ inline void GroupNormGradMixBase<T, U>::LoadMeanRstd(int64_t taskIdx)
 {
     if constexpr (IsSameType<U, bfloat16_t>::value) {
         this->meanScalar_ = ToFloat(this->meanGm_.GetValue(taskIdx));
@@ -653,7 +654,7 @@ __aicore__ inline void GroupNormGradMixBase<T, U>::NonFp32DgammaDbeta2GM(int64_t
 }
 
 template <typename T, typename U>
-__aicore__ inline void GroupNormGradMixBase<T, U>::StoreDgammaDbeta(const int32_t taskIdx,
+__aicore__ inline void GroupNormGradMixBase<T, U>::StoreDgammaDbeta(const int64_t taskIdx,
                                                                     const LocalTensor<float>& dsTensor,
                                                                     const LocalTensor<float>& dbetaTensor,
                                                                     const float mean, const float rstd)

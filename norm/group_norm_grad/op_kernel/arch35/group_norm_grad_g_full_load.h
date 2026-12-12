@@ -33,11 +33,11 @@ public:
 
 private:
     __aicore__ inline void InitBuffer(const GroupNormGradRegBaseTilingData* tilingData);
-    __aicore__ inline void Compute(int32_t taskIdx, const LocalTensor<T>& xTensor, const LocalTensor<T>& dyTensor,
+    __aicore__ inline void Compute(int64_t taskIdx, const LocalTensor<T>& xTensor, const LocalTensor<T>& dyTensor,
                                    const LocalTensor<T>& dxTensor, const float mean, const float rstd);
     __aicore__ inline void VFMode0DbetaDsOneHw(const LocalTensor<T>& x, const LocalTensor<T>& dy,
                                                const LocalTensor<float>& dbeta, const LocalTensor<float>& dgamma);
-    __aicore__ inline void ComputeMode0Dx(int32_t taskIdx, const LocalTensor<T>& xTensor,
+    __aicore__ inline void ComputeMode0Dx(int64_t taskIdx, const LocalTensor<T>& xTensor,
                                           const LocalTensor<T>& dyTensor, const LocalTensor<T>& dxTensor,
                                           LocalTensor<float>& dbetaTensor, LocalTensor<float>& dsTensor,
                                           const float mean, const float rstd);
@@ -154,7 +154,7 @@ __aicore__ inline void GroupNormGradGFullLoad<T, U>::InitBuffer(const GroupNormG
 }
 
 template <typename T, typename U>
-__aicore__ inline void GroupNormGradGFullLoad<T, U>::Compute(int32_t taskIdx, const LocalTensor<T>& xTensor,
+__aicore__ inline void GroupNormGradGFullLoad<T, U>::Compute(int64_t taskIdx, const LocalTensor<T>& xTensor,
                                                              const LocalTensor<T>& dyTensor,
                                                              const LocalTensor<T>& dxTensor, const float mean,
                                                              const float rstd)
@@ -241,7 +241,7 @@ __aicore__ inline void GroupNormGradGFullLoad<T, U>::VFMode0DbetaDsOneHw(const L
 */
 template <typename T, typename U>
 __aicore__ inline void GroupNormGradGFullLoad<T, U>::ComputeMode0Dx(
-    int32_t taskIdx, const LocalTensor<T>& xTensor, const LocalTensor<T>& dyTensor, const LocalTensor<T>& dxTensor,
+    int64_t taskIdx, const LocalTensor<T>& xTensor, const LocalTensor<T>& dyTensor, const LocalTensor<T>& dxTensor,
     LocalTensor<float>& dbetaTensor, LocalTensor<float>& dsTensor, const float mean, const float rstd)
 {
     int64_t channelIdx = (taskIdx % this->G_) * this->C_G_;

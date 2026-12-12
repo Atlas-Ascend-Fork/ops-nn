@@ -51,7 +51,7 @@ public:
         Ppipe_->InitBuffer(dgammaQueue_, BUFFER_NUM, (colsPerUB_ * sizeof(T)));
     }
 
-    __aicore__ inline void CopyDgammaAndDbetaToGm(uint32_t dgammaGmOffset, LocalTensor<T> outLocal, int32_t curCols,
+    __aicore__ inline void CopyDgammaAndDbetaToGm(int64_t dgammaGmOffset, LocalTensor<T> outLocal, int32_t curCols,
                                                   int32_t dgammaUBOffset)
     {
         DataCopyExtParams dataCopyParams;
@@ -69,7 +69,7 @@ public:
         Duplicate<T>(dstAddr, (T)0, currentCols);
     }
 
-    __aicore__ inline void CalcDgamma(uint32_t gmOffset_, uint32_t currentCols)
+    __aicore__ inline void CalcDgamma(int64_t gmOffset_, uint32_t currentCols)
     {
         LocalTensor<T> dgammaOutLocal = dgammaQueue_.template AllocTensor<T>();
 

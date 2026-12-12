@@ -82,7 +82,7 @@ TILING_DATA_FIELD_DEF(uint32_t, mode2MainLoopCnt);         // 17
 TILING_DATA_FIELD_DEF(uint32_t, mode2FoldLoopCnt);         // 18
 TILING_DATA_FIELD_DEF(uint32_t, mode2OneLoopSize);         // 19
 TILING_DATA_FIELD_DEF(uint32_t, mode2FoldTail);            // 20
-TILING_DATA_FIELD_DEF(uint32_t, workSpaceSize);            // 21
+TILING_DATA_FIELD_DEF(int64_t, workSpaceSize);             // 21
 TILING_DATA_FIELD_DEF(int32_t, dxIsRequire);               // 22
 TILING_DATA_FIELD_DEF(int32_t, dgammaIsRequire);           // 23
 TILING_DATA_FIELD_DEF(int32_t, dbetaIsRequire);            // 24

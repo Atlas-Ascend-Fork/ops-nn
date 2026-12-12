@@ -332,7 +332,7 @@ private:
         processSize = tiling->processSize;
         innerLoopNum = tiling->innerLoopNum;
         innerLoopTail = tiling->innerLoopTail;
-        welfordLoopCount = CeilDiv(elemNum, parallelN);
+        welfordLoopCount = Ops::Base::CeilDiv(elemNum, parallelN);
         welfordAlign = elemNum % parallelN == 0;
         welfordLoopTail = welfordAlign ? parallelN : elemNum - parallelN * (welfordLoopCount - 1);
         dichotomyAddPower = tiling->dichotomyAddPower;
