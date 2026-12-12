@@ -286,11 +286,12 @@ TEST_F(ScatterNdUpdateArch35TilingTest, VarShapeSizeZeroSingleFirstError)
     EXPECT_NE(errs[0].error_message.find("var"), std::string::npos);
 }
 
-// indices 索引维度 rankSize 越界 [1,7]：下层 ValidateIndicesInfo 首报 EZ0026，外层仅日志透传（14075）
+// indices 索引维度 rankSize 越界 [1,8]：下层 ValidateIndicesInfo 首报 EZ0026，外层仅日志透传（14075）
+// （rank上限已放开到8对齐A2/A3，此处用9保持越界语义）
 TEST_F(ScatterNdUpdateArch35TilingTest, IndicesRankSizeOutOfRangeSingleFirstError)
 {
     ClearRawErrorMessages();
-    auto result = RunScatterNdUpdateTiling({4, 8}, ge::DT_FLOAT, {2, 8}, ge::DT_INT32, {2, 8});
+    auto result = RunScatterNdUpdateTiling({4, 8}, ge::DT_FLOAT, {2, 9}, ge::DT_INT32, {2, 8});
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
@@ -324,4 +325,65 @@ TEST_F(ScatterNdUpdateArch35TilingTest, VarRankLessThanIndicesRankSingleFirstErr
     ASSERT_EQ(errs.size(), 1UL); // 下层结构化首报唯一，外层 WITHOUT_REPORT 不追加内部泛化码
     EXPECT_EQ(errs[0].error_id, "EZ0012");
     EXPECT_NE(errs[0].error_message.find("var"), std::string::npos);
+}
+
+// ---------------------------------------------------------------------------
+// indices rank=8（K == var.rank，元素级更新）支持：对齐 A2/A3（arch32）能力面。
+// 此前 RANK_MAX_VALUE=7 拦截，kernel 侧 strideList/outPutShape 均为 8 槽设计，放开后无结构障碍。
+// var 各维取互不相同的尺寸 (2,3,2,4,3,2,3,2)，使各维 stride 互不相同，
+// 以区分逐维 shape/stride 计算（各维全相等时错误的维度顺序会得到相同数值）。
+// ---------------------------------------------------------------------------
+
+// 目标用例复刻：indices=(1,8)、updates=(1,)，元素级更新，tiling 全参量自洽
+TEST_F(ScatterNdUpdateArch35TilingTest, IndicesRankSizeEightElementUpdateSupported)
+{
+    auto result = RunScatterNdUpdateTiling({2, 3, 2, 4, 3, 2, 3, 2}, ge::DT_FLOAT16, {1, 8}, ge::DT_INT32, {1});
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.rankSize, 8U);
+    EXPECT_EQ(result.tilingData.indexRankSize, 8);
+    EXPECT_EQ(result.tilingData.indicesAxis, 1); // indiceShapeSize(8) / rankSize(8)
+    EXPECT_EQ(result.tilingData.afterAxis, 1);   // updateShapeSize(1) / indicesAxis(1)，元素级更新
+    EXPECT_EQ(result.tilingData.sliceSize, 1UL);
+    EXPECT_EQ(result.tilingData.varInAxis, 1728); // outputShapeSize(1728) / afterAxis(1)
+    EXPECT_EQ(result.tilingData.outputStorageShapeSize, 1728UL);
+    EXPECT_EQ(result.tilingData.IsContiguous, 1);
+    // strideList 为 var 8 维行主序 stride，各维互不相同
+    const uint64_t expectShape[8] = {2, 3, 2, 4, 3, 2, 3, 2};
+    const uint64_t expectStride[8] = {864, 288, 144, 36, 12, 6, 2, 1};
+    for (int32_t i = 0; i < 8; i++) {
+        EXPECT_EQ(result.tilingData.outPutShape[i], expectShape[i]);
+        EXPECT_EQ(result.tilingData.strideList[i], expectStride[i]);
+    }
+}
+
+// rank=8 多行场景：indices=(640,8)、updates=(640,)，int64 索引
+TEST_F(ScatterNdUpdateArch35TilingTest, IndicesRankSizeEightMultiRowSupported)
+{
+    auto result = RunScatterNdUpdateTiling({2, 3, 2, 4, 3, 2, 3, 2}, ge::DT_FLOAT16, {640, 8}, ge::DT_INT64, {640});
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.rankSize, 8U);
+    EXPECT_EQ(result.tilingData.indicesAxis, 640); // indiceShapeSize(5120) / rankSize(8)
+    EXPECT_EQ(result.tilingData.afterAxis, 1);
+    EXPECT_EQ(result.tilingData.sliceSize, 1UL);
+    EXPECT_EQ(result.tilingData.varInAxis, 1728);
+    EXPECT_EQ(result.tilingData.outputStorageShapeSize, 1728UL);
+    EXPECT_EQ(result.tilingData.strideList[0], 864UL); // 首维 stride = 其余各维乘积
+    EXPECT_EQ(result.tilingData.strideList[7], 1UL);
+}
+
+// 回归对照：rank=7（原上限）行为不变，var 尾轴切片 (2,)
+TEST_F(ScatterNdUpdateArch35TilingTest, IndicesRankSizeSevenStillSupported)
+{
+    auto result = RunScatterNdUpdateTiling({2, 3, 2, 4, 3, 2, 3, 2}, ge::DT_FLOAT16, {3, 7}, ge::DT_INT32, {3, 2});
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.rankSize, 7U);
+    EXPECT_EQ(result.tilingData.indicesAxis, 3);
+    EXPECT_EQ(result.tilingData.afterAxis, 2); // var 尾轴切片 (2,)
+    EXPECT_EQ(result.tilingData.sliceSize, 2UL);
+    EXPECT_EQ(result.tilingData.varInAxis, 864); // outputShapeSize(1728) / afterAxis(2)
+    // rank=7 时前 7 维为索引轴，stride 为 var 的行主序 stride
+    const uint64_t expectStride[7] = {864, 288, 144, 36, 12, 6, 2};
+    for (int32_t i = 0; i < 7; i++) {
+        EXPECT_EQ(result.tilingData.strideList[i], expectStride[i]);
+    }
 }

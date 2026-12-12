@@ -207,7 +207,7 @@ aclnnStatus aclnnScatterNdUpdate(
 
 - Input shape constraints:
   - varRef supports up to 8 dimensions, and varRef.rank is [1,8].
-  - indices has at least 2 dimensions. The rank of the last dimension of indices indicates the number of index dimensions. The rank value ranges from 1 to 7 and must satisfy rank <= varRef.rank, that is, the number of index dimensions cannot exceed the number of dimensions of varRef.
+  - indices has at least 2 dimensions. The rank of the last dimension of indices indicates the number of index dimensions. The rank value ranges from 1 to 8 and must satisfy rank <= varRef.rank, that is, the number of index dimensions cannot exceed the number of dimensions of varRef.
   - Assume the size of the last dimension of indices is a, then the shape of updates equals the shape of indices excluding the last dimension plus the shape of varRef excluding the first a dimensions. For example: if the shape of varRef is (4, 5, 6) and the shape of indices is (3, 2), then the shape of updates must be (3, 6).
 
 - Non-contiguous tensor support:

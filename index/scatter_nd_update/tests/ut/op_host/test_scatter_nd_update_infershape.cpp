@@ -50,6 +50,13 @@ TEST_F(ScatterNdUpdateInfershape, scatter_nd_update_infershape_test_1)
     RunScatterNdUpdateCase({{8, 4}, {2, 1}, {2, 4}}, {ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT}, {{8, 4}});
 }
 
+// K=8（indices末维==var.rank，元素级更新，GE图模式场景）：infershape仅透传var shape，无rank拦截
+TEST_F(ScatterNdUpdateInfershape, scatter_nd_update_infershape_rank8)
+{
+    RunScatterNdUpdateCase({{2, 3, 2, 4, 3, 2, 3, 2}, {640, 8}, {640}}, {ge::DT_FLOAT16, ge::DT_INT32, ge::DT_FLOAT16},
+                           {{2, 3, 2, 4, 3, 2, 3, 2}});
+}
+
 // 部分未知shape（-1）场景：输出透传
 TEST_F(ScatterNdUpdateInfershape, scatter_nd_update_infershape_partial_unknown)
 {
