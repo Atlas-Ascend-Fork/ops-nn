@@ -91,7 +91,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_DIM_LAUNCH_BOUND) inline void Co
 
 template <typename TX, typename Index>
 __simt_vf__ __aicore__ LAUNCH_BOUND(SORT_THREAD_DIM_LAUNCH_BOUND) inline void SimtGatherValue(
-    __ubuf__ TX* midResPtr, __ubuf__ TX* xUbLocalPtr, __ubuf__ Index* indexUb, const uint32_t outputOuterDimSize,
+    __ubuf__ TX* midResPtr, __ubuf__ TX* xUbLocalPtr, __ubuf__ Index* indexUb, const uint64_t outputOuterDimSize,
     const uint32_t innerDimSize, const uint32_t needIndexOneUb, const uint32_t outputOffset)
 {
     Index midBaseOffset = threadIdx.y * outputOffset;
@@ -119,7 +119,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_DIM_LAUNCH_BOUND) inline void Si
         if (outputSegmentIndex < 0 || outputSegmentIndex >= outputOuterDimSize) {
             continue;
         }
-        const uint64_t outputIndex = outputSegmentIndex * innerDimSize + segmentOffset;
+        const uint64_t outputIndex = static_cast<uint64_t>(outputSegmentIndex) * static_cast<uint64_t>(innerDimSize) +
+                                     static_cast<uint64_t>(segmentOffset);
         asc_atomic_add(outputGm + outputIndex, xGm[inputIndex]);
     }
 }
@@ -128,7 +129,7 @@ template <typename TX, typename Index>
 __simt_vf__ __aicore__ LAUNCH_BOUND(SORT_THREAD_DIM_LAUNCH_BOUND) inline void SegmentReduceSortSimt(
     __ubuf__ TX* inputAddr, __ubuf__ uint32_t* sortedOriginIndexAddr, __ubuf__ Index* sortedAddr,
     __ubuf__ uint32_t* cumSumAddr, __gm__ TX* outputAddr, int32_t uniqueIndexNum, uint32_t lastDim,
-    uint32_t outputOuterDimSize)
+    uint64_t outputOuterDimSize)
 {
     int32_t blockIdxVal = threadIdx.y;
     int32_t blockNum = blockDim.y;
@@ -142,7 +143,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SORT_THREAD_DIM_LAUNCH_BOUND) inline void Se
             int32_t srcOffset = sortedOriginIndexAddr[cumSumAddr[i] + tid] * lastDim + innerOffset;
             result += inputAddr[srcOffset];
         }
-        int64_t gmDstOffset = sortedAddr[cumSumAddr[i]] * lastDim + innerOffset;
+        int64_t gmDstOffset = static_cast<int64_t>(sortedAddr[cumSumAddr[i]]) * static_cast<int64_t>(lastDim) +
+                              static_cast<int64_t>(innerOffset);
         asc_atomic_add(outputAddr + gmDstOffset, result);
     }
     return;

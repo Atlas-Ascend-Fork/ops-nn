@@ -159,11 +159,18 @@ __aicore__ inline void USSKernelDeterministicBigInnerDim<X_T, IDS_T>::Init(GM_AD
     // yGm分多核清零
     uint32_t coreNum = GetBlockNum();
     initPerCore_ = outputOuterDim_ * innerDim_ / coreNum;
-    uint32_t initTailCore = outputOuterDim_ * innerDim_ - (coreNum - 1) * initPerCore_;
+    uint64_t initTailCore = outputOuterDim_ * innerDim_ - (coreNum - 1) * initPerCore_;
     initCoreReal_ = blockId_ == (coreNum - 1) ? initTailCore : initPerCore_;
     uint64_t yGmOffset = blockId_ * initPerCore_;
-    yGmInit_.SetGlobalBuffer((__gm__ X_T*)(output) + yGmOffset);
-    InitGlobalMemory(yGmInit_, initCoreReal_, (X_T)0);
+    // InitGlobalMemory 内部以 uint32 累加偏移，单次最多正确清零 2^32 个元素；
+    // 分块清零并使用 64 位块基址，避免单核清零长度 > 2^32 时尾部残留脏数据。
+    constexpr uint64_t INIT_CHUNK = 1ULL << 31;
+    for (uint64_t done = 0; done < initCoreReal_; done += INIT_CHUNK) {
+        uint64_t curNum = initCoreReal_ - done;
+        curNum = curNum > INIT_CHUNK ? INIT_CHUNK : curNum;
+        yGmInit_.SetGlobalBuffer((__gm__ X_T*)(output) + yGmOffset + done);
+        InitGlobalMemory(yGmInit_, curNum, (X_T)0);
+    }
     SyncAll();
     pipe_->Reset();
 

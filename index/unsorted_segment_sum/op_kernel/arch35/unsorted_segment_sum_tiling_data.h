@@ -99,8 +99,8 @@ struct UnsortedSegmentSumDetermTilingData {
     uint64_t innerDim;
     uint32_t tmpBufferSize;
     uint32_t rowsNumInUB;
-    uint32_t normalCoreProcessNum;
-    uint32_t tailCoreProcessNum;
+    uint64_t normalCoreProcessNum;
+    uint64_t tailCoreProcessNum;
     uint32_t usedCoreNum;
 };
 

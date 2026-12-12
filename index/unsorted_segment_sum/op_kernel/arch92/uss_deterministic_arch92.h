@@ -71,8 +71,8 @@ private:
 
     uint32_t blockId_;
     uint32_t innerDim_{1};
-    uint32_t normalCoreProcessNum_{0};
-    uint32_t tailCoreProcessNum_{0};
+    uint64_t normalCoreProcessNum_{0};
+    uint64_t tailCoreProcessNum_{0};
     uint32_t usedCoreNum_{1};
     uint64_t segmentNum_{1};
     uint32_t tmpBufferSize_{0};
@@ -164,9 +164,9 @@ __aicore__ inline void KernelUSSDeterministic<T, U>::Init(GM_ADDR x, GM_ADDR seg
     workspaceOutput_.SetGlobalBuffer((__gm__ int32_t*)workSpace + segmentNum_ * 2 + segmentNum_ * innerDim_ +
                                      KB_SIZE * 2 / sizeof(int32_t));
 
-    xGm_.SetGlobalBuffer((__gm__ T*)x + blockId_ * normalCoreProcessNum_ * innerDim_);
+    xGm_.SetGlobalBuffer((__gm__ T*)x + static_cast<uint64_t>(blockId_) * normalCoreProcessNum_ * innerDim_);
     yGm_.SetGlobalBuffer((__gm__ T*)output);
-    segmentIds_.SetGlobalBuffer((__gm__ U*)segmentIds + blockId_ * normalCoreProcessNum_);
+    segmentIds_.SetGlobalBuffer((__gm__ U*)segmentIds + static_cast<uint64_t>(blockId_) * normalCoreProcessNum_);
 
     if (blockId_ == 0) {
         InitGlobalMemory(workspaceNValue_, segmentNum_, (uint64_t)(0));
@@ -199,9 +199,9 @@ __aicore__ inline void KernelUSSDeterministic<T, U>::Process()
     if (blockId_ >= tilingData_.usedCoreNum) {
         return;
     }
-    uint32_t loopCnt = Ops::Base::CeilDiv(curCoreProcessNum_, rowsNumInUb_);
+    uint64_t loopCnt = Ops::Base::CeilDiv(curCoreProcessNum_, rowsNumInUb_);
 
-    for (uint32_t loop = 0; loop < loopCnt; ++loop) {
+    for (uint64_t loop = 0; loop < loopCnt; ++loop) {
         uint64_t curProcessRowsNum = loop == loopCnt - 1 ? curCoreProcessNum_ - (loopCnt - 1) * rowsNumInUb_ :
                                                            rowsNumInUb_;
         uint64_t segmentIdOffset = loop * rowsNumInUb_;
@@ -210,7 +210,7 @@ __aicore__ inline void KernelUSSDeterministic<T, U>::Process()
 
     PipeBarrier<PIPE_ALL>();
     SyncAll();
-    for (uint32_t loop = 0; loop < loopCnt; ++loop) {
+    for (uint64_t loop = 0; loop < loopCnt; ++loop) {
         uint64_t curProcessRowsNum = loop == loopCnt - 1 ? curCoreProcessNum_ - (loopCnt - 1) * rowsNumInUb_ :
                                                            rowsNumInUb_;
         uint64_t segmentIdOffset = loop * rowsNumInUb_;
@@ -274,7 +274,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_NUMS) inline void QuantizeAndCop
             // 跳过无效的 segmentId
             if (curSegId < 0 || curSegId >= static_cast<int64_t>(segmentNum)) {
                 if (j == curProcessRowsNum - 1 && sumValue != 0.0f) {
-                    uint32_t tmpOffset = static_cast<uint64_t>(startSegId) * innerDim + i;
+                    uint64_t tmpOffset = static_cast<uint64_t>(startSegId) * static_cast<uint64_t>(innerDim) +
+                                         static_cast<uint64_t>(i);
                     float mValueFloat = static_cast<float>(mValueWorkSpace[tmpOffset]);
                     float nValueFloat = static_cast<float>(nValueWorkSpace[static_cast<uint64_t>(startSegId)]);
                     sumValue = sumValue / (mValueFloat * nValueFloat) * scaling;
@@ -291,7 +292,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_NUMS) inline void QuantizeAndCop
             if (curSegId == startSegId) {
                 sumValue += tmpValue;
             } else {
-                uint32_t tmpOffset = static_cast<uint64_t>(startSegId) * innerDim + i;
+                uint64_t tmpOffset = static_cast<uint64_t>(startSegId) * static_cast<uint64_t>(innerDim) +
+                                     static_cast<uint64_t>(i);
                 float mValueFloat = static_cast<float>(mValueWorkSpace[tmpOffset]);
                 float nValueFloat = static_cast<float>(nValueWorkSpace[static_cast<uint64_t>(startSegId)]);
 
@@ -305,7 +307,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_NUMS) inline void QuantizeAndCop
             }
 
             if (j == curProcessRowsNum - 1) {
-                uint32_t tmpOffset = static_cast<uint64_t>(startSegId) * innerDim + i;
+                uint64_t tmpOffset = static_cast<uint64_t>(startSegId) * static_cast<uint64_t>(innerDim) +
+                                     static_cast<uint64_t>(i);
                 float mValueFloat = static_cast<float>(mValueWorkSpace[tmpOffset]);
                 float nValueFloat = static_cast<float>(nValueWorkSpace[static_cast<uint64_t>(startSegId)]);
                 sumValue = sumValue / (mValueFloat * nValueFloat) * scaling;
@@ -369,16 +372,17 @@ __aicore__ inline void KernelUSSDeterministic<T, U>::SecondUbProcess(uint64_t cu
 template <typename T, typename U>
 __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_NUMS) inline void Dequantize(
     __gm__ float* mValueWorkSpace, __gm__ uint64_t* nValueWorkSpace, __gm__ int32_t* workspaceOutput, __gm__ T* yGm,
-    uint32_t segmentNum, uint32_t innerDim, uint32_t blockId, uint32_t blockNum)
+    uint64_t segmentNum, uint64_t innerDim, uint32_t blockId, uint32_t blockNum)
 {
     float scaling = static_cast<float>(1L << 30);
+    uint64_t total = segmentNum * innerDim;
 
-    for (uint32_t i = blockId * Simt::GetThreadNum() + Simt::GetThreadIdx(); i < segmentNum * innerDim;
-         i += blockNum * Simt::GetThreadNum()) {
-        uint32_t row = i / innerDim;
-        uint32_t col = i % innerDim;
+    for (uint64_t i = static_cast<uint64_t>(blockId) * blockDim.x + threadIdx.x; i < total;
+         i += static_cast<uint64_t>(blockNum) * blockDim.x) {
+        uint64_t row = i / innerDim;
+        uint64_t col = i % innerDim;
 
-        uint32_t tmpOffset = row * innerDim + col;
+        uint64_t tmpOffset = row * innerDim + col;
         float mValueFloat = static_cast<float>(mValueWorkSpace[tmpOffset]);
         float nValueFloat = static_cast<float>(nValueWorkSpace[row]);
         float quantizedResFloat = AscendC::Simt::Cast<float, int32_t, RoundMode::CAST_RINT,
