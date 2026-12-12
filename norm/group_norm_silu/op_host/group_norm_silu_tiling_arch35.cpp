@@ -187,13 +187,13 @@ static ge::graphStatus CheckInputXShape(const gert::TilingContext* context, cons
                 return ge::GRAPH_FAILED);
     for (uint64_t i = 0; i < xDims; i++) {
         int64_t curDim = xShape.GetDim(i);
-        OP_CHECK_IF(
-            (curDim < 0),
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                context->GetNodeName(), "x", Ops::Base::ToString(xShape).c_str(),
-                ("The dim[" + std::to_string(i) + "] of x must be greater than 0, got " + std::to_string(curDim))
-                    .c_str()),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF((curDim < 0),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        context->GetNodeName(), "x", Ops::Base::ToString(xShape).c_str(),
+                        ("The dim[" + std::to_string(i) + "] of x must be greater than or equal to 0, got " +
+                         std::to_string(curDim))
+                            .c_str()),
+                    return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
 }
