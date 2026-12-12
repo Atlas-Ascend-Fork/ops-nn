@@ -243,7 +243,8 @@ TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_Nhwc_Int64
     std::vector<int64_t> pads = {0, 0};
     std::vector<int64_t> dilation = {2, 2};
     ge::DataType dtype = ge::DT_FLOAT16;
-    int64_t index_dtype = 3;
+    // 平面索引 H*W=92684^2 > INT32_MAX，argmax 必须用 int64(dtype=9)，否则被 host 校验拦截
+    int64_t index_dtype = 9;
     bool ceil_mode = false;
     std::string data_format = "NHWC";
     // 1 * 1 * 46342 * 46342 = 2147792964 > INT32_MAX(2147483647)
@@ -262,7 +263,8 @@ TEST_F(MaxPoolWithArgmaxV3TilingExtra, MaxPoolWithArgmaxV3Tiling_Simt_Nchw_Int64
     std::vector<int64_t> pads = {0, 0};
     std::vector<int64_t> dilation = {2, 2};
     ge::DataType dtype = ge::DT_FLOAT16;
-    int64_t index_dtype = 3;
+    // 平面索引 H*W=92684^2 > INT32_MAX，argmax 必须用 int64(dtype=9)，否则被 host 校验拦截
+    int64_t index_dtype = 9;
     bool ceil_mode = false;
     std::string data_format = "NCHW";
     // 1 * 1 * 46342 * 46342 = 2147792964 > INT32_MAX(2147483647)

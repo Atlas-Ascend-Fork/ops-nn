@@ -24,6 +24,7 @@ const int NCHW_DIMS = 4;
 const int KERNEL_POS = 0;
 const int STRIDE_POS = 1;
 const int PADDING_POS = 2;
+const int DTYPE_POS = 3;
 const int DILATION_POS = 4;
 const int CEIL_POS = 5;
 const int FORMAT_POS = 6;
@@ -102,6 +103,7 @@ private:
     int hDimPos = 2;
     int wDimPos = 3;
     int64_t outputDataCount = 0;
+    int64_t inputDataCount = 0;
 };
 
 } // namespace optiling

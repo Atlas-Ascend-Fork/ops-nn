@@ -70,7 +70,7 @@ private:
     ge::graphStatus GetWorkspaceSize() override;
     void DumpTilingInfo() override;
     MaxPoolWithArgmaxV3BigKernelMulCoreTilingData tiling;
-    uint32_t totalIdx{0};
+    uint64_t totalIdx{0};
     uint32_t coreNums{0};
     int64_t multiCoreNum{0};
     uint64_t kernelBlockFactorH{0};
