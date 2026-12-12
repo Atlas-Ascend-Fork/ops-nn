@@ -2405,6 +2405,8 @@ VC5@ops-nn:
         # threshold_v2
         - ops/ops-nn/activation/threshold_v2/op_host/
         - ops/ops-nn/activation/threshold_v2/op_kernel/
+        - ops/ops-nn/index/arg_max_grad/op_host/arch35/
+        - ops/ops-nn/index/arg_max_grad/op_kernel/arch35/
       opensource_style: null
       kernel_style: null
     unrelease:
@@ -2412,8 +2414,16 @@ VC5@ops-nn:
         # threshold_v2
         - ops/ops-nn/activation/threshold_v2/examples/
         - ops/ops-nn/activation/threshold_v2/tests/
+        - ops/ops-nn/index/arg_max_grad/examples/
+        - ops/ops-nn/index/arg_max_grad/tests/
       non_delivery: null
       open_source: null
+  llt:
+    ut_filter:
+      - ops/ops-nn/index/arg_max_grad/op_kernel/arch35/arg_max_grad_tiling_key.h
+      - ops/ops-nn/index/arg_max_grad/op_kernel/arch35/arg_max_grad_tiling_data.h
+      - ops/ops-nn/index/arg_max_grad/op_kernel/arch35/arg_max_grad_vf.h
+      - ops/ops-nn/index/arg_max_grad/op_kernel/arch35/arg_max_grad_nd.h
 
 VC6@ops-nn:
   src:
@@ -2429,6 +2439,8 @@ VC6@ops-nn:
         - ops/ops-nn/index/index/op_host/
         - ops/ops-nn/index/index_put_v2/op_kernel/
         - ops/ops-nn/index/index_put_v2/op_host/
+        - ops/ops-nn/optim/sparse_apply_adadelta/op_host/arch35/
+        - ops/ops-nn/optim/sparse_apply_adadelta/op_kernel/arch35/
         - ops/ops-nn/pooling/max_pool3d_grad/op_host/
         - ops/ops-nn/pooling/max_pool3d_grad/op_kernel/
       opensource_style: null
@@ -2444,8 +2456,15 @@ VC6@ops-nn:
         ## index_put_v2
         - ops/ops-nn/index/index_put_v2/examples/
         - ops/ops-nn/index/index_put_v2/tests/
+        ## sparse_apply_adadelta
+        - ops/ops-nn/optim/sparse_apply_adadelta/examples/
+        - ops/ops-nn/optim/sparse_apply_adadelta/tests/
       non_delivery: null
       open_source: null
+  llt:
+    ut_filter:
+      - ops/ops-nn/optim/sparse_apply_adadelta/op_host/
+      - ops/ops-nn/optim/sparse_apply_adadelta/op_kernel/
 
 VC7@ops-nn:
   src:
@@ -2541,8 +2560,6 @@ VC8@ops-nn:
       style:
         - ops/ops-nn/optim/sparse_apply_ftrl_v2/op_host/arch35/
         - ops/ops-nn/optim/sparse_apply_ftrl_v2/op_kernel/arch35/
-        - ops/ops-nn/optim/sparse_apply_adadelta/op_host/arch35/
-        - ops/ops-nn/optim/sparse_apply_adadelta/op_kernel/arch35/
         - ops/ops-nn/optim/sparse_apply_rms_prop/op_host/arch35/
         - ops/ops-nn/optim/sparse_apply_rms_prop/op_kernel/arch35/
         - ops/ops-nn/index/scatter_elements/op_host/arch35/
@@ -2572,8 +2589,6 @@ VC8@ops-nn:
         - ops/ops-nn/index/embedding/op_kernel/arch35/
         - ops/ops-nn/index/sparse_segment_mean/op_host/arch35/
         - ops/ops-nn/index/sparse_segment_mean/op_kernel/arch35/
-        - ops/ops-nn/index/arg_max_grad/op_host/arch35/
-        - ops/ops-nn/index/arg_max_grad/op_kernel/arch35/
         - ops/ops-nn/index/scatter/op_host/arch35/
         - ops/ops-nn/index/scatter/op_kernel/arch35/
         - ops/ops-nn/index/scatter_nd/op_host/arch35/
@@ -2609,8 +2624,6 @@ VC8@ops-nn:
       test_code:
         - ops/ops-nn/optim/sparse_apply_ftrl_v2/examples/
         - ops/ops-nn/optim/sparse_apply_ftrl_v2/tests/
-        - ops/ops-nn/optim/sparse_apply_adadelta/examples/
-        - ops/ops-nn/optim/sparse_apply_adadelta/tests/
         - ops/ops-nn/optim/sparse_apply_rms_prop/examples/
         - ops/ops-nn/optim/sparse_apply_rms_prop/tests/
         - ops/ops-nn/index/scatter_elements/examples/
@@ -2639,8 +2652,6 @@ VC8@ops-nn:
         - ops/ops-nn/index/reverse_v2/tests/
         - ops/ops-nn/index/gather_nd/examples/
         - ops/ops-nn/index/gather_nd/tests/
-        - ops/ops-nn/index/arg_max_grad/examples/
-        - ops/ops-nn/index/arg_max_grad/tests/
         - ops/ops-nn/index/scatter/example/
         - ops/ops-nn/index/scatter/tests/
         - ops/ops-nn/index/inplace_index_add/tests/
@@ -2654,8 +2665,6 @@ VC8@ops-nn:
     ut_filter:
       - ops/ops-nn/optim/sparse_apply_ftrl_v2/op_host/
       - ops/ops-nn/optim/sparse_apply_ftrl_v2/op_kernel/
-      - ops/ops-nn/optim/sparse_apply_adadelta/op_host/
-      - ops/ops-nn/optim/sparse_apply_adadelta/op_kernel/
       - ops/ops-nn/optim/sparse_apply_rms_prop/op_host/
       - ops/ops-nn/optim/sparse_apply_rms_prop/op_kernel/
       - ops/ops-nn/index/scatter_elements/op_host/
@@ -2705,10 +2714,6 @@ VC8@ops-nn:
       - ops/ops-nn/pooling/avg_pool/avg_pool_infershape.cpp
       - ops/ops-nn/pooling/avg_pool/avg_pool_infershape_common.h
       - ops/ops-nn/pooling/avg_pool/op_host/
-      - ops/ops-nn/index/arg_max_grad/op_kernel/arch35/arg_max_grad_tiling_key.h
-      - ops/ops-nn/index/arg_max_grad/op_kernel/arch35/arg_max_grad_tiling_data.h
-      - ops/ops-nn/index/arg_max_grad/op_kernel/arch35/arg_max_grad_vf.h
-      - ops/ops-nn/index/arg_max_grad/op_kernel/arch35/arg_max_grad_nd.h
 sort@ops-nn:
   src:
     release:

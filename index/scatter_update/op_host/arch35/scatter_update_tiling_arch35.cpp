@@ -199,7 +199,6 @@ ge::graphStatus ScatterUpdateTiling::GetShapeAttrsInfo()
     OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE(opName_, "get var tensor info failed."), return ret);
 
     auto varViewStride = context_->GetInputStride(VAR_IDX);
-
     // 非连续三个条件：InputIsView为true varViewStride不为空 varViewStride.GetDimNum()不为0
     if (context_->InputIsView(VAR_IDX) && varViewStride != nullptr && varViewStride->GetDimNum() != 0) {
         OP_LOGD(opName_, "start processing noncontinuous scenario shape.");
@@ -801,6 +800,25 @@ void ScatterUpdateTiling::DoDeterministicTiling()
     }
 }
 
+void ScatterUpdateTiling::CalcTileSplitParam()
+{
+    if (isAscend960DT_) {
+        // 960系列(960DT/960PR)收紧分核消除空核：CeilDiv后重算tileNum，保证 m*n 恰好覆盖所有数据
+        rowNormalNum_ = Ops::Base::CeilDiv(rowTotalNum_, rowTileNum_);
+        colNormalNum_ = Ops::Base::CeilDiv(colTotalNum_, colTileNum_);
+        rowTileNum_ = Ops::Base::CeilDiv(rowTotalNum_, rowNormalNum_);
+        colTileNum_ = Ops::Base::CeilDiv(colTotalNum_, colNormalNum_);
+        rowFormerNum_ = rowTotalNum_ - rowNormalNum_ * (rowTileNum_ - 1);
+        colFormerNum_ = colTotalNum_ - colNormalNum_ * (colTileNum_ - 1);
+        usedCoreNum_ = colTileNum_ * rowTileNum_;
+    } else {
+        rowNormalNum_ = Ops::Base::FloorDiv(rowTotalNum_, rowTileNum_);
+        colNormalNum_ = Ops::Base::FloorDiv(colTotalNum_, colTileNum_);
+        rowFormerNum_ = rowTotalNum_ - rowNormalNum_ * rowTileNum_;
+        colFormerNum_ = colTotalNum_ - colNormalNum_ * colTileNum_;
+    }
+}
+
 ge::graphStatus ScatterUpdateTiling::DoOpTiling()
 {
     uint64_t totalSize = varShape_[1] * indicesSize_;
@@ -842,21 +860,7 @@ ge::graphStatus ScatterUpdateTiling::DoOpTiling()
     if (!isSimt_) {
         templateKey_ = UPDATES_IN_SIMD;
         AutoTiling();
-        if (isAscend960DT_) {
-            // 960系列(960DT/960PR)收紧分核消除空核：CeilDiv后重算tileNum，保证 m*n 恰好覆盖所有数据
-            rowNormalNum_ = Ops::Base::CeilDiv(rowTotalNum_, rowTileNum_);
-            colNormalNum_ = Ops::Base::CeilDiv(colTotalNum_, colTileNum_);
-            rowTileNum_ = Ops::Base::CeilDiv(rowTotalNum_, rowNormalNum_);
-            colTileNum_ = Ops::Base::CeilDiv(colTotalNum_, colNormalNum_);
-            rowFormerNum_ = rowTotalNum_ - rowNormalNum_ * (rowTileNum_ - 1);
-            colFormerNum_ = colTotalNum_ - colNormalNum_ * (colTileNum_ - 1);
-            usedCoreNum_ = colTileNum_ * rowTileNum_;
-        } else {
-            rowNormalNum_ = Ops::Base::FloorDiv(rowTotalNum_, rowTileNum_);
-            colNormalNum_ = Ops::Base::FloorDiv(colTotalNum_, colTileNum_);
-            rowFormerNum_ = rowTotalNum_ - rowNormalNum_ * rowTileNum_;
-            colFormerNum_ = colTotalNum_ - colNormalNum_ * colTileNum_;
-        }
+        CalcTileSplitParam();
         CalcKernelParam();
     } else {
         DoSimtTiling();

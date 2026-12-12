@@ -957,12 +957,12 @@ bool ScatterAddTiling::IsSimdDma()
 
     // ub至少能放得下12行走ScatterDMA
     int64_t minIndicesUbFactor = MIN_INDICES_NUM_DMA;
-    int64_t minIndicesUbSize = Ops::Base::CeilAlign(MIN_INDICES_NUM_DMA * indicesDtypeSize_, ubBlock);
+    int64_t minIndicesUbSize = Ops::Base::CeilAlign(MIN_INDICES_NUM_DMA * static_cast<int64_t>(indicesDtypeSize_),
+                                                    static_cast<int64_t>(ubBlock));
     int64_t castSize = isCastIndices_ == 1 ? Ops::Base::CeilAlign(MIN_INDICES_NUM_DMA * sizeof(int64_t), ubBlock) : 0;
-    int64_t needUbSize = minIndicesUbFactor * normBlockCol_ * updatesDtypeSize_ * BUFFER_NUM + minIndicesUbSize +
-                         castSize;
-
-    // bool isSimdDma = ubSize_ >= needUbSize && normBlockRow_ >= MIN_INDICES_NUM_DMA;
+    int64_t needUbSize = minIndicesUbFactor * static_cast<int64_t>(normBlockCol_) *
+                             static_cast<int64_t>(updatesDtypeSize_) * static_cast<int64_t>(BUFFER_NUM) +
+                         minIndicesUbSize + castSize;
     bool isSimdDma = ubSize_ >= needUbSize;
     isCastIndices_ = isSimdDma ? isCastIndices_ : 0;
 
