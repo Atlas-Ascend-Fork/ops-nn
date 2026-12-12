@@ -27,7 +27,7 @@
 // 登记 canndev 旧融合 pass 名字，名字/类型/attr 照抄 canndev 的 REG_PASS/REGISTER_PASS
 // attr：FORBIDDEN_CLOSE=0x01、SINGLE_SCENE_OPEN=0x04；3 参 REGISTER_PASS 默认 0
 // 只登记 nn 仓实现 Stage 为 kCompatibleInherited 且 canndev 有同名注册的 pass；下列两类不登记：
-//   1. canndev 有同名注册但 nn 实现 Stage 为 kAfterInferShape(7 个)/kAfterBuiltinFusionPass(12 个)，
+//   1. canndev 有同名注册但 nn 实现位于其他阶段，例如 kBeforeInferShape，
 //      不在 kCompatibleInherited 表里，登记后 fe 查不到实现会报 "pattern fusion is nullptr"
 //   2. canndev 无同名注册的 9 个 nn 新增 pass（如 SoftmaxGradExtFusionPass，canndev 注册名为
 //      SoftmaxGradExtFusion），无 fe 表名字需要接管
@@ -44,12 +44,12 @@
 //   - MatmulQuantToFixpipeFusionPass 实现额外依赖 OriginDataType 公共 API（同版本号的不同 CANN 包
 //     API 可用性可能不同），桩单独复刻弱符号探测
 // 白名单说明（对照 opbase 仓 scripts/fusion_config/fusion_pass/config/support_fusion_pass.json，
-// 实际生效以部署环境 OPP 白名单为准）：68 个中 64 个在 3510(ascend950) 名单内、正常生效；
+// 实际生效以部署环境 OPP 白名单为准）：下列 3 个以外的登记项在 3510(ascend950) 名单内、正常生效；
 // 其余 3 个（仅 5102 名单的 Conv2DTransposeWeightTransFusionPass，及名单暂未收录的
 // QuantBatchMatmulV3TransposeLimitFusionPass、WeightQuantBatchMatmulV2TransposeNZFusionPass）
 // fe 会 force close 跳过，待白名单侧补录后生效，故保留登记
 
-// ===== 编译门槛 9.0 组（23 个）：实现无编译守卫或守卫为 90000000 =====
+// ===== 编译门槛 9.0 组：实现无编译守卫或守卫为 90000000 =====
 STUB_REG_PASS("AInplaceAddFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x04, 90000000);
 STUB_REG_PASS("AInplaceSubFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x04, 90000000);
 STUB_REG_PASS("AInplaceUpdateFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x04, 90000000);
@@ -63,9 +63,6 @@ STUB_REG_PASS("MatmulReshapeTransposeFusionPass", fe::BUILT_IN_GRAPH_PASS, 0, 90
 STUB_REG_PASS("MatmulToGemmOpFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x04, 90000000);
 STUB_REG_PASS("MatMulToMatmulV3FusionPass", fe::BUILT_IN_GRAPH_PASS, 0x01, 90000000);
 STUB_REG_PASS("MatMulUnsqueezeSqueezeFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x04, 90000000);
-STUB_REG_PASS("MaxPoolFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x01, 90000000);
-STUB_REG_PASS("MaxPoolGradWithArgmaxV3FusionPass", fe::BUILT_IN_GRAPH_PASS, 0x01, 90000000);
-STUB_REG_PASS("MaxPoolWithArgmaxV3FusionPass", fe::BUILT_IN_GRAPH_PASS, 0x01, 90000000);
 STUB_REG_PASS("QuantBatchMatmulV4ToV3FusionPass", fe::BUILT_IN_GRAPH_PASS, 0x01, 90000000);
 STUB_REG_PASS("TensorScatterAddFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x01, 90000000);
 STUB_REG_PASS("TensorScatterUpdateFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x01, 90000000);

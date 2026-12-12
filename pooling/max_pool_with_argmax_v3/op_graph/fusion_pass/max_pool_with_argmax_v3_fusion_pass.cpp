@@ -51,8 +51,6 @@
 #include "ge/ge_utils.h"
 #include "platform/platform_info.h"
 
-// D1 scenario: uses kCompatibleInherited stage (9.0.0+).
-// Strategy: compile-time macro guard + runtime version check + overall silence.
 #define GE_COMPILER_VERSION_900 90000000
 
 using namespace ge;
@@ -385,18 +383,6 @@ GraphUniqPtr MaxPoolWithArgmaxV3FusionPass::Replacement(const std::unique_ptr<Ma
 }
 
 #if GE_COMPILER_VERSION_NUM >= GE_COMPILER_VERSION_900
-namespace {
-CustomPassStage GetMaxPoolWithArgmaxV3FusionPassStage()
-{
-    int32_t version = 0;
-    char geCompilerName[] = "ge_compiler";
-    aclsysGetVersionNum(geCompilerName, &version);
-    if (version >= GE_COMPILER_VERSION_900) {
-        return CustomPassStage::kCompatibleInherited;
-    }
-    return CustomPassStage::kBeforeInferShape;
-}
-} // namespace
-REG_FUSION_PASS(MaxPoolWithArgmaxV3FusionPass).Stage(GetMaxPoolWithArgmaxV3FusionPassStage());
+REG_FUSION_PASS(MaxPoolWithArgmaxV3FusionPass).Stage(CustomPassStage::kBeforeInferShape);
 #endif
 } // namespace ops
