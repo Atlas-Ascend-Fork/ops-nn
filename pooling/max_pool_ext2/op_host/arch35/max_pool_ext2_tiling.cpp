@@ -83,37 +83,6 @@ static ge::graphStatus ValidateDtype(gert::TilingContext* context)
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus ValidateFormat(gert::TilingContext* context)
-{
-    // 契约依据：def.cpp 注册 x/y 的 Format/UnknownShapeFormat 均仅为 FORMAT_ND，
-    // README 约束说明同。内核直编路径（不经 GE 图构图校验）需在此拦截越界 format；
-    // kernel 按 ND 连续布局对 GM 线性寻址，origin 与 storage format 都必须为 ND。
-    const char* opName_ = "MaxPoolExt2";
-    auto inputDesc = context->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
-    ge::Format inOrigin = inputDesc->GetFormat().GetOriginFormat();
-    ge::Format inStorage = inputDesc->GetFormat().GetStorageFormat();
-    OP_CHECK_IF(inOrigin != ge::FORMAT_ND || inStorage != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "x format",
-                                                      (std::to_string(static_cast<int32_t>(inOrigin)) + "/" +
-                                                       std::to_string(static_cast<int32_t>(inStorage)))
-                                                          .c_str(),
-                                                      "origin and storage format must be ND"),
-                return ge::GRAPH_FAILED);
-    auto outputDesc = context->GetOutputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, outputDesc);
-    ge::Format outOrigin = outputDesc->GetFormat().GetOriginFormat();
-    ge::Format outStorage = outputDesc->GetFormat().GetStorageFormat();
-    OP_CHECK_IF(outOrigin != ge::FORMAT_ND || outStorage != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "y format",
-                                                      (std::to_string(static_cast<int32_t>(outOrigin)) + "/" +
-                                                       std::to_string(static_cast<int32_t>(outStorage)))
-                                                          .c_str(),
-                                                      "origin and storage format must be ND"),
-                return ge::GRAPH_FAILED);
-    return ge::GRAPH_SUCCESS;
-}
-
 static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, int64_t& coreNum)
 {
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
@@ -251,11 +220,6 @@ static ge::graphStatus Tiling4MaxPoolExt2(gert::TilingContext* context)
     // 2. 校验输入 dtype
     OP_CHECK_IF(ValidateDtype(context) != ge::GRAPH_SUCCESS,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "x", "invalid", "ValidateDtype error"),
-                return ge::GRAPH_FAILED);
-
-    // 2.1 校验输入/输出 format（契约：仅支持 ND）
-    OP_CHECK_IF(ValidateFormat(context) != ge::GRAPH_SUCCESS,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "format", "invalid", "ValidateFormat error"),
                 return ge::GRAPH_FAILED);
 
     // 3. 获取输入 shape
