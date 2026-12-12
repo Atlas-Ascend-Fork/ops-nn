@@ -46,9 +46,6 @@ public:
     __aicore__ inline int64_t ProcessRowSeg(int64_t g, int64_t o, int64_t inRow, int64_t rem);
 
 private:
-    using SelT = typename SelectTypeTrait<T>::Type;
-    constexpr static bool NEED_CAST = !IsSameType<T, SelT>::value;
-
     __aicore__ inline void CopyInCommon(int64_t varOffset, int64_t len);
     __aicore__ inline void CopyInIdxUpd(int64_t idxOffset, int64_t len);
     __aicore__ inline void GenAssist(int64_t kStart, int64_t rows, int64_t rowLen, int64_t rowStride);
@@ -81,7 +78,6 @@ private:
     TQue<TPosition::VECIN, 1> updQue_; // updates(原始 dtype), 同上
     TQue<TPosition::VECOUT, 1> outQue_;
     TBuf<TPosition::VECCALC> maskBuf_; // Compare 的位掩码(1 bit/元素)
-    TBuf<TPosition::VECCALC> selBuf_;  // int8 借道 half 的三块暂存(其余 dtype 不占用)
 
     int64_t dimSize_ = 0;
     int64_t inner_ = 0;
@@ -94,7 +90,6 @@ private:
     bool alignedFill_ = false; // 铺 tile 时行起点是否 32B 对齐(是则 UB→UB 拷贝, 否则非对齐流式写)
     bool compactRows_ = false; // 行在 UB 里紧排(一次连续搬运); false 为按行补齐(每行一个 burst)
     int64_t rowsPerChunk_ = 1; // inner 较小时一次合并搬运多少行(摊薄每行的 GM 事务开销)
-    int64_t maxChunk_ = 0;     // selBuf_ 每段(var/out/updates)的容量, 单位: 元素
     int64_t startElem_ = 0;
     int64_t endElem_ = 0;
 
@@ -143,7 +138,6 @@ __aicore__ inline void ArgMaxGradND<T, INNER_IS_ONE>::Init(GM_ADDR var, GM_ADDR 
     // 内核侧二次对齐会让实际占用偏离 host 的 UB 预算, 且各 buffer 起点会偏离向量寄存器整宽
     // 边界 —— 实测 errcode 340(VEC 访问 UB 地址未对齐), 且只在 inner>1(多申请 idx/upd 两块,
     // 后续 buffer 偏移整体变化)时暴露。
-    int64_t chunkAlign = colsPerChunk_;
     pipe_->InitBuffer(varQue_, BUFFER_NUM, static_cast<uint32_t>(tiling->tBufBytes));
     // i32BufBytes==0 表示本形状的轴下标全部由寄存器生成(inner==1 或逐行直算档), 不开这块缓冲
     if (tiling->i32BufBytes > 0) {
@@ -154,7 +148,6 @@ __aicore__ inline void ArgMaxGradND<T, INNER_IS_ONE>::Init(GM_ADDR var, GM_ADDR 
     pipe_->InitBuffer(idxQue_, BUFFER_NUM, static_cast<uint32_t>(tiling->idxBufBytes));
     pipe_->InitBuffer(updQue_, BUFFER_NUM, static_cast<uint32_t>(tiling->updBufBytes));
     pipe_->InitBuffer(maskBuf_, static_cast<uint32_t>(tiling->maskBufBytes));
-    maxChunk_ = chunkAlign;
     // 多行合并的布局参数一律取 host 算好的值, 内核不再自行推导:
     // 曾在内核侧按 inner_ 推导行跨度, 导致 assist 逐行写 Duplicate(assistL[r*inner_], ...)
     // 的目的地址在 inner_ 非 8 整数倍时偏离 32B 边界(真机 aivec errcode 340)。
@@ -165,10 +158,6 @@ __aicore__ inline void ArgMaxGradND<T, INNER_IS_ONE>::Init(GM_ADDR var, GM_ADDR 
     directRows_ = (tiling->mergeMode == MERGE_MODE_COMPACT_DIRECT);
     alignedFill_ = (tiling->mergeMode != MERGE_MODE_PAD) && (tiling->mergeMode != MERGE_MODE_COMPACT_STREAM);
     compactRows_ = (tiling->mergeMode != MERGE_MODE_PAD);
-    if constexpr (NEED_CAST) {
-        // var / out / updates 三段 half 暂存(字节数同样由 host 算好)
-        pipe_->InitBuffer(selBuf_, static_cast<uint32_t>(tiling->selBufBytes));
-    }
 }
 
 template <typename T, bool INNER_IS_ONE>
@@ -402,7 +391,7 @@ __aicore__ inline void ArgMaxGradND<T, INNER_IS_ONE>::CopyOutRowsPad(int64_t var
     outQue_.FreeTensor(outL);
 }
 
-// 整段一次比较 + 一次选择。行尾补齐出来的 lane 里是脏数据, 但写回只取每行前 inner 个元素, 无影响。
+// 整段一次比较 + 一次选择。行尾补齐出来的 lane 不参与写回: CopyOutRowsPad 只取每行前 inner 个元素。
 template <typename T, bool INNER_IS_ONE>
 __aicore__ inline void ArgMaxGradND<T, INNER_IS_ONE>::ComputePad(int64_t rows)
 {

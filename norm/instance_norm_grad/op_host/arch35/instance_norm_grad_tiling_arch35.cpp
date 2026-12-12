@@ -33,6 +33,7 @@ constexpr uint16_t OUTPUT_IDX_PDGAMMA = 1;
 constexpr uint16_t OUTPUT_IDX_PDBETA = 2;
 constexpr uint16_t DIM0 = 0;
 constexpr uint16_t MIN_X_DIM = 2;
+constexpr uint16_t MAX_X_DIM = 8; // FORMAT_ND 秩上限
 constexpr uint8_t SCHEDULE_MODE = 1;
 
 enum class INGDtypeKey : int { FLOAT = 1, HALF = 2 };
@@ -80,9 +81,9 @@ ge::graphStatus InstanceNormGradRegBaseTiling::GetShapeAttrsInfo()
     auto dyShape = dyShapePtr->GetStorageShape();
     auto dimNum = dyShape.GetDimNum();
     OP_CHECK_IF(
-        (dimNum < MIN_X_DIM),
+        (dimNum < MIN_X_DIM || dimNum > MAX_X_DIM),
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "dy", Ops::Base::ToString(dyShape).c_str(),
-                                              "dy must have at least 2 dims [N, ..., C]"),
+                                              "dy must have 2 to 8 dims [N, ..., C] (FORMAT_ND rank limit is 8)"),
         return ge::GRAPH_FAILED);
     N_ = dyShape.GetDim(DIM0);
     C_ = dyShape.GetDim(dimNum - 1);
@@ -416,11 +417,27 @@ uint64_t InstanceNormGradRegBaseTiling::GetTilingKey() const
 
 ge::graphStatus InstanceNormGradRegBaseTiling::GetWorkspaceSize()
 {
+    // workspace = WORKSPACE_COPIES 份 N*C 个 fp32, 随 N、C 线性增长。乘法定点溢出会把预留截小,
+    // 内核随后在越界的 workspace 上读写, 故先拦截溢出。C_=0(空通道)走空 tensor 分支,
+    // 除法前必须排除(评审 yolic: INT64_MAX/C_ 在 C_=0 时除零)。
+    if (C_ != 0) {
+        OP_CHECK_IF(
+            (N_ > INT64_MAX / C_),
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context_->GetNodeName(), "N and C", "product overflows int64",
+                                                   "reduce N*C or use a smaller shape"),
+            return ge::GRAPH_FAILED);
+    }
+    // C_=0 时 N*C=0, 无溢出风险, 直接按空记账。
     reduceNCnt_ = N_;
     workSpaceSize_ = reduceNCnt_ * C_;
 
     auto workspaces = context_->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
+    OP_CHECK_IF(
+        (workSpaceSize_ > INT64_MAX / (static_cast<int64_t>(WORKSPACE_COPIES) * FLOAT_DTYPE_BYTES)),
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context_->GetNodeName(), "usrWorkspaceSize",
+                                               "workspace size overflows int64", "reduce N*C or use a smaller shape"),
+        return ge::GRAPH_FAILED);
     int64_t usrWorkspaceSize = static_cast<int64_t>(WORKSPACE_COPIES) * workSpaceSize_ * FLOAT_DTYPE_BYTES;
     if (mSplit_ > 1) {
         const int64_t cAlign = Ops::Base::CeilAlign(cTile_, static_cast<int64_t>(vectorLen_));

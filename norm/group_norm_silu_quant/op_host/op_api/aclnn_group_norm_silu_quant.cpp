@@ -85,10 +85,13 @@ static bool CheckAttr(const aclTensor* self, int64_t group, double eps, bool act
     // 检查group是否大于0
     OP_CHECK(group > 0, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected group to be greater than 0, got %ld.", group),
              return false);
-    OP_CHECK(self->GetViewShape()[0] > 0,
+    // 空 Tensor(任一维为 0)不拒绝 N/C 为 0: 由 GetWorkspaceSize 的 IsEmpty 分支按契约空进空出
+    // (meanOut=0, rstdOut=NAN), 与图模式 tiling 的 empty 语义一致; CheckAttr 先于该分支执行。
+    const bool isEmpty = self->IsEmpty();
+    OP_CHECK(isEmpty || self->GetViewShape()[0] > 0,
              OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected N to be greater than 0, got %ld.", self->GetViewShape()[0]),
              return false);
-    OP_CHECK(self->GetViewShape()[1] > 0,
+    OP_CHECK(isEmpty || self->GetViewShape()[1] > 0,
              OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected C to be greater than 0, got %ld.", self->GetViewShape()[1]),
              return false);
     // 检查eps是否大于0

@@ -88,7 +88,7 @@ English | [简体中文](./README.md)
 
 ### Product Differences
 
-- <term>Ascend 950PR&950DT products</term>: support 4D NCHW and NHWC; support dynamic dimensions under a fixed 4D rank, and do not support dynamic rank.
+- <term>Ascend 950PR&950DT products</term>: support 4D NCHW and NHWC; support dynamic dimensions under a fixed 4D rank.
 - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas 200I/500 A2 inference products</term>, <term>Atlas inference products</term>, and <term>Atlas training products</term>: support 4D NCHW and NHWC.
 
 ## Constraints
@@ -100,11 +100,11 @@ English | [简体中文](./README.md)
 
 ### Supplementary constraints of only <term>Ascend 950PR&950DT products</term>
 
-- Dynamic dimensions are supported under a fixed 4D rank; dynamic rank is not supported.
+- Dynamic dimensions are supported under a fixed 4D rank.
 - Under NCHW, the spatial dimensions are the H and W axes of `x`; under NHWC, the rule is equivalent.
-- `sum` and `square_sum` must always use the same logical format as `x`, and their shapes are exactly [N,C,1,1] or [N,1,1,C].
+- The shapes of `sum` and `square_sum` are [N,C,1,1] or [N,1,1,C], with N and C identical to those of `x`.
 - When both `gamma` and `beta` are provided, both must use the same logical format as `x`. Each supports G=1 or G=N; the two G values may differ, and C must match `x`.
-- When both `mean` and `variance` are provided, both must use the same logical format as `x`, and their shapes match `sum`.
+- When both `mean` and `variance` are provided, their shapes must be the same as that of `sum`.
 - The four optional inputs can each be absent independently. The affine branch is enabled only when both `gamma` and `beta` are provided; the sliding update branch is enabled only when both `mean` and `variance` are provided. Half pairs can be passed in, but an isolated input is not read. An isolated input is still validated for FP32, 4D, NCHW/NHWC, and spatial dimensions of 1; its G/N/C coupling with `x` is not validated.
 - When N=0 or C=0, the operator treats it as an empty tensor. When both N and C are greater than 0, H and W must be greater than 0.
 - When R=1, the unbiased variance is defined as 0.

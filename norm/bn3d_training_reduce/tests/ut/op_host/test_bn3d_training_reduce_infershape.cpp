@@ -372,15 +372,17 @@ TEST_F(BN3DTrainingReduceInferTest, infer_shape_public_empty_tensor_axis_matrix_
         std::vector<int64_t> inputDims;
         std::vector<int64_t> outputDims;
         ge::Format format;
+        ge::graphStatus expectedStatus;
     };
     const std::vector<InferCase> cases = {
-        {"ncdhw_rank2_channel_zero", {2, 0}, {0}, ge::FORMAT_NCDHW},
-        {"ncdhw_rank3_channel_zero", {2, 0, 3}, {0}, ge::FORMAT_NCDHW},
-        {"ncdhw_rank4_channel_zero", {2, 0, 3, 4}, {0}, ge::FORMAT_NCDHW},
-        {"ncdhw_rank5_channel_zero", {2, 0, 3, 4, 5}, {0}, ge::FORMAT_NCDHW},
-        {"ndhwc_channel_zero", {2, 3, 4, 5, 0}, {0}, ge::FORMAT_NDHWC},
-        {"ndhwc_all_axes_zero", {0, 0, 0, 0, 0}, {0}, ge::FORMAT_NDHWC},
-        {"ndhwc_reduction_axes_zero_channel_positive", {0, 0, 0, 0, 7}, {7}, ge::FORMAT_NDHWC},
+        {"ncdhw_rank2_channel_zero", {2, 0}, {0}, ge::FORMAT_NCDHW, ge::GRAPH_SUCCESS},
+        {"ncdhw_rank3_channel_zero", {2, 0, 3}, {0}, ge::FORMAT_NCDHW, ge::GRAPH_SUCCESS},
+        {"ncdhw_rank4_channel_zero", {2, 0, 3, 4}, {0}, ge::FORMAT_NCDHW, ge::GRAPH_SUCCESS},
+        {"ncdhw_rank5_channel_zero", {2, 0, 3, 4, 5}, {0}, ge::FORMAT_NCDHW, ge::GRAPH_SUCCESS},
+        {"ndhwc_channel_zero", {2, 3, 4, 5, 0}, {0}, ge::FORMAT_NDHWC, ge::GRAPH_SUCCESS},
+        {"ndhwc_all_axes_zero", {0, 0, 0, 0, 0}, {0}, ge::FORMAT_NDHWC, ge::GRAPH_SUCCESS},
+        // C>0 时 N 与空间规约维必须为正（README:86 与 tiling 契约）：N=0 拒绝
+        {"ndhwc_reduction_axes_zero_channel_positive", {0, 0, 0, 0, 7}, {}, ge::FORMAT_NDHWC, ge::GRAPH_FAILED},
     };
 
     for (const auto& testCase : cases) {
@@ -389,8 +391,10 @@ TEST_F(BN3DTrainingReduceInferTest, infer_shape_public_empty_tensor_axis_matrix_
         auto testOp = ge::op::BN3DTrainingReduce("BN3DTrainingReduce");
         TENSOR_INPUT_WITH_SHAPE(testOp, x, testCase.inputDims, ge::DT_FLOAT, testCase.format, shapeRange);
 
-        EXPECT_EQ(InferShapeTest(testOp), ge::GRAPH_SUCCESS);
-        EXPECT_EQ(testOp.GetOutputDesc(0).GetShape().GetDims(), testCase.outputDims);
-        EXPECT_EQ(testOp.GetOutputDesc(1).GetShape().GetDims(), testCase.outputDims);
+        EXPECT_EQ(InferShapeTest(testOp), testCase.expectedStatus);
+        if (testCase.expectedStatus == ge::GRAPH_SUCCESS) {
+            EXPECT_EQ(testOp.GetOutputDesc(0).GetShape().GetDims(), testCase.outputDims);
+            EXPECT_EQ(testOp.GetOutputDesc(1).GetShape().GetDims(), testCase.outputDims);
+        }
     }
 }

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "infershape_test_util.h"
+#include "util/shape_util.h"
 #include "kernel_run_context_facker.h"
 #include "register/op_impl_registry.h"
 #include "../../../op_graph/in_training_update_v2_proto.h"
@@ -79,9 +80,13 @@ TEST(INTrainingUpdateV2InferShape, CopiesNhwcDynamicDimensionsWithoutInventingVa
     EXPECT_EQ(result.batchMean, CreateShape({-1, 1, 1, -1}));
 }
 
-TEST(INTrainingUpdateV2InferShape, RejectsUnknownRank)
+TEST(INTrainingUpdateV2InferShape, AcceptsUnknownRank)
 {
-    EXPECT_EQ(RunInferShape({-2}, {-2}, ge::DT_FLOAT, ge::FORMAT_NCHW).status, ge::GRAPH_FAILED);
+    const auto result = RunInferShape({-2}, {-2}, ge::DT_FLOAT, ge::FORMAT_NCHW);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_TRUE(Ops::Base::IsUnknownRank(result.y));
+    EXPECT_TRUE(Ops::Base::IsUnknownRank(result.batchMean));
+    EXPECT_TRUE(Ops::Base::IsUnknownRank(result.batchVariance));
 }
 
 TEST(INTrainingUpdateV2InferShape, RejectsNonFourDimensionalSum)

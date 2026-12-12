@@ -455,7 +455,7 @@ TEST_F(ArgMaxGradTiling, test_tiling_negative_dimension_layout_equivalent)
     EXPECT_EQ(keyNeg, keyPos);
 }
 
-// rank 1~9 全区间(含 >8): 每一档都要能出 tiling, 且 totalElems 等于形状连乘
+// 政策 format_nd_rank_domain: rank 1~8 全区间每档都要能出 tiling, totalElems 等于形状连乘; rank 9 必须被拒绝
 TEST_F(ArgMaxGradTiling, test_tiling_rank_full_range)
 {
     for (int64_t rank = 1; rank <= 9; ++rank) {
@@ -468,6 +468,10 @@ TEST_F(ArgMaxGradTiling, test_tiling_rank_full_range)
         uint32_t blockDim = 0;
         ArgMaxGradArch35TilingData td{};
         ArgMaxGradCase c{shape, rank - 1, ge::DT_FLOAT};
+        if (rank > 8) {
+            EXPECT_NE(DoArgMaxGradTilingCase(c, tilingKey, blockDim, &td), ge::GRAPH_SUCCESS) << "rank=" << rank;
+            continue;
+        }
         EXPECT_EQ(DoArgMaxGradTilingCase(c, tilingKey, blockDim, &td), ge::GRAPH_SUCCESS) << "rank=" << rank;
         EXPECT_EQ(td.totalElems, expect) << "rank=" << rank;
         EXPECT_EQ(td.dimSize, shape[static_cast<size_t>(rank - 1)]) << "rank=" << rank;

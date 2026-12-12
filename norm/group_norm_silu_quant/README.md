@@ -138,7 +138,7 @@
 - `gamma`、`beta`的shape需为`[C]`，数据类型与`x`一致。
 - `quantScale`的shape需为`[1]`（per-tensor）或`[C]`（per-channel）。
 - 本节描述算子（图模式）的约束。aclnn接口另有其自身约束，参见[aclnnGroupNormSiluQuant](docs/aclnnGroupNormSiluQuant.md)。
-- 支持空Tensor：N（第0维）与C（第1维）需大于0，其余维度可为0；此时`yOut`为空，`meanOut`填充为0、`rstdOut`填充为NAN。
+- 支持空Tensor：`yOut`为空 Tensor；`meanOut`填充为0、`rstdOut`填充为NAN。
 
 ## 调用说明
 

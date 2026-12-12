@@ -32,8 +32,9 @@ protected:
     ge::graphStatus PostTiling() override;
 
 private:
-    void CalcUsedCoreNumGamma();
+    ge::graphStatus CalcUsedCoreNumGamma();
     ge::graphStatus CalcuTilingData();
+    ge::graphStatus CheckEmptyContract();
     uint64_t NearestLowerPowerOfTwo(int32_t tmp);
     void SetTilingData();
 

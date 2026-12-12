@@ -33,6 +33,7 @@
  */
 
 #include <string>
+#include <vector>
 #include <graph/utils/type_utils.h>
 #include "log/log.h"
 #include "register/op_impl_registry.h"
@@ -72,6 +73,65 @@ inline void SetChannelVectorOutputShape(gert::Shape* shape, int64_t c)
 {
     shape->SetDimNum(1);
     shape->SetDim(0, c);
+}
+
+// 镜像 tiling 的空 Tensor 契约（ParseChannelFirstShape/ParseNdc1hwc0Shape）：
+// C==0（NDC1HWC0 为 C1==0 或 C0==0）空进空出；C>0 时 N 与全部空间规约维必须为正；
+// 静态负维（-1 动态维除外）拒绝。
+static ge::graphStatus ValidateXDimValues(gert::InferShapeContext* context, const gert::Shape* xShape,
+                                          ge::Format originFormat)
+{
+    if (Ops::Base::IsUnknownRank(*xShape)) {
+        return ge::GRAPH_SUCCESS;
+    }
+    const size_t dimNum = xShape->GetDimNum();
+    for (size_t i = 0; i < dimNum; ++i) {
+        const int64_t dim = xShape->GetDim(i);
+        OP_CHECK_IF(
+            dim < 0 && dim != UNKNOWN_DIM,
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(*xShape).c_str(),
+                                                  "shape dimensions must be non-negative"),
+            return ge::GRAPH_FAILED);
+    }
+    auto checkReduceDimsPositive = [&](const std::vector<size_t>& reduceIdx) -> bool {
+        for (size_t i : reduceIdx) {
+            const int64_t dim = xShape->GetDim(i);
+            if (dim <= 0 && dim != UNKNOWN_DIM) {
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(*xShape).c_str(),
+                                                      "N and spatial reduction dimensions must be positive when the "
+                                                      "channel dimension is not 0");
+                return false;
+            }
+        }
+        return true;
+    };
+    if (originFormat == FORMAT_NDHWC) {
+        const int64_t c = xShape->GetDim(NDHWC_C_IDX);
+        if (c == 0 || c == UNKNOWN_DIM) {
+            return ge::GRAPH_SUCCESS;
+        }
+        return checkReduceDimsPositive(std::vector<size_t>({0, 1, 2, 3})) ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED;
+    }
+    if (originFormat == FORMAT_NCDHW) {
+        const int64_t c = xShape->GetDim(NCDHW_C_IDX);
+        if (c == 0 || c == UNKNOWN_DIM) {
+            return ge::GRAPH_SUCCESS;
+        }
+        std::vector<size_t> reduceIdx = {0};
+        for (size_t i = NCDHW_C_IDX + 1; i < dimNum; ++i) {
+            reduceIdx.push_back(i);
+        }
+        return checkReduceDimsPositive(reduceIdx) ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED;
+    }
+    if (originFormat == FORMAT_NDC1HWC0) {
+        const int64_t c1 = xShape->GetDim(NDC1HWC0_C1_IDX);
+        const int64_t c0 = xShape->GetDim(NDC1HWC0_C0_IDX);
+        if (c1 == 0 || c0 == 0 || c1 == UNKNOWN_DIM || c0 == UNKNOWN_DIM) {
+            return ge::GRAPH_SUCCESS;
+        }
+        return checkReduceDimsPositive(std::vector<size_t>({0, 1, 3, 4})) ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED;
+    }
+    return ge::GRAPH_SUCCESS;
 }
 
 // 按 origin format 推 sum 的 shape。origin format 唯一确定通道轴位置与允许的 rank；
@@ -137,6 +197,9 @@ static ge::graphStatus InferShape4BN3DTrainingReduce(gert::InferShapeContext* co
     const ge::Format originFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(xDesc->GetOriginFormat()));
     OP_CHECK_IF(InferSumShapeByOriginFormat(context, xShape, originFormat, sumShape) != ge::GRAPH_SUCCESS,
                 OP_LOGD(context->GetNodeName(), "InferSumShapeByOriginFormat failed"), return ge::GRAPH_FAILED);
+
+    OP_CHECK_IF(ValidateXDimValues(context, xShape, originFormat) != ge::GRAPH_SUCCESS,
+                OP_LOGD(context->GetNodeName(), "ValidateXDimValues failed"), return ge::GRAPH_FAILED);
 
     // 两个输出的 shape 恒一致。
     *squareSumShape = *sumShape;

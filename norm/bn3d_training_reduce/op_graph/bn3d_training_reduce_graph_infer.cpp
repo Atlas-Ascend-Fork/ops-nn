@@ -14,6 +14,7 @@
  *        InferDataType 仅图场景使用，故落在 op_graph；InferShape 图与单算子共用，留在 op_host。
  */
 
+#include <string>
 #include "log/log.h"
 #include "platform/platform_info.h"
 #include "register/register_custom_pass.h"
@@ -23,6 +24,7 @@ namespace ops {
 namespace {
 // 与 op_host/bn3d_training_reduce_tiling.h 里的同名常量取值一致；两处分属 op_graph 与
 // op_host，不跨层 include，故各留一份，靠 REG_OP 的输出序（sum, square_sum）约束。
+constexpr size_t INPUT_X_INDEX = 0;
 constexpr size_t OUTPUT_SUM_INDEX = 0;
 constexpr size_t OUTPUT_SQUARE_SUM_INDEX = 1;
 
@@ -39,6 +41,12 @@ bool IsDenseChannelPlatform()
 static ge::graphStatus InferDataType4BN3DTrainingReduce(gert::InferDataTypeContext* context)
 {
     OP_LOGD(context->GetNodeName(), "Begin to do InferDataType4BN3DTrainingReduce");
+    // 与 tiling CheckDtypeValid 同一 dtype 域，避免非法 dtype 在 Host 推导阶段放行、tiling 阶段才拒绝。
+    const ge::DataType xDtype = context->GetInputDataType(INPUT_X_INDEX);
+    OP_CHECK_IF(xDtype != ge::DT_FLOAT16 && xDtype != ge::DT_FLOAT && xDtype != ge::DT_BF16,
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "x", std::to_string(static_cast<int>(xDtype)).c_str(),
+                                          "FLOAT16, FLOAT or BFLOAT16"),
+                return ge::GRAPH_FAILED);
     // 输出恒 fp32（不随输入 dtype，fp16 / bf16 在内核内提升为 fp32 累加）。
     context->SetOutputDataType(OUTPUT_SUM_INDEX, ge::DT_FLOAT);
     context->SetOutputDataType(OUTPUT_SQUARE_SUM_INDEX, ge::DT_FLOAT);

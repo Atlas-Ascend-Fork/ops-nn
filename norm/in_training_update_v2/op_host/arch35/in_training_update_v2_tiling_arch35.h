@@ -46,6 +46,7 @@ private:
     ge::graphStatus ValidateRequiredInputs();
     ge::graphStatus ValidateOptionalInputs();
     ge::graphStatus ValidateOutputs();
+    bool CheckStatOutput(size_t index, const char* name) const;
     ge::graphStatus CalculateNormalTiling();
     ge::graphStatus FillTilingData();
 
