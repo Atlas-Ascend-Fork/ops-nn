@@ -3681,16 +3681,6 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>norm</td>
-    <td><a href="../../norm/bn3d_training_update_grad/README_en.md">bn3d_training_update_grad</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✗</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>Per-channel parameter gradient reduction of 3D Batch Normalization training backward. Given the backward gradient grads, the forward input x, and the per-channel statistics batch_mean/batch_variance, it reduces along the batch and spatial dimensions to obtain the gradients diff_scale/diff_offset (fp32) of the scaling factor and bias. Supports NCDHW/NCHW/NHWC layouts. It is used together with BN3DTrainingUpdate.</td>
-  </tr>
-  <tr>
-    <td>norm</td>
     <td><a href="../../norm/in_training_reduce_v2/README_en.md">in_training_reduce_v2</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -4369,16 +4359,6 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>AI Core</td>
     <td>Implements the single-step parameter update of the FTRL-Proximal optimizer, updating the var, accum, and linear states in place.</td>
-  </tr>
-  <tr>
-    <td>optim</td>
-    <td><a href="../../optim/inplace_apply_proximal_adagrad/README_en.md">inplace_apply_proximal_adagrad</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✗</td>
-    <td>AI Core</td>
-    <td>The in-place dual-output version of ApplyProximalAdagrad. It explicitly exposes both var and accum as output ports (in-place alias), fully reflecting the in-place update semantics of the Proximal Adagrad algorithm. It corresponds to the ApplyProximalAdagrad API of TensorFlow.</td>
   </tr>
   <tr>
     <td>optim</td>
