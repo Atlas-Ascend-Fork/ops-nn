@@ -586,9 +586,13 @@ ge::graphStatus ValidateInputs(gert::TilingContext* context, SemanticInfo& seman
     const ge::DataType predType = predDesc->GetDataType();
     if ((predType != ge::DT_FLOAT16 && predType != ge::DT_FLOAT) || targetDesc->GetDataType() != ge::DT_INT32 ||
         outputDesc->GetDataType() != predType || (semanticInfo.hasWeight && weightDesc->GetDataType() != predType)) {
-        OP_LOGE(context->GetNodeName(), "unsupported dtype combination: pred=%d target=%d output=%d weight=%d",
-                predType, targetDesc->GetDataType(), outputDesc->GetDataType(),
-                semanticInfo.hasWeight ? weightDesc->GetDataType() : ge::DT_UNDEFINED);
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+            context->GetNodeName(), "pred, target, y and weight",
+            ("pred=" + Ops::Base::ToString(predType) + " target=" + Ops::Base::ToString(targetDesc->GetDataType()) +
+             " y=" + Ops::Base::ToString(outputDesc->GetDataType()) + " weight=" +
+             (semanticInfo.hasWeight ? Ops::Base::ToString(weightDesc->GetDataType()) : std::string("none")))
+                .c_str(),
+            "pred must be float16 or float, target must be int32, and y and weight must have the same dtype as pred");
         return ge::GRAPH_FAILED;
     }
     semanticInfo.dtypeBytes = predType == ge::DT_FLOAT16 ? sizeof(uint16_t) : sizeof(float);
@@ -598,7 +602,16 @@ ge::graphStatus ValidateInputs(gert::TilingContext* context, SemanticInfo& seman
         targetDesc->GetStorageFormat() != ge::FORMAT_ND || outputDesc->GetStorageFormat() != ge::FORMAT_ND ||
         (semanticInfo.hasWeight &&
          (weightDesc->GetOriginFormat() != ge::FORMAT_ND || weightDesc->GetStorageFormat() != ge::FORMAT_ND))) {
-        OP_LOGE(context->GetNodeName(), "only ND format is supported");
+        const auto describeFormat = [](const gert::CompileTimeTensorDesc* desc) {
+            return Ops::Base::ToString(desc->GetOriginFormat()) + "/" + Ops::Base::ToString(desc->GetStorageFormat());
+        };
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(
+            context->GetNodeName(), "pred, target, y and weight",
+            ("pred=" + describeFormat(predDesc) + " target=" + describeFormat(targetDesc) +
+             " y=" + describeFormat(outputDesc) +
+             " weight=" + (semanticInfo.hasWeight ? describeFormat(weightDesc) : std::string("none")))
+                .c_str(),
+            "only the ND format is supported for both the origin and storage formats");
         return ge::GRAPH_FAILED;
     }
 
@@ -672,7 +685,8 @@ ge::graphStatus ValidateInputs(gert::TilingContext* context, SemanticInfo& seman
     } else if (reductionValue == "mean") {
         semanticInfo.reductionMode = REDUCTION_MEAN;
     } else {
-        OP_LOGE(context->GetNodeName(), "unsupported reduction=%s", reductionValue.c_str());
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "reduction", reductionValue.c_str(),
+                                              "reduction must be one of none, sum and mean");
         return ge::GRAPH_FAILED;
     }
 
@@ -708,8 +722,14 @@ ge::graphStatus ValidateInputs(gert::TilingContext* context, SemanticInfo& seman
                                         IsScalarEquivalentShape(outputOriginShape) &&
                                             IsScalarEquivalentShape(outputShape);
     if (!isOutputShapeValid) {
-        OP_LOGE(context->GetNodeName(), "output origin/storage shape does not match reduction=%s",
-                reductionValue.c_str());
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            context->GetNodeName(), "y",
+            ("origin=" + Ops::Base::ToString(outputOriginShape) + " storage=" + Ops::Base::ToString(outputShape))
+                .c_str(),
+            ("the origin/storage shape of y must be identical to the pred shape when reduction is none, or a scalar "
+             "(rank 0 or [1]) when reduction is sum or mean; current reduction is " +
+             reductionValue)
+                .c_str());
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;

@@ -21,6 +21,7 @@
 #include "exe_graph/runtime/storage_shape.h"
 #include "platform/platform_infos_def.h"
 #include "ut_op_util.h"
+#include "base/err_mgr.h"
 
 using Dilation2DCompileInfo = int64_t;
 
@@ -310,4 +311,59 @@ TEST_F(Dilation2DTiling950Test, tiling_output_dtype_mismatch_rejected)
     gert::StorageShape yShape({1, 8, 8, 3}, {1, 8, 8, 3});
     ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
                                  "NHWC", ge::GRAPH_FAILED, {0, 0, 0, 0}, false, ge::DT_FLOAT);
+}
+
+namespace errmsg_test {
+inline void ClearErrorMessages() { (void)error_message::GetErrMgrRawErrorMessages(); }
+
+inline void ExpectSingleErrorCode(const std::string& expectedCode)
+{
+    auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_STREQ(errors.front().error_id.get(), expectedCode.c_str());
+}
+} // namespace errmsg_test
+
+TEST_F(Dilation2DTiling950Test, tiling_invalid_x_rank_reports_ez0011)
+{
+    errmsg_test::ClearErrorMessages();
+    gert::StorageShape xShape({1, 8, 8}, {1, 8, 8});
+    gert::StorageShape filterShape({3, 3, 3}, {3, 3, 3});
+    gert::StorageShape yShape({1, 8, 8}, {1, 8, 8});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
+                                 "NHWC", ge::GRAPH_FAILED);
+    errmsg_test::ExpectSingleErrorCode("EZ0011");
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_invalid_strides_value_reports_ez0026)
+{
+    errmsg_test::ClearErrorMessages();
+    gert::StorageShape xShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    gert::StorageShape filterShape({3, 3, 3}, {3, 3, 3});
+    gert::StorageShape yShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {2, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
+                                 "NHWC", ge::GRAPH_FAILED);
+    errmsg_test::ExpectSingleErrorCode("EZ0026");
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_unsupported_dtype_reports_ez0019)
+{
+    errmsg_test::ClearErrorMessages();
+    gert::StorageShape xShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    gert::StorageShape filterShape({3, 3, 3}, {3, 3, 3});
+    gert::StorageShape yShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_BOOL, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME", "NHWC",
+                                 ge::GRAPH_FAILED);
+    errmsg_test::ExpectSingleErrorCode("EZ0019");
+}
+
+TEST_F(Dilation2DTiling950Test, tiling_output_dtype_mismatch_reports_ez0021)
+{
+    errmsg_test::ClearErrorMessages();
+    gert::StorageShape xShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    gert::StorageShape filterShape({3, 3, 3}, {3, 3, 3});
+    gert::StorageShape yShape({1, 8, 8, 3}, {1, 8, 8, 3});
+    ExecuteDilation2D950TestCase(xShape, filterShape, yShape, ge::DT_FLOAT16, {1, 1, 1, 1}, {1, 1, 1, 1}, "SAME",
+                                 "NHWC", ge::GRAPH_FAILED, {0, 0, 0, 0}, false, ge::DT_FLOAT);
+    errmsg_test::ExpectSingleErrorCode("EZ0021");
 }

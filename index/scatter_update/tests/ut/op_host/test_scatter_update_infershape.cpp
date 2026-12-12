@@ -9,8 +9,11 @@
  */
 
 #include <iostream>
+#include <vector>
 #include <gtest/gtest.h>
 #include "register/op_impl_registry.h"
+#include "base/context_builder/op_infer_shape_context_builder.h"
+#include "base/err_mgr.h"
 #include "kernel_run_context_facker.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
@@ -318,4 +321,28 @@ TEST_F(ScatterUpdateInferShapeTest, infer_shape_unknown_rank)
     ASSERT_EQ(infer_shape_func(context), ge::GRAPH_SUCCESS);
     gert::Shape expectedOutputShape = {-2};
     ASSERT_EQ(Ops::Base::ToString(*context->GetOutputShape(0)), Ops::Base::ToString(expectedOutputShape));
+}
+
+TEST_F(ScatterUpdateInferShapeTest, infer_shape_output_shape_unavailable)
+{
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate"), nullptr);
+    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterUpdate")->infer_shape;
+
+    gert::Tensor inputTensor;
+    gert::OpInferShapeContextBuilder builder;
+    builder.OpType("ScatterUpdate").OpName("scatter_update_infershape_output_unavailable");
+    builder.IOInstanceNum(std::vector<uint32_t>{1, 1, 1}, std::vector<uint32_t>{0});
+    builder.InputTensors({&inputTensor, &inputTensor, &inputTensor});
+    auto holder = builder.Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(context->GetOutputShape(0), nullptr);
+
+    (void)error_message::GetErrMgrRawErrorMessages();
+
+    EXPECT_EQ(infer_shape_func(context), ge::GRAPH_FAILED);
+
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_STREQ(errors[0].error_id.get(), "EZ1014");
 }

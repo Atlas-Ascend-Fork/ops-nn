@@ -234,7 +234,9 @@ ge::graphStatus SortedSparseSegmentMeanGradBaseTiling::GetOutputDim0InfoAndCheck
     }
     auto outputDim0Tensor = context_->GetInputTensor(OUTPUT_DIM0);
     OP_CHECK_NULL_WITH_INVALID_INPUT(context_, outputDim0Tensor, "output_dim0");
-    inputData.outputDim0 = static_cast<int32_t>(outputDim0Tensor->GetData<int32_t>()[0]);
+    const auto outputDim0Data = outputDim0Tensor->GetData<int32_t>();
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, outputDim0Data, "output_dim0");
+    inputData.outputDim0 = static_cast<int32_t>(outputDim0Data[0]);
 
     return ge::GRAPH_SUCCESS;
 }

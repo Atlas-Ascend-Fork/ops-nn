@@ -295,6 +295,69 @@ TEST(SigmoidFocalLossErrorCode, ValidateShapeMismatchReportsEz0010)
               "pred, target and instantiated weight origin/storage shapes must be identical");
 }
 
+TEST(SigmoidFocalLossErrorCode, ValidateDtypeCombinationReportsEz0021)
+{
+    HostTilingCase value;
+    value.pred.dtype = value.output.dtype = ge::DT_BF16;
+    ScopedErrorContext errorContext;
+    EXPECT_EQ(RunHostTiling(value), ge::GRAPH_FAILED);
+    const auto error = CaptureError();
+
+    ExpectSingleFormalError(error, "EZ0021");
+    EXPECT_EQ(ErrorValue(error, "param_names"), "pred, target, y and weight");
+    EXPECT_EQ(ErrorValue(error, "op_name"), kOpType);
+    EXPECT_EQ(ErrorValue(error, "incorrect_dtypes"), "pred=DT_BFLOAT16 target=DT_INT32 y=DT_BFLOAT16 weight=none");
+    EXPECT_EQ(ErrorValue(error, "reason"),
+              "pred must be float16 or float, target must be int32, and y and weight must have the same dtype as pred");
+}
+
+TEST(SigmoidFocalLossErrorCode, ValidateFormatReportsEz0018)
+{
+    HostTilingCase value;
+    value.pred.storageFormat = ge::FORMAT_NCHW;
+    ScopedErrorContext errorContext;
+    EXPECT_EQ(RunHostTiling(value), ge::GRAPH_FAILED);
+    const auto error = CaptureError();
+
+    ExpectSingleFormalError(error, "EZ0018");
+    EXPECT_EQ(ErrorValue(error, "param_names"), "pred, target, y and weight");
+    EXPECT_EQ(ErrorValue(error, "op_name"), kOpType);
+    EXPECT_EQ(ErrorValue(error, "incorrect_formats"), "pred=ND/NCHW target=ND/ND y=ND/ND weight=none");
+    EXPECT_EQ(ErrorValue(error, "reason"), "only the ND format is supported for both the origin and storage formats");
+}
+
+TEST(SigmoidFocalLossErrorCode, ValidateReductionReportsEz0026)
+{
+    HostTilingCase value;
+    value.reduction = "batchmean";
+    ScopedErrorContext errorContext;
+    EXPECT_EQ(RunHostTiling(value), ge::GRAPH_FAILED);
+    const auto error = CaptureError();
+
+    ExpectSingleFormalError(error, "EZ0026");
+    EXPECT_EQ(ErrorValue(error, "param_name"), "reduction");
+    EXPECT_EQ(ErrorValue(error, "op_name"), kOpType);
+    EXPECT_EQ(ErrorValue(error, "incorrect_value"), "batchmean");
+    EXPECT_EQ(ErrorValue(error, "reason"), "reduction must be one of none, sum and mean");
+}
+
+TEST(SigmoidFocalLossErrorCode, ValidateOutputShapeReportsEz0009)
+{
+    HostTilingCase value;
+    value.output.originShape = value.output.storageShape = {};
+    ScopedErrorContext errorContext;
+    EXPECT_EQ(RunHostTiling(value), ge::GRAPH_FAILED);
+    const auto error = CaptureError();
+
+    ExpectSingleFormalError(error, "EZ0009");
+    EXPECT_EQ(ErrorValue(error, "param_name"), "y");
+    EXPECT_EQ(ErrorValue(error, "op_name"), kOpType);
+    EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "origin=[] storage=[]");
+    EXPECT_EQ(ErrorValue(error, "reason"),
+              "the origin/storage shape of y must be identical to the pred shape when reduction is none, or a scalar "
+              "(rank 0 or [1]) when reduction is sum or mean; current reduction is none");
+}
+
 // Branch4（生产可达的 REDUCE 分支）内部不变量被违反 → EZ1008（首报唯一，opName+reason）。
 // 合法输入下 ValidateInputs 已先行拦截同类错误，此处直调注入 gamma 越界验证防御路径上报。
 TEST(SigmoidFocalLossErrorCode, Branch4InvariantViolationReportsEz1008)

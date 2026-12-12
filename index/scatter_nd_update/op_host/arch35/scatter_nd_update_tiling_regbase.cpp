@@ -430,13 +430,13 @@ ge::graphStatus ScatterNdUpdateTiling::CheckScatterNdUpdateTensorShape(const ger
     return ge::GRAPH_SUCCESS;
 }
 
-void ScatterNdUpdateTiling::BlockTiling()
+ge::graphStatus ScatterNdUpdateTiling::BlockTiling()
 {
     auto typeSize = ge::GetSizeByDataType(updateDtype_);
-    OP_CHECK_IF(typeSize == 0,
+    OP_CHECK_IF(typeSize <= 0,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "updateDtype", Ops::Base::ToString(updateDtype_).c_str(),
                                                       "the byte size of the update dtype must be positive"),
-                return);
+                return ge::GRAPH_FAILED);
     alignFactor = Ops::Base::GetUbBlockSize(context_) / typeSize;
     auto blockFactor = Ops::Base::CeilDiv(updateShapeSize, static_cast<uint64_t>(totalCoreNum_));
     auto blockAlignFactor = Ops::Base::CeilDiv(blockFactor, alignFactor) * alignFactor;
@@ -447,6 +447,7 @@ void ScatterNdUpdateTiling::BlockTiling()
             "updateShapeSize = %lld, blockFactor = %lld, blockAlignFactor = %lld,"
             "blockTilingSize = %d, tailBlockTilingSize = %d",
             updateShapeSize, blockFactor, blockAlignFactor, blockTilingSize, tailBlockTilingSize);
+    return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus ScatterNdUpdateTiling::UbTiling()
@@ -463,15 +464,15 @@ ge::graphStatus ScatterNdUpdateTiling::UbTiling()
                                                       "the number of update elements per index must be greater than 0"),
                 return ge::GRAPH_FAILED);
     auto updateTypeSize = ge::GetSizeByDataType(updateDtype_);
+    OP_CHECK_IF(updateTypeSize <= 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "updateDtype", Ops::Base::ToString(updateDtype_).c_str(),
+                                                      "the byte size of the update dtype must be positive"),
+                return ge::GRAPH_FAILED);
     indiceDtype_ = context_->GetInputDesc(INPUT_IDX_INDICES)->GetDataType();
     auto indiceTypeSize = ge::GetSizeByDataType(indiceDtype_);
     // sliceUb : the required size of UB for one scatter operation;
     auto sliceUb = sliceSize * updateTypeSize + rankSize_ * indiceTypeSize;
     sliceUb = Ops::Base::CeilDiv(static_cast<uint64_t>(sliceUb), alignFactor) * alignFactor;
-    OP_CHECK_IF(updateTypeSize == 0,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "updateDtype", Ops::Base::ToString(updateDtype_).c_str(),
-                                                      "the byte size of the update dtype must be positive"),
-                return ge::GRAPH_FAILED);
     if (sliceUb > halfUbSize) {
         // for scatter operator. At least  rank size index need to be move in UB.
         ubTilingSize = (halfUbSize - rankSize_ * indiceTypeSize) / updateTypeSize;
@@ -1053,8 +1054,12 @@ ge::graphStatus ScatterNdUpdateTiling::DoOpTiling()
             return ge::GRAPH_FAILED;
         }
     } else {
-        BlockTiling();
-        ge::graphStatus res = UbTiling();
+        ge::graphStatus res = BlockTiling();
+        if (res == ge::GRAPH_FAILED) {
+            OP_LOGE_WITHOUT_REPORT(opName, "BlockTiling failed.");
+            return ge::GRAPH_FAILED;
+        }
+        res = UbTiling();
         if (res == ge::GRAPH_FAILED) {
             return ge::GRAPH_FAILED;
         }

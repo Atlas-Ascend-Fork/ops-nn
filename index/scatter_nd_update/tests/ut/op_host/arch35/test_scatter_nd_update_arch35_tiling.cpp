@@ -19,7 +19,7 @@
 
 #include "log/log.h"
 #include "base/err_msg.h"
-#include "experiment/metadef/common/util/error_manager/error_manager.h"
+#include "base/err_mgr.h"
 #include "kernel_run_context_facker.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
@@ -40,20 +40,21 @@ protected:
 // ---------------------------------------------------------------------------
 // 错误码负向UT：覆盖扫描表 14057/14058/14061（TilingParse 平台值，推荐码 EZ0026）、
 // 14073/14075 外层透传（下层已结构化首报，外层 WITHOUT_REPORT 不重复上报）。
-// 断言口径：公开返回值 GRAPH_FAILED + ErrorManager 正式首报（GetRawErrorMessages）
+// 断言口径：公开返回值 GRAPH_FAILED + ErrorManager 正式首报（GetErrMgrRawErrorMessages）
 //          + 消息关键字段（参数名/实际值/reason）+ 同一路径首错唯一（仅1条，无内部泛化码残留）。
 // ---------------------------------------------------------------------------
-static std::vector<error_message::ErrorItem> PopRawErrorMessages()
+static std::vector<error_message::ErrMsgRawItem> PopRawErrorMessages()
 {
-    return ErrorManager::GetInstance().GetRawErrorMessages();
+    return error_message::GetErrMgrRawErrorMessages();
 }
 
-static void ClearRawErrorMessages() { (void)ErrorManager::GetInstance().GetRawErrorMessages(); }
+static void ClearRawErrorMessages() { (void)error_message::GetErrMgrRawErrorMessages(); }
 
-static void DumpRawErrorMessages(const std::vector<error_message::ErrorItem>& items)
+static void DumpRawErrorMessages(const std::vector<error_message::ErrMsgRawItem>& items)
 {
     for (const auto& item : items) {
-        std::cout << "[ut-dump] error_id=" << item.error_id << " message=" << item.error_message << std::endl;
+        std::cout << "[ut-dump] error_id=" << item.error_id.get() << " message=" << item.error_message.get()
+                  << std::endl;
     }
 }
 
@@ -268,9 +269,9 @@ TEST_F(ScatterNdUpdateArch35TilingTest, TilingUbSizeBelowDcacheReportsEz0026)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 首错唯一
-    EXPECT_EQ(errs[0].error_id, "EZ0026");
-    EXPECT_NE(errs[0].error_message.find("ub_size"), std::string::npos);
-    EXPECT_NE(errs[0].error_message.find("Dcache"), std::string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ0026");
+    EXPECT_NE(std::string(errs[0].error_message.get()).find("ub_size"), std::string::npos);
+    EXPECT_NE(std::string(errs[0].error_message.get()).find("Dcache"), std::string::npos);
 }
 
 // var 形状元素数为 0：下层 ValidateVarInfo 首报 EZ0015，外层仅日志透传不重复上报（14073）
@@ -282,8 +283,8 @@ TEST_F(ScatterNdUpdateArch35TilingTest, VarShapeSizeZeroSingleFirstError)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 下层结构化首报唯一，外层 WITHOUT_REPORT 不追加内部泛化码
-    EXPECT_EQ(errs[0].error_id, "EZ0015");
-    EXPECT_NE(errs[0].error_message.find("var"), std::string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ0015");
+    EXPECT_NE(std::string(errs[0].error_message.get()).find("var"), std::string::npos);
 }
 
 // indices 索引维度 rankSize 越界 [1,8]：下层 ValidateIndicesInfo 首报 EZ0026，外层仅日志透传（14075）
@@ -296,8 +297,8 @@ TEST_F(ScatterNdUpdateArch35TilingTest, IndicesRankSizeOutOfRangeSingleFirstErro
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 下层结构化首报唯一，外层 WITHOUT_REPORT 不追加内部泛化码
-    EXPECT_EQ(errs[0].error_id, "EZ0026");
-    EXPECT_NE(errs[0].error_message.find("rankSize"), std::string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ0026");
+    EXPECT_NE(std::string(errs[0].error_message.get()).find("rankSize"), std::string::npos);
 }
 
 // updates 与 var dtype 不一致：下层 ValidateUpdatesInfo 首报 EZ0021，外层仅日志透传
@@ -310,8 +311,8 @@ TEST_F(ScatterNdUpdateArch35TilingTest, UpdatesDtypeMismatchSingleFirstError)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 下层结构化首报唯一，外层 WITHOUT_REPORT 不追加内部泛化码
-    EXPECT_EQ(errs[0].error_id, "EZ0021");
-    EXPECT_NE(errs[0].error_message.find("updates"), std::string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ0021");
+    EXPECT_NE(std::string(errs[0].error_message.get()).find("updates"), std::string::npos);
 }
 
 // var 维度数小于 indices rankSize：下层 CalculateDerivedParams 首报 EZ0012，外层仅日志透传
@@ -323,8 +324,8 @@ TEST_F(ScatterNdUpdateArch35TilingTest, VarRankLessThanIndicesRankSingleFirstErr
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 下层结构化首报唯一，外层 WITHOUT_REPORT 不追加内部泛化码
-    EXPECT_EQ(errs[0].error_id, "EZ0012");
-    EXPECT_NE(errs[0].error_message.find("var"), std::string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ0012");
+    EXPECT_NE(std::string(errs[0].error_message.get()).find("var"), std::string::npos);
 }
 
 // ---------------------------------------------------------------------------
@@ -386,4 +387,16 @@ TEST_F(ScatterNdUpdateArch35TilingTest, IndicesRankSizeSevenStillSupported)
     for (int32_t i = 0; i < 7; i++) {
         EXPECT_EQ(result.tilingData.strideList[i], expectStride[i]);
     }
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, UnsupportedUpdateDtypeSingleFirstError)
+{
+    ClearRawErrorMessages();
+    auto result = RunScatterNdUpdateTiling({4, 8}, ge::DT_STRING, {3, 1}, ge::DT_INT32, {3, 8}, "9201");
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+    auto errs = PopRawErrorMessages();
+    DumpRawErrorMessages(errs);
+    ASSERT_EQ(errs.size(), 1UL);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ0026");
+    EXPECT_NE(std::string(errs[0].error_message.get()).find("updateDtype"), std::string::npos);
 }

@@ -19,6 +19,7 @@
 #include "op_common/log/log.h"                     // OP_CHECK_NULL_WITH_CONTEXT macro
 
 #include <string>
+#include <vector>
 
 using namespace ge;
 
@@ -58,6 +59,15 @@ bool HasZeroDim(const gert::Shape* shape)
 
 } // namespace
 
+static ge::graphStatus ReportInferShapeExecutionFailure(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> keys = {"opName", "reason"};
+    const std::vector<const char*> values = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1014", keys, values);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    return ge::GRAPH_FAILED;
+}
+
 static ge::graphStatus InferShape4BN3DTrainingReduceGrad(gert::InferShapeContext* context)
 {
     // GetInputShape(0/1): grads 与 x 的 shape。
@@ -75,8 +85,10 @@ static ge::graphStatus InferShape4BN3DTrainingReduceGrad(gert::InferShapeContext
     // GetOutputShape(0): output y's shape descriptor.
     gert::Shape* output_shape = context->GetOutputShape(0);
     if (output_shape == nullptr) {
-        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "y");
-        return ge::GRAPH_FAILED;
+        return ReportInferShapeExecutionFailure(
+            context->GetNodeName(),
+            "InferShape framework object output_shape is unavailable; check the operator registration and context "
+            "construction");
     }
 
     // y.shape 依赖未知 rank 输入时传播 UNKNOWN_RANK（动态签名场景）。

@@ -13,6 +13,8 @@
  * \brief ScatterUpdate InferShape RT2.0 implementation
  */
 
+#include <string>
+#include <vector>
 #include "register/op_impl_registry.h"
 #include "util/shape_util.h"
 #include "log/log.h"
@@ -22,6 +24,15 @@ using namespace ge;
 namespace ops {
 static constexpr size_t SC_IN_VAR_IDX = 0;
 static constexpr size_t SC_OUT_VAR_IDX = 0;
+
+static ge::graphStatus ReportInferShapeExecutionFailure(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> keys = {"opName", "reason"};
+    const std::vector<const char*> values = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1014", keys, values);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    return ge::GRAPH_FAILED;
+}
 
 graphStatus InferDataType4ScatterUpdate(gert::InferDataTypeContext* context)
 {
@@ -43,8 +54,10 @@ static ge::graphStatus InferShape4ScatterUpdate(gert::InferShapeContext* context
 
     gert::Shape* output_shape = context->GetOutputShape(SC_OUT_VAR_IDX);
     if (output_shape == nullptr) {
-        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "y");
-        return ge::GRAPH_FAILED;
+        return ReportInferShapeExecutionFailure(
+            context->GetNodeName(),
+            "InferShape framework object output_shape is unavailable; check the operator registration and context "
+            "construction");
     }
 
     if (Ops::Base::IsUnknownRank(*var_shape)) {

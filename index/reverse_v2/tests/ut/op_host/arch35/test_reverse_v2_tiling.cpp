@@ -20,8 +20,9 @@
  *   - compile info 缺 dtype_rate   -> EZ0020 (TilingPrepare4ReverseV2, legacy 分支)
  *   - axes 含重复维度              -> EZ0026 (ReverseV2Tiling::GetShapeAttrsInfo, regbase 分支)
  *   - axes 数量超过 input 维度数    -> EZ0026 (ReverseV2Tiling::GetShapeAttrsInfo, regbase 分支)
+ *   - compile info json 为空指针   -> EZ9999 内部码 (TilingPrepare4ReverseV2, legacy 分支)
  *
- * 断言口径：公开返回值（GRAPH_FAILED）+ ErrorManager 正式首报码（GetRawErrorMessages）
+ * 断言口径：公开返回值（GRAPH_FAILED）+ ErrorManager 正式首报码（GetErrMgrRawErrorMessages）
  *          + 消息关键字段（参数名/实际值/reason）+ 同一路径首错唯一（仅 1 条上报，无内部泛化码残留）。
  */
 
@@ -34,7 +35,7 @@
 
 #include "log/log.h"
 #include "base/err_msg.h"
-#include "experiment/metadef/common/util/error_manager/error_manager.h"
+#include "base/err_mgr.h"
 #include "kernel_run_context_facker.h"
 #include "tiling_context_faker.h"
 #include "test_cube_util.h"
@@ -50,17 +51,14 @@ using namespace optiling;
 using namespace std;
 
 // 断言辅助：读取/清空当前线程 ErrorManager 原始上报（读取即清空）
-static vector<error_message::ErrorItem> PopRawErrorMessages()
-{
-    return ErrorManager::GetInstance().GetRawErrorMessages();
-}
+static vector<error_message::ErrMsgRawItem> PopRawErrorMessages() { return error_message::GetErrMgrRawErrorMessages(); }
 
-static void ClearRawErrorMessages() { (void)ErrorManager::GetInstance().GetRawErrorMessages(); }
+static void ClearRawErrorMessages() { (void)error_message::GetErrMgrRawErrorMessages(); }
 
-static void DumpRawErrorMessages(const vector<error_message::ErrorItem>& items)
+static void DumpRawErrorMessages(const vector<error_message::ErrMsgRawItem>& items)
 {
     for (const auto& item : items) {
-        cout << "[ut-dump] error_id=" << item.error_id << " message=" << item.error_message << endl;
+        cout << "[ut-dump] error_id=" << item.error_id.get() << " message=" << item.error_message.get() << endl;
     }
 }
 
@@ -153,9 +151,9 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_axes_not_const)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 首错唯一，无内部泛化码残留
-    EXPECT_EQ(errs[0].error_id, "EZ0026");
-    EXPECT_NE(errs[0].error_message.find("axes"), string::npos);
-    EXPECT_NE(errs[0].error_message.find("const"), string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ0026");
+    EXPECT_NE(string(errs[0].error_message.get()).find("axes"), string::npos);
+    EXPECT_NE(string(errs[0].error_message.get()).find("const"), string::npos);
 }
 
 // x 含 0 维（空 tensor）：推荐码 EZ0009（13424）
@@ -221,9 +219,9 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_empty_tensor)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 首错唯一
-    EXPECT_EQ(errs[0].error_id, "EZ0009");
-    EXPECT_NE(errs[0].error_message.find("x"), string::npos);
-    EXPECT_NE(errs[0].error_message.find("empty"), string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ0009");
+    EXPECT_NE(string(errs[0].error_message.get()).find("x"), string::npos);
+    EXPECT_NE(string(errs[0].error_message.get()).find("empty"), string::npos);
 }
 
 // regbase 分支：平台核数为 0：推荐码 EZ0026（13428）
@@ -274,9 +272,9 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_parse_regbase_core_num_zero)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL);
-    EXPECT_EQ(errs[0].error_id, "EZ0026");
-    EXPECT_NE(errs[0].error_message.find("totalCoreNum"), string::npos);
-    EXPECT_NE(errs[0].error_message.find("core num"), string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ0026");
+    EXPECT_NE(string(errs[0].error_message.get()).find("totalCoreNum"), string::npos);
+    EXPECT_NE(string(errs[0].error_message.get()).find("core num"), string::npos);
 }
 
 // regbase 分支：平台 UB 为 0：推荐码 EZ0026（13429）
@@ -326,9 +324,9 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_parse_regbase_ub_size_zero)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL);
-    EXPECT_EQ(errs[0].error_id, "EZ0026");
-    EXPECT_NE(errs[0].error_message.find("ubSize"), string::npos);
-    EXPECT_NE(errs[0].error_message.find("UB size"), string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ0026");
+    EXPECT_NE(string(errs[0].error_message.get()).find("ubSize"), string::npos);
+    EXPECT_NE(string(errs[0].error_message.get()).find("UB size"), string::npos);
 }
 
 // legacy 分支：compile info vars 缺 dtype_rate：推荐码 EZ0020（13436）
@@ -380,9 +378,9 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_parse_dtype_rate_missing)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL);
-    EXPECT_EQ(errs[0].error_id, "EZ0020");
-    EXPECT_NE(errs[0].error_message.find("x"), string::npos);
-    EXPECT_NE(errs[0].error_message.find("dtype_rate"), string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ0020");
+    EXPECT_NE(string(errs[0].error_message.get()).find("x"), string::npos);
+    EXPECT_NE(string(errs[0].error_message.get()).find("dtype_rate"), string::npos);
 }
 
 // axes 含重复维度（归一化后为 {1, 1}）：regbase 分支 ReverseV2Tiling::GetShapeAttrsInfo 的重复 axis 校验
@@ -452,10 +450,10 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_duplicate_axes)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 首错唯一
-    EXPECT_EQ(errs[0].error_id, "EZ0026");
-    EXPECT_NE(errs[0].error_message.find("axis"), string::npos);
-    EXPECT_NE(errs[0].error_message.find("[1, 1]"), string::npos); // incorrect_value 为实际 axis 列表
-    EXPECT_NE(errs[0].error_message.find("duplicated"), string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ0026");
+    EXPECT_NE(string(errs[0].error_message.get()).find("axis"), string::npos);
+    EXPECT_NE(string(errs[0].error_message.get()).find("[1, 1]"), string::npos); // incorrect_value 为实际 axis 列表
+    EXPECT_NE(string(errs[0].error_message.get()).find("duplicated"), string::npos);
 }
 
 // axes 数量（3）超过 input 维度数（2），且各 axis 值互不重复：regbase 分支
@@ -525,7 +523,60 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_axes_num_exceeds_input_dim_num)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 首错唯一
-    EXPECT_EQ(errs[0].error_id, "EZ0026");
-    EXPECT_NE(errs[0].error_message.find("axis"), string::npos);
-    EXPECT_NE(errs[0].error_message.find("input shape dim num 2"), string::npos); // reason 携带 input dim num
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ0026");
+    EXPECT_NE(string(errs[0].error_message.get()).find("axis"), string::npos);
+    EXPECT_NE(string(errs[0].error_message.get()).find("input shape dim num 2"),
+              string::npos); // reason 携带 input dim num
+}
+
+// legacy 分支：compile info json 为空指针属于框架失败，按内部码 EZ9999 上报（TilingPrepare4ReverseV2）
+TEST_F(ReverseV2ErrCodeTiling, test_tiling_parse_compile_json_nullptr)
+{
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 32, "version": "Ascend950"}
+    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    ReverseV2CompileInfo compile_info;
+
+    std::string op_type("ReverseV2");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+    ASSERT_NE(tiling_parse_func, nullptr);
+
+    char compile_json[] = "{}";
+    auto parse_holder = gert::TilingParseContextFaker()
+                            .SetOpType(op_type)
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compile_json), reinterpret_cast<void*>(&platform_info)})
+                            .Outputs({&compile_info})
+                            .Build();
+    gert::TilingParseContext* parse_context = parse_holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parse_context, nullptr);
+    // 置空 compile info json 的输入指针 -> GetCompiledJson() 返回 nullptr
+    parse_context->GetContext()->values[0] = nullptr;
+    ASSERT_TRUE(parse_context->GetPlatformInfo()->Init());
+    parse_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    parse_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    parse_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    parse_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    // 不设置 version -> 非 regbase -> 走 legacy 分支
+
+    ClearRawErrorMessages();
+    EXPECT_EQ(tiling_parse_func(parse_context), ge::GRAPH_FAILED);
+    auto errs = PopRawErrorMessages();
+    DumpRawErrorMessages(errs);
+    ASSERT_EQ(errs.size(), 1UL); // 首错唯一：根因层上报内部码，外层仅日志透传
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ9999");
+    EXPECT_NE(string(errs[0].error_message.get()).find("compile info"), string::npos);
 }

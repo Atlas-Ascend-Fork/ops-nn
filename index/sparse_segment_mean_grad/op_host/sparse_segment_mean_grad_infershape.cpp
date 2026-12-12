@@ -13,6 +13,8 @@
  * \brief
  */
 
+#include <string>
+#include <vector>
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "util/const_util.h"
@@ -124,6 +126,15 @@ static ge::graphStatus CheckInputShapesForSparseSegmentMeanGrad(const gert::Infe
     return GRAPH_SUCCESS;
 }
 
+static ge::graphStatus ReportInferShapeExecutionFailure(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> keys = {"opName", "reason"};
+    const std::vector<const char*> values = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1014", keys, values);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    return ge::GRAPH_FAILED;
+}
+
 static ge::graphStatus InferShapeForSparseSegmentMeanGrad(gert::InferShapeContext* context)
 {
     OP_LOGD(context->GetNodeName(), "Begin InferShapeForSparseSegmentMeanGrad");
@@ -135,8 +146,10 @@ static ge::graphStatus InferShapeForSparseSegmentMeanGrad(gert::InferShapeContex
     }
     gert::Shape* yShape = context->GetOutputShape(kYOutputIdx);
     if (yShape == nullptr) {
-        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "y");
-        return ge::GRAPH_FAILED;
+        return ReportInferShapeExecutionFailure(
+            context->GetNodeName(),
+            "InferShape framework object output_shape is unavailable; check the operator registration and context "
+            "construction");
     }
 
     // dynamic -2: nothing can be derived, keep the unknown rank.

@@ -15,6 +15,8 @@
 #include "infershape_test_util.h"
 #include "ut_op_common.h"
 #include "log/log.h"
+#include "base/context_builder/op_infer_shape_context_builder.h"
+#include "base/err_mgr.h"
 #include "ut_op_util.h"
 #include "../../../op_graph/bn3_d_training_reduce_grad_proto.h"
 
@@ -344,4 +346,29 @@ TEST_F(BN3DTrainingReduceGradInfershapeTest, partial_unknown_dim_propagate)
     ASSERT_EQ(outputDesc->GetDimNum(), 5u);
     ASSERT_EQ(outputDesc->GetDim(0), 2);
     ASSERT_EQ(outputDesc->GetDim(2), -1);
+}
+
+TEST_F(BN3DTrainingReduceGradInfershapeTest, output_shape_unavailable)
+{
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("BN3DTrainingReduceGrad"), nullptr);
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("BN3DTrainingReduceGrad")->infer_shape;
+
+    gert::Tensor inputTensor;
+    gert::OpInferShapeContextBuilder builder;
+    builder.OpType("BN3DTrainingReduceGrad").OpName("bn3_d_training_reduce_grad_infershape_output_unavailable");
+    builder.IOInstanceNum(std::vector<uint32_t>{1, 1, 1, 1, 1, 1, 1}, std::vector<uint32_t>{0});
+    builder.InputTensors(
+        {&inputTensor, &inputTensor, &inputTensor, &inputTensor, &inputTensor, &inputTensor, &inputTensor});
+    auto holder = builder.Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(context->GetOutputShape(0), nullptr);
+
+    (void)error_message::GetErrMgrRawErrorMessages();
+
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_STREQ(errors[0].error_id.get(), "EZ1014");
 }
