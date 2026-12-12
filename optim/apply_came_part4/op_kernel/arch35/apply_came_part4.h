@@ -109,6 +109,10 @@ class ApplyCamePart4 {
     static constexpr int64_t RC_SUB_BUF_NUM = 8192;
     // arch35 reduced-precision VCONV operates on aligned lane groups
     static constexpr int64_t CAST_ALIGN = 16;
+    // arch35 vector repeat = 256B, i.e. 64 fp32 lanes. All R/C vector math runs on
+    // fp32 buffers, so a tail shorter than one repeat must still be covered: round
+    // the working length up to a whole repeat (extra lanes are never copied out).
+    static constexpr int64_t VEC_ALIGN = 64;
     static constexpr int64_t M1_CHUNK = 2048;
 
 public:
@@ -141,11 +145,10 @@ private:
     __aicore__ inline void CopyOutC(int64_t iter, int64_t num);
 
     __aicore__ inline void ProcessParam();
-    __aicore__ inline void ProcessParamM1();
+    __aicore__ inline void ProcessParamM1(int64_t rCoreIdx);
     __aicore__ inline void InitForCalcParam();
     __aicore__ inline void InitProcessParam();
-    __aicore__ inline void ProcessPerCoreParam();
-    __aicore__ inline void ProcessTailCoreParam();
+    __aicore__ inline void ProcessParamBlock(int64_t rNum, int64_t cNum);
     __aicore__ inline void CalcParam(int64_t rLoopIdx, int64_t cLoopIdx, int64_t curRNum, int64_t curCNum);
     __aicore__ inline void CopyInParamr(int64_t loopIdx, int64_t dataCount);
     __aicore__ inline void CopyInNotAlignedParamr(int64_t loopIdx, int64_t dataCount);
@@ -268,15 +271,13 @@ private:
     int64_t rRcCoreNumToUse_ = 0;
     int64_t rRcNumOnTailCore_ = 0;
     int64_t rRcNumPerLoop_ = 0;
-    int64_t rRcLoopCount_ = 0;
-    int64_t rRcNumTailLoop_ = 0;
-    int64_t rRcLoopCountTailCore_ = 0;
-    int64_t rRcNumTailLoopTailCore_ = 0;
     int64_t cRcNumPerLoop_ = 0;
-    int64_t cRcLoopCount_ = 0;
-    int64_t cRcNumTailLoop_ = 0;
+    int64_t cRcNumPerCore_ = 0;
+    int64_t cRcCoreNumToUse_ = 0;
+    int64_t cRcNumOnTailCore_ = 0;
 
     int64_t rRcBlockOffset_ = 0;
+    int64_t cRcBlockOffset_ = 0;
 
     const int64_t NUM_PER_BLOCK = ONE_BLK / sizeof(T);
 };
@@ -309,13 +310,10 @@ __aicore__ inline void ApplyCamePart4<T>::ParseTilingData(const ApplyCamePart4Ti
     rRcCoreNumToUse_ = tilingData->rRcCoreNumToUse;
     rRcNumOnTailCore_ = tilingData->rRcNumOnTailCore;
     rRcNumPerLoop_ = tilingData->rRcNumPerLoop;
-    rRcLoopCount_ = tilingData->rRcLoopCount;
-    rRcNumTailLoop_ = tilingData->rRcNumTailLoop;
-    rRcLoopCountTailCore_ = tilingData->rRcLoopCountTailCore;
-    rRcNumTailLoopTailCore_ = tilingData->rRcNumTailLoopTailCore;
     cRcNumPerLoop_ = tilingData->cRcNumPerLoop;
-    cRcLoopCount_ = tilingData->cRcLoopCount;
-    cRcNumTailLoop_ = tilingData->cRcNumTailLoop;
+    cRcNumPerCore_ = tilingData->cRcNumPerCore;
+    cRcCoreNumToUse_ = tilingData->cRcCoreNumToUse;
+    cRcNumOnTailCore_ = tilingData->cRcNumOnTailCore;
 }
 
 template <typename T>
@@ -364,6 +362,10 @@ __aicore__ inline void ApplyCamePart4<T>::Init(GM_ADDR paramIn, GM_ADDR m, GM_AD
 
     // buffers for R / C phase (capped to RC_SUB_BUF_NUM to fit the 950 UB budget)
     int64_t rcBufNum = handleMax_ < RC_SUB_BUF_NUM ? handleMax_ : RC_SUB_BUF_NUM;
+    // Round the capacity up to whole vector repeats: ComputeR/ComputeC round the
+    // working length up to ceil64(num), so a plain >=64 floor is not enough —
+    // e.g. num=2864/352 would round to 2880/384 and overrun the buffer.
+    rcBufNum = CeilDiv(rcBufNum, VEC_ALIGN) * VEC_ALIGN;
     pipe_.InitBuffer(rcInQue_, 1, (rcBufNum * sizeof(T) + ONE_BLK - 1) / ONE_BLK * ONE_BLK);
     pipe_.InitBuffer(sumurcQue_, 1, (rcBufNum * sizeof(float) + ONE_BLK - 1) / ONE_BLK * ONE_BLK);
     pipe_.InitBuffer(rcOutQue_, 1, (rcBufNum * sizeof(T) + ONE_BLK - 1) / ONE_BLK * ONE_BLK);
@@ -373,8 +375,10 @@ __aicore__ inline void ApplyCamePart4<T>::Init(GM_ADDR paramIn, GM_ADDR m, GM_AD
     int64_t cBufferLength = cNumPerLoop_ > cRcNumPerLoop_ ? cNumPerLoop_ : cRcNumPerLoop_;
     rBufferLength = rBufferLength < RC_SUB_BUF_NUM ? rBufferLength : RC_SUB_BUF_NUM;
     cBufferLength = cBufferLength < RC_SUB_BUF_NUM ? cBufferLength : RC_SUB_BUF_NUM;
-    rBufferLength = NUM_PER_BLOCK * CeilDiv(rBufferLength, NUM_PER_BLOCK);
-    cBufferLength = NUM_PER_BLOCK * CeilDiv(cBufferLength, NUM_PER_BLOCK);
+    // Same rule for the fp32 compute buffers (VEC_ALIGN is a multiple of
+    // NUM_PER_BLOCK, so this also keeps the 32B block alignment).
+    rBufferLength = CeilDiv(rBufferLength, VEC_ALIGN) * VEC_ALIGN;
+    cBufferLength = CeilDiv(cBufferLength, VEC_ALIGN) * VEC_ALIGN;
     pipe_.InitBuffer(inQueR_, 1, (rBufferLength * sizeof(T) + ONE_BLK - 1) / ONE_BLK * ONE_BLK);
     pipe_.InitBuffer(inQueC_, 1, (cBufferLength * sizeof(T) + ONE_BLK - 1) / ONE_BLK * ONE_BLK);
 
@@ -615,23 +619,24 @@ __aicore__ inline void ApplyCamePart4<T>::ComputeR(int64_t num)
     LocalTensor<float> sumurInput = sumurcQue_.DeQue<float>();
     LocalTensor<T> output = rcOutQue_.AllocTensor<T>();
 
+    // Work on whole vector repeats so the tail lanes are actually computed.
+    const int64_t vecNum = CeilDiv(num, VEC_ALIGN) * VEC_ALIGN;
     float scalarVal = (1.0f - beta3_) / M_;
     if constexpr (IS_REDUCED) {
-        int64_t castNum = CeilDiv(num, CAST_ALIGN) * CAST_ALIGN;
         LocalTensor<float> rLocal = castInRBuf_.Get<float>();
-        Cast(rLocal, rInput, RoundMode::CAST_NONE, castNum);
+        Cast(rLocal, rInput, RoundMode::CAST_NONE, vecNum);
         LocalTensor<float> outCast = castOutRBuf_.Get<float>();
         PipeBarrier<PIPE_V>();
-        Muls(outCast, rLocal, beta3_, num);
+        Muls(outCast, rLocal, beta3_, vecNum);
         PipeBarrier<PIPE_V>();
-        Axpy(outCast, sumurInput, scalarVal, num);
+        Axpy(outCast, sumurInput, scalarVal, vecNum);
         PipeBarrier<PIPE_V>();
-        Cast(output, outCast, RoundMode::CAST_RINT, castNum);
+        Cast(output, outCast, RoundMode::CAST_RINT, vecNum);
         PipeBarrier<PIPE_V>();
     } else {
-        Muls(output, rInput, beta3_, num);
+        Muls(output, rInput, beta3_, vecNum);
         PipeBarrier<PIPE_V>();
-        Axpy(output, sumurInput, scalarVal, num);
+        Axpy(output, sumurInput, scalarVal, vecNum);
     }
     rcOutQue_.EnQue<T>(output);
     rcInQue_.FreeTensor(rInput);
@@ -689,23 +694,24 @@ __aicore__ inline void ApplyCamePart4<T>::ComputeC(int64_t num)
     LocalTensor<float> sumucInput = sumurcQue_.DeQue<float>();
     LocalTensor<T> output = rcOutQue_.AllocTensor<T>();
 
+    // Work on whole vector repeats so the tail lanes are actually computed.
+    const int64_t vecNum = CeilDiv(num, VEC_ALIGN) * VEC_ALIGN;
     float scalarVal = (1.0f - beta3_) / N_;
     if constexpr (IS_REDUCED) {
-        int64_t castNum = CeilDiv(num, CAST_ALIGN) * CAST_ALIGN;
         LocalTensor<float> cLocal = castInCBuf_.Get<float>();
-        Cast(cLocal, cInput, RoundMode::CAST_NONE, castNum);
+        Cast(cLocal, cInput, RoundMode::CAST_NONE, vecNum);
         LocalTensor<float> outCast = castOutCBuf_.Get<float>();
         PipeBarrier<PIPE_V>();
-        Muls(outCast, cLocal, beta3_, num);
+        Muls(outCast, cLocal, beta3_, vecNum);
         PipeBarrier<PIPE_V>();
-        Axpy(outCast, sumucInput, scalarVal, num);
+        Axpy(outCast, sumucInput, scalarVal, vecNum);
         PipeBarrier<PIPE_V>();
-        Cast(output, outCast, RoundMode::CAST_RINT, castNum);
+        Cast(output, outCast, RoundMode::CAST_RINT, vecNum);
         PipeBarrier<PIPE_V>();
     } else {
-        Muls(output, cInput, beta3_, num);
+        Muls(output, cInput, beta3_, vecNum);
         PipeBarrier<PIPE_V>();
-        Axpy(output, sumucInput, scalarVal, num);
+        Axpy(output, sumucInput, scalarVal, vecNum);
     }
     rcOutQue_.EnQue<T>(output);
     rcInQue_.FreeTensor(cInput);
@@ -726,7 +732,8 @@ __aicore__ inline void ApplyCamePart4<T>::CopyOutC(int64_t baseOffset, int64_t n
 template <typename T>
 __aicore__ inline void ApplyCamePart4<T>::ProcessParam()
 {
-    if (blockIdx_ >= rRcCoreNumToUse_) {
+    const int64_t totalRcCores = rRcCoreNumToUse_ * cRcCoreNumToUse_;
+    if (blockIdx_ >= totalRcCores) {
         return;
     }
 
@@ -736,27 +743,34 @@ __aicore__ inline void ApplyCamePart4<T>::ProcessParam()
     float denominator = beta3_ * sumR_ / N_ + (1.0f - beta3_) * sumURC_ / (M_ * N_);
     rcCoefficient_ = 1.0f / denominator;
 
-    rRcBlockOffset_ = blockIdx_ * rRcNumPerCore_;
+    // 2D core mapping: rows split over rRcCoreNumToUse_, columns split over cRcCoreNumToUse_.
+    const int64_t rCoreIdx = blockIdx_ / cRcCoreNumToUse_;
+    const int64_t cCoreIdx = blockIdx_ % cRcCoreNumToUse_;
+    rRcBlockOffset_ = rCoreIdx * rRcNumPerCore_;
+    cRcBlockOffset_ = cCoreIdx * cRcNumPerCore_;
 
+    // m==1 always uses the register-SIMD path. The general path degenerates to
+    // one column per tile when m==1 and is ~38x slower on large n (n=89478000:
+    // 6.6ms vs 254ms); on small m==1 shapes both paths are equally fast (~10us),
+    // so there is no reason to keep a shape threshold. m==1 implies
+    // cRcCoreNumToUse_ == 1, hence cRcBlockOffset_ is always 0 here.
     if (mShape_ == 1) {
-        ProcessParamM1();
+        ProcessParamM1(rCoreIdx);
         return;
     }
 
-    const bool isTailCore = (blockIdx_ == rRcCoreNumToUse_ - 1);
-    if (!isTailCore) {
-        ProcessPerCoreParam();
-    } else {
-        ProcessTailCoreParam();
-    }
+    const bool isTailRowCore = (rCoreIdx == rRcCoreNumToUse_ - 1);
+    const int64_t rNum = isTailRowCore ? rRcNumOnTailCore_ : rRcNumPerCore_;
+    const int64_t cNum = (cCoreIdx == cRcCoreNumToUse_ - 1) ? cRcNumOnTailCore_ : cRcNumPerCore_;
+    ProcessParamBlock(rNum, cNum);
 }
 
 template <typename T>
-__aicore__ inline void ApplyCamePart4<T>::ProcessParamM1()
+__aicore__ inline void ApplyCamePart4<T>::ProcessParamM1(int64_t rCoreIdx)
 {
-    // m==1 register-level SIMD param update. r_out recomputed in fp32 from
-    // r_in+sum_u_r (avoids Casting the R-phase bf16 r_out, which bisheng rejects
-    // with "not support bf16 type cast"). Compute at register level.
+    // m==1 register-level SIMD param update. Reads the R/C phase outputs
+    // (r_out/c_out) back from GM -- already rounded to the operator output
+    // dtype -- casts to fp32 at register level, computes in fp32 and casts back.
     constexpr int64_t CAST_AL = CAST_ALIGN;
     float c0 = 0.0f;
     {
@@ -775,13 +789,18 @@ __aicore__ inline void ApplyCamePart4<T>::ProcessParamM1()
             uint32_t cb32 = (uint32_t)cbits << 16;
             c0 = (float&)cb32;
         } else { // half
-            c0 = AscendC::ScalarCast<float, T, RoundMode::CAST_NONE>(cv);
+            // ScalarCast only supports fp32->half(CAST_ODD)/fp32->int32 on dav_3510;
+            // ScalarCast<float, half, CAST_NONE> takes the illegal-mode branch and
+            // returns 0. half->float must use the plain scalar conversion.
+            c0 = static_cast<float>(cv);
         }
     }
     float c0rc = c0 * rcCoefficient_;
     float mScalar = 1.0f - lr_ * weightDecay_;
 
-    int64_t total = (blockIdx_ == rRcCoreNumToUse_ - 1) ? rRcNumOnTailCore_ : rRcNumPerCore_;
+    // Tail row core: use rCoreIdx (blockIdx_ / cRcCoreNumToUse_), not blockIdx_,
+    // so this stays correct if column-splitting ever applies to m==1 as well.
+    int64_t total = (rCoreIdx == rRcCoreNumToUse_ - 1) ? rRcNumOnTailCore_ : rRcNumPerCore_;
     for (int64_t off = 0; off < total; off += M1_CHUNK) {
         int64_t cur = (total - off > M1_CHUNK) ? M1_CHUNK : total - off;
         int64_t g = rRcBlockOffset_ + off;
@@ -844,78 +863,42 @@ __aicore__ inline void ApplyCamePart4<T>::InitProcessParam()
 }
 
 template <typename T>
-__aicore__ inline void ApplyCamePart4<T>::ProcessPerCoreParam()
+__aicore__ inline void ApplyCamePart4<T>::ProcessParamBlock(int64_t rNum, int64_t cNum)
 {
-    const int64_t loopCount = rRcLoopCount_;
+    const int64_t rLoopCount = CeilDiv(rNum, rRcNumPerLoop_);
+    const int64_t cLoopCount = CeilDiv(cNum, cRcNumPerLoop_);
     int64_t curRNum = rRcNumPerLoop_;
     int64_t curCNum = 0;
     int64_t rLoopIdx = 0;
     // non-tail r loop
-    for (rLoopIdx = 0; rLoopIdx < loopCount - 1; ++rLoopIdx) {
+    for (rLoopIdx = 0; rLoopIdx < rLoopCount - 1; ++rLoopIdx) {
         CopyInParamr(rLoopIdx, curRNum);
         int64_t cLoopIdx = 0;
         // non-tail c loop
-        for (cLoopIdx = 0; cLoopIdx < cRcLoopCount_ - 1; ++cLoopIdx) {
+        for (cLoopIdx = 0; cLoopIdx < cLoopCount - 1; ++cLoopIdx) {
             curCNum = cRcNumPerLoop_;
             CalcParam(rLoopIdx, cLoopIdx, curRNum, curCNum);
         }
         // tail c loop
-        curCNum = cRcNumTailLoop_;
+        curCNum = cNum - (cLoopCount - 1) * cRcNumPerLoop_;
         CalcParam(rLoopIdx, cLoopIdx, curRNum, curCNum);
         inQueR_.FreeTensor(rRcLocalTensor_);
     }
 
     // tail r loop
-    curRNum = rRcNumTailLoop_;
+    curRNum = rNum - (rLoopCount - 1) * rRcNumPerLoop_;
     if (curRNum % NUM_PER_BLOCK == 0) {
         CopyInParamr(rLoopIdx, curRNum);
     } else {
         CopyInNotAlignedParamr(rLoopIdx, curRNum);
     }
     int64_t cLoopIdx = 0;
-    for (cLoopIdx = 0; cLoopIdx < cRcLoopCount_ - 1; ++cLoopIdx) {
+    for (cLoopIdx = 0; cLoopIdx < cLoopCount - 1; ++cLoopIdx) {
         curCNum = cRcNumPerLoop_;
         CalcParam(rLoopIdx, cLoopIdx, curRNum, curCNum);
     }
     // tail c loop
-    curCNum = cRcNumTailLoop_;
-    CalcParam(rLoopIdx, cLoopIdx, curRNum, curCNum);
-    inQueR_.FreeTensor(rRcLocalTensor_);
-}
-
-template <typename T>
-__aicore__ inline void ApplyCamePart4<T>::ProcessTailCoreParam()
-{
-    const int64_t loopCount = rRcLoopCountTailCore_;
-    int64_t curRNum = rRcNumPerLoop_;
-    int64_t curCNum = 0;
-    int64_t rLoopIdx = 0;
-    // non-tail r loop
-    for (rLoopIdx = 0; rLoopIdx < loopCount - 1; ++rLoopIdx) {
-        CopyInParamr(rLoopIdx, curRNum);
-        int64_t cLoopIdx = 0;
-        for (cLoopIdx = 0; cLoopIdx < cRcLoopCount_ - 1; ++cLoopIdx) {
-            curCNum = cRcNumPerLoop_;
-            CalcParam(rLoopIdx, cLoopIdx, curRNum, curCNum);
-        }
-        curCNum = cRcNumTailLoop_;
-        CalcParam(rLoopIdx, cLoopIdx, curRNum, curCNum);
-        inQueR_.FreeTensor(rRcLocalTensor_);
-    }
-
-    // tail r loop
-    curRNum = rRcNumTailLoopTailCore_;
-    if (curRNum % NUM_PER_BLOCK == 0) {
-        CopyInParamr(rLoopIdx, curRNum);
-    } else {
-        CopyInNotAlignedParamr(rLoopIdx, curRNum);
-    }
-    int64_t cLoopIdx = 0;
-    for (cLoopIdx = 0; cLoopIdx < cRcLoopCount_ - 1; ++cLoopIdx) {
-        curCNum = cRcNumPerLoop_;
-        CalcParam(rLoopIdx, cLoopIdx, curRNum, curCNum);
-    }
-    curCNum = cRcNumTailLoop_;
+    curCNum = cNum - (cLoopCount - 1) * cRcNumPerLoop_;
     CalcParam(rLoopIdx, cLoopIdx, curRNum, curCNum);
     inQueR_.FreeTensor(rRcLocalTensor_);
 }
@@ -948,7 +931,7 @@ template <typename T>
 __aicore__ inline void ApplyCamePart4<T>::CopyInParamc(int64_t loopIdx, int64_t dataCount)
 {
     LocalTensor<T> cLocal = inQueC_.AllocTensor<T>();
-    int64_t offset = loopIdx * cRcNumPerLoop_;
+    int64_t offset = cRcBlockOffset_ + loopIdx * cRcNumPerLoop_;
     DataCopy(cLocal, cOutGm_[offset], dataCount);
     inQueC_.EnQue(cLocal);
 }
@@ -961,7 +944,7 @@ __aicore__ inline void ApplyCamePart4<T>::CopyInNotAlignedParamc(int64_t loopIdx
     DataCopyPadParams padParams{true, 0, rightPadding, 0};
 
     LocalTensor<T> cLocal = inQueC_.AllocTensor<T>();
-    int64_t offset = loopIdx * cRcNumPerLoop_;
+    int64_t offset = cRcBlockOffset_ + loopIdx * cRcNumPerLoop_;
     DataCopyPad(cLocal, cOutGm_[offset], dataCopyParams, padParams);
     inQueC_.EnQue(cLocal);
 }
@@ -972,7 +955,7 @@ __aicore__ inline void ApplyCamePart4<T>::CopyInParam(int64_t rLoopIdx, int64_t 
 {
     LocalTensor<T> paramLocal = inQueParam_.AllocTensor<T>();
     int64_t startRow = rRcBlockOffset_ + rLoopIdx * rRcNumPerLoop_;
-    int64_t startCol = cLoopIdx * cRcNumPerLoop_;
+    int64_t startCol = cRcBlockOffset_ + cLoopIdx * cRcNumPerLoop_;
     int64_t startOffset = startRow * mShape_ + startCol;
     int64_t alignedCNum = CeilDiv(curCNum, NUM_PER_BLOCK) * NUM_PER_BLOCK;
     for (int64_t i = 0; i < curRNum; ++i) {
@@ -987,7 +970,7 @@ __aicore__ inline void ApplyCamePart4<T>::CopyInNotAlignedParam(int64_t rLoopIdx
 {
     LocalTensor<T> paramLocal = inQueParam_.AllocTensor<T>();
     int64_t startRow = rRcBlockOffset_ + rLoopIdx * rRcNumPerLoop_;
-    int64_t startCol = cLoopIdx * cRcNumPerLoop_;
+    int64_t startCol = cRcBlockOffset_ + cLoopIdx * cRcNumPerLoop_;
     int64_t startOffset = startRow * mShape_ + startCol;
     int64_t alignedCNum = NUM_PER_BLOCK * CeilDiv(curCNum, NUM_PER_BLOCK);
     DataCopyParams dataCopyParams{1, (uint16_t)(curCNum * sizeof(T)), 0, 0};
@@ -1004,7 +987,7 @@ __aicore__ inline void ApplyCamePart4<T>::CopyInm(int64_t rLoopIdx, int64_t cLoo
 {
     LocalTensor<T> mLocal = inQuem_.AllocTensor<T>();
     int64_t startRow = rRcBlockOffset_ + rLoopIdx * rRcNumPerLoop_;
-    int64_t startCol = cLoopIdx * cRcNumPerLoop_;
+    int64_t startCol = cRcBlockOffset_ + cLoopIdx * cRcNumPerLoop_;
     int64_t startOffset = startRow * mShape_ + startCol;
     int64_t alignedCNum = CeilDiv(curCNum, NUM_PER_BLOCK) * NUM_PER_BLOCK;
     for (int64_t i = 0; i < curRNum; ++i) {
@@ -1019,7 +1002,7 @@ __aicore__ inline void ApplyCamePart4<T>::CopyInNotAlignedm(int64_t rLoopIdx, in
 {
     LocalTensor<T> mLocal = inQuem_.AllocTensor<T>();
     int64_t startRow = rRcBlockOffset_ + rLoopIdx * rRcNumPerLoop_;
-    int64_t startCol = cLoopIdx * cRcNumPerLoop_;
+    int64_t startCol = cRcBlockOffset_ + cLoopIdx * cRcNumPerLoop_;
     int64_t startOffset = startRow * mShape_ + startCol;
     int64_t alignedCNum = NUM_PER_BLOCK * CeilDiv(curCNum, NUM_PER_BLOCK);
     DataCopyParams dataCopyParams{1, (uint16_t)(curCNum * sizeof(T)), 0, 0};
@@ -1153,7 +1136,7 @@ __aicore__ inline void ApplyCamePart4<T>::CopyOutParam(int64_t rLoopIdx, int64_t
 {
     LocalTensor<T> paramLocal = outQueParam_.DeQue<T>();
     int64_t startRow = rRcBlockOffset_ + rLoopIdx * rRcNumPerLoop_;
-    int64_t startCol = cLoopIdx * cRcNumPerLoop_;
+    int64_t startCol = cRcBlockOffset_ + cLoopIdx * cRcNumPerLoop_;
     int64_t startOffset = startRow * mShape_ + startCol;
     if (curCNum % NUM_PER_BLOCK == 0) {
         for (int64_t i = 0; i < curRNum; ++i) {

@@ -201,20 +201,28 @@ static void Tiling4CalcRc(int32_t typeSize, int64_t totalCoreNum, ApplyCamePart4
     int64_t numPerInstruct = CALC_SIZE / typeSize;
     int64_t rRcNumPerLoop = numPerInstruct / RATIO_LOOP;
     tiling->rRcNumPerLoop = rRcNumPerLoop;
-    tiling->rRcLoopCount = CeilDiv(tiling->rRcNumPerCore, rRcNumPerLoop);
-    tiling->rRcNumTailLoop = tiling->rRcNumPerCore - (tiling->rRcLoopCount - 1) * rRcNumPerLoop;
-    tiling->rRcLoopCountTailCore = CeilDiv(tiling->rRcNumOnTailCore, rRcNumPerLoop);
-    tiling->rRcNumTailLoopTailCore = tiling->rRcNumOnTailCore - (tiling->rRcLoopCountTailCore - 1) * rRcNumPerLoop;
-
     tiling->cRcNumPerLoop = numPerInstruct;
-    tiling->cRcLoopCount = CeilDiv(tiling->m, tiling->cRcNumPerLoop);
-    tiling->cRcNumTailLoop = tiling->m - (tiling->cRcLoopCount - 1) * tiling->cRcNumPerLoop;
+    // Per-core loop counts are derived in the kernel from (rNum/cNum, *NumPerLoop),
+    // so they are not materialised in tiling data.
+
+    // Column split of the param phase: use the remaining cores over the m
+    // (column) dimension. Without it, a shape with n == 1 (or few rows) keeps
+    // the whole param update serial on a single core while other cores idle.
+    int64_t colCores = totalCoreNum / coreNumToUse; // cores per row-core, for columns
+    colCores = colCores < 1 ? 1 : colCores;
+    int64_t cTmpNumPerCore = CeilDiv(tiling->m, colCores);
+    int64_t cNumPerCore = CeilDiv(cTmpNumPerCore, leastNumPerCore) * leastNumPerCore;
+    int64_t cCoreNumToUse = CeilDiv(tiling->m, cNumPerCore);
+    tiling->cRcNumPerCore = cNumPerCore;
+    tiling->cRcCoreNumToUse = cCoreNumToUse;
+    tiling->cRcNumOnTailCore = tiling->m - (cCoreNumToUse - 1) * cNumPerCore;
 }
 
 static int64_t GetMaxCoreNumToUse(const ApplyCamePart4TilingData* tiling)
 {
     int64_t tmpMax = tiling->rCoreNumToUse > tiling->cCoreNumToUse ? tiling->rCoreNumToUse : tiling->cCoreNumToUse;
-    return tmpMax > tiling->rRcCoreNumToUse ? tmpMax : tiling->rRcCoreNumToUse;
+    int64_t rcCores = tiling->rRcCoreNumToUse * tiling->cRcCoreNumToUse;
+    return tmpMax > rcCores ? tmpMax : rcCores;
 }
 
 static int64_t GetHandleMax(const ApplyCamePart4TilingData* tiling)
