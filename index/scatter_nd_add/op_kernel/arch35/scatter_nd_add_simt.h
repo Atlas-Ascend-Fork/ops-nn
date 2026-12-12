@@ -38,11 +38,11 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SimtCom
         bool outOfBound = false;
         for (TYPE_T dim = 0; dim < rankSize; ++dim) {
             INDICES_T indiceVal = idxLocalAddr[currIndiceIdx + dim - indiceOffSet];
-            outOfBound |= static_cast<TYPE_T>(indiceVal) > outputShapeAddr[dim];
+            outOfBound |= static_cast<TYPE_T>(indiceVal) >= outputShapeAddr[dim];
             idx += indiceVal * strideListAddr[dim];
         }
         if (!outOfBound) {
-            if (idx >= 0 && idx < varInAxis) { //索引越界
+            if (idx >= 0 && idx < varInAxis) { // 索引越界
                 uint64_t dstIndex = static_cast<uint64_t>(idx * sliceSize + scatterAxisIdx);
                 if constexpr (IsSameType<PARAMS_T, bool>::value) {
                     PARAMS_T value = xLocalAddr[index];
@@ -152,8 +152,8 @@ __aicore__ inline void ScatterNdAddSimt<PARAMS_T, INDICES_T, TYPE_T>::Init(GM_AD
     }
 
     auto indiceUbTilingSize = (this->ubTilingSize + tiling_.sliceSize - 1) / tiling_.sliceSize * tiling_.rankSize;
-    // add 2 indices  for the scenario where boundary values are not accessible.
-    indiceUbTilingSize += 2;
+    // reserve an extra row of indices for the scenario where boundary values across ub tiling are not slice-aligned.
+    indiceUbTilingSize += tiling_.rankSize;
     idxGm.SetGlobalBuffer((__gm__ INDICES_T*)indices);
     xGm.SetGlobalBuffer((__gm__ PARAMS_T*)updates);
     outputGm.SetGlobalBuffer((__gm__ PARAMS_T*)y);
