@@ -127,6 +127,7 @@ protected:
     void XDtypeImproveB128();
     bool IsGaAllLoad() const;
     ge::graphStatus GaAllLoadTiling();
+    bool IsXSideOverflow(uint64_t limit) const;
 
 private:
     uint64_t coreNum_ = 0;

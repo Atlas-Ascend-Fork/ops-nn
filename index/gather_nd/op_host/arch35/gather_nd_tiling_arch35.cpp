@@ -75,6 +75,12 @@ const static int32_t GATHER_ENABLE_SIZE = 512;
 
 bool GatherNdSimtTiling::IsCapable() { return true; }
 
+bool GatherNdSimtTiling::IsXSideOverflow(uint64_t limit) const
+{
+    // 只按总元素判定：非零形状下各维均不小于1，任一维超限必然伴随总元素超限，逐维判定被总元素判定包含；
+    return gatherDimSize_ * gatherSize_ > limit;
+}
+
 ge::graphStatus GatherNdSimtTiling::GetPlatformInfo()
 {
     auto platformInfo = context_->GetPlatformInfo();
@@ -246,7 +252,9 @@ ge::graphStatus GatherNdSimtTiling::GetXShapeInfo()
         gatherSize_ = gatherSize_ * orgXGeShape.GetDim(i);
         isZeroShape_ = isZeroShape_ || (gatherSize_ == static_cast<uint64_t>(0));
     }
-    xShape_[rank_] = gatherSize_;
+    if (rank_ < GATHER_ND_X_DIM_LEN) {
+        xShape_[rank_] = gatherSize_;
+    }
 
     auto platformInfo = context_->GetPlatformInfo();
     OP_CHECK_NULL_WITH_CONTEXT(context_, platformInfo);
@@ -324,7 +332,9 @@ ge::graphStatus GatherNdSimtTiling::GetShapeAttrsInfo()
     if ((!isZeroShape_) && (rank_ > static_cast<uint64_t>(0)) && !negativeIndexSupport_ && XDtypeImprove()) {
         OP_LOGD("GatherNdSimt", "XDtypeImprove before gatherSize_ %ld, xDtypeSize_ is %ld", gatherSize_, xDtypeSize_);
         gatherSize_ = gatherSize_ / (improveDtypeSize_ / xDtypeSize_);
-        xShape_[rank_] = gatherSize_;
+        if (rank_ < GATHER_ND_X_DIM_LEN) {
+            xShape_[rank_] = gatherSize_;
+        }
         outputSize_ = indicesNum_ * gatherSize_;
         xDtypeSize_ = improveDtypeSize_;
         OP_LOGD("GatherNdSimt", "XDtypeImprove after gatherSize_ %ld, xDtypeSize_ is %ld", gatherSize_, xDtypeSize_);
@@ -491,9 +501,12 @@ ge::graphStatus GatherNdSimtTiling::DoOpTiling()
         CalcSimdTiling();
         return ge::GRAPH_SUCCESS;
     }
+    // x总元素超过INT32_MAX时（非零形状下任一维超限必然伴随总元素超限）：
+    // int64索引在GetTilingKey中强制选择INDEX_64实例，避免xShape/strideShape被(int32_t)截断回绕
     bool MixkernelNotSupport = (indicesDtypeSize_ == INPUT_DTYPE_B32) &&
                                (indicesNum_ > static_cast<uint64_t>(INT32_MAX) ||
-                                outputSize_ > static_cast<uint64_t>(INT32_MAX));
+                                outputSize_ > static_cast<uint64_t>(INT32_MAX) ||
+                                IsXSideOverflow(static_cast<uint64_t>(INT32_MAX)));
     if (!MixkernelNotSupport && rank_ > static_cast<uint64_t>(1) && gatherSize_ * xDtypeSize_ <= SIMD_THRES &&
         indicesNum_ >= MIN_INDICES_NUM) {
         isMixKernel_ = true;
@@ -551,7 +564,9 @@ void GatherNdSimtTiling::XDtypeImproveB128()
                     xDtypeSize_);
             improveDtypeSize_ = INPUT_DTYPE_B128;
             gatherSize_ = gatherSize_ / (improveDtypeSize_ / xDtypeSize_);
-            xShape_[rank_] = gatherSize_;
+            if (rank_ < GATHER_ND_X_DIM_LEN) {
+                xShape_[rank_] = gatherSize_;
+            }
             outputSize_ = indicesNum_ * gatherSize_;
             xDtypeSize_ = improveDtypeSize_;
             OP_LOGD("GatherNdSimt", "XDtypeImprove after gatherSize_ %ld, xDtypeSize_ is %ld", gatherSize_,
@@ -679,8 +694,11 @@ uint64_t GatherNdSimtTiling::GetTilingKey() const
         constexpr uint64_t DIGIT_TEN = 10;
         constexpr uint64_t DIGIT_HUNDRED = 100;
 
+        // INDEX位宽除indicesNum/outputSize外还需纳入x侧规模：x总元素超过INT32_MAX时
+        // 无法用int32表示，强制INDEX_64实例
         uint64_t units = (indicesNum_ > static_cast<uint64_t>(INT32_MAX) ||
-                          outputSize_ > static_cast<uint64_t>(INT32_MAX)) ?
+                          outputSize_ > static_cast<uint64_t>(INT32_MAX) ||
+                          IsXSideOverflow(static_cast<uint64_t>(INT32_MAX))) ?
                              static_cast<uint64_t>(1) :
                              static_cast<uint64_t>(0);
         uint64_t tens = indicesDtypeSize_;
@@ -705,9 +723,12 @@ uint64_t GatherNdSimtTiling::GetTilingKey() const
     }
     uint32_t supportAbnormalIndexKey = (negativeIndexSupport_ || supportOutOfBoundIndex_) ? static_cast<uint32_t>(1) :
                                                                                             static_cast<uint32_t>(0);
+    // x总元素超过UINT32_MAX时（非零形状下任一维超限必然伴随总元素超限），
+    // flat模板(uint32)inputShape会截断，需选择INDEX_64实例
     uint32_t sizeAddrType = ((gatherSize_ > static_cast<uint64_t>(INT32_MAX) &&
                               indicesNum_ > static_cast<uint64_t>(INT32_MAX)) ||
-                             outputSize_ > static_cast<uint64_t>(INT32_MAX)) ?
+                             outputSize_ > static_cast<uint64_t>(INT32_MAX) ||
+                             IsXSideOverflow(static_cast<uint64_t>(UINT32_MAX))) ?
                                 static_cast<uint32_t>(1) :
                                 static_cast<uint32_t>(0);
     uint32_t templateKey = (rank_ == static_cast<uint64_t>(0) || isZeroShape_) ? static_cast<uint32_t>(1) :

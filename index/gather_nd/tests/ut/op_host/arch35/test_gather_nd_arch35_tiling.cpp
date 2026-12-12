@@ -201,7 +201,9 @@ struct GatherNdParam {
 
 static void ExecuteTestCase(const GatherNdParam& opsParamInfos, uint64_t expectTilingKey,
                             ge::graphStatus status = ge::GRAPH_SUCCESS, const std::string& npuArch = "",
-                            const std::string& socVersion = "Ascend950")
+                            const std::string& socVersion = "Ascend950",
+                            const std::vector<uint64_t>* expectXShape = nullptr,
+                            const std::vector<uint64_t>* expectStrideShape = nullptr)
 {
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -289,6 +291,22 @@ static void ExecuteTestCase(const GatherNdParam& opsParamInfos, uint64_t expectT
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, expectTilingKey);
     auto raw_tiling_data = tiling_context->GetRawTilingData();
+    if (expectXShape != nullptr || expectStrideShape != nullptr) {
+        // mix/flat路径均落盘GatherNdTilingData，校验2^31量级shape经tiling无损下发至kernel侧
+        optiling::GatherNdTilingData tilingData(raw_tiling_data->GetData());
+        if (expectXShape != nullptr) {
+            const uint64_t* xShape = tilingData.get_xShape();
+            for (size_t i = 0; i < expectXShape->size(); i++) {
+                ASSERT_EQ(xShape[i], (*expectXShape)[i]);
+            }
+        }
+        if (expectStrideShape != nullptr) {
+            const uint64_t* strideShape = tilingData.get_strideShape();
+            for (size_t i = 0; i < expectStrideShape->size(); i++) {
+                ASSERT_EQ(strideShape[i], (*expectStrideShape)[i]);
+            }
+        }
+    }
 }
 
 TEST_F(AscendGatherNdTest, GatherNd_tiling_ascendc_B64_indices64_noneg_size64)
@@ -737,6 +755,107 @@ TEST_F(AscendGatherNdTest, GatherNd_tiling_ascend950_b128_shape_keep_b64)
     opsParamInfos.indicesShape = {{640, 1}, {640, 1}};
     opsParamInfos.yShape = {{640, 256}, {640, 256}};
     uint64_t expectTilingKey = 10000000001231100032;
+    opsParamInfos.negativeIndexSupport = false;
+    ExecuteTestCase(opsParamInfos, expectTilingKey);
+}
+
+// ---------------------------------------------------------------------------
+// issue 12091：x 含 2^31 元素维度 + 多维索引（c > 1）时 MixKernel 路径 int32 截断。
+// 修复口径：MixKernel 的 INDEX 位宽判定纳入 x 侧规模（任一维或总元素超过 INT32_MAX 强制
+// INDEX_64 实例）；int32 索引无 INDEX_64 实例，回退 flat 路径（kernel 侧 int64 累加偏移）。
+// ---------------------------------------------------------------------------
+
+// bound_055 复刻：x=(1,1,1,1,1,1,1,2147483648) uint16、indices=(984,12,2,25,7,4,8) int64。
+// 修复前 units 仅看 indicesNum/outputSize（均 < 2^31）错误选择 INDEX_32（key 280），
+// kernel 侧 (int32_t)2^31 回绕为 INT32_MIN，越界判定恒真导致输出全 0；修复后强制 INDEX_64（key 281）。
+TEST_F(AscendGatherNdTest, GatherNd_tiling_mix_indices64_x_dim_over_int32)
+{
+    GatherNdParam opsParamInfos;
+    opsParamInfos.xDtype = ge::DT_UINT16;
+    opsParamInfos.xShape = {{1, 1, 1, 1, 1, 1, 1, 2147483648}, {1, 1, 1, 1, 1, 1, 1, 2147483648}};
+    opsParamInfos.indicesDtype = ge::DT_INT64;
+    opsParamInfos.indicesShape = {{984, 12, 2, 25, 7, 4, 8}, {984, 12, 2, 25, 7, 4, 8}};
+    opsParamInfos.yShape = {{984, 12, 2, 25, 7, 4}, {984, 12, 2, 25, 7, 4}};
+    uint64_t expectTilingKey = 281; // MIX_KERNEL_X_B16_INDICES_64_INDEX_64
+    opsParamInfos.negativeIndexSupport = false;
+    const std::vector<uint64_t> expectXShape = {1, 1, 1, 1, 1, 1, 1, 2147483648};
+    const std::vector<uint64_t> expectStrideShape = {2147483648, 2147483648, 2147483648, 2147483648,
+                                                     2147483648, 2147483648, 2147483648, 1};
+    ExecuteTestCase(opsParamInfos, expectTilingKey, ge::GRAPH_SUCCESS, "", "Ascend950", &expectXShape,
+                    &expectStrideShape);
+}
+
+// bound_053 复刻：x=(1,1,1,1,2147483648) uint32、indices=(8,916,5) int32。
+// int32 索引的 MixKernel 无 INDEX_64 实例，x 侧超 INT32_MAX 时回退 flat 路径
+// （flat 模板 inputShape 为 uint32 可无损存 2^31，kernel 侧偏移 int64 累加）。
+TEST_F(AscendGatherNdTest, GatherNd_tiling_mix_indices32_x_dim_over_int32_fallback_flat)
+{
+    GatherNdParam opsParamInfos;
+    opsParamInfos.xDtype = ge::DT_UINT32;
+    opsParamInfos.xShape = {{1, 1, 1, 1, 2147483648}, {1, 1, 1, 1, 2147483648}};
+    opsParamInfos.indicesDtype = ge::DT_INT32;
+    opsParamInfos.indicesShape = {{8, 916, 5}, {8, 916, 5}};
+    opsParamInfos.yShape = {{8, 916}, {8, 916}};
+    uint64_t expectTilingKey = 10000000001231100022; // SIMT_NOSUPPORT_NEGATIVE_X_B32_INDICES_32_INDEX_32
+    opsParamInfos.negativeIndexSupport = false;
+    const std::vector<uint64_t> expectXShape = {1, 1, 1, 1, 2147483648, 1, 1, 1};
+    ExecuteTestCase(opsParamInfos, expectTilingKey, ge::GRAPH_SUCCESS, "", "Ascend950", &expectXShape);
+}
+
+// 回归：int64 索引 + x 侧各维及总元素均未超 INT32_MAX，MixKernel 仍选 INDEX_32（key 280），行为不变
+TEST_F(AscendGatherNdTest, GatherNd_tiling_mix_indices64_x_side_small)
+{
+    GatherNdParam opsParamInfos;
+    opsParamInfos.xDtype = ge::DT_FLOAT16;
+    opsParamInfos.xShape = {{1000, 1000, 1}, {1000, 1000, 1}};
+    opsParamInfos.indicesDtype = ge::DT_INT64;
+    opsParamInfos.indicesShape = {{1039, 2}, {1039, 2}};
+    opsParamInfos.yShape = {{1039, 1}, {1039, 1}};
+    uint64_t expectTilingKey = 280; // MIX_KERNEL_X_B16_INDICES_64_INDEX_32
+    opsParamInfos.negativeIndexSupport = false;
+    ExecuteTestCase(opsParamInfos, expectTilingKey);
+}
+
+// x 各维均未超 INT32_MAX 但前缀维乘积（总元素 65536*32768=2^31）超 INT32_MAX：
+// 聚合偏移无法用 int32 表示，MixKernel 强制 INDEX_64（覆盖修复建议中"x 前缀维乘积"条件）
+TEST_F(AscendGatherNdTest, GatherNd_tiling_mix_indices64_x_total_over_int32)
+{
+    GatherNdParam opsParamInfos;
+    opsParamInfos.xDtype = ge::DT_FLOAT16;
+    opsParamInfos.xShape = {{65536, 32768, 1}, {65536, 32768, 1}};
+    opsParamInfos.indicesDtype = ge::DT_INT64;
+    opsParamInfos.indicesShape = {{1039, 2}, {1039, 2}};
+    opsParamInfos.yShape = {{1039, 1}, {1039, 1}};
+    uint64_t expectTilingKey = 281; // MIX_KERNEL_X_B16_INDICES_64_INDEX_64
+    opsParamInfos.negativeIndexSupport = false;
+    ExecuteTestCase(opsParamInfos, expectTilingKey);
+}
+
+// int32 索引 + x 总元素超 INT32_MAX：同样回退 flat 路径（flat key，xKey=B16）
+TEST_F(AscendGatherNdTest, GatherNd_tiling_mix_indices32_x_total_over_int32_fallback_flat)
+{
+    GatherNdParam opsParamInfos;
+    opsParamInfos.xDtype = ge::DT_FLOAT16;
+    opsParamInfos.xShape = {{65536, 32768, 1}, {65536, 32768, 1}};
+    opsParamInfos.indicesDtype = ge::DT_INT32;
+    opsParamInfos.indicesShape = {{1039, 2}, {1039, 2}};
+    opsParamInfos.yShape = {{1039, 1}, {1039, 1}};
+    uint64_t expectTilingKey = 10000000001231100012; // SIMT_NOSUPPORT_NEGATIVE_X_B16_INDICES_32_INDEX_32
+    opsParamInfos.negativeIndexSupport = false;
+    ExecuteTestCase(opsParamInfos, expectTilingKey);
+}
+
+// flat 路径 x 任一维超过 UINT32_MAX：选择 INDEX_64 实例，避免 (uint32)inputShape 截断
+// （x 尾轴取 1，规避 XDtypeImprove 提升改变 xKey）
+TEST_F(AscendGatherNdTest, GatherNd_tiling_flat_x_dim_over_uint32)
+{
+    GatherNdParam opsParamInfos;
+    opsParamInfos.xDtype = ge::DT_FLOAT16;
+    opsParamInfos.xShape = {{4294967296, 1}, {4294967296, 1}};
+    opsParamInfos.indicesDtype = ge::DT_INT64;
+    opsParamInfos.indicesShape = {{1024, 1}, {1024, 1}};
+    opsParamInfos.yShape = {{1024, 1}, {1024, 1}};
+    uint64_t expectTilingKey = 10000000001231101013; // SIMT_NOSUPPORT_NEGATIVE_X_B16_INDICES_64_INDEX_64
     opsParamInfos.negativeIndexSupport = false;
     ExecuteTestCase(opsParamInfos, expectTilingKey);
 }
