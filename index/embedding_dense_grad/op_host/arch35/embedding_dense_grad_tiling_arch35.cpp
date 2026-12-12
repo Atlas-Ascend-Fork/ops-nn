@@ -537,8 +537,13 @@ ge::graphStatus Tiling4EmbeddingDenseGradSimd(gert::TilingContext* context, uint
     const gert::Shape indicesShape = indicesTensor->GetStorageShape();
     int64_t indicesDims = indicesShape.GetDimNum();
 
-    uint32_t numelIndices = indicesShape.GetShapeSize();
-    tilingParams.numelIndices = numelIndices;
+    int64_t numelIndices = indicesShape.GetShapeSize();
+    OP_CHECK_IF(numelIndices < 0,
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context->GetNodeName(), "indices", std::to_string(numelIndices).c_str(),
+                    "The total shape size of indices must be greater than or equal to 0."),
+                return ge::GRAPH_FAILED);
+    tilingParams.numelIndices = static_cast<uint64_t>(numelIndices);
 
     uint64_t gradShapeMuls = 1;
     uint64_t indicesShapeMuls = 1;
@@ -558,6 +563,13 @@ ge::graphStatus Tiling4EmbeddingDenseGradSimd(gert::TilingContext* context, uint
 
     uint64_t embeddingDim = gradShape.GetDim(gradDims - 1);
     tilingParams.embeddingDim = embeddingDim;
+    OP_CHECK_IF(numelIndices > 0 && embeddingDim > static_cast<uint64_t>(INT64_MAX / numelIndices),
+                OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
+                    context->GetNodeName(), "indices and grad",
+                    std::to_string(numelIndices) + " and " + std::to_string(embeddingDim),
+                    "The product of the total shape size of indices and the last dim of grad must not exceed "
+                    "INT64_MAX."),
+                return ge::GRAPH_FAILED);
 
     auto indicesTensorDesc = context->GetInputDesc(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, indicesTensorDesc);

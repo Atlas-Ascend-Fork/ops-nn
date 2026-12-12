@@ -505,8 +505,8 @@ public:
         event_t eventMTE2_V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
 
         // Main
-        for (uint32_t i = 0; i < tiling_.loopPerCoreIndiceFreq - 1; i++) {
-            int64_t indicesOffset = i * tiling_.indicesFactorFreq;
+        for (uint64_t i = 0; i < tiling_.loopPerCoreIndiceFreq - 1; i++) {
+            int64_t indicesOffset = static_cast<int64_t>(i * tiling_.indicesFactorFreq);
             DataCopyPad<U>(indiceFreqBuf, countsGm_[indicesOffset], copyExtParamsIndicesMain, padParamsIndices);
             for (uint32_t j = 0; j < loopPerCoreGradFreq_; j++) {
                 uint32_t weightPerRowFreqReal = j != (loopPerCoreGradFreq_ - 1) ? gradFactorPerRowFreq_ :
@@ -568,8 +568,8 @@ public:
         LocalTensor<int32_t> noDupRes = this->noDupBuf_.template Get<int32_t>();
 
         // Main
-        for (uint32_t i = 0; i < tiling_.loopPerCoreIndice - 1; i++) {
-            int64_t indicesOffset = i * tiling_.indicesFactor;
+        for (uint64_t i = 0; i < tiling_.loopPerCoreIndice - 1; i++) {
+            int64_t indicesOffset = static_cast<int64_t>(i * tiling_.indicesFactor);
             this->CopyIndicesFromGm(indicesOffset, tiling_.indicesFactor);
             this->ProcessIndices(sortedIndice, tiling_.indicesFactor, arNum);
             for (uint32_t j = 0; j < loopPerCoreGrad_; j++) {
