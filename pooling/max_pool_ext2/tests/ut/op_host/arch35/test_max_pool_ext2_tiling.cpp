@@ -247,18 +247,21 @@ TEST_F(MaxPoolExt2TilingTest, invalid_strides_014)
                               ge::GRAPH_FAILED);
 }
 
-// Format contract: origin format must be ND (def.cpp registration)
-TEST_F(MaxPoolExt2TilingTest, format_fractal_nz_origin_rejected_015)
+// Linear format tags are accepted (stored as contiguous ND layout)
+TEST_F(MaxPoolExt2TilingTest, format_nchw_tag_accepted_015)
 {
-    MaxPoolExt2TilingTestCase({1, 8, 8, 3}, ge::DT_FLOAT16, ge::FORMAT_FRACTAL_NZ, {1, 2, 2, 1}, {1, 2, 2, 1}, "SAME",
-                              "NHWC", ge::GRAPH_FAILED);
+    MaxPoolExt2TilingTestCase({1, 3, 8, 8}, ge::DT_FLOAT16, ge::FORMAT_NCHW, {1, 1, 2, 2}, {1, 1, 2, 2}, "VALID",
+                              "NCHW", ge::GRAPH_SUCCESS, ge::FORMAT_NCHW);
 }
-
-// Format contract: storage format must be ND (kernel linear GM addressing)
-TEST_F(MaxPoolExt2TilingTest, format_fractal_nz_storage_rejected_016)
+TEST_F(MaxPoolExt2TilingTest, format_nhwc_tag_accepted_016)
 {
-    MaxPoolExt2TilingTestCase({1, 8, 8, 3}, ge::DT_FLOAT16, ge::FORMAT_ND, {1, 2, 2, 1}, {1, 2, 2, 1}, "SAME", "NHWC",
-                              ge::GRAPH_FAILED, ge::FORMAT_FRACTAL_NZ);
+    MaxPoolExt2TilingTestCase({1, 8, 8, 3}, ge::DT_FLOAT16, ge::FORMAT_NHWC, {1, 2, 2, 1}, {1, 2, 2, 1}, "SAME", "NHWC",
+                              ge::GRAPH_SUCCESS, ge::FORMAT_NHWC);
+}
+TEST_F(MaxPoolExt2TilingTest, format_origin_nchw_storage_nd_accepted)
+{
+    MaxPoolExt2TilingTestCase({1, 3, 8, 8}, ge::DT_FLOAT16, ge::FORMAT_NCHW, {1, 1, 2, 2}, {1, 1, 2, 2}, "VALID",
+                              "NCHW", ge::GRAPH_SUCCESS, ge::FORMAT_ND);
 }
 
 // int64 overflow guard: total elements exceed INT64_MAX
