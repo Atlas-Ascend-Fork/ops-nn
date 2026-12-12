@@ -57,7 +57,7 @@ public:
 
     __aicore__ inline void Process()
     {
-        for (int i = 0; i < loopTime_; i++) {
+        for (uint64_t i = 0; i < loopTime_; i++) {
             ProcessMain(i, ubThres_);
         }
         if (loopTail_ != 0) {
@@ -66,7 +66,7 @@ public:
     }
 
 private:
-    __aicore__ inline void ProcessMain(int loopIdx, uint64_t calcNum)
+    __aicore__ inline void ProcessMain(uint64_t loopIdx, uint64_t calcNum)
     {
         __gm__ S* strideAddr = (__gm__ S*)strideGm_.GetPhyAddr();
         __gm__ S* valueSizeAddr = (__gm__ S*)valueSizeGm_.GetPhyAddr();
