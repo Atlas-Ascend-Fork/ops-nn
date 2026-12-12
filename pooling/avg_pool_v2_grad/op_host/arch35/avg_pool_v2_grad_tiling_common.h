@@ -110,7 +110,7 @@ static inline ge::graphStatus CalcAvgPoolGradShapeInfo(gert::TilingContext* cont
             commInfo.cDim = AVG_POOL_GRAD_DIM_ONE;
             commInfo.hDim = AVG_POOL_GRAD_DIM_TWO;
             commInfo.wDim = AVG_POOL_GRAD_DIM_THREE;
-            inputData.batches = shapeValue[commInfo.nDim] * shapeValue[commInfo.cDim];
+            inputData.batches = static_cast<int64_t>(shapeValue[commInfo.nDim]) * shapeValue[commInfo.cDim];
         }
         inputData.channels = 1;
     } else if (inputData.inputFormat == ge::Format::FORMAT_NHWC) {

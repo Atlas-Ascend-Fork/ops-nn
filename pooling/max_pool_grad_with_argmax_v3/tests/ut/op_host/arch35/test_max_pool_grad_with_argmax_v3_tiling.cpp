@@ -386,6 +386,48 @@ TEST_F(MaxPoolGradWithArgmaxV3Tiling, MaxPoolGradWithArgmaxV3Tiling_NCHW_Test12)
                     dtype_index, ceil_mode, data_format, except_tilingkey, expect);
 }
 
+TEST_F(MaxPoolGradWithArgmaxV3Tiling, MaxPoolGradWithArgmaxV3Tiling_NCHW_Test13)
+{
+    gert::StorageShape xShape = {{8421504, 1, 1, 255}, {8421504, 1, 1, 255}};
+    gert::StorageShape yShape = xShape;
+    gert::StorageShape argmaxShape = {{8421504, 1, 1, 254}, {8421504, 1, 1, 254}};
+    gert::StorageShape gradShape = argmaxShape;
+    std::vector<int64_t> ksize = {1, 2};
+    std::vector<int64_t> strides = {1, 1};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {1, 1};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    ge::DataType dtype_index = ge::DT_INT32;
+    int64_t index_dtype = 3;
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    uint64_t except_tilingkey = 900;
+    std::string expect = "";
+    ExecuteTestCase(xShape, yShape, gradShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype,
+                    dtype_index, ceil_mode, data_format, except_tilingkey, expect);
+}
+
+TEST_F(MaxPoolGradWithArgmaxV3Tiling, MaxPoolGradWithArgmaxV3Tiling_NCHW_Test14)
+{
+    gert::StorageShape xShape = {{1, 1, 1, 2147483647}, {1, 1, 1, 2147483647}};
+    gert::StorageShape yShape = xShape;
+    gert::StorageShape argmaxShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    gert::StorageShape gradShape = argmaxShape;
+    std::vector<int64_t> ksize = {1, 2};
+    std::vector<int64_t> strides = {1, 2147483647};
+    std::vector<int64_t> pads = {0, 0};
+    std::vector<int64_t> dilation = {1, 1};
+    ge::DataType dtype = ge::DT_FLOAT16;
+    ge::DataType dtype_index = ge::DT_INT32;
+    int64_t index_dtype = 3;
+    bool ceil_mode = false;
+    std::string data_format = "NCHW";
+    uint64_t except_tilingkey = 900;
+    std::string expect = "";
+    ExecuteTestCase(xShape, yShape, gradShape, argmaxShape, ksize, strides, pads, dilation, dtype, index_dtype,
+                    dtype_index, ceil_mode, data_format, except_tilingkey, expect);
+}
+
 TEST_F(MaxPoolGradWithArgmaxV3Tiling, MaxPoolGradWithArgmaxV3Tiling_NHWC_Test1)
 {
     gert::StorageShape xShape = {{16, 18, 30, 2}, {16, 18, 30, 2}};
