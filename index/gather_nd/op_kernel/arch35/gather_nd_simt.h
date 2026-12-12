@@ -61,7 +61,9 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIMS) inline void SimtDim(__ubuf__ T1
         T3 outputGlobalIdx = idx + curBegin;
         T3 gatherAxisIdx = 0;
         T3 indicesCurrentIdx = 0;
-        T2 srcIdx = 0;
+        // srcIdx为x内的flat偏移，2^31元素维度场景可能超过int32可表示范围，
+        // T2为int32时直接用T2累加会回绕为负导致读错地址，统一用int64累加（issue 12091）
+        int64_t srcIdx = 0;
         if constexpr (IsSameType<T3, uint32_t>::value) {
             T3 t1 = __umulhi(outputGlobalIdx, m);
             t1 += outputGlobalIdx;
@@ -75,7 +77,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIMS) inline void SimtDim(__ubuf__ T1
 
         if constexpr (NIS == 1) {
             for (uint8_t i = 0; i < rank; i++) {
-                T2 index = src1Tensor[indicesCurrentIdx * rank + i];
+                // 索引值用int64承接：T2为int32且dim超过2^31时，负索引+dim补偿会溢出int32（issue 12091）
+                int64_t index = src1Tensor[indicesCurrentIdx * rank + i];
                 if (index < 0) {
                     index += inputShape[i];
                 }
@@ -93,7 +96,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIMS) inline void SimtDim(__ubuf__ T1
             }
         } else {
             for (uint8_t i = 0; i < rank; i++) {
-                T2 index = src1Tensor[indicesCurrentIdx * rank + i];
+                int64_t index = src1Tensor[indicesCurrentIdx * rank + i];
                 if (index >= inputShape[i] || index < 0) {
                     idxOutOfBound = true;
                     break;
