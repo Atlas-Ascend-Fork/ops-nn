@@ -362,6 +362,68 @@ static bool isSupportNCNonContiguousPath(const aclTensor* self)
     return true;
 }
 
+// The caller validates the input, handles empty tensors, and normalizes dim.
+static bool PreferNcDirectPath(const aclTensor* self, int64_t dim, int64_t outputSize)
+{
+    constexpr int64_t MIN_INPUT_BYTES = 128;
+    constexpr int64_t MAX_ROW_BYTES = 256 * 1024;
+    constexpr int64_t MAX_ROW_COUNT = 128;
+    constexpr int64_t SHORT_CONTIGUOUS_BYTES = 256;
+    constexpr int64_t LARGE_OUTPUT_BYTES = 1536LL * 1024 * 1024;
+    constexpr int64_t LARGE_ROW_BYTES = 64 * 1024;
+
+    const auto& viewShape = self->GetViewShape();
+    const int64_t elemBytes = static_cast<int64_t>(op::TypeSize(self->GetDataType()));
+    int64_t inputBytes = elemBytes;
+    int64_t rowBytes = elemBytes;
+    int64_t rowCount = 1;
+    for (int64_t i = 0; i < GetTensorDimNum(self); ++i) {
+        const int64_t dimSize = viewShape.GetDim(i);
+        if (inputBytes > std::numeric_limits<int64_t>::max() / dimSize) {
+            return false;
+        }
+        inputBytes *= dimSize;
+        if (i <= dim) {
+            rowCount *= dimSize;
+        } else {
+            rowBytes *= dimSize;
+        }
+    }
+
+    const int64_t outer = rowCount / viewShape.GetDim(dim);
+    if (outputSize < 0 || outputSize > std::numeric_limits<int64_t>::max() / rowBytes / outer) {
+        return false;
+    }
+    const int64_t outputBytes = outer * outputSize * rowBytes;
+
+    const auto& strides = self->GetViewStrides();
+    int64_t contiguousElements = 1;
+    for (int64_t i = GetTensorDimNum(self) - 1; i > dim; --i) {
+        const int64_t dimSize = viewShape.GetDim(i);
+        if (dimSize == 1) {
+            continue;
+        }
+        if (strides[i] != contiguousElements) {
+            break;
+        }
+        contiguousElements *= dimSize;
+    }
+    const int64_t contiguousBytes = contiguousElements * elemBytes;
+
+    if (inputBytes > MIN_INPUT_BYTES && rowBytes <= MAX_ROW_BYTES && rowCount <= MAX_ROW_COUNT) {
+        return true;
+    }
+
+    if (rowBytes > SHORT_CONTIGUOUS_BYTES && contiguousBytes <= SHORT_CONTIGUOUS_BYTES) {
+        return true;
+    }
+
+    if (outputBytes > LARGE_OUTPUT_BYTES && rowBytes > LARGE_ROW_BYTES) {
+        return true;
+    }
+    return false;
+}
+
 // 无dim, tensor repeats
 static aclnnStatus CheckParams(const aclTensor* self, const aclTensor* repeats, const aclTensor* out)
 {
@@ -597,7 +659,7 @@ aclnnStatus aclnnRepeatInterleaveWithDimGetWorkspaceSize(const aclTensor* self, 
     int64_t selfDimNum = GetTensorDimNum(self);
     dim = WrapDim(dim, selfDimNum); // 将负数dim转为正数dim
 
-    const bool passView = isSupportNCNonContiguousPath(self);
+    const bool passView = isSupportNCNonContiguousPath(self) && PreferNcDirectPath(self, dim, outputSize);
 
     const aclTensor* selfInput = nullptr;
     bool needCast = false;
