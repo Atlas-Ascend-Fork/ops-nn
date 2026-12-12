@@ -156,5 +156,34 @@ TEST_F(WhereUT, missing_output_reports_shape_inference_execution_failure)
     ASSERT_EQ(context->GetOutputShape(0), nullptr);
     ResetErrorReports();
     EXPECT_EQ(impl->infer_shape(context), ge::GRAPH_FAILED);
-    ExpectSingleErrorReport("EZ1014", {"shape inference execution failed"});
+    ExpectSingleErrorReport("EZ9999", {"output shape of y is null"});
+}
+
+// 输出 shape range 描述缺失（框架对象为空）时应返回失败（内部错误路径）
+TEST_F(WhereUT, infershape_range_output_null_reports_internal_error)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("Where");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape_range, nullptr);
+
+    gert::Shape min1{2, 2, 3, 8};
+    gert::Shape max1{2, -1, 3, 8};
+    gert::Shape omin{0, 4};
+    gert::Shape omax{-1, 4};
+    gert::Range<gert::Shape> in_range(&min1, &max1);
+    gert::Range<gert::Shape> out_range(&omin, &omax);
+
+    auto holder = gert::InferShapeRangeContextFaker()
+                      .NodeIoNum(1, 1)
+                      .IrInputNum(1)
+                      .InputShapeRanges({&in_range})
+                      .OutputShapeRanges({&out_range})
+                      .Build();
+    auto* context = holder.GetContext<gert::InferShapeRangeContext>();
+    ASSERT_NE(context, nullptr);
+    reinterpret_cast<gert::KernelContext*>(context)->GetOutput(0)->Set(nullptr, nullptr);
+
+    ResetErrorReports();
+    EXPECT_EQ(impl->infer_shape_range(context), ge::GRAPH_FAILED);
+    ExpectSingleErrorReport("EZ9999", {"output shape range of y is null"});
 }

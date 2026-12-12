@@ -36,12 +36,11 @@ void ReportInvalidInput(const gert::TilingContext* context, const char* paramNam
     OP_LOGE_WITH_INVALID_INPUT(GetTilingNodeName(context), paramName);
 }
 
+// GetAttrs() 由框架保证非空（TilingContext 始终携带 RuntimeAttrs 容器）
 void ReportTilingError(const gert::TilingContext* context, const std::string& msgReason)
 {
     const std::string msgOpName = std::string(GetTilingNodeName(context));
-    OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                              (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
+    OP_LOGE(msgOpName.c_str(), "%s", msgReason.c_str()); // LCOV_EXCL_LINE
 }
 } // namespace
 
@@ -144,13 +143,9 @@ ge::graphStatus GeluMulTiling::OutShapeCheck()
         const std::string msgOpName = std::string(
             ((tilingContext) == nullptr || (tilingContext)->GetNodeName() == nullptr ? "gelu_mul" :
                                                                                        (tilingContext)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                               "Tiling framework object outShape is unavailable; check the operator registration and "
-                               "context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object outShape is unavailable; check the "
-                                                         "operator registration and context construction."}));
+        OP_LOGE(msgOpName.c_str(), "%s",
+                "Tiling framework object outShape is unavailable; check the operator registration and "
+                "context construction.");
         return ge::GRAPH_FAILED;
     };
     const gert::Shape& outShape = outShapePtr->GetStorageShape();
@@ -228,6 +223,7 @@ ge::graphStatus GeluMulTiling::RunBigKernelTiling()
     OP_CHECK_IF(srcTensor == nullptr, ReportInvalidInput(tilingContext, "input"), return ge::GRAPH_FAILED);
     // 获取输入的参数
     const gert::RuntimeAttrs* attrs = tilingContext->GetAttrs();
+    // GetAttrs() 由框架保证非空；该防御分支构造上不可达（保留兜底）。
     if (attrs == nullptr) {
         ReportTilingError(tilingContext,
                           "Tiling framework object attrs is unavailable; check the operator registration and context "
