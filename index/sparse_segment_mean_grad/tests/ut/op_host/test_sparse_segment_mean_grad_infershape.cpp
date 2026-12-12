@@ -16,6 +16,8 @@
 #include "infershape_test_util.h"
 #include "ut_op_common.h"
 #include "log/log.h"
+#include "base/context_builder/op_infer_shape_context_builder.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "exe_graph/runtime/storage_shape.h"
 
 using namespace ge;
@@ -330,4 +332,28 @@ TEST_F(SparseSegmentMeanGradInfershapeTest, InferDataTypeFollowsX)
     ASSERT_NE(context, nullptr);
     EXPECT_EQ(inferDataTypeFunc(context), ge::GRAPH_SUCCESS);
     EXPECT_EQ(context->GetOutputDataType(0), ge::DT_DOUBLE);
+}
+
+TEST_F(SparseSegmentMeanGradInfershapeTest, InferShapeOutputShapeUnavailable)
+{
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("SparseSegmentMeanGrad"), nullptr);
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("SparseSegmentMeanGrad")->infer_shape;
+
+    gert::Tensor inputTensor;
+    gert::OpInferShapeContextBuilder builder;
+    builder.OpType("SparseSegmentMeanGrad").OpName("sparse_segment_mean_grad_infershape_output_unavailable");
+    builder.IOInstanceNum(std::vector<uint32_t>{1, 1, 1, 1}, std::vector<uint32_t>{0});
+    builder.InputTensors({&inputTensor, &inputTensor, &inputTensor, &inputTensor});
+    auto holder = builder.Build();
+    auto* context = holder.GetContext();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(context->GetOutputShape(0), nullptr);
+
+    (void)ErrorManager::GetInstance().GetRawErrorMessages();
+
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1014");
 }

@@ -88,7 +88,7 @@ protected:
 
 private:
     ge::graphStatus UbTiling();
-    void BlockTiling();
+    ge::graphStatus BlockTiling();
     void SetTilingData();
     ge::graphStatus SetStride();
 

@@ -10,6 +10,7 @@
 
 #include "../../../../op_host/arch35/dequantize_tiling_arch35.h"
 #include <gtest/gtest.h>
+#include "base/err_mgr.h"
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
 
@@ -17,6 +18,16 @@ using namespace std;
 using namespace ge;
 
 class DequantizeTilingTest : public testing::Test {};
+
+static string GetErrorArg(const error_message::ErrMsgRawItem& item, const char* key)
+{
+    for (size_t i = 0; i < item.args_key.size(); i++) {
+        if (string(key) == item.args_key[i].get()) {
+            return item.args_value[i].get();
+        }
+    }
+    return "";
+}
 
 // case1: int8 1D [128], scalar min/max range, MIN_COMBINED
 TEST_F(DequantizeTilingTest, case1_int8_1d)
@@ -218,7 +229,11 @@ TEST_F(DequantizeTilingTest, case13_broadcast_to_x_rejected)
           {{{1, 3}, {1, 3}}, DT_FLOAT, FORMAT_ND}}},
         {{{{{1, 3}, {1, 3}}, DT_FLOAT, FORMAT_ND}}},
         {gert::TilingContextPara::OpAttr("mode", Ops::NN::AnyValue::CreateFrom<std::string>("MIN_COMBINED"))}, &ci);
+    (void)error_message::GetErrMgrRawErrorMessages();
     ExecuteTestCase(ctx, GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_STREQ(errors[0].error_id.get(), "EZ0009");
 }
 
 // case14: output shape must equal x shape
@@ -397,7 +412,14 @@ TEST_F(DequantizeTilingTest, case26_ub_size_layout_fail)
           {{{1}, {1}}, DT_FLOAT, FORMAT_ND}}},
         {{{{{4, 8}, {4, 8}}, DT_FLOAT, FORMAT_ND}}},
         {gert::TilingContextPara::OpAttr("mode", Ops::NN::AnyValue::CreateFrom<std::string>("MIN_COMBINED"))}, &ci);
+    (void)error_message::GetErrMgrRawErrorMessages();
     ExecuteTestCase(ctx, GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_STREQ(errors[0].error_id.get(), "EZ1008");
+    const string reason = GetErrorArg(errors[0], "reason");
+    EXPECT_NE(reason.find("ubSize 656"), string::npos);
+    EXPECT_NE(reason.find("required bytes 800"), string::npos);
 }
 
 // case27: empty x path with ubSize above metadata but too small for one output element
@@ -411,5 +433,33 @@ TEST_F(DequantizeTilingTest, case27_empty_x_ub_size_layout_fail)
           {{{1}, {1}}, DT_FLOAT, FORMAT_ND}}},
         {{{{{0, 3}, {0, 3}}, DT_FLOAT, FORMAT_ND}}},
         {gert::TilingContextPara::OpAttr("mode", Ops::NN::AnyValue::CreateFrom<std::string>("MIN_COMBINED"))}, &ci);
+    (void)error_message::GetErrMgrRawErrorMessages();
     ExecuteTestCase(ctx, GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_STREQ(errors[0].error_id.get(), "EZ1008");
+    const string reason = GetErrorArg(errors[0], "reason");
+    EXPECT_NE(reason.find("ubSize 656"), string::npos);
+    EXPECT_NE(reason.find("required bytes 800"), string::npos);
+}
+
+// case28: range input rank must equal x rank in broadcast check
+TEST_F(DequantizeTilingTest, case28_broadcast_rank_mismatch)
+{
+    (void)error_message::GetErrMgrRawErrorMessages();
+    EXPECT_FALSE(dequantize_ns::CheckBroadcastShape({{{1, 3}, {3}, {1, 3}}}, {{{1, 3}}}, 2, "Dequantize"));
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_STREQ(errors[0].error_id.get(), "EZ0012");
+}
+
+// case29: empty input shapes in broadcast check
+TEST_F(DequantizeTilingTest, case29_broadcast_empty_input_shapes)
+{
+    (void)error_message::GetErrMgrRawErrorMessages();
+    EXPECT_FALSE(dequantize_ns::CheckBroadcastShape({}, {}, 0, "Dequantize"));
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_STREQ(errors[0].error_id.get(), "EZ1008");
+    EXPECT_EQ(GetErrorArg(errors[0], "reason"), "CheckBroadcastShape failed: no input shapes");
 }

@@ -387,3 +387,15 @@ TEST_F(ScatterNdUpdateArch35TilingTest, IndicesRankSizeSevenStillSupported)
         EXPECT_EQ(result.tilingData.strideList[i], expectStride[i]);
     }
 }
+
+TEST_F(ScatterNdUpdateArch35TilingTest, UnsupportedUpdateDtypeSingleFirstError)
+{
+    ClearRawErrorMessages();
+    auto result = RunScatterNdUpdateTiling({4, 8}, ge::DT_STRING, {3, 1}, ge::DT_INT32, {3, 8}, "9201");
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+    auto errs = PopRawErrorMessages();
+    DumpRawErrorMessages(errs);
+    ASSERT_EQ(errs.size(), 1UL);
+    EXPECT_EQ(errs[0].error_id, "EZ0026");
+    EXPECT_NE(errs[0].error_message.find("updateDtype"), std::string::npos);
+}

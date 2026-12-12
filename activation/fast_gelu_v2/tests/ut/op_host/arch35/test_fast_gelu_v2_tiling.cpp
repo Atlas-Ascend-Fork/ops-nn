@@ -20,6 +20,7 @@
 #include "exe_graph/runtime/storage_shape.h"
 #include "platform/platform_infos_def.h"
 #include "ut_op_util.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 
 using namespace ut_util;
 using namespace std;
@@ -37,9 +38,11 @@ protected:
 };
 
 static void FastGeluV2TilingTestCase(std::initializer_list<int64_t> inputShape, ge::DataType dtype,
-                                     ge::graphStatus expectedStatus)
+                                     ge::graphStatus expectedStatus, std::initializer_list<int64_t> outputShape = {})
 {
     gert::StorageShape shape = {inputShape, inputShape};
+    std::initializer_list<int64_t> yShape = outputShape.size() == 0 ? inputShape : outputShape;
+    gert::StorageShape outShape = {yShape, yShape};
     std::map<std::string, std::string> soc_infos;
     std::map<std::string, std::string> aicore_spec;
     std::map<std::string, std::string> intrinsics;
@@ -92,7 +95,7 @@ static void FastGeluV2TilingTestCase(std::initializer_list<int64_t> inputShape, 
                       .NodeIoNum(1, 1)
                       .IrInstanceNum({1})
                       .InputShapes({&shape})
-                      .OutputShapes({&shape})
+                      .OutputShapes({&outShape})
                       .CompileInfo(&compile_info)
                       .PlatformInfo(reinterpret_cast<char*>(&platform_info))
                       .NodeInputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -110,6 +113,17 @@ static void FastGeluV2TilingTestCase(std::initializer_list<int64_t> inputShape, 
 
     EXPECT_EQ(tiling_func(tiling_context), expectedStatus);
 }
+
+namespace errmsg_test {
+inline void ClearErrorMessages() { (void)ErrorManager::GetInstance().GetRawErrorMessages(); }
+
+inline void ExpectSingleErrorCode(const std::string& expectedCode)
+{
+    auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors.front().error_id, expectedCode);
+}
+} // namespace errmsg_test
 
 TEST_F(FastGeluV2TilingTest, test_fast_gelu_v2_tiling_fp32_001)
 {
@@ -159,4 +173,18 @@ TEST_F(FastGeluV2TilingTest, test_fast_gelu_v2_tiling_scalar_shape_009)
 TEST_F(FastGeluV2TilingTest, test_fast_gelu_v2_tiling_large_bf16_010)
 {
     FastGeluV2TilingTestCase({128, 256}, ge::DT_BF16, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(FastGeluV2TilingTest, test_fast_gelu_v2_tiling_output_shape_size_mismatch_reports_ez0016_011)
+{
+    errmsg_test::ClearErrorMessages();
+    FastGeluV2TilingTestCase({1, 64, 2, 64}, ge::DT_FLOAT, ge::GRAPH_FAILED, {1, 64, 2, 32});
+    errmsg_test::ExpectSingleErrorCode("EZ0016");
+}
+
+TEST_F(FastGeluV2TilingTest, test_fast_gelu_v2_tiling_unsupported_dtype_reports_ez0020_012)
+{
+    errmsg_test::ClearErrorMessages();
+    FastGeluV2TilingTestCase({1, 64, 2, 64}, ge::DT_INT8, ge::GRAPH_FAILED);
+    errmsg_test::ExpectSingleErrorCode("EZ0020");
 }

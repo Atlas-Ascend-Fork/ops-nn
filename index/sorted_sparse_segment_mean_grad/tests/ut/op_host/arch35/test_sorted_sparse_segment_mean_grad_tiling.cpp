@@ -16,6 +16,7 @@
 #include <vector>
 #include "log/log.h"
 #include <gtest/gtest.h>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "kernel_run_context_facker.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
@@ -443,7 +444,8 @@ struct SortedSparseFakerOptions {
     bool setConstInput = true;                             // 是否设置output_dim0常量输入tensor
 };
 
-static void RunSortedSparseNullCase(const SortedSparseFakerOptions& opt, bool nullWorkspace = false)
+static void RunSortedSparseNullCase(const SortedSparseFakerOptions& opt, const char* expectedErrorId,
+                                    bool nullWorkspace = false)
 {
     gert::StorageShape xShape = {{8, 64}, {8, 64}};
     gert::StorageShape sortedIndicesShape = {{8}, {8}};
@@ -518,7 +520,7 @@ static void RunSortedSparseNullCase(const SortedSparseFakerOptions& opt, bool nu
     ge::DataType inputDtypes[5] = {xDtype, sortedIndicesDtype, preLocationIndicesDtype, segmentIdsDtype,
                                    outputDim0Dtype};
     for (int i = 0; i < 5; i++) {
-        if (i >= opt.nullFromIndex) {
+        if (opt.nullFromIndex >= 0 && i >= opt.nullFromIndex) {
             continue;
         }
         tilingFaker.NodeInputTd(i, inputDtypes[i], ge::FORMAT_ND, ge::FORMAT_ND);
@@ -532,46 +534,52 @@ static void RunSortedSparseNullCase(const SortedSparseFakerOptions& opt, bool nu
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    (void)ErrorManager::GetInstance().GetRawErrorMessages();
+
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+
+    const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, expectedErrorId);
 }
 
 TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_x_shape_null_failed)
 {
     SortedSparseFakerOptions opt;
     opt.nullFromIndex = 0;
-    RunSortedSparseNullCase(opt);
+    RunSortedSparseNullCase(opt, "EZ0004");
 }
 
 TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_sorted_indices_shape_null_failed)
 {
     SortedSparseFakerOptions opt;
     opt.nullFromIndex = 1;
-    RunSortedSparseNullCase(opt);
+    RunSortedSparseNullCase(opt, "EZ0004");
 }
 
 TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_segment_ids_shape_null_failed)
 {
     SortedSparseFakerOptions opt;
     opt.nullFromIndex = 3;
-    RunSortedSparseNullCase(opt);
+    RunSortedSparseNullCase(opt, "EZ0004");
 }
 
 TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_output_dim0_shape_null_failed)
 {
     SortedSparseFakerOptions opt;
     opt.nullFromIndex = 4;
-    RunSortedSparseNullCase(opt);
+    RunSortedSparseNullCase(opt, "EZ0004");
 }
 
 TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_output_dim0_tensor_null_failed)
 {
     SortedSparseFakerOptions opt;
     opt.setConstInput = false;
-    RunSortedSparseNullCase(opt);
+    RunSortedSparseNullCase(opt, "EZ0004");
 }
 
 TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_workspace_null_failed)
 {
     SortedSparseFakerOptions opt;
-    RunSortedSparseNullCase(opt, true);
+    RunSortedSparseNullCase(opt, "EZ1008", true);
 }

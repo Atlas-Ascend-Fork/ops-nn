@@ -74,7 +74,7 @@ static bool ValidateBroadcastRank(const std::vector<std::vector<int64_t>>& in_sh
                                   const char* op_name)
 {
     if (in_shapes.empty()) {
-        OP_LOGE(op_name, "CheckBroadcastShape failed: no input shapes");
+        ReportTilingStageError(op_name, "CheckBroadcastShape failed: no input shapes");
         return false;
     }
     const auto& x_shape = in_shapes[kXIndex];
@@ -543,7 +543,7 @@ ge::graphStatus DequantizeTiling::BuildAndValidateBroadcast()
     }
     rank_ = static_cast<int64_t>(max_bro_shape_.size());
     OP_CHECK_IF(!CheckBroadcastShape(normal_input_shapes_, normal_output_shapes_, rank_, ctx_->GetNodeName()),
-                OP_LOGE(ctx_->GetNodeName(), "check broadcast shape failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(ctx_->GetNodeName(), "check broadcast shape failed"), return ge::GRAPH_FAILED);
     return GRAPH_SUCCESS;
 }
 
@@ -629,7 +629,10 @@ bool DequantizeTiling::PrepareSplit(DequantizeTilingData<R>* tiling, int64_t& pe
     }
     PerBufferLayout layout;
     if (!CalcPerBufferLayout(static_cast<int64_t>(compileInfo->ubSize), kPhysNodes, kOutputDtypeSize, layout)) {
-        ReportTilingStageError(ctx_->GetNodeName(), "PrepareSplit: UB layout calc failed, ubSize too small");
+        ReportTilingStageError(ctx_->GetNodeName(),
+                               "PrepareSplit: UB layout calc failed, ubSize too small: ubSize " +
+                                   std::to_string(compileInfo->ubSize) + ", required bytes " +
+                                   std::to_string(GetMetadataBytes() + kPhysNodes * kUbAlignBytes));
         return false;
     }
     if (!FindSplitAxis(max_bro_shape_, layout, tiling->split)) {
@@ -710,7 +713,10 @@ ge::graphStatus DequantizeTiling::DoTilingAndSet()
         PerBufferLayout layout;
         OP_CHECK_IF(
             !CalcPerBufferLayout(static_cast<int64_t>(compileInfo->ubSize), kPhysNodes, kOutputDtypeSize, layout),
-            ReportTilingStageError(ctx_->GetNodeName(), "empty tensor tiling: UB layout calc failed, ubSize too small"),
+            ReportTilingStageError(ctx_->GetNodeName(),
+                                   "empty tensor tiling: UB layout calc failed, ubSize too small: ubSize " +
+                                       std::to_string(compileInfo->ubSize) + ", required bytes " +
+                                       std::to_string(GetMetadataBytes() + kPhysNodes * kUbAlignBytes)),
             return ge::GRAPH_FAILED);
         tiling->split = {0, 0, 1, 0};
         tiling->multicore = {1, 1, 1, 0};

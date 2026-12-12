@@ -12,6 +12,7 @@
 #include <tuple>
 #include <vector>
 #include <gtest/gtest.h>
+#include "base/err_mgr.h"
 #include "log/log.h"
 #include "kernel_run_context_facker.h"
 #include "exe_graph/runtime/storage_format.h"
@@ -21,6 +22,7 @@
 #include "ut_op_util.h"
 #include "ut_op_common.h"
 #include "platform/platform_infos_def.h"
+#include "version/metadef_version.h"
 
 using namespace ge;
 using namespace std;
@@ -286,6 +288,132 @@ TEST_F(IndexFillTiling, test_repeat_interleave_tiling_002)
     // workspaces nullptr return failed
     EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
 }
+
+#if defined(METADEF_VERSION_NUM) && METADEF_VERSION_NUM >= 90300000
+constexpr const char kIndexFillArch35CompileInfo[] = R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                                                   "Intrinsic_fix_pipe_l0c2out": false,
+                                                   "Intrinsic_data_move_l12ub": true,
+                                                   "Intrinsic_data_move_l0c2ub": true,
+                                                   "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                   "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                                                   "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                                                   "CORE_NUM": 48}
+                                               })";
+
+class IndexFillArch35Tiling : public testing::Test {
+protected:
+    void SetUp() override
+    {
+        std::string opType("IndexFill");
+        auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
+        ASSERT_NE(opImpl, nullptr);
+        ASSERT_NE(opImpl->tiling_parse, nullptr);
+
+        map<string, string> socInfos;
+        map<string, string> aicoreSpec;
+        map<string, string> intrinsics;
+        GetPlatFormInfos(kIndexFillArch35CompileInfo, socInfos, aicoreSpec, intrinsics);
+        struct IndexFillCompileInfo {
+            int32_t totalCoreNum = 30;
+            uint64_t ubSizePlatForm = 0;
+            uint32_t sysWorkspaceSize = kArch35FieldSentinel;
+        } compileInfo;
+        fe::PlatFormInfos platformInfo;
+        platformInfo.Init();
+        auto kernelHolder = gert::KernelRunContextFaker()
+                                .KernelIONum(2, 1)
+                                .Inputs({const_cast<char*>(kIndexFillArch35CompileInfo),
+                                         reinterpret_cast<void*>(&platformInfo)})
+                                .Outputs({&compileInfo})
+                                .Build();
+        auto* parseContext = kernelHolder.GetContext<gert::TilingParseContext>();
+        ASSERT_TRUE(parseContext->GetPlatformInfo()->Init());
+        parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+        parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+        parseContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+        ASSERT_EQ(opImpl->tiling_parse(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+        if (compileInfo.sysWorkspaceSize == kArch35FieldSentinel) {
+            GTEST_SKIP() << "This fixture validates the Arch35 implementation; Arch22 is covered separately.";
+        }
+    }
+
+    static constexpr uint32_t kArch35FieldSentinel = 0xA5A5A5A5;
+};
+
+TEST_F(IndexFillArch35Tiling, test_index_fill_tiling_fp4_odd_last_dim)
+{
+    std::string opType("IndexFill");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(kIndexFillArch35CompileInfo, socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    struct IndexFillCompileInfo {
+        int32_t totalCoreNum = 30;
+        uint64_t ubSizePlatForm = 0;
+        uint32_t sysWorkspaceSize = 0;
+    } compileInfo;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    gert::StorageShape xShape = {{2, 3}, {2, 3}};
+    gert::StorageShape indicesShape = {{1}, {1}};
+    gert::StorageShape valueShape = {{1}, {1}};
+    gert::StorageShape outputShape = {{2, 3}, {2, 3}};
+    map<string, string> socversions = {{"Short_SoC_version", "Ascend960DT"}, {"NpuArch", "9201"}};
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("IndexFill")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&xShape, &indicesShape, &valueShape})
+                      .OutputShapes({&outputShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_HIFLOAT4, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_HIFLOAT4, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_HIFLOAT4, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"dim", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", socversions);
+
+    (void)error_message::GetErrMgrRawErrorMessages();
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_STREQ(errors[0].error_id.get(), "EZ0009");
+    string paramName;
+    string reason;
+    for (size_t i = 0; i < errors[0].args_key.size(); i++) {
+        if (string("param_name") == errors[0].args_key[i].get()) {
+            paramName = errors[0].args_value[i].get();
+        }
+        if (string("reason") == errors[0].args_key[i].get()) {
+            reason = errors[0].args_value[i].get();
+        }
+    }
+    EXPECT_EQ(paramName, "x");
+    EXPECT_NE(reason.find("must be even"), string::npos);
+}
+#endif
 
 class IndexFillArch22Tiling : public testing::Test {
 protected:

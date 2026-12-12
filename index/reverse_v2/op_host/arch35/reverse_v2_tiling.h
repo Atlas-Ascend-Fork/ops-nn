@@ -18,17 +18,6 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 
-// Tiling阶段框架契约类失败统一上报EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成EZ9999内部码
-#define OPS_CHECK_NULL_WITH_CONTEXT_RET(context, ptr, ret)                                                             \
-    if ((ptr) == nullptr) {                                                                                            \
-        const char* name = ((context)->GetNodeName() == nullptr) ? "ReverseV2" : (context)->GetNodeName();             \
-        OP_LOGE_WITHOUT_REPORT(name, "%s is nullptr!", #ptr);                                                          \
-        const std::vector<const char*> msgKey = {"opName", "reason"};                                                  \
-        const std::vector<const char*> msgValue = {name, #ptr " is nullptr; the tiling framework contract is broken"}; \
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);                                                         \
-        return ret;                                                                                                    \
-    }
-
 namespace optiling {
 const size_t MAX_REVERSE_LEN = 8;
 // elements num in one block for int16

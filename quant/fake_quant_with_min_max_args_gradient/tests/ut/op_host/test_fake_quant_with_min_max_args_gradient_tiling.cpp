@@ -22,6 +22,7 @@
 #include "test_cube_util.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 
 using namespace std;
 using namespace ge;
@@ -336,4 +337,51 @@ TEST_F(FakeQuantWithMinMaxArgsGradientTiling, tiling_max_inf_fail)
     gert::StorageShape gradShape = {{1024}, {1024}};
     gert::StorageShape xShape = {{1024}, {1024}};
     DoTilingCase(-6.0f, std::numeric_limits<float>::infinity(), 8, false, gradShape, xShape, ge::GRAPH_FAILED);
+}
+
+namespace errmsg_test {
+inline void ClearErrorMessages() { (void)ErrorManager::GetInstance().GetRawErrorMessages(); }
+
+inline void ExpectSingleErrorCode(const std::string& expectedCode)
+{
+    auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors.front().error_id, expectedCode);
+}
+} // namespace errmsg_test
+
+TEST_F(FakeQuantWithMinMaxArgsGradientTiling, tiling_rank_mismatch_reports_ez0013)
+{
+    errmsg_test::ClearErrorMessages();
+    gert::StorageShape gradShape = {{4, 1024}, {4, 1024}};
+    gert::StorageShape xShape = {{1024}, {1024}};
+    DoTilingCase(-6.0f, 6.0f, 8, false, gradShape, xShape, ge::GRAPH_FAILED);
+    errmsg_test::ExpectSingleErrorCode("EZ0013");
+}
+
+TEST_F(FakeQuantWithMinMaxArgsGradientTiling, tiling_rank_exceeds_8_reports_ez0012)
+{
+    errmsg_test::ClearErrorMessages();
+    gert::StorageShape gradShape = {{1, 1, 1, 1, 1, 1, 1, 1, 2}, {1, 1, 1, 1, 1, 1, 1, 1, 2}};
+    gert::StorageShape xShape = {{1, 1, 1, 1, 1, 1, 1, 1, 2}, {1, 1, 1, 1, 1, 1, 1, 1, 2}};
+    DoTilingCase(-6.0f, 6.0f, 8, false, gradShape, xShape, ge::GRAPH_FAILED);
+    errmsg_test::ExpectSingleErrorCode("EZ0012");
+}
+
+TEST_F(FakeQuantWithMinMaxArgsGradientTiling, tiling_num_bits_invalid_reports_ez0026)
+{
+    errmsg_test::ClearErrorMessages();
+    gert::StorageShape gradShape = {{4, 1024}, {4, 1024}};
+    gert::StorageShape xShape = {{4, 1024}, {4, 1024}};
+    DoTilingCase(-6.0f, 6.0f, 1, false, gradShape, xShape, ge::GRAPH_FAILED);
+    errmsg_test::ExpectSingleErrorCode("EZ0026");
+}
+
+TEST_F(FakeQuantWithMinMaxArgsGradientTiling, tiling_unsupported_dtype_reports_ez0021)
+{
+    errmsg_test::ClearErrorMessages();
+    gert::StorageShape gradShape = {{4, 1024}, {4, 1024}};
+    gert::StorageShape xShape = {{4, 1024}, {4, 1024}};
+    DoTilingCase(-6.0f, 6.0f, 8, false, gradShape, xShape, ge::GRAPH_FAILED, false, ge::DT_FLOAT16);
+    errmsg_test::ExpectSingleErrorCode("EZ0021");
 }

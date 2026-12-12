@@ -72,7 +72,12 @@ bool GetAxisToReverseRunInfo(const gert::TilingContext* context, const gert::Sha
 inline std::unique_ptr<nlohmann::json> GetCompileInfoJson(gert::TilingParseContext* context)
 {
     auto json_str = context->GetCompiledJson();
-    OPS_CHECK_NULL_WITH_CONTEXT_RET(context, json_str, nullptr);
+    OP_CHECK_IF(
+        json_str == nullptr,
+        OP_LOGE(context->GetNodeName(),
+                "the compile info json is nullptr, check that the compile info of the operator has been generated "
+                "for the current soc version."),
+        return nullptr);
     std::unique_ptr<nlohmann::json> parsed_object_cinfo(new nlohmann::json(nlohmann::json::parse(json_str)));
     return parsed_object_cinfo;
 }
@@ -430,7 +435,9 @@ static ge::graphStatus TilingPrepare4ReverseV2(gert::TilingParseContext* context
         return TilingPrepareReverseV2ForAscendC(context);
     }
     std::unique_ptr<nlohmann::json> parsed_object_cinfo = GetCompileInfoJson(context);
-    OP_CHECK_NULL_WITH_CONTEXT(context, parsed_object_cinfo);
+    OP_CHECK_IF(parsed_object_cinfo == nullptr,
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "do GetCompileInfoJson failed."),
+                return ge::GRAPH_FAILED);
 
     const nlohmann::json& vars = (*parsed_object_cinfo)["vars"];
     OP_CHECK_IF(vars.empty(), OP_LOGE(context->GetNodeName(), "get vars failed."), return ge::GRAPH_FAILED);
