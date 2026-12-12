@@ -16,7 +16,7 @@
 #include "max_pool_grad_struct.h"
 #include "../inc/platform.h"
 #include "max_pool_grad_nchw_backward_base.h"
-#include "../pool_3d_common/arch35/pool_big_kernel_utils.h"
+#include "../../pool_3d_common/arch35/pool_big_kernel_utils.h"
 #include <algorithm>
 #include <type_traits>
 

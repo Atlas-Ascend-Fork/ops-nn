@@ -136,7 +136,7 @@ __aicore__ inline void MaxPoolGradSIMT<VALUE_T, INDICES_T, Format_T>::Process()
 template <typename VAL_T, typename IDX_T, typename DIV_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void MaxPoolNchw(
     const int64_t count, const __gm__ VAL_T* bottomData, const int64_t height, const int64_t width,
-    const int32_t outputHeight, const int32_t outputWidth, const int32_t kernelH, const int32_t kernelW,
+    const int64_t outputHeight, const int64_t outputWidth, const int32_t kernelH, const int32_t kernelW,
     const int32_t strideH, const int32_t strideW, const int32_t padH, const int32_t padW, const int32_t dilationH,
     const int32_t dilationW, __gm__ volatile IDX_T* topMask, int32_t blockIdx, int32_t blockNum, DIV_T m0, DIV_T shift0,
     DIV_T m1, DIV_T shift1)
@@ -168,7 +168,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void MaxPoolNchw(
 template <typename VAL_T, typename IDX_T, typename DIV_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void MaxPoolNhwc(
     const int64_t count, const __gm__ VAL_T* bottomData, const int64_t channels, const int64_t height,
-    const int64_t width, const int32_t outputHeight, const int32_t outputWidth, const int32_t kernelH,
+    const int64_t width, const int64_t outputHeight, const int64_t outputWidth, const int32_t kernelH,
     const int32_t kernelW, const int32_t strideH, const int32_t strideW, const int32_t padH, const int32_t padW,
     const int32_t dilationH, const int32_t dilationW, __gm__ volatile IDX_T* topMask, int32_t blockIdx,
     int32_t blockNum, DIV_T m0, DIV_T shift0, DIV_T m1, DIV_T shift1, DIV_T m2, DIV_T shift2)

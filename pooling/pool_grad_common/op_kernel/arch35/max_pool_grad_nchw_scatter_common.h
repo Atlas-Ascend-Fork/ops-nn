@@ -20,7 +20,7 @@
 #include "kernel_tiling/kernel_tiling.h"
 #include "max_pool_grad_with_argmax_base_common.h"
 #include "max_pool_grad_nchw_fields_common.h"
-#include "../pool_3d_common/arch35/pool_3d_common.h"
+#include "../../pool_3d_common/arch35/pool_3d_common.h"
 #include "pool_utils/arch35/compute/pool_fast_div.h"
 #include "pool_utils/arch35/index/pool_grad_nchw_scatter_index.h"
 #include "pool_grad_index_common.h"
