@@ -75,14 +75,15 @@ static inline bool GetGlobalPrecisionMode(gert::OpExecutePrepareContext* host_ap
     int32_t precision_mode = host_api_ctx->GetPrecisionMode();
     return (precision_mode == ALLOW_FP32_DOWN_PRECISION_MODE);
 }
-// MatMulV3 opImplMode → cubeMathType 映射（参考 tiling matmul_v3_tiling_advanced.cpp 的设计）：
-//   0x40 (ENABLE_HF32) -> USE_HF32 (3)  HF32 模式
-//   0x1 (DEFAULT_MODE) / 0x4 (ENABLE_FORCE_GRP_ACC_FOR_FP32) / 0x20 (ENABLE_FLOAT_32_EXECUTION)
-//                     -> 默认 USE_FP32_ADD (4) FP32 高精度累加；若全局配置了 hf32（ge_allow_hf32
-//                        开启）则优先 USE_HF32 (3)
-//   0x2 (HIGH_PERFORMANCE_MODE) -> KEEP_DTYPE (0)  高性能模式，保持输入精度
-// 返回 true 表示命中上述映射，out 为结果；返回 false 表示非 MatMulV3 或 opImplMode 不在映射
-// 表内（0x8/0x10 等与精度无关的位、叠加值），由调用方回退原组合判定，行为保持不变。
+// MatMulV3 opImplMode → cubeMathType 映射。仅在两个全局精度信号均未生效
+// （allowHf32=false 且 precision_mode 非允许降精度，即原查表 0b00 -> KEEP_DTYPE）时由 GetMathType 调用：
+//        0x1 (DEFAULT_MODE) / 0x4 (ENABLE_FORCE_GRP_ACC_FOR_FP32) / 0x20 (ENABLE_FLOAT_32_EXECUTION)
+//            -> USE_FP32_ADD (4) FP32 高精度累加
+//        0x2 (HIGH_PERFORMANCE_MODE) -> KEEP_DTYPE (0) 高性能模式，保持输入精度
+// 注意：调用时 allowHf32 已为 false，即 opImplMode 不含 HF32 位（opImplMode & 0x40 == 0）且
+// ge_allow_hf32 未开启，故本函数无需再判断 HF32。
+// 返回 true 表示命中映射，out 为结果；返回 false 表示非 MatMulV3 节点，或 opImplMode 不在映射
+// 表内（0x8/0x10 等与精度无关的位及叠加值），由调用方回退 KEEP_DTYPE。
 static inline bool GetMatMulV3MathTypeByOpImplMode(gert::OpExecutePrepareContext* host_api_ctx, aclCubeMathType& out)
 {
     // 仅 A5 及以后版本支持 opImplMode 精确映射；A2/A3 等老架构保持原组合判定行为。
@@ -105,18 +106,9 @@ static inline bool GetMatMulV3MathTypeByOpImplMode(gert::OpExecutePrepareContext
     }
     const int64_t opImplMode = *opImplModePtr;
     OP_LOGD("aclnnfallback", "MatMulV3 opImplMode: %ld", opImplMode);
-    // 位掩码判定：opImplMode 可为叠加值（如 0x40|0x1=0x41），HF32 位存在即优先 HF32，保持与原
-    // IsMatMulV3Hf32Enabled 的 (opImplMode & ENABLE_HF32) 语义一致，避免叠加值丢失 HF32 语义。
-    if ((opImplMode & ENABLE_HF32) != 0) {
-        out = USE_HF32;
-        return true;
-    }
     if (opImplMode == DEFAULT_MODE || opImplMode == ENABLE_FORCE_GRP_ACC_FOR_FP32 ||
         opImplMode == ENABLE_FLOAT_32_EXECUTION) {
-        const char* geAllowHf32 = host_api_ctx->GetAllowHf32();
-        const bool globalHf32 = (geAllowHf32 != nullptr) && (strcmp(geAllowHf32, GE_ALLOW_HF32_MATMUL_ONLY) == 0 ||
-                                                             strcmp(geAllowHf32, GE_ALLOW_HF32_MATMUL_AND_CONV) == 0);
-        out = globalHf32 ? USE_HF32 : USE_FP32_ADD;
+        out = USE_FP32_ADD;
         return true;
     }
     if (opImplMode == HIGH_PERFORMANCE_MODE) {
@@ -163,18 +155,23 @@ static inline bool GetMatmulPrecisionMode(gert::OpExecutePrepareContext* host_ap
 
 static inline int8_t GetMathType(gert::OpExecutePrepareContext* host_api_ctx)
 {
-    // MatMulV3：优先按 opImplMode 精确映射 cubeMathType（覆盖 FP32 高精度累加 / HF32 / 高性能
-    // 多态，替代原先仅区分 hf32 与默认两态的组合判定，修复 TF 动态图等 opImplMode 直连场景
-    // 高精度模式不生效的问题）。未命中或非 MatMulV3 仍走下方原组合查表。
-    aclCubeMathType mathTypeByOpImplMode = KEEP_DTYPE;
-    if (GetMatMulV3MathTypeByOpImplMode(host_api_ctx, mathTypeByOpImplMode)) {
-        OP_LOGI("aclnnfallback", "GetMathType by opImplMode: %d", mathTypeByOpImplMode);
-        return mathTypeByOpImplMode;
-    }
-    // 按照原逻辑设置精度模式
+    // 两个全局精度信号：
+    //   allowHf32:      opImplMode 含 HF32 位，或全局 ge_allow_hf32 开启
+    //   allowFp32ToFp16: 全局 precision_mode 为允许 FP32 降精度（precision_mode=1）
     bool allowHf32 = GetMatmulPrecisionMode(host_api_ctx);
     bool allowFp32ToFp16 = GetGlobalPrecisionMode(host_api_ctx);
 
+    // 卫语句：两个全局信号均未生效（原查表结果为 0b00 -> KEEP_DTYPE）时，优先按 opImplMode 细分，
+    // 仅 MatMulV3（A5 及以后）生效，默认/高精度模式返回 USE_FP32_ADD，解决 opImplMode 直连场景
+    // 高精度不生效。
+    if (!allowHf32 && !allowFp32ToFp16) {
+        aclCubeMathType mathTypeByOpImplMode = KEEP_DTYPE;
+        if (GetMatMulV3MathTypeByOpImplMode(host_api_ctx, mathTypeByOpImplMode)) {
+            OP_LOGI("aclnnfallback", "GetMathType by opImplMode: %d", mathTypeByOpImplMode);
+            return mathTypeByOpImplMode;
+        }
+    }
+    // 其余情况（任一全局信号生效，或映射未命中）：走原组合查表，行为与改动前一致。
     uint8_t cubeMathTypeCode = (static_cast<uint8_t>(allowHf32) << 1) + static_cast<uint8_t>(allowFp32ToFp16);
     auto iter = ACL_CUBE_MATH_TYPE_MAP.find(cubeMathTypeCode);
     if (iter == ACL_CUBE_MATH_TYPE_MAP.end()) {
