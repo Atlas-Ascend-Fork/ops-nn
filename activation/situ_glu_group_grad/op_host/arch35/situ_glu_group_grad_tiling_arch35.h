@@ -56,6 +56,12 @@ TILING_DATA_FIELD_DEF(int64_t, groupListType);
 // grad_weight is produced only when weight is present (no weight in forward means no weight
 // gradient chain); Tiling sets hasGradW == hasWeight after validating the grad_weight shape.
 TILING_DATA_FIELD_DEF(int64_t, hasGradW);
+// d-dimension core split: when bs < coreNum and splitD is large, distribute the d-chunk loop over
+// dCoreNum cores per row group (total launched blocks = rowCores * dCoreNum). grad_x is purely
+// elementwise per d-chunk so no cross-core reduction is needed, hence this is only enabled for the
+// no-weight path. dLoopPerCore = ceil(dLoop / dCoreNum).
+TILING_DATA_FIELD_DEF(int64_t, dCoreNum);
+TILING_DATA_FIELD_DEF(int64_t, dLoopPerCore);
 END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(SituGluGroupGrad, SituGluGroupGradTilingData)

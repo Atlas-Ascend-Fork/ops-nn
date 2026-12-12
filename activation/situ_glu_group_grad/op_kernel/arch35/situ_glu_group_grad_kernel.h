@@ -328,6 +328,44 @@ __simd_vf__ inline void VFSituGradVf(__ubuf__ T* gradGateAddr, __ubuf__ T* gradU
     }
 }
 
+// Batched no-weight backward: processes curRowNum * curColNum contiguous elements in VL_FP32
+// chunks so every vector lane is filled. The per-row VFSituGradVf path only fills curColNum lanes
+// per call; when curColNum < VL_FP32 (e.g. splitD == 8) it wastes 7/8 of the vector width and is
+// vector-bound. This path is only valid when (a) there is no weight (grad_weight needs a per-row
+// reduction that cannot span rows) and (b) there is no inter-row padding (curColNum == curColAlign,
+// so the UB rows are contiguous and a VL_FP32 chunk maps to whole rows). The elementwise math is
+// identical to VFSituGradRowVf, so the result is bit-identical.
+//
+// Optimization: use a constant ALL mask for full VL_FP32 chunks instead of UpdateMask per chunk.
+// UpdateMask is a scalar op that stalls the vector pipeline; calling it once per 64 elements
+// adds significant overhead for large workloads (millions of elements). The tail chunk still
+// needs a partial mask.
+template <typename T, bool hasLinearBeta>
+__simd_vf__ inline void VFSituGradBatchedVf(__ubuf__ T* gradGateAddr, __ubuf__ T* gradUpAddr, __ubuf__ T* gradYAddr,
+                                            __ubuf__ T* gateAddr, __ubuf__ T* upAddr, uint32_t totalElements,
+                                            float beta, float invBeta, float linearBeta, float invLinearBeta)
+{
+    // weight/partial are unused on the no-weight path; declared only to satisfy the RowVf signature.
+    RegTensor<float> weight;
+    RegTensor<float> partial;
+    MaskReg pregFull = CreateMask<float, AscendC::Reg::MaskPattern::ALL>();
+    MaskReg preg;
+    uint32_t off = 0;
+    uint32_t fullCount = totalElements / static_cast<uint32_t>(VL_FP32) * static_cast<uint32_t>(VL_FP32);
+    // Full chunks: use the constant ALL mask, no UpdateMask needed.
+    for (; off < fullCount; off += static_cast<uint32_t>(VL_FP32)) {
+        VFSituGradRowVf<T, false, hasLinearBeta>(gradGateAddr, gradUpAddr, gradYAddr, gateAddr, upAddr, weight, partial,
+                                                 off, pregFull, beta, invBeta, linearBeta, invLinearBeta);
+    }
+    // Tail chunk: partial mask required.
+    if (off < totalElements) {
+        uint32_t cnt = totalElements - off;
+        preg = AscendC::Reg::UpdateMask<float>(cnt);
+        VFSituGradRowVf<T, false, hasLinearBeta>(gradGateAddr, gradUpAddr, gradYAddr, gateAddr, upAddr, weight, partial,
+                                                 off, preg, beta, invBeta, linearBeta, invLinearBeta);
+    }
+}
+
 template <typename T, bool hasWeight, bool hasLinearBeta>
 __aicore__ inline void VFSituGrad(const LocalTensor<T>& gradGateLocal, const LocalTensor<T>& gradUpLocal,
                                   const LocalTensor<T>& gradYLocal, const LocalTensor<T>& gateLocal,
@@ -348,6 +386,18 @@ __aicore__ inline void VFSituGrad(const LocalTensor<T>& gradGateLocal, const Loc
     uint32_t curColAlign = static_cast<uint32_t>(RoundUp<T>(static_cast<int64_t>(curColNum)));
     float invBeta = 1.0f / beta;
     float invLinearBeta = hasLinearBeta ? (1.0f / linearBeta) : 0.0f;
+    // No-weight, no-padding: batch whole rows into full 64-lane vectors instead of the per-row
+    // path that only fills curColNum lanes (vector-bound when curColNum < VL_FP32). Elementwise
+    // math is identical, so precision is preserved.
+    if constexpr (!hasWeight) {
+        if (curColNum == curColAlign) {
+            uint32_t totalElements = static_cast<uint32_t>(curRowNum) * curColNum;
+            AscendC::VF_CALL<VFSituGradBatchedVf<T, hasLinearBeta>>(gradGateAddr, gradUpAddr, gradYAddr, gateAddr,
+                                                                    upAddr, totalElements, beta, invBeta, linearBeta,
+                                                                    invLinearBeta);
+            return;
+        }
+    }
     if (loopCount == 1) {
         AscendC::VF_CALL<VFSituGradVf<T, hasWeight, hasLinearBeta, true>>(
             gradGateAddr, gradUpAddr, gradYAddr, gateAddr, upAddr, weightAddr, gradWAccAddr, gradWCompAddr, loopCount,
@@ -380,6 +430,157 @@ __aicore__ inline void SituGluGroupGradDispatcher(const LocalTensor<T>& gradGate
     } else {
         VFSituGrad<T, true, true>(gradGateLocal, gradUpLocal, gradYLocal, gateLocal, upLocal, weightLocal,
                                   gradWAccLocal, gradWCompOffset, curRowNum, curColNum, firstChunk, beta, linearBeta);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Flat fast path for splitD == 1 (d == 2). Every row is one gate/up pair, so the
+// whole tile is processed as a flat 1-D elementwise backward over rows:
+//   * x is loaded contiguously and deinterleaved (DINTLV) into gate/up buffers,
+//   * the backward runs across full 64-lane vectors (no per-row loop),
+//   * grad_x is re-interleaved (INTLV) and stored contiguously,
+//   * grad_weight[row] is the per-lane integrand (h == 1, no reduction/Kahan).
+// Rows are padded up to a multiple of the 128-lane 16-bit vector width; padded
+// lanes are computed on stale UB and never written back to GM.
+// ---------------------------------------------------------------------------
+template <typename T, bool activateLeft>
+__simd_vf__ inline void VFDeinterleaveGluVf(__ubuf__ T* gateAddr, __ubuf__ T* upAddr, __ubuf__ T* xAddr,
+                                            uint32_t numGroups)
+{
+    constexpr uint32_t vlT = 256 / sizeof(T);
+    RegTensor<T> first;
+    RegTensor<T> second;
+    MaskReg full = CreateMask<T, MaskPattern::ALL>();
+    for (uint32_t g = 0; g < numGroups; g++) {
+        // DINTLV: first = even lanes, second = odd lanes of the packed [a0,b0,a1,b1,...] stream.
+        if constexpr (sizeof(T) == 4) {
+            LoadAlign<T, LoadDist::DIST_DINTLV_B32>(first, second, xAddr + g * vlT * 2);
+        } else {
+            LoadAlign<T, LoadDist::DIST_DINTLV_B16>(first, second, xAddr + g * vlT * 2);
+        }
+        uint32_t dstOff = g * vlT;
+        if constexpr (activateLeft) {
+            StoreAlign<T, StoreDist::DIST_NORM>(gateAddr + dstOff, first, full);
+            StoreAlign<T, StoreDist::DIST_NORM>(upAddr + dstOff, second, full);
+        } else {
+            StoreAlign<T, StoreDist::DIST_NORM>(gateAddr + dstOff, second, full);
+            StoreAlign<T, StoreDist::DIST_NORM>(upAddr + dstOff, first, full);
+        }
+    }
+}
+
+template <typename T, bool activateLeft>
+__simd_vf__ inline void VFInterleaveGluVf(__ubuf__ T* outAddr, __ubuf__ T* gateAddr, __ubuf__ T* upAddr,
+                                          uint32_t numGroups)
+{
+    constexpr uint32_t vlT = 256 / sizeof(T);
+    RegTensor<T> gateReg;
+    RegTensor<T> upReg;
+    MaskReg full = CreateMask<T, MaskPattern::ALL>();
+    for (uint32_t g = 0; g < numGroups; g++) {
+        uint32_t srcOff = g * vlT;
+        LoadAlign<T, LoadDist::DIST_NORM>(gateReg, gateAddr + srcOff);
+        LoadAlign<T, LoadDist::DIST_NORM>(upReg, upAddr + srcOff);
+        // INTLV: write [grad_gate, grad_up] pairs, matching the x layout for activate_left, else
+        // [grad_up, grad_gate].
+        if constexpr (sizeof(T) == 4) {
+            if constexpr (activateLeft) {
+                StoreAlign<T, StoreDist::DIST_INTLV_B32>(outAddr + g * vlT * 2, gateReg, upReg, full);
+            } else {
+                StoreAlign<T, StoreDist::DIST_INTLV_B32>(outAddr + g * vlT * 2, upReg, gateReg, full);
+            }
+        } else {
+            if constexpr (activateLeft) {
+                StoreAlign<T, StoreDist::DIST_INTLV_B16>(outAddr + g * vlT * 2, gateReg, upReg, full);
+            } else {
+                StoreAlign<T, StoreDist::DIST_INTLV_B16>(outAddr + g * vlT * 2, upReg, gateReg, full);
+            }
+        }
+    }
+}
+
+template <typename T, bool hasWeight, bool hasLinearBeta>
+__simd_vf__ inline void VFSituGradFlatVf(__ubuf__ T* gradGateAddr, __ubuf__ T* gradUpAddr, __ubuf__ T* gradYAddr,
+                                         __ubuf__ T* gateAddr, __ubuf__ T* upAddr, __ubuf__ float* weightAddr,
+                                         __ubuf__ float* gradWAddr, uint32_t rows, float beta, float invBeta,
+                                         float linearBeta, float invLinearBeta)
+{
+    MaskReg preg = CreateMask<float, MaskPattern::ALL>();
+    RegTensor<float> weight;
+    RegTensor<float> partial;
+    for (uint32_t off = 0; off < rows; off += static_cast<uint32_t>(VL_FP32)) {
+        if constexpr (hasWeight) {
+            LoadAlign<float, LoadDist::DIST_NORM>(weight, weightAddr + off);
+        }
+        VFSituGradRowVf<T, hasWeight, hasLinearBeta>(gradGateAddr, gradUpAddr, gradYAddr, gateAddr, upAddr, weight,
+                                                     partial, off, preg, beta, invBeta, linearBeta, invLinearBeta);
+        if constexpr (hasWeight) {
+            // h == 1: the per-lane integrand is exactly grad_weight[row]; store it directly.
+            StoreAlign<float, StoreDist::DIST_NORM>(gradWAddr + off, partial, preg);
+        }
+    }
+}
+
+template <typename T>
+__aicore__ inline void VFDeinterleaveGlu(const LocalTensor<T>& gateLocal, const LocalTensor<T>& upLocal,
+                                         const LocalTensor<T>& xLocal, uint32_t numGroups, bool activateLeft)
+{
+    __ubuf__ T* gateAddr = (__ubuf__ T*)gateLocal.GetPhyAddr();
+    __ubuf__ T* upAddr = (__ubuf__ T*)upLocal.GetPhyAddr();
+    __ubuf__ T* xAddr = (__ubuf__ T*)xLocal.GetPhyAddr();
+    if (activateLeft) {
+        AscendC::VF_CALL<VFDeinterleaveGluVf<T, true>>(gateAddr, upAddr, xAddr, numGroups);
+    } else {
+        AscendC::VF_CALL<VFDeinterleaveGluVf<T, false>>(gateAddr, upAddr, xAddr, numGroups);
+    }
+}
+
+template <typename T>
+__aicore__ inline void VFInterleaveGlu(const LocalTensor<T>& outLocal, const LocalTensor<T>& gateLocal,
+                                       const LocalTensor<T>& upLocal, uint32_t numGroups, bool activateLeft)
+{
+    __ubuf__ T* outAddr = (__ubuf__ T*)outLocal.GetPhyAddr();
+    __ubuf__ T* gateAddr = (__ubuf__ T*)gateLocal.GetPhyAddr();
+    __ubuf__ T* upAddr = (__ubuf__ T*)upLocal.GetPhyAddr();
+    if (activateLeft) {
+        AscendC::VF_CALL<VFInterleaveGluVf<T, true>>(outAddr, gateAddr, upAddr, numGroups);
+    } else {
+        AscendC::VF_CALL<VFInterleaveGluVf<T, false>>(outAddr, gateAddr, upAddr, numGroups);
+    }
+}
+
+template <typename T>
+__aicore__ inline void VFSituGradFlat(const LocalTensor<T>& gradGateLocal, const LocalTensor<T>& gradUpLocal,
+                                      const LocalTensor<T>& gradYLocal, const LocalTensor<T>& gateLocal,
+                                      const LocalTensor<T>& upLocal, const LocalTensor<float>& weightLocal,
+                                      const LocalTensor<float>& gradWAccLocal, uint32_t rows, float beta,
+                                      float linearBeta, int32_t maskBit)
+{
+    __ubuf__ T* gradGateAddr = (__ubuf__ T*)gradGateLocal.GetPhyAddr();
+    __ubuf__ T* gradUpAddr = (__ubuf__ T*)gradUpLocal.GetPhyAddr();
+    __ubuf__ T* gradYAddr = (__ubuf__ T*)gradYLocal.GetPhyAddr();
+    __ubuf__ T* gateAddr = (__ubuf__ T*)gateLocal.GetPhyAddr();
+    __ubuf__ T* upAddr = (__ubuf__ T*)upLocal.GetPhyAddr();
+    __ubuf__ float* weightAddr = (maskBit & MASK_HAS_WEIGHT) ? (__ubuf__ float*)weightLocal.GetPhyAddr() : nullptr;
+    __ubuf__ float* gradWAddr = (maskBit & MASK_HAS_WEIGHT) ? (__ubuf__ float*)gradWAccLocal.GetPhyAddr() : nullptr;
+    float invBeta = 1.0f / beta;
+    float invLinearBeta = (maskBit & MASK_HAS_LINEAR_BETA) ? (1.0f / linearBeta) : 0.0f;
+    if (maskBit == (MASK_HAS_WEIGHT | MASK_HAS_LINEAR_BETA)) {
+        AscendC::VF_CALL<VFSituGradFlatVf<T, true, true>>(gradGateAddr, gradUpAddr, gradYAddr, gateAddr, upAddr,
+                                                          weightAddr, gradWAddr, rows, beta, invBeta, linearBeta,
+                                                          invLinearBeta);
+    } else if (maskBit == MASK_HAS_WEIGHT) {
+        AscendC::VF_CALL<VFSituGradFlatVf<T, true, false>>(gradGateAddr, gradUpAddr, gradYAddr, gateAddr, upAddr,
+                                                           weightAddr, gradWAddr, rows, beta, invBeta, linearBeta,
+                                                           invLinearBeta);
+    } else if (maskBit == MASK_HAS_LINEAR_BETA) {
+        AscendC::VF_CALL<VFSituGradFlatVf<T, false, true>>(gradGateAddr, gradUpAddr, gradYAddr, gateAddr, upAddr,
+                                                           weightAddr, gradWAddr, rows, beta, invBeta, linearBeta,
+                                                           invLinearBeta);
+    } else {
+        AscendC::VF_CALL<VFSituGradFlatVf<T, false, false>>(gradGateAddr, gradUpAddr, gradYAddr, gateAddr, upAddr,
+                                                            weightAddr, gradWAddr, rows, beta, invBeta, linearBeta,
+                                                            invLinearBeta);
     }
 }
 
@@ -507,7 +708,13 @@ __aicore__ inline void SetDefaultBlockTiling(const SituGluGroupGradTilingData* t
     rowLoopOfTailBlock = tilingPtr->rowLoopOfTailBlock;
     tailRowFactorOfFormerBlock = tilingPtr->tailRowFactorOfFormerBlock;
     tailRowFactorOfTailBlock = tilingPtr->tailRowFactorOfTailBlock;
-    usedCoreNums = GetBlockNum();
+    // Total launched blocks = rowCores * dCoreNum when the d loop was split across cores, so the
+    // row-core count is GetBlockNum()/dCoreNum (dCoreNum is 1 for every non-split case).
+    const int64_t dCoreNum = tilingPtr->dCoreNum > 0 ? tilingPtr->dCoreNum : 1;
+    usedCoreNums = static_cast<int64_t>(GetBlockNum()) / dCoreNum;
+    if (usedCoreNums <= 0) {
+        usedCoreNums = GetBlockNum();
+    }
 }
 
 __aicore__ inline void SetGroupIndexBlockTiling(const SituGluGroupGradTilingData* tilingPtr, int64_t realRowCount,
@@ -521,11 +728,15 @@ __aicore__ inline void SetGroupIndexBlockTiling(const SituGluGroupGradTilingData
         return;
     }
 
-    // Split over the block count actually launched (GetBlockNum()), not tilingPtr->coreNum.
-    // Host sets blockDim = coreNum, but the runtime may enable fewer blocks (core limiting /
-    // fused scheduling); rows assigned to blocks that do not exist would be silently skipped.
-    // This also keeps the core-count source identical to SetDefaultBlockTiling.
-    const int64_t blockTotal = static_cast<int64_t>(GetBlockNum());
+    // Split over the row-core count actually launched, not tilingPtr->coreNum.  Host sets
+    // blockDim = coreNum, but the runtime may enable fewer blocks; also, when the d loop is split
+    // across cores the launched blocks are rowCores * dCoreNum, so the row split must use
+    // GetBlockNum() / dCoreNum. Rows assigned to blocks that do not exist would be silently skipped.
+    const int64_t dCoreNum = tilingPtr->dCoreNum > 0 ? tilingPtr->dCoreNum : 1;
+    int64_t blockTotal = static_cast<int64_t>(GetBlockNum()) / dCoreNum;
+    if (blockTotal <= 0) {
+        blockTotal = static_cast<int64_t>(GetBlockNum());
+    }
     rowOfFormerBlock = CeilDiv(realRowCount, blockTotal);
     int64_t blocksNeeded = CeilDiv(realRowCount, rowOfFormerBlock);
     usedCoreNums = blocksNeeded < blockTotal ? blocksNeeded : blockTotal;
@@ -647,16 +858,15 @@ public:
                                 rowLoopOfTailBlock_, tailRowFactorOfFormerBlock_, tailRowFactorOfTailBlock_,
                                 validRows_);
 
-        // Follow the Tiling decision: Tiling sets hasWeight only when the weight shape is present
-        // and included in the UB budget. The kernel still guards the pointer so an inconsistent
-        // present-but-null weight can never reach DataCopyPad with a null GM address.
+        hasLinearBeta_ = (tilingData_->linearBeta > 0.0f);
+        // activateLeft == 1: gate is the front half [0, splitD); otherwise gate is the back half.
+        gateHalfOffset_ = (tilingData_->activateLeft == 1) ? 0 : tilingData_->splitD;
+        upHalfOffset_ = (tilingData_->activateLeft == 1) ? tilingData_->splitD : 0;
+
+        // Follow the Tiling decision: Tiling sets hasWeight only when the weight shape is present.
+        // The kernel still guards the pointer so an inconsistent present-but-null weight can never
+        // reach DataCopyPad with a null GM address.
         if (tilingData_->hasWeight != 0) {
-            // grad_weight is a required output whenever weight is present, so weight and grad_weight
-            // are either both valid or the runtime state is inconsistent. Guard both together: a
-            // present-but-null pointer would otherwise reach DataCopyPad / the VF grad_weight
-            // accumulator with a null GM address or an uninitialized UB buffer, so make it a
-            // deterministic no-op instead. This also keeps hasWeight_ == hasGradW_, which the VF
-            // dispatcher relies on (the grad_weight reduce shares the MASK_HAS_WEIGHT path).
             if (weight == nullptr || gradWeight == nullptr) {
                 usedCoreNums_ = 0;
                 return;
@@ -665,17 +875,41 @@ public:
             hasGradW_ = true;
             weightGm.SetGlobalBuffer((__gm__ float*)weight);
             gradWeightGm.SetGlobalBuffer((__gm__ float*)gradWeight);
+        }
+
+        // splitD == 1 (d == 2) makes every row a single gate/up pair. The generic row-per-column
+        // path then issues 2-byte strided bursts and one-lane vectors, which is far below peak for
+        // the many-row case; take the flat (contiguous DMA + row-vectorized) path instead. The row
+        // range comes from the block/group tiling (realBs when group_index is present), and the
+        // padded tail is never written back to GM, so group_index cases are safe here too.
+        fastSplitD1_ = (tilingData_->splitD == 1) && (tilingData_->d == 2) && ((sizeof(T) == 2) || (sizeof(T) == 4)) &&
+                       (tilingData_->rowFactor > 0);
+        if (fastSplitD1_) {
+            // Pad to a whole number of vector regs of T (128 elements for 16-bit, 64 for fp32).
+            const int64_t vecRows = static_cast<int64_t>(256 / sizeof(T));
+            const int64_t paddedRows = CeilDiv(tilingData_->rowFactor, vecRows) * vecRows;
+            fastPaddedRows_ = paddedRows;
+            const int64_t slackElems = 256;
+            tBufPool.InitBuffer(xTileQue, 1, (paddedRows * 2 + slackElems) * sizeof(T));
+            tBufPool.InitBuffer(xOutQue, 1, (paddedRows * 2 + slackElems) * sizeof(T));
+            tBufPool.InitBuffer(gradYQue, 1, paddedRows * sizeof(T));
+            tBufPool.InitBuffer(gateBuf_, paddedRows * sizeof(T));
+            tBufPool.InitBuffer(upBuf_, paddedRows * sizeof(T));
+            tBufPool.InitBuffer(gradGateBuf_, paddedRows * sizeof(T));
+            tBufPool.InitBuffer(gradUpBuf_, paddedRows * sizeof(T));
+            if (hasWeight_) {
+                gradWAccRows_ = paddedRows;
+                tBufPool.InitBuffer(weightQue, 1, paddedRows * sizeof(float));
+                tBufPool.InitBuffer(gradWAccQue, 1, paddedRows * sizeof(float));
+            }
+            return;
+        }
+
+        if (tilingData_->hasWeight != 0) {
             tBufPool.InitBuffer(weightQue, DOUBLE_BUFFER_NUM, RoundUp<float>(tilingData_->rowFactor) * sizeof(float));
-            // grad_weight accumulator (one float per row of the tile). It is a queued VECOUT tensor so the
-            // MTE3 grad_weight copy-out is ordered against the vector writes of the next tile; a raw TBuf
-            // here let the next tile's VF overwrite the accumulator while DataCopyPad was still reading it
-            // (the leading rows of every tile then held the next tile's grad_weight values). A single
-            // buffer keeps the UB budget identical to the former raw TBuf; AllocTensor waits for the
-            // previous copy-out, so the tile-to-tile overlap the double buffer would allow is not needed.
-            // d == 0 (splitD == 0) never reaches the accumulator: Process exits early and ZeroFillGradWeight
-            // reuses this buffer as the zero source instead, so it is sized for that fill. The UB budget is
-            // unaffected because Tiling pins rowFactor/dFactor to 1 when d == 0, leaving every tile queue at
-            // a single cacheline.
+            // grad_weight accumulator (one float per row of the tile). A queued VECOUT tensor keeps
+            // the MTE3 copy-out ordered against the vector writes; d == 0 reuses it as the zero
+            // source, and Tiling pins rowFactor/dFactor to 1 there so the UB budget is unchanged.
             int64_t gradWAccRows = RoundUp<float>(tilingData_->rowFactor);
             if (tilingData_->splitD == 0 && validRows_ > 0) {
                 const int64_t zeroFillRows = validRows_ < GRADW_ZERO_FILL_ROWS ? validRows_ : GRADW_ZERO_FILL_ROWS;
@@ -692,24 +926,46 @@ public:
         tBufPool.InitBuffer(upQue, DOUBLE_BUFFER_NUM, tileBufElems * sizeof(T));
         tBufPool.InitBuffer(gradGateQue, DOUBLE_BUFFER_NUM, tileBufElems * sizeof(T));
         tBufPool.InitBuffer(gradUpQue, DOUBLE_BUFFER_NUM, tileBufElems * sizeof(T));
-        hasLinearBeta_ = (tilingData_->linearBeta > 0.0f);
-        // activateLeft == 1: gate is the front half [0, splitD); otherwise gate is the back half.
-        gateHalfOffset_ = (tilingData_->activateLeft == 1) ? 0 : tilingData_->splitD;
-        upHalfOffset_ = (tilingData_->activateLeft == 1) ? tilingData_->splitD : 0;
     }
 
     __aicore__ inline void Process()
     {
+        if (fastSplitD1_) {
+            ProcessFastSplitD1();
+            return;
+        }
         if (tilingData_->bs == 0 || tilingData_->splitD == 0) {
             // Empty input (zero row count or zero cut-dim extent): nothing to compute. grad_weight is
             // still owed zeros when d == 0 leaves rows behind (bs == 0 makes it empty as well).
             ZeroFillGradWeight();
             return;
         }
-        if (GetBlockIdx() >= usedCoreNums_) {
+        // Block mapping: total blocks = rowCores * dCoreNum (dCoreNum == 1 unless the d loop was
+        // split). row = blockIdx / dCoreNum, d-chunk slice = blockIdx % dCoreNum.
+        int64_t dCoreNum = tilingData_->dCoreNum > 0 ? tilingData_->dCoreNum : 1;
+        int64_t curBlockIdx = static_cast<int64_t>(GetBlockIdx()) / dCoreNum;
+        int64_t dCoreIdx = static_cast<int64_t>(GetBlockIdx()) % dCoreNum;
+        int64_t dLoopPerCore = tilingData_->dLoopPerCore > 0 ? tilingData_->dLoopPerCore : tilingData_->dLoop;
+        int64_t dLoopStart = dCoreIdx * dLoopPerCore;
+        int64_t dLoopEnd = dLoopStart + dLoopPerCore;
+        if (dLoopEnd > tilingData_->dLoop) {
+            dLoopEnd = tilingData_->dLoop;
+        }
+        bool hasDLoopWork = dLoopStart < dLoopEnd;
+        // With the d loop split across cores, grad_weight is the per-row sum of the per-core
+        // partials: one d-core zeroes the rows this launch owns, a cross-core barrier makes the
+        // zeros visible, then every d-core atomically adds its partial. All launched blocks must
+        // reach SyncAll, so the row-range early-out is placed after the barrier.
+        bool dSplitWeight = hasGradW_ && (dCoreNum > 1);
+        if (dSplitWeight) {
+            if (curBlockIdx < usedCoreNums_ && dCoreIdx == 0) {
+                ZeroGradWeightRows(curBlockIdx);
+            }
+            AscendC::SyncAll();
+        }
+        if (curBlockIdx >= usedCoreNums_) {
             return;
         }
-        int64_t curBlockIdx = GetBlockIdx();
         int64_t rowOuterLoop = (curBlockIdx == usedCoreNums_ - 1) ? rowLoopOfTailBlock_ : rowLoopOfFormerBlock_;
         int64_t tailRowFactor = (curBlockIdx == usedCoreNums_ - 1) ? tailRowFactorOfTailBlock_ :
                                                                      tailRowFactorOfFormerBlock_;
@@ -727,13 +983,13 @@ public:
                 weightQue.template EnQue(weightLocal);
                 weightLocal = weightQue.template DeQue<float>();
             }
-            if (hasGradW_) {
+            if (hasGradW_ && hasDLoopWork) {
                 // The accumulator is allocated once per tile so the d-chunk loop can accumulate into it;
                 // AllocTensor waits for the previous tile's grad_weight copy-out to release the buffer.
                 gradWAccLocal = gradWAccQue.template AllocTensor<float>();
             }
 
-            for (int64_t dLoopIdx = 0; dLoopIdx < tilingData_->dLoop; dLoopIdx++) {
+            for (int64_t dLoopIdx = dLoopStart; dLoopIdx < dLoopEnd; dLoopIdx++) {
                 int64_t curDFactor = (dLoopIdx == tilingData_->dLoop - 1) ? tilingData_->tailDFactor :
                                                                             tilingData_->dFactor;
                 int64_t dColOffset = dLoopIdx * tilingData_->dFactor;
@@ -762,7 +1018,7 @@ public:
                 gradUpLocal = gradUpQue.template AllocTensor<T>();
 
                 ComputeVf(gradGateLocal, gradUpLocal, gradYLocal, gateLocal, upLocal, weightLocal, gradWAccLocal,
-                          curRowFactor, curDFactor, dLoopIdx == 0);
+                          curRowFactor, curDFactor, dLoopIdx == dLoopStart);
 
                 gradYQue.template FreeTensor(gradYLocal);
                 gateQue.template FreeTensor(gateLocal);
@@ -781,15 +1037,137 @@ public:
                 gradUpQue.template FreeTensor(gradUpLocal);
             }
 
-            if (hasGradW_) {
+            if (hasGradW_ && hasDLoopWork) {
                 gradWAccQue.template EnQue(gradWAccLocal);
                 gradWAccLocal = gradWAccQue.template DeQue<float>();
+                if (dSplitWeight) {
+                    // Combine this core's d-slice partial into grad_weight; the rows were zeroed and
+                    // barrier-synchronised before any core reaches here.
+                    SetAtomicAdd<float>();
+                }
                 CopyOut(gradWAccLocal, gradWeightGm[weightGmBaseOffset + rowBase], 1, curRowFactor);
+                if (dSplitWeight) {
+                    SetAtomicNone();
+                }
                 gradWAccQue.template FreeTensor(gradWAccLocal);
             }
             if (hasWeight_) {
                 weightQue.template FreeTensor(weightLocal);
             }
+        }
+    }
+
+    // Flat splitD == 1 (d == 2) driver: same per-core row split as Process(), but each tile is one
+    // contiguous load -> deinterleave -> row-vectorized compute -> interleave -> contiguous store.
+    __aicore__ inline void ProcessFastSplitD1()
+    {
+        if (tilingData_->bs == 0 || tilingData_->splitD == 0) {
+            ZeroFillGradWeight();
+            return;
+        }
+        if (GetBlockIdx() >= usedCoreNums_) {
+            return;
+        }
+        int64_t curBlockIdx = GetBlockIdx();
+        int64_t rowOuterLoop = (curBlockIdx == usedCoreNums_ - 1) ? rowLoopOfTailBlock_ : rowLoopOfFormerBlock_;
+        int64_t tailRowFactor = (curBlockIdx == usedCoreNums_ - 1) ? tailRowFactorOfTailBlock_ :
+                                                                     tailRowFactorOfFormerBlock_;
+        int64_t rowGmBase = curBlockIdx * rowOfFormerBlock_;
+        for (int64_t rowOuterIdx = 0; rowOuterIdx < rowOuterLoop; rowOuterIdx++) {
+            int64_t curRows = (rowOuterIdx == rowOuterLoop - 1) ? tailRowFactor : tilingData_->rowFactor;
+            if (curRows <= 0) {
+                continue;
+            }
+            int64_t rowBase = rowGmBase + rowOuterIdx * tilingData_->rowFactor;
+            ProcessFastTile(rowBase, curRows);
+        }
+    }
+
+    __aicore__ inline void ProcessFastTile(int64_t rowBase, int64_t curRows)
+    {
+        const int64_t vecRows = static_cast<int64_t>(256 / sizeof(T));
+        int64_t paddedRows = CeilDiv(curRows, vecRows) * vecRows;
+        uint32_t numGroups = static_cast<uint32_t>(paddedRows / vecRows);
+        int64_t xGmOff = rowBase * tilingData_->d;
+
+        LocalTensor<T> xTile = xTileQue.template AllocTensor<T>();
+        CopyIn(xGm[xGmOff], xTile, 1, static_cast<uint32_t>(curRows * 2));
+        xTileQue.template EnQue(xTile);
+        xTile = xTileQue.template DeQue<T>();
+
+        LocalTensor<T> gateLocal = gateBuf_.Get<T>();
+        LocalTensor<T> upLocal = upBuf_.Get<T>();
+        VFDeinterleaveGlu<T>(gateLocal, upLocal, xTile, numGroups, tilingData_->activateLeft == 1);
+        xTileQue.template FreeTensor(xTile);
+
+        LocalTensor<T> gradYLocal = gradYQue.template AllocTensor<T>();
+        CopyIn(gradYGm[rowBase], gradYLocal, 1, static_cast<uint32_t>(curRows));
+        gradYQue.template EnQue(gradYLocal);
+        gradYLocal = gradYQue.template DeQue<T>();
+
+        LocalTensor<float> weightLocal;
+        if (hasWeight_) {
+            weightLocal = weightQue.template AllocTensor<float>();
+            CopyIn(weightGm[rowBase], weightLocal, 1, static_cast<uint32_t>(curRows));
+            weightQue.template EnQue(weightLocal);
+            weightLocal = weightQue.template DeQue<float>();
+        }
+
+        LocalTensor<T> gradGateLocal = gradGateBuf_.Get<T>();
+        LocalTensor<T> gradUpLocal = gradUpBuf_.Get<T>();
+        LocalTensor<float> gradWLocal;
+        if (hasWeight_) {
+            gradWLocal = gradWAccQue.template AllocTensor<float>();
+        }
+        int32_t maskBit = (hasLinearBeta_ ? MASK_HAS_LINEAR_BETA : 0) | (hasWeight_ ? MASK_HAS_WEIGHT : 0);
+        VFSituGradFlat<T>(gradGateLocal, gradUpLocal, gradYLocal, gateLocal, upLocal, weightLocal, gradWLocal,
+                          static_cast<uint32_t>(paddedRows), tilingData_->beta, tilingData_->linearBeta, maskBit);
+        gradYQue.template FreeTensor(gradYLocal);
+        if (hasWeight_) {
+            weightQue.template FreeTensor(weightLocal);
+        }
+
+        LocalTensor<T> xOut = xOutQue.template AllocTensor<T>();
+        VFInterleaveGlu<T>(xOut, gradGateLocal, gradUpLocal, numGroups, tilingData_->activateLeft == 1);
+        xOutQue.template EnQue(xOut);
+        xOut = xOutQue.template DeQue<T>();
+        CopyOut(xOut, gradXGm[xGmOff], 1, static_cast<uint32_t>(curRows * 2));
+        xOutQue.template FreeTensor(xOut);
+
+        if (hasWeight_) {
+            gradWAccQue.template EnQue(gradWLocal);
+            gradWLocal = gradWAccQue.template DeQue<float>();
+            CopyOut(gradWLocal, gradWeightGm[rowBase], 1, static_cast<uint32_t>(curRows));
+            gradWAccQue.template FreeTensor(gradWLocal);
+        }
+    }
+
+    // Zero grad_weight for the rows owned by row-core rowCoreIdx. Only the dCoreIdx == 0 block of
+    // each row-core calls this; a SyncAll barrier then makes the zeros visible before the per-d-core
+    // atomic adds. Rows past validRows_ are padding and are left untouched.
+    __aicore__ inline void ZeroGradWeightRows(int64_t rowCoreIdx)
+    {
+        if (!hasGradW_) {
+            return;
+        }
+        int64_t rowBegin = rowCoreIdx * rowOfFormerBlock_;
+        int64_t rowsThisCore = (rowCoreIdx == usedCoreNums_ - 1) ? rowOfTailBlock_ : rowOfFormerBlock_;
+        int64_t rowLimit = rowBegin + rowsThisCore;
+        if (rowLimit > validRows_) {
+            rowLimit = validRows_;
+        }
+        int64_t chunkRows = tilingData_->rowFactor > 0 ? tilingData_->rowFactor : 1;
+        for (int64_t rb = rowBegin; rb < rowLimit; rb += chunkRows) {
+            int64_t curRows = rowLimit - rb;
+            if (curRows > chunkRows) {
+                curRows = chunkRows;
+            }
+            gradWAccLocal = gradWAccQue.template AllocTensor<float>();
+            Duplicate(gradWAccLocal, 0.0f, static_cast<int32_t>(curRows));
+            gradWAccQue.template EnQue(gradWAccLocal);
+            gradWAccLocal = gradWAccQue.template DeQue<float>();
+            CopyOut(gradWAccLocal, gradWeightGm[rb], 1, static_cast<uint32_t>(curRows));
+            gradWAccQue.template FreeTensor(gradWAccLocal);
         }
     }
 
@@ -851,6 +1229,15 @@ private:
     TQue<QuePosition::VECOUT, 1> gradUpQue;
     TQue<QuePosition::VECIN, 1> weightQue;
 
+    // Flat splitD == 1 fast path buffers (in/out go through queues to get the MTE<->V sync;
+    // gate/up/gradGate/gradUp are pure vector intermediates, so plain VECCALC TBufs suffice).
+    TQue<QuePosition::VECIN, 1> xTileQue;
+    TQue<QuePosition::VECOUT, 1> xOutQue;
+    TBuf<QuePosition::VECCALC> gateBuf_;
+    TBuf<QuePosition::VECCALC> upBuf_;
+    TBuf<QuePosition::VECCALC> gradGateBuf_;
+    TBuf<QuePosition::VECCALC> gradUpBuf_;
+
     TQue<QuePosition::VECIN, 1> groupIndexQue;
     TBuf<QuePosition::VECCALC> groupIndexSumBuf;
     TQue<QuePosition::VECOUT, 1> gradWAccQue;
@@ -869,6 +1256,8 @@ private:
     bool hasWeight_ = false;
     bool hasGradW_ = false;
     bool hasLinearBeta_ = false;
+    bool fastSplitD1_ = false;
+    int64_t fastPaddedRows_ = 0;
     int64_t gateHalfOffset_ = 0;
     int64_t upHalfOffset_ = 0;
 

@@ -164,6 +164,7 @@ private:
     int64_t AddWeightSize(int64_t totalSize, int64_t rowFactor) const;
     int64_t CalcTotalSize(int64_t rowFactor, int64_t dFactor) const;
     void CalcDAndRowFactorTiling(int64_t rowTileInit, int64_t dStep);
+    void InitDSplitTiling();
     void SetEmptyTiling();
     void FillTilingData();
     void PrintTilingInfo();
@@ -200,6 +201,8 @@ private:
     int64_t dLoopCount_ = 0;
     int64_t dFactor_ = 0;
     int64_t lastDFactor_ = 0;
+    int64_t dCoreNum_ = 1;
+    int64_t dLoopPerCore_ = 0;
 };
 
 ge::graphStatus SituGluGroupGradArch35Tiling::Init() { return GetPlatformInfo(); }
@@ -706,7 +709,35 @@ ge::graphStatus SituGluGroupGradArch35Tiling::CalcOpTiling()
     int64_t rowTileInit = 1;
     int64_t dChunk = ASCEND950_CACHE_LINE_BYTES / xElemBytes_; // elements per cacheline
     CalcDAndRowFactorTiling(rowTileInit, dChunk);
+    InitDSplitTiling();
     return ge::GRAPH_SUCCESS;
+}
+
+// When bs < coreNum (e.g. dim is the first axis -> bs == 1 and d == whole tensor), the row split
+// only engages usedCoreNums cores and the remaining ones idle while one core walks the whole d. If
+// splitD is large enough to have several d-chunks, give the spare cores a slice of the d loop.
+// grad_x is elementwise per d-chunk. grad_weight is a per-row sum over the d-chunks, so with the
+// split each core accumulates its slice and the kernel combines the partials across cores
+// (zero + SyncAll barrier + atomic add).
+void SituGluGroupGradArch35Tiling::InitDSplitTiling()
+{
+    dCoreNum_ = 1;
+    dLoopPerCore_ = dLoopCount_;
+    if (dLoopCount_ < 2 || usedCoreNums_ == 0) {
+        return;
+    }
+    if (usedCoreNums_ >= coreNum_) {
+        return;
+    }
+    int64_t dCores = static_cast<int64_t>(coreNum_) / static_cast<int64_t>(usedCoreNums_);
+    if (dCores > dLoopCount_) {
+        dCores = dLoopCount_;
+    }
+    if (dCores < 2) {
+        return;
+    }
+    dCoreNum_ = dCores;
+    dLoopPerCore_ = CeilDiv(dLoopCount_, dCoreNum_);
 }
 
 void SituGluGroupGradArch35Tiling::FillTilingData()
@@ -737,6 +768,8 @@ void SituGluGroupGradArch35Tiling::FillTilingData()
     tilingOut_.set_hasGroupIndex(hasGroupIndex_ ? 1 : 0);
     tilingOut_.set_groupListType(groupListType_);
     tilingOut_.set_hasGradW(hasWeight_ ? 1 : 0);
+    tilingOut_.set_dCoreNum(dCoreNum_);
+    tilingOut_.set_dLoopPerCore(dLoopPerCore_);
 }
 
 void SituGluGroupGradArch35Tiling::PrintTilingInfo()
@@ -780,7 +813,7 @@ ge::graphStatus SituGluGroupGradArch35Tiling::DoTiling()
     if (hasGroupIndex_) {
         context_->SetBlockDim(coreNum_);
     } else {
-        context_->SetBlockDim(usedCoreNums_);
+        context_->SetBlockDim(static_cast<uint32_t>(usedCoreNums_ * static_cast<uint64_t>(dCoreNum_)));
     }
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
@@ -790,8 +823,9 @@ ge::graphStatus SituGluGroupGradArch35Tiling::DoTiling()
     tilingOut_.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
     rawTilingData->SetDataSize(tilingOut_.GetDataSize());
 
-    OP_LOGD(context_->GetNodeName(), "SituGluGroupGradArch35Tiling done: blockDim:%lu, workspaceSize:%ldB.",
-            hasGroupIndex_ ? coreNum_ : usedCoreNums_, workspaceSize_);
+    OP_LOGD(context_->GetNodeName(),
+            "SituGluGroupGradArch35Tiling done: blockDim:%lu, dCoreNum:%ld, workspaceSize:%ldB.",
+            hasGroupIndex_ ? coreNum_ : usedCoreNums_ * static_cast<uint64_t>(dCoreNum_), dCoreNum_, workspaceSize_);
     return ge::GRAPH_SUCCESS;
 }
 } // namespace
