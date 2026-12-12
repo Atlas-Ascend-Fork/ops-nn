@@ -5002,16 +5002,6 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>pooling</td>
-    <td><a href="../../pooling/max_pool_3d_grad_grad/README_en.md">max_pool_3d_grad_grad</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✗</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>Second-order gradient of 3D max pooling. Takes values from grads according to the first matching position of orig_x and orig_y. Outputs FP16 zero when there is no match or the target is NaN.</td>
-  </tr>
-  <tr>
-    <td>pooling</td>
     <td><a href="../../pooling/max_pool3d_with_argmax_v2/README_en.md">max_pool3d_with_argmax_v2</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5832,16 +5822,6 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>optim</td>
-    <td><a href="../../optim/apply_ftrl_v2/README_en.md">apply_ftrl_v2</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✗</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>Implements the FTRL V2 optimizer functionality, including l2_shrinkage regularization.</td>
-  </tr>
-  <tr>
-    <td>optim</td>
     <td><a href="../../optim/apply_keras_momentum/README_en.md">apply_keras_momentum</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5890,16 +5870,6 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>AI Core</td>
     <td>Executes a single-step update of proximal gradient descent with L1/L2 regularization, and explicitly outputs the updated var_out. This repository provides a GE graph mode implementation for Ascend 950, aligned with the TensorFlow proximal gradient descent update semantics.</td>
-  </tr>
-  <tr>
-    <td>optim</td>
-    <td><a href="../../optim/sparse_apply_adadelta/README_en.md">sparse_apply_adadelta</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✗</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>Sparse version of the AdaDelta optimizer operator. Updates only the parameter rows specified by indices, and updates var, accum, and accum_update in place (in-place semantics).</td>
   </tr>
     <tr>
     <td>optim</td>
