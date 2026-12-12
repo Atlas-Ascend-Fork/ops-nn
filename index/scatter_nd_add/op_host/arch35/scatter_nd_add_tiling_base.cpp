@@ -38,7 +38,7 @@ static constexpr int64_t TWO = 2;
 static constexpr uint32_t THREE = 3;
 
 static constexpr uint64_t DB_BUFFER = 2;
-static constexpr uint64_t RESERVE_SIZE = 256;
+static constexpr uint64_t RESERVE_SIZE = 512;
 static constexpr int64_t ALIGN_SIZE = 32;
 static constexpr int64_t MIN_HANDLE_SIZE = 128;
 static constexpr int64_t SIMD_NONDETERMINSTIC_MIN_HANDLE_SIZE = 4096;
@@ -245,7 +245,8 @@ ge::graphStatus ScatterNdAddSimtTiling::UbTiling()
     if (indiceShapeSize == static_cast<uint64_t>(0) || updateShapeSize == static_cast<uint64_t>(0)) {
         return ge::GRAPH_SUCCESS;
     }
-    // halfUbSize for double buffer, reserve space for fixed buffers (strideList/outputShape)
+    // halfUbSize for double buffer, reserve space for fixed buffers (strideList/outputShape),
+    // the extra whole-row indices (double-buffered) and 32B alignment loss
     auto halfUbSize = (ubSize_ - RESERVE_SIZE) / DB_BUFFER;
     auto indiceNum = indiceShapeSize / rankSize_;
     sliceSize = updateShapeSize / indiceNum;
