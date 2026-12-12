@@ -30,8 +30,10 @@ static ge::graphStatus InferDataTypeForInplaceApplyAddSign(gert::InferDataTypeCo
     const ge::DataType varDataType = context->GetInputDataType(0);
     const ge::DataType mDataType = context->GetInputDataType(1);
     if (varDataType != mDataType) {
-        OP_LOGE(context, "InplaceApplyAddSign: var dtype %d is different from m dtype %d.",
-                static_cast<int32_t>(varDataType), static_cast<int32_t>(mDataType));
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+            context->GetNodeName(), "var, m",
+            (Ops::Base::ToString(varDataType) + ", " + Ops::Base::ToString(mDataType)).c_str(),
+            "the dtype of m must be the same as var");
         return ge::GRAPH_FAILED;
     }
     context->SetOutputDataType(0, varDataType);
