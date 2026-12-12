@@ -33,7 +33,7 @@
  *   du      = grad_y · f · w_t · I(-c<u<c) · m_r
  *   gradW   = Σ(grad_y · y_origin)  along hidden dim, then · m_r  (row mask applies)
  *
- * silu' numerical rewrite: silu'(g̃) = s + f − f·s  (avoid ∞·0)
+ * silu' numerical rewrite: silu'(g̃) = s + f·(1 − s)  (avoid ∞·0 and large-number cancellation)
  *
  * Mask boundary convention (OPEN interval, strict inequality):
  *   m_{x0} = I(x0 < c)     — x0=c → m=0
@@ -172,13 +172,13 @@ __simt_callee__ inline float SimtSilu(float g, float s)
     return g * s;
 }
 
-// ── B5: SiluPrime — silu'(g̃) = s + f − f·s (numerical rewrite) ──────────────
+// ── B5: SiluPrime — silu'(g̃) = s + f·(1 − s) (numerical rewrite) ────────────
 __simt_callee__ inline float SimtSiluPrime(float g, float s, float f)
 {
     if (isinf(g)) {
         return (g > 0.0f) ? 1.0f : 0.0f;
     }
-    return s + f - f * s;
+    return s + f * (1.0f - s);
 }
 
 // ── B6: Dg — dg = dy · silu' · ũ · w · m_g · m_r ──────────────────────
