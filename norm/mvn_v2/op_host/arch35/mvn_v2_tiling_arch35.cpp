@@ -27,6 +27,7 @@
 #include "../../op_kernel/arch35/mvn_v2_tiling_data.h"
 #include "../../op_kernel/arch35/mvn_v2_struct.h"
 #include "mvn_v2_tiling_arch35.h"
+#include "mvn_v2_tiling_slab.h"
 
 #include <algorithm>
 #include <cmath>
@@ -50,36 +51,36 @@ constexpr int64_t TRAILING_A_TILE = 256;
 // invScale, and denominator are used; the rest is slack). Keep in sync with ProcessTrailingATile.
 constexpr int64_t TRAILING_A_STAT_SLOTS = 12;
 constexpr int32_t TILE_A_KERNEL_MODE = 2;
+// Tile-A with the reduce rows split over cores (one block per work item x row group).
+constexpr int32_t TILE_A_MC_KERNEL_MODE = 6;
 constexpr int32_t RARA5_KERNEL_MODE = 3;
 constexpr int32_t TAIL_R2_KERNEL_MODE = 4;
 constexpr int32_t IEEE_EPS_KERNEL_MODE = 5;
 constexpr int64_t TILE_A_MAX_COLS = 64;
 constexpr int64_t TILE_A_MAX_ROWS = 4095;
-// RARA5 (FP16 five-axis A-R-A-R-A) vectorized path gating. ProcessRara5WorkItem column-chunks
-// the trailing A axis and reduces whole row tiles with vector ReduceSum, while the generic
-// group fallback walks every strided R element with single-element DMAs; from ~2K reduce rows
-// the vectorized path wins by an order of magnitude (measured 12x-25x on Ascend950PR), so only
-// tiny reductions stay generic. RARA5_MAX_COLS bounds the trailing axis so the chunk fan-out
-// stays reasonable; the UB plan is sized from the chunked pitch (<= 64, see RARA5_CHUNK_COLS).
-constexpr int64_t RARA5_MAX_COLS = 256;
-constexpr int64_t RARA5_MIN_ROWS = 2048;
-// Column-chunk target for RARA5: keeps pitch <= 64 (the proven ReduceSum/UB width) while
-// splitting a wider trailing A axis into near-equal chunks so outerA-small shapes still
-// expose outerA*colChunks work items (more cores) instead of one wide chunk on outerA cores.
-// Measured: a 16-col target (2x work items) does NOT reduce wall time -- per-chunk pipeline
-// cost is neither column-width nor row-count dominated -- so the 64-col target stands.
+// Keep the previous five-axis column-tiling bounds for both dtypes.
+constexpr int64_t TAIL_A_MAX_COLS_FP16 = 8192;
+constexpr int64_t TAIL_A_MAX_COLS_FP32 = 4096;
+// Balanced chunks keep the RARA5 pitch at or below the proven ReduceSum width.
 constexpr int64_t RARA5_CHUNK_COLS = 64;
-constexpr int64_t TILE_A_STAT_SLOTS = 268;
+// FP32 and FP16 main paths: 268 regular slots, 8 low-part Kahan bins (sum + comp), one slot for
+// the mean's low part, the 16 row-split bins and the slot that anchors the block scratch
+// (TS_BLOCK_SCRATCH = 301 in the kernel). The small-R FP16 path only uses the first 12 slots.
+constexpr int64_t TILE_A_STAT_SLOTS = 302;
+constexpr int64_t TILE_A_SMALL_R_STAT_SLOTS = 12;
 constexpr int64_t TILE_A_STAT_SLACK = 64;
-// FP32 main-path 8-row block mode keeps its Kahan scratch (64 floats) and five
-// row-expanded constant vectors (64 floats each) in the stats slack region:
-// 6 * 64 = 384 floats. FP16 and small-R paths keep the historical 64-float slack.
-constexpr int64_t TILE_A_BLOCK_STAT_SLACK = 384;
+// 8-row block mode (FP32 and FP16 main paths) keeps one Kahan scratch vector and six row-expanded
+// constant vectors of 8 * pitch floats each in the stats slack region after TS_BLOCK_SCRATCH.
+constexpr int64_t TILE_A_BLOCK_STAT_EXPANDED = 7;
+constexpr int64_t TILE_A_BLOCK_ROWS = 8;
+// Row groups shorter than this cost more in cross-block merges than the split saves.
+constexpr int64_t TILE_A_MC_MIN_ROWS = 256;
+// Workspace fields per (item, row group) of the row-split tile-A path; see MC_F_* in the kernel.
+constexpr int64_t TILE_A_MC_FIELDS = 6;
 constexpr int64_t TILE_A_UB_MARGIN = 4096;
 // Kernel dispatches ProcessTileSmallR / ProcessTileSmallRFp16 while tRi_ <= 64; those paths
 // load every reduce row at once and use TILE_A_SMALL_R_STAT_SLOTS statistic slots.
 constexpr int64_t TILE_A_SMALL_R_ROWS = 64;
-constexpr int64_t TILE_A_SMALL_R_STAT_SLOTS = 12;
 constexpr uint64_t DMA_STRIDE_LIMIT_BYTES = 1ULL << 40;
 
 static std::string Int128ToString(__int128 value)
@@ -494,8 +495,6 @@ bool ComputeTileATiling(const Mvnv2TilingInputs& in, const FuseResult& pat, MVNV
     for (int32_t i = 0; i < pat.axisNum - 1; i += 2) {
         outerA *= pat.axisShape[i];
     }
-    const int64_t targetChunks = std::max<int64_t>(1,
-                                                   std::min(lastA, CeilDiv(static_cast<int64_t>(in.coreNum), outerA)));
     const bool smallRFp16 = in.dtype == ge::DT_FLOAT16 && reduceRows <= TILE_A_SMALL_R_ROWS;
     int64_t maxCols = TILE_A_MAX_COLS;
     if (smallRFp16) {
@@ -510,18 +509,35 @@ bool ComputeTileATiling(const Mvnv2TilingInputs& in, const FuseResult& pat, MVNV
     // index pre[r * pitch] for r < reduceRows, so the row budget must cover them. Shrink
     // the column count until it does, and report infeasible rather than under-allocate.
     const bool needAllRows = reduceRows <= TILE_A_SMALL_R_ROWS;
-    int64_t cols = std::max<int64_t>(1, std::min(maxCols, CeilDiv(lastA, targetChunks)));
+    // Column chunking. Long reductions are split over the idle cores along R (see rGroups below),
+    // so they take balanced chunks of the full width. Reductions that cannot be split (short R,
+    // or the small-R paths that need every row resident) narrow the columns instead to raise the
+    // (outerA, chunk) work-item count towards coreNum.
+    const bool rowSplittable = !smallRFp16 && !needAllRows && reduceRows > TILE_A_MC_MIN_ROWS;
+    int64_t cols;
+    if (rowSplittable) {
+        cols = std::max<int64_t>(1, CeilDiv(lastA, CeilDiv(lastA, maxCols)));
+    } else {
+        const int64_t targetChunks = std::max<int64_t>(
+            1, std::min(lastA, CeilDiv(static_cast<int64_t>(in.coreNum), outerA)));
+        cols = std::max<int64_t>(1, std::min(maxCols, CeilDiv(lastA, targetChunks)));
+    }
+    // With a 32-byte aligned row pitch, whole alignment-unit chunks let the kernel move a tile
+    // with one strided multi-block copy instead of one copy per row.
+    if ((lastA * elemBytes) % in.blockSize == 0) {
+        cols = std::min(maxCols, std::max(alignElems, CeilAlign(cols, alignElems)));
+    }
     int64_t pitch = 0;
     int64_t statsBytes = 0;
     int64_t tmpBytes = 0;
     int64_t rows = 0;
     for (;;) {
         pitch = CeilAlign(cols, alignElems);
-        const int64_t statSlack = (smallRFp16 || in.dtype != ge::DT_FLOAT) ? TILE_A_STAT_SLACK :
-                                                                             TILE_A_BLOCK_STAT_SLACK;
+        const int64_t blockElems = TILE_A_BLOCK_ROWS * pitch;
+        const int64_t statSlack = smallRFp16 ? TILE_A_STAT_SLACK : TILE_A_BLOCK_STAT_EXPANDED * blockElems;
         statsBytes = std::max<int64_t>(4096, CeilAlign((statSlots * pitch + statSlack) * floatBytes, in.blockSize));
         tmpBytes = smallRFp16 ? CeilAlign(reduceRows * pitch * floatBytes, in.blockSize) :
-                                CeilAlign((pitch + TILE_A_STAT_SLACK) * floatBytes, in.blockSize);
+                                CeilAlign((blockElems + TILE_A_STAT_SLACK) * floatBytes, in.blockSize);
         const int64_t fixedBytes = statsBytes + 2 * tmpBytes + TILE_A_UB_MARGIN;
         rows = (in.ubSize - fixedBytes) / (pitch * elemBytes);
         rows = std::max<int64_t>(1, std::min(rows, std::min(TILE_A_MAX_ROWS, reduceRows)));
@@ -534,6 +550,11 @@ bool ComputeTileATiling(const Mvnv2TilingInputs& in, const FuseResult& pat, MVNV
             const int64_t denseMaxRows = std::max<int64_t>(1, 16384 / std::max<int64_t>(1, cols * elemBytes));
             rows = std::max<int64_t>(1, std::min(rows, denseMaxRows));
         }
+        // Every tile after the first must start on a multiple of 8 rows for the kernel's 8-row block
+        // mode (blockMode in ProcessTileWorkItem); a tile holding the whole reduction may keep any count.
+        if (reduceRows > TILE_A_SMALL_R_ROWS && rows >= 8 && rows < reduceRows) {
+            rows &= ~(TILE_A_BLOCK_ROWS - 1);
+        }
         if (!needAllRows || rows >= reduceRows || pitch <= alignElems) {
             break;
         }
@@ -544,6 +565,13 @@ bool ComputeTileATiling(const Mvnv2TilingInputs& in, const FuseResult& pat, MVNV
     }
     const int64_t colChunks = (lastA + cols - 1) / cols;
     workItems = outerA * colChunks;
+    // R-axis split: with fewer work items than cores, each item walks all reduce rows on one core
+    // while the rest idle. Cut the rows into rGroupCnt groups (one block each) so the grid fills
+    // the cores; each group keeps at least TILE_A_MC_MIN_ROWS rows.
+    int64_t rGroups = 1;
+    if (rowSplittable && workItems < in.coreNum) {
+        rGroups = std::min(in.coreNum / workItems, CeilDiv(reduceRows, TILE_A_MC_MIN_ROWS));
+    }
 
     out.aUbFactor = pitch;
     out.aUbFactorAlign = cols;
@@ -552,31 +580,10 @@ bool ComputeTileATiling(const Mvnv2TilingInputs& in, const FuseResult& pat, MVNV
     out.tmpBufUbSize = tmpBytes;
     out.cacheBufUbSize = statsBytes;
     out.reservedPostReduceUbSize = 0;
-    out.kernelMode = TILE_A_KERNEL_MODE;
-    out.rGroupCnt = 0;
-    out.usedCoreNum = static_cast<int32_t>(std::min<int64_t>(workItems, in.coreNum));
+    out.kernelMode = rGroups > 1 ? TILE_A_MC_KERNEL_MODE : TILE_A_KERNEL_MODE;
+    out.rGroupCnt = rGroups;
+    out.usedCoreNum = static_cast<int32_t>(std::min<int64_t>(workItems * rGroups, in.coreNum));
     return true;
-}
-
-bool Rara5Applicable(const Mvnv2TilingInputs& in, const FuseResult& pat)
-{
-    int64_t reduceRows = 1;
-    for (int32_t axis = 1; axis < pat.axisNum; axis += 2) {
-        reduceRows *= pat.axisShape[axis];
-    }
-    const int64_t lastA = pat.axisShape[pat.axisNum - 1];
-    // ProcessRara5WorkItem column-chunks the trailing A axis (count <= cols <= pitch). ComputeRara5Tiling
-    // chunks at RARA5_CHUNK_COLS so pitch <= 64 (the proven ReduceSum/UB width) for any lastA, and a
-    // tail wider than the chunk target splits into balanced chunks (65 -> 33+32) that also raise the
-    // work-item count so outerA-small shapes fill more cores; stale columns beyond count are discarded
-    // by the count-wide accumulate. ProcessRara5 never splits R across cores (work items are whole
-    // (outerA, colChunk) pairs), so the reduction order is core-count independent and huge reduceRows
-    // only lowers core utilization; the vectorized path still beats the element-wise scalar group
-    // fallback by an order of magnitude there (measured on Ascend950PR). RARA5_MAX_COLS bounds the
-    // trailing axis so the chunk count (and work-item fan-out) stays reasonable.
-    const bool fp16Pattern = in.dtype == ge::DT_FLOAT16 && pat.axisNum == 5 && reduceRows >= RARA5_MIN_ROWS &&
-                             lastA <= RARA5_MAX_COLS;
-    return pat.isTailR == 0 && fp16Pattern;
 }
 
 void ComputeRara5Tiling(const Mvnv2TilingInputs& in, const FuseResult& pat, MVNV2TilingData& out, int64_t& workItems)
@@ -607,9 +614,6 @@ void ComputeRara5Tiling(const Mvnv2TilingInputs& in, const FuseResult& pat, MVNV
     // Tiles may span multiple inner-R segments (TileDmaInRows splits at inner-R boundaries),
     // so rows is bounded only by the UB budget, not by the inner R axis size.
     rows = std::max<int64_t>(1, std::min<int64_t>(4095, rows));
-    if (in.dtype == ge::DT_FLOAT) {
-        rows = std::min<int64_t>(rows, 64);
-    }
     out.aUbFactor = pitch;
     out.aUbFactorAlign = cols;
     out.rUbFactor = rows;
@@ -837,19 +841,9 @@ ge::graphStatus MVNV2Tiling::Run()
     mvn_v2_host::ComputeUbSplit(fuse, dtype, coreNum, static_cast<int64_t>(ubSize), blockSize, cacheLineSize, sp);
     mvn_v2_host::MulticoreResult mc;
     mvn_v2_host::ComputeMulticore(fuse, sp, coreNum, mc);
-    int64_t reduceTotal = 1;
-    for (int32_t axis = 1; axis < fuse.axisNum; axis += 2) {
-        reduceTotal *= fuse.axisShape[axis];
-    }
-    // FP32 huge reductions must avoid the multicore ProcessGroup2D per-group scalar path
-    // (device evidence: numel_1m-class shapes reached small-value ratio 41 there). The flat
-    // single-group pattern [1, R] dispatches to ProcessFlatRGroup instead, whose vectorized
-    // compensated block reduce over 1/72-length per-core chains plus fixed-order Kahan merge
-    // is device-verified for FP32 R up to 25M (cross_check L0), so it keeps multicore speed.
-    const bool flatSingleGroup = fuse.axisNum == 2 && fuse.axisShape[0] == 1;
-    const bool groupPrecisionFallback = dtype == ge::DT_FLOAT && reduceTotal >= 65536 && !flatSingleGroup;
-    bool useGroup = !ieeeEpsMode && !groupPrecisionFallback &&
-                    (mvn_v2_host::ShouldUseGroup(mc.aLoopCntTotal, mc.rLoopCntTotal, coreNum) == 1);
+    // FP32 keeps the multicore group path at any reduction length: ProcessGroup2D no longer runs
+    // the centred residual correction passes, so the small-value bias they injected is gone.
+    bool useGroup = !ieeeEpsMode && (mvn_v2_host::ShouldUseGroup(mc.aLoopCntTotal, mc.rLoopCntTotal, coreNum) == 1);
     // The trailing-A path walks the trailing axis in TRAILING_A_TILE-wide column tiles, which needs
     // fewer and larger DMAs than the generic tileA column chunks. Applicability is derived from the
     // fused pattern and the UB budget rather than a literal input shape:
@@ -872,17 +866,14 @@ ge::graphStatus MVNV2Tiling::Run()
     const bool trailingASpecial = !ieeeEpsMode && dtype == ge::DT_FLOAT && fuse.axisNum == 3 && fuse.isTailR == 0 &&
                                   fuse.axisShape[1] >= trailingAMinRows && fuse.axisShape[1] <= trailingAMaxRows &&
                                   fuse.axisShape[2] >= TRAILING_A_TILE && trailingATailAligned && enableFp32TrailingA;
-    // The tile-A FP32 path accumulates per-column statistics in 128 UB bins and refines meanLow
-    // with one full correction walk. Device evidence (cross_check L0, seed 20261019): R=4095 and
-    // R=4096 pass with ratio <= 1.15, while R=9040 reaches ratio 2.24 and R=65536 ratio 73
-    // against the third-party reference — the bin/tree accumulation error grows with R and a
-    // second correction walk cannot shrink it (its own binning error is the same order).
-    // Reductions beyond the verified bound stay on the generic element-wise compensated path.
-    constexpr int64_t tileAFp32PrecisionLimit = 4096;
-    const bool tileAPrecisionFallback = dtype == ge::DT_FLOAT && fuse.axisNum == 3 &&
-                                        fuse.axisShape[1] > tileAFp32PrecisionLimit;
-    bool tileA = !ieeeEpsMode && mvn_v2_host::TileAApplicable(fuse) && !trailingASpecial && !tileAPrecisionFallback;
-    const bool rara5 = !ieeeEpsMode && mvn_v2_host::Rara5Applicable(in, fuse);
+    // The FP32 tile-A path carries the mean as two floats (exact residual walk for the low part),
+    // so it is no longer limited to short reductions.
+    // Reuse the existing column-tile kernels for five fused axes as well.
+    const bool fp16 = dtype == ge::DT_FLOAT16;
+    const int64_t columnLimit = fp16 ? TAIL_A_MAX_COLS_FP16 : TAIL_A_MAX_COLS_FP32;
+    const bool wideCols = !ieeeEpsMode && fuse.axisNum == 5 && fuse.isTailR == 0 && fuse.axisShape[4] <= columnLimit;
+    bool tileA = !ieeeEpsMode && !trailingASpecial && (mvn_v2_host::TileAApplicable(fuse) || (!fp16 && wideCols));
+    const bool rara5 = fp16 && wideCols;
     const bool tailR2 = !ieeeEpsMode && dtype == ge::DT_FLOAT && fuse.axisNum == 2 && fuse.isTailR == 1 &&
                         fuse.axisShape[1] == 2 && fuse.axisShape[0] >= 4 && fuse.axisShape[0] % 2 == 0;
     int64_t tileWorkItems = 0;
@@ -907,6 +898,25 @@ ge::graphStatus MVNV2Tiling::Run()
                                "MVNV2: ComputeBranchTiling failed (isTailR=%d useGroup=%d ret=%d)", fuse.isTailR,
                                useGroup, tilingRet);
         return ge::GRAPH_FAILED;
+    }
+
+    if (mvn_v2_host::ComputeSlabTiling(in, fuse, *td)) {
+        size_t* workspace = context->GetWorkspaceSizes(1);
+        OP_CHECK_NULL_WITH_CONTEXT(context, workspace);
+        workspace[0] = ap.GetLibApiWorkSpaceSize();
+        if (td->rGroupCnt > 1) {
+            const size_t unitBytes = mvn_v2_host::Mvnv2AlignUp(td->aUbFactor, 8) * mvn_v2_host::SLAB_PARTIAL_FIELDS *
+                                     sizeof(float);
+            const uint64_t limit = std::min<uint64_t>(std::numeric_limits<size_t>::max() - workspace[0],
+                                                      std::numeric_limits<int64_t>::max());
+            OP_CHECK_IF(static_cast<uint64_t>(td->reservedCoreLoop0) > limit / unitBytes,
+                        OP_LOGE(context->GetNodeName(), "MVNV2: SLAB workspace size overflow."),
+                        return ge::GRAPH_FAILED);
+            workspace[0] += static_cast<size_t>(td->reservedCoreLoop0) * unitBytes;
+        }
+        context->SetTilingKey(GET_TPL_TILING_KEY(MVN_V2_RANK_4));
+        context->SetBlockDim(static_cast<uint32_t>(td->usedCoreNum));
+        return ge::GRAPH_SUCCESS;
     }
 
     td->kernelMode = ieeeEpsMode ? IEEE_EPS_KERNEL_MODE : 0;
@@ -966,7 +976,15 @@ ge::graphStatus MVNV2Tiling::Run()
     OP_CHECK_NULL_WITH_CONTEXT(context, ws);
     if (tileA || rara5 || tailR2) {
         context->SetBlockDim(static_cast<uint32_t>(td->usedCoreNum));
-        ws[0] = static_cast<size_t>(ap.GetLibApiWorkSpaceSize());
+        size_t sysWs = static_cast<size_t>(ap.GetLibApiWorkSpaceSize());
+        size_t tileAWs = 0;
+        if (td->kernelMode == TILE_A_MC_KERNEL_MODE) {
+            // One pitch-wide fp32 vector per (work item, field, row group).
+            const size_t groupFloats = static_cast<size_t>(TILE_A_MC_FIELDS) * static_cast<size_t>(td->rGroupCnt) *
+                                       static_cast<size_t>(td->aUbFactor);
+            tileAWs = static_cast<size_t>(tileWorkItems) * groupFloats * sizeof(float);
+        }
+        ws[0] = sysWs + tileAWs;
         OP_LOGI(context->GetNodeName(),
                 "MVNV2 tiling(tile-A-compbins): rank=%d axes=%zu dtype=%d eps=%g coreNum=%d axisNum=%d "
                 "pitch=%ld cols=%ld rows=%ld workItems=%ld usedCoreNum=%d preUb=%ld tmpUb=%ld statUb=%ld",

@@ -1,0 +1,87 @@
+{
+    "op_type": "MVNV2",
+    "op_list": [
+        {
+            "bin_filename": "MVNV2_fp16",
+            "inputs": [
+                {
+                    "name": "x",
+                    "index": 0,
+                    "dtype": "float16",
+                    "format": "NCHW",
+                    "paramType": "required",
+                    "shape": [
+                        -2
+                    ],
+                    "format_match_mode": "FormatFixed"
+                }
+            ],
+            "outputs": [
+                {
+                    "name": "y",
+                    "index": 0,
+                    "dtype": "float16",
+                    "format": "NCHW",
+                    "paramType": "required",
+                    "shape": [
+                        -2
+                    ],
+                    "format_match_mode": "FormatFixed"
+                }
+            ],
+            "attrs": [
+                {
+                    "name": "eps",
+                    "dtype": "float",
+                    "value": null
+                },
+                {
+                    "name": "axes",
+                    "dtype": "list_int",
+                    "value": null
+                }
+            ]
+        },
+        {
+            "bin_filename": "MVNV2_fp32",
+            "inputs": [
+                {
+                    "name": "x",
+                    "index": 0,
+                    "dtype": "float32",
+                    "format": "NCHW",
+                    "paramType": "required",
+                    "shape": [
+                        -2
+                    ],
+                    "format_match_mode": "FormatFixed"
+                }
+            ],
+            "outputs": [
+                {
+                    "name": "y",
+                    "index": 0,
+                    "dtype": "float32",
+                    "format": "NCHW",
+                    "paramType": "required",
+                    "shape": [
+                        -2
+                    ],
+                    "format_match_mode": "FormatFixed"
+                }
+            ],
+            "attrs": [
+                {
+                    "name": "eps",
+                    "dtype": "float",
+                    "value": null
+                },
+                {
+                    "name": "axes",
+                    "dtype": "list_int",
+                    "value": null
+                }
+            ]
+        }
+    ]
+}
