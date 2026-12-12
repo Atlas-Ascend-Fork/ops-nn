@@ -13,13 +13,10 @@
  * \brief
  */
 #include "register/register.h"
-#include "framework/plugin_util.h" /* ShouldUseInplaceOpMapping */
 
 namespace domi {
 // ApplyMomentum maps directly from the TensorFlow op of the same name; auto operator mapping suffices.
-static bool gUseInplaceOpMapping = ShouldUseInplaceOpMapping();
-
-static OpReceiver registerApplyOp = OpRegistrationData(gUseInplaceOpMapping ? "InplaceApplyMomentum" : "ApplyMomentum")
+static OpReceiver registerApplyOp = OpRegistrationData("ApplyMomentum")
                                         .FrameworkType(TENSORFLOW)
                                         .OriginOpType(
                                             std::vector<ge::AscendString>{"ApplyMomentum", "ResourceApplyMomentum"})

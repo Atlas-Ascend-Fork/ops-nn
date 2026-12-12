@@ -5840,16 +5840,6 @@ All operator categories and operators provided by the project are as follows:
     <td>AI Core</td>
     <td>Implements the momentum optimizer functionality.</td>
   </tr>
-  <tr>
-    <td>optim</td>
-    <td><a href="../../optim/inplace_apply_momentum/README_en.md">inplace_apply_momentum</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✗</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>Updates variables var and accum according to the momentum scheme. Supports both standard momentum and Nesterov momentum, and explicitly outputs var and accum.</td>
-  </tr>
     <tr>
     <td>optim</td>
     <td><a href="../../optim/apply_proximal_gradient_descent/README_en.md">apply_proximal_gradient_descent</a></td>
