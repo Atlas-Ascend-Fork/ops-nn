@@ -19,6 +19,10 @@ from prepare_private_source import INCLUDE, mask_comments
 
 SOURCE_SUFFIXES = {".cpp", ".cc", ".c", ".h", ".hh", ".hpp", ".inc", ".inl", ".asc"}
 
+# Compiler include base exposed by the generated opc wrapper, relative to the
+# staging root. Keep in sync with scripts/util/ascendc_impl_build.py.
+INCLUDE_BASE_DIR = "common"
+
 
 def resolve_resources(roots, private, search_orders=None):
     search_orders = search_orders or {}
@@ -65,6 +69,17 @@ def resolve_resources(roots, private, search_orders=None):
                         break
                 else:
                     target = direct if direct in files else None
+                if not target:
+                    # The Ascend C compiler always adds "<staging-root>/common"
+                    # to its include search path (scripts/util/ascendc_impl_build.py).
+                    # Resolve against that base too, so quoted includes such as
+                    # "../pool_3d_common/arch35/x.h" (which the compiler maps to
+                    # "<staging-root>/pool_3d_common/arch35/x.h") get staged.
+                    via_include_base = posixpath.normpath(
+                        posixpath.join(INCLUDE_BASE_DIR, include)
+                    )
+                    if via_include_base in files:
+                        target = via_include_base
                 if not target and any(
                     (directory / include).is_file() for directory in order
                 ):
