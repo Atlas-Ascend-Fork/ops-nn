@@ -93,11 +93,11 @@ protected:
     {
         LocalTensor<T_X> local = que.AllocTensor<T_X>();
         DataCopyExtParams copyParams{
-            static_cast<uint16_t>(rows),                 // blockCount
-            static_cast<uint32_t>(cols * sizeof(T_X)),   // blockLen (bytes)
-            static_cast<uint32_t>(srcGap * sizeof(T_X)), // srcStride (GM 行间空隙)
-            0,                                           // dstStride
-            0                                            // rsv
+            static_cast<uint16_t>(rows),                // blockCount
+            static_cast<uint32_t>(cols * sizeof(T_X)),  // blockLen (bytes)
+            srcGap * static_cast<int64_t>(sizeof(T_X)), // srcStride (GM 行间空隙)
+            0,                                          // dstStride
+            0                                           // rsv
         };
         DataCopyPad(local, gm[base], copyParams, {true, 0, 0, 0});
         que.EnQue(local);
@@ -109,11 +109,11 @@ protected:
     {
         LocalTensor<T_X> dxLocal = que.DeQue<T_X>();
         DataCopyExtParams copyParams{
-            static_cast<uint16_t>(rows),                 // blockCount
-            static_cast<uint32_t>(cols * sizeof(T_X)),   // blockLen (bytes)
-            0,                                           // srcStride
-            static_cast<uint32_t>(dstGap * sizeof(T_X)), // dstStride (GM 行间空隙)
-            0                                            // rsv
+            static_cast<uint16_t>(rows),                // blockCount
+            static_cast<uint32_t>(cols * sizeof(T_X)),  // blockLen (bytes)
+            0,                                          // srcStride
+            dstGap * static_cast<int64_t>(sizeof(T_X)), // dstStride (GM 行间空隙)
+            0                                           // rsv
         };
         DataCopyPad(dxGm_[base], dxLocal, copyParams);
         que.FreeTensor(dxLocal);

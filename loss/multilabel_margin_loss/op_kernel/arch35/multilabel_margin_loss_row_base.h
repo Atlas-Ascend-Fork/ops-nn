@@ -67,7 +67,7 @@ protected:
     GlobalTensor<float> workspaceGm;
 
     uint32_t N;
-    uint32_t C;
+    uint64_t C;
     uint32_t basePerCore;
     uint32_t pivot;
     uint32_t usedCoreNum;
@@ -426,24 +426,35 @@ protected:
         LocalTensor<float> labX = isPosBuf.Get<float>();
         LocalTensor<T> labRaw = workBuf.Get<float>().template ReinterpretCast<T>();
         float rowSum = 0.0f;
+        float carry = 0.0f;
 
-        for (uint32_t xoff = 0; xoff < this->C; xoff += this->cFactor) {
+        for (uint64_t xoff = 0; xoff < this->C; xoff += this->cFactor) {
             uint32_t xcnt = ((this->C - xoff) < this->cFactor) ? (this->C - xoff) : this->cFactor;
             BuildTileMaskAndWriteIsTarget(rowOff, xoff, xcnt, isTgtTile);
             LoadTileX(rowOff, xoff, xcnt, xTile);
-            rowSum += AccumulateSegmentByLabelBatches(rowOff, xcnt, xTile, isTgtTile, labX, labRaw);
+            float segment = AccumulateSegmentByLabelBatches(rowOff, xcnt, xTile, isTgtTile, labX, labRaw);
+            float corrected = segment - carry;
+            float next = rowSum + corrected;
+            carry = (next - rowSum) - corrected;
+            if (__isinf(next) || __isnan(next)) {
+                carry = 0.0f;
+            }
+            rowSum = next;
         }
-        return rowSum;
+        if (__isinf(carry) || __isnan(carry)) {
+            return rowSum;
+        }
+        return rowSum - carry;
     }
 
     // (a) 扫 target 建本段掩码, 同时产出并写出 is_target 段。
     // 掩码在 UB 内就地建好, 不经 GM 往返: 散点场景下标量写 GM 再回读会丢写。
     // 扫本行的 target(遇 -1 哨兵停), 把落在 [xoff, xoff+xcnt) 的标签位置在 mLocal 上置 1。
-    __aicore__ inline void ScanTargetsIntoMask(uint64_t rowOff, uint32_t xoff, uint32_t xcnt,
+    __aicore__ inline void ScanTargetsIntoMask(uint64_t rowOff, uint64_t xoff, uint32_t xcnt,
                                                LocalTensor<IsTgtT>& mLocal)
     {
         bool stop = false;
-        for (uint32_t soff = 0; soff < this->C && !stop; soff += this->cFactor) {
+        for (uint64_t soff = 0; soff < this->C && !stop; soff += this->cFactor) {
             uint32_t scnt = ((this->C - soff) < this->cFactor) ? (this->C - soff) : this->cFactor;
             LocalTensor<int32_t> tIn = targetQueue.AllocTensor<int32_t>();
             DataCopyExtParams cpT{1, static_cast<uint32_t>(scnt * sizeof(int32_t)), 0, 0, 0};
@@ -473,7 +484,7 @@ protected:
         }
     }
 
-    __aicore__ inline void BuildTileMaskAndWriteIsTarget(uint64_t rowOff, uint32_t xoff, uint32_t xcnt,
+    __aicore__ inline void BuildTileMaskAndWriteIsTarget(uint64_t rowOff, uint64_t xoff, uint32_t xcnt,
                                                          LocalTensor<float>& isTgtTile)
     {
         // ---- (a) 扫 target 建本段掩码, 同时产出 is_target 段 ----
@@ -506,7 +517,7 @@ protected:
     }
 
     // (b) 载入本段 x 并转 float。
-    __aicore__ inline void LoadTileX(uint64_t rowOff, uint32_t xoff, uint32_t xcnt, LocalTensor<float>& xTile)
+    __aicore__ inline void LoadTileX(uint64_t rowOff, uint64_t xoff, uint32_t xcnt, LocalTensor<float>& xTile)
     {
         // ---- (b) 载入本段 x ----
         LocalTensor<T> xIn = inputQueue.AllocTensor<T>();
@@ -526,7 +537,7 @@ protected:
                                                             LocalTensor<T>& labRaw)
     {
         float segSum = 0.0f;
-        uint32_t scanPos = 0;
+        uint64_t scanPos = 0;
         bool scanDone = false;
         while (!scanDone) {
             uint32_t nLab = GatherLabelBatch(rowOff, scanPos, scanDone, labRaw);
@@ -545,7 +556,7 @@ protected:
 
     // 从 scanPos 起扫 target, 取出至多 cFactor 个有效标签对应的 x 值放进 labRaw, 返回本批标签数。
     // 命中 -1 哨兵则置 scanDone。
-    __aicore__ inline uint32_t GatherLabelBatch(uint64_t rowOff, uint32_t& scanPos, bool& scanDone,
+    __aicore__ inline uint32_t GatherLabelBatch(uint64_t rowOff, uint64_t& scanPos, bool& scanDone,
                                                 LocalTensor<T>& labRaw)
     {
         uint32_t nLab = 0;
@@ -612,7 +623,7 @@ protected:
     __aicore__ inline float ProcessRow(uint32_t row)
     {
         float rowSum = ProcessRowSum(row);
-        return (this->C == 0u) ? 0.0f : (rowSum / static_cast<float>(static_cast<int32_t>(this->C)));
+        return (this->C == 0u) ? 0.0f : (rowSum / static_cast<float>(static_cast<int64_t>(this->C)));
     }
 
     // Core 0 only: read the accumulated float workspace, apply mean division, cast to T, and write

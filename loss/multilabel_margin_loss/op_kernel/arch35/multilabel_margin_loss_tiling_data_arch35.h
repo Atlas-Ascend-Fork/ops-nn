@@ -22,7 +22,7 @@
 
 struct MultilabelMarginLossArch35TilingData {
     uint32_t N = 0;           // batch 行数
-    uint32_t C = 0;           // 每行标签数
+    uint64_t C = 0;           // 每行标签数
     uint32_t basePerCore = 0; // 每核基础行数
     uint32_t pivot = 0;       // 前 pivot 个核各多算一行
     uint32_t usedCoreNum = 1; // 实际使用核数(== blockDim)
