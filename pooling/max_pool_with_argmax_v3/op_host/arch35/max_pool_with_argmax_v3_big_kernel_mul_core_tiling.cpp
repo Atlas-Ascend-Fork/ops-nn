@@ -52,10 +52,13 @@ bool MaxPoolWithArgmaxV3BigKernelMulCoreTiling::IsCapable()
         return false;
     }
     totalIdx = inputData.batches * inputData.outShape[H_DIM] * inputData.outShape[W_DIM];
+    if (totalIdx == 0) {
+        return false;
+    }
     if (coreNum == 0) {
         return false;
     }
-    uint32_t factor = totalIdx / coreNum;
+    uint64_t factor = totalIdx / coreNum;
     if ((factor > 0) || (factor == 0 && totalIdx >= SPLIT_CORE_THRESHOLD)) {
         return false;
     }
@@ -92,8 +95,8 @@ void MaxPoolWithArgmaxV3BigKernelMulCoreTiling::DoUBTiling()
     maxCountLength = (ubSize - TRIPPLE * MAX_VALUE_BUFFER_LENGTH - DOUBLE * MAX_INDEX_BUFFER_LENGTH) * MASK_RATIO /
                      UB_CONST;
     maxCountLength = maxCountLength / ALIGN_VALUE * ALIGN_VALUE;
-    coreNums = totalIdx;
-    uint64_t coreNumRatio = coreNum / coreNums;
+    coreNums = static_cast<uint32_t>(totalIdx);
+    uint64_t coreNumRatio = Ops::Base::FloorDiv(coreNum, coreNums);
     if (inputData.kernelSize[H_DIM] > coreNumRatio / DOUBLE ||
         inputData.kernelSize[W_DIM] < MIN_KERNEL_WIDTH_THRESHOLD) {
         kernelBlockFactorH = Ops::Base::CeilDiv(inputData.kernelSize[H_DIM], coreNumRatio);

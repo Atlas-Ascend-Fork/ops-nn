@@ -96,6 +96,19 @@ ge::graphStatus MaxPoolWithArgmaxV3TilingSIMT::GetShapeAttrsInfo()
     if (ceilMode != nullptr) {
         inputData.ceilMode = *ceilMode;
     }
+    // argmax 为输入平面内下标 H*W-1；int32 输出在上界超 INT32_MAX 时会静默截断。
+    const int* indexDtypePtr = runtimeAttrs->GetAttrPointer<int>(DTYPE_POS);
+    const bool useInt32Argmax = (indexDtypePtr == nullptr) || (*indexDtypePtr == 3);
+    const int64_t planeSize = static_cast<int64_t>(inputData.inputShape[H_DIM_]) *
+                              static_cast<int64_t>(inputData.inputShape[W_DIM_]);
+    const int64_t argmaxBound = planeSize - 1;
+    if (useInt32Argmax && argmaxBound > MAX_INT32) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context_->GetNodeName(), "dtype(Targmax)",
+            ("argmax index bound " + std::to_string(argmaxBound) + " exceeds INT32_MAX").c_str(),
+            "argmax index exceeds INT32_MAX; use dtype(Targmax)=9(int64)");
+        return ge::GRAPH_FAILED;
+    }
     return ge::GRAPH_SUCCESS;
 }
 
@@ -117,6 +130,8 @@ ge::graphStatus MaxPoolWithArgmaxV3TilingSIMT::DoOpTiling()
     tiling.set_dilationW(inputData.dilation[W_IDX_]);
     tiling.set_ceilMode(inputData.ceilMode);
     outputDataCount = tiling.get_nDim() * tiling.get_cDim() * tiling.get_hOutDim() * tiling.get_wOutDim();
+    // idxOffset/maxidx 是输入平面索引，索引宽度需按输入元素数一并判断，避免输入超 INT32_MAX 时 int32 溢出
+    inputDataCount = tiling.get_nDim() * tiling.get_cDim() * tiling.get_hInDim() * tiling.get_wInDim();
     int64_t threads = std::min(outputDataCount, MAX_THREAD_NUM);
     int64_t blockNum = Ops::Base::CeilDiv(outputDataCount, threads);
     blockNum = std::min(blockNum, static_cast<int64_t>(coreNum));
@@ -129,14 +144,12 @@ ge::graphStatus MaxPoolWithArgmaxV3TilingSIMT::DoOpTiling()
 
 uint64_t MaxPoolWithArgmaxV3TilingSIMT::GetTilingKey() const
 {
-    if (inputData.data_format == "nchw" && outputDataCount <= MAX_INT32) {
-        return SIMT_NCHW_TILING_KEY_INT32;
-    } else if (inputData.data_format == "nhwc" && outputDataCount <= MAX_INT32) {
-        return SIMT_NHWC_TILING_KEY_INT32;
-    } else if (inputData.data_format == "nchw" && outputDataCount > MAX_INT32) {
-        return SIMT_NCHW_TILING_KEY_INT64;
-    } else if (inputData.data_format == "nhwc" && outputDataCount > MAX_INT32) {
-        return SIMT_NHWC_TILING_KEY_INT64;
+    // 索引宽度同时受输出量(kernel 循环量)与输入元素数(idxOffset/maxidx 平面索引)约束
+    const bool needInt64 = (outputDataCount > MAX_INT32) || (inputDataCount > MAX_INT32);
+    if (inputData.data_format == "nchw") {
+        return needInt64 ? SIMT_NCHW_TILING_KEY_INT64 : SIMT_NCHW_TILING_KEY_INT32;
+    } else if (inputData.data_format == "nhwc") {
+        return needInt64 ? SIMT_NHWC_TILING_KEY_INT64 : SIMT_NHWC_TILING_KEY_INT32;
     }
     return SIMT_NCHW_TILING_KEY_INT32;
 }

@@ -42,6 +42,7 @@ static const int MP_MAX_2D_DIM_TWO = 2;
 static const int MP_MAX_2D_DIM_THREE = 3;
 static const int64_t MP_MAX_2D_TYPE_INT32 = 3;
 static const int64_t MP_MAX_2D_TYPE_INT64 = 9;
+static const int64_t MP_MAX_2D_INT32_MAX = 2147483647;
 
 ge::graphStatus MaxPoolWithArgmaxV3BaseTiling::GetPlatformInfo()
 {
@@ -162,8 +163,8 @@ ge::graphStatus MaxPoolWithArgmaxV3BaseTiling::GetShapeAttrsInfo()
                                                     uint64_t(inputShape.GetDim(w_dim))};
     inputData.outShape = array<uint64_t, HW_DIMS>{uint64_t(outShape.GetDim(h_dim)), uint64_t(outShape.GetDim(w_dim))};
 
-    int32_t hValue = 0;
-    int32_t wValue = 0;
+    int64_t hValue = 0;
+    int64_t wValue = 0;
     const gert::TypedContinuousVector<int64_t>* kernelSize = runtimeAttrs->GetListInt(KERNEL_POS);
     OP_CHECK_NULL_WITH_CONTEXT(context_, kernelSize);
     hValue = *(kernelSize->GetData());
@@ -176,8 +177,8 @@ ge::graphStatus MaxPoolWithArgmaxV3BaseTiling::GetShapeAttrsInfo()
         return ge::GRAPH_FAILED;
     }
 
-    int32_t khValue = hValue;
-    int32_t kwValue = wValue;
+    int64_t khValue = hValue;
+    int64_t kwValue = wValue;
     const gert::TypedContinuousVector<int64_t>* stride = runtimeAttrs->GetListInt(STRIDE_POS);
     OP_CHECK_NULL_WITH_CONTEXT(context_, stride);
     hValue = *(stride->GetData());
@@ -241,6 +242,17 @@ ge::graphStatus MaxPoolWithArgmaxV3BaseTiling::GetShapeAttrsInfo()
         default:
             inputData.indexDtype = ge::DataType::DT_INT32;
             break;
+    }
+    // argmax 为输入平面内下标 H*W-1；int32 输出在上界超 INT32_MAX 时会静默截断。
+    const int64_t planeSize = static_cast<int64_t>(inputData.inputShape[H_DIM]) *
+                              static_cast<int64_t>(inputData.inputShape[W_DIM]);
+    const int64_t argmaxBound = planeSize - 1;
+    if (inputData.indexDtype == ge::DataType::DT_INT32 && argmaxBound > MP_MAX_2D_INT32_MAX) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context_->GetNodeName(), "dtype(Targmax)",
+            ("argmax index bound " + std::to_string(argmaxBound) + " exceeds INT32_MAX").c_str(),
+            "argmax index exceeds INT32_MAX; use dtype(Targmax)=9(int64)");
+        return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
 }
