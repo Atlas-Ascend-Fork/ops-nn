@@ -13,6 +13,7 @@ if(UT_TEST_ALL OR OP_GRAPH_UT)
     merge_graph_headers(TARGET merge_ops_proto_${PKG_NAME} OUT_DIR ${ASCEND_GRAPH_CONF_DST})
     gen_es_nn_lib_ready()
     if(TARGET ${OP_GRAPH_MODULE_NAME}_cases_obj)
+        target_include_directories(${OP_GRAPH_MODULE_NAME}_cases_obj PRIVATE ${PROJECT_SOURCE_DIR})
         add_dependencies(${OP_GRAPH_MODULE_NAME}_cases_obj json build_es_math build_es_nn)
         target_link_libraries(${OP_GRAPH_MODULE_NAME}_cases_obj PRIVATE es_math es_nn)
     endif()
@@ -39,6 +40,7 @@ if(UT_TEST_ALL OR OP_GRAPH_UT)
 
     add_executable(${OP_GRAPH_UT_EXE}
         ${INFERSHAPE_STUB_FILES}
+        fusion_pass_registration.cpp
         test_op_graph_main.cpp
         ${CMAKE_SOURCE_DIR}/tests/ut/acl_platform_stub.cpp
     )
@@ -50,6 +52,9 @@ if(UT_TEST_ALL OR OP_GRAPH_UT)
 
     target_compile_definitions(${OP_GRAPH_UT_EXE} PRIVATE LOG_CPP)
     target_compile_options(${OP_GRAPH_UT_EXE} PUBLIC -fPIE -fno-access-control)
+    # Wrap the GE PassRegistrar constructor only in the graph UT executable.
+    target_link_options(${OP_GRAPH_UT_EXE} PRIVATE
+        "LINKER:--wrap=_ZN2ge6fusion13PassRegistrarC1ERNS0_26FusionPassRegistrationDataE")
     target_include_directories(${OP_GRAPH_UT_EXE} PRIVATE ${ASCEND_DIR}/include)
     add_dependencies(${OP_GRAPH_UT_EXE}
         json

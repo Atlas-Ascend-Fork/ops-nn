@@ -18,11 +18,17 @@
 #include "ge/compliant_node_builder.h"
 #include "ge/es_graph_builder.h"
 #include "../../../op_graph/fusion_pass/max_pool_with_argmax_v3_fusion_pass.h"
+#include "tests/ut/op_graph/fusion_pass_registration.h"
 
 using namespace ge;
 using namespace fe;
 using namespace fusion;
 using namespace ops;
+
+TEST(MaxPoolWithArgmaxV3FusionPassRegistrationTest, creates_pass_before_infer_shape)
+{
+    ops::test::ExpectFusionPassRegisteredBeforeInferShape("MaxPoolWithArgmaxV3FusionPass");
+}
 
 namespace {
 void SetPlatform(const std::string& soc)
