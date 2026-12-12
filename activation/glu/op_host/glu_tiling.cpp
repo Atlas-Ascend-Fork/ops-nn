@@ -61,22 +61,28 @@ static ge::graphStatus TilingPrepare4Glu(gert::TilingParseContext* context)
     auto compileInfo = context->GetCompiledInfo<GluCompileInfo>();
     if (compileInfo == nullptr) {
         ReportTilingError(context,
-                          "Tiling framework object compileInfo is unavailable; check the operator registration and "
-                          "context construction.");
+                          "Tiling could not read the compile information of the operator. Check that the operator "
+                          "package matches the CANN toolkit version and reinstall the matching operator package. "
+                          "Contact technical support with the operator name and this message");
         return ge::GRAPH_FAILED;
     };
     auto platformInfo = context->GetPlatformInfo();
     if (platformInfo == nullptr) {
         ReportTilingError(context,
-                          "Tiling framework object platformInfo is unavailable; check the operator registration and "
-                          "context construction.");
+                          "Tiling could not read the SoC platform information. Check that the SoC version is supported "
+                          "by the installed CANN toolkit and operator package, and install the matching versions. "
+                          "Contact technical support with the operator name and this message");
         return ge::GRAPH_FAILED;
     };
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     OP_LOGD(context, "Tiling totalCoreNum: %d", compileInfo->totalCoreNum);
     if ((compileInfo->totalCoreNum <= 0)) {
-        ReportTilingErrorOpInfo(context, "TilingPrepare4Glu Failed to get core num.");
+        ReportTilingErrorOpInfo(context,
+                                "Tiling got a vector core number of " + std::to_string(compileInfo->totalCoreNum) +
+                                    ", which must be greater than 0. Check that the SoC version is supported by the "
+                                    "installed CANN toolkit and operator package, and install the matching versions. "
+                                    "Contact technical support with the operator name and this message");
         return ge::GRAPH_FAILED;
     };
 
@@ -84,7 +90,12 @@ static ge::graphStatus TilingPrepare4Glu(gert::TilingParseContext* context)
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ubSizePlatForm = static_cast<int64_t>(ubSizePlatForm);
     if ((compileInfo->ubSizePlatForm <= 0)) {
-        ReportTilingErrorOpInfo(context, "TilingPrepare4Glu Failed to get ub size.");
+        ReportTilingErrorOpInfo(context,
+                                "Tiling got a UB size of " + std::to_string(compileInfo->ubSizePlatForm) +
+                                    " bytes, which must be greater than 0 bytes. Check that the SoC version is "
+                                    "supported by the installed CANN toolkit and operator package, and install the "
+                                    "matching versions. Contact technical support with the operator name and this "
+                                    "message");
         return ge::GRAPH_FAILED;
     };
 

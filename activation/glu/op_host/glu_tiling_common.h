@@ -167,8 +167,9 @@ inline size_t GetAttrSplitDim(const gert::TilingContext* context)
     if (attrs == nullptr) {
         const std::string msgOpName = std::string(
             ((context) == nullptr || (context)->GetNodeName() == nullptr ? "glu" : (context)->GetNodeName()));
-        const std::string msgReason = "Tiling framework object attrs is unavailable; check the operator registration "
-                                      "and context construction.";
+        const std::string msgReason = "Tiling could not read the attributes of the operator, so the required attribute "
+                                      "dim is unavailable. Check that attribute dim is set to the dimension to be "
+                                      "split, in the range [-rank, rank - 1] of input x, and run again";
         REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
                                   (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
         return SPLIT_ERROR_STATUS;
@@ -177,8 +178,9 @@ inline size_t GetAttrSplitDim(const gert::TilingContext* context)
     if (attrDim == nullptr) {
         const std::string msgOpName = std::string(
             ((context) == nullptr || (context)->GetNodeName() == nullptr ? "glu" : (context)->GetNodeName()));
-        const std::string msgReason = "Tiling framework object attrDim is unavailable; check the operator registration "
-                                      "and context construction.";
+        const std::string msgReason = "Tiling could not read the required attribute dim. Check that attribute dim is "
+                                      "set to the dimension to be split, in the range [-rank, rank - 1] of input x, "
+                                      "and run again";
         REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
                                   (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
         return SPLIT_ERROR_STATUS;
@@ -275,9 +277,8 @@ inline ge::graphStatus RunCommonTiling(gert::TilingContext* context, int64_t com
     size_t* workspaces = context->GetWorkspaceSizes(1);
     if (workspaces == nullptr) {
         const std::string msgOpName = std::string(Ops::Base::GetOpInfo(context));
-        const std::string msgReason = (std::string(__func__) + ": " +
-                                       "Workspace size output container is unavailable; this is Tiling metadata, not a "
-                                       "device allocation failure.");
+        const std::string msgReason = "Tiling could not prepare the workspace configuration of the operator. Contact "
+                                      "technical support with the operator name and this message";
         OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
         REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
                                   (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));

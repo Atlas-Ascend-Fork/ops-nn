@@ -62,22 +62,26 @@ static ge::graphStatus InferShapeForGlu(gert::InferShapeContext* context)
                 return ge::GRAPH_FAILED);
     auto out_shape_y = context->GetOutputShape(GLU_ATTR_DIM);
     if (out_shape_y == nullptr) {
-        ReportInferShapeError(context, "InferShape framework object out_shape_y is unavailable; check the operator "
-                                       "registration and context construction.");
+        ReportInferShapeError(context,
+                              "Shape inference could not store the shape of output 0. Contact technical support with "
+                              "the operator name and this message");
         return ge::GRAPH_FAILED;
     };
     auto attrs = context->GetAttrs();
     if (attrs == nullptr) {
         ReportInferShapeError(context,
-                              "InferShape framework object attrs is unavailable; check the operator registration and "
-                              "context construction.");
+                              "Shape inference could not read the attributes of the operator, so the required "
+                              "attribute dim is unavailable. Check that attribute dim is set to the dimension to be "
+                              "split, in the range [-rank, rank - 1] of input x, and run again");
         return ge::GRAPH_FAILED;
     };
 
     auto split_dim_ptr = attrs->GetAttrPointer<int64_t>(GLU_ATTR_DIM);
     if (split_dim_ptr == nullptr) {
-        ReportInferShapeError(context, "InferShape framework object split_dim_ptr is unavailable; check the operator "
-                                       "registration and context construction.");
+        ReportInferShapeError(context,
+                              "Shape inference could not read the required attribute dim. Check that attribute dim is "
+                              "set to the dimension to be split, in the range [-rank, rank - 1] of input x, and run "
+                              "again");
         return ge::GRAPH_FAILED;
     };
 

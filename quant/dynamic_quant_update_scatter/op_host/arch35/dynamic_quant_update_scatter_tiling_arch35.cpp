@@ -261,9 +261,9 @@ ge::graphStatus GetShapesAndDtypes(const gert::TilingContext* context, TilingInp
         if (smoothDesc == nullptr) {
             const std::string opName = context->GetNodeName() == nullptr ? "DynamicQuantUpdateScatter" :
                                                                            context->GetNodeName();
-            const std::string reason = "optional input smooth_scales shape is present but GetOptionalInputDesc "
-                                       "returned nullptr; expected a "
-                                       "valid descriptor for the instantiated optional input";
+            const std::string reason = "Tiling could not read the dtype descriptor of optional input smooth_scales. "
+                                       "Check that smooth_scales is passed with both shape and dtype, or do not pass "
+                                       "it, and run again";
             const std::vector<const char*> keys = {"opName", "reason"};
             const std::vector<const char*> values = {opName.c_str(), reason.c_str()};
             OP_LOGE_WITHOUT_REPORT(opName.c_str(), "%s", reason.c_str());
@@ -450,9 +450,10 @@ ge::graphStatus FillTilingData(gert::TilingContext* context, const TilingInputs&
     tileElements = std::min(tileElements, inputs.originalLastDim);
     tileElements = Ops::Base::CeilAlign(tileElements, static_cast<int64_t>(VECTOR_LENGTH_FP32));
     if (tileElements <= 0) {
-        return ReportTilingFailure(context, "tileElements must be greater than 0, but got " +
-                                                std::to_string(tileElements) + " (ubSize " +
-                                                std::to_string(inputs.ubSize) + " bytes)");
+        return ReportTilingFailure(
+            context, "Tiling could not calculate the tiling data because the UB size " + std::to_string(inputs.ubSize) +
+                         " bytes is too small to hold one element of updates. Contact technical support "
+                         "with the operator name and this message");
     }
 
     auto tiling = context->GetTilingData<DynamicQuantUpdateScatterRegbaseTilingData>();
@@ -460,7 +461,8 @@ ge::graphStatus FillTilingData(gert::TilingContext* context, const TilingInputs&
     const auto memsetRet = memset_s(tiling, sizeof(*tiling), 0, sizeof(*tiling));
     if (memsetRet != EOK) {
         return ReportTilingFailure(context,
-                                   "failed to initialize tiling data, memset_s returned " + std::to_string(memsetRet));
+                                   "Tiling could not initialize the tiling data. Contact technical support with the "
+                                   "operator name and this message");
     }
     tiling->coreNum = usedCoreNum;
     tiling->eachCoreBsNum = eachCoreBsNum;
