@@ -151,8 +151,9 @@ endfunction()
 # and install to packages/vendors/${VENDOR_NAME}/op_impl/ai_core/tbe/${VENDOR_NAME}_impl/dynamic
 ###################################################################################################
 function(add_ops_impl_target)
-  set(oneValueArgs TARGET OPS_INFO_DIR IMPL_DIR OUT_DIR INSTALL_DIR DEPENDS)
-  cmake_parse_arguments(OPIMPL "" "${oneValueArgs}" "OPS_BATCH;OPS_ITERATE" ${ARGN})
+  set(oneValueArgs TARGET OPS_INFO_DIR IMPL_DIR OUT_DIR INSTALL_DIR)
+  set(multiValueArgs OPS_BATCH OPS_ITERATE DEPENDS)
+  cmake_parse_arguments(OPIMPL "" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
 
   # pypto-pro ops: forward to ascendc_impl_build.py so it emits the pypto wrapper variant.
   get_property(_pypto_adapt_ops GLOBAL PROPERTY PYPTO_ENABLED_OPS)
