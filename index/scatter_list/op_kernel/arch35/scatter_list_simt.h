@@ -156,7 +156,7 @@ __aicore__ inline void Process(GM_ADDR var, GM_ADDR indice, GM_ADDR updates, GM_
     __gm__ T* updatesGm = reinterpret_cast<__gm__ T*>(updates);
     __gm__ uint8_t* maskGm = reinterpret_cast<__gm__ uint8_t*>(mask);
 
-    if (totalElements <= IDX32_LIMIT) {
+    if (totalElements <= IDX32_LIMIT && varAxisLen <= IDX32_LIMIT) {
         asc_vf_call<OpScatterListSimtKernel<T, TIdx, int32_t>>(
             dim3(THREAD_NUM), static_cast<int32_t>(totalElements), static_cast<int32_t>(leadNum),
             static_cast<int32_t>(updateAxisLen), static_cast<int32_t>(varAxisLen), static_cast<int32_t>(trailLen),
