@@ -15,6 +15,7 @@
 #ifndef GROUP_NORM_V2_REGBASE_BASE_H_
 #define GROUP_NORM_V2_REGBASE_BASE_H_
 #include "kernel_operator.h"
+#include "op_kernel/math_util.h"
 #include "op_kernel/platform_util.h"
 #include "../../norm_common/reduce_common_regbase.h"
 namespace GroupNormV2 {

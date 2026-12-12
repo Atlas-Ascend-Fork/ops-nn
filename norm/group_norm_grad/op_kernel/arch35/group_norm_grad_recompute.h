@@ -40,7 +40,7 @@ public:
 
 protected:
     __aicore__ inline void InitBuffer(const GroupNormGradRegBaseTilingData* tilingData);
-    __aicore__ inline void Compute(int32_t taskIdx);
+    __aicore__ inline void Compute(int64_t taskIdx);
     __aicore__ inline void VFMode2DbetaDs(const LocalTensor<T>& xMain, const LocalTensor<T>& xFold,
                                           const LocalTensor<T>& dyMain, const LocalTensor<T>& dyFold,
                                           const uint32_t mainReduceNum, const uint32_t foldReduceNum,
@@ -48,7 +48,7 @@ protected:
                                           const LocalTensor<float>& cacheDgama);
     __aicore__ inline void Mode2DbetaDs(const LocalTensor<float>& dbeta, const LocalTensor<float>& dgamma,
                                         const uint32_t C_G_idx, const int64_t offset);
-    __aicore__ inline void ComputeMode2Dx(int32_t taskIdx, LocalTensor<float>& dbetaTensor,
+    __aicore__ inline void ComputeMode2Dx(int64_t taskIdx, LocalTensor<float>& dbetaTensor,
                                           LocalTensor<float>& dsTensor);
     __aicore__ inline void VFComputeMode2Dx(const LocalTensor<T>& dstTensor, const LocalTensor<T>& xTensor,
                                             const LocalTensor<T>& dyTensor, const ComputeDxParams& dxParams);
@@ -109,7 +109,7 @@ __aicore__ inline void GroupNormGradReCompute<T, U>::InitBuffer(const GroupNormG
 }
 
 template <typename T, typename U>
-__aicore__ inline void GroupNormGradReCompute<T, U>::Compute(int32_t taskIdx)
+__aicore__ inline void GroupNormGradReCompute<T, U>::Compute(int64_t taskIdx)
 {
     // deque input tensors from VECIN queue
     LocalTensor<float> dbetaTensor = this->outQueDbeta_.template AllocTensor<float>();
@@ -303,7 +303,7 @@ __aicore__ inline void GroupNormGradReCompute<T, U>::Mode2DbetaDs(const LocalTen
     int64_t loopIdx = 0;
     Duplicate<float>(cacheDbeta, 0.0f, this->CACHE_BUFF_SIZE * this->MAX_CACHE_DEPTH);
     Duplicate<float>(cacheDgama, 0.0f, this->CACHE_BUFF_SIZE * this->MAX_CACHE_DEPTH);
-    int64_t baseFoldOffset = offset + this->mode2MainLoopCnt_ * this->mode2OneLoopSize_;
+    int64_t baseFoldOffset = offset + static_cast<int64_t>(this->mode2MainLoopCnt_) * this->mode2OneLoopSize_;
     for (loopIdx = 0; loopIdx < this->mode2MainLoopCnt_; ++loopIdx) {
         int64_t mainOffset = offset + loopIdx * this->mode2OneLoopSize_;
         int64_t foldOffset = baseFoldOffset + loopIdx * this->mode2OneLoopSize_;
@@ -357,7 +357,7 @@ __aicore__ inline void GroupNormGradReCompute<T, U>::Mode2DbetaDs(const LocalTen
 }
 
 template <typename T, typename U>
-__aicore__ inline void GroupNormGradReCompute<T, U>::ComputeMode2Dx(int32_t taskIdx, LocalTensor<float>& dbetaTensor,
+__aicore__ inline void GroupNormGradReCompute<T, U>::ComputeMode2Dx(int64_t taskIdx, LocalTensor<float>& dbetaTensor,
                                                                     LocalTensor<float>& dsTensor)
 {
     float sum1 = 0;
@@ -374,7 +374,8 @@ __aicore__ inline void GroupNormGradReCompute<T, U>::ComputeMode2Dx(int32_t task
     float gamma = 0;
     LocalTensor<T> xTensor;
     LocalTensor<T> dyTensor;
-    for (int32_t iter_C_G_idx = 0; iter_C_G_idx < this->C_G_ * this->mode2UbIterNum_; iter_C_G_idx++) {
+    for (int64_t iter_C_G_idx = 0; iter_C_G_idx < static_cast<int64_t>(this->C_G_) * this->mode2UbIterNum_;
+         iter_C_G_idx++) {
         int64_t offset = taskIdx * this->eleNumPerG_ + iter_C_G_idx / this->mode2UbIterNum_ * this->eleNumPerC_ +
                          iter_C_G_idx % this->mode2UbIterNum_ * this->mode2UbCapEle_;
         gamma = gammaTensor.GetValue(iter_C_G_idx / this->mode2UbIterNum_);

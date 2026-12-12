@@ -34,8 +34,8 @@ public:
 
 protected:
     __aicore__ inline void InitBuffer(const GroupNormGradRegBaseTilingData* tilingData);
-    __aicore__ inline void Compute(int32_t taskIdx);
-    __aicore__ inline void ComputeMode1Dx(int32_t taskIdx, LocalTensor<float>& dbetaTensor,
+    __aicore__ inline void Compute(int64_t taskIdx);
+    __aicore__ inline void ComputeMode1Dx(int64_t taskIdx, LocalTensor<float>& dbetaTensor,
                                           LocalTensor<float>& dsTensor);
 };
 
@@ -94,7 +94,7 @@ __aicore__ inline void GroupNormGradCFullLoad<T, U>::InitBuffer(const GroupNormG
 }
 
 template <typename T, typename U>
-__aicore__ inline void GroupNormGradCFullLoad<T, U>::Compute(int32_t taskIdx)
+__aicore__ inline void GroupNormGradCFullLoad<T, U>::Compute(int64_t taskIdx)
 {
     LocalTensor<float> dbetaTensor = this->outQueDbeta_.template AllocTensor<float>();
     LocalTensor<float> dsTensor = this->outQueDs_.template AllocTensor<float>();
@@ -146,7 +146,7 @@ __aicore__ inline void GroupNormGradCFullLoad<T, U>::Compute(int32_t taskIdx)
   dgamma = reduceSum(dy * temp)
 */
 template <typename T, typename U>
-__aicore__ inline void GroupNormGradCFullLoad<T, U>::ComputeMode1Dx(int32_t taskIdx, LocalTensor<float>& dbetaTensor,
+__aicore__ inline void GroupNormGradCFullLoad<T, U>::ComputeMode1Dx(int64_t taskIdx, LocalTensor<float>& dbetaTensor,
                                                                     LocalTensor<float>& dsTensor)
 {
     float sum1 = 0;
