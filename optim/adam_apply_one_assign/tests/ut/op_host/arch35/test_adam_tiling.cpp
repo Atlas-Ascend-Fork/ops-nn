@@ -216,7 +216,8 @@ TEST_F(AdamTilingTest, case10_through) {
 
 namespace {
 void CheckNormalizedShape(const std::vector<std::vector<int64_t>>& inputDims, const std::vector<int64_t>& expectedShape,
-                          ge::DataType dtype, const std::vector<std::vector<int64_t>>& expectedInputs = {})
+                          ge::DataType dtype, const std::vector<std::vector<int64_t>>& expectedInputs = {},
+                          ge::Format format = ge::FORMAT_ND)
 {
     auto implementation = gert::OpImplRegistry::GetInstance().GetOpImpl("AdamApplyOneAssign");
     ASSERT_NE(implementation, nullptr);
@@ -247,10 +248,10 @@ void CheckNormalizedShape(const std::vector<std::vector<int64_t>>& inputDims, co
         .TilingData(data.get())
         .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()));
     for (size_t i = 0; i < inputs.size(); ++i) {
-        builder.NodeInputTd(i, dtype, ge::FORMAT_ND, ge::FORMAT_ND);
+        builder.NodeInputTd(i, dtype, format, format);
     }
     for (size_t i = 0; i < 3; ++i) {
-        builder.NodeOutputTd(i, dtype, ge::FORMAT_ND, ge::FORMAT_ND);
+        builder.NodeOutputTd(i, dtype, format, format);
     }
     auto holder = builder.Build();
     auto context = holder.GetContext<gert::TilingContext>();
@@ -298,16 +299,16 @@ TEST_F(AdamTilingTest, validation_reports_specific_error_once)
     ASSERT_NE(implementation->tiling, nullptr);
     auto& errors = ErrorManager::GetInstance();
     ASSERT_EQ(errors.Init(), 0);
-    const char* expectedCodes[] = {"EZ0019", "EZ0018", "EZ0012", "EZ0010", "EZ0004"};
-    for (size_t scenario = 0; scenario < 5; ++scenario) {
+    const char* expectedCodes[] = {"EZ0019", "EZ0012", "EZ0010", "EZ0004"};
+    for (size_t scenario = 0; scenario < 4; ++scenario) {
         SCOPED_TRACE(scenario);
         gert::StorageShape tensor = {{2, 3}, {2, 3}};
         gert::StorageShape state = {{1, 3}, {1, 3}};
         gert::StorageShape rankNine = {{1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1}};
         std::vector<gert::StorageShape*> inputs(10, &tensor);
-        if (scenario == 2) {
+        if (scenario == 1) {
             inputs[4] = &rankNine;
-        } else if (scenario == 3) {
+        } else if (scenario == 2) {
             inputs[1] = &state;
         }
         optiling::AdamCompileInfo compileInfo{64, 256 * 1024};
@@ -327,8 +328,7 @@ TEST_F(AdamTilingTest, validation_reports_specific_error_once)
             .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()));
         for (size_t i = 0; i < inputs.size(); ++i) {
             auto dtype = scenario == 0 && i == 0 ? ge::DT_INT32 : ge::DT_FLOAT;
-            auto format = scenario == 1 && i == 4 ? ge::FORMAT_NCHW : ge::FORMAT_ND;
-            builder.NodeInputTd(i, dtype, format, format);
+            builder.NodeInputTd(i, dtype, ge::FORMAT_ND, ge::FORMAT_ND);
         }
         for (size_t i = 0; i < 3; ++i) {
             builder.NodeOutputTd(i, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
@@ -336,7 +336,7 @@ TEST_F(AdamTilingTest, validation_reports_specific_error_once)
         auto holder = builder.Build();
         auto context = holder.GetContext<gert::TilingContext>();
         ASSERT_NE(context, nullptr);
-        if (scenario == 4) {
+        if (scenario == 3) {
             auto input = holder.GetContext<gert::KernelContext>()->MutableInput(5);
             ASSERT_NE(input, nullptr);
             input->Set(nullptr, nullptr);
@@ -363,6 +363,14 @@ TEST_F(AdamTilingTest, null_context_reports_stage_error_once)
     auto reports = errors.GetRawErrorMessages();
     ASSERT_EQ(reports.size(), 1U);
     EXPECT_EQ(reports[0].error_id, "EZ1008");
+}
+
+TEST_F(AdamTilingTest, public_dense_formats_are_accepted)
+{
+    for (auto format : {ge::FORMAT_NCHW, ge::FORMAT_NHWC, ge::FORMAT_NCL}) {
+        SCOPED_TRACE(testing::Message() << "format=" << ge::GetFormatName(format));
+        CheckNormalizedShape(std::vector<std::vector<int64_t>>(10, {2, 3, 4}), {24}, ge::DT_FLOAT, {}, format);
+    }
 }
 
 TEST_F(AdamTilingTest, dense_inputs_coalesce_for_every_supported_rank_and_dtype)

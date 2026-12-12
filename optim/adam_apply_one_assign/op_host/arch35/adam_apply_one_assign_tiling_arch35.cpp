@@ -300,13 +300,6 @@ ge::graphStatus AdamTiling::GetShapeInfo()
                                               Ops::Base::ToString(desc->GetDataType()).c_str(),
                                               Ops::Base::ToString(dtype).c_str()),
                     return GRAPH_FAILED);
-        OP_CHECK_IF(desc->GetOriginFormat() != ge::FORMAT_ND || desc->GetStorageFormat() != ge::FORMAT_ND,
-                    OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(ctx_->GetNodeName(), INPUT_NAMES[i],
-                                                            (Ops::Base::ToString(desc->GetOriginFormat()) + "/" +
-                                                             Ops::Base::ToString(desc->GetStorageFormat()))
-                                                                .c_str(),
-                                                            "Origin and storage formats must both be ND"),
-                    return GRAPH_FAILED);
         OP_CHECK_IF(
             shape->GetStorageShape().GetDimNum() > 8 || shape->GetOriginShape().GetDimNum() > 8,
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
@@ -337,13 +330,6 @@ ge::graphStatus AdamTiling::GetShapeInfo()
                     OP_LOGE_FOR_INVALID_DTYPE(ctx_->GetNodeName(), outputName.c_str(),
                                               Ops::Base::ToString(desc->GetDataType()).c_str(),
                                               Ops::Base::ToString(dtype).c_str()),
-                    return GRAPH_FAILED);
-        OP_CHECK_IF(desc->GetOriginFormat() != ge::FORMAT_ND || desc->GetStorageFormat() != ge::FORMAT_ND,
-                    OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(ctx_->GetNodeName(), outputName.c_str(),
-                                                            (Ops::Base::ToString(desc->GetOriginFormat()) + "/" +
-                                                             Ops::Base::ToString(desc->GetStorageFormat()))
-                                                                .c_str(),
-                                                            "Origin and storage formats must both be ND"),
                     return GRAPH_FAILED);
         OP_CHECK_IF(
             shape->GetStorageShape().GetDimNum() > 8 || shape->GetOriginShape().GetDimNum() > 8,
