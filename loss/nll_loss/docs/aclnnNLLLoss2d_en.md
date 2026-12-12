@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -292,8 +295,8 @@ aclnnStatus aclnnNLLLoss2d(
   <!-- npu="A3,910b,910,310p,310b" id7 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas 200I/500 A2 inference products</term>, <term>Atlas inference products</term>, <term>Atlas training products</term>: aclnnNLLLoss2d defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtCtxSetSysParamOpt.
   <!-- end id7 -->
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnNLLLoss2d defaults to a deterministic implementation.
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: aclnnNLLLoss2d defaults to a deterministic implementation.
   <!-- end id8 -->
 
 ## Example

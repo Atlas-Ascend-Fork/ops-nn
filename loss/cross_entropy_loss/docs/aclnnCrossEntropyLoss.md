@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -390,8 +393,8 @@ aclnnStatus aclnnCrossEntropyLoss(
   - 空Tensor与零长维：动态Shape声明下，Shape推导不显式拒绝N为0或C为0的输入；此类边界输入的行为（如lossOut是否为空Tensor、mean归约是否得到NaN）未在仓内用例覆盖，调用方不应依赖其具体取值。
   - 动态Shape与动态Rank：算子声明支持动态Shape与动态Rank（DynamicShapeSupportFlag与DynamicRankSupportFlag均为true）。输入为未知Rank（-2）时，lossOut与logProbOut同样推导为未知Rank；具体化后仍必须满足上述rank-2/rank-1约束，否则在Shape推导阶段返回校验失败。动态Shape下reductionOptional决定lossOut的形状：none为[N]，mean/sum为[1]。
 
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：当target为INT32类型时，ignoreIndex取值不能大于2147483647，超出时返回参数校验失败。
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：当target为INT32类型时，ignoreIndex取值不能大于2147483647，超出时返回参数校验失败。
   <!-- end id8 -->
 
   - 确定性计算：

@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id12 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -27,8 +30,8 @@
 
 - Description: Adds dequant and quant operations before and after the Swish gated linear unit activation function to implement the DequantSwigluQuant computation of x. Compared with [aclnnDequantSwigluQuant](aclnnDequantSwigluQuant.md), this API has two types of added parameters:
 
-  <!-- npu="950" id9 -->
-  1\) Adds three input parameters used on <term>Ascend 950PR&950DT products</term>: dstType, roundModeOptional, and activateDim.
+  <!-- npu="950,960" id9 -->
+  1\) Adds three input parameters used on <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: dstType, roundModeOptional, and activateDim.
   <!-- end id9 -->
 
   <!-- npu="950,A3,910b" id8 -->
@@ -429,8 +432,8 @@ aclnnStatus aclnnDequantSwigluQuantV2(
     - In the roundModeOptional parameter, only a null pointer or "rint" input is supported.
     - In the activateDim parameter, only -1 is supported.
   <!-- end id7 -->
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id11 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
     - Empty tensors are not supported for input x or outputs yOut and scaleOut. If any dimension of the shape is 0 or the total number of elements is 0, parameter validation fails.
     - In the quantScaleOptional parameter, the data type must be FLOAT, and the shape supports 1 dimension or 2 dimensions; when quantModeOptional is static, it must be input, and when dynamic, a null pointer can be passed (H is the last dimension of y):
       - When groupIndexOptional is a null pointer: under static, the shape is [1] or [H]; under dynamic, the shape is [H] or [1, H].

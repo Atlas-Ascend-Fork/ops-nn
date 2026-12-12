@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -215,8 +218,8 @@ and the resulting behavior change are described in the Constraints section below
      <!-- npu="A3,910b" id7 -->
      - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: the shape is ($N, T, (2*max(targetlengths)+8)/8 * 8$).
      <!-- end id7 -->
-     <!-- npu="950" id8 -->
-     - <term>Ascend 950PR&950DT products</term>: the shape is ($N, T, (2*max(targetlengths)+1)$).
+     <!-- npu="950,960" id8 -->
+     - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: the shape is ($N, T, (2*max(targetlengths)+1)$).
      <!-- end id8 -->
 
 - **Return value**
@@ -623,8 +626,8 @@ The following sample code is for reference only. For details about compilation a
   ```
 
 <!-- end id9 -->
-<!-- npu="950" id10 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="950,960" id10 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
 
   ```Cpp
   #include <iostream>

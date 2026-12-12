@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id12 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -265,8 +268,8 @@ aclnnStatus aclnnL1Loss(
 
 - After deduction, self and target support FLOAT, FLOAT16, INT64, and BFLOAT16 (by product, see below). INT64 is implemented by a combination of small operators within this API.
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>: after deduction, FLOAT, FLOAT16, BFLOAT16, and INT64 are supported.
+<!-- npu="950,960" id7 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: after deduction, FLOAT, FLOAT16, BFLOAT16, and INT64 are supported.
 <!-- end id7 -->
 <!-- npu="A3" id8 -->
 - <term>Atlas A3 products</term>: after deduction, FLOAT, FLOAT16, BFLOAT16, and INT64 are supported.

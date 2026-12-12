@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -241,8 +244,8 @@ aclnnStatus aclnnClippedSwiglu(
   </tbody>
   </table>
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
     - `x`和`out`不支持空Tensor。
     - `groupIndexOptional`非空指针时，元素个数必须为1至8192，且分组数量受UB空间限制。
   <!-- end id7 -->
@@ -345,8 +348,8 @@ aclnnStatus aclnnClippedSwiglu(
 - 本接口要求传入实际形状。输出`out`不能与`x`或`groupIndexOptional`共用存储空间；输入内容保持不变。
 - 中间计算使用FLOAT32，输出数据类型与`x`相同。建议使用有限输入值；不保证无穷大或NaN输入产生有限结果。
 - 张量参数非连续性说明：
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
     - 所有输入张量参数支持非连续Tensor，输出张量参数不支持非连续Tensor。
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->

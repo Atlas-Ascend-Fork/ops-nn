@@ -5482,6 +5482,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>quant</td>
+    <td><a href="../../quant/situ_glu_group_quant/README_en.md">situ_glu_group_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Fuses SiTU gated activation with grouped MX quantization to implement the grouped SituGluGroupQuant computation on input x, supports FP8 quantization output, optional per-token weight scaling, and variable-length grouping via group_index.</td>
+  </tr>
+  <tr>
+    <td>quant</td>
     <td><a href="../../quant/situ_mx_quant/README_en.md">situ_mx_quant</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -5950,6 +5960,16 @@ All operator categories and operators provided by the project are as follows:
     <td>✓</td>
     <td>AI Core</td>
     <td>Sparse version of the AdaDelta optimizer operator. Updates only the parameter rows specified by indices, and updates var, accum, and accum_update in place (in-place semantics).</td>
+  </tr>
+  <tr>
+    <td>optim</td>
+    <td><a href="../../optim/sparse_apply_adagrad/README_en.md">sparse_apply_adagrad</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Sparse version of the Adagrad optimizer operator. Selects the corresponding rows of var and accum based on indices, and updates the parameter variable and the gradient square accumulator in place with sparse gradients (in-place semantics).</td>
   </tr>
     <tr>
     <td>optim</td>

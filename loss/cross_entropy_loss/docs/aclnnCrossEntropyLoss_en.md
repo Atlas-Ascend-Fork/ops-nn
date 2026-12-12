@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -390,8 +393,8 @@ aclnnStatus aclnnCrossEntropyLoss(
   - Empty tensors and zero-length dimensions: with the dynamic shape declaration, shape derivation does not explicitly reject inputs with N=0 or C=0; the behavior of such boundary inputs (for example, whether lossOut is an empty tensor, or whether mean reduction produces NaN) is not covered by in-repo test cases, and callers should not rely on any specific behavior.
   - Dynamic shape and dynamic rank: the operator declares support for dynamic shape and dynamic rank (both DynamicShapeSupportFlag and DynamicRankSupportFlag are true). When the input has an unknown rank (-2), lossOut and logProbOut are also derived as unknown rank; after concretization they must still satisfy the rank-2/rank-1 constraints above, otherwise shape derivation returns a validation failure. With dynamic shapes, reductionOptional determines the shape of lossOut: [N] for none and [1] for mean/sum.
 
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>: When target is of the int32 type, the value of ignoreIndex must not be greater than 2147483647. Otherwise, parameter validation fails.
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: When target is of the int32 type, the value of ignoreIndex must not be greater than 2147483647. Otherwise, parameter validation fails.
   <!-- end id8 -->
 
   - Deterministic computation:

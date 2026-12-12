@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -212,8 +215,8 @@ aclnnStatus aclnnCtcLoss(
      <!-- npu="A3,910b" id7 -->
      - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：shape为($N, T, (2*max(targetlengths)+8)/8*8$)。
      <!-- end id7 -->
-     <!-- npu="950" id8 -->
-     - <term>Ascend 950PR&950DT系列产品</term>：shape为($N, T, (2*max(targetlengths)+1)$)。
+     <!-- npu="950,960" id8 -->
+     - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：shape为($N, T, (2*max(targetlengths)+1)$)。
      <!-- end id8 -->
 
 - **返回值：**
@@ -616,8 +619,8 @@ aclnnStatus aclnnCtcLoss(
   ```
 
 <!-- end id9 -->
-<!-- npu="950" id10 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
+<!-- npu="950,960" id10 -->
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
   ```cpp
   #include <iostream>

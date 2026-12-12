@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -249,8 +252,8 @@ aclnnStatus aclnnDequantSwigluQuant(
     - In the quantModeOptional parameter, "dynamic" and "static" are supported.
   <!-- end id7 -->
 
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
     - In the weightScaleOptional parameter, the shape is represented as [H] or [groupNum, H], and the value of H must keep consistent with the last dimension of x. When groupIndexOptional is a null pointer, the shape is [H] or [1, H]; when groupIndexOptional is not a null pointer, the shape is [groupNum, H].
     - In the activationScaleOptional parameter, the shape is [N,...]. The number of dimensions is no more than 7 and no less than 1, one less than that of x, and the shape is the same as that of x in corresponding dimensions.
     - In the quantScaleOptional parameter, only FLOAT is supported, and it is only supported in the use case where quantModeOptional is dynamic. When quantModeOptional is dynamic, the shape is represented as [H/2] or [groupNum, H/2]. When groupIndexOptional is a null pointer, the shape is [H/2]; when groupIndexOptional is not a null pointer, the shape is [groupNum, H/2].
@@ -367,8 +370,8 @@ aclnnStatus aclnnDequantSwigluQuant(
   - The memory size of the input tensors supported by the operator has an upper limit. Validation formula: weightScaleOptional tensor memory size + biasOptional tensor memory size + quantScaleOptional tensor memory size + quantOffsetOptional tensor memory size + (activationScaleOptional tensor memory size + scaleOut tensor memory size) / 40 + x tensor last dimension H memory size * 10 < 192KB.
 <!-- end id9 -->
 
-<!-- npu="950" id10 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="950,960" id10 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
   - The last dimension of input x must be a multiple of 2, and the number of dimensions of x must be greater than 1.
   - When the data type of input x is INT32, weightScaleOptional cannot be null. When the data type of input x is not INT32, weightScaleOptional is not allowed and a null pointer must be passed.
   - When the data type of input x is not INT32, activationScaleOptional is not allowed and a null pointer must be passed.

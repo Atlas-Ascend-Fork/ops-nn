@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id12 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -263,8 +266,8 @@ aclnnStatus aclnnL1Loss(
 
 - self与target推导后支持FLOAT、FLOAT16、INT64，以及BFLOAT16（按产品，见下）。其中INT64由本接口内部的小算子组合实现。
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT系列产品</term>：推导后支持FLOAT、FLOAT16、BFLOAT16、INT64。
+<!-- npu="950,960" id7 -->
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：推导后支持FLOAT、FLOAT16、BFLOAT16、INT64。
 <!-- end id7 -->
 <!-- npu="A3" id8 -->
 - <term>Atlas A3系列产品</term>：推导后支持FLOAT、FLOAT16、BFLOAT16、INT64。

@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id12 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -25,8 +28,8 @@
 
 - 接口功能：在Swish门控线性单元激活函数前后添加dequant和quant操作，实现x的DequantSwigluQuant计算。本接口相较于[aclnnDequantSwigluQuant](aclnnDequantSwigluQuant.md)有两类新增参数：
 
-  <!-- npu="950" id9 -->
-  1）新增了三个<term>Ascend 950PR&950DT系列产品</term>上使用的输入参数：dstType、roundModeOptional、activateDim。
+  <!-- npu="950,960" id9 -->
+  1）新增了三个<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>上使用的输入参数：dstType、roundModeOptional、activateDim。
   <!-- end id9 -->
 
   <!-- npu="950,A3,910b" id8 -->
@@ -427,8 +430,8 @@ aclnnStatus aclnnDequantSwigluQuantV2(
     - roundModeOptional参数中，仅支持输入为空指针或“rint”。
     - activateDim参数中，仅支持-1。
   <!-- end id7 -->
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id11 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
     - 输入x及输出yOut、scaleOut不支持空Tensor，shape中任一维度为0或元素总数为0时，接口校验失败。
     - quantScaleOptional参数中，数据类型需为FLOAT，shape支持1维或2维；quantModeOptional为static时必须输入，为dynamic时可传空指针（H为y的最后一维）：
       - groupIndexOptional为空指针时：static下shape为[1]或[H]；dynamic下shape为[H]或[1, H]。

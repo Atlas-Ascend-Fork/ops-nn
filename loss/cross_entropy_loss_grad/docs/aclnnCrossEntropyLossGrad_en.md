@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id8 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id8 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -406,8 +409,8 @@ aclnnStatus aclnnCrossEntropyLossGrad(
 ## Constraints
 
   - target supports only class label indices, not probability inputs.
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>: When target is of the int32 type, the value of ignoreIndex must not be greater than 2147483647. Otherwise, parameter validation fails.
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: When target is of the int32 type, the value of ignoreIndex must not be greater than 2147483647. Otherwise, parameter validation fails.
   <!-- end id7 -->
   - gradLoss, logProb, gradZlossOptional, lseForZlossOptional, and out must have the same data type.
   - The shape of weightOptional must equal the second dimension of logProb (i.e., C); passing a null pointer treats it as all ones.

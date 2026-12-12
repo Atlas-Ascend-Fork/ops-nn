@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id12 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -150,8 +153,8 @@ aclnnStatus aclnnL1LossBackward(
 
   The "Data Type" column in the above table lists the full set of data types supported by each product. The differences by product are as follows:
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>: gradOutput, self, target, and gradInput support FLOAT, FLOAT16, and BFLOAT16.
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: gradOutput, self, target, and gradInput support FLOAT, FLOAT16, and BFLOAT16.
   <!-- end id7 -->
   <!-- npu="A3" id8 -->
   - <term>Atlas A3 products</term>: gradOutput, self, target, and gradInput support FLOAT, FLOAT16, and BFLOAT16.

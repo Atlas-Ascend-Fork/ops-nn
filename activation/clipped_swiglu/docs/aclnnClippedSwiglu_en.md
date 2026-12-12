@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -243,8 +246,8 @@ aclnnStatus aclnnClippedSwiglu(
   </tbody>
   </table>
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
     - `x` and `out` cannot be empty.
     - If `groupIndexOptional` is not null, it must contain between 1 and 8192 elements. The number of groups is also limited by the available UB space.
   <!-- end id7 -->
@@ -347,8 +350,8 @@ aclnnStatus aclnnClippedSwiglu(
 - Pass concrete shapes to this API. The output `out` must not overlap `x` or `groupIndexOptional` in memory. The inputs remain unchanged.
 - Intermediate computations use FLOAT32. The output has the same data type as `x`. Use finite inputs; infinite or NaN inputs are not guaranteed to produce finite results.
 - Non-contiguity of tensor parameters:
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
     - All input tensor parameters support non-contiguous tensors, while output tensor parameters do not support non-contiguous tensors.
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->
