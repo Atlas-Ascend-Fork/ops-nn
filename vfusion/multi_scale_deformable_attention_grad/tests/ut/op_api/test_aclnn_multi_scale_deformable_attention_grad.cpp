@@ -95,3 +95,24 @@ TEST_F(l2_multi_scale_deformable_attention_grad_test, multi_scale_deformable_att
         EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
     }
 }
+
+TEST_F(l2_multi_scale_deformable_attention_grad_test, multi_scale_deformable_attention_grad_valid_shape)
+{
+    auto valueDesc = TensorDesc({2, 6, 3, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto shapeDesc = TensorDesc({2, 2}, ACL_INT32, ACL_FORMAT_ND);
+    auto levelStartIndexDesc = TensorDesc({2}, ACL_INT32, ACL_FORMAT_ND);
+    auto locationDesc = TensorDesc({2, 4, 3, 2, 5, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto attnWeightDesc = TensorDesc({2, 4, 3, 2, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradOutputDesc = TensorDesc({2, 4, 24}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradValueDesc = TensorDesc({2, 6, 3, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradLocationDesc = TensorDesc({2, 4, 3, 2, 5, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradAttnWeightDesc = TensorDesc({2, 4, 3, 2, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnMultiScaleDeformableAttentionGrad,
+                        INPUT(valueDesc, shapeDesc, levelStartIndexDesc, locationDesc, attnWeightDesc, gradOutputDesc),
+                        OUTPUT(gradValueDesc, gradLocationDesc, gradAttnWeightDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}

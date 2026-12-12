@@ -263,28 +263,28 @@ static ge::graphStatus TilingMultiScaleDeformableAttentionGrad(gert::TilingConte
     return tilingObject.RunKernelTiling();
 }
 
-static ge::graphStatus TilingPrepareForMultiScaleDeformableAttentionGrad(gert::TilingParseContext* context)
+static ge::graphStatus TilingPrepareForMultiScaleDeformableAttentionGrad(gert::TilingParseContext* parseContext)
 {
     OP_LOGD("MultiScaleDeformableAttentionGrad:", "TilingPrepareForMultiScaleDeformableAttentionGrad start.");
-    auto compileInfo = context->GetCompiledInfo<MultiScaleDeformableAttentionGradCompileInfo>();
+    auto compileInfo = parseContext->GetCompiledInfo<MultiScaleDeformableAttentionGradCompileInfo>();
     OP_CHECK_IF(compileInfo == nullptr,
                 REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
+                                          (std::vector<const char*>{Ops::Base::GetOpInfo(parseContext).c_str(),
                                                                     "TilingPrepare compile info is missing"})),
                 return ge::GRAPH_FAILED);
-    auto platformInfo = context->GetPlatformInfo();
+    auto platformInfo = parseContext->GetPlatformInfo();
     OP_CHECK_IF(platformInfo == nullptr,
                 REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
+                                          (std::vector<const char*>{Ops::Base::GetOpInfo(parseContext).c_str(),
                                                                     "TilingPrepare platform info is missing"})),
                 return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->total_core_num = ascendcPlatform.GetCoreNumAiv();
-    compileInfo->isRegBase = Ops::NN::OpTiling::IsRegbaseSocVersion(context);
+    compileInfo->isRegBase = Ops::NN::OpTiling::IsRegbaseSocVersion(parseContext);
     OP_CHECK_IF(
         (compileInfo->total_core_num <= 0), // 0 negative number
         REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
+                                  (std::vector<const char*>{Ops::Base::GetOpInfo(parseContext).c_str(),
                                                             "TilingPrepare requires a positive AIV core count"})),
         return ge::GRAPH_FAILED);
 
@@ -293,7 +293,7 @@ static ge::graphStatus TilingPrepareForMultiScaleDeformableAttentionGrad(gert::T
     compileInfo->ub_size_platform = static_cast<int64_t>(ub_size_platform);
     OP_CHECK_IF((compileInfo->ub_size_platform <= 0), // 0
                 REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
+                                          (std::vector<const char*>{Ops::Base::GetOpInfo(parseContext).c_str(),
                                                                     "TilingPrepare requires positive UB capacity"})),
                 return ge::GRAPH_FAILED);
     OP_LOGD("MultiScaleDeformableAttentionGrad:", "TilingPrepareForMultiScaleDeformableAttentionGrad end.");
