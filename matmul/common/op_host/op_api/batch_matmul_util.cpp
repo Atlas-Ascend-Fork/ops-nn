@@ -956,7 +956,8 @@ const aclTensor* CollapseExpandBroadcastBatch(const aclTensor* tensor, const acl
     }
     const auto& shape = tensor->GetViewShape();
     const size_t dimNum = shape.GetDimNum();
-    if (dimNum < 3 || out == nullptr) {
+    constexpr size_t MATRIX_DIM_COUNT = 2;
+    if (dimNum <= MATRIX_DIM_COUNT || out == nullptr) {
         return tensor;
     }
     const auto& strides = tensor->GetViewStrides();
@@ -972,7 +973,7 @@ const aclTensor* CollapseExpandBroadcastBatch(const aclTensor* tensor, const acl
     const auto& outShape = out->GetViewShape();
     op::Shape newShape = shape;
     bool changed = false;
-    for (size_t i = 0; i + 2 < dimNum; ++i) {
+    for (size_t i = 0; i + MATRIX_DIM_COUNT < dimNum; ++i) {
         if (strides[i] != 0 || shape.GetDim(i) <= 1) {
             continue;
         }

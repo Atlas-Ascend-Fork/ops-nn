@@ -103,6 +103,7 @@ inline bool CanCollapseQuantMatmulScaleBatch(const aclTensor* tensor, const aclT
 inline const aclTensor* CreateQuantMatmulBatchView(const aclTensor* tensor, const op::Shape& shape,
                                                    aclOpExecutor* executor)
 {
+    CHECK_RET(tensor != nullptr, nullptr);
     // Keep the offset in the view descriptor so Contiguous applies it only once.
     auto view = executor->CreateView(tensor, shape, tensor->GetStorageShape(), tensor->GetViewStrides(), 0);
     CHECK_RET(view != nullptr, nullptr);
