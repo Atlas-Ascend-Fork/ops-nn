@@ -42,6 +42,8 @@ constexpr uint32_t TILING_HALF_ERF = 12;
 
 constexpr uint64_t WORK_SPACE_SIZE = 32; // foreach(vector) not need workspace
 
+constexpr char FOREACH_TILING_SUPPORT[] = ". Contact technical support with the operator name and this message";
+
 constexpr uint32_t TANH_HALF_CALC_PROC = 5;
 constexpr uint32_t TANH_FLOAT_CALC_PROC = 6;
 constexpr uint32_t FOREACH_TANH_DIVIDER = 2;
@@ -341,7 +343,8 @@ private:
                 const std::string msgOpName = (tilingContext == nullptr || tilingContext->GetNodeName() == nullptr ?
                                                    "Foreach" :
                                                    tilingContext->GetNodeName());
-                const std::string msgReason = std::string(("The output " + std::to_string(i) + " desc is null."));
+                const std::string msgReason = "Tiling could not read the descriptor of output tensor " +
+                                              std::to_string(i) + FOREACH_TILING_SUPPORT;
                 OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
                 REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
                                           (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
@@ -371,7 +374,9 @@ private:
                 const std::string msgOpName = (tilingContext == nullptr || tilingContext->GetNodeName() == nullptr ?
                                                    "Foreach" :
                                                    tilingContext->GetNodeName());
-                const std::string msgReason = std::string(("The input " + std::to_string(i) + " shape is null."));
+                const std::string msgReason = "Tiling could not read the shape of tensor " + std::to_string(i) +
+                                              " in input list " + std::to_string(inputIndexZero) +
+                                              FOREACH_TILING_SUPPORT;
                 OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
                 REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
                                           (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
@@ -382,7 +387,8 @@ private:
                 const std::string msgOpName = (tilingContext == nullptr || tilingContext->GetNodeName() == nullptr ?
                                                    "Foreach" :
                                                    tilingContext->GetNodeName());
-                const std::string msgReason = std::string(("The output " + std::to_string(i) + " shape is null."));
+                const std::string msgReason = "Tiling could not read the shape of output tensor " + std::to_string(i) +
+                                              FOREACH_TILING_SUPPORT;
                 OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
                 REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
                                           (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
