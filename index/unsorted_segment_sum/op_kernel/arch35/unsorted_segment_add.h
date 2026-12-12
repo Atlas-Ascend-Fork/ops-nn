@@ -39,19 +39,21 @@ public:
         this->maxIndexNum = tiling->maxIndexNum;
         this->oneCoreUbLoop = tiling->oneCoreUbLoopTimes;
         this->rowNumOneUb = tiling->rowNumUb;
-        this->innerDimSizeAlign = RoundUpOneBlock(innerDimSize * sizeof(TX)) / sizeof(TX);
+        this->innerDimSizeAlign = RoundUpOneBlock(static_cast<uint32_t>(innerDimSize * sizeof(TX))) / sizeof(TX);
 
         if (inputOuterDimSize * innerDimSize == 0) {
-            InitGm<TX>(output, outputOuterDimSize * innerDimSize);
+            InitGm<TX>(output, static_cast<uint64_t>(outputOuterDimSize) * innerDimSize);
             return;
         }
 
-        InitGm<TX>(output, outputOuterDimSize * innerDimSize);
+        InitGm<TX>(output, static_cast<uint64_t>(outputOuterDimSize) * innerDimSize);
 
-        uint32_t currUbRowNum = (rowNumOneUb < maxIndexNum) ? rowNumOneUb : maxIndexNum;
-        pipe_->InitBuffer(inQueueX, BUFFER_ADD_NUM, RoundUpOneBlock(innerDimSize * sizeof(TX) * currUbRowNum));
+        uint32_t currUbRowNum = static_cast<uint32_t>((rowNumOneUb < maxIndexNum) ? rowNumOneUb : maxIndexNum);
+        pipe_->InitBuffer(inQueueX, BUFFER_ADD_NUM,
+                          RoundUpOneBlock(static_cast<uint32_t>(innerDimSize * sizeof(TX) * currUbRowNum)));
         pipe_->InitBuffer(inQueueIndex, BUFFER_ADD_NUM, RoundUpOneBlock(sizeof(Index) * currUbRowNum));
-        pipe_->InitBuffer(tmpBuf, RoundUpOneBlock(innerDimSize * sizeof(TX) * outputOuterDimSize) * ROW_NUM);
+        pipe_->InitBuffer(
+            tmpBuf, RoundUpOneBlock(static_cast<uint32_t>(innerDimSize * sizeof(TX) * outputOuterDimSize)) * ROW_NUM);
     }
 
     __aicore__ inline void CopyInIndex(uint64_t offset, uint32_t extent)
@@ -83,7 +85,7 @@ public:
         padParams.paddingValue = static_cast<TX>(0);
         DataCopyExtParams dataCopyParam;
         dataCopyParam.blockCount = 1;
-        dataCopyParam.blockLen = extent * innerDimSize * sizeof(TX);
+        dataCopyParam.blockLen = static_cast<uint32_t>(extent * innerDimSize * sizeof(TX));
         dataCopyParam.srcStride = 0;
         dataCopyParam.dstStride = 0;
         DataCopyPad(xLocal, xGm[offset], dataCopyParam, padParams);
@@ -101,26 +103,28 @@ public:
         }
 
         __gm__ TX* output = (__gm__ TX*)outputGm.GetPhyAddr();
-        uint32_t oneRowOutNum = innerDimSize * outputOuterDimSize;
-        uint32_t oneRowOutNumAlign = RoundUpOneBlock(oneRowOutNum * sizeof(TX)) / sizeof(TX);
+        uint32_t oneRowOutNum = static_cast<uint32_t>(innerDimSize * outputOuterDimSize);
+        uint32_t oneRowOutNumAlign = RoundUpOneBlock(static_cast<uint32_t>(oneRowOutNum * sizeof(TX))) / sizeof(TX);
         uint32_t bufAlign32 = oneRowOutNumAlign * ROW_NUM;
         LocalTensor<TX> midRes = tmpBuf.Get<TX>();
         Duplicate(midRes, static_cast<TX>(0), bufAlign32);
         PipeBarrier<PIPE_V>();
-        for (uint32_t loop = 0; loop < oneCoreUbLoop; ++loop) {
-            int64_t startIndex = block_idx * maxIndexNum + loop * rowNumOneUb;
-            int64_t start = startIndex * innerDimSize;
+        for (uint64_t loop = 0; loop < oneCoreUbLoop; ++loop) {
+            int64_t startIndex = static_cast<int64_t>(block_idx) * static_cast<int64_t>(maxIndexNum) +
+                                 static_cast<int64_t>(loop) * static_cast<int64_t>(rowNumOneUb);
+            int64_t start = startIndex * static_cast<int64_t>(innerDimSize);
             int64_t remain;
             if (block_idx == block_num - 1) {
-                remain = inputOuterDimSize - startIndex;
+                remain = static_cast<int64_t>(inputOuterDimSize) - startIndex;
             } else {
-                remain = maxIndexNum - loop * rowNumOneUb;
+                remain = static_cast<int64_t>(maxIndexNum) -
+                         static_cast<int64_t>(loop) * static_cast<int64_t>(rowNumOneUb);
             }
             int64_t currTileIndex = (rowNumOneUb < remain) ? rowNumOneUb : remain;
             int64_t needIndexOneUb = (currTileIndex < maxIndexNum) ? currTileIndex : maxIndexNum;
             if (remain > 0) {
-                CopyInX(start, needIndexOneUb);
-                CopyInIndex(startIndex, needIndexOneUb);
+                CopyInX(static_cast<uint64_t>(start), static_cast<uint32_t>(needIndexOneUb));
+                CopyInIndex(static_cast<uint64_t>(startIndex), static_cast<uint32_t>(needIndexOneUb));
             } else {
                 break;
             }
@@ -131,8 +135,8 @@ public:
             DataSyncBarrier<MemDsbT::UB>();
             asc_vf_call<SimtGatherValue<TX, Index>>(
                 dim3{static_cast<uint32_t>(innerDimSize), static_cast<uint32_t>(ROW_NUM)}, midResPtr, xUbLocalPtr,
-                (__ubuf__ Index*)indexUb.GetPhyAddr(), outputOuterDimSize, innerDimSize, needIndexOneUb,
-                oneRowOutNumAlign);
+                (__ubuf__ Index*)indexUb.GetPhyAddr(), outputOuterDimSize, static_cast<uint32_t>(innerDimSize),
+                needIndexOneUb, oneRowOutNumAlign);
             inQueueX.FreeTensor(xUbLocal);
             inQueueIndex.FreeTensor(indexUb);
         }
@@ -170,12 +174,12 @@ private:
     AscendC::GlobalTensor<Index> segmentIdsGm;
     TBuf<TPosition::VECCALC> tmpBuf;
 
-    uint32_t inputOuterDimSize{1};
-    uint32_t outputOuterDimSize{1};
-    uint32_t innerDimSize{1};
+    uint64_t inputOuterDimSize{1};
+    uint64_t outputOuterDimSize{1};
+    uint64_t innerDimSize{1};
     uint32_t innerDimSizeAlign{1};
-    uint32_t maxIndexNum{1};
-    uint32_t oneCoreUbLoop{1};
+    uint64_t maxIndexNum{1};
+    uint64_t oneCoreUbLoop{1};
     uint32_t rowNumOneUb{1};
 };
 } // namespace UnsortedSegmentSum
