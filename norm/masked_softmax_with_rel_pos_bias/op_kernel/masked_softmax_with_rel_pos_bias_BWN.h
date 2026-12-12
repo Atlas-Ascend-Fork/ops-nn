@@ -155,23 +155,23 @@ private:
             PipeBarrier<PIPE_V>();
             Add(xLocal, yLocal, biasLocal, calNum);
             PipeBarrier<PIPE_V>();
-            AscendC::SoftMax<T, true, false>(yLocal, xLocal, softmaxTilingData, softmaxShapeInfo);
+            AscendC::SoftMax<T, false, false>(yLocal, xLocal, softmaxTilingData, softmaxShapeInfo);
         } else if constexpr (existMuls) {
             Muls(yLocal, xLocal, static_cast<T>(tilingData->scaleValue), calNum);
             PipeBarrier<PIPE_V>();
             Add(xLocal, yLocal, biasLocal, calNum);
             PipeBarrier<PIPE_V>();
-            AscendC::SoftMax<T, true, false>(yLocal, xLocal, softmaxTilingData, softmaxShapeInfo);
+            AscendC::SoftMax<T, false, false>(yLocal, xLocal, softmaxTilingData, softmaxShapeInfo);
         } else if constexpr (existAtten) {
             Add(yLocal, xLocal, attenMaskLocal, calNum);
             PipeBarrier<PIPE_V>();
             Add(xLocal, yLocal, biasLocal, calNum);
             PipeBarrier<PIPE_V>();
-            AscendC::SoftMax<T, true, false>(yLocal, xLocal, softmaxTilingData, softmaxShapeInfo);
+            AscendC::SoftMax<T, false, false>(yLocal, xLocal, softmaxTilingData, softmaxShapeInfo);
         } else {
             Add(xLocal, xLocal, biasLocal, calNum);
             PipeBarrier<PIPE_V>();
-            AscendC::SoftMax<T, true, false>(yLocal, xLocal, softmaxTilingData, softmaxShapeInfo);
+            AscendC::SoftMax<T, false, false>(yLocal, xLocal, softmaxTilingData, softmaxShapeInfo);
         }
         PipeBarrier<PIPE_V>();
         vecOutQueue.EnQue<T>(yLocal);
@@ -242,7 +242,7 @@ private:
             PipeBarrier<PIPE_V>();
             Add(yFloatLocal, xFloatLocal, biasMaskFloatLocal, calNum);
             PipeBarrier<PIPE_V>();
-            AscendC::SoftMax<float, true, false>(xFloatLocal, yFloatLocal, softmaxTilingData, softmaxShapeInfo);
+            AscendC::SoftMax<float, false, false>(xFloatLocal, yFloatLocal, softmaxTilingData, softmaxShapeInfo);
             PipeBarrier<PIPE_V>();
             if constexpr (AscendC::IsSameType<T, half>::value) {
                 Cast(yLocal, xFloatLocal, RoundMode::CAST_NONE, calNum);
@@ -255,7 +255,7 @@ private:
             PipeBarrier<PIPE_V>();
             Add(xFloatLocal, yFloatLocal, biasMaskFloatLocal, calNum);
             PipeBarrier<PIPE_V>();
-            AscendC::SoftMax<float, true, false>(yFloatLocal, xFloatLocal, softmaxTilingData, softmaxShapeInfo);
+            AscendC::SoftMax<float, false, false>(yFloatLocal, xFloatLocal, softmaxTilingData, softmaxShapeInfo);
             PipeBarrier<PIPE_V>();
             if constexpr (AscendC::IsSameType<T, half>::value) {
                 Cast(yLocal, yFloatLocal, RoundMode::CAST_NONE, calNum);
@@ -268,7 +268,7 @@ private:
             PipeBarrier<PIPE_V>();
             Add(xFloatLocal, yFloatLocal, biasMaskFloatLocal, calNum);
             PipeBarrier<PIPE_V>();
-            AscendC::SoftMax<float, true, false>(yFloatLocal, xFloatLocal, softmaxTilingData, softmaxShapeInfo);
+            AscendC::SoftMax<float, false, false>(yFloatLocal, xFloatLocal, softmaxTilingData, softmaxShapeInfo);
             PipeBarrier<PIPE_V>();
             if constexpr (AscendC::IsSameType<T, half>::value) {
                 Cast(yLocal, yFloatLocal, RoundMode::CAST_NONE, calNum);
@@ -279,7 +279,7 @@ private:
         } else {
             Add(yFloatLocal, xFloatLocal, biasMaskFloatLocal, calNum);
             PipeBarrier<PIPE_V>();
-            AscendC::SoftMax<float, true, false>(xFloatLocal, yFloatLocal, softmaxTilingData, softmaxShapeInfo);
+            AscendC::SoftMax<float, false, false>(xFloatLocal, yFloatLocal, softmaxTilingData, softmaxShapeInfo);
             PipeBarrier<PIPE_V>();
             if constexpr (AscendC::IsSameType<T, half>::value) {
                 Cast(yLocal, xFloatLocal, RoundMode::CAST_NONE, calNum);

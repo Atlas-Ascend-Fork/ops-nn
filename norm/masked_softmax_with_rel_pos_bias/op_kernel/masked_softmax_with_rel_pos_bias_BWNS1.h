@@ -201,7 +201,7 @@ private:
                 PipeBarrier<PIPE_V>();
                 Add(yFloatLocal, xFloatLocal, biasMaskFloatLocal, mulNumAndS2);
                 PipeBarrier<PIPE_V>();
-                AscendC::SoftMax<float, true, false>(xFloatLocal, yFloatLocal, softMaxTilingData, softmaxShapeInfo);
+                AscendC::SoftMax<float, false, false>(xFloatLocal, yFloatLocal, softMaxTilingData, softmaxShapeInfo);
                 PipeBarrier<PIPE_V>();
                 if constexpr (AscendC::IsSameType<T, half>::value) {
                     Cast(yLocal, xFloatLocal, RoundMode::CAST_NONE, mulNumAndS2);
@@ -214,7 +214,7 @@ private:
                 PipeBarrier<PIPE_V>();
                 Add(xFloatLocal, yFloatLocal, biasMaskFloatLocal, mulNumAndS2);
                 PipeBarrier<PIPE_V>();
-                AscendC::SoftMax<float, true, false>(yFloatLocal, xFloatLocal, softMaxTilingData, softmaxShapeInfo);
+                AscendC::SoftMax<float, false, false>(yFloatLocal, xFloatLocal, softMaxTilingData, softmaxShapeInfo);
                 PipeBarrier<PIPE_V>();
                 if constexpr (AscendC::IsSameType<T, half>::value) {
                     Cast(yLocal, yFloatLocal, RoundMode::CAST_NONE, mulNumAndS2);
@@ -231,14 +231,14 @@ private:
                 PipeBarrier<PIPE_V>();
                 Add(xLocal, yLocal, biasLocal, mulNumAndS2);
                 PipeBarrier<PIPE_V>();
-                AscendC::SoftMax<T, true, false>(yLocal, xLocal, softMaxTilingData, softmaxShapeInfo);
+                AscendC::SoftMax<T, false, false>(yLocal, xLocal, softMaxTilingData, softmaxShapeInfo);
                 PipeBarrier<PIPE_V>();
             } else {
                 Add(yLocal, xLocal, attenMaskLocal, mulNumAndS2);
                 PipeBarrier<PIPE_V>();
                 Add(xLocal, yLocal, biasLocal, mulNumAndS2);
                 PipeBarrier<PIPE_V>();
-                AscendC::SoftMax<T, true, false>(yLocal, xLocal, softMaxTilingData, softmaxShapeInfo);
+                AscendC::SoftMax<T, false, false>(yLocal, xLocal, softMaxTilingData, softmaxShapeInfo);
                 PipeBarrier<PIPE_V>();
             }
         }
