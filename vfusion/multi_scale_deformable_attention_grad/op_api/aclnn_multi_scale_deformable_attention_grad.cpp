@@ -23,6 +23,7 @@
 #include "opdev/op_log.h"
 #include "opdev/tensor_view_utils.h"
 #include "op_api/aclnn_util.h"
+#include "op_api/msda_aclnn_util.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -35,16 +36,6 @@ static const size_t THIRD_DIM = 2;
 static const size_t FOURTH_DIM = 3;
 static const size_t FIFTH_DIM = 4;
 static const size_t SIXTH_DIM = 5;
-
-static const size_t VALUE_SIZE = 4;
-static const size_t SPATIAL_SHAPES_SIZE = 2;
-static const size_t LEVEL_START_INDEX_SIZE = 1;
-static const size_t LOCATION_SIZE = 6;
-static const size_t ATTN_WEIGHT_SIZE = 5;
-static const size_t GRAD_OUT_SIZE = 4;
-static const size_t GRAD_VALUE_SIZE = 4;
-static const size_t GRAD_LOCATION_SIZE = 6;
-static const size_t GRAD_ATTN_SIZE = 5;
 
 static const int64_t NUM_KEYS = 1;
 static const int64_t NUM_HEADS = 2;
@@ -333,20 +324,15 @@ aclnnStatus aclnnMultiScaleDeformableAttentionGradGetWorkspaceSize(
     }
 
     // 将输入转为连续tensor
-    auto valueContiguous = l0op::Contiguous(value, uniqueExecutor.get());
-    CHECK_RET(valueContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    auto spatialShapeContiguous = l0op::Contiguous(spatialShape, uniqueExecutor.get());
-    CHECK_RET(spatialShapeContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    auto levelStartIndexContiguous = l0op::Contiguous(levelStartIndex, uniqueExecutor.get());
-    CHECK_RET(levelStartIndexContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    auto locationContiguous = l0op::Contiguous(location, uniqueExecutor.get());
-    CHECK_RET(locationContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    auto attnWeightContiguous = l0op::Contiguous(attnWeight, uniqueExecutor.get());
-    CHECK_RET(attnWeightContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    Ops::NN::AclnnUtil::MsdaContiguousInputs contiguous;
+    ret = Ops::NN::AclnnUtil::MakeMsdaInputsContiguous(value, spatialShape, levelStartIndex, location, attnWeight,
+                                                       uniqueExecutor.get(), contiguous);
+    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    auto valueContiguous = contiguous.value;
+    auto spatialShapeContiguous = contiguous.spatialShape;
+    auto levelStartIndexContiguous = contiguous.levelStartIndex;
+    auto locationContiguous = contiguous.location;
+    auto attnWeightContiguous = contiguous.attnWeight;
 
     auto gradOutputContiguous = l0op::Contiguous(gradOutput, uniqueExecutor.get());
     CHECK_RET(gradOutputContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);

@@ -20,6 +20,7 @@
 #include "register/op_def_registry.h"
 #include "util/math_util.h"
 #include "op_host/tiling_util.h"
+#include "op_host/msda_tiling_util.h"
 
 using namespace ge;
 namespace {
@@ -98,6 +99,107 @@ static void MultiScaleDeformableAttnPrintParam(MultiScaleDeformableAttnFunctionT
     OP_LOGD(context, "realLevels = %lu", tiling.get_realLevels());
 }
 
+static uint64_t InitMsdaCoreNum(gert::TilingContext* context,
+                                const MultiScaleDeformableAttnFunctionCompileInfo* compileInfo,
+                                MultiScaleDeformableAttnFunctionTilingData& tiling)
+{
+    uint64_t coreNum = compileInfo->totalCoreNum;
+
+    deterministicFlag = context->GetDeterministic() == 1 ? 1 : 0;
+    OP_LOGD(context, "deterministicFlag is %lu.", deterministicFlag);
+    if (deterministicFlag == 1) {
+        coreNum = 1;
+    }
+    OP_LOGD(context, "core_num is %lu.", coreNum);
+
+    context->SetBlockDim(coreNum);
+    tiling.set_coreNum(coreNum);
+    return coreNum;
+}
+
+static void GroupMsdaPoints(uint64_t numPoints, uint64_t optPoint, uint64_t& pointLoops, uint64_t& point)
+{
+    if (optPoint) {
+        auto groups = GroupPoints(numPoints);
+        pointLoops = std::get<1>(groups);
+        point = std::get<0>(groups);
+    }
+}
+
+static ge::graphStatus CheckMsdaQueryAndHead(const gert::Shape& attnWeightShape, uint64_t numQueries, uint64_t numHeads)
+{
+    if (numQueries < NUM_QUERIES_MIN) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            "MultiScaleDeformableAttnFunction", "attention_weights", Ops::Base::ToString(attnWeightShape).c_str(),
+            ("Query count must be at least 32, got " + std::to_string(numQueries)).c_str());
+        return ge::GRAPH_FAILED;
+    }
+
+    if (numHeads > NUM_HEADS_MAX) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            "MultiScaleDeformableAttnFunction", "attention_weights", Ops::Base::ToString(attnWeightShape).c_str(),
+            ("Head count must be at most 16, got " + std::to_string(numHeads)).c_str());
+        return ge::GRAPH_FAILED;
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus CheckMsdaLevelAndPoint(const gert::Shape& spatialShape, const gert::Shape& attnWeightShape,
+                                              uint64_t numLevels, uint64_t numPoints)
+{
+    if (numLevels > NUM_LEVELS_MAX) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            "MultiScaleDeformableAttnFunction", "value_spatial_shapes", Ops::Base::ToString(spatialShape).c_str(),
+            ("Level count must be at most 16, got " + std::to_string(numLevels)).c_str());
+        return ge::GRAPH_FAILED;
+    }
+
+    if (numPoints > NUM_POINTS_MAX) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            "MultiScaleDeformableAttnFunction", "attention_weights", Ops::Base::ToString(attnWeightShape).c_str(),
+            ("Point count must be at most 16, got " + std::to_string(numPoints)).c_str());
+        return ge::GRAPH_FAILED;
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus CheckMsdaEmbedDims(const gert::Shape& valueShape, uint64_t embedDims)
+{
+    if (!((embedDims % EMBED_DIMS_DIV_EIGHT == 0) && (embedDims <= EMBED_DIMS_MAX))) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            "MultiScaleDeformableAttnFunction", "value", Ops::Base::ToString(valueShape).c_str(),
+            ("Embedding dimension must be divisible by 8 and at most 256, got " + std::to_string(embedDims)).c_str());
+        return ge::GRAPH_FAILED;
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+static uint64_t SetMsdaTilingKey(gert::TilingContext* context,
+                                 const MultiScaleDeformableAttnFunctionCompileInfo* compileInfo, uint64_t optPoint,
+                                 uint64_t embedDims, uint64_t point)
+{
+    uint64_t TilingKey = optPoint == 1 ? (embedDims / EMBEDDIMS_SIXTEEN) * TILING_KEY_WEIGHT + point : 0;
+    if (compileInfo->isInfBase) {
+        context->SetNeedAtomic(true);
+        TilingKey = 1;
+    }
+    OP_LOGD(context, "TilingKey = %lu", TilingKey);
+    if (TilingKey == 0) {
+        context->SetScheduleMode(1);
+    }
+    return TilingKey;
+}
+
+static void SaveMsdaTilingData(gert::TilingContext* context, MultiScaleDeformableAttnFunctionTilingData& tiling)
+{
+    MultiScaleDeformableAttnPrintParam(tiling, context);
+
+    tiling.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
+    context->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
+    size_t* currentWorkspace = context->GetWorkspaceSizes(1);
+    currentWorkspace[0] = sysWorkspaceSize;
+}
+
 static ge::graphStatus TilingFuncForMultiScaleDeformableAttn(gert::TilingContext* context)
 {
     // 950 (regbase) uses a dedicated SIMT tiling path, isolated in
@@ -126,17 +228,7 @@ static ge::graphStatus TilingFuncForMultiScaleDeformableAttn(gert::TilingContext
     auto locationShape = locationTensorPtr->GetStorageShape();
     auto attnWeightShape = attnWeightTensorPtr->GetStorageShape();
 
-    uint64_t coreNum = compileInfo->totalCoreNum;
-
-    deterministicFlag = context->GetDeterministic() == 1 ? 1 : 0;
-    OP_LOGD(context, "deterministicFlag is %lu.", deterministicFlag);
-    if (deterministicFlag == 1) {
-        coreNum = 1;
-    }
-    OP_LOGD(context, "core_num is %lu.", coreNum);
-
-    context->SetBlockDim(coreNum);
-    tiling.set_coreNum(coreNum);
+    uint64_t coreNum = InitMsdaCoreNum(context, compileInfo, tiling);
 
     uint64_t isTranspose = attnWeightShape.GetDim(1) >= 32 ? 0 : 1;
     uint64_t numLevels = spatialShape.GetDim(NUM_LEVEL_DIM);
@@ -187,56 +279,22 @@ static ge::graphStatus TilingFuncForMultiScaleDeformableAttn(gert::TilingContext
 
     uint64_t pointLoops = 0;
     uint64_t point = 0;
-    if (optPoint) {
-        auto groups = GroupPoints(numPoints);
-        pointLoops = std::get<1>(groups);
-        point = std::get<0>(groups);
+    GroupMsdaPoints(numPoints, optPoint, pointLoops, point);
+
+    auto status = CheckMsdaQueryAndHead(attnWeightShape, numQueries, numHeads);
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
+    }
+    status = CheckMsdaLevelAndPoint(spatialShape, attnWeightShape, numLevels, numPoints);
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
+    }
+    status = CheckMsdaEmbedDims(valueShape, embedDims);
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
     }
 
-    if (numQueries < NUM_QUERIES_MIN) {
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-            "MultiScaleDeformableAttnFunction", "attention_weights", Ops::Base::ToString(attnWeightShape).c_str(),
-            ("Query count must be at least 32, got " + std::to_string(numQueries)).c_str());
-        return ge::GRAPH_FAILED;
-    }
-
-    if (numHeads > NUM_HEADS_MAX) {
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-            "MultiScaleDeformableAttnFunction", "attention_weights", Ops::Base::ToString(attnWeightShape).c_str(),
-            ("Head count must be at most 16, got " + std::to_string(numHeads)).c_str());
-        return ge::GRAPH_FAILED;
-    }
-
-    if (numLevels > NUM_LEVELS_MAX) {
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-            "MultiScaleDeformableAttnFunction", "value_spatial_shapes", Ops::Base::ToString(spatialShape).c_str(),
-            ("Level count must be at most 16, got " + std::to_string(numLevels)).c_str());
-        return ge::GRAPH_FAILED;
-    }
-
-    if (numPoints > NUM_POINTS_MAX) {
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-            "MultiScaleDeformableAttnFunction", "attention_weights", Ops::Base::ToString(attnWeightShape).c_str(),
-            ("Point count must be at most 16, got " + std::to_string(numPoints)).c_str());
-        return ge::GRAPH_FAILED;
-    }
-
-    if (!((embedDims % EMBED_DIMS_DIV_EIGHT == 0) && (embedDims <= EMBED_DIMS_MAX))) {
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-            "MultiScaleDeformableAttnFunction", "value", Ops::Base::ToString(valueShape).c_str(),
-            ("Embedding dimension must be divisible by 8 and at most 256, got " + std::to_string(embedDims)).c_str());
-        return ge::GRAPH_FAILED;
-    }
-
-    uint64_t TilingKey = optPoint == 1 ? (embedDims / EMBEDDIMS_SIXTEEN) * TILING_KEY_WEIGHT + point : 0;
-    if (compileInfo->isInfBase) {
-        context->SetNeedAtomic(true);
-        TilingKey = 1;
-    }
-    OP_LOGD(context, "TilingKey = %lu", TilingKey);
-    if (TilingKey == 0) {
-        context->SetScheduleMode(1);
-    }
+    uint64_t TilingKey = SetMsdaTilingKey(context, compileInfo, optPoint, embedDims, point);
 
     context->SetTilingKey(TilingKey);
     tiling.set_batchSize(batchSize);
@@ -249,12 +307,7 @@ static ge::graphStatus TilingFuncForMultiScaleDeformableAttn(gert::TilingContext
     tiling.set_coreNum(coreNum);
     tiling.set_pointLoops(pointLoops);
     tiling.set_realLevels(realLevels);
-    MultiScaleDeformableAttnPrintParam(tiling, context);
-
-    tiling.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
-    context->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
-    size_t* currentWorkspace = context->GetWorkspaceSizes(1);
-    currentWorkspace[0] = sysWorkspaceSize;
+    SaveMsdaTilingData(context, tiling);
 
     OP_LOGD(OP_NAME, "TilingFuncForMultiScaleDeformableAttn Tiling end.");
     return ge::GRAPH_SUCCESS;
@@ -264,17 +317,11 @@ static ge::graphStatus TilingPrepare4MultiScaleDeformableAttnFunction(gert::Tili
 {
     OP_LOGD("MultiScaleDeformableAttnFunction:", "TilingPrepare4MultiScaleDeformableAttnFunction start.");
     auto compileInfo = context->GetCompiledInfo<MultiScaleDeformableAttnFunctionCompileInfo>();
-    OP_CHECK_IF(compileInfo == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "TilingPrepare compile info is missing"})),
-                return ge::GRAPH_FAILED);
+    auto prepareRet = Ops::NN::OpTiling::CheckMsdaTilingPrepare(context, compileInfo);
+    if (prepareRet != ge::GRAPH_SUCCESS) {
+        return prepareRet;
+    }
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_IF(platformInfo == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "TilingPrepare platform info is missing"})),
-                return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     auto socVersion = ascendcPlatform.GetSocVersion();

@@ -184,6 +184,21 @@ public:
     }
 
 private:
+    __aicore__ inline void AccumulateAndStore(DTYPE_VALUE attentionWeight)
+    {
+        Add(wv1Local, wv1Local, wv2Local, embedDims);
+        Add(wv3Local, wv3Local, wv4Local, embedDims);
+        Add(wv1Local, wv1Local, wv3Local, embedDims);
+        Muls(outputLocal[queryOffset], wv1Local, attentionWeight, embedDims);
+
+        SetFlag<HardEvent::V_MTE3>(eventIdVToMte3);
+        WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
+
+        DataCopyPad(
+            outputGm[batch * outputStride2 + (nqloop * maxUbNum + query) * outputStride1 + head * outputStride0],
+            outputLocal[queryOffset], copyOutParams);
+    }
+
     __aicore__ inline void ComputeGradSeparate(DTYPE_VALUE distHH, DTYPE_VALUE distHW, DTYPE_VALUE distLH,
                                                DTYPE_VALUE distLW, DTYPE_VALUE w1, DTYPE_VALUE w2, DTYPE_VALUE w3,
                                                DTYPE_VALUE w4, DTYPE_VALUE attentionWeight)
@@ -218,17 +233,7 @@ private:
             Muls(wv4Local, zerosLocal[v4Id * embedDims + queryOffsetv], w4, embedDims);
         }
 
-        Add(wv1Local, wv1Local, wv2Local, embedDims);
-        Add(wv3Local, wv3Local, wv4Local, embedDims);
-        Add(wv1Local, wv1Local, wv3Local, embedDims);
-        Muls(outputLocal[queryOffset], wv1Local, attentionWeight, embedDims);
-
-        SetFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-        WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-
-        DataCopyPad(
-            outputGm[batch * outputStride2 + (nqloop * maxUbNum + query) * outputStride1 + head * outputStride0],
-            outputLocal[queryOffset], copyOutParams);
+        AccumulateAndStore(attentionWeight);
     }
 
     __aicore__ inline void ComputeGradTogether(DTYPE_VALUE distLH, DTYPE_VALUE distLW, DTYPE_VALUE w1, DTYPE_VALUE w2,
@@ -244,16 +249,7 @@ private:
         Muls(wv3Local, zerosLocal[v3Id * embedDims + queryOffsetv], w3, embedDims);
         Muls(wv4Local, zerosLocal[v4Id * embedDims + queryOffsetv], w4, embedDims);
 
-        Add(wv1Local, wv1Local, wv2Local, embedDims);
-        Add(wv3Local, wv3Local, wv4Local, embedDims);
-        Add(wv1Local, wv1Local, wv3Local, embedDims);
-        Muls(outputLocal[queryOffset], wv1Local, attentionWeight, embedDims);
-
-        SetFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-        WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-        DataCopyPad(
-            outputGm[batch * outputStride2 + (nqloop * maxUbNum + query) * outputStride1 + head * outputStride0],
-            outputLocal[queryOffset], copyOutParams);
+        AccumulateAndStore(attentionWeight);
     }
 
     __aicore__ inline void GridSampleCompute()
@@ -375,7 +371,7 @@ private:
     uint32_t queryOffset, queryOffsetv;
     uint32_t v1Id = 0, v2Id = 1, v3Id = 2, v4Id = 3;
     uint32_t thisCycleNum, thisCycleNumAlign, maxUbNum;
-    uint32_t twoBuffer = 2, TWO = 2, threeBuffer = 3, fourBuffer = 4, eightBuffer = 8;
+    uint32_t twoBuffer = 2, TWO = 2, threeBuffer = 3, fourBuffer = 4;
     uint32_t numQuerieBuffer = 12, numEmbedBuffer = 5;
     uint32_t useUbSize = 190 * 1024;
     uint64_t batchSize, numKeys, numHeads, embedDims, numLevels, numQueries, numPoints;

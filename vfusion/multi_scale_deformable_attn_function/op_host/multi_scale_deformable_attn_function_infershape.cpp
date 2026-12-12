@@ -36,24 +36,9 @@ constexpr size_t OUTPUT_DIM_2 = 2;
 } // namespace
 
 namespace ops {
-static ge::graphStatus InferShapeForMultiScaleDeformableAttnFunction(gert::InferShapeContext* context)
+static void SetMultiScaleDeformableAttnOutputShape(const gert::Shape* valueShape,
+                                                   const gert::Shape* samplingLocationsShape, gert::Shape* yShape)
 {
-    const gert::Shape* valueShape = context->GetInputShape(INPUT_VALUE_INDEX);
-    if (valueShape == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
-    const gert::Shape* samplingLocationsShape = context->GetInputShape(INPUT_LOCAT_INDEX);
-    if (samplingLocationsShape == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
-    gert::Shape* yShape = context->GetOutputShape(OUTPUT_Y_INDEX);
-    if (yShape == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
-    if (Ops::Base::IsUnknownRank(*valueShape)) {
-        Ops::Base::SetUnknownRank(*yShape);
-        return ge::GRAPH_SUCCESS;
-    }
     bool isTranspose = samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_1) < 32;
     uint64_t numHeads = INPUT_LOCAT_DIM_2;
     uint64_t numQueries = INPUT_LOCAT_DIM_1;
@@ -72,6 +57,27 @@ static ge::graphStatus InferShapeForMultiScaleDeformableAttnFunction(gert::Infer
         yShape->SetDim(OUTPUT_DIM_2, samplingLocationsShape->GetDim(numHeads) *
                                          valueShape->GetDim(INPUT_VALUE_DIM_3)); // 1: dim 2; 3: dim 3
     }
+}
+
+static ge::graphStatus InferShapeForMultiScaleDeformableAttnFunction(gert::InferShapeContext* context)
+{
+    const gert::Shape* valueShape = context->GetInputShape(INPUT_VALUE_INDEX);
+    if (valueShape == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    const gert::Shape* samplingLocationsShape = context->GetInputShape(INPUT_LOCAT_INDEX);
+    if (samplingLocationsShape == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    gert::Shape* yShape = context->GetOutputShape(OUTPUT_Y_INDEX);
+    if (yShape == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    if (Ops::Base::IsUnknownRank(*valueShape)) {
+        Ops::Base::SetUnknownRank(*yShape);
+        return ge::GRAPH_SUCCESS;
+    }
+    SetMultiScaleDeformableAttnOutputShape(valueShape, samplingLocationsShape, yShape);
 
     return GRAPH_SUCCESS;
 }

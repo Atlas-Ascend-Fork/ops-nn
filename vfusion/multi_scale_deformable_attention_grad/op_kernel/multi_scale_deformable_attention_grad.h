@@ -291,6 +291,15 @@ private:
         DataCopyPad(gradValueGm[offsetValue + hPtrOffset + wPtrOffset], mid[queryOffset], copyOutParams);
     }
 
+    __aicore__ inline void AccumulateGradWeight()
+    {
+        Add(wv1Local, wv1Local, wv2Local, embedDims);
+        Add(wv3Local, wv3Local, wv4Local, embedDims);
+        Add(wv1Local, wv1Local, wv3Local, embedDims);
+        Mul(zerosLocal[queryOffset + gradWeightId * baseOffsetUb], topGradLocal[query * embedDims], wv1Local,
+            embedDims);
+    }
+
     __aicore__ inline void ComputeGradSeparate(DTYPE_VALUE distHH, DTYPE_VALUE distHW, DTYPE_VALUE distLH,
                                                DTYPE_VALUE distLW, DTYPE_VALUE w1, DTYPE_VALUE w2, DTYPE_VALUE w3,
                                                DTYPE_VALUE w4, DTYPE_VALUE attentionWeight)
@@ -312,11 +321,7 @@ private:
             ComputeGrad<true, true>(wv4Local, mid4Local, v4Id, distLH, distLW, hLowPtrOffset + hStride,
                                     wLowPtrOffset + wStride, w4);
         }
-        Add(wv1Local, wv1Local, wv2Local, embedDims);
-        Add(wv3Local, wv3Local, wv4Local, embedDims);
-        Add(wv1Local, wv1Local, wv3Local, embedDims);
-        Mul(zerosLocal[queryOffset + gradWeightId * baseOffsetUb], topGradLocal[query * embedDims], wv1Local,
-            embedDims);
+        AccumulateGradWeight();
     }
 
     __aicore__ inline void ComputeGradTogether(DTYPE_VALUE distLH, DTYPE_VALUE distLW, DTYPE_VALUE w1, DTYPE_VALUE w2,
@@ -373,11 +378,7 @@ private:
         Add(zerosLocal[queryOffset + gradHWeightId * baseOffsetUb],
             zerosLocal[queryOffset + gradHWeightId * baseOffsetUb], tmpALocal, embedDims);
 
-        Add(wv1Local, wv1Local, wv2Local, embedDims);
-        Add(wv3Local, wv3Local, wv4Local, embedDims);
-        Add(wv1Local, wv1Local, wv3Local, embedDims);
-        Mul(zerosLocal[queryOffset + gradWeightId * baseOffsetUb], topGradLocal[query * embedDims], wv1Local,
-            embedDims);
+        AccumulateGradWeight();
 
         WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
         if (isDeterministic) {
@@ -543,7 +544,7 @@ private:
     uint32_t curBlockIdx;
     uint64_t isDeterministic = 0;
     uint32_t dataAlign, blockBytes;
-    uint32_t hOffsetUb, baseOffsetUb, queryOffset, queryOffsetv;
+    uint32_t baseOffsetUb, queryOffset, queryOffsetv;
     uint32_t gradHWeightId = 0, gradWWeightId = 1, topGradValueId = 2, gradWeightId = 3;
     uint32_t v1Id = 0, v2Id = 1, v3Id = 2, v4Id = 3;
     uint32_t thisCycleNum, thisCycleNumAlign, maxUbNum;

@@ -18,6 +18,15 @@
 #include "multi_scale_deformable_attention_grad.h"
 
 template <typename T>
+__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::AccumulateGradWeight()
+{
+    Add(wv1Local, wv1Local, wv2Local, embedDims);
+    Add(wv3Local, wv3Local, wv4Local, embedDims);
+    Add(wv1Local, wv1Local, wv3Local, embedDims);
+    Mul(zerosLocal[queryOffset + gradWeightId * baseOffsetUb], topGradLocal[query * embedDims], wv1Local, embedDims);
+}
+
+template <typename T>
 __aicore__ inline void MultiScaleDeformableAttentionGrad<T>::ComputeGradSeparate(float distHH, float distHW,
                                                                                  float distLH, float distLW, float w1,
                                                                                  float w2, float w3, float w4,
@@ -38,75 +47,88 @@ __aicore__ inline void MultiScaleDeformableAttentionGrad<T>::ComputeGradSeparate
         ComputeGrad<true, true>(wv4Local, mid4Local, v4Id, distLH, distLW, hLowPtrOffset + hStride,
                                 wLowPtrOffset + wStride, w4);
     }
-    Add(wv1Local, wv1Local, wv2Local, embedDims);
-    Add(wv3Local, wv3Local, wv4Local, embedDims);
-    Add(wv1Local, wv1Local, wv3Local, embedDims);
-    Mul(zerosLocal[queryOffset + gradWeightId * baseOffsetUb], topGradLocal[query * embedDims], wv1Local, embedDims);
+    AccumulateGradWeight();
 }
 
 template <typename T>
-__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::ComputeGradTogether(float distLH, float distLW, float w1,
-                                                                                 float w2, float w3, float w4,
-                                                                                 float attentionWeight)
+__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::StoreGradValue(const LocalTensor<float>& mid,
+                                                                            uint64_t hPtrOffset, uint64_t wPtrOffset)
 {
-    if constexpr (!std::is_same<T, float>::value) {
-        auto stagingInHalf = stagingInUb.Get<T>();
-        WaitFlag<HardEvent::V_MTE2>(eventIdStagVToMte2);
-        DataCopyPad(stagingInHalf, valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset], copyInParams, padParamsFloat);
-        DataCopyPad(stagingInHalf[stagingStride], valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + wStride],
-                    copyInParams, padParamsFloat);
-        DataCopyPad(stagingInHalf[twoBuffer * stagingStride],
-                    valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + hStride], copyInParams, padParamsFloat);
-        DataCopyPad(stagingInHalf[v4Id * stagingStride],
-                    valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + hStride + wStride], copyInParams,
-                    padParamsFloat);
-        SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-
-        Muls(zerosLocal[queryOffset + topGradValueId * baseOffsetUb], topGradLocal[query * embedDims], attentionWeight,
-             embedDims);
-
-        Muls(mid1Local[queryOffset], zerosLocal[queryOffset + topGradValueId * baseOffsetUb], w1, embedDims);
-        Muls(mid2Local[queryOffset], zerosLocal[queryOffset + topGradValueId * baseOffsetUb], w2, embedDims);
-        Muls(mid3Local[queryOffset], zerosLocal[queryOffset + topGradValueId * baseOffsetUb], w3, embedDims);
-        Muls(mid4Local[queryOffset], zerosLocal[queryOffset + topGradValueId * baseOffsetUb], w4, embedDims);
-
-        WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-        Cast<float, T>(zerosLocal[v1Id * embedDims + queryOffsetv + FOUR * baseOffsetUb], stagingInHalf,
-                       RoundMode::CAST_NONE, embedDims);
-        Cast<float, T>(zerosLocal[v2Id * embedDims + queryOffsetv + FOUR * baseOffsetUb], stagingInHalf[stagingStride],
-                       RoundMode::CAST_NONE, embedDims);
-        Cast<float, T>(zerosLocal[v3Id * embedDims + queryOffsetv + FOUR * baseOffsetUb],
-                       stagingInHalf[twoBuffer * stagingStride], RoundMode::CAST_NONE, embedDims);
-        Cast<float, T>(zerosLocal[v4Id * embedDims + queryOffsetv + FOUR * baseOffsetUb],
-                       stagingInHalf[v4Id * stagingStride], RoundMode::CAST_NONE, embedDims);
-        SetFlag<HardEvent::V_MTE2>(eventIdStagVToMte2);
-    } else {
-        DataCopyPad(zerosLocal[v1Id * embedDims + queryOffsetv + FOUR * baseOffsetUb],
-                    valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset], copyInParams, padParamsFloat);
-        DataCopyPad(zerosLocal[v2Id * embedDims + queryOffsetv + FOUR * baseOffsetUb],
-                    valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + wStride], copyInParams, padParamsFloat);
-        DataCopyPad(zerosLocal[v3Id * embedDims + queryOffsetv + FOUR * baseOffsetUb],
-                    valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + hStride], copyInParams, padParamsFloat);
-        DataCopyPad(zerosLocal[v4Id * embedDims + queryOffsetv + FOUR * baseOffsetUb],
-                    valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + hStride + wStride], copyInParams,
-                    padParamsFloat);
-        SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-
-        Muls(zerosLocal[queryOffset + topGradValueId * baseOffsetUb], topGradLocal[query * embedDims], attentionWeight,
-             embedDims);
-
-        Muls(mid1Local[queryOffset], zerosLocal[queryOffset + topGradValueId * baseOffsetUb], w1, embedDims);
-        Muls(mid2Local[queryOffset], zerosLocal[queryOffset + topGradValueId * baseOffsetUb], w2, embedDims);
-        Muls(mid3Local[queryOffset], zerosLocal[queryOffset + topGradValueId * baseOffsetUb], w3, embedDims);
-        Muls(mid4Local[queryOffset], zerosLocal[queryOffset + topGradValueId * baseOffsetUb], w4, embedDims);
-        WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+    SetFlag<HardEvent::V_MTE3>(eventIdVToMte3);
+    WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
+    if (isDeterministic) {
+        PipeBarrier<PIPE_MTE3>();
     }
+    if constexpr (!std::is_same<T, float>::value) {
+        DataCopyPad(gradValueWsGm[offsetValue + hPtrOffset + wPtrOffset], mid[queryOffset], copyOutParamsWs);
+    } else {
+        DataCopyPad(gradValueGm[offsetValue + hPtrOffset + wPtrOffset], mid[queryOffset], copyOutParams);
+    }
+}
 
-    Muls(wv1Local, zerosLocal[v1Id * embedDims + queryOffsetv + FOUR * baseOffsetUb], w1, embedDims);
-    Muls(wv2Local, zerosLocal[v2Id * embedDims + queryOffsetv + FOUR * baseOffsetUb], w2, embedDims);
-    Muls(wv3Local, zerosLocal[v3Id * embedDims + queryOffsetv + FOUR * baseOffsetUb], w3, embedDims);
-    Muls(wv4Local, zerosLocal[v4Id * embedDims + queryOffsetv + FOUR * baseOffsetUb], w4, embedDims);
+template <typename T>
+__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::PrepareGradTogether(float attentionWeight, float w1,
+                                                                                 float w2, float w3, float w4)
+{
+    Muls(zerosLocal[queryOffset + topGradValueId * baseOffsetUb], topGradLocal[query * embedDims], attentionWeight,
+         embedDims);
 
+    Muls(mid1Local[queryOffset], zerosLocal[queryOffset + topGradValueId * baseOffsetUb], w1, embedDims);
+    Muls(mid2Local[queryOffset], zerosLocal[queryOffset + topGradValueId * baseOffsetUb], w2, embedDims);
+    Muls(mid3Local[queryOffset], zerosLocal[queryOffset + topGradValueId * baseOffsetUb], w3, embedDims);
+    Muls(mid4Local[queryOffset], zerosLocal[queryOffset + topGradValueId * baseOffsetUb], w4, embedDims);
+}
+
+template <typename T>
+__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::LoadGradTogetherHalf(float attentionWeight, float w1,
+                                                                                  float w2, float w3, float w4)
+{
+    auto stagingInHalf = stagingInUb.Get<T>();
+    WaitFlag<HardEvent::V_MTE2>(eventIdStagVToMte2);
+    DataCopyPad(stagingInHalf, valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset], copyInParams, padParamsFloat);
+    DataCopyPad(stagingInHalf[stagingStride], valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + wStride],
+                copyInParams, padParamsFloat);
+    DataCopyPad(stagingInHalf[twoBuffer * stagingStride],
+                valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + hStride], copyInParams, padParamsFloat);
+    DataCopyPad(stagingInHalf[v4Id * stagingStride],
+                valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + hStride + wStride], copyInParams, padParamsFloat);
+    SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+
+    PrepareGradTogether(attentionWeight, w1, w2, w3, w4);
+
+    WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+    Cast<float, T>(zerosLocal[v1Id * embedDims + queryOffsetv + FOUR * baseOffsetUb], stagingInHalf,
+                   RoundMode::CAST_NONE, embedDims);
+    Cast<float, T>(zerosLocal[v2Id * embedDims + queryOffsetv + FOUR * baseOffsetUb], stagingInHalf[stagingStride],
+                   RoundMode::CAST_NONE, embedDims);
+    Cast<float, T>(zerosLocal[v3Id * embedDims + queryOffsetv + FOUR * baseOffsetUb],
+                   stagingInHalf[twoBuffer * stagingStride], RoundMode::CAST_NONE, embedDims);
+    Cast<float, T>(zerosLocal[v4Id * embedDims + queryOffsetv + FOUR * baseOffsetUb],
+                   stagingInHalf[v4Id * stagingStride], RoundMode::CAST_NONE, embedDims);
+    SetFlag<HardEvent::V_MTE2>(eventIdStagVToMte2);
+}
+
+template <typename T>
+__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::LoadGradTogetherFloat(float attentionWeight, float w1,
+                                                                                   float w2, float w3, float w4)
+{
+    DataCopyPad(zerosLocal[v1Id * embedDims + queryOffsetv + FOUR * baseOffsetUb],
+                valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset], copyInParams, padParamsFloat);
+    DataCopyPad(zerosLocal[v2Id * embedDims + queryOffsetv + FOUR * baseOffsetUb],
+                valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + wStride], copyInParams, padParamsFloat);
+    DataCopyPad(zerosLocal[v3Id * embedDims + queryOffsetv + FOUR * baseOffsetUb],
+                valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + hStride], copyInParams, padParamsFloat);
+    DataCopyPad(zerosLocal[v4Id * embedDims + queryOffsetv + FOUR * baseOffsetUb],
+                valueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + hStride + wStride], copyInParams, padParamsFloat);
+    SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+
+    PrepareGradTogether(attentionWeight, w1, w2, w3, w4);
+    WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+}
+
+template <typename T>
+__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::ComputeGradTogetherLocation(float distLH, float distLW)
+{
     Sub(zerosLocal[queryOffset + gradHWeightId * baseOffsetUb],
         zerosLocal[v3Id * embedDims + queryOffsetv + FOUR * baseOffsetUb],
         zerosLocal[v1Id * embedDims + queryOffsetv + FOUR * baseOffsetUb], embedDims);
@@ -122,18 +144,17 @@ __aicore__ inline void MultiScaleDeformableAttentionGrad<T>::ComputeGradTogether
         tmpBLocal, embedDims);
     Add(zerosLocal[queryOffset + gradHWeightId * baseOffsetUb], zerosLocal[queryOffset + gradHWeightId * baseOffsetUb],
         tmpALocal, embedDims);
+}
 
-    Add(wv1Local, wv1Local, wv2Local, embedDims);
-    Add(wv3Local, wv3Local, wv4Local, embedDims);
-    Add(wv1Local, wv1Local, wv3Local, embedDims);
-    Mul(zerosLocal[queryOffset + gradWeightId * baseOffsetUb], topGradLocal[query * embedDims], wv1Local, embedDims);
-
+template <typename T>
+__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::StoreGradTogether()
+{
+    SetFlag<HardEvent::V_MTE3>(eventIdVToMte3);
+    WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
+    if (isDeterministic) {
+        PipeBarrier<PIPE_MTE3>();
+    }
     if constexpr (!std::is_same<T, float>::value) {
-        SetFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-        WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-        if (isDeterministic) {
-            PipeBarrier<PIPE_MTE3>();
-        }
         DataCopyPad(gradValueWsGm[offsetValue + hLowPtrOffset + wLowPtrOffset], mid1Local[queryOffset],
                     copyOutParamsWs);
         DataCopyPad(gradValueWsGm[offsetValue + hLowPtrOffset + wLowPtrOffset + wStride], mid2Local[queryOffset],
@@ -143,11 +164,6 @@ __aicore__ inline void MultiScaleDeformableAttentionGrad<T>::ComputeGradTogether
         DataCopyPad(gradValueWsGm[offsetValue + hLowPtrOffset + wLowPtrOffset + hStride + wStride],
                     mid4Local[queryOffset], copyOutParamsWs);
     } else {
-        SetFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-        WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
-        if (isDeterministic) {
-            PipeBarrier<PIPE_MTE3>();
-        }
         DataCopyPad(gradValueGm[offsetValue + hLowPtrOffset + wLowPtrOffset], mid1Local[queryOffset], copyOutParams);
         DataCopyPad(gradValueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + wStride], mid2Local[queryOffset],
                     copyOutParams);
@@ -156,6 +172,29 @@ __aicore__ inline void MultiScaleDeformableAttentionGrad<T>::ComputeGradTogether
         DataCopyPad(gradValueGm[offsetValue + hLowPtrOffset + wLowPtrOffset + hStride + wStride],
                     mid4Local[queryOffset], copyOutParams);
     }
+}
+
+template <typename T>
+__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::ComputeGradTogether(float distLH, float distLW, float w1,
+                                                                                 float w2, float w3, float w4,
+                                                                                 float attentionWeight)
+{
+    if constexpr (!std::is_same<T, float>::value) {
+        LoadGradTogetherHalf(attentionWeight, w1, w2, w3, w4);
+    } else {
+        LoadGradTogetherFloat(attentionWeight, w1, w2, w3, w4);
+    }
+
+    Muls(wv1Local, zerosLocal[v1Id * embedDims + queryOffsetv + FOUR * baseOffsetUb], w1, embedDims);
+    Muls(wv2Local, zerosLocal[v2Id * embedDims + queryOffsetv + FOUR * baseOffsetUb], w2, embedDims);
+    Muls(wv3Local, zerosLocal[v3Id * embedDims + queryOffsetv + FOUR * baseOffsetUb], w3, embedDims);
+    Muls(wv4Local, zerosLocal[v4Id * embedDims + queryOffsetv + FOUR * baseOffsetUb], w4, embedDims);
+
+    ComputeGradTogetherLocation(distLH, distLW);
+
+    AccumulateGradWeight();
+
+    StoreGradTogether();
 }
 
 template <typename T>
@@ -197,13 +236,8 @@ __aicore__ inline void MultiScaleDeformableAttentionGrad<T>::GridSampleCompute()
 }
 
 template <typename T>
-__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::Compute(uint64_t taskIdx)
+__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::LoadLocationAndWeight()
 {
-    ScalarUpdate(taskIdx);
-
-    WaitFlag<HardEvent::V_MTE2>(eventIdVToMte2);
-    Duplicate(zerosLocal, (float)0, eightBuffer * numQueriesAlign * embedDims);
-
     if constexpr (!std::is_same<T, float>::value) {
         DataCopyPad(locWHalfView[twoBuffer * numQueriesAlign], locationGm[offsetLocation + nqloop * maxUbNum],
                     copyParams, padParamsFloat);
@@ -243,7 +277,11 @@ __aicore__ inline void MultiScaleDeformableAttentionGrad<T>::Compute(uint64_t ta
         SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
         WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
     }
+}
 
+template <typename T>
+__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::LoadTopGrad()
+{
     if constexpr (!std::is_same<T, float>::value) {
         auto stagingInHalf = stagingInUb.Get<T>();
         for (query = 0; query < thisCycleNum; query++) {
@@ -262,31 +300,11 @@ __aicore__ inline void MultiScaleDeformableAttentionGrad<T>::Compute(uint64_t ta
         }
         SetFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
     }
+}
 
-    Adds(imLocal, imLocal, CONV_CONSTANT, TWO * thisCycleNumAlign);
-    Cast(lowLocal, imLocal, RoundMode::CAST_FLOOR, TWO * thisCycleNumAlign);
-    Cast(lowFloatLocal, lowLocal, RoundMode::CAST_NONE, TWO * thisCycleNumAlign);
-    Sub(distLowLocal, imLocal, lowFloatLocal, TWO * thisCycleNumAlign);
-    Mul(w4Local, distLowLocal[thisCycleNumAlign], distLowLocal, thisCycleNumAlign);
-    SetFlag<HardEvent::V_S>(eventIdVToS);
-
-    if constexpr (std::is_same<T, float>::value) {
-        WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
-    }
-    GridSampleCompute();
-    SetFlag<HardEvent::V_MTE2>(eventIdVToMte2);
-
-    Mul(zerosLocal[gradWWeightId * baseOffsetUb], zerosLocal[topGradValueId * baseOffsetUb],
-        zerosLocal[gradWWeightId * baseOffsetUb], thisCycleNum * embedDims);
-    Mul(zerosLocal[gradHWeightId * baseOffsetUb], zerosLocal[topGradValueId * baseOffsetUb],
-        zerosLocal[gradHWeightId * baseOffsetUb], thisCycleNum * embedDims);
-    Muls(zerosLocal[gradWWeightId * baseOffsetUb], zerosLocal[gradWWeightId * baseOffsetUb], (float)w,
-         thisCycleNum * embedDims);
-    Muls(zerosLocal[gradHWeightId * baseOffsetUb], zerosLocal[gradHWeightId * baseOffsetUb], (float)h,
-         thisCycleNum * embedDims);
-
-    WaitFlag<HardEvent::MTE3_S>(eventIdMte3ToS);
-
+template <typename T>
+__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::ReduceAndStoreGrad()
+{
     if constexpr (!std::is_same<T, float>::value) {
         Sum(weightSumLocal, zerosLocal[gradWeightId * baseOffsetUb], sumParams);
         PipeBarrier<PIPE_V>();
@@ -324,6 +342,43 @@ __aicore__ inline void MultiScaleDeformableAttentionGrad<T>::Compute(uint64_t ta
         WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3Y);
         DataCopyPad(gradLocationGm[offsetLocation + numQueries + nqloop * maxUbNum], yLocal, copyParams);
     }
+}
+
+template <typename T>
+__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::Compute(uint64_t taskIdx)
+{
+    ScalarUpdate(taskIdx);
+
+    WaitFlag<HardEvent::V_MTE2>(eventIdVToMte2);
+    Duplicate(zerosLocal, (float)0, eightBuffer * numQueriesAlign * embedDims);
+
+    LoadLocationAndWeight();
+    LoadTopGrad();
+
+    Adds(imLocal, imLocal, CONV_CONSTANT, TWO * thisCycleNumAlign);
+    Cast(lowLocal, imLocal, RoundMode::CAST_FLOOR, TWO * thisCycleNumAlign);
+    Cast(lowFloatLocal, lowLocal, RoundMode::CAST_NONE, TWO * thisCycleNumAlign);
+    Sub(distLowLocal, imLocal, lowFloatLocal, TWO * thisCycleNumAlign);
+    Mul(w4Local, distLowLocal[thisCycleNumAlign], distLowLocal, thisCycleNumAlign);
+    SetFlag<HardEvent::V_S>(eventIdVToS);
+
+    if constexpr (std::is_same<T, float>::value) {
+        WaitFlag<HardEvent::MTE2_V>(eventIdMte2ToV);
+    }
+    GridSampleCompute();
+    SetFlag<HardEvent::V_MTE2>(eventIdVToMte2);
+
+    Mul(zerosLocal[gradWWeightId * baseOffsetUb], zerosLocal[topGradValueId * baseOffsetUb],
+        zerosLocal[gradWWeightId * baseOffsetUb], thisCycleNum * embedDims);
+    Mul(zerosLocal[gradHWeightId * baseOffsetUb], zerosLocal[topGradValueId * baseOffsetUb],
+        zerosLocal[gradHWeightId * baseOffsetUb], thisCycleNum * embedDims);
+    Muls(zerosLocal[gradWWeightId * baseOffsetUb], zerosLocal[gradWWeightId * baseOffsetUb], (float)w,
+         thisCycleNum * embedDims);
+    Muls(zerosLocal[gradHWeightId * baseOffsetUb], zerosLocal[gradHWeightId * baseOffsetUb], (float)h,
+         thisCycleNum * embedDims);
+
+    WaitFlag<HardEvent::MTE3_S>(eventIdMte3ToS);
+    ReduceAndStoreGrad();
     SetFlag<HardEvent::MTE3_S>(eventIdMte3ToS);
 }
 
@@ -347,6 +402,13 @@ __aicore__ inline void MultiScaleDeformableAttentionGrad<T>::CastGradValuePass()
     if (chunk > passChunkMax) {
         chunk = passChunkMax;
     }
+    CastGradValueLoop(rangeStart, rangeEnd, chunk);
+}
+
+template <typename T>
+__aicore__ inline void MultiScaleDeformableAttentionGrad<T>::CastGradValueLoop(uint64_t rangeStart, uint64_t rangeEnd,
+                                                                               uint64_t chunk)
+{
     uint64_t numIter = DivCeil(rangeEnd - rangeStart, chunk);
     auto out0 = mid1Ub.Get<T>();
     auto out1 = mid2Ub.Get<T>();
