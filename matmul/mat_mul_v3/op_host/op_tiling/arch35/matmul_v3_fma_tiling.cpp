@@ -18,6 +18,7 @@
 #include "matmul_tiling_registry.h"
 #include "matmul_v3_tiling_strategy.h"
 #include "matmul/common/op_host/math_util_nn.h"
+#include "version/metadef_version.h"
 
 namespace optiling {
 namespace matmul_v3_advanced {
@@ -29,6 +30,7 @@ MM_REGISTER_TILING_TEMPLATE(MatMulV3, MatMulV3FmaTiling, DAV_9202, TO_FMA_MUL);
 
 bool MatMulV3FmaTiling::IsCapable()
 {
+#if defined(METADEF_VERSION_NUM) && METADEF_VERSION_NUM >= 90200000
     // 未使能高精度模式
     if (!args_.isForceGrpAccForFp32) {
         return false;
@@ -48,6 +50,9 @@ bool MatMulV3FmaTiling::IsCapable()
         return false;
     }
     return true;
+#else
+    return false;
+#endif
 }
 
 ge::graphStatus MatMulV3FmaTiling::DoOpTiling()
