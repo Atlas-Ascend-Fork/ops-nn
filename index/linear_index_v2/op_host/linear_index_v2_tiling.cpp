@@ -143,7 +143,7 @@ ge::graphStatus LinearIndexV2Tiling::Init()
             OP_CHECK_IF(idxTensorShapePtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(opName_, "indices_list"),
                         return ge::GRAPH_FAILED);
             auto idxTensorShape = idxTensorShapePtr->GetStorageShape();
-            auto idxShape = 1;
+            uint64_t idxShape = 1;
             for (uint32_t j = 0; j < idxTensorShape.GetDimNum(); j++) {
                 idxShape *= idxTensorShape.GetDim(j);
             }
