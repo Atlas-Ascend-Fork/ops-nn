@@ -52,6 +52,7 @@ static const std::initializer_list<DataType>& GetDtypeSupportList()
 static const int64_t APPROXIMATE_NONE_NUM = 0;
 static const int64_t APPROXIMATE_TANH_NUM = 1;
 static constexpr int64_t SPLIT_FACTOR = 2;
+static constexpr size_t MAX_SUPPORTED_DIM_NUM = 8;
 
 static inline bool CheckNotNull(const aclTensor* gradOutput, const aclTensor* self, const aclTensor* gelu,
                                 const aclTensor* gradInput)
@@ -150,6 +151,15 @@ static inline bool CheckShape(const aclTensor* gradOutput, const aclTensor* self
     OP_CHECK_SHAPE_NOT_EQUAL(gradInput, self, return false);
 
     auto selfDimNum = self->GetViewShape().GetDimNum();
+    if (selfDimNum > MAX_SUPPORTED_DIM_NUM) {
+        const std::string reason = ("input self Dims is " + std::to_string(selfDimNum) + ", should be 1-8D.");
+        const std::string dimNumStr = std::to_string(selfDimNum);
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s", reason.c_str());
+        REPORT_PREDEFINED_ERR_MSG(
+            "EZ0012", (std::vector<const char*>{"param_name", "op_name", "incorrect_dim", "reason"}),
+            (std::vector<const char*>{"self", "aclnnGeGluBackward", dimNumStr.c_str(), reason.c_str()}));
+        return false;
+    }
     if (selfDimNum == 0) {
         selfDimNum = 1;
     }
