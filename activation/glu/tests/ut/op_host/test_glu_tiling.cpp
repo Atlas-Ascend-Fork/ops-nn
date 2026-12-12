@@ -11,6 +11,7 @@
 #include <fstream>
 #include <vector>
 #include <gtest/gtest.h>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "../../../op_host/glu_tiling.h"
 #include "log/log.h"
 #include "register/op_impl_registry.h"
@@ -268,4 +269,91 @@ TEST_F(GluTiling, glu_tiling_singleshape)
     // todo check tiling result
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, 1);
+}
+
+namespace {
+const char* kGluCompileInfo = R"({
+    "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                      "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true, "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nz2nd": false,
+                      "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                      "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                      "CORE_NUM": 40}
+                      })";
+
+const char* kGluCompileInfoZeroUb = R"({
+    "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                      "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true, "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nz2nd": false,
+                      "UB_SIZE": 0, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                      "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                      "CORE_NUM": 40}
+                      })";
+
+void InitGluPlatform(fe::PlatFormInfos& platform_info, const char* compile_info)
+{
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info, soc_infos, aicore_spec, intrinsics);
+    platform_info.Init();
+    platform_info.SetPlatformRes("SoCInfo", soc_infos);
+    platform_info.SetPlatformRes("AICoreSpec", aicore_spec);
+    platform_info.SetCoreNumByCoreType("AICore");
+    platform_info.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+}
+
+gert::KernelRunContextHolder BuildGluTilingParseContext(fe::PlatFormInfos* platform_info, void* compile_info,
+                                                        const char* compile_info_string = kGluCompileInfo)
+{
+    return gert::KernelRunContextFaker()
+        .KernelIONum(2, 1)
+        .Inputs({const_cast<char*>(compile_info_string), reinterpret_cast<void*>(platform_info)})
+        .Outputs({compile_info})
+        .Build();
+}
+
+std::vector<ErrorManager::ErrorItem> RunGluTilingParseAndCollectErrors(gert::KernelRunContextHolder& holder)
+{
+    EXPECT_EQ(ErrorManager::GetInstance().Init(), 0);
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
+    EXPECT_EQ(
+        gert::OpImplRegistry::GetInstance().GetOpImpl("GLU")->tiling_parse(holder.GetContext<gert::KernelContext>()),
+        ge::GRAPH_FAILED);
+    return manager.GetRawErrorMessages();
+}
+
+void ExpectSingleReportWithReason(const std::vector<ErrorManager::ErrorItem>& reports, const std::string& reason)
+{
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_NE(reports[0].args_map.at("reason").find(reason), std::string::npos) << reports[0].args_map.at("reason");
+}
+} // namespace
+
+TEST_F(GluTiling, glu_tiling_prepare_reports_unreadable_compile_info)
+{
+    fe::PlatFormInfos platform_info;
+    InitGluPlatform(platform_info, kGluCompileInfo);
+    auto holder = BuildGluTilingParseContext(&platform_info, nullptr);
+    const auto reports = RunGluTilingParseAndCollectErrors(holder);
+    ExpectSingleReportWithReason(reports, "could not read the compile information");
+}
+
+TEST_F(GluTiling, glu_tiling_prepare_reports_invalid_core_num)
+{
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::GluCompileInfo compile_info;
+    auto holder = BuildGluTilingParseContext(&platform_info, &compile_info);
+    const auto reports = RunGluTilingParseAndCollectErrors(holder);
+    ExpectSingleReportWithReason(reports, "vector core number of 0");
+}
+
+TEST_F(GluTiling, glu_tiling_prepare_reports_invalid_ub_size)
+{
+    fe::PlatFormInfos platform_info;
+    InitGluPlatform(platform_info, kGluCompileInfoZeroUb);
+    optiling::GluCompileInfo compile_info;
+    auto holder = BuildGluTilingParseContext(&platform_info, &compile_info, kGluCompileInfoZeroUb);
+    const auto reports = RunGluTilingParseAndCollectErrors(holder);
+    ExpectSingleReportWithReason(reports, "UB size of 0 bytes");
 }
