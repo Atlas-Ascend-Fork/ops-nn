@@ -9,7 +9,13 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
-"""foreach_sinh 三方 Golden — 双曲正弦。"""
+"""foreach_sinh 三方 Golden — 双曲正弦。
+
+- golden（参考基准）：float64 计算后回写 dtype，无中间溢出。
+- third_party（三方）：使用真实框架实现 ``torch._foreach_sinh``，不再用与算子同构的
+  ``e^(|x|-ln2)`` 公式做模拟。这样 cross_check 才是真正的三方交叉校验：NPU /
+  float64 参考 / 独立框架实现 各自独立。
+"""
 
 __spec__ = {
     "foreach_sinh": "ForeachSinhKernelSpec",
@@ -22,39 +28,26 @@ import torch
 from ttk.utilities.dtypes import numpy_to_torch_tensor, torch_to_numpy_tensor
 
 
-_LN2 = 0.6931471805599453
-
-
 def _sinh_high_precision(tensors):
-    # torch CPU float32 sinh evaluates exp(x) first, which overflows at
-    # ln(FLT_MAX)~=88.72, i.e. before sinh itself overflows at
-    # asinh(FLT_MAX)~=89.416, and wrongly returns +-inf. Use float64 as the
-    # reference (no early overflow) and cast back so the boundary matches the operator.
+    # float64 reference: torch CPU float32 sinh may evaluate exp(x) before the
+    # subtraction and overflow earlier than sinh itself; float64 has no such
+    # intermediate overflow, so cast back afterwards to keep the dtype boundary.
     return [torch.sinh(t.to(torch.float64)).to(t.dtype) for t in tensors]
 
 
-def _sinh_overflow_safe(tensors):
-    # Same e^(|x|-ln2) form the operator uses: e^|x| would overflow ~0.7
-    # earlier than sinh, so subtracting ln2 from the exponent inside float32
-    # keeps the overflow boundary at asinh(FLT_MAX) instead of ln(FLT_MAX).
-    result = []
-    for t in tensors:
-        xf = t.to(torch.float32)
-        ax = xf.abs()
-        y = torch.exp(ax - _LN2) - torch.exp(-ax - _LN2)
-        result.append(torch.copysign(y, xf).to(t.dtype))
-    return result
-
-
-_TOLERANCE = {
-    "float16": {"standard": "cross_check", "level": "L0"},
-    "float32": {"standard": "cross_check", "level": "L0"},
-    "bfloat16": {"standard": "cross_check", "level": "L0"},
-}
+def _as_torch_list(x):
+    """Accepts either torch.Tensor or numpy.ndarray inputs (kernel vs aclnn/e2e)."""
+    return [
+        t
+        if isinstance(t, torch.Tensor)
+        else numpy_to_torch_tensor(np.ascontiguousarray(t))
+        for t in x
+    ]
 
 
 def _remote_third_party(x, **kwargs):
-    return _sinh_overflow_safe(x)
+    # Real independent implementation: the framework's own foreach_sinh.
+    return list(torch._foreach_sinh(_as_torch_list(x)))
 
 
 class _TorchForeachSinhE2EImpl:
@@ -64,6 +57,13 @@ class _TorchForeachSinhE2EImpl:
 
 _THIRD_PARTY = {"torch": _remote_third_party}
 _E2E_THIRD_PARTY = {"torch": _TorchForeachSinhE2EImpl}
+
+
+_TOLERANCE = {
+    "float16": {"standard": "cross_check", "level": "L0"},
+    "float32": {"standard": "cross_check", "level": "L0"},
+    "bfloat16": {"standard": "cross_check", "level": "L0"},
+}
 
 
 class ForeachSinhKernelSpec:
