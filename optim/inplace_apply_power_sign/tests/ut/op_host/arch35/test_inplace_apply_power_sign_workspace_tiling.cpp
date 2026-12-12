@@ -35,7 +35,7 @@ protected:
     }
 
     void CheckWorkspace(int64_t elements, size_t workspaceCapacity, ge::graphStatus expectedStatus, int scenario = 0,
-                        const char* expectedCode = "EZ1008")
+                        const char* expectedCode = "EZ9999")
     {
         const auto registry = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry();
         ASSERT_NE(registry, nullptr);
@@ -187,7 +187,7 @@ TEST_F(InplaceApplyPowerSignWorkspaceTest, RejectsInsufficientWorkspaceCapacity)
 TEST_F(InplaceApplyPowerSignWorkspaceTest, ValidationReportsSpecificErrorOnce)
 {
     const char* codes[] = {"EZ0019", "EZ0019", "EZ0009", "EZ0010", "EZ0012",
-                           "EZ0009", "EZ0009", "EZ1008", "EZ1008", "EZ1008"};
+                           "EZ0009", "EZ0009", "EZ9999", "EZ9999", "EZ9999"};
     for (int scenario = 1; scenario <= 10; ++scenario) {
         SCOPED_TRACE(scenario);
         CheckWorkspace(16, 1, ge::GRAPH_FAILED, scenario, codes[scenario - 1]);

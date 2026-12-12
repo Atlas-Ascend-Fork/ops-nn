@@ -323,14 +323,18 @@ ge::graphStatus FusedMulApplyMomentumTiling::GetShapeInfo()
     coreNum_ = platform.GetCoreNumAiv();
     platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize_);
     if (coreNum_ <= 0 || ubSize_ < static_cast<uint64_t>(kScalarBufBytes + kPhysNodes * kUBAlignBytes)) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "runtime platform resources", "coreNum or ubSize",
+        const std::string resourceValues = "coreNum=" + std::to_string(coreNum_) +
+                                           ", ubSize=" + std::to_string(ubSize_) + " bytes, required ubSize >= " +
+                                           std::to_string(kScalarBufBytes + kPhysNodes * kUBAlignBytes) + " bytes";
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "runtime platform resources", resourceValues.c_str(),
                                               "requires positive AIV cores and sufficient UB");
         return ge::GRAPH_FAILED;
     }
     size_t numInputs = ctx_->GetComputeNodeInfo()->GetInputsNum();
     size_t numOutputs = ctx_->GetComputeNodeInfo()->GetOutputsNum();
     if (numInputs != 6 || numOutputs != 2) {
-        OP_LOGE(opName, "Expected six inputs and two outputs");
+        OP_LOGE(opName, "Expected 6 inputs and 2 outputs, but got numInputs=%zu, numOutputs=%zu", numInputs,
+                numOutputs);
         return ge::GRAPH_FAILED;
     }
     for (size_t i = 0; i < numInputs + numOutputs; ++i) {
@@ -359,14 +363,18 @@ ge::graphStatus FusedMulApplyMomentumTiling::GetShapeInfo()
         auto varShape = ctx_->GetInputShape(0)->GetStorageShape();
         auto accumShape = ctx_->GetInputShape(1)->GetStorageShape();
         if (varShape != accumShape) {
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName, "var, accum", "var shape != accum shape",
+            const std::string shapeMsg = "var=" + Arr2String(rawInputShapes_[0].data(), rawInputShapes_[0].size()) +
+                                         ", accum=" + Arr2String(rawInputShapes_[1].data(), rawInputShapes_[1].size());
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName, "var, accum", shapeMsg.c_str(),
                                                    "var, accum and x1 must have identical shapes");
             return ge::GRAPH_FAILED;
         }
         if (numInputs >= 4) {
             auto x1Shape = ctx_->GetInputShape(3)->GetStorageShape();
             if (varShape != x1Shape) {
-                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName, "var, x1", "var shape != x1 shape",
+                const std::string shapeMsg = "var=" + Arr2String(rawInputShapes_[0].data(), rawInputShapes_[0].size()) +
+                                             ", x1=" + Arr2String(rawInputShapes_[3].data(), rawInputShapes_[3].size());
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName, "var, x1", shapeMsg.c_str(),
                                                        "var, accum and x1 must have identical shapes");
                 return ge::GRAPH_FAILED;
             }
@@ -423,11 +431,20 @@ ge::graphStatus FusedMulApplyMomentumTiling::GetShapeInfo()
         const auto* desc = ctx_->GetOutputDesc(i);
         OP_CHECK_NULL_WITH_CONTEXT(ctx_, desc);
         if (desc->GetDataType() != dtype) {
-            OP_LOGE(opName, "Output dtype must match var dtype");
+            OP_LOGE(opName, "Output[%zu] dtype %s must match var dtype %s", i,
+                    ge::TypeUtils::DataTypeToSerialString(desc->GetDataType()).c_str(),
+                    ge::TypeUtils::DataTypeToSerialString(dtype).c_str());
             return ge::GRAPH_FAILED;
         }
         if (ctx_->GetOutputShape(i)->GetStorageShape() != ctx_->GetInputShape(0)->GetStorageShape()) {
-            OP_LOGE(opName, "Output shape must match var shape");
+            const auto outputShape = ctx_->GetOutputShape(i)->GetStorageShape();
+            std::vector<int64_t> outputDims;
+            for (size_t d = 0; d < outputShape.GetDimNum(); ++d) {
+                outputDims.push_back(outputShape.GetDim(d));
+            }
+            OP_LOGE(opName, "Output[%zu] shape %s must match var shape %s", i,
+                    Arr2String(outputDims.data(), outputDims.size()).c_str(),
+                    Arr2String(rawInputShapes_[0].data(), rawInputShapes_[0].size()).c_str());
             return ge::GRAPH_FAILED;
         }
     }
@@ -475,8 +492,8 @@ ge::graphStatus FusedMulApplyMomentumTiling::GetShapeInfo()
         rank_ = 1;
     }
 
-    OP_LOGI(opName, "GetShapeInfo done rank %ld dtype %ld ub %llu core %lu", rank_, dtypeSize_,
-            static_cast<unsigned long long>(ubSize_), static_cast<unsigned long>(coreNum_));
+    OP_LOGI(opName, "GetShapeInfo done: rank=%ld, dtypeSize=%ld bytes, ubSize=%llu bytes, coreNum=%lu cores.", rank_,
+            dtypeSize_, static_cast<unsigned long long>(ubSize_), static_cast<unsigned long>(coreNum_));
 
     if (!CheckBroadcastShape(normalInputShapes_, normalOutputShapes_, rank_)) {
         return ge::GRAPH_FAILED;

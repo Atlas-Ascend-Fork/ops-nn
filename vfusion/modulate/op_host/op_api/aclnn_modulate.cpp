@@ -63,7 +63,7 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* scaleOptiona
     if (scaleOptional != nullptr) {
         OP_CHECK_DTYPE_NOT_SUPPORT(scaleOptional, supportList, return false);
         if (self->GetDataType() != scaleOptional->GetDataType()) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dtype of self [%s], scaleOptional [%s] need to be the same.",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dtype of self [%s] and scaleOptional [%s] must be the same.",
                     op::ToString(self->GetDataType()).GetString(),
                     op::ToString(scaleOptional->GetDataType()).GetString());
             return false;
@@ -72,14 +72,14 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* scaleOptiona
     if (shiftOptional != nullptr) {
         OP_CHECK_DTYPE_NOT_SUPPORT(shiftOptional, supportList, return false);
         if (self->GetDataType() != shiftOptional->GetDataType()) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dtype of self [%s], shiftOptional [%s] need to be the same.",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dtype of self [%s] and shiftOptional [%s] must be the same.",
                     op::ToString(self->GetDataType()).GetString(),
                     op::ToString(shiftOptional->GetDataType()).GetString());
             return false;
         }
     }
     if (self->GetDataType() != out->GetDataType()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dtype of self [%s], out [%s] need to be the same.",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dtype of self [%s] and out [%s] must be the same.",
                 op::ToString(self->GetDataType()).GetString(), op::ToString(out->GetDataType()).GetString());
         return false;
     }
@@ -123,7 +123,7 @@ static bool CheckShape(const aclTensor* self, const aclTensor* scaleOptional, co
     if (self->GetStorageFormat() != op::Format::FORMAT_ND ||
         (scaleOptional != nullptr && scaleOptional->GetStorageFormat() != op::Format::FORMAT_ND) ||
         (shiftOptional != nullptr && shiftOptional->GetStorageFormat() != op::Format::FORMAT_ND)) {
-        OP_LOGW("aclnnModulate only supports ND format");
+        OP_LOGW("aclnnModulate only supports ND format.");
     }
     // self的维度必须为3
     if (selfDimNum != 3) {

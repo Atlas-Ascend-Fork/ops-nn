@@ -60,7 +60,7 @@ static bool IsFormatSupported(const aclTensor* t, const char* name)
 {
     if (std::find(FORMAT_SUPPORT_LIST.begin(), FORMAT_SUPPORT_LIST.end(), t->GetStorageFormat()) ==
         FORMAT_SUPPORT_LIST.end()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s format only support ND/NCL, actual %s.", name,
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s format only supports ND/NCL, actual %s.", name,
                 op::ToString(t->GetStorageFormat()).GetString());
         return false;
     }
@@ -160,7 +160,7 @@ static bool CheckDtypeValid(const aclTensor* input, const aclTensor* hx, const a
 
     if (batchSizes != nullptr) {
         if (batchSizes->GetStorageFormat() != Format::FORMAT_ND) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "batchSizes format only support ND");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "batchSizes format only supports ND.");
             return false;
         }
     }

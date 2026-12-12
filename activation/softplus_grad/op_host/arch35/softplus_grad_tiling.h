@@ -34,7 +34,9 @@ inline bool IsSoftplusGradRankSupported(const gert::Shape& shape)
     return shape.GetDimNum() <= MAX_SOFTPLUS_GRAD_RANK;
 }
 
-inline bool IsSoftplusGradKnownElementCountSupported(const gert::Shape& shape)
+inline bool IsSoftplusGradKnownElementCountSupported(const gert::Shape& shape, uint64_t* countBeforeOverflow = nullptr,
+                                                     int64_t* overflowingDim = nullptr,
+                                                     size_t* overflowingDimIndex = nullptr)
 {
     uint64_t totalElements = 1;
     constexpr uint64_t maxElements = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
@@ -45,6 +47,15 @@ inline bool IsSoftplusGradKnownElementCountSupported(const gert::Shape& shape)
         }
         const uint64_t knownDim = static_cast<uint64_t>(dim);
         if (totalElements > maxElements / knownDim) {
+            if (countBeforeOverflow != nullptr) {
+                *countBeforeOverflow = totalElements;
+            }
+            if (overflowingDim != nullptr) {
+                *overflowingDim = dim;
+            }
+            if (overflowingDimIndex != nullptr) {
+                *overflowingDimIndex = i;
+            }
             return false;
         }
         totalElements *= knownDim;

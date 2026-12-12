@@ -31,12 +31,11 @@
 
 namespace optiling {
 
+// 内部状态类失败统一走 OP_LOGE 自带的 EZ9999 内部错误码上报，
+// 不占用用户错误码段（EZ1008 注册项缺 Possible Cause/Symptom，用户无法闭环）。
 static ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    OP_LOGE(opName, "%s", reason.c_str());
     return ge::GRAPH_FAILED;
 }
 
@@ -82,7 +81,9 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t* u
     OP_CHECK_IF(*coreNum == 0, ReportTilingFailure(context->GetNodeName(), "Available vector core count is zero"),
                 return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, *ubSize);
-    OP_CHECK_IF(*ubSize == 0, ReportTilingFailure(context->GetNodeName(), "UB size is zero"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(*ubSize == 0,
+                ReportTilingFailure(context->GetNodeName(), "Invalid UB size: current=0 bytes, expected > 0 bytes."),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -278,9 +279,9 @@ static ge::graphStatus ComputeTiling(gert::TilingContext* context, int64_t dim0,
     OP_CHECK_IF(ubSize > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ||
                     ubSize < static_cast<uint64_t>(SCALAR_BUFFER_BYTES + elemAlign * perElemBudget),
                 ReportTilingFailure(context->GetNodeName(),
-                                    "UB cannot hold one aligned tile; ubSize=" + std::to_string(ubSize) +
-                                        " bytes, required minimum=" +
-                                        std::to_string(SCALAR_BUFFER_BYTES + elemAlign * perElemBudget) + " bytes"),
+                                    "Invalid UB size: ubSize=" + std::to_string(ubSize) + " bytes, expected [" +
+                                        std::to_string(SCALAR_BUFFER_BYTES + elemAlign * perElemBudget) +
+                                        ", INT64_MAX] bytes for one aligned tile."),
                 return ge::GRAPH_FAILED);
     int64_t maxElemNum = FloorDiv(static_cast<int64_t>(ubSize) - SCALAR_BUFFER_BYTES, perElemBudget);
     maxElemNum = std::min(maxElemNum, static_cast<int64_t>(std::numeric_limits<int32_t>::max()));
@@ -307,7 +308,7 @@ static ge::graphStatus ComputeTiling(gert::TilingContext* context, int64_t dim0,
 
 static ge::graphStatus InplaceApplyPowerSignTilingFunc(gert::TilingContext* context)
 {
-    if (!ops::HasInplaceApplyPowerSignRequiredIo(context, "EZ1008")) {
+    if (!ops::HasInplaceApplyPowerSignRequiredIo(context)) {
         return ge::GRAPH_FAILED;
     }
     OP_LOGI(context->GetNodeName(), "Enter InplaceApplyPowerSignTilingFunc");
