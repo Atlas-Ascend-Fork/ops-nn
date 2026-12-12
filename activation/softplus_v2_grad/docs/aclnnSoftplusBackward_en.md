@@ -36,6 +36,10 @@
   \end{cases}
   $$
 
+<!-- npu="950" id8 -->
+- On <term>Ascend 950PR&950DT products</term>, the backward formula follows PyTorch CUDA's `torch.ops.aten.softplus_backward`, with the **known limitation** that exponential overflow can produce `NaN`.
+<!-- end id8 -->
+
 ## Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call "aclnnSoftplusBackwardGetWorkspaceSize" to obtain the workspace size required for computation and the executor that contains the operator computation flow. Then call "aclnnSoftplusBackward" to execute the computation.

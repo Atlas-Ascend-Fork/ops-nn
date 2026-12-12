@@ -99,7 +99,7 @@ aclnnStatus aclnnSoftMarginLossBackward(
         <td class="tg-0pky">shape must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> with self and target.<br>The data type must satisfy the data type derivation rule with the data types of self and target (see also <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>).</td>
         <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
         <td class="tg-0pky">ND</td>
-        <td class="tg-0pky">1-8</td>
+        <td class="tg-0pky">0-8</td>
         <td class="tg-0pky">√</td>
       </tr>
       <tr>
@@ -109,7 +109,7 @@ aclnnStatus aclnnSoftMarginLossBackward(
         <td class="tg-0pky">The shape must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> with gradOutput and target.<br>The data type and the data types of gradOutput and target must satisfy the data type derivation rule (see also <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">mutual conversion relationship</a>).</td>
         <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
         <td class="tg-0pky">ND</td>
-        <td class="tg-0pky">1-8</td>
+        <td class="tg-0pky">0-8</td>
         <td class="tg-0pky">√</td>
       </tr>
       <tr>
@@ -119,7 +119,7 @@ aclnnStatus aclnnSoftMarginLossBackward(
         <td class="tg-0pky">The shape must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> with gradOutput and self.<br>The data type and the data types of gradOutput and self must satisfy the data type derivation rule (see also <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">mutual conversion relationship</a>).</td>
         <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
         <td class="tg-0pky">ND</td>
-        <td class="tg-0pky">1-8</td>
+        <td class="tg-0pky">0-8</td>
         <td class="tg-0pky">√</td>
       </tr>
       <tr>
@@ -139,7 +139,7 @@ aclnnStatus aclnnSoftMarginLossBackward(
         <td class="tg-0pky">The shape is the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> result of gradOutput, self, and target.</td>
         <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
         <td class="tg-0pky">ND</td>
-        <td class="tg-0pky">1-8</td>
+        <td class="tg-0pky">0-8</td>
         <td class="tg-0pky">√</td>
       </tr>
       <tr>
@@ -188,8 +188,8 @@ aclnnStatus aclnnSoftMarginLossBackward(
         <td class="tg-0pky">The passed gradOutput, self, target, or out is a null pointer.</td>
       </tr>
       <tr>
-        <td class="tg-0pky" rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-        <td class="tg-0pky" rowspan="3">161002</td>
+        <td class="tg-0pky" rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+        <td class="tg-0pky" rowspan="4">161002</td>
         <td class="tg-0pky">The data type of gradOutput, self, target, or out is not within the supported range.</td>
       </tr>
       <tr>
@@ -197,6 +197,9 @@ aclnnStatus aclnnSoftMarginLossBackward(
       </tr>
       <tr>
         <td class="tg-0pky">The shape of gradOutput, self, and target after <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> is inconsistent with that of out.</td>
+      </tr>
+      <tr>
+        <td class="tg-0pky">The value of reduction is outside the supported range (0, 1, or 2).</td>
       </tr>
     </tbody>
     </table>

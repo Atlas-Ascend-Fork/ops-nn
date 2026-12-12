@@ -28,6 +28,8 @@ English | [简体中文](./README.md)
 
   When $\beta \cdot self > threshold$, the gradient degenerates to 1.0 (that is, $gradInput = gradOutput$).
 
+- On <term>Ascend 950PR&950DT products</term>, the backward formula follows PyTorch CUDA's `torch.ops.aten.softplus_backward`, with the **known limitation** that exponential overflow can produce `NaN`.
+
 ## Parameters
 
 <table style="undefined;table-layout: fixed; width: 900px"><colgroup>

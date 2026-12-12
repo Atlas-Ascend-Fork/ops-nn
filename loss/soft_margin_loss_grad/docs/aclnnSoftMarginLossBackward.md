@@ -97,7 +97,7 @@ aclnnStatus aclnnSoftMarginLossBackward(
         <td class="tg-0pky">shape需要与self和target满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>数据类型与self、target的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</td>
         <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
         <td class="tg-0pky">ND</td>
-        <td class="tg-0pky">1-8</td>
+        <td class="tg-0pky">0-8</td>
         <td class="tg-0pky">√</td>
       </tr>
       <tr>
@@ -107,7 +107,7 @@ aclnnStatus aclnnSoftMarginLossBackward(
         <td class="tg-0pky">shape需要与gradOutput、target满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>数据类型与gradOutput、target的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</td>
         <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
         <td class="tg-0pky">ND</td>
-        <td class="tg-0pky">1-8</td>
+        <td class="tg-0pky">0-8</td>
         <td class="tg-0pky">√</td>
       </tr>
       <tr>
@@ -117,7 +117,7 @@ aclnnStatus aclnnSoftMarginLossBackward(
         <td class="tg-0pky">shape需要与gradOutput、self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>数据类型与gradOutput、self的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</td>
         <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
         <td class="tg-0pky">ND</td>
-        <td class="tg-0pky">1-8</td>
+        <td class="tg-0pky">0-8</td>
         <td class="tg-0pky">√</td>
       </tr>
       <tr>
@@ -137,7 +137,7 @@ aclnnStatus aclnnSoftMarginLossBackward(
         <td class="tg-0pky">shape为gradOutput、self、target的<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>结果。</td>
         <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
         <td class="tg-0pky">ND</td>
-        <td class="tg-0pky">1-8</td>
+        <td class="tg-0pky">0-8</td>
         <td class="tg-0pky">√</td>
       </tr>
       <tr>

@@ -23,7 +23,7 @@
 namespace {
 
 ge::graphStatus RunTiling(ge::DataType predictDtype, ge::DataType labelDtype, ge::DataType doutDtype,
-                          ge::DataType gradientDtype, const std::string& reduction)
+                          ge::DataType gradientDtype, const std::string& reduction, const gert::StorageShape& shape)
 {
     std::map<std::string, std::string> socInfos;
     std::map<std::string, std::string> aicoreSpec;
@@ -34,8 +34,8 @@ ge::graphStatus RunTiling(ge::DataType predictDtype, ge::DataType labelDtype, ge
 
     fe::PlatFormInfos platformInfo;
     platformInfo.Init();
-    gert::StorageShape inputShape = {{2, 2}, {2, 2}};
-    gert::StorageShape outputShape = {{2, 2}, {2, 2}};
+    gert::StorageShape inputShape = shape;
+    gert::StorageShape outputShape = shape;
     auto tilingData = gert::TilingData::CreateCap(4096);
     auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
     auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
@@ -72,9 +72,22 @@ ge::graphStatus RunTiling(ge::DataType predictDtype, ge::DataType labelDtype, ge
     return opImpl->tiling(context);
 }
 
+ge::graphStatus RunTiling(ge::DataType predictDtype, ge::DataType labelDtype, ge::DataType doutDtype,
+                          ge::DataType gradientDtype, const std::string& reduction)
+{
+    const gert::StorageShape shape = {{2, 2}, {2, 2}};
+    return RunTiling(predictDtype, labelDtype, doutDtype, gradientDtype, reduction, shape);
+}
+
 TEST(SoftMarginLossGradTiling, AcceptsValidParams)
 {
     EXPECT_EQ(RunTiling(ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, "mean"), ge::GRAPH_SUCCESS);
+}
+
+TEST(SoftMarginLossGradTiling, FlattensIdenticalHighRankInputs)
+{
+    const gert::StorageShape shape = {{2, 2, 2, 2, 2}, {2, 2, 2, 2, 2}};
+    EXPECT_EQ(RunTiling(ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, "mean", shape), ge::GRAPH_SUCCESS);
 }
 
 TEST(SoftMarginLossGradTiling, RejectsInvalidReduction)

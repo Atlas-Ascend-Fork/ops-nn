@@ -53,6 +53,16 @@ static ge::graphStatus InferShape4SoftMarginLossGrad(gert::InferShapeContext* co
     gert::Shape* out = context->GetOutputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, out);
 
+    // 任一输入为完整未知 rank（整 shape [-2]）时，输出保持完整未知 rank，不进入逐维广播。
+    auto isUnknownRank = [](const gert::Shape* s) -> bool {
+        return s->GetDimNum() == 1 && s->GetDim(0) == UNKNOWN_DIM_NUM;
+    };
+    if (isUnknownRank(s0) || isUnknownRank(s1) || isUnknownRank(s2)) {
+        out->SetDimNum(1);
+        out->SetDim(0, UNKNOWN_DIM_NUM);
+        return ge::GRAPH_SUCCESS;
+    }
+
     size_t r = s0->GetDimNum();
     r = std::max(r, s1->GetDimNum());
     r = std::max(r, s2->GetDimNum());
