@@ -15,7 +15,11 @@
 #include <vector>
 
 #include "ge/fusion/pass/fusion_base_pass.h"
+#if __has_include("ge_common/ge_common_api_types.h")
 #include "ge_common/ge_common_api_types.h"
+#else
+#include "ge_common/ge_api_types.h"
+#endif
 #include "graph/graph.h"
 #include "register/register_custom_pass.h"
 
