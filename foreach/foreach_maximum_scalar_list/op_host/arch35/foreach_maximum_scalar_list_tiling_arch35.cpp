@@ -180,15 +180,6 @@ static ge::graphStatus ForeachMaximumScalarListTilingFunc(gert::TilingContext* c
                  std::string(ge::TypeUtils::DataTypeToSerialString(dataType)) + "]")
                     .c_str()),
             return ge::GRAPH_FAILED);
-        // 校验 y 的 storage format 与 x 一致
-        OP_CHECK_IF(outputDesc->GetStorageFormat() != tensorDesc->GetStorageFormat(),
-                    OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-                        context->GetNodeName(), "y",
-                        ge::TypeUtils::FormatToSerialString(outputDesc->GetStorageFormat()).c_str(),
-                        ("The storage format of y must be the same as x, which is " +
-                         ge::TypeUtils::FormatToSerialString(tensorDesc->GetStorageFormat()))
-                            .c_str()),
-                    return ge::GRAPH_FAILED);
         const gert::Shape& outputStorageShape = outputShape->GetStorageShape();
         // 校验 y 的维度不超过 8 维
         OP_CHECK_IF(outputStorageShape.GetDimNum() > MAX_DIM_NUM,

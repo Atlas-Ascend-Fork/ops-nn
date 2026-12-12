@@ -406,19 +406,3 @@ TEST_F(ForeachMaximumScalarListTilingTest, test_tiling_empty_x_nonempty_scalars_
                                               {}, {0, 1}, {0}, &compileInfo, 64, 262144, 4096);
     ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
 }
-
-// 反向：x 为 FORMAT_ND，y 为 FORMAT_NCHW，storage format 不一致，Tiling 应失败
-TEST_F(ForeachMaximumScalarListTilingTest, test_tiling_output_format_mismatch_001)
-{
-    ForeachMaximumScalarListCompileInfo compileInfo;
-    gert::TilingContextPara tilingContextPara("ForeachMaximumScalarList",
-                                              {
-                                                  {{{4, 4}, {4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                                  {{{1}, {1}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                              },
-                                              {
-                                                  {{{4, 4}, {4, 4}}, ge::DT_FLOAT, ge::FORMAT_NCHW},
-                                              },
-                                              &compileInfo, 64, 262144, 4096);
-    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
-}
