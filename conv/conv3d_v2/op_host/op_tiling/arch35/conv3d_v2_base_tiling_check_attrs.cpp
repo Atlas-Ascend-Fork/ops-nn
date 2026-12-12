@@ -423,7 +423,10 @@ ge::graphStatus Conv3dBaseTilingV2::ParseQuantRoundModeLegal()
         OP_LOGW(paramInfo_.nodeType.c_str(),
                 "AscendC: the input round_mode is suggested to be set as an empty string.");
         if (!convBase_.CheckValidString(roundMode, context_)) {
-            OP_LOGE(paramInfo_.nodeType.c_str(), "AscendC: the input round_mode has invalid string.");
+            OP_LOGE_WITHOUT_REPORT(paramInfo_.nodeType.c_str(),
+                                   "AscendC: the input round_mode %s has invalid string, only '0-9', 'a-z', 'A-Z' "
+                                   "and '_' are supported.",
+                                   roundMode.c_str());
             return ge::GRAPH_FAILED;
         }
     }

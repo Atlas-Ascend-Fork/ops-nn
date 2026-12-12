@@ -183,7 +183,8 @@ int main(int argc, char* argv[])
     char* endptr;
     ret = CreateQuantConv2DInGraph(inputTensors, inputOps, outputOps, graph);
     if (ret != SUCCESS) {
-        LOG_PRINT("%s - ERROR - [XIR]: Create ir session using build options failed\n", GetTime().c_str());
+        LOG_PRINT("%s - ERROR - [XIR]: Create quant conv2d graph failed, ret=%d\n", GetTime().c_str(),
+                  static_cast<int32_t>(ret));
         return FAILED;
     }
 
@@ -200,7 +201,15 @@ int main(int argc, char* argv[])
     std::map<AscendString, AscendString> graph_options = {};
     uint32_t graph_id = 0;
     ret = session->AddGraph(graph_id, graph, graph_options);
-    LOG_PRINT("%s - INFO - [XIR]: Session add ir compute graph to ir session success\n", GetTime().c_str());
+    if (ret != SUCCESS) {
+        LOG_PRINT("%s - ERROR - [XIR]: Session add ir compute graph[%u] to ir session failed, ret=%d\n",
+                  GetTime().c_str(), graph_id, static_cast<int32_t>(ret));
+        delete session;
+        GEFinalize();
+        return FAILED;
+    } else {
+        LOG_PRINT("%s - INFO - [XIR]: Session add ir compute graph to ir session success\n", GetTime().c_str());
+    }
     LOG_PRINT("%s - INFO - [XIR]: dump graph to txt\n", GetTime().c_str());
     std::string file_path = "./quant_conv2d_dump";
     aclgrphDumpGraph(graph, file_path.c_str(), file_path.length());

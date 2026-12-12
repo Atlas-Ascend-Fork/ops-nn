@@ -114,11 +114,16 @@ bool Conv2dToConv2dV2FusionPass::AdjustLayout(const GraphPtr& graph, GNode& fuse
 
     GNode transposeNode = *postNode;
     TensorDesc transOutDesc;
-    FUSION_PASS_CHECK(transposeNode.GetOutputDesc(OUTPUT_INDEX, transOutDesc) != GRAPH_SUCCESS,
-                      OP_LOGE(convDescInfo.nodeNameStr, "Get Transpose output desc failed."), return false);
+    FUSION_PASS_CHECK(
+        transposeNode.GetOutputDesc(OUTPUT_INDEX, transOutDesc) != GRAPH_SUCCESS,
+        OP_LOGE(convDescInfo.nodeNameStr, "Get Transpose output desc failed, output index %d, output num %zu.",
+                OUTPUT_INDEX, transposeNode.GetOutputsSize()),
+        return false);
     FUSION_PASS_CHECK_NOLOG(!ConvFusionUtilsPass::RemoveTransposeNode(graph, transposeNode), return false);
-    FUSION_PASS_CHECK(fusedNode.UpdateOutputDesc(OUTPUT_INDEX, transOutDesc) != GRAPH_SUCCESS,
-                      OP_LOGE(convDescInfo.nodeNameStr, "Update fused node output desc failed."), return false);
+    FUSION_PASS_CHECK(
+        fusedNode.UpdateOutputDesc(OUTPUT_INDEX, transOutDesc) != GRAPH_SUCCESS,
+        OP_LOGE(convDescInfo.nodeNameStr, "Update fused node output desc: GNode::UpdateOutputDesc return failed."),
+        return false);
     OP_LOGD(convDescInfo.nodeNameStr, "AdjustLayout post transpose success.");
     return true;
 }
@@ -156,10 +161,14 @@ GraphUniqPtr Conv2dToConv2dV2FusionPass::Replacement(const GNode& convNode)
 
     auto conv2dV2Node = conv2dV2.GetProducer();
     FUSION_PASS_CHECK_NOLOG(!ConvFusionUtilsPass::UpdateInputDesc(conv2dV2Node, convDescInfo), return nullptr);
-    FUSION_PASS_CHECK(conv2dV2Node->UpdateOutputDesc(OUTPUT_INDEX, convDescInfo.outputDesc) != GRAPH_SUCCESS,
-                      OP_LOGE(convDescInfo.nodeNameStr, "Update Conv2DV2 output tensor desc failed."), return nullptr);
-    FUSION_PASS_CHECK(conv2dV2Node->SetAttr(OP_IMPL_MODE_ENUM, baseAttrs.opImplModeEnum) != GRAPH_SUCCESS,
-                      OP_LOGE(convDescInfo.nodeNameStr, "Set _op_impl_mode_enum for Conv2DV2 failed."), return nullptr);
+    FUSION_PASS_CHECK(
+        conv2dV2Node->UpdateOutputDesc(OUTPUT_INDEX, convDescInfo.outputDesc) != GRAPH_SUCCESS,
+        OP_LOGE(convDescInfo.nodeNameStr, "Update Conv2DV2 output tensor desc: GNode::UpdateOutputDesc return failed."),
+        return nullptr);
+    FUSION_PASS_CHECK(
+        conv2dV2Node->SetAttr(OP_IMPL_MODE_ENUM, baseAttrs.opImplModeEnum) != GRAPH_SUCCESS,
+        OP_LOGE(convDescInfo.nodeNameStr, "Set _op_impl_mode_enum for Conv2DV2: GNode::SetAttr return failed."),
+        return nullptr);
 
     int64_t fixedShiftValue = 0;
     (void)convNode.GetAttr(FIXED_SHIFT_VALUE.GetString(), fixedShiftValue);

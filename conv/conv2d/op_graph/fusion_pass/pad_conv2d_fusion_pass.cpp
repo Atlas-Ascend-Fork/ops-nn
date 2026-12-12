@@ -148,7 +148,8 @@ bool PadConv2dFusionPass::ValidatePadTopology(const GNode& convNode)
     }
     FUSION_PASS_CHECK(
         convCount > SINGLE_CUBE_CNT || dwCount > SINGLE_CUBE_CNT,
-        OP_LOGD(convDescInfo.nodeNameStr, "Pad has %ld Conv2D and %ld dw consumers, no fusion.", convCount, dwCount),
+        OP_LOGD(convDescInfo.nodeNameStr, "Pad has %ld Conv2D and %ld dw consumers, at most %ld is allowed, no fusion.",
+                convCount, dwCount, SINGLE_CUBE_CNT),
         return false);
 
     FUSION_PASS_CHECK_NOLOG(!CheckPadControlEdges(convNode), return false);
@@ -164,7 +165,8 @@ bool PadConv2dFusionPass::CheckPadV3ConstantValue() const
                             return true);
 
     FUSION_PASS_CHECK(constTensor.GetDataType() != DT_FLOAT,
-                      OP_LOGD(convDescInfo.nodeNameStr, "PadV3 constant_values dtype is not float, no fusion."),
+                      OP_LOGD(convDescInfo.nodeNameStr, "PadV3 constant_values dtype [%s] is not float, no fusion.",
+                              GeDtypeToString(constTensor.GetDataType()).c_str()),
                       return false);
 
     const uint8_t* constData = constTensor.GetData();
@@ -218,8 +220,12 @@ bool PadConv2dFusionPass::CheckPadV3AndExtractPaddings()
     bool paddingsContiguous = true;
     if (padType == PADV3_OP) {
         AscendString padMode;
-        FUSION_PASS_CHECK(padNode->GetAttr(MODE, padMode) != GRAPH_SUCCESS || padMode != CONSTANT,
-                          OP_LOGD(convDescInfo.nodeNameStr, "PadV3 mode is not constant, no fusion."), return false);
+        FUSION_PASS_CHECK(padNode->GetAttr(MODE, padMode) != GRAPH_SUCCESS,
+                          OP_LOGD(convDescInfo.nodeNameStr, "Get PadV3 mode attr failed, no fusion."), return false);
+        FUSION_PASS_CHECK(
+            padMode != CONSTANT,
+            OP_LOGD(convDescInfo.nodeNameStr, "PadV3 mode [%s] is not constant, no fusion.", padMode.GetString()),
+            return false);
         FUSION_PASS_CHECK_NOLOG(!CheckPadV3ConstantValue(), return false);
         padNode->GetAttr(PADDINGS_CONTIGUOUS, paddingsContiguous);
     }
@@ -256,8 +262,10 @@ bool PadConv2dFusionPass::CheckFilterHeight() const
     }
 
     std::vector<int64_t> filterShape = convDescInfo.filterDesc.GetOriginShape().GetDims();
-    FUSION_PASS_CHECK(filterShape.size() != DIM_NUM4, OP_LOGD(convDescInfo.nodeNameStr, "Filter is not 4D, no fusion."),
-                      return false);
+    FUSION_PASS_CHECK(
+        filterShape.size() != DIM_NUM4,
+        OP_LOGD(convDescInfo.nodeNameStr, "Filter is not 4D, current dim size [%zu], no fusion.", filterShape.size()),
+        return false);
     FUSION_PASS_CHECK(
         filterShape[filterHIdx] <= combinedPads[INDEX_0] || filterShape[filterHIdx] <= combinedPads[INDEX_1],
         OP_LOGD(convDescInfo.nodeNameStr, "Filter H [%ld] is not greater than pad H [%ld, %ld], no fusion.",
@@ -272,20 +280,27 @@ bool PadConv2dFusionPass::ValidateAndComputePads(const GNode& convNode)
     FUSION_PASS_CHECK(convNode.GetAttr(PADS, convPads) != GRAPH_SUCCESS,
                       OP_LOGD(convDescInfo.nodeNameStr, "Get Conv2D pads failed, no fusion."), return false);
     FUSION_PASS_CHECK(convPads.size() != DIM_NUM4,
-                      OP_LOGD(convDescInfo.nodeNameStr, "Conv2D pads size is not 4, no fusion."), return false);
-    FUSION_PASS_CHECK(paddings.size() < DIM_NUM4,
-                      OP_LOGD(convDescInfo.nodeNameStr, "Paddings size [%zu] is invalid, no fusion.", paddings.size()),
+                      OP_LOGD(convDescInfo.nodeNameStr, "Conv2D pads size [%zu] is not 4, no fusion.", convPads.size()),
                       return false);
+    FUSION_PASS_CHECK(
+        paddings.size() < DIM_NUM4,
+        OP_LOGD(convDescInfo.nodeNameStr, "Paddings size [%zu] is invalid, should be at least %zu, no fusion.",
+                paddings.size(), DIM_NUM4),
+        return false);
 
     for (size_t idx = INDEX_0; idx < DIM_NUM4; ++idx) {
         FUSION_PASS_CHECK(convPads[idx] < MIN_PADDING_VALUE || paddings[idx].size() < DIRECTION_COUNT,
-                          OP_LOGD(convDescInfo.nodeNameStr, "Conv2D pads or paddings %zu is invalid, no fusion.", idx),
+                          OP_LOGD(convDescInfo.nodeNameStr,
+                                  "Conv2D pads [%ld] or paddings [%zu] at index %zu is invalid "
+                                  "(expect pads >= %ld, paddings size >= %zu), no fusion.",
+                                  convPads[idx], paddings[idx].size(), idx, MIN_PADDING_VALUE, DIRECTION_COUNT),
                           return false);
     }
 
     TensorDesc padInputDesc;
     FUSION_PASS_CHECK(padNode->GetInputDesc(INPUT_FMAP_INDEX, padInputDesc) != GRAPH_SUCCESS,
-                      OP_LOGE(convDescInfo.nodeNameStr, "Get Pad input desc failed."), return false);
+                      OP_LOGE(convDescInfo.nodeNameStr, "Get Pad input desc failed when validating pads."),
+                      return false);
     Format padFormat = padInputDesc.GetOriginFormat();
     size_t cIdx = INDEX_1;
     size_t hIdx = INDEX_2;
@@ -295,13 +310,18 @@ bool PadConv2dFusionPass::ValidateAndComputePads(const GNode& convNode)
         wIdx = INDEX_2;
         cIdx = INDEX_3;
     } else if (padFormat != FORMAT_NCHW) {
-        OP_LOGD(convDescInfo.nodeNameStr, "Pad input format is not NCHW or NHWC, no fusion.");
+        OP_LOGD(convDescInfo.nodeNameStr, "Pad input format [%s] is not NCHW or NHWC, no fusion.",
+                GeFormatToString(padFormat).c_str());
         return false;
     }
 
     FUSION_PASS_CHECK(paddings[INDEX_0][INDEX_0] != 0 || paddings[INDEX_0][INDEX_1] != 0 ||
                           paddings[cIdx][INDEX_0] != 0 || paddings[cIdx][INDEX_1] != 0,
-                      OP_LOGD(convDescInfo.nodeNameStr, "Pad on batch or channel axis is not 0, no fusion."),
+                      OP_LOGD(convDescInfo.nodeNameStr,
+                              "Pad on batch or channel axis is not 0, batch [%ld, %ld], channel [%ld, %ld], "
+                              "no fusion.",
+                              paddings[INDEX_0][INDEX_0], paddings[INDEX_0][INDEX_1], paddings[cIdx][INDEX_0],
+                              paddings[cIdx][INDEX_1]),
                       return false);
 
     std::vector<int64_t> padSides = {paddings[hIdx][INDEX_0], paddings[hIdx][INDEX_1], paddings[wIdx][INDEX_0],
@@ -378,11 +398,12 @@ bool PadConv2dFusionPass::CalcSamePaddingForConv(const GNode& convNode, std::vec
     int64_t strideW = (strides.size() == DIM_NUM4) ? strides[wIdx] : 1;
     int64_t dilationH = (dilations.size() == DIM_NUM4) ? dilations[hIdx] : 1;
     int64_t dilationW = (dilations.size() == DIM_NUM4) ? dilations[wIdx] : 1;
-    FUSION_PASS_CHECK(
-        strideH <= 0 || strideW <= 0 || dilationH <= 0 || dilationW <= 0,
-        OP_LOGD(convDescInfo.nodeNameStr, "Conv2D strides [%ld, %ld] or dilations [%ld, %ld] is invalid, no fusion.",
-                strideH, strideW, dilationH, dilationW),
-        return false);
+    FUSION_PASS_CHECK(strideH <= 0 || strideW <= 0 || dilationH <= 0 || dilationW <= 0,
+                      OP_LOGD(convDescInfo.nodeNameStr,
+                              "Conv2D strides [%ld, %ld] or dilations [%ld, %ld] is invalid, must be greater than 0, "
+                              "no fusion.",
+                              strideH, strideW, dilationH, dilationW),
+                      return false);
 
     auto padH = CalcSamePad(inputShape[hIdx], filterShape[filterHIdx], strideH, dilationH, sameLower);
     auto padW = CalcSamePad(inputShape[wIdx], filterShape[filterWIdx], strideW, dilationW, sameLower);
@@ -518,7 +539,8 @@ bool PadConv2dFusionPass::UpdateCubeNodes(Graph& graph, GNode& convNode)
 {
     TensorDesc padInputDesc;
     FUSION_PASS_CHECK(padNode->GetInputDesc(INPUT_FMAP_INDEX, padInputDesc) != GRAPH_SUCCESS,
-                      OP_LOGE(convDescInfo.nodeNameStr, "Get Pad input desc failed."), return false);
+                      OP_LOGE(convDescInfo.nodeNameStr, "Get Pad input desc failed when updating cube nodes."),
+                      return false);
 
     auto padInputPair = padNode->GetInDataNodesAndPortIndexs(INPUT_FMAP_INDEX);
     FUSION_PASS_CHECK(padInputPair.first == nullptr,

@@ -59,8 +59,11 @@ bool Conv3DDequantToQuantConv3DFusionPass::MeetRequirements(const GNode& convNod
 
     auto outputNodes = convNode.GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
 
-    FUSION_PASS_CHECK(outputNodes.size() != SINGLE_OUTPUTNUM,
-                      OP_LOGD(convDescInfo.nodeNameStr, "Only support conv3d single output."), return false);
+    FUSION_PASS_CHECK(
+        outputNodes.size() != SINGLE_OUTPUTNUM,
+        OP_LOGD(convDescInfo.nodeNameStr, "Conv3D output num is %zu, only single output is supported, no fusion.",
+                outputNodes.size()),
+        return false);
 
     FUSION_PASS_CHECK(outputNodes[0].first == nullptr,
                       OP_LOGD(convDescInfo.nodeNameStr, "Conv3d node has no output nodes."), return false);
@@ -235,7 +238,8 @@ bool Conv3DDequantToQuantConv3DFusionPass::GetPostCubeNodes(const GNode& convNod
     auto outputNodes = convNode.GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
 
     FUSION_PASS_CHECK(outputNodes.size() != SINGLE_OUTPUTNUM,
-                      OP_LOGE(convDescInfo.nodeNameStr, "After create PostCube, Conv3D output num is not one."),
+                      OP_LOGE(convDescInfo.nodeNameStr, "After create PostCube, Conv3D output num is %zu, expected 1.",
+                              outputNodes.size()),
                       return false);
 
     postCubeNode = outputNodes[0].first;
@@ -245,7 +249,7 @@ bool Conv3DDequantToQuantConv3DFusionPass::GetPostCubeNodes(const GNode& convNod
 
     AscendString nodeType;
     FUSION_PASS_CHECK(postCubeNode->GetType(nodeType) != ge::GRAPH_SUCCESS,
-                      OP_LOGE(convDescInfo.nodeNameStr, "After create PostCube, cannot get output node name."),
+                      OP_LOGE(convDescInfo.nodeNameStr, "After create PostCube, failed to get output node type."),
                       return false);
 
     FUSION_PASS_CHECK(nodeType != POST_CUBE_OP,

@@ -76,7 +76,7 @@ void ConvTilingAlgorithmHWmode::SetWeightBypassFlag()
     isWeightBypassL1 = false;
     if (tilingIns_->l1TilingInfo.nBL1 == tilingIns_->l0TilingInfo.nL0 &&
         tilingIns_->l1TilingInfo.kBL1 == tilingIns_->l0TilingInfo.kL0 &&
-        tilingIns_->l0TilingInfo.khConv == tilingIns_->shapeInfo.orgkH) {
+        tilingIns_->l0TilingInfo.khConv == static_cast<uint64_t>(tilingIns_->shapeInfo.orgkH)) {
         isWeightBypassL1 = true;
     }
 }
@@ -112,8 +112,8 @@ int64_t ConvTilingAlgorithmHWmode::CalcL0Conv()
     tilingIns_->l0TilingInfo.khConv = l0Params.khConv;
     l0Params.kL0 = tilingIns_->cubeInfo.k0 * tilingIns_->shapeInfo.orgkW * tilingIns_->shapeInfo.orgkH;
 
-    if (tilingIns_->l0TilingInfo.khConv <= tilingIns_->attrInfo.padTop ||
-        tilingIns_->l0TilingInfo.khConv <= tilingIns_->attrInfo.padBottom) {
+    if (tilingIns_->l0TilingInfo.khConv <= static_cast<uint64_t>(tilingIns_->attrInfo.padTop) ||
+        tilingIns_->l0TilingInfo.khConv <= static_cast<uint64_t>(tilingIns_->attrInfo.padBottom)) {
         OP_LOGE(tilingIns_->nodeType, "khConv(%lu) less than padTop(%d) or padBottom(%d).",
                 tilingIns_->l0TilingInfo.khConv, tilingIns_->attrInfo.padTop, tilingIns_->attrInfo.padBottom);
         return -1;

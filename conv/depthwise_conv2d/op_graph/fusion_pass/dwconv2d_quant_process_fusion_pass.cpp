@@ -330,17 +330,20 @@ ge::Status DWConv2DQuantProcessFusionPass::GetCoValue(const ge::GNodePtr& cubeNo
                       return FAILED);
     int32_t indexCo = ops::GetAxisIndexByFormat(filterFormat, "N");
     if (indexCo < 0) {
-        OP_LOGE(FUSION_NAME, "Node[%s] index_co is negative, check filter format.", convDescInfo.nodeNameStr.c_str());
+        OP_LOGE(FUSION_NAME, "Node[%s] index_co is %d, expected in [0, %zu), check filter format.",
+                convDescInfo.nodeNameStr.c_str(), indexCo, filterDims4D.size());
         return FAILED;
     }
     if (indexCo >= static_cast<int32_t>(filterDims4D.size())) {
-        OP_LOGE(FUSION_NAME, "Node[%s] index_co is larger than the size of filter dims.",
-                convDescInfo.nodeNameStr.c_str());
+        OP_LOGE(FUSION_NAME, "Node[%s] index_co[%d] is out of range, filter dims size[%zu].",
+                convDescInfo.nodeNameStr.c_str(), indexCo, filterDims4D.size());
         return FAILED;
     }
-    FUSION_PASS_CHECK(CheckInt64MulOverflow(filterDims4D[indexCo], groups),
-                      OP_LOGE(FUSION_NAME, "Node[%s] int64 mul overflow.", convDescInfo.nodeNameStr.c_str()),
-                      return FAILED);
+    FUSION_PASS_CHECK(
+        CheckInt64MulOverflow(filterDims4D[indexCo], groups),
+        OP_LOGE(FUSION_NAME, "Node[%s] int64 mul overflow, filter dims C[%ld] * groups[%ld].",
+                convDescInfo.nodeNameStr.c_str(), static_cast<long>(filterDims4D[indexCo]), static_cast<long>(groups)),
+        return FAILED);
     co = filterDims4D[indexCo] * groups;
     return SUCCESS;
 }
@@ -368,19 +371,23 @@ ge::Status DWConv2DQuantProcessFusionPass::SetPadNodeDataType(ge::GNode& padNode
 {
     ge::TensorDesc padInDesc;
     FUSION_PASS_CHECK(padNode.GetInputDesc(INPUT_FMAP_INDEX, padInDesc) != GRAPH_SUCCESS,
-                      OP_LOGE(FUSION_NAME, "Get pad input desc failed."), return FAILED);
+                      OP_LOGE(FUSION_NAME, "Get pad input desc: GNode::GetInputDesc return failed."), return FAILED);
     padInDesc.SetDataType(ge::DT_FLOAT16);
     SetOriginDataType(padInDesc, ge::DT_FLOAT16);
     FUSION_PASS_CHECK(padNode.UpdateInputDesc(INPUT_FMAP_INDEX, padInDesc) != GRAPH_SUCCESS,
-                      OP_LOGE(FUSION_NAME, "Fail to update input desc of pad node."), return FAILED);
+                      OP_LOGE(FUSION_NAME, "Update input desc of pad node: GNode::UpdateInputDesc return failed."),
+                      return FAILED);
 
     ge::TensorDesc padOutDesc;
     FUSION_PASS_CHECK(padNode.GetOutputDesc(OUTPUT_INDEX, padOutDesc) != GRAPH_SUCCESS,
-                      OP_LOGE(FUSION_NAME, "Get pad output desc failed."), return FAILED);
+                      OP_LOGE(FUSION_NAME, "Get pad output desc failed, index %d, output num %zu.", OUTPUT_INDEX,
+                              padNode.GetOutputsSize()),
+                      return FAILED);
     padOutDesc.SetDataType(ge::DT_FLOAT16);
     SetOriginDataType(padOutDesc, ge::DT_FLOAT16);
     FUSION_PASS_CHECK(padNode.UpdateOutputDesc(OUTPUT_INDEX, padOutDesc) != GRAPH_SUCCESS,
-                      OP_LOGE(FUSION_NAME, "Fail to update output desc of pad node."), return FAILED);
+                      OP_LOGE(FUSION_NAME, "Update output desc of pad node: GNode::UpdateOutputDesc return failed."),
+                      return FAILED);
 
     OP_LOGD(FUSION_NAME, "Data type of Pad has been updated to float16 during quant rollback.");
     return SUCCESS;

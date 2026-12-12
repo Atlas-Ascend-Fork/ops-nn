@@ -419,7 +419,9 @@ static ge::graphStatus GetDepthwiseStrideAndDilation(InferShapeContext* context,
         return ge::GRAPH_FAILED;
     }
     if (dwAttrs.strh == 0 || dwAttrs.strw == 0) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "strides", "0", "stride is 0.");
+        const std::string strideHw = "[" + std::to_string(dwAttrs.strh) + "," + std::to_string(dwAttrs.strw) + "]";
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "strides", strideHw.c_str(),
+                                              "stride must be greater than 0");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -879,7 +881,8 @@ static ge::graphStatus InferShapeRangeForDepthwiseConv2D(gert::InferShapeRangeCo
         return ge::GRAPH_FAILED;
     }
     if (dwAttrs.strh == 0 || dwAttrs.strw == 0) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName, "strides", "0", "stride is 0.");
+        const std::string strideHw = "[" + std::to_string(dwAttrs.strh) + "," + std::to_string(dwAttrs.strw) + "]";
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName, "strides", strideHw.c_str(), "stride must be greater than 0");
         return ge::GRAPH_FAILED;
     }
     int64_t padH = 0;

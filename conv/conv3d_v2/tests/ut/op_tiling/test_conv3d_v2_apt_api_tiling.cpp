@@ -4972,3 +4972,135 @@ TEST_F(TestConv3dV2Tiling, BBmode_GetTilingWrapper)
     EXPECT_GT(tilingData.kernelW, 0u);
     EXPECT_GT(tilingData.kernelD, 0u);
 }
+
+TEST_F(TestConv3dV2Tiling, api_unsupported_format_combo)
+{
+    Ops::NN::Conv3dV2::Conv3DV2TilingDataV2 tilingData;
+    conv_tiling::Conv3dTiling testTiling(platform);
+    testTiling.SetOrgFmapShape(16, 4, 8, 8);
+    testTiling.SetOrgWeightShape(16, 3, 3, 3);
+    testTiling.SetSingleWeightShape(testTiling.shapeInfo.orgCi, 3, 3, 3);
+    testTiling.SetPadding(1, 1, 1, 1, 1, 1);
+    testTiling.SetDilation(1, 1, 1);
+    testTiling.SetStride(1, 1, 1);
+    SetSingleOutputShapeInTest(testTiling);
+    // fmap NCDHW + weight NDHWC 不在 conv3dSupportFormatSet 内
+    testTiling.SetFmapType(TPosition::GM, ConvFormat::NCDHW, ConvDtype::BFLOAT16);
+    testTiling.SetWeightType(TPosition::GM, ConvFormat::NDHWC, ConvDtype::BFLOAT16);
+    testTiling.SetOutputType(TPosition::CO1, ConvFormat::NCDHW, ConvDtype::BFLOAT16);
+    int64_t ret = testTiling.GetTiling(tilingData);
+    EXPECT_EQ(ret, -1);
+}
+
+TEST_F(TestConv3dV2Tiling, api_unsupported_soc)
+{
+    Ops::NN::Conv3dV2::Conv3DV2TilingDataV2 tilingData;
+    platform.npuArch = static_cast<decltype(platform.npuArch)>(0); // 非 3510/9201/9202
+    conv_tiling::Conv3dTiling testTiling(platform);
+    testTiling.SetOrgFmapShape(16, 4, 8, 8);
+    testTiling.SetOrgWeightShape(16, 3, 3, 3);
+    testTiling.SetSingleWeightShape(testTiling.shapeInfo.orgCi, 3, 3, 3);
+    testTiling.SetPadding(1, 1, 1, 1, 1, 1);
+    testTiling.SetDilation(1, 1, 1);
+    testTiling.SetStride(1, 1, 1);
+    SetSingleOutputShapeInTest(testTiling);
+    SetType(testTiling, platform);
+    int64_t ret = testTiling.GetTiling(tilingData);
+    EXPECT_EQ(ret, -1);
+}
+
+TEST_F(TestConv3dV2Tiling, api_c04_rejected)
+{
+    Ops::NN::Conv3dV2::Conv3DV2TilingDataV2 tilingData;
+    conv_tiling::Conv3dTiling testTiling(platform);
+    testTiling.SetOrgFmapShape(16, 4, 8, 8);
+    testTiling.SetOrgWeightShape(16, 3, 3, 3);
+    testTiling.SetSingleWeightShape(testTiling.shapeInfo.orgCi, 3, 3, 3);
+    testTiling.SetPadding(1, 1, 1, 1, 1, 1);
+    testTiling.SetDilation(1, 1, 1);
+    testTiling.SetStride(1, 1, 1);
+    SetSingleOutputShapeInTest(testTiling);
+    SetType(testTiling, platform);
+    testTiling.isC04Flag = true;
+    int64_t ret = testTiling.GetTiling(tilingData);
+    EXPECT_EQ(ret, -1);
+}
+
+TEST_F(TestConv3dV2Tiling, api_illegal_kh)
+{
+    Ops::NN::Conv3dV2::Conv3DV2TilingDataV2 tilingData;
+    conv_tiling::Conv3dTiling testTiling(platform);
+    testTiling.SetOrgFmapShape(16, 4, 8, 8);
+    testTiling.SetOrgWeightShape(16, 3, 3000000000LL, 3); // kH 超过 2^31-1 非法
+    testTiling.SetSingleWeightShape(testTiling.shapeInfo.orgCi, 3, 3000000000LL, 3);
+    testTiling.SetPadding(1, 1, 1, 1, 1, 1);
+    testTiling.SetDilation(1, 1, 1);
+    testTiling.SetStride(1, 1, 1);
+    SetSingleOutputShapeInTest(testTiling);
+    SetType(testTiling, platform);
+    int64_t ret = testTiling.GetTiling(tilingData);
+    EXPECT_EQ(ret, -1);
+}
+
+TEST_F(TestConv3dV2Tiling, api_illegal_kd)
+{
+    Ops::NN::Conv3dV2::Conv3DV2TilingDataV2 tilingData;
+    conv_tiling::Conv3dTiling testTiling(platform);
+    testTiling.SetOrgFmapShape(16, 4, 8, 8);
+    testTiling.SetOrgWeightShape(16, 3000000000LL, 3, 3); // kD 超过 2^31-1 非法
+    testTiling.SetSingleWeightShape(testTiling.shapeInfo.orgCi, 3000000000LL, 3, 3);
+    testTiling.SetPadding(1, 1, 1, 1, 1, 1);
+    testTiling.SetDilation(1, 1, 1);
+    testTiling.SetStride(1, 1, 1);
+    SetSingleOutputShapeInTest(testTiling);
+    SetType(testTiling, platform);
+    int64_t ret = testTiling.GetTiling(tilingData);
+    EXPECT_EQ(ret, -1);
+}
+
+static void SetBBModePhase1Shape(conv_tiling::Conv3dTiling& t, int64_t kH, int64_t kD)
+{
+    t.shapeInfo.orgHi = 32;
+    t.shapeInfo.orgWi = 32;
+    t.shapeInfo.orgDi = 32;
+    t.shapeInfo.orgCi = 64;
+    t.shapeInfo.singleCi = 64;
+    t.shapeInfo.orgCo = 128;
+    t.shapeInfo.singleCo = 128;
+    t.shapeInfo.orgkH = kH;
+    t.shapeInfo.orgkW = 3;
+    t.shapeInfo.orgkD = kD;
+    t.shapeInfo.singlekH = kH;
+    t.shapeInfo.singlekW = 3;
+    t.shapeInfo.singlekD = kD;
+    t.attrInfo.strideH = 1;
+    t.attrInfo.strideW = 1;
+    t.attrInfo.strideD = 1;
+    t.attrInfo.dilationH = 1;
+    t.attrInfo.dilationW = 1;
+    t.attrInfo.dilationD = 1;
+    t.attrInfo.groups = 1;
+    t.optGroupFlag = false;
+}
+
+TEST_F(TestConv3dV2Tiling, bbmode_illegal_kh)
+{
+    conv_tiling::Conv3dTiling testTiling(platform);
+    SetBBModePhase1Shape(testTiling, 0, 3);
+    EXPECT_FALSE(testTiling.CheckShapeBBModePhase1());
+}
+
+TEST_F(TestConv3dV2Tiling, bbmode_illegal_kd)
+{
+    conv_tiling::Conv3dTiling testTiling(platform);
+    SetBBModePhase1Shape(testTiling, 3, 0);
+    EXPECT_FALSE(testTiling.CheckShapeBBModePhase1());
+}
+
+TEST_F(TestConv3dV2Tiling, mmode_unsupported_format_combo)
+{
+    conv_tiling::Conv3dTiling testTiling(platform);
+    testTiling.descInfo.fMapType.format = ConvFormat::NCDHW;
+    testTiling.descInfo.weightType.format = ConvFormat::NDHWC;
+    EXPECT_FALSE(testTiling.CheckFormat());
+}

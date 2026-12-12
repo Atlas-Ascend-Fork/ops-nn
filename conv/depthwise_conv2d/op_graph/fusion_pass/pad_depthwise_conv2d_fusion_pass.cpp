@@ -50,8 +50,10 @@ bool PadDepthwiseConv2dFusionPass::CheckMatchStructure(const GNode& matchNode)
     AscendString padType;
     FUSION_PASS_CHECK(padNode->GetType(padType) != GRAPH_SUCCESS,
                       OP_LOGD(FUSION_NAME, "Get DepthwiseConv2D input producer type failed."), return false);
-    FUSION_PASS_CHECK(padType != PAD, OP_LOGD(FUSION_NAME, "DepthwiseConv2D input producer is not Pad, no fusion."),
-                      return false);
+    FUSION_PASS_CHECK(
+        padType != PAD,
+        OP_LOGD(FUSION_NAME, "DepthwiseConv2D input producer is %s, expected Pad, no fusion.", padType.GetString()),
+        return false);
 
     auto padXPair = padNode->GetInDataNodesAndPortIndexs(PAD_X_INPUT_INDEX);
     padXProducer = padXPair.first;
@@ -106,20 +108,27 @@ bool PadDepthwiseConv2dFusionPass::GetPaddingsFromConst()
             padValue.push_back(int64Ptr[i]);
         }
     } else {
-        OP_LOGW(convDescInfo.nodeNameStr, "Padding dtype is not int32 or int64, cannot be fused.");
+        OP_LOGW(convDescInfo.nodeNameStr, "Padding dtype [%s] is not int32 or int64, cannot be fused.",
+                GeDtypeToString(paddingsDesc.GetDataType()).c_str());
         return false;
     }
 
     for (size_t i = 1; i < padValue.size(); i += static_cast<size_t>(DIRECTION_COUNT)) {
         paddings.push_back({padValue[i - 1], padValue[i]});
     }
-    FUSION_PASS_CHECK(paddings.size() < static_cast<size_t>(DIM_NUM4),
-                      OP_LOGI(convDescInfo.nodeNameStr, "The number of paddings is not valid, cannot be fused."),
-                      return false);
+    FUSION_PASS_CHECK(
+        paddings.size() < static_cast<size_t>(DIM_NUM4),
+        OP_LOGI(convDescInfo.nodeNameStr, "Invalid paddings pair count [%ld], expected [%ld], cannot be fused.",
+                static_cast<long>(paddings.size()), static_cast<long>(DIM_NUM4)),
+        return false);
     for (size_t i = 0; i < static_cast<size_t>(DIM_NUM4); ++i) {
-        FUSION_PASS_CHECK(paddings[i].size() < static_cast<size_t>(DIRECTION_COUNT),
-                          OP_LOGI(convDescInfo.nodeNameStr, "The number of paddings is not valid, cannot be fused."),
-                          return false);
+        FUSION_PASS_CHECK(
+            paddings[i].size() < static_cast<size_t>(DIRECTION_COUNT),
+            OP_LOGI(convDescInfo.nodeNameStr,
+                    "Invalid padding direction count [%ld] for pair [%ld], expected [%ld], "
+                    "cannot be fused.",
+                    static_cast<long>(paddings[i].size()), static_cast<long>(i), static_cast<long>(DIRECTION_COUNT)),
+            return false);
     }
     return true;
 }
@@ -128,31 +137,43 @@ bool PadDepthwiseConv2dFusionPass::ExtractPaddingByFormat()
 {
     TensorDesc padInDesc;
     FUSION_PASS_CHECK(padNode->GetInputDesc(PAD_X_INPUT_INDEX, padInDesc) != GRAPH_SUCCESS,
-                      OP_LOGE(convDescInfo.nodeNameStr, "Get Pad input desc failed."), return false);
+                      OP_LOGE(convDescInfo.nodeNameStr, "Get Pad input desc failed when extracting padding by format."),
+                      return false);
 
     Format primaryFormat = padInDesc.GetOriginFormat();
     if (primaryFormat == ge::FORMAT_NCHW) {
-        FUSION_PASS_CHECK(
-            paddings[NCHW_NC_PAIR_INDEX][0] != 0 || paddings[NCHW_NC_PAIR_INDEX][1] != 0 ||
-                paddings[NCHW_C_AXIS_INDEX][0] != 0 || paddings[NCHW_C_AXIS_INDEX][1] != 0,
-            OP_LOGI(convDescInfo.nodeNameStr, "Paddings on N or C axis are not supported, only H and W can be padded."),
-            return false);
+        FUSION_PASS_CHECK(paddings[NCHW_NC_PAIR_INDEX][0] != 0 || paddings[NCHW_NC_PAIR_INDEX][1] != 0 ||
+                              paddings[NCHW_C_AXIS_INDEX][0] != 0 || paddings[NCHW_C_AXIS_INDEX][1] != 0,
+                          OP_LOGI(convDescInfo.nodeNameStr,
+                                  "Paddings on N axis [%ld, %ld] or C axis [%ld, %ld] are not supported in NCHW, "
+                                  "only H and W can be padded.",
+                                  static_cast<long>(paddings[NCHW_NC_PAIR_INDEX][0]),
+                                  static_cast<long>(paddings[NCHW_NC_PAIR_INDEX][1]),
+                                  static_cast<long>(paddings[NCHW_C_AXIS_INDEX][0]),
+                                  static_cast<long>(paddings[NCHW_C_AXIS_INDEX][1])),
+                          return false);
         paddingsT = paddings[NCHW_PAD_H_INDEX][0];
         paddingsB = paddings[NCHW_PAD_H_INDEX][1];
         paddingsL = paddings[NCHW_PAD_W_INDEX][0];
         paddingsR = paddings[NCHW_PAD_W_INDEX][1];
     } else if (primaryFormat == ge::FORMAT_NHWC) {
-        FUSION_PASS_CHECK(
-            paddings[NHWC_N_AXIS_INDEX][0] != 0 || paddings[NHWC_N_AXIS_INDEX][1] != 0 ||
-                paddings[NHWC_C_AXIS_INDEX][0] != 0 || paddings[NHWC_C_AXIS_INDEX][1] != 0,
-            OP_LOGI(convDescInfo.nodeNameStr, "Paddings on N or C axis are not supported, only H and W can be padded."),
-            return false);
+        FUSION_PASS_CHECK(paddings[NHWC_N_AXIS_INDEX][0] != 0 || paddings[NHWC_N_AXIS_INDEX][1] != 0 ||
+                              paddings[NHWC_C_AXIS_INDEX][0] != 0 || paddings[NHWC_C_AXIS_INDEX][1] != 0,
+                          OP_LOGI(convDescInfo.nodeNameStr,
+                                  "Paddings on N axis [%ld, %ld] or C axis [%ld, %ld] are not supported in NHWC, "
+                                  "only H and W can be padded.",
+                                  static_cast<long>(paddings[NHWC_N_AXIS_INDEX][0]),
+                                  static_cast<long>(paddings[NHWC_N_AXIS_INDEX][1]),
+                                  static_cast<long>(paddings[NHWC_C_AXIS_INDEX][0]),
+                                  static_cast<long>(paddings[NHWC_C_AXIS_INDEX][1])),
+                          return false);
         paddingsT = paddings[NHWC_PAD_H_INDEX][0];
         paddingsB = paddings[NHWC_PAD_H_INDEX][1];
         paddingsL = paddings[NHWC_PAD_W_INDEX][0];
         paddingsR = paddings[NHWC_PAD_W_INDEX][1];
     } else {
-        OP_LOGI(convDescInfo.nodeNameStr, "Pad input format is not NCHW or NHWC, cannot be fused.");
+        OP_LOGI(convDescInfo.nodeNameStr, "Pad input format [%s] is not NCHW or NHWC, cannot be fused.",
+                GeFormatToString(primaryFormat).c_str());
         return false;
     }
     return true;
@@ -160,11 +181,16 @@ bool PadDepthwiseConv2dFusionPass::ExtractPaddingByFormat()
 
 bool PadDepthwiseConv2dFusionPass::CheckPaddingRange() const
 {
-    FUSION_PASS_CHECK(
-        paddingsT < MIN_PADDING_VALUE || paddingsT > MAX_PADDING_VALUE || paddingsB < MIN_PADDING_VALUE ||
-            paddingsB > MAX_PADDING_VALUE || paddingsL < MIN_PADDING_VALUE || paddingsL > MAX_PADDING_VALUE ||
-            paddingsR < MIN_PADDING_VALUE || paddingsR > MAX_PADDING_VALUE,
-        OP_LOGI(convDescInfo.nodeNameStr, "Paddings value is not in [0,255], cannot be fused."), return false);
+    FUSION_PASS_CHECK(paddingsT < MIN_PADDING_VALUE || paddingsT > MAX_PADDING_VALUE || paddingsB < MIN_PADDING_VALUE ||
+                          paddingsB > MAX_PADDING_VALUE || paddingsL < MIN_PADDING_VALUE ||
+                          paddingsL > MAX_PADDING_VALUE || paddingsR < MIN_PADDING_VALUE ||
+                          paddingsR > MAX_PADDING_VALUE,
+                      OP_LOGI(convDescInfo.nodeNameStr,
+                              "Paddings value [top: %ld, bottom: %ld, left: %ld, right: %ld] is not in [0, 255], "
+                              "cannot be fused.",
+                              static_cast<long>(paddingsT), static_cast<long>(paddingsB), static_cast<long>(paddingsL),
+                              static_cast<long>(paddingsR)),
+                      return false);
     return true;
 }
 
@@ -174,7 +200,9 @@ bool PadDepthwiseConv2dFusionPass::CheckFilterVsPadding(const GNode& convNode) c
     // filter desc 由基类 Run() 中的 GetConvDescInfo 填充（conv_fusion_base_pass.cpp:63）
     const TensorDesc& filterDesc = convDescInfo.filterDesc;
     FUSION_PASS_CHECK(filterDesc.GetShape().GetDimNum() < static_cast<size_t>(DIM_NUM4),
-                      OP_LOGI(convDescInfo.nodeNameStr, "Filter shape is not 4D, cannot be fused."), return false);
+                      OP_LOGI(convDescInfo.nodeNameStr, "Filter shape dim num [%ld] is less than 4, cannot be fused.",
+                              static_cast<long>(filterDesc.GetShape().GetDimNum())),
+                      return false);
 
     Format filterFormat = filterDesc.GetOriginFormat();
     if (filterFormat == ge::FORMAT_NCHW) {
@@ -196,7 +224,8 @@ bool PadDepthwiseConv2dFusionPass::CheckFilterVsPadding(const GNode& convNode) c
                                   static_cast<long>(paddingsT), static_cast<long>(paddingsB)),
                           return false);
     } else {
-        OP_LOGI(convDescInfo.nodeNameStr, "Filter format is not NCHW or HWCN, cannot be fused.");
+        OP_LOGI(convDescInfo.nodeNameStr, "Filter format [%s] is not NCHW or HWCN, cannot be fused.",
+                GeFormatToString(filterFormat).c_str());
         return false;
     }
     return true;
@@ -206,14 +235,18 @@ bool PadDepthwiseConv2dFusionPass::CheckPadOutputsAllDepthwise() const
 {
     auto padConsumers = padNode->GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
     for (const auto& consumerPair : padConsumers) {
-        FUSION_PASS_CHECK(consumerPair.first == nullptr,
-                          OP_LOGE(convDescInfo.nodeNameStr, "Get Pad output consumer failed."), return false);
+        FUSION_PASS_CHECK(
+            consumerPair.first == nullptr,
+            OP_LOGE(convDescInfo.nodeNameStr, "Get Pad output consumer failed when checking all pad outputs."),
+            return false);
         AscendString consumerType;
         FUSION_PASS_CHECK(consumerPair.first->GetType(consumerType) != GRAPH_SUCCESS,
                           OP_LOGE(convDescInfo.nodeNameStr, "Get Pad output consumer type failed."), return false);
-        FUSION_PASS_CHECK(consumerType != DEPTHWISE_CONV2D,
-                          OP_LOGI(convDescInfo.nodeNameStr, "Output node is not DepthwiseConv2D, cannot be fused."),
-                          return false);
+        FUSION_PASS_CHECK(
+            consumerType != DEPTHWISE_CONV2D,
+            OP_LOGI(convDescInfo.nodeNameStr, "Output node type [%s] is not DepthwiseConv2D, cannot be fused.",
+                    consumerType.GetString()),
+            return false);
     }
     return true;
 }
@@ -248,7 +281,8 @@ bool PadDepthwiseConv2dFusionPass::MeetRequirements(const GNode& convNode)
                       OP_LOGE(convDescInfo.nodeNameStr, "Get DepthwiseConv2D padding attr failed."), return false);
     FUSION_PASS_CHECK(
         paddingMode != VALID_PADDING,
-        OP_LOGI(convDescInfo.nodeNameStr, "PadDepthwiseConv2dFusion can only support VALID padding mode."),
+        OP_LOGI(convDescInfo.nodeNameStr, "PadDepthwiseConv2dFusion can only support VALID padding mode, but got [%s].",
+                paddingMode.GetString()),
         return false);
 
     int64_t convCount = 0;
@@ -259,15 +293,18 @@ bool PadDepthwiseConv2dFusionPass::MeetRequirements(const GNode& convNode)
         }
         AscendString consumerType;
         FUSION_PASS_CHECK(consumerPair.first->GetType(consumerType) != GRAPH_SUCCESS,
-                          OP_LOGE(convDescInfo.nodeNameStr, "Get Pad output consumer type failed."), return false);
+                          OP_LOGE(convDescInfo.nodeNameStr,
+                                  "Get Pad output consumer type failed when counting depthwise_conv2d consumers."),
+                          return false);
         if (consumerType == DEPTHWISE_CONV2D) {
             convCount++;
         }
     }
-    FUSION_PASS_CHECK(
-        convCount > 1,
-        OP_LOGI(convDescInfo.nodeNameStr, "Pad node has multiple depthwise_conv2d outputs, cannot be fused."),
-        return false);
+    FUSION_PASS_CHECK(convCount > 1,
+                      OP_LOGI(convDescInfo.nodeNameStr,
+                              "Pad node has [%ld] depthwise_conv2d outputs, expected at most 1, cannot be fused.",
+                              static_cast<long>(convCount)),
+                      return false);
 
     FUSION_PASS_CHECK_NOLOG(!GetPaddingsFromConst(), return false);
     FUSION_PASS_CHECK_NOLOG(!ExtractPaddingByFormat(), return false);
@@ -299,8 +336,10 @@ bool PadDepthwiseConv2dFusionPass::ConvFusionReplaceImpl(GraphPtr& graph, GNode&
     FUSION_PASS_CHECK(graph == nullptr, OP_LOGE(convDescInfo.nodeNameStr, "Graph is nullptr."), return false);
 
     TensorDesc padXDesc;
-    FUSION_PASS_CHECK(padNode->GetInputDesc(PAD_X_INPUT_INDEX, padXDesc) != GRAPH_SUCCESS,
-                      OP_LOGE(convDescInfo.nodeNameStr, "Get Pad input desc failed."), return false);
+    FUSION_PASS_CHECK(
+        padNode->GetInputDesc(PAD_X_INPUT_INDEX, padXDesc) != GRAPH_SUCCESS,
+        OP_LOGE(convDescInfo.nodeNameStr, "Get Pad input desc failed when replacing the fusion subgraph."),
+        return false);
 
     std::vector<GNode> nodesBeforeFuse = {convNode, *padNode};
     FUSION_PASS_CHECK_NOLOG(!ReportMatchNodes(nodesBeforeFuse, passContext), return false);
@@ -325,8 +364,10 @@ bool PadDepthwiseConv2dFusionPass::ConvFusionReplaceImpl(GraphPtr& graph, GNode&
 
     auto remainingConsumers = padNode->GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
     for (const auto& consumerPair : remainingConsumers) {
-        FUSION_PASS_CHECK(consumerPair.first == nullptr,
-                          OP_LOGE(convDescInfo.nodeNameStr, "Get Pad output consumer failed."), return false);
+        FUSION_PASS_CHECK(
+            consumerPair.first == nullptr,
+            OP_LOGE(convDescInfo.nodeNameStr, "Get Pad output consumer failed when removing remaining pad edges."),
+            return false);
         FUSION_PASS_CHECK(
             graph->RemoveEdge(*padNode, OUTPUT_INDEX, *consumerPair.first, consumerPair.second) != GRAPH_SUCCESS,
             OP_LOGE(convDescInfo.nodeNameStr, "Remove Pad output edge failed."), return false);

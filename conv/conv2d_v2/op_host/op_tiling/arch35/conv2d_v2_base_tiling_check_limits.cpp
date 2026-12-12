@@ -72,7 +72,9 @@ ge::graphStatus Conv2dBaseTiling::CheckLoad3DAllPadOverflow()
     if ((allPadH || allPadW) &&
         (dilatedKernelH > LOAD3D_ALLPAD_VIRTUAL_LIMIT || dilatedKernelW > LOAD3D_ALLPAD_VIRTUAL_LIMIT)) {
         OP_LOGD(paramInfo_.nodeType.c_str(),
-                "AscendC: Load3D allPad overflow (dilatedKernel > 511), fall back to DMA.");
+                "AscendC: Load3D allPad overflow (dilatedKernel > %lu), dilatedKernelH: %lu, dilatedKernelW: %lu, "
+                "fall back to DMA.",
+                LOAD3D_ALLPAD_VIRTUAL_LIMIT, dilatedKernelH, dilatedKernelW);
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -191,7 +193,8 @@ ge::graphStatus Conv2dBaseTiling::CheckInstructionLimits()
                 VectorToString(GetOutputShapeVec(context_, OUTPUT_INDEX), IntToString<int64_t>).c_str(),
                 FormatString(ss.str().c_str(), "Fixpipe",
                              paramInfo_.paramsIdxVec[paramInfo_.OUT_PARAM_IDX][IDX_LIST_H_IDX],
-                             paramInfo_.paramsIdxVec[paramInfo_.OUT_PARAM_IDX][IDX_LIST_W_IDX])
+                             paramInfo_.paramsIdxVec[paramInfo_.OUT_PARAM_IDX][IDX_LIST_W_IDX],
+                             static_cast<long>(fixpipeLoop2DstStrideLimit))
                     .c_str());
             return ge::GRAPH_FAILED;
         }
@@ -235,7 +238,8 @@ ge::graphStatus Conv2dBaseTiling::CheckL0c2GmNZ2NDInstrLimits()
             context_->GetNodeType(), "y",
             VectorToString(GetOutputShapeVec(context_, OUTPUT_INDEX), IntToString<int64_t>).c_str(),
             FormatString(ss.str().c_str(), "Fixpipe", paramInfo_.paramsIdxVec[paramInfo_.OUT_PARAM_IDX][IDX_LIST_W_IDX],
-                         paramInfo_.paramsIdxVec[paramInfo_.OUT_PARAM_IDX][IDX_LIST_C_IDX])
+                         paramInfo_.paramsIdxVec[paramInfo_.OUT_PARAM_IDX][IDX_LIST_C_IDX],
+                         static_cast<long>(fixpipeLoop3DstStrideLimit))
                 .c_str());
         return ge::GRAPH_FAILED;
     }

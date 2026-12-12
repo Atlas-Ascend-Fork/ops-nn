@@ -257,6 +257,184 @@ TEST_F(convolution_extra_test, grouped_conv2d_case)
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
 
+// conv3d 转置 V2 支持性检查：pad >= kernel（1x1x1 kernel + pad 1）
+TEST_F(convolution_extra_test, conv3d_transpose_pad_ge_kernel)
+{
+    vector<int64_t> inp = {1, 4, 4, 4, 4};
+    vector<int64_t> weight = {4, 8, 1, 1, 1};
+    vector<int64_t> output = {1, 8, 4, 4, 4};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto inpDesc = TensorDesc(inp, ACL_FLOAT16, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_FLOAT16, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(
+        aclnnConvolution,
+        INPUT(inpDesc, weightDesc, nullptr, stridesDesc, paddingDesc, dilationDesc, true, outputPaddingDesc, kGroups1),
+        OUTPUT(outputDesc), kCubeMathType);
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// conv3d 转置 V2 支持性检查：outputPadding > 0 且 dtype 为 fp32
+TEST_F(convolution_extra_test, conv3d_transpose_output_padding_fp32)
+{
+    vector<int64_t> inp = {1, 4, 6, 6, 6};
+    vector<int64_t> weight = {4, 8, 2, 2, 2};
+    vector<int64_t> output = {1, 8, 7, 7, 7};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto inpDesc = TensorDesc(inp, ACL_FLOAT, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_FLOAT, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(
+        aclnnConvolution,
+        INPUT(inpDesc, weightDesc, nullptr, stridesDesc, paddingDesc, dilationDesc, true, outputPaddingDesc, kGroups1),
+        OUTPUT(outputDesc), kCubeMathType);
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// conv3d 转置 V2 支持性检查：stride 与输出形状的模条件不满足
+TEST_F(convolution_extra_test, conv3d_transpose_stride_modular)
+{
+    vector<int64_t> inp = {1, 4, 4, 4, 4};
+    vector<int64_t> weight = {4, 8, 2, 2, 2};
+    vector<int64_t> output = {1, 8, 3, 3, 3};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{2, 2, 2});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto inpDesc = TensorDesc(inp, ACL_FLOAT16, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_FLOAT16, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(
+        aclnnConvolution,
+        INPUT(inpDesc, weightDesc, nullptr, stridesDesc, paddingDesc, dilationDesc, true, outputPaddingDesc, kGroups1),
+        OUTPUT(outputDesc), kCubeMathType);
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// conv3d 转置 V2 支持性检查：l1SizeLimit 超限
+TEST_F(convolution_extra_test, conv3d_transpose_l1_limit)
+{
+    vector<int64_t> inp = {1, 4, 8, 8, 2048};
+    vector<int64_t> weight = {4, 8, 2, 2, 2};
+    vector<int64_t> output = {1, 8, 4, 4, 1024};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{2, 2, 2});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto inpDesc = TensorDesc(inp, ACL_FLOAT16, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_FLOAT16, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(
+        aclnnConvolution,
+        INPUT(inpDesc, weightDesc, nullptr, stridesDesc, paddingDesc, dilationDesc, true, outputPaddingDesc, kGroups1),
+        OUTPUT(outputDesc), kCubeMathType);
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// conv1d 转置：weight 的 L 维 != 1 且带 bias
+TEST_F(convolution_extra_test, conv1d_transpose_l_not_one_with_bias)
+{
+    vector<int64_t> inp = {2, 16, 32};
+    vector<int64_t> weight = {16, 16, 3};
+    vector<int64_t> bias = {16};
+    vector<int64_t> output = {2, 16, 64};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{2});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{1});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0});
+    auto inpDesc = TensorDesc(inp, ACL_FLOAT16, ACL_FORMAT_NCL).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_FLOAT16, ACL_FORMAT_NCL).ValueRange(0, 2);
+    auto biasDesc = TensorDesc(bias, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCL).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(
+        aclnnConvolution,
+        INPUT(inpDesc, weightDesc, biasDesc, stridesDesc, paddingDesc, dilationDesc, true, outputPaddingDesc, kGroups1),
+        OUTPUT(outputDesc), kCubeMathType);
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// conv3d 转置：1x1x1 kernel 被拒
+TEST_F(convolution_extra_test, conv3d_transpose_kernel_one)
+{
+    vector<int64_t> inp = {1, 4, 6, 6, 6};
+    vector<int64_t> weight = {4, 8, 1, 1, 1};
+    vector<int64_t> output = {1, 8, 6, 6, 6};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto inpDesc = TensorDesc(inp, ACL_FLOAT16, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_FLOAT16, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(
+        aclnnConvolution,
+        INPUT(inpDesc, weightDesc, nullptr, stridesDesc, paddingDesc, dilationDesc, true, outputPaddingDesc, kGroups1),
+        OUTPUT(outputDesc), kCubeMathType);
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+// conv3d 转置：FRACTAL_Z 权重在非 310P 平台被拒
+TEST_F(convolution_extra_test, conv3d_transpose_fractal_z_weight)
+{
+    vector<int64_t> inp = {1, 4, 6, 6, 6};
+    vector<int64_t> weight = {4, 8, 2, 2, 2};
+    vector<int64_t> output = {1, 8, 7, 7, 7};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto inpDesc = TensorDesc(inp, ACL_FLOAT16, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_FLOAT16, ACL_FORMAT_FRACTAL_Z).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(
+        aclnnConvolution,
+        INPUT(inpDesc, weightDesc, nullptr, stridesDesc, paddingDesc, dilationDesc, true, outputPaddingDesc, kGroups1),
+        OUTPUT(outputDesc), kCubeMathType);
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// conv3d 转置：输入 origin format 非 NCDHW 时走 V2 回退
+TEST_F(convolution_extra_test, conv3d_transpose_ndhwc_input)
+{
+    vector<int64_t> inp = {1, 4, 6, 6, 6};
+    vector<int64_t> weight = {4, 8, 2, 2, 2};
+    vector<int64_t> output = {1, 8, 7, 7, 7};
+    auto stridesDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto paddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto dilationDesc = IntArrayDesc(std::vector<int64_t>{1, 1, 1});
+    auto outputPaddingDesc = IntArrayDesc(std::vector<int64_t>{0, 0, 0});
+    auto inpDesc = TensorDesc(inp, ACL_FLOAT16, ACL_FORMAT_NDHWC).ValueRange(0, 2);
+    auto weightDesc = TensorDesc(weight, ACL_FLOAT16, ACL_FORMAT_NCDHW).ValueRange(0, 2);
+    auto outputDesc = TensorDesc(output, ACL_FLOAT16, ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+    auto ut = OP_API_UT(
+        aclnnConvolution,
+        INPUT(inpDesc, weightDesc, nullptr, stridesDesc, paddingDesc, dilationDesc, true, outputPaddingDesc, kGroups1),
+        OUTPUT(outputDesc), kCubeMathType);
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
 TEST_F(convolution_extra_test, dma_limits_2d_pad_branch)
 {
     auto input = TensorDesc({2, 16, 32, 16}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();

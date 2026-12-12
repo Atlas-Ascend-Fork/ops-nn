@@ -29,6 +29,7 @@
 #include "test_cube_util.h"
 #include "conv/conv3d_v2/op_host/op_tiling/conv3d_base_tiling.h"
 #include "conv/common/op_host/op_tiling/arch35/conv_base_utils.h"
+#include "conv/conv2d_v2/op_host/op_tiling/arch35/conv2d_v2_api_tiling.h"
 
 using namespace std;
 using namespace ge;
@@ -1019,4 +1020,43 @@ TEST_F(TestConv3dCheckInput, nz_weight_format_shape_success)
     optiling::conv_ops_tiling::Conv3dBaseTilingV2 sut(ctx);
     InitNzWeightSut(sut, compileInfo, ctx);
     EXPECT_EQ(sut.CheckWeightNZFormatShape(), ge::GRAPH_SUCCESS);
+}
+
+// ============================================================================
+// CheckNullPtr：bias 的 desc 与 shape 不一致（desc 非空、运行时 shape 为空）
+// ============================================================================
+TEST_F(TestConv3dCheckInput, check_nullptr_bias_desc_shape_inconsistent)
+{
+    optiling::conv_ops_tiling::ConvTilingParseInfo compileInfo;
+    fe::PlatFormInfos platformInfo;
+    auto holder = BuildNzWeightContext(compileInfo, platformInfo, {27, 1, 16, 16});
+    auto ctx = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(ctx, nullptr);
+    // 正常入口下 GetOptionalInputDesc/GetOptionalInputShape 由同一 instanceNum 推导，不会出现
+    // desc 与 shape 不一致；这里直接清空 bias 的运行时 shape 槽位（desc 仍保留在 ComputeNodeInfo 中），
+    // 用于覆盖 CheckNullPtr 中针对该不一致的防御分支。
+    // TilingContext 到 KernelContext 是 protected 继承，用 reinterpret_cast 取到内部 KernelRunContext
+    // （TilingContext 是 standard-layout，KernelContext 位于偏移 0）。
+    auto kernelContext = reinterpret_cast<gert::KernelContext*>(ctx);
+    kernelContext->GetContext()->values[2] = nullptr;
+    optiling::conv_ops_tiling::Conv3dBaseTilingV2 sut(ctx);
+    InitNzWeightSut(sut, compileInfo, ctx);
+    EXPECT_EQ(sut.CheckNullPtr(), ge::GRAPH_FAILED);
+}
+
+// ============================================================================
+// conv2d_v2 CheckFormat()：fmap + weight 格式组合不在支持集合内的失败分支。
+// 说明：CI 的 op_host UT 不执行 conv/conv2d_v2/tests 下的 tiling 用例（CI 覆盖率产物中
+// 该目录下没有任何 test 文件记录），故该用例挂在 CI 会执行的 conv3d_v2 套件里，
+// 直接实例化 conv2d_v2 的 Conv2dTiling 校验其 CheckFormat 失败分支。
+// ============================================================================
+TEST_F(TestConv3dCheckInput, conv2d_check_format_unsupported_combo)
+{
+    conv_tiling::PlatformInfo platformInfo;
+    platformInfo.npuArch = Ops::Base::DAV_3510;
+    conv_tiling::Conv2dTiling tiling(platformInfo);
+    // NDHWC 不在 conv2d 支持的 fmap 格式集合内，NCDHW 不在支持的 weight 格式集合内。
+    tiling.descInfo.fMapType.format = conv_tiling::ConvFormat::NDHWC;
+    tiling.descInfo.weightType.format = conv_tiling::ConvFormat::NCDHW;
+    EXPECT_FALSE(tiling.CheckFormat());
 }

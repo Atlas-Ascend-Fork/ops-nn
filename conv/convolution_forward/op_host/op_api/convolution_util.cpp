@@ -172,7 +172,8 @@ bool Conv2DSplitWInfo::CanSwitchSplitW(const aclTensor* bias, aclTensor* output,
     k0 = SplitWInfo::BLK_LEN / SplitWInfo::gDataTypeSizeTab[opInfo.inputDtype];
 
     if (!CheckLoad3dIns()) {
-        OP_LOGD("Conv2d splitw exceeding load3d ins posk limit %ld.\n", SplitWInfo::POSK_LIMIT);
+        OP_LOGD("Conv2d splitw posk %ld exceeds load3d ins posk limit %ld.\n", static_cast<long>(kh * kw * k0),
+                static_cast<long>(SplitWInfo::POSK_LIMIT));
         return false;
     }
     if (!CheckLoadL1InSplitW(bias, output)) {
@@ -269,7 +270,8 @@ bool Conv2DSplitWInfo::CheckLoadL1InSplitW(const aclTensor* bias, aclTensor* out
         minL1Size += SplitWInfo::BLK_N * biasTypeSize;
     }
     if (minL1Size <= l1BufferSizeForTbe) {
-        OP_LOGD("Conv2d splitw minL1Size less than L1 Buffer in m mode.\n");
+        OP_LOGD("Conv2d splitw minL1Size %ld bytes is less than or equal to L1 buffer %ld bytes in m mode.\n",
+                static_cast<long>(minL1Size), static_cast<long>(l1BufferSizeForTbe));
         return false;
     }
 
@@ -283,7 +285,8 @@ bool Conv2DSplitWInfo::CheckLoadL1InSplitW(const aclTensor* bias, aclTensor* out
         minL1Size += SplitWInfo::BLK_N * biasTypeSize;
     }
     if (minL1Size > l1BufferSizeForAsc) {
-        OP_LOGD("Conv2d splitw minL1Size greater than L1 Buffer in hw mode.\n");
+        OP_LOGD("Conv2d splitw minL1Size %ld bytes is greater than L1 buffer %ld bytes in hw mode.\n",
+                static_cast<long>(minL1Size), static_cast<long>(l1BufferSizeForAsc));
         return false;
     }
     return true;
@@ -402,7 +405,8 @@ bool CheckDisContinuousStride(const aclTensor* input, const std::vector<int64_t>
     auto viewStrides = input->GetViewStrides();
     uint32_t totalDims = std::min(viewStrides.size(), newStrides.size());
     if (dims > totalDims) {
-        OP_LOGD("Skip discontinuous-stride optimization: tensor rank is not 4 or 5");
+        OP_LOGD("Skip discontinuous-stride optimization: expected rank is %u, but tensor rank is %u.",
+                static_cast<unsigned int>(dims), static_cast<unsigned int>(totalDims));
         return false;
     }
     for (size_t i = 0; i < dims; i++) {
@@ -440,7 +444,7 @@ void GetL1Size()
     }
     auto platformInfo = GetCurrentPlatformInfo().GetPlatformInfos();
     if (platformInfo == nullptr) {
-        OP_LOGW("Platform info is null, ubSize fallback to 0.");
+        OP_LOGW("Platform info is null, L1 size fallback to 0.");
         return;
     }
     platformInfo->GetLocalMemSize(fe::LocalMemType::L1, g_l1Size);

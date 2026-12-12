@@ -324,8 +324,14 @@ static int VerifyScenario(const TestScenario& scenario, const std::vector<ge::Te
     }
     printf("], dtype: %d\n", output[0].GetTensorDesc().GetDataType());
     if (outShape != scenario.expectedShape) {
-        printf("%s - ERROR: Shape mismatch, expected [%ld, %ld, %ld, %ld]\n", scenario.name, scenario.expectedShape[0],
-               scenario.expectedShape[1], scenario.expectedShape[2], scenario.expectedShape[3]);
+        std::string actualShape = "[";
+        for (size_t k = 0; k < outShape.size(); k++) {
+            actualShape += std::to_string(outShape[k]) + (k + 1 < outShape.size() ? ", " : "");
+        }
+        actualShape += "]";
+        printf("%s - ERROR: Shape mismatch, actual %s, expected [%ld, %ld, %ld, %ld]\n", scenario.name,
+               actualShape.c_str(), scenario.expectedShape[0], scenario.expectedShape[1], scenario.expectedShape[2],
+               scenario.expectedShape[3]);
         return FAILED;
     }
     if (!scenario.numericCheck) {
