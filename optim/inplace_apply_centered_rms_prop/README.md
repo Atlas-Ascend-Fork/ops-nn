@@ -155,7 +155,11 @@
   - var、mg、ms、mom、grad及其对应输出仅支持ND格式，rank不超过8。
   - 支持空Tensor。
   - FLOAT16输入在内部使用FLOAT精度进行计算，结果转换为FLOAT16后输出。
-- `epsilon` 建议取正值：分母为 `sqrt(ms - mg² + epsilon)`，当 `ms - mg² + epsilon < 0` 时平方根产生NaN并传播到`mom`与`var`，与TensorFlow语义一致，实现不做钳位。
+- `epsilon` 建议取正值且不宜过小：分母为 `sqrt(ms - mg² + epsilon)`，当 `ms - mg² + epsilon < 0` 时平方根产生NaN并传播到`mom`与`var`，与TensorFlow语义一致，实现不做钳位。当 `ms - mg²` 处于相消区间（接近0）时，过小的 `epsilon` 不足以抵消浮点舍入误差，可能产生NaN，建议按输入量级取值（测试中建议不低于 `1e-3`）。
+- `rho` 需满足 `0 < rho ≤ 1`，且应远离 0（建议 `rho ≥ 0.1`）；上限由定义域限制（`rho ≤ 1`），实际训练通常取 0.9/0.99，`0.9` 仅为经验推荐值、非硬性上限：
+  - 当 `rho = 0` 时，`mg_t = g_t`、`ms_t = g_t²`，分母 `ms_t - mg_t² + epsilon = epsilon` 仅剩数值稳定性常数，处于退化相消状态；此情形下 `mg_t²` 与 `ms_t` 均由同一 `g_t` 计算，`ms_t - mg_t²` 精确为 0，分母严格等于 `epsilon`，本身不会产生NaN；
+  - 一般地，`ms_t - mg_t² = rho·(ms - mg²) + rho·(1-rho)·(g - mg)²`，`rho` 越接近 0，该差值越接近 0；不同实现因运算顺序/舍入不同可能使分母略小于 0，导致平方根产生NaN。建议 `rho ≥ 0.1`。
+  - `rho = 1` 时梯度不参与 `mg`/`ms` 更新，属边界语义；数学上 `ms ≥ mg²`（方差非负），分母 `ms - mg² + epsilon` 理论上为正，但浮点舍入下 `ms - mg²` 仍可能轻微为负，需依赖 `epsilon` 兜底，测试中不建议取端点。
 - `use_locking`仅用于接口兼容，当前实现不提供额外的互斥锁。
 - 本算子仅支持GE图模式调用，不提供公开的aclnn接口。
 
