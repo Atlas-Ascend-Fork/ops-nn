@@ -18,6 +18,8 @@
 #ifndef __SPARSE_APPLY_ADAGRAD_V2_TILING_DATA_H__
 #define __SPARSE_APPLY_ADAGRAD_V2_TILING_DATA_H__
 
+constexpr int64_t SIMD_VECIN_DEPTH = 2; // SIMD 路径 VECIN 队列深度（host 折算 UB 预算与 kernel TQue 共用）
+
 struct SparseApplyAdagradV2TilingData {
     int32_t needCoreNum = 0;         // 需要启动的核数
     int64_t totalSparseElements = 0; // 总工作量 = N * innerDim
@@ -25,6 +27,7 @@ struct SparseApplyAdagradV2TilingData {
     int64_t innerDim = 0;            // var/accum 内部维度展平大小（从第二维起各维乘积）
     int64_t firstDim = 0;            // var/accum 第一维大小（用于索引越界校验）
     int32_t updateSlots = 0;         // 是否更新累积器（1=true, 0=false）
+    int64_t ubFactor = 0; // SIMD 路径每分块元素数（host 按平台 UB 与核数折算下发；MODE_0 不使用）
 };
 
 #endif // __SPARSE_APPLY_ADAGRAD_V2_TILING_DATA_H__

@@ -26,6 +26,10 @@ __global__ __aicore__ void sparse_apply_adagrad_v2(GM_ADDR var, GM_ADDR accum, G
     GET_TILING_DATA_WITH_STRUCT(SparseApplyAdagradV2TilingData, tilingData, tiling);
 
     if constexpr (schMode == SPARSE_ADAGRAD_V2_SCH_MODE_0) {
-        NsSparseApplyAdagradV2::Process<DTYPE_VAR, DTYPE_INDICES>(var, accum, lr, epsilon, grad, indices, &tilingData);
+        NsSparseApplyAdagradV2::ProcessSimt<DTYPE_VAR, DTYPE_INDICES>(var, accum, lr, epsilon, grad, indices,
+                                                                      &tilingData);
+    } else {
+        NsSparseApplyAdagradV2::ProcessSimd<DTYPE_VAR, DTYPE_INDICES>(var, accum, lr, epsilon, grad, indices,
+                                                                      &tilingData);
     }
 }
