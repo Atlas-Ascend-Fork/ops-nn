@@ -138,21 +138,10 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& 
                     "The output must have the same data type as gradients"),
                 return ge::GRAPH_FAILED);
 
-    // format 三向 ND（README/spec ND-only 契约；家族先例 relu6_d_tiling 同款校验；
-    // 上板实测 FRACTAL_NZ 全链路静默接受并计算——越域排布必须拒绝）
-    const auto inputFormat = inputDesc->GetFormat().GetStorageFormat();
-    const auto featuresFormat = featuresDescInfo->GetFormat().GetStorageFormat();
-    const auto outputFormat = outputDescInfo->GetFormat().GetStorageFormat();
-    OP_CHECK_IF(
-        inputFormat != ge::FORMAT_ND || featuresFormat != ge::FORMAT_ND || outputFormat != ge::FORMAT_ND,
-        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-            Ops::Base::GetOpInfo(context),
-            inputFormat != ge::FORMAT_ND ? "gradients" : (featuresFormat != ge::FORMAT_ND ? "features" : "output"),
-            Ops::Base::ToString(inputFormat != ge::FORMAT_ND ?
-                                    inputFormat :
-                                    (featuresFormat != ge::FORMAT_ND ? featuresFormat : outputFormat)),
-            "The storage format must be ND"),
-        return ge::GRAPH_FAILED);
+    // format 不校验（2026-12-11 用户决策）：算子为逐元素平铺计算，对轴/排布不敏感；
+    // ND 与线性格式（NCHW/NHWC 等）内存逐字节等价，可直接正确计算。此前按 ND-only
+    // 契约做的三向 ND 拒绝（含 FRACTAL_NZ 拦截）已移除——分形排布（FRACTAL_NZ 等）
+    // 传入时产生未定义结果，调用方需保证传入连续稠密排布的 tensor。
 
     return ge::GRAPH_SUCCESS;
 }
