@@ -153,7 +153,7 @@ ge::graphStatus DequantBiasTiling::CheckParamsValidity1(const gert::Shape& xShap
     // attr属性校验
     if (outputDtype != SIZE_1 && outputDtype != SIZE_27) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "output_dtype", std::to_string(outputDtype),
-                                              "Attr outputDtype should be 1 or 27.");
+                                              "Attr outputDtype should be 1 or 27");
         return ge::GRAPH_FAILED;
     }
 
@@ -161,7 +161,7 @@ ge::graphStatus DequantBiasTiling::CheckParamsValidity1(const gert::Shape& xShap
     size_t xDimNum = xShape.GetDimNum();
     if (xDimNum != DIM_TWO) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x", std::to_string(xDimNum),
-                                                 "The dim number of x should be 2.");
+                                                 "The dim number of x should be 2");
         return ge::GRAPH_FAILED;
     }
 
@@ -169,28 +169,28 @@ ge::graphStatus DequantBiasTiling::CheckParamsValidity1(const gert::Shape& xShap
     if (weightScaleDimNum != DIM_ONE) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "weight_scale",
                                                  std::to_string(weightScaleDimNum),
-                                                 "The dim number of weightScale should be 1.");
+                                                 "The dim number of weightScale should be 1");
         return ge::GRAPH_FAILED;
     }
 
     if (activateScaleShape != nullptr && activateScaleShape->GetStorageShape().GetDimNum() != DIM_ONE) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "activate_scale",
                                                  std::to_string(activateScaleShape->GetStorageShape().GetDimNum()),
-                                                 "The dim number of activateScale should be 1.");
+                                                 "The dim number of activateScale should be 1");
         return ge::GRAPH_FAILED;
     }
 
     if (biasShape != nullptr && biasShape->GetStorageShape().GetDimNum() != DIM_ONE) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "bias",
                                                  std::to_string(biasShape->GetStorageShape().GetDimNum()),
-                                                 "The dim number of bias should be 1.");
+                                                 "The dim number of bias should be 1");
         return ge::GRAPH_FAILED;
     }
 
     size_t outDimNum = yShape.GetDimNum();
     if (outDimNum != DIM_TWO) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "y", std::to_string(outDimNum),
-                                                 "The dim number of y should be 2.");
+                                                 "The dim number of y should be 2");
         return ge::GRAPH_FAILED;
     }
 
@@ -206,7 +206,7 @@ ge::graphStatus DequantBiasTiling::CheckParamsValidity2(const gert::Shape& xShap
         OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
             context_->GetNodeName(), "x,weight_scale",
             std::to_string(xShape.GetDim(1)) + "," + std::to_string(weightScaleShape.GetDim(0)),
-            "dim 1 of x and weightScale should be same.");
+            "dim 1 of x and weightScale should be same");
         return ge::GRAPH_FAILED;
     }
 
@@ -216,7 +216,7 @@ ge::graphStatus DequantBiasTiling::CheckParamsValidity2(const gert::Shape& xShap
             context_->GetNodeName(), "x,activate_scale",
             std::to_string(xShape.GetDim(0)) + "," + std::to_string(activateScaleShape->GetStorageShape().GetDim(0)),
             ("dim 0 of x and activateScale " + std::to_string(activateScaleShape->GetStorageShape().GetDim(0)) +
-             " and " + std::to_string(xShape.GetDim(0)) + " should be same."));
+             " and " + std::to_string(xShape.GetDim(0)) + " should be same"));
         return ge::GRAPH_FAILED;
     }
 
@@ -226,21 +226,21 @@ ge::graphStatus DequantBiasTiling::CheckParamsValidity2(const gert::Shape& xShap
             context_->GetNodeName(), "x,bias",
             std::to_string(xShape.GetDim(1)) + "," + std::to_string(biasShape->GetStorageShape().GetDim(0)),
             ("dim 1 of x " + std::to_string(biasShape->GetStorageShape().GetDim(0)) + " and dim 0 of bias " +
-             std::to_string(xShape.GetDim(1)) + " should be same."));
+             std::to_string(xShape.GetDim(1)) + " should be same"));
         return ge::GRAPH_FAILED;
     }
 
     if (xShape.GetDim(0) != yShape.GetDim(0)) {
         OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
             context_->GetNodeName(), "x,y", std::to_string(xShape.GetDim(0)) + "," + std::to_string(yShape.GetDim(0)),
-            "dim 0 of input and output should be same.");
+            "dim 0 of input and output should be same");
         return ge::GRAPH_FAILED;
     }
 
     if (xShape.GetDim(1) != yShape.GetDim(1)) {
         OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
             context_->GetNodeName(), "x,y", std::to_string(xShape.GetDim(1)) + "," + std::to_string(yShape.GetDim(1)),
-            "dim 1 of input and output should be same.");
+            "dim 1 of input and output should be same");
         return ge::GRAPH_FAILED;
     }
 
@@ -347,7 +347,7 @@ ge::graphStatus DequantBiasTiling::GetShapeAttrsInfo()
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
                     ((context_) == nullptr || (context_)->GetNodeName() == nullptr ? "dequant_bias" :
                                                                                      (context_)->GetNodeName()),
-                    "output_dtype", "Required attribute is unavailable; provide the registered attribute."),
+                    "output_dtype", "Required attribute is unavailable; provide the registered attribute"),
                 return ge::GRAPH_FAILED);
     outputDtype = *outpurDtypePtr;
 
