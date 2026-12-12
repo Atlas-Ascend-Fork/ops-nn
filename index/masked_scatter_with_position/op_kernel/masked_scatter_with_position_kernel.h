@@ -69,6 +69,9 @@ __aicore__ inline void MaskedScatterWithPositionSimt<T, U, PATTERN_TYPE>::Proces
 {
     U xNum = tilingData_->xNum;
     U xInner = tilingData_->xInner;
+    if (xNum == 0 || xInner == 0) {
+        return;
+    }
     U xOutter = xNum / xInner;
     auto positionGm = (__gm__ int64_t*)(positionGm_.GetPhyAddr());
     if ((PATTERN_TYPE == PATTERN_AB && positionGm[xOutter - 1] == 0) ||

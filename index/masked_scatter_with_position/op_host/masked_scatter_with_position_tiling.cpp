@@ -85,7 +85,12 @@ ge::graphStatus MaskedScatterWithPositionTiling::DoOpTiling() // 3、计算数�
     isInt64Mask_ = xEleNums_ > INT32_MAX;
     usedCoreNum_ = Ops::Base::CeilDiv(xEleNums_, THREAD_NUM);
     usedCoreNum_ = std::min(usedCoreNum_, totalCoreNum_);
+    if (usedCoreNum_ <= 0) {
+        usedCoreNum_ = 1;
+    }
     MaskedScatterWithPositionTilingData* tilingData_ = context_->GetTilingData<MaskedScatterWithPositionTilingData>();
+    OP_CHECK_IF(tilingData_ == nullptr, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "GetTilingData failed"),
+                return ge::GRAPH_FAILED);
     tilingData_->xNum = xEleNums_;
     tilingData_->xInner = xInner_;
     tilingData_->updatesEleNums = updatesEleNums_;
@@ -132,7 +137,6 @@ ge::graphStatus MaskedScatterWithPositionTiling::PostTiling() // 7、保存Tilin
 void MaskedScatterWithPositionTiling::DumpTilingInfo()
 {
     std::ostringstream info;
-    MaskedScatterWithPositionTilingData* tilingData_ = context_->GetTilingData<MaskedScatterWithPositionTilingData>();
     info << "tilingKey: " << tilingKey_;
     info << ", usedCoreNum: " << usedCoreNum_;
     info << ", totalCoreNum_: " << totalCoreNum_;
@@ -141,11 +145,11 @@ void MaskedScatterWithPositionTiling::DumpTilingInfo()
     info << ", isBA_: " << isBA_;
     info << ", xOuter_: " << xOuter_;
     info << ", xInner_: " << xInner_;
-    info << ", updatesEleNums: " << tilingData_->updatesEleNums;
-    info << ", xNum: " << tilingData_->xNum;
-    info << ", xInner: " << tilingData_->xInner;
-    info << ", pattern: " << tilingData_->pattern;
-    info << ", computeType: " << tilingData_->computeType;
+    info << ", updatesEleNums: " << updatesEleNums_;
+    info << ", xNum: " << xEleNums_;
+    info << ", xInner: " << xInner_;
+    info << ", pattern: " << (isBA_ ? 0 : 1);
+    info << ", computeType: " << (isInt64Mask_ ? 1 : 0);
 
     OP_LOGI(opName_, "%s", info.str().c_str());
 }
@@ -232,13 +236,13 @@ bool MaskedScatterWithPositionTiling::CanBroadcastBAOrAB(const gert::Shape xShap
     }
 
     if (BA) {
-        xOuter_ = xEleNums_ / maskEleNums_; // mask(1,N)
+        xOuter_ = maskEleNums_ > 0 ? xEleNums_ / maskEleNums_ : 0; // mask(1,N)
         xInner_ = maskEleNums_;
         isBA_ = true;
         return true;
     } else if (AB) {
         xOuter_ = maskEleNums_; // mask(M,1)
-        xInner_ = xEleNums_ / maskEleNums_;
+        xInner_ = maskEleNums_ > 0 ? xEleNums_ / maskEleNums_ : 0;
         isBA_ = false;
         return true;
     } else {
