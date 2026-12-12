@@ -44,5 +44,5 @@ This fusion rule identifies combinations of small operators such as ReduceMean a
 ## Applicable Products
 
 <!-- npu="950" id1 -->
-Ascend 950PR&950DT products
+<term>Ascend 950PR&950DT products</term>
 <!-- end id1 -->

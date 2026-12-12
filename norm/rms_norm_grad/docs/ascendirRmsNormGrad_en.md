@@ -73,17 +73,26 @@ REG_OP(RmsNormGrad)
 | dx (Tensor) | Required output | Gradient of the input `x`, corresponding to $dx$ in the formula. | The shape is the same as that of `x`, and the data type is the same as that of `dy`. | float32, float16, bfloat16 | ND | Consistent with `x` |
 | dgamma (Tensor) | Required output | Gradient of the scaling factor `gamma`, corresponding to $dgamma$ in the formula. | The shape is the same as that of `gamma`, and the data type is fixed to float32. | float32 | ND | Consistent with `gamma` |
 
+<!-- npu="310p" id14 -->
 - <term>Atlas inference products</term>: `dy`, `x`, `gamma`, and `dx` do not support bfloat16.
+<!-- end id14 -->
 
 ## Constraints
 
 - The shapes of `dy` and `x` must be the same. The number of dimensions of `gamma` cannot be greater than that of `x`; if `gamma` has `j` dimensions, the shape of `gamma` must be exactly the same as the last `j` dimensions of `x`, that is, when the shape of `x` is [A1,...,Ai,R1,...,Rj], the shape of `gamma` must be [R1,...,Rj].
 - The shape of `rstd` is based on [A1,...,Ai]: zero or more dimensions of size 1 can be removed from the end, or zero or more dimensions of size 1 can be appended to the end; the number of its elements must equal A1×...×Ai, and when $i=0$, this product is counted as 1. In the non-empty scenario, the `rstd` output by RmsNorm satisfies this constraint and can be directly used as input.
+<!-- npu="950" id7 -->
 - <term>Ascend 950PR&950DT products</term>: dimensions of size 0 in the non-normalized dimensions [A1,...,Ai] are supported. In this case, `dy`, `x`, `rstd`, and `dx` are empty tensors, and `dgamma` is all 0; the size of each dimension of the normalized dimensions [R1,...,Rj] and `gamma` must be greater than 0.
+<!-- end id7 -->
+<!-- npu="A3,910b,310p" id8 -->
 - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>: empty tensors are not supported, and the size of each dimension of the input tensors must be greater than 0.
+<!-- end id8 -->
+<!-- npu="310p" id9 -->
 - <term>Atlas inference products</term>: the data volume of the normalized dimensions [R1,...,Rj] (R1×...×Rj× the number of bytes of a single element) must be greater than or equal to 32 Bytes.
+<!-- end id9 -->
 - The data type combinations supported by each product are as follows:
 
+  <!-- npu="950,A3,910b" id10 -->
   - <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>:
 
     | `dy` data type | `x` data type | `rstd` data type | `gamma` data type | `dx` data type | `dgamma` data type |
@@ -94,6 +103,8 @@ REG_OP(RmsNormGrad)
     | float32 | float32 | float32 | float32 | float32 | float32 |
     | bfloat16 | bfloat16 | float32 | bfloat16 | bfloat16 | float32 |
 
+  <!-- end id10 -->
+  <!-- npu="310p" id11 -->
   - <term>Atlas inference products</term>:
 
     | `dy` data type | `x` data type | `rstd` data type | `gamma` data type | `dx` data type | `dgamma` data type |
@@ -101,9 +112,14 @@ REG_OP(RmsNormGrad)
     | float16 | float16 | float32 | float16 | float16 | float32 |
     | float32 | float32 | float32 | float32 | float32 | float32 |
 
+  <!-- end id11 -->
+<!-- npu="950" id12 -->
 - <term>Ascend 950PR&950DT products</term>: deterministic implementation by default.
+<!-- end id12 -->
+<!-- npu="A3,910b,310p" id13 -->
 - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>: non-deterministic implementation by default.
 
+<!-- end id13 -->
 ## Invocation Sample
 
 The sample code is as follows, for reference only. For the compilation and execution process in GE graph mode, refer to [Operator Invocation](../../../docs/zh/invocation/quick_op_invocation.md#ge图模式).

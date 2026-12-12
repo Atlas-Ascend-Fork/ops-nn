@@ -21,22 +21,26 @@ Use case 2: When the y output of AddRmsNorm is connected to only 2 outputs and t
   - Only supports casting from float16/bfloat16 to float32.
   - The output before and after fusion must not contain rstd.
 
-- Constraints for fusing into InplaceAddRmsNorm: For non-Ascend 950PR&950DT products, the second output of AddRmsNorm must have no successor node.
+  <!-- npu="A3,910b,310p" id5 -->
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>:
+
+  Constraints for fusing into InplaceAddRmsNorm: The second output of AddRmsNorm must have no successor node.
+  <!-- end id5 -->
 
 ## Applicable Products
 
 <!-- npu="910b" id1 -->
-Atlas A2 products
+<term>Atlas A2 products</term>
 <!-- end id1 -->
 
 <!-- npu="A3" id2 -->
-Atlas A3 products
+<term>Atlas A3 products</term>
 <!-- end id2 -->
 
 <!-- npu="310p" id3 -->
-Atlas inference products
+<term>Atlas inference products</term>
 <!-- end id3 -->
 
 <!-- npu="950" id4 -->
-Ascend 950PR&950DT products
+<term>Ascend 950PR&950DT products</term>
 <!-- end id4 -->

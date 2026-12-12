@@ -20,8 +20,12 @@
 <!-- npu="910" id6 -->
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
+<!-- npu="x90" id7 -->
 - <term>Kirin X90 processor series products</term>: Supported
+<!-- end id7 -->
+<!-- npu="9030" id8 -->
 - <term>Kirin 9030 processor series products</term>: Supported
+<!-- end id8 -->
 
 ## Function
 

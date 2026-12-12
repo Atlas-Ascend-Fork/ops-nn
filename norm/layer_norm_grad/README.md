@@ -20,7 +20,7 @@
   rstd = \frac{1}{\sqrt{variance + epsilon}}
   $$
 
-  在Ascend 950PR&950DT系列产品上，`epsilon`的取值由输入`x`的类型决定：FLOAT32取`1e-12`，FLOAT16和BFLOAT16均取`1e-5`。
+  在<term>Ascend 950PR&950DT系列产品</term>上，`epsilon`的取值由输入`x`的类型决定：FLOAT32取`1e-12`，FLOAT16和BFLOAT16均取`1e-5`。
 
   $$
   res\_for\_gamma = (input - mean) \times rstd

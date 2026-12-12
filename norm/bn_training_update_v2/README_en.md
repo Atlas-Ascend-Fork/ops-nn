@@ -13,7 +13,7 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>    |     √    |
 |  <term>Atlas training products</term>    |     √    |
 
-> Note: This table is determined by the registration/delivery support scope of the operator on each product — the Ascend 950PR&950DT products use the arch35 implementation of this repository (ND, rank 2~8, see the product limits in Parameters and Constraints); the other products use the TBE implementation delivered by CANN (NC1HWC0/NCDHW/NCHW/NDC1HWC0, rank 4~6). The data type BFLOAT16 is supported only by the Ascend 950PR&950DT products, Atlas A2 products, and Atlas A3 products; the Atlas training products, Atlas inference products, and Atlas 200I/500 A2 inference products support only FLOAT16/FLOAT32.
+> Note: This table is determined by the registration/delivery support scope of the operator on each product — the <term>Ascend 950PR&950DT products</term> use the arch35 implementation of this repository (ND, rank 2~8, see the product limits in Parameters and Constraints); the other products use the TBE implementation delivered by CANN (NC1HWC0/NCDHW/NCHW/NDC1HWC0, rank 4~6). The data type BFLOAT16 is supported only by the <term>Ascend 950PR&950DT products</term>, <term>Atlas A2 products</term>, and <term>Atlas A3 products</term>; the <term>Atlas training products</term>, <term>Atlas inference products</term>, and <term>Atlas 200I/500 A2 inference products</term> support only FLOAT16/FLOAT32.
 
 ## Function
 
@@ -56,37 +56,37 @@ English | [简体中文](./README.md)
     <tr>
       <td>x</td>
       <td>Input</td>
-      <td><ul><li>Denotes the input tensor to be normalized, corresponding to <code>x</code> in the formula.</li><li>Ascend 950PR&950DT products: the shape is [N, C, R...], 2~8 dimensions are supported, dim0 is N, dim1 is C, and the trailing dimensions are flattened into the normalization axis R.</li><li>Other products: 4/5/6 dimensions (5HD/6HD internal layout, or the 4-dimension NCHW special case [N,C,1,W] that goes through the dynamic branch).</li><li>Empty tensors are not supported (each dimension must be a positive number).</li><li>fp16/bf16 inputs are upconverted to fp32 for computation inside the operator and written back with a single rounding.</li></ul></td>
-      <td>FLOAT32, FLOAT16; BFLOAT16 is supported only by the Ascend 950PR&950DT products, Atlas A2 products, and Atlas A3 products</td>
-      <td>Ascend 950PR&950DT products: ND (including the NCDHW label; the layout is the same in the 5D case); other products: NC1HWC0/NCDHW/NCHW/NDC1HWC0 (the Atlas inference products support only NC1HWC0/NDC1HWC0)</td>
+      <td><ul><li>Denotes the input tensor to be normalized, corresponding to <code>x</code> in the formula.</li><li><term>Ascend 950PR&950DT products</term>: the shape is [N, C, R...], 2~8 dimensions are supported, dim0 is N, dim1 is C, and the trailing dimensions are flattened into the normalization axis R.</li><li>Other products: 4/5/6 dimensions (5HD/6HD internal layout, or the 4-dimension NCHW special case [N,C,1,W] that goes through the dynamic branch).</li><li>Empty tensors are not supported (each dimension must be a positive number).</li><li>fp16/bf16 inputs are upconverted to fp32 for computation inside the operator and written back with a single rounding.</li></ul></td>
+      <td>FLOAT32, FLOAT16; BFLOAT16 is supported only by the <term>Ascend 950PR&950DT products</term>, <term>Atlas A2 products</term>, and <term>Atlas A3 products</term></td>
+      <td><term>Ascend 950PR&950DT products</term>: ND (including the NCDHW label; the layout is the same in the 5D case); other products: NC1HWC0/NCDHW/NCHW/NDC1HWC0 (the <term>Atlas inference products</term> support only NC1HWC0/NDC1HWC0)</td>
     </tr>
     <tr>
       <td>sum</td>
       <td>Input</td>
-      <td><ul><li>Denotes the per-channel sum of x over the N and R dimensions, that is, the sum output of BNTrainingReduce, corresponding to <code>sum</code> in the formula.</li><li>Ascend 950PR&950DT products: the shape is [C] (recommended; validated by the number of elements, so shapes with the same number of elements such as [1,C] are also accepted); the number of elements must equal dim1 (C) of x.</li><li>Other products: the shape has the same rank as x (for example, [1,C1,1,1,C0] under NC1HWC0, where the number of elements equals C1*C0).</li></ul></td>
+      <td><ul><li>Denotes the per-channel sum of x over the N and R dimensions, that is, the sum output of BNTrainingReduce, corresponding to <code>sum</code> in the formula.</li><li><term>Ascend 950PR&950DT products</term>: the shape is [C] (recommended; validated by the number of elements, so shapes with the same number of elements such as [1,C] are also accepted); the number of elements must equal dim1 (C) of x.</li><li>Other products: the shape has the same rank as x (for example, [1,C1,1,1,C0] under NC1HWC0, where the number of elements equals C1*C0).</li></ul></td>
       <td>FLOAT32</td>
-      <td>Ascend 950PR&950DT products: ND; other products: the same layout as x</td>
+      <td><term>Ascend 950PR&950DT products</term>: ND; other products: the same layout as x</td>
     </tr>
     <tr>
       <td>square_sum</td>
       <td>Input</td>
-      <td><ul><li>Denotes the per-channel sum of squares of x over the N and R dimensions, that is, the square_sum output of BNTrainingReduce, corresponding to <code>square_sum</code> in the formula.</li><li>Ascend 950PR&950DT products: the shape is [C] (recommended; validated by the number of elements, so shapes with the same number of elements such as [1,C] are also accepted); the number of elements must equal dim1 (C) of x.</li><li>Other products: the shape has the same rank as x (for example, [1,C1,1,1,C0] under NC1HWC0, where the number of elements equals C1*C0).</li></ul></td>
+      <td><ul><li>Denotes the per-channel sum of squares of x over the N and R dimensions, that is, the square_sum output of BNTrainingReduce, corresponding to <code>square_sum</code> in the formula.</li><li><term>Ascend 950PR&950DT products</term>: the shape is [C] (recommended; validated by the number of elements, so shapes with the same number of elements such as [1,C] are also accepted); the number of elements must equal dim1 (C) of x.</li><li>Other products: the shape has the same rank as x (for example, [1,C1,1,1,C0] under NC1HWC0, where the number of elements equals C1*C0).</li></ul></td>
       <td>FLOAT32</td>
-      <td>Ascend 950PR&950DT products: ND; other products: the same layout as x</td>
+      <td><term>Ascend 950PR&950DT products</term>: ND; other products: the same layout as x</td>
     </tr>
     <tr>
       <td>scale</td>
       <td>Input</td>
-      <td><ul><li>Denotes the per-channel scaling factor, corresponding to <code>scale</code> in the formula.</li><li>Ascend 950PR&950DT products: the shape is [C] (recommended; validated by the number of elements, so shapes with the same number of elements such as [1,C] are also accepted); the number of elements must equal dim1 (C) of x.</li><li>Other products: the shape has the same rank as x (for example, [1,C1,1,1,C0] under NC1HWC0, where the number of elements equals C1*C0).</li></ul></td>
+      <td><ul><li>Denotes the per-channel scaling factor, corresponding to <code>scale</code> in the formula.</li><li><term>Ascend 950PR&950DT products</term>: the shape is [C] (recommended; validated by the number of elements, so shapes with the same number of elements such as [1,C] are also accepted); the number of elements must equal dim1 (C) of x.</li><li>Other products: the shape has the same rank as x (for example, [1,C1,1,1,C0] under NC1HWC0, where the number of elements equals C1*C0).</li></ul></td>
       <td>FLOAT32</td>
-      <td>Ascend 950PR&950DT products: ND; other products: the same layout as x</td>
+      <td><term>Ascend 950PR&950DT products</term>: ND; other products: the same layout as x</td>
     </tr>
     <tr>
       <td>offset</td>
       <td>Input</td>
-      <td><ul><li>Denotes the per-channel scaling bias, corresponding to <code>offset</code> in the formula.</li><li>Ascend 950PR&950DT products: the shape is [C] (recommended; validated by the number of elements, so shapes with the same number of elements such as [1,C] are also accepted); the number of elements must equal dim1 (C) of x.</li><li>Other products: the shape has the same rank as x (for example, [1,C1,1,1,C0] under NC1HWC0, where the number of elements equals C1*C0).</li></ul></td>
+      <td><ul><li>Denotes the per-channel scaling bias, corresponding to <code>offset</code> in the formula.</li><li><term>Ascend 950PR&950DT products</term>: the shape is [C] (recommended; validated by the number of elements, so shapes with the same number of elements such as [1,C] are also accepted); the number of elements must equal dim1 (C) of x.</li><li>Other products: the shape has the same rank as x (for example, [1,C1,1,1,C0] under NC1HWC0, where the number of elements equals C1*C0).</li></ul></td>
       <td>FLOAT32</td>
-      <td>Ascend 950PR&950DT products: ND; other products: the same layout as x</td>
+      <td><term>Ascend 950PR&950DT products</term>: ND; other products: the same layout as x</td>
     </tr>
     <tr>
       <td>epsilon</td>
@@ -105,22 +105,22 @@ English | [简体中文](./README.md)
     <tr>
       <td>batch_mean</td>
       <td>Output</td>
-      <td><ul><li>Denotes the per-channel mean of the current batch, corresponding to <code>batch_mean</code> in the formula.</li><li>Ascend 950PR&950DT products: the shape is consistent with scale (that is, [C] when scale is [C]).</li><li>Other products: the same rank as x.</li></ul></td>
+      <td><ul><li>Denotes the per-channel mean of the current batch, corresponding to <code>batch_mean</code> in the formula.</li><li><term>Ascend 950PR&950DT products</term>: the shape is consistent with scale (that is, [C] when scale is [C]).</li><li>Other products: the same rank as x.</li></ul></td>
       <td>FLOAT32</td>
-      <td>Ascend 950PR&950DT products: ND; other products: the same layout as x</td>
+      <td><term>Ascend 950PR&950DT products</term>: ND; other products: the same layout as x</td>
     </tr>
     <tr>
       <td>batch_variance</td>
       <td>Output</td>
-      <td><ul><li>Denotes the per-channel variance of the current batch, corresponding to <code>batch_variance</code> in the formula.</li><li>Ascend 950PR&950DT products: the shape is consistent with scale (that is, [C] when scale is [C]).</li><li>Other products: the same rank as x.</li></ul></td>
+      <td><ul><li>Denotes the per-channel variance of the current batch, corresponding to <code>batch_variance</code> in the formula.</li><li><term>Ascend 950PR&950DT products</term>: the shape is consistent with scale (that is, [C] when scale is [C]).</li><li>Other products: the same rank as x.</li></ul></td>
       <td>FLOAT32</td>
-      <td>Ascend 950PR&950DT products: ND; other products: the same layout as x</td>
+      <td><term>Ascend 950PR&950DT products</term>: ND; other products: the same layout as x</td>
     </tr>
   </tbody></table>
 
 ## Constraints
 
-**Ascend 950PR&950DT products:**
+**<term>Ascend 950PR&950DT products</term>:**
 
 - Only the ND format is supported (dim0=N, dim1=C, and the trailing dimensions are the normalization axis R, rank 2~8; in graph mode, NCHW/NCDHW labels are normalized and delivered by the framework or passed through directly, where NCDHW is a 5D label and its memory layout is the same as ND).
 - The number of dimensions of x must be ≥2; x is FLOAT16/FLOAT32/BFLOAT16.
@@ -128,9 +128,9 @@ English | [简体中文](./README.md)
 - The shapes of batch_mean/batch_variance are consistent with scale.
 - Empty tensors are not supported: the operator refuses to execute when any dimension of x is 0 (num=N*R cannot be defined as the denominator).
 
-**Other products (Atlas A2 products, Atlas A3 products, Atlas training products, Atlas inference products):**
+**Other products (<term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Atlas training products</term>, <term>Atlas inference products</term>):**
 
-- The data format is NC1HWC0/NCDHW/NCHW/NDC1HWC0 (the Atlas inference products support only NC1HWC0/NDC1HWC0), and x has 4/5/6 dimensions (or the 4-dimension NCHW special case [N,C,1,W]).
+- The data format is NC1HWC0/NCDHW/NCHW/NDC1HWC0 (the <term>Atlas inference products</term> support only NC1HWC0/NDC1HWC0), and x has 4/5/6 dimensions (or the 4-dimension NCHW special case [N,C,1,W]).
 - The statistics sum/square_sum/scale/offset have the same rank as x and are always FLOAT32; under NC1HWC0/NDC1HWC0, C is aligned to C0=16, and the number of elements of the statistics equals C1*C0.
 - Empty tensors are not supported (as declared in the proto of each product).
 
