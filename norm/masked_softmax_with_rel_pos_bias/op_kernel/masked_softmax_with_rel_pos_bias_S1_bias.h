@@ -167,8 +167,8 @@ protected:
                 PipeBarrier<PIPE_V>();
                 Add(xFloatLocal, yFloatLocal, biasFloatLocal, elementNum);
                 PipeBarrier<PIPE_V>();
-                AscendC::SoftMax<float, true, false>(yFloatLocal, xFloatLocal, softmaxSharedTmpBuffer,
-                                                     softmaxTilingData, softmaxShapeInfo);
+                AscendC::SoftMax<float, false, false>(yFloatLocal, xFloatLocal, softmaxSharedTmpBuffer,
+                                                      softmaxTilingData, softmaxShapeInfo);
                 PipeBarrier<PIPE_V>();
                 if constexpr (AscendC::IsSameType<T, half>::value) {
                     Cast(yLocal, yFloatLocal, RoundMode::CAST_NONE, elementNum);
@@ -179,8 +179,8 @@ protected:
             } else {
                 Add(yFloatLocal, xFloatLocal, biasFloatLocal, elementNum);
                 PipeBarrier<PIPE_V>();
-                AscendC::SoftMax<float, true, false>(xFloatLocal, yFloatLocal, softmaxSharedTmpBuffer,
-                                                     softmaxTilingData, softmaxShapeInfo);
+                AscendC::SoftMax<float, false, false>(xFloatLocal, yFloatLocal, softmaxSharedTmpBuffer,
+                                                      softmaxTilingData, softmaxShapeInfo);
                 PipeBarrier<PIPE_V>();
                 if constexpr (AscendC::IsSameType<T, half>::value) {
                     Cast(yLocal, xFloatLocal, RoundMode::CAST_NONE, elementNum);
@@ -195,14 +195,14 @@ protected:
                 PipeBarrier<PIPE_V>();
                 Add(xLocal, yLocal, biasLocal, elementNum);
                 PipeBarrier<PIPE_V>();
-                AscendC::SoftMax<T, true, false>(yLocal, xLocal, softmaxSharedTmpBuffer, softmaxTilingData,
-                                                 softmaxShapeInfo);
+                AscendC::SoftMax<T, false, false>(yLocal, xLocal, softmaxSharedTmpBuffer, softmaxTilingData,
+                                                  softmaxShapeInfo);
                 PipeBarrier<PIPE_V>();
             } else {
                 Add(xLocal, xLocal, biasLocal, elementNum);
                 PipeBarrier<PIPE_V>();
-                AscendC::SoftMax<T, true, false>(yLocal, xLocal, softmaxSharedTmpBuffer, softmaxTilingData,
-                                                 softmaxShapeInfo);
+                AscendC::SoftMax<T, false, false>(yLocal, xLocal, softmaxSharedTmpBuffer, softmaxTilingData,
+                                                  softmaxShapeInfo);
                 PipeBarrier<PIPE_V>();
             }
         }
