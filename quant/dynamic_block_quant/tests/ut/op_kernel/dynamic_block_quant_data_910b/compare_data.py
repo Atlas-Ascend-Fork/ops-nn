@@ -20,10 +20,46 @@ def compare_data(golden_file_lists, output_file_lists):
     np_dtype = np.float32
     precision = 1 / 100
 
+    if not golden_file_lists:
+        print("FAILED! No *golden_scale*.bin file found.")
+        return False
+    if not output_file_lists:
+        print("FAILED! No *output_scale*.bin file found.")
+        return False
+    if len(golden_file_lists) != len(output_file_lists):
+        print(
+            f"FAILED! File count mismatch: golden={len(golden_file_lists)}, "
+            f"output={len(output_file_lists)}"
+        )
+        return False
+
     data_same = True
     for gold, out in zip(golden_file_lists, output_file_lists):
+        itemsize = np.dtype(np_dtype).itemsize
+        gold_size = os.path.getsize(gold)
+        out_size = os.path.getsize(out)
+        if gold_size != out_size:
+            print(f"FAILED! File size mismatch: output={out_size}, golden={gold_size}")
+            data_same = False
+            continue
+        if gold_size == 0 or gold_size % itemsize != 0:
+            print(
+                f"FAILED! Invalid file size: output={out_size}, golden={gold_size}, itemsize={itemsize}"
+            )
+            data_same = False
+            continue
         tmp_out = np.fromfile(out, np_dtype)
         tmp_gold = np.fromfile(gold, np_dtype)
+        if tmp_out.size == 0 or tmp_gold.size == 0:
+            print(f"FAILED! Empty data file: output={out}, golden={gold}")
+            data_same = False
+            continue
+        if tmp_out.size != tmp_gold.size:
+            print(
+                f"FAILED! Data size mismatch: output={tmp_out.size}, golden={tmp_gold.size}"
+            )
+            data_same = False
+            continue
         diff_res = np.isclose(tmp_out, tmp_gold, precision, 0, True)
         diff_idx = np.where(~diff_res)[0]
         if len(diff_idx) == 0:

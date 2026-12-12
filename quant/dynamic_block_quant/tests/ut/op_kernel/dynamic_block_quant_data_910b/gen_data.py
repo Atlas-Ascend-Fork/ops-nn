@@ -1,26 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# ----------------------------------------------------------------------------
-# Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
-# This file is a part of the CANN Open Software.
-# Licensed under CANN Open Software License Agreement Version 2.0 (the "License").
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+# CANN Open Software License Agreement Version 2.0 (the "License").
 # Please refer to the License for details. You may not use this file except in compliance with the License.
 # THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
-# ----------------------------------------------------------------------------
 
 import sys
 import os
 import numpy as np
-import re
 import torch
-import tensorflow as tf
 
-bfp16 = tf.bfloat16.as_numpy_dtype
 
 def parse_str_to_shape_list(shape_str):
-    shape_str = shape_str.strip('(').strip(')')
+    shape_str = shape_str.strip("(").strip(")")
     shape_list = [int(x) for x in shape_str.split(",")]
     return np.array(shape_list), shape_list
 
@@ -50,28 +45,33 @@ def do_golden(input):
 
 
 def gen_data_and_golden(x_shape_str, d_type="float16"):
-    d_type_dict = {
+    np_type_dict = {
         "float16": np.float16,
-        "bfloat16": bfp16,
         "int8": np.int8,
     }
     torch_type_dict = {
         "float16": torch.float16,
-        "bfloat16": torch.bfloat16,
         "int8": torch.int8,
     }
-    np_type = d_type_dict[d_type]
+    if d_type == "bfloat16":
+        # tensorflow 仅 bfloat16 分支使用，避免 float16/int8 用例依赖 TF。
+        import tensorflow as tf
+
+        np_type_dict["bfloat16"] = tf.bfloat16.as_numpy_dtype
+        torch_type_dict["bfloat16"] = torch.bfloat16
+    if d_type not in np_type_dict:
+        raise ValueError(f"Unsupported dtype: {d_type}")
+    np_type = np_type_dict[d_type]
     torch_type = torch_type_dict[d_type]
-    
+
     x_shape, _ = parse_str_to_shape_list(x_shape_str)
 
     tem_x = np.random.random(np.prod(x_shape)).reshape(x_shape).astype(np_type)
-    
+
     x_tensor = torch.tensor(tem_x, dtype=torch_type)
-    
-    y, scale = do_golden(x_tensor)
-    
-    tmp_y_golden = np.array(y.cpu()).astype(np.int8)
+
+    _, scale = do_golden(x_tensor)
+
     tmp_scale_golden = np.array(scale.cpu()).astype(np.float32)
 
     tem_x.astype(np_type).tofile(f"{d_type}_input_x_dynamic_block_quant.bin")
