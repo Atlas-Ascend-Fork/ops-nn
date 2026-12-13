@@ -98,7 +98,7 @@ public:
     bool CalcTiling(uint32_t totalCore, uint64_t ubSize, int32_t dtype, NpuArch npuArch);
 
     template <GLU_FLAG Glu_Flag>
-    bool SetTotalShape(const gert::Shape& inShape, const int32_t inDim);
+    bool SetTotalShape(const gert::Shape& inShape, const int64_t inDim);
 
     void SaveTilingData(gert::TilingContext* context);
     inline bool isSupportSocV(uint32_t dtype, NpuArch npuArch) const;
@@ -175,7 +175,7 @@ inline uint32_t GetSelfIdx()
 }
 
 template <GLU_FLAG Glu_Flag>
-inline bool GluSingleTilingCalculator::SetTotalShape(const gert::Shape& inShape, const int32_t inDim)
+inline bool GluSingleTilingCalculator::SetTotalShape(const gert::Shape& inShape, const int64_t inDim)
 {
     int64_t shapeBefore = 1;
     int64_t shapeAfter = 1;
@@ -499,6 +499,50 @@ inline static int64_t CeilDiv(int64_t value, int64_t factor)
 
 static ge::graphStatus TilingPrepare4SwiGlu(gert::TilingParseContext* /*context*/) { return ge::GRAPH_SUCCESS; }
 
+static bool CheckSwiGluGradShape(const gert::Shape& yGradShape, const gert::Shape& xShape, const gert::Shape& outShape,
+                                 int64_t dim, const char* opName)
+{
+    constexpr int64_t MAX_GRAD_RANK = 8;
+    int64_t rank = static_cast<int64_t>(xShape.GetDimNum());
+    if (rank < 1 || rank > MAX_GRAD_RANK) {
+        OP_LOGE(opName, "SwiGluGrad x rank %ld is not in [1, %ld].", rank, MAX_GRAD_RANK);
+        return false;
+    }
+    if (static_cast<int64_t>(yGradShape.GetDimNum()) != rank || static_cast<int64_t>(outShape.GetDimNum()) != rank) {
+        OP_LOGE(opName, "SwiGluGrad y_grad, x and out must have the same rank, got %zu, %ld and %zu.",
+                yGradShape.GetDimNum(), rank, outShape.GetDimNum());
+        return false;
+    }
+    if (dim < -rank || dim >= rank) {
+        OP_LOGE(opName, "SwiGluGrad dim %ld is not in [%ld, %ld].", dim, -rank, rank - 1);
+        return false;
+    }
+    int64_t splitDim = dim < 0 ? rank + dim : dim;
+    for (int64_t axis = 0; axis < rank; ++axis) {
+        int64_t xDim = xShape.GetDim(axis);
+        int64_t yDim = yGradShape.GetDim(axis);
+        int64_t outDim = outShape.GetDim(axis);
+        if (xDim >= 0 && outDim >= 0 && xDim != outDim) {
+            OP_LOGE(opName, "SwiGluGrad out shape[%ld] %ld must equal x shape[%ld] %ld.", axis, outDim, axis, xDim);
+            return false;
+        }
+        if (xDim < 0 || yDim < 0) {
+            continue;
+        }
+        if (axis == splitDim) {
+            if (xDim % 2 != 0 || yDim != xDim / 2) {
+                OP_LOGE(opName, "SwiGluGrad y_grad shape[%ld] %ld must equal half of x shape[%ld] %ld.", axis, yDim,
+                        axis, xDim);
+                return false;
+            }
+        } else if (xDim != yDim) {
+            OP_LOGE(opName, "SwiGluGrad y_grad shape[%ld] %ld must equal x shape[%ld] %ld.", axis, yDim, axis, xDim);
+            return false;
+        }
+    }
+    return true;
+}
+
 inline ge::graphStatus processEmptyTensor(gert::TilingContext* context, const uint32_t& totalCore)
 {
     SwiGluTilingData tilingData;
@@ -564,8 +608,21 @@ ge::graphStatus Tiling4SwiGlu(gert::TilingContext* context)
                 OP_LOGE_WITH_INVALID_INPUT((context->GetNodeName() == nullptr ? "swi_glu" : context->GetNodeName()),
                                            (Glu_Flag == GLU_FLAG::SWIGLU_GRAD_SINGLE ? "y_grad" : "x")),
                 return ge::GRAPH_FAILED);
-    auto xTotalLength = inputShape->GetStorageShape().GetShapeSize();
-    if (xTotalLength == 0 && IsRegbaseSocVersion(context) && Glu_Flag == GLU_FLAG::SWIGLU_SINGLE) {
+    auto inputTotalLength = inputShape->GetStorageShape().GetShapeSize();
+    if (Glu_Flag == GLU_FLAG::SWIGLU_GRAD_SINGLE) {
+        auto selfShape = context->GetInputShape(GetSelfIdx<Glu_Flag>());
+        OP_CHECK_IF(
+            selfShape == nullptr,
+            OP_LOGE_WITH_INVALID_INPUT((context->GetNodeName() == nullptr ? "swi_glu" : context->GetNodeName()), "x"),
+            return ge::GRAPH_FAILED);
+        auto selfTotalLength = selfShape->GetStorageShape().GetShapeSize();
+        OP_TILING_CHECK(
+            inputTotalLength == 0 || selfTotalLength == 0,
+            OP_LOGE(context->GetNodeName(), "SwiGluGrad does not support empty tensors: y_grad shape %s, x shape %s.",
+                    ToString(inputShape->GetStorageShape()).c_str(), ToString(selfShape->GetStorageShape()).c_str()),
+            return ge::GRAPH_FAILED);
+    }
+    if (inputTotalLength == 0 && IsRegbaseSocVersion(context) && Glu_Flag == GLU_FLAG::SWIGLU_SINGLE) {
         return processEmptyTensor(context, totalCore);
     }
 
@@ -595,7 +652,18 @@ ge::graphStatus Tiling4SwiGlu(gert::TilingContext* context)
 
     OP_LOGE_IF(attrs == nullptr, false, context->GetNodeName(), "Get op attrs failed.");
 
-    uint32_t inDim = *(attrs->GetInt(0));
+    int64_t inDim = *(attrs->GetInt(0));
+    if (Glu_Flag == GLU_FLAG::SWIGLU_GRAD_SINGLE) {
+        auto outShape = context->GetOutputShape(0);
+        OP_CHECK_IF(
+            outShape == nullptr,
+            OP_LOGE_WITH_INVALID_INPUT((context->GetNodeName() == nullptr ? "swi_glu" : context->GetNodeName()), "out"),
+            return ge::GRAPH_FAILED);
+        if (!CheckSwiGluGradShape(inputShape->GetOriginShape(), inShape, outShape->GetOriginShape(), inDim,
+                                  context->GetNodeName())) {
+            return ge::GRAPH_FAILED;
+        }
+    }
 
     GluSingleTilingCalculator tilingCalculator(&tilingData, context->GetNodeName());
     if (!tilingCalculator.isSupportSocV(dataType, npuArch)) {

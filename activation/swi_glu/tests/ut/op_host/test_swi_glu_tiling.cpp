@@ -13,6 +13,7 @@
 #include <vector>
 #include <tuple>
 #include <cstring>
+#include <limits>
 #include <gtest/gtest.h>
 #include "log/log.h"
 #include "array_ops.h"
@@ -565,4 +566,113 @@ TEST_F(SwiGluTiling, rejects_missing_platform_for_empty_and_nonempty_inputs)
         run(empty, &platform, ge::GRAPH_SUCCESS);
         run(empty, nullptr, ge::GRAPH_FAILED);
     }
+}
+
+namespace {
+ge::graphStatus RunSwiGluGradTiling(gert::StorageShape& yGradShape, gert::StorageShape& xShape,
+                                    gert::StorageShape& outShape, int64_t dim = -1)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("SwiGluGrad");
+    if (impl == nullptr || impl->tiling == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    fe::PlatFormInfos platform;
+    if (!platform.Init()) {
+        return ge::GRAPH_FAILED;
+    }
+    std::map<std::string, std::string> socInfo = {
+        {"ai_core_cnt", "8"}, {"vector_core_cnt", "8"}, {"core_type_list", "AICore"}};
+    platform.SetPlatformRes("SoCInfo", socInfo);
+    std::map<std::string, std::string> version = {{"Short_SoC_version", "Ascend910B"}, {"NpuArch", "2201"}};
+    platform.SetPlatformRes("version", version);
+    std::map<std::string, std::string> coreSpec = {{"ub_size", "262144"}};
+    platform.SetPlatformRes("AICoreSpec", coreSpec);
+    platform.SetCoreNumByCoreType("AICore");
+
+    struct SwiGluCompileInfo {
+    } compileInfo;
+    auto data = gert::TilingData::CreateCap(4096);
+    auto ws = gert::ContinuousVector::Create<size_t>(1);
+    if (data == nullptr || ws == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    std::vector<gert::StorageShape*> inputShapes = {&yGradShape, &xShape};
+    std::vector<gert::StorageShape*> outputShapes = {&outShape};
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("SwiGluGrad")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes(inputShapes)
+                      .OutputShapes(outputShapes)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platform)
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"dim", Ops::NN::AnyValue::CreateFrom<int64_t>(dim)}})
+                      .TilingData(data.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(ws.get()))
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    if (context == nullptr || context->GetPlatformInfo() == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    return impl->tiling(context);
+}
+} // namespace
+
+TEST_F(SwiGluTiling, swi_glu_grad_rejects_empty_y_grad)
+{
+    gert::StorageShape yGradShape = {{2, 0}, {2, 0}};
+    gert::StorageShape xShape = {{2, 32}, {2, 32}};
+    gert::StorageShape outShape = {{2, 32}, {2, 32}};
+    EXPECT_EQ(RunSwiGluGradTiling(yGradShape, xShape, outShape), ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluTiling, swi_glu_grad_rejects_empty_x)
+{
+    gert::StorageShape yGradShape = {{2, 16}, {2, 16}};
+    gert::StorageShape xShape = {{0}, {0}};
+    gert::StorageShape outShape = {{0}, {0}};
+    EXPECT_EQ(RunSwiGluGradTiling(yGradShape, xShape, outShape), ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluTiling, swi_glu_grad_rejects_invalid_y_grad_shape)
+{
+    gert::StorageShape yGradShape = {{2, 15}, {2, 15}};
+    gert::StorageShape xShape = {{2, 32}, {2, 32}};
+    gert::StorageShape outShape = {{2, 32}, {2, 32}};
+    EXPECT_EQ(RunSwiGluGradTiling(yGradShape, xShape, outShape), ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluTiling, swi_glu_grad_rejects_rank_mismatch)
+{
+    gert::StorageShape yGradShape = {{2, 16, 1}, {2, 16, 1}};
+    gert::StorageShape xShape = {{2, 32}, {2, 32}};
+    gert::StorageShape outShape = {{2, 32}, {2, 32}};
+    EXPECT_EQ(RunSwiGluGradTiling(yGradShape, xShape, outShape), ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluTiling, swi_glu_grad_rejects_invalid_out_shape)
+{
+    gert::StorageShape yGradShape = {{2, 16}, {2, 16}};
+    gert::StorageShape xShape = {{2, 32}, {2, 32}};
+    gert::StorageShape outShape = {{2, 31}, {2, 31}};
+    EXPECT_EQ(RunSwiGluGradTiling(yGradShape, xShape, outShape), ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluTiling, swi_glu_grad_rejects_int64_max_dim)
+{
+    gert::StorageShape yGradShape = {{2, 16}, {2, 16}};
+    gert::StorageShape xShape = {{2, 32}, {2, 32}};
+    gert::StorageShape outShape = {{2, 32}, {2, 32}};
+    EXPECT_EQ(RunSwiGluGradTiling(yGradShape, xShape, outShape, std::numeric_limits<int64_t>::max()), ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluTiling, swi_glu_grad_accepts_valid_shape)
+{
+    gert::StorageShape yGradShape = {{2, 16}, {2, 16}};
+    gert::StorageShape xShape = {{2, 32}, {2, 32}};
+    gert::StorageShape outShape = {{2, 32}, {2, 32}};
+    EXPECT_EQ(RunSwiGluGradTiling(yGradShape, xShape, outShape), ge::GRAPH_SUCCESS);
 }
