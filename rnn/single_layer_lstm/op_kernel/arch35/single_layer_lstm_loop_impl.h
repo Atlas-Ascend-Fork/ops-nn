@@ -303,7 +303,8 @@ __aicore__ inline void VectorLoop(const SingleLayerLstmCube::RowStripe& stripe, 
                                   AscendC::GlobalTensor<float> igGM, AscendC::GlobalTensor<TIn> h0GM,
                                   AscendC::GlobalTensor<TIn> c0GM, AscendC::GlobalTensor<float> hAllGM,
                                   AscendC::GlobalTensor<float> cAllGM, AscendC::GlobalTensor<float> storeGM,
-                                  AscendC::GlobalTensor<TIn> coGM, uint32_t wantCo, const Layout& L)
+                                  AscendC::GlobalTensor<TIn> coGM, uint32_t wantCo, uint32_t logicalHidden,
+                                  const Layout& L)
 {
     AscendC::LocalTensor<float> gi(AscendC::TPosition::VECCALC, L.gi, L.plane);
     AscendC::LocalTensor<float> gf(AscendC::TPosition::VECCALC, L.gf, L.plane);
@@ -326,6 +327,9 @@ __aicore__ inline void VectorLoop(const SingleLayerLstmCube::RowStripe& stripe, 
     const uint32_t gRow = blockBase + stripe.base; // GLOBAL row this AIV starts at
     const uint32_t rowOff = gRow * L.hid;
     const uint32_t gw = GATES * L.hid; // row pitch of the igates / store blocks
+    /* Padded hidden channels: the physical width minus the logical one the caller declared. 0 when
+     * the two coincide or the caller did not declare one, and then nothing below runs. */
+    const uint32_t padCols = (logicalHidden != 0U && logicalHidden < L.hid) ? (L.hid - logicalHidden) : 0U;
     const SingleLayerLstmCube::NzLayout aLay = ATileLayout(L);
 
     /* A subcore that owns no rows still has to ride EVERY round: the V2C flag is a barrier and needs
@@ -444,6 +448,14 @@ __aicore__ inline void VectorLoop(const SingleLayerLstmCube::RowStripe& stripe, 
             AscendC::Add(gg, gg, t3, work);
             AscendC::Add(go, go, t4, work);
             AscendC::PipeBarrier<PIPE_ALL>();
+
+            /* Only the column chunk that reaches the padded tail pays for this. t1..t4 are dead
+             * from here until the gate arithmetic reuses them as scratch. */
+            if (padCols != 0U && nOff + nCur > logicalHidden) {
+                SingleLayerLstmVec::ZeroPaddedGateColumns(gi, gf, gg, go, t1, t2, msk, stripe.count, nCur, padCols,
+                                                          work);
+                AscendC::PipeBarrier<PIPE_ALL>();
+            }
 
             // c <- f*c + i*j, h <- o*tanhc, tanhc <- tanh(c). Every operation is elementwise over
             // columns, which is why chunking the H axis here changes nothing numerically.

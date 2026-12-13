@@ -296,7 +296,8 @@ extern "C" __global__ __aicore__ void single_layer_lstm(GM_ADDR x, GM_ADDR w, GM
                 L.m, SingleLayerLstmFwd::SPLIT, AscendC::GetSubBlockIdx());
             /* wantCo is 1 unconditionally: `tanhc` is a declared output, and an output nobody writes
              * returns whatever was in the caller's buffer. */
-            SingleLayerLstmFwd::VectorLoop<TIn>(stripe, base, igGM, h0GM, c0GM, hAllGM, cAllGM, storeGM, oTanhc, 1, L);
+            SingleLayerLstmFwd::VectorLoop<TIn>(stripe, base, igGM, h0GM, c0GM, hAllGM, cAllGM, storeGM, oTanhc, 1,
+                                                tilingData.logicalHiddenSize, L);
             AscendC::PipeBarrier<PIPE_ALL>();
             ScatterPlanes<TIn>(stripe, base, hAllGM, cAllGM, storeGM, oY, oH, oC, oI, oJ, oF, oO, L,
                                tilingData.seqLenMax);
