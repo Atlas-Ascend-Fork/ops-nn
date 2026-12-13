@@ -260,6 +260,46 @@ __aicore__ inline void StoreStripeNarrowed(const AscendC::GlobalTensor<T>& gm, c
     }
 }
 
+/* Zero the padded hidden channels of the four pre-activation gate planes.
+ *
+ * hidden_size is rounded up to a multiple of 8 and the padded channels read all-zero weight
+ * columns, so ONE Inf in x turns their input projection into Inf*0 = NaN. The caller crops these
+ * channels out of every public output, which hides the NaN for the step it was produced in -- but
+ * it rides h_t into the next step's recurrent matmul, where the K sum meets NaN*0 and every REAL
+ * gate becomes NaN too. An all-Inf input therefore comes back right at t=0 and NaN from t=1 on.
+ *
+ * A zero pre-activation keeps a padded channel inert: i = f = o = 1/2 and j = 0, so c and h stay
+ * exactly 0 there, exactly as the zero-padded init_h / init_c start them. The mask cannot be a
+ * multiply because NaN*0 is still NaN; Select writes the zeros instead. The padded columns begin
+ * at an arbitrary column, so the selector is written element by element rather than by an
+ * unaligned vector op; only the last `padCols` columns of each row are touched.
+ *
+ * `gi/gf/gg/go` are compact [rows, cols] planes of `work` live elements and hold the summed
+ * pre-activations on entry. zeros/sel need ceil(work/64)*64 floats and msk that many bits, which
+ * is what the gate arithmetic already asks of its scratch. */
+__aicore__ inline void ZeroPaddedGateColumns(
+    const AscendC::LocalTensor<float>& gi, const AscendC::LocalTensor<float>& gf, const AscendC::LocalTensor<float>& gg,
+    const AscendC::LocalTensor<float>& go, const AscendC::LocalTensor<float>& zeros,
+    const AscendC::LocalTensor<float>& sel, const AscendC::LocalTensor<uint8_t>& msk, uint32_t rows, uint32_t cols,
+    uint32_t padCols, uint32_t work)
+{
+    const uint32_t cmpCount = LstmGateCeilAlign(work, CMP_REPEAT_ELEMS);
+    AscendC::Duplicate(zeros, 0.0f, cmpCount);
+    AscendC::Duplicate(sel, 0.0f, cmpCount);
+    AscendC::PipeBarrier<PIPE_ALL>();
+    for (uint32_t r = 0; r < rows; ++r) {
+        for (uint32_t c = cols - padCols; c < cols; ++c) {
+            sel.SetValue(r * cols + c, 1.0f);
+        }
+    }
+    AscendC::PipeBarrier<PIPE_ALL>();
+    AscendC::Compares(msk, sel, 0.5f, AscendC::CMPMODE::GT, cmpCount);
+    AscendC::Select(gi, msk, zeros, gi, AscendC::SELMODE::VSEL_TENSOR_TENSOR_MODE, work);
+    AscendC::Select(gf, msk, zeros, gf, AscendC::SELMODE::VSEL_TENSOR_TENSOR_MODE, work);
+    AscendC::Select(gg, msk, zeros, gg, AscendC::SELMODE::VSEL_TENSOR_TENSOR_MODE, work);
+    AscendC::Select(go, msk, zeros, go, AscendC::SELMODE::VSEL_TENSOR_TENSOR_MODE, work);
+}
+
 } // namespace SingleLayerLstmVec
 
 #endif // OPS_RNN_SINGLE_LAYER_LSTM_VEC_HELPER_H
