@@ -292,6 +292,16 @@ TEST_F(SituGluGroupGradTilingTest, tiling_dim_non_last)
     ExecuteTilingCase(tc);
 }
 
+TEST_F(SituGluGroupGradTilingTest, tiling_d_zero_with_weight)
+{
+    // d == 0 (splitD == 0) with weight present: bs = 8*128 = 1024 rows still owe grad_weight = 0,
+    // so SetEmptyTiling launches all cores. weight element count must equal bs (1024).
+    SituGluGroupGradTilingCase tc;
+    tc.hasWeight = true;
+    tc.xShape = {{8, 128, 0}, {8, 128, 0}};
+    ExecuteTilingCase(tc);
+}
+
 TEST_F(SituGluGroupGradTilingTest, tiling_error_invalid_cut_dim)
 {
     // The cut dim of x must be divisible by 2; 1023 is invalid.

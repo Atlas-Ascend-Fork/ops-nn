@@ -574,13 +574,12 @@ int64_t SituGluGroupArch35Tiling::CalcTotalSize(int64_t rowFactor, int64_t dFact
     // the kernel uses can hold: the y store offsets stay 32B aligned only when
     // rowsPerIter * splitD is a multiple of blockElems.
     if (xElemSize_ == B16_BYTES && splitD_ >= 1 && splitD_ * B16_BYTES < BLOCK_SIZE) {
-        const int64_t blockElems = BLOCK_SIZE / B16_BYTES;
-        const int64_t maxRows = VECTOR_LANES_FP32 / splitD_;
-        const int64_t alignRows = blockElems / std::gcd(splitD_, blockElems);
-        if (alignRows <= maxRows) {
-            const int64_t f32Bytes = SaturatingMul(SaturatingMul(rowFactor, d_), B32_BYTES);
-            totalSize = SaturatingAdd(totalSize, f32Bytes);
-        }
+        // The kernel takes the 16-bit narrow_f32 path (contiguous copy + packed gather) for every
+        // sub-block cut axis now, including narrow ones where a single vector cannot cover an aligned
+        // row chunk (handled by a multi-subvector walk on the device). Reserve the fp32 copy of the
+        // whole row tile unconditionally so the UB budget matches the kernel allocation.
+        const int64_t f32Bytes = SaturatingMul(SaturatingMul(rowFactor, d_), B32_BYTES);
+        totalSize = SaturatingAdd(totalSize, f32Bytes);
     }
     return AddWeightSize(totalSize, rowFactor);
 }
