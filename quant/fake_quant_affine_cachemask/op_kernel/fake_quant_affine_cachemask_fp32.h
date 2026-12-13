@@ -55,9 +55,6 @@ public:
 
     __aicore__ inline void Process()
     {
-        if (this->tileNum == 0) {
-            return;
-        }
         this->CommonBufferGet(infBuf, zeroBuf, oneBuf, quantMinQueueBuf, quantMaxQueueBuf, infTensor, zeroTensor,
                               oneTensor, quantMinTensor, quantMaxTensor, this->tileLength);
         for (uint32_t i = 0; i < this->circleNum; i++) {
@@ -124,12 +121,8 @@ private:
                repeatParams);
         // use Mul to replace &
         Mul(curTemp, selectTemp, curTemp, calCount);
-        // NaN is not in range, even though its qval may have been rounded to 0 above.
-        Compare(maskTemp, xLocal, xLocal, CMPMODE::EQ, calCount);
-        Select(selectTemp, maskTemp, curTemp, 0.0f, SELMODE::VSEL_TENSOR_SCALAR_MODE, this->mask, repeatTimes,
-               repeatParams);
         // fp32 -> fp16 -> uint8
-        Cast(curHf16Temp, selectTemp, RoundMode::CAST_RINT, calCount);
+        Cast(curHf16Temp, curTemp, RoundMode::CAST_RINT, calCount);
         Cast(maskLocal, curHf16Temp, RoundMode::CAST_RINT, calCount);
         PipeBarrier<PIPE_ALL>();
 
@@ -137,9 +130,9 @@ private:
         Maxs(curInt32Temp, curInt32Temp, static_cast<int32_t>(this->quantMin), calCount);
         Mins(curInt32Temp, curInt32Temp, static_cast<int32_t>(this->quantMax), calCount);
         Cast(curTemp, curInt32Temp, RoundMode::CAST_ROUND, calCount);
-        // PyTorch semantics: NaN is clamped to quant_min instead of being propagated.
-        Select(curTemp, maskTemp, curTemp, static_cast<yType>(this->quantMin), SELMODE::VSEL_TENSOR_SCALAR_MODE,
-               this->mask, repeatTimes, repeatParams);
+        Compare(maskTemp, xLocal, xLocal, CMPMODE::EQ, calCount);
+        Select(curTemp, maskTemp, curTemp, 0.0f, SELMODE::VSEL_TENSOR_SCALAR_MODE, this->mask, repeatTimes,
+               repeatParams);
         Adds(curTemp, curTemp, static_cast<yType>(-1 * static_cast<float>(zeroPointValue)), calCount);
         Muls(yLocal, curTemp, static_cast<yType>(scaleValue), calCount);
         PipeBarrier<PIPE_ALL>();

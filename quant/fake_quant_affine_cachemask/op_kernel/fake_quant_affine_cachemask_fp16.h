@@ -55,9 +55,6 @@ public:
 
     __aicore__ inline void Process()
     {
-        if (this->tileNum == 0) {
-            return;
-        }
         this->CommonBufferGet(infBuf, zeroBuf, oneBuf, quantMinQueueBuf, quantMaxQueueBuf, infTensor, zeroTensor,
                               oneTensor, quantMinTensor, quantMaxTensor, this->tileLength);
         for (uint32_t i = 0; i < this->circleNum; i++) {
@@ -106,37 +103,35 @@ private:
             Cast(curInt32Temp, curTemp, RoundMode::CAST_RINT, calCount);
             Cast(curTemp, curInt32Temp, RoundMode::CAST_NONE, calCount);
             Adds(curTemp, curTemp, static_cast<float>(zeroPointValue), calCount);
+            Cast(curHf16Temp, curTemp, RoundMode::CAST_RINT, calCount);
         } else {
             // tmp = lrintf(x / scale + zero_point)
             Adds(curTemp, curTemp, static_cast<float>(zeroPointValue), calCount);
             Cast(curInt32Temp, curTemp, RoundMode::CAST_RINT, calCount);
             Cast(curTemp, curInt32Temp, RoundMode::CAST_NONE, calCount);
+            Cast(curHf16Temp, curTemp, RoundMode::CAST_RINT, calCount);
         }
         PipeBarrier<PIPE_ALL>();
 
         // maskTemp = (round(tmp) >= quant_min) & (round(tmp) <= quant_max)
-        CompareScalar(maskTemp, curTemp, static_cast<float>(this->quantMin), CMPMODE::GE, calCount);
+        Compare(maskTemp, curHf16Temp, quantMinTensor, CMPMODE::GE, calCount);
         BinaryRepeatParams repeatParams = {1, 1, 1, 8, 8, 8};
         Select(selectTemp, maskTemp, oneTensor, zeroTensor, SELMODE::VSEL_TENSOR_TENSOR_MODE, this->mask, repeatTimes,
                repeatParams);
-        CompareScalar(maskTemp, curTemp, static_cast<float>(this->quantMax), CMPMODE::LE, calCount);
+        Compare(maskTemp, curHf16Temp, quantMaxTensor, CMPMODE::LE, calCount);
         Select(curHf16Temp, maskTemp, oneTensor, zeroTensor, SELMODE::VSEL_TENSOR_TENSOR_MODE, this->mask, repeatTimes,
                repeatParams);
         Mul(curHf16Temp, selectTemp, curHf16Temp, calCount);
-        // NaN is not in range, even though its qval may have been rounded to 0 above.
-        Compare(maskTemp, xLocal, xLocal, CMPMODE::EQ, calCount);
-        Select(selectTemp, maskTemp, curHf16Temp, static_cast<yType>(0.0f), SELMODE::VSEL_TENSOR_SCALAR_MODE,
-               this->mask, repeatTimes, repeatParams);
-        Cast(maskLocal, selectTemp, RoundMode::CAST_RINT, calCount);
+        Cast(maskLocal, curHf16Temp, RoundMode::CAST_RINT, calCount);
 
         // output = (Mins(Maxs(tmp, quant_min), quant_max) - zero_point) * scale
         Cast(curInt32Temp, curTemp, RoundMode::CAST_RINT, calCount);
         Maxs(curInt32Temp, curInt32Temp, static_cast<int32_t>(this->quantMin), calCount);
         Mins(curInt32Temp, curInt32Temp, static_cast<int32_t>(this->quantMax), calCount);
         Cast(curTemp, curInt32Temp, RoundMode::CAST_ROUND, calCount);
-        // PyTorch semantics: NaN is clamped to quant_min instead of being propagated.
-        Select(curTemp, maskTemp, curTemp, static_cast<float>(this->quantMin), SELMODE::VSEL_TENSOR_SCALAR_MODE,
-               this->mask, repeatTimes, repeatParams);
+        Compare(maskTemp, xLocal, xLocal, CMPMODE::EQ, calCount);
+        Select(curTemp, maskTemp, curTemp, 0.0f, SELMODE::VSEL_TENSOR_SCALAR_MODE, this->mask, repeatTimes,
+               repeatParams);
         Adds(curTemp, curTemp, static_cast<float>(-1 * static_cast<float>(zeroPointValue)), calCount);
         Muls(curTemp, curTemp, static_cast<float>(scaleValue), calCount);
         Cast(yLocal, curTemp, RoundMode::CAST_RINT, calCount);

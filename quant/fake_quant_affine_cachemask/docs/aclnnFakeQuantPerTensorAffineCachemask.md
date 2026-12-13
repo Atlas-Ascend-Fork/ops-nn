@@ -3,7 +3,7 @@
 ## 产品支持情况
 
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+- <term>Ascend 950PR&950DT系列产品</term>：不支持
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3系列产品</term>：支持
@@ -29,7 +29,7 @@
 - 计算公式：在fake_quant_enabled >= 1的情况下，根据算子功能先计算临时变量qval，再计算得出out和mask。
 
   $$
-  qval = Round(self / scale) + zero\_point
+  qval = Round(std::nearby\_int(self / scale) + zero\_point)
   $$
 
   $$
@@ -39,11 +39,6 @@
   $$
   mask = (qval >= quant\_min)   \&  (qval <= quant\_max)
   $$
-
-- 特殊值语义（与PyTorch `fake_quantize_per_tensor_affine_cachemask`对齐）：
-  - NaN：out = (quant\_min - zero\_point) * scale，mask = False
-  - +Inf：out = (quant\_max - zero\_point) * scale，mask = False
-  - -Inf：out = (quant\_min - zero\_point) * scale，mask = False
 
 ## 函数原型
 
@@ -234,7 +229,7 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemask(
       <td>out和mask的shape与self不一致</td>
     </tr>
     <tr>
-      <td>quantMin大于quantMax，或quant_min/quant_max绝对值不小于2^24（超出fp32可精确表示的整数域）。</td>
+      <td>quantMin大于quantMax。</td>
     </tr>
   </tbody>
   </table>

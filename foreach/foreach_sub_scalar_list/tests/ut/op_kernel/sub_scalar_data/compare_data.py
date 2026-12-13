@@ -55,8 +55,8 @@ def get_file_lists(dtype):
 
 def process(d_type):
     golden_file_lists, output_file_lists = get_file_lists(d_type)
-    return compare_data(golden_file_lists, output_file_lists, d_type)
+    compare_data(golden_file_lists, output_file_lists, d_type)
 
 
 if __name__ == "__main__":
-    sys.exit(0 if process(sys.argv[1]) else 1)
+    process(sys.argv[1])

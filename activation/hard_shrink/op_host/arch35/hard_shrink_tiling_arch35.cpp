@@ -77,25 +77,13 @@ static ge::graphStatus GetInputInfo(gert::TilingContext* context, HardShrinkInpu
     auto inputSelf = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputSelf);
     auto inputShape = EnsureNotScalar(inputSelf->GetStorageShape());
-
-    // Kernel/GEIR 直接入口不经过 aclnn 的 out shape 校验，这里补齐，避免 out 缓冲区
-    // 小于输入元素数时越界写。
-    auto outputY = context->GetOutputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, outputY);
-    auto outputShape = EnsureNotScalar(outputY->GetStorageShape());
-    OP_CHECK_IF(inputShape.GetShapeSize() != outputShape.GetShapeSize(),
-                OP_LOGE(context, "HardShrink: input and output shape size mismatch: input=%ld, output=%ld",
-                        inputShape.GetShapeSize(), outputShape.GetShapeSize()),
-                return ge::GRAPH_FAILED);
-
     info.totalNum = inputShape.GetShapeSize();
     auto inputDesc = context->GetInputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
     info.dataType = inputDesc->GetDataType();
     if (info.dataType != ge::DT_FLOAT16 && info.dataType != ge::DT_FLOAT && info.dataType != ge::DT_BF16) {
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "input_x",
-                                              Ops::Base::ToString(info.dataType).c_str(),
-                                              "dtype must be FLOAT16, FLOAT or BFLOAT16");
+        OP_LOGE(context, "HardShrink: unsupported dtype=%d, expected FLOAT16/FLOAT/BF16",
+                static_cast<int>(info.dataType));
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -111,12 +99,8 @@ static float GetLambdAttr(gert::TilingContext* context)
             lambd = *lambdPtr;
         }
     }
-    if (std::isnan(lambd)) {
-        OP_LOGW(context, "lambd is NaN: comparisons are false, all inputs pass through unchanged");
-    } else if (std::isinf(lambd)) {
-        OP_LOGW(context, "lambd is %s: %s", lambd > 0.0f ? "+inf" : "-inf",
-                lambd > 0.0f ? "|x| <= lambd always true, output will be all zeros" :
-                               "|x| <= lambd always false, inputs pass through unchanged");
+    if (std::isnan(lambd) || std::isinf(lambd)) {
+        OP_LOGW(context, "lambd is special value (nan/inf): %f, output may be all zeros", lambd);
     }
     return lambd;
 }
@@ -164,7 +148,6 @@ static ge::graphStatus CalcUbFactor(gert::TilingContext* context, uint64_t ubSiz
 
 static ge::graphStatus HardShrinkTilingFunc(gert::TilingContext* context)
 {
-    OP_LOGD(context->GetNodeName(), "Begin the tiling process for Arch35 architecture");
     HardShrinkPlatInfo platInfo;
     auto ret = GetPlatformInfo(context, platInfo);
     if (ret != ge::GRAPH_SUCCESS) {

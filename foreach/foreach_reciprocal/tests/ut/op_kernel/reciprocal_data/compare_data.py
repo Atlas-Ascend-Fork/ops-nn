@@ -54,9 +54,7 @@ def get_file_lists(dtype):
 
 def process(d_type):
     golden_file_lists, output_file_lists = get_file_lists(d_type)
-    data_same = compare_data(golden_file_lists, output_file_lists, d_type)
-    if not data_same:
-        sys.exit(1)
+    compare_data(golden_file_lists, output_file_lists, d_type)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,6 @@
 # ----------------------------------------------------------------------------
 
 import torch
-
 from atk.configs.dataset_config import InputDataset
 from atk.configs.results_config import TaskResult
 from atk.tasks.api_execute import register
@@ -40,9 +39,8 @@ class MethodTorchNnFakeQuantAffineCachemaskApi(BaseApi):
         else:
             device = "cpu"
 
-        # CPU 对标时 ATen 仅接受 Float/BFloat16 scale（fp16 需先升 fp32）；
-        # NPU 侧保持原 dtype（950 注册域要求与 self 同 dtype）
-        if device == "cpu":
+        if self.device == "cpu":
+            # 标杆的scale仅支持fp32
             input_data.kwargs["scale"] = input_data.kwargs["scale"].to(torch.float32)
         input_data.kwargs["self"] = input_data.kwargs["self"].to(device)
         input_data.kwargs["scale"] = input_data.kwargs["scale"].to(device)

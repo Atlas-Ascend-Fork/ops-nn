@@ -17,7 +17,6 @@
 #include "fake_quant_affine_cachemask.h"
 #include "level0/broadcast_to.h"
 #include "level0/fill.h"
-#include "aclnn_kernels/reshape.h"
 #include "opdev/tensor_view_utils.h"
 #include "fake_quant_common.h"
 
@@ -47,10 +46,14 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* scale, const
 {
     OP_CHECK_DTYPE_NOT_SUPPORT(self, DTYPE_SUPPORT_LIST, return false);
     OP_CHECK_DTYPE_NOT_SUPPORT(scale, DTYPE_SUPPORT_LIST, return false);
-    // out is an output contract too: docs only allow FLOAT16/FLOAT32. CanCast alone is not
-    // enough because float->int / float->bool are considered castable and silently truncate.
-    OP_CHECK_DTYPE_NOT_SUPPORT(out, DTYPE_SUPPORT_LIST, return false);
     OP_CHECK_DTYPE_NOT_MATCH(zeroPoint, op::DataType::DT_INT32, return false);
+
+    op::DataType promoteType = op::PromoteType(self->GetDataType(), scale->GetDataType());
+    if (!CanCast(DataType(out->GetDataType()), promoteType)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Promote dtype %s can't be cast to the desired output type %s.",
+                op::ToString(promoteType).GetString(), op::ToString(DataType(out->GetDataType())).GetString());
+        return false;
+    }
     OP_CHECK_DTYPE_NOT_MATCH(mask, op::DataType::DT_BOOL, return false);
     return true;
 }
@@ -58,29 +61,10 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* scale, const
 static bool CheckShape(const aclTensor* self, const aclTensor* scale, const aclTensor* zeroPoint, const aclTensor* out,
                        const aclTensor* mask)
 {
-    // 文档声明 self/out/mask 支持 0-8 维（ND）：越界返回 161002（P1-5）
-    if (self->GetViewShape().GetDimNum() > 8) { // ND 格式 0-8 维
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Dimension of self should be in range [0, 8], but got %zu",
-                self->GetViewShape().GetDimNum());
-        return false;
-    }
-
     auto scaleShape = scale->GetViewShape();
     auto zeroPointShape = zeroPoint->GetViewShape();
     auto scaleDimNum = scaleShape.GetDimNum();
     auto zeroPointDimNum = zeroPointShape.GetDimNum();
-
-    // scale/zeroPoint 支持 0 维（标量）或 1 维单元素（上游原口径：元素数为 1 即标量语义；
-    // ≥2 维与 Host InferShape/tiling 同口径拒绝）
-    if (scaleDimNum > 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "scale should be a 0-D or 1-D tensor");
-        return false;
-    }
-    if (zeroPointDimNum > 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "zero_point should be a 0-D or 1-D tensor");
-        return false;
-    }
-
     int64_t totalSize = 1;
 
     for (size_t idx = 0; idx < scaleDimNum; idx++) {
@@ -110,15 +94,7 @@ static bool CheckShape(const aclTensor* self, const aclTensor* scale, const aclT
 static bool CheckQuantValue(int64_t quantMin, int64_t quantMax)
 {
     if (quantMin > quantMax) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "`quantMin` (%ld) should be less than or equal to `quantMax` (%ld).", quantMin,
-                quantMax);
-        return false;
-    }
-    constexpr int64_t QUANT_BOUND_LIMIT = 16777215; // 2^24 - 1，与 Host/tiling 同口径
-    if (quantMin < -QUANT_BOUND_LIMIT || quantMax > QUANT_BOUND_LIMIT) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "quant bounds out of representable range [-%ld, %ld], but got quantMin: %ld, quantMax: %ld.",
-                QUANT_BOUND_LIMIT, QUANT_BOUND_LIMIT, quantMin, quantMax);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "`quantMin` should be less than or equal to `quantMax`.");
         return false;
     }
     return true;
@@ -128,7 +104,7 @@ static aclnnStatus CheckParams(const aclTensor* self, const aclTensor* scale, co
                                int64_t quantMin, int64_t quantMax, const aclTensor* out, const aclTensor* mask)
 {
     // 1. 检查参数是否为空指针
-    CHECK_RET(CheckNotNull(self, scale, zeroPoint, out, mask), ACLNN_ERR_PARAM_NULLPTR);
+    CHECK_RET(CheckNotNull(self, scale, zeroPoint, out, mask), ACLNN_ERR_INNER_NULLPTR);
 
     // 2. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
     CHECK_RET(CheckDtypeValid(self, scale, zeroPoint, out, mask), ACLNN_ERR_PARAM_INVALID);
@@ -181,23 +157,7 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemaskGetWorkspaceSize(const aclTens
         return ACLNN_SUCCESS;
     }
 
-    const aclTensor* selfForOp = self;
-    const aclTensor* outForCopy = out;
-    const aclTensor* maskForCopy = mask;
-    if (self->GetViewShape().GetDimNum() == 0) {
-        int64_t rankOneShape[1] = {1};
-        auto rankOneArray = uniqueExecutor->AllocIntArray(rankOneShape, 1);
-        CHECK_RET(rankOneArray != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        selfForOp = l0op::Reshape(self, rankOneArray, uniqueExecutor.get());
-        op::Shape rankOneViewShape;
-        rankOneViewShape.SetDimNum(1);
-        rankOneViewShape.SetDim(0, 1);
-        outForCopy = uniqueExecutor->CreateView(out, rankOneViewShape, out->GetViewOffset());
-        maskForCopy = uniqueExecutor->CreateView(mask, rankOneViewShape, mask->GetViewOffset());
-        CHECK_RET(selfForOp != nullptr && outForCopy != nullptr && maskForCopy != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    }
-
-    const auto& [selfContiguous, scaleContiguous, zeroPointContiguous] = GetContiguousInput(selfForOp, scale, zeroPoint,
+    const auto& [selfContiguous, scaleContiguous, zeroPointContiguous] = GetContiguousInput(self, scale, zeroPoint,
                                                                                             uniqueExecutor.get());
     CHECK_RET(selfContiguous != nullptr && scaleContiguous != nullptr && zeroPointContiguous != nullptr,
               ACLNN_ERR_INNER_NULLPTR);
@@ -206,10 +166,9 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemaskGetWorkspaceSize(const aclTens
     if (fakeQuantEnbled < 1.0) {
         // 将结果values_transpose进行transpose，转换成正确的shape
         fakeQuantOut = const_cast<aclTensor*>(selfContiguous);
-        fakeQuantMask = const_cast<aclTensor*>(GetOutputTensorWithValueTrue(outForCopy, uniqueExecutor.get()));
+        fakeQuantMask = const_cast<aclTensor*>(GetOutputTensorWithValueTrue(out, uniqueExecutor.get()));
     } else {
-        int64_t dimNum = selfContiguous->GetViewShape().GetDimNum();
-        int64_t tensorSize = (dimNum == 0) ? (int64_t)1 : (int64_t)(selfContiguous->GetViewShape().GetDim(0));
+        int64_t tensorSize = (int64_t)(selfContiguous->GetViewShape().GetDim(0));
         int64_t tensorShape[1] = {tensorSize};
         auto expectShape = uniqueExecutor.get()->AllocIntArray(tensorShape, 1);
         CHECK_RET(expectShape != nullptr, ACLNN_ERR_INNER_NULLPTR);
@@ -225,8 +184,7 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemaskGetWorkspaceSize(const aclTens
         fakeQuantOut = std::get<0>(result);
         fakeQuantMask = std::get<1>(result);
     }
-    return FinalizeOutput(fakeQuantOut, fakeQuantMask, outForCopy, maskForCopy, workspaceSize, executor,
-                          uniqueExecutor);
+    return FinalizeOutput(fakeQuantOut, fakeQuantMask, out, mask, workspaceSize, executor, uniqueExecutor);
 }
 
 aclnnStatus aclnnFakeQuantPerTensorAffineCachemask(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor,
