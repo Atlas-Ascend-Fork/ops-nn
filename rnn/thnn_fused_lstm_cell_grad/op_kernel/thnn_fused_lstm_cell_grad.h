@@ -594,14 +594,18 @@ private:
         Mul(dfTensor, dfTensor, fTensor, calcSizeAlign);
         PipeBarrier<PIPE_V>();
 
-        // dg
-        Mul(djTensor, jTensor, jTensor, calcSizeAlign);
+        // dg：1 - g² = (1-g)(1+g) 稳定形式。g≈±1 时朴素 1-g² 是接近 1 的两数相减、
+        // fp32 下灾难性相消（相对误差随 1/|1-|g|| 放大），与 fp64 golden 比会超差；
+        // (1-g) 在 g∈[0.5,2] 上按 Sterbenz 精确，(1+g) 良态，乘积全域无相消。
+        Muls(djTensor, jTensor, FLOAT_NEG_ONE, calcSizeAlign);
         PipeBarrier<PIPE_V>();
-        Muls(djTensor, djTensor, FLOAT_NEG_ONE, calcSizeAlign);
+        Adds(djTensor, djTensor, FLOAT_ONE, calcSizeAlign); // 1 - g
         PipeBarrier<PIPE_V>();
-        Adds(djTensor, djTensor, FLOAT_ONE, calcSizeAlign);
+        Adds(tmpDiTensor, jTensor, FLOAT_ONE, calcSizeAlign); // 1 + g（复用 tmpDi）
         PipeBarrier<PIPE_V>();
-        Mul(djTensor, tmpDcTensor, djTensor, calcSizeAlign);
+        Mul(djTensor, djTensor, tmpDiTensor, calcSizeAlign); // (1-g)(1+g)
+        PipeBarrier<PIPE_V>();
+        Mul(djTensor, tmpDcTensor, djTensor, calcSizeAlign); // grad_c*i*(1-g²)
         PipeBarrier<PIPE_V>();
 
         // do
