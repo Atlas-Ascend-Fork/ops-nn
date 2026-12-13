@@ -17,15 +17,25 @@
 
 #include "psroi_pooling_v2_simt.h"
 
-template <uint32_t indexMode>
+template <uint32_t indexMode, uint32_t useIntegral>
 __global__ __aicore__ void psroi_pooling_v2(GM_ADDR x, GM_ADDR rois, GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling)
 {
     REGISTER_TILING_DEFAULT(PSROIPoolingV2TilingData);
     GET_TILING_DATA_WITH_STRUCT(PSROIPoolingV2TilingData, tilingData, tiling);
 
-    if constexpr (indexMode == INDEX_MODE_32) {
-        NsPSROIPoolingV2::Process<DTYPE_X, DTYPE_ROIS, DTYPE_Y, uint32_t>(x, rois, y, &tilingData);
+    if constexpr (useIntegral == INTEGRAL_MODE_ON) {
+        if constexpr (indexMode == INDEX_MODE_32) {
+            NsPSROIPoolingV2::ProcessIntegral<DTYPE_X, DTYPE_ROIS, DTYPE_Y, uint32_t>(
+                x, rois, y, AscendC::GetUserWorkspace(workspace), &tilingData);
+        } else {
+            NsPSROIPoolingV2::ProcessIntegral<DTYPE_X, DTYPE_ROIS, DTYPE_Y, uint64_t>(
+                x, rois, y, AscendC::GetUserWorkspace(workspace), &tilingData);
+        }
     } else {
-        NsPSROIPoolingV2::Process<DTYPE_X, DTYPE_ROIS, DTYPE_Y, uint64_t>(x, rois, y, &tilingData);
+        if constexpr (indexMode == INDEX_MODE_32) {
+            NsPSROIPoolingV2::Process<DTYPE_X, DTYPE_ROIS, DTYPE_Y, uint32_t>(x, rois, y, &tilingData);
+        } else {
+            NsPSROIPoolingV2::Process<DTYPE_X, DTYPE_ROIS, DTYPE_Y, uint64_t>(x, rois, y, &tilingData);
+        }
     }
 }

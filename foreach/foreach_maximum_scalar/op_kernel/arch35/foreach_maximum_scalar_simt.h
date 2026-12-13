@@ -21,6 +21,8 @@
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
 #include "simt_api/math_functions.h"
+#include "simt_api/asc_simt.h"
+#include "simt_api/common_functions.h"
 #include "foreach_maximum_scalar_tiling_data.h"
 #include "foreach_maximum_scalar_tiling_key.h"
 
@@ -31,6 +33,11 @@ constexpr int TENSOR_PTR_SHIFT = 3;
 using namespace AscendC;
 
 constexpr uint32_t THREAD_NUM = 1024;
+
+// thread-per-tensor VF 覆盖的张量元素上限：单线程逐元素循环受访存延迟限制，
+// 每个元素的耗时远高于多线程跨步路径，cap 必须保持很小（目标场景的张量只有
+// 几个元素）；超过的张量走原逐张量多线程跨步 VF（吞吐优先）。
+constexpr int64_t THREAD_PER_TENSOR_MAX_ELEMENTS = 64;
 
 /**
  * \brief Get the GM address of the idx-th tensor in a TensorList
@@ -87,6 +94,34 @@ __simt_callee__ inline float SimtMaximum(float a, float b)
 __simt_callee__ inline int32_t SimtMaximum(int32_t a, int32_t b) { return (a >= b) ? a : b; }
 
 /**
+ * \brief thread-per-tensor VF（C 风格 API）：一次发射覆盖整个小张量列表，线程 idx 独占张量 idx
+ */
+template <typename T, typename S>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpForeachMaximumScalarTensorSimt(
+    int32_t tensorCount, GM_ADDR tiling, GM_ADDR xList, GM_ADDR yList, S scalarVal)
+{
+    using C = typename ComputeType<T>::type;
+    const int64_t firstTensor = static_cast<int64_t>(blockIdx.x) * static_cast<int64_t>(blockDim.x) +
+                                static_cast<int64_t>(threadIdx.x);
+    const int64_t tensorStride = static_cast<int64_t>(blockDim.x) * static_cast<int64_t>(gridDim.x);
+    __gm__ const ForeachMaximumScalarTilingData*
+        counts = reinterpret_cast<__gm__ const ForeachMaximumScalarTilingData*>(tiling);
+    for (int64_t tensorId = firstTensor; tensorId < static_cast<int64_t>(tensorCount); tensorId += tensorStride) {
+        const int64_t count = counts->tensorElements[tensorId];
+        if (count <= 0 || count > THREAD_PER_TENSOR_MAX_ELEMENTS) {
+            continue;
+        }
+        __gm__ T* xData = SimtGetTensorAddr<T>(xList, tensorId);
+        __gm__ T* yData = SimtGetTensorAddr<T>(yList, tensorId);
+        for (int64_t idx = 0; idx < count; idx++) {
+            C xVal = static_cast<C>(xData[idx]);
+            C result = SimtMaximum(xVal, static_cast<C>(scalarVal));
+            yData[idx] = static_cast<T>(result);
+        }
+    }
+}
+
+/**
  * \brief SIMT VF kernel: compute max(x, scalar) for all elements across all tensors
  */
 template <typename T, typename S>
@@ -97,9 +132,9 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachMaximumScal
     using C = typename ComputeType<T>::type;
     __gm__ T* xData = SimtGetTensorAddr<T>(xList, tensorId);
     __gm__ T* yData = SimtGetTensorAddr<T>(yList, tensorId);
-    uint64_t tid = static_cast<uint64_t>(AscendC::Simt::GetBlockIdx() * AscendC::Simt::GetThreadNum() +
-                                         AscendC::Simt::GetThreadIdx());
-    uint64_t stride = static_cast<uint64_t>(AscendC::Simt::GetThreadNum() * AscendC::Simt::GetBlockNum());
+    uint64_t tid = static_cast<uint64_t>(blockIdx.x) * static_cast<uint64_t>(blockDim.x) +
+                   static_cast<uint64_t>(threadIdx.x);
+    uint64_t stride = static_cast<uint64_t>(blockDim.x) * static_cast<uint64_t>(gridDim.x);
     for (uint64_t idx = tid; idx < static_cast<uint64_t>(count); idx += stride) {
         C xVal = static_cast<C>(xData[idx]);
         C sVal = static_cast<C>(scalarVal);
@@ -109,20 +144,48 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachMaximumScal
 }
 
 /**
- * \brief Process entry: read scalar from GM, launch SIMT VF for foreach_maximum_scalar
+ * \brief Process entry: read scalar from GM, dispatch small-tensor list with one
+ * thread-per-tensor VF (C API), then per-tensor VF for large tensors only.
  */
 template <typename T, typename S>
-__aicore__ inline void Process(GM_ADDR x, GM_ADDR scalar, GM_ADDR y, const ForeachMaximumScalarTilingData* tilingGm)
+__aicore__ inline void Process(GM_ADDR x, GM_ADDR scalar, GM_ADDR y, GM_ADDR tiling,
+                               const ForeachMaximumScalarTilingData* tilingGm)
 {
     __gm__ S* scalarGm = reinterpret_cast<__gm__ S*>(scalar);
     S scalarVal = *scalarGm;
-    for (int32_t tensorId = 0; tensorId < tilingGm->tensorCount; tensorId++) {
-        int64_t count = tilingGm->tensorElements[tensorId];
-        if (count <= 0) {
-            continue;
+    const int32_t tensorCount = tilingGm->tensorCount;
+    if (tensorCount <= 0) {
+        return;
+    }
+    bool anySmall = false;
+    for (int32_t i = 0; i < tensorCount; i++) {
+        const int64_t count = tilingGm->tensorElements[i];
+        if (count > 0 && count <= THREAD_PER_TENSOR_MAX_ELEMENTS) {
+            anySmall = true;
+            break;
         }
-        AscendC::Simt::VF_CALL<OpForeachMaximumScalarSimt<T, S>>(AscendC::Simt::Dim3(THREAD_NUM), tensorId, count, x, y,
-                                                                 scalarVal);
+    }
+    bool useSmallTensorVf = anySmall && tiling != nullptr;
+#ifdef CONST_TILING
+    // 静态编译路径不把 GM tiling 当作运行时数据源，回退到本地计数驱动的逐张量 VF。
+    useSmallTensorVf = false;
+#endif
+    if (useSmallTensorVf) {
+        asc_vf_call<OpForeachMaximumScalarTensorSimt<T, S>>(dim3(THREAD_NUM), tensorCount, tiling, x, y, scalarVal);
+    } else if (anySmall) {
+        for (int32_t tensorId = 0; tensorId < tensorCount; tensorId++) {
+            const int64_t count = tilingGm->tensorElements[tensorId];
+            if (count > 0) {
+                asc_vf_call<OpForeachMaximumScalarSimt<T, S>>(dim3(THREAD_NUM), tensorId, count, x, y, scalarVal);
+            }
+        }
+        return;
+    }
+    for (int32_t tensorId = 0; tensorId < tensorCount; tensorId++) {
+        const int64_t count = tilingGm->tensorElements[tensorId];
+        if (count > THREAD_PER_TENSOR_MAX_ELEMENTS) {
+            asc_vf_call<OpForeachMaximumScalarSimt<T, S>>(dim3(THREAD_NUM), tensorId, count, x, y, scalarVal);
+        }
     }
 }
 

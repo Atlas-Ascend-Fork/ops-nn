@@ -23,14 +23,32 @@
 #define INDEX_MODE_32 0
 #define INDEX_MODE_64 1
 
+// The integral-image path needs SyncAll(), and a kernel that contains SyncAll()
+// is compiled conservatively enough to slow its scan loops even when the path
+// is not taken. It therefore lives in its own kernel entries, selected by the
+// tiling key, while the plain entries keep the original kernel unchanged.
+#define INTEGRAL_MODE_OFF 0
+#define INTEGRAL_MODE_ON 1
+
 ASCENDC_TPL_ARGS_DECL(PSROIPoolingV2,
-                      ASCENDC_TPL_UINT_DECL(indexMode, 1, ASCENDC_TPL_UI_LIST, INDEX_MODE_32, INDEX_MODE_64));
+                      ASCENDC_TPL_UINT_DECL(indexMode, 1, ASCENDC_TPL_UI_LIST, INDEX_MODE_32, INDEX_MODE_64),
+                      ASCENDC_TPL_BOOL_DECL(useIntegral, 0, 1));
 
 ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIV_ONLY),
                                      ASCENDC_TPL_UINT_SEL(indexMode, ASCENDC_TPL_UI_LIST, INDEX_MODE_32),
+                                     ASCENDC_TPL_BOOL_SEL(useIntegral, INTEGRAL_MODE_OFF),
                                      ASCENDC_TPL_TILING_STRUCT_SEL(PSROIPoolingV2TilingData)),
                 ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIV_ONLY),
                                      ASCENDC_TPL_UINT_SEL(indexMode, ASCENDC_TPL_UI_LIST, INDEX_MODE_64),
+                                     ASCENDC_TPL_BOOL_SEL(useIntegral, INTEGRAL_MODE_OFF),
+                                     ASCENDC_TPL_TILING_STRUCT_SEL(PSROIPoolingV2TilingData)),
+                ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIV_ONLY),
+                                     ASCENDC_TPL_UINT_SEL(indexMode, ASCENDC_TPL_UI_LIST, INDEX_MODE_32),
+                                     ASCENDC_TPL_BOOL_SEL(useIntegral, INTEGRAL_MODE_ON),
+                                     ASCENDC_TPL_TILING_STRUCT_SEL(PSROIPoolingV2TilingData)),
+                ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIV_ONLY),
+                                     ASCENDC_TPL_UINT_SEL(indexMode, ASCENDC_TPL_UI_LIST, INDEX_MODE_64),
+                                     ASCENDC_TPL_BOOL_SEL(useIntegral, INTEGRAL_MODE_ON),
                                      ASCENDC_TPL_TILING_STRUCT_SEL(PSROIPoolingV2TilingData)));
 
 #endif // OPS_NN_PSROI_POOLING_V2_TILING_KEY_H_

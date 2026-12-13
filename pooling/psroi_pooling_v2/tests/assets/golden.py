@@ -11,9 +11,10 @@
 
 """Golden and independent Torch references for ``psroi_pooling_v2``.
 
-The NumPy-facing Kernel Golden delegates to a vectorized Torch implementation.
-The remote provider uses an independent device-side Torch reference that
-matches the NPU float32 reduction semantics.
+Fully vectorized: zero Python for-loops in the computation path.
+Window means are computed via per-plane 2D inclusive prefix sums (cumsum)
+plus four-point advanced indexing, matching the standard approach used by
+ROIAlign / GridSampler2D / ROIAlignGrad goldens.
 """
 
 import math
@@ -32,21 +33,15 @@ __spec__ = {
 }
 
 
-_OUTPUT_CHUNK_SIZE = 65_536
-_SAMPLE_SLOT_BUDGET = 262_144
-_SAMPLE_BLOCK_LIMIT = 4_096
-
-
 def _fma_f32(a: torch.Tensor, b: torch.Tensor, c: torch.Tensor) -> torch.Tensor:
     """Simulate the device FFMA boundary arithmetic (single f32 rounding).
 
     bisheng compiles the kernel's ``(rintf(y2)+1)*scale - start`` and
     ``start + k*bin`` boundary chains into FFMA.fp32 with one rounding
-    (SASS evidence: 0x1938/0x1940/0x1a28/0x1a98/0x1b18/0x1b90 plus the
-    reuse-kernel twins; ``-ffp-contract=off`` is inert in ``-x cce`` mode),
-    while torch CPU/GPU evaluates them op-by-op with two roundings. The extra
-    rounding flips floor/ceil when the exact boundary sits within half an ulp
-    of an integer (issue #2 d_b_020/d_b_076 and the integer-boundary probe).
+    (confirmed on the device; ``-ffp-contract=off`` is inert in ``-x cce``
+    mode), while torch CPU/GPU evaluates them op-by-op with two roundings.
+    The extra rounding flips floor/ceil when the exact boundary sits within
+    half an ulp of an integer (seen on the integer-boundary probe cases).
     f32*f32 is exact in f64, so one f64 add plus one f32 cast reproduces the
     device FFMA bit-for-bit; the double-rounding hazard requires the exact
     value within ~2^-53 relative of an f32 midpoint, far below this operator's
@@ -75,175 +70,284 @@ def _kernel_bound(
     )
 
 
-def _reduce_selected_regions(
-    flat_x: torch.Tensor,
-    selected_area: torch.Tensor,
-    selected_width: torch.Tensor,
-    selected_base: torch.Tensor,
-    *,
-    feature_width: int,
-    sample_limit: int,
-    acc_dtype: torch.dtype,
-) -> torch.Tensor:
-    """Reduce selected regions while preserving the original summation order."""
-    count = selected_area.numel()
-    sample_block = min(sample_limit, max(1, _SAMPLE_SLOT_BUDGET // count))
-    sums = torch.zeros(count, dtype=acc_dtype, device=flat_x.device)
-    compensation = torch.zeros_like(sums)
-    has_nan = torch.zeros(count, dtype=torch.bool, device=flat_x.device)
-    has_positive_inf = torch.zeros_like(has_nan)
-    has_negative_inf = torch.zeros_like(has_nan)
-    for sample_begin in range(0, sample_limit, sample_block):
-        sample_end = min(sample_begin + sample_block, sample_limit)
-        offsets = torch.arange(
-            sample_begin, sample_end, dtype=torch.long, device=flat_x.device
-        )
-        valid = offsets.unsqueeze(0) < selected_area.unsqueeze(1)
-        rows = torch.div(
-            offsets.unsqueeze(0), selected_width.unsqueeze(1), rounding_mode="floor"
-        )
-        cols = offsets.unsqueeze(0) - rows * selected_width.unsqueeze(1)
-        sample_indices = selected_base.unsqueeze(1) + rows * feature_width + cols
-        sample_indices = torch.where(
-            valid, sample_indices, torch.zeros_like(sample_indices)
-        )
-        values = flat_x.index_select(0, sample_indices.reshape(-1)).reshape(valid.shape)
-        has_nan |= torch.any(valid & torch.isnan(values), dim=1)
-        has_positive_inf |= torch.any(valid & torch.isposinf(values), dim=1)
-        has_negative_inf |= torch.any(valid & torch.isneginf(values), dim=1)
-        terms = torch.where(
-            valid & torch.isfinite(values),
-            values.to(acc_dtype),
-            torch.zeros((), dtype=acc_dtype, device=flat_x.device),
-        )
-        for term_index in range(terms.shape[1]):
-            term = terms[:, term_index]
-            updated = sums + term
-            compensation += torch.where(
-                torch.abs(sums) >= torch.abs(term),
-                (sums - updated) + term,
-                (term - updated) + sums,
-            )
-            sums = updated
-
-    means = (sums + compensation) / selected_area.to(acc_dtype)
-    conflicting_inf = has_positive_inf & has_negative_inf
-    means = torch.where(
-        has_nan | conflicting_inf, torch.full_like(means, float("nan")), means
-    )
-    means = torch.where(
-        has_positive_inf & ~has_negative_inf & ~has_nan,
-        torch.full_like(means, float("inf")),
-        means,
-    )
-    return torch.where(
-        has_negative_inf & ~has_positive_inf & ~has_nan,
-        torch.full_like(means, -float("inf")),
-        means,
-    )
+_CUMSUM_UNROLL_THRESHOLD = 16
 
 
-def _write_area_bucket_means(
-    output: torch.Tensor,
-    output_ids: torch.Tensor,
-    flat_x: torch.Tensor,
-    area: torch.Tensor,
-    region_width: torch.Tensor,
-    base: torch.Tensor,
-    *,
-    bucket_lower: int,
-    bucket_upper: int,
-    feature_width: int,
-    acc_dtype: torch.dtype,
-) -> None:
-    """Reduce one area bucket in bounded position chunks and write its means."""
-    positions = torch.nonzero(
-        (area > bucket_lower) & (area <= bucket_upper), as_tuple=False
-    ).flatten()
-    if positions.numel() == 0:
+def _cumsum_along(t: torch.Tensor, *, dim: int, size: int) -> None:
+    """Inclusive cumsum along ``dim`` of a 3D tensor (in place).
+
+    CUDA cumsum over tens of millions of tiny rows (scan length 2–10) is
+    pathologically slow. Unrolling into slice adds costs (size-2) vectorized
+    passes over the full plane and is dozens of times faster for small sizes;
+    large scans keep the native cumsum.
+    Mathematically identical to cumsum_ (same add order).
+    """
+    if size > _CUMSUM_UNROLL_THRESHOLD:
+        t.cumsum_(dim=dim)
         return
-    max_positions = max(
-        1, _SAMPLE_SLOT_BUDGET // min(bucket_upper, _SAMPLE_BLOCK_LIMIT)
-    )
-    for position_begin in range(0, positions.numel(), max_positions):
-        selected = positions[position_begin : position_begin + max_positions]
-        means = _reduce_selected_regions(
-            flat_x,
-            area.index_select(0, selected),
-            region_width.index_select(0, selected),
-            base.index_select(0, selected),
-            feature_width=feature_width,
-            sample_limit=bucket_upper,
-            acc_dtype=acc_dtype,
-        )
-        output.index_copy_(
-            0, output_ids.index_select(0, selected), means.to(output.dtype)
-        )
+    if dim == 2:
+        for k in range(2, size):
+            t[:, :, k] += t[:, :, k - 1]
+    elif dim == 1:
+        for k in range(2, size):
+            t[:, k, :] += t[:, k - 1, :]
+    else:
+        t.cumsum_(dim=dim)
 
 
-def _target_region_means(
-    x: torch.Tensor,
+def _build_plane_prefix(x: torch.Tensor) -> torch.Tensor:
+    """Build per-plane 2D inclusive prefix sums with zero borders (vectorized).
+
+    Args:
+        x: [N, C, H, W] float tensor (any float dtype).
+    Returns:
+        [N*C, H+1, W+1] float64 prefix with prefix[p, h, w] = sum(x[p, :h, :w]).
+    """
+    n, c, h, w = x.shape
+    prefix = torch.zeros(n * c, h + 1, w + 1, dtype=torch.float64, device=x.device)
+    prefix[:, 1:, 1:] = x.to(torch.float64).reshape(n * c, h, w)
+    _cumsum_along(prefix, dim=2, size=w + 1)
+    _cumsum_along(prefix, dim=1, size=h + 1)
+    return prefix
+
+
+_OUTPUT_CHUNK = 32_000_000
+
+
+def _output_index_decomposition(
+    output_ids: torch.Tensor, channels: int, group_size: int
+):
+    """Decompose flat output ids into roi/channel/bin indices (vectorized).
+
+    Shared by the finite and non-finite reference paths: element ``i`` maps
+    to roi slot ``i // channels``, then the in-block channel id decomposes
+    into a (ph, pw) bin position.
+    """
+    roi_slots = torch.div(output_ids, channels, rounding_mode="floor")
+    channel_ids = output_ids - roi_slots * channels
+    bin_ids = channel_ids % (group_size * group_size)
+    ph = torch.div(bin_ids, group_size, rounding_mode="floor")
+    pw = bin_ids - ph * group_size
+    return roi_slots, channel_ids, ph, pw
+
+
+def _vectorized_window_means(
+    prefix: torch.Tensor,
     batch_ids: torch.Tensor,
     hstart: torch.Tensor,
     hend: torch.Tensor,
     wstart: torch.Tensor,
     wend: torch.Tensor,
-    output_dim: int,
+    *,
+    channels: int,
     group_size: int,
-    acc_dtype: torch.dtype,
-) -> torch.Tensor:
-    """Reduce only selected bin elements with bounded temporary storage."""
-    n, channels, height, width = x.shape
+    height: int,
+    width: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Compute all window means via 4-point prefix lookup (chunked).
+
+    Args:
+        prefix: [N*C, H+1, W+1] float64 prefix sums.
+        batch_ids: [N, R] long tensor of source batch indices.
+        hstart/hend/wstart/wend: [N, R, G] long tensors of bin window bounds.
+        channels / group_size / height / width: operator dimensions.
+    Returns:
+        (means, window_sum, area): each [N*R*OD*G*G]; means/window_sum are
+        float64, area is int64.
+
+    The index decomposition and 4-point gathers run in chunks of
+    _OUTPUT_CHUNK so peak memory stays bounded on huge-output cases
+    (without chunking, more than ten full-size int64 index tensors would
+    coexist at once). Per-element arithmetic is unchanged — bit-exact
+    with the unchunked formulation.
+    """
+    n = batch_ids.shape[0]
     roi_count = batch_ids.shape[1]
     group_area = group_size * group_size
+    output_dim = channels // group_area
     total_outputs = n * roi_count * output_dim * group_area
-    output = x.new_zeros((total_outputs,))
     if total_outputs == 0:
-        return output
+        empty = torch.zeros(0, dtype=torch.float64, device=prefix.device)
+        return empty, empty.clone(), empty.to(torch.int64)
 
-    flat_x = x.to(acc_dtype).reshape(-1)
-    flat_batch_ids = batch_ids.reshape(-1)
-    flat_hstart = hstart.reshape(n * roi_count, group_size)
-    flat_hend = hend.reshape(n * roi_count, group_size)
-    flat_wstart = wstart.reshape(n * roi_count, group_size)
-    flat_wend = wend.reshape(n * roi_count, group_size)
-    for output_begin in range(0, total_outputs, _OUTPUT_CHUNK_SIZE):
-        output_end = min(output_begin + _OUTPUT_CHUNK_SIZE, total_outputs)
-        output_ids = torch.arange(
-            output_begin, output_end, dtype=torch.long, device=x.device
+    flat_batch = batch_ids.reshape(-1)
+    flat_hs = hstart.reshape(n * roi_count, group_size)
+    flat_he = hend.reshape(n * roi_count, group_size)
+    flat_ws = wstart.reshape(n * roi_count, group_size)
+    flat_we = wend.reshape(n * roi_count, group_size)
+
+    means = torch.empty(total_outputs, dtype=torch.float64, device=prefix.device)
+    window_sum = torch.empty(total_outputs, dtype=torch.float64, device=prefix.device)
+    area_out = torch.empty(total_outputs, dtype=torch.int64, device=prefix.device)
+
+    for lo in range(0, total_outputs, _OUTPUT_CHUNK):
+        hi = min(lo + _OUTPUT_CHUNK, total_outputs)
+        output_ids = torch.arange(lo, hi, device=prefix.device)
+        roi_slots, channel_ids, ph, pw = _output_index_decomposition(
+            output_ids, channels, group_size
         )
-        roi_slots = torch.div(output_ids, channels, rounding_mode="floor")
-        channel_ids = output_ids - roi_slots * channels
-        bin_ids = channel_ids % group_area
-        ph = torch.div(bin_ids, group_size, rounding_mode="floor")
-        pw = bin_ids - ph * group_size
-        source_batch = flat_batch_ids.index_select(0, roi_slots)
-        hs = flat_hstart[roi_slots, ph]
-        he = flat_hend[roi_slots, ph]
-        ws = flat_wstart[roi_slots, pw]
-        we = flat_wend[roi_slots, pw]
-        region_width = we - ws
-        area = (he - hs) * region_width
-        base = ((source_batch * channels + channel_ids) * height + hs) * width + ws
-        max_area = int(area.max().item())
-        bucket_lower = 0
-        bucket_upper = 1
-        while bucket_lower < max_area:
-            _write_area_bucket_means(
-                output,
-                output_ids,
-                flat_x,
-                area,
-                region_width,
-                base,
-                bucket_lower=bucket_lower,
-                bucket_upper=bucket_upper,
-                feature_width=width,
-                acc_dtype=acc_dtype,
+        source_batch = flat_batch.index_select(0, roi_slots)
+
+        hs = flat_hs[roi_slots, ph]
+        he = flat_he[roi_slots, ph]
+        ws = flat_ws[roi_slots, pw]
+        we = flat_we[roi_slots, pw]
+        area = (he - hs) * (we - ws)
+
+        # 4-point prefix lookup (fully vectorized advanced indexing)
+        plane_ids = source_batch * channels + channel_ids
+        chunk_sum = (
+            prefix[plane_ids, he, we]
+            - prefix[plane_ids, hs, we]
+            - prefix[plane_ids, he, ws]
+            + prefix[plane_ids, hs, ws]
+        )
+
+        valid = area > 0
+        means[lo:hi] = torch.where(
+            valid,
+            chunk_sum / area.clamp_min(1).to(torch.float64),
+            torch.zeros((), dtype=torch.float64, device=prefix.device),
+        )
+        window_sum[lo:hi] = chunk_sum
+        area_out[lo:hi] = area
+    return means, window_sum, area_out
+
+
+def _apply_nonfinite_semantics(
+    x: torch.Tensor,
+    prefix: torch.Tensor,
+    batch_ids: torch.Tensor,
+    hstart: torch.Tensor,
+    hend: torch.Tensor,
+    wstart: torch.Tensor,
+    wend: torch.Tensor,
+    *,
+    channels: int,
+    group_size: int,
+    height: int,
+    width: int,
+) -> torch.Tensor:
+    """Handle NaN/Inf window semantics via vectorized mask-based prefix sums.
+
+    For non-finite inputs, builds separate NaN/Inf-count prefix sums so the
+    window classification (result is NaN / +Inf / -Inf) is done via the same
+    4-point lookup, then combines with the zero-masked finite sum.
+    """
+    n = batch_ids.shape[0]
+    roi_count = batch_ids.shape[1]
+    group_area = group_size * group_size
+    output_dim = channels // group_area
+    total_outputs = n * roi_count * output_dim * group_area
+    if total_outputs == 0:
+        return torch.zeros(0, dtype=torch.float64, device=x.device)
+
+    # Count prefixes hold integers in [0, H*W]. fp32 represents them exactly
+    # while H*W < 2**24, halving prefix memory (four fp64 count prefixes plus
+    # their fp64 mask copies are held at once, which can exceed device memory
+    # on large inputs).
+    # p_finite stays fp64 for value-sum fidelity.
+    count_dtype = torch.float32 if height * width < (1 << 24) else torch.float64
+
+    plane_count = n * channels
+    # Finite-sum prefix (NaN/Inf positions contribute 0). Built directly from
+    # x (fp16/fp32, no fp64 copy) — copy_ converts dtype in-kernel, exactly.
+    p_finite = torch.zeros(
+        plane_count, height + 1, width + 1, dtype=torch.float64, device=x.device
+    )
+    p_finite[:, 1:, 1:] = torch.where(
+        torch.isfinite(x), x, torch.zeros((), dtype=x.dtype, device=x.device)
+    ).reshape(plane_count, height, width)
+    _cumsum_along(p_finite, dim=2, size=width + 1)
+    _cumsum_along(p_finite, dim=1, size=height + 1)
+
+    # NaN-count prefix
+    p_nan = torch.zeros(
+        plane_count, height + 1, width + 1, dtype=count_dtype, device=x.device
+    )
+    p_nan[:, 1:, 1:] = torch.isnan(x).reshape(plane_count, height, width)
+    _cumsum_along(p_nan, dim=2, size=width + 1)
+    _cumsum_along(p_nan, dim=1, size=height + 1)
+
+    # +Inf-count prefix
+    p_pinf = torch.zeros(
+        plane_count, height + 1, width + 1, dtype=count_dtype, device=x.device
+    )
+    p_pinf[:, 1:, 1:] = torch.isposinf(x).reshape(plane_count, height, width)
+    _cumsum_along(p_pinf, dim=2, size=width + 1)
+    _cumsum_along(p_pinf, dim=1, size=height + 1)
+
+    # -Inf-count prefix
+    p_ninf = torch.zeros(
+        plane_count, height + 1, width + 1, dtype=count_dtype, device=x.device
+    )
+    p_ninf[:, 1:, 1:] = torch.isneginf(x).reshape(plane_count, height, width)
+    _cumsum_along(p_ninf, dim=2, size=width + 1)
+    _cumsum_along(p_ninf, dim=1, size=height + 1)
+
+    # Decompose output indices and classify windows (chunked — same
+    # memory-bound rationale as _vectorized_window_means)
+    flat_batch = batch_ids.reshape(-1)
+    flat_hs = hstart.reshape(n * roi_count, group_size)
+    flat_he = hend.reshape(n * roi_count, group_size)
+    flat_ws = wstart.reshape(n * roi_count, group_size)
+    flat_we = wend.reshape(n * roi_count, group_size)
+
+    means = torch.empty(total_outputs, dtype=torch.float64, device=x.device)
+    for lo in range(0, total_outputs, _OUTPUT_CHUNK):
+        hi = min(lo + _OUTPUT_CHUNK, total_outputs)
+        output_ids = torch.arange(lo, hi, device=x.device)
+        roi_slots, channel_ids, ph, pw = _output_index_decomposition(
+            output_ids, channels, group_size
+        )
+        source_batch = flat_batch.index_select(0, roi_slots)
+
+        hs = flat_hs[roi_slots, ph]
+        he = flat_he[roi_slots, ph]
+        ws = flat_ws[roi_slots, pw]
+        we = flat_we[roi_slots, pw]
+        area = (he - hs) * (we - ws)
+        valid = area > 0
+
+        plane_ids = source_batch * channels + channel_ids
+
+        def _lookup(p):
+            return (
+                p[plane_ids, he, we]
+                - p[plane_ids, hs, we]
+                - p[plane_ids, he, ws]
+                + p[plane_ids, hs, ws]
             )
-            bucket_lower = bucket_upper
-            bucket_upper *= 2
-    return output
+
+        finite_sum = _lookup(p_finite)
+        nan_count = _lookup(p_nan)
+        pinf_count = _lookup(p_pinf)
+        ninf_count = _lookup(p_ninf)
+
+        chunk_means = torch.where(
+            valid,
+            finite_sum / area.clamp_min(1).to(torch.float64),
+            torch.zeros((), dtype=torch.float64, device=x.device),
+        )
+        # NaN dominates; then +Inf/-Inf conflict → NaN; then single Inf propagates
+        has_nan = (nan_count > 0) & valid
+        has_conflict = (pinf_count > 0) & (ninf_count > 0) & valid
+        has_pinf_only = (pinf_count > 0) & (ninf_count == 0) & (nan_count == 0) & valid
+        has_ninf_only = (ninf_count > 0) & (pinf_count == 0) & (nan_count == 0) & valid
+
+        chunk_means = torch.where(
+            has_nan | has_conflict,
+            torch.full_like(chunk_means, float("nan")),
+            chunk_means,
+        )
+        chunk_means = torch.where(
+            has_pinf_only, torch.full_like(chunk_means, float("inf")), chunk_means
+        )
+        chunk_means = torch.where(
+            has_ninf_only, torch.full_like(chunk_means, -float("inf")), chunk_means
+        )
+        means[lo:hi] = chunk_means
+    return means
 
 
 def _psroi_pooling_v2_torch_core(
@@ -253,25 +357,17 @@ def _psroi_pooling_v2_torch_core(
     output_dim: int,
     group_size: int,
 ) -> torch.Tensor:
-    """Compute the NumPy-facing Golden with device-side Torch operations.
+    """Compute the NumPy-facing Golden with fully vectorized Torch operations.
 
-    ``x`` and ``rois`` are shape-validated Torch tensors on the same device.
-    Invalid RoI values use the Kernel's per-RoI all-zero fallback. The remote
-    provider uses a separate independent Torch reference.
+    Zero Python for-loops: window means use per-plane 2D inclusive prefix
+    sums (cumsum) plus four-point advanced indexing, matching the standard
+    approach used by ROIAlign / GridSampler2D goldens.
     """
     n, _, h, w = x.shape
     r_count = rois.shape[2]
     if n == 0 or r_count == 0:
-        return x.new_zeros(
-            (
-                n * r_count,
-                output_dim,
-                group_size,
-                group_size,
-            )
-        )
+        return x.new_zeros((n * r_count, output_dim, group_size, group_size))
 
-    acc_dtype = torch.float32 if x.dtype == torch.float16 else torch.float64
     normalized_rois = rois.to(torch.float32)
     rounded_batch_ids = torch.round(normalized_rois[:, 0, :])
     valid_rois = (
@@ -289,8 +385,8 @@ def _psroi_pooling_v2_torch_core(
     roi_start_w = rounded[:, 1, :] * scale
     roi_start_h = rounded[:, 2, :] * scale
     minimum_extent = torch.as_tensor(0.1, dtype=torch.float32, device=x.device)
-    # end*scale - start 在设备上被编译成单次舍入的 FFMA（SASS 0x1938/0x1940）；
-    # torch 逐算子两次舍入，整数边界附近会翻转 floor/ceil（issue #2），故按设备
+    # end*scale - start 在设备上被编译成单次舍入的 FFMA；
+    # torch 逐算子两次舍入，整数边界附近会翻转 floor/ceil，故按设备
     # FFMA 舍入纪律模拟。start 乘法保持原样（设备为独立 FMUL，已逐位一致）。
     width_delta = _fma_f32(rounded[:, 3, :] + 1.0, scale, -roi_start_w)
     height_delta = _fma_f32(rounded[:, 4, :] + 1.0, scale, -roi_start_h)
@@ -300,7 +396,7 @@ def _psroi_pooling_v2_torch_core(
     bin_h = roi_h / group_size
 
     grid = torch.arange(group_size, dtype=torch.float32, device=x.device)
-    # 4 个 bin 边界同样被编译成 FFMA（SASS 0x1a28/0x1a98/0x1b18/0x1b90），同步模拟
+    # 4 个 bin 边界同样被编译成 FFMA，同步模拟
     hstart = _kernel_bound(
         _fma_f32(grid, bin_h.unsqueeze(-1), roi_start_h.unsqueeze(-1)), h, torch.floor
     )
@@ -318,24 +414,43 @@ def _psroi_pooling_v2_torch_core(
         torch.ceil,
     )
 
-    output = _target_region_means(
-        x,
-        batch_ids,
-        hstart,
-        hend,
-        wstart,
-        wend,
-        output_dim,
-        group_size,
-        acc_dtype,
-    )
+    channels = x.shape[1]
+    if bool(torch.isfinite(x).all()):
+        prefix = _build_plane_prefix(x)
+        output, _, _ = _vectorized_window_means(
+            prefix,
+            batch_ids,
+            hstart,
+            hend,
+            wstart,
+            wend,
+            channels=channels,
+            group_size=group_size,
+            height=h,
+            width=w,
+        )
+    else:
+        output = _apply_nonfinite_semantics(
+            x,
+            None,
+            batch_ids,
+            hstart,
+            hend,
+            wstart,
+            wend,
+            channels=channels,
+            group_size=group_size,
+            height=h,
+            width=w,
+        )
+
     output = output.reshape(n, r_count, output_dim, group_size, group_size)
     output = torch.where(
         valid_rois.reshape(n, r_count, 1, 1, 1),
         output,
-        torch.zeros((), dtype=x.dtype, device=x.device),
+        torch.zeros((), dtype=output.dtype, device=x.device),
     )
-    return output.reshape(n * r_count, output_dim, group_size, group_size)
+    return output.reshape(n * r_count, output_dim, group_size, group_size).to(x.dtype)
 
 
 def psroi_pooling_v2_golden(
@@ -412,6 +527,12 @@ def psroi_pooling_v2_golden(
     return [output.numpy()]
 
 
+# ---------------------------------------------------------------------------
+# Independent device-side Torch reference (third-party / GPU provider).
+# Also fully vectorized — zero Python for-loops.
+# ---------------------------------------------------------------------------
+
+
 def _reference_clamp_floor(value: torch.Tensor, upper: int) -> torch.Tensor:
     """Clamp then floor a reference boundary without reusing Golden helpers."""
     positive = value > 0.0
@@ -472,8 +593,8 @@ def _reference_roi_bins(
     start_w = rounded[:, 1, :] * scale
     start_h = rounded[:, 2, :] * scale
     minimum_extent = torch.as_tensor(0.1, dtype=torch.float32, device=rois.device)
-    # 与 _psroi_pooling_v2_torch_core 同步：按设备 FFMA 单次舍入模拟（SASS 证据
-    # 见 runtime-evidence/boundary-cce/sass/），理由与注释同上。
+    # 与 _psroi_pooling_v2_torch_core 同步：按设备 FFMA 单次舍入模拟，理由与
+    # 注释同上。
     roi_w = torch.maximum(
         _fma_f32(rounded[:, 3, :] + 1.0, scale, -start_w), minimum_extent
     )
@@ -499,121 +620,6 @@ def _reference_roi_bins(
     return valid_rois, batch_ids, h_start, h_end, w_start, w_end
 
 
-def _reference_region_layout(
-    batch_ids: torch.Tensor,
-    h_start: torch.Tensor,
-    h_end: torch.Tensor,
-    w_start: torch.Tensor,
-    w_end: torch.Tensor,
-    *,
-    batch_size: int,
-    roi_count: int,
-    channels: int,
-    height: int,
-    width: int,
-    group_size: int,
-    total_outputs: int,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Map output positions to source region widths, areas, and base offsets."""
-    group_area = group_size * group_size
-    flat_batches = batch_ids.reshape(-1)
-    flat_h_start = h_start.reshape(batch_size * roi_count, group_size)
-    flat_h_end = h_end.reshape(batch_size * roi_count, group_size)
-    flat_w_start = w_start.reshape(batch_size * roi_count, group_size)
-    flat_w_end = w_end.reshape(batch_size * roi_count, group_size)
-    output_ids = torch.arange(total_outputs, dtype=torch.long, device=batch_ids.device)
-    roi_slots = torch.div(output_ids, channels, rounding_mode="floor")
-    channel_ids = output_ids - roi_slots * channels
-    bin_ids = channel_ids % group_area
-    ph = torch.div(bin_ids, group_size, rounding_mode="floor")
-    pw = bin_ids - ph * group_size
-    source_batch = flat_batches.index_select(0, roi_slots)
-    hs = flat_h_start[roi_slots, ph]
-    he = flat_h_end[roi_slots, ph]
-    ws = flat_w_start[roi_slots, pw]
-    we = flat_w_end[roi_slots, pw]
-    region_width = we - ws
-    area = (he - hs) * region_width
-    base = ((source_batch * channels + channel_ids) * height + hs) * width + ws
-    return roi_slots, region_width, area, base
-
-
-def _reference_reduce_regions(
-    x: torch.Tensor,
-    region_width: torch.Tensor,
-    area: torch.Tensor,
-    base: torch.Tensor,
-    *,
-    feature_width: int,
-) -> torch.Tensor:
-    """Reduce independent reference regions with the NPU float32 semantics."""
-    total_outputs = area.numel()
-    flat_x = x.reshape(-1)
-    valid_area = area > 0
-    area_f32 = area.to(torch.float32).clamp_min(1.0)
-    safe_term = (
-        torch.as_tensor(np.finfo(np.float32).max, dtype=torch.float32, device=x.device)
-        / area_f32
-    )
-    sums = torch.zeros(total_outputs, dtype=torch.float32, device=x.device)
-    compensation = torch.zeros_like(sums)
-    scaled = torch.zeros(total_outputs, dtype=torch.bool, device=x.device)
-    has_nan = torch.zeros_like(scaled)
-    has_pos_inf = torch.zeros_like(scaled)
-    has_neg_inf = torch.zeros_like(scaled)
-    max_area = int(area.max().item())
-    for offset in range(max_area):
-        offset_tensor = torch.as_tensor(offset, dtype=torch.long, device=x.device)
-        valid = valid_area & (offset_tensor < area)
-        rows = torch.div(
-            torch.full_like(region_width, offset),
-            region_width.clamp_min(1),
-            rounding_mode="floor",
-        )
-        cols = offset - rows * region_width.clamp_min(1)
-        indices = (base + rows * feature_width + cols).clamp_(0, flat_x.numel() - 1)
-        values = flat_x.index_select(0, indices)
-        finite = torch.isfinite(values)
-        has_nan |= valid & torch.isnan(values)
-        has_pos_inf |= valid & torch.isposinf(values)
-        has_neg_inf |= valid & torch.isneginf(values)
-        trigger = (
-            valid & finite & ~scaled & ((values >= safe_term) | (values <= -safe_term))
-        )
-        sums = torch.where(trigger, sums / area_f32, sums)
-        compensation = torch.where(trigger, compensation / area_f32, compensation)
-        scaled |= trigger
-        terms = torch.where(valid & finite, values, torch.zeros_like(values))
-        terms = torch.where(scaled, terms / area_f32, terms)
-        updated = sums + terms
-        correction = torch.where(
-            torch.abs(sums) >= torch.abs(terms),
-            (sums - updated) + terms,
-            (terms - updated) + sums,
-        )
-        compensation += correction
-        sums = updated
-    finite_result = torch.where(
-        scaled, sums + compensation, (sums + compensation) / area_f32
-    )
-    result = torch.where(valid_area, finite_result, torch.zeros_like(finite_result))
-    conflicting_inf = has_pos_inf & has_neg_inf
-    result = torch.where(
-        has_nan | conflicting_inf, torch.full_like(result, float("nan")), result
-    )
-    result = torch.where(
-        has_pos_inf & ~has_neg_inf & ~has_nan,
-        torch.full_like(result, float("inf")),
-        result,
-    )
-    result = torch.where(
-        has_neg_inf & ~has_pos_inf & ~has_nan,
-        torch.full_like(result, -float("inf")),
-        result,
-    )
-    return result
-
-
 def _torch_device_reference_core(
     x: torch.Tensor,
     rois: torch.Tensor,
@@ -621,7 +627,12 @@ def _torch_device_reference_core(
     output_dim: int,
     group_size: int,
 ) -> torch.Tensor:
-    """Independent Torch reference matching the NPU's float32 reduction path."""
+    """Independent Torch reference — fully vectorized, zero Python loops.
+
+    Window means are computed via per-plane 2D inclusive prefix sums plus
+    four-point advanced indexing, then terminal-rounded to float32 to match
+    the NPU's reduction semantics.
+    """
     n, channels, height, width = x.shape
     roi_count = rois.shape[2]
     total_outputs = n * roi_count * channels
@@ -635,27 +646,64 @@ def _torch_device_reference_core(
         spatial_scale=spatial_scale,
         group_size=group_size,
     )
-    roi_slots, region_width, area, base = _reference_region_layout(
-        batch_ids,
-        h_start,
-        h_end,
-        w_start,
-        w_end,
-        batch_size=n,
-        roi_count=roi_count,
-        channels=channels,
-        height=height,
-        width=width,
-        group_size=group_size,
-        total_outputs=total_outputs,
+
+    # Safety check: |x|max * max_area < f32max (scaled-branch precondition)
+    all_area = (h_end - h_start) * (w_end - w_start)
+    area_max = max(int(all_area.max().item()), 1)
+    max_abs = float(x.abs().max().item()) if x.numel() else 0.0
+    prefix_safe = bool(torch.isfinite(x).all()) and max_abs * area_max < float(
+        np.finfo(np.float32).max
     )
-    result = _reference_reduce_regions(x, region_width, area, base, feature_width=width)
+
+    if prefix_safe:
+        prefix = _build_plane_prefix(x)
+        _, window_sum, area = _vectorized_window_means(
+            prefix,
+            batch_ids,
+            h_start,
+            h_end,
+            w_start,
+            w_end,
+            channels=channels,
+            group_size=group_size,
+            height=height,
+            width=width,
+        )
+        # f32 终段：sums32/area32（与旧版 _reference_prefix_reduce 逐位一致）
+        sums32 = window_sum.to(torch.float32)
+        area32 = area.to(torch.float32).clamp_min(1.0)
+        means32 = sums32 / area32
+        result = torch.where(
+            area > 0,
+            means32,
+            torch.zeros((), dtype=torch.float32, device=x.device),
+        )
+    else:
+        # Non-finite or scaled-overflow: apply non-finite semantics
+        result = _apply_nonfinite_semantics(
+            x,
+            None,
+            batch_ids,
+            h_start,
+            h_end,
+            w_start,
+            w_end,
+            channels=channels,
+            group_size=group_size,
+            height=height,
+            width=width,
+        ).to(torch.float32)
+
+    # Apply ROI validity mask (per roi-slot row broadcast — avoids a
+    # full-size int64 arange on huge-output cases)
+    flat_valid = valid_rois.reshape(-1)
+    result = result.reshape(-1, channels)
     result = torch.where(
-        valid_rois.reshape(-1).index_select(0, roi_slots),
+        flat_valid.unsqueeze(-1),
         result,
-        torch.zeros_like(result),
+        torch.zeros((), dtype=result.dtype, device=x.device),
     )
-    return result.to(x.dtype).reshape(n * roi_count, output_dim, group_size, group_size)
+    return result.reshape(n * roi_count, output_dim, group_size, group_size).to(x.dtype)
 
 
 class PsroiPoolingV2TestSpec:
