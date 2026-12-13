@@ -101,13 +101,13 @@ ge::graphStatus SwigluBackwardGroupQuantWithDualAxisMxTiling::ParseAttrs()
     param_.bias = *bias;
     param_.quantMode = *quantMode;
     param_.dstType = *dstType;
-    OP_CHECK_IF(param_.clampLimit != -1.0f && param_.clampLimit <= 0.0f,
+    OP_CHECK_IF(!(param_.clampLimit == -1.0f || param_.clampLimit > 0.0f),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "clamp_limit",
                                                       std::to_string(param_.clampLimit).c_str(),
                                                       "clamp_limit must be -1.0 or greater than 0.0"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(
-        param_.alpha <= 0.0f,
+        !(param_.alpha > 0.0f),
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "alpha", std::to_string(param_.alpha).c_str(),
                                               "alpha must be greater than 0.0"),
         return ge::GRAPH_FAILED);

@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <limits>
 #include "swiglu_backward_group_quant_with_dual_axis_ut_common.h"
 
 namespace {
@@ -166,6 +167,32 @@ TEST_F(SwigluBackwardGroupQuantWithDualAxisTilingTest, RejectWeightWithoutGroupI
         {1, 1, 1, 1, 0},
         {ge::DT_BF16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_BF16},
         {ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, ge::DT_FLOAT}};
+    EXPECT_EQ(Run(testCase).status, ge::GRAPH_FAILED);
+}
+
+TEST_F(SwigluBackwardGroupQuantWithDualAxisTilingTest, RejectNaNClampLimit)
+{
+    gert::StorageShape gradY = {{128, 256}, {128, 256}};
+    gert::StorageShape x = {{128, 512}, {128, 512}};
+    gert::StorageShape y = {{128, 512}, {128, 512}};
+    gert::StorageShape scale1 = {{128, 8, 2}, {128, 8, 2}};
+    gert::StorageShape scale2 = {{2, 512, 2}, {2, 512, 2}};
+    gert::StorageShape gradWeight = {{0}, {0}};
+    auto testCase = MakeNoWeightCase(gradY, x, y, scale1, scale2, gradWeight);
+    testCase.clampLimit = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_EQ(Run(testCase).status, ge::GRAPH_FAILED);
+}
+
+TEST_F(SwigluBackwardGroupQuantWithDualAxisTilingTest, RejectNaNAlpha)
+{
+    gert::StorageShape gradY = {{128, 256}, {128, 256}};
+    gert::StorageShape x = {{128, 512}, {128, 512}};
+    gert::StorageShape y = {{128, 512}, {128, 512}};
+    gert::StorageShape scale1 = {{128, 8, 2}, {128, 8, 2}};
+    gert::StorageShape scale2 = {{2, 512, 2}, {2, 512, 2}};
+    gert::StorageShape gradWeight = {{0}, {0}};
+    auto testCase = MakeNoWeightCase(gradY, x, y, scale1, scale2, gradWeight);
+    testCase.alpha = std::numeric_limits<float>::quiet_NaN();
     EXPECT_EQ(Run(testCase).status, ge::GRAPH_FAILED);
 }
 } // namespace
