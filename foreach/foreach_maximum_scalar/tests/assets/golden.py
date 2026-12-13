@@ -16,6 +16,8 @@ __spec__ = {
     "aclnnForeachMaximumScalar": "AclnnForeachMaximumScalarSpec",
     "aclnnForeachMaximumScalarV2": "AclnnForeachMaximumScalarSpec",
     "torch._foreach_clamp_min": "TorchForeachClampMinScalarSpec",
+    "torch._foreach_maximum.Scalar": "ForeachMaximumScalarKernelSpec",
+    "torch.ops.aten._foreach_maximum.Scalar": "ForeachMaximumScalarKernelSpec",
 }
 
 import numpy as np

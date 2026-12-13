@@ -41,6 +41,14 @@ static constexpr uint32_t OFF_DIV_C = 0;
 static constexpr uint32_t OFF_DIV_G2 = 3;
 static constexpr uint32_t OFF_DIV_G = 6;
 static constexpr uint32_t OFF_DIV_R = 9;
+// Integral-image pass params carried in the same UB buffer (keeps VF signatures
+// within the proven argument count): channels of the group being served and
+// the index of its first channel.
+static constexpr uint32_t OFF_INT_CHANNELS = DIV_PARAM_ELEMENTS;
+static constexpr uint32_t OFF_INT_BASE = DIV_PARAM_ELEMENTS + 1;
+static constexpr uint32_t DIV_PARAM_TOTAL = DIV_PARAM_ELEMENTS + 2;
+// Bins with fewer pixels than this keep the serial Kahan scan.
+static constexpr uint64_t INTEGRAL_MIN_AREA = 1024;
 static constexpr uint64_t MIN_REUSE_OUTPUT_DIM = 16;
 static constexpr uint64_t MIN_REUSE_TASKS_PER_CORE = 384;
 static constexpr float MAX_FINITE_FLOAT = 3.402823466e+38F;
@@ -71,6 +79,48 @@ __simt_callee__ inline T FromFloat(float value)
     return static_cast<T>(value);
 }
 
+// Double-float accumulator (hi + lo). The integral image stores each entry as
+// such a pair so window sums stay accurate to ~1 ulp regardless of how large the
+// prefix values grow relative to the window (plain fp32 loses precision by
+// cancellation when the input is one-signed).
+struct DoubleFloat {
+    float hi;
+    float lo;
+};
+
+__simt_callee__ inline void DoubleFloatAdd(DoubleFloat& acc, float value)
+{
+    const float sum = acc.hi + value;
+    const float err = (acc.hi - sum) + value;
+    acc.hi = sum;
+    acc.lo += err;
+}
+
+__simt_callee__ inline void DoubleFloatAdd(DoubleFloat& acc, const DoubleFloat& value)
+{
+    const float sum = acc.hi + value.hi;
+    const float err = (acc.hi - sum) + value.hi;
+    acc.hi = sum;
+    acc.lo = (acc.lo + err) + value.lo;
+}
+
+__simt_callee__ inline DoubleFloat DoubleFloatSub(const DoubleFloat& lhs, const DoubleFloat& rhs)
+{
+    const float diff = lhs.hi - rhs.hi;
+    const float err = (lhs.hi - diff) - rhs.hi;
+    return DoubleFloat{diff, (err + lhs.lo) - rhs.lo};
+}
+
+// The integral buffer is reused across channel groups: drop stale cache lines
+// written by other cores in the previous pass before reading them again.
+__simt_callee__ inline void InvalidateDcacheForReuse()
+{
+    if (static_cast<uint32_t>(threadIdx.x) == 0) {
+        __builtin_cce_dcci(nullptr, 1, 0);
+    }
+    asc_syncthreads();
+}
+
 template <typename IdxT>
 __simt_callee__ inline IdxT ClampFloor(float value, IdxT upper)
 {
@@ -95,6 +145,18 @@ __simt_callee__ inline IdxT ClampCeil(float value, IdxT upper)
     }
     IdxT converted = static_cast<IdxT>(ceilf(value));
     return converted < upper ? converted : upper;
+}
+
+// The device float division is not always correctly rounded: 58.0f / 72.0f,
+// for example, comes out one ulp low. That is harmless by itself, but a bin
+// boundary that falls exactly on a pixel coordinate then lands just beside it
+// and floor/ceil put the pixel in the wrong bin, disagreeing with the golden.
+// Refining the quotient with its exact remainder yields the correctly rounded
+// result; explicit fmaf keeps the two rounding steps separate.
+__simt_callee__ inline float DivideAccurately(float dividend, float divisor)
+{
+    const float quotient = dividend / divisor;
+    return quotient + fmaf(-quotient, divisor, dividend) / divisor;
 }
 
 template <typename IdxT>
@@ -158,8 +220,8 @@ __simt_callee__ inline void ComputeBinBounds(IdxT ph, IdxT pw, float startW, flo
                                              IdxT& hEnd, IdxT& wStart, IdxT& wEnd)
 {
     const IdxT groupSize = divParams[OFF_DIV_G];
-    const float binW = roiW / static_cast<float>(groupSize);
-    const float binH = roiH / static_cast<float>(groupSize);
+    const float binW = DivideAccurately(roiW, static_cast<float>(groupSize));
+    const float binH = DivideAccurately(roiH, static_cast<float>(groupSize));
     hStart = ClampFloor(startH + static_cast<float>(ph) * binH, height);
     hEnd = ClampCeil(startH + static_cast<float>(ph + 1) * binH, height);
     wStart = ClampFloor(startW + static_cast<float>(pw) * binW, width);
@@ -382,6 +444,170 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpPSROIPoolingV
     }
 }
 
+// Integral build, pass 1: one thread per (plane slot, row) runs a double-float
+// inclusive scan along the row and clears the zero borders of its slot.
+template <typename XType, typename IdxT>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpPSROIPoolingV2IntegralRowKernel(
+    IdxT rowCount, IdxT height, IdxT width, IdxT channels, __gm__ XType* x, __gm__ float* integral,
+    __ubuf__ const IdxT* divParams)
+{
+    const IdxT localTid = static_cast<IdxT>(threadIdx.x);
+    const IdxT globalStep = static_cast<IdxT>(blockDim.x) * static_cast<IdxT>(gridDim.x);
+    const IdxT groupChannels = divParams[OFF_INT_CHANNELS];
+    const IdxT channelBase = divParams[OFF_INT_BASE];
+    const IdxT slotStride = (height + 1) * (width + 1);
+    __gm__ float* lowBase = integral + (rowCount / height) * slotStride;
+    const IdxT planeStride = height * width;
+    for (IdxT task = static_cast<IdxT>(blockIdx.x) * static_cast<IdxT>(blockDim.x) + localTid; task < rowCount;
+         task += globalStep) {
+        const IdxT row = task % height;
+        const IdxT slot = task / height;
+        const IdxT plane = (slot / groupChannels) * channels + channelBase + slot % groupChannels;
+        const IdxT srcBase = plane * planeStride + row * width;
+        const IdxT dstBase = slot * slotStride + (row + 1) * (width + 1);
+        DoubleFloat acc{0.0F, 0.0F};
+        integral[dstBase] = 0.0F;
+        lowBase[dstBase] = 0.0F;
+        for (IdxT w = 0; w < width; ++w) {
+            DoubleFloatAdd(acc, ToFloat(x[srcBase + w]));
+            integral[dstBase + 1 + w] = acc.hi;
+            lowBase[dstBase + 1 + w] = acc.lo;
+        }
+        if (row == 0) {
+            for (IdxT w = 0; w <= width; ++w) {
+                integral[slot * slotStride + w] = 0.0F;
+                lowBase[slot * slotStride + w] = 0.0F;
+            }
+        }
+    }
+    asc_syncthreads();
+    if (localTid == 0) {
+        __builtin_cce_dcci(nullptr, 1, 0);
+    }
+}
+
+// Integral build, pass 2: one thread per (plane slot, column) folds the row
+// prefixes down the column in place.
+template <typename IdxT>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpPSROIPoolingV2IntegralColumnKernel(
+    IdxT columnCount, IdxT height, IdxT width, __gm__ float* integral, __ubuf__ const IdxT* divParams)
+{
+    const IdxT localTid = static_cast<IdxT>(threadIdx.x);
+    const IdxT globalStep = static_cast<IdxT>(blockDim.x) * static_cast<IdxT>(gridDim.x);
+    InvalidateDcacheForReuse();
+    const IdxT slotStride = (height + 1) * (width + 1);
+    __gm__ float* lowBase = integral + (columnCount / width) * slotStride;
+    for (IdxT task = static_cast<IdxT>(blockIdx.x) * static_cast<IdxT>(blockDim.x) + localTid; task < columnCount;
+         task += globalStep) {
+        const IdxT column = task % width;
+        const IdxT slot = task / width;
+        DoubleFloat acc{0.0F, 0.0F};
+        for (IdxT h = 1; h <= height; ++h) {
+            const IdxT index = slot * slotStride + h * (width + 1) + column + 1;
+            DoubleFloat value{integral[index], lowBase[index]};
+            DoubleFloatAdd(acc, value);
+            integral[index] = acc.hi;
+            lowBase[index] = acc.lo;
+        }
+    }
+    asc_syncthreads();
+    if (localTid == 0) {
+        __builtin_cce_dcci(nullptr, 1, 0);
+    }
+}
+
+// Serves one channel group. Every (RoI, channel) output whose bin is large
+// enough takes a four-point lookup from the integral image; small bins, and
+// any lookup contaminated by non-finite values or overflow, fall back to the
+// serial scan so the numerics of the existing kernel are preserved.
+template <typename XType, typename RoisType, typename YType, typename IdxT>
+__simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpPSROIPoolingV2IntegralSimtKernel(
+    IdxT taskCount, IdxT batchSize, IdxT height, IdxT width, float spatialScale, __gm__ XType* x, __gm__ RoisType* rois,
+    __gm__ YType* y, __ubuf__ const IdxT* divParams, __gm__ float* integral)
+{
+    const IdxT localTid = static_cast<IdxT>(threadIdx.x);
+    const IdxT globalStep = static_cast<IdxT>(blockDim.x) * static_cast<IdxT>(gridDim.x);
+    const IdxT channels = divParams[OFF_DIV_C];
+    const IdxT groupArea = divParams[OFF_DIV_G2];
+    const IdxT groupSize = divParams[OFF_DIV_G];
+    const IdxT roiCount = divParams[OFF_DIV_R];
+    const IdxT groupChannels = divParams[OFF_INT_CHANNELS];
+    const IdxT channelBase = divParams[OFF_INT_BASE];
+    const IdxT slotStride = (height + 1) * (width + 1);
+    __gm__ float* lowBase = integral + batchSize * groupChannels * slotStride;
+    InvalidateDcacheForReuse();
+    for (IdxT task = static_cast<IdxT>(blockIdx.x) * static_cast<IdxT>(blockDim.x) + localTid; task < taskCount;
+         task += globalStep) {
+        const IdxT q = task / groupChannels;
+        const IdxT groupOffset = task - q * groupChannels;
+        const IdxT channel = channelBase + groupOffset;
+        const IdxT outputIndex = q * channels + channel;
+        const IdxT batch = q / roiCount;
+        const IdxT roi = q - batch * roiCount;
+        IdxT batchId = 0;
+        float startW = 0.0f;
+        float startH = 0.0f;
+        float roiW = 0.0f;
+        float roiH = 0.0f;
+        if (!LoadAndTransformRoi(batch, roi, batchSize, spatialScale, rois, divParams, batchId, startW, startH, roiW,
+                                 roiH)) {
+            y[outputIndex] = FromFloat<YType>(0.0f);
+            continue;
+        }
+        const IdxT outC = channel / groupArea;
+        const IdxT bin = channel - outC * groupArea;
+        const IdxT ph = bin / groupSize;
+        const IdxT pw = bin - ph * groupSize;
+        IdxT hStart = 0;
+        IdxT hEnd = 0;
+        IdxT wStart = 0;
+        IdxT wEnd = 0;
+        ComputeBinBounds(ph, pw, startW, startH, roiW, roiH, height, width, divParams, hStart, hEnd, wStart, wEnd);
+        if (hEnd <= hStart || wEnd <= wStart) {
+            y[outputIndex] = FromFloat<YType>(0.0f);
+            continue;
+        }
+        bool served = false;
+        const IdxT area = (hEnd - hStart) * (wEnd - wStart);
+        if (area >= static_cast<IdxT>(INTEGRAL_MIN_AREA)) {
+            const IdxT base = (batchId * groupChannels + groupOffset) * slotStride;
+            const IdxT bottomRow = base + hEnd * (width + 1);
+            const IdxT topRow = base + hStart * (width + 1);
+            const DoubleFloat lower = DoubleFloatSub(DoubleFloat{integral[bottomRow + wEnd], lowBase[bottomRow + wEnd]},
+                                                     DoubleFloat{integral[topRow + wEnd], lowBase[topRow + wEnd]});
+            const DoubleFloat upper = DoubleFloatSub(
+                DoubleFloat{integral[bottomRow + wStart], lowBase[bottomRow + wStart]},
+                DoubleFloat{integral[topRow + wStart], lowBase[topRow + wStart]});
+            const DoubleFloat sum = DoubleFloatSub(lower, upper);
+            const float total = sum.hi + sum.lo;
+            if (isfinite(total)) {
+                y[outputIndex] = FromFloat<YType>(total / static_cast<float>(area));
+                served = true;
+            }
+        }
+        if (!served) {
+            y[outputIndex] = FromFloat<YType>(
+                ReduceBin(batchId, outC, ph, pw, hStart, hEnd, wStart, wEnd, height, width, x, divParams));
+        }
+    }
+}
+
+template <typename IdxT>
+__aicore__ inline void FillDivParams(const LocalTensor<IdxT>& divTensor, const IdxT (&divisors)[DIV_PARAM_COUNT])
+{
+    for (uint32_t i = 0; i < DIV_PARAM_COUNT; ++i) {
+        IdxT magic = 0;
+        IdxT shift = 0;
+        GetUintDivMagicAndShift<IdxT>(magic, shift, divisors[i]);
+        divTensor.SetValue(i * PARAMS_PER_DIV, divisors[i]);
+        divTensor.SetValue(i * PARAMS_PER_DIV + 1, magic);
+        divTensor.SetValue(i * PARAMS_PER_DIV + 2, shift);
+    }
+    DataSyncBarrier<MemDsbT::UB>();
+}
+
+// Plain entry (tiling key useIntegral = 0): the original kernel. It must not
+// contain SyncAll(), see the note in psroi_pooling_v2_tiling_key.h.
 template <typename XType, typename RoisType, typename YType, typename IdxT>
 __aicore__ inline void Process(GM_ADDR x, GM_ADDR rois, GM_ADDR y, const PSROIPoolingV2TilingData* tilingData)
 {
@@ -394,15 +620,7 @@ __aicore__ inline void Process(GM_ADDR x, GM_ADDR rois, GM_ADDR y, const PSROIPo
     LocalMemAllocator<AscendC::Hardware::UB> ubAllocator;
     constexpr uint32_t allocElements = ((DIV_PARAM_ELEMENTS * sizeof(IdxT) + 31) / 32) * 32 / sizeof(IdxT);
     LocalTensor<IdxT> divTensor = ubAllocator.Alloc<IdxT>(allocElements);
-    for (uint32_t i = 0; i < DIV_PARAM_COUNT; ++i) {
-        IdxT magic = 0;
-        IdxT shift = 0;
-        GetUintDivMagicAndShift<IdxT>(magic, shift, divisors[i]);
-        divTensor.SetValue(i * PARAMS_PER_DIV, divisors[i]);
-        divTensor.SetValue(i * PARAMS_PER_DIV + 1, magic);
-        divTensor.SetValue(i * PARAMS_PER_DIV + 2, shift);
-    }
-    DataSyncBarrier<MemDsbT::UB>();
+    FillDivParams(divTensor, divisors);
     auto* divParams = reinterpret_cast<__ubuf__ const IdxT*>(divTensor.GetPhyAddr());
     const uint64_t binTaskCount = tilingData->batchSize * tilingData->roiCount * tilingData->groupArea;
     const uint64_t minParallelTasks = static_cast<uint64_t>(tilingData->needCoreNum) * MIN_REUSE_TASKS_PER_CORE;
@@ -419,6 +637,61 @@ __aicore__ inline void Process(GM_ADDR x, GM_ADDR rois, GM_ADDR y, const PSROIPo
         static_cast<IdxT>(tilingData->height), static_cast<IdxT>(tilingData->width), tilingData->spatialScale,
         reinterpret_cast<__gm__ XType*>(x), reinterpret_cast<__gm__ RoisType*>(rois),
         reinterpret_cast<__gm__ YType*>(y), divParams);
+}
+
+// Integral-image entry (tiling key useIntegral = 1). Every core writes part of
+// the table and then reads parts written by other cores, so SyncAll() separates
+// the launches. One channel group per iteration: build, publish, serve its
+// outputs, then synchronize once more before the workspace is reused.
+template <typename XType, typename RoisType, typename YType, typename IdxT>
+__aicore__ inline void ProcessIntegral(GM_ADDR x, GM_ADDR rois, GM_ADDR y, GM_ADDR userWorkspace,
+                                       const PSROIPoolingV2TilingData* tilingData)
+{
+    if (tilingData->totalOutputElements == 0) {
+        return;
+    }
+    const IdxT divisors[DIV_PARAM_COUNT] = {
+        static_cast<IdxT>(tilingData->channels), static_cast<IdxT>(tilingData->groupArea),
+        static_cast<IdxT>(tilingData->groupSize), static_cast<IdxT>(tilingData->roiCount)};
+    LocalMemAllocator<AscendC::Hardware::UB> ubAllocator;
+    constexpr uint32_t allocElements = ((DIV_PARAM_TOTAL * sizeof(IdxT) + 31) / 32) * 32 / sizeof(IdxT);
+    LocalTensor<IdxT> divTensor = ubAllocator.Alloc<IdxT>(allocElements);
+    FillDivParams(divTensor, divisors);
+    auto* divParams = reinterpret_cast<__ubuf__ const IdxT*>(divTensor.GetPhyAddr());
+    auto* xGm = reinterpret_cast<__gm__ XType*>(x);
+    auto* roisGm = reinterpret_cast<__gm__ RoisType*>(rois);
+    auto* yGm = reinterpret_cast<__gm__ YType*>(y);
+    const IdxT batchSize = static_cast<IdxT>(tilingData->batchSize);
+    const IdxT channels = static_cast<IdxT>(tilingData->channels);
+    const IdxT height = static_cast<IdxT>(tilingData->height);
+    const IdxT width = static_cast<IdxT>(tilingData->width);
+    if (userWorkspace == nullptr) {
+        // Without a table the bins can only be served by the serial scan.
+        asc_vf_call<OpPSROIPoolingV2SimtKernel<XType, RoisType, YType, IdxT>>(
+            dim3(THREAD_NUM), static_cast<IdxT>(tilingData->totalOutputElements), batchSize, height, width,
+            tilingData->spatialScale, xGm, roisGm, yGm, divParams);
+        return;
+    }
+    auto* integral = reinterpret_cast<__gm__ float*>(userWorkspace);
+    const IdxT totalRois = static_cast<IdxT>(tilingData->batchSize * tilingData->roiCount);
+    const IdxT step = static_cast<IdxT>(tilingData->integralGroupChannels);
+    for (IdxT base = 0; base < channels; base += step) {
+        const IdxT count = (channels - base) < step ? (channels - base) : step;
+        divTensor.SetValue(OFF_INT_CHANNELS, count);
+        divTensor.SetValue(OFF_INT_BASE, base);
+        DataSyncBarrier<MemDsbT::UB>();
+        const IdxT slotCount = batchSize * count;
+        asc_vf_call<OpPSROIPoolingV2IntegralRowKernel<XType, IdxT>>(dim3(THREAD_NUM), slotCount * height, height, width,
+                                                                    channels, xGm, integral, divParams);
+        SyncAll();
+        asc_vf_call<OpPSROIPoolingV2IntegralColumnKernel<IdxT>>(dim3(THREAD_NUM), slotCount * width, height, width,
+                                                                integral, divParams);
+        SyncAll();
+        asc_vf_call<OpPSROIPoolingV2IntegralSimtKernel<XType, RoisType, YType, IdxT>>(
+            dim3(THREAD_NUM), totalRois * count, batchSize, height, width, tilingData->spatialScale, xGm, roisGm, yGm,
+            divParams, integral);
+        SyncAll();
+    }
 }
 
 } // namespace NsPSROIPoolingV2

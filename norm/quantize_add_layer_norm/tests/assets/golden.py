@@ -10,11 +10,12 @@
 
 """Torch CPU reference for the Kernel and GEIR test paths.
 
-The confirmed reference domain contains finite values whose rounded quantized
-result fits in int8. NaN, Inf, and out-of-range conversion semantics remain
-outside this TestSpec. Besides the public per-channel division mode, this
-reference covers the internal multiplication modes and the legacy behavior
-where other axis values fall back to per-channel division.
+The confirmed reference domain contains finite values. Rounded quantized
+results are clamped to the int8 range [-128, 127] to match the observed NPU
+saturation behavior. NaN and Inf remain outside this TestSpec. Besides the
+public per-channel division mode, this reference covers the internal
+multiplication modes and the legacy behavior where other axis values fall back
+to per-channel division.
 """
 
 import math
@@ -191,9 +192,8 @@ def _compute(
         for tensor in (residual, normalized, quantized)
     ):
         raise ValueError("non-finite intermediate is outside the reference domain")
-    rounded = torch.round(quantized)
-    if torch.any((rounded < -128) | (rounded > 127)).item():
-        raise ValueError("out-of-range int8 conversion is outside the reference domain")
+    # NPU evidence: out-of-range values saturate to the signed int8 boundaries.
+    rounded = torch.round(quantized).clamp(-128, 127)
     return [
         rounded.to(torch.int8),
         residual.to(x1.dtype) if additional_output else None,
@@ -310,9 +310,7 @@ class QuantizeAddLayerNormTestSpec:
                 for tensor in (residual, normalized, quantized)
             ):
                 raise ValueError("non-finite third-party result")
-            rounded = torch.round(quantized)
-            if torch.any((rounded < -128) | (rounded > 127)).item():
-                raise ValueError("out-of-range third-party int8 result")
+            rounded = torch.round(quantized).clamp(-128, 127)
             return [
                 rounded.to(torch.int8),
                 residual.to(x1.dtype) if self.additional_output else None,

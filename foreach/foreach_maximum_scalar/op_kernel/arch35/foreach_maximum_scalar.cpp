@@ -34,12 +34,12 @@ __global__ __aicore__ void foreach_maximum_scalar(GM_ADDR x, GM_ADDR scalar, GM_
     const ForeachMaximumScalarTilingData* tilingGm = &tilingData;
 
     if constexpr (schMode == static_cast<uint32_t>(ForeachMaximumScalarTilingKey::TILING_KEY_FLOAT)) {
-        NsForeachMaximumScalar::Process<float, float>(x, scalar, y, tilingGm);
+        NsForeachMaximumScalar::Process<float, float>(x, scalar, y, tiling, tilingGm);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachMaximumScalarTilingKey::TILING_KEY_FLOAT16)) {
-        NsForeachMaximumScalar::Process<half, half>(x, scalar, y, tilingGm);
+        NsForeachMaximumScalar::Process<half, half>(x, scalar, y, tiling, tilingGm);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachMaximumScalarTilingKey::TILING_KEY_INT32)) {
-        NsForeachMaximumScalar::Process<int32_t, int32_t>(x, scalar, y, tilingGm);
+        NsForeachMaximumScalar::Process<int32_t, int32_t>(x, scalar, y, tiling, tilingGm);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachMaximumScalarTilingKey::TILING_KEY_BF16)) {
-        NsForeachMaximumScalar::Process<bfloat16_t, float>(x, scalar, y, tilingGm);
+        NsForeachMaximumScalar::Process<bfloat16_t, float>(x, scalar, y, tiling, tilingGm);
     }
 }

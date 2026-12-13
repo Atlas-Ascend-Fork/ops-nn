@@ -34,6 +34,12 @@ struct PSROIPoolingV2TilingData {
     uint32_t groupArea = 0;
     float spatialScale = 0.0f;
     uint32_t needCoreNum = 0;
+    // Integral-image path (large windows): enabled=1 builds a double-float
+    // integral image per channel group in user workspace and serves bins whose
+    // area >= INTEGRAL_MIN_AREA with a four-point lookup.
+    uint32_t integralEnabled = 0;
+    uint64_t integralGroupChannels = 0;
+    uint64_t integralGroupCount = 0;
 };
 
 #endif // OPS_NN_PSROI_POOLING_V2_TILING_DATA_H_

@@ -43,8 +43,20 @@ constexpr size_t GROUP_SIZE_ATTR = 2;
 constexpr uint64_t MIN_PER_CORE_ELEMENTS = 1024;
 constexpr uint64_t CORE_ALIGN_ELEMENTS = 32;
 constexpr uint64_t DYNAMIC_UB_BYTES = 96;
+// The integral-image kernel carries two more divider entries in the same buffer.
+constexpr uint64_t INTEGRAL_DYNAMIC_UB_BYTES = 128;
 constexpr uint64_t SYSTEM_RESERVED_BYTES = 8 * 1024;
 constexpr uint64_t MIN_DCACHE_BYTES = 32 * 1024;
+// Integral image: only worth building when the worst-case scan work
+// (outputs x largest bin) dwarfs the input, and its user workspace is
+// bounded per channel group so large inputs never need a huge buffer.
+// Building costs two passes whose per-thread sequential length follows the
+// plane shape, so the bar is set high: at 64x, cases such as a 100x
+// amplification with very wide rows spent more on the build than on the scan.
+constexpr double INTEGRAL_MIN_AMPLIFICATION = 8192.0;
+constexpr uint64_t INTEGRAL_BYTES_PER_ENTRY = 2 * sizeof(float);
+constexpr uint64_t INTEGRAL_WS_BUDGET_BYTES = 64ULL * 1024 * 1024;
+constexpr uint64_t WORKSPACE_ALIGN_BYTES = 512;
 
 struct PSROIPoolingV2CompileInfo {};
 
@@ -68,6 +80,13 @@ struct DerivedInfo {
     uint64_t totalOutputElements;
     uint64_t inputElements;
     uint64_t roiElements;
+};
+
+struct IntegralInfo {
+    uint32_t enabled = 0;
+    uint64_t groupChannels = 0;
+    uint64_t groupCount = 0;
+    uint64_t workspaceBytes = 0;
 };
 
 struct PlatformInfo {
@@ -95,8 +114,8 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, PlatformInf
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "AIV core number is zero, maxCoreNum=0"),
                 return ge::GRAPH_FAILED);
     platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, info.ubSize);
-    constexpr uint64_t MIN_REQUIRED_UB_BYTES = SYSTEM_RESERVED_BYTES + MIN_DCACHE_BYTES + DYNAMIC_UB_BYTES;
-    OP_CHECK_IF(info.ubSize < SYSTEM_RESERVED_BYTES + MIN_DCACHE_BYTES + DYNAMIC_UB_BYTES,
+    constexpr uint64_t MIN_REQUIRED_UB_BYTES = SYSTEM_RESERVED_BYTES + MIN_DCACHE_BYTES + INTEGRAL_DYNAMIC_UB_BYTES;
+    OP_CHECK_IF(info.ubSize < MIN_REQUIRED_UB_BYTES,
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
                                        "UB size is insufficient, ubSize=%lu bytes, requiredMin=%lu bytes", info.ubSize,
                                        MIN_REQUIRED_UB_BYTES),
@@ -351,6 +370,44 @@ static ge::graphStatus ValidateOutputShape(gert::TilingContext* context, const A
     return ge::GRAPH_SUCCESS;
 }
 
+static ge::graphStatus ComputeIntegralInfo(gert::TilingContext* context, const ShapeInfo& shape, const AttrInfo& attrs,
+                                           const DerivedInfo& derived, IntegralInfo& integral)
+{
+    integral = {};
+    if (derived.inputElements == 0) {
+        return ge::GRAPH_SUCCESS;
+    }
+    // A bin never exceeds ceil(H / group_size) x ceil(W / group_size) pixels.
+    const uint64_t binHeight = Ops::Base::CeilDiv(shape.height, static_cast<uint64_t>(attrs.groupSize));
+    const uint64_t binWidth = Ops::Base::CeilDiv(shape.width, static_cast<uint64_t>(attrs.groupSize));
+    const double worstCaseScan = static_cast<double>(derived.totalOutputElements) * static_cast<double>(binHeight) *
+                                 static_cast<double>(binWidth);
+    if (worstCaseScan / static_cast<double>(derived.inputElements) < INTEGRAL_MIN_AMPLIFICATION) {
+        return ge::GRAPH_SUCCESS;
+    }
+    // One channel per batch must fit the budget, otherwise the integral image
+    // cannot be built in bounded memory and the serial scan stays in charge.
+    uint64_t planeElems = 0;
+    uint64_t batchPlaneElems = 0;
+    uint64_t batchBytes = 0;
+    if (!CheckedMul(shape.height + 1, shape.width + 1, planeElems) ||
+        !CheckedMul(shape.batchSize, planeElems, batchPlaneElems) ||
+        !CheckedMul(batchPlaneElems, INTEGRAL_BYTES_PER_ENTRY, batchBytes) || batchBytes == 0 ||
+        batchBytes > INTEGRAL_WS_BUDGET_BYTES) {
+        return ge::GRAPH_SUCCESS;
+    }
+    integral.groupChannels = std::min(shape.channels, INTEGRAL_WS_BUDGET_BYTES / batchBytes);
+    integral.groupCount = Ops::Base::CeilDiv(shape.channels, integral.groupChannels);
+    integral.workspaceBytes = Ops::Base::CeilAlign(integral.groupChannels * batchBytes, WORKSPACE_ALIGN_BYTES);
+    integral.enabled = 1;
+    OP_LOGD(context,
+            "PSROIPoolingV2 integral image enabled: amplification=%.1f, groupChannels=%lu, groupCount=%lu, "
+            "workspaceBytes=%lu",
+            worstCaseScan / static_cast<double>(derived.inputElements), integral.groupChannels, integral.groupCount,
+            integral.workspaceBytes);
+    return ge::GRAPH_SUCCESS;
+}
+
 static ge::graphStatus ComputeNeedCore(gert::TilingContext* context, uint64_t totalElements, uint64_t maxCoreNum,
                                        uint32_t& needCoreNum, uint32_t& blockDim)
 {
@@ -379,7 +436,7 @@ static ge::graphStatus ComputeNeedCore(gert::TilingContext* context, uint64_t to
 }
 
 static void FillTilingData(PSROIPoolingV2TilingData* tiling, const ShapeInfo& shape, const AttrInfo& attrs,
-                           const DerivedInfo& derived, uint32_t needCoreNum)
+                           const DerivedInfo& derived, uint32_t needCoreNum, const IntegralInfo& integral)
 {
     tiling->totalOutputElements = derived.totalOutputElements;
     tiling->inputElements = derived.inputElements;
@@ -394,6 +451,9 @@ static void FillTilingData(PSROIPoolingV2TilingData* tiling, const ShapeInfo& sh
     tiling->groupArea = attrs.groupArea;
     tiling->spatialScale = attrs.spatialScale;
     tiling->needCoreNum = needCoreNum;
+    tiling->integralEnabled = integral.enabled;
+    tiling->integralGroupChannels = integral.groupChannels;
+    tiling->integralGroupCount = integral.groupCount;
 }
 
 static void DumpTilingData(gert::TilingContext* context, const PSROIPoolingV2TilingData* tiling)
@@ -401,10 +461,12 @@ static void DumpTilingData(gert::TilingContext* context, const PSROIPoolingV2Til
     OP_LOGD(context,
             "PSROIPoolingV2TilingData: totalOutputElements=%lu, inputElements=%lu, roiElements=%lu, "
             "batchSize=%lu, channels=%lu, height=%lu, width=%lu, roiCount=%lu, outputDim=%lu, "
-            "groupSize=%u, groupArea=%u, spatialScale=%.6f, needCoreNum=%u",
+            "groupSize=%u, groupArea=%u, spatialScale=%.6f, needCoreNum=%u, integralEnabled=%u, "
+            "integralGroupChannels=%lu, integralGroupCount=%lu",
             tiling->totalOutputElements, tiling->inputElements, tiling->roiElements, tiling->batchSize,
             tiling->channels, tiling->height, tiling->width, tiling->roiCount, tiling->outputDim, tiling->groupSize,
-            tiling->groupArea, tiling->spatialScale, tiling->needCoreNum);
+            tiling->groupArea, tiling->spatialScale, tiling->needCoreNum, tiling->integralEnabled,
+            tiling->integralGroupChannels, tiling->integralGroupCount);
 }
 
 static uint32_t SelectIndexMode(const ShapeInfo& shape, const AttrInfo& attrs, const DerivedInfo& derived)
@@ -417,22 +479,31 @@ static uint32_t SelectIndexMode(const ShapeInfo& shape, const AttrInfo& attrs, c
     return maxRange <= static_cast<uint64_t>(std::numeric_limits<int32_t>::max()) ? INDEX_MODE_32 : INDEX_MODE_64;
 }
 
-static ge::graphStatus ConfigureResources(gert::TilingContext* context, const PlatformInfo& platform, uint32_t blockDim)
+static ge::graphStatus ConfigureResources(gert::TilingContext* context, const PlatformInfo& platform, uint32_t blockDim,
+                                          uint64_t userWorkspaceBytes, uint64_t localMemoryBytes, bool needSyncAll)
 {
     const ge::graphStatus blockDimStatus = context->SetBlockDim(blockDim);
     OP_CHECK_IF(blockDimStatus != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "SetBlockDim failed, blockDim=%u, status=%d", blockDim,
                                        static_cast<int32_t>(blockDimStatus)),
                 return ge::GRAPH_FAILED);
-    const ge::graphStatus localMemStatus = context->SetLocalMemorySize(static_cast<uint32_t>(DYNAMIC_UB_BYTES));
+    if (needSyncAll) {
+        // Multi-pass kernels synchronize across cores; all blocks must be scheduled together.
+        const ge::graphStatus scheduleStatus = context->SetScheduleMode(1);
+        OP_CHECK_IF(scheduleStatus != ge::GRAPH_SUCCESS,
+                    OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "SetScheduleMode failed, status=%d",
+                                           static_cast<int32_t>(scheduleStatus)),
+                    return ge::GRAPH_FAILED);
+    }
+    const ge::graphStatus localMemStatus = context->SetLocalMemorySize(static_cast<uint32_t>(localMemoryBytes));
     OP_CHECK_IF(
         localMemStatus != ge::GRAPH_SUCCESS,
         OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "SetLocalMemorySize failed, localMemorySize=%lu, status=%d",
-                               DYNAMIC_UB_BYTES, static_cast<int32_t>(localMemStatus)),
+                               localMemoryBytes, static_cast<int32_t>(localMemStatus)),
         return ge::GRAPH_FAILED);
     size_t* workspaceSizes = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, workspaceSizes);
-    workspaceSizes[0] = static_cast<size_t>(platform.systemWorkspaceSize);
+    workspaceSizes[0] = static_cast<size_t>(platform.systemWorkspaceSize) + static_cast<size_t>(userWorkspaceBytes);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -467,15 +538,25 @@ static ge::graphStatus PSROIPoolingV2TilingFunc(gert::TilingContext* context)
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Clearing tiling data failed, status=%d",
                                        static_cast<int32_t>(memsetStatus)),
                 return ge::GRAPH_FAILED);
-    FillTilingData(tiling, shape, attrs, derived, needCoreNum);
+    IntegralInfo integral{};
+    if (ComputeIntegralInfo(context, shape, attrs, derived, integral) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    FillTilingData(tiling, shape, attrs, derived, needCoreNum, integral);
     DumpTilingData(context, tiling);
-    const uint64_t tilingKey = GET_TPL_TILING_KEY(SelectIndexMode(shape, attrs, derived));
+    const uint32_t indexMode = SelectIndexMode(shape, attrs, derived);
+    // The integral-image kernel is a separate entry selected by the tiling key,
+    // so shapes that do not use it keep running the original kernel.
+    const uint32_t useIntegral = integral.enabled;
+    const uint64_t tilingKey = GET_TPL_TILING_KEY(indexMode, useIntegral);
     const ge::graphStatus tilingKeyStatus = context->SetTilingKey(tilingKey);
     OP_CHECK_IF(tilingKeyStatus != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "SetTilingKey failed, tilingKey=%lu, status=%d",
                                        tilingKey, static_cast<int32_t>(tilingKeyStatus)),
                 return ge::GRAPH_FAILED);
-    return ConfigureResources(context, platform, blockDim);
+    const uint64_t localMemoryBytes = integral.enabled != 0 ? INTEGRAL_DYNAMIC_UB_BYTES : DYNAMIC_UB_BYTES;
+    return ConfigureResources(context, platform, blockDim, integral.workspaceBytes, localMemoryBytes,
+                              integral.enabled != 0);
 }
 
 static ge::graphStatus TilingParseForPSROIPoolingV2(gert::TilingParseContext* context)

@@ -30,7 +30,6 @@ namespace optiling {
 
 using namespace Ops::NN::OpTiling;
 
-constexpr uint32_t WS_SYS_SIZE = 0U;
 constexpr int32_t INPUT_IDX_0 = 0;
 constexpr uint32_t DCACHE_SIZE = 128 * 1024;
 constexpr int64_t MIN_PER_CORE = 1024;
@@ -204,12 +203,13 @@ static ge::graphStatus ForeachMaximumScalarTilingFunc(gert::TilingContext* conte
         tiling->needCoreNum = static_cast<int32_t>(needCoreNum);
         context->SetBlockDim(static_cast<uint32_t>(needCoreNum));
     }
-
-    // 6. Set workspace
+    // 6. Set workspace：仅保留库 API 系统区，计数直接读取结构化 tiling。
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
+    uint64_t sysWS = ascendcPlatform.GetLibApiWorkSpaceSize();
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
     OP_CHECK_IF(currentWorkspace == nullptr, ReportTilingError(context, "Workspace size buffer is missing"),
                 return ge::GRAPH_FAILED);
-    currentWorkspace[0] = WS_SYS_SIZE;
+    currentWorkspace[0] = static_cast<size_t>(sysWS);
 
     // 7. Set local memory size
     const auto ubBytes = static_cast<uint32_t>(ubSize - DCACHE_SIZE);

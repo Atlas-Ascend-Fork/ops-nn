@@ -257,4 +257,89 @@ TEST_F(PSROIPoolingV2Tiling, PropagatesSetBlockDimFailure)
     ExpectSetterFailure(gert::TilingContext::kOutputBlockDim);
 }
 
+// Integral image is only worth building when the worst-case scan work dwarfs
+// the input; these cases pin the enable rule, the channel grouping and the
+// user workspace that pays for it.
+TEST_F(PSROIPoolingV2Tiling, IntegralDisabledWhenScanWorkIsSmall)
+{
+    TilingInfo info;
+    ASSERT_TRUE(ExecuteTiling(MakeContext({2, 18, 8, 8}, {2, 5, 4}, {8, 2, 3, 3}), info));
+    const auto data = ReadTilingData(info);
+    EXPECT_EQ(data.integralEnabled, 0U);
+    EXPECT_EQ(data.integralGroupChannels, 0U);
+    EXPECT_EQ(data.integralGroupCount, 0U);
+}
+
+// About 2000x amplification is still not enough: building the integral image
+// cost more than the serial scan it replaced (regression seen on wide-row
+// shapes), so the path must stay off below the threshold.
+TEST_F(PSROIPoolingV2Tiling, IntegralDisabledBelowAmplificationThreshold)
+{
+    TilingInfo info;
+    ASSERT_TRUE(ExecuteTiling(MakeContext({3, 2, 2950, 545}, {3, 5, 2000}, {6000, 2, 1, 1}, ge::DT_FLOAT, ge::DT_FLOAT,
+                                          ge::DT_FLOAT, MakeAttrs(743.2F, 2, 1)),
+                              info));
+    const auto data = ReadTilingData(info);
+    EXPECT_EQ(data.integralEnabled, 0U);
+    EXPECT_EQ(data.integralGroupChannels, 0U);
+    // Same 32-bit index mode as StaticFloat32, so it must select the same plain kernel.
+    TilingInfo plain;
+    ASSERT_TRUE(ExecuteTiling(MakeContext({2, 18, 8, 8}, {2, 5, 4}, {8, 2, 3, 3}), plain));
+    EXPECT_EQ(info.tilingKey, plain.tilingKey);
+}
+
+TEST_F(PSROIPoolingV2Tiling, IntegralServesOneChannelPerGroupWhenPlanesAreLarge)
+{
+    TilingInfo reference;
+    ASSERT_TRUE(ExecuteTiling(MakeContext({2, 18, 8, 8}, {2, 5, 4}, {8, 2, 3, 3}), reference));
+    const int64_t systemWorkspace = reference.workspaceSizes[0];
+    TilingInfo info;
+    ASSERT_TRUE(ExecuteTiling(MakeContext({3, 2, 2950, 545}, {3, 5, 20000}, {60000, 2, 1, 1}, ge::DT_FLOAT,
+                                          ge::DT_FLOAT, ge::DT_FLOAT, MakeAttrs(743.2F, 2, 1)),
+                              info));
+    const auto data = ReadTilingData(info);
+    EXPECT_EQ(data.integralEnabled, 1U);
+    // 3 batches x (2951 x 546) entries x 8 bytes ~= 36.9 MiB per channel: only one fits the budget.
+    EXPECT_EQ(data.integralGroupChannels, 1U);
+    EXPECT_EQ(data.integralGroupCount, 2U);
+    const int64_t bytesPerChannel = 3 * 2951 * 546 * 8;
+    EXPECT_EQ(info.workspaceSizes[0] - systemWorkspace, ((bytesPerChannel + 511) / 512) * 512);
+    EXPECT_EQ(data.needCoreNum, 48U);
+    EXPECT_EQ(info.blockNum, 48U);
+    // The integral image is served by its own kernel entry, not the plain one.
+    EXPECT_NE(info.tilingKey, reference.tilingKey);
+}
+
+TEST_F(PSROIPoolingV2Tiling, IntegralGroupsChannelsWithinWorkspaceBudget)
+{
+    TilingInfo reference;
+    ASSERT_TRUE(ExecuteTiling(MakeContext({2, 18, 8, 8}, {2, 5, 4}, {8, 2, 3, 3}), reference));
+    const int64_t systemWorkspace = reference.workspaceSizes[0];
+    TilingInfo info;
+    ASSERT_TRUE(ExecuteTiling(MakeContext({1, 4687, 657, 65}, {1, 5, 8192}, {8192, 4687, 1, 1}, ge::DT_FLOAT,
+                                          ge::DT_FLOAT, ge::DT_FLOAT, MakeAttrs(83.55F, 4687, 1)),
+                              info));
+    const auto data = ReadTilingData(info);
+    const int64_t bytesPerChannel = 658 * 66 * 8;
+    constexpr int64_t budget = 64LL * 1024 * 1024;
+    const int64_t expectedChannels = budget / bytesPerChannel;
+    EXPECT_EQ(data.integralEnabled, 1U);
+    EXPECT_EQ(data.integralGroupChannels, static_cast<uint64_t>(expectedChannels));
+    EXPECT_EQ(data.integralGroupCount, (4687 + expectedChannels - 1) / expectedChannels);
+    const int64_t userBytes = expectedChannels * bytesPerChannel;
+    EXPECT_EQ(info.workspaceSizes[0] - systemWorkspace, ((userBytes + 511) / 512) * 512);
+}
+
+TEST_F(PSROIPoolingV2Tiling, IntegralDisabledWhenOneChannelPerBatchExceedsBudget)
+{
+    TilingInfo info;
+    // 8 batches x (2049 x 2049) entries x 8 bytes is about 256 MiB for a single channel.
+    ASSERT_TRUE(ExecuteTiling(MakeContext({8, 1, 2048, 2048}, {8, 5, 2000}, {16000, 1, 1, 1}, ge::DT_FLOAT,
+                                          ge::DT_FLOAT, ge::DT_FLOAT, MakeAttrs(1.0F, 1, 1)),
+                              info));
+    const auto data = ReadTilingData(info);
+    EXPECT_EQ(data.integralEnabled, 0U);
+    EXPECT_EQ(data.integralGroupChannels, 0U);
+}
+
 } // namespace
