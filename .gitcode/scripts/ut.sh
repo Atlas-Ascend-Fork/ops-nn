@@ -41,6 +41,9 @@ source /home/jenkins/Ascend/cann/bin/setenv.bash
 set +e
 
 non_skip_count=$(grep -vE '(\.md$)' "${WORKSPACE}/pr_filelist.txt" | grep -cv '^$')
+if [ -z "${ASCEND_3RD_LIB_PATH}" ]; then
+    export ASCEND_3RD_LIB_PATH=/home/jenkins/opensource
+fi
 if [ "${non_skip_count}" -eq 0 ]; then
     echo "pr_filelist.txt only contains .md  files, skip ut"
     exit 0
@@ -64,7 +67,7 @@ if [ "$TARGET_BRANCH" = "master" ];then
             ;;
         opkernel)
             bash scripts/ci/check_kernel_ut.sh "pr_filelist.txt" "${repo_name}" "-j16" | tee output.txt
-            ret=$?
+            ret=${PIPESTATUS[0]}
             ;;
     esac
 else
