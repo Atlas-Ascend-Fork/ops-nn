@@ -3593,12 +3593,12 @@ All operator categories and operators provided by the project are as follows:
   <tr>
     <td>norm</td>
     <td><a href="../../norm/bn_training_reduce/README_en.md">bn_training_reduce</a></td>
+    <td>✗</td>
+    <td>✗</td>
     <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✓</td>
+    <td>✗</td>
     <td>AI Core</td>
-    <td>Performs reduction over the N, H, and W axes of a four-dimensional NCHW input, and outputs the sum of elements and the sum of squares for each channel.</td>
+    <td>This operator currently has no Ascend C code implementation. Contributions from developers are welcome. For the contribution method, see the <a href="../../CONTRIBUTING.md">contribution guide</a>.</td>
   </tr>
   <tr>
     <td>norm</td>

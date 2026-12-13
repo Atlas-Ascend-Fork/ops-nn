@@ -22,6 +22,7 @@
 #include "norm/norm_common/op_host/op_api/norm_tensor_util.h"
 #include "../../../batch_norm_v3/op_host/op_api/batch_norm.h"
 #include "level0/squeeze.h"
+#include "level0/unsqueeze.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -33,6 +34,8 @@ static const int64_t IN_SIZE = 4;
 static constexpr size_t OUT_SIZE = 1;
 static constexpr size_t DIM_ZERO = 0;
 static constexpr size_t DIM_ONE = 1;
+static constexpr size_t DIM_TWO = 2;
+static constexpr size_t DIM_THREE = 3;
 static constexpr size_t TENSOR_NUM = 2;
 
 // 根据API定义，需要列出所能支持的所有dtype
@@ -93,17 +96,20 @@ static bool CheckShape(const aclTensor* x, const aclTensor* sum, const aclTensor
              return false);
     OP_CHECK(squareSumShape.GetDimNum() == OUT_SIZE,
              OP_LOGE(ACLNN_ERR_PARAM_INVALID, "It is expected dimNum of squareSum equals to 1, but size is %zu",
-                     squareSumShape.GetDimNum()),
+                     sumShape.GetDimNum()),
              return false);
 
-    const int64_t inputC = xShape.GetDim(DIM_ONE);
+    int64_t inputC = xShape.GetDim(DIM_ONE);
+    if (x->GetStorageFormat() == op::Format::FORMAT_NHWC) {
+        inputC = xShape.GetDim(DIM_THREE);
+    }
     OP_CHECK(sumShape.GetDim(DIM_ZERO) == inputC,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "It is expected size of sum equals to input_C(%ld), but size is %ld",
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "It is expected size of sum equals to input_C(%ld), but size is %zu",
                      inputC, sumShape.GetDim(DIM_ZERO)),
              return false);
     OP_CHECK(
         squareSumShape.GetDim(DIM_ZERO) == inputC,
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "It is expected size of squareSum equals to input_C(%ld), but size is %ld",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "It is expected size of squareSum equals to input_C(%ld), but size is %zu",
                 inputC, squareSumShape.GetDim(DIM_ZERO)),
         return false);
 
@@ -123,11 +129,28 @@ static aclnnStatus CheckParams(const aclTensor* x, aclTensor* sum, aclTensor* sq
     return ACLNN_SUCCESS;
 }
 
+const aclTensor* ResizeTo4D(const aclTensor* input, aclOpExecutor* executor)
+{
+    const int64_t appendDim[] = {0, 2, 3};
+    aclIntArray* newShape = executor->AllocIntArray(appendDim, sizeof(appendDim) / sizeof(int64_t));
+
+    auto inputUnsqueeze = l0op::UnsqueezeNd(input, newShape, executor);
+    if (inputUnsqueeze == nullptr) {
+        return inputUnsqueeze;
+    }
+    auto formatTensor = executor == nullptr ? const_cast<aclTensor*>(inputUnsqueeze) :
+                                              executor->CreateView(inputUnsqueeze, inputUnsqueeze->GetViewShape(),
+                                                                   inputUnsqueeze->GetViewOffset());
+    formatTensor->SetViewFormat(Format::FORMAT_NCHW);
+    formatTensor->SetOriginalFormat(Format::FORMAT_NCHW);
+    formatTensor->SetStorageFormat(Format::FORMAT_NCHW);
+    return formatTensor;
+}
+
 const aclTensor* ResizeTo1D(const aclTensor* input, aclOpExecutor* executor)
 {
     const int64_t removeDim[] = {0, 2, 3};
-    constexpr size_t removeDimNum = sizeof(removeDim) / sizeof(removeDim[0]);
-    aclIntArray* newShape = executor->AllocIntArray(removeDim, removeDimNum);
+    aclIntArray* newShape = executor->AllocIntArray(removeDim, sizeof(removeDim) / sizeof(int64_t));
 
     auto inputSqueeze = l0op::SqueezeNd(input, newShape, executor);
     if (inputSqueeze == nullptr) {
@@ -147,7 +170,6 @@ aclnnStatus aclnnBatchNormReduceGetWorkspaceSize(const aclTensor* x, aclTensor* 
                                                  uint64_t* workspaceSize, aclOpExecutor** executor)
 {
     L2_DFX_PHASE_1(aclnnBatchNormReduce, DFX_IN(x), DFX_OUT(sum, squareSum));
-    OP_CHECK_COMM_INPUT(workspaceSize, executor);
     // 固定写法，创建OpExecutor
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
@@ -155,11 +177,8 @@ aclnnStatus aclnnBatchNormReduceGetWorkspaceSize(const aclTensor* x, aclTensor* 
     // 检查必选输入/输出是否为空指针
     CHECK_RET(CheckNotNull(x, sum, squareSum), ACLNN_ERR_PARAM_NULLPTR);
 
-    auto ret = CheckParams(x, sum, squareSum);
-    CHECK_RET(ret == ACLNN_SUCCESS, ret);
-
     if (x->IsEmpty() || sum->IsEmpty() || squareSum->IsEmpty()) {
-        ret = op::ProcessEmptyTensorWithValue(sum, 0, uniqueExecutor.get());
+        auto ret = op::ProcessEmptyTensorWithValue(sum, 0, uniqueExecutor.get());
         CHECK_RET(ret == ACLNN_SUCCESS, ret);
         ret = op::ProcessEmptyTensorWithValue(squareSum, 0, uniqueExecutor.get());
         CHECK_RET(ret == ACLNN_SUCCESS, ret);
@@ -168,11 +187,17 @@ aclnnStatus aclnnBatchNormReduceGetWorkspaceSize(const aclTensor* x, aclTensor* 
         return ACLNN_SUCCESS;
     }
 
+    auto ret = CheckParams(x, sum, squareSum);
+    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+
     auto xContiguous = l0op::Contiguous(x, uniqueExecutor.get());
     CHECK_RET(xContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-    const op::Shape outShape{1, x->GetViewShape().GetDim(DIM_ONE), 1, 1};
-    std::array<aclTensor*, TENSOR_NUM> sumTensor = l0op::BNTrainingReduce(xContiguous, outShape, uniqueExecutor.get());
+    auto sumNCHW = ResizeTo4D(sum, uniqueExecutor.get());
+    CHECK_RET(sumNCHW != nullptr, ACLNN_ERR_INNER_NULLPTR);
+
+    std::array<aclTensor*, TENSOR_NUM> sumTensor = l0op::BNTrainingReduce(xContiguous, sumNCHW->GetViewShape(),
+                                                                          uniqueExecutor.get());
 
     auto sumND = ResizeTo1D(sumTensor[0], uniqueExecutor.get());
     CHECK_RET(sumND != nullptr, ACLNN_ERR_INNER_NULLPTR);
