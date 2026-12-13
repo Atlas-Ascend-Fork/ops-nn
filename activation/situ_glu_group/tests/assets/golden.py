@@ -99,6 +99,10 @@ def _cast_out(y, target):
         return y.astype(np.float16)
     if "float32" in s:
         return y.astype(np.float32)
+    if "float64" in s:
+        # Promote (fp32->fp64) hands the golden a torch.float64 target; keep the
+        # high-precision reference instead of falling through to astype('torch.float64').
+        return y.astype(np.float64)
     return y.astype(s)
 
 

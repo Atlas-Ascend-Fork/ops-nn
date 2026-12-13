@@ -693,6 +693,12 @@ void SituGluGroupGradArch35Tiling::SetEmptyTiling()
     dFactor_ = std::min(std::max(splitD_, static_cast<int64_t>(1)), maxDFactor);
     lastDFactor_ = dFactor_;
     usedCoreNums_ = 1;
+    // d == 0 with weight present still owes grad_weight = 0 over bs rows. Launch all cores so the
+    // kernel-side ZeroFillGradWeight (it partitions by GetBlockNum()) is not a single-core O(bs)
+    // serial fill. bs == 0 owes nothing, so keep the single-core early-out there.
+    if (hasWeight_ && splitD_ == 0 && bs_ > 0) {
+        usedCoreNums_ = coreNum_;
+    }
 }
 
 ge::graphStatus SituGluGroupGradArch35Tiling::CalcOpTiling()

@@ -173,6 +173,14 @@ TEST_F(SituGluGroupTilingTest, tiling_f32)
     ExecuteTilingCase(tc);
 }
 
+TEST_F(SituGluGroupTilingTest, tiling_fp16_narrow_cut_axis)
+{
+    SituGluGroupTilingCase tc;
+    tc.xShape = {{8, 128, 16}, {8, 128, 16}};
+    tc.yShape = {{8, 128, 8}, {8, 128, 8}};
+    ExecuteTilingCase(tc);
+}
+
 TEST_F(SituGluGroupTilingTest, tiling_weight_valid)
 {
     SituGluGroupTilingCase tc;

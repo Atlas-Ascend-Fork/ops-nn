@@ -448,13 +448,26 @@ __simd_vf__ inline void VFConvertToF32Vf(__ubuf__ float* dstAddr, __ubuf__ T* sr
 }
 
 // Packed gather on the float copy, storing y as T (the original dtype).
-template <typename T, bool hasWeight, bool hasLinearBeta>
-__simd_vf__ inline void VFSituNarrowF32Vf(__ubuf__ T* yAddr, __ubuf__ float* xAddr, __ubuf__ void* idxAddr,
-                                          __ubuf__ float* weightAddr, uint32_t rowNum, uint32_t splitD,
-                                          uint32_t rowsPerIter, float beta, float invBeta, float linearBeta,
-                                          float invLinearBeta)
+// One VL-sized subvector of the packed gather. SUB is a compile-time subvector index so the gather
+// table offsets (`idxAddr + SUB*3*VL`) and the output offset (`base*splitD + SUB*VL`) stay constant
+// expressions; a runtime offset inside the packed VF loop miscompiles (bisheng segfault).
+template <typename T, bool hasWeight, bool hasLinearBeta, uint32_t SUB>
+__simd_callee__ inline void VFSituNarrowSubvec(__ubuf__ T* yAddr, __ubuf__ float* xAddr, __ubuf__ void* idxAddr,
+                                               __ubuf__ float* weightAddr, uint32_t baseRow, uint32_t splitD,
+                                               uint32_t chunkElems, float beta, float invBeta, float linearBeta,
+                                               float invLinearBeta)
 {
     constexpr uint32_t VL = static_cast<uint32_t>(VL_FP32);
+    constexpr uint32_t OFF = SUB * VL;
+    if (chunkElems <= OFF) {
+        return;
+    }
+    uint32_t remaining = chunkElems - OFF;
+    uint32_t active = remaining > VL ? VL : remaining;
+    MaskReg preg = AscendC::Reg::UpdateMask<float>(active);
+    constexpr uint32_t tbl = SUB * 3u * VL;
+    const uint32_t rowBase = baseRow * 2u * splitD;
+    const uint32_t outBase = baseRow * splitD + OFF;
     RegTensor<uint32_t> gateIdxTable;
     RegTensor<uint32_t> upIdxTable;
     RegTensor<uint32_t> weightIdxTable;
@@ -464,26 +477,66 @@ __simd_vf__ inline void VFSituNarrowF32Vf(__ubuf__ T* yAddr, __ubuf__ float* xAd
     RegTensor<float> gate;
     RegTensor<float> up;
     RegTensor<float> weight;
-    AscendC::Reg::LoadAlign(gateIdxTable, (__ubuf__ uint32_t*)idxAddr);
-    AscendC::Reg::LoadAlign(upIdxTable, (__ubuf__ uint32_t*)idxAddr + VL);
+    AscendC::Reg::LoadAlign(gateIdxTable, (__ubuf__ uint32_t*)idxAddr + tbl);
+    AscendC::Reg::LoadAlign(upIdxTable, (__ubuf__ uint32_t*)idxAddr + tbl + VL);
     if constexpr (hasWeight) {
-        AscendC::Reg::LoadAlign(weightIdxTable, (__ubuf__ uint32_t*)idxAddr + 2u * VL);
+        AscendC::Reg::LoadAlign(weightIdxTable, (__ubuf__ uint32_t*)idxAddr + tbl + 2u * VL);
     }
-    for (uint32_t base = 0; base < rowNum; base += rowsPerIter) {
-        uint32_t left = (rowNum - base) * splitD;
-        uint32_t active = left > VL ? VL : left;
-        MaskReg preg = AscendC::Reg::UpdateMask<float>(active);
-        const uint32_t rowBase = base * 2u * splitD;
-        AscendC::Reg::Adds(gateIdxUpd, gateIdxTable, rowBase, preg);
-        AscendC::Reg::Gather(gate, xAddr, gateIdxUpd, preg);
-        AscendC::Reg::Adds(upIdxUpd, upIdxTable, rowBase, preg);
-        AscendC::Reg::Gather(up, xAddr, upIdxUpd, preg);
-        if constexpr (hasWeight) {
-            AscendC::Reg::Adds(weightIdx, weightIdxTable, base, preg);
-            AscendC::Reg::Gather(weight, weightAddr, weightIdx, preg);
+    AscendC::Reg::Adds(gateIdxUpd, gateIdxTable, rowBase, preg);
+    AscendC::Reg::Gather(gate, xAddr, gateIdxUpd, preg);
+    AscendC::Reg::Adds(upIdxUpd, upIdxTable, rowBase, preg);
+    AscendC::Reg::Gather(up, xAddr, upIdxUpd, preg);
+    if constexpr (hasWeight) {
+        AscendC::Reg::Adds(weightIdx, weightIdxTable, baseRow, preg);
+        AscendC::Reg::Gather(weight, weightAddr, weightIdx, preg);
+    }
+    VFSituComputeVf<T, hasWeight, hasLinearBeta>(yAddr, gate, up, weight, outBase, preg, beta, invBeta, linearBeta,
+                                                 invLinearBeta);
+}
+
+template <typename T, bool hasWeight, bool hasLinearBeta>
+__simd_vf__ inline void VFSituNarrowF32Vf(__ubuf__ T* yAddr, __ubuf__ float* xAddr, __ubuf__ void* idxAddr,
+                                          __ubuf__ float* weightAddr, uint32_t rowNum, uint32_t splitD,
+                                          uint32_t rowsPerIter, float beta, float invBeta, float linearBeta,
+                                          float invLinearBeta)
+{
+    constexpr uint32_t VL = static_cast<uint32_t>(VL_FP32);
+    // Single-window schedules (fullChunk <= VL: splitD=1/12 give rowsPerIter*splitD <= 64) keep the
+    // original full-vector walk (active = min(left, VL)) to preserve its throughput. Only narrow cut
+    // axes whose aligned chunk exceeds one vector take the chunked multi-subvector walk.
+    const uint32_t fullChunk = rowsPerIter * splitD;
+    const uint32_t numSub = (fullChunk + VL - 1u) / VL;
+    if (numSub <= 1u) {
+        for (uint32_t base = 0; base < rowNum; base += rowsPerIter) {
+            uint32_t active = (rowNum - base) * splitD;
+            if (active > VL) {
+                active = VL;
+            }
+            VFSituNarrowSubvec<T, hasWeight, hasLinearBeta, 0>(yAddr, xAddr, idxAddr, weightAddr, base, splitD, active,
+                                                               beta, invBeta, linearBeta, invLinearBeta);
         }
-        VFSituComputeVf<T, hasWeight, hasLinearBeta>(yAddr, gate, up, weight, base * splitD, preg, beta, invBeta,
-                                                     linearBeta, invLinearBeta);
+        return;
+    }
+    // One aligned row chunk (rowsPerIter rows; base*splitD and every offset below are 32B aligned)
+    // may span up to four VL subvectors when splitD is narrow. Subvector s covers output elements
+    // [base*splitD + s*VL, ...) and its gather table triple sits at idxAddr + s*3*VL.
+    for (uint32_t base = 0; base < rowNum; base += rowsPerIter) {
+        const uint32_t rowsThis = (rowNum - base) < rowsPerIter ? (rowNum - base) : rowsPerIter;
+        const uint32_t chunkElems = rowsThis * splitD;
+        VFSituNarrowSubvec<T, hasWeight, hasLinearBeta, 0>(yAddr, xAddr, idxAddr, weightAddr, base, splitD, chunkElems,
+                                                           beta, invBeta, linearBeta, invLinearBeta);
+        if (chunkElems > VL) {
+            VFSituNarrowSubvec<T, hasWeight, hasLinearBeta, 1>(yAddr, xAddr, idxAddr, weightAddr, base, splitD,
+                                                               chunkElems, beta, invBeta, linearBeta, invLinearBeta);
+        }
+        if (chunkElems > 2u * VL) {
+            VFSituNarrowSubvec<T, hasWeight, hasLinearBeta, 2>(yAddr, xAddr, idxAddr, weightAddr, base, splitD,
+                                                               chunkElems, beta, invBeta, linearBeta, invLinearBeta);
+        }
+        if (chunkElems > 3u * VL) {
+            VFSituNarrowSubvec<T, hasWeight, hasLinearBeta, 3>(yAddr, xAddr, idxAddr, weightAddr, base, splitD,
+                                                               chunkElems, beta, invBeta, linearBeta, invLinearBeta);
+        }
     }
 }
 
@@ -1196,20 +1249,24 @@ public:
                 copyMode_ = COPY_MODE_PAIR16;
             } else if (!IsSameType<T, float>::value && tilingData_->splitD >= 1 &&
                        tilingData_->splitD * static_cast<int64_t>(sizeof(T)) < BLOCK_SIZE) {
-                // Convert the 16-bit tile to float and reuse the fp32 gather. Only when the y
-                // StoreAlign offsets can stay 32B aligned (rowsPerIter * splitD % blockElems == 0).
+                // Convert the 16-bit tile to float and reuse the fp32 gather. The y StoreAlign
+                // offsets stay 32B aligned because base (a multiple of rowsPerIter) times splitD is
+                // a multiple of blockElems. When one vector (VL) can hold a whole aligned chunk keep
+                // the original single-window schedule; otherwise use a multi-subvector walk over one
+                // aligned chunk of alignRows rows (handled in the VF), so narrow cut axes
+                // (splitD=5/9/10/...) also take the contiguous-copy + vector-gather path instead of
+                // the tiny-burst SPLIT copies.
                 const int64_t blockElems = static_cast<int64_t>(BLOCK_SIZE) / static_cast<int64_t>(sizeof(T));
                 const int64_t maxRows = static_cast<int64_t>(VL_FP32) / static_cast<int64_t>(tilingData_->splitD);
                 const int64_t alignRows = blockElems / Gcd(static_cast<int64_t>(tilingData_->splitD), blockElems);
-                if (alignRows > 0 && alignRows <= maxRows) {
-                    int64_t rowsPerIter = (maxRows / alignRows) * alignRows;
-                    if (rowsPerIter < 1) {
-                        rowsPerIter = 1;
-                    }
-                    copyMode_ = COPY_MODE_NARROW_F32;
-                    narrowSplitD_ = static_cast<uint32_t>(tilingData_->splitD);
-                    narrowRowsPerIter_ = static_cast<uint32_t>(rowsPerIter);
+                int64_t rowsPerIter = (alignRows > 0 && alignRows <= maxRows) ? (maxRows / alignRows) * alignRows :
+                                                                                alignRows;
+                if (rowsPerIter < 1) {
+                    rowsPerIter = 1;
                 }
+                copyMode_ = COPY_MODE_NARROW_F32;
+                narrowSplitD_ = static_cast<uint32_t>(tilingData_->splitD);
+                narrowRowsPerIter_ = static_cast<uint32_t>(rowsPerIter);
             }
         }
 
@@ -1224,8 +1281,16 @@ public:
                                 2 * tilingData_->rowFactor * RoundUp<T>(tilingData_->dFactor) * sizeof(T));
         }
         if (copyMode_ == COPY_MODE_NARROW || copyMode_ == COPY_MODE_NARROW_F32) {
-            // Three VL-sized tables: gate offsets, up offsets, per-lane weight row offsets.
-            tBufPool.InitBuffer(narrowIdxBuf, static_cast<int32_t>(3 * VL_FP32) * sizeof(uint32_t));
+            // Per-subvector tables (gate offsets, up offsets, per-lane weight row offsets). A narrow
+            // cut axis may need several VL-sized subvectors to cover one aligned row chunk, so size
+            // the table pool by the subvector count (1 for the single-window fp32 narrow schedule).
+            const int64_t chunkElems = static_cast<int64_t>(narrowRowsPerIter_) * static_cast<int64_t>(narrowSplitD_);
+            int64_t numSub = (chunkElems + VL_FP32 - 1) / VL_FP32;
+            if (numSub < 1) {
+                numSub = 1;
+            }
+            narrowNumSub_ = static_cast<uint32_t>(numSub);
+            tBufPool.InitBuffer(narrowIdxBuf, static_cast<int32_t>(3 * VL_FP32 * numSub) * sizeof(uint32_t));
             BuildNarrowIndex();
         }
         if (copyMode_ == COPY_MODE_NARROW_F32) {
@@ -1249,11 +1314,23 @@ public:
         const uint32_t upHalf = static_cast<uint32_t>(upHalfOffset_);
         const uint32_t vl = static_cast<uint32_t>(VL_FP32);
         LocalTensor<uint32_t> idx = narrowIdxBuf.Get<uint32_t>();
-        for (uint32_t i = 0; i < vl; i++) {
-            const uint32_t rowBase = (i / splitD) * (2u * splitD) + (i % splitD);
-            idx.SetValue(i, rowBase + gateHalf);
-            idx.SetValue(vl + i, rowBase + upHalf);
-            idx.SetValue(2u * vl + i, i / splitD);
+        // The aligned row chunk is walked in `narrowNumSub_` VL-sized subvectors; subvector s starts
+        // at element offset s*vl inside the chunk. Lane i of subvector s maps to chunk element
+        // (s*vl + i): row (s*vl+i)/splitD, column (s*vl+i)%splitD. Store one table triple per
+        // subvector at [s*3*vl, s*3*vl+vl, s*3*vl+2*vl); subvector 0 keeps the historical layout used
+        // by the single-window fp32 narrow path.
+        for (uint32_t s = 0; s < narrowNumSub_; s++) {
+            const uint32_t off = s * vl;
+            const uint32_t tbl = s * 3u * vl;
+            for (uint32_t i = 0; i < vl; i++) {
+                const uint32_t e = off + i;
+                const uint32_t row = e / splitD;
+                const uint32_t col = e % splitD;
+                const uint32_t rowBase = row * (2u * splitD) + col;
+                idx.SetValue(tbl + i, rowBase + gateHalf);
+                idx.SetValue(tbl + vl + i, rowBase + upHalf);
+                idx.SetValue(tbl + 2u * vl + i, row);
+            }
         }
     }
 
@@ -1464,6 +1541,7 @@ private:
     int32_t copyMode_ = COPY_MODE_SPLIT;
     uint32_t narrowSplitD_ = 0;
     uint32_t narrowRowsPerIter_ = 0;
+    uint32_t narrowNumSub_ = 1;
 
     int64_t tailRowFactorOfTailBlock_ = 0;
     int64_t tailRowFactorOfFormerBlock_ = 0;
