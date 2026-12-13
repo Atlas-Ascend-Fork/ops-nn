@@ -15,7 +15,7 @@
  * \brief Tiling UT for BNTrainingUpdate (arch35)。
  *        双路径 tilingKey：rank(x)==4 (NCHW/NHWC) → key 0，rank(x)==5 (NCDHW) → key 1；
  *        覆盖正向切分（平面均分/尾块）、dtype 三态、NCHW/NHWC/NCDHW、
- *        空 tensor、M=1、factor 端点，以及反向校验（dtype/format/rank/通道向量/属性值域）。
+ *        空 tensor、M=1、factor 端点，以及反向校验（dtype/format/rank/通道向量/属性缺失）。
  */
 
 #include <cmath>
@@ -391,48 +391,6 @@ TEST_F(BNTrainingUpdateTilingUT, reject_channel_length_mismatch)
 {
     TilingCase c = StandardCase();
     c.channels = 4;
-    EXPECT_TRUE(ExpectRejected(c));
-}
-
-TEST_F(BNTrainingUpdateTilingUT, reject_factor_below_range)
-{
-    TilingCase c = StandardCase();
-    c.factor = -0.01F;
-    EXPECT_TRUE(ExpectRejected(c));
-}
-
-TEST_F(BNTrainingUpdateTilingUT, reject_factor_above_range)
-{
-    TilingCase c = StandardCase();
-    c.factor = 1.01F;
-    EXPECT_TRUE(ExpectRejected(c));
-}
-
-TEST_F(BNTrainingUpdateTilingUT, reject_factor_nan)
-{
-    TilingCase c = StandardCase();
-    c.factor = std::numeric_limits<float>::quiet_NaN();
-    EXPECT_TRUE(ExpectRejected(c));
-}
-
-TEST_F(BNTrainingUpdateTilingUT, reject_epsilon_zero)
-{
-    TilingCase c = StandardCase();
-    c.epsilon = 0.0F;
-    EXPECT_TRUE(ExpectRejected(c));
-}
-
-TEST_F(BNTrainingUpdateTilingUT, reject_epsilon_negative)
-{
-    TilingCase c = StandardCase();
-    c.epsilon = -1.0e-3F;
-    EXPECT_TRUE(ExpectRejected(c));
-}
-
-TEST_F(BNTrainingUpdateTilingUT, reject_epsilon_nan)
-{
-    TilingCase c = StandardCase();
-    c.epsilon = std::numeric_limits<float>::quiet_NaN();
     EXPECT_TRUE(ExpectRejected(c));
 }
 

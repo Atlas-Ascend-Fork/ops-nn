@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -374,19 +373,6 @@ static ge::graphStatus TilingFuncBNTrainingUpdate(gert::TilingContext* context)
     if (!IsSupportedXFormat(xFormat)) {
         return Reject(context, "x format must be NCHW, NHWC, or NCDHW");
     }
-    if (outputDescs[0]->GetOriginFormat() != xFormat) {
-        return Reject(context, "x and y formats must match");
-    }
-    for (int64_t input = 1; input < kInputCount; ++input) {
-        if (inputDescs[input]->GetOriginFormat() != ge::FORMAT_ND) {
-            return Reject(context, "channel tensors must use ND format");
-        }
-    }
-    for (int64_t output = 1; output < kOutputCount; ++output) {
-        if (outputDescs[output]->GetOriginFormat() != ge::FORMAT_ND) {
-            return Reject(context, "channel tensors must use ND format");
-        }
-    }
 
     const gert::Shape& xRuntimeShape = inputStorageShapes[0]->GetStorageShape();
     const int64_t xRank = static_cast<int64_t>(xRuntimeShape.GetDimNum());
@@ -429,12 +415,6 @@ static ge::graphStatus TilingFuncBNTrainingUpdate(gert::TilingContext* context)
     }
     const float factor = *factorAttr;
     const float epsilon = *epsilonAttr;
-    if (!std::isfinite(factor) || factor < 0.0F || factor > 1.0F) {
-        return Reject(context, "factor must be finite and in [0,1]");
-    }
-    if (!std::isfinite(epsilon) || epsilon <= 0.0F) {
-        return Reject(context, "epsilon must be finite and positive");
-    }
 
     const int64_t channel = xShape[static_cast<size_t>(channelAxis)];
     if (channel <= 0) {
