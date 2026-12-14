@@ -41,7 +41,7 @@ COL_WIDTHS = {"op": 20, "testcase": 70, "type": 8, "status": 8}
 def _read_csv(csv_path):
     """Return (headers, rows) of a csv file, or (None, None) on error."""
     try:
-        with open(csv_path, "r") as f:
+        with open(csv_path, "r", newline="", encoding="utf-8") as f:
             reader = csv.reader(f)
             headers = next(reader)
             return headers, list(reader)
@@ -80,55 +80,162 @@ def check_precision(result_csv, op_name=None, testcase_name=None):
     total = 0
     passed = 0
     for row in rows:
-        if len(row) <= idx:
+        if len(row) == 0:
             continue
         total += 1
-        if row[idx] == "PASS":
+        if len(row) > idx and row[idx] == "PASS":
             passed += 1
+    if total == 0:
+        logger.warning(f"No test cases found in result csv: {result_csv}")
+        return 1
     return 0 if passed == total else 1
 
 
-def summarize(result_csv, op_name, test_type, summary_file):
-    """Append rows of a result csv to the type-specific summary csv."""
-    if not os.path.exists(result_csv):
+def _ensure_summary_header(summary_file):
+    """Create the summary file when missing or empty."""
+    if os.path.exists(summary_file) and os.path.getsize(summary_file) > 0:
         return
+    with open(summary_file, "w", newline="", encoding="utf-8") as f:
+        csv.writer(f, lineterminator="\n").writerow(SUMMARY_HEADER.split(","))
+
+
+def _terminate_partial_line(summary_file):
+    """Append a newline when a previous writer stopped mid-row.
+
+    This isolates the malformed row so it cannot be merged with the next one.
+    """
+    try:
+        with open(summary_file, "r+b") as f:
+            if f.seek(0, os.SEEK_END) == 0:
+                return
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                f.write(b"\n")
+    except OSError as e:
+        logger.warning(f"Failed to repair trailing newline of {summary_file}: {e}")
+
+
+def summarize(result_csv, op_name, test_type, summary_file):
+    """Append rows of a result csv to the type-specific summary csv.
+
+    Returns 0 on success or when the result csv is absent, 1 on a read or
+    write failure.
+    """
+    if not os.path.exists(result_csv):
+        return 0
 
     headers, rows = _read_csv(result_csv)
     if headers is None:
-        return
+        return 1
 
     idx = _precision_index(headers)
-    if not os.path.exists(summary_file):
-        with open(summary_file, "w") as f:
-            f.write(SUMMARY_HEADER + "\n")
+    try:
+        _ensure_summary_header(summary_file)
+        _terminate_partial_line(summary_file)
+        with open(summary_file, "a", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f, lineterminator="\n")
+            for row in rows:
+                if len(row) == 0:
+                    continue
+                status = row[idx].strip() if 0 <= idx < len(row) else ""
+                writer.writerow(
+                    [op_name, row[0], test_type, result_csv, status or "FAIL"]
+                )
+    except (OSError, csv.Error, UnicodeError) as e:
+        logger.error(f"Failed to write summary {summary_file}: {e}")
+        return 1
+    return 0
 
-    with open(summary_file, "a") as f:
-        for row in rows:
-            if len(row) == 0:
-                continue
-            status = "PASS" if idx == -1 else row[idx] if len(row) > idx else "FAIL"
-            f.write(f"{op_name},{row[0]},{test_type},{result_csv},{status}\n")
+
+def _row_status(row):
+    """Return the normalized status of a summary row.
+
+    DictReader stores None for columns missing from a short row, so
+    ``row.get("status", "")`` can still return None; normalize it here.
+    """
+    return str(row.get("status") or "").upper()
+
+
+def _read_summary_rows(summary_file):
+    """Return summary rows as dicts, or None when the file cannot be read."""
+    if not os.path.exists(summary_file):
+        return []
+    try:
+        with open(summary_file, "r", newline="", encoding="utf-8") as f:
+            return list(csv.DictReader(f))
+    except Exception as e:
+        logger.error(f"Failed to read {summary_file}: {e}")
+        return None
+
+
+def count_results(summary_file, op_name, test_type):
+    """Print ``passed total`` for the matching summary rows.
+
+    Returns 0 on success, 1 when the summary file is missing or unreadable.
+    """
+    if not os.path.exists(summary_file):
+        logger.warning(f"Summary file not found: {summary_file}")
+        return 1
+    rows = _read_summary_rows(summary_file)
+    if rows is None:
+        return 1
+
+    total = 0
+    passed = 0
+    for row in rows:
+        if (row.get("op_name") or "") != op_name:
+            continue
+        # A short row may miss test_type; the summary file already scopes the type.
+        if (row.get("test_type") or test_type) != test_type:
+            continue
+        total += 1
+        if _row_status(row) == "PASS":
+            passed += 1
+    print(f"{passed} {total}")
+    return 0
+
+
+def list_failed(summary_file):
+    """Print failed summary rows as tab-separated op/testcase/result csv.
+
+    Returns 0 on success, 1 when the summary file is missing or unreadable.
+    """
+    if not os.path.exists(summary_file):
+        logger.warning(f"Summary file not found: {summary_file}")
+        return 1
+    rows = _read_summary_rows(summary_file)
+    if rows is None:
+        return 1
+
+    for row in rows:
+        if _row_status(row) == "PASS":
+            continue
+        fields = [
+            str(row.get("op_name") or ""),
+            str(row.get("testcase_name") or ""),
+            str(row.get("result_csv") or ""),
+        ]
+        print(
+            "\t".join(
+                field.replace("\t", " ").replace("\r", " ").replace("\n", " ")
+                for field in fields
+            )
+        )
+    return 0
 
 
 def print_table(log_path):
     """Print a formatted table of failed cases to stdout."""
     all_rows = []
     for sf in SUMMARY_FILES:
-        filepath = os.path.join(log_path, sf)
-        if not os.path.exists(filepath):
-            continue
-        try:
-            with open(filepath, "r") as f:
-                all_rows.extend(list(csv.DictReader(f)))
-        except Exception as e:
-            logger.error(f"Failed to read {filepath}: {e}")
+        all_rows.extend(_read_summary_rows(os.path.join(log_path, sf)) or [])
 
     if not all_rows:
         logger.warning("No summary data found")
         return
 
     total = len(all_rows)
-    passed = sum(1 for r in all_rows if r.get("status", "").upper() == "PASS")
+    passed = sum(1 for r in all_rows if _row_status(r) == "PASS")
     failed = total - passed
 
     _print_title()
@@ -159,8 +266,16 @@ def _print_header():
     _print_separator()
 
 
+def _display_text(value):
+    """Keep table cells on one line for malformed free-text fields."""
+    return "".join(" " if ch in "\r\n\t" else ch for ch in str(value or ""))
+
+
 def _print_row(op, testcase, test_type, status):
-    if status.upper() == "PASS":
+    op = _display_text(op)
+    testcase = _display_text(testcase)
+    test_type = _display_text(test_type)
+    if str(status or "").upper() == "PASS":
         status_display = "\033[32mPASS\033[0m"
     else:
         status_display = "\033[31mFAIL\033[0m"
@@ -180,13 +295,13 @@ def _print_row(op, testcase, test_type, status):
 def _print_failed_rows(all_rows):
     _print_header()
     for row in all_rows:
-        if row.get("status", "").upper() == "PASS":
+        if _row_status(row) == "PASS":
             continue
         _print_row(
-            row.get("op_name", ""),
-            row.get("testcase_name", ""),
-            row.get("test_type", ""),
-            row.get("status", ""),
+            row.get("op_name"),
+            row.get("testcase_name"),
+            row.get("test_type"),
+            row.get("status"),
         )
 
 
@@ -200,12 +315,32 @@ def _print_totals(total, passed, failed):
     _print_separator()
 
 
+ACTION_REQUIRED_ARGS = {
+    "check_precision": ("result_csv",),
+    "summarize": ("result_csv", "summary_file", "op_name", "test_type"),
+    "print_table": ("log_path",),
+    "count": ("summary_file", "op_name", "test_type"),
+    "list_failed": ("summary_file",),
+}
+
+
+def _require_args(parser, args):
+    """Reject missing or empty options before they reach file operations."""
+    missing = [
+        name for name in ACTION_REQUIRED_ARGS[args.action] if not getattr(args, name)
+    ]
+    if missing:
+        parser.error(
+            f"{args.action} requires {', '.join('--' + name for name in missing)}"
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description="OPS Test Utilities")
     parser.add_argument(
         "--action",
         required=True,
-        choices=["check_precision", "summarize", "print_table"],
+        choices=["check_precision", "summarize", "print_table", "count", "list_failed"],
         help="Action to perform",
     )
     parser.add_argument("--result_csv", help="Result CSV file path")
@@ -216,14 +351,26 @@ def main():
     parser.add_argument("--log_path", help="Log directory path")
 
     args = parser.parse_args()
+    _require_args(parser, args)
 
     if args.action == "check_precision":
         sys.exit(check_precision(args.result_csv, args.op_name, args.testcase_name))
     elif args.action == "summarize":
-        summarize(args.result_csv, args.op_name, args.test_type, args.summary_file)
+        sys.exit(
+            summarize(args.result_csv, args.op_name, args.test_type, args.summary_file)
+        )
     elif args.action == "print_table":
         print_table(args.log_path)
+    elif args.action == "count":
+        sys.exit(count_results(args.summary_file, args.op_name, args.test_type))
+    elif args.action == "list_failed":
+        sys.exit(list_failed(args.summary_file))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BrokenPipeError:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        sys.exit(0)

@@ -872,26 +872,31 @@ summarize_op_results() {
             continue
         fi
 
-        python3 "${framework_path}/scripts/ci/ops_test_util.py" \
+        if ! python3 "${framework_path}/scripts/ci/ops_test_util.py" \
             --action=summarize \
             --result_csv="${result_csv}" \
             --op_name="${op_name}" \
             --test_type="${test_type}" \
-            --summary_file="${summary_file}"
+            --summary_file="${summary_file}"; then
+            print_warning "Failed to summarize ${op_name} ${test_type} from ${result_csv}"
+        fi
     done
 
-    local total_cases=0
-    local passed_cases=0
-    while IFS=',' read -r csv_op csv_testcase csv_type csv_result csv_status; do
-        if [[ "${csv_op}" == "${op_name}" && "${csv_type}" == "${test_type}" ]]; then
-            total_cases=$((total_cases + 1))
-            if [[ "${csv_status}" == "PASS" ]]; then
-                passed_cases=$((passed_cases + 1))
-            fi
-        fi
-    done < <(tail -n +2 "${summary_file}")
+    local counts=""
+    if ! counts=$(python3 "${framework_path}/scripts/ci/ops_test_util.py" \
+        --action=count \
+        --summary_file="${summary_file}" \
+        --op_name="${op_name}" \
+        --test_type="${test_type}"); then
+        print_warning "Failed to count ${op_name} ${test_type} results"
+        return 0
+    fi
 
-    if [[ ${total_cases} -gt 0 ]]; then
+    local passed_cases=0
+    local total_cases=0
+    read -r passed_cases total_cases <<< "${counts}" || true
+
+    if [[ "${total_cases}" =~ ^[0-9]+$ && ${total_cases} -gt 0 ]]; then
         print_msg "${op_name} ${test_type}: ${passed_cases}/${total_cases} passed"
     fi
 }
@@ -900,7 +905,7 @@ summarize_op_results() {
 print_summary_table() {
     python3 "${framework_path}/scripts/ci/ops_test_util.py" \
         --action=print_table \
-        --log_path="${log_path}"
+        --log_path="${log_path}" || print_warning "Failed to print precision summary table"
 }
 
 # Generate and print reproduction commands for failed test cases
@@ -908,6 +913,7 @@ print_reproduction_commands() {
     local repro_file="${log_path}/repro_commands.txt"
     : > "${repro_file}"
     local has_failed=0
+    local list_error=0
 
     {
         echo ""
@@ -923,12 +929,23 @@ print_reproduction_commands() {
         [[ ! -f "${summary_path}" ]] && continue
         local test_type="${sf%%_summary.csv}"
 
-        while IFS=',' read -r f_op f_tc f_tt f_csv f_status || [[ -n "${f_op}" ]]; do
-            [[ "${f_op}" == "op_name" ]] && continue
-            [[ "${f_status}" == "PASS" ]] && continue
+        local failed_rows=""
+        if ! failed_rows=$(python3 "${framework_path}/scripts/ci/ops_test_util.py" \
+            --action=list_failed \
+            --summary_file="${summary_path}"); then
+            print_warning "Failed to list failed cases from ${summary_path}"
+            list_error=1
+            continue
+        fi
+
+        while IFS=$'\t' read -r f_op f_tc f_csv; do
             [[ -z "${f_op}" ]] && continue
 
             has_failed=1
+            if [[ -z "${f_csv}" ]]; then
+                print_warning "Missing result csv for ${f_op}/${f_tc}, skipping reproduction command"
+                continue
+            fi
 
             local code_path="" op_type="" ops_test_path="" input_csv=""
             code_path=$(find_op_code_path "${f_op}" 2>/dev/null) || code_path=""
@@ -999,10 +1016,10 @@ print_reproduction_commands() {
             echo "[${test_type}] ${f_op} / ${f_tc}" >> "${repro_file}"
             echo "${repro_cmd}" >> "${repro_file}"
             echo "" >> "${repro_file}"
-        done < "${summary_path}"
+        done <<< "${failed_rows}"
     done
 
-    if [[ ${has_failed} -eq 0 ]]; then
+    if [[ ${has_failed} -eq 0 && ${list_error} -eq 0 ]]; then
         echo "  (no failed test cases found)" >&2
     fi
     echo "${dotted_line}" >&2
