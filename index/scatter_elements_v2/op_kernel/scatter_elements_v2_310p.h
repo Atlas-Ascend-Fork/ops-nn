@@ -154,19 +154,23 @@ public:
     {
         uint64_t indicesLeftAligned = AlignedToTarget(indicesLeft, ALIGNED_LENGTH / sizeof(U));
         uint64_t alignedBakIndices = indicesLeftAligned - indicesLeft;
-        uint64_t mte2Start = rowId * this->indicesN * sizeof(U) + indicesBlocks * INDICES_UB_NUMS * sizeof(U) -
-                             alignedBakIndices * sizeof(U);
-        if (mte2Start < 0) { //防止后退越界
-            alignedBakIndices = alignedBakIndices + mte2Start / sizeof(U);
+        int64_t mte2Start = static_cast<int64_t>(rowId * this->indicesN * sizeof(U) +
+                                                 indicesBlocks * INDICES_UB_NUMS * sizeof(U)) -
+                            static_cast<int64_t>(alignedBakIndices * sizeof(U));
+        if (mte2Start < 0) { // 防止后退越界
+            alignedBakIndices = static_cast<uint64_t>(static_cast<int64_t>(alignedBakIndices) +
+                                                      mte2Start / static_cast<int64_t>(sizeof(U)));
             mte2Start = 0;
         }
         this->CopyIn(this->indicesGm, this->indicesLocal, mte2Start, indicesLeftAligned * sizeof(U));
         uint64_t updatesLengthAligned = AlignedToTarget(indicesLeft, ALIGNED_LENGTH / sizeof(MT));
         uint64_t alignedBakUpdates = updatesLengthAligned - indicesLeft;
-        mte2Start = rowId * this->updatesN * sizeof(MT) + indicesBlocks * INDICES_UB_NUMS * sizeof(MT) -
-                    alignedBakUpdates * sizeof(MT);
+        mte2Start = static_cast<int64_t>(rowId * this->updatesN * sizeof(MT) +
+                                         indicesBlocks * INDICES_UB_NUMS * sizeof(MT)) -
+                    static_cast<int64_t>(alignedBakUpdates * sizeof(MT));
         if (mte2Start < 0) {
-            alignedBakUpdates = alignedBakUpdates + mte2Start / sizeof(MT);
+            alignedBakUpdates = static_cast<uint64_t>(static_cast<int64_t>(alignedBakUpdates) +
+                                                      mte2Start / static_cast<int64_t>(sizeof(MT)));
             mte2Start = 0;
         }
         this->CopyIn(this->updatesGm, this->updatesLocal, mte2Start, updatesLengthAligned * sizeof(MT));
@@ -270,9 +274,11 @@ public:
         uint64_t numsAligned = AlignedToTarget(nums, ALIGNED_LENGTH / sizeof(MT));
         uint64_t alignedBak = numsAligned - nums;
         // 1.搬入var
-        uint64_t mte2Start = rowId * this->varN * sizeof(MT) + frontNums * sizeof(MT) - alignedBak * sizeof(MT);
+        int64_t mte2Start = static_cast<int64_t>(rowId * this->varN * sizeof(MT) + frontNums * sizeof(MT)) -
+                            static_cast<int64_t>(alignedBak * sizeof(MT));
         if (mte2Start < 0) {
-            alignedBak = alignedBak + mte2Start / sizeof(MT);
+            alignedBak = static_cast<uint64_t>(static_cast<int64_t>(alignedBak) +
+                                               mte2Start / static_cast<int64_t>(sizeof(MT)));
             mte2Start = 0;
         }
         this->CopyIn(this->varGm, this->varLocal, mte2Start, numsAligned * sizeof(MT));
@@ -432,19 +438,23 @@ public:
                 // 搬入indices
                 uint64_t indicesLengthAligned = AlignedToTarget(indicesLength, ALIGNED_LENGTH / sizeof(U));
                 uint64_t alignedBakIndices = indicesLengthAligned - indicesLength;
-                uint64_t mte2Start = (startRow + i) * this->indicesN * sizeof(U) + j * TENSOR_UB_LENGTH * sizeof(U) -
-                                     alignedBakIndices * sizeof(U);
+                int64_t mte2Start = static_cast<int64_t>((startRow + i) * this->indicesN * sizeof(U) +
+                                                         j * TENSOR_UB_LENGTH * sizeof(U)) -
+                                    static_cast<int64_t>(alignedBakIndices * sizeof(U));
                 if (mte2Start < 0) {
-                    alignedBakIndices = alignedBakIndices + mte2Start / sizeof(U);
+                    alignedBakIndices = static_cast<uint64_t>(static_cast<int64_t>(alignedBakIndices) +
+                                                              mte2Start / static_cast<int64_t>(sizeof(U)));
                     mte2Start = 0;
                 }
                 this->CopyIn(this->indicesGm, this->indicesLocal, mte2Start, indicesLengthAligned * sizeof(U));
                 uint64_t updatesLengthAligned = AlignedToTarget(indicesLength, ALIGNED_LENGTH / sizeof(MT));
                 uint64_t alignedBakUpdates = updatesLengthAligned - indicesLength;
-                mte2Start = (startRow + i) * this->updatesN * sizeof(MT) + j * TENSOR_UB_LENGTH * sizeof(MT) -
-                            alignedBakUpdates * sizeof(MT);
+                mte2Start = static_cast<int64_t>((startRow + i) * this->updatesN * sizeof(MT) +
+                                                 j * TENSOR_UB_LENGTH * sizeof(MT)) -
+                            static_cast<int64_t>(alignedBakUpdates * sizeof(MT));
                 if (mte2Start < 0) {
-                    alignedBakUpdates = alignedBakUpdates + mte2Start / sizeof(MT);
+                    alignedBakUpdates = static_cast<uint64_t>(static_cast<int64_t>(alignedBakUpdates) +
+                                                              mte2Start / static_cast<int64_t>(sizeof(MT)));
                     mte2Start = 0;
                 }
                 this->CopyIn(this->updatesGm, this->updatesLocal, mte2Start, updatesLengthAligned * sizeof(MT));
