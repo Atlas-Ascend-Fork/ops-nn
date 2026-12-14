@@ -12,7 +12,7 @@
  * \file add_layer_norm_quant_tiling_arch35.cpp
  * \brief
  */
-#include "../../norm_common/op_host/norm_error_report.h"
+#include "log/log.h"
 #include "add_layer_norm_quant_tiling.h"
 
 namespace optiling {
@@ -250,8 +250,8 @@ bool AddLayerNormQuantRegbaseTiling::GetAttrs()
 
     const char* qms = attrs->GetAttrPointer<char>(QUANT_MODE_IDX);
     OP_CHECK_IF(nullptr == qms,
-                Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(),
-                                                    "Get required attr quantMode failed, tiling failed"),
+                OP_LOGE(context_->GetNodeName(), "AddLayerNormQuant tiling could not read quant_mode. "
+                                                 "Check the graph and operator package versions"),
                 return false);
     std::string quantModeStr = qms;
     this->isDynamicQuant_ = (quantModeStr == "dynamic");
@@ -762,10 +762,12 @@ bool AddLayerNormQuantRegbaseTiling::CheckOptionalInputDtype(ge::DataType x1Dtyp
             return true;
         }
         auto desc = context_->GetOptionalInputDesc(idx);
-        OP_CHECK_IF(
-            desc == nullptr,
-            Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(), std::string(name) + " desc is nullptr"),
-            return false);
+        OP_CHECK_IF(desc == nullptr,
+                    OP_LOGE(context_->GetNodeName(),
+                            "The connected AddLayerNormQuant input %s has no tensor descriptor. "
+                            "Check its graph tensor binding",
+                            name),
+                    return false);
         auto dt = desc->GetDataType();
         // 四个可选输入各自 dtype 要么和 x1 一致，要么是 fp32
         if (dt != x1Dtype && dt != ge::DT_FLOAT) {
@@ -832,7 +834,9 @@ bool AddLayerNormQuantRegbaseTiling::CheckDtype()
     if (this->biasType_ != BIAS_TYPE::NO_BIAS) {
         auto biasDesc = context_->GetOptionalInputDesc(BIAS_IDX);
         OP_CHECK_IF(biasDesc == nullptr,
-                    Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(), "bias desc is nullptr"), return false);
+                    OP_LOGE(context_->GetNodeName(), "AddLayerNormQuant bias has no tensor descriptor. "
+                                                     "Check its graph tensor binding"),
+                    return false);
         ge::DataType biasDtype = biasDesc->GetDataType();
         if (biasDtype != x1Dtype) {
             OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(

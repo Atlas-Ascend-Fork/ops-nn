@@ -10,6 +10,8 @@
 
 #include <gtest/gtest.h>
 #include <iostream>
+#include "base/err_mgr.h"
+#include "register/op_impl_registry.h"
 #include "infershape_test_util.h"
 #include "log/log.h"
 #include "../../../op_graph/layer_norm_grad_v3_proto.h"
@@ -230,4 +232,21 @@ TEST_F(LayerNormGradV3Test, LayerNormGradV3_InferDtype_case)
         EXPECT_EQ(context->GetOutputDataType(1), output_gb_ref);
         EXPECT_EQ(context->GetOutputDataType(2), output_gb_ref);
     }
+}
+
+TEST_F(LayerNormGradV3Test, RejectsMissingInferShapeContext)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("LayerNormGradV3");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    (void)error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    EXPECT_EQ(impl->infer_shape(nullptr), ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors[0].error_id, nullptr);
+    const std::string code(errors[0].error_id.get());
+    EXPECT_TRUE(code == "EZ9001" || code == "EZ9999");
+    ASSERT_NE(errors[0].error_message, nullptr);
+    EXPECT_NE(std::string(errors[0].error_message.get()).find("InferShapeContext is null"), std::string::npos);
 }

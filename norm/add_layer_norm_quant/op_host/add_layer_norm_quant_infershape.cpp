@@ -40,13 +40,9 @@ using namespace Ops::Base;
 namespace ops {
 static void ReportQuantModeReadFailure(const char* opName)
 {
-    constexpr const char*
-        reason = "InferShape could not read quant_mode; check attribute materialization and the operator definition";
     const char* name = opName != nullptr ? opName : "AddLayerNormQuant";
-    OP_LOGE_WITHOUT_REPORT(name, "%s", reason);
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {name, reason};
-    REPORT_PREDEFINED_ERR_MSG("EZ1014", keys, values);
+    OP_LOGE(name, "AddLayerNormQuant shape inference could not read quant_mode. "
+                  "Check that the graph and operator package use the same operator definition");
 }
 
 static bool InferReduceShape(const gert::Shape* xShape, const gert::Shape* gammaShape, gert::Shape* reduceShape)

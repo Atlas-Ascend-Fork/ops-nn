@@ -13,17 +13,14 @@
  * \brief
  */
 
+#include "layer_norm_grad_v3_error_report.h"
 #include <iostream>
 #include <vector>
 #include "layer_norm_grad_v3_tiling.h"
 #include "tiling/tiling_api.h"
 
 namespace optiling {
-// 框架契约/平台元数据类失败属于 CANN 内部错误，统一按内部码 EZ9999 上报（不再占用用户段 EZ1008/EZ1014）
-static void ReportTilingStageError(const char* opName, const std::string& reason)
-{
-    OP_LOGE(opName != nullptr ? opName : "LayerNormGradV3", "%s", reason.c_str());
-}
+static constexpr auto& ReportTilingStageError = Ops::NN::ErrorReport::ReportLayerNormGradV3Error;
 
 constexpr static int64_t M_TILE_MIN_SIZE = 16;           // M最小块大小
 constexpr static int64_t TRANSPOSE_COL_BYTES_LIMIT = 32; // 模板路由字节数上限

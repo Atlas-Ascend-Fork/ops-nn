@@ -14,6 +14,7 @@
  *        Mirrors add_layer_norm_quant_tiling_arch35.cpp, static-quant & single-path only
  *        (no dual scales/zero_points, no dynamic-quant).
  */
+#include "../quantize_add_layer_norm_error_report.h"
 #include "quantize_add_layer_norm_tiling_arch35.h"
 #include "../../op_kernel/arch35/quantize_add_layer_norm_tiling_key.h"
 #include <cinttypes>
@@ -23,13 +24,7 @@
 #include "securec.h"
 
 namespace optiling {
-// Framework-contract failures use EZ1008 instead of falling back to the internal EZ9999 code.
-static void ReportTilingStageError(const char* opName, const std::string& reason)
-{
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "QuantizeAddLayerNorm", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
-}
+static constexpr auto& ReportTilingStageError = Ops::NN::ErrorReport::ReportQuantizeAddLayerNormError;
 
 constexpr int32_t BINARY_REDUCTION_RADIX = 2;
 constexpr int32_t BIT_SPREAD_SHIFT_2 = 2;

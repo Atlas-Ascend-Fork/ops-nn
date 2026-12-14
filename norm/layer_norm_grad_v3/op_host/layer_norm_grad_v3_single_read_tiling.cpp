@@ -16,12 +16,6 @@
 #include "layer_norm_grad_v3_tiling.h"
 
 namespace optiling {
-// 框架契约/平台元数据类失败属于 CANN 内部错误，统一按内部码 EZ9999 上报（不再占用用户段 EZ1008/EZ1014）
-static void ReportTilingStageError(const char* opName, const std::string& reason)
-{
-    OP_LOGE(opName != nullptr ? opName : "LayerNormGradV3", "%s", reason.c_str());
-}
-
 static const int64_t LNG_TMP_BUFFER_SIZE_0 = 64;
 static const int64_t LNG_TMP_BUFFER_SIZE_1 = 512;
 static const int64_t LNG_B32_DTYPE_SIZE = 4;

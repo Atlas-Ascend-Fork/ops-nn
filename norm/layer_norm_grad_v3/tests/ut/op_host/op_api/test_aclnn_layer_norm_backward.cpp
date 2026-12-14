@@ -8,9 +8,11 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <algorithm>
 #include <array>
 #include <vector>
 #include "gtest/gtest.h"
+#include "base/err_mgr.h"
 
 #include "../../../../op_host/op_api/aclnn_layer_norm_backward.h"
 #include "op_api_ut_common/op_api_ut.h"
@@ -532,6 +534,8 @@ TEST_F(l2_layer_norm_backward_test, ascend910B2_aclnnLayerNormBackward_nullptr)
 
     uint64_t workspaceSize = 0;
 
+    (void)error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE);
+    (void)error_message::GetErrMgrRawErrorMessages();
     // gradOut nullptr
     auto ut1 = OP_API_UT(
         aclnnLayerNormBackward,
@@ -540,6 +544,15 @@ TEST_F(l2_layer_norm_backward_test, ascend910B2_aclnnLayerNormBackward_nullptr)
     // SAMPLE: only test GetWorkspaceSize
     aclnnStatus aclRet = ut1.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    const auto report = std::find_if(errors.begin(), errors.end(), [](const auto& error) {
+        return error.error_id != nullptr && std::string(error.error_id.get()) == "EZ0026";
+    });
+    ASSERT_NE(report, errors.end());
+    ASSERT_NE(report->error_message, nullptr);
+    const std::string message(report->error_message.get());
+    EXPECT_NE(message.find("gradOut"), std::string::npos);
+    EXPECT_NE(message.find("Pass a valid pointer"), std::string::npos);
 
     // input nullptr
     auto ut2 = OP_API_UT(

@@ -13,6 +13,7 @@
  * \brief
  */
 
+#include "rms_norm_grad_error_report.h"
 #include "op_common/log/log.h"
 #include "register/op_impl_registry.h"
 #include "util/shape_util.h"
@@ -23,13 +24,7 @@ using namespace Ops::Base;
 namespace ops {
 static constexpr size_t MAX_DIM_NUM = 8;
 
-// InferShape阶段框架契约类失败(输出shape容器为空)统一上报EZ1014, 不再生成EZ9999内部码
-static void ReportInferShapeStageError(const char* opName, const std::string& reason)
-{
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "RmsNormGrad", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1014", msgKey, msgValue);
-}
+static constexpr auto& ReportInferShapeStageError = Ops::NN::ErrorReport::ReportRmsNormGradError;
 
 static bool AllStaticDims(const gert::Shape& shape)
 {

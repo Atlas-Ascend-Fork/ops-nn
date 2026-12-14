@@ -14,7 +14,7 @@
  */
 #include "op_common/op_host/util/platform_util.h"
 #include "util/math_util.h"
-#include "../../norm_common/op_host/norm_error_report.h"
+#include "log/log.h"
 #include "add_layer_norm_quant_tiling.h"
 
 namespace optiling {
@@ -42,12 +42,10 @@ ge::graphStatus AddLayerNormQuantEmptyTiling::GetAttrs()
     const gert::RuntimeAttrs* attrs = context_->GetAttrs();
 
     const char* qms = attrs->GetAttrPointer<char>(QUANT_MODE_IDX);
-    OP_CHECK_IF(
-        nullptr == qms,
-        Ops::NN::ErrorReport::TilingFailure(
-            context_->GetNodeName(), "Get required attr quantMode failed, tiling failed. quant_mode is not "
-                                     "materialized by tiling runtime, internal error, not a user parameter error."),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(nullptr == qms,
+                OP_LOGE(context_->GetNodeName(), "AddLayerNormQuant tiling could not read quant_mode. "
+                                                 "Check the graph and operator package versions"),
+                return ge::GRAPH_FAILED);
     std::string quantModeStr = qms;
     isDyn_ = (quantModeStr == "dynamic");
     return ge::GRAPH_SUCCESS;

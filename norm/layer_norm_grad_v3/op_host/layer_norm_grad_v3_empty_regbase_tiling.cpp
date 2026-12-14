@@ -13,6 +13,7 @@
  * \brief
  */
 
+#include "layer_norm_grad_v3_error_report.h"
 #include <iostream>
 #include <vector>
 #include "layer_norm_grad_v3_tiling.h"
@@ -21,11 +22,7 @@
 using namespace Ops::Base;
 
 namespace optiling {
-// 框架契约/平台元数据类失败属于 CANN 内部错误，统一按内部码 EZ9999 上报（不再占用用户段 EZ1008/EZ1014）
-static void ReportTilingStageError(const char* opName, const std::string& reason)
-{
-    OP_LOGE(opName != nullptr ? opName : "LayerNormGradV3", "%s", reason.c_str());
-}
+static constexpr auto& ReportTilingStageError = Ops::NN::ErrorReport::ReportLayerNormGradV3Error;
 
 static const size_t INPUT_IDX_ZERO = 0;
 static const size_t INPUT_IDX_ONE = 1;

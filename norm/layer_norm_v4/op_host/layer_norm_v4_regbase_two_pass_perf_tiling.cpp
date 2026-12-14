@@ -13,16 +13,11 @@
  * \brief
  */
 
+#include "layer_norm_v4_error_report.h"
 #include "layer_norm_v4_tiling.h"
 
 namespace optiling {
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常/策略失败)统一上报EZ1008, 不再生成EZ9999内部码
-static void ReportTilingStageError(const char* opName, const std::string& reason)
-{
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "LayerNormV4", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
-}
+static constexpr auto& ReportTilingStageError = Ops::NN::ErrorReport::ReportLayerNormV4Error;
 
 static constexpr int64_t LN_DOUBLE_BUFFER = 2;
 static constexpr uint32_t LN_MINIMAL_WORKSPACE = 0;

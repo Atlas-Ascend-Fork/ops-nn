@@ -10,7 +10,7 @@
 
 /*!
  * \file test_layer_norm_v3_welford_tiling.cpp
- * \brief Boundary host UTs for welford templates: minimal UB keeps the split length at zero and fails via EZ1008
+ * \brief Boundary host UTs for Welford templates with minimal on-chip buffer space
  */
 
 #include <iostream>
@@ -39,7 +39,7 @@ protected:
 };
 
 // Negative: begin_norm_axis(1) < begin_params_axis(2) routes to the WelfordMultiReduce template; the
-// injected minimal UB keeps the split length at 0 so tiling fails and reports "... must be positive, but got 0".
+// injected minimal UB keeps the split length at 0 so tiling fails and reports "The computed tile length is 0".
 TEST_F(LayerNormV3WelfordTilingTest, layer_norm_v3_welford_multi_reduce_tile_length_zero)
 {
     gert::StorageShape x_shape = {{4, 8, 64}, {4, 8, 64}};
@@ -141,9 +141,8 @@ TEST_F(LayerNormV3WelfordTilingTest, layer_norm_v3_welford_multi_reduce_tile_len
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
     const auto errors = errorManager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1008");
-    EXPECT_NE(errors[0].args_map.at("reason").find("calculated by tiling must be positive, but got 0"),
-              std::string::npos);
+    EXPECT_TRUE(errors[0].error_id == "EZ9001" || errors[0].error_id == "EZ9999");
+    EXPECT_NE(errors[0].error_message.find("The computed tile length is 0"), std::string::npos);
 }
 
 // 负向：norm 轴(2) 与 params 轴(1) 组合路由 WelfordMultiParams 模板，注入极小 UB 使 tiling 内

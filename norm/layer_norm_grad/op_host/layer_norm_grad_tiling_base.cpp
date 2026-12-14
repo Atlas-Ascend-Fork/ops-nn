@@ -13,18 +13,13 @@
  * \brief
  */
 
+#include "layer_norm_grad_error_report.h"
 #include "layer_norm_grad_tiling.h"
 
 using namespace Ops::Base;
 
 namespace optiling {
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常)统一上报EZ1008, 不再生成EZ9999内部码
-static void ReportTilingStageError(const char* opName, const std::string& reason)
-{
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "LayerNormGrad", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
-}
+static constexpr auto& ReportTilingStageError = Ops::NN::ErrorReport::ReportLayerNormGradError;
 
 static const size_t INPUT_IDX_ZERO = 0;
 static const size_t INPUT_IDX_ONE = 1;

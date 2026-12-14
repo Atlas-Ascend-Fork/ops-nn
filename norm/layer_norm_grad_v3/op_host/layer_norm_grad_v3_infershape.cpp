@@ -13,17 +13,14 @@
  * \brief
  */
 
+#include "layer_norm_grad_v3_error_report.h"
 #include "log/log.h"
 #include "register/op_impl_registry.h"
 #include "util/shape_util.h"
 
 using namespace ge;
 namespace ops {
-// 框架契约/平台元数据类失败属于 CANN 内部错误，统一按内部码 EZ9999 上报（不再占用用户段 EZ1008/EZ1014）
-static void ReportInferShapeStageError(const char* opName, const std::string& reason)
-{
-    OP_LOGE(opName != nullptr ? opName : "LayerNormGradV3", "%s", reason.c_str());
-}
+static constexpr auto& ReportInferShapeStageError = Ops::NN::ErrorReport::ReportLayerNormGradV3Error;
 
 static const int64_t INPUT_DY_INDEX = 0;
 static const int64_t INPUT_X_INDEX = 1;

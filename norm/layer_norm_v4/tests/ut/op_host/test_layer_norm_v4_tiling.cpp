@@ -2201,7 +2201,7 @@ TEST_F(LayerNormV4Tiling, layer_norm_v4_reduce_empty_reject_zero_a)
 {
     const auto result = RunLayerNormV4Tiling(0, 8, ge::DT_FLOAT, ge::DT_FLOAT);
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
-    EXPECT_TRUE(HasEZCode("EZ1008"));
+    EXPECT_TRUE(HasEZCode("EZ0015"));
     EXPECT_EQ(GetEZCodeCount(), 1);
 }
 
@@ -2209,7 +2209,7 @@ TEST_F(LayerNormV4Tiling, layer_norm_v4_reduce_empty_reject_non_regbase)
 {
     const auto result = RunLayerNormV4Tiling(3, 0, ge::DT_FLOAT, ge::DT_FLOAT, false);
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
-    EXPECT_TRUE(HasEZCode("EZ1008"));
+    EXPECT_TRUE(HasEZCode("EZ0015"));
     EXPECT_EQ(GetEZCodeCount(), 1);
 }
 
@@ -2223,4 +2223,39 @@ TEST_F(LayerNormV4Tiling, accept_scalar_normalized_shape)
 {
     const auto result = RunLayerNormV4Tiling(2, 4, ge::DT_FLOAT, ge::DT_FLOAT, true, ge::DT_INT32, {});
     EXPECT_EQ(result.status, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(LayerNormV4Tiling, RejectsMissingCompileInfo)
+{
+    gert::StorageShape shape{{2, 4}, {2, 4}};
+    LayerNormV4CompileInfo info{};
+    fe::PlatFormInfos platform;
+    platform.Init();
+    auto data = gert::TilingData::CreateCap(4096);
+    auto workspace = gert::ContinuousVector::Create<size_t>(16);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("LayerNormV4")
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1})
+                      .InputShapes({&shape})
+                      .OutputShapes({&shape})
+                      .CompileInfo(&info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(data.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    optiling::ParamsLayerNomrV4 params{};
+    InitErrMgr();
+    EXPECT_EQ(optiling::GetCommonPlatformInfo(context, nullptr, params), ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors[0].error_id, nullptr);
+    const std::string code(errors[0].error_id.get());
+    EXPECT_TRUE(code == "EZ9001" || code == "EZ9999");
+    ASSERT_NE(errors[0].error_message, nullptr);
+    EXPECT_NE(std::string(errors[0].error_message.get()).find("compile info is null"), std::string::npos);
 }
