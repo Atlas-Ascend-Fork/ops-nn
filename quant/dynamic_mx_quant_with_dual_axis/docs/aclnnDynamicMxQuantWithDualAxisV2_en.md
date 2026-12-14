@@ -316,18 +316,25 @@ aclnnStatus aclnnDynamicMxQuantWithDualAxisV2(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>x is a null pointer.</td>
+      <td>x, y1Out, mxscale1Out, y2Out, mxscale2Out, workspaceSize, or executor is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
-      <td> The data types and data formats of x, roundModeOptional, dstType, scaleAlg, dstTypeMax, y1Out, mxscale1Out, y2Out, and mxscale2Out are not within the supported range.</td>
+      <td>ACLNN_ERR_PARAM_INVALID</td>
+      <td>161002</td>
+      <td>The data types and data formats of x, y1Out, mxscale1Out, y2Out, or mxscale2Out are not within the supported range.</td>
     </tr>
     <tr>
+      <td>ACLNN_ERR_INNER_INFERSHAPE_ERROR</td>
+      <td>561001</td>
+      <td>The rank of x is not within [2, 7], or dstType is not within {35, 36, 40, 41}, causing inference to fail.</td>
+    </tr>
+    <tr>
+      <td rowspan="2">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="2">561002</td>
       <td>The shape of x, y1Out, y2Out, mxscale1Out, or mxscale2Out does not meet the validation conditions.</td>
     </tr>
     <tr>
-      <td>roundModeOptional, dstType, scaleAlg, or dstTypeMax does not match the currently supported values.</td>
+      <td>roundModeOptional, scaleAlg, or dstTypeMax is not within the currently supported values, or dstType does not match the data type of output y.</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_RUNTIME_ERROR</td>

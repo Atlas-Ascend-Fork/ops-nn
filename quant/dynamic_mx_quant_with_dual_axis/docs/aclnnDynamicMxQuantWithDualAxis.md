@@ -267,18 +267,25 @@ aclnnStatus aclnnDynamicMxQuantWithDualAxis(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>x存在空指针。</td>
+      <td>x、y1Out、mxscale1Out、y2Out、mxscale2Out、workspaceSize、executor存在空指针。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
-      <td> x、roundModeOptional、dstType、scaleAlg、y1Out、mxscale1Out、y2Out、mxscale2Out的数据类型和数据格式不在支持的范围之内。</td>
+      <td>ACLNN_ERR_PARAM_INVALID</td>
+      <td>161002</td>
+      <td>x、y1Out、mxscale1Out、y2Out、mxscale2Out的数据类型和数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
+      <td>ACLNN_ERR_INNER_INFERSHAPE_ERROR</td>
+      <td>561001</td>
+      <td>x的维度不在[2, 7]范围内，或dstType不在{35, 36, 40, 41}范围内导致推导失败。</td>
+    </tr>
+    <tr>
+      <td rowspan="2">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="2">561002</td>
       <td>x、y1Out、y2Out、mxscale1Out或mxscale2Out的shape不满足校验条件。</td>
     </tr>
     <tr>
-      <td>roundModeOptional、dstType、scaleAlg不符合当前支持的值。</td>
+      <td>roundModeOptional、scaleAlg不符合当前支持的值，或dstType与输出y的数据类型不一致。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_RUNTIME_ERROR</td>
