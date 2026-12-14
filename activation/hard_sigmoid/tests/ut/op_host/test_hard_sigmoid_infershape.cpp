@@ -9,6 +9,7 @@
  */
 
 #include <gtest/gtest.h>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "kernel_run_context_facker.h"
 #include "register/op_impl_registry.h"
 
@@ -46,6 +47,36 @@ TEST(HardSigmoidInferShapeTest, EmptyShape) { RunInferShapeCase({0, 4}); }
 TEST(HardSigmoidInferShapeTest, UnknownRank) { RunInferShapeCase({-2}); }
 
 TEST(HardSigmoidInferShapeTest, UnknownDim) { RunInferShapeCase({-1, 4}); }
+
+TEST(HardSigmoidInferShapeTest, MissingRequiredOutputReportsParameterErrorOnce)
+{
+    gert::Shape inputShape{2, 3};
+    gert::Shape outputShape;
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&inputShape})
+                      .OutputShapes({&outputShape})
+                      .Build();
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("HardSigmoid");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    auto* output = holder.GetContext<gert::KernelContext>()->GetOutput(0);
+    ASSERT_NE(output, nullptr);
+    output->Set(nullptr, nullptr);
+    ASSERT_EQ(context->GetOutputShape(0), nullptr);
+
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+    EXPECT_EQ(impl->infer_shape(context), ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0004");
+    EXPECT_NE(errors[0].error_message.find("output_y"), std::string::npos);
+}
 
 TEST(HardSigmoidInferShapeTest, RejectsMoreThanEightDimensions)
 {

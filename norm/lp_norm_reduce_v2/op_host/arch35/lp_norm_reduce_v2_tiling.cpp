@@ -104,16 +104,12 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t* u
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     *coreNum = ascendcPlatform.GetCoreNumAiv();
     if (unlikely(*coreNum == 0)) {
-        OP_LOGE_WITHOUT_REPORT("LpNormReduceV2", "TilingFunc: platform AIV coreNum is 0.");
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{"LpNormReduceV2", "platform AIV coreNum is 0"}));
+        OP_LOGE(context, "LpNormReduceV2: Expected a positive platform AIV core count, but got 0.");
         return ge::GRAPH_FAILED;
     }
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, *ubSize);
     if (unlikely(*ubSize == 0)) {
-        OP_LOGE_WITHOUT_REPORT("LpNormReduceV2", "TilingFunc: platform UB size is 0.");
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{"LpNormReduceV2", "platform UB size is 0"}));
+        OP_LOGE(context, "LpNormReduceV2: Expected a positive platform UB size, but got 0 bytes.");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -239,7 +235,8 @@ static ge::graphStatus BuildMergedSegments(gert::TilingContext* context, const g
     int64_t cProd = 1;
     for (int32_t s = 0; s < segCnt; s++) {
         if (segIsReduce[s]) {
-            OP_CHECK_IF(out->rSegNum >= 4, OP_LOGE(context, "LpNormReduceV2: R segment count exceeds 4."),
+            OP_CHECK_IF(out->rSegNum >= 4,
+                        OP_LOGE(context, "Expected at most 4 reduction segments, but found %d.", out->rSegNum + 1),
                         return ge::GRAPH_FAILED);
             out->rSize[out->rSegNum] = segSize[s];
             out->rStride[out->rSegNum] = segStride[s];
@@ -250,7 +247,8 @@ static ge::graphStatus BuildMergedSegments(gert::TilingContext* context, const g
                 metReduce = true;
             }
         } else {
-            OP_CHECK_IF(out->aSegNum >= 4, OP_LOGE(context, "LpNormReduceV2: A segment count exceeds 4."),
+            OP_CHECK_IF(out->aSegNum >= 4,
+                        OP_LOGE(context, "Expected at most 4 non-reduction segments, but found %d.", out->aSegNum + 1),
                         return ge::GRAPH_FAILED);
             out->aSize[out->aSegNum] = segSize[s];
             out->aStride[out->aSegNum] = segStride[s];
@@ -409,12 +407,11 @@ static ge::graphStatus LpNormReduceV2TilingFunc(gert::TilingContext* context)
     // 3、设置 TilingData（空间由 kernel 侧 REGISTER_TILING_DEFAULT 决定）
     LpNormReduceV2TilingData* tiling = context->GetTilingData<LpNormReduceV2TilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    if (unlikely(memset_s(tiling, sizeof(LpNormReduceV2TilingData), 0, sizeof(LpNormReduceV2TilingData)) != EOK)) {
-        OP_LOGE_WITHOUT_REPORT("LpNormReduceV2", "TilingFunc: memset tiling data failed.");
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{"LpNormReduceV2", "memset tiling data failed"}));
-        return ge::GRAPH_FAILED;
-    }
+    const auto memsetStatus = memset_s(tiling, sizeof(LpNormReduceV2TilingData), 0, sizeof(LpNormReduceV2TilingData));
+    OP_CHECK_IF(memsetStatus != EOK,
+                OP_LOGE(context, "LpNormReduceV2: Failed to clear %zu bytes of tiling data. memset_s returned %d.",
+                        sizeof(LpNormReduceV2TilingData), memsetStatus),
+                return ge::GRAPH_FAILED);
 
     // 5、pBranch 判定（全 6 分支一次到位；pBranch/pVal/powTimes 运行期下发 kernel）
     int32_t pBranch = LPNORM_P_BRANCH_INT_POW;
@@ -461,11 +458,7 @@ static ge::graphStatus LpNormReduceV2TilingFunc(gert::TilingContext* context)
         tiling->zeroOutputFlag = 0;
         context->SetBlockDim(1);
         SelectTilingKey(context, dataType, 0, 0, 0);
-        OP_CHECK_IF(DeclareWorkspace(context, 0U) != ge::GRAPH_SUCCESS,
-                    OP_LOGE_WITHOUT_REPORT("LpNormReduceV2", "TilingFunc: DeclareWorkspace failed; "
-                                                             "propagate lower-layer first error."),
-                    return ge::GRAPH_FAILED);
-        return ge::GRAPH_SUCCESS;
+        return DeclareWorkspace(context, 0U);
     }
     if (ms.rTotal == 0) {
         // R==0 且 O>0（归约轴为空，如 shape [0,4] axes=[] 或 [2,0,3] axes=[1]）：
@@ -490,11 +483,7 @@ static ge::graphStatus LpNormReduceV2TilingFunc(gert::TilingContext* context)
         tiling->zeroOutputFlag = 1;
         context->SetBlockDim(1);
         SelectTilingKey(context, dataType, 0, 0, 0);
-        OP_CHECK_IF(DeclareWorkspace(context, 0U) != ge::GRAPH_SUCCESS,
-                    OP_LOGE_WITHOUT_REPORT("LpNormReduceV2", "TilingFunc: DeclareWorkspace failed; "
-                                                             "propagate lower-layer first error."),
-                    return ge::GRAPH_FAILED);
-        return ge::GRAPH_SUCCESS;
+        return DeclareWorkspace(context, 0U);
     }
 
     // 8、P2 多段 R 通用路径（DESIGN §4.3，迭代三；PT-13 段循环工程化，正确性优先）：
@@ -534,11 +523,7 @@ static ge::graphStatus LpNormReduceV2TilingFunc(gert::TilingContext* context)
         context->SetBlockDim(usedCores);
         // key=(dtype, CROSS_CORE=0, LAYOUT=0, BUFFER_MODE=0)：P2 不经 inQueue/MTE2 与 workspace
         SelectTilingKey(context, dataType, 0, 0, 0);
-        OP_CHECK_IF(DeclareWorkspace(context, 0U) != ge::GRAPH_SUCCESS,
-                    OP_LOGE_WITHOUT_REPORT("LpNormReduceV2", "TilingFunc: DeclareWorkspace failed; "
-                                                             "propagate lower-layer first error."),
-                    return ge::GRAPH_FAILED);
-        return ge::GRAPH_SUCCESS;
+        return DeclareWorkspace(context, 0U);
     }
 
     // 9、LAYOUT 判定（DESIGN §4.2）：C==1 → AR；C>1 → ARA（bf16 迭代二放开，PT-08 CAST_RINT 验证）
@@ -646,11 +631,7 @@ static ge::graphStatus LpNormReduceV2TilingFunc(gert::TilingContext* context)
     // 14、设置 TilingKey（映射到 lp_norm_reduce_v2_regbase.cpp kernel 入口模板参数）+ workspace 声明
     // （单次声明：提前按 0 声明再覆写实值会在 FE 动态编译链路下丢失 workspace 分配——迭代二上板实测）
     SelectTilingKey(context, dataType, crossCore ? 1U : 0U, static_cast<uint64_t>(layout), bufferMode);
-    OP_CHECK_IF(DeclareWorkspace(context, static_cast<size_t>(wsBytes)) != ge::GRAPH_SUCCESS,
-                OP_LOGE_WITHOUT_REPORT("LpNormReduceV2", "TilingFunc: DeclareWorkspace failed; "
-                                                         "propagate lower-layer first error."),
-                return ge::GRAPH_FAILED);
-    return ge::GRAPH_SUCCESS;
+    return DeclareWorkspace(context, static_cast<size_t>(wsBytes));
 }
 
 static ge::graphStatus TilingParseForLpNormReduceV2([[maybe_unused]] gert::TilingParseContext* context)

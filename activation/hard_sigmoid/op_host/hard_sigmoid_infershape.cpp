@@ -13,8 +13,6 @@
 #include "op_common/log/log.h"
 #include "op_common/op_host/util/shape_util.h"
 #include <string>
-#include <vector>
-#include "base/err_msg.h"
 
 namespace ops {
 static constexpr size_t MAX_DIM_NUM = 8;
@@ -29,27 +27,21 @@ static ge::graphStatus InferShape4HardSigmoid(gert::InferShapeContext* context)
         return ge::GRAPH_FAILED);
 
     gert::Shape* outputShape = context->GetOutputShape(0);
-    if (outputShape == nullptr) {
-        const std::string msgOpName = std::string(
-            ((context) == nullptr || (context)->GetNodeName() == nullptr ? "hard_sigmoid" : (context)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                               "InferShape framework object outputShape is unavailable; check the operator "
-                               "registration and context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "InferShape framework object outputShape is unavailable; "
-                                                         "check the operator registration and context construction."}));
-        return ge::GRAPH_FAILED;
-    };
+    OP_CHECK_IF(outputShape == nullptr,
+                OP_LOGE_WITH_INVALID_INPUT(
+                    context == nullptr || context->GetNodeName() == nullptr ? "hard_sigmoid" : context->GetNodeName(),
+                    "output_y"),
+                return ge::GRAPH_FAILED);
 
     if (Ops::Base::IsUnknownRank(*inputShape)) {
         Ops::Base::SetUnknownRank(*outputShape);
         return ge::GRAPH_SUCCESS;
     }
-    OP_CHECK_IF(
-        inputShape->GetDimNum() > MAX_DIM_NUM,
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "The dim num of input_x must be less than or equal to 8"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(inputShape->GetDimNum() > MAX_DIM_NUM,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "input_x",
+                                                         std::to_string(inputShape->GetDimNum()),
+                                                         "Rank must be at most " + std::to_string(MAX_DIM_NUM)),
+                return ge::GRAPH_FAILED);
     *outputShape = *inputShape;
     return ge::GRAPH_SUCCESS;
 }

@@ -74,13 +74,9 @@ ge::graphStatus BNTrainingUpdateGradTiling::GetPlatformInfo()
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
         ubSize_ = static_cast<int64_t>(ubSizePlatForm);
     }
-    OP_CHECK_IF(coreNum_ <= 0,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "coreNum",
-                                                      std::to_string(coreNum_).c_str(), "coreNum must be positive"),
+    OP_CHECK_IF(coreNum_ <= 0, OP_LOGE(context_, "Expected a positive platform AIV core count, but got %ld.", coreNum_),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ubSize_ <= 0,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "ubSize",
-                                                      std::to_string(ubSize_).c_str(), "ubSize must be positive"),
+    OP_CHECK_IF(ubSize_ <= 0, OP_LOGE(context_, "Expected a positive platform UB size, but got %ld bytes.", ubSize_),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

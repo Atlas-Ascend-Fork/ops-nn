@@ -270,29 +270,31 @@ static ge::graphStatus InferShapeDilation2D(gert::InferShapeContext* context)
         const int64_t* padsData = padsVec->GetData();
         int64_t padTop = padsData[PAD_INDEX_0], padBottom = padsData[PAD_INDEX_1];
         int64_t padLeft = padsData[PAD_INDEX_2], padRight = padsData[PAD_INDEX_3];
-        OP_CHECK_IF(padTop < 0 || padBottom < 0 || padLeft < 0 || padRight < 0 || padTop > INT32_POSITIVE_MAX ||
-                        padBottom > INT32_POSITIVE_MAX || padLeft > INT32_POSITIVE_MAX || padRight > INT32_POSITIVE_MAX,
-                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "pads",
-                                                          "pads values must be in [0, 2147483647]",
-                                                          "pads must be non-negative and fit int32"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            padTop < 0 || padBottom < 0 || padLeft < 0 || padRight < 0 || padTop > INT32_POSITIVE_MAX ||
+                padBottom > INT32_POSITIVE_MAX || padLeft > INT32_POSITIVE_MAX || padRight > INT32_POSITIVE_MAX,
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "pads [top, bottom, left, right]",
+                                                  std::to_string(padTop) + ", " + std::to_string(padBottom) + ", " +
+                                                      std::to_string(padLeft) + ", " + std::to_string(padRight),
+                                                  "Each pad must be in [0, 2147483647]"),
+            return ge::GRAPH_FAILED);
         if (!IsDimUnknown(filterH)) {
             int64_t filterHEff = filterH + (filterH - 1) * (rateH - 1);
-            OP_CHECK_IF(
-                padTop >= filterHEff || padBottom >= filterHEff,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "pads",
-                                                      "pads must be less than window size when using CALCULATED mode",
-                                                      "pads values must be smaller than effective filter size"),
-                return ge::GRAPH_FAILED);
+            OP_CHECK_IF(padTop >= filterHEff || padBottom >= filterHEff,
+                        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                            context->GetNodeName(), "pads [top, bottom]",
+                            std::to_string(padTop) + ", " + std::to_string(padBottom),
+                            "Pads must be less than the effective filter height " + std::to_string(filterHEff)),
+                        return ge::GRAPH_FAILED);
         }
         if (!IsDimUnknown(filterW)) {
             int64_t filterWEff = filterW + (filterW - 1) * (rateW - 1);
-            OP_CHECK_IF(
-                padLeft >= filterWEff || padRight >= filterWEff,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "pads",
-                                                      "pads must be less than window size when using CALCULATED mode",
-                                                      "pads values must be smaller than effective filter size"),
-                return ge::GRAPH_FAILED);
+            OP_CHECK_IF(padLeft >= filterWEff || padRight >= filterWEff,
+                        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                            context->GetNodeName(), "pads [left, right]",
+                            std::to_string(padLeft) + ", " + std::to_string(padRight),
+                            "Pads must be less than the effective filter width " + std::to_string(filterWEff)),
+                        return ge::GRAPH_FAILED);
         }
         const bool* ceilModePtr = attrs->GetBool(ATTR_CEIL_MODE);
         bool ceilMode = (ceilModePtr != nullptr) ? *ceilModePtr : false;

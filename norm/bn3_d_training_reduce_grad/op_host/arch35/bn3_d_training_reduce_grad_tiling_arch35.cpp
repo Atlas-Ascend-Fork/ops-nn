@@ -657,7 +657,7 @@ public:
 private:
     // LogValidationError(err) — 校验失败按 错误码落错误日志
 
-    void LogValidationError(PublicTilingError err)
+    void LogValidationError(PublicTilingError err, float epsilon)
     {
         const char* node = ctx_->GetNodeName();
         switch (err) {
@@ -678,7 +678,8 @@ private:
                                                           "null_input: any dim == 0 is not allowed");
                 break;
             case PublicTilingError::kAttrError:
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(node, "epsilon", "out of range", "epsilon must be > 0");
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(node, "epsilon", std::to_string(epsilon),
+                                                      "Expected a positive epsilon");
                 break;
             default:
                 ReportTilingExecutionFailure(
@@ -724,8 +725,9 @@ private:
             // cpp-secure 3.1/1.2：拷贝前校验外部输入 rank 上界（shapes[8][5] 行宽 5），
             // 超限直接拒绝——与公共校验同 shape_mismatch 错误码。
             OP_CHECK_IF(s.GetDimNum() > 5,
-                        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(ctx_->GetNodeName(), "inputs/outputs", "mismatch",
-                                                               "shape_mismatch: rank must be <= 5"),
+                        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                            ctx_->GetNodeName(), kInputNames[i], Ops::Base::ToString(s),
+                            "shape_mismatch: expected rank at most 5, but got " + std::to_string(s.GetDimNum())),
                         return ge::GRAPH_FAILED);
             in.ranks[i] = static_cast<int32_t>(s.GetDimNum());
             for (size_t d = 0; d < s.GetDimNum(); d++)
@@ -747,8 +749,9 @@ private:
             gert::Shape s = shape->GetStorageShape();
             // cpp-secure 3.1/1.2：拷贝前校验输出 rank 上界（同输入侧，防 shapes[8][5] 越界写）。
             OP_CHECK_IF(s.GetDimNum() > 5,
-                        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(ctx_->GetNodeName(), "inputs/outputs", "mismatch",
-                                                               "shape_mismatch: rank must be <= 5"),
+                        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                            ctx_->GetNodeName(), "y", Ops::Base::ToString(s),
+                            "shape_mismatch: expected rank at most 5, but got " + std::to_string(s.GetDimNum())),
                         return ge::GRAPH_FAILED);
             in.ranks[7] = static_cast<int32_t>(s.GetDimNum());
             for (size_t d = 0; d < s.GetDimNum(); d++)
@@ -778,7 +781,7 @@ private:
                 Arr2String(in.shapes[7], in.ranks[7]).c_str(),
                 ge::TypeUtils::DataTypeToSerialString(in.dtypes[7]).c_str(),
                 ge::TypeUtils::FormatToSerialString(in.formats[7]).c_str());
-        OP_LOGI(ctx_->GetNodeName(), "attr epsilon=%g coreNum=%ld ubSize=%lu", static_cast<double>(in.epsilon),
+        OP_LOGI(ctx_->GetNodeName(), "attr epsilon=%g coreNum=%ld UB size=%lu bytes", static_cast<double>(in.epsilon),
                 coreNum_, static_cast<unsigned long>(ubSize_));
 
         // ===== 前置校验
@@ -786,7 +789,7 @@ private:
         PublicTilingOutput pubOut{};
         const PublicTilingError err = ComputePublicTiling(in, pubOut);
         if (err != PublicTilingError::kOk) {
-            LogValidationError(err);
+            LogValidationError(err, in.epsilon);
             return ge::GRAPH_FAILED;
         }
 

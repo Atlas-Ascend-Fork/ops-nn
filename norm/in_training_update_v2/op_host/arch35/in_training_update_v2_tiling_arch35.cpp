@@ -138,14 +138,17 @@ ge::graphStatus INTrainingUpdateV2Tiling::GetPlatformInfo()
         uint64_t ubSize = 0;
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
         if (ubSize > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
-            OP_LOGE(context_->GetNodeName(), "UB size is outside int64 range");
+            OP_LOGE(context_->GetNodeName(),
+                    "Platform UB size must be at most %" PRId64 " bytes, but got %" PRIu64 " bytes.",
+                    std::numeric_limits<int64_t>::max(), ubSize);
             return ge::GRAPH_FAILED;
         }
         ubSize_ = static_cast<int64_t>(ubSize);
     }
     if (coreNum_ <= 0 || ubSize_ <= 0) {
-        OP_LOGE(context_->GetNodeName(), "invalid platform info: coreNum=%" PRId64 ", ubSize=%" PRId64, coreNum_,
-                ubSize_);
+        OP_LOGE(context_->GetNodeName(),
+                "Expected a positive AIV core count and UB size, but got %" PRId64 " cores and %" PRId64 " bytes.",
+                coreNum_, ubSize_);
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -345,8 +348,9 @@ ge::graphStatus INTrainingUpdateV2Tiling::ValidateOptionalInputs()
         const int64_t varC = StatChannelOf(varDims);
         if (meanDims[0] != data_.n || meanC != data_.c || varDims[0] != data_.n || varC != data_.c) {
             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                context_->GetNodeName(), "mean and variance", "shape mismatch",
-                "both tensors must be [N,C,1,1] or [N,1,1,C] with x's N and C when active");
+                context_->GetNodeName(), "mean and variance", DimsToString(meanDims) + ", " + DimsToString(varDims),
+                "Both tensors must be [N,C,1,1] or [N,1,1,C] with N=" + std::to_string(data_.n) +
+                    " and C=" + std::to_string(data_.c) + " from x");
             return ge::GRAPH_FAILED;
         }
     }
@@ -368,8 +372,13 @@ bool INTrainingUpdateV2Tiling::CheckOutput(size_t index, const char* name, ge::D
         return false;
     }
     if (desc->GetDataType() != dtype || desc->GetOriginFormat() != format || !SameDims(actualDims, dims)) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), name, "dtype/format/shape mismatch",
-                                              "output metadata must match the public inference result");
+        const std::string actual = ge::TypeUtils::DataTypeToSerialString(desc->GetDataType()) + ", " +
+                                   ge::TypeUtils::FormatToSerialString(desc->GetOriginFormat()) + ", " +
+                                   DimsToString(actualDims);
+        const std::string expected = ge::TypeUtils::DataTypeToSerialString(dtype) + ", " +
+                                     ge::TypeUtils::FormatToSerialString(format) + ", " + DimsToString(dims);
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), name, actual,
+                                              "Expected output dtype, format and shape: " + expected);
         return false;
     }
     return true;
@@ -438,8 +447,9 @@ ge::graphStatus INTrainingUpdateV2Tiling::ParseAndValidate()
 
     int64_t statElements = 0;
     if (!SafeMul(data_.n, data_.c, statElements)) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context_->GetNodeName(), "N and C", "product overflows int64",
-                                               "shape products must be representable by int64");
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            context_->GetNodeName(), "N and C", std::to_string(data_.n) + ", " + std::to_string(data_.c),
+            "N * C must be at most " + std::to_string(std::numeric_limits<int64_t>::max()));
         return ge::GRAPH_FAILED;
     }
     if (data_.n == 0 || data_.c == 0) {
@@ -502,7 +512,9 @@ ge::graphStatus INTrainingUpdateV2Tiling::CalculateNormalTiling()
         return ge::GRAPH_FAILED;
     }
     if (data_.tileElems > std::numeric_limits<int64_t>::max() - NHWC_GUARD_ELEMS) {
-        OP_LOGE(context_->GetNodeName(), "UB tile plus guard overflows int64");
+        OP_LOGE(context_->GetNodeName(),
+                "UB tile (%" PRId64 " elements) plus guard (%" PRId64 " elements) exceeds %" PRId64 " elements.",
+                data_.tileElems, NHWC_GUARD_ELEMS, std::numeric_limits<int64_t>::max());
         return ge::GRAPH_FAILED;
     }
     const int64_t tileElemsWithGuard = data_.tileElems + NHWC_GUARD_ELEMS;
@@ -513,11 +525,21 @@ ge::graphStatus INTrainingUpdateV2Tiling::CalculateNormalTiling()
     if (!SafeMul(tileElemsWithGuard, xDtypeSize_, xyBufferBytes) ||
         !SafeMul(X_Y_QUEUE_BUFFER_COUNT, xyBufferBytes, allXyBufferBytes) ||
         !SafeMul(STAT_BUFFER_COUNT, statBufferBytes, allStatBufferBytes) ||
-        allStatBufferBytes > std::numeric_limits<int64_t>::max() - allXyBufferBytes ||
-        allXyBufferBytes + allStatBufferBytes > ubSize_ ||
-        xyBufferBytes > static_cast<int64_t>(std::numeric_limits<uint32_t>::max()) ||
-        statBufferBytes > static_cast<int64_t>(std::numeric_limits<uint32_t>::max())) {
-        OP_LOGE(context_->GetNodeName(), "calculated UB buffers exceed the available UB or API size fields");
+        allStatBufferBytes > std::numeric_limits<int64_t>::max() - allXyBufferBytes) {
+        OP_LOGE(context_->GetNodeName(),
+                "UB allocation exceeds %" PRId64 " bytes. Tile with guard=%" PRId64 " elements, dtype=%" PRId64
+                " bytes, stat buffer=%" PRId64 " bytes.",
+                std::numeric_limits<int64_t>::max(), tileElemsWithGuard, xDtypeSize_, statBufferBytes);
+        return ge::GRAPH_FAILED;
+    }
+    const int64_t totalUbBytes = allXyBufferBytes + allStatBufferBytes;
+    constexpr int64_t maxBufferBytes = std::numeric_limits<uint32_t>::max();
+    if (totalUbBytes > ubSize_ || xyBufferBytes > maxBufferBytes || statBufferBytes > maxBufferBytes) {
+        OP_LOGE(context_->GetNodeName(),
+                "UB budget is %" PRId64 " bytes and per-buffer limit is %" PRId64 " bytes. "
+                "Requested %" PRId64 " bytes total, with %" PRId64 " bytes per x/y buffer and %" PRId64
+                " bytes per statistics buffer.",
+                ubSize_, maxBufferBytes, totalUbBytes, xyBufferBytes, statBufferBytes);
         return ge::GRAPH_FAILED;
     }
     data_.xyBufferBytes = static_cast<uint32_t>(xyBufferBytes);
@@ -569,14 +591,19 @@ ge::graphStatus INTrainingUpdateV2Tiling::FillTilingData()
 {
     auto* tilingData = context_->GetTilingData<INTrainingUpdateV2TilingData>();
     if (tilingData == nullptr) {
-        OP_LOGE(context_->GetNodeName(), "tiling data buffer is null or too small");
+        const auto* rawTiling = context_->GetRawTilingData();
+        const size_t capacity = rawTiling == nullptr ? 0 : rawTiling->GetCapacity();
+        OP_LOGE(context_->GetNodeName(), "Tiling requires an available %zu-byte buffer. Raw capacity is %zu bytes.",
+                sizeof(INTrainingUpdateV2TilingData), capacity);
         return ge::GRAPH_FAILED;
     }
     *tilingData = data_;
 
     int64_t usedCores = 1;
     if (tilingKey_ != TILING_KEY_EMPTY && !SafeMul(data_.unitBlocks, data_.rCores, usedCores)) {
-        OP_LOGE(context_->GetNodeName(), "used core count overflows int64");
+        OP_LOGE(context_->GetNodeName(),
+                "Used core count (unit blocks=%" PRId64 ", reduction cores=%" PRId64 ") exceeds %" PRId64 ".",
+                data_.unitBlocks, data_.rCores, std::numeric_limits<int64_t>::max());
         return ge::GRAPH_FAILED;
     }
     if (usedCores <= 0 || usedCores > coreNum_) {
@@ -646,7 +673,9 @@ static ge::graphStatus TilingPrepareForINTrainingUpdateV2(gert::TilingParseConte
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     if (ubSize > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
-        OP_LOGE(context->GetNodeName(), "UB size is outside int64 range");
+        OP_LOGE(context->GetNodeName(),
+                "Platform UB size must be at most %" PRId64 " bytes, but got %" PRIu64 " bytes.",
+                std::numeric_limits<int64_t>::max(), ubSize);
         return ge::GRAPH_FAILED;
     }
     compileInfo->ubSize = static_cast<int64_t>(ubSize);

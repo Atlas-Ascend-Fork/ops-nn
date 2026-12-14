@@ -101,24 +101,22 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, NormalizeBa
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     ctx.coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(ctx.coreNum == 0,
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "platform.coreNum",
-                                                         "GetCoreNumAiv returned 0"),
+    OP_CHECK_IF(ctx.coreNum == 0, OP_LOGE(context, "Expected a positive platform AIV core count, but got 0."),
                 return ge::GRAPH_FAILED);
 
     uint64_t ub = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ub);
     ctx.ubSize = static_cast<int64_t>(ub);
-    OP_CHECK_IF(ctx.ubSize == 0,
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "platform.ubSize",
-                                                         "GetCoreMemSize(UB) returned 0"),
+    OP_CHECK_IF(ctx.ubSize == 0, OP_LOGE(context, "Expected a positive platform UB size, but got 0 bytes."),
                 return ge::GRAPH_FAILED);
 
     ctx.blockSize = static_cast<int64_t>(Ops::Base::GetUbBlockSize(context));
     ctx.vRegSize = static_cast<int64_t>(Ops::Base::GetVRegSize(context));
     OP_CHECK_IF(ctx.blockSize <= 0 || ctx.vRegSize <= 0,
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "platform.blockSize/vRegSize",
-                                                         "invalid platform geometry"),
+                OP_LOGE(context,
+                        "Platform UB block and vector register sizes must be positive, "
+                        "but got %ld and %ld bytes.",
+                        ctx.blockSize, ctx.vRegSize),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -210,9 +208,8 @@ static ge::graphStatus GetInputInfo(gert::TilingContext* context, NormalizeBatch
     const gert::Shape& yS = yShapePtr->GetStorageShape();
     OP_CHECK_IF(yS.GetDimNum() != EXPECTED_RANK || yS.GetDim(0) != ctx.nDim || yS.GetDim(1) != ctx.cDim ||
                     yS.GetDim(2) != ctx.dDim,
-                OP_LOGE_FOR_INVALID_SHAPE(context->GetNodeName(), "output_y",
-                                          ("[" + std::to_string(yS.GetDimNum()) + " dims]").c_str(),
-                                          "output_y shape must be identical to input_x shape"),
+                OP_LOGE_FOR_INVALID_SHAPE(context->GetNodeName(), "output_y", Ops::Base::ToString(yS),
+                                          Ops::Base::ToString(gert::Shape{ctx.nDim, ctx.cDim, ctx.dDim})),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -251,8 +248,8 @@ static ge::graphStatus ComputeSplit(gert::TilingContext* context, NormalizeBatch
 {
     ctx.vlElems = ctx.vRegSize / FP32_BYTES;
     OP_CHECK_IF(ctx.vlElems <= 0,
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "platform.vRegSize",
-                                                         "vRegSize must cover at least one fp32 element"),
+                OP_LOGE(context, "The vector register must hold one FP32 element (%ld bytes), but holds %ld bytes.",
+                        static_cast<int64_t>(FP32_BYTES), ctx.vRegSize),
                 return ge::GRAPH_FAILED);
 
     // UB 行距：CeilAlign(d, VL) —— 保证行内 LoadAlign 整 VL 读取不越行缓冲末尾
@@ -262,11 +259,21 @@ static ge::graphStatus ComputeSplit(gert::TilingContext* context, NormalizeBatch
     ctx.seqLenBufSize = Ops::Base::CeilAlign(ctx.nDim * INT32_BYTES, ctx.blockSize);
 
     // 主数据 buffer 预算
-    const int64_t budgetBytes = ctx.ubSize - ctx.seqLenBufSize - SCALAR_BUF_BYTES - RESERVE_UB_BYTES;
-    OP_CHECK_IF(budgetBytes <= 0,
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
-                    context->GetNodeName(), "ubSize", "UB budget is negative after seq_len/scalar/reserve deduction"),
-                return ge::GRAPH_FAILED);
+    constexpr int64_t fixedUbBytes = SCALAR_BUF_BYTES + RESERVE_UB_BYTES;
+    const int64_t budgetBytes = ctx.ubSize - ctx.seqLenBufSize - fixedUbBytes;
+    if (budgetBytes <= 0) {
+        if (ctx.ubSize <= fixedUbBytes) {
+            OP_LOGE(context, "Platform UB must exceed %ld fixed reservation bytes, but got %ld bytes.", fixedUbBytes,
+                    ctx.ubSize);
+        } else {
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                context->GetNodeName(), "seq_len", std::to_string(ctx.nDim),
+                "The sequence-length buffer uses " + std::to_string(ctx.seqLenBufSize) +
+                    " bytes and must occupy fewer than " + std::to_string(ctx.ubSize - fixedUbBytes) +
+                    " bytes to leave room for the data buffer");
+        }
+        return ge::GRAPH_FAILED;
+    }
 
     const int64_t budgetElems = budgetBytes / FP32_BYTES;
     // 统一按双缓冲队列折算预算：kernel 侧 InitBuffer(dataQue_, 2, ...) 实占 2 份，
@@ -286,12 +293,21 @@ static ge::graphStatus ComputeSplit(gert::TilingContext* context, NormalizeBatch
     } else {
         // BigD：d 分段（双缓冲队列，单段 ≤ 预算一半）
         ctx.eachLoopDNum = Ops::Base::FloorAlign(queueBudgetElems, ctx.vlElems);
-        OP_CHECK_IF(ctx.eachLoopDNum < ctx.vlElems,
-                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
-                        context->GetNodeName(), "ubSize",
-                        "UB budget too small for one VL-aligned BigD chunk (need at least " +
-                            std::to_string(ctx.vlElems * FP32_BYTES * DATA_QUEUE_DEPTH) + " bytes)"),
-                    return ge::GRAPH_FAILED);
+        if (ctx.eachLoopDNum < ctx.vlElems) {
+            const int64_t chunkBytes = ctx.vlElems * FP32_BYTES * DATA_QUEUE_DEPTH;
+            if (ctx.ubSize <= fixedUbBytes + chunkBytes) {
+                OP_LOGE(context,
+                        "Platform UB size %ld bytes must exceed %ld bytes for the fixed buffers and one data chunk.",
+                        ctx.ubSize, fixedUbBytes + chunkBytes);
+            } else {
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context->GetNodeName(), "seq_len", std::to_string(ctx.nDim),
+                    "The sequence-length buffer uses " + std::to_string(ctx.seqLenBufSize) + " bytes, leaving " +
+                        std::to_string(budgetBytes) + " bytes for a data chunk that needs " +
+                        std::to_string(chunkBytes) + " bytes");
+            }
+            return ge::GRAPH_FAILED;
+        }
         ctx.dataBufElems = ctx.eachLoopDNum;
     }
 

@@ -111,9 +111,11 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "Expected a positive AIV core count, but got 0."),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "Expected a positive platform UB size, but got 0 bytes."),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -362,14 +364,19 @@ static ge::graphStatus ComputeCalculatedPadding(gert::TilingContext* context, co
     }
     if (padTop < 0 || padBottom < 0 || padLeft < 0 || padRight < 0 || padTop > INT32_POSITIVE_MAX ||
         padBottom > INT32_POSITIVE_MAX || padLeft > INT32_POSITIVE_MAX || padRight > INT32_POSITIVE_MAX) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "pads", "pads values must be in [0, 2147483647]",
-                                              "pads must be non-negative and fit int32");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "pads [top, bottom, left, right]",
+                                              std::to_string(padTop) + ", " + std::to_string(padBottom) + ", " +
+                                                  std::to_string(padLeft) + ", " + std::to_string(padRight),
+                                              "Each pad must be in [0, 2147483647]");
         return ge::GRAPH_FAILED;
     }
     if (padTop >= filterHEff || padBottom >= filterHEff || padLeft >= filterWEff || padRight >= filterWEff) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "pads",
-                                              "pads must be less than window size when using CALCULATED mode",
-                                              "pads values must be smaller than effective filter size");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context->GetNodeName(), "pads [top, bottom, left, right]",
+            std::to_string(padTop) + ", " + std::to_string(padBottom) + ", " + std::to_string(padLeft) + ", " +
+                std::to_string(padRight),
+            "Top/bottom pads must be less than effective filter height " + std::to_string(filterHEff) +
+                ", and left/right pads less than effective filter width " + std::to_string(filterWEff));
         return ge::GRAPH_FAILED;
     }
     const bool* ceilModePtr = attrs->GetBool(ATTR_CEIL_MODE);
@@ -508,8 +515,10 @@ static ge::graphStatus FillTilingData(gert::TilingContext* context, Dilation2DTi
     }
     Dilation2DTilingData* tiling = context->GetTilingData<Dilation2DTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    if (memset_s(tiling, sizeof(Dilation2DTilingData), 0, sizeof(Dilation2DTilingData)) != EOK) {
-        OP_LOGE(context, "set tiling data error");
+    const auto status = memset_s(tiling, sizeof(Dilation2DTilingData), 0, sizeof(Dilation2DTilingData));
+    if (status != EOK) {
+        OP_LOGE(context, "Failed to initialize %zu bytes of tiling data. memset_s returned %d.",
+                sizeof(Dilation2DTilingData), status);
         return ge::GRAPH_FAILED;
     }
     tiling->needCoreNum = params.needCoreNum;
@@ -575,9 +584,14 @@ static ge::graphStatus Dilation2DTilingFunc(gert::TilingContext* context)
     uint32_t blockDim = (params.needCoreNum > 0) ? static_cast<uint32_t>(params.needCoreNum) : DEFAULT_BLOCK_DIM;
     context->SetBlockDim(blockDim);
     OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-                OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
-    auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetLocalMemorySize failed"), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "Platform UB size must exceed %lu reserved bytes, but got %lu bytes.",
+                        static_cast<uint64_t>(DCACHE_SIZE + STATIC_UB_ESTIMATE), ubSize),
+                return ge::GRAPH_FAILED);
+    const uint32_t localMemorySize = static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE);
+    const auto status = context->SetLocalMemorySize(localMemorySize);
+    OP_CHECK_IF(status != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "Failed to set local memory size to %u bytes. Status: %u.", localMemorySize, status),
+                return ge::GRAPH_FAILED);
     uint64_t tilingKey = params.isNCHW ? GET_TPL_TILING_KEY(DILATION2D_MODE_NCHW) :
                                          GET_TPL_TILING_KEY(DILATION2D_MODE_NHWC);
     context->SetTilingKey(tilingKey);

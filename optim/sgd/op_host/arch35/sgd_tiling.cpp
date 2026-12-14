@@ -303,21 +303,18 @@ ge::graphStatus SgdRegbaseTiling::SetTilingData()
     OP_LOGI(tilingContext_->GetNodeName(),
             "scheMode=%lu, useNesterov=%lu, hasWeightDecay=%lu, hasDampening=%lu, tilingKey=%lu",
             tiling_->elewiseTiling.scheMode, useNesterovKey_, hasWeightDecayKey_, hasDampeningKey_, tilingKey_);
-    OP_CHECK_IF(tilingContext_->SetTilingKey(tilingKey_) != ge::GRAPH_SUCCESS,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{
-                        tilingContext_->GetNodeName() == nullptr ? "Sgd" : tilingContext_->GetNodeName(),
-                        (std::string("SgdRegbaseTiling failed to set the tiling key derived from the input and attr "
-                                     "combination; tilingKey=") +
-                         std::to_string(tilingKey_) + ".")
-                            .c_str()})),
+    const auto keyStatus = tilingContext_->SetTilingKey(tilingKey_);
+    OP_CHECK_IF(keyStatus != ge::GRAPH_SUCCESS,
+                OP_LOGE(tilingContext_, "Sgd: SetTilingKey(%lu) failed with status %u.", tilingKey_, keyStatus),
                 return ge::GRAPH_FAILED);
 
     uint32_t blockDim = static_cast<uint32_t>(tiling_->elewiseTiling.blockNum);
-    OP_CHECK_IF(blockDim == 0, OP_LOGE(tilingContext_, "Get blockDim failed"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(tilingContext_->SetBlockDim(blockDim) != ge::GRAPH_SUCCESS,
-                OP_LOGE(tilingContext_, "Set blockDim failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(blockDim == 0, OP_LOGE(tilingContext_, "Expected a positive blockDim, but got 0."),
+                return ge::GRAPH_FAILED);
+    const auto status = tilingContext_->SetBlockDim(blockDim);
+    OP_CHECK_IF(status != ge::GRAPH_SUCCESS,
+                OP_LOGE(tilingContext_, "SetBlockDim(%u) failed with status %u.", blockDim, status),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -335,8 +332,10 @@ ge::graphStatus SgdRegbaseTiling::RunTiling()
     tiling_ = tilingContext_->GetTilingData<SgdRegbaseTilingData>();
     OP_CHECK_IF((tiling_ == nullptr), OP_LOGE(tilingContext_, "Get SgdRegbaseTilingData from GE context failed"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(DoElewiseTiling() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext_, "elewiseBaseTiling failed"),
-                return ge::GRAPH_FAILED);
+    const auto status = DoElewiseTiling();
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
+    }
     return SetTilingData();
 }
 

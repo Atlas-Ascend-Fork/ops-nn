@@ -17,7 +17,7 @@
 #ifndef FOREACH_ADDC_LIST_REGBASE_H
 #define FOREACH_ADDC_LIST_REGBASE_H
 
-#include "../foreach_utils/arch35/foreach_regbase_ternary_scalar_list.h"
+#include "foreach_regbase_ternary_scalar_list.h"
 #include "../inc/platform.h"
 #include "kernel_operator.h"
 #include "../inc/load_store_utils.h"

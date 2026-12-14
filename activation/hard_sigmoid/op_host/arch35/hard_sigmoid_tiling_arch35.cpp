@@ -16,8 +16,9 @@
  * dtype 由底层编译链路按 input_x 注入 DTYPE_INPUT_X，不进入 tiling key。
  */
 
-#include "register/op_def_registry.h"
+#include <algorithm>
 #include <string>
+#include "register/op_def_registry.h"
 #include "op_common/log/log.h"
 #include "op_common/op_host/util/math_util.h"
 #include "op_common/op_host/util/platform_util.h"
@@ -167,13 +168,25 @@ ge::graphStatus SetBlockTiling(gert::TilingContext* context, ge::DataType dtype,
     const int64_t ubBlockSize = GetUbBlockSize(context);
     const int64_t vRegSize = static_cast<int64_t>(GetVRegSize(context));
     tilingData->ubFactor = ComputeUbFactor(dtype, static_cast<int64_t>(ubSize), ubBlockSize, vRegSize);
-    const std::string platformValues = std::to_string(ubSize) + "," + std::to_string(ubBlockSize) + "," +
-                                       std::to_string(vRegSize) + "," + std::to_string(static_cast<int32_t>(dtype));
     if (tilingData->ubFactor <= 0) {
-        OP_LOGE_WITHOUT_REPORT(
-            context->GetNodeName(),
-            "The UB is too small or the platform parameters are invalid, ubSize,ubBlockSize,vRegSize,dtype: %s",
-            platformValues.c_str());
+        if (vRegSize == 0) {
+            // GetVRegSize has already reported the missing platform information.
+            return ge::GRAPH_FAILED;
+        }
+        if (ubSize <= static_cast<uint64_t>(UB_RESERVE_BYTES) || ubBlockSize <= 0) {
+            OP_LOGE(context,
+                    "Platform UB size must exceed %ld bytes and UB block size must be positive, "
+                    "but got %lu and %ld bytes, respectively.",
+                    UB_RESERVE_BYTES, ubSize, ubBlockSize);
+            return ge::GRAPH_FAILED;
+        }
+        const int64_t alignElements = std::max(ubBlockSize, vRegSize) / StorageBytesPerElement(dtype);
+        const int64_t minUbSize = UB_RESERVE_BYTES + alignElements * UbBytesPerElement(dtype);
+        const std::string reason = "This dtype needs at least " + std::to_string(minUbSize) +
+                                   " bytes of UB for one aligned tile, but the platform provides " +
+                                   std::to_string(ubSize) + " bytes. The UB tile length must be positive, but got " +
+                                   std::to_string(tilingData->ubFactor) + " elements";
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "input_x", Ops::Base::ToString(dtype), reason);
         return ge::GRAPH_FAILED;
     }
     const int64_t typeBytes = StorageBytesPerElement(dtype);

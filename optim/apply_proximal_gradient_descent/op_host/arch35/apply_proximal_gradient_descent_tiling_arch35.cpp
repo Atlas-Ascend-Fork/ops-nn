@@ -27,10 +27,7 @@ namespace optiling {
 
 static ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    OP_LOGE(opName, "ApplyProximalGradientDescent: %s", reason.c_str());
     return ge::GRAPH_FAILED;
 }
 
@@ -54,10 +51,13 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     }
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, ReportTilingFailure(context->GetNodeName(), "Available vector core count is zero"),
+    OP_CHECK_IF(coreNum == 0,
+                ReportTilingFailure(context->GetNodeName(), "Expected a positive AIV core count, but got 0"),
                 return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, ReportTilingFailure(context->GetNodeName(), "UB size is zero"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0,
+                ReportTilingFailure(context->GetNodeName(), "Expected a positive platform UB size, but got 0 bytes"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -211,7 +211,9 @@ static ge::graphStatus ApplyProximalGradientDescentTilingFunc(gert::TilingContex
                 return ge::GRAPH_FAILED);
 
     int64_t ubBlockSize = Ops::Base::GetUbBlockSize(context);
-    OP_CHECK_IF(ubBlockSize <= 0, ReportTilingFailure(context->GetNodeName(), "UB block size is invalid"),
+    OP_CHECK_IF(ubBlockSize <= 0,
+                ReportTilingFailure(context->GetNodeName(), "Expected a positive UB block size, but got " +
+                                                                std::to_string(ubBlockSize) + " bytes"),
                 return ge::GRAPH_FAILED);
     tiling->totalNum = totalIdx;
 

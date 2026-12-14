@@ -12,11 +12,13 @@
 #include <array>
 #include <float.h>
 #include "gtest/gtest.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "../../../../op_host/op_api/aclnn_foreach_abs.h"
 
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
+#include "opdev/platform.h"
 
 using namespace std;
 
@@ -41,4 +43,34 @@ TEST_F(l2_foreach_abs_test, ascend910B2_foreach_abs_test_non_contiguous)
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
+}
+
+TEST_F(l2_foreach_abs_test, reports_private_format_on_the_offending_parameter)
+{
+    op::NpuArchManager platform(NpuArch::DAV_3510);
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    const auto valid = TensorDesc({1, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    const auto invalid = TensorDesc({1, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NC1HWC0);
+
+    for (bool invalidInput : {true, false}) {
+        manager.GenWorkStreamIdDefault();
+        (void)manager.GetRawErrorMessages();
+        auto x = TensorListDesc({valid, invalidInput ? invalid : valid});
+        auto out = TensorListDesc({valid, invalidInput ? valid : invalid});
+        auto ut = OP_API_UT(aclnnForeachAbs, INPUT(x), OUTPUT(out));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+        std::vector<ErrorManager::ErrorItem> reports;
+        for (const auto& error : manager.GetRawErrorMessages()) {
+            if (error.error_id.compare(0, 2, "EZ") == 0 || error.error_id == "161002") {
+                reports.push_back(error);
+            }
+        }
+        ASSERT_EQ(reports.size(), 1U);
+        EXPECT_EQ(reports[0].error_id, "EZ0035");
+        EXPECT_EQ(reports[0].args_map.at("param_name"), invalidInput ? "x[1]" : "out[1]");
+        EXPECT_EQ(reports[0].args_map.at("incorrect_format"), "NC1HWC0");
+    }
 }

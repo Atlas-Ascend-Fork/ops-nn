@@ -58,11 +58,7 @@ ge::graphStatus ForeachSignRegbaseTiling::GetShapeAttrsInfo()
     ge::DataType listDtype = ge::DT_UNDEFINED;
     for (int32_t i = 0; i < tensorNum; i++) {
         auto inputDesc = context_->GetDynamicInputDesc(0, i);
-        OP_CHECK_IF(inputDesc == nullptr,
-                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "inputDesc",
-                                                             std::string("The input descriptor at tensor index ") +
-                                                                 std::to_string(i) +
-                                                                 " is unavailable; check Tiling context metadata"),
+        OP_CHECK_IF(inputDesc == nullptr, OP_LOGE(context_, "Missing compile-time descriptor for x[%d].", i),
                     return ge::GRAPH_FAILED);
         auto inputShape = context_->GetDynamicInputShape(0, i);
         OP_CHECK_IF(inputShape == nullptr,
@@ -107,14 +103,17 @@ ge::graphStatus ForeachSignRegbaseTiling::GetShapeAttrsInfo()
         }
 
         auto outputDesc = context_->GetOutputDesc(i);
-        OP_CHECK_IF(outputDesc == nullptr, OP_LOGE(context_, "y[%d] descriptor is null", i), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(outputDesc == nullptr, OP_LOGE(context_, "Missing compile-time descriptor for y[%d].", i),
+                    return ge::GRAPH_FAILED);
         auto outputShape = context_->GetOutputShape(i);
-        OP_CHECK_IF(outputShape == nullptr, OP_LOGE(context_, "y[%d] shape is null", i), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(outputShape == nullptr,
+                    OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context_), "y[" + std::to_string(i) + "] shape"),
+                    return ge::GRAPH_FAILED);
         OP_CHECK_IF(
             outputDesc->GetDataType() != listDtype,
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                 context_->GetNodeName(), "y", ge::TypeUtils::DataTypeToSerialString(outputDesc->GetDataType()).c_str(),
-                "The dtype of y must be the same as x"),
+                "Expected the dtype of x, " + ge::TypeUtils::DataTypeToSerialString(listDtype)),
             return ge::GRAPH_FAILED);
         const gert::Shape& outputStorageShape = outputShape->GetStorageShape();
         OP_CHECK_IF(outputStorageShape != inputStorageShape,

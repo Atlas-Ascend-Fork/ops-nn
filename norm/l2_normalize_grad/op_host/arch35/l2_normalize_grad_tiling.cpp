@@ -88,11 +88,14 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     // 【平台异常路径,正常不可达】以下三条只在平台信息缺失/损坏时触发(UT 曾因假平台缺
     // vector_reg_width 命中 vecRegLen==0,证明该分支确实起保护作用),不属于支持面拒收。
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "Expected a positive AIV core count, but got 0."),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "Expected a positive platform UB size, but got 0 bytes."),
+                return ge::GRAPH_FAILED);
     const uint32_t vecRegBytes = ascendcPlatform.GetVecRegLen();
-    OP_CHECK_IF(vecRegBytes == 0, OP_LOGE(context, "vecRegLen is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(vecRegBytes == 0, OP_LOGE(context, "Expected a positive vector register length, but got 0 bytes."),
+                return ge::GRAPH_FAILED);
     vlElems = static_cast<int64_t>(vecRegBytes) / FLOAT_BYTE; // 一个 VL 能放几个 fp32
     sysWorkspace = ascendcPlatform.GetLibApiWorkSpaceSize();  // 系统 workspace 预留,不再写死 0
     return ge::GRAPH_SUCCESS;

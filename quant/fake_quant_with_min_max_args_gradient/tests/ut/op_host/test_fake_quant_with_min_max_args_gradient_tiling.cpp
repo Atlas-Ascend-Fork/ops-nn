@@ -15,6 +15,7 @@
 #include <limits>
 
 #include <gtest/gtest.h>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "log/log.h"
 #include "platform/platform_infos_def.h"
 #include "ut_op_util.h"
@@ -337,6 +338,21 @@ TEST_F(FakeQuantWithMinMaxArgsGradientTiling, tiling_max_inf_fail)
     gert::StorageShape gradShape = {{1024}, {1024}};
     gert::StorageShape xShape = {{1024}, {1024}};
     DoTilingCase(-6.0f, std::numeric_limits<float>::infinity(), 8, false, gradShape, xShape, ge::GRAPH_FAILED);
+}
+
+TEST_F(FakeQuantWithMinMaxArgsGradientTiling, RejectsFiniteBoundsWhoseRangeOverflows)
+{
+    const gert::StorageShape shape = {{16}, {16}};
+    const float max = std::numeric_limits<float>::max();
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+
+    DoTilingCase(-max, max, 8, false, shape, shape, ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0027");
+    EXPECT_NE(errors[0].error_message.find("scale=inf"), std::string::npos);
 }
 
 namespace errmsg_test {

@@ -16,7 +16,7 @@
 #ifndef FOREACH_ADDCMUL_LIST_REGBASE_H
 #define FOREACH_ADDCMUL_LIST_REGBASE_H
 
-#include "../foreach_utils/arch35/foreach_addc_list_regbase.h"
+#include "../../foreach_utils/arch35/foreach_addc_list_regbase.h"
 
 namespace ForeachAddcmulList {
 template <typename T, typename ScalarT, typename Tiling>

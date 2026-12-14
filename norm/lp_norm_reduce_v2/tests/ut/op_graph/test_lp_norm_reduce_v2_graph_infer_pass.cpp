@@ -20,6 +20,7 @@
 
 #include <gtest/gtest.h>
 #include "base/context_builder/op_infer_datatype_context_builder.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 
 namespace ops {
 ge::graphStatus InferDataTypeForLpNormReduceV2(gert::InferDataTypeContext* context);
@@ -64,5 +65,12 @@ TEST(LpNormReduceV2GraphInfer, double_rejected)
 
 TEST(LpNormReduceV2GraphInfer, null_context_rejected)
 {
+    auto& errorManager = ErrorManager::GetInstance();
+    ASSERT_EQ(errorManager.Init(), 0);
+    (void)errorManager.GetRawErrorMessages();
     EXPECT_EQ(ops::InferDataTypeForLpNormReduceV2(nullptr), ge::GRAPH_FAILED);
+    const auto errors = errorManager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors.front().error_id, "EZ9999");
+    EXPECT_NE(errors.front().error_message.find("infer-dtype context"), std::string::npos);
 }

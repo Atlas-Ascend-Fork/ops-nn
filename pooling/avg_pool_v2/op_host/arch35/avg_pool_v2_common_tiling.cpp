@@ -280,13 +280,15 @@ static ge::graphStatus GetPadInfo(gert::TilingContext* context, const gert::Runt
             topPad >= inputData.kernelSize[H_DIM] || bottomPad >= inputData.kernelSize[H_DIM],
             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), "topPad, bottomPad",
                                                    (std::to_string(topPad) + ", " + std::to_string(bottomPad)).c_str(),
-                                                   "topPad and bottomPad must be less than H kernel_size"),
+                                                   "Top and bottom padding must be less than kernel height " +
+                                                       std::to_string(inputData.kernelSize[H_DIM])),
             return ge::GRAPH_FAILED);
         OP_CHECK_IF(
             leftPad >= inputData.kernelSize[W_DIM] || rightPad >= inputData.kernelSize[W_DIM],
-            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), "leftPad, rightPad",
-                                                   (std::to_string(leftPad) + ", " + std::to_string(rightPad)).c_str(),
-                                                   "leftPad and rightPad must be less than W kernel_size"),
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                context->GetNodeName(), "leftPad, rightPad",
+                (std::to_string(leftPad) + ", " + std::to_string(rightPad)).c_str(),
+                "Left and right padding must be less than kernel width " + std::to_string(inputData.kernelSize[W_DIM])),
             return ge::GRAPH_FAILED);
         inputData.pad[TOP_PAD_INDEX] = topPad;
         inputData.pad[BOTTOM_PAD_INDEX] = bottomPad;
@@ -361,7 +363,8 @@ static ge::graphStatus CheckOutPutShapeForValid(gert::TilingContext* context, Av
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
             context->GetNodeName(), "y",
             (std::to_string(inputData.outShape[H_DIM]) + ", " + std::to_string(inputData.outShape[W_DIM])).c_str(),
-            "output shape mismatch under VALID padding");
+            "Under VALID padding, expected output height " + std::to_string(expectedH) + " and width " +
+                std::to_string(expectedW));
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -375,7 +378,8 @@ static ge::graphStatus CheckOutPutShapeForSame(gert::TilingContext* context, Avg
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
             context->GetNodeName(), "y",
             (std::to_string(inputData.outShape[H_DIM]) + ", " + std::to_string(inputData.outShape[W_DIM])).c_str(),
-            "output shape mismatch under SAME padding");
+            "Under SAME padding, expected output height " + std::to_string(expectedH) + " and width " +
+                std::to_string(expectedW));
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -413,7 +417,8 @@ static ge::graphStatus CheckOutPutShapeForCalculated(gert::TilingContext* contex
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
             context->GetNodeName(), "y",
             (std::to_string(inputData.outShape[H_DIM]) + ", " + std::to_string(inputData.outShape[W_DIM])).c_str(),
-            "output shape mismatch under CALCULATED padding");
+            "Under CALCULATED padding, expected output height " + std::to_string(expectedH) + " and width " +
+                std::to_string(expectedW));
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -490,7 +495,6 @@ ge::graphStatus GetAvgPoolV2ShapeAttrsInfo(gert::TilingContext* context, AvgPool
     }
 
     if (GetPadInfo(context, runtimeAttrs, inputData, commInfo) != ge::GRAPH_SUCCESS) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "pad", "check_failed", "GetPadInfo failed");
         return ge::GRAPH_FAILED;
     }
 
@@ -498,9 +502,12 @@ ge::graphStatus GetAvgPoolV2ShapeAttrsInfo(gert::TilingContext* context, AvgPool
         if ((inputData.inputShape[0] != 0 && inputData.outShape[0] != 1) ||
             (inputData.inputShape[1] != 0 && inputData.outShape[1] != 1)) {
             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                context->GetNodeName(), "inputShape[h_dim], inputShape[w_dim]",
-                (std::to_string(inputData.inputShape[0]) + ", " + std::to_string(inputData.inputShape[1])).c_str(),
-                "global_pooling=true requires outputShape[h]=1 and outputShape[w]=1 when input is non-zero");
+                context->GetNodeName(), "output height, output width",
+                std::to_string(inputData.outShape[0]) + ", " + std::to_string(inputData.outShape[1]),
+                "With global_pooling=true, each output spatial dimension must be 1 when its input dimension is "
+                "nonzero. "
+                "Input height=" +
+                    std::to_string(inputData.inputShape[0]) + ", width=" + std::to_string(inputData.inputShape[1]));
             return ge::GRAPH_FAILED;
         }
         inputData.pad[TOP_PAD_INDEX] = 0;
@@ -536,7 +543,8 @@ ge::graphStatus GetAvgPoolV2PlatformInfo(gert::TilingContext* context, uint64_t&
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatform);
     ubSize = static_cast<uint64_t>(ubSizePlatform);
 
-    OP_CHECK_IF(coreNum == 0, CUBE_INNER_ERR_REPORT(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, CUBE_INNER_ERR_REPORT(context, "Expected a positive AIV core count, but got 0."),
+                return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }

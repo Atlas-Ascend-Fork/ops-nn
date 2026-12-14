@@ -182,7 +182,7 @@ void AvgPoolCommonNHWCBigKernelTiling::DumpTilingInfo()
     str << " isSigOut:" << tilingData->isSigOut;
     str << " tilingMode:" << tilingData->tilingMode;
     str << " onceOutNum:" << tilingData->onceOutNum;
-    OP_LOGD(context_, "Tiling inf is: %s", str.str().c_str());
+    OP_LOGD(context_, "Tiling info: %s", str.str().c_str());
 }
 
 //////////////////////////////// AvgPoolNHWCBigKernelTiling /////////////////////////////////

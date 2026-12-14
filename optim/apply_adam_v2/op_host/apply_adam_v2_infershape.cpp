@@ -20,10 +20,7 @@ constexpr const char* INPUT_NAMES[] = {
 
 ge::graphStatus ReportInferShapeFailure(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1014", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    OP_LOGE(opName, "ApplyAdamV2: %s", reason.c_str());
     return ge::GRAPH_FAILED;
 }
 
@@ -102,8 +99,8 @@ static ge::graphStatus InferShapeForApplyAdamV2(gert::InferShapeContext* context
     for (size_t i = 0; i < 3; ++i) {
         auto* output = context->GetOutputShape(i);
         if (output == nullptr) {
-            return ReportInferShapeFailure(context->GetNodeName(),
-                                           "Output shape storage is nullptr for output " + std::to_string(i));
+            OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), std::string("output ") + INPUT_NAMES[i]);
+            return ge::GRAPH_FAILED;
         }
         *output = *context->GetRequiredInputShape(i);
     }

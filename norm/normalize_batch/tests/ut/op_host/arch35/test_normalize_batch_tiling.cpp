@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "kernel_run_context_facker.h"
 #include "platform/platform_infos_def.h"
 #include "register/op_impl_registry.h"
@@ -74,13 +75,14 @@ struct TilingResult {
 TilingResult RunTiling(const std::vector<int64_t>& xDims, const std::vector<int64_t>& seqDims,
                        const std::string& normalizeType, float epsilon = 1e-5f, ge::DataType xType = ge::DT_FLOAT,
                        ge::DataType seqType = ge::DT_INT32, ge::DataType yType = ge::DT_FLOAT,
-                       ge::Format xFormat = ge::FORMAT_ND)
+                       ge::Format xFormat = ge::FORMAT_ND, uint64_t ubBytes = 253952)
 {
     std::map<std::string, std::string> socInfos;
     std::map<std::string, std::string> aicoreSpec;
     std::map<std::string, std::string> intrinsics;
     std::map<std::string, std::string> version = {{"NpuArch", "3510"}, {"Short_SoC_version", "ASCEND950"}};
     GetPlatFormInfos(COMPILE_INFO, socInfos, aicoreSpec, intrinsics, version);
+    aicoreSpec["ub_size"] = std::to_string(ubBytes);
 
     fe::PlatFormInfos platformInfo;
     platformInfo.Init();
@@ -227,4 +229,33 @@ TEST(NormalizeBatchTiling, RejectsInvalidInputs)
               ge::GRAPH_FAILED); // epsilon +Inf（isfinite 拦截）
     EXPECT_EQ(RunTiling({2, 3, 4}, {2}, "per_feature", std::numeric_limits<float>::quiet_NaN()).status,
               ge::GRAPH_FAILED); // epsilon NaN
+}
+
+TEST(NormalizeBatchTiling, ReportsWhetherThePlatformOrInputLimitsUbCapacity)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+    const auto runWithUb = [](int64_t batch, uint64_t ubBytes) {
+        return RunTiling({batch, 1, 128}, {batch}, "per_feature", 1e-5f, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT,
+                         ge::FORMAT_ND, ubBytes);
+    };
+
+    // 8256 fixed bytes plus 512 bytes for one double-buffered vector chunk.
+    constexpr uint64_t fixedAndDataBytes = 8768;
+    EXPECT_EQ(runWithUb(8, fixedAndDataBytes).status, ge::GRAPH_FAILED);
+    const auto platformReports = manager.GetRawErrorMessages();
+    ASSERT_EQ(platformReports.size(), 1U);
+    EXPECT_EQ(platformReports.front().error_id, "EZ9999");
+
+    // At the same capacity, 8 sequence lengths fit and 24 leave too little room for the chunk.
+    constexpr uint64_t ubBytes = fixedAndDataBytes + 64;
+    EXPECT_EQ(runWithUb(8, ubBytes).status, ge::GRAPH_SUCCESS);
+    EXPECT_TRUE(manager.GetRawErrorMessages().empty());
+    EXPECT_EQ(runWithUb(24, ubBytes).status, ge::GRAPH_FAILED);
+    const auto inputReports = manager.GetRawErrorMessages();
+    ASSERT_EQ(inputReports.size(), 1U);
+    ASSERT_EQ(inputReports.front().error_id, "EZ0015");
+    EXPECT_EQ(inputReports.front().args_map.at("param_name"), "seq_len");
+    EXPECT_EQ(inputReports.front().args_map.at("incorrect_size"), "24");
 }

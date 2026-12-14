@@ -98,6 +98,7 @@ ge::graphStatus CheckInputShapes(gert::InferShapeContext* context, const gert::S
 static ge::graphStatus InferShapeForSgd(gert::InferShapeContext* context)
 {
     if (context == nullptr) {
+        OP_LOGE("SGD", "Shape inference context is null.");
         return ge::GRAPH_FAILED;
     }
     OP_LOGD(context, "InferShapeForSgd begin.");

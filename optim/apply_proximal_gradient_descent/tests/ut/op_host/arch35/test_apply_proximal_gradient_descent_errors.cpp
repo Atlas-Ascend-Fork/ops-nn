@@ -20,8 +20,8 @@ TEST(ApplyProximalGradientDescentErrorCodes, TilingReportsSpecificErrorOnce)
     ASSERT_NE(impl->tiling, nullptr);
     auto& manager = ErrorManager::GetInstance();
     ASSERT_EQ(manager.Init(), 0);
-    const char* codes[] = {"",       "EZ0019", "EZ0019", "EZ0018", "EZ0010", "EZ0010", "EZ0009", "EZ1008",
-                           "EZ1008", "EZ0019", "EZ0018", "EZ1008", "EZ0004", "EZ0009", "EZ1008"};
+    const char* codes[] = {"",       "EZ0019", "EZ0019", "EZ0018", "EZ0010", "EZ0010", "EZ0009", "EZ9999",
+                           "EZ9999", "EZ0019", "EZ0018", "EZ9999", "EZ0004", "EZ0009", "EZ9999"};
     for (int scenario = 0; scenario < 15; ++scenario) {
         SCOPED_TRACE(scenario);
         gert::StorageShape tensor = {{16}, {16}};
@@ -83,5 +83,5 @@ TEST(ApplyProximalGradientDescentErrorCodes, TilingReportsSpecificErrorOnce)
     EXPECT_EQ(impl->tiling(nullptr), ge::GRAPH_FAILED);
     const auto errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
 }

@@ -362,7 +362,8 @@ TEST_F(AdamTilingTest, null_context_reports_stage_error_once)
     EXPECT_EQ(implementation->tiling(nullptr), ge::GRAPH_FAILED);
     auto reports = errors.GetRawErrorMessages();
     ASSERT_EQ(reports.size(), 1U);
-    EXPECT_EQ(reports[0].error_id, "EZ1008");
+    EXPECT_EQ(reports[0].error_id, "EZ9999");
+    EXPECT_NE(reports[0].error_message.find("AdamApplyOneAssign: TilingContext is nullptr"), std::string::npos);
 }
 
 TEST_F(AdamTilingTest, public_dense_formats_are_accepted)

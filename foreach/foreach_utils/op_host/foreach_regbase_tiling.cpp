@@ -505,11 +505,12 @@ ge::graphStatus ForeachRegbaseTiling::CheckOutput()
             return ge::GRAPH_FAILED;
         };
         auto dstDtype = tempDesc->GetDataType();
-        OP_CHECK_IF(dstDtype != dataType_,
-                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "y",
-                                                          ge::TypeUtils::DataTypeToSerialString(dstDtype).c_str(),
-                                                          "The dtype of y must be the same as x"),
-                    return ge::GRAPH_FAILED);
+        if (dstDtype != dataType_) {
+            OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "y[" + std::to_string(j) + "]",
+                                      ge::TypeUtils::DataTypeToSerialString(dstDtype),
+                                      ge::TypeUtils::DataTypeToSerialString(dataType_));
+            return ge::GRAPH_FAILED;
+        }
         auto srcShape = context_->GetDynamicInputShape(0, j);
         if (srcShape == nullptr) {
             const std::string msgOpName = std::string(Ops::Base::GetOpInfo(context_));
@@ -735,15 +736,13 @@ ge::graphStatus ForeachRegbaseTilingTernaryScalar::CheckShape(uint32_t idx)
                                               "th tensor in the tensor list x2 must be less than or equal to 8")
                                                  .c_str()),
                 return ge::GRAPH_FAILED);
-    // check max dim
-    OP_CHECK_IF(
-        tempShapeThird->GetStorageShape().GetDimNum() > MAX_SUPPORT_DIM_NUMS,
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x3",
-                                                 std::to_string(tempShapeThird->GetStorageShape().GetDimNum()).c_str(),
-                                                 ("The shape dim of " + std::to_string(idx) +
-                                                  "th tensor in the tensor list x3 must be less than or equal to 8")
-                                                     .c_str()),
-        return ge::GRAPH_FAILED);
+    const auto thirdRank = tempShapeThird->GetStorageShape().GetDimNum();
+    if (thirdRank > MAX_SUPPORT_DIM_NUMS) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x3[" + std::to_string(idx) + "]",
+                                                 std::to_string(thirdRank),
+                                                 "rank must be at most " + std::to_string(MAX_SUPPORT_DIM_NUMS));
+        return ge::GRAPH_FAILED;
+    }
     if (tempShapeFirst->GetStorageShape().GetShapeSize() != tempShapeSecond->GetStorageShape().GetShapeSize() ||
         tempShapeFirst->GetStorageShape().GetShapeSize() != tempShapeThird->GetStorageShape().GetShapeSize()) {
         OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(

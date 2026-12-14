@@ -134,13 +134,14 @@ inline static bool CheckNotNull(const aclTensor* gradOut, const aclTensor* input
                                 const aclTensor* shift)
 {
     // 校验输入是否为空指针
-    OP_CHECK(gradOut != nullptr, ReportNullPointerError(__func__, "gradOut"), return false);
-    OP_CHECK(input != nullptr, ReportNullPointerError(__func__, "input"), return false);
-    OP_CHECK(normalizedShape != nullptr, ReportNullPointerError(__func__, "normalizedShape"), return false);
-    OP_CHECK(mean != nullptr, ReportNullPointerError(__func__, "mean"), return false);
-    OP_CHECK(rstd != nullptr, ReportNullPointerError(__func__, "rstd"), return false);
-    OP_CHECK(scale != nullptr, ReportNullPointerError(__func__, "scale"), return false);
-    OP_CHECK(shift != nullptr, ReportNullPointerError(__func__, "shift"), return false);
+    OP_CHECK(gradOut != nullptr, ReportNullPointerError("aclnnAdaLayerNormBackward", "gradOut"), return false);
+    OP_CHECK(input != nullptr, ReportNullPointerError("aclnnAdaLayerNormBackward", "input"), return false);
+    OP_CHECK(normalizedShape != nullptr, ReportNullPointerError("aclnnAdaLayerNormBackward", "normalizedShape"),
+             return false);
+    OP_CHECK(mean != nullptr, ReportNullPointerError("aclnnAdaLayerNormBackward", "mean"), return false);
+    OP_CHECK(rstd != nullptr, ReportNullPointerError("aclnnAdaLayerNormBackward", "rstd"), return false);
+    OP_CHECK(scale != nullptr, ReportNullPointerError("aclnnAdaLayerNormBackward", "scale"), return false);
+    OP_CHECK(shift != nullptr, ReportNullPointerError("aclnnAdaLayerNormBackward", "shift"), return false);
     return true;
 }
 
@@ -698,6 +699,7 @@ aclnnStatus aclnnAdaLayerNormBackwardGetWorkspaceSize(
     const aclTensor* biasOptional, aclTensor* gradInputOut, aclTensor* gradScaleOut, aclTensor* gradShiftOut,
     aclTensor* gradWeightOut, aclTensor* gradBiasOut, uint64_t* workspaceSize, aclOpExecutor** executor)
 {
+    OP_CHECK_COMM_INPUT(workspaceSize, executor);
     L2_DFX_PHASE_1(aclnnAdaLayerNormBackward,
                    DFX_IN(gradOut, input, normalizedShape, rstd, mean, scale, shift, weightOptional, biasOptional),
                    DFX_OUT(gradInputOut, gradScaleOut, gradShiftOut, gradWeightOut, gradBiasOut));

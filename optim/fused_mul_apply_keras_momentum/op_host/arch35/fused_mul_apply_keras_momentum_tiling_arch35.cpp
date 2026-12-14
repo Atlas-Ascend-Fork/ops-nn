@@ -476,8 +476,7 @@ ge::graphStatus TilingPrepareForFmakm(gert::TilingParseContext* context)
     auto ap = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ap.GetCoreNumAiv();
     ap.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfo->ubSize);
-    OP_CHECK_IF(compileInfo->ubSize == 0,
-                OP_LOGE_FOR_INVALID_VALUE("FusedMulApplyKerasMomentum", "ubSize", "0", "greater than 0"),
+    OP_CHECK_IF(compileInfo->ubSize == 0, OP_LOGE(context, "Expected a positive platform UB size, but got 0 bytes."),
                 return ge::GRAPH_FAILED);
     return GRAPH_SUCCESS;
 }

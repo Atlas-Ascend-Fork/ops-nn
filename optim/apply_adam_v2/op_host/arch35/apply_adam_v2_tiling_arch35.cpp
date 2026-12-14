@@ -227,10 +227,7 @@ static constexpr const char* INPUT_NAMES[] = {
 
 static ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    OP_LOGE(opName, "ApplyAdamV2: %s", reason.c_str());
     return ge::GRAPH_FAILED;
 }
 
@@ -530,10 +527,10 @@ ge::graphStatus ApplyAdamV2Tiling::DoTilingAndSet()
             tiling->adamModeFlag, tiling->clipCoeff);
 
     for (int64_t i = 0; i < num_in; i++)
-        OP_LOGI(ctx_->GetNodeName(), "TilingData input[%ld]: shape=%s stride=%s", i,
+        OP_LOGD(ctx_->GetNodeName(), "TilingData input[%ld]: shape=%s stride=%s", i,
                 Arr2String(tiling->inputShapes[i], R).c_str(), Arr2String(tiling->inputStrides[i], R).c_str());
     for (int64_t i = 0; i < num_out; i++)
-        OP_LOGI(ctx_->GetNodeName(), "TilingData output[%ld]: shape=%s stride=%s", i,
+        OP_LOGD(ctx_->GetNodeName(), "TilingData output[%ld]: shape=%s stride=%s", i,
                 Arr2String(tiling->outputShapes[i], R).c_str(), Arr2String(tiling->outputStrides[i], R).c_str());
 
     return GRAPH_SUCCESS;
@@ -547,9 +544,13 @@ ge::graphStatus ApplyAdamV2Tiling::RunTiling()
     // Five aligned buffers must each hold at least one FP32 value.
     if (core_num_ == 0 || core_num_ > std::numeric_limits<uint32_t>::max() || ub_size_ < kPhysNodes * 32 ||
         ub_size_ > std::numeric_limits<uint32_t>::max() || (adam_mode_flag_ != 0 && adam_mode_flag_ != 1)) {
-        return ReportTilingFailure(ctx_->GetNodeName(),
-                                   "Invalid tiling configuration: coreNum=" + std::to_string(core_num_) + ", ubSize=" +
-                                       std::to_string(ub_size_) + ", adamModeFlag=" + std::to_string(adam_mode_flag_));
+        return ReportTilingFailure(
+            ctx_->GetNodeName(),
+            "Invalid tiling configuration: coreNum=" + std::to_string(core_num_) +
+                ", ubSize=" + std::to_string(ub_size_) + " bytes, adamModeFlag=" + std::to_string(adam_mode_flag_) +
+                ". Expected coreNum in [1, " + std::to_string(std::numeric_limits<uint32_t>::max()) + "], UB in [" +
+                std::to_string(kPhysNodes * 32) + ", " + std::to_string(std::numeric_limits<uint32_t>::max()) +
+                "] bytes and adamModeFlag 0 or 1.");
     }
     ge::graphStatus ret = GetShapeInfo();
     if (ret != GRAPH_SUCCESS) {

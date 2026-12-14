@@ -43,16 +43,19 @@ namespace ops {
 // ---------------------------------------------------------------------------
 ge::graphStatus InferDataTypeForLpNormReduceV2(gert::InferDataTypeContext* context)
 {
-    if (context == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_IF(context == nullptr, OP_LOGE("LpNormReduceV2", "LpNormReduceV2: infer-dtype context is null."),
+                return ge::GRAPH_FAILED);
     const ge::DataType xDtype = context->GetInputDataType(0);
     OP_CHECK_IF(xDtype != ge::DT_FLOAT16 && xDtype != ge::DT_FLOAT && xDtype != ge::DT_BF16,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "x",
                                                       ge::TypeUtils::DataTypeToSerialString(xDtype),
                                                       "only DT_FLOAT16/DT_FLOAT/DT_BF16 are supported on ascend950"),
                 return ge::GRAPH_FAILED);
-    return context->SetOutputDataType(0, xDtype);
+    const auto status = context->SetOutputDataType(0, xDtype);
+    if (status != ge::GRAPH_SUCCESS) {
+        OP_LOGE(context, "LpNormReduceV2: failed to set the inferred dtype of output y, status=%u.", status);
+    }
+    return status;
 }
 
 // IMPL_OP(LpNormReduceV2).InferDataType(func):

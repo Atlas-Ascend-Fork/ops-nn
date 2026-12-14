@@ -39,16 +39,7 @@ static ge::graphStatus InferShape4SoftShrinkGrad(gert::InferShapeContext* contex
 
     gert::Shape* outputShape = context->GetOutputShape(0);
     if (outputShape == nullptr) {
-        const std::string msgOpName = std::string(((context) == nullptr || (context)->GetNodeName() == nullptr ?
-                                                       "soft_shrink_grad" :
-                                                       (context)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                               "InferShape framework object outputShape is unavailable; check the operator "
-                               "registration and context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "InferShape framework object outputShape is unavailable; "
-                                                         "check the operator registration and context construction."}));
+        OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "output_y");
         return ge::GRAPH_FAILED;
     };
 

@@ -45,9 +45,11 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "Expected a positive AIV core count, but got 0."),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "Expected a positive platform UB size, but got 0 bytes."),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -67,8 +69,10 @@ static ge::graphStatus MaxPoolGradGradWithArgmaxTilingFunc(gert::TilingContext* 
     // 1. 获取平台信息
     uint64_t ubSize = 0;
     int64_t coreNum = 0;
-    OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+    const auto platformStatus = GetPlatformInfo(context, ubSize, coreNum);
+    if (platformStatus != ge::GRAPH_SUCCESS) {
+        return platformStatus;
+    }
 
     // 2. 获取输入 shape（x=0, grad=1, argmax=2）
     auto xShapePtr = context->GetInputShape(0);
@@ -165,8 +169,10 @@ static ge::graphStatus MaxPoolGradGradWithArgmaxTilingFunc(gert::TilingContext* 
         tiling->gradBatchStride = 0;
         tiling->argmaxBatchStride = 0;
         context->SetBlockDim(1);
-        OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
-                    return ge::GRAPH_FAILED);
+        const auto workspaceStatus = GetWorkspaceSize(context);
+        if (workspaceStatus != ge::GRAPH_SUCCESS) {
+            return workspaceStatus;
+        }
         uint64_t tilingKey = GET_TPL_TILING_KEY(MAXPOOL_GRAD_GRAD_MODE_LOCAL);
         context->SetTilingKey(tilingKey);
         return ge::GRAPH_SUCCESS;
@@ -191,7 +197,9 @@ static ge::graphStatus MaxPoolGradGradWithArgmaxTilingFunc(gert::TilingContext* 
 
     // 12. 设置 LocalMemory
     OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-                OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "Platform UB size must exceed %lu reserved bytes, but got %lu bytes.",
+                        static_cast<uint64_t>(DCACHE_SIZE + STATIC_UB_ESTIMATE), ubSize),
+                return ge::GRAPH_FAILED);
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetLocalMemorySize failed"), return ge::GRAPH_FAILED);
 
@@ -200,10 +208,7 @@ static ge::graphStatus MaxPoolGradGradWithArgmaxTilingFunc(gert::TilingContext* 
     context->SetTilingKey(tilingKey);
 
     // 14. Workspace
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
-                return ge::GRAPH_FAILED);
-
-    return ge::GRAPH_SUCCESS;
+    return GetWorkspaceSize(context);
 }
 
 static ge::graphStatus TilingParseForMaxPoolGradGradWithArgmax([[maybe_unused]] gert::TilingParseContext* context)

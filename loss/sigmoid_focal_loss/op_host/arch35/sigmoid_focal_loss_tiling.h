@@ -108,7 +108,7 @@ struct SigmoidFocalLossBranch4TilingInputs {
 };
 
 // Computes the non-empty EleWise split. Reduction-only fields remain zero.
-void ComputeBranch0Tiling(const SigmoidFocalLossBranch0TilingInputs& inputs, SigmoidFocalLossTilingData& output,
+bool ComputeBranch0Tiling(const SigmoidFocalLossBranch0TilingInputs& inputs, SigmoidFocalLossTilingData& output,
                           uint64_t& tilingKey, uint32_t& blockDim, uint64_t& userWorkspaceBytes);
 
 // Computes the empty EleWise route without entering UB or multicore splitting.
@@ -120,11 +120,11 @@ void ComputeBranch2Tiling(const SigmoidFocalLossBranch2TilingInputs& inputs, Sig
                           uint64_t& tilingKey, uint32_t& blockDim, uint64_t& userWorkspaceBytes);
 
 // Computes EMPTY_R before non-empty Reduction splitting or Group routing.
-void ComputeBranch3Tiling(const SigmoidFocalLossBranch3TilingInputs& inputs, SigmoidFocalLossTilingData& output,
+bool ComputeBranch3Tiling(const SigmoidFocalLossBranch3TilingInputs& inputs, SigmoidFocalLossTilingData& output,
                           uint64_t& tilingKey, uint32_t& blockDim, uint64_t& userWorkspaceBytes);
 
 // Computes Group Reduction or conservatively falls back to key 2.
-void ComputeBranch4Tiling(const SigmoidFocalLossBranch4TilingInputs& inputs, SigmoidFocalLossTilingData& output,
+bool ComputeBranch4Tiling(const SigmoidFocalLossBranch4TilingInputs& inputs, SigmoidFocalLossTilingData& output,
                           uint64_t& tilingKey, uint32_t& blockDim, uint64_t& workspaceBytes, uint32_t& scheduleMode);
 
 } // namespace optiling

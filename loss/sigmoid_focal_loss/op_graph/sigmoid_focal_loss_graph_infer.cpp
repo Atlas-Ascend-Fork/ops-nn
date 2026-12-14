@@ -16,6 +16,7 @@
  */
 
 #include "exe_graph/runtime/infer_datatype_context.h"
+#include "op_common/log/log.h"
 #include "register/op_impl_registry.h"
 
 namespace ops {
@@ -27,10 +28,13 @@ constexpr size_t kOutputYIndex = 0;
 
 ge::graphStatus InferDataTypeForSigmoidFocalLoss(gert::InferDataTypeContext* context)
 {
-    if (context == nullptr) {
-        return ge::GRAPH_FAILED;
+    OP_CHECK_IF(context == nullptr, OP_LOGE("SigmoidFocalLoss", "SigmoidFocalLoss: infer-dtype context is null."),
+                return ge::GRAPH_FAILED);
+    const auto status = context->SetOutputDataType(kOutputYIndex, context->GetInputDataType(kPredIndex));
+    if (status != ge::GRAPH_SUCCESS) {
+        OP_LOGE(context, "SigmoidFocalLoss: failed to set the inferred dtype of output y, status=%u.", status);
     }
-    return context->SetOutputDataType(kOutputYIndex, context->GetInputDataType(kPredIndex));
+    return status;
 }
 } // namespace
 

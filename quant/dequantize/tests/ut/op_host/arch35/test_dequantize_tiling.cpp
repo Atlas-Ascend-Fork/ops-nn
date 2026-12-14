@@ -416,10 +416,10 @@ TEST_F(DequantizeTilingTest, case26_ub_size_layout_fail)
     ExecuteTestCase(ctx, GRAPH_FAILED);
     const auto errors = error_message::GetErrMgrRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_STREQ(errors[0].error_id.get(), "EZ1008");
-    const string reason = GetErrorArg(errors[0], "reason");
-    EXPECT_NE(reason.find("ubSize 656"), string::npos);
-    EXPECT_NE(reason.find("required bytes 800"), string::npos);
+    EXPECT_STREQ(errors[0].error_id.get(), "EZ9999");
+    ASSERT_NE(errors[0].error_message, nullptr);
+    EXPECT_NE(string(errors[0].error_message.get()).find("requires at least 800 UB bytes per core, but got 656 bytes"),
+              string::npos);
 }
 
 // case27: empty x path with ubSize above metadata but too small for one output element
@@ -437,10 +437,10 @@ TEST_F(DequantizeTilingTest, case27_empty_x_ub_size_layout_fail)
     ExecuteTestCase(ctx, GRAPH_FAILED);
     const auto errors = error_message::GetErrMgrRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_STREQ(errors[0].error_id.get(), "EZ1008");
-    const string reason = GetErrorArg(errors[0], "reason");
-    EXPECT_NE(reason.find("ubSize 656"), string::npos);
-    EXPECT_NE(reason.find("required bytes 800"), string::npos);
+    EXPECT_STREQ(errors[0].error_id.get(), "EZ9999");
+    ASSERT_NE(errors[0].error_message, nullptr);
+    EXPECT_NE(string(errors[0].error_message.get()).find("requires at least 800 UB bytes per core, but got 656 bytes"),
+              string::npos);
 }
 
 // case28: range input rank must equal x rank in broadcast check

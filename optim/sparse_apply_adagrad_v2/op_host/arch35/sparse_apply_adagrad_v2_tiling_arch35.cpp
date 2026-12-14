@@ -75,10 +75,12 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
 static ge::graphStatus SparseApplyAdagradV2TilingFunc(gert::TilingContext* context)
 {
     OP_LOGD(context, "Enter TilingSparseApplyAdagradV2");
-    uint64_t ubSize;
-    int64_t coreNum;
-    OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+    uint64_t ubSize = 0;
+    int64_t coreNum = 0;
+    const auto platformStatus = GetPlatformInfo(context, ubSize, coreNum);
+    if (platformStatus != ge::GRAPH_SUCCESS) {
+        return platformStatus;
+    }
 
     auto varShape = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, varShape);
@@ -244,23 +246,20 @@ static ge::graphStatus SparseApplyAdagradV2TilingFunc(gert::TilingContext* conte
 
     bool updateSlots = GetUpdateSlotsAttr(context);
 
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
-                return ge::GRAPH_FAILED);
+    const auto workspaceStatus = GetWorkspaceSize(context);
+    if (workspaceStatus != ge::GRAPH_SUCCESS) {
+        return workspaceStatus;
+    }
 
     SparseApplyAdagradV2TilingData* tiling = context->GetTilingData<SparseApplyAdagradV2TilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
     errno_t memsetRet = memset_s(tiling, sizeof(SparseApplyAdagradV2TilingData), 0,
                                  sizeof(SparseApplyAdagradV2TilingData));
-    OP_CHECK_IF(memsetRet != EOK,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{
-                        context->GetNodeName() == nullptr ? "SparseApplyAdagradV2" : context->GetNodeName(),
-                        (std::string("SparseApplyAdagradV2TilingFunc failed to initialize the tiling data buffer; "
-                                     "memset_s returned ") +
-                         std::to_string(memsetRet) + ".")
-                            .c_str()})),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        memsetRet != EOK,
+        OP_LOGE(context, "SparseApplyAdagradV2: Failed to clear %zu bytes of tiling data. memset_s returned %d.",
+                sizeof(SparseApplyAdagradV2TilingData), memsetRet),
+        return ge::GRAPH_FAILED);
 
     tiling->N = N;
     tiling->innerDim = innerDim;

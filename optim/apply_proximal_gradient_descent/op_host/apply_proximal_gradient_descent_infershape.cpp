@@ -38,7 +38,8 @@ static ge::graphStatus InferShape4ApplyProximalGradientDescent(gert::InferShapeC
                 return ge::GRAPH_FAILED);
     gert::Shape* outShape = context->GetOutputShape(0);
     if (outShape == nullptr) {
-        return ReportInferenceFailure(context->GetNodeName(), "Output var shape storage is nullptr");
+        OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "output var");
+        return ge::GRAPH_FAILED;
     }
     using namespace ApplyProximalGradientDescentCheck;
     for (size_t i = 0; i < INPUT_COUNT; ++i) {

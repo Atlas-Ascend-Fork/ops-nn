@@ -13,10 +13,12 @@
  * \brief
  */
 
+#include <algorithm>
 #include <vector>
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "infershape_broadcast_util.h"
+#include "util/shape_util.h"
 
 using namespace Ops::Base;
 using namespace ge;
@@ -27,6 +29,28 @@ namespace ops {
 // 属声明宽松, 不作为支持面依据。
 constexpr size_t IN_NUM = 7;
 constexpr size_t OUT_NUM = 1;
+
+static bool CheckBroadcastInput(const gert::InferShapeContext* context, const gert::Shape& broadcastShape,
+                                const gert::Shape& input, size_t index)
+{
+    if (IsUnknownRank(broadcastShape) || IsUnknownRank(input)) {
+        return true;
+    }
+    const size_t broadcastRank = broadcastShape.GetDimNum();
+    const size_t inputRank = input.GetDimNum();
+    for (size_t offset = 1; offset <= std::min(broadcastRank, inputRank); ++offset) {
+        const int64_t broadcastDim = broadcastShape.GetDim(broadcastRank - offset);
+        const int64_t inputDim = input.GetDim(inputRank - offset);
+        if (broadcastDim != inputDim && broadcastDim != 1 && inputDim != 1 && broadcastDim != -1 && inputDim != -1) {
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                context->GetNodeName(), "input[" + std::to_string(index) + "]", ToString(input),
+                "Cannot broadcast with the previous inputs' shape " + ToString(broadcastShape) + " at axis " +
+                    std::to_string(inputRank - offset));
+            return false;
+        }
+    }
+    return true;
+}
 
 static ge::graphStatus InferShape4LambUpdateWithLrV2(gert::InferShapeContext* context)
 {
@@ -45,8 +69,9 @@ static ge::graphStatus InferShape4LambUpdateWithLrV2(gert::InferShapeContext* co
     bcShape = *inShapes[0];
     for (size_t i = 1; i < inShapes.size(); i++) {
         gert::Shape tmp;
-        OP_CHECK_IF(!BroadcastShape(&bcShape, inShapes[i], &tmp),
-                    OP_LOGE(context->GetNodeName(), "input shapes cannot broadcast together"), return ge::GRAPH_FAILED);
+        if (!CheckBroadcastInput(context, bcShape, *inShapes[i], i) || !BroadcastShape(&bcShape, inShapes[i], &tmp)) {
+            return ge::GRAPH_FAILED;
+        }
         bcShape = tmp;
     }
     // 标量归一: 全标量输入 broadcast 得 0 维空 shape (), 与 A2 的 shape_util.scalar2tensor_one

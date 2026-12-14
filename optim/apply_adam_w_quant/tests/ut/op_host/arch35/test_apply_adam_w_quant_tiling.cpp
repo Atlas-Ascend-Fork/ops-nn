@@ -23,6 +23,7 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "../../../../op_host/arch35/apply_adam_w_quant_tiling_arch35.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "log/log.h"
 #include "ut_op_common.h"
 #include "register/op_impl_registry.h"
@@ -48,7 +49,8 @@ protected:
 static void Arch35TilingTest(std::initializer_list<int64_t> varShape,    // var/grad/m/v 同 shape
                              std::initializer_list<int64_t> absmaxShape, // absmax_m/absmax_v shape
                              int64_t blockSize, ge::DataType varGradDtype, const ge::graphStatus expectStatus,
-                             uint64_t tilingKeyValue, uint64_t expectedLastBlockSize = 0)
+                             uint64_t tilingKeyValue, uint64_t expectedLastBlockSize = 0, uint32_t aivCoreNum = 64,
+                             uint64_t ubBytes = 245760)
 {
     std::string opType("ApplyAdamWQuant");
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
@@ -68,6 +70,8 @@ static void Arch35TilingTest(std::initializer_list<int64_t> varShape,    // var/
     map<string, string> intrinsics;
     map<string, string> socVersion = {{"Short_SoC_version", "ASCEND950"}};
     GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics, socVersion);
+    soc_infos["ai_core_cnt"] = std::to_string(aivCoreNum);
+    aicore_spec["ub_size"] = std::to_string(ubBytes);
 
     fe::PlatFormInfos platform_info;
     platform_info.Init();
@@ -196,4 +200,30 @@ TEST_F(ApplyAdamWQuantArch35Tiling, arch35_invalid_block_size_rejected)
 {
     // block_size != 256 应被拒绝
     Arch35TilingTest({96, 256}, {96}, 128, ge::DT_FLOAT, ge::GRAPH_FAILED, 0);
+}
+
+TEST_F(ApplyAdamWQuantArch35Tiling, arch35_invalid_platform_resources_report_internal_error)
+{
+    struct PlatformCase {
+        uint32_t aivCoreNum;
+        uint64_t ubBytes;
+        const char* message;
+    };
+    const PlatformCase cases[] = {
+        {0, 245760, "Expected a positive platform AIV core count, but got 0."},
+        {64, 0, "Expected a positive platform UB size, but got 0 bytes."},
+        {64, 2048, "Platform UB size 2048 bytes must exceed the 2048-byte Qmap reservation."},
+        {64, 4096, "Platform UB size is 4096 bytes. One block needs"},
+    };
+    auto& errors = ErrorManager::GetInstance();
+    ASSERT_EQ(errors.Init(), 0);
+    for (const auto& test : cases) {
+        SCOPED_TRACE(test.message);
+        (void)errors.GetRawErrorMessages();
+        Arch35TilingTest({96, 256}, {96}, 256, ge::DT_FLOAT, ge::GRAPH_FAILED, 0, 0, test.aivCoreNum, test.ubBytes);
+        const auto reports = errors.GetRawErrorMessages();
+        ASSERT_EQ(reports.size(), 1U);
+        EXPECT_EQ(reports[0].error_id, "EZ9999");
+        EXPECT_NE(reports[0].error_message.find(test.message), std::string::npos);
+    }
 }

@@ -172,7 +172,7 @@ TEST(ApplyProximalGradientDescentErrorCodes, InferDtypeReportsOneSpecificError)
     EXPECT_EQ(impl->infer_datatype(nullptr), ge::GRAPH_FAILED);
     const auto errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1014");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
 }
 
 TEST(ApplyProximalGradientDescentErrorCodes, InferShapeReportsOneSpecificError)
@@ -182,7 +182,7 @@ TEST(ApplyProximalGradientDescentErrorCodes, InferShapeReportsOneSpecificError)
     ASSERT_NE(impl->infer_shape, nullptr);
     auto& manager = ErrorManager::GetInstance();
     ASSERT_EQ(manager.Init(), 0);
-    const char* codes[] = {"EZ0010", "EZ0009", "EZ0004", "EZ1014"};
+    const char* codes[] = {"EZ0010", "EZ0009", "EZ0004", "EZ0004"};
     for (int scenario = 0; scenario < 4; ++scenario) {
         SCOPED_TRACE(scenario);
         gert::Shape tensor{16}, scalar{1}, different{8}, invalidScalar{2}, output, outputM;
@@ -215,5 +215,5 @@ TEST(ApplyProximalGradientDescentErrorCodes, InferShapeReportsOneSpecificError)
     EXPECT_EQ(impl->infer_shape(nullptr), ge::GRAPH_FAILED);
     const auto errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1014");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
 }

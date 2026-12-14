@@ -10,7 +10,6 @@
 
 #include <vector>
 #include <gtest/gtest.h>
-#include "base/err_msg.h"
 #include "base/context_builder/op_infer_datatype_context_builder.h"
 #include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "../../../op_graph/inplace_apply_ftrl_proto.h"
@@ -20,21 +19,7 @@ ge::graphStatus InferDataTypeForInplaceApplyFtrl(gert::InferDataTypeContext* con
 }
 
 namespace {
-class InplaceApplyFtrlInferDtype : public testing::Test {
-protected:
-    static void SetUpTestSuite()
-    {
-        // Graph UT does not load the nnopbase catalog that defines EZ1014.
-        constexpr char errorCodes[] = R"json({"error_info_list":[
-            {"errClass":"Nnopbase Errors","errTitle":"Execution_Error",
-             "ErrCode":"EZ1014",
-             "ErrMessage":"Failed to execute operator %s. Reason: %s.",
-             "Arglist":"opName, reason",
-             "suggestion":{"Possible Cause":"N/A","Solution":"N/A"}}
-        ]})json";
-        ASSERT_EQ(error_message::RegisterFormatErrorMessage(errorCodes, sizeof(errorCodes) - 1), 0);
-    }
-};
+class InplaceApplyFtrlInferDtype : public testing::Test {};
 
 auto BuildDtypeContext(ge::DataType dtype, size_t outputs = 3, int changedInput = -1)
 {
@@ -70,11 +55,11 @@ TEST_F(InplaceApplyFtrlInferDtype, MissingOutputSlotsFailOnce)
         SCOPED_TRACE(outputs);
         auto holder = BuildDtypeContext(ge::DT_FLOAT, outputs);
         ASSERT_NE(holder.GetContext(), nullptr);
-        ExpectDtypeError(holder.GetContext(), "EZ1014");
+        ExpectDtypeError(holder.GetContext(), "EZ9999");
     }
 }
 
-TEST_F(InplaceApplyFtrlInferDtype, RejectsNullContext) { ExpectDtypeError(nullptr, "EZ1014"); }
+TEST_F(InplaceApplyFtrlInferDtype, RejectsNullContext) { ExpectDtypeError(nullptr, "EZ9999"); }
 
 TEST_F(InplaceApplyFtrlInferDtype, RejectsUnsupportedAndMixedDtypesOnce)
 {
