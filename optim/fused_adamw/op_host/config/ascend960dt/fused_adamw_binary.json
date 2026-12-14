@@ -2,7 +2,7 @@
   "op_type": "FusedAdamw",
   "op_list": [
     {
-      "bin_filename": "FusedAdamW_bfloat16_step_fp32_740383297b4e277411a161d866515ffa9f511bc5",
+      "bin_filename": "FusedAdamw_bfloat16_step_fp32_740383297b4e277411a161d866515ffa9f511bc5",
       "inputs": [
         [
           {
@@ -162,7 +162,7 @@
       ]
     },
     {
-      "bin_filename": "FusedAdamW_float16_step_fp32_2ffc027c964e8d5a70dfb5c3288776eb8087e492",
+      "bin_filename": "FusedAdamw_float16_step_fp32_2ffc027c964e8d5a70dfb5c3288776eb8087e492",
       "inputs": [
         [
           {
@@ -244,7 +244,7 @@
       "outputs": [
         [
           {
-            "name": "params_ref",
+            "name": "params",
             "index": 0,
             "dtype": "float16",
             "format": "ND",
@@ -254,7 +254,7 @@
         ],
         [
           {
-            "name": "exp_avgs_ref",
+            "name": "exp_avgs",
             "index": 1,
             "dtype": "float16",
             "format": "ND",
@@ -264,7 +264,7 @@
         ],
         [
           {
-            "name": "exp_avg_sqs_ref",
+            "name": "exp_avg_sqs",
             "index": 2,
             "dtype": "float16",
             "format": "ND",
@@ -274,7 +274,7 @@
         ],
         [
           {
-            "name": "max_exp_avg_sqs_ref",
+            "name": "max_exp_avg_sqs",
             "index": 3,
             "dtype": "float16",
             "format": "ND",
@@ -322,7 +322,7 @@
       ]
     },
     {
-      "bin_filename": "FusedAdamW_float32_step_fp32_1d07c3c28ddd5eb0e925371c1891493eebafc856",
+      "bin_filename": "FusedAdamw_float32_step_fp32_1d07c3c28ddd5eb0e925371c1891493eebafc856",
       "inputs": [
         [
           {
@@ -404,7 +404,7 @@
       "outputs": [
         [
           {
-            "name": "params_ref",
+            "name": "params",
             "index": 0,
             "dtype": "float32",
             "format": "ND",
@@ -414,7 +414,7 @@
         ],
         [
           {
-            "name": "exp_avgs_ref",
+            "name": "exp_avgs",
             "index": 1,
             "dtype": "float32",
             "format": "ND",
@@ -424,7 +424,7 @@
         ],
         [
           {
-            "name": "exp_avg_sqs_ref",
+            "name": "exp_avg_sqs",
             "index": 2,
             "dtype": "float32",
             "format": "ND",
@@ -434,7 +434,7 @@
         ],
         [
           {
-            "name": "max_exp_avg_sqs_ref",
+            "name": "max_exp_avg_sqs",
             "index": 3,
             "dtype": "float32",
             "format": "ND",
@@ -482,7 +482,7 @@
       ]
     },
     {
-      "bin_filename": "FusedAdamW_bfloat16_step_int64_6e70a3d9ed7ddbddbce75a4a28469d3d6ea06a38",
+      "bin_filename": "FusedAdamw_bfloat16_step_int64_6e70a3d9ed7ddbddbce75a4a28469d3d6ea06a38",
       "inputs": [
         [
           {
@@ -564,7 +564,7 @@
       "outputs": [
         [
           {
-            "name": "params_ref",
+            "name": "params",
             "index": 0,
             "dtype": "bfloat16",
             "format": "ND",
@@ -574,7 +574,7 @@
         ],
         [
           {
-            "name": "exp_avgs_ref",
+            "name": "exp_avgs",
             "index": 1,
             "dtype": "bfloat16",
             "format": "ND",
@@ -584,7 +584,7 @@
         ],
         [
           {
-            "name": "exp_avg_sqs_ref",
+            "name": "exp_avg_sqs",
             "index": 2,
             "dtype": "bfloat16",
             "format": "ND",
@@ -594,7 +594,7 @@
         ],
         [
           {
-            "name": "max_exp_avg_sqs_ref",
+            "name": "max_exp_avg_sqs",
             "index": 3,
             "dtype": "bfloat16",
             "format": "ND",
@@ -642,7 +642,7 @@
       ]
     },
     {
-      "bin_filename": "FusedAdamW_float16_step_int64_7bce0caba868eaf429c24b180f48973f0792d78d",
+      "bin_filename": "FusedAdamw_float16_step_int64_7bce0caba868eaf429c24b180f48973f0792d78d",
       "inputs": [
         [
           {
@@ -724,7 +724,7 @@
       "outputs": [
         [
           {
-            "name": "params_ref",
+            "name": "params",
             "index": 0,
             "dtype": "float16",
             "format": "ND",
@@ -734,7 +734,7 @@
         ],
         [
           {
-            "name": "exp_avgs_ref",
+            "name": "exp_avgs",
             "index": 1,
             "dtype": "float16",
             "format": "ND",
@@ -744,7 +744,7 @@
         ],
         [
           {
-            "name": "exp_avg_sqs_ref",
+            "name": "exp_avg_sqs",
             "index": 2,
             "dtype": "float16",
             "format": "ND",
@@ -754,7 +754,7 @@
         ],
         [
           {
-            "name": "max_exp_avg_sqs_ref",
+            "name": "max_exp_avg_sqs",
             "index": 3,
             "dtype": "float16",
             "format": "ND",
@@ -802,7 +802,7 @@
       ]
     },
     {
-      "bin_filename": "FusedAdamW_float32_step_int64_7bce0caba868eaf429c24b180f48973f0792d78d",
+      "bin_filename": "FusedAdamw_float32_step_int64_7bce0caba868eaf429c24b180f48973f0792d78d",
       "inputs": [
         [
           {
@@ -884,7 +884,7 @@
       "outputs": [
         [
           {
-            "name": "params_ref",
+            "name": "params",
             "index": 0,
             "dtype": "float32",
             "format": "ND",
@@ -894,7 +894,7 @@
         ],
         [
           {
-            "name": "exp_avgs_ref",
+            "name": "exp_avgs",
             "index": 1,
             "dtype": "float32",
             "format": "ND",
@@ -904,7 +904,7 @@
         ],
         [
           {
-            "name": "exp_avg_sqs_ref",
+            "name": "exp_avg_sqs",
             "index": 2,
             "dtype": "float32",
             "format": "ND",
@@ -914,7 +914,7 @@
         ],
         [
           {
-            "name": "max_exp_avg_sqs_ref",
+            "name": "max_exp_avg_sqs",
             "index": 3,
             "dtype": "float32",
             "format": "ND",

@@ -1943,6 +1943,8 @@ HPTG3@ops-nn:
         - ops/ops-nn/loss/mse_loss/examples/
         - ops/ops-nn/loss/sparse_softmax_cross_entropy_with_logits/tests/
         - ops/ops-nn/optim/apply_adam_w/examples/
+        - ops/ops-nn/optim/apply_fused_ema_adam/op_host/apply_fused_ema_adam_def.cpp
+        - ops/ops-nn/optim/fused_sgd/op_host/fused_sgd_def.cpp
       non_delivery: null
       open_source: null
 
