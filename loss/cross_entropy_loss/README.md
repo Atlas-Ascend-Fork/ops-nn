@@ -90,7 +90,10 @@
 
 ### 空Tensor与零长维
 
-- 动态Shape声明（DynamicShapeSupportFlag与DynamicRankSupportFlag均为true）下，Shape推导不显式拒绝N为0或C为0的输入；此类边界输入的行为（如loss是否为空Tensor、mean归约是否得到NaN）未在仓内用例覆盖，调用方不应依赖其具体取值。
+- 动态Shape声明（DynamicShapeSupportFlag与DynamicRankSupportFlag均为true）下，Shape推导不拒绝N为0或C为0的输入；N为0时，loss在reduction为none时为空Tensor（shape为[0]），log_prob为空Tensor（shape为[0,C]）。
+- 在<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>上，N为0（C大于0或C为0）时算子不进行实际计算，reduction为mean时loss[0]为NaN，为sum时loss[0]为0；N不为0且C为0时返回错误码561002。
+- 在<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>上，N为0或C为0时，除上述输出shape外的行为未在仓内用例覆盖，调用方不应依赖其具体取值。
+- 上述边界输入均未在仓内用例覆盖。
 
 ### 动态Shape与动态Rank
 

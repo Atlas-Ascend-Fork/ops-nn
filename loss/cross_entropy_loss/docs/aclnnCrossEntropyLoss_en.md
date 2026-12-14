@@ -390,7 +390,14 @@ aclnnStatus aclnnCrossEntropyLoss(
   - The data formats of all inputs and outputs are ND.
   - The four outputs have the same data type as input. The shape of lossOut is determined by reductionOptional: [N] for "none" and [1] for "mean"/"sum"; logProbOut is always (N,C); zlossOut and lseForZlossOut are reserved outputs of placeholder shapes, with shape derivation fixed to [1].
   - The zloss feature is not implemented in the current version: lseSquareScaleForZloss and returnZloss take no effect (and are not validated); zlossOut and lseForZlossOut must be passed in with the [1] shape, the interface does not write their content, their values are undefined, and they must not be used as computation results.
-  - Empty tensors and zero-length dimensions: with the dynamic shape declaration, shape derivation does not explicitly reject inputs with N=0 or C=0; the behavior of such boundary inputs (for example, whether lossOut is an empty tensor, or whether mean reduction produces NaN) is not covered by in-repo test cases, and callers should not rely on any specific behavior.
+  - Empty tensors and zero-length dimensions: with the dynamic shape declaration, shape derivation does not reject inputs with N=0 or C=0. When N=0, lossOut is an empty tensor (shape [0]) if reductionOptional is "none", and logProbOut is an empty tensor (shape (0,C)). None of these boundary inputs is covered by in-repo test cases.
+
+  <!-- npu="950,960" id10 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: when N=0 (with C greater than 0 or equal to 0), the first-stage API aclnnCrossEntropyLossGetWorkspaceSize returns ACLNN_SUCCESS and the operator performs no actual computation; lossOut[0] is NaN when reductionOptional is "mean" and 0 when reductionOptional is "sum". When N is not 0 and C=0, the first-stage API returns ACLNN_ERR_INNER_TILING_ERROR (error code 561002).
+  <!-- end id10 -->
+  <!-- npu="A3,910b" id11 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: for inputs with N=0 or C=0, apart from the output shapes above, the return value of the first-stage API and the behavior in the execution stage are not covered by in-repo test cases, and callers should not rely on any specific behavior.
+  <!-- end id11 -->
   - Dynamic shape and dynamic rank: the operator declares support for dynamic shape and dynamic rank (both DynamicShapeSupportFlag and DynamicRankSupportFlag are true). When the input has an unknown rank (-2), lossOut and logProbOut are also derived as unknown rank; after concretization they must still satisfy the rank-2/rank-1 constraints above, otherwise shape derivation returns a validation failure. With dynamic shapes, reductionOptional determines the shape of lossOut: [N] for none and [1] for mean/sum.
 
   <!-- npu="950,960" id8 -->
