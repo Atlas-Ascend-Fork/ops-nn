@@ -19,11 +19,15 @@ __global__ __aicore__ void sparse_segment_sum_grad(GM_ADDR grad, GM_ADDR indices
                                                    GM_ADDR outputDim0, GM_ADDR output, GM_ADDR workspace,
                                                    GM_ADDR tiling)
 {
+    SetSysWorkspace(workspace);
     REGISTER_TILING_DEFAULT(SparseSegmentSumGradTilingData);
     GET_TILING_DATA_WITH_STRUCT(SparseSegmentSumGradTilingData, tilingData, tiling);
 
     if constexpr (schMode == MODE_SCATTER) {
-        Process<DTYPE_GRAD, DTYPE_INDICES, DTYPE_SEGMENT_IDS>(grad, indices, segmentIds, outputDim0, output,
-                                                              &tilingData);
+        GM_ADDR userWs = GetUserWorkspace(workspace);
+        if (userWs == nullptr) {
+            return;
+        }
+        Process<DTYPE_GRAD, DTYPE_INDICES, DTYPE_SEGMENT_IDS>(grad, indices, segmentIds, output, userWs, &tilingData);
     }
 }

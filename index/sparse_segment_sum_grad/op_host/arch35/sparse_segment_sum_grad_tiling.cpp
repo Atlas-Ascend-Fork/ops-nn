@@ -16,6 +16,7 @@
 #include "util/platform_util.h"
 #include "op_host/tiling_util.h"
 #include "op_host/tiling_templates_registry.h"
+#include <climits>
 #include "../../op_kernel/arch35/sparse_segment_sum_grad_tiling_data.h"
 #include "../../op_kernel/arch35/sparse_segment_sum_grad_tiling_key.h"
 
@@ -23,13 +24,43 @@ namespace optiling {
 
 using namespace Ops::NN::Optiling;
 
-constexpr uint32_t DCACHE_SIZE = 128 * 1024;
+constexpr uint32_t DCACHE_SIZE = 64 * 1024;
 constexpr uint32_t STATIC_UB_ESTIMATE = 0;
 constexpr uint32_t SCHEDULE_MODE_SERIAL = 1;
 constexpr uint32_t TWO_DIM = 2;
 constexpr uint32_t THREE_DIM = 3;
 
+// scatter 路径适用范围：inner 较小且输出不大时走确定性分片归并（O(N) 全核并行），
+// 其余形状走 gather 路径（行分区 + UB 缓存 indices，O(N) 扫描、j 序逐元素累加）。
+constexpr int64_t SCATTER_TOTAL_OUT_MAX = 65536;
+constexpr uint32_t SCATTER_MIN_JS_PER_CORE = 32;
+constexpr int64_t SCATTER_MAX_CORES = 63; // Fix A 验证：解除核数规避，恢复全核
+constexpr uint32_t GATHER_CORE_ELEMS = 1024;
+constexpr int64_t MIN_USER_WORKSPACE_BYTES = 256; // 保证 GetUserWorkspace 非空
+
 struct SparseSegmentSumGradCompileInfo {};
+
+// scatter acc workspace 链式乘积（cores × outputDim0 × accStrideRows × sizeof(int64)），带 INT64_MAX 溢出
+// 检查：任一步溢出返回 false，由调用方回落 gather（评审建议）
+static bool CalcScatterWorkspaceBytes(int64_t cores, int64_t outputDim0, int64_t accStrideRows, int64_t& outBytes)
+{
+    if (cores < 0 || outputDim0 < 0 || accStrideRows < 0) {
+        return false;
+    }
+    if (outputDim0 != 0 && cores > INT64_MAX / outputDim0) {
+        return false;
+    }
+    int64_t prod = cores * outputDim0;
+    if (accStrideRows != 0 && prod > INT64_MAX / accStrideRows) {
+        return false;
+    }
+    prod *= accStrideRows;
+    if (prod > INT64_MAX / static_cast<int64_t>(sizeof(int64_t))) {
+        return false;
+    }
+    outBytes = prod * static_cast<int64_t>(sizeof(int64_t));
+    return true;
+}
 
 static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, int64_t& coreNum)
 {
@@ -170,9 +201,8 @@ static ge::graphStatus GetShapeInfo(gert::TilingContext* context, int64_t& n, in
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
+static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context, int64_t userWorkspaceSize)
 {
-    int64_t userWorkspaceSize = 0;
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
     uint64_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
@@ -195,10 +225,49 @@ static ge::graphStatus SparseSegmentSumGradTilingFunc(gert::TilingContext* conte
     OP_CHECK_IF(GetShapeInfo(context, n, innerSize, outputDim0, totalOutputElements) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "GetShapeInfo error"), return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
-                return ge::GRAPH_FAILED);
-
-    int64_t needCoreNum64 = (n == 0) ? 1 : std::min(coreNum, n);
+    int64_t needCoreNum64;
+    int32_t pathMode;
+    int64_t userWorkspaceSize;
+    // scatter 可行性门限：kernel 侧 UB staging 是编译期固定预算（与 kernel 共用 SG_SCATTER_UB_BYTES），
+    // 仅当设备可用 UB（ubSize - DCACHE）能完整容纳时才允许 scatter，否则回落 gather（跨设备安全）
+    const int64_t availUB = static_cast<int64_t>(ubSize) - static_cast<int64_t>(DCACHE_SIZE);
+    const bool scatterUbFits = availUB >= static_cast<int64_t>(SG_SCATTER_UB_BYTES);
+    constexpr int64_t SCATTER_INNER_CEILING = static_cast<int64_t>(SG_SCATTER_VEC_INNER) - 4; // 编译期上限（4 垫尾）
+    if (n == 0) {
+        // n=0 空稀疏输入：直接走 gather 路径零填充输出，不分配 scatter 累加区、不执行屏障
+        pathMode = 1;
+        int64_t byElems = (totalOutputElements + GATHER_CORE_ELEMS - 1) / GATHER_CORE_ELEMS;
+        needCoreNum64 = std::min(coreNum, std::max<int64_t>(byElems, 1));
+        userWorkspaceSize = MIN_USER_WORKSPACE_BYTES;
+    } else if (scatterUbFits && innerSize <= SCATTER_INNER_CEILING && totalOutputElements <= SCATTER_TOTAL_OUT_MAX &&
+               n <= static_cast<int64_t>(INT32_MAX)) {
+        // scatter：每个核分到一段 j 区间，核内按 (row, j) 双键排序后归并到核私有累加区，
+        // 最后按核序归并。每个核至少分到 1 个 warp 的 j 数量。
+        // n ≤ INT32_MAX 守卫：scatter 的 jUb 用 int32 存储，超限会截断越界
+        pathMode = 0;
+        int64_t byWork = (n + SCATTER_MIN_JS_PER_CORE - 1) / SCATTER_MIN_JS_PER_CORE;
+        needCoreNum64 = std::min(std::min(coreNum, static_cast<int64_t>(SCATTER_MAX_CORES)),
+                                 std::max<int64_t>(byWork, 1));
+        // acc 每行 int64 槽位数与 kernel 侧 ScatterAccStride 一致（64B 行对齐，inner<=170 时 <=176），
+        // workspace = coreNum × od0 × stride，inner 小于 170 时不再放大到 GB 级；
+        // 链式乘积溢出（异常 outputDim0 等）时回落 gather
+        const int64_t accStrideRows = ((innerSize + 7) / 8) * 8;
+        int64_t wsBytes = 0;
+        if (CalcScatterWorkspaceBytes(needCoreNum64, outputDim0, accStrideRows, wsBytes)) {
+            userWorkspaceSize = wsBytes; // acc 为 int64 位模式存储
+        } else {
+            pathMode = 1;
+            int64_t byElems = (totalOutputElements + GATHER_CORE_ELEMS - 1) / GATHER_CORE_ELEMS;
+            needCoreNum64 = std::min(coreNum, std::max<int64_t>(byElems, 1));
+            userWorkspaceSize = MIN_USER_WORKSPACE_BYTES;
+        }
+    } else {
+        // gather：输出元素全局分区，各线程扫全量 indices（UB 分块缓存），寄存器累加。
+        pathMode = 1;
+        int64_t byElems = (totalOutputElements + GATHER_CORE_ELEMS - 1) / GATHER_CORE_ELEMS;
+        needCoreNum64 = std::min(coreNum, std::max<int64_t>(byElems, 1));
+        userWorkspaceSize = MIN_USER_WORKSPACE_BYTES;
+    }
     if (needCoreNum64 > static_cast<int64_t>(coreNum)) {
         needCoreNum64 = coreNum;
     }
@@ -206,6 +275,9 @@ static ge::graphStatus SparseSegmentSumGradTilingFunc(gert::TilingContext* conte
         needCoreNum64 = 1;
     }
     int32_t needCoreNum = static_cast<int32_t>(needCoreNum64);
+
+    OP_CHECK_IF(GetWorkspaceSize(context, userWorkspaceSize) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "GetWorkspaceSize error"), return ge::GRAPH_FAILED);
 
     SparseSegmentSumGradTilingData* tiling = context->GetTilingData<SparseSegmentSumGradTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
@@ -218,6 +290,7 @@ static ge::graphStatus SparseSegmentSumGradTilingFunc(gert::TilingContext* conte
     tiling->outputDim0 = outputDim0;
     tiling->totalOutputElements = totalOutputElements;
     tiling->needCoreNum = needCoreNum;
+    tiling->pathMode = pathMode;
 
     context->SetBlockDim(needCoreNum);
     context->SetScheduleMode(SCHEDULE_MODE_SERIAL);
