@@ -23,12 +23,14 @@ using namespace AscendC;
 
 // 动态第二遍启用双链的最大每核 tile 数：更大规模（HBM 级）shape 配对加载会打断 DMA 流水。
 constexpr int64_t DUAL_CHAIN_MAX_TILES_PER_CORE = 64;
-// 动态量化系数 q = dstTypeMax/amax 的溢出防护：amax 极小时（< dstTypeMax/FLT_MAX，如 E5M2 的
-// 57344 对应 1.7e-34）q 溢出为 Inf，x*q 产生 Inf/NaN。把分母钳到该安全下限后 q < FLT_MAX 恒有限；
-// 量化峰值 ≥ dstTypeMax 的元素由 SAT Cast 饱和到目标类型最大值——数学上正是正确输出（x=amax 处
-// 本应量化到 dstTypeMax，钳制分母只会让结果 ≥ 正确值，饱和截断后一致）。对 HiF8 的 dstTypeMax=15
-// 该下限留有 ~2e33 倍裕量，正常输入永不触发。
+// 动态量化系数 q = dstTypeMax/amax 的 fp32 表示边界：amax < dstTypeMax/FLT_MAX 时（如 E5M2 的
+// 57344 对应 1.7e-34）q 会溢出为 Inf。该区间内改用两步乘：(x * 2^64) * (dstTypeMax / (amax * 2^64))，
+// 第一步是精确的二次幂缩放（无舍入、无溢出），第二步系数保持在规格化区间、有效位不损失，结果与理想
+// x * dstTypeMax/amax 的相对误差仍 ≤ 1 ulp，且 x ≈ y * yScale 成立。旧实现把分母钳到该下限，
+// 会让整组 y 被整体缩小 floor/amax 倍（量化峰值达不到 dstTypeMax，SAT 不触发），与资料公式不符。
 constexpr float DYNAMIC_AMAX_FLOOR = 1.8e-34f; // > 57344/FLT_MAX ≈ 1.69e-34，覆盖最大 dstTypeMax
+// 两步乘的二次幂缩放因子（2^64）：次正规 amax 乘它后落在规格化区间，商系数不丢有效位。
+constexpr float TWO_POW_64 = 18446744073709551616.0f;
 // 第二遍首遍尾部保留的 tile 数（tensor 路反向复用 L2 热数据）。
 constexpr int64_t RETAINED_TAIL_NUM = 3;
 using namespace Ops::Base;

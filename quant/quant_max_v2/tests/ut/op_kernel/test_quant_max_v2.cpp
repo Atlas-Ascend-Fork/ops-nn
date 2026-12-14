@@ -139,6 +139,83 @@ TEST_F(quant_max_v2_test, dynamic_tensor_fp32_amax)
     AscendC::GmFree(tiling);
 }
 
+// 动态单张量（fp32 → E5M2, rint）且 amax 为次正规：q = dstTypeMax/amax 会溢出 fp32，
+// kernel 走两步乘 (x * 2^64) * (dstTypeMax / (amax * 2^64))，量化峰值仍应达到目标类型满量程。
+// E5M2 的 57344 编码为 0x7B（负数为 0xFB）；旧实现把分母钳到 1.8e-34，峰值只到 ~0.3，编码远非 0x7B。
+TEST_F(quant_max_v2_test, dynamic_tensor_fp32_subnormal_amax)
+{
+    constexpr int64_t rows = 256;
+    constexpr int64_t cols = 128;
+    constexpr int64_t count = rows * cols;
+    constexpr uint32_t blockDim = 2;
+    constexpr float maxValue = 1e-39f; // 次正规（< DYNAMIC_AMAX_FLOOR = 1.8e-34）
+
+    const size_t xSize = count * sizeof(float);
+    const size_t ySize = count;
+    const size_t amaxSize = sizeof(float);
+    const size_t yScaleSize = sizeof(float);
+    const size_t workspaceSize = 16 * 1024 * 1024;
+
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    uint8_t* x = (uint8_t*)AscendC::GmAlloc(xSize);
+    uint8_t* y = (uint8_t*)AscendC::GmAlloc(ySize);
+    uint8_t* amax = (uint8_t*)AscendC::GmAlloc(amaxSize);
+    uint8_t* yScale = (uint8_t*)AscendC::GmAlloc(yScaleSize);
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(workspaceSize);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(sizeof(TestTilingData));
+
+    // 幅值在 (0, maxValue] 内铺开，使 maxValue 恰好出现（i%97==96），正负号交替。
+    float* xData = reinterpret_cast<float*>(x);
+    for (int64_t i = 0; i < count; ++i) {
+        const float mag = maxValue * (static_cast<float>(i % 97) + 1.0f) / 97.0f;
+        xData[i] = ((i % 2) == 0) ? mag : -mag;
+    }
+
+    const int64_t blockFactor = count / blockDim;
+    auto* td = reinterpret_cast<TestTilingData*>(tiling);
+    td->totalCoreNum = blockDim;
+    td->actualCoreNum = blockDim;
+    td->blockTailCoreNum = 0;
+    td->blockFactor = blockFactor;
+    td->blockTailFactor = blockFactor;
+    td->ubFactor = 4096;
+    td->dim1 = cols;
+    td->numGroups = 1;
+    td->coreDivReciprocal = 0;
+    td->tileDivReciprocal = 0;
+    td->dstTypeMax = 57344.0f;
+    td->tensorBlockLoopNum = blockFactor / 4096;
+    td->tensorBlockLoopTail = blockFactor % 4096;
+    td->tensorBlockTileCount = td->tensorBlockLoopNum + (td->tensorBlockLoopTail != 0);
+    td->tensorTailLoopNum = 0;
+    td->tensorTailLoopTail = 0;
+    td->tensorTailTileCount = 0;
+    td->tensorTailCoreStart = 0;
+    td->tensorBf16TileMaxBufferSize = 0;
+
+    ICPU_SET_TILING_KEY(MakeTilingKey(0 /*rint*/, 1 /*dynamic*/, 0 /*tensor*/));
+    auto kernel = [](GM_ADDR x, GM_ADDR scale, GM_ADDR groupList, GM_ADDR y, GM_ADDR amax, GM_ADDR yScale,
+                     GM_ADDR workspace, GM_ADDR tiling) {
+        quant_max_v2<0 /*rint*/, 1 /*dynamic*/, 0 /*tensor*/>(x, scale, groupList, y, amax, yScale, workspace, tiling);
+    };
+    ICPU_RUN_KF(kernel, blockDim, x, nullptr, nullptr, y, amax, yScale, workspace, tiling);
+
+    EXPECT_FLOAT_EQ(*reinterpret_cast<float*>(amax), maxValue);
+    // y_scale = amax / dstTypeMax，次正规量级下按 1 ulp（1.4e-45）量级比对。
+    EXPECT_NEAR(*reinterpret_cast<float*>(yScale), maxValue / 57344.0f, 2e-45f);
+    // 峰值元素（i=96 为正、i=193 为负）应量化到 E5M2 满量程 57344 / -57344。
+    const uint8_t* yData = reinterpret_cast<const uint8_t*>(y);
+    EXPECT_EQ(yData[96], 0x7B);
+    EXPECT_EQ(yData[193], 0xFB);
+
+    AscendC::GmFree(x);
+    AscendC::GmFree(y);
+    AscendC::GmFree(amax);
+    AscendC::GmFree(yScale);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
+
 // 静态单张量（fp32 → E5M2, rint）：scale 乘性量化，amax 仍逐元素最大。
 TEST_F(quant_max_v2_test, static_tensor_fp32_amax)
 {

@@ -29,7 +29,8 @@ constexpr int16_t B16_SHIFT_BITS = 16;
 // 四路展开因子（FP32 首遍累加链与跨核归并）。
 constexpr uint16_t VF_UNROLL_FACTOR = 4;
 
-template <typename T, typename U, uint64_t RoundMode, bool WriteY, bool ComputeMax, bool DualChain = false>
+template <typename T, typename U, uint64_t RoundMode, bool WriteY, bool ComputeMax, bool DualChain = false,
+          bool Scale2Pow64 = false>
 __simd_vf__ inline void GroupedQuantComputeVf(const __ubuf__ T* xAddr, __ubuf__ U* outAddr, __ubuf__ float* maxAddr,
                                               float scaleValue, uint32_t dataCount, int64_t groupIndex,
                                               uint32_t vectorLength);
@@ -46,7 +47,7 @@ __simd_callee__ inline void GroupedQuantQuantMaxVf(const __ubuf__ T* xAddr, __ub
                                                    __ubuf__ float* maxAddr, float scaleValue, uint32_t dataCount,
                                                    int64_t groupIndex, uint32_t vectorLength);
 
-template <typename T, typename U, uint64_t RoundMode, bool DualChain>
+template <typename T, typename U, uint64_t RoundMode, bool DualChain, bool Scale2Pow64>
 __simd_callee__ inline void GroupedQuantQuantOnlyVf(const __ubuf__ T* xAddr, __ubuf__ U* outAddr, float scaleValue,
                                                     uint32_t dataCount, uint32_t vectorLength);
 
@@ -76,7 +77,7 @@ template <typename T, typename U, uint64_t RoundMode>
 __simd_vf__ inline void GroupedQuantEmitYScaleVf(const __ubuf__ float* amaxAddr, __ubuf__ float* yScaleAddr,
                                                  uint32_t numGroups, float invDstTypeMax, uint32_t vectorLength);
 
-template <typename T, typename U, uint64_t RoundMode, bool WriteY, bool ComputeMax, bool DualChain>
+template <typename T, typename U, uint64_t RoundMode, bool WriteY, bool ComputeMax, bool DualChain, bool Scale2Pow64>
 // 量化主计算 VF：静态单趟与动态第二遍共用的 tile 级计算，本算子向量侧热路径核心。
 // 计算：
 //   WriteY      y[i] = Cast(x[i] * scaleValue, dstType, roundMode)，逐向量量化写 outAddr；
@@ -98,16 +99,20 @@ template <typename T, typename U, uint64_t RoundMode, bool WriteY, bool ComputeM
 //   <true, false> 动态第二遍（仅量化）：scaleValue = dstTypeMax / amax[g]，amax 为 0 时 scaleValue = 0，y 输出全零；
 //   DualChain     仅 <true,false> + bf16 生效：配对环（双
 //   Load→Cast→Mul→Cast→Store）编译期分离实例化，单链变体不承担配对环寄存器压力。
+//   Scale2Pow64   仅 <true,false> 的动态次正规 amax 场景：scaleValue = dstTypeMax/(amax*2^64)，
+//                 先乘精确的 2^64 再乘该系数（两步乘），避免 q=dstTypeMax/amax 溢出 fp32。
 __simd_vf__ inline void GroupedQuantComputeVf(const __ubuf__ T* xAddr, __ubuf__ U* outAddr, __ubuf__ float* maxAddr,
                                               float scaleValue, uint32_t dataCount, int64_t groupIndex,
                                               uint32_t vectorLength)
 {
     // 按编译期场景分派到四个职责函数，本函数只做转发（各场景的寄存器/循环形态见各自文档）。
+    static_assert(!Scale2Pow64 || (WriteY && !ComputeMax), "Scale2Pow64 only applies to the dynamic quantize pass");
     if constexpr (WriteY && ComputeMax) {
         GroupedQuantQuantMaxVf<T, U, RoundMode>(xAddr, outAddr, maxAddr, scaleValue, dataCount, groupIndex,
                                                 vectorLength);
     } else if constexpr (WriteY) {
-        GroupedQuantQuantOnlyVf<T, U, RoundMode, DualChain>(xAddr, outAddr, scaleValue, dataCount, vectorLength);
+        GroupedQuantQuantOnlyVf<T, U, RoundMode, DualChain, Scale2Pow64>(xAddr, outAddr, scaleValue, dataCount,
+                                                                         vectorLength);
     } else if constexpr (IsSameType<T, float>::value) {
         GroupedQuantFp32MaxVf((const __ubuf__ float*)xAddr, maxAddr, dataCount, groupIndex, vectorLength);
     } else {
@@ -535,7 +540,9 @@ __simd_callee__ inline void GroupedQuantQuantMaxVf(const __ubuf__ T* xAddr, __ub
 // 计算：y[i] = Cast(x[i] * scaleValue, dstType, roundMode)
 // DualChain 仅 bf16 生效（双 Load→Cast→Mul→Cast→Store，配对环编译期分离实例化）；
 // fp16/fp32 保持单链（fp16 的 vec 是 U 的分子，配对会降 2~4pt；fp32 不在关键路径上）。
-template <typename T, typename U, uint64_t RoundMode, bool DualChain>
+// Scale2Pow64（动态次正规 amax）：系数为 dstTypeMax/(amax*2^64)，先乘 2^64 再乘系数——第一步精确、
+// 第二步系数规格化，两步乘的结果仍与 x*dstTypeMax/amax 相差 ≤ 1 ulp；与配对环互斥。
+template <typename T, typename U, uint64_t RoundMode, bool DualChain, bool Scale2Pow64>
 __simd_callee__ inline void GroupedQuantQuantOnlyVf(const __ubuf__ T* xAddr, __ubuf__ U* outAddr, float scaleValue,
                                                     uint32_t dataCount, uint32_t vectorLength)
 {
@@ -554,6 +561,8 @@ __simd_callee__ inline void GroupedQuantQuantOnlyVf(const __ubuf__ T* xAddr, __u
     AscendC::Reg::RegTensor<float> vregTileMaxFp32;
     AscendC::Reg::RegTensor<float> vregFloatX;
     AscendC::Reg::RegTensor<float> vregS;
+    // 次正规 amax 的两步乘：vregS2 = 2^64（精确二次幂），先乘它再乘规格化系数；其余场景不参与运算。
+    AscendC::Reg::RegTensor<float> vregS2;
     AscendC::Reg::RegTensor<float> vregFloatY;
     AscendC::Reg::RegTensor<U> vregY;
     AscendC::Reg::MaskReg mask = AscendC::Reg::CreateMask<float>();
@@ -561,6 +570,9 @@ __simd_callee__ inline void GroupedQuantQuantOnlyVf(const __ubuf__ T* xAddr, __u
     // 量化路径：把量化系数 scaleValue 广播进向量寄存器。
     if constexpr (WriteY) {
         AscendC::Reg::Duplicate<float>(vregS, scaleValue, mask);
+        if constexpr (Scale2Pow64) {
+            AscendC::Reg::Duplicate<float>(vregS2, TWO_POW_64, mask);
+        }
     }
 
     const uint16_t fullLoops = static_cast<uint16_t>(dataCount / vectorLength);
@@ -568,8 +580,8 @@ __simd_callee__ inline void GroupedQuantQuantOnlyVf(const __ubuf__ T* xAddr, __u
     uint32_t fullCount = vectorLength;
     AscendC::Reg::MaskReg maskFull = AscendC::Reg::UpdateMask<float>(fullCount);
     uint16_t firstSingleLoop = 0;
-    // 双链仅 bf16 + DualChain 实例化存在；其余 dtype 走下方单链（配对会降 fp16 的 vec 利用率，fp32 不在关键路径）。
-    if constexpr (DualChain && IsSameType<T, bfloat16_t>::value) {
+    // 双链仅 bf16 + DualChain 实例化存在；两步乘（次正规 amax）与配对环互斥，走单链。
+    if constexpr (DualChain && IsSameType<T, bfloat16_t>::value && !Scale2Pow64) {
         // 动态第二遍的 BF16 双链软件流水：两条独立的加载→转换→乘→转换→存储链，
         // 使第 i+1 个向量的加载与第 i 个向量的运算重叠；形态与静态配对环一致，只是去掉最大值链。
         // 按模板参数分离实例化，单链变体不承担配对环的寄存器压力。
@@ -643,7 +655,13 @@ __simd_callee__ inline void GroupedQuantQuantOnlyVf(const __ubuf__ T* xAddr, __u
         }
         // 量化写出：乘系数后按目标类型 Cast 并打包存储。
         if constexpr (WriteY) {
-            AscendC::Reg::Mul(vregFloatY, vregFloatX, vregS, maskFull);
+            if constexpr (Scale2Pow64) {
+                // 次正规 amax：先乘精确的 2^64，再乘规格化系数（dstTypeMax/(amax*2^64)）。
+                AscendC::Reg::Mul(vregFloatY, vregFloatX, vregS2, maskFull);
+                AscendC::Reg::Mul(vregFloatY, vregFloatY, vregS, maskFull);
+            } else {
+                AscendC::Reg::Mul(vregFloatY, vregFloatX, vregS, maskFull);
+            }
             // 目标类型 HiF8：fp32 乘积按 roundMode（round/hybrid）Cast 到目标类型。
             if constexpr (IsSameType<U, hifloat8_t>::value) {
                 AscendC::Reg::Cast<U, float, QuantMaxV2Base<T, U, RoundMode>::CAST_TRAIT_FP32_TO_HIFP8>(
@@ -701,7 +719,13 @@ __simd_callee__ inline void GroupedQuantQuantOnlyVf(const __ubuf__ T* xAddr, __u
         }
         // 量化写出（尾向量）：以剩余元素数的掩码写出，空掩码不落任何字节。
         if constexpr (WriteY) {
-            AscendC::Reg::Mul(vregFloatY, vregFloatX, vregS, mask);
+            if constexpr (Scale2Pow64) {
+                // 次正规 amax：两步乘（同整向量路径）。
+                AscendC::Reg::Mul(vregFloatY, vregFloatX, vregS2, mask);
+                AscendC::Reg::Mul(vregFloatY, vregFloatY, vregS, mask);
+            } else {
+                AscendC::Reg::Mul(vregFloatY, vregFloatX, vregS, mask);
+            }
             // 目标类型 HiF8：fp32 乘积按 roundMode（round/hybrid）Cast 到目标类型。
             if constexpr (IsSameType<U, hifloat8_t>::value) {
                 AscendC::Reg::Cast<U, float, QuantMaxV2Base<T, U, RoundMode>::CAST_TRAIT_FP32_TO_HIFP8>(

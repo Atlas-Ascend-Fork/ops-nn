@@ -98,6 +98,8 @@ private:
     int32_t coreIdx_ = 0;
     int64_t blockLen_ = 1;
     float scaleValue_ = 0.0f;
+    // 当前组是否走两步乘（amax 次正规，q 无法用 fp32 表示）；随组更新。
+    bool scale2Pow64_ = false;
     int64_t numGroups_ = 0;
     int64_t groupStride_ = 0;
     int64_t dim1_ = 0;
@@ -283,13 +285,17 @@ __aicore__ inline void QuantMaxV2Kernel<T, U, RoundMode, TPL_QUANT_MODE_DYNAMIC,
         }
 
         if constexpr (Reverse) {
-            // 溢出防护（见 common.h DYNAMIC_AMAX_FLOOR）：amax 极小时把分母钳到安全下限，
-            // q = dstTypeMax/amax 恒有限；过大量化值由 SAT Cast 饱和到目标类型最大值。
-            float amax = maxLocal_.GetValue(groupIdx);
-            if (amax < DYNAMIC_AMAX_FLOOR) {
-                amax = DYNAMIC_AMAX_FLOOR;
+            // 次正规 amax 走两步乘（见 common.h DYNAMIC_AMAX_FLOOR）：q = dstTypeMax/amax 会溢出 fp32，
+            // 先做精确的 2^64 缩放再乘保持规格化的系数，y 与 yScale 仍满足 x ≈ y * yScale。
+            const float amax = maxLocal_.GetValue(groupIdx);
+            scale2Pow64_ = (amax > 0.0f && amax < DYNAMIC_AMAX_FLOOR);
+            if (amax <= 0.0f) {
+                scaleValue_ = 0.0f;
+            } else if (scale2Pow64_) {
+                scaleValue_ = tilingData_->dstTypeMax / (amax * TWO_POW_64);
+            } else {
+                scaleValue_ = tilingData_->dstTypeMax / amax;
             }
-            scaleValue_ = amax > 0.0f ? tilingData_->dstTypeMax / amax : 0.0f;
         }
         int64_t ubFactor = ubFactor_;
         int64_t loopNum = QuantMaxExactDivide(segLen, ubFactor, tilingData_->tileDivReciprocal);
@@ -413,14 +419,25 @@ __aicore__ inline void QuantMaxV2Kernel<T, U, RoundMode, TPL_QUANT_MODE_DYNAMIC,
     // 运行时门控：双链只在与实测收益相符的小 shape（每核 tile 数 ≤ 64，L2 驻留）启用。
     // HBM 级 shape（每核 128 tile）配对加载会打断 DMA 流水，dur 回退 3.8us，保持单链。
     // 两个变体是彼此独立的模板实例化，单链代码不承担配对环的寄存器压力。
-    const uint32_t dualChain = (WriteY && !ComputeMax && IsSameType<T, bfloat16_t>::value &&
-                                blockFactor_ / ubFactor_ <= DUAL_CHAIN_MAX_TILES_PER_CORE) ?
-                                   1u :
-                                   0u;
-    if (dualChain != 0) {
-        asc_vf_call<GroupedQuantComputeVf<T, U, RoundMode, WriteY, ComputeMax, true>>(
-            (__ubuf__ T*)xLocal.GetPhyAddr(), outAddr, (__ubuf__ float*)maxLocal_.GetPhyAddr(), scaleValue_,
-            static_cast<uint32_t>(dataCount), groupIndex, vectorLength_);
+    if constexpr (WriteY) {
+        const uint32_t dualChain = (!ComputeMax && IsSameType<T, bfloat16_t>::value &&
+                                    blockFactor_ / ubFactor_ <= DUAL_CHAIN_MAX_TILES_PER_CORE) ?
+                                       1u :
+                                       0u;
+        if (scale2Pow64_) {
+            // 次正规 amax：两步乘实例化（与配对环互斥，见 vf.h QuantOnlyVf）。
+            asc_vf_call<GroupedQuantComputeVf<T, U, RoundMode, WriteY, ComputeMax, false, true>>(
+                (__ubuf__ T*)xLocal.GetPhyAddr(), outAddr, (__ubuf__ float*)maxLocal_.GetPhyAddr(), scaleValue_,
+                static_cast<uint32_t>(dataCount), groupIndex, vectorLength_);
+        } else if (dualChain != 0) {
+            asc_vf_call<GroupedQuantComputeVf<T, U, RoundMode, WriteY, ComputeMax, true>>(
+                (__ubuf__ T*)xLocal.GetPhyAddr(), outAddr, (__ubuf__ float*)maxLocal_.GetPhyAddr(), scaleValue_,
+                static_cast<uint32_t>(dataCount), groupIndex, vectorLength_);
+        } else {
+            asc_vf_call<GroupedQuantComputeVf<T, U, RoundMode, WriteY, ComputeMax, false>>(
+                (__ubuf__ T*)xLocal.GetPhyAddr(), outAddr, (__ubuf__ float*)maxLocal_.GetPhyAddr(), scaleValue_,
+                static_cast<uint32_t>(dataCount), groupIndex, vectorLength_);
+        }
     } else {
         asc_vf_call<GroupedQuantComputeVf<T, U, RoundMode, WriteY, ComputeMax, false>>(
             (__ubuf__ T*)xLocal.GetPhyAddr(), outAddr, (__ubuf__ float*)maxLocal_.GetPhyAddr(), scaleValue_,
@@ -689,6 +706,8 @@ private:
     const QuantMaxV2TilingData* tilingData_;
     int32_t coreIdx_ = 0;
     float scaleValue_ = 0.0f;
+    // 是否走两步乘（amax 次正规，q 无法用 fp32 表示）。
+    bool scale2Pow64_ = false;
     int64_t groupStride_ = 0; // 固定单组，按 8 个 float 对齐。
     uint16_t vectorLength_ = 0;
     // 整块搬运复用预构建的描述符参数。
@@ -797,12 +816,16 @@ __aicore__ inline void QuantMaxV2Kernel<T, U, RoundMode, TPL_QUANT_MODE_DYNAMIC,
     }
 
     if constexpr (Reverse) {
-        // 整个张量仅有一个量化系数，只读一次。溢出防护同分组路（见 common.h）。
-        float amax = maxLocal_.GetValue(0);
-        if (amax < DYNAMIC_AMAX_FLOOR) {
-            amax = DYNAMIC_AMAX_FLOOR;
+        // 整个张量仅有一个量化系数，只读一次。次正规 amax 走两步乘，规则与分组路一致（见 common.h）。
+        const float amax = maxLocal_.GetValue(0);
+        scale2Pow64_ = (amax > 0.0f && amax < DYNAMIC_AMAX_FLOOR);
+        if (amax <= 0.0f) {
+            scaleValue_ = 0.0f;
+        } else if (scale2Pow64_) {
+            scaleValue_ = tilingData_->dstTypeMax / (amax * TWO_POW_64);
+        } else {
+            scaleValue_ = tilingData_->dstTypeMax / amax;
         }
-        scaleValue_ = amax > 0.0f ? tilingData_->dstTypeMax / amax : 0.0f;
         // 输入缓冲数必须大于预取深度，避免额外 AllocTensor 阻塞导致死锁。
         constexpr int64_t prefetchDepth = BUFFER_NUM - 1;
         constexpr int64_t outputDelay = OUTPUT_BUFFER_NUM - 1;
@@ -923,9 +946,22 @@ __aicore__ inline void QuantMaxV2Kernel<T, U, RoundMode, TPL_QUANT_MODE_DYNAMIC,
 
     // 双链在 tensor 路预注册逐例门判负关闭（实测 -0.6~-1.7pt 不过门），恒走单链
     // （DualChain 取默认 false）；组路门控见 GROUP base 的 Compute。
-    asc_vf_call<GroupedQuantComputeVf<T, U, RoundMode, WriteY, ComputeMax>>(
-        (__ubuf__ T*)xLocal.GetPhyAddr(), outAddr, (__ubuf__ float*)maxLocal_.GetPhyAddr(), scaleValue_,
-        static_cast<uint32_t>(dataCount), 0, vectorLength_);
+    if constexpr (WriteY) {
+        if (scale2Pow64_) {
+            // 次正规 amax：两步乘实例化（同分组路）。
+            asc_vf_call<GroupedQuantComputeVf<T, U, RoundMode, WriteY, ComputeMax, false, true>>(
+                (__ubuf__ T*)xLocal.GetPhyAddr(), outAddr, (__ubuf__ float*)maxLocal_.GetPhyAddr(), scaleValue_,
+                static_cast<uint32_t>(dataCount), 0, vectorLength_);
+        } else {
+            asc_vf_call<GroupedQuantComputeVf<T, U, RoundMode, WriteY, ComputeMax>>(
+                (__ubuf__ T*)xLocal.GetPhyAddr(), outAddr, (__ubuf__ float*)maxLocal_.GetPhyAddr(), scaleValue_,
+                static_cast<uint32_t>(dataCount), 0, vectorLength_);
+        }
+    } else {
+        asc_vf_call<GroupedQuantComputeVf<T, U, RoundMode, WriteY, ComputeMax>>(
+            (__ubuf__ T*)xLocal.GetPhyAddr(), outAddr, (__ubuf__ float*)maxLocal_.GetPhyAddr(), scaleValue_,
+            static_cast<uint32_t>(dataCount), 0, vectorLength_);
+    }
 
     inQueueX_.FreeTensor(xLocal);
     if constexpr (WriteY) {
