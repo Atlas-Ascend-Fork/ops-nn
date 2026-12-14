@@ -296,6 +296,45 @@ TEST_F(convolution_internal_cover_test, v2_functionality_rejects_pad_ge_kernel)
     EXPECT_FALSE(l0op::CheckV2Functionality(params));
 }
 
+// [aclnn_convolution.cpp:2364-2369] CheckParamsEmpty 依次执行三处 bias 校验（bool 语义）
+TEST_F(convolution_internal_cover_test, check_params_empty_runs_bias_checks)
+{
+    auto output = TensorDesc({2, 8, 5}, ACL_FLOAT16, ACL_FORMAT_NCL).ToAclType();
+    auto bias = TensorDesc({5}, ACL_FLOAT16, ACL_FORMAT_ND).ToAclType();
+    // bias 长度需等于 output 的 L 维（shape[2]），三处校验依次通过
+    EXPECT_EQ(CheckParamsEmpty("ConvTbc", output.get(), bias.get()), ACLNN_SUCCESS);
+}
+
+// [convolution.cpp:412-417] weight 维度数不足（3 维，无法访问 H 维）时拒绝走 V2
+TEST_F(convolution_internal_cover_test, v2_functionality_rejects_insufficient_weight_rank)
+{
+    auto input = MakeNcdhwTensor({1, 4, 4, 4, 4}, ACL_FLOAT16);
+    auto weight = MakeNcdhwTensor({4, 8, 2}, ACL_FLOAT16);
+    auto output = MakeNcdhwTensor({1, 8, 5, 5, 5}, ACL_FLOAT16);
+    auto stride = MakeIntArray({1, 1, 1});
+    auto padding = MakeIntArray({0, 0, 0});
+    auto dilation = MakeIntArray({1, 1, 1});
+    auto outputPadding = MakeIntArray({0, 0, 0});
+    auto params = MakeV2Params(input.get(), weight.get(), output.get(), stride.get(), padding.get(), dilation.get(),
+                               outputPadding.get());
+    EXPECT_FALSE(l0op::CheckV2Functionality(params));
+}
+
+// [convolution.cpp:440-445] output 维度数不足（3 维，无法访问 H 维）时拒绝走 V2
+TEST_F(convolution_internal_cover_test, v2_functionality_rejects_insufficient_output_rank)
+{
+    auto input = MakeNcdhwTensor({1, 4, 4, 4, 4}, ACL_FLOAT16);
+    auto weight = MakeNcdhwTensor({4, 8, 2, 2, 2}, ACL_FLOAT16);
+    auto output = MakeNcdhwTensor({1, 8, 2}, ACL_FLOAT16);
+    auto stride = MakeIntArray({1, 1, 1});
+    auto padding = MakeIntArray({0, 0, 0});
+    auto dilation = MakeIntArray({1, 1, 1});
+    auto outputPadding = MakeIntArray({0, 0, 0});
+    auto params = MakeV2Params(input.get(), weight.get(), output.get(), stride.get(), padding.get(), dilation.get(),
+                               outputPadding.get());
+    EXPECT_FALSE(l0op::CheckV2Functionality(params));
+}
+
 // [convolution.cpp:437] D 维 mod 条件不满足（余数 > pad_d）时拒绝走 V2：stride_d=2、outPad_d=1、pad_d=0
 TEST_F(convolution_internal_cover_test, v2_functionality_rejects_d_mod_stride_gt_pad)
 {

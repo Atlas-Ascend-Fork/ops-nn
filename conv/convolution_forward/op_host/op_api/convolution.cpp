@@ -405,14 +405,20 @@ static bool CheckV2Functionality(const Conv3DTransPoseV2Prarams& params)
 {
     const aclIntArray& stride = *(params.stride);
     const aclIntArray& dilation = *(params.dilation);
+    const aclIntArray& padding = *(params.padding);
     auto kernelShape = params.weight->GetViewShape();
+    // 后续会读取 kernelShape 的 D/H 维，先校验维度数，避免维度不足时越界读到未初始化值
+    if (kernelShape.GetDimNum() <= static_cast<size_t>(H_DIM_NCDHW_INDEX)) {
+        OP_LOGD("Conv3d transpose v2 not support: weight shape dim num is %zu, which must be greater than %lld.",
+                static_cast<size_t>(kernelShape.GetDimNum()), static_cast<long long>(H_DIM_NCDHW_INDEX));
+        return false;
+    }
     if (stride[0] > kernelShape[D_DIM_NCDHW_INDEX]) {
         OP_LOGD("Conv3d transpose v2 not support stride_d > kernel_d, stride_d=%lld, kernel_d=%lld.",
                 static_cast<long long>(stride[0]), static_cast<long long>(kernelShape[D_DIM_NCDHW_INDEX]));
         return false;
     }
 
-    const aclIntArray& padding = *(params.padding);
     for (size_t i = 0; i < padding.Size(); i++) {
         if ((i + D_DIM_NCDHW_INDEX) >= kernelShape.GetDimNum()) {
             OP_LOGD("Conv3d transpose v2 not support pad dim index %lld out of kernel dim num %lld.",
@@ -428,6 +434,12 @@ static bool CheckV2Functionality(const Conv3DTransPoseV2Prarams& params)
     }
 
     auto outputShape = params.output->GetViewShape();
+    // 后续会读取 outputShape 的 D/H 维，先校验维度数，避免维度不足时越界读到未初始化值
+    if (outputShape.GetDimNum() <= static_cast<size_t>(H_DIM_NCDHW_INDEX)) {
+        OP_LOGD("Conv3d transpose v2 not support: output shape dim num is %zu, which must be greater than %lld.",
+                static_cast<size_t>(outputShape.GetDimNum()), static_cast<long long>(H_DIM_NCDHW_INDEX));
+        return false;
+    }
     // aclnn L1 func has checked stride > 0
     if ((outputShape[D_DIM_NCDHW_INDEX] + padding[0] + padding[0] -
          ((kernelShape[D_DIM_NCDHW_INDEX] - 1) * dilation[0] + 1)) %
