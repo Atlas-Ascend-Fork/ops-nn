@@ -345,7 +345,8 @@ uint64_t SparseToDenseTiling::GetTilingKey() const
 {
     int64_t tilingKey = 1000000;
     int64_t factor = 10;
-    int64_t sizeType = (outSize_ > MAX_INT32_NUM) ? 1 : 0;
+    // 32 位模板中行号与行号*numDims 均按 uint32 计算，indices 元素数超过 INT32_MAX 时会回绕，须选 64 位模板
+    int64_t sizeType = (outSize_ > MAX_INT32_NUM || numValues_ * numDims_ > MAX_INT32_NUM) ? 1 : 0;
     tilingKey += (factor * sizeType + isValuesScalar_);
 
     return tilingKey;

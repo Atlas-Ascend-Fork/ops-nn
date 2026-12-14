@@ -179,7 +179,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_DIM_LAUNCH_BOUND) inline void Si
         if (outputSegmentIndex < 0 || outputSegmentIndex >= outputOuterDimSize) {
             continue;
         }
-        const uint64_t outputIndex = outputSegmentIndex * innerDimSize + segmentOffset;
+        const uint64_t outputIndex = static_cast<uint64_t>(outputSegmentIndex) * innerDimSize +
+                                     static_cast<uint64_t>(segmentOffset);
         SimtAtomicFunc()(outputGm, outputIndex, xGm[inputIndex]);
     }
 }
@@ -203,7 +204,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SORT_THREAD_DIM_LAUNCH_BOUND) inline void Se
             TX inputRes = inputAddr[srcOffset];
             result = SimtGatherFunc()(result, inputRes);
         }
-        int64_t gmDstOffset = sortedAddr[cumSumAddr[i]] * lastDim + innerOffset;
+        int64_t gmDstOffset = static_cast<int64_t>(sortedAddr[cumSumAddr[i]]) * static_cast<int64_t>(lastDim) +
+                              innerOffset;
         SimtAtomicFunc()(outputAddr, gmDstOffset, result);
     }
     return;

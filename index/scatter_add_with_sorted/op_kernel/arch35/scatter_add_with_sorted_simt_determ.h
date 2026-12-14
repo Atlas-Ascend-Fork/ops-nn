@@ -142,7 +142,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_DETERM) inline void ScatterAddWit
 
 template <typename T, typename U, typename ADDR_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_DETERM) inline void ScatterAddWithSortedSimtDetermStep2(
-    uint32_t totalCol, uint32_t blockIdx, uint32_t sumWorkspaceEnd, uint32_t magic, uint32_t shift, __gm__ T* var,
+    ADDR_T totalCol, uint32_t blockIdx, ADDR_T sumWorkspaceEnd, ADDR_T magic, ADDR_T shift, __gm__ T* var,
     __gm__ T* sumWorkspace, __gm__ U* indexWorkspace)
 {
     if (indexWorkspace[blockIdx * TWO + 1] ==
@@ -154,13 +154,13 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_DETERM) inline void ScatterAddWit
     }
 
     T workspaceSumRes = 0;
-    uint32_t indicesStartOffset = blockIdx * TWO + 1; // 每个核从对应的第2行开始遍历
+    ADDR_T indicesStartOffset = static_cast<ADDR_T>(blockIdx) * TWO + 1; // 每个核从对应的第2行开始遍历
     U varRow = indexWorkspace[indicesStartOffset];
 
-    uint32_t dataWorkspaceStart = totalCol * indicesStartOffset;
-    for (uint32_t i = dataWorkspaceStart + threadIdx.x; i < sumWorkspaceEnd; i += blockDim.x) {
-        uint32_t indiceRow = Simt::UintDiv(i, magic, shift);
-        uint32_t colIdx = i - indiceRow * totalCol;
+    ADDR_T dataWorkspaceStart = totalCol * indicesStartOffset;
+    for (ADDR_T i = dataWorkspaceStart + threadIdx.x; i < sumWorkspaceEnd; i += blockDim.x) {
+        ADDR_T indiceRow = Simt::UintDiv(i, magic, shift);
+        ADDR_T colIdx = i - indiceRow * totalCol;
         ADDR_T varGmOffset = varRow * totalCol + colIdx;
         if (indexWorkspace[indiceRow] == varRow) {
             workspaceSumRes += sumWorkspace[i];
@@ -272,15 +272,16 @@ template <typename T, typename U, typename ADDR_T, bool withPos>
 __aicore__ inline void ScatterAddWithSortedDetermSIMT<T, U, ADDR_T, withPos>::ProcessSimtStep2()
 {
     uint32_t blockIdx = blockIdx_;
-    uint32_t totalCol = static_cast<uint32_t>(tilingData_.varShape[1]);
-    uint32_t sumWorkspaceEnd = blockNum_ * TWO * totalCol;
-    uint32_t magic = 0;
-    uint32_t shift = 0;
+    ADDR_T totalCol = static_cast<ADDR_T>(tilingData_.varShape[1]);
+    ADDR_T sumWorkspaceEnd = static_cast<ADDR_T>(blockNum_) * TWO * totalCol;
+    ADDR_T magic = 0;
+    ADDR_T shift = 0;
     GetUintDivMagicAndShift(magic, shift, totalCol);
 
     asc_vf_call<ScatterAddWithSortedSimtDetermStep2<T, U, ADDR_T>>(
-        dim3(totalCol), totalCol, blockIdx, sumWorkspaceEnd, magic, shift, (__gm__ T*)(varGm_.GetPhyAddr()),
-        (__gm__ T*)(sumWorkspace_.GetPhyAddr()), (__gm__ U*)(indexWorkspace_.GetPhyAddr()));
+        dim3(static_cast<uint32_t>(totalCol)), totalCol, blockIdx, sumWorkspaceEnd, magic, shift,
+        (__gm__ T*)(varGm_.GetPhyAddr()), (__gm__ T*)(sumWorkspace_.GetPhyAddr()),
+        (__gm__ U*)(indexWorkspace_.GetPhyAddr()));
 }
 
 template <typename T, typename U, typename ADDR_T, bool withPos>

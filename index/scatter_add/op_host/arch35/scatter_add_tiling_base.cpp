@@ -54,6 +54,7 @@ constexpr uint32_t FLOAT_BYTES = 4;
 constexpr uint32_t UINT32_BYTES = 4;
 constexpr uint32_t DOUBLE = 2;
 constexpr uint32_t THREE = 3;
+constexpr uint32_t FOUR = 4;
 constexpr uint32_t TEN = 10;
 constexpr uint32_t SIMD_SORT_RATIO_96 = 200;
 constexpr uint32_t SIMT_SORT_RATIO_96 = 20;
@@ -217,6 +218,7 @@ ge::graphStatus ScatterAddTiling::GetShapeAttrsInfo()
     if (supportAtomicAdd) {
         uint32_t sortRatioSimd = isAscend96_ ? SIMD_SORT_RATIO_96 : TEN;
         uint32_t sortRatioSimt = isAscend96_ ? SIMT_SORT_RATIO_96 : TEN;
+        sortRatioSimt = varShape_[1] < FOUR ? TEN : sortRatioSimt; // 性能考虑，960在小尾轴时simt重复度阈值与950一致
         uint32_t sortRatioSimd10W = isAscend96_ ? SIMD10W_SORT_RATIO_96 : THREE;
 
         isSortSimt_ = indicesNum_ > varShape_[0] * sortRatioSimt ? 1 : 0;
