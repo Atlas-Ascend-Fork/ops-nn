@@ -471,7 +471,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 
 - x1的最后一维大小不能超过65535，但当x1和x2的dtype为INT8，x2Scale的dtype为FLOAT32或BFLOAT16且x2Scale和x1Scale维度都为1时，支持大于65535。x1的最后一维指transposeX1为true时的m或transposeX1为false时的k。
 - x2的最后一维大小不能超过65535，但当x1和x2的dtype为INT8，x2Scale的dtype为FLOAT32或BFLOAT16且x2Scale和x1Scale维度都为1时，支持大于65535。x2的最后一维指transposeX2为true时的k或transposeX2为false时的n。
-- 支持调用本接口前，通过[aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md)对format为ND的x2处理得到AI处理器亲和数据排布格式。
+- 支持调用本接口前，通过[aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/9.3.0/conversion/trans_data/docs/aclnnTransMatmulWeight.md)对format为ND的x2处理得到AI处理器亲和数据排布格式。
 
 - 当原始ND的后两维中存在某一维度为1时，无法使用weightNz特性，本接口不支持此种场景。
 
@@ -502,7 +502,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 
 - x1的最后一维大小不能超过65535，x1的最后一维指transposeX1为true时的m或transposeX1为false时的k。
 - x2的最后一维大小不能超过65535，x2的最后一维指transposeX2为true时的k或transposeX2为false时的n。
-- 支持调用本接口前，通过[aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md)对format为ND的x2处理得到AI处理器亲和数据排布格式。
+- 支持调用本接口前，通过[aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/9.3.0/conversion/trans_data/docs/aclnnTransMatmulWeight.md)对format为ND的x2处理得到AI处理器亲和数据排布格式。
 
 - 当原始ND的后两维中存在某一维度为1时，无法使用weightNz特性，本接口不支持此种场景。
 
@@ -523,9 +523,9 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 <details>
 <summary><term>Ascend 950PR&950DT系列产品</term></summary>
 
-- **伪量化场景预处理方案说明：** 通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)等公共接口对伪量化输入进行预处理的方案（包括以FLOAT32承载紧密排布的FLOAT4_E2M1的输入数据类型）将在后续版本废弃。为确保预处理结果符合算子输入要求，自CANN 9.3.0版本起，请在调本接口前统一使用[aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/master/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess.md)预处理输入。该接口会为输入确定芯片亲和的数据类型和排布格式，用户无需自行选择。预处理后的x2为NZ格式时调用本接口，为ND格式时需调用[aclnnQuantMatmulV5](../../quant_batch_matmul_v4/docs/aclnnQuantMatmulV5.md)。
+- **伪量化场景预处理方案说明：** 通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/9.3.0/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)等公共接口对伪量化输入进行预处理的方案（包括以FLOAT32承载紧密排布的FLOAT4_E2M1的输入数据类型）将在后续版本废弃。为确保预处理结果符合算子输入要求，自CANN 9.3.0版本起，请在调本接口前统一使用[aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/9.3.0/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess.md)预处理输入。该接口会为输入确定芯片亲和的数据类型和排布格式，用户无需自行选择。预处理后的x2为NZ格式时调用本接口，为ND格式时需调用[aclnnQuantMatmulV5](../../quant_batch_matmul_v4/docs/aclnnQuantMatmulV5.md)。
 
-- 其他量化场景，在调用本接口前需通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)对format为ND的x2处理得到NZ格式。
+- 其他量化场景，在调用本接口前需通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/9.3.0/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)对format为ND的x2处理得到NZ格式。
 
 - 当原始ND的后两维中存在某一维度为1时，无法使用weightNz特性，本接口不支持此种场景。
 
@@ -612,7 +612,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
   - **ScaleNZ约束：**
       <a id="scalenz约束"></a>
 
-    - 支持在调用本接口前，通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)将ND格式的x2Scale转换为NZ格式（ScaleNZ），用于减少矩阵乘计算中的scale格式转换。x2必须为NZ格式（WeightNZ），不支持ND格式的x2搭配ScaleNZ。
+    - 支持在调用本接口前，通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/9.3.0/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)将ND格式的x2Scale转换为NZ格式（ScaleNZ），用于减少矩阵乘计算中的scale格式转换。x2必须为NZ格式（WeightNZ），不支持ND格式的x2搭配ScaleNZ。
     - 仅支持x1、x2均为FLOAT8_E4M3FN或均为FLOAT4_E2M1的MX全量化。x1Scale和x2Scale均为FLOAT8_E8M0，x1Scale保持ND格式；其余参数沿用上述MX全量化约束。
     - 格式转换前，须将x2Scale的数据按(batch, ceil(k / 64), n, 2)排列并连续存储，其中k、n为矩阵乘的逻辑维度，FLOAT4_E2M1的k按元素个数计算。若原scale按(batch, n, ceil(k / 64), 2)排列，须先交换n轴与ceil(k / 64)轴并完成数据重排，不能仅修改shape。转换为ScaleNZ后，不再随transposeX2转置scale。
     - ScaleNZ的逻辑shape为(batch, ceil(k / 64), n, 2)，存储shape为(batch, ceil(n / 16), ceil(k / 64), 16, 2)。batch代表前0~4维，维数和各维大小均须与x2的batch一致。aclnnNpuFormatCast当前仅支持3维或4维FLOAT8_E8M0输入，使用该接口进行格式转换时还须满足其约束。
@@ -634,7 +634,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     - T-CG量化模式下，k要求32对齐且大于等于64，n要求8对齐。
     - x1是FLOAT8_E4M3FN，x2是FLOAT32时，x2表示一个FLOAT32存储8个FLOAT4_E2M1的紧密排布数据格式。
     - MX量化模式下，bias数据类型与out数据类型需要一致；T-CG量化模式下，x2Scale的数据类型和out的数据类型需要一致。
-    - MX量化模式下，x2Scale支持NZ格式。ScaleNZ的逻辑shape固定为(ceil(k / 64), n, 2)，存储shape为(ceil(n / 16), ceil(k / 64), 16, 2)，不随transposeX2改变。x2必须为NZ格式（WeightNZ），不支持ND格式的x2搭配ScaleNZ；ND格式的x2Scale仍沿用上表shape约束。经[aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/master/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess.md)预处理后的outWeightScale即为ScaleNZ格式，可直接作为本接口的x2Scale输入。
+    - MX量化模式下，x2Scale支持NZ格式。ScaleNZ的逻辑shape固定为(ceil(k / 64), n, 2)，存储shape为(ceil(n / 16), ceil(k / 64), 16, 2)，不随transposeX2改变。x2必须为NZ格式（WeightNZ），不支持ND格式的x2搭配ScaleNZ；ND格式的x2Scale仍沿用上表shape约束。经[aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/9.3.0/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess.md)预处理后的outWeightScale即为ScaleNZ格式，可直接作为本接口的x2Scale输入。
 
 </details>
 <!-- end id12 -->

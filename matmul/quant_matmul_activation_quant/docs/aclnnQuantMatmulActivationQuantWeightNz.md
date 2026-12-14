@@ -567,7 +567,7 @@ $$
 - FLOAT8_E4M3FN的 $C_0=32$，FLOAT4_E2M1的 $C_0=64$；所有维度均以逻辑元素计数。FP8存储字节数为物理shape各维乘积，FP4为该乘积的一半。
 - `transposeX2=false`时`(R,C)=(K,N)`；`transposeX2=true`时`(R,C)=(N,K)`。batch维须与逻辑shape逐维一致，storage shape须逐维匹配上述布局，补齐区域填0。
 - x2仅支持完整NZ存储，offset必须为0。矩阵stride支持`(C,1)`；转置视图的逻辑尾两维为`(R,C)`时，矩阵stride为`(1,R)`，其物理shape按转置前的矩阵计算。batch stride支持按逻辑shape计算的连续跨度（包括PyTorch格式转换后保留的逻辑stride），也兼容按物理NZ存储计算的跨度；所有非单例batch轴须使用同一套约定，不能混用。
-- 可通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)将ND权重转换为NZ，调用过程见下方示例。
+- 可通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/9.3.0/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)将ND权重转换为NZ，调用过程见下方示例。
 
 ### 确定性/Batch一致性
 

@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：计算[aclnnKlDiv](https://gitcode.com/cann/ops-math/blob/master/math/kl_div_v2/docs/aclnnKlDiv.md)的反向传播，即KL散度损失对输入self的梯度。
+- 接口功能：计算[aclnnKlDiv](https://gitcode.com/cann/ops-math/blob/9.3.0/math/kl_div_v2/docs/aclnnKlDiv.md)的反向传播，即KL散度损失对输入self的梯度。
 - 计算公式：
 
   前向损失的逐元素形式为 $l = target \times (\log target - self)$（logTarget为false，此时target为概率值）或 $l = \exp(target) \times (target - self)$（logTarget为true，此时target为对数概率值）。对self求偏导后，逐元素梯度为：

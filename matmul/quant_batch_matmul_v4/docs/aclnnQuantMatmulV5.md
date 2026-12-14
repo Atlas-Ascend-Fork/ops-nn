@@ -600,7 +600,7 @@ aclnnStatus aclnnQuantMatmulV5(
   - x2的约束：
     - x2的最后一维大小不能超过65535，transposeX2仅支持true。
     - 各个维度表示：(batch, k1, n1, n0, k0)，batch可不存在，其中k0 = 32，n0 = 16，x1 shape中的k和x2 shape中的k1需要满足以下关系：ceil(k / 32) = k1。
-    - x2需要通过[aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md)对format为ND的x2处理得到AI处理器亲和数据排布格式。
+    - x2需要通过[aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/9.3.0/conversion/trans_data/docs/aclnnTransMatmulWeight.md)对format为ND的x2处理得到AI处理器亲和数据排布格式。
   - x1Scale的约束：数据格式支持ND，shape是1维(t,)，t = m，其中m与x1的m一致。
   - x2Scale的约束：数据格式支持ND，shape是1维(t,)，t = n，其中n与x2的n一致。
   - bias的约束：数据格式支持ND，shape支持1维(n,)或3维(batch, 1, n)，n与x2的n一致。
@@ -752,7 +752,7 @@ aclnnStatus aclnnQuantMatmulV5(
   <a id="公共约束2"></a>
 
   - 本接口的x2和x2Scale仅支持ND格式。需要NZ权重或ScaleNZ时，请调用[aclnnQuantMatmulWeightNz](../../quant_batch_matmul_v3/docs/aclnnQuantMatmulWeightNz.md)，并满足该接口对应的量化模式及格式约束。
-  - 伪量化场景下，为确保预处理结果符合算子输入要求，自CANN 9.3.0版本起，请在调用本接口前统一使用[aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/master/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess.md)预处理输入。该接口会为输入确定芯片亲和的目标数据类型和排布格式，用户无需自行选择。预处理后的x2为ND格式时调用本接口，为NZ格式时调用[aclnnQuantMatmulWeightNz](../../quant_batch_matmul_v3/docs/aclnnQuantMatmulWeightNz.md)。
+  - 伪量化场景下，为确保预处理结果符合算子输入要求，自CANN 9.3.0版本起，请在调用本接口前统一使用[aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/9.3.0/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess.md)预处理输入。该接口会为输入确定芯片亲和的目标数据类型和排布格式，用户无需自行选择。预处理后的x2为ND格式时调用本接口，为NZ格式时调用[aclnnQuantMatmulWeightNz](../../quant_batch_matmul_v3/docs/aclnnQuantMatmulWeightNz.md)。
   - INT4输入只支持transposeX1为false。
   - transposeX1为false时x1的shape：(batch, m, k)。transposeX1为true时x1的shape：(batch, k, m)。其中batch代表前0~4维，0维表示batch不存在。
   - transposeX2为false时x2的shape：(batch, k, n)。transposeX2为true时x2的shape：(batch, n, k)。其中batch代表前0~4维，0维表示batch不存在。k与x1的shape中的k一致。
