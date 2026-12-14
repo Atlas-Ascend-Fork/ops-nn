@@ -17,6 +17,7 @@
 #include <map>
 #include <cmath>
 #include "atvoss/broadcast/broadcast_tiling.h"
+#include "op_common/op_host/infershape_broadcast_util.h"
 #include "op_host/tiling_templates_registry.h"
 #include "smooth_l1_loss_grad_v2_tiling_base.h"
 #include "smooth_l1_loss_grad_v2_tiling.h"
@@ -126,18 +127,34 @@ ge::graphStatus SmoothL1LossGradV2TilingClass::CalcReduceMeanCof()
     this->reduceMeanCof = 1.0f;
     int64_t dimVal = 1;
     if (strcmp(this->reducationStr, "mean") == 0) {
-        auto inputStorageShape = context_->GetInputShape(INPUT_PREDICT_IDX);
-        OP_CHECK_IF(inputStorageShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "predict"),
+        auto predictStorageShape = context_->GetInputShape(INPUT_PREDICT_IDX);
+        OP_CHECK_IF(predictStorageShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "predict"),
                     return ge::GRAPH_FAILED);
-        const gert::Shape& inputShape = Ops::Base::EnsureNotScalar(inputStorageShape->GetStorageShape());
-        const size_t dimLen = inputShape.GetDimNum();
+        auto labelStorageShape = context_->GetInputShape(INPUT_LABEL_IDX);
+        OP_CHECK_IF(labelStorageShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "label"),
+                    return ge::GRAPH_FAILED);
+        auto doutStorageShape = context_->GetInputShape(INPUT_DOUT_IDX);
+        OP_CHECK_IF(doutStorageShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "dout"),
+                    return ge::GRAPH_FAILED);
+        const gert::Shape& predictShape = Ops::Base::EnsureNotScalar(predictStorageShape->GetStorageShape());
+        const gert::Shape& labelShape = Ops::Base::EnsureNotScalar(labelStorageShape->GetStorageShape());
+        const gert::Shape& doutShape = Ops::Base::EnsureNotScalar(doutStorageShape->GetStorageShape());
+        const std::vector<const gert::Shape*> broadcastShapes = {&predictShape, &labelShape, &doutShape};
+        gert::Shape broadcastOutShape;
+        OP_CHECK_IF(!BroadcastShape(broadcastShapes, &broadcastOutShape),
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        context_->GetNodeName(), "predict, label and dout", ToString(broadcastShapes).c_str(),
+                        "The shapes of predict, label and dout must be broadcastable"),
+                    return ge::GRAPH_FAILED);
+        const size_t dimLen = broadcastOutShape.GetDimNum();
         for (uint32_t i = 0; i < dimLen; i++) {
-            if (inputShape.GetDim(i) != 0) {
-                dimVal = dimVal * inputShape.GetDim(i);
+            if (broadcastOutShape.GetDim(i) != 0) {
+                dimVal = dimVal * broadcastOutShape.GetDim(i);
             } else {
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                    context_->GetNodeName(), "predict", ToString(inputShape).c_str(),
-                    "Input predict cannot be an empty tensor when the attribute reduction is mean");
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "predict, label and dout",
+                                                      ToString(broadcastOutShape).c_str(),
+                                                      "Inputs cannot be empty tensors when the attribute "
+                                                      "reduction is mean");
                 return ge::GRAPH_FAILED;
             }
         }
