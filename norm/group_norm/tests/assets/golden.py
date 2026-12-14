@@ -10,6 +10,8 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
+import math
+
 import numpy as np
 
 # Kernel and GEIR both resolve the raw operator name.  GEIR intentionally
@@ -17,6 +19,7 @@ import numpy as np
 
 __spec__ = {
     "group_norm": "GroupNormTestSpec",
+    "aclnnGroupNorm": "AclnnGroupNormTestSpec",
     "torch.nn.functional.group_norm": "TorchGroupNormTestSpec",
 }
 
@@ -139,6 +142,23 @@ def _aten_group_norm_third_party(x, gamma, beta, *, num_groups, eps=1e-4, **kwar
     return [y.to(dtype), mean.to(dtype), rstd.to(dtype)]
 
 
+def _aclnn_group_norm_third_party(
+    self,
+    gamma,
+    beta,
+    N,
+    C,
+    HxW,
+    group,
+    eps,
+    out=None,
+    meanOut=None,
+    rstdOut=None,
+    **kwargs,
+):
+    return _aten_group_norm_third_party(self, gamma, beta, num_groups=group, eps=eps)
+
+
 class GroupNormTestSpec:
     """GroupNorm CPU reference shared by Kernel and GEIR tests."""
 
@@ -150,10 +170,51 @@ class GroupNormTestSpec:
 class AclnnGroupNormTestSpec:
     """ACLNN golden spec for aclnnGroupNorm (outputs: out, meanOut, rstdOut)."""
 
-    golden = staticmethod(aclnn_group_norm_golden)
+    @staticmethod
+    def golden(
+        self,
+        gamma,
+        beta,
+        N,
+        C,
+        HxW,
+        group,
+        eps,
+        out=None,
+        meanOut=None,
+        rstdOut=None,
+        **kwargs,
+    ):
+        import torch
+
+        if group <= 0 or C % group != 0:
+            raise ValueError("group must be positive and divide C")
+        if tuple(self.shape[:2]) != (N, C) or math.prod(self.shape[2:]) != HxW:
+            raise ValueError("N, C and HxW must match self")
+        dtype = self.dtype
+        stats_shape = (N, group)
+        if self.numel() == 0:
+            return [
+                self.clone(),
+                torch.zeros(stats_shape, dtype=dtype, device=self.device),
+                torch.full(stats_shape, float("nan"), dtype=dtype, device=self.device),
+            ]
+        compute_dtype = torch.float64 if dtype == torch.float64 else torch.float32
+        grouped = self.to(compute_dtype).reshape(N, group, -1)
+        mean = grouped.mean(dim=-1)
+        variance = (grouped - mean[..., None]).square().mean(dim=-1)
+        rstd = torch.rsqrt(variance + eps)
+        y = ((grouped - mean[..., None]) * rstd[..., None]).reshape(self.shape)
+        affine_shape = (1, C) + (1,) * (self.ndim - 2)
+        if gamma is not None:
+            y = y * gamma.to(compute_dtype).reshape(affine_shape)
+        if beta is not None:
+            y = y + beta.to(compute_dtype).reshape(affine_shape)
+        return [y.to(dtype), mean.to(dtype), rstd.to(dtype)]
+
     # 三方标杆：torch aten.native_group_norm（与本仓 ATK executor 同源参考），
     # 输出对齐 aclnnGroupNorm 的 (out, meanOut, rstdOut)。
-    third_party = {"torch": _aten_group_norm_third_party}
+    third_party = {"torch": _aclnn_group_norm_third_party}
 
     tolerance = {
         "float16": {"standard": "stat_rel_err"},
