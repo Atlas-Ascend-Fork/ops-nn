@@ -625,7 +625,7 @@ TEST_F(l2_transpose_quant_batch_mat_mul_test, unsupported_soc)
 
 // WeightNz HIFP8 反例：x1Scale 形状 (64,) 而非合法的 (1,) 或 nullptr，
 // 验证返回码 ACLNN_ERR_PARAM_INVALID，同时覆盖 WeightNz 入口
-// 的 OP_NAME（thread_local）指向 aclnnTransposeQuantBatchMatMulWeightNzGetWorkspaceSize。
+// 的 opName（函数传参）指向 aclnnTransposeQuantBatchMatMulWeightNzGetWorkspaceSize。
 TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_weightnz_hifp8_x1scale_invalid_shape)
 {
     op::NpuArchManager archManager(Ops::Base::DAV_3510);

@@ -79,7 +79,6 @@ static const int64_t NUM_TWO = 2;
 static const int64_t NUM_THREE = 3;
 static const char* const OP_NAME_ND = "aclnnTransposeQuantBatchMatMulGetWorkspaceSize";
 static const char* const OP_NAME_WEIGHTNZ = "aclnnTransposeQuantBatchMatMulWeightNzGetWorkspaceSize";
-static thread_local const char* OP_NAME = OP_NAME_ND;
 
 static inline bool IsMicroScaling(const aclTensor* x1Scale, const aclTensor* x2Scale)
 {
@@ -104,21 +103,21 @@ static inline bool IsHIFP4(const aclTensor* x1, const aclTensor* x2, const aclTe
            x1Scale->GetDataType() == Ops::NN::DT_HIFLOAT4_SCALE && x2Scale->GetDataType() == Ops::NN::DT_HIFLOAT4_SCALE;
 }
 
-inline static bool CheckNotNull(const aclTensor* x1, const aclTensor* x2, const aclTensor* out,
+inline static bool CheckNotNull(const char* opName, const aclTensor* x1, const aclTensor* x2, const aclTensor* out,
                                 const aclTensor* x1Scale, const aclTensor* x2Scale, const aclIntArray* permX1,
                                 const aclIntArray* permX2, const aclIntArray* permY)
 {
-    OP_CHECK(x1 != nullptr, OP_LOGE_WITH_INVALID_INPUT(OP_NAME, "x1"), return false);
-    OP_CHECK(x2 != nullptr, OP_LOGE_WITH_INVALID_INPUT(OP_NAME, "x2"), return false);
+    OP_CHECK(x1 != nullptr, OP_LOGE_WITH_INVALID_INPUT(opName, "x1"), return false);
+    OP_CHECK(x2 != nullptr, OP_LOGE_WITH_INVALID_INPUT(opName, "x2"), return false);
     // HIFP8 mode allows x1Scale to be null.
     if (!IsHIFP8(x1, x2)) {
-        OP_CHECK(x1Scale != nullptr, OP_LOGE_WITH_INVALID_INPUT(OP_NAME, "x1Scale"), return false);
+        OP_CHECK(x1Scale != nullptr, OP_LOGE_WITH_INVALID_INPUT(opName, "x1Scale"), return false);
     }
-    OP_CHECK(x2Scale != nullptr, OP_LOGE_WITH_INVALID_INPUT(OP_NAME, "x2Scale"), return false);
-    OP_CHECK(permX1 != nullptr, OP_LOGE_WITH_INVALID_INPUT(OP_NAME, "permX1"), return false);
-    OP_CHECK(permX2 != nullptr, OP_LOGE_WITH_INVALID_INPUT(OP_NAME, "permX2"), return false);
-    OP_CHECK(permY != nullptr, OP_LOGE_WITH_INVALID_INPUT(OP_NAME, "permY"), return false);
-    OP_CHECK(out != nullptr, OP_LOGE_WITH_INVALID_INPUT(OP_NAME, "out"), return false);
+    OP_CHECK(x2Scale != nullptr, OP_LOGE_WITH_INVALID_INPUT(opName, "x2Scale"), return false);
+    OP_CHECK(permX1 != nullptr, OP_LOGE_WITH_INVALID_INPUT(opName, "permX1"), return false);
+    OP_CHECK(permX2 != nullptr, OP_LOGE_WITH_INVALID_INPUT(opName, "permX2"), return false);
+    OP_CHECK(permY != nullptr, OP_LOGE_WITH_INVALID_INPUT(opName, "permY"), return false);
+    OP_CHECK(out != nullptr, OP_LOGE_WITH_INVALID_INPUT(opName, "out"), return false);
     return true;
 }
 
@@ -143,8 +142,9 @@ static const aclTensor* ProcessScaleDtype(const aclTensor* scale, aclOpExecutor*
     return view;
 }
 
-inline static bool CheckDtypeValid(const aclTensor* x1, const aclTensor* x2, const aclTensor* x1Scale,
-                                   const aclTensor* x2Scale, const aclTensor* out, int32_t dtype)
+inline static bool CheckDtypeValid(const char* opName, const aclTensor* x1, const aclTensor* x2,
+                                   const aclTensor* x1Scale, const aclTensor* x2Scale, const aclTensor* out,
+                                   int32_t dtype)
 {
     // HIFP8: INT64 scales follow the UINT64 contract and are handled as views without modifying caller tensors.
     std::vector<op::DataType> dtypeComb = {x1->GetDataType(), x2->GetDataType(), NormalizeScaleDtype(x1Scale),
@@ -158,7 +158,7 @@ inline static bool CheckDtypeValid(const aclTensor* x1, const aclTensor* x2, con
     }
     if (!isDtypeCombSupported) {
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
-            OP_NAME, "x1, x2, x1Scale, x2Scale",
+            opName, "x1, x2, x1Scale, x2Scale",
             Ops::NN::FormatString("x1[%s], x2[%s], x1Scale[%s], x2Scale[%s]",
                                   op::ToString(x1->GetDataType()).GetString(),
                                   op::ToString(x2->GetDataType()).GetString(),
@@ -175,7 +175,7 @@ inline static bool CheckDtypeValid(const aclTensor* x1, const aclTensor* x2, con
     if (x1->GetDataType() == DataType::DT_INT8 && x2->GetDataType() == DataType::DT_INT8) {
         if (out->GetDataType() != DataType::DT_BF16 || dtype != static_cast<int32_t>(DataType::DT_BF16)) {
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                OP_NAME, "out", op::ToString(out->GetDataType()).GetString(),
+                opName, "out", op::ToString(out->GetDataType()).GetString(),
                 Ops::NN::FormatString("INT8 W8A8 requires %s to be BF16 and dtype to be %d", "out",
                                       static_cast<int32_t>(DataType::DT_BF16))
                     .c_str());
@@ -184,7 +184,7 @@ inline static bool CheckDtypeValid(const aclTensor* x1, const aclTensor* x2, con
     } else if (IsHIFP8(x1, x2)) {
         if (!CheckType(out->GetDataType(), OUT_DTYPE_SUPPORT_LIST_HIFP8)) {
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                OP_NAME, "out", op::ToString(out->GetDataType()).GetString(),
+                opName, "out", op::ToString(out->GetDataType()).GetString(),
                 Ops::NN::FormatString("The dtype of %s must be in %s", "out",
                                       op::ToString(OUT_DTYPE_SUPPORT_LIST_HIFP8).GetString())
                     .c_str());
@@ -193,7 +193,7 @@ inline static bool CheckDtypeValid(const aclTensor* x1, const aclTensor* x2, con
     } else {
         if (!CheckType(out->GetDataType(), OUT_DTYPE_SUPPORT_LIST)) {
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                OP_NAME, "out", op::ToString(out->GetDataType()).GetString(),
+                opName, "out", op::ToString(out->GetDataType()).GetString(),
                 Ops::NN::FormatString("The dtype of %s must be in %s", "out",
                                       op::ToString(OUT_DTYPE_SUPPORT_LIST).GetString())
                     .c_str());
@@ -202,22 +202,22 @@ inline static bool CheckDtypeValid(const aclTensor* x1, const aclTensor* x2, con
     }
     if (static_cast<int32_t>(out->GetDataType()) != dtype) {
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-            OP_NAME, "out", op::ToString(out->GetDataType()).GetString(),
+            opName, "out", op::ToString(out->GetDataType()).GetString(),
             Ops::NN::FormatString("The dtype of %s must be out dtype(%d)", "out", dtype).c_str());
         return false;
     }
     return true;
 }
 
-inline static bool CheckScalex1Valid(const aclTensor* x1Scale, int64_t batch, int64_t m, int64_t numGroup, bool isMXFP8,
-                                     bool isHIFP8, bool isHIFP4 = false)
+inline static bool CheckScalex1Valid(const char* opName, const aclTensor* x1Scale, int64_t batch, int64_t m,
+                                     int64_t numGroup, bool isMXFP8, bool isHIFP8, bool isHIFP4 = false)
 {
     OP_LOGD("X1Scale %s", op::ToString(x1Scale->GetViewShape()).GetString());
     auto dimTensorScale = x1Scale->GetViewShape().GetDimNum();
     if (isHIFP4) {
         if (dimTensorScale != EXPECTED_MX_SCALE_DIM) {
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                OP_NAME, "x1Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
+                opName, "x1Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
                 Ops::NN::FormatString("In %s scene, the shape dim of %s must be %d", "HIFP4", "x1Scale",
                                       static_cast<int>(EXPECTED_MX_SCALE_DIM))
                     .c_str());
@@ -226,7 +226,7 @@ inline static bool CheckScalex1Valid(const aclTensor* x1Scale, int64_t batch, in
         if (x1Scale->GetViewShape().GetDim(0) != m || x1Scale->GetViewShape().GetDim(1) != batch ||
             x1Scale->GetViewShape().GetDim(NUM_TWO) != numGroup || x1Scale->GetViewShape().GetDim(NUM_THREE) != 1) {
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                OP_NAME, "x1Scale", op::ToString(x1Scale->GetViewShape()).GetString(),
+                opName, "x1Scale", op::ToString(x1Scale->GetViewShape()).GetString(),
                 Ops::NN::FormatString("In %s scene, the shape of %s must be %s", "HIFP4", "x1Scale",
                                       Ops::NN::FormatString("[%ld, %ld, %ld, 1]", m, batch, numGroup).c_str())
                     .c_str());
@@ -238,7 +238,7 @@ inline static bool CheckScalex1Valid(const aclTensor* x1Scale, int64_t batch, in
         // In HIFP8 mode, x1Scale is optional; when provided, its shape must be [1].
         if (dimTensorScale != EXPECTED_SCALE_DIM) {
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                OP_NAME, "x1Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
+                opName, "x1Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
                 Ops::NN::FormatString("In %s scene, the shape dim of %s must be %d", "HIFP8", "x1Scale",
                                       static_cast<int>(EXPECTED_SCALE_DIM))
                     .c_str());
@@ -246,7 +246,7 @@ inline static bool CheckScalex1Valid(const aclTensor* x1Scale, int64_t batch, in
         }
         if (x1Scale->GetViewShape().GetDim(0) != 1) {
             OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                OP_NAME, "x1Scale", Ops::NN::FormatString("%ld", x1Scale->GetViewShape().GetDim(0)).c_str(),
+                opName, "x1Scale", Ops::NN::FormatString("%ld", x1Scale->GetViewShape().GetDim(0)).c_str(),
                 Ops::NN::FormatString("In %s scene, the shape of %s must be %s", "HIFP8", "x1Scale", "[1]").c_str());
             return false;
         }
@@ -254,7 +254,7 @@ inline static bool CheckScalex1Valid(const aclTensor* x1Scale, int64_t batch, in
     } else if (isMXFP8) {
         if (dimTensorScale != EXPECTED_MX_SCALE_DIM) {
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                OP_NAME, "x1Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
+                opName, "x1Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
                 Ops::NN::FormatString("In %s scene, the shape dim of %s must be %d", "MXFP8", "x1Scale",
                                       static_cast<int>(EXPECTED_MX_SCALE_DIM))
                     .c_str());
@@ -264,7 +264,7 @@ inline static bool CheckScalex1Valid(const aclTensor* x1Scale, int64_t batch, in
             x1Scale->GetViewShape().GetDim(NUM_TWO) != numGroup ||
             x1Scale->GetViewShape().GetDim(NUM_THREE) != NUM_TWO) {
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                OP_NAME, "x1Scale", op::ToString(x1Scale->GetViewShape()).GetString(),
+                opName, "x1Scale", op::ToString(x1Scale->GetViewShape()).GetString(),
                 Ops::NN::FormatString("In %s scene, the shape of %s must be %s", "MXFP8", "x1Scale",
                                       Ops::NN::FormatString("[%ld, %ld, %ld, 2]", m, batch, numGroup).c_str())
                     .c_str());
@@ -273,13 +273,13 @@ inline static bool CheckScalex1Valid(const aclTensor* x1Scale, int64_t batch, in
     } else {
         if (dimTensorScale != EXPECTED_SCALE_DIM) {
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                OP_NAME, "x1Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
+                opName, "x1Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
                 Ops::NN::FormatString("The shape dim of %s must be %zu", "x1Scale", EXPECTED_SCALE_DIM).c_str());
             return false;
         }
         if (x1Scale->GetViewShape().GetDim(0) != m) {
             OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                OP_NAME, "x1Scale", Ops::NN::FormatString("%ld", x1Scale->GetViewShape().GetDim(0)).c_str(),
+                opName, "x1Scale", Ops::NN::FormatString("%ld", x1Scale->GetViewShape().GetDim(0)).c_str(),
                 Ops::NN::FormatString("%s of %s must be equal to %s of %s (%ld)", "Shape[0]", "x1Scale", "m-axis", "x1",
                                       m)
                     .c_str());
@@ -289,15 +289,15 @@ inline static bool CheckScalex1Valid(const aclTensor* x1Scale, int64_t batch, in
     return true;
 }
 
-inline static bool CheckScalex2Valid(const aclTensor* x2Scale, int64_t batch, int64_t n, int64_t numGroup,
-                                     const aclIntArray* permX2, bool isMXFP8, bool isHIFP4 = false)
+inline static bool CheckScalex2Valid(const char* opName, const aclTensor* x2Scale, int64_t batch, int64_t n,
+                                     int64_t numGroup, const aclIntArray* permX2, bool isMXFP8, bool isHIFP4 = false)
 {
     OP_LOGD("X2Scale %s", op::ToString(x2Scale->GetViewShape()).GetString());
     auto dimTensorScale = x2Scale->GetViewShape().GetDimNum();
     if (isHIFP4) {
         if (dimTensorScale != EXPECTED_MX_SCALE_DIM) {
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                OP_NAME, "x2Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
+                opName, "x2Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
                 Ops::NN::FormatString("In %s scene, the shape dim of %s must be %d", "HIFP4", "x2Scale",
                                       static_cast<int>(EXPECTED_MX_SCALE_DIM))
                     .c_str());
@@ -309,7 +309,7 @@ inline static bool CheckScalex2Valid(const aclTensor* x2Scale, int64_t batch, in
         if (x2Scale->GetViewShape().GetDim(0) != batch || scaleN != n || scaleGroupNum != numGroup ||
             x2Scale->GetViewShape().GetDim(NUM_THREE) != 1) {
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                OP_NAME, "x2Scale", op::ToString(x2Scale->GetViewShape()).GetString(),
+                opName, "x2Scale", op::ToString(x2Scale->GetViewShape()).GetString(),
                 Ops::NN::FormatString(
                     "In %s scene, the shape of %s must be %s", "HIFP4", "x2Scale",
                     Ops::NN::FormatString("[%ld, %ld, %ld, 1]", batch, dims[(*permX2)[1]], dims[(*permX2)[NUM_TWO]])
@@ -322,7 +322,7 @@ inline static bool CheckScalex2Valid(const aclTensor* x2Scale, int64_t batch, in
     if (isMXFP8) {
         if (dimTensorScale != EXPECTED_MX_SCALE_DIM) {
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                OP_NAME, "x2Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
+                opName, "x2Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
                 Ops::NN::FormatString("In %s scene, the shape dim of %s must be %d", "MXFP8", "x2Scale",
                                       static_cast<int>(EXPECTED_MX_SCALE_DIM))
                     .c_str());
@@ -334,7 +334,7 @@ inline static bool CheckScalex2Valid(const aclTensor* x2Scale, int64_t batch, in
         if (x2Scale->GetViewShape().GetDim(0) != batch || scaleN != n || scaleGroupNum != numGroup ||
             x2Scale->GetViewShape().GetDim(NUM_THREE) != NUM_TWO) {
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                OP_NAME, "x2Scale", op::ToString(x2Scale->GetViewShape()).GetString(),
+                opName, "x2Scale", op::ToString(x2Scale->GetViewShape()).GetString(),
                 Ops::NN::FormatString(
                     "In %s scene, the shape of %s must be %s", "MXFP8", "x2Scale",
                     Ops::NN::FormatString("[%ld, %ld, %ld, 2]", batch, dims[(*permX2)[1]], dims[(*permX2)[NUM_TWO]])
@@ -346,12 +346,12 @@ inline static bool CheckScalex2Valid(const aclTensor* x2Scale, int64_t batch, in
         int64_t scaleDim0 = x2Scale->GetViewShape().GetDim(0);
         if (dimTensorScale != EXPECTED_SCALE_DIM) {
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                OP_NAME, "x2Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
+                opName, "x2Scale", Ops::NN::FormatString("%zu", dimTensorScale).c_str(),
                 Ops::NN::FormatString("The shape dim of %s must be %zu", "x2Scale", EXPECTED_SCALE_DIM).c_str());
             return false;
         }
         if (scaleDim0 != n) {
-            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(OP_NAME, "x2Scale",
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(opName, "x2Scale",
                                                       Ops::NN::FormatString("%ld", scaleDim0).c_str(),
                                                       Ops::NN::FormatString("%s of %s must be equal to %s of %s (%ld)",
                                                                             "Shape[0]", "x2Scale", "n-axis", "x2", n)
@@ -362,41 +362,42 @@ inline static bool CheckScalex2Valid(const aclTensor* x2Scale, int64_t batch, in
     return true;
 }
 
-inline static bool CheckScaleValid(const aclTensor* x1Scale, const aclTensor* x2Scale, int64_t batch, int64_t m,
-                                   int64_t n, int64_t k, const aclIntArray* permX2, bool isMXFP8, bool isHIFP8,
-                                   bool isHIFP4 = false)
+inline static bool CheckScaleValid(const char* opName, const aclTensor* x1Scale, const aclTensor* x2Scale,
+                                   int64_t batch, int64_t m, int64_t n, int64_t k, const aclIntArray* permX2,
+                                   bool isMXFP8, bool isHIFP8, bool isHIFP4 = false)
 {
     int64_t numGroup = isHIFP4 ? MathUtil::CeilDivision(k, K_ALIGNMENT64) :
                                  MathUtil::CeilDivision(MathUtil::CeilDivision(k, SUPPORTED_GROUP_SIZE), NUM_TWO);
     // Validate the dimension and shape of x1Scale.
     if (!(isHIFP8 && x1Scale == nullptr) &&
-        !CheckScalex1Valid(x1Scale, batch, m, numGroup, isMXFP8, isHIFP8, isHIFP4)) {
+        !CheckScalex1Valid(opName, x1Scale, batch, m, numGroup, isMXFP8, isHIFP8, isHIFP4)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x1Scale is invalid");
         return false;
     }
     // Validate the dimension and shape of x2Scale.
-    if (!CheckScalex2Valid(x2Scale, batch, n, numGroup, permX2, isMXFP8, isHIFP4)) {
+    if (!CheckScalex2Valid(opName, x2Scale, batch, n, numGroup, permX2, isMXFP8, isHIFP4)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x2Scale is invalid");
         return false;
     }
     return true;
 }
 
-static bool CheckPermValid(const aclIntArray* permX1, const aclIntArray* permX2, const aclIntArray* permY, bool isMXFP8,
-                           bool isHIFP8, bool isHIFP4 = false, bool /*isW8A8*/ = false)
+static bool CheckPermValid(const char* opName, const aclIntArray* permX1, const aclIntArray* permX2,
+                           const aclIntArray* permY, bool isMXFP8, bool isHIFP8, bool isHIFP4 = false,
+                           bool /*isW8A8*/ = false)
 {
     if (permX1->Size() != EXPECTED_DIM) {
-        OP_LOGE_FOR_INVALID_LISTSIZE(OP_NAME, "permX1", std::to_string(permX1->Size()).c_str(),
+        OP_LOGE_FOR_INVALID_LISTSIZE(opName, "permX1", std::to_string(permX1->Size()).c_str(),
                                      std::to_string(EXPECTED_DIM).c_str());
         return false;
     }
     if (permX2->Size() != EXPECTED_DIM) {
-        OP_LOGE_FOR_INVALID_LISTSIZE(OP_NAME, "permX2", std::to_string(permX2->Size()).c_str(),
+        OP_LOGE_FOR_INVALID_LISTSIZE(opName, "permX2", std::to_string(permX2->Size()).c_str(),
                                      std::to_string(EXPECTED_DIM).c_str());
         return false;
     }
     if (permY->Size() != EXPECTED_DIM) {
-        OP_LOGE_FOR_INVALID_LISTSIZE(OP_NAME, "permY", std::to_string(permY->Size()).c_str(),
+        OP_LOGE_FOR_INVALID_LISTSIZE(opName, "permY", std::to_string(permY->Size()).c_str(),
                                      std::to_string(EXPECTED_DIM).c_str());
         return false;
     }
@@ -417,32 +418,32 @@ static bool CheckPermValid(const aclIntArray* permX1, const aclIntArray* permX2,
 
     if (!allowedPermX1) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            OP_NAME, "permX1",
+            opName, "permX1",
             Ops::NN::FormatString("[%ld, %ld, %ld]", (*permX1)[0], (*permX1)[1], (*permX1)[2]).c_str(),
             Ops::NN::FormatString("The value of %s must be %s", "permX1", "[1, 0, 2]").c_str());
         return false;
     }
     if (!allowedPermX2) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            OP_NAME, "permX2",
+            opName, "permX2",
             Ops::NN::FormatString("[%ld, %ld, %ld]", (*permX2)[0], (*permX2)[1], (*permX2)[2]).c_str(),
             Ops::NN::FormatString("The value of %s must be %s", "permX2", permX2ErrorInfo.c_str()).c_str());
         return false;
     }
     if (!allowedPermY) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            OP_NAME, "permY", Ops::NN::FormatString("[%ld, %ld, %ld]", (*permY)[0], (*permY)[1], (*permY)[2]).c_str(),
+            opName, "permY", Ops::NN::FormatString("[%ld, %ld, %ld]", (*permY)[0], (*permY)[1], (*permY)[2]).c_str(),
             Ops::NN::FormatString("The value of %s must be %s", "permY", "[1, 0, 2]").c_str());
         return false;
     }
     return true;
 }
-static bool CheckBatchAndKDimsValid(op::Shape& x1Shape, op::Shape& x2Shape, int64_t x1KDim, int64_t x2KDim,
-                                    int64_t x1BatchDim, int64_t x2BatchDim)
+static bool CheckBatchAndKDimsValid(const char* opName, op::Shape& x1Shape, op::Shape& x2Shape, int64_t x1KDim,
+                                    int64_t x2KDim, int64_t x1BatchDim, int64_t x2BatchDim)
 {
     if (x1BatchDim != x2BatchDim) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-            OP_NAME, "x1, x2",
+            opName, "x1, x2",
             Ops::NN::FormatString("%s, %s", op::ToString(x1Shape).GetString(), op::ToString(x2Shape).GetString())
                 .c_str(),
             Ops::NN::FormatString("%s of %s must be equal", "batch-axis", "x1, x2").c_str());
@@ -450,7 +451,7 @@ static bool CheckBatchAndKDimsValid(op::Shape& x1Shape, op::Shape& x2Shape, int6
     }
     if (x1KDim != x2KDim) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-            OP_NAME, "x1, x2",
+            opName, "x1, x2",
             Ops::NN::FormatString("%s, %s", op::ToString(x1Shape).GetString(), op::ToString(x2Shape).GetString())
                 .c_str(),
             Ops::NN::FormatString("%s of %s must be equal", "K-axis", "x1, x2").c_str());
@@ -459,7 +460,7 @@ static bool CheckBatchAndKDimsValid(op::Shape& x1Shape, op::Shape& x2Shape, int6
     return true;
 }
 
-static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclTensor* x1Scale,
+static bool CheckShapeValid(const char* opName, const aclTensor* x1, const aclTensor* x2, const aclTensor* x1Scale,
                             const aclTensor* x2Scale, const aclIntArray* permX1, const aclIntArray* permX2,
                             bool isMXFP8, bool isHIFP4 = false)
 {
@@ -467,7 +468,7 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
     op::Shape x2Shape = x2->GetViewShape();
     if ((x1Shape.GetDimNum() != EXPECTED_DIM) || (x2Shape.GetDimNum() != EXPECTED_DIM)) {
         OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-            OP_NAME, "x1, x2", Ops::NN::FormatString("%zu, %zu", x1Shape.GetDimNum(), x2Shape.GetDimNum()).c_str(),
+            opName, "x1, x2", Ops::NN::FormatString("%zu, %zu", x1Shape.GetDimNum(), x2Shape.GetDimNum()).c_str(),
             Ops::NN::FormatString("The shape dims of %s must be %zu", "x1, x2", EXPECTED_DIM).c_str());
         return false;
     }
@@ -478,7 +479,7 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
     int64_t m = x1->GetViewShape().GetDim((*permX1)[1]);
     int64_t n = x2->GetViewShape().GetDim((*permX2)[2]);
 
-    if (!CheckBatchAndKDimsValid(x1Shape, x2Shape, x1KDim, x2KDim, x1BatchDim, x2BatchDim)) {
+    if (!CheckBatchAndKDimsValid(opName, x1Shape, x2Shape, x1KDim, x2KDim, x1BatchDim, x2BatchDim)) {
         return false;
     }
     bool isHIFP8 = IsHIFP8(x1, x2);
@@ -486,7 +487,7 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
     if (isW8A8) {
         if (x1KDim % W8A8_K_ALIGN != 0 || n % W8A8_N_ALIGN != 0) {
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                OP_NAME, "x1, x2", Ops::NN::FormatString("K=%ld, N=%ld", x1KDim, n).c_str(),
+                opName, "x1, x2", Ops::NN::FormatString("K=%ld, N=%ld", x1KDim, n).c_str(),
                 Ops::NN::FormatString("INT8 W8A8 requires K divisible by %ld and N divisible by %ld", W8A8_K_ALIGN,
                                       W8A8_N_ALIGN)
                     .c_str());
@@ -497,7 +498,7 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
             x1Scale->GetViewShape().GetDim(0) != m || x1Scale->GetViewShape().GetDim(1) != x1BatchDim ||
             x2Scale->GetViewShape().GetDim(0) != x1BatchDim || x2Scale->GetViewShape().GetDim(1) != n) {
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                OP_NAME, "x1Scale, x2Scale", "invalid",
+                opName, "x1Scale, x2Scale", "invalid",
                 Ops::NN::FormatString("INT8 W8A8 requires x1Scale [M, B] = [%ld, %ld] and x2Scale [B, N] = [%ld, %ld]",
                                       m, x1BatchDim, x1BatchDim, n)
                     .c_str());
@@ -508,7 +509,7 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
     if (!isMXFP8 && !isHIFP8 && !isHIFP4) {
         // Check shape k n
         if (x1KDim != TQBMM_VALID_K || n != TQBMM_VALID_N) {
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(OP_NAME, "x2", op::ToString(x2Shape).GetString(),
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "x2", op::ToString(x2Shape).GetString(),
                                                   Ops::NN::FormatString("The k-axis and n-axis of %s must be %d and %d",
                                                                         "x2", TQBMM_VALID_K, TQBMM_VALID_N)
                                                       .c_str());
@@ -517,7 +518,7 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
     } else if (isMXFP8 || isHIFP4) {
         if (static_cast<uint64_t>(x1KDim) % K_ALIGNMENT64 != 0) {
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                OP_NAME, "x1", op::ToString(x1Shape).GetString(),
+                opName, "x1", op::ToString(x1Shape).GetString(),
                 Ops::NN::FormatString("%s of %s must be exactly divisible by %lu", "K-axis", "x1", K_ALIGNMENT64)
                     .c_str());
             return false;
@@ -531,7 +532,7 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
         if (x2Is4BitPacked && (*permX2)[NUM_TWO] == NUM_TWO && n % NUM_TWO != 0) {
             const std::string modeName = isHIFP4 ? "HIFP4" : "MXFP4";
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                OP_NAME, "x2", op::ToString(x2Shape).GetString(),
+                opName, "x2", op::ToString(x2Shape).GetString(),
                 Ops::NN::FormatString(
                     "In %s case with permX2 = [0, 1, 2], %s of %s must be %s for fp4x2 packing, got N = %ld",
                     modeName.c_str(), "N-axis", "x2", "even", n)
@@ -539,13 +540,14 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
             return false;
         }
     }
-    return CheckScaleValid(x1Scale, x2Scale, x1BatchDim, m, n, x1KDim, permX2, isMXFP8, isHIFP8, isHIFP4);
+    return CheckScaleValid(opName, x1Scale, x2Scale, x1BatchDim, m, n, x1KDim, permX2, isMXFP8, isHIFP8, isHIFP4);
 }
 
-static inline bool CheckWeightNz(const aclTensor* x2, bool isMXFP8, bool isHIFP8, bool isW8A8 = false)
+static inline bool CheckWeightNz(const char* opName, const aclTensor* x2, bool isMXFP8, bool isHIFP8,
+                                 bool isW8A8 = false)
 {
     if (!isMXFP8 && !isHIFP8 && !isW8A8) {
-        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(OP_NAME, "x2", "FRACTAL_NZ",
+        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(opName, "x2", "FRACTAL_NZ",
                                                Ops::NN::FormatString("In %s case, the format of %s cannot be %s",
                                                                      "non-mx and non-hifp8 mode", "x2", "FRACTAL_NZ")
                                                    .c_str());
@@ -555,7 +557,7 @@ static inline bool CheckWeightNz(const aclTensor* x2, bool isMXFP8, bool isHIFP8
     OP_CHECK(
         storageShapeDim == EXPECTED_NZ_DIM,
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-            OP_NAME, "x2", Ops::NN::FormatString("%zu", storageShapeDim).c_str(),
+            opName, "x2", Ops::NN::FormatString("%zu", storageShapeDim).c_str(),
             Ops::NN::FormatString("The storage shape dim of %s must be %d", "x2", static_cast<int>(EXPECTED_NZ_DIM))
                 .c_str()),
         return false);
@@ -568,14 +570,14 @@ static inline bool ValidGroupSize(uint64_t groupSizeM, uint64_t groupSizeN, uint
            groupSizeK == SUPPORTED_GROUP_SIZE;
 }
 
-static inline bool InferGroupSize(int64_t& groupSize, bool isMXFP8)
+static inline bool InferGroupSize(const char* opName, int64_t& groupSize, bool isMXFP8)
 {
     uint64_t groupSizeK = static_cast<uint64_t>(groupSize) & GROUP_MNK_BIT_SIZE;
     uint64_t groupSizeN = (static_cast<uint64_t>(groupSize) >> GROUP_N_OFFSET) & GROUP_MNK_BIT_SIZE;
     uint64_t groupSizeM = (static_cast<uint64_t>(groupSize) >> GROUP_M_OFFSET) & GROUP_MNK_BIT_SIZE;
     if (isMXFP8 && !ValidGroupSize(groupSizeM, groupSizeN, groupSizeK)) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-            OP_NAME, "groupSizeM, groupSizeN, groupSizeK",
+            opName, "groupSizeM, groupSizeN, groupSizeK",
             Ops::NN::FormatString("%lu, %lu, %lu", groupSizeM, groupSizeN, groupSizeK).c_str(),
             Ops::NN::FormatString("The values of %s must be %s, and the value of %s must be %d",
                                   "groupSizeM and groupSizeN", "0 or 1", "groupSizeK",
@@ -589,26 +591,26 @@ static inline bool InferGroupSize(int64_t& groupSize, bool isMXFP8)
     return true;
 }
 
-inline static aclnnStatus CheckParams(const aclTensor* x1, const aclTensor* x2, const aclTensor* x1Scale,
-                                      const aclTensor* x2Scale, aclTensor* out, int32_t dtype,
+inline static aclnnStatus CheckParams(const char* opName, const aclTensor* x1, const aclTensor* x2,
+                                      const aclTensor* x1Scale, const aclTensor* x2Scale, aclTensor* out, int32_t dtype,
                                       const aclIntArray* permX1, const aclIntArray* permX2, const aclIntArray* permY,
                                       int32_t batchSplitFactor, int64_t groupSize)
 {
     // Check null
-    CHECK_RET(CheckNotNull(x1, x2, out, x1Scale, x2Scale, permX1, permX2, permY), ACLNN_ERR_PARAM_NULLPTR);
+    CHECK_RET(CheckNotNull(opName, x1, x2, out, x1Scale, x2Scale, permX1, permX2, permY), ACLNN_ERR_PARAM_NULLPTR);
     bool isW8A8 = x1->GetDataType() == DataType::DT_INT8 && x2->GetDataType() == DataType::DT_INT8;
     auto soc = GetCurrentPlatformInfo().GetSocVersion();
     bool isA2A3 = soc == SocVersion::ASCEND910B || soc == SocVersion::ASCEND910_93;
     if (isW8A8) {
         if (!isA2A3) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                OP_NAME, "platform", Ops::NN::FormatString("%d", static_cast<int>(soc)).c_str(),
+                opName, "platform", Ops::NN::FormatString("%d", static_cast<int>(soc)).c_str(),
                 Ops::NN::FormatString("INT8 W8A8 only supports %s", "Ascend910B or Ascend910_93").c_str());
             return ACLNN_ERR_PARAM_INVALID;
         }
     } else if (!IsNpuArch3510Series()) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            OP_NAME, "platform",
+            opName, "platform",
             Ops::NN::FormatString("%d", static_cast<int>(GetCurrentPlatformInfo().GetCurNpuArch())).c_str(),
             Ops::NN::FormatString("The value of %s can only be %s", "platform", "DAV_3510 or DAV_9201 or DAV_9202")
                 .c_str());
@@ -623,20 +625,22 @@ inline static aclnnStatus CheckParams(const aclTensor* x1, const aclTensor* x2, 
         const auto npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
         if (npuArch != NpuArch::DAV_9201 && npuArch != NpuArch::DAV_9202) {
             OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
-                OP_NAME, "x1, x2, x1Scale, x2Scale", "hifloat4",
+                opName, "x1, x2, x1Scale, x2Scale", "hifloat4",
                 Ops::NN::FormatString("hifloat4 (%s) is supported only on %s", "HIFP4", "Ascend960DT/Ascend960PR")
                     .c_str());
             return ACLNN_ERR_PARAM_INVALID;
         }
     }
-    CHECK_RET(CheckPermValid(permX1, permX2, permY, isMXFP8, isHIFP8, isHIFP4, isW8A8), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckPermValid(opName, permX1, permX2, permY, isMXFP8, isHIFP8, isHIFP4, isW8A8),
+              ACLNN_ERR_PARAM_INVALID);
     // check shape
-    CHECK_RET(CheckShapeValid(x1, x2, x1Scale, x2Scale, permX1, permX2, isMXFP8, isHIFP4), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckShapeValid(opName, x1, x2, x1Scale, x2Scale, permX1, permX2, isMXFP8, isHIFP4),
+              ACLNN_ERR_PARAM_INVALID);
     // check dtype
-    CHECK_RET(CheckDtypeValid(x1, x2, x1Scale, x2Scale, out, dtype), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckDtypeValid(opName, x1, x2, x1Scale, x2Scale, out, dtype), ACLNN_ERR_PARAM_INVALID);
     // check nz
     if (ge::GetPrimaryFormat(x2->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ) {
-        CHECK_RET(CheckWeightNz(x2, isMXFP8, isHIFP8, isW8A8), ACLNN_ERR_PARAM_INVALID);
+        CHECK_RET(CheckWeightNz(opName, x2, isMXFP8, isHIFP8, isW8A8), ACLNN_ERR_PARAM_INVALID);
     }
     // x1, out, x1Scale and x2Scale must not be in FRACTAL_NZ format.
     if (ge::GetPrimaryFormat(x1->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ ||
@@ -644,7 +648,7 @@ inline static aclnnStatus CheckParams(const aclTensor* x1, const aclTensor* x2, 
         (x1Scale != nullptr && ge::GetPrimaryFormat(x1Scale->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ) ||
         ge::GetPrimaryFormat(x2Scale->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ) {
         OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(
-            OP_NAME, "x1, out, x1Scale, x2Scale",
+            opName, "x1, out, x1Scale, x2Scale",
             Ops::NN::FormatString("%s, %s, %s, %s", op::ToString(x1->GetStorageFormat()).GetString(),
                                   op::ToString(out->GetStorageFormat()).GetString(),
                                   x1Scale != nullptr ? op::ToString(x1Scale->GetStorageFormat()).GetString() : "null",
@@ -654,10 +658,10 @@ inline static aclnnStatus CheckParams(const aclTensor* x1, const aclTensor* x2, 
         return ACLNN_ERR_PARAM_INVALID;
     }
     // groupSize validation for MXFP8.
-    CHECK_RET(InferGroupSize(groupSize, isMXFP8), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(InferGroupSize(opName, groupSize, isMXFP8), ACLNN_ERR_PARAM_INVALID);
     if (batchSplitFactor != 1) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            OP_NAME, "batchSplitFactor", Ops::NN::FormatString("%d", batchSplitFactor).c_str(),
+            opName, "batchSplitFactor", Ops::NN::FormatString("%d", batchSplitFactor).c_str(),
             Ops::NN::FormatString("The value of %s must be %d", "batchSplitFactor", 1).c_str());
         return ACLNN_ERR_PARAM_INVALID;
     }
@@ -742,19 +746,20 @@ aclnnStatus aclnnTransposeQuantBatchMatMulGetWorkspaceSize(
     L2_DFX_PHASE_1(aclnnTransposeQuantBatchMatMul,
                    DFX_IN(x1, x2, bias, x1Scale, x2Scale, dtype, groupSize, permX1, permX2, permY, batchSplitFactor),
                    DFX_OUT(out));
-    OP_NAME = OP_NAME_ND;
+    const char* opName = OP_NAME_ND;
 
     // Create the op executor.
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
 
     // Check input parameters.
-    auto ret = CheckParams(x1, x2, x1Scale, x2Scale, out, dtype, permX1, permX2, permY, batchSplitFactor, groupSize);
+    auto ret = CheckParams(opName, x1, x2, x1Scale, x2Scale, out, dtype, permX1, permX2, permY, batchSplitFactor,
+                           groupSize);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
     // Handle empty tensors.
     if (x1->IsEmpty() || x2->IsEmpty()) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-            OP_NAME, "x1, x2",
+            opName, "x1, x2",
             Ops::NN::FormatString("%s, %s", op::ToString(x1->GetViewShape()).GetString(),
                                   op::ToString(x2->GetViewShape()).GetString())
                 .c_str(),
@@ -764,7 +769,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMulGetWorkspaceSize(
     // Bias is not supported currently.
     if (bias != nullptr) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            OP_NAME, "bias", "", Ops::NN::FormatString("The value of %s must be %s", "bias", "null").c_str());
+            opName, "bias", "", Ops::NN::FormatString("The value of %s must be %s", "bias", "null").c_str());
         return ACLNN_ERR_PARAM_INVALID;
     }
     // Build the matmul graph.
@@ -798,27 +803,28 @@ aclnnStatus aclnnTransposeQuantBatchMatMulWeightNzGetWorkspaceSize(
     L2_DFX_PHASE_1(aclnnTransposeQuantBatchMatMulWeightNz,
                    DFX_IN(x1, x2, bias, x1Scale, x2Scale, dtype, groupSize, permX1, permX2, permY, batchSplitFactor),
                    DFX_OUT(out));
-    OP_NAME = OP_NAME_WEIGHTNZ;
+    const char* opName = OP_NAME_WEIGHTNZ;
 
     // Create the op executor.
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
 
     // Check input parameters.
-    auto ret = CheckParams(x1, x2, x1Scale, x2Scale, out, dtype, permX1, permX2, permY, batchSplitFactor, groupSize);
+    auto ret = CheckParams(opName, x1, x2, x1Scale, x2Scale, out, dtype, permX1, permX2, permY, batchSplitFactor,
+                           groupSize);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
     // x2 format must be NZ
     if (ge::GetPrimaryFormat(x2->GetStorageFormat()) != Format::FORMAT_FRACTAL_NZ) {
         OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-            OP_NAME, "x2", op::ToString(x2->GetStorageFormat()).GetString(),
+            opName, "x2", op::ToString(x2->GetStorageFormat()).GetString(),
             Ops::NN::FormatString("The format of %s must be %s", "x2", "FRACTAL_NZ").c_str());
         return ACLNN_ERR_PARAM_INVALID;
     }
     // Handle empty tensors.
     if (x1->IsEmpty() || x2->IsEmpty()) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-            OP_NAME, "x1, x2",
+            opName, "x1, x2",
             Ops::NN::FormatString("%s, %s", op::ToString(x1->GetViewShape()).GetString(),
                                   op::ToString(x2->GetViewShape()).GetString())
                 .c_str(),
@@ -828,8 +834,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMulWeightNzGetWorkspaceSize(
     // Bias is not supported currently.
     if (bias != nullptr) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            OP_NAME, "bias", "not nullptr",
-            Ops::NN::FormatString("The value of %s must be %s", "bias", "null").c_str());
+            opName, "bias", "not nullptr", Ops::NN::FormatString("The value of %s must be %s", "bias", "null").c_str());
         return ACLNN_ERR_PARAM_INVALID;
     }
     // Build the matmul graph.
