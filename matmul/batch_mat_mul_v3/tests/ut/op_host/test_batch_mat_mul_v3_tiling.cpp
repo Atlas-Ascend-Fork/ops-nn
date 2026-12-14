@@ -26,6 +26,7 @@
 #include "../../../../mat_mul_v3/op_host/op_tiling/matmul_v3_compile_info.h"
 #include "../../../../common/op_host/op_tiling/debug_tiling.h"
 #include "../../../op_host/op_tiling/batch_mat_mul_v3_base_tiling.h"
+#include "../../../op_host/op_tiling/arch35/batch_matmul_v3_tiling_advanced.h"
 #include "../../../op_host/op_tiling/arch35/batch_matmul_v3_tiling_key.h"
 #include "../../../op_host/op_tiling/arch35/batch_matmul_v3_iterbatch_tiling.h"
 #include "../../../op_host/op_tiling/arch35/batch_matmul_v3_k_equal_zero_tiling.h"
@@ -2160,6 +2161,46 @@ TEST_F(BatchMatMulV3TilingRuntime, dav3510_batch_product_exceed_int32_failed)
 
     auto tiling_context = holder.GetContext<gert::TilingContext>();
     ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+class BatchMatMulV3TilingAdvancedForTest : public optiling::batch_matmul_v3_advanced::BatchMatMulV3Tiling {
+public:
+    using BatchMatMulV3Tiling::BatchMatMulV3Tiling;
+    using BatchMatMulV3Tiling::ExtractMatrixBatchInfo;
+    using BatchMatMulV3Tiling::GetShapeAttrsInfo;
+    using BatchMatMulV3Tiling::ValidateMatrixBatchInfo;
+};
+
+// K=0时单个矩阵的元素数未超限，乘以batch后恰好超过INT32_MAX。
+TEST_F(BatchMatMulV3TilingRuntime, dav3510_k_zero_output_exceed_int32_failed)
+{
+    gert::StorageShape x1Shape = {{2, 32768, 0}, {2, 32768, 0}};
+    gert::StorageShape x2Shape = {{2, 0, 32768}, {2, 0, 32768}};
+    gert::StorageShape yShape = {{2, 32768, 32768}, {2, 32768, 32768}};
+    optiling::MatmulV3CompileInfo compileInfo;
+    compileInfo.npuArch = Ops::Base::DAV_3510;
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("BatchMatMulV3")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&x1Shape, &x2Shape})
+                      .OutputShapes({&yShape})
+                      .NodeAttrs({{"adj_x1", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"adj_x2", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .NodeInputTd(0, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .Build();
+    auto context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    BatchMatMulV3TilingAdvancedForTest tiling(context);
+    ASSERT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling.ExtractMatrixBatchInfo(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling.ValidateMatrixBatchInfo(), ge::GRAPH_FAILED);
 }
 
 TEST_F(BatchMatMulV3TilingRuntime, bias_cases)

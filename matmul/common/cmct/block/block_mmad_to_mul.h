@@ -15,6 +15,7 @@
 
 #pragma once
 #include "./block_mmad.h"
+#include "../utils/common_utils.h"
 #include "../utils/layout_utils.h"
 #include "../utils/tuple_utils.h"
 #include "../policy/dispatch_policy.h"
@@ -127,7 +128,7 @@ public:
             uint32_t alignMN = AscendC::CeilAlign(tailMN_, ALIGN_NUM);
             uint8_t rightPadding = static_cast<uint8_t>(alignMN - tailMN_);
             AscendC::DataCopyPadExtParams<float> copyPadParams{true, 0, rightPadding, 0};
-            uint32_t srcStride = static_cast<uint32_t>((shapeMN_ - tailMN_) * sizeof(float));
+            auto srcStride = GetGmRowStride<float>(shapeMN_, tailMN_);
             uint32_t dstStride = static_cast<uint32_t>((baseMN_ - alignMN) / ALIGN_NUM);
             AscendC::DataCopyExtParams copyParams{static_cast<uint16_t>(currentK_),
                                                   static_cast<uint32_t>(tailMN_ * sizeof(float)), srcStride, dstStride,
@@ -137,7 +138,7 @@ public:
             uint32_t alignK = AscendC::CeilAlign(currentK_, ALIGN_NUM);
             uint8_t rightPadding = static_cast<uint8_t>(alignK - currentK_);
             AscendC::DataCopyPadExtParams<float> copyPadParams{true, 0, rightPadding, 0};
-            uint32_t srcStride = static_cast<uint32_t>((k_ - currentK_) * sizeof(float));
+            auto srcStride = GetGmRowStride<float>(k_, currentK_);
             uint32_t dstStride = static_cast<uint32_t>((baseK_ - alignK) / ALIGN_NUM);
             AscendC::DataCopyExtParams copyParams{static_cast<uint16_t>(tailMN_),
                                                   static_cast<uint32_t>(currentK_ * sizeof(float)), srcStride,

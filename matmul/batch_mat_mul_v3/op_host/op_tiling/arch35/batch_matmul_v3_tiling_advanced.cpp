@@ -113,6 +113,13 @@ ge::graphStatus BatchMatMulV3Tiling::ValidateMatrixBatchInfo()
         return ge::GRAPH_FAILED;
     }
 
+    if (args_.kValue == 0UL && batchInfo_.batchC > static_cast<uint64_t>(INT32_MAX) / (args_.mValue * args_.nValue)) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            args_.opName, "y", Ops::Base::ToString(context_->GetOutputShape(0)->GetOriginShape()).c_str(),
+            "The number of output elements must not exceed INT32_MAX when K is zero");
+        return ge::GRAPH_FAILED;
+    }
+
     MergeBatchAndMAxis(batchInfo_);
 
     bool batch3Invalid = batchInfo_.batchA3 != batchInfo_.batchB3 && batchInfo_.batchA3 != 1UL &&
