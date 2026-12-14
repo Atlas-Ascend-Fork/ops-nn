@@ -14,12 +14,9 @@
 
 using namespace ge;
 namespace ops {
-// InferShape阶段框架契约类失败(输出shape容器/上下文为空)统一上报EZ1014, 不再生成EZ9999内部码
 static void ReportInferShapeStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "AdaLayerNormGrad", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1014", msgKey, msgValue);
+    OP_LOGE(opName, "AdaLayerNormGrad: %s", reason.c_str());
 }
 
 static const int64_t INPUT_DY_INDEX = 0;
@@ -100,39 +97,24 @@ static ge::graphStatus InferShapeAdaLayerNormGrad(gert::InferShapeContext* conte
         return ge::GRAPH_FAILED);
 
     gert::Shape* output_pd_x_shape = context->GetOutputShape(OUTPUT_PD_X_INDEX);
-    OP_CHECK_IF(output_pd_x_shape == nullptr,
-                ReportInferShapeStageError(context->GetNodeName(),
-                                           "the output shape container of pd_x (output index 0) is missing in the "
-                                           "infer-shape context; check the InferShapeContext construction"),
+    OP_CHECK_IF(output_pd_x_shape == nullptr, OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "output pd_x"),
                 return ge::GRAPH_FAILED);
 
     gert::Shape* output_pd_scale_shape = context->GetOutputShape(OUTPUT_PD_SCALE_INDEX);
     OP_CHECK_IF(output_pd_scale_shape == nullptr,
-                ReportInferShapeStageError(context->GetNodeName(),
-                                           "the output shape container of pd_scale (output index 1) is missing in the "
-                                           "infer-shape context; check the InferShapeContext construction"),
-                return ge::GRAPH_FAILED);
+                OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "output pd_scale"), return ge::GRAPH_FAILED);
 
     gert::Shape* output_pd_shift_shape = context->GetOutputShape(OUTPUT_PD_SHIFT_INDEX);
     OP_CHECK_IF(output_pd_shift_shape == nullptr,
-                ReportInferShapeStageError(context->GetNodeName(),
-                                           "the output shape container of pd_shift (output index 2) is missing in the "
-                                           "infer-shape context; check the InferShapeContext construction"),
-                return ge::GRAPH_FAILED);
+                OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "output pd_shift"), return ge::GRAPH_FAILED);
 
     gert::Shape* output_pd_gamma_shape = context->GetOutputShape(OUTPUT_PD_GAMMA_INDEX);
     OP_CHECK_IF(output_pd_gamma_shape == nullptr,
-                ReportInferShapeStageError(context->GetNodeName(),
-                                           "the output shape container of pd_gamma (output index 3) is missing in the "
-                                           "infer-shape context; check the InferShapeContext construction"),
-                return ge::GRAPH_FAILED);
+                OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "output pd_gamma"), return ge::GRAPH_FAILED);
 
     gert::Shape* output_pd_beta_shape = context->GetOutputShape(OUTPUT_PD_BETA_INDEX);
     OP_CHECK_IF(output_pd_beta_shape == nullptr,
-                ReportInferShapeStageError(context->GetNodeName(),
-                                           "the output shape container of pd_beta (output index 4) is missing in the "
-                                           "infer-shape context; check the InferShapeContext construction"),
-                return ge::GRAPH_FAILED);
+                OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "output pd_beta"), return ge::GRAPH_FAILED);
 
     if (Ops::Base::IsUnknownRank(*dy_shape)) {
         Ops::Base::SetUnknownRank(*output_pd_x_shape);

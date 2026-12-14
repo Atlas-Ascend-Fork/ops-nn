@@ -81,7 +81,7 @@ void IndexCheck(const aclTensor* bounds, const aclTensorList* indices, aclOpExec
     }
 
     if (indices->Size() == 0) {
-        OP_LOGD("available indices is empty, skip IndexCheck.");
+        OP_LOGD("Skipping IndexCheck because there are no available indices.");
         return;
     }
 

@@ -69,7 +69,7 @@ bool IsSupportSoc()
     const std::string curSoc = platformInfo.str_info.short_soc_version;
     OPS_LOG_D(kPassName.c_str(), "cur_soc is %s", curSoc.c_str());
     if (curSoc == kNotSupportSoc) {
-        OPS_LOG_D(kPassName.c_str(), "cur_soc %s not support.", curSoc.c_str());
+        OPS_LOG_D(kPassName.c_str(), "InplaceUpdate fusion is unavailable on SoC %s.", curSoc.c_str());
         return false;
     }
     return true;

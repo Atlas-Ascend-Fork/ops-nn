@@ -77,37 +77,26 @@ static bool CheckShape(const aclTensor* data, const aclTensor* indices, const ac
     OP_CHECK_MAX_DIM(updates, MAX_INPUT_DIM_NUM, return false);
     OP_CHECK_SHAPE_NOT_EQUAL(data, out, return false);
 
-    auto indicesRank = indices->GetViewShape().GetDimNum();
-    auto lastIndicesShapeDim = indices->GetViewShape().GetDim(indicesRank - 1);
-    auto dataRank = data->GetViewShape().GetDimNum();
-    auto updatesRank = updates->GetViewShape().GetDimNum();
-    // q + r - indices.shape[-1] - 1
-    if (dataRank + indicesRank - lastIndicesShapeDim - 1 != updatesRank) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the rank of data,indices should match the shape of updates");
-        return false;
-    }
-
-    // indices.shape[-1] <= len(data.shape)
-    if (indices->GetViewShape().GetDim(indicesRank - 1) > static_cast<int64_t>(data->GetViewShape().GetDimNum())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the rank of data should bigger than indices");
+    const auto& indicesShape = indices->GetViewShape();
+    const auto& dataShape = data->GetViewShape();
+    const size_t indicesRank = indicesShape.GetDimNum();
+    const int64_t dataRank = static_cast<int64_t>(dataShape.GetDimNum());
+    const int64_t indexDepth = indicesShape.GetDim(indicesRank - 1);
+    if (indexDepth < 0 || indexDepth > dataRank) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The last dimension of indices is %ld, but must be in [0, %ld] for data.",
+                indexDepth, dataRank);
         return false;
     }
 
     // updates.shape == indices.shape[:-1] + data.shape[indices.shape[-1] :]
-    for (int i = 0; i < static_cast<int>(indicesRank) - 1; ++i) {
-        if (updates->GetViewShape().GetDim(i) != indices->GetViewShape().GetDim(i)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the shape of data, indices and updates are not matched");
-            return false;
-        }
+    op::Shape expectedShape;
+    for (size_t axis = 0; axis < indicesRank - 1; ++axis) {
+        expectedShape.AppendDim(indicesShape.GetDim(axis));
     }
-    for (int i = 0; i < static_cast<int>(dataRank) - lastIndicesShapeDim; ++i) {
-        if (data->GetViewShape().GetDim(i + lastIndicesShapeDim) !=
-            updates->GetViewShape().GetDim(i + indicesRank - 1)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the shape of data, indices and updates are not matched");
-            return false;
-        }
+    for (int64_t axis = indexDepth; axis < dataRank; ++axis) {
+        expectedShape.AppendDim(dataShape.GetDim(axis));
     }
-
+    OP_CHECK_SHAPE_NOT_EQUAL_WITH_EXPECTED_SIZE(updates, expectedShape, return false);
     return true;
 }
 

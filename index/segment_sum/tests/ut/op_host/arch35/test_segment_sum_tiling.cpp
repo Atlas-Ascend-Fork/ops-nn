@@ -15,6 +15,7 @@
 #include "kernel_run_context_facker.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "test_cube_util.h"
 #include "register/op_impl_registry.h"
 #include "ut_op_util.h"
@@ -45,6 +46,44 @@ protected:
 
     static void TearDownTestCase() { std::cout << "SegmentSumTiling TearDown" << std::endl; }
 };
+
+TEST_F(SegmentSumTiling, tiling_parse_zero_platform_resource_reports_internal_error_once)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("SegmentSum");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    auto& manager = ErrorManager::GetInstance();
+    for (const bool missingCores : {true, false}) {
+        SCOPED_TRACE(missingCores);
+        const std::string compileInfoJson = std::string(R"({"hardware_info":{"CORE_NUM":)") +
+                                            (missingCores ? "0" : "32") + R"(,"UB_SIZE":)" +
+                                            (missingCores ? "253952" : "0") + "}}";
+        std::map<std::string, std::string> socInfos;
+        std::map<std::string, std::string> aicoreSpec;
+        std::map<std::string, std::string> intrinsics;
+        GetPlatFormInfos(compileInfoJson.c_str(), socInfos, aicoreSpec, intrinsics);
+        fe::PlatFormInfos platformInfo;
+        ASSERT_TRUE(platformInfo.Init());
+        platformInfo.SetPlatformRes("SoCInfo", socInfos);
+        platformInfo.SetPlatformRes("AICoreSpec", aicoreSpec);
+        platformInfo.SetCoreNumByCoreType("AICore");
+        platformInfo.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+        optiling::SegmentSumCompileInfo compileInfo{};
+        auto holder = gert::KernelRunContextFaker()
+                          .KernelIONum(2, 1)
+                          .Inputs({const_cast<char*>(compileInfoJson.c_str()), &platformInfo})
+                          .Outputs({&compileInfo})
+                          .Build();
+
+        (void)manager.GetRawErrorMessages();
+        EXPECT_EQ(impl->tiling_parse(holder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
+        const auto errors = manager.GetRawErrorMessages();
+        ASSERT_EQ(errors.size(), 1U);
+        EXPECT_EQ(errors[0].error_id, "EZ9999");
+        const char* detail = missingCores ? "AIV core count, but got 0" : "UB size, but got 0 bytes";
+        EXPECT_NE(errors[0].error_message.find(detail), std::string::npos);
+    }
+}
 
 static void ExecuteTestCase(gert::StorageShape& dataStorageShape, gert::StorageShape& segmentIdsStorageShape,
                             gert::StorageShape& outputStorageShape, ge::DataType dtype, ge::DataType segmentIds_dtype,

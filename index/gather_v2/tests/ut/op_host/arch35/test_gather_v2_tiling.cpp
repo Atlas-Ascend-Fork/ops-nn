@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include "array_ops.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "ut_op_util.h"
 #include "../../../../op_host/arch35/gather_v2_tiling_arch35.h"
 #include "test_cube_util.h"
@@ -589,8 +590,7 @@ TEST_F(GatherV2TilingTest, gather_v2_simt_tiling_960dt_view_offset)
     ASSERT_EQ(tiling_key, 2000000008);
 }
 
-// 空batch场景: batch_dims=1且x首维为0, batchSize_为0时gatherSize_直接置0避免除零, ySize_为0走TILING_EMPTY空跑tiling
-TEST_F(GatherV2TilingTest, gather_v2_empty_batch_tiling)
+static void CheckEmptyBatchTiling(int64_t batchDims, ge::graphStatus expectedStatus)
 {
     gert::StorageShape params_shape = {{0, 4}, {0, 4}};
     gert::StorageShape indices_shape = {{0}, {0}};
@@ -599,7 +599,6 @@ TEST_F(GatherV2TilingTest, gather_v2_empty_batch_tiling)
     ge::DataType params_dtype = ge::DT_FLOAT16;
     ge::DataType indices_dtype = ge::DT_INT32;
 
-    int64_t batch_dims = 1;
     int32_t axis_data[1] = {1};
 
     string compile_info_string = R"({
@@ -638,6 +637,7 @@ TEST_F(GatherV2TilingTest, gather_v2_empty_batch_tiling)
                                gert::TensorPlacement::kOnHost, ge::DT_INT32, axis_data, nullptr);
     std::vector<gert::TensorV2*> input_tensors = {&x_tensor, &indices_tensor, &axis_tensor};
     auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
                       .NodeIoNum(3, 1)
                       .IrInstanceNum({1, 1, 1})
                       .InputTensors(input_tensors)
@@ -647,7 +647,7 @@ TEST_F(GatherV2TilingTest, gather_v2_empty_batch_tiling)
                       .NodeInputTd(0, params_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(1, indices_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, params_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"batch_dims", Ops::NN::AnyValue::CreateFrom<int64_t>(batch_dims)},
+                      .NodeAttrs({{"batch_dims", Ops::NN::AnyValue::CreateFrom<int64_t>(batchDims)},
                                   {"negative_index_support", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
@@ -661,11 +661,25 @@ TEST_F(GatherV2TilingTest, gather_v2_empty_batch_tiling)
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     GatherV2ViewSetTilingInputTd(tiling_context, params_dtype, indices_dtype);
 
+    auto& errorManager = ErrorManager::GetInstance();
+    (void)errorManager.GetRawErrorMessages();
+    EXPECT_EQ(tiling_func(tiling_context), expectedStatus);
+    if (expectedStatus == ge::GRAPH_FAILED) {
+        const auto reports = errorManager.GetRawErrorMessages();
+        ASSERT_EQ(reports.size(), 1U);
+        EXPECT_EQ(reports[0].error_id, "EZ0026");
+        EXPECT_EQ(reports[0].args_map.at("param_name"), "batch_dims");
+        EXPECT_EQ(reports[0].args_map.at("incorrect_value"), "2");
+        return;
+    }
     // batchSize_为0走gatherSize_=0分支, ySize_=0走空跑tiling, needCoreNum_置1避免除零
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, 3000000000UL);
 
     auto tiling_data_result = TilingData2Str(tiling_context->GetRawTilingData());
     std::cout << tiling_data_result << std::endl;
 }
+
+TEST_F(GatherV2TilingTest, gather_v2_empty_batch_tiling) { CheckEmptyBatchTiling(1, ge::GRAPH_SUCCESS); }
+
+TEST_F(GatherV2TilingTest, reports_batch_dims_above_indices_rank) { CheckEmptyBatchTiling(2, ge::GRAPH_FAILED); }

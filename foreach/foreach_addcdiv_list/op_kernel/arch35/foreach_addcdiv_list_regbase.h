@@ -16,7 +16,7 @@
 #ifndef FOREACH_ADDCDIV_LIST_REGBASE_H
 #define FOREACH_ADDCDIV_LIST_REGBASE_H
 
-#include "../foreach_utils/arch35/foreach_addc_list_regbase.h"
+#include "../../foreach_utils/arch35/foreach_addc_list_regbase.h"
 
 namespace ForeachAddcdivList {
 template <typename T, typename ScalarT, typename Tiling>

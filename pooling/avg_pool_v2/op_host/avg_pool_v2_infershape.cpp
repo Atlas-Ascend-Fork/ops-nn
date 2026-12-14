@@ -331,11 +331,9 @@ static graphStatus InferShapeForAvgPoolV2(InferShapeContext* context)
     }
 
     // TBE not support postive actual_pads now
-    bool positive = CheckPoolingPadsPositive(opName, paddingModeStr, inputs);
-    OP_CHECK_IF(
-        !positive,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "pads", "check_failed", "computed pad values must be >= 0"),
-        return GRAPH_FAILED);
+    if (!CheckPoolingPadsPositive(opName, paddingModeStr, inputs)) {
+        return GRAPH_FAILED;
+    }
     // Set output shape
     if (SetAvgPoolV2Output(context, inputs, opName) != GRAPH_SUCCESS) {
         return GRAPH_FAILED;

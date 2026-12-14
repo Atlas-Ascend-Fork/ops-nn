@@ -15,6 +15,8 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+#include "../../../op_host/scatter_add_with_sorted_tiling.h"
 #include "log/log.h"
 #include "kernel_run_context_facker.h"
 #include "exe_graph/runtime/storage_format.h"
@@ -1237,6 +1239,25 @@ TEST_F(ScatterAddWithSortedTiling, test_scatter_add_with_sorted_bfloat16_add)
     ASSERT_EQ(tiling_key, 16);
 }
 
+static void ExpectMissingRegbaseWorkspace(gert::TilingContext* context,
+                                          gert::OpImplRegisterV2::TilingKernelFunc tilingFunc)
+{
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
+    auto* rawContext = context->GetContext();
+    auto& slot = rawContext->values[rawContext->input_size + gert::TilingContext::kOutputWorkspace];
+    auto* savedSlot = slot;
+    slot = nullptr;
+    const auto status = tilingFunc(context);
+    slot = savedSlot;
+
+    EXPECT_EQ(status, ge::GRAPH_FAILED);
+    const auto reports = manager.GetRawErrorMessages();
+    ASSERT_FALSE(reports.empty());
+    EXPECT_EQ(reports.front().error_id, "EZ9999");
+    EXPECT_NE(reports.front().error_message.find("workspace-size slot"), std::string::npos);
+}
+
 TEST_F(ScatterAddWithSortedTiling, test_scatter_add_with_sorted_simt_float32)
 {
     std::string op_type("ScatterAddWithSorted");
@@ -1320,6 +1341,7 @@ TEST_F(ScatterAddWithSortedTiling, test_scatter_add_with_sorted_simt_float32)
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, 1);
+    ExpectMissingRegbaseWorkspace(tiling_context, tiling_func);
 }
 
 TEST_F(ScatterAddWithSortedTiling, test_scatter_add_with_sorted_simd_float32)
@@ -1405,6 +1427,7 @@ TEST_F(ScatterAddWithSortedTiling, test_scatter_add_with_sorted_simd_float32)
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, 0);
+    ExpectMissingRegbaseWorkspace(tiling_context, tiling_func);
 }
 
 TEST_F(ScatterAddWithSortedTiling, test_scatter_add_with_sorted_simd_deterministic_float32)
@@ -2089,4 +2112,52 @@ TEST_F(ScatterAddWithSortedTiling, test_scatter_add_with_sorted_simd_zero_shape)
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, 2);
+}
+
+TEST_F(ScatterAddWithSortedTiling, reports_missing_parse_context_resources)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterAddWithSorted");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    optiling::ScatterAddWithSortedCompileInfo compileInfo{};
+    fe::PlatFormInfos platform;
+    ASSERT_TRUE(platform.Init());
+    std::map<std::string, std::string> resources = {{"ub_size", "0"}};
+    platform.SetPlatformRes("AICoreSpec", resources);
+    struct Case {
+        void* platform;
+        void* compileInfo;
+        const char* message;
+    };
+    const Case cases[] = {
+        {&platform, nullptr, "tiling compile info is null"},
+        {nullptr, &compileInfo, "tiling platform info is null"},
+        {&platform, &compileInfo, "expected a positive platform UB size"},
+    };
+    auto& manager = ErrorManager::GetInstance();
+    for (const auto& [platformPtr, compileInfoPtr, message] : cases) {
+        SCOPED_TRACE(message);
+        auto holder = gert::TilingParseContextFaker()
+                          .SetOpType("ScatterAddWithSorted")
+                          .KernelIONum(2, 1)
+                          .Inputs({const_cast<char*>("{}"), &platform})
+                          .Outputs({&compileInfo})
+                          .Build();
+        auto* context = holder.GetContext<gert::KernelContext>();
+        ASSERT_NE(context, nullptr);
+        auto* rawContext = context->GetContext();
+        const size_t slot = platformPtr == nullptr ? 1 : rawContext->input_size;
+        auto* saved = rawContext->values[slot];
+        if (platformPtr == nullptr || compileInfoPtr == nullptr) {
+            rawContext->values[slot] = nullptr;
+        }
+        (void)manager.GetRawErrorMessages();
+        const auto status = impl->tiling_parse(context);
+        rawContext->values[slot] = saved;
+        EXPECT_EQ(status, ge::GRAPH_FAILED);
+        const auto reports = manager.GetRawErrorMessages();
+        ASSERT_FALSE(reports.empty());
+        EXPECT_EQ(reports.front().error_id, "EZ9999");
+        EXPECT_NE(reports.front().error_message.find(message), std::string::npos);
+    }
 }

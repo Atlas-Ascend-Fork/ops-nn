@@ -38,22 +38,21 @@ static ge::graphStatus TilingPrepare4ScatterNdMin(gert::TilingParseContext* cont
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->core_num = ascendcPlatform.GetCoreNumAiv();
 
-    uint64_t ubSizePlatForm;
+    uint64_t ubSizePlatForm = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm); // 接口预留8K
     compileInfo->ub_size = ubSizePlatForm;
 
-    const char* opName = context->GetNodeName() == nullptr ? "ScatterNdMin" : context->GetNodeName();
-    OP_CHECK_IF((compileInfo->core_num <= 0),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "core_num", std::to_string(compileInfo->core_num).c_str(),
-                                                      "The core_num from platform must be greater than 0."),
+    OP_CHECK_IF(compileInfo->core_num <= 0,
+                OP_LOGE(context, "ScatterNdMin: expected a positive platform AIV core count, but got %ld.",
+                        compileInfo->core_num),
                 return ge::GRAPH_FAILED);
-    OP_LOGD(context, "corenum_platform is %lu", compileInfo->core_num);
+    OP_LOGD(context, "Platform AIV core count: %ld.", compileInfo->core_num);
 
-    OP_CHECK_IF((compileInfo->ub_size <= 0),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "ub_size", std::to_string(compileInfo->ub_size).c_str(),
-                                                      "The ub_size from platform must be greater than 0."),
+    OP_CHECK_IF(compileInfo->ub_size <= 0,
+                OP_LOGE(context, "ScatterNdMin: expected a positive platform UB size, but got %ld bytes.",
+                        compileInfo->ub_size),
                 return ge::GRAPH_FAILED);
-    OP_LOGD(context, "ub_size_platform is %lu", compileInfo->ub_size);
+    OP_LOGD(context, "Platform UB size: %ld bytes.", compileInfo->ub_size);
 
     OP_LOGD(context, "Tiling Prepare for ScatterNdMin end");
     return ge::GRAPH_SUCCESS;

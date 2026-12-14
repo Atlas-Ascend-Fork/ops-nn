@@ -38,10 +38,10 @@ protected:
 };
 
 // ---------------------------------------------------------------------------
-// 错误码负向UT：覆盖扫描表 14057/14058/14061（TilingParse 平台值，推荐码 EZ0026）、
+// 错误码负向UT：覆盖平台资源异常的内部首报和外部参数校验，
 // 14073/14075 外层透传（下层已结构化首报，外层 WITHOUT_REPORT 不重复上报）。
 // 断言口径：公开返回值 GRAPH_FAILED + ErrorManager 正式首报（GetErrMgrRawErrorMessages）
-//          + 消息关键字段（参数名/实际值/reason）+ 同一路径首错唯一（仅1条，无内部泛化码残留）。
+//          + 消息关键内容 + 同一路径首错唯一（仅 1 条上报）。
 // ---------------------------------------------------------------------------
 static std::vector<error_message::ErrMsgRawItem> PopRawErrorMessages()
 {
@@ -257,11 +257,11 @@ TEST_F(ScatterNdUpdateArch35TilingTest, NonDeterministicOnNonSimtPlatformForcesS
 }
 
 // ---------------------------------------------------------------------------
-// 错误码负向用例（EZ0026 / 首错唯一）
+// 错误码负向用例（首错唯一）
 // ---------------------------------------------------------------------------
 
-// Tiling 平台 UB 小于 Dcache 预留（32KB）：EZ0026（14061, GetPlatformInfo）
-TEST_F(ScatterNdUpdateArch35TilingTest, TilingUbSizeBelowDcacheReportsEz0026)
+// Mock a platform UB size smaller than the DCache reservation.
+TEST_F(ScatterNdUpdateArch35TilingTest, TilingUbSizeBelowDcacheReportsEz9999)
 {
     ClearRawErrorMessages();
     auto result = RunScatterNdUpdateTiling({4, 8}, ge::DT_FLOAT, {3, 1}, ge::DT_INT32, {3, 8}, "9201", 0, 16384U);
@@ -269,9 +269,9 @@ TEST_F(ScatterNdUpdateArch35TilingTest, TilingUbSizeBelowDcacheReportsEz0026)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 首错唯一
-    EXPECT_STREQ(errs[0].error_id.get(), "EZ0026");
-    EXPECT_NE(std::string(errs[0].error_message.get()).find("ub_size"), std::string::npos);
-    EXPECT_NE(std::string(errs[0].error_message.get()).find("Dcache"), std::string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ9999");
+    EXPECT_NE(std::string(errs[0].error_message.get()).find("DCache reservation of 32768 bytes"), std::string::npos);
+    EXPECT_NE(std::string(errs[0].error_message.get()).find("16384 bytes"), std::string::npos);
 }
 
 // var 形状元素数为 0：下层 ValidateVarInfo 首报 EZ0015，外层仅日志透传不重复上报（14073）
@@ -399,4 +399,23 @@ TEST_F(ScatterNdUpdateArch35TilingTest, UnsupportedUpdateDtypeSingleFirstError)
     ASSERT_EQ(errs.size(), 1UL);
     EXPECT_STREQ(errs[0].error_id.get(), "EZ0026");
     EXPECT_NE(std::string(errs[0].error_message.get()).find("updateDtype"), std::string::npos);
+}
+
+TEST_F(ScatterNdUpdateArch35TilingTest, reports_which_updates_dimension_violates_the_shape_contract)
+{
+    const std::pair<std::vector<int64_t>, const char*> cases[] = {
+        {{3}, "updates rank must be 2"},
+        {{3, 7}, "must equal var dimension 1"},
+        {{2, 8}, "must equal indices dimension 0"},
+    };
+    for (const auto& [updates, expected] : cases) {
+        SCOPED_TRACE(expected);
+        ClearRawErrorMessages();
+        const auto result = RunScatterNdUpdateTiling({4, 8}, ge::DT_FLOAT, {3, 1}, ge::DT_INT32, updates, "3510");
+        EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+        const auto reports = PopRawErrorMessages();
+        ASSERT_EQ(reports.size(), 1U);
+        ASSERT_NE(reports.front().error_message, nullptr);
+        EXPECT_NE(std::string(reports.front().error_message.get()).find(expected), std::string::npos);
+    }
 }

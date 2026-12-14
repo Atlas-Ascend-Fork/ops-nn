@@ -165,10 +165,7 @@ ge::graphStatus InferShapeForMaxPoolGradGradWithArgmax(gert::InferShapeContext* 
         return ge::GRAPH_FAILED);
 
     gert::Shape* yShape = context->GetOutputShape(INDEX_OUTPUT);
-    OP_CHECK_IF(yShape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "yShape is null; InferShape cannot continue"})),
+    OP_CHECK_IF(yShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "output y"),
                 return ge::GRAPH_FAILED);
 
     if (Ops::Base::IsUnknownRank(*argmaxShape)) {

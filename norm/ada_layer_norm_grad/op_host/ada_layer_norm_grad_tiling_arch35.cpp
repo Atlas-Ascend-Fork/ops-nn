@@ -213,10 +213,19 @@ ge::graphStatus AdaLayerNormGradArch35Tiling::DoOpTiling()
         const int64_t perChunkBytes = (CUT_D_T_INPUT_NUM + CUT_D_FP32_CHUNK_NUM + CUT_D_CAST_OUT_NUM) * FP32_SIZE;
         int64_t availForChunk = (actualAvailUb > CUT_D_FIXED_BYTES) ? (actualAvailUb - CUT_D_FIXED_BYTES) : 0;
         dInnerLength = FloorAlign(availForChunk / perChunkBytes, B32_ALIGN_FACTOR);
-        OP_CHECK_IF(dInnerLength < B32_ALIGN_FACTOR,
-                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "col", std::to_string(col),
-                                                          "col too large for the available UB capacity"),
-                    return ge::GRAPH_FAILED);
+        if (dInnerLength < B32_ALIGN_FACTOR) {
+            const std::string reason = "Cut-D requires at least " + std::to_string(B32_ALIGN_FACTOR) +
+                                       " elements per chunk, but " + std::to_string(actualAvailUb) +
+                                       " available UB bytes allow " + std::to_string(dInnerLength) +
+                                       " elements for a column count of " + std::to_string(col);
+            if (actualAvailUb == 0) {
+                OP_LOGE(context_, "AdaLayerNormGrad: %s", reason.c_str());
+            } else {
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(Ops::Base::GetOpInfo(context_), "dy column count",
+                                                      std::to_string(col), reason);
+            }
+            return ge::GRAPH_FAILED;
+        }
     }
 
     // ---- core split: batch-split preferred; row-split fallback; shrink cores if row < coreNum ----
@@ -312,7 +321,7 @@ ge::graphStatus AdaLayerNormGradArch35Tiling::DoOpTiling()
     OP_LOGI(context_->GetNodeName(),
             "AdaLayerNormGrad arch35 tiling: batch=%ld seq=%ld row=%ld col=%ld coreNum=%ld colAlignV=%ld "
             "colAlignM=%ld blockNum=%ld blockFormer=%ld blockTail=%ld cutDPath=%d nAvailInUb=%ld "
-            "dInnerLength=%ld tier=%ld dtypeKey=%ld isDet=%ld usrWorkspaceSize=%lu",
+            "dInnerLength=%ld tier=%ld dtypeKey=%ld isDet=%ld user workspace=%lu bytes",
             batch, seq, row, col, coreNum, colAlignV, colAlignM, blockNum, blockFormer, blockTail, cutDPath ? 1 : 0,
             nAvailInUb, dInnerLength, tier, dtypeKey, td_.get_isDeterministicKey(), usrWorkspaceSize);
     return ge::GRAPH_SUCCESS;

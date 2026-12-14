@@ -28,7 +28,8 @@ static Status ParseParamsGatherNd(const Message* op_src, ge::Operator& op_dest)
     for (const auto& attr : node->attribute()) {
         if (attr.name() == "batch_dims") {
             if (attr.i() != 0) {
-                OP_LOGE(GetOpName(op_dest).c_str(), "only support batch_dims=0");
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(GetOpName(op_dest), "batch_dims", std::to_string(attr.i()),
+                                                      "Expected 0 for ONNX GatherND");
                 return FAILED;
             }
             batch_dims = attr.i();

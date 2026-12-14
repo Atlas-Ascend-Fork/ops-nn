@@ -80,8 +80,11 @@ static ge::graphStatus ValidateForeachExp(gert::TilingContext* context)
         auto inputDesc = context->GetDynamicInputDesc(INPUT_IDX_0, i);
         auto inputShape = context->GetDynamicInputShape(INPUT_IDX_0, i);
         // Check that the desc and shape of x are not null.
-        OP_CHECK_IF(inputDesc == nullptr || inputShape == nullptr,
-                    OP_LOGE(context, "The input %lu desc or shape is null.", i), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(inputDesc == nullptr, OP_LOGE(context, "Missing compile-time descriptor for x[%lu].", i),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(inputShape == nullptr,
+                    OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "x[" + std::to_string(i) + "] shape"),
+                    return ge::GRAPH_FAILED);
 
         ge::DataType inputDtype = inputDesc->GetDataType();
         // Check that the dtype of x is supported.
@@ -129,8 +132,11 @@ static ge::graphStatus ValidateForeachExp(gert::TilingContext* context)
         auto outputDesc = context->GetOutputDesc(i);
         auto outputShape = context->GetOutputShape(i);
         // Check that the desc and shape of y are not null.
-        OP_CHECK_IF(outputDesc == nullptr || outputShape == nullptr,
-                    OP_LOGE(context, "The output %lu desc or shape is null.", i), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(outputDesc == nullptr, OP_LOGE(context, "Missing compile-time descriptor for y[%lu].", i),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(outputShape == nullptr,
+                    OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "y[" + std::to_string(i) + "] shape"),
+                    return ge::GRAPH_FAILED);
         ge::DataType expectedOutputDtype = GetExpectedOutputDtype(listDtype);
         // Check that the dtype of y follows the pairing rule (INT16/INT8/UINT8 input maps to FP32).
         OP_CHECK_IF(
@@ -169,9 +175,11 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "Expected a positive AIV core count, but got 0."),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "Expected a positive UB capacity, but got 0 bytes."),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -183,8 +191,10 @@ static ge::graphStatus ForeachExpTilingFunc(gert::TilingContext* context)
 
     uint64_t ubSize;
     int64_t coreNum;
-    OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+    const auto platformStatus = GetPlatformInfo(context, ubSize, coreNum);
+    if (platformStatus != ge::GRAPH_SUCCESS) {
+        return platformStatus;
+    }
 
     auto computeNodeInfoPtr = context->GetComputeNodeInfo();
     OP_CHECK_NULL_WITH_CONTEXT(context, computeNodeInfoPtr);
@@ -195,10 +205,7 @@ static ge::graphStatus ForeachExpTilingFunc(gert::TilingContext* context)
     ge::DataType dataType = ge::DT_UNDEFINED;
     if (tensorNum > 0) {
         auto inputDesc = context->GetDynamicInputDesc(INPUT_IDX_0, 0);
-        OP_CHECK_IF(inputDesc == nullptr,
-                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
-                        context->GetNodeName(), "inputDesc",
-                        "The input descriptor at tensor index 0 is unavailable; check Tiling context metadata"),
+        OP_CHECK_IF(inputDesc == nullptr, OP_LOGE(context, "Missing compile-time descriptor for x[0]."),
                     return ge::GRAPH_FAILED);
         dataType = inputDesc->GetDataType();
     }
@@ -288,10 +295,8 @@ static ge::graphStatus ForeachExpTilingFunc(gert::TilingContext* context)
     } else if (dataType == ge::DT_UINT8) {
         tilingKey = GET_TPL_TILING_KEY(FOREACH_EXP_TPL_SCH_MODE_UINT8, route);
     } else {
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-            context->GetNodeName(), "x", ge::TypeUtils::DataTypeToSerialString(dataType).c_str(),
-            "supported dtypes are FP32, FP16, BF16, INT16, INT8 and UINT8, which have been validated by "
-            "ValidateForeachExp");
+        OP_LOGE(context, "No tiling key for validated x dtype %s.",
+                ge::TypeUtils::DataTypeToSerialString(dataType).c_str());
         return ge::GRAPH_FAILED;
     }
     context->SetTilingKey(tilingKey);

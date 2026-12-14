@@ -97,7 +97,8 @@ ge::graphStatus Build(gert::TilingContext* context)
     uint64_t ubSize = 0;
     platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     if (platformCoreNum == 0U || ubSize == 0U) {
-        OP_LOGE(context, "invalid platform resources: coreNum=%lu, ubSize=%lu", platformCoreNum, ubSize);
+        OP_LOGE(context, "Expected a positive AIV core count and UB size, but got %lu cores and %lu bytes.",
+                platformCoreNum, ubSize);
         return ge::GRAPH_FAILED;
     }
 
@@ -215,14 +216,15 @@ ge::graphStatus Build(gert::TilingContext* context)
     }
 
     context->SetBlockDim(static_cast<uint32_t>(coreCount));
-    if (context->SetLocalMemorySize(static_cast<uint32_t>(ubSize)) != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context, "failed to set local memory size");
+    const auto memoryStatus = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize));
+    if (memoryStatus != ge::GRAPH_SUCCESS) {
+        OP_LOGE(context, "Foreach failed to set local memory size to %lu bytes. Status: %u.", ubSize, memoryStatus);
         return ge::GRAPH_FAILED;
     }
 
     size_t* workspaceSizes = context->GetWorkspaceSizes(1);
     if (workspaceSizes == nullptr) {
-        OP_LOGE(context, "workspace size storage is null");
+        OP_LOGE(context, "Foreach tiling context has no workspace size slot at index 0.");
         return ge::GRAPH_FAILED;
     }
     workspaceSizes[0] = WORKSPACE_BYTES;

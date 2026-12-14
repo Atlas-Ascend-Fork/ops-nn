@@ -19,6 +19,7 @@
 #include "ut_op_util.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "test_cube_util.h"
 #include "atvoss/elewise/elewise_tiling.h"
 
@@ -37,7 +38,7 @@ protected:
 };
 
 static void DoTilingTest(gert::StorageShape input_shape, gert::StorageShape output_shape, ge::DataType dataType,
-                         ge::graphStatus expect_status, float lambd = 0.5f)
+                         ge::graphStatus expect_status, float lambd = 0.5f, const char* ubSizeOverride = nullptr)
 {
     std::map<std::string, std::string> soc_infos;
     std::map<std::string, std::string> aicore_spec;
@@ -53,6 +54,9 @@ static void DoTilingTest(gert::StorageShape input_shape, gert::StorageShape outp
         }
     })";
     GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    if (ubSizeOverride != nullptr) {
+        aicore_spec["ub_size"] = ubSizeOverride;
+    }
 
     fe::PlatFormInfos platform_info;
     platform_info.Init();
@@ -139,4 +143,59 @@ TEST_F(SoftShrinkGradTilingTest, test_empty_tensor)
 {
     gert::StorageShape shape = {{0, 9, 1}, {0, 9, 1}};
     DoTilingTest(shape, shape, ge::DT_FLOAT16, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(SoftShrinkGradTilingTest, UnsupportedDtypeIsReportedAtInputValidation)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+
+    const gert::StorageShape shape = {{16}, {16}};
+    DoTilingTest(shape, shape, ge::DT_INT32, ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0019");
+    EXPECT_NE(errors[0].error_message.find("input_grad"), std::string::npos);
+}
+
+TEST_F(SoftShrinkGradTilingTest, PlatformUbCannotCoverFixedReservation)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+
+    const gert::StorageShape shape = {{16}, {16}};
+    DoTilingTest(shape, shape, ge::DT_FLOAT, ge::GRAPH_FAILED, 0.5f, "8192");
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    EXPECT_NE(errors[0].error_message.find("fixed reservation"), std::string::npos);
+}
+
+TEST_F(SoftShrinkGradTilingTest, ReportsDtypeAndShapeLimitForAlignedTile)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    const gert::StorageShape singleBufferShape = {{1024}, {1024}};
+    const gert::StorageShape doubleBufferShape = {{1025}, {1025}};
+    const char* ubSize = "9600";
+
+    (void)manager.GetRawErrorMessages();
+    DoTilingTest(singleBufferShape, singleBufferShape, ge::DT_FLOAT, ge::GRAPH_SUCCESS, 0.5f, ubSize);
+    EXPECT_TRUE(manager.GetRawErrorMessages().empty());
+
+    DoTilingTest(singleBufferShape, singleBufferShape, ge::DT_BF16, ge::GRAPH_FAILED, 0.5f, ubSize);
+    auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0027");
+    EXPECT_NE(errors[0].error_message.find("11040"), std::string::npos);
+    EXPECT_NE(errors[0].error_message.find(ubSize), std::string::npos);
+
+    DoTilingTest(doubleBufferShape, doubleBufferShape, ge::DT_FLOAT, ge::GRAPH_FAILED, 0.5f, ubSize);
+    errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0027");
+    EXPECT_NE(errors[0].error_message.find("10000"), std::string::npos);
+    EXPECT_NE(errors[0].error_message.find("1025"), std::string::npos);
 }

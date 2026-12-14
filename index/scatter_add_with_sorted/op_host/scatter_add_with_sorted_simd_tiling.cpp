@@ -593,11 +593,7 @@ ge::graphStatus ScatterAddWithSortedSimdTiling::GetWorkspaceSize()
     uint32_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
     if (currentWorkspace == nullptr) {
-        const std::vector<const char*> keys = {"opName", "reason"};
-        const std::vector<const char*> values = {
-            context_->GetNodeName(), "ScatterAddWithSortedSimdTiling::GetWorkspaceSize: workspace-size storage is "
-                                     "null; expected one size slot; check tiling context construction"};
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+        OP_LOGE(context_, "ScatterAddWithSorted SIMD tiling needs one workspace-size slot, but the storage is null.");
         return ge::GRAPH_FAILED;
     }
     currentWorkspace[0] = useWorkspace + sysWorkspaceSize;

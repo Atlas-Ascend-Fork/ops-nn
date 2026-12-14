@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 #include "exe_graph/runtime/storage_shape.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "kernel_run_context_facker.h"
 #include "platform/platform_infos_def.h"
 #include "test_cube_util.h"
@@ -56,7 +57,7 @@ struct TilingResult {
 };
 
 TilingResult RunTilingCase(const std::vector<int64_t>& dims, ge::DataType dtype, float alpha = 1.0f / 6.0f,
-                           float beta = 0.5f, bool withAttrs = true)
+                           float beta = 0.5f, bool withAttrs = true, const char* ubSizeOverride = nullptr)
 {
     gert::StorageShape shape;
     for (const int64_t dim : dims) {
@@ -68,6 +69,9 @@ TilingResult RunTilingCase(const std::vector<int64_t>& dims, ge::DataType dtype,
     std::map<std::string, std::string> intrinsics;
     std::map<std::string, std::string> version = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
     GetPlatFormInfos(COMPILE_INFO, socInfos, aicoreSpec, intrinsics);
+    if (ubSizeOverride != nullptr) {
+        aicoreSpec["ub_size"] = ubSizeOverride;
+    }
 
     fe::PlatFormInfos platformInfo;
     platformInfo.Init();
@@ -274,6 +278,34 @@ TEST(HardSigmoidTilingTest, EmptyTensorLastAxis)
 }
 
 TEST(HardSigmoidTilingTest, UnsupportedDtype) { EXPECT_EQ(RunTilingCase({128}, ge::DT_INT8).status, ge::GRAPH_FAILED); }
+
+TEST(HardSigmoidTilingTest, ReportsDtypeLimitWhenOnlyThatDtypeExceedsUbCapacity)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+
+    EXPECT_EQ(RunTilingCase({128}, ge::DT_FLOAT, 1.0f / 6.0f, 0.5f, true, "9300").status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(RunTilingCase({128}, ge::DT_BF16, 1.0f / 6.0f, 0.5f, true, "9300").status, ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0020");
+    EXPECT_NE(errors[0].error_message.find("9728"), std::string::npos);
+    EXPECT_NE(errors[0].error_message.find("9300"), std::string::npos);
+}
+
+TEST(HardSigmoidTilingTest, ReportsPlatformErrorWhenUbCannotCoverReservation)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+
+    EXPECT_EQ(RunTilingCase({128}, ge::DT_FLOAT, 1.0f / 6.0f, 0.5f, true, "8192").status, ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    EXPECT_NE(errors[0].error_message.find("UB size must exceed 8192 bytes"), std::string::npos);
+}
 
 TEST(HardSigmoidTilingTest, TwoMinimumCopyChunksUseTwoCores)
 {

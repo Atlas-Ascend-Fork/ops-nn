@@ -33,7 +33,7 @@ REGISTER_TILING_DATA_CLASS(ScatterElements_3001008, ScatterElementsV2SmallShapeT
 static ge::graphStatus TilingScatterElements(gert::TilingContext* context)
 {
     if (context == nullptr) {
-        OP_LOGE_WITHOUT_REPORT("ScatterElements", "Tiling context is null");
+        OP_LOGE("ScatterElements", "ScatterElements: tiling context is null.");
         return ge::GRAPH_FAILED;
     }
     const auto* input = context->GetInputShape(0);
@@ -48,7 +48,7 @@ static ge::graphStatus TilingScatterElements(gert::TilingContext* context)
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(inputDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "data"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(compileInfo == nullptr, OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing compile information"),
+    OP_CHECK_IF(compileInfo == nullptr, OP_LOGE(context, "ScatterElements: tiling compile info is null."),
                 return ge::GRAPH_FAILED);
     const auto& dataShape = input->GetStorageShape();
     const auto& indexShape = indices->GetStorageShape();
@@ -75,14 +75,19 @@ static ge::graphStatus TilingScatterElements(gert::TilingContext* context)
     }
 
     auto* raw = context->GetRawTilingData();
-    OP_CHECK_IF(raw == nullptr, OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing raw tiling data"),
+    OP_CHECK_IF(raw == nullptr, OP_LOGE(context, "ScatterElements: raw tiling data storage is null."),
                 return ge::GRAPH_FAILED);
     constexpr uint32_t COPY_BYTES_PER_CORE = 16 * 1024;
     const int64_t elementBytes = ge::GetSizeByDataType(inputDesc->GetDataType());
-    if (elementBytes <= 0 || compileInfo->totalCoreNum <= 0) {
-        OP_LOGE_WITHOUT_REPORT(
-            context->GetNodeName(), "Invalid copy tiling inputs: dtype=%d, elementBytes=%ld, cores=%ld",
-            static_cast<int>(inputDesc->GetDataType()), elementBytes, static_cast<int64_t>(compileInfo->totalCoreNum));
+    if (elementBytes <= 0) {
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+            context->GetNodeName(), "data", Ops::Base::ToString(inputDesc->GetDataType()),
+            "Expected a positive element size, but got " + std::to_string(elementBytes) + " bytes");
+        return ge::GRAPH_FAILED;
+    }
+    if (compileInfo->totalCoreNum <= 0) {
+        OP_LOGE(context->GetNodeName(), "Copy tiling requires a positive AIV core count, but got %ld.",
+                static_cast<int64_t>(compileInfo->totalCoreNum));
         return ge::GRAPH_FAILED;
     }
     const int64_t dataElements = dataShape.GetShapeSize();
@@ -101,15 +106,13 @@ static ge::graphStatus TilingScatterElements(gert::TilingContext* context)
             return status;
         }
         auto* workspaces = context->GetWorkspaceSizes(1);
-        OP_CHECK_IF(workspaces == nullptr,
-                    OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing workspace size output"),
+        OP_CHECK_IF(workspaces == nullptr, OP_LOGE(context, "ScatterElements: workspace-size storage is null."),
                     return ge::GRAPH_FAILED);
         ScatterElementsCopyTilingData copyTiling;
         copyTiling.set_dataBytes(static_cast<uint64_t>(dataElements) * elementBytes);
         if (raw->GetCapacity() < copyTiling.GetDataSize()) {
-            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
-                                   "Copy tiling buffer too small: requiredBytes=%zu, availableBytes=%zu",
-                                   copyTiling.GetDataSize(), raw->GetCapacity());
+            OP_LOGE(context, "ScatterElements: copy tiling requires %zu bytes, but the buffer has %zu bytes.",
+                    copyTiling.GetDataSize(), raw->GetCapacity());
             return ge::GRAPH_FAILED;
         }
         copyTiling.SaveToBuffer(raw->GetData(), raw->GetCapacity());
@@ -129,8 +132,7 @@ static ge::graphStatus TilingScatterElements(gert::TilingContext* context)
     if (context->GetTilingKey() / 1000000 == 3) {
         // Reserve the system workspace required by the input copy barrier.
         auto* workspaces = context->GetWorkspaceSizes(1);
-        OP_CHECK_IF(workspaces == nullptr,
-                    OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing workspace size output"),
+        OP_CHECK_IF(workspaces == nullptr, OP_LOGE(context, "ScatterElements: workspace-size storage is null."),
                     return ge::GRAPH_FAILED);
         workspaces[0] = std::max<size_t>(workspaces[0], compileInfo->workspaceSize);
     }
@@ -145,8 +147,7 @@ static ge::graphStatus TilingPrepareForScatterElements(gert::TilingParseContext*
     auto status = TilingArch35PrepareForScatterElementsV2(context);
     if (status == ge::GRAPH_SUCCESS) {
         auto* compileInfo = context->GetCompiledInfo<ScatterElementsV2CompileInfoArch35>();
-        OP_CHECK_IF(compileInfo == nullptr,
-                    OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing compile information"),
+        OP_CHECK_IF(compileInfo == nullptr, OP_LOGE(context, "ScatterElements: tiling compile info is null."),
                     return ge::GRAPH_FAILED);
         compileInfo->workspaceSize = platform_ascendc::PlatformAscendC(context->GetPlatformInfo())
                                          .GetLibApiWorkSpaceSize();

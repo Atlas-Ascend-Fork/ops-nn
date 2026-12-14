@@ -144,17 +144,22 @@ ge::graphStatus Gatherv2TilingBase::GetPlatformInfo()
         OP_CHECK_IF(compileInfoPtr == nullptr, OP_LOGE(context_, "compile info is null"), return ge::GRAPH_FAILED);
         aivNum_ = compileInfoPtr->core_num;
         ubSize_ = compileInfoPtr->ub_size;
-        OP_LOGD(opName_, "Get ubSize from compileInfo is: %ld", ubSize_);
-        OP_LOGD(opName_, "Get aivNum from compileInfo is: %ld", aivNum_);
+        OP_LOGD(opName_, "Compile information provides %ld UB bytes.", ubSize_);
+        OP_LOGD(opName_, "Compile information provides %ld AIV cores.", aivNum_);
     } else {
         auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
         aivNum_ = ascendcPlatform.GetCoreNumAiv();
-        uint64_t ubSizePlatform;
+        uint64_t ubSizePlatform = 0;
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatform);
         ubSize_ = static_cast<int64_t>(ubSizePlatform);
-        OP_LOGD(opName_, "Get ubSize from ascendcPlatform is: %ld", ubSize_);
-        OP_LOGD(opName_, "Get aivNum from ascendcPlatform is: %ld", aivNum_);
+        OP_LOGD(opName_, "Platform information provides %ld UB bytes.", ubSize_);
+        OP_LOGD(opName_, "Platform information provides %ld AIV cores.", aivNum_);
     }
+    OP_CHECK_IF(
+        aivNum_ <= 0 || ubSize_ <= 0,
+        OP_LOGE(context_, "GatherV2 requires positive AIV core count and UB capacity, got %ld cores and %ld bytes.",
+                aivNum_, ubSize_),
+        return ge::GRAPH_FAILED);
     aicoreParams_.numBlocks = aivNum_;
     return ge::GRAPH_SUCCESS;
 }
@@ -232,11 +237,12 @@ inline ge::graphStatus Gatherv2TilingBase::GetAttrsInfoAndCheck()
     if (batchDims_ != 0) {
         if (batchDims_ < static_cast<int64_t>(-indicesShape_.GetDimNum()) ||
             batchDims_ > static_cast<int64_t>(indicesShape_.GetDimNum())) {
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                context_->GetNodeName(), "batch_dims", std::to_string(batchDims_).c_str(),
-                ("The value of batch_dims must be in the range [" + std::to_string(-indicesShape_.GetDimNum()) + ", " +
-                 std::to_string(indicesShape_.GetDimNum() - 1) + "]")
-                    .c_str());
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "batch_dims",
+                                                  std::to_string(batchDims_).c_str(),
+                                                  ("The value of batch_dims must be in the range [" +
+                                                   std::to_string(-static_cast<int64_t>(indicesShape_.GetDimNum())) +
+                                                   ", " + std::to_string(indicesShape_.GetDimNum()) + "]")
+                                                      .c_str());
             return ge::GRAPH_FAILED;
         }
         if (batchDims_ < 0) {
@@ -252,15 +258,15 @@ inline ge::graphStatus Gatherv2TilingBase::GetAttrsInfoAndCheck()
         if (axis_ < batchDims_) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                 context_->GetNodeName(), "batch_dims", std::to_string(batchDims_).c_str(),
-                ("The value of batch_dims must be less than " + std::to_string(axis_)).c_str());
+                ("The value of batch_dims must be at most " + std::to_string(axis_)).c_str());
             return ge::GRAPH_FAILED;
         }
         for (int32_t i = 0; i < batchDims_; i++) {
             if (xShape_.GetDim(i) != indicesShape_.GetDim(i)) {
                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                     context_->GetNodeName(), "x", std::to_string(xShape_.GetDim(i)).c_str(),
-                    ("The " + std::to_string(i) + " axis of x must be == the " + std::to_string(i) + " axis " +
-                     std::to_string(indicesShape_.GetDim(i)) + " of indices")
+                    ("Axis " + std::to_string(i) + " of x must match indices at the same axis, which has size " +
+                     std::to_string(indicesShape_.GetDim(i)))
                         .c_str());
                 return ge::GRAPH_FAILED;
             }
@@ -1105,42 +1111,45 @@ ge::graphStatus Gatherv2TilingBase::PostTiling()
 {
     context_->SetBlockDim(needCoreNum_);
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
+    OP_CHECK_IF(currentWorkspace == nullptr,
+                OP_LOGE(context_, "GatherV2: expected one workspace-size slot, but it is unavailable."),
+                return ge::GRAPH_FAILED);
     currentWorkspace[0] = workspaceSize_;
-    if (tilingMode_ == TILING_SIMD_TWO_DIM) {
-        simdTwoDimTilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(),
-                                           context_->GetRawTilingData()->GetCapacity());
-        context_->GetRawTilingData()->SetDataSize(simdTwoDimTilingData_.GetDataSize());
-    } else if (tilingMode_ == TILING_SIMD_TWO_DIM_DMA) {
-        simdTwoDimDmaTilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(),
-                                              context_->GetRawTilingData()->GetCapacity());
-        context_->GetRawTilingData()->SetDataSize(simdTwoDimDmaTilingData_.GetDataSize());
-    } else if (tilingMode_ == TILING_LAST_GATHER) {
-        lastTilingdata_.SaveToBuffer(context_->GetRawTilingData()->GetData(),
-                                     context_->GetRawTilingData()->GetCapacity());
-        context_->GetRawTilingData()->SetDataSize(lastTilingdata_.GetDataSize());
-    } else if (tilingMode_ == TILING_GA_ALL_LOAD) {
-        gaAllLoadTilingdata_.SaveToBuffer(context_->GetRawTilingData()->GetData(),
-                                          context_->GetRawTilingData()->GetCapacity());
-        context_->GetRawTilingData()->SetDataSize(gaAllLoadTilingdata_.GetDataSize());
-    } else if (tilingMode_ == TILING_SIMT_TWO_DIM) {
-        simtTwoDimTilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(),
-                                           context_->GetRawTilingData()->GetCapacity());
-        context_->GetRawTilingData()->SetDataSize(simtTwoDimTilingData_.GetDataSize());
-    } else if (tilingMode_ == TILING_EMPTY) {
-        emptyTilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(),
-                                      context_->GetRawTilingData()->GetCapacity());
-        context_->GetRawTilingData()->SetDataSize(emptyTilingData_.GetDataSize());
-    } else {
-        gatherV2TilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(),
-                                         context_->GetRawTilingData()->GetCapacity());
-        context_->GetRawTilingData()->SetDataSize(gatherV2TilingData_.GetDataSize());
-    }
 
-    if (tilingMode_ == TILING_SIMT || tilingMode_ == TILING_SIMT_TWO_DIM) {
-        context_->SetLocalMemorySize(static_cast<uint32_t>(ubSize_ - DCACHE_SIZE));
+    auto* rawTilingData = context_->GetRawTilingData();
+    OP_CHECK_IF(rawTilingData == nullptr, OP_LOGE(context_, "GatherV2: raw tiling data buffer is missing."),
+                return ge::GRAPH_FAILED);
+    TilingDef* tilingData = &gatherV2TilingData_;
+    if (tilingMode_ == TILING_SIMD_TWO_DIM) {
+        tilingData = &simdTwoDimTilingData_;
+    } else if (tilingMode_ == TILING_SIMD_TWO_DIM_DMA) {
+        tilingData = &simdTwoDimDmaTilingData_;
+    } else if (tilingMode_ == TILING_LAST_GATHER) {
+        tilingData = &lastTilingdata_;
+    } else if (tilingMode_ == TILING_GA_ALL_LOAD) {
+        tilingData = &gaAllLoadTilingdata_;
+    } else if (tilingMode_ == TILING_SIMT_TWO_DIM) {
+        tilingData = &simtTwoDimTilingData_;
+    } else if (tilingMode_ == TILING_EMPTY) {
+        tilingData = &emptyTilingData_;
     }
-    if (tilingMode_ == TILING_AFTER_GDIM) {
-        context_->SetLocalMemorySize(static_cast<uint32_t>(ubSize_ - DCACHE));
+    const size_t dataSize = tilingData->GetDataSize();
+    const size_t capacity = rawTilingData->GetCapacity();
+    OP_CHECK_IF(dataSize > capacity,
+                OP_LOGE(context_, "GatherV2: tiling data requires %zu bytes, but the buffer holds %zu bytes.", dataSize,
+                        capacity),
+                return ge::GRAPH_FAILED);
+    tilingData->SaveToBuffer(rawTilingData->GetData(), capacity);
+    rawTilingData->SetDataSize(dataSize);
+
+    if (tilingMode_ == TILING_SIMT || tilingMode_ == TILING_SIMT_TWO_DIM || tilingMode_ == TILING_AFTER_GDIM) {
+        const auto dcacheSize = tilingMode_ == TILING_AFTER_GDIM ? DCACHE : DCACHE_SIZE;
+        OP_CHECK_IF(ubSize_ <= dcacheSize,
+                    OP_LOGE(context_, "GatherV2: UB capacity %ld bytes must exceed the %d-byte cache reservation.",
+                            ubSize_, dcacheSize),
+                    return ge::GRAPH_FAILED);
+        const auto localMemorySize = static_cast<uint32_t>(ubSize_ - dcacheSize);
+        context_->SetLocalMemorySize(localMemorySize);
     }
     return ge::GRAPH_SUCCESS;
 }

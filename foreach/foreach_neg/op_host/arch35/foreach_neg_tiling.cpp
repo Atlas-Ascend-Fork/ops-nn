@@ -53,10 +53,13 @@ static ge::graphStatus ValidateForeachNeg(gert::TilingContext* context, uint64_t
     for (uint64_t i = 0; i < tensorNum; i++) {
         auto inputDesc = context->GetDynamicInputDesc(INPUT_IDX_0, i);
         // 校验 x 的 desc 非空
-        OP_CHECK_IF(inputDesc == nullptr, OP_LOGE(context, "x[%lu] descriptor is null", i), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(inputDesc == nullptr, OP_LOGE(context, "Missing compile-time descriptor for x[%lu].", i),
+                    return ge::GRAPH_FAILED);
         auto inputShape = context->GetDynamicInputShape(INPUT_IDX_0, i);
         // 校验 x 的 shape 非空
-        OP_CHECK_IF(inputShape == nullptr, OP_LOGE(context, "x[%lu] shape is null", i), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(inputShape == nullptr,
+                    OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "x[" + std::to_string(i) + "] shape"),
+                    return ge::GRAPH_FAILED);
         ge::DataType inputDtype = inputDesc->GetDataType();
         // 校验 x 的 dtype 在支持范围内
         OP_CHECK_IF(!IsSupportedInputDtype(inputDtype),
@@ -102,10 +105,13 @@ static ge::graphStatus ValidateForeachNeg(gert::TilingContext* context, uint64_t
 
         auto outputDesc = context->GetOutputDesc(i);
         // 校验 y 的 desc 非空
-        OP_CHECK_IF(outputDesc == nullptr, OP_LOGE(context, "y[%lu] descriptor is null", i), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(outputDesc == nullptr, OP_LOGE(context, "Missing compile-time descriptor for y[%lu].", i),
+                    return ge::GRAPH_FAILED);
         auto outputShape = context->GetOutputShape(i);
         // 校验 y 的 shape 非空
-        OP_CHECK_IF(outputShape == nullptr, OP_LOGE(context, "y[%lu] shape is null", i), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(outputShape == nullptr,
+                    OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "y[" + std::to_string(i) + "] shape"),
+                    return ge::GRAPH_FAILED);
         // 校验 y 的 dtype 与 x 一致
         OP_CHECK_IF(
             outputDesc->GetDataType() != listDtype,

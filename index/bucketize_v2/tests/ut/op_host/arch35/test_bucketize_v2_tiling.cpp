@@ -16,6 +16,7 @@
 #include <fstream>
 #include <vector>
 #include <gtest/gtest.h>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 
 #include "log/log.h"
 #include "register/op_impl_registry.h"
@@ -70,7 +71,8 @@ protected:
 
 static void ExecuteTestCase(gert::StorageShape xShape, gert::StorageShape boundShape, bool out_int32, bool right,
                             ge::DataType xDtype, ge::DataType boundDtype, ge::DataType yDtype,
-                            uint64_t except_tilingkey, std::string expect, bool is_failed = false)
+                            uint64_t except_tilingkey, std::string expect, bool is_failed = false,
+                            uint64_t ubSize = 245760)
 {
     string compile_info_string = R"({
          "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -86,6 +88,7 @@ static void ExecuteTestCase(gert::StorageShape xShape, gert::StorageShape boundS
     map<string, string> aicore_spec;
     map<string, string> intrinsics;
     GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    aicore_spec["ub_size"] = std::to_string(ubSize);
     std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}};
 
     // platform info
@@ -262,4 +265,20 @@ TEST_F(BucketizeV2Tiling, BucketizeV2Tiling_Test5_FAILED)
     std::string expect = " ";
     ExecuteTestCase(xShape, boundShape, out_int32, right, xDtype, boundDtype, yDtype, except_tilingkey, expect,
                     is_failed);
+}
+
+TEST_F(BucketizeV2Tiling, reports_dtype_dependent_cascade_ub_requirement)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+    const gert::StorageShape xShape = {{1024}, {1024}};
+    const gert::StorageShape boundariesShape = {{65536}, {65536}};
+    ExecuteTestCase(xShape, boundariesShape, false, true, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_INT64, 0, "", true,
+                    34000);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0027");
+    EXPECT_NE(errors[0].error_message.find("boundaries dtype"), std::string::npos);
+    EXPECT_NE(errors[0].error_message.find("34000 bytes"), std::string::npos);
 }

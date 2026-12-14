@@ -21,10 +21,7 @@ constexpr const char* INPUT_NAMES[] = {"var", "alpha", "l1", "l2", "delta"};
 
 inline ge::graphStatus ReportInferenceFailure(const char* opName, const char* reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason};
-    REPORT_PREDEFINED_ERR_MSG("EZ1014", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason);
+    OP_LOGE(opName, "ApplyProximalGradientDescent: %s", reason);
     return ge::GRAPH_FAILED;
 }
 

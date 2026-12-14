@@ -83,17 +83,17 @@ ge::graphStatus ScatterNdUpdateTiling::GetPlatformInfo()
     OP_CHECK_IF(platformInfo == nullptr, OP_LOGE(opName, "fail to get platform info"), return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     auto aivNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((aivNum <= 0),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "core_num", std::to_string(aivNum).c_str(),
-                                                      "the core num obtained from the platform must be positive"),
+    OP_CHECK_IF(aivNum == 0,
+                OP_LOGE(opName, "ScatterNdUpdate: expected a positive platform AIV core count, but got 0."),
                 return ge::GRAPH_FAILED);
     totalCoreNum_ = aivNum;
-    uint64_t ubSizePlatForm;
+    uint64_t ubSizePlatForm = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     OP_CHECK_IF((ubSizePlatForm <= DCACHE_SIZE),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "ub_size", std::to_string(ubSizePlatForm).c_str(),
-                                                      "the UB size obtained from the platform must be greater than "
-                                                      "the Dcache size"),
+                OP_LOGE(opName,
+                        "ScatterNdUpdate: expected platform UB larger than the DCache reservation of %lu bytes, "
+                        "but got %lu bytes.",
+                        static_cast<uint64_t>(DCACHE_SIZE), ubSizePlatForm),
                 return ge::GRAPH_FAILED);
     // UB Size Need reserve space for Dcache / CCEC Compile Stack.
     ubSize_ = ubSizePlatForm - DCACHE_SIZE;
@@ -244,13 +244,13 @@ ge::graphStatus ScatterNdUpdateTiling::CalculateDerivedParams(const gert::Shape&
 {
     if (shapeRank_ < rankSize_) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(opName, "var", std::to_string(shapeRank_).c_str(),
-                                                 "var dimension count must be >= rankSize.");
+                                                 "Expected var rank of at least " + std::to_string(rankSize_));
         return ge::GRAPH_FAILED;
     }
 
     for (int64_t idx = 0; idx < shapeRank_; idx++) {
         outPutShape[idx] = varOriginShape.GetDim(idx);
-        OP_LOGI(opName, "outPutShape[%lld] = %lld", idx, outPutShape[idx]);
+        OP_LOGD(opName, "outPutShape[%lld] = %lld", idx, outPutShape[idx]);
     }
 
     OP_LOGI(opName, "After outPutShape calculation, shapeRank_: %lld, outputShapeSize: %llu", shapeRank_,
@@ -260,10 +260,9 @@ ge::graphStatus ScatterNdUpdateTiling::CalculateDerivedParams(const gert::Shape&
         return ge::GRAPH_SUCCESS;
     }
 
-    if (CheckScatterNdUpdateTensorShape(indiceShape, updateShape, varOriginShape)) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName, "updates, output", "updates_shape, output_shape",
-                                               "The trailing dimension counts of updateRank and outputRank must match");
-        return ge::GRAPH_FAILED;
+    const auto shapeStatus = CheckScatterNdUpdateTensorShape(indiceShape, updateShape, varOriginShape);
+    if (shapeStatus != ge::GRAPH_SUCCESS) {
+        return shapeStatus;
     }
 
     // indicesAxis_ equal updatesInAxis
@@ -408,6 +407,13 @@ ge::graphStatus ScatterNdUpdateTiling::CheckScatterNdUpdateTensorShape(const ger
     int64_t outputAxisDims = outputDims - static_cast<int64_t>(rankSize_);
     int64_t updateAxisDims = updateDims - (indiceDims - 1);
     if (outputAxisDims != updateAxisDims) {
+        const auto expectedRank = (indiceDims - 1) + outputAxisDims;
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            opName, "updates", std::to_string(updateDims).c_str(),
+            ("updates rank must be " + std::to_string(expectedRank) + " for indices rank " +
+             std::to_string(indiceDims) + ", indices depth " + std::to_string(rankSize_) + " and var rank " +
+             std::to_string(outputDims))
+                .c_str());
         return ge::GRAPH_FAILED;
     }
 
@@ -415,6 +421,11 @@ ge::graphStatus ScatterNdUpdateTiling::CheckScatterNdUpdateTensorShape(const ger
         int64_t updateDim = updateShape.GetDim(idx + indiceDims - 1);
         int64_t outputDim = outputShape.GetDim(idx + rankSize_);
         if (updateDim != outputDim) {
+            const auto actual = Ops::Base::ToString(updateShape);
+            const auto reason = "updates dimension " + std::to_string(idx + indiceDims - 1) + " has size " +
+                                std::to_string(updateDim) + " and must equal var dimension " +
+                                std::to_string(idx + rankSize_) + " with size " + std::to_string(outputDim);
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "updates", actual.c_str(), reason.c_str());
             return ge::GRAPH_FAILED;
         }
     }
@@ -423,6 +434,11 @@ ge::graphStatus ScatterNdUpdateTiling::CheckScatterNdUpdateTensorShape(const ger
         int64_t updateDim = updateShape.GetDim(idx);
         int64_t indiceDim = indiceShape.GetDim(idx);
         if (indiceDim != updateDim) {
+            const auto actual = Ops::Base::ToString(updateShape);
+            const auto reason = "updates dimension " + std::to_string(idx) + " has size " + std::to_string(updateDim) +
+                                " and must equal indices dimension " + std::to_string(idx) + " with size " +
+                                std::to_string(indiceDim);
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "updates", actual.c_str(), reason.c_str());
             return ge::GRAPH_FAILED;
         }
     }
@@ -1105,6 +1121,7 @@ ge::graphStatus ScatterNdUpdateTiling::GetWorkspaceSize()
 ge::graphStatus ScatterNdUpdateTiling::PostTiling()
 {
     auto workspaces = context_->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
     workspaces[0] = workspaceSize;
     context_->SetTilingKey(GetTilingKey());
     context_->SetBlockDim(blockNum);
@@ -1144,7 +1161,7 @@ ge::graphStatus ScatterNdUpdateTiling::SetStride()
                     rankSize_, varViewStride->GetDimNum());
             for (int16_t dim = 0; dim < static_cast<int16_t>(shapeRank_); ++dim) {
                 strideList[dim] = varViewStride->GetStride(dim);
-                OP_LOGI(opName, "Non-contiguous stride[%d]: %llu (from view stride)", dim, strideList[dim]);
+                OP_LOGD(opName, "Non-contiguous stride[%d]: %llu (from view stride)", dim, strideList[dim]);
             }
             halveStrideForHif4();
             return ge::GRAPH_SUCCESS;
@@ -1160,7 +1177,7 @@ ge::graphStatus ScatterNdUpdateTiling::SetStride()
     strideList[shapeRank_ - ONE] = static_cast<uint64_t>(1);
     for (int16_t dim = static_cast<int16_t>(shapeRank_ - TWO); dim >= 0; --dim) {
         strideList[dim] = strideList[dim + 1] * varOriginShape.GetDim(dim + 1);
-        OP_LOGI(opName, "Contiguous stride[%d]: %llu (shape[%d]: %lld, stride[%d]: %llu)", dim, strideList[dim],
+        OP_LOGD(opName, "Contiguous stride[%d]: %llu (shape[%d]: %lld, stride[%d]: %llu)", dim, strideList[dim],
                 dim + 1, varOriginShape.GetDim(dim + 1), dim + 1, strideList[dim + 1]);
     }
     halveStrideForHif4();
@@ -1241,43 +1258,45 @@ void ScatterNdUpdateTiling::SetTilingData()
 void ScatterNdUpdateTiling::DumpTilingInfo()
 {
     std::ostringstream info;
-    info << "outputStorageShapeSize: " << outputStorageShapeSize_ << std::endl;
-    info << "normCoreHandleIdx: " << normCoreHandleIdx_ << std::endl;
-    info << "tailCoreHandleIdx: " << tailCoreHandleIdx_ << std::endl;
-    info << "maskNormBlockLen: " << maskNormBlockLen_ << std::endl;
-    info << "maskTailBlockLen: " << maskTailBlockLen_ << std::endl;
-    info << "indicesFactor: " << indicesFactor_ << std::endl;
-    info << "isDeterminSimt: " << isDeterminSimt_ << std::endl;
-    info << "isDeterminstic: " << isDeterminstic_ << std::endl;
-    info << "calcMaskUsedCoreNum: " << calcMaskUsedCoreNum_ << std::endl;
-    info << "usedCoreNumBefore: " << usedCoreNumBefore_ << std::endl;
-    info << "afterAxisFactor: " << afterAxisFactor_ << std::endl;
-    info << "varInAxis: " << varInAxis_ << std::endl;
-    info << "varStorageInAxis: " << varStorageInAxis_ << std::endl;
-    info << "afterAxis: " << afterAxis_ << std::endl;
-    info << "updateLoopSize: " << updateLoopSize_ << std::endl;
-    info << "updateTailNum: " << updateTailNum_ << std::endl;
-    info << "eachCoreIndexCount: " << eachCoreIndexCount_ << std::endl;
-    info << "tailCoreIndexCount: " << tailCoreIndexCount_ << std::endl;
-    info << "sliceSize: " << sliceSize << std::endl;
-    info << "rankSize: " << rankSize_ << std::endl;
-    info << "isMask: " << isMask_ << std::endl;
-    info << "isSimtWithSort: " << isSimtWithSort_ << std::endl;
-    info << "isSimdWithSort: " << isSimdWithSort_ << std::endl;
-    info << "isSimdNonDeterminstic: " << isSimdNonDeterminstic_ << std::endl;
-    info << "isSplitAfterAxis: " << isSplitAfterAxis_ << std::endl;
-    info << "isSplitOneLine: " << isSplitOneLine_ << std::endl;
-    info << "ubRowFactor: " << ubRowFactor_ << std::endl;
-    info << "ubQuantaIndxFactor: " << ubQuantaIndxFactor_ << std::endl;
-    info << "eachCoreAfterAxisCount: " << eachCoreAfterAxisCount_ << std::endl;
-    info << "isPcieThrough: " << isPcieThrough_ << std::endl;
-    info << "usedCoreNumForCol: " << usedCoreNumForCol_ << std::endl;
-    info << "normBlockColNum: " << normBlockColNum_ << std::endl;
-    info << "tailBlockColNum: " << tailBlockColNum_ << std::endl;
-    info << "updateColUbFactor: " << updateColUbFactor_ << std::endl;
-    info << "colIndicesLoopSize: " << colIndicesLoopSize_ << std::endl;
-    info << "colIndicesTailNum: " << colIndicesTailNum_ << std::endl;
-    OP_LOGI(opName, "Tiling info is: %s", info.str().c_str());
+    info << "outputStorageShapeSize: " << outputStorageShapeSize_ << ", ";
+    info << "normCoreHandleIdx: " << normCoreHandleIdx_ << ", ";
+    info << "tailCoreHandleIdx: " << tailCoreHandleIdx_ << ", ";
+    info << "maskNormBlockLen: " << maskNormBlockLen_ << ", ";
+    info << "maskTailBlockLen: " << maskTailBlockLen_ << ", ";
+    info << "indicesFactor: " << indicesFactor_ << ", ";
+    info << "isDeterminSimt: " << isDeterminSimt_ << ", ";
+    info << "isDeterminstic: " << isDeterminstic_ << ", ";
+    info << "calcMaskUsedCoreNum: " << calcMaskUsedCoreNum_ << ", ";
+    info << "usedCoreNumBefore: " << usedCoreNumBefore_ << ", ";
+    info << "afterAxisFactor: " << afterAxisFactor_ << ", ";
+    info << "varInAxis: " << varInAxis_ << ", ";
+    info << "varStorageInAxis: " << varStorageInAxis_ << ", ";
+    info << "afterAxis: " << afterAxis_ << ", ";
+    info << "updateLoopSize: " << updateLoopSize_ << ", ";
+    info << "updateTailNum: " << updateTailNum_;
+    OP_LOGI(opName, "Tiling data for input and update slices: %s", info.str().c_str());
+    info.str("");
+    info << "eachCoreIndexCount: " << eachCoreIndexCount_ << ", ";
+    info << "tailCoreIndexCount: " << tailCoreIndexCount_ << ", ";
+    info << "sliceSize: " << sliceSize << ", ";
+    info << "rankSize: " << rankSize_ << ", ";
+    info << "isMask: " << isMask_ << ", ";
+    info << "isSimtWithSort: " << isSimtWithSort_ << ", ";
+    info << "isSimdWithSort: " << isSimdWithSort_ << ", ";
+    info << "isSimdNonDeterminstic: " << isSimdNonDeterminstic_ << ", ";
+    info << "isSplitAfterAxis: " << isSplitAfterAxis_ << ", ";
+    info << "isSplitOneLine: " << isSplitOneLine_ << ", ";
+    info << "ubRowFactor: " << ubRowFactor_ << ", ";
+    info << "ubQuantaIndxFactor: " << ubQuantaIndxFactor_ << ", ";
+    info << "eachCoreAfterAxisCount: " << eachCoreAfterAxisCount_ << ", ";
+    info << "isPcieThrough: " << isPcieThrough_ << ", ";
+    info << "usedCoreNumForCol: " << usedCoreNumForCol_ << ", ";
+    info << "normBlockColNum: " << normBlockColNum_ << ", ";
+    info << "tailBlockColNum: " << tailBlockColNum_ << ", ";
+    info << "updateColUbFactor: " << updateColUbFactor_ << ", ";
+    info << "colIndicesLoopSize: " << colIndicesLoopSize_ << ", ";
+    info << "colIndicesTailNum: " << colIndicesTailNum_;
+    OP_LOGI(opName, "Tiling data for core and axis splits: %s", info.str().c_str());
 }
 
 } // namespace optiling

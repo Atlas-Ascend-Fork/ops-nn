@@ -687,6 +687,15 @@ TEST_F(AdaLayerNormGradTiling, ada_layer_norm_grad_tiling_950_cutd_dinner_length
     RunAdaLayerNormGrad950Tiling(input0_shape, input1_shape, input2_shape, input3_shape, input4_shape, input5_shape,
                                  input6_shape, output0_shape, output1_shape, output2_shape, output3_shape,
                                  output4_shape, ge::DT_FLOAT, ge::DT_FLOAT, 0, 0, 0, 1024, ge::GRAPH_FAILED);
+    EXPECT_TRUE(HasEZCode("EZ9999"));
+    EXPECT_EQ(GetEZCodeCount(), 1);
+
+    InitErrMgr();
+    RunAdaLayerNormGrad950Tiling(input0_shape, input1_shape, input2_shape, input3_shape, input4_shape, input5_shape,
+                                 input6_shape, output0_shape, output1_shape, output2_shape, output3_shape,
+                                 output4_shape, ge::DT_FLOAT, ge::DT_FLOAT, 0, 0, 0, 2180, ge::GRAPH_FAILED);
+    EXPECT_TRUE(HasEZCode("EZ0026"));
+    EXPECT_EQ(GetEZCodeCount(), 1);
 }
 
 // Direct construction of the arch35 tiling class so the defensive rejection branches
@@ -782,7 +791,7 @@ TEST_F(AdaLayerNormGradTiling, ada_layer_norm_grad_tiling_950_arch35_reject_row_
 
 // namespace error_message
 
-// Global listener: after each test, verify no EZ9999 was captured
+// Verify internal error reporting only for the test that injects an invalid platform UB size.
 class ADA_LAYER_NORM_GRADNoEz9999Check : public testing::EmptyTestEventListener {
 public:
     void OnTestStart(const testing::TestInfo& test_info) override

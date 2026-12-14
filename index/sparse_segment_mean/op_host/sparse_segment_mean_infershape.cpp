@@ -288,7 +288,6 @@ static ge::graphStatus InferShapeForSparseSegmentMean(gert::InferShapeContext* c
     OP_LOGI(context->GetNodeName(), "***runtime2.0 inferShape***");
     OP_LOGI(context->GetNodeName(), "Begin to do InferShapeForSparseSegmentMean");
     if (SegmentMeanCheck(context) != ge::GRAPH_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Check failed.");
         return ge::GRAPH_FAILED;
     }
     const gert::Shape* xShape = context->GetInputShape(kInputIndex0);

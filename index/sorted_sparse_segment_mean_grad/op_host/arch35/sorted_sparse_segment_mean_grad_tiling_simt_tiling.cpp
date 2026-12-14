@@ -166,7 +166,9 @@ ge::graphStatus SortedSparseSegmentMeanGradSimtTiling::GetWorkspaceSize()
     sysWorkspace += ((inputData.segmentNum + 1) * WORKSPACE_INPUT_NUM + inputData.outputDim0 + 1) * sizeof(int64_t);
 
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_EXEC_FAILURE(context_, currentWorkspace, "workspace sizes is null");
+    OP_CHECK_IF(currentWorkspace == nullptr,
+                OP_LOGE(context_, "SortedSparseSegmentMeanGrad: tiling workspace-size slot 0 is unavailable."),
+                return ge::GRAPH_FAILED);
     currentWorkspace[0] = sysWorkspace;
 
     return ge::GRAPH_SUCCESS;
@@ -175,14 +177,17 @@ ge::graphStatus SortedSparseSegmentMeanGradSimtTiling::GetWorkspaceSize()
 ge::graphStatus SortedSparseSegmentMeanGradSimtTiling::PostTiling()
 {
     OP_LOGD(context_->GetNodeName(), "SortedSparseSegmentMeanGradSimtTiling PostTiling enter.");
-    context_->SetBlockDim(needCoreNum_);
-    context_->SetScheduleMode(1);
-    if (static_cast<uint32_t>(hardwareData.ubSize - DCACHE_SIZE) < REMAIN_UB_SIZE) {
-        OP_LOGE_FOR_INVALID_CONFIG_WITH_REASON(
-            context_->GetNodeName(), std::to_string(static_cast<uint32_t>(hardwareData.ubSize - DCACHE_SIZE)).c_str(),
-            "UB remaining size", "platform", "remaining UB size after DCACHE must be >= REMAIN_UB_SIZE(33280)");
+    constexpr int64_t requiredUbSize = static_cast<int64_t>(DCACHE_SIZE) + REMAIN_UB_SIZE;
+    if (hardwareData.ubSize < requiredUbSize) {
+        OP_LOGE(context_,
+                "SortedSparseSegmentMeanGrad: platform UB has %ld bytes, but tiling needs at least "
+                "%ld bytes including the %d-byte DCache reservation.",
+                hardwareData.ubSize, requiredUbSize, DCACHE_SIZE);
         return ge::GRAPH_FAILED;
     }
+
+    context_->SetBlockDim(needCoreNum_);
+    context_->SetScheduleMode(1);
     context_->SetLocalMemorySize(static_cast<uint32_t>(hardwareData.ubSize - DCACHE_SIZE));
 
     return ge::GRAPH_SUCCESS;

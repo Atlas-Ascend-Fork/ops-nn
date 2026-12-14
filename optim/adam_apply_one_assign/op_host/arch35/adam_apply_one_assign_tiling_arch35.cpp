@@ -230,10 +230,7 @@ static constexpr const char* INPUT_NAMES[] = {"input0", "input1", "input2", "inp
 
 static ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    OP_LOGE(opName, "AdamApplyOneAssign: %s", reason.c_str());
     return ge::GRAPH_FAILED;
 }
 
@@ -483,10 +480,10 @@ ge::graphStatus AdamTiling::DoTilingAndSet()
             tiling->multicore.total_tiles, tiling->multicore.tiles_main, tiling->multicore.cores_tail, num_in, num_out);
 
     for (int64_t i = 0; i < num_in; i++)
-        OP_LOGI(ctx_->GetNodeName(), "TilingData input[%ld]: shape=%s stride=%s", i,
+        OP_LOGD(ctx_->GetNodeName(), "TilingData input[%ld]: shape=%s stride=%s", i,
                 Arr2String(tiling->input_shapes[i], R).c_str(), Arr2String(tiling->input_strides[i], R).c_str());
     for (int64_t i = 0; i < num_out; i++)
-        OP_LOGI(ctx_->GetNodeName(), "TilingData output[%ld]: shape=%s stride=%s", i,
+        OP_LOGD(ctx_->GetNodeName(), "TilingData output[%ld]: shape=%s stride=%s", i,
                 Arr2String(tiling->output_shapes[i], R).c_str(), Arr2String(tiling->output_strides[i], R).c_str());
 
     return GRAPH_SUCCESS;

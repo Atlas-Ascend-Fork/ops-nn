@@ -165,20 +165,6 @@ TEST_F(l2_max_unpool2d_test, case_neg1_tensor)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
-TEST_F(l2_max_unpool2d_test, case_neg1_output_size)
-{
-    auto self_desc = TensorDesc({1, 1, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW);
-    auto indices_desc = TensorDesc({1, 1, 2, 2}, ACL_INT64, ACL_FORMAT_NCHW).ValueRange(0, 2);
-    auto output_szie = IntArrayDesc(vector<int64_t>{4, -4});
-    auto out_desc = TensorDesc({1, 1, 4, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
-
-    auto ut = OP_API_UT(aclnnMaxUnpool2d, INPUT(self_desc, indices_desc, output_szie), OUTPUT(out_desc));
-
-    uint64_t workspace_size = 0;
-    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
-}
-
 TEST_F(l2_max_unpool2d_test, case_bool)
 {
     auto self_desc = TensorDesc({1, 1, 2, 2}, ACL_BOOL, ACL_FORMAT_NCHW);

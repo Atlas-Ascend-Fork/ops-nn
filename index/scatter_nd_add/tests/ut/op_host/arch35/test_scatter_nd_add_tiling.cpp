@@ -18,6 +18,7 @@
 #include <vector>
 #include "log/log.h"
 #include <gtest/gtest.h>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "register/op_impl_registry.h"
 #include "platform/platform_infos_def.h"
 #include "ut_op_common.h"
@@ -47,7 +48,8 @@ struct ScatterNdAddOpsParamInfos {
     gert::StorageShape updateShape;
 };
 
-static void ExecuteTestCase(const ScatterNdAddOpsParamInfos& scatterNdAddOpsParamInfos, int32_t deterministic)
+static void ExecuteTestCase(const ScatterNdAddOpsParamInfos& scatterNdAddOpsParamInfos, int32_t deterministic,
+                            gert::StorageShape* output = nullptr)
 {
     string compileInfoString = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -91,7 +93,7 @@ static void ExecuteTestCase(const ScatterNdAddOpsParamInfos& scatterNdAddOpsPara
                       .NodeIoNum(3, 1)
                       .IrInstanceNum({1, 1, 1})
                       .InputShapes({&varShape, &indiceShape, &updateShape})
-                      .OutputShapes({&varShape})
+                      .OutputShapes({output == nullptr ? &varShape : output})
                       .CompileInfo(&compileInfo)
                       .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
                       .NodeInputTd(0, scatterNdAddOpsParamInfos.varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -111,7 +113,18 @@ static void ExecuteTestCase(const ScatterNdAddOpsParamInfos& scatterNdAddOpsPara
     infos->SetCoreNumByCoreType("AICore");
     infos->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
-    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+    if (output == nullptr) {
+        EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+        return;
+    }
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
+    const auto reports = manager.GetRawErrorMessages();
+    ASSERT_FALSE(reports.empty());
+    EXPECT_EQ(reports.front().error_id, "EZ0012");
+    EXPECT_NE(reports.front().error_message.find("Output rank must be at least the indices depth 2"),
+              std::string::npos);
 }
 
 TEST_F(ScatterNdAddTiling, ScatterNdAdd_tiling_simt_int64_basic)
@@ -136,4 +149,41 @@ TEST_F(ScatterNdAddTiling, ScatterNdAdd_tiling_simt_int64_exceed_ub)
     scatterNdAddOpsParamInfos.updateShape = {{1, 20000}, {1, 20000}};
 
     ExecuteTestCase(scatterNdAddOpsParamInfos, 0);
+}
+
+TEST_F(ScatterNdAddTiling, rejects_output_rank_below_indices_depth)
+{
+    const ScatterNdAddOpsParamInfos params{ge::DT_INT64, ge::DT_INT64, {{4, 4}, {4, 4}}, {{2, 2}, {2, 2}}, {{2}, {2}}};
+    gert::StorageShape output{{4}, {4}};
+    ExecuteTestCase(params, 0, &output);
+}
+
+TEST_F(ScatterNdAddTiling, reports_zero_platform_core_count_during_tiling_prepare)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("ScatterNdAdd");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    fe::PlatFormInfos platform;
+    ASSERT_TRUE(platform.Init());
+    std::map<std::string, std::string> soc = {
+        {"core_type_list", "AICore"}, {"ai_core_cnt", "0"}, {"vector_core_cnt", "0"}};
+    platform.SetPlatformRes("SoCInfo", soc);
+    platform.SetCoreNumByCoreType("AICore");
+    optiling::ScatterCompileInfo compileInfo{};
+    auto holder = gert::TilingParseContextFaker()
+                      .SetOpType("ScatterNdAdd")
+                      .KernelIONum(2, 1)
+                      .Inputs({const_cast<char*>("{}"), &platform})
+                      .Outputs({&compileInfo})
+                      .Build();
+    const auto context = holder.GetContext<gert::KernelContext>();
+    ASSERT_NE(context, nullptr);
+
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
+    (void)impl->tiling_parse(context);
+    const auto reports = manager.GetRawErrorMessages();
+    ASSERT_FALSE(reports.empty());
+    EXPECT_EQ(reports.front().error_id, "EZ9999");
+    EXPECT_NE(reports.front().error_message.find("Failed to obtain a positive core count"), std::string::npos);
 }

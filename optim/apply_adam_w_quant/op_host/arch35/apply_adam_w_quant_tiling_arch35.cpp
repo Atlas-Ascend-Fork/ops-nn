@@ -219,16 +219,11 @@ ge::graphStatus ApplyAdamWQuantRegbaseTiling::DoTiling()
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, platformInfoPtr);
     const auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     uint64_t aivNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(
-        aivNum == 0,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(tilingContext_->GetNodeName(), "AIV core count",
-                                              std::to_string(aivNum).c_str(), "AIV core count must be positive"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(aivNum == 0, OP_LOGE(tilingContext_, "Expected a positive platform AIV core count, but got 0."),
+                return ge::GRAPH_FAILED);
     uint64_t maxUbSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, maxUbSize);
-    OP_CHECK_IF(maxUbSize == 0,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(tilingContext_->GetNodeName(), "UB size",
-                                                      std::to_string(maxUbSize).c_str(), "UB size must be positive"),
+    OP_CHECK_IF(maxUbSize == 0, OP_LOGE(tilingContext_, "Expected a positive platform UB size, but got 0 bytes."),
                 return ge::GRAPH_FAILED);
 
     auto shapePtr = tilingContext_->GetInputShape(INDEX_IN_VAR);
@@ -237,23 +232,22 @@ ge::graphStatus ApplyAdamWQuantRegbaseTiling::DoTiling()
     uint64_t oneBlockSize = static_cast<uint64_t>(blockSize_) *
                                 (SIZE_OF_FLOAT * ONE_BLOCK_NEED_BUF + SIZE_OF_FLOAT16 + SIZE_OF_FLOAT) +
                             (PER_BLOCK_OF_MAX_NUM + PER_BLOCK_OF_MAX_NUM) * SIZE_OF_FLOAT;
-    OP_CHECK_IF(
-        oneBlockSize == 0,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(tilingContext_->GetNodeName(), "bytes per block",
-                                              std::to_string(oneBlockSize).c_str(), "bytes per block must be positive"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(oneBlockSize == 0,
+                OP_LOGE(tilingContext_, "Calculated zero UB bytes for a validated block_size of %ld.",
+                        static_cast<int64_t>(blockSize_)),
+                return ge::GRAPH_FAILED);
     uint64_t reservedQmap = QMAP_SIZE * SIZE_OF_FLOAT * NUM_OF_QMAP;
     OP_CHECK_IF(maxUbSize <= reservedQmap,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                    tilingContext_->GetNodeName(), "UB size", std::to_string(maxUbSize).c_str(),
-                    ("UB size must exceed " + std::to_string(reservedQmap) + " bytes").c_str()),
+                OP_LOGE(tilingContext_, "Platform UB size %lu bytes must exceed the %lu-byte Qmap reservation.",
+                        maxUbSize, reservedQmap),
                 return ge::GRAPH_FAILED);
     perCoreDoBlockNum_ = (maxUbSize - reservedQmap) / oneBlockSize;
-    OP_CHECK_IF(perCoreDoBlockNum_ == 0,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(tilingContext_->GetNodeName(), "blocks per core",
-                                                      std::to_string(perCoreDoBlockNum_).c_str(),
-                                                      "at least one block must fit in UB"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        perCoreDoBlockNum_ == 0,
+        OP_LOGE(tilingContext_,
+                "Platform UB size is %lu bytes. One block needs %lu bytes after reserving %lu bytes for the Qmap.",
+                maxUbSize, oneBlockSize, reservedQmap),
+        return ge::GRAPH_FAILED);
 
     uint64_t totalDataNum = static_cast<uint64_t>(shapePtr->GetStorageShape().GetShapeSize());
     uint64_t blockNum = CeilDiv(totalDataNum, static_cast<uint64_t>(blockSize_));
@@ -328,13 +322,14 @@ ge::graphStatus ApplyAdamWQuantRegbaseTiling::RunTiling()
 {
     OP_CHECK_IF(tilingContext_ == nullptr, OP_LOGE("ApplyAdamWQuant", "Tiling context is null"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(GetAttributes() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext_, "GetAttributes failed."),
+    OP_CHECK_IF(GetAttributes() != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(tilingContext_, "GetAttributes failed."),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckInputShape() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext_, "input shape check failed."),
+    OP_CHECK_IF(CheckInputShape() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(tilingContext_, "input shape check failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(DetermineTilingKey() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(tilingContext_, "determine tiling key failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(DoTiling() != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(tilingContext_, "DoTiling failed."),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(DetermineTilingKey() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext_, "determine tiling key failed."),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(DoTiling() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext_, "DoTiling failed."), return ge::GRAPH_FAILED);
     return SetTilingData();
 }
 

@@ -152,7 +152,7 @@ static bool CheckShape(const aclTensor* self, int64_t dim, const aclTensor* inde
 
     int64_t indexDimSize = static_cast<int64_t>(index->GetViewShape().GetDimNum());
     if (indexDimSize > 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "index dimNum is %ld, should not greater than 1", indexDimSize);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "index rank must be at most 1, but got %ld.", indexDimSize);
         return false;
     }
 

@@ -30,12 +30,7 @@ constexpr size_t MAX_DIM_NUM = 8;
 namespace {
 void ReportMissingTilingObject(const char* functionName, const char* objectName)
 {
-    const std::string reason = std::string(functionName) + ": framework-provided " + objectName +
-                               " is nullptr; check framework context construction";
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {"IndexCheck", reason.c_str()};
-    OP_LOGE_WITHOUT_REPORT("IndexCheck", "%s", reason.c_str());
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    OP_LOGE("IndexCheck", "IndexCheck %s: framework object %s is null.", functionName, objectName);
 }
 } // namespace
 
@@ -74,12 +69,8 @@ ge::graphStatus IndexCheckTiling::Init()
     totalCoreNum_ = compileInfo->totalCoreNum;
     workspaceSize_ = compileInfo->workspaceSize;
     if (compileInfo->ubSizePlatform < static_cast<uint64_t>(SCALE_SPACE + MIN_UB_SIZE)) {
-        const std::string reason = "Tiling requires platform UB bytes >= " + std::to_string(SCALE_SPACE + MIN_UB_SIZE) +
-                                   "; actual=" + std::to_string(compileInfo->ubSizePlatform);
-        const std::vector<const char*> keys = {"opName", "reason"};
-        const std::vector<const char*> values = {"IndexCheck", reason.c_str()};
-        OP_LOGE_WITHOUT_REPORT("IndexCheck", "%s", reason.c_str());
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+        OP_LOGE("IndexCheck", "IndexCheck: platform UB size is %lu bytes. Tiling requires at least %ld bytes.",
+                compileInfo->ubSizePlatform, SCALE_SPACE + MIN_UB_SIZE);
         return ge::GRAPH_FAILED;
     }
     ubSize_ = compileInfo->ubSizePlatform - static_cast<uint64_t>(SCALE_SPACE);
@@ -205,12 +196,8 @@ ge::graphStatus IndexCheckTiling::RunKernelTiling()
     rawTilingData->SetDataSize(tilingData_.GetDataSize());
     const auto blockDimRet = tilingContext_->SetBlockDim(usedCoreNum_);
     if (blockDimRet != ge::GRAPH_SUCCESS) {
-        const std::string reason = "SetBlockDim failed during tiling; blockDim=" + std::to_string(usedCoreNum_) +
-                                   "; rc=" + std::to_string(blockDimRet);
-        const std::vector<const char*> keys = {"opName", "reason"};
-        const std::vector<const char*> values = {"IndexCheck", reason.c_str()};
-        OP_LOGE_WITHOUT_REPORT("IndexCheck", "%s", reason.c_str());
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+        OP_LOGE("IndexCheck", "IndexCheck: failed to set tiling block dimension to %lu. SetBlockDim returned %u.",
+                usedCoreNum_, static_cast<uint32_t>(blockDimRet));
         return ge::GRAPH_FAILED;
     }
     size_t* workspaces = tilingContext_->GetWorkspaceSizes(1);
@@ -265,11 +252,7 @@ ge::graphStatus TilingPrepareForIndexCheck(gert::TilingParseContext* context)
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatform);
     compileInfo->ubSizePlatform = ubSizePlatform;
     if (compileInfo->ubSizePlatform == 0) {
-        const std::string reason = "TilingPrepareForIndexCheck could not obtain platform UB size; actual=0 bytes";
-        const std::vector<const char*> keys = {"opName", "reason"};
-        const std::vector<const char*> values = {"IndexCheck", reason.c_str()};
-        OP_LOGE_WITHOUT_REPORT("IndexCheck", "%s", reason.c_str());
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+        OP_LOGE("IndexCheck", "IndexCheck: expected a positive platform UB size, but got 0 bytes.");
         return ge::GRAPH_FAILED;
     }
     OP_LOGD(context, "ub_size_platform: %lu", compileInfo->ubSizePlatform);

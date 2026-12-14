@@ -113,10 +113,10 @@ static uint64_t GetTilingKey()
 // UB 分配策略 — 校验动态 UB 池容量并设置 LocalMemorySize
 static ge::graphStatus ApplyUbConfig(gert::TilingContext* context, uint64_t ubSize)
 {
-    OP_CHECK_IF(
-        (ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-        OP_LOGE(context, "ubSize %llu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", static_cast<unsigned long long>(ubSize)),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
+                OP_LOGE(context, "Platform UB must exceed %u reserved bytes, but got %lu bytes.",
+                        DCACHE_SIZE + STATIC_UB_ESTIMATE, ubSize),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF((ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE < TBUF_REQUIRED_SIZE),
                 OP_LOGE(context, "dynamic UB pool %llu < TBuf required %u",
                         static_cast<unsigned long long>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE), TBUF_REQUIRED_SIZE),
@@ -160,14 +160,22 @@ static ge::graphStatus NPUClearFloatStatusTilingFunc(gert::TilingContext* contex
                 return ge::GRAPH_FAILED);
 
     // 5. set block dim (BlockDim = coreNum, 所有 AI Core 必须执行)
-    context->SetBlockDim(tiling->needCoreNum);
+    if (const auto status = context->SetBlockDim(tiling->needCoreNum); status != ge::GRAPH_SUCCESS) {
+        OP_LOGE(context, "SetBlockDim(%u) failed with status %u.", static_cast<unsigned int>(tiling->needCoreNum),
+                status);
+        return status;
+    }
 
     // 6. set local memory size
     OP_CHECK_IF(ApplyUbConfig(context, ubSize) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ApplyUbConfig failed"),
                 return ge::GRAPH_FAILED);
 
     // 7. set tiling key
-    context->SetTilingKey(GetTilingKey());
+    if (const auto status = context->SetTilingKey(GetTilingKey()); status != ge::GRAPH_SUCCESS) {
+        OP_LOGE(context, "SetTilingKey(%lu) failed with status %u.", static_cast<unsigned long>(GetTilingKey()),
+                status);
+        return status;
+    }
     return ge::GRAPH_SUCCESS;
 }
 

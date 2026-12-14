@@ -28,7 +28,7 @@ constexpr uint64_t NUM_TWO = 2;
 class GatherElementsV2Tiling {
 public:
     explicit GatherElementsV2Tiling(gert::TilingContext* context) : tilingContext_(context) {}
-    ge::graphStatus Init();
+    ge::graphStatus Init(size_t dim);
     ge::graphStatus SetKernelTiling();
     void TilingDataPrint() const;
 
@@ -225,14 +225,12 @@ inline void GatherElementsV2Tiling::Tiling4GatherElementsV2()
     OP_LOGD(tilingContext_, "Tiling4GatherElementsV2 finished");
 }
 
-ge::graphStatus GatherElementsV2Tiling::Init()
+ge::graphStatus GatherElementsV2Tiling::Init(size_t dim)
 {
     OP_LOGD(tilingContext_, "GatherElementsV2Tiling initing");
     auto compileInfo = static_cast<const GatherElementsV2CompileInfo*>(tilingContext_->GetCompileInfo());
-    auto attrs = tilingContext_->GetAttrs();
     auto xShape = tilingContext_->GetInputShape(X_IDX)->GetStorageShape();
     auto idxShape = tilingContext_->GetInputShape(INDEX_IDX)->GetStorageShape();
-    auto dim = *(attrs->GetAttrPointer<uint64_t>)(0);
     auto dimNum = xShape.GetDimNum();
     idxGatherDim_ = idxShape.GetDim(dim);
     xGatherDim_ = xShape.GetDim(dim);
@@ -380,10 +378,7 @@ void GatherElementsV2Tiling::TilingDataPrint() const
 
 static void ReportGatherElementsV2TilingError(const char* opName, const std::string& reason)
 {
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    OP_LOGE(opName, "GatherElementsV2: %s", reason.c_str());
 }
 
 ge::graphStatus TilingGatherElementsV2(gert::TilingContext* context)
@@ -395,25 +390,27 @@ ge::graphStatus TilingGatherElementsV2(gert::TilingContext* context)
         return ge::GRAPH_FAILED;
     }
     OP_LOGD(context->GetNodeName(), "TilingGatherElementsV2 enter.");
-    auto attr = context->GetAttrs();
-    if (attr == nullptr) {
-        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "dim");
-        return ge::GRAPH_FAILED;
-    }
-    auto dimPtr = attr->GetAttrPointer<uint64_t>(0);
-    if (dimPtr == nullptr) {
-        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "dim");
-        return ge::GRAPH_FAILED;
-    }
-    auto dim = *dimPtr;
-    auto dimNum = context->GetInputShape(X_IDX)->GetStorageShape().GetDimNum();
-    if (dimNum == 0UL) {
+    const auto* attrs = context->GetAttrs();
+    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
+    const auto* dimPtr = attrs->GetAttrPointer<int64_t>(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, dimPtr);
+    const auto* xShape = context->GetInputShape(X_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
+    const auto rank = static_cast<int64_t>(xShape->GetStorageShape().GetDimNum());
+    if (rank == 0) {
         OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "x", "0", "greater than 0");
         return ge::GRAPH_FAILED;
     }
-    if ((dim + dimNum) % dimNum != dimNum - 1) {
+    if (*dimPtr < -rank || *dimPtr >= rank) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context->GetNodeName(), "dim", std::to_string(*dimPtr).c_str(),
+            ("dim must be in [" + std::to_string(-rank) + ", " + std::to_string(rank) + ")").c_str());
+        return ge::GRAPH_FAILED;
+    }
+    const auto dim = *dimPtr < 0 ? *dimPtr + rank : *dimPtr;
+    if (dim != rank - 1) {
         GatherElementsV2Tiling tilingObject(context);
-        auto ret = tilingObject.Init();
+        auto ret = tilingObject.Init(static_cast<size_t>(dim));
         if (ret != ge::GRAPH_SUCCESS) {
             OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "GatherElementsV2Tiling::Init failed, ret=%u", ret);
             return ret;

@@ -26,9 +26,8 @@ constexpr size_t kOutputIndex0 = 0U;
 
 static ge::graphStatus InferDtypeForScatterNd(gert::InferDataTypeContext* context)
 {
-    OP_LOGI(context->GetNodeName(), "***runtime2.0 inferDtype***");
-    OP_LOGI(context->GetNodeName(), "Begin to do InferDtypeForScatterNd");
     DataType inputXDataType = context->GetInputDataType(kInputIndexX);
+    OP_LOGD(context->GetNodeName(), "ScatterNd output dtype follows x: %d.", static_cast<int>(inputXDataType));
     return context->SetOutputDataType(kOutputIndex0, inputXDataType);
 }
 

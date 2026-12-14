@@ -13,6 +13,7 @@
 #include <iostream>
 #include <vector>
 #include <gtest/gtest.h>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "log/log.h"
 #include "kernel_run_context_facker.h"
 #include "exe_graph/runtime/storage_format.h"
@@ -150,9 +151,15 @@ TEST_F(SparseSegmentSumGradTiling, fail_indices_segment_ids_length_mismatch)
 
 TEST_F(SparseSegmentSumGradTiling, fail_invalid_grad_dtype)
 {
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
     ExecuteTestCase(ge::DT_INT32, ge::DT_INT32, ge::DT_INT32, gert::StorageShape({4, 2}, {4, 2}),
                     gert::StorageShape({4}, {4}), gert::StorageShape({4}, {4}), gert::StorageShape({}, {}),
                     gert::StorageShape({4, 2}, {4, 2}), 0, 0, 0, 0, ge::GRAPH_FAILED);
+    const auto reports = manager.GetRawErrorMessages();
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_NE(reports[0].error_id, "EZ9999");
+    EXPECT_NE(reports[0].error_message.find("grad"), std::string::npos);
 }
 
 TEST_F(SparseSegmentSumGradTiling, fail_invalid_indices_dtype)

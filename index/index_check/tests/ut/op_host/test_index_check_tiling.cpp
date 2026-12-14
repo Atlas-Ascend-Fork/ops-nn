@@ -17,6 +17,7 @@
 #include <iostream>
 #include <vector>
 #include <gtest/gtest.h>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 
 #include "log/log.h"
 #include "kernel_run_context_facker.h"
@@ -63,7 +64,8 @@ protected:
 // 返回 tiling 的 graphStatus。indices 各张量统一用 indicesDtype。
 static ge::graphStatus RunTilingCase(const std::vector<int64_t>& boundsDims,
                                      const std::vector<std::vector<int64_t>>& indicesDims,
-                                     ge::DataType indicesDtype = ge::DT_INT32)
+                                     ge::DataType indicesDtype = ge::DT_INT32, uint64_t tileUbBytes = 245760,
+                                     bool hasBlockDimSlot = true)
 {
     std::map<std::string, std::string> socInfos;
     std::map<std::string, std::string> aicoreSpec;
@@ -164,7 +166,16 @@ static ge::graphStatus RunTilingCase(const std::vector<int64_t>& boundsDims,
     tilingPlatformInfo->SetCoreNumByCoreType("AICore");
     tilingPlatformInfo->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
-    return impl->tiling(tilingContext);
+    compileInfo.ubSizePlatform = tileUbBytes;
+    auto* rawContext = tilingContext->GetContext();
+    auto& blockDimSlot = rawContext->values[rawContext->input_size + gert::TilingContext::kOutputBlockDim];
+    auto* savedSlot = blockDimSlot;
+    if (!hasBlockDimSlot) {
+        blockDimSlot = nullptr;
+    }
+    const auto status = impl->tiling(tilingContext);
+    blockDimSlot = savedSlot;
+    return status;
 }
 
 // 正常场景：2 个 int32 indices，tiling 成功
@@ -201,4 +212,49 @@ TEST_F(IndexCheckTiling, tiling_reject_bounds_length_mismatch)
 {
     ge::graphStatus status = RunTilingCase({3}, {{3}, {4}}, ge::DT_INT32);
     EXPECT_EQ(status, ge::GRAPH_FAILED);
+}
+
+TEST_F(IndexCheckTiling, reports_invalid_platform_ub_and_missing_block_dim_slot)
+{
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
+    EXPECT_EQ(RunTilingCase({1}, {{3}}, ge::DT_INT32, 1024U), ge::GRAPH_FAILED);
+    auto reports = manager.GetRawErrorMessages();
+    ASSERT_FALSE(reports.empty());
+    EXPECT_EQ(reports.front().error_id, "EZ9999");
+    EXPECT_NE(reports.front().error_message.find("platform UB size is 1024 bytes"), std::string::npos);
+
+    EXPECT_EQ(RunTilingCase({1}, {{3}}, ge::DT_INT32, 245760U, false), ge::GRAPH_FAILED);
+    reports = manager.GetRawErrorMessages();
+    ASSERT_FALSE(reports.empty());
+    EXPECT_EQ(reports.front().error_id, "EZ9999");
+    EXPECT_NE(reports.front().error_message.find("SetBlockDim returned"), std::string::npos);
+}
+
+TEST_F(IndexCheckTiling, rejects_missing_framework_context)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("IndexCheck");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    EXPECT_EQ(impl->tiling(nullptr), ge::GRAPH_FAILED);
+    EXPECT_EQ(impl->infer_shape(nullptr), ge::GRAPH_FAILED);
+}
+
+TEST_F(IndexCheckTiling, rejects_platform_with_no_ub_capacity)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("IndexCheck");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    auto platform = fe::PlatFormInfos();
+    ASSERT_TRUE(platform.Init());
+    std::map<std::string, std::string> aicoreSpec = {{"ub_size", "0"}};
+    platform.SetPlatformRes("AICoreSpec", aicoreSpec);
+    optiling::IndexCheckCompileInfo compileInfo{};
+    auto holder = gert::KernelRunContextFaker()
+                      .KernelIONum(2, 1)
+                      .Inputs({const_cast<char*>(COMPILE_INFO), &platform})
+                      .Outputs({&compileInfo})
+                      .Build();
+    EXPECT_EQ(impl->tiling_parse(holder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
 }

@@ -40,10 +40,7 @@ static constexpr const char* INPUT_NAMES[] = {"var", "accum", "linear", "grad", 
 
 static ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    OP_LOGE(opName, "InplaceApplyFtrl: %s", reason.c_str());
     return ge::GRAPH_FAILED;
 }
 
@@ -153,11 +150,12 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
                     return ge::GRAPH_FAILED);
     }
     const auto result = GetShapeInfoPure(var, var, var, var, *dataType);
-    OP_CHECK_IF(result.status != SHAPE_STATUS_OK,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                    context->GetNodeName(), "var", Ops::Base::ToString(var).c_str(),
-                    "Storage rank must be at most 8; dimensions must be nonnegative and element count fit in int64"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        result.status != SHAPE_STATUS_OK,
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            context->GetNodeName(), "var", Ops::Base::ToString(var).c_str(),
+            "Storage rank must be at most 8; dimensions must be nonnegative and the element count must fit in int64"),
+        return ge::GRAPH_FAILED);
     *totalElements = result.totalElements;
     status = CheckOutputs(context, *dataType);
     if (status != ge::GRAPH_SUCCESS) {
@@ -216,7 +214,7 @@ ge::graphStatus InplaceApplyFtrlTilingFunc(gert::TilingContext* context)
     if (totalElements == 0) {
         const auto blockStatus = context->SetBlockDim(1U);
         if (blockStatus != ge::GRAPH_SUCCESS) {
-            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "SetBlockDim failed: rc=%u", blockStatus);
+            OP_LOGE(context, "InplaceApplyFtrl: SetBlockDim(1) failed with status %u.", blockStatus);
         }
         return blockStatus;
     }
@@ -230,9 +228,10 @@ ge::graphStatus InplaceApplyFtrlTilingFunc(gert::TilingContext* context)
 
     tiling->blockFactor = blockFactor;
     tiling->ubFactor = ubFactor;
-    const auto blockStatus = context->SetBlockDim(static_cast<uint32_t>(CeilDiv(totalElements, blockFactor)));
+    const auto blockDim = static_cast<uint32_t>(CeilDiv(totalElements, blockFactor));
+    const auto blockStatus = context->SetBlockDim(blockDim);
     if (blockStatus != ge::GRAPH_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "SetBlockDim failed: rc=%u", blockStatus);
+        OP_LOGE(context, "InplaceApplyFtrl: SetBlockDim(%u) failed with status %u.", blockDim, blockStatus);
     }
     return blockStatus;
 }

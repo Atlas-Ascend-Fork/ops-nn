@@ -278,7 +278,7 @@ static bool CheckEmptyTensor(const aclTensor* self, const aclTensor* repeats)
             return true;
         }
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "When tensor self is empty, repeats should be empty / 0 dim tensor / 1 dim \
-tensor with only 1 elements, but got shape %s.",
+tensor with only one element, but got shape %s.",
                 op::ToString(repeats->GetViewShape()).GetString());
         return false;
     }

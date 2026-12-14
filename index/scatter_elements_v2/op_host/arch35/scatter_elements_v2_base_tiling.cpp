@@ -32,19 +32,17 @@ static ge::graphStatus ScatterElementsV2TilingForArch35(gert::TilingContext* con
 ge::graphStatus TilingArch35PrepareForScatterElementsV2(gert::TilingParseContext* context)
 {
     auto compileInfo = context->GetCompiledInfo<ScatterElementsV2CompileInfoArch35>();
-    OP_CHECK_IF(compileInfo == nullptr, OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing compile information"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfo == nullptr, OP_LOGE(context, "Missing compile information"), return ge::GRAPH_FAILED);
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_IF(platformInfo == nullptr, OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing platform information"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(platformInfo == nullptr, OP_LOGE(context, "Missing platform information"), return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     uint64_t ubSizePlatForm = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ubSizePlatForm = static_cast<uint64_t>(ubSizePlatForm);
     if (compileInfo->totalCoreNum == 0 || compileInfo->ubSizePlatForm == 0) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Invalid platform: cores=%lu, ubBytes=%lu",
-                               static_cast<uint64_t>(compileInfo->totalCoreNum), compileInfo->ubSizePlatForm);
+        OP_LOGE(context, "Invalid platform: cores=%lu, ubBytes=%lu", static_cast<uint64_t>(compileInfo->totalCoreNum),
+                compileInfo->ubSizePlatForm);
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;

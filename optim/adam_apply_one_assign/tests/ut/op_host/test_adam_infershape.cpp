@@ -27,7 +27,7 @@ TEST_F(AdamInferShapeTest, null_context_reports_stage_error_once)
     EXPECT_EQ(implementation->infer_shape(nullptr), ge::GRAPH_FAILED);
     auto reports = errors.GetRawErrorMessages();
     ASSERT_EQ(reports.size(), 1U);
-    EXPECT_EQ(reports[0].error_id, "EZ1014");
+    EXPECT_EQ(reports[0].error_id, "EZ9999");
 }
 
 // 常规场景：10输入同shape，三输出均为该shape

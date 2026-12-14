@@ -183,7 +183,7 @@ static bool CheckShape(const aclTensor* self, const aclTensor* index, const aclT
         return true;
     }
     if (dim < -selfDimNum || dim >= selfDimNum) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dim should be in [-self.dims(), self.dims), but dim is %ld.", dim);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dim must be in [%ld, %ld], but got %ld.", -selfDimNum, selfDimNum - 1, dim);
         return false;
     }
 

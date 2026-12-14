@@ -131,12 +131,12 @@ TEST_F(InplaceApplyFtrlInferShapeTest, MissingStateOrOutputReportsOneError)
             EXPECT_EQ(impl->infer_shape(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
             const auto errors = manager.GetRawErrorMessages();
             ASSERT_EQ(errors.size(), 1U);
-            EXPECT_EQ(errors[0].error_id, missingOutput ? "EZ1014" : "EZ0004");
+            EXPECT_EQ(errors[0].error_id, "EZ0004");
         }
     }
     manager.GetRawErrorMessages();
     EXPECT_EQ(impl->infer_shape(nullptr), ge::GRAPH_FAILED);
     const auto errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1014");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
 }

@@ -228,6 +228,50 @@ void ExpectSingleFormalError(const CapturedError& error, const std::string& expe
     EXPECT_EQ(error.values.size(), 4U);
 }
 
+TEST(SigmoidFocalLossErrorCode, InferShapeRejectsInvalidReduction)
+{
+    const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(kOpType);
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->infer_shape, nullptr);
+
+    gert::Shape predShape = {2, 3};
+    gert::Shape targetShape = {2, 3};
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType(kOpType)
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 0}, {1})
+                      .InputShapes({&predShape, &targetShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"gamma", Ops::NN::AnyValue::CreateFrom<float>(2.0f)},
+                                  {"alpha", Ops::NN::AnyValue::CreateFrom<float>(0.25f)},
+                                  {"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("median")}})
+                      .Build();
+    ScopedErrorContext errorContext;
+    EXPECT_EQ(opImpl->infer_shape(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+    const auto error = CaptureError();
+
+    ExpectSingleFormalError(error, "EZ0024");
+    EXPECT_EQ(ErrorValue(error, "param_name"), "reduction");
+    EXPECT_EQ(ErrorValue(error, "incorrect_value"), "median");
+    EXPECT_EQ(ErrorValue(error, "correct_value"), "none, sum or mean");
+}
+
+TEST(SigmoidFocalLossErrorCode, InferShapeReportsNullContextOnce)
+{
+    const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(kOpType);
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->infer_shape, nullptr);
+
+    ScopedErrorContext errorContext;
+    EXPECT_EQ(opImpl->infer_shape(nullptr), ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_STREQ(errors.front().error_id.get(), "EZ9999");
+    EXPECT_NE(std::string(errors.front().error_message.get()).find("infer-shape context"), std::string::npos);
+}
+
 // #14376: 输入 rank 非 2 → EZ0012
 TEST(SigmoidFocalLossErrorCode, ValidateRankReportsEz0012)
 {
@@ -358,9 +402,8 @@ TEST(SigmoidFocalLossErrorCode, ValidateOutputShapeReportsEz0009)
               "(rank 0 or [1]) when reduction is sum or mean; current reduction is none");
 }
 
-// Branch4（生产可达的 REDUCE 分支）内部不变量被违反 → EZ1008（首报唯一，opName+reason）。
-// 合法输入下 ValidateInputs 已先行拦截同类错误，此处直调注入 gamma 越界验证防御路径上报。
-TEST(SigmoidFocalLossErrorCode, Branch4InvariantViolationReportsEz1008)
+// The entry point checks gamma before the tiling planner is called.
+TEST(SigmoidFocalLossErrorCode, Branch4InvariantViolationReportsEz9999)
 {
     optiling::SigmoidFocalLossBranch4TilingInputs inputs;
     inputs.totalElements = 8;
@@ -379,18 +422,13 @@ TEST(SigmoidFocalLossErrorCode, Branch4InvariantViolationReportsEz1008)
     uint64_t workspaceBytes = 0;
     uint32_t scheduleMode = 0;
     ScopedErrorContext errorContext;
-    optiling::ComputeBranch4Tiling(inputs, output, tilingKey, blockDim, workspaceBytes, scheduleMode);
-    const auto error = CaptureError();
+    EXPECT_FALSE(optiling::ComputeBranch4Tiling(inputs, output, tilingKey, blockDim, workspaceBytes, scheduleMode));
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
 
-    EXPECT_EQ(error.count, 1U) << "expected exactly one first error, actual code=" << error.code;
-    EXPECT_EQ(error.code, "EZ1008");
-    EXPECT_EQ(error.keys.size(), 2U);
-    EXPECT_EQ(error.values.size(), 2U);
-    EXPECT_EQ(ErrorValue(error, "opName"), "SigmoidFocalLoss");
-    EXPECT_EQ(ErrorValue(error, "reason"),
-              "Branch4 REDUCE tiling failed: the internal invariant guaranteed by ValidateInputs and platform info "
-              "was violated; total=8, cores=16, ub=196608, blockSize=32, dtypeBytes=4, mode=1, weight=1, "
-              "gamma=6.000000, alpha=0.250000.");
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_STREQ(errors[0].error_id.get(), "EZ9999");
+    EXPECT_NE(std::string(errors[0].error_message.get()).find("gamma=6.000000"), std::string::npos);
+    EXPECT_NE(std::string(errors[0].error_message.get()).find("gamma in [0, 5]"), std::string::npos);
     EXPECT_EQ(blockDim, 0U);
 }
 
@@ -735,6 +773,18 @@ TEST(SigmoidFocalLossHostValidation, AcceptsScalarEquivalentReductionOutputShape
     emptyCase.output.originShape = {1};
     emptyCase.output.storageShape = {};
     EXPECT_EQ(RunHostTiling(emptyCase), ge::GRAPH_SUCCESS);
+}
+
+TEST(SigmoidFocalLossErrorCode, RejectsNonScalarReductionOutputWithShapeError)
+{
+    HostTilingCase value;
+    value.reduction = "mean";
+    value.output.originShape = value.output.storageShape = {2};
+    ScopedErrorContext errorContext;
+    ExpectRejected(value);
+    const auto error = CaptureError();
+    ExpectSingleFormalError(error, "EZ0009");
+    EXPECT_EQ(ErrorValue(error, "param_name"), "y");
 }
 
 } // namespace

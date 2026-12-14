@@ -350,6 +350,19 @@ inline void ExpectSingleErrorCode(const std::string& expectedCode)
 }
 } // namespace errmsg_test
 
+TEST_F(FakeQuantWithMinMaxArgsGradientTiling, RejectsFiniteBoundsWhoseRangeOverflows)
+{
+    const gert::StorageShape shape = {{16}, {16}};
+    const float max = std::numeric_limits<float>::max();
+    errmsg_test::ClearErrorMessages();
+
+    DoTilingCase(-max, max, 8, false, shape, shape, ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_STREQ(errors[0].error_id.get(), "EZ0027");
+    EXPECT_NE(std::string(errors[0].error_message.get()).find("scale=inf"), std::string::npos);
+}
+
 TEST_F(FakeQuantWithMinMaxArgsGradientTiling, tiling_rank_mismatch_reports_ez0013)
 {
     errmsg_test::ClearErrorMessages();

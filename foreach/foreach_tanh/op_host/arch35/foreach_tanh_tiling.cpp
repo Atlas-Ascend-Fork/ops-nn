@@ -16,7 +16,6 @@
  */
 
 #include <string>
-#include <vector>
 
 #include "log/log.h"
 #include "util/math_util.h"
@@ -38,16 +37,7 @@ constexpr size_t MAX_DIM_NUM = 8U;
 
 struct ForeachTanhCompileInfo {};
 
-static void ReportTilingFailure(const char* opName, const char* reason)
-{
-    const std::string opNameStr(opName == nullptr ? "nil" : opName);
-    const std::string reasonStr(reason);
-    const std::string msg = "Failed to execute operator " + opNameStr + ". Reason: " + reasonStr + ".";
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opNameStr.c_str(), reasonStr.c_str()};
-    OP_LOGE_WITHOUT_REPORT(opNameStr.c_str(), "%s", msg.c_str());
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
-}
+static void ReportTilingFailure(const char* opName, const char* reason) { OP_LOGE(opName, "ForeachTanh: %s", reason); }
 
 static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, int64_t& coreNum)
 {
@@ -63,11 +53,12 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
                     ("ForeachTanhTiling failed to get AIV core number, actual=" + std::to_string(coreNum)).c_str()),
                 return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(
-        ubSize == 0,
-        ReportTilingFailure(context->GetNodeName(),
-                            ("ForeachTanhTiling failed to get UB size, actual=" + std::to_string(ubSize)).c_str()),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize < DCACHE_SIZE,
+                OP_LOGE(context,
+                        "ForeachTanh: platform UB size %lu bytes is smaller than the DCache reservation of "
+                        "%u bytes.",
+                        ubSize, DCACHE_SIZE),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -90,18 +81,12 @@ static ge::graphStatus ValidateForeachTanh(gert::TilingContext* context, int32_t
     for (int32_t i = 0; i < tensorNum; i++) {
         auto inputDesc = context->GetDynamicInputDesc(INPUT_IDX, i);
         // 校验 x 的 desc 非空
-        OP_CHECK_IF(
-            inputDesc == nullptr,
-            ReportTilingFailure(
-                context->GetNodeName(),
-                ("ForeachTanhTiling failed because descriptor of x[" + std::to_string(i) + "] is null").c_str()),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(inputDesc == nullptr, OP_LOGE(context, "Missing compile-time descriptor for x[%d].", i),
+                    return ge::GRAPH_FAILED);
         auto inputShape = context->GetDynamicInputShape(INPUT_IDX, i);
         // 校验 x 的 shape 非空
         OP_CHECK_IF(inputShape == nullptr,
-                    ReportTilingFailure(
-                        context->GetNodeName(),
-                        ("ForeachTanhTiling failed because shape of x[" + std::to_string(i) + "] is null").c_str()),
+                    OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "x[" + std::to_string(i) + "] shape"),
                     return ge::GRAPH_FAILED);
         ge::DataType inputDtype = inputDesc->GetDataType();
         // 校验 x 的 dtype 在支持范围内
@@ -146,25 +131,19 @@ static ge::graphStatus ValidateForeachTanh(gert::TilingContext* context, int32_t
 
         auto outputDesc = context->GetOutputDesc(i);
         // 校验 y 的 desc 非空
-        OP_CHECK_IF(
-            outputDesc == nullptr,
-            ReportTilingFailure(
-                context->GetNodeName(),
-                ("ForeachTanhTiling failed because descriptor of y[" + std::to_string(i) + "] is null").c_str()),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(outputDesc == nullptr, OP_LOGE(context, "Missing compile-time descriptor for y[%d].", i),
+                    return ge::GRAPH_FAILED);
         auto outputShape = context->GetOutputShape(i);
         // 校验 y 的 shape 非空
         OP_CHECK_IF(outputShape == nullptr,
-                    ReportTilingFailure(
-                        context->GetNodeName(),
-                        ("ForeachTanhTiling failed because shape of y[" + std::to_string(i) + "] is null").c_str()),
+                    OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "y[" + std::to_string(i) + "] shape"),
                     return ge::GRAPH_FAILED);
         // 校验 y 的 dtype 与 x 一致
         OP_CHECK_IF(
             outputDesc->GetDataType() != listDtype,
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                 context->GetNodeName(), "y", ge::TypeUtils::DataTypeToSerialString(outputDesc->GetDataType()).c_str(),
-                "The dtype of y must be the same as x"),
+                "Expected the dtype of x, " + ge::TypeUtils::DataTypeToSerialString(listDtype)),
             return ge::GRAPH_FAILED);
         const gert::Shape& outputStorageShape = outputShape->GetStorageShape();
         // 校验 y 的 shape 与对应位置的 x 严格一致
@@ -194,6 +173,9 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
 
 static ge::graphStatus ForeachTanhTilingFunc(gert::TilingContext* context)
 {
+    OP_CHECK_IF(context == nullptr, OP_LOGE("ForeachTanh", "ForeachTanh: tiling context is null."),
+                return ge::GRAPH_FAILED);
+
     uint64_t ubSize = 0;
     int64_t maxCoreNum = 0;
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, maxCoreNum) != ge::GRAPH_SUCCESS,
@@ -226,22 +208,17 @@ static ge::graphStatus ForeachTanhTilingFunc(gert::TilingContext* context)
     ge::DataType dataType = ge::DT_FLOAT;
     if (tensorNum > 0) {
         auto inputDesc = context->GetDynamicInputDesc(INPUT_IDX, 0);
-        OP_CHECK_IF(
-            inputDesc == nullptr,
-            ReportTilingFailure(context->GetNodeName(), "ForeachTanhTiling failed because input desc of x is null"),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(inputDesc == nullptr, OP_LOGE(context, "Missing compile-time descriptor for x[0]."),
+                    return ge::GRAPH_FAILED);
         dataType = inputDesc->GetDataType();
     }
 
     int64_t maxTensorElements = 0;
     for (int32_t i = 0; i < tensorNum; i++) {
         auto shapePtr = context->GetDynamicInputShape(INPUT_IDX, i);
-        OP_CHECK_IF(
-            shapePtr == nullptr,
-            ReportTilingFailure(
-                context->GetNodeName(),
-                ("ForeachTanhTiling failed because input shape of x[" + std::to_string(i) + "] is null").c_str()),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(shapePtr == nullptr,
+                    OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "x[" + std::to_string(i) + "] shape"),
+                    return ge::GRAPH_FAILED);
         auto shape = shapePtr->GetStorageShape();
         int64_t elemCount = shape.GetShapeSize();
         maxTensorElements = std::max(maxTensorElements, elemCount);
@@ -264,12 +241,9 @@ static ge::graphStatus ForeachTanhTilingFunc(gert::TilingContext* context)
     tiling->needCoreNum = needCoreNum;
     for (int32_t i = 0; i < tensorNum; i++) {
         auto shapePtr = context->GetDynamicInputShape(INPUT_IDX, i);
-        OP_CHECK_IF(
-            shapePtr == nullptr,
-            ReportTilingFailure(
-                context->GetNodeName(),
-                ("ForeachTanhTiling failed because input shape of x[" + std::to_string(i) + "] is null").c_str()),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(shapePtr == nullptr,
+                    OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "x[" + std::to_string(i) + "] shape"),
+                    return ge::GRAPH_FAILED);
         auto shape = shapePtr->GetStorageShape();
         tiling->tensorElements[i] = shape.GetShapeSize();
     }

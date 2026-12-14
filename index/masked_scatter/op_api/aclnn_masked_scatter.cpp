@@ -299,11 +299,11 @@ static std::pair<std::vector<int64_t>, std::vector<int64_t>> MaskedScatterShapeF
 {
     int64_t maxDim = broadcastShape.size();
     if (selfShape == maskShape) {
-        OP_LOGD("aclnn_masked_scatter the shapes of and mask are equal.");
+        OP_LOGD("aclnnInplaceMaskedScatter: self and mask have the same shape.");
         return {selfShape, maskShape};
     }
 
-    OP_LOGD("aclnn_masked_scatter the shapes of and mask is broadcast to self.");
+    OP_LOGD("aclnnInplaceMaskedScatter: mask is broadcast to the shape of self.");
     std::vector<int64_t> maskAligned = GetMaskAligned(maskShape, maxDim);
     std::vector<int64_t> isBroadcast;
     int64_t tagLeft0 = -1;
@@ -509,7 +509,7 @@ static void CheckFormat(const aclTensor* self, const aclTensor* mask, const aclT
 {
     if (op::IsPrivateFormat(self->GetStorageFormat()) || op::IsPrivateFormat(mask->GetStorageFormat()) ||
         op::IsPrivateFormat(source->GetStorageFormat())) {
-        OP_LOGW("aclnnInplaceMaskedScatter only support format ND.");
+        OP_LOGW("aclnnInplaceMaskedScatter only supports ND format.");
     }
 }
 

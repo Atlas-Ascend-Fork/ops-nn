@@ -77,7 +77,9 @@ ge::graphStatus ScatterNdAddSimtTiling::GetPlatformInfo()
     totalCoreNum_ = aivNum;
     uint64_t ubSizePlatForm;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
-    OP_CHECK_IF((ubSizePlatForm <= DCACHE_SIZE), OP_LOGE(opName, "ub size less than Dcache Size. please check"),
+    OP_CHECK_IF((ubSizePlatForm <= DCACHE_SIZE),
+                OP_LOGE(opName, "UB size must exceed the D-cache reservation of %lu bytes, but got %lu bytes.",
+                        static_cast<uint64_t>(DCACHE_SIZE), ubSizePlatForm),
                 return ge::GRAPH_FAILED);
     // UB Size Need reserve space for Dcache / CCEC Compile Stack.
     ubSize_ = ubSizePlatForm - DCACHE_SIZE;
@@ -100,7 +102,7 @@ ge::graphStatus ScatterNdAddSimtTiling::GetShapeAttrsInfo()
     auto varShapeSize = var->GetShapeSize();
     if (varShapeSize <= 0) {
         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(opName, "var", std::to_string(varShapeSize).c_str(),
-                                                  "outputShapeSize must be greater than 0");
+                                                  "var must contain at least one element");
         return ge::GRAPH_FAILED;
     }
     auto varDesc = context_->GetInputDesc(INPUT_IDX_UPDATES);
@@ -154,8 +156,9 @@ ge::graphStatus ScatterNdAddSimtTiling::GetShapeAttrsInfo()
     auto shapeValue = outputShape->GetStorageShape();
     uint64_t shapeRank = shapeValue.GetDimNum();
     if (shapeRank < rankSize_) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(opName, "output", std::to_string(shapeRank).c_str(),
-                                                 "output dimension count must be >= rankSize");
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            opName, "output", std::to_string(shapeRank),
+            "Output rank must be at least the indices depth " + std::to_string(rankSize_));
         return ge::GRAPH_FAILED;
     }
 
@@ -235,8 +238,8 @@ void ScatterNdAddSimtTiling::BlockTiling()
     blockNum = Ops::Base::CeilDiv(updateShapeSize, blockTilingSize);
     tailBlockTilingSize = updateShapeSize - blockTilingSize * (blockNum - 1UL);
     OP_LOGD(opName,
-            "updateShapeSize = %lld, blockFactor = %lld, blockAlignFactor = %lld,"
-            "blockTilingSize = %d, tailBlockTilingSize = %d",
+            "updateShapeSize = %lu, blockFactor = %lu, blockAlignFactor = %lu, "
+            "blockTilingSize = %lu, tailBlockTilingSize = %lu",
             updateShapeSize, blockFactor, blockAlignFactor, blockTilingSize, tailBlockTilingSize);
 }
 

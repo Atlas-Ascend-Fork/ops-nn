@@ -36,33 +36,35 @@ constexpr size_t SUPPORT_VECTOR_DUP = 11;
 
 ge::graphStatus RepeatInterleaveTilingForAscendC(gert::TilingContext* context)
 {
-    OP_CHECK_IF((context == nullptr), OP_LOGE_WITHOUT_REPORT("RepeatInterleave", "Tiling context is null"),
+    OP_CHECK_IF((context == nullptr), OP_LOGE("RepeatInterleave", "RepeatInterleave: tiling context is null."),
                 return ge::GRAPH_FAILED);
     return TilingRegistry::GetInstance().DoTilingImpl(context);
 }
 
 ge::graphStatus TilingPrepareRepeatInterleaveForAscendC(gert::TilingParseContext* context)
 {
+    OP_CHECK_IF(context == nullptr, OP_LOGE("RepeatInterleave", "RepeatInterleave: tiling parse context is null."),
+                return ge::GRAPH_FAILED);
     OP_LOGD(context->GetNodeName(), "TilingPrepareRepeatInterleaveForAscendC entering.");
     auto compileInfo = GetCompileInfoPtr<RepeatInterleaveCompileInfo>(context);
-    OP_CHECK_IF(compileInfo == nullptr, OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing compile information"),
+    OP_CHECK_IF(compileInfo == nullptr, OP_LOGE(context, "RepeatInterleave: tiling compile info is null."),
                 return ge::GRAPH_FAILED);
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_IF(platformInfo == nullptr, OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing platform information"),
+    OP_CHECK_IF(platformInfo == nullptr, OP_LOGE(context, "RepeatInterleave: tiling platform info is null."),
                 return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNumAscendc = ascendcPlatform.GetCoreNumAiv();
     if (compileInfo->coreNumAscendc <= 0) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Invalid platform coreNum: %ld",
-                               static_cast<int64_t>(compileInfo->coreNumAscendc));
+        OP_LOGE(context->GetNodeName(), "Expected a positive AIV core count, but got %ld.",
+                static_cast<int64_t>(compileInfo->coreNumAscendc));
         return ge::GRAPH_FAILED;
     }
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSizeAscendc = static_cast<int64_t>(ubSize);
     if (compileInfo->ubSizeAscendc <= 0) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Invalid platform ubSize: %ld",
-                               static_cast<int64_t>(compileInfo->ubSizeAscendc));
+        OP_LOGE(context->GetNodeName(), "Expected a positive UB size, but got %ld bytes.",
+                static_cast<int64_t>(compileInfo->ubSizeAscendc));
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;

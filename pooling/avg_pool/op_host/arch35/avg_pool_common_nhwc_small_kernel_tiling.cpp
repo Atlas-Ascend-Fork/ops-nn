@@ -292,7 +292,7 @@ void AvgPoolCommonNHWCSmallKernelTiling::CalcSplitMaxRows(int64_t maxInCols)
                                  inputData_.outShape[H_DIM]);
     }
     if (outUbFactorH_ <= 0) {
-        OP_LOGE(context_, "MaxPool outUbFactorH_ is %ld.", outUbFactorH_);
+        OP_LOGE(context_, "AvgPool height tiling factor must be positive, but got %ld.", outUbFactorH_);
         return;
     }
     ubFactorN_ = 1;
@@ -305,7 +305,7 @@ void AvgPoolCommonNHWCSmallKernelTiling::CalcSplitMaxRows(int64_t maxInCols)
 void AvgPoolCommonNHWCSmallKernelTiling::CalcSplitMaxCols(int64_t minInRows)
 {
     if (minInRows <= 0) {
-        OP_LOGE(context_, "MaxPool minInRows is 0.");
+        OP_LOGE(context_, "AvgPool minimum input rows must be positive, but got %ld.", minInRows);
         return;
     }
     int64_t outColsLower = 1;
@@ -330,7 +330,7 @@ void AvgPoolCommonNHWCSmallKernelTiling::CalcSplitMaxCols(int64_t minInRows)
                                  inputData_.outShape[W_DIM]);
     }
     if (outUbFactorW_ <= 0) {
-        OP_LOGE(context_, "MaxPool outUbFactorW_ is %ld.", outUbFactorW_);
+        OP_LOGE(context_, "AvgPool width tiling factor must be positive, but got %ld.", outUbFactorW_);
         return;
     }
     ubFactorN_ = 1;
@@ -344,7 +344,8 @@ void AvgPoolCommonNHWCSmallKernelTiling::CalcSplitMaxCols(int64_t minInRows)
 void AvgPoolCommonNHWCSmallKernelTiling::CalcSplitMaxBatch(int64_t oneBacthBuffer, int64_t oneBatchInputSize)
 {
     if (oneBatchInputSize <= 0 || oneBacthBuffer <= 0) {
-        OP_LOGI(context_, "MaxPool oneBatchInputSize is %ld, oneBacthBuffer id %ld", oneBatchInputSize, oneBacthBuffer);
+        OP_LOGI(context_, "AvgPool input per batch=%ld elements, batch buffer=%ld bytes", oneBatchInputSize,
+                oneBacthBuffer);
         nLoop_ = ubFactorN_;
         hLoop_ = 1;
         wLoop_ = 1;

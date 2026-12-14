@@ -18,12 +18,9 @@
 #include "op_host/tiling_util.h"
 
 namespace optiling {
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常/策略失败)统一上报EZ1008, 不再生成EZ9999内部码
 static void ReportTilingStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "AdaLayerNormGrad", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE(opName, "AdaLayerNormGrad: %s", reason.c_str());
 }
 
 static ge::graphStatus Tiling4AdaLayerNormGrad(gert::TilingContext* context)
@@ -61,7 +58,7 @@ static ge::graphStatus TilingPrepare4AdaLayerNormGrad(gert::TilingParseContext* 
                                    " from the platform info; check the SoC platform query and the OPP installation"),
         return ge::GRAPH_FAILED);
 
-    uint64_t ubSizePlatForm;
+    uint64_t ubSizePlatForm = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ubSizePlatForm = ubSizePlatForm;
     OP_CHECK_IF(
@@ -73,7 +70,8 @@ static ge::graphStatus TilingPrepare4AdaLayerNormGrad(gert::TilingParseContext* 
     compileInfo->isRegBase = Ops::NN::OpTiling::IsRegbaseSocVersion(context);
 
     OP_LOGD(context->GetNodeName(),
-            "TilingPrepare4AdaLayerNormGrad exit, coreNum: %u, blockSize: %ld, ubSize: %ld, vlFp32: %ld.",
+            "TilingPrepare4AdaLayerNormGrad exit, AIV cores: %u, block size: %ld bytes, UB: %lu bytes, FP32 vector: "
+            "%ld elements.",
             compileInfo->coreNum, compileInfo->blockSize, compileInfo->ubSizePlatForm, compileInfo->vlFp32);
     return ge::GRAPH_SUCCESS;
 }

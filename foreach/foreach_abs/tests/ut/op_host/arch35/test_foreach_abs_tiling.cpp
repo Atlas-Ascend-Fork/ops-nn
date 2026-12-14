@@ -13,6 +13,7 @@
 #include <iostream>
 #include <gtest/gtest.h>
 #include "log/log.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "kernel_run_context_facker.h"
 #include "register/op_impl_registry.h"
 #include "exe_graph/runtime/storage_format.h"
@@ -32,7 +33,7 @@ protected:
 };
 
 static void DoCase(std::initializer_list<int64_t> xShape, ge::DataType dt, uint64_t expectKey,
-                   bool expectSuccess = true)
+                   bool expectSuccess = true, bool missingOutputShape = false)
 {
     fe::PlatFormInfos pf;
     std::map<std::string, std::string> soc, ai, intr;
@@ -79,6 +80,13 @@ static void DoCase(std::initializer_list<int64_t> xShape, ge::DataType dt, uint6
                   .Workspace(reinterpret_cast<gert::ContinuousVector*>(wsh.get()))
                   .Build();
     auto* ctx = th.GetContext<gert::TilingContext>();
+    if (missingOutputShape) {
+        auto* outputShapeSlot = ctx->MutableInput(ctx->GetComputeNodeInfo()->GetInputsNum());
+        ASSERT_NE(outputShapeSlot, nullptr);
+        outputShapeSlot->Set(nullptr, nullptr);
+        ASSERT_NE(ctx->GetOutputDesc(0), nullptr);
+        ASSERT_EQ(ctx->GetOutputShape(0), nullptr);
+    }
     ctx->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc);
     ctx->GetPlatformInfo()->SetPlatformRes("AICoreSpec", ai);
     ctx->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
@@ -112,3 +120,17 @@ TEST_F(ForeachAbsArch35TilingTest, foreach_abs_bfloat16)
 }
 
 TEST_F(ForeachAbsArch35TilingTest, foreach_abs_unsupported_dtype) { DoCase({4, 4}, ge::DT_INT32, 0, false); }
+
+TEST_F(ForeachAbsArch35TilingTest, missing_required_output_shape_reports_an_external_error)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+
+    DoCase({4, 4}, ge::DT_FLOAT, 0, false, true);
+
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0004");
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "y[0] shape");
+}

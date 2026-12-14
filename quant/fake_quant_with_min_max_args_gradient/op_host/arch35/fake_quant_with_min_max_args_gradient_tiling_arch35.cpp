@@ -172,10 +172,11 @@ ge::graphStatus FakeQuantWithMinMaxArgsGradientTiling::CalcNudge()
     // DESIGN §1.1 声明 scale 有限、nudged 边界有界；对满足声明约束但算术退化（scale 下溢为 0、
     // max-min 上溢为 Inf）的合法极端属性，显式拒绝而非产出 NaN 边界导致梯度整体清零
     OP_CHECK_IF((!std::isfinite(nudgedMin) || !std::isfinite(nudgedMax) || !std::isfinite(scale)),
-                OP_LOGE(context_->GetNodeName(),
-                        "FakeQuantWithMinMaxArgsGradient nudge arithmetic degenerated for min=%f max=%f "
-                        "num_bits=%ld (scale=%f, nudgedMin=%f, nudgedMax=%f).",
-                        fMin_, fMax_, numBits_, scale, nudgedMin, nudgedMax),
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    Ops::Base::GetOpInfo(context_), "min, max, num_bits",
+                    std::to_string(fMin_) + ", " + std::to_string(fMax_) + ", " + std::to_string(numBits_),
+                    "The resulting scale and adjusted bounds must be finite, but got scale=" + std::to_string(scale) +
+                        ", adjusted min=" + std::to_string(nudgedMin) + ", adjusted max=" + std::to_string(nudgedMax)),
                 return ge::GRAPH_FAILED);
 
     tilingData_.nudgedMin = nudgedMin;
@@ -191,11 +192,14 @@ ge::graphStatus FakeQuantWithMinMaxArgsGradientTiling::CalcTiling()
     constexpr int64_t VL_FLOAT = 64;
 
     // UB 预算：3 队列 × BUFF_NUM=2 × fp32；divisor 7 保留 1 槽安全余量（与非空路径同规则）
-    int64_t ubAvail = static_cast<int64_t>(ubSize_) - 2048;
-    int64_t maxBaseLen = ubAvail / (7 * static_cast<int64_t>(sizeof(float)));
+    constexpr int64_t reservedUbBytes = 2048;
+    constexpr int64_t bytesPerElement = 7 * sizeof(float);
+    int64_t ubAvail = static_cast<int64_t>(ubSize_) - reservedUbBytes;
+    int64_t maxBaseLen = ubAvail / bytesPerElement;
     maxBaseLen = (maxBaseLen / VL_FLOAT) * VL_FLOAT; // 64 对齐向下取，保证不越预算
     if (maxBaseLen <= 0) {
-        OP_LOGE(context_->GetNodeName(), "UB size %lu too small for fake_quant_with_min_max_args_gradient.", ubSize_);
+        OP_LOGE(context_->GetNodeName(), "Tiling requires at least %ld UB bytes, but got %lu bytes.",
+                reservedUbBytes + VL_FLOAT * bytesPerElement, ubSize_);
         return ge::GRAPH_FAILED;
     }
 
@@ -234,10 +238,12 @@ ge::graphStatus FakeQuantWithMinMaxArgsGradientTiling::CalcTiling()
     blockFactor_ = bf;
     blockTailFactor_ = totalLen_ - blockFactor_ * (numCore_ - 1);
 
-    OP_CHECK_IF((blockTailFactor_ <= 0 || blockTailFactor_ > blockFactor_),
-                OP_LOGE(context_->GetNodeName(), "tiling not conservative: totalLen=%ld numCore=%ld bf=%ld bt=%ld",
-                        totalLen_, numCore_, blockFactor_, blockTailFactor_),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (blockTailFactor_ <= 0 || blockTailFactor_ > blockFactor_),
+        OP_LOGE(context_->GetNodeName(),
+                "Invalid tiling plan: total length=%ld, cores=%ld, main block length=%ld, tail block length=%ld",
+                totalLen_, numCore_, blockFactor_, blockTailFactor_),
+        return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }

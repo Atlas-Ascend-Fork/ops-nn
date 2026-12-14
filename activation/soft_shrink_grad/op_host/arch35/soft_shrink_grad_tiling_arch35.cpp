@@ -85,29 +85,16 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t* u
     const char* opName = context->GetNodeName() == nullptr ? "SoftShrinkGrad" : context->GetNodeName();
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
     if (platformInfoPtr == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName,
-                "Platform information is unavailable; check the SoC-specific OPP package and platform loading logs."}));
+        OP_LOGE(opName, "SoftShrinkGrad: platform information is missing from the tiling context.");
         return ge::GRAPH_FAILED;
     }
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     *coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(
-        *coreNum == 0,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{opName, (std::string("GetCoreNumAiv must return a positive core count; actual=") +
-                                               std::to_string(*coreNum) + "; check platform metadata.")
-                                                  .c_str()})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(*coreNum == 0,
+                OP_LOGE(opName, "SoftShrinkGrad: expected a positive platform AIV core count, but got 0."),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, *ubSize);
-    OP_CHECK_IF(*ubSize == 0,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{
-                        opName, "Platform UB size is zero; check the SoC-specific platform resource metadata."})),
+    OP_CHECK_IF(*ubSize == 0, OP_LOGE(opName, "SoftShrinkGrad: expected a positive platform UB size, but got 0 bytes."),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -119,20 +106,14 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     // Get input shapes
     auto inputGrad = context->GetInputShape(0);
     if (inputGrad == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName, "Validated input input_grad shape is unavailable; check Tiling context metadata."}));
+        OP_LOGE_WITH_INVALID_INPUT(opName, "input_grad");
         return ge::GRAPH_FAILED;
     }
     auto inputShapeGrad = EnsureNotScalar(inputGrad->GetStorageShape());
 
     auto inputX = context->GetInputShape(1);
     if (inputX == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{opName,
-                                      "Validated input input_x shape is unavailable; check Tiling context metadata."}));
+        OP_LOGE_WITH_INVALID_INPUT(opName, "input_x");
         return ge::GRAPH_FAILED;
     }
     auto inputShapeX = EnsureNotScalar(inputX->GetStorageShape());
@@ -174,10 +155,7 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     // dtype validation: input_grad
     auto inputDesc = context->GetInputDesc(0);
     if (inputDesc == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName, "Validated input input_grad descriptor is unavailable; check Tiling context metadata."}));
+        OP_LOGE(opName, "Missing compile-time descriptor for input_grad.");
         return ge::GRAPH_FAILED;
     }
     *dataType = inputDesc->GetDataType();
@@ -192,10 +170,7 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     // dtype validation: input_x and consistency
     auto inputDescX = context->GetInputDesc(1);
     if (inputDescX == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName, "Validated input input_x descriptor is unavailable; check Tiling context metadata."}));
+        OP_LOGE(opName, "Missing compile-time descriptor for input_x.");
         return ge::GRAPH_FAILED;
     }
     ge::DataType dataTypeX = inputDescX->GetDataType();
@@ -214,7 +189,7 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     // Get lambd attribute
     auto attrs = context->GetAttrs();
     if (attrs == nullptr) {
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(opName, "lambd", "GetShapeAttrsInfo: tiling attrs is unavailable");
+        OP_LOGE(opName, "SoftShrinkGrad: attribute storage is missing from the tiling context.");
         return ge::GRAPH_FAILED;
     }
     const float* lambdAttr = attrs->GetAttrPointer<float>(0);
@@ -237,10 +212,8 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
     const char* opName = context->GetNodeName() == nullptr ? "SoftShrinkGrad" : context->GetNodeName();
     size_t* currentWorkspace = context->GetWorkspaceSizes(WORKSPACE_NUM);
     if (currentWorkspace == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName, "Tiling workspace-size buffer is unavailable; check Tiling context output construction."}));
+        OP_LOGE(opName, "SoftShrinkGrad: the tiling context has no storage for %zu workspace sizes.",
+                static_cast<size_t>(WORKSPACE_NUM));
         return ge::GRAPH_FAILED;
     }
     currentWorkspace[0] = WS_SYS_SIZE;
@@ -278,11 +251,8 @@ static ge::graphStatus CalcTilingParams(gert::TilingContext* context, ge::DataTy
     const char* opName = context->GetNodeName() == nullptr ? "SoftShrinkGrad" : context->GetNodeName();
     int64_t inputElemBytes = GetInputElemBytes(dataType);
     OP_CHECK_IF(inputElemBytes == 0,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{opName, (std::string("Internal tiling reached unsupported dtype=") +
-                                                       ge::TypeUtils::DataTypeToSerialString(dataType) + ".")
-                                                          .c_str()})),
+                OP_LOGE(opName, "SoftShrinkGrad: no element size is defined for validated input_grad dtype %s.",
+                        ge::TypeUtils::DataTypeToSerialString(dataType).c_str()),
                 return ge::GRAPH_FAILED);
 
     *bufferMode = (totalIdx > MIN_SPLIT_THRESHOLD) ? 1 : 0;
@@ -290,39 +260,37 @@ static ge::graphStatus CalcTilingParams(gert::TilingContext* context, ge::DataTy
 
     int64_t availableUbBits = (static_cast<int64_t>(ubSize) - SELECT_MODE1_RESERVE) * 8;
     OP_CHECK_IF(availableUbBits <= 0,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{
-                        opName, (std::string("Available UB is too small; ubSize=") + std::to_string(ubSize) +
-                                 " bytes, reserved=" + std::to_string(SELECT_MODE1_RESERVE) + " bytes.")
-                                    .c_str()})),
+                OP_LOGE(opName,
+                        "SoftShrinkGrad: platform UB is %lu bytes. Tiling requires more than %ld bytes "
+                        "to leave space after the fixed reservation.",
+                        ubSize, SELECT_MODE1_RESERVE),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(bufferDivisorBits <= 0,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{opName, (std::string("bufferDivisorBits must be positive; actual=") +
-                                                       std::to_string(bufferDivisorBits) + ".")
-                                                          .c_str()})),
+                OP_LOGE(opName,
+                        "SoftShrinkGrad: expected a positive buffer size per element for dtype %s in buffer mode %u, "
+                        "but got %ld bits.",
+                        ge::TypeUtils::DataTypeToSerialString(dataType).c_str(), *bufferMode, bufferDivisorBits),
                 return ge::GRAPH_FAILED);
 
     int64_t maxElemNum = availableUbBits / bufferDivisorBits;
     int64_t alignFactor = ALIGN_256 / inputElemBytes;
     OP_CHECK_IF(alignFactor <= 0,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{opName, (std::string("alignFactor must be positive; inputElemBytes=") +
-                                                       std::to_string(inputElemBytes) + ".")
-                                                          .c_str()})),
+                OP_LOGE(opName, "SoftShrinkGrad: cannot align a tile for %ld-byte input elements to %ld bytes.",
+                        inputElemBytes, ALIGN_256),
                 return ge::GRAPH_FAILED);
     int64_t ubFormer = (maxElemNum / alignFactor) * alignFactor;
-    OP_CHECK_IF(
-        ubFormer <= 0,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{opName, (std::string("ubFormer must be positive; actual=") +
-                                               std::to_string(ubFormer) + "; check UB capacity against input dtype.")
-                                                  .c_str()})),
-        return ge::GRAPH_FAILED);
+    if (ubFormer <= 0) {
+        const int64_t minUbBytes = SELECT_MODE1_RESERVE + CeilDiv(alignFactor * bufferDivisorBits, BITS_PER_BYTE);
+        const std::string inputValues = ge::TypeUtils::DataTypeToSerialString(dataType) + ", " +
+                                        std::to_string(totalIdx);
+        const std::string reason = "The aligned tile has " + std::to_string(ubFormer) +
+                                   " elements and must be positive. One aligned tile requires at least " +
+                                   std::to_string(minUbBytes) + " bytes of UB, but the platform provides " +
+                                   std::to_string(ubSize) + " bytes";
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(opName, "input_grad dtype, input_grad element count", inputValues,
+                                               reason);
+        return ge::GRAPH_FAILED;
+    }
 
     int64_t minDtypeBits = inputElemBytes * 8;
     int64_t computedCoreNum = CeilDiv(totalIdx * minDtypeBits, MIN_TILING_BITS);
@@ -348,7 +316,7 @@ static ge::graphStatus SoftShrinkGradTilingFunc(gert::TilingContext* context)
     OP_LOGD(context->GetNodeName(), "Begin the tiling process for Arch35 architecture");
     OP_LOGI(context->GetNodeName(), "Enter SoftShrinkGradTilingFunc");
 
-    uint64_t ubSize;
+    uint64_t ubSize = 0;
     int64_t coreNum;
     OP_CHECK_IF(GetPlatformInfo(context, &ubSize, &coreNum) != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context, "GetPlatformInfo failed; retain its first error."),
@@ -366,24 +334,15 @@ static ge::graphStatus SoftShrinkGradTilingFunc(gert::TilingContext* context)
                 return ge::GRAPH_FAILED);
 
     SoftShrinkGradTilingData* tiling = context->GetTilingData<SoftShrinkGradTilingData>();
-    if (tiling == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName,
-                "SoftShrinkGrad tiling-data buffer is unavailable; check Tiling context output construction."}));
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_IF(tiling == nullptr,
+                OP_LOGE(opName, "SoftShrinkGrad: cannot obtain the tiling data buffer for %zu bytes.",
+                        sizeof(SoftShrinkGradTilingData)),
+                return ge::GRAPH_FAILED);
     const auto memsetRet = memset_s(tiling, sizeof(SoftShrinkGradTilingData), 0, sizeof(SoftShrinkGradTilingData));
-    OP_CHECK_IF(
-        memsetRet != EOK,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName, (std::string("memset_s failed while initializing tiling data; destMax=count=") +
-                         std::to_string(sizeof(SoftShrinkGradTilingData)) + ", ret=" + std::to_string(memsetRet) + ".")
-                            .c_str()})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(memsetRet != EOK,
+                OP_LOGE(opName, "SoftShrinkGrad: failed to initialize %zu bytes of tiling data. memset_s returned %d.",
+                        sizeof(SoftShrinkGradTilingData), memsetRet),
+                return ge::GRAPH_FAILED);
 
     if (totalIdx == 0) {
         // Empty tensor: zero scheduling params are safe because the kernel guards

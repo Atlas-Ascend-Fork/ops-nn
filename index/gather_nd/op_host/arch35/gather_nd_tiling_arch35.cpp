@@ -93,7 +93,7 @@ ge::graphStatus GatherNdSimtTiling::GetPlatformInfo()
     } else {
         auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
         coreNum_ = static_cast<int64_t>(ascendcPlatform.GetCoreNumAiv());
-        uint64_t ubSizePlatForm;
+        uint64_t ubSizePlatForm = 0;
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
         ubSize_ = ubSizePlatForm;
         OP_LOGD("GatherNdSimt", "Get aivNum from ascendcPlatform is: %ld, ubSize: %ld", coreNum_, ubSize_);
@@ -106,7 +106,11 @@ ge::graphStatus GatherNdSimtTiling::GetPlatformInfo()
             coreNum_, ubSize_),
         return ge::GRAPH_FAILED);
 
-    ubSize_ = ubSize_ - DCACHE_SIZE;
+    OP_CHECK_IF(ubSize_ < DCACHE_SIZE,
+                OP_LOGE(context_, "GatherNd: platform UB has %lu bytes, below the %u-byte DCache reservation.", ubSize_,
+                        DCACHE_SIZE),
+                return ge::GRAPH_FAILED);
+    ubSize_ -= DCACHE_SIZE;
     return ge::GRAPH_SUCCESS;
 }
 
@@ -638,16 +642,25 @@ ge::graphStatus GatherNdSimtTiling::DoMixKernelOpTiling()
     uint64_t xLastAxisBytes = gatherSize_ * xDtypeSize_;
     uint64_t singleIndicesBytes = indicesDtypeSize_ * rank_;
 
-    uint64_t availableSingleBuf = (ubSize_ - static_cast<uint64_t>(HELP_BUFFER_SIZE + RESERVE_BUFFER_SIZE)) /
-                                  BUFFER_NUM;
-
-    uint64_t singleUbProNum = availableSingleBuf / (xLastAxisBytes + singleIndicesBytes);
-    if (singleUbProNum == static_cast<uint64_t>(0)) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "singleUbProNum", "0",
-                                              "the available UB size cannot hold one element of x and its indices, "
-                                              "check the last dim of x and the rank of indices");
+    constexpr uint64_t reservedBytes = HELP_BUFFER_SIZE + RESERVE_BUFFER_SIZE;
+    const uint64_t availableSingleBuf = ubSize_ > reservedBytes ? (ubSize_ - reservedBytes) / BUFFER_NUM : 0;
+    const uint64_t requiredBytes = xLastAxisBytes + singleIndicesBytes;
+    if (availableSingleBuf < requiredBytes) {
+        if (availableSingleBuf == 0) {
+            OP_LOGE(context_,
+                    "GatherNd: available UB size per mixed-kernel buffer is 0 bytes, "
+                    "but one slice and its indices need %lu bytes.",
+                    requiredBytes);
+        } else {
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                Ops::Base::GetOpInfo(context_), "x slice bytes, indices tuple bytes",
+                std::to_string(xLastAxisBytes) + ", " + std::to_string(singleIndicesBytes),
+                "One slice and its index tuple require " + std::to_string(requiredBytes) +
+                    " bytes, but each mixed-kernel UB buffer holds " + std::to_string(availableSingleBuf) + " bytes");
+        }
         return ge::GRAPH_FAILED;
     }
+    const uint64_t singleUbProNum = availableSingleBuf / requiredBytes;
 
     uint64_t ubBlockSize = static_cast<uint64_t>(GetUbBlockSize(context_));
     uint64_t yUbSize = (singleUbProNum * xLastAxisBytes + ubBlockSize - static_cast<uint64_t>(1)) / ubBlockSize *
@@ -756,20 +769,32 @@ ge::graphStatus GatherNdSimtTiling::GetWorkspaceSize()
 
 ge::graphStatus GatherNdSimtTiling::PostTiling()
 {
+    TilingDef* tilingData;
+    uint32_t blockDim;
     if (isGaAllLoad_) {
-        context_->SetBlockDim(gaAllLoadTilingdata_.get_usedCoreNum());
-        gaAllLoadTilingdata_.SaveToBuffer(context_->GetRawTilingData()->GetData(),
-                                          context_->GetRawTilingData()->GetCapacity());
-        context_->GetRawTilingData()->SetDataSize(gaAllLoadTilingdata_.GetDataSize());
+        tilingData = &gaAllLoadTilingdata_;
+        blockDim = static_cast<uint32_t>(gaAllLoadTilingdata_.get_usedCoreNum());
     } else if (isDma_) {
-        context_->SetBlockDim(gatherDmaTilingdata_.get_needCoreNum());
-        gatherDmaTilingdata_.SaveToBuffer(context_->GetRawTilingData()->GetData(),
-                                          context_->GetRawTilingData()->GetCapacity());
-        context_->GetRawTilingData()->SetDataSize(gatherDmaTilingdata_.GetDataSize());
+        tilingData = &gatherDmaTilingdata_;
+        blockDim = static_cast<uint32_t>(gatherDmaTilingdata_.get_needCoreNum());
     } else {
-        context_->SetBlockDim(tilingData_.get_blockNum());
-        tilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
-        context_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());
+        tilingData = &tilingData_;
+        blockDim = static_cast<uint32_t>(tilingData_.get_blockNum());
+    }
+    context_->SetBlockDim(blockDim);
+    auto* rawTilingData = context_->GetRawTilingData();
+    OP_CHECK_IF(rawTilingData == nullptr, OP_LOGE(context_, "GatherNd: raw tiling data buffer is missing."),
+                return ge::GRAPH_FAILED);
+    const size_t dataSize = tilingData->GetDataSize();
+    const size_t capacity = rawTilingData->GetCapacity();
+    OP_CHECK_IF(dataSize > capacity,
+                OP_LOGE(context_, "GatherNd: tiling data requires %zu bytes, but the buffer holds %zu bytes.", dataSize,
+                        capacity),
+                return ge::GRAPH_FAILED);
+    tilingData->SaveToBuffer(rawTilingData->GetData(), capacity);
+    rawTilingData->SetDataSize(dataSize);
+
+    if (!isGaAllLoad_ && !isDma_) {
         context_->SetLocalMemorySize(ubSize_);
     }
     return ge::GRAPH_SUCCESS;

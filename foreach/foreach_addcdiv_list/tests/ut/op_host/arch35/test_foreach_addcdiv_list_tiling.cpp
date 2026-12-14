@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "../../../../../foreach_utils/op_host/foreach_tiling_common.h"
 
 using namespace std;
@@ -34,26 +35,63 @@ protected:
         info.sysWorkspaceSize = 16777216;
         return info;
     }
+
+    static gert::TilingContextPara MakeFloatTilingContext(optiling::ForeachCompileInfo& compileInfo)
+    {
+        return {"ForeachAddcdivList",
+                {
+                    {{{1024}, {1024}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                    {{{1024}, {1024}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                    {{{1024}, {1024}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                    {{{1}, {1}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                },
+                {{{{1024}, {1024}}, ge::DT_FLOAT, ge::FORMAT_ND}},
+                &compileInfo};
+    }
 };
 
 TEST_F(ForeachAddcdivListRegbaseTiling, tiling_fp32)
 {
     auto compileInfo = MakeCompileInfo();
-    gert::TilingContextPara tilingContextPara("ForeachAddcdivList",
-                                              {
-                                                  {{{1024}, {1024}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                                  {{{1024}, {1024}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                                  {{{1024}, {1024}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                                  {{{1}, {1}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                              },
-                                              {
-                                                  {{{1024}, {1024}}, ge::DT_FLOAT, ge::FORMAT_ND},
-                                              },
-                                              {/* attrs */}, &compileInfo, 64, 262144, 4096);
-    uint64_t expectTilingKey = 10002; // FP32
-    string expectTilingData = EMPTY_EXPECT_TILING_DATA;
-    std::vector<size_t> expectWorkspaces = {0};
-    ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
+    const auto context = MakeFloatTilingContext(compileInfo);
+    ExecuteTestCase(context, ge::GRAPH_SUCCESS, 10002, EMPTY_EXPECT_TILING_DATA, {0});
+}
+
+TEST_F(ForeachAddcdivListRegbaseTiling, mismatched_output_dtype_reports_actual_and_expected_types)
+{
+    auto compileInfo = MakeCompileInfo();
+    auto context = MakeFloatTilingContext(compileInfo);
+    context.outputTensorDesc_[0].dtype_ = ge::DT_FLOAT16;
+
+    auto& errors = ErrorManager::GetInstance();
+    ASSERT_EQ(errors.Init(), 0);
+    (void)errors.GetRawErrorMessages();
+    ExecuteTestCase(context, ge::GRAPH_FAILED);
+    const auto reports = errors.GetRawErrorMessages();
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_EQ(reports[0].error_id, "EZ0019");
+    EXPECT_EQ(reports[0].args_map.at("param_name"), "y[0]");
+    EXPECT_EQ(reports[0].args_map.at("incorrect_dtype"), "DT_FLOAT16");
+    EXPECT_EQ(reports[0].args_map.at("correct_dtype"), "DT_FLOAT");
+}
+
+TEST_F(ForeachAddcdivListRegbaseTiling, invalid_third_input_rank_reports_the_tensor_index_and_limit)
+{
+    auto compileInfo = MakeCompileInfo();
+    auto context = MakeFloatTilingContext(compileInfo);
+    const gert::StorageShape rankNine = {{1, 1, 1, 1, 1, 1, 1, 1, 1024}, {1, 1, 1, 1, 1, 1, 1, 1, 1024}};
+    context.inputTensorDesc_[2].shape_ = rankNine;
+
+    auto& errors = ErrorManager::GetInstance();
+    ASSERT_EQ(errors.Init(), 0);
+    (void)errors.GetRawErrorMessages();
+    ExecuteTestCase(context, ge::GRAPH_FAILED);
+    const auto reports = errors.GetRawErrorMessages();
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_EQ(reports[0].error_id, "EZ0012");
+    EXPECT_EQ(reports[0].args_map.at("incorrect_dim"), "9");
+    EXPECT_EQ(reports[0].args_map.at("param_name"), "x3[0]");
+    EXPECT_EQ(reports[0].args_map.at("reason"), "rank must be at most 8");
 }
 
 TEST_F(ForeachAddcdivListRegbaseTiling, tiling_fp16)

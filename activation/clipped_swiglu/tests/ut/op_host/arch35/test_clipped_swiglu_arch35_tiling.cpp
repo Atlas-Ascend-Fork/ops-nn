@@ -540,10 +540,8 @@ static void RunTilingParseCase(const std::string& platformJson, ge::graphStatus 
         return;
     }
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1008");
-    // TilingParse阶段上报的opName取自节点名，KernelRunContextFaker构造的节点名为fakeOp。
-    EXPECT_EQ(errors[0].args_map.count("opName"), 1U);
-    *reasonOut = errors[0].args_map.at("reason");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    *reasonOut = errors[0].error_message;
 }
 
 TEST_F(ClippedSwigluArch35TilingTest, tiling_parse_legal_platform_info)
@@ -552,9 +550,16 @@ TEST_F(ClippedSwigluArch35TilingTest, tiling_parse_legal_platform_info)
     RunTilingParseCase(kArch35CompileInfoStr, ge::GRAPH_SUCCESS, &reason);
 }
 
+TEST_F(ClippedSwigluArch35TilingTest, tiling_parse_zero_aiv_core_count_reports_expected_range)
+{
+    std::string reason;
+    RunTilingParseCase(Arch35PlatformInfoWith("\"CORE_NUM\": 64", "\"CORE_NUM\": 0"), ge::GRAPH_FAILED, &reason);
+    EXPECT_NE(reason.find("expected a positive platform AIV core count, but got 0"), std::string::npos);
+}
+
 TEST_F(ClippedSwigluArch35TilingTest, tiling_parse_zero_ub_size_reports_unit)
 {
     std::string reason;
     RunTilingParseCase(Arch35PlatformInfoWith("\"UB_SIZE\": 245760", "\"UB_SIZE\": 0"), ge::GRAPH_FAILED, &reason);
-    EXPECT_EQ(reason, "Get ub size failed, ub size: 0 bytes");
+    EXPECT_NE(reason.find("expected a positive platform UB size, but got 0 bytes"), std::string::npos);
 }

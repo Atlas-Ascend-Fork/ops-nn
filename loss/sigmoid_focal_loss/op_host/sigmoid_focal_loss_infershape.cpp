@@ -18,6 +18,7 @@
 #include <cstring>
 
 #include "exe_graph/runtime/infer_shape_context.h"
+#include "op_common/log/log.h"
 #include "register/op_impl_registry.h"
 
 namespace ops {
@@ -30,27 +31,28 @@ constexpr size_t kOutputYIndex = 0;
 
 ge::graphStatus InferShapeForSigmoidFocalLoss(gert::InferShapeContext* context)
 {
-    if (context == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_IF(context == nullptr, OP_LOGE("SigmoidFocalLoss", "SigmoidFocalLoss: infer-shape context is null."),
+                return ge::GRAPH_FAILED);
     gert::Shape* yShape = context->GetOutputShape(kOutputYIndex);
+    OP_CHECK_IF(yShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "output y"),
+                return ge::GRAPH_FAILED);
     auto attrs = context->GetAttrs();
-    if (yShape == nullptr || attrs == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_IF(attrs == nullptr, OP_LOGE(context, "SigmoidFocalLoss: infer-shape attribute metadata is missing."),
+                return ge::GRAPH_FAILED);
 
     const char* reduction = attrs->GetAttrPointer<char>(kReductionAttrIndex);
-    if (reduction == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_IF(reduction == nullptr, OP_LOGE(context, "SigmoidFocalLoss: infer-shape reduction attribute is missing."),
+                return ge::GRAPH_FAILED);
     if (std::strcmp(reduction, "none") == 0) {
         const gert::Shape* predShape = context->GetInputShape(kPredIndex);
-        if (predShape == nullptr) {
-            return ge::GRAPH_FAILED;
-        }
+        OP_CHECK_IF(predShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "pred"),
+                    return ge::GRAPH_FAILED);
         *yShape = *predShape;
-    } else {
+    } else if (std::strcmp(reduction, "sum") == 0 || std::strcmp(reduction, "mean") == 0) {
         yShape->SetDimNum(0);
+    } else {
+        OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "reduction", reduction, "none, sum or mean");
+        return ge::GRAPH_FAILED;
     }
 
     return ge::GRAPH_SUCCESS;

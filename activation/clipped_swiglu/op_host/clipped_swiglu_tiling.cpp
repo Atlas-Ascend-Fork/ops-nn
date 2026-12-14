@@ -423,8 +423,8 @@ ge::graphStatus TilingPrepareForClippedSwiglu(gert::TilingParseContext* context)
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
     if ((compileInfo->coreNum <= 0)) {
-        ReportTilingError(
-            context, "Get core num failed, core num: " + std::to_string(static_cast<uint32_t>(compileInfo->coreNum)));
+        OP_LOGE(context, "ClippedSwiglu: expected a positive platform AIV core count, but got %lu.",
+                static_cast<uint64_t>(compileInfo->coreNum));
         return ge::GRAPH_FAILED;
     };
 
@@ -432,8 +432,8 @@ ge::graphStatus TilingPrepareForClippedSwiglu(gert::TilingParseContext* context)
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = ubSize;
     if ((compileInfo->ubSize <= 0)) {
-        ReportTilingError(context, "Get ub size failed, ub size: " +
-                                       std::to_string(static_cast<uint32_t>(compileInfo->ubSize)) + " bytes");
+        OP_LOGE(context, "ClippedSwiglu: expected a positive platform UB size, but got %lu bytes.",
+                static_cast<uint64_t>(compileInfo->ubSize));
         return ge::GRAPH_FAILED;
     };
 

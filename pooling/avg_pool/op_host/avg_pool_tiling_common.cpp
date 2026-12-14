@@ -405,7 +405,8 @@ ge::graphStatus GetAvgPoolPlatformInfo(gert::TilingContext* context, uint64_t& u
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatform);
     ubSize = static_cast<uint64_t>(ubSizePlatform);
 
-    OP_CHECK_IF(coreNum == 0, CUBE_INNER_ERR_REPORT(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, CUBE_INNER_ERR_REPORT(context, "Expected a positive AIV core count, but got 0."),
+                return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }

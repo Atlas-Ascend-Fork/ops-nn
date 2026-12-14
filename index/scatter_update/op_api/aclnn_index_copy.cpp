@@ -246,16 +246,15 @@ static bool CheckShape(const aclTensor* self, int64_t dim, const aclTensor* inde
     auto selfShape = self->GetViewShape();
     auto sourceShape = source->GetViewShape();
     if (sourceShape.IsScalar() && index->GetViewShape().GetShapeSize() != 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "When source is scalar,index should have one element,but got %ld.",
-                index->Size());
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "A scalar source requires one index, but got %ld.", index->Size());
         return false;
     }
 
     if (selfShape.GetDimNum() != sourceShape.GetDimNum() && !selfShape.IsScalar() && !sourceShape.IsScalar()) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "When source and self are not scalars,their dimensionality must match,but got self dimensionality "
-                "%s,source "
-                "dimensionlity %s",
+                "When source and self are not scalars, their shapes must have the same rank. Got self shape "
+                "%s and source "
+                "shape %s",
                 op::ToString(selfShape).GetString(), op::ToString(sourceShape).GetString());
         return false;
     }
@@ -268,7 +267,7 @@ static bool CheckShape(const aclTensor* self, int64_t dim, const aclTensor* inde
         return false;
     } else if (tmpDim > 0 && (dim < -tmpDim || dim >= tmpDim)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Dimension out of range (expected to be in range of [-%ld, %ld],"
+                "Dimension out of range (expected to be in range of [-%ld, %ld], "
                 "but got %ld)",
                 tmpDim, tmpDim - 1, dim);
         return false;

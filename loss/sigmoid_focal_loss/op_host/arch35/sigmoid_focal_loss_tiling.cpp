@@ -20,6 +20,7 @@
 
 #include "exe_graph/runtime/tiling_parse_context.h"
 #include "adv_api/math/power_tiling.h"
+#include "graph/utils/type_utils.h"
 #include "op_common/log/log.h"
 #include "op_common/op_host/util/platform_util.h"
 #include "register/op_def_registry.h"
@@ -37,7 +38,7 @@ constexpr uint32_t ARCH35_POWER_EXTRA_BUFFER = 0U;
 
 } // namespace
 
-void ComputeBranch0Tiling(const SigmoidFocalLossBranch0TilingInputs& inputs, SigmoidFocalLossTilingData& output,
+bool ComputeBranch0Tiling(const SigmoidFocalLossBranch0TilingInputs& inputs, SigmoidFocalLossTilingData& output,
                           uint64_t& tilingKey, uint32_t& blockDim, uint64_t& userWorkspaceBytes)
 {
     output = {};
@@ -46,9 +47,11 @@ void ComputeBranch0Tiling(const SigmoidFocalLossBranch0TilingInputs& inputs, Sig
     userWorkspaceBytes = 0;
     if (inputs.totalElements <= 0 || inputs.availableCoreNum == 0 ||
         (inputs.dtypeBytes != sizeof(uint16_t) && inputs.dtypeBytes != sizeof(float))) {
-        OP_LOGE("SigmoidFocalLoss", "invalid Branch0 inputs: total=%ld cores=%u dtypeBytes=%lu", inputs.totalElements,
-                inputs.availableCoreNum, inputs.dtypeBytes);
-        return;
+        OP_LOGE("SigmoidFocalLoss",
+                "Branch0 requires positive element and core counts and a dtype size of 2 or 4 bytes. "
+                "Got %ld elements, %u cores and %lu bytes per element.",
+                inputs.totalElements, inputs.availableCoreNum, inputs.dtypeBytes);
+        return false;
     }
 
     const auto ceilDiv = [](uint64_t value, uint64_t divisor) {
@@ -73,7 +76,7 @@ void ComputeBranch0Tiling(const SigmoidFocalLossBranch0TilingInputs& inputs, Sig
         OP_LOGE("SigmoidFocalLoss",
                 "Branch0 UB cannot hold an EleWise tile: ub=%lu dtypeBytes=%lu powerNodes=%u powerExtra=%u",
                 inputs.ubSize, inputs.dtypeBytes, powerMaxLiveNodeCount, powerExtraBuffer);
-        return;
+        return false;
     }
 
     const uint64_t total = static_cast<uint64_t>(inputs.totalElements);
@@ -91,7 +94,7 @@ void ComputeBranch0Tiling(const SigmoidFocalLossBranch0TilingInputs& inputs, Sig
         OP_LOGE("SigmoidFocalLoss",
                 "Branch0 block plan overflows int64: total=%lu cores=%u blockFormer=%lu blockTail=%lu tile=%lu", total,
                 inputs.availableCoreNum, blockFormer, blockTail, elewiseTile);
-        return;
+        return false;
     }
 
     output.totalElements = inputs.totalElements;
@@ -108,6 +111,7 @@ void ComputeBranch0Tiling(const SigmoidFocalLossBranch0TilingInputs& inputs, Sig
     output.ubTailOfTailBlock = static_cast<int64_t>(blockTail - (static_cast<uint64_t>(output.ubLoopOfTailBlock) - 1U) *
                                                                     elewiseTile);
     blockDim = output.usedCoreNum;
+    return true;
 }
 
 void ComputeBranch1Tiling(const SigmoidFocalLossBranch1TilingInputs& inputs, SigmoidFocalLossTilingData& output,
@@ -139,9 +143,10 @@ void ComputeBranch2Tiling(const SigmoidFocalLossBranch2TilingInputs& inputs, Sig
         inputs.gamma > 5.0F || !std::isfinite(inputs.alpha) || inputs.alpha < 0.0F || inputs.alpha > 1.0F) {
         OP_LOGE("SigmoidFocalLoss",
                 "invalid Branch2 inputs: total=%ld cores=%u ub=%lu block=%lu dtypeBytes=%lu mode=%d weight=%d "
-                "gamma=%f alpha=%f",
+                "gamma=%f alpha=%f. Expected positive total and cores, a positive block size divisible by the "
+                "2- or 4-byte dtype size, reduction %d or %d, weight 0 or 1, gamma in [0, 5] and alpha in [0, 1].",
                 inputs.totalElements, inputs.availableCoreNum, inputs.ubSize, inputs.blockSize, inputs.dtypeBytes,
-                inputs.reductionMode, inputs.hasWeight, inputs.gamma, inputs.alpha);
+                inputs.reductionMode, inputs.hasWeight, inputs.gamma, inputs.alpha, REDUCTION_SUM, REDUCTION_MEAN);
         return;
     }
 
@@ -265,7 +270,7 @@ void ComputeBranch2Tiling(const SigmoidFocalLossBranch2TilingInputs& inputs, Sig
     blockDim = 1;
 }
 
-void ComputeBranch3Tiling(const SigmoidFocalLossBranch3TilingInputs& inputs, SigmoidFocalLossTilingData& output,
+bool ComputeBranch3Tiling(const SigmoidFocalLossBranch3TilingInputs& inputs, SigmoidFocalLossTilingData& output,
                           uint64_t& tilingKey, uint32_t& blockDim, uint64_t& userWorkspaceBytes)
 {
     output = {};
@@ -278,23 +283,14 @@ void ComputeBranch3Tiling(const SigmoidFocalLossBranch3TilingInputs& inputs, Sig
         (inputs.reductionMode != REDUCTION_SUM && inputs.reductionMode != REDUCTION_MEAN) ||
         (inputs.hasWeight != 0 && inputs.hasWeight != 1) || !std::isfinite(inputs.gamma) || inputs.gamma < 0.0F ||
         inputs.gamma > 5.0F || !std::isfinite(inputs.alpha) || inputs.alpha < 0.0F || inputs.alpha > 1.0F) {
-        OP_LOGE_WITHOUT_REPORT("SigmoidFocalLoss",
-                               "invalid Branch3 inputs: total=%ld block=%lu dtypeBytes=%lu mode=%d weight=%d "
-                               "gamma=%f alpha=%f",
-                               inputs.totalElements, inputs.blockSize, inputs.dtypeBytes, inputs.reductionMode,
-                               inputs.hasWeight, inputs.gamma, inputs.alpha);
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                "SigmoidFocalLoss",
-                (std::string("Branch3 EMPTY-R tiling failed: the internal input invariant "
-                             "guaranteed by ValidateInputs was violated; total=") +
-                 std::to_string(inputs.totalElements) + ", blockSize=" + std::to_string(inputs.blockSize) +
-                 ", dtypeBytes=" + std::to_string(inputs.dtypeBytes) +
-                 ", mode=" + std::to_string(inputs.reductionMode) + ", weight=" + std::to_string(inputs.hasWeight) +
-                 ", gamma=" + std::to_string(inputs.gamma) + ", alpha=" + std::to_string(inputs.alpha) + ".")
-                    .c_str()}));
-        return;
+        OP_LOGE("SigmoidFocalLoss",
+                "SigmoidFocalLoss: invalid empty reduction plan input: elements=%ld, block=%lu bytes, "
+                "element size=%lu bytes, reduction=%d, hasWeight=%d, gamma=%f, alpha=%f. Expected zero elements, "
+                "a positive block size divisible by the 2- or 4-byte element size, reduction %d or %d, "
+                "hasWeight 0 or 1, gamma in [0, 5], and alpha in [0, 1].",
+                inputs.totalElements, inputs.blockSize, inputs.dtypeBytes, inputs.reductionMode, inputs.hasWeight,
+                inputs.gamma, inputs.alpha, REDUCTION_SUM, REDUCTION_MEAN);
+        return false;
     }
 
     output.totalElements = 0;
@@ -318,9 +314,10 @@ void ComputeBranch3Tiling(const SigmoidFocalLossBranch3TilingInputs& inputs, Sig
     output.tmpBufUbSize = static_cast<int64_t>(ceilAlign(sizeof(float), inputs.blockSize));
     tilingKey = TILING_KEY_EMPTY_REDUCTION;
     blockDim = 1;
+    return true;
 }
 
-void ComputeBranch4Tiling(const SigmoidFocalLossBranch4TilingInputs& inputs, SigmoidFocalLossTilingData& output,
+bool ComputeBranch4Tiling(const SigmoidFocalLossBranch4TilingInputs& inputs, SigmoidFocalLossTilingData& output,
                           uint64_t& tilingKey, uint32_t& blockDim, uint64_t& workspaceBytes, uint32_t& scheduleMode)
 {
     output = {};
@@ -334,24 +331,14 @@ void ComputeBranch4Tiling(const SigmoidFocalLossBranch4TilingInputs& inputs, Sig
         (inputs.reductionMode != REDUCTION_SUM && inputs.reductionMode != REDUCTION_MEAN) ||
         (inputs.hasWeight != 0 && inputs.hasWeight != 1) || !std::isfinite(inputs.gamma) || inputs.gamma < 0.0F ||
         inputs.gamma > 5.0F || !std::isfinite(inputs.alpha) || inputs.alpha < 0.0F || inputs.alpha > 1.0F) {
-        OP_LOGE_WITHOUT_REPORT("SigmoidFocalLoss",
-                               "invalid Branch4 inputs: total=%ld cores=%u ub=%lu block=%lu dtypeBytes=%lu mode=%d "
-                               "weight=%d gamma=%f alpha=%f",
-                               inputs.totalElements, inputs.availableCoreNum, inputs.ubSize, inputs.blockSize,
-                               inputs.dtypeBytes, inputs.reductionMode, inputs.hasWeight, inputs.gamma, inputs.alpha);
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                "SigmoidFocalLoss",
-                (std::string("Branch4 REDUCE tiling failed: the internal invariant "
-                             "guaranteed by ValidateInputs and platform info was violated; total=") +
-                 std::to_string(inputs.totalElements) + ", cores=" + std::to_string(inputs.availableCoreNum) +
-                 ", ub=" + std::to_string(inputs.ubSize) + ", blockSize=" + std::to_string(inputs.blockSize) +
-                 ", dtypeBytes=" + std::to_string(inputs.dtypeBytes) +
-                 ", mode=" + std::to_string(inputs.reductionMode) + ", weight=" + std::to_string(inputs.hasWeight) +
-                 ", gamma=" + std::to_string(inputs.gamma) + ", alpha=" + std::to_string(inputs.alpha) + ".")
-                    .c_str()}));
-        return;
+        OP_LOGE("SigmoidFocalLoss",
+                "SigmoidFocalLoss: invalid reduction plan input: elements=%ld, cores=%u, block=%lu bytes, "
+                "element size=%lu bytes, reduction=%d, hasWeight=%d, gamma=%f, alpha=%f. Expected positive element "
+                "and core counts, a positive block size divisible by the 2- or 4-byte element size, "
+                "reduction %d or %d, hasWeight 0 or 1, gamma in [0, 5], and alpha in [0, 1].",
+                inputs.totalElements, inputs.availableCoreNum, inputs.blockSize, inputs.dtypeBytes,
+                inputs.reductionMode, inputs.hasWeight, inputs.gamma, inputs.alpha, REDUCTION_SUM, REDUCTION_MEAN);
+        return false;
     }
 
     const auto ceilDiv = [](uint64_t value, uint64_t divisor) {
@@ -369,7 +356,7 @@ void ComputeBranch4Tiling(const SigmoidFocalLossBranch4TilingInputs& inputs, Sig
         postBytes > inputs.ubSize - REDUCTION_CACHE_BYTES) {
         OP_LOGE("SigmoidFocalLoss", "Branch4 UB is insufficient: ub=%lu cache=%lu post=%lu dtypeBytes=%lu",
                 inputs.ubSize, REDUCTION_CACHE_BYTES, postBytes, inputs.dtypeBytes);
-        return;
+        return false;
     }
 
     const uint64_t rMax = (inputs.ubSize - REDUCTION_CACHE_BYTES - inputs.dtypeBytes) / bytesPerR;
@@ -383,7 +370,7 @@ void ComputeBranch4Tiling(const SigmoidFocalLossBranch4TilingInputs& inputs, Sig
         OP_LOGE("SigmoidFocalLoss",
                 "Branch4 rFactor is zero after block alignment: total=%lu rMax=%lu blockElements=%lu ub=%lu", total,
                 rMax, blockElements, inputs.ubSize);
-        return;
+        return false;
     }
     uint64_t rFactorAlign = ceilAlign(rFactor, blockElements);
     if (bytesPerR * rFactorAlign + REDUCTION_CACHE_BYTES + postBytes > inputs.ubSize) {
@@ -396,7 +383,7 @@ void ComputeBranch4Tiling(const SigmoidFocalLossBranch4TilingInputs& inputs, Sig
                 "Branch4 rFactor is zero after UB budget adjustment: ub=%lu cache=%lu post=%lu bytesPerR=%lu "
                 "blockElements=%lu",
                 inputs.ubSize, REDUCTION_CACHE_BYTES, postBytes, bytesPerR, blockElements);
-        return;
+        return false;
     }
 
     const uint64_t rLoopCnt = ceilDiv(total, rFactor);
@@ -407,7 +394,7 @@ void ComputeBranch4Tiling(const SigmoidFocalLossBranch4TilingInputs& inputs, Sig
         OP_LOGE("SigmoidFocalLoss",
                 "Branch4 UB budget exceeded: used=%lu available=%lu pre=%lu tmp=%lu post=%lu cache=%lu", ubTotal,
                 inputs.ubSize, preBytes, tmpBytes, postBytes, REDUCTION_CACHE_BYTES);
-        return;
+        return false;
     }
 
     output.totalElements = inputs.totalElements;
@@ -448,11 +435,14 @@ void ComputeBranch4Tiling(const SigmoidFocalLossBranch4TilingInputs& inputs, Sig
     if (inputs.availableCoreNum < 2U || aOuter > inputs.availableCoreNum / 2U || rLoopCnt < 2U) {
         OP_LOGI("SigmoidFocalLoss", "Branch4 keeps Normal route: cores=%u aOuter=%lu rLoops=%lu",
                 inputs.availableCoreNum, aOuter, rLoopCnt);
-        return;
+        return true;
     }
     if (aOuter > std::numeric_limits<uint64_t>::max() / rLoopCnt) {
-        OP_LOGE("SigmoidFocalLoss", "Branch4 totalOuter overflows uint64: aOuter=%lu rLoops=%lu", aOuter, rLoopCnt);
-        return;
+        OP_LOGW("SigmoidFocalLoss",
+                "Branch4 keeps the normal route because outer loop count overflows uint64: "
+                "aOuter=%lu reduction loops=%lu",
+                aOuter, rLoopCnt);
+        return true;
     }
     const uint64_t totalOuter = aOuter * rLoopCnt;
     const uint64_t perCore = ceilDiv(totalOuter, inputs.availableCoreNum);
@@ -463,22 +453,22 @@ void ComputeBranch4Tiling(const SigmoidFocalLossBranch4TilingInputs& inputs, Sig
         OP_LOGI("SigmoidFocalLoss",
                 "Branch4 falls back to Normal route for block split: blocks=%lu cores=%u aOuter=%lu", numBlocks,
                 inputs.availableCoreNum, aOuter);
-        return;
+        return true;
     }
 
     const uint64_t rGroupCnt = numBlocks / aOuter;
     const uint64_t phase2Capacity = inputs.phase2UbCapacity == 0 ? preBytes :
                                                                    std::min(inputs.phase2UbCapacity, preBytes);
     if (rGroupCnt > std::numeric_limits<uint16_t>::max()) {
-        OP_LOGE("SigmoidFocalLoss", "Branch4 group count overflows uint16: groups=%lu max=%u", rGroupCnt,
+        OP_LOGW("SigmoidFocalLoss", "Branch4 keeps the normal route because group count %lu exceeds %u.", rGroupCnt,
                 static_cast<uint32_t>(std::numeric_limits<uint16_t>::max()));
-        return;
+        return true;
     }
     if (rGroupCnt == 0 || rGroupCnt > phase2Capacity / (REDUCTION_SLOT_ELEMENTS * sizeof(float))) {
         OP_LOGI("SigmoidFocalLoss",
                 "Branch4 falls back to Normal route for Phase2 capacity: groups=%lu capacity=%lu slotElements=%u",
                 rGroupCnt, phase2Capacity, REDUCTION_SLOT_ELEMENTS);
-        return;
+        return true;
     }
 
     const uint64_t localRCount = ceilDiv(rLoopCnt, rGroupCnt);
@@ -488,15 +478,18 @@ void ComputeBranch4Tiling(const SigmoidFocalLossBranch4TilingInputs& inputs, Sig
     }
     const uint64_t localCacheBytes = (localRootLevel * REDUCTION_SLOT_ELEMENTS + 1U) * sizeof(float);
     if (localCacheBytes > REDUCTION_CACHE_BYTES) {
-        OP_LOGE("SigmoidFocalLoss",
-                "Branch4 local cache is insufficient: required=%lu available=%lu localR=%lu rootLevel=%lu",
+        OP_LOGW("SigmoidFocalLoss",
+                "Branch4 keeps the normal route because the local cache requires %lu bytes, but has %lu bytes. "
+                "Local reduction count=%lu, root level=%lu.",
                 localCacheBytes, REDUCTION_CACHE_BYTES, localRCount, localRootLevel);
-        return;
+        return true;
     }
     if (rGroupCnt > (std::numeric_limits<uint64_t>::max() - inputs.systemWorkspaceSize) / sizeof(float)) {
-        OP_LOGE("SigmoidFocalLoss", "Branch4 workspace overflows uint64: system=%lu groups=%lu elementBytes=%zu",
+        OP_LOGW("SigmoidFocalLoss",
+                "Branch4 keeps the normal route because workspace exceeds uint64: "
+                "system=%lu bytes, groups=%lu, element size=%zu bytes.",
                 inputs.systemWorkspaceSize, rGroupCnt, sizeof(float));
-        return;
+        return true;
     }
 
     output.usedCoreNum = static_cast<int32_t>(numBlocks);
@@ -505,6 +498,7 @@ void ComputeBranch4Tiling(const SigmoidFocalLossBranch4TilingInputs& inputs, Sig
     blockDim = static_cast<uint32_t>(numBlocks);
     workspaceBytes = inputs.systemWorkspaceSize + rGroupCnt * sizeof(float);
     scheduleMode = SCHEDULE_MODE_GROUP;
+    return true;
 }
 
 namespace {
@@ -578,10 +572,12 @@ ge::graphStatus ValidateInputs(gert::TilingContext* context, SemanticInfo& seman
     const auto* targetDesc = context->GetInputDesc(1);
     const auto* weightDesc = context->GetOptionalInputDesc(2);
     const auto* outputDesc = context->GetOutputDesc(0);
-    if (predDesc == nullptr || targetDesc == nullptr || outputDesc == nullptr) {
-        OP_LOGE(context->GetNodeName(), "required tensor descriptor is null");
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_IF(predDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "pred"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(targetDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "target"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(outputDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "output y"),
+                return ge::GRAPH_FAILED);
     semanticInfo.hasWeight = weightDesc != nullptr;
     const ge::DataType predType = predDesc->GetDataType();
     if ((predType != ge::DT_FLOAT16 && predType != ge::DT_FLOAT) || targetDesc->GetDataType() != ge::DT_INT32 ||
@@ -619,11 +615,14 @@ ge::graphStatus ValidateInputs(gert::TilingContext* context, SemanticInfo& seman
     const auto* targetStorage = context->GetInputShape(1);
     const auto* weightStorage = semanticInfo.hasWeight ? context->GetOptionalInputShape(2) : nullptr;
     const auto* outputStorage = context->GetOutputShape(0);
-    if (predStorage == nullptr || targetStorage == nullptr || outputStorage == nullptr ||
-        (semanticInfo.hasWeight && weightStorage == nullptr)) {
-        OP_LOGE(context->GetNodeName(), "required tensor shape is null");
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_IF(predStorage == nullptr, OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "pred shape"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(targetStorage == nullptr, OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "target shape"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(semanticInfo.hasWeight && weightStorage == nullptr,
+                OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "weight shape"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(outputStorage == nullptr, OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "output y"),
+                return ge::GRAPH_FAILED);
     const auto& predOriginShape = predStorage->GetOriginShape();
     const auto& predShape = predStorage->GetStorageShape();
     const auto& targetOriginShape = targetStorage->GetOriginShape();
@@ -709,7 +708,8 @@ ge::graphStatus ValidateInputs(gert::TilingContext* context, SemanticInfo& seman
     const int64_t n = predShape.GetDim(0);
     const int64_t c = predShape.GetDim(1);
     if (n != 0 && c > std::numeric_limits<int64_t>::max() / n) {
-        OP_LOGE(context->GetNodeName(), "shape element count overflows int64: N=%ld C=%ld", n, c);
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "pred", Ops::Base::ToString(predShape),
+                                              "the number of elements must fit in a signed 64-bit integer");
         return ge::GRAPH_FAILED;
     }
     semanticInfo.totalElements = n * c;
@@ -742,12 +742,16 @@ ge::graphStatus FillElewise(const SemanticInfo& semanticInfo, const SigmoidFocal
     uint64_t key = std::numeric_limits<uint64_t>::max();
     uint32_t blockDim = 0;
     uint64_t userWorkspaceBytes = std::numeric_limits<uint64_t>::max();
-    ComputeBranch0Tiling({semanticInfo.totalElements, info.coreNum, info.ubSize, semanticInfo.dtypeBytes}, split, key,
-                         blockDim, userWorkspaceBytes);
+    if (!ComputeBranch0Tiling({semanticInfo.totalElements, info.coreNum, info.ubSize, semanticInfo.dtypeBytes}, split,
+                              key, blockDim, userWorkspaceBytes)) {
+        return ge::GRAPH_FAILED;
+    }
     if (split.elewiseTile == 0 || split.powerTmpBufferSize == 0 || blockDim == 0 || key != TILING_KEY_ELEWISE ||
         userWorkspaceBytes != 0) {
-        OP_LOGE("SigmoidFocalLoss", "UB=%lu cannot hold one aligned EleWise tile for dtypeBytes=%lu", info.ubSize,
-                semanticInfo.dtypeBytes);
+        OP_LOGE("SigmoidFocalLoss",
+                "Invalid EleWise plan: tile=%ld elements, power buffer=%ld bytes, blockDim=%u, key=%lu, "
+                "workspace=%lu bytes. Expected nonzero tile, power buffer and blockDim, key %lu and no workspace.",
+                split.elewiseTile, split.powerTmpBufferSize, blockDim, key, userWorkspaceBytes, TILING_KEY_ELEWISE);
         return ge::GRAPH_FAILED;
     }
 
@@ -771,10 +775,12 @@ ge::graphStatus FillReduction(const SemanticInfo& semanticInfo, const SigmoidFoc
     uint32_t branchBlockDim = 0;
     uint64_t workspaceBytes = std::numeric_limits<uint64_t>::max();
     uint32_t scheduleMode = std::numeric_limits<uint32_t>::max();
-    ComputeBranch4Tiling({semanticInfo.totalElements, semanticInfo.reductionMode, semanticInfo.hasWeight ? 1 : 0,
-                          semanticInfo.gamma, semanticInfo.alpha, info.coreNum, info.ubSize, info.blockSize,
-                          semanticInfo.dtypeBytes, info.systemWorkspaceSize, 0},
-                         tilingData, branchKey, branchBlockDim, workspaceBytes, scheduleMode);
+    if (!ComputeBranch4Tiling({semanticInfo.totalElements, semanticInfo.reductionMode, semanticInfo.hasWeight ? 1 : 0,
+                               semanticInfo.gamma, semanticInfo.alpha, info.coreNum, info.ubSize, info.blockSize,
+                               semanticInfo.dtypeBytes, info.systemWorkspaceSize, 0},
+                              tilingData, branchKey, branchBlockDim, workspaceBytes, scheduleMode)) {
+        return ge::GRAPH_FAILED;
+    }
     if ((branchKey != TILING_KEY_REDUCE_NORMAL && branchKey != TILING_KEY_REDUCE_GROUP) || branchBlockDim == 0 ||
         tilingData.rUbFactor <= 0 || workspaceBytes < info.systemWorkspaceSize ||
         (branchKey == TILING_KEY_REDUCE_GROUP && scheduleMode != SCHEDULE_MODE_GROUP) ||
@@ -925,7 +931,10 @@ static ge::graphStatus TilingFuncSigmoidFocalLoss(gert::TilingContext* context)
                                   semanticInfo.hasWeight ? 1 : 0, semanticInfo.gamma, semanticInfo.alpha},
                                  tilingData, key, blockDim, userWorkspaceBytes);
             if (key != GET_TPL_TILING_KEY(1, SIGMOID_FOCAL_LOSS_ELEWISE) || blockDim != 1 || userWorkspaceBytes != 0) {
-                OP_LOGE(context->GetNodeName(), "invalid empty EleWise tiling result");
+                OP_LOGE(context->GetNodeName(),
+                        "Invalid empty EleWise plan: key=%lu, blockDim=%u, workspace=%lu bytes. "
+                        "Expected key %lu, blockDim 1 and no workspace.",
+                        key, blockDim, userWorkspaceBytes, TILING_KEY_EMPTY_ELEWISE);
                 return ge::GRAPH_FAILED;
             }
         } else {
@@ -938,13 +947,18 @@ static ge::graphStatus TilingFuncSigmoidFocalLoss(gert::TilingContext* context)
     } else {
         if (semanticInfo.totalElements == 0) {
             uint64_t userWorkspaceBytes = std::numeric_limits<uint64_t>::max();
-            ComputeBranch3Tiling(
-                {semanticInfo.totalElements, semanticInfo.reductionMode, semanticInfo.hasWeight ? 1 : 0,
-                 semanticInfo.gamma, semanticInfo.alpha, info.blockSize, semanticInfo.dtypeBytes},
-                tilingData, key, blockDim, userWorkspaceBytes);
+            if (!ComputeBranch3Tiling(
+                    {semanticInfo.totalElements, semanticInfo.reductionMode, semanticInfo.hasWeight ? 1 : 0,
+                     semanticInfo.gamma, semanticInfo.alpha, info.blockSize, semanticInfo.dtypeBytes},
+                    tilingData, key, blockDim, userWorkspaceBytes)) {
+                return ge::GRAPH_FAILED;
+            }
             if (key != GET_TPL_TILING_KEY(1, SIGMOID_FOCAL_LOSS_REDUCE_NORMAL) || blockDim != 1 ||
                 userWorkspaceBytes != 0) {
-                OP_LOGE(context->GetNodeName(), "invalid EMPTY_R tiling result");
+                OP_LOGE(context->GetNodeName(),
+                        "Invalid empty reduction plan: key=%lu, blockDim=%u, workspace=%lu bytes. "
+                        "Expected key %lu, blockDim 1 and no workspace.",
+                        key, blockDim, userWorkspaceBytes, TILING_KEY_EMPTY_REDUCTION);
                 return ge::GRAPH_FAILED;
             }
         } else {

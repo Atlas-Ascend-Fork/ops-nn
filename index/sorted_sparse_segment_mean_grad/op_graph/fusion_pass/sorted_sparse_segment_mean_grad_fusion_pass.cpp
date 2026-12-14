@@ -74,8 +74,11 @@ inline bool IsRegbasePlatform()
 {
     PlatformInfo info;
     OptionalInfo optInfo;
-    OP_LOGE_IF(PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(info, optInfo) != SUCCESS, false,
-               kPassName.c_str(), "Get platform_info failed.");
+    const auto status = PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(info, optInfo);
+    if (status != SUCCESS) {
+        OPS_LOG_W(kPassName.c_str(), "Skipping fusion because platform lookup failed with status %u.", status);
+        return false;
+    }
     const std::string socVersion = info.str_info.short_soc_version;
     bool isRegbasePlatform = (socVersion == "MC62CM12A" || socVersion == "Ascend950" || ops::IsDav3510Arch() ||
                               socVersion == "Ascend960DT");
@@ -150,17 +153,28 @@ bool SortedSparseSegmentMeanGradFusionPass::MeetRequirements(const std::unique_p
     OPS_LOG_D(kPassName.c_str(), "Enter MeetRequirements for SortedSparseSegmentMeanGradFusionPass");
 
     if (!IsRegbasePlatform()) {
-        OPS_LOG_D(kPassName.c_str(), "Not regbase arch, no need fusion.");
         return false;
     }
 
     NodeIo sourceIo;
-    OP_LOGE_IF(match_result->GetCapturedTensor(kCaptureSource, sourceIo) != SUCCESS, false, kPassName.c_str(),
-               "Failed to get captured source tensor.");
+    const auto captureStatus = match_result->GetCapturedTensor(kCaptureSource, sourceIo);
+    if (captureStatus != SUCCESS) {
+        OPS_LOG_W(
+            kPassName.c_str(),
+            "Skipping fusion because captured SparseSegmentMeanGrad output %ld could not be resolved. Status: %u.",
+            kCaptureSource, captureStatus);
+        return false;
+    }
 
     TensorDesc gradDesc;
-    OP_LOGE_IF(sourceIo.node.GetInputDesc(kSrcGradIndex, gradDesc) != SUCCESS, false, kPassName.c_str(),
-               "Failed to get grad input desc.");
+    const auto descStatus = sourceIo.node.GetInputDesc(kSrcGradIndex, gradDesc);
+    if (descStatus != SUCCESS) {
+        OPS_LOG_W(kPassName.c_str(),
+                  "Skipping fusion because the grad input descriptor at index %ld is unavailable. "
+                  "Status: %u.",
+                  kSrcGradIndex, descStatus);
+        return false;
+    }
     if (!IsSupportedGradDtype(gradDesc.GetDataType())) {
         OPS_LOG_D(kPassName.c_str(), "grad dtype %d is not supported.", gradDesc.GetDataType());
         return false;

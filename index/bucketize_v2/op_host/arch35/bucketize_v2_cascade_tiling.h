@@ -30,7 +30,7 @@ private:
     ge::graphStatus DoOpTiling() override;
     ge::graphStatus PostTiling() override;
     void DumpTilingInfo() override;
-    void DoUBTiling();
+    ge::graphStatus DoUBTiling();
     void DoBlockTiling();
     void SetTilingData();
     int64_t sampleRatio_{1};

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "log/log.h"
 #include "kernel_run_context_facker.h"
 #include "test_cube_util.h"
@@ -60,7 +61,8 @@ string ToString(void* buf, size_t size)
 }
 
 static void ExecuteTestCase(const MaskedScatterOpsParamInfos& opsParamInfos, string expectTilingData,
-                            ge::graphStatus status = ge::GRAPH_SUCCESS)
+                            ge::graphStatus status = ge::GRAPH_SUCCESS, size_t tilingCapacity = 4096,
+                            uint64_t ubBytes = 253952)
 {
     string compileInfoString = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -74,6 +76,7 @@ static void ExecuteTestCase(const MaskedScatterOpsParamInfos& opsParamInfos, str
     map<string, string> intrinsics;
 
     GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    aicoreSpec["ub_size"] = std::to_string(ubBytes);
 
     // platform info
     fe::PlatFormInfos platformInfo;
@@ -89,7 +92,7 @@ static void ExecuteTestCase(const MaskedScatterOpsParamInfos& opsParamInfos, str
     auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
 
     // tilingFunc simulate
-    auto param = gert::TilingData::CreateCap(4096);
+    auto param = gert::TilingData::CreateCap(tilingCapacity);
     auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(4096);
     auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
     ASSERT_NE(param, nullptr);
@@ -121,9 +124,8 @@ static void ExecuteTestCase(const MaskedScatterOpsParamInfos& opsParamInfos, str
     infos->SetCoreNumByCoreType("AICore");
     infos->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
-    // workspaces nullptr return failed
     EXPECT_EQ(tilingFunc(tilingContext), status);
-    if (status == ge::GRAPH_FAILED) {
+    if (status == ge::GRAPH_FAILED || expectTilingData.empty()) {
         return;
     }
     auto rawTilingData = tilingContext->GetRawTilingData();
@@ -284,4 +286,62 @@ TEST_F(MaskedScatterTiling, MaskedScatter_tiling_ascendc_error_y_shape)
     opsParamInfos.yShape = {{60, 14, 16, 1}, {60, 14, 16, 1}};
     string expectTilingData = "";
     ExecuteTestCase(opsParamInfos, expectTilingData, ge::GRAPH_FAILED);
+}
+TEST_F(MaskedScatterTiling, RejectsTilingBufferTooSmall)
+{
+    const gert::StorageShape shape = {{2, 4}, {2, 4}};
+    const MaskedScatterOpsParamInfos inputs = {ge::DT_INT32, ge::DT_BOOL, ge::DT_INT32, ge::DT_INT32,
+                                               shape,        shape,       shape,        shape};
+    constexpr size_t oneFieldCapacity = sizeof(int64_t);
+    ExecuteTestCase(inputs, "", ge::GRAPH_FAILED, oneFieldCapacity);
+}
+
+TEST_F(MaskedScatterTiling, RejectsUbSmallerThanReservedCache)
+{
+    const gert::StorageShape shape = {{2, 4}, {2, 4}};
+    const MaskedScatterOpsParamInfos inputs = {ge::DT_INT32, ge::DT_BOOL, ge::DT_INT32, ge::DT_INT32,
+                                               shape,        shape,       shape,        shape};
+    constexpr size_t tilingCapacity = 4096;
+    constexpr uint64_t smallUbBytes = 16 * 1024;
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
+    ExecuteTestCase(inputs, "", ge::GRAPH_FAILED, tilingCapacity, smallUbBytes);
+    const auto reports = manager.GetRawErrorMessages();
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_EQ(reports[0].error_id, "EZ9999");
+    EXPECT_NE(reports[0].error_message.find("ubBytes=16384, reservedBytes=32768"), std::string::npos);
+}
+
+TEST_F(MaskedScatterTiling, RejectsUbThatCannotHoldOneTile)
+{
+    const gert::StorageShape shape = {{2, 4}, {2, 4}};
+    const MaskedScatterOpsParamInfos inputs = {ge::DT_INT32, ge::DT_BOOL, ge::DT_INT32, ge::DT_INT32,
+                                               shape,        shape,       shape,        shape};
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
+    ExecuteTestCase(inputs, "", ge::GRAPH_FAILED, 4096, 32 * 1024 + 1);
+    const auto reports = manager.GetRawErrorMessages();
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_EQ(reports[0].error_id, "EZ0015");
+    EXPECT_NE(reports[0].error_message.find("usable UB capacity is 1 B"), std::string::npos);
+    EXPECT_NE(reports[0].error_message.find("prefix-sum tile requires at least"), std::string::npos);
+}
+
+TEST_F(MaskedScatterTiling, ReportsDtypeLimitForScatterBuffer)
+{
+    const gert::StorageShape shape = {{2147483648LL}, {2147483648LL}};
+    constexpr uint64_t ubBytes = 32 * 1024 + 700;
+    auto& manager = ErrorManager::GetInstance();
+    (void)manager.GetRawErrorMessages();
+    const MaskedScatterOpsParamInfos fp32 = {ge::DT_FLOAT, ge::DT_BOOL, ge::DT_FLOAT, ge::DT_FLOAT,
+                                             shape,        shape,       shape,        shape};
+    const MaskedScatterOpsParamInfos fp16 = {ge::DT_FLOAT16, ge::DT_BOOL, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                             shape,          shape,       shape,          shape};
+    ExecuteTestCase(fp32, "", ge::GRAPH_SUCCESS, 4096, ubBytes);
+    EXPECT_TRUE(manager.GetRawErrorMessages().empty());
+    ExecuteTestCase(fp16, "", ge::GRAPH_FAILED, 4096, ubBytes);
+    const auto reports = manager.GetRawErrorMessages();
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_EQ(reports[0].error_id, "EZ0027");
+    EXPECT_NE(reports[0].error_message.find("768 usable UB bytes"), std::string::npos);
 }

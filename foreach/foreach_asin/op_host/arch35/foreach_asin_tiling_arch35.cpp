@@ -71,8 +71,11 @@ static ge::graphStatus ValidateForeachAsin(gert::TilingContext* context)
         auto inputDesc = context->GetDynamicInputDesc(0, i);
         auto inputShape = context->GetDynamicInputShape(0, i);
         // 校验 x 的 desc 与 shape 非空
-        OP_CHECK_IF(inputDesc == nullptr || inputShape == nullptr,
-                    OP_LOGE(context, "The input %lu desc or shape is null.", i), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(inputDesc == nullptr, OP_LOGE(context, "Missing compile-time descriptor for x[%lu].", i),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(inputShape == nullptr,
+                    OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "x[" + std::to_string(i) + "] shape"),
+                    return ge::GRAPH_FAILED);
 
         ge::DataType inputDtype = inputDesc->GetDataType();
         // 校验 x 的 dtype 在支持范围内
@@ -120,8 +123,11 @@ static ge::graphStatus ValidateForeachAsin(gert::TilingContext* context)
         auto outputDesc = context->GetOutputDesc(i);
         auto outputShape = context->GetOutputShape(i);
         // 校验 y 的 desc 与 shape 非空
-        OP_CHECK_IF(outputDesc == nullptr || outputShape == nullptr,
-                    OP_LOGE(context, "The output %lu desc or shape is null.", i), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(outputDesc == nullptr, OP_LOGE(context, "Missing compile-time descriptor for y[%lu].", i),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(outputShape == nullptr,
+                    OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "y[" + std::to_string(i) + "] shape"),
+                    return ge::GRAPH_FAILED);
         // 校验 y 的 dtype 与 x 一致
         OP_CHECK_IF(
             outputDesc->GetDataType() != listDtype,
@@ -181,21 +187,21 @@ static ge::graphStatus ForeachAsinTilingFunc(gert::TilingContext* context)
     // 1. 获取平台信息
     int64_t maxCoreNum = 0;
     int64_t ubSize = 0;
-    OP_CHECK_IF(
-        GetPlatformInfoFallback(context, maxCoreNum, ubSize) != ge::GRAPH_SUCCESS,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "platform", "invalid",
-                                              "failed to get platform info from compile info or platform metadata"),
-        return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        (ubSize <= DCACHE_SIZE),
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            context->GetNodeName(), "platform.ubSize", std::to_string(ubSize),
-            std::string("available UB bytes must exceed the reserved DCACHE size ") + std::to_string(DCACHE_SIZE)),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(GetPlatformInfoFallback(context, maxCoreNum, ubSize) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context,
+                        "Expected positive AIV core count and UB capacity from compile or platform information; "
+                        "got %ld cores and %ld bytes.",
+                        maxCoreNum, ubSize),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF((ubSize <= DCACHE_SIZE),
+                OP_LOGE(context, "Platform UB size %ld bytes must exceed the %ld-byte DCache reservation.", ubSize,
+                        static_cast<int64_t>(DCACHE_SIZE)),
+                return ge::GRAPH_FAILED);
     int64_t ubSizeActual = ubSize - DCACHE_SIZE;
 
-    OP_CHECK_IF(ValidateForeachAsin(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateForeachAsin failed"),
-                return ge::GRAPH_FAILED);
+    if (const auto status = ValidateForeachAsin(context); status != ge::GRAPH_SUCCESS) {
+        return status;
+    }
 
     // 2. 获取输入 tensor 列表信息
     auto computeNodeInfoPtr = context->GetComputeNodeInfo();
@@ -271,10 +277,7 @@ static ge::graphStatus ForeachAsinTilingFunc(gert::TilingContext* context)
 
     // 6. 根据数据类型确定 tiling key
     auto inputDesc = context->GetDynamicInputDesc(0, 0);
-    OP_CHECK_IF(inputDesc == nullptr,
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
-                    context->GetNodeName(), "inputDesc",
-                    "The input descriptor at tensor index 0 is unavailable; check Tiling context metadata"),
+    OP_CHECK_IF(inputDesc == nullptr, OP_LOGE(context, "Missing compile-time descriptor for x[0]."),
                 return ge::GRAPH_FAILED);
     auto dtype = inputDesc->GetDataType();
 
@@ -286,9 +289,8 @@ static ge::graphStatus ForeachAsinTilingFunc(gert::TilingContext* context)
     } else if (dtype == ge::DT_BF16) {
         tilingKey = GET_TPL_TILING_KEY(FOREACH_ASIN_TPL_SCH_MODE_BF16);
     } else {
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-            context->GetNodeName(), "x", ge::TypeUtils::DataTypeToSerialString(dtype).c_str(),
-            "supported dtypes are FP32, FP16 and BF16, which have been validated by ValidateForeachAsin");
+        OP_LOGE(context, "No tiling key for validated x dtype %s.",
+                ge::TypeUtils::DataTypeToSerialString(dtype).c_str());
         return ge::GRAPH_FAILED;
     }
     context->SetTilingKey(tilingKey);
@@ -327,18 +329,14 @@ static ge::graphStatus TilingParseForForeachAsin(gert::TilingParseContext* conte
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((compileInfo->coreNum <= 0),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "platform.coreNum",
-                                                      std::to_string(compileInfo->coreNum),
-                                                      "GetCoreNumAiv must return a positive core count"),
+                OP_LOGE(context, "Expected a positive platform AIV core count, but got %ld.", compileInfo->coreNum),
                 return ge::GRAPH_FAILED);
-    uint64_t ubSize;
+    uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF(
-        (compileInfo->ubSize <= 0),
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "platform.ubSize",
-                                              std::to_string(compileInfo->ubSize), "platform UB size must be positive"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((compileInfo->ubSize <= 0),
+                OP_LOGE(context, "Expected a positive platform UB size, but got %ld bytes.", compileInfo->ubSize),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

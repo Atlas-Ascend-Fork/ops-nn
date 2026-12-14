@@ -691,39 +691,44 @@ TEST_F(SparseSegmentMeanTiling, SparseSegmentMean_ascend96_full_load_tiling)
     ASSERT_NE(param, nullptr);
     auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
-    // innerSize=3072, gatherSize=2, outterSize=4096: outterSize/gatherSize=2048>60, 命中Ascend96门槛
-    gert::StorageShape x = {{2, 3072}, {2, 3072}};
-    gert::StorageShape indices = {{4096}, {4096}};
-    gert::StorageShape id = {{4096}, {4096}};
-    gert::StorageShape y = {{1, 3072}, {1, 3072}};
+    // Use logical shapes to exercise the SIMD split across segment repetition ratios.
+    constexpr int64_t numIndices = 4096;
+    gert::StorageShape indices = {{numIndices}, {numIndices}};
+    gert::StorageShape id = indices;
+    const std::pair<int64_t, int64_t> shapes[] = {{3072, 1}, {16384, 1024}, {16384, 4096}, {16384, 8192}};
+    for (const auto& [width, segments] : shapes) {
+        SCOPED_TRACE(segments);
+        gert::StorageShape x = {{2, width}, {2, width}};
+        gert::StorageShape y = {{segments, width}, {segments, width}};
+        auto holder = gert::TilingContextFaker()
+                          .SetOpType(op_type)
+                          .NodeIoNum(3, 1)
+                          .IrInstanceNum({1, 1, 1})
+                          .InputShapes({&x, &indices, &id})
+                          .OutputShapes({&y})
+                          .CompileInfo(&compile_info)
+                          .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                          .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .TilingData(param.get())
+                          .Workspace(ws_size)
+                          .Build();
 
-    auto holder = gert::TilingContextFaker()
-                      .SetOpType(op_type)
-                      .NodeIoNum(3, 1)
-                      .IrInstanceNum({1, 1, 1})
-                      .InputShapes({&x, &indices, &id})
-                      .OutputShapes({&y})
-                      .CompileInfo(&compile_info)
-                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
-                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .TilingData(param.get())
-                      .Workspace(ws_size)
-                      .Build();
-
-    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
-    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
-    // 模拟Ascend96(9201)平台, FullLoad的IsCapable命中isAscend96门槛返回false
-    std::map<std::string, std::string> npu_arch_infos = {{"NpuArch", "9201"}};
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", npu_arch_infos);
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
-    // FullLoad被拒后Simt也不满足(innerSize>2048且outterSize/segmentNum超限), 退化到Simd模板
-    auto tiling_key = tiling_context->GetTilingKey();
-    ASSERT_EQ(tiling_key, 100);
+        gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+        ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                    intrinsics);
+        // 模拟Ascend96(9201)平台, FullLoad的IsCapable命中isAscend96门槛返回false
+        std::map<std::string, std::string> npu_arch_infos = {{"NpuArch", "9201"}};
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", npu_arch_infos);
+        EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(tiling_context->GetTilingKey(), 100);
+        EXPECT_GT(tiling_context->GetBlockDim(), 0U);
+        EXPECT_LE(tiling_context->GetBlockDim(), 64U);
+    }
 }

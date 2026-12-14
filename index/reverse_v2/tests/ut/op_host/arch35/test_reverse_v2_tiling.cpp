@@ -12,18 +12,18 @@
  * \file test_reverse_v2_tiling.cpp
  * \brief ReverseV2 arch35 Tiling 错误码负向单元测试
  *
- * 覆盖错误码整改后的外部错误上报路径（扫描表 13419/13424/13428/13429/13436，推荐码 EZ0026/EZ0009/EZ0020）：
+ * 覆盖外部参数错误及内部平台资源异常的首报：
  *   - axes 非 const 输入            -> EZ0026 (GetAxisToReverseRunInfo, reverse_v2_tiling.cpp)
  *   - 空 tensor（含0维）           -> EZ0009 (Tiling4ReverseV2)
- *   - TilingParse 平台核数为 0     -> EZ0026 (TilingPrepareReverseV2ForAscendC, regbase 分支)
- *   - TilingParse 平台 UB 为 0     -> EZ0026 (TilingPrepareReverseV2ForAscendC, regbase 分支)
+ *   - TilingParse 平台核数为 0     -> EZ9999 (TilingPrepareReverseV2ForAscendC, regbase 分支)
+ *   - TilingParse 平台 UB 为 0     -> EZ9999 (TilingPrepareReverseV2ForAscendC, regbase 分支)
  *   - compile info 缺 dtype_rate   -> EZ0020 (TilingPrepare4ReverseV2, legacy 分支)
  *   - axes 含重复维度              -> EZ0026 (ReverseV2Tiling::GetShapeAttrsInfo, regbase 分支)
  *   - axes 数量超过 input 维度数    -> EZ0026 (ReverseV2Tiling::GetShapeAttrsInfo, regbase 分支)
  *   - compile info json 为空指针   -> EZ9999 内部码 (TilingPrepare4ReverseV2, legacy 分支)
  *
  * 断言口径：公开返回值（GRAPH_FAILED）+ ErrorManager 正式首报码（GetErrMgrRawErrorMessages）
- *          + 消息关键字段（参数名/实际值/reason）+ 同一路径首错唯一（仅 1 条上报，无内部泛化码残留）。
+ *          + 消息关键内容 + 同一路径首错唯一（仅 1 条上报）。
  */
 
 #include <gtest/gtest.h>
@@ -224,7 +224,7 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_empty_tensor)
     EXPECT_NE(string(errs[0].error_message.get()).find("empty"), string::npos);
 }
 
-// regbase 分支：平台核数为 0：推荐码 EZ0026（13428）
+// The RegBase platform core count must be positive.
 TEST_F(ReverseV2ErrCodeTiling, test_tiling_parse_regbase_core_num_zero)
 {
     string compile_info_string = R"({
@@ -272,12 +272,11 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_parse_regbase_core_num_zero)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL);
-    EXPECT_STREQ(errs[0].error_id.get(), "EZ0026");
-    EXPECT_NE(string(errs[0].error_message.get()).find("totalCoreNum"), string::npos);
-    EXPECT_NE(string(errs[0].error_message.get()).find("core num"), string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ9999");
+    EXPECT_NE(string(errs[0].error_message.get()).find("positive platform AIV core count, but got 0"), string::npos);
 }
 
-// regbase 分支：平台 UB 为 0：推荐码 EZ0026（13429）
+// The RegBase platform UB size must be positive.
 TEST_F(ReverseV2ErrCodeTiling, test_tiling_parse_regbase_ub_size_zero)
 {
     string compile_info_string = R"({
@@ -324,9 +323,8 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_parse_regbase_ub_size_zero)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL);
-    EXPECT_STREQ(errs[0].error_id.get(), "EZ0026");
-    EXPECT_NE(string(errs[0].error_message.get()).find("ubSize"), string::npos);
-    EXPECT_NE(string(errs[0].error_message.get()).find("UB size"), string::npos);
+    EXPECT_STREQ(errs[0].error_id.get(), "EZ9999");
+    EXPECT_NE(string(errs[0].error_message.get()).find("positive platform UB size, but got 0 bytes"), string::npos);
 }
 
 // legacy 分支：compile info vars 缺 dtype_rate：推荐码 EZ0020（13436）
@@ -456,9 +454,9 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_duplicate_axes)
     EXPECT_NE(string(errs[0].error_message.get()).find("duplicated"), string::npos);
 }
 
-// axes 数量（3）超过 input 维度数（2），且各 axis 值互不重复：regbase 分支
-// ReverseV2Tiling::GetShapeAttrsInfo 的 axis 数量校验首报唯一 EZ0026，reason 携带 input dim num
-TEST_F(ReverseV2ErrCodeTiling, test_tiling_axes_num_exceeds_input_dim_num)
+static void ExpectRegbaseTiling(std::vector<int32_t> values, const char* expectedMessage, const char* expectedCode,
+                                int64_t ubSize = 196608, int64_t coreCount = 48, size_t tilingCapacity = 4096,
+                                bool tensorMove = false, bool axisIs1D = true)
 {
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -479,21 +477,25 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_axes_num_exceeds_input_dim_num)
     std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
 
     ReverseV2CompileInfo compile_info;
+    compile_info.ubSize = ubSize;
+    compile_info.totalCoreNum = coreCount;
 
     std::string op_type("ReverseV2");
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
     auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
 
-    auto param = gert::TilingData::CreateCap(4096);
+    auto param = gert::TilingData::CreateCap(tilingCapacity);
     ASSERT_NE(param, nullptr);
     auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
-    gert::StorageShape x = {{4, 4}, {4, 4}};
-    gert::StorageShape axes = {{3}, {3}};
-    gert::StorageShape y = {{4, 4}, {4, 4}};
-    int32_t axes_value[] = {0, 1, 5}; // 三个互不重复的 axis，多于 input 的 2 个维度
+    const auto rows = tensorMove ? 1 : 4;
+    gert::StorageShape x = {{rows, 4}, {rows, 4}};
+    const int64_t axisCount = static_cast<int64_t>(values.size());
+    gert::StorageShape axes = axisIs1D ? gert::StorageShape{{axisCount}, {axisCount}} :
+                                         gert::StorageShape{{1, axisCount}, {1, axisCount}};
+    gert::StorageShape y = x;
     vector<pair<size_t, unique_ptr<uint8_t[]>>> const_tensors;
-    SetConstInput(1, DT_INT32, axes_value, 3, const_tensors);
+    SetConstInput(1, DT_INT32, values.data(), axisCount, const_tensors);
     auto holder = gert::TilingContextFaker()
                       .SetOpType(op_type)
                       .NodeIoNum(2, 1)
@@ -519,14 +521,49 @@ TEST_F(ReverseV2ErrCodeTiling, test_tiling_axes_num_exceeds_input_dim_num)
     tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
 
     ClearRawErrorMessages();
+    if (expectedCode == nullptr) {
+        ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(tiling_context->GetTilingKey(), 2000U);
+        EXPECT_GT(tiling_context->GetBlockDim(), 0U);
+        EXPECT_GT(tiling_context->GetRawTilingData()->GetDataSize(), 0U);
+        EXPECT_TRUE(PopRawErrorMessages().empty());
+        return;
+    }
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 首错唯一
-    EXPECT_STREQ(errs[0].error_id.get(), "EZ0026");
-    EXPECT_NE(string(errs[0].error_message.get()).find("axis"), string::npos);
-    EXPECT_NE(string(errs[0].error_message.get()).find("input shape dim num 2"),
-              string::npos); // reason 携带 input dim num
+    EXPECT_STREQ(errs[0].error_id.get(), expectedCode);
+    EXPECT_NE(string(errs[0].error_message.get()).find(expectedMessage), string::npos);
+}
+
+TEST_F(ReverseV2ErrCodeTiling, test_tiling_axes_num_exceeds_input_dim_num)
+{
+    ExpectRegbaseTiling({0, 1, 5}, "input shape dim num 2", "EZ0026");
+}
+
+TEST_F(ReverseV2ErrCodeTiling, reports_axis_value_outside_input_rank)
+{
+    ExpectRegbaseTiling({2}, "2", "EZ0026");
+    ExpectRegbaseTiling({-3}, "-3", "EZ0026");
+}
+
+TEST_F(ReverseV2ErrCodeTiling, reports_invalid_axis_rank)
+{
+    ExpectRegbaseTiling({0}, "axis dim num must be 1D", "EZ0012", 196608, 48, 4096, false, false);
+}
+
+TEST_F(ReverseV2ErrCodeTiling, reports_invalid_platform_resources_and_short_tiling_buffer)
+{
+    ExpectRegbaseTiling({0}, "positive AIV core count", "EZ9999", 196608, 0);
+    ExpectRegbaseTiling({0}, "tiling reserve", "EZ9999", 128);
+    ExpectRegbaseTiling({0}, "buffer capacity is 1 bytes", "EZ9999", 196608, 48, 1);
+    ExpectRegbaseTiling({0}, "TensorMove needs positive AIV core count", "EZ9999", 196608, 0, 4096, true);
+}
+
+TEST_F(ReverseV2ErrCodeTiling, singleton_axis_serializes_tensor_move_tiling)
+{
+    ExpectRegbaseTiling({0}, nullptr, nullptr, 196608, 48, 4096, true);
 }
 
 // legacy 分支：compile info json 为空指针属于框架失败，按内部码 EZ9999 上报（TilingPrepare4ReverseV2）

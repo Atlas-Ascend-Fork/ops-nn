@@ -476,15 +476,15 @@ TEST_F(InplaceApplyFtrlTilingValidation, MissingShapesAndInternalStorageFailOnce
     for (size_t i = 0; i < 11; ++i) {
         auto holder = Build();
         reinterpret_cast<gert::KernelContext*>(holder.GetContext())->MutableInput(i)->Set(nullptr, nullptr);
-        Check(holder.GetContext(), i < 8 ? "EZ0004" : "EZ1008");
+        Check(holder.GetContext(), i < 8 ? "EZ0004" : "EZ9999");
     }
     auto smallTiling = Build(sizeof(InplaceApplyFtrlTilingData) - 1);
-    Check(smallTiling.GetContext(), "EZ1008");
+    Check(smallTiling.GetContext(), "EZ9999");
     auto smallWorkspace = gert::ContinuousVector::Create<size_t>(0);
     workspace.swap(smallWorkspace);
     auto holder = Build();
-    Check(holder.GetContext(), "EZ1008");
-    Check(nullptr, "EZ1008");
+    Check(holder.GetContext(), "EZ9999");
+    Check(nullptr, "EZ9999");
 }
 
 TEST_F(InplaceApplyFtrlTilingValidation, AcceptsOnlyCanonicalScalarOutputStorage)
@@ -511,6 +511,6 @@ TEST_F(InplaceApplyFtrlTilingValidation, MissingOutputDescriptorsFailOnce)
 {
     outputs.resize(2);
     auto holder = Build();
-    Check(holder.GetContext(), "EZ1008");
+    Check(holder.GetContext(), "EZ9999");
 }
 #endif // INPLACE_APPLY_FTRL_TILING_UT

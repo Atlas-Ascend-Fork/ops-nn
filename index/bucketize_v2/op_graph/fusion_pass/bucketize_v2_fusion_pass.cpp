@@ -81,7 +81,7 @@ bool IsTargetPlatform()
     bool is_platform950 = (soc == "Ascend950" || soc == "Ascend960DT" || soc == "Ascend960PR" || ops::IsDav3510Arch());
     OPS_LOG_D(kPassName.c_str(), "Platform short soc: %s", soc.c_str());
     if (!is_platform950) {
-        OPS_LOG_D(kPassName.c_str(), "Platform is not support, only work on Ascend950.");
+        OPS_LOG_D(kPassName.c_str(), "BucketizeV2 fusion is supported on Ascend950.");
         return false;
     }
     return true;
@@ -112,7 +112,7 @@ bool IsShapeAndDtypeValid(const std::unique_ptr<MatchResult>& match_result)
                "Get bucketize attr right failed.");
 
     if (bucketize_input_desc.GetDataType() == DT_DOUBLE) {
-        OPS_LOG_D(kPassName.c_str(), "Not support dtype DT_DOUBLE of input.");
+        OPS_LOG_D(kPassName.c_str(), "BucketizeV2 fusion does not support DT_DOUBLE inputs.");
         return false;
     }
     return true;

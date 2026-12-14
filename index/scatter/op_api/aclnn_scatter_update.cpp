@@ -95,19 +95,26 @@ static bool CheckShape(aclTensor* data, const aclTensor* indices, const aclTenso
         return false;
     }
 
-    if (data->GetViewShape().GetDimNum() != updates->GetViewShape().GetDimNum()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dimension of data and updates should equal");
+    const auto dataRank = data->GetViewShape().GetDimNum();
+    const auto updatesRank = updates->GetViewShape().GetDimNum();
+    if (dataRank != updatesRank) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "data and updates must have the same rank, but got %zu and %zu.", dataRank,
+                updatesRank);
         return false;
     }
 
-    auto indicesDimSize = indices->GetViewShape().GetDimNum();
-    if (indicesDimSize == ZERO_DIM_SIZE && updates->GetViewShape().GetDim(BATCH_DIM) != 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "when the dimension of indices are 0, batch axis of updates should be 1");
-        return false;
+    const auto indicesRank = indices->GetViewShape().GetDimNum();
+    if (indicesRank == ZERO_DIM_SIZE) {
+        const auto updatesBatch = updates->GetViewShape().GetDim(BATCH_DIM);
+        if (updatesBatch != 1) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "When indices is a scalar, the batch dimension of updates must be 1, but got %ld.", updatesBatch);
+            return false;
+        }
     }
 
-    if (indicesDimSize != ONE_DIM_SIZE && indicesDimSize != TWO_DIM_SIZE && indicesDimSize != ZERO_DIM_SIZE) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dimension of indices should be 0, 1 or 2");
+    if (indicesRank != ONE_DIM_SIZE && indicesRank != TWO_DIM_SIZE && indicesRank != ZERO_DIM_SIZE) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "indices rank must be 0, 1 or 2, but got %zu.", indicesRank);
         return false;
     }
     return true;

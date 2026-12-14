@@ -152,3 +152,15 @@ TEST_F(l2_scatter_value_test, arch22_bool_scalar_broadcast_and_tensor_rank_check
     auto tensor = OP_API_UT(aclnnScatter, INPUT(self, int64_t{1}, index, zeroDim, int64_t{0}), OUTPUT(out));
     EXPECT_EQ(tensor.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
 }
+
+TEST_F(l2_scatter_value_test, regbase_scalar_rejects_index_shape_with_valid_dim)
+{
+    op::NpuArchManager platform(NpuArch::DAV_3510);
+    const auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    const auto index = TensorDesc({3, 2}, ACL_INT64, ACL_FORMAT_ND);
+    const auto value = ScalarDesc(1.0f);
+    auto ut = OP_API_UT(aclnnScatterValue, INPUT(self, int64_t{1}, index, value, int64_t{0}), OUTPUT(self));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}

@@ -32,7 +32,8 @@ const aclTensor* ScatterAddWithSorted(const aclTensor* self, const aclTensor* va
     if (npuArch != NpuArch::DAV_2201 && !Ops::NN::AclnnUtil::IsRegbase(npuArch)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                 "[ScatterAddWithSorted] only support ASCEND910B, ASCEND910_93 and RegBase platforms(Ascend950, "
-                "Ascend960DT, Ascend960PR)");
+                "Ascend960DT, Ascend960PR). Got architecture %d.",
+                static_cast<int32_t>(npuArch));
         return nullptr;
     }
 

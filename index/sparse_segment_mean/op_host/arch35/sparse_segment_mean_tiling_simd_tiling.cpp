@@ -48,7 +48,8 @@ std::set<int64_t> ComputeFactors(int64_t usedCoreNum)
     return result;
 }
 
-void AutoTilingRowCol(int64_t& rowTileNum, int64_t& colTileNum, int64_t usedCoreNum, int64_t rowTotalNum, int64_t colTotalNum, int64_t inputBytes, int64_t segmentNum)
+void AutoTilingRowCol(int64_t& rowTileNum, int64_t& colTileNum, int64_t usedCoreNum, int64_t rowTotalNum,
+                      int64_t colTotalNum, int64_t inputBytes, int64_t segmentNum)
 {
     int64_t tmpEleNum = BASE_BLOCK_ALIGN / sizeof(float);
     int64_t colBlockTotalNum = (colTotalNum + tmpEleNum - 1) / tmpEleNum;
@@ -94,28 +95,32 @@ void AutoTilingRowCol(int64_t& rowTileNum, int64_t& colTileNum, int64_t usedCore
         // 如果segmentId平均重复度大于等于8,确保每个核处理的列不低于4k
         int64_t minColNum = SIZE_4K / inputBytes;
 
-        while (allTiling.size() > 1 && colTotalNum / allTiling[0][1] < std::min(minColNum, colTotalNum) && Ops::Base::CeilDiv(rowTotalNum, allTiling[0][0]) > THRESHOLD_4K) {
+        while (allTiling.size() > 1 && colTotalNum / allTiling[0][1] < std::min(minColNum, colTotalNum) &&
+               Ops::Base::CeilDiv(rowTotalNum, allTiling[0][0]) > THRESHOLD_4K) {
             allTiling.erase(allTiling.begin());
         }
     } else if (rowTotalNum / segmentNum >= TWO) {
         // 如果segmentId平均重复度大于等于2,确保每个核处理的列不低于8k
         int64_t minColNum = SIZE_8K / inputBytes;
 
-        while (allTiling.size() > 1 && colTotalNum / allTiling[0][1] < std::min(minColNum, colTotalNum) && Ops::Base::CeilDiv(rowTotalNum, allTiling[0][0]) > THRESHOLD_8K) {
+        while (allTiling.size() > 1 && colTotalNum / allTiling[0][1] < std::min(minColNum, colTotalNum) &&
+               Ops::Base::CeilDiv(rowTotalNum, allTiling[0][0]) > THRESHOLD_8K) {
             allTiling.erase(allTiling.begin());
         }
     } else if (rowTotalNum / segmentNum >= 1) {
         // 如果segmentId平均重复度大于等于1,确保每个核处理的列不低于9k
         int64_t minColNum = SIZE_9K / inputBytes;
 
-        while (allTiling.size() > 1 && colTotalNum / allTiling[0][1] < std::min(minColNum, colTotalNum) && Ops::Base::CeilDiv(rowTotalNum, allTiling[0][0]) > THRESHOLD_9K) {
+        while (allTiling.size() > 1 && colTotalNum / allTiling[0][1] < std::min(minColNum, colTotalNum) &&
+               Ops::Base::CeilDiv(rowTotalNum, allTiling[0][0]) > THRESHOLD_9K) {
             allTiling.erase(allTiling.begin());
         }
     } else {
         // 其他情况，确保每个核处理的列不低于10k
         int64_t minColNum = SIZE_10K / inputBytes;
 
-        while (allTiling.size() > 1 && colTotalNum / allTiling[0][1] < std::min(minColNum, colTotalNum) && Ops::Base::CeilDiv(rowTotalNum, allTiling[0][0]) > THRESHOLD_10K) {
+        while (allTiling.size() > 1 && colTotalNum / allTiling[0][1] < std::min(minColNum, colTotalNum) &&
+               Ops::Base::CeilDiv(rowTotalNum, allTiling[0][0]) > THRESHOLD_10K) {
             allTiling.erase(allTiling.begin());
         }
     }
@@ -165,12 +170,14 @@ void SparseSegmentMeanSimdTiling::DoBlockTiling()
     int64_t rowTotalNum = inputData.outterSize;
     int64_t colTotalNum = inputData.innerSize;
 
-    AutoTilingRowCol(rowTileNum, colTileNum, usedCoreNum, rowTotalNum, colTotalNum, inputData.inputBytes, inputData.segmentNum);
+    AutoTilingRowCol(rowTileNum, colTileNum, usedCoreNum, rowTotalNum, colTotalNum, inputData.inputBytes,
+                     inputData.segmentNum);
 
     // 如果自动分核完后，平均一个核处理的索引个数小于5，则可用核数减半
     if (Ops::Base::CeilDiv(inputData.outterSize, rowTileNum) < std::min(MIN_INDICES_NUM, inputData.outterSize)) {
         usedCoreNum /= TWO;
-        AutoTilingRowCol(rowTileNum, colTileNum, usedCoreNum, rowTotalNum, colTotalNum, inputData.inputBytes, inputData.segmentNum);
+        AutoTilingRowCol(rowTileNum, colTileNum, usedCoreNum, rowTotalNum, colTotalNum, inputData.inputBytes,
+                         inputData.segmentNum);
     }
 
     splitData.normalCoreIndicesNum = Ops::Base::CeilDiv(rowTotalNum, rowTileNum);
@@ -200,30 +207,30 @@ void SparseSegmentMeanSimdTiling::PrintSplitData() const
     OP_LOGD("SparseSegmentMeanSimd", "[SparseSegmentMeanSimd] PrintSplitData start running");
 
     std::ostringstream info;
-    info << "splitData.usedCoreNum: " << splitData.usedCoreNum << std::endl;
+    info << "splitData.usedCoreNum: " << splitData.usedCoreNum << ", ";
 
-    info << "splitData.normalCoreInnerNum: " << splitData.normalCoreInnerNum << std::endl;
-    info << "splitData.innerOuter: " << splitData.innerOuter << std::endl;
-    info << "splitData.tailCoreInnerNum: " << splitData.tailCoreInnerNum << std::endl;
+    info << "splitData.normalCoreInnerNum: " << splitData.normalCoreInnerNum << ", ";
+    info << "splitData.innerOuter: " << splitData.innerOuter << ", ";
+    info << "splitData.tailCoreInnerNum: " << splitData.tailCoreInnerNum << ", ";
 
-    info << "splitData.normalCoreIndicesNum: " << splitData.normalCoreIndicesNum << std::endl;
-    info << "splitData.indicesOuter: " << splitData.indicesOuter << std::endl;
-    info << "splitData.tailCoreIndicesNum: " << splitData.tailCoreIndicesNum << std::endl;
+    info << "splitData.normalCoreIndicesNum: " << splitData.normalCoreIndicesNum << ", ";
+    info << "splitData.indicesOuter: " << splitData.indicesOuter << ", ";
+    info << "splitData.tailCoreIndicesNum: " << splitData.tailCoreIndicesNum << ", ";
 
-    info << "splitData.xBufferSize: " << splitData.xBufferSize << std::endl;
-    info << "splitData.yBufferSize: " << splitData.yBufferSize << std::endl;
-    info << "splitData.sharedTmpBufferSize: " << splitData.sharedTmpBufferSize << std::endl;
+    info << "splitData.xBufferSize: " << splitData.xBufferSize << ", ";
+    info << "splitData.yBufferSize: " << splitData.yBufferSize << ", ";
+    info << "splitData.sharedTmpBufferSize: " << splitData.sharedTmpBufferSize << ", ";
 
-    info << "splitData.normalCoreProcessNumForClear: " << splitData.normalCoreProcessNumForClear << std::endl;
-    info << "splitData.tailCoreProcessNumForClear: " << splitData.tailCoreProcessNumForClear << std::endl;
-    info << "splitData.usedCoreNumForClear: " << splitData.usedCoreNumForClear << std::endl;
+    info << "splitData.normalCoreProcessNumForClear: " << splitData.normalCoreProcessNumForClear << ", ";
+    info << "splitData.tailCoreProcessNumForClear: " << splitData.tailCoreProcessNumForClear << ", ";
+    info << "splitData.usedCoreNumForClear: " << splitData.usedCoreNumForClear << ", ";
 
-    info << "splitData.perCoreInnerElements: " << splitData.perCoreInnerElements << std::endl;
-    info << "splitData.tailCoreInnerElements: " << splitData.tailCoreInnerElements << std::endl;
-    info << "splitData.usedCoreNumForMulCore: " << splitData.usedCoreNumForMulCore << std::endl;
-    info << "splitData.inBufferSize: " << splitData.inBufferSize << std::endl;
-    info << "splitData.outBufferSize: " << splitData.outBufferSize << std::endl;
-    info << "splitData.workspaceBufferSize: " << splitData.workspaceBufferSize << std::endl;
+    info << "splitData.perCoreInnerElements: " << splitData.perCoreInnerElements << ", ";
+    info << "splitData.tailCoreInnerElements: " << splitData.tailCoreInnerElements << ", ";
+    info << "splitData.usedCoreNumForMulCore: " << splitData.usedCoreNumForMulCore << ", ";
+    info << "splitData.inBufferSize: " << splitData.inBufferSize << ", ";
+    info << "splitData.outBufferSize: " << splitData.outBufferSize << ", ";
+    info << "splitData.workspaceBufferSize: " << splitData.workspaceBufferSize << ", ";
 
     OP_LOGI("SparseSegmentMeanSimd", "%s", info.str().c_str());
 }

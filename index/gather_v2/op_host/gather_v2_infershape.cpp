@@ -114,7 +114,7 @@ static ge::graphStatus GatherCommonInfer(gert::InferShapeContext* context, const
                                          const gert::Shape* indies_shape, gert::Shape* out_shape,
                                          GatherInfo& gather_info)
 {
-    OP_LOGD(context->GetNodeName(), "GatherCommonInfer infershape impl is begin");
+    OP_LOGD(context->GetNodeName(), "Starting GatherCommonInfer shape inference.");
     auto attrs = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const auto* batchdims = attrs->GetAttrPointer<int64_t>(gather_info.index_batch_dims);
@@ -137,7 +137,7 @@ static ge::graphStatus GatherCommonInfer(gert::InferShapeContext* context, const
 
     // Adapt the scene of scalar input, set it's shape to (1,)
     if (x_shape->IsScalar()) {
-        OP_LOGD(context->GetNodeName(), "GatherCommonInfer x_shape is scalar, set it's shape to (1,)");
+        OP_LOGD(context->GetNodeName(), "GatherCommonInfer treats scalar x as shape [1].");
         real_x_shape.AppendDim(1);
         x_real_dim_cnt = 1;
         gather_info.x_real_dim_cnt = 1;
@@ -169,8 +169,6 @@ static ge::graphStatus GatherCommonInfer(gert::InferShapeContext* context, const
 
 static ge::graphStatus InferShapeForGatherV2(gert::InferShapeContext* context)
 {
-    OP_LOGI(context->GetNodeName(), "***runtime2.0 inferShape***");
-    OP_LOGD(context->GetNodeName(), "infershape is begin");
     auto x_shape = context->GetInputShape(INPUT_IDX_X);
     OP_CHECK_NULL_WITH_CONTEXT(context, x_shape);
     int64_t x_real_dim_cnt = x_shape->GetDimNum();
@@ -235,7 +233,6 @@ static ge::graphStatus InferShapeForGatherV2(gert::InferShapeContext* context)
 
 static ge::graphStatus InferShapeForGather(gert::InferShapeContext* context)
 {
-    OP_LOGD(context->GetNodeName(), "infershape is begin");
     auto x_shape = context->GetInputShape(INPUT_IDX_X);
     OP_CHECK_NULL_WITH_CONTEXT(context, x_shape);
     int64_t x_real_dim_cnt = x_shape->GetDimNum();

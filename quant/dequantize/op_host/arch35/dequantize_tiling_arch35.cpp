@@ -238,6 +238,18 @@ bool CalcPerBufferLayout(int64_t ub_per_core, int64_t phys_nodes, int64_t dtype_
     return true;
 }
 
+static bool CalcDequantizeBufferLayout(const gert::TilingContext* context, uint64_t ubSize, PerBufferLayout& layout)
+{
+    if (CalcPerBufferLayout(static_cast<int64_t>(ubSize), kPhysNodes, kOutputDtypeSize, layout)) {
+        return true;
+    }
+    constexpr int64_t alignedBufferBytes = (kOutputDtypeSize + kUbAlignBytes - 1) / kUbAlignBytes * kUbAlignBytes;
+    const int64_t minUbBytes = GetMetadataBytes() + kPhysNodes * alignedBufferBytes;
+    OP_LOGE(context->GetNodeName(), "Dequantize tiling requires at least %ld UB bytes per core, but got %lu bytes.",
+            minUbBytes, ubSize);
+    return false;
+}
+
 bool FindSplitAxis(const std::vector<int64_t>& max_bro_shape, const PerBufferLayout& layout, SplitResult& out)
 {
     if (layout.elems <= 0 || layout.bytes <= 0 || max_bro_shape.empty()) {
@@ -355,15 +367,13 @@ ge::graphStatus DequantizeTiling::ValidateCompileInfo()
 {
     auto compileInfo = static_cast<const DequantizeCompileInfo*>(ctx_->GetCompileInfo());
     OP_CHECK_NULL_WITH_CONTEXT(ctx_, compileInfo);
-    OP_CHECK_IF(
-        compileInfo->coreNum == 0,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(ctx_->GetNodeName(), "compileInfo.coreNum",
-                                              std::to_string(compileInfo->coreNum), "core number must be positive"),
-        return ge::GRAPH_FAILED);
-    OP_CHECK_IF(static_cast<int64_t>(compileInfo->ubSize) <= GetMetadataBytes(),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(ctx_->GetNodeName(), "compileInfo.ubSize",
-                                                      std::to_string(compileInfo->ubSize),
-                                                      "unified buffer size must be greater than metadata"),
+    OP_CHECK_IF(compileInfo->coreNum == 0,
+                OP_LOGE(ctx_, "Dequantize: Expected a positive platform AIV core count, but got 0."),
+                return ge::GRAPH_FAILED);
+    const int64_t metadataBytes = GetMetadataBytes();
+    OP_CHECK_IF(static_cast<int64_t>(compileInfo->ubSize) <= metadataBytes,
+                OP_LOGE(ctx_->GetNodeName(), "Platform UB size must exceed %ld metadata bytes, but got %lu bytes.",
+                        metadataBytes, compileInfo->ubSize),
                 return ge::GRAPH_FAILED);
     return GRAPH_SUCCESS;
 }
@@ -409,10 +419,13 @@ ge::graphStatus DequantizeTiling::ReadAndValidateShapes()
             return GRAPH_FAILED;
         }
     }
-    OP_CHECK_IF(raw_output_shapes_[kYIndex] != raw_input_shapes_[kXIndex],
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(ctx_->GetNodeName(), kOutputName, "output shape",
-                                                      "output shape must equal x shape"),
-                return ge::GRAPH_FAILED);
+    const auto& outputShape = raw_output_shapes_[kYIndex];
+    const auto& inputShape = raw_input_shapes_[kXIndex];
+    OP_CHECK_IF(
+        outputShape != inputShape,
+        OP_LOGE_FOR_INVALID_SHAPE(ctx_->GetNodeName(), kOutputName, Arr2String(outputShape.data(), outputShape.size()),
+                                  Arr2String(inputShape.data(), inputShape.size())),
+        return ge::GRAPH_FAILED);
     auto xShape = ctx_->GetInputShape(kXIndex);
     OP_CHECK_NULL_WITH_CONTEXT(ctx_, xShape);
     x_numel_ = xShape->GetStorageShape().GetShapeSize();
@@ -542,15 +555,16 @@ ge::graphStatus DequantizeTiling::BuildAndValidateBroadcast()
         max_bro_shape_ = normal_input_shapes_[kXIndex];
     }
     rank_ = static_cast<int64_t>(max_bro_shape_.size());
-    OP_CHECK_IF(!CheckBroadcastShape(normal_input_shapes_, normal_output_shapes_, rank_, ctx_->GetNodeName()),
-                OP_LOGE_WITHOUT_REPORT(ctx_->GetNodeName(), "check broadcast shape failed"), return ge::GRAPH_FAILED);
+    if (!CheckBroadcastShape(normal_input_shapes_, normal_output_shapes_, rank_, ctx_->GetNodeName())) {
+        return ge::GRAPH_FAILED;
+    }
     return GRAPH_SUCCESS;
 }
 
 void DequantizeTiling::LogShapeInfo()
 {
     auto compileInfo = static_cast<const DequantizeCompileInfo*>(ctx_->GetCompileInfo());
-    OP_LOGI(ctx_->GetNodeName(), "GetShapeInfo done rank %ld dtype %ld mode %s ub %lu core %lu", rank_,
+    OP_LOGI(ctx_->GetNodeName(), "GetShapeInfo done rank %ld dtype %ld mode %s UB %lu bytes cores %lu", rank_,
             static_cast<int64_t>(dtype_x_), mode_.c_str(), compileInfo->ubSize, compileInfo->coreNum);
 }
 
@@ -628,11 +642,7 @@ bool DequantizeTiling::PrepareSplit(DequantizeTilingData<R>* tiling, int64_t& pe
         return false;
     }
     PerBufferLayout layout;
-    if (!CalcPerBufferLayout(static_cast<int64_t>(compileInfo->ubSize), kPhysNodes, kOutputDtypeSize, layout)) {
-        ReportTilingStageError(ctx_->GetNodeName(),
-                               "PrepareSplit: UB layout calc failed, ubSize too small: ubSize " +
-                                   std::to_string(compileInfo->ubSize) + ", required bytes " +
-                                   std::to_string(GetMetadataBytes() + kPhysNodes * kUbAlignBytes));
+    if (!CalcDequantizeBufferLayout(ctx_, compileInfo->ubSize, layout)) {
         return false;
     }
     if (!FindSplitAxis(max_bro_shape_, layout, tiling->split)) {
@@ -640,7 +650,8 @@ bool DequantizeTiling::PrepareSplit(DequantizeTilingData<R>* tiling, int64_t& pe
         return false;
     }
     if (!MultiCoreSplit(max_bro_shape_, tiling->split, static_cast<int64_t>(compileInfo->coreNum), tiling->multicore)) {
-        ReportTilingStageError(ctx_->GetNodeName(), "PrepareSplit: multi-core split failed");
+        OP_LOGE(ctx_, "Dequantize: Multi-core split failed for shape %s with %lu AIV cores.",
+                Arr2String(max_bro_shape_.data(), rank_).c_str(), compileInfo->coreNum);
         return false;
     }
     per_buf_bytes = layout.bytes;
@@ -711,21 +722,13 @@ ge::graphStatus DequantizeTiling::DoTilingAndSet()
         auto compileInfo = static_cast<const DequantizeCompileInfo*>(ctx_->GetCompileInfo());
         OP_CHECK_NULL_WITH_CONTEXT(ctx_, compileInfo);
         PerBufferLayout layout;
-        OP_CHECK_IF(
-            !CalcPerBufferLayout(static_cast<int64_t>(compileInfo->ubSize), kPhysNodes, kOutputDtypeSize, layout),
-            ReportTilingStageError(ctx_->GetNodeName(),
-                                   "empty tensor tiling: UB layout calc failed, ubSize too small: ubSize " +
-                                       std::to_string(compileInfo->ubSize) + ", required bytes " +
-                                       std::to_string(GetMetadataBytes() + kPhysNodes * kUbAlignBytes)),
-            return ge::GRAPH_FAILED);
+        if (!CalcDequantizeBufferLayout(ctx_, compileInfo->ubSize, layout)) {
+            return ge::GRAPH_FAILED;
+        }
         tiling->split = {0, 0, 1, 0};
         tiling->multicore = {1, 1, 1, 0};
-        FillShapeAndStrideTiling(tiling);
-        FillScalarTiling(tiling, layout.bytes);
-        LogTilingData(tiling);
-        return GRAPH_SUCCESS;
-    }
-    if (!PrepareSplit(tiling, per_buf_bytes)) {
+        per_buf_bytes = layout.bytes;
+    } else if (!PrepareSplit(tiling, per_buf_bytes)) {
         return ge::GRAPH_FAILED;
     }
     FillShapeAndStrideTiling(tiling);

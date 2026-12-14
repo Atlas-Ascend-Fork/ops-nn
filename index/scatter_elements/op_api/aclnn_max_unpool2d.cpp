@@ -108,8 +108,7 @@ static bool CheckOutputSize(const aclTensor* self, const aclIntArray* outputSize
     }
     for (size_t i = 0; i < size; ++i) {
         if ((*outputSize)[i] <= 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outputSize value should be greater than 0, but the sizes of %zu is %ld.",
-                    i, (*outputSize)[i]);
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outputSize[%zu] must be positive, but got %ld.", i, (*outputSize)[i]);
             return false;
         }
     }

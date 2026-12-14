@@ -130,8 +130,7 @@ static inline bool CheckOutShape(const aclTensor* self, int64_t dim, const aclTe
     return true;
 }
 
-static inline bool CheckShape(const aclTensor* self, int64_t dim, const aclTensor* index, int64_t batchDims,
-                              const aclTensor* out)
+static inline bool CheckShape(const aclTensor* self, int64_t& dim, const aclTensor* index, const aclTensor* out)
 {
     // self、index、out的数据维度不能超过8
     OP_CHECK_MAX_DIM(self, MAX_DIM_LEN, return false);
@@ -151,7 +150,7 @@ static inline bool CheckShape(const aclTensor* self, int64_t dim, const aclTenso
         dim += selfDimSize;
     }
 
-    return CheckOutShape(self, dim, index, batchDims, out);
+    return true;
 }
 
 static inline bool CheckDimAndBatchdims(const aclTensor* self, int64_t dim, const aclTensor* index, int64_t batchDims)
@@ -169,24 +168,28 @@ static inline bool CheckDimAndBatchdims(const aclTensor* self, int64_t dim, cons
     }
     if (batchDims != 0) {
         if (batchDims < -indicesDimSize || batchDims > indicesDimSize) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "aclnnGatherV3, batchDims is invalid.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "aclnnGatherV3: batchDims must be in [%ld, %ld], but got %ld.",
+                    -indicesDimSize, indicesDimSize, batchDims);
             return false;
         }
         if (batchDims < 0) {
             batchDims += indicesDimSize;
         }
         if (batchDims >= selfDimSize) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "aclnnGatherV3, batchDims must be less than rank(self).");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "aclnnGatherV3: batchDims %ld must be less than self rank %ld.", batchDims,
+                    selfDimSize);
             return false;
         }
         if (batchDims > dim) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "aclnnGatherV3, batchDims must be less than or equal to dim.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "aclnnGatherV3: batchDims %ld must be less than or equal to dim %ld.",
+                    batchDims, dim);
             return false;
         }
         for (int64_t i = 0; i < batchDims; i++) {
             if (self->GetViewShape().GetDim(i) != index->GetViewShape().GetDim(i)) {
                 OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                        "aclnnGatherV3, self.shape[:batch_dims] should be equal to indices.shape[:batch_dims].");
+                        "aclnnGatherV3: self and indices must match at batch axis %ld, but got %ld and %ld.", i,
+                        self->GetViewShape().GetDim(i), index->GetViewShape().GetDim(i));
                 return false;
             }
         }
@@ -205,18 +208,21 @@ static aclnnStatus CheckParams(const aclTensor* self, int64_t dim, const aclTens
     CHECK_RET(CheckDtypeValid(self, index, out), ACLNN_ERR_PARAM_INVALID);
 
     // 3. 检查shape是否满足约束
-    CHECK_RET(CheckShape(self, dim, index, batchDims, out), ACLNN_ERR_PARAM_INVALID);
+    int64_t normalizedDim = dim;
+    CHECK_RET(CheckShape(self, normalizedDim, index, out), ACLNN_ERR_PARAM_INVALID);
+
+    const bool isRegbase = Ops::NN::AclnnUtil::IsRegbase();
+    if (isRegbase) {
+        CHECK_RET(CheckDimAndBatchdims(self, dim, index, batchDims), ACLNN_ERR_PARAM_INVALID);
+    }
+    CHECK_RET(CheckOutShape(self, normalizedDim, index, batchDims, out), ACLNN_ERR_PARAM_INVALID);
 
     // 4. 检查format是否满足约束
     CheckFormat(self, index, out);
 
-    if (Ops::NN::AclnnUtil::IsRegbase()) {
-        CHECK_RET(CheckDimAndBatchdims(self, dim, index, batchDims), ACLNN_ERR_PARAM_INVALID);
-    } else {
-        if (dim != 0 || batchDims != 0 || mode != 1) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Currently, only dim=0, batchDims=0, and mode=1 are supported.");
-            return ACLNN_ERR_PARAM_INVALID;
-        }
+    if (!isRegbase && (dim != 0 || batchDims != 0 || mode != 1)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Currently, only dim=0, batchDims=0, and mode=1 are supported.");
+        return ACLNN_ERR_PARAM_INVALID;
     }
 
     auto xsize = ge::GetSizeByDataType(self->GetDataType());

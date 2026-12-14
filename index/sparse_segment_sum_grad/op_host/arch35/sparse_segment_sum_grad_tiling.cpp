@@ -37,9 +37,11 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum <= 0, OP_LOGE(context, "Expected a positive AIV core count, but got %ld.", coreNum),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "Expected a positive UB capacity, but got 0 bytes."),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -183,20 +185,28 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
 
 static ge::graphStatus SparseSegmentSumGradTilingFunc(gert::TilingContext* context)
 {
-    OP_CHECK_IF(CheckInputDtype(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "CheckInputDtype error"),
-                return ge::GRAPH_FAILED);
+    auto status = CheckInputDtype(context);
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
+    }
 
-    uint64_t ubSize;
+    uint64_t ubSize = 0;
     int64_t coreNum;
-    OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+    status = GetPlatformInfo(context, ubSize, coreNum);
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
+    }
 
     int64_t n, innerSize, outputDim0, totalOutputElements;
-    OP_CHECK_IF(GetShapeInfo(context, n, innerSize, outputDim0, totalOutputElements) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetShapeInfo error"), return ge::GRAPH_FAILED);
+    status = GetShapeInfo(context, n, innerSize, outputDim0, totalOutputElements);
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
+    }
 
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
-                return ge::GRAPH_FAILED);
+    status = GetWorkspaceSize(context);
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
+    }
 
     int64_t needCoreNum64 = (n == 0) ? 1 : std::min(coreNum, n);
     if (needCoreNum64 > static_cast<int64_t>(coreNum)) {
@@ -209,9 +219,11 @@ static ge::graphStatus SparseSegmentSumGradTilingFunc(gert::TilingContext* conte
 
     SparseSegmentSumGradTilingData* tiling = context->GetTilingData<SparseSegmentSumGradTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
+    const auto result = memset_s(tiling, sizeof(*tiling), 0, sizeof(*tiling));
     OP_CHECK_IF(
-        memset_s(tiling, sizeof(SparseSegmentSumGradTilingData), 0, sizeof(SparseSegmentSumGradTilingData)) != EOK,
-        OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
+        result != EOK,
+        OP_LOGE(context, "Failed to clear %zu bytes of tiling data, memset_s status %d.", sizeof(*tiling), result),
+        return ge::GRAPH_FAILED);
 
     tiling->N = n;
     tiling->innerSize = innerSize;
@@ -226,12 +238,16 @@ static ge::graphStatus SparseSegmentSumGradTilingFunc(gert::TilingContext* conte
     context->SetTilingKey(tilingKey);
 
     OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-                OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
-    auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
-                OP_LOGE(context, "SetLocalMemorySize failed, ubSize=%lu, DCACHE_SIZE=%u, STATIC_UB_ESTIMATE=%u", ubSize,
-                        DCACHE_SIZE, STATIC_UB_ESTIMATE),
+                OP_LOGE(context, "UB size must exceed %lu reserved bytes, but got %lu bytes.",
+                        static_cast<uint64_t>(DCACHE_SIZE + STATIC_UB_ESTIMATE), ubSize),
                 return ge::GRAPH_FAILED);
+    auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
+    OP_CHECK_IF(
+        (res != ge::GRAPH_SUCCESS),
+        OP_LOGE(context,
+                "SetLocalMemorySize failed with status %u. UB: %lu bytes, D-cache: %u bytes, static buffers: %u bytes.",
+                res, ubSize, DCACHE_SIZE, STATIC_UB_ESTIMATE),
+        return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }

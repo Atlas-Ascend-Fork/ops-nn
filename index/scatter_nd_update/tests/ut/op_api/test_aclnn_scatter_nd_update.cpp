@@ -7,15 +7,19 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <algorithm>
 #include <vector>
 #include <array>
 #include "gtest/gtest.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+#include "op_host/op_const_def_nn.h"
 
 #include "../../../op_api/aclnn_scatter_nd_update.h"
 
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
+#include "opdev/platform.h"
 
 using namespace std;
 
@@ -24,6 +28,17 @@ protected:
     static void SetUpTestCase() { cout << "ScatterNdUpdate Test Setup" << endl; }
     static void TearDownTestCase() { cout << "ScatterNdUpdate Test TearDown" << endl; }
 };
+
+TEST_F(l2_scatter_nd_update_test, supports_index_depth_eight_on_regbase)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    const auto varRef = TensorDesc({2, 3, 2, 4, 3, 2, 3, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    const auto indices = TensorDesc({1, 8}, ACL_INT64, ACL_FORMAT_ND);
+    const auto updates = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnScatterNdUpdate, INPUT(varRef, indices, updates), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
 
 TEST_F(l2_scatter_nd_update_test, case_1)
 {
@@ -275,4 +290,26 @@ TEST_F(l2_scatter_nd_update_test, ascend910B2_case_view_stride0_indexdim2_int64)
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_scatter_nd_update_test, rejects_noncontiguous_hifloat4_updates)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_9201);
+    const auto dtype = static_cast<aclDataType>(Ops::NN::DT_HIFLOAT4);
+    const auto var = TensorDesc({4, 8}, dtype, ACL_FORMAT_ND);
+    const auto indices = TensorDesc({2, 1}, ACL_INT64, ACL_FORMAT_ND);
+    const auto updates = TensorDesc({2, 8}, dtype, ACL_FORMAT_ND, {16, 1}, 0, {4, 8});
+    auto ut = OP_API_UT(aclnnScatterNdUpdate, INPUT(var, indices, updates), OUTPUT());
+    auto& manager = ErrorManager::GetInstance();
+    manager.GenWorkStreamIdDefault();
+    (void)manager.GetRawErrorMessages();
+
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    const auto reports = manager.GetRawErrorMessages();
+    const auto firstOpReport = std::find_if(reports.begin(), reports.end(),
+                                            [](const auto& item) { return item.error_id.compare(0, 2, "EZ") == 0; });
+    ASSERT_NE(firstOpReport, reports.end());
+    EXPECT_EQ(firstOpReport->error_id, "EZ1001");
+    EXPECT_NE(firstOpReport->error_message.find("HiFloat4 varRef and updates must be contiguous"), std::string::npos);
 }
