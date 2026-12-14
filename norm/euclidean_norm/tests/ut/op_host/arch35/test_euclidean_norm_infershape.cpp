@@ -11,8 +11,11 @@
 #include <gtest/gtest.h>
 #include <vector>
 #include <memory>
+#include <map>
+#include <string>
 
 #include "log/log.h"
+#include "base/err_mgr.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
 #include "exe_graph/runtime/tensor.h"
@@ -35,6 +38,79 @@ std::unique_ptr<uint8_t[]> MakeAxesConstTensor(const std::vector<int32_t>& axes)
         dataPtr[i] = axes[i];
     }
     return holder;
+}
+
+// 构造一个 1-D int64 const tensor，shape=(N,)，内容 = axes
+std::unique_ptr<uint8_t[]> MakeAxesConstTensorInt64(const std::vector<int64_t>& axes)
+{
+    size_t totalSize = 0;
+    auto holder = gert::Tensor::CreateFollowing(static_cast<int64_t>(axes.size()), ge::DT_INT64, totalSize);
+    auto* t = reinterpret_cast<gert::Tensor*>(holder.get());
+    t->MutableStorageShape().SetDimNum(1);
+    t->MutableStorageShape().SetDim(0, static_cast<int64_t>(axes.size()));
+    t->MutableOriginShape().SetDimNum(1);
+    t->MutableOriginShape().SetDim(0, static_cast<int64_t>(axes.size()));
+    auto* dataPtr = reinterpret_cast<int64_t*>(holder.get() + sizeof(gert::Tensor));
+    for (size_t i = 0; i < axes.size(); ++i) {
+        dataPtr[i] = axes[i];
+    }
+    return holder;
+}
+
+// 越界 / 重复 axes 的正式错误首报看护（与 tiling 侧 CheckAxesReport 同口径）：
+//   infershape 是 GEIR 通路的首个校验门，须与 tiling 同报 EZ0026（param_name=axes），
+//   且同一故障只首报一次。
+void CheckInferAxesReport(ge::DataType axesDtype, const std::vector<int64_t>& axes, ge::graphStatus expected,
+                          const std::string& actual, const std::string& reason)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("EuclideanNorm")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    // x shape = (4, 64)，axes 合法值域 [-2, 2)
+    gert::StorageShape xShape = {{4, 64}, {4, 64}};
+    gert::StorageShape outShape;
+    std::vector<int32_t> axes32(axes.begin(), axes.end());
+    auto axesHolder = (axesDtype == ge::DT_INT64) ? MakeAxesConstTensorInt64(axes) : MakeAxesConstTensor(axes32);
+    auto* axesTensor = reinterpret_cast<gert::Tensor*>(axesHolder.get());
+
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType("EuclideanNorm")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes(std::vector<void*>{static_cast<void*>(&xShape), static_cast<void*>(axesTensor)})
+                      .OutputShapes({&outShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, axesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"keep_dims", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .Build();
+
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), expected);
+    auto messages = error_message::GetErrMgrRawErrorMessages();
+    if (expected == ge::GRAPH_SUCCESS) {
+        EXPECT_TRUE(messages.empty());
+        return;
+    }
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), "EZ0026");
+    ASSERT_EQ(message.args_key.size(), 4U);
+    ASSERT_EQ(message.args_value.size(), 4U);
+    std::map<std::string, std::string> arguments;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        ASSERT_NE(message.args_key[i], nullptr);
+        ASSERT_NE(message.args_value[i], nullptr);
+        EXPECT_TRUE(arguments.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    EXPECT_EQ(arguments.at("param_name"), "axes");
+    EXPECT_FALSE(arguments.at("op_name").empty());
+    EXPECT_EQ(arguments.at("incorrect_value"), actual);
+    EXPECT_EQ(arguments.at("reason"), reason);
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
 } // namespace
 
@@ -133,6 +209,34 @@ TEST_F(EuclideanNormInfershape, infershape_invalid_duplicate_axes)
 
     EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
+
+TEST_F(EuclideanNormInfershape, infershape_axes_positive_out_of_range_reports_formal_error)
+{
+    CheckInferAxesReport(ge::DT_INT32, {2}, ge::GRAPH_FAILED, "2", "axes[0] must be in [-2, 2) for input rank 2");
+}
+
+TEST_F(EuclideanNormInfershape, infershape_axes_negative_out_of_range_reports_formal_error)
+{
+    CheckInferAxesReport(ge::DT_INT32, {-3}, ge::GRAPH_FAILED, "-3", "axes[0] must be in [-2, 2) for input rank 2");
+}
+
+TEST_F(EuclideanNormInfershape, infershape_axes_int64_out_of_range_reports_formal_error)
+{
+    // issue #62 现场形态：rank < 8 的 x 配上用例统一声明的 axes 上边界 7（int64 axes 分支）
+    CheckInferAxesReport(ge::DT_INT64, {7}, ge::GRAPH_FAILED, "7", "axes[0] must be in [-2, 2) for input rank 2");
+}
+
+TEST_F(EuclideanNormInfershape, infershape_axes_normalized_duplicate_reports_original_value)
+{
+    CheckInferAxesReport(ge::DT_INT32, {1, -1}, ge::GRAPH_FAILED, "-1",
+                         "axes[1] normalizes to duplicate axis 1 for input rank 2");
+}
+
+TEST_F(EuclideanNormInfershape, infershape_axes_negative_lower_boundary_remains_valid)
+{
+    CheckInferAxesReport(ge::DT_INT32, {-2}, ge::GRAPH_SUCCESS, "", "");
+}
+
 TEST_F(EuclideanNormInfershape, infershape_scalar_keepdims_true_stays_scalar)
 {
     auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("EuclideanNorm")->infer_shape;

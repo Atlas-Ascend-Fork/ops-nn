@@ -62,6 +62,7 @@ static constexpr int32_t kMaxAxisNum = MAX_PATTERN_RANK;
 // UB 分配预算常量（与设计文档对应）
 static constexpr int64_t kCacheBufBytes = 16 * 1024; // cacheBuf 固定 16 KB
 static constexpr int64_t kFp32Bytes = 4;             // ComputeT = fp32
+static constexpr int64_t kInt64Bytes = 8;            // int32 输入的 ComputeT = int64
 static constexpr int64_t kDbFactor = 2;              // 主链路 DB
 static constexpr int64_t kNPreReuse = 1;             // x 单输入，自身复用槽
 static constexpr int64_t kNPreParallel = 0;          // 无并行槽
@@ -89,10 +90,12 @@ struct EuclideanNormCtx {
 
     // 输入
     ge::DataType xDtype = ge::DT_UNDEFINED;
-    int64_t dtypeSize = 0;           // sizeof(D_T)
-    int32_t xOrigRank = 0;           // 原始 x rank（0-D 规格化之前；axes 值域按它校验，FR-04）
-    std::vector<int64_t> xShape;     // x 各维 size（0-D 已规格化为 [1]）
-    std::vector<int64_t> reduceAxes; // 归一化、排序、去重后的 reduce 轴下标集合
+    int64_t dtypeSize = 0;             // sizeof(D_T)
+    int64_t computeBytes = kFp32Bytes; // 中间计算元素宽度：int32 输入用 int64 精确累加，其余为 fp32
+    int64_t reservedUbBytes = 0;       // 四缓冲之外固定预留的 UB：int32 的精确开方兜底工作区
+    int32_t xOrigRank = 0;             // 原始 x rank（0-D 规格化之前；axes 值域按它校验，FR-04）
+    std::vector<int64_t> xShape;       // x 各维 size（0-D 已规格化为 [1]）
+    std::vector<int64_t> reduceAxes;   // 归一化、排序、去重后的 reduce 轴下标集合
 
     // 空 tensor 分类
     EuclideanNormEmptyKind emptyKind = EuclideanNormEmptyKind::NORMAL;
@@ -208,6 +211,8 @@ static ge::graphStatus GetShapeAndDtype(gert::TilingContext* context, EuclideanN
                                               "supported dtypes are FLOAT16, BF16, FLOAT and INT32"),
         return ge::GRAPH_FAILED);
     ctx.dtypeSize = static_cast<int64_t>(ge::GetSizeByDataType(ctx.xDtype));
+    ctx.computeBytes = (ctx.xDtype == ge::DT_INT32) ? kInt64Bytes : kFp32Bytes;
+    ctx.reservedUbBytes = (ctx.xDtype == ge::DT_INT32) ? kSqrtWorkUbBytes : 0;
     return ge::GRAPH_SUCCESS;
 }
 
@@ -582,9 +587,10 @@ static void ComputeAUbFactor(EuclideanNormCtx& ctx)
 // ─────────────────────────────────────────────────────────────────────────────
 static int64_t ComputeRiMax(const EuclideanNormCtx& ctx)
 {
-    const int64_t ubAvailable = ctx.ubSize - kCacheBufBytes;
+    const int64_t ubAvailable = ctx.ubSize - kCacheBufBytes - ctx.reservedUbBytes;
     const int64_t aUnit = ctx.aUbFactorAlign * ctx.innerAProdAlign;
-    const int64_t bytesPerRElem = (kDbFactor * kNPreReuse + kNPreParallel) * ctx.dtypeSize + kTmpBufCopies * kFp32Bytes;
+    const int64_t bytesPerRElem = (kDbFactor * kNPreReuse + kNPreParallel) * ctx.dtypeSize +
+                                  kTmpBufCopies * ctx.computeBytes;
     // FR-01：outBytes 与 kernel 实际 postReduceUbSize 同口径：
     //   post = CeilAlign(max(N_out × aUnit × dtypeSize, N_out × blockSize), blockSize)
     //   （原预算只按 N_out × aUnit × dtypeSize 估计，忽略 blockSize 下限与对齐，
@@ -705,8 +711,9 @@ static bool RIsFullyLoaded(const EuclideanNormCtx& ctx)
 //   rPaddedElems 必须用 padded R 计数，否则 burst tail 非对齐时 UB 实际占用 > 预算
 static int64_t SolveAFromUbBudget(const EuclideanNormCtx& ctx)
 {
-    const int64_t ubAvailable = ctx.ubSize - kCacheBufBytes;
-    const int64_t bytesPerRElem = (kDbFactor * kNPreReuse + kNPreParallel) * ctx.dtypeSize + kTmpBufCopies * kFp32Bytes;
+    const int64_t ubAvailable = ctx.ubSize - kCacheBufBytes - ctx.reservedUbBytes;
+    const int64_t bytesPerRElem = (kDbFactor * kNPreReuse + kNPreParallel) * ctx.dtypeSize +
+                                  kTmpBufCopies * ctx.computeBytes;
     const int64_t rPaddedElems = ctx.rUbFactorAlign * ctx.innerRProdAlign;
     // 不等式：aTotal × (rPaddedElems × bytesPerRElem + N_out × sizeof(D_T)) ≤ ubAvailable
     // FR-01：post 实际 = CeilAlign(max(aTotal × dtypeSize, N_out × blockSize), blockSize)
@@ -733,10 +740,10 @@ static ge::graphStatus ExpandAIfRFullyLoaded(gert::TilingContext* context, Eucli
         }
     }
     // cacheBuf 硬约束：
-    //   cacheCount × aTotal × sizeof(float) ≤ cacheBufUbSize
+    //   cacheCount × aTotal × sizeof(ComputeT) ≤ cacheBufUbSize
     // R 全载是进入本函数的前提（RIsFullyLoaded），此时 cacheCount = 1（rLoopCnt=1 → log2(1)+1=1）
-    // 因此 aTotal ≤ cacheBufUbSize / sizeof(float)，直接卡在 atmpNew 上
-    const int64_t cacheLaneLimit = kCacheBufBytes / kFp32Bytes;
+    // 因此 aTotal ≤ cacheBufUbSize / sizeof(ComputeT)，直接卡在 atmpNew 上
+    const int64_t cacheLaneLimit = kCacheBufBytes / ctx.computeBytes;
     int64_t atmpNew = std::min(SolveAFromUbBudget(ctx), totalA);
     atmpNew = std::min(atmpNew, cacheLaneLimit);
     const int64_t curATotal = ctx.aUbFactorAlign * ctx.innerAProdAlign;
@@ -834,7 +841,7 @@ static void ComputeUbSizes(EuclideanNormCtx& ctx)
     const int64_t unit = ctx.aUbFactorAlign * ctx.innerAProdAlign * ctx.rUbFactorAlign * ctx.innerRProdAlign;
     const int64_t aTotal = ctx.aUbFactorAlign * ctx.innerAProdAlign;
     ctx.preReduceUbSize = Ops::Base::CeilAlign(unit * ctx.dtypeSize, ctx.blockSize);
-    ctx.tmpBufUbSize = Ops::Base::CeilAlign(unit * kFp32Bytes, ctx.blockSize);
+    ctx.tmpBufUbSize = Ops::Base::CeilAlign(unit * ctx.computeBytes, ctx.blockSize);
     int64_t outRaw = aTotal * ctx.dtypeSize;
     // A=1 退化：outBuf 至少 N_out × blockSize
     outRaw = std::max(outRaw, kNOut * ctx.blockSize);
@@ -854,7 +861,8 @@ static void ComputeUbSizes(EuclideanNormCtx& ctx)
 static ge::graphStatus EnforceUbTotalBudget(gert::TilingContext* context, EuclideanNormCtx& ctx)
 {
     auto sum4 = [&ctx]() {
-        return 2 * ctx.preReduceUbSize + 2 * ctx.tmpBufUbSize + kCacheBufBytes + ctx.postReduceUbSize;
+        return 2 * ctx.preReduceUbSize + 2 * ctx.tmpBufUbSize + kCacheBufBytes + ctx.postReduceUbSize +
+               ctx.reservedUbBytes;
     };
     const int64_t bsAElem = ctx.blockSize / ctx.dtypeSize;
     const int32_t lastR = LastRAxisIdx(ctx);
@@ -923,8 +931,8 @@ static int64_t KernelCacheCount(int64_t rLoopCntTotal)
 // ─────────────────────────────────────────────────────────────────────────────
 static ge::graphStatus EnforceCacheBufConstraint(gert::TilingContext* context, EuclideanNormCtx& ctx)
 {
-    const int64_t cacheBufElems = kCacheBufBytes / kFp32Bytes; // = 4096 fp32
-    const int64_t laneAlignElems = ctx.blockSize / kFp32Bytes; // = kernel kBlockF32（同源 32B/4B）
+    const int64_t cacheBufElems = kCacheBufBytes / ctx.computeBytes; // fp32: 4096，int64: 2048
+    const int64_t laneAlignElems = ctx.blockSize / ctx.computeBytes; // = kernel kBlockC（同源 32B / 计算元素宽度）
     const int64_t bsAElem = ctx.blockSize / ctx.dtypeSize;
     const int32_t lastA = LastAAxisIdx(ctx);
     int32_t guard = 0;
@@ -1022,7 +1030,8 @@ static ge::graphStatus SetWorkspaceSize(gert::TilingContext* context, const Eucl
                 aTotal *= ctx.axisShape[static_cast<size_t>(i)];
             }
         }
-        usrSize = static_cast<size_t>(ctx.rGroupCnt) * static_cast<size_t>(aTotal) * sizeof(float);
+        usrSize = static_cast<size_t>(ctx.rGroupCnt) * static_cast<size_t>(aTotal) *
+                  static_cast<size_t>(ctx.computeBytes);
     }
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
