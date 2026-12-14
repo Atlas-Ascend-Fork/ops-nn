@@ -39,6 +39,22 @@ ge::graphStatus ReluGradTiling::DoOpTiling()
     auto inputDesc = context_->GetInputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context_, inputDesc);
     ge::DataType inputDtype = inputDesc->GetDataType();
+
+    auto featuresDesc = context_->GetInputDesc(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, featuresDesc);
+    ge::DataType featuresDtype = featuresDesc->GetDataType();
+
+    auto outputDesc = context_->GetOutputDesc(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, outputDesc);
+    ge::DataType outputDtype = outputDesc->GetDataType();
+    if ((inputDtype != featuresDtype) || (outputDtype != featuresDtype)) {
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context_->GetNodeName(), "gradients, features, backprops",
+                                               ge::TypeUtils::DataTypeToSerialString(inputDtype) + ", " +
+                                                   ge::TypeUtils::DataTypeToSerialString(featuresDtype) + ", " +
+                                                   ge::TypeUtils::DataTypeToSerialString(outputDtype),
+                                               "The dtypes of gradients, features and backprops must be the same");
+        return ge::GRAPH_FAILED;
+    }
     ge::graphStatus status = ge::GRAPH_FAILED;
     if (inputDtype == ge::DT_FLOAT16) {
         BroadcastBaseTiling<ReluGradDag<half>::OpDag> brcBaseTiling(context_);
