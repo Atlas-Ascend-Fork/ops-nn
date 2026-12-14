@@ -8,8 +8,13 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
+set(SUPPORT_COMPUTE_UNIT "ascend5162")
+set(SUPPORT_TILING_DIR "arch51")
+
 add_all_modules_sources(
     ACLNNTYPE aclnn_exclude
+    COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT}
+    TILING_DIR ${SUPPORT_TILING_DIR}
 )
 
 # [COMPUTE_UNITS ascendxx] soc版本，支持配置多个unit，缺省为配置所有的soc
@@ -27,6 +32,13 @@ add_kernel_sources(
     COMPUTE_UNITS ascend950 ascend350 ascend960dt ascend960pr
     AUTO_SYNC false
     OPTIONS  "-DENABLE_CV_COMM_VIA_SSBUF=true"
+)
+
+add_kernel_sources(
+    KERNEL_SRC arch51/flat_quant_arch51.cpp
+    COMPUTE_UNITS ascend5162
+    AUTO_SYNC false
+    OPTIONS "-DFORCE_TILING_CONST_PROPAGATION" "--cce-no-dcache-flush"
 )
 
 if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)

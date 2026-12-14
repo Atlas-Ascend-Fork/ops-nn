@@ -71,6 +71,28 @@ static bool IsFlatQuantMxFp4DavidSupport()
             npuArch == static_cast<int32_t>(Ops::Base::DAV_9202));
 }
 
+static bool IsFlatQuant5162Arch()
+{
+    auto& manager = fe::PlatformInfoManager::Instance();
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optionalInfo;
+    if (manager.GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) != 0) {
+        return false;
+    }
+    fe::PlatFormInfos platformInfos;
+    fe::OptionalInfos optionalInfos;
+    if (manager.GetPlatformInfos(optionalInfo.soc_version, platformInfos, optionalInfos) != 0) {
+        return false;
+    }
+    std::string npuArchStr;
+    if (!platformInfos.GetPlatformRes("version", "NpuArch", npuArchStr)) {
+        OP_LOGE("IsFlatQuant5162Arch", "get npu arch failed.");
+        return false;
+    }
+    const auto npuArch = std::atoi(npuArchStr.c_str());
+    return (npuArch == static_cast<int32_t>(Ops::Base::DAV_5162));
+}
+
 static ge::graphStatus InferShape4FlatQuant(gert::InferShapeContext* context)
 {
     if (context == nullptr) {
@@ -227,6 +249,9 @@ static ge::graphStatus InferDataType4FlatQuant(gert::InferDataTypeContext* conte
             context->SetOutputDataType(0, ge::DT_INT4);
             context->SetOutputDataType(1, ge::DT_FLOAT);
         }
+    } else if (IsFlatQuant5162Arch()) { // For ascend5162: per-token int8 quantization
+        context->SetOutputDataType(0, ge::DT_INT8);
+        context->SetOutputDataType(1, ge::DT_FLOAT);
     } else { // For 910B
         context->SetOutputDataType(0, ge::DT_INT4);
         context->SetOutputDataType(1, ge::DT_FLOAT);

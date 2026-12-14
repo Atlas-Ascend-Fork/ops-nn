@@ -56,7 +56,9 @@ const std::tuple<aclTensor*, aclTensor*> FlatQuant(const aclTensor* x, const acl
                                                    aclOpExecutor* executor)
 {
     if (dstDtype != DataType::DT_FLOAT4_E2M1 && dstDtype != Ops::NN::DT_HIFLOAT4) {
-        out = executor->AllocTensor(x->GetViewShape(), DataType::DT_INT4, x->GetViewFormat());
+        const bool isInt8Out = (dstDtype == DataType::DT_INT8);
+        out = executor->AllocTensor(x->GetViewShape(), isInt8Out ? DataType::DT_INT8 : DataType::DT_INT4,
+                                    x->GetViewFormat());
         if (out == nullptr) {
             // AllocTensor失败属内部资源错误, 不复用EZ1011入参语义; 上报EZ1009(执行失败)
             const std::vector<const char*> ez1009Key = {"opName", "reason"};
@@ -65,7 +67,9 @@ const std::tuple<aclTensor*, aclTensor*> FlatQuant(const aclTensor* x, const acl
             return std::tuple(nullptr, nullptr);
         }
         int64_t dimM = x->GetViewShape().GetDim(0);
-        dstDtype = DataType::DT_INT32;
+        if (!isInt8Out) {
+            dstDtype = DataType::DT_INT32;
+        }
         quantScale = executor->AllocTensor(op::Shape({dimM}), op::DataType::DT_FLOAT, op::Format::FORMAT_ND);
         if (quantScale == nullptr) {
             // AllocTensor失败属内部资源错误, 不复用EZ1011入参语义; 上报EZ1009(执行失败)

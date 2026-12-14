@@ -353,3 +353,11 @@ TEST_F(l2_flat_quant_v3_test, ascend910B2_param_invalid)
     CommonTest({16, 64, 64}, {64, 64}, {64, 64}, {1025}, {16, 64, 8}, {16}, ACL_BF16, ACL_BF16, ACL_BF16, ACL_INT64,
                ACL_INT32, ACL_FLOAT, 1.0, 0.0, 0, ACLNN_ERR_PARAM_INVALID);
 }
+
+TEST_F(l2_flat_quant_v3_test, ascend5162_group_list_rejected)
+{
+    // 5162 tiling 不支持 group_list：非空必拒。INT8 out 在 5162 合法、在其他 SoC 先被 dtype 校验拒绝，
+    // 两侧均得 ACLNN_ERR_PARAM_INVALID，断言跨平台可移植
+    CommonTest({16, 64, 64}, {64, 64}, {64, 64}, {4}, {16, 64, 64}, {16}, ACL_FLOAT16, ACL_FLOAT16, ACL_FLOAT16,
+               ACL_INT64, ACL_INT8, ACL_FLOAT, 1.0, 0.0, 0, ACLNN_ERR_PARAM_INVALID);
+}

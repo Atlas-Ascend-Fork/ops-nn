@@ -9,6 +9,7 @@
  */
 #include <vector>
 #include <array>
+#include <limits>
 #include "gtest/gtest.h"
 
 #include "../../../op_api/aclnn_flat_quant.h"
@@ -16,8 +17,19 @@
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
+#include "opdev/platform.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace std;
+
+namespace {
+// 本文件的 CommonTest 唯一断言处于注释态（历史原因：同一份用例跨 soc 编译、期望值不唯一），
+// 因此 5162 相关用例一律直接构造 OP_API_UT 并用 EXPECT_EQ 断言 aclnnStatus。
+// INT8 out 仅 ascend5162(DAV_5162) 支持，其余 SoC 在 out dtype 白名单处即被拒 ⇒ 两侧期望值均确定。
+bool IsArch5162() { return op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_5162; }
+
+aclnnStatus Int8OutStatusExpect() { return IsArch5162() ? ACLNN_SUCCESS : ACLNN_ERR_PARAM_INVALID; }
+} // namespace
 
 class l2_flat_quant_test : public testing::Test {
 protected:
@@ -154,4 +166,57 @@ TEST_F(l2_flat_quant_test, ascend910B2_param_invalid)
                ACL_FLOAT, 1.5, ACLNN_ERR_PARAM_INVALID);
     CommonTest({16, 64, 64}, {64, 64}, {64, 64}, {16, 64, 64}, {16}, ACL_FLOAT16, ACL_FLOAT16, ACL_FLOAT16, ACL_INT4,
                ACL_FLOAT, 0.0, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_flat_quant_test, ascend5162_int8_dtype)
+{
+    // 5162 (arch51): fp16 输入 / int8 逐元素输出（out 与 x 同形）/ fp32 scale；bf16 在 5162 不在 in dtype 白名单内
+    double clipRatio = 1.0;
+    uint64_t workspaceSize = 0;
+    auto out = TensorDesc({16, 64, 64}, ACL_INT8, ACL_FORMAT_NCL);
+    auto quantScale = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto x = TensorDesc({16, 64, 64}, ACL_FLOAT16, ACL_FORMAT_NCL);
+    auto p1 = TensorDesc({64, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto p2 = TensorDesc({64, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto utFp16 = OP_API_UT(aclnnFlatQuant, INPUT(x, p1, p2, clipRatio), OUTPUT(out, quantScale));
+    EXPECT_EQ(utFp16.TestGetWorkspaceSize(&workspaceSize), Int8OutStatusExpect());
+
+    auto xBf16 = TensorDesc({16, 64, 64}, ACL_BF16, ACL_FORMAT_NCL);
+    auto p1Bf16 = TensorDesc({64, 64}, ACL_BF16, ACL_FORMAT_ND);
+    auto p2Bf16 = TensorDesc({64, 64}, ACL_BF16, ACL_FORMAT_ND);
+    auto utBf16 = OP_API_UT(aclnnFlatQuant, INPUT(xBf16, p1Bf16, p2Bf16, clipRatio), OUTPUT(out, quantScale));
+    // 5162 侧 in dtype 白名单仅 FLOAT16，其余 SoC 侧 out INT8 不被支持 ⇒ 期望值跨平台一致
+    EXPECT_EQ(utBf16.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_flat_quant_test, kronecker_p2_rank_invalid_no_dim_oob)
+{
+    // INT8 out 与 INT32/INT4 一样会在 CheckDim 里读 kroneckerP2 的 dim0/dim1：1D 的 kroneckerP2 必须被
+    // rank 校验拦下，否则会对 1D shape 做越界 GetDim(1)（断言/UB）而不是返回 ACLNN_ERR_PARAM_INVALID。
+    // rank 校验先于 out dtype 校验，期望值跨平台一致
+    double clipRatio = 1.0;
+    uint64_t workspaceSize = 0;
+    auto x = TensorDesc({16, 64, 64}, ACL_FLOAT16, ACL_FORMAT_NCL);
+    auto p1 = TensorDesc({64, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto p2 = TensorDesc({64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto out = TensorDesc({16, 64, 64}, ACL_INT8, ACL_FORMAT_NCL);
+    auto quantScale = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnFlatQuant, INPUT(x, p1, p2, clipRatio), OUTPUT(out, quantScale));
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_flat_quant_test, clip_ratio_nan_param_invalid)
+{
+    // NaN 与上下界的有序比较均为假：必须由正向范围判断拒绝（与图模式 arch51 tiling 同口径）
+    auto x = TensorDesc({16, 64, 64}, ACL_FLOAT16, ACL_FORMAT_NCL);
+    auto p1 = TensorDesc({64, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto p2 = TensorDesc({64, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto out = TensorDesc({16, 64, 8}, ACL_INT32, ACL_FORMAT_NCL);
+    auto quantScale = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+    double clipRatio = std::numeric_limits<double>::quiet_NaN();
+    uint64_t workspace_size = 0;
+    auto ut = OP_API_UT(aclnnFlatQuant, INPUT(x, p1, p2, clipRatio), OUTPUT(out, quantScale));
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }

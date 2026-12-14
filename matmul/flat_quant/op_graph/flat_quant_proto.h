@@ -38,6 +38,7 @@ namespace ge {
  * @par Outputs:
  * @li out: When the output data type is int4,the shape is consistent with the input parameter x.When the output data
  * type is int32,the shape is [M,N1,N2/8].When the output data type is float4_e2m1,the shape is [M,N1*N2].
+ * When the output data type is int8(ascend5162 only),the shape is consistent with the input parameter x.
  * @li quant_scale: When the output data type is int4 or int32,the shape is [M].When the output data type is
  * float4_e2m1,the shape is [M,ceilDiv(N1*N2,64),2].
  * The values of M,N1,and N2 are same as that of "x". \n
@@ -53,7 +54,7 @@ REG_OP(FlatQuant)
     .INPUT(kronecker_p1, TensorType({DT_FLOAT16, DT_BF16}))
     .INPUT(kronecker_p2, TensorType({DT_FLOAT16, DT_BF16}))
     .OPTIONAL_INPUT(group_list, TensorType({DT_INT64}))
-    .OUTPUT(out, TensorType({DT_INT4, DT_FLOAT4_E2M1}))
+    .OUTPUT(out, TensorType({DT_INT4, DT_FLOAT4_E2M1, DT_INT8}))
     .OUTPUT(quant_scale, TensorType({DT_FLOAT, DT_FLOAT8_E8M0}))
     .ATTR(clip_ratio, Float, 1)
     .ATTR(dst_dtype, Int, DT_INT4)

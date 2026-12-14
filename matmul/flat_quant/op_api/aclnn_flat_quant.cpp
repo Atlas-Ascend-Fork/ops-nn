@@ -58,6 +58,7 @@ static constexpr double ZERO = 0.0;
 static constexpr double ONE = 1.0;
 static constexpr double SIX = 6.0;
 static constexpr double TWELVE = 12.0;
+static constexpr double INT8_DST_TYPE_MAX = 127.0; // DAV_5162 int8 量化的 dst_type_max 固定值（与 arch51 tiling 一致）
 
 static const std::initializer_list<op::DataType> EMPTY_LIST = {};
 
@@ -85,11 +86,17 @@ static const std::initializer_list<op::DataType> SCALE_DTYPE_SUPPORT_LIST_REGBAS
 
 static const std::initializer_list<op::DataType> SCALE_DTYPE_SUPPORT_LIST_HIF4 = {Ops::NN::DT_HIFLOAT4_SCALE};
 
+// DAV_5162 (arch51): fp16 in, element-wise int8 out, fp32 scale; group_list 由 tiling 拒绝（仅支持 nullptr）
+static const std::initializer_list<op::DataType> IN_DTYPE_SUPPORT_LIST_5162 = {op::DataType::DT_FLOAT16};
+
+static const std::initializer_list<op::DataType> OUT_DTYPE_SUPPORT_LIST_5162 = {op::DataType::DT_INT8};
+
 static const std::map<NpuArch, const std::initializer_list<op::DataType>*> SOC_IN_SUPPORT_DTYPES = {
     {NpuArch::DAV_2201, &IN_DTYPE_SUPPORT_LIST},
     {Ops::Base::DAV_3510, &IN_DTYPE_SUPPORT_LIST},
     {Ops::Base::DAV_9201, &IN_DTYPE_SUPPORT_LIST},
-    {Ops::Base::DAV_9202, &IN_DTYPE_SUPPORT_LIST}};
+    {Ops::Base::DAV_9202, &IN_DTYPE_SUPPORT_LIST},
+    {Ops::Base::DAV_5162, &IN_DTYPE_SUPPORT_LIST_5162}};
 
 static const std::map<NpuArch, const std::initializer_list<op::DataType>*> SOC_GROUP_LIST_SUPPORT_DTYPES = {
     {NpuArch::DAV_2201, &GROUP_LIST_DTYPE_SUPPORT_LIST},
@@ -101,13 +108,15 @@ static const std::map<NpuArch, const std::initializer_list<op::DataType>*> SOC_O
     {NpuArch::DAV_2201, &OUT_DTYPE_SUPPORT_LIST},
     {Ops::Base::DAV_3510, &OUT_DTYPE_SUPPORT_LIST_REGBASE},
     {Ops::Base::DAV_9201, &OUT_DTYPE_SUPPORT_LIST_REGBASE},
-    {Ops::Base::DAV_9202, &OUT_DTYPE_SUPPORT_LIST_REGBASE}};
+    {Ops::Base::DAV_9202, &OUT_DTYPE_SUPPORT_LIST_REGBASE},
+    {Ops::Base::DAV_5162, &OUT_DTYPE_SUPPORT_LIST_5162}};
 
 static const std::map<NpuArch, const std::initializer_list<op::DataType>*> SOC_SCALE_SUPPORT_DTYPES = {
     {NpuArch::DAV_2201, &SCALE_DTYPE_SUPPORT_LIST},
     {Ops::Base::DAV_3510, &SCALE_DTYPE_SUPPORT_LIST_REGBASE},
     {Ops::Base::DAV_9201, &SCALE_DTYPE_SUPPORT_LIST_REGBASE},
-    {Ops::Base::DAV_9202, &SCALE_DTYPE_SUPPORT_LIST_REGBASE}};
+    {Ops::Base::DAV_9202, &SCALE_DTYPE_SUPPORT_LIST_REGBASE},
+    {Ops::Base::DAV_5162, &SCALE_DTYPE_SUPPORT_LIST}};
 
 static bool IsDoubleEqual(double a, double b) { return std::abs(a - b) <= std::numeric_limits<double>::epsilon(); }
 
@@ -132,9 +141,10 @@ static const std::initializer_list<op::DataType>& GetDtypeSupportList(
 static aclnnStatus Pack4BitOutputToInt32View(const aclTensor* out, const aclTensor*& outTensor,
                                              const op::DataType& outDtype, aclOpExecutor* executor)
 {
-    // INT32 output is already packed, no view conversion needed.
-    OP_CHECK(outDtype == op::DataType::DT_INT32, OP_LOGD("aclnnFlatQuant output is int32, no need to pack."),
-             return ACLNN_SUCCESS);
+    if (outDtype != op::DataType::DT_INT32) {
+        OP_LOGD("aclnnFlatQuant output needs no packed int32 view, copy it directly.");
+        return ACLNN_SUCCESS;
+    }
 
     // INT4/mxfp4/hif4 outputs are 4-bit packed; create an INT32 view for ViewCopy.
     auto viewShape = out->GetViewShape();
@@ -200,7 +210,10 @@ static bool CheckDim(const aclTensor* x, const aclTensor* kroneckerP1, const acl
     auto p2Shape = kroneckerP2->GetViewShape();
     auto outShape = out->GetViewShape();
     auto quantScaleShape = quantScale->GetViewShape();
-    if (out->GetDataType() == op::DataType::DT_INT32 || out->GetDataType() == op::DataType::DT_INT4) {
+    // 下方 kroneckerP2 的 dim0/dim1 取值（非 mxfp4/hif4 分支）依赖 p2 为 2D，故 rank 校验的条件必须与取值处的
+    // 条件同口径；此前按 INT32/INT4 白名单放行，新增 out dtype（如 ascend5162 的 INT8）会绕过校验并对 1D
+    // shape 做越界 GetDim(1)。mxfp4/hif4 允许 p2 为 [0,0] 占位，其 rank 校验在各自分支内单独做。
+    if (out->GetDataType() != DataType::DT_FLOAT4_E2M1 && out->GetDataType() != Ops::NN::DT_HIFLOAT4) {
         OP_CHECK(p2Shape.GetDimNum() == P_DIM_NUM,
                  OP_LOGE_FOR_INVALID_SHAPEDIM("aclnnFlatQuant", "kroneckerP2",
                                               std::to_string(p2Shape.GetDimNum()).c_str(), "2"),
@@ -473,9 +486,15 @@ static bool CheckRatioValid(double clipRatio)
 
 static bool CheckMaxValid(double dstTypeMax)
 {
-    OP_CHECK(IsDoubleEqual(dstTypeMax, ZERO) || (dstTypeMax >= SIX && dstTypeMax <= TWELVE),
+    // DAV_5162 int8 量化：dst_type_max 仅 0（默认 127）或 127；其余 SoC（4-bit 家族）：0 或 [6, 12]。
+    // NaN 在两种正向判定下均为假 ⇒ 拒绝（与 clipRatio 校验口径一致）
+    auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    bool valid = (curArch == Ops::Base::DAV_5162) ?
+                     (IsDoubleEqual(dstTypeMax, ZERO) || IsDoubleEqual(dstTypeMax, INT8_DST_TYPE_MAX)) :
+                     (IsDoubleEqual(dstTypeMax, ZERO) || (dstTypeMax >= SIX && dstTypeMax <= TWELVE));
+    OP_CHECK(valid,
              OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnFlatQuant", "dstTypeMax", std::to_string(dstTypeMax).c_str(),
-                                                   "dstTypeMax must be 0 or in range [6, 12]"),
+                                                   "dstTypeMax must be 0 or in range [6, 12] (ascend5162: 0 or 127)"),
              return false);
     return true;
 }
@@ -493,7 +512,8 @@ static aclnnStatus CheckParams(const aclTensor* x, const aclTensor* kroneckerP1,
 static bool CheckGroupList(const aclTensor* groupListOptional, int64_t groupListType)
 {
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (curArch == Ops::Base::DAV_3510 || curArch == Ops::Base::DAV_9201 || curArch == Ops::Base::DAV_9202) {
+    if (curArch == Ops::Base::DAV_3510 || curArch == Ops::Base::DAV_9201 || curArch == Ops::Base::DAV_9202 ||
+        curArch == Ops::Base::DAV_5162) {
         OP_CHECK(groupListOptional == nullptr,
                  OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON("aclnnFlatQuant", "groupListOptional",
                                                           "for ascend950, groupListOptional only supports nullptr"),

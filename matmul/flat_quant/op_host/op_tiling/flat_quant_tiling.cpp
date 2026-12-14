@@ -23,6 +23,7 @@
 #include "platform/soc_spec.h"
 #include "common/inc/op_host/op_const_def_nn.h"
 #include "op_common/op_host/util/op_const_def.h"
+#include "arch51/flat_quant_arch51_tiling.h"
 
 namespace optiling {
 // Tiling阶段框架契约类失败(框架对象为空/平台信息异常/策略失败)统一上报EZ1008, 不再生成EZ9999内部码
@@ -669,6 +670,10 @@ static ge::graphStatus Tiling4FlatQuantTiling(gert::TilingContext* context)
         context == nullptr,
         ReportTilingStageError("FlatQuant", "Tiling: TilingContext is null; the tiling framework contract is broken"),
         return ge::GRAPH_FAILED);
+    auto* compileInfo = context->GetCompileInfo<FlatQuantCompileInfo>();
+    if (compileInfo != nullptr && compileInfo->npuArch == Ops::Base::DAV_5162) {
+        return RunFlatQuantArch51Tiling(context);
+    }
     FlatQuantTiling tilingObject(context);
     return tilingObject.RunBigKernelTiling();
 }

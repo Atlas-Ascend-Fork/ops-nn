@@ -73,6 +73,52 @@ TEST_F(FlatQuantProto, inferDtype_case_1)
     }
 }
 
+TEST_F(FlatQuantProto, inferDtype_dav5162_case_1)
+{
+    // mock Ascend5162：IsFlatQuant5162Arch 与 IsFlatQuantMxFp4DavidSupport 同路（version/NpuArch 平台资源）
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optiCompilationInfo;
+    platformInfo.soc_info.ai_core_cnt = 1;
+    platformInfo.soc_info.arch_type = static_cast<int32_t>(Ops::Base::DAV_5162);
+    platformInfo.str_info.short_soc_version = "Ascend5162";
+    optiCompilationInfo.soc_version = "Ascend5162";
+    fe::PlatformInfoManager::Instance().platform_info_map_["Ascend5162"] = platformInfo;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("Ascend5162", static_cast<int32_t>(Ops::Base::DAV_5162));
+
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("FlatQuant"), nullptr);
+    auto data_type_func = gert::OpImplRegistry::GetInstance().GetOpImpl("FlatQuant")->infer_datatype;
+
+    if (data_type_func != nullptr) {
+        ge::DataType input_x_ref = ge::DT_FLOAT16;
+        ge::DataType input_p1_ref = ge::DT_FLOAT16;
+        ge::DataType input_p2_ref = ge::DT_FLOAT16;
+        ge::DataType output_out_ref = ge::DT_INT8; // ascend5162: per-token int8 quantization
+        ge::DataType output_scale_ref = ge::DT_FLOAT;
+        auto context_holder = gert::InferDataTypeContextFaker()
+                                  .IrInputNum(1)
+                                  .NodeIoNum(3, 2)
+                                  .NodeAttrs({{"clip_ratio", Ops::NN::AnyValue::CreateFrom<float>(1.0f)},
+                                              {"dst_dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(
+                                                                static_cast<int64_t>(ge::DT_INT8))}})
+                                  .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                                  .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                                  .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                                  .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                                  .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                                  .InputDataTypes({&input_x_ref, &input_p1_ref, &input_p2_ref})
+                                  .OutputDataTypes({&output_out_ref, &output_scale_ref})
+                                  .Build();
+
+        auto context = context_holder.GetContext<gert::InferDataTypeContext>();
+        EXPECT_EQ(data_type_func(context), ge::GRAPH_SUCCESS);
+        ASSERT_NE(context, nullptr);
+
+        EXPECT_EQ(context->GetOutputDataType(0), ge::DT_INT8);
+        EXPECT_EQ(context->GetOutputDataType(1), ge::DT_FLOAT);
+    }
+}
+
 TEST_F(FlatQuantProto, inferDtype_dav3510_case_1)
 {
     // mock DAV_3510 without arch_type; version/NpuArch is sufficient

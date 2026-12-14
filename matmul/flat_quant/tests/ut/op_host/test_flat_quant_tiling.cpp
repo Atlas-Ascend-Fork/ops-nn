@@ -19,7 +19,7 @@
 #include "test_cube_util.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
-#include "../../../op_host/flat_quant_tiling.h"
+#include "../../../op_host/op_tiling/flat_quant_tiling.h"
 #include "platform/platform_infos_def.h"
 #include "ut_op_util.h"
 #include "base/err_mgr.h"

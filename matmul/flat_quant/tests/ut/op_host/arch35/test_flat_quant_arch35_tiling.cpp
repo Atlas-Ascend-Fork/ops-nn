@@ -21,7 +21,7 @@
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
 #include "exe_graph/runtime/tiling_parse_context.h"
-#include "../../../../op_host/flat_quant_tiling.h"
+#include "../../../../op_host/op_tiling/flat_quant_tiling.h"
 #include "platform/platform_infos_def.h"
 #include "ut_op_util.h"
 #include "op_common/op_host/util/op_const_def.h"
