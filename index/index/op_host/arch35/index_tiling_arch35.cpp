@@ -50,28 +50,30 @@ ge::graphStatus InitTilingData(gert::TilingContext* context, T*& tilingData)
     return ge::GRAPH_SUCCESS;
 }
 
-uint32_t IndexSimtTiling::ParamsDtypeImprove(uint32_t lastDimSize, uint32_t dataTypeBytes)
+uint64_t IndexSimtTiling::ParamsDtypeImprove(uint64_t lastDimSize, uint64_t dataTypeBytes)
 {
-    uint32_t lastAxisByte = lastDimSize * dataTypeBytes;
-    // for accumulate mode, atomic add is not supported for int4 type
-    if ((dataTypeBytes < DTYPE_SIZE_B128) && ((lastAxisByte % DTYPE_SIZE_B128) == 0)) {
-        OP_LOGD("IndexSimt", "ParamsDtypeImprove lastAxisByte %u, improve to DTYPE_SIZE_B128", lastAxisByte);
-        return DTYPE_SIZE_B128 / dataTypeBytes;
+    if (dataTypeBytes == 0) {
+        return 0;
+    }
+    uint64_t inputOffset = 0;
+    if (context_->InputIsView(0)) {
+        const int64_t signedOffset = context_->GetInputOffset(0);
+        if (signedOffset < 0) {
+            return 0;
+        }
+        inputOffset = static_cast<uint64_t>(signedOffset);
     }
 
-    if ((dataTypeBytes < DTYPE_SIZE_B64) && ((lastAxisByte % DTYPE_SIZE_B64) == 0)) {
-        OP_LOGD("IndexSimt", "ParamsDtypeImprove lastAxisByte %u, improve to DTYPE_SIZE_B64", lastAxisByte);
-        return DTYPE_SIZE_B64 / dataTypeBytes;
-    }
-
-    if ((dataTypeBytes < DTYPE_SIZE_B32) && ((lastAxisByte % DTYPE_SIZE_B32) == 0)) {
-        OP_LOGD("IndexSimt", "ParamsDtypeImprove lastAxisByte %u, improve to DTYPE_SIZE_B32", lastAxisByte);
-        return DTYPE_SIZE_B32 / dataTypeBytes;
-    }
-
-    if ((dataTypeBytes < DTYPE_SIZE_B16) && ((lastAxisByte % DTYPE_SIZE_B16) == 0)) {
-        OP_LOGD("IndexSimt", "ParamsDtypeImprove lastAxisByte %u, improve to DTYPE_SIZE_B16", lastAxisByte);
-        return DTYPE_SIZE_B16 / dataTypeBytes;
+    // Compare offsets in element units to avoid overflow from offset or last-dim byte multiplication.
+    for (const uint64_t width : {DTYPE_SIZE_B128, DTYPE_SIZE_B64, DTYPE_SIZE_B32, DTYPE_SIZE_B16}) {
+        if (dataTypeBytes >= width) {
+            continue;
+        }
+        const uint64_t factor = width / dataTypeBytes;
+        if (factor != 0 && lastDimSize % factor == 0 && inputOffset % factor == 0) {
+            OP_LOGD("IndexSimt", "ParamsDtypeImprove lastDimSize %lu, improve to %lu", lastDimSize, width);
+            return factor;
+        }
     }
     return 0;
 }
@@ -117,7 +119,7 @@ ge::graphStatus IndexSimtTiling::GetParamsShapeInfo()
     // get input shape & input shape's dim num
     auto const inShape = context_->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context_, inShape);
-    auto const inShapeVal = inShape->GetStorageShape();
+    auto const inShapeVal = GetIndexShape(inShape, context_->InputIsView(0));
     inputLength_ = inShapeVal.GetShapeSize();
     const size_t inputRank = inShapeVal.GetDimNum();
     inputDimNum_ = inputRank;
@@ -158,7 +160,7 @@ ge::graphStatus IndexSimtTiling::GetParamsShapeInfo()
     indexedSizesNum_ = static_cast<uint32_t>(indexedSizesNum);
     auto curIndexShape = context_->GetDynamicInputShape(paramIndicesIdx, 0);
     OP_CHECK_NULL_WITH_CONTEXT(context_, curIndexShape);
-    auto const indexSizeVal = curIndexShape->GetStorageShape();
+    auto const indexSizeVal = GetIndexShape(curIndexShape, context_->InputIsView(paramIndicesIdx));
     indexLength_ = indexSizeVal.GetShapeSize();
     // the length of index tensor since they shoud be the same for every dim
     OP_LOGD("IndexSimt", "indices number: %d, index length: %lu", indicesNum, indexLength_);
