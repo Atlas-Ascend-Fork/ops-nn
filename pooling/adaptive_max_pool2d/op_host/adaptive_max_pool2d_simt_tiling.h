@@ -30,6 +30,7 @@ const int64_t DOUB = 2;
 const int64_t FIRPOS = 0;
 const int64_t SECPOS = 1;
 constexpr int64_t MAX_INT32 = 2147483647;
+constexpr int64_t MAX_UINT32 = 4294967295LL;
 constexpr int64_t MAX_THREAD_NUM = 256;
 
 struct AdaptiveMaxPool2dInputSIMTInfo {

@@ -29,7 +29,7 @@ namespace AdaptiveMaxPool2DWithSimt {
 using namespace AscendC;
 
 constexpr uint32_t THREAD_DIM = 1024;
-constexpr size_t PARAM_NUM = 4;
+constexpr size_t PARAM_NUM = 6; // magic/shift pairs for H*W, H and W
 constexpr static uint32_t DIV_HW_IDX = 0;
 constexpr static uint32_t DIV_H_IDX = 2;
 constexpr static uint32_t DIV_W_IDX = 4;
@@ -59,7 +59,7 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline static DIV_T st
     uint64_t x = static_cast<uint64_t>(a);
     uint64_t y = static_cast<uint64_t>(b);
     uint64_t z = static_cast<uint64_t>(c);
-    return static_cast<uint32_t>((x / y) * z + ((x % y) * z) / y);
+    return static_cast<DIV_T>((x / y) * z + ((x % y) * z) / y);
 }
 
 template <typename DIV_T>
@@ -68,7 +68,7 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline static DIV_T en
     uint64_t x = static_cast<uint64_t>(a);
     uint64_t y = static_cast<uint64_t>(b);
     uint64_t z = static_cast<uint64_t>(c);
-    return static_cast<uint32_t>(1 + ((x + 1) * z - 1) / y);
+    return static_cast<DIV_T>(1 + ((x + 1) * z - 1) / y);
 }
 
 template <typename VALUE_T, typename INDICES_T, typename FORMAT_T, typename DIV_T>
