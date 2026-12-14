@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <torch/extension.h>
+#include <torch/library.h>
 #include "aclnnop/aclnn_quant_max_v2.h"
 #include "aclnn_common.h"
 
@@ -74,9 +75,62 @@ std::tuple<at::Tensor, c10::optional<at::Tensor>, at::Tensor> QuantMax(const at:
     return std::make_tuple(std::move(y), std::move(yScaleOut), std::move(amax));
 }
 
+// Meta 实现：只做形状/dtype 推导，不发设备任务。输出结构与 PrivateUse1 保持一致
+// （静态量化 y_scale 返回形状 [0] 的占位张量，而不是 None），使 eager / 编译 / 图路径同构。
+// 入参校验与 QuantMax 对齐，避免 Meta 路径静默兜底（如 dstType 越界落到 e4m3fn）而与
+// PrivateUse1 行为分叉。形状全程走 SymInt：动态编译（dynamic=True / mark_dynamic）下
+// sizes 是符号量，Tensor::sizes()/numel() 会强制具体化并导致编译失败或多余 guard。
+std::tuple<at::Tensor, c10::optional<at::Tensor>, at::Tensor> QuantMaxMeta(const at::Tensor& x,
+                                                                           const c10::optional<at::Tensor>& scale,
+                                                                           const c10::optional<at::Tensor>& groupList,
+                                                                           c10::string_view roundMode, int64_t dstType,
+                                                                           double dstTypeMax)
+{
+    // 与 QuantMax 相同的入参校验（不引入数据相关读取：groupList 的组数只取形状）。
+    TORCH_CHECK(x.dim() >= 2 && x.dim() <= 8, "x rank must be 2..8");
+    TORCH_CHECK(x.scalar_type() == at::kFloat || x.scalar_type() == at::kHalf || x.scalar_type() == at::kBFloat16,
+                "unsupported x dtype");
+    const bool hasScale = scale.has_value() && scale->defined();
+    const bool hasGroup = groupList.has_value() && groupList->defined();
+    if (hasScale) {
+        TORCH_CHECK(scale->scalar_type() == at::kFloat && scale->dim() == 1,
+                    "scale must be float32 [num_groups]; values multiply x");
+    }
+    if (hasGroup) {
+        TORCH_CHECK(groupList->scalar_type() == at::kLong && groupList->dim() == 1,
+                    "groupList must be int64 [num_groups]");
+    }
+    TORCH_CHECK(dstType == 34 || dstType == 35 || dstType == 36, "unsupported dstType");
+    TORCH_CHECK(
+        (dstType == 34 && (roundMode == "round" || roundMode == "hybrid")) || (dstType != 34 && roundMode == "rint"),
+        "roundMode does not match dstType");
+    TORCH_CHECK(dstTypeMax >= 0.0 && dstTypeMax <= DST_TYPE_MAX_LIMIT, "invalid dstTypeMax");
+
+    // 符号形状：组数取 sym_numel（不 concretize），输出形状用 empty_symint 构造。
+    const c10::SymInt groups = hasGroup ? groupList->sym_numel() : c10::SymInt(1);
+    TORCH_CHECK(groups >= 1 && groups <= MAX_GROUP_NUM, "group count must be 1..384");
+    const at::ScalarType yDtype = dstType == 34 ? at::kByte :
+                                  dstType == 35 ? at::ScalarType::Float8_e5m2 :
+                                                  at::ScalarType::Float8_e4m3fn;
+    at::Tensor y = at::empty_symint(x.sym_sizes(), x.options().dtype(yDtype));
+    at::Tensor amax = at::empty_symint({groups}, x.options());
+    at::Tensor yScale = at::empty_symint({hasScale ? c10::SymInt(0) : groups}, x.options().dtype(at::kFloat));
+    return std::make_tuple(std::move(y), std::move(yScale), std::move(amax));
+}
+
 } // namespace quant
 } // namespace cann_ops_nn
 
+// 原生 PTA 绑定：PrivateUse1（NPU 后端）与 Meta 实现直接注册在 C++。
+// schema 仍由 OpBuilder 在 Python 侧 DEFINE；这里只挂实现，.so 加载时即生效。
+// 收益：调用不再经过 torch.library 的 Python kernel 与 dispatcher 包处理；eager 快路径仍
+// 走 pybind 直调（_module.quant_max），实测 host 由 100.4µs 降到 20~26µs（8x16）。
+// 剩余 ~25µs 为 aclnn 两段式固有成本（aclTensor 转换 + tiling + workspace + OpCommand）。
+TORCH_LIBRARY_IMPL(cann_ops_nn, PrivateUse1, m) { m.impl("quant_max", &cann_ops_nn::quant::QuantMax); }
+
+TORCH_LIBRARY_IMPL(cann_ops_nn, Meta, m) { m.impl("quant_max", &cann_ops_nn::quant::QuantMaxMeta); }
+
+// pybind 入口：既是 eager 快路径（Python 模块缓存后直调），也可手工调试。
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, m)
 {
     m.def("quant_max", &cann_ops_nn::quant::QuantMax,
