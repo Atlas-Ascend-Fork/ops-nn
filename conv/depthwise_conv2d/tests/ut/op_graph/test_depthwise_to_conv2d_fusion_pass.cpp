@@ -472,8 +472,12 @@ TEST_F(DepthwiseToConv2dFusionPassTest, depthwise_to_conv2d_replacement_attr_and
              return BuildDepthwiseGraph("depthwise_to_conv2d_offset_x_not_set_on_non_nd_soc", cfg, &kNonNdSocConfig);
          },
          [](GNode& fused) {
-             int64_t offsetX = 0;
-             EXPECT_NE(fused.GetAttr(OFFSET_X, offsetX), GRAPH_SUCCESS);
+             // 非 ND 架构下 pass 不迁移 offset_x，Conv2D 节点的 offset_x 应为 IR 默认值 0
+             // 而非 depthwise 节点上的值 2（IR 定义未加载时属性不存在，同样表示 pass 未迁移）。
+             int64_t offsetX = -1;
+             if (fused.GetAttr(OFFSET_X, offsetX) == GRAPH_SUCCESS) {
+                 EXPECT_EQ(offsetX, int64_t{0});
+             }
          }},
         {"op_impl_mode_enum_passthrough",
          []() {

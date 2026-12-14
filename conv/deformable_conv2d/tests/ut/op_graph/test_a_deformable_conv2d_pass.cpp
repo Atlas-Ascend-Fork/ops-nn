@@ -316,8 +316,12 @@ TEST_F(ADeformableConv2dPassTest, dfm_conv2d_attr_and_desc)
     auto nonDavGraph = BuildSingleDfmGraph("dfm_attr_non_dav3510", false, DT_FLOAT16, false);
     TestTotalPass("dfm_attr_non_dav3510", nonDavGraph, SUCCESS);
     GNode nonDavConv2d = GetFirstNodeByType(nonDavGraph, "Conv2D");
+    // 非 ND 架构下 pass 不设置 offset_x，Conv2D 节点的 offset_x 应为 IR 默认值 0
+    // （IR 定义加载时）或不存在（IR 定义未加载时），两种情况均表示 pass 未干预。
     int64_t nonDavOffsetX = -1;
-    EXPECT_NE(nonDavConv2d.GetAttr(AscendString("offset_x"), nonDavOffsetX), GRAPH_SUCCESS);
+    if (nonDavConv2d.GetAttr(AscendString("offset_x"), nonDavOffsetX) == GRAPH_SUCCESS) {
+        EXPECT_EQ(nonDavOffsetX, int64_t{0});
+    }
 }
 
 // ==========================================================================================
