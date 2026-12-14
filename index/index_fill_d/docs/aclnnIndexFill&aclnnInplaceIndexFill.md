@@ -121,7 +121,7 @@
       <tr>
         <td>self</td>
         <td>输入</td>
-        <td>功能示例中的self，即待被在指定位置的值用value替换的张量。</td>
+        <td>功能示例中的self，即待被在指定位置用value替换的张量。</td>
         <td>-</td>
         <td>FLOAT16、FLOAT、INT32、INT64、BOOL、BFLOAT16、INT8、UINT8、INT16、DOUBLE</td>
         <td>ND</td>
@@ -131,7 +131,7 @@
       <tr>
         <td>dim</td>
         <td>输入</td>
-        <td>指定了self将要填充的维度。</td>
+        <td>指定了self将要替换的维度。</td>
         <td>当self为1-8维时，dim的取值范围在[-self.dim(), self.dim())，当self为0维时，dim的取值范围在[-1, 1)。</td>
         <td>int64</td>
         <td>-</td>
@@ -141,8 +141,8 @@
       <tr>
         <td>index</td>
         <td>输入</td>
-        <td>指定self在dim维度将要填充的下标。</td>
-        <td>其中的元素值小于self对应dim的维度大小，支持负数，支持越界，对于越界值会直接跳过。当index为空数组（数组长度为0）时，不填充任何位置，输出与输入一致。</td>
+        <td>指定self在dim维度将要替换的下标。</td>
+        <td>其中的元素值小于self对应dim的维度大小，支持负数，支持越界，对于越界值会直接跳过。当index为空数组（数组长度为0）时，不替换任何位置，输出与输入一致。</td>
         <td>INT32、INT64</td>
         <td>-</td>
         <td>-</td>
@@ -151,7 +151,7 @@
       <tr>
         <td>value</td>
         <td>输入</td>
-        <td>指定填充的数据值。</td>
+        <td>指定替换的数据值。</td>
         <td>需要可转化为self的数据类型。</td>
         <td>与self数据类型范围一致</td>
         <td>-</td>
@@ -318,7 +318,7 @@
       <tr>
         <td>dim</td>
         <td>输入</td>
-        <td>指定了selfRef将要填充的维度。</td>
+        <td>指定了selfRef将要替换的维度。</td>
         <td>当selfRef为1-8维时，dim的取值范围在[-selfRef.dim(), selfRef.dim())，当selfRef为0维时，dim的取值范围在[-1, 1)。</td>
         <td>int64</td>
         <td>-</td>
@@ -328,8 +328,8 @@
       <tr>
         <td>index</td>
         <td>输入</td>
-        <td>指定selfRef在dim维度将要填充的下标。</td>
-        <td>其中的元素值小于selfRef对应dim的维度大小，支持负数，支持越界，对于越界值会直接跳过。当index为空数组（数组长度为0）时，不填充任何位置，输出与输入一致。</td>
+        <td>指定selfRef在dim维度将要替换的下标。</td>
+        <td>其中的元素值小于selfRef对应dim的维度大小，支持负数，支持越界，对于越界值会直接跳过。当index为空数组（数组长度为0）时，不替换任何位置，输出与输入一致。</td>
         <td>INT32、INT64</td>
         <td>-</td>
         <td>-</td>
@@ -338,7 +338,7 @@
       <tr>
         <td>value</td>
         <td>输入</td>
-        <td>指定填充的数据值。</td>
+        <td>指定替换的数据值。</td>
         <td>-</td>
         <td>与selfRef数据类型范围一致</td>
         <td>-</td>
