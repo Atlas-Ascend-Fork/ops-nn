@@ -117,7 +117,6 @@ ge::graphStatus GatherElementsSimtTiling::GetInAndOutInfo()
     auto xStorageShape = context_->GetInputShape(IN_X_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, xStorageShape);
     xShape_ = xStorageShape->GetStorageShape();
-    enableInt64_ = (xShape_.GetShapeSize() > INT32_MAX_BOUND) ? 1 : 0;
 
     auto indexStorageShape = context_->GetInputShape(IN_INDEX_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, indexStorageShape);
@@ -126,6 +125,8 @@ ge::graphStatus GatherElementsSimtTiling::GetInAndOutInfo()
     auto yTensor = context_->GetOutputShape(OUT_Y_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, yTensor);
     yShape_ = yTensor->GetStorageShape();
+
+    enableInt64_ = (xShape_.GetShapeSize() > INT32_MAX_BOUND || indexShape_.GetShapeSize() > INT32_MAX_BOUND) ? 1 : 0;
 
     dimSize_ = static_cast<int64_t>(indexShape_.GetDimNum());
     OP_CHECK_IF(dimSize_ > MAX_DIM_LEN_EIGHT,
