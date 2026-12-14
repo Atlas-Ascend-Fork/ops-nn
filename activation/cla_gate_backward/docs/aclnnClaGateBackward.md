@@ -111,7 +111,7 @@ aclnnStatus aclnnClaGateBackward(
       <td>gradMerged（aclTensor*）</td>
       <td>输入</td>
       <td>输出投影反传到gate merge的梯度，公式中的G。</td>
-      <td><ul><li>shape=[T, N, D]，D仅支持128或256。</li><li>不支持空Tensor。</li></ul></td>
+      <td><ul><li>shape=[T, N, D]，N ∈ [1, 128]，D仅支持128或256。</li><li>不支持空Tensor。</li></ul></td>
       <td>BFLOAT16、FLOAT16</td>
       <td>ND</td>
       <td>3</td>
@@ -175,7 +175,7 @@ aclnnStatus aclnnClaGateBackward(
       <td>BFLOAT16、FLOAT16</td>
       <td>ND</td>
       <td>3</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>gradLocalAttnOut（aclTensor*）</td>
@@ -185,7 +185,7 @@ aclnnStatus aclnnClaGateBackward(
       <td>BFLOAT16、FLOAT16</td>
       <td>ND</td>
       <td>3</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>gradGlobalGateLogitsOut（aclTensor*）</td>
@@ -195,7 +195,7 @@ aclnnStatus aclnnClaGateBackward(
       <td>BFLOAT16、FLOAT16</td>
       <td>ND</td>
       <td>2</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>gradLocalGateLogitsOut（aclTensor*）</td>
@@ -205,7 +205,7 @@ aclnnStatus aclnnClaGateBackward(
       <td>BFLOAT16、FLOAT16</td>
       <td>ND</td>
       <td>2</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize（uint64_t*）</td>
@@ -309,6 +309,7 @@ aclnnStatus aclnnClaGateBackward(
 
 ## 约束说明
 
+- 输入`gradMerged`、`globalAttn`、`localAttn`的shape为`[T, N, D]`，其中`N`取值范围为`[1, 128]`，`D`取值仅支持128或256。
 - 确定性计算：aclnnClaGateBackward默认确定性实现。
 
 ## 调用示例

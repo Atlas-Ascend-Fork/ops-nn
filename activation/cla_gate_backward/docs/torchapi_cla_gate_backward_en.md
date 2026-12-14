@@ -75,7 +75,7 @@ cann_ops_nn.cla_gate_backward(
 
 | Parameter | Type | Required/Optional | Description | Data Type | Dimensions (Shape) |
 | --- | --- | --- | --- | --- | --- |
-| `grad_merged` | Tensor | Required | Gradient back-propagated from the output projection to the gate merge, corresponding to `G` in the formula. Supports non-contiguous tensors. Does not support empty tensors. | `torch.float16`, `torch.bfloat16` | 3D `[T, N, D]`, `D` supports only 128 or 256 |
+| `grad_merged` | Tensor | Required | Gradient back-propagated from the output projection to the gate merge, corresponding to `G` in the formula. Supports non-contiguous tensors. Does not support empty tensors. | `torch.float16`, `torch.bfloat16` | 3D `[T, N, D]`, `N ∈ [1, 128]`, `D` supports only 128 or 256 |
 | `global_attn` | Tensor | Required | Forward Global/CLA branch attention output, corresponding to `O_g` in the formula. Supports non-contiguous tensors. Does not support empty tensors. | `torch.float16`, `torch.bfloat16`, with the data type consistent with grad_merged | 3D `[T, N, D]`, exactly identical to `grad_merged` |
 | `local_attn` | Tensor | Required | Forward Local/SWA branch attention output, corresponding to `O_l` in the formula. Supports non-contiguous tensors. Does not support empty tensors. | `torch.float16`, `torch.bfloat16`, with the data type consistent with grad_merged | 3D `[T, N, D]`, exactly identical to `grad_merged` |
 | `global_gate_logits` | Tensor | Required | Forward Global gate logits, corresponding to `z_g` in the formula. Supports non-contiguous tensors. Does not support empty tensors. | `torch.float16`, `torch.bfloat16`, with the data type consistent with grad_merged | 2D `[T, N]`, `T` and `N` consistent with the first two dimensions of the three-way TND inputs |
@@ -96,7 +96,7 @@ cann_ops_nn.cla_gate_backward(
 - This API supports training use cases.
 - This API can be called in single-operator mode.
 - The operator does not support empty tensors; non-contiguous tensors are supported.
-- The value of `D` can only be 128 or 256.
+- `N` is in the range `[1, 128]`; the value of `D` can only be 128 or 256.
 
 ## Deterministic Computation
 

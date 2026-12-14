@@ -269,7 +269,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, FLOAT4_E1M2</td>
       <td>ND</td>
       <td>2</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>rowScaleOut (aclTensor*)</td>
@@ -279,7 +279,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>colDataOut (aclTensor*)</td>
@@ -289,7 +289,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, FLOAT4_E1M2</td>
       <td>ND</td>
       <td>2</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>colScaleOut (aclTensor*)</td>
@@ -299,7 +299,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize (uint64_t*)</td>
@@ -344,7 +344,7 @@ aclnnStatus aclnnClaGateQuant(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>globalAttn, localAttn, globalGateLogits, localGateLogits, rowDataOut, rowScaleOut, workspaceSize, or executor is a null pointer. When dualAxisFlag=1, colDataOut or colScaleOut is a null pointer.</td>
+      <td>globalAttn, localAttn, globalGateLogits, localGateLogits, rowDataOut, rowScaleOut, workspaceSize, or executor is a null pointer; when dualAxisFlag=1, colDataOut or colScaleOut is a null pointer; when dualAxisFlag=0, colDataOut or colScaleOut is a non-null pointer (a null pointer must be passed in single-axis mode).</td>
     </tr>
     <tr>
       <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
@@ -424,7 +424,7 @@ aclnnStatus aclnnClaGateQuant(
   - colScaleOut.shape[0] = ceil(ceil(T/32) / 2) = ceil(T/64).
   - colScaleOut.shape[2] = 2.
   - Both require even padding, and the pad fill value is 0.
-- When dualAxisFlag=0 (single-axis mode), a null pointer must be passed for colDataOut / colScaleOut, and the API neither validates nor accesses the col outputs. rowDataOut / rowScaleOut are bitwise consistent with the outputs in dual-axis mode (dualAxisFlag=1).
+- When dualAxisFlag=0 (single-axis mode), a null pointer must be passed for colDataOut / colScaleOut. The API validates that both are null pointers and does not access the col outputs (a non-null pointer returns 161001). rowDataOut / rowScaleOut are bitwise consistent with the outputs in dual-axis mode (dualAxisFlag=1).
 <!-- npu="950" id7 -->
 - Batch consistency:
   - <term>Ascend 950PR&950DT products</term>: single-axis defaults to a Batch-consistent implementation; dual-axis is supported by default when T is a multiple of 64, and not supported otherwise.

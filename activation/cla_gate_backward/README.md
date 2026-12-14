@@ -135,7 +135,7 @@
 
 ## 约束说明
 
-- `grad_merged`、`global_attn`、`local_attn`支持三维`[T, N, D]`，其中`D`取值仅支持128或256。
+- `grad_merged`、`global_attn`、`local_attn`支持三维`[T, N, D]`，其中`N`取值范围为`[1, 128]`，`D`取值仅支持128或256。
 
 ## 调用说明
 

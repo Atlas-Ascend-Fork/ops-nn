@@ -137,7 +137,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- `grad_merged`, `global_attn`, and `local_attn` support three dimensions `[T, N, D]`, where `D` supports only 128 or 256.
+- `grad_merged`, `global_attn`, and `local_attn` support three dimensions `[T, N, D]`, where `N` is in the range `[1, 128]` and `D` supports only 128 or 256.
 
 ## Invocation Description
 

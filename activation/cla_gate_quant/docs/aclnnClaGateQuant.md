@@ -267,7 +267,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1、FLOAT4_E1M2</td>
       <td>ND</td>
       <td>2</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>rowScaleOut（aclTensor*）</td>
@@ -277,7 +277,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>colDataOut（aclTensor*）</td>
@@ -287,7 +287,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1、FLOAT4_E1M2</td>
       <td>ND</td>
       <td>2</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>colScaleOut（aclTensor*）</td>
@@ -297,7 +297,7 @@ aclnnStatus aclnnClaGateQuant(
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize（uint64_t*）</td>
@@ -342,7 +342,7 @@ aclnnStatus aclnnClaGateQuant(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>globalAttn、localAttn、globalGateLogits、localGateLogits、rowDataOut、rowScaleOut、workspaceSize或executor是空指针；dualAxisFlag=1时colDataOut或colScaleOut是空指针。</td>
+      <td>globalAttn、localAttn、globalGateLogits、localGateLogits、rowDataOut、rowScaleOut、workspaceSize或executor是空指针；dualAxisFlag=1时colDataOut或colScaleOut是空指针；dualAxisFlag=0时colDataOut或colScaleOut传非空指针（单轴模式必须传空指针）。</td>
     </tr>
     <tr>
       <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
@@ -422,7 +422,7 @@ aclnnStatus aclnnClaGateQuant(
   - colScaleOut.shape[0] = ceil(ceil(T/32) / 2) = ceil(T/64)。
   - colScaleOut.shape[2] = 2。
   - 两者均需偶数pad，pad填充值为0。
-- dualAxisFlag=0（单轴模式）时colDataOut / colScaleOut必须传空指针，接口不校验、不访问col输出；rowDataOut / rowScaleOut与双轴模式（dualAxisFlag=1）输出逐比特一致。
+- dualAxisFlag=0（单轴模式）时colDataOut / colScaleOut必须传空指针，接口校验二者均为空指针且不访问col输出（传非空指针时返回161001）；rowDataOut / rowScaleOut与双轴模式（dualAxisFlag=1）输出逐比特一致。
 <!-- npu="950" id7 -->
 - Batch一致性说明：
   - <term>Ascend 950PR&950DT系列产品</term>：单轴默认Batch一致性实现，双轴在T轴=64倍数场景中默认支持，否则不支持。

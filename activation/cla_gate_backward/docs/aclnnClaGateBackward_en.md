@@ -113,7 +113,7 @@ aclnnStatus aclnnClaGateBackward(
       <td>gradMerged (aclTensor*)</td>
       <td>Input</td>
       <td>Gradient back-propagated from the output projection to the gate merge, G in the formula.</td>
-      <td><ul><li>shape=[T, N, D], D only supports 128 or 256.</li><li>Does not support empty tensor.</li></ul></td>
+      <td><ul><li>shape=[T, N, D], N ∈ [1, 128], D only supports 128 or 256.</li><li>Does not support empty tensor.</li></ul></td>
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>3</td>
@@ -177,7 +177,7 @@ aclnnStatus aclnnClaGateBackward(
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>3</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>gradLocalAttnOut (aclTensor*)</td>
@@ -187,7 +187,7 @@ aclnnStatus aclnnClaGateBackward(
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>3</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>gradGlobalGateLogitsOut (aclTensor*)</td>
@@ -197,7 +197,7 @@ aclnnStatus aclnnClaGateBackward(
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>2</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>gradLocalGateLogitsOut (aclTensor*)</td>
@@ -207,7 +207,7 @@ aclnnStatus aclnnClaGateBackward(
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>2</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize (uint64_t*)</td>
@@ -311,6 +311,7 @@ aclnnStatus aclnnClaGateBackward(
 
 ## Constraints
 
+- The shape of the inputs `gradMerged`, `globalAttn`, and `localAttn` is `[T, N, D]`, where `N` is in the range `[1, 128]` and `D` supports only 128 or 256.
 - Deterministic computation: aclnnClaGateBackward defaults to a deterministic implementation.
 
 ## Examples
