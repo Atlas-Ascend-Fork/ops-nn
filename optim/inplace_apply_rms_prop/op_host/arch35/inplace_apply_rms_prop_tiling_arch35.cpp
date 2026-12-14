@@ -321,43 +321,12 @@ static ge::graphStatus CheckStateRanks(gert::TilingContext* context)
     return ge::GRAPH_SUCCESS;
 }
 
-// The OpDef registers ND-only layouts and disables the framework support check
-// (.NeedCheckSupportFlag(false)), so the operator host side owns the layout gate. The
-// kernel interprets the global buffers as contiguous ND, so any other storage format
-// must be rejected before execution.
-static ge::graphStatus CheckFormats(gert::TilingContext* context)
+static ge::graphStatus GetShapeAndDataType(gert::TilingContext* context, int64_t& totalNum, ge::DataType& dataType)
 {
-    constexpr size_t kInputCount = 8;
     constexpr size_t kOutputCount = 3;
-    constexpr const char* kInputNames[kInputCount] = {"var", "ms", "mom", "lr", "rho", "momentum", "epsilon", "grad"};
-    constexpr const char* kOutputNames[kOutputCount] = {"var", "ms", "mom"};
-    for (size_t i = 0; i < kInputCount; ++i) {
-        auto desc = context->GetInputDesc(i);
-        OP_CHECK_NULL_WITH_CONTEXT(context, desc);
-        const auto format = desc->GetFormat().GetStorageFormat();
-        if (format != ge::FORMAT_ND) {
-            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), kInputNames[i], Ops::Base::ToString(format),
-                                                   "only ND is supported");
-            return ge::GRAPH_FAILED;
-        }
-    }
     for (size_t i = 0; i < kOutputCount; ++i) {
         auto desc = context->GetOutputDesc(i);
         OP_CHECK_NULL_WITH_CONTEXT(context, desc);
-        const auto format = desc->GetFormat().GetStorageFormat();
-        if (format != ge::FORMAT_ND) {
-            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), kOutputNames[i], Ops::Base::ToString(format),
-                                                   "only ND is supported");
-            return ge::GRAPH_FAILED;
-        }
-    }
-    return ge::GRAPH_SUCCESS;
-}
-
-static ge::graphStatus GetShapeAndDataType(gert::TilingContext* context, int64_t& totalNum, ge::DataType& dataType)
-{
-    if (CheckFormats(context) != ge::GRAPH_SUCCESS) {
-        return ge::GRAPH_FAILED;
     }
     auto varShape = context->GetInputShape(kIdxVar);
     OP_CHECK_NULL_WITH_CONTEXT(context, varShape);

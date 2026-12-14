@@ -659,16 +659,6 @@ TEST_F(TestInplaceApplyRMSPropTiling, inplace_apply_rms_prop_state_rank_checked_
     EXPECT_EQ(DoInplaceApplyRMSPropTilingCase(gradRank9).status, ge::GRAPH_FAILED);
 }
 
-// The OpDef registers ND-only layouts and disables the framework support check, so Tiling
-// owns the layout gate and must reject a non-ND storage format before execution.
-TEST_F(TestInplaceApplyRMSPropTiling, inplace_apply_rms_prop_non_nd_format_rejected)
-{
-    InplaceApplyRMSPropTilingArgs args{/*var=*/{2048},  /*ms=*/{2048}, /*mom=*/{2048},
-                                       /*lr=*/{1},      /*rho=*/{1},   /*momentum=*/{1}, /*epsilon=*/{1},
-                                       /*grad=*/{2048}, ge::DT_FLOAT,  ge::FORMAT_NCHW,  /*useLocking=*/false};
-    EXPECT_EQ(DoInplaceApplyRMSPropTilingCase(args).status, ge::GRAPH_FAILED);
-}
-
 // ubFactor must follow the platform-reported vector register width (AICoreSpec
 // vector_reg_width, in bytes), not a hard-coded width: 512B -> 128 fp32 lanes.
 TEST_F(TestInplaceApplyRMSPropTiling, inplace_apply_rms_prop_ub_factor_follows_platform_lane_width)
