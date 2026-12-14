@@ -251,6 +251,8 @@ ge::graphStatus RepeatInterleaveTilingKernelSimt::PostTiling()
         blockDim = cumSumCoreNum_;
     }
     context_->SetBlockDim(blockDim);
+    const bool needSyncAll = isRepeatScalar_ == 0 && (prefixInUb_ == 0 || totalOutSize_ > 0);
+    context_->SetScheduleMode(needSyncAll ? SCHEDULE_MODE_BATCH : SCHEDULE_MODE_NORMAL);
     context_->SetLocalMemorySize(ubSize_);
 
     auto* rawTilingData = context_->GetRawTilingData();

@@ -27,6 +27,9 @@ using Ops::NN::Optiling::TilingBaseClass;
 namespace optiling {
 constexpr uint32_t REPEAT_INTERLEAVE_MERGED_DIM_LENGTH = 3;
 constexpr int64_t REPEAT_INTERLEAVE_SIMT_MAX_DIM_NUM = 4;
+// Batch scheduling is required when the kernel executes SyncAll().
+constexpr uint32_t SCHEDULE_MODE_NORMAL = 0;
+constexpr uint32_t SCHEDULE_MODE_BATCH = 1;
 
 class RepeatInterleaveBaseTiling : public TilingBaseClass {
 public:

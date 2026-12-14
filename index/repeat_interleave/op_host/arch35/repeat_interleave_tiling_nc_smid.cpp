@@ -237,7 +237,8 @@ ge::graphStatus RepeatInterleaveTilingKernelNc::PostTiling()
 {
     SaveTilingData();
     context_->SetBlockDim(static_cast<uint32_t>(usedCoreNum_));
-    context_->SetScheduleMode(1);
+    const bool needSyncAll = repeatScalarValue_ == -1 && prefixMode_ == REPEAT_INTERLEAVE_SMID_TILING_KEY;
+    context_->SetScheduleMode(needSyncAll ? SCHEDULE_MODE_BATCH : SCHEDULE_MODE_NORMAL);
     context_->SetLocalMemorySize(static_cast<uint32_t>(ubSize_));
     tilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
     context_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());

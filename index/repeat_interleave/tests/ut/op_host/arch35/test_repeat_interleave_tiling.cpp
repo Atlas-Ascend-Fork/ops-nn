@@ -310,6 +310,10 @@ static void ExecuteSimtViewTestCase(const std::vector<int64_t>& viewDims, const 
     ASSERT_GE(rawTilingData->GetDataSize(), sizeof(RepeatInterleaveSimtTilingMirror));
     auto tilingData = reinterpret_cast<const RepeatInterleaveSimtTilingMirror*>(rawTilingData->GetData());
 
+    const bool gmPrefix = expectedKey == 301U || expectedKey == 302U;
+    const bool outputTable = expect.isRepeatScalar == 0 && expect.totalOutSize > 0;
+    EXPECT_EQ(tilingContext->GetScheduleMode(),
+              gmPrefix || outputTable ? optiling::SCHEDULE_MODE_BATCH : optiling::SCHEDULE_MODE_NORMAL);
     EXPECT_EQ(tilingData->rank, expect.rank);
     EXPECT_EQ(tilingData->axis, expect.axis);
     EXPECT_EQ(tilingData->repeatAxisSize, expect.repeatAxisSize);
@@ -402,6 +406,31 @@ TEST_F(RepeatInterleaveTilingAscendC, SimtRoute_UbCapacity_Gm)
     ExecuteSimtViewTestCase({m}, {m}, {1}, {m}, {m}, 0, expect, 301U, 128 * 1024 + 4096);
 }
 
+TEST_F(RepeatInterleaveTilingAscendC, SimtSchedule_UbTensor_Int64)
+{
+    SimtMergeExpect expect{1, 0, {1}, {1}, 64, 192, 192, 0, -1};
+    ExecuteSimtViewTestCase({64}, {64}, {1}, {64}, {192}, 0, expect, 304U, 253952, ge::DT_INT64);
+}
+
+TEST_F(RepeatInterleaveTilingAscendC, SimtSchedule_GmTensor_Int64)
+{
+    SimtMergeExpect expect{1, 0, {1}, {1}, 1024, 3072, 3072, 0, -1};
+    ExecuteSimtViewTestCase({1024}, {1024}, {1}, {1024}, {3072}, 0, expect, 302U, 253952, ge::DT_INT64);
+}
+
+TEST_F(RepeatInterleaveTilingAscendC, SimtSchedule_Scalar_Int64Address)
+{
+    const int64_t m = static_cast<int64_t>(INT32_MAX) + 1;
+    SimtMergeExpect expect{1, 0, {2}, {1}, m, m, m, 1, 1};
+    ExecuteSimtViewTestCase({m}, {m * 2}, {2}, {1}, {m}, 0, expect, 304U);
+}
+
+TEST_F(RepeatInterleaveTilingAscendC, SimtSchedule_UbTensor_EmptyOutput)
+{
+    SimtMergeExpect expect{1, 0, {1}, {1}, 8, 0, 0, 0, -1};
+    ExecuteSimtViewTestCase({8}, {8}, {1}, {8}, {0}, 0, expect);
+}
+
 struct RepeatInterleaveNcTilingMirror {
     int64_t axisLen;
     int64_t axisStride;
@@ -437,7 +466,8 @@ static void ExecuteNcViewTestCase(const std::vector<int64_t>& viewDims, const st
                                   const std::vector<int64_t>& xStrides, const std::vector<int64_t>& repeatDims,
                                   const std::vector<int64_t>& yDims, int64_t axis, const NcTilingExpect& expect,
                                   const std::string& npuArch, ge::DataType xDtype = ge::DT_FLOAT16,
-                                  uint64_t expectedKey = 103U, ge::DataType repeatDtype = ge::DT_INT32)
+                                  uint64_t expectedKey = 103U, ge::DataType repeatDtype = ge::DT_INT32,
+                                  int64_t expectedRepeatScalar = -1)
 {
     string compileInfoString = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -524,6 +554,9 @@ static void ExecuteNcViewTestCase(const std::vector<int64_t>& viewDims, const st
     ASSERT_GE(rawTilingData->GetDataSize(), sizeof(RepeatInterleaveNcTilingMirror));
     auto tilingData = reinterpret_cast<const RepeatInterleaveNcTilingMirror*>(rawTilingData->GetData());
 
+    const bool gmPrefix = expectedKey == 103U && expectedRepeatScalar == -1;
+    EXPECT_EQ(tilingContext->GetScheduleMode(),
+              gmPrefix ? optiling::SCHEDULE_MODE_BATCH : optiling::SCHEDULE_MODE_NORMAL);
     EXPECT_EQ(tilingData->axisLen, expect.axisLen);
     EXPECT_EQ(tilingData->axisStride, expect.axisStride);
     EXPECT_EQ(tilingData->outerDimNum, expect.outerDimNum);
@@ -533,12 +566,21 @@ static void ExecuteNcViewTestCase(const std::vector<int64_t>& viewDims, const st
         EXPECT_EQ(tilingData->tailDimSize[i], expect.tailDimSize[i]);
         EXPECT_EQ(tilingData->tailDimStride[i], expect.tailDimStride[i]);
     }
-    EXPECT_EQ(tilingData->repeatScalarValue, -1);
+    EXPECT_EQ(tilingData->repeatScalarValue, expectedRepeatScalar);
     EXPECT_GT(tilingData->usedCoreNum, 0);
     EXPECT_GT(tilingData->copyBlockSize, 0);
     if (expectedKey == 105U) {
         constexpr int64_t vfLen = 256 / static_cast<int64_t>(sizeof(int32_t));
         EXPECT_EQ(tilingData->repeatCapacity, (expect.axisLen + vfLen - 1) / vfLen * vfLen);
+    }
+}
+
+TEST_F(RepeatInterleaveTilingAscendC, Nc_Schedule_ScalarRepeats)
+{
+    NcTilingExpect expect{64, 16, 0, 192, 1, {8, 0, 0}, {1, 0, 0}};
+    for (auto dtype : {ge::DT_INT32, ge::DT_INT64}) {
+        ExecuteNcViewTestCase({64, 8}, {128, 8}, {16, 1}, {1}, {192, 8}, 0, expect, "3510", ge::DT_FLOAT16, 103U, dtype,
+                              3);
     }
 }
 
