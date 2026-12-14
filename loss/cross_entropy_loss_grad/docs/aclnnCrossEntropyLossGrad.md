@@ -205,7 +205,7 @@ aclnnStatus aclnnCrossEntropyLossGrad(
       <tr>
         <td>weightOptional（aclTensor*）</td>
         <td>可选输入</td>
-        <td>为每个类别指定的缩放权重，参数与公式中weight对应。要求shape为一个1D的Tensor。</td>
+        <td>为每个类别指定的缩放权重，参数与公式中weight对应。各类别在损失计算中的权重，要求为一个shape为(C,)的1D的Tensor，C为标签数；不传入时不使用类别权重。</td>
         <td><ul><li>shape需与logProb的第二维（即C）相等。</li><li>支持传入空指针，此时weight按全1处理。</li><li>要求为有限值，取值域说明参见<a href="#约束说明">约束说明</a>。</li></ul></td>
         <td>FLOAT</td>
         <td>ND</td>

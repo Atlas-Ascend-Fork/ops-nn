@@ -207,7 +207,7 @@ aclnnStatus aclnnCrossEntropyLossGrad(
       <tr>
         <td>weightOptional (aclTensor*)</td>
         <td>Optional input</td>
-        <td>The shape must be a 1D tensor.</td>
+        <td>A 1D tensor of shape (C,), where C is the number of classes. Each element specifies the weight of its class in the loss calculation, corresponding to weight in the formula. If omitted, all classes have a weight of 1.</td>
         <td>-</td>
         <td>FLOAT</td>
         <td>-</td>
