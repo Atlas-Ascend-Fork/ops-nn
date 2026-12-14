@@ -29,11 +29,11 @@ public:
         segmentIdsGm.SetGlobalBuffer((__gm__ Index*)(segmentIds));
         outputGm.SetGlobalBuffer((__gm__ TX*)(output));
 
-        this->inputOuterDimSize = tiling->inputOuterDim;
+        this->inputOuterDimSize = static_cast<int64_t>(tiling->inputOuterDim);
         this->outputOuterDimSize = tiling->outputOuterDim;
         this->innerDimSize = tiling->innerDim;
-        this->maxIndexNum = tiling->maxIndexNum;
-        this->oneCoreUbLoop = tiling->oneCoreUbLoopTimes;
+        this->maxIndexNum = static_cast<int64_t>(tiling->maxIndexNum);
+        this->oneCoreUbLoop = static_cast<int64_t>(tiling->oneCoreUbLoopTimes);
         this->rowNumOneUb = tiling->rowNumUb;
         this->parallelNum = tiling->parallelNum;
         this->oneRowOutNumAlign = tiling->oneRowOutNumAlign;
@@ -41,13 +41,14 @@ public:
         this->innerDimSizeAlign = RoundUpOneBlock(innerDimSize * sizeof(TX)) / sizeof(TX);
 
         if (inputOuterDimSize * innerDimSize == 0) {
-            InitGm<TX, GmInitFunc>(output, outputOuterDimSize * innerDimSize);
+            InitGm<TX, GmInitFunc>(output, tiling->outputOuterDim * tiling->innerDim);
             return;
         }
 
-        InitGm<TX, GmInitFunc>(output, outputOuterDimSize * innerDimSize);
+        InitGm<TX, GmInitFunc>(output, tiling->outputOuterDim * tiling->innerDim);
 
-        uint32_t currUbRowNum = (rowNumOneUb < maxIndexNum) ? rowNumOneUb : maxIndexNum;
+        uint32_t currUbRowNum = static_cast<uint32_t>(
+            (static_cast<int64_t>(rowNumOneUb) < maxIndexNum) ? static_cast<int64_t>(rowNumOneUb) : maxIndexNum);
         pipe_->InitBuffer(inQueueX, BUFFER_ADD_NUM, RoundUpOneBlock(innerDimSize * sizeof(TX) * currUbRowNum));
         pipe_->InitBuffer(inQueueIndex, BUFFER_ADD_NUM, RoundUpOneBlock(sizeof(Index) * currUbRowNum));
         pipe_->InitBuffer(tmpBuf, accStride * sizeof(TX) * parallelNum);
@@ -105,23 +106,24 @@ public:
         LocalTensor<TX> midRes = tmpBuf.Get<TX>();
         Duplicate(midRes, InitValueType::Get(), bufAlign32);
         PipeBarrier<PIPE_V>();
-        for (uint32_t loop = 0; loop < oneCoreUbLoop; ++loop) {
-            int64_t startIndex = block_idx * maxIndexNum + loop * rowNumOneUb;
+        for (int64_t loop = 0; loop < oneCoreUbLoop; ++loop) {
+            int64_t startIndex = static_cast<int64_t>(block_idx) * maxIndexNum +
+                                 loop * static_cast<int64_t>(rowNumOneUb);
             int64_t start = startIndex * innerDimSize;
             int64_t remain;
             if (block_idx == block_num - 1) {
                 remain = inputOuterDimSize - startIndex;
             } else {
-                remain = maxIndexNum - loop * rowNumOneUb;
+                remain = maxIndexNum - loop * static_cast<int64_t>(rowNumOneUb);
             }
-            int64_t currTileIndex = (rowNumOneUb < remain) ? rowNumOneUb : remain;
-            int64_t needIndexOneUb = (currTileIndex < maxIndexNum) ? currTileIndex : maxIndexNum;
-            if (remain > 0) {
-                CopyInX(start, needIndexOneUb);
-                CopyInIndex(startIndex, needIndexOneUb);
-            } else {
+            if (remain <= 0) {
                 break;
             }
+            int64_t currTileIndex = (static_cast<int64_t>(rowNumOneUb) < remain) ? rowNumOneUb : remain;
+            uint32_t needIndexOneUb = static_cast<uint32_t>((currTileIndex < maxIndexNum) ? currTileIndex :
+                                                                                            maxIndexNum);
+            CopyInX(static_cast<uint64_t>(start), needIndexOneUb);
+            CopyInIndex(static_cast<uint64_t>(startIndex), needIndexOneUb);
             LocalTensor<TX> xUbLocal = inQueueX.DeQue<TX>();
             LocalTensor<Index> indexUb = inQueueIndex.DeQue<Index>();
             __ubuf__ TX* xUbLocalPtr = (__ubuf__ TX*)xUbLocal.GetPhyAddr();
@@ -167,12 +169,12 @@ private:
     AscendC::GlobalTensor<Index> segmentIdsGm;
     TBuf<TPosition::VECCALC> tmpBuf;
 
-    uint32_t inputOuterDimSize{1};
+    int64_t inputOuterDimSize{1};
     uint32_t outputOuterDimSize{1};
     uint32_t innerDimSize{1};
     uint32_t innerDimSizeAlign{1};
-    uint32_t maxIndexNum{1};
-    uint32_t oneCoreUbLoop{1};
+    int64_t maxIndexNum{1};
+    int64_t oneCoreUbLoop{1};
     uint32_t rowNumOneUb{1};
     uint32_t parallelNum{ROW_NUM};
     uint32_t oneRowOutNumAlign{1};
