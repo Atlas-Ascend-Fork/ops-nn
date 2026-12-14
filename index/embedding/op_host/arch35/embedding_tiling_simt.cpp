@@ -125,7 +125,15 @@ inline ge::graphStatus EmbeddingTilingBase::GetXInfoAndCheck()
             "float32, float16, bfloat16, int64, uint64, int32, uint32, int16, uint16, int8, uint8 and bool");
         return ge::GRAPH_FAILED;
     }
-    xShape_ = context_->GetInputShape(INPUT_X_INDEX)->GetStorageShape();
+    auto xShape = context_->GetInputShape(INPUT_X_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, xShape);
+    if (context_->InputIsView(INPUT_X_INDEX)) {
+        OP_CHECK_IF(context_->GetInputOffset(INPUT_X_INDEX) < 0, OP_LOGE(opName_, "input x view offset is invalid."),
+                    return ge::GRAPH_FAILED);
+        xShape_ = xShape->GetShape();
+    } else {
+        xShape_ = xShape->GetStorageShape();
+    }
     return ge::GRAPH_SUCCESS;
 }
 
@@ -184,22 +192,27 @@ ge::graphStatus EmbeddingTilingBase::MargeAxis()
 
 int64_t EmbeddingTilingBase::XDtypeImprove()
 {
+    int64_t xOffset = context_->InputIsView(INPUT_X_INDEX) ? context_->GetInputOffset(INPUT_X_INDEX) : 0;
     int64_t xDtypeSize = ge::GetSizeByDataType(xDtype_);
+    int64_t xOffsetBytes = xOffset * xDtypeSize;
     improveDtypeSize_ = xDtypeSize;
     int64_t lastAxisBytes = innerSize_ * xDtypeSize;
-    if ((xDtypeSize < INPUT_DTYPE_B64) && (lastAxisBytes % INPUT_DTYPE_B64) == 0) {
+    if ((xDtypeSize < INPUT_DTYPE_B64) && (lastAxisBytes % INPUT_DTYPE_B64) == 0 &&
+        (xOffsetBytes % INPUT_DTYPE_B64) == 0) {
         OP_LOGD(opName_, "XDtypeImprove lastAxisBytes %ld, improve to INPUT_DTYPE_B64", lastAxisBytes);
         improveDtypeSize_ = INPUT_DTYPE_B64;
         return INPUT_DTYPE_B64;
     }
 
-    if ((xDtypeSize < INPUT_DTYPE_B32) && (lastAxisBytes % INPUT_DTYPE_B32) == 0) {
+    if ((xDtypeSize < INPUT_DTYPE_B32) && (lastAxisBytes % INPUT_DTYPE_B32) == 0 &&
+        (xOffsetBytes % INPUT_DTYPE_B32) == 0) {
         OP_LOGD(opName_, "XDtypeImprove lastAxisBytes %ld, improve to INPUT_DTYPE_B32", lastAxisBytes);
         improveDtypeSize_ = INPUT_DTYPE_B32;
         return INPUT_DTYPE_B32;
     }
 
-    if ((xDtypeSize < INPUT_DTYPE_B16) && (lastAxisBytes % INPUT_DTYPE_B16) == 0) {
+    if ((xDtypeSize < INPUT_DTYPE_B16) && (lastAxisBytes % INPUT_DTYPE_B16) == 0 &&
+        (xOffsetBytes % INPUT_DTYPE_B16) == 0) {
         OP_LOGD(opName_, "XDtypeImprove lastAxisBytes %ld, improve to INPUT_DTYPE_B16", lastAxisBytes);
         improveDtypeSize_ = INPUT_DTYPE_B16;
         return INPUT_DTYPE_B16;
