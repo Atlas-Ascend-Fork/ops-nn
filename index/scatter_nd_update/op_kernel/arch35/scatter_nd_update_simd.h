@@ -257,4 +257,4 @@ __aicore__ inline void ScatterNdUpdateSimd<T, U, OFFSET_T>::Process()
     }
 }
 } // namespace ScatterNdUpdate
-#endif // SCATTER_ND_ADD_SIMD_H
+#endif // SCATTER_ND_UPDATE_SIMD_H

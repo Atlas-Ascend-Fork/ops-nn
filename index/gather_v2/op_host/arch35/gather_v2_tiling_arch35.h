@@ -76,4 +76,4 @@ struct GatherV2TilingParams {
     int64_t post_core_compute_size = 0;
 };
 } // namespace optiling
-#endif // AIR_CXX_RUNTIME_V2_OP_IMPL_GATHER_V2_RUNTIME2_H_
+#endif // OPS_BUILT_IN_OP_TILING_RUNTIME_GATHER_V2_H_
