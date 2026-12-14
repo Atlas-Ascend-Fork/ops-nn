@@ -688,7 +688,10 @@ ge::graphStatus SingleLayerLstmGradTiling::Init()
         privateReplay &&
             (rnnParams_.isSeqLength || !replay.Fill(rnnParams_.timeStep, rnnParams_.batch, rnnParams_.inputSize,
                                                     rnnParams_.hiddenSize, biasComponents_)),
-        ReportTilingFailure(nodeName_, "Invalid private replay shape or sequence input."), return ge::GRAPH_FAILED);
+        ReportTilingFailure(nodeName_,
+                            "the private replay shape or sequence input is invalid; check that the input shapes are "
+                            "consistent."),
+        return ge::GRAPH_FAILED);
     inputDSize_ = dataType == ge::DT_FLOAT || privateReplay ? FP32_BYTES : FP32_BYTES / AIV_DOUBLE;
     alignedPara_ = inputDSize_ == FP32_BYTES ? DEFAULT_ALIGNED_FP32 : DEFAULT_ALIGNED_FP16;
     OP_TILING_CHECK(ComputePlan() != ge::GRAPH_SUCCESS,
@@ -699,8 +702,11 @@ ge::graphStatus SingleLayerLstmGradTiling::Init()
         workspaceSize_ = static_cast<int64_t>(replay.bytes);
         tilingData_.set_privateBiasComponents(biasComponents_);
     }
-    OP_TILING_CHECK(static_cast<uint64_t>(workspaceSize_) > std::numeric_limits<size_t>::max() - sysWorkspaceSize,
-                    ReportTilingFailure(nodeName_, "Workspace size overflow."), return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        static_cast<uint64_t>(workspaceSize_) > std::numeric_limits<size_t>::max() - sysWorkspaceSize,
+        ReportTilingFailure(nodeName_, "the required workspace size overflows; check whether the input shape is too "
+                                       "large."),
+        return ge::GRAPH_FAILED);
     SetTilingData();
     context_->SetBlockDim(rnnParams_.sysAicCoreNum);
     context_->SetTilingKey(tilingKey_);

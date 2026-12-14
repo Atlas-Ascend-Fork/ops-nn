@@ -29,7 +29,7 @@ bool AddWorkspace(gert::TilingContext* context, const size_t workspace)
 // 合法输入下，tiling 内部失败统一上报正式码 EZ1008（Execution_Error），携带 opName 与 reason。
 ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"op_name", "reason"};
+    const std::vector<const char*> keys = {"opName", "reason"};
     const std::vector<const char*> values = {opName, reason.c_str()};
     REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
     OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
@@ -43,8 +43,10 @@ static int32_t GetRnnV2LibItem(const gert::TilingContext* context, const Dynamic
 {
     for (const auto& tuneShape : compileInfo->tuneShapeList) {
         OP_CHECK_IF(tuneShape.size() < DST_SHAPE_SIZE,
-                    ReportTilingFailure("DynamicRNNV2", "tune_shape_list's size is illegal. it's " +
-                                                            std::to_string(tuneShape.size()) + "."),
+                    ReportTilingFailure(context->GetNodeName(),
+                                        "an entry in tune_shape_list has only " + std::to_string(tuneShape.size()) +
+                                            " dimensions, expected at least 3; check that the DynamicRNNV2 operator "
+                                            "package matches the current SoC version."),
                     return DEFAULT_RETURN);
 
         if ((tuneShape[0] == -1) && (tuneShape[1] == -1)) {
@@ -453,7 +455,9 @@ ge::graphStatus Tiling4DynamicRNNV2(gert::TilingContext* context)
     runParams->dynamicrnnBatch = xStorageShape.GetDim(DEFAULT_INDEX_TWO);
     runParams->chequeIndex = GetRnnV2LibItem(context, compileInfo, xStorageShape);
     OP_CHECK_IF(runParams->chequeIndex == DEFAULT_RETURN,
-                ReportTilingFailure("DynamicRNNV2", "failed to get the tiling index from tune_shape_list."),
+                ReportTilingFailure(context->GetNodeName(),
+                                    "no tiling index in 'tune_shape_list' matches the given input shape; check that "
+                                    "the input shape is within the supported range of DynamicRNNV2."),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(context->SetTilingKey(runParams->chequeIndex) != ge::GRAPH_SUCCESS,
                 ReportTilingFailure("DynamicRNNV2", "failed to set the tiling key."), return ge::GRAPH_FAILED);
@@ -489,13 +493,22 @@ ge::graphStatus TilingPrepare4DynamicRNNV2(gert::TilingParseContext* context)
     std::unique_ptr<nlohmann::json> parsedObjectCinfo = GetCompileInfoJson(context);
     OPS_CHECK_NULL_WITH_CONTEXT(context, parsedObjectCinfo);
     const nlohmann::json& vars = (*parsedObjectCinfo)["vars"];
-    OP_CHECK_IF(vars.empty(), ReportTilingFailure("DynamicRNNV2", "failed to get vars in parsed_object_cinfo."),
+    OP_CHECK_IF(vars.empty(),
+                ReportTilingFailure(context->GetNodeName(),
+                                    "the operator compile information does not contain the 'vars' field; check that "
+                                    "the DynamicRNNV2 operator package matches the current CANN version."),
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(!ReadCompileItem(vars, "tune_shape_list", compileInfo->tuneShapeList),
-                ReportTilingFailure("DynamicRNNV2", "get tune_shape_list failed."), return ge::GRAPH_FAILED);
+                ReportTilingFailure(context->GetNodeName(),
+                                    "the operator compile information does not contain a valid 'tune_shape_list'; "
+                                    "check that the DynamicRNNV2 operator package matches the current CANN version."),
+                return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(compileInfo->tuneShapeList.empty(), ReportTilingFailure("DynamicRNNV2", "tune_shape_list is empty."),
+    OP_CHECK_IF(compileInfo->tuneShapeList.empty(),
+                ReportTilingFailure(context->GetNodeName(),
+                                    "the 'tune_shape_list' in the operator compile information is empty; check that "
+                                    "the DynamicRNNV2 operator package matches the current SoC version."),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;

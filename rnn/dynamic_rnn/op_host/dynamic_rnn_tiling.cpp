@@ -35,12 +35,15 @@ ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reaso
 }
 } // namespace
 namespace optiling {
-static int32_t GetRnnLibItem(const DynamicRnnCompileInfo* compileInfo, const gert::Shape xStorageShape)
+static int32_t GetRnnLibItem(const gert::TilingContext* context, const DynamicRnnCompileInfo* compileInfo,
+                             const gert::Shape xStorageShape)
 {
     for (const auto& tuneShape : compileInfo->tuneShapeList) {
         if (tuneShape.size() < DEFAULT_SHAPE_LIST_SIZE) {
-            ReportTilingFailure("DynamicRnn",
-                                "tune_shape_list's size is illegal. it's " + std::to_string(tuneShape.size()) + ".");
+            ReportTilingFailure(context->GetNodeName(),
+                                "an entry in tune_shape_list has only " + std::to_string(tuneShape.size()) +
+                                    " dimensions, expected at least 3; check that the DynamicRnn operator package "
+                                    "matches the current SoC version.");
             return DEFAULT_RETURN;
         }
         if ((tuneShape[0] == -1) && (tuneShape[1] == -1)) {
@@ -433,9 +436,11 @@ ge::graphStatus TilingForDynamicRNN(gert::TilingContext* context)
 
     runParams->sequenceLength = static_cast<int32_t>(xStorageShape.GetDim(0));
     runParams->dynamicRnnBatch = static_cast<int32_t>(xStorageShape.GetDim(DEFAULT_INDEX_TWO));
-    runParams->chequeIndex = GetRnnLibItem(compileInfo, xStorageShape);
+    runParams->chequeIndex = GetRnnLibItem(context, compileInfo, xStorageShape);
     OP_CHECK_IF(runParams->chequeIndex == DEFAULT_RETURN,
-                ReportTilingFailure(context->GetNodeName(), "no matched schedule for the given input shape"),
+                ReportTilingFailure(context->GetNodeName(),
+                                    "no tiling schedule matches the given input shape; check that the input shape is "
+                                    "within the supported range of DynamicRnn."),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(context->SetTilingKey(runParams->chequeIndex) != ge::GRAPH_SUCCESS,
                 ReportTilingFailure(context->GetNodeName(), "failed to set tiling key"), return ge::GRAPH_FAILED);
@@ -465,15 +470,22 @@ ge::graphStatus TilingPrepareForDynamicRNN(gert::TilingParseContext* context)
     std::unique_ptr<nlohmann::json> parsedObjectCinfo = GetCompileInfoJson(context);
     OPS_CHECK_NULL_WITH_CONTEXT(context, parsedObjectCinfo);
     const nlohmann::json& vars = (*parsedObjectCinfo)["vars"];
-    OP_CHECK_IF(vars.empty(), ReportTilingFailure(context->GetNodeName(), "failed to get vars in parsedObjectCinfo."),
+    OP_CHECK_IF(vars.empty(),
+                ReportTilingFailure(context->GetNodeName(),
+                                    "the operator compile information does not contain the 'vars' field; check that "
+                                    "the DynamicRnn operator package matches the current CANN version."),
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(!ReadCompileItem(vars, "tune_shape_list", compileInfo->tuneShapeList),
-                ReportTilingFailure(context->GetNodeName(), "failed to get tune_shape_list from compile info."),
+                ReportTilingFailure(context->GetNodeName(),
+                                    "the operator compile information does not contain a valid 'tune_shape_list'; "
+                                    "check that the DynamicRnn operator package matches the current CANN version."),
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(compileInfo->tuneShapeList.empty(),
-                ReportTilingFailure(context->GetNodeName(), "tune_shape_list is empty in compile info."),
+                ReportTilingFailure(context->GetNodeName(),
+                                    "the 'tune_shape_list' in the operator compile information is empty; check that "
+                                    "the DynamicRnn operator package matches the current SoC version."),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;

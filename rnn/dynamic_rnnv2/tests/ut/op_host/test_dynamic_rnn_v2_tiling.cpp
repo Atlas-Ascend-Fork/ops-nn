@@ -360,3 +360,44 @@ static DynamicRNNV2TilingTestParam general_cases_params2[] = {{
 
 INSTANTIATE_TEST_CASE_P(DynamicRNNV2, DynamicRNNV2TilingRunTime2, testing::ValuesIn(general_cases_params));
 INSTANTIATE_TEST_CASE_P(DynamicRNNV2, DynamicRNNV2TilingRunTime22, testing::ValuesIn(general_cases_params2));
+
+class DynamicRNNV2TilingRunTimeNegative : public testing::TestWithParam<DynamicRNNV2TilingTestParam> {
+protected:
+    static void SetUpTestCase() { std::cout << "DynamicRNNV2TilingTestParam SetUp" << std::endl; }
+
+    static void TearDownTestCase() { std::cout << "DynamicRNNV2TilingTestParam TearDown" << std::endl; }
+};
+
+static DynamicRNNV2TilingTestParam BuildDynamicRnnV2NegativeParam(const char* name, const std::string& vars_json,
+                                                                  bool parse_result, bool tiling_result)
+{
+    DynamicRNNV2TilingTestParam param = general_cases_params2[0];
+    param.case_name = name;
+    const std::string marker = R"("vars":{"tune_shape_list":[[1,256,3]]})";
+    auto pos = param.compile_info.find(marker);
+    if (pos != std::string::npos) {
+        param.compile_info.replace(pos, marker.size(), std::string("\"vars\":") + vars_json);
+    }
+    param.parse_result = parse_result;
+    param.tiling_result = tiling_result;
+    return param;
+}
+
+static DynamicRNNV2TilingTestParam negative_cases_params[] = {
+    BuildDynamicRnnV2NegativeParam("DynamicRNNV2_parse_no_vars", "{}", false, false),
+    BuildDynamicRnnV2NegativeParam("DynamicRNNV2_parse_no_tune_shape_list", R"({"foo":1})", false, false),
+    BuildDynamicRnnV2NegativeParam("DynamicRNNV2_parse_empty_tune_shape_list", R"({"tune_shape_list":[]})", false,
+                                   false),
+    BuildDynamicRnnV2NegativeParam("DynamicRNNV2_tiling_tune_shape_dim_lt3", R"({"tune_shape_list":[[1,256]]})", true,
+                                   false),
+    BuildDynamicRnnV2NegativeParam("DynamicRNNV2_tiling_no_matched_index", R"({"tune_shape_list":[[1,128,3]]})", true,
+                                   false),
+};
+
+TEST_P(DynamicRNNV2TilingRunTimeNegative, negative_cases)
+{
+    DynamicRNNV2TilingTestParam param = GetParam();
+    RNNV2Test(param);
+}
+
+INSTANTIATE_TEST_CASE_P(DynamicRNNV2, DynamicRNNV2TilingRunTimeNegative, testing::ValuesIn(negative_cases_params));

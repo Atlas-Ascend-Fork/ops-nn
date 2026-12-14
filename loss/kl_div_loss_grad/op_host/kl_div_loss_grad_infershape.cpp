@@ -34,7 +34,9 @@ ge::graphStatus CopyShapeInput2OutputWithForKlDivLossGrad(gert::InferShapeContex
                                                           int64_t output_idx)
 {
     if (context == nullptr) {
-        return ReportInfershapeFailure("KlDivLossGrad", "infershape context is nullptr");
+        return ReportInfershapeFailure("KlDivLossGrad",
+                                       "the infershape context is null; this is a framework invocation error, check "
+                                       "that KlDivLossGrad is registered for infershape.");
     }
     auto in_shape = context->GetInputShape(input_idx);
     OP_CHECK_IF(in_shape == nullptr,
@@ -60,7 +62,9 @@ static ge::graphStatus InferShape4InIdx1AndOutIdx0(gert::InferShapeContext* cont
 graphStatus InferDtypeForKlDivLossGrad(gert::InferDataTypeContext* context)
 {
     if (context == nullptr) {
-        return ReportInfershapeFailure("KlDivLossGrad", "infer dtype context is nullptr");
+        return ReportInfershapeFailure("KlDivLossGrad",
+                                       "the infer data type context is null; this is a framework invocation error, "
+                                       "check that KlDivLossGrad is registered for infer data type.");
     }
     auto xDtype = context->GetInputDataType(0);
     context->SetOutputDataType(0, xDtype);
