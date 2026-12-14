@@ -611,8 +611,8 @@ aclnnStatus aclnnLstmBackward(
       <td>必需的input、hx、params、七类保存列表或梯度输出为空指针；dy、dh、dc及batchSizesOptional的可选性见参数表。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>如果传入参数为aclTensor或aclTensorList，数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -620,6 +620,9 @@ aclnnStatus aclnnLstmBackward(
     </tr>
     <tr>
       <td>如果传入参数类型为aclTensor或aclTensorList，shape不满足对应的shape要求。</td>
+    </tr>
+    <tr>
+      <td>hx、params、dparamsOut或七类保存列表的长度与参数表要求不符，或outputMask非空时长度不为4。</td>
     </tr>
     <tr>
       <td>numLayers不满足>0。</td>
@@ -688,7 +691,7 @@ aclnnStatus aclnnLstmBackward(
 - <term>Ascend 950PR&950DT系列产品</term>：
   - batchSizesOptional=nullptr时使用非packed输入。支持多层、双向、可选bias和两种batchFirst布局。
   - time_step必须大于0；input_size、hidden_size和batch_size允许为0。input_size=0时仍计算循环状态、bias和循环权重梯度。
-  - hidden_size=0时状态和参数梯度为空，非空dxOut写零，不启动SingleLayerLstmGrad。batch_size=0时输入/状态梯度为空，但非空参数梯度写零。
+  - hidden_size=0时状态和参数梯度为空；调用方提供的非空dxOut写零。batch_size=0时输入梯度、状态梯度及dhPrevOut、dcPrevOut为空，但调用方提供的非空参数梯度写零。
   - 七类保存列表须来自对应正向调用，dtype与input一致。梯度输出使用相同dtype。
   - 支持FLOAT32、FLOAT16、BFLOAT16。batchSizesOptional非空时使用packed输入，当前仅FLOAT32可用；FLOAT16、BFLOAT16与packed的组合不支持。
 <!-- end id7 -->
@@ -728,6 +731,14 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
     shapeSize *= i;
   }
   return shapeSize;
+}
+
+std::vector<float> CreateRampData(int64_t size, float start, float step) {
+  std::vector<float> data(size);
+  for (int64_t i = 0; i < size; i++) {
+    data[i] = start + step * static_cast<float>(i);
+  }
+  return data;
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
@@ -864,23 +875,24 @@ int main() {
   aclTensor* dhPrev = nullptr;
   aclTensor* dcPrev = nullptr;
 
-  std::vector<float> xHostData(xShape[0] * xShape[1] * xShape[2], 1.0f); // 1*1*8 = 8个1
-  std::vector<float> wiHostData(wiShape[0] * wiShape[1], 1.0f); // 32*8 = 256个1
-  std::vector<float> whHostData(whShape[0] * whShape[1], 1.0f); // 32*8 = 256个1
-  std::vector<float> biHostData(bShape[0], 1.0f); // 32个1
-  std::vector<float> bhHostData(bShape[0], 1.0f); // 32个1
-  std::vector<float> yHostData(yShape[0] * yShape[1] * yShape[2], 1.0f); // 1*1*8 = 8个1
-  std::vector<float> initHHostData(initHShape[0] * initHShape[1] * initHShape[2], 1.0f); // 1*8 = 8个1
-  std::vector<float> initCHostData(initCShape[0] * initCShape[1] * initCShape[2], 1.0f); // 1*8 = 8个1
-  std::vector<float> hHostData(hShape[0] * hShape[1] * hShape[2], 1.0f); // 1*1*8 = 8个1
-  std::vector<float> cHostData(cShape[0] * cShape[1] * cShape[2], 1.0f); // 1*1*8 = 8个1
-  std::vector<float> dyHostData(dyShape[0] * dyShape[1] * dyShape[2], 1.0f); // 1*1*8 = 8个1
-  std::vector<float> dhHostData(dhShape[0] * dhShape[1] * dhShape[2], 1.0f); // 1*8 = 8个1
-  std::vector<float> dcHostData(dcShape[0] * dcShape[1] * dcShape[2], 1.0f); // 1*8 = 8个1
-  std::vector<float> iHostData(iShape[0] * iShape[1] * iShape[2], 1.0f); // 1*1*8 = 8个1
-  std::vector<float> gHostData(gShape[0] * gShape[1] * gShape[2], 1.0f); // 1*1*8 = 8个1
-  std::vector<float> fHostData(fShape[0] * fShape[1] * fShape[2], 1.0f); // 1*1*8 = 8个1
-  std::vector<float> oHostData(oShape[0] * oShape[1] * oShape[2], 1.0f); // 1*1*8 = 8个1
+  // 使用小量斜坡数据，避免全1输入导致门控饱和、多路梯度退化为0。
+  std::vector<float> xHostData = CreateRampData(xShape[0] * xShape[1] * xShape[2], 0.01f, 0.01f);
+  std::vector<float> wiHostData = CreateRampData(wiShape[0] * wiShape[1], 0.01f, 0.01f);
+  std::vector<float> whHostData = CreateRampData(whShape[0] * whShape[1], 0.01f, 0.01f);
+  std::vector<float> biHostData = CreateRampData(bShape[0], 0.01f, 0.01f);
+  std::vector<float> bhHostData = CreateRampData(bShape[0], 0.01f, 0.01f);
+  std::vector<float> yHostData(yShape[0] * yShape[1] * yShape[2], 0.0f);
+  std::vector<float> initHHostData = CreateRampData(initHShape[0] * initHShape[1] * initHShape[2], 0.01f, 0.01f);
+  std::vector<float> initCHostData = CreateRampData(initCShape[0] * initCShape[1] * initCShape[2], 0.01f, 0.01f);
+  std::vector<float> hHostData(hShape[0] * hShape[1] * hShape[2], 0.0f);
+  std::vector<float> cHostData(cShape[0] * cShape[1] * cShape[2], 0.0f);
+  std::vector<float> dyHostData = CreateRampData(dyShape[0] * dyShape[1] * dyShape[2], 0.01f, 0.01f);
+  std::vector<float> dhHostData = CreateRampData(dhShape[0] * dhShape[1] * dhShape[2], 0.01f, 0.01f);
+  std::vector<float> dcHostData = CreateRampData(dcShape[0] * dcShape[1] * dcShape[2], 0.01f, 0.01f);
+  std::vector<float> iHostData(iShape[0] * iShape[1] * iShape[2], 0.0f);
+  std::vector<float> gHostData(gShape[0] * gShape[1] * gShape[2], 0.0f);
+  std::vector<float> fHostData(fShape[0] * fShape[1] * fShape[2], 0.0f);
+  std::vector<float> oHostData(oShape[0] * oShape[1] * oShape[2], 0.0f);
   std::vector<float> tanhCtHostData;
   tanhCtHostData.reserve(cHostData.size());
   for (const auto& cVal : cHostData) {
@@ -1070,7 +1082,7 @@ int main() {
                     dwiSize * sizeof(resultDwiData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dwi result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dwiSize; i++) {
-    LOG_PRINT("result dwi[%ld] is: %f\n", i, resultDwiData[i]);
+    LOG_PRINT("result dwi[%ld] is: %.9f\n", i, resultDwiData[i]);
   }
 
   auto dwhSize = GetShapeSize(dwhShape);
@@ -1079,7 +1091,7 @@ int main() {
                     dwhSize * sizeof(resultDwhData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dwh result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dwhSize; i++) {
-    LOG_PRINT("result dwh[%ld] is: %f\n", i, resultDwhData[i]);
+    LOG_PRINT("result dwh[%ld] is: %.9f\n", i, resultDwhData[i]);
   }
 
   auto dbiSize = GetShapeSize(bShape);
@@ -1088,7 +1100,7 @@ int main() {
                     dbiSize * sizeof(resultDbiData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dbi result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dbiSize; i++) {
-    LOG_PRINT("result dbi[%ld] is: %f\n", i, resultDbiData[i]);
+    LOG_PRINT("result dbi[%ld] is: %.9f\n", i, resultDbiData[i]);
   }
 
   auto dbhSize = GetShapeSize(bShape);
@@ -1097,7 +1109,7 @@ int main() {
                     dbhSize * sizeof(resultDbhData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dbh result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dbhSize; i++) {
-    LOG_PRINT("result dbh[%ld] is: %f\n", i, resultDbhData[i]);
+    LOG_PRINT("result dbh[%ld] is: %.9f\n", i, resultDbhData[i]);
   }
 
   // 打印dx结果
@@ -1107,7 +1119,7 @@ int main() {
                     dxSize * sizeof(resultDxData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dx result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dxSize; i++) {
-    LOG_PRINT("result dx[%ld] is: %f\n", i, resultDxData[i]);
+    LOG_PRINT("result dx[%ld] is: %.9f\n", i, resultDxData[i]);
   }
 
   // 打印dh_prev结果
@@ -1117,7 +1129,7 @@ int main() {
                     dhPrevSize * sizeof(resultDhPrevData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dh_prev result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dhPrevSize; i++) {
-    LOG_PRINT("result dh_prev[%ld] is: %f\n", i, resultDhPrevData[i]);
+    LOG_PRINT("result dh_prev[%ld] is: %.9f\n", i, resultDhPrevData[i]);
   }
 
   // 打印dc_prev结果
@@ -1127,7 +1139,7 @@ int main() {
                     dcPrevSize * sizeof(resultDcPrevData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dc_prev result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dcPrevSize; i++) {
-    LOG_PRINT("result dc_prev[%ld] is: %f\n", i, resultDcPrevData[i]);
+    LOG_PRINT("result dc_prev[%ld] is: %.9f\n", i, resultDcPrevData[i]);
   }
 
   // 释放aclTensor
@@ -1187,4 +1199,18 @@ int main() {
 
   return 0;
 }
+```
+
+示例中的输入、权重、偏置、初始状态及上游梯度均使用`0.01 * (i + 1)`斜坡数据，避免门控饱和导致梯度退化为0。按上述规模在CPU参考实现中计算，`sum(abs(dxOut))`和`sum(abs(dhPrevOut))`约为`2.18`，`sum(abs(dcPrevOut))`约为`0.61`；参数梯度按列表顺序约为`0.10`、`0.10`、`0.29`、`0.29`。设备端结果的值量级应一致，浮点末位可能随产品和软件版本不同。
+
+参考输出片段：
+
+```text
+result dwi[0] is: 0.000052409
+result dwh[0] is: 0.000052409
+result dbi[0] is: 0.005240932
+result dbh[0] is: 0.005240932
+result dx[0] is: 0.262425264
+result dh_prev[0] is: 0.262425264
+result dc_prev[0] is: 0.016159285
 ```

@@ -618,8 +618,8 @@ aclnnStatus aclnnLstmBackward(
       <td>The required input, hx, params, seven types of saved lists, or gradient output is a null pointer. For the optionality of dy, dh, dc, and batchSizesOptional, see the parameter table.</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>If the passed-in parameter is aclTensor or aclTensorList, the data type is not in the supported range.</td>
     </tr>
     <tr>
@@ -627,6 +627,9 @@ aclnnStatus aclnnLstmBackward(
     </tr>
     <tr>
       <td>If the passed-in parameter type is aclTensor or aclTensorList, the shape does not meet the corresponding shape requirement.</td>
+    </tr>
+    <tr>
+      <td>The length of hx, params, dparamsOut, or any of the seven saved-state lists does not meet the requirement in the parameter table, or a non-null outputMask does not have length 4.</td>
     </tr>
     <tr>
       <td>numLayers does not meet >0.</td>
@@ -695,7 +698,7 @@ aclnnStatus aclnnLstmBackward(
 - <term>Ascend 950PR&950DT products</term>:
   - When batchSizesOptional=nullptr, non-packed input is used. Multi-layer, bidirectional, optional bias, and two batchFirst layouts are supported.
   - time_step must be greater than 0. input_size, hidden_size, and batch_size may be 0. When input_size=0, the recurrent state, bias, and recurrent weight gradients are still computed.
-  - When hidden_size=0, the state and parameter gradients are empty, non-null dxOut is written with zeros, and SingleLayerLstmGrad is not launched. When batch_size=0, the input/state gradients are empty, but non-null parameter gradients are written with zeros.
+  - When hidden_size=0, the state and parameter gradients are empty, and a non-null dxOut is written with zeros. When batch_size=0, the input gradient, state gradients, dhPrevOut, and dcPrevOut are empty, but non-null parameter gradients are written with zeros.
   - The seven types of saved states must come from the corresponding forward call, and the dtype is consistent with input. The gradient output uses the same dtype.
   - FLOAT32, FLOAT16, and BFLOAT16 are supported. When batchSizesOptional is non-null, packed input is used, and currently only FLOAT32 is available. The combination of FLOAT16 or BFLOAT16 with packed is not supported.
 <!-- end id7 -->
@@ -735,6 +738,14 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
     shapeSize *= i;
   }
   return shapeSize;
+}
+
+std::vector<float> CreateRampData(int64_t size, float start, float step) {
+  std::vector<float> data(size);
+  for (int64_t i = 0; i < size; i++) {
+    data[i] = start + step * static_cast<float>(i);
+  }
+  return data;
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
@@ -871,23 +882,24 @@ int main() {
   aclTensor* dhPrev = nullptr;
   aclTensor* dcPrev = nullptr;
 
-  std::vector<float> xHostData(xShape[0] * xShape[1] * xShape[2], 1.0f); // 1 * 1 * 8 = 8 ones
-  std::vector<float> wiHostData(wiShape[0] * wiShape[1], 1.0f); // 32 * 8 = 256 ones
-  std::vector<float> whHostData(whShape[0] * whShape[1], 1.0f); // (8+8)*32 = 16 * 32 = 512 ones
-  std::vector<float> biHostData(bShape[0], 1.0f); // 32 ones
-  std::vector<float> bhHostData(bShape[0], 1.0f); // 32 ones
-  std::vector<float> yHostData(yShape[0] * yShape[1] * yShape[2], 1.0f); // 1 * 1 * 8 = 8 ones
-  std::vector<float> initHHostData(initHShape[0] * initHShape[1] * initHShape[2], 1.0f); // 1 * 8 = 8 ones
-  std::vector<float> initCHostData(initCShape[0] * initCShape[1] * initCShape[2], 1.0f); // 1 * 8 = 8 ones
-  std::vector<float> hHostData(hShape[0] * hShape[1] * hShape[2], 1.0f); // 1 * 1 * 8 = 8 ones
-  std::vector<float> cHostData(cShape[0] * cShape[1] * cShape[2], 1.0f); // 1 * 1 * 8 = 8 ones
-  std::vector<float> dyHostData(dyShape[0] * dyShape[1] * dyShape[2], 1.0f); // 1 * 1 * 8 = 8 ones
-  std::vector<float> dhHostData(dhShape[0] * dhShape[1] * dhShape[2], 1.0f); // 1 * 8 = 8 ones
-  std::vector<float> dcHostData(dcShape[0] * dcShape[1] * dcShape[2], 1.0f); // 1 * 8 = 8 ones
-  std::vector<float> iHostData(iShape[0] * iShape[1] * iShape[2], 1.0f); // 1 * 1 * 8 = 8 ones
-  std::vector<float> jHostData(jShape[0] * jShape[1] * jShape[2], 1.0f); // 1 * 1 * 8 = 8 ones
-  std::vector<float> fHostData(fShape[0] * fShape[1] * fShape[2], 1.0f); // 1 * 1 * 8 = 8 ones
-  std::vector<float> oHostData(oShape[0] * oShape[1] * oShape[2], 1.0f); // 1 * 1 * 8 = 8 ones
+  // Use small ramp values so that all-one data does not saturate the gates and reduce gradients to zero.
+  std::vector<float> xHostData = CreateRampData(xShape[0] * xShape[1] * xShape[2], 0.01f, 0.01f);
+  std::vector<float> wiHostData = CreateRampData(wiShape[0] * wiShape[1], 0.01f, 0.01f);
+  std::vector<float> whHostData = CreateRampData(whShape[0] * whShape[1], 0.01f, 0.01f);
+  std::vector<float> biHostData = CreateRampData(bShape[0], 0.01f, 0.01f);
+  std::vector<float> bhHostData = CreateRampData(bShape[0], 0.01f, 0.01f);
+  std::vector<float> yHostData(yShape[0] * yShape[1] * yShape[2], 0.0f);
+  std::vector<float> initHHostData = CreateRampData(initHShape[0] * initHShape[1] * initHShape[2], 0.01f, 0.01f);
+  std::vector<float> initCHostData = CreateRampData(initCShape[0] * initCShape[1] * initCShape[2], 0.01f, 0.01f);
+  std::vector<float> hHostData(hShape[0] * hShape[1] * hShape[2], 0.0f);
+  std::vector<float> cHostData(cShape[0] * cShape[1] * cShape[2], 0.0f);
+  std::vector<float> dyHostData = CreateRampData(dyShape[0] * dyShape[1] * dyShape[2], 0.01f, 0.01f);
+  std::vector<float> dhHostData = CreateRampData(dhShape[0] * dhShape[1] * dhShape[2], 0.01f, 0.01f);
+  std::vector<float> dcHostData = CreateRampData(dcShape[0] * dcShape[1] * dcShape[2], 0.01f, 0.01f);
+  std::vector<float> iHostData(iShape[0] * iShape[1] * iShape[2], 0.0f);
+  std::vector<float> jHostData(jShape[0] * jShape[1] * jShape[2], 0.0f);
+  std::vector<float> fHostData(fShape[0] * fShape[1] * fShape[2], 0.0f);
+  std::vector<float> oHostData(oShape[0] * oShape[1] * oShape[2], 0.0f);
   std::vector<float> tanhCtHostData;
   tanhCtHostData.reserve(cHostData.size());
   for (const auto& cVal : cHostData) {
@@ -1077,7 +1089,7 @@ int main() {
                     dwiSize * sizeof(resultDwiData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dwi result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dwiSize; i++) {
-    LOG_PRINT("result dwi[%ld] is: %f\n", i, resultDwiData[i]);
+    LOG_PRINT("result dwi[%ld] is: %.9f\n", i, resultDwiData[i]);
   }
 
   auto dwhSize = GetShapeSize(dwhShape);
@@ -1086,7 +1098,7 @@ int main() {
                     dwhSize * sizeof(resultDwhData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dwh result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dwhSize; i++) {
-    LOG_PRINT("result dwh[%ld] is: %f\n", i, resultDwhData[i]);
+    LOG_PRINT("result dwh[%ld] is: %.9f\n", i, resultDwhData[i]);
   }
 
   auto dbiSize = GetShapeSize(bShape);
@@ -1095,7 +1107,7 @@ int main() {
                     dbiSize * sizeof(resultDbiData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dbi result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dbiSize; i++) {
-    LOG_PRINT("result dbi[%ld] is: %f\n", i, resultDbiData[i]);
+    LOG_PRINT("result dbi[%ld] is: %.9f\n", i, resultDbiData[i]);
   }
 
   auto dbhSize = GetShapeSize(bShape);
@@ -1104,7 +1116,7 @@ int main() {
                     dbhSize * sizeof(resultDbhData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dbh result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dbhSize; i++) {
-    LOG_PRINT("result dbh[%ld] is: %f\n", i, resultDbhData[i]);
+    LOG_PRINT("result dbh[%ld] is: %.9f\n", i, resultDbhData[i]);
   }
 
   // Print the dx result.
@@ -1114,7 +1126,7 @@ int main() {
                     dxSize * sizeof(resultDxData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dx result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dxSize; i++) {
-    LOG_PRINT("result dx[%ld] is: %f\n", i, resultDxData[i]);
+    LOG_PRINT("result dx[%ld] is: %.9f\n", i, resultDxData[i]);
   }
 
   // Print the dh_prev result.
@@ -1124,7 +1136,7 @@ int main() {
                     dhPrevSize * sizeof(resultDhPrevData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dh_prev result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dhPrevSize; i++) {
-    LOG_PRINT("result dh_prev[%ld] is: %f\n", i, resultDhPrevData[i]);
+    LOG_PRINT("result dh_prev[%ld] is: %.9f\n", i, resultDhPrevData[i]);
   }
 
   // Print the dc_prev result.
@@ -1134,7 +1146,7 @@ int main() {
                     dcPrevSize * sizeof(resultDcPrevData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy dc_prev result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < dcPrevSize; i++) {
-    LOG_PRINT("result dc_prev[%ld] is: %f\n", i, resultDcPrevData[i]);
+    LOG_PRINT("result dc_prev[%ld] is: %.9f\n", i, resultDcPrevData[i]);
   }
 
   // Release the aclTensor.
@@ -1194,4 +1206,18 @@ int main() {
 
   return 0;
 }
+```
+
+The example uses `0.01 * (i + 1)` ramp data for the input, weights, biases, initial states, and upstream gradients. This avoids gate saturation and all-zero gradients. With the shapes above, a CPU reference implementation gives `sum(abs(dxOut))` and `sum(abs(dhPrevOut))` of approximately `2.18`, and `sum(abs(dcPrevOut))` of approximately `0.61`; the parameter-gradient sums in list order are approximately `0.10`, `0.10`, `0.29`, and `0.29`. Device-side results should have the same magnitude; final floating-point digits may vary by product and software version.
+
+Example output excerpt:
+
+```text
+result dwi[0] is: 0.000052409
+result dwh[0] is: 0.000052409
+result dbi[0] is: 0.005240932
+result dbh[0] is: 0.005240932
+result dx[0] is: 0.262425264
+result dh_prev[0] is: 0.262425264
+result dc_prev[0] is: 0.016159285
 ```
