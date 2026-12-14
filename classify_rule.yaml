@@ -822,6 +822,10 @@ activation-c@ops-nn:
       non_delivery: null
       open_source: null
 
+  llt:
+    ut_filter:
+        - ops/ops-nn/norm/group_norm_swish/op_host/group_norm_swish_def.cpp
+
 foreach-c@ops-nn:
   src:
     release:
@@ -1748,6 +1752,15 @@ norm-c@ops-nn:
         - ops/ops-nn/conv/deformable_conv2d/tests/
       non_delivery: null
       open_source: null
+
+  llt:
+    ut_filter:
+        - ops/ops-nn/norm/add_layer_norm_grad/op_host/add_layer_norm_grad_def.cpp
+        - ops/ops-nn/norm/group_norm_swish_grad/op_host/group_norm_swish_grad_def.cpp
+        - ops/ops-nn/norm/quantized_batch_norm/op_host/quantized_batch_norm_def.cpp
+        - ops/ops-nn/norm/layer_norm_quant/op_host/layer_norm_quant_def.cpp
+        - ops/ops-nn/norm/ada_layer_norm_quant/op_host/ada_layer_norm_quant_def.cpp
+        - ops/ops-nn/norm/group_norm_swish/op_host/group_norm_swish_def.cpp
 
 HPTG2@ops-nn:
   src:

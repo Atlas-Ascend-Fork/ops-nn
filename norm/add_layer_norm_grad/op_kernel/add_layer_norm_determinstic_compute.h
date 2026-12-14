@@ -95,7 +95,7 @@ public:
         int64_t dstStrideValue = (COL_TEMPLATE - (colSize + rightPad)) / FLOAT_ALIGN;
         int64_t offset = (colIndex * COL_TEMPLATE) + rowIndex * colAlignV_ * workspaceNum_ * ROW_TEMPLATE;
 
-#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310
+#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310 || __CCE_AICORE__ == 920
         if ASCEND_IS_AIV {
             copyInWithPad(offset, colSize, rowSize, rightPad, dstStrideValue);
         }
@@ -215,7 +215,7 @@ public:
 
     __aicore__ inline void copyOut(int64_t colIndex, int64_t colSize)
     {
-#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310
+#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310 || __CCE_AICORE__ == 920
         if ASCEND_IS_AIV {
 #endif
             int64_t offset = colIndex * COL_TEMPLATE;
@@ -239,7 +239,7 @@ public:
                 SafeDataCopy(pdGammaOutTensorGM_[offset], buffer2_, colSize);
                 SafeDataCopy(pdBetaOutTensorGM_[offset], buffer4_, colSize);
             }
-#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310
+#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310 || __CCE_AICORE__ == 920
         }
 #endif
     }

@@ -91,6 +91,7 @@ public:
             .DynamicShapeSupportFlag(true)
             .ExtendCfgInfo("opFile.value", "group_norm_swish_grad_apt");
         this->AICore().AddConfig("ascend950", config_910_95);
+        this->AICore().AddConfig("ascend960pr", config_910_95);
     }
 };
 

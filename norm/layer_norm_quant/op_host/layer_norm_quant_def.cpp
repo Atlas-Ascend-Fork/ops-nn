@@ -156,6 +156,7 @@ private:
             .DynamicShapeSupportFlag(true)
             .ExtendCfgInfo("opFile.value", "layer_norm_quant_apt");
         this->AICore().AddConfig("ascend950", config_950);
+        this->AICore().AddConfig("ascend960pr", config_950);
     }
 };
 OP_ADD(LayerNormQuant);
