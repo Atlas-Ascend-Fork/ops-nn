@@ -227,7 +227,6 @@ aclnnStatus aclnnIndex(
 - 其他芯片：indices各Tensor之间shape需完全相同。
 <!-- end id10 -->
 - indices为bool类型时，indices中各个Tensor的形状必须和self对应维度的形状完全一样，并且各个Tensor通过自身布尔索引过滤生成的新Tensor之间shape需满足broadcast关系。
-- 不支持0维scalar索引与非0维索引Tensor混合使用。
 
 ## 调用示例
 
