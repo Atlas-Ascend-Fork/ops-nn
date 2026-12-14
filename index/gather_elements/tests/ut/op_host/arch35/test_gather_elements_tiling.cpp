@@ -252,3 +252,127 @@ TEST_F(GatherElementsTiling, gather_elements_axis_out_of_range_reports_single_ez
     EXPECT_NE(arguments.at("reason").find("dimSize is 2"), std::string::npos);
     EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
+
+static void RunTilingKeyCase(gert::StorageShape& x_shape, gert::StorageShape& index_shape, gert::StorageShape& y_shape,
+                             uint64_t expected_key)
+{
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                           "Intrinsic_fix_pipe_l0c2out": false,
+                           "Intrinsic_data_move_l12ub": true,
+                           "Intrinsic_data_move_l0c2ub": true,
+                           "Intrinsic_data_move_out2l1_nd2nz": false,
+                           "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                           "LOA_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                           "CORE_NUM": 64}})";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+
+    optiling::GatherElementsCompileInfo compile_info;
+    compile_info.core_num = 64;
+    compile_info.ub_size = 262144;
+
+    string op_type("GatherElements");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    compile_info_string = R"({})";
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    ASSERT_NE(param, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&x_shape, &index_shape})
+                      .OutputShapes({&y_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_context->GetTilingKey(), expected_key);
+}
+
+// x=[2^20]、index=[2^32]、dim=0 时应路由 int64 kernel（key=110）
+TEST_F(GatherElementsTiling, gather_elements_int64_enabled_when_index_exceeds_int32)
+{
+    gert::StorageShape x_shape = {{1048576}, {1048576}};
+    gert::StorageShape index_shape = {{4294967296}, {4294967296}};
+    gert::StorageShape y_shape = {{4294967296}, {4294967296}};
+    constexpr uint64_t SIMT_DIM_1_INT64_AXIS_0_KEY = 110;
+    RunTilingKeyCase(x_shape, index_shape, y_shape, SIMT_DIM_1_INT64_AXIS_0_KEY);
+}
+
+// x 与 index 均小于 INT32_MAX 时应保持 int32 kernel（key=100）
+TEST_F(GatherElementsTiling, gather_elements_int32_kept_when_both_small)
+{
+    gert::StorageShape x_shape = {{1024}, {1024}};
+    gert::StorageShape index_shape = {{65536}, {65536}};
+    gert::StorageShape y_shape = {{65536}, {65536}};
+    constexpr uint64_t SIMT_DIM_1_INT32_AXIS_0_KEY = 100;
+    RunTilingKeyCase(x_shape, index_shape, y_shape, SIMT_DIM_1_INT32_AXIS_0_KEY);
+}
+
+// x 小、index 恰为 INT32_MAX（严格大于不成立）时应保持 int32 kernel（key=100）
+TEST_F(GatherElementsTiling, gather_elements_int32_kept_at_int32_max_boundary)
+{
+    gert::StorageShape x_shape = {{1024}, {1024}};
+    gert::StorageShape index_shape = {{2147483647}, {2147483647}};
+    gert::StorageShape y_shape = {{2147483647}, {2147483647}};
+    constexpr uint64_t SIMT_DIM_1_INT32_AXIS_0_KEY = 100;
+    RunTilingKeyCase(x_shape, index_shape, y_shape, SIMT_DIM_1_INT32_AXIS_0_KEY);
+}
+
+// x 小、index 为 INT32_MAX+1（越过阈值第一格）时应路由 int64 kernel（key=110）
+TEST_F(GatherElementsTiling, gather_elements_int64_enabled_at_int32_max_plus_one)
+{
+    gert::StorageShape x_shape = {{1024}, {1024}};
+    gert::StorageShape index_shape = {{2147483648}, {2147483648}};
+    gert::StorageShape y_shape = {{2147483648}, {2147483648}};
+    constexpr uint64_t SIMT_DIM_1_INT64_AXIS_0_KEY = 110;
+    RunTilingKeyCase(x_shape, index_shape, y_shape, SIMT_DIM_1_INT64_AXIS_0_KEY);
+}
+
+// x 单独超 INT32_MAX、index 很小时应路由 int64 kernel（key=210，DIM2/AXIS0）
+TEST_F(GatherElementsTiling, gather_elements_int64_enabled_when_only_x_exceeds_int32)
+{
+    gert::StorageShape x_shape = {{5, 1073741824}, {5, 1073741824}};
+    gert::StorageShape index_shape = {{1, 1}, {1, 1}};
+    gert::StorageShape y_shape = {{1, 1}, {1, 1}};
+    constexpr uint64_t SIMT_DIM_2_INT64_AXIS_0_KEY = 210;
+    RunTilingKeyCase(x_shape, index_shape, y_shape, SIMT_DIM_2_INT64_AXIS_0_KEY);
+}
