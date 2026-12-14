@@ -16,6 +16,7 @@
 #include "../../../op_api/aclnn_quant_matmul_activation_quant.h"
 #include "../../../op_api/aclnn_quant_matmul_activation_quant_v2.h"
 #include "../../../op_api/aclnn_quant_matmul_activation_quant_weight_nz.h"
+#include "../../../op_api/aclnn_quant_matmul_activation_quant_weight_nz_v2.h"
 
 #include "op_api_ut_common/op_api_ut.h"
 #include "op_api_ut_common/tensor_desc.h"
@@ -426,6 +427,73 @@ TEST(QuantMatmulActivationQuantSingletonView, SupportedModesKeepM1ForBothInterfa
                 }
             }
         }
+    }
+}
+
+TEST(QuantMatmulActivationQuantPlatform, AcceptsAscend960DtAndRejectsAscend960Pr)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND960DT);
+    char activationType[] = "gelu_tanh";
+    char quantMode[] = "mx";
+    char roundMode[] = "rint";
+    const auto inputs = INPUT(
+        TensorDesc({2, 128}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND), TensorDesc({128, 64}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND),
+        TensorDesc({2, 2, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND), TensorDesc({2, 64, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND),
+        nullptr, nullptr, false, false, int64_t{0}, activationType, quantMode, roundMode, int64_t{0}, 0.0);
+    const auto outputs = OUTPUT(TensorDesc({2, 64}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND),
+                                TensorDesc({2, 1, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND));
+    uint64_t workspaceSize = 0;
+    auto ut = OP_API_UT(aclnnQuantMatmulActivationQuantV2, inputs, outputs);
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+
+    op::SocVersionManager unsupportedVersionManager(op::SocVersion::ASCEND960PR);
+    workspaceSize = 0;
+    auto rejectedUt = OP_API_UT(aclnnQuantMatmulActivationQuantV2, inputs, outputs);
+    EXPECT_EQ(rejectedUt.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_RUNTIME_ERROR);
+}
+
+TEST(QuantMatmulActivationQuantPlatform, RejectsZeroMatrixDimensionsOnAscend960Dt)
+{
+    struct DimensionCase {
+        int64_t m;
+        int64_t k;
+        int64_t n;
+        aclnnStatus expected;
+    };
+    const DimensionCase cases[] = {
+        {2, 64, 64, ACLNN_SUCCESS},
+        {0, 64, 64, ACLNN_ERR_PARAM_INVALID},
+        {2, 64, 0, ACLNN_ERR_PARAM_INVALID},
+        {2, 0, 64, ACLNN_ERR_PARAM_INVALID},
+    };
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND960DT);
+    char activationType[] = "gelu_tanh";
+    char quantMode[] = "mx";
+    char roundMode[] = "rint";
+    for (const auto& test : cases) {
+        SCOPED_TRACE(testing::Message() << "M=" << test.m << ", K=" << test.k << ", N=" << test.n);
+        const int64_t scaleK = (test.k + 63) / 64;
+        const int64_t scaleN = (test.n + 63) / 64;
+        const auto x1 = TensorDesc({test.m, test.k}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+        const auto x1Scale = TensorDesc({test.m, scaleK, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+        const auto x2Scale = TensorDesc({scaleK, test.n, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+        const auto outputs = OUTPUT(TensorDesc({test.m, test.n}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND),
+                                    TensorDesc({test.m, scaleN, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND));
+
+        const auto x2Nd = TensorDesc({test.k, test.n}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+        const auto ndInputs = INPUT(x1, x2Nd, x1Scale, x2Scale, nullptr, nullptr, false, false, int64_t{0},
+                                    activationType, quantMode, roundMode, int64_t{0}, 0.0);
+        uint64_t workspaceSize = 0;
+        auto ndUt = OP_API_UT(aclnnQuantMatmulActivationQuantV2, ndInputs, outputs);
+        EXPECT_EQ(ndUt.TestGetWorkspaceSize(&workspaceSize), test.expected) << "ND";
+
+        const auto x2Nz = TensorDesc({test.k, test.n}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_FRACTAL_NZ, {}, 0,
+                                     {(test.n + 31) / 32, (test.k + 15) / 16, 16, 32});
+        const auto nzInputs = INPUT(x1, x2Nz, x1Scale, x2Scale, nullptr, nullptr, false, false, int64_t{0},
+                                    activationType, quantMode, roundMode, int64_t{0}, 0.0);
+        workspaceSize = 0;
+        auto nzUt = OP_API_UT(aclnnQuantMatmulActivationQuantWeightNzV2, nzInputs, outputs);
+        EXPECT_EQ(nzUt.TestGetWorkspaceSize(&workspaceSize), test.expected) << "WeightNz";
     }
 }
 

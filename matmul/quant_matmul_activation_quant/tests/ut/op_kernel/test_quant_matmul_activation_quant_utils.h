@@ -30,6 +30,8 @@
 #ifdef __CCE_KT_TEST__
 #include "gtest/gtest.h"
 #include "tikicpulib.h"
+#include "arch35/quant_matmul_activation_quant_tiling_data.h"
+#include "blaze/gemm/utils/common_utils.h"
 #include "kernel_ut_runner.h"
 #endif
 
@@ -66,6 +68,7 @@ struct QuantMatmulActivationQuantKernelTestParam {
     uint32_t dbL0C = 0;
     uint32_t mTailTile = 1;
     uint32_t nTailTile = 1;
+    uint8_t windowLenOverride = 0;
     uint32_t roundMode = 0;
     float dstTypeMax = 0.0F;
     std::string x3Pattern;
@@ -520,47 +523,9 @@ private:
         data.scaleAlg = static_cast<QMMAQ::QuantAlg>(item.scaleAlg);
         data.roundMode = static_cast<QMMAQ::MxQuantRoundMode>(item.roundMode);
         data.dstTypeMax = item.dstTypeMax;
+        data.windowLen = item.windowLenOverride == 0 ? static_cast<uint8_t>(Blaze::Gemm::WINDOW_LEN) :
+                                                       item.windowLenOverride;
         return data;
-    }
-
-    using Entry = void (*)(GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR);
-
-    template <int BATCHMODE, int ATRANS, int EPILOGUE>
-    static Entry GetEpilogueEntry(const QuantMatmulActivationQuantKernelTestParam& item)
-    {
-        constexpr Entry entries[2][2] = {
-            {quant_matmul_activation_quant<ATRANS, 0, BATCHMODE, TPL_NO_FULLLOAD, EPILOGUE>,
-             quant_matmul_activation_quant<ATRANS, 0, BATCHMODE, TPL_A_FULLLOAD, EPILOGUE>},
-            {quant_matmul_activation_quant<ATRANS, 1, BATCHMODE, TPL_NO_FULLLOAD, EPILOGUE>,
-             quant_matmul_activation_quant<ATRANS, 1, BATCHMODE, TPL_A_FULLLOAD, EPILOGUE>}};
-        return entries[item.transB][item.fullLoad];
-    }
-
-    template <int BATCHMODE, int ATRANS>
-    static Entry GetActivationEntry(const QuantMatmulActivationQuantKernelTestParam& item)
-    {
-#if !defined(QMMAQ_UT_FP4) && !defined(QMMAQ_UT_FP4_WEIGHT_NZ)
-        if (item.activation == 2) {
-            return GetEpilogueEntry<BATCHMODE, ATRANS, TPL_EPILOGUE_SWIGLU>(item);
-        }
-        if (item.activation == 3) {
-            return GetEpilogueEntry<BATCHMODE, ATRANS, TPL_EPILOGUE_SILU>(item);
-        }
-        if (item.activation == 4) {
-            return GetEpilogueEntry<BATCHMODE, ATRANS, TPL_EPILOGUE_SIGMOID_MUL>(item);
-        }
-#endif
-        return GetEpilogueEntry<BATCHMODE, ATRANS, TPL_EPILOGUE_GELU>(item);
-    }
-
-    template <int BATCHMODE>
-    static Entry GetKernelEntry(const QuantMatmulActivationQuantKernelTestParam& item)
-    {
-#if defined(QMMAQ_UT_FP4_WEIGHT_NZ)
-        return GetActivationEntry<BATCHMODE, 0>(item);
-#else
-        return item.transA ? GetActivationEntry<BATCHMODE, 1>(item) : GetActivationEntry<BATCHMODE, 0>(item);
-#endif
     }
 
     static void StoreMxCode(uint8_t* data, size_t offset, uint8_t value, bool fp4)
@@ -574,7 +539,8 @@ private:
     }
 
 public:
-    static void TestOneParamCaseDav3510(const QuantMatmulActivationQuantKernelTestParam& item)
+    template <typename SelectEntry>
+    static void TestOneParamCase(const QuantMatmulActivationQuantKernelTestParam& item, SelectEntry selectEntry)
     {
         ValidateParam(item);
         const auto data = MakeTiling(item);
@@ -582,28 +548,29 @@ public:
         const uint32_t batchB = BatchCount(item.batchB);
         const uint32_t batchC = data.batchCount;
         const bool withoutBatch = batchA == 1 && batchB == 1;
-        const QMMAQ::QMMAQWithoutBatchTilingData withoutBatchData{data.m,
-                                                                  data.n,
-                                                                  data.k,
-                                                                  data.kL1,
-                                                                  data.scaleKL1,
-                                                                  data.dstTypeMax,
-                                                                  data.baseM,
-                                                                  data.baseN,
-                                                                  data.baseK,
-                                                                  data.mTailTile,
-                                                                  data.nTailTile,
-                                                                  data.mBaseTailSplitCnt,
-                                                                  data.nBaseTailSplitCnt,
-                                                                  data.mTailMain,
-                                                                  data.nTailMain,
-                                                                  data.nBufferNum,
-                                                                  data.isBias,
-                                                                  data.dbL0C,
-                                                                  data.weightMustHitL2,
-                                                                  data.activationType,
-                                                                  data.scaleAlg,
-                                                                  data.roundMode};
+        QMMAQ::QMMAQWithoutBatchTilingData withoutBatchData{data.m,
+                                                            data.n,
+                                                            data.k,
+                                                            data.kL1,
+                                                            data.scaleKL1,
+                                                            data.dstTypeMax,
+                                                            data.baseM,
+                                                            data.baseN,
+                                                            data.baseK,
+                                                            data.mTailTile,
+                                                            data.nTailTile,
+                                                            data.mBaseTailSplitCnt,
+                                                            data.nBaseTailSplitCnt,
+                                                            data.mTailMain,
+                                                            data.nTailMain,
+                                                            data.nBufferNum,
+                                                            data.isBias,
+                                                            data.dbL0C,
+                                                            data.weightMustHitL2};
+        withoutBatchData.windowLen = data.windowLen;
+        withoutBatchData.activationType = data.activationType;
+        withoutBatchData.scaleAlg = data.scaleAlg;
+        withoutBatchData.roundMode = data.roundMode;
         const uint32_t width = item.activation == 2 ? item.n / 2 : item.n;
         const uint32_t scaleStride = (width + 63) / 64 * 2;
         const bool fp4 = IsFp4(item);
@@ -761,8 +728,7 @@ public:
                 }
             }
         }
-        const Entry entry = withoutBatch ? GetKernelEntry<TPL_WITHOUT_BATCH>(item) :
-                                           GetKernelEntry<TPL_WITH_BATCH>(item);
+        auto entry = selectEntry(withoutBatch);
         uint8_t* biasAddress = item.biasMode == 0 ? nullptr : bias.Data();
         ASSERT_TRUE(KERNEL_RUN_KF(entry, item.blocks, x1.Data(), x2.Data(), biasAddress, x1Scale.Data(), x2Scale.Data(),
                                   sigmoid ? x3.Data() : nullptr, y.Data(), yScale.Data(), workspace.Data(),

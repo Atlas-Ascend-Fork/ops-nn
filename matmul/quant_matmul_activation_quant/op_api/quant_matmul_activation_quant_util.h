@@ -85,7 +85,8 @@ static inline bool IsSwiGluActivation(const QuantMatmulActivationQuantParams& pa
 
 static inline aclnnStatus CheckPlatformAndInputs(const aclTensor* x1, const aclTensor* x2, const char* apiName)
 {
-    if (op::GetCurrentPlatformInfo().GetCurNpuArch() != NpuArch::DAV_3510) {
+    if (op::GetCurrentPlatformInfo().GetCurNpuArch() != NpuArch::DAV_3510 &&
+        op::GetCurrentPlatformInfo().GetCurNpuArch() != NpuArch::DAV_9201) {
         SocVersion socVersion = op::GetCurrentPlatformInfo().GetSocVersion();
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_RUNTIME_ERROR, "SOC version %s is not supported",
                                op::ToString(socVersion).GetString());

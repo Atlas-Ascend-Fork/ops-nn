@@ -15,7 +15,7 @@ add_all_modules_sources(
 
 add_kernel_sources(
     KERNEL_SRC arch35/quant_matmul_activation_quant.cpp
-    COMPUTE_UNITS ascend950
+    COMPUTE_UNITS ascend950 ascend960dt
     AUTO_SYNC false
     OPTIONS "--cce-no-dcache-flush" "-Werror"
 )

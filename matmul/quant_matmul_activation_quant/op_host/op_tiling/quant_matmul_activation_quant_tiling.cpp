@@ -56,15 +56,16 @@ static ge::graphStatus QuantMatmulActivationQuantTilingFunc(gert::TilingContext*
 
     auto compileInfoPtr = context->GetCompileInfo<QuantBatchMatmulV3CompileInfo>();
     OP_LOGE_IF(compileInfoPtr == nullptr, ge::GRAPH_FAILED, opName, "compileInfoPtr is null.");
-    if (!compileInfoPtr->supportL12BtBf16) {
-        OP_LOGE(opName, "Tiling failed: only Ascend 950PR and Ascend 950DT are supported.");
+    const auto arch = compileInfoPtr->npuArch;
+    if (arch != Ops::Base::DAV_3510 && arch != Ops::Base::DAV_9201) {
+        OP_LOGE(opName, "Tiling failed: unsupported architecture %d.", static_cast<int32_t>(arch));
         return ge::GRAPH_FAILED;
     }
 
     OP_LOGD(opName, "Using the basic API tiling strategy.");
     ResetQuantBatchMatmulV3InputParams();
     return TilingRegistryArch::GetInstance().DoTilingImpl(context, ACTIVATION_QUANT_TILING_PRIORITIES,
-                                                          static_cast<int32_t>(compileInfoPtr->npuArch));
+                                                          static_cast<int32_t>(arch));
 }
 
 static ge::graphStatus TilingPrepareForQuantMatmulActivationQuant(gert::TilingParseContext* context)

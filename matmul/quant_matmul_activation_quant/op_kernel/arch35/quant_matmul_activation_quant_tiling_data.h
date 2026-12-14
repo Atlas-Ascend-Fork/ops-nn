@@ -74,6 +74,7 @@ struct alignas(8) QMMAQTilingData {
     uint8_t dbL0C = 0;
     uint8_t weightMustHitL2 = 1;
     uint8_t biasThreeDim = 0;
+    uint8_t windowLen = 0;
     ActivationAlg activationType = ActivationAlg::TANH;
     QuantAlg scaleAlg = QuantAlg::OCP;
     MxQuantRoundMode roundMode = MxQuantRoundMode::RINT;
@@ -99,6 +100,7 @@ struct alignas(8) QMMAQWithoutBatchTilingData {
     uint8_t isBias = 0;
     uint8_t dbL0C = 0;
     uint8_t weightMustHitL2 = 1;
+    uint8_t windowLen = 0;
     ActivationAlg activationType = ActivationAlg::TANH;
     QuantAlg scaleAlg = QuantAlg::OCP;
     MxQuantRoundMode roundMode = MxQuantRoundMode::RINT;

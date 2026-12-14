@@ -29,6 +29,9 @@ public:
 protected:
     bool IsCapable() override;
     bool CheckCoreNum() const override;
+    bool CalcBasicBlock() override;
+    void AnalyseFullLoadInfo() override;
+    void CalcTailRoundBasicBlockSplit() override;
     const void* GetTilingData() const override;
     ge::graphStatus DoLibApiTiling() override;
     ge::graphStatus UpdateTilingData();
@@ -39,6 +42,7 @@ protected:
 
 private:
     void Reset();
+    bool IsSingleVectorArch() const;
     ge::graphStatus ValidateTilingData() const;
     void SetFinalTilingData();
 

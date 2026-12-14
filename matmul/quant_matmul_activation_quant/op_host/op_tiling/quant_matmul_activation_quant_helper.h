@@ -65,6 +65,7 @@ protected:
     bool ValidateQuantParams(const gert::Shape& x1Shape, const gert::Shape& x2Shape, const gert::Shape& x1ScaleShape,
                              const gert::Shape& scaleShape);
     uint64_t GetBatchCoreCnt() const override;
+    QMMAQ::ActivationAlg GetActivationType() const { return activationType_; }
     void SetQuantParams(QMMAQ::QMMAQTilingData& tilingData);
     ge::graphStatus CopyMatmulTilingData(const DequantBmm::QuantBatchMatmulV3BasicAPITilingData& src,
                                          QMMAQ::QMMAQTilingData& dst);

@@ -50,6 +50,26 @@ using namespace ge;
 using namespace ut_util;
 using namespace optiling;
 
+static_assert(sizeof(QMMAQ::QMMAQTilingData) == 104);
+static_assert(alignof(QMMAQ::QMMAQTilingData) == 8);
+static_assert(offsetof(QMMAQ::QMMAQTilingData, windowLen) == 99);
+static_assert(offsetof(QMMAQ::QMMAQTilingData, activationType) == 100);
+static_assert(offsetof(QMMAQ::QMMAQTilingData, scaleAlg) == 101);
+static_assert(offsetof(QMMAQ::QMMAQTilingData, roundMode) == 102);
+static_assert(sizeof(QMMAQ::QMMAQWithoutBatchTilingData) == 56);
+static_assert(alignof(QMMAQ::QMMAQWithoutBatchTilingData) == 8);
+static_assert(offsetof(QMMAQ::QMMAQWithoutBatchTilingData, windowLen) == 46);
+static_assert(offsetof(QMMAQ::QMMAQWithoutBatchTilingData, activationType) == 47);
+static_assert(offsetof(QMMAQ::QMMAQWithoutBatchTilingData, scaleAlg) == 48);
+static_assert(offsetof(QMMAQ::QMMAQWithoutBatchTilingData, roundMode) == 49);
+
+constexpr uint32_t kDav9201CubeCores = 36;
+constexpr uint16_t kDav9201WindowLength = 6;
+constexpr uint32_t kDav9201ExpectedMaxTileRows = 128;
+constexpr uint32_t kDav9201ExpectedMaxCubeTileColumns = 256;
+constexpr uint32_t kDav9201ExpectedMaxTileBaseK = 128;
+constexpr uint32_t kDav9201ExpectedEpilogueUbBytes = 233 * 1024;
+
 static const string kDav3510CompileInfo = R"({
     "hardware_info": {
         "BT_SIZE": 4096, "load3d_constraints": "0",
@@ -96,6 +116,10 @@ struct QuantMatmulActivationQuantTilingParam {
     bool transposeX1 = false;
     bool transposeX2 = false;
     bool expectResult = true;
+    uint32_t dav9201CubeCores = kDav9201CubeCores;
+    uint16_t expectedDav9201WindowLen = kDav9201WindowLength;
+    uint32_t vectorCoresOverride = 0;
+    uint32_t ubBytesOverride = 0;
 };
 
 struct QuantMatmulActivationQuantTilingCsvLoadResult {
@@ -201,13 +225,60 @@ static QuantMatmulActivationQuantTilingCsvLoadResult LoadParams(const std::strin
     return result;
 }
 
-static const QuantMatmulActivationQuantTilingCsvLoadResult& GetParamsLoadResult()
+static const std::array<QuantMatmulActivationQuantTilingCsvLoadResult, 2>& GetParamsLoadResults()
 {
-    static const QuantMatmulActivationQuantTilingCsvLoadResult kCases = LoadParams("Dav3510");
+    static const std::array<QuantMatmulActivationQuantTilingCsvLoadResult, 2> kCases{LoadParams("Dav3510"),
+                                                                                     LoadParams("Dav9201")};
     return kCases;
 }
 
-static std::vector<QuantMatmulActivationQuantTilingParam> GetParams() { return GetParamsLoadResult().params; }
+static std::vector<QuantMatmulActivationQuantTilingParam> GetParams()
+{
+    std::vector<QuantMatmulActivationQuantTilingParam> params;
+    for (const auto& cases : GetParamsLoadResults()) {
+        params.insert(params.end(), cases.params.begin(), cases.params.end());
+        if (cases.params.empty() || cases.params.front().socVersion == "Dav3510") {
+            continue;
+        }
+        // Reuse the valid SiLU case with only its platform resources changed.
+        const auto& valid = cases.params.front();
+        auto windowAt32Cores = valid;
+        windowAt32Cores.caseName += "_32_cube_cores";
+        windowAt32Cores.dav9201CubeCores = 32;
+        windowAt32Cores.expectedDav9201WindowLen = 4;
+        params.push_back(windowAt32Cores);
+
+        auto badRatio = valid;
+        badRatio.caseName += "_rejects_1_to_2";
+        badRatio.vectorCoresOverride = 2 * valid.dav9201CubeCores;
+        badRatio.expectResult = false;
+        params.push_back(badRatio);
+
+        auto smallUb = valid;
+        smallUb.caseName += "_rejects_small_ub";
+        smallUb.ubBytesOverride = kDav9201ExpectedEpilogueUbBytes - 1;
+        smallUb.expectResult = false;
+        params.push_back(smallUb);
+
+        for (const auto& param : cases.params) {
+            if (param.caseName != "dav9201_sigmoid_nd_base_n32") {
+                continue;
+            }
+            auto exactUb = param;
+            exactUb.caseName += "_accepts_exact_ub";
+            exactUb.ubBytesOverride = kDav9201ExpectedEpilogueUbBytes;
+            params.push_back(exactUb);
+
+            auto insufficientUb = param;
+            insufficientUb.caseName += "_rejects_small_ub";
+            insufficientUb.ubBytesOverride = kDav9201ExpectedEpilogueUbBytes - 1;
+            insufficientUb.expectResult = false;
+            params.push_back(insufficientUb);
+            break;
+        }
+    }
+    return params;
+}
 
 using QuantMatmulActivationQuantMxHelper = QuantMatmulActivationQuantHelper<AdaptiveSlidingWindowMXBasicAPITiling>;
 
@@ -295,32 +366,194 @@ TEST(QuantMatmulActivationQuantTailSplit, SwiGluAFullLoadKeepsTailRoundUnsplit)
     ResetQuantBatchMatmulV3InputParams();
 }
 
-static void SetupTilingParse(const string& opType, const string& compileInfoStr, fe::PlatFormInfos& platformInfo,
-                             QuantBatchMatmulV3CompileInfo& compileInfo)
+static auto MakeTilingContext(QuantBatchMatmulV3CompileInfo& compileInfo, fe::PlatFormInfos& platformInfo,
+                              const uint8_t* rawTiling)
+{
+    // The tiling constructor clears the output buffer. Only placeholder tensors are needed to build the context.
+    return gert::TilingContextFaker()
+        .SetOpType("QuantMatmulActivationQuant")
+        .NodeIoNum(1, 1)
+        .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(&platformInfo)
+        .TilingData(rawTiling)
+        .Build();
+}
+
+TEST(QuantMatmulActivationQuantTilingData, Dav9201RejectsEachInsufficientL0Buffer)
+{
+    auto rawTiling = gert::TilingData::CreateCap(sizeof(QMMAQ::QMMAQTilingData));
+    ASSERT_NE(rawTiling, nullptr);
+    QuantBatchMatmulV3CompileInfo compileInfo{};
+    fe::PlatFormInfos platformInfo;
+    auto holder = MakeTilingContext(compileInfo, platformInfo, rawTiling.get());
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+
+    constexpr uint64_t tileM = 16;
+    constexpr uint64_t tileN = 32;
+    constexpr uint64_t tileK = 64;
+    ResetQuantBatchMatmulV3InputParams();
+    QuantMatmulActivationQuantMXBasicAPITiling tiling(context);
+    tiling.inputParams_.opName = "QuantMatmulActivationQuant";
+    tiling.inputParams_.mSize = tileM;
+    tiling.inputParams_.nSize = tileN;
+    tiling.inputParams_.kSize = tileK;
+    tiling.inputParams_.batchC = 1;
+    tiling.inputParams_.aDtype = ge::DT_FLOAT8_E4M3FN;
+    tiling.inputParams_.bDtype = ge::DT_FLOAT8_E4M3FN;
+    tiling.inputParams_.scaleDtype = ge::DT_FLOAT8_E8M0;
+    tiling.inputParams_.isMxPerGroup = true;
+
+    auto& resources = tiling.compileInfo_;
+    resources.npuArch = Ops::Base::DAV_9201;
+    resources.aicNum = 1;
+    resources.aivNum = 1;
+    resources.ubSize = kDav9201ExpectedEpilogueUbBytes;
+    // FP8 operands use one byte per element and two L0 buffers. The FP32 accumulator uses four bytes per element.
+    resources.l0aSize = 2 * tileM * tileK;
+    resources.l0bSize = 2 * tileN * tileK;
+    resources.l0cSize = tileM * tileN * sizeof(float);
+    EXPECT_TRUE(tiling.CalcBasicBlock());
+    EXPECT_EQ(tiling.adaptiveWin_.baseM, tileM);
+    EXPECT_EQ(tiling.adaptiveWin_.baseN, tileN);
+    EXPECT_EQ(tiling.adaptiveWin_.baseK, tileK);
+
+    struct BufferCase {
+        const char* name;
+        uint64_t QuantBatchMatmulV3CompileInfo::*capacity;
+    };
+    const BufferCase cases[] = {
+        {"L0A", &QuantBatchMatmulV3CompileInfo::l0aSize},
+        {"L0B", &QuantBatchMatmulV3CompileInfo::l0bSize},
+        {"L0C", &QuantBatchMatmulV3CompileInfo::l0cSize},
+    };
+    for (const auto& test : cases) {
+        SCOPED_TRACE(test.name);
+        auto& capacity = resources.*test.capacity;
+        --capacity;
+        EXPECT_FALSE(tiling.CalcBasicBlock());
+        // The shared calculator must still supply a tile for the DAV_9201 guard to reject.
+        EXPECT_TRUE(tiling.QuantMatmulActivationQuantMxHelper::CalcBasicBlock());
+        EXPECT_EQ(tiling.adaptiveWin_.baseM, tileM);
+        EXPECT_EQ(tiling.adaptiveWin_.baseN, tileN);
+        EXPECT_EQ(tiling.adaptiveWin_.baseK, tileK);
+        ++capacity;
+    }
+    ResetQuantBatchMatmulV3InputParams();
+}
+
+TEST(QuantMatmulActivationQuantTailSplit, Dav9201ClearsUnsafeNResplit)
+{
+    auto rawTiling = gert::TilingData::CreateCap(sizeof(QMMAQ::QMMAQTilingData));
+    ASSERT_NE(rawTiling, nullptr);
+    QuantBatchMatmulV3CompileInfo compileInfo{};
+    fe::PlatFormInfos platformInfo;
+    auto holder = MakeTilingContext(compileInfo, platformInfo, rawTiling.get());
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+
+    QuantMatmulActivationQuantMXBasicAPITiling tiling(context);
+    tiling.compileInfo_.npuArch = Ops::Base::DAV_9201;
+    tiling.activationType_ = QMMAQ::ActivationAlg::SILU;
+    tiling.adaptiveWin_.baseN = 128UL;
+    tiling.adaptiveWin_.nTail = 96UL;
+    // Four slices of the actual N=224 tail would be 24 columns wide.
+    tiling.adaptiveWin_.nTailTile = 4UL;
+    tiling.adaptiveWin_.mTailTile = 2UL;
+
+    tiling.CalcTailRoundBasicBlockSplit();
+
+    EXPECT_EQ(tiling.adaptiveWin_.nTailTile, 1UL);
+    EXPECT_EQ(tiling.adaptiveWin_.mTailTile, 1UL);
+}
+
+TEST(QuantMatmulActivationQuantTilingData, ChecksBaseNAndTailAlignmentAcrossArchitectures)
+{
+    auto rawTiling = gert::TilingData::CreateCap(sizeof(QMMAQ::QMMAQTilingData));
+    ASSERT_NE(rawTiling, nullptr);
+    QuantBatchMatmulV3CompileInfo compileInfo{};
+    fe::PlatFormInfos platformInfo;
+    auto holder = MakeTilingContext(compileInfo, platformInfo, rawTiling.get());
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+
+    QuantMatmulActivationQuantMXBasicAPITiling tiling(context);
+    tiling.inputParams_.opName = "QuantMatmulActivationQuant";
+
+    using QMMAQ::ActivationAlg;
+    struct TileCase {
+        ActivationAlg activation;
+        uint16_t baseN;
+        uint16_t nTailTile;
+        ge::graphStatus expected;
+    };
+    const TileCase cases[] = {
+        {ActivationAlg::SWIGLU, 32, 1, ge::GRAPH_FAILED},   {ActivationAlg::SWIGLU, 64, 1, ge::GRAPH_FAILED},
+        {ActivationAlg::SWIGLU, 128, 1, ge::GRAPH_SUCCESS}, {ActivationAlg::SILU, 32, 1, ge::GRAPH_SUCCESS},
+        {ActivationAlg::SIGMOID, 32, 1, ge::GRAPH_SUCCESS}, {ActivationAlg::SIGMOID, 48, 1, ge::GRAPH_FAILED},
+        {ActivationAlg::SIGMOID, 64, 2, ge::GRAPH_SUCCESS}, {ActivationAlg::SIGMOID, 96, 1, ge::GRAPH_SUCCESS},
+        {ActivationAlg::SIGMOID, 96, 2, ge::GRAPH_FAILED},
+    };
+    for (const auto arch : {Ops::Base::DAV_3510, Ops::Base::DAV_9201}) {
+        SCOPED_TRACE(static_cast<int32_t>(arch));
+        tiling.compileInfo_.npuArch = arch;
+        for (const auto& test : cases) {
+            tiling.tilingData_.activationType = test.activation;
+            tiling.tilingData_.baseN = test.baseN;
+            tiling.tilingData_.nTailTile = test.nTailTile;
+            EXPECT_EQ(tiling.ValidateTilingData(), test.expected)
+                << "activation=" << static_cast<int32_t>(test.activation) << ", baseN=" << test.baseN
+                << ", nTailTile=" << test.nTailTile;
+        }
+    }
+}
+
+static void SetPlatformResources(fe::PlatFormInfos& platformInfo, const QuantMatmulActivationQuantTilingParam& param)
 {
     map<string, string> socInfos;
     map<string, string> aicoreSpec;
     map<string, string> intrinsics;
-    GetPlatFormInfos(compileInfoStr.c_str(), socInfos, aicoreSpec, intrinsics);
+    GetPlatFormInfos(kDav3510CompileInfo.c_str(), socInfos, aicoreSpec, intrinsics);
     aicoreSpec["cube_freq"] = "1800";
 
+    const bool isDav9201 = param.socVersion == "Dav9201";
+    const char* arch = isDav9201 ? "9201" : "3510";
+    if (isDav9201) {
+        socInfos["ai_core_cnt"] = to_string(param.dav9201CubeCores);
+        socInfos["cube_core_cnt"] = to_string(param.dav9201CubeCores);
+        socInfos["vector_core_cnt"] = to_string(param.vectorCoresOverride != 0 ? param.vectorCoresOverride :
+                                                                                 param.dav9201CubeCores);
+        aicoreSpec["l0_c_size"] = "262144";
+        if (param.ubBytesOverride != 0) {
+            aicoreSpec["ub_size"] = to_string(param.ubBytesOverride);
+        }
+    }
+
+    platformInfo.SetPlatformRes("SoCInfo", socInfos);
+    platformInfo.SetPlatformRes("AICoreSpec", aicoreSpec);
+    platformInfo.SetCoreNumByCoreType("AICore");
+    platformInfo.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    map<string, string> socVersionInfos{{"NpuArch", arch}};
+    platformInfo.SetPlatformRes("version", socVersionInfos);
+}
+
+static void SetupTilingParse(const string& opType, const QuantMatmulActivationQuantTilingParam& param,
+                             fe::PlatFormInfos& platformInfo, QuantBatchMatmulV3CompileInfo& compileInfo)
+{
     platformInfo.Init();
 
     auto kernelHolder = gert::KernelRunContextFaker()
                             .KernelIONum(2, 1)
-                            .Inputs({const_cast<char*>(compileInfoStr.c_str()), reinterpret_cast<void*>(&platformInfo)})
+                            .Inputs({const_cast<char*>(kDav3510CompileInfo.c_str()), static_cast<void*>(&platformInfo)})
                             .Outputs({&compileInfo})
                             .Build();
 
-    ASSERT_NE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo(), nullptr);
-    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init();
-    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
-    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
-    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
-                                                                                           intrinsics);
-    map<string, string> socVersionInfos = {{{"NpuArch", "3510"}}};
-    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    auto* parsePlatform = kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo();
+    ASSERT_NE(parsePlatform, nullptr);
+    parsePlatform->Init();
+    SetPlatformResources(*parsePlatform, param);
 
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
     auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
@@ -357,6 +590,7 @@ static void CheckBatchDims(const std::array<uint32_t, 4>& dims, const gert::Shap
 TEST_P(TestQuantMatmulActivationQuantTiling, generalTest)
 {
     const auto& param = GetParam();
+    SCOPED_TRACE(param.caseName);
     const string opType = "QuantMatmulActivationQuant";
 
     gert::StorageShape x1Shape;
@@ -397,19 +631,23 @@ TEST_P(TestQuantMatmulActivationQuantTiling, generalTest)
 
     fe::PlatFormInfos platformInfo;
     QuantBatchMatmulV3CompileInfo compileInfo;
-    SetupTilingParse(opType, kDav3510CompileInfo, platformInfo, compileInfo);
+    ASSERT_NO_FATAL_FAILURE(SetupTilingParse(opType, param, platformInfo, compileInfo));
+    const bool isDav9201 = param.socVersion == "Dav9201";
+    if (isDav9201) {
+        ASSERT_EQ(compileInfo.npuArch, Ops::Base::DAV_9201);
+        ASSERT_EQ(compileInfo.aicNum, param.dav9201CubeCores);
+        ASSERT_EQ(compileInfo.aivNum,
+                  param.vectorCoresOverride != 0 ? param.vectorCoresOverride : param.dav9201CubeCores);
+        ASSERT_TRUE(compileInfo.supportL12BtBf16);
+        if (param.ubBytesOverride != 0) {
+            ASSERT_EQ(compileInfo.ubSize, param.ubBytesOverride);
+        }
+    }
 
     auto tilingData = gert::TilingData::CreateCap(4096);
     ASSERT_NE(tilingData, nullptr);
     auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
     auto workspace = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
-
-    map<string, string> socInfos;
-    map<string, string> aicoreSpec;
-    map<string, string> intrinsics;
-    GetPlatFormInfos(kDav3510CompileInfo.c_str(), socInfos, aicoreSpec, intrinsics);
-    aicoreSpec["cube_freq"] = "1800";
-    map<string, string> socVersionInfos = {{"NpuArch", "3510"}};
 
     auto holder = gert::TilingContextFaker()
                       .SetOpType(opType)
@@ -461,11 +699,7 @@ TEST_P(TestQuantMatmulActivationQuantTiling, generalTest)
         }
     }
     ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
-    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
-    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
-    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
-    tilingContext->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    SetPlatformResources(*tilingContext->GetPlatformInfo(), param);
 
     auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
     ASSERT_NE(tilingFunc, nullptr) << "caseName=" << param.caseName;
@@ -473,10 +707,11 @@ TEST_P(TestQuantMatmulActivationQuantTiling, generalTest)
     if (param.expectResult) {
         ASSERT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS) << "caseName=" << param.caseName;
         using namespace QuantMatmulActivationQuantArch35TilingKey;
-        const bool withoutBatch = GetBatchCount(param.x1Shape) == 1 && GetBatchCount(param.x2OriginShape) == 1;
+        const bool withoutBatch = GetBatchCount(param.x1Shape) == 1 && GetBatchCount(param.x2OriginShape) == 1 &&
+                                  GetBatchCount(param.yShape) == 1;
         const uint64_t batchMode = withoutBatch ? TPL_WITHOUT_BATCH : TPL_WITH_BATCH;
         auto* rawTiling = tilingContext->GetRawTilingData();
-        const auto checkTilingFields = [&param, &compileInfo](const auto& data) {
+        const auto checkTilingFields = [&param, &compileInfo, isDav9201, tilingContext](const auto& data) {
             EXPECT_EQ(static_cast<int64_t>(data.scaleAlg), param.scaleAlg);
             EXPECT_EQ(data.isBias, param.hasBias ? 1U : 0U);
             const uint64_t tileBytes = static_cast<uint64_t>(data.baseM) * data.baseN * sizeof(float);
@@ -504,6 +739,33 @@ TEST_P(TestQuantMatmulActivationQuantTiling, generalTest)
             } else {
                 EXPECT_EQ(data.activationType,
                           param.activationType == "gelu_erf" ? QMMAQ::ActivationAlg::ERF : QMMAQ::ActivationAlg::TANH);
+            }
+            EXPECT_EQ(data.windowLen, isDav9201 ? param.expectedDav9201WindowLen : 4U);
+            if (isDav9201) {
+                EXPECT_GT(tilingContext->GetBlockDim(), 0U);
+                EXPECT_LE(tilingContext->GetBlockDim(), param.dav9201CubeCores);
+                EXPECT_GT(data.baseM, 0U);
+                EXPECT_GT(data.baseN, 0U);
+                EXPECT_GT(data.baseK, 0U);
+                EXPECT_LE(data.baseM, kDav9201ExpectedMaxTileRows);
+                EXPECT_LE(data.baseN, kDav9201ExpectedMaxCubeTileColumns);
+                EXPECT_LE(data.baseK, kDav9201ExpectedMaxTileBaseK);
+                EXPECT_EQ(data.baseN % 32U, 0U);
+                EXPECT_EQ(data.mTailTile, 1U);
+                EXPECT_EQ(data.nTailTile, 1U);
+                EXPECT_EQ(data.mBaseTailSplitCnt, 1U);
+                EXPECT_EQ(data.nBaseTailSplitCnt, 1U);
+                EXPECT_EQ(data.mTailMain, 0U);
+                EXPECT_EQ(data.nTailMain, 0U);
+                if (param.roundMode == "round") {
+                    EXPECT_EQ(data.roundMode, QMMAQ::MxQuantRoundMode::ROUND);
+                } else if (param.roundMode == "floor") {
+                    EXPECT_EQ(data.roundMode, QMMAQ::MxQuantRoundMode::FLOOR);
+                } else {
+                    ASSERT_EQ(param.roundMode, "rint");
+                    EXPECT_EQ(data.roundMode, QMMAQ::MxQuantRoundMode::RINT);
+                }
+                EXPECT_FLOAT_EQ(data.dstTypeMax, param.dstTypeMax);
             }
         };
         if (withoutBatch) {
@@ -534,7 +796,7 @@ TEST_P(TestQuantMatmulActivationQuantTiling, generalTest)
                                                         static_cast<uint64_t>(param.transposeX2), batchMode,
                                                         TPL_A_FULLLOAD, epilogueType);
         const uint64_t actualTilingKey = tilingContext->GetTilingKey();
-        EXPECT_TRUE(actualTilingKey == noFullLoadKey || actualTilingKey == fullLoadKey)
+        EXPECT_TRUE(actualTilingKey == noFullLoadKey || (!isDav9201 && actualTilingKey == fullLoadKey))
             << "caseName=" << param.caseName
             << " activation/transpose/batch kernel dispatch mismatch, tilingKey=" << actualTilingKey;
         if (param.expectTilingKey >= 0) {
@@ -549,31 +811,33 @@ TEST_P(TestQuantMatmulActivationQuantTiling, generalTest)
 
 TEST(QuantMatmulActivationQuantTilingCsv, ShouldLoadValidCases)
 {
-    const auto& loadResult = GetParamsLoadResult();
-    for (const auto& error : loadResult.errors) {
-        ADD_FAILURE() << error;
-    }
-    EXPECT_FALSE(loadResult.params.empty());
-    for (const auto& param : loadResult.params) {
-        if (!param.expectResult || !param.x2IsNz) {
-            continue;
+    for (const auto& loadResult : GetParamsLoadResults()) {
+        for (const auto& error : loadResult.errors) {
+            ADD_FAILURE() << error;
         }
-        // Validate the fixture itself; public ACLNN tests cover rejection of invalid NZ storage.
-        const auto& logical = param.x2OriginShape;
-        const auto& storage = param.x2StorageShape;
-        const size_t rank = logical.GetDimNum();
-        ASSERT_GE(rank, 2UL) << param.caseName;
-        ASSERT_EQ(storage.GetDimNum(), rank + 2) << param.caseName;
-        constexpr int64_t nzRowBlock = 16;
-        const int64_t nzColumnBlock = param.x2Dtype == ge::DT_FLOAT4_E2M1 ? 64 : 32;
-        for (size_t dim = 0; dim + 2 < rank; ++dim) {
-            EXPECT_EQ(storage.GetDim(dim), logical.GetDim(dim)) << param.caseName;
+        EXPECT_FALSE(loadResult.params.empty());
+        for (const auto& param : loadResult.params) {
+            if (!param.expectResult || !param.x2IsNz) {
+                continue;
+            }
+            // Validate the fixture itself; public ACLNN tests cover rejection of invalid NZ storage.
+            const auto& logical = param.x2OriginShape;
+            const auto& storage = param.x2StorageShape;
+            const size_t rank = logical.GetDimNum();
+            ASSERT_GE(rank, 2UL) << param.caseName;
+            ASSERT_EQ(storage.GetDimNum(), rank + 2) << param.caseName;
+            constexpr int64_t nzRowBlock = 16;
+            const int64_t nzColumnBlock = param.x2Dtype == ge::DT_FLOAT4_E2M1 ? 64 : 32;
+            for (size_t dim = 0; dim + 2 < rank; ++dim) {
+                EXPECT_EQ(storage.GetDim(dim), logical.GetDim(dim)) << param.caseName;
+            }
+            EXPECT_EQ(storage.GetDim(rank - 2), (logical.GetDim(rank - 1) + nzColumnBlock - 1) / nzColumnBlock)
+                << param.caseName;
+            EXPECT_EQ(storage.GetDim(rank - 1), (logical.GetDim(rank - 2) + nzRowBlock - 1) / nzRowBlock)
+                << param.caseName;
+            EXPECT_EQ(storage.GetDim(rank), nzRowBlock) << param.caseName;
+            EXPECT_EQ(storage.GetDim(rank + 1), nzColumnBlock) << param.caseName;
         }
-        EXPECT_EQ(storage.GetDim(rank - 2), (logical.GetDim(rank - 1) + nzColumnBlock - 1) / nzColumnBlock)
-            << param.caseName;
-        EXPECT_EQ(storage.GetDim(rank - 1), (logical.GetDim(rank - 2) + nzRowBlock - 1) / nzRowBlock) << param.caseName;
-        EXPECT_EQ(storage.GetDim(rank), nzRowBlock) << param.caseName;
-        EXPECT_EQ(storage.GetDim(rank + 1), nzColumnBlock) << param.caseName;
     }
 }
 

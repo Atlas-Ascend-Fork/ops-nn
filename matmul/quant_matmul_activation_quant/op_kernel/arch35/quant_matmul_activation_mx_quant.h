@@ -22,6 +22,7 @@
 #include "blaze/epilogue/block/block_epilogue_sigmoid_mul_mx_quant.h"
 #include "blaze/gemm/block/block_mmad_qbmm_mx.h"
 #include "blaze/gemm/kernel/kernel_qbmm_mx_activation_quant.h"
+#include "blaze/gemm/utils/common_utils.h"
 
 namespace QMMAQ {
 
@@ -161,9 +162,14 @@ __aicore__ inline void QuantMatmulActivationMxQuantKernel(GM_ADDR x1, GM_ADDR x2
     using ProblemShape = asc::te::shape<int64_t, int64_t, int64_t, int64_t>;
     using BlockScheduler = Blaze::Gemm::Block::BlockSchedulerQuantBatchMatmulV3<ProblemShape, FULL_LOAD_MODE, LayoutA,
                                                                                 LayoutB, AType>;
-    using DispatchPolicy = Blaze::Gemm::MatmulWithScaleMx<
-        FULL_LOAD_MODE, false, Blaze::Gemm::KernelMmadWithScaleMxActivationQuant,
-        Blaze::Gemm::L0C2UB_MODE_DUAL_DST_SPLIT_M, 0, EpilogueTraits::CONCAT_N>;
+#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 9201
+    constexpr uint64_t l0cToUbMode = Blaze::Gemm::L0C2UB_MODE_NONE;
+#else
+    constexpr uint64_t l0cToUbMode = Blaze::Gemm::L0C2UB_MODE_DUAL_DST_SPLIT_M;
+#endif
+    using DispatchPolicy = Blaze::Gemm::MatmulWithScaleMx<FULL_LOAD_MODE, false,
+                                                          Blaze::Gemm::KernelMmadWithScaleMxActivationQuant,
+                                                          l0cToUbMode, 0, EpilogueTraits::CONCAT_N>;
     using BlockMmad = Blaze::Gemm::Block::BlockMmad<DispatchPolicy, AType, LayoutA, BType, LayoutB, float, LayoutC,
                                                     float, LayoutC>;
     using MatmulKernel = Blaze::Gemm::Kernel::GemmUniversal<ProblemShape, BlockMmad,
@@ -175,7 +181,7 @@ __aicore__ inline void QuantMatmulActivationMxQuantKernel(GM_ADDR x1, GM_ADDR x2
                                       EpilogueTraits::MakeParams(y, yScale, x3, data),
                                       {data.kL1, data.scaleKL1, static_cast<uint64_t>(data.nBufferNum)},
                                       {data.baseM, data.baseN, data.mTailTile, data.nTailTile, data.mBaseTailSplitCnt,
-                                       data.nBaseTailSplitCnt, data.mTailMain, data.nTailMain},
+                                       data.nBaseTailSplitCnt, data.mTailMain, data.nTailMain, data.windowLen},
                                       MakeQbmmTilingParams<typename MatmulKernel::QBMMTiling>(data)});
 }
 
