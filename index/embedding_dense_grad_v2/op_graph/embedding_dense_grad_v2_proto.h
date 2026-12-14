@@ -9,11 +9,11 @@
  */
 
 /*!
- * \file embedding_bag_proto.h
+ * \file embedding_dense_grad_v2_proto.h
  * \brief
  */
-#ifndef OPS_OP_PROTO_INC_EMBEDDING_BAG_H_
-#define OPS_OP_PROTO_INC_EMBEDDING_BAG_H_
+#ifndef OPS_OP_PROTO_INC_EMBEDDING_DENSE_GRAD_V2_H_
+#define OPS_OP_PROTO_INC_EMBEDDING_DENSE_GRAD_V2_H_
 
 #include "graph/operator_reg.h"
 #include "graph/types.h"
@@ -59,4 +59,4 @@ REG_OP(EmbeddingDenseGradV2)
 
 } // namespace ge
 
-#endif // OPS_OP_PROTO_INC_EMBEDDING_BAG_H_
+#endif // OPS_OP_PROTO_INC_EMBEDDING_DENSE_GRAD_V2_H_
