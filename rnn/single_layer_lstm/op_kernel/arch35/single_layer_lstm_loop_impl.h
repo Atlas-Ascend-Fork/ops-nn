@@ -60,7 +60,7 @@ __aicore__ inline SingleLayerLstmCube::NzLayout BTileLayout(const Layout& L)
  * construction and the tail lands on whichever AIV draws it. */
 template <typename TIn>
 __aicore__ inline void WidenSlabToGm(AscendC::GlobalTensor<float> dstGM, AscendC::GlobalTensor<TIn> srcGM,
-                                     uint32_t total, uint32_t aivIdx, uint32_t aivNum, const Layout& L)
+                                     uint32_t total, float scale, uint32_t aivIdx, uint32_t aivNum, const Layout& L)
 {
     if (total == 0 || L.wStageElems == 0) {
         return;
@@ -74,6 +74,10 @@ __aicore__ inline void WidenSlabToGm(AscendC::GlobalTensor<float> dstGM, AscendC
         const uint32_t elems = (total - off < L.wStageElems) ? (total - off) : L.wStageElems;
         SingleLayerLstmVec::WidenFromGm<TIn>(cvt, raw, srcGM[off], elems);
         AscendC::PipeBarrier<PIPE_ALL>();
+        if (scale != 1.0F) {
+            AscendC::Muls(cvt, cvt, scale, elems);
+            AscendC::PipeBarrier<PIPE_ALL>();
+        }
         /* StoreToGm's fp32 arm is a plain DataCopy and wants a multiple of 8 elements. The chunk is
          * a multiple of 64, so only the LAST one can be short -- and it is `total` minus a multiple
          * of 64, so the caller has to hand over a total that is itself a multiple of 8. Both slabs
@@ -85,7 +89,7 @@ __aicore__ inline void WidenSlabToGm(AscendC::GlobalTensor<float> dstGM, AscendC
 
 template <typename TIn>
 __aicore__ inline void PrepareBias(AscendC::GlobalTensor<float> dstGM, AscendC::GlobalTensor<TIn> inputGM,
-                                   AscendC::GlobalTensor<TIn> hiddenGM, bool hasHiddenBias, uint32_t total,
+                                   AscendC::GlobalTensor<TIn> hiddenGM, bool hasHiddenBias, uint32_t total, float scale,
                                    uint32_t aivIdx, uint32_t aivNum, const Layout& L)
 {
     // Reuse recurrence scratch before phase A; no additional UB allocation is needed.
@@ -102,6 +106,10 @@ __aicore__ inline void PrepareBias(AscendC::GlobalTensor<float> dstGM, AscendC::
             SingleLayerLstmVec::WidenFromGm<TIn>(hidden, raw, hiddenGM[off], elems);
             AscendC::PipeBarrier<PIPE_ALL>();
             AscendC::Add(input, input, hidden, elems);
+            AscendC::PipeBarrier<PIPE_ALL>();
+        }
+        if (scale != 1.0F) {
+            AscendC::Muls(input, input, scale, elems);
             AscendC::PipeBarrier<PIPE_ALL>();
         }
         SingleLayerLstmVec::StoreToGm<float>(dstGM[off], input, elems);
@@ -124,8 +132,8 @@ __aicore__ inline void WidenInputs(AscendC::GlobalTensor<float> wF32, AscendC::G
     const uint32_t aivNum = blockDim * (SPLIT ? 2U : 1U);
     const uint32_t aivIdx = SPLIT ? (cluster * 2U + AscendC::GetSubBlockIdx()) : cluster;
     if constexpr (sizeof(TIn) != sizeof(float)) {
-        WidenSlabToGm<TIn>(wF32, wGM, wElems, aivIdx, aivNum, L);
-        WidenSlabToGm<TIn>(xF32, xGM, xElems, aivIdx, aivNum, L);
+        WidenSlabToGm<TIn>(wF32, wGM, wElems, NARROW_WEIGHT_SCALE, aivIdx, aivNum, L);
+        WidenSlabToGm<TIn>(xF32, xGM, xElems, 1.0F, aivIdx, aivNum, L);
         AscendC::PipeBarrier<PIPE_ALL>();
         /* FLUSH ON THE PRODUCER, before the barrier that publishes the bands. Every cluster's cube
          * reads bands this core did not write, so the ordering the V2C flag gives inside a cluster
@@ -135,7 +143,8 @@ __aicore__ inline void WidenInputs(AscendC::GlobalTensor<float> wF32, AscendC::G
         AscendC::DataCacheCleanAndInvalid<float, AscendC::CacheLine::ENTIRE_DATA_CACHE>(xF32);
     }
     if (sizeof(TIn) != sizeof(float) || hasBiasHh) {
-        PrepareBias<TIn>(bF32, bGM, biasHhGM, hasBiasHh, bElems, aivIdx, aivNum, L);
+        const float biasScale = (sizeof(TIn) == sizeof(float)) ? 1.0F : NARROW_WEIGHT_SCALE;
+        PrepareBias<TIn>(bF32, bGM, biasHhGM, hasBiasHh, bElems, biasScale, aivIdx, aivNum, L);
         AscendC::DataCacheCleanAndInvalid<float, AscendC::CacheLine::ENTIRE_DATA_CACHE>(bF32);
         AscendC::SyncAll<true>();
         AscendC::PipeBarrier<PIPE_ALL>();
@@ -426,6 +435,13 @@ __aicore__ inline void VectorLoop(const SingleLayerLstmCube::RowStripe& stripe, 
                 AscendC::Sub(gg, gg, t3, work);
                 AscendC::Sub(go, go, t4, work);
             }
+            /* hgates were accumulated from the 2^-32 scaled W_hh^T; restore the scale exactly. */
+            if (sizeof(TIn) != sizeof(float)) {
+                AscendC::Muls(gi, gi, NARROW_GATE_RESCALE, work);
+                AscendC::Muls(gf, gf, NARROW_GATE_RESCALE, work);
+                AscendC::Muls(gg, gg, NARROW_GATE_RESCALE, work);
+                AscendC::Muls(go, go, NARROW_GATE_RESCALE, work);
+            }
             AscendC::PipeBarrier<PIPE_ALL>();
             SingleLayerLstmVec::LoadStripe(t1, igGM[sOff + 0 * L.hid + nOff], stripe.count, nCur, gw);
             SingleLayerLstmVec::LoadStripe(t2, igGM[sOff + 1 * L.hid + nOff], stripe.count, nCur, gw);
@@ -451,10 +467,13 @@ __aicore__ inline void VectorLoop(const SingleLayerLstmCube::RowStripe& stripe, 
 
             /* Only the column chunk that reaches the padded tail pays for this. t1..t4 are dead
              * from here until the gate arithmetic reuses them as scratch. */
-            if (padCols != 0U && nOff + nCur > logicalHidden) {
-                SingleLayerLstmVec::ZeroPaddedGateColumns(gi, gf, gg, go, t1, t2, msk, stripe.count, nCur, padCols,
-                                                          work);
-                AscendC::PipeBarrier<PIPE_ALL>();
+            if (padCols != 0U) {
+                const uint32_t padStart = (logicalHidden > nOff) ? (logicalHidden - nOff) : 0U;
+                if (padStart < nCur) {
+                    SingleLayerLstmVec::ZeroPaddedGateColumns(gi, gf, gg, go, t1, t2, msk, stripe.count, nCur,
+                                                              nCur - padStart, work);
+                    AscendC::PipeBarrier<PIPE_ALL>();
+                }
             }
 
             // c <- f*c + i*j, h <- o*tanhc, tanhc <- tanh(c). Every operation is elementwise over
