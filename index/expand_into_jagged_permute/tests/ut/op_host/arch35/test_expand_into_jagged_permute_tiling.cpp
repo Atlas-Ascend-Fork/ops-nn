@@ -343,7 +343,7 @@ TEST(ExpandIntoJaggedPermuteTiling950, RejectsInvalidDataType)
     EXPECT_EQ(RunTiling(permute, inputOffsets, outputOffsets, output, 6, ge::DT_INT64).status, ge::GRAPH_FAILED);
 }
 
-TEST(ExpandIntoJaggedPermuteTiling950, RejectsInvalidFormat)
+TEST(ExpandIntoJaggedPermuteTiling950, AcceptsNonNdFormat)
 {
     gert::StorageShape permute = {{3}, {3}};
     gert::StorageShape inputOffsets = {{4}, {4}};
@@ -352,7 +352,7 @@ TEST(ExpandIntoJaggedPermuteTiling950, RejectsInvalidFormat)
     EXPECT_EQ(RunTiling(permute, inputOffsets, outputOffsets, output, 6, ge::DT_INT32, ge::FORMAT_ND, ge::DT_INT32,
                         ge::FORMAT_NCHW)
                   .status,
-              ge::GRAPH_FAILED);
+              ge::GRAPH_SUCCESS);
 }
 
 TEST(ExpandIntoJaggedPermuteTiling950, RejectsWrongRank)

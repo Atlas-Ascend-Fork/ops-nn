@@ -160,7 +160,6 @@ constexpr size_t kIdxRho = 4;
 constexpr size_t kIdxEps = 5;
 constexpr size_t kIdxGrad = 6;
 constexpr size_t kInputCount = 7;
-constexpr size_t kOutputCount = 3;
 
 static const char* InputName(size_t idx)
 {
@@ -168,48 +167,9 @@ static const char* InputName(size_t idx)
     return idx < kInputCount ? kNames[idx] : "input";
 }
 
-static const char* OutputName(size_t idx)
-{
-    static const char* kNames[kOutputCount] = {"var", "accum", "accum_update"};
-    return idx < kOutputCount ? kNames[idx] : "output";
-}
-
 static std::string OriginAndStorage(const gert::Shape& origin, const gert::Shape& storage)
 {
     return Ops::Base::ToString(origin) + " (origin) / " + Ops::Base::ToString(storage) + " (storage)";
-}
-
-// All inputs and outputs are registered as ND-only. Check both the logical
-// origin format and the physical storage format because GE may normalize a
-// contiguous NCHW tensor to ND storage before invoking tiling.
-static ge::graphStatus CheckFormat(gert::TilingContext* context)
-{
-    for (size_t inputIndex = 0; inputIndex < kInputCount; ++inputIndex) {
-        auto inputDesc = context->GetInputDesc(inputIndex);
-        OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
-        OP_CHECK_IF(
-            inputDesc->GetOriginFormat() != ge::FORMAT_ND || inputDesc->GetFormat().GetStorageFormat() != ge::FORMAT_ND,
-            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), InputName(inputIndex),
-                                                   (Ops::Base::ToString(inputDesc->GetOriginFormat()) + "/" +
-                                                    Ops::Base::ToString(inputDesc->GetFormat().GetStorageFormat()))
-                                                       .c_str(),
-                                                   "only FORMAT_ND is supported"),
-            return ge::GRAPH_FAILED);
-    }
-    for (size_t outputIndex = 0; outputIndex < kOutputCount; ++outputIndex) {
-        auto outputDesc = context->GetOutputDesc(outputIndex);
-        OP_CHECK_NULL_WITH_CONTEXT(context, outputDesc);
-        OP_CHECK_IF(
-            outputDesc->GetOriginFormat() != ge::FORMAT_ND ||
-                outputDesc->GetFormat().GetStorageFormat() != ge::FORMAT_ND,
-            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), OutputName(outputIndex),
-                                                   (Ops::Base::ToString(outputDesc->GetOriginFormat()) + "/" +
-                                                    Ops::Base::ToString(outputDesc->GetFormat().GetStorageFormat()))
-                                                       .c_str(),
-                                                   "only FORMAT_ND is supported"),
-            return ge::GRAPH_FAILED);
-    }
-    return ge::GRAPH_SUCCESS;
 }
 
 // C1: shape(var) == shape(accum) == shape(accum_update) == shape(grad).
@@ -308,9 +268,6 @@ static ge::graphStatus GetShapeAndDataType(gert::TilingContext* context, int64_t
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(CheckDataTypeC2(context) != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context, "CheckDataTypeC2 failed"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckFormat(context) != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(context, "CheckFormat failed"),
-                return ge::GRAPH_FAILED);
-
     totalNum = varShape->GetStorageShape().GetShapeSize();
     auto varDesc = context->GetInputDesc(kIdxVar);
     OP_CHECK_NULL_WITH_CONTEXT(context, varDesc);

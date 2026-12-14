@@ -75,12 +75,6 @@ static ge::graphStatus ValidateTensorDesc(gert::TilingContext* context, const ge
         OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), tensorName, Ops::Base::ToString(dataType).c_str(), "INT32");
         return ge::GRAPH_FAILED;
     }
-    const ge::Format primaryFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(desc->GetStorageFormat()));
-    if (primaryFormat != ge::FORMAT_ND) {
-        OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), tensorName, Ops::Base::ToString(primaryFormat).c_str(),
-                                   "ND");
-        return ge::GRAPH_FAILED;
-    }
     return ge::GRAPH_SUCCESS;
 }
 

@@ -157,12 +157,6 @@ static ge::graphStatus TilingFunc(gert::TilingContext* context)
                     OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), ("input" + std::to_string(i)).c_str(),
                                                           ToString(dt).c_str(), "The dtype of input must be DT_FLOAT."),
                     return ge::GRAPH_FAILED);
-        // format check: all 6 inputs must be FORMAT_ND (def.cpp:26-31)
-        OP_CHECK_IF(inputDesc->GetStorageFormat() != ge::FORMAT_ND,
-                    OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-                        context->GetNodeName(), ("input" + std::to_string(i)).c_str(),
-                        ge::GetFormatName(inputDesc->GetStorageFormat()), "The format of input must be ND."),
-                    return ge::GRAPH_FAILED);
     }
 
     std::vector<std::vector<int64_t>> in_shapes(MAX_INPUT_SLOTS);
