@@ -309,41 +309,9 @@ TEST_F(AdaLayerNormV2Tiling, AdaLayerNormV2Tiling_regbase_002)
 
 #define EXPECT_ERROR_CODE(expected) EXPECT_TRUE(HasEZCode(expected)) << "Expected error code " << expected
 
-// After each test, verify no EZ9999 internal code was captured
-class Adaln2NoEz9999Check : public testing::EmptyTestEventListener {
-public:
-    void OnTestStart(const testing::TestInfo& test_info) override
-    {
-        InitErrMgr();
-        (void)error_message::GetErrMgrErrorMessage(); // 清除上一用例残留捕获, 避免多算子联合UT下跨套件级联误判
-    }
-    void OnTestEnd(const testing::TestInfo& test_info) override
-    {
-        // 只守护本文件的测试套件, 框架层或其他算子用例的EZ9999不跨套件追责
-        static const char* const guardedSuites[] = {"AdaLayerNormV2Tiling"};
-        bool guarded = false;
-        for (const char* s : guardedSuites) {
-            if (std::string(test_info.test_suite_name()) == s) {
-                guarded = true;
-                break;
-            }
-        }
-        if (!guarded) {
-            return;
-        }
-        if (HasEZCode("EZ9999")) {
-            ADD_FAILURE() << "EZ9999 captured during test [" << test_info.name() << "] in " << test_info.file();
-        }
-    }
-};
-static const auto _inst_adaln2 = []() {
-    testing::UnitTest::GetInstance()->listeners().Append(new Adaln2NoEz9999Check());
-    return 0;
-}();
-
-TEST_F(AdaLayerNormV2Tiling, err_parse_core_num_zero_ez1008)
+TEST_F(AdaLayerNormV2Tiling, err_parse_core_num_zero_ez9999)
 {
-    // 共享 TilingPrepare 阶段 CORE_NUM=0 -> GetCoreNumAiv 返回 0 -> EZ1008
+    // 共享 TilingPrepare 阶段 CORE_NUM=0 -> 内部状态类失败, OP_LOGE 自带 EZ9999 内部错误码
     string compile_info_string = R"({
             "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
                               "Intrinsic_fix_pipe_l0c2out": false,
@@ -386,5 +354,5 @@ TEST_F(AdaLayerNormV2Tiling, err_parse_core_num_zero_ez1008)
 
     InitErrMgr();
     EXPECT_EQ(op_impl->tiling_parse(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
-    EXPECT_ERROR_CODE("EZ1008");
+    EXPECT_ERROR_CODE("EZ9999");
 }

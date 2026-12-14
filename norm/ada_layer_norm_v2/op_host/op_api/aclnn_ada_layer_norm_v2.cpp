@@ -22,18 +22,18 @@
 using namespace op;
 
 namespace {
-// aclnn op_api层空指针失败出口统一上报EZ1011(nnopbase注册码, Arglist={functionName,paraName})。
+// aclnn op_api层空指针失败出口统一上报EZ0004(注册码, Arglist={param_name,op_name})。
+// 注册项Solution为"Check whether the required parameters of the operator are correctly set."，
+// 报错文案指明必传入参与接口名，用户可按提示自查入参并修正后重试，形成自闭环。
 // op_api编译单元带-DOP_LOG_LIBOPAPI_ONLY, log/log.h内OP_LOGE_WITHOUT_REPORT(opName版)不可见,
 // 日志走始终可见的OP_LOGE_LIBOPAPI_REPORT。
-void ReportNullPointerError(const char* functionName, const char* paraName)
+void ReportNullPointerError(const char* opName, const char* paraName)
 {
-    std::string funcName = functionName;
-    std::string paramName = paraName;
-    std::string msg = funcName + " failed because " + paramName + " cannot be a NULL pointer.";
-    OP_LOGE_LIBOPAPI_REPORT(funcName.c_str(), "%s", msg.c_str());
-    const std::vector<const char*> msgKey = {"functionName", "paraName"};
-    const std::vector<const char*> msgValue = {funcName.c_str(), paramName.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1011", msgKey, msgValue);
+    std::string msg = std::string(opName) + ": the required parameter " + paraName + " is a NULL pointer.";
+    OP_LOGE_LIBOPAPI_REPORT(opName, "%s", msg.c_str());
+    const std::vector<const char*> msgKey = {"param_name", "op_name"};
+    const std::vector<const char*> msgValue = {paraName, opName};
+    REPORT_PREDEFINED_ERR_MSG("EZ0004", msgKey, msgValue);
 }
 } // namespace
 #ifdef __cplusplus
@@ -49,10 +49,10 @@ static const std::initializer_list<op::DataType> DTYPE_SUPPORT_LIST = {op::DataT
 
 static bool CheckNotNull(l0op::AdaLayerNormV2InputTensor& inputTensor, l0op::AdaLayerNormV2OutputTensor& outputTensor)
 {
-    OP_CHECK(inputTensor.x != nullptr, ReportNullPointerError(__func__, "inputTensor.x"), return false);
-    OP_CHECK(inputTensor.scale != nullptr, ReportNullPointerError(__func__, "inputTensor.scale"), return false);
-    OP_CHECK(inputTensor.shift != nullptr, ReportNullPointerError(__func__, "inputTensor.shift"), return false);
-    OP_CHECK(outputTensor.out != nullptr, ReportNullPointerError(__func__, "outputTensor.out"), return false);
+    OP_CHECK(inputTensor.x != nullptr, ReportNullPointerError("aclnnAdaLayerNormV2", "x"), return false);
+    OP_CHECK(inputTensor.scale != nullptr, ReportNullPointerError("aclnnAdaLayerNormV2", "scale"), return false);
+    OP_CHECK(inputTensor.shift != nullptr, ReportNullPointerError("aclnnAdaLayerNormV2", "shift"), return false);
+    OP_CHECK(outputTensor.out != nullptr, ReportNullPointerError("aclnnAdaLayerNormV2", "out"), return false);
     return true;
 }
 

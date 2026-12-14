@@ -311,3 +311,41 @@ TEST_F(AdaLayerNormGradTest, AdaLayerNormGrad_InferDtype_case_float32)
         EXPECT_EQ(context->GetOutputDataType(4), input_scale_gamma_beta_ref);
     }
 }
+TEST_F(AdaLayerNormGradTest, ada_layer_norm_grad_infershape_output_missing)
+{
+    // 输出 shape 容器缺失 -> 内部状态类失败 -> OP_LOGE 自带 EZ9999 内部错误码
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("AdaLayerNormGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::StorageShape dy = {{2, 4, 6, 4}, {2, 4, 6, 4}};
+    gert::StorageShape x = {{2, 4, 6, 4}, {2, 4, 6, 4}};
+    gert::StorageShape rstd = {{2, 4, 6, 1}, {2, 4, 6, 1}};
+    gert::StorageShape mean = {{2, 4, 6, 1}, {2, 4, 6, 1}};
+    gert::StorageShape scale = {{2, 4, 4}, {2, 4, 4}};
+    gert::StorageShape gamma = {{4}, {4}};
+    gert::StorageShape beta = {{4}, {4}};
+    gert::StorageShape pdX = {{2, 4, 6, 4}, {2, 4, 6, 4}};
+    gert::StorageShape pdScale = {{2, 4, 4}, {2, 4, 4}};
+    gert::StorageShape pdShift = {{2, 4, 4}, {2, 4, 4}};
+    gert::StorageShape pdGamma = {{4}, {4}};
+    // 仅提供 4 个输出, 第 5 个输出 pd_beta 的 shape 不可达
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(7, 4)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes({&dy, &x, &rstd, &mean, &scale, &gamma, &beta})
+                      .OutputShapes({&pdX, &pdScale, &pdShift, &pdGamma})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(5, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(6, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeOutputTd(3, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .Build();
+
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}

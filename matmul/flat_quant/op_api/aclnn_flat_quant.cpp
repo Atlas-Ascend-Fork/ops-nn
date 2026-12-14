@@ -391,14 +391,14 @@ static bool CheckFormat(const aclTensor* x, const aclTensor* out, const aclTenso
     return true;
 }
 
-static bool CheckNotNull(const aclTensor* x, const aclTensor* kroneckerP1, const aclTensor* kroneckerP2,
-                         const aclTensor* out, const aclTensor* quantScale)
+static bool CheckNotNull(const char* opName, const aclTensor* x, const aclTensor* kroneckerP1,
+                         const aclTensor* kroneckerP2, const aclTensor* out, const aclTensor* quantScale)
 {
-    OP_CHECK(x != nullptr, flat_quant_util::ReportNullPointerError(__func__, "x"), return false);
-    OP_CHECK(kroneckerP1 != nullptr, flat_quant_util::ReportNullPointerError(__func__, "kroneckerP1"), return false);
-    OP_CHECK(kroneckerP2 != nullptr, flat_quant_util::ReportNullPointerError(__func__, "kroneckerP2"), return false);
-    OP_CHECK(out != nullptr, flat_quant_util::ReportNullPointerError(__func__, "out"), return false);
-    OP_CHECK(quantScale != nullptr, flat_quant_util::ReportNullPointerError(__func__, "quantScale"), return false);
+    OP_CHECK(x != nullptr, flat_quant_util::ReportNullPointerError(opName, "x"), return false);
+    OP_CHECK(kroneckerP1 != nullptr, flat_quant_util::ReportNullPointerError(opName, "kroneckerP1"), return false);
+    OP_CHECK(kroneckerP2 != nullptr, flat_quant_util::ReportNullPointerError(opName, "kroneckerP2"), return false);
+    OP_CHECK(out != nullptr, flat_quant_util::ReportNullPointerError(opName, "out"), return false);
+    OP_CHECK(quantScale != nullptr, flat_quant_util::ReportNullPointerError(opName, "quantScale"), return false);
     return true;
 }
 
@@ -499,10 +499,10 @@ static bool CheckMaxValid(double dstTypeMax)
     return true;
 }
 
-static aclnnStatus CheckParams(const aclTensor* x, const aclTensor* kroneckerP1, const aclTensor* kroneckerP2,
-                               const aclTensor* out, const aclTensor* quantScale)
+static aclnnStatus CheckParams(const char* opName, const aclTensor* x, const aclTensor* kroneckerP1,
+                               const aclTensor* kroneckerP2, const aclTensor* out, const aclTensor* quantScale)
 {
-    CHECK_RET(CheckNotNull(x, kroneckerP1, kroneckerP2, out, quantScale), ACLNN_ERR_PARAM_NULLPTR);
+    CHECK_RET(CheckNotNull(opName, x, kroneckerP1, kroneckerP2, out, quantScale), ACLNN_ERR_PARAM_NULLPTR);
     CHECK_RET(CheckDtypeValid(x, kroneckerP1, kroneckerP2, out, quantScale), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckShape(x, kroneckerP1, kroneckerP2, out, quantScale), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckFormat(x, out, quantScale), ACLNN_ERR_PARAM_INVALID);
@@ -561,7 +561,7 @@ aclnnStatus aclnnFlatQuantGetWorkspaceSize(const aclTensor* x, const aclTensor* 
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
 
     // Boilerplate: parameter checks.
-    auto ret = CheckParams(x, kroneckerP1, kroneckerP2, out, quantScale);
+    auto ret = CheckParams("aclnnFlatQuant", x, kroneckerP1, kroneckerP2, out, quantScale);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
     CHECK_RET(CheckRatioValid(clipRatio), ACLNN_ERR_PARAM_INVALID);
 
@@ -616,7 +616,7 @@ aclnnStatus aclnnFlatQuantV2GetWorkspaceSize(const aclTensor* x, const aclTensor
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
 
     // Boilerplate: parameter checks.
-    auto ret = CheckParams(x, kroneckerP1, kroneckerP2, out, quantScale);
+    auto ret = CheckParams("aclnnFlatQuantV2", x, kroneckerP1, kroneckerP2, out, quantScale);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
     CHECK_RET(CheckRatioValid(clipRatio), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckMaxValid(dstTypeMax), ACLNN_ERR_PARAM_INVALID);
@@ -673,7 +673,7 @@ aclnnStatus aclnnFlatQuantV3GetWorkspaceSize(const aclTensor* x, const aclTensor
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
 
     // Boilerplate: parameter checks.
-    auto ret = CheckParams(x, kroneckerP1, kroneckerP2, out, quantScale);
+    auto ret = CheckParams("aclnnFlatQuantV3", x, kroneckerP1, kroneckerP2, out, quantScale);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
     CHECK_RET(CheckRatioValid(clipRatio), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckMaxValid(dstTypeMax), ACLNN_ERR_PARAM_INVALID);

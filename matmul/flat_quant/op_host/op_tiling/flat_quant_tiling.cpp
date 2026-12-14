@@ -26,12 +26,12 @@
 #include "arch51/flat_quant_arch51_tiling.h"
 
 namespace optiling {
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常/策略失败)统一上报EZ1008, 不再生成EZ9999内部码
+// Tiling阶段内部状态类失败(框架对象为空/平台信息异常/策略失败)统一走 OP_LOGE 自带的 EZ9999 内部错误码上报，
+// 不占用用户错误码段(EZ1008 注册项缺 Possible Cause/Symptom，用户无法闭环)。
+// 用户可感知的输入校验路径(OP_LOGE_FOR_INVALID_* 宏族)保持不变。
 static void ReportTilingStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "FlatQuant", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE(opName != nullptr ? opName : "FlatQuant", "%s", reason.c_str());
 }
 
 using namespace Ops::NN::OpTiling;
@@ -234,7 +234,8 @@ ge::graphStatus FlatQuantTiling::CalculateIterBatch()
     OP_CHECK_IF(compileInfo == nullptr,
                 ReportTilingStageError(
                     tilingContext_->GetNodeName(),
-                    "GetPlatformInfo: compile info is null; check the SoC-specific OPP package and its loading logs"),
+                    "the compile info of the current SoC is unavailable; check that the OPP package matching the SoC "
+                    "is installed and loaded correctly"),
                 return ge::GRAPH_FAILED);
     int64_t aicNum = compileInfo->aicNum;
     int64_t aivNum = compileInfo->aivNum;
@@ -270,7 +271,8 @@ ge::graphStatus FlatQuantTiling::SetTilingContextAndSaveData()
     OP_CHECK_IF(compileInfo == nullptr,
                 ReportTilingStageError(
                     tilingContext_->GetNodeName(),
-                    "GetPlatformInfo: compile info is null; check the SoC-specific OPP package and its loading logs"),
+                    "the compile info of the current SoC is unavailable; check that the OPP package matching the SoC "
+                    "is installed and loaded correctly"),
                 return ge::GRAPH_FAILED);
     tilingContext_->SetBlockDim(compileInfo->aicNum);
     tilingContext_->SetTilingKey(mmMode_);
@@ -354,8 +356,8 @@ ge::graphStatus FlatQuantTiling::CalculateWorkspace(int64_t aivNum, ge::DataType
     size_t* workspaces = tilingContext_->GetWorkspaceSizes(WORKSPACE_NUM);
     OP_CHECK_IF(workspaces == nullptr,
                 ReportTilingStageError(tilingContext_->GetNodeName(),
-                                       "GetWorkspaceSize: GetWorkspaceSizes returned null; check the TilingContext "
-                                       "construction, not the user device allocation"),
+                                       "the workspace buffer required by tiling is unavailable; check the CANN package "
+                                       "installation and environment configuration"),
                 return ge::GRAPH_FAILED);
 
     if (outDtype == ge::DT_FLOAT4_E2M1 || outDtype == Ops::NN::DT_HIFLOAT4) {
@@ -485,8 +487,8 @@ bool FlatQuantTiling::CheckClipRatio() const
 {
     OP_CHECK_IF(clipRatio_ == nullptr,
                 ReportTilingStageError(tilingContext_->GetNodeName(),
-                                       "the clip_ratio attr is missing in the tiling context despite having a "
-                                       "registered default; check the TilingContext construction"),
+                                       "the required clip_ratio attribute is missing from the operator context; check "
+                                       "the CANN package installation and environment configuration"),
                 return false);
     OP_CHECK_IF(*clipRatio_ <= ZERO_FLOAT || *clipRatio_ > ONE_FLOAT,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(tilingContext_->GetNodeName(), "clip_ratio",
@@ -500,20 +502,23 @@ bool FlatQuantTiling::CheckGroupList()
 {
     groupNum_ = 0;
     auto compileInfo = tilingContext_->GetCompileInfo<FlatQuantCompileInfo>();
-    if (compileInfo != nullptr && IsDavidFamilyArch(compileInfo->npuArch)) {
-        OP_CHECK_IF(hasGroupList_ == true,
-                    ReportTilingStageError(
-                        tilingContext_->GetNodeName(),
-                        "group_list is not supported on ascend950; remove the group_list input or use a supported SoC"),
-                    return false);
+    if (compileInfo != nullptr && IsDavidFamilyArch(compileInfo->npuArch) && hasGroupList_) {
+        // group_list 能力限制属用户可感知/可修复的输入校验，走正式注册码 EZ3002（注册项含完整
+        // Possible Cause/Solution），与 aclnn 层 arch 不支持检查的上报口径一致
+        const char* groupNameReason = "group_list is not supported on ascend950; remove the group_list input or use a "
+                                      "supported SoC";
+        OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(), "%s", groupNameReason);
+        REPORT_PREDEFINED_ERR_MSG("EZ3002", (std::vector<const char*>{"optype", "opskernel", "reason"}),
+                                  (std::vector<const char*>{"FlatQuant", "AiCore", groupNameReason}));
+        return false;
     }
     if (compileInfo != nullptr && compileInfo->npuArch == NpuArch::DAV_2201 && hasGroupList_) {
-        OP_CHECK_IF(
-            groupListType_ == nullptr,
-            ReportTilingStageError(
-                tilingContext_->GetNodeName(),
-                "the group_list_type attr is missing in the tiling context; check the TilingContext construction"),
-            return false);
+        OP_CHECK_IF(groupListType_ == nullptr,
+                    ReportTilingStageError(
+                        tilingContext_->GetNodeName(),
+                        "the group_list_type attribute is missing from the operator context; check the CANN package "
+                        "installation and environment configuration"),
+                    return false);
         OP_CHECK_IF(*groupListType_ < 0 || *groupListType_ > GROUP_LIST_SPARSE_TYPE,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(tilingContext_->GetNodeName(), "group_list_type",
                                                           std::to_string(*groupListType_).c_str(),
@@ -666,10 +671,11 @@ inline auto FlatQuantTiling::CeilA2B(T1 a, T2 b) const -> T1
 
 static ge::graphStatus Tiling4FlatQuantTiling(gert::TilingContext* context)
 {
-    OP_TILING_CHECK(
-        context == nullptr,
-        ReportTilingStageError("FlatQuant", "Tiling: TilingContext is null; the tiling framework contract is broken"),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(context == nullptr,
+                    ReportTilingStageError("FlatQuant",
+                                           "the tiling context is unavailable; check the CANN package installation and "
+                                           "environment configuration"),
+                    return ge::GRAPH_FAILED);
     auto* compileInfo = context->GetCompileInfo<FlatQuantCompileInfo>();
     if (compileInfo != nullptr && compileInfo->npuArch == Ops::Base::DAV_5162) {
         return RunFlatQuantArch51Tiling(context);
@@ -680,16 +686,16 @@ static ge::graphStatus Tiling4FlatQuantTiling(gert::TilingContext* context)
 
 static ge::graphStatus TilingPrepareTiling(gert::TilingParseContext* context)
 {
-    OP_TILING_CHECK(
-        context == nullptr,
-        ReportTilingStageError("FlatQuant", "Tiling: TilingContext is null; the tiling framework contract is broken"),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(context == nullptr,
+                    ReportTilingStageError("FlatQuant",
+                                           "the tiling context is unavailable; check the CANN package installation and "
+                                           "environment configuration"),
+                    return ge::GRAPH_FAILED);
     fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
     OP_TILING_CHECK(
         platformInfo == nullptr,
         ReportTilingStageError(
-            "FlatQuant",
-            "TilingPrepare: platform info is null; check the platform info query and the OPP/SoC installation"),
+            "FlatQuant", "the platform info of the SoC is unavailable; check the SoC and OPP package installation"),
         return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
 
@@ -698,7 +704,8 @@ static ge::graphStatus TilingPrepareTiling(gert::TilingParseContext* context)
         compileInfo == nullptr,
         ReportTilingStageError(
             context->GetNodeName(),
-            "TilingPrepare: compile info is null; check the SoC-specific OPP package and the tiling parse context"),
+            "the compile info of the current SoC is unavailable; check that the SoC-specific OPP package is installed "
+            "and loaded correctly"),
         return ge::GRAPH_FAILED);
 
     compileInfo->aicNum = ascendcPlatform.GetCoreNumAic();
@@ -707,18 +714,19 @@ static ge::graphStatus TilingPrepareTiling(gert::TilingParseContext* context)
 
     OP_LOGI("FlatQuant", "parse compile info success soc:%d, aicNum:%ld, aivNum:%ld",
             static_cast<int>(ascendcPlatform.GetSocVersion()), compileInfo->aicNum, compileInfo->aivNum);
-    OP_CHECK_IF(
-        compileInfo->aicNum <= 0,
-        ReportTilingStageError(context->GetNodeName(),
-                               "TilingPrepare: got an invalid aicNum " + std::to_string(compileInfo->aicNum) +
-                                   " from the platform info; check the SoC platform query and the OPP installation"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfo->aicNum <= 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "the AIC core count (" + std::to_string(compileInfo->aicNum) +
+                                           ") reported by the platform is invalid; check the SoC and OPP package "
+                                           "installation"),
+                return ge::GRAPH_FAILED);
     if (compileInfo->npuArch == Ops::Base::DAV_3510) {
         OP_CHECK_IF(compileInfo->aivNum != (compileInfo->aicNum * 2), // aivNum must == aicNum*2
                     ReportTilingStageError(context->GetNodeName(),
-                                           "TilingPrepare: aivNum " + std::to_string(compileInfo->aivNum) +
-                                               " does not equal aicNum*2 (" + std::to_string(compileInfo->aicNum * 2) +
-                                               ") on this architecture"),
+                                           "the AIV core count (" + std::to_string(compileInfo->aivNum) +
+                                               ") does not match the expected AIC core count * 2 (" +
+                                               std::to_string(compileInfo->aicNum * 2) +
+                                               ") on this architecture; check the SoC and OPP package installation"),
                     return ge::GRAPH_FAILED);
     }
     if (compileInfo->npuArch == Ops::Base::DAV_9201 || compileInfo->npuArch == Ops::Base::DAV_9202) {
