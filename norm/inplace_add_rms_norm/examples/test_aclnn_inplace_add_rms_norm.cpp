@@ -8,6 +8,8 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cmath>
+#include <cstring>
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -151,7 +153,58 @@ int main()
         LOG_PRINT("x2Ref result[%ld] is: %f\n", i, resultData1[i]);
     }
 
+    // 参考输出比较（固定输入，示例自检）：期望x2Ref = x1 + x2；
+    // x1Ref = (x1 + x2) * rstd * gamma，rstd = 1 / sqrt(mean((x1 + x2)^2) + epsilon)
+    constexpr float verifyTolerance = 1e-3f;
+    int64_t rows = xShape[0];
+    int64_t cols = xShape[1];
+    int64_t mismatch = 0;
+    // 接口文档标注Atlas推理系列产品（SoC名含310P）上rstdOut不生效，此类产品跳过rstd校验
+    const char* socName = aclrtGetSocName();
+    bool rstdNotEffective = false;
+    if (socName != nullptr) {
+        rstdNotEffective = (strstr(socName, "310P") != nullptr) || (strstr(socName, "310p") != nullptr);
+    }
+    if (rstdNotEffective) {
+        LOG_PRINT("rstdOut is not effective on this product, skip rstd verification\n");
+    }
+    std::vector<float> rstdResult(rows, 0);
+    ret = aclrtMemcpy(rstdResult.data(), rstdResult.size() * sizeof(rstdResult[0]), rstdDeviceAddr,
+                      rows * sizeof(float), ACL_MEMCPY_DEVICE_TO_HOST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy rstd from device to host failed. ERROR: %d\n", ret); goto cleanup);
+    for (int64_t r = 0; r < rows; r++) {
+        float sumSq = 0.0f;
+        for (int64_t c = 0; c < cols; c++) {
+            float xv = x1RefHostData[r * cols + c] + x2RefHostData[r * cols + c];
+            sumSq += xv * xv;
+        }
+        float expectedRstd = 1.0f / std::sqrt(sumSq / static_cast<float>(cols) + epsilon);
+        bool rstdMismatch = !rstdNotEffective && (!std::isfinite(rstdResult[r]) ||
+                                                  std::fabs(rstdResult[r] - expectedRstd) > verifyTolerance);
+        if (rstdMismatch) {
+            mismatch++;
+        }
+        for (int64_t c = 0; c < cols; c++) {
+            int64_t idx = r * cols + c;
+            float expectedY = (x1RefHostData[idx] + x2RefHostData[idx]) * expectedRstd * gammaHostData[c];
+            float expectedX = x1RefHostData[idx] + x2RefHostData[idx];
+            if (!std::isfinite(resultData[idx]) || std::fabs(resultData[idx] - expectedY) > verifyTolerance) {
+                mismatch++;
+            }
+            if (!std::isfinite(resultData1[idx]) || std::fabs(resultData1[idx] - expectedX) > verifyTolerance) {
+                mismatch++;
+            }
+        }
+    }
+    if (mismatch > 0) {
+        LOG_PRINT("output verification failed, mismatched elements: %ld\n", mismatch);
+        ret = 1;
+    } else {
+        LOG_PRINT("output verification passed\n");
+    }
+
     // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
+cleanup:
     aclDestroyTensor(x1Ref);
     aclDestroyTensor(x2Ref);
     aclDestroyTensor(gamma);
@@ -168,5 +221,5 @@ int main()
     aclrtDestroyStream(stream);
     aclrtResetDevice(deviceId);
     aclFinalize();
-    return 0;
+    return ret;
 }
