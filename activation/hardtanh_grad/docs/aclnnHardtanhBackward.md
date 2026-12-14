@@ -39,6 +39,9 @@
   res_{i} = grad\_output_{i} \times grad\_self_{i}
   $$
 
+  其中，self为NaN时，self与min、max的比较结果均为false，该位置grad_self取1，输出保留grad_output。
+  grad_self取0的位置，输出按选择语义直接置0：即使grad_output为NaN或±Inf，该位置的输出仍为0，而非NaN或±Inf。
+
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnHardtanhBackwardGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnHardtanhBackward”接口执行计算。
@@ -94,7 +97,7 @@ aclnnStatus aclnnHardtanhBackward(
       <td>输入</td>
       <td>反向传播过程中上一步输出的梯度，公式中的grad_output。</td>
       <td><ul>
-        <li>不支持空Tensor。</li>
+        <li>gradOutput或self为空Tensor时，不执行计算，第一段接口返回成功且不会更新out（out内容保持不变）。</li>
         <li>gradOutput、self和out的shape一致。</li>
         <li>gradOutput、self和out的数据类型一致。</li>
       </ul></td>
@@ -108,7 +111,7 @@ aclnnStatus aclnnHardtanhBackward(
       <td>输入</td>
       <td>正向的输入数据，公式中的self。</td>
       <td><ul>
-        <li>不支持空Tensor。</li>
+        <li>gradOutput或self为空Tensor时，不执行计算，第一段接口返回成功且不会更新out（out内容保持不变）。</li>
         <li>gradOutput、self和out的shape一致。</li>
         <li>gradOutput、self和out的数据类型一致。</li>
       </ul></td>
@@ -121,7 +124,7 @@ aclnnStatus aclnnHardtanhBackward(
       <td>min（aclScalar*）</td>
       <td>输入</td>
       <td>线性范围的下限，公式中的min。</td>
-      <td>-</td>
+      <td>标量按FLOAT32数值解释参与计算，不校验传入标量的数据类型；建议使用FLOAT32类型标量。</td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>-</td>
       <td>-</td>
@@ -131,7 +134,7 @@ aclnnStatus aclnnHardtanhBackward(
       <td>max（aclScalar*）</td>
       <td>输入</td>
       <td>线性范围的上限，公式中的max。</td>
-      <td>-</td>
+      <td>标量按FLOAT32数值解释参与计算，不校验传入标量的数据类型；建议使用FLOAT32类型标量。</td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>-</td>
       <td>-</td>
@@ -142,7 +145,6 @@ aclnnStatus aclnnHardtanhBackward(
       <td>输出</td>
       <td>计算得到的梯度结果。</td>
       <td><ul>
-        <li>不支持空Tensor。</li>
         <li>gradOutput、self和out的shape一致。</li>
         <li>gradOutput、self和out的数据类型一致。</li>
       </ul></td>

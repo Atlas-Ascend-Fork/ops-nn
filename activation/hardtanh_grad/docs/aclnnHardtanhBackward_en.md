@@ -41,6 +41,9 @@
   res_{i} = grad\_output_{i} \times grad\_self_{i}
   $$
 
+  When self is NaN, the comparison results of self against min and max are both false. In this case, grad_self is 1 and grad_output is retained at that position.
+  At positions where grad_self is 0, the output is directly set to 0 by the selection semantics: even if grad_output is NaN or positive/negative Inf, the output at that position is still 0, rather than NaN or Inf.
+
 ## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnHardtanhBackwardGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the computation process of the operator, and then call the "aclnnHardtanhBackward" API to perform the computation.
@@ -96,7 +99,7 @@ aclnnStatus aclnnHardtanhBackward(
       <td>Input</td>
       <td>Gradient output by the previous step during backward propagation, grad_output in the formula.</td>
       <td><ul>
-        <li>Does not support empty tensors.</li>
+        <li>When gradOutput or self is an empty tensor, the computation is not executed. The first-phase API returns success and does not update out (the content of out remains unchanged).</li>
         <li>The shapes of gradOutput, self, and out must be consistent.</li>
         <li>The data types of gradOutput, self, and out must be consistent.</li>
       </ul></td>
@@ -110,7 +113,7 @@ aclnnStatus aclnnHardtanhBackward(
       <td>Input</td>
       <td>Input data of the forward pass, self in the formula.</td>
       <td><ul>
-        <li>Does not support empty tensors.</li>
+        <li>When gradOutput or self is an empty tensor, the computation is not executed. The first-phase API returns success and does not update out (the content of out remains unchanged).</li>
         <li>The shapes of gradOutput, self, and out are consistent.</li>
         <li>The data types of gradOutput, self, and out are consistent.</li>
       </ul></td>
@@ -123,7 +126,7 @@ aclnnStatus aclnnHardtanhBackward(
       <td>min (aclScalar*)</td>
       <td>Input</td>
       <td>Lower bound of the linear range, min in the formula.</td>
-      <td>-</td>
+      <td>The scalar is interpreted as a FLOAT32 value in the computation, and the data type of the passed-in scalar is not verified. Using FLOAT32 scalars is recommended.</td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>-</td>
       <td>-</td>
@@ -133,7 +136,7 @@ aclnnStatus aclnnHardtanhBackward(
       <td>max (aclScalar*)</td>
       <td>Input</td>
       <td>Upper limit of the linear range, max in the formula.</td>
-      <td>-</td>
+      <td>The scalar is interpreted as a FLOAT32 value in the computation, and the data type of the passed-in scalar is not verified. Using FLOAT32 scalars is recommended.</td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>-</td>
       <td>-</td>
@@ -144,7 +147,6 @@ aclnnStatus aclnnHardtanhBackward(
       <td>Output</td>
       <td>Computed gradient result.</td>
       <td><ul>
-        <li>Does not support empty tensors.</li>
         <li>The shapes of gradOutput, self, and out are the same.</li>
         <li>The data types of gradOutput, self, and out are the same.</li>
       </ul></td>

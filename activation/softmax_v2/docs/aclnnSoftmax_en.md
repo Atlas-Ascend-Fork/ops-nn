@@ -96,8 +96,8 @@ aclnnStatus aclnnSoftmax(
       <td>dim (int64_t)</td>
       <td>Input</td>
       <td>Dimension along which Softmax is computed.</td>
+      <td>Value range: [-dim_num, dim_num-1] (dim_num is the number of dimensions of self). When self is a 0-dim tensor, it is processed as a 1-dim tensor, and dim must be 0 or -1.</td>
       <td>INT64</td>
-      <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -164,11 +164,8 @@ aclnnStatus aclnnSoftmax(
       <td>self or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
-      <td>dim is not of type int.</td>
-    </tr>
-    <tr>
+      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="2">161002</td>
       <td>The value of dim is out of the dimension range of self.</td>
     </tr>
     <tr>

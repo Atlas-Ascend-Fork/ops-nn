@@ -115,7 +115,7 @@ aclnnStatus aclnnInplaceHardswish(
       <td>out (aclTensor*)</td>
       <td>Output</td>
       <td>Output tensor of the activation function. It is the output Hardswish in the formula.</td>
-      <td>The data type of out must be convertible to the data type of self (see <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>).</td>
+      <td>The data type of out must be a data type to which self can be converted (see <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>).</td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>

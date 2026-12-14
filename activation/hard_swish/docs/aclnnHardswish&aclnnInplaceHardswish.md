@@ -113,7 +113,7 @@ aclnnStatus aclnnInplaceHardswish(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>表示激活函数的输出张量，公式中的输出Hardswish。</td>
-      <td>out的数据类型需要是可转换为self的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</td>
+      <td>out的数据类型需要是self可转换的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>

@@ -60,7 +60,7 @@ $$
     <tr>
       <td>output_y</td>
       <td>输出</td>
-      <td>输出张量，对应公式中的HardShrink(x)。与input_x同shape、同dtype。</td>
+      <td>输出张量，对应公式中的HardShrink(x)。shape与input_x一致；数据类型在支持列表内即可，可与input_x不同，内部按output_y的dtype转换。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -68,7 +68,8 @@ $$
 
 ## 约束说明
 
-- input_x与output_y的数据类型必须一致，支持FLOAT、FLOAT16、BFLOAT16。
+- input_x与output_y的数据类型均在支持列表内即可，允许二者不同，内部按output_y的dtype转换，支持FLOAT、FLOAT16、BFLOAT16。
+- BFLOAT16仅支持<term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>；<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>不支持BFLOAT16。
 - input_x与output_y的shape必须一致，不涉及广播。
 - input_x支持0-8维。
 - input_x支持空Tensor（0元素），此时output_y也为空Tensor，不执行计算。

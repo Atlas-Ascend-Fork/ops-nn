@@ -231,7 +231,7 @@ aclnnStatus aclnnHardshrink(
 - Deterministic computation:
   - aclnnHardshrink defaults to a deterministic implementation.
 - The value of lambd is unrestricted. When it is negative, it is equivalent to 0, and the result is consistent with no shrink.
-- When lambd is +inf, the output is all 0. When lambd is -inf or NaN, `|x| <= lambd` is always false, and the input is output as is.
+- When lambd is +inf, the output is 0 (except when the input is NaN). When lambd is -inf or NaN, `|x| <= lambd` is always false, and the input is output as is.
 - The data types of self and out only need to be within the supported list. They may differ, and the internal conversion follows the dtype of out.
 
 - When the input is NaN, the output is NaN. To output 0, preprocess the input before the call.

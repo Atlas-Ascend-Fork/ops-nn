@@ -94,7 +94,7 @@ aclnnStatus aclnnSoftmax(
       <td>dim（int64_t）</td>
       <td>输入</td>
       <td>需要做Softmax的轴。</td>
-      <td>取值范围[-dim_num, dim_num-1]（dim_num为self的shape维度）。</td>
+      <td>取值范围[-dim_num, dim_num-1]（dim_num为self的shape维度）；self为0维Tensor时按1维处理，dim取0或-1。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -162,11 +162,8 @@ aclnnStatus aclnnSoftmax(
       <td>传入的self、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
-      <td>dim的类型不是int。</td>
-    </tr>
-    <tr>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>dim值不在self维度范围内。</td>
     </tr>
     <tr>

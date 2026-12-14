@@ -60,7 +60,7 @@ where x is the input tensor, and $\lambda$ is the threshold parameter lambd.
     <tr>
       <td>output_y</td>
       <td>Output</td>
-      <td>Output tensor, corresponding to HardShrink(x) in the formula. It has the same shape and dtype as input_x.</td>
+      <td>Output tensor, corresponding to HardShrink(x) in the formula. Its shape must be the same as that of input_x. Its data type only needs to be within the supported list and may differ from that of input_x; the internal conversion follows the dtype of output_y.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -68,7 +68,8 @@ where x is the input tensor, and $\lambda$ is the threshold parameter lambd.
 
 ## Constraints
 
-- The data types of input_x and output_y must be consistent, supporting FLOAT, FLOAT16, and BFLOAT16.
+- The data types of input_x and output_y only need to be within the supported list. They may differ, and the internal conversion follows the dtype of output_y. FLOAT, FLOAT16, and BFLOAT16 are supported.
+- BFLOAT16 is supported only on <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, and <term>Atlas A2 products</term>. <term>Atlas inference products</term> and <term>Atlas training products</term> do not support BFLOAT16.
 - The shapes of input_x and output_y must be consistent, and broadcasting is not involved.
 - input_x supports 0-8 dimensions.
 - input_x supports empty tensors (with 0 elements). In this case, output_y is also an empty tensor, and the computation is not executed.

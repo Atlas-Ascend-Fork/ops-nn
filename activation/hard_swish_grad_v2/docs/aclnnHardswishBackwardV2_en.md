@@ -44,6 +44,9 @@
   \end{cases}
   $$
 
+  For non-finite values, the operator computes by comparison, selection, and multiplication: when `self` is NaN, both comparison results are false, and `gradSelf` is 1.
+  When `gradOutput` is positive or negative Inf and `gradSelf` is 0, the output follows the IEEE 754 multiplication semantics, and the result is NaN.
+
 ## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call "aclnnHardswishBackwardV2GetWorkspaceSize" to obtain the workspace size required for the computation and the executor containing the operator computation process, and then call "aclnnHardswishBackwardV2" to perform the computation.
@@ -161,7 +164,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
   </colgroup>
   <thead>
     <tr>
-      <th>Error Code</th>
+      <th>Return Code</th>
       <th>Error Code</th>
       <th>Description</th>
     </tr>
