@@ -87,15 +87,15 @@ __aicore__ inline void ScatterNdUpdateDeterministicSimd<PARAMS_T, INDICES_T, TYP
     this->pipe_.InitBuffer(
         this->indicesQue_, 1,
         Ops::Base::CeilAlign(this->indicesUbFactor * this->rankSize_ * sizeof(INDICES_T), UB_AGLIN_VALUE));
-    this->pipe_.InitBuffer(this->strideBuf_, MAX_SHAPE_RANK * sizeof(INDICES_T));
+    this->pipe_.InitBuffer(this->strideBuf_, MAX_SHAPE_RANK * sizeof(OFFSET_T));
     this->pipe_.InitBuffer(this->outOfstBuf_,
                            Ops::Base::CeilAlign(this->indicesUbFactor * sizeof(OFFSET_T), UB_AGLIN_VALUE));
     this->pipe_.InitBuffer(inQueue_, DOUBLE_BUFFER,
                            Ops::Base::CeilAlign(colUbFactor * sizeof(PARAMS_T), UB_AGLIN_VALUE));
 
-    LocalTensor<INDICES_T> strideLocal = this->strideBuf_.template Get<INDICES_T>();
+    LocalTensor<OFFSET_T> strideLocal = this->strideBuf_.template Get<OFFSET_T>();
     for (uint32_t i = 0; i < MAX_SHAPE_RANK; i++) {
-        strideLocal(i) = static_cast<INDICES_T>(this->tiling_.strideList[i]);
+        strideLocal(i) = static_cast<OFFSET_T>(this->tiling_.strideList[i]);
     }
 }
 

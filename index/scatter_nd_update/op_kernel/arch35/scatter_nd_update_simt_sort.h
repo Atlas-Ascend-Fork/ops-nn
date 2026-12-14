@@ -66,7 +66,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void NoSortS
 }
 
 template <typename PARAMS_T, typename INDICES_T, typename TYPE_T, typename OFFSET_T = INDICES_T>
-class ScatterNdUpdateSimtSort : public ScatterNdUpdateBase<PARAMS_T, INDICES_T, OFFSET_T> {
+class ScatterNdUpdateSimtSort : public ScatterNdUpdateBase<PARAMS_T, INDICES_T, OFFSET_T, OFFSET_T> {
 public:
     __aicore__ inline ScatterNdUpdateSimtSort(const ScatterNdUpdateRegBaseTilingData& tilingData, TPipe& pipe)
         : pipe_(pipe), tiling_(tilingData){};
@@ -139,7 +139,7 @@ __aicore__ inline void ScatterNdUpdateSimtSort<PARAMS_T, INDICES_T, TYPE_T, OFFS
     pipe_.InitBuffer(this->uniqueIdCountQue_, 1, ROUND_UP32((ubTilingSize + 1) * sizeof(int32_t)));
 
     pipe_.InitBuffer(this->maxScoreBuf_, HASH_SCORE_BUF_SIZE * sizeof(float));
-    pipe_.InitBuffer(this->strideBuf_, MAX_SHAPE_RANK * sizeof(INDICES_T));
+    pipe_.InitBuffer(this->strideBuf_, MAX_SHAPE_RANK * sizeof(OFFSET_T));
 
     InitStride();
 }
@@ -268,9 +268,9 @@ __aicore__ inline void ScatterNdUpdateSimtSort<PARAMS_T, INDICES_T, TYPE_T, OFFS
 template <typename PARAMS_T, typename INDICES_T, typename TYPE_T, typename OFFSET_T>
 __aicore__ inline void ScatterNdUpdateSimtSort<PARAMS_T, INDICES_T, TYPE_T, OFFSET_T>::InitStride()
 {
-    LocalTensor<INDICES_T> strideLocal = this->strideBuf_.template Get<INDICES_T>();
+    LocalTensor<OFFSET_T> strideLocal = this->strideBuf_.template Get<OFFSET_T>();
     for (int32_t i = 0; i < MAX_SHAPE_RANK; i++) {
-        strideLocal(i) = tiling_.strideList[i];
+        strideLocal(i) = static_cast<OFFSET_T>(tiling_.strideList[i]);
     }
 }
 

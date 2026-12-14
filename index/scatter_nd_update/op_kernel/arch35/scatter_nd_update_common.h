@@ -421,7 +421,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_DETERMINISTIC) inline void Scatte
 #endif
 
 template <typename PARAMS_T, typename INDICES_T, typename TYPE_T, typename OFFSET_T>
-class ScatterNdUpdateDeterministicCommon : public ScatterNdUpdateBase<PARAMS_T, INDICES_T, OFFSET_T> {
+class ScatterNdUpdateDeterministicCommon : public ScatterNdUpdateBase<PARAMS_T, INDICES_T, OFFSET_T, OFFSET_T> {
 public:
     __aicore__ inline ScatterNdUpdateDeterministicCommon(const ScatterNdUpdateRegBaseTilingData& tilingData,
                                                          TPipe& pipe)
@@ -551,7 +551,7 @@ __aicore__ inline void ScatterNdUpdateDeterministicCommon<PARAMS_T, INDICES_T, T
     pipe_.InitBuffer(indicesQue_, 1,
                      Ops::Base::CeilAlign(tiling_.indicesUbFactor * rankSize_ * sizeof(INDICES_T), UB_AGLIN_VALUE));
 
-    pipe_.InitBuffer(this->strideBuf_, MAX_SHAPE_RANK * sizeof(INDICES_T));
+    pipe_.InitBuffer(this->strideBuf_, MAX_SHAPE_RANK * sizeof(OFFSET_T));
     pipe_.InitBuffer(this->outOfstBuf_,
                      Ops::Base::CeilAlign(tiling_.indicesUbFactor * sizeof(OFFSET_T), UB_AGLIN_VALUE));
 
@@ -617,9 +617,9 @@ __aicore__ inline void ScatterNdUpdateDeterministicCommon<PARAMS_T, INDICES_T, T
         return;
     }
 
-    LocalTensor<INDICES_T> strideLocal = this->strideBuf_.template Get<INDICES_T>();
+    LocalTensor<OFFSET_T> strideLocal = this->strideBuf_.template Get<OFFSET_T>();
     for (uint32_t i = 0; i < MAX_SHAPE_RANK; i++) {
-        strideLocal(i) = static_cast<INDICES_T>(tiling_.strideList[i]);
+        strideLocal(i) = static_cast<OFFSET_T>(tiling_.strideList[i]);
     }
 
     int64_t varFirstDimSize = tiling_.varStorageInAxis;
