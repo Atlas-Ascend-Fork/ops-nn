@@ -22,7 +22,8 @@ using namespace AscendC;
 template <typename T, bool LastAxis = true>
 class ArgMaxGradShortAxis {
 private:
-    using RawT = std::conditional_t<sizeof(T) == 1, uint8_t, std::conditional_t<sizeof(T) == 2, uint16_t, uint32_t>>;
+    using RawT = std::conditional_t<sizeof(T) == sizeof(uint8_t), uint8_t,
+                                    std::conditional_t<sizeof(T) == sizeof(uint16_t), uint16_t, uint32_t>>;
     static_assert(sizeof(T) == sizeof(RawT), "Short-axis scatter requires a 1-, 2- or 4-byte payload");
     static constexpr uint32_t BUFFER_NUM = 2;
     static constexpr uint32_t VF_ROWS = 64;

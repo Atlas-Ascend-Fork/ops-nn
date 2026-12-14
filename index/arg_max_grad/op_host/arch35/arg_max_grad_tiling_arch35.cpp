@@ -442,6 +442,9 @@ bool ArgMaxGradTiling::TrySparseUpdatePlan()
         const int64_t tileBytes = Ops::Base::CeilAlign(groupElems * varDtypeLen_, vectorBytes);
         const int64_t indexBytes = updateElems * DTYPE_LEN_INT32;
         const int64_t updateBytes = Ops::Base::CeilAlign(updateElems * varDtypeLen_, vectorBytes);
+        if (tileBytes + indexBytes + updateBytes <= 0) {
+            return false;
+        }
         const int64_t groupsByUb = ubBytes / (BUFFER_NUM * (tileBytes + indexBytes + updateBytes));
         const int64_t groupsByScatter = SCATTER_TILE_MAX_ELEMS / groupElems;
         const int64_t groups = std::min(groupsByUb, groupsByScatter);
