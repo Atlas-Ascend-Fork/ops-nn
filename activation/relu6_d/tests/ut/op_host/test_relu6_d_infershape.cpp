@@ -158,6 +158,33 @@ TEST_F(Relu6DProtoTest, relu6_d_infershape_empty_test)
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
 }
 
+TEST_F(Relu6DProtoTest, relu6_d_infershape_nchw_format_test)
+{
+    SetupPlatform();
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("Relu6D")->infer_shape;
+
+    gert::Shape input_shape_0 = {1, 2, 3, 4};
+    gert::Shape output_shape_0 = {};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&input_shape_0})
+                      .OutputShapes({&output_shape_0})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .Build();
+
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
+    // 线性格式标签按 ND 处理，输出 shape 与输入一致
+    ASSERT_NE(context->GetOutputShape(0), nullptr);
+    EXPECT_EQ(context->GetOutputShape(0)->GetDimNum(), input_shape_0.GetDimNum());
+    for (size_t i = 0; i < input_shape_0.GetDimNum(); ++i) {
+        EXPECT_EQ(context->GetOutputShape(0)->GetDim(i), input_shape_0.GetDim(i));
+    }
+}
+
 TEST_F(Relu6DProtoTest, relu6_d_infer_datatype_test)
 {
     SetupPlatform();

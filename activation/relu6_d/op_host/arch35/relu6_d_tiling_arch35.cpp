@@ -110,22 +110,6 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     const std::set<ge::DataType> supportedDtype = {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT32};
     auto inputDesc = context->GetInputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
-    const auto inputFormat = inputDesc->GetFormat().GetStorageFormat();
-    OP_CHECK_IF(inputFormat != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-                    ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() : "Relu6D"),
-                    "x", Ops::Base::ToString(inputFormat).c_str(), "the format of x only supports ND"),
-                return ge::GRAPH_FAILED);
-
-    auto outputDesc = context->GetOutputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, outputDesc);
-    const auto outputFormat = outputDesc->GetFormat().GetStorageFormat();
-    OP_CHECK_IF(outputFormat != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-                    ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() : "Relu6D"),
-                    "y", Ops::Base::ToString(outputFormat).c_str(), "the format of y only supports ND"),
-                return ge::GRAPH_FAILED);
-
     *dataType = inputDesc->GetDataType();
     OP_CHECK_IF(supportedDtype.count(*dataType) == 0,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
