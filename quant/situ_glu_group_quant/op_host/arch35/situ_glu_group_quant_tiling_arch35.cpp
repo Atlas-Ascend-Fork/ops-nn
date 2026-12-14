@@ -186,10 +186,10 @@ ge::graphStatus SituGluGroupQuantRegbaseTiling::ParseAttrs()
 
     auto* attrBeta = attrs->GetAttrPointer<float>(INDEX_ATTR_BETA);
     attrParam_.beta = (attrBeta != nullptr) ? *attrBeta : 1.0f;
-    OP_CHECK_IF((attrParam_.beta <= 0.0f),
+    OP_CHECK_IF(!(attrParam_.beta > 0.0f && std::isfinite(attrParam_.beta)),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     context_->GetNodeName(), "beta", std::to_string(attrParam_.beta),
-                    ("beta must be greater than 0, but got " + std::to_string(attrParam_.beta) + ".")),
+                    ("beta must be a finite number greater than 0, but got " + std::to_string(attrParam_.beta) + ".")),
                 return ge::GRAPH_FAILED);
 
     auto* attrLinearBeta = attrs->GetAttrPointer<float>(INDEX_ATTR_LINEAR_BETA);

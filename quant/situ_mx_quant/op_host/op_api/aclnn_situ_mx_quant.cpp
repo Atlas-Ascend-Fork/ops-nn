@@ -22,6 +22,7 @@
 #include "opdev/platform.h"
 #include "op_api/aclnn_util_nn.h"
 #include "aclnnInner_situ_mx_quant.h"
+#include <cmath>
 #include <string>
 #include <vector>
 #include "base/err_msg.h"
@@ -87,8 +88,9 @@ static bool CheckScalarParams(int64_t axis, int64_t dstType, double beta, const 
                                                             (std::to_string(dstType)).c_str(), reason.c_str()}));
         return false;
     }
-    if (beta <= 0.0) {
-        const std::string reason = (("beta must be greater than 0, but got " + std::to_string(beta) + "."));
+    if (!(beta > 0.0 && std::isfinite(beta))) {
+        const std::string reason = (("beta must be a finite number greater than 0, but got " + std::to_string(beta) +
+                                     "."));
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s", reason.c_str());
         REPORT_PREDEFINED_ERR_MSG(
             "EZ0026", (std::vector<const char*>{"param_name", "op_name", "incorrect_value", "reason"}),

@@ -278,7 +278,7 @@ The first-phase API performs input parameter validation and returns an error in 
     <td>The last dimension of x is not a multiple of 2.</td>
   </tr>
   <tr>
-    <td>beta is not greater than 0.</td>
+    <td>beta is not greater than 0, or is NaN/Inf (not a finite value).</td>
   </tr>
   <tr>
     <td>The data type of yOut does not match dstType, or the data type of yScaleOut is not FLOAT8_E8M0.</td>

@@ -321,7 +321,7 @@ aclnnStatus aclnnSituGluGroupQuant(
   <tr>
       <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="7">161002</td>
-      <td>beta小于等于0。</td>
+      <td>beta小于等于0，或为NaN/Inf（非有限值）。</td>
   </tr>
   <tr>
     <td>dstTypeMax小于0；groupListType不为1（0为预留cumsum模式，同样拒收）。</td>

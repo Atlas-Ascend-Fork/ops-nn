@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <iostream>
 #include <fstream>
+#include <limits>
 #include <vector>
 #include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "log/log.h"
@@ -175,6 +176,26 @@ TEST_F(SituGluGroupQuantTilingTest, test_tiling_error_zero_beta)
     gert::StorageShape tokensShape = {{4}, {4}};
     ExecuteTestCase(ge::DT_BF16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, xShape, yShape, y_scaleShape, tokensShape,
                     0.0f, 2.0f, ge::GRAPH_FAILED);
+}
+
+TEST_F(SituGluGroupQuantTilingTest, test_tiling_error_nan_beta)
+{
+    gert::StorageShape xShape = {{8, 256}, {8, 256}};
+    gert::StorageShape yShape = {{8, 128}, {8, 128}};
+    gert::StorageShape y_scaleShape = {{8, 2, 2}, {8, 2, 2}};
+    gert::StorageShape tokensShape = {{2}, {2}};
+    ExecuteTestCase(ge::DT_BF16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, xShape, yShape, y_scaleShape, tokensShape,
+                    std::numeric_limits<float>::quiet_NaN(), 2.0f, ge::GRAPH_FAILED);
+}
+
+TEST_F(SituGluGroupQuantTilingTest, test_tiling_error_inf_beta)
+{
+    gert::StorageShape xShape = {{8, 256}, {8, 256}};
+    gert::StorageShape yShape = {{8, 128}, {8, 128}};
+    gert::StorageShape y_scaleShape = {{8, 2, 2}, {8, 2, 2}};
+    gert::StorageShape tokensShape = {{2}, {2}};
+    ExecuteTestCase(ge::DT_BF16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, xShape, yShape, y_scaleShape, tokensShape,
+                    std::numeric_limits<float>::infinity(), 2.0f, ge::GRAPH_FAILED);
 }
 
 TEST_F(SituGluGroupQuantTilingTest, test_tiling_linear_disabled_negative_linearBeta)

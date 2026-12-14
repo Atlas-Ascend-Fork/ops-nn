@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstring>
 #include <algorithm>
+#include <limits>
 #include <memory>
 
 #include "acl/acl.h"
@@ -551,6 +552,10 @@ int main(int argc, char** argv)
     int probeFailed = 0;
     probeFailed += RunNegativeProbe(0.0, 2.0, false, false, false, false, "beta=0 rejected");
     probeFailed += RunNegativeProbe(-1.0, 2.0, false, false, false, false, "beta<0 rejected");
+    probeFailed += RunNegativeProbe(std::numeric_limits<double>::quiet_NaN(), 2.0, false, false, false, false,
+                                    "beta=NaN rejected");
+    probeFailed += RunNegativeProbe(std::numeric_limits<double>::infinity(), 2.0, false, false, false, false,
+                                    "beta=+Inf rejected");
     probeFailed += RunNegativeProbe(1.0, 2.0, true, false, false, false, "y dtype e5m2 rejected");
     probeFailed += RunNegativeProbe(1.0, 2.0, false, false, true, false, "odd last dim rejected");
 

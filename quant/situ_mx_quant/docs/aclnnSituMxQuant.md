@@ -276,7 +276,7 @@ aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/co
     <td>x的最后一维不是2的倍数。</td>
   </tr>
   <tr>
-    <td>beta不大于0。</td>
+    <td>beta不大于0，或为NaN/Inf（非有限值）。</td>
   </tr>
   <tr>
     <td>yOut的数据类型与dstType不匹配，或yScaleOut的数据类型不为FLOAT8_E8M0。</td>

@@ -10,6 +10,7 @@
 
 #include <iostream>
 #include <fstream>
+#include <limits>
 #include <vector>
 #include "log/log.h"
 #include <gtest/gtest.h>
@@ -222,6 +223,30 @@ TEST_F(SituMxQuantTilingTest, test_tiling_error_invalid_beta)
     gert::StorageShape yScaleShape = {{8, 128, 64, 2}, {8, 128, 64, 2}};
     ExecuteTestCase(xDtype, yDtype, yScaleDtype, xShape, yShape, yScaleShape, 0.0f, 0.0f, false, -1, 36, "rint",
                     ge::GRAPH_FAILED);
+}
+
+TEST_F(SituMxQuantTilingTest, test_tiling_error_nan_beta)
+{
+    ge::DataType xDtype = ge::DT_BF16;
+    ge::DataType yDtype = ge::DT_FLOAT8_E4M3FN;
+    ge::DataType yScaleDtype = ge::DT_FLOAT8_E8M0;
+    gert::StorageShape xShape = {{8, 128, 8192}, {8, 128, 8192}};
+    gert::StorageShape yShape = {{8, 128, 4096}, {8, 128, 4096}};
+    gert::StorageShape yScaleShape = {{8, 128, 64, 2}, {8, 128, 64, 2}};
+    ExecuteTestCase(xDtype, yDtype, yScaleDtype, xShape, yShape, yScaleShape, std::numeric_limits<float>::quiet_NaN(),
+                    0.0f, false, -1, 36, "rint", ge::GRAPH_FAILED);
+}
+
+TEST_F(SituMxQuantTilingTest, test_tiling_error_inf_beta)
+{
+    ge::DataType xDtype = ge::DT_BF16;
+    ge::DataType yDtype = ge::DT_FLOAT8_E4M3FN;
+    ge::DataType yScaleDtype = ge::DT_FLOAT8_E8M0;
+    gert::StorageShape xShape = {{8, 128, 8192}, {8, 128, 8192}};
+    gert::StorageShape yShape = {{8, 128, 4096}, {8, 128, 4096}};
+    gert::StorageShape yScaleShape = {{8, 128, 64, 2}, {8, 128, 64, 2}};
+    ExecuteTestCase(xDtype, yDtype, yScaleDtype, xShape, yShape, yScaleShape, std::numeric_limits<float>::infinity(),
+                    0.0f, false, -1, 36, "rint", ge::GRAPH_FAILED);
 }
 
 TEST_F(SituMxQuantTilingTest, test_tiling_error_invalid_dst_type)

@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstring>
 #include <algorithm>
+#include <limits>
 #include <memory>
 
 #include "acl/acl.h"
@@ -595,6 +596,8 @@ static int RunNegativeProbes()
         {"dstType=40 (FP4, unpublished) should be rejected", 1.0, -1, 40, "rint", false, false},
         {"beta=0 should be rejected", 0.0, -1, 36, "rint", false, false},
         {"beta<0 should be rejected", -1.0, -1, 36, "rint", false, false},
+        {"beta=NaN should be rejected", std::numeric_limits<double>::quiet_NaN(), -1, 36, "rint", false, false},
+        {"beta=+Inf should be rejected", std::numeric_limits<double>::infinity(), -1, 36, "rint", false, false},
         {"roundMode=round should be rejected", 1.0, -1, 36, "round", false, false},
         {"empty tensor should be rejected", 1.0, -1, 36, "rint", true, false},
         {"y dtype mismatch with dstType should be rejected", 1.0, -1, 36, "rint", false, true},
