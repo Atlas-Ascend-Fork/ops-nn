@@ -103,6 +103,7 @@ static void DoReluGradTilingCase(std::initializer_list<int64_t>& inputShape1,
     ASSERT_NE(param, nullptr);
 
     auto holder = gert::TilingContextFaker()
+                      .SetOpType(opType)
                       .NodeIoNum(2, 1)
                       .IrInstanceNum({1, 1})
                       .InputShapes({&x1Shape, &x2Shape})
@@ -243,6 +244,82 @@ TEST_F(ReluGradDavidTiling, relu_grad_david_tiling_failed_2)
     gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
 
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+static void DoReluGradTilingMismatchCase(ge::DataType gradientsDtype, ge::DataType featuresDtype,
+                                         ge::DataType backpropsDtype)
+{
+    fe::PlatFormInfos platFormInfo;
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    map<string, string> socVersion;
+    InitPlatForm(platFormInfo, socInfos, aicoreSpec, intrinsics, socVersion);
+
+    Ops::Base::BroadcastCompileInfo compileInfo;
+    std::string opType("ReluGrad");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+
+    string compileInfoStr = R"({})";
+
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compileInfoStr.c_str()), reinterpret_cast<void*>(&platFormInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersion);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                           intrinsics);
+    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
+    ASSERT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    gert::StorageShape Shape1 = {{2, 128}, {2, 128}};
+    gert::StorageShape Shape2 = {{1}, {1}};
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(16 * 4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(opType)
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&Shape1, &Shape2})
+                      .OutputShapes({&Shape1})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platFormInfo))
+                      .NodeInputTd(0, gradientsDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, featuresDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, backpropsDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(tilingFunc(tiling_context), ge::GRAPH_FAILED);
+}
+
+TEST_F(ReluGradDavidTiling, relu_grad_david_tiling_dtype_mismatch_input)
+{
+    DoReluGradTilingMismatchCase(ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT16);
+}
+
+TEST_F(ReluGradDavidTiling, relu_grad_david_tiling_dtype_mismatch_output)
+{
+    DoReluGradTilingMismatchCase(ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT);
 }
 
 TEST_F(ReluGradDavidTiling, relu_grad_david_tiling1)
