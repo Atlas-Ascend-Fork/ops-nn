@@ -157,20 +157,13 @@ inline ge::graphStatus CheckAttrs(const gert::TilingContext* context, SwiGluQuan
         auto isActivateLeftAttr = *(attrs->GetBool(0));
         compileInfo.activateLeft = (isActivateLeftAttr ? 1 : 0);
 
-        auto groupListTypePtr = attrs->GetInt(GROUP_LIST_TYPE_INDEX);
-        if ((groupListTypePtr == nullptr)) {
-            const std::string msgOpName = (context == nullptr || context->GetNodeName() == nullptr ?
-                                               "swi_glu_quant" :
-                                               context->GetNodeName());
-            const std::string msgReason = (std::string(__func__) + ": " +
-                                           "The default group_list_type attribute is unavailable; check the registered "
-                                           "Tiling attribute context.");
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
-            return ge::GRAPH_FAILED;
-        };
-        int64_t groupListType = static_cast<int64_t>(*groupListTypePtr);
+        // group_list_type/dst_type 是 V2 新增的 OPTIONAL 属性；V1 图/旧 IR 不携带时
+        // 回退到 op def/proto 默认值，保证 infershape 与 tiling 的属性缺失语义一致。
+        int64_t groupListType = swi_glu_quant::DEFAULT_GROUP_LIST_TYPE;
+        const int64_t* groupListTypePtr = attrs->GetInt(GROUP_LIST_TYPE_INDEX);
+        if (groupListTypePtr != nullptr) {
+            groupListType = static_cast<int64_t>(*groupListTypePtr);
+        }
         OP_CHECK_IF(
             (groupListType != 0 && groupListType != 1),
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "group_list_type",
@@ -178,20 +171,11 @@ inline ge::graphStatus CheckAttrs(const gert::TilingContext* context, SwiGluQuan
             return ge::GRAPH_FAILED);
         compileInfo.groupListType = groupListType;
 
-        auto dstTypePtr = attrs->GetInt(DST_TYPE_INDEX);
-        if ((dstTypePtr == nullptr)) {
-            const std::string msgOpName = (context == nullptr || context->GetNodeName() == nullptr ?
-                                               "swi_glu_quant" :
-                                               context->GetNodeName());
-            const std::string msgReason = (std::string(__func__) + ": " +
-                                           "The default dst_type attribute is unavailable; check the registered Tiling "
-                                           "attribute context.");
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
-            return ge::GRAPH_FAILED;
-        };
-        int64_t dstType = static_cast<int64_t>(*dstTypePtr);
+        int64_t dstType = static_cast<int64_t>(swi_glu_quant::DEFAULT_DST_TYPE);
+        const int64_t* dstTypePtr = attrs->GetInt(DST_TYPE_INDEX);
+        if (dstTypePtr != nullptr) {
+            dstType = static_cast<int64_t>(*dstTypePtr);
+        }
         OP_CHECK_IF((dstType != ge::DT_INT8 && dstType != ge::DT_INT4),
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "dst_type", std::to_string(dstType),
                                                           "dstType can only be 2(DT_INT8) or 29(DT_INT4)."),

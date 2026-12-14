@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 #include "base/err_msg.h"
+#include "swi_glu_quant_attr_defaults.h"
 
 using namespace ge;
 
@@ -92,8 +93,17 @@ static ge::graphStatus InferShapeForSwiGluQuant(gert::InferShapeContext* context
 static ge::graphStatus InferDataTypeForSwiGluQuant(gert::InferDataTypeContext* context)
 {
     OP_LOGD(context, "====Enter SwiGluQuant inferDataType impl.=====");
-    auto dstTypePtr = context->GetAttrs()->GetInt(ATTR_DST_TYPE);
-    ge::DataType dstType = static_cast<ge::DataType>(*dstTypePtr);
+    // dst_type 是从 V2 开始新增的 OPTIONAL 属性（见 op def 的 Version(SWI_GLU_QUANT_VERSION_TWO)）。
+    // V1 图/旧 IR 不携带该属性，GetInt 返回 nullptr；此时按 op def/proto 声明的默认值
+    // 推导（V1 aclnn example 的 out 也是 ACL_INT8），避免裸解引用空指针。
+    ge::DataType dstType = swi_glu_quant::DEFAULT_DST_TYPE;
+    const gert::RuntimeAttrs* attrs = context->GetAttrs();
+    if (attrs != nullptr) {
+        const int64_t* dstTypePtr = attrs->GetInt(ATTR_DST_TYPE);
+        if (dstTypePtr != nullptr) {
+            dstType = static_cast<ge::DataType>(*dstTypePtr);
+        }
+    }
     context->SetOutputDataType(0, dstType);
     context->SetOutputDataType(1, ge::DT_FLOAT);
     OP_LOGD(context, "====Enter SwiGluQuant inferDataType impl end.=====");

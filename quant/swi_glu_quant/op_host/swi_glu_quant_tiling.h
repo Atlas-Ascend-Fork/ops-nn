@@ -22,6 +22,7 @@
 #include "log/log.h"        // OP_CHECK_IF ，OP_LOGD 函数在此。 可以在base仓查看。
 #include "tiling/platform/platform_ascendc.h"
 #include "platform/platform_infos_def.h"
+#include "swi_glu_quant_attr_defaults.h"
 
 namespace optiling {
 BEGIN_TILING_DATA_DEF(SwiGluQuantTilingData)
@@ -53,15 +54,15 @@ struct SwiGluQuantCompileInfo {
     uint32_t groupLength = 1;
     std::string curQuantMode = "dynamic";
     uint32_t activateLeft = 0;
-    int64_t groupListType = 0;
-    int64_t dstType = ge::DT_INT8;
+    int64_t groupListType = swi_glu_quant::DEFAULT_GROUP_LIST_TYPE;
+    int64_t dstType = static_cast<int64_t>(swi_glu_quant::DEFAULT_DST_TYPE);
     int64_t hasGroup = 0;
 
     uint32_t dataNumSingleUb = 1; // UB空间可处理的最大数据量
     uint32_t block_num = 1;       // 32B对齐使用
     uint32_t cacheLineLen = 1;    // 512B对齐使用
     bool isPerTensor = true;      // 静态量化时判断是否为per-tensor
-};                                // SwiGluQuantCompileInfo
+}; // SwiGluQuantCompileInfo
 
 struct SwiGluQuantTilingParam {
     uint32_t optBaseRowLenHeadCore = 1;

@@ -13,6 +13,7 @@
  * \brief
  */
 #include "register/op_def_registry.h"
+#include "swi_glu_quant_attr_defaults.h"
 
 namespace ops {
 constexpr uint32_t SWI_GLU_QUANT_VERSION_TWO = 2;
@@ -59,8 +60,14 @@ public:
                 {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND});
         this->Attr("activate_left").AttrType(OPTIONAL).Bool(false);
         this->Attr("quant_mode").AttrType(OPTIONAL).String("dynamic");
-        this->Attr("group_list_type").AttrType(OPTIONAL).Version(SWI_GLU_QUANT_VERSION_TWO).Int(0);
-        this->Attr("dst_type").AttrType(OPTIONAL).Version(SWI_GLU_QUANT_VERSION_TWO).Int(ge::DT_INT8);
+        this->Attr("group_list_type")
+            .AttrType(OPTIONAL)
+            .Version(SWI_GLU_QUANT_VERSION_TWO)
+            .Int(swi_glu_quant::DEFAULT_GROUP_LIST_TYPE);
+        this->Attr("dst_type")
+            .AttrType(OPTIONAL)
+            .Version(SWI_GLU_QUANT_VERSION_TWO)
+            .Int(static_cast<int64_t>(swi_glu_quant::DEFAULT_DST_TYPE));
 
         this->AICore().AddConfig("ascend910b");
         this->AICore().AddConfig("ascend910_93");

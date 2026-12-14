@@ -36,7 +36,10 @@ protected:
     static void TearDownTestCase() { std::cout << "SwiGluQuantTiling TearDown" << std::endl; }
 };
 
-TEST_F(SwiGluQuantTiling, swi_glu_quant_tiling_002)
+namespace {
+
+void RunSwiGluQuantTiling(const std::vector<std::pair<std::string, Ops::NN::AnyValue>>& attrs, uint64_t expectTilingKey,
+                          int64_t expectDstType, int64_t expectGroupListType)
 {
     gert::StorageShape input_shape = {{256, 512}, {256, 512}};
     gert::StorageShape smooth_scales_shape = {{16, 256}, {16, 256}};
@@ -107,10 +110,7 @@ TEST_F(SwiGluQuantTiling, swi_glu_quant_tiling_002)
                       .NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                                  {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>("dynamic")},
-                                  {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
-                                  {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(2)}})
+                      .NodeAttrs(attrs)
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -123,9 +123,29 @@ TEST_F(SwiGluQuantTiling, swi_glu_quant_tiling_002)
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
-    // workspaces nullptr return failed
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_context->GetTilingKey(), expectTilingKey);
+    // CheckAttrs 将 V2 属性（或回退默认值）写入 compileInfo
+    EXPECT_EQ(compile_info.dstType, expectDstType);
+    EXPECT_EQ(compile_info.groupListType, expectGroupListType);
+}
 
-    auto tiling_key = tiling_context->GetTilingKey();
-    ASSERT_EQ(tiling_key, 206);
+} // namespace
+
+TEST_F(SwiGluQuantTiling, swi_glu_quant_tiling_002)
+{
+    RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                          {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>("dynamic")},
+                          {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                          {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(ge::DT_INT8)}},
+                         206U, static_cast<int64_t>(ge::DT_INT8), 0);
+}
+
+TEST_F(SwiGluQuantTiling, v1_missing_v2_attrs_falls_back_to_defaults)
+{
+    // V1 图/旧 IR 只携带 activate_left/quant_mode，不携带 V2 的 group_list_type/dst_type；
+    // tiling 应与 infershape 一致，回退到 op def 默认值而不是 GRAPH_FAILED。
+    RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                          {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>("dynamic")}},
+                         206U, static_cast<int64_t>(ge::DT_INT8), 0);
 }
