@@ -322,11 +322,6 @@ aclnnStatus aclnnDynamicMxQuantWithDualAxisV2(
       <td>x、y1Out、mxscale1Out、y2Out、mxscale2Out的数据类型和数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>ACLNN_ERR_INNER_INFERSHAPE_ERROR</td>
-      <td>561001</td>
-      <td>x的维度不在[2, 7]范围内，或dstType不在{35, 36, 40, 41}范围内导致推导失败。</td>
-    </tr>
-    <tr>
       <td rowspan="2">ACLNN_ERR_INNER_TILING_ERROR</td>
       <td rowspan="2">561002</td>
       <td>x、y1Out、y2Out、mxscale1Out或mxscale2Out的shape不满足校验条件。</td>
