@@ -59,6 +59,12 @@ $$
 y = cast\_to\_fp8(situOut / y\_scale)
 $$
 
+其中：
+
+- emax为输出数据类型可表示的最大指数：当dstType为36（FLOAT8_E4M3FN）时emax取8，当dstType为35（FLOAT8_E5M2）时emax取15。
+- max(|situOut_i|)为同一MX块（32个元素）内激活结果的绝对值最大值。
+- shared_exp为按块计算得到的共享指数，y_scale为对应的块缩放因子。
+
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用"aclnnSituMxQuantGetWorkspaceSize"接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用"aclnnSituMxQuant"接口执行计算。

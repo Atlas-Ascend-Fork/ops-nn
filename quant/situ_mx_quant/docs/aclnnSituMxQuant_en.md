@@ -61,6 +61,12 @@ $$
 y = cast\_to\_fp8(situOut / y\_scale)
 $$
 
+where:
+
+- emax is the maximum exponent representable by the output data type: emax is 8 when dstType is 36 (FLOAT8_E4M3FN), and 15 when dstType is 35 (FLOAT8_E5M2).
+- max(|situOut_i|) is the maximum absolute value of the activated results within the same MX block (32 elements).
+- shared_exp is the shared exponent computed per block, and y_scale is the corresponding block scaling factor.
+
 ## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnSituMxQuantGetWorkspaceSize" API to obtain the workspace size required for the computation and the executor that contains the operator computation flow, and then call the "aclnnSituMxQuant" API to execute the computation.
