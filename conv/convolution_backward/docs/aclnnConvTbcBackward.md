@@ -191,7 +191,7 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>cubeMathType</td>
      <td>输入</td>
-     <td>用于判断Cube单元应该使用哪种计算逻辑进行运算。</td>
+     <td>用于判断Cube单元应该使用哪种计算逻辑进行运算，取值需在0-3范围内。</td>
      <td>
        支持的枚举值如下：
        <ul>
@@ -201,7 +201,7 @@ aclnnStatus aclnnConvTbcBackward(
        <li>3：USE_HF32，允许转换为数据类型HFLOAT32计算。当输入是FLOAT16，仍使用FLOAT16计算。</li>
        </ul>
      </td>
-     <td>-</td>
+     <td>INT8</td>
      <td>-</td>
      <td>-</td>
      <td>×</td>
@@ -218,7 +218,7 @@ aclnnStatus aclnnConvTbcBackward(
      </td>
      <td>FLOAT、FLOAT16、BFLOAT16</td>
      <td>ND、NCL</td>
-     <td>-</td>
+     <td>3</td>
      <td>×</td>
     </tr>
     <tr>
@@ -232,7 +232,7 @@ aclnnStatus aclnnConvTbcBackward(
      </td>
      <td>FLOAT、FLOAT16、BFLOAT16</td>
      <td>ND、NCL</td>
-     <td>-</td>
+     <td>3</td>
      <td>×</td>
     </tr>
     <tr>
@@ -246,7 +246,7 @@ aclnnStatus aclnnConvTbcBackward(
     </td>
      <td>FLOAT、FLOAT16、BFLOAT16</td>
      <td>ND</td>
-     <td>-</td>
+     <td>1</td>
      <td>×</td>
     </tr>
     <tr>
@@ -306,8 +306,8 @@ aclnnStatus aclnnConvTbcBackward(
       <td>传入的指针类型入参是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="10">161002</td>
       <td>self、input、weight、bias、gradInput、gradWeight、gradBias的数据类型和数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -317,7 +317,7 @@ aclnnStatus aclnnConvTbcBackward(
       <td>gradInput、gradWeight、gradBias的shape不满足InferShape结果。</td>
     </tr>
     <tr>
-      <td>gradInput、gradWeight、gradBias的shape中存在小于0的值。</td>
+      <td>gradInput、gradWeight的dim不为3，gradBias的dim不为1。</td>
     </tr>
     <tr>
       <td>self、input、weight的dim不为3。</td>
@@ -333,6 +333,9 @@ aclnnStatus aclnnConvTbcBackward(
     </tr>
     <tr>
       <td>pad值不满足要求。</td>
+    </tr>
+    <tr>
+      <td>cubeMathType的取值不在0-3范围内。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_NULLPTR</td>

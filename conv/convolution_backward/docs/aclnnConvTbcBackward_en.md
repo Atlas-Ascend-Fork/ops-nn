@@ -193,7 +193,7 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>cubeMathType</td>
      <td>Input</td>
-     <td>Used to determine which computation logic the Cube unit should use for the operation.</td>
+     <td>Used to determine which computation logic the Cube unit should use for the operation. The value must be in the range of 0-3.</td>
      <td>
        The supported enumeration values are as follows:
        <ul>
@@ -203,7 +203,7 @@ aclnnStatus aclnnConvTbcBackward(
        <li>3: USE_HF32, allow conversion to the HFLOAT32 data type for computation. When the input is FLOAT16, FLOAT16 is still used for computation.</li>
        </ul>
      </td>
-     <td>-</td>
+     <td>INT8</td>
      <td>-</td>
      <td>-</td>
      <td>×</td>
@@ -220,7 +220,7 @@ aclnnStatus aclnnConvTbcBackward(
      </td>
      <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND, NCL</td>
-     <td>-</td>
+     <td>3</td>
      <td>×</td>
     </tr>
     <tr>
@@ -234,7 +234,7 @@ aclnnStatus aclnnConvTbcBackward(
      </td>
      <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND, NCL</td>
-     <td>-</td>
+     <td>3</td>
      <td>×</td>
     </tr>
     <tr>
@@ -248,7 +248,7 @@ aclnnStatus aclnnConvTbcBackward(
     </td>
      <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND</td>
-     <td>-</td>
+     <td>1</td>
      <td>×</td>
     </tr>
     <tr>
@@ -308,8 +308,8 @@ aclnnStatus aclnnConvTbcBackward(
       <td>The passed-in pointer-type input parameter is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="10">161002</td>
       <td>The data type and data format of self, input, weight, bias, gradInput, gradWeight, or gradBias are outside the supported range.</td>
     </tr>
     <tr>
@@ -319,7 +319,7 @@ aclnnStatus aclnnConvTbcBackward(
       <td>The shape of gradInput, gradWeight, or gradBias does not satisfy the infershape result.</td>
     </tr>
     <tr>
-      <td>The shape of gradInput, gradWeight, or gradBias contains a value less than 0.</td>
+      <td>The dim of gradInput or gradWeight is not 3, or the dim of gradBias is not 1.</td>
     </tr>
     <tr>
       <td>The dim of self, input, or weight is not 3.</td>
@@ -335,6 +335,9 @@ aclnnStatus aclnnConvTbcBackward(
     </tr>
     <tr>
       <td>The pad value does not satisfy the requirement.</td>
+    </tr>
+    <tr>
+      <td>The value of cubeMathType is not in the range of 0-3.</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_NULLPTR</td>
