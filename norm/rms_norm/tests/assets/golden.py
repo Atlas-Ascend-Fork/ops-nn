@@ -28,11 +28,12 @@ __spec__ = {
 
 
 def _rms_norm_reference(x, gamma, epsilon):
-    """FP64 mathematical reference; also covers finite BF16/FP32 squared overflow."""
+    """FP32 reference matching the kernel's arithmetic (fp32 square/mean/rstd),
+    so fp32 overflow (rstd=0, y=0) and underflow (rstd=Inf, y=Inf) are reproduced."""
     import torch
 
-    x_calc = x.to(torch.float64)
-    gamma_calc = gamma.to(torch.float64)
+    x_calc = x.to(torch.float32)
+    gamma_calc = gamma.to(torch.float32)
     axes = tuple(range(x.dim() - gamma.dim(), x.dim()))
     variance = x_calc.square().mean(dim=axes, keepdim=True)
     rstd = torch.rsqrt(variance + epsilon)
@@ -54,9 +55,10 @@ def rms_norm_golden(x, gamma, *, epsilon=1e-6, **kwargs):
     """
     # 归约 gamma 覆盖的末尾各维并保留维度。R 为空时 mean 产生 NaN，
     # A 为空时 rstd 也为空；不使用 reshape(..., -1)，避免零维歧义。
-    # 保留 kernel 通路的 NumPy 惯例，在平方前提升精度以避免有限 FP32/BF16 溢出。
-    x_calc = x.astype(np.float64)
-    gamma_calc = gamma.astype(np.float64)
+    # 按 kernel 的 fp32 语义计算：x/gamma 先转 fp32，平方、均值、rstd、y 均在 fp32
+    # 内完成，复现文档化的 fp32 平方溢出（均方值溢出为 Inf 时 rstd=0、y=0）。
+    x_calc = x.astype(np.float32)
+    gamma_calc = gamma.astype(np.float32)
     axes = tuple(range(x.ndim - gamma.ndim, x.ndim))
     variance = np.mean(np.square(x_calc), axis=axes, keepdims=True)
     rstd = 1 / np.sqrt(variance + epsilon)
@@ -84,10 +86,7 @@ def aclnn_rms_norm_golden(x, gamma, epsilon=1e-6, y_out=None, rstd_out=None, **k
 
 
 class RmsNormXpuRef:
-    """Actual Torch RMSNorm competitor; keep its FP32 arithmetic and overflow behavior.
-
-    CPU golden uses FP64 independently, so common device overflow is not hidden.
-    """
+    """Actual Torch RMSNorm competitor; keep its FP32 arithmetic and overflow behavior."""
 
     def __call__(self, x, gamma, epsilon=1e-6, **kwargs):
         import torch

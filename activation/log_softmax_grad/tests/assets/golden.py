@@ -113,11 +113,6 @@ class LogSoftmaxGradSpec:
             ]
 
     third_party = {"torch": ThirdPartyImpl}
-    tolerance = {
-        "float16": {"standard": "mix_tolerance"},
-        "bfloat16": {"standard": "mix_tolerance"},
-        "float32": {"standard": "mix_tolerance"},
-    }
 
 
 class AclnnLogSoftmaxBackwardSpec:
@@ -147,11 +142,6 @@ class AclnnLogSoftmaxBackwardSpec:
             ]
 
     third_party = {"torch": ThirdPartyImpl}
-    tolerance = {
-        "float16": {"standard": "mix_tolerance"},
-        "bfloat16": {"standard": "mix_tolerance"},
-        "float32": {"standard": "mix_tolerance"},
-    }
 
 
 class AtenLogSoftmaxBackwardSpec:
@@ -183,8 +173,3 @@ class AtenLogSoftmaxBackwardSpec:
             ]
 
     third_party = {"torch": ThirdPartyImpl}
-    tolerance = {
-        "float16": {"standard": "mix_tolerance"},
-        "bfloat16": {"standard": "mix_tolerance"},
-        "float32": {"standard": "mix_tolerance"},
-    }
