@@ -30,8 +30,8 @@ namespace KthValue {
 using namespace AscendC;
 
 template <bool EnableMedian, uint64_t schId>
-__aicore__ inline void RunMergeSortRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, KthValueMergeOneCoreTilingData* tilingData,
-                                         TPipe* pipe)
+__aicore__ inline void RunMergeSortRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2,
+                                         const KthValueMergeOneCoreTilingData* tilingData, TPipe* pipe)
 {
     constexpr uint64_t isSort32SmallAxis = (schId == KTH_VALUE_SCHID_SORT32_SMALL_AXIS);
     if constexpr (IsSameType<bfloat16_t, DTYPE_X>::value || IsSameType<int16_t, DTYPE_X>::value) {
@@ -47,7 +47,7 @@ __aicore__ inline void RunMergeSortRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, KthV
 
 template <bool EnableMedian, uint64_t isInt32>
 __aicore__ inline void RunRadixMoreCoreRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, GM_ADDR workspace,
-                                             KthValueTilingData* tilingData, TPipe* pipe)
+                                             const KthValueTilingData* tilingData, TPipe* pipe)
 {
     constexpr bool enableNanMode = EnableMedian && IS_MEDIAN_FLOAT_TYPE<DTYPE_X>;
     if constexpr (sizeof(DTYPE_X) == sizeof(uint8_t)) {
@@ -94,8 +94,8 @@ __aicore__ inline void RunRadixMoreCoreRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, 
 }
 
 template <bool EnableMedian>
-__aicore__ inline void RunSmallAxisInsertionRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, KthValueTilingData* tilingData,
-                                                  TPipe* pipe)
+__aicore__ inline void RunSmallAxisInsertionRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2,
+                                                  const KthValueTilingData* tilingData, TPipe* pipe)
 {
     constexpr bool enableNanMode = EnableMedian && IS_MEDIAN_FLOAT_TYPE<DTYPE_X>;
     if constexpr (IsSameType<bfloat16_t, DTYPE_X>::value) {
@@ -111,7 +111,7 @@ __aicore__ inline void RunSmallAxisInsertionRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR
 
 template <bool EnableMedian>
 __aicore__ inline void RunMergeMoreCoreRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, GM_ADDR workspace,
-                                             KthValueTilingData* tilingData, TPipe* pipe)
+                                             const KthValueTilingData* tilingData, TPipe* pipe)
 {
     if constexpr (IsSameType<float, DTYPE_X>::value) {
         KthValueMergeSortMoreCore<DTYPE_X, DTYPE_X, false, int64_t, EnableMedian> op;
@@ -122,7 +122,7 @@ __aicore__ inline void RunMergeMoreCoreRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, 
 
 template <bool EnableMedian>
 __aicore__ inline void RunMergeIntraCoreRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, GM_ADDR workspace,
-                                              KthValueTilingData* tilingData, TPipe* pipe)
+                                              const KthValueTilingData* tilingData, TPipe* pipe)
 {
     if constexpr (IsSameType<float, DTYPE_X>::value) {
         KthValueMergeIntraCore<DTYPE_X, int64_t, false, EnableMedian> op;
@@ -133,7 +133,7 @@ __aicore__ inline void RunMergeIntraCoreRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2,
 
 template <bool EnableMedian, bool useMergeSort>
 __aicore__ inline void RunNonLastSmallAxisRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, GM_ADDR workspace,
-                                                KthValueTilingData* tilingData, TPipe* pipe)
+                                                const KthValueTilingData* tilingData, TPipe* pipe)
 {
     constexpr bool enableNanMode = EnableMedian && IS_MEDIAN_FLOAT_TYPE<DTYPE_X>;
     if constexpr (useMergeSort) {
@@ -151,7 +151,7 @@ __aicore__ inline void RunNonLastSmallAxisRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y
 }
 
 __aicore__ inline void RunAxisOneCopyRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, GM_ADDR workspace,
-                                           KthValueTilingData* tilingData, TPipe* pipe)
+                                           const KthValueTilingData* tilingData, TPipe* pipe)
 {
     KthValueAxisOneCopy<DTYPE_X> op;
     op.Init(x, y1, y2, workspace, tilingData, pipe);
@@ -160,7 +160,7 @@ __aicore__ inline void RunAxisOneCopyRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, GM
 
 template <bool EnableMedian>
 __aicore__ inline void RunRadixOneCoreRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2,
-                                            KthValueRadixOneCoreTilingData* tilingData, TPipe* pipe)
+                                            const KthValueRadixOneCoreTilingData* tilingData, TPipe* pipe)
 {
     constexpr bool enableNanMode = EnableMedian && IS_MEDIAN_FLOAT_TYPE<DTYPE_X>;
     KthValueRadixOneCore<DTYPE_X, enableNanMode> op;
@@ -170,7 +170,7 @@ __aicore__ inline void RunRadixOneCoreRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2,
 
 template <bool EnableMedian, bool UseResidentHistogram = false>
 __aicore__ inline void RunRadixSelectRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, GM_ADDR workspace,
-                                           KthValueTilingData* tilingData, TPipe* pipe)
+                                           const KthValueTilingData* tilingData, TPipe* pipe)
 {
     constexpr bool enableNanMode = EnableMedian && IS_MEDIAN_FLOAT_TYPE<DTYPE_X>;
     if constexpr (sizeof(DTYPE_X) == 1) {
@@ -193,8 +193,8 @@ __aicore__ inline void RunRadixSelectRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, GM
 }
 
 template <bool EnableMedian>
-__aicore__ inline void RunSmallAxisTwoStageRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, KthValueTilingData* tilingData,
-                                                 TPipe* pipe)
+__aicore__ inline void RunSmallAxisTwoStageRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2,
+                                                 const KthValueTilingData* tilingData, TPipe* pipe)
 {
     constexpr bool enableNanMode = EnableMedian && IS_MEDIAN_FLOAT_TYPE<DTYPE_X>;
     KthValueSmallAxisTwoStage<DTYPE_X, enableNanMode> op;
@@ -203,7 +203,7 @@ __aicore__ inline void RunSmallAxisTwoStageRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR 
 }
 
 __aicore__ inline void RunSmallAxisShortRankSelectRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2,
-                                                        KthValueTilingData* tilingData, TPipe* pipe)
+                                                        const KthValueTilingData* tilingData, TPipe* pipe)
 {
     if constexpr (sizeof(DTYPE_X) == 8) {
         KthValueSmallAxisShortRankSelect<DTYPE_X> op;
@@ -213,7 +213,7 @@ __aicore__ inline void RunSmallAxisShortRankSelectRoute(GM_ADDR x, GM_ADDR y1, G
 }
 
 template <bool EnableMedian, uint64_t schId>
-__aicore__ inline bool TryRunSmallAxisRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, KthValueTilingData* tilingData,
+__aicore__ inline bool TryRunSmallAxisRoute(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, const KthValueTilingData* tilingData,
                                             TPipe* pipe)
 {
     if constexpr (schId == KTH_VALUE_SCHID_SMALL_AXIS_INSERTION) {
