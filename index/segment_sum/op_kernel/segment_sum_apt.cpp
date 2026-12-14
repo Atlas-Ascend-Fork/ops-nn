@@ -24,6 +24,7 @@ using namespace AscendC;
 using namespace SegmentSum;
 
 #define TEMPLATE_SIMT_TILING_KEY 1000
+#define TEMPLATE_SIMT_INT64_TILING_KEY 1001
 #define SIMD_ATOMIC_SUPPORT_TILING_KEY 2000
 #define SIMD_DETERM_TILING_KEY 2002
 
@@ -63,6 +64,7 @@ extern "C" __global__ __aicore__ void segment_sum(GM_ADDR x, GM_ADDR segment_ids
 {
     REGISTER_TILING_DEFAULT(SegmentSumTilingData);
     REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 1000", SegmentSumSimtTilingData);
+    REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 1001", SegmentSumSimtTilingData);
     REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 2000", SegmentSumSimdTilingData);
     REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 2002", SegmentSumSimdTilingData);
 
@@ -71,7 +73,13 @@ extern "C" __global__ __aicore__ void segment_sum(GM_ADDR x, GM_ADDR segment_ids
     if (TILING_KEY_IS(TEMPLATE_SIMT_TILING_KEY)) {
         GET_TILING_DATA_WITH_STRUCT(SegmentSumSimtTilingData, simtTilingData, tiling);
         const SegmentSumSimtTilingData* __restrict tilingData = &simtTilingData;
-        SegmentSumSimt<DTYPE_X, DTYPE_SEGMENT_IDS> op(tilingData, &pipe);
+        SegmentSumSimt<DTYPE_X, DTYPE_SEGMENT_IDS, int32_t> op(tilingData, &pipe);
+        op.Init(x, segment_ids, output, workspace);
+        op.Process();
+    } else if (TILING_KEY_IS(TEMPLATE_SIMT_INT64_TILING_KEY)) {
+        GET_TILING_DATA_WITH_STRUCT(SegmentSumSimtTilingData, simtTilingData, tiling);
+        const SegmentSumSimtTilingData* __restrict tilingData = &simtTilingData;
+        SegmentSumSimt<DTYPE_X, DTYPE_SEGMENT_IDS, int64_t> op(tilingData, &pipe);
         op.Init(x, segment_ids, output, workspace);
         op.Process();
     } else if (TILING_KEY_IS(SIMD_ATOMIC_SUPPORT_TILING_KEY)) {

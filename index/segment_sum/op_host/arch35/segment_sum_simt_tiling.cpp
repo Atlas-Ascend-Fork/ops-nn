@@ -19,6 +19,8 @@ namespace optiling {
 
 static constexpr uint64_t SIMT_DCACHE_SIZE = static_cast<uint64_t>(32 * 1024);
 static constexpr uint64_t TEMPLATE_SIMT = 1000;
+static constexpr uint64_t TEMPLATE_SIMT_INT64 = 1001;
+static constexpr uint64_t INT32_MAX_INDEX = 2147483647ULL;
 static constexpr uint32_t DOUBLE = 2;
 static constexpr uint32_t ROWS_IN_WORKSPACE = 128;
 static constexpr uint32_t RESERVED_WS_SIZE = 16 * 1024 * 1024;
@@ -46,6 +48,14 @@ ge::graphStatus SegmentSumSimtTiling::DoOpTiling()
     segIdsTailLoop_ = segIdsPerCore_ - (loopTimes_ - 1) * segIdsPerLoop_;
     segIdsTailLoopTailCore_ = segIdsTailCore_ - (loopTimesTailCore_ - 1) * segIdsPerLoopTailCore_;
 
+    // 输入/输出元素偏移任一超过 int32 上限时使用 int64 索引模板, 避免大 shape 下偏移溢出.
+    // 输入侧最大偏移为 outerDim * innerDim - 1; 输出侧为 (max(segment_ids) + 1) * innerDim - 1,
+    // 其中输出首维即 segmentNum_, 与 segment_ids 最大值对应, 与不同 id 的个数无关.
+    uint64_t inputElements = outerDim_ * innerDim_;
+    bool outputUnknown = segmentNum_ < 0;
+    uint64_t outputElements = outputUnknown ? 0 : static_cast<uint64_t>(segmentNum_) * innerDim_;
+    useInt64Index_ = (outputUnknown || inputElements > INT32_MAX_INDEX || outputElements > INT32_MAX_INDEX) ? 1 : 0;
+
     SetTilingData();
     return ge::GRAPH_SUCCESS;
 }
@@ -67,7 +77,10 @@ void SegmentSumSimtTiling::SetTilingData()
     tilingData_->segIdsTailLoopTailCore = segIdsTailLoopTailCore_;
 }
 
-uint64_t SegmentSumSimtTiling::GetTilingKey() const { return TEMPLATE_SIMT; }
+uint64_t SegmentSumSimtTiling::GetTilingKey() const
+{
+    return useInt64Index_ == 1 ? TEMPLATE_SIMT_INT64 : TEMPLATE_SIMT;
+}
 
 ge::graphStatus SegmentSumSimtTiling::GetWorkspaceSize()
 {
@@ -107,6 +120,7 @@ void SegmentSumSimtTiling::DumpTilingInfo()
     info << ", segIdsTailLoopTailCore: " << segIdsTailLoopTailCore_;
     info << ", loopTimes: " << loopTimes_;
     info << ", loopTimesTailCore: " << loopTimesTailCore_;
+    info << ", useInt64Index: " << useInt64Index_;
     OP_LOGI(context_->GetNodeName(), "%s", info.str().c_str());
 }
 
