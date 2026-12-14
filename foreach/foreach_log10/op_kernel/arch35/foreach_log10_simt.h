@@ -145,23 +145,45 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(FLAT_THREAD_NUM) inline void OpForeachLog10S
     }
 }
 
-template <typename T>
-__aicore__ inline void ProcessFlat(GM_ADDR x, GM_ADDR y, const __gm__ ForeachLog10TilingData* tilingGm)
+// Flat 路径的 tensorOffsets 前缀表：正常路径直接读绑定的 tiling；GEIR 动态编译(folded_with_desc)
+// 下原始 tiling 参数不绑定，改由 user workspace 中继（scalar 存 + DCCI），VF 只读 workspace。
+__aicore__ inline void PopulateFlatPrefix(GM_ADDR userWS, const ForeachLog10TilingData* tiling)
 {
-    if (tilingGm->maxTensorElements <= FOREACH_LOG10_PER_TENSOR_CAP) {
-        asc_vf_call<OpForeachLog10SimtFlatPerTensor<T>>(dim3(FLAT_THREAD_NUM), tilingGm->tensorCount, x, y,
-                                                        tilingGm->tensorOffsets);
+    __gm__ int64_t* ws = reinterpret_cast<__gm__ int64_t*>(userWS);
+    const int32_t tensorCount = tiling->tensorCount;
+    for (int32_t t = 0; t <= tensorCount; ++t) {
+        ws[t] = tiling->tensorOffsets[t];
+    }
+    AscendC::GlobalTensor<int64_t> wsGm;
+    wsGm.SetGlobalBuffer(ws, tensorCount + 1);
+    AscendC::DataCacheCleanAndInvalid<int64_t, AscendC::CacheLine::ENTIRE_DATA_CACHE, AscendC::DcciDst::CACHELINE_OUT>(
+        wsGm);
+}
+
+template <typename T>
+__aicore__ inline void ProcessFlat(GM_ADDR x, GM_ADDR y, GM_ADDR tilingAddr, GM_ADDR userWS,
+                                   const ForeachLog10TilingData* tiling)
+{
+    __gm__ const int64_t* offsets;
+    if (tilingAddr != nullptr) {
+        offsets = reinterpret_cast<__gm__ const ForeachLog10TilingData*>(tilingAddr)->tensorOffsets;
     } else {
-        asc_vf_call<OpForeachLog10SimtFlatChunked<T>>(dim3(FLAT_THREAD_NUM), tilingGm->tensorCount,
-                                                      tilingGm->totalElements, x, y, tilingGm->tensorOffsets);
+        PopulateFlatPrefix(userWS, tiling);
+        offsets = reinterpret_cast<__gm__ const int64_t*>(userWS);
+    }
+    if (tiling->maxTensorElements <= FOREACH_LOG10_PER_TENSOR_CAP) {
+        asc_vf_call<OpForeachLog10SimtFlatPerTensor<T>>(dim3(FLAT_THREAD_NUM), tiling->tensorCount, x, y, offsets);
+    } else {
+        asc_vf_call<OpForeachLog10SimtFlatChunked<T>>(dim3(FLAT_THREAD_NUM), tiling->tensorCount, tiling->totalElements,
+                                                      x, y, offsets);
     }
 }
 
 template <typename T>
-__aicore__ inline void Process(GM_ADDR x, GM_ADDR y, const __gm__ ForeachLog10TilingData* tilingGm)
+__aicore__ inline void Process(GM_ADDR x, GM_ADDR y, const ForeachLog10TilingData* tiling)
 {
-    for (int32_t tensorId = 0; tensorId < tilingGm->tensorCount; tensorId++) {
-        int64_t count = tilingGm->tensorOffsets[tensorId + 1] - tilingGm->tensorOffsets[tensorId];
+    for (int32_t tensorId = 0; tensorId < tiling->tensorCount; tensorId++) {
+        int64_t count = tiling->tensorOffsets[tensorId + 1] - tiling->tensorOffsets[tensorId];
         if (count <= 0) {
             continue;
         }
