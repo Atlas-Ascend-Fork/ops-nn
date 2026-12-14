@@ -314,8 +314,8 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>如果传入参数是必选输入，输出或者必选属性，且是空指针，则返回161001。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>输入或输出的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -329,6 +329,9 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
     </tr>
     <tr>
       <td>y1Out或y2Out的数据类型为DT_INT32时，y1Out或y2Out的最后一维不为x1最后一维的1/8。</td>
+    </tr>
+    <tr>
+      <td>对有效的输出scale1Out或scale2Out进行shape校验时，其shape元素数与x1除最后一维后各维的乘积不一致。</td>
     </tr>
     <tr>
       <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
@@ -418,6 +421,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
   <!-- npu="A3,910b" id10 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：当`x1`、`x2`或`gamma`为空tensor时，接口整体早退不执行计算：`y1Out`、`y2Out`、`xOut`、`scale1Out`、`scale2Out`为无效输出，输出为空或不写入，调用方不应读取其值。
   <!-- end id10 -->
+  - `scale1Out`、`scale2Out`（若为有效输出）的shape元素数须等于`x1`除最后一维后各维的乘积。
 
 - **各产品型号支持数据类型说明**
 

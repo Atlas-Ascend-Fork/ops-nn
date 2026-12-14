@@ -766,3 +766,73 @@ TEST_F(l2_add_rms_norm_dynamic_quant_v2_test, ascend950_rank_zero_active_int32_o
     uint64_t workspace_size = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_INNER_TILING_ERROR);
 }
+
+// scale 声明元素数须等于 x1 除最后一维后各维乘积：不足时首段按 161002 拒绝
+// （kernel 按 numRow 回写会越出声明缓冲，issue #11789）
+TEST_F(l2_add_rms_norm_dynamic_quant_v2_test, ascend910b_scale1_shape_under_declared_rejected)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910B);
+    auto tensor_desc_x1 = TensorDesc({8, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_x2 = TensorDesc({8, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_gamma = TensorDesc({64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_y1 = TensorDesc({8, 64}, ACL_INT8, ACL_FORMAT_ND);
+    auto tensor_desc_y2 = TensorDesc({1}, ACL_INT8, ACL_FORMAT_ND);
+    auto tensor_desc_x = TensorDesc({8, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_scale1 = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto tensor_desc_scale2 = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuantV2,
+                        INPUT(tensor_desc_x1, tensor_desc_x2, tensor_desc_gamma, (aclTensor*)nullptr,
+                              (aclTensor*)nullptr, (aclTensor*)nullptr, 1e-5, nullptr),
+                        OUTPUT(tensor_desc_y1, tensor_desc_y2, tensor_desc_x, tensor_desc_scale1, tensor_desc_scale2));
+
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// 双路时 scale2 声明不足同样首段 161002（覆盖 scale2 拒绝分支，issue #11789）
+TEST_F(l2_add_rms_norm_dynamic_quant_v2_test, ascend910b_scale2_shape_under_declared_rejected)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910B);
+    auto tensor_desc_x1 = TensorDesc({8, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_x2 = TensorDesc({8, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_gamma = TensorDesc({64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_s1 = TensorDesc({64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_s2 = TensorDesc({64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_y1 = TensorDesc({8, 64}, ACL_INT8, ACL_FORMAT_ND);
+    auto tensor_desc_y2 = TensorDesc({8, 64}, ACL_INT8, ACL_FORMAT_ND);
+    auto tensor_desc_x = TensorDesc({8, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_scale1 = TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto tensor_desc_scale2 = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuantV2,
+                        INPUT(tensor_desc_x1, tensor_desc_x2, tensor_desc_gamma, tensor_desc_s1, tensor_desc_s2,
+                              (aclTensor*)nullptr, 1e-5, nullptr),
+                        OUTPUT(tensor_desc_y1, tensor_desc_y2, tensor_desc_x, tensor_desc_scale1, tensor_desc_scale2));
+
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// RegBase 空模板路径（x1 尾轴为 0，gamma 为空）：scale 校验按空张量语义跳过，
+// 不触发除零也不返回 161002（issue #11789 检视意见）
+TEST_F(l2_add_rms_norm_dynamic_quant_v2_test, ascend950_empty_norm_axis_skips_scale_check)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto tensor_desc_x1 = TensorDesc({2, 0}, ACL_BF16, ACL_FORMAT_ND);
+    auto tensor_desc_x2 = TensorDesc({2, 0}, ACL_BF16, ACL_FORMAT_ND);
+    auto tensor_desc_gamma = TensorDesc({0}, ACL_BF16, ACL_FORMAT_ND);
+    auto tensor_desc_y1 = TensorDesc({2, 0}, ACL_INT8, ACL_FORMAT_ND);
+    auto tensor_desc_y2 = TensorDesc({1}, ACL_INT8, ACL_FORMAT_ND);
+    auto tensor_desc_x = TensorDesc({2, 0}, ACL_BF16, ACL_FORMAT_ND);
+    auto tensor_desc_scale1 = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto tensor_desc_scale2 = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuantV2,
+                        INPUT(tensor_desc_x1, tensor_desc_x2, tensor_desc_gamma, (aclTensor*)nullptr,
+                              (aclTensor*)nullptr, (aclTensor*)nullptr, 1e-5, nullptr),
+                        OUTPUT(tensor_desc_y1, tensor_desc_y2, tensor_desc_x, tensor_desc_scale1, tensor_desc_scale2));
+
+    uint64_t workspace_size = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}

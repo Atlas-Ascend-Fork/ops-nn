@@ -191,6 +191,36 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* y1Out, const a
     return true;
 }
 
+static bool CheckScaleShapeValid(const aclTensor* x1, const aclTensor* scale1Out, const aclTensor* scale2Out,
+                                 bool processOut1, bool processOut2)
+{
+    auto x1Shape = x1->GetViewShape();
+    // 尾轴为 0 即 x1 为空 tensor（RegBase 空模板路径，kernel 不回写 scale），跳过校验避免除零
+    int64_t xLastDim = x1Shape.GetDim(x1Shape.GetDimNum() - 1);
+    if (xLastDim == 0) {
+        return true;
+    }
+    // 校验 scale 输出形状（issue #11789）：有效输出的元素数须等于按 x1 推导的行数
+    // （x1 元素数 / 尾轴），否则 kernel 按 numRow 回写会越出声明缓冲（ViewCopy 静默
+    // 错写，内存安全）。声明偏大（元素数 > 行数）同样拒绝，与 y 侧口径一致
+    int64_t numRow = x1Shape.GetShapeSize() / xLastDim;
+    if (processOut1) {
+        if (scale1Out->GetViewShape().GetShapeSize() != numRow) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "scale1 shape size must be equal to the product of x1 dims except the last one.");
+            return false;
+        }
+    }
+    if (processOut2) {
+        if (scale2Out->GetViewShape().GetShapeSize() != numRow) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "scale2 shape size must be equal to the product of x1 dims except the last one.");
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool CheckDimNumValid(const aclTensor* x1, const aclTensor* y1Out, const aclTensor* y2Out, bool processOut1,
                              bool processOut2)
 {
@@ -287,18 +317,18 @@ static aclnnStatus CopyAddRmsNormV2Results(aclTensor* y1ComputeOut, aclTensor* y
     if (processOut1) {
         auto viewCopyY1Result = l0op::ViewCopy(y1ComputeOut, y1Out, executor);
         CHECK_RET(viewCopyY1Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        // scale 回写与 y1 同按有效性路由：mask 置 False 时占位 [1] 与计算结果（numRow
+        // 个元素）形状不一致，ViewCopy 会越出占位缓冲（issue #11789 连带修复）
+        auto viewCopyScale1Result = l0op::ViewCopy(scale1ComputeOut, scale1Out, executor);
+        CHECK_RET(viewCopyScale1Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
     }
-
-    auto viewCopyScale1Result = l0op::ViewCopy(scale1ComputeOut, scale1Out, executor);
-    CHECK_RET(viewCopyScale1Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     if (processOut2) {
         auto viewCopyY2Result = l0op::ViewCopy(y2ComputeOut, y2Out, executor);
         CHECK_RET(viewCopyY2Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        auto viewCopyScale2Result = l0op::ViewCopy(scale2ComputeOut, scale2Out, executor);
+        CHECK_RET(viewCopyScale2Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
     }
-
-    auto viewCopyScale2Result = l0op::ViewCopy(scale2ComputeOut, scale2Out, executor);
-    CHECK_RET(viewCopyScale2Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     auto viewCopyXResult = l0op::ViewCopy(xComputeOut, xOut, executor);
     CHECK_RET(viewCopyXResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
@@ -327,6 +357,10 @@ static aclnnStatus ComputeAddRmsNormDynamicQuantV2(const aclTensor* x1, const ac
     }
     int32_t oriType = processOut1 ? y1Type : y2Type;
     int32_t dstType = oriType;
+    // scale 输出形状校验与 y 的 dtype 无关（INT32 打包 int4 路径同样按 numRow 回写 scale），
+    // 统一在 dtype 分派前执行（issue #11789 检视意见）
+    CHECK_RET(AddRmsNormDynamicQuantV2ACLNN::CheckScaleShapeValid(x1, scale1Out, scale2Out, processOut1, processOut2),
+              ACLNN_ERR_PARAM_INVALID);
     if (oriType == op::DataType::DT_INT32) {
         int64_t xLastDim = x1->GetViewShape().GetDim(x1->GetViewShape().GetDimNum() - 1);
         if (processOut1) {
