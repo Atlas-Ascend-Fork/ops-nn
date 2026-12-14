@@ -263,13 +263,19 @@ static ge::graphStatus GetPlatInfo(const gert::TilingContext* context, MxToBlock
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
 
     tilingParam.totalCoreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(tilingParam.totalCoreNum <= 0, ReportTilingFailure(context->GetNodeName(), "Failed to get core num."),
+    OP_CHECK_IF(tilingParam.totalCoreNum <= 0,
+                ReportTilingFailure(context->GetNodeName(),
+                                    "Failed to get the number of AI Vector cores from the platform information. "
+                                    "Check that the installed CANN and OPP packages match the SoC."),
                 return ge::GRAPH_FAILED);
 
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     tilingParam.ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF(tilingParam.ubSize <= 0, ReportTilingFailure(context->GetNodeName(), "Failed to get ub size."),
+    OP_CHECK_IF(tilingParam.ubSize <= 0,
+                ReportTilingFailure(context->GetNodeName(),
+                                    "Failed to get the unified buffer (UB) size from the platform information. "
+                                    "Check that the installed CANN and OPP packages match the SoC."),
                 return ge::GRAPH_FAILED);
 
     tilingParam.vfLen = Ops::Base::GetVRegSize(context);

@@ -27,12 +27,10 @@
 
 namespace optiling {
 namespace {
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常/策略失败)统一上报EZ1008, 不再生成EZ9999内部码
+// Tiling阶段内部状态类失败(框架对象为空/策略失败)统一走 OP_LOGE 自带的 EZ9999 内部码上报, 不占用用户错误码段
 static void ReportTilingStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "DuaQuantizeAddLayerNorm", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE(opName != nullptr ? opName : "DuaQuantizeAddLayerNorm", "%s", reason.c_str());
 }
 // 固定 cacheBuf 字节数：与 kernel 侧 base.h/group.h 的 InitBuffer(cacheBuf_, td->cacheBufUbSize) 消费点
 // 必须严格一致，只改一处会让 UB 预算（ubAvail）与 kernel 实际申请量静默失配。

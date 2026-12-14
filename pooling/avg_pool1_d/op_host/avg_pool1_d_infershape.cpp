@@ -76,9 +76,9 @@ static ge::graphStatus InferShapeAvgPool1D(gert::InferShapeContext* context)
         return ge::GRAPH_FAILED);
     gert::Shape* yShape = context->GetOutputShape(IDX_Y);
     OP_CHECK_IF(yShape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "yShape is null; InferShape cannot continue"})),
+                OP_LOGE(context->GetNodeName(), "Failed to get the shape container of output y, so the output shape "
+                                                "cannot be inferred. This is an internal error; collect the error "
+                                                "logs and contact technical support."),
                 return ge::GRAPH_FAILED);
 
     // Unknown rank: 输出也为 unknown rank

@@ -56,9 +56,11 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
         coreNum <= 0,
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{opName, (std::string("GetCoreNumAiv must return a positive core count; actual=") +
-                                               std::to_string(coreNum) + "; check platform metadata.")
-                                                  .c_str()})),
+            (std::vector<const char*>{
+                opName, (std::string("The number of AI Vector cores provided by the platform is "
+                                     "invalid (actual=") +
+                         std::to_string(coreNum) + "). Check that the installed CANN and OPP packages match the SoC.")
+                            .c_str()})),
         return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     OP_CHECK_IF(ubSize == 0,
@@ -83,20 +85,14 @@ static ge::graphStatus ForeachReciprocalTilingFunc(gert::TilingContext* context)
 
     auto computeNodeInfo = context->GetComputeNodeInfo();
     if (computeNodeInfo == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName,
-                "Tiling compute-node metadata is unavailable; check context construction and operator registration."}));
+        OP_LOGE(opName, "Failed to get the operator metadata from the tiling context, so the operator cannot be "
+                        "executed. This is an internal error; collect the error logs and contact technical support.");
         return ge::GRAPH_FAILED;
     }
     auto xInstanceInfo = computeNodeInfo->GetInputInstanceInfo(0);
     if (xInstanceInfo == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName,
-                "Input tensor-list x instance metadata is unavailable; check the ForeachReciprocal registration."}));
+        OP_LOGE(opName, "Failed to get the instance information of input x, so the operator cannot be executed. This "
+                        "is an internal error; collect the error logs and contact technical support.");
         return ge::GRAPH_FAILED;
     }
     int32_t tensorNum = static_cast<int32_t>(xInstanceInfo->GetInstanceNum());
@@ -118,10 +114,8 @@ static ge::graphStatus ForeachReciprocalTilingFunc(gert::TilingContext* context)
     if (tensorNum > 0) {
         auto xDesc = context->GetDynamicInputDesc(0, 0);
         if (xDesc == nullptr) {
-            REPORT_PREDEFINED_ERR_MSG(
-                "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                (std::vector<const char*>{
-                    opName, "Validated input x[0] descriptor is unavailable; check Tiling context metadata."}));
+            OP_LOGE(opName, "Failed to get the descriptor of input x[0], so the operator cannot be executed. This is "
+                            "an internal error; collect the error logs and contact technical support.");
             return ge::GRAPH_FAILED;
         }
         xDtype = xDesc->GetDataType();
@@ -131,11 +125,10 @@ static ge::graphStatus ForeachReciprocalTilingFunc(gert::TilingContext* context)
     for (int32_t i = 0; i < tensorNum; i++) {
         auto shapePtr = context->GetDynamicInputShape(0, i);
         if (shapePtr == nullptr) {
-            REPORT_PREDEFINED_ERR_MSG(
-                "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                (std::vector<const char*>{opName, (std::string("Validated input x[") + std::to_string(i) +
-                                                   "] shape is unavailable; check Tiling context metadata.")
-                                                      .c_str()}));
+            OP_LOGE(opName,
+                    "The shape information of input x[%d] is unavailable, so the operator cannot be executed. "
+                    "This is an internal error; collect the error logs and contact technical support.",
+                    i);
             return ge::GRAPH_FAILED;
         }
         auto shape = shapePtr->GetStorageShape();
@@ -151,35 +144,28 @@ static ge::graphStatus ForeachReciprocalTilingFunc(gert::TilingContext* context)
 
     ForeachReciprocalTilingData* tiling = context->GetTilingData<ForeachReciprocalTilingData>();
     if (tiling == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{
-                opName,
-                "ForeachReciprocal tiling-data buffer is unavailable; check Tiling context output construction."}));
+        OP_LOGE(opName, "Failed to get the operator tiling data buffer, so the operator cannot be executed. This is "
+                        "an internal error; collect the error logs and contact technical support.");
         return ge::GRAPH_FAILED;
     }
     const auto memsetRet = memset_s(tiling, sizeof(ForeachReciprocalTilingData), 0,
                                     sizeof(ForeachReciprocalTilingData));
-    OP_CHECK_IF(memsetRet != EOK,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{
-                        opName, (std::string("memset_s failed while initializing tiling data; destMax=count=") +
-                                 std::to_string(sizeof(ForeachReciprocalTilingData)) +
-                                 ", ret=" + std::to_string(memsetRet) + ".")
-                                    .c_str()})),
-                return ge::GRAPH_FAILED);
+    if (memsetRet != EOK) {
+        OP_LOGD(opName, "memset_s failed while initializing tiling data, ret=%d.", memsetRet);
+        OP_LOGE(opName, "Failed to initialize the operator tiling data, so the operator cannot be executed. This is "
+                        "an internal error; collect the error logs and contact technical support.");
+        return ge::GRAPH_FAILED;
+    }
 
     tiling->tensorNum = tensorNum;
     tiling->needCoreNum = needCoreNum;
     for (int32_t i = 0; i < tensorNum; i++) {
         auto shapePtr = context->GetDynamicInputShape(0, i);
         if (shapePtr == nullptr) {
-            REPORT_PREDEFINED_ERR_MSG(
-                "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                (std::vector<const char*>{opName, (std::string("Validated input x[") + std::to_string(i) +
-                                                   "] shape is unavailable; check Tiling context metadata.")
-                                                      .c_str()}));
+            OP_LOGE(opName,
+                    "The shape information of input x[%d] is unavailable, so the operator cannot be executed. "
+                    "This is an internal error; collect the error logs and contact technical support.",
+                    i);
             return ge::GRAPH_FAILED;
         }
         auto shape = shapePtr->GetStorageShape();
@@ -202,10 +188,8 @@ static ge::graphStatus ForeachReciprocalTilingFunc(gert::TilingContext* context)
 
     size_t* wsSizes = context->GetWorkspaceSizes(1);
     if (wsSizes == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{opName,
-                                      "GetWorkspaceSizes(1) returned null; check the Tiling workspace output slot."}));
+        OP_LOGE(opName, "Failed to get the workspace size buffer, so the operator cannot be executed. This is an "
+                        "internal error; collect the error logs and contact technical support.");
         return ge::GRAPH_FAILED;
     }
     wsSizes[0] = static_cast<size_t>(ASCENDC_TOOLS_WORKSPACE);

@@ -25,7 +25,13 @@ using namespace AscendC;
 using namespace DynamicBlockMxQuantOp;
 
 namespace optiling {
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常)统一上报EZ1008, 不再生成EZ9999内部码
+// Tiling阶段内部状态类失败(框架对象为空/内部处理失败)统一走 OP_LOGE 自带的 EZ9999 内部码上报, 不占用用户错误码段
+static void ReportTilingInternalFailure(const char* opName, const std::string& reason)
+{
+    OP_LOGE(opName != nullptr ? opName : "DynamicBlockMxQuant", "%s", reason.c_str());
+}
+
+// 平台信息缺失属于用户可处理的外部错误, 保留 EZ1008 用户码
 static void ReportTilingStageError(const char* opName, const std::string& reason)
 {
     const std::vector<const char*> msgKey = {"opName", "reason"};
@@ -91,11 +97,11 @@ RoundModeList DynamicBlockMxQuantTiling::GetRoundMode(const std::string& roundMo
 ge::graphStatus DynamicBlockMxQuantTiling::GetAttr()
 {
     auto* attrs = context_->GetAttrs();
-    OP_CHECK_IF(
-        attrs == nullptr,
-        ReportTilingStageError(context_->GetNodeName(),
-                               "GetShapeAttrsInfo: GetAttrs() returned null; check the TilingContext construction"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(attrs == nullptr,
+                ReportTilingInternalFailure(
+                    context_->GetNodeName(),
+                    "GetShapeAttrsInfo: GetAttrs() returned null; check the TilingContext construction"),
+                return ge::GRAPH_FAILED);
 
     auto outputYPtr = context_->GetOutputDesc(0);
     OP_CHECK_IF(outputYPtr == nullptr,
@@ -106,9 +112,9 @@ ge::graphStatus DynamicBlockMxQuantTiling::GetAttr()
     auto yDtype = outputYPtr->GetDataType();
     auto* attrRoundMode = attrs->GetAttrPointer<char>(INDEX_ATTR_ROUND_MODE);
     OP_CHECK_IF(attrRoundMode == nullptr,
-                ReportTilingStageError(context_->GetNodeName(),
-                                       "the optional attr round_mode is missing in the tiling context; set the "
-                                       "round_mode attribute or rely on its registered default"),
+                ReportTilingInternalFailure(context_->GetNodeName(),
+                                            "the optional attr round_mode is missing in the tiling context; set the "
+                                            "round_mode attribute or rely on its registered default"),
                 return ge::GRAPH_FAILED);
     std::string roundModeStr = attrRoundMode;
     RoundModeList roundMode = GetRoundMode(roundModeStr);
@@ -126,8 +132,9 @@ ge::graphStatus DynamicBlockMxQuantTiling::GetAttr()
     auto* attrDstType = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_DST_DTYPE);
     OP_CHECK_IF(
         attrDstType == nullptr,
-        ReportTilingStageError(context_->GetNodeName(), "the optional attr dst_type is missing in the tiling context; "
-                                                        "set the dst_type attribute or rely on its registered default"),
+        ReportTilingInternalFailure(context_->GetNodeName(), "the optional attr dst_type is missing in the tiling "
+                                                             "context; set the dst_type attribute or rely on its "
+                                                             "registered default"),
         return ge::GRAPH_FAILED);
     tilingParams.dstType = static_cast<int64_t>(*attrDstType);
     int checkDstType = static_cast<int>(*attrDstType);
@@ -143,9 +150,9 @@ ge::graphStatus DynamicBlockMxQuantTiling::GetAttr()
 
     auto* attrScaleAlg = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_SCALE_ALG);
     OP_CHECK_IF(attrScaleAlg == nullptr,
-                ReportTilingStageError(context_->GetNodeName(),
-                                       "the optional attr scale_algo is missing in the tiling context; set the "
-                                       "scale_algo attribute or rely on its registered default"),
+                ReportTilingInternalFailure(context_->GetNodeName(),
+                                            "the optional attr scale_algo is missing in the tiling context; set the "
+                                            "scale_algo attribute or rely on its registered default"),
                 return ge::GRAPH_FAILED);
     tilingParams.scaleAlg = static_cast<int64_t>(*attrScaleAlg);
     OP_CHECK_IF(tilingParams.scaleAlg != DIGIT_ZERO && tilingParams.scaleAlg != DIGIT_TWO,
@@ -168,9 +175,9 @@ ge::graphStatus DynamicBlockMxQuantTiling::GetAttr()
 
     auto* attrDstTypeMax = attrs->GetAttrPointer<float>(INDEX_ATTR_DST_TYPE_MAX);
     OP_CHECK_IF(attrDstTypeMax == nullptr,
-                ReportTilingStageError(context_->GetNodeName(),
-                                       "the optional attr dst_type_max is missing in the tiling context; set the "
-                                       "dst_type_max attribute or rely on its registered default"),
+                ReportTilingInternalFailure(context_->GetNodeName(),
+                                            "the optional attr dst_type_max is missing in the tiling context; set the "
+                                            "dst_type_max attribute or rely on its registered default"),
                 return ge::GRAPH_FAILED);
     tilingParams.dstTypeMax = static_cast<float>(*attrDstTypeMax);
     OP_CHECK_IF((tilingParams.dstTypeMax != DIGIT_ZERO_FLOAT &&
@@ -531,8 +538,8 @@ ge::graphStatus DynamicBlockMxQuantTiling::DoTiling()
     SetTilingKey();
     tilingData_ = context_->GetTilingData<DynamicBlockMxQuantTilingData>();
     OP_CHECK_IF(tilingData_ == nullptr,
-                ReportTilingStageError(context_->GetNodeName(),
-                                       "GetRawTilingData() returned null; check the TilingContext construction"),
+                ReportTilingInternalFailure(context_->GetNodeName(),
+                                            "GetRawTilingData() returned null; check the TilingContext construction"),
                 return ge::GRAPH_FAILED);
     SetTilingData();
     PrintTilingData();
@@ -542,11 +549,12 @@ ge::graphStatus DynamicBlockMxQuantTiling::DoTiling()
     context_->SetTilingKey(tilingParams.tilingKey);
 
     size_t* workspaces = context_->GetWorkspaceSizes(1);
-    OP_CHECK_IF(workspaces == nullptr,
-                ReportTilingStageError(context_->GetNodeName(),
-                                       "PostTiling: GetWorkspaceSizes(1) returned null; required output-slot count is "
-                                       "1. Check the TilingContext construction, not the user device allocation"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        workspaces == nullptr,
+        ReportTilingInternalFailure(context_->GetNodeName(),
+                                    "PostTiling: GetWorkspaceSizes(1) returned null; required output-slot count is "
+                                    "1. Check the TilingContext construction, not the user device allocation"),
+        return ge::GRAPH_FAILED);
     workspaces[0] = tilingParams.workspaceSize;
 
     return ge::GRAPH_SUCCESS;
@@ -676,8 +684,8 @@ static ge::graphStatus TilingForDynamicBlockMxQuant(gert::TilingContext* context
     OP_LOGD("DynamicBlockMxQuantTiling", "Enter TilingForDynamicBlockMxQuantTiling");
 
     OP_CHECK_IF(context == nullptr,
-                ReportTilingStageError("DynamicBlockMxQuant",
-                                       "Tiling: TilingContext is null; the tiling framework contract is broken"),
+                ReportTilingInternalFailure("DynamicBlockMxQuant",
+                                            "Tiling: TilingContext is null; the tiling framework contract is broken"),
                 return ge::GRAPH_FAILED);
 
     DynamicBlockMxQuantTiling blockMxQuantTiling(context);
@@ -688,11 +696,11 @@ static ge::graphStatus TilingPrepareForDynamicBlockMxQuant(gert::TilingParseCont
 {
     OP_LOGD("DynamicBlockMxQuantTiling", "Enter TilingPrepareForDynamicBlockMxQuantTiling");
 
-    OP_CHECK_IF(
-        context == nullptr,
-        ReportTilingStageError("DynamicBlockMxQuant",
-                               "TilingPrepare: TilingParseContext is null; the tiling framework contract is broken"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(context == nullptr,
+                ReportTilingInternalFailure(
+                    "DynamicBlockMxQuant",
+                    "TilingPrepare: TilingParseContext is null; the tiling framework contract is broken"),
+                return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
