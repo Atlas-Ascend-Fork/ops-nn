@@ -1035,7 +1035,7 @@ public:
 
 class FormatChecker : public ConvolutionChecker {
 private:
-    aclnnStatus CheckConv1d(ConvEngine& engine)
+    aclnnStatus CheckConv1d(ConvEngine& engine) const
     {
         auto inputFormat = engine.meta.input.format;
         auto weightFormat = engine.meta.weight.format;
@@ -1051,7 +1051,7 @@ private:
         return ACLNN_SUCCESS;
     }
 
-    aclnnStatus CheckConv2d(ConvEngine& engine)
+    aclnnStatus CheckConv2d(ConvEngine& engine) const
     {
         auto inputFormat = engine.meta.input.format;
         auto weightFormat = engine.meta.weight.format;
@@ -1102,7 +1102,7 @@ private:
         return ACLNN_SUCCESS;
     }
 
-    aclnnStatus CheckConv3d(ConvEngine& engine)
+    aclnnStatus CheckConv3d(ConvEngine& engine) const
     {
         auto inputFormat = engine.meta.input.format;
         auto weightFormat = engine.meta.weight.format;
@@ -2304,7 +2304,7 @@ static inline aclnnStatus CheckParamsNullptrTbc(const string& entityName, const 
     return ACLNN_SUCCESS;
 }
 
-static aclnnStatus CheckOutputBiasShape(const string& entityName, const aclTensor* output, const aclTensor* bias)
+static bool CheckOutputBiasShape(const string& entityName, const aclTensor* output, const aclTensor* bias)
 {
     size_t outputDimNum = output->GetViewShape().GetDimNum();
     OP_CHECK_WRONG_DIMENSION(output, CONV_1D_DIM_SIZE, return false);
@@ -2330,7 +2330,7 @@ static aclnnStatus CheckOutputBiasShape(const string& entityName, const aclTenso
     return true;
 }
 
-static aclnnStatus CheckOutputBiasDtype(const aclTensor* output, const aclTensor* bias)
+static bool CheckOutputBiasDtype(const aclTensor* output, const aclTensor* bias)
 {
     auto dtypeSupportList = GetDtypeSupportListBySocVersion();
     OP_CHECK_DTYPE_NOT_SUPPORT(output, dtypeSupportList, return false);
@@ -2338,7 +2338,7 @@ static aclnnStatus CheckOutputBiasDtype(const aclTensor* output, const aclTensor
     return true;
 }
 
-static aclnnStatus CheckOutputBiasFormat(const string& entityName, const aclTensor* output, const aclTensor* bias)
+static bool CheckOutputBiasFormat(const string& entityName, const aclTensor* output, const aclTensor* bias)
 {
     if ((output->GetViewFormat() != op::Format::FORMAT_ND && output->GetViewFormat() != op::Format::FORMAT_NCL)) {
         OP_LOGE_FOR_INVALID_FORMAT(
