@@ -403,7 +403,6 @@ aclnnStatus aclnnAddmvGetWorkspaceSize(const aclTensor* self, const aclTensor* m
     const bool isMatVecEmpty = mat->IsEmpty() || vec->IsEmpty();
     const bool isAlphaZero = IsScalarEqualTo(alpha, 0.0);
     const bool isBetaZero = IsScalarEqualTo(beta, 0.0);
-
     // Both effective terms are disabled: fill zeros without propagating NaN/Inf from the inputs.
     if (isBetaZero && (isAlphaZero || isMatVecEmpty)) {
         auto zeroRet = FillZeroOutput(out, uniqueExecutor.get());
