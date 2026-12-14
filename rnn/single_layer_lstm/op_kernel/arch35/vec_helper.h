@@ -272,16 +272,16 @@ __aicore__ inline void StoreStripeNarrowed(const AscendC::GlobalTensor<T>& gm, c
  * exactly 0 there, exactly as the zero-padded init_h / init_c start them. The mask cannot be a
  * multiply because NaN*0 is still NaN; Select writes the zeros instead. The padded columns begin
  * at an arbitrary column, so the selector is written element by element rather than by an
- * unaligned vector op; only the last `padCols` columns of each row are touched.
+ * unaligned vector op; only the last `padCols` columns of each row (this chunk's trailing
+ * padding columns) are touched.
  *
  * `gi/gf/gg/go` are compact [rows, cols] planes of `work` live elements and hold the summed
  * pre-activations on entry. zeros/sel need ceil(work/64)*64 floats and msk that many bits, which
  * is what the gate arithmetic already asks of its scratch. */
 __aicore__ inline void ZeroPaddedGateColumns(
     const AscendC::LocalTensor<float>& gi, const AscendC::LocalTensor<float>& gf, const AscendC::LocalTensor<float>& gg,
-    const AscendC::LocalTensor<float>& go, const AscendC::LocalTensor<float>& zeros,
-    const AscendC::LocalTensor<float>& sel, const AscendC::LocalTensor<uint8_t>& msk, uint32_t rows, uint32_t cols,
-    uint32_t padCols, uint32_t work)
+    const AscendC::LocalTensor<float>& go, const AscendC::LocalTensor<float>& zeros, AscendC::LocalTensor<float>& sel,
+    const AscendC::LocalTensor<uint8_t>& msk, uint32_t rows, uint32_t cols, uint32_t padCols, uint32_t work)
 {
     const uint32_t cmpCount = LstmGateCeilAlign(work, CMP_REPEAT_ELEMS);
     AscendC::Duplicate(zeros, 0.0f, cmpCount);

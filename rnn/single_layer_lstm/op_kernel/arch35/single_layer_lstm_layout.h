@@ -35,6 +35,15 @@ constexpr uint32_t CUBE_SUM_K_THRESHOLD = 128U;
 constexpr uint32_t CUBE_SUM_K_CHUNK = 32U;
 CH_BOTH bool CompensateCubeK(uint32_t k) { return k > CUBE_SUM_K_THRESHOLD; }
 
+/* Narrow-dtype overflow guard. At fp16/bf16 the caller may legally hand in values whose products or
+ * partial sums exceed FLT_MAX even though every gate is representable (or must saturate to +-Inf).
+ * The widened weight and bias slabs are multiplied by 2^-32 on the way to the cube and the gate
+ * planes multiply by 2^32 back before the gate arithmetic. Both factors are exact powers of two, so
+ * in-range results keep their original bits, while an overflowing partial now saturates to +-Inf
+ * instead of producing inf - inf = NaN. The fp32 entry is untouched: it has no widened slabs. */
+constexpr float NARROW_WEIGHT_SCALE = 2.3283064365386963e-10F; // 2^-32
+constexpr float NARROW_GATE_RESCALE = 4294967296.0F;           // 2^32
+
 /* MIX_AIC_1_2 requires both AIVs to receive their half of each Fixpipe drain. */
 constexpr bool SPLIT = true;
 constexpr uint32_t GATES = 4;

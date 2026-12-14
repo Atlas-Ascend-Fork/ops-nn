@@ -260,6 +260,8 @@ extern "C" __global__ __aicore__ void single_layer_lstm(GM_ADDR x, GM_ADDR w, GM
             SingleLayerLstmProj::CubeBoundary();
         }
     }
+    /* Narrow slabs reach the cube multiplied by 2^-32 (weights and bias); the gate planes undo it. */
+    constexpr float gateRescale = (sizeof(TIn) == sizeof(float)) ? 1.0F : SingleLayerLstmFwd::NARROW_GATE_RESCALE;
     if ASCEND_IS_AIV {
         /* ONCE PER LAUNCH, NOT ONCE PER ROW BLOCK. The image is whole-grid: every cluster's
          * cube reads all of w, so widening it again per block would redo the same bytes -- and the grid barrier inside
@@ -286,9 +288,9 @@ extern "C" __global__ __aicore__ void single_layer_lstm(GM_ADDR x, GM_ADDR w, GM
             if (tilingData.projVec != 0) {
                 const SingleLayerLstmProj::VecLayout VL2(mThis, I, H, B, T, tilingData.projVecKTile,
                                                          AscendC::GetSubBlockIdx());
-                SingleLayerLstmProj::VectorProjectDirect(xF32, wF32, bGM, igGM, base, VL2);
+                SingleLayerLstmProj::VectorProjectDirect(xF32, wF32, bGM, igGM, base, VL2, gateRescale);
             } else {
-                SingleLayerLstmProj::VectorProject(igGM, base, PL);
+                SingleLayerLstmProj::VectorProject(igGM, base, PL, gateRescale);
             }
             SingleLayerLstmProj::VectorBoundary();
 #ifndef SINGLE_LAYER_LSTM_ONLY_PHASE_A

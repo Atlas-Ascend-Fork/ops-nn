@@ -270,7 +270,8 @@ __aicore__ inline void CubeProject(AscendC::GlobalTensor<float> xGM, AscendC::Gl
 }
 
 /* Vector half: take each drained gate plane and scatter it into igates[t, row, g*H : (g+1)*H]. */
-__aicore__ inline void VectorProject(AscendC::GlobalTensor<float> igGM, uint32_t blockBase, const Layout& L)
+__aicore__ inline void VectorProject(AscendC::GlobalTensor<float> igGM, uint32_t blockBase, const Layout& L,
+                                     float gateRescale)
 {
     AscendC::LocalTensor<float> cub(AscendC::TPosition::VECOUT, L.cubOff, L.plane);
     AscendC::LocalTensor<float> sum(AscendC::TPosition::VECCALC, L.sumOff, L.plane);
@@ -315,6 +316,15 @@ __aicore__ inline void VectorProject(AscendC::GlobalTensor<float> igGM, uint32_t
                 }
                 if (L.compensated && work != 0) {
                     AscendC::Sub(sum, sum, correction, work);
+                    AscendC::PipeBarrier<PIPE_ALL>();
+                }
+                /* Undo the 2^-32 applied to W_ih when it was widened; exact and saturating. */
+                if (work != 0 && gateRescale != 1.0F) {
+                    if (L.compensated) {
+                        AscendC::Muls(sum, sum, gateRescale, work);
+                    } else {
+                        AscendC::Muls(cub, cub, gateRescale, work);
+                    }
                     AscendC::PipeBarrier<PIPE_ALL>();
                 }
                 /* A subcore owning no rows still rides EVERY round: the V2C flag is a barrier and
@@ -416,7 +426,7 @@ struct VecLayout {
  * suffices; the two-level form keeps most of it at 1 + 12/PROJ_VEC_GROUP per term. */
 __aicore__ inline void VectorProjectDirect(AscendC::GlobalTensor<float> xGM, AscendC::GlobalTensor<float> wGM,
                                            AscendC::GlobalTensor<float> bGM, AscendC::GlobalTensor<float> igGM,
-                                           uint32_t blockBase, const VecLayout& V)
+                                           uint32_t blockBase, const VecLayout& V, float gateRescale)
 {
     if (V.cw == 0) {
         return; // this AIV owns no columns; 4H < 16 puts everything on the first
@@ -509,6 +519,11 @@ __aicore__ inline void VectorProjectDirect(AscendC::GlobalTensor<float> xGM, Asc
     }
     AscendC::Sub(acc, acc, cmp, V.m * V.cw);
     AscendC::PipeBarrier<PIPE_ALL>();
+    /* Undo the 2^-32 applied to W_ih when it was widened; exact and saturating. */
+    if (gateRescale != 1.0F) {
+        AscendC::Muls(acc, acc, gateRescale, V.m * V.cw);
+        AscendC::PipeBarrier<PIPE_ALL>();
+    }
     for (uint32_t t = 0; t < V.steps; ++t) {
         for (uint32_t r = 0; r < V.mBlk; ++r) {
             AscendC::DataCopy(igGM[((t * V.batch) + blockBase + r) * V.gw + V.cBase], acc[(t * V.mBlk + r) * V.cw],
