@@ -116,7 +116,8 @@ uint32_t InitScatterElementsInfo(const CpuKernelContext& ctx, ScatterElementsCom
     info.update_value_num = indices_tensor->NumElements();
     info.update_src_num = updates_tensor->NumElements();
     KERNEL_CHECK_FALSE(info.value_dim_x2 <= info.value_dim_x3, KERNEL_STATUS_PARAM_INVALID,
-                       "The shape of input indices must be smaller than or equal to that of input updates");
+                       "Indices shape [%s] exceeds updates shape [%s].", VectorToString(info.value_dim_x2).c_str(),
+                       VectorToString(info.value_dim_x3).c_str());
     KERNEL_CHECK_FALSE(info.value_dim_num_x1 == info.value_dim_num_x2 && info.value_dim_num_x2 == info.value_dim_num_x3,
                        KERNEL_STATUS_PARAM_INVALID, "Input dim values are different; data:%ld,indices:%ld,update:%ld",
                        info.value_dim_num_x1, info.value_dim_num_x2, info.value_dim_num_x3);
@@ -226,7 +227,8 @@ uint32_t ScatterElementsCpuKernel::Compute(CpuKernelContext& ctx)
     KERNEL_HANDLE_ERROR(NormalCheck(ctx, kInputNum, kOutputNum), "ScatterElements check input or output failed");
     auto data_type = ctx.Input(0)->GetDataType();
     KERNEL_CHECK_FALSE(ctx.Input(kUpdatesInputIndex)->GetDataType() == data_type, KERNEL_STATUS_PARAM_INVALID,
-                       "Input[0] and Input[2] data types must be the same");
+                       "Input[0] dtype [%s] must match input[%u] (updates) dtype [%s].", DTypeStr(data_type).c_str(),
+                       kUpdatesInputIndex, DTypeStr(ctx.Input(kUpdatesInputIndex)->GetDataType()).c_str());
     auto indices_type = ctx.Input(1)->GetDataType();
     KERNEL_CHECK_FALSE(indices_type == DT_INT32 || indices_type == DT_INT64, KERNEL_STATUS_PARAM_INVALID,
                        "Input[1] data type[%s] is unsupported", DTypeStr(indices_type).c_str());

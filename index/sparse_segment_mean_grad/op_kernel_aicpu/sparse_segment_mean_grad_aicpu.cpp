@@ -130,15 +130,18 @@ uint32_t SparseSegmentMeanGradCpuKernel::CheckDataPara(const CpuKernelContext& c
 uint32_t SparseSegmentMeanGradCpuKernel::CheckRankPara(const CpuKernelContext& ctx) const
 {
     if (ctx.Input(kXInputIdx)->GetTensorShape()->GetDims() < kMinRank) {
-        KERNEL_LOG_ERROR("[%s] Tensor x's rank less than 1.", ctx.GetOpType().c_str());
+        KERNEL_LOG_ERROR("Input x rank %d must be at least 1 for %s.",
+                         ctx.Input(kXInputIdx)->GetTensorShape()->GetDims(), ctx.GetOpType().c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
     if (ctx.Input(kOutputDim0InputIdx)->GetTensorShape()->GetDims() != kScalarRank) {
-        KERNEL_LOG_ERROR("[%s] Tensor output_dim0 should be a scalar.", ctx.GetOpType().c_str());
+        KERNEL_LOG_ERROR("Expected a scalar output_dim0, got rank %d for %s.",
+                         ctx.Input(kOutputDim0InputIdx)->GetTensorShape()->GetDims(), ctx.GetOpType().c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
     if (ctx.Output(kYOutputIdx)->GetTensorShape()->GetDims() < kMinRank) {
-        KERNEL_LOG_ERROR("[%s] Tensor y's rank less than 1.", ctx.GetOpType().c_str());
+        KERNEL_LOG_ERROR("Output y rank %d must be at least 1 for %s.",
+                         ctx.Output(kYOutputIdx)->GetTensorShape()->GetDims(), ctx.GetOpType().c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
     return KERNEL_STATUS_OK;
@@ -152,7 +155,8 @@ uint32_t SparseSegmentMeanGradCpuKernel::CheckShapePara(const CpuKernelContext& 
     const auto yShape = ctx.Output(kYOutputIdx)->GetTensorShape();
 
     if (indicesShape->NumElements() != segmentIdsShape->NumElements()) {
-        KERNEL_LOG_ERROR("[%s] segment_ids and indices should have same size.", ctx.GetOpType().c_str());
+        KERNEL_LOG_ERROR("Indices (%ld elements) and segment_ids (%ld elements) must have equal lengths for %s.",
+                         indicesShape->NumElements(), segmentIdsShape->NumElements(), ctx.GetOpType().c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
 

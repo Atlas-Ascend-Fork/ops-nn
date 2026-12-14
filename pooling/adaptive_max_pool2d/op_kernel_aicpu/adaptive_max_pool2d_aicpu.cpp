@@ -165,15 +165,19 @@ uint32_t AdaptiveMaxPool2dOutCpuTemplate(const CpuKernelContext& ctx)
     uint64_t output_data_num = static_cast<uint64_t>(args.out_size_h * args.out_size_w);
     uint64_t output0_data_size = output_data_num * sizeof(SCALAR_T);
     if (output0_data_size > ctx.Output(kFirstOutputIndex)->GetDataSize()) {
-        KERNEL_LOG_ERROR("Adaptive_max_pool2d: output 0 size must big then [%lu], now size is [%lu].",
-                         output0_data_size, ctx.Output(kFirstOutputIndex)->GetDataSize());
+        KERNEL_LOG_ERROR("Output 0 has %lu bytes for output_size [%ld, %ld] with %zu bytes per element. "
+                         "Height and width must be positive and the buffer must hold height * width elements.",
+                         ctx.Output(kFirstOutputIndex)->GetDataSize(), args.out_size_h, args.out_size_w,
+                         sizeof(SCALAR_T));
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
     uint64_t output1_data_size = output_data_num * sizeof(INDICES_T);
     if (output1_data_size > ctx.Output(kSecondOutputIndex)->GetDataSize()) {
-        KERNEL_LOG_ERROR("Adaptive_max_pool2d: output 1 size must big then [%lu], now size is [%lu].",
-                         output1_data_size, ctx.Output(kSecondOutputIndex)->GetDataSize());
+        KERNEL_LOG_ERROR("Output 1 has %lu bytes for output_size [%ld, %ld] with %zu bytes per element. "
+                         "Height and width must be positive and the buffer must hold height * width elements.",
+                         ctx.Output(kSecondOutputIndex)->GetDataSize(), args.out_size_h, args.out_size_w,
+                         sizeof(INDICES_T));
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
@@ -212,7 +216,7 @@ uint32_t AdaptiveMaxPool2dOutCpuTemplate(const CpuKernelContext& ctx)
             dim_d = kFormatHWCIndexC;
         }
     } else {
-        KERNEL_LOG_ERROR("Format is not in [FORMAT_NHWC or FORMAT_NCHW],"
+        KERNEL_LOG_ERROR("Format is not in [FORMAT_NHWC or FORMAT_NCHW], "
                          "current input format is [%d].",
                          input_format);
         return KERNEL_STATUS_PARAM_INVALID;
@@ -291,7 +295,8 @@ uint32_t AdaptiveMaxPool2d::Compute(CpuKernelContext& ctx)
                          kAdaptiveMaxPool2d);
     std::vector<int64_t> v_output_size = attr_output_size->GetListInt();
 
-    KERNEL_LOG_INFO("AdaptiveMaxPool2d kernel,input[0]:size is [%lu];output_0:size is [%lu]; output_1:size is [%lu].",
+    KERNEL_LOG_INFO("AdaptiveMaxPool2d kernel,input[0]:size is [%lu bytes];output_0:size is [%lu bytes]; output_1:size "
+                    "is [%lu bytes].",
                     input_0->GetDataSize(), output_0->GetDataSize(), output_1->GetDataSize());
 
     KERNEL_LOG_INFO("[%s] get attr:output_size [%s].", kAdaptiveMaxPool2d, VectorToString(v_output_size).c_str());
@@ -306,7 +311,7 @@ uint32_t AdaptiveMaxPool2d::Compute(CpuKernelContext& ctx)
         case DT_FLOAT16:
             return DoCompute<Eigen::half>(ctx, indices_type);
         default:
-            KERNEL_LOG_ERROR("AdaptiveMaxPool2d kernel data type [%s] not support.", DTypeStr(data_type).c_str());
+            KERNEL_LOG_ERROR("AdaptiveMaxPool2d kernel data type [%s] is not supported.", DTypeStr(data_type).c_str());
             return KERNEL_STATUS_PARAM_INVALID;
     }
 }

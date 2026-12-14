@@ -214,7 +214,7 @@ uint32_t AvgPool1DAvgMatrixCpuKernel::Compute(CpuKernelContext& ctx)
         AVGPOOL1DAVGMATRIX_COMPUTE_CASE(DT_FLOAT, float, ctx)
         AVGPOOL1DAVGMATRIX_COMPUTE_CASE(DT_DOUBLE, double, ctx)
         default:
-            KERNEL_LOG_WARN("AvgPool1DAvgMatrix kernels does not support this data type [%d].", dt);
+            KERNEL_LOG_ERROR("AvgPool1DAvgMatrix does not support dtype [%d].", dt);
             return KERNEL_STATUS_PARAM_INVALID;
     }
     return KERNEL_STATUS_OK;

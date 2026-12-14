@@ -79,11 +79,11 @@ uint32_t BucketizeCpuKernel::BucketizeParamsCheck(CpuKernelContext& ctx)
     const auto input_sizes = input->GetTensorShape()->GetDimSizes();
     const auto output_sizes = output->GetTensorShape()->GetDimSizes();
     KERNEL_CHECK_FALSE((input_sizes == output_sizes), KERNEL_STATUS_PARAM_INVALID,
-                       "The tensor shape of input [%s] need be same with output [%s].",
+                       "The tensor shape of input [%s] must be the same as output [%s].",
                        VectorToString(input_sizes).c_str(), VectorToString(output_sizes).c_str());
     const DataType dt_output = output->GetDataType();
     KERNEL_CHECK_FALSE(((dt_output == DT_INT32) || (dt_output == DT_INT64)), KERNEL_STATUS_PARAM_INVALID,
-                       "Output data type must DT_INT32 or DT_INT64, but got data type[%s].",
+                       "Output data type must be DT_INT32 or DT_INT64, but got data type[%s].",
                        DTypeStr(dt_output).c_str());
 
     auto* attr_right = ctx.GetAttr("right");
@@ -124,7 +124,7 @@ uint32_t BucketizeCpuKernel::Compute(CpuKernelContext& ctx)
             res = out_i32 ? BucketizeCompute<double, int32_t>(ctx) : BucketizeCompute<double, int64_t>(ctx);
             break;
         default:
-            KERNEL_LOG_ERROR("Bucketize kernel data type [%s] not support.", DTypeStr(input_dtype).c_str());
+            KERNEL_LOG_ERROR("Bucketize kernel data type [%s] is not supported.", DTypeStr(input_dtype).c_str());
             return KERNEL_STATUS_PARAM_INVALID;
     }
     if (res != KERNEL_STATUS_OK) {

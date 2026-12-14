@@ -147,15 +147,15 @@ EIGEN_STRONG_INLINE KernelStatus InvalidSegmentOrder(T outIndex, T nextIndex)
     return KERNEL_STATUS_PARAM_INVALID;
 }
 
-EIGEN_STRONG_INLINE KernelStatus InvalidSegmentId()
+EIGEN_STRONG_INLINE KernelStatus InvalidSegmentId(int64_t segment)
 {
-    KERNEL_LOG_ERROR("segment ids must be >= 0");
+    KERNEL_LOG_ERROR("First segment ID must be nonnegative, got %ld.", segment);
     return KERNEL_STATUS_PARAM_INVALID;
 }
 
-EIGEN_STRONG_INLINE KernelStatus InvalidIndex()
+EIGEN_STRONG_INLINE KernelStatus InvalidIndex(size_t position, int64_t index, int64_t rows)
 {
-    KERNEL_LOG_ERROR("indices out of range.");
+    KERNEL_LOG_ERROR("Index at position %zu must be in [0, %ld), got %ld.", position, rows, index);
     return KERNEL_STATUS_PARAM_INVALID;
 }
 
@@ -183,10 +183,10 @@ template <typename T1, typename T2>
 EIGEN_STRONG_INLINE KernelStatus ValidateInputData(const T1* indices, const T2* segmentIds, size_t count, int64_t rows)
 {
     if (segmentIds[0] < 0)
-        return InvalidSegmentId();
+        return InvalidSegmentId(segmentIds[0]);
     for (size_t i = 0; i < count; ++i) {
         if ((indices[i] < 0) || (indices[i] >= rows))
-            return InvalidIndex();
+            return InvalidIndex(i, indices[i], rows);
         if ((i > 0U) && (segmentIds[i - 1U] > segmentIds[i])) {
             return InvalidSegmentOrder(segmentIds[i - 1U], segmentIds[i]);
         }
@@ -275,17 +275,20 @@ KernelStatus SparseSegmentMeanCpuKernel::SparseSegmentCheck(const CpuKernelConte
     auto indicesShape = indices->GetTensorShape();
     auto segmentIdsShape = segmentIds->GetTensorShape();
     if (xShape->GetDims() < 1) {
-        KERNEL_LOG_ERROR("[%s] Tensor x's rank less than 1.", ctx.GetOpType().c_str());
+        KERNEL_LOG_ERROR("Input x rank %d must be at least 1 for %s.", xShape->GetDims(), ctx.GetOpType().c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
     if (indicesShape->NumElements() != segmentIdsShape->NumElements()) {
-        KERNEL_LOG_ERROR("[%s] Tensor indices and segment_ids size mismatch.", ctx.GetOpType().c_str());
+        KERNEL_LOG_ERROR("Indices (%ld elements) and segment_ids (%ld elements) must have equal lengths for %s.",
+                         indicesShape->NumElements(), segmentIdsShape->NumElements(), ctx.GetOpType().c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
     if (x->GetDataType() != y->GetDataType()) {
-        KERNEL_LOG_ERROR("[%s] Tensor data type mismatch.", ctx.GetOpType().c_str());
+        KERNEL_LOG_ERROR("Input x dtype [%s] must match output y dtype [%s] for %s.",
+                         DTypeStr(x->GetDataType()).c_str(), DTypeStr(y->GetDataType()).c_str(),
+                         ctx.GetOpType().c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
@@ -335,7 +338,7 @@ KernelStatus SparseSegmentMeanCpuKernel::ComputeKernelWithType(const CpuKernelCo
     size_t start = 0, end = 1, done = 0;
     T2 segment = ids[start];
     if (segment < 0)
-        return InvalidSegmentId();
+        return InvalidSegmentId(segment);
 
     while (true) {
         T2 next = 0;
@@ -357,7 +360,7 @@ KernelStatus SparseSegmentMeanCpuKernel::ComputeKernelWithType(const CpuKernelCo
         for (size_t r = start; r < end; ++r) {
             const T1 index = indices[r];
             if (index < 0 || index >= rows) {
-                return InvalidIndex();
+                return InvalidIndex(r, index, rows);
             }
             const T* input = x + static_cast<size_t>(index) * n;
             if (r == start) {

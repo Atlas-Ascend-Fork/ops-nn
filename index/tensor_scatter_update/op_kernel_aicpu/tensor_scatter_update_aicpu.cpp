@@ -88,7 +88,8 @@ uint32_t UpdateOneOutput(const CpuKernelContextInfo& info, const UpdateOutputArg
         const bool out_of_bounds = !(args.indices_data[index_d] >= 0 &&
                                      args.indices_data[index_d] < info.x_shape->GetDimSize(j));
         if (out_of_bounds) {
-            KERNEL_LOG_ERROR("the index is out of bounds.");
+            KERNEL_LOG_ERROR("Index %ld is outside [0, %ld).", static_cast<int64_t>(args.indices_data[index_d]),
+                             info.x_shape->GetDimSize(j));
             return KERNEL_STATUS_PARAM_INVALID;
         }
         row_pos += static_cast<uint64_t>(args.indices_data[index_d]) * args.batch_strides[j];
@@ -179,14 +180,14 @@ uint32_t UpdateOutput(const CpuKernelContextInfo& info)
     const uint64_t inner_shape_nums = GetInnerShapeNums(info);
     auto* outer_shape = new (std::nothrow) uint64_t[info.index_depth];
     if (outer_shape == nullptr) {
-        KERNEL_LOG_ERROR("New memory fail.");
+        KERNEL_LOG_ERROR("Memory allocation failed.");
         return KERNEL_STATUS_PARAM_INVALID;
     }
     GetOuterShape(info, outer_shape);
 
     auto* batch_strides = new (std::nothrow) uint64_t[info.index_depth];
     if (batch_strides == nullptr) {
-        KERNEL_LOG_ERROR("New memory fail.");
+        KERNEL_LOG_ERROR("Memory allocation failed.");
         delete[] outer_shape;
         return KERNEL_STATUS_PARAM_INVALID;
     }
@@ -291,7 +292,7 @@ uint32_t IndicesCompute(const CpuKernelContextInfo& info)
         return GetComputeHooks().at(indices_type).at(params_type)(info);
     } catch (const std::out_of_range& e) {
         KERNEL_LOG_ERROR(
-            "TensorScatterUpdate op params indices and x doesn't support tensor types: [%s][%s], e.what:[%s]",
+            "TensorScatterUpdate op params indices and x do not support tensor types: [%s][%s], e.what:[%s]",
             DTypeStr(indices_type).c_str(), DTypeStr(params_type).c_str(), e.what());
         return KERNEL_STATUS_PARAM_INVALID;
     }
@@ -317,14 +318,15 @@ uint32_t TensorScatterUpdateCpukernel::GetInputAndCheck(const CpuKernelContextIn
 
     KERNEL_CHECK_FALSE((info.updates_dims - indices_outer_dims == info.x_dims - info.index_depth),
                        KERNEL_STATUS_PARAM_INVALID,
-                       "Inner dimensions of output shape must match inner dimmensions of updates shape");
+                       "Expected updates rank to equal indices outer rank %lu plus trailing rank of x %lu, got %lu.",
+                       indices_outer_dims, info.x_dims - info.index_depth, info.updates_dims);
 
     for (uint64_t i = 0; i + indices_outer_dims < info.updates_dims; ++i) {
         KERNEL_CHECK_FALSE(
             (info.updates_shape->GetDimSize(i + indices_outer_dims) == info.x_shape->GetDimSize(info.index_depth + i)),
-            KERNEL_STATUS_PARAM_INVALID,
-            "The inner %lu dimensions of output.shape must match the inner %lu dimmensions of updates.shape",
-            info.x_dims - info.index_depth, info.updates_dims - indices_outer_dims);
+            KERNEL_STATUS_PARAM_INVALID, "updates.shape[%lu]=%ld must match x.shape[%lu]=%ld.", i + indices_outer_dims,
+            info.updates_shape->GetDimSize(i + indices_outer_dims), info.index_depth + i,
+            info.x_shape->GetDimSize(info.index_depth + i));
     }
 
     return KERNEL_STATUS_OK;
@@ -333,7 +335,7 @@ uint32_t TensorScatterUpdateCpukernel::GetInputAndCheck(const CpuKernelContextIn
 uint32_t TensorScatterUpdateCpukernel::Compute(CpuKernelContext& ctx)
 {
     KERNEL_HANDLE_ERROR(NormalCheck(ctx, kInputNum, kOutputNum),
-                        "Checking TensorScatterUpdate input or output is failed.");
+                        "Checking TensorScatterUpdate input or output failed.");
     KERNEL_HANDLE_ERROR(DataTypeCheck(ctx), "The type of input is wrong!");
 
     CpuKernelContextInfo info;

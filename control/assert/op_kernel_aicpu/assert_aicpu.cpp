@@ -40,7 +40,7 @@ uint32_t AssertCpuKernel::Compute(aicpu::CpuKernelContext& ctx)
     Tensor* cond = ctx.Input(0);
     KERNEL_CHECK_NULLPTR(cond, KERNEL_STATUS_PARAM_INVALID, "Get input 0 failed.")
     KERNEL_CHECK_FALSE((cond->GetTensorShape()->GetDims() == 0), KERNEL_STATUS_PARAM_INVALID,
-                       "Input 0 should be a scalar.")
+                       "Expected input[0] (condition) to be a scalar, got rank %d.", cond->GetTensorShape()->GetDims())
     bool* cond_val = reinterpret_cast<bool*>(cond->GetData());
     if ((cond_val != nullptr) && (*cond_val)) {
         KERNEL_LOG_INFO("AssertCpuKernel compute end, op_name=Assert");

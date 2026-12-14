@@ -79,7 +79,8 @@ uint32_t InitGatherV2Info(const CpuKernelContext& ctx, GatherV2ComputeInfo& info
 
     info.batch_indices = indices->NumElements() / info.batch_size;
     KERNEL_CHECK_FALSE(MulWithoutOverflow(info.inner_size, static_cast<int64_t>(sizeof(T)), info.slice_size),
-                       KERNEL_STATUS_INNER_ERROR, "slice size over flow UINT64_MAX");
+                       KERNEL_STATUS_INNER_ERROR, "Slice size exceeds int64 range: %ld elements of %zu bytes.",
+                       info.inner_size, sizeof(T));
     return KERNEL_STATUS_OK;
 }
 

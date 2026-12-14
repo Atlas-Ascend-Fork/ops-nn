@@ -310,7 +310,7 @@ uint32_t ComputeSoftmaxV2(const CpuKernelContext& ctx)
 KernelStatus SoftmaxV2ExtraCheck(const CpuKernelContext& ctx)
 {
     if (ctx.Input(0)->GetDataType() != ctx.Output(0)->GetDataType()) {
-        KERNEL_LOG_ERROR("The data type of the input [%s] need be the same as the output [%s].",
+        KERNEL_LOG_ERROR("The data type of the input [%s] must be the same as the output [%s].",
                          DTypeStr(ctx.Input(0)->GetDataType()).c_str(), DTypeStr(ctx.Output(0)->GetDataType()).c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
@@ -318,13 +318,13 @@ KernelStatus SoftmaxV2ExtraCheck(const CpuKernelContext& ctx)
     std::vector<int64_t> input_dims = ctx.Input(0)->GetTensorShape()->GetDimSizes();
     std::vector<int64_t> output_dims = ctx.Output(0)->GetTensorShape()->GetDimSizes();
     if (input_dims.size() != output_dims.size()) {
-        KERNEL_LOG_ERROR("The data dim of the input size [%lu] need be the same as the output size [%lu].",
+        KERNEL_LOG_ERROR("The data dim of the input size [%lu] must be the same as the output size [%lu].",
                          input_dims.size(), output_dims.size());
         return KERNEL_STATUS_PARAM_INVALID;
     }
     for (size_t index = 0; index < input_dims.size(); index++) {
         if (input_dims[index] != output_dims[index]) {
-            KERNEL_LOG_ERROR("The input data dim[%lu]=%ld need be the same as the output dim[%lu]=%ld.", index,
+            KERNEL_LOG_ERROR("The input data dim[%lu]=%ld must be the same as the output dim[%lu]=%ld.", index,
                              input_dims[index], index, output_dims[index]);
             return KERNEL_STATUS_PARAM_INVALID;
         }
@@ -332,7 +332,7 @@ KernelStatus SoftmaxV2ExtraCheck(const CpuKernelContext& ctx)
 
     std::vector<int64_t> axes = ctx.GetAttr("axes")->GetListInt();
     if (axes.size() < 1) {
-        KERNEL_LOG_ERROR("The Attributes axes size is %ld, but size must grater than 0.", axes.size());
+        KERNEL_LOG_ERROR("Expected a nonempty axes attribute, got %zu elements.", axes.size());
         return KERNEL_STATUS_PARAM_INVALID;
     }
 

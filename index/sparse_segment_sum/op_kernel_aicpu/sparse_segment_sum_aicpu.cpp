@@ -118,7 +118,7 @@ KernelStatus SparseSegmentSumCpuKernel::SparseSegmentCheck(const CpuKernelContex
     auto segment_ids_shape = segment_ids->GetTensorShape();
 
     if (x_shape->GetDims() < 1) {
-        KERNEL_LOG_ERROR("[%s] Tensor x's rank less than 1.", ctx.GetOpType().c_str());
+        KERNEL_LOG_ERROR("Input x rank %d must be at least 1 for %s.", x_shape->GetDims(), ctx.GetOpType().c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
     if (x_shape->GetDimSize(0) <= 0) {
@@ -128,14 +128,17 @@ KernelStatus SparseSegmentSumCpuKernel::SparseSegmentCheck(const CpuKernelContex
     }
 
     if (indices_shape->NumElements() != segment_ids_shape->NumElements()) {
-        KERNEL_LOG_ERROR("[%s] Tensor indices&segment_ids's ranks mismatch.", ctx.GetOpType().c_str());
+        KERNEL_LOG_ERROR("Indices (%ld elements) and segment_ids (%ld elements) must have equal lengths for %s.",
+                         indices_shape->NumElements(), segment_ids_shape->NumElements(), ctx.GetOpType().c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
     auto x_data_type = x->GetDataType();
     auto y_data_type = y->GetDataType();
     if (x_data_type != y_data_type) {
-        KERNEL_LOG_ERROR("[%s] Tensor data type mismatch.", ctx.GetOpType().c_str());
+        KERNEL_LOG_ERROR("Input x dtype [%s] must match output y dtype [%s] for %s.",
+                         DTypeStr(x->GetDataType()).c_str(), DTypeStr(y->GetDataType()).c_str(),
+                         ctx.GetOpType().c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
@@ -152,11 +155,12 @@ KernelStatus SparseSegmentSumCpuKernel::SparseSegmentDataCheckWithType(const Cpu
 
     if (m >= 1) {
         if (segment_ids_ptr[0] < 0) {
-            KERNEL_LOG_ERROR("segment ids must be >= 0.");
+            KERNEL_LOG_ERROR("Segment ID must be nonnegative, got %ld.", static_cast<int64_t>(segment_ids_ptr[0]));
             return KERNEL_STATUS_PARAM_INVALID;
         }
         if (indices_ptr[0] < 0 || indices_ptr[0] >= x_dim0) {
-            KERNEL_LOG_ERROR("indices out of range.");
+            KERNEL_LOG_ERROR("Index %ld is outside [0, %ld).", static_cast<int64_t>(indices_ptr[0]),
+                             static_cast<int64_t>(x_dim0));
             return KERNEL_STATUS_PARAM_INVALID;
         }
     }
@@ -167,11 +171,12 @@ KernelStatus SparseSegmentSumCpuKernel::SparseSegmentDataCheckWithType(const Cpu
             return KERNEL_STATUS_PARAM_INVALID;
         }
         if (segment_ids_ptr[i] < 0) {
-            KERNEL_LOG_ERROR("segment ids must be >= 0.");
+            KERNEL_LOG_ERROR("Segment ID must be nonnegative, got %ld.", static_cast<int64_t>(segment_ids_ptr[i]));
             return KERNEL_STATUS_PARAM_INVALID;
         }
         if (indices_ptr[i] < 0 || indices_ptr[i] >= x_dim0) {
-            KERNEL_LOG_ERROR("indices out of range.");
+            KERNEL_LOG_ERROR("Index %ld is outside [0, %ld).", static_cast<int64_t>(indices_ptr[i]),
+                             static_cast<int64_t>(x_dim0));
             return KERNEL_STATUS_PARAM_INVALID;
         }
     }

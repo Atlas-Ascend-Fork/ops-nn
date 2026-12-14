@@ -53,11 +53,13 @@ public:
         const auto ixT = ix_->matrix<T>();
         for (int64_t n = 1; n < dimsSize; ++n) {
             bool valid = true;
+            int32_t invalidDim = 0;
             bool different = false;
             bool increasing = true;
             for (int32_t di = 0; di < dims_; ++di) {
                 if (ixT(n, di) < 0 || ixT(n, di) >= shape_[di]) {
                     valid = false;
+                    invalidDim = di;
                 }
                 int64_t diff = ixT(n, order_[di]) - ixT(n - 1, order_[di]);
                 if (diff > 0) {
@@ -68,7 +70,8 @@ public:
                 }
             }
             if (!valid) {
-                KERNEL_LOG_ERROR("Indices is out of bounds, index=%ld.", n);
+                KERNEL_LOG_ERROR("indices[%ld, %d] = %ld is outside [0, %ld).", n, invalidDim,
+                                 static_cast<int64_t>(ixT(n, invalidDim)), shape_[invalidDim]);
                 return static_cast<uint32_t>(KERNEL_STATUS_PARAM_INVALID);
             }
             if (!increasing) {
@@ -101,11 +104,13 @@ public:
                 const auto ixT = ix_->matrix<T>();
                 for (int64_t n = start; n < end; ++n) {
                     bool valid = true;
+                    int32_t invalidDim = 0;
                     bool different = false;
                     bool increasing = true;
                     for (int32_t di = 0; di < dims_; ++di) {
                         if (ixT(n, di) < 0 || ixT(n, di) >= shape_[di]) {
                             valid = false;
+                            invalidDim = di;
                         }
                         int64_t diff = ixT(n, order_[di]) - ixT(n - 1, order_[di]);
                         if (diff > 0) {
@@ -116,7 +121,8 @@ public:
                         }
                     }
                     if (!valid) {
-                        KERNEL_LOG_ERROR("Indices is out of bounds, index=%ld.", n);
+                        KERNEL_LOG_ERROR("indices[%ld, %d] = %ld is outside [0, %ld).", n, invalidDim,
+                                         static_cast<int64_t>(ixT(n, invalidDim)), shape_[invalidDim]);
                         result.store(static_cast<uint32_t>(KERNEL_STATUS_PARAM_INVALID), std::memory_order_relaxed);
                         return;
                     }
@@ -151,7 +157,8 @@ public:
         if (dimsSize > 0) {
             for (int32_t di = 0; di < dims_; ++di) {
                 if ((ixT(0, di) < 0) || (ixT(0, di) >= shape_[di])) {
-                    KERNEL_LOG_ERROR("Indices is out of bounds, index=0.");
+                    KERNEL_LOG_ERROR("indices[0, %d]=%ld is outside [0, %ld).", di, static_cast<int64_t>(ixT(0, di)),
+                                     static_cast<int64_t>(shape_[di]));
                     return KERNEL_STATUS_PARAM_INVALID;
                 }
             }
@@ -190,17 +197,20 @@ public:
                                                                                     std::int64_t end) {
             for (int64_t n = begin; n < end; ++n) {
                 bool invalidDims = false;
+                int32_t invalidDim = 0;
                 int64_t ix = 0;
                 for (int d = 0; d < dims_; ++d) {
                     const int64_t ixND = ixT(n, d);
                     if (ixND > outShape->GetDimSize(d)) {
                         invalidDims = true;
+                        invalidDim = d;
                     }
                     ix += strides[d] * ixND;
                 }
                 if (invalidDims) {
                     result.store(static_cast<uint32_t>(KERNEL_STATUS_INNER_ERROR), std::memory_order_relaxed);
-                    KERNEL_LOG_ERROR("Sparse to dense got invalid dims.");
+                    KERNEL_LOG_ERROR("indices[%ld, %d] = %ld exceeds output dimension %ld.", n, invalidDim,
+                                     static_cast<int64_t>(ixT(n, invalidDim)), outShape->GetDimSize(invalidDim));
                     return;
                 }
                 outputT(ix) = valsT(valuesScalar_ ? 0 : n);
@@ -244,16 +254,19 @@ public:
         }
         for (int64_t n = 0; n < sparseSize; ++n) {
             bool invalidDims = false;
+            int32_t invalidDim = 0;
             int64_t ix = 0;
             for (int d = 0; d < dims_; ++d) {
                 const int64_t ixND = ixT(n, d);
                 if (ixND > outShape->GetDimSize(d)) {
                     invalidDims = true;
+                    invalidDim = d;
                 }
                 ix += strides[d] * ixND;
             }
             if (invalidDims) {
-                KERNEL_LOG_ERROR("Sparse to dense got invalid dims.");
+                KERNEL_LOG_ERROR("indices[%ld, %d] = %ld exceeds output dimension %ld.", n, invalidDim,
+                                 static_cast<int64_t>(ixT(n, invalidDim)), outShape->GetDimSize(invalidDim));
                 return KERNEL_STATUS_INNER_ERROR;
             }
             outputT(ix) = valsT(valuesScalar_ ? 0 : n);
@@ -284,8 +297,7 @@ uint32_t SparseTensor::CreateSparseTensor(Tensor* ix, Tensor* tensorvals, std::v
     }
 
     if (ix->GetTensorShape()->GetDims() > kMaxIndexDims) {
-        KERNEL_LOG_ERROR("Index tensor dim size less than 2 or equal to 2, got size [%d] ",
-                         ix->GetTensorShape()->GetDims());
+        KERNEL_LOG_ERROR("Index tensor rank must be at most 2, got %d.", ix->GetTensorShape()->GetDims());
         return KERNEL_STATUS_INNER_ERROR;
     }
 
@@ -387,7 +399,7 @@ uint32_t SparseToDense(const CpuKernelContext& ctx, SparseTensor& st, const Tens
 {
     KERNEL_LOG_INFO("Start to execute SparseToDense");
     if (indices == nullptr || output == nullptr) {
-        KERNEL_LOG_ERROR("Indices or output tensor is nullptr.");
+        KERNEL_LOG_ERROR("Null checks: indices_null=%d, output_null=%d.", indices == nullptr, output == nullptr);
         return static_cast<uint32_t>(KERNEL_STATUS_PARAM_INVALID);
     }
 
@@ -430,7 +442,10 @@ KernelStatus SparseToDenseCpuKernel::ValidParam(const CpuKernelContext& ctx) con
     bool validNull = ((outputTensor == nullptr) || defaultValueTensor == nullptr || (sparseValues == nullptr) ||
                       (indicesTensor == nullptr) || (shapeTensor == nullptr));
     if (validNull) {
-        KERNEL_LOG_ERROR("Got input or output param is nullptr.");
+        KERNEL_LOG_ERROR("Null checks: outputTensor_null=%d, defaultValueTensor_null=%d, sparseValues_null=%d, "
+                         "indicesTensor_null=%d, shapeTensor_null=%d.",
+                         outputTensor == nullptr, defaultValueTensor == nullptr, sparseValues == nullptr,
+                         indicesTensor == nullptr, shapeTensor == nullptr);
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
@@ -441,11 +456,15 @@ KernelStatus SparseToDenseCpuKernel::ValidParam(const CpuKernelContext& ctx) con
     bool validShapeNull = ((defaultValueShape == nullptr) || valuesShape == nullptr || (outputShape == nullptr) ||
                            (indicesShape == nullptr));
     if (validShapeNull) {
-        KERNEL_LOG_ERROR("Got input shape is nullptr.");
+        KERNEL_LOG_ERROR(
+            "Null checks: defaultValueShape_null=%d, valuesShape_null=%d, outputShape_null=%d, indicesShape_null=%d.",
+            defaultValueShape == nullptr, valuesShape == nullptr, outputShape == nullptr, indicesShape == nullptr);
         return KERNEL_STATUS_PARAM_INVALID;
     }
     if (sparseValues->GetDataType() != defaultValueTensor->GetDataType()) {
-        KERNEL_LOG_ERROR("Values dtype and default_value dtype must be same.");
+        KERNEL_LOG_ERROR("Values dtype [%s] must match default value dtype [%s].",
+                         DTypeStr(sparseValues->GetDataType()).c_str(),
+                         DTypeStr(defaultValueTensor->GetDataType()).c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
@@ -472,8 +491,8 @@ KernelStatus SparseToDenseCpuKernel::ValidParam(const CpuKernelContext& ctx) con
     bool validIndiceType = ((indiceType != DT_INT32) && (indiceType != DT_INT64));
     bool validShapeType = ((outShapeType != DT_INT32) && (outShapeType != DT_INT64));
     if (validShapeType || validIndiceType) {
-        KERNEL_LOG_ERROR("Valid indice or output shape data type failed, indiceType [%d], shapeType [%d].",
-                         static_cast<int>(indiceType), static_cast<int>(outShapeType));
+        KERNEL_LOG_ERROR("Invalid indices dtype [%d] or output shape dtype [%d].", static_cast<int>(indiceType),
+                         static_cast<int>(outShapeType));
         return KERNEL_STATUS_PARAM_INVALID;
     }
 
@@ -540,7 +559,7 @@ uint32_t SparseToDenseCpuKernel::SetDefaultValue(const CpuKernelContext& ctx, co
 {
     auto typeSize = GetSizeByDataType(static_cast<DataType>(outputTensor->GetDataType()));
     if (typeSize < 1) {
-        KERNEL_LOG_ERROR("Don't support output tensor types");
+        KERNEL_LOG_ERROR("Unsupported output tensor dtype [%s].", DTypeStr(outputTensor->GetDataType()).c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
     char* defaultValueAddr = PtrToPtr<void, char>(defaultValueTensor->GetData());
@@ -605,7 +624,7 @@ uint32_t SparseToDenseCpuKernel::Compute(CpuKernelContext& ctx)
             denseShape.emplace_back(tempDim[index]);
         }
         if (denseShape[index] < 0) {
-            KERNEL_LOG_ERROR("Output_shape value [%ld] is invalid.", denseShape[index]);
+            KERNEL_LOG_ERROR("output_shape[%zu] must be nonnegative, got %ld.", index, denseShape[index]);
             return static_cast<uint32_t>(KERNEL_STATUS_PARAM_INVALID);
         }
         order.push_back(denseShape[index]);
@@ -638,7 +657,7 @@ uint32_t SparseToDenseCpuKernel::Compute(CpuKernelContext& ctx)
     }
 
     if (SparseToDense(ctx, st, indicesTensor, outputTensor) != static_cast<uint32_t>(KERNEL_STATUS_OK)) {
-        KERNEL_LOG_ERROR("Sparse_to_dense excute failed.");
+        KERNEL_LOG_ERROR("SparseToDense execution failed.");
         return static_cast<uint32_t>(KERNEL_STATUS_PARAM_INVALID);
     }
     return static_cast<uint32_t>(KERNEL_STATUS_OK);

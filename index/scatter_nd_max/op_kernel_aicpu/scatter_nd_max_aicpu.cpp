@@ -42,7 +42,7 @@ namespace aicpu {
 uint32_t ScatterNdMaxCpuKernel::Compute(CpuKernelContext& ctx)
 {
     KERNEL_HANDLE_ERROR(NormalCheck(ctx, kScatterNdMaxInputNum, kScatterNdMaxOutputNum),
-                        "ScatterNdMax check input or output is failed.");
+                        "ScatterNdMax check input or output failed.");
     Tensor* input_data = ctx.Input(0);
     Tensor* input_indices = ctx.Input(1);
     auto data_type = input_data->GetDataType();
@@ -105,7 +105,7 @@ uint32_t ScatterNdMaxCpuKernel::InitScatterNdMaxOutput(const CpuKernelContext& c
                 auto input_ptr = input_ref + data_base;
                 auto mem_ret = memcpy_s(output_ptr, copy_bytes, input_ptr, copy_bytes);
                 if (mem_ret != EOK) {
-                    KERNEL_LOG_ERROR("Initial memory copy failed[%d].Offerst is %ld, copy size is %lu", mem_ret,
+                    KERNEL_LOG_ERROR("Initial memory copy failed [%d]. Offset is %ld, copy size is %lu", mem_ret,
                                      data_base, copy_bytes);
                     work_ret = KERNEL_STATUS_INNER_ERROR;
                     return;
@@ -138,13 +138,14 @@ uint32_t ScatterNdMaxCpuKernel::CheckScatterNdMaxShapeAndData(const CpuKernelCon
 
     for (size_t i = 0; i < value_dim_num_ref; i++) {
         if (value_dim_ref[i] != value_dim_output[i]) {
-            KERNEL_LOG_ERROR("The data shape of the input need be the same as the output");
+            KERNEL_LOG_ERROR("Dimension %zu must match: input %ld, output %ld.", i, value_dim_ref[i],
+                             value_dim_output[i]);
             return KERNEL_STATUS_PARAM_INVALID;
         }
     }
     for (int64_t i = 0; i < indices_value_num; i++) {
         if (input_indices[i] < 0) {
-            KERNEL_LOG_ERROR("Indices exist element which less than 0.");
+            KERNEL_LOG_ERROR("indices[%ld] must be nonnegative, got %ld.", i, static_cast<int64_t>(input_indices[i]));
             return KERNEL_STATUS_PARAM_INVALID;
         }
     }
@@ -164,7 +165,7 @@ uint32_t ScatterNdMaxCpuKernel::DoScatterNdMaxCompute(CpuKernelContext& ctx)
     KERNEL_CHECK_FALSE((CheckScatterNdMaxShapeAndData<TI>(ctx) == KERNEL_STATUS_OK), KERNEL_STATUS_PARAM_INVALID,
                        "CheckShapeAndData failed.");
     KERNEL_CHECK_FALSE((shape_indices->GetDims() >= 1), KERNEL_STATUS_PARAM_INVALID,
-                       "Indices tensor dims must be greater than or equal to 1.");
+                       "Indices rank must be at least 1, got %d.", shape_indices->GetDims());
 
     int64_t total_value_num = ctx.Input(0)->NumElements();
     std::vector<int64_t> value_dim_indices = shape_indices->GetDimSizes();
@@ -193,7 +194,8 @@ uint32_t ScatterNdMaxCpuKernel::DoScatterNdMaxCompute(CpuKernelContext& ctx)
         for (int64_t j = 0; j < indices_unit_rank; ++j) {
             int64_t index = input_indices[i * indices_unit_rank + j];
             if (index < 0 || index >= value_dim_ref[j]) {
-                KERNEL_LOG_ERROR("The indices[%ld] is so big or small", index);
+                KERNEL_LOG_ERROR("Input[1] (indices) at tuple %ld, axis %ld must be in [0, %ld), got %ld.", i, j,
+                                 value_dim_ref[j], index);
                 return KERNEL_STATUS_PARAM_INVALID;
             }
             offset += index * dims_to_count[j];

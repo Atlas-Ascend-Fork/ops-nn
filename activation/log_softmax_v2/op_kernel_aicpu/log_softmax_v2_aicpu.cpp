@@ -195,18 +195,21 @@ KernelStatus LogSoftmaxV2CpuKernel::LogSoftmaxV2Check(const CpuKernelContext& ct
     KERNEL_CHECK_NULLPTR(ctx.Output(0)->GetData(), KERNEL_STATUS_PARAM_INVALID, "get output failed.");
     KERNEL_CHECK_NULLPTR(ctx.GetAttr("axes"), KERNEL_STATUS_PARAM_INVALID, "get axes failed.");
     std::vector<std::int64_t> axes_data = ctx.GetAttr("axes")->GetListInt();
-    KERNEL_CHECK_FALSE((axes_data.size() == 1), KERNEL_STATUS_PARAM_INVALID, "axes is out of shape");
+    KERNEL_CHECK_FALSE((axes_data.size() == 1), KERNEL_STATUS_PARAM_INVALID, "Expected one axis, got %zu.",
+                       axes_data.size());
     int64_t axes = axes_data[0];
     if (ctx.Input(0)->GetTensorShape()->GetDims() > 0) {
         KERNEL_CHECK_FALSE((axes < ctx.Input(0)->GetTensorShape()->GetDims()), KERNEL_STATUS_PARAM_INVALID,
-                           "axes is larger than input dims - 1");
+                           "Axis %ld is outside the valid interval [-rank, rank) for input rank %d.",
+                           static_cast<int64_t>(axes), ctx.Input(0)->GetTensorShape()->GetDims());
         KERNEL_CHECK_FALSE((axes >= -ctx.Input(0)->GetTensorShape()->GetDims()), KERNEL_STATUS_PARAM_INVALID,
-                           "axes is lower than -input dims");
+                           "Axis %ld is outside the valid interval [-rank, rank) for input rank %d.",
+                           static_cast<int64_t>(axes), ctx.Input(0)->GetTensorShape()->GetDims());
     }
     std::vector<int64_t> shape_input = ctx.Input(0)->GetTensorShape()->GetDimSizes();
     std::vector<int64_t> shape_output = ctx.Output(0)->GetTensorShape()->GetDimSizes();
     KERNEL_CHECK_FALSE((shape_input.size() == shape_output.size()), KERNEL_STATUS_PARAM_INVALID,
-                       "The output shape size should be same as the input shape size");
+                       "Input rank %zu must match output rank %zu.", shape_input.size(), shape_output.size());
     return KERNEL_STATUS_OK;
 }
 
