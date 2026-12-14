@@ -261,6 +261,12 @@ static bool IfUseGatherElementsV2(const aclTensor* selfContiguous, const aclTens
     // shape检查
     auto indexShape = indexContiguous->GetViewShape();
     auto selfShape = selfContiguous->GetViewShape();
+    // GatherElementsV2 only supports int32 indices and gather-axis sizes.
+    // Keep the original index dtype on the GatherElements fallback for large axes.
+    if (socVersionCheck && selfShape.GetDim(dim) > INT_MAX_NUM) {
+        dtypeAndSocCheckFlag = false;
+        return false;
+    }
     int64_t indexShapeProduct = 1;
     int64_t selfShapeProduct = 1;
     bool dimCheck = true;
