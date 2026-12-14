@@ -423,9 +423,11 @@ __aicore__ inline void ComputeUniqueIdTimes(LocalTensor<int32_t>& noDupRes, uint
     WaitFlag<HardEvent::V_S>(eventIDVToS);
 }
 
+constexpr uint64_t DMA_STRIDE_MAX_BYTES = 0xFFFFFFFFULL; // DataCopyExtParams 的块间 stride 字段为 32 位（字节）
+
 template <typename T>
 __aicore__ inline void CopyIn(LocalTensor<T> dstLocal, GlobalTensor<T> srcGm, uint64_t offset, uint32_t nBurst,
-                              uint32_t copyLen, uint32_t srcStride = 0, uint32_t dstStride = 0)
+                              uint32_t copyLen, uint64_t srcStride = 0, uint64_t dstStride = 0)
 {
     DataCopyPadExtParams<T> dataCopyPadExtParams;
     dataCopyPadExtParams.isPad = false;
@@ -433,23 +435,43 @@ __aicore__ inline void CopyIn(LocalTensor<T> dstLocal, GlobalTensor<T> srcGm, ui
     dataCopyPadExtParams.rightPadding = 0;
     dataCopyPadExtParams.paddingValue = 0;
 
+    // 块间跨步（字节）超过 DMA 32 位字段表达范围时，退化为逐块搬运（块布局与跨步拷贝一致），偏移全程 64 位
+    if (nBurst > 1 && (srcStride * sizeof(T) > DMA_STRIDE_MAX_BYTES || dstStride * sizeof(T) > DMA_STRIDE_MAX_BYTES)) {
+        for (uint32_t i = 0; i < nBurst; ++i) {
+            DataCopyExtParams oneExt{static_cast<uint16_t>(1), static_cast<uint32_t>(copyLen * sizeof(T)), 0, 0, 0};
+            DataCopyPad(dstLocal[static_cast<int64_t>(i) * static_cast<int64_t>(copyLen + dstStride)],
+                        srcGm[offset + i * (copyLen + srcStride)], oneExt, dataCopyPadExtParams);
+        }
+        return;
+    }
+
     DataCopyExtParams dataCoptExtParams;
-    dataCoptExtParams.blockCount = nBurst;               // 连续传输块个数
-    dataCoptExtParams.blockLen = copyLen * sizeof(T);    // 每块大小
-    dataCoptExtParams.srcStride = srcStride * sizeof(T); // 源地址相邻块间隔
-    dataCoptExtParams.dstStride = dstStride * sizeof(T); // 目的地址相邻块间隔
+    dataCoptExtParams.blockCount = nBurst;                                      // 连续传输块个数
+    dataCoptExtParams.blockLen = copyLen * sizeof(T);                           // 每块大小
+    dataCoptExtParams.srcStride = static_cast<uint32_t>(srcStride * sizeof(T)); // 源地址相邻块间隔
+    dataCoptExtParams.dstStride = static_cast<uint32_t>(dstStride * sizeof(T)); // 目的地址相邻块间隔
     DataCopyPad(dstLocal, srcGm[offset], dataCoptExtParams, dataCopyPadExtParams);
 }
 
 template <typename T>
 __aicore__ inline void CopyOut(GlobalTensor<T> dstGm, LocalTensor<T> srcLocal, uint64_t offset, uint32_t nBurst,
-                               uint32_t copyLen, uint32_t srcStride = 0, uint32_t dstStride = 0)
+                               uint32_t copyLen, uint64_t srcStride = 0, uint64_t dstStride = 0)
 {
+    // 块间跨步（字节）超过 DMA 32 位字段表达范围时，退化为逐块搬运（块布局与跨步拷贝一致），偏移全程 64 位
+    if (nBurst > 1 && (srcStride * sizeof(T) > DMA_STRIDE_MAX_BYTES || dstStride * sizeof(T) > DMA_STRIDE_MAX_BYTES)) {
+        for (uint32_t i = 0; i < nBurst; ++i) {
+            DataCopyExtParams oneExt{static_cast<uint16_t>(1), static_cast<uint32_t>(copyLen * sizeof(T)), 0, 0, 0};
+            DataCopyPad(dstGm[offset + i * (copyLen + dstStride)],
+                        srcLocal[static_cast<int64_t>(i) * static_cast<int64_t>(copyLen + srcStride)], oneExt);
+        }
+        return;
+    }
+
     DataCopyExtParams dataCoptExtParams;
     dataCoptExtParams.blockCount = nBurst;
     dataCoptExtParams.blockLen = copyLen * sizeof(T);
-    dataCoptExtParams.srcStride = srcStride * sizeof(T);
-    dataCoptExtParams.dstStride = dstStride * sizeof(T);
+    dataCoptExtParams.srcStride = static_cast<uint32_t>(srcStride * sizeof(T));
+    dataCoptExtParams.dstStride = static_cast<uint32_t>(dstStride * sizeof(T));
     DataCopyPad(dstGm[offset], srcLocal, dataCoptExtParams);
 }
 

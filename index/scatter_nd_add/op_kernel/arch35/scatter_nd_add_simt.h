@@ -34,16 +34,16 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SimtCom
         TYPE_T quotient = Simt::UintDiv(globalIdx, magic, shift);
         TYPE_T currIndiceIdx = quotient * rankSize;
         TYPE_T scatterAxisIdx = globalIdx - quotient * sliceSize;
-        INDICES_T idx = 0;
+        int64_t idx = 0;
         bool outOfBound = false;
         for (TYPE_T dim = 0; dim < rankSize; ++dim) {
             INDICES_T indiceVal = idxLocalAddr[currIndiceIdx + dim - indiceOffSet];
             outOfBound |= static_cast<TYPE_T>(indiceVal) >= outputShapeAddr[dim];
-            idx += indiceVal * strideListAddr[dim];
+            idx += static_cast<int64_t>(indiceVal) * static_cast<int64_t>(strideListAddr[dim]);
         }
         if (!outOfBound) {
             if (idx >= 0 && idx < varInAxis) { // 索引越界
-                uint64_t dstIndex = static_cast<uint64_t>(idx * sliceSize + scatterAxisIdx);
+                uint64_t dstIndex = static_cast<uint64_t>(idx) * sliceSize + scatterAxisIdx;
                 if constexpr (IsSameType<PARAMS_T, bool>::value) {
                     PARAMS_T value = xLocalAddr[index];
                     if (value > 0) {
@@ -71,7 +71,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SimtCom
         INDICES_T idx = idxGmAddr[currIndiceIdx];
 
         if (idx >= 0 && idx < varInAxis) {
-            uint64_t dstOffet = static_cast<uint64_t>(idx * sliceSize + scatterAxisIdx);
+            uint64_t dstOffet = static_cast<uint64_t>(idx) * sliceSize + scatterAxisIdx;
             if constexpr (IsSameType<PARAMS_T, bool>::value) {
                 PARAMS_T value = xLocalAddr[index];
                 if (value > 0) {

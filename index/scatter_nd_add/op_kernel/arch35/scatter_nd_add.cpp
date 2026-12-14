@@ -436,7 +436,7 @@ __aicore__ inline void int32VarUnderUint32ScatterNdAddTemplate(GM_ADDR x, GM_ADD
     } else {
         if (tilingData.isSort == 1) {
             if (tilingData.indiceCastMode == CAST_0) {
-                ScatterNdAddSimtSort<int32_t, DTYPE_INDICES, uint32_t, DTYPE_INDICES, CAST_1> op(tilingData, pipe);
+                ScatterNdAddSimtSort<int32_t, DTYPE_INDICES, uint32_t, DTYPE_INDICES, CAST_0> op(tilingData, pipe);
                 op.Init(x, indices, updates, y, workspace);
                 op.Process();
             } else if (tilingData.indiceCastMode == CAST_1) {

@@ -519,3 +519,21 @@ TEST_F(SparseToDenseTiling, test_tiling_parse_core_num_zero_failed)
 
     EXPECT_NE(tiling_parse_func(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
 }
+
+// indices 元素数(numValues*numDims)超过 INT32_MAX 时应选 64 位模板(tilingKey 1000010)
+TEST_F(SparseToDenseTiling, test_tiling_ascendc_huge_indices_select_64bit_template)
+{
+    gert::StorageShape shape1 = {{2147483648, 2}, {2147483648, 2}}; // 2^31 行 × 2 列 = 2^32 > INT32_MAX
+    gert::StorageShape shape2 = {{2}, {2}};
+    gert::StorageShape shape3 = {{2147483648}, {2147483648}};
+    gert::StorageShape shape4 = {{1}, {1}};
+    gert::StorageShape outputshape = {{4194304, 1}, {4194304, 1}};
+    int64_t output_dim = 2;
+    int32_t output_shape_value[output_dim] = {4194304, 1};
+    string expectTilingData = "2 65536 65536 65536 65536 1 1 33554432 33554432 64 64 1 ";
+    uint64_t tilingKeyValue = 1000010;
+
+    ExecuteTestCase<int32_t>(ge::DT_INT32, ge::DT_INT32, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, shape1, shape2,
+                             shape3, shape4, outputshape, false, tilingKeyValue, expectTilingData, output_shape_value,
+                             output_dim, ge::GRAPH_SUCCESS);
+}
