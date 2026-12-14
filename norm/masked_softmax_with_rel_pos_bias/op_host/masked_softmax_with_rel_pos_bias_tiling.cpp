@@ -155,6 +155,7 @@ protected:
 
 private:
     ge::graphStatus CheckOutShape();
+    ge::graphStatus CheckOutContiguous();
     ge::graphStatus CheckDtypeConsistency();
     ge::graphStatus GetXTensorDims(const gert::StorageShape* x_shape);
     ge::graphStatus GetAttenMaskTensorDims(const gert::StorageShape* attention_shape);
@@ -256,6 +257,57 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::CheckOutShape()
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "y",
                                                  (std::to_string(y_shape->GetStorageShape().GetDimNum()) + "D").c_str(),
                                                  "the rank of y must be 4 or 5, matching x");
+        return ge::GRAPH_FAILED;
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+// 把各维步长拼成 "[s0, s1, ...]"（第 0 维在前），用于 EZ0028 报错中的 actual / expected
+static std::string StridesToString(const std::vector<std::string>& strides)
+{
+    std::string str = "[";
+    for (size_t i = 0; i < strides.size(); ++i) {
+        if (i != 0) {
+            str += ", ";
+        }
+        str += strides[i];
+    }
+    return str + "]";
+}
+
+// 输出连续性校验。接口约定 y 仅支持连续 Tensor。def 中输出虽然声明了 AutoContiguous，但框架按 def 自动生成的
+// aclnn 接口只对输入执行转连续（aclnnContiguous），对输出不做处理；而 kernel 按连续布局写入、不遵循输出步长。
+// 因此非连续输出必须在此拒绝，否则结果错误，零步长的广播视图还会越过输出存储越界写。
+// aclnn 接口下 tiling 取到的输出张量，其存储形状与原始形状均为视图形状（框架 NnopbaseSaveTensor 的行为），
+// 是否连续只能由步长判断：输出未携带步长（OutputIsView 为 false）时视为连续；携带步长时按原始形状逐维计算
+// 连续步长并比较。大小为 1 的维度不影响内存布局，不参与比较；存储偏移已计入输出地址，不参与判定。
+ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::CheckOutContiguous()
+{
+    if (!context_->OutputIsView(Y_OUTPUT_INDEX)) {
+        return ge::GRAPH_SUCCESS;
+    }
+    const gert::Stride* yStride = context_->GetOutputStride(Y_OUTPUT_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, yStride);
+    const gert::StorageShape* yShape = context_->GetOutputShape(Y_OUTPUT_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, yShape);
+    const gert::Shape& yViewShape = yShape->GetOriginShape();
+    const size_t dimNum = yViewShape.GetDimNum();
+    std::vector<std::string> actualStrides(dimNum);
+    std::vector<std::string> expectedStrides(dimNum);
+    int64_t contiguousStride = 1;
+    bool isContiguous = true;
+    for (size_t i = dimNum; i-- > 0;) {
+        const bool hasStride = i < yStride->GetDimNum();
+        actualStrides[i] = hasStride ? std::to_string(yStride->GetStride(i)) : "N/A";
+        expectedStrides[i] = std::to_string(contiguousStride);
+        if (yViewShape.GetDim(i) != 1 && (!hasStride || yStride->GetStride(i) != contiguousStride)) {
+            isContiguous = false;
+        }
+        contiguousStride *= yViewShape.GetDim(i);
+    }
+    if (!isContiguous) {
+        OP_LOGE_FOR_INVALID_STRIDE(context_->GetNodeName(), "y", StridesToString(actualStrides).c_str(),
+                                   StridesToString(expectedStrides).c_str());
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -535,6 +587,11 @@ ge::graphStatus MaskedSoftmaxWithRelPosBiasBaseTiling::GetShapeAttrsInfo()
 
     // 对outputshape的校验
     if (CheckOutShape() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+
+    // 对输出连续性的校验：y 仅支持连续 Tensor
+    if (CheckOutContiguous() != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
 

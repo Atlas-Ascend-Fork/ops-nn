@@ -20,6 +20,11 @@
  *   - small segment (<= FLAT_SEG_MAX_ELEMENTS, e.g. lists of 0-dim scalars): launches a
  *     single VF for the whole segment in which every thread resolves its own tensor via
  *     the tiling prefix table, removing the serial per-tensor VF_CALL chain.
+ *
+ * The small-segment VF receives the prefix table through a per-core UB buffer filled by the
+ * scalar side. It must not read the table through the kernel argument `tiling`: a kernel that
+ * is compiled at run time for a static input shape folds the tiling data into constants and
+ * passes a null pointer for that argument, so the VF would access an invalid GM address.
  */
 
 #ifndef FOREACH_COSH_SIMT_H
@@ -52,6 +57,10 @@ constexpr int64_t UNROLL_COUNT = 8;
 // negligible while the single launch removes the serial per-tensor VF_CALL chain that
 // dominates small tensor lists (measured ~0.7us per tensor before this change)
 constexpr int64_t FLAT_SEG_MAX_ELEMENTS = 4096;
+
+// per-core UB buffer holding tensorStarts[0..tensorCount] for the small-segment VF;
+// sized for the largest supported list and rounded up to the 32-byte alignment InitBuffer needs
+constexpr uint32_t FLAT_STARTS_BUF_BYTES = ((FOREACH_COSH_MAX_TENSOR_NUM + 1) * sizeof(int64_t) + 31U) / 32U * 32U;
 
 /**
  * \brief Get the GM address of the idx-th tensor in a TensorList
@@ -129,16 +138,15 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void ForeachCoshTensorSeg
 
 /**
  * \brief VF over a whole small core segment, crossing tensor boundaries
- *        (small-list path): every thread locates its own tensor through the tiling
- *        prefix table, so a N-tensor list costs one VF launch instead of N
+ *        (small-list path): every thread locates its own tensor through the prefix
+ *        table in the per-core UB buffer, so a N-tensor list costs one VF launch instead of N
  */
 template <typename T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void ForeachCoshFlatSegSimt(int64_t coreStart, int64_t coreEnd,
                                                                                    GM_ADDR xList, GM_ADDR yList,
-                                                                                   GM_ADDR tiling)
+                                                                                   __ubuf__ int64_t* tensorStarts,
+                                                                                   int32_t tensorCount)
 {
-    __gm__ const ForeachCoshTilingData* tilingGm = reinterpret_cast<__gm__ const ForeachCoshTilingData*>(tiling);
-    const int32_t tensorCount = tilingGm->tensorCount;
     const int64_t stride = static_cast<int64_t>(AscendC::Simt::GetThreadNum());
     for (int64_t flat = coreStart + static_cast<int64_t>(AscendC::Simt::GetThreadIdx()); flat < coreEnd;
          flat += stride) {
@@ -148,13 +156,13 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void ForeachCoshFlatSegSi
         int32_t hi = tensorCount - 1;
         while (lo < hi) {
             const int32_t mid = (lo + hi + 1) >> 1;
-            if (tilingGm->tensorStarts[mid] <= flat) {
+            if (tensorStarts[mid] <= flat) {
                 lo = mid;
             } else {
                 hi = mid - 1;
             }
         }
-        const int64_t localIdx = flat - tilingGm->tensorStarts[lo];
+        const int64_t localIdx = flat - tensorStarts[lo];
         __gm__ T* xData = SimtGetTensorAddr<T>(xList, lo);
         __gm__ T* yData = SimtGetTensorAddr<T>(yList, lo);
         yData[localIdx] = FromFloat32<T>(coshf(ToFloat32<T>(xData[localIdx])));
@@ -194,8 +202,20 @@ __aicore__ inline void Process(GM_ADDR x, GM_ADDR y, GM_ADDR tiling, const Forea
     }
 
     if (coreEnd - coreStart <= FLAT_SEG_MAX_ELEMENTS) {
+        // Copy the prefix table into a per-core UB buffer for the flat VF (see the file head):
+        // the scalar side owns the copy, so neither the VF nor this code dereferences `tiling`.
+        TPipe pipe;
+        TBuf<TPosition::VECCALC> startsBuf;
+        pipe.InitBuffer(startsBuf, FLAT_STARTS_BUF_BYTES);
+        LocalTensor<int64_t> startsLocal = startsBuf.Get<int64_t>();
+        const int32_t tensorCount = tilingData->tensorCount;
+        for (int32_t i = 0; i <= tensorCount; ++i) {
+            startsLocal.SetValue(i, tilingData->tensorStarts[i]);
+        }
+        DataSyncBarrier<MemDsbT::UB>();
         AscendC::Simt::VF_CALL<ForeachCoshFlatSegSimt<T>>(AscendC::Simt::Dim3(THREAD_NUM), coreStart, coreEnd, x, y,
-                                                          tiling);
+                                                          reinterpret_cast<__ubuf__ int64_t*>(startsLocal.GetPhyAddr()),
+                                                          tensorCount);
         return;
     }
 
