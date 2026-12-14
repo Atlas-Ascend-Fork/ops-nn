@@ -252,11 +252,13 @@ TEST_F(InplaceApplyAdagradDATilingTest, tiling_non_scalar_control_input_rejected
     DoTilingTest(ge::DT_FLOAT, ge::DT_INT32, varShape, scalarShape, false, ge::GRAPH_FAILED);
 }
 
-TEST_F(InplaceApplyAdagradDATilingTest, tiling_unsupported_format_rejected)
+TEST_F(InplaceApplyAdagradDATilingTest, tiling_linear_format_accepted)
 {
+    // format 校验已移除（同 softsign_grad 修复方案）：NCHW 等线性格式与 ND 内存等价，
+    // 平铺逐元素计算正确，tiling 应成功
     gert::StorageShape varShape = {{1, 2, 3, 4}, {1, 2, 3, 4}};
     gert::StorageShape scalarShape = {{1}, {1}};
-    DoTilingTest(ge::DT_FLOAT, ge::DT_INT32, varShape, scalarShape, false, ge::GRAPH_FAILED, ge::DT_UNDEFINED, nullptr,
+    DoTilingTest(ge::DT_FLOAT, ge::DT_INT32, varShape, scalarShape, false, ge::GRAPH_SUCCESS, ge::DT_UNDEFINED, nullptr,
                  ge::FORMAT_NCHW);
 }
 
@@ -295,25 +297,22 @@ TEST_F(InplaceApplyAdagradDATilingTest, tiling_each_linked_input_dtype_mismatch_
     }
 }
 
-TEST_F(InplaceApplyAdagradDATilingTest, tiling_each_input_format_rejected)
+TEST_F(InplaceApplyAdagradDATilingTest, tiling_each_input_format_accepted)
 {
+    // format 校验已移除：任一端口 NCHW 均应放行；标量端口保持 [1] 形状
+    // （NCHW 仅为 1 元素缓冲的格式标签，shape 校验与 format 无关）
     gert::StorageShape varShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
     gert::StorageShape scalarShape = {{1}, {1}};
-    gert::StorageShape rankFourScalarShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
     for (int32_t i = 0; i < 8; ++i) {
         SCOPED_TRACE("input index " + std::to_string(i));
         AdagradDATilingOverrides overrides;
         overrides.formatInputIndex = i;
-        if (i >= 4) {
-            overrides.shapeInputIndex = i;
-            overrides.inputShape = &rankFourScalarShape;
-        }
-        DoTilingTest(ge::DT_FLOAT, ge::DT_INT32, varShape, scalarShape, false, ge::GRAPH_FAILED, ge::DT_UNDEFINED,
+        DoTilingTest(ge::DT_FLOAT, ge::DT_INT32, varShape, scalarShape, false, ge::GRAPH_SUCCESS, ge::DT_UNDEFINED,
                      nullptr, ge::FORMAT_ND, overrides);
     }
 }
 
-TEST_F(InplaceApplyAdagradDATilingTest, tiling_each_output_format_rejected)
+TEST_F(InplaceApplyAdagradDATilingTest, tiling_each_output_format_accepted)
 {
     gert::StorageShape varShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
     gert::StorageShape scalarShape = {{1}, {1}};
@@ -321,7 +320,7 @@ TEST_F(InplaceApplyAdagradDATilingTest, tiling_each_output_format_rejected)
         SCOPED_TRACE("output index " + std::to_string(i));
         AdagradDATilingOverrides overrides;
         overrides.formatOutputIndex = i;
-        DoTilingTest(ge::DT_FLOAT, ge::DT_INT32, varShape, scalarShape, false, ge::GRAPH_FAILED, ge::DT_UNDEFINED,
+        DoTilingTest(ge::DT_FLOAT, ge::DT_INT32, varShape, scalarShape, false, ge::GRAPH_SUCCESS, ge::DT_UNDEFINED,
                      nullptr, ge::FORMAT_ND, overrides);
     }
 }
