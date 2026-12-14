@@ -95,6 +95,20 @@ __aicore__ inline void RoundToInput(Micro::RegTensor<float>& value, Micro::MaskR
     }
 }
 
+/* The cuDNN-aligned recurrence narrows the four gate gradients and f*dc to the IO dtype at every
+ * IO dtype but float: cuDNN's fp16 and bf16 backward kernels both store them in the IO dtype (F2FP /
+ * F2FP.BF16 in their SASS) before they feed the W_hh product and the dx / dw reductions. This is
+ * the one place where bf16 intermediates are narrowed inside the recurrence. */
+template <typename T>
+__aicore__ inline void RoundGateGrad(Micro::RegTensor<float>& value, Micro::MaskReg& mask)
+{
+    if constexpr (!std::is_same<T, float>::value) {
+        Micro::RegTensor<T> narrow;
+        Micro::Cast<T, float, LSTM_CAST_DOWN_TRAIT>(narrow, value, mask);
+        Micro::Cast<float, T, LSTM_CAST_UP_TRAIT>(value, narrow, mask);
+    }
+}
+
 // A non-finite running sum has no finite rounding residual. Keep its IEEE
 // value in sum; do not let Inf-Inf in the correction poison later additions.
 __aicore__ inline void ClearNonFiniteCompensation(Micro::RegTensor<float>& comp, Micro::MaskReg& mask)
@@ -495,6 +509,17 @@ private:
         CopyInBlockPlane(layout_.tanhOff, tanhGm_, hidden_, blkA0_);
         CopyInBlockPlane(layout_.cOff, cGm_, hidden_, blkA0_);
         CopyInBlockPlane(layout_.hOff, hGm_, hidden_, blkA0_);
+        if constexpr (!std::is_same<T, float>::value) {
+            /* The forward op saves tanh(c) narrowed to T. The recurrence divides that value into
+             * `1 - tanh^2`, which is tiny wherever c saturates, so the narrowing error is amplified
+             * on exactly those lanes. Rebuild tanh(c) in fp32 from the saved c instead; the dtype
+             * of c itself is the caller's and is not changed here. */
+            PipeSync<AscendC::HardEvent::MTE2_V>();
+            const int64_t tanhRows = static_cast<int64_t>(blkSteps_) * bCur_;
+            const int64_t tanhPitch = AlignUpI64(static_cast<int64_t>(hidden_) * FP32_SIZE, UB_BLOCK_BYTES) / FP32_SIZE;
+            AscendC::Tanh(UbTensor<float>(layout_.tanhOff), UbTensor<float>(layout_.cOff), tanhRows * tanhPitch);
+            AscendC::PipeBarrier<PIPE_V>();
+        }
         /* The step just outside the block, on the side the recurrence came from. At lt0 == 0 that
          * is the caller's initial state; otherwise it is a row of the histories. */
         if (blkLt0_ == 0) {
@@ -631,74 +656,43 @@ private:
                          * more per element in the recurrence's inner loop. The reason is the data:
                          * every failing case sits in the unsaturated band where the product form is
                          * 1.4x worse. Revisit only with a saturated case that fails here. */
-                        // dh_t, dc_t
+                        /* cuDNN-aligned recurrence (fp16 persistent path; sm_80 SASS of cuDNN 9.20).
+                         * dh_t and dc_t stay FP32 for every IO dtype. Only the four gate gradients
+                         * and f*dc are narrowed to the IO dtype, each once, at the end of the step.
+                         * tanhR is tanh(c) rebuilt in FP32 from the saved c (see StageBlock).
+                         * Association follows cuDNN:
+                         *   dc = dcN + (1 - tanh^2) * (o * dh)
+                         *   do = (dh * tanh) * (o * (1 - o)),   dg = (i * dc) * (1 - g^2)
+                         *   di = (g * dc) * (i * (1 - i)),      df = (c_prev * dc) * (f * (1 - f)) */
                         Micro::Add(dht, dyR, dhN, mH);
-                        RoundToInput<T>(dht, mH);
                         Micro::Mul(tmpC, oR, dht, mH);
-                        RoundToInput<T>(tmpC, mH);
                         Micro::Mul(t0, tanhR, tanhR, mH);
-                        RoundToInput<T>(t0, mH);
                         Micro::Sub(t0, one, t0, mH);
-                        RoundToInput<T>(t0, mH);
-                        if constexpr (std::is_same<T, float>::value) {
-                            /* dcT = dcN + t0*tmpC in ONE FMA rounding. dcT is the recurrence's
-                             * hub -- its rounding error enters all four gates this step and, as
-                             * dcOut -> the next step's dcN, compounds over the sequence, so one
-                             * saved rounding here cuts the whole dgate chain's noise far more
-                             * than a leaf op would: on the ATK dx small-value tail (atk_2402,
-                             * T6 B6 I748, seed 48) the offline chain model drops the count from
-                             * 130 to 19 against a limit of 154. The move below (x*1.0) is exact.
-                             * Narrow dtypes keep the per-op-rounded reference chain: for them
-                             * every op rounds to the public dtype and the association is
-                             * normative (see the do note), so the two-rounding form stays. */
-                            Micro::Mul(dcT, dcN, one, mH);
-                            Micro::MulAddDst(dcT, t0, tmpC, mH);
-                        } else {
-                            Micro::Mul(dcT, t0, tmpC, mH);
-                            RoundToInput<T>(dcT, mH);
-                            Micro::Add(dcT, dcT, dcN, mH);
-                            RoundToInput<T>(dcT, mH);
-                        }
-                        // do -- reference order ((o*dh)*tanh)*(1-o). Every fp16 op rounds, so the
-                        // association is normative, not cosmetic: reusing temp_c (=round(o*dh))
-                        // instead of remultiplying dh keeps this bit-identical to the ATK
-                        // reference chain; a different order biases dgate by 1 ulp coherently,
-                        // which dw sums then amplify (measured mere ratio up to 13.8).
+                        Micro::Mul(dcT, dcN, one, mH);
+                        Micro::MulAddDst(dcT, t0, tmpC, mH);
+                        Micro::Mul(dO, dht, tanhR, mH);
                         Micro::Sub(t0, one, oR, mH);
-                        RoundToInput<T>(t0, mH);
-                        Micro::Mul(dO, tmpC, tanhR, mH);
-                        RoundToInput<T>(dO, mH);
+                        Micro::Mul(t0, oR, t0, mH);
                         Micro::Mul(dO, dO, t0, mH);
-                        RoundToInput<T>(dO, mH);
-                        // dj -- 1 - j*j, see the note at the tanh derivative above
-                        Micro::Mul(tmpJ, dcT, iR, mH);
-                        RoundToInput<T>(tmpJ, mH);
+                        RoundGateGrad<T>(dO, mH);
+                        Micro::Mul(dJ, iR, dcT, mH);
                         Micro::Mul(t0, jR, jR, mH);
-                        RoundToInput<T>(t0, mH);
                         Micro::Sub(t0, one, t0, mH);
-                        RoundToInput<T>(t0, mH);
-                        Micro::Mul(dJ, tmpJ, t0, mH);
-                        RoundToInput<T>(dJ, mH);
-                        // di -- reference order ((1-i)*g)*(dc*i): the leading (1-i)*g pairs first
-                        // and temp_g (=round(dc*i)) is reused, same rationale as do above.
+                        Micro::Mul(dJ, dJ, t0, mH);
+                        RoundGateGrad<T>(dJ, mH);
+                        Micro::Mul(dI, jR, dcT, mH);
                         Micro::Sub(t0, one, iR, mH);
-                        RoundToInput<T>(t0, mH);
-                        Micro::Mul(dI, t0, jR, mH);
-                        RoundToInput<T>(dI, mH);
-                        Micro::Mul(dI, dI, tmpJ, mH);
-                        RoundToInput<T>(dI, mH);
-                        // df -- reference order ((1-f)*f)*dc*c_prev, left-associated.
+                        Micro::Mul(t0, iR, t0, mH);
+                        Micro::Mul(dI, dI, t0, mH);
+                        RoundGateGrad<T>(dI, mH);
+                        Micro::Mul(dF, cPrevR, dcT, mH);
                         Micro::Sub(t0, one, fR, mH);
-                        RoundToInput<T>(t0, mH);
-                        Micro::Mul(dF, t0, fR, mH);
-                        RoundToInput<T>(dF, mH);
-                        Micro::Mul(dF, dF, dcT, mH);
-                        RoundToInput<T>(dF, mH);
-                        Micro::Mul(dF, dF, cPrevR, mH);
-                        RoundToInput<T>(dF, mH);
+                        Micro::Mul(t0, fR, t0, mH);
+                        Micro::Mul(dF, dF, t0, mH);
+                        RoundGateGrad<T>(dF, mH);
                         // dc_prev
-                        Micro::Mul(dcOut, dcT, fR, mH);
-                        RoundToInput<T>(dcOut, mH);
+                        Micro::Mul(dcOut, fR, dcT, mH);
+                        RoundGateGrad<T>(dcOut, mH);
                         // store dgate slots + recurrent dc
                         Micro::DataCopy<float, Micro::StoreDist::DIST_NORM>(dgateU + go + sI, dI, mH);
                         Micro::DataCopy<float, Micro::StoreDist::DIST_NORM>(dgateU + go + sJ, dJ, mH);
@@ -822,7 +816,11 @@ private:
                     }
                 }
             }
-            if constexpr (!std::is_same<T, float>::value) {
+            /* dh carried to the next step: FP32 at fp16, as in cuDNN's persistent backward kernel.
+             * cuDNN's bf16 backward is a per-step GEMM path whose recurrent product comes back in
+             * bf16, so at bf16 the carried value is narrowed here (it is dy + this product that the
+             * next step adds up in FP32). Both are narrowed for the public dh0 output at the end. */
+            if constexpr (std::is_same<T, bfloat16_t>::value) {
                 __VEC_SCOPE__
                 {
                     Micro::LocalMemBar<Micro::MemType::VEC_STORE, Micro::MemType::VEC_LOAD>();
@@ -833,7 +831,7 @@ private:
                             Micro::RegTensor<float> value;
                             const uint32_t off = static_cast<uint32_t>(row) * haF + ho * VL_F32;
                             Micro::DataCopy<float, Micro::LoadDist::DIST_NORM>(value, dhDst + off);
-                            RoundToInput<T>(value, mask);
+                            RoundGateGrad<T>(value, mask);
                             Micro::DataCopy<float, Micro::StoreDist::DIST_NORM>(dhDst + off, value, mask);
                         }
                     }
