@@ -13,7 +13,7 @@
 
 ## 功能说明
 
-  实现[Embedding]的反向计算,将相同索引`indices`对应grad的一行累加到out上。
+  实现[Embedding]的反向计算，将相同索引`indices`对应grad的一行累加到out上。
 
 ## 参数说明
 
@@ -101,8 +101,8 @@
     - numWeights超过INT32_MAX(2147483647)
   - indices合轴后维度超过INT32_INF(2139095040)时，无法保证高性能
 
-  ## 调用说明
+## 调用说明
 
-  | 调用方式 | 调用样例                                                                   | 说明                                                           |
-  |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-  | aclnn调用 | [test_aclnn_embedding_dense_grad](./examples/test_aclnn_embedding_dense_grad.cpp) | 通过[aclnnEmbeddingDenseBackward](./docs/aclnnEmbeddingDenseBackward.md)接口方式调用EmbeddingDenseGrad算子。 |
+| 调用方式 | 调用样例                                                                   | 说明                                                           |
+|--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
+| aclnn调用 | [test_aclnn_embedding_dense_grad](./examples/test_aclnn_embedding_dense_grad.cpp) | 通过[aclnnEmbeddingDenseBackward](./docs/aclnnEmbeddingDenseBackward.md)接口方式调用EmbeddingDenseGrad算子。 |

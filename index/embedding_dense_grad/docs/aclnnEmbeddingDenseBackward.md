@@ -23,132 +23,262 @@
 
 ## 功能说明
 
-实现[aclnnEmbedding](../../../index/embedding/docs/aclnnEmbedding.md)的反向计算,将相同索引`indices`对应grad的一行累加到out上。
+实现[aclnnEmbedding](../../../index/embedding/docs/aclnnEmbedding.md)的反向计算，将相同索引`indices`对应`grad`的一行累加到`out`上。
 
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnEmbeddingDenseBackwardGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnEmbeddingDenseBackward”接口执行计算。
 
-- `aclnnStatus aclnnEmbeddingDenseBackwardGetWorkspaceSize(const aclTensor *grad, const aclTensor *indices, uint64_t numWeights, uint64_t paddingIdx, bool scaleGradByFreq, const aclTensor *out, uint64_t *workspaceSize, aclOpExecutor **executor)`
-- `aclnnStatus aclnnEmbeddingDenseBackward(void *workspace, uint64_t workspaceSize, aclOpExecutor *executor, const aclrtStream stream)`
+```cpp
+aclnnStatus aclnnEmbeddingDenseBackwardGetWorkspaceSize(
+ const aclTensor *grad,
+ const aclTensor *indices,
+ uint64_t         numWeights,
+ uint64_t         paddingIdx,
+ bool             scaleGradByFreq,
+ const aclTensor *out,
+ uint64_t        *workspaceSize,
+ aclOpExecutor  **executor)
+```
+
+```cpp
+aclnnStatus aclnnEmbeddingDenseBackward(
+ void             *workspace,
+ uint64_t          workspaceSize,
+ aclOpExecutor    *executor,
+ const aclrtStream stream)
+```
 
 ## aclnnEmbeddingDenseBackwardGetWorkspaceSize
 
-- **参数说明：**
-
-  - grad(aclTensor*,计算输入)：数据的原始梯度，Device侧的aclTensor，支持维度2-8维，除尾轴外合轴后shape与indices合轴后shape相同，支持[非连续的Tensor](../../../docs/zh/context/non_contiguous_tensor.md)，[数据格式](../../../docs/zh/context/data_format.md)支持ND。
+- **参数说明**
+    <table style="undefined;table-layout: fixed; width: 1409px"><colgroup>
+    <col style="width: 162px">
+    <col style="width: 120px">
+    <col style="width: 265px">
+    <col style="width: 250px">
+    <col style="width: 197px">
+    <col style="width: 114px">
+    <col style="width: 156px">
+    <col style="width: 145px">
+    </colgroup>
+    <thead>
+      <tr>
+        <th>参数名</th>
+        <th>输入/输出</th>
+        <th>描述</th>
+        <th>使用说明</th>
+        <th>数据类型</th>
+        <th>数据格式</th>
+        <th>维度(shape)</th>
+        <th>非连续Tensor</th>
+      </tr></thead>
+    <tbody>
+      <tr>
+        <td>grad</td>
+        <td>输入</td>
+        <td>数据的原始梯度。</td>
+        <td>当尾轴长度非0时，除尾轴外的维度大小乘积必须等于indices的元素总数。</td>
+        <td>BFLOAT16、FLOAT16、FLOAT</td>
+        <td>ND</td>
+        <td>2-8</td>
+        <td>√</td>
+      </tr>
+      <tr>
+        <td>indices</td>
+        <td>输入</td>
+        <td>grad输入对应的索引值。</td>
+        <td>不支持输入负索引，数值取值范围为[0,numWeights-1]。</td>
+        <td>FLOAT、FLOAT16、DOUBLE、INT32、INT64、INT16、INT8、UINT8、BOOL</td>
+        <td>ND</td>
+        <td>1-8</td>
+        <td>√</td>
+      </tr>
+      <tr>
+        <td>numWeights</td>
+        <td>输入</td>
+        <td>输出Tensor的首轴大小。</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+      </tr>
+      <tr>
+        <td>paddingIdx</td>
+        <td>输入</td>
+        <td>指定跳过梯度累加的填充索引。</td>
+        <td>若指定有效索引，则输出的对应行保持为0。该参数为uint64_t；不使用填充索引时传入UINT64_MAX（例如C++中的static_cast&lt;uint64_t&gt;(-1)）。</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+      </tr>
+      <tr>
+        <td>scaleGradByFreq</td>
+        <td>输入</td>
+        <td>根据单词出现的频率，是否对梯度进行缩放。</td>
+        <td>若为true，对结果按词频进行缩放，若为false，不进行处理。</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+      </tr>
+      <tr>
+        <td>out</td>
+        <td>输出</td>
+        <td>梯度求和的结果输出。</td>
+        <td>数据类型可与grad不同，结果最终转换为out的数据类型。</td>
+        <td>BFLOAT16、FLOAT16、FLOAT</td>
+        <td>ND</td>
+        <td>2<br>首轴大小为numWeights，尾轴大小与grad尾轴相同</td>
+        <td>√</td>
+      </tr>
+      <tr>
+        <td>workspaceSize</td>
+        <td>输出</td>
+        <td>返回需要在Device侧申请的workspace大小。</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+      </tr>
+      <tr>
+        <td>executor</td>
+        <td>输出</td>
+        <td>返回op执行器，包含了算子计算流程。</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+      </tr>
+    </tbody></table>
 
     <!-- npu="910" id7 -->
-    - <term>Atlas训练系列产品</term>：数据类型支持FLOAT16、FLOAT。
+    - <term>Atlas训练系列产品</term>：数据类型不支持BFLOAT16。
+
     <!-- end id7 -->
-    <!-- npu="950,A3,910b" id8 -->
-    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：数据类型支持BFLOAT16、FLOAT16、FLOAT。
-    <!-- end id8 -->
 
-  - indices(aclTensor*,计算输入)：grad输入对应的索引值，Device侧的aclTensor，取值范围为[0, numWeights)，支持维度1-8维,支持[非连续的Tensor](../../../docs/zh/context/non_contiguous_tensor.md)，[数据格式](../../../docs/zh/context/data_format.md)支持ND。数据类型支持FLOAT、FLOAT16、DOUBLE、INT32、INT64、INT16、INT8、UINT8、BOOL。
-  - numWeights(uint64_t,计算输入)：输出tensor的首轴大小。
-  - paddingIdx(uint64_t,计算输入)：将输出tensor中第paddingIdx行填充成0，如果paddingIdx为负数则不进行处理。
-  - scaleGradByFreq(bool,计算输入)：根据单词出现的频率，是否对梯度进行缩放。若为true，对结果按词频进行缩放，若为false，不进行处理。
-  - out(aclTensor*,计算输出)：梯度求和的结果，Device侧的aclTensor，维度为2维，首轴大小为numWeights，尾轴大小与grad尾轴相同，数据类型与grad类型相同，[数据格式](../../../docs/zh/context/data_format.md)仅支持ND。
-
-    <!-- npu="910" id9 -->
-    - <term>Atlas训练系列产品</term>：数据类型支持FLOAT16、FLOAT。
-    <!-- end id9 -->
-    <!-- npu="950,A3,910b" id10 -->
-    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：数据类型支持BFLOAT16、FLOAT16、FLOAT。
-    <!-- end id10 -->
-
-  - workspaceSize(uint64_t *,出参): 返回需要在Device侧申请的workspace大小。
-  - executor(aclOpExecutor **,出参): 返回op执行器，包含了算子计算流程。
-
-- **返回值：**
+- **返回值**
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
-  ```cpp
   第一段接口完成入参校验，出现如下场景时报错：
-  返回161001(ACLNN_ERR_PARAM_NULLPTR)：1. 传入的grad、indices、out是空指针。
-  返回161002(ACLNN_ERR_PARAM_INVALID)：1. grad、indices、out的数据类型和数据格式不在支持的范围之内。
-                                      2. grad, indices的维度超过8维
-                                      3. grad与indices的shape不满足约束条件
-                                      4. out的shape不符合推导结果
-  ```
+
+  <table style="undefined;table-layout: fixed; width: 1244px"><colgroup>
+    <col style="width: 276px">
+    <col style="width: 132px">
+    <col style="width: 836px">
+    </colgroup>
+    <thead>
+      <tr>
+      <th>返回值</th>
+      <th>错误码</th>
+      <th>描述</th>
+      </tr></thead>
+    <tbody>
+      <tr>
+      <td>ACLNN_ERR_PARAM_NULLPTR</td>
+      <td>161001</td>
+      <td>传入的grad、indices、out是空指针。</td>
+      </tr>
+      <tr>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
+      <td>grad、indices、out的数据类型和数据格式不在支持的范围之内。</td>
+      </tr>
+      <tr>
+      <td>grad、indices的维度超过8维。</td>
+      </tr>
+      <tr>
+      <td>grad与indices的shape不满足约束条件。</td>
+      </tr>
+      <tr>
+      <td>out的shape不符合推导结果。</td>
+      </tr>
+    </tbody>
+    </table>
 
 ## aclnnEmbeddingDenseBackward
 
-- **参数说明：**
+- **参数说明**
 
-  <table style="undefined;table-layout: fixed; width: 1151px"><colgroup>
-  <col style="width: 184px">
-  <col style="width: 134px">
-  <col style="width: 833px">
-  </colgroup>
-  <thead>
-    <tr>
+   <table style="undefined;table-layout: fixed; width: 1244px"><colgroup>
+      <col style="width: 200px">
+      <col style="width: 162px">
+      <col style="width: 882px">
+      </colgroup>
+      <thead>
+      <tr>
       <th>参数名</th>
       <th>输入/输出</th>
       <th>描述</th>
-    </tr></thead>
-  <tbody>
-    <tr>
+      </tr></thead>
+      <tbody>
+      <tr>
       <td>workspace</td>
       <td>输入</td>
       <td>在Device侧申请的workspace内存地址。</td>
-    </tr>
-    <tr>
+      </tr>
+      <tr>
       <td>workspaceSize</td>
       <td>输入</td>
       <td>在Device侧申请的workspace大小，由第一段接口aclnnEmbeddingDenseBackwardGetWorkspaceSize获取。</td>
-    </tr>
-    <tr>
+      </tr>
+      <tr>
       <td>executor</td>
       <td>输入</td>
       <td>op执行器，包含了算子计算流程。</td>
-    </tr>
-    <tr>
+      </tr>
+      <tr>
       <td>stream</td>
       <td>输入</td>
       <td>指定执行任务的Stream。</td>
-    </tr>
-  </tbody>
-  </table>
+      </tr>
+      </tbody>
+    </table>
 
-- **返回值：**
+- **返回值**
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
 
-<!-- npu="910" id11 -->
+- 确定性计算：
+  - aclnnEmbeddingDenseBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
+
+<!-- npu="910" id8 -->
 - <term>Atlas训练系列产品</term>：
-  - 对于scale为true的场景，设定grad最后一维为embeddingDim，其大小超出指定范围时会被拦截报错。其合理范围如下：
+  - 对于scaleGradByFreq为true的场景，设定grad最后一维为embeddingDim，其大小超出指定范围时会被拦截报错。其合理范围如下：
     - indices为INT32时，需满足
 
-      $$
-      embeddingDim < \frac{180192 - countsSize * 4}{36}
-      $$
+    $$
+    embeddingDim < \frac{180192 - countsSize * 4}{36}
+    $$
 
-      - indices为INT64时，需满足
+    - indices为INT64时，需满足
 
-      $$
-      embeddingDim < \frac{180192 - countsSize * 8}{20}
-      $$
+    $$
+    embeddingDim < \frac{180192 - countsSize * 8}{20}
+    $$
 
-      - 其中，countsSize的公式如下，coreNum代表AI处理器核数：
+    - 其中，countsSize的公式如下，coreNum代表AI处理器核数：
 
-      $$
-      countsSize = numWeights / coreNum + numWeights \% coreNum
-      $$
+    $$
+    countsSize = numWeights / coreNum + numWeights \% coreNum
+    $$
 
-<!-- end id11 -->
-<!-- npu="A3,910b" id12 -->
+<!-- end id8 -->
+<!-- npu="A3,910b" id9 -->
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
   - 在参数shape超过以下限制时，输出无法保证高精度，若开启了确定性计算，也无法保证高性能
     - grad合轴成二维shape后，第一个维度超过INT32_MAX(2147483647)
     - numWeights超过INT32_MAX(2147483647)
   - indices合轴后维度超过INT32_INF(2139095040)时，无法保证高性能
 
-<!-- end id12 -->
+<!-- end id9 -->
 
 ## 调用示例
 
