@@ -56,11 +56,6 @@ ge::graphStatus Conv2dBaseTiling::GetDisContinuousFlag()
         return ge::GRAPH_FAILED;
     }
 
-    if (context_->GetInputOffset(0) != 0) {
-        OP_LOGE(context_->GetNodeName(), "%s AscendC: disContinuous inputOffset should be 0",
-                paramInfo_.nodeType.c_str());
-        return ge::GRAPH_FAILED;
-    }
     // check view_shape is HWNC & storage_shape is NCHW
     std::vector<int64_t> expectStride = {
         viewShape[FORMAT_NCHW_C_INDEX], 1,
