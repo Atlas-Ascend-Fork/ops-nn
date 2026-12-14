@@ -1,0 +1,4 @@
+testcase_name,api_name,tensor_view_shapes,tensor_dtypes,attributes,input_data_ranges,precision_tolerances,remark
+rms_norm_grad_950_st_e2e_00,torch_npu.npu_rms_norm_backward,"((8,256),(8,256),(256,),(8,1))","('float16','float16','float16','float32')","{}","((0,1),(0,10),(0,1),(0,10))","((0.005,0.005),)","float16 inputs; argument order follows the torch_npu API"
+rms_norm_grad_950_st_e2e_01,torch_npu.npu_rms_norm_backward,"((8,256),(8,256),(256,),(8,1))","('bfloat16','bfloat16','bfloat16','float32')","{}","((0,1),(0,10),(0,1),(0,10))","((0.005,0.005),)","bfloat16 inputs; argument order follows the torch_npu API"
+rms_norm_grad_950_st_e2e_02,torch_npu.npu_rms_norm_backward,"((4,64),(4,64),(64,),(4,1))","('float32','float32','float32','float32')","{}","((0,1),(0,10),(0,1),(0,10))","((0.005,0.005),)","float32 inputs; argument order follows the torch_npu API"
