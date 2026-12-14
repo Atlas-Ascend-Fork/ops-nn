@@ -23,7 +23,6 @@ using namespace ge;
 
 static ge::graphStatus InferDataTypeNPUClearFloatStatus(gert::InferDataTypeContext* context)
 {
-    OP_LOGI(context->GetNodeName(), "***runtime2.0 inferDtype***");
     OP_LOGI(context->GetNodeName(), "Begin to do InferDataTypeNPUClearFloatStatus");
 
     // data dtype 固定为 float32，与输入 addr 的 dtype 无关
