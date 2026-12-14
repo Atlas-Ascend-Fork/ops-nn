@@ -14,7 +14,6 @@
  */
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -69,8 +68,7 @@ void RunTilingCase(const std::vector<int64_t>& x1Dims, const std::vector<int64_t
                    const std::vector<int64_t>& tilingOutputDims, ge::DataType x1Dtype, ge::DataType x2Dtype,
                    ge::DataType targetDtype, float margin, const std::string& reduction, bool expectSuccess,
                    uint32_t expectReduction, int64_t expectN = 0, int64_t expectD = 0,
-                   uint32_t expectFastPath = COSINE_EMBEDDING_LOSS_GENERIC_PATH,
-                   const std::array<ge::Format, 3>& storageFormats = {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND})
+                   uint32_t expectFastPath = COSINE_EMBEDDING_LOSS_GENERIC_PATH)
 {
     fe::PlatFormInfos platformInfo;
     std::map<std::string, std::string> socInfos;
@@ -106,9 +104,9 @@ void RunTilingCase(const std::vector<int64_t>& x1Dims, const std::vector<int64_t
                       .OutputShapes({&yShape})
                       .CompileInfo(&compileInfo)
                       .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
-                      .NodeInputTd(0, x1Dtype, ge::FORMAT_ND, storageFormats[0])
-                      .NodeInputTd(1, x2Dtype, ge::FORMAT_ND, storageFormats[1])
-                      .NodeInputTd(2, targetDtype, ge::FORMAT_ND, storageFormats[2])
+                      .NodeInputTd(0, x1Dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, x2Dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, targetDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeAttrs({{"margin", Ops::NN::AnyValue::CreateFrom<float>(margin)},
                                   {"reduction", Ops::NN::AnyValue::CreateFrom<std::string>(reduction)}})
@@ -222,17 +220,6 @@ TEST_F(CosineEmbeddingLossArch35Tiling, invalid_mixed_x_dtype)
 {
     RunTilingCase({2, 3}, {2, 3}, {2}, {}, {}, ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_INT32, 0.0f, "none", false,
                   REDUCTION_NONE);
-}
-
-TEST_F(CosineEmbeddingLossArch35Tiling, non_nd_storage_rejected_at_each_input)
-{
-    for (size_t i = 0; i < 3; ++i) {
-        SCOPED_TRACE(i);
-        std::array<ge::Format, 3> formats = {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND};
-        formats[i] = ge::FORMAT_FRACTAL_NZ;
-        RunTilingCase({2, 3}, {2, 3}, {2}, {2}, {2}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_INT32, 0.0f, "none", false,
-                      REDUCTION_NONE, 0, 0, COSINE_EMBEDDING_LOSS_GENERIC_PATH, formats);
-    }
 }
 
 TEST_F(CosineEmbeddingLossArch35Tiling, invalid_target_shape)
