@@ -56,6 +56,9 @@ constexpr int32_t IDX_EPSILON = 5;
 constexpr int32_t IDX_GRAD = 6;
 constexpr int32_t IDX_INDICES = 7;
 
+constexpr size_t DENSE_TENSOR_NUM = 7; // var/accum/accum_update/lr/rho/epsilon/grad
+constexpr size_t SCALAR_INPUT_NUM = 3; // lr/rho/epsilon
+
 struct SparseApplyAdadeltaCompileInfo {};
 
 static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, int64_t& coreNum)
@@ -161,9 +164,10 @@ static ge::graphStatus SparseApplyAdadeltaTilingFunc(gert::TilingContext* contex
         return ge::GRAPH_FAILED);
     int32_t indicesDType = (indicesDtypeVal == ge::DT_INT64) ? 1 : 0;
 
-    const char* dtypeNames[7] = {"var", "accum", "accum_update", "lr", "rho", "epsilon", "grad"};
-    const int32_t dtypeIdx[7] = {IDX_VAR, IDX_ACCUM, IDX_ACCUM_UPDATE, IDX_LR, IDX_RHO, IDX_EPSILON, IDX_GRAD};
-    for (size_t i = 0; i < 7; i++) {
+    const char* dtypeNames[DENSE_TENSOR_NUM] = {"var", "accum", "accum_update", "lr", "rho", "epsilon", "grad"};
+    const int32_t dtypeIdx[DENSE_TENSOR_NUM] = {IDX_VAR, IDX_ACCUM,   IDX_ACCUM_UPDATE, IDX_LR,
+                                                IDX_RHO, IDX_EPSILON, IDX_GRAD};
+    for (size_t i = 0; i < DENSE_TENSOR_NUM; i++) {
         auto inputDesc = context->GetInputDesc(dtypeIdx[i]);
         OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
         auto inputDtype = inputDesc->GetDataType();
@@ -173,9 +177,9 @@ static ge::graphStatus SparseApplyAdadeltaTilingFunc(gert::TilingContext* contex
                     return ge::GRAPH_FAILED);
     }
 
-    const char* scalarNames[3] = {"lr", "rho", "epsilon"};
-    const int32_t scalarIdx[3] = {IDX_LR, IDX_RHO, IDX_EPSILON};
-    for (size_t i = 0; i < 3; i++) {
+    const char* scalarNames[SCALAR_INPUT_NUM] = {"lr", "rho", "epsilon"};
+    const int32_t scalarIdx[SCALAR_INPUT_NUM] = {IDX_LR, IDX_RHO, IDX_EPSILON};
+    for (size_t i = 0; i < SCALAR_INPUT_NUM; i++) {
         auto scalarInput = context->GetInputShape(scalarIdx[i]);
         OP_CHECK_NULL_WITH_CONTEXT(context, scalarInput);
         auto scalarShape = scalarInput->GetStorageShape();
