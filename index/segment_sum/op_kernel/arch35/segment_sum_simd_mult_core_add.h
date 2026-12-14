@@ -15,6 +15,7 @@
 #include "kernel_tiling/kernel_tiling.h"
 #include "../inc/platform.h"
 #include "segment_sum_struct.h"
+#include "segment_sum_acc_type.h"
 
 namespace SegmentSum {
 using namespace AscendC;
@@ -29,8 +30,9 @@ public:
     __aicore__ inline void CopyInIds(LocalTensor<T2>& segmentIdsLocal);
     __aicore__ inline void CopyInSum(int32_t burstLen, int64_t colOffset);
     __aicore__ inline void CopyOutY(LocalTensor<T1>& yLocal, int32_t burstLen, T2 id, int64_t colOffset);
-    __aicore__ inline void ComputeAndCopyOut(LocalTensor<T2> segmentIdsLocal, LocalTensor<T1>& yLocal,
-                                             int32_t curLoopInners, int32_t curLoopInnersAlign, int64_t colOffset);
+    __aicore__ inline void ComputeAndCopyOut(LocalTensor<T2> segmentIdsLocal,
+                                             LocalTensor<SegmentSumAccType<T1>>& yLocal, int32_t curLoopInners,
+                                             int32_t curLoopInnersAlign, int64_t colOffset);
 
 private:
     GlobalTensor<T1> yGm_;
@@ -41,6 +43,7 @@ private:
     TQue<QuePosition::VECOUT, TMP_BUFFER_NUM> tmpQue_;
     TBuf<QuePosition::VECCALC> segmentIdsBuf_;
     TBuf<QuePosition::VECCALC> yBuf_;
+    TBuf<QuePosition::VECCALC> xCastBuf_;
 
     const SegmentSumSimdTilingData* tilingData_;
 
@@ -91,6 +94,9 @@ __aicore__ inline void SegmentSumMultiCoreAdd<T1, T2>::Init(GM_ADDR y, GM_ADDR w
     pipeIn.InitBuffer(tmpQue_, TMP_BUFFER_NUM, tilingData_->multAddYBufferSize);
     pipeIn.InitBuffer(segmentIdsBuf_, tilingData_->multAddIdsBufferSize);
     pipeIn.InitBuffer(yBuf_, tilingData_->multAddYBufferSize);
+    if constexpr (SegmentSumIsHalfLike<T1>::value) {
+        pipeIn.InitBuffer(xCastBuf_, tilingData_->multAddYBufferSize);
+    }
 }
 
 template <typename T1, typename T2>
@@ -144,11 +150,16 @@ __aicore__ inline void SegmentSumMultiCoreAdd<T1, T2>::CopyOutY(LocalTensor<T1>&
 
 template <typename T1, typename T2>
 __aicore__ inline void SegmentSumMultiCoreAdd<T1, T2>::ComputeAndCopyOut(LocalTensor<T2> segmentIdsLocal,
-                                                                         LocalTensor<T1>& yLocal, int32_t curLoopInners,
+                                                                         LocalTensor<SegmentSumAccType<T1>>& yLocal,
+                                                                         int32_t curLoopInners,
                                                                          int32_t curLoopInnersAlign, int64_t colOffset)
 {
     LocalTensor<T1> xLocal = xQue_.DeQue<T1>();
-    Copy(yLocal, xLocal[curLoopInnersAlign], curLoopInners);
+    if constexpr (SegmentSumIsHalfLike<T1>::value) {
+        AscendC::Cast(yLocal, xLocal[curLoopInnersAlign], RoundMode::CAST_NONE, curLoopInners);
+    } else {
+        Copy(yLocal, xLocal[curLoopInnersAlign], curLoopInners);
+    }
 
     // GetValue获取id前需要插同步
     event_t eventId1 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_S));
@@ -160,12 +171,22 @@ __aicore__ inline void SegmentSumMultiCoreAdd<T1, T2>::ComputeAndCopyOut(LocalTe
     for (int32_t i = 2; i < tilingData_->blockNumInRow * DOUBLE; i++) {
         T2 curId = segmentIdsLocal.GetValue(i);
         if (curId == preId) {
-            Add(yLocal, yLocal, xLocal[i * curLoopInnersAlign], curLoopInners);
+            if constexpr (SegmentSumIsHalfLike<T1>::value) {
+                LocalTensor<SegmentSumAccType<T1>> xCastLocal = xCastBuf_.Get<SegmentSumAccType<T1>>();
+                AscendC::Cast(xCastLocal, xLocal[i * curLoopInnersAlign], RoundMode::CAST_NONE, curLoopInners);
+                Add(yLocal, yLocal, xCastLocal, curLoopInners);
+            } else {
+                Add(yLocal, yLocal, xLocal[i * curLoopInnersAlign], curLoopInners);
+            }
         } else if (curId == -1) {
             continue;
         } else { // curId != preId
             LocalTensor<T1> tmpLocal = tmpQue_.AllocTensor<T1>();
-            Copy(tmpLocal, yLocal, curLoopInners);
+            if constexpr (SegmentSumIsHalfLike<T1>::value) {
+                AscendC::Cast(tmpLocal, yLocal, RoundMode::CAST_RINT, curLoopInners);
+            } else {
+                Copy(tmpLocal, yLocal, curLoopInners);
+            }
             tmpQue_.EnQue(tmpLocal);
             LocalTensor<T1> outLocal = tmpQue_.DeQue<T1>();
 
@@ -173,14 +194,27 @@ __aicore__ inline void SegmentSumMultiCoreAdd<T1, T2>::ComputeAndCopyOut(LocalTe
             tmpQue_.FreeTensor(outLocal);
 
             preId = curId;
-            Copy(yLocal, xLocal[i * curLoopInnersAlign], curLoopInners);
+            if constexpr (SegmentSumIsHalfLike<T1>::value) {
+                AscendC::Cast(yLocal, xLocal[i * curLoopInnersAlign], RoundMode::CAST_NONE, curLoopInners);
+            } else {
+                Copy(yLocal, xLocal[i * curLoopInnersAlign], curLoopInners);
+            }
         }
     }
     event_t eventId4 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
     SetFlag<HardEvent::V_MTE3>(eventId4);
     WaitFlag<HardEvent::V_MTE3>(eventId4);
 
-    CopyOutY(yLocal, curLoopInners, preId, colOffset);
+    if constexpr (SegmentSumIsHalfLike<T1>::value) {
+        LocalTensor<T1> yOutLocal = yLocal.template ReinterpretCast<T1>();
+        AscendC::Cast(yOutLocal, yLocal, RoundMode::CAST_RINT, curLoopInners);
+        event_t castEvent = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
+        SetFlag<HardEvent::V_MTE3>(castEvent);
+        WaitFlag<HardEvent::V_MTE3>(castEvent);
+        CopyOutY(yOutLocal, curLoopInners, preId, colOffset);
+    } else {
+        CopyOutY(yLocal, curLoopInners, preId, colOffset);
+    }
     xQue_.FreeTensor(xLocal);
 }
 
@@ -192,7 +226,7 @@ __aicore__ inline void SegmentSumMultiCoreAdd<T1, T2>::Process()
     }
 
     LocalTensor<T2> segmentIdsLocal = segmentIdsBuf_.Get<T2>();
-    LocalTensor<T1> yLocal = yBuf_.Get<T1>();
+    LocalTensor<SegmentSumAccType<T1>> yLocal = yBuf_.Get<SegmentSumAccType<T1>>();
     CopyInIds(segmentIdsLocal);
 
     int64_t curLoopInners;

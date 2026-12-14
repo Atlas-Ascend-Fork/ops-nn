@@ -37,6 +37,7 @@ private:
     void DumpTilingInfo() override;
     void SetTilingData() override;
     bool IsAtomicSupport();
+    bool IsHalfLikeDtype() const;
     void DoBlockTiling();
     void DoUBTiling();
     void DoSplitColUBTiling(int64_t availableUbsize);

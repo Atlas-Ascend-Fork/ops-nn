@@ -15,6 +15,7 @@
 #include "kernel_tiling/kernel_tiling.h"
 #include "../inc/platform.h"
 #include "segment_sum_struct.h"
+#include "segment_sum_acc_type.h"
 
 namespace SegmentSum {
 using namespace AscendC;
@@ -31,8 +32,9 @@ public:
     __aicore__ inline void CopyInX(int32_t copyCount, int32_t burstLen, int64_t xGmOffset);
     __aicore__ inline void CopyInSegmentIds(int32_t burstLen, int64_t segmentIdsGmOffset);
     __aicore__ inline void CopyOutY(LocalTensor<T1>& yLocal, int32_t burstLen, T2 id, int64_t colOffset);
-    __aicore__ inline void ComputeSumAndCopyOut(LocalTensor<T1>& yLocal, int32_t curLoopOutters, int32_t curLoopInners,
-                                                int32_t curLoopInnersAlign, int64_t colOffset, T2& curId);
+    __aicore__ inline void ComputeSumAndCopyOut(LocalTensor<SegmentSumAccType<T1>>& yLocal, int32_t curLoopOutters,
+                                                int32_t curLoopInners, int32_t curLoopInnersAlign, int64_t colOffset,
+                                                T2& curId);
     __aicore__ inline void CopyOutSegIdWorkspace(LocalTensor<T2>& tmpLocal);
     __aicore__ inline void CopyOutSumWorkspace(LocalTensor<T1>& yLocal, int32_t burstLen, int64_t colOffset,
                                                int32_t writePostion);
@@ -48,6 +50,7 @@ private:
     TQue<QuePosition::VECIN, X_BUFFER_NUM> segmentIdsQue_;
     TQue<QuePosition::VECOUT, TMP_BUFFER_NUM> tmpQue_;
     TBuf<QuePosition::VECCALC> yBuf_;
+    TBuf<QuePosition::VECCALC> xCastBuf_;
     TBuf<QuePosition::VECCALC> tmpBuf_;
 
     const SegmentSumSimdTilingData* tilingData_;
@@ -124,6 +127,9 @@ __aicore__ inline void SegmentSumSimdDeterm<T1, T2>::Init(GM_ADDR x, GM_ADDR seg
     pipeIn.InitBuffer(segmentIdsQue_, X_BUFFER_NUM, tilingData_->segmentIdBufferSize);
     pipeIn.InitBuffer(tmpQue_, TMP_BUFFER_NUM, tilingData_->yBufferSize);
     pipeIn.InitBuffer(yBuf_, tilingData_->yBufferSize);
+    if constexpr (SegmentSumIsHalfLike<T1>::value) {
+        pipeIn.InitBuffer(xCastBuf_, tilingData_->yBufferSize);
+    }
     pipeIn.InitBuffer(tmpBuf_, platform::GetUbBlockSize()); // 放头尾id
 }
 
@@ -202,7 +208,7 @@ __aicore__ inline void SegmentSumSimdDeterm<T1, T2>::CopyOutSumWorkspace(LocalTe
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void SegmentSumSimdDeterm<T1, T2>::ComputeSumAndCopyOut(LocalTensor<T1>& yLocal,
+__aicore__ inline void SegmentSumSimdDeterm<T1, T2>::ComputeSumAndCopyOut(LocalTensor<SegmentSumAccType<T1>>& yLocal,
                                                                           int32_t curLoopOutters, int32_t curLoopInners,
                                                                           int32_t curLoopInnersAlign, int64_t colOffset,
                                                                           T2& curId)
@@ -218,13 +224,27 @@ __aicore__ inline void SegmentSumSimdDeterm<T1, T2>::ComputeSumAndCopyOut(LocalT
     for (int32_t i = 0; i < curLoopOutters; i++) {
         curId = segmentIdsLocal.GetValue(i);
         if (curId == preId_) {
-            Add(yLocal, yLocal, xLocal[i * curLoopInnersAlign], curLoopInners);
+            if constexpr (SegmentSumIsHalfLike<T1>::value) {
+                LocalTensor<SegmentSumAccType<T1>> xCastLocal = xCastBuf_.Get<SegmentSumAccType<T1>>();
+                AscendC::Cast(xCastLocal, xLocal[i * curLoopInnersAlign], RoundMode::CAST_NONE, curLoopInners);
+                Add(yLocal, yLocal, xCastLocal, curLoopInners);
+            } else {
+                Add(yLocal, yLocal, xLocal[i * curLoopInnersAlign], curLoopInners);
+            }
         } else if (curId != preId_ && preId_ == -1) {
-            Copy(yLocal, xLocal[i * curLoopInnersAlign], curLoopInners);
+            if constexpr (SegmentSumIsHalfLike<T1>::value) {
+                AscendC::Cast(yLocal, xLocal[i * curLoopInnersAlign], RoundMode::CAST_NONE, curLoopInners);
+            } else {
+                Copy(yLocal, xLocal[i * curLoopInnersAlign], curLoopInners);
+            }
             preId_ = curId;
         } else { // curId != preId_
             LocalTensor<T1> tmpLocal = tmpQue_.AllocTensor<T1>();
-            Copy(tmpLocal, yLocal, curLoopInners);
+            if constexpr (SegmentSumIsHalfLike<T1>::value) {
+                AscendC::Cast(tmpLocal, yLocal, RoundMode::CAST_RINT, curLoopInners);
+            } else {
+                Copy(tmpLocal, yLocal, curLoopInners);
+            }
             tmpQue_.EnQue(tmpLocal);
             LocalTensor<T1> outLocal = tmpQue_.DeQue<T1>();
 
@@ -238,7 +258,11 @@ __aicore__ inline void SegmentSumSimdDeterm<T1, T2>::ComputeSumAndCopyOut(LocalT
             tmpQue_.FreeTensor(outLocal);
 
             preId_ = curId;
-            Copy(yLocal, xLocal[i * curLoopInnersAlign], curLoopInners);
+            if constexpr (SegmentSumIsHalfLike<T1>::value) {
+                AscendC::Cast(yLocal, xLocal[i * curLoopInnersAlign], RoundMode::CAST_NONE, curLoopInners);
+            } else {
+                Copy(yLocal, xLocal[i * curLoopInnersAlign], curLoopInners);
+            }
         }
     }
     xQue_.FreeTensor(xLocal);
@@ -252,7 +276,7 @@ __aicore__ inline void SegmentSumSimdDeterm<T1, T2>::Process()
         return;
     }
 
-    LocalTensor<T1> yLocal = yBuf_.Get<T1>();
+    LocalTensor<SegmentSumAccType<T1>> yLocal = yBuf_.Get<SegmentSumAccType<T1>>();
 
     int64_t curLoopInners;
     int64_t curLoopInnersAlign;
@@ -282,11 +306,25 @@ __aicore__ inline void SegmentSumSimdDeterm<T1, T2>::Process()
         SetFlag<HardEvent::V_MTE3>(eventId);
         WaitFlag<HardEvent::V_MTE3>(eventId);
         // PipeBarrier<PIPE_ALL>();
-        if (isEndRowCore_ && !isFirstId_) {
-            CopyOutY(yLocal, curLoopInners, curId, colOffset);
+        if constexpr (SegmentSumIsHalfLike<T1>::value) {
+            LocalTensor<T1> yOutLocal = yLocal.template ReinterpretCast<T1>();
+            AscendC::Cast(yOutLocal, yLocal, RoundMode::CAST_RINT, curLoopInners);
+            event_t castEvent = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
+            SetFlag<HardEvent::V_MTE3>(castEvent);
+            WaitFlag<HardEvent::V_MTE3>(castEvent);
+            if (isEndRowCore_ && !isFirstId_) {
+                CopyOutY(yOutLocal, curLoopInners, curId, colOffset);
+            } else {
+                CopyOutSumWorkspace(yOutLocal, curLoopInners, colOffset, 1);
+                position1_ = curId;
+            }
         } else {
-            CopyOutSumWorkspace(yLocal, curLoopInners, colOffset, 1);
-            position1_ = curId;
+            if (isEndRowCore_ && !isFirstId_) {
+                CopyOutY(yLocal, curLoopInners, curId, colOffset);
+            } else {
+                CopyOutSumWorkspace(yLocal, curLoopInners, colOffset, 1);
+                position1_ = curId;
+            }
         }
     }
     LocalTensor<T2> tmpLocal = tmpBuf_.Get<T2>();
