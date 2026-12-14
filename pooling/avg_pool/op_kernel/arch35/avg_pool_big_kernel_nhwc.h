@@ -226,7 +226,7 @@ __aicore__ inline void AvgPoolNhwcBigKernel<T>::ComputeAvg(int64_t length)
         LocalTensor<float> sumLocal = sumBuf_.Get<float>();
         LocalTensor<T> avgLocal = outputBuf_.Get<T>();
         Divs(sumLocal, sumLocal, divisor_, length);
-        Cast(avgLocal, sumLocal, RoundMode::CAST_ROUND, length);
+        Cast(avgLocal, sumLocal, RoundMode::CAST_RINT, length);
     }
 }
 
