@@ -372,8 +372,27 @@ ge::graphStatus ScatterTiling::PromoteDtype()
     if (simdTemp > 0) {
         return ge::GRAPH_SUCCESS;
     }
+    // Promotion widens the element type, so both x and updates GM bases must be aligned to the
+    // promoted width. If the promoted width is not aligned with viewOffset, skip promotion.
+    int64_t inputViewOffset = 0;
+    if (context_->InputIsView(INPUT_INDEX)) {
+        inputViewOffset = context_->GetInputOffset(INPUT_INDEX);
+        if (inputViewOffset < 0) {
+            return ge::GRAPH_SUCCESS;
+        }
+    }
+    int64_t updatesViewOffset = 0;
+    if (context_->InputIsView(UPDATES_INDEX)) {
+        updatesViewOffset = context_->GetInputOffset(UPDATES_INDEX);
+        if (updatesViewOffset < 0) {
+            return ge::GRAPH_SUCCESS;
+        }
+    }
     int32_t factor = PROMOTE_DTYPE_SIZE / dtypeSize;
     if (axis == SECOND_LAST_DIM && updatesNewShape[DIM3] % factor == 0) {
+        if (updatesViewOffset % factor != 0 || inputViewOffset % factor != 0) {
+            return ge::GRAPH_SUCCESS;
+        }
         updatesNewShape[DIM3] /= factor;
         inputNewShape[DIM3] /= factor;
         dtypeSize = PROMOTE_DTYPE_SIZE;
