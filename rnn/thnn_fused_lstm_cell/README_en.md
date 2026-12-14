@@ -96,14 +96,14 @@ English | [简体中文](./README.md)
     <tr>
       <td>inputBias</td>
       <td>Input</td>
-      <td>Input bias. Optional; equivalent to an all-zero bias when omitted. Non-contiguous input tensors are automatically converted to contiguous tensors by the framework before computation.</td>
+      <td>Input bias. Optional, but must be passed together with hiddenBias or omitted together with it; when both are omitted, it is equivalent to an all-zero bias. It is a required input in graph mode and must be provided explicitly. Non-contiguous input tensors are automatically converted to contiguous tensors by the framework before computation.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>hiddenBias</td>
       <td>Input</td>
-      <td>Hidden layer bias. Optional; equivalent to an all-zero bias when omitted. Non-contiguous input tensors are automatically converted to contiguous tensors by the framework before computation.</td>
+      <td>Hidden layer bias. Optional, but must be passed together with inputBias or omitted together with it; when both are omitted, it is equivalent to an all-zero bias. It is a required input in graph mode and must be provided explicitly. Non-contiguous input tensors are automatically converted to contiguous tensors by the framework before computation.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -137,6 +137,7 @@ English | [简体中文](./README.md)
 
 - The data types of inputs and outputs must be the same, and only FLOAT, FLOAT16, and BFLOAT16 are supported.
 - The shapes of inputGates and hiddenGates must be the same and be (B, 4H), and the shape of cx must be (B, H), satisfying inputGates.shape[1] == 4 × cx.shape[1]. When provided, the shape of inputBias and hiddenBias must be (4H,).
+- inputBias and hiddenBias must be passed in pairs (either both are provided or both are omitted); passing only one of them makes the aclnn API return 161001. In graph mode, both biases are required inputs and must be provided explicitly.
 
 ## Invocation Description
 

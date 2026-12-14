@@ -94,14 +94,14 @@
     <tr>
       <td>inputBias</td>
       <td>输入</td>
-      <td>输入偏置。可选参数，缺省时等价于全零偏置。非连续Tensor输入由框架自动转换为连续Tensor后执行。</td>
+      <td>输入偏置。可选参数，须与hiddenBias成对传入或同时缺省，两路同时缺省时等价于全零偏置；图模式构图通路中为必选输入，须显式提供。非连续Tensor输入由框架自动转换为连续Tensor后执行。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>hiddenBias</td>
       <td>输入</td>
-      <td>隐藏层偏置。可选参数，缺省时等价于全零偏置。非连续Tensor输入由框架自动转换为连续Tensor后执行。</td>
+      <td>隐藏层偏置。可选参数，须与inputBias成对传入或同时缺省，两路同时缺省时等价于全零偏置；图模式构图通路中为必选输入，须显式提供。非连续Tensor输入由框架自动转换为连续Tensor后执行。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -135,6 +135,7 @@
 
 - 输入与输出的数据类型必须一致，仅支持FLOAT、FLOAT16、BFLOAT16。
 - inputGates与hiddenGates的shape必须相同且为（B, 4H），cx的shape为（B, H），需满足inputGates.shape[1] == 4 × cx.shape[1]；inputBias与hiddenBias传入时shape为（4H,）。
+- inputBias与hiddenBias须成对传入（同时传入或同时缺省），仅传入其中一路时aclnn接口返回161001；图模式构图通路中两路偏置均为必选输入，须显式提供。
 
 ## 调用说明
 

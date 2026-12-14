@@ -154,7 +154,8 @@ aclnnStatus aclnnThnnFusedLstmCell(
         <td>可选输入</td>
         <td>可选的输入偏置。传入nullptr时，代表没有偏置。</td>
         <td><ul>
-          <li>可选输入，传入空指针表示无偏置，等价于全零偏置。</li>
+          <li>须与hiddenBiasOptional成对传入：两路同时传入有效Tensor，或同时传空指针；仅传入其中一路时，第一段接口返回161001。</li>
+          <li>通路差异：aclnn接口允许两路偏置同时传空指针，等价于全零偏置，由接口内部补零；图模式（GE/IR构图）通路中该输入在算子原型中为必选输入（REQUIRED），构图时须显式提供，不支持省略。</li>
         </ul></td>
         <td>FLOAT、FLOAT16、BFLOAT16</td>
         <td>ND</td>
@@ -166,8 +167,8 @@ aclnnStatus aclnnThnnFusedLstmCell(
         <td>可选输入</td>
         <td>可选的隐藏层偏置。传入nullptr时，代表没有偏置。</td>
         <td><ul>
-          <li>可选输入，传入空指针表示无偏置，等价于全零偏置。</li>
-          <li>当inputBiasOptional输入有效时，hiddenBiasOptional须有效，否则须为nullptr。</li>
+          <li>须与inputBiasOptional成对传入：两路同时传入有效Tensor，或同时传空指针；仅传入其中一路时，第一段接口返回161001。</li>
+          <li>通路差异：aclnn接口允许两路偏置同时传空指针，等价于全零偏置，由接口内部补零；图模式（GE/IR构图）通路中该输入在算子原型中为必选输入（REQUIRED），构图时须显式提供，不支持省略。</li>
         </ul></td>
         <td>FLOAT、FLOAT16、BFLOAT16</td>
         <td>ND</td>
@@ -259,9 +260,12 @@ aclnnStatus aclnnThnnFusedLstmCell(
     </thead>
     <tbody>
       <tr>
-        <td>ACLNN_ERR_PARAM_NULLPTR</td>
-        <td>161001</td>
+        <td rowspan="2">ACLNN_ERR_PARAM_NULLPTR</td>
+        <td rowspan="2">161001</td>
         <td>传入的Tensor是空指针。</td>
+      </tr>
+      <tr>
+        <td>inputBiasOptional与hiddenBiasOptional未成对传入（仅传入其中一路）。</td>
       </tr>
       <tr>
         <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
@@ -320,6 +324,8 @@ aclnnStatus aclnnThnnFusedLstmCell(
 
 - 确定性说明：aclnnThnnFusedLstmCell默认确定性实现。
 - 所有输入、输出参数的数据类型需保持一致。
+- inputBiasOptional与hiddenBiasOptional须成对传入：两路同时传入有效Tensor，或同时传空指针；仅传入其中一路时，第一段接口返回161001。
+- 通路差异：aclnn接口允许两路偏置同时传空指针，由接口内部补全零偏置；图模式（GE/IR构图）通路中两路偏置在算子原型中均为必选输入（REQUIRED），构图时须显式提供。
 <!-- npu="A3,910b" id9 -->
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：数据类型不支持BFLOAT16。
 <!-- end id9 -->

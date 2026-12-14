@@ -156,7 +156,8 @@ aclnnStatus aclnnThnnFusedLstmCell(
         <td>Optional input</td>
         <td>Optional input bias. Passing nullptr indicates no bias.</td>
         <td><ul>
-          <li>Optional input. Passing a null pointer indicates no bias, which is equivalent to an all-zero bias.</li>
+          <li>Must be passed together with hiddenBiasOptional: either both are valid tensors or both are nullptr. Passing only one of them makes the first-stage API return 161001.</li>
+          <li>Path difference: the aclnn API accepts two null pointers for the biases, which are equivalent to all-zero biases filled in by the API; in graph mode (GE/IR graph construction), this input is declared as REQUIRED in the operator prototype and must be provided explicitly.</li>
         </ul></td>
         <td>FLOAT, FLOAT16, BFLOAT16</td>
         <td>ND</td>
@@ -168,8 +169,8 @@ aclnnStatus aclnnThnnFusedLstmCell(
         <td>Optional input</td>
         <td>Optional hidden bias. Passing nullptr indicates no bias.</td>
         <td><ul>
-          <li>Optional input. Passing a null pointer indicates no bias, which is equivalent to an all-zero bias.</li>
-          <li>hiddenBiasOptional must be valid when the inputBiasOptional input is valid; otherwise, it must be nullptr.</li>
+          <li>Must be passed together with inputBiasOptional: either both are valid tensors or both are nullptr. Passing only one of them makes the first-stage API return 161001.</li>
+          <li>Path difference: the aclnn API accepts two null pointers for the biases, which are equivalent to all-zero biases filled in by the API; in graph mode (GE/IR graph construction), this input is declared as REQUIRED in the operator prototype and must be provided explicitly.</li>
         </ul></td>
         <td>FLOAT, FLOAT16, BFLOAT16</td>
         <td>ND</td>
@@ -261,9 +262,12 @@ aclnnStatus aclnnThnnFusedLstmCell(
     </thead>
     <tbody>
       <tr>
-        <td>ACLNN_ERR_PARAM_NULLPTR</td>
-        <td>161001</td>
+        <td rowspan="2">ACLNN_ERR_PARAM_NULLPTR</td>
+        <td rowspan="2">161001</td>
         <td>The input tensor is a null pointer.</td>
+      </tr>
+      <tr>
+        <td>inputBiasOptional and hiddenBiasOptional are not passed in pairs (only one of them is provided).</td>
       </tr>
       <tr>
         <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
@@ -322,6 +326,8 @@ aclnnStatus aclnnThnnFusedLstmCell(
 
 - Deterministic computation: aclnnThnnFusedLstmCell defaults to a deterministic implementation.
 - The data types of all input and output parameters must be consistent.
+- inputBiasOptional and hiddenBiasOptional must be passed in pairs: either both are valid tensors or both are nullptr. Passing only one of them makes the first-stage API return 161001.
+- Path difference: the aclnn API accepts two null pointers for the biases and fills in all-zero biases, while in graph mode (GE/IR graph construction) both biases are REQUIRED in the operator prototype and must be provided explicitly.
 <!-- npu="A3,910b" id9 -->
 - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: The data type BFLOAT16 is not supported.
 <!-- end id9 -->
