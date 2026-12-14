@@ -16,6 +16,7 @@
 #include "opdev/op_log.h"
 #include "opdev/shape_utils.h"
 #include "op_api/aclnn_util_nn.h"
+#include <limits>
 
 using namespace op;
 namespace l0op {
@@ -57,8 +58,10 @@ std::tuple<aclTensor*, aclTensor*> AdapativeMaxPool2dAiCore(const aclTensor* sel
                                                             aclOpExecutor* executor)
 {
     L0_DFX(AdapativeMaxPool2dAiCore, self, outputSize, outputOut, indicesOut);
+    // argmax_dtype is the serial value of the indices dtype (INT32=3, INT64=9).
+    int64_t argmaxDtype = static_cast<int64_t>(indicesOut->GetDataType());
     ADD_TO_LAUNCHER_LIST_AICORE(AdaptiveMaxPool2d, OP_INPUT(self), OP_OUTPUT(outputOut, indicesOut),
-                                OP_ATTR(outputSize));
+                                OP_ATTR(outputSize, argmaxDtype));
     return std::tuple<aclTensor*, aclTensor*>(outputOut, indicesOut);
 }
 
@@ -84,13 +87,20 @@ std::tuple<aclTensor*, aclTensor*> AdaptiveMaxPool2d(const aclTensor* self, cons
         return std::tuple<aclTensor*, aclTensor*>(nullptr, nullptr);
     }
     if (IsAscend950iCoreSupport(self)) {
-        auto indicesInt32Out = executor->AllocTensor(outShape, op::DataType::DT_INT32, self->GetStorageFormat());
-        if (indicesInt32Out == nullptr) {
-            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "indicesInt32Out is nullptr.");
+        // Plane index must fit int32; loop/offset overflow is handled by the SIMT TilingKey.
+        const auto inShape = self->GetViewShape();
+        const int64_t planeSize = (input_format == op::Format::FORMAT_NCHW) ?
+                                      inShape.GetDim(dimNum - DIM_H) * inShape.GetDim(dimNum - DIM_W) :
+                                      inShape.GetDim(dimNum - NHWC_DIM_H) * inShape.GetDim(dimNum - NHWC_DIM_W);
+        const bool needInt64Index = planeSize > static_cast<int64_t>(std::numeric_limits<int32_t>::max());
+        auto indicesOut = executor->AllocTensor(
+            outShape, needInt64Index ? op::DataType::DT_INT64 : op::DataType::DT_INT32, self->GetStorageFormat());
+        if (indicesOut == nullptr) {
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "indicesOut is nullptr.");
             return std::tuple<aclTensor*, aclTensor*>(nullptr, nullptr);
         }
         OP_LOGI("beigin adaptive maxpool2d.\n");
-        return AdapativeMaxPool2dAiCore(self, outputSize, outputOut, indicesInt32Out, executor);
+        return AdapativeMaxPool2dAiCore(self, outputSize, outputOut, indicesOut, executor);
     }
     auto indicesInt64Out = executor->AllocTensor(outShape, op::DataType::DT_INT64, self->GetStorageFormat());
     if (indicesInt64Out == nullptr) {

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "opdev/op_log.h"
+#include "opdev/platform.h"
 #include "../../../op_api/aclnn_adaptive_max_pool2d.h"
 #include "op_api_ut_common/array_desc.h"
 #include "op_api_ut_common/inner/types.h"
@@ -571,6 +572,40 @@ TEST_F(l2_adaptive_max_pool2d_test, ascend910B2_self_float32_3d_divisible_2x2)
 
     auto valDesc = TensorDesc({3, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW);
     auto indDesc = TensorDesc({3, 2, 2}, ACL_INT64, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnAdaptiveMaxPool2d, INPUT(selfDesc, outputSizeArray), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
+}
+
+TEST_F(l2_adaptive_max_pool2d_test, ascend950_small_plane_int32_indices)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto selfDesc = TensorDesc({1, 1, 7, 7}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    vector<int64_t> outputSize = {2, 2};
+    auto outputSizeArray = IntArrayDesc(outputSize);
+
+    auto valDesc = TensorDesc({1, 1, 2, 2}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto indDesc = TensorDesc({1, 1, 2, 2}, ACL_INT64, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnAdaptiveMaxPool2d, INPUT(selfDesc, outputSizeArray), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
+}
+
+TEST_F(l2_adaptive_max_pool2d_test, ascend950_large_plane_int64_indices)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto selfDesc = TensorDesc({1, 1, 65537, 65537}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    vector<int64_t> outputSize = {2, 2};
+    auto outputSizeArray = IntArrayDesc(outputSize);
+
+    auto valDesc = TensorDesc({1, 1, 2, 2}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto indDesc = TensorDesc({1, 1, 2, 2}, ACL_INT64, ACL_FORMAT_NCHW);
 
     auto ut = OP_API_UT(aclnnAdaptiveMaxPool2d, INPUT(selfDesc, outputSizeArray), OUTPUT(valDesc, indDesc));
 

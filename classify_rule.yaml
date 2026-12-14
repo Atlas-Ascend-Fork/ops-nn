@@ -314,6 +314,9 @@ pooling-c@ops-nn:
         - ops/ops-nn/pooling/max_pool3d_with_argmax_v2/examples/
       non_delivery: null
       open_source: null
+  llt:
+    ut_filter:
+        - ops/ops-nn/pooling/adaptive_max_pool2d/op_kernel/adaptive_max_pool2d.cpp
 
 conv_backward-c@ops-nn:
   src:

@@ -25,6 +25,7 @@
 #include "aclnn_kernels/reshape.h"
 #include "aclnn_kernels/cast.h"
 #include "aclnn_kernels/transpose.h"
+#include <limits>
 #include "opdev/common_types.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/format_utils.h"
@@ -279,8 +280,17 @@ static aclnnStatus HandleMaxPool3DCase(const aclTensor* inputContiguousReshape,
     inputContiguousReshape = l0op::ReFormat(inputContiguousReshape, op::Format::FORMAT_NCDHW, executor);
     CHECK_RET(inputContiguousReshape != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
+    // The shortcut is NCDHW with D == 1, so the per-(N, C) index range is H*W.
+    // Use int64 indices only when it exceeds int32; ordinary shapes keep int32.
+    op::Shape inShape = inputContiguousReshape->GetViewShape();
+    int64_t planeSize = inShape.GetDim(INDEX_DIM3) * inShape.GetDim(INDEX_DIM4);
+    op::DataType indicesDtype = op::DataType::DT_INT32;
+    if (IsSocVersion910D() && planeSize > static_cast<int64_t>(std::numeric_limits<int32_t>::max())) {
+        indicesDtype = op::DataType::DT_INT64;
+    }
+
     auto [outResult, indicesResult] = l0op::MaxPool3DWithArgmaxV2Ncdhw(
-        inputContiguousReshape, kernelSize, stride, padding, dilation, ceilMode, dataFormat, executor);
+        inputContiguousReshape, kernelSize, stride, padding, dilation, ceilMode, dataFormat, executor, indicesDtype);
     CHECK_RET(outResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
     CHECK_RET(indicesResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
     auto indicesResultCast = l0op::Cast(indicesResult, op::DataType::DT_INT64, executor);

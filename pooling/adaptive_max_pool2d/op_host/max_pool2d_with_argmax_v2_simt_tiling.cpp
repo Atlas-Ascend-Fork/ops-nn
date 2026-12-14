@@ -158,6 +158,21 @@ ge::graphStatus AdaMaxPool2dTilingSIMT::CheckDataTypeAndAttrs()
         return ge::GRAPH_FAILED;
     }
 
+    auto indicesDesc = context_->GetOutputDesc(SECPOS);
+    OP_CHECK_IF(indicesDesc == nullptr,
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "indices",
+                                                         "required output indices descriptor is missing"),
+                return ge::GRAPH_FAILED);
+    const int64_t plane = static_cast<int64_t>(inputData.inputShape[H_DIM_]) *
+                          static_cast<int64_t>(inputData.inputShape[W_DIM_]);
+    // 32-bit path requires plane <= INT32_MAX: FORMAT_T also holds Hi/Wi, ncSize and window bounds.
+    OP_CHECK_IF(
+        plane > MAX_INT32 && indicesDesc->GetDataType() != ge::DT_INT64,
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "indices",
+                                              ge::TypeUtils::DataTypeToSerialString(indicesDesc->GetDataType()).c_str(),
+                                              "H*W exceeds int32 max, indices must be int64"),
+        return ge::GRAPH_FAILED);
+
     auto attrPtr = context_->GetAttrs();
     OP_CHECK_IF(attrPtr == nullptr,
                 REPORT_PREDEFINED_ERR_MSG(
@@ -228,7 +243,17 @@ ge::graphStatus AdaMaxPool2dTilingSIMT::DoOpTiling()
     return ge::GRAPH_SUCCESS;
 }
 
-uint64_t AdaMaxPool2dTilingSIMT::GetTilingKey() const { return 0; }
+uint64_t AdaMaxPool2dTilingSIMT::GetTilingKey() const
+{
+    const int64_t nc = static_cast<int64_t>(inputData.inputShape[N_DIM_]) *
+                       static_cast<int64_t>(inputData.inputShape[C_DIM_]);
+    const int64_t plane = static_cast<int64_t>(inputData.inputShape[H_DIM_]) *
+                          static_cast<int64_t>(inputData.inputShape[W_DIM_]);
+    const int64_t totalOut = nc * static_cast<int64_t>(inputData.outShape[H_DIM_]) *
+                             static_cast<int64_t>(inputData.outShape[W_DIM_]);
+    const int64_t totalIn = nc * plane;
+    return (plane > MAX_INT32 || totalOut > MAX_INT32 || totalIn > MAX_UINT32) ? 1ULL : 0ULL;
+}
 
 ge::graphStatus AdaMaxPool2dTilingSIMT::GetWorkspaceSize()
 {
