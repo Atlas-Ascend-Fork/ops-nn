@@ -48,21 +48,21 @@ $$
 <td>输入</td>
 <td>待再量化的 INT32 累加结果，对应公式中x。</td>
 <td>INT32</td>
-<td>ND</td>
+<td>ND、NCHW、NHWC</td>
 </tr>
 <tr>
 <td>req_scale</td>
 <td>输入</td>
 <td>UINT64 硬件亲和反量化缩放因子（DeqScale 编码），对应公式中scale的来源。</td>
 <td>UINT64</td>
-<td>ND</td>
+<td>ND、NCHW、NHWC</td>
 </tr>
 <tr>
 <td>y</td>
 <td>输出</td>
 <td>再量化 INT8 结果，shape与x相同，对应公式中y。</td>
 <td>INT8</td>
-<td>ND</td>
+<td>ND、NCHW、NHWC</td>
 </tr>
 <tr>
 <td>relu_flag</td>
@@ -77,7 +77,7 @@ $$
 ## 约束说明
 
 - 数据类型固定组合：`x` 为 INT32、`req_scale` 为 UINT64、`y` 为 INT8，不支持其他数据类型组合。
-- 数据格式仅支持 ND。
+- 数据格式支持ND、NCHW、NHWC等线性格式（逐元素计算对排布不敏感，要求连续稠密）；不支持FRACTAL_NZ等分形格式。
 - `x` 的维度范围为 1-8；`req_scale` 的维度范围为 0-8，且 `rank(req_scale)` 需小于等于 `rank(x)`。
 - `req_scale` 的 shape 需可按 numpy 广播规则广播到 `x` 的 shape，广播在 Kernel 内处理；输出 shape 等于 `x` 的 shape。
 - 输入需为连续 Tensor，不支持非连续 Tensor。

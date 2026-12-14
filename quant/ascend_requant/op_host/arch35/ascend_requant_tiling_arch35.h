@@ -30,7 +30,6 @@ namespace public_api {
 
 constexpr int64_t kErrShapeMismatch = -1;
 constexpr int64_t kErrDtypeNotSupported = -2;
-constexpr int64_t kErrFormatNotSupported = -3;
 constexpr int64_t kErrDimOutOfRange = -4;
 constexpr int64_t kErrRankExceedsX = -5;
 constexpr int64_t kErrShapeOverflow = -6;
@@ -61,8 +60,6 @@ int64_t SolveFlatTiling(const std::vector<int64_t>& maxBroShape, const std::vect
 int64_t MapRankToTemplate(int64_t rank);
 
 int64_t ValidateDtype(ge::DataType xDtype, ge::DataType scaleDtype);
-
-int64_t ValidateFormat(ge::Format xFmt, ge::Format scaleFmt, ge::Format yFmt);
 
 int64_t ValidateDimensions(int64_t xRank, int64_t scaleRank);
 

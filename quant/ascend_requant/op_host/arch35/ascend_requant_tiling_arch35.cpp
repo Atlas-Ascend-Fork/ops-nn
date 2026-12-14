@@ -367,13 +367,6 @@ int64_t ValidateDtype(ge::DataType xDtype, ge::DataType scaleDtype)
     return kErrDtypeNotSupported;
 }
 
-int64_t ValidateFormat(ge::Format xFmt, ge::Format scaleFmt, ge::Format yFmt)
-{
-    if (xFmt == ge::FORMAT_ND && scaleFmt == ge::FORMAT_ND && yFmt == ge::FORMAT_ND)
-        return kOk;
-    return kErrFormatNotSupported;
-}
-
 int64_t ValidateDimensions(int64_t xRank, int64_t scaleRank)
 {
     if (xRank < 1 || xRank > 8)
@@ -646,8 +639,6 @@ private:
         OP_CHECK_NULL_WITH_CONTEXT(ctx_, xDesc);
         auto scaleDesc = ctx_->GetInputDesc(1);
         OP_CHECK_NULL_WITH_CONTEXT(ctx_, scaleDesc);
-        auto yDesc = ctx_->GetOutputDesc(0);
-        OP_CHECK_NULL_WITH_CONTEXT(ctx_, yDesc);
 
         if (ascend_requant::public_api::ValidateDtype(xDesc->GetDataType(), scaleDesc->GetDataType()) !=
             ascend_requant::public_api::kOk) {
@@ -656,16 +647,6 @@ private:
             OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(ctx_->GetNodeName(), "x, req_scale", dtypes.c_str(),
                                                    "The dtype of x must be INT32 and the dtype of req_scale must be "
                                                    "UINT64");
-            return ge::GRAPH_FAILED;
-        }
-
-        if (ascend_requant::public_api::ValidateFormat(xDesc->GetStorageFormat(), scaleDesc->GetStorageFormat(),
-                                                       yDesc->GetStorageFormat()) != ascend_requant::public_api::kOk) {
-            const std::string formats = Ops::Base::ToString(xDesc->GetStorageFormat()) + ", " +
-                                        Ops::Base::ToString(scaleDesc->GetStorageFormat()) + ", " +
-                                        Ops::Base::ToString(yDesc->GetStorageFormat());
-            OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(ctx_->GetNodeName(), "x, req_scale, y", formats.c_str(),
-                                                    "The format of x, req_scale and y must be ND");
             return ge::GRAPH_FAILED;
         }
 
