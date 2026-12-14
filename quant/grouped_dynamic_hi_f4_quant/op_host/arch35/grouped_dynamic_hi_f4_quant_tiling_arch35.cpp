@@ -39,6 +39,12 @@ ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reaso
     OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
     return ge::GRAPH_FAILED;
 }
+
+ge::graphStatus ReportTilingInternalFailure(const char* opName, const std::string& reason)
+{
+    OP_LOGE(opName, "%s", reason.c_str());
+    return ge::GRAPH_FAILED;
+}
 } // namespace
 
 constexpr int64_t INDEX_INPUT_X = 0;
@@ -200,11 +206,17 @@ ge::graphStatus GroupedDynamicHiF4QuantTiling::GetPlatformInfo()
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     tilingParams_.totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((tilingParams_.totalCoreNum <= 0),
-                ReportTilingFailure(context_->GetNodeName(), "Failed to get core num."), return ge::GRAPH_FAILED);
+                ReportTilingFailure(context_->GetNodeName(),
+                                    "Failed to get the number of AI Vector cores from the platform information. "
+                                    "Check that the installed CANN and OPP packages match the SoC."),
+                return ge::GRAPH_FAILED);
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     tilingParams_.ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF((tilingParams_.ubSize <= 0), ReportTilingFailure(context_->GetNodeName(), "Failed to get ub size."),
+    OP_CHECK_IF((tilingParams_.ubSize <= 0),
+                ReportTilingFailure(context_->GetNodeName(),
+                                    "Failed to get the unified buffer (UB) size from the platform information. "
+                                    "Check that the installed CANN and OPP packages match the SoC."),
                 return ge::GRAPH_FAILED);
     tilingParams_.workspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     tilingParams_.vfLen = Ops::Base::GetVRegSize(context_);
@@ -320,7 +332,7 @@ ge::graphStatus GroupedDynamicHiF4QuantTiling::SetTilingData()
     errno_t ret = memcpy_s(rawTilingData->GetData(), rawTilingData->GetCapacity(),
                            reinterpret_cast<void*>(&tilingData_), tilingDataSize);
     if (ret != EOK) {
-        ReportTilingFailure(context_->GetNodeName(), "memcpy_s failed, ret = " + std::to_string(ret));
+        ReportTilingInternalFailure(context_->GetNodeName(), "memcpy_s failed, ret = " + std::to_string(ret));
         return ge::GRAPH_FAILED;
     }
     context_->GetRawTilingData()->SetDataSize(tilingDataSize);

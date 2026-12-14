@@ -41,6 +41,12 @@ ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reaso
     OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
     return ge::GRAPH_FAILED;
 }
+
+ge::graphStatus ReportTilingInternalFailure(const char* opName, const std::string& reason)
+{
+    OP_LOGE(opName, "%s", reason.c_str());
+    return ge::GRAPH_FAILED;
+}
 } // namespace
 
 constexpr int64_t INDEX_ATTR_ROUND_MODE = 0;
@@ -243,11 +249,17 @@ ge::graphStatus DynamicBlockHiF4QuantTiling::GetPlatformInfo()
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     tilingParams.totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((tilingParams.totalCoreNum <= 0),
-                ReportTilingFailure(context_->GetNodeName(), "Failed to get core num."), return ge::GRAPH_FAILED);
+                ReportTilingFailure(context_->GetNodeName(),
+                                    "Failed to get the number of AI Vector cores from the platform information. "
+                                    "Check that the installed CANN and OPP packages match the SoC."),
+                return ge::GRAPH_FAILED);
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     tilingParams.ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF((tilingParams.ubSize <= 0), ReportTilingFailure(context_->GetNodeName(), "Failed to get ub size."),
+    OP_CHECK_IF((tilingParams.ubSize <= 0),
+                ReportTilingFailure(context_->GetNodeName(),
+                                    "Failed to get the unified buffer (UB) size from the platform information. "
+                                    "Check that the installed CANN and OPP packages match the SoC."),
                 return ge::GRAPH_FAILED);
     tilingParams.workspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
 
@@ -328,9 +340,10 @@ ge::graphStatus DynamicBlockHiF4QuantTiling::DoTiling()
     OP_CHECK_IF(CheckShape() != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "The shape check failed."), return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(SetTilingParams() != ge::GRAPH_SUCCESS,
-                ReportTilingFailure(context_->GetNodeName(), "DynamicBlockHiF4QuantTiling SetTilingParams failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        SetTilingParams() != ge::GRAPH_SUCCESS,
+        ReportTilingInternalFailure(context_->GetNodeName(), "DynamicBlockHiF4QuantTiling SetTilingParams failed"),
+        return ge::GRAPH_FAILED);
 
     SetTilingKey();
     SetTilingData();
@@ -345,7 +358,7 @@ ge::graphStatus DynamicBlockHiF4QuantTiling::DoTiling()
     errno_t ret = memcpy_s(rawTilingData->GetData(), rawTilingData->GetCapacity(), reinterpret_cast<void*>(&tilingData),
                            tilingDataSize);
     if (ret != EOK) {
-        ReportTilingFailure(context_->GetNodeName(), "Tiling DataSize Greater than capacity");
+        ReportTilingInternalFailure(context_->GetNodeName(), "Tiling DataSize Greater than capacity");
         return ge::GRAPH_FAILED;
     }
     context_->GetRawTilingData()->SetDataSize(tilingDataSize);

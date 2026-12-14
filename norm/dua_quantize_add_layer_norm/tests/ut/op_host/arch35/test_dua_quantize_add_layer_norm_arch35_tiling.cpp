@@ -26,6 +26,7 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "log/log.h"
+#include "base/err_mgr.h"
 #include "ut_op_util.h"
 #include "platform/platform_infos_def.h"
 #include "kernel_run_context_facker.h"
@@ -38,6 +39,43 @@
 using namespace ut_util;
 using namespace std;
 using namespace ge;
+
+static std::vector<std::string> g_ezCodes;
+static bool g_ezCodesLoaded = false;
+
+static void InitErrMgr()
+{
+    (void)error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE);
+    (void)error_message::GetErrMgrErrorMessage();
+    g_ezCodes.clear();
+    g_ezCodesLoaded = false;
+}
+
+static void LoadEZCodes()
+{
+    if (g_ezCodesLoaded) {
+        return;
+    }
+    g_ezCodes.clear();
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    for (const auto& e : errors) {
+        g_ezCodes.push_back(e.error_id == nullptr ? std::string() : std::string(e.error_id.get()));
+    }
+    g_ezCodesLoaded = true;
+}
+
+static bool HasEZCode(const std::string& code)
+{
+    LoadEZCodes();
+    for (const auto& id : g_ezCodes) {
+        if (id == code) {
+            return true;
+        }
+    }
+    return false;
+}
+
+#define EXPECT_ERROR_CODE(expected) EXPECT_TRUE(HasEZCode(expected)) << "Expected error code " << expected
 
 // arch35 tiling key 位编码 (isGroup, isEmptyTensor, isMulMode)，权威声明见
 // op_kernel/arch35/dua_quantize_add_layer_norm_struct.h 的 ASCENDC_TPL_SEL。
@@ -70,7 +108,7 @@ struct Arch35TilingResult {
 // 返回 void：ASSERT_* 宏失败时展开为裸 `return;`，在带返回值的函数里无法编译。
 static void RunArch35TilingCase(int64_t axisAttr, gert::StorageShape inputShape, gert::StorageShape paramShape,
                                 gert::StorageShape outputShape, ge::DataType dtype, bool readTilingFields,
-                                Arch35TilingResult& result)
+                                Arch35TilingResult& result, size_t tilingDataCap = 4096)
 {
     string compile_info_string = R"({
        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -112,7 +150,7 @@ static void RunArch35TilingCase(int64_t axisAttr, gert::StorageShape inputShape,
     EXPECT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
 
     // tilingFunc simulate
-    auto param = gert::TilingData::CreateCap(4096);
+    auto param = gert::TilingData::CreateCap(tilingDataCap);
     auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
     ASSERT_NE(param, nullptr);
@@ -153,6 +191,10 @@ static void RunArch35TilingCase(int64_t axisAttr, gert::StorageShape inputShape,
     tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
+    if (tilingDataCap < sizeof(DuaQuantizeAddLayerNormTilingData)) {
+        EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+        return;
+    }
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
     result.key = tiling_context->GetTilingKey();
     if (!readTilingFields) {
@@ -268,4 +310,31 @@ TEST_F(DuaQuantizeAddLayerNormArch35Tiling, dua_quantize_add_layer_norm_arch35_e
     RunArch35TilingCase(-1, MakeShape({0, 11264}), MakeShape({11264}), MakeShape({0, 11264}), ge::DT_BF16, false,
                         result);
     EXPECT_EQ(result.key, KEY_EMPTY);
+}
+
+TEST_F(DuaQuantizeAddLayerNormArch35Tiling, dua_quantize_add_layer_norm_arch35_tiling_data_too_small_group)
+{
+    Arch35TilingResult result;
+    InitErrMgr();
+    RunArch35TilingCase(-1, MakeShape({8, 11264}), MakeShape({11264}), MakeShape({8, 11264}), ge::DT_BF16, false,
+                        result, 1);
+    EXPECT_ERROR_CODE("EZ9999");
+}
+
+TEST_F(DuaQuantizeAddLayerNormArch35Tiling, dua_quantize_add_layer_norm_arch35_tiling_data_too_small_base)
+{
+    Arch35TilingResult result;
+    InitErrMgr();
+    RunArch35TilingCase(-1, MakeShape({1024, 11264}), MakeShape({11264}), MakeShape({1024, 11264}), ge::DT_BF16, false,
+                        result, 1);
+    EXPECT_ERROR_CODE("EZ9999");
+}
+
+TEST_F(DuaQuantizeAddLayerNormArch35Tiling, dua_quantize_add_layer_norm_arch35_tiling_data_too_small_empty)
+{
+    Arch35TilingResult result;
+    InitErrMgr();
+    RunArch35TilingCase(-1, MakeShape({0, 11264}), MakeShape({11264}), MakeShape({0, 11264}), ge::DT_BF16, false,
+                        result, 1);
+    EXPECT_ERROR_CODE("EZ9999");
 }
