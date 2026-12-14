@@ -83,6 +83,16 @@ bool GetAttrVector4(const GNode& node, const char* attrName, std::vector<int64_t
     return true;
 }
 
+// MaxPool's data_format defines the axes of ksize and strides even when the tensor format is ND.
+bool GetPoolDataFormat(GNode& node, AscendString& dataFormat)
+{
+    if (!node.HasAttr("data_format")) {
+        dataFormat = AscendString("NHWC"); // MaxPool V1 default.
+        return true;
+    }
+    return node.GetAttr("data_format", dataFormat) == SUCCESS && (dataFormat == "NHWC" || dataFormat == "NCHW");
+}
+
 es::EsTensorHolder CreatePatternPool(es::EsGraphBuilder& graphBuilder, const char* opType, const std::string& nodeName,
                                      const es::EsTensorHolder& x)
 {
@@ -163,11 +173,8 @@ bool MaxPoolFusionPass::MeetRequirements(const std::unique_ptr<MatchResult>& mat
         return false;
     }
 
-    Format inputFormat = inputDesc.GetFormat();
-    if (inputFormat != FORMAT_NCHW && inputFormat != FORMAT_NHWC) {
-        return false;
-    }
-    return true;
+    AscendString dataFormat;
+    return GetPoolDataFormat(sourceNode, dataFormat);
 }
 
 GraphUniqPtr MaxPoolFusionPass::Replacement(const std::unique_ptr<MatchResult>& matchResult)
@@ -196,15 +203,14 @@ GraphUniqPtr MaxPoolFusionPass::Replacement(const std::unique_ptr<MatchResult>& 
                "Get padding failed.");
 
     std::vector<int64_t> pads = {0, 0, 0, 0};
-    const char* dataFormat = "NCHW";
-    if (inputDesc.GetFormat() == FORMAT_NHWC) {
-        dataFormat = "NHWC";
-    }
+    AscendString dataFormat;
+    OP_LOGE_IF(!GetPoolDataFormat(sourceNode, dataFormat), nullptr, kPassName.c_str(), "Invalid data_format.");
 
     auto graphBuilder = es::EsGraphBuilder("replacement");
     auto repX = graphBuilder.CreateInput(0, "x", inputDesc.GetDataType(), inputDesc.GetFormat(),
                                          inputDesc.GetShape().GetDims());
-    auto repY = es::MaxPoolV3(repX, ksize, strides, paddingMode.GetString(), pads, dataFormat, false, false);
+    auto repY = es::MaxPoolV3(repX, ksize, strides, paddingMode.GetString(), pads, dataFormat.GetString(), false,
+                              false);
 
     TensorDesc outputDesc;
     OP_LOGE_IF(sourceNode.GetOutputDesc(0, outputDesc) != SUCCESS, nullptr, kPassName.c_str(),

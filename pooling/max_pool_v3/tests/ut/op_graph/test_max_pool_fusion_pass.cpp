@@ -257,3 +257,54 @@ TEST_F(MaxPoolFusionPassTest, max_pool_fusion_pass_invalid_ksize)
     EXPECT_EQ(pass.Run(graph, passContext), GRAPH_NOT_CHANGED);
     CheckFusedNodeExists(graph, false);
 }
+
+TEST_F(MaxPoolFusionPassTest, uses_data_format_attribute_for_nd_input)
+{
+    // An omitted data_format defaults to NHWC on MaxPool, but to NCHW on MaxPoolV3.
+    struct FormatCase {
+        const char* attr;
+        std::vector<int64_t> shape;
+        std::vector<int64_t> window;
+        std::vector<int64_t> strides;
+        const char* expected;
+    };
+    const FormatCase cases[] = {
+        {"NHWC", {2, 11, 13, 3}, {1, 3, 2, 1}, {1, 2, 3, 1}, "NHWC"},
+        {"NCHW", {2, 3, 11, 13}, {1, 1, 3, 2}, {1, 1, 2, 3}, "NCHW"},
+        {"", {2, 11, 13, 3}, {1, 3, 2, 1}, {1, 2, 3, 1}, "NHWC"},
+    };
+    for (const auto& item : cases) {
+        SCOPED_TRACE(item.attr);
+        auto builder = es::EsGraphBuilder("max_pool_nd");
+        auto x = builder.CreateInput(0, "x", DT_FLOAT16, FORMAT_ND, item.shape);
+        auto y = CreatePoolNode(builder, "MaxPool", x, item.window, item.strides, "SAME", item.attr);
+        std::shared_ptr<Graph> graph = builder.BuildAndReset({y});
+
+        CustomPassContext context;
+        MaxPoolFusionPass pass;
+        ASSERT_EQ(pass.Run(graph, context), SUCCESS);
+        auto pool = FindNodeByType(graph, "MaxPoolV3");
+        TensorDesc input;
+        ASSERT_EQ(pool.GetInputDesc(0, input), GRAPH_SUCCESS);
+        EXPECT_EQ(input.GetFormat(), FORMAT_ND);
+        // The ES builder may omit an attribute equal to the V3 default.
+        AscendString actual("NCHW");
+        if (pool.HasAttr("data_format")) {
+            ASSERT_EQ(pool.GetAttr("data_format", actual), GRAPH_SUCCESS);
+        }
+        EXPECT_STREQ(actual.GetString(), item.expected);
+    }
+}
+
+TEST_F(MaxPoolFusionPassTest, rejects_invalid_data_format_even_for_nhwc_input)
+{
+    auto builder = es::EsGraphBuilder("max_pool_invalid_format");
+    auto x = builder.CreateInput(0, "x", DT_FLOAT16, FORMAT_NHWC, {2, 11, 13, 3});
+    auto y = CreatePoolNode(builder, "MaxPool", x, {1, 3, 2, 1}, {1, 2, 3, 1}, "SAME", "ND");
+    std::shared_ptr<Graph> graph = builder.BuildAndReset({y});
+
+    CustomPassContext context;
+    MaxPoolFusionPass pass;
+    EXPECT_EQ(pass.Run(graph, context), GRAPH_NOT_CHANGED);
+    CheckFusedNodeExists(graph, false);
+}
