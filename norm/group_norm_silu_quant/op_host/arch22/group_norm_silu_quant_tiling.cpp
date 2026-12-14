@@ -21,6 +21,8 @@ static const uint64_t X_SHAPE_MAX_LEN = 8;
 static const uint64_t INDEX_NUM_GROUPS = 0;
 static const uint64_t INDEX_EPSILON = 1;
 static const uint64_t INDEX_ACTIVATE_SILU = 2;
+static const float DEFAULT_EPS = 1e-5f;
+static const bool DEFAULT_ACTIVATESILU = true;
 static const uint64_t DIM_0 = 0;
 static const uint64_t DIM_1 = 1;
 static const uint64_t DEFAULT_PROCESSSIZE = 8192;
@@ -121,14 +123,16 @@ static ge::graphStatus CheckInputParams(const gert::TilingContext* context)
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus CheckAttrParams(const gert::TilingContext* tilingContext)
+static ge::graphStatus CheckAttrParams(const gert::TilingContext* tilingContext, int64_t& numGroups)
 {
     auto xShape = tilingContext->GetDynamicInputShape(INPUT_IDX_X, 0)->GetStorageShape();
     uint64_t channel = xShape.GetDim(DIM_1);
     // check num_groups
     auto attrs = tilingContext->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext, attrs);
-    const int64_t numGroups = *(attrs->GetAttrPointer<int64_t>(INDEX_NUM_GROUPS));
+    const int64_t* numGroupsPtr = attrs->GetAttrPointer<int64_t>(INDEX_NUM_GROUPS);
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, numGroupsPtr);
+    numGroups = *numGroupsPtr;
     OP_CHECK_IF((numGroups <= 0), OP_LOGE(tilingContext->GetNodeType(), "numGroups must be bigger than 0."),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF((channel % numGroups != 0),
@@ -162,12 +166,16 @@ static ge::graphStatus TilingPrepare4GroupNormSiluQuant(gert::TilingParseContext
     return ge::GRAPH_SUCCESS;
 }
 
-static void SetAttrParams(const gert::TilingContext* context, GroupNormSiluQuantTilingData& tilingData)
+static void SetAttrParams(const gert::TilingContext* context, int64_t numGroups,
+                          GroupNormSiluQuantTilingData& tilingData)
 {
     auto attrs = context->GetAttrs();
-    const int64_t numGroups = *(attrs->GetAttrPointer<int64_t>(INDEX_NUM_GROUPS));
-    const float epsilon = *(attrs->GetAttrPointer<float>(INDEX_EPSILON));
-    const bool activateSilu = *(attrs->GetAttrPointer<bool>(INDEX_ACTIVATE_SILU));
+    // num_groups 为 REQUIRED，已在 CheckAttrParams 中判空并校验；
+    // eps/activate_silu 为 OPTIONAL，GE 图模式/旧 IR 可能不携带，缺失时回退到 op def 声明的默认值。
+    const float* epsilonPtr = attrs->GetAttrPointer<float>(INDEX_EPSILON);
+    const bool* activateSiluPtr = attrs->GetAttrPointer<bool>(INDEX_ACTIVATE_SILU);
+    const float epsilon = (epsilonPtr == nullptr) ? DEFAULT_EPS : *epsilonPtr;
+    const bool activateSilu = (activateSiluPtr == nullptr) ? DEFAULT_ACTIVATESILU : *activateSiluPtr;
     tilingData.set_numGroups(numGroups);
     tilingData.set_epsilon(epsilon);
     tilingData.set_activateSilu(activateSilu);
@@ -258,10 +266,11 @@ static ge::graphStatus Tiling4GroupNormSiluQuant(gert::TilingContext* context)
     // check input && attrs params
     OP_CHECK_IF((CheckInputParams(context) != ge::GRAPH_SUCCESS),
                 OP_LOGE(context->GetNodeType(), "InputParams is invalid."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF((CheckAttrParams(context) != ge::GRAPH_SUCCESS),
+    int64_t numGroups = 0;
+    OP_CHECK_IF((CheckAttrParams(context, numGroups) != ge::GRAPH_SUCCESS),
                 OP_LOGE(context->GetNodeType(), "AttrParams is invalid."), return ge::GRAPH_FAILED);
     GroupNormSiluQuantTilingData tilingData;
-    SetAttrParams(context, tilingData);
+    SetAttrParams(context, numGroups, tilingData);
     SetTilingParams(context, tilingData);
 
     // block tiling

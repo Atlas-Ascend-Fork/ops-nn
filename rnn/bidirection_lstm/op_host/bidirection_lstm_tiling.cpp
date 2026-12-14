@@ -449,32 +449,35 @@ bool BidirectionLSTMTiling::GetCheckAttr(gert::TilingContext* context)
                                                          "operator registration and context construction."}));
         return false;
     };
-    //  optional
-    const int64_t* num_layers = attrs->GetAttrPointer<int64_t>(0);
-    const bool* isbias = attrs->GetAttrPointer<bool>(1);
-    const bool* batch_first = attrs->GetAttrPointer<bool>(2);
-    const bool* bidirection = attrs->GetAttrPointer<bool>(3);
-    const bool* packed = attrs->GetAttrPointer<bool>(4);
+    //  optional 属性：GE 图模式/旧 IR 可能只保存非默认属性，GetAttrPointer 会返回 nullptr。
+    //  缺失时回退到 op def 声明的默认值（num_layers=1，其余 bool=false）。
+    constexpr int64_t DEFAULT_NUM_LAYERS = 1;
+    const int64_t* numLayersPtr = attrs->GetAttrPointer<int64_t>(0);
+    const bool* isBiasPtr = attrs->GetAttrPointer<bool>(1);
+    const bool* batchFirstPtr = attrs->GetAttrPointer<bool>(2);
+    const bool* bidirectionPtr = attrs->GetAttrPointer<bool>(3);
+    const bool* packedPtr = attrs->GetAttrPointer<bool>(4);
 
-    OP_CHECK_IF(*num_layers != 1,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "num_layers", std::to_string(*num_layers),
+    const int64_t numLayers = (numLayersPtr == nullptr) ? DEFAULT_NUM_LAYERS : *numLayersPtr;
+    const bool isBias = (isBiasPtr == nullptr) ? false : *isBiasPtr;
+    const bool batchFirst = (batchFirstPtr == nullptr) ? false : *batchFirstPtr;
+    const bool bidirection = (bidirectionPtr == nullptr) ? false : *bidirectionPtr;
+
+    OP_CHECK_IF(numLayers != 1,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "num_layers", std::to_string(numLayers),
                                                       "BidirectionLSTM attr num_layers only support 1, please check."),
                 return false);
     OP_CHECK_IF(
-        *batch_first,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "batch_first", std::to_string(*batch_first),
+        batchFirst,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "batch_first", std::to_string(batchFirst),
                                               "BidirectionLSTM attr batch_first only support false, please check."),
         return false);
 
-    _Params.numLayers = *num_layers;
-    _Params.isBias = *isbias;
-    _Params.batchFirst = *batch_first;
-    _Params.bidirection = *bidirection;
-    if (packed == nullptr) {
-        _Params.packed = false;
-    } else {
-        _Params.packed = *packed;
-    }
+    _Params.numLayers = numLayers;
+    _Params.isBias = isBias;
+    _Params.batchFirst = batchFirst;
+    _Params.bidirection = bidirection;
+    _Params.packed = (packedPtr == nullptr) ? false : *packedPtr;
     return true;
 }
 
