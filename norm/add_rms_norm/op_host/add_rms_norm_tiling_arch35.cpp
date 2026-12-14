@@ -365,7 +365,8 @@ ge::graphStatus TilingSplitD(gert::TilingContext* context, uint64_t numRow, uint
                         ", columnBufferLength=" + std::to_string(colBuferLength) +
                         ", usedCores=" + std::to_string(useCoreNum) + ", platformCores=" + std::to_string(numCore) +
                         "; check the selected SplitD route and platform limits: blockFactor, rowFactor, ubFactor, "
-                        "ubLoop and columnBufferLength must not exceed 4294967295, and usedCores must not exceed "
+                        "ubLoop and columnBufferLength must not exceed 4294967295 (the maximum of uint32), and "
+                        "usedCores must not exceed "
                         "platformCores"),
                 return ge::GRAPH_FAILED);
     uint32_t isNddma = numCol >= NDDMA_BETTER_STAGE ? 0U : 1U;

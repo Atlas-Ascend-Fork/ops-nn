@@ -660,9 +660,10 @@ ge::graphStatus SyncBatchNormGatherStatsTiling::DoNNotFullLoadTiling()
         // 合法输入下 tiling 切分失败：按已注册语义码 EZ1008 正式上报
         const std::string msgOpName = std::string(opName);
         OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "The axis of C can not be Tiled");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "failed to tile the C axis, cTileNum must be positive"}));
+        const std::string reasonMsg = "failed to tile the C axis, cTileNum must be positive, but got " +
+                                      std::to_string(cTileNum_);
+        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                                  (std::vector<const char*>{msgOpName.c_str(), reasonMsg.c_str()}));
         return ge::GRAPH_FAILED;
     }
 

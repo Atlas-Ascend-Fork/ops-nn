@@ -206,9 +206,10 @@ ge::graphStatus LayerNormV3WelfordMultiReduceTiling::DoLibApiTiling()
             // 合法输入下 tiling 内部切分不变量破坏：按已注册语义码 EZ1008 正式上报
             const std::string msgOpName = std::string(context_->GetNodeName());
             OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "r0Align must greater than 0");
-            REPORT_PREDEFINED_ERR_MSG(
-                "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                (std::vector<const char*>{msgOpName.c_str(), "r0Align calculated by tiling must be positive"}));
+            const std::string reasonMsg = "r0Align calculated by tiling must be positive, but got " +
+                                          std::to_string(r0Align);
+            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                                      (std::vector<const char*>{msgOpName.c_str(), reasonMsg.c_str()}));
             return ge::GRAPH_FAILED;
         }
         int64_t r1Factor = tileLength / r0Align;

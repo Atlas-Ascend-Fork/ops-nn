@@ -88,7 +88,7 @@ TEST(AddRmsNormLogTextTiling, split_d_rejects_row_factor_beyond_uint32_range)
               "Derived SplitD parameters do not fit the tiling representation: blockFactor=1, rowFactor=4294967296, "
               "ubFactor=1024, ubLoop=1, columnBufferLength=1024, usedCores=1, platformCores=1; check the selected "
               "SplitD route and platform limits: blockFactor, rowFactor, ubFactor, ubLoop and columnBufferLength must "
-              "not exceed 4294967295, and usedCores must not exceed platformCores");
+              "not exceed 4294967295 (the maximum of uint32), and usedCores must not exceed platformCores");
 }
 
 // 对照用例：同一组输入配上平台常见的 vlfp32（Ascend950 上为 64）时各派生参数都不越界，SplitD 正常写出 key=2000 的

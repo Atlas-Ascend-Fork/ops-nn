@@ -245,7 +245,7 @@ bool AddLayerNormQuantRegbaseTiling::GetAttrs()
 {
     auto attrs = context_->GetAttrs();
     OP_CHECK_IF(attrs == nullptr,
-                Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(), "Get attrs nullptr, return false."),
+                OP_LOGE(context_->GetNodeName(), "GetAttrs() returned null; check the TilingContext construction"),
                 return false);
 
     const char* qms = attrs->GetAttrPointer<char>(QUANT_MODE_IDX);

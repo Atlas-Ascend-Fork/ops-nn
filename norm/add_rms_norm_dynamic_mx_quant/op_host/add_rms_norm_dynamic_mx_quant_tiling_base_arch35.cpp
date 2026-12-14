@@ -508,18 +508,14 @@ ge::graphStatus AddRmsNormDynamicMxQuantRegbaseTilingBase::GetShapeAttrsInfo()
     if (vecLengthFP32_ == 0) {
         uint64_t vecLength = Ops::Base::GetVRegSize(context_);
         OP_CHECK_IF((vecLength <= 0),
-                    Ops::NN::ErrorReport::TilingFailure(
-                        context_->GetNodeName(), "Invalid platform vector length=" + std::to_string(vecLength) +
-                                                     "; expected a positive byte size. Check platform metadata."),
+                    OP_LOGE(context_->GetNodeName(), "Invalid platform vector length=%lu bytes.", vecLength),
                     return ge::GRAPH_FAILED);
         vecLengthFP32_ = vecLength / FP32_SIZE;
     }
     if (ubBlockSize_ == 0) {
         ubBlockSize_ = Ops::Base::GetUbBlockSize(context_);
         OP_CHECK_IF((ubBlockSize_ <= 0),
-                    Ops::NN::ErrorReport::TilingFailure(
-                        context_->GetNodeName(), "Invalid platform UB block size=" + std::to_string(ubBlockSize_) +
-                                                     "; expected a positive byte size. Check platform metadata."),
+                    OP_LOGE(context_->GetNodeName(), "Invalid platform UB block size=%lu bytes.", ubBlockSize_),
                     return ge::GRAPH_FAILED);
     }
 

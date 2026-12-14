@@ -19,12 +19,10 @@
 
 using namespace ge;
 namespace ops {
-// InferShape阶段框架契约类失败(输出shape容器为空)统一上报EZ1014, 不再生成EZ9999内部码
+// 框架契约/平台元数据类失败属于 CANN 内部错误，统一按内部码 EZ9999 上报（不再占用用户段 EZ1008/EZ1014）
 static void ReportInferShapeStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "LayerNormGradV3", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1014", msgKey, msgValue);
+    OP_LOGE(opName != nullptr ? opName : "LayerNormGradV3", "%s", reason.c_str());
 }
 
 static const int64_t INPUT_DY_INDEX = 0;

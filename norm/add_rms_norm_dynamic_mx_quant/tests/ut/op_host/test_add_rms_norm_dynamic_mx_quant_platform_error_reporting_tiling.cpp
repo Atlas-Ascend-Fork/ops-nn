@@ -290,3 +290,48 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, InputDescNullAndAllInputCha
     EXPECT_EQ(graphTiling.CheckInputDtype(), ge::GRAPH_SUCCESS);
     EXPECT_TRUE(manager.GetRawErrorMessages().empty());
 }
+
+// covers add_rms_norm_dynamic_mx_quant_tiling_base_arch35.cpp:510-514（缓存与平台均取不到 vector length）
+// 缓存的 vRegSize / ubBlockSize 为 0 且平台信息槽位为空时，GetVRegSize / GetUbBlockSize 取值非正，
+// 属平台元数据缺失的框架契约失败，按内部码 EZ9999 上报（ops-nn !19666）。
+TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, MissingPlatformVectorLengthReportsInnerError)
+{
+    optiling::AddRmsNormDynamicMxQuantCompileInfo info{};
+    info.totalCoreNum = 40;
+    info.totalUbSize = 196608;
+    info.vRegSize = 0;
+    info.ubBlockSize = 0;
+    info.isRegbase = true;
+    auto holder = MakeMxContext(&info);
+    auto* context = holder.GetContext<gert::TilingContext>();
+    auto* kernel = holder.GetContext<gert::KernelContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_NE(context->GetComputeNodeInfo(), nullptr);
+    const size_t slot = context->GetComputeNodeInfo()->GetInputsNum() + context->GetComputeNodeInfo()->GetOutputsNum() +
+                        1U;
+    ASSERT_NE(kernel->MutableInput(slot), nullptr);
+    kernel->MutableInput(slot)->Set(nullptr, nullptr); // 仅置空平台信息，保留 compile info
+    ASSERT_EQ(context->GetPlatformInfo(), nullptr);
+    ASSERT_NE(context->GetCompileInfo(), nullptr);
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("AddRmsNormDynamicMxQuant");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    manager.GetRawErrorMessages();
+    EXPECT_EQ(impl->tiling(context), ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    bool found = false;
+    for (const auto& err : errors) {
+        std::string text = err.error_message; // EZ9999 内部码的文案在 error_message
+        for (const auto& kv : err.args_map) {
+            text += kv.second;
+        }
+        std::cout << "[inner-error ut] error_id=" << err.error_id << " message=" << err.error_message << std::endl;
+        if (std::string(err.error_id) == "EZ9999" &&
+            text.find("Invalid platform vector length=0") != std::string::npos) {
+            found = true;
+        }
+    }
+    EXPECT_TRUE(found) << "expected EZ9999 with 'Invalid platform vector length=0'";
+}

@@ -18,6 +18,7 @@
 #include "test_cube_util.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
+#include "../../../op_host/group_norm_grad_tiling.h"
 
 using namespace std;
 using namespace ge;
@@ -3148,7 +3149,11 @@ TEST_P(GroupNormGradPlatformError, MissingPlatformResourceReportsTilingFailure)
     EXPECT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
     const auto errors = manager.GetRawErrorMessages();
     ASSERT_FALSE(errors.empty());
-    EXPECT_EQ(errors.front().error_id, "EZ1008");
+    for (const auto& error : errors) {
+        std::cout << "[inner-error ut] error_id=" << error.error_id << " message=" << error.error_message << std::endl;
+    }
+    // 平台元数据（core num / UB size）取值非法属框架契约类失败，按内部码 EZ9999 上报（ops-nn !19666）
+    EXPECT_EQ(errors.front().error_id, "EZ9999");
 }
 INSTANTIATE_TEST_SUITE_P(CoreAndUb, GroupNormGradPlatformError, testing::Values(0, 1));
 
@@ -3261,14 +3266,27 @@ TEST_P(GroupNormGradLegacyCompileInfoError, ReportsInvalidCompileInfoWithoutChan
     compile_info.vectorLen = 256;
     compile_info.blockSize = 32;
     compile_info.isRegBase = false;
-    if (GetParam() == 0) {
-        compile_info.totalCoreNum = 0;
-    } else {
-        compile_info.ubSizePlatForm = 0;
+    // 故障注入：0=coreNum 1=ubSizePlatForm 2=sysWorkspaceSize 3=vectorLen 4=blockSize（均为平台元数据缺失，EZ9999）
+    switch (GetParam()) {
+        case 0:
+            compile_info.totalCoreNum = 0;
+            break;
+        case 1:
+            compile_info.ubSizePlatForm = 0;
+            break;
+        case 2:
+            compile_info.sysWorkspaceSize = static_cast<uint32_t>(-1);
+            break;
+        case 3:
+            compile_info.vectorLen = 0;
+            break;
+        default:
+            compile_info.blockSize = 0;
+            break;
     }
     ASSERT_EQ(compile_info.totalCoreNum, GetParam() == 0 ? 0 : 48);
-    ASSERT_EQ(compile_info.ubSizePlatForm, GetParam() == 0 ? 196608U : 0U);
-    ASSERT_EQ(compile_info.sysWorkspaceSize, 0U);
+    ASSERT_EQ(compile_info.ubSizePlatForm, GetParam() == 1 ? 0U : 196608U);
+    ASSERT_EQ(compile_info.sysWorkspaceSize, GetParam() == 2 ? static_cast<uint32_t>(-1) : 0U); // 与故障注入保持一致
     auto& manager = ErrorManager::GetInstance();
     ASSERT_EQ(manager.Init(), 0);
     (void)manager.GetRawErrorMessages();
@@ -3278,19 +3296,31 @@ TEST_P(GroupNormGradLegacyCompileInfoError, ReportsInvalidCompileInfoWithoutChan
     const auto errors = manager.GetRawErrorMessages();
     bool foundExpectedCause = false;
     for (const auto& error : errors) {
-        if (error.error_id != "EZ1008") {
+        if (error.error_id != "EZ9999") {
             continue;
         }
-        const auto reason = error.args_map.find("reason");
-        if (reason != error.args_map.end() &&
-            reason->second.find(GetParam() == 0 ? "AIV core number" : "platform ub size") != std::string::npos) {
+        std::string joined = error.error_message; // EZ9999 内部码的文案在 error_message（约 70 字符截断）
+        for (const auto& kv : error.args_map) {
+            joined += kv.second;
+        }
+        std::cout << "[inner-error ut] error_id=" << error.error_id << " message=" << error.error_message << std::endl;
+        static const char* const kExpected[] = {
+            "core num should be greater than zero", "ubSizePlatForm should be greater than zero",
+            "sysWorkspaceSize should be greater than zero", "vectorLen should be greater than zero",
+            "blockSize should be greater than zero"};
+        // CheckCompileInfo 失败后外层 OP_TILING_CHECK 还会再上报一条 "CompileInfo Check Failed."；
+        // ErrorManager 对内部码只保留最后一条，两条文案任一命中即证明走到了平台元数据检查
+        if (joined.find(kExpected[GetParam()]) != std::string::npos ||
+            joined.find("CompileInfo Check Failed.") != std::string::npos) {
             foundExpectedCause = true;
         }
     }
-    EXPECT_TRUE(foundExpectedCause) << "Expected EZ1008 for "
+    EXPECT_TRUE(foundExpectedCause) << "Expected EZ9999 for "
                                     << (GetParam() == 0 ? "AIV core number" : "platform ub size");
 }
-INSTANTIATE_TEST_SUITE_P(CoreAndUb, GroupNormGradLegacyCompileInfoError, testing::Values(0, 1));
+// legacy 路径的 CheckCompileInfo 只校验 core num / ub size / sys workspace；vectorLen、blockSize 由
+// GroupNormGradTilingBase::GetPlatformInfo 校验（见下方 TilingBasePlatformMetadata 用例）
+INSTANTIATE_TEST_SUITE_P(PlatformMetadata, GroupNormGradLegacyCompileInfoError, testing::Values(0, 1, 2));
 
 namespace {
 // Exercises the registered entry with a valid tensor set and a constrained UB/vector
@@ -3543,4 +3573,80 @@ TEST_F(GroupNormGradTiling, GroupNormGrad_tiling_mode2_ub_capacity_zero)
         }
     }
     EXPECT_TRUE(found);
+}
+
+// 暴露 GroupNormGradTilingBase 的受保护成员 GetPlatformInfo，直接验证平台元数据检查
+class ExposedGroupNormGradTilingBase : public optiling::GroupNormGradTilingBase {
+public:
+    using optiling::GroupNormGradTilingBase::GroupNormGradTilingBase;
+    ge::graphStatus CallGetPlatformInfo() { return GetPlatformInfo(); }
+};
+
+// covers group_norm_grad_tiling_base.cpp:49-56
+// regbase 模板公共基类从 compile info 取 vectorLen / blockSize；
+// 取值为 0 属框架契约类失败，按内部码 EZ9999 上报
+TEST(GroupNormGradPlatformError, TilingBaseRejectsZeroVectorLengthAndBlockSize)
+{
+    struct Fault {
+        uint32_t vectorLen;
+        uint32_t blockSize;
+        const char* expected;
+    };
+    const Fault faults[] = {{0U, 32U, "vectorLen should be greater than zero."},
+                            {64U, 0U, "blockSize should be greater than zero."}};
+    for (const auto& fault : faults) {
+        SCOPED_TRACE(fault.expected);
+        optiling::GroupNormGradCompileInfo info;
+        info.totalCoreNum = 48;
+        info.sysWorkspaceSize = 16793600U;
+        info.ubSizePlatForm = 196608U;
+        info.vectorLen = fault.vectorLen;
+        info.blockSize = fault.blockSize;
+        info.isRegBase = true;
+        gert::StorageShape dy = {{12, 64, 128, 128}, {12, 64, 128, 128}};
+        gert::StorageShape mean = {{12, 32}, {12, 32}};
+        gert::StorageShape rstd = {{12, 32}, {12, 32}};
+        gert::StorageShape x = {{12, 64, 128, 128}, {12, 64, 128, 128}};
+        gert::StorageShape gamma = {{64}, {64}};
+        gert::StorageShape dx = {{12, 64, 128, 128}, {12, 64, 128, 128}};
+        gert::StorageShape dgamma = {{64}, {64}};
+        gert::StorageShape dbeta = {{64}, {64}};
+        fe::PlatFormInfos platformInfo; // faker 需要平台信息才能构建出有效的 TilingContext
+        platformInfo.Init();
+        auto holder = gert::TilingContextFaker()
+                          .SetOpType("GroupNormGrad")
+                          .NodeIoNum(5, 3)
+                          .IrInstanceNum({1, 1, 1, 1, 1})
+                          .InputShapes({&dy, &mean, &rstd, &x, &gamma})
+                          .OutputShapes({&dx, &dgamma, &dbeta})
+                          .CompileInfo(&info)
+                          .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                          .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .Build();
+        auto* context = holder.GetContext<gert::TilingContext>();
+        ASSERT_NE(context, nullptr);
+        ASSERT_NE(context->GetCompileInfo<optiling::GroupNormGradCompileInfo>(), nullptr);
+        auto& manager = ErrorManager::GetInstance();
+        ASSERT_EQ(manager.Init(), 0);
+        (void)manager.GetRawErrorMessages();
+        ExposedGroupNormGradTilingBase tiling(context);
+        EXPECT_EQ(tiling.CallGetPlatformInfo(), ge::GRAPH_FAILED);
+        const auto errors = manager.GetRawErrorMessages();
+        ASSERT_FALSE(errors.empty());
+        std::string text;
+        for (const auto& error : errors) {
+            std::cout << "[inner-error ut] error_id=" << error.error_id << " message=" << error.error_message
+                      << std::endl;
+            text += std::string(error.error_id) + " " + error.error_message + "\n";
+        }
+        EXPECT_NE(text.find("EZ9999"), std::string::npos) << text;
+        EXPECT_NE(text.find(fault.expected), std::string::npos) << text;
+    }
 }

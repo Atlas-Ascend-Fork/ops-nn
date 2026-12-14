@@ -124,7 +124,8 @@ inline ge::graphStatus GenSimplifiedKey4RmsNormQuantV2(gert::TilingContext* cont
     if (strlen(simplifiedKey) > MAX_LEN_SIMPLIFIED_KEY) {
         const std::string msgOpName = std::string(context->GetNodeName());
         std::string reasonMsg = "the length of the simplified key exceeds the maximum of " +
-                                std::to_string(MAX_LEN_SIMPLIFIED_KEY);
+                                std::to_string(MAX_LEN_SIMPLIFIED_KEY) + " characters, but got " +
+                                std::to_string(strlen(simplifiedKey)) + " characters";
         OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "Len of simplifiedKey exceeds max length.");
         REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
                                   (std::vector<const char*>{msgOpName.c_str(), reasonMsg.c_str()}));

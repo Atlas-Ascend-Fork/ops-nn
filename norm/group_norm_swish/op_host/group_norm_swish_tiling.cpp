@@ -247,19 +247,7 @@ static ge::graphStatus CheckAttrParams(const gert::TilingContext* context)
     uint64_t channel = xShape.GetDim(DIM_1);
     // check num_groups
     auto attrs = context->GetAttrs();
-    if (attrs == nullptr) {
-        const std::string msgOpName = std::string(((context) == nullptr || (context)->GetNodeName() == nullptr ?
-                                                       "group_norm_swish" :
-                                                       (context)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(
-            msgOpName.c_str(), "%s",
-            "Tiling framework object attrs is unavailable; check the operator registration and context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object attrs is unavailable; check the "
-                                                         "operator registration and context construction."}));
-        return ge::GRAPH_FAILED;
-    };
+    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const char* dataFormat = attrs->GetStr(ATTR_IDX_DATA_FORMAT);
     OP_CHECK_NULL_WITH_CONTEXT(context, dataFormat);
     OP_CHECK_IF(std::string(dataFormat) != "NCHW",
