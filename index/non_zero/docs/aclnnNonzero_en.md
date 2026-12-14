@@ -86,7 +86,7 @@ aclnnStatus aclnnNonzero(
     <tr>
       <td>out</td>
       <td>Output</td>
-      <td>-</td>
+      <td>Positions of the non-zero elements, with shape [N, D], where N is the number of non-zero elements in self and D is the number of dimensions of self. Each row holds the D-dimensional coordinates of one non-zero element.</td>
       <td>-</td>
       <td>INT64</td>
       <td>ND</td>

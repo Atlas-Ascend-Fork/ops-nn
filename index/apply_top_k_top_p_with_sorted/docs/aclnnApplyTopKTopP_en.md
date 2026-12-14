@@ -200,8 +200,8 @@ aclnnStatus aclnnApplyTopKTopP(
       <td>The passed-in logits or out is a null pointer, or both p and k are null pointers.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>The data type of logits, p, k, or out is not within the supported range.</td>
     </tr>
     <tr>
@@ -209,6 +209,9 @@ aclnnStatus aclnnApplyTopKTopP(
     </tr>
     <tr>
       <td>The shapes of logits, p, k, or out do not match.</td>
+    </tr>
+    <tr>
+      <td>The data format of logits, p, k, or out is not ND.</td>
     </tr>
   </tbody></table>
 

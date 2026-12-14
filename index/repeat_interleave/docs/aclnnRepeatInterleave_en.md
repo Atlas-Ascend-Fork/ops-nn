@@ -187,7 +187,7 @@ aclnnStatus aclnnRepeatInterleave(
         <td>The number of dimensions of self exceeds 8.</td>
       </tr>
       <tr>
-        <td>self is an empty tensor. repeats is not an empty tensor, a 0-D tensor with 1 element, or a 1-D tensor with 1 element.</td>
+        <td>self is an empty tensor. repeats is not an empty tensor, nor a 0D tensor or 1D tensor with one element.</td>
       </tr>
       <tr>
         <td>self is not an empty tensor but repeats is an empty tensor.</td>

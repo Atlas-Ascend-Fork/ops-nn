@@ -49,7 +49,7 @@ In the following formulas, b and v are used to denote indices along the batch an
   TopK Sampling
 
   1. Uses segmented TopK merge sort with segment length v, where the TopK of block {s-1} is used to pre-filter the input of the current block {s}, progressively updating the TopK of a single batch to reduce redundant data and computation.
-  2. topK[batch] corresponds to the k value sampled for the current batch. The valid range is 1≤topK[batch]≤min(voc_size[batch], 1024). If top[K] is out of the valid range, the topK sampling phase of the current batch is skipped, and the sorting of the current batch is also skipped; the input logits[batch] is directly passed to the next module.
+  2. topK[batch] corresponds to the k value sampled for the current batch. The valid range is 1≤topK[batch]≤min(voc_size[batch], 1024). If topK is out of the valid range, the topK sampling phase of the current batch is skipped, and the sorting of the current batch is also skipped; the input logits[batch] is directly passed to the next module.
 
   * Split the current batch into several sub-segments and compute topKValue[b] in a rolling manner:
 

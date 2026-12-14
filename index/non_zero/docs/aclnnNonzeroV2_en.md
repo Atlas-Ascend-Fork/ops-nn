@@ -76,21 +76,21 @@ aclnnStatus aclnnNonzeroV2(
     <tr>
       <td>self</td>
       <td>Input</td>
-      <td>-</td>
+      <td>The target tensor whose non-zero element positions are to be found.</td>
       <td>-</td>
       <td>FLOAT, DOUBLE, INT8, UINT8, INT16, UINT16, INT32, UINT32, INT64, UINT64, FLOAT16, BOOL, BFLOAT16</td>
       <td>ND</td>
-      <td>-</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
     <tr>
       <td>out</td>
       <td>Output</td>
-      <td>-</td>
+      <td>Positions of the non-zero elements, with shape [D, N], where D is the number of dimensions of self and N is the number of non-zero elements in self.</td>
       <td>-</td>
       <td>INT64</td>
       <td>ND</td>
-      <td>-</td>
+      <td>2</td>
       <td>√</td>
     </tr>
     <tr>

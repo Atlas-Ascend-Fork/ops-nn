@@ -46,14 +46,14 @@
   |TopK Sampling - Intermediate Results|√|×|×|×|√|Performs TopK sampling on the input logits for each batch, and outputs the intermediate computation results.|
 
 - Formula:
-The input logits is a word frequency table of size [batch, voc_size], where each batch corresponds to an input sequence, and voc_size is the uniform length agreed upon for each batch.<br>
+The input logits is a word frequency table of size [batch, vocSize], where each batch corresponds to an input sequence, and vocSize is the uniform length agreed upon for each batch.<br>
 Each row logits[batch][:] in logits executes different computation scenarios based on the corresponding topK[batch], topP[batch], minP[batch, :], and q[batch, :].<br>
-In the formulas below, b and v are used to denote the indices along the batch and voc_size dimensions, respectively.
+In the formulas below, b and v are used to denote the indices along the batch and vocSize dimensions, respectively.
 
   TopK Sampling
 
   1. Uses segmented TopK merge sort with segment length v, where the TopK of block {s-1} is used to pre-filter the input of the current block {s}, progressively updating the TopK of a single batch to reduce redundant data and computation.
-  2. topK[batch] corresponds to the k value for sampling the current batch. The valid range is 1≤topK[batch]≤min(voc_size[batch], ks_max). If top[K] is out of the valid range, the topK sampling stage of the current batch is skipped, and the sorting of the current batch is also skipped. The input logits[batch] is directly passed to the next module.
+  2. topK[batch] corresponds to the k value for sampling the current batch. The valid range is 1≤topK[batch]≤min(vocSize[batch], ksMax). If topK is out of the valid range, the topK sampling stage of the current batch is skipped, and the sorting of the current batch is also skipped. The input logits[batch] is directly passed to the next module.
   * Based on the value of the input `topK[b]`, the processing strategy of this module is as follows:
 
     | Type | ≤0 | Valid Range | Invalid Range |
@@ -76,9 +76,9 @@ In the formulas below, b and v are used to denote the indices along the batch an
   v denotes the preset fixed segment length for rolling topK:
 
   $
-  v = 8 * \text{ks\_max}
+  v = 8 * \text{ksMax}
   $
-  The valid range of ks_max is [1, 1024], defaults to 1024, and must be aligned upward to a multiple of 8.
+  The valid range of ksMax is [1, 1024], defaults to 1024, and must be aligned upward to a multiple of 8.
 
   * Generate the mask to be filtered.
 
@@ -100,7 +100,7 @@ In the formulas below, b and v are used to denote the indices along the batch an
   \end{cases}
   $$
 
-  * defLogit depends on the input constraint attribute input_is_logits, which controls the normalization of the input logits and the output logits_top_kp_select:
+  * defLogit depends on the input constraint attribute inputIsLogits, which controls the normalization of the input logits and the output logitsTopKPSelect:
   $$
     \text{defLogit} =
     \begin{cases}
@@ -120,13 +120,13 @@ In the formulas below, b and v are used to denote the indices along the batch an
     \end{cases}
     $$
 
-  * Based on the value of the input `top_p[b]`, this module adopts the following processing strategies:
+  * Based on the value of the input `topP[b]`, this module adopts the following processing strategies:
 
     | Type | ≤0 | Valid Range | Invalid Range |
     | :-------:| :------:|:-------:|:-------:|
-    |`top_p[b]`|Retains one token with the highest logit.|0 < top_p < 1, performs topP sampling.|top_p ≥ 1, skips topP sampling.|
+    |`topP[b]`|Retains one token with the highest logit.|0 < topP < 1, performs topP sampling.|topP ≥ 1, skips topP sampling.|
 
-  * If regular topP sampling is performed and the preceding topK stage has already produced sorted output results, the cumulative logit probabilities are computed based on the topK sampling output, and sampling is truncated according to top_p:
+  * If regular topP sampling is performed and the preceding topK stage has already produced sorted output results, the cumulative logit probabilities are computed based on the topK sampling output, and sampling is truncated according to topP:
     $$
     topPMask[b] =
     \begin{cases}
@@ -165,7 +165,7 @@ In the formulas below, b and v are used to denote the indices along the batch an
     | :-------:| :------:|:-------:|:-------:|
     |`minPs[b]`|Skips minP sampling and keeps the previous result unchanged.|0<minPs<1, performs minP sampling.|minPs≥1, keeps only 1 maximum token.|
 
-  * If min_ps[b] ∈ [0,1], perform min-p sampling:
+  * If minPs[b] ∈ [0,1], perform min-p sampling:
     $$
     \text{logitsMax}[b] = \text{Max}(\text{logitsSortMasked}[b])
     $$
@@ -202,11 +202,11 @@ In the formulas below, b and v are used to denote the indices along the batch an
         \max(\text{logitsSortMasked}[b, :]), & \text{if } minPs[b] \geq 1
     \end{cases}
     $$
-    When min_ps[b]≥1, each batch takes only 1 maximum token, and the remaining positions are filled with defLogit.
+    When minPs[b]≥1, each batch takes only 1 maximum token, and the remaining positions are filled with defLogit.
 
   Optional Outputs
 
-  * If the input attribute IsNeedLogits is set to True, logitsIndexMasked after combined topK-topP-minP sampling is used for `logits_top_kp_select` output.
+  * If the input attribute isNeedLogits is set to True, logitsIndexMasked after combined topK-topP-minP sampling is used for `logitsTopKPSelect` output.
     $$
     \text{logitsIndex}[b][v] = \text{Index}(\text{logitsMinpFiltered}[b][v] \in \text{Logits})
     $$
@@ -214,9 +214,9 @@ In the formulas below, b and v are used to denote the indices along the batch an
     \text{logitsIndexMasked}[b,:] = \text{logitsIndex}[b,:] * \text{topKMask}[b] * \text{topPMask}[b] * \text{minPMask}[b]
     $$
     where, if the topK, topP, or minP sampling step is skipped, the corresponding mask is all 1s.
-  * Next, logitsIndexMasked is used to select from the input Logits, filtering high-frequency tokens in the input Logits as the `logits_top_kp_select` output:
+  * Next, logitsIndexMasked is used to select from the input Logits, filtering high-frequency tokens in the input Logits as the `logitsTopKPSelect` output:
     $$
-    \text{logitsTopKpSelect}[b][v] =
+    \text{logitsTopKPSelect}[b][v] =
     \begin{cases}
     \text{logits}[b][v], & \text{if } logitsIndexMasked[b,v] = \text{True} \\
     \text{defLogit}, & \text{if } logitsIndexMasked[b,v] = \text{False}

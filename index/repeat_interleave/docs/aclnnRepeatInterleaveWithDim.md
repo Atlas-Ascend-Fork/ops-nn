@@ -199,7 +199,7 @@ aclnnStatus aclnnRepeatInterleaveWithDim(
         <td>self的维度数超过8。</td>
       </tr>
       <tr>
-        <td>当self为0维时，不支持传入dim。</td>
+        <td>当self为0D时，不支持传入dim。</td>
       </tr>
     </tbody></table>
 

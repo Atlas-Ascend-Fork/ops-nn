@@ -44,14 +44,14 @@
   |topK采样-中间结果|√|×|×|×|√|对输入logits按每个batch，进行topK采样，输出中间计算结果|
 
 - 计算公式：
-输入logits为大小为[batch, voc_size]的词频表，其中每个batch对应一条输入序列，而voc_size则是约定每个batch的统一长度。<br>
+输入logits为大小为[batch, vocSize]的词频表，其中每个batch对应一条输入序列，而vocSize则是约定每个batch的统一长度。<br>
 logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、minP[batch, :]、q[batch, :]，执行不同的计算场景。<br>
-下述公式中使用b和v来分别表示batch和voc_size方向上的索引。
+下述公式中使用b和v来分别表示batch和vocSize方向上的索引。
 
   TopK采样
 
   1. 按分段长度v采用分段topK归并排序，用{s-1}块的topK对当前{s}块的输入进行预筛选，渐进更新单batch的topK，减少冗余数据和计算。
-  2. topK[batch]对应当前batch采样的k值，有效范围为1≤topK[batch]≤min(voc_size[batch], ks_max)，如果topK[batch]超出有效范围，则视为跳过当前batch的topK采样阶段，也同样会跳过当前batch的排序，将输入logits[batch]直接传入下一模块。
+  2. topK[batch]对应当前batch采样的k值，有效范围为1≤topK[batch]≤min(vocSize[batch], ksMax)，如果topK[batch]超出有效范围，则视为跳过当前batch的topK采样阶段，也同样会跳过当前batch的排序，将输入logits[batch]直接传入下一模块。
   * 根据输入`topK[b]`的数值，本模块的处理策略如下：
 
     | 参数类型 | ≤0 | 有效域 | 无效域 |
@@ -74,9 +74,9 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
   v表示预设的滚动topK时固定的分段长度：
 
   $$
-  v = 8 * \text{ks\_max}
+  v = 8 * \text{ksMax}
   $$
-  ks_max有效取值范围[1,1024]，默认为1024，并且需要向上对齐到8的整数倍。
+  ksMax有效取值范围[1,1024]，默认为1024，并且需要向上对齐到8的整数倍。
 
   * 生成需要过滤的mask。
 
@@ -98,7 +98,7 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
   \end{cases}
   $$
 
-  * 其中defLogit取决于入参约束属性input_is_logits，该属性控制输入Logits和输出logits_top_kp_select的归一化：
+  * 其中defLogit取决于入参约束属性inputIsLogits，该属性控制输入Logits和输出logitsTopKPSelect的归一化：
   $$
     \text{defLogit} =
     \begin{cases}
@@ -118,13 +118,13 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
     \end{cases}
     $$
 
-  * 根据输入`top_p[b]`的数值，本模块的处理策略如下：
+  * 根据输入`topP[b]`的数值，本模块的处理策略如下：
 
     | 参数类型 | ≤0 | 有效域 | 无效域 |
     | :-------:| :------:|:-------:|:-------:|
-    |`top_p[b]`|保留1个最大词频token|0<top_p<1，执行topP采样|top_p≥1，跳过topP采样|
+    |`topP[b]`|保留1个最大词频token|0<topP<1，执行topP采样|topP≥1，跳过topP采样|
 
-  * 如果执行常规topP采样，且前序topK环节已有排序输出结果，则根据topK采样输出计算累积词频，并根据top_p截断采样：
+  * 如果执行常规topP采样，且前序topK环节已有排序输出结果，则根据topK采样输出计算累积词频，并根据topP截断采样：
     $$
     topPMask[b] =
     \begin{cases}
@@ -204,7 +204,7 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
 
   可选输出
 
-  * 如果入参属性isNeedLogits=True，则使用topK-topP-minP联合采样后的logitsIndexMasked，进行`logits_top_kp_select`输出。
+  * 如果入参属性isNeedLogits=True，则使用topK-topP-minP联合采样后的logitsIndexMasked，进行`logitsTopKPSelect`输出。
     $$
     \text{logitsIndex}[b][v] = \text{Index}(\text{logitsMinpFiltered}[b][v] \in \text{Logits})
     $$
@@ -212,9 +212,9 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
     \text{logitsIndexMasked}[b,:] = \text{logitsIndex}[b,:] * \text{topKMask}[b] * \text{topPMask}[b] * \text{minPMask}[b]
     $$
     其中，topK、topP、minP采样环节如果被跳过，则相应mask为全1。
-  * 接下来使用logitsIndexMasked对输入Logits进行Select，过滤输入Logits中的高频token作为`logits_top_kp_select`输出：
+  * 接下来使用logitsIndexMasked对输入Logits进行Select，过滤输入Logits中的高频token作为`logitsTopKPSelect`输出：
     $$
-    \text{logitsTopKpSelect}[b][v] =
+    \text{logitsTopKPSelect}[b][v] =
     \begin{cases}
     \text{logits}[b][v], & \text{if } logitsIndexMasked[b,v] = \text{True} \\
     \text{defLogit}, & \text{if } logitsIndexMasked[b,v] = \text{False}
@@ -615,7 +615,7 @@ aclnnStatus aclnnTopKTopPSampleV2(
     - 对于logits，它的元素应确保通过$exp(*)$运算后，对应结果不小于FLOAT32的最小有效值，否则对应的safe_softmax结果将为0，可能继而导致算子的非预期输出。
     - topK只接受非负值作为合法输入；传入0和负数会跳过相应batch的采样。
   - 输入shape限制：
-    - logits必须为形状[batch, voc_size]的二维Tensor。topK、topP和logitsSelectIdx必须为形状[batch]的一维非空Tensor。minPs为非nullptr时，其形状也必须为[batch]。
+    - logits必须为形状[batch, vocSize]的二维Tensor。topK、topP和logitsSelectIdx必须为形状[batch]的一维非空Tensor。minPs为非nullptr时，其形状也必须为[batch]。
     - q为非nullptr时，其形状必须与logits一致。启用对应输出时，logitsTopKPSelect、logitsIdx和logitsSortMasked的形状必须分别与logits一致。
     - logits、topK、topP不允许传入空Tensor；如需跳过相应模块，需按下述规则设置输入。
 

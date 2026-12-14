@@ -201,7 +201,7 @@ aclnnStatus aclnnRepeatInterleaveWithDim(
         <td>The number of dimensions of self exceeds 8.</td>
       </tr>
       <tr>
-        <td>dim is not supported when self is a 0-dimensional tensor.</td>
+        <td>dim is not supported when self is a 0D tensor.</td>
       </tr>
     </tbody></table>
 

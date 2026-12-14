@@ -74,21 +74,21 @@ aclnnStatus aclnnNonzeroV2(
     <tr>
       <td>self</td>
       <td>输入</td>
-      <td>-</td>
+      <td>表示待查找非零元素位置的目标张量。</td>
       <td>-</td>
       <td>FLOAT、DOUBLE、INT8、UINT8、INT16、UINT16、INT32、UINT32、INT64、UINT64、FLOAT16、BOOL、BFLOAT16。</td>
       <td>ND</td>
-      <td>-</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
     <tr>
       <td>out</td>
       <td>输出</td>
-      <td>-</td>
+      <td>输出非零元素的位置坐标，shape为[D, N]，其中D为self的维度数，N为self中非零元素的个数。</td>
       <td>-</td>
       <td>INT64</td>
       <td>ND</td>
-      <td>-</td>
+      <td>2</td>
       <td>√</td>
     </tr>
     <tr>

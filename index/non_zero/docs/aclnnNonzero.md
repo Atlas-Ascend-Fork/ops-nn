@@ -84,7 +84,7 @@ aclnnStatus aclnnNonzero(
     <tr>
       <td>out</td>
       <td>输出</td>
-      <td>-</td>
+      <td>输出非零元素的位置坐标，shape为[N, D]，其中N为self中非零元素的个数，D为self的维度数，每一行表示一个非零元素的D维坐标。</td>
       <td>-</td>
       <td>INT64</td>
       <td>ND</td>

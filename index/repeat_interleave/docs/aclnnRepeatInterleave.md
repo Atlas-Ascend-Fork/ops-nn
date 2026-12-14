@@ -185,7 +185,7 @@ aclnnStatus aclnnRepeatInterleave(
         <td>self的维度数超过8。</td>
       </tr>
       <tr>
-        <td>当self为空Tensor时，repeats不为空Tensor，不为0维1元素，不为1维1元素。</td>
+        <td>当self为空Tensor时，repeats不能为空Tensor，也不能是元素个数为1的0D Tensor或1D Tensor。</td>
       </tr>
       <tr>
         <td>当self不为空Tensor，但repeats为空Tensor时。</td>
