@@ -54,6 +54,8 @@ struct NextUnitInfo {
     bool hasNextN;
     bool hasNextUnit;
     bool nextIsBatch;
+    bool nextIsGroup = false; // cross-group leg: next unit is (g+1, b0)
+    uint32_t nextGroupChanOff = 0;
     uint32_t nextBatchIdx;
     uint32_t nextHi;
     uint32_t nextHiLoadOff;
@@ -369,6 +371,15 @@ struct CinSplitProcessor {
                 if (pfCinOff + pfCurCinOri > groupCinAvail)
                     pfCurCinOri = groupCinAvail - pfCinOff;
             }
+            if (pfBoundaryUnit && nextUnit.nextIsGroup) {
+                // Cross-group boundary block 0: clamp by the NEXT group's avail
+                // (its chanOff differs from the current group's).
+                uint32_t nextAvail = tiling.singleCoreCi;
+                if (nextUnit.nextGroupChanOff + nextAvail > static_cast<uint32_t>(tiling.cin)) {
+                    nextAvail = static_cast<uint32_t>(tiling.cin) - nextUnit.nextGroupChanOff;
+                }
+                pfCurCinOri = (state.cinL1 > nextAvail) ? nextAvail : state.cinL1;
+            }
             uint32_t pfHi = chunk.curHi;
             uint32_t pfHiLoadOff = chunk.hiLoadOff;
             uint32_t pfWi = chunk.curWi;
@@ -380,18 +391,24 @@ struct CinSplitProcessor {
                 pfWiLoadOff = nextUnit.nextWiLoadOff;
             }
             bool pfValid = pfNextBlock || pfBoundaryN || pfBoundaryUnit;
-            bool pfBatchGm = pfBoundaryUnit && nextUnit.nextIsBatch;
+            // The prefetch target crosses the fmap GM base: re-bases for the
+            // next batch (same group) or the next group's first batch.
+            bool pfCrossGm = pfBoundaryUnit && (nextUnit.nextIsBatch || nextUnit.nextIsGroup);
 
             if (state.al1Db && pfValid) {
                 // Double buffer: the next chunk streams into the alternate buffer
                 // while MTE1/MMAD consume the current one (overlapped).
                 uint32_t nBuf = (state.l1Pingpong + 1) & 1;
-                if (pfBatchGm) {
-                    setupFmapGmBatch_(tiling, x, nextUnit.nextBatchIdx, curGroupChanOff, state.fmapGm);
+                if (pfCrossGm) {
+                    if (nextUnit.nextIsGroup) {
+                        setupFmapGmBatch_(tiling, x, blockCtx.batchStart, nextUnit.nextGroupChanOff, state.fmapGm);
+                    } else {
+                        setupFmapGmBatch_(tiling, x, nextUnit.nextBatchIdx, curGroupChanOff, state.fmapGm);
+                    }
                 }
                 PrefetchAl1Chunk(blockCtx, tiling, state, nBuf, pfCinOff, pfCurCinOri, pfHi, pfHiLoadOff, pfWi,
                                  pfWiLoadOff, pfNextBlock && loadWeight, kernelHxW);
-                if (pfBatchGm) {
+                if (pfCrossGm) {
                     setupFmapGmBatch_(tiling, x, blockCtx.curBatchIdx, curGroupChanOff, state.fmapGm);
                 }
             }
@@ -406,12 +423,16 @@ struct CinSplitProcessor {
                 // Single A1 buffer (tiling pBufferFlag bit3 off): the preload must
                 // wait until this L0 loop releases the buffer, so it is issued
                 // after RunKL0Loop, serialized into buffer 0.
-                if (pfBatchGm) {
-                    setupFmapGmBatch_(tiling, x, nextUnit.nextBatchIdx, curGroupChanOff, state.fmapGm);
+                if (pfCrossGm) {
+                    if (nextUnit.nextIsGroup) {
+                        setupFmapGmBatch_(tiling, x, blockCtx.batchStart, nextUnit.nextGroupChanOff, state.fmapGm);
+                    } else {
+                        setupFmapGmBatch_(tiling, x, nextUnit.nextBatchIdx, curGroupChanOff, state.fmapGm);
+                    }
                 }
                 PrefetchAl1Chunk(blockCtx, tiling, state, 0, pfCinOff, pfCurCinOri, pfHi, pfHiLoadOff, pfWi,
                                  pfWiLoadOff, pfNextBlock && loadWeight, kernelHxW);
-                if (pfBatchGm) {
+                if (pfCrossGm) {
                     setupFmapGmBatch_(tiling, x, blockCtx.curBatchIdx, curGroupChanOff, state.fmapGm);
                 }
             }
@@ -538,13 +559,13 @@ struct CinSplitProcessor {
                                            GlobalTensor<float>& reluWeight1Gm, uint32_t kL0, uint32_t kL0Iters,
                                            GM_ADDR y, GM_ADDR y1, GM_ADDR x, uint32_t groupCoutOff,
                                            uint32_t groupChanOff, uint32_t batchIdx, bool weightWithFirstChunk,
-                                           bool& needLoadBias, bool& biasScaleLoaded) const
+                                           bool& needLoadBias, bool& biasScaleLoaded, bool firstCinPrefetched = false,
+                                           const NextUnitInfo* groupTailUnit = nullptr) const
     {
         bool hasNextBatch = (batchIdx + 1 < blockCtx.singleCoreBatch);
         uint32_t nextBatchIdx = blockCtx.batchStart + batchIdx + 1;
         typename Scheme::ChunkIter chunkIter;
         SpatialChunk chunk;
-        bool firstCinPrefetched = false;
         bool firstChunk = true;
         for (bool more = scheme_.ChunkFirst(blockCtx, tiling, chunkIter, chunk); more;
              more = scheme_.ChunkNext(blockCtx, tiling, chunkIter, chunk)) {
@@ -561,8 +582,13 @@ struct CinSplitProcessor {
                 bool chunkPrefetched = firstCinPrefetched || !firstChunk || (nOff > 0) || (batchIdx > 0);
                 NextUnitInfo nextUnit;
                 nextUnit.hasNextN = (nOff + curN < blockCtx.actualCo);
-                nextUnit.hasNextUnit = hasNextChunk || hasNextBatch;
+                // The k/n/batch next() chain's final leg: when the group's last
+                // chunk/N/batch is consumed, the next unit is (g+1, b0) -- the
+                // group tail supplied by the caller (fm_partload's group loop).
+                bool crossGroup = (groupTailUnit != nullptr) && !hasNextChunk && !hasNextBatch;
+                nextUnit.hasNextUnit = hasNextChunk || hasNextBatch || crossGroup;
                 nextUnit.nextIsBatch = !hasNextChunk && hasNextBatch;
+                nextUnit.nextIsGroup = crossGroup;
                 nextUnit.nextBatchIdx = nextBatchIdx;
                 if (hasNextChunk) {
                     nextUnit.nextHi = peek.curHi;
@@ -576,6 +602,12 @@ struct CinSplitProcessor {
                     nextUnit.nextHiLoadOff = first.hiLoadOff;
                     nextUnit.nextWi = first.curWi;
                     nextUnit.nextWiLoadOff = first.wiLoadOff;
+                } else if (crossGroup) {
+                    nextUnit.nextGroupChanOff = groupTailUnit->nextGroupChanOff;
+                    nextUnit.nextHi = groupTailUnit->nextHi;
+                    nextUnit.nextHiLoadOff = groupTailUnit->nextHiLoadOff;
+                    nextUnit.nextWi = groupTailUnit->nextWi;
+                    nextUnit.nextWiLoadOff = groupTailUnit->nextWiLoadOff;
                 }
                 RunChunkCinBlocks(blockCtx, tiling, state, cl0, chunk, kL0, kL0Iters, loadWeight, chunkPrefetched,
                                   nextUnit, x, groupChanOff, nOff, curN, needLoadBias, biasGm, scale0Gm, scale1Gm,

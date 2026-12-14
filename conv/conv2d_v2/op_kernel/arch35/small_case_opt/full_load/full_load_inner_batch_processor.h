@@ -117,11 +117,11 @@ private:
             SetFlag<HardEvent::FIX_M>(EVT_CL0_DONE);
 
             if (enableGroupDoubleBuffer) {
-                ProcessGroupsDoubleBuffer(blockCtx, tiling, blockWindow, l1Layout, x, y, y1, groupPlan.groupCoutOff,
-                                          groupPlan.groupChanOff, biasGm, scale0Gm, scale1Gm, reluWeight0Gm,
-                                          reluWeight1Gm, needLoadBias, al1, bl1, l0pp, kTotalCur);
+                ProcessGroupsDoubleBuffer(blockCtx, tiling, blockWindow, l1Layout, x, filter, y, y1,
+                                          groupPlan.groupCoutOff, groupPlan.groupChanOff, biasGm, scale0Gm, scale1Gm,
+                                          reluWeight0Gm, reluWeight1Gm, needLoadBias, al1, bl1, l0pp, kTotalCur);
             } else {
-                ProcessGroupsSerial(blockCtx, tiling, blockWindow, l1Layout, x, y, y1, groupPlan.groupCoutOff,
+                ProcessGroupsSerial(blockCtx, tiling, blockWindow, l1Layout, x, filter, y, y1, groupPlan.groupCoutOff,
                                     groupPlan.groupChanOff, biasGm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm,
                                     needLoadBias, al1, bl1, l0pp, kTotalCur);
             }
@@ -138,12 +138,12 @@ private:
     // Serial group reload: load -> fence -> compute -> fence, one AL1 buffer.
     __aicore__ inline void ProcessGroupsSerial(const BlockCtx& blockCtx, const TilingData& tiling,
                                                const FmapRange& blockWindow, const L1Layout& l1Layout, GM_ADDR x,
-                                               GM_ADDR y, GM_ADDR y1, uint32_t groupCoutOff, uint32_t groupChanOff,
-                                               GlobalTensor<BiasT>& biasGm, GlobalTensor<uint64_t>& scale0Gm,
-                                               GlobalTensor<uint64_t>& scale1Gm, GlobalTensor<float>& reluWeight0Gm,
-                                               GlobalTensor<float>& reluWeight1Gm, bool& needLoadBias,
-                                               LocalTensor<FmapT>& al1, LocalTensor<WeightT>& bl1, uint32_t& l0pp,
-                                               uint32_t kTotalCur) const
+                                               GM_ADDR filter, GM_ADDR y, GM_ADDR y1, uint32_t groupCoutOff,
+                                               uint32_t groupChanOff, GlobalTensor<BiasT>& biasGm,
+                                               GlobalTensor<uint64_t>& scale0Gm, GlobalTensor<uint64_t>& scale1Gm,
+                                               GlobalTensor<float>& reluWeight0Gm, GlobalTensor<float>& reluWeight1Gm,
+                                               bool& needLoadBias, LocalTensor<FmapT>& al1, LocalTensor<WeightT>& bl1,
+                                               uint32_t& l0pp, uint32_t kTotalCur) const
     {
         const uint32_t innerBatch = static_cast<uint32_t>(tiling.innerBatch);
         const uint32_t loopBatch = CeilDiv(blockCtx.singleCoreBatch, innerBatch);
@@ -170,7 +170,7 @@ private:
             SetFlag<HardEvent::MTE2_MTE1>(EVT_BATCH_BUF0);
             WaitFlag<HardEvent::MTE2_MTE1>(EVT_BATCH_BUF0);
             this->ProcessChunks(blockCtx, tiling, l1Layout, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, kTotalCur,
-                                y, y1, groupCoutOff, needLoadBias, al1, bl1, ctxG, l0pp);
+                                y, y1, x, filter, groupCoutOff, needLoadBias, al1, bl1, ctxG, l0pp, blockWindow, 0);
             if (batchGroupIdx + 1 < loopBatch) {
                 SetFlag<HardEvent::MTE1_MTE2>(EVT_BATCH_BUF0);
                 WaitFlag<HardEvent::MTE1_MTE2>(EVT_BATCH_BUF0);
@@ -184,10 +184,10 @@ private:
     // fixpipe's GM addressing.
     __aicore__ inline void ProcessGroupsDoubleBuffer(
         const BlockCtx& blockCtx, const TilingData& tiling, const FmapRange& blockWindow, const L1Layout& l1Layout,
-        GM_ADDR x, GM_ADDR y, GM_ADDR y1, uint32_t groupCoutOff, uint32_t groupChanOff, GlobalTensor<BiasT>& biasGm,
-        GlobalTensor<uint64_t>& scale0Gm, GlobalTensor<uint64_t>& scale1Gm, GlobalTensor<float>& reluWeight0Gm,
-        GlobalTensor<float>& reluWeight1Gm, bool& needLoadBias, LocalTensor<FmapT>& al1, LocalTensor<WeightT>& bl1,
-        uint32_t& l0pp, uint32_t kTotalCur) const
+        GM_ADDR x, GM_ADDR filter, GM_ADDR y, GM_ADDR y1, uint32_t groupCoutOff, uint32_t groupChanOff,
+        GlobalTensor<BiasT>& biasGm, GlobalTensor<uint64_t>& scale0Gm, GlobalTensor<uint64_t>& scale1Gm,
+        GlobalTensor<float>& reluWeight0Gm, GlobalTensor<float>& reluWeight1Gm, bool& needLoadBias,
+        LocalTensor<FmapT>& al1, LocalTensor<WeightT>& bl1, uint32_t& l0pp, uint32_t kTotalCur) const
     {
         const uint32_t innerBatch = static_cast<uint32_t>(tiling.innerBatch);
         const uint32_t loopBatch = CeilDiv(blockCtx.singleCoreBatch, innerBatch);
@@ -234,7 +234,7 @@ private:
                                                 this->scheme_.BlockBasePosM(blockCtx, tiling));
             LocalTensor<FmapT> al1Cur(TPosition::A1, curBuf * l1Layout.al1BufBytes, al1ElemPerBuf);
             this->ProcessChunks(blockCtx, tiling, l1Layout, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, kTotalCur,
-                                y, y1, groupCoutOff, needLoadBias, al1Cur, bl1, ctxG, l0pp);
+                                y, y1, x, filter, groupCoutOff, needLoadBias, al1Cur, bl1, ctxG, l0pp, blockWindow, 0);
             // curBuf is reused by the group DOUBLE_BUFFER_NUM ahead; re-arm it
             // only when such a group exists.
             if (batchGroupIdx + DOUBLE_BUFFER_NUM < loopBatch) {

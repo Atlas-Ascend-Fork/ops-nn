@@ -135,6 +135,7 @@ private:
     {
         GM_ADDR y1 = (tiling.dualOutput != 0) ? ep->y1 : y;
         bool needLoadBias = true;
+        bool firstCinPreloaded = false; // set true after group preload
         for (uint32_t groupIter = 0; groupIter < scheme_.GroupIters(blockCtx); groupIter++) {
             GroupPlan groupPlan = scheme_.GroupAt(blockCtx, tiling, groupIter);
             if (!groupPlan.valid) {
@@ -164,22 +165,52 @@ private:
 
             uint32_t kL0 = static_cast<uint32_t>(tiling.kL0);
             uint32_t kL0Iters = static_cast<uint32_t>(CeilDiv(blockCtx.kTotalFmap, kL0));
+            // The k/n/batch next() chain's group leg: when the group's last
+            // chunk/N/batch is consumed, RunChunkCinBlocks prefetches the next
+            // group's first fmap cin block in-loop (same mechanism as the batch
+            // boundary). Computed here once per group.
+            NextUnitInfo groupTail;
+            bool hasNextGroup = false;
+            if (groupIter + 1 < scheme_.GroupIters(blockCtx)) {
+                GroupPlan nextPlan = scheme_.GroupAt(blockCtx, tiling, groupIter + 1);
+                if (nextPlan.valid) {
+                    hasNextGroup = true;
+                    blockCtx.actualCo = nextPlan.actualCo;
+                    FmapRange nextWindow = scheme_.ResolveBlockWindow(blockCtx, tiling);
+                    blockCtx.actualCo = groupPlan.actualCo;
+                    groupTail.hasNextN = false;
+                    groupTail.hasNextUnit = true;
+                    groupTail.nextIsBatch = false;
+                    groupTail.nextIsGroup = true;
+                    groupTail.nextGroupChanOff = nextPlan.groupChanOff;
+                    groupTail.nextHi = nextWindow.curHi;
+                    groupTail.nextHiLoadOff = nextWindow.hiStart;
+                    groupTail.nextWi = nextWindow.curWi;
+                    groupTail.nextWiLoadOff = nextWindow.wiStart;
+                }
+            }
+            const NextUnitInfo* groupTailUnit = hasNextGroup ? &groupTail : nullptr;
             bool biasScaleLoaded = false;
             if constexpr (OneBatch) {
                 // BatchOne key: fmapGm is already based at batchStart (SetupGmTool) and
                 // curBatchIdx was set by the scheduler; skip the loop and the re-base.
                 base_.ProcessOneBatch(blockCtx, tiling, state, biasGm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm,
                                       kL0, kL0Iters, y, y1, x, groupPlan.groupCoutOff, groupPlan.groupChanOff, 0, false,
-                                      needLoadBias, biasScaleLoaded);
+                                      needLoadBias, biasScaleLoaded, firstCinPreloaded, groupTailUnit);
             } else {
                 for (uint32_t batchIdx = 0; batchIdx < blockCtx.singleCoreBatch; batchIdx++) {
                     blockCtx.curBatchIdx = blockCtx.batchStart + batchIdx;
                     setupFmapGmBatch_(tiling, x, blockCtx.curBatchIdx, groupPlan.groupChanOff, state.fmapGm);
                     base_.ProcessOneBatch(blockCtx, tiling, state, biasGm, scale0Gm, scale1Gm, reluWeight0Gm,
                                           reluWeight1Gm, kL0, kL0Iters, y, y1, x, groupPlan.groupCoutOff,
-                                          groupPlan.groupChanOff, batchIdx, false, needLoadBias, biasScaleLoaded);
+                                          groupPlan.groupChanOff, batchIdx, false, needLoadBias, biasScaleLoaded,
+                                          firstCinPreloaded && batchIdx == 0, groupTailUnit);
                 }
             }
+            // The in-loop group leg fired at the group's last block; the next
+            // group's first ProcessOneBatch skips its own block-0 load and uses
+            // the parity-continued buf.
+            firstCinPreloaded = hasNextGroup;
             if (tiling.hasBias && tiling.nL0 < tiling.nBL1) {
                 SetFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
             }

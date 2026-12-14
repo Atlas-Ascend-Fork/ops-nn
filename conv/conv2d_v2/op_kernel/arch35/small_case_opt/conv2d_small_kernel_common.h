@@ -141,5 +141,4 @@ __aicore__ inline void LoadChannelWiseL1FullLoad(const LocalTensor<ChannelWiseT>
 }
 
 } // namespace small_conv
-
 #endif // CONV2D_SMALL_KERNEL_COMMON_H

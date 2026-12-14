@@ -34,6 +34,7 @@ enum class FmapLoadMode : uint8_t {
 // 1/2 FM buffers; 3/4 weight buffers; 5 bias L1 done / BT sync; 7 bias group token.
 constexpr event_t EVT_WP_W0 = static_cast<event_t>(3);
 constexpr event_t EVT_WP_W1 = static_cast<event_t>(4);
+// MTE1_MTE2 id 0 free: the old cross-group drain gate was removed with the preload.
 constexpr event_t EVT_WP_BT_SYNC = static_cast<event_t>(6); // M_MTE1: extra BT reuse sync
 constexpr uint32_t WP_INVALID_IDX = ~0u;
 constexpr uint32_t WP_L1_PB_BL1_BIT = 4;  // pBufferFlag bit: BL1 ping-pong reserved

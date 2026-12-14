@@ -215,6 +215,48 @@ struct SetupFmapGmBatchTool {
     }
 };
 
+// Weight-only GM setup for the cross-group prefetch. Mirrors SetupGmTool's
+// weight branch (keep both in sync): SetupGmTool itself is all-in-one and
+// would clobber the current group's still-in-use output/scale GM tensors.
+template <typename BlockCtx, typename TilingData>
+struct SetupWeightGmNextTool {
+    using WeightT = typename BlockCtx::WeightT;
+    __aicore__ inline void operator()(const BlockCtx& blockCtx, const TilingData& tiling, GM_ADDR filter,
+                                      uint32_t groupIter, GlobalTensor<WeightT>& filterGm) const
+    {
+        if constexpr (BlockCtx::weightFmt == ConvFormat::NCHW) {
+            uint32_t groupCoutOff = (blockCtx.groupIdx * blockCtx.groupBlockStride + groupIter) *
+                                    blockCtx.groupCoutStep;
+            uint32_t khkw = tiling.kh * tiling.kw;
+            uint64_t wtOff = static_cast<uint64_t>(groupCoutOff + blockCtx.nIdxStart) * tiling.singleCoreCi * khkw;
+            filterGm.SetGlobalBuffer(reinterpret_cast<__gm__ WeightT*>(filter) + wtOff,
+                                     static_cast<uint64_t>(tiling.singleCoreCo) * tiling.singleCoreCi * khkw);
+        } else {
+            uint32_t n1PerGroup = static_cast<uint32_t>(AlignB(blockCtx.groupCoutStep, GN0)) / GN0;
+            uint64_t weightOneIterNz = static_cast<uint64_t>(blockCtx.k1Total) * n1PerGroup * GN0 * BlockCtx::GK0;
+            uint64_t weightOffset = (static_cast<uint64_t>(blockCtx.groupIdx) * blockCtx.groupBlockStride + groupIter) *
+                                    weightOneIterNz;
+            filterGm.SetGlobalBuffer(reinterpret_cast<__gm__ WeightT*>(filter) + weightOffset, weightOneIterNz);
+        }
+    }
+};
+
+// Tail-merged group clamp: the group's cin load extent stops at tiling.cin so
+// a tail group neither over-reads GM nor walks stale A1 in the Mmad K loop.
+template <typename BlockCtx, typename TilingData>
+struct ClampGroupCinTool {
+    __aicore__ inline uint32_t operator()(const BlockCtx& blockCtx, const TilingData& tiling, uint32_t groupIter) const
+    {
+        uint64_t chanOff = (static_cast<uint64_t>(blockCtx.groupIdx) * blockCtx.groupBlockStride + groupIter) *
+                           blockCtx.groupCinStep;
+        uint32_t cin = blockCtx.groupCinStep;
+        if (chanOff + cin > static_cast<uint32_t>(tiling.cin)) {
+            cin = static_cast<uint32_t>(tiling.cin) - static_cast<uint32_t>(chanOff);
+        }
+        return cin;
+    }
+};
+
 // ------------------------------------------------------------ weight L1 load
 template <typename BlockCtx, typename TilingData>
 struct LoadWeightL1Tool {
