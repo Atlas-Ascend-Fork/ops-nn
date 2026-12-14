@@ -188,23 +188,9 @@ static inline bool CheckShapeDim(const aclTensor* self, const aclTensorList* ind
     }
     OP_CHECK_MAX_DIM(self, MAX_DIM_LEN, return false);
     int64_t indicesSize = static_cast<int64_t>(indices->Size());
-    size_t scalarNum = 0;
-    size_t nonScalarNum = 0;
 
     for (int64_t i = 0; i < indicesSize; i++) {
         OP_CHECK_MAX_DIM((*indices)[i], MAX_DIM_LEN, return false);
-        if ((*indices)[i]->GetViewShape().GetShapeSize() == 0) {
-            continue;
-        }
-        if ((*indices)[i]->GetViewShape().GetDimNum() == 0) {
-            ++scalarNum;
-        } else {
-            ++nonScalarNum;
-        }
-    }
-    if (scalarNum != 0 && nonScalarNum != 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "aclnnIndex does not support scalar and non-scalar indices mixed use.");
-        return false;
     }
     return true;
 }
