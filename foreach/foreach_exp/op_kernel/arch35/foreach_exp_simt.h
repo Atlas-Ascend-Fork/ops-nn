@@ -16,6 +16,7 @@
 #ifndef FOREACH_EXP_SIMT_H
 #define FOREACH_EXP_SIMT_H
 
+#include <type_traits>
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
 #include "simt_api/asc_simt.h"
@@ -33,6 +34,27 @@ constexpr int TENSOR_PTR_SHIFT = 3;
 using namespace AscendC;
 
 constexpr uint32_t THREAD_NUM = FOREACH_EXP_SIMT_THREAD_NUM;
+
+// SIMT can read GM and UB, but cannot read the scalar core's stack.
+// The kernel owns no other UB buffers; stage only this core's prefix range.
+template <typename TilingPtr>
+__aicore__ inline auto GetSimtPrefix(TilingPtr tiling, int32_t firstTensor, int32_t endTensor)
+{
+    if constexpr (std::is_same_v<TilingPtr, __gm__ const ForeachExpTilingData*>) {
+        return const_cast<__gm__ int64_t*>(tiling->prefix);
+    } else {
+        LocalTensor<int64_t> prefixLocal(TPosition::VECCALC, 0, FOREACH_EXP_MAX_TENSOR_NUM + 1);
+        // Constant indices let const tiling fold before the prefix is staged.
+#pragma unroll
+        for (int32_t i = 0; i <= FOREACH_EXP_MAX_TENSOR_NUM; ++i) {
+            if (i >= firstTensor && i <= endTensor) {
+                prefixLocal.SetValue(i, tiling->prefix[i]);
+            }
+        }
+        DataSyncBarrier<MemDsbT::UB>();
+        return reinterpret_cast<__ubuf__ int64_t*>(prefixLocal.GetPhyAddr());
+    }
+}
 
 /**
  * \brief Get the GM address of the idx-th tensor in a TensorList
@@ -96,14 +118,13 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachExpSingleTe
     }
 }
 
-template <typename X_T, typename Y_T>
+template <typename X_T, typename Y_T, typename PrefixPtr>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachExpMultiTensor(int32_t firstTensor,
                                                                                     int32_t lastTensor,
                                                                                     int64_t sliceBegin, int64_t len,
                                                                                     GM_ADDR xList, GM_ADDR yList,
-                                                                                    GM_ADDR prefixAddr)
+                                                                                    PrefixPtr prefix)
 {
-    __gm__ int64_t* prefix = reinterpret_cast<__gm__ int64_t*>(prefixAddr);
     const int64_t sliceEnd = sliceBegin + len;
     const int64_t tid = static_cast<int64_t>(threadIdx.x);
     const int64_t threadStride = static_cast<int64_t>(THREAD_NUM);
@@ -158,16 +179,15 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachExpPerTenso
  *        threadsPerTensor threads (2D launch: x = lane in tensor, y = tensor in block) to each
  *        one. Thread -> tensor is a direct index, no prefix scan and no binary search.
  */
-template <typename X_T, typename Y_T>
+template <typename X_T, typename Y_T, typename PrefixPtr>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachExpTensorOwned(
     uint32_t blockId, uint32_t tensorCount, uint32_t tensorsPerBlock, uint32_t threadsPerTensor, GM_ADDR xList,
-    GM_ADDR yList, GM_ADDR prefixAddr)
+    GM_ADDR yList, PrefixPtr prefix)
 {
     const uint32_t tensorId = blockId * tensorsPerBlock + threadIdx.y;
     if (tensorId >= tensorCount) {
         return;
     }
-    __gm__ int64_t* prefix = reinterpret_cast<__gm__ int64_t*>(prefixAddr);
     const uint32_t count = static_cast<uint32_t>(prefix[tensorId + 1] - prefix[tensorId]);
     if (count == 0) {
         return;
@@ -184,13 +204,13 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachExpTensorOw
 }
 
 /**
- * \brief Tensor-dense list path (tiling key route = TENSOR_OWNED, only the header was copied):
+ * \brief Tensor-dense list path (tiling key route = TENSOR_OWNED):
  *        each block claims ceil(N / blockDim) tensors and assigns 1024 / T threads to each one.
- *        The VF reads the per-tensor prefix from GM.
+ *        The VF reads the per-tensor prefix from GM or staged UB.
  */
-template <typename X_T, typename Y_T>
+template <typename X_T, typename Y_T, typename TilingPtr>
 __aicore__ inline void ProcessTensorOwned(GM_ADDR x, GM_ADDR y, const ForeachExpTilingHeader* tilingGm,
-                                          GM_ADDR tilingRaw)
+                                          TilingPtr tilingPtr)
 {
     if (tilingGm->totalElements <= 0) {
         return;
@@ -202,19 +222,24 @@ __aicore__ inline void ProcessTensorOwned(GM_ADDR x, GM_ADDR y, const ForeachExp
     if (blockId * tensorsPerBlock >= tilingGm->tensorCount) {
         return;
     }
-    asc_vf_call<OpForeachExpTensorOwned<X_T, Y_T>>(
+    const int32_t firstTensor = static_cast<int32_t>(blockId * tensorsPerBlock);
+    const int32_t endTensor = static_cast<int32_t>((firstTensor + tensorsPerBlock < tilingGm->tensorCount) ?
+                                                       firstTensor + tensorsPerBlock :
+                                                       tilingGm->tensorCount);
+    auto prefix = GetSimtPrefix(tilingPtr, firstTensor, endTensor);
+    asc_vf_call<OpForeachExpTensorOwned<X_T, Y_T, decltype(prefix)>>(
         dim3{static_cast<uint32_t>(THREAD_NUM) / tensorsPerBlock, tensorsPerBlock, 1}, static_cast<uint32_t>(blockId),
         static_cast<uint32_t>(tilingGm->tensorCount), tensorsPerBlock,
-        static_cast<uint32_t>(THREAD_NUM) / tensorsPerBlock, x, y, tilingRaw + sizeof(ForeachExpTilingHeader));
+        static_cast<uint32_t>(THREAD_NUM) / tensorsPerBlock, x, y, prefix);
 }
 
 /**
- * \brief Legacy / flat paths (tiling key route = FULL, the whole tiling struct was copied):
+ * \brief Legacy / flat paths (tiling key route = FULL):
  *        large lists / large tensors use the legacy per-tensor path, the rest the contiguous
  *        flat slice.
  */
-template <typename X_T, typename Y_T>
-__aicore__ inline void ProcessFullTiling(GM_ADDR x, GM_ADDR y, GM_ADDR tilingRaw, const ForeachExpTilingData* tiling)
+template <typename X_T, typename Y_T, typename TilingPtr>
+__aicore__ inline void ProcessFullTiling(GM_ADDR x, GM_ADDR y, TilingPtr tilingPtr, const ForeachExpTilingData* tiling)
 {
     const int64_t totalElements = tiling->header.totalElements;
     if (totalElements <= 0) {
@@ -242,10 +267,20 @@ __aicore__ inline void ProcessFullTiling(GM_ADDR x, GM_ADDR y, GM_ADDR tilingRaw
     const int32_t tensorCount = tiling->header.tensorCount;
     int32_t firstTensor = 0;
     int32_t lastTensor = 0;
+    int64_t firstTensorBegin = 0;
     const int64_t lastElement = sliceEnd - 1;
-    for (int32_t i = 0; i < tensorCount; ++i) {
+    constexpr int32_t scanUnroll = std::is_same_v<TilingPtr, __gm__ const ForeachExpTilingData*> ?
+                                       1 :
+                                       FOREACH_EXP_MAX_TENSOR_NUM;
+    const int32_t scanLimit = (scanUnroll == 1) ? tensorCount : FOREACH_EXP_MAX_TENSOR_NUM;
+#pragma unroll(scanUnroll)
+    for (int32_t i = 0; i < scanLimit; ++i) {
+        if (i >= tensorCount) {
+            continue;
+        }
         if (tiling->prefix[i] <= sliceBegin && sliceBegin < tiling->prefix[i + 1]) {
             firstTensor = i;
+            firstTensorBegin = tiling->prefix[i];
         }
         if (tiling->prefix[i] <= lastElement && lastElement < tiling->prefix[i + 1]) {
             lastTensor = i;
@@ -254,11 +289,13 @@ __aicore__ inline void ProcessFullTiling(GM_ADDR x, GM_ADDR y, GM_ADDR tilingRaw
 
     if (firstTensor == lastTensor) {
         asc_vf_call<OpForeachExpSingleTensor<X_T, Y_T>>(
-            dim3{THREAD_NUM, 1, 1}, firstTensor, sliceBegin - tiling->prefix[firstTensor], sliceEnd - sliceBegin, x, y);
+            dim3{THREAD_NUM, 1, 1}, firstTensor,
+            sliceBegin - ((scanUnroll == 1) ? tiling->prefix[firstTensor] : firstTensorBegin), sliceEnd - sliceBegin, x,
+            y);
     } else {
-        asc_vf_call<OpForeachExpMultiTensor<X_T, Y_T>>(dim3{THREAD_NUM, 1, 1}, firstTensor, lastTensor, sliceBegin,
-                                                       sliceEnd - sliceBegin, x, y,
-                                                       tilingRaw + sizeof(ForeachExpTilingHeader));
+        auto prefix = GetSimtPrefix(tilingPtr, firstTensor, lastTensor + 1);
+        asc_vf_call<OpForeachExpMultiTensor<X_T, Y_T, decltype(prefix)>>(
+            dim3{THREAD_NUM, 1, 1}, firstTensor, lastTensor, sliceBegin, sliceEnd - sliceBegin, x, y, prefix);
     }
 }
 

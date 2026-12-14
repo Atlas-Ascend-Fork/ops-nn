@@ -22,6 +22,8 @@
 #include "foreach_asin_tiling_key.h"
 #include "simt_api/math_functions.h"
 #include "simt_api/asc_fp16.h"
+#include "simt_api/asc_simt.h"
+#include "simt_api/device_functions.h"
 #include "simt_api/asc_bf16.h"
 
 namespace NsForeachAsin {
@@ -33,6 +35,16 @@ constexpr uint32_t THREAD_NUM = 512;
 constexpr int64_t UNROLL_COUNT = 4;
 
 constexpr int64_t FLAT_SEG_MAX_ELEMENTS = 8;
+// Packed position layout: high PACKED_OFFSET_SHIFT bits hold the local element offset within a
+// tensor, low bits hold the tensor id. Both fields must stay within 32 bits.
+constexpr int64_t PACKED_OFFSET_SHIFT = 32;
+constexpr uint64_t PACKED_TENSOR_ID_MASK = (static_cast<uint64_t>(1) << PACKED_OFFSET_SHIFT) - 1ULL;
+constexpr int64_t MAX_PACKED_OFFSET = static_cast<int64_t>(PACKED_TENSOR_ID_MASK);
+
+// Fixed-size packet of packed positions passed to the flat VF by value.
+struct AsinPackedPositions {
+    uint64_t value[FLAT_SEG_MAX_ELEMENTS];
+};
 
 /**
  * \brief 获取 TensorList 中第 idx 个 tensor 的 GM 地址
@@ -78,10 +90,10 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void ForeachAsinTensorSeg
     __gm__ T* xData = SimtGetTensorAddr<T>(xList, tensorId);
     __gm__ T* yData = SimtGetTensorAddr<T>(yList, tensorId);
 
-    const int64_t stride = static_cast<int64_t>(Simt::GetThreadNum());
+    const int64_t stride = static_cast<int64_t>(THREAD_NUM);
     const int64_t end = localStart + count;
     const int64_t unrollEnd = end - static_cast<int64_t>(UNROLL_COUNT - 1) * stride;
-    int64_t idx = localStart + static_cast<int64_t>(Simt::GetThreadIdx());
+    int64_t idx = localStart + static_cast<int64_t>(threadIdx.x);
     for (; idx < unrollEnd; idx += UNROLL_COUNT * stride) {
         T val[UNROLL_COUNT];
 #pragma unroll
@@ -99,39 +111,33 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void ForeachAsinTensorSeg
 }
 
 /**
- * @brief 小段 flat VF：一个 VF 覆盖本核区间内所有 tensor，线程用前缀表二分定位自己的 tensor
+ * @brief Process a small core slice with tensor IDs and offsets passed by value.
+ * The scalar side resolves the local tiling table before launching this VF. This
+ * also works when const compilation leaves the raw tiling GM pointer unbound.
  */
 template <typename T>
-__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void ForeachAsinFlatSegSimt(int64_t coreStart, int64_t coreEnd,
-                                                                                   GM_ADDR xList, GM_ADDR yList,
-                                                                                   GM_ADDR tiling)
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void ForeachAsinFlatSegSimt(int32_t count, GM_ADDR xList,
+                                                                                   GM_ADDR yList,
+                                                                                   AsinPackedPositions positions)
 {
-    __gm__ const ForeachAsinTilingData* tilingGm = reinterpret_cast<__gm__ const ForeachAsinTilingData*>(tiling);
-    const int32_t tensorNum = tilingGm->tensorNum;
-    const int64_t stride = static_cast<int64_t>(Simt::GetThreadNum());
-    for (int64_t flat = coreStart + static_cast<int64_t>(Simt::GetThreadIdx()); flat < coreEnd; flat += stride) {
-        int32_t lo = 0;
-        int32_t hi = tensorNum - 1;
-        while (lo < hi) {
-            const int32_t mid = (lo + hi + 1) >> 1;
-            if (tilingGm->tensorCumulativeOffset[mid] <= flat) {
-                lo = mid;
-            } else {
-                hi = mid - 1;
-            }
-        }
-        const int64_t localIdx = flat - tilingGm->tensorCumulativeOffset[lo];
-        __gm__ T* xData = SimtGetTensorAddr<T>(xList, lo);
-        __gm__ T* yData = SimtGetTensorAddr<T>(yList, lo);
-        yData[localIdx] = ComputeAsin<T>(xData[localIdx]);
+    const int32_t lane = static_cast<int32_t>(threadIdx.x);
+    if (lane >= count) {
+        return;
     }
+
+    const uint64_t position = positions.value[lane];
+    const int32_t tensorId = static_cast<int32_t>(position & PACKED_TENSOR_ID_MASK);
+    const int64_t localIdx = static_cast<int64_t>(position >> PACKED_OFFSET_SHIFT);
+    __gm__ T* xData = SimtGetTensorAddr<T>(xList, tensorId);
+    __gm__ T* yData = SimtGetTensorAddr<T>(yList, tensorId);
+    yData[localIdx] = ComputeAsin<T>(xData[localIdx]);
 }
 
 /**
  * @brief Process 函数：按 totalElements 统一分核，小段一次 flat VF，大段逐 tensor 发 U 展开 VF
  */
 template <typename T>
-__aicore__ inline void Process(GM_ADDR x, GM_ADDR y, GM_ADDR tiling, const ForeachAsinTilingData* tilingData)
+__aicore__ inline void Process(GM_ADDR x, GM_ADDR y, const ForeachAsinTilingData* tilingData)
 {
     const int64_t totalElements = tilingData->totalElements;
     if (totalElements <= 0) {
@@ -159,8 +165,29 @@ __aicore__ inline void Process(GM_ADDR x, GM_ADDR y, GM_ADDR tiling, const Forea
         return;
     }
 
-    if (coreEnd - coreStart <= FLAT_SEG_MAX_ELEMENTS) {
-        Simt::VF_CALL<ForeachAsinFlatSegSimt<T>>(Simt::Dim3(THREAD_NUM), coreStart, coreEnd, x, y, tiling);
+    // Each packed argument contains a 32-bit tensor ID and a 32-bit local
+    // element offset. A large tensor can have a tiny final core slice, so use
+    // the existing int64 path when the input is too large for this encoding.
+    if (coreEnd - coreStart <= FLAT_SEG_MAX_ELEMENTS && totalElements <= MAX_PACKED_OFFSET) {
+        const int32_t count = static_cast<int32_t>(coreEnd - coreStart);
+        AsinPackedPositions positions{};
+        for (int32_t i = 0; i < count; ++i) {
+            const int64_t flat = coreStart + i;
+            int32_t lo = 0;
+            int32_t hi = tilingData->tensorNum - 1;
+            while (lo < hi) {
+                const int32_t mid = (lo + hi + 1) >> 1;
+                if (tilingData->tensorCumulativeOffset[mid] <= flat) {
+                    lo = mid;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            const uint64_t localIdx = static_cast<uint64_t>(flat - tilingData->tensorCumulativeOffset[lo]);
+            positions.value[i] = (localIdx << PACKED_OFFSET_SHIFT) |
+                                 (static_cast<uint64_t>(lo) & PACKED_TENSOR_ID_MASK);
+        }
+        asc_vf_call<ForeachAsinFlatSegSimt<T>>(dim3{THREAD_NUM, 1, 1}, count, x, y, positions);
         return;
     }
 
@@ -183,8 +210,8 @@ __aicore__ inline void Process(GM_ADDR x, GM_ADDR y, GM_ADDR tiling, const Forea
         const int64_t segStart = (coreStart > tensorStart) ? coreStart : tensorStart;
         const int64_t segEnd = (coreEnd < tensorEnd) ? coreEnd : tensorEnd;
         if (segStart < segEnd) {
-            Simt::VF_CALL<ForeachAsinTensorSegSimt<T>>(Simt::Dim3(THREAD_NUM), t, segStart - tensorStart,
-                                                       segEnd - segStart, x, y);
+            asc_vf_call<ForeachAsinTensorSegSimt<T>>(dim3{THREAD_NUM, 1, 1}, t, segStart - tensorStart,
+                                                     segEnd - segStart, x, y);
         }
     }
 }

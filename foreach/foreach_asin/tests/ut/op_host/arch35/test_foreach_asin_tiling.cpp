@@ -264,6 +264,23 @@ TEST_F(ForeachAsinTilingTest, test_tiling_tiny_list_19x1)
     DoListCase(MakeShapes(19, 1), ge::DT_FLOAT, 0, 19, 1, 19, 1);
 }
 
+TEST_F(ForeachAsinTilingTest, test_tiling_flat_slice_eight_elements)
+{
+    DoListCase(MakeShapes(1, 512), ge::DT_FLOAT16, GET_TPL_TILING_KEY(FOREACH_ASIN_TPL_SCH_MODE_FLOAT16), 64, 8, 64, 8);
+}
+
+TEST_F(ForeachAsinTilingTest, test_tiling_only_tail_slice_is_flat)
+{
+    DoListCase(MakeShapes(1, 2017), ge::DT_FLOAT, 0, 64, 32, 64, 1);
+}
+
+TEST_F(ForeachAsinTilingTest, test_tiling_sparse_list_last_tensor)
+{
+    auto shapes = MakeShapes(256, 0);
+    shapes.back() = gert::StorageShape{{512}, {512}};
+    DoListCase(shapes, ge::DT_BF16, GET_TPL_TILING_KEY(FOREACH_ASIN_TPL_SCH_MODE_BF16), 64, 8, 64, 8);
+}
+
 TEST_F(ForeachAsinTilingTest, test_tiling_large_single_tensor)
 {
     std::vector<gert::StorageShape> shapes = {gert::StorageShape{{15215577}, {15215577}}};
