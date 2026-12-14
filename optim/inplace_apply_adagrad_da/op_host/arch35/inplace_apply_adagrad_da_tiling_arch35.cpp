@@ -50,11 +50,9 @@ constexpr size_t WORKSPACE_NUM = 1;
 //            lr=4, l1=5, l2=6, global_step=7）
 constexpr uint32_t GLOBAL_STEP_INPUT_INDEX = 7;
 constexpr uint32_t INPUT_COUNT = 8;
-constexpr uint32_t OUTPUT_COUNT = 3;
 constexpr size_t MAX_TENSOR_RANK = 8;
 constexpr const char* INPUT_NAMES[INPUT_COUNT] = {
     "var", "gradient_accumulator", "gradient_squared_accumulator", "grad", "lr", "l1", "l2", "global_step"};
-constexpr const char* OUTPUT_NAMES[OUTPUT_COUNT] = {"var", "gradient_accumulator", "gradient_squared_accumulator"};
 
 // chunkSize constants (derived from UB budget, 256B aligned)
 // UB 布局：
@@ -143,30 +141,11 @@ static ge::graphStatus GetShapeAndValidate(gert::TilingContext* context, int64_t
                     return ge::GRAPH_FAILED);
     }
 
-    // Validate formats before shape relations so a format exception case cannot be masked by a deliberately
-    // non-scalar/rank-4 shape used to preserve that format through GEIR graph preparation.
-    for (uint32_t i = 0; i < INPUT_COUNT; ++i) {
-        auto inputDesc = context->GetInputDesc(i);
-        OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
-        const auto format = inputDesc->GetFormat().GetStorageFormat();
-        OP_CHECK_IF(format != ge::FORMAT_ND,
-                    OP_LOGE(context,
-                            "InplaceApplyAdagradDA: input[%u] format %d is unsupported; input name=%s, legal "
-                            "format=ND",
-                            i, static_cast<int>(format), INPUT_NAMES[i]),
-                    return ge::GRAPH_FAILED);
-    }
-    for (uint32_t i = 0; i < OUTPUT_COUNT; ++i) {
-        auto outputDesc = context->GetOutputDesc(i);
-        OP_CHECK_NULL_WITH_CONTEXT(context, outputDesc);
-        const auto format = outputDesc->GetFormat().GetStorageFormat();
-        OP_CHECK_IF(format != ge::FORMAT_ND,
-                    OP_LOGE(context,
-                            "InplaceApplyAdagradDA: output[%u] format %d is unsupported; output name=%s, legal "
-                            "format=ND",
-                            i, static_cast<int>(format), OUTPUT_NAMES[i]),
-                    return ge::GRAPH_FAILED);
-    }
+    // format 不校验（2026-12-12 用户决策，同 softsign_grad 修复方案）：算子为平铺逐元素
+    // 计算（totalElements 按 var shape 逐元素处理，tensor 输入同 shape 约束），ND 与线性
+    // 格式（NCHW/NHWC 等）内存逐字节等价，可直接正确计算。此前对全端口（8 入 3 出）
+    // 的 ND-only 拒绝（56d5c0c4fb 引入）已移除——分形排布（FRACTAL_NZ 等）传入时产生
+    // 未定义结果，调用方需保证传入连续稠密排布的 tensor。
 
     auto varShape = EnsureNotScalar(rawVarShape);
     *totalElements = varShape.GetShapeSize();
