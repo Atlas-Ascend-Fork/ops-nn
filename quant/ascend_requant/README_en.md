@@ -50,21 +50,21 @@ Here `scale` is decoded from `req_scale` (UINT64 DeqScale encoding), and `Satura
 <td>Input</td>
 <td>INT32 accumulation result to be requantized, corresponding to x in the formula.</td>
 <td>INT32</td>
-<td>ND</td>
+<td>ND, NCHW, NHWC</td>
 </tr>
 <tr>
 <td>req_scale</td>
 <td>Input</td>
 <td>UINT64 hardware-affinity dequantization scaling factor (DeqScale encoding), the source of scale in the formula.</td>
 <td>UINT64</td>
-<td>ND</td>
+<td>ND, NCHW, NHWC</td>
 </tr>
 <tr>
 <td>y</td>
 <td>Output</td>
 <td>Requantized INT8 result, with the same shape as x, corresponding to y in the formula.</td>
 <td>INT8</td>
-<td>ND</td>
+<td>ND, NCHW, NHWC</td>
 </tr>
 <tr>
 <td>relu_flag</td>
@@ -79,7 +79,7 @@ Here `scale` is decoded from `req_scale` (UINT64 DeqScale encoding), and `Satura
 ## Constraints
 
 - Fixed data type combination: `x` is INT32, `req_scale` is UINT64, and `y` is INT8. Other data type combinations are not supported.
-- The data format supports only ND.
+- Linear data formats such as ND, NCHW, NHWC are supported (element-wise computation is layout-insensitive; contiguous dense tensors are required). Fractal formats such as FRACTAL_NZ are not supported.
 - The dimension range of `x` is 1-8; the dimension range of `req_scale` is 0-8, and `rank(req_scale)` must be less than or equal to `rank(x)`.
 - The shape of `req_scale` must be broadcastable to the shape of `x` following the numpy broadcast rules, and broadcasting is handled inside the Kernel; the output shape equals the shape of `x`.
 - Inputs must be contiguous tensors, and non-contiguous tensors are not supported.
