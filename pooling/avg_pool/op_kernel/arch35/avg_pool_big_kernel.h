@@ -294,7 +294,7 @@ __aicore__ inline void AvgPoolBigKernel<T>::ComputeAvg()
         LocalTensor<float> loopReduce = ubLoopReduce_.Get<float>();
         Divs(loopReduce, loopReduce, divisor_, ONE);
         LocalTensor<T> resultLocal = ubLoopResult_.Get<T>();
-        Cast(resultLocal, loopReduce, RoundMode::CAST_ROUND, ONE);
+        Cast(resultLocal, loopReduce, RoundMode::CAST_RINT, ONE);
     }
 }
 
