@@ -262,11 +262,11 @@ static aclnnStatus ComputeTrainingMode(const aclTensor* selfReshapeOut, const ac
     return ACLNN_SUCCESS;
 }
 
-aclnnStatus aclnnRReluWithNoiseGetWorkspaceSize(const aclTensor* self, const aclTensor* noise, const aclScalar* lower,
-                                                const aclScalar* upper, bool training, int64_t seed, int64_t offset,
-                                                aclTensor* out, uint64_t* workspaceSize, aclOpExecutor** executor)
+static aclnnStatus ExecRReluWithNoiseGetWorkspaceSize(const aclTensor* self, const aclTensor* noise,
+                                                      const aclScalar* lower, const aclScalar* upper, bool training,
+                                                      int64_t seed, int64_t offset, aclTensor* out,
+                                                      uint64_t* workspaceSize, aclOpExecutor** executor)
 {
-    L2_DFX_PHASE_1(aclnnRReluWithNoise, DFX_IN(self, noise, lower, upper, training, seed, offset), DFX_OUT(out));
     int64_t selfTensorSize = 0;
     int64_t noiseTensorSize = 0;
     if (self != nullptr) {
@@ -350,6 +350,15 @@ aclnnStatus aclnnRReluWithNoiseGetWorkspaceSize(const aclTensor* self, const acl
     return ACLNN_SUCCESS;
 }
 
+aclnnStatus aclnnRReluWithNoiseGetWorkspaceSize(const aclTensor* self, const aclTensor* noise, const aclScalar* lower,
+                                                const aclScalar* upper, bool training, int64_t seed, int64_t offset,
+                                                aclTensor* out, uint64_t* workspaceSize, aclOpExecutor** executor)
+{
+    L2_DFX_PHASE_1(aclnnRReluWithNoise, DFX_IN(self, noise, lower, upper, training, seed, offset), DFX_OUT(out));
+    return ExecRReluWithNoiseGetWorkspaceSize(self, noise, lower, upper, training, seed, offset, out, workspaceSize,
+                                              executor);
+}
+
 aclnnStatus aclnnRReluWithNoise(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor,
                                 const aclrtStream stream)
 {
@@ -364,8 +373,9 @@ aclnnStatus aclnnInplaceRReluWithNoiseGetWorkspaceSize(const aclTensor* self, co
                                                        aclOpExecutor** executor)
 {
     auto out = const_cast<aclTensor*>(self);
-    return aclnnRReluWithNoiseGetWorkspaceSize(self, noise, lower, upper, training, seed, offset, out, workspaceSize,
-                                               executor);
+    L2_DFX_PHASE_1(aclnnInplaceRReluWithNoise, DFX_IN(self, noise, lower, upper, training, seed, offset), DFX_OUT(out));
+    return ExecRReluWithNoiseGetWorkspaceSize(self, noise, lower, upper, training, seed, offset, out, workspaceSize,
+                                              executor);
 }
 
 aclnnStatus aclnnInplaceRReluWithNoise(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor,

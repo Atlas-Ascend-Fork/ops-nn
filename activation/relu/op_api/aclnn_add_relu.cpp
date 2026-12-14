@@ -241,10 +241,9 @@ static const aclTensor* DoReluAndCopy(const aclTensor* addOpOut, const aclTensor
     return l0op::ViewCopy(outCasted, out, exec);
 }
 
-aclnnStatus aclnnAddReluGetWorkspaceSize(const aclTensor* self, const aclTensor* other, aclScalar* alpha,
-                                         aclTensor* out, uint64_t* workspaceSize, aclOpExecutor** executor)
+static aclnnStatus ExecAddReluGetWorkspaceSize(const aclTensor* self, const aclTensor* other, aclScalar* alpha,
+                                               aclTensor* out, uint64_t* workspaceSize, aclOpExecutor** executor)
 {
-    L2_DFX_PHASE_1(aclnnAddRelu, DFX_IN(self, other, alpha), DFX_OUT(out));
     // 固定写法，创建OpExecutor
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
@@ -297,13 +296,21 @@ static inline aclnnStatus CheckInplace(const aclTensor* selfRef, const aclTensor
     return ACLNN_SUCCESS;
 }
 
+aclnnStatus aclnnAddReluGetWorkspaceSize(const aclTensor* self, const aclTensor* other, aclScalar* alpha,
+                                         aclTensor* out, uint64_t* workspaceSize, aclOpExecutor** executor)
+{
+    L2_DFX_PHASE_1(aclnnAddRelu, DFX_IN(self, other, alpha), DFX_OUT(out));
+    return ExecAddReluGetWorkspaceSize(self, other, alpha, out, workspaceSize, executor);
+}
+
 aclnnStatus aclnnInplaceAddReluGetWorkspaceSize(aclTensor* selfRef, const aclTensor* other, aclScalar* alpha,
                                                 uint64_t* workspaceSize, aclOpExecutor** executor)
 {
+    L2_DFX_PHASE_1(aclnnInplaceAddRelu, DFX_IN(selfRef, other, alpha), DFX_OUT(selfRef));
     auto ret = CheckInplace(selfRef, other);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
-    return aclnnAddReluGetWorkspaceSize(selfRef, other, alpha, selfRef, workspaceSize, executor);
+    return ExecAddReluGetWorkspaceSize(selfRef, other, alpha, selfRef, workspaceSize, executor);
 }
 
 aclnnStatus aclnnInplaceAddRelu(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream)

@@ -67,11 +67,9 @@ static aclnnStatus CheckParams(const aclTensor* self, const aclTensor* out)
     return ACLNN_SUCCESS;
 }
 
-aclnnStatus aclnnMishGetWorkspaceSize(const aclTensor* self, aclTensor* out, uint64_t* workspaceSize,
-                                      aclOpExecutor** executor)
+static aclnnStatus ExecMishGetWorkspaceSize(const aclTensor* self, aclTensor* out, uint64_t* workspaceSize,
+                                            aclOpExecutor** executor)
 {
-    L2_DFX_PHASE_1(aclnnMish, DFX_IN(self), DFX_OUT(out));
-
     // 固定写法，创建OpExecutor
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
@@ -105,6 +103,13 @@ aclnnStatus aclnnMishGetWorkspaceSize(const aclTensor* self, aclTensor* out, uin
     return ACLNN_SUCCESS;
 }
 
+aclnnStatus aclnnMishGetWorkspaceSize(const aclTensor* self, aclTensor* out, uint64_t* workspaceSize,
+                                      aclOpExecutor** executor)
+{
+    L2_DFX_PHASE_1(aclnnMish, DFX_IN(self), DFX_OUT(out));
+    return ExecMishGetWorkspaceSize(self, out, workspaceSize, executor);
+}
+
 aclnnStatus aclnnMish(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream)
 {
     L2_DFX_PHASE_2(aclnnMish);
@@ -115,7 +120,7 @@ aclnnStatus aclnnMish(void* workspace, uint64_t workspaceSize, aclOpExecutor* ex
 aclnnStatus aclnnInplaceMishGetWorkspaceSize(aclTensor* selfRef, uint64_t* workspaceSize, aclOpExecutor** executor)
 {
     L2_DFX_PHASE_1(aclnnInplaceMish, DFX_IN(selfRef), DFX_OUT(selfRef));
-    return aclnnMishGetWorkspaceSize(selfRef, selfRef, workspaceSize, executor);
+    return ExecMishGetWorkspaceSize(selfRef, selfRef, workspaceSize, executor);
 }
 
 aclnnStatus aclnnInplaceMish(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream)

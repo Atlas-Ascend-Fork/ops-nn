@@ -84,11 +84,9 @@ static aclnnStatus CheckParams(const aclTensor* self, const aclScalar* negativeS
     return ACLNN_SUCCESS;
 }
 
-aclnnStatus aclnnLeakyReluGetWorkspaceSize(const aclTensor* self, const aclScalar* negativeSlope, aclTensor* out,
-                                           uint64_t* workspaceSize, aclOpExecutor** executor)
+static aclnnStatus ExecLeakyReluGetWorkspaceSize(const aclTensor* self, const aclScalar* negativeSlope, aclTensor* out,
+                                                 uint64_t* workspaceSize, aclOpExecutor** executor)
 {
-    L2_DFX_PHASE_1(aclnnLeakyRelu, DFX_IN(self, negativeSlope), DFX_OUT(out));
-
     // 创建OpExecutor
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
@@ -126,10 +124,18 @@ aclnnStatus aclnnLeakyReluGetWorkspaceSize(const aclTensor* self, const aclScala
     return ACLNN_SUCCESS;
 }
 
+aclnnStatus aclnnLeakyReluGetWorkspaceSize(const aclTensor* self, const aclScalar* negativeSlope, aclTensor* out,
+                                           uint64_t* workspaceSize, aclOpExecutor** executor)
+{
+    L2_DFX_PHASE_1(aclnnLeakyRelu, DFX_IN(self, negativeSlope), DFX_OUT(out));
+    return ExecLeakyReluGetWorkspaceSize(self, negativeSlope, out, workspaceSize, executor);
+}
+
 aclnnStatus aclnnInplaceLeakyReluGetWorkspaceSize(aclTensor* selfRef, const aclScalar* negativeSlope,
                                                   uint64_t* workspaceSize, aclOpExecutor** executor)
 {
-    return aclnnLeakyReluGetWorkspaceSize(selfRef, negativeSlope, selfRef, workspaceSize, executor);
+    L2_DFX_PHASE_1(aclnnInplaceLeakyRelu, DFX_IN(selfRef, negativeSlope), DFX_OUT(selfRef));
+    return ExecLeakyReluGetWorkspaceSize(selfRef, negativeSlope, selfRef, workspaceSize, executor);
 }
 
 aclnnStatus aclnnLeakyRelu(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream)

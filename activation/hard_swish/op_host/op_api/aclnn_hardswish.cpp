@@ -86,13 +86,9 @@ static aclnnStatus CheckParams(const aclTensor* self, const aclTensor* out)
     return ACLNN_SUCCESS;
 }
 
-aclnnStatus aclnnHardswishGetWorkspaceSize(const aclTensor* self, const aclTensor* out, uint64_t* workspaceSize,
-                                           aclOpExecutor** executor)
+static aclnnStatus ExecHardswishGetWorkspaceSize(const aclTensor* self, const aclTensor* out, uint64_t* workspaceSize,
+                                                 aclOpExecutor** executor)
 {
-    OP_CHECK_COMM_INPUT(workspaceSize, executor);
-
-    L2_DFX_PHASE_1(aclnnHardswish, DFX_IN(self), DFX_OUT(out));
-
     // 固定写法，创建OpExecutor
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
@@ -135,6 +131,14 @@ aclnnStatus aclnnHardswishGetWorkspaceSize(const aclTensor* self, const aclTenso
     return ACLNN_SUCCESS;
 }
 
+aclnnStatus aclnnHardswishGetWorkspaceSize(const aclTensor* self, const aclTensor* out, uint64_t* workspaceSize,
+                                           aclOpExecutor** executor)
+{
+    OP_CHECK_COMM_INPUT(workspaceSize, executor);
+    L2_DFX_PHASE_1(aclnnHardswish, DFX_IN(self), DFX_OUT(out));
+    return ExecHardswishGetWorkspaceSize(self, out, workspaceSize, executor);
+}
+
 aclnnStatus aclnnHardswish(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, const aclrtStream stream)
 {
     L2_DFX_PHASE_2(aclnnHardswish);
@@ -145,8 +149,10 @@ aclnnStatus aclnnHardswish(void* workspace, uint64_t workspaceSize, aclOpExecuto
 aclnnStatus aclnnInplaceHardswishGetWorkspaceSize(const aclTensor* self, uint64_t* workspaceSize,
                                                   aclOpExecutor** executor)
 {
+    OP_CHECK_COMM_INPUT(workspaceSize, executor);
     auto out = const_cast<aclTensor*>(self);
-    return aclnnHardswishGetWorkspaceSize(self, out, workspaceSize, executor);
+    L2_DFX_PHASE_1(aclnnInplaceHardswish, DFX_IN(self), DFX_OUT(out));
+    return ExecHardswishGetWorkspaceSize(self, out, workspaceSize, executor);
 }
 
 aclnnStatus aclnnInplaceHardswish(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor,

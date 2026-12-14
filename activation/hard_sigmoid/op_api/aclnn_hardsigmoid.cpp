@@ -89,13 +89,9 @@ static aclnnStatus CheckParams(const aclTensor* self, const aclTensor* out)
     return ACLNN_SUCCESS;
 }
 
-aclnnStatus aclnnHardsigmoidGetWorkspaceSize(const aclTensor* self, aclTensor* out, uint64_t* workspaceSize,
-                                             aclOpExecutor** executor)
+static aclnnStatus ExecHardsigmoidGetWorkspaceSize(const aclTensor* self, aclTensor* out, uint64_t* workspaceSize,
+                                                   aclOpExecutor** executor)
 {
-    OP_CHECK_COMM_INPUT(workspaceSize, executor);
-
-    L2_DFX_PHASE_1(aclnnHardsigmoid, DFX_IN(self), DFX_OUT(out));
-
     // 固定写法，创建OpExecutor
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
@@ -128,6 +124,14 @@ aclnnStatus aclnnHardsigmoidGetWorkspaceSize(const aclTensor* self, aclTensor* o
     return ACLNN_SUCCESS;
 }
 
+aclnnStatus aclnnHardsigmoidGetWorkspaceSize(const aclTensor* self, aclTensor* out, uint64_t* workspaceSize,
+                                             aclOpExecutor** executor)
+{
+    OP_CHECK_COMM_INPUT(workspaceSize, executor);
+    L2_DFX_PHASE_1(aclnnHardsigmoid, DFX_IN(self), DFX_OUT(out));
+    return ExecHardsigmoidGetWorkspaceSize(self, out, workspaceSize, executor);
+}
+
 aclnnStatus aclnnHardsigmoid(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, const aclrtStream stream)
 {
     L2_DFX_PHASE_2(aclnnHardsigmoid);
@@ -138,8 +142,10 @@ aclnnStatus aclnnHardsigmoid(void* workspace, uint64_t workspaceSize, aclOpExecu
 aclnnStatus aclnnInplaceHardsigmoidGetWorkspaceSize(const aclTensor* self, uint64_t* workspaceSize,
                                                     aclOpExecutor** executor)
 {
+    OP_CHECK_COMM_INPUT(workspaceSize, executor);
     auto out = const_cast<aclTensor*>(self);
-    return aclnnHardsigmoidGetWorkspaceSize(self, out, workspaceSize, executor);
+    L2_DFX_PHASE_1(aclnnInplaceHardsigmoid, DFX_IN(self), DFX_OUT(out));
+    return ExecHardsigmoidGetWorkspaceSize(self, out, workspaceSize, executor);
 }
 
 aclnnStatus aclnnInplaceHardsigmoid(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor,

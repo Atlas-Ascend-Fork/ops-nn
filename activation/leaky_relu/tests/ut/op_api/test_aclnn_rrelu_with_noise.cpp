@@ -343,6 +343,22 @@ TEST_F(l2_rrelu_with_noise_test, case_self_not_equal_noise_2)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
+TEST_F(l2_rrelu_with_noise_test, InplaceValid)
+{
+    auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto noise = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto lower = ScalarDesc(0.1f);
+    auto upper = ScalarDesc(0.5f);
+    bool training = true;
+    int64_t seed = 0;
+    int64_t offset = 0;
+
+    auto ut = OP_API_UT(aclnnInplaceRReluWithNoise, INPUT(self, noise, lower, upper, training, seed, offset), OUTPUT());
+
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
 // self != noise 3
 TEST_F(l2_rrelu_with_noise_test, case_self_not_equal_noise_3)
 {

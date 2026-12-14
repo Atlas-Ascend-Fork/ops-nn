@@ -239,3 +239,12 @@ TEST_F(l2_hardsigmoid_test, ExecutorNull)
     EXPECT_EQ(aclnnHardsigmoidGetWorkspaceSize(nullptr, nullptr, &workspaceSize, nullptr), ACLNN_ERR_PARAM_NULLPTR);
     EXPECT_EQ(aclnnInplaceHardsigmoidGetWorkspaceSize(nullptr, &workspaceSize, nullptr), ACLNN_ERR_PARAM_NULLPTR);
 }
+
+TEST_F(l2_hardsigmoid_test, InplaceValid)
+{
+    auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto ut = OP_API_UT(aclnnInplaceHardsigmoid, INPUT(self), OUTPUT());
+
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
