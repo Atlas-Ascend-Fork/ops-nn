@@ -1183,6 +1183,11 @@ function(add_kernel_sources)
   set(auto_sync ${MODULE_AUTO_SYNC})
   set(impl_mode ${MODULE_IMPL_MODE})
   set(options ${MODULE_OPTIONS})
+  # Device-side kernel code may call deprecated AscendC interfaces; keep those
+  # deprecation warnings from failing the build even when -Werror is specified.
+  if(NOT "-Wno-error=deprecated-declarations" IN_LIST options)
+    list(APPEND options "-Wno-error=deprecated-declarations")
+  endif()
   if(OPS_ONLY)
     set(order "${op_name}")
     set(expect_dir FALSE)
