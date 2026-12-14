@@ -113,6 +113,24 @@ TEST_F(l2_instance_norm_test, case_x_nullptr_abnormal)
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_NULLPTR);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    size_t requiredParamErrors = 0;
+    for (const auto& error : errors) {
+        if (error.error_id == nullptr) {
+            continue;
+        }
+        EXPECT_STRNE(error.error_id.get(), "EZ1011");
+        if (std::string(error.error_id.get()) == "EZ0004") {
+            ++requiredParamErrors;
+            ASSERT_NE(error.error_message, nullptr);
+            EXPECT_NE(std::string(error.error_message.get()).find("aclnnInstanceNormGetWorkspaceSize"),
+                      std::string::npos);
+            EXPECT_NE(std::string(error.error_message.get()).find("Parameter x "), std::string::npos);
+            ASSERT_NE(error.solution, nullptr);
+            EXPECT_NE(std::string(error.solution.get()).find("parameters of the operator"), std::string::npos);
+        }
+    }
+    EXPECT_EQ(requiredParamErrors, 1U);
 }
 
 TEST_F(l2_instance_norm_test, case_gamma_nullptr_abnormal)

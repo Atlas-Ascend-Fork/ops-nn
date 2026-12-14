@@ -30,21 +30,6 @@
 
 using namespace op;
 
-namespace {
-// aclnn op_api层空指针失败出口统一上报EZ1011(nnopbase注册码, Arglist={functionName,paraName})。
-// op_api编译单元带-DOP_LOG_LIBOPAPI_ONLY, log/log.h内OP_LOGE_WITHOUT_REPORT(opName版)不可见,
-// 日志走始终可见的OP_LOGE_LIBOPAPI_REPORT。
-void ReportNullPointerError(const char* functionName, const char* paraName)
-{
-    std::string funcName = functionName;
-    std::string paramName = paraName;
-    std::string msg = funcName + " failed because " + paramName + " cannot be a NULL pointer.";
-    OP_LOGE_LIBOPAPI_REPORT(funcName.c_str(), "%s", msg.c_str());
-    const std::vector<const char*> msgKey = {"functionName", "paraName"};
-    const std::vector<const char*> msgValue = {funcName.c_str(), paramName.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1011", msgKey, msgValue);
-}
-} // namespace
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -102,14 +87,14 @@ static bool CheckDimNumMax(const aclTensor* tensor, const char* tensorName, size
 static bool CheckNotNull(const aclTensor* x, const aclTensor* gamma, const aclTensor* beta, const aclTensor* y,
                          const aclTensor* mean, const aclTensor* variance, const char* dataFormat)
 {
-    OP_CHECK(x != nullptr, ReportNullPointerError(__func__, "x"), return false);
-    OP_CHECK(gamma != nullptr, ReportNullPointerError(__func__, "gamma"), return false);
-    OP_CHECK(beta != nullptr, ReportNullPointerError(__func__, "beta"), return false);
-    OP_CHECK(y != nullptr, ReportNullPointerError(__func__, "y"), return false);
-    OP_CHECK(mean != nullptr, ReportNullPointerError(__func__, "mean"), return false);
-    OP_CHECK(variance != nullptr, ReportNullPointerError(__func__, "variance"), return false);
-    // 上报通道补齐：dataFormat 空指针此前静默返回，按本文件空指针统一出口补齐 EZ1011 上报，校验条件保持不变
-    OP_CHECK(dataFormat != nullptr, ReportNullPointerError(__func__, "dataFormat"), return false);
+    constexpr const char* apiName = "aclnnInstanceNormGetWorkspaceSize";
+    OP_CHECK(x != nullptr, OP_LOGE_WITH_INVALID_INPUT(apiName, "x"), return false);
+    OP_CHECK(gamma != nullptr, OP_LOGE_WITH_INVALID_INPUT(apiName, "gamma"), return false);
+    OP_CHECK(beta != nullptr, OP_LOGE_WITH_INVALID_INPUT(apiName, "beta"), return false);
+    OP_CHECK(y != nullptr, OP_LOGE_WITH_INVALID_INPUT(apiName, "y"), return false);
+    OP_CHECK(mean != nullptr, OP_LOGE_WITH_INVALID_INPUT(apiName, "mean"), return false);
+    OP_CHECK(variance != nullptr, OP_LOGE_WITH_INVALID_INPUT(apiName, "variance"), return false);
+    OP_CHECK(dataFormat != nullptr, OP_LOGE_WITH_INVALID_INPUT(apiName, "dataFormat"), return false);
     return true;
 }
 
