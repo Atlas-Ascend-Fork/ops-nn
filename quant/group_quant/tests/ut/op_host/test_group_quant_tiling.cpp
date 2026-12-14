@@ -250,8 +250,9 @@ TEST_F(GroupQuantTiling, tiling_net_case_incremental_s80_e32_h1024)
 
 // namespace error_message
 
-// Global listener: after each test, verify no EZ9999 was captured
-class GROUP_QUANTNoEz9999Check : public testing::EmptyTestEventListener {
+// Global listener: after each test, verify no user-segment EZ1008/EZ1014 misused for internal-state failures
+// (内部状态失败走 OP_LOGE 自带的 EZ9999; EZ1008/EZ1014 注册项缺 Possible Cause/Symptom, 用户无法闭环)
+class GROUP_QUANTEzCodeGuard : public testing::EmptyTestEventListener {
 public:
     void OnTestStart(const testing::TestInfo& test_info) override
     {
@@ -260,7 +261,7 @@ public:
     }
     void OnTestEnd(const testing::TestInfo& test_info) override
     {
-        // 只守护本文件的测试套件, 框架层或其他算子用例的EZ9999不跨套件追责
+        // 只守护本文件的测试套件, 框架层或其他算子用例的错误码不跨套件追责
         static const char* const guardedSuites[] = {"GroupQuantTiling"};
         bool guarded = false;
         for (const char* s : guardedSuites) {
@@ -272,12 +273,12 @@ public:
         if (!guarded) {
             return;
         }
-        if (HasEZCode("EZ9999")) {
-            ADD_FAILURE() << "EZ9999 captured during test [" << test_info.name() << "] in " << test_info.file();
+        if (HasEZCode("EZ1008") || HasEZCode("EZ1014")) {
+            ADD_FAILURE() << "EZ1008/EZ1014 captured during test [" << test_info.name() << "] in " << test_info.file();
         }
     }
 };
 static const auto _inst_GROUP_QUANT = []() {
-    testing::UnitTest::GetInstance()->listeners().Append(new GROUP_QUANTNoEz9999Check());
+    testing::UnitTest::GetInstance()->listeners().Append(new GROUP_QUANTEzCodeGuard());
     return 0;
 }();

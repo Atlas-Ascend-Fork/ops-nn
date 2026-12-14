@@ -1208,10 +1208,83 @@ TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_tiling_ascendc_float16_int8_al
                     dstTypeMax, "", ge::GRAPH_SUCCESS, false);
 }
 
+static void RunTilingAttrMissingCase(map<string, string>& socVersions)
+{
+    // 属性容器未注册任何属性(框架契约失败)时, tiling 走 OP_LOGE 自带的 EZ9999 内部错误码上报,
+    // 不占用用户错误码段(EZ1008 注册项缺 Possible Cause/Symptom, 用户无法闭环)。
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 253952, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 64}
+                          })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::DynamicBlockQuantCompileInfo compile_info;
+
+    std::string op_type("DynamicBlockQuant");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+
+    gert::StorageShape shape = {{64, 128}, {64, 128}};
+    gert::StorageShape scale_shape = {{1, 1}, {1, 1}};
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    ASSERT_NE(param, nullptr);
+    InitErrMgr();
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(1, 2)
+                      .IrInstanceNum({1})
+                      .InputShapes({&shape})
+                      .OutputShapes({&shape, &scale_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", socVersions);
+
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+    EXPECT_TRUE(HasEZCode("EZ9999"));
+}
+
+TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_tiling_attr_missing_ez9999)
+{
+    // 非混布(950)路径: GetAttr 首个属性缺失触发框架契约失败分支
+    map<string, string> soc_versions = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    RunTilingAttrMissingCase(soc_versions);
+}
+
+TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_tiling_910b_attr_missing_ez9999)
+{
+    // 910B 混布路径: DynamicBlockQuantI8::GetAttr 的 min_scale 缺失触发框架契约失败分支
+    map<string, string> soc_versions = {{"Short_SoC_version", "Ascend910B"}, {"NpuArch", "2201"}};
+    RunTilingAttrMissingCase(soc_versions);
+}
+
 // namespace error_message
 
-// Global listener: after each test, verify no EZ9999 was captured
-class DYNAMIC_BLOCK_QUANTNoEz9999Check : public testing::EmptyTestEventListener {
+// Global listener: after each test, verify no user-segment EZ1008/EZ1014 misused for internal-state failures
+// (内部状态失败走 OP_LOGE 自带的 EZ9999; EZ1008/EZ1014 注册项缺 Possible Cause/Symptom, 用户无法闭环)
+class DYNAMIC_BLOCK_QUANTEzCodeGuard : public testing::EmptyTestEventListener {
 public:
     void OnTestStart(const testing::TestInfo& test_info) override
     {
@@ -1220,7 +1293,7 @@ public:
     }
     void OnTestEnd(const testing::TestInfo& test_info) override
     {
-        // 只守护本文件的测试套件, 框架层或其他算子用例的EZ9999不跨套件追责
+        // 只守护本文件的测试套件, 框架层或其他算子用例的错误码不跨套件追责
         static const char* const guardedSuites[] = {"DynamicBlockQuantTiling"};
         bool guarded = false;
         for (const char* s : guardedSuites) {
@@ -1232,12 +1305,12 @@ public:
         if (!guarded) {
             return;
         }
-        if (HasEZCode("EZ9999")) {
-            ADD_FAILURE() << "EZ9999 captured during test [" << test_info.name() << "] in " << test_info.file();
+        if (HasEZCode("EZ1008") || HasEZCode("EZ1014")) {
+            ADD_FAILURE() << "EZ1008/EZ1014 captured during test [" << test_info.name() << "] in " << test_info.file();
         }
     }
 };
 static const auto _inst_DYNAMIC_BLOCK_QUANT = []() {
-    testing::UnitTest::GetInstance()->listeners().Append(new DYNAMIC_BLOCK_QUANTNoEz9999Check());
+    testing::UnitTest::GetInstance()->listeners().Append(new DYNAMIC_BLOCK_QUANTEzCodeGuard());
     return 0;
 }();

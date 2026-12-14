@@ -101,11 +101,10 @@ aclnnStatus aclnnTransQuantParam(const float* scaleArray, uint64_t scaleSize, co
     *quantParam = (uint64_t*)calloc(*quantParamSize, sizeof(uint64_t));
 
     if (*quantParam == nullptr) {
-        // calloc失败属内部资源错误, 不复用EZ1011入参空指针语义; 上报EZ1009(执行失败)并保持原返回值
-        const std::vector<const char*> ez1009Key = {"opName", "reason"};
-        const std::vector<const char*> ez1009Value = {"aclnnTransQuantParam",
-                                                      "memory allocation for quantParam failed (out of memory)"};
-        REPORT_PREDEFINED_ERR_MSG("EZ1009", ez1009Key, ez1009Value);
+        // calloc失败属内部资源错误, 不占用用户错误码段(EZ1009注册项缺Possible Cause/Solution, 用户无法闭环);
+        // op_api层内部失败只写日志(cf8458bf3e先例), 保持原返回值
+        OP_LOGE_LIBOPAPI_REPORT("aclnnTransQuantParam", "%s",
+                                "memory allocation for quantParam failed (out of memory)");
         *quantParamSize = 0;
         return ACLNN_ERR_INNER_NULLPTR;
     }
@@ -119,11 +118,10 @@ aclnnStatus aclnnTransQuantParam(const float* scaleArray, uint64_t scaleSize, co
     }
 
     if (*quantParam == nullptr) {
-        // calloc失败属内部资源错误, 不复用EZ1011入参空指针语义; 上报EZ1009(执行失败)并保持原返回值
-        const std::vector<const char*> ez1009Key = {"opName", "reason"};
-        const std::vector<const char*> ez1009Value = {"aclnnTransQuantParam",
-                                                      "memory allocation for quantParam failed (out of memory)"};
-        REPORT_PREDEFINED_ERR_MSG("EZ1009", ez1009Key, ez1009Value);
+        // calloc失败属内部资源错误, 不占用用户错误码段(EZ1009注册项缺Possible Cause/Solution, 用户无法闭环);
+        // op_api层内部失败只写日志(cf8458bf3e先例), 保持原返回值
+        OP_LOGE_LIBOPAPI_REPORT("aclnnTransQuantParam", "%s",
+                                "memory allocation for quantParam failed (out of memory)");
         *quantParamSize = 0;
         return ACLNN_ERR_INNER_NULLPTR;
     }

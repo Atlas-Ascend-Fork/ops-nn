@@ -17,6 +17,7 @@
 #include "ut_op_common.h"
 #include "infershape_test_util.h"
 #include "log/log.h"
+#include "base/err_mgr.h"
 #include "../../../op_graph/dynamic_block_quant_proto.h"
 
 using namespace ge;
@@ -129,4 +130,39 @@ TEST_F(DynamicBlockQuantTest, dynamic_block_quant_infershape_fail_test_case)
     Runtime2TestParam param{
         {"min_scale", "round_mode", "dst_type", "row_block_size", "col_block_size", "dst_type_max"}};
     EXPECT_EQ(InferShapeTest(quant_op, param), ge::GRAPH_FAILED);
+}
+
+TEST_F(DynamicBlockQuantTest, dynamic_block_quant_infershape_scale_output_missing_ez9999)
+{
+    // 输出 shape 容器 scale(索引 1)缺失属框架契约失败, 走 OP_LOGE 自带的 EZ9999 内部错误码,
+    // 不占用用户错误码段(EZ1014 注册项缺 Possible Cause/Symptom, 用户无法闭环)。
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("DynamicBlockQuant")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages(); // 清除上一用例残留捕获
+
+    gert::StorageShape xShape = {{128, 128}, {128, 128}};
+    gert::StorageShape yShape = {{}, {}};
+    // 只声明 1 个输出(y): scale 的输出 shape 容器(索引 1)缺失, 触发框架契约失败分支
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType("DynamicBlockQuant")
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .InputShapes({&xShape})
+                      .Build();
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_FALSE(errors.empty());
+    bool hasEz9999 = false;
+    for (const auto& e : errors) {
+        if (e.error_id != nullptr && std::string(e.error_id.get()) == "EZ9999") {
+            hasEz9999 = true;
+        }
+    }
+    EXPECT_TRUE(hasEz9999);
 }
