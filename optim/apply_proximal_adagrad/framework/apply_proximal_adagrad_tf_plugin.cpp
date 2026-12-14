@@ -13,14 +13,10 @@
  * \brief
  */
 #include "register/register.h"
-#include "framework/plugin_util.h" /* ShouldUseInplaceOpMapping */
 
 namespace domi {
 // ApplyProximalAdagrad maps directly from the TensorFlow op of the same name; auto operator mapping suffices.
-static bool gUseInplaceOpMapping = ShouldUseInplaceOpMapping();
-
-static OpReceiver registerApplyOp = OpRegistrationData(gUseInplaceOpMapping ? "InplaceApplyProximalAdagrad" :
-                                                                              "ApplyProximalAdagrad")
+static OpReceiver registerApplyOp = OpRegistrationData("ApplyProximalAdagrad")
                                         .FrameworkType(TENSORFLOW)
                                         .OriginOpType(std::vector<ge::AscendString>{"ApplyProximalAdagrad",
                                                                                     "ResourceApplyProximalAdagrad"})
