@@ -77,6 +77,16 @@ __aicore__ inline void ExecScatterOp(GM_ADDR var, GM_ADDR indices, GM_ADDR updat
 #endif
 
 // Keep only the input dtype specialization in each binary; bool uses the uint8_t implementation.
+// Kernel UT compiles one host-side binary with fixed DTYPE_INDICES while exercising both int32 and int64 keys.
+#ifdef __CCE_KT_TEST__
+#define CALL_OP_IMPL(T, U)                                                                         \
+    do {                                                                                           \
+        if constexpr (std::is_same<DTYPE_VAR, T>::value ||                                         \
+                      (std::is_same<DTYPE_VAR, bool>::value && std::is_same<T, uint8_t>::value)) { \
+            ExecScatterOp<T, U, false>(var, indices, updates, tilingDevice, &pipe, workspace);     \
+        }                                                                                          \
+    } while (0)
+#else
 #define CALL_OP_IMPL(T, U)                                                                           \
     do {                                                                                             \
         if constexpr ((std::is_same<DTYPE_VAR, T>::value ||                                          \
@@ -85,6 +95,7 @@ __aicore__ inline void ExecScatterOp(GM_ADDR var, GM_ADDR indices, GM_ADDR updat
             ExecScatterOp<T, U, false>(var, indices, updates, tilingDevice, &pipe, workspace);       \
         }                                                                                            \
     } while (0)
+#endif
 
 extern "C" __global__ __aicore__ void scatter_elements_v2(GM_ADDR var, GM_ADDR indices, GM_ADDR updates, GM_ADDR output,
                                                           GM_ADDR workspace, GM_ADDR tiling)
