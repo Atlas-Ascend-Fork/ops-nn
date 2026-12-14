@@ -13,6 +13,7 @@
 #include "../../../op_api/aclnn_index_put_impl.h"
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
+#include "opdev/platform.h"
 
 using namespace std;
 class l2_index_put_impl_test : public testing::Test {
@@ -21,6 +22,46 @@ protected:
 
     static void TearDownTestCase() { std::cout << "l2_index_put_impl_test TearDown" << std::endl; }
 };
+
+TEST_F(l2_index_put_impl_test, contiguous_slices_with_storage_offsets)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    for (const auto& offsets :
+         {std::pair<int64_t, int64_t>{1, 0}, {0, 1}, {4, 2}, {8, 8}, {32, 16}, {33, 0}, {0, 17}, {4097, 4097}}) {
+        for (const bool broadcast : {false, true}) {
+            SCOPED_TRACE(offsets.first);
+            SCOPED_TRACE(offsets.second);
+            SCOPED_TRACE(broadcast);
+            const int64_t valueRows = broadcast ? 1 : 2;
+            auto self = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND, {8, 1}, offsets.first, {offsets.first + 4 * 8});
+            auto value = TensorDesc({valueRows, 8}, ACL_FLOAT16, ACL_FORMAT_ND, {8, 1}, offsets.second,
+                                    {offsets.second + valueRows * 8});
+            auto index = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0, 2});
+            auto indices = TensorListDesc({index});
+            auto ut = OP_API_UT(aclnnIndexPutImpl, INPUT(self, indices, value, false, false), OUTPUT());
+            uint64_t workspaceSize = 0;
+            EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        }
+    }
+}
+
+TEST_F(l2_index_put_impl_test, noncontiguous_values_with_storage_offset)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    for (int64_t rowStride : {0, 16}) {
+        for (bool accumulate : {false, true}) {
+            SCOPED_TRACE(rowStride);
+            SCOPED_TRACE(accumulate);
+            auto self = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+            auto value = TensorDesc({2, 8}, ACL_FLOAT16, ACL_FORMAT_ND, {rowStride, 1}, 1, {4, 8});
+            auto index = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0, 2});
+            auto indices = TensorListDesc({index});
+            auto ut = OP_API_UT(aclnnIndexPutImpl, INPUT(self, indices, value, accumulate, false), OUTPUT());
+            uint64_t workspaceSize = 0;
+            EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        }
+    }
+}
 
 // 空tensor
 TEST_F(l2_index_put_impl_test, l2_index_put_impl_test_001)
