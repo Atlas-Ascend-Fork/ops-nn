@@ -197,7 +197,7 @@ aclnnStatus aclnnMaskedSoftmaxWithRelPosBias(
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>输入或输出的shape不匹配、维度/尺寸越界，或数据类型与x不一致；attenMaskOptional/relativePosBias为空且输出非空。</td>
+      <td>输入或输出的shape不匹配、维度/尺寸越界，或数据类型与x不一致；out为非连续Tensor；attenMaskOptional/relativePosBias为空且输出非空。</td>
     </tr>
   </tbody></table>
 
@@ -260,7 +260,7 @@ aclnnStatus aclnnMaskedSoftmaxWithRelPosBias(
 
 - 非连续Tensor支持：
   - x、attenMaskOptional、relativePosBias支持非连续Tensor。
-  - out必须为连续Tensor；传入非连续Tensor时不保证结果。
+  - out必须为连续Tensor（步长与按其shape计算的连续步长一致，大小为1的维度除外，允许带有存储偏移）；传入非连续Tensor时tiling校验报错，接口返回ACLNN_ERR_INNER_TILING_ERROR（561002），不执行计算。
 
 - 空tensor约束：
   - 空tensor不支持；输出为空时接口返回成功但不保证结果；attenMaskOptional或relativePosBias为空且输出非空时报错。

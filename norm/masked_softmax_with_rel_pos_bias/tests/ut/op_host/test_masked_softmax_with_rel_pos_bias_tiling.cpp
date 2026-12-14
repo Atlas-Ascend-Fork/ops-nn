@@ -25,6 +25,8 @@
 #include "test_cube_util.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
+#include "exe_graph/runtime/runtime_tensor.h"
+#include "base/context_builder/op_tiling_context_builder.h"
 #include "../../../op_host/masked_softmax_with_rel_pos_bias_tiling.h"
 
 using namespace std;
@@ -1186,4 +1188,211 @@ void TestInnerPrecisionModeRejected(int64_t innerPrecisionMode)
 TEST_F(MaskedSoftmaxWithRelPosBiasTiling, inner_precision_mode_nonzero_reports_ez0026)
 {
     TestInnerPrecisionModeRejected(1);
+}
+
+// ---------------------------------------------------------------------------
+// 输出连续性约束: y 仅支持连续 Tensor。aclnn 路径下 tiling 取到的输出存储形状即视图形状, 连续性只能由
+// 步长判断, 因此用例按 tiling 实际可见的信息构造: 输入、输出均为携带步长的 gert::TensorV2 (与 aclTensor
+// 经框架转换后的形态一致), 并直接用 gert::OpTilingContextBuilder 组装上下文。
+// ---------------------------------------------------------------------------
+namespace {
+gert::Stride ContiguousStridesOf(const gert::Shape& shape)
+{
+    std::vector<int64_t> strides(shape.GetDimNum(), 1);
+    for (size_t i = shape.GetDimNum(); i-- > 0;) {
+        strides[i] = (i + 1 == shape.GetDimNum()) ? 1 : strides[i + 1] * shape.GetDim(i + 1);
+    }
+    gert::Stride stride;
+    stride.SetDimNum(strides.size());
+    for (size_t i = 0; i < strides.size(); ++i) {
+        stride.SetStride(i, strides[i]);
+    }
+    return stride;
+}
+
+// tiling 上下文依赖的平台信息、tiling data 与 workspace, 在用例期间保活
+struct OutViewContextEnv {
+    gert::StorageFormat storageFormat{ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()};
+    struct CompileInfo {
+    } compileInfo;
+    decltype(gert::TilingData::CreateCap(4096)) tilingData = gert::TilingData::CreateCap(4096);
+    decltype(gert::ContinuousVector::Create<size_t>(4096)) workspaces = gert::ContinuousVector::Create<size_t>(4096);
+    fe::PlatFormInfos platformInfo;
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aicoreSpec;
+    std::map<std::string, std::string> intrinsics;
+
+    OutViewContextEnv()
+    {
+        string compileInfoStr = R"({
+            "hardware_info": {"BT_SIZE": 1024, "load3d_constraints": "0",
+                              "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                              "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                              "UB_SIZE": 196352, "L2_SIZE": 33554432, "L1_SIZE": 524032,
+                              "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,"CORE_NUM": 24,
+                              "cube_core_cnt": 24, "vector_core_cnt": 48, "core_type_list": "CubeCore,VectorCore"}
+                              })";
+        GetPlatFormInfos(compileInfoStr.c_str(), socInfos, aicoreSpec, intrinsics);
+        platformInfo.Init();
+        std::map<std::string, std::string> socVersions = {{"Short_SoC_version", "Ascend910B"}, {"NpuArch", "2201"}};
+        platformInfo.SetPlatformRes("version", socVersions);
+        platformInfo.SetPlatformRes("SoCInfo", socInfos);
+        platformInfo.SetPlatformRes("AICoreSpec", aicoreSpec);
+        platformInfo.SetCoreNumByCoreType("AICore");
+        platformInfo.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    }
+
+    gert::TensorV2 MakeTensor(const gert::StorageShape& shape, ge::DataType dtype, const gert::Stride& stride,
+                              int64_t offset = 0) const
+    {
+        return gert::TensorV2(shape, storageFormat, gert::kOnHost, dtype, nullptr, nullptr, stride, offset);
+    }
+
+    // atten_mask 不实例化; 输入为 x、bias, 输出为 y
+    // x、bias、y 的数据类型与格式取自张量自身 (与 TilingContextFaker::NodeInputTd/NodeOutputTd 的做法一致)
+    gert::ContextHolder<gert::TilingContext> Build(gert::Tensor* x, gert::Tensor* bias, gert::Tensor* y)
+    {
+        gert::OpTilingContextBuilder builder;
+        builder.OpType(ge::AscendString("MaskedSoftmaxWithRelPosBias"))
+            .OpName(ge::AscendString("MaskedSoftmaxWithRelPosBias"))
+            .IOInstanceNum({1, 0, 1}, {1})
+            .InputTensors({x, bias})
+            .OutputTensors({y})
+            .AppendAttr(1.0f)
+            .AppendAttr(static_cast<int64_t>(0))
+            .CompileInfo(&compileInfo)
+            .PlatformInfo(reinterpret_cast<const char*>(&platformInfo))
+            .TilingData(reinterpret_cast<const gert::TilingData*>(tilingData.get()))
+            .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaces.get()));
+        return builder.Build();
+    }
+};
+
+// 断言 tiling 因输出非连续而失败, 且只产生一条 EZ0028 正式首报 (param_name/op_name/incorrect_stride/correct_stride)
+void ExpectNonContiguousOutputRejected(gert::TilingContext* tilingContext, const std::string& incorrectStride,
+                                       const std::string& correctStride)
+{
+    ASSERT_NE(tilingContext, nullptr);
+    ASSERT_TRUE(tilingContext->OutputIsView(0));
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    EXPECT_EQ(Ops::NN::Optiling::TilingRegistry::GetInstance().DoTilingImpl(tilingContext), ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors.front().error_id, nullptr);
+    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ0028");
+    ASSERT_EQ(errors.front().args_key.size(), 4U);
+    ASSERT_EQ(errors.front().args_value.size(), 4U);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < errors.front().args_key.size(); ++i) {
+        ASSERT_NE(errors.front().args_key[i], nullptr);
+        ASSERT_NE(errors.front().args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(errors.front().args_key[i].get(), errors.front().args_value[i].get()).second);
+    }
+    std::map<std::string, std::string> expected = {{"op_name", "MaskedSoftmaxWithRelPosBias"},
+                                                   {"param_name", "y"},
+                                                   {"incorrect_stride", incorrectStride},
+                                                   {"correct_stride", correctStride}};
+    EXPECT_EQ(actual, expected);
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}
+} // namespace
+
+// 切片视图输出 (非连续): 视图形状 (270, 1, 1, 62), 步长 (124, 62, 62, 1),
+// 偏移 124。tiling 中输出的存储形状与视图形状相同, 只能由步长识别出非连续。
+TEST_F(MaskedSoftmaxWithRelPosBiasTiling, non_contiguous_output_slice_reports_ez0028)
+{
+    OutViewContextEnv env;
+    ASSERT_NE(env.tilingData, nullptr);
+    ASSERT_NE(env.workspaces, nullptr);
+    gert::StorageShape xShape = {{270, 1, 1, 62}, {270, 1, 1, 62}};
+    gert::StorageShape biasShape = {{1, 1, 1, 62}, {1, 1, 1, 62}};
+    auto x = env.MakeTensor(xShape, ge::DT_FLOAT16, ContiguousStridesOf(xShape.GetStorageShape()));
+    auto bias = env.MakeTensor(biasShape, ge::DT_FLOAT16, ContiguousStridesOf(biasShape.GetStorageShape()));
+    auto y = env.MakeTensor(xShape, ge::DT_FLOAT16, gert::Stride({124, 62, 62, 1}), 124);
+    auto holder = env.Build(reinterpret_cast<gert::Tensor*>(&x), reinterpret_cast<gert::Tensor*>(&bias),
+                            reinterpret_cast<gert::Tensor*>(&y));
+    ExpectNonContiguousOutputRejected(holder.GetContext(), "[124, 62, 62, 1]", "[62, 62, 62, 1]");
+}
+
+// 广播视图输出 (非连续): 由 1 个元素广播为视图形状 (1, 7, 3, 4, 16), 步长全为 0。
+TEST_F(MaskedSoftmaxWithRelPosBiasTiling, non_contiguous_output_broadcast_reports_ez0028)
+{
+    OutViewContextEnv env;
+    ASSERT_NE(env.tilingData, nullptr);
+    ASSERT_NE(env.workspaces, nullptr);
+    gert::StorageShape xShape = {{1, 7, 3, 4, 16}, {1, 7, 3, 4, 16}};
+    gert::StorageShape biasShape = {{1, 1, 3, 4, 16}, {1, 1, 3, 4, 16}};
+    auto x = env.MakeTensor(xShape, ge::DT_BF16, ContiguousStridesOf(xShape.GetStorageShape()));
+    auto bias = env.MakeTensor(biasShape, ge::DT_BF16, ContiguousStridesOf(biasShape.GetStorageShape()));
+    auto y = env.MakeTensor(xShape, ge::DT_BF16, gert::Stride({0, 0, 0, 0, 0}));
+    auto holder = env.Build(reinterpret_cast<gert::Tensor*>(&x), reinterpret_cast<gert::Tensor*>(&bias),
+                            reinterpret_cast<gert::Tensor*>(&y));
+    ExpectNonContiguousOutputRejected(holder.GetContext(), "[0, 0, 0, 0, 0]", "[1344, 192, 64, 16, 1]");
+}
+
+// 连续输出不得被误拒: 输出携带连续步长且偏移非零、大小为 1 的维度步长取任意值, 均视为连续,
+// 其 tilingKey 与 blockDim 与不携带步长的输出相同。
+TEST_F(MaskedSoftmaxWithRelPosBiasTiling, contiguous_output_with_view_info_is_accepted)
+{
+    OutViewContextEnv env;
+    ASSERT_NE(env.tilingData, nullptr);
+    ASSERT_NE(env.workspaces, nullptr);
+    gert::StorageShape xShape = {{270, 1, 1, 62}, {270, 1, 1, 62}};
+    gert::StorageShape biasShape = {{1, 1, 1, 62}, {1, 1, 1, 62}};
+    auto x = env.MakeTensor(xShape, ge::DT_FLOAT16, ContiguousStridesOf(xShape.GetStorageShape()));
+    auto bias = env.MakeTensor(biasShape, ge::DT_FLOAT16, ContiguousStridesOf(biasShape.GetStorageShape()));
+    gert::Tensor yWithoutStride(xShape, env.storageFormat, ge::DT_FLOAT16);
+    auto yContiguousWithOffset = env.MakeTensor(xShape, ge::DT_FLOAT16, ContiguousStridesOf(xShape.GetStorageShape()),
+                                                124);
+    // 大小为 1 的维度 (第 1、2 维) 的步长不影响内存布局
+    auto yUnitDimArbitraryStride = env.MakeTensor(xShape, ge::DT_FLOAT16, gert::Stride({62, 0, 999, 1}), 0);
+
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    std::vector<gert::Tensor*> outputs = {&yWithoutStride, reinterpret_cast<gert::Tensor*>(&yContiguousWithOffset),
+                                          reinterpret_cast<gert::Tensor*>(&yUnitDimArbitraryStride)};
+    gert::Tensor* xTensor = reinterpret_cast<gert::Tensor*>(&x);
+    gert::Tensor* biasTensor = reinterpret_cast<gert::Tensor*>(&bias);
+    std::vector<uint64_t> tilingKeys;
+    std::vector<uint32_t> blockDims;
+    for (size_t i = 0; i < outputs.size(); ++i) {
+        auto holder = env.Build(xTensor, biasTensor, outputs[i]);
+        auto tilingContext = holder.GetContext();
+        ASSERT_NE(tilingContext, nullptr);
+        EXPECT_EQ(tilingContext->OutputIsView(0), i != 0);
+        EXPECT_EQ(Ops::NN::Optiling::TilingRegistry::GetInstance().DoTilingImpl(tilingContext), ge::GRAPH_SUCCESS);
+        tilingKeys.push_back(tilingContext->GetTilingKey());
+        blockDims.push_back(tilingContext->GetBlockDim());
+    }
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    ASSERT_EQ(tilingKeys.size(), 3U);
+    EXPECT_EQ(tilingKeys[1], tilingKeys[0]);
+    EXPECT_EQ(tilingKeys[2], tilingKeys[0]);
+    EXPECT_EQ(blockDims[1], blockDims[0]);
+    EXPECT_EQ(blockDims[2], blockDims[0]);
+}
+
+// 单元素输出的零步长视图: 只有一个元素, 步长不影响内存布局, 视为连续, 不得被误拒。
+TEST_F(MaskedSoftmaxWithRelPosBiasTiling, single_element_output_with_zero_stride_is_accepted)
+{
+    OutViewContextEnv env;
+    ASSERT_NE(env.tilingData, nullptr);
+    ASSERT_NE(env.workspaces, nullptr);
+    gert::StorageShape xShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    gert::StorageShape biasShape = {{1, 1, 1}, {1, 1, 1}};
+    auto x = env.MakeTensor(xShape, ge::DT_FLOAT, ContiguousStridesOf(xShape.GetStorageShape()));
+    auto bias = env.MakeTensor(biasShape, ge::DT_FLOAT, ContiguousStridesOf(biasShape.GetStorageShape()));
+    auto y = env.MakeTensor(xShape, ge::DT_FLOAT, gert::Stride({0, 0, 0, 0}));
+    auto holder = env.Build(reinterpret_cast<gert::Tensor*>(&x), reinterpret_cast<gert::Tensor*>(&bias),
+                            reinterpret_cast<gert::Tensor*>(&y));
+    auto tilingContext = holder.GetContext();
+    ASSERT_NE(tilingContext, nullptr);
+    ASSERT_TRUE(tilingContext->OutputIsView(0));
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    EXPECT_EQ(Ops::NN::Optiling::TilingRegistry::GetInstance().DoTilingImpl(tilingContext), ge::GRAPH_SUCCESS);
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
