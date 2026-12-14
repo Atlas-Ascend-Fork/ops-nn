@@ -293,13 +293,13 @@ __aicore__ inline void MaxPool3DWithArgmaxV2GatherKernel<T1, T2, IS_PAD, UB_INDE
     if constexpr (IS_PAD == 1) {
         copyOutParamT1.blockCount = static_cast<uint16_t>(hInputActualNoPad_);
         copyOutParamT1.blockLen = static_cast<uint32_t>(wInputActualNoPad_ * sizeof(T1));
-        copyOutParamT1.srcStride = static_cast<uint32_t>((tilingData_.wInput - wInputActualNoPad_) * sizeof(T1));
+        copyOutParamT1.srcStride = (tilingData_.wInput - wInputActualNoPad_) * static_cast<int64_t>(sizeof(T1));
         copyOutParamT1.dstStride = 0;
         copyOutParamT1.rsv = 0;
     } else {
         copyOutParamT1.blockCount = static_cast<uint16_t>(hInputActualPad_);
         copyOutParamT1.blockLen = static_cast<uint32_t>(wInputActualPad_ * sizeof(T1));
-        copyOutParamT1.srcStride = static_cast<uint32_t>((tilingData_.wInput - wInputActualPad_) * sizeof(T1));
+        copyOutParamT1.srcStride = (tilingData_.wInput - wInputActualPad_) * static_cast<int64_t>(sizeof(T1));
         copyOutParamT1.dstStride = 0;
         copyOutParamT1.rsv = 0;
     }
