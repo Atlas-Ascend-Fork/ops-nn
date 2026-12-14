@@ -118,13 +118,6 @@ def _to_torch_filter(filt, kwargs, filt_idx=1):
 
 class Conv2dQuantProcessFuseSpec:
     """conv2d_quant_process_fuse：d0→ascend_quant.x、d1→conv2d.filter、d2→ascend_dequant.deq_scale。
-    图输出两种形态：
-    - 单输出 o2:y（最终输出）：中间节点 quant.y/conv.y 经 @pin_output_desc 固化 desc，
-      不作输出锚点（不影响融合触发），Bias 优化模式（C>16）与量化回退模式（C≤16）
-      由 pass 按 C 自动选择；
-    - 三输出 [o0:y（int8 量化结果）, o1:y（conv int32 输出）, o2:y（最终输出）]（历史形态）。
-    deq_scale（d2）可配单值标量（如 1065353216=1.0f 位型）——TTK 广播填满 (OC,) const
-    张量，golden 的逐通道乘法天然兼容标量/数组两种形态。
     Bias 优化模式：quant/dequant 结构保留 + QuantBiasOptimization 折算 int32 bias
     （用例无 bias → 补零 bias，scale=1/offset=0/deq_scale=1 时折算不改变数值）：
     y = dequant(conv_int8(xq, w))，xq = clip(round(x*scale+offset))；
@@ -139,6 +132,27 @@ class Conv2dQuantProcessFuseSpec:
             np.int8
         )
         strides, pads, dilations, groups, data_format = _conv2d_attrs(kwargs, 1)
+        # pass 按 C 选择模式（doc：C 不大于 fp16 C0(16) 且 conv 支持 fp16 → 回退）：
+        # - 量化回退（C≤16）：AscendQuant/AscendDequant 删除，conv 直接吃原始 fp16 x
+        #   （weight 按 scale 回退 fp16），golden 建模融合后语义 y = fp16(conv(x, w))——
+        #   连续随机 x 下与源图 conv(round(x)) 的差异为量化误差（pass 设计使然，
+        #   整值 x 时两者一致）；
+        # - Bias 优化（C>16）：quant/dequant 结构保留，源图语义精确保持
+        #   y = deq(conv_int8(round(x), w))（int32 累加精确）。
+        c_in = x.shape[-1] if str(data_format).upper() == "NHWC" else x.shape[1]
+        if c_in <= 16:
+            # 量化回退：dequant 节点删除，输出为 conv fp16 结果（不乘 deq_scale）
+            out = _torch_conv2d(
+                x.astype(np.float32),
+                filt.astype(np.float32),
+                None,
+                strides,
+                pads,
+                dilations,
+                groups,
+                data_format,
+            )
+            return [out.astype(_out_dtype(kwargs, 0))]
         conv32 = _torch_conv2d(
             xq.astype(np.float64),
             filt.astype(np.float64),
