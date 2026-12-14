@@ -1,7 +1,7 @@
 name: PR-pipeline_ops-nn
 
 concurrency:
-    max: 15
+    max: 20
     exceed-action: QUEUE
     enable: true
     preemption:
