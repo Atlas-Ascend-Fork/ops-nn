@@ -68,28 +68,28 @@ English | [简体中文](./README.md)
     <tr>
       <td>x</td>
       <td>Input</td>
-      <td>Computation result of the previous layer in the forward pass of the network. The data type needs to be converted to the promotion type together with the other parameters.</td>
+      <td>Computation result of the previous layer in the forward pass of the network. For data type requirements, see "Data type constraint" in Constraints.</td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y</td>
       <td>Input</td>
-      <td>Label value of the sample. The data type needs to be converted to the promotion type together with the other parameters, and the shape can be broadcast to the shape of x.</td>
+      <td>Label value of the sample. For data type requirements, see "Data type constraint" in Constraints; the shape can be broadcast to the shape of x.</td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>grad_output</td>
       <td>Input</td>
-      <td>Gradient value of the previous step in the backpropagation of the network. The data type needs to be converted to the promotion type together with the other parameters, and the shape can be broadcast to the shape of x.</td>
+      <td>Gradient value of the previous step in the backpropagation of the network. For data type requirements, see "Data type constraint" in Constraints; the shape can be broadcast to the shape of x.</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>weight</td>
       <td>Optional input</td>
-      <td>Weight of the result. The data type needs to be converted to the promotion type together with the other parameters, and the shape can be broadcast to the shape of x. When not passed (nullptr), the weight is treated as all ones.</td>
+      <td>Weight of the result. For data type requirements, see "Data type constraint" in Constraints; the shape can be broadcast to the shape of x. When not passed (nullptr), the weight is treated as all ones.</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
     </tr>
@@ -114,6 +114,9 @@ English | [简体中文](./README.md)
 
 - Numerical stability: the denominator $x(1-x)$ in the formula is clamped to a minimum of 1e-12 to avoid division by zero.
 - Value range: although the mathematical formula expects $x \in [0,1]$ and $y \in \{0,1\}$, the implementation does not validate input value ranges. Users should ensure the inputs fall within appropriate domains to avoid undefined behavior.
+- Data type constraint (the available types differ between the two invocation entries):
+  - When called through the aclnn interface (aclnnBinaryCrossEntropyBackward), the data types of x, y, grad_output and weight can differ: the framework derives the promotion type, converts each input to that type before computation, and then converts the computation result to the data type of output.
+  - When the kernel is called directly, the data types of x, y, grad_output, weight and output must all be the same. Only three homogeneous combinations are registered, namely FLOAT16, BFLOAT16 and FLOAT32, and each of them supports reduction of none, mean or sum.
 
 ## Invocation Description
 

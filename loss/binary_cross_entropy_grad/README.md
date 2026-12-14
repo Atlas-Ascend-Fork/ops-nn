@@ -73,28 +73,28 @@
     <tr>
       <td>x</td>
       <td>输入</td>
-      <td>网络正向前一层的计算结果。数据类型需要与其它参数一起转换到promotion类型。</td>
+      <td>网络正向前一层的计算结果。数据类型要求参见约束说明中的“数据类型约束”。</td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y</td>
       <td>输入</td>
-      <td>样本的标签值。数据类型需要与其它参数一起转换到promotion类型，shape可以broadcast到x的shape。</td>
+      <td>样本的标签值。数据类型要求参见约束说明中的“数据类型约束”，shape可以broadcast到x的shape。</td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>grad_output</td>
       <td>输入</td>
-      <td>网络反向传播前一步的梯度值。数据类型需要与其它参数一起转换到promotion类型，shape可以broadcast到x的shape。</td>
+      <td>网络反向传播前一步的梯度值。数据类型要求参见约束说明中的“数据类型约束”，shape可以broadcast到x的shape。</td>
       <td>FLOAT16、BFLOAT16、FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>weight</td>
       <td>可选输入</td>
-      <td>结果的权重。数据类型需要与其它参数一起转换到promotion类型，shape可以broadcast到x的shape。不传（空指针）时视为权重全为1。</td>
+      <td>结果的权重。数据类型要求参见约束说明中的“数据类型约束”，shape可以broadcast到x的shape。不传（空指针）时视为权重全为1。</td>
       <td>FLOAT16、BFLOAT16、FLOAT32</td>
       <td>ND</td>
     </tr>
@@ -119,6 +119,9 @@
 
 - 数值稳定性：为避免除零，计算公式中的分母 $x(1-x)$ 被钳位到最小值 $1e-12$。
 - 值域约束：虽然数学公式期望 $x \in [0,1]$ 和 $y \in \{0,1\}$，但实现不校验输入值域，用户应确保输入在合理范围内以避免未定义行为。
+- 数据类型约束（两条调用入口的可用类型不同）：
+  - 通过aclnn接口（aclnnBinaryCrossEntropyBackward）调用时，x、y、grad_output、weight的数据类型可以不同：框架先推导数据类型提升（promotion）后的类型，将各输入转换到该类型后再计算，计算结果再转换为output的数据类型。
+  - 直接调用Kernel时，x、y、grad_output、weight、output的数据类型必须全部相同，仅注册了FLOAT16、BFLOAT16、FLOAT32三种同类型组合，每种组合均支持reduction为none、mean、sum。
 
 ## 调用说明
 
