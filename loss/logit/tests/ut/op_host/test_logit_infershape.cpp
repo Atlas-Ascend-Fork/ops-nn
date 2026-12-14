@@ -21,6 +21,16 @@ protected:
     static void TearDownTestCase() { std::cout << "Logit TearDown" << std::endl; }
 };
 
+static void CheckInferDataType(ge::DataType inputDtype, ge::DataType expectedDtype)
+{
+    ge::op::Logit op;
+    op.UpdateInputDesc("x", create_desc({4, 1, 1280}, inputDtype));
+
+    EXPECT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(InferDataTypeTest(op), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(op.GetOutputDesc("y").GetDataType(), expectedDtype);
+}
+
 TEST_F(Logit, Logit_infershape_case_0)
 {
     ge::op::Logit op;
@@ -28,3 +38,15 @@ TEST_F(Logit, Logit_infershape_case_0)
 
     EXPECT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
 }
+
+TEST_F(Logit, Logit_inferdtype_case_float) { CheckInferDataType(ge::DT_FLOAT, ge::DT_FLOAT); }
+
+TEST_F(Logit, Logit_inferdtype_case_float16) { CheckInferDataType(ge::DT_FLOAT16, ge::DT_FLOAT16); }
+
+TEST_F(Logit, Logit_inferdtype_case_bfloat16) { CheckInferDataType(ge::DT_BF16, ge::DT_BF16); }
+
+TEST_F(Logit, Logit_inferdtype_case_int16) { CheckInferDataType(ge::DT_INT16, ge::DT_FLOAT); }
+
+TEST_F(Logit, Logit_inferdtype_case_int8) { CheckInferDataType(ge::DT_INT8, ge::DT_FLOAT); }
+
+TEST_F(Logit, Logit_inferdtype_case_uint8) { CheckInferDataType(ge::DT_UINT8, ge::DT_FLOAT); }

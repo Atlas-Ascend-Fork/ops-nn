@@ -22,6 +22,7 @@
 #include "infer_datatype_context_faker.h"
 #include "ut_op_util.h"
 #include "ut_op_common.h"
+#include "../../../op_host/quant_max_def.cpp"
 
 using namespace std;
 using namespace ge;
@@ -489,4 +490,35 @@ TEST_F(QuantMaxInferShapeTest, quant_max_infershape_empty_tensor)
     ASSERT_NE(output_y_shape, nullptr);
     EXPECT_EQ(output_y_shape->GetDimNum(), 1);
     EXPECT_EQ(output_y_shape->GetDim(0), 0);
+}
+// ------------------ op_def 注册 ------------------
+// 适配原则：ascend960pr(DAV_9202) 与 ascend960dt(DAV_9201) 使用同款 AICore 配置
+namespace {
+bool HasSocConfig(ops::OpAICoreDef& aicore, const char* soc)
+{
+    return aicore.GetAICoreConfigs().find(ge::AscendString(soc)) != aicore.GetAICoreConfigs().end();
+}
+} // namespace
+
+class QuantMaxDefTest : public testing::Test {
+protected:
+    ops::QuantMax def{"QuantMax"};
+};
+
+TEST_F(QuantMaxDefTest, RegistersAscend960PrConfig)
+{
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend950"));
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend960dt"));
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend960pr"));
+}
+
+// ascend960pr 配置的扩展信息（如 opFile.value）应与 ascend960dt 一致
+TEST_F(QuantMaxDefTest, Ascend960PrConfigSameAsAscend960Dt)
+{
+    auto& configs = def.AICore().GetAICoreConfigs();
+    ASSERT_NE(configs.find(ge::AscendString("ascend960dt")), configs.end());
+    ASSERT_NE(configs.find(ge::AscendString("ascend960pr")), configs.end());
+    const bool sameCfgInfo = configs.at(ge::AscendString("ascend960pr")).GetCfgInfo() ==
+                             configs.at(ge::AscendString("ascend960dt")).GetCfgInfo();
+    EXPECT_TRUE(sameCfgInfo);
 }

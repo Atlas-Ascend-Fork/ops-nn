@@ -37,10 +37,11 @@ bool CheckSocVersion()
         case SocVersion::ASCEND950:
             return true;
         default:
-            if (GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_9201) {
+            if (GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_9201 ||
+                GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_9202) {
                 return true;
             }
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Logit only supports Ascend 910B, 910_93, 950 and 960DT.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Logit only supports Ascend 910B, 910_93, 950, 960DT and 960PR.");
             return false;
     }
 }

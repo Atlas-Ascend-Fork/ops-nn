@@ -10,5 +10,5 @@
 
 add_kernel_sources(
     KERNEL_SRC arch35/mx_to_block_mx_quant.cpp
-    COMPUTE_UNITS dav_3510 dav_9201
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
 )

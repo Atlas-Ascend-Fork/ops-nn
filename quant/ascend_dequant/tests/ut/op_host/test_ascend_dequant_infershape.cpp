@@ -18,6 +18,7 @@
 #include "log/log.h"
 
 #include "../../../op_graph/ascend_dequant_proto.h"
+#include "../../../op_host/ascend_dequant_def.cpp"
 
 using namespace ge;
 
@@ -425,4 +426,35 @@ TEST_F(AscendDequantInfershapeTest, InfershapePassThroughAllowsRank9)
     std::vector<int64_t> out;
     ASSERT_EQ(RunInferShape(c, out), ge::GRAPH_SUCCESS);
     EXPECT_EQ(out, (std::vector<int64_t>{1, 1, 1, 1, 1, 1, 1, 1, 1}));
+}
+// ------------------ op_def 注册 ------------------
+// 适配原则：ascend960pr(DAV_9202) 与 ascend960dt(DAV_9201) 使用同款 AICore 配置
+namespace {
+bool HasSocConfig(ops::OpAICoreDef& aicore, const char* soc)
+{
+    return aicore.GetAICoreConfigs().find(ge::AscendString(soc)) != aicore.GetAICoreConfigs().end();
+}
+} // namespace
+
+class AscendDequantDefTest : public testing::Test {
+protected:
+    ops::AscendDequant def{"AscendDequant"};
+};
+
+TEST_F(AscendDequantDefTest, RegistersAscend960PrConfig)
+{
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend950"));
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend960dt"));
+    EXPECT_TRUE(HasSocConfig(def.AICore(), "ascend960pr"));
+}
+
+// ascend960pr 配置的扩展信息（如 opFile.value）应与 ascend960dt 一致
+TEST_F(AscendDequantDefTest, Ascend960PrConfigSameAsAscend960Dt)
+{
+    auto& configs = def.AICore().GetAICoreConfigs();
+    ASSERT_NE(configs.find(ge::AscendString("ascend960dt")), configs.end());
+    ASSERT_NE(configs.find(ge::AscendString("ascend960pr")), configs.end());
+    const bool sameCfgInfo = configs.at(ge::AscendString("ascend960pr")).GetCfgInfo() ==
+                             configs.at(ge::AscendString("ascend960dt")).GetCfgInfo();
+    EXPECT_TRUE(sameCfgInfo);
 }

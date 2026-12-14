@@ -128,7 +128,7 @@
         {
           "name": "output",
           "index": 0,
-          "dtype": "int16",
+          "dtype": "float32",
           "format": "ND",
           "paramType": "required",
           "shape": [
@@ -164,7 +164,7 @@
         {
           "name": "output",
           "index": 0,
-          "dtype": "int8",
+          "dtype": "float32",
           "format": "ND",
           "paramType": "required",
           "shape": [
@@ -200,7 +200,7 @@
         {
           "name": "output",
           "index": 0,
-          "dtype": "uint8",
+          "dtype": "float32",
           "format": "ND",
           "paramType": "required",
           "shape": [

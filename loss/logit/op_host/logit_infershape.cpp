@@ -66,7 +66,11 @@ static graphStatus InferDataType4Logit(gert::InferDataTypeContext* context)
 
     auto input_dtype = context->GetInputDataType(IDX_0);
 
-    context->SetOutputDataType(IDX_0, input_dtype);
+    auto output_dtype = (input_dtype == ge::DT_INT16 || input_dtype == ge::DT_INT8 || input_dtype == ge::DT_UINT8) ?
+                            ge::DT_FLOAT :
+                            input_dtype;
+
+    context->SetOutputDataType(IDX_0, output_dtype);
 
     OP_LOGD(context, "End to do InferDataType4Logit");
 
