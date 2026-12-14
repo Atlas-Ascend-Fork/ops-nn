@@ -44,8 +44,6 @@ extern "C" {
 static constexpr size_t MAX_DIM_LEN = 8;
 // FLOAT类型在2139095040时为inf，不能sort
 static constexpr int64_t MAX_SORT_SHAPE_DIM = 2139095040;
-// 索引数量超过该值时 tiling 会失败，需走 AICPU 兜底（对齐 index_put 的 IsAiCPUSupportCheckIndicesArch3510）
-static constexpr int64_t MAX_SUPPORTTYPE_INDICES_NUM = 60000000;
 static constexpr int64_t INT32_MAX_LIMIT = 2147483647;
 
 // 根据API定义，需要列出所能支持的所有dtype
@@ -316,12 +314,16 @@ static const aclTensor* DoIndexAddWithIndexPut(const aclTensor* self, const int6
     masks[wrappedDim] = 1;
     OP_LOGD("[IndexAddIndexPut] definedStride=%ld, definedValueSize=%ld.", definedStride[0], definedValueSize[0]);
 
+    // IndexPutWithSortV2 为排序累加路径，不受 index_put 非排序路径 6000 万索引数限制；
+    // 这里仅保留真正的 int32 上限（线性索引 / Sort 的 posIdx / 索引轴规模均以 int32 表达）。
     if (self->GetDataType() == op::DataType::DT_DOUBLE || self->GetDataType() == op::DataType::DT_INT16 ||
-        index->GetViewShape().GetShapeSize() > MAX_SUPPORTTYPE_INDICES_NUM || definedValueSize[0] > INT32_MAX_LIMIT ||
+        self->GetViewShape().GetShapeSize() > INT32_MAX_LIMIT ||
+        index->GetViewShape().GetShapeSize() > INT32_MAX_LIMIT || definedValueSize[0] > INT32_MAX_LIMIT ||
         definedStride[0] > INT32_MAX_LIMIT) {
-        OP_LOGD("[IndexAddIndexPut] self dtype %s or index num %ld or indexed dim size %ld or stride %ld not "
-                "supported by IndexPutWithSortV2, fallback to IndexPut(AICPU).",
+        OP_LOGD("[IndexAddIndexPut] self dtype %s or self numel %ld or index num %ld or indexed dim size %ld or "
+                "stride %ld not supported by IndexPutWithSortV2, fallback to IndexPut(AICPU).",
                 op::ToString(self->GetDataType()).GetString(),
+                static_cast<int64_t>(self->GetViewShape().GetShapeSize()),
                 static_cast<int64_t>(index->GetViewShape().GetShapeSize()), definedValueSize[0], definedStride[0]);
         auto indicesList = executor->AllocTensorList(definedIndices.data(), definedIndices.size());
         CHECK_RET(indicesList != nullptr, nullptr);
