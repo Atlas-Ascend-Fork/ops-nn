@@ -34,6 +34,7 @@ from mmv3_aclnn_golden import AclnnAddmmTestSpec
 
 
 class AclnnGemmTestSpec:
+    tolerance = AclnnAddmmTestSpec.tolerance
     compare = _util.isclose_compare
 
     @staticmethod
@@ -49,15 +50,10 @@ class AclnnGemmTestSpec:
         cubeMathType=0,
         **kwargs,
     ):
-        a_np, b_np, c_np = _util.to_numpy(A, B, C)
-        if int(transA):
-            a_np = a_np.T
-        if int(transB):
-            b_np = b_np.T
         return AclnnAddmmTestSpec.golden(
-            c_np,
-            a_np,
-            b_np,
+            C,
+            A.T if int(transA) else A,
+            B.T if int(transB) else B,
             beta=float(beta),
             alpha=float(alpha),
             out=out,

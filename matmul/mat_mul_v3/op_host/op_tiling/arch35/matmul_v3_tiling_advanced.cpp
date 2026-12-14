@@ -640,6 +640,12 @@ ge::graphStatus MatMulV3Tiling::ExtractNormalDims(const gert::Shape& storageShap
 {
     const size_t dimNum = storageShape.GetDimNum();
     const size_t oriDimNum = oriShape.GetDimNum();
+    if (oriDimNum < TWO_BATCH_DIM) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(args_.opName, paramName,
+                                                 Ops::NN::FormatString("%zu", oriDimNum).c_str(),
+                                                 "matrix origin shape must have at least two dimensions");
+        return ge::GRAPH_FAILED;
+    }
     dims[0] = oriShape[oriDimNum - TWO_BATCH_DIM];
     dims[1] = oriShape[oriDimNum - ONE_BATCH_DIM];
     if (format == ge::FORMAT_ND) {

@@ -65,10 +65,10 @@ TEST_F(l2_fusedmatmul_test, dav3510_test_scale_add_mixed_scalar_dtype)
 TEST_F(l2_fusedmatmul_test, dav3510_test_scale_add_bf16_keep_dtype_valid)
 {
     op::NpuArchManager archManager(Ops::Base::DAV_3510);
-    TensorDesc x1_desc = TensorDesc({2, 3, 10}, ACL_BF16, ACL_FORMAT_ND);
-    TensorDesc x2_desc = TensorDesc({2, 10, 4}, ACL_BF16, ACL_FORMAT_ND);
-    TensorDesc x3_desc = TensorDesc({2, 3, 4}, ACL_BF16, ACL_FORMAT_ND);
-    TensorDesc out_desc = TensorDesc({2, 3, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc x1_desc = TensorDesc({3, 10}, ACL_BF16, ACL_FORMAT_ND, {1, 3}, 0, {10, 3});
+    TensorDesc x2_desc = TensorDesc({10, 4}, ACL_BF16, ACL_FORMAT_ND, {1, 10}, 0, {4, 10});
+    TensorDesc x3_desc = TensorDesc({3, 4}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({3, 4}, ACL_BF16, ACL_FORMAT_ND);
     ScalarDesc alpha_desc = ScalarDesc(2.0F, ACL_FLOAT);
     ScalarDesc beta_desc = ScalarDesc(3.0F, ACL_FLOAT);
     int8_t cubeMathType = op::KEEP_DTYPE;
@@ -83,10 +83,10 @@ TEST_F(l2_fusedmatmul_test, dav3510_test_scale_add_bf16_keep_dtype_valid)
 TEST_F(l2_fusedmatmul_test, dav3510_test_scale_add_fp16_fp32_add_valid)
 {
     op::NpuArchManager archManager(Ops::Base::DAV_3510);
-    TensorDesc x1_desc = TensorDesc({2, 3, 10}, ACL_FLOAT16, ACL_FORMAT_ND);
-    TensorDesc x2_desc = TensorDesc({2, 10, 4}, ACL_FLOAT16, ACL_FORMAT_ND);
-    TensorDesc x3_desc = TensorDesc({2, 3, 4}, ACL_FLOAT16, ACL_FORMAT_ND);
-    TensorDesc out_desc = TensorDesc({2, 3, 4}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x1_desc = TensorDesc({2, 3, 10}, ACL_FLOAT16, ACL_FORMAT_ND, {30, 1, 3}, 0, {2, 10, 3});
+    TensorDesc x2_desc = TensorDesc({2, 10, 1}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc x3_desc = TensorDesc({2, 3, 1}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({2, 3, 1}, ACL_FLOAT16, ACL_FORMAT_ND);
     ScalarDesc alpha_desc = ScalarDesc(2.0F, ACL_FLOAT);
     ScalarDesc beta_desc = ScalarDesc(3.0F, ACL_FLOAT);
     int8_t cubeMathType = op::USE_FP32_ADD;

@@ -219,11 +219,14 @@ static const aclTensor* bmmProcessEmptyTensor(const aclTensor* self, const aclTe
 static const aclTensor* BaddbmmSelfMulsBeta(const aclTensor* self, const aclScalar* beta, aclOpExecutor* executor)
 {
     const aclTensor* selfContiguous = l0op::Contiguous(self, executor);
-    if (self != nullptr && self->GetDataType() == op::DataType::DT_BF16) {
-        OP_CHECK_NULL(selfContiguous, return nullptr);
-        selfContiguous = l0op::Cast(selfContiguous, op::DataType::DT_FLOAT, executor);
-    }
     OP_CHECK_NULL(selfContiguous, return nullptr);
+    if (IsUnitCoefficient(beta)) {
+        return selfContiguous;
+    }
+    if (self != nullptr && self->GetDataType() == op::DataType::DT_BF16) {
+        selfContiguous = l0op::Cast(selfContiguous, op::DataType::DT_FLOAT, executor);
+        OP_CHECK_NULL(selfContiguous, return nullptr);
+    }
     const aclTensor* mulOut = l0op::Muls(selfContiguous, beta->ToFloat(), executor);
     OP_CHECK_NULL(mulOut, return nullptr);
     return mulOut;
@@ -330,6 +333,10 @@ public:
         bool isBaddbmm = true;
         const aclTensor* bmmOut = ExecBmmOpV2(matA, matB, output, cubeMathType, executor, isBaddbmm);
         CHECK_RET(bmmOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        if (IsUnitCoefficient(alpha)) {
+            convOut = bmmOut;
+            return ACLNN_SUCCESS;
+        }
         // mulOut = bmmOut * alpha
         const aclTensor* mulOut = reinterpret_cast<void*>(l0op::MulsInplace) != nullptr ?
                                       l0op::MulsInplace(bmmOut, alpha->ToFloat(), executor) :
@@ -357,8 +364,9 @@ public:
 // baddbmm → fmm 两级路由 (详见 baddbmm_fmm路由场景约束全量分析.md):
 //   一级: α=β=1 + 门禁 → fmm BMM+add (CMCT kernel, 单kernel融合)
 //   二级: α/β 任意 + scale_add 门禁 → fmm scale_add (Blaze kernel, y=α·mm+β·x3 语义精确匹配)
-//   不满足 → 落回既有拼接路径, 行为零变化
+//   不满足 → 落回拼接路径
 // ================================================================================================
+constexpr int64_t FMM_INNER_PRECISE_HIGH_PRECISION = 0;
 constexpr int64_t FMM_INNER_PRECISE_HIGH_PERFORMANCE = 1;
 constexpr size_t FMM_MM_DIM = 2;      // self 的二维矩阵形态维度数
 constexpr size_t FMM_BMM_DIM = 3;     // batch1/batch2 的三维批次矩阵维度数
@@ -374,8 +382,7 @@ static bool CheckFmmBaddbmmSupport(const aclTensor* self, const aclTensor* batch
         return false;
     }
     // fmm add 无缩放语义: 仅覆盖 α=β=1 (缩放场景由二级 scale_add 承接)
-    if (std::abs(alpha->ToFloat() - 1.0f) > std::numeric_limits<float>::epsilon() ||
-        std::abs(beta->ToFloat() - 1.0f) > std::numeric_limits<float>::epsilon()) {
+    if (!IsUnitCoefficient(alpha) || !IsUnitCoefficient(beta)) {
         return false;
     }
     const op::Shape& b1Shape = batch1->GetViewShape();
@@ -411,11 +418,6 @@ static bool CheckFmmBaddbmmSupport(const aclTensor* self, const aclTensor* batch
         return false;
     }
     if (batch2->GetDataType() != matDtype || self->GetDataType() != matDtype || out->GetDataType() != matDtype) {
-        return false;
-    }
-    // cubeMathType: cmt=4 全 dtype 排除(baddbmm 合同"不做处理" vs fmm GetInnerPrecise 升精度, 行为冲突);
-    // FP32 输入仅 3(USE_HF32)(fmm CheckMathType 与 addmm 同源)
-    if (cubeMathType == USE_FP32_ADD) {
         return false;
     }
     if (matDtype == op::DataType::DT_FLOAT && cubeMathType != USE_HF32) {
@@ -456,112 +458,18 @@ static const aclTensor* ExecBaddbmmFmmOp(const aclTensor* bias, const aclTensor*
     CHECK_RET(selfContiguous != nullptr, nullptr);
     selfContiguous = l0op::ReFormat(selfContiguous, op::Format::FORMAT_ND);
     CHECK_RET(selfContiguous != nullptr, nullptr);
-    // 3D 退化 shape 布局修正(对齐 fmm 直调链): K=1消转置/M=1(adjX1)转外轴/N=1(adjX2且enableNEqual1)转外轴;
-    // add/mul 传 enableNEqual1Transpose=true(非 scale_add)
-    auto selfReshapeOutput = selfCastOut;
-    auto mat2ReshapeOutput = mat2CastOut;
-    const aclTensor* nullBias = nullptr;
-    bool ifKEqual1 = false;
-    CHECK_RET(ProcessEqual1Cases(selfCastOut, mat2CastOut, mmOpInfo, nullBias, mmOpInfo.shapeInfo.transposeX1,
-                                 mmOpInfo.shapeInfo.transposeX2, selfReshapeOutput, mat2ReshapeOutput, executor,
-                                 ifKEqual1, true) != -1,
+    auto& shape = mmOpInfo.shapeInfo;
+    CHECK_RET(ProcessMNEqual1(selfCastOut, mat2CastOut, mmOpInfo.support_info, shape.transposeX1, shape.transposeX2,
+                              executor) == ACLNN_SUCCESS,
               nullptr);
-    auto selfNd = l0op::ReFormat(selfReshapeOutput, op::Format::FORMAT_ND);
+    auto selfNd = l0op::ReFormat(selfCastOut, op::Format::FORMAT_ND);
     CHECK_RET(selfNd != nullptr, nullptr);
-    auto mat2Nd = l0op::ReFormat(mat2ReshapeOutput, op::Format::FORMAT_ND);
+    auto mat2Nd = l0op::ReFormat(mat2CastOut, op::Format::FORMAT_ND);
     CHECK_RET(mat2Nd != nullptr, nullptr);
-    // 门禁已排除 cmt=4 → innerPrecise 恒高性能; HF32 仅对 FP32+cmt=3 生效
-    return l0op::FusedMatMulNd(selfNd, mat2Nd, nullptr, selfContiguous, mmOpInfo.shapeInfo.transposeX1,
-                               mmOpInfo.shapeInfo.transposeX2, mmOpInfo.enableHf32, "add",
-                               FMM_INNER_PRECISE_HIGH_PERFORMANCE, executor);
-}
-
-// 二级门禁: fmm scale_add(Blaze) 的可覆盖子集——y=α·mm+β·x3 与 baddbmm 缩放语义精确匹配
-static bool CheckScaleAddSupport(const aclTensor* self, const aclTensor* batch1, const aclTensor* batch2,
-                                 const aclTensor* out)
-{
-    // fmm scale_add 的核配硬校验(Blaze MIX_AIC_1_2, 同一级, 见 cube_util.h)
-    if (!IsAivNumDoubleOfAicNum()) {
-        return false;
-    }
-    const op::Shape& b1Shape = batch1->GetViewShape();
-    const op::Shape& b2Shape = batch2->GetViewShape();
-    const op::Shape& selfShape = self->GetViewShape();
-    if (b1Shape.GetDimNum() != FMM_BMM_DIM || b2Shape.GetDimNum() != FMM_BMM_DIM) {
-        return false;
-    }
-    if (b1Shape.GetDim(0) != b2Shape.GetDim(0) || b1Shape.GetDim(FMM_BMM_COL_IDX) != b2Shape.GetDim(1)) {
-        return false;
-    }
-    const int64_t mDim = b1Shape.GetDim(1);
-    const int64_t nDim = b2Shape.GetDim(FMM_BMM_COL_IDX);
-    // scale_add 要求 x3 严格 (b,m,n) 完整 3D(不支持 (1,m,n)/(m,n) 广播)
-    if (selfShape.GetDimNum() != FMM_BMM_DIM || selfShape.GetDim(0) != b1Shape.GetDim(0) ||
-        selfShape.GetDim(1) != mDim || selfShape.GetDim(FMM_BMM_COL_IDX) != nDim) {
-        return false;
-    }
-    // scale_add 仅 FP16/BF16(无 FP32)
-    const op::DataType matDtype = batch1->GetDataType();
-    if (matDtype != op::DataType::DT_FLOAT16 && matDtype != op::DataType::DT_BF16) {
-        return false;
-    }
-    if (batch2->GetDataType() != matDtype || self->GetDataType() != matDtype || out->GetDataType() != matDtype) {
-        return false;
-    }
-    // scale_add 不支持转置
-    if (Ops::NN::IsTransposeLastTwoDims(batch1) || Ops::NN::IsTransposeLastTwoDims(batch2)) {
-        return false;
-    }
-    // 输入布局: 仅接受连续(转置已被上一条拦截), 非连续回退拼接路径
-    if (!op::IsContiguous(batch1) || !op::IsContiguous(batch2)) {
-        return false;
-    }
-    // k>0
-    if (b1Shape.GetDim(FMM_BMM_COL_IDX) == 0) {
-        return false;
-    }
-    // storage format: 对齐fmm直调链CheckFormat语义——任一输入为FRACTAL_NZ即回退(其余格式由fmm侧校验)
-    if (batch1->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ ||
-        batch2->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ ||
-        self->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ) {
-        return false;
-    }
-    return true;
-}
-
-// 二级执行: scale_add 直调链同构(转置恒 false, enableNEqual1Transpose=false 同 scale_add 直调)
-static const aclTensor* ExecBaddbmmScaleAddOp(const aclTensor* bias, const aclTensor* matA, const aclTensor* matB,
-                                              const aclScalar* alpha, const aclScalar* beta, int8_t cubeMathType,
-                                              aclOpExecutor* executor)
-{
-    MmOpInfo mmOpInfo = GetMatmulOpInfo(matA, matB, nullptr, nullptr, cubeMathType);
-    auto selfCastOut = matA;
-    bool selfCastRes = ContiguousAndCast(matA, selfCastOut, mmOpInfo.shapeInfo.transposeX1,
-                                         mmOpInfo.support_info.self_dtype, executor);
-    CHECK_RET(selfCastRes, nullptr);
-    auto mat2CastOut = matB;
-    bool mat2CastRes = ContiguousAndCast(matB, mat2CastOut, mmOpInfo.shapeInfo.transposeX2,
-                                         mmOpInfo.support_info.mat2_dtype, executor);
-    CHECK_RET(mat2CastRes, nullptr);
-    auto selfContiguous = l0op::Contiguous(bias, executor);
-    CHECK_RET(selfContiguous != nullptr, nullptr);
-    selfContiguous = l0op::ReFormat(selfContiguous, op::Format::FORMAT_ND);
-    CHECK_RET(selfContiguous != nullptr, nullptr);
-    auto selfReshapeOutput = selfCastOut;
-    auto mat2ReshapeOutput = mat2CastOut;
-    const aclTensor* nullBias = nullptr;
-    bool ifKEqual1 = false;
-    CHECK_RET(ProcessEqual1Cases(selfCastOut, mat2CastOut, mmOpInfo, nullBias, mmOpInfo.shapeInfo.transposeX1,
-                                 mmOpInfo.shapeInfo.transposeX2, selfReshapeOutput, mat2ReshapeOutput, executor,
-                                 ifKEqual1, false) != -1,
-              nullptr);
-    auto selfNd = l0op::ReFormat(selfReshapeOutput, op::Format::FORMAT_ND);
-    CHECK_RET(selfNd != nullptr, nullptr);
-    auto mat2Nd = l0op::ReFormat(mat2ReshapeOutput, op::Format::FORMAT_ND);
-    CHECK_RET(mat2Nd != nullptr, nullptr);
-    // scale_add: innerPrecise 恒高性能("scale_add" 不在 kSupportedX3OpTypes), FP16/BF16 无 HF32
-    return l0op::FusedMatMulWithScaleAddNd(selfNd, mat2Nd, nullptr, selfContiguous, alpha->ToFloat(), beta->ToFloat(),
-                                           false, false, false, FMM_INNER_PRECISE_HIGH_PERFORMANCE, executor);
+    const int64_t innerPrecise = cubeMathType == USE_FP32_ADD ? FMM_INNER_PRECISE_HIGH_PRECISION :
+                                                                FMM_INNER_PRECISE_HIGH_PERFORMANCE;
+    return l0op::FusedMatMulNd(selfNd, mat2Nd, nullptr, selfContiguous, shape.transposeX1, shape.transposeX2,
+                               mmOpInfo.enableHf32, "add", innerPrecise, executor);
 }
 
 class BaddbmmMatmulGraph : public Ops::NN::MatmulGraphImpl {
@@ -592,11 +500,9 @@ public:
             return ACLNN_SUCCESS;
         }
         // fmm 二级路由: α/β 任意缩放 + scale_add 门禁 → fmm scale_add(Blaze kernel, y=α·mm+β·x3 语义精确匹配)
-        // 同上平台限定 DAV_3510(仅950).
-        if (op::GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_3510 &&
-            CheckScaleAddSupport(bias, matA, matB, output)) {
+        if (CheckScaleAddSupport(bias, matA, matB, output)) {
             OP_LOGI("baddbmm run in fmm scale_add branch (Blaze kernel)");
-            const aclTensor* scaleOut = ExecBaddbmmScaleAddOp(bias, matA, matB, alpha, beta, cubeMathType, executor);
+            const aclTensor* scaleOut = ExecScaleAddOp(bias, matA, matB, alpha, beta, cubeMathType, executor);
             CHECK_RET(scaleOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
             convOut = scaleOut;
             return ACLNN_SUCCESS;
@@ -657,6 +563,9 @@ private:
             selfContiguousCast = l0op::Cast(selfContiguous, output->GetDataType(), executor);
             CHECK_RET(selfContiguousCast != nullptr, nullptr);
         }
+        if (IsUnitCoefficient(beta)) {
+            return selfContiguousCast;
+        }
         const aclTensor* mulOut = l0op::Muls(selfContiguousCast, beta->ToFloat(), executor);
         CHECK_RET(mulOut != nullptr, nullptr);
         return mulOut;
@@ -675,8 +584,9 @@ private:
 
         // 进行Add或Axpy计算
         bool isInplace = bias->GetData() == output->GetData();
+        // The inplace add/axpy writes its second input, the temporary BMM result.
         bool canUseInplace = !isInplace && output->GetViewShape() == bmmOutCasted->GetViewShape();
-        if (std::abs(alpha->ToFloat() - 1.0f) <= std::numeric_limits<float>::epsilon()) {
+        if (IsUnitCoefficient(alpha)) {
             // alpha == 1, addOut = mulOutCasted + bmmOutCasted
             const auto addInplace = &l0op::AddInplace;
             return addInplace != nullptr && canUseInplace ? addInplace(mulOutCasted, bmmOutCasted, executor) :
@@ -699,9 +609,9 @@ std::shared_ptr<MatmulGraphImpl> CreateBaddbmmGraphImpl(const aclTensor* self, c
     std::shared_ptr<MatmulGraphImpl> matmulGraph = nullptr;
 
     // alpha == 0: batch1和batch2不参与计算，避免matmul结果中的Inf/NaN导致0*Inf=NaN
-    if (std::abs(alpha->ToFloat() - 0.0f) <= std::numeric_limits<float>::epsilon()) {
+    if (IsZeroCoefficient(alpha)) {
         // beta == 0: self也不参与计算，输出全0
-        if (std::abs(beta->ToFloat() - 0.0f) <= std::numeric_limits<float>::epsilon()) {
+        if (IsZeroCoefficient(beta)) {
             matmulGraph = std::make_shared<BaddbmmAlpha0Beta0Graph>(batch1, batch2, self, out, alpha, beta,
                                                                     cubeMathType, executor);
             return matmulGraph;
@@ -713,7 +623,7 @@ std::shared_ptr<MatmulGraphImpl> CreateBaddbmmGraphImpl(const aclTensor* self, c
     }
 
     // alpha != 0 && beta == 0
-    if (std::abs(beta->ToFloat() - 0.0f) <= std::numeric_limits<float>::epsilon()) {
+    if (IsZeroCoefficient(beta)) {
         matmulGraph = std::make_shared<BaddbmmBeta0Graph>(batch1, batch2, self, out, alpha, beta, cubeMathType,
                                                           executor);
         return matmulGraph;

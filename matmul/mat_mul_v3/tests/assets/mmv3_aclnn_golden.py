@@ -12,9 +12,8 @@
 """ACLNN golden specs backed by MatMulV3.
 
 The addmm golden mirrors the host-side graph selection of aclnnAddmm: bias
-foldable into the cube (or 16-in-32-out) runs in fp32 with a single final
-rounding; other cases take the vector path where the mm result is rounded
-once and then combined by one fused Axpy/Add rounding at the promoted dtype.
+fusion, scaled fusion, and 16-in-32-out retain the FP32 accumulator. The
+decomposed path rounds the matrix product before applying the coefficients.
 
 Naming rules: variables reuse the API parameter names (self/mat1/mat2/out/
 cubeMathType) wherever applicable; numpy arrays carry the _np suffix; dtype
@@ -36,7 +35,6 @@ sys.path.insert(
 import matmul_golden_util as _util
 import mmv3_kernel_golden as _kernel
 
-_FP32_EPS = np.finfo(np.float32).eps
 _OP_IMPL_HF32 = 0x40
 _CUBE_MATH_FP32_DOWN = 1
 _CUBE_MATH_USE_FP16 = 2
@@ -58,8 +56,7 @@ def _apply_cube_type(x1, x2, cubeMathType):
 def _kernel_bmm(x1, x2, *, cubeMathType, out_dtype, **kwargs):
     """Run the kernel-level mm golden; HF32 impl mode for cmt in {1, 3}."""
     kernel_kwargs = dict(kwargs)
-    if out_dtype:
-        kernel_kwargs["output_dtypes"] = [out_dtype]
+    kernel_kwargs["output_dtypes"] = [out_dtype] if out_dtype else None
     cube_math_type = 0 if cubeMathType is None else int(cubeMathType)
     op_impl_mode = (
         _OP_IMPL_HF32
@@ -155,17 +152,13 @@ def _is_std_transpose_last2(t):
     return False
 
 
-def _fmm_add_supported(self, mat1, mat2, out, alpha, beta, cubeMathType, kwargs):
-    """镜像 aclnn_addmm.cpp CheckFmmAddSupport 门禁（950 fmm(add) 单 kernel 路由）：
-    α=β=1(eps 容差) + mat1/mat2/self 均为 2D 且 self 严格 (M,N)（不支持
-    (n,)/(1,n) 广播）+ K>0 + 四方同 dtype ∈ {fp16,bf16,fp32} + fp32 输入仅
-    cmt=3(USE_HF32) + storage format ND + mat1/mat2 布局为连续或标准末两维
-    转置（其余非连续回退拼接路径）。核配校验按满足处理。
-    命中后 NPU 走 AddmmFmmGraph -> fmm(fusedOpType="add", x3=self, bias=null)
-    单 kernel，不携带 alpha/beta（门禁 eps 内偏离 1 的缩放系数被设备丢弃）。"""
+def _fmm_add_supported(
+    self, mat1, mat2, out, alpha, beta, cubeMathType, kwargs, *, scale_add=False
+):
+    """Check 2D add/scale_add dtype, shape, format and layout before the CPU golden selects its rounding."""
     if not _is_950_soc(kwargs):
         return False
-    if abs(float(alpha) - 1.0) > _FP32_EPS or abs(float(beta) - 1.0) > _FP32_EPS:
+    if not scale_add and (alpha != 1.0 or beta != 1.0):
         return False
     if mat1.ndim != 2 or mat2.ndim != 2 or self.ndim != 2:
         return False
@@ -175,6 +168,12 @@ def _fmm_add_supported(self, mat1, mat2, out, alpha, beta, cubeMathType, kwargs)
     if mat1.shape[1] == 0 or mat2.shape[0] == 0:
         return False
     dtype_str = _util.dtype_to_str(mat1.dtype)
+    if scale_add and (
+        min(m_dim, n_dim) <= 0
+        or mat1.shape[1] != mat2.shape[0]
+        or (out is not None and out.shape != self.shape)
+    ):
+        return False
     if dtype_str not in ("float16", "bfloat16", "float32"):
         return False
     if (
@@ -190,10 +189,12 @@ def _fmm_add_supported(self, mat1, mat2, out, alpha, beta, cubeMathType, kwargs)
     if out_dtype_str != dtype_str:
         return False
     cube_math_type = 0 if cubeMathType is None else int(cubeMathType)
-    if dtype_str == "float32" and cube_math_type != _CUBE_MATH_USE_HF32:
+    if dtype_str == "float32" and (scale_add or cube_math_type != _CUBE_MATH_USE_HF32):
         return False
     fmts = kwargs.get("tensor_formats") or ()
-    if any(f not in (None, "", "ND") for f in list(fmts)[:3]):
+    if scale_add and "FRACTAL_NZ" in fmts:
+        return False
+    if not scale_add and any(f not in (None, "", "ND") for f in fmts[:3]):
         return False
     # 输入布局: 仅接受连续或标准末两维转置(ContiguousAndCast 零拷贝),
     # 其余非连续布局回退默认拼接路径
@@ -206,6 +207,7 @@ def _fmm_add_supported(self, mat1, mat2, out, alpha, beta, cubeMathType, kwargs)
 
 
 class AclnnAddmmTestSpec:
+    tolerance = _util.STORAGE_DTYPE_TOLERANCE
     compare = _util.isclose_compare
 
     @staticmethod
@@ -234,7 +236,7 @@ class AclnnAddmmTestSpec:
     @staticmethod
     def _bias_can_fold(bias_np, mat1_dtype, mat2_cols, alpha, beta):
         """Mirrors NeedToConvertBias/CheckDtypeSupportBias (no split-K on 3510)."""
-        if abs(beta - 1.0) > _FP32_EPS or abs(alpha - 1.0) > _FP32_EPS:
+        if alpha != 1 or beta != 1:
             return False
         is_bias_vector = bias_np.ndim == 1 and bias_np.shape[0] == mat2_cols
         is_bias_row = (
@@ -257,13 +259,21 @@ class AclnnAddmmTestSpec:
         mat1_np, mat2_np = _apply_cube_type(mat1_np, mat2_np, cubeMathType)
         cube_math_type = 0 if cubeMathType is None else int(cubeMathType)
         out_dtype = _util.dtype_to_str(out if out is not None else self.dtype)
-        alpha = float(alpha)
-        beta = float(beta)
+        alpha, beta = np.float32(alpha), np.float32(beta)
+        is_3510 = _is_950_soc(kwargs)
+        mat1_np, mat2_np, kernel_math_type = _util.prepare_scaled_cube_inputs(
+            mat1_np, mat2_np, cubeMathType, alpha, beta, is_3510
+        )
 
-        if abs(alpha) <= _FP32_EPS:
+        if alpha == 0 and beta == 0:
+            return np.zeros(
+                (*mat1_np.shape[:-1], mat2_np.shape[-1]),
+                dtype=_util.dtype_to_np(out_dtype),
+            )
+        if alpha == 0 or (is_3510 and mat1_np.shape[-1] == 0):
             # alpha == 0: output is beta * self broadcast to the mm shape
             bias_term = self_np
-            if abs(beta - 1.0) > _FP32_EPS:
+            if beta != 1:
                 bias_term = (bias_term.astype(np.float32) * np.float32(beta)).astype(
                     bias_term.dtype
                 )
@@ -273,6 +283,22 @@ class AclnnAddmmTestSpec:
                 _util.cast_output_dtype(bias_term, out_dtype)
                 if out_dtype
                 else bias_term
+            )
+
+        # NeedToConvertBias selects the Cube bias before either fused epilogue.
+        # It compares the FP32 multipliers to one and passes neither multiplier to MM.
+        if AclnnAddmmTestSpec._bias_can_fold(
+            self_np, mat1_dtype, mat2_np.shape[-1], alpha, beta
+        ):
+            matmul_result = _kernel_bmm(
+                mat1_np,
+                mat2_np,
+                cubeMathType=kernel_math_type,
+                out_dtype=None,
+                **kwargs,
+            )
+            return _util.cast_output_dtype(
+                matmul_result.astype(np.float32) + self_np.astype(np.float32), out_dtype
             )
 
         # 950 fmm(add) 单 kernel 路由。epilogue 精度域：
@@ -287,7 +313,7 @@ class AclnnAddmmTestSpec:
             matmul_result = _kernel_bmm(
                 mat1_np,
                 mat2_np,
-                cubeMathType=cubeMathType,
+                cubeMathType=kernel_math_type,
                 out_dtype=None if mm_passthrough else out_dtype,
                 **kwargs,
             )
@@ -298,8 +324,13 @@ class AclnnAddmmTestSpec:
                 else add_result
             )
 
+        if beta != 0 and _fmm_add_supported(
+            self, mat1, mat2, out, alpha, beta, cubeMathType, kwargs, scale_add=True
+        ):
+            return _util.scale_add(mat1_np, mat2_np, self_np, alpha, beta)
+
         matmul_result = _kernel_bmm(
-            mat1_np, mat2_np, cubeMathType=cubeMathType, out_dtype=None, **kwargs
+            mat1_np, mat2_np, cubeMathType=kernel_math_type, out_dtype=None, **kwargs
         )
         enable_fp32_out = AclnnAddmmTestSpec._need_fp32_out(
             mat1_dtype, mat2_dtype, out_dtype, cube_math_type
@@ -310,10 +341,10 @@ class AclnnAddmmTestSpec:
             else AclnnAddmmTestSpec._upper_dtype(mat1_dtype, mat2_dtype, cube_math_type)
         )
 
-        if abs(beta - 0.0) <= _FP32_EPS:
+        if beta == 0:
             # beta == 0: output is alpha * mm, rounded once to the mm dtype
             matmul_out = matmul_result.astype(matmul_out_dtype)
-            if abs(alpha - 1.0) > _FP32_EPS:
+            if alpha != 1:
                 matmul_out = (matmul_out.astype(np.float32) * np.float32(alpha)).astype(
                     matmul_out.dtype
                 )
@@ -323,26 +354,19 @@ class AclnnAddmmTestSpec:
                 else matmul_out
             )
 
-        if (
-            AclnnAddmmTestSpec._bias_can_fold(
-                self_np, mat1_dtype, mat2_np.shape[-1], alpha, beta
-            )
-            or enable_fp32_out
-        ):
-            # bais inside the cube / 16-in-32-out: fp32 accumulation,
-            # a single rounding to the output dtype
-            add_result = matmul_result.astype(np.float32) + self_np.astype(np.float32)
-            return (
-                _util.cast_output_dtype(add_result, out_dtype)
-                if out_dtype
-                else add_result
-            )
+        if enable_fp32_out:
+            matmul_term = matmul_result.astype(np.float32)
+            bias_term = self_np.astype(np.float32)
+            if is_3510:
+                matmul_term *= np.float32(alpha)
+                bias_term *= np.float32(beta)
+            return _util.cast_output_dtype(matmul_term + bias_term, out_dtype)
 
         # 拼接路径：mm round 到 upper dtype 后，与 β·self 在 fp32 域融合
         # （Axpy/Add 为融合算子：单 pass、单次 round），单次截回 out dtype。
         matmul_out = matmul_result.astype(matmul_out_dtype)
         bias_term = self_np
-        if abs(beta - 1.0) > _FP32_EPS:
+        if beta != 1:
             bias_term = (bias_term.astype(np.float32) * np.float32(beta)).astype(
                 bias_term.dtype
             )

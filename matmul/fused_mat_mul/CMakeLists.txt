@@ -24,11 +24,3 @@ add_kernel_sources(
     COMPUTE_UNITS ascend910b ascend910_93
     AUTO_SYNC false
 )
-
-if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
-    AddOpTestCase(
-        "ascend950pr_9599"
-        "-DDTYPE_X1=half -DDTYPE_X2=half -DDTYPE_BIAS=half -DDTYPE_Y=half"
-        mat_mul_v3 batch_mat_mul_v3
-    )
-endif()

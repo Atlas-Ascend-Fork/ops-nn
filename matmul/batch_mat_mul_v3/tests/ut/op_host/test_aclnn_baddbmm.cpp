@@ -1205,6 +1205,13 @@ TEST_F(l2_baddbmm_test, dav3510_fmm_standard_transpose_batch2)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
+
+    const auto coreNum = op::GetCurrentPlatformInfo().GetCubeCoreNum();
+    op::SetCubeCoreNum(32U);
+    auto scale = ScalarDesc(2.0f);
+    auto scaleUt = OP_API_UT(aclnnBaddbmm, INPUT(self, batch1, batch2, beta, scale), OUTPUT(out), cubeMathType);
+    EXPECT_EQ(scaleUt.TestGetWorkspaceSize(&workspace_size), ACL_SUCCESS);
+    op::SetCubeCoreNum(coreNum);
 }
 
 TEST_F(l2_baddbmm_test, baddbmm_16in32out_fp16_fp16_fp32_use_hf32)

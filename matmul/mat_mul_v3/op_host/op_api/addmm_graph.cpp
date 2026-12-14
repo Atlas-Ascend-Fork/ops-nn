@@ -18,6 +18,7 @@
 #include "aclnn_kernels/transdata.h"
 #include "matmul/common/op_host/op_api/matmul.h"
 #include "matmul/common/op_host/op_api/cube_util.h"
+#include "matmul/common/op_host/op_api/batch_matmul_util.h"
 #include "matmul/common/op_host/op_api/matmul_util.h"
 #include "matmul/common/op_host/op_api/fused_mat_mul.h"
 #include "level0/muls.h"
@@ -67,18 +68,6 @@ static inline bool CheckNotNull(AclnnAddmmTensor& addmmTensor)
 }
 
 // 根据API定义，需要列出所能支持的所有dtype
-
-// alpha/beta 的零/一判定涉及两套精度，必须分别看：
-// 1) 选路判定以 aclScalar 的 double 权威值为准并做精确比较；epsilon 容差会把
-//    1e-8、1e-40 这类可表示的非零系数误判为 0，选中丢弃输入或填零的计算图。
-// 2) 乘法判定看实际下发给 kernel 的 float 乘子：Muls/Axpy 只接受 float，
-//    当 float 乘子恰为 1.0f 时乘法是恒等变换，走短路分支不影响数值。
-static inline bool IsZeroCoefficient(const aclScalar* coefficient) { return coefficient->ToDouble() == 0.0; }
-
-static inline bool IsUnitCoefficient(const aclScalar* coefficient) { return coefficient->ToDouble() == 1.0; }
-
-static inline bool IsIdentityMultiplier(const aclScalar* coefficient) { return coefficient->ToFloat() == 1.0f; }
-
 static const std::initializer_list<op::DataType> dtypeSupportList = {op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16,
                                                                      op::DataType::DT_BF16};
 static const std::initializer_list<op::DataType> dtypeSupportListWithoutBf16 = {op::DataType::DT_FLOAT,
@@ -256,7 +245,7 @@ static const aclTensor* AddProcess(const aclTensor* mulOut, const aclTensor* mat
 
     // 进行Add计算
     const aclTensor* addOut = nullptr;
-    if (IsIdentityMultiplier(alpha)) {
+    if (IsUnitCoefficient(alpha)) {
         addOut = reinterpret_cast<void*>(l0op::AddInplace) != nullptr && !isInplace ?
                      l0op::AddInplace(mulOutCasted, matmulOutCasted, executor) :
                      l0op::Add(mulOutCasted, matmulOutCasted, executor);
@@ -274,7 +263,7 @@ static const aclTensor* MulsProcess(const aclTensor* mat, const aclScalar* scala
     const aclTensor* mulsOut = nullptr;
     auto matContiguous = l0op::Contiguous(mat, executor);
     CHECK_RET(matContiguous != nullptr, nullptr);
-    if (IsIdentityMultiplier(scalar)) {
+    if (IsUnitCoefficient(scalar)) {
         mulsOut = matContiguous;
     } else {
         mulsOut = (reinterpret_cast<void*>(l0op::MulsInplace) != nullptr && isMulsInplace) ?
@@ -306,7 +295,7 @@ static const aclTensor* MatmulMulProcess(AclnnAddmmTensor& addmmTensor, int8_t c
     CHECK_RET(matmulOut != nullptr, nullptr);
 
     const aclTensor* mulOut = nullptr;
-    if (IsIdentityMultiplier(addmmTensor.alpha)) {
+    if (IsUnitCoefficient(addmmTensor.alpha)) {
         mulOut = matmulOut;
     } else {
         mulOut = reinterpret_cast<void*>(l0op::MulsInplace) != nullptr ?
@@ -332,7 +321,7 @@ static const aclTensor* AddMatmulProcess(AclnnAddmmTensor& addmmTensor, int8_t c
     CHECK_RET(selfContiguous != nullptr, nullptr);
 
     const aclTensor* mulOut = nullptr;
-    if (IsIdentityMultiplier(addmmTensor.beta)) {
+    if (IsUnitCoefficient(addmmTensor.beta)) {
         mulOut = selfContiguous;
     } else {
         mulOut = l0op::Muls(selfContiguous, addmmTensor.beta->ToFloat(), uniqueExecutor);
@@ -556,6 +545,12 @@ public:
             auto outGemmV3 = ExecGemmV3WithAlphaBetaOp(bias, matA, matB, alpha, beta, executor, enableGemm16In32Out);
             CHECK_RET(outGemmV3 != nullptr, ACLNN_ERR_INNER_NULLPTR);
             convOut = outGemmV3;
+            return ACLNN_SUCCESS;
+        }
+        if (CheckScaleAddSupport(bias, matA, matB, output)) {
+            OP_LOGI("addmm run in fmm scale_add branch");
+            convOut = ExecScaleAddOp(bias, matA, matB, alpha, beta, cubeMathType, executor);
+            CHECK_RET(convOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
             return ACLNN_SUCCESS;
         }
         // 执行 Muls: out1 = beta * bias
@@ -881,19 +876,13 @@ public:
         CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
         selfContiguous = l0op::ReFormat(selfContiguous, op::Format::FORMAT_ND);
         CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        // 退化 shape 布局修正(对齐 fmm 直调链 BuildDirectFusedMatMulGraph):
-        // K=1 消转置 / M=1(x1转置时)M 转外轴 / N=1(x2非转置时)N 转外轴,
-        // 避免 fmm tiling 在 1 维内轴+transpose 组合上的边界问题。bias 恒 null(addmm 无 fmm bias)。
-        auto selfReshapeOutput = selfCastOut;
-        auto mat2ReshapeOutput = mat2CastOut;
-        const aclTensor* nullBias = nullptr; // ProcessSpecialCases 第四参为 const aclTensor*&, 需左值
-        bool ifKEqual1 = false;
-        CHECK_RET(ProcessSpecialCases(selfCastOut, mat2CastOut, mmOpInfo, nullBias, selfReshapeOutput,
-                                      mat2ReshapeOutput, executor, ifKEqual1) != -1,
+        auto& shape = mmOpInfo.shapeInfo;
+        CHECK_RET(ProcessMNEqual1(selfCastOut, mat2CastOut, mmOpInfo.support_info, shape.transposeX1, shape.transposeX2,
+                                  executor) == ACLNN_SUCCESS,
                   ACLNN_ERR_INNER_NULLPTR);
-        auto selfNd = l0op::ReFormat(selfReshapeOutput, op::Format::FORMAT_ND);
+        auto selfNd = l0op::ReFormat(selfCastOut, op::Format::FORMAT_ND);
         CHECK_RET(selfNd != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        auto mat2Nd = l0op::ReFormat(mat2ReshapeOutput, op::Format::FORMAT_ND);
+        auto mat2Nd = l0op::ReFormat(mat2CastOut, op::Format::FORMAT_ND);
         CHECK_RET(mat2Nd != nullptr, ACLNN_ERR_INNER_NULLPTR);
         // innerPrecise 与 fmm GetInnerPrecise 同构: FP16/BF16 + USE_FP32_ADD 走高精度(累加FP32域)
         int64_t innerPrecise = FMM_INNER_PRECISE_HIGH_PERFORMANCE;

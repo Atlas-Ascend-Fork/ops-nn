@@ -977,6 +977,13 @@ TEST_F(l2_addmm_test, addmm_dav3510_fmm_standard_transpose_mat1_mat2)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
+
+    const auto coreNum = op::GetCurrentPlatformInfo().GetCubeCoreNum();
+    op::SetCubeCoreNum(32U);
+    auto scale = ScalarDesc(2.0f);
+    auto scaleUt = OP_API_UT(aclnnAddmm, INPUT(self, mat1, mat2, beta, scale), OUTPUT(out), cubeMathType);
+    EXPECT_EQ(scaleUt.TestGetWorkspaceSize(&workspace_size), ACL_SUCCESS);
+    op::SetCubeCoreNum(coreNum);
 }
 
 TEST_F(l2_addmm_test, addmm_dav3510_FP32_FP32_FP16FP32_KEEP_DTYPE)

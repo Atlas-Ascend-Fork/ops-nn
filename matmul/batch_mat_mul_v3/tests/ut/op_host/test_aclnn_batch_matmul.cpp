@@ -9,6 +9,7 @@
  */
 
 #include <array>
+#include <cmath>
 #include <vector>
 #include "gtest/gtest.h"
 
@@ -2253,6 +2254,35 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CheckUnSupportDtype_RejectsMixedHifloat8)
     EXPECT_TRUE(Ops::NN::CheckUnSupportDtype(float16, hifloat8));
     EXPECT_FALSE(Ops::NN::CheckUnSupportDtype(hifloat8, hifloat8));
     EXPECT_FALSE(Ops::NN::CheckUnSupportDtype(float16, float16));
+}
+
+TEST_F(BatchMatmulL0OpDirectTest, CoefficientsUseExactFloatValues)
+{
+    for (float value : {0.0F, -0.0F, 1.0e-8F, 1.0F, std::nextafter(1.0F, 0.0F), std::nextafter(1.0F, 2.0F)}) {
+        auto scalar = ScalarDesc(value).ToAclType();
+        EXPECT_EQ(Ops::NN::IsZeroCoefficient(scalar.get()), value == 0.0F);
+        EXPECT_EQ(Ops::NN::IsUnitCoefficient(scalar.get()), value == 1.0F);
+    }
+    auto roundsToOne = ScalarDesc(1.0 + 1.0e-12).ToAclType();
+    EXPECT_TRUE(Ops::NN::IsUnitCoefficient(roundsToOne.get()));
+}
+
+TEST_F(BatchMatmulL0OpDirectTest, Util_CheckScaleAddSupport)
+{
+    NpuArchManager archManager(Ops::Base::DAV_3510);
+    CoreNumGuard coreGuard(32);
+    auto matrix = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND).ToAclType();
+    auto batch = TensorDesc({2, 16, 16}, ACL_FLOAT16, ACL_FORMAT_ND).ToAclType();
+    auto single = TensorDesc({1, 16, 16}, ACL_FLOAT16, ACL_FORMAT_ND).ToAclType();
+    auto nz = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_FRACTAL_NZ, {}, 0, {1, 1, 16, 16}).ToAclType();
+    auto supported = [](const auto& x, const auto& c) {
+        return bmmunn::CheckScaleAddSupport(c.get(), x.get(), x.get(), c.get());
+    };
+    EXPECT_TRUE(supported(matrix, matrix));
+    EXPECT_TRUE(supported(batch, batch));
+    EXPECT_FALSE(supported(batch, matrix));
+    EXPECT_FALSE(supported(batch, single));
+    EXPECT_FALSE(supported(nz, matrix));
 }
 
 // ===================== L96~107 SetTensorToNDFormat =====================

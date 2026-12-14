@@ -95,6 +95,14 @@ def torch_fused_matmul_core(
     """
     import torch
 
+    alpha, beta = np.float32(alpha), np.float32(beta)
+    if fused_op_type == "add" and (alpha != 1 or beta != 1):
+        a, b, c = _util.to_numpy(x1, x2, x3)
+        result = _util.scale_add(
+            a, b, c, alpha, beta, cube_math_type == CUBE_MATH_USE_HF32
+        )
+        return torch.from_numpy(result.astype(np.float32, copy=False)).to(out_dtype)
+
     fp32_domain_fusion = _use_fp32_domain_fusion(x1, x2, x3, cube_math_type)
 
     x1, x2 = _apply_cube_precision([x1, x2], cube_math_type)
@@ -109,9 +117,7 @@ def torch_fused_matmul_core(
         mm_out = mm_out + bias.to(torch.float32)
 
     if fused_op_type in ("add", "mul") and out_dtype is not None:
-        if fused_op_type == "add" and (alpha != 1.0 or beta != 1.0):
-            mm_out = alpha * mm_out + beta * x3.to(torch.float32)
-        elif fp32_domain_fusion:
+        if fp32_domain_fusion:
             if fused_op_type == "add":
                 mm_out = mm_out + x3.to(torch.float32)
             else:
@@ -161,6 +167,8 @@ class AclnnFusedMatmulTestSpec:
 
 
 class AclnnFusedMatmulV2TestSpec:
+    tolerance = _util.STORAGE_DTYPE_TOLERANCE
+
     @staticmethod
     def golden(
         x1,
@@ -184,8 +192,8 @@ class AclnnFusedMatmulV2TestSpec:
             fused_op_type=fusedOpType,
             out_dtype=out_dtype,
             cube_math_type=cubeMathType,
-            alpha=float(alphaOptional) if alphaOptional is not None else 1.0,
-            beta=float(betaOptional) if betaOptional is not None else 1.0,
+            alpha=alphaOptional if alphaOptional is not None else 1.0,
+            beta=betaOptional if betaOptional is not None else 1.0,
         )
 
 

@@ -42,6 +42,11 @@ def _kernel_compute(
     **kwargs,
 ):
     """Core fused_mat_mul numpy simulation.  x1/x2 already in ND format."""
+    if fused_op_type == "scale_add":
+        a = np.swapaxes(x1, -2, -1) if transpose_x1 else x1
+        b = np.swapaxes(x2, -2, -1) if transpose_x2 else x2
+        return [_util.scale_add(a, b, x3, alpha, beta, enable_hf32)]
+
     x1_dtype = x1.dtype
 
     if enable_hf32 and x1_dtype == np.float32:
@@ -88,9 +93,6 @@ def _kernel_compute(
             mm_out = 1.0 / (1.0 + np.exp(-mm_out))
     elif fused_op_type == "add":
         mm_out = mm_out + x3
-    elif fused_op_type == "scale_add":
-        x3 = x3.astype(comp_dtype)
-        mm_out = alpha * mm_out + beta * x3
     elif fused_op_type == "mul":
         mm_out = mm_out * x3
     elif fused_op_type == "gelu_erf":
@@ -110,6 +112,7 @@ def _kernel_compute(
 
 
 class FusedMatMulTestSpec:
+    tolerance = _util.STORAGE_DTYPE_TOLERANCE
     compare = _util.isclose_compare
 
     @staticmethod

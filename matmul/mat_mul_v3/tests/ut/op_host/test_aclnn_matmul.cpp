@@ -89,6 +89,10 @@ TEST_F(l2_matmul_test, test_aligned_fp16_true_true)
     TensorDesc out_desc = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
     cout << "-----------Testing trans_x1 = true trans_x2 = ture ----------" << endl;
     MatMulCommonTest(a_t_desc, b_t_desc, out_desc, ACL_SUCCESS);
+
+    // K=1 转 Mul 时，两个转置输入都要恢复为逻辑形状。
+    MatMulCommonTest(TensorDesc({16, 1}, ACL_FLOAT16, ACL_FORMAT_ND, {1, 16}, 0, {1, 16}),
+                     TensorDesc({1, 16}, ACL_FLOAT16, ACL_FORMAT_ND, {1, 1}, 0, {16, 1}), out_desc, ACL_SUCCESS);
 }
 
 TEST_F(l2_matmul_test, test_aligned_fp32_false_false)

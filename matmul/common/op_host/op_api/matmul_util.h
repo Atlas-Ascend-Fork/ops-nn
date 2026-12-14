@@ -97,6 +97,10 @@ bool IsFormatSupportNd(const aclTensor* self, const aclTensor* mat2);
 
 bool IsNdToNzOnTheFly(const aclTensor* self, const aclTensor* mat2);
 
+inline bool IsZeroCoefficient(const aclScalar* coefficient) { return coefficient->ToFloat() == 0.0F; }
+
+inline bool IsUnitCoefficient(const aclScalar* coefficient) { return coefficient->ToFloat() == 1.0F; }
+
 bool IsTransposeLastTwoDims(const aclTensor* tensor);
 
 bool CheckWeightNzViewStrideValid(const aclTensor* mat2);
@@ -169,17 +173,19 @@ bool checkBF16MMValid(const aclTensor*& self, const aclTensor*& mat2, const bool
 
 bool IfKEqual1(const aclTensor*& selfInput, const MmOpInfo& mmOpInfo, const bool& transX1Flag, const aclTensor*& bias);
 
-aclnnStatus IfKEqual1SelfToMK(const aclTensor*& selfInput, const aclTensor*& selfReshapeOutput, bool& transX1Flag,
-                              aclOpExecutor* executor);
-
-aclnnStatus IfKEqual1Mat2ToKN(const aclTensor*& mat2Input, const aclTensor*& mat2ReshapeOutput, bool& transX2Flag,
-                              aclOpExecutor* executor);
-
 aclnnStatus IfMEqual1SelfToMK(const aclTensor*& selfInput, const aclTensor*& selfReshapeOutput,
                               const op::Format selfInputFormat, bool& transX1Flag, aclOpExecutor* executor);
 
 aclnnStatus IfNEqual1Mat2ToNK(const aclTensor*& mat2Input, const aclTensor*& mat2ReshapeOutput,
                               const op::Format mat2InputFormat, bool& transX2Flag, aclOpExecutor* executor);
+
+bool CanMatMulToMul(const aclTensor* self, const aclTensor* mat2, const MmOpInfo& mmOpInfo, const aclTensor* bias);
+
+aclnnStatus ProcessKEqual1(const aclTensor*& self, const aclTensor*& mat2, bool& adjX1, bool& adjX2,
+                           aclOpExecutor* executor);
+
+aclnnStatus ProcessMNEqual1(const aclTensor*& self, const aclTensor*& mat2, const OpBaseInfo& supportInfo, bool& adjX1,
+                            bool& adjX2, aclOpExecutor* executor);
 
 int64_t ProcessSpecialCases(const aclTensor*& selfCastOut, const aclTensor*& mat2CastOut, MmOpInfo& mmOpInfo,
                             const aclTensor*& bias, const aclTensor*& selfReshapeOutput,

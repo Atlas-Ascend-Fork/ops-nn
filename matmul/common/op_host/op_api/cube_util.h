@@ -75,7 +75,7 @@ inline bool IsCubeSupportHf32()
     return true;
 }
 
-// 检查当前平台核配是否为AIV:AIC=2:1 (fmm add/mul/scale_add 的 MIX_AIC_1_2 协作架构硬约束,
+// 检查当前平台核配是否为AIV:AIC=2:1 (fmm add/mul 的 MIX_AIC_1_2 协作架构硬约束,
 // 不满足时 fmm tiling 直接 GRAPH_FAILED, 路由层提前拦截保证回退而非报错)
 inline bool IsAivNumDoubleOfAicNum()
 {

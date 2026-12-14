@@ -45,10 +45,20 @@ const aclTensor* ExecBatchMatmulOp(const aclTensor* self, const aclTensor* mat2,
 const aclTensor* ExecBmmOp(const aclTensor* self, const aclTensor* mat2, const aclTensor* out, int8_t cubeMathType,
                            aclOpExecutor* executor, bool isBaddbmm = false);
 
+bool CanBatchMatMulToMul(const aclTensor* self, const aclTensor* mat2, const MmOpInfo& mmOpInfo, const aclTensor* bias,
+                         bool adjX1, bool adjX2);
+
 int64_t ProcessEqual1Cases(const aclTensor*& selfCast, const aclTensor*& mat2Cast, MmOpInfo& matmulOpInfo,
                            const aclTensor*& bias, bool& adjX1, bool& adjX2, const aclTensor*& selfReshape,
-                           const aclTensor*& mat2Reshape, aclOpExecutor* executor, bool& ifKEqual1,
-                           bool enableNEqual1Transpose = true);
+                           const aclTensor*& mat2Reshape, aclOpExecutor* executor, bool& ifKEqual1);
+
+bool CheckScaleAddShape(const op::Shape& a, const op::Shape& b, const op::Shape& c, const op::Shape& out);
+
+bool CheckScaleAddSupport(const aclTensor* self, const aclTensor* matA, const aclTensor* matB, const aclTensor* out);
+
+const aclTensor* ExecScaleAddOp(const aclTensor* self, const aclTensor* matA, const aclTensor* matB,
+                                const aclScalar* alpha, const aclScalar* beta, int8_t cubeMathType,
+                                aclOpExecutor* executor);
 
 bool checkFusedmm(const aclTensor* bias, const aclTensor* self, const aclTensor* mat2, const aclScalar* alpha,
                   const aclScalar* beta, int8_t cubeMathType, bool& isNeedSwapInnerTwoDim);

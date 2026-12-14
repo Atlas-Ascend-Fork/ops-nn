@@ -138,7 +138,7 @@ English | [简体中文](./README.md)
 
 - When fusedOpType is "gelu_erf" or "gelu_tanh", the data types of x1 and x2 must be BFLOAT16 or FLOAT16; when fusedOpType is "" or "relu", the data types of x1 and x2 must be FLOAT32, BFLOAT16, or FLOAT16 (on <term>Ascend 950PR&950DT products</term>, FLOAT32 supports only HFLOAT32; relu on <term>Atlas A2 products</term> and <term>Atlas A3 products</term> supports KEEP_DTYPE FP32 and HF32); when fusedOpType is "16cast32", the data types of x1 and x2 must be BFLOAT16 or FLOAT16; when fusedOpType is "add" or "mul", the data types of x1, x2, and x3 must be FLOAT32 (only the scenario with HFLOAT32 enabled is supported), BFLOAT16, or FLOAT16.
 - When fusedOpType is "16cast32", the data type of the output y must be FLOAT32.
-- When alpha or beta is a non-default value, only the three-dimensional non-transposed add scenario on the Ascend 950PR&950DT products is supported; bias and broadcast along the batch axis are not supported, and x1, x2, x3, and y must have the same FLOAT16, BFLOAT16 or FLOAT32 data type (FLOAT32 requires HF32 and runs in HF32 mode).
+- When alpha or beta is a non-default value, only the two-dimensional or three-dimensional add scenario on the Ascend 950PR&950DT products is supported; bias and broadcast along the batch axis are not supported, and x1, x2, x3, and y must have the same FLOAT16, BFLOAT16 or FLOAT32 data type (FLOAT32 requires HF32 and runs in HF32 mode).
 
 ## Invocation Description
 

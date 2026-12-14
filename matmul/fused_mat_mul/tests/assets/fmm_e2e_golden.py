@@ -21,7 +21,7 @@ sys.path.insert(
     0, os.path.join(os.path.dirname(__file__), "../../../common/tests/st/arch35")
 )
 import matmul_golden_util as _util
-from fmm_aclnn_golden import torch_fused_matmul_core
+from fmm_aclnn_golden import AclnnFusedMatmulV2TestSpec, torch_fused_matmul_core
 
 # HF32（hfloat32）用例：fp32 数据 + hf32 计算模式。torch 通路无 per-call
 # cubeMathType 参数，需进程级开关 ALLOW_MATMUL_HF32（torch.npu.matmul.allow_hf32）
@@ -117,6 +117,8 @@ class TorchNpuFusedMatmulTestSpec:
 
 
 class CannOpsNnFusedMatmulTestSpec:
+    tolerance = AclnnFusedMatmulV2TestSpec.tolerance
+
     @staticmethod
     def golden(
         x,

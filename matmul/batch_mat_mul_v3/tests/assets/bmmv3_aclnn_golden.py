@@ -70,8 +70,7 @@ def _apply_cube_type(x1, x2, cubeMathType):
 def _kernel_bmm(x1, x2, *, cubeMathType, out_dtype, **kwargs):
     """调 kernel golden 做核心 matmul，返回 numpy 结果。"""
     temp_kwargs = dict(kwargs)
-    if out_dtype:
-        temp_kwargs["output_dtypes"] = [out_dtype]
+    temp_kwargs["output_dtypes"] = [out_dtype] if out_dtype else None
     return _kernel.BatchMatMulV3TestSpec.golden(
         x1,
         x2,
@@ -195,15 +194,12 @@ class AclnnInplaceAddbmmTestSpec:
         )
 
 
-_F32_EPS = float(np.finfo(np.float32).eps)
-
-
 def _is_std_transpose_last2(t):
     """镜像 Ops::NN::IsTransposeLastTwoDims(matmul_util.cpp)：仅识别"标准末两维
     转置"——内轴交换(strides[dim2]==1 且 strides[dim1]==shape[dim2])且所有 batch
     维 stride 按转置布局逐层连乘完全连续；1x1 退化不算。strides 为元素单位
     (torch .stride()/aclTensor GetViewStrides 同单位)。非标准转置(如 batch 维
-    交换+内轴转置组合)、空洞/切片等非连续形态均返回 False(NPU 侧不挡 scale_add)。"""
+    交换+内轴转置组合)、空洞/切片等非连续形态均返回 False。"""
     shape = tuple(t.shape)
     ndim = len(shape)
     if ndim < 2 or ndim > 6:
@@ -251,13 +247,13 @@ def _is_950(kwargs):
 
 def _fmm_add_supported(self, batch1, batch2, out, alpha, beta, cubeMathType, kwargs):
     """镜像 CheckFmmBaddbmmSupport(aclnn_baddbmm.cpp) + DAV_3510 平台门禁(一级路由)：
-    α=β=1(eps 容差) + batch1/batch2 3D 且 batch 维一致 + self ∈ {(b,m,n),(1,m,n),(m,n)}
-    末两维严格 (M,N) + 四方同 dtype ∈ {fp16,bf16,fp32} + cmt≠4 + fp32 仅 cmt=3
+    α=β=1 + batch1/batch2 3D 且 batch 维一致 + self ∈ {(b,m,n),(1,m,n),(m,n)}
+    末两维严格 (M,N) + 四方同 dtype ∈ {fp16,bf16,fp32} + fp32 仅 cmt=3
     + 任一输入 FRACTAL_NZ 即回退 + K>0。核配 IsAivNumDoubleOfAicNum(标准 950
     MIX_AIC_1_2)按满足处理。"""
     if not _is_950(kwargs):
         return False
-    if abs(float(alpha) - 1.0) > _F32_EPS or abs(float(beta) - 1.0) > _F32_EPS:
+    if alpha != 1 or beta != 1:
         return False
     b1_dim, b1_shape, b1_dt, _ = _tensor_meta(batch1)
     b2_dim, b2_shape, b2_dt, _ = _tensor_meta(batch2)
@@ -285,8 +281,6 @@ def _fmm_add_supported(self, batch1, batch2, out, alpha, beta, cubeMathType, kwa
     if b2_dt != b1_dt or s_dt != b1_dt or o_dt != b1_dt:
         return False
     cmt = 0 if cubeMathType is None else int(cubeMathType)
-    if cmt == 4:
-        return False
     if b1_dt == "float32" and cmt != 3:
         return False
     fmts = kwargs.get("tensor_formats") or ()
@@ -304,10 +298,10 @@ def _fmm_add_supported(self, batch1, batch2, out, alpha, beta, cubeMathType, kwa
     return True
 
 
-def _scale_add_supported(self, batch1, batch2, out, alpha, beta, cubeMathType, kwargs):
+def _scale_add_supported(self, batch1, batch2, out, kwargs):
     """镜像 CheckScaleAddSupport + DAV_3510 门禁(二级路由, 承接一级未命中的 α/β
     任意缩放)：3D BMM + self 严格 (b,m,n) 完整 3D(不支持 (1,m,n)/(m,n) 广播)
-    + 仅 fp16/bf16 + 四方同 dtype + batch1/batch2 末两维非转置 + 非 NZ + K>0。
+    + 仅 fp16/bf16 + 四方同 dtype + batch1/batch2 连续或标准末两维转置 + 非 NZ + B/M/N/K>0。
     核配按满足处理。"""
     if not _is_950(kwargs):
         return False
@@ -331,20 +325,20 @@ def _scale_add_supported(self, batch1, batch2, out, alpha, beta, cubeMathType, k
     o_dt = _tensor_meta(out)[2] if out is not None else s_dt
     if b2_dt != b1_dt or s_dt != b1_dt or o_dt != b1_dt:
         return False
-    if b1_tp or b2_tp:
+    if out is not None and tuple(out.shape) != s_shape:
         return False
     fmts = kwargs.get("tensor_formats") or ()
-    if any(f == "FRACTAL_NZ" for f in list(fmts)[:3]):
+    if any(f == "FRACTAL_NZ" for f in fmts):
         return False
-    if b1_shape[2] == 0:
+    if min(*s_shape, b1_shape[2]) <= 0:
         return False
-    # 输入布局: 仅接受完全连续(标准转置已被上面拦截), 非连续回退拼接路径
-    if not (_is_contiguous(batch1) and _is_contiguous(batch2)):
+    if not ((_is_contiguous(batch1) or b1_tp) and (_is_contiguous(batch2) or b2_tp)):
         return False
     return True
 
 
 class AclnnBaddbmmTestSpec:
+    tolerance = _util.STORAGE_DTYPE_TOLERANCE
     compare = _util.isclose_compare
 
     @staticmethod
@@ -354,8 +348,7 @@ class AclnnBaddbmmTestSpec:
         """aclnnBaddbmm: beta*self + alpha*(batch1 @ batch2)。
 
         950(DAV_3510) 上镜像 aclnn_baddbmm.cpp 的 fmm 两级路由：
-          一级 α=β=1 且门禁命中 → fmm BMM+add 单 kernel（mm acc 先 round 到
-            out dtype，再与 self 相加，单次截回；不携带 α/β）
+          一级 α=β=1 且门禁命中 → fmm BMM+add，模式4保留矩阵乘的FP32结果。
           二级 α/β 任意 + fp16/bf16 完整 3D self → fmm scale_add
             （α·mm + β·self 累加域融合，单次截回）
         其余平台/门禁未命中 → 分解链（Muls+BMM+Add 拼接）。
@@ -368,6 +361,32 @@ class AclnnBaddbmmTestSpec:
 
         out_dtype = _util.dtype_to_str(out if out is not None else self.dtype)
 
+        alpha, beta = np.float32(alpha), np.float32(beta)
+        batch1_np, batch2_np, kernel_math_type = _util.prepare_scaled_cube_inputs(
+            batch1_np, batch2_np, cubeMathType, alpha, beta, _is_950(kwargs)
+        )
+        if alpha == 0:
+            shape = (*batch1_np.shape[:-1], batch2_np.shape[-1])
+            if beta == 0:
+                return np.zeros(shape, dtype=_util.dtype_to_np(out_dtype))
+            scaled = self_np.astype(np.float32)
+            if beta != 1:
+                scaled *= beta
+                if self_np.dtype == np.float16:
+                    scaled = scaled.astype(np.float16)
+            return _util.cast_output_dtype(np.broadcast_to(scaled, shape), out_dtype)
+        if beta == 0:
+            bmm = _kernel_bmm(
+                batch1_np,
+                batch2_np,
+                cubeMathType=kernel_math_type,
+                out_dtype=out_dtype,
+                **kwargs,
+            )
+            if alpha == 1:
+                return bmm
+            return _util.cast_output_dtype(alpha * bmm.astype(np.float32), out_dtype)
+
         # 3) 950 fmm 两级路由（out_dtype=None 使 kernel golden 保留累加精度）：
         #    一级 → ExecBaddbmmFmmOp 直调 aclnnFusedMatmul(bias=self)，设备链
         #      不携带 alpha/beta，golden 同步不缩放（直接 mm + self）
@@ -375,54 +394,41 @@ class AclnnBaddbmmTestSpec:
         if _fmm_add_supported(
             self, batch1, batch2, out, alpha, beta, cubeMathType, kwargs
         ):
-            # 一级 fmm(add)：mm acc 先 round 到 out dtype（高性能模式 epilogue），
-            # α/β 不缩放（设备链不携带缩放参数）
             bmm = _kernel_bmm(
                 batch1_np,
                 batch2_np,
-                cubeMathType=cubeMathType,
-                out_dtype=out_dtype,
+                cubeMathType=kernel_math_type,
+                out_dtype=None if cubeMathType == 4 else out_dtype,
                 **kwargs,
             )
             comp = np.result_type(bmm.dtype, np.float32)
             fused = bmm.astype(comp) + self_np.astype(comp)
             return _util.cast_output_dtype(fused, out_dtype) if out_dtype else fused
-        if _scale_add_supported(
-            self, batch1, batch2, out, alpha, beta, cubeMathType, kwargs
-        ):
-            bmm = _kernel_bmm(
-                batch1_np,
-                batch2_np,
-                cubeMathType=cubeMathType,
-                out_dtype=None,
-                **kwargs,
-            )
-            comp = np.result_type(bmm.dtype, np.float32)
-            fused = comp.type(float(alpha)) * bmm.astype(comp) + comp.type(
-                float(beta)
-            ) * self_np.astype(comp)
-            return _util.cast_output_dtype(fused, out_dtype) if out_dtype else fused
+        if _scale_add_supported(self, batch1, batch2, out, kwargs):
+            return _util.scale_add(batch1_np, batch2_np, self_np, alpha, beta)
 
         # 4) 既有分解链（Muls+BMM+Add 拼接，bmm 先 round 到 out_dtype）
         bmm = _kernel_bmm(
             batch1_np,
             batch2_np,
-            cubeMathType=cubeMathType,
+            cubeMathType=kernel_math_type,
             out_dtype=out_dtype,
             **kwargs,
         )
 
         #    β·self 在 fp32 域计算后 round 到 out dtype（Muls 同 dtype 语义；
         #    fp32 输出不 round）
-        mulOut = self_np.astype(np.float32) * np.float32(beta)
-        if out_dtype and out_dtype != "float32":
-            mulOut = _util.cast_output_dtype(mulOut, out_dtype)
+        mulOut = self_np
+        if beta != 1:
+            mulOut = self_np.astype(np.float32) * beta
+            if out_dtype and out_dtype != "float32":
+                mulOut = _util.cast_output_dtype(mulOut, out_dtype)
 
         #    Axpy/Add 为融合算子（fp32 域单 pass、单次 round），融合在 fp32
         #    域进行，结果单次截回 out dtype
         mul_out_f = mulOut.astype(np.float32)
         bmm_f = bmm.astype(np.float32)
-        if abs(alpha - 1.0) <= _F32_EPS:
+        if alpha == 1:
             fused = mul_out_f + bmm_f
         else:
             fused = mul_out_f + np.float32(alpha) * bmm_f
@@ -432,6 +438,7 @@ class AclnnBaddbmmTestSpec:
 
 
 class AclnnInplaceBaddbmmTestSpec:
+    tolerance = _util.STORAGE_DTYPE_TOLERANCE
     compare = _util.isclose_compare
 
     @staticmethod

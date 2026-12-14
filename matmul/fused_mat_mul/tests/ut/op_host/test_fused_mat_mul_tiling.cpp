@@ -3578,13 +3578,39 @@ TEST_F(FusedMatMulLogValidation, scale_add_requires_positive_aic_num)
     TestOneParamCase(param);
 }
 
-TEST_F(FusedMatMulLogValidation, scale_add_rejects_transpose)
+TEST_F(FusedMatMulLogValidation, scale_add_matrix_layouts)
 {
-    // Keep M/K consistent after transpose, so earlier shape validation succeeds.
-    const std::initializer_list<int64_t> transposedShape{2, 10, 3};
-    param.trans_a = true;
-    param.x1_shape = transposedShape;
-    param.x1_orishape = transposedShape;
+    using Shape = std::initializer_list<int64_t>;
+    const uint64_t keys[2][2] = {{0x19200402UL, 0x19200422UL}, {0x19200412UL, 0x19200432UL}};
+    param.expected_status = ge::GRAPH_SUCCESS;
+    auto checkLayouts = [&](Shape a, Shape at, Shape b, Shape bt, Shape y) {
+        for (bool transA : {false, true}) {
+            for (bool transB : {false, true}) {
+                SCOPED_TRACE(testing::Message()
+                             << "rank=" << y.size() << ", transA=" << transA << ", transB=" << transB);
+                param.trans_a = transA;
+                param.trans_b = transB;
+                param.x1_shape = param.x1_orishape = transA ? at : a;
+                param.x2_shape = param.x2_orishape = transB ? bt : b;
+                param.x3_shape = param.x3_orishape = param.y_shape = param.y_orishape = y;
+                param.tiling_key = keys[transA][transB];
+                TestOneParamCase(param);
+            }
+        }
+    };
+    checkLayouts({3, 10}, {10, 3}, {10, 4}, {4, 10}, {3, 4});
+    checkLayouts({2, 3, 10}, {2, 10, 3}, {2, 10, 4}, {2, 4, 10}, {2, 3, 4});
+}
+
+TEST_F(FusedMatMulLogValidation, scale_add_rejects_invalid_origin_rank)
+{
+    const std::initializer_list<int64_t> vectorShape{10};
+    auto invalid = param;
+    invalid.x1_orishape = vectorShape;
+    TestOneParamCase(invalid);
+
+    const std::initializer_list<int64_t> matrixShape{3, 1};
+    param.x3_shape = param.x3_orishape = matrixShape;
     TestOneParamCase(param);
 }
 

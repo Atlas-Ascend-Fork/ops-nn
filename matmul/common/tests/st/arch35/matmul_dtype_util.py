@@ -232,3 +232,56 @@ def hf32_truncate_np(arr):
     int_view = arr.view(np.uint32)
     truncated = (((int_view >> 11) + 1) >> 1) << 12
     return truncated.view(np.float32)
+
+
+# Route selection and intermediate rounding depend on the original input dtypes.
+STORAGE_DTYPE_TOLERANCE = {
+    dtype: {"standard": "isclose"} for dtype in ("float16", "bfloat16", "float32")
+}
+
+
+def round_hf32_3510(values):
+    """Cube HF32 mode 1 keeps 10 fraction bits and rounds ties away from zero."""
+    bits = values.view(np.uint32)
+    half_step = np.uint32(1 << 12)
+    low_mask = np.uint32((1 << 13) - 1)
+    rounded = (bits + half_step) & ~low_mask
+    nonfinite = (bits & np.uint32(0x7F800000)) == np.uint32(0x7F800000)
+    return np.where(nonfinite, bits, rounded).view(np.float32)
+
+
+def prepare_scaled_cube_inputs(a, b, cube_math_type, alpha, beta, is_950):
+    """Apply the 3510 HF32 mode used by scaled Addmm/Baddbmm fallback GEMMs."""
+    if (
+        is_950
+        and cube_math_type in (1, 3)  # ALLOW_FP32_DOWN_PRECISION or USE_HF32
+        and a.dtype == np.float32
+        and b.dtype == np.float32
+        and (alpha != 1 or beta != 1)
+    ):
+        # The kernel golden receives the rounded operands and uses KEEP_DTYPE.
+        return round_hf32_3510(a), round_hf32_3510(b), 0
+    return a, b, cube_math_type
+
+
+def scale_add(a, b, c, alpha, beta, enable_hf32=False):
+    """Inputs have their storage dtypes. Round A/B for HF32 and cast Y once."""
+    if enable_hf32 and a.dtype == np.float32:
+        a, b = round_hf32_3510(a), round_hf32_3510(b)
+    accumulator = np.matmul(
+        a.astype(np.float32, copy=False), b.astype(np.float32, copy=False)
+    )
+    # The 3510 Cube output flushes subnormal accumulators to signed zero before the Vector epilogue.
+    accumulator = np.where(
+        np.abs(accumulator) < np.finfo(np.float32).tiny,
+        np.copysign(np.float32(0), accumulator),
+        accumulator,
+    )
+    alpha, beta = np.float32(alpha), np.float32(beta)
+    product = accumulator if alpha == 1 else alpha * accumulator
+    if beta == 0:
+        return product.astype(c.dtype)
+    addend = c.astype(np.float32, copy=False)
+    if beta != 1:
+        addend = beta * addend
+    return (product + addend).astype(c.dtype)

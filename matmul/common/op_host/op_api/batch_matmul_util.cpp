@@ -854,30 +854,22 @@ static aclnnStatus CheckBmmOp(const aclTensor* self, const aclTensor* mat2, cons
 
 namespace Ops {
 namespace NN {
+bool CanBatchMatMulToMul(const aclTensor* self, const aclTensor* mat2, const MmOpInfo& mmOpInfo, const aclTensor* bias,
+                         bool adjX1, bool adjX2)
+{
+    return IfKEqual1(self, mmOpInfo, adjX1, bias) && CheckArchIfBatchMatMulToMul(self, mat2, adjX1, adjX2);
+}
+
 int64_t ProcessEqual1Cases(const aclTensor*& selfCast, const aclTensor*& mat2Cast, MmOpInfo& matmulOpInfo,
                            const aclTensor*& bias, bool& adjX1, bool& adjX2, const aclTensor*& selfReshape,
-                           const aclTensor*& mat2Reshape, aclOpExecutor* executor, bool& ifKEqual1,
-                           bool enableNEqual1Transpose)
+                           const aclTensor*& mat2Reshape, aclOpExecutor* executor, bool& ifKEqual1)
 {
-    ifKEqual1 = IfKEqual1(selfCast, matmulOpInfo, adjX1, bias) &&
-                CheckArchIfBatchMatMulToMul(selfCast, mat2Cast, adjX1, adjX2); // distincted by different arch
-    if (ifKEqual1) {
-        aclnnStatus kEqual1SelfToMKRes = IfKEqual1Mat2ToKN(selfCast, selfReshape, adjX1, executor);
-        CHECK_RET(kEqual1SelfToMKRes == ACLNN_SUCCESS, -1);
-        aclnnStatus kEqual1Mat2ToKNRes = IfKEqual1Mat2ToKN(mat2Cast, mat2Reshape, adjX2, executor);
-        CHECK_RET(kEqual1Mat2ToKNRes == ACLNN_SUCCESS, -1);
-        OP_LOGI("Hit MatMul or Batchmatmul k=1 scenario, trans matmul to mul to calculate.");
-    } else {
-        aclnnStatus mEqual1SelfToMKRes = IfMEqual1SelfToMK(selfCast, selfReshape, matmulOpInfo.support_info.self_format,
-                                                           adjX1, executor);
-        CHECK_RET(mEqual1SelfToMKRes == ACLNN_SUCCESS, -1);
-        if (enableNEqual1Transpose) {
-            aclnnStatus nEqual1Mat2ToNKRes = IfNEqual1Mat2ToNK(mat2Cast, mat2Reshape,
-                                                               matmulOpInfo.support_info.mat2_format, adjX2, executor);
-            CHECK_RET(nEqual1Mat2ToNKRes == ACLNN_SUCCESS, -1);
-        }
-    }
-    return 0L;
+    ifKEqual1 = CanBatchMatMulToMul(selfCast, mat2Cast, matmulOpInfo, bias, adjX1, adjX2);
+    selfReshape = selfCast;
+    mat2Reshape = mat2Cast;
+    auto ret = ifKEqual1 ? ProcessKEqual1(selfReshape, mat2Reshape, adjX1, adjX2, executor) :
+                           ProcessMNEqual1(selfReshape, mat2Reshape, matmulOpInfo.support_info, adjX1, adjX2, executor);
+    return ret == ACLNN_SUCCESS ? 0 : -1;
 }
 
 const aclTensor* ExecBatchMatmulOpWithBiasAndAttrs(const aclTensor* self, const aclTensor* mat2, const aclTensor* bias,
@@ -921,6 +913,7 @@ const aclTensor* ExecBatchMatmulOpWithBiasAndAttrs(const aclTensor* self, const 
             mat2Castfp32 = l0op::Cast(mat2Transdata, op::DataType::DT_FLOAT, executor);
             CHECK_RET(mat2Castfp32 != nullptr, nullptr);
         }
+        OP_LOGI("K=1: use Mul for the matrix product.");
         bmmOpOut = l0op::Mul(selfCastfp32, mat2Castfp32, executor);
     } else {
         bmmOpOut = GetBatchMatmulOp(selfTransdata, mat2Transdata, bias, matmulOpInfo, adjX1, adjX2, 0, executor,
@@ -1305,6 +1298,7 @@ const aclTensor* ExecBatchMatmulOpWithBiasAndAttrsV2(const aclTensor* self, cons
             mat2Castfp32 = l0op::Cast(mat2Transdata, op::DataType::DT_FLOAT, executor);
             CHECK_RET(mat2Castfp32 != nullptr, nullptr);
         }
+        OP_LOGI("K=1: use Mul for the matrix product.");
         bmmOpOut = l0op::Mul(selfCastfp32, mat2Castfp32, executor);
     } else {
         bmmOpOut = GetBatchMatmulOp(selfTransdata, mat2Transdata, contiguousBias, matmulOpInfo, adjX1, adjX2, 0,
@@ -1325,6 +1319,69 @@ const aclTensor* ExecBmmOpV2(const aclTensor* self, const aclTensor* mat2, const
     return ExecBmmOpWithBiasV2(self, mat2, nullptr, out, cubeMathType, executor, isBaddbmm);
 }
 
+bool CheckScaleAddShape(const op::Shape& a, const op::Shape& b, const op::Shape& c, const op::Shape& out)
+{
+    const size_t rank = a.GetDimNum();
+    if ((rank != NUM_TWO && rank != NUM_THREE) || b.GetDimNum() != rank || c.GetDimNum() != rank || c != out) {
+        return false;
+    }
+    if (rank == NUM_THREE && (a[0] <= 0 || a[0] != b[0] || a[0] != c[0])) {
+        return false;
+    }
+    const size_t row = rank - PENULTIMATE_DIM;
+    const size_t col = rank - LAST_DIM;
+    return a[row] > 0 && a[col] > 0 && b[col] > 0 && a[col] == b[row] && c[row] == a[row] && c[col] == b[col];
+}
+
+bool CheckScaleAddSupport(const aclTensor* self, const aclTensor* matA, const aclTensor* matB, const aclTensor* out)
+{
+    if (!IsNpuArch3510Series() || op::GetCurrentPlatformInfo().GetCubeCoreNum() == 0) {
+        return false;
+    }
+    const auto dtype = matA->GetDataType();
+    if ((dtype != DataType::DT_FLOAT16 && dtype != DataType::DT_BF16) || matB->GetDataType() != dtype ||
+        self->GetDataType() != dtype || out->GetDataType() != dtype) {
+        return false;
+    }
+    if (!CheckScaleAddShape(matA->GetViewShape(), matB->GetViewShape(), self->GetViewShape(), out->GetViewShape())) {
+        return false;
+    }
+    for (const auto* tensor : {matA, matB, self, out}) {
+        if (tensor->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ) {
+            return false;
+        }
+    }
+    return (op::IsContiguous(matA) || IsTransposeLastTwoDims(matA)) &&
+           (op::IsContiguous(matB) || IsTransposeLastTwoDims(matB));
+}
+
+const aclTensor* ExecScaleAddOp(const aclTensor* self, const aclTensor* matA, const aclTensor* matB,
+                                const aclScalar* alpha, const aclScalar* beta, int8_t cubeMathType,
+                                aclOpExecutor* executor)
+{
+    MmOpInfo mmOpInfo = GetMatmulOpInfo(matA, matB, nullptr, nullptr, cubeMathType);
+    auto& shape = mmOpInfo.shapeInfo;
+    auto a = matA;
+    auto b = matB;
+    CHECK_RET(ContiguousAndCast(matA, a, shape.transposeX1, mmOpInfo.support_info.self_dtype, executor), nullptr);
+    CHECK_RET(ContiguousAndCast(matB, b, shape.transposeX2, mmOpInfo.support_info.mat2_dtype, executor), nullptr);
+    auto x3 = l0op::Contiguous(self, executor);
+    CHECK_RET(x3 != nullptr, nullptr);
+    x3 = l0op::ReFormat(x3, Format::FORMAT_ND);
+    CHECK_RET(x3 != nullptr, nullptr);
+
+    CHECK_RET(
+        ProcessMNEqual1(a, b, mmOpInfo.support_info, shape.transposeX1, shape.transposeX2, executor) == ACLNN_SUCCESS,
+        nullptr);
+    auto aNd = l0op::ReFormat(a, Format::FORMAT_ND);
+    CHECK_RET(aNd != nullptr, nullptr);
+    auto bNd = l0op::ReFormat(b, Format::FORMAT_ND);
+    CHECK_RET(bNd != nullptr, nullptr);
+    return l0op::FusedMatMulWithScaleAddNd(aNd, bNd, nullptr, x3, alpha->ToFloat(), beta->ToFloat(), shape.transposeX1,
+                                           shape.transposeX2, false, FUSED_MATMUL_INNER_PRECISE_HIGH_PERFORMANCE,
+                                           executor);
+}
+
 bool checkFusedmm(const aclTensor* bias, const aclTensor* self, const aclTensor* mat2, const aclScalar* alpha,
                   const aclScalar* beta, int8_t cubeMathType, bool& isNeedSwapInnerTwoDim)
 {
@@ -1337,8 +1394,7 @@ bool checkFusedmm(const aclTensor* bias, const aclTensor* self, const aclTensor*
         return false;
     }
     // alpha=1 beta=1
-    if (std::abs(alpha->ToFloat() - 1.0f) > std::numeric_limits<float>::epsilon() ||
-        std::abs(beta->ToFloat() - 1.0f) > std::numeric_limits<float>::epsilon()) {
+    if (!IsUnitCoefficient(alpha) || !IsUnitCoefficient(beta)) {
         return false;
     }
     // 仅支持hf32

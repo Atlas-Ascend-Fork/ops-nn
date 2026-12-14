@@ -42,6 +42,9 @@ from matmul_dtype_util import (
     cast_output_dtype,
     get_intermediate_dtype,
     truncate,
+    STORAGE_DTYPE_TOLERANCE,
+    prepare_scaled_cube_inputs,
+    scale_add,
     hf32_truncate_np,
     e8m0_to_float,
 )
@@ -105,6 +108,9 @@ __all__ = [
     "cast_output_dtype",
     "get_intermediate_dtype",
     "truncate",
+    "STORAGE_DTYPE_TOLERANCE",
+    "prepare_scaled_cube_inputs",
+    "scale_add",
     "hf32_truncate_np",
     "e8m0_to_float",
     # rearrange
