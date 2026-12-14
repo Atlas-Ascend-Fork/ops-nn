@@ -25,8 +25,8 @@ static ge::graphStatus CanUseRegbase(gert::TilingContext* context, bool& useRegb
     } else {
         auto compileInfo = static_cast<const AddRmsNormDynamicMxQuantCompileInfo*>(context->GetCompileInfo());
         OP_CHECK_IF(compileInfo == nullptr,
-                    Ops::NN::ErrorReport::TilingFailure(context->GetNodeName(),
-                                                        "Missing platform metadata and cached compile information"),
+                    OP_LOGE(context->GetNodeName(), "%s",
+                            std::string("Missing platform metadata and cached compile information").c_str()),
                     return ge::GRAPH_FAILED);
         useRegbase = compileInfo->isRegbase;
     }

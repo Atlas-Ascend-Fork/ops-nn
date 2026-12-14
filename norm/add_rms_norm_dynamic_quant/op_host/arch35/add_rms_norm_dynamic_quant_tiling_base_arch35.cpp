@@ -71,30 +71,36 @@ bool AddRmsNormDynamicQuantRegbaseTilingBase::CheckShapeNull()
 
     if (hasSmoothScale1_) {
         const gert::StorageShape* smoothScale1Shape = context_->GetOptionalInputShape(SMOOTH_SCALE1_INDEX);
-        OP_CHECK_IF(nullptr == smoothScale1Shape,
-                    Ops::NN::ErrorReport::TilingFailure(
-                        nodeName_.c_str(),
+        OP_CHECK_IF(
+            nullptr == smoothScale1Shape,
+            OP_LOGE(std::string(nodeName_.c_str()).c_str(), "%s",
+                    std::string(
                         "Internal tiling state inconsistency: smoothScale1 is null but hasSmoothScale1=true; the "
-                        "optional shape was present at flag parsing and is missing at re-query within one invocation."),
-                    return false);
+                        "optional shape was present at flag parsing and is missing at re-query within one invocation.")
+                        .c_str()),
+            return false);
     }
     if (hasSmoothScale2_) {
         const gert::StorageShape* smoothScale2Shape = context_->GetOptionalInputShape(SMOOTH_SCALE2_INDEX);
-        OP_CHECK_IF(nullptr == smoothScale2Shape,
-                    Ops::NN::ErrorReport::TilingFailure(
-                        nodeName_.c_str(),
+        OP_CHECK_IF(
+            nullptr == smoothScale2Shape,
+            OP_LOGE(std::string(nodeName_.c_str()).c_str(), "%s",
+                    std::string(
                         "Internal tiling state inconsistency: smoothScale2 is null but hasSmoothScale2=true; the "
-                        "optional shape was present at flag parsing and is missing at re-query within one invocation."),
-                    return false);
+                        "optional shape was present at flag parsing and is missing at re-query within one invocation.")
+                        .c_str()),
+            return false);
     }
     if (hasBeta_) {
         const gert::StorageShape* betaShape = context_->GetOptionalInputShape(BETA_INDEX);
-        OP_CHECK_IF(nullptr == betaShape,
-                    Ops::NN::ErrorReport::TilingFailure(
-                        nodeName_.c_str(),
+        OP_CHECK_IF(
+            nullptr == betaShape,
+            OP_LOGE(std::string(nodeName_.c_str()).c_str(), "%s",
+                    std::string(
                         "Internal tiling state inconsistency: beta is null but hasBeta=true; the optional shape was "
-                        "present at flag parsing and is missing at re-query within one invocation."),
-                    return false);
+                        "present at flag parsing and is missing at re-query within one invocation.")
+                        .c_str()),
+            return false);
     }
     return true;
 }

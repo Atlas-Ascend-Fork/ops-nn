@@ -92,6 +92,12 @@ private:
     const gert::RuntimeAttrs* attrs = nullptr;
 };
 
+static void ReportUserAttrError(const char* opName, const std::string& reason)
+{
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                              (std::vector<const char*>{opName != nullptr ? opName : "GroupNormGrad", reason.c_str()}));
+}
+
 bool GroupNormGradTiling::CheckCompileInfo()
 {
     OP_TILING_CHECK((compileInfo->totalCoreNum <= 0),
@@ -188,12 +194,13 @@ bool GroupNormGradTiling::CheckInputShape()
                     return false);
     attrs = tilingContext->GetAttrs();
     OP_TILING_CHECK((attrs == nullptr), OP_LOGE(tilingContext->GetNodeName(), "Get attrs Failed."), return false);
-    if (attrs->GetAttrPointer<int64_t>(0) != nullptr) {
-        tilingParams->g = static_cast<uint64_t>(*(attrs->GetAttrPointer<int64_t>(0)));
-    } else {
-        OP_LOGE(tilingContext->GetNodeName(), "group is nullptr");
-        return false;
-    }
+    const int64_t* numGroups = attrs->GetAttrPointer<int64_t>(0);
+    OP_TILING_CHECK((numGroups == nullptr),
+                    ReportUserAttrError(tilingContext->GetNodeName(),
+                                        "the required attr num_groups is missing in the tiling context; set the "
+                                        "num_groups attribute on the node"),
+                    return false);
+    tilingParams->g = static_cast<uint64_t>(*numGroups);
 
     OP_TILING_CHECK(meanShape.GetDim(DIM1) != static_cast<int64_t>(tilingParams->g),
                     OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(tilingContext->GetNodeName(), "mean",
@@ -393,13 +400,10 @@ ge::graphStatus GroupNormGradTiling::CalStage1TilingInfo(uint32_t reserveSpace)
         tilingParams->mode2UbCapacityEle = static_cast<uint32_t>(Floor(
             (compileInfo->ubSizePlatForm - reserveSpace) / (dtypeBytes * UB_COPIES_1), elePerBlock * EIGHT_BLOCK));
         if (tilingParams->mode2UbCapacityEle == 0) {
-            // 合法输入下 tiling 内部计算失败：按已注册语义码 EZ1008 正式上报
             const std::string msgOpName = std::string(tilingContext->GetNodeName());
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "tilingParams->mode2UbCapacityEle should not be zero!");
             const std::string msgReason = "mode2UbCapacityEle calculated by tiling must be positive, but got " +
                                           std::to_string(tilingParams->mode2UbCapacityEle);
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
+            OP_LOGE(msgOpName.c_str(), "%s", msgReason.c_str());
             return ge::GRAPH_FAILED;
         }
         tilingParams->mode2UbIterationNum = static_cast<uint32_t>(

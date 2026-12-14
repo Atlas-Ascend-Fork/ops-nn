@@ -28,8 +28,9 @@ static void ReportTilingStageError(const char* opName, const std::string& reason
 // 用户漏配属性属于用户可自助修复的问题：保留正式错误码 EZ1008，不占用内部码（ops-nn !19666 检视意见）
 static void ReportUserAttrError(const char* opName, const std::string& reason)
 {
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                              (std::vector<const char*>{opName != nullptr ? opName : "opName", reason.c_str()}));
+    REPORT_PREDEFINED_ERR_MSG(
+        "EZ1008", (std::vector<const char*>{"opName", "reason"}),
+        (std::vector<const char*>{opName != nullptr ? opName : "RmsNormGradQuant", reason.c_str()}));
 }
 
 using namespace Ops::Base;

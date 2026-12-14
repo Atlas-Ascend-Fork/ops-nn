@@ -128,11 +128,8 @@ ge::graphStatus QuantizedBatchNormWelfordTiling::PostTiling()
     // Save tiling data for quantized batch norm
     auto quantRawTilingData = context_->GetRawTilingData();
     if (quantRawTilingData == nullptr) {
-        const std::vector<const char*> msgKey = {"opName", "reason"};
-        const std::vector<const char*> msgValue = {
-            commonParams.nodeName.c_str(),
-            "PostTiling: GetRawTilingData() returned null; check the TilingContext construction"};
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+        OP_LOGE(commonParams.nodeName.c_str(), "%s",
+                "PostTiling: GetRawTilingData() returned null; check the TilingContext construction");
         return ge::GRAPH_FAILED;
     }
     if (td_.GetDataSize() > quantRawTilingData->GetCapacity()) {
@@ -140,9 +137,7 @@ ge::graphStatus QuantizedBatchNormWelfordTiling::PostTiling()
                                    " bytes exceeds the tiling buffer capacity " +
                                    std::to_string(quantRawTilingData->GetCapacity()) +
                                    " bytes; check the tiling data definition and the buffer provided by the framework";
-        const std::vector<const char*> msgKey = {"opName", "reason"};
-        const std::vector<const char*> msgValue = {commonParams.nodeName.c_str(), reason.c_str()};
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+        OP_LOGE(commonParams.nodeName.c_str(), "%s", reason.c_str());
         return ge::GRAPH_FAILED;
     }
     td_.SaveToBuffer(quantRawTilingData->GetData(), quantRawTilingData->GetCapacity());

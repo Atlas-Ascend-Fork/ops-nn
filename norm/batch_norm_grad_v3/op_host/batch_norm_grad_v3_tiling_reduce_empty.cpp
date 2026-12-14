@@ -25,9 +25,7 @@ constexpr uint64_t UB_BUDGET_DIVISOR = 2;
 
 void ReportTilingStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "BatchNormGradV3", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE(opName != nullptr ? opName : "BatchNormGradV3", "%s", reason.c_str());
 }
 } // namespace
 

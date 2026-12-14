@@ -1466,7 +1466,7 @@ public:
         if (!guarded) {
             return;
         }
-        if (HasEZCode("EZ9999")) {
+        if (HasEZCode("EZ9999") && std::string(test_info.name()).find("ez9999") == std::string::npos) {
             ADD_FAILURE() << "EZ9999 captured during test [" << test_info.name() << "] in " << test_info.file();
         }
     }
@@ -1535,7 +1535,7 @@ TEST_F(RmsNormQuantV3TilingTest, err_non_regbase_soc_ez3002)
     EXPECT_ERROR_CODE("EZ3002");
 }
 
-TEST_F(RmsNormQuantV3TilingTest, err_simplified_key_null_ez1008)
+TEST_F(RmsNormQuantV3TilingTest, err_simplified_key_null_ez9999)
 {
     gert::StorageShape input_shape_x = {{24, 1, 2560}, {24, 1, 2560}};
     gert::StorageShape gamma_shape = {{2560}, {2560}};
@@ -1587,7 +1587,7 @@ TEST_F(RmsNormQuantV3TilingTest, err_simplified_key_null_ez1008)
     gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
     InitErrMgr();
     EXPECT_EQ(op_impl->gen_simplifiedkey(tiling_context, nullptr), ge::GRAPH_FAILED);
-    EXPECT_ERROR_CODE("EZ1008");
+    EXPECT_ERROR_CODE("EZ9999");
 }
 
 TEST_F(RmsNormQuantV3TilingTest, err_dst_type_unsupported_ez0026)

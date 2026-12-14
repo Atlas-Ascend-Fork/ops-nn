@@ -74,13 +74,9 @@ ge::graphStatus BatchNormV3RegbaseTilingBase::GetPlatformInfo()
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     aicoreParams_.numBlocks = ascendcPlatform.GetCoreNumAiv();
     if (aicoreParams_.numBlocks <= 0) {
-        // 平台信息查询失败属于合法输入下的 tiling 失败：按已注册语义码 EZ1008 正式上报
-        const std::string msgOpName = std::string(context_->GetNodeName());
         std::string reasonMsg = "failed to get the AIV core number from the current chip, numBlocks=" +
                                 std::to_string(aicoreParams_.numBlocks);
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "numBlocks should not be less than or equal to zero.");
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{msgOpName.c_str(), reasonMsg.c_str()}));
+        OP_LOGE(context_->GetNodeName(), "%s", std::string(reasonMsg.c_str()).c_str());
         return ge::GRAPH_FAILED;
     }
     arch = ascendcPlatform.GetCurNpuArch();

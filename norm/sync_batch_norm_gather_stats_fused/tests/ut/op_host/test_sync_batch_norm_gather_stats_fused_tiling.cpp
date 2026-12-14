@@ -42,6 +42,7 @@ protected:
 
 // ErrorManager raw message helpers (replaces weak-symbol capture)
 static std::vector<std::string> g_ezCodes;
+static std::vector<std::pair<std::string, std::string>> g_ezEntries;
 static bool g_ezCodesLoaded = false;
 
 static void InitErrMgr()
@@ -58,9 +59,15 @@ static void LoadEZCodes()
         return;
     }
     g_ezCodes.clear();
+    g_ezEntries.clear();
     const auto errors = error_message::GetErrMgrRawErrorMessages();
     for (const auto& e : errors) {
+        std::string fields;
+        for (const auto& v : e.args_value) {
+            fields += v != nullptr ? std::string(v.get()) : std::string();
+        }
         g_ezCodes.push_back(e.error_id == nullptr ? std::string() : std::string(e.error_id.get()));
+        g_ezEntries.emplace_back(g_ezCodes.back(), fields);
     }
     g_ezCodesLoaded = true;
 }
@@ -218,7 +225,7 @@ static const auto _inst_sbngs = []() {
 }();
 
 // 错误码用例公共入口: 复用原用例的 faker 搭建, 允许覆盖 mean 形状/数据类型、attr 值与 coreNum
-// 节点属性；dropAttr 非空时去掉同名属性，用于构造“用户漏配属性”的输入
+// 节点属性；dropAttr 非空时去掉同名属性以构造“用户漏配属性”的输入（属性按序号读取，去掉首个属性时清空全部属性）
 static std::vector<std::pair<std::string, Ops::NN::AnyValue>> MakeSbngsAttrs(float momentum, float eps,
                                                                              const char* dropAttr)
 {
@@ -226,6 +233,10 @@ static std::vector<std::pair<std::string, Ops::NN::AnyValue>> MakeSbngsAttrs(flo
         {"momentum", Ops::NN::AnyValue::CreateFrom<float>(momentum)},
         {"eps", Ops::NN::AnyValue::CreateFrom<float>(eps)}};
     if (dropAttr != nullptr) {
+        if (attrs.front().first == dropAttr) {
+            attrs.clear();
+            return attrs;
+        }
         attrs.erase(std::remove_if(attrs.begin(), attrs.end(),
                                    [dropAttr](const std::pair<std::string, Ops::NN::AnyValue>& item) {
                                        return item.first == dropAttr;
@@ -353,17 +364,15 @@ static void ExpectFormalAttrError(const char* reasonPrefix)
 {
     EXPECT_ERROR_CODE("EZ1008");
     EXPECT_FALSE(HasEZCode("EZ9999"));
-    for (const auto& e : error_message::GetErrMgrRawErrorMessages()) {
-        std::string fields;
-        for (const auto& v : e.args_value) {
-            fields += v != nullptr ? std::string(v.get()) : std::string();
-        }
-        std::cout << "[inner-error ut] error_id=" << (e.error_id != nullptr ? e.error_id.get() : "") << " " << fields
-                  << std::endl;
-        if (e.error_id != nullptr && std::string(e.error_id.get()) == "EZ1008") {
-            EXPECT_NE(fields.find(reasonPrefix), std::string::npos) << fields;
+    size_t formalCount = 0;
+    for (const auto& entry : g_ezEntries) {
+        std::cout << "[inner-error ut] error_id=" << entry.first << " " << entry.second << std::endl;
+        if (entry.first == "EZ1008") {
+            formalCount++;
+            EXPECT_NE(entry.second.find(reasonPrefix), std::string::npos) << entry.second;
         }
     }
+    EXPECT_GT(formalCount, 0U) << "no EZ1008 record captured";
 }
 
 TEST_F(SyncBatchNormGatherStatsFusedTiling, err_momentum_missing_keeps_formal_code)

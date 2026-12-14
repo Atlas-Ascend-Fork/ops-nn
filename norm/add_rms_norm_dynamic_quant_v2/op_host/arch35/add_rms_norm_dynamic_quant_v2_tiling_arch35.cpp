@@ -48,7 +48,7 @@ static ge::graphStatus Tiling4AddRmsNormDynamicQuantV2(gert::TilingContext* cont
     OP_LOGI(context->GetNodeName(), "Enter Tiling4AddRmsNormDynamicQuantV2");
     auto colShape = context->GetInputShape(GAMMA_IDX);
     if (colShape == nullptr) {
-        Ops::NN::ErrorReport::TilingFailure(context->GetNodeName(), "Get gamma input shape nullptr, tiling failed");
+        OP_LOGE(context->GetNodeName(), "%s", std::string("Get gamma input shape nullptr, tiling failed").c_str());
         return ge::GRAPH_FAILED;
     }
     auto colStorageShape = optiling::EnsureNotScalar(colShape->GetStorageShape());

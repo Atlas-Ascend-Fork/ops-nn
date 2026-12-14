@@ -62,14 +62,10 @@ ge::graphStatus RmsNormDynamicMxQuantTilingBase::GetPlatformInfo()
     ubBlockFp32Num_ = ubBlockSize_ / FP32_BYTES;
     ubBlockB16Num_ = ubBlockSize_ / FP16_BYTES;
 
-    // 平台信息查询失败属于合法输入下的 tiling 失败：按已注册语义码 EZ1008 正式上报
     if (totalCoreNum_ <= 0 || ubSize_ <= 0) {
-        const std::string msgOpName = std::string(context_->GetNodeName());
         std::string reasonMsg = "failed to get platform info from the current chip, coreNum=" +
                                 std::to_string(totalCoreNum_) + ", ubSize=" + std::to_string(ubSize_);
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "Failed to get core num or ub size.");
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{msgOpName.c_str(), reasonMsg.c_str()}));
+        OP_LOGE(context_->GetNodeName(), "%s", std::string(reasonMsg.c_str()).c_str());
         return ge::GRAPH_FAILED;
     }
 
@@ -155,14 +151,10 @@ ge::graphStatus RmsNormDynamicMxQuantTilingBase::CheckDtype()
 
     if (hasOutputRstd_) {
         auto outputRstdPtr = context_->GetOutputDesc(2);
-        // rstd 输出描述符缺失属于合法输入下的 tiling 失败：按已注册语义码 EZ1008 正式上报
         if (outputRstdPtr == nullptr) {
-            const std::string msgOpName = std::string(context_->GetNodeName());
             const std::string reasonMsg = "Tiling context is missing required output rstd tensor descriptor "
                                           "(output index 2) while output_rstd is true; check graph output binding.";
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "Failed to get output rstd tensor descriptor.");
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{msgOpName.c_str(), reasonMsg.c_str()}));
+            OP_LOGE(context_->GetNodeName(), "%s", std::string(reasonMsg.c_str()).c_str());
             return ge::GRAPH_FAILED;
         }
         auto rstdDtype = outputRstdPtr->GetDataType();
@@ -289,14 +281,10 @@ ge::graphStatus RmsNormDynamicMxQuantTilingBase::CheckShape()
 
     if (hasOutputRstd_) {
         auto rstdShapePtr = context_->GetOutputShape(2);
-        // rstd 输出描述存在但缺少 shape 元数据属于合法输入下的 tiling 失败：按已注册语义码 EZ1008 正式上报
         if (rstdShapePtr == nullptr) {
-            const std::string msgOpName = std::string(context_->GetNodeName());
             const std::string reasonMsg = "Tiling context is missing required output rstd shape metadata "
                                           "(output index 2) while output_rstd is true; check graph output binding.";
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "Failed to get output rstd shape.");
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{msgOpName.c_str(), reasonMsg.c_str()}));
+            OP_LOGE(context_->GetNodeName(), "%s", std::string(reasonMsg.c_str()).c_str());
             return ge::GRAPH_FAILED;
         }
         auto rstdShape = rstdShapePtr->GetStorageShape();
@@ -432,14 +420,10 @@ ge::graphStatus TilingPrepareForRmsNormDynamicMxQuant(gert::TilingParseContext* 
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = static_cast<int64_t>(ubSize);
     if (compileInfo->coreNum <= 0 || compileInfo->ubSize <= 0) {
-        // 平台信息查询失败属于合法输入下的 tiling 失败：按已注册语义码 EZ1008 正式上报
-        const std::string msgOpName = std::string(context->GetNodeName());
         std::string reasonMsg = "failed to get platform info from the current chip, coreNum=" +
                                 std::to_string(compileInfo->coreNum) +
                                 ", ubSize=" + std::to_string(compileInfo->ubSize);
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "Failed to get core num or ub size.");
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{msgOpName.c_str(), reasonMsg.c_str()}));
+        OP_LOGE(context->GetNodeName(), "%s", std::string(reasonMsg.c_str()).c_str());
         return ge::GRAPH_FAILED;
     }
 

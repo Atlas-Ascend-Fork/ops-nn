@@ -70,9 +70,7 @@ graphStatus InferShapeForRmsNormDynamicMxQuant(gert::InferShapeContext* context)
     if (xShape == nullptr) {
         const char* opName = context->GetNodeName();
         const char* reason = "InferShape context is missing required input x shape metadata; check graph input binding";
-        OP_LOGE_WITHOUT_REPORT(opName, "%s", reason);
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{opName, reason}));
+        OP_LOGE(std::string(opName).c_str(), "%s", std::string(reason).c_str());
         return ge::GRAPH_FAILED;
     }
     OP_CHECK_IF(xShape->GetDimNum() < 1 || xShape->GetDimNum() > INPUT_MAX_DIM_NUM,

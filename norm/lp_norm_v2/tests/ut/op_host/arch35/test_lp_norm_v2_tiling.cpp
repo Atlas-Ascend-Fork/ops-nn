@@ -306,9 +306,9 @@ TEST_F(LpNormV2DavidTiling, dynamic_input_shape_reports_reduce_input_failure)
     const auto errors = manager.GetRawErrorMessages();
     bool found = false;
     for (const auto& error : errors) {
-        const auto reason = error.args_map.find("reason");
-        if (error.error_id == "EZ1008" && reason != error.args_map.end() &&
-            reason->second.find("failed to get the input x from the reduce op template") != std::string::npos) {
+        std::cout << "[inner-error ut] error_id=" << error.error_id << " message=" << error.error_message << std::endl;
+        if (error.error_id == "EZ9999" &&
+            error.error_message.find("failed to get the input x from the reduce op template") != std::string::npos) {
             found = true;
         }
     }

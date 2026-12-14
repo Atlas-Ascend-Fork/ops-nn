@@ -618,12 +618,10 @@ TEST(RmsNormDynamicMxQuantMetadataError, MissingXMetadataReportsExecutionErrorOn
     const auto errors = manager.GetRawErrorMessages();
     EXPECT_EQ(status, ge::GRAPH_FAILED);
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1014");
-    const auto& fields = errors[0].args_map;
-    ASSERT_EQ(fields.count("opName"), 1U);
-    EXPECT_EQ(fields.at("opName"), ctx->GetNodeName());
-    ASSERT_EQ(fields.count("reason"), 1U);
-    EXPECT_NE(fields.at("reason").find("input x shape metadata"), std::string::npos);
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("input x shape metadata"), std::string::npos);
 }
 
 TEST(RmsNormDynamicMxQuantMetadataError, RankEightReportsShapeDimensionError)

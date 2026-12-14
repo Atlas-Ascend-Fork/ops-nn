@@ -69,7 +69,7 @@ gert::KernelRunContextHolder MakeContext()
 
 // covers add_rms_norm_tiling_arch35.cpp:358
 // 直接调用 add_rms_norm_tiling.h 中声明的 TilingSplitD，并令 vlfp32 超过 uint32 上限（rowFactor = vlfp32，
-// 是该判断条件中唯一能越界的项）：SplitD 拒绝，并通过 ErrorReport::TilingFailure 上报 EZ1008 及补充了上限的新说明。
+// 是该判断条件中唯一能越界的项）：SplitD 拒绝，并通过 OP_LOGE 按内部码 EZ9999 上报，文案说明超出 uint32 上限的原因。
 TEST(AddRmsNormLogTextTiling, split_d_rejects_row_factor_beyond_uint32_range)
 {
     auto holder = MakeContext();
@@ -83,12 +83,11 @@ TEST(AddRmsNormLogTextTiling, split_d_rejects_row_factor_beyond_uint32_range)
     });
     EXPECT_EQ(status, ge::GRAPH_FAILED);
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1008");
-    EXPECT_EQ(errors[0].args_map.at("reason"),
-              "Derived SplitD parameters do not fit the tiling representation: blockFactor=1, rowFactor=4294967296, "
-              "ubFactor=1024, ubLoop=1, columnBufferLength=1024, usedCores=1, platformCores=1; check the selected "
-              "SplitD route and platform limits: blockFactor, rowFactor, ubFactor, ubLoop and columnBufferLength must "
-              "not exceed 4294967295 (the maximum of uint32), and usedCores must not exceed platformCores");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("Derived SplitD parameters do not fit the tiling representation"),
+              std::string::npos);
 }
 
 // 对照用例：同一组输入配上平台常见的 vlfp32（Ascend950 上为 64）时各派生参数都不越界，SplitD 正常写出 key=2000 的

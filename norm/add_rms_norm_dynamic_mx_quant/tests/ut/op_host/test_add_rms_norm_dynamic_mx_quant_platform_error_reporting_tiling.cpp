@@ -94,8 +94,11 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, MissingPlatformReportsOneFo
     EXPECT_EQ(impl->tiling(context), ge::GRAPH_FAILED);
     const auto errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1008");
-    EXPECT_EQ(errors[0].args_map.at("reason"), "Missing platform metadata and cached compile information");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("Missing platform metadata and cached compile information"),
+              std::string::npos);
 }
 
 class AddRmsNormDynamicMxQuantCachedResourcesTest : public testing::TestWithParam<bool> {};
@@ -214,8 +217,10 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, InputDescNullAndAllInputCha
     EXPECT_EQ(x1NullTiling.CheckInputDtype(), ge::GRAPH_FAILED);
     auto errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1008");
-    EXPECT_EQ(errors[0].args_map.at("reason"), "Missing tiling context object: context_->GetInputDesc(X1_INDEX)");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("Missing tiling context object"), std::string::npos);
 
     // 2. x2Desc 为空
     auto x2NullHolder = MakePartialMxInputContext(1U, {&x1}, &info);
@@ -228,7 +233,10 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, InputDescNullAndAllInputCha
     EXPECT_EQ(x2NullTiling.CheckInputDtype(), ge::GRAPH_FAILED);
     errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].args_map.at("reason"), "Missing tiling context object: context_->GetInputDesc(X2_INDEX)");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("GetInputDesc(X2_INDEX)"), std::string::npos);
 
     // 3. gammaDesc 为空
     auto gammaNullHolder = MakePartialMxInputContext(2U, {&x1, &x2}, &info);
@@ -240,7 +248,10 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, InputDescNullAndAllInputCha
     EXPECT_EQ(gammaNullTiling.CheckInputDtype(), ge::GRAPH_FAILED);
     errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].args_map.at("reason"), "Missing tiling context object: context_->GetInputDesc(GAMMA_INDEX)");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("GetInputDesc(GAMMA_INDEX)"), std::string::npos);
 
     // 4. betaFlag_=1 但可选 betaDesc 为空
     auto betaNullHolder = MakePartialMxInputContext(5U, {&x1, &x2, &gamma, nullptr, &x3}, &info);
@@ -253,8 +264,10 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, InputDescNullAndAllInputCha
     EXPECT_EQ(betaNullTiling.CheckInputDtype(), ge::GRAPH_FAILED);
     errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].args_map.at("reason"),
-              "Missing tiling context object: context_->GetOptionalInputDesc(BETA_INDEX)");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("GetOptionalInputDesc(BETA_INDEX)"), std::string::npos);
 
     // 5. x3Shape 非空但可选 x3Desc 为空（将 IR 输入 4 的实例起点拨至输出槽位，使 Shape 有效而 InputTd 越界返回空）
     auto x3NullHolder = MakeMxContext(&info);
@@ -271,8 +284,10 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, InputDescNullAndAllInputCha
     EXPECT_EQ(x3NullTiling.CheckX3Input(), ge::GRAPH_FAILED);
     errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].args_map.at("reason"),
-              "Missing tiling context object: context_->GetOptionalInputDesc(X3_INDEX)");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("GetOptionalInputDesc(X3_INDEX)"), std::string::npos);
 
     // 6. 将整条 input chain（shape 线 + tensor 线）置空，比真实图模式仅缺 host Tensor 更严苛，基于 InputDesc 仍应通过
     auto graphHolder = MakeMxContext(&info);

@@ -16,6 +16,7 @@
 #include "layer_norm_v4_error_report.h"
 #include "layer_norm_v4_tiling.h"
 #include "error_util.h"
+#include "../../norm_common/op_host/norm_error_report.h"
 #include "exe_graph/runtime/shape.h"
 
 using namespace Ops::Base;
@@ -109,13 +110,12 @@ ge::graphStatus GetCommonShapeAttrsInfo(gert::TilingContext* context, uint64_t c
                         context->GetNodeName(),
                         "GetShapeAttrsInfo: compile info is null; cannot select the empty-reduction template"),
                     return ge::GRAPH_FAILED);
-        OP_CHECK_IF(
-            !compileInfo->isRegBase,
-            ReportInvalidLayerNormV4Shape(
-                context->GetNodeName(), rowSize,
-                "This device cannot reduce a zero-sized normalized dimension. Use positive normalized dimensions "
-                "or a device that supports empty reductions"),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(!compileInfo->isRegBase,
+                    Ops::NN::ErrorReport::UnsupportedCapability(
+                        context->GetNodeName(),
+                        "zero reduction size is only supported on regbase platforms; the current SoC does not support "
+                        "empty-reduction LayerNormV4"),
+                    return ge::GRAPH_FAILED);
     }
 
     commonParams.colSize = colSize;

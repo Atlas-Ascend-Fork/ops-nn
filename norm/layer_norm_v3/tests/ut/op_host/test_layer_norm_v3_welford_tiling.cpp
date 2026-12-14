@@ -146,7 +146,7 @@ TEST_F(LayerNormV3WelfordTilingTest, layer_norm_v3_welford_multi_reduce_tile_len
 }
 
 // 负向：norm 轴(2) 与 params 轴(1) 组合路由 WelfordMultiParams 模板，注入极小 UB 使 tiling 内
-// 切分长度为 0，tiling 失败并经 EZ1008 上报 "... calculated by tiling must be positive, but got 0"。
+// 切分长度为 0，tiling 失败并经 EZ9999 上报 "... calculated by tiling must be positive, but got 0"。
 TEST_F(LayerNormV3WelfordTilingTest, layer_norm_v3_welford_multi_params_tile_length_zero)
 {
     gert::StorageShape x_shape = {{4, 8, 64}, {4, 8, 64}};
@@ -248,7 +248,6 @@ TEST_F(LayerNormV3WelfordTilingTest, layer_norm_v3_welford_multi_params_tile_len
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
     const auto errors = errorManager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1008");
-    EXPECT_NE(errors[0].args_map.at("reason").find("calculated by tiling must be positive, but got 0"),
-              std::string::npos);
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    EXPECT_NE(errors[0].error_message.find("calculated by tiling must be positive, but got 0"), std::string::npos);
 }

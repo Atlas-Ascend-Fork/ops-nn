@@ -83,8 +83,8 @@ ge::graphStatus AddRmsNormDynamicMxQuantRegbaseTilingBase::CheckX3Input()
 
     const gert::CompileTimeTensorDesc* x3Desc = context_->GetOptionalInputDesc(X3_INDEX);
     OP_CHECK_IF(x3Desc == nullptr,
-                Ops::NN::ErrorReport::TilingFailure(
-                    context_->GetNodeName(), "Missing tiling context object: context_->GetOptionalInputDesc(X3_INDEX)"),
+                OP_LOGE(context_->GetNodeName(), "%s",
+                        std::string("Missing tiling context object: context_->GetOptionalInputDesc(X3_INDEX)").c_str()),
                 return ge::GRAPH_FAILED);
     ge::DataType x3Dtype = x3Desc->GetDataType();
     OP_CHECK_IF(x3Dtype != xDtype_,
@@ -150,10 +150,14 @@ ge::graphStatus AddRmsNormDynamicMxQuantRegbaseTilingBase::CheckInputShapeValue(
         const gert::StorageShape* betaShape = context_->GetOptionalInputShape(BETA_INDEX);
         OP_CHECK_IF(
             betaShape == nullptr,
-            Ops::NN::ErrorReport::TilingFailure(
-                context_->GetNodeName(),
-                "Internal tiling state inconsistency: betaFlag=1 from the earlier optional beta shape probe, but "
-                "the optional beta shape is missing at re-query within the same tiling invocation."),
+            OP_LOGE(
+                std::string(context_->GetNodeName() != nullptr ? context_->GetNodeName() : "AddRmsNormDynamicMxQuant")
+                    .c_str(),
+                "%s",
+                std::string(
+                    "Internal tiling state inconsistency: betaFlag=1 from the earlier optional beta shape probe, but "
+                    "the optional beta shape is missing at re-query within the same tiling invocation.")
+                    .c_str()),
             return ge::GRAPH_FAILED);
         OP_CHECK_IF(
             !NormCheck::CheckShapeSame(gammaShape, betaShape, nodeName, "gamma", "beta"),
@@ -173,16 +177,16 @@ ge::graphStatus AddRmsNormDynamicMxQuantRegbaseTilingBase::CheckInputDtype()
     const auto* x2Desc = context_->GetInputDesc(X2_INDEX);
     const auto* gammaDesc = context_->GetInputDesc(GAMMA_INDEX);
     OP_CHECK_IF(x1Desc == nullptr,
-                Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(),
-                                                    "Missing tiling context object: context_->GetInputDesc(X1_INDEX)"),
+                OP_LOGE(context_->GetNodeName(), "%s",
+                        std::string("Missing tiling context object: context_->GetInputDesc(X1_INDEX)").c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(x2Desc == nullptr,
-                Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(),
-                                                    "Missing tiling context object: context_->GetInputDesc(X2_INDEX)"),
+                OP_LOGE(context_->GetNodeName(), "%s",
+                        std::string("Missing tiling context object: context_->GetInputDesc(X2_INDEX)").c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(gammaDesc == nullptr,
-                Ops::NN::ErrorReport::TilingFailure(
-                    context_->GetNodeName(), "Missing tiling context object: context_->GetInputDesc(GAMMA_INDEX)"),
+                OP_LOGE(context_->GetNodeName(), "%s",
+                        std::string("Missing tiling context object: context_->GetInputDesc(GAMMA_INDEX)").c_str()),
                 return ge::GRAPH_FAILED);
     ge::DataType x1Dtype = x1Desc->GetDataType();
     ge::DataType x2Dtype = x2Desc->GetDataType();
@@ -211,8 +215,8 @@ ge::graphStatus AddRmsNormDynamicMxQuantRegbaseTilingBase::CheckInputDtype()
         const auto* betaDesc = context_->GetOptionalInputDesc(BETA_INDEX);
         OP_CHECK_IF(
             betaDesc == nullptr,
-            Ops::NN::ErrorReport::TilingFailure(
-                context_->GetNodeName(), "Missing tiling context object: context_->GetOptionalInputDesc(BETA_INDEX)"),
+            OP_LOGE(context_->GetNodeName(), "%s",
+                    std::string("Missing tiling context object: context_->GetOptionalInputDesc(BETA_INDEX)").c_str()),
             return ge::GRAPH_FAILED);
         ge::DataType betaDtype = betaDesc->GetDataType();
         std::string betaReasonStr = "same as gamma (" + Ops::Base::ToString(static_cast<ge::DataType>(gammaDtype)) +
