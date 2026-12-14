@@ -103,8 +103,8 @@ English | [简体中文](./README.md)
     - numWeights exceeds INT32_MAX(2147483647)
   - When the dimensions of indices after merging axes exceed INT32_INF(2139095040), high performance cannot be guaranteed.
 
-  ## Invocation Description
+## Invocation Description
 
-  | Invocation method | Invocation sample                                                                   | Description                                                           |
-  |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-  | aclnn invocation | [test_aclnn_embedding_dense_grad](./examples/test_aclnn_embedding_dense_grad.cpp) | Invoke the EmbeddingDenseGrad operator through the [aclnnEmbeddingDenseBackward](./docs/aclnnEmbeddingDenseBackward_en.md) API. |
+| Invocation method | Invocation sample                                                                   | Description                                                           |
+|--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
+| aclnn invocation | [test_aclnn_embedding_dense_grad](./examples/test_aclnn_embedding_dense_grad.cpp) | Invoke the EmbeddingDenseGrad operator through the [aclnnEmbeddingDenseBackward](./docs/aclnnEmbeddingDenseBackward_en.md) API. |

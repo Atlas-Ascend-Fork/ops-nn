@@ -1,6 +1,6 @@
 # aclnnEmbeddingDenseBackward
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T16:16:39.726Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T16:13:06.498Z -->
 
 ## Applicable Products
 
@@ -25,138 +25,268 @@
 
 ## Function
 
-Implements the backward computation of [aclnnEmbedding](../../../index/embedding/docs/aclnnEmbedding.md). Accumulates the rows of grad corresponding to the same `indices` into out.
+Implements the backward computation of [aclnnEmbedding](../../../index/embedding/docs/aclnnEmbedding.md), accumulating rows of `grad` corresponding to the same `indices` into `out`.
 
 ## Function Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call "aclnnEmbeddingDenseBackwardGetWorkspaceSize" first to obtain the workspace size required for the computation and the executor that contains the computation process, and then call "aclnnEmbeddingDenseBackward" to execute the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnEmbeddingDenseBackwardGetWorkspaceSize" API to obtain the workspace size required for the computation and the executor containing the computation flow, and then call the "aclnnEmbeddingDenseBackward" API to perform the computation.
 
-- `aclnnStatus aclnnEmbeddingDenseBackwardGetWorkspaceSize(const aclTensor *grad, const aclTensor *indices, uint64_t numWeights, uint64_t paddingIdx, bool scaleGradByFreq, const aclTensor *out, uint64_t *workspaceSize, aclOpExecutor **executor)`
-- `aclnnStatus aclnnEmbeddingDenseBackward(void *workspace, uint64_t workspaceSize, aclOpExecutor *executor, const aclrtStream stream)`
+```cpp
+aclnnStatus aclnnEmbeddingDenseBackwardGetWorkspaceSize(
+ const aclTensor *grad,
+ const aclTensor *indices,
+ uint64_t         numWeights,
+ uint64_t         paddingIdx,
+ bool             scaleGradByFreq,
+ const aclTensor *out,
+ uint64_t        *workspaceSize,
+ aclOpExecutor  **executor)
+```
+
+```cpp
+aclnnStatus aclnnEmbeddingDenseBackward(
+ void             *workspace,
+ uint64_t          workspaceSize,
+ aclOpExecutor    *executor,
+ const aclrtStream stream)
+```
 
 ## aclnnEmbeddingDenseBackwardGetWorkspaceSize
 
-- **Parameters:**
-
-  - grad(aclTensor*, computation input): Original gradient of the data, an aclTensor on the device. Supports 2-8 dimensions. The shape after merging all axes except the last one is the same as the merged shape of indices. Supports [non-contiguous tensor](../../../docs/en/context/non_contiguous_tensor.md), and [data format](../../../docs/en/context/data_format.md) supports ND.
+- **Parameters**
+    <table style="undefined;table-layout: fixed; width: 1409px"><colgroup>
+    <col style="width: 162px">
+    <col style="width: 120px">
+    <col style="width: 265px">
+    <col style="width: 250px">
+    <col style="width: 197px">
+    <col style="width: 114px">
+    <col style="width: 156px">
+    <col style="width: 145px">
+    </colgroup>
+    <thead>
+      <tr>
+        <th>Parameter</th>
+        <th>Input/Output</th>
+        <th>Description</th>
+        <th>Instruction</th>
+        <th>Data Type</th>
+        <th>Data Format</th>
+        <th>Dimension (shape)</th>
+        <th>Non-contiguous Tensor</th>
+      </tr></thead>
+    <tbody>
+      <tr>
+        <td>grad</td>
+        <td>Input</td>
+        <td>Original gradient of the data.</td>
+        <td>When the last axis length is not 0, the product of the dimension sizes except the last axis must equal the total number of elements in indices.</td>
+        <td>BFLOAT16, FLOAT16, FLOAT</td>
+        <td>ND</td>
+        <td>2-8</td>
+        <td>√</td>
+      </tr>
+      <tr>
+        <td>indices</td>
+        <td>Input</td>
+        <td>Index values corresponding to the grad input.</td>
+        <td>Negative indices are not supported. The value range is [0,numWeights-1].</td>
+        <td>FLOAT, FLOAT16, DOUBLE, INT32, INT64, INT16, INT8, UINT8, BOOL</td>
+        <td>ND</td>
+        <td>1-8</td>
+        <td>√</td>
+      </tr>
+      <tr>
+        <td>numWeights</td>
+        <td>Input</td>
+        <td>Size of the first axis of the output tensor.</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+      </tr>
+      <tr>
+        <td>paddingIdx</td>
+        <td>Input</td>
+        <td>Specifies the padding index whose gradient accumulation is skipped.</td>
+        <td>If a valid index is specified, the corresponding row of the output remains 0. This parameter is of the uint64_t type; pass UINT64_MAX (for example, static_cast&lt;uint64_t&gt;(-1) in C++) when no padding index is used.</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+      </tr>
+      <tr>
+        <td>scaleGradByFreq</td>
+        <td>Input</td>
+        <td>Whether to scale the gradient based on the frequency of the corresponding word.</td>
+        <td>If true, the result is scaled by word frequency. If false, no processing is performed.</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+      </tr>
+      <tr>
+        <td>out</td>
+        <td>Output</td>
+        <td>Output of the gradient summation.</td>
+        <td>The data type can be different from that of grad. The result is finally converted to the data type of out.</td>
+        <td>BFLOAT16, FLOAT16, FLOAT</td>
+        <td>ND</td>
+        <td>2<br>The first axis size is numWeights, and the last axis size is the same as that of grad.</td>
+        <td>√</td>
+      </tr>
+      <tr>
+        <td>workspaceSize</td>
+        <td>Output</td>
+        <td>Workspace size to be allocated on the Device side.</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+      </tr>
+      <tr>
+        <td>executor</td>
+        <td>Output</td>
+        <td>Returns the op executor that contains the operator computation flow.</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+      </tr>
+    </tbody></table>
 
     <!-- npu="910" id7 -->
-    - <term>Atlas training products</term>: Data types support FLOAT16 and FLOAT.
+    - <term>Atlas training products</term>: The BFLOAT16 data type is not supported.
+
     <!-- end id7 -->
-    <!-- npu="950,A3,910b" id8 -->
-    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>: The data type supports BFLOAT16, FLOAT16, and FLOAT.
-    <!-- end id8 -->
 
-  - indices(aclTensor*, computation input): Index values corresponding to the grad input, an aclTensor on the device. The value range is [0, numWeights). Supports 1-8 dimensions. Supports [non-contiguous tensor](../../../docs/en/context/non_contiguous_tensor.md), and [data format](../../../docs/en/context/data_format.md) supports ND. Data types support FLOAT, FLOAT16, DOUBLE, INT32, INT64, INT16, INT8, UINT8, and BOOL.
-  - numWeights(uint64_t, computation input): Size of the first axis of the output tensor.
-  - paddingIdx(uint64_t, computation input): Fills the paddingIdx-th row of the output tensor with 0. If paddingIdx is negative, no processing is performed.
-  - scaleGradByFreq(bool, computation input): Specifies whether to scale the gradient based on word occurrence frequency. If true, the result is scaled by word frequency; if false, no processing is performed.
-  - out(aclTensor*, computation output): Output of the gradient summation, an aclTensor on the device. It has 2 dimensions, with the first-axis size of numWeights and the last-axis size the same as that of grad. The data type is the same as that of grad. [Data format](../../../docs/en/context/data_format.md) supports ND only.
-
-    <!-- npu="910" id9 -->
-    - <term>Atlas training products</term>: Data types support FLOAT16 and FLOAT.
-    <!-- end id9 -->
-    <!-- npu="950,A3,910b" id10 -->
-    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>: The data type supports BFLOAT16, FLOAT16, and FLOAT.
-    <!-- end id10 -->
-
-  - workspaceSize(uint64_t *, output parameter): Returns the size of the workspace to be requested on the device.
-  - executor(aclOpExecutor **, output parameter): Returns the op executor that contains the computation flow of the operator.
-
-- **Return value**
+- **Return Value**
 
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
-  ```cpp
-  The first-phase API validates input parameters. An error is reported in the following cases:
-  Returns 161001(ACLNN_ERR_PARAM_NULLPTR): 1. grad, indices, or out is a null pointer.
-  Returns 161002(ACLNN_ERR_PARAM_INVALID): 1. The data type and data format of grad, indices, or out are not supported.
-                                      2. The dimensions of grad and indices exceed 8
-                                      3. The shape of grad and indices does not meet the constraints
-                                      4. The shape of out does not match the deduction result
-  ```
+  The first-phase API performs input parameter validation and returns an error in the following scenarios:
+
+  <table style="undefined;table-layout: fixed; width: 1244px"><colgroup>
+    <col style="width: 276px">
+    <col style="width: 132px">
+    <col style="width: 836px">
+    </colgroup>
+    <thead>
+      <tr>
+      <th>Return Value</th>
+      <th>Error Code</th>
+      <th>Description</th>
+      </tr></thead>
+    <tbody>
+      <tr>
+      <td>ACLNN_ERR_PARAM_NULLPTR</td>
+      <td>161001</td>
+      <td>The passed-in grad, indices, or out is a null pointer.</td>
+      </tr>
+      <tr>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
+      <td>The data type or data format of grad, indices, or out is unsupported.</td>
+      </tr>
+      <tr>
+      <td>The number of dimensions of grad or indices exceeds 8.</td>
+      </tr>
+      <tr>
+      <td>The shapes of grad and indices do not meet the constraints.</td>
+      </tr>
+      <tr>
+      <td>The shape of out does not match the deduced result.</td>
+      </tr>
+    </tbody>
+    </table>
 
 ## aclnnEmbeddingDenseBackward
 
-- **Parameters:**
+- **Parameters**
 
-  <table style="undefined;table-layout: fixed; width: 1151px"><colgroup>
-  <col style="width: 184px">
-  <col style="width: 134px">
-  <col style="width: 833px">
-  </colgroup>
-  <thead>
-    <tr>
+   <table style="undefined;table-layout: fixed; width: 1244px"><colgroup>
+      <col style="width: 200px">
+      <col style="width: 162px">
+      <col style="width: 882px">
+      </colgroup>
+      <thead>
+      <tr>
       <th>Parameter</th>
       <th>Input/Output</th>
       <th>Description</th>
-    </tr></thead>
-  <tbody>
-    <tr>
+      </tr></thead>
+      <tbody>
+      <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address allocated on the device.</td>
-    </tr>
-    <tr>
+      <td>Workspace memory address allocated on the Device side.</td>
+      </tr>
+      <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Size of the workspace allocated on the device, obtained by the first-phase API aclnnEmbeddingDenseBackwardGetWorkspaceSize.</td>
-    </tr>
-    <tr>
+      <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnEmbeddingDenseBackwardGetWorkspaceSize.</td>
+      </tr>
+      <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>Executor that contains the operator computation flow.</td>
-    </tr>
-    <tr>
+      <td>Op executor that contains the operator computation flow.</td>
+      </tr>
+      <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream on which the task is executed.</td>
-    </tr>
-  </tbody>
-  </table>
+      <td>Stream for executing the task.</td>
+      </tr>
+      </tbody>
+    </table>
 
-- **Return value**
+- **Return Value**
 
-  aclnnStatus: Return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
-<!-- npu="910" id11 -->
+- Deterministic computation:
+  - aclnnEmbeddingDenseBackward defaults to a non-deterministic implementation. Deterministic computation can be enabled via aclrtSetSysParamOpt.
+
+<!-- npu="910" id8 -->
 - <term>Atlas training products</term>:
-  - For scenarios where scale is true, if the last dimension of grad is embeddingDim and its size exceeds the specified range, an error is reported. The valid range is as follows:
-    - When indices is int32, the following must be satisfied:
+  - For scenarios where scaleGradByFreq is true, if the last dimension of grad is embeddingDim and its size exceeds the specified range, an error is reported. The valid range is as follows:
+    - When indices is INT32, the following must be satisfied:
 
-      $$
-      embeddingDim < \frac{180192 - countsSize * 4}{36}
-      $$
+    $$
+    embeddingDim < \frac{180192 - countsSize * 4}{36}
+    $$
 
-      - When indices is int64, the following must be satisfied:
+    - When indices is INT64, the following must be satisfied:
 
-      $$
-      embeddingDim < \frac{180192 - countsSize * 8}{20}
-      $$
+    $$
+    embeddingDim < \frac{180192 - countsSize * 8}{20}
+    $$
 
-      - The formula for countsSize is as follows, where coreNum represents the number of AI processor cores:
+    - The formula for countsSize is as follows, where coreNum represents the number of AI processor cores:
 
-      $$
-      countsSize = numWeights / coreNum + numWeights \% coreNum
-      $$
+    $$
+    countsSize = numWeights / coreNum + numWeights \% coreNum
+    $$
 
-<!-- end id11 -->
-<!-- npu="A3,910b" id12 -->
+<!-- end id8 -->
+<!-- npu="A3,910b" id9 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
   - When the parameter shape exceeds the following limits, the output cannot guarantee high precision. If deterministic computation is enabled, high performance also cannot be guaranteed.
     - After grad is coalesced into a two-dimensional shape, the first dimension exceeds INT32_MAX (2147483647).
     - numWeights exceeds INT32_MAX (2147483647).
   - When the dimension of indices after concatenation exceeds INT32_INF (2139095040), high performance cannot be guaranteed.
 
-<!-- end id12 -->
+<!-- end id9 -->
 
 ## Example
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows and is for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
-```Cpp
+```cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -183,7 +313,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
-  // Boilerplate. Resource initialization.
+  // Boilerplate for resource initialization.
   auto ret = aclInit(nullptr);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
   ret = aclrtSetDevice(deviceId);
@@ -197,14 +327,14 @@ template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
                     aclDataType dataType, aclTensor** tensor) {
   auto size = GetShapeSize(shape) * sizeof(T);
-  // Call aclrtMalloc to allocate device-side memory.
+  // Call aclrtMalloc to allocate memory on the device side.
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-  // Call aclrtMemcpy to copy host-side data to device-side memory.
+  // Call aclrtMemcpy to copy data from the host side to the device-side memory.
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // Calculate the strides of the contiguous tensor.
+  // Compute the strides of the contiguous tensor.
   std::vector<int64_t> strides(shape.size(), 1);
   for (int64_t i = shape.size() - 2; i >= 0; i--) {
     strides[i] = shape[i + 1] * strides[i + 1];
@@ -217,14 +347,14 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
 }
 
 int main() {
-  // 1. (Boilerplate) Device/stream initialization. For details, see the acl API manual.
-  // Set deviceId based on the actual device.
+  // 1. (Boilerplate) Initialize the device/stream. For details, see the acl API manual.
+  // Fill in deviceId according to your actual device.
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = Init(deviceId, &stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-  // 2. Construct the inputs and outputs. The construction must be customized based on the API.
+  // 2. Construct the input and output. Customize the construction based on the API.
   uint64_t numWeights = 4;
   uint64_t paddingIdx = 0;
   bool scaleGradByFreq = false;
@@ -252,7 +382,7 @@ int main() {
   ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-  // 3. Call the CANN operator library API. Change it to the specific API name.
+  // 3. Call the CANN operator library API. Replace it with the specific API name.
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
   // Call the first-phase API of aclnnEmbeddingDenseBackward.
@@ -260,7 +390,7 @@ int main() {
                                                     &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnEmbeddingDenseBackwardGetWorkspaceSize failed. ERROR: %d\n", ret);
             return ret);
-  // Request device memory based on the workspaceSize calculated by the first-phase API.
+  // Allocate device memory based on the workspaceSize computed by the first-phase API.
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -270,11 +400,11 @@ int main() {
   ret = aclnnEmbeddingDenseBackward(workspaceAddr, workspaceSize, executor, stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnEmbeddingDenseBackward failed. ERROR: %d\n", ret); return ret);
 
-  // 4. (boilerplate) Synchronously wait for the task execution to finish.
+  // 4. (Boilerplate) Synchronously wait for the task to complete.
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-  // 5. Obtain the output value and copy the result from device memory to the host side. Change it based on the API definition.
+  // 5. Obtain the output values and copy the results from the device memory to the host side. Modify the code based on the specific API definition.
   auto size = GetShapeSize(outShape);
   std::vector<float> resultData(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]),
@@ -285,12 +415,12 @@ int main() {
     LOG_PRINT("resultData[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // 6. Release the aclTensor. Change it based on the API definition.
+  // 6. Destroy the aclTensor. Modify the code based on the specific API definition.
   aclDestroyTensor(gradOutput);
   aclDestroyTensor(indices);
   aclDestroyTensor(out);
 
-  // 7. Release device resources. Modify the code according to the specific API definition.
+  // 7. Release device resources. Modify the code based on the specific API definition.
   aclrtFree(gradOutputDeviceAddr);
   aclrtFree(indicesDeviceAddr);
   aclrtFree(outDeviceAddr);
