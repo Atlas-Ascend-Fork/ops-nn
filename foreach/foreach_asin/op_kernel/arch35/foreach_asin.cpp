@@ -28,12 +28,11 @@ __global__ __aicore__ void foreach_asin(GM_ADDR x, GM_ADDR y, GM_ADDR workspace,
     GET_TILING_DATA_WITH_STRUCT(ForeachAsinTilingData, tilingData, tiling);
 
     const ForeachAsinTilingData* tilingLocal = &tilingData;
-
     if constexpr (schMode == static_cast<uint32_t>(ForeachAsinTilingKey::TILING_KEY_FLOAT)) {
-        NsForeachAsin::Process<float>(x, y, tiling, tilingLocal);
+        NsForeachAsin::Process<float>(x, y, tilingLocal);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachAsinTilingKey::TILING_KEY_FLOAT16)) {
-        NsForeachAsin::Process<half>(x, y, tiling, tilingLocal);
+        NsForeachAsin::Process<half>(x, y, tilingLocal);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachAsinTilingKey::TILING_KEY_BF16)) {
-        NsForeachAsin::Process<bfloat16_t>(x, y, tiling, tilingLocal);
+        NsForeachAsin::Process<bfloat16_t>(x, y, tilingLocal);
     }
 }
