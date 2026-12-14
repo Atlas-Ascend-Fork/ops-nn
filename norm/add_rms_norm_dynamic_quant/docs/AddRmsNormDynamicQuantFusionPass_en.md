@@ -20,10 +20,10 @@ Use case 2: dual-path mode
   <!-- npu="A3,910b" id4 -->
 - Constraints on the output yout of DynamicQuant:
   <!-- npu="910b" id5 -->
-  - Atlas A2 products: yout only supports quantization type int8.
+  - <term>Atlas A2 products</term>: yout only supports quantization type int8.
   <!-- end id5 -->
   <!-- npu="A3" id6 -->
-  - Atlas A3 products: yout only supports quantization type int8.
+  - <term>Atlas A3 products</term>: yout only supports quantization type int8.
   <!-- end id6 -->
   <!-- end id4 -->
 
@@ -33,26 +33,26 @@ Use case 2: dual-path mode
 
 - attr constraint:
   <!-- npu="950" id7 -->
-  - Ascend 950PR&950DT products: dst\_type only supports DT\_INT8, DT\_HIFLOAT8, DT\_FLOAT8\_E4M3FN, and DT\_FLOAT8\_E5M2.
+  - <term>Ascend 950PR&950DT products</term>: dst\_type only supports DT\_INT8, DT\_HIFLOAT8, DT\_FLOAT8\_E4M3FN, and DT\_FLOAT8\_E5M2.
   <!-- end id7 -->
   <!-- npu="910b" id8 -->
-  - Atlas A2 products: dst\_type only supports DT\_INT8.
+  - <term>Atlas A2 products</term>: dst\_type only supports DT\_INT8.
   <!-- end id8 -->
   <!-- npu="A3" id9 -->
-  - Atlas A3 products: dst\_type only supports DT\_INT8.
+  - <term>Atlas A3 products</term>: dst\_type only supports DT\_INT8.
   <!-- end id9 -->
   - In dual-path mode, the dst\_type of DynamicQuant0 and DynamicQuant1 must be the same.
 
 ## Applicable Products
 
 <!-- npu="910b" id1 -->
-Atlas A2 products
+<term>Atlas A2 products</term>
 <!-- end id1 -->
 
 <!-- npu="A3" id2 -->
-Atlas A3 products
+<term>Atlas A3 products</term>
 <!-- end id2 -->
 
 <!-- npu="950" id3 -->
-Ascend 950PR&950DT products
+<term>Ascend 950PR&950DT products</term>
 <!-- end id3 -->

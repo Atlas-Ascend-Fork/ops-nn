@@ -49,7 +49,7 @@ The following parameter descriptions apply to GE graph mode. For the aclnn API p
 ## Constraints
 
 - In GE graph mode, the data types of all inputs and outputs must be the same.
-- Ascend 950PR&950DT products:
+- <term>Ascend 950PR&950DT products</term>:
   - GE graph mode requires `C` to be greater than 0. When `N=0`, all three outputs are empty and no Kernel is dispatched.
   - In GE graph mode, empty tensors containing zero dimensions are not supported when `N` is greater than 0, and no Kernel is dispatched after Host validation fails.
 

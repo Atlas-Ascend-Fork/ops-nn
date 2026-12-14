@@ -87,7 +87,7 @@
     <tr>
       <td>bias</td>
       <td>输入</td>
-      <td>表示用于加法计算的偏移量，对应公式中的`bias`。在Ascend 950上，shape可以与`gamma`或`x1`保持一致。</td>
+      <td>表示用于加法计算的偏移量，对应公式中的`bias`。在<term>Ascend 950PR&950DT系列产品</term>上，shape可以与`gamma`或`x1`保持一致。</td>
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
     </tr>

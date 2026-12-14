@@ -30,7 +30,9 @@
   rstd = \frac{1}{\sqrt{variance + epsilon}}
   $$
 
-  在Ascend 950PR&950DT系列产品上，`epsilon`的取值由输入`x`的类型决定：FP32取`1e-12`，FP16和BF16均取`1e-5`。
+  <!-- npu="950" id7 -->
+  在<term>Ascend 950PR&950DT系列产品</term>上，`epsilon`的取值由输入`x`的类型决定：FP32取`1e-12`，FP16和BF16均取`1e-5`。
+  <!-- end id7 -->
 
   $$
   res\_for\_gamma = (input - mean) \times rstd
@@ -92,7 +94,9 @@ REG_OP(LayerNormGrad)
 | pd_gamma (Tensor) | 必选输出 | 缩放权重`gamma`的梯度，对应公式中的`gradWeightOut`。 | 支持空Tensor；shape与`gamma`一致；数据类型与`gamma`相同。 | float32、float16、bfloat16 | ND | 与`gamma`一致 |
 | pd_beta (Tensor) | 必选输出 | 偏置的梯度，对应公式中的`gradBiasOut`。 | 支持空Tensor；shape与`gamma`一致；数据类型与`gamma`相同。 | float32、float16、bfloat16 | ND | 与`gamma`一致 |
 
+<!-- npu="A3,910b" id8 -->
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：不支持空Tensor。
+<!-- end id8 -->
 
 ## 约束说明
 

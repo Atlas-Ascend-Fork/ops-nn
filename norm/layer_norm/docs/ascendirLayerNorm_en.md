@@ -79,7 +79,9 @@ REG_OP(LayerNorm)
 
 ## Constraints
 
+<!-- npu="950" id7 -->
 - Empty Tensor support: <term>Ascend 950PR&950DT products</term> support empty Tensors.
+<!-- end id7 -->
 - `gamma` and `beta` are both required inputs. Their data types must be the same and be the data type of `x` or float32. The data type of `y` is the same as that of `x`, and the data types of `mean` and `variance` are the same as that of `gamma`.
 - The shapes of `gamma` and `beta` must be the same. After `begin_params_axis` is converted to a non-negative index, the shape of `gamma` must be equal to the shape of `x` from that axis to the last dimension, that is, `begin_params_axis + rank(gamma) = rank(x)` must be satisfied.
 - The shapes of `mean` and `variance` are determined by `begin_norm_axis`: the dimensions before this axis are consistent with `x`, and the dimensions from this axis onwards are all 1.

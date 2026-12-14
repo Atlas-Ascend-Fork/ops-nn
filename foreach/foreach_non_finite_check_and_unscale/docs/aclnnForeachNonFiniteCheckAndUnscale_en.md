@@ -232,7 +232,9 @@ aclnnStatus aclnnForeachNonFiniteCheckAndUnscale(
 
 ## Constraints
 
-- aclnnForeachNonFiniteCheckAndUnscale supports in-place unscaling of non-contiguous scaledGrads on Atlas A2/A3 products. It only checks and updates the elements corresponding to the logical view of each tensor, while the storage data outside the view range remains unchanged.
+<!-- npu="A3,910b" id7 -->
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: aclnnForeachNonFiniteCheckAndUnscale supports in-place unscaling of non-contiguous scaledGrads. It only checks and updates the elements corresponding to the logical view of each tensor, while the storage data outside the view range remains unchanged.
+<!-- end id7 -->
 - foundInf and invScale support single-element sub-views with a non-zero offset that share a larger storage. The original value of foundInf is retained when no non-finite input is detected, and invScale is always read-only. The shape, stride, and offset of each tensor remain unchanged.
 - The caller must ensure that the writable logical elements of the gradients and each writable parameter region do not overlap, and do not overlap with the read region of invScale. Non-overlapping views in shared storage can be used.
 - When scaledGrads or foundInf is shared across multiple calls, the caller must establish the execution order of the streams.

@@ -19,13 +19,13 @@ Scenario 2: This fusion fuses the AddRmsNorm operator, the Reshape operator, and
   <!-- npu="A3,910b,310p" id5 -->
 - In the following forms, the output of Quantize supports only the int8 quantization type.
   <!-- npu="910b" id6 -->
-  - Atlas A2 products
+  - <term>Atlas A2 products</term>
   <!-- end id6 -->
   <!-- npu="310p" id7 -->
-  - Atlas inference products
+  - <term>Atlas inference products</term>
   <!-- end id7 -->
   <!-- npu="A3" id8 -->
-  - Atlas A3 products
+  - <term>Atlas A3 products</term>
   <!-- end id8 -->
   <!-- end id5 -->
 
@@ -37,17 +37,17 @@ Scenario 2: This fusion fuses the AddRmsNorm operator, the Reshape operator, and
 ## Applicable Products
 
 <!-- npu="910b" id1 -->
-Atlas A2 products
+<term>Atlas A2 products</term>
 <!-- end id1 -->
 
 <!-- npu="310p" id2 -->
-Atlas inference products
+<term>Atlas inference products</term>
 <!-- end id2 -->
 
 <!-- npu="A3" id3 -->
-Atlas A3 products
+<term>Atlas A3 products</term>
 <!-- end id3 -->
 
 <!-- npu="950" id4 -->
-Ascend 950PR&950DT products
+<term>Ascend 950PR&950DT products</term>
 <!-- end id4 -->

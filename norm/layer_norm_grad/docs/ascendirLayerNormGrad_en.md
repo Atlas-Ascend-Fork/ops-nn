@@ -90,7 +90,9 @@ REG_OP(LayerNormGrad)
 | pd_gamma (Tensor) | Required output | Gradient of the scaling weight `gamma`, corresponding to `gradWeightOut` in the formula. | Empty tensors are supported; the shape is consistent with `gamma`; the data type is the same as `gamma`. | float32, float16, bfloat16 | ND | Consistent with `gamma` |
 | pd_beta (Tensor) | Required output | Gradient of the bias, corresponding to `gradBiasOut` in the formula. | Empty tensors are supported; the shape is consistent with `gamma`; the data type is the same as `gamma`. | float32, float16, bfloat16 | ND | Consistent with `gamma` |
 
+<!-- npu="A3,910b" id7 -->
 - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: empty tensors are not supported.
+<!-- end id7 -->
 
 ## Constraints
 

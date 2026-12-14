@@ -10,15 +10,15 @@ Fusion Mode 1: Replace the AddLayerNorm operator in the graph with the InplaceAd
 This fusion mode is supported on the following products.
 
 <!-- npu="910b" id2 -->
-Atlas A2 products
+<term>Atlas A2 products</term>
 <!-- end id2 -->
 
 <!-- npu="A3" id3 -->
-Atlas A3 products
+<term>Atlas A3 products</term>
 <!-- end id3 -->
 
 <!-- npu="950" id4 -->
-Ascend 950PR&950DT products
+<term>Ascend 950PR&950DT products</term>
 <!-- end id4 -->
 
 ![](../../../docs/en/figures/inplace_add_layer_norm_fusion_pass_1.png)

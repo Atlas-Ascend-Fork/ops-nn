@@ -56,5 +56,5 @@ After fusion, the inputs of LayerNormV3 are x, gamma, and beta. When gamma and b
 ## Applicable Products
 
 <!-- npu="950" id1 -->
-Ascend 950PR&950DT products
+<term>Ascend 950PR&950DT products</term>
 <!-- end id1 -->

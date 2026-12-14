@@ -22,7 +22,9 @@ English | [简体中文](./README.md)
   rstd = \frac{1}{\sqrt{variance + epsilon}}
   $$
 
-  On Ascend 950PR&950DT products, `epsilon` is `1e-12` when `x` is FP32 and `1e-5` when `x` is FP16 or BF16.
+  <!-- npu="950" id1 -->
+  On <term>Ascend 950PR&950DT products</term>, `epsilon` is `1e-12` when `x` is FP32 and `1e-5` when `x` is FP16 or BF16.
+  <!-- end id1 -->
 
   $$
   res\_for\_gamma = (input - mean) \times rstd

@@ -89,7 +89,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>bias</td>
       <td>Input</td>
-      <td>Offset used for the addition computation, corresponding to `bias` in the formula. On Ascend 950, its shape can match either `gamma` or `x1`.</td>
+      <td>Offset used for the addition computation, corresponding to `bias` in the formula. On <term>Ascend 950PR&950DT products</term>, its shape can match either `gamma` or `x1`.</td>
       <td>FLOAT16, FLOAT32, BFLOAT16</td>
       <td>ND</td>
     </tr>
