@@ -16,6 +16,7 @@
 #include <iostream>
 #include <vector>
 #include <gtest/gtest.h>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "log/log.h"
 #include "kernel_run_context_facker.h"
 
@@ -512,4 +513,19 @@ TEST_F(ScatterElementsV2Tiling, test_tiling_ascendc_indices_data_dtype_not_same)
 
     ExecuteTestCase(ge::DT_INT64, ge::DT_INT32, ge::DT_INT32, shape1, shape2, shape3, 0, "none", tilingKeyValue,
                     expectTilingData, 0, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterElementsV2Tiling, reports_zero_scatter_axis_before_ub_capacity)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+    const gert::StorageShape dataShape = {{2, 3}, {2, 3}};
+    const gert::StorageShape emptyIndices = {{2, 0}, {2, 0}};
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, dataShape, emptyIndices, emptyIndices, 1, "none", 0, "",
+                    1, ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0009");
+    EXPECT_NE(errors[0].error_message.find("scatter axis 1"), std::string::npos);
 }

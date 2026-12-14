@@ -539,3 +539,16 @@ TEST_F(l2_index_test, DAV_3510_l2_test_zero_dim_self_rejected)
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
 }
+
+TEST_F(l2_index_test, bool_mask_has_no_integer_index_bounds_to_check)
+{
+    op::NpuArchManager platform(NpuArch::DAV_2201);
+    const auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    const auto mask = TensorDesc({2}, ACL_BOOL, ACL_FORMAT_ND).Value(std::vector<bool>{true, false});
+    const auto indices = TensorListDesc({mask});
+    const auto output = TensorDesc({1, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndex, INPUT(self, indices), OUTPUT(output));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}

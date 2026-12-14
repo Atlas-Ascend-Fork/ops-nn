@@ -50,7 +50,7 @@ protected:
     void DumpTilingInfo() override;
     ge::graphStatus CheckInputShape();
     ge::graphStatus CheckInputDtype();
-    void SetTilingData();
+    ge::graphStatus SetTilingData();
 
     template <typename T>
     ge::graphStatus GetIntValue(const gert::Tensor* constTensor, gert::Shape& constShape);

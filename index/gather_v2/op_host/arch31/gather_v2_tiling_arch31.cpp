@@ -187,9 +187,15 @@ bool CheckAndUpdateAxisAndBatchdims(const gert::TilingContext* context, int64_t&
     const gert::Shape& xShape = EnsureNotScalar(context->GetInputShape(0)->GetStorageShape());
     const gert::Shape& indiesShape = EnsureNotScalar(context->GetInputShape(1)->GetStorageShape());
     OP_CHECK_IF(params_dims <= 0 || indices_dims <= 0,
-                OP_LOGE("GatherV2:", "GatherV2Tiling: params_dims or indices_dims is 0."), return false);
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                    context->GetNodeName(), "params, indices",
+                    std::to_string(params_dims) + ", " + std::to_string(indices_dims), "Both ranks must be positive"),
+                return false);
 
-    OP_CHECK_IF(axis < -params_dims || axis >= params_dims, OP_LOGE("GatherV2:", "op GatherV2Tiling: axis is invalid"),
+    OP_CHECK_IF(axis < -params_dims || axis >= params_dims,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "axis", std::to_string(axis),
+                    "Expected a value in [" + std::to_string(-params_dims) + ", " + std::to_string(params_dims) + ")"),
                 return false);
 
     if (axis < 0) {
@@ -197,21 +203,31 @@ bool CheckAndUpdateAxisAndBatchdims(const gert::TilingContext* context, int64_t&
     }
 
     if (batch_dims != 0) {
-        OP_CHECK_IF(batch_dims < -indices_dims || batch_dims > indices_dims,
-                    OP_LOGE("GatherV2:", "op GatherV2Tiling: batch_dims is invalid."), return false);
+        OP_CHECK_IF(
+            batch_dims < -indices_dims || batch_dims > indices_dims,
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                context->GetNodeName(), "batch_dims", std::to_string(batch_dims),
+                "Expected a value in [" + std::to_string(-indices_dims) + ", " + std::to_string(indices_dims) + "]"),
+            return false);
         if (batch_dims < 0) {
             batch_dims += indices_dims;
         }
-        OP_CHECK_IF(batch_dims >= params_dims,
-                    OP_LOGE("GatherV2:", "op GatherV2Tiling: batch_dims must be less than rank(params)."),
-                    return false);
-        OP_CHECK_IF(batch_dims > axis,
-                    OP_LOGE("GatherV2:", "op GatherV2Tiling: batch_dims must be less than or equal to axis."),
-                    return false);
+        OP_CHECK_IF(
+            batch_dims >= params_dims,
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "batch_dims", std::to_string(batch_dims),
+                                                  "Expected a value below params rank " + std::to_string(params_dims)),
+            return false);
+        OP_CHECK_IF(
+            batch_dims > axis,
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "batch_dims", std::to_string(batch_dims),
+                                                  "Expected a value at most axis " + std::to_string(axis)),
+            return false);
         for (int64_t i = 0; i < batch_dims; i++) {
             if (xShape.GetDim(i) != indiesShape.GetDim(i)) {
-                OP_LOGE("GatherV2", "op GatherV2Tiling: Params.shape[:batch_dims] "
-                                    "should be equal to indices.shape[:batch_dims].");
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context->GetNodeName(), "indices", Ops::Base::ToString(indiesShape),
+                    "Expected batch axis " + std::to_string(i) + " to have the same size as params (" +
+                        std::to_string(xShape.GetDim(i)) + "), but got " + std::to_string(indiesShape.GetDim(i)));
                 return false;
             }
         }
@@ -269,27 +285,26 @@ bool DoCacheModeAlignCheck(int64_t axis, const GatherV2TilingParams* params, con
     OP_CHECK_IF(
         compile_info->impl_mode != IMPL_MODE_HIGH_PERFORMANCE_VALUE,
         OP_LOGD("GatherV2",
-                "[DoCacheModeAlignCheck] no need simpiling for topn cache, becase current is not high_performance"),
+                "[DoCacheModeAlignCheck] Skipping Top-N cache tiling because high-performance mode is disabled."),
         return false);
     OP_CHECK_IF(params->indices_num <= INDICES_MIN_NUM_FOR_CACHE,
-                OP_LOGD("GatherV2", "[DoCacheModeAlignCheck] no need simpiling for topn cache, but indices_num is %ld",
+                OP_LOGD("GatherV2", "[DoCacheModeAlignCheck] Skipping Top-N cache tiling because indices_num is %ld",
                         params->indices_num),
                 return false);
     OP_CHECK_IF(axis != 0,
-                OP_LOGD("GatherV2", "[DoCacheModeAlignCheck] no need simpiling for topn cache, but axis is %ld", axis),
+                OP_LOGD("GatherV2", "[DoCacheModeAlignCheck] Skipping Top-N cache tiling because axis is %ld", axis),
                 return false);
-    OP_CHECK_IF(
-        compile_info->core_num == 0,
-        OP_LOGD("GatherV2", "[DoCacheModeAlignCheck] no need simpiling for topn cache, but need_core_num is %ld",
-                compile_info->core_num),
-        return false);
+    OP_CHECK_IF(compile_info->core_num == 0,
+                OP_LOGD("GatherV2", "[DoCacheModeAlignCheck] Skipping Top-N cache tiling because need_core_num is %ld",
+                        compile_info->core_num),
+                return false);
 
     // if input param size less than cache n number buffer, no need cache mode
     int64_t cache_n_num_max_size = (compile_info->ub_size - RESERVED_UB_SIZE) / CACHE_MODE_UB_SLICE;
     cache_n_num_max_size = cache_n_num_max_size / BLOCK_SIZE * BLOCK_SIZE;
     OP_CHECK_IF(
         params->params_total * compile_info->params_dsize < cache_n_num_max_size,
-        OP_LOGD("GatherV2", "[DoCacheModeAlignCheck] no need simpiling for topn cache, but cache_n_num_max_size is %ld",
+        OP_LOGD("GatherV2", "[DoCacheModeAlignCheck] Skipping Top-N cache tiling because cache_n_num_max_size is %ld",
                 cache_n_num_max_size),
         return false);
 
@@ -320,9 +335,9 @@ bool DoCacheModeTilingAlign(int64_t axis, GatherV2TilingParams* params, const Ga
     if (params->tail_process_core == 0) {
         params->tail_process_core = params->need_core_num;
     }
-    OP_LOGD("GatherV2", "[DoCacheModeTilingAlign] For the core which blockId < %ld, %ld indices will be process",
+    OP_LOGD("GatherV2", "[DoCacheModeTilingAlign] Cores with block ID below %ld process %ld indices each.",
             params->tail_process_core, params->indices_num_each_core);
-    OP_LOGD("GatherV2", "[DoCacheModeTilingAlign] For the core which blockId >= %ld, %ld indices will be process",
+    OP_LOGD("GatherV2", "[DoCacheModeTilingAlign] Cores with block ID at least %ld process %ld indices each.",
             params->tail_process_core, params->indices_num_remaining);
 
     return true;
@@ -334,23 +349,24 @@ bool DoCacheModeNotAlignCheck(int64_t axis, int64_t one_param_row_size, const Ga
     OP_CHECK_IF(
         compile_info->impl_mode != IMPL_MODE_HIGH_PERFORMANCE_VALUE,
         OP_LOGD("GatherV2",
-                "[DoCacheModeNotAlignCheck] no need simpiling for topn cache, becase current is not high_performance"),
+                "[DoCacheModeNotAlignCheck] Skipping Top-N cache tiling because high-performance mode is disabled."),
         return false);
-    OP_CHECK_IF(compile_info->params_dsize < SUPPORT_PARAM_SIZE,
-                OP_LOGD("GatherV2", "[DoCacheModeNotAlignCheck] params not support uint8/int8, but type size is :%ld",
-                        compile_info->params_dsize),
-                return false);
+    OP_CHECK_IF(
+        compile_info->params_dsize < SUPPORT_PARAM_SIZE,
+        OP_LOGD("GatherV2",
+                "[DoCacheModeNotAlignCheck] Expected a params element size of at least 2 bytes, but got %ld bytes.",
+                compile_info->params_dsize),
+        return false);
     OP_CHECK_IF(
         (one_param_row_size % BLOCK_SIZE == 0),
         OP_LOGD("GatherV2", "[DoCacheModeNotAlignCheck] no need cache mode, but params_row is %ld", params->params_row),
         return false);
-    OP_CHECK_IF(
-        axis != 0,
-        OP_LOGD("GatherV2", "[DoCacheModeNotAlignCheck] no need simpiling for topn cache, but axis is %ld", axis),
-        return false);
+    OP_CHECK_IF(axis != 0,
+                OP_LOGD("GatherV2", "[DoCacheModeNotAlignCheck] Skipping Top-N cache tiling because axis is %ld", axis),
+                return false);
     OP_CHECK_IF(
         compile_info->core_num == 0,
-        OP_LOGD("GatherV2", "[DoCacheModeNotAlignCheck] no need simpiling for topn cache, but need_core_num is %ld",
+        OP_LOGD("GatherV2", "[DoCacheModeNotAlignCheck] Skipping Top-N cache tiling because need_core_num is %ld",
                 compile_info->core_num),
         return false);
     int64_t six_part_ub_size = (compile_info->ub_size - RESERVED_UB_SIZE_2K) / CACHE_MODE_UB_SLICE;
@@ -377,7 +393,7 @@ bool DoCacheModeTilingNotAlian(int64_t axis, GatherV2TilingParams* params, const
     params->indices_num_remaining = params->indices_num / params->need_core_num;
     OP_CHECK_IF(params->indices_num_remaining * one_param_row_size < BLOCK_SIZE,
                 OP_LOGD("GatherV2",
-                        "[DoCacheModeTilingNotAlian] no need simpiling for topn cache, but indices_num_each_core is "
+                        "[DoCacheModeTilingNotAlign] Skipping Top-N cache tiling because indices_num_each_core is "
                         "%ld, params_d_size is %ld, need_core_num is %ld",
                         params->indices_num_remaining, compile_info->params_dsize, params->need_core_num),
                 return false);
@@ -388,9 +404,9 @@ bool DoCacheModeTilingNotAlian(int64_t axis, GatherV2TilingParams* params, const
     }
     params->tiling_mode = TILING_MODE_16;
 
-    OP_LOGD("GatherV2", "[DoCacheModeTilingNotAlian] For the core which blockId < %ld, %ld indices will be process",
+    OP_LOGD("GatherV2", "[DoCacheModeTilingNotAlign] Cores with block ID below %ld process %ld indices each.",
             params->tail_process_core, params->indices_num_each_core);
-    OP_LOGD("GatherV2", "[DoCacheModeTilingNotAlian] For the core which blockId >= %ld, %ld indices will be process",
+    OP_LOGD("GatherV2", "[DoCacheModeTilingNotAlign] Cores with block ID at least %ld process %ld indices each.",
             params->tail_process_core, params->indices_num_remaining);
 
     return true;
@@ -400,24 +416,26 @@ bool DoCpuPreprocessCheck(int64_t axis, int64_t one_param_row_size, int64_t part
                           const GatherV2TilingParams* params, const GatherV2CompileInfo* compile_info)
 {
     OP_CHECK_IF(part_ub_size == 0,
-                OP_LOGD("GatherV2", "[DoCpuPreprocessCheck] no need simpiling for topn cache, but part_ub_size is %ld",
+                OP_LOGD("GatherV2", "[DoCpuPreprocessCheck] Skipping Top-N cache tiling because part_ub_size is %ld",
                         part_ub_size),
                 return false);
-    OP_CHECK_IF(
-        compile_info->is_preprocessed,
-        OP_LOGD("GatherV2", "[DoCpuPreprocessCheck] no need simpiling for topn cache, but is_preprocessed is %d",
-                compile_info->is_preprocessed),
-        return false);
+    OP_CHECK_IF(compile_info->is_preprocessed,
+                OP_LOGD("GatherV2", "[DoCpuPreprocessCheck] Skipping Top-N cache tiling because is_preprocessed is %d",
+                        compile_info->is_preprocessed),
+                return false);
 
     OP_CHECK_IF((compile_info->params_dsize < SUPPORT_PARAM_SIZE) && (one_param_row_size % BLOCK_SIZE != 0),
-                OP_LOGD("GatherV2", "[DoCpuPreprocessCheck] params not support uint8/int8, but type size is :%ld",
-                        one_param_row_size),
+                OP_LOGD("GatherV2",
+                        "[DoCpuPreprocessCheck] Params element size %ld bytes is below %ld bytes and row size %ld "
+                        "bytes is not aligned to %ld bytes.",
+                        compile_info->params_dsize, static_cast<int64_t>(SUPPORT_PARAM_SIZE), one_param_row_size,
+                        static_cast<int64_t>(BLOCK_SIZE)),
                 return false);
     OP_CHECK_IF(axis != 0,
-                OP_LOGD("GatherV2", "[DoCpuPreprocessCheck] no need simpiling for topn cache, but axis is %ld", axis),
+                OP_LOGD("GatherV2", "[DoCpuPreprocessCheck] Skipping Top-N cache tiling because axis is %ld", axis),
                 return false);
     OP_CHECK_IF(compile_info->core_num == 0,
-                OP_LOGD("GatherV2", "[DoCpuPreprocessCheck] no need simpiling for topn cache, but need_core_num is %ld",
+                OP_LOGD("GatherV2", "[DoCpuPreprocessCheck] Skipping Top-N cache tiling because need_core_num is %ld",
                         compile_info->core_num),
                 return false);
     int64_t one_part_ub_size = (compile_info->ub_size - RESERVED_UB_SIZE_2K) / part_ub_size;
@@ -503,7 +521,7 @@ bool DoCacheModeTilingwithCpuPreprocess(int64_t axis, GatherV2TilingParams* para
     OP_CHECK_IF(
         params->indices_num_remaining * one_param_row_size < BLOCK_SIZE,
         OP_LOGD("GatherV2",
-                "[DoCacheModeTilingwithCpuPreprocess] no need simpiling for topn cache, but indices_num_remaining is "
+                "[DoCacheModeTilingwithCpuPreprocess] Skipping Top-N cache tiling because indices_num_remaining is "
                 "%ld, params_dsize is %ld, need_core_num is %ld",
                 params->indices_num_remaining, compile_info->params_dsize, params->need_core_num),
         return false);
@@ -518,11 +536,10 @@ bool DoCacheModeTilingwithCpuPreprocess(int64_t axis, GatherV2TilingParams* para
         params->tiling_mode = TILING_MODE_18;
     }
 
-    OP_LOGD("GatherV2",
-            "[DoCacheModeTilingwithCpuPreprocess] For the core which blockId < %ld, %ld indices will be process",
+    OP_LOGD("GatherV2", "[DoCacheModeTilingwithCpuPreprocess] Cores with block ID below %ld process %ld indices each.",
             params->tail_process_core, params->indices_num_each_core);
     OP_LOGD("GatherV2",
-            "[DoCacheModeTilingwithCpuPreprocess] For the core which blockId >= %ld, %ld indices will be process",
+            "[DoCacheModeTilingwithCpuPreprocess] Cores with block ID at least %ld process %ld indices each.",
             params->tail_process_core, params->indices_num_remaining);
 
     return true;
@@ -550,9 +567,9 @@ static bool DoImplModeTiling(GatherV2TilingParams* params, const GatherV2Compile
     if (params->tail_process_core == 0) {
         params->tail_process_core = params->need_core_num;
     }
-    OP_LOGD("GatherV2", "[DoImplModeTiling] For the core which blockId < %ld, %ld indices will be process",
+    OP_LOGD("GatherV2", "[DoImplModeTiling] Cores with block ID below %ld process %ld indices each.",
             params->tail_process_core, params->indices_num_each_core);
-    OP_LOGD("GatherV2", "[DoImplModeTiling] For the core which blockId >= %ld, %ld indices will be process",
+    OP_LOGD("GatherV2", "[DoImplModeTiling] Cores with block ID at least %ld process %ld indices each.",
             params->tail_process_core, params->indices_num_remaining);
 
     return true;
@@ -562,8 +579,8 @@ static bool DoImplModeTiling(GatherV2TilingParams* params, const GatherV2Compile
 bool BlockAlignForParamsTiling(GatherV2TilingParams* params, int64_t indices_num_per_loop, int64_t res_ub_size,
                                int64_t params_dsize)
 {
-    OP_CHECK_IF(indices_num_per_loop == 0, OP_LOGE("GatherV2:", "indices_num_per_loop = 0 is not support"),
-                return false);
+    OP_CHECK_IF(indices_num_per_loop == 0,
+                OP_LOGE("GatherV2:", "Expected indices_num_per_loop to be positive, but got 0."), return false);
     params->indices_loop_num = params->indices_num_each_core / indices_num_per_loop;
     params->indices_row_num_once = indices_num_per_loop;
     if (params->indices_num_each_core % params->indices_row_num_once != 0) {
@@ -571,18 +588,20 @@ bool BlockAlignForParamsTiling(GatherV2TilingParams* params, int64_t indices_num
     }
 
     params->row_num_once_ub = res_ub_size / (params->params_row * params_dsize);
-    OP_CHECK_IF((params->row_num_once_ub == 0),
-                OP_LOGE("GatherV2:", "Devide by row_num_once_ub[%ld] exception.", params->row_num_once_ub),
-                return false);
+    OP_CHECK_IF(
+        (params->row_num_once_ub == 0),
+        OP_LOGE("GatherV2:", "Expected a positive row_num_once_ub divisor, but got %ld.", params->row_num_once_ub),
+        return false);
     params->inner_loop_num = params->indices_row_num_once / params->row_num_once_ub;
     if (params->indices_row_num_once % params->row_num_once_ub != 0) {
         params->row_num_once_tail_ub = params->indices_row_num_once % params->row_num_once_ub;
     }
 
     params->row_num_last_ub = res_ub_size / (params->params_row * params_dsize);
-    OP_CHECK_IF((params->row_num_last_ub == 0),
-                OP_LOGE("GatherV2:", "Devide by row_num_last_ub[%ld] exception.", params->row_num_last_ub),
-                return false);
+    OP_CHECK_IF(
+        (params->row_num_last_ub == 0),
+        OP_LOGE("GatherV2:", "Expected a positive row_num_last_ub divisor, but got %ld.", params->row_num_last_ub),
+        return false);
     params->inner_loop_num_last = params->indices_row_num_last / params->row_num_last_ub;
     if (params->indices_row_num_last % params->row_num_last_ub != 0) {
         params->row_num_last_tail_ub = params->indices_row_num_last % params->row_num_last_ub;
@@ -595,7 +614,8 @@ bool BlockLessForIndicesTiling(GatherV2TilingParams* params, int64_t indices_num
                                int64_t params_d_size, int64_t block_num)
 {
     OP_CHECK_IF(indices_num_per_loop == 0 || block_num == 0,
-                OP_LOGE("GatherV2:", "indices_num_per_loop or block_num = 0 is not support"), return false);
+                OP_LOGE("GatherV2:", "Expected a positive indices_num_per_loop and block count, but got a zero value."),
+                return false);
     params->indices_loop_num = params->indices_num_each_core / indices_num_per_loop;
     params->indices_row_num_once = indices_num_per_loop;
     if (params->indices_num_each_core % params->indices_row_num_once != 0) {
@@ -606,9 +626,10 @@ bool BlockLessForIndicesTiling(GatherV2TilingParams* params, int64_t indices_num
     if (int(params->row_num_once_ub % block_num) != 0) {
         params->row_num_once_ub = int(params->row_num_once_ub / block_num) * block_num;
     }
-    OP_CHECK_IF((params->row_num_once_ub == 0),
-                OP_LOGE("Gather Tiling:", "Devide by row_num_once_ub[%ld] exception.", params->row_num_once_ub),
-                return false);
+    OP_CHECK_IF(
+        (params->row_num_once_ub == 0),
+        OP_LOGE("Gather Tiling:", "Expected a positive row_num_once_ub divisor, but got %ld.", params->row_num_once_ub),
+        return false);
     params->inner_loop_num = params->indices_row_num_once / params->row_num_once_ub;
     if (params->indices_row_num_once % params->row_num_once_ub != 0) {
         params->row_num_once_tail_ub = params->indices_row_num_once % params->row_num_once_ub;
@@ -623,9 +644,10 @@ bool BlockLessForIndicesTiling(GatherV2TilingParams* params, int64_t indices_num
     if (int(params->row_num_last_ub % block_num) != 0) {
         params->row_num_last_ub = int(params->row_num_last_ub / block_num) * block_num;
     }
-    OP_CHECK_IF((params->row_num_last_ub == 0),
-                OP_LOGE("Gather Tiling:", "Devide by row_num_last_ub[%ld] exception.", params->row_num_last_ub),
-                return false);
+    OP_CHECK_IF(
+        (params->row_num_last_ub == 0),
+        OP_LOGE("Gather Tiling:", "Expected a positive row_num_last_ub divisor, but got %ld.", params->row_num_last_ub),
+        return false);
     params->inner_loop_num_last = params->indices_row_num_last / params->row_num_last_ub;
     if (params->indices_row_num_last % params->row_num_last_ub != 0) {
         params->row_num_last_tail_ub = params->indices_row_num_last % params->row_num_last_ub;
@@ -635,7 +657,6 @@ bool BlockLessForIndicesTiling(GatherV2TilingParams* params, int64_t indices_num
         params->inner_loop_num_last = params->inner_loop_num_last - 1;
         params->row_num_last_tail_ub = params->row_num_last_tail_ub + params->row_num_once_ub;
     }
-    OP_LOGD("gatherv2", "BlockLessForIndicesTiling END");
     return true;
 }
 
@@ -643,8 +664,10 @@ bool BlockLessForIndicesTiling(GatherV2TilingParams* params, int64_t indices_num
 bool BlockLessForParamsTiling(GatherV2TilingParams* params, int64_t indices_num_per_loop, int64_t res_ub_size,
                               int64_t params_dsize, int64_t block_num)
 {
-    OP_CHECK_IF(indices_num_per_loop == 0 || block_num == 0,
-                OP_LOGE("Gather Tiling:", "indices_num_per_loop or block_num = 0 is not support"), return false);
+    OP_CHECK_IF(
+        indices_num_per_loop == 0 || block_num == 0,
+        OP_LOGE("Gather Tiling:", "Expected a positive indices_num_per_loop and block count, but got a zero value."),
+        return false);
     params->indices_loop_num = params->indices_num_each_core / indices_num_per_loop;
     params->indices_row_num_once = indices_num_per_loop;
     if (params->indices_num_each_core % params->indices_row_num_once != 0) {
@@ -655,9 +678,10 @@ bool BlockLessForParamsTiling(GatherV2TilingParams* params, int64_t indices_num_
     if (int(params->row_num_once_ub % block_num) != 0) {
         params->row_num_once_ub = int(params->row_num_once_ub / block_num) * block_num;
     }
-    OP_CHECK_IF((params->row_num_once_ub == 0),
-                OP_LOGE("Gather Tiling:", "Devide by row_num_once_ub[%ld] exception.", params->row_num_once_ub),
-                return false);
+    OP_CHECK_IF(
+        (params->row_num_once_ub == 0),
+        OP_LOGE("Gather Tiling:", "Expected a positive row_num_once_ub divisor, but got %ld.", params->row_num_once_ub),
+        return false);
     params->inner_loop_num = params->indices_row_num_once / params->row_num_once_ub;
     if (params->indices_row_num_once % params->row_num_once_ub != 0) {
         params->row_num_once_tail_ub = params->indices_row_num_once % params->row_num_once_ub;
@@ -672,9 +696,10 @@ bool BlockLessForParamsTiling(GatherV2TilingParams* params, int64_t indices_num_
     if (int(params->row_num_last_ub % block_num) != 0) {
         params->row_num_last_ub = int(params->row_num_last_ub / block_num) * block_num;
     }
-    OP_CHECK_IF((params->row_num_last_ub == 0),
-                OP_LOGE("Gather Tiling:", "Devide by row_num_last_ub[%ld] exception.", params->row_num_last_ub),
-                return false);
+    OP_CHECK_IF(
+        (params->row_num_last_ub == 0),
+        OP_LOGE("Gather Tiling:", "Expected a positive row_num_last_ub divisor, but got %ld.", params->row_num_last_ub),
+        return false);
     params->inner_loop_num_last = params->indices_row_num_last / params->row_num_last_ub;
     if (params->indices_row_num_last % params->row_num_last_ub != 0) {
         params->row_num_last_tail_ub = params->indices_row_num_last % params->row_num_last_ub;
@@ -704,7 +729,7 @@ bool BlockAlignForIndicesTiling(GatherV2TilingParams* params, int64_t indices_nu
                                 int64_t params_d_size)
 {
     if (indices_num_per_loop == 0) {
-        OP_LOGE("gather_v2", "indices_num_per_loop = 0 is not support");
+        OP_LOGE("gather_v2", "Expected indices_num_per_loop to be positive, but got 0.");
         return false;
     }
     params->indices_loop_num = (params->indices_num_each_core) / indices_num_per_loop;
@@ -714,18 +739,20 @@ bool BlockAlignForIndicesTiling(GatherV2TilingParams* params, int64_t indices_nu
     }
 
     params->row_num_once_ub = res_ub_size / ((params->params_row) * params_d_size);
-    OP_CHECK_IF((params->row_num_once_ub == 0),
-                OP_LOGE("Gather Tiling:", "Devide by row_num_once_ub[%ld] exception.", params->row_num_once_ub),
-                return false);
+    OP_CHECK_IF(
+        (params->row_num_once_ub == 0),
+        OP_LOGE("Gather Tiling:", "Expected a positive row_num_once_ub divisor, but got %ld.", params->row_num_once_ub),
+        return false);
     params->inner_loop_num = (params->indices_row_num_once) / (params->row_num_once_ub);
     if ((params->indices_row_num_once) % (params->row_num_once_ub) != 0) {
         params->row_num_once_tail_ub = (params->indices_row_num_once) % (params->row_num_once_ub);
     }
 
     params->row_num_last_ub = res_ub_size / ((params->params_row) * params_d_size);
-    OP_CHECK_IF((params->row_num_last_ub == 0),
-                OP_LOGE("Gather Tiling:", "Devide by row_num_last_ub[%ld] exception.", params->row_num_last_ub),
-                return false);
+    OP_CHECK_IF(
+        (params->row_num_last_ub == 0),
+        OP_LOGE("Gather Tiling:", "Expected a positive row_num_last_ub divisor, but got %ld.", params->row_num_last_ub),
+        return false);
     params->inner_loop_num_last = (params->indices_row_num_last) / (params->row_num_last_ub);
     if ((params->indices_row_num_last) % params->row_num_last_ub != 0) {
         params->row_num_last_tail_ub = (params->indices_row_num_last) % (params->row_num_last_ub);
@@ -1082,7 +1109,9 @@ bool TilingWithoutBatchDims(const gert::TilingContext* context, const GatherV2Co
 bool LargeRowProcess(GatherV2TilingParams* params, const GatherV2CompileInfo* compile_info, int64_t half_ub_params_elem,
                      int64_t half_size_ub)
 {
-    OP_CHECK_IF(half_ub_params_elem == 0, OP_LOGE("GatherV2:", "half_ub_params_elem = 0 is not support"), return false);
+    OP_CHECK_IF(half_ub_params_elem == 0,
+                OP_LOGE("GatherV2:", "Expected half of the UB to hold at least one params element, but it holds none."),
+                return false);
     params->one_row_loop = (params->params_row) / half_ub_params_elem;
     params->one_row_tail = (params->params_row) % half_ub_params_elem;
     int64_t block_num = BLOCK_SIZE / (compile_info->params_dsize);
@@ -1112,7 +1141,8 @@ bool LargeRowProcess(GatherV2TilingParams* params, const GatherV2CompileInfo* co
 bool CalcCacheIndices(GatherV2TilingParams* params, int64_t indices_num_per_loop, int64_t res_ub_size,
                       int64_t params_d_size, int64_t tiling_mode)
 {
-    OP_CHECK_IF(params_d_size == 0, OP_LOGE("GatherV2:", "params_d_size= 0 is not support"), return false);
+    OP_CHECK_IF(params_d_size == 0, OP_LOGE("GatherV2:", "Expected a positive params element size, but got 0 bytes."),
+                return false);
     params->indices_row_num_once = indices_num_per_loop;
     params->row_num_once_ub = res_ub_size / ((params->params_row) * params_d_size);
     int64_t block_num = BLOCK_SIZE / params_d_size;
@@ -1130,9 +1160,10 @@ bool CalcCacheIndices(GatherV2TilingParams* params, int64_t indices_num_per_loop
     if (int((params->row_num_once_ub) % align_unit) != 0) {
         params->row_num_once_ub = int((params->row_num_once_ub) / align_unit) * align_unit;
     }
-    OP_CHECK_IF((params->row_num_once_ub == 0),
-                OP_LOGE("Gather Tiling:", "Devide by row_num_once_ub[%ld] exception.", params->row_num_once_ub),
-                return false);
+    OP_CHECK_IF(
+        (params->row_num_once_ub == 0),
+        OP_LOGE("Gather Tiling:", "Expected a positive row_num_once_ub divisor, but got %ld.", params->row_num_once_ub),
+        return false);
     params->inner_loop_num = (params->indices_row_num_once) / (params->row_num_once_ub);
     if ((params->indices_row_num_once) % (params->row_num_once_ub) != 0) {
         params->row_num_once_tail_ub = (params->indices_row_num_once) % (params->row_num_once_ub);
@@ -1150,7 +1181,8 @@ bool CalcWithBatchDims(GatherV2TilingParams* params, int64_t indices_num_per_loo
                        int64_t params_d_size)
 {
     if (indices_num_per_loop == 0 || params_d_size == 0) {
-        OP_LOGE("gather_v2", "indices_num_per_loop or params_d_size= 0 is not support");
+        OP_LOGE("GatherV2", "Expected positive indices per loop and params element size, but got %ld and %ld bytes.",
+                indices_num_per_loop, params_d_size);
         return false;
     }
     params->indices_loop_num = (params->indices_row) / indices_num_per_loop;
@@ -1172,9 +1204,10 @@ bool CalcWithBatchDims(GatherV2TilingParams* params, int64_t indices_num_per_loo
     if (int((params->row_num_once_ub) % block_num) != 0) {
         params->row_num_once_ub = int((params->row_num_once_ub) / block_num) * block_num;
     }
-    OP_CHECK_IF((params->row_num_once_ub == 0),
-                OP_LOGE("Gather Tiling:", "Devide by row_num_once_ub[%ld] exception.", params->row_num_once_ub),
-                return false);
+    OP_CHECK_IF(
+        (params->row_num_once_ub == 0),
+        OP_LOGE("Gather Tiling:", "Expected a positive row_num_once_ub divisor, but got %ld.", params->row_num_once_ub),
+        return false);
     params->inner_loop_num = (params->indices_row_num_once) / (params->row_num_once_ub);
     if ((params->indices_row_num_once) % (params->row_num_once_ub) != 0) {
         params->row_num_once_tail_ub = (params->indices_row_num_once) % (params->row_num_once_ub);

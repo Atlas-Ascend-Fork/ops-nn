@@ -33,8 +33,7 @@ bool RepeatInterleaveBaseTiling::IsCapable() { return true; }
 ge::graphStatus RepeatInterleaveBaseTiling::GetPlatformInfo()
 {
     auto compileInfo = reinterpret_cast<const RepeatInterleaveCompileInfo*>(context_->GetCompileInfo());
-    OP_CHECK_IF(compileInfo == nullptr, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Missing compile information"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfo == nullptr, OP_LOGE(context_, "Missing compile information"), return ge::GRAPH_FAILED);
     totalCoreNum_ = compileInfo->coreNumAscendc;
     ubSize_ = compileInfo->ubSizeAscendc;
     return ge::GRAPH_SUCCESS;
@@ -54,7 +53,7 @@ int64_t RepeatInterleaveBaseTiling::MergeDimExceptAxis(const gert::Shape& input,
 ge::graphStatus RepeatInterleaveBaseTiling::CheckDtype()
 {
     auto outputYPtr = context_->GetOutputDesc(0);
-    OP_CHECK_IF(outputYPtr == nullptr, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Missing y output descriptor"),
+    OP_CHECK_IF(outputYPtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context_), "output y"),
                 return ge::GRAPH_FAILED);
     auto yDtype = outputYPtr->GetDataType();
 
@@ -171,13 +170,12 @@ ge::graphStatus RepeatInterleaveBaseTiling::GetShapeAttrsInfo()
     repeatShape_ = repeatShapePtr->GetStorageShape();
 
     auto yShapePtr = context_->GetOutputShape(0);
-    OP_CHECK_IF(yShapePtr == nullptr, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Missing y output shape"),
+    OP_CHECK_IF(yShapePtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context_), "output y"),
                 return ge::GRAPH_FAILED);
     yShape_ = yShapePtr->GetStorageShape();
 
     auto* attrs = context_->GetAttrs();
-    OP_CHECK_IF(attrs == nullptr, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Missing runtime attributes"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(attrs == nullptr, OP_LOGE(context_, "Missing runtime attributes"), return ge::GRAPH_FAILED);
 
     auto* attrAxis = attrs->GetAttrPointer<int64_t>(0);
     OP_CHECK_IF(attrAxis == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "axis"),

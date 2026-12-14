@@ -118,10 +118,17 @@ ge::graphStatus ScatterTiling::GetPlatformInfo()
                      ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_9202;
         aivCoreNum = static_cast<int32_t>(ascendcPlatform.GetCoreNumAiv());
 
-        uint64_t ubSizePlatform;
+        uint64_t ubSizePlatform = 0;
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatform);
         ubSize = static_cast<int32_t>(ubSizePlatform);
     }
+    const auto reservedUbBytes = SIMT_RESERVED_SIZE + SIMD_RESERVED_SIZE;
+    OP_CHECK_IF(aivCoreNum <= 0 || ubSize <= reservedUbBytes,
+                OP_LOGE(context_,
+                        "Scatter requires positive AIV core count and UB capacity above %d bytes, got %d "
+                        "cores and %d bytes.",
+                        reservedUbBytes, aivCoreNum, ubSize),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -263,7 +270,7 @@ ge::graphStatus ScatterTiling::CheckNullTensor()
             context_->GetNodeName(), "x and indices",
             (std::to_string(inputOriginShape.GetDimNum()) + " and " + std::to_string(indicesOriginShape.GetDimNum()))
                 .c_str(),
-            "The shape dims of x and indices must greater than 0");
+            "Both x and indices must have positive ranks");
         return ge::GRAPH_FAILED;
     }
 
@@ -364,7 +371,7 @@ ge::graphStatus ScatterTiling::CheckShapes()
             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                 context_->GetNodeName(), "updates and x",
                 (std::to_string(updatesNewShape[DIM2]) + " and " + std::to_string(inputNewShape[DIM2])).c_str(),
-                "when axis is -1, the 3th axis of updates must be equal to the same axis of x");
+                "When axis is -1, the third dimension of updates must match the third dimension of x");
             return ge::GRAPH_FAILED;
         }
     } else {
@@ -829,9 +836,18 @@ ge::graphStatus ScatterTiling::PostTiling()
     context_->SetTilingKey(GetTilingKey());
     context_->SetBlockDim(aivCoreNum);
     size_t* workspaces = context_->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
     workspaces[0] = workspaceSize_;
-    tilingData.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
-    context_->GetRawTilingData()->SetDataSize(tilingData.GetDataSize());
+    auto* rawTilingData = context_->GetRawTilingData();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, rawTilingData);
+    const auto dataSize = tilingData.GetDataSize();
+    const auto capacity = rawTilingData->GetCapacity();
+    OP_CHECK_IF(
+        dataSize > capacity,
+        OP_LOGE(context_, "Tiling data requires %zu bytes, but the buffer capacity is %zu bytes.", dataSize, capacity),
+        return ge::GRAPH_FAILED);
+    tilingData.SaveToBuffer(rawTilingData->GetData(), capacity);
+    rawTilingData->SetDataSize(dataSize);
     return ge::GRAPH_SUCCESS;
 }
 

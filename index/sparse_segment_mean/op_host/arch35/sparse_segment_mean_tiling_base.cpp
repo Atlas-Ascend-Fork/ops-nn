@@ -36,8 +36,8 @@ void SparseSegmentMeanBaseTiling::PrintHardwareData() const
     OP_LOGD("SparseSegmentMeanBaseTiling", "[SparseSegmentMean] PrintHardwareData start running");
 
     std::ostringstream info;
-    info << "hardwareData.ubSize: " << hardwareData.ubSize << std::endl;
-    info << "hardwareData.coreNum: " << hardwareData.coreNum << std::endl;
+    info << "hardwareData.ubSize (bytes): " << hardwareData.ubSize << ", ";
+    info << "hardwareData.coreNum: " << hardwareData.coreNum << ", ";
 
     OP_LOGI("SparseSegmentMean", "%s", info.str().c_str());
 }
@@ -199,16 +199,16 @@ void SparseSegmentMeanBaseTiling::PrintInputData() const
     OP_LOGD("SparseSegmentMeanBaseTiling", "[SparseSegmentMean] enter PrintInputData");
 
     std::ostringstream info;
-    info << "inputData.innerSize: " << inputData.innerSize << std::endl;
-    info << "inputData.gatherSize: " << inputData.gatherSize << std::endl;
-    info << "inputData.segmentNum: " << inputData.segmentNum << std::endl;
-    info << "inputData.outterSize: " << inputData.outterSize << std::endl;
-    info << "inputData.inputDtype: " << inputData.inputDtype << std::endl;
-    info << "inputData.indicesDtype: " << inputData.indicesDtype << std::endl;
-    info << "inputData.segmentIdsDtype: " << inputData.segmentIdsDtype << std::endl;
-    info << "inputData.inputBytes: " << inputData.inputBytes << std::endl;
-    info << "inputData.indicesBytes: " << inputData.indicesBytes << std::endl;
-    info << "inputData.segmentIdsBytes: " << inputData.segmentIdsBytes << std::endl;
+    info << "inputData.innerSize: " << inputData.innerSize << ", ";
+    info << "inputData.gatherSize: " << inputData.gatherSize << ", ";
+    info << "inputData.segmentNum: " << inputData.segmentNum << ", ";
+    info << "inputData.outterSize: " << inputData.outterSize << ", ";
+    info << "inputData.inputDtype: " << inputData.inputDtype << ", ";
+    info << "inputData.indicesDtype: " << inputData.indicesDtype << ", ";
+    info << "inputData.segmentIdsDtype: " << inputData.segmentIdsDtype << ", ";
+    info << "inputData.inputBytes: " << inputData.inputBytes << ", ";
+    info << "inputData.indicesBytes: " << inputData.indicesBytes << ", ";
+    info << "inputData.segmentIdsBytes: " << inputData.segmentIdsBytes << ", ";
 
     OP_LOGI("SparseSegmentMean", "%s", info.str().c_str());
 }

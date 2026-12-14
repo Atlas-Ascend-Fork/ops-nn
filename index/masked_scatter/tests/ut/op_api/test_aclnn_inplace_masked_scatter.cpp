@@ -919,3 +919,15 @@ TEST_F(l2_masked_scatter_test, ascend960_empty_source_with_false_mask)
         EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
     }
 }
+
+TEST_F(l2_masked_scatter_test, empty_self_with_private_source_format_needs_no_workspace)
+{
+    const auto self = TensorDesc({0, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    const auto mask = TensorDesc({0, 16}, ACL_BOOL, ACL_FORMAT_ND);
+    const auto source = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_FRACTAL_NZ);
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+
+    uint64_t workspaceSize = 1;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    EXPECT_EQ(workspaceSize, 0U);
+}

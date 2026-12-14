@@ -41,7 +41,8 @@ struct WithSortedTilingResult {
 void RunWithSortedTilingCase(ge::DataType inputDtype, ge::DataType indicesDtype, gert::StorageShape& inputShape,
                              gert::StorageShape& indicesShape, int64_t axis, const std::string& reduction,
                              int32_t deterministic, WithSortedTilingResult& result,
-                             gert::StorageShape* updates = nullptr, size_t tilingCapacity = 4096)
+                             gert::StorageShape* updates = nullptr, size_t tilingCapacity = 4096,
+                             int64_t coreCount = -1)
 {
     const std::string opType("ScatterElements");
     auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
@@ -80,6 +81,9 @@ void RunWithSortedTilingCase(ge::DataType inputDtype, ge::DataType indicesDtype,
     parseContext->GetPlatformInfo()->SetPlatformRes("version", npuArch);
     ASSERT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
 
+    if (coreCount >= 0) {
+        compileInfo.totalCoreNum = coreCount;
+    }
     auto tilingData = gert::TilingData::CreateCap(tilingCapacity);
     auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
     auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
@@ -407,4 +411,27 @@ TEST(ScatterElementsWithSortedTiling, RejectsShortCopyOnlyTilingBuffer)
     RunWithSortedTilingCase(ge::DT_FLOAT, ge::DT_INT32, dataShape, indicesShape, 0, "add", 1, result, nullptr,
                             shortCapacity);
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}
+
+TEST(ScatterElementsWithSortedTiling, reports_invalid_data_dtype_and_platform_core_count)
+{
+    gert::StorageShape dataShape = {{4, 4}, {4, 4}};
+    gert::StorageShape indicesShape = {{2, 4}, {2, 4}};
+    auto& manager = ErrorManager::GetInstance();
+    WithSortedTilingResult dtypeResult;
+    (void)manager.GetRawErrorMessages();
+    RunWithSortedTilingCase(ge::DT_UNDEFINED, ge::DT_INT32, dataShape, indicesShape, 0, "none", 0, dtypeResult);
+    EXPECT_EQ(dtypeResult.status, ge::GRAPH_FAILED);
+    auto reports = manager.GetRawErrorMessages();
+    ASSERT_FALSE(reports.empty());
+    EXPECT_EQ(reports.front().error_id, "EZ0020");
+
+    WithSortedTilingResult coreResult;
+    RunWithSortedTilingCase(ge::DT_FLOAT, ge::DT_INT32, dataShape, indicesShape, 0, "none", 0, coreResult, nullptr,
+                            4096, 0);
+    EXPECT_EQ(coreResult.status, ge::GRAPH_FAILED);
+    reports = manager.GetRawErrorMessages();
+    ASSERT_FALSE(reports.empty());
+    EXPECT_EQ(reports.front().error_id, "EZ9999");
+    EXPECT_NE(reports.front().error_message.find("positive AIV core count"), std::string::npos);
 }

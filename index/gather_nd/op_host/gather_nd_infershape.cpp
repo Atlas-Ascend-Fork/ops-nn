@@ -35,8 +35,6 @@ static bool CheckGatherNdParamsSize(const gert::InferShapeContext* context, cons
 
 static ge::graphStatus InferShape4GatherNd(gert::InferShapeContext* context)
 {
-    OP_LOGI(context->GetNodeName(), "***runtime2.0 inferShape***");
-    OP_LOGD(context->GetNodeName(), "infershape is begin");
     auto x_shape = context->GetInputShape(INPUT_IDX_X);
     OP_CHECK_NULL_WITH_CONTEXT(context, x_shape);
     int64_t x_real_dim_cnt = x_shape->GetDimNum();

@@ -171,27 +171,27 @@ void IndexFillSimdTiling::DumpTilingInfo()
 {
     IndexFill::IndexFillSimdTilingData* tilingData = context_->GetTilingData<IndexFill::IndexFillSimdTilingData>();
     std::ostringstream info;
-    info << "\n p: " << tilingData->p;
-    info << "\n n: " << tilingData->n;
-    info << "\n q: " << tilingData->q;
-    info << "\n splitQ: " << tilingData->splitQ;
-    info << "\n coreNum: " << coreNum_;
-    info << "\n dtypeSize: " << inputData.dtypeSize;
-    info << "\n usedCoreNum: " << tilingData->usedCoreNum;
-    info << "\n blockFactorPN: " << tilingData->blockFactorPN;
-    info << "\n tailBlockNumPN: " << tilingData->tailBlockNumPN;
-    info << "\n usedCoreNumQ: " << tilingData->usedCoreNumQ;
-    info << "\n blockFactorQ: " << tilingData->blockFactorQ;
-    info << "\n blockTailQ: " << tilingData->blockTailQ;
-    info << "\n ubSize_: " << ubSize_;
-    info << "\n blockFactorUbBufferMask: " << tilingData->blockFactorUbBufferMask;
-    info << "\n blockFactorTileNumQ: " << tilingData->blockFactorTileNumQ;
-    info << "\n blockFactorUbFactorQ: " << tilingData->blockFactorUbFactorQ;
-    info << "\n blockFactorUbTailQ: " << tilingData->blockFactorUbTailQ;
-    info << "\n blockTailUbBufferMask: " << tilingData->blockTailUbBufferMask;
-    info << "\n blockTailTileNumQ: " << tilingData->blockTailTileNumQ;
-    info << "\n blockTailUbFactorQ: " << tilingData->blockTailUbFactorQ;
-    info << "\n blockTailUbTailQ: " << tilingData->blockTailUbTailQ;
+    info << " p: " << tilingData->p;
+    info << " n: " << tilingData->n;
+    info << " q: " << tilingData->q;
+    info << " splitQ: " << tilingData->splitQ;
+    info << " coreNum: " << coreNum_;
+    info << " dtypeSize: " << inputData.dtypeSize;
+    info << " usedCoreNum: " << tilingData->usedCoreNum;
+    info << " blockFactorPN: " << tilingData->blockFactorPN;
+    info << " tailBlockNumPN: " << tilingData->tailBlockNumPN;
+    info << " usedCoreNumQ: " << tilingData->usedCoreNumQ;
+    info << " blockFactorQ: " << tilingData->blockFactorQ;
+    info << " blockTailQ: " << tilingData->blockTailQ;
+    info << " ubSize_: " << ubSize_;
+    info << " blockFactorUbBufferMask: " << tilingData->blockFactorUbBufferMask;
+    info << " blockFactorTileNumQ: " << tilingData->blockFactorTileNumQ;
+    info << " blockFactorUbFactorQ: " << tilingData->blockFactorUbFactorQ;
+    info << " blockFactorUbTailQ: " << tilingData->blockFactorUbTailQ;
+    info << " blockTailUbBufferMask: " << tilingData->blockTailUbBufferMask;
+    info << " blockTailTileNumQ: " << tilingData->blockTailTileNumQ;
+    info << " blockTailUbFactorQ: " << tilingData->blockTailUbFactorQ;
+    info << " blockTailUbTailQ: " << tilingData->blockTailUbTailQ;
     OP_LOGI(context_->GetNodeName(), "IndexFill tilingInfo is: %s", info.str().c_str());
 }
 

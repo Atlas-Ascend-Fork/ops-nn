@@ -28,18 +28,12 @@ constexpr size_t kOutputIndex0 = 0U;
 
 static void ReportInferenceFailure(const char* opName, const std::string& reason)
 {
-    const std::string opNameStr(opName == nullptr ? "nil" : opName);
-    const std::string msg = "Failed to execute operator " + opNameStr + ". Reason: " + reason + ".";
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opNameStr.c_str(), reason.c_str()};
-    OP_LOGE_WITHOUT_REPORT(opNameStr.c_str(), "%s", msg.c_str());
-    REPORT_PREDEFINED_ERR_MSG("EZ1014", msgKey, msgValue);
+    OP_LOGE(opName == nullptr ? "SparseToDense" : opName, "SparseToDense: %s", reason.c_str());
 }
 } // namespace
 
 static ge::graphStatus InferDtypeForSparseToDense(gert::InferDataTypeContext* context)
 {
-    OP_LOGI(context->GetNodeName(), "***runtime2.0 inferDtype***");
     OP_LOGI(context->GetNodeName(), "Begin to do InferDtypeForSparseToDense");
     DataType valuesType = context->GetInputDataType(kInputIndex2);
     OP_CHECK_IF(context->SetOutputDataType(kOutputIndex0, valuesType) != ge::GRAPH_SUCCESS,

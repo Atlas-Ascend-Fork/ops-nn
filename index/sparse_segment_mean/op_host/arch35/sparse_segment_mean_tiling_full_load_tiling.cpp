@@ -174,26 +174,26 @@ void SparseSegmentMeanFullLoadTiling::PrinttilingData() const
     std::ostringstream info;
     SparseSegmentMeanFullLoadTilingData* tilingData = context_->GetTilingData<SparseSegmentMeanFullLoadTilingData>();
 
-    info << "xBufferSize: " << tilingData->xBufferSize << std::endl;
-    info << "indicesBufferSize: " << tilingData->indicesBufferSize << std::endl;
+    info << "xBufferSize: " << tilingData->xBufferSize << ", ";
+    info << "indicesBufferSize: " << tilingData->indicesBufferSize << ", ";
 
-    info << "useSimtMode: " << fullLoadData.useSimtMode << std::endl;
-    info << "threadNumX_: " << tilingData->threadNumX << std::endl;
-    info << "threadNumY_: " << tilingData->threadNumY << std::endl;
+    info << "useSimtMode: " << fullLoadData.useSimtMode << ", ";
+    info << "threadNumX_: " << tilingData->threadNumX << ", ";
+    info << "threadNumY_: " << tilingData->threadNumY << ", ";
 
-    info << "perCoreSegmentNum: " << tilingData->perCoreSegmentNum << std::endl;
-    info << "resSegmentNum: " << tilingData->resSegmentNum << std::endl;
+    info << "perCoreSegmentNum: " << tilingData->perCoreSegmentNum << ", ";
+    info << "resSegmentNum: " << tilingData->resSegmentNum << ", ";
 
-    info << "innerSize: " << tilingData->innerSize << std::endl;
-    info << "gatherSize: " << tilingData->gatherSize << std::endl;
-    info << "segmentNum: " << tilingData->segmentNum << std::endl;
-    info << "outterSize: " << tilingData->outterSize << std::endl;
+    info << "innerSize: " << tilingData->innerSize << ", ";
+    info << "gatherSize: " << tilingData->gatherSize << ", ";
+    info << "segmentNum: " << tilingData->segmentNum << ", ";
+    info << "outterSize: " << tilingData->outterSize << ", ";
 
-    info << "needCoreNum: " << tilingData->needCoreNum << std::endl;
-    info << "normalCoreSegmentNum: " << tilingData->normalCoreSegmentNum << std::endl;
-    info << "secondToLastCoreSegmentNum: " << tilingData->secondToLastCoreSegmentNum << std::endl;
-    info << "lastCoreSegmentNum: " << tilingData->lastCoreSegmentNum << std::endl;
-    info << "specialBlockTiling: " << tilingData->specialBlockTiling << std::endl;
+    info << "needCoreNum: " << tilingData->needCoreNum << ", ";
+    info << "normalCoreSegmentNum: " << tilingData->normalCoreSegmentNum << ", ";
+    info << "secondToLastCoreSegmentNum: " << tilingData->secondToLastCoreSegmentNum << ", ";
+    info << "lastCoreSegmentNum: " << tilingData->lastCoreSegmentNum << ", ";
+    info << "specialBlockTiling: " << tilingData->specialBlockTiling << ", ";
 
     OP_LOGI("Sparse_Segment_Mean_Full_Load", "%s", info.str().c_str());
 }

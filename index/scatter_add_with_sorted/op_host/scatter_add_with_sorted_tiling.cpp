@@ -395,41 +395,28 @@ ge::graphStatus TilingPrepareForScatterAddWithSorted(gert::TilingParseContext* c
     OP_LOGD(context, "TilingPrepareForScatterAddWithSorted start.");
     auto compileInfo = context->GetCompiledInfo<ScatterAddWithSortedCompileInfo>();
     if (compileInfo == nullptr) {
-        const std::vector<const char*> keys = {"opName", "reason"};
-        const std::vector<const char*> values = {context->GetNodeName(),
-                                                 "TilingPrepareForScatterAddWithSorted: compile info storage is null; "
-                                                 "check TilingParse context construction"};
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+        OP_LOGE(context, "ScatterAddWithSorted: tiling compile info is null.");
         return ge::GRAPH_FAILED;
     }
     auto platformInfo = context->GetPlatformInfo();
     if (platformInfo == nullptr) {
-        const std::vector<const char*> keys = {"opName", "reason"};
-        const std::vector<const char*> values = {
-            context->GetNodeName(),
-            "TilingPrepareForScatterAddWithSorted: platform info is null; check platform initialization"};
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+        OP_LOGE(context, "ScatterAddWithSorted: tiling platform info is null.");
         return ge::GRAPH_FAILED;
     }
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     compileInfo->workspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
-    uint64_t ubSizePlatForm;
+    uint64_t ubSizePlatForm = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
-    compileInfo->ubSizePlatForm = static_cast<int64_t>(ubSizePlatForm);
-    if (compileInfo->ubSizePlatForm <= 0) {
-        const std::string reason = "TilingPrepareForScatterAddWithSorted: UB size is " +
-                                   std::to_string(compileInfo->ubSizePlatForm) +
-                                   "; expected > 0 bytes; check platform initialization";
-        const std::vector<const char*> keys = {"opName", "reason"};
-        const std::vector<const char*> values = {context->GetNodeName(), reason.c_str()};
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    compileInfo->ubSizePlatForm = ubSizePlatForm;
+    if (compileInfo->ubSizePlatForm == 0) {
+        OP_LOGE(context, "ScatterAddWithSorted: expected a positive platform UB size, but got 0 bytes.");
         return ge::GRAPH_FAILED;
     }
-    OP_LOGD(context, "ub_size_platform is %lu.", compileInfo->ubSizePlatForm);
+    OP_LOGD(context, "Platform UB size is %lu bytes.", compileInfo->ubSizePlatForm);
     uint64_t totalUbSize = 0;
     platformInfo->GetLocalMemSize(fe::LocalMemType::UB, totalUbSize);
-    OP_LOGD(context, "total_ub_size is %lu.", totalUbSize);
+    OP_LOGD(context, "Total tiling UB size is %lu bytes.", totalUbSize);
     OP_LOGD(context, "TilingPrepareForScatterAddWithSorted end.");
     return ge::GRAPH_SUCCESS;
 }

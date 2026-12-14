@@ -11,9 +11,11 @@
  * \\file test_index_copy.cpp
  * \\brief
  */
+#include <algorithm>
 #include <array>
 #include <vector>
 #include "gtest/gtest.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 
 #include "../../../op_api/aclnn_index_copy.h"
 #include "index/index_put_v2/op_api/index_put_v2.h"
@@ -266,4 +268,24 @@ TEST_F(l2_index_copy_test, aclnnIndexCopy_empty_index_out_of_place)
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 
     ut.TestPrecision();
+}
+
+TEST_F(l2_index_copy_test, scalar_source_requires_exactly_one_index)
+{
+    const auto self = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    const auto index = TensorDesc({2}, ACL_INT64, ACL_FORMAT_ND);
+    const auto source = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(self, int64_t{0}, index, source), OUTPUT(self));
+    auto& manager = ErrorManager::GetInstance();
+    manager.GenWorkStreamIdDefault();
+    (void)manager.GetRawErrorMessages();
+
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    const auto reports = manager.GetRawErrorMessages();
+    const auto firstOpReport = std::find_if(reports.begin(), reports.end(),
+                                            [](const auto& item) { return item.error_id.compare(0, 2, "EZ") == 0; });
+    ASSERT_NE(firstOpReport, reports.end());
+    EXPECT_EQ(firstOpReport->error_id, "EZ1001");
+    EXPECT_NE(firstOpReport->error_message.find("A scalar source requires one index, but got 2"), std::string::npos);
 }

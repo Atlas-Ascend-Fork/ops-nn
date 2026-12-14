@@ -1018,9 +1018,9 @@ TEST_F(AscendGatherNdTest, gather_nd_tiling_7)
 }
 
 // ---------------------------------------------------------------------------
-// 错误码负向UT：覆盖扫描表 7954/7955/7961（推荐码 EZ0026）的外部错误上报路径。
+// 错误码负向UT：覆盖平台资源异常的内部首报及 MixKernel 容量校验。
 // 断言口径：公开返回值 GRAPH_FAILED + ErrorManager 正式首报（GetRawErrorMessages）
-//          + 消息关键字段（参数名/实际值/reason）+ 同一路径首错唯一（仅1条，无内部泛化码残留）。
+//          + 消息关键内容 + 同一路径首错唯一（仅 1 条上报）。
 // ---------------------------------------------------------------------------
 static std::vector<error_message::ErrorItem> PopRawErrorMessages()
 {
@@ -1036,7 +1036,7 @@ static void DumpRawErrorMessages(const std::vector<error_message::ErrorItem>& it
     }
 }
 
-// TilingParse 平台 AIV 核数为 0：EZ0026（7954, TilingPrepare4GatherNd）
+// TilingParse 平台 AIV 核数为 0：EZ9999。
 TEST_F(AscendGatherNdTest, test_tiling_parse_core_num_zero)
 {
     string compile_info_string = R"({
@@ -1080,12 +1080,11 @@ TEST_F(AscendGatherNdTest, test_tiling_parse_core_num_zero)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 首错唯一
-    EXPECT_EQ(errs[0].error_id, "EZ0026");
-    EXPECT_NE(errs[0].error_message.find("core_num"), string::npos);
-    EXPECT_NE(errs[0].error_message.find("core num"), string::npos);
+    EXPECT_EQ(errs[0].error_id, "EZ9999");
+    EXPECT_NE(errs[0].error_message.find("positive platform AIV core count, but got 0"), string::npos);
 }
 
-// TilingParse 平台 UB 大小为 0：EZ0026（7955, TilingPrepare4GatherNd）
+// TilingParse 平台 UB 大小为 0：EZ9999。
 TEST_F(AscendGatherNdTest, test_tiling_parse_ub_size_zero)
 {
     string compile_info_string = R"({
@@ -1129,12 +1128,11 @@ TEST_F(AscendGatherNdTest, test_tiling_parse_ub_size_zero)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 首错唯一
-    EXPECT_EQ(errs[0].error_id, "EZ0026");
-    EXPECT_NE(errs[0].error_message.find("ub_size"), string::npos);
-    EXPECT_NE(errs[0].error_message.find("UB size"), string::npos);
+    EXPECT_EQ(errs[0].error_id, "EZ9999");
+    EXPECT_NE(errs[0].error_message.find("positive platform UB size, but got 0 bytes"), string::npos);
 }
 
-// MixKernel 场景可用 UB 放不下单元素（singleUbProNum == 0）：EZ0026（7961, DoMixKernelOpTiling）
+// MixKernel 单缓冲区可用 UB 放不下一组数据及其索引：EZ9999（DoMixKernelOpTiling）。
 // 路由条件：rank(=2)>1、indicesNum(=1039)>=640、gatherSize*xDtypeSize(=2) <= SIMD_THRES(2048)、
 //          UB_SIZE=34816 -> ubSize_=2048 -> availableSingleBuf=(2048-2048)/2=0 -> singleUbProNum=0
 TEST_F(AscendGatherNdTest, test_tiling_mix_single_ub_pro_num_zero)
@@ -1196,7 +1194,17 @@ TEST_F(AscendGatherNdTest, test_tiling_mix_single_ub_pro_num_zero)
     auto errs = PopRawErrorMessages();
     DumpRawErrorMessages(errs);
     ASSERT_EQ(errs.size(), 1UL); // 首错唯一
-    EXPECT_EQ(errs[0].error_id, "EZ0026");
-    EXPECT_NE(errs[0].error_message.find("singleUbProNum"), string::npos);
-    EXPECT_NE(errs[0].error_message.find("UB size"), string::npos);
+    EXPECT_EQ(errs[0].error_id, "EZ9999");
+    EXPECT_NE(errs[0].error_message.find("available UB size per mixed-kernel buffer is 0 bytes"), string::npos);
+    EXPECT_NE(errs[0].error_message.find("need 10 bytes"), string::npos);
+
+    aicore_spec["ub_size"] = "34832";
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    ClearRawErrorMessages();
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+    errs = PopRawErrorMessages();
+    ASSERT_EQ(errs.size(), 1U);
+    EXPECT_EQ(errs[0].error_id, "EZ0027");
+    EXPECT_NE(errs[0].error_message.find("require 10 bytes"), string::npos);
+    EXPECT_NE(errs[0].error_message.find("holds 8 bytes"), string::npos);
 }

@@ -38,26 +38,22 @@ ge::graphStatus TilingPrepareScatterNdUpdateForAscendC(gert::TilingParseContext*
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compile_info->core_num = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((compile_info->core_num <= 0),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "core_num",
-                                                      std::to_string(compile_info->core_num).c_str(),
-                                                      "the core num obtained from the platform must be positive"),
+                OP_LOGE(context, "ScatterNdUpdate: expected a positive platform AIV core count, but got %ld.",
+                        compile_info->core_num),
                 return ge::GRAPH_FAILED);
-    uint64_t ubSize;
+    uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compile_info->ub_size = static_cast<int64_t>(ubSize);
     OP_CHECK_IF((compile_info->ub_size <= 0),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "ub_size",
-                                                      std::to_string(compile_info->ub_size).c_str(),
-                                                      "the UB size obtained from the platform must be positive"),
+                OP_LOGE(context, "ScatterNdUpdate: expected a positive platform UB size, but got %ld bytes.",
+                        compile_info->ub_size),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
 static ge::graphStatus TilingPrepare4ScatterNdUpdate(gert::TilingParseContext* context)
 {
-    TilingPrepareScatterNdUpdateForAscendC(context);
-    OP_LOGD(context->GetNodeName(), "AscendC TilingPrepare4ScatterNdUpdate success.");
-    return ge::GRAPH_SUCCESS;
+    return TilingPrepareScatterNdUpdateForAscendC(context);
 }
 
 // register tiling interface of the ScatterNdUpdate op.

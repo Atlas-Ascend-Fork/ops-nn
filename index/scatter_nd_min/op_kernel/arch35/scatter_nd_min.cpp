@@ -13,11 +13,11 @@
  * \brief scatter_nd_min kernel
  */
 
-#include "../scatter_nd_common/arch35/scatter_nd_common_simd_sort.h"
-#include "../scatter_nd_common/arch35/scatter_nd_common_simt.h"
-#include "../scatter_nd_common/arch35/scatter_nd_common_simt_sort.h"
-#include "../scatter_nd_common/arch35/scatter_nd_min_tiling_key.h"
-#include "../scatter_nd_common/arch35/scatter_nd_common_base.h"
+#include "../../scatter_nd_common/arch35/scatter_nd_common_simd_sort.h"
+#include "../../scatter_nd_common/arch35/scatter_nd_common_simt.h"
+#include "../../scatter_nd_common/arch35/scatter_nd_common_simt_sort.h"
+#include "../../scatter_nd_common/arch35/scatter_nd_min_tiling_key.h"
+#include "../../scatter_nd_common/arch35/scatter_nd_common_base.h"
 
 using namespace AscendC;
 using namespace ScatterNdCommon;

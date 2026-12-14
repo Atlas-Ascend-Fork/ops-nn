@@ -42,12 +42,14 @@ struct CalParams {
 
 static bool CheckCalParams(const gert::TilingContext* context, const CalParams& cal_params)
 {
-    OP_CHECK_IF(cal_params.indices_size == 0, OP_LOGE(context->GetNodeName(), "indices_size = 0 is not support"),
+    OP_CHECK_IF(cal_params.indices_size == 0,
+                OP_LOGE(context->GetNodeName(), "indices_size is zero but must be positive."), return false);
+    OP_CHECK_IF(cal_params.core_num == 0, OP_LOGE(context->GetNodeName(), "core_num is zero but must be positive."),
                 return false);
-    OP_CHECK_IF(cal_params.core_num == 0, OP_LOGE(context->GetNodeName(), "core_num = 0 is not support"), return false);
-    OP_CHECK_IF(cal_params.var_size == 0, OP_LOGE(context->GetNodeName(), "var_size = 0 is not support"), return false);
+    OP_CHECK_IF(cal_params.var_size == 0, OP_LOGE(context->GetNodeName(), "var_size is zero but must be positive."),
+                return false);
     OP_CHECK_IF(cal_params.var_data_each_block == 0,
-                OP_LOGE(context->GetNodeName(), "var_data_each_block = 0 is not support"), return false);
+                OP_LOGE(context->GetNodeName(), "var_data_each_block is zero but must be positive."), return false);
 
     return true;
 }
@@ -57,16 +59,24 @@ static bool CalRunningParams(const gert::TilingContext* context, ScatterNdAddTil
 {
     int64_t add_size_byte = cal_params.var_size * cal_params.adds_num;
     int64_t half_ub_size = cal_params.ub_size / 2;
-    OP_CHECK_IF(half_ub_size == 0, OP_LOGE(context->GetNodeName(), "half_ub_size = 0 is not support"), return true);
-    OP_CHECK_IF(!CheckCalParams(context, cal_params), OP_LOGE(context->GetNodeName(), "calculation parameters valid!"),
-                return false);
-    OP_CHECK_IF(tiling_data_ptr->indices_last_dim == 0,
-                OP_LOGE(context->GetNodeName(), "tiling_data_ptr->indices_last_dim = 0 is not support"), return true);
-    OP_CHECK_IF(tiling_data_ptr->indices_last_dim == 0,
-                OP_LOGE(context->GetNodeName(), "tiling_data_ptr->indices_last_dim = 0 is not support"), return true);
-    int64_t half_ub_indices_num = half_ub_size / cal_params.indices_size;
-    OP_CHECK_IF(half_ub_indices_num == 0, OP_LOGE(context->GetNodeName(), "half_ub_indices_num = 0 is not support"),
+    OP_CHECK_IF(half_ub_size == 0, OP_LOGE(context->GetNodeName(), "half_ub_size is zero but must be positive."),
                 return true);
+    if (!CheckCalParams(context, cal_params)) {
+        return false;
+    }
+    OP_CHECK_IF(tiling_data_ptr->indices_last_dim == 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "indices last dimension",
+                                                      std::to_string(tiling_data_ptr->indices_last_dim),
+                                                      "The last dimension of indices must be positive"),
+                return true);
+    OP_CHECK_IF(tiling_data_ptr->indices_last_dim == 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "indices last dimension",
+                                                      std::to_string(tiling_data_ptr->indices_last_dim),
+                                                      "The last dimension of indices must be positive"),
+                return true);
+    int64_t half_ub_indices_num = half_ub_size / cal_params.indices_size;
+    OP_CHECK_IF(half_ub_indices_num == 0,
+                OP_LOGE(context->GetNodeName(), "half_ub_indices_num is zero but must be positive."), return true);
     tiling_data_ptr->adds_loop_num = cal_params.add_data_num / (half_ub_size / cal_params.var_size);
     tiling_data_ptr->adds_last_num = cal_params.add_data_num % (half_ub_size / cal_params.var_size);
     tiling_data_ptr->indices_loop_num = (cal_params.indices_num / tiling_data_ptr->indices_last_dim) /
@@ -124,10 +134,11 @@ static bool CalScatterNdHighPerfBranchParams(const gert::TilingContext* context,
         alloc_indice_ubsize = cal_params.ub_size / UB_NEEDCAST_NUM;
     }
 
-    OP_CHECK_IF(alloc_indice_ubsize == 0, OP_LOGE(context->GetNodeName(), "alloc_indice_ubsize = 0 is not support"),
-                return false);
-    OP_CHECK_IF(!CheckCalParams(context, cal_params), OP_LOGE(context->GetNodeName(), "calculation parameters valid!"),
-                return false);
+    OP_CHECK_IF(alloc_indice_ubsize == 0,
+                OP_LOGE(context->GetNodeName(), "alloc_indice_ubsize is zero but must be positive."), return false);
+    if (!CheckCalParams(context, cal_params)) {
+        return false;
+    }
 
     int64_t alloc_ub_indicesnum = 1;
     if (cal_params.add_data_num < UPDATE_ROW_THRESHOLD) {
@@ -172,8 +183,9 @@ static bool TilingCalc4UnAtomicAdd(gert::TilingContext* context, ScatterNdAddTil
         }
     }
 
-    OP_CHECK_IF(!CalRunningParams(context, tiling_data_ptr, cal_params),
-                OP_LOGE(context->GetNodeName(), "calculation running parameters failed!"), return false);
+    if (!CalRunningParams(context, tiling_data_ptr, cal_params)) {
+        return false;
+    }
 
     for (int64_t i = 0; i < VAR_OFFSET_NUM; i++) {
         tiling_data_ptr->var_offset[i] = 0;
@@ -194,10 +206,9 @@ static bool TilingCalc4AtomicAdd(gert::TilingContext* context, ScatterNdAddTilin
                                  CalParams& cal_params, const CalcShapeInfo& calc_shape_info)
 {
     tiling_data_ptr->indices_last_dim = cal_params.indices_last_dim;
-    CalScatterNdHighPerfBranchParams(context, tiling_data_ptr, cal_params, 0);
-    OP_CHECK_IF(!CalScatterNdHighPerfBranchParams(context, tiling_data_ptr, cal_params, 0),
-                OP_LOGE(context->GetNodeName(), "calculate scatter nd high performance branch parameters failed!"),
-                return false);
+    if (!CalScatterNdHighPerfBranchParams(context, tiling_data_ptr, cal_params, 0)) {
+        return false;
+    }
 
     for (int64_t i = 0; i < cal_params.indices_last_dim; i++) {
         tiling_data_ptr->var_offset[i] = 1;
@@ -222,7 +233,7 @@ static bool PrepareCalcData(const gert::TilingContext* context, CalParams& cal_p
     OP_CHECK_IF(compile_info->core_num <= 0 || compile_info->ub_size <= 0 || compile_info->var_size <= 0 ||
                     compile_info->indices_size <= 0,
                 OP_LOGE(context->GetNodeName(),
-                        "core_num, ub_size, var_size, indices_size must be greater to 0, but got %ld, %ld, %ld, %ld",
+                        "core_num, ub_size, var_size, indices_size must be greater than 0, but got %ld, %ld, %ld, %ld",
                         cal_params.core_num, cal_params.ub_size, cal_params.var_size, cal_params.indices_size),
                 return false);
 

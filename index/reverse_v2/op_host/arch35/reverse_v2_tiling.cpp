@@ -411,18 +411,16 @@ static ge::graphStatus TilingPrepareReverseV2ForAscendC(gert::TilingParseContext
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((compileInfo->totalCoreNum <= 0),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "totalCoreNum",
-                                                      std::to_string(compileInfo->totalCoreNum).c_str(),
-                                                      "the core num obtained from the platform must be positive"),
+                OP_LOGE(context, "ReverseV2: expected a positive platform AIV core count, but got %ld.",
+                        compileInfo->totalCoreNum),
                 return ge::GRAPH_FAILED);
-    uint64_t ubSize;
+    uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF((compileInfo->ubSize <= 0),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "ubSize",
-                                                      std::to_string(compileInfo->ubSize).c_str(),
-                                                      "the UB size obtained from the platform must be positive"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (compileInfo->ubSize <= 0),
+        OP_LOGE(context, "ReverseV2: expected a positive platform UB size, but got %ld bytes.", compileInfo->ubSize),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

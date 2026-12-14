@@ -136,23 +136,23 @@ void IndexFillSimdDmaTiling::DumpTilingInfo()
     IndexFill::IndexFillSimdDmaTilingData* tilingData = context_
                                                             ->GetTilingData<IndexFill::IndexFillSimdDmaTilingData>();
     std::ostringstream info;
-    info << "\n p: " << tilingData->p;
-    info << "\n n: " << tilingData->n;
-    info << "\n q: " << tilingData->q;
-    info << "\n coreNum: " << coreNum_;
-    info << "\n dtypeSize: " << inputData.dtypeSize;
-    info << "\n usedCoreNum: " << tilingData->usedCoreNum;
-    info << "\n blockFactorPN: " << tilingData->blockFactorPN;
-    info << "\n tailBlockNumPN: " << tilingData->tailBlockNumPN;
-    info << "\n blockFactorAlignQ: " << tilingData->blockFactorAlignQ;
-    info << "\n ubSize_: " << ubSize_;
-    info << "\n blockFactorUbBufferMask: " << tilingData->blockFactorUbBufferMask;
-    info << "\n indicesUbFactorSizeAlign: " << tilingData->indicesUbFactorSizeAlign;
-    info << "\n indicesUbFactor: " << tilingData->indicesUbFactor;
-    info << "\n normBlockQNumLoop: " << tilingData->normBlockQNumLoop;
-    info << "\n normBlockQNumTail: " << tilingData->normBlockQNumTail;
-    info << "\n tailBlockQNumLoop: " << tilingData->tailBlockQNumLoop;
-    info << "\n tailBlockQNumTail: " << tilingData->tailBlockQNumTail;
+    info << " p: " << tilingData->p;
+    info << " n: " << tilingData->n;
+    info << " q: " << tilingData->q;
+    info << " coreNum: " << coreNum_;
+    info << " dtypeSize: " << inputData.dtypeSize;
+    info << " usedCoreNum: " << tilingData->usedCoreNum;
+    info << " blockFactorPN: " << tilingData->blockFactorPN;
+    info << " tailBlockNumPN: " << tilingData->tailBlockNumPN;
+    info << " blockFactorAlignQ: " << tilingData->blockFactorAlignQ;
+    info << " ubSize_: " << ubSize_;
+    info << " blockFactorUbBufferMask: " << tilingData->blockFactorUbBufferMask;
+    info << " indicesUbFactorSizeAlign: " << tilingData->indicesUbFactorSizeAlign;
+    info << " indicesUbFactor: " << tilingData->indicesUbFactor;
+    info << " normBlockQNumLoop: " << tilingData->normBlockQNumLoop;
+    info << " normBlockQNumTail: " << tilingData->normBlockQNumTail;
+    info << " tailBlockQNumLoop: " << tilingData->tailBlockQNumLoop;
+    info << " tailBlockQNumTail: " << tilingData->tailBlockQNumTail;
 
     OP_LOGI(context_->GetNodeName(), "IndexFill tilingInfo is: %s", info.str().c_str());
 }

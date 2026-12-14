@@ -17,6 +17,7 @@
 #include "tiling/tiling_api.h"
 #include "util/platform_util.h"
 #include "util/math_util.h"
+#include "op_api/op_util.h"
 #include "reverse_v2_tiling.h"
 #include "platform/platform_info.h"
 
@@ -75,12 +76,36 @@ bool ReverseV2Tiling::IsCapable() { return true; }
 
 ge::graphStatus ReverseV2Tiling::DoLibApiTiling() { return ge::GRAPH_SUCCESS; }
 
+template <typename T>
+static ge::graphStatus SaveReverseV2TilingData(gert::TilingContext* context, T& tilingData)
+{
+    auto* rawTilingData = context->GetRawTilingData();
+    OP_CHECK_IF(rawTilingData == nullptr, OP_LOGE(context, "ReverseV2: tiling data buffer is missing."),
+                return ge::GRAPH_FAILED);
+    const size_t required = tilingData.GetDataSize();
+    const size_t capacity = rawTilingData->GetCapacity();
+    OP_CHECK_IF(capacity < required,
+                OP_LOGE(context, "ReverseV2: tiling data needs %zu bytes, but the buffer capacity is %zu bytes.",
+                        required, capacity),
+                return ge::GRAPH_FAILED);
+    tilingData.SaveToBuffer(rawTilingData->GetData(), capacity);
+    rawTilingData->SetDataSize(required);
+    return ge::GRAPH_SUCCESS;
+}
+
 ge::graphStatus ReverseV2Tiling::GetPlatformInfo()
 {
     auto compileInfo = static_cast<const ReverseV2CompileInfo*>(context_->GetCompileInfo());
     OP_CHECK_NULL_WITH_CONTEXT(context_, compileInfo);
     totalCoreNum_ = compileInfo->totalCoreNum;
+    OP_CHECK_IF(totalCoreNum_ <= 0,
+                OP_LOGE(context_, "ReverseV2: expected a positive AIV core count, but got %ld.", totalCoreNum_),
+                return ge::GRAPH_FAILED);
     ubSize_ = compileInfo->ubSize;
+    OP_CHECK_IF(ubSize_ <= RESERVED_UB_SIZE,
+                OP_LOGE(context_, "ReverseV2: platform UB has %ld bytes, but tiling reserve is %ld bytes.", ubSize_,
+                        RESERVED_UB_SIZE),
+                return ge::GRAPH_FAILED);
     ubSize_ -= RESERVED_UB_SIZE;
     return ge::GRAPH_SUCCESS;
 }
@@ -118,18 +143,33 @@ ge::graphStatus ReverseV2Tiling::GetReversedDims()
 {
     auto axis = context_->GetInputTensor(INPUT_AXIS);
     OP_CHECK_NULL_WITH_CONTEXT(context_, axis);
-    int64_t axisShapeSize = axis->GetShapeSize();
-    const T* dimsPtr = axis->GetData<T>();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, dimsPtr);
-    for (int64_t i = 0; i < axisShapeSize; i++) {
-        reversedDims_.push_back(static_cast<int64_t>(dimsPtr[i]));
+    const size_t axisRank = axis->GetStorageShape().GetDimNum();
+    if (axisRank != 1U) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "axis", std::to_string(axisRank).c_str(),
+                                                 "axis dim num must be 1D");
+        return ge::GRAPH_FAILED;
     }
-    // convert negative axis to positive
-    int64_t size = inputShape_.size() > 0 ? inputShape_.size() : DIM1;
-    for (int64_t& num : reversedDims_) {
-        if (num < 0) {
-            num = size + num;
+    const int64_t axisShapeSize = axis->GetShapeSize();
+    const int64_t rank = inputShape_.empty() ? DIM1 : static_cast<int64_t>(inputShape_.size());
+    if (axisShapeSize > rank) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context_->GetNodeName(), "axis", std::to_string(axisShapeSize).c_str(),
+            ("axis size must be less than or equal to input shape dim num " + std::to_string(rank)).c_str());
+        return ge::GRAPH_FAILED;
+    }
+    OP_CHECK_IF(!Ops::Nn::IsConstTensor(axis),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "axis", "non-const",
+                                                      "axis must be a const tensor for ReverseV2 tiling"),
+                return ge::GRAPH_FAILED);
+    const T* dimsPtr = axis->GetData<T>();
+    for (int64_t i = 0; i < axisShapeSize; i++) {
+        const int64_t dim = static_cast<int64_t>(dimsPtr[i]);
+        if (!Ops::Nn::IsDimValid(rank, dim)) {
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "axis", std::to_string(dim).c_str(),
+                                                  Ops::Nn::GenInvalidDimMsg("axis", i, rank, dim).c_str());
+            return ge::GRAPH_FAILED;
         }
+        reversedDims_.push_back(dim < 0 ? dim + rank : dim);
     }
     return ge::GRAPH_SUCCESS;
 }
@@ -177,24 +217,6 @@ ge::graphStatus ReverseV2Tiling::GetShapeAttrsInfo()
     }
     std::vector<int64_t> dimsVec(dimsSet.begin(), dimsSet.end());
     reversedDims_ = dimsVec;
-    // 2. inputShape_ dim num must be greater than or equal to reversedDims_ size
-    if (reversedDims_.size() > inputShape_.size() && !inputShape_.empty()) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            context_->GetNodeName(), "axis", std::to_string(reversedDims_.size()).c_str(),
-            ("axis size must be less than or equal to input shape dim num " + std::to_string(inputShape_.size()))
-                .c_str());
-        return ge::GRAPH_FAILED;
-    }
-    auto axis = context_->GetInputTensor(INPUT_AXIS);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, axis);
-    auto axisShape = axis->GetStorageShape();
-    size_t axisDimNum = axisShape.GetDimNum();
-    // 3. axis must be 1D
-    if (axisDimNum != 1U) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "axis", std::to_string(axisDimNum).c_str(),
-                                                 "axis dim num must be 1D");
-        return ge::GRAPH_FAILED;
-    }
     return ge::GRAPH_SUCCESS;
 }
 
@@ -451,9 +473,7 @@ ge::graphStatus ReverseV2Tiling::PostTiling()
     } else {
         tilingKey_ = mergedInputDimNum + reversedDim + isInputSizeInUint32;
     }
-    tilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
-    context_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());
-    return ge::GRAPH_SUCCESS;
+    return SaveReverseV2TilingData(context_, tilingData_);
 }
 
 void ReverseV2Tiling::DumpTilingInfo()
@@ -587,16 +607,6 @@ static void PrintTilingData4ReverseV2(const gert::TilingContext* context, Tensor
             tilingData.get_tilingKey());
 }
 
-static ge::graphStatus ReverseV2SetTilingData(gert::TilingContext* context, TensorMoveTilingData& tilingData)
-{
-    if (tilingData.GetDataSize() > context->GetRawTilingData()->GetCapacity()) {
-        return ge::GRAPH_FAILED;
-    }
-    tilingData.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
-    context->GetRawTilingData()->SetDataSize(tilingData.GetDataSize());
-    return ge::GRAPH_SUCCESS;
-}
-
 static ge::graphStatus ReverseV2ToTensorMoveTilingForAscendC(gert::TilingContext* context)
 {
     OP_LOGD(context->GetNodeName(), "ReverseV2ToTensorMoveTilingForAscendC running begin.");
@@ -607,18 +617,27 @@ static ge::graphStatus ReverseV2ToTensorMoveTilingForAscendC(gert::TilingContext
     ReverseV2TilingParam tilingParam;
     tilingParam.totalCoreNum = compileInfo->totalCoreNum;
     tilingParam.ubSize = compileInfo->ubSize;
+    OP_CHECK_IF(tilingParam.totalCoreNum <= 0 || tilingParam.ubSize <= 0,
+                OP_LOGE(context,
+                        "ReverseV2: TensorMove needs positive AIV core count and UB size, got %ld cores and "
+                        "%ld bytes.",
+                        tilingParam.totalCoreNum, tilingParam.ubSize),
+                return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(DoTiling4ReverseV2(context, tilingParam) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "Dotiling failed."), return ge::GRAPH_FAILED);
+    const auto status = DoTiling4ReverseV2(context, tilingParam);
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
+    }
 
     // tilingkey由数据类型所占字节(1/2/4/8)*1000 表示
     tilingParam.tilingKey = tilingParam.bytesForOneData * DIGIT_THOUSAND;
 
     TensorMoveTilingData tilingData;
     SetTilingData4ReverseV2(tilingData, tilingParam);
-    OP_CHECK_IF(ReverseV2SetTilingData(context, tilingData) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "ReverseV2SetTilingData set tiling data failed."),
-                return ge::GRAPH_FAILED);
+    const auto saveStatus = SaveReverseV2TilingData(context, tilingData);
+    if (saveStatus != ge::GRAPH_SUCCESS) {
+        return saveStatus;
+    }
     context->SetBlockDim(tilingData.get_usedCoreNum());
     context->SetTilingKey(tilingData.get_tilingKey());
     size_t* workspaces = context->GetWorkspaceSizes(1);

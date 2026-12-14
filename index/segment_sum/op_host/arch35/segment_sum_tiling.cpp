@@ -44,20 +44,16 @@ ge::graphStatus TilingPrepare4SegmentSum(gert::TilingParseContext* context)
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfoPtr->core_num = ascendcPlatform.GetCoreNumAiv();
+    compileInfoPtr->ub_size = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfoPtr->ub_size);
 
-    const char* opName = context->GetNodeName() == nullptr ? "SegmentSum" : context->GetNodeName();
-    OP_CHECK_IF(
-        (compileInfoPtr->core_num <= 0),
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "core_num", std::to_string(compileInfoPtr->core_num).c_str(),
-                                              "The core num from platform must be greater than 0."),
-        return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        (compileInfoPtr->ub_size <= 0),
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "ub_size", std::to_string(compileInfoPtr->ub_size).c_str(),
-                                              "The UB size from platform must be greater than 0."),
-        return ge::GRAPH_FAILED);
-    OP_LOGD(context->GetNodeName(), "TilingPrepare4SegmentSum is end.");
+    OP_CHECK_IF(compileInfoPtr->core_num == 0,
+                OP_LOGE(context, "SegmentSum: expected a positive platform AIV core count, but got 0."),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfoPtr->ub_size == 0,
+                OP_LOGE(context, "SegmentSum: expected a positive platform UB size, but got 0 bytes."),
+                return ge::GRAPH_FAILED);
+    OP_LOGD(context->GetNodeName(), "Finished preparing SegmentSum tiling.");
     return ge::GRAPH_SUCCESS;
 }
 

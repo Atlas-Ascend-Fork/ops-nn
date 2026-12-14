@@ -310,8 +310,10 @@ ge::graphStatus ScatterAddTiling::CheckUpdatesShape(const gert::Shape& varShape,
     uint64_t indicesDimNum = static_cast<uint64_t>(indicesShape.GetDimNum());
     uint64_t updatesDimNum = static_cast<uint64_t>(updatesShape.GetDimNum());
     if (updatesDimNum != indicesDimNum + varDimNum - 1) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(opName_, "updates", std::to_string(updatesDimNum).c_str(),
-                                                 "updatesDimNum must equal indicesDimNum + varDimNum - 1");
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            opName_, "updates", std::to_string(updatesDimNum).c_str(),
+            "Expected updates rank " + std::to_string(indicesDimNum + varDimNum - 1) + " from indices rank " +
+                std::to_string(indicesDimNum) + " and var rank " + std::to_string(varDimNum));
         return ge::GRAPH_FAILED;
     }
     for (uint64_t i = 0; i < indicesDimNum; i++) {
@@ -1124,63 +1126,75 @@ ge::graphStatus ScatterAddTiling::PostTiling()
     auto res = context_->SetLocalMemorySize(ubSize_);
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(opName_, "SetLocalMemorySize ubSize = %lu failed.", ubSize_),
                 return ge::GRAPH_FAILED);
-    tilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
-    context_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());
+    auto* rawTilingData = context_->GetRawTilingData();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, rawTilingData);
+    const auto dataSize = tilingData_.GetDataSize();
+    const auto capacity = rawTilingData->GetCapacity();
+    OP_CHECK_IF(
+        dataSize > capacity,
+        OP_LOGE(context_, "Tiling data requires %zu bytes, but the buffer capacity is %zu bytes.", dataSize, capacity),
+        return ge::GRAPH_FAILED);
+    tilingData_.SaveToBuffer(rawTilingData->GetData(), capacity);
+    rawTilingData->SetDataSize(dataSize);
     return ge::GRAPH_SUCCESS;
 }
 
 void ScatterAddTiling::DumpTilingInfo()
 {
     std::ostringstream info;
-    info << "varShape: " << ToString(tilingData_.get_varShape(), VAR_SHAPE_LENGTH).c_str() << std::endl;
-    info << "blockFactor: " << tilingData_.get_blockFactor() << std::endl;
-    info << "tailBlockFactor: " << tilingData_.get_tailBlockFactor() << std::endl;
-    info << "ubFactor: " << tilingData_.get_ubFactor() << std::endl;
-    info << "tailUbFactor: " << tilingData_.get_tailUbFactor() << std::endl;
-    info << "tailCoreTailUbFactor: " << tilingData_.get_tailCoreTailUbFactor() << std::endl;
-    info << "indicesSize: " << tilingData_.get_indicesSize() << std::endl;
-    info << "indicesUbFactor: " << tilingData_.get_indicesUbFactor() << std::endl;
-    info << "indicesLoopSize: " << tilingData_.get_indicesLoopSize() << std::endl;
-    info << "indicesTailUbFactor: " << tilingData_.get_indicesTailUbFactor() << std::endl;
-    info << "tailCoreIndicesLoopSize: " << tilingData_.get_tailCoreIndicesLoopSize() << std::endl;
-    info << "tailCoreIndicesTailUbFactor: " << tilingData_.get_tailCoreIndicesTailUbFactor() << std::endl;
-    info << "updatesUbFactor: " << tilingData_.get_updatesUbFactor() << std::endl;
-    info << "updatesLoopSize: " << tilingData_.get_updatesLoopSize() << std::endl;
-    info << "updatesTailUbFactor: " << tilingData_.get_updatesTailUbFactor() << std::endl;
-    info << "copyCoreNum: " << tilingData_.get_copyCoreNum() << std::endl;
-    info << "perCoreHandleVar: " << tilingData_.get_perCoreHandleVar() << std::endl;
-    info << "atomicAddCoreNum: " << tilingData_.get_atomicAddCoreNum() << std::endl;
-    info << "perCoreHandleIndices: " << tilingData_.get_perCoreHandleIndices() << std::endl;
-    info << "postAxisSize: " << tilingData_.get_postAxisSize() << std::endl;
-    info << "perCoreHandleCol: " << tilingData_.get_perCoreHandleCol() << std::endl;
-    info << "logicCoreNum: " << tilingData_.get_logicCoreNum() << std::endl;
-    info << "isDeterministic: " << tilingData_.get_isDeterministic() << std::endl;
-    info << "tailCoreHandleCol: " << tilingData_.get_tailCoreHandleCol() << std::endl;
-    info << "tailCoreColsLoopSize: " << tilingData_.get_tailCoreColsLoopSize() << std::endl;
-    info << "tailCoreColsTailUbFactor: " << tilingData_.get_tailCoreColsTailUbFactor() << std::endl;
-    info << "perCoreHandleRows: " << tilingData_.get_perCoreHandleRows() << std::endl;
-    info << "tailCoreHandleRows: " << tilingData_.get_tailCoreHandleRows() << std::endl;
-    info << "rowsInUb: " << tilingData_.get_rowsInUb() << std::endl;
-    info << "deQuantizeCoreNum: " << tilingData_.get_deQuantizeCoreNum() << std::endl;
-    info << "isDeterminTemplate:" << tilingData_.get_isDeterminTemplate() << std::endl;
-    info << "dequantizeBranch:" << tilingData_.get_dequantizeBranch() << std::endl;
-    info << "normBlockIndices:" << tilingData_.get_normBlockIndices() << std::endl;
-    info << "indicesFactor:" << tilingData_.get_indicesFactor() << std::endl;
-    info << "normBlockLoop:" << tilingData_.get_normBlockLoop() << std::endl;
-    info << "tailBlockLoop:" << tilingData_.get_tailBlockLoop() << std::endl;
-    info << "normBlockTail:" << tilingData_.get_normBlockTail() << std::endl;
-    info << "tailBlockTail:" << tilingData_.get_tailBlockTail() << std::endl;
-    info << "sortCoreNum:" << tilingData_.get_sortCoreNum() << std::endl;
-    info << "rowTileNum:" << tilingData_.get_rowTileNum() << std::endl;
-    info << "colTileNum:" << tilingData_.get_colTileNum() << std::endl;
-    info << "normBlockRow:" << tilingData_.get_normBlockRow() << std::endl;
-    info << "tailBlockRow:" << tilingData_.get_tailBlockRow() << std::endl;
-    info << "normBlockCol:" << tilingData_.get_normBlockCol() << std::endl;
-    info << "tailBlockCol:" << tilingData_.get_tailBlockCol() << std::endl;
-    info << "ubFactorRow:" << tilingData_.get_ubFactorRow() << std::endl;
-    info << "ubFactorCol:" << tilingData_.get_ubFactorCol() << std::endl;
-    info << "indicesCastMode: " << tilingData_.get_indicesCastMode() << std::endl;
-    OP_LOGI(opName_, "Tiling inf is: %s", info.str().c_str());
+    info << "varShape: " << ToString(tilingData_.get_varShape(), VAR_SHAPE_LENGTH).c_str() << ", ";
+    info << "blockFactor: " << tilingData_.get_blockFactor() << ", ";
+    info << "tailBlockFactor: " << tilingData_.get_tailBlockFactor() << ", ";
+    info << "ubFactor: " << tilingData_.get_ubFactor() << ", ";
+    info << "tailUbFactor: " << tilingData_.get_tailUbFactor() << ", ";
+    info << "tailCoreTailUbFactor: " << tilingData_.get_tailCoreTailUbFactor() << ", ";
+    info << "indicesSize: " << tilingData_.get_indicesSize() << ", ";
+    info << "indicesUbFactor: " << tilingData_.get_indicesUbFactor() << ", ";
+    info << "indicesLoopSize: " << tilingData_.get_indicesLoopSize() << ", ";
+    info << "indicesTailUbFactor: " << tilingData_.get_indicesTailUbFactor() << ", ";
+    info << "tailCoreIndicesLoopSize: " << tilingData_.get_tailCoreIndicesLoopSize() << ", ";
+    info << "tailCoreIndicesTailUbFactor: " << tilingData_.get_tailCoreIndicesTailUbFactor() << ", ";
+    info << "updatesUbFactor: " << tilingData_.get_updatesUbFactor() << ", ";
+    info << "updatesLoopSize: " << tilingData_.get_updatesLoopSize() << ", ";
+    info << "updatesTailUbFactor: " << tilingData_.get_updatesTailUbFactor();
+    OP_LOGI(opName_, "Tiling data for var, indices and updates: %s", info.str().c_str());
+    info.str("");
+    info << "copyCoreNum: " << tilingData_.get_copyCoreNum() << ", ";
+    info << "perCoreHandleVar: " << tilingData_.get_perCoreHandleVar() << ", ";
+    info << "atomicAddCoreNum: " << tilingData_.get_atomicAddCoreNum() << ", ";
+    info << "perCoreHandleIndices: " << tilingData_.get_perCoreHandleIndices() << ", ";
+    info << "postAxisSize: " << tilingData_.get_postAxisSize() << ", ";
+    info << "perCoreHandleCol: " << tilingData_.get_perCoreHandleCol() << ", ";
+    info << "logicCoreNum: " << tilingData_.get_logicCoreNum() << ", ";
+    info << "isDeterministic: " << tilingData_.get_isDeterministic() << ", ";
+    info << "tailCoreHandleCol: " << tilingData_.get_tailCoreHandleCol() << ", ";
+    info << "tailCoreColsLoopSize: " << tilingData_.get_tailCoreColsLoopSize() << ", ";
+    info << "tailCoreColsTailUbFactor: " << tilingData_.get_tailCoreColsTailUbFactor() << ", ";
+    info << "perCoreHandleRows: " << tilingData_.get_perCoreHandleRows() << ", ";
+    info << "tailCoreHandleRows: " << tilingData_.get_tailCoreHandleRows() << ", ";
+    info << "rowsInUb: " << tilingData_.get_rowsInUb() << ", ";
+    info << "deQuantizeCoreNum: " << tilingData_.get_deQuantizeCoreNum();
+    OP_LOGI(opName_, "Tiling data for core and column splits: %s", info.str().c_str());
+    info.str("");
+    info << "isDeterminTemplate:" << tilingData_.get_isDeterminTemplate() << ", ";
+    info << "dequantizeBranch:" << tilingData_.get_dequantizeBranch() << ", ";
+    info << "normBlockIndices:" << tilingData_.get_normBlockIndices() << ", ";
+    info << "indicesFactor:" << tilingData_.get_indicesFactor() << ", ";
+    info << "normBlockLoop:" << tilingData_.get_normBlockLoop() << ", ";
+    info << "tailBlockLoop:" << tilingData_.get_tailBlockLoop() << ", ";
+    info << "normBlockTail:" << tilingData_.get_normBlockTail() << ", ";
+    info << "tailBlockTail:" << tilingData_.get_tailBlockTail() << ", ";
+    info << "sortCoreNum:" << tilingData_.get_sortCoreNum() << ", ";
+    info << "rowTileNum:" << tilingData_.get_rowTileNum() << ", ";
+    info << "colTileNum:" << tilingData_.get_colTileNum() << ", ";
+    info << "normBlockRow:" << tilingData_.get_normBlockRow() << ", ";
+    info << "tailBlockRow:" << tilingData_.get_tailBlockRow() << ", ";
+    info << "normBlockCol:" << tilingData_.get_normBlockCol() << ", ";
+    info << "tailBlockCol:" << tilingData_.get_tailBlockCol() << ", ";
+    info << "ubFactorRow:" << tilingData_.get_ubFactorRow() << ", ";
+    info << "ubFactorCol:" << tilingData_.get_ubFactorCol() << ", ";
+    info << "indicesCastMode: " << tilingData_.get_indicesCastMode();
+    OP_LOGI(opName_, "Tiling data for sorting and blocks: %s", info.str().c_str());
 }
 
 ge::graphStatus ScatterAddTilingForAscendC(gert::TilingContext* context)

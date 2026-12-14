@@ -231,12 +231,11 @@ bool TensorScatterUpdateFusionPass::MeetRequirements(const std::unique_ptr<Match
                       "Cannot get input x desc; skip fusion.");
     bool isRegbase = IsRegbasePlatform();
     if (isRegbase && (inputDesc0.GetDataType() == ge::DT_STRING || inputDesc0.GetDataType() == ge::DT_COMPLEX128)) {
-        OPS_LOG_D(SUPPORTED_OP_TYPE.c_str(),
-                  "In regbase arch, TensorScatterUpdateFusionPass not support string or complex128, not changed.");
+        OPS_LOG_D(SUPPORTED_OP_TYPE.c_str(), "TensorScatterUpdate fusion skips STRING and COMPLEX128 on RegBase.");
         return false;
     }
     if (!isRegbase && inputDesc0.GetDataType() == ge::DT_BOOL) {
-        OPS_LOG_D(SUPPORTED_OP_TYPE.c_str(), "TensorScatterUpdateFusionPass not support bool, not changed.");
+        OPS_LOG_D(SUPPORTED_OP_TYPE.c_str(), "TensorScatterUpdate fusion skips BOOL.");
         return false;
     }
 

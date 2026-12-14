@@ -65,26 +65,47 @@ void BucketizeV2CascadeTiling::DoBlockTiling()
     blockTail_ = xSize_ - (usedCoreNum_ - 1) * blockFactor_;
 }
 
-void BucketizeV2CascadeTiling::DoUBTiling()
+ge::graphStatus BucketizeV2CascadeTiling::DoUBTiling()
 {
     int64_t inputUbAlignFactor = xDtypeSize_ == sizeof(int64_t) ? B64_LOAD_ONCE_REG_NUM * vRegLength_ : vRegLength_;
     int64_t onceWriteVregNum = yDtypeSize_ == sizeof(int64_t) && xDtypeSize_ <= B16 ?
                                    INDICE_B16_WRITE_B64_ONCE_REG_NUM :
                                    COMMON_WRITE_ONCE_REG_NUM;
     int64_t midOutputUbAlignFactor = onceWriteVregNum * vRegLength_;
-    int64_t ubAvailable = static_cast<int64_t>(ubSize_) - SIMT_DCACHE_SIZE -
-                          DOUBLE_BUFFER * (inputUbAlignFactor + ubBlockSize_) - midOutputUbAlignFactor - ubBlockSize_;
-    ubFactor_ = ubAvailable / (DOUBLE_BUFFER * xDtypeSize_ + (DOUBLE_BUFFER + 1) * yDtypeSize_ + boundDtypeSize_);
+    const int64_t reservedBytes = SIMT_DCACHE_SIZE + DOUBLE_BUFFER * (inputUbAlignFactor + ubBlockSize_) +
+                                  midOutputUbAlignFactor + ubBlockSize_;
+    const int64_t bytesPerElement = DOUBLE_BUFFER * xDtypeSize_ + (DOUBLE_BUFFER + 1) * yDtypeSize_ + boundDtypeSize_;
+    const int64_t ubAvailable = static_cast<int64_t>(ubSize_) - reservedBytes;
+    if (ubAvailable < bytesPerElement) {
+        if (ubSize_ <= SIMT_DCACHE_SIZE) {
+            OP_LOGE(context_, "BucketizeV2 requires UB capacity above the %ld-byte cache reservation, got %u bytes.",
+                    SIMT_DCACHE_SIZE, ubSize_);
+        } else {
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                Ops::Base::GetOpInfo(context_), "x dtype, boundaries dtype, y dtype",
+                Ops::Base::ToString(xDtype_) + ", " + Ops::Base::ToString(boundDtype_) + ", " +
+                    Ops::Base::ToString(yDtype_),
+                "This dtype combination requires at least " + std::to_string(reservedBytes + bytesPerElement) +
+                    " UB bytes for one element, but the platform provides " + std::to_string(ubSize_) + " bytes");
+        }
+        return ge::GRAPH_FAILED;
+    }
+    ubFactor_ = ubAvailable / bytesPerElement;
 
     inUbSize_ = Ops::Base::CeilAlign(ubFactor_ * xDtypeSize_, inputUbAlignFactor);
     outUbSize_ = Ops::Base::CeilAlign(ubFactor_ * yDtypeSize_, ubBlockSize_);
     midOutUbSize_ = Ops::Base::CeilAlign(ubFactor_ * yDtypeSize_, midOutputUbAlignFactor);
     boundBufSize_ = Ops::Base::CeilAlign(ubFactor_ * boundDtypeSize_, ubBlockSize_);
     int64_t maxBoundSampleSize = boundBufSize_ / boundDtypeSize_ - 1;
+    OP_CHECK_IF(maxBoundSampleSize <= 0,
+                OP_LOGE(context_, "BucketizeV2 cascade boundary buffer needs at least %ld bytes, but got %ld bytes.",
+                        2 * boundDtypeSize_, boundBufSize_),
+                return ge::GRAPH_FAILED);
     sampleRatio_ = Ops::Base::CeilDiv(boundSize_, maxBoundSampleSize);
     sampleBoundSize_ = Ops::Base::CeilDiv(boundSize_, sampleRatio_) + 1;
     outerMaxIter_ = GetUpLog2(sampleBoundSize_);
     innerMaxIter_ = GetUpLog2(sampleRatio_ + 1);
+    return ge::GRAPH_SUCCESS;
 }
 
 void BucketizeV2CascadeTiling::SetTilingData()
@@ -111,7 +132,10 @@ ge::graphStatus BucketizeV2CascadeTiling::DoOpTiling()
     ubBlockSize_ = static_cast<int64_t>(Ops::Base::GetUbBlockSize(context_));
     vRegLength_ = static_cast<int64_t>(Ops::Base::GetVRegSize(context_));
     DoBlockTiling();
-    DoUBTiling();
+    const auto status = DoUBTiling();
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
+    }
     SetTilingData();
     return ge::GRAPH_SUCCESS;
 }

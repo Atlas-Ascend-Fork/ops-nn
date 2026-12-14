@@ -87,7 +87,7 @@ static bool CheckDtypeValid(aclTensor* varRef, const aclTensor* indices, const a
     OP_CHECK_DTYPE_NOT_SUPPORT(indices, INDEX_DTYPE_SUPPORT_LIST, return false);
     // varRef和updates的数据类型要一致
     if (varRef->GetDataType() != updates->GetDataType()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "updates dtype %s should be in same with varRef dtype %s.",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "updates dtype %s must match varRef dtype %s.",
                 op::ToString(updates->GetDataType()).GetString(), op::ToString(varRef->GetDataType()).GetString());
         return false;
     }
@@ -131,7 +131,7 @@ static bool CheckContiguousSupport(aclTensor* varRef, const aclTensor* updates)
     auto varIsNonCon = IsNonContiguous(varRef);
     auto updatesIsNonCon = IsNonContiguous(updates);
     if (varRef->GetDataType() == Ops::NN::DT_HIFLOAT4 && (varIsNonCon || updatesIsNonCon)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "varRef and updates dtype is hifloat4, non-continuous is not supported.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "HiFloat4 varRef and updates must be contiguous.");
         return false;
     }
 

@@ -59,10 +59,8 @@ static std::string ToString(const T* value, size_t size)
 ge::graphStatus ScatterAddWithSortedBaseTiling::GetPlatformInfo()
 {
     auto platformInfo = context_->GetPlatformInfo();
-    OP_CHECK_IF(
-        platformInfo == nullptr,
-        OP_LOGE_FOR_INVALID_CONFIG_WITH_REASON(opName, "tiling", "platform_info", "null", "fail to get platform info"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(platformInfo == nullptr, OP_LOGE(opName, "ScatterAddWithSorted: tiling platform info is null."),
+                return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     // 960系列NPU架构号为9201/9202，兼容看护环境的旧op_common无开放常量，直接比较架构号数值
     static constexpr uint64_t ASCEND960_NPU_ARCH = 9201;
@@ -70,7 +68,8 @@ ge::graphStatus ScatterAddWithSortedBaseTiling::GetPlatformInfo()
     isAscend96_ = static_cast<uint64_t>(ascendcPlatform.GetCurNpuArch()) == ASCEND960_NPU_ARCH ||
                   static_cast<uint64_t>(ascendcPlatform.GetCurNpuArch()) == ASCEND960PR_NPU_ARCH;
     auto aivNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((aivNum <= 0), OP_LOGE_FOR_INVALID_VALUE(opName, "aivNum", std::to_string(aivNum).c_str(), "> 0"),
+    OP_CHECK_IF(aivNum == 0,
+                OP_LOGE(opName, "ScatterAddWithSorted: expected a positive platform AIV core count, but got 0."),
                 return ge::GRAPH_FAILED);
     totalCoreNum_ = aivNum;
     uint64_t ubSizePlatForm = 0;

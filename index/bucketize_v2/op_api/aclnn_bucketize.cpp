@@ -122,8 +122,9 @@ aclnnStatus aclnnBucketizeGetWorkspaceSize(const aclTensor* self, const aclTenso
 
     if (!Ops::NN::AclnnUtil::IsRegbase()) {
         auto socVersion = GetCurrentPlatformInfo().GetSocVersion();
-        const std::string reason = std::string("Unsupported SoC=") + ToString(socVersion).GetString() +
-                                   "; supported: Regbase; kernel=BucketizeV2";
+        const std::string reason = std::string("SoC ") + ToString(socVersion).GetString() +
+                                   " does not support aclnnBucketize. Run the operator on a supported product such "
+                                   "as Ascend 950PR or Ascend 950DT.";
         const std::vector<const char*> keys = {"opName", "reason"};
         const std::vector<const char*> values = {"BucketizeV2", reason.c_str()};
         REPORT_PREDEFINED_ERR_MSG("EZ1009", keys, values);

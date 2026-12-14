@@ -38,12 +38,7 @@ constexpr uint64_t WORKSPACE_SIZE = 0;
 namespace {
 void ReportMissingTilingObject(const char* functionName, const char* objectName)
 {
-    const std::string reason = std::string(functionName) + ": framework-provided " + objectName +
-                               " is nullptr; check framework context construction";
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {"LinearIndexV2", reason.c_str()};
-    OP_LOGE_WITHOUT_REPORT("LinearIndexV2", "%s", reason.c_str());
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    OP_LOGE("LinearIndexV2", "LinearIndexV2 %s: framework object %s is null.", functionName, objectName);
 }
 } // namespace
 
@@ -183,24 +178,15 @@ ge::graphStatus LinearIndexV2Tiling::Init()
             OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON("LinearIndexV2", "indices_list", "0",
                                                       "at least one indices tensor must contain elements");
         } else {
-            const std::string reason = "Tiling requires a positive AIV core count; actual=" +
-                                       std::to_string(compileInfo->totalCoreNum);
-            const std::vector<const char*> keys = {"opName", "reason"};
-            const std::vector<const char*> values = {"LinearIndexV2", reason.c_str()};
-            OP_LOGE_WITHOUT_REPORT("LinearIndexV2", "%s", reason.c_str());
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+            OP_LOGE(opName_, "LinearIndexV2: expected a positive platform AIV core count, but got 0.");
         }
         return ge::GRAPH_FAILED;
     }
 
     // 2. 计算ub内一次最多能存放的数据量
     if (compileInfo->ubSizePlatForm < static_cast<uint64_t>(SCALE_SPACE + MIN_UB_SIZE)) {
-        const std::string reason = "Tiling requires platform UB bytes >= " + std::to_string(SCALE_SPACE + MIN_UB_SIZE) +
-                                   "; actual=" + std::to_string(compileInfo->ubSizePlatForm);
-        const std::vector<const char*> keys = {"opName", "reason"};
-        const std::vector<const char*> values = {"LinearIndexV2", reason.c_str()};
-        OP_LOGE_WITHOUT_REPORT("LinearIndexV2", "%s", reason.c_str());
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+        OP_LOGE(opName_, "LinearIndexV2: platform UB size is %lu bytes. Tiling requires at least %ld bytes.",
+                compileInfo->ubSizePlatForm, SCALE_SPACE + MIN_UB_SIZE);
         return ge::GRAPH_FAILED;
     }
     ubSize_ = compileInfo->ubSizePlatForm - SCALE_SPACE;
@@ -289,21 +275,17 @@ ge::graphStatus TilingPrepareForLinearIndexV2(gert::TilingParseContext* context)
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     compileInfo->isRegbase = Ops::NN::OpTiling::IsRegbaseSocVersion(context);
-    uint64_t ubSizePlatForm;
+    uint64_t ubSizePlatForm = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ubSizePlatForm = ubSizePlatForm;
     if (compileInfo->ubSizePlatForm == 0) {
-        const std::string reason = "TilingPrepareForLinearIndexV2 could not obtain platform UB size; actual=0 bytes";
-        const std::vector<const char*> keys = {"opName", "reason"};
-        const std::vector<const char*> values = {"LinearIndexV2", reason.c_str()};
-        OP_LOGE_WITHOUT_REPORT("LinearIndexV2", "%s", reason.c_str());
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+        OP_LOGE("LinearIndexV2", "LinearIndexV2: expected a positive platform UB size, but got 0 bytes.");
         return ge::GRAPH_FAILED;
     }
-    OP_LOGD(context, "ub_size_platform is %lu", compileInfo->ubSizePlatForm);
+    OP_LOGD(context, "Platform UB size is %lu bytes.", compileInfo->ubSizePlatForm);
     uint64_t totalUbSize = 0;
     platformInfo->GetLocalMemSize(fe::LocalMemType::UB, totalUbSize);
-    OP_LOGD(context, "total_ub_size is %lu.", totalUbSize);
+    OP_LOGD(context, "Total tiling UB size is %lu bytes.", totalUbSize);
     OP_LOGD(context, "TilingPrepareForLinearIndexV2 end");
     return ge::GRAPH_SUCCESS;
 }

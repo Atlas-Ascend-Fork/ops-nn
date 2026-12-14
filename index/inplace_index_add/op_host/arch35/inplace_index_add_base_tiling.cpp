@@ -175,18 +175,23 @@ ge::graphStatus InplaceIndexAddTiling::CheckInputDtype()
                 return ge::GRAPH_FAILED);
     varTypeSize_ = ge::GetSizeByDataType(dtype_);
     OP_CHECK_IF(varTypeSize_ <= 0,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "var",
-                                                      std::to_string(varTypeSize_).c_str(), "get dataType size fail"),
+                OP_LOGE(context_, "Validated var dtype %s has invalid element size %ld bytes.",
+                        Ops::Base::ToString(dtype_).c_str(), varTypeSize_),
                 return ge::GRAPH_FAILED);
 
     auto indicesPtr = context_->GetInputDesc(INDICES_IDX);
     OP_CHECK_NULL_WITH_INVALID_INPUT(context_, indicesPtr, "indices");
     indicesDtype_ = indicesPtr->GetDataType();
-    indicesTypeSize_ = ge::GetSizeByDataType(indicesDtype_);
     bool dtypeInValid = indicesDtype_ != ge::DT_INT32 && indicesDtype_ != ge::DT_INT64;
     OP_CHECK_IF(dtypeInValid,
                 OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "indices",
                                           Ops::Base::ToString(indicesDtype_).c_str(), "int32 or int64"),
+                return ge::GRAPH_FAILED);
+
+    indicesTypeSize_ = ge::GetSizeByDataType(indicesDtype_);
+    OP_CHECK_IF(indicesTypeSize_ <= 0,
+                OP_LOGE(context_, "Validated indices dtype %s has invalid element size %ld bytes.",
+                        Ops::Base::ToString(indicesDtype_).c_str(), indicesTypeSize_),
                 return ge::GRAPH_FAILED);
 
     auto updatesPtr = context_->GetInputDesc(UPDATES_IDX);
@@ -322,7 +327,7 @@ uint32_t InplaceIndexAddTiling::GetSortTmpSize(ge::DataType dataType, uint32_t l
     uint32_t maxValue = 0;
     uint32_t minValue = 0;
     AscendC::GetSortMaxMinTmpSize(srcShape, dataType, ge::DT_UINT32, false, config, maxValue, minValue);
-    OP_LOGI("RadixSortTilingForAscendC", "Need tmp buffer %u byte for ac sort api", maxValue);
+    OP_LOGI("RadixSortTilingForAscendC", "AscendC RadixSort requires a temporary buffer of %u bytes.", maxValue);
     return maxValue;
 }
 

@@ -55,14 +55,13 @@ ge::graphStatus SortedSparseSegmentMeanGradBaseTiling::GetPlatformInfo()
         auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformPtr);
         hardwareData.coreNum = ascendcPlatform.GetCoreNumAiv();
 
-        uint64_t ubSizePlatform;
+        uint64_t ubSizePlatform = 0;
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatform);
         hardwareData.ubSize = static_cast<int64_t>(ubSizePlatform);
     }
 
     if (hardwareData.coreNum == 0) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "coreNum", "0",
-                                              "platform coreNum must be greater than 0");
+        OP_LOGE(context_, "SortedSparseSegmentMeanGrad: expected a positive platform AIV core count, but got 0.");
         return ge::GRAPH_FAILED;
     }
 
@@ -221,9 +220,7 @@ ge::graphStatus SortedSparseSegmentMeanGradBaseTiling::GetOutputDim0InfoAndCheck
     OP_CHECK_NULL_WITH_INVALID_INPUT(context_, outputDim0, "output_dim0");
     auto outputDim0Shape = Ops::Base::EnsureNotScalar(outputDim0->GetStorageShape());
     if (outputDim0Shape.GetShapeSize() != 1 || outputDim0Shape.GetDimNum() != 1) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "outputDim0",
-                                                 std::to_string(outputDim0Shape.GetDimNum()).c_str(),
-                                                 "dimNum and shapeSize of outputDim0 must both be 1");
+        OP_LOGE_FOR_INVALID_SHAPE(context_->GetNodeName(), "output_dim0", Ops::Base::ToString(outputDim0Shape), "[1]");
         return ge::GRAPH_FAILED;
     }
     auto outputDim0Desc = context_->GetInputDesc(OUTPUT_DIM0);

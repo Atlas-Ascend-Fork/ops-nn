@@ -64,7 +64,7 @@ static graphStatus InferShape4RepeatInterleave(gert::InferShapeContext* context)
                 return ge::GRAPH_FAILED);
 
     gert::Shape* yShape = context->GetOutputShape(OUTPUT_Y_ID);
-    OP_CHECK_IF(yShape == nullptr, OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing y output shape"),
+    OP_CHECK_IF(yShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context), "output y"),
                 return ge::GRAPH_FAILED);
 
     const auto repeatsInput = context->GetInputTensor(INPUT_REPEATS_ID);
@@ -72,8 +72,7 @@ static graphStatus InferShape4RepeatInterleave(gert::InferShapeContext* context)
                 return ge::GRAPH_FAILED);
 
     const RuntimeAttrs* attrs = context->GetAttrs();
-    OP_CHECK_IF(attrs == nullptr, OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing runtime attributes"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(attrs == nullptr, OP_LOGE(context, "Missing runtime attributes"), return ge::GRAPH_FAILED);
 
     const int64_t* axis = attrs->GetAttrPointer<int64_t>(ATTR_AXIS_IDX);
     OP_CHECK_IF(axis == nullptr, OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "axis"), return ge::GRAPH_FAILED);
@@ -104,14 +103,16 @@ static graphStatus InferShape4RepeatInterleave(gert::InferShapeContext* context)
                 Ops::Base::ToString(repeatsDtype).c_str());
         switch (repeatsDtype) {
             case DT_INT32:
-                OP_CHECK_IF(repeatsInput->GetData<int32_t>() == nullptr,
-                            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Constant repeats has no data buffer"),
+                OP_CHECK_IF(repeatsShape->GetShapeSize() > 0 && repeatsInput->GetData<int32_t>() == nullptr,
+                            OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context), "repeats",
+                                                                     "Non-empty constant repeats has no data"),
                             return ge::GRAPH_FAILED);
                 yShape->SetDim(axisAttr, GetOutputAxisLen<int32_t>(xShape, repeatsShape, repeatsInput, axisAttr));
                 break;
             case DT_INT64:
-                OP_CHECK_IF(repeatsInput->GetData<int64_t>() == nullptr,
-                            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Constant repeats has no data buffer"),
+                OP_CHECK_IF(repeatsShape->GetShapeSize() > 0 && repeatsInput->GetData<int64_t>() == nullptr,
+                            OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context), "repeats",
+                                                                     "Non-empty constant repeats has no data"),
                             return ge::GRAPH_FAILED);
                 yShape->SetDim(axisAttr, GetOutputAxisLen<int64_t>(xShape, repeatsShape, repeatsInput, axisAttr));
                 break;
@@ -122,7 +123,7 @@ static graphStatus InferShape4RepeatInterleave(gert::InferShapeContext* context)
         }
     } else {
         OP_LOGD(context->GetNodeName(),
-                "If not satisfy that repeats is ConstTensor and input[axisAttr] != -1, then set output shape to -2");
+                "Set an unknown output rank when repeats is not constant or the input axis size is unknown.");
         Ops::Base::SetUnknownRank(*yShape);
         return ge::GRAPH_SUCCESS;
     }

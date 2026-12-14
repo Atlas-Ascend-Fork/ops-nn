@@ -106,8 +106,6 @@ constexpr size_t SC_OUT_VAR_IDX = 0U;
 
 static ge::graphStatus InferShape4ScatterCommonInfer(gert::InferShapeContext* context)
 {
-    OP_LOGI(context->GetNodeName(), "***runtime2.0 inferShape***");
-    OP_LOGD(context->GetNodeName(), "Begin to do ScatterInfershape.");
     const gert::Shape* var_shape = context->GetInputShape(SC_IN_VAR_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context, var_shape);
 
@@ -122,7 +120,8 @@ static ge::graphStatus InferShape4ScatterCommonInfer(gert::InferShapeContext* co
 
     *output_shape = *var_shape;
 
-    OP_LOGD(context->GetNodeName(), "End to do ScatterInfershape.");
+    OP_LOGD(context->GetNodeName(), "TensorScatterAdd output shape follows var: %s.",
+            Ops::Base::ToString(*output_shape).c_str());
 
     return ge::GRAPH_SUCCESS;
 }
@@ -132,9 +131,9 @@ constexpr size_t kOutputIndex0 = 0U;
 
 static ge::graphStatus InferDtypeForScatterNdAdd(gert::InferDataTypeContext* context)
 {
-    OP_LOGI(context->GetNodeName(), "***runtime2.0 inferDtype***");
-    OP_LOGI(context->GetNodeName(), "Begin to do InferDtypeForScatterNdAdd");
     DataType inputVarDataType = context->GetInputDataType(kInputIndexVar);
+    OP_LOGD(context->GetNodeName(), "TensorScatterAdd output dtype follows var: %d.",
+            static_cast<int>(inputVarDataType));
     return context->SetOutputDataType(kOutputIndex0, inputVarDataType);
 }
 

@@ -226,7 +226,8 @@ static bool CheckTensorDim(const aclTensor* self, const aclTensor* index, const 
     }
 
     if (selfDimSize != indexDimSize || selfDimSize != srcDimSize) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "expect self, index, src have same number of dimensions.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self, index, and src must have the same rank, but got %zu, %zu, and %zu.",
+                selfDimSize, indexDimSize, srcDimSize);
         return false;
     }
 
@@ -314,14 +315,13 @@ static aclnnStatus CheckParams2(const aclTensor* self, const aclTensor* index, c
     // 3. self/index/src的维度数应该一致
     CHECK_RET(CheckTensorDim(self, index, src), ACLNN_ERR_PARAM_INVALID);
 
+    CHECK_RET(CheckDimRange(self, dim), ACLNN_ERR_PARAM_INVALID);
+
     // 4. Tensor updates must cover index.shape in every dimension.
     CHECK_COND(CompareTensorShape(index, src), ACLNN_ERR_PARAM_INVALID,
                "Expect index shape %s should be smaller than src shape %s in each dimension.",
                op::ToString(index->GetViewShape()).GetString(), op::ToString(src->GetViewShape()).GetString());
     CHECK_RET(CheckShape(self, index, out, dim), ACLNN_ERR_PARAM_INVALID);
-
-    // 5. 检查dim是否为 [-N, N-1] 范围内
-    CHECK_RET(CheckDimRange(self, dim), ACLNN_ERR_PARAM_INVALID);
 
     return ACLNN_SUCCESS;
 }
@@ -1038,8 +1038,8 @@ static aclnnStatus ExecScatterScalar(const aclTensor* self, int64_t dim, const a
 {
     auto ret = CheckParams(self, index, src, out);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
-    CHECK_RET(CheckShape(self, index, out, dim), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckDimRange(self, dim), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckShape(self, index, out, dim), ACLNN_ERR_PARAM_INVALID);
 
     auto selfContiguous = InitializeTensor(self, executor);
     CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);

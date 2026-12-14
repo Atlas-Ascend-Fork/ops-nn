@@ -181,3 +181,11 @@ TEST_F(LinearIndexV2InferShape, inferdtype_int64)
     EXPECT_EQ(dataTypeFunc(context), ge::GRAPH_SUCCESS);
     EXPECT_EQ(context->GetOutputDataType(0), ge::DT_INT64);
 }
+
+TEST_F(LinearIndexV2InferShape, rejects_missing_framework_context)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("LinearIndexV2");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    EXPECT_EQ(impl->infer_shape(nullptr), ge::GRAPH_FAILED);
+}

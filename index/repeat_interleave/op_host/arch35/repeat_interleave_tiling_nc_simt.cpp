@@ -188,6 +188,10 @@ ge::graphStatus RepeatInterleaveTilingKernelSimt::DoOpTiling()
                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x", std::to_string(rank_).c_str(),
                                                          "simt path only supports rank in [1, 4]"),
                 return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize_ <= SIMT_DCACHE_SIZE,
+                OP_LOGE(context_, "Platform UB capacity %ld bytes must exceed the SIMT cache reservation of %ld bytes.",
+                        ubSize_, static_cast<int64_t>(SIMT_DCACHE_SIZE)),
+                return ge::GRAPH_FAILED);
     ubSize_ -= SIMT_DCACHE_SIZE;
 
     isRepeatScalar_ = (repeatShape_.GetDimNum() == 0 || repeatShape_.GetShapeSize() <= 1) ? 1 : 0;
@@ -250,9 +254,17 @@ ge::graphStatus RepeatInterleaveTilingKernelSimt::PostTiling()
     const bool needSyncAll = isRepeatScalar_ == 0 && (prefixInUb_ == 0 || totalOutSize_ > 0);
     context_->SetScheduleMode(needSyncAll ? SCHEDULE_MODE_BATCH : SCHEDULE_MODE_NORMAL);
     context_->SetLocalMemorySize(ubSize_);
+
+    auto* rawTilingData = context_->GetRawTilingData();
+    OP_CHECK_IF(rawTilingData == nullptr, OP_LOGE(context_, "RepeatInterleave: raw tiling data buffer is missing."),
+                return ge::GRAPH_FAILED);
     RepeatInterleaveTilingKernelDataSimt tilingDataSimt;
-    OP_CHECK_IF(tilingDataSimt.GetDataSize() > context_->GetRawTilingData()->GetCapacity(),
-                OP_LOGE(context_->GetNodeName(), "Tiling data capacity not enough."), return ge::GRAPH_FAILED);
+    const size_t tilingDataSize = tilingDataSimt.GetDataSize();
+    const size_t capacity = rawTilingData->GetCapacity();
+    OP_CHECK_IF(tilingDataSize > capacity,
+                OP_LOGE(context_->GetNodeName(), "Tiling data requires %zu bytes, but the buffer holds %zu bytes.",
+                        tilingDataSize, capacity),
+                return ge::GRAPH_FAILED);
     tilingDataSimt.set_cumSumCoreNum(cumSumCoreNum_);
     tilingDataSimt.set_cumSumNormalCoreRepeatsCount(cumSumNormalCoreRepeatsCount_);
     tilingDataSimt.set_cumSumNormalCoreLoops(cumSumNormalCoreLoops_);
@@ -271,8 +283,8 @@ ge::graphStatus RepeatInterleaveTilingKernelSimt::PostTiling()
     tilingDataSimt.set_srcRowTabOffset(srcRowTabOffset_);
     tilingDataSimt.set_outStrides(simtOutStrides_);
     tilingDataSimt.set_xStrides(simtXStrides_);
-    tilingDataSimt.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
-    context_->GetRawTilingData()->SetDataSize(tilingDataSimt.GetDataSize());
+    tilingDataSimt.SaveToBuffer(rawTilingData->GetData(), capacity);
+    rawTilingData->SetDataSize(tilingDataSize);
     return ge::GRAPH_SUCCESS;
 }
 

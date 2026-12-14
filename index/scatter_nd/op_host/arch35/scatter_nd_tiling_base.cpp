@@ -63,14 +63,6 @@ constexpr uint32_t CONST_BUF_RESERVED_SIZE = 128;
 constexpr uint32_t DMA_OFFSET_NUM_LIMIT = 4088;
 constexpr uint32_t HALF_UB_PROCESS_INDICES_SIZE = 32768;
 
-inline void ReportPlatformUbSizeNotSupported(const char* opName, uint64_t ubSize, uint32_t dcacheSize)
-{
-    const std::string reason = "Platform UB size " + std::to_string(ubSize) + " is not greater than DCache size " +
-                               std::to_string(dcacheSize) + "; the current SoC is not supported by kernel ScatterNd";
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1009", keys, values);
-}
 } // namespace
 
 static const std::unordered_map<ge::DataType, uint64_t> INDICE_DATA_TYPE_TO_INT{{ge::DataType::DT_INT32, 100},
@@ -98,9 +90,13 @@ ge::graphStatus ScatterNdTiling::GetPlatformInfo()
     auto aivNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((aivNum <= 0), OP_LOGE(opName, "ScatterNdTiling fail to get coreNum."), return ge::GRAPH_FAILED);
     coreNum_ = aivNum;
-    uint64_t ubSizePlatForm;
+    uint64_t ubSizePlatForm = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
-    OP_CHECK_IF((ubSizePlatForm <= DCACHE_SIZE), ReportPlatformUbSizeNotSupported(opName, ubSizePlatForm, DCACHE_SIZE),
+    OP_CHECK_IF(ubSizePlatForm <= DCACHE_SIZE,
+                OP_LOGE(opName,
+                        "ScatterNd: expected platform UB size greater than the DCache reservation of %u bytes, "
+                        "but got %lu bytes.",
+                        DCACHE_SIZE, ubSizePlatForm),
                 return ge::GRAPH_FAILED);
     // UB Size Need reserve space for Dcache / CCEC Compile Stack.
     ubSize_ = static_cast<uint32_t>(ubSizePlatForm);
@@ -210,8 +206,8 @@ void ScatterNdTiling::BlockTiling()
     blockNum_ = CeilDiv(updateShapeSize_, blockTilingSize_);
     tailBlockTilingSize_ = updateShapeSize_ - blockTilingSize_ * (blockNum_ - static_cast<uint64_t>(1));
     OP_LOGD(opName,
-            "updateShapeSize_ = %lld, blockFactor = %lld, blockAlignFactor = %lld,"
-            " blockTilingSize = %d, tailBlockTilingSize = %d",
+            "updateShapeSize_ = %lu, blockFactor = %lu, blockAlignFactor = %lu,"
+            " blockTilingSize = %lu, tailBlockTilingSize = %lu",
             updateShapeSize_, blockFactor, blockAlignFactor, blockTilingSize_, tailBlockTilingSize_);
 
     auto clrBlockFactor = CeilDiv(outputShapeSize_, coreNum_);
@@ -220,8 +216,8 @@ void ScatterNdTiling::BlockTiling()
     clrBlockNum_ = CeilDiv(outputShapeSize_, clrBlockTilingSize_);
     clrTailBlockTilingSize_ = outputShapeSize_ - clrBlockTilingSize_ * (clrBlockNum_ - static_cast<uint64_t>(1));
     OP_LOGD(opName,
-            "outputShapeSize = %lld, clrBlockFactor = %lld,"
-            " clrBlockTilingSize = %d, clrTailBlockTilingSize = %d",
+            "outputShapeSize = %lu, clrBlockFactor = %lu,"
+            " clrBlockTilingSize = %lu, clrTailBlockTilingSize = %lu",
             outputShapeSize_, clrBlockFactor, clrBlockTilingSize_, clrTailBlockTilingSize_);
     return;
 }
@@ -603,6 +599,7 @@ ge::graphStatus ScatterNdTiling::GetWorkspaceSize()
 ge::graphStatus ScatterNdTiling::PostTiling()
 {
     auto workspaces = context_->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
     workspaces[0] = workspaceSize_;
     context_->SetTilingKey(GetTilingKey());
     auto largeBlockDim = blockNum_ > clrBlockNum_ ? blockNum_ : clrBlockNum_;
@@ -610,8 +607,16 @@ ge::graphStatus ScatterNdTiling::PostTiling()
         largeBlockDim = coreNum_;
     }
     context_->SetBlockDim(largeBlockDim);
-    tilingData.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
-    context_->GetRawTilingData()->SetDataSize(tilingData.GetDataSize());
+    auto* rawTilingData = context_->GetRawTilingData();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, rawTilingData);
+    const auto dataSize = tilingData.GetDataSize();
+    const auto capacity = rawTilingData->GetCapacity();
+    OP_CHECK_IF(
+        dataSize > capacity,
+        OP_LOGE(context_, "Tiling data requires %zu bytes, but the buffer capacity is %zu bytes.", dataSize, capacity),
+        return ge::GRAPH_FAILED);
+    tilingData.SaveToBuffer(rawTilingData->GetData(), capacity);
+    rawTilingData->SetDataSize(dataSize);
     context_->SetScheduleMode(1);
     // SIMT 模板需要将全部 UB 作为局部内存使用；scatter DMA 模板由 kernel 自行管理 buffer
     if (!isScatterDataCopy_) {

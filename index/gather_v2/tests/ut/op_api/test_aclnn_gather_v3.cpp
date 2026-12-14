@@ -7,9 +7,11 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <algorithm>
 #include <vector>
 #include <array>
 #include "gtest/gtest.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 
 #include "../../../op_api/aclnn_gather_v3.h"
 
@@ -216,4 +218,55 @@ TEST_F(l2GatherV3Test, case_9_regbase_view_offset_aligned)
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+TEST_F(l2GatherV3Test, reports_invalid_batch_dims_before_output_shape)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    const auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    const auto index = TensorDesc({2, 5}, ACL_INT32, ACL_FORMAT_ND);
+    const auto out = TensorDesc({2, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnGatherV3, INPUT(self, int64_t{1}, index, int64_t{3}, int64_t{1}), OUTPUT(out));
+
+    auto& manager = ErrorManager::GetInstance();
+    manager.GenWorkStreamIdDefault();
+    (void)manager.GetRawErrorMessages();
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+    std::vector<ErrorManager::ErrorItem> reports;
+    for (const auto& report : manager.GetRawErrorMessages()) {
+        if (report.error_id.compare(0, 2, "EZ") == 0) {
+            reports.push_back(report);
+        }
+    }
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_EQ(reports.front().error_id, "EZ1001");
+    EXPECT_NE(reports.front().error_message.find("batchDims must be in [-2, 2], but got 3"), std::string::npos);
+}
+
+TEST_F(l2GatherV3Test, reports_batch_dims_larger_than_dim_or_self_rank)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    const auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    const auto index = TensorDesc({2, 5}, ACL_INT32, ACL_FORMAT_ND);
+    const auto out = TensorDesc({2, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto& manager = ErrorManager::GetInstance();
+    for (int64_t batchDims : {1, 2}) {
+        SCOPED_TRACE(batchDims);
+        manager.GenWorkStreamIdDefault();
+        (void)manager.GetRawErrorMessages();
+        auto ut = OP_API_UT(aclnnGatherV3, INPUT(self, int64_t{0}, index, batchDims, int64_t{1}), OUTPUT(out));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+        const auto reports = manager.GetRawErrorMessages();
+        const auto firstOpReport = std::find_if(
+            reports.begin(), reports.end(), [](const auto& item) { return item.error_id.compare(0, 2, "EZ") == 0; });
+        ASSERT_NE(firstOpReport, reports.end());
+        EXPECT_EQ(firstOpReport->error_id, "EZ1001");
+        const char* expected = batchDims == 1 ? "batchDims 1 must be less than or equal to dim 0" :
+                                                "batchDims 2 must be less than self rank 2";
+        EXPECT_NE(firstOpReport->error_message.find(expected), std::string::npos);
+    }
 }

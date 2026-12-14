@@ -92,11 +92,7 @@ ge::graphStatus ScatterAddWithSortedSimtTiling::PostTiling()
     OP_LOGD(context_->GetNodeName(), "ScatterAddWithSortedSimtTiling simt PostTiling enter.");
     auto workspaces = context_->GetWorkspaceSizes(1);
     if (workspaces == nullptr) {
-        const std::vector<const char*> keys = {"opName", "reason"};
-        const std::vector<const char*> values = {context_->GetNodeName(),
-                                                 "ScatterAddWithSortedSimtTiling::PostTiling: workspace-size storage "
-                                                 "is null; expected one size slot; check tiling context construction"};
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+        OP_LOGE(context_, "ScatterAddWithSorted SIMT tiling needs one workspace-size slot, but the storage is null.");
         return ge::GRAPH_FAILED;
     }
     workspaces[0] = workspacesSize_;

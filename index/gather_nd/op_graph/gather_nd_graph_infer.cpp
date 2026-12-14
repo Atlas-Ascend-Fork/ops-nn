@@ -26,9 +26,8 @@ constexpr size_t kOutputIndex0 = 0U;
 
 static ge::graphStatus InferDtypeForGatherNd(gert::InferDataTypeContext* context)
 {
-    OP_LOGI(context->GetNodeName(), "***runtime2.0 inferDtype***");
-    OP_LOGI(context->GetNodeName(), "Begin to do InferDtypeForGatherNd");
     DataType inputXDataType = context->GetInputDataType(kInputIndexX);
+    OP_LOGD(context->GetNodeName(), "GatherNd output dtype follows x: %d.", static_cast<int>(inputXDataType));
     return context->SetOutputDataType(kOutputIndex0, inputXDataType);
 }
 

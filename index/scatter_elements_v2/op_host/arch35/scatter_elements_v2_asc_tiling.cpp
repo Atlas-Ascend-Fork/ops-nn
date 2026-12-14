@@ -108,14 +108,12 @@ bool ScatterElementsV2AscTiling::IsCapable() { return true; }
 ge::graphStatus ScatterElementsV2AscTiling::GetPlatformInfo()
 {
     auto compileInfo = reinterpret_cast<const ScatterElementsV2CompileInfoArch35*>(context_->GetCompileInfo());
-    OP_CHECK_IF(compileInfo == nullptr, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Missing compile information"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfo == nullptr, OP_LOGE(context_, "Missing compile information"), return ge::GRAPH_FAILED);
     totalCoreNum_ = compileInfo->totalCoreNum;
     platformUbSize_ = static_cast<int64_t>(compileInfo->ubSizePlatForm);
     if (platformUbSize_ <= DETERM_DCACHE_SIZE) {
-        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
-                               "Platform UB size %ld must exceed deterministic DCache size %ld", platformUbSize_,
-                               static_cast<int64_t>(DETERM_DCACHE_SIZE));
+        OP_LOGE(context_, "Platform UB size %ld must exceed deterministic DCache size %ld", platformUbSize_,
+                static_cast<int64_t>(DETERM_DCACHE_SIZE));
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -124,8 +122,7 @@ ge::graphStatus ScatterElementsV2AscTiling::GetPlatformInfo()
 ge::graphStatus ScatterElementsV2AscTiling::GetShapeAttrsInfo()
 {
     auto const attrs = context_->GetAttrs();
-    OP_CHECK_IF(attrs == nullptr, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Missing runtime attributes"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(attrs == nullptr, OP_LOGE(context_, "Missing runtime attributes"), return ge::GRAPH_FAILED);
     auto axis = attrs->GetAttrPointer<int64_t>(ATTR_AXIS_IDX);
     OP_CHECK_IF(axis == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "axis"), return ge::GRAPH_FAILED);
     int64_t dim = static_cast<int64_t>(*axis);
@@ -273,7 +270,7 @@ ge::graphStatus ScatterElementsV2AscTiling::CheckInputDtype()
             context_->GetNodeName(), "data, updates",
             (std::to_string(static_cast<int32_t>(dtype_)) + ", " + std::to_string(static_cast<int32_t>(updatesDtype)))
                 .c_str(),
-            "the dtype of data and updates must be same");
+            "data and updates must have the same dtype");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -386,14 +383,14 @@ ge::graphStatus ScatterElementsV2AscTiling::CheckInputShape()
     if (indicesDimNum != rank_) {
         OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
             opName, "indices, data", (std::to_string(indicesDimNum) + ", " + std::to_string(rank_)).c_str(),
-            "the dimNum of indices and data must be same");
+            "indices and data must have the same rank");
         return ge::GRAPH_FAILED;
     }
 
     if (!isScalarUpdates_ && indicesDimNum != updatesDimNum) {
         OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
             opName, "indices, updates", (std::to_string(indicesDimNum) + ", " + std::to_string(updatesDimNum)).c_str(),
-            "the dimNum of indices and updates must be same");
+            "indices and updates must have the same rank");
         return ge::GRAPH_FAILED;
     }
 
@@ -617,8 +614,7 @@ ge::graphStatus ScatterElementsV2AscTiling::DoOpTiling()
     const int64_t localDcacheSize = isDeterministic_ ? DETERM_DCACHE_SIZE : NON_DETERM_DCACHE_SIZE;
     const int64_t localReservedSize = localDcacheSize + SIMT_UB_RES_SIZE;
     if (platformUbSize_ <= localReservedSize) {
-        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Platform UB size %ld must exceed reserved bytes %ld",
-                               platformUbSize_, localReservedSize);
+        OP_LOGE(context_, "Platform UB size %ld must exceed reserved bytes %ld", platformUbSize_, localReservedSize);
         return ge::GRAPH_FAILED;
     }
     // ubSize_ is the tile budget consumed by local queues/buffers. The 640-byte
@@ -727,23 +723,34 @@ ge::graphStatus ScatterElementsV2AscTiling::DoOpTiling()
 
     if (!isSortDeterm_ && isDeterministic_) {
         if (baseS_ <= 0) {
-            OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
-                                   "cannot fit the minimum deterministic sort tile in local memory: baseS_=%ld",
-                                   baseS_);
+            if (midAxis_ == 0) {
+                const auto& indicesShape = context_->GetInputShape(INDICES_IDX)->GetStorageShape();
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    Ops::Base::GetOpInfo(context_), "indices", Ops::Base::ToString(indicesShape),
+                    "Deterministic tiling requires a positive size along scatter axis " + std::to_string(dim_));
+            } else {
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                    Ops::Base::GetOpInfo(context_), "indices", Ops::Base::ToString(indicesDtype_),
+                    "The minimum deterministic sort tile for this dtype requires " +
+                        std::to_string(GetSortTileBufferSize(minBaseA, nullptr)) + " bytes, but only " +
+                        std::to_string(ubSize_) + " UB bytes are available");
+            }
             return ge::GRAPH_FAILED;
         }
         int64_t maxBaseAByCapacity = maxSortDim / baseS_;
         int64_t maxBaseA = std::min(std::max(localADim, minBaseA), maxBaseAByCapacity);
         baseA_ = FindMaxBaseSize(minBaseA, maxBaseA, baseS_);
         if (baseA_ <= 0) {
-            OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
-                                   "cannot satisfy the 32-byte minimum baseA in local memory: baseA_=%ld", baseA_);
+            OP_LOGE(context_, "cannot satisfy the 32-byte minimum baseA in local memory: baseA_=%ld", baseA_);
             return ge::GRAPH_FAILED;
         }
         int64_t sortDim = baseS_ * baseA_;
-        if (!CanFitSortDim(sortDim, &sortSharedBufSize_)) {
-            OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "deterministic sort tile exceeds local memory: sortDim=%ld",
-                                   sortDim);
+        const int64_t requiredSize = GetSortTileBufferSize(sortDim, &sortSharedBufSize_);
+        if (requiredSize <= 0 || requiredSize > ubSize_) {
+            OP_LOGE(
+                context_->GetNodeName(),
+                "Sort tile with %ld elements requires %ld bytes. The size must be positive and fit in %ld UB bytes.",
+                sortDim, requiredSize, ubSize_);
             return ge::GRAPH_FAILED;
         }
     }
@@ -851,8 +858,7 @@ ge::graphStatus ScatterElementsV2AscTiling::GetWorkspaceSize()
 ge::graphStatus ScatterElementsV2AscTiling::PostTiling()
 {
     auto workspaces = context_->GetWorkspaceSizes(1);
-    OP_CHECK_IF(workspaces == nullptr, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Missing workspace size output"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(workspaces == nullptr, OP_LOGE(context_, "Missing workspace size output"), return ge::GRAPH_FAILED);
     workspaces[0] = workspaceSize_;
     tilingKey_ = GetTilingKey();
     context_->SetTilingKey(tilingKey_);
@@ -872,6 +878,9 @@ ge::graphStatus ScatterElementsV2AscTiling::PostTiling()
         context_->SetBlockDim(usedCoreNum_);
     }
     context_->SetScheduleMode(1);
+    auto* rawTilingData = context_->GetRawTilingData();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, rawTilingData);
+    const auto capacity = rawTilingData->GetCapacity();
     if (CanUseSmallShapeFast()) {
         ScatterElementsV2SmallShapeTilingData fastTiling;
         fastTiling.set_allAxis(static_cast<uint32_t>(allAxis_));
@@ -897,21 +906,25 @@ ge::graphStatus ScatterElementsV2AscTiling::PostTiling()
         fastTiling.set_indicesStrides(indicesStrides);
         fastTiling.set_updatesStrides(updatesStrides);
         fastTiling.set_dataBytes(static_cast<uint64_t>(dataAxis_) * typeSize_);
-        if (context_->GetRawTilingData()->GetCapacity() < fastTiling.GetDataSize()) {
-            OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
-                                   "Small shape tiling buffer too small: requiredBytes=%zu, availableBytes=%zu",
-                                   fastTiling.GetDataSize(), context_->GetRawTilingData()->GetCapacity());
-            return ge::GRAPH_FAILED;
+        const auto dataSize = fastTiling.GetDataSize();
+        OP_CHECK_IF(
+            capacity < dataSize,
+            OP_LOGE(context_, "Small-shape tiling data requires %zu bytes, but the available capacity is %zu bytes.",
+                    dataSize, capacity),
+            return ge::GRAPH_FAILED);
+        fastTiling.SaveToBuffer(rawTilingData->GetData(), capacity);
+        rawTilingData->SetDataSize(dataSize);
+        const auto localMemoryBytes = static_cast<uint32_t>(ubSize_ + SIMT_UB_RES_SIZE);
+        const auto status = context_->SetLocalMemorySize(localMemoryBytes);
+        if (status != ge::GRAPH_SUCCESS) {
+            OP_LOGE(context_, "SetLocalMemorySize(%u bytes) failed with status %u.", localMemoryBytes, status);
         }
-        fastTiling.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
-        context_->GetRawTilingData()->SetDataSize(fastTiling.GetDataSize());
-        return context_->SetLocalMemorySize(ubSize_ + SIMT_UB_RES_SIZE);
+        return status;
     }
     int64_t localMemorySize = isSortDeterm_ ? globalSortLocalMemorySize_ : ubSize_ + SIMT_UB_RES_SIZE;
     auto res = context_->SetLocalMemorySize(localMemorySize);
     if (res != ge::GRAPH_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "SetLocalMemorySize failed: requestedBytes=%ld, rc=%u",
-                               localMemorySize, res);
+        OP_LOGE(context_, "SetLocalMemorySize failed: requestedBytes=%ld, rc=%u", localMemorySize, res);
         return res;
     }
     // 仅排序模板启用时写入：sortTiling 只被 _WS 前缀内核读取，非排序案例保持默认全 0，
@@ -935,8 +948,13 @@ ge::graphStatus ScatterElementsV2AscTiling::PostTiling()
         tilingData_.sortTiling.set_wsSrcPosOff(wsSrcPosOff_);
     }
 
-    tilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
-    context_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());
+    const auto dataSize = tilingData_.GetDataSize();
+    OP_CHECK_IF(capacity < dataSize,
+                OP_LOGE(context_, "Tiling data requires %zu bytes, but the available capacity is %zu bytes.", dataSize,
+                        capacity),
+                return ge::GRAPH_FAILED);
+    tilingData_.SaveToBuffer(rawTilingData->GetData(), capacity);
+    rawTilingData->SetDataSize(dataSize);
     return ge::GRAPH_SUCCESS;
 }
 

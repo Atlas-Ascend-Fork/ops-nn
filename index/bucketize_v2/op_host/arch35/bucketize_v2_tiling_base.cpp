@@ -37,11 +37,14 @@ ge::graphStatus BucketizeV2BaseTiling::GetPlatformInfo()
         auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformPtr);
         coreNum_ = ascendcPlatform.GetCoreNumAiv();
 
-        uint64_t ubSizePlatform;
+        uint64_t ubSizePlatform = 0;
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatform);
         ubSize_ = static_cast<uint64_t>(ubSizePlatform);
     }
-    OP_CHECK_IF(coreNum_ == 0, OP_LOGE(context_, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum_ == 0, OP_LOGE(context_, "Expected a positive core count, but got 0."),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize_ == 0, OP_LOGE(context_, "Expected a positive UB capacity, but got 0 bytes."),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -144,10 +147,8 @@ ge::graphStatus BucketizeV2BaseTiling::GetAttrsInfo()
 
 ge::graphStatus BucketizeV2BaseTiling::GetShapeAttrsInfo()
 {
-    OP_CHECK_IF(GetAttrsInfo() != ge::GRAPH_SUCCESS, OP_LOGE(context_, "GetAttrsInfo fail."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(GetShapeAndDtype() != ge::GRAPH_SUCCESS, OP_LOGE(context_, "GetShapeAndDtype fail."),
-                return ge::GRAPH_FAILED);
-    return ge::GRAPH_SUCCESS;
+    const auto status = GetAttrsInfo();
+    return status == ge::GRAPH_SUCCESS ? GetShapeAndDtype() : status;
 }
 
 bool BucketizeV2BaseTiling::IsCapable() { return true; }

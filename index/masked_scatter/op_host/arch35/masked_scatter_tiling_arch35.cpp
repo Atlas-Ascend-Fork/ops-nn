@@ -45,8 +45,7 @@ bool MaskedScatterTiling::IsCapable() { return true; }
 ge::graphStatus MaskedScatterTiling::GetPlatformInfo()
 {
     auto platformInfo = context_->GetPlatformInfo();
-    OP_CHECK_IF(platformInfo == nullptr,
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Missing platform information"),
+    OP_CHECK_IF(platformInfo == nullptr, OP_LOGE(context_, "MaskedScatter: platform information is missing."),
                 return ge::GRAPH_FAILED);
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
@@ -54,8 +53,10 @@ ge::graphStatus MaskedScatterTiling::GetPlatformInfo()
     uint64_t ubSizePlatform = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatform);
     if (totalCoreNum_ <= 0 || ubSizePlatform <= DCACHE_SIZE) {
-        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Invalid platform: cores=%ld, ubBytes=%lu, reservedBytes=%ld",
-                               totalCoreNum_, ubSizePlatform, DCACHE_SIZE);
+        OP_LOGE(context_,
+                "MaskedScatter requires a positive AIV core count and UB size greater than the cache reservation. "
+                "Got cores=%ld, ubBytes=%lu, reservedBytes=%ld.",
+                totalCoreNum_, ubSizePlatform, DCACHE_SIZE);
         return ge::GRAPH_FAILED;
     }
     ubSize_ = ubSizePlatform - DCACHE_SIZE;
@@ -83,7 +84,7 @@ ge::graphStatus MaskedScatterTiling::CheckDataType()
                 return ge::GRAPH_FAILED);
     auto updatesDtype = inputUpdatesPtr->GetDataType();
     auto outputYPtr = context_->GetOutputDesc(OUTPUT_Y_IDX);
-    OP_CHECK_IF(outputYPtr == nullptr, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Missing y output descriptor"),
+    OP_CHECK_IF(outputYPtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context_), "output y"),
                 return ge::GRAPH_FAILED);
     auto yDtype = outputYPtr->GetDataType();
     if (dType_ != updatesDtype || dType_ != yDtype) {
@@ -104,8 +105,8 @@ ge::graphStatus MaskedScatterTiling::CheckDataType()
     }
     dataTypeSize_ = ge::GetSizeByDataType(dType_);
     if (dataTypeSize_ == -1) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "dataTypeSize", "-1",
-                                              "Get the size of dtype failed");
+        OP_LOGE(context_, "MaskedScatter: cannot obtain the byte size of supported dtype %s.",
+                ge::TypeUtils::DataTypeToSerialString(dType_).c_str());
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -127,7 +128,7 @@ ge::graphStatus MaskedScatterTiling::CheckOutputShape()
                 return ge::GRAPH_FAILED);
     auto maskShape = maskShapePtr->GetStorageShape();
     auto yShapePtr = context_->GetOutputShape(OUTPUT_Y_IDX);
-    OP_CHECK_IF(yShapePtr == nullptr, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Missing y output shape"),
+    OP_CHECK_IF(yShapePtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(Ops::Base::GetOpInfo(context_), "output y"),
                 return ge::GRAPH_FAILED);
     auto yShape = yShapePtr->GetStorageShape();
     if (xShape != maskShape || xShape != yShape) {
@@ -158,11 +159,24 @@ ge::graphStatus MaskedScatterTiling::DoOpTiling()
     isInt64Mask_ = xEleNums_ > INT32_MAX;
     int64_t prefixSumDtypeSize = isInt64Mask_ ? static_cast<int64_t>(sizeof(int64_t)) :
                                                 static_cast<int64_t>(sizeof(int32_t));
-    int64_t maxUbAvailable = ubSize_ / (DOUBLE_BUFFER + DIGIT_TWO * prefixSumDtypeSize);
+    const int64_t ubBytesPerElement = DOUBLE_BUFFER + DIGIT_TWO * prefixSumDtypeSize;
+    const int64_t vfLen = Ops::Base::GetVRegSize(context_) / prefixSumDtypeSize;
+    OP_CHECK_IF(vfLen <= 0,
+                OP_LOGE(context_, "MaskedScatter: invalid vector length %ld for a %ld-byte prefix sum element.", vfLen,
+                        prefixSumDtypeSize),
+                return ge::GRAPH_FAILED);
+    const int64_t minTileUbBytes = vfLen * ubBytesPerElement;
+    OP_CHECK_IF(ubSize_ < minTileUbBytes,
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    Ops::Base::GetOpInfo(context_), "x", std::to_string(xEleNums_),
+                    "The prefix-sum tile requires at least " + std::to_string(minTileUbBytes) +
+                        " usable UB bytes for this element count, but the usable UB capacity is " +
+                        std::to_string(ubSize_) + " B after the cache reservation"),
+                return ge::GRAPH_FAILED);
+    const int64_t maxUbAvailable = ubSize_ / ubBytesPerElement;
     normalCoreData_ = std::max(Ops::Base::CeilDiv(xEleNums_, totalCoreNum_), MIN_DATA_SIZE);
     usedCoreNum_ = Ops::Base::CeilDiv(xEleNums_, normalCoreData_);
     tailCoreData_ = xEleNums_ - (usedCoreNum_ - 1) * normalCoreData_;
-    int64_t vfLen = Ops::Base::GetVRegSize(context_) / prefixSumDtypeSize;
     ubFactor_ = Ops::Base::FloorAlign(maxUbAvailable, vfLen);
     blockFactor_ = Ops::Base::CeilDiv(normalCoreData_, ubFactor_);
     tailBlockFactor_ = Ops::Base::CeilDiv(tailCoreData_, ubFactor_);
@@ -174,9 +188,20 @@ ge::graphStatus MaskedScatterTiling::DoOpTiling()
         return ge::GRAPH_SUCCESS;
     }
     // 执行scatter操作时，如果位宽是1或者2，先scatter到ub，再搬出，此时需要冲切UB
-    int64_t oneBlockSize = Ops::Base::GetUbBlockSize(context_);
+    const int64_t oneBlockSize = Ops::Base::GetUbBlockSize(context_);
+    OP_CHECK_IF(oneBlockSize <= 0, OP_LOGE(context_, "MaskedScatter: invalid UB block size %ld bytes.", oneBlockSize),
+                return ge::GRAPH_FAILED);
     prefixSumUbSize_ = Ops::Base::CeilAlign(totalCoreNum_ * prefixSumDtypeSize, oneBlockSize);
-    bufferSize_ = (ubSize_ - prefixSumUbSize_) / (DOUBLE_BUFFER + DOUBLE_BUFFER * dataTypeSize_ + dataTypeSize_);
+    const int64_t scatterBytesPerElement = DOUBLE_BUFFER + DOUBLE_BUFFER * dataTypeSize_ + dataTypeSize_;
+    const int64_t minScatterUbBytes = prefixSumUbSize_ + oneBlockSize * scatterBytesPerElement;
+    OP_CHECK_IF(ubSize_ < minScatterUbBytes,
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    Ops::Base::GetOpInfo(context_), "x dtype, x element count",
+                    ge::TypeUtils::DataTypeToSerialString(dType_) + ", " + std::to_string(xEleNums_),
+                    "The prefix-sum and scatter buffers require at least " + std::to_string(minScatterUbBytes) +
+                        " usable UB bytes, but only " + std::to_string(ubSize_) + " bytes are available"),
+                return ge::GRAPH_FAILED);
+    bufferSize_ = (ubSize_ - prefixSumUbSize_) / scatterBytesPerElement;
     bufferSize_ = Ops::Base::FloorAlign(bufferSize_, oneBlockSize);
     return ge::GRAPH_SUCCESS;
 }
@@ -210,24 +235,22 @@ ge::graphStatus MaskedScatterTiling::PostTiling()
     tilingData_.set_bufferSize(bufferSize_);
     tilingData_.set_prefixSumUbSize(prefixSumUbSize_);
     auto workspaces = context_->GetWorkspaceSizes(1);
-    OP_CHECK_IF(workspaces == nullptr, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Missing workspace size output"),
+    OP_CHECK_IF(workspaces == nullptr, OP_LOGE(context_, "MaskedScatter: workspace size output slot is missing."),
                 return ge::GRAPH_FAILED);
     workspaces[0] = workspaceSize_;
     context_->SetBlockDim(usedCoreNum_);
     context_->SetScheduleMode(1);
     const auto status = context_->SetDynUBufSize(ubSize_);
     if (status != ge::GRAPH_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "SetDynUBufSize failed: requestedBytes=%ld, rc=%u", ubSize_,
-                               status);
+        OP_LOGE(context_, "MaskedScatter: SetDynUBufSize(%ld bytes) failed with status %u.", ubSize_, status);
         return status;
     }
     auto* raw = context_->GetRawTilingData();
-    OP_CHECK_IF(raw == nullptr, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Missing raw tiling data"),
+    OP_CHECK_IF(raw == nullptr, OP_LOGE(context_, "MaskedScatter: raw tiling data buffer is missing."),
                 return ge::GRAPH_FAILED);
     if (raw->GetCapacity() < tilingData_.GetDataSize()) {
-        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
-                               "Tiling buffer too small: requiredBytes=%zu, availableBytes=%zu",
-                               tilingData_.GetDataSize(), raw->GetCapacity());
+        OP_LOGE(context_, "MaskedScatter: tiling data requires %zu bytes, but the buffer holds %zu bytes.",
+                tilingData_.GetDataSize(), raw->GetCapacity());
         return ge::GRAPH_FAILED;
     }
     tilingData_.SaveToBuffer(raw->GetData(), raw->GetCapacity());

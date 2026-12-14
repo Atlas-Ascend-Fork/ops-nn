@@ -19,6 +19,7 @@
 #include <nlohmann/json.hpp>
 #include <gtest/gtest.h>
 #include "log/log.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "graph/graph.h"
 #include "kernel_run_context_facker.h"
 
@@ -393,9 +394,16 @@ TEST_F(SparseToDenseTiling, test_tiling_ascendc_error09)
     string expectTilingData = "";
     uint64_t tilingKeyValue = 1000000;
 
+    auto& errorManager = ErrorManager::GetInstance();
+    ASSERT_EQ(errorManager.Init(), 0);
+    (void)errorManager.GetRawErrorMessages();
     ExecuteTestCase<int32_t>(ge::DT_INT32, ge::DT_INT32, ge::DT_DOUBLE, ge::DT_DOUBLE, ge::DT_DOUBLE, shape1, shape2,
                              shape3, shape4, outputshape, true, tilingKeyValue, expectTilingData, output_shape_value,
                              output_dim, ge::GRAPH_FAILED);
+    const auto errors = errorManager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0019");
+    EXPECT_NE(errors[0].error_message.find("values"), std::string::npos);
 }
 
 TEST_F(SparseToDenseTiling, test_tiling_ascendc_error10)
@@ -517,7 +525,14 @@ TEST_F(SparseToDenseTiling, test_tiling_parse_core_num_zero_failed)
     auto kernelHolder = parseFaker.Build();
     ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
 
+    auto& errorManager = ErrorManager::GetInstance();
+    ASSERT_EQ(errorManager.Init(), 0);
+    (void)errorManager.GetRawErrorMessages();
     EXPECT_NE(tiling_parse_func(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+    const auto errors = errorManager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    EXPECT_NE(errors[0].error_message.find("AIV core count"), std::string::npos);
 }
 
 // indices 元素数(numValues*numDims)超过 INT32_MAX 时应选 64 位模板(tilingKey 1000010)

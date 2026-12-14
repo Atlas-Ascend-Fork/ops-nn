@@ -116,9 +116,9 @@ static ge::graphStatus RunScatterNdTilingWithUbSize(const string& platformInfoSt
     return tilingFunc(tilingContext);
 }
 
-TEST_F(TestScatterNdTiling, scatter_nd_tiling_ub_size_not_supported)
+TEST_F(TestScatterNdTiling, scatter_nd_tiling_invalid_platform_ub_size)
 {
-    // UB_SIZE equals DCACHE_SIZE (32 * 1024) so the platform-capability check fires.
+    // The reported UB size leaves no space after the DCache reservation.
     string platformInfoString = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
                           "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
@@ -134,7 +134,7 @@ TEST_F(TestScatterNdTiling, scatter_nd_tiling_ub_size_not_supported)
     ResetErrorReports();
     EXPECT_EQ(RunScatterNdTilingWithUbSize(platformInfoString, indicesShape, updatesShape, outputShape),
               ge::GRAPH_FAILED);
-    ExpectSingleErrorReport("EZ1009", {"ScatterNd", "not supported by kernel ScatterNd", "DCache size 32768"});
+    ExpectSingleErrorReport("EZ9999", {"ScatterNd", "DCache reservation of 32768 bytes", "got 32768 bytes"});
 }
 
 // ══ ScatterNd 确定性 tiling 回归（issue #8208）══════════════════════════════

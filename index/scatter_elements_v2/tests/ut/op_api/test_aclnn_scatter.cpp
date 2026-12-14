@@ -16,6 +16,7 @@
 #include <vector>
 #include <array>
 #include "gtest/gtest.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 
 #include "../../../op_api/aclnn_scatter.h"
 
@@ -145,4 +146,28 @@ TEST_F(l2_scatter_test, ascend960_bfloat16_normal_and_expanded_index)
             }
         }
     }
+}
+
+TEST_F(l2_scatter_test, reports_invalid_dim_before_shape_checks_using_dim)
+{
+    op::NpuArchManager platform(NpuArch::DAV_3510);
+    const auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    const auto index = TensorDesc({3, 2}, ACL_INT64, ACL_FORMAT_ND);
+    const auto src = TensorDesc({3, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnScatter, INPUT(self, int64_t{2}, index, src, int64_t{0}), OUTPUT(self));
+    auto& manager = ErrorManager::GetInstance();
+    manager.GenWorkStreamIdDefault();
+    (void)manager.GetRawErrorMessages();
+
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    std::vector<ErrorManager::ErrorItem> reports;
+    for (const auto& report : manager.GetRawErrorMessages()) {
+        if (report.error_id.compare(0, 2, "EZ") == 0) {
+            reports.push_back(report);
+        }
+    }
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_EQ(reports[0].error_id, "EZ1001");
+    EXPECT_NE(reports[0].error_message.find("dim 2 must be in range [-2, 1]"), std::string::npos);
 }

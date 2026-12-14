@@ -94,7 +94,7 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* index, const
     OP_CHECK_DTYPE_NOT_SUPPORT(index, INDEX_DTYPE_SUPPORT_LIST, return false);
     // self和source的数据类型要一致
     if (self->GetDataType() != source->GetDataType()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "source dtype %s should be in same with self dtype %s.",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "source dtype %s must match self dtype %s.",
                 op::ToString(source->GetDataType()).GetString(), op::ToString(self->GetDataType()).GetString());
         return false;
     }

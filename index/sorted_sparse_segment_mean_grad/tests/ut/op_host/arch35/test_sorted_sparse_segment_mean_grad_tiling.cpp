@@ -20,6 +20,7 @@
 #include "kernel_run_context_facker.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "test_cube_util.h"
 #include "register/op_impl_registry.h"
 #include "ut_op_util.h"
@@ -63,12 +64,14 @@ static void RunTilingTest(gert::StorageShape xShape, gert::StorageShape sortedIn
                           ge::DataType sortedIndicesDtype, ge::DataType preLocationIndicesDtype,
                           ge::DataType segmentIdsDtype, ge::DataType yDtype, ge::DataType outputDim0Dtype,
                           int32_t outputDim0Value, bool expectSuccess,
-                          std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>>& constTensors)
+                          std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>>& constTensors,
+                          uint64_t ubBytes = 253952)
 {
     string compile_info_string = R"({
             "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
                             "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true, "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
-                            "UB_SIZE": 253952, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                            "UB_SIZE": )" +
+                                 std::to_string(ubBytes) + R"(, "L2_SIZE": 33554432, "L1_SIZE": 524288,
                             "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
                             "CORE_NUM": 64}
                             })";
@@ -82,7 +85,7 @@ static void RunTilingTest(gert::StorageShape xShape, gert::StorageShape sortedIn
     fe::PlatFormInfos platform_info;
     platform_info.Init();
     optiling::SortedSparseSegmentMeanGradCompileInfo compile_info;
-    compile_info.ubSize = 253952;
+    compile_info.ubSize = ubBytes;
     compile_info.coreNum = 64;
 
     std::string op_type("SortedSparseSegmentMeanGrad");
@@ -159,6 +162,36 @@ TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_segment_mean_grad_simt_t
     std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
     RunTilingTest(x, sorted_indices, pre_location_indices, segment_ids, output_dim0, y, ge::DT_FLOAT, ge::DT_INT32,
                   ge::DT_INT32, ge::DT_INT32, ge::DT_FLOAT, ge::DT_INT32, 4, true, constTensors);
+}
+
+TEST_F(SortedSparseSegmentMeanGradTiling, platform_ub_boundary_reports_internal_error_once)
+{
+    gert::StorageShape x = {{8, 64}, {8, 64}};
+    gert::StorageShape sortedIndices = {{8}, {8}};
+    gert::StorageShape preLocationIndices = {{8}, {8}};
+    gert::StorageShape segmentIds = {{8}, {8}};
+    gert::StorageShape outputDim0 = {{1}, {1}};
+    gert::StorageShape y = {{4, 64}, {4, 64}};
+    constexpr uint64_t dcacheBytes = 128 * 1024;
+    constexpr uint64_t minimumUbBytes = dcacheBytes + 33280;
+    auto& manager = ErrorManager::GetInstance();
+    for (const auto ubBytes : {dcacheBytes - 1, minimumUbBytes - 1, minimumUbBytes}) {
+        SCOPED_TRACE(ubBytes);
+        (void)manager.GetRawErrorMessages();
+        std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
+        RunTilingTest(x, sortedIndices, preLocationIndices, segmentIds, outputDim0, y, ge::DT_FLOAT, ge::DT_INT32,
+                      ge::DT_INT32, ge::DT_INT32, ge::DT_FLOAT, ge::DT_INT32, 4, ubBytes == minimumUbBytes,
+                      constTensors, ubBytes);
+        const auto errors = manager.GetRawErrorMessages();
+        if (ubBytes == minimumUbBytes) {
+            EXPECT_TRUE(errors.empty());
+        } else {
+            ASSERT_EQ(errors.size(), 1U);
+            EXPECT_EQ(errors[0].error_id, "EZ9999");
+            EXPECT_NE(errors[0].error_message.find(std::to_string(ubBytes) + " bytes"), std::string::npos);
+            EXPECT_NE(errors[0].error_message.find(std::to_string(minimumUbBytes) + " bytes"), std::string::npos);
+        }
+    }
 }
 
 TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_segment_mean_grad_simt_tiling_float16_int32_int32_int32)
@@ -445,7 +478,7 @@ struct SortedSparseFakerOptions {
 };
 
 static void RunSortedSparseNullCase(const SortedSparseFakerOptions& opt, const char* expectedErrorId,
-                                    bool nullWorkspace = false)
+                                    bool nullWorkspace = false, uint32_t coreCount = 64)
 {
     gert::StorageShape xShape = {{8, 64}, {8, 64}};
     gert::StorageShape sortedIndicesShape = {{8}, {8}};
@@ -474,6 +507,8 @@ static void RunSortedSparseNullCase(const SortedSparseFakerOptions& opt, const c
     map<string, string> intrinsics;
     std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend910_95"}};
     GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    soc_infos["ai_core_cnt"] = std::to_string(coreCount);
+    soc_infos["vector_core_cnt"] = std::to_string(coreCount);
 
     fe::PlatFormInfos platform_info;
     platform_info.Init();
@@ -541,6 +576,9 @@ static void RunSortedSparseNullCase(const SortedSparseFakerOptions& opt, const c
     const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
     EXPECT_EQ(errors[0].error_id, expectedErrorId);
+    if (coreCount == 0) {
+        EXPECT_NE(errors[0].error_message.find("positive platform AIV core count"), std::string::npos);
+    }
 }
 
 TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_x_shape_null_failed)
@@ -581,5 +619,10 @@ TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_output_dim0_tenso
 TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_workspace_null_failed)
 {
     SortedSparseFakerOptions opt;
-    RunSortedSparseNullCase(opt, "EZ1008", true);
+    RunSortedSparseNullCase(opt, "EZ9999", true);
+}
+
+TEST_F(SortedSparseSegmentMeanGradTiling, rejects_zero_platform_core_count)
+{
+    RunSortedSparseNullCase(SortedSparseFakerOptions{}, "EZ9999", false, 0);
 }

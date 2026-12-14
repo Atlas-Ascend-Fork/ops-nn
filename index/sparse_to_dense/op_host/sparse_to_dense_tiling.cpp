@@ -44,13 +44,7 @@ static const std::set<ge::DataType> INDICES_DTYPE = {ge::DT_INT32, ge::DT_INT64}
 
 static void ReportTilingFailure(const char* opName, const char* reason)
 {
-    const std::string opNameStr(opName == nullptr ? "nil" : opName);
-    const std::string reasonStr(reason);
-    const std::string msg = "Failed to execute operator " + opNameStr + ". Reason: " + reasonStr + ".";
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opNameStr.c_str(), reasonStr.c_str()};
-    OP_LOGE_WITHOUT_REPORT(opNameStr.c_str(), "%s", msg.c_str());
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE(opName == nullptr ? "SparseToDense" : opName, "SparseToDense: %s", reason);
 }
 
 template <typename T>
@@ -61,13 +55,12 @@ ge::graphStatus SparseToDenseTiling::GetIntValue(const gert::Tensor* constTensor
     OP_CHECK_IF(constValue == nullptr,
                 ReportTilingFailure(opName_, "SparseToDenseTiling failed because const tensor value data is null"),
                 return ge::GRAPH_FAILED);
-    OP_LOGD(opName_, "SparseToDenseTiling::GetIntValue constValue=%d.", constValue[0]);
     const size_t constNum = constTensor->GetShapeSize();
     constShape.SetDimNum(0);
     for (size_t i = 0; i < constNum; ++i) {
         constShape.AppendDim(constValue[i]);
     }
-    OP_LOGI(opName_, "SparseToDenseTiling::GetIntValue constNum=%d", constNum);
+    OP_LOGI(opName_, "SparseToDenseTiling::GetIntValue constNum=%zu", constNum);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -81,11 +74,14 @@ ge::graphStatus SparseToDenseTiling::GetPlatformInfo()
                 return ge::GRAPH_FAILED);
     totalCoreNum_ = compileInfo->coreNum;
     ubSize_ = compileInfo->ubSize;
-    OP_CHECK_IF(
-        (ubSize_ <= DCACHE_SIZE_SIMT),
-        ReportTilingFailure(
-            opName_, ("SparseToDenseTiling failed to get valid ub size, actual=" + std::to_string(ubSize_)).c_str()),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(totalCoreNum_ <= 0,
+                OP_LOGE(context_, "Expected a positive AIV core count, but got %ld.", totalCoreNum_),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF((ubSize_ <= DCACHE_SIZE_SIMT),
+                ReportTilingFailure(opName_, ("UB size must exceed " + std::to_string(DCACHE_SIZE_SIMT) +
+                                              " bytes, but got " + std::to_string(ubSize_) + " bytes")
+                                                 .c_str()),
+                return ge::GRAPH_FAILED);
     ubSize_ = ubSize_ - DCACHE_SIZE_SIMT;
     return ge::GRAPH_SUCCESS;
 }
@@ -103,9 +99,7 @@ ge::graphStatus SparseToDenseTiling::GetShapeAttrsInfo()
     validateIndices_ = static_cast<bool>(*validate);
 
     auto indicesShapePtr = context_->GetInputShape(INDICES_IDX);
-    OP_CHECK_IF(indicesShapePtr == nullptr,
-                ReportTilingFailure(opName_, "SparseToDenseTiling failed because input shape of indices is null"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(indicesShapePtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(opName_, "indices"), return ge::GRAPH_FAILED);
     auto indicesShape = indicesShapePtr->GetStorageShape();
     indicesDimNum_ = static_cast<int64_t>(indicesShape.GetDimNum());
     indicesFirstDim_ = indicesDimNum_ == 0 ? 1 : indicesShape.GetDim(0);
@@ -117,8 +111,7 @@ ge::graphStatus SparseToDenseTiling::GetShapeAttrsInfo()
     }
 
     auto outputShapeShapePtr = context_->GetInputShape(SHAPE_IDX);
-    OP_CHECK_IF(outputShapeShapePtr == nullptr,
-                ReportTilingFailure(opName_, "SparseToDenseTiling failed because input shape of output_shape is null"),
+    OP_CHECK_IF(outputShapeShapePtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(opName_, "output_shape"),
                 return ge::GRAPH_FAILED);
     auto outputShapeShape = outputShapeShapePtr->GetStorageShape();
     outputShapeDimNum_ = outputShapeShape.GetDimNum();
@@ -129,9 +122,7 @@ ge::graphStatus SparseToDenseTiling::GetShapeAttrsInfo()
     }
 
     auto valuesShapePtr = context_->GetInputShape(VALUES_IDX);
-    OP_CHECK_IF(valuesShapePtr == nullptr,
-                ReportTilingFailure(opName_, "SparseToDenseTiling failed because input shape of values is null"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(valuesShapePtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(opName_, "values"), return ge::GRAPH_FAILED);
     auto valuesShape = valuesShapePtr->GetStorageShape();
     valueDimNum_ = static_cast<int64_t>(valuesShape.GetDimNum());
     valueSize_ = valuesShape.GetShapeSize();
@@ -142,8 +133,7 @@ ge::graphStatus SparseToDenseTiling::GetShapeAttrsInfo()
     }
 
     auto defaultValueShapePtr = context_->GetInputShape(DEFAULT_VALUE_IDX);
-    OP_CHECK_IF(defaultValueShapePtr == nullptr,
-                ReportTilingFailure(opName_, "SparseToDenseTiling failed because input shape of default_value is null"),
+    OP_CHECK_IF(defaultValueShapePtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(opName_, "default_value"),
                 return ge::GRAPH_FAILED);
     auto defaultValueShape = defaultValueShapePtr->GetStorageShape();
     defaultValueDimNum_ = static_cast<int64_t>(defaultValueShape.GetDimNum());
@@ -153,16 +143,11 @@ ge::graphStatus SparseToDenseTiling::GetShapeAttrsInfo()
         return ge::GRAPH_FAILED;
     }
 
-    if (CheckInputDtype() != ge::GRAPH_SUCCESS) {
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(opName_, "input", "unknown", "input dtype check failed");
-        return ge::GRAPH_FAILED;
+    const auto status = CheckInputDtype();
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
     }
-
-    if (CheckInputShape() != ge::GRAPH_SUCCESS) {
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName_, "input", "unknown", "input shape check failed");
-        return ge::GRAPH_FAILED;
-    }
-    return ge::GRAPH_SUCCESS;
+    return CheckInputShape();
 }
 
 ge::graphStatus SparseToDenseTiling::CheckInputDtype()
@@ -248,10 +233,10 @@ ge::graphStatus SparseToDenseTiling::CheckInputShape()
                 ReportTilingFailure(opName_,
                                     "SparseToDenseTiling failed because required input tensor of output_shape is null"),
                 return ge::GRAPH_FAILED);
-    if (indicesDtype_ == ge::DT_INT32) {
-        GetIntValue<int32_t>(outputShapeTensor, outputShape_);
-    } else {
-        GetIntValue<int64_t>(outputShapeTensor, outputShape_);
+    const auto status = indicesDtype_ == ge::DT_INT32 ? GetIntValue<int32_t>(outputShapeTensor, outputShape_) :
+                                                        GetIntValue<int64_t>(outputShapeTensor, outputShape_);
+    if (status != ge::GRAPH_SUCCESS) {
+        return status;
     }
     numDims_ = static_cast<int64_t>(outputShape_.GetDimNum());
 
@@ -294,11 +279,12 @@ ge::graphStatus SparseToDenseTiling::DoOpTiling()
     }
 
     int64_t valuesTypeSize = ge::GetSizeByDataType(valuesDtype_);
-    OP_CHECK_IF(valuesTypeSize <= 0,
-                ReportTilingFailure(opName_, ("SparseToDenseTiling failed to get dtype size of values, actual=" +
-                                              std::to_string(valuesTypeSize))
-                                                 .c_str()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        valuesTypeSize <= 0,
+        ReportTilingFailure(
+            opName_,
+            ("Expected a positive values element size, but got " + std::to_string(valuesTypeSize) + " bytes").c_str()),
+        return ge::GRAPH_FAILED);
     int64_t valuesUbBlock = Ops::Base::GetUbBlockSize(context_) / valuesTypeSize;
     if (outSize_ <= SINGLE_CORE_DENSE_NUM && numValues_ <= SINGLE_CORE_SPARSE_NUM) {
         defaultValueUsedCoreNum_ = 1;
@@ -329,13 +315,14 @@ ge::graphStatus SparseToDenseTiling::DoOpTiling()
     tailBlockTailLoopSize_ = tailCoreHandleDefaultValues - defaultUbFactor_ * (tailBlockLoop_ - 1);
 
     useCoreNum_ = std::max(defaultValueUsedCoreNum_, sparseUsedCoreNum_);
-    SetTilingData();
-    return ge::GRAPH_SUCCESS;
+    return SetTilingData();
 }
 
-void SparseToDenseTiling::SetTilingData()
+ge::graphStatus SparseToDenseTiling::SetTilingData()
 {
     SparseToDenseTilingData* tilingData = context_->GetTilingData<SparseToDenseTilingData>();
+    OP_CHECK_IF(tilingData == nullptr, OP_LOGE(context_, "SparseToDense tiling data storage is unavailable."),
+                return ge::GRAPH_FAILED);
     tilingData->numDims = numDims_;
     tilingData->normCoreHandleDefaultValues = normCoreHandleDefaultValues_;
     tilingData->defaultUbFactor = defaultUbFactor_;
@@ -349,6 +336,7 @@ void SparseToDenseTiling::SetTilingData()
     tilingData->sparseUsedCoreNum = sparseUsedCoreNum_;
     tilingData->isNeedSyncall = isNeedSyncall_;
     tilingData->validateIndices = validateIndices_;
+    return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus SparseToDenseTiling::DoLibApiTiling() { return ge::GRAPH_SUCCESS; }
@@ -376,12 +364,11 @@ ge::graphStatus SparseToDenseTiling::PostTiling()
 
     context_->SetBlockDim(useCoreNum_);
     context_->SetScheduleMode(1);
-    auto res = context_->SetLocalMemorySize(ubSize_);
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
-                ReportTilingFailure(opName_, ("SparseToDenseTiling failed to set local memory size, rc=" +
-                                              std::to_string(static_cast<int32_t>(res)))
-                                                 .c_str()),
-                return ge::GRAPH_FAILED);
+    const auto status = context_->SetLocalMemorySize(ubSize_);
+    if (status != ge::GRAPH_SUCCESS) {
+        OP_LOGE(context_, "SetLocalMemorySize(%ld bytes) failed with status %u.", ubSize_, status);
+        return ge::GRAPH_FAILED;
+    }
     return ge::GRAPH_SUCCESS;
 }
 
@@ -430,12 +417,10 @@ ge::graphStatus TilingPrepareForSparseToDense(gert::TilingParseContext* context)
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((compileInfo->coreNum <= 0),
-                ReportTilingFailure(context->GetNodeName(),
-                                    ("TilingPrepareForSparseToDense failed to get AIV core number, actual=" +
-                                     std::to_string(compileInfo->coreNum))
-                                        .c_str()),
+                OP_LOGE(context, "SparseToDense: expected a positive platform AIV core count, but got %u.",
+                        static_cast<uint32_t>(compileInfo->coreNum)),
                 return ge::GRAPH_FAILED);
-    uint64_t ubSize;
+    uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = static_cast<int64_t>(ubSize);
     OP_CHECK_IF(

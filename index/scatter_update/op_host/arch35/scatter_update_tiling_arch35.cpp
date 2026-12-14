@@ -115,8 +115,11 @@ ge::graphStatus ScatterUpdateTiling::GetTensorInfo(gert::Shape& shape, size_t id
     OP_CHECK_NULL_WITH_CONTEXT(context_, inputShape);
     if (context_->InputIsView(idx)) {
         int64_t viewOffset = context_->GetInputOffset(idx);
-        OP_CHECK_IF((viewOffset < 0), OP_LOGE(opName, "input %zu view offset %ld is invalid.", idx, viewOffset),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            (viewOffset < 0),
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "input view offset", std::to_string(viewOffset),
+                                                  "Input " + std::to_string(idx) + " requires a nonnegative offset"),
+            return ge::GRAPH_FAILED);
         shape = inputShape->GetShape();
         offset = static_cast<uint64_t>(viewOffset);
     } else {
@@ -130,40 +133,34 @@ ge::graphStatus ScatterUpdateTiling::GetPlatformInfo()
     const char* opName_ = "ScatterUpdate";
     auto platformInfo = context_->GetPlatformInfo();
     if (platformInfo == nullptr) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "platformInfo", "nullptr", "fail to get platform info");
+        OP_LOGE(opName_, "ScatterUpdate: tiling platform info is null.");
         return ge::GRAPH_FAILED;
     }
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     auto aivNum = ascendcPlatform.GetCoreNumAiv();
     if (aivNum <= 0) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "aivNum", std::to_string(aivNum).c_str(), "fail to get coreNum");
+        OP_LOGE(opName_, "Expected a positive AIV core count, but got %u.", static_cast<uint32_t>(aivNum));
         return ge::GRAPH_FAILED;
     }
     totalCoreNum_ = aivNum;
     uint64_t ubSizePlatForm = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
-    // UB Size Need reserve space for Dcache / CCEC Compile Stack.
-    ubSize_ = ubSizePlatForm;
+    uint64_t reservedUbSize = isSimt_ ? DCACHE_SIZE : DCACHE_SIZE1;
     if (isDeterministic_) {
         if ((varShape_[1] * varTypeSize_ > DETERMINISTIC_MIN_COL * totalCoreNum_ / DOUBLE) ||
             (indicesSize_ < totalCoreNum_)) {
             isDeterministicSplitCol_ = 1;
+            reservedUbSize = 0;
         } else {
-            ubSize_ = ubSizePlatForm - DCACHE_SIZE_DETERMINISTIC;
+            reservedUbSize = DCACHE_SIZE_DETERMINISTIC;
         }
-        return ge::GRAPH_SUCCESS;
     }
-    if (isSimt_) {
-        if (ubSizePlatForm <= DCACHE_SIZE) {
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "ubSize", std::to_string(ubSizePlatForm).c_str(),
-                                                  "ub size less than Dcache Size");
-            return ge::GRAPH_FAILED;
-        }
-        ubSize_ = ubSizePlatForm - DCACHE_SIZE;
-    } else {
-        ubSize_ = ubSizePlatForm - DCACHE_SIZE1;
+    if (ubSizePlatForm <= reservedUbSize) {
+        OP_LOGE(context_, "ScatterUpdate: UB size must exceed the reservation of %lu bytes, but got %lu bytes.",
+                reservedUbSize, ubSizePlatForm);
+        return ge::GRAPH_FAILED;
     }
-
+    ubSize_ = ubSizePlatForm - reservedUbSize;
     return ge::GRAPH_SUCCESS;
 }
 
@@ -196,7 +193,9 @@ ge::graphStatus ScatterUpdateTiling::GetShapeAttrsInfo()
     const char* opName_ = "ScatterUpdate";
     gert::Shape varShape;
     auto ret = GetTensorInfo(varShape, VAR_IDX, varOffset_);
-    OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE(opName_, "get var tensor info failed."), return ret);
+    if (ret != ge::GRAPH_SUCCESS) {
+        return ret;
+    }
 
     auto varViewStride = context_->GetInputStride(VAR_IDX);
     // 非连续三个条件：InputIsView为true varViewStride不为空 varViewStride.GetDimNum()不为0
@@ -234,7 +233,9 @@ ge::graphStatus ScatterUpdateTiling::GetShapeAttrsInfo()
 
     gert::Shape updateShape;
     ret = GetTensorInfo(updateShape, UPDATES_IDX, updateOffset_);
-    OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE(opName_, "get updates tensor info failed."), return ret);
+    if (ret != ge::GRAPH_SUCCESS) {
+        return ret;
+    }
     if (updateShape.GetShapeSize() == 0) {
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName_, "updates", ShapeToString(updateShape),
                                               "the parameter updates cannot be zero");
@@ -247,15 +248,10 @@ ge::graphStatus ScatterUpdateTiling::GetShapeAttrsInfo()
         isUpdateScalar_ = 1;
     } else {
         if (CheckUpdatesShape(varShape, indiceShape, updateShape) != ge::GRAPH_SUCCESS) {
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName_, "var, indices, updates",
-                                                   ShapeToString({varShape, indiceShape, updateShape}),
-                                                   "update shape check failed");
             return ge::GRAPH_FAILED;
         }
     }
     if (CheckInputDtype() != ge::GRAPH_SUCCESS) {
-        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(opName_, "var, indices, updates",
-                                               "var_dtype, indices_dtype, updates_dtype", "input dtype check failed");
         return ge::GRAPH_FAILED;
     }
     updateShape_[0] = indicesSize_;
@@ -270,7 +266,8 @@ ge::graphStatus ScatterUpdateTiling::GetShapeAttrsInfo()
 ge::graphStatus ScatterUpdateTiling::CheckNpuArch()
 {
     auto platformInfo = context_->GetPlatformInfo();
-    OP_CHECK_NULL_EXEC_FAILURE(context_, platformInfo, "platform info is null");
+    OP_CHECK_IF(platformInfo == nullptr, OP_LOGE(context_, "ScatterUpdate: tiling platform info is missing."),
+                return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     isAscend960DT_ = ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_9201 ||
                      ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_9202;
@@ -284,9 +281,9 @@ ge::graphStatus ScatterUpdateTiling::CheckShapeForHif4()
         return ge::GRAPH_SUCCESS;
     }
     if (varShape_[1] % DOUBLE != 0 || varStride_ % DOUBLE != 0) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "varShape", std::to_string(varShape_[1]).c_str(),
-                                              "The size of vars in each line must be an even number when dtype of var "
-                                              "is hifloat4.");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            opName_, "var", std::to_string(varShape_[1]).c_str(),
+            "HIFLOAT4 requires an even row size and stride. The stride is " + std::to_string(varStride_));
         return ge::GRAPH_FAILED;
     }
     if (isUpdateScalar_ != 0) {
@@ -318,12 +315,13 @@ ge::graphStatus ScatterUpdateTiling::CheckInputDtype()
                                   "int32/int64");
         return ge::GRAPH_FAILED;
     }
-    indicesDtypeSize_ = ge::GetSizeByDataType(indicesDtype_);
-    if (indicesDtypeSize_ <= 0) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "indicesDtypeSize", std::to_string(indicesDtypeSize_).c_str(),
-                                              "get indicesDtype size fail");
+    const auto indicesDtypeSize = ge::GetSizeByDataType(indicesDtype_);
+    if (indicesDtypeSize <= 0) {
+        OP_LOGE(context_, "ScatterUpdate: supported indices dtype %s has an invalid element size of %d bytes.",
+                Ops::Base::ToString(indicesDtype_).c_str(), indicesDtypeSize);
         return ge::GRAPH_FAILED;
     }
+    indicesDtypeSize_ = static_cast<uint64_t>(indicesDtypeSize);
     auto dataPtr = context_->GetInputDesc(VAR_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, dataPtr);
     varDtype_ = dataPtr->GetDataType();
@@ -344,16 +342,17 @@ ge::graphStatus ScatterUpdateTiling::CheckInputDtype()
                                   supportedDtypeStr);
         return ge::GRAPH_FAILED;
     }
-    varTypeSize_ = ge::GetSizeByDataType(varDtype_);
-    if (varTypeSize_ <= 0) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "varTypeSize", std::to_string(varTypeSize_).c_str(),
-                                              "get dataType size fail");
+    const auto varDtypeSize = varDtype_ == Ops::NN::DT_HIFLOAT4 ? static_cast<int>(VAR_DTYPE_SIZE_BTYE1) :
+                                                                  ge::GetSizeByDataType(varDtype_);
+    if (varDtypeSize <= 0) {
+        OP_LOGE(context_, "ScatterUpdate: supported var dtype %s has an invalid element size of %d bytes.",
+                Ops::Base::ToString(varDtype_).c_str(), varDtypeSize);
         return ge::GRAPH_FAILED;
     }
-    if (CheckShapeForHif4() != ge::GRAPH_SUCCESS) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "varShape", std::to_string(varShape_[1]).c_str(),
-                                              "HiFloat4 Shape check failed");
-        return ge::GRAPH_FAILED;
+    varTypeSize_ = static_cast<uint64_t>(varDtypeSize);
+    const auto hif4Status = CheckShapeForHif4();
+    if (hif4Status != ge::GRAPH_SUCCESS) {
+        return hif4Status;
     }
     isSimt_ = varShape_[1] * varTypeSize_ < VAR_TAIL_DIM_SIZE;
     auto updatePtr = context_->GetInputDesc(UPDATES_IDX);
@@ -383,16 +382,17 @@ ge::graphStatus ScatterUpdateTiling::CheckUpdatesShape(const gert::Shape& varSha
     uint64_t indicesDimNum = static_cast<uint64_t>(indicesShape.GetDimNum());
     uint64_t updatesDimNum = static_cast<uint64_t>(updatesShape.GetDimNum());
     if (updatesDimNum != indicesDimNum + varDimNum - 1) {
-        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(opName_, "updates", std::to_string(updatesDimNum),
-                                                  "updatesDimNum must be equal to indicesDimNum + varDimNum - 1");
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            opName_, "updates", std::to_string(updatesDimNum),
+            "Expected updates rank " + std::to_string(indicesDimNum + varDimNum - 1) + " from indices rank " +
+                std::to_string(indicesDimNum) + " and var rank " + std::to_string(varDimNum));
         return ge::GRAPH_FAILED;
     }
     for (uint64_t i = 0; i < indicesDimNum; i++) {
         if (static_cast<uint32_t>(updatesShape.GetDim(i)) != static_cast<uint32_t>(indicesShape.GetDim(i))) {
             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                opName_, "updates, indices", "updates_shape, indices_shape",
-                "updatesShape should be equal to the shape of 'indices' concats the shape of 'var' except for the "
-                "var first dimension");
+                opName_, "updates, indices", ShapeToString({updatesShape, indicesShape}),
+                "Leading updates dimensions must match indices. Mismatch at axis " + std::to_string(i));
             return ge::GRAPH_FAILED;
         }
     }
@@ -401,9 +401,9 @@ ge::graphStatus ScatterUpdateTiling::CheckUpdatesShape(const gert::Shape& varSha
         if (static_cast<uint32_t>(updatesShape.GetDim(i + indicesDimNum - 1)) !=
             static_cast<uint32_t>(varShape.GetDim(i))) {
             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                opName_, "updates, var", "updates_shape, var_shape",
-                "updatesShape should be equal to the shape of 'indices' concats the shape of 'var' except for the "
-                "var first dimension");
+                opName_, "updates, var", ShapeToString({updatesShape, varShape}),
+                "Trailing updates dimensions must match var dimensions after axis 0. Mismatch at var axis " +
+                    std::to_string(i));
             return ge::GRAPH_FAILED;
         }
     }
@@ -498,7 +498,7 @@ static uint64_t GetSortTmpSize(ge::DataType dataType, uint32_t lastAxisNum, bool
     uint32_t maxValue = 0;
     uint32_t minValue = 0;
     AscendC::GetSortMaxMinTmpSize(srcShape, dataType, ge::DT_UINT32, false, config, maxValue, minValue);
-    OP_LOGI("RadixSortTilingForAscendC", "Need tmp buffer %u byte for ac sort api", maxValue);
+    OP_LOGI("RadixSortTilingForAscendC", "AscendC RadixSort requires a temporary buffer of %u bytes.", maxValue);
     return maxValue;
 }
 
@@ -1221,7 +1221,8 @@ ge::graphStatus ScatterUpdateTiling::PostTiling()
 {
     const char* opName_ = "ScatterUpdate";
     auto workspaces = context_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_EXEC_FAILURE(context_, workspaces, "workspace sizes is null");
+    OP_CHECK_IF(workspaces == nullptr, OP_LOGE(opName_, "ScatterUpdate: workspace-size storage is null."),
+                return ge::GRAPH_FAILED);
     workspaces[0] = workspaceSize_;
     context_->SetBlockDim(usedCoreNum_);
     if (isDeterministic_) {
@@ -1229,9 +1230,9 @@ ge::graphStatus ScatterUpdateTiling::PostTiling()
     }
     auto res = context_->SetLocalMemorySize(ubSize_);
     if (res != ge::GRAPH_SUCCESS) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "ubSize", std::to_string(ubSize_).c_str(),
-                                              "SetLocalMemorySize failed");
-        return ge::GRAPH_FAILED;
+        OP_LOGE(opName_, "ScatterUpdate: failed to set local memory to %lu bytes. SetLocalMemorySize returned %u.",
+                ubSize_, static_cast<uint32_t>(res));
+        return res;
     }
 
     return ge::GRAPH_SUCCESS;
@@ -1240,75 +1241,83 @@ ge::graphStatus ScatterUpdateTiling::PostTiling()
 void ScatterUpdateTiling::DumpSimdTilingInfo(std::ostringstream& info)
 {
     info << "coreNeedSplitRow: " << coreNeedSplitRow_[ROW_UP_COL_FRONT] << "," << coreNeedSplitRow_[ROW_UP_COL_BACK]
-         << "," << coreNeedSplitRow_[ROW_DOWN_COL_FRONT] << "," << coreNeedSplitRow_[ROW_DOWN_COL_BACK] << std::endl;
+         << "," << coreNeedSplitRow_[ROW_DOWN_COL_FRONT] << "," << coreNeedSplitRow_[ROW_DOWN_COL_BACK] << ", ";
     info << "simdProcessRowPerUb: " << simdProcessRowPerUb_[ROW_UP_COL_FRONT] << ","
          << simdProcessRowPerUb_[ROW_UP_COL_BACK] << "," << simdProcessRowPerUb_[ROW_DOWN_COL_FRONT] << ","
-         << simdProcessRowPerUb_[ROW_DOWN_COL_BACK] << std::endl;
+         << simdProcessRowPerUb_[ROW_DOWN_COL_BACK] << ", ";
     info << "simdIndicesUbFactor: " << simdIndicesUbFactor_[ROW_UP_COL_FRONT] << ","
          << simdIndicesUbFactor_[ROW_UP_COL_BACK] << "," << simdIndicesUbFactor_[ROW_DOWN_COL_FRONT] << ","
-         << simdIndicesUbFactor_[ROW_DOWN_COL_BACK] << std::endl;
+         << simdIndicesUbFactor_[ROW_DOWN_COL_BACK] << ", ";
     info << "simdUpdateUbSize: " << simdUpdateUbSize_[ROW_UP_COL_FRONT] << "," << simdUpdateUbSize_[ROW_UP_COL_BACK]
-         << "," << simdUpdateUbSize_[ROW_DOWN_COL_FRONT] << "," << simdUpdateUbSize_[ROW_DOWN_COL_BACK] << std::endl;
+         << "," << simdUpdateUbSize_[ROW_DOWN_COL_FRONT] << "," << simdUpdateUbSize_[ROW_DOWN_COL_BACK] << ", ";
     info << "simdProcessColPerUb: " << simdProcessColPerUb_[ROW_UP_COL_FRONT] << ","
          << simdProcessColPerUb_[ROW_UP_COL_BACK] << "," << simdProcessColPerUb_[ROW_DOWN_COL_FRONT] << ","
-         << simdProcessColPerUb_[ROW_DOWN_COL_BACK] << std::endl;
+         << simdProcessColPerUb_[ROW_DOWN_COL_BACK];
+    OP_LOGI(opName, "SIMD tiling data for rows and columns: %s", info.str().c_str());
+    info.str("");
     info << "simdColLoopByUb: " << simdColLoopByUb_[ROW_UP_COL_FRONT] << "," << simdColLoopByUb_[ROW_UP_COL_BACK] << ","
-         << simdColLoopByUb_[ROW_DOWN_COL_FRONT] << "," << simdColLoopByUb_[ROW_DOWN_COL_BACK] << std::endl;
+         << simdColLoopByUb_[ROW_DOWN_COL_FRONT] << "," << simdColLoopByUb_[ROW_DOWN_COL_BACK] << ", ";
     info << "simdProcessColTail: " << simdProcessColTail_[ROW_UP_COL_FRONT] << ","
          << simdProcessColTail_[ROW_UP_COL_BACK] << "," << simdProcessColTail_[ROW_DOWN_COL_FRONT] << ","
-         << simdProcessColTail_[ROW_DOWN_COL_BACK] << std::endl;
+         << simdProcessColTail_[ROW_DOWN_COL_BACK] << ", ";
     info << "rowLoopByUb: " << rowLoopByUb_[ROW_UP_COL_FRONT] << "," << rowLoopByUb_[ROW_UP_COL_BACK] << ","
-         << rowLoopByUb_[ROW_DOWN_COL_FRONT] << "," << rowLoopByUb_[ROW_DOWN_COL_BACK] << std::endl;
+         << rowLoopByUb_[ROW_DOWN_COL_FRONT] << "," << rowLoopByUb_[ROW_DOWN_COL_BACK] << ", ";
     info << "processRowTail: " << processRowTail_[ROW_UP_COL_FRONT] << "," << processRowTail_[ROW_UP_COL_BACK] << ","
-         << processRowTail_[ROW_DOWN_COL_FRONT] << "," << processRowTail_[ROW_DOWN_COL_BACK] << std::endl;
+         << processRowTail_[ROW_DOWN_COL_FRONT] << "," << processRowTail_[ROW_DOWN_COL_BACK];
+    OP_LOGI(opName, "SIMD tiling data for loops and tails: %s", info.str().c_str());
+    info.str("");
 }
 
 void ScatterUpdateTiling::DumpTilingInfo()
 {
     std::ostringstream info;
-    info << "varShape: " << varShape_[0] << "," << varShape_[1] << std::endl;
     DumpSimdTilingInfo(info);
-    info << "indicesSize: " << indicesSize_ << std::endl;
-    info << "normBlockIndices: " << normBlockIndices_ << std::endl;
-    info << "tailBlockIndices_: " << tailBlockIndices_ << std::endl;
-    info << "indicesFactor: " << indicesFactor_ << std::endl;
-    info << "normBlockLoop: " << normBlockLoop_ << std::endl;
-    info << "tailBlockLoop: " << tailBlockLoop_ << std::endl;
-    info << "normBlockTail: " << normBlockTail_ << std::endl;
-    info << "tailBlockTail: " << tailBlockTail_ << std::endl;
-    info << "rowTotalNum: " << rowTotalNum_ << std::endl;
-    info << "colTotalNum: " << colTotalNum_ << std::endl;
-    info << "rowNormalNum: " << rowNormalNum_ << std::endl;
-    info << "colNormalNum: " << colNormalNum_ << std::endl;
-    info << "rowTileNum: " << rowTileNum_ << std::endl;
-    info << "colTileNum: " << colTileNum_ << std::endl;
-    info << "usedCoreNum: " << usedCoreNum_ << std::endl;
-    info << "normBlockColNum: " << normBlockColNum_ << std::endl;
-    info << "normBlockRowNum: " << normBlockRowNum_ << std::endl;
-    info << "tailBlockColNum: " << tailBlockColNum_ << std::endl;
-    info << "tailBlockRowNum: " << tailBlockRowNum_ << std::endl;
-    info << "normNeedSplitRow: " << normNeedSplitRow_ << std::endl;
-    info << "tailNeedSplitRow: " << tailNeedSplitRow_ << std::endl;
-    info << "processRowPerUb: " << processRowPerUb_ << std::endl;
-    info << "indicesUbFactor: " << indicesUbFactor_ << std::endl;
-    info << "updateUbSize: " << updateUbSize_ << std::endl;
-    info << "processColPerUb: " << processColPerUb_ << std::endl;
-    info << "colLoopByUb: " << colLoopByUb_ << std::endl;
-    info << "processColTail: " << processColTail_ << std::endl;
-    info << "indicesBatchCopySizeAlign: " << indicesBatchCopySizeAlign_ << std::endl;
-    info << "varStride: " << varStride_ << std::endl;
-    info << "updateColUbFactor: " << updateColUbFactor_ << std::endl;
-    info << "indicesLoopSize: " << indicesLoopSize_ << std::endl;
-    info << "indicesTailLoopNum: " << indicesTailLoopNum_ << std::endl;
-    info << "updatesNormBlockLoop: " << updatesNormBlockLoop_ << std::endl;
-    info << "updatesTailBlockLoop: " << updatesTailBlockLoop_ << std::endl;
-    info << "updatesNormBlockTailLoopSize: " << updatesNormBlockTailLoopSize_ << std::endl;
-    info << "updatesTailBlockTailLoopSize: " << updatesTailBlockTailLoopSize_ << std::endl;
-    info << "maskNormBlockLen: " << maskNormBlockLen_ << std::endl;
-    info << "maskTailBlockLen: " << maskTailBlockLen_ << std::endl;
-    info << "isIndicesSizeInt64: " << isIndicesSizeInt64_ << std::endl;
-    info << "indicesCastMode: " << indicesCastMode_ << std::endl;
+    info << "varShape: " << varShape_[0] << "," << varShape_[1] << ", ";
+    info << "indicesSize: " << indicesSize_ << ", ";
+    info << "normBlockIndices: " << normBlockIndices_ << ", ";
+    info << "tailBlockIndices_: " << tailBlockIndices_ << ", ";
+    info << "indicesFactor: " << indicesFactor_ << ", ";
+    info << "normBlockLoop: " << normBlockLoop_ << ", ";
+    info << "tailBlockLoop: " << tailBlockLoop_ << ", ";
+    info << "normBlockTail: " << normBlockTail_ << ", ";
+    info << "tailBlockTail: " << tailBlockTail_ << ", ";
+    info << "rowTotalNum: " << rowTotalNum_ << ", ";
+    info << "colTotalNum: " << colTotalNum_ << ", ";
+    info << "rowNormalNum: " << rowNormalNum_ << ", ";
+    info << "colNormalNum: " << colNormalNum_ << ", ";
+    info << "rowTileNum: " << rowTileNum_ << ", ";
+    info << "colTileNum: " << colTileNum_ << ", ";
+    info << "usedCoreNum: " << usedCoreNum_;
+    OP_LOGI(opName, "Tiling data for shapes and blocks: %s", info.str().c_str());
+    info.str("");
+    info << "normBlockColNum: " << normBlockColNum_ << ", ";
+    info << "normBlockRowNum: " << normBlockRowNum_ << ", ";
+    info << "tailBlockColNum: " << tailBlockColNum_ << ", ";
+    info << "tailBlockRowNum: " << tailBlockRowNum_ << ", ";
+    info << "normNeedSplitRow: " << normNeedSplitRow_ << ", ";
+    info << "tailNeedSplitRow: " << tailNeedSplitRow_ << ", ";
+    info << "processRowPerUb: " << processRowPerUb_ << ", ";
+    info << "indicesUbFactor: " << indicesUbFactor_ << ", ";
+    info << "updateUbSize: " << updateUbSize_ << ", ";
+    info << "processColPerUb: " << processColPerUb_ << ", ";
+    info << "colLoopByUb: " << colLoopByUb_ << ", ";
+    info << "processColTail: " << processColTail_ << ", ";
+    info << "indicesBatchCopySizeAlign: " << indicesBatchCopySizeAlign_ << ", ";
+    info << "varStride: " << varStride_ << ", ";
+    info << "updateColUbFactor: " << updateColUbFactor_;
+    OP_LOGI(opName, "Tiling data for row and column splits: %s", info.str().c_str());
+    info.str("");
+    info << "indicesLoopSize: " << indicesLoopSize_ << ", ";
+    info << "indicesTailLoopNum: " << indicesTailLoopNum_ << ", ";
+    info << "updatesNormBlockLoop: " << updatesNormBlockLoop_ << ", ";
+    info << "updatesTailBlockLoop: " << updatesTailBlockLoop_ << ", ";
+    info << "updatesNormBlockTailLoopSize: " << updatesNormBlockTailLoopSize_ << ", ";
+    info << "updatesTailBlockTailLoopSize: " << updatesTailBlockTailLoopSize_ << ", ";
+    info << "maskNormBlockLen: " << maskNormBlockLen_ << ", ";
+    info << "maskTailBlockLen: " << maskTailBlockLen_ << ", ";
+    info << "isIndicesSizeInt64: " << isIndicesSizeInt64_ << ", ";
+    info << "indicesCastMode: " << indicesCastMode_;
 
-    OP_LOGI(opName, "Tiling inf is: %s", info.str().c_str());
+    OP_LOGI(opName, "Tiling data for loops and masks: %s", info.str().c_str());
 }
 } // namespace optiling

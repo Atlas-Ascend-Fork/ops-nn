@@ -104,7 +104,7 @@ static ge::graphStatus Tiling4ScatterNd(gert::TilingContext* context)
         return false;
     }
 
-    OP_LOGD(context->GetNodeName(), "ScatterNdTiling is ascendc. running Smit tiling.");
+    OP_LOGD(context->GetNodeName(), "Running AscendC SIMT tiling for ScatterNd.");
     return TilingScatterNd(context);
 }
 

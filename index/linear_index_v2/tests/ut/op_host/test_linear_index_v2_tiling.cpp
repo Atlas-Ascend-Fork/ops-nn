@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include "../../../op_host/linear_index_v2_tiling.h"
 #include "log/log.h"
 #include "kernel_run_context_facker.h"
 #include "exe_graph/runtime/storage_format.h"
@@ -577,4 +578,53 @@ TEST_F(LinearIndexV2Tiling, test_linear_index_tiling_data_instance)
     EXPECT_NE(tilingParam, nullptr);
     auto tilingData = factory.CreateTilingDataInstance("LinearIndexV2");
     EXPECT_NE(tilingData, nullptr);
+}
+
+TEST_F(LinearIndexV2Tiling, rejects_invalid_platform_resources)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("LinearIndexV2");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    fe::PlatFormInfos platform;
+    ASSERT_TRUE(platform.Init());
+    std::map<std::string, std::string> aicoreSpec = {{"ub_size", "0"}};
+    platform.SetPlatformRes("AICoreSpec", aicoreSpec);
+    optiling::LinearIndexV2CompileInfo compileInfo{};
+    auto parseHolder = gert::KernelRunContextFaker()
+                           .KernelIONum(2, 1)
+                           .Inputs({const_cast<char*>("{}"), &platform})
+                           .Outputs({&compileInfo})
+                           .Build();
+    const auto parseContext = parseHolder.GetContext<gert::KernelContext>();
+    ASSERT_NE(parseContext, nullptr);
+    EXPECT_EQ(impl->tiling_parse(parseContext), ge::GRAPH_FAILED);
+
+    auto tilingData = gert::TilingData::CreateCap(4096);
+    auto workspace = gert::ContinuousVector::Create<size_t>(1);
+    gert::StorageShape index{{3}, {3}};
+    gert::StorageShape strides{{1}, {1}};
+    gert::StorageShape valueSize{{8}, {8}};
+    gert::StorageShape output{{3}, {3}};
+    auto tilingHolder = gert::TilingContextFaker()
+                            .SetOpType("LinearIndexV2")
+                            .NodeIoNum(3, 1)
+                            .IrInstanceNum({1, 1, 1})
+                            .InputShapes({&index, &strides, &valueSize})
+                            .OutputShapes({&output})
+                            .CompileInfo(&compileInfo)
+                            .PlatformInfo(reinterpret_cast<char*>(&platform))
+                            .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                            .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                            .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                            .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                            .TilingData(tilingData.get())
+                            .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                            .Build();
+    compileInfo.totalCoreNum = 0;
+    compileInfo.ubSizePlatForm = 196608;
+    EXPECT_EQ(impl->tiling(tilingHolder.GetContext<gert::TilingContext>()), ge::GRAPH_FAILED);
+    compileInfo.totalCoreNum = 32;
+    compileInfo.ubSizePlatForm = 1024;
+    EXPECT_EQ(impl->tiling(tilingHolder.GetContext<gert::TilingContext>()), ge::GRAPH_FAILED);
 }
