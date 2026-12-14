@@ -47,12 +47,6 @@ static ge::graphStatus ValidateDtype(gert::TilingContext* context)
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(dtype).c_str(),
                                                       "dtype must be float16 or float32"),
                 return ge::GRAPH_FAILED);
-    // SE §5.3: format must be ND
-    auto format = inputDesc->GetStorageFormat();
-    OP_CHECK_IF(format != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(format).c_str(),
-                                                       "format must be ND"),
-                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

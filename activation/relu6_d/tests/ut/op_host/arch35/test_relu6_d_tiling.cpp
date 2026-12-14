@@ -318,10 +318,10 @@ TEST_F(Relu6DTilingTest, test_tiling_scale_negative_014)
     Relu6DTilingTestCase({4, 8}, ge::DT_INT32, -1.0f, ge::GRAPH_SUCCESS);
 }
 
-// 输入 format!=ND → EZ0035 / param_name=x
-TEST_F(Relu6DTilingTest, test_tiling_unsupported_format_015)
+// 输入 NCHW 标签：线性格式标签按 ND 处理，tiling 成功
+TEST_F(Relu6DTilingTest, test_tiling_input_nchw_format_015)
 {
-    Relu6DTilingErrorTestCase({1, 2, 3, 4}, ge::DT_FLOAT, 1.0f, "EZ0035", "x", ge::FORMAT_NCHW);
+    Relu6DTilingTestCase({1, 2, 3, 4}, ge::DT_FLOAT, 1.0f, ge::GRAPH_SUCCESS, ge::FORMAT_NCHW);
 }
 
 // rank=9 > MAX_SUPPORTED_RANK(8) → EZ0012 / param_name=x，incorrect_dim=9
@@ -330,10 +330,10 @@ TEST_F(Relu6DTilingTest, test_tiling_rank_9_016)
     Relu6DTilingErrorTestCase({1, 1, 1, 1, 1, 1, 1, 1, 2}, ge::DT_FLOAT16, 1.0f, "EZ0012", "x");
 }
 
-// 输出 format!=ND → EZ0035 / param_name=y
-TEST_F(Relu6DTilingTest, test_tiling_unsupported_output_format_017)
+// 输出 NCHW 标签：线性格式标签按 ND 处理，tiling 成功
+TEST_F(Relu6DTilingTest, test_tiling_output_nchw_format_017)
 {
-    Relu6DTilingErrorTestCase({1, 2, 3, 4}, ge::DT_FLOAT, 1.0f, "EZ0035", "y", ge::FORMAT_ND, ge::FORMAT_NCHW);
+    Relu6DTilingTestCase({1, 2, 3, 4}, ge::DT_FLOAT, 1.0f, ge::GRAPH_SUCCESS, ge::FORMAT_ND, ge::FORMAT_NCHW);
 }
 
 // scale=NaN（非有限值）→ EZ0026 / param_name=scale

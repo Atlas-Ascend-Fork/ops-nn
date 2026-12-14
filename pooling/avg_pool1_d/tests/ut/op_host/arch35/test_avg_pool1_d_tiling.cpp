@@ -42,6 +42,7 @@ struct TilingCaseInput {
     std::vector<int64_t> pads;
     bool ceilMode;
     bool countIncludePad;
+    ge::Format xFormat = ge::FORMAT_ND;
 };
 
 struct TilingCaseExpect {
@@ -112,7 +113,7 @@ static void DoTilingCase(const TilingCaseInput& in, const TilingCaseExpect& exp)
                               {"count_include_pad", Ops::NN::AnyValue::CreateFrom<bool>(in.countIncludePad)}})
                   .CompileInfo(&compileInfo)
                   .PlatformInfo(reinterpret_cast<char*>(&pf))
-                  .NodeInputTd(0, in.dt, ge::FORMAT_ND, ge::FORMAT_ND)
+                  .NodeInputTd(0, in.dt, in.xFormat, in.xFormat)
                   .NodeOutputTd(0, in.dt, ge::FORMAT_ND, ge::FORMAT_ND)
                   .TilingData(param.get())
                   .Workspace(reinterpret_cast<gert::ContinuousVector*>(wsh.get()))
@@ -401,4 +402,49 @@ TEST_F(AvgPool1dTiling, avg_pool1_d_invalid_ksize_fail)
                   .ceilMode = false,
                   .countIncludePad = false},
                  {.expectSuccess = false, .expectLOut = 8});
+}
+
+// Scenario: 4D input with NCHW format label, float32, (2,3,4,10), ksize=2, strides=2, pads=[0,0]
+// 格式标签不参与 tiling，结果与同形状 ND 用例一致
+TEST_F(AvgPool1dTiling, avg_pool1_d_fp32_4d_nchw_format)
+{
+    DoTilingCase({.xShape = {2, 3, 4, 10},
+                  .dt = ge::DT_FLOAT,
+                  .ksize = 2,
+                  .strides = 2,
+                  .pads = {0, 0},
+                  .ceilMode = false,
+                  .countIncludePad = false,
+                  .xFormat = ge::FORMAT_NCHW},
+                 {.expectSuccess = true,
+                  .expectTotal = 120,
+                  .expectL = 10,
+                  .expectLOut = 5,
+                  .expectKsize = 2,
+                  .expectStrides = 2,
+                  .expectPadLeft = 0,
+                  .expectPadRight = 0,
+                  .expectCip = 0});
+}
+
+// Scenario: 4D input with NCHW format label, float16, (2,3,4,10), ksize=2, strides=2, pads=[0,0]
+TEST_F(AvgPool1dTiling, avg_pool1_d_fp16_4d_nchw_format)
+{
+    DoTilingCase({.xShape = {2, 3, 4, 10},
+                  .dt = ge::DT_FLOAT16,
+                  .ksize = 2,
+                  .strides = 2,
+                  .pads = {0, 0},
+                  .ceilMode = false,
+                  .countIncludePad = false,
+                  .xFormat = ge::FORMAT_NCHW},
+                 {.expectSuccess = true,
+                  .expectTotal = 120,
+                  .expectL = 10,
+                  .expectLOut = 5,
+                  .expectKsize = 2,
+                  .expectStrides = 2,
+                  .expectPadLeft = 0,
+                  .expectPadRight = 0,
+                  .expectCip = 0});
 }

@@ -35,18 +35,6 @@ namespace ops {
 
 static ge::graphStatus InferShape4Relu6D(gert::InferShapeContext* context)
 {
-    // Format 校验：仅支持 ND
-    const auto* inputTensor = context->GetInputTensor(0);
-    if (inputTensor != nullptr) {
-        auto format = inputTensor->GetStorageFormat();
-        OP_CHECK_IF(format != ge::FORMAT_ND,
-                    OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-                        context->GetNodeName(), "x", std::to_string(static_cast<int>(format)),
-                        ("Relu6D: unsupported format on input x: " + std::to_string(static_cast<int>(format)) +
-                         ", only ND is supported")),
-                    return ge::GRAPH_FAILED);
-    }
-
     const gert::Shape* inputShape = context->GetInputShape(0);
     OP_CHECK_IF(
         inputShape == nullptr,
