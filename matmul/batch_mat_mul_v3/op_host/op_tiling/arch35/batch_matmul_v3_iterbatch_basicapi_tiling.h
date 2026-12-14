@@ -38,9 +38,14 @@ protected:
 
     ge::graphStatus GetTilingData(TilingResult& tiling) const override;
 
+    ge::graphStatus GetTilingDataProcess(BatchMatMulV3IterBatchBasicTilingData& tilingData) const override;
+
     MatMulV3L0C2Out GetL0C2OutFlag() const;
 
     void CheckTensorApiSupport();
+
+    void SetCopyGM2L1Mode(BatchMatMulV3IterBatchBasicTilingData& tilingData) const;
+    CopyGM2L1Mode GetCopyGM2L1Mode(uint64_t nValue, uint64_t dValue, uint64_t dtypeSize) const;
 
     MatMulV3L0C2Out l0C2Out_{MatMulV3L0C2Out::ON_THE_FLY};
 
