@@ -49,7 +49,6 @@ const int64_t MAX_INT32 = 2147483647;
 const int W_DIM = -1;
 const int H_DIM = -2;
 const int D_DIM = -3;
-static thread_local bool isSelf4D = false;
 static const std::initializer_list<op::DataType> dtypeSupportList = {op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16,
                                                                      op::DataType::DT_BF16};
 static const std::initializer_list<op::DataType> indicesSupportList = {op::DataType::DT_INT32};
@@ -319,7 +318,7 @@ static inline const aclTensor* View5Das4D(const aclTensor* input, const op::Form
 
 // execute maxpool
 static aclnnStatus DoMaxPool3D(const aclTensor* self, const aclIntArray* outputSize, aclTensor* out, aclTensor* indices,
-                               aclOpExecutor* executor)
+                               aclOpExecutor* executor, bool isSelf4D)
 {
     size_t kernelDSize = self->GetViewShape()[INDEX_DIM2] / (*outputSize)[INDEX_DIM0];
     size_t kernelHSize = self->GetViewShape()[INDEX_DIM3] / (*outputSize)[INDEX_DIM1];
@@ -378,7 +377,7 @@ static aclnnStatus DoMaxPool3D(const aclTensor* self, const aclIntArray* outputS
 
 // input shape不能与output shape整除
 static aclnnStatus DoAdaptiveMaxPool3D(const aclTensor* self, const aclIntArray* outputSize, aclTensor* out,
-                                       aclTensor* indices, aclOpExecutor* executor)
+                                       aclTensor* indices, aclOpExecutor* executor, bool isSelf4D)
 {
     auto indicesDtype = indices->GetDataType();
     auto [outResult, indicesResult] = l0op::AdaptiveMaxPool3d(self, outputSize, executor, indicesDtype);
@@ -406,7 +405,7 @@ static aclnnStatus DoAdaptiveMaxPool3D(const aclTensor* self, const aclIntArray*
 }
 
 static aclnnStatus SelectAdaptiveMaxPool3D(const aclTensor* self, const aclIntArray* outputSize, aclTensor* out,
-                                           aclTensor* indices, aclOpExecutor* executor)
+                                           aclTensor* indices, aclOpExecutor* executor, bool isSelf4D)
 {
     if (Ops::NN::AclnnUtil::IsRegbase()) {
         auto selfShape = self->GetViewShape();
@@ -426,17 +425,17 @@ static aclnnStatus SelectAdaptiveMaxPool3D(const aclTensor* self, const aclIntAr
         int64_t hValueRemainder = self->GetViewShape()[INDEX_DIM3] % (*outputSize3)[INDEX_DIM1];
         int64_t wValueRemainder = self->GetViewShape()[INDEX_DIM4] % (*outputSize3)[INDEX_DIM2];
         if (dValueRemainder == 0 && hValueRemainder == 0 && wValueRemainder == 0) {
-            return DoMaxPool3D(self, outputSize3, out, indices, executor);
+            return DoMaxPool3D(self, outputSize3, out, indices, executor, isSelf4D);
         }
-        return DoAdaptiveMaxPool3D(self, outputSize3, out, indices, executor);
+        return DoAdaptiveMaxPool3D(self, outputSize3, out, indices, executor, isSelf4D);
     } else {
         int64_t dValueRemainder = self->GetViewShape()[INDEX_DIM2] % (*outputSize)[INDEX_DIM0];
         int64_t hValueRemainder = self->GetViewShape()[INDEX_DIM3] % (*outputSize)[INDEX_DIM1];
         int64_t wValueRemainder = self->GetViewShape()[INDEX_DIM4] % (*outputSize)[INDEX_DIM2];
         if (dValueRemainder == 0 && hValueRemainder == 0 && wValueRemainder == 0) {
-            return DoMaxPool3D(self, outputSize, out, indices, executor);
+            return DoMaxPool3D(self, outputSize, out, indices, executor, isSelf4D);
         }
-        return DoAdaptiveMaxPool3D(self, outputSize, out, indices, executor);
+        return DoAdaptiveMaxPool3D(self, outputSize, out, indices, executor, isSelf4D);
     }
 }
 
@@ -476,12 +475,12 @@ aclnnStatus aclnnAdaptiveMaxPool3dGetWorkspaceSize(const aclTensor* self, const 
     auto selfContiguous = l0op::Contiguous(self, uniqueExecutor.get());
     CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-    isSelf4D = self->GetViewShape().GetDimNum() == CDHW_SHAPE_SIZE;
+    const bool isSelf4D = self->GetViewShape().GetDimNum() == CDHW_SHAPE_SIZE;
 
     auto selfUnsqueezed = isSelf4D ? View4Das5D(selfContiguous, uniqueExecutor.get()) : selfContiguous;
     CHECK_RET(selfUnsqueezed != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-    ret = SelectAdaptiveMaxPool3D(selfUnsqueezed, outputSize, outputOut, indicesOut, uniqueExecutor.get());
+    ret = SelectAdaptiveMaxPool3D(selfUnsqueezed, outputSize, outputOut, indicesOut, uniqueExecutor.get(), isSelf4D);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
     // 固定写法，获取计算过程中需要使用的workspace大小
