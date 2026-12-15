@@ -794,7 +794,7 @@ EmbeddingDenseGradV2Kernel<GRAD_T, CAST_T, IDX_T, isScale, SplitEltwiseAxis, buf
     CopyIndicesToWs();
 
     SyncAll();
-    if (tiling_.usedCoreNum > 1 && blockIdx_ == 0) {
+    if (tiling_.usedCoreNum > 1 && blockIdx_ < tiling_.blockNumForLastProcess) {
         event_t eventMTE3_MTE2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_MTE2));
         SetFlag<HardEvent::MTE3_MTE2>(eventMTE3_MTE2);
         WaitFlag<HardEvent::MTE3_MTE2>(eventMTE3_MTE2);
