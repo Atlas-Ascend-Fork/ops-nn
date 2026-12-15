@@ -47,21 +47,21 @@ const std::string OP_NAME = "QuantizeAddLayerNorm";
 inline uint32_t CEIL_DIV(uint32_t x, uint32_t y)
 {
     if (y > 0) {
-        return (x + y - 1) / y;
+        return static_cast<uint32_t>((static_cast<uint64_t>(x) + y - 1) / y);
     }
     return 0;
 }
 
 bool CheckUbLimit(uint64_t ubSize, int32_t numCol, int64_t axis, int32_t dtSize)
 {
-    uint32_t ubRequired = 0;
+    uint64_t ubRequired = 0;
     OP_CHECK_IF(dtSize == 0,
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
                     "QuantizeAddLayerNorm", "x1",
                     "The input data type has a zero-byte element size. Use float16, bfloat16 or float32"),
                 return false);
-    int32_t blockNum = BLOCK_SIZE / dtSize;
-    int32_t numColAligned = CEIL_DIV(numCol, blockNum) * blockNum;
+    const uint32_t blockNum = static_cast<uint32_t>(BLOCK_SIZE / dtSize);
+    const uint64_t numColAligned = static_cast<uint64_t>(CEIL_DIV(static_cast<uint32_t>(numCol), blockNum)) * blockNum;
     if (axis == AXIS_VALUE_FOR_PER_TENSOR) {
         // 2 inQue, 1 outQue, 6 = 3 TBuf + 3 gammabetabias_TBuf
         ubRequired = (TILING_MUL_MODE + 1) * numColAligned * dtSize + numColAligned * sizeof(int8_t) +
@@ -71,7 +71,7 @@ bool CheckUbLimit(uint64_t ubSize, int32_t numCol, int64_t axis, int32_t dtSize)
         ubRequired = (1 + 1) * numColAligned * dtSize + numColAligned * sizeof(int8_t) +
                      TILING_MUL_MODE * numColAligned * sizeof(float) + TILING_MUL_MODE * numColAligned * dtSize;
     }
-    OP_LOGI("CheckUbLimit", "maxUB: %lu, ubRequired: %u", ubSize, ubRequired);
+    OP_LOGI("CheckUbLimit", "maxUB: %lu, ubRequired: %lu", ubSize, ubRequired);
     OP_CHECK_IF(ubRequired >= ubSize,
                 OP_LOGW("QuantizeAddLayerNorm", "Reduce axis is too large, Tiling is not support."), return false);
     return true;
@@ -178,28 +178,48 @@ static ge::graphStatus Tiling4QuantizeAddLayerNorm(gert::TilingContext* context)
     OP_CHECK_IF(x1Shape == nullptr, ReportTilingStageError("QuantizeAddLayerNorm", "the x1 input shape is null"),
                 return ge::GRAPH_FAILED);
     const auto& storageShape = x1Shape->GetStorageShape();
-    int32_t numRow = 1;
+    OP_CHECK_IF(
+        storageShape.GetDimNum() < 1,
+        OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "x1", std::to_string(storageShape.GetDimNum()), ">= 1"),
+        return ge::GRAPH_FAILED);
+    int64_t numRow = 1;
     for (size_t i = 0; i < storageShape.GetDimNum() - 1; i++) {
-        numRow *= storageShape.GetDim(i);
+        const int64_t dimValue = storageShape.GetDim(i);
+        OP_CHECK_IF(dimValue <= 0 || numRow > 4294967295LL / dimValue,
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                        context->GetNodeName(), "x1", std::to_string(dimValue),
+                        "the leading dim must be positive and the cumulative product must fit uint32"),
+                    return ge::GRAPH_FAILED);
+        numRow *= dimValue;
     }
-    int32_t numCol = storageShape.GetDim(storageShape.GetDimNum() - 1);
+    OP_CHECK_IF(numRow > 4294967295LL,
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x1", std::to_string(numRow),
+                                                          "the product of the leading dims of x1 must fit uint32"),
+                return ge::GRAPH_FAILED);
+    const uint32_t numRow32 = static_cast<uint32_t>(numRow);
+    const int64_t lastDim = storageShape.GetDim(storageShape.GetDimNum() - 1);
+    OP_CHECK_IF(lastDim > 2147483647LL,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x1", std::to_string(lastDim),
+                                                      "the last dim of x1 must fit int32"),
+                return ge::GRAPH_FAILED);
+    int32_t numCol = static_cast<int32_t>(lastDim);
 
     uint64_t ubSize = -1;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     OP_CHECK_IF(!(CheckUbLimit(ubSize, numCol, axis, dataTypeSize)),
                 OP_LOGE_WITHOUT_REPORT("QuantizeAddLayerNorm", "CheckUbLimit Failed"), return ge::GRAPH_FAILED);
 
-    auto firstdimPerCore = CEIL_DIV(numRow, maxCoreNum);
-    uint32_t numCore = CEIL_DIV(numRow, firstdimPerCore);
+    auto firstdimPerCore = CEIL_DIV(numRow32, maxCoreNum);
+    uint32_t numCore = CEIL_DIV(numRow32, firstdimPerCore);
 
     context->SetBlockDim(numCore);
 
-    tiling.set_numFirstDim(numRow);
+    tiling.set_numFirstDim(numRow32);
     tiling.set_numLastDim(numCol);
     tiling.set_numCore(numCore);
 
-    auto rowFactor = CEIL_DIV(numRow, numCore);
-    auto rowTail = numRow - rowFactor * (numCore - 1);
+    auto rowFactor = CEIL_DIV(numRow32, numCore);
+    auto rowTail = numRow32 - rowFactor * (numCore - 1);
 
     tiling.set_firstDimPerCore(rowFactor);
     tiling.set_firstDimPerCoreTail(rowTail);
@@ -209,9 +229,9 @@ static ge::graphStatus Tiling4QuantizeAddLayerNorm(gert::TilingContext* context)
     tiling.set_eps(eps);
     tiling.set_aveFactor(tempAve);
     OP_LOGD("QuantizeAddLayerNorm",
-            "numRow: %d, numCol: %d, numCore: %u, maxCoreNum: %u, firstDimPerCore: %u, firstDimPerCoreTail: %u, "
+            "numRow: %u, numCol: %d, numCore: %u, maxCoreNum: %u, firstDimPerCore: %u, firstDimPerCoreTail: %u, "
             "firstDimPerTime: %d, eps: %f, aveFactor: %f",
-            numRow, numCol, numCore, maxCoreNum, rowFactor, rowTail, 1, eps, tempAve);
+            numRow32, numCol, numCore, maxCoreNum, rowFactor, rowTail, 1, eps, tempAve);
 
     uint64_t tilingKey = ComputeTilingKey(dataType, enableAdditionalOutput, axis);
     context->SetTilingKey(tilingKey);
