@@ -42,10 +42,6 @@ bool FusedMatMulBatchAswBL1FullLoadBasicTiling::IsCapable()
     auto attrs = context_->GetAttrs();
     OPS_CHECK_NULL_WITH_CONTEXT(context_, attrs);
     std::string opType = attrs->GetAttrPointer<char>(ATTR_OP_TYPE_IDX);
-    if ((compileInfo_.npuArch == Ops::Base::DAV_9201 || compileInfo_.npuArch == Ops::Base::DAV_9202) &&
-        opType != "relu") {
-        return false;
-    }
     if (opType != "relu" && opType != "add" && opType != "mul") {
         return false;
     }
@@ -56,12 +52,8 @@ uint64_t FusedMatMulBatchAswBL1FullLoadBasicTiling::GetTilingKey() const
 {
     MatMulV3TilingKey tmp = MatMulV3TilingKey();
     MatMulV3TilingKey& tilingKey = tilingKeyObj == nullptr ? tmp : *tilingKeyObj;
-    auto attrs = context_->GetAttrs();
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, attrs);
-    std::string opType = attrs->GetAttrPointer<char>(ATTR_OP_TYPE_IDX);
-    MatMulV3ApiLevel apiLevel = (opType == "relu" && compileInfo_.npuArch != NpuArch::DAV_RESV) ?
-                                    MatMulV3ApiLevel::TENSOR_LEVEL :
-                                    MatMulV3ApiLevel::BASIC_LEVEL;
+    MatMulV3ApiLevel apiLevel = compileInfo_.npuArch != NpuArch::DAV_RESV ? MatMulV3ApiLevel::TENSOR_LEVEL :
+                                                                            MatMulV3ApiLevel::BASIC_LEVEL;
     return tilingKey.SetTrans(args_.isATrans, args_.isBTrans)
         .SetModel(MatMulV3Model::BASIC)
         .SetBatchModel(MatMulV3BatchModel::FUSED_BATCH_MODEL)

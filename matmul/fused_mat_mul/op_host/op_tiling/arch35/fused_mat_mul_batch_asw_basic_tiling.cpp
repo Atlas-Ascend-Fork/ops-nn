@@ -46,10 +46,6 @@ bool FusedMatMulBatchAswBasicApiTiling::IsCapable()
     if (!IsFusedMatMulBmmShape(context_)) {
         return false;
     }
-    const auto ratio = matmul_v3_advanced::MatMulV3TilingHelper::GetAivToAicRatio(compileInfo_);
-    if (ratio == matmul_v3_advanced::NUM_ONE && opType != "relu") {
-        return false;
-    }
     if (opType != "relu" && opType != "add" && opType != "mul" && !opType.empty()) {
         return false;
     }
@@ -72,7 +68,8 @@ uint64_t FusedMatMulBatchAswBasicApiTiling::GetTilingKey() const
         l0c2Out = ratio == matmul_v3_advanced::NUM_ONE ? MatMulV3L0C2Out::ND_FIXPIPE_1_1 :
                                                          MatMulV3L0C2Out::ND_FIXPIPE_1_2;
         apiLevel = MatMulV3ApiLevel::TENSOR_LEVEL;
-    } else if ((opType == "relu" || opType.empty()) && compileInfo_.npuArch != NpuArch::DAV_RESV) {
+    } else if (compileInfo_.npuArch != NpuArch::DAV_RESV) {
+        // add/mul/relu/empty run the Blaze Tensor API on non-RESV archs; single-AIV included.
         apiLevel = MatMulV3ApiLevel::TENSOR_LEVEL;
     }
     return key->SetTrans(args_.isATrans, args_.isBTrans)

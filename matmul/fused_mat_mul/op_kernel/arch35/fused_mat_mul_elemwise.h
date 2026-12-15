@@ -74,9 +74,16 @@ __aicore__ inline void FusedMatMulAddMulKernel(GM_ADDR x1GM, GM_ADDR x2GM, GM_AD
 
     // FP32累加器需要两个AIV分M, 使累加镜像+x3/输出staging能放进UB
     // mmad侧对b16改走两条单目的地fixpipe, 双AIV各处理M/2行
-    const uint8_t splitM = FullLoadMode == MAT_MUL_NO_FULL_LOAD ?
+    // 单AIV架构(MIX_CV_RATIO=1, 即dav9201/dav9202)没有第二个AIV可分: splitM强制0, L0C→UB走
+    // mmad的legacy单目的地通路(整块fixpipe), epilogue整块融合; 单AIV的全块UB预算由tiling侧
+    // GetMaxBaseWithLimit(min(l0C, ubSize*GetAivToAicRatio))在920x上自动收紧baseM/baseN兜底.
+    constexpr bool dualAiv = Blaze::Gemm::MIX_CV_RATIO == 2U;
+    const uint8_t splitM = dualAiv && (FullLoadMode == MAT_MUL_NO_FULL_LOAD ||
+                                       AscendC::IsSameType<AccType, float>::value) ?
                                1U :
-                               (AscendC::IsSameType<AccType, float>::value ? 1U : 0U);
+                               0U;
+    // x3/output 复用 FP32 累加器之后的 UB 空间, 累加器 UB 乒乓保持禁用(单缓冲).
+    static constexpr uint8_t singleUbBuffer = 1U;
     // ubPitchGran恒0: 行距由AccType自然表达; 按1V2传16与bl1的c0写入错配会行错位.
     constexpr uint32_t ubPitchGran = 0U;
 
@@ -97,17 +104,17 @@ __aicore__ inline void FusedMatMulAddMulKernel(GM_ADDR x1GM, GM_ADDR x2GM, GM_AD
                       tiling.l0cDB,
                       tiling.rowStride,
                       splitM,
-                      1U};
+                      singleUbBuffer};
     } else if constexpr (FullLoadMode == MAT_MUL_B_FULL_LOAD) {
         mmadParams = {
-            x1GM,         x2GM,       nullptr,    biasGM,          nullptr,      workspaceGM,  tiling.k,
-            tiling.mL1,   tiling.nL1, tiling.kL1, tiling.baseM,    tiling.baseN, tiling.baseK, tiling.l1BufferNum,
-            tiling.l0cDB, splitM,     1U,         tiling.rowStride};
+            x1GM,         x2GM,       nullptr,        biasGM,          nullptr,      workspaceGM,  tiling.k,
+            tiling.mL1,   tiling.nL1, tiling.kL1,     tiling.baseM,    tiling.baseN, tiling.baseK, tiling.l1BufferNum,
+            tiling.l0cDB, splitM,     singleUbBuffer, tiling.rowStride};
     } else {
         mmadParams = {
-            x1GM,         x2GM,       nullptr,    biasGM,           nullptr,      workspaceGM,  tiling.k,
-            tiling.mL1,   tiling.nL1, tiling.kL1, tiling.baseM,     tiling.baseN, tiling.baseK, tiling.l1BufferNum,
-            tiling.l0cDB, splitM,     1U,         tiling.rowStride, ubPitchGran};
+            x1GM,         x2GM,       nullptr,        biasGM,           nullptr,      workspaceGM,  tiling.k,
+            tiling.mL1,   tiling.nL1, tiling.kL1,     tiling.baseM,     tiling.baseN, tiling.baseK, tiling.l1BufferNum,
+            tiling.l0cDB, splitM,     singleUbBuffer, tiling.rowStride, ubPitchGran};
     }
 
     KernelParams params = {

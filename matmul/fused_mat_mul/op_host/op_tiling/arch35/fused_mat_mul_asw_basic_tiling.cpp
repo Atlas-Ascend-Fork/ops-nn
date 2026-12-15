@@ -134,7 +134,9 @@ bool FusedMatMulAswBasicApiTiling::IsCapable()
         return false;
     }
     if (IsAddMulOpType(opType) || IsGeluOpType(opType) || opType == "sigmoid") {
-        const uint64_t ratio = IsAddMulOpType(opType) ? NUM_TWO : MatMulV3TilingHelper::GetAivToAicRatio(compileInfo_);
+        // Arch-aware ratio: 3510 pairs 2 AIVs per AIC, dav9201/dav9202 pair 1 AIV per AIC.
+        // add/mul runs the ratio-adaptive fused epilogue (1:1 single-AIV on dav920x).
+        const uint64_t ratio = MatMulV3TilingHelper::GetAivToAicRatio(compileInfo_);
         if (compileInfo_.aivNum != compileInfo_.aicNum * ratio) {
             OP_LOGD(args_.opName, "FusedMatMul vector epilogue requires aivNum == aicNum * %lu", ratio);
             return false;
@@ -300,13 +302,9 @@ uint64_t FusedMatMulAswBasicApiTiling::GetTilingKey() const
     OPS_CHECK_NULL_WITH_CONTEXT(context_, attrs);
     const char* opTypePtr = attrs->GetAttrPointer<char>(ATTR_OP_TYPE_IDX);
     std::string opType = opTypePtr == nullptr ? "" : opTypePtr;
-    // relu/empty(主线)与add/mul(本分支)同切TENSOR_LEVEL; add/mul无需平台判断.
-    MatMulV3ApiLevel apiLevel = MatMulV3ApiLevel::BASIC_LEVEL;
-    if ((opType == "relu" || opType.empty() || opType == "sigmoid") && compileInfo_.npuArch != NpuArch::DAV_RESV) {
-        apiLevel = MatMulV3ApiLevel::TENSOR_LEVEL;
-    } else if (IsAddMulOpType(opType) && !isSplitK_) {
-        // splitK的add/mul保持BASIC(TENSOR侧无splitK处理).
-        apiLevel = MatMulV3ApiLevel::TENSOR_LEVEL;
+    MatMulV3ApiLevel apiLevel = MatMulV3ApiLevel::TENSOR_LEVEL;
+    if (compileInfo_.npuArch == NpuArch::DAV_RESV || IsGeluOpType(opType) || opType == "16cast32") {
+        apiLevel = MatMulV3ApiLevel::BASIC_LEVEL;
     }
     return tilingKey.SetTrans(args_.isATrans, args_.isBTrans)
         .SetFullLoad(fullLoad_)

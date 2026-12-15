@@ -28,6 +28,9 @@ MM_REGISTER_TILING_TEMPLATE(FusedMatMul, FusedMatMulStreamKTiling, DAV_3510, BAS
 MM_REGISTER_TILING_TEMPLATE(FusedMatMul, FusedMatMulBatchStreamKTiling, DAV_3510, BATCH_STREAM_K_INHERITED_FROM_BMMV3);
 MM_REGISTER_TILING_TEMPLATE(FusedMatMul, FusedMatMulStreamKTiling, DAV_9201, BASIC_STREAM_K_INHERITED_FROM_MMV3);
 MM_REGISTER_TILING_TEMPLATE(FusedMatMul, FusedMatMulStreamKTiling, DAV_9202, BASIC_STREAM_K_INHERITED_FROM_MMV3);
+// BMM add/mul pure-SK Blaze: add/mul run the BmmStreamK assembly on dav9201/dav9202 as well.
+MM_REGISTER_TILING_TEMPLATE(FusedMatMul, FusedMatMulBatchStreamKTiling, DAV_9201, BATCH_STREAM_K_INHERITED_FROM_BMMV3);
+MM_REGISTER_TILING_TEMPLATE(FusedMatMul, FusedMatMulBatchStreamKTiling, DAV_9202, BATCH_STREAM_K_INHERITED_FROM_BMMV3);
 
 bool FusedMatMulStreamKTiling::IsCapable()
 {
@@ -40,9 +43,11 @@ bool FusedMatMulStreamKTiling::IsCapable()
         return false;
     }
     const std::string opType(opTypePtr);
-    const bool isGelu = IsGeluOpType(opType);
     const bool isSingleAiv = MatMulV3TilingHelper::GetAivToAicRatio(compileInfo_) == NUM_ONE;
-    if (isSingleAiv && !isGelu && opType != "relu" && opType != "16cast32") {
+    if (isSingleAiv && (opType.empty() || opType == "sigmoid")) {
+        // Single-AIV archs: relu/16cast32 run the AIC fixpipe path, gelu runs the cmct streamk
+        // epilogue, add/mul run the Blaze streamk epilogue (FuseAndOut) — all ratio-adaptive.
+        // empty/sigmoid have no streamK entries on these archs.
         return false;
     }
     // Only the op types in FusedOpTypeSupportStreamK support Stream-K.
@@ -51,7 +56,7 @@ bool FusedMatMulStreamKTiling::IsCapable()
     }
 
     // AIV epilogues only support pure SK here (no mixed DP and SK tiles).
-    if (IsAddMulOpType(opType) || isGelu) {
+    if (IsAddMulOpType(opType) || IsGeluOpType(opType)) {
         const uint64_t mCnt = ops::CeilDiv(args_.mValue, BASIC_BLOCK_SIZE_256);
         const uint64_t nCnt = ops::CeilDiv(args_.nValue, BASIC_BLOCK_SIZE_256);
         if (mCnt * nCnt > compileInfo_.aicNum / NUM_TWO) {
@@ -64,12 +69,11 @@ bool FusedMatMulStreamKTiling::IsCapable()
 
 ge::graphStatus FusedMatMulStreamKTiling::DoOpTiling()
 {
-    // add/mul纯SK切TENSOR_LEVEL; 其余opType及splitK保持BASIC.
     ge::graphStatus status = MatMulV3BasicStreamKTiling::DoOpTiling();
     auto attrs = context_->GetAttrs();
     const char* opTypePtr = attrs != nullptr ? attrs->GetAttrPointer<char>(ATTR_OP_TYPE_IDX) : nullptr;
     std::string opType = opTypePtr == nullptr ? "" : opTypePtr;
-    if (IsAddMulOpType(opType) && !isSplitK_) {
+    if (IsAddMulOpType(opType)) {
         basicApi_ = false;
     }
     return status;
@@ -99,8 +103,6 @@ ge::graphStatus FusedMatMulBatchStreamKTiling::DoOpTiling()
     OPS_CHECK_NULL_WITH_CONTEXT(context_, attrs);
     const char* opTypePtr = attrs->GetAttrPointer<char>(ATTR_OP_TYPE_IDX);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, opTypePtr);
-    const std::string opType(opTypePtr);
-    fusedApiLevel_ = opType == "relu" ? MatMulV3ApiLevel::TENSOR_LEVEL : MatMulV3ApiLevel::BASIC_LEVEL;
     return BatchMatMulV3BasicStreamKTiling::DoOpTiling();
 }
 
@@ -113,7 +115,7 @@ uint64_t FusedMatMulBatchStreamKTiling::GetTilingKey() const
         .SetModel(MatMulV3Model::STREAM_K)
         .SetFullLoad(MatMulV3FullLoad::NONE_FULL_LOAD)
         .SetL0C2Out(GetL0C2OutFlag())
-        .SetApiLevel(fusedApiLevel_)
+        .SetApiLevel(MatMulV3ApiLevel::TENSOR_LEVEL)
         .GetTilingKey();
 }
 
