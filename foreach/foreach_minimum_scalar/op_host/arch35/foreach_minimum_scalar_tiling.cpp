@@ -203,6 +203,15 @@ static ge::graphStatus ForeachMinimumScalarTilingFunc(gert::TilingContext* conte
     }
     tiling->totalElements = totalElements;
 
+    {
+        int64_t cum = 0;
+        for (uint64_t i = 0; i < tensorNum; i++) {
+            tiling->tensorCumOffset[i] = static_cast<int32_t>(cum);
+            cum += tiling->tensorElements[i];
+        }
+        tiling->tensorCumOffset[tensorNum] = static_cast<int32_t>(cum);
+    }
+
     // 5. Calculate core split
     if (totalElements == 0) {
         tiling->needCoreNum = 1;
