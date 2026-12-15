@@ -72,7 +72,7 @@ class _BatchNorm3DCompose:
             )
             saved_var = batch_var * var_correction
             saved_rstd = torch.rsqrt(batch_var + self.epsilon)
-            if reduce_count > 1:
+            if reduce_count > 1 and self.epsilon > 0:
                 y_n = F.batch_norm(
                     x_n.to(torch.float32),
                     None,
@@ -84,7 +84,9 @@ class _BatchNorm3DCompose:
                     eps=self.epsilon,
                 )
             else:
-                # F.batch_norm 拒绝“每通道仅 1 个值”的输入，退化用例改用手工公式
+                # F.batch_norm 会拒绝两类算子不做拒绝的合法输入，此时改用手工公式：
+                #   1) 每通道仅 1 个值——F.batch_norm 不做这种输入；
+                #   2) training 且 eps <= 0——torch 的 Python 层策略检查会抛
                 view_shape = [1, x_n.shape[1], 1, 1, 1]
                 y_n = (
                     x_n.to(torch.float32) - batch_mean.reshape(view_shape)
