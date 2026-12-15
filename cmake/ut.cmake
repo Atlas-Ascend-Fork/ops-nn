@@ -139,9 +139,21 @@ function(add_framework_ut_modules OP_FRAMEWORK_MODULE_NAME)
     # 零源兜底由 add_modules_ut_sources 的 framework 分支 if(OPFRAMEWORK_FILTERED_SRC) 守卫保证（对齐 tiling/infershape）
     add_library(${OP_FRAMEWORK_MODULE_NAME}_cases_obj OBJECT)
     add_dependencies(${OP_FRAMEWORK_MODULE_NAME}_cases_obj json)
-    target_include_directories(${OP_FRAMEWORK_MODULE_NAME}_cases_obj PRIVATE
+    # 不使用 ONNX_PLUGIN_INCLUDE 自带的 abseil-cpp(与 libascend_protobuf 运行时 string_view 配置不符),
+    # 改用 protobuf_static/include 提供的匹配版本,保证 pb.h 的 absl 引用可在链接时解析
+    set(_fw_inc_without_absl
+        ${OP_PROTO_INCLUDE}
+        ${CMAKE_BINARY_DIR}/proto
+        ${JSON_INCLUDE}
+        ${OPS_NN_DIR}
+        ${OPS_NN_DIR}/common/inc/framework
+        ${OPS_NN_DIR}/common/stub/inc/framework
+        ${OPS_NN_DIR}/common/inc/op_graph
+    )
+    target_include_directories(${OP_FRAMEWORK_MODULE_NAME}_cases_obj BEFORE PRIVATE
+        ${PROJECT_SOURCE_DIR}/third_party/lib_cache/protobuf_static/include
+        ${_fw_inc_without_absl}
         ${UT_COMMON_INC}
-        ${ONNX_PLUGIN_INCLUDE}
         ${JSON_INCLUDE}
         ${GTEST_INCLUDE}
         ${OPBASE_INC_DIRS}
@@ -159,6 +171,21 @@ function(add_framework_ut_modules OP_FRAMEWORK_MODULE_NAME)
         graph
         gtest
     )
+
+    # framework ut 用例会 include 生成的 onnx proto 头文件(onnx/proto/ge_onnx.pb.h),
+    # 该头文件由 onnx_plugin_obj 目标的源文件触发生成,需先于用例编译完成
+    if(TARGET ${ONNX_PLUGIN_NAME}_obj)
+        add_dependencies(${OP_FRAMEWORK_MODULE_NAME}_cases_obj ${ONNX_PLUGIN_NAME}_obj)
+    endif()
+
+    # 生成的 pb.h 依赖 protobuf/absl 头文件与运行时符号，
+    # 通过与 onnx_plugin_obj 相同的 ascend_protobuf 目标提供 include 路径与链接
+    if(TARGET ascend_protobuf_static)
+        target_link_libraries(${OP_FRAMEWORK_MODULE_NAME}_cases_obj PRIVATE ascend_protobuf_static)
+    endif()
+    if(TARGET ascend_protobuf_static_headers)
+        target_link_libraries(${OP_FRAMEWORK_MODULE_NAME}_cases_obj PRIVATE ascend_protobuf_static_headers)
+    endif()
 
     target_compile_options(${OP_FRAMEWORK_MODULE_NAME}_cases_obj PRIVATE
         ${UT_DEBUG_FLAG}
@@ -178,6 +205,8 @@ function(add_framework_ut_modules OP_FRAMEWORK_MODULE_NAME)
     target_link_libraries(${OP_FRAMEWORK_MODULE_NAME}_static_lib PRIVATE
         ${OP_FRAMEWORK_MODULE_NAME}_cases_obj
         opbase_ut_common
+        ${ASCEND_DIR}/lib64/libruntime.so
+        ${ASCEND_DIR}/lib64/libascend_protobuf.so
     )
 endfunction()
 

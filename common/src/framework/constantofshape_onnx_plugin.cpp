@@ -66,7 +66,7 @@ static uint8_t* ParseTensorValue(const ge::onnx::TensorProto& tp)
             data = reinterpret_cast<const uint8_t*>(tp.double_data().data());
             break;
         default:
-            OP_LOGE("ConstantOfShape", "Datatype[%d] don't support.", data_type);
+            OP_LOGE("ConstantOfShape", "Datatype[%d] is not supported.", data_type);
     }
     return const_cast<uint8_t*>(data);
 }

@@ -68,7 +68,7 @@ static Status SetAttrToOp(const ge::onnx::NodeProto* node, ge::Operator& op)
         } else if (attr.name() == "pads" && attr.type() == ge::onnx::AttributeProto::INTS) {
             unsigned int len = attr.ints_size();
             if (len & 1) {
-                OP_LOGE("Conv", "The value lenth of pads is odd, transform failed.");
+                OP_LOGE("Conv", "The length of pads is odd, transform failed.");
                 return FAILED;
             }
             if (attr.ints_size() == ONNX_1D_ATTR_PAD_LEN) {
@@ -193,7 +193,7 @@ static Status GetConvAttr(const ge::Operator& op, ConvAttr& convAttr)
     if (pad_mode != "NOTSET" && pad_mode != "VALID" && convAttr.dim_size == INPUT_5D) {
         OP_LOGE("Conv",
                 "The attr of auto_pad is not NOTSET/VALID for 5D, unsupported other value for now, transform failed,"
-                "may cause precision error.");
+                " may cause precision error.");
         return FAILED;
     }
     if (op.GetAttr("input_num", convAttr.input_num) != SUCCESS) {

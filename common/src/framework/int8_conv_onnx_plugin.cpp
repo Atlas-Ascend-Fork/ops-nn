@@ -74,7 +74,7 @@ static OnnxInt8ConvInfo SetInt8ConvInfo(const NodeProto* node, const Message* op
         tbeAttr.dilations.insert(tbeAttr.dilations.begin(), temp_num);
         tbeAttr.dilations.insert(tbeAttr.dilations.end(), temp_num);
     } else {
-        OP_LOGW("Int8Conv", "get attr order foramt is failed.");
+        OP_LOGW("Int8Conv", "get attr order format is failed.");
     }
 
     return tbeAttr;
@@ -214,7 +214,7 @@ static Status ParseOpToGraphInt8Conv(const ge::Operator& op, Graph& graph)
                        .set_input_scale(roundScale);
     auto ret_quant_x = ChangeFormatFromOnnx(ascendQ, 0, order_map->second, true);
     if (ret_quant_x != ge::GRAPH_SUCCESS) {
-        OP_LOGE("Intconv8", "update intput x format failed");
+        OP_LOGE("Intconv8", "update input x format failed");
         return FAILED;
     }
     auto ret_quant_y = ChangeFormatFromOnnx(ascendQ, 0, order_map->second, false);

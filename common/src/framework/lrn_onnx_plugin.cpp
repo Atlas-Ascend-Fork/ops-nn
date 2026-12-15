@@ -41,7 +41,7 @@ static Status ParseParamsLRN(const Message* op_src, ge::Operator& op_dst)
     }
 
     if (!bfind_size) {
-        OP_LOGE(GetOpName(op_dst).c_str(), "Message do not have attr size");
+        OP_LOGE(GetOpName(op_dst).c_str(), "Message does not have attr size");
         return FAILED;
     }
 

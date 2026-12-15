@@ -122,7 +122,7 @@ static Status ParseParamsMaxPool(const Message* op_src, ge::Operator& op_dest)
     }
     int op_output_size = node->output_size();
     if (op_output_size != OUTPUT_SIZE) {
-        OP_LOGE("MaxPool", "The output of Indices is not support, transforming failed.");
+        OP_LOGE("MaxPool", "The output of Indices is not supported, transforming failed.");
         return FAILED;
     }
 

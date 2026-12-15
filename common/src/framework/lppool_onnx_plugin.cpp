@@ -112,9 +112,9 @@ static Status AvgUpdateAttrFromOnnx(const NodeProto* node, AvgLpPoolAttr& node_a
         if (attr.name() == "auto_pad") {
             node_attr.auto_pad = attr.s();
         } else if (attr.name() == "ceil_mode") {
-            OP_LOGW("LpPool", "Current attr not surpport ceil_mode,Waiting for enhancement");
+            OP_LOGW("LpPool", "Current attr not support ceil_mode, waiting for enhancement");
         } else if (attr.name() == "dilations") {
-            OP_LOGW("LpPool", "Current attr not surpport dilations,Waiting for enhancement");
+            OP_LOGW("LpPool", "Current attr not support dilations, waiting for enhancement");
         } else if (attr.name() == "kernel_shape") {
             for (int i = 0; i < attr.ints_size(); i++) {
                 node_attr.kernel_shape.push_back(attr.ints(i));

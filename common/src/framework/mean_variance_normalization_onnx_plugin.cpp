@@ -57,7 +57,7 @@ static Status ParseParamsMeanVarianceNormalization(const Message* op_src, ge::Op
     }
     int op_output_size = node->output_size();
     if (op_output_size != OUTPUT_SIZE) {
-        OP_LOGE(GetOpName(op_dest).c_str(), "The output of Indices is not support, transforming failed.");
+        OP_LOGE(GetOpName(op_dest).c_str(), "The output of Indices is not supported, transforming failed.");
         return FAILED;
     }
     MeanVarianceNormalizationAttr node_attr;

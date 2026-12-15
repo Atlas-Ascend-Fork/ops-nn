@@ -61,7 +61,7 @@ static Status AvgUpdateAttrFromOnnx(const NodeProto* node, AvgPoolAttr& node_att
         if (attr.name() == "auto_pad" && attr.type() == ge::onnx::AttributeProto::STRING) {
             node_attr.auto_pad = attr.s();
             if (node_attr.auto_pad == "SAME_LOWER") {
-                OP_LOGW("AveragePool", "Current auto_pad not surpport SAME_LOWER, please ignore");
+                OP_LOGW("AveragePool", "Current auto_pad not support SAME_LOWER, please ignore");
             }
         }
 

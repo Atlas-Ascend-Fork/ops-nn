@@ -67,7 +67,7 @@ static Status SetAttrToInt8Op(const ge::onnx::NodeProto* node, ge::Operator& op)
         } else if (attr.name() == "pads" && attr.type() == ge::onnx::AttributeProto::INTS) {
             unsigned int len = attr.ints_size();
             if (len & 1) {
-                OP_LOGE("Int8ConvRelu", "The value lenth of pads is odd, transform failed.");
+                OP_LOGE("Int8ConvRelu", "The value length of pads is odd, transform failed.");
                 return FAILED;
             }
             for (unsigned int i = 0; i < len / 2; i++) {
@@ -92,7 +92,7 @@ static Status SetAttrToInt8Op(const ge::onnx::NodeProto* node, ge::Operator& op)
         }
     }
     if (scale_map.size() < 4) {
-        OP_LOGW("Int8ConvRelu", "The number of scales is less then 4.");
+        OP_LOGW("Int8ConvRelu", "The number of scales is less than 4.");
     }
     unsigned int s_conter = 0;
     for (auto iter = scale_map.begin(); iter != scale_map.end(); ++iter) {
@@ -104,13 +104,13 @@ static Status SetAttrToInt8Op(const ge::onnx::NodeProto* node, ge::Operator& op)
         ++s_conter;
     }
     if (offset_map.size() < 4) {
-        OP_LOGW("Int8ConvRelu", "The number of offset is less then 4.");
+        OP_LOGW("Int8ConvRelu", "The number of offset is less than 4.");
     }
     unsigned int o_counter = 0;
     for (auto iter = offset_map.begin(); iter != offset_map.end(); ++iter) {
         if (o_counter == 3) {
             if (iter->second != 0) {
-                OP_LOGW("Int8ConvRelu", "The offset of operator AscendDequant in NPU must 0.");
+                OP_LOGW("Int8ConvRelu", "The offset of operator AscendDequant in NPU must be 0.");
             }
             op.SetAttr("ascend_dequant_offset", 0);
         } else if (o_counter == 0) {
@@ -244,7 +244,7 @@ static Status GetInt8ConvAttr(const ge::Operator& op, Int8ConvAttr& convAttr)
             convAttr.strides.insert(convAttr.strides.begin(), 1);
             convAttr.strides.push_back(1);
         } else if (convAttr.data_format.find("C") == std::string::npos) {
-            OP_LOGW("Int8ConvRelu", "the format of operater is incorrect.");
+            OP_LOGW("Int8ConvRelu", "the format of operator is incorrect.");
         }
     }
     if (dilation_size == 2) {
@@ -255,7 +255,7 @@ static Status GetInt8ConvAttr(const ge::Operator& op, Int8ConvAttr& convAttr)
             convAttr.dilations.insert(convAttr.dilations.begin(), 1);
             convAttr.dilations.push_back(1);
         } else if (convAttr.data_format.find("C") == std::string::npos) {
-            OP_LOGW("Int8ConvRelu", "the format of operater is incorrect.");
+            OP_LOGW("Int8ConvRelu", "the format of operator is incorrect.");
         }
     }
     std::vector<int64_t> strides_list_default = {1, 1, 1, 1};
