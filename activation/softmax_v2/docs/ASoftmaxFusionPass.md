@@ -44,3 +44,7 @@
 <!-- npu="950" id2 -->
 <term>Ascend 950PR&950DT系列产品</term>
 <!-- end id2 -->
+
+<!-- npu="960" id3 -->
+<term>Ascend 960DT系列产品</term>
+<!-- end id3 -->

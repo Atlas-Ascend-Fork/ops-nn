@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id12 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -269,8 +272,8 @@ aclnnStatus aclnnGroupNormBackward(
     - 参数`C`的取值需小于等于240000，且C/group小于等于8000，否则返回161002。
   <!-- end id8 -->
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
     - C/group需小于等于8000，否则返回161002。
     - 参数`mean`与`gradOut`支持的数据类型对应关系如下：
@@ -410,8 +413,8 @@ aclnnStatus aclnnGroupNormBackward(
   <!-- npu="A3,910b,910" id10 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>：aclnnGroupNormBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
   <!-- end id10 -->
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：aclnnGroupNormBackward默认确定性实现。
+  <!-- npu="950,960" id11 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：aclnnGroupNormBackward默认确定性实现。
   <!-- end id11 -->
 
 ## 调用示例
