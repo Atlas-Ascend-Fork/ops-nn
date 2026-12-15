@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -79,9 +82,9 @@ REG_OP(LayerNorm)
 
 ## 约束说明
 
-<!-- npu="950" id7 -->
-- 是否支持空Tensor：<term>Ascend 950PR&950DT系列产品</term>支持空Tensor。
-<!-- end id7 -->
+<!-- npu="950,960" id8 -->
+- 是否支持空Tensor：<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>支持空Tensor。
+<!-- end id8 -->
 - `gamma`与`beta`均为必选输入，数据类型必须相同，并且为`x`的数据类型或float32；`y`的数据类型与`x`相同，`mean`和`variance`的数据类型与`gamma`相同。
 - `gamma`与`beta`的shape必须相同。将`begin_params_axis`换算为非负索引后，`gamma`的shape必须等于`x`从该轴到最后一维的shape，即满足`begin_params_axis + rank(gamma) = rank(x)`。
 - `mean`和`variance`的shape由`begin_norm_axis`决定：该轴之前的维度与`x`一致，该轴及之后的维度均为1。

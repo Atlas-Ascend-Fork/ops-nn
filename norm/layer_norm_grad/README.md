@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -20,8 +21,8 @@
   rstd = \frac{1}{\sqrt{variance + epsilon}}
   $$
 
-  <!-- npu="950" id1 -->
-  在<term>Ascend 950PR&950DT系列产品</term>上，`epsilon`的取值由输入`x`的类型决定：FP32取`1e-12`，FP16和BF16均取`1e-5`。
+  <!-- npu="950,960" id1 -->
+  在<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>上，`epsilon`的取值由输入`x`的类型决定：FP32取`1e-12`，FP16和BF16均取`1e-5`。
   <!-- end id1 -->
 
   $$

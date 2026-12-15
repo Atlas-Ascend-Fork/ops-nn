@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -153,7 +154,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- Empty tensor support: <term>Ascend 950PR&950DT products</term> support empty tensors.
+- Empty tensor support: <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> support empty tensors.
 - Non-contiguous tensor support: inputs support non-contiguous tensors, and outputs do not support non-contiguous tensors.
 
 ## Invocation Description

@@ -4,18 +4,18 @@
 
 ### 0.1 本文定位与读者对象
 
-本文面向 **CANN生态用户及软件技术领域的从业人员**，从源码层面深入解析LayerNormV4在Ascend 950平台上的两项核心精度优化技术：**Parallel Welford（并行韦尔福德）**和**超长轴二分累加**。
+本文面向 **CANN生态用户及软件技术领域的从业人员**，从源码层面深入解析LayerNormV4在Ascend 950和Ascend 960DT平台上的两项核心精度优化技术：**Parallel Welford（并行韦尔福德）**和**超长轴二分累加**。
 
 阅读本文前，建议你先了解LayerNorm的数学定义（输入/输出形状、归一化轴的概念）以及浮点算术的基础特性。如果你已熟练阅读CANN算子源码，可从 [第1章](#1-背景) 直接开始。
 
 ---
 
-### 0.2 Ascend 950与arch35平台背景
+### 0.2 Ascend 950和Ascend 960DT上的LayerNormV4实现
 
 | 概念 | 说明 |
 |------|------|
-| **Ascend 950** | 昇腾AI处理器的一款型号。本文所述LayerNormV4的精度优化特性针对该芯片的硬件架构设计，与Ascend 910B、910C等系列芯片在向量单元宽度、UB容量等参数上可能有所不同。 |
-| **arch35** | Ascend 950对应的内部架构代号。在CANN源码中，与特定硬件架构绑定的kernel代码放置在`op_kernel/arch35/`路径下，表示该实现仅适用于arch35（即Ascend 950）架构。不同arch代表不同硬件代际，避免读者以为是独立术语。 |
+| **Ascend 950 / Ascend 960DT** | LayerNormV4为DAV_3510（Ascend 950）和DAV_9201（Ascend 960DT）注册了相同的kernel入口 `layer_norm_v4_apt`。 |
+| **arch35** | 两个平台共用的kernel源码位于 `op_kernel/arch35/`。tiling使用的向量宽度和UB容量取决于目标设备，下文的数值示例采用Ascend 950的参数。 |
 | **V4后缀** | 表示LayerNorm算子的第4代实现。CANN中同一算子可能有多个版本（V1/V2/V3/V4），每次大版本迭代通常引入新的算法或优化策略。V4的核心升级是引入Parallel Welford和二分累加算法以提升精度。 |
 
 ---
@@ -187,7 +187,7 @@ y = gamma * ((x - mean) * rstd) + beta         // 归一化 + 仿射变换
 
 其中**rstd**是"reciprocal standard deviation" 的缩写，即标准差的倒数。直接用标准差倒数而非标准差本身，是为了将后续归一化步骤中的一次除法转化为乘法（`(x - mean) * rstd`代替`(x - mean) / std`），因为AI Core上乘法的吞吐量高于除法。
 
-在Ascend 950平台上，LayerNormV4算子通过**Parallel Welford（并行韦尔福德）**和**超长轴二分累加**两种核心算法，在保证高性能的同时大幅提升了计算精度。本文深入源码层解析这两项技术的实现原理。
+在Ascend 950和Ascend 960DT平台上，LayerNormV4算子通过**Parallel Welford（并行韦尔福德）**和**超长轴二分累加**两种核心算法，在保证高性能的同时大幅提升了计算精度。本文深入源码层解析这两项技术的实现原理。
 
 **输入张量约定：**本文假设LayerNorm的输入为形状`[A, R]`（已展平或指定归一化轴）。其中R为归一化轴长度（沿该维度计算mean/var），A为归一化轴之外的总元素数（如batch × seq_len）。
 
@@ -195,7 +195,7 @@ y = gamma * ((x - mean) * rstd) + beta         // 归一化 + 仿射变换
 
 ## 2. 总体架构
 
-LayerNormV4在950（arch35）平台上有三个算法分支，通过**TILING_KEY**在编译期动态选择：
+LayerNormV4在Ascend 950和Ascend 960DT上使用以下三个算法分支，通过**TILING_KEY**在编译期动态选择：
 
 | TILING_KEY | 算法 | 模板优先级 | 适用场景 |
 |-----------|------|--------|---------|
@@ -576,13 +576,13 @@ dst = src * gamma + beta
 | `op_host/layer_norm_v4_regbase_two_pass_tiling.cpp` | Host CPU | TwoPass tiling参数计算（含IsCapable, DoOpTiling） |
 | `op_kernel/arch35/layer_norm_v4_two_pass_perf.h` | AI Core（设备端） | TwoPass Perf优化版kernel |
 | `op_host/layer_norm_v4_regbase_two_pass_perf_tiling.cpp` | Host CPU | TwoPass Perf tiling（含IsCapable中的A/R阈值定义） |
-| `op_kernel/layer_norm_v4_apt.h` | AI Core（设备端） | 950平台kernel入口和TILING_KEY分派 |
+| `op_kernel/layer_norm_v4_apt.h` | AI Core（设备端） | Ascend 950和Ascend 960DT共用的kernel入口和TILING_KEY分派 |
 | `op_host/layer_norm_v4_tiling.h` | Host CPU | Tiling数据结构定义（各模板共享） |
-| `op_host/layer_norm_v4_def.cpp:191` | Host CPU | 950平台配置，注册为`layer_norm_v4_apt` |
+| `op_host/layer_norm_v4_def.cpp` | Host CPU | 为Ascend 950和Ascend 960DT注册`layer_norm_v4_apt` |
 
 代码分层小结：
 
-- `op_kernel/arch35/`下的`.h`文件是**架构相关的设备端kernel代码**，运行在Ascend 950的AI Core上
+- `op_kernel/arch35/`下的`.h`文件是**架构相关的设备端kernel代码**，运行在Ascend 950和Ascend 960DT的AI Core上
 - `op_host/`下的`.cpp`/`.h`文件是**Host端控制代码**，运行在服务器CPU上，负责参数计算和调度
 - 开发一个算子需要同时维护两端代码 —— Host端做"策略计算"，Kernel端做"策略执行"
 
@@ -590,7 +590,7 @@ dst = src * gamma + beta
 
 ## 7. 总结
 
-LayerNormV4在Ascend 950平台上的精度优化体现了两个层面的设计思想：
+LayerNormV4在Ascend 950和Ascend 960DT平台上的精度优化体现了两个层面的设计思想：
 
 - **算法层面**：Parallel Welford通过在线递推更新方式将中心化操作融入每一步，从根源上避免了朴素方差公式中`E[X²] - (E[X])²`大数相减的灾难性抵消（catastrophic cancellation）；超长轴二分累加通过树状归约替代链式加法，使每一步相加的两个操作数量级相近，将累加舍入误差从O(n) 降至O(log n)
 

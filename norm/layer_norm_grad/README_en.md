@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -22,8 +23,8 @@ English | [简体中文](./README.md)
   rstd = \frac{1}{\sqrt{variance + epsilon}}
   $$
 
-  <!-- npu="950" id1 -->
-  On <term>Ascend 950PR&950DT products</term>, `epsilon` is `1e-12` when `x` is FP32 and `1e-5` when `x` is FP16 or BF16.
+  <!-- npu="950,960" id1 -->
+  On <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, `epsilon` is `1e-12` when `x` is FP32 and `1e-5` when `x` is FP16 or BF16.
   <!-- end id1 -->
 
   $$

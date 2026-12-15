@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -120,7 +121,7 @@
 
 ## 约束说明
 
-- 是否支持空Tensor：<term>Ascend 950PR&950DT系列产品</term>支持空Tensor。
+- 是否支持空Tensor：<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>支持空Tensor。
 
 ## 调用说明
 
