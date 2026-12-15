@@ -256,25 +256,6 @@ static ge::graphStatus GetShapeAndDtype(gert::TilingContext* context, Ctx& ctx)
                                                "clamp_min_mask dtype must be DT_BOOL or equal y_grad dtype"),
         return ge::GRAPH_FAILED);
 
-    // 格式校验（来源：def.cpp:42,49,56,63 FORMAT_ND）
-    auto yFormat = yDesc->GetFormat().GetStorageFormat();
-    OP_CHECK_IF(yFormat != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), "y_grad", Ops::Base::ToString(yFormat),
-                                                       "the format of y_grad must be ND"),
-                return ge::GRAPH_FAILED);
-    auto maskFormat = maskDesc->GetFormat().GetStorageFormat();
-    OP_CHECK_IF(maskFormat != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), "clamp_min_mask",
-                                                       Ops::Base::ToString(maskFormat),
-                                                       "the format of clamp_min_mask must be ND"),
-                return ge::GRAPH_FAILED);
-    auto xFormat = xDesc->GetFormat().GetStorageFormat();
-    OP_CHECK_IF(
-        xFormat != ge::FORMAT_ND,
-        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), "x_clamped_loss", Ops::Base::ToString(xFormat),
-                                               "the format of x_clamped_loss must be ND"),
-        return ge::GRAPH_FAILED);
-
     ctx.dtypeSize = static_cast<int64_t>(ge::GetSizeByDataType(ctx.dtype));
     // Validate before FuseAxis/stride multiplication; empty tensors have no input storage.
     if (std::find(ctx.inShape.begin(), ctx.inShape.end(), 0) == ctx.inShape.end()) {
