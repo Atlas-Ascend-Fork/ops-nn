@@ -160,7 +160,7 @@ aclnnStatus aclnnDeformableConv2d(
       <td>offset</td>
       <td>Input</td>
       <td>A 4D tensor for x-y coordinate offsets and masks. Corresponds to `offset` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>The data type and data format are the same as those of input parameter `x`.</li><li>When `modulated` is True, the shape is [N, 3 * deformableGroups * K_H * K_W, outH, outW]; when `modulated` is False, the shape is [N, 2 * deformableGroups * K_H * K_W, outH, outW].</li></ul></td>
+      <td><ul><li>Empty tensors are not supported.</li><li>The data type and data format are the same as those of input parameter `x`.</li><li>When `modulated` is True, the shape is [N, 3 * deformableGroups * K_H * K_W, outH, outW]; when `modulated` is False, the shape is [N, 2 * deformableGroups * K_H * K_W, outH, outW].</li><li>When `modulated` is True, the C dimension consists of the dx, dy, and mask blocks; when `modulated` is False, the C dimension consists of only the dx and dy blocks. The block order is x-direction offset (dx), y-direction offset (dy), and mask. Each block contains deformableGroups * K_H * K_W channels. The channel index within a block is dg * K_H * K_W + kh * K_W + kw, where dg, kh, and kw are the indexes of the deformable group, the K_H direction, and the K_W direction, respectively. The first block (dx) acts on the W direction, and the second block (dy) acts on the H direction.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND, NCHW</td>
       <td>4</td>
@@ -379,6 +379,9 @@ aclnnStatus aclnnDeformableConv2d(
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+- Out-of-bounds sampling rule:
+  - If a sampling point is out of bounds in the H direction (posH ≤ -1 or posH ≥ inH) or in the W direction (posW ≤ -1 or posW ≥ inW), the input value of the sampling point is treated as 0 in the bilinear interpolation.
 
 - Deterministic computation:
   - aclnnDeformableConv2d defaults to a deterministic implementation.
