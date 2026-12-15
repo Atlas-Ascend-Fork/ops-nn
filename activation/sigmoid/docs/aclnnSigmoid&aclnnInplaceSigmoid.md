@@ -109,7 +109,7 @@ aclnnStatus aclnnInplaceSigmoid(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>计算的出参。</td>
-      <td>shape需要与self一致。</td>
+      <td>shape需要与self一致；out仅支持浮点与复数类型，不支持整型与BOOL类型：self为整型或BOOL类型时，计算结果按out的数据类型存储。</td>
       <td>FLOAT、FLOAT16、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -244,7 +244,7 @@ aclnnStatus aclnnInplaceSigmoid(
     <tr>
       <td>selfRef（aclTensor*）</td>
       <td>输入/输出</td>
-      <td>计算的入参。</td>
+      <td>待进行Sigmoid计算的入参，计算结果直接写回该张量，同时作为公式中的input与out。</td>
       <td>-</td>
       <td>FLOAT、FLOAT16、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
       <td>ND</td>

@@ -125,7 +125,7 @@ aclnnStatus aclnnGeGluBackward(
       <tr>
       <td>dim（int64_t）</td>
       <td>输入</td>
-      <td>-</td>
+      <td>进行对半分割的维度，公式中的dim。</td>
       <td>当前取值支持[-len(输入shape), len(输入shape)-1]。</td>
       <td>-</td>
       <td>-</td>
@@ -135,7 +135,7 @@ aclnnStatus aclnnGeGluBackward(
       <tr>
       <td>approximate（int64_t）</td>
       <td>输入</td>
-      <td>-</td>
+      <td>GeGlu激活函数的类型选择项。</td>
       <td>取值范围是0('none')、1('tanh')。</td>
       <td>-</td>
       <td>-</td>
@@ -176,7 +176,7 @@ aclnnStatus aclnnGeGluBackward(
   </table>
 
   <!-- npu="910,310p" id7 -->
-  - <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：数据类型支持FLOAT、FLOAT16。
+  - <term>Atlas推理系列产品</term>：数据类型支持FLOAT、FLOAT16。
   <!-- end id7 -->
   <!-- npu="310p" id8 -->
   - <term>Atlas推理系列产品</term>：“approximate”只支持1('tanh')。

@@ -27,10 +27,10 @@
 
 SwigluGroupQuant算子实现SwiGLU与分组量化融合计算。支持四种量化模式：
 
-- **quant_mode=0**：Block Quant（FP8块量化，固定128元素分组）
-- **quant_mode=1**：MX Quant（FP8 MX量化，固定32元素分组）
-- **quant_mode=2**：HiFp8 Static Quant（HiFp8静态量化）
-- **quant_mode=3**：HiFp8 Dynamic Quant（HiFp8动态量化）
+- **quantMode=0**：Block Quant（FP8块量化，固定128元素分组）
+- **quantMode=1**：MX Quant（FP8 MX量化，固定32元素分组）
+- **quantMode=2**：HIFLOAT8 Static Quant（HIFLOAT8静态量化）
+- **quantMode=3**：HIFLOAT8 Dynamic Quant（HIFLOAT8动态量化）
 
 ### 计算公式
 
@@ -48,7 +48,7 @@ SwigluGroupQuant算子实现SwiGLU与分组量化融合计算。支持四种量�
 <details>
 <summary><strong>步骤一：GroupIndex处理（可选）</strong></summary>
 
-当提供`group_index`时，用于动态计算实际处理的token数量：
+当提供`groupIndex`时，用于动态计算实际处理的token数量：
 
 $$
 \text{group\_sum} = \sum_{g=0}^{G-1} \text{group\_index}[g]
@@ -64,7 +64,7 @@ $$
 - $N$为输入张量的第一维（预设batch size）
 - 后续所有步骤仅处理前$\text{real\_bs}$行数据
 
-**MoE场景说明**：在MoE推理中，不同专家可能处理不同数量的token，group_index允许动态调整处理范围，避免处理空数据。
+**MoE场景说明**：在MoE推理中，不同专家可能处理不同数量的token，groupIndex允许动态调整处理范围，避免处理空数据。
 
 </details>
 
@@ -86,7 +86,7 @@ $$
 <details>
 <summary><strong>步骤三：Clamp处理（可选）</strong></summary>
 
-当`clamp_limit > 0`时，对输入进行限制：
+当`clampLimit > 0`时，对输入进行限制：
 
 $$
 \mathbf{x}_0'[n, d] = \min(\mathbf{x}_0[n, d], c)
@@ -96,7 +96,7 @@ $$
 \mathbf{x}_1'[n, d] = \min(\max(\mathbf{x}_1[n, d], -c), c)
 $$
 
-其中$c$为`clamp_limit`。
+其中$c$为`clampLimit`。
 
 **Clamp的作用**：
 
@@ -156,7 +156,7 @@ $$
 <summary><strong>步骤六：量化计算</strong></summary>
 
 <details>
-<summary><strong>quant_mode=0 (Block Quant)</strong></summary>
+<summary><strong>quantMode=0 (Block Quant)</strong></summary>
 
 **分组划分**：将输出沿最后一维按128元素为一组划分：
 
@@ -205,13 +205,13 @@ $$
 
 **Scale输出与InvScale计算**：
 
-当`round_scale=false`时：
+当`roundScale=false`时：
 
 $$
 s_i = s_i^{\text{raw}}, \quad \text{InvScale}_i = \frac{M_{\text{fp8}}}{\hat{a}_i} = \frac{1}{s_i}
 $$
 
-当`round_scale=true`时，将scale向上取整到2的幂：
+当`roundScale=true`时，将scale向上取整到2的幂：
 
 $$
 e_i = \lceil \log_2(s_i^{\text{raw}}) \rceil
@@ -248,7 +248,7 @@ $$
 </details>
 
 <details>
-<summary><strong>quant_mode=1 (MX Quant)</strong></summary>
+<summary><strong>quantMode=1 (MX Quant)</strong></summary>
 
 **MX量化原理**：采用**E8M0 Scale** + **FP8 Data**的组合。
 
@@ -279,7 +279,7 @@ $$
 - FP8 E4M3FN：$M_{\text{fp8}} = 448.0$
 - FP8 E5M2：$M_{\text{fp8}} = 57344.0$
 
-quant_mode=1仅支持`round_scale=true`，将原始scale向上取整到2的幂：
+quantMode=1仅支持`roundScale=true`，将原始scale向上取整到2的幂：
 
 $$
 e_i = \lceil \log_2(s_i^{\text{raw}}) \rceil
@@ -314,7 +314,7 @@ $$
 </details>
 
 <details>
-<summary><strong>quant_mode=2 (HiFp8 Static Quant)</strong></summary>
+<summary><strong>quantMode=2 (HIFLOAT8 Static Quant)</strong></summary>
 
 **静态量化说明**：使用预先提供的`invScale`对加权后的SwiGLU输出进行缩放量化。
 
@@ -324,7 +324,7 @@ $$
 \mathbf{y}_{\text{quant}}[n, d] = \text{hif8\_cast}\left(\mathbf{y}_{\text{weighted}}[n, d] \cdot \text{invScale}[0]\right), \quad n \in [0, N), \quad d \in [0, D/2)
 $$
 
-其中`hif8_cast`为HiFloat8类型转换函数。
+其中`hif8_cast`为HIFLOAT8类型转换函数。
 
 **情况2：有GroupIndex**（groupIndex非空）：
 
@@ -347,7 +347,7 @@ $$
 </details>
 
 <details>
-<summary><strong>quant_mode=3 (HiFp8 Dynamic Quant)</strong></summary>
+<summary><strong>quantMode=3 (HIFLOAT8 Dynamic Quant)</strong></summary>
 
 **动态量化说明**：根据加权后的SwiGLU输出动态计算缩放因子进行量化。
 
@@ -367,7 +367,7 @@ $$
 s = \frac{a_{\max}}{M_{\text{hif8}}}
 $$
 
-其中$M_{\text{hif8}}$为`dstTypeMax`，表示HiFloat8类型的最大有限值。
+其中$M_{\text{hif8}}$为`dstTypeMax`，表示HIFLOAT8类型的最大有限值。
 
 量化计算：
 
@@ -375,7 +375,7 @@ $$
 \mathbf{y}_{\text{quant}}[n, d] = \text{hif8\_cast}\left(\frac{\mathbf{y}_{\text{weighted}}[n, d]}{s}\right), \quad n \in [0, N), \quad d \in [0, D/2)
 $$
 
-其中`hif8_cast`为HiFloat8类型转换函数。
+其中`hif8_cast`为HIFLOAT8类型转换函数。
 
 **情况2：有GroupIndex**（groupIndex非空）：
 
@@ -509,7 +509,7 @@ aclnnStatus aclnnSwigluGroupQuant(
       <td>scaleOptional（aclTensor*）</td>
       <td>输入（可选）</td>
       <td>quantMode=2时静态量化输入的invScale张量。</td>
-      <td><ul><li>可选参数，仅quant_mode为2时使用。</li><li>groupIndex存在的话，shape=[G]，不存在的话shape=[1]。</li></ul></td>
+      <td><ul><li>可选参数，仅quantMode为2时使用。</li><li>groupIndex存在的话，shape=[G]，不存在的话shape=[1]。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1</td>
@@ -529,7 +529,7 @@ aclnnStatus aclnnSwigluGroupQuant(
       <td>quantMode（int64_t）</td>
       <td>输入</td>
       <td>量化模式。</td>
-      <td><ul><li>支持取值0、1、2、3。</li><li>0表示Block FP8模式。</li><li>1表示MX模式。</li><li>2表示HIFP8静态量化模式。</li><li>3表示HIFP8动态量化模式。</li></ul></td>
+      <td><ul><li>支持取值0、1、2、3。</li><li>0表示Block Quant（FP8块量化）模式。</li><li>1表示MX模式。</li><li>2表示HIFLOAT8静态量化模式。</li><li>3表示HIFLOAT8动态量化模式。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -732,7 +732,7 @@ aclnnStatus aclnnSwigluGroupQuant(
 - 确定性计算：aclnnSwigluGroupQuant默认确定性实现。
 - quantMode为0时，仅支持FP8输出，blockSize支持0或128。
 - quantMode为1时，支持FP8输出，blockSize支持0或32，roundScale必须为true。
-- quantMode为2或3时，支持HIFP8量化输出，dstType、blockSize和roundScale不生效。输入x的维度为[T, D]或[B, S, D]，需满足以下规格约束：
+- quantMode为2或3时，支持HIFLOAT8量化输出，dstType、blockSize和roundScale不生效。输入x的维度为[T, D]或[B, S, D]，需满足以下规格约束：
 
   | 规格项 | 规格 | 规格说明 |
   | :--- | :--- | :--- |
@@ -925,7 +925,7 @@ int RunSwigluGroupQuantCase(const SwigluGroupQuantCase& testCase, aclrtStream st
     bool outputOrigin = testCase.outputOrigin;
     const aclTensor* scaleTensor = testCase.hasScaleInput ? scaleResource.tensor : nullptr;
 
-    LOG_PRINT("Run %s: quant_mode=%ld\n", testCase.name, testCase.quantMode);
+    LOG_PRINT("Run %s: quantMode=%ld\n", testCase.name, testCase.quantMode);
 
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;

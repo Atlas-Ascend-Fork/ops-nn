@@ -87,7 +87,7 @@ aclnnStatus aclnnHardsigmoidBackward(
     <tr>
       <td>gradOutput（aclTensor*）</td>
       <td>输入</td>
-      <td>计算入参。</td>
+      <td>反向传播的梯度输入，即上游传入的梯度值。</td>
       <td><ul><li>支持空Tensor。</li><li>gradOutput与self、out的shape一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
@@ -97,7 +97,7 @@ aclnnStatus aclnnHardsigmoidBackward(
     <tr>
       <td>self（aclTensor*）</td>
       <td>输入</td>
-      <td>计算入参。</td>
+      <td>HardSigmoid的前向输入值，用于按公式计算其梯度。</td>
       <td><ul><li>支持空Tensor。</li><li>gradOutput与self、out的shape一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>

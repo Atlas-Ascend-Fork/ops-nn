@@ -575,18 +575,11 @@ int main() {
 
   // 2. 构造输入与输出，需要根据API的接口自定义构造
   std::vector<int64_t> selfShape = {4, 2};
-  std::vector<int64_t> outShape = {4, 2};
   void* selfDeviceAddr = nullptr;
-  void* outDeviceAddr = nullptr;
   aclTensor* self = nullptr;
-  aclTensor* out = nullptr;
   std::vector<float> selfHostData = {0, 2, 3, 4, 5, 6, 7, 7};
-  std::vector<float> outHostData = {0, 0, 0, 0, 0, 0, 0, 0};
   // 创建self aclTensor
   ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  // 创建out aclTensor
-  ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
   uint64_t workspaceSize = 0;
@@ -611,7 +604,7 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
   // step5. 获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
-  auto size = GetShapeSize(outShape);
+  auto size = GetShapeSize(selfShape);
   std::vector<float> resultData(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), selfDeviceAddr,
                     size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
@@ -622,11 +615,9 @@ int main() {
 
   // 6. 释放aclTensor，需要根据具体API的接口定义修改
   aclDestroyTensor(self);
-  aclDestroyTensor(out);
 
   // 7. 释放device资源，需要根据具体API的接口定义参数
   aclrtFree(selfDeviceAddr);
-  aclrtFree(outDeviceAddr);
   if (workspaceSize > 0) {
     aclrtFree(workspaceAddr);
   }

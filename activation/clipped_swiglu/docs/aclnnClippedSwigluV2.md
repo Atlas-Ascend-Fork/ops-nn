@@ -201,7 +201,7 @@ aclnnStatus aclnnClippedSwigluV2(
       <td>alpha（double）</td>
       <td>输入</td>
       <td>公式中的输入alpha，表示变体SwiGLU使用的参数。</td>
-      <td>建议为1.702。</td>
+      <td>建议为1.702，取值为任意实数（输出由limit参数截断约束）。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

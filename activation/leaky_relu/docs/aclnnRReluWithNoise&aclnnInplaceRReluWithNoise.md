@@ -133,7 +133,7 @@ aclnnStatus aclnnInplaceRReluWithNoise(
     <tr>
       <td>noise（aclTensor*）</td>
       <td>输入</td>
-      <td>公式中的noise_i。</td>
+      <td>公式中的noise_i；训练模式下，采样生成的随机数会写回该张量。</td>
       <td><ul><li>Size需要不小于self（shape建议与self一致）。</li><li>数据类型需要和self的数据类型保持一致。</li><li>shape需要和self的shape保持一致。</li><li>shape支持的维度不超过25。</li><li>支持空Tensor。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
@@ -164,8 +164,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>training（bool）</td>
       <td>输入</td>
       <td>区分是训练还是推理。</td>
-      <td>-</td>
-      <td>-</td>
+      <td>取值为true（训练模式）或false（推理模式）。</td>
+      <td>BOOL</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -174,8 +174,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>seed（int64_t）</td>
       <td>输入</td>
       <td>随机数生成器的种子，影响生成的随机数序列。</td>
-      <td>-</td>
-      <td>-</td>
+      <td>值域为[0, 2^63-1]。</td>
+      <td>INT64</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -184,8 +184,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
       <td>offset（int64_t）</td>
       <td>输入</td>
       <td>随机数生成器的偏移量，影响生成的随机数序列的位置。</td>
-      <td>偏移量设置后，生成的随机数序列会从指定位置开始。</td>
-      <td>-</td>
+      <td>偏移量设置后，生成的随机数序列会从指定位置开始；值域为[0, 2^63-1]。Ascend 950PR&950DT系列产品在训练模式下会校验offset为4的倍数，其他产品不做该校验。</td>
+      <td>INT64</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -193,7 +193,7 @@ aclnnStatus aclnnInplaceRReluWithNoise(
        <tr>
       <td>out（aclTensor*）</td>
       <td>输出</td>
-      <td>均匀分布U中的upper。</td>
+      <td>输出张量，保存RReluWithNoise的计算结果，公式中的out。</td>
       <td><ul><li>数据类型需要和self的数据类型保持一致。</li><li>shape需要和self的shape保持一致。</li><li>数据格式需要和self的数据格式保持一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>-</td>

@@ -34,7 +34,7 @@
 
   1. 将x基于输入参数dim进行合轴，合轴后维度为[pre,cut,after]。其中cut轴为合轴之后需要切分为两个张量的轴，切分方式分为前后切分或者奇偶切分；pre、after可以等于1。例如当dim为3，合轴后x的维度为[a*b*c,d,e*f*g*…]。此外，由于after轴的元素为连续存放，且计算操作为逐元素的，因此将cut轴与after轴合并，得到x的维度为[pre,cut]。
 
-  2. 根据输入参数group_index，对x的pre轴进行过滤处理，公式如下：
+  2. 根据输入参数group_index，对x的pre轴进行过滤处理，仅前sum行参与计算（out的shape仍与x过滤前的shape一致），公式如下：
 
      $$
      sum = \text{Sum}(group\_index)
@@ -155,7 +155,7 @@ aclnnStatus aclnnClippedSwiglu(
       <td>groupIndexOptional（aclTensor*）</td>
       <td>输入</td>
       <td>公式中的输入group_index，表示分组的情况。</td>
-      <td>支持空指针。传入张量时必须为1维，第i个元素表示第i组处理的批次数。对于非空张量，各元素必须为非负整数，元素之和必须大于0且不超过x在dim轴之前各维度的乘积；dim为0时，该乘积取1。</td>
+      <td>支持空指针。传入张量时必须为1维，第i个元素表示第i组处理的批次数。各元素必须为非负整数，元素之和必须大于0且不超过x在dim轴之前各维度的乘积；dim为0时，该乘积取1。</td>
       <td>INT64</td>
       <td>ND</td>
       <td>1</td>

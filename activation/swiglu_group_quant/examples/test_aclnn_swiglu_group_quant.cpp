@@ -183,7 +183,7 @@ int RunSwigluGroupQuantCase(const SwigluGroupQuantCase& testCase, aclrtStream st
     bool outputOrigin = testCase.outputOrigin;
     const aclTensor* scaleTensor = testCase.hasScaleInput ? scaleResource.tensor : nullptr;
 
-    LOG_PRINT("Run %s: quant_mode=%ld\n", testCase.name, testCase.quantMode);
+    LOG_PRINT("Run %s: quantMode=%ld\n", testCase.name, testCase.quantMode);
 
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;

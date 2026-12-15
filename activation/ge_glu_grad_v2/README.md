@@ -85,7 +85,7 @@
   </tbody></table>
 
 - aclnnGeGluBackward接口不包含activateLeft参数。
-- <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：gradOutput、self、gelu和gradInput的数据类型支持FLOAT32、FLOAT16。
+- <term>Atlas推理系列产品</term>：gradOutput、self、gelu和gradInput的数据类型支持FLOAT32、FLOAT16。
 
 ## 约束说明
 

@@ -380,7 +380,7 @@ int main()
     void* inputDeviceAddr = nullptr;
 
     aclTensor* input = nullptr;
-    // 创建threshold aclTensor
+    // 创建input aclTensor
     ret = CreateAclTensor(inputHostData, inputShape, &inputDeviceAddr, aclDataType::ACL_FLOAT, &input);
     CHECK_RET(ret == ACL_SUCCESS, FinalizeAclResources(deviceId, stream); return ret);
 
