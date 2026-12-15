@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id8 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id8 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -144,8 +147,8 @@ Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md).
     </tr>
   </tbody></table>
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>: The data type of yGrad supports FLOAT16, BFLOAT16, and FLOAT.
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: The data type of yGrad supports FLOAT16, BFLOAT16, and FLOAT.
 
   <!-- end id7 -->
 
