@@ -9,6 +9,7 @@
  */
 #include "aclnn_addmv.h"
 #include "level0/add.h"
+#include "level0/broadcast_to.h"
 #include "level0/fill.h"
 #include "aclnn_kernels/cast.h"
 #include "aclnn_kernels/contiguous.h"
@@ -65,6 +66,20 @@ static aclnnStatus FillZeroOutput(aclTensor* out, aclOpExecutor* executor)
     auto viewCopyResult = l0op::ViewCopy(fillTensor, out, executor);
     CHECK_RET(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
     return ACLNN_SUCCESS;
+}
+
+static const aclTensor* BroadcastToOutShape(const aclTensor* src, const aclTensor* out, aclOpExecutor* executor)
+{
+    if (src->GetViewShape() == out->GetViewShape()) {
+        return src;
+    }
+    FVector<int64_t> outDims;
+    for (size_t i = 0; i < out->GetViewShape().GetDimNum(); ++i) {
+        outDims.push_back(out->GetViewShape().GetDim(i));
+    }
+    auto outShapeArray = executor->AllocIntArray(outDims.data(), outDims.size());
+    CHECK_RET(outShapeArray != nullptr, nullptr);
+    return l0op::BroadcastTo(src, outShapeArray, executor);
 }
 
 static bool CheckNotNull(const aclTensor* self, const aclTensor* mat, const aclTensor* vec, const aclScalar* alpha,
@@ -177,9 +192,12 @@ static bool CheckTensorDimAndSize(const aclTensor* self, const aclTensor* mat, c
         return false;
     }
 
+    const bool isSelfSameAsOut = (selfShape == outShape);
+    const bool isAlphaZero = std::abs(alpha->ToFloat()) <= std::numeric_limits<float>::epsilon();
+    const bool isSelfBroadcastValid = !isAlphaZero && ((selfShape.GetDimNum() == 0) ||
+                                                       (selfShape.GetDimNum() == 1 && selfShape.GetDim(0) == 1));
     if ((matShape.GetDim(1) != vecShape.GetDim(0)) || (matShape.GetDim(0) != outShape.GetDim(0)) ||
-        (selfShape.GetDimNum() != 0 && matShape.GetDim(0) != selfShape.GetDim(0) &&
-         (selfShape.GetDim(0) != 1 || std::abs(alpha->ToFloat() - 0.0f) <= std::numeric_limits<float>::epsilon()))) {
+        (!isSelfSameAsOut && !isSelfBroadcastValid)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                 "Input tensor shape does not satisfy, current shape: self [%s], mat [%s], vec [%s], out [%s].",
                 op::ToString(selfShape).GetString(), op::ToString(matShape).GetString(),
@@ -372,16 +390,17 @@ aclnnStatus aclnnAddmvGetWorkspaceSize(const aclTensor* self, const aclTensor* m
     auto ret = CheckParams(self, mat, vec, alpha, beta, out, cubeMathType);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
-    if (self->IsEmpty()) {
-        // 根据实际支持情况补充
+    if (out->IsEmpty()) {
         *workspaceSize = 0;
         uniqueExecutor.ReleaseTo(executor);
         return ACLNN_SUCCESS;
     }
 
-    // Both terms are disabled: fill zeros without propagating NaN/Inf from the inputs.
-    if (std::abs(alpha->ToFloat()) <= std::numeric_limits<float>::epsilon() &&
-        std::abs(beta->ToFloat()) <= std::numeric_limits<float>::epsilon()) {
+    const bool isMatVecEmpty = mat->IsEmpty() || vec->IsEmpty();
+    const bool isAlphaZero = std::abs(alpha->ToFloat()) <= std::numeric_limits<float>::epsilon();
+    const bool isBetaZero = std::abs(beta->ToFloat()) <= std::numeric_limits<float>::epsilon();
+    // Both effective terms are disabled: fill zeros without propagating NaN/Inf from the inputs.
+    if (isBetaZero && (isAlphaZero || isMatVecEmpty)) {
         auto zeroRet = FillZeroOutput(out, uniqueExecutor.get());
         CHECK_RET(zeroRet == ACLNN_SUCCESS, zeroRet);
         *workspaceSize = uniqueExecutor->GetWorkspaceSize();
@@ -390,8 +409,7 @@ aclnnStatus aclnnAddmvGetWorkspaceSize(const aclTensor* self, const aclTensor* m
     }
 
     const aclTensor* matMulRet = nullptr;
-    if (std::abs(alpha->ToFloat() - 0.0f) > std::numeric_limits<float>::epsilon() &&
-        (!(mat->IsEmpty() || vec->IsEmpty()))) {
+    if (!isAlphaZero && !isMatVecEmpty) {
         if (IsMatMulSupportDtype(mat, vec)) {
             matMulRet = GetMatMulResult(mat, vec, cubeMathType, alpha, uniqueExecutor.get());
         } else {
@@ -401,7 +419,7 @@ aclnnStatus aclnnAddmvGetWorkspaceSize(const aclTensor* self, const aclTensor* m
     }
 
     const aclTensor* mulRet = nullptr;
-    if (matMulRet == nullptr || std::abs(beta->ToFloat() - 0.0f) > std::numeric_limits<float>::epsilon()) {
+    if (!isBetaZero) {
         auto selfContiguous = l0op::Contiguous(self, uniqueExecutor.get());
         CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
         if (std::abs(beta->ToFloat() - 1.0f) <= std::numeric_limits<float>::epsilon()) {
@@ -433,6 +451,9 @@ aclnnStatus aclnnAddmvGetWorkspaceSize(const aclTensor* self, const aclTensor* m
     CHECK_RET(vecResultFinal != nullptr, ACLNN_ERR_INNER_NULLPTR);
     // 将计算结果转换成输出out的数据类型
     auto finalRet = l0op::Cast(vecResultFinal, out->GetDataType(), uniqueExecutor.get());
+    CHECK_RET(finalRet != nullptr, ACLNN_ERR_INNER_NULLPTR);
+
+    finalRet = BroadcastToOutShape(finalRet, out, uniqueExecutor.get());
     CHECK_RET(finalRet != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // 将计算结果拷贝到输出out上，out可能是非连续的tensor
