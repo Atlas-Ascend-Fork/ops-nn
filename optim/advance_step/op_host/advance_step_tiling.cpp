@@ -258,62 +258,6 @@ bool AdvanceStepTilingHelper::CheckInputOutputShape()
     return true;
 }
 
-bool AdvanceStepTilingHelper::CheckInputOutputFormat() const
-{
-    OP_LOGD(context_, "Enter CheckInputOutputFormat");
-    // need no more null check for InputDesc
-    OP_CHECK_IF(context_->GetInputDesc(IDX_INPUT__INPUT_TOKENS)->GetStorageFormat() != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT(
-                    context_->GetNodeName(), "input_tokens",
-                    Ops::Base::ToString(context_->GetInputDesc(IDX_INPUT__INPUT_TOKENS)->GetStorageFormat()), "ND"),
-                return false);
-    OP_CHECK_IF(
-        context_->GetInputDesc(IDX_INPUT__SAMPLED_TOKEN_IDS)->GetStorageFormat() != ge::FORMAT_ND,
-        OP_LOGE_FOR_INVALID_FORMAT(
-            context_->GetNodeName(), "sampled_token_ids",
-            Ops::Base::ToString(context_->GetInputDesc(IDX_INPUT__SAMPLED_TOKEN_IDS)->GetStorageFormat()), "ND"),
-        return false);
-    OP_CHECK_IF(context_->GetInputDesc(IDX_INPUT__INPUT_POSITIONS)->GetStorageFormat() != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT(
-                    context_->GetNodeName(), "input_positions",
-                    Ops::Base::ToString(context_->GetInputDesc(IDX_INPUT__INPUT_POSITIONS)->GetStorageFormat()), "ND"),
-                return false);
-    OP_CHECK_IF(context_->GetInputDesc(IDX_INPUT__SEQ_LENS)->GetStorageFormat() != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT(
-                    context_->GetNodeName(), "seq_lens",
-                    Ops::Base::ToString(context_->GetInputDesc(IDX_INPUT__SEQ_LENS)->GetStorageFormat()), "ND"),
-                return false);
-    OP_CHECK_IF(context_->GetInputDesc(IDX_INPUT__SLOT_MAPPING)->GetStorageFormat() != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT(
-                    context_->GetNodeName(), "slot_mapping",
-                    Ops::Base::ToString(context_->GetInputDesc(IDX_INPUT__SLOT_MAPPING)->GetStorageFormat()), "ND"),
-                return false);
-    OP_CHECK_IF(context_->GetInputDesc(IDX_INPUT__BLOCK_TABLES)->GetStorageFormat() != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT(
-                    context_->GetNodeName(), "block_tables",
-                    Ops::Base::ToString(context_->GetInputDesc(IDX_INPUT__BLOCK_TABLES)->GetStorageFormat()), "ND"),
-                return false);
-    // check OptionalInputFormat if exist
-    OP_CHECK_IF(
-        this->specTokenExist &&
-            context_->GetOptionalInputDesc(IDX_OPTIONAL_INPUT__SPEC_TOKEN)->GetStorageFormat() != ge::FORMAT_ND,
-        OP_LOGE_FOR_INVALID_FORMAT(
-            context_->GetNodeName(), "spec_token",
-            Ops::Base::ToString(context_->GetOptionalInputDesc(IDX_OPTIONAL_INPUT__SPEC_TOKEN)->GetStorageFormat()),
-            "ND"),
-        return false);
-    OP_CHECK_IF(
-        this->acceptedNumExist &&
-            context_->GetOptionalInputDesc(IDX_OPTIONAL_INPUT__ACCEPTED_NUM)->GetStorageFormat() != ge::FORMAT_ND,
-        OP_LOGE_FOR_INVALID_FORMAT(
-            context_->GetNodeName(), "accepted_num",
-            Ops::Base::ToString(context_->GetOptionalInputDesc(IDX_OPTIONAL_INPUT__ACCEPTED_NUM)->GetStorageFormat()),
-            "ND"),
-        return false);
-    OP_LOGD(context_, "End CheckInputOutputFormat");
-    return true;
-}
-
 bool AdvanceStepTilingHelper::CheckInputOutputDType() const
 {
     OP_LOGD(context_, "Enter CheckInputOutputDType");
@@ -479,9 +423,6 @@ ge::graphStatus AdvanceStepTilingHelper::DoTiling()
     OP_CHECK_IF(!CheckAttrs(), OP_LOGE_WITHOUT_REPORT(context_, "CheckAttrs falied, return false"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!GetInputsOutputs(), OP_LOGE_WITHOUT_REPORT(context_, "GetInputs falied, return false"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!CheckInputOutputFormat(),
-                OP_LOGE_WITHOUT_REPORT(context_, "CheckInputOutputFormat falied, return false"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!CheckInputOutputDType(),
                 OP_LOGE_WITHOUT_REPORT(context_, "CheckInputOutputDType falied, return false"),

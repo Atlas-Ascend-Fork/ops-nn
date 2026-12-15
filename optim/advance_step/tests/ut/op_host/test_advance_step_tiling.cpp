@@ -1187,7 +1187,7 @@ TEST_F(AdvanceStepTiling, test_011_AdvanceStepTiling_error_slot_mapping_dtype)
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
 }
 
-TEST_F(AdvanceStepTiling, test_012_AdvanceStepTiling_error_input_tokens_format)
+TEST_F(AdvanceStepTiling, test_012_AdvanceStepTiling_accept_input_tokens_format)
 {
     int64_t numSeqs = 200, blockSize = 100;
     int64_t specNum = 3, seqLensMaxBlock = 1000;
@@ -1285,8 +1285,7 @@ TEST_F(AdvanceStepTiling, test_012_AdvanceStepTiling_error_input_tokens_format)
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
-    // input format is not ND, return failed
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
 }
 
 TEST_F(AdvanceStepTiling, test_013_AdvanceStepTiling_error_block_tables_empty_second_dim)

@@ -127,22 +127,6 @@ static bool CheckDtypeConsistency(const aclTensor* grad_output, const aclTensor*
     return true;
 }
 
-static bool CheckFormat(const aclTensor* grad_output, const aclTensor* input, const aclTensor* scale,
-                        const aclTensor* shift, const aclTensor* grad_input, const aclTensor* grad_scale,
-                        const aclTensor* grad_shift)
-{
-    if (grad_output->GetStorageFormat() != Format::FORMAT_ND || input->GetStorageFormat() != Format::FORMAT_ND ||
-        grad_input->GetStorageFormat() != Format::FORMAT_ND ||
-        (scale != nullptr && scale->GetStorageFormat() != Format::FORMAT_ND) ||
-        (shift != nullptr && shift->GetStorageFormat() != Format::FORMAT_ND) ||
-        (grad_scale != nullptr && grad_scale->GetStorageFormat() != Format::FORMAT_ND) ||
-        (grad_shift != nullptr && grad_shift->GetStorageFormat() != Format::FORMAT_ND)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "All input and output tensors only support ND format");
-        return false;
-    }
-    return true;
-}
-
 static bool CheckOptionalShape(const op::Shape& gradOutputShape, const aclTensor* tensor, const aclTensor* grad,
                                const char* tensorName)
 {
@@ -241,13 +225,10 @@ static aclnnStatus CheckParams(const aclTensor* grad_output, const aclTensor* in
     // 3.检查数据类型一致性
     CHECK_RET(CheckDtypeConsistency(grad_output, input, scale, shift, grad_input, grad_scale, grad_shift),
               ACLNN_ERR_PARAM_INVALID);
-    // 4.检查数据格式
-    CHECK_RET(CheckFormat(grad_output, input, scale, shift, grad_input, grad_scale, grad_shift),
-              ACLNN_ERR_PARAM_INVALID);
-    // 5.检查shape及可选输入输出关系
+    // 4.检查shape及可选输入输出关系
     CHECK_RET(CheckShape(grad_output, input, scale, shift, grad_input, grad_scale, grad_shift),
               ACLNN_ERR_PARAM_INVALID);
-    // 6.检查输出视图别名（零 stride 广播输出语义未定义，按 torch 语义拒绝）
+    // 5.检查输出视图别名（零 stride 广播输出语义未定义，按 torch 语义拒绝）
     CHECK_RET(CheckOutputViewNotAliased(grad_input, grad_scale, grad_shift), ACLNN_ERR_PARAM_INVALID);
 
     return ACLNN_SUCCESS;

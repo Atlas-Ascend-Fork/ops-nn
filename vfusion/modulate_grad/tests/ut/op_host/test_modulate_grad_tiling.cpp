@@ -331,9 +331,8 @@ TEST_F(ModulateGradTiling, test_modulate_grad_tiling_optional_dtype_mismatch_rej
     EXPECT_EQ(opImpl->tiling(tilingContext), ge::GRAPH_FAILED);
 }
 
-// 在场可选输入 format 非 ND 时必须拒绝（回归：L2 exc_format_012 FRACTAL_NZ shift 未被
-// 拦截）。原实现仅校验必选输入 format。
-TEST_F(ModulateGradTiling, test_modulate_grad_tiling_optional_format_rejected)
+// tiling 不校验格式：在场可选输入为 NCHW/NHWC/FRACTAL_NZ 等格式时不再拦截。
+TEST_F(ModulateGradTiling, test_modulate_grad_tiling_optional_format_accepted)
 {
     auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("ModulateGrad");
     ASSERT_NE(opImpl, nullptr);
@@ -395,7 +394,7 @@ TEST_F(ModulateGradTiling, test_modulate_grad_tiling_optional_format_rejected)
     tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     tilingContext->GetPlatformInfo()->SetPlatformRes("version", socVersion);
 
-    EXPECT_EQ(opImpl->tiling(tilingContext), ge::GRAPH_FAILED);
+    EXPECT_EQ(opImpl->tiling(tilingContext), ge::GRAPH_SUCCESS);
 }
 
 // 零尺寸可选输入按“视为缺席”约定跳过 dtype 校验（回归：L2 exc_dtype_007 bool 空批

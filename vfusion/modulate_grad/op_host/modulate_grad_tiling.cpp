@@ -220,15 +220,6 @@ static ge::graphStatus CheckRequiredInputDescs(gert::TilingContext* context, ge:
             "both tensors must have the same dtype");
         return ge::GRAPH_FAILED;
     }
-    const ge::Format gradOutputFormat = context->GetInputDesc(GRAD_OUTPUT_INDEX)->GetFormat().GetStorageFormat();
-    const ge::Format inputFormat = context->GetInputDesc(INPUT_INDEX)->GetFormat().GetStorageFormat();
-    if (gradOutputFormat != ge::FORMAT_ND || inputFormat != ge::FORMAT_ND) {
-        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(
-            context->GetNodeName(), "grad_output and input",
-            Ops::Base::ToString(gradOutputFormat) + " and " + Ops::Base::ToString(inputFormat),
-            "both tensors must use ND format");
-        return ge::GRAPH_FAILED;
-    }
     return ge::GRAPH_SUCCESS;
 }
 
@@ -248,12 +239,6 @@ static ge::graphStatus CheckOptionalInputDesc(gert::TilingContext* context, cons
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), (std::string(name) + " and input").c_str(),
                                                Ops::Base::ToString(dtype) + " and " + Ops::Base::ToString(inputDtype),
                                                "optional input dtype must match input dtype");
-        return ge::GRAPH_FAILED;
-    }
-    const ge::Format format = desc->GetFormat().GetStorageFormat();
-    if (format != ge::FORMAT_ND) {
-        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), name, Ops::Base::ToString(format).c_str(),
-                                               "optional input must use ND format");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;

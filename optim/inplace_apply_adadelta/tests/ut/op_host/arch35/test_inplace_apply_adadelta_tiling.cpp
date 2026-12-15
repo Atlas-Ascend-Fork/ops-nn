@@ -58,7 +58,7 @@
  *   T19 C3 scalar form: rho.shape == {1} -> FAILED
  *   T20 C3 scalar form: epsilon.shape == {1, 1} -> FAILED
  *   T21-T26 C2: each non-var input dtype differs from var -> FAILED
- *   T27 grad origin format is NCHW (storage normalized to ND) -> FAILED
+ *   T27 grad origin format is NCHW (storage normalized to ND) -> SUCCESS
  */
 
 #include <gtest/gtest.h>
@@ -554,9 +554,6 @@ TEST_F(TestInplaceApplyAdadeltaTiling, inplace_apply_adadelta_c2_grad_dtype_mism
     EXPECT_EQ(DoInplaceApplyAdadeltaDtypeMismatchCase(6).status, ge::GRAPH_FAILED);
 }
 
-// =====================================================================
-// T27 only ND is supported; reject NCHW even if GE normalized storage to ND.
-// =====================================================================
 TEST_F(TestInplaceApplyAdadeltaTiling, inplace_apply_adadelta_grad_origin_format_nchw)
 {
     std::array<ge::Format, 7> originFormats = {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND,  ge::FORMAT_ND,
@@ -568,7 +565,7 @@ TEST_F(TestInplaceApplyAdadeltaTiling, inplace_apply_adadelta_grad_origin_format
         /*lr=*/{}, /*rho=*/{}, /*epsilon=*/{}, /*grad=*/{1, 1, 1, 4}, ge::DT_FLOAT, ge::FORMAT_ND,
         /*useLocking=*/false, /*normalizeVarRankZeroStorage=*/false, /*inputDtypes=*/nullptr, &originFormats,
         &storageFormats);
-    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+    EXPECT_EQ(result.status, ge::GRAPH_SUCCESS);
 }
 
 // =====================================================================
@@ -620,7 +617,7 @@ TEST_F(TestInplaceApplyAdadeltaTiling, inplace_apply_adadelta_c2_reports_single_
     EXPECT_NE(ArgValue(&errors[0], "incorrect_dtypes").find("FLOAT16"), std::string::npos);
 }
 
-TEST_F(TestInplaceApplyAdadeltaTiling, inplace_apply_adadelta_format_reports_single_ez0035)
+TEST_F(TestInplaceApplyAdadeltaTiling, inplace_apply_adadelta_non_nd_format_accepted)
 {
     ResetErrMgr();
     std::array<ge::Format, 7> originFormats = {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND,  ge::FORMAT_ND,
@@ -633,10 +630,6 @@ TEST_F(TestInplaceApplyAdadeltaTiling, inplace_apply_adadelta_format_reports_sin
         /*useLocking=*/false, /*normalizeVarRankZeroStorage=*/false, /*inputDtypes=*/nullptr, &originFormats,
         &storageFormats);
     const auto errors = error_message::GetErrMgrRawErrorMessages();
-    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
-    ASSERT_EQ(errors.size(), 1U);
-    ASSERT_NE(errors[0].error_id, nullptr);
-    EXPECT_STREQ(errors[0].error_id.get(), "EZ0035");
-    EXPECT_EQ(ArgValue(&errors[0], "param_name"), "grad");
-    EXPECT_NE(ArgValue(&errors[0], "incorrect_format").find("NCHW"), std::string::npos);
+    EXPECT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_TRUE(errors.empty());
 }
