@@ -69,8 +69,10 @@ static ge::graphStatus TilingParseForDualLevelQuantBatchMatmul(gert::TilingParse
     compileInfoPtr->npuArch = ascendcPlatform.GetCurNpuArch();
     compileInfoPtr->aivNum = ascendcPlatform.GetCoreNumAiv();
     compileInfoPtr->aicNum = ascendcPlatform.GetCoreNumAic();
-    OP_LOGE_IF(compileInfoPtr->aicNum == 0, ge::GRAPH_FAILED, context->GetNodeName(), "aicNum is 0");
-    OP_LOGE_IF(compileInfoPtr->aivNum == 0, ge::GRAPH_FAILED, context->GetNodeName(), "aivNum is 0");
+    OP_LOGE_IF(compileInfoPtr->aicNum == 0, ge::GRAPH_FAILED, context->GetNodeName(),
+               "aicNum must be greater than 0, actual aicNum: %u.", compileInfoPtr->aicNum);
+    OP_LOGE_IF(compileInfoPtr->aivNum == 0, ge::GRAPH_FAILED, context->GetNodeName(),
+               "aivNum must be greater than 0, actual aivNum: %u.", compileInfoPtr->aivNum);
     if (compileInfoPtr->npuArch == Ops::Base::DAV_3510) {
         OP_LOGE_IF(compileInfoPtr->aivNum != CORE_RATIO * compileInfoPtr->aicNum, ge::GRAPH_FAILED,
                    context->GetNodeName(), "aicNum:aivNum should be 1:2, actual aicNum: %u, aivNum: %u.",

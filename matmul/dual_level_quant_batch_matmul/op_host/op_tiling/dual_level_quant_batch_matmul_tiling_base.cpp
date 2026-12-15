@@ -221,12 +221,12 @@ bool DualLevelQuantBatchMatmulBaseTiling::SetPlatformInfoForTiling()
     OP_LOGE_IF(compileInfo_.aivNum <= 0 || compileInfo_.aicNum == 0 || compileInfo_.l1Size == 0UL ||
                    compileInfo_.l0cSize == 0UL,
                false, context_,
-               "coreNum/L1Size/L0cSize should not be 0. aicNum: %u, aivNum: %u, L1Size: %lu, L0cSize: %lu",
+               "coreNum/L1Size/L0cSize should not be 0. aicNum: %u, aivNum: %u, L1Size: %lu bytes, L0cSize: %lu bytes",
                compileInfo_.aicNum, compileInfo_.aivNum, compileInfo_.l1Size, compileInfo_.l0cSize);
 
     OP_LOGD(context_,
-            "get platform: aivNum(%u) aicNum(%u) ubSize(%lu) l1Size(%lu) "
-            "l0cSize(%lu)  l0aSize(%lu) l0bSize(%lu)",
+            "get platform: aivNum(%u) aicNum(%u) ubSize(%lu bytes) l1Size(%lu bytes) "
+            "l0cSize(%lu bytes) l0aSize(%lu bytes) l0bSize(%lu bytes)",
             compileInfo_.aivNum, compileInfo_.aicNum, compileInfo_.ubSize, compileInfo_.l1Size, compileInfo_.l0cSize,
             compileInfo_.l0aSize, compileInfo_.l0bSize);
     return true;
