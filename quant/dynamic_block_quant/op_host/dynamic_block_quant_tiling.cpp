@@ -29,12 +29,11 @@ using namespace AscendC;
 using namespace optiling::dynamic_block_quant_i8;
 
 namespace optiling {
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常)统一上报EZ1008, 不再生成EZ9999内部码
+// 内部状态类失败统一走 OP_LOGE 自带的 EZ9999 内部错误码上报, 不占用用户错误码段
+// (EZ1008 注册项缺 Possible Cause/Symptom, 用户无法闭环)。
 static void ReportTilingStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "DynamicBlockQuant", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE(opName != nullptr ? opName : "DynamicBlockQuant", "%s", reason.c_str());
 }
 
 constexpr int64_t INDEX_ATTR_MIN_SCALE = 0;

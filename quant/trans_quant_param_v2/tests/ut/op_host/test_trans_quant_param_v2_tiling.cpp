@@ -234,8 +234,9 @@ TEST_F(TestTransQuantParamV2Tiling, multi_thread)
 
 #define EXPECT_ERROR_CODE(expected) EXPECT_TRUE(HasEZCode(expected)) << "Expected error code " << expected
 
-// After each test, verify no EZ9999 internal code was captured
-class Tqp2NoEz9999Check : public testing::EmptyTestEventListener {
+// After each test, verify no user-segment EZ1008/EZ1014 misused for internal-state failures
+// (内部状态失败走 OP_LOGE 自带的 EZ9999; EZ1008/EZ1014 注册项缺 Possible Cause/Symptom, 用户无法闭环)
+class Tqp2EzCodeGuard : public testing::EmptyTestEventListener {
 public:
     void OnTestStart(const testing::TestInfo& test_info) override
     {
@@ -244,7 +245,7 @@ public:
     }
     void OnTestEnd(const testing::TestInfo& test_info) override
     {
-        // 只守护本文件的测试套件, 框架层或其他算子用例的EZ9999不跨套件追责
+        // 只守护本文件的测试套件, 框架层或其他算子用例的错误码不跨套件追责
         static const char* const guardedSuites[] = {"TestTransQuantParamV2Tiling"};
         bool guarded = false;
         for (const char* s : guardedSuites) {
@@ -256,13 +257,13 @@ public:
         if (!guarded) {
             return;
         }
-        if (HasEZCode("EZ9999")) {
-            ADD_FAILURE() << "EZ9999 captured during test [" << test_info.name() << "] in " << test_info.file();
+        if (HasEZCode("EZ1008") || HasEZCode("EZ1014")) {
+            ADD_FAILURE() << "EZ1008/EZ1014 captured during test [" << test_info.name() << "] in " << test_info.file();
         }
     }
 };
 static const auto _inst_tqp2 = []() {
-    testing::UnitTest::GetInstance()->listeners().Append(new Tqp2NoEz9999Check());
+    testing::UnitTest::GetInstance()->listeners().Append(new Tqp2EzCodeGuard());
     return 0;
 }();
 
@@ -345,10 +346,10 @@ TEST_F(TestTransQuantParamV2Tiling, err_scale_shape_invalid_ez0009)
     EXPECT_ERROR_CODE("EZ0009");
 }
 
-TEST_F(TestTransQuantParamV2Tiling, err_tiling_capacity_ez1008)
+TEST_F(TestTransQuantParamV2Tiling, err_tiling_capacity_ez9999)
 {
     InitErrMgr();
-    // tiling 数据 12 字节 > 容量 8 字节, 触发 tiling 框架契约检查
+    // tiling 数据 12 字节 > 容量 8 字节, 触发 tiling 框架契约检查, 内部状态失败走 OP_LOGE 自带的 EZ9999
     EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({8}), 8), ge::GRAPH_FAILED);
-    EXPECT_ERROR_CODE("EZ1008");
+    EXPECT_ERROR_CODE("EZ9999");
 }

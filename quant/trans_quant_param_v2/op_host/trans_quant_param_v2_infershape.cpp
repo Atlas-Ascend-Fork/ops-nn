@@ -25,12 +25,11 @@ static constexpr int GRID_SAMPLER2D_GRAD_SHAPE_LIMIT = 4;
 using namespace ge;
 namespace ops {
 
-// InferShape阶段框架契约类失败统一上报EZ1014, 不再生成EZ9999内部码
+// 内部状态类失败统一走 OP_LOGE 自带的 EZ9999 内部错误码上报, 不占用用户错误码段
+// (EZ1014 注册项缺 Possible Cause/Symptom, 用户无法闭环)。
 static void ReportInferShapeStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "TransQuantParamV2", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1014", msgKey, msgValue);
+    OP_LOGE(opName != nullptr ? opName : "TransQuantParamV2", "%s", reason.c_str());
 }
 
 static std::set<std::string> QbmmDavidSupportSoc = {"Ascend950", "Ascend350", "Ascend960DT"};
