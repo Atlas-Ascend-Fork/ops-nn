@@ -6,6 +6,7 @@
 
 | 产品 | 是否支持 |
 | --- | --- |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | √ |
 | <term>Atlas A2系列产品</term> | √ |
@@ -43,7 +44,7 @@ BatchNormGradV3用于计算批归一化的输入梯度、缩放参数梯度和�
 
 - NCHW、NCDHW的通道轴为第2维，NHWC、NDHWC的通道轴为最后一维。
 - 直接GE构图时需要连接所有必选输入。ACLNN包装层可填充辅助参数空指针的默认值，并将支持的低维或高维输入调整为底层布局。ACLNN的shape和格式约束见[接口文档](docs/aclnnBatchNormBackward.md)。
-- <term>Ascend 950PR&950DT系列产品</term>：
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
   - 直接GE调用时使用4维NCHW/NHWC或5维NCDHW/NDHWC。训练时save_rstd为前向保存的标准差倒数。
   - 训练支持非通道轴为空的输入。当C>0且归约元素数为0时，dx为空Tensor，启用的dweight、dbias保留shape为`[C]`并置零；未启用的输出不写入。
   - 推理模式的GE Kernel按output_mask计算dx、dweight和dbias。标准ACLNN接口复用该Kernel完成请求的梯度。

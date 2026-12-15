@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -153,7 +154,7 @@ English | [简体中文](./README.md)
     - Data format: NHWC and NDHWC are not supported for the input x and the output y.
     - The output parameter `save_rstd` stores the variance of x.
 
-  - <term>Ascend 950PR&950DT products</term>:
+  - <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>:
 
     The output parameter `save_rstd` stores the reciprocal of the standard deviation of x.
 

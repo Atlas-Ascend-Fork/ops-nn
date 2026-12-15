@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Supported |
 | --- | --- |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -43,7 +44,7 @@ The following parameters apply to the GE graph operator. C is the channel count.
 
 - The channel axis is the second dimension in NCHW and NCDHW and the last dimension in NHWC and NDHWC.
 - Connect all required GE input tensors when building the graph. The ACLNN wrapper supplies defaults for its optional null pointers and adapts supported lower-rank and higher-rank inputs to the kernel layouts. See the [ACLNN API specification](docs/aclnnBatchNormBackward_en.md) for its shape and format requirements.
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>:
   - The direct GE operator uses 4D NCHW/NHWC or 5D NCDHW/NDHWC. Training takes the saved reciprocal standard deviation as save_rstd.
   - Training supports inputs with an empty non-channel axis. When C > 0 and the reduction has zero elements, dx is empty, and enabled dweight and dbias outputs retain shape `[C]` and are set to zero. Disabled outputs are not written.
   - In inference, the GE kernel computes dx, dweight and dbias according to output_mask. The standard ACLNN interface reuses this kernel for the requested gradients.

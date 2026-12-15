@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | √ |
 | <term>Atlas A2系列产品</term> | √ |
@@ -43,7 +44,7 @@
 - x 与 y_backprop 的 shape 相同；x_backprop 与 x 的 shape 相同。
 - 输入 y_backprop、x 与输出 x_backprop 支持 NCDHW、NCHW、NHWC、NDHWC 四种格式，其余输入与输出为 ND。
 - reserve_space_3 为可选输入。
-- 产品清单 Data Types 一栏中，仅 Ascend 950 的 AI Core 列出 bfloat16，Atlas A2/A3 的 AI Core 与 AI CPU 均只列 float16、float32。
+- 产品清单`Data Types`一栏中，仅<term>Ascend 950PR&950DT系列产品</term>与<term>Ascend 960DT系列产品</term>的AI Core列出bfloat16，Atlas A2/A3的AI Core与AI CPU均只列float16、float32。
 
 ## 调用说明
 

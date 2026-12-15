@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id15 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id15 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -36,8 +39,8 @@
     <!-- npu="A3,910b,910" id12 -->
     - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas训练系列产品</term>：`saveInvstd`传入保存的方差，算子计算$\mathrm{rstd}=1/\sqrt{\mathrm{saveInvstd}+\mathrm{eps}}$。
     <!-- end id12 -->
-    <!-- npu="950" id13 -->
-    - <term>Ascend 950PR&950DT系列产品</term>：`saveInvstd`传入前向保存的标准差倒数，直接作为`rstd`使用。
+    <!-- npu="950,960" id13 -->
+    - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：`saveInvstd`传入前向保存的标准差倒数，直接作为`rstd`使用。
     <!-- end id13 -->
 
     $$
@@ -297,8 +300,8 @@ aclnnStatus aclnnBatchNormBackward(
     - 参数`saveInvstd`表示input的方差。
   <!-- end id8 -->
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
     - 当`gradOut`为FLOAT32，`weight`、`runningMean`、`runningVar`、`saveMean`、`saveInvstd`必须为FLOAT32。
     - 当`gradOut`为FLOAT16，`weight`、`runningMean`、`runningVar`、`saveMean`、`saveInvstd`必须为FLOAT16或FLOAT32。
     - 当`gradOut`为BFLOAT16，`weight`、`runningMean`、`runningVar`、`saveMean`、`saveInvstd`必须为BFLOAT16或FLOAT32。
@@ -379,8 +382,8 @@ aclnnStatus aclnnBatchNormBackward(
     </tr>
   </tbody></table>
 
-  <!-- npu="950" id14 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：当gradOut和input均为非空Tensor时，outputMask的长度必须为3，否则返回ACLNN_ERR_PARAM_INVALID（161002）。
+  <!-- npu="950,960" id14 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：当gradOut和input均为非空Tensor时，outputMask的长度必须为3，否则返回ACLNN_ERR_PARAM_INVALID（161002）。
   <!-- end id14 -->
 
 ## aclnnBatchNormBackward
@@ -436,8 +439,8 @@ aclnnStatus aclnnBatchNormBackward(
   <!-- npu="A3,910b,910" id10 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>：aclnnBatchNormBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
   <!-- end id10 -->
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：aclnnBatchNormBackward默认确定性实现。
+  <!-- npu="950,960" id11 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：aclnnBatchNormBackward默认确定性实现。
   <!-- end id11 -->
 
 ## 调用示例
