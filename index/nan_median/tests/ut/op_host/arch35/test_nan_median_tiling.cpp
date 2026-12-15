@@ -69,3 +69,17 @@ TEST(NanMedianTilingTest, RejectsOutOfRangeDimension)
     auto context = MakeTilingContext({{2, 8}, {2, 8}}, {{2, 1}, {2, 1}}, ge::DT_FLOAT, 2);
     ExecuteTestCase(context, ge::GRAPH_FAILED);
 }
+
+// Ignore-NaN median on a multi-core route keeps only the algorithm workspace (the
+// per-core count buffer added by AddMergeMedianWorkspace/AddRadixMedianWorkspace); the
+// fixed 16 MiB system reservation must be gone regardless of the route chosen.
+TEST(NanMedianTilingTest, MultiCoreRouteKeepsAlgorithmWorkspaceOnly)
+{
+    constexpr uint64_t kLegacySystemWorkspaceBytes = 16UL * 1024UL * 1024UL;
+    auto context = MakeTilingContext({{2, 8192}, {2, 8192}}, {{2, 1}, {2, 1}}, ge::DT_FLOAT, -1);
+    TilingInfo tilingInfo;
+    ASSERT_TRUE(ExecuteTiling(context, tilingInfo));
+    ASSERT_EQ(tilingInfo.workspaceSizes.size(), 1);
+    EXPECT_GT(tilingInfo.workspaceSizes[0], 0U);
+    EXPECT_LT(tilingInfo.workspaceSizes[0], kLegacySystemWorkspaceBytes);
+}

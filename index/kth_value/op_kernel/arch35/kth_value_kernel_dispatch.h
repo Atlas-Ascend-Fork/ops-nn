@@ -237,7 +237,8 @@ template <bool EnableMedian, uint64_t schId, uint64_t isInt32, typename TilingDa
 __aicore__ inline void Dispatch(GM_ADDR x, GM_ADDR y1, GM_ADDR y2, GM_ADDR workspace, TilingData* tilingData,
                                 TPipe* pipe)
 {
-    GM_ADDR userWorkspace = AscendC::GetUserWorkspace(workspace);
+    workspace = GetSysWorkSpacePtr();
+    GM_ADDR userWorkspace = workspace;
     if constexpr (schId == KTH_VALUE_SCHID_AXIS_ONE_COPY) {
         RunAxisOneCopyRoute(x, y1, y2, userWorkspace, tilingData, pipe);
     } else if constexpr (schId == KTH_VALUE_SCHID_MERGE_SORT || schId == KTH_VALUE_SCHID_SORT32_SMALL_AXIS) {

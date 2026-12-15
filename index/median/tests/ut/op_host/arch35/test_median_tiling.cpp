@@ -17,7 +17,6 @@
 #include "tiling_context_faker.h"
 
 namespace {
-constexpr size_t WORK_SPACE_SIZE = 16777216;
 optiling::KthValueCompileInfo g_compileInfo = {64};
 
 gert::TilingContextPara MakeTilingContext(const gert::StorageShape& xShape, const gert::StorageShape& outputShape,
@@ -56,7 +55,7 @@ TEST(MedianTilingTest, FloatMedianUsesNanPropagatingMode)
     EXPECT_EQ(tilingData->medianMode, 1U);
     EXPECT_EQ(tilingData->kthIndex, 2);
     ASSERT_EQ(tilingInfo.workspaceSizes.size(), 1);
-    EXPECT_EQ(tilingInfo.workspaceSizes[0], WORK_SPACE_SIZE);
+    EXPECT_EQ(tilingInfo.workspaceSizes[0], 0U);
 }
 
 TEST(MedianTilingTest, IntegerMedianKeepsStaticRank)
@@ -79,7 +78,7 @@ TEST(MedianTilingTest, AxisLengthOneUsesCopyRoute)
     EXPECT_EQ(tilingData->medianMode, 1U);
     EXPECT_EQ(tilingData->kthIndex, 0);
     ASSERT_EQ(tilingInfo.workspaceSizes.size(), 1);
-    EXPECT_EQ(tilingInfo.workspaceSizes[0], WORK_SPACE_SIZE);
+    EXPECT_EQ(tilingInfo.workspaceSizes[0], 0U);
 }
 
 TEST(MedianTilingTest, RejectsOutOfRangeDimension)
@@ -88,12 +87,18 @@ TEST(MedianTilingTest, RejectsOutOfRangeDimension)
     ExecuteTestCase(context, ge::GRAPH_FAILED);
 }
 
+// Fixed AscendC all-core-sync reservation that must no longer be added to the
+// workspace of any Median route.
+constexpr uint64_t kLegacySystemWorkspaceBytes = 16UL * 1024UL * 1024UL;
+
 struct MedianRouteCase {
     const char* name;
     int64_t rows;
     int64_t axis;
     ge::DataType dtype;
     uint64_t expectedTilingKey;
+    bool expectWorkspace;
+    bool expectBounded;
 };
 
 class MedianRouteTilingTest : public testing::TestWithParam<MedianRouteCase> {};
@@ -106,18 +111,38 @@ TEST_P(MedianRouteTilingTest, CoversKthValueLastAxisRoute)
     TilingInfo tilingInfo;
     ASSERT_TRUE(ExecuteTiling(context, tilingInfo));
     EXPECT_EQ(tilingInfo.tilingKey, testCase.expectedTilingKey);
+    ASSERT_EQ(tilingInfo.workspaceSizes.size(), 1);
+    if (testCase.expectWorkspace) {
+        EXPECT_GT(tilingInfo.workspaceSizes[0], 0U);
+        if (testCase.expectBounded) {
+            EXPECT_LT(tilingInfo.workspaceSizes[0], kLegacySystemWorkspaceBytes);
+        }
+    } else {
+        EXPECT_EQ(tilingInfo.workspaceSizes[0], 0U);
+    }
 }
 
-INSTANTIATE_TEST_SUITE_P(LastAxisRoutes, MedianRouteTilingTest,
-                         testing::Values(MedianRouteCase{"merge_sort", 2, 1024, ge::DT_FLOAT, 256},
-                                         MedianRouteCase{"merge_more_core", 2, 8192, ge::DT_FLOAT, 259},
-                                         MedianRouteCase{"merge_intra_core", 64, 16384, ge::DT_FLOAT, 260},
-                                         MedianRouteCase{"small_axis_insertion", 1024, 4, ge::DT_FLOAT, 261},
-                                         MedianRouteCase{"small_axis_two_stage", 4096, 17, ge::DT_FLOAT, 262},
-                                         MedianRouteCase{"axis_one_copy", 100, 1, ge::DT_FLOAT16, 263},
-                                         MedianRouteCase{"sort32_small_axis", 2, 24, ge::DT_FLOAT, 264},
-                                         MedianRouteCase{"radix_select", 1, 1000000, ge::DT_FLOAT, 267},
-                                         MedianRouteCase{"small_axis_short_rank_select", 16936, 15, ge::DT_INT64, 268}),
-                         [](const testing::TestParamInfo<MedianRouteCase>& info) {
-                             return std::string(info.param.name);
-                         });
+INSTANTIATE_TEST_SUITE_P(
+    LastAxisRoutes, MedianRouteTilingTest,
+    testing::Values(MedianRouteCase{"merge_sort", 2, 1024, ge::DT_FLOAT, 256, false, false},
+                    MedianRouteCase{"merge_more_core", 2, 8192, ge::DT_FLOAT, 259, true, true},
+                    MedianRouteCase{"merge_intra_core", 64, 16384, ge::DT_FLOAT, 260, true, false},
+                    MedianRouteCase{"small_axis_insertion", 1024, 4, ge::DT_FLOAT, 261, false, false},
+                    MedianRouteCase{"small_axis_two_stage", 4096, 17, ge::DT_FLOAT, 262, false, false},
+                    MedianRouteCase{"axis_one_copy", 100, 1, ge::DT_FLOAT16, 263, false, false},
+                    MedianRouteCase{"sort32_small_axis", 2, 24, ge::DT_FLOAT, 264, false, false},
+                    MedianRouteCase{"radix_select", 1, 1000000, ge::DT_FLOAT, 267, true, true},
+                    MedianRouteCase{"small_axis_short_rank_select", 16936, 15, ge::DT_INT64, 268, false, false}),
+    [](const testing::TestParamInfo<MedianRouteCase>& info) { return std::string(info.param.name); });
+
+// Non-last small-axis routes route through FillNonLastSmallAxisTiling, which is the
+// path that previously reserved the fixed 16 MiB system workspace.
+TEST(MedianTilingTest, NonLastSmallAxisMergeHasNoWorkspace)
+{
+    auto context = MakeTilingContext({{8, 513, 64}, {8, 513, 64}}, {{8, 1, 64}, {8, 1, 64}}, ge::DT_FLOAT, 1);
+    TilingInfo tilingInfo;
+    ASSERT_TRUE(ExecuteTiling(context, tilingInfo));
+    EXPECT_EQ(tilingInfo.tilingKey % 256, 9);
+    ASSERT_EQ(tilingInfo.workspaceSizes.size(), 1);
+    EXPECT_EQ(tilingInfo.workspaceSizes[0], 0U);
+}

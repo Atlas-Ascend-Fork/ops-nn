@@ -113,7 +113,7 @@ bool PlanUniqueConsecutive(UniqueWithCountsAndSortingTilingData& data, int64_t c
     return unique.adjUbTileLength > 1;
 }
 ge::graphStatus TilingGenericUnique(gert::TilingContext* context, int64_t count, ge::DataType dtype, uint32_t ub,
-                                    uint32_t cores, uint32_t block, uint64_t systemWorkspace)
+                                    uint32_t cores, uint32_t block)
 {
     unique_with_counts_and_sorting_sort::UniqueSortPlan plan;
     if (unique_with_counts_and_sorting_sort::PlanUniqueSort(context, count, dtype, ub, cores, plan) !=
@@ -144,8 +144,7 @@ ge::graphStatus TilingGenericUnique(gert::TilingContext* context, int64_t count,
     if (ws == nullptr || raw == nullptr || raw->GetData() == nullptr || raw->GetCapacity() < sizeof(data)) {
         return ge::GRAPH_FAILED;
     }
-    ws[0] = systemWorkspace + data.valuesBytes +
-            std::max(data.indicesBytes + plan.workspaceBytes, uint64_t(cores) * CORE_COUNT_STRIDE);
+    ws[0] = data.valuesBytes + std::max(data.indicesBytes + plan.workspaceBytes, uint64_t(cores) * CORE_COUNT_STRIDE);
     if (memcpy_s(raw->GetData(), raw->GetCapacity(), &data, sizeof(data)) != EOK) {
         return ge::GRAPH_FAILED;
     }
@@ -298,7 +297,7 @@ ge::graphStatus TilingUniqueWithCountsAndSorting(gert::TilingContext* context)
     }
     const uint32_t usable = ub - SIMT_RESERVE;
     if (count < COMPACT_RADIX_MIN_ELEMENTS) {
-        return TilingGenericUnique(context, count, dtype, ub, cores, block, platform.GetLibApiWorkSpaceSize());
+        return TilingGenericUnique(context, count, dtype, ub, cores, block);
     }
     uint32_t elementBytes = 0;
     if (!ge::TypeUtils::GetDataTypeLength(dtype, elementBytes) || elementBytes == 0) {
@@ -357,7 +356,7 @@ ge::graphStatus TilingUniqueWithCountsAndSorting(gert::TilingContext* context)
     constexpr uint32_t HISTOGRAM_AND_PREFIX_BUFFERS = 2;
     const uint64_t tileMetadataBytes = uint64_t(tiles) * BINS * sizeof(uint16_t) * HISTOGRAM_AND_PREFIX_BUFFERS;
     const uint64_t radixBytes = Ops::Base::CeilAlign<uint64_t>(uint64_t(tiles) * tile, block);
-    ws[0] = platform.GetLibApiWorkSpaceSize() + data.valuesBytes +
+    ws[0] = data.valuesBytes +
             std::max<uint64_t>(binsBytes + histBytes + tileMetadataBytes + radixBytes, cores * CORE_COUNT_STRIDE);
     auto raw = context->GetRawTilingData();
     if (memcpy_s(raw->GetData(), raw->GetCapacity(), &data, sizeof(data)) != EOK) {

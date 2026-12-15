@@ -423,7 +423,7 @@ static bool FillNonLastSmallAxisTiling(gert::TilingContext* context, const SortK
     schId = useMergeSort ? KTH_VALUE_SCHID_NON_LAST_SMALL_AXIS : KTH_VALUE_SCHID_NON_LAST_SMALL_AXIS_RADIX;
     size_t* userWorkspaceSize = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, userWorkspaceSize);
-    userWorkspaceSize[0] = WORK_SPACE_SIZE;
+    userWorkspaceSize[0] = 0;
     return true;
 }
 
@@ -561,7 +561,7 @@ static ge::graphStatus SetAxisOneCopyTiling(gert::TilingContext* context, SortKt
     info.tmpUbSize = 0;
 
     size_t* userWorkSpaceSize = context->GetWorkspaceSizes(1);
-    userWorkSpaceSize[0] = WORK_SPACE_SIZE;
+    userWorkSpaceSize[0] = 0;
     OP_LOGI("AxisOneCopyTiling", "totalElems %lu, copyElemsPerLoop %u, loopTimes %u, coreNumNeed %u", totalElems,
             info.keyParams0, info.keyParams1, coreNumNeed);
     return ge::GRAPH_SUCCESS;
@@ -799,8 +799,7 @@ static bool ComputeRadixSelectWorkspace(const SortKthTileInfo& info, RadixSelect
     }
     uint64_t workspaceRaw = histogramWorkspace + groupStateWorkspace;
     plan.workspace = Ops::Base::CeilAlign(workspaceRaw, static_cast<uint64_t>(info.blockUbSize));
-    return plan.workspace >= workspaceRaw &&
-           plan.workspace <= static_cast<uint64_t>(std::numeric_limits<size_t>::max()) - WORK_SPACE_SIZE;
+    return plan.workspace >= workspaceRaw;
 }
 
 static bool TryRadixSelect(gert::TilingContext* context, SortKthTileInfo& info, KthValueTilingData* tilingData,
@@ -853,7 +852,7 @@ static bool TryRadixSelect(gert::TilingContext* context, SortKthTileInfo& info, 
                                 (batchedResidentHistogram || singleWaveResidentHistogram) && plan.coresPerRow == 1U &&
                                 plan.tileCount == 1U;
     schId = useResidentHistogram ? KTH_VALUE_SCHID_RESIDENT_HISTOGRAM : KTH_VALUE_SCHID_RADIX_SELECT;
-    userWorkspaceSize[0] = static_cast<size_t>(WORK_SPACE_SIZE + plan.workspace);
+    userWorkspaceSize[0] = static_cast<size_t>(plan.workspace);
     context->SetScheduleMode(1);
     return true;
 }
@@ -1152,7 +1151,7 @@ static ge::graphStatus FinalizeKthValueRoute(gert::TilingContext* context,
         schId != KTH_VALUE_SCHID_NON_LAST_SMALL_AXIS && schId != KTH_VALUE_SCHID_NON_LAST_SMALL_AXIS_RADIX &&
         schId != KTH_VALUE_SCHID_RADIX_MORE_CORE && schId != KTH_VALUE_SCHID_RADIX_SELECT &&
         schId != KTH_VALUE_SCHID_RESIDENT_HISTOGRAM) {
-        userWorkspaceSize[0] = WORK_SPACE_SIZE;
+        userWorkspaceSize[0] = 0;
     }
     return ge::GRAPH_SUCCESS;
 }
@@ -1180,11 +1179,7 @@ static ge::graphStatus AddMergeMedianWorkspace(gert::TilingContext* context, con
 {
     size_t* userWorkspaceSize = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, userWorkspaceSize);
-    OP_CHECK_IF(info.workspaceSize < WORK_SPACE_SIZE,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "workspace", "invalid",
-                                                      "Merge workspace size must include the system workspace."),
-                return ge::GRAPH_FAILED);
-    uint64_t rawAlgorithmBytes = static_cast<uint64_t>(info.workspaceSize - WORK_SPACE_SIZE);
+    uint64_t rawAlgorithmBytes = static_cast<uint64_t>(info.workspaceSize);
     OP_CHECK_IF(
         info.blockUbSize == 0U || rawAlgorithmBytes > std::numeric_limits<uint64_t>::max() - (info.blockUbSize - 1U),
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "workspace", "overflow",

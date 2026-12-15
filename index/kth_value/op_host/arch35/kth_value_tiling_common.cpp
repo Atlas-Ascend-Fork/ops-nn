@@ -632,7 +632,7 @@ static bool FillRadixKernelResources(SortKthTileInfo& info, uint32_t indexSize, 
                                    info.keyParams3, info.keyParams4, info.blockUbSize, sortWorkspaceSize)) {
         return false;
     }
-    info.workspaceSize = static_cast<size_t>(sortWorkspaceSize + WORK_SPACE_SIZE);
+    info.workspaceSize = static_cast<size_t>(sortWorkspaceSize);
     return true;
 }
 
@@ -778,7 +778,7 @@ bool FillMergeSortInfo(SortKthTileInfo& info, uint32_t indexDtypeSize, bool useU
     info.keyParams3 = plan.alignNum;
     info.keyParams4 = info.lastAxis > ONE_CORE_DATA_SIZE ? 1 : DOUBLE_BUFFER_NUM;
     info.tmpUbSize = 0;
-    info.workspaceSize = WORK_SPACE_SIZE;
+    info.workspaceSize = 0;
     return true;
 }
 
@@ -969,7 +969,7 @@ bool FillMergeMoreCoreInfo(SortKthTileInfo& info, uint32_t mergeBytesPerElem)
     info.keyParams1 = plan.keyParams1;
     uint64_t wsBytes = static_cast<uint64_t>(MERGE_SORT_WORKSPACE_PARAM) * info.lastAxis * info.unsortedDim *
                        sizeof(int32_t);
-    info.workspaceSize = static_cast<size_t>(wsBytes + WORK_SPACE_SIZE);
+    info.workspaceSize = static_cast<size_t>(wsBytes);
     return true;
 }
 
@@ -1106,7 +1106,7 @@ bool FillMergeIntraCoreInfo(SortKthTileInfo& info)
     if (info.blockUbSize > 0U) {
         cachePerCore = Ops::Base::CeilAlign<size_t>(cachePerCore, static_cast<size_t>(info.blockUbSize));
     }
-    info.workspaceSize = cachePerCore * plan.actualCoreNum + WORK_SPACE_SIZE;
+    info.workspaceSize = cachePerCore * plan.actualCoreNum;
     return true;
 }
 

@@ -194,6 +194,38 @@ TEST_F(l2_kthvalue_test, l2_kthvalue_test_fp32_k_10)
     EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
 }
 
+// 异常路径，k为0（非末轴与末轴场景）
+TEST_F(l2_kthvalue_test, l2_kthvalue_test_fp32_k_zero)
+{
+    auto selfDesc = TensorDesc({2, 3, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valNonLastDesc = TensorDesc({2, 1, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indNonLastDesc = TensorDesc({2, 1, 4}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto utNonLast = OP_API_UT(aclnnKthvalue, INPUT(selfDesc, 0, 1, true), OUTPUT(valNonLastDesc, indNonLastDesc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(utNonLast.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+    auto valLastDesc = TensorDesc({2, 3, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indLastDesc = TensorDesc({2, 3, 1}, ACL_INT64, ACL_FORMAT_ND);
+    auto utLast = OP_API_UT(aclnnKthvalue, INPUT(selfDesc, 0, -1, true), OUTPUT(valLastDesc, indLastDesc));
+    EXPECT_EQ(utLast.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+// 异常路径，归约维度长度为0（空轴）
+TEST_F(l2_kthvalue_test, l2_kthvalue_test_fp32_empty_reduction_axis)
+{
+    auto selfDesc = TensorDesc({2, 0, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 1, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 1, 4}, ACL_INT64, ACL_FORMAT_ND);
+
+    uint64_t workspaceSize = 0;
+    auto utK1 = OP_API_UT(aclnnKthvalue, INPUT(selfDesc, 1, 1, true), OUTPUT(valDesc, indDesc));
+    EXPECT_EQ(utK1.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+
+    auto utK0 = OP_API_UT(aclnnKthvalue, INPUT(selfDesc, 0, -2, true), OUTPUT(valDesc, indDesc));
+    EXPECT_EQ(utK0.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
 // 正常路径，float16
 TEST_F(l2_kthvalue_test, l2_kthvalue_test_fp16)
 {

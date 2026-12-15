@@ -106,9 +106,15 @@ static bool CheckParamValid(const aclTensor* self, int64_t k, int64_t dim)
     // 检查参数k是否合法
     dim = DimMakeWrap(dim, tmpDim);
     int64_t tmpK = (tmpDim > 0) ? inputShape.GetDim(dim) : 1;
-    if (k <= 0 || k > tmpK) {
+    if (tmpK == 0) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Selected index k out of range (max num of self.size(%ld) is %ld, but k is %ld)", tmpDim, tmpK, k);
+                "Selected dimension self.size(%ld) is 0 (empty axis), cannot select index k=%ld", dim, k);
+        return false;
+    }
+    if (tmpK < 0 || k <= 0 || k > tmpK) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "Selected index k out of range (k should be in range [1, self.size(%ld)] i.e. [1, %ld], but k is %ld)",
+                dim, tmpK, k);
         return false;
     }
     return true;

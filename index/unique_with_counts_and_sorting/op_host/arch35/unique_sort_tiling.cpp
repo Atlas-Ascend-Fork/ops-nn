@@ -157,7 +157,7 @@ ge::graphStatus SetAxisOneCopyTiling(gert::TilingContext* context, SortKthTileIn
     sortTileInfo.tmpUbSize = 0;
 
     size_t* userWorkSpaceSize = context->GetWorkspaceSizes(1);
-    userWorkSpaceSize[0] = WORK_SPACE_SIZE;
+    userWorkSpaceSize[0] = 0;
     OP_LOGI("AxisOneCopyTiling", "totalElems %lu, copyElemsPerLoop %u, loopTimes %u, coreNumNeed %u", totalElems,
             sortTileInfo.keyParams0, sortTileInfo.keyParams1, coreNumNeed);
     return ge::GRAPH_SUCCESS;
@@ -176,7 +176,7 @@ void FillSmallAxisBatched(gert::TilingContext* context, SortKthTileInfo& sortTil
     sortTileInfo.coreNumNeed = plan.blockDim;
     sortTileInfo.tmpUbSize = plan.tmpUbSize;
     size_t* userWorkSpaceSize = context->GetWorkspaceSizes(1);
-    userWorkSpaceSize[0] = WORK_SPACE_SIZE;
+    userWorkSpaceSize[0] = 0;
 }
 
 // Budget one element in each merge window, then derive the number of elements
@@ -220,7 +220,7 @@ ge::graphStatus SetRadixOneCoreTiling(gert::TilingContext* context, SortKthTileI
     }
     sortTileInfo.unsortedDimParallel = sortTileInfo.coreNumNeed;
     size_t* userWorkSpaceSize = context->GetWorkspaceSizes(1);
-    userWorkSpaceSize[0] = WORK_SPACE_SIZE;
+    userWorkSpaceSize[0] = 0;
     return ge::GRAPH_SUCCESS;
 }
 
@@ -548,7 +548,7 @@ ge::graphStatus PlanUniqueSort(gert::TilingContext* context, int64_t count, ge::
         const uint64_t values = Ops::Base::CeilAlign(uint64_t(count) * info.dtypeSize, uint64_t(info.blockUbSize));
         const uint64_t indices = Ops::Base::CeilAlign(uint64_t(count) * info.unsortedDimParallel * sizeof(int32_t),
                                                       uint64_t(info.blockUbSize));
-        if (info.workspaceSize < WORK_SPACE_SIZE + values + indices) {
+        if (info.workspaceSize < values + indices) {
             return ge::GRAPH_FAILED;
         }
         info.workspaceSize -= values + indices;
@@ -556,7 +556,7 @@ ge::graphStatus PlanUniqueSort(gert::TilingContext* context, int64_t count, ge::
     result.schedule = schedule;
     result.cores = info.coreNumNeed;
     result.usableUb = info.ubSize;
-    result.workspaceBytes = info.workspaceSize > WORK_SPACE_SIZE ? info.workspaceSize - WORK_SPACE_SIZE : 0;
+    result.workspaceBytes = info.workspaceSize;
     result.needsIndices = schedule != UNIQUE_SORT_RADIX_ONE_CORE && schedule != UNIQUE_SORT_RADIX_MORE_CORE;
     PlanToTilingData(info, &result.tiling);
     result.tiling.outputIndexRowBytes = info.outputIndexRowBytes;

@@ -53,7 +53,8 @@ __global__ __aicore__ void unique_with_counts_and_sorting(GM_ADDR x, GM_ADDR y, 
         std::conditional_t<sizeof(Value) == 2, int16_t, std::conditional_t<sizeof(Value) == 4, int32_t, int64_t>>>;
     using Convert = std::conditional_t<std::is_same_v<Value, bfloat16_t>, float, Value>;
     TPipe pipe;
-    GM_ADDR values = GetUserWorkspace(workspace);
+    workspace = GetSysWorkSpacePtr();
+    GM_ADDR values = workspace;
     GM_ADDR metadata = values + data.valuesBytes;
     GM_ADDR indices = data.indicesBytes == 0 ? y : metadata;
     GM_ADDR scratch = metadata + data.indicesBytes;
