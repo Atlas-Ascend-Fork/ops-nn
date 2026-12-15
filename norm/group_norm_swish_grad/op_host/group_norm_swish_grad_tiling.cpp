@@ -78,7 +78,8 @@ namespace optiling {
 static bool IsArch3510(gert::TilingContext* tilingContext)
 {
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(tilingContext->GetPlatformInfo());
-    return ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_3510 || ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_9202;
+    return ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_3510 ||
+           ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_9201 || ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_9202;
 }
 
 class GroupNormSwishGradTiling {
