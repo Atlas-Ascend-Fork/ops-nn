@@ -88,7 +88,7 @@
   q_g = xScale[g], \qquad y_g = \mathrm{Cast}\left(x_g \times q_g,\ dstType,\ roundMode\right)
   $$
 
-  **动态量化**（不传 `xScaleOptional`，`dstTypeMax` 为目标类型最大有限值）：
+  **动态量化**（不传 `xScaleOptional`，`dstTypeMax` 为目标类型最大有限值；`dstType=35/36` 时固定取 57344 / 448，传入值不参与计算）：
 
   $$
   q_g = \begin{cases}
@@ -106,7 +106,7 @@
   yScale[g] = \dfrac{1}{q_g} \quad(\text{仅动态量化输出})
   $$
 
-  其中，`yScaleOutOptional` 为动态量化下 `y` 的量化系数（`yScale[g] = 1/q_g`，即 `amax[g] / dstTypeMax`；`a_g = 0` 时 `q_g = 0`，对应取 `yScale[g] = 0`），满足 `x ≈ y × yScale`；静态量化不输出 `yScaleOutOptional`（传 `nullptr`）。
+  其中，`yScaleOutOptional` 为动态量化下 `y` 的量化系数（`yScale[g] = 1/q_g`，即 `amax[g] / dstTypeMax`；`a_g = 0` 时 `q_g = 0`，对应取 `yScale[g] = 0`），满足 `x ≈ y × yScale`；静态量化不输出 `yScaleOutOptional`（传 `nullptr`）。动态量化下 `dstTypeMax = 0` 时同理：`q_g = 0`，`y` 与 `yScale` 全为 0，`amax` 仍正常输出。
 
 ## 函数原型
 
@@ -195,7 +195,7 @@ aclnnStatus aclnnQuantMaxV2(
         <td>roundMode（const char*）</td>
         <td>输入</td>
         <td>表示量化结果转换到目标类型时使用的舍入模式（必选属性）。</td>
-        <td><ul><li><code>dstType=34</code> 支持 "round"、"hybrid"。</li></ul><ul><li><code>dstType=35/36</code> 仅支持 "rint"。</li></ul></td>
+        <td><ul><li><code>dstType=34</code> 支持 "round"、"hybrid"。</li></ul><ul><li><code>dstType=35/36</code> 仅支持 "rint"。</li></ul><ul><li>"round"：四舍五入（对应 AscendC <code>RoundMode::CAST_ROUND</code>），恰好落在两个可表示值的中点时取远离零的一侧。</li></ul><ul><li>"hybrid"：仅 HIFLOAT8 支持的混合舍入（<code>CAST_HYBRID</code>，AscendC 文档描述为一种随机舍入）。同一输入的输出可复现；舍入前的量化值 <code>|x × q_g|</code> 落在 <code>[2^-3, 2^4)</code> 内时与 "round" 结果一致，超出该区间（HIFLOAT8 尾数位减少的区间）时舍入结果可能与 "round" 不同，精度比对请使用 "round"。</li></ul><ul><li>"rint"：四舍六入五成双（<code>CAST_RINT</code>），恰好落在中点时取偶数。</li></ul></td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -215,7 +215,7 @@ aclnnStatus aclnnQuantMaxV2(
         <td>dstTypeMax（float）</td>
         <td>输入</td>
         <td>表示目标类型的最大有限值。</td>
-        <td><ul><li>默认值 <code>15.0</code>，取值范围 <code>0 ~ 32768</code>。</li></ul><ul><li>仅动态量化模式生效（静态量化模式下不参与系数计算）。</li></ul></td>
+        <td><ul><li>默认值 <code>15.0</code>，取值范围 <code>0 ~ 32768</code>，且须为有限值；范围校验对传入值恒生效。</li></ul><ul><li>仅动态量化模式生效（静态量化模式下不参与系数计算）。</li></ul><ul><li>仅 <code>dstType=34</code>（HIFLOAT8）使用传入值；<code>dstType=35</code>（FLOAT8_E5M2）、<code>36</code>（FLOAT8_E4M3FN）时传入值不参与计算，固定使用目标类型的最大有限值 57344、448。</li></ul><ul><li>动态量化下 <code>dstTypeMax=0</code> 时：量化系数 <code>q=0</code>，<code>y</code> 与 <code>yScale</code> 全为 0，<code>amax</code> 仍正常输出。</li></ul></td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -235,7 +235,7 @@ aclnnStatus aclnnQuantMaxV2(
         <td>amaxOut（aclTensor*）</td>
         <td>输出</td>
         <td>表示量化前分组的 <code>x</code> 绝对值最大值。</td>
-        <td><ul><li>必选输出。</li></ul><ul><li>shape必须为 <code>[numGroups]</code>（Per-Tensor为 <code>[1]</code>）。</li></ul><ul><li>数据类型必须与 <code>x</code> 一致。</li></ul></td>
+        <td><ul><li>必选输出。</li></ul><ul><li>shape必须为 <code>[numGroups]</code>（Per-Tensor为 <code>[1]</code>）。</li></ul><ul><li>数据类型必须与 <code>x</code> 一致。</li></ul><ul><li><code>amax</code> 由 FLOAT32 域的最大值按 <code>CAST_RINT</code> 转换为 <code>x</code> 的数据类型，取值为各组 <code>|x|</code> 最大值的精确结果：最大值一定是输入中的某个元素，因此该转换不产生舍入误差（NaN / Inf 的处理见约束说明）。</li></ul></td>
         <td>FLOAT32、FLOAT16、BFLOAT16</td>
         <td>ND</td>
         <td>1</td>
@@ -305,7 +305,7 @@ aclnnStatus aclnnQuantMaxV2(
         <td><code>xScaleOptional</code> 的数据类型非FLOAT32、<code>groupListOptional</code> 的数据类型非INT64。</td>
       </tr>
       <tr>
-        <td><code>amaxOut</code> 为 <code>nullptr</code>，或 <code>amaxOut</code> 的shape不为 <code>[numGroups]</code>（Per-Tensor为 <code>[1]</code>）。</td>
+        <td><code>amaxOut</code> 的shape不为 <code>[numGroups]</code>（Per-Tensor为 <code>[1]</code>）。</td>
       </tr>
       <tr>
         <td><code>amaxOut</code> 的数据类型与 <code>x</code> 不一致。</td>
@@ -320,16 +320,16 @@ aclnnStatus aclnnQuantMaxV2(
         <td>传入 <code>xScaleOptional</code>（Static）但 <code>yScaleOutOptional</code> 非 <code>nullptr</code>（静态量化不输出 <code>yScale</code>）。</td>
       </tr>
       <tr>
-        <td><code>dstType</code> 不在 <code>{34, 35, 36}</code>，或 <code>roundMode</code> 与 <code>dstType</code> 不匹配。</td>
+        <td><code>dstType</code> 不在 <code>{34, 35, 36}</code>，<code>yOut</code> 的数据类型与 <code>dstType</code> 不一致，或 <code>roundMode</code> 为空字符串、与 <code>dstType</code> 不匹配。</td>
       </tr>
       <tr>
-        <td><code>dstTypeMax</code> 超出 <code>0 ~ 32768</code>。</td>
+        <td><code>dstTypeMax</code> 超出 <code>0 ~ 32768</code>，或非有限值（NaN / Inf）。</td>
       </tr>
       <tr>
         <td><code>x</code> 的维度数不在2~8，或 <code>yOut</code> 的shape与 <code>x</code> 不一致。</td>
       </tr>
       <tr>
-        <td><code>groupListOptional</code> 的维度数不为1，或 <code>numGroups</code> 不在 <code>1 ~ 384</code>。</td>
+        <td><code>xScaleOptional</code> 或 <code>groupListOptional</code> 的维度数不为1、为空Tensor，或 <code>numGroups</code> 不在 <code>1 ~ 384</code>。</td>
       </tr>
       <tr>
         <td>同时传入 <code>xScaleOptional</code> 与 <code>groupListOptional</code> 时两者 <code>numGroups</code> 不一致。</td>
@@ -382,6 +382,14 @@ aclnnStatus aclnnQuantMaxV2(
 
 - 确定性计算：
   - aclnnQuantMaxV2默认确定性实现。
+  - `roundMode="hybrid"` 的舍入结果同样由输入决定，同一输入的输出可复现。
+
+- 特殊值处理（NaN / Inf / 溢出；含 NaN / Inf 的组不满足 `x ≈ y × yScale`）：
+  - 动态量化下，组内含 NaN（无论是否同时含 Inf）时：该组 `amax = NaN`、`yScale = NaN`，该组 `y` 全为 0；其它组不受影响。
+  - 动态量化下，组内含 Inf 且不含 NaN 时：该组 `amax = Inf`、`yScale = Inf`，该组 `y` 全为 0；其它组不受影响。
+  - 静态量化下，NaN / Inf 不参与系数计算：`y` 仍按 `x × xScale` 逐元素计算，其中 NaN 元素的 `y` 为 0，Inf 元素的 `y` 饱和为目标类型的最大有限值（保留符号）；`amax` 仍如实输出 NaN / Inf。
+  - 量化值超出目标类型的表示范围时，饱和到目标类型的最大有限值（如 FLOAT8_E4M3FN 为 ±448）。Per-Tensor 模式下整个 `x` 视为一个组，上述规则同样适用。
+  - 动态量化下 `yScale` 取 `amax / dstTypeMax`：当 `amax < dstTypeMax × 2^-149` 时该值小于 FLOAT32 的最小次正规数，`yScale` 输出 0，此时 `x ≈ y × yScale` 不成立（`amax` 仍如实输出，`y` 仍按上述公式量化）。
 
 ## 调用示例
 

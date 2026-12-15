@@ -90,7 +90,7 @@ This operator supports two modes, static quantization and dynamic quantization, 
   q_g = xScale[g], \qquad y_g = \mathrm{Cast}\left(x_g \times q_g,\ dstType,\ roundMode\right)
   $$
 
-  **Dynamic quantization** (do not pass `xScaleOptional`, `dstTypeMax` is the maximum finite value of the target type):
+  **Dynamic quantization** (do not pass `xScaleOptional`, `dstTypeMax` is the maximum finite value of the target type; for `dstType=35/36`, 57344 / 448 is always used and the passed value does not participate in the computation):
 
   $$
   q_g = \begin{cases}
@@ -108,7 +108,7 @@ This operator supports two modes, static quantization and dynamic quantization, 
   yScale[g] = \dfrac{1}{q_g} \quad(\text{ dynamic quantization output only})
   $$
 
-  Here, `yScaleOutOptional` is the quantization coefficient of `y` under dynamic quantization (`yScale[g] = 1/q_g`, that is, `amax[g] / dstTypeMax`; when `a_g = 0`, `q_g = 0`, and correspondingly `yScale[g] = 0`), satisfying `x ≈ y × yScale`. Static quantization does not output `yScaleOutOptional` (pass `nullptr`).
+  Here, `yScaleOutOptional` is the quantization coefficient of `y` under dynamic quantization (`yScale[g] = 1/q_g`, that is, `amax[g] / dstTypeMax`; when `a_g = 0`, `q_g = 0`, and correspondingly `yScale[g] = 0`), satisfying `x ≈ y × yScale`. Static quantization does not output `yScaleOutOptional` (pass `nullptr`). Under dynamic quantization, `dstTypeMax = 0` behaves the same way: `q_g = 0`, `y` and `yScale` are all 0, and `amax` is still output normally.
 
 ## Prototype
 
@@ -197,7 +197,7 @@ aclnnStatus aclnnQuantMaxV2(
         <td>roundMode (const char*)</td>
         <td>Input</td>
         <td>Indicates the rounding mode used when converting the quantization result to the target type (required attribute).</td>
-        <td><ul><li><code>dstType=34</code> supports "round" and "hybrid".</li></ul><ul><li><code>dstType=35/36</code> supports only "rint".</li></ul></td>
+        <td><ul><li><code>dstType=34</code> supports "round" and "hybrid".</li></ul><ul><li><code>dstType=35/36</code> supports only "rint".</li></ul><ul><li>"round": rounds to the nearest representable value; a value exactly halfway between two representable values is rounded away from zero (AscendC <code>RoundMode::CAST_ROUND</code>).</li></ul><ul><li>"hybrid": hybrid rounding supported only for HIFLOAT8 (<code>CAST_HYBRID</code>, described in the AscendC documentation as a kind of stochastic rounding). The output is reproducible for the same input; it is identical to "round" when the pre-rounding quantized value <code>|x × q_g|</code> falls within <code>[2^-3, 2^4)</code>, and may differ from "round" outside that range (where HIFLOAT8 has fewer mantissa bits). Use "round" for accuracy comparison.</li></ul><ul><li>"rint": round to nearest, ties to even (<code>CAST_RINT</code>).</li></ul></td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -217,7 +217,7 @@ aclnnStatus aclnnQuantMaxV2(
         <td>dstTypeMax (float)</td>
         <td>Input</td>
         <td>Indicates the maximum finite value of the target type.</td>
-        <td><ul><li>Default value <code>15.0</code>, value range <code>0 - 32768</code>.</li></ul><ul><li>Takes effect only in Dynamic mode (does not participate in coefficient computation in Static mode).</li></ul></td>
+        <td><ul><li>Default value <code>15.0</code>, value range <code>0 - 32768</code>; the value must be finite. The range check always applies to the passed value.</li></ul><ul><li>Takes effect only in Dynamic mode (does not participate in coefficient computation in Static mode).</li></ul><ul><li>Only <code>dstType=34</code> (HIFLOAT8) uses the passed value. For <code>dstType=35</code> (FLOAT8_E5M2) and <code>36</code> (FLOAT8_E4M3FN), the passed value does not participate in the computation; the maximum finite value of the target type (57344 and 448) is used instead.</li></ul><ul><li>In Dynamic mode with <code>dstTypeMax=0</code>: the quantization coefficient <code>q=0</code>, <code>y</code> and <code>yScale</code> are all 0, and <code>amax</code> is still output normally.</li></ul></td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -237,7 +237,7 @@ aclnnStatus aclnnQuantMaxV2(
         <td>amaxOut (aclTensor*)</td>
         <td>Output</td>
         <td>Indicates the maximum absolute value of <code>x</code> in each group before quantization.</td>
-        <td><ul><li>Required output.</li></ul><ul><li>Shape must be <code>[numGroups]</code> (<code>[1]</code> for Per-Tensor).</li></ul><ul><li>Data type must be consistent with <code>x</code>.</li></ul></td>
+        <td><ul><li>Required output.</li></ul><ul><li>Shape must be <code>[numGroups]</code> (<code>[1]</code> for Per-Tensor).</li></ul><ul><li>Data type must be consistent with <code>x</code>.</li></ul><ul><li><code>amax</code> is converted from the maximum taken in the FLOAT32 domain to the data type of <code>x</code> using <code>CAST_RINT</code>, and its value is the exact maximum of <code>|x|</code> in each group: the maximum is always one of the input elements, so this conversion introduces no rounding error (for NaN / Inf handling, see Constraints).</li></ul></td>
         <td>FLOAT32, FLOAT16, BFLOAT16</td>
         <td>ND</td>
         <td>1</td>
@@ -307,7 +307,7 @@ aclnnStatus aclnnQuantMaxV2(
         <td>The data type of <code>xScaleOptional</code> is not FLOAT32, or the data type of <code>groupListOptional</code> is not INT64.</td>
       </tr>
       <tr>
-        <td><code>amaxOut</code> is <code>nullptr</code>, or the shape of <code>amaxOut</code> is not <code>[numGroups]</code> (<code>[1]</code> for Per-Tensor).</td>
+        <td>The shape of <code>amaxOut</code> is not <code>[numGroups]</code> (<code>[1]</code> for Per-Tensor).</td>
       </tr>
       <tr>
         <td>The data type of <code>amaxOut</code> is inconsistent with <code>x</code>.</td>
@@ -322,16 +322,16 @@ aclnnStatus aclnnQuantMaxV2(
         <td><code>xScaleOptional</code> is passed (Static) but <code>yScaleOutOptional</code> is not <code>nullptr</code> (static quantization does not output <code>yScale</code>).</td>
       </tr>
       <tr>
-        <td><code>dstType</code> is not in <code>{34, 35, 36}</code>, or <code>roundMode</code> does not match <code>dstType</code>.</td>
+        <td><code>dstType</code> is not in <code>{34, 35, 36}</code>, the data type of <code>yOut</code> is inconsistent with <code>dstType</code>, or <code>roundMode</code> is an empty string or does not match <code>dstType</code>.</td>
       </tr>
       <tr>
-        <td><code>dstTypeMax</code> exceeds <code>0 - 32768</code>.</td>
+        <td><code>dstTypeMax</code> exceeds <code>0 - 32768</code> or is not finite (NaN / Inf).</td>
       </tr>
       <tr>
         <td>The number of dimensions of <code>x</code> is not in 2-8, or the shape of <code>yOut</code> is inconsistent with <code>x</code>.</td>
       </tr>
       <tr>
-        <td>The number of dimensions of <code>groupListOptional</code> is not 1, or <code>numGroups</code> is not in <code>1 - 384</code>.</td>
+        <td>The number of dimensions of <code>xScaleOptional</code> or <code>groupListOptional</code> is not 1, either of them is an empty Tensor, or <code>numGroups</code> is not in <code>1 - 384</code>.</td>
       </tr>
       <tr>
         <td>When both <code>xScaleOptional</code> and <code>groupListOptional</code> are passed, their <code>numGroups</code> values are inconsistent.</td>
@@ -384,6 +384,14 @@ aclnnStatus aclnnQuantMaxV2(
 
 - Deterministic computation:
   - aclnnQuantMaxV2 defaults to a deterministic implementation.
+  - The rounding result of `roundMode="hybrid"` is likewise determined by the input, and the output is reproducible for the same input.
+
+- Special values (NaN / Inf / overflow; a group containing NaN / Inf does not satisfy `x ≈ y × yScale`):
+  - Under dynamic quantization, when a group contains NaN (whether or not it also contains Inf): `amax = NaN` and `yScale = NaN` for that group, and `y` of that group is all 0; other groups are not affected.
+  - Under dynamic quantization, when a group contains Inf and no NaN: `amax = Inf` and `yScale = Inf` for that group, and `y` of that group is all 0; other groups are not affected.
+  - Under static quantization, NaN / Inf do not participate in the coefficient computation: `y` is still computed element by element as `x × xScale`, where the `y` of a NaN element is 0 and the `y` of an Inf element is saturated to the maximum finite value of the target type (the sign is kept); `amax` still outputs NaN / Inf as is.
+  - When a quantized value exceeds the representable range of the target type, it is saturated to the maximum finite value of the target type (for example, ±448 for FLOAT8_E4M3FN). In Per-Tensor mode the whole `x` is treated as one group, and the rules above apply in the same way.
+  - Under dynamic quantization, `yScale` is `amax / dstTypeMax`. When `amax < dstTypeMax × 2^-149`, this value is smaller than the minimum FLOAT32 subnormal, so `yScale` is output as 0 and `x ≈ y × yScale` does not hold (`amax` is still reported faithfully and `y` is still quantized by the formula above).
 
 ## Examples
 
