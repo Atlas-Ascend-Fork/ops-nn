@@ -212,7 +212,9 @@ inline static bool CheckFormat(const aclTensor* gradOut, const aclTensor* input,
                                   {gradShiftOut, "gradShiftOut"},
                                   {gradWeightOut, "gradWeightOut"},
                                   {gradBiasOut, "gradBiasOut"}};
-    const bool isA5 = op::GetCurrentPlatformInfo().GetSocVersion() == op::SocVersion::ASCEND950;
+    // RegBase架构(A5系列950/350/960dt/960pr等)按IsPrivateFormat拒绝私有格式;其余SoC仅允许ND。
+    const auto curArch = op::GetCurrentPlatformInfo().GetCurNpuArch();
+    const bool isA5 = Ops::NN::AclnnUtil::IsRegbase(curArch);
     for (const auto& item : tensors) {
         if (item.tensor == nullptr) {
             continue;
