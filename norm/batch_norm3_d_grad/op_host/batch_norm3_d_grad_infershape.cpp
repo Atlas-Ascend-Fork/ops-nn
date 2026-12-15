@@ -12,10 +12,7 @@
  * \file batch_norm3_d_grad_infershape.cpp
  * \brief
  */
-#include <string>
-
 #include "log/log.h"
-#include "graph/utils/type_utils.h"
 #include "register/op_impl_registry.h"
 #include "op_common/op_host/util/shape_util.h"
 
@@ -31,7 +28,6 @@ static constexpr int64_t DBIAS_OUTPUT_IDX = 2;
 static constexpr int64_t RESERVER_SPACE4_OUTPUT_IDX = 3;
 static constexpr int64_t RESERVER_SPACE5_OUTPUT_IDX = 4;
 
-static constexpr int64_t ATTR_DATA_FORMAT_IDX = 1; // def.cpp 中 Attr 顺序：epsilon, data_format, is_training
 static constexpr int DIM_0 = 0;
 static constexpr int DIM_1 = 1;
 static constexpr int DIM_3 = 3;
@@ -62,22 +58,6 @@ static ge::graphStatus BatchNorm3DGradInferShape(gert::InferShapeContext* contex
                      Ops::Base::ToString(dyTensor->GetStorageFormat()) + "]")
                         .c_str()),
                 return ge::GRAPH_FAILED);
-    auto attrs = context->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
-    // 输入 format 须与 data_format 一致
-    const char* dataFormat = attrs->GetAttrPointer<char>(ATTR_DATA_FORMAT_IDX);
-    if (dataFormat != nullptr && !Ops::Base::IsUnknownRank(*dyShape)) {
-        const ge::Format attrFormat = ge::TypeUtils::SerialStringToFormat(dataFormat);
-        OP_CHECK_IF(dyTensor->GetStorageFormat() != attrFormat,
-                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
-                        context->GetNodeName(), "y_backprop",
-                        ("format of y_backprop must match data_format (NCDHW/NDHWC/NCHW/NHWC), but got y_backprop "
-                         "format [" +
-                         Ops::Base::ToString(dyTensor->GetStorageFormat()) + "] and data_format [" +
-                         std::string(dataFormat) + "]")
-                            .c_str()),
-                    return ge::GRAPH_FAILED);
-    }
     gert::Shape* dxShape = context->GetOutputShape(DX_OUTPUT_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context, dxShape);
     gert::Shape* dweightShape = context->GetOutputShape(DWEIGHT_OUTPUT_IDX);
