@@ -67,15 +67,15 @@ aclnnStatus aclnnNonzero(
       <th>使用说明</th>
       <th>数据类型</th>
       <th>数据格式</th>
-      <th>维度（shape）</th>
-      <th>非连续张量Tensor</th>
+      <th>维度(shape)</th>
+      <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
       <td>self</td>
       <td>输入</td>
       <td>表示待计算的目标张量。</td>
-      <td>-</td>
+      <td>支持空Tensor。</td>
       <td>FLOAT、FLOAT16、DOUBLE、INT32、INT64、INT16、INT8、UINT8、BOOL、BFLOAT16、UINT16、UINT32、UINT64</td>
       <td>ND</td>
       <td>0-8</td>
@@ -85,7 +85,7 @@ aclnnStatus aclnnNonzero(
       <td>out</td>
       <td>输出</td>
       <td>输出非零元素的位置坐标，shape为[N, D]，其中N为self中非零元素的个数，D为self的维度数，每一行表示一个非零元素的D维坐标。</td>
-      <td>-</td>
+      <td>支持空Tensor。</td>
       <td>INT64</td>
       <td>ND</td>
       <td>2</td>

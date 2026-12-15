@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-Operator function: Finds the positions of non-zero elements in `self`. If the number of dimensions of self is D and the number of non-zero elements in self is N, the shape of the returned `out` is N * D, where each column represents the position coordinates of a non-zero element.
+Operator function: Finds the positions of non-zero elements in `self`. If the number of dimensions of self is D and the number of non-zero elements in self is N, the shape of the returned `out` is N * D, where each row represents the position coordinates of a non-zero element.
 
 ## Parameters
 
@@ -72,3 +72,4 @@ Operator function: Finds the positions of non-zero elements in `self`. If the nu
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_non_zero](./examples/test_aclnn_non_zero.cpp) | Calls the Nonzero operator through the [aclnnNonzero](./docs/aclnnNonzero_en.md) interface. |
 | aclnn invocation | [test_aclnn_non_zero_v2](./examples/test_aclnn_non_zero_v2.cpp) | Calls the NonzeroV2 operator through the [aclnnNonzeroV2](./docs/aclnnNonzeroV2_en.md) interface. |
+| Graph-mode invocation | [test_geir_non_zero](./examples/test_geir_non_zero.cpp) | Calls the NonZero operator by building a graph through the [operator IR](./op_graph/non_zero_proto.h). |

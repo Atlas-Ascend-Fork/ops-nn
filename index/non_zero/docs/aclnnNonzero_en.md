@@ -25,7 +25,7 @@
 
 ## Function
 
-Description: Finds the positions of nonzero elements in `self`. Let the dimension of self be D and the number of nonzero elements in self be N. The returned `out` has a shape of N * D, where each column represents the position coordinates of a nonzero element.
+Description: Finds the positions of nonzero elements in `self`. Let the dimension of self be D and the number of nonzero elements in self be N. The returned `out` has a shape of N * D, where each row represents the position coordinates of a nonzero element.
 
 ## Function Prototype
 
@@ -77,7 +77,7 @@ aclnnStatus aclnnNonzero(
       <td>self</td>
       <td>Input</td>
       <td>Represents the target tensor to be computed.</td>
-      <td>-</td>
+      <td>Supports empty Tensor.</td>
       <td>FLOAT, FLOAT16, DOUBLE, INT32, INT64, INT16, INT8, UINT8, BOOL, BFLOAT16, UINT16, UINT32, UINT64</td>
       <td>ND</td>
       <td>0-8</td>
@@ -87,7 +87,7 @@ aclnnStatus aclnnNonzero(
       <td>out</td>
       <td>Output</td>
       <td>Positions of the non-zero elements, with shape [N, D], where N is the number of non-zero elements in self and D is the number of dimensions of self. Each row holds the D-dimensional coordinates of one non-zero element.</td>
-      <td>-</td>
+      <td>Supports empty Tensor.</td>
       <td>INT64</td>
       <td>ND</td>
       <td>2</td>
@@ -151,10 +151,10 @@ aclnnStatus aclnnNonzero(
     <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="2">161002</td>
-      <td>The data type of self is not within the supported range.</td>
+      <td>The data type of self is invalid or not within the supported range.</td>
     </tr>
     <tr>
-      <td>The range of a dimension in the shape of self does not meet the requirement, or out is not a 2D tensor.</td>
+      <td>The range of a dimension in the shape of self exceeds the valid range, or out is not a 2D tensor.</td>
     </tr>
   </tbody>
   </table>

@@ -67,15 +67,15 @@ aclnnStatus aclnnNonzeroV2(
       <th>使用说明</th>
       <th>数据类型</th>
       <th>数据格式</th>
-      <th>维度（shape）</th>
-      <th>非连续张量Tensor</th>
+      <th>维度(shape)</th>
+      <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
       <td>self</td>
       <td>输入</td>
       <td>表示待查找非零元素位置的目标张量。</td>
-      <td>-</td>
+      <td>支持空Tensor。</td>
       <td>FLOAT、DOUBLE、INT8、UINT8、INT16、UINT16、INT32、UINT32、INT64、UINT64、FLOAT16、BOOL、BFLOAT16。</td>
       <td>ND</td>
       <td>0-8</td>
@@ -85,7 +85,7 @@ aclnnStatus aclnnNonzeroV2(
       <td>out</td>
       <td>输出</td>
       <td>输出非零元素的位置坐标，shape为[D, N]，其中D为self的维度数，N为self中非零元素的个数。</td>
-      <td>-</td>
+      <td>支持空Tensor。</td>
       <td>INT64</td>
       <td>ND</td>
       <td>2</td>
@@ -150,10 +150,10 @@ aclnnStatus aclnnNonzeroV2(
     <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="2">161002</td>
-      <td>self或out的数据类型不在支持的范围之内。</td>
+      <td>self的数据类型不在支持范围内，或out的数据类型不是INT64。</td>
     </tr>
     <tr>
-      <td>self的shape某一维范围不满足要求。</td>
+      <td>self或out的维度数超过8，或self某一维的大小超过当前产品支持的范围。</td>
     </tr>
   </tbody>
   </table>

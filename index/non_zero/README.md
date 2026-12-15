@@ -13,7 +13,7 @@
 
 ## 功能说明
 
-算子功能：找出`self`中非零元素的位置，设self的维度为D，self中非零元素的个数为N，则返回`out`的shape为N * D，每一列表示一个非零元素的位置坐标。
+算子功能：找出`self`中非零元素的位置，设self的维度为D，self中非零元素的个数为N，则返回`out`的shape为N * D，每一行表示一个非零元素的位置坐标。
 
 ## 参数说明
 
@@ -70,3 +70,4 @@
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_non_zero](./examples/test_aclnn_non_zero.cpp) | 通过[aclnnNonzero](./docs/aclnnNonzero.md)接口方式调用Nonzero算子。 |
 | aclnn调用 | [test_aclnn_non_zero_v2](./examples/test_aclnn_non_zero_v2.cpp) | 通过[aclnnNonzeroV2](./docs/aclnnNonzeroV2.md)接口方式调用NonzeroV2算子。 |
+| 图模式调用 | [test_geir_non_zero](./examples/test_geir_non_zero.cpp) | 通过[算子IR](./op_graph/non_zero_proto.h)构图方式调用NonZero算子。 |

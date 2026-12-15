@@ -77,7 +77,7 @@ aclnnStatus aclnnNonzeroV2(
       <td>self</td>
       <td>Input</td>
       <td>The target tensor whose non-zero element positions are to be found.</td>
-      <td>-</td>
+      <td>Supports empty Tensor.</td>
       <td>FLOAT, DOUBLE, INT8, UINT8, INT16, UINT16, INT32, UINT32, INT64, UINT64, FLOAT16, BOOL, BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -87,7 +87,7 @@ aclnnStatus aclnnNonzeroV2(
       <td>out</td>
       <td>Output</td>
       <td>Positions of the non-zero elements, with shape [D, N], where D is the number of dimensions of self and N is the number of non-zero elements in self.</td>
-      <td>-</td>
+      <td>Supports empty Tensor.</td>
       <td>INT64</td>
       <td>ND</td>
       <td>2</td>
@@ -149,10 +149,10 @@ aclnnStatus aclnnNonzeroV2(
     <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="2">161002</td>
-      <td>The data type of self or out is not in the supported range.</td>
+      <td>The data type of self is not supported, or the data type of out is not INT64.</td>
     </tr>
     <tr>
-      <td>The range of a dimension in the shape of self does not meet requirements.</td>
+      <td>The number of dimensions of self or out exceeds 8, or the size of a dimension of self exceeds the range supported by the current product.</td>
     </tr>
   </tbody>
   </table>
