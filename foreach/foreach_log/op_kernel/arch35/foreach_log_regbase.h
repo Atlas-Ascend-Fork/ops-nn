@@ -27,6 +27,11 @@
 namespace ForeachLog {
 using namespace AscendC;
 
+// The default intrinsic follows the compiler's FTZ setting. Preserve positive
+// subnormal inputs explicitly so they have the same finite ln result as the original
+// SIMT path. The SDK supplies the normalization and compensation.
+constexpr Reg::LnSpecificMode LN_PRESERVE_SUBNORMAL = {Reg::MaskMergeMode::ZEROING, LnAlgo::PRECISION_1ULP_FTZ_FALSE};
+
 struct LogOperation {
     static constexpr bool kPromoteHalf = false;
 
@@ -34,7 +39,7 @@ struct LogOperation {
     __simd_callee__ static inline void Apply(Reg::RegTensor<T, Reg::RegTraitNumOne>& dstReg,
                                              Reg::RegTensor<T, Reg::RegTraitNumOne>& srcReg, Reg::MaskReg& mask)
     {
-        Reg::Ln<T>(dstReg, srcReg, mask);
+        Reg::Ln<T, &LN_PRESERVE_SUBNORMAL>(dstReg, srcReg, mask);
     }
 };
 
