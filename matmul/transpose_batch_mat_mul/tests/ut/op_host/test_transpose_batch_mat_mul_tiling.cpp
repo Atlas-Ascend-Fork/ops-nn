@@ -1226,17 +1226,29 @@ TEST(TransposeBatchMatMulBaseTilingTest, Fp32TransposedX2BaseKNotZero)
 }
 
 // ================== Einsum mode tiling test ==================
-TEST(TransposeBatchMatMulEinsumTest, DoTilingEinsumMode)
+struct EinsumTilingCase {
+    const char* name;
+    ge::DataType dtype;
+    bool enableHf32;
+    bool expectEinsum;
+    bool transposeX2 = true;
+    ge::Format x2StorageFormat = FORMAT_ND;
+};
+
+class TransposeBatchMatMulEinsumTilingTest : public testing::TestWithParam<EinsumTilingCase> {};
+
+TEST_P(TransposeBatchMatMulEinsumTilingTest, SelectEinsumMode)
 {
-    // Use Ascend910B (non-advanced) platform to trigger base tiling dispatcher
-    TilingTestParam param = ascend910B_cases_params[0];
-    gert::StorageShape x1_shape = {param.x1_shape, param.x1_shape};
-    gert::StorageShape x2_shape = {param.x2_shape, param.x2_shape};
-    std::vector<gert::StorageShape> output_shapes(1, {param.y_shape, param.y_shape});
-    std::vector<void*> output_shapes_ref(1);
-    for (size_t i = 0; i < output_shapes.size(); ++i) {
-        output_shapes_ref[i] = &output_shapes[i];
+    const auto& testCase = GetParam();
+    const auto& param = ascend910B_cases_params[0];
+    gert::StorageShape x1_shape{{16, 2, 32}, {16, 2, 32}};
+    gert::StorageShape x2_shape = testCase.transposeX2 ? gert::StorageShape{{2, 16, 32}, {2, 16, 32}} :
+                                                         gert::StorageShape{{2, 32, 16}, {2, 32, 16}};
+    if (testCase.x2StorageFormat == FORMAT_FRACTAL_NZ) {
+        x2_shape = {{2, 32, 16}, {2, 1, 2, 16, 16}};
     }
+    const vector<int64_t> permX2 = testCase.transposeX2 ? vector<int64_t>{0, 2, 1} : vector<int64_t>{0, 1, 2};
+    gert::StorageShape output_shape{{16, 2, 16}, {16, 2, 16}};
 
     fe::PlatFormInfos platform_info;
     platform_info.Init();
@@ -1271,21 +1283,20 @@ TEST(TransposeBatchMatMulEinsumTest, DoTilingEinsumMode)
     auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
     gert::KernelRunContextHolder holder;
-    // Use perm_x2={0,2,1} to trigger IsPpMatmulEinsumMode (PermDecode returns 132)
     holder = gert::TilingContextFaker()
                  .SetOpType(param.op_type.c_str())
                  .NodeIoNum(2, 1)
                  .IrInstanceNum({1, 1})
                  .InputShapes({&x1_shape, &x2_shape})
-                 .OutputShapes(output_shapes_ref)
+                 .OutputShapes({&output_shape})
                  .NodeAttrs({{"perm_x1", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>({1, 0, 2})},
-                             {"perm_x2", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>({0, 2, 1})},
+                             {"perm_x2", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>(permX2)},
                              {"perm_y", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>({1, 0, 2})},
-                             {"enable_hf32", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                             {"enable_hf32", Ops::NN::AnyValue::CreateFrom<bool>(testCase.enableHf32)},
                              {"batch_split_factor", Ops::NN::AnyValue::CreateFrom<int64_t>(1)}})
-                 .NodeInputTd(0, param.input_dtype, param.x1_ori_format, param.x1_format)
-                 .NodeInputTd(1, param.input_dtype, param.x2_ori_format, param.x2_format)
-                 .NodeOutputTd(0, param.y_dtype, param.y_ori_format, param.y_format)
+                 .NodeInputTd(0, testCase.dtype, param.x1_ori_format, param.x1_format)
+                 .NodeInputTd(1, testCase.dtype, param.x2_ori_format, testCase.x2StorageFormat)
+                 .NodeOutputTd(0, testCase.dtype, param.y_ori_format, param.y_format)
                  .CompileInfo(&compile_info)
                  .PlatformInfo(reinterpret_cast<char*>(&platform_info))
                  .TilingData(tiling_data.get())
@@ -1295,13 +1306,34 @@ TEST(TransposeBatchMatMulEinsumTest, DoTilingEinsumMode)
     auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(param.op_type.c_str())->tiling;
     ASSERT_NE(tiling_func, nullptr);
     auto tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_EQ(optiling::transpose_batch_mat_mul::IsPpMatmulEinsumMode(tiling_context),
+              testCase.expectEinsum ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED);
+    if (!testCase.expectEinsum) {
+        return;
+    }
+
     ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
     uint64_t tiling_key = tiling_context->GetTilingKey();
-    // Expected: BATCH_SPLIT=0(2b), PP_MAT_MUL_EINSUM_MODE=1(2b), PERM_X1=2(4b), PERM_X2=1(4b)
-    // tiling_key = 0 | (1<<2) | (2<<4) | (1<<8) = 292
-    EXPECT_EQ(tiling_key, 292UL);
+    // PERM_X2 occupies bits 8-11. HF32 changes the Einsum mode from 1 to 2 in bits 2-3.
+    const uint64_t expectedKey = testCase.transposeX2 ? 292UL : 36UL;
+    EXPECT_EQ(tiling_key, expectedKey + (testCase.enableHf32 ? 4UL : 0UL));
     EXPECT_GT(tiling_context->GetBlockDim(), static_cast<uint32_t>(0));
+    const auto* rawTilingData = tiling_context->GetRawTilingData();
+    ASSERT_EQ(rawTilingData->GetDataSize(), sizeof(PpMatmulTilingData));
+    const auto* einsumData = reinterpret_cast<const PpMatmulTilingData*>(rawTilingData->GetData());
+    EXPECT_EQ(einsumData->tilingKey, tiling_key);
 }
+
+INSTANTIATE_TEST_SUITE_P(Ascend910B, TransposeBatchMatMulEinsumTilingTest,
+                         testing::Values(EinsumTilingCase{"Fp16WithoutHf32", ge::DT_FLOAT16, false, true},
+                                         EinsumTilingCase{"Fp32WithoutHf32", ge::DT_FLOAT, false, true},
+                                         EinsumTilingCase{"Fp32WithHf32", ge::DT_FLOAT, true, true},
+                                         EinsumTilingCase{"RejectFp16WithHf32", ge::DT_FLOAT16, true, false},
+                                         EinsumTilingCase{"Fp32WithHf32UntransposedNd", ge::DT_FLOAT, true, true,
+                                                          false},
+                                         EinsumTilingCase{"RejectFp32WithHf32WeightNz", ge::DT_FLOAT, true, false,
+                                                          false, FORMAT_FRACTAL_NZ}),
+                         [](const testing::TestParamInfo<EinsumTilingCase>& info) { return info.param.name; });
 
 TEST(TransposeBatchMatMulGenSimplifiedKeyTest, ValidKey)
 {
