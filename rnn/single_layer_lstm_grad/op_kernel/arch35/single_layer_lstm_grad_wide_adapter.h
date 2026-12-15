@@ -13,7 +13,12 @@
 #include "single_layer_lstm_grad_wide_workspace.h"
 
 namespace LstmGradWide {
+// AIV blocks per AIC block of the mix launch; must match KERNEL_TASK_TYPE_DEFAULT of the entry.
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+constexpr int32_t VECTOR_CORES_PER_CUBE = 1;
+#else
 constexpr int32_t VECTOR_CORES_PER_CUBE = 2;
+#endif
 constexpr int32_t GATE_SLOT_F = 2;
 constexpr int32_t GATE_SLOT_O = 3;
 

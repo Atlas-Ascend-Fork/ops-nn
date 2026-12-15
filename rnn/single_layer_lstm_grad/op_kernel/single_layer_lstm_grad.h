@@ -41,7 +41,12 @@ constexpr int64_t GATE_ORDER_IFJO = 1;
 constexpr int64_t DIRECTION_FORWARD = 0;
 constexpr int64_t DIRECTION_BACKWARD = 1;
 constexpr int64_t SEQ_LENGTH_ENABLED = 1;
+// AIV blocks per AIC block of the mix launch; must match KERNEL_TASK_TYPE_DEFAULT of the arch35 entry.
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+constexpr int64_t AIC_AIV_NUM = 1;
+#else
 constexpr int64_t AIC_AIV_NUM = 2;
+#endif
 constexpr uint32_t SRC_STRIDE_OFFSET_DIVISOR = 8;
 constexpr float FLOAT_ONE = 1.0f;
 constexpr float FLOAT_NEG_ONE = -1.0f;

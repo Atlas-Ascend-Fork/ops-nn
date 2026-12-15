@@ -107,6 +107,13 @@ ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reaso
     return ge::GRAPH_FAILED;
 }
 
+// AIV blocks per AIC block of the mix launch: Ascend960 runs 1:1, Ascend950 and earlier 1:2.
+int64_t AivPerAic(const platform_ascendc::PlatformAscendC& platform)
+{
+    const auto arch = platform.GetCurNpuArch();
+    return (arch == Ops::Base::DAV_9201 || arch == Ops::Base::DAV_9202) ? 1 : AIV_DOUBLE;
+}
+
 std::string Shape2String(const gert::Shape& shape)
 {
     std::string s = "[";
@@ -650,7 +657,7 @@ ge::graphStatus SingleLayerLstmGradTiling::Init()
         // Ascend950 with this runtime; a reduced block dim keeps the legacy pipeline usable
         aicCoreNum = REGBASE_FALLBACK_AIC_NUM;
     }
-    uint32_t aivCoreNum = aicCoreNum * AIV_DOUBLE;
+    uint32_t aivCoreNum = aicCoreNum * static_cast<uint32_t>(AivPerAic(ascendcPlatform));
     OP_TILING_CHECK((aivCoreNum <= 0), VECTOR_INNER_ERR_REPORT_TILIING(nodeName_, "Failed to get core num."),
                     return ge::GRAPH_FAILED);
     size_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
@@ -937,7 +944,7 @@ ge::graphStatus PlanSingleLayerLstmGrad(const SingleLayerLstmGradPlanRequest& re
     }
     tiling.isRegbase_ = req.isRegbase;
     tiling.rnnParams_.sysAicCoreNum = aicCoreNum;
-    tiling.rnnParams_.sysAivCoreNum = aicCoreNum * AIV_DOUBLE;
+    tiling.rnnParams_.sysAivCoreNum = aicCoreNum * req.aivPerAic;
     if (req.isRegbase && req.ubSizePlatForm <= REGBASE_DCACHE_SIZE) {
         return ge::GRAPH_FAILED;
     }

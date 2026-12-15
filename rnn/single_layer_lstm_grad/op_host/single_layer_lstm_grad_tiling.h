@@ -168,6 +168,7 @@ struct SingleLayerLstmGradPlanRequest {
     float forgetBias{0.0f};
     int64_t elemBytes{LSTM_GRAD_DEFAULT_ELEMENT_BYTES}; // 4 for float, 2 for half and bfloat16
     int64_t aicCoreNum{0};                              // platform AIC count, before the regbase cap
+    int64_t aivPerAic{2};                               // AIV per AIC of the mix launch: 2 on Ascend950, 1 on Ascend960
     int64_t ubSizePlatForm{0};                          // platform UB bytes, before the regbase dcache reserve
     int64_t sysWorkspaceSize{0};                        // platform library workspace, added to workspaceSize
     bool isRegbase{false};                              // Ascend950 and later

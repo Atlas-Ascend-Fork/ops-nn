@@ -13,14 +13,17 @@
  * \brief tiling data struct + UB layout shared by host tiling and the arch35 small-shape kernel.
  *
  * Path S ("regbase small") kernel model:
- *   - AIV-only, no cube, no matmul lib, no cross-core sync.
+ *   - AIV-only, no cube, no matmul lib.
  *   - Narrow IO uses private FP32 forward replay and dw/db workspace.
- *   - Every core redundantly computes the full backward recurrence chain in its own UB
- *     (all chain tensors resident; dgate kept in UB in [t][b][4H] layout, fp32).
- *   - Output columns of the (inputSize + hiddenSize) dimension are partitioned disjointly
- *     across cores: each core produces dx[:, cols] and dw[:, cols] for its own column
- *     chunks; the last core additionally produces the hidden-column part of dw plus
- *     db / dh_prev / dc_prev. Disjoint columns => no atomics, no reduction across cores.
+ *   - Batch blocks are dealt round-robin to the cores (batchCores > 0): each core runs the
+ *     backward recurrence chain in its own UB for ITS batch rows only, and produces their dx,
+ *     dh_prev / dc_prev and its share of dw / db. The recurrence is independent per batch row --
+ *     h_t[b] depends only on h_{t-1}[b] -- which is what makes batch the partitioning axis.
+ *   - dw / db are reductions over batch as well as time, so each core accumulates its own partial
+ *     in a private GM slot and the slots are summed in core order behind one SyncAll: the result
+ *     does not depend on which core finishes first.
+ *   - batchCores == 0 is the legacy model: every core redundantly computes the whole chain and
+ *     output columns are partitioned across cores (no sync, atomics inside one core only).
  *
  * Eligibility is decided on the host with the exact same UB layout formula the kernel
  * uses for addressing (LstmGradRegbaseSmallUbLayout), so the two sides can never diverge.
@@ -70,6 +73,9 @@ struct LstmGradRegbaseSmallTilingData {
      * carries nothing across the cut. */
     int64_t gBlock;
     int64_t biasComponents; // 0: absent, 1: fused [4H], 2: original biases [8H]
+    /* Cores the batch blocks are dealt to (batch-parallel model, see the file comment). 0 selects
+     * the legacy model: redundant chain on every core, output columns split across cores. */
+    int64_t batchCores;
 };
 
 namespace LstmGradRegbase {
@@ -133,6 +139,9 @@ struct LstmGradRegbaseSmallUbLayout {
     int64_t dbStageOff;
     int64_t dbCompOff;
     int64_t smallStageOff; // 2*B rows of pitch hAlignT, dtype T (dh_prev | dc_prev)
+    /* Batch-parallel epilogue only: one gate chunk x chunkCols, fp32. The slot being summed into
+     * dwAcc is staged here; it exists only when the layout is filled with withReduceStage. */
+    int64_t reduceStageOff;
     int64_t totalBytes;
     int64_t replayScratchOff; // aliases dgate before backward; three padded FP32 temporaries
     int64_t replayMaskOff;
@@ -152,7 +161,7 @@ struct LstmGradRegbaseSmallUbLayout {
     /* `batch` here is the BATCH BLOCK, not the operator's batch -- see LstmGradRegbaseSmallTilingData
      * ::bBlock. A caller that stages the whole batch passes it and gets the same layout as before. */
     LSTM_REGBASE_HOST_DEVICE void Fill(int64_t tBlock, int64_t batch, int64_t hidden, int64_t chunkCols, int64_t mBlock,
-                                       int64_t dtypeSize, int64_t gBlock = 0)
+                                       int64_t dtypeSize, int64_t gBlock = 0, bool withReduceStage = false)
     {
         const int64_t rows = tBlock * batch;
         const int64_t gates = GATE_NUM * hidden;
@@ -247,6 +256,10 @@ struct LstmGradRegbaseSmallUbLayout {
         off += AlignUpI64(GATE_NUM * hAlignF * FP32_BYTES, REGION_ALIGN);
         smallStageOff = off;
         off += AlignUpI64(PREV_STATE_NUM * batch * hAlignT * dtypeSize, REGION_ALIGN);
+        reduceStageOff = off;
+        if (withReduceStage) {
+            off += AlignUpI64(gRows * chunkCols * FP32_BYTES, REGION_ALIGN);
+        }
         off += TAIL_PAD_BYTES; // full-VL vector loads may read up to VL-1 elements past a region
         totalBytes = off;
     }

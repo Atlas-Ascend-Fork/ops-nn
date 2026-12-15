@@ -12,9 +12,9 @@
  * \file single_layer_lstm_grad_tiling_arch35.cpp
  * \brief regbase (Ascend950) small-shape tiling for SingleLayerLstmGrad (tiling key 20000).
  *
- * Path S = AIV-only zero-sync kernel, chosen when the whole recurrence working set fits in one
- * AIV's UB (exact same layout formula the kernel uses) and there is no seq_length. Workspace
- * includes the framework-reserved prefix and, for narrow weights, FP32 dw/db accumulators.
+ * Path S = AIV-only kernel with one SyncAll in its batch-parallel epilogue, chosen when the whole recurrence
+ * working set fits in one AIV's UB (exact same layout formula the kernel uses) and there is no seq_length.
+ * Workspace includes the framework-reserved prefix and, for narrow weights, FP32 dw/db accumulators.
  * Narrow calls that this planner declines are rejected rather than entering the FP32 legacy path.
  */
 
@@ -36,8 +36,8 @@ constexpr int64_t SMALL_CHUNK_COLS = 64;
 constexpr int64_t SMALL_MIN_CHUNK_COLS = 8; // narrowest column chunk the search will accept
 constexpr int64_t SMALL_TB_WALK_LIMIT = 8;  // above this the time search jumps instead of stepping
 constexpr int64_t SMALL_M_BLOCK = 64;
-constexpr int64_t SMALL_MAX_CORES = 16;
-constexpr int64_t SMALL_UB_RESERVE = 16 * 1024; // TPipe meta + safety margin
+constexpr int64_t SMALL_UB_RESERVE = 16 * 1024;                  // TPipe meta + safety margin
+constexpr int64_t SMALL_SLOT_BUDGET_BYTES = 256LL * 1024 * 1024; // cap on the per-core dw / db / state slots
 constexpr int64_t BIAS_COMPONENT_COUNT = 2;
 constexpr int64_t RECURRENT_STATE_PLANE_NUM = 2; // 每核私有 recurrent-state 平面数（h / c）
 constexpr int64_t GATE_COUNT = 4;
@@ -259,6 +259,9 @@ ge::graphStatus TilingSingleLayerLstmGrad4RegbaseSmall(gert::TilingContext* cont
      * THE ELEMENT WIDTH REACHES THE PLAN TOO: LstmGradRegbaseSmall<T> calls Fill with sizeof(T),
      * so a host that always passed 4 would size for fp32 and the half kernel would read a layout
      * it did not lay out. */
+    /* Batch blocks are dealt to different cores, so the search keeps as many TIMESTEPS as fit first
+     * (fewer re-stagings of the saved planes and the weights per row) and only then spreads the
+     * batch. The narrow replay still stages one step at a time. */
     LstmGradRegbase::LstmGradRegbaseSmallUbLayout layout;
     int64_t tBlock = 0;
     int64_t bBlock = 0;
@@ -266,11 +269,12 @@ ge::graphStatus TilingSingleLayerLstmGrad4RegbaseSmall(gert::TilingContext* cont
     int64_t chunkCols = 0;
     for (int64_t cc = SMALL_CHUNK_COLS; cc >= SMALL_MIN_CHUNK_COLS && tBlock == 0; cc /= BLOCK_SEARCH_DIVISOR) {
         for (int64_t gb = hidden; gb >= 1 && tBlock == 0; gb = (gb > 1) ? ((gb + 1) / BLOCK_SEARCH_DIVISOR) : 0) {
-            for (int64_t bb = batch; bb >= 1 && tBlock == 0; bb = (bb > 1) ? ((bb + 1) / BLOCK_SEARCH_DIVISOR) : 0) {
-                for (int64_t tb = (dtypeSize == FP32_ELEMENT_BYTES ? timeStep : 1); tb >= 1; --tb) {
+            for (int64_t tb = (dtypeSize == FP32_ELEMENT_BYTES ? timeStep : 1); tb >= 1 && tBlock == 0;) {
+                for (int64_t bb = batch; bb >= 1 && tBlock == 0;
+                     bb = (bb > 1) ? ((bb + 1) / BLOCK_SEARCH_DIVISOR) : 0) {
                     const int64_t rows = tb * bb;
                     const int64_t mb = (rows < SMALL_M_BLOCK) ? rows : SMALL_M_BLOCK;
-                    layout.Fill(tb, bb, hidden, cc, mb, dtypeSize, gb);
+                    layout.Fill(tb, bb, hidden, cc, mb, dtypeSize, gb, true);
                     if (layout.totalBytes <= budget) {
                         tBlock = tb;
                         bBlock = bb;
@@ -278,36 +282,61 @@ ge::graphStatus TilingSingleLayerLstmGrad4RegbaseSmall(gert::TilingContext* cont
                         chunkCols = cc;
                         break;
                     }
+                }
+                if (tBlock == 0) {
                     /* The plan is linear in tb, so jump to the largest tb the measured bytes-per-step
-                     * allows rather than walking one step at a time over a long sequence. */
-                    if (tb > SMALL_TB_WALK_LIMIT) {
-                        const int64_t per = layout.totalBytes / tb;
-                        const int64_t guess = (per > 0) ? (budget / per) : 1;
-                        if (guess >= 1 && guess < tb - 1) {
-                            tb = guess + TIME_SEARCH_JUMP_OFFSET;
+                     * allows rather than walking one step at a time over a long sequence. The last
+                     * Fill above is the one-batch-row plan. */
+                    int64_t next = tb - 1;
+                    const int64_t per = layout.totalBytes / tb;
+                    if (tb > SMALL_TB_WALK_LIMIT && per > 0) {
+                        const int64_t guess = budget / per;
+                        if (guess >= 1 && guess < next) {
+                            next = guess + TIME_SEARCH_JUMP_OFFSET - 1;
                         }
                     }
+                    tb = next;
                 }
             }
         }
     }
     if (tBlock == 0) {
-        layout.Fill(1, 1, hidden, SMALL_MIN_CHUNK_COLS, 1, dtypeSize, 1);
+        layout.Fill(1, 1, hidden, SMALL_MIN_CHUNK_COLS, 1, dtypeSize, 1, true);
         OP_LOGI(context->GetNodeName(),
                 "SingleLayerLstmGrad regbase small path skipped: hidden_size %ld does not fit in UB even with one "
                 "timestep, one batch row, one gate row and the narrowest column chunk: need %ld bytes, budget %ld.",
                 hidden, layout.totalBytes, budget);
         return ge::GRAPH_SUCCESS;
     }
+    /* Batch blocks are dealt round-robin, so the core count follows the BATCH, not the input width:
+     * one core per block where the device has them. The narrow replay stages one step at a time and
+     * would otherwise fit the whole batch in one block, so its block is cut to the width that keeps
+     * every core busy; the fp32 search already ends on the one-batch-row plan whenever T alone
+     * fills the UB. */
+    const int64_t busyCores = (aivNum < batch) ? aivNum : batch;
+    if (dtypeSize != FP32_ELEMENT_BYTES) {
+        const int64_t split = LstmGradRegbase::CeilDivI64(batch, busyCores);
+        if (split < bBlock) {
+            bBlock = split;
+        }
+    }
+    const int64_t numBatchBlocks = LstmGradRegbase::CeilDivI64(batch, bBlock);
+    int64_t usedCores = (numBatchBlocks < busyCores) ? numBatchBlocks : busyCores;
+    /* Every core owns a dw and a db slot -- and, narrow, two recurrent-state planes -- so cap the
+     * core count where that footprint would exceed SMALL_SLOT_BUDGET_BYTES. */
+    const int64_t perCoreFloats = GATE_COUNT * hidden * (inputSize + hidden + 1) +
+                                  ((dtypeSize == FP32_ELEMENT_BYTES) ? 0 : 2 * batch * hidden);
+    const int64_t budgetCores = SMALL_SLOT_BUDGET_BYTES / (perCoreFloats * static_cast<int64_t>(sizeof(float)));
+    if (usedCores > budgetCores) {
+        usedCores = budgetCores;
+    }
+    usedCores = (usedCores < 1) ? 1 : usedCores;
+
     const int64_t mAll = tBlock * bBlock;
     const int64_t mBlock = (mAll < SMALL_M_BLOCK) ? mAll : SMALL_M_BLOCK;
-    layout.Fill(tBlock, bBlock, hidden, chunkCols, mBlock, dtypeSize, gBlock);
+    layout.Fill(tBlock, bBlock, hidden, chunkCols, mBlock, dtypeSize, gBlock, true);
 
     const int64_t numIChunks = LstmGradRegbase::CeilDivI64(inputSize, chunkCols);
-    int64_t usedCores = numIChunks + 1;
-    usedCores = (usedCores > SMALL_MAX_CORES) ? SMALL_MAX_CORES : usedCores;
-    usedCores = (usedCores > aivNum) ? aivNum : usedCores;
-    usedCores = (usedCores < 1) ? 1 : usedCores;
 
     auto tilingData = context->GetTilingData<LstmGradRegbaseSmallTilingData>();
     if (tilingData == nullptr) {
@@ -328,18 +357,22 @@ ge::graphStatus TilingSingleLayerLstmGrad4RegbaseSmall(gert::TilingContext* cont
     tilingData->bBlock = bBlock;
     tilingData->gBlock = gBlock;
     tilingData->biasComponents = isBias ? biasShape->GetStorageShape().GetDim(0) / (GATE_COUNT * hidden) : 0;
-
+    tilingData->batchCores = usedCores;
+    // The kernel ends with a cross-core SyncAll, which needs every launched block resident at once (batch mode).
+    const ge::graphStatus scheduleRet = context->SetScheduleMode(1);
+    if (scheduleRet != ge::GRAPH_SUCCESS) {
+        OP_LOGE(context->GetNodeName(), "SingleLayerLstmGrad regbase small path: SetScheduleMode(batch) failed.");
+        return scheduleRet;
+    }
     context->SetTilingKey(LSTM_GRAD_TILING_KEY_REGBASE_SMALL);
     context->SetBlockDim(static_cast<uint32_t>(usedCores));
     size_t* workspaces = context->GetWorkspaceSizes(1);
     if (workspaces == nullptr) {
         return ge::GRAPH_FAILED;
     }
-    // Narrow IO needs a batch-reduction matrix/bias and two private recurrent-state planes per core.
-    const int64_t accFloats = (dtypeSize == static_cast<int64_t>(sizeof(float))) ?
-                                  0 :
-                                  LstmGradRegbase::LstmGradRegbaseSmallUbLayout::GATE_NUM * hidden *
-                                      (inputSize + hidden + 1);
+    // Every core accumulates its own dw and db partial in a private slot; narrow IO additionally
+    // needs a batch-reduction matrix/bias and two private recurrent-state planes per core.
+    const int64_t accFloats = usedCores * GATE_COUNT * hidden * (inputSize + hidden + 1);
     uint64_t stateFloats = 0;
     if (dtypeSize != static_cast<int64_t>(sizeof(float))) {
         stateFloats = RECURRENT_STATE_PLANE_NUM;
@@ -361,9 +394,9 @@ ge::graphStatus TilingSingleLayerLstmGrad4RegbaseSmall(gert::TilingContext* cont
 
     OP_LOGI(context->GetNodeName(),
             "SingleLayerLstmGrad regbase small path: T=%ld B=%ld I=%ld H=%ld bias=%ld dir=%ld order=%ld cores=%ld "
-            "ubBytes=%ld.",
+            "ubBytes=%ld tBlock=%ld bBlock=%ld gBlock=%ld chunkCols=%ld workspaceBytes=%lu.",
             timeStep, batch, inputSize, hidden, tilingData->isBias, directionVal, gateOrderVal, usedCores,
-            layout.totalBytes);
+            layout.totalBytes, tBlock, bBlock, gBlock, chunkCols, static_cast<unsigned long>(workspaces[0]));
     handled = true;
     return ge::GRAPH_SUCCESS;
 }

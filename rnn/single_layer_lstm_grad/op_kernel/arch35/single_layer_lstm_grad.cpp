@@ -63,7 +63,12 @@ extern "C" __global__ __aicore__ void single_layer_lstm_grad(GM_ADDR x, GM_ADDR 
                                                              GM_ADDR db, GM_ADDR dx, GM_ADDR dh_prev, GM_ADDR dc_prev,
                                                              GM_ADDR workspace, GM_ADDR rnnGradTiling)
 {
+    // Ascend960 mix kernels run AIC:AIV = 1:1; Ascend950 and earlier run 1:2.
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_1);
+#else
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2);
+#endif
     KERNEL_TASK_TYPE(LSTM_GRAD_REGBASE_SMALL_TASK_KEY, KERNEL_TYPE_AIV_ONLY);
     if (TILING_KEY_IS(LSTM_GRAD_REGBASE_SMALL_TASK_KEY)) {
         // Path S owns an accumulator workspace for narrow weights. The public
@@ -83,6 +88,52 @@ extern "C" __global__ __aicore__ void single_layer_lstm_grad(GM_ADDR x, GM_ADDR 
         return;
     }
     GET_TILING_DATA(tiling_data, rnnGradTiling);
+    /* No rows -- an empty batch or an empty sequence -- leaves every weight and bias gradient
+     * exactly zero. Nothing downstream computes them in that case, so the zeros are written here
+     * instead of leaving the outputs at whatever the allocation happened to hold. */
+    if (tiling_data.timeStep * tiling_data.batch == 0 || tiling_data.hiddenSize == 0) {
+        if (g_coreType == AscendC::AIC) {
+            return;
+        }
+        constexpr int32_t LSTM_GRAD_GATE_COUNT = 4;
+        constexpr uint32_t LSTM_GRAD_ZERO_BYTES = 32 * 1024;
+        AscendC::TPipe pipeEmpty;
+        AscendC::TBuf<AscendC::TPosition::VECCALC> zeroBuf;
+        pipeEmpty.InitBuffer(zeroBuf, LSTM_GRAD_ZERO_BYTES);
+        AscendC::LocalTensor<DTYPE_W> zeroLocal = zeroBuf.Get<DTYPE_W>();
+        AscendC::Duplicate(zeroLocal, static_cast<DTYPE_W>(0), LSTM_GRAD_ZERO_BYTES / sizeof(DTYPE_W));
+        // the copies below read what the vector unit has just written
+        AscendC::TEventID zeroEvent = static_cast<AscendC::TEventID>(
+            pipeEmpty.FetchEventID(AscendC::HardEvent::V_MTE3));
+        AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(zeroEvent);
+        AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(zeroEvent);
+        const int32_t blockNum = static_cast<int32_t>(AscendC::GetBlockNum());
+        const int32_t blockIdx = static_cast<int32_t>(AscendC::GetBlockIdx());
+        const int64_t per = LSTM_GRAD_ZERO_BYTES / sizeof(DTYPE_W);
+        const int64_t gates = static_cast<int64_t>(LSTM_GRAD_GATE_COUNT) * tiling_data.hiddenSize;
+        const int64_t dwTotal = (tiling_data.hiddenSize == 0) ?
+                                    0 :
+                                    gates * (tiling_data.inputSize + tiling_data.hiddenSize);
+        // privateBiasComponents is 0 at fp32; isBias is the one that says whether db exists
+        const int64_t dbTotal = (tiling_data.isBias != 0) ? gates : 0;
+        AscendC::GlobalTensor<DTYPE_W> dwZeroGm;
+        dwZeroGm.SetGlobalBuffer(reinterpret_cast<__gm__ DTYPE_W*>(dw));
+        AscendC::GlobalTensor<DTYPE_W> dbZeroGm;
+        dbZeroGm.SetGlobalBuffer(reinterpret_cast<__gm__ DTYPE_W*>(db));
+        for (int64_t off = static_cast<int64_t>(blockIdx) * per; off < dwTotal;
+             off += static_cast<int64_t>(blockNum) * per) {
+            const int64_t n = (dwTotal - off < per) ? (dwTotal - off) : per;
+            AscendC::DataCopyPad(dwZeroGm[off], zeroLocal,
+                                 AscendC::DataCopyExtParams{1, static_cast<uint32_t>(n * sizeof(DTYPE_W)), 0, 0, 0});
+        }
+        for (int64_t off = static_cast<int64_t>(blockIdx) * per; off < dbTotal;
+             off += static_cast<int64_t>(blockNum) * per) {
+            const int64_t n = (dbTotal - off < per) ? (dbTotal - off) : per;
+            AscendC::DataCopyPad(dbZeroGm[off], zeroLocal,
+                                 AscendC::DataCopyExtParams{1, static_cast<uint32_t>(n * sizeof(DTYPE_W)), 0, 0, 0});
+        }
+        return;
+    }
     const SingleLayerLstmGradTilingData* __restrict tilingData = &tiling_data;
     const TCubeTiling* __restrict dwMMTiling = &(tilingData->dwMMParam);
     const TCubeTiling* __restrict dgateMMTiling = &(tilingData->dgateMMParam);
