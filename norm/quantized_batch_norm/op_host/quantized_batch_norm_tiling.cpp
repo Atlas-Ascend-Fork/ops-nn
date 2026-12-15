@@ -18,12 +18,9 @@
 
 namespace optiling {
 
-// TilingParse阶段框架契约类失败统一上报EZ1008, 不再生成EZ9999内部码
 static void ReportTilingStageError(const std::string& opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName.c_str(), reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE(opName.c_str(), "%s", reason.c_str());
 }
 
 static ge::graphStatus Tiling4QuantizedBatchNorm(gert::TilingContext* context)

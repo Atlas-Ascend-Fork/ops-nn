@@ -79,8 +79,9 @@ std::string MakeCompileInfoString(const char* ubSize)
 // 直接驱动 RmsNormGradQuantRegbaseTiling::DoTiling，保证执行的是 RegBase 模板（模板注册表还会尝试 Empty/BigM，
 // 它们的 dtype 校验文案与本文件无关）。输入为 dy/x=[8,64]、rstd=[8]、gamma=[64]、scalesX=[1]，不带 offsetX；
 // 平台 UB 大小取自 ubSize，tiling data 缓冲区容量为 tilingDataCapacity 字节。
+// tilingDataSizeOut：返回 tiling 结束后 raw tiling data 的数据长度，用于区分“容量预检查拒绝”与“已写入 tiling data”。
 ge::graphStatus RunRegbaseTiling(const std::vector<ge::DataType>& inputDtypes, const char* ubSize,
-                                 size_t tilingDataCapacity, ErrSnapshot& reported)
+                                 size_t tilingDataCapacity, ErrSnapshot& reported, size_t* tilingDataSizeOut = nullptr)
 {
     gert::StorageShape dyShape = {{ROWS, COLS}, {ROWS, COLS}};
     gert::StorageShape rstdShape = {{ROWS}, {ROWS}};
@@ -136,6 +137,9 @@ ge::graphStatus RunRegbaseTiling(const std::vector<ge::DataType>& inputDtypes, c
     optiling::RmsNormGradQuantRegbaseTiling tiling(context);
     ge::graphStatus status = ge::GRAPH_FAILED;
     reported = CollectReportedErrors([&] { status = tiling.DoTiling(); });
+    if (tilingDataSizeOut != nullptr && context->GetRawTilingData() != nullptr) {
+        *tilingDataSizeOut = context->GetRawTilingData()->GetDataSize();
+    }
     return status;
 }
 } // namespace
@@ -170,7 +174,7 @@ TEST(RmsNormGradQuantLogTextTiling, scale_x_dtype_report_includes_dy_dtype)
         << Describe(errors, "");
 }
 
-// covers rms_norm_grad_quant_regbase_tiling.cpp:766
+// covers rms_norm_grad_quant_regbase_tiling.cpp:766（框架契约类失败按内部码 EZ9999 上报，ops-nn !19666）
 // 平台 UB 只有 1 字节时 dgamma 放不下一行（maxRowsNumDG_ 为 0），CalcTilingDataDgamma 失败，DoOpTiling 记录 dgamma 的
 // 失败日志后返回失败。该日志走 OP_LOGE_WITHOUT_REPORT，不进 ErrorManager；以 CalcTilingDataDgamma
 // 上报的失败原因证明走到了 :765 的检查。
@@ -179,20 +183,24 @@ TEST(RmsNormGradQuantLogTextTiling, do_op_tiling_logs_when_dgamma_tiling_fails)
     ErrSnapshot errors;
     const auto status = RunRegbaseTiling(kValidDtypes, "1", 4096, errors);
     EXPECT_EQ(status, ge::GRAPH_FAILED);
-    const auto reported = Describe(errors, "EZ1008");
-    EXPECT_NE(reported.find("reason=CalcTilingDataDgamma: maxRowsNumDG_ is 0;"), std::string::npos)
-        << Describe(errors, "");
+    const auto reported = Describe(errors, "EZ9999");
+    EXPECT_NE(reported.find("CalcTilingDataDgamma: maxRowsNumDG_ is 0;"), std::string::npos) << Describe(errors, "");
 }
 
-// covers rms_norm_grad_quant_regbase_tiling.cpp:591
+// covers rms_norm_grad_quant_regbase_tiling.cpp:591（框架契约类失败按内部码 EZ9999 上报，ops-nn !19666）
 // tiling data 容量（8 字节）小于 tiling data 大小时，PostTiling 的容量预检查先拒绝。本补丁修改的 memcpy_s 分支
 // （:608-613）排在预检查之后：容量不小于 tiling data 大小时 memcpy_s 必然成功，因此该分支在不改源码的前提下不可达。
 TEST(RmsNormGradQuantLogTextTiling, post_tiling_small_capacity_is_rejected_by_precheck)
 {
     ErrSnapshot errors;
-    const auto status = RunRegbaseTiling(kValidDtypes, "245760", 8, errors);
+    size_t tilingDataSize = static_cast<size_t>(-1);
+    const auto status = RunRegbaseTiling(kValidDtypes, "245760", 8, errors, &tilingDataSize);
     EXPECT_EQ(status, ge::GRAPH_FAILED);
-    const auto reported = Describe(errors, "EZ1008");
-    EXPECT_NE(reported.find("reason=PostTiling: tiling data size "), std::string::npos) << Describe(errors, "");
-    EXPECT_NE(reported.find("exceeds the tiling buffer capacity 8;"), std::string::npos) << Describe(errors, "");
+    const auto reported = Describe(errors, "EZ9999");
+    // EZ9999 内部码的文案在 error_message 且约 70 字符截断，容量数值断不到；用副作用补足判别力：
+    // 容量预检查必须在写入 tiling data 之前拒绝，因此数据长度保持为 0（若走到 SaveToBuffer 则会变成 tiling data
+    // 的大小）。
+    EXPECT_NE(reported.find("PostTiling: tiling data size "), std::string::npos) << Describe(errors, "");
+    EXPECT_NE(reported.find("exceeds the tiling buffer capacity"), std::string::npos) << Describe(errors, "");
+    EXPECT_EQ(tilingDataSize, 0U);
 }

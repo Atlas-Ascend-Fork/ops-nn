@@ -19,12 +19,18 @@
 #include "rms_norm_grad_quant_tiling.h"
 
 namespace optiling {
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常/策略失败)统一上报EZ1008, 不再生成EZ9999内部码
+// 框架契约/平台元数据类失败属于 CANN 内部错误，统一按内部码 EZ9999 上报（不再占用用户段 EZ1008/EZ1014）
 static void ReportTilingStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "RmsNormGradQuant", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE(opName != nullptr ? opName : "RmsNormGradQuant", "%s", reason.c_str());
+}
+
+// 用户漏配属性属于用户可自助修复的问题：保留正式错误码 EZ1008，不占用内部码（ops-nn !19666 检视意见）
+static void ReportUserAttrError(const char* opName, const std::string& reason)
+{
+    REPORT_PREDEFINED_ERR_MSG(
+        "EZ1008", (std::vector<const char*>{"opName", "reason"}),
+        (std::vector<const char*>{opName != nullptr ? opName : "RmsNormGradQuant", reason.c_str()}));
 }
 
 using namespace Ops::Base;
@@ -367,7 +373,7 @@ ge::graphStatus RmsNormGradQuantEmptyTiling::GetShapeAttrsInfo()
     const char* quantMode = attrs->GetAttrPointer<char>(ATTR_INDEX_0);
     OP_CHECK_IF(
         quantMode == nullptr,
-        ReportTilingStageError(
+        ReportUserAttrError(
             context_->GetNodeName(),
             "the required attr quant_mode is missing in the tiling context; set the quant_mode attribute on the node"),
         return ge::GRAPH_FAILED);
@@ -383,7 +389,7 @@ ge::graphStatus RmsNormGradQuantEmptyTiling::GetShapeAttrsInfo()
     const bool* divModePtr = attrs->GetBool(ATTR_INDEX_1);
     OP_CHECK_IF(
         divModePtr == nullptr,
-        ReportTilingStageError(
+        ReportUserAttrError(
             context_->GetNodeName(),
             "the required attr div_mode is missing in the tiling context; set the div_mode attribute on the node"),
         return ge::GRAPH_FAILED);

@@ -94,8 +94,11 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, MissingPlatformReportsOneFo
     EXPECT_EQ(impl->tiling(context), ge::GRAPH_FAILED);
     const auto errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1008");
-    EXPECT_EQ(errors[0].args_map.at("reason"), "Missing platform metadata and cached compile information");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("Missing platform metadata and cached compile information"),
+              std::string::npos);
 }
 
 class AddRmsNormDynamicMxQuantCachedResourcesTest : public testing::TestWithParam<bool> {};
@@ -214,8 +217,10 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, InputDescNullAndAllInputCha
     EXPECT_EQ(x1NullTiling.CheckInputDtype(), ge::GRAPH_FAILED);
     auto errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1008");
-    EXPECT_EQ(errors[0].args_map.at("reason"), "Missing tiling context object: context_->GetInputDesc(X1_INDEX)");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("Missing tiling context object"), std::string::npos);
 
     // 2. x2Desc 为空
     auto x2NullHolder = MakePartialMxInputContext(1U, {&x1}, &info);
@@ -228,7 +233,10 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, InputDescNullAndAllInputCha
     EXPECT_EQ(x2NullTiling.CheckInputDtype(), ge::GRAPH_FAILED);
     errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].args_map.at("reason"), "Missing tiling context object: context_->GetInputDesc(X2_INDEX)");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("GetInputDesc(X2_INDEX)"), std::string::npos);
 
     // 3. gammaDesc 为空
     auto gammaNullHolder = MakePartialMxInputContext(2U, {&x1, &x2}, &info);
@@ -240,7 +248,10 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, InputDescNullAndAllInputCha
     EXPECT_EQ(gammaNullTiling.CheckInputDtype(), ge::GRAPH_FAILED);
     errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].args_map.at("reason"), "Missing tiling context object: context_->GetInputDesc(GAMMA_INDEX)");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("GetInputDesc(GAMMA_INDEX)"), std::string::npos);
 
     // 4. betaFlag_=1 但可选 betaDesc 为空
     auto betaNullHolder = MakePartialMxInputContext(5U, {&x1, &x2, &gamma, nullptr, &x3}, &info);
@@ -253,8 +264,10 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, InputDescNullAndAllInputCha
     EXPECT_EQ(betaNullTiling.CheckInputDtype(), ge::GRAPH_FAILED);
     errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].args_map.at("reason"),
-              "Missing tiling context object: context_->GetOptionalInputDesc(BETA_INDEX)");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("GetOptionalInputDesc(BETA_INDEX)"), std::string::npos);
 
     // 5. x3Shape 非空但可选 x3Desc 为空（将 IR 输入 4 的实例起点拨至输出槽位，使 Shape 有效而 InputTd 越界返回空）
     auto x3NullHolder = MakeMxContext(&info);
@@ -271,8 +284,10 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, InputDescNullAndAllInputCha
     EXPECT_EQ(x3NullTiling.CheckX3Input(), ge::GRAPH_FAILED);
     errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].args_map.at("reason"),
-              "Missing tiling context object: context_->GetOptionalInputDesc(X3_INDEX)");
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("GetOptionalInputDesc(X3_INDEX)"), std::string::npos);
 
     // 6. 将整条 input chain（shape 线 + tensor 线）置空，比真实图模式仅缺 host Tensor 更严苛，基于 InputDesc 仍应通过
     auto graphHolder = MakeMxContext(&info);
@@ -289,4 +304,49 @@ TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, InputDescNullAndAllInputCha
     graphTiling.SetBetaFlag(1U);
     EXPECT_EQ(graphTiling.CheckInputDtype(), ge::GRAPH_SUCCESS);
     EXPECT_TRUE(manager.GetRawErrorMessages().empty());
+}
+
+// covers add_rms_norm_dynamic_mx_quant_tiling_base_arch35.cpp:510-514（缓存与平台均取不到 vector length）
+// 缓存的 vRegSize / ubBlockSize 为 0 且平台信息槽位为空时，GetVRegSize / GetUbBlockSize 取值非正，
+// 属平台元数据缺失的框架契约失败，按内部码 EZ9999 上报（ops-nn !19666）。
+TEST(AddRmsNormDynamicMxQuantPlatformErrorReporting, MissingPlatformVectorLengthReportsInnerError)
+{
+    optiling::AddRmsNormDynamicMxQuantCompileInfo info{};
+    info.totalCoreNum = 40;
+    info.totalUbSize = 196608;
+    info.vRegSize = 0;
+    info.ubBlockSize = 0;
+    info.isRegbase = true;
+    auto holder = MakeMxContext(&info);
+    auto* context = holder.GetContext<gert::TilingContext>();
+    auto* kernel = holder.GetContext<gert::KernelContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_NE(context->GetComputeNodeInfo(), nullptr);
+    const size_t slot = context->GetComputeNodeInfo()->GetInputsNum() + context->GetComputeNodeInfo()->GetOutputsNum() +
+                        1U;
+    ASSERT_NE(kernel->MutableInput(slot), nullptr);
+    kernel->MutableInput(slot)->Set(nullptr, nullptr); // 仅置空平台信息，保留 compile info
+    ASSERT_EQ(context->GetPlatformInfo(), nullptr);
+    ASSERT_NE(context->GetCompileInfo(), nullptr);
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("AddRmsNormDynamicMxQuant");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    manager.GetRawErrorMessages();
+    EXPECT_EQ(impl->tiling(context), ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    bool found = false;
+    for (const auto& err : errors) {
+        std::string text = err.error_message; // EZ9999 内部码的文案在 error_message
+        for (const auto& kv : err.args_map) {
+            text += kv.second;
+        }
+        std::cout << "[inner-error ut] error_id=" << err.error_id << " message=" << err.error_message << std::endl;
+        if (std::string(err.error_id) == "EZ9999" &&
+            text.find("Invalid platform vector length=0") != std::string::npos) {
+            found = true;
+        }
+    }
+    EXPECT_TRUE(found) << "expected EZ9999 with 'Invalid platform vector length=0'";
 }

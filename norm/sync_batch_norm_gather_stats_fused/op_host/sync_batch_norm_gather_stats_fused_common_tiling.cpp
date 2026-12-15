@@ -17,13 +17,10 @@
 
 namespace optiling {
 
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常/策略失败)统一上报EZ1008, 不再生成EZ9999内部码
+// 框架契约/平台元数据类失败属于 CANN 内部错误，统一按内部码 EZ9999 上报（不再占用用户段 EZ1008/EZ1014）
 static void ReportTilingStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "SyncBatchNormGatherStatsFused",
-                                               reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE(opName != nullptr ? opName : "SyncBatchNormGatherStatsFused", "%s", reason.c_str());
 }
 
 static const int64_t COMMON_BLOCK_BYTES = 32;
@@ -109,9 +106,11 @@ ge::graphStatus SyncBatchNormGatherStatsFusedCommonTiling::DoOpTiling()
     td_.set_cBufferByteSize(cFormerAlignM_ * COMMON_B32_DTYPE_SIZE);
     int64_t ubFormer = CalculateubFormer();
     if (ubFormer <= 0) {
-        ReportTilingStageError(context_->GetNodeName(),
-                               "the UB tiling search found no feasible ubFormer for the given shapes and "
-                               "platform UB size; check the SoC and the input shapes");
+        REPORT_PREDEFINED_ERR_MSG(
+            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
+            (std::vector<const char*>{context_->GetNodeName(),
+                                      "the UB tiling search found no feasible ubFormer for the given shapes and "
+                                      "platform UB size; check the SoC and the input shapes"}));
         return ge::GRAPH_FAILED;
     }
 

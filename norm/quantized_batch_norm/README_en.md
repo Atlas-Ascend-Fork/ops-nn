@@ -123,8 +123,8 @@ English | [简体中文](./README.md)
     </tr>
     <tr>
       <td>epsilon</td>
-      <td>Optional attribute</td>
-      <td><ul><li>A small value added to the variance to avoid division by zero, corresponding to `ε` in the formula.</li><li>Default value: empty.</li></ul></td>
+      <td>Required attribute</td>
+      <td>A small value added to the variance to avoid division by zero, corresponding to `ε` in the formula. It must be passed in explicitly by the caller.</td>
       <td>FLOAT32</td>
       <td>-</td>
     </tr>

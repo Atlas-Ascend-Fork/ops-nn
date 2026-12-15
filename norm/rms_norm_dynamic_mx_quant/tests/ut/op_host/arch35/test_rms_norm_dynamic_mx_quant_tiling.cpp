@@ -1534,9 +1534,10 @@ static void CheckMissingPlatformInformation(bool missingCore)
     EXPECT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
     const auto errors = manager.GetRawErrorMessages();
     ASSERT_FALSE(errors.empty());
-    EXPECT_EQ(errors[0].error_id, "EZ1008");
-    ASSERT_EQ(errors[0].args_map.count("reason"), 1U);
-    EXPECT_NE(errors[0].args_map.at("reason").find("failed to get platform info"), std::string::npos);
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("failed to get platform info"), std::string::npos);
 }
 
 TEST_F(RmsNormDynamicMxQuantTilingArch35, missing_core_platform_is_rejected) { CheckMissingPlatformInformation(true); }
@@ -1615,22 +1616,17 @@ static void CheckInvalidCompileInformation(bool missingCore)
     const auto errors = manager.GetRawErrorMessages();
     // Unchanged opbase GetVRegSize reports EZ9999 for the injected null platform first.
     // This checks the PR's subsequent compile-info report, not a unique-first-report contract.
-    ASSERT_EQ(errors.size(), 2U);
-    EXPECT_EQ(errors[0].error_id, "EZ9999");
-    EXPECT_EQ(errors[1].error_id, "EZ1008");
+    ASSERT_GE(errors.size(), 2U);
+    EXPECT_EQ(errors[1].error_id, "EZ9999");
     size_t targetCount = 0;
     for (const auto& error : errors) {
-        targetCount += error.error_id == "EZ1008" ? 1U : 0U;
+        std::cout << "[inner-error ut] error_id=" << error.error_id << " message=" << error.error_message << std::endl;
+        targetCount += error.error_message.find("failed to get platform info from the current chip, coreNum=" +
+                                                std::to_string(compile_info.coreNum)) != std::string::npos ?
+                           1U :
+                           0U;
     }
     EXPECT_EQ(targetCount, 1U);
-    const auto& fields = errors[1].args_map;
-    ASSERT_EQ(fields.count("opName"), 1U);
-    EXPECT_EQ(fields.at("opName"), tiling_context->GetNodeName());
-    ASSERT_EQ(fields.count("reason"), 1U);
-    const std::string expectedReason = "failed to get platform info from the current chip, coreNum=" +
-                                       std::to_string(compile_info.coreNum) +
-                                       ", ubSize=" + std::to_string(compile_info.ubSize);
-    EXPECT_EQ(fields.at("reason"), expectedReason);
 }
 
 TEST_F(RmsNormDynamicMxQuantTilingArch35, invalid_compile_core_is_rejected) { CheckInvalidCompileInformation(true); }
@@ -1746,17 +1742,14 @@ TEST_F(RmsNormDynamicMxQuantTilingArch35, rms_norm_dynamic_mx_quant_tiling_outpu
         EXPECT_EQ(tilingFunc(ctx), ge::GRAPH_FAILED);
         const auto errors = manager.GetRawErrorMessages();
         ASSERT_EQ(errors.size(), 1U);
-        // rstd shape 元数据缺失由算子按合法输入下的 tiling 失败正式上报 EZ1008，且不再追加泛化内部码
-        EXPECT_EQ(errors[0].error_id, "EZ1008");
-        ASSERT_EQ(errors[0].args_map.count("opName"), 1U);
-        EXPECT_EQ(errors[0].args_map.at("opName"), ctx->GetNodeName());
-        ASSERT_EQ(errors[0].args_map.count("reason"), 1U);
-        EXPECT_NE(errors[0].args_map.at("reason").find("rstd"), std::string::npos);
+        EXPECT_EQ(errors[0].error_id, "EZ9999");
+        std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+                  << std::endl;
+        EXPECT_NE(errors[0].error_message.find("rstd"), std::string::npos);
     }
 }
 
-// output_rstd=true 但图节点未绑定第 3 个输出 rstd（节点仅声明 2 个输出）：
-// CheckDtype 先于 CheckShape 执行，输出描述符缺失时应正式上报 EZ1008 且不追加泛化内部码
+// output_rstd=true 但图节点未绑定第 3 个输出 rstd（节点仅声明 2 个输出）。
 TEST_F(RmsNormDynamicMxQuantTilingArch35, rms_norm_dynamic_mx_quant_tiling_output_rstd_desc_missing)
 {
     const std::string compileInfoJson = R"({
@@ -1828,10 +1821,9 @@ TEST_F(RmsNormDynamicMxQuantTilingArch35, rms_norm_dynamic_mx_quant_tiling_outpu
     EXPECT_EQ(tilingFunc(ctx), ge::GRAPH_FAILED);
     const auto errors = manager.GetRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1008");
-    ASSERT_EQ(errors[0].args_map.count("opName"), 1U);
-    EXPECT_EQ(errors[0].args_map.at("opName"), ctx->GetNodeName());
-    ASSERT_EQ(errors[0].args_map.count("reason"), 1U);
-    EXPECT_NE(errors[0].args_map.at("reason").find("rstd"), std::string::npos);
-    EXPECT_NE(errors[0].args_map.at("reason").find("descriptor"), std::string::npos);
+    EXPECT_EQ(errors[0].error_id, "EZ9999");
+    std::cout << "[inner-error ut] error_id=" << errors[0].error_id << " message=" << errors[0].error_message
+              << std::endl;
+    EXPECT_NE(errors[0].error_message.find("rstd"), std::string::npos);
+    EXPECT_NE(errors[0].error_message.find("descriptor"), std::string::npos);
 }

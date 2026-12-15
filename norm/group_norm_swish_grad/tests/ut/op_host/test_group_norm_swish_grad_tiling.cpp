@@ -124,7 +124,8 @@ static void SetPlatformResource(const string& compileInfoString, fe::PlatFormInf
 
 static TilingRunResult RunIsolatedSocTilingCase(const string& socVersion, bool setDeterministic, int32_t deterministic,
                                                 uint32_t c = 64, uint32_t g = 32, uint32_t h = 128, uint32_t w = 128,
-                                                uint32_t n = 12, ge::DataType dtype = ge::DT_FLOAT)
+                                                uint32_t n = 12, ge::DataType dtype = ge::DT_FLOAT,
+                                                int nullWorkspaceSlot = -1, int nullInputSlot = -1)
 {
     std::string opType("GroupNormSwishGrad");
     string compileInfoString = BuildCompileInfoString(socVersion);
@@ -199,6 +200,16 @@ static TilingRunResult RunIsolatedSocTilingCase(const string& socVersion, bool s
 
     auto holder = contextFaker.TilingData(param.get()).Workspace(workspaceSize).Build();
     auto tilingContext = holder.GetContext<gert::TilingContext>();
+    if (nullWorkspaceSlot >= 0) {
+        holder.GetContext<gert::KernelContext>()
+            ->GetOutput(static_cast<size_t>(nullWorkspaceSlot))
+            ->Set(nullptr, nullptr);
+    }
+    if (nullInputSlot >= 0) {
+        holder.GetContext<gert::KernelContext>()
+            ->MutableInput(static_cast<size_t>(nullInputSlot))
+            ->Set(nullptr, nullptr);
+    }
     if (tilingContext == nullptr || tilingContext->GetPlatformInfo() == nullptr) {
         return {};
     }
@@ -954,4 +965,57 @@ TEST_F(GroupNormSwishGradTiling, GroupNormSwishGrad_tiling_5)
     // num_groups differs from mean.shape[1]; failed Init must reach the caller.
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
     EXPECT_EQ(tiling_context->GetRawTilingData()->GetDataSize(), 0U);
+}
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+static std::string CollectInnerErrorText()
+{
+    std::string text;
+    for (const auto& e : ErrorManager::GetInstance().GetRawErrorMessages()) {
+        std::cout << "[inner-error ut] error_id=" << e.error_id << " message=" << e.error_message << std::endl;
+        if (e.error_id == "EZ9999") {
+            text += e.error_message;
+        }
+    }
+    return text;
+}
+
+TEST_F(GroupNormSwishGradTiling, workspace_slot_missing_reports_inner_error)
+{
+    (void)ErrorManager::GetInstance().Init();
+    (void)ErrorManager::GetInstance().GetRawErrorMessages();
+    auto result = RunIsolatedSocTilingCase("Ascend950", false, 0, 64, 32, 128, 128, 12, ge::DT_FLOAT, 4);
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+    EXPECT_NE(CollectInnerErrorText().find("workspace output container is unavailable"), std::string::npos);
 }

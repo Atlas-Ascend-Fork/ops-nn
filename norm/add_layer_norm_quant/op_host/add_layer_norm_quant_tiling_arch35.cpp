@@ -245,7 +245,7 @@ bool AddLayerNormQuantRegbaseTiling::GetAttrs()
 {
     auto attrs = context_->GetAttrs();
     OP_CHECK_IF(attrs == nullptr,
-                Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(), "Get attrs nullptr, return false."),
+                OP_LOGE(context_->GetNodeName(), "GetAttrs() returned null; check the TilingContext construction"),
                 return false);
 
     const char* qms = attrs->GetAttrPointer<char>(QUANT_MODE_IDX);
@@ -762,10 +762,9 @@ bool AddLayerNormQuantRegbaseTiling::CheckOptionalInputDtype(ge::DataType x1Dtyp
             return true;
         }
         auto desc = context_->GetOptionalInputDesc(idx);
-        OP_CHECK_IF(
-            desc == nullptr,
-            Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(), std::string(name) + " desc is nullptr"),
-            return false);
+        OP_CHECK_IF(desc == nullptr,
+                    OP_LOGE(context_->GetNodeName(), "%s", std::string(std::string(name) + " desc is nullptr").c_str()),
+                    return false);
         auto dt = desc->GetDataType();
         // 四个可选输入各自 dtype 要么和 x1 一致，要么是 fp32
         if (dt != x1Dtype && dt != ge::DT_FLOAT) {
@@ -832,7 +831,7 @@ bool AddLayerNormQuantRegbaseTiling::CheckDtype()
     if (this->biasType_ != BIAS_TYPE::NO_BIAS) {
         auto biasDesc = context_->GetOptionalInputDesc(BIAS_IDX);
         OP_CHECK_IF(biasDesc == nullptr,
-                    Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(), "bias desc is nullptr"), return false);
+                    OP_LOGE(context_->GetNodeName(), "%s", std::string("bias desc is nullptr").c_str()), return false);
         ge::DataType biasDtype = biasDesc->GetDataType();
         if (biasDtype != x1Dtype) {
             OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(

@@ -95,11 +95,10 @@ ge::graphStatus InstanceNormARAWelfordTiling::BinaryAddTiling(int64_t elemSize, 
         td_.binaryAddK = binaryAddK - 1;
         td_.binaryAddLast = 1;
     } else {
-        // 合法输入下 tiling 内部计算失败：按已注册语义码 EZ1008 正式上报
-        const std::string msgOpName = std::string(context_->GetNodeName());
+        const std::string msgOpName = std::string(context_->GetNodeName() != nullptr ? context_->GetNodeName() :
+                                                                                       "InstanceNorm");
         OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "Binary add calculate error.");
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{msgOpName.c_str(), "binary add tiling calculation error"}));
+        OP_LOGE(msgOpName.c_str(), "%s", std::string("binary add tiling calculation error").c_str());
         return ge::GRAPH_FAILED;
     }
 

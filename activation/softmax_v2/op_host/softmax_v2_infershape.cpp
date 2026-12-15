@@ -35,13 +35,10 @@ static graphStatus InferDtype4SoftmaxV2(gert::InferDataTypeContext* context)
     if (attrs == nullptr) {
         const std::string msgOpName = std::string(
             ((context) == nullptr || (context)->GetNodeName() == nullptr ? "softmax_v2" : (context)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                               "InferShape framework object attrs is unavailable; check the operator registration and "
-                               "context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "InferShape framework object attrs is unavailable; check the "
-                                                         "operator registration and context construction."}));
+        OP_LOGE(msgOpName.c_str(), "%s",
+                std::string("InferShape framework object attrs is unavailable; check the "
+                            "operator registration and context construction.")
+                    .c_str());
         return ge::GRAPH_FAILED;
     };
     auto input_dtype = context->GetInputDataType(0);

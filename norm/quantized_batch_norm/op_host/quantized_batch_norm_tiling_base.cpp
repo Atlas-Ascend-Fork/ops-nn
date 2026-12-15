@@ -48,12 +48,9 @@ static inline bool IsDtypeSupported(const ge::DataType dtype)
 
 static inline bool IsOthersDtypeSupported(const ge::DataType dtype) { return (dtype == ge::DT_FLOAT); }
 
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常)统一上报EZ1008, 不再生成EZ9999内部码
 static void ReportTilingStageError(const std::string& opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName.c_str(), reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE(opName.c_str(), "%s", reason.c_str());
 }
 
 bool QuantizedBatchNormTilingBase::CheckInputDtype()
@@ -408,9 +405,12 @@ ge::graphStatus QuantizedBatchNormTilingBase::GetShapeAttrsInfo()
     }
     const float* epsilon = attrs->GetFloat(EPS_ATTR_IDX);
     if (epsilon == nullptr) {
-        ReportTilingStageError(commonParams.nodeName,
-                               "GetShapeAttrsInfo: required attr epsilon (attr index 0) is missing in the "
-                               "tiling context; set the epsilon attribute on the node");
+        REPORT_PREDEFINED_ERR_MSG(
+            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
+            (std::vector<const char*>{std::string(commonParams.nodeName).c_str(),
+                                      "GetShapeAttrsInfo: required attr epsilon (attr index 0) is "
+                                      "missing in the tiling context; set the epsilon attribute on the "
+                                      "node"}));
         return ge::GRAPH_FAILED;
     }
     commonParams.epsilon = *epsilon;

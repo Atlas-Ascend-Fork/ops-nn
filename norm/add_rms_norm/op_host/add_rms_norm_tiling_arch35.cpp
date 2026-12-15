@@ -169,9 +169,10 @@ ge::graphStatus TilingReduceEmpty(gert::TilingContext* context, uint64_t numRow,
     constexpr uint64_t singleCoreMinBytes = 32UL * 1024UL;
     constexpr uint64_t floatBytes = sizeof(float);
     OP_CHECK_IF(numCore == 0,
-                Ops::NN::ErrorReport::TilingFailure(context->GetNodeName(),
-                                                    "Invalid platform AIV core count=" + std::to_string(numCore) +
-                                                        "; expected at least one core. Check platform metadata."),
+                OP_LOGE(context->GetNodeName(), "%s",
+                        std::string("Invalid platform AIV core count=" + std::to_string(numCore) +
+                                    "; expected at least one core. Check platform metadata.")
+                            .c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(numRow > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
@@ -180,10 +181,10 @@ ge::graphStatus TilingReduceEmpty(gert::TilingContext* context, uint64_t numRow,
                 return ge::GRAPH_FAILED);
     uint64_t elemsPerBlock = ubBlockSize / floatBytes;
     OP_CHECK_IF(elemsPerBlock == 0,
-                Ops::NN::ErrorReport::TilingFailure(context->GetNodeName(),
-                                                    "Invalid UB block size=" + std::to_string(ubBlockSize) +
-                                                        "; expected at least " + std::to_string(floatBytes) +
-                                                        " bytes for a float element. Check platform metadata."),
+                OP_LOGE(context->GetNodeName(), "%s",
+                        std::string("Invalid UB block size=" + std::to_string(ubBlockSize) + "; expected at least " +
+                                    std::to_string(floatBytes) + " bytes for a float element. Check platform metadata.")
+                            .c_str()),
                 return ge::GRAPH_FAILED);
     uint64_t rowsPerMinBlock = singleCoreMinBytes / floatBytes;
     uint64_t blockNum = std::min(CeilDiv(numRow, rowsPerMinBlock), static_cast<uint64_t>(numCore));
@@ -303,14 +304,14 @@ ge::graphStatus TilingSplitD(gert::TilingContext* context, uint64_t numRow, uint
                              float epsilon, float avgFactor)
 {
     constexpr uint64_t uint32Max = std::numeric_limits<uint32_t>::max();
-    OP_CHECK_IF(
-        numRow == 0 || numCol == 0 || numCore == 0 || curElementByte == 0,
-        Ops::NN::ErrorReport::TilingFailure(
-            context->GetNodeName(), "SplitD cannot execute with zero parameters: rows=" + std::to_string(numRow) +
-                                        ", columns=" + std::to_string(numCol) + ", cores=" + std::to_string(numCore) +
-                                        ", elementBytes=" + std::to_string(curElementByte) +
-                                        "; check empty-input dispatch and platform metadata"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(numRow == 0 || numCol == 0 || numCore == 0 || curElementByte == 0,
+                OP_LOGE(context->GetNodeName(), "%s",
+                        std::string("SplitD cannot execute with zero parameters: rows=" + std::to_string(numRow) +
+                                    ", columns=" + std::to_string(numCol) + ", cores=" + std::to_string(numCore) +
+                                    ", elementBytes=" + std::to_string(curElementByte) +
+                                    "; check empty-input dispatch and platform metadata")
+                            .c_str()),
+                return ge::GRAPH_FAILED);
     // key=2000 的旧 TilingData 和 Kernel 均使用 uint32_t；超出其表示范围时明确失败，
     // 避免静默截断或 Host 侧倍增循环回绕。正常模式的超大 R 由 uint64_t 的 SplitAR 路径承接。
     OP_CHECK_IF(numRow > uint32Max || numCol > uint32Max,
@@ -355,19 +356,21 @@ ge::graphStatus TilingSplitD(gert::TilingContext* context, uint64_t numRow, uint
         ubLoop *= MULTI_FACTOR_2;
     }
     colBuferLength = ubFactor;
-    OP_CHECK_IF(blockFactor > uint32Max || rowFactor > uint32Max || ubFactor > uint32Max || ubLoop > uint32Max ||
-                    colBuferLength > uint32Max || useCoreNum > numCore,
-                Ops::NN::ErrorReport::TilingFailure(
-                    context->GetNodeName(),
-                    "Derived SplitD parameters do not fit the tiling representation: blockFactor=" +
-                        std::to_string(blockFactor) + ", rowFactor=" + std::to_string(rowFactor) +
-                        ", ubFactor=" + std::to_string(ubFactor) + ", ubLoop=" + std::to_string(ubLoop) +
-                        ", columnBufferLength=" + std::to_string(colBuferLength) +
-                        ", usedCores=" + std::to_string(useCoreNum) + ", platformCores=" + std::to_string(numCore) +
-                        "; check the selected SplitD route and platform limits: blockFactor, rowFactor, ubFactor, "
-                        "ubLoop and columnBufferLength must not exceed 4294967295, and usedCores must not exceed "
-                        "platformCores"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        blockFactor > uint32Max || rowFactor > uint32Max || ubFactor > uint32Max || ubLoop > uint32Max ||
+            colBuferLength > uint32Max || useCoreNum > numCore,
+        OP_LOGE(context->GetNodeName(), "%s",
+                std::string("Derived SplitD parameters do not fit the tiling representation: blockFactor=" +
+                            std::to_string(blockFactor) + ", rowFactor=" + std::to_string(rowFactor) +
+                            ", ubFactor=" + std::to_string(ubFactor) + ", ubLoop=" + std::to_string(ubLoop) +
+                            ", columnBufferLength=" + std::to_string(colBuferLength) +
+                            ", usedCores=" + std::to_string(useCoreNum) + ", platformCores=" + std::to_string(numCore) +
+                            "; check the selected SplitD route and platform limits: blockFactor, rowFactor, ubFactor, "
+                            "ubLoop and columnBufferLength must not exceed 4294967295 (the maximum of uint32), and "
+                            "usedCores must not exceed "
+                            "platformCores")
+                    .c_str()),
+        return ge::GRAPH_FAILED);
     uint32_t isNddma = numCol >= NDDMA_BETTER_STAGE ? 0U : 1U;
 
     AddRMSNormRegbaseTilingData tiling;
@@ -561,9 +564,10 @@ ge::graphStatus TilingAddRmsNormRegbase(gert::TilingContext* context)
         ubSize = ptrCompileInfo->totalUbSize;
     }
     OP_CHECK_IF(numCore == 0,
-                Ops::NN::ErrorReport::TilingFailure(context->GetNodeName(),
-                                                    "Invalid platform AIV core count=" + std::to_string(numCore) +
-                                                        "; expected at least one core. Check platform metadata."),
+                OP_LOGE(context->GetNodeName(), "%s",
+                        std::string("Invalid platform AIV core count=" + std::to_string(numCore) +
+                                    "; expected at least one core. Check platform metadata.")
+                            .c_str()),
                 return ge::GRAPH_FAILED);
     const gert::Shape xShape = context->GetInputShape(X_INDEX)->GetStorageShape();
 
@@ -625,13 +629,15 @@ ge::graphStatus TilingAddRmsNormRegbase(gert::TilingContext* context)
     uint64_t ubBlockSize = Ops::Base::GetUbBlockSize(context);
     uint64_t ubfp32 = ubBlockSize / sizeof(float);
     uint64_t vlfp32 = Ops::Base::GetVRegSize(context) / sizeof(float);
-    OP_CHECK_IF(ubBlockSize == 0 || ubfp32 == 0 || vlfp32 < NUM_2,
-                Ops::NN::ErrorReport::TilingFailure(
-                    context->GetNodeName(),
-                    "Invalid platform resources: ubBlockBytes=" + std::to_string(ubBlockSize) +
+    OP_CHECK_IF(
+        ubBlockSize == 0 || ubfp32 == 0 || vlfp32 < NUM_2,
+        OP_LOGE(
+            std::string(context->GetNodeName() != nullptr ? context->GetNodeName() : "AddRmsNorm").c_str(), "%s",
+            std::string("Invalid platform resources: ubBlockBytes=" + std::to_string(ubBlockSize) +
                         ", vectorFloatElements=" + std::to_string(vlfp32) +
-                        "; block must hold a float and vector must hold at least two floats. Check platform metadata."),
-                return ge::GRAPH_FAILED);
+                        "; block must hold a float and vector must hold at least two floats. Check platform metadata.")
+                .c_str()),
+        return ge::GRAPH_FAILED);
     uint64_t binaryAddElementMaxLen = vlfp32 * vlfp32 * NUM_2 * NUM_2;
 
     // 空张量(reduce empty)优先: 归一化维 R==0 且外维 A>0, 只有 rstd 输出需兜底
@@ -670,13 +676,13 @@ ge::graphStatus TilingAddRmsNormRegbase(gert::TilingContext* context)
         return ge::GRAPH_FAILED);
     uint32_t curElementByte = dtypeByteIterator->second;
     uint32_t dataPerBlock = static_cast<uint32_t>(ubBlockSize / curElementByte);
-    OP_CHECK_IF(
-        dataPerBlock == 0,
-        Ops::NN::ErrorReport::TilingFailure(
-            context->GetNodeName(), "Invalid platform UB block size=" + std::to_string(ubBlockSize) +
-                                        ", inputElementBytes=" + std::to_string(curElementByte) +
-                                        "; block must hold at least one input element. Check platform metadata."),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(dataPerBlock == 0,
+                OP_LOGE(context->GetNodeName(), "%s",
+                        std::string("Invalid platform UB block size=" + std::to_string(ubBlockSize) +
+                                    ", inputElementBytes=" + std::to_string(curElementByte) +
+                                    "; block must hold at least one input element. Check platform metadata.")
+                            .c_str()),
+                return ge::GRAPH_FAILED);
     // 先按元素数做向上对齐，避免 R==INT64_MAX 时 R*sizeof(T) 中间值溢出。
     numColAlign = CeilDiv(numCol, static_cast<uint64_t>(dataPerBlock)) * dataPerBlock;
 

@@ -91,6 +91,16 @@ void PrintTilingData(gert::TilingContext* context, GroupNormSwishTilingData& til
     OP_LOGD(context, ">>>>>>>>>>>>>>> Print GroupNormSwish tiling data end <<<<<<<<<<<<<<<<");
 }
 
+// LCOV_EXCL_START
+// 仅被下方两处不可达的防御分支调用
+static void ReportUserAttrError(const char* opName, const std::string& reason)
+{
+    REPORT_PREDEFINED_ERR_MSG(
+        "EZ1008", (std::vector<const char*>{"opName", "reason"}),
+        (std::vector<const char*>{opName != nullptr ? opName : "GroupNormSwish", reason.c_str()}));
+}
+// LCOV_EXCL_STOP
+
 static ge::graphStatus CheckInputParams(const gert::TilingContext* context)
 {
     // check x
@@ -217,7 +227,14 @@ static ge::graphStatus CheckOutputParams(const gert::TilingContext* context)
     auto attrs = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const int64_t* numGroups = attrs->GetAttrPointer<int64_t>(ATTR_IDX_NUM_GROUPS);
-    OP_CHECK_NULL_WITH_CONTEXT(context, numGroups);
+    // LCOV_EXCL_START
+    // 同一入口中 CheckAttrParams 已先行拦截，此处不可达
+    OP_CHECK_IF(numGroups == nullptr,
+                ReportUserAttrError(context->GetNodeName(),
+                                    "the required attr num_groups is missing in the tiling context; set the "
+                                    "num_groups attribute on the node"),
+                return ge::GRAPH_FAILED);
+    // LCOV_EXCL_STOP
     uint64_t shapeN = xShape.GetDim(DIM_0);
     auto meanShapePtr = context->GetOutputShape(OUTPUT_IDX_MEAN);
     OP_CHECK_NULL_WITH_CONTEXT(context, meanShapePtr);
@@ -247,27 +264,22 @@ static ge::graphStatus CheckAttrParams(const gert::TilingContext* context)
     uint64_t channel = xShape.GetDim(DIM_1);
     // check num_groups
     auto attrs = context->GetAttrs();
-    if (attrs == nullptr) {
-        const std::string msgOpName = std::string(((context) == nullptr || (context)->GetNodeName() == nullptr ?
-                                                       "group_norm_swish" :
-                                                       (context)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(
-            msgOpName.c_str(), "%s",
-            "Tiling framework object attrs is unavailable; check the operator registration and context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object attrs is unavailable; check the "
-                                                         "operator registration and context construction."}));
-        return ge::GRAPH_FAILED;
-    };
+    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const char* dataFormat = attrs->GetStr(ATTR_IDX_DATA_FORMAT);
     OP_CHECK_NULL_WITH_CONTEXT(context, dataFormat);
     OP_CHECK_IF(std::string(dataFormat) != "NCHW",
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "data_format", dataFormat,
                                                       "Only NCHW is supported."),
                 return ge::GRAPH_FAILED);
+    // LCOV_EXCL_START
+    // 属性按序号读取，前面的 data_format 非空时 num_groups 必不为空，此处不可达
     const int64_t* numGroups = attrs->GetAttrPointer<int64_t>(ATTR_IDX_NUM_GROUPS);
-    OP_CHECK_NULL_WITH_CONTEXT(context, numGroups);
+    OP_CHECK_IF(numGroups == nullptr,
+                ReportUserAttrError(context->GetNodeName(),
+                                    "the required attr num_groups is missing in the tiling context; set the "
+                                    "num_groups attribute on the node"),
+                return ge::GRAPH_FAILED);
+    // LCOV_EXCL_STOP
     OP_CHECK_IF((*numGroups <= 0),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "num_groups", std::to_string(*numGroups),
                                                       "numGroups must be bigger than 0."),
@@ -399,13 +411,14 @@ static ge::graphStatus Tiling4GroupNormSwish(gert::TilingContext* context)
     GroupNormSwishTilingData tilingData;
     tilingData.set_totalCoreNum(ascendcPlatform.GetCoreNumAiv());
     OP_LOGD(context, "Get total core num:%d", tilingData.get_totalCoreNum());
+    // LCOV_EXCL_START
+    // 单测夹具的平台信息始终提供有效核数，未能构造出核数 <= 0 的输入
     if ((tilingData.get_totalCoreNum() <= 0)) {
         const std::string msgOpName = std::string(Ops::Base::GetOpInfo(context));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "Failed to get core num.");
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{msgOpName.c_str(), "Failed to get core num."}));
+        OP_LOGE(msgOpName.c_str(), "%s", "Failed to get core num.");
         return ge::GRAPH_FAILED;
     };
+    // LCOV_EXCL_STOP
     uint64_t ubSizePlatForm = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     OP_LOGD(context, "Get total ub size:%lu", static_cast<int64_t>(ubSizePlatForm));

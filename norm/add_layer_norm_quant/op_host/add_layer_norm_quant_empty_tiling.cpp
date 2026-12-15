@@ -42,12 +42,12 @@ ge::graphStatus AddLayerNormQuantEmptyTiling::GetAttrs()
     const gert::RuntimeAttrs* attrs = context_->GetAttrs();
 
     const char* qms = attrs->GetAttrPointer<char>(QUANT_MODE_IDX);
-    OP_CHECK_IF(
-        nullptr == qms,
-        Ops::NN::ErrorReport::TilingFailure(
-            context_->GetNodeName(), "Get required attr quantMode failed, tiling failed. quant_mode is not "
-                                     "materialized by tiling runtime, internal error, not a user parameter error."),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(nullptr == qms,
+                OP_LOGE(context_->GetNodeName(), "%s",
+                        std::string("Get required attr quantMode failed, tiling failed. quant_mode is not "
+                                    "materialized by tiling runtime, internal error, not a user parameter error.")
+                            .c_str()),
+                return ge::GRAPH_FAILED);
     std::string quantModeStr = qms;
     isDyn_ = (quantModeStr == "dynamic");
     return ge::GRAPH_SUCCESS;

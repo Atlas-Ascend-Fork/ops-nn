@@ -19,12 +19,9 @@
 
 using namespace ge;
 namespace ops {
-// InferShape阶段框架契约类失败(输出shape容器/属性/shape range为空)统一上报EZ1014, 不再生成EZ9999内部码
 static void ReportInferShapeStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "LayerNormV4", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1014", msgKey, msgValue);
+    OP_LOGE(opName != nullptr ? opName : "LayerNormV4", "%s", reason.c_str());
 }
 
 constexpr size_t INPUT_IDX_X = 0;

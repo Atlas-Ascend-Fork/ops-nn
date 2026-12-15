@@ -1278,6 +1278,10 @@ public:
         if (!guarded) {
             return;
         }
+        // 框架契约类失败按设计上报内部码 EZ9999（ops-nn !19666）：用例名含 ez9999 的用例豁免
+        if (std::string(test_info.name()).find("ez9999") != std::string::npos) {
+            return;
+        }
         if (HasEZCode("EZ9999")) {
             ADD_FAILURE() << "EZ9999 captured during test [" << test_info.name() << "] in " << test_info.file();
         }

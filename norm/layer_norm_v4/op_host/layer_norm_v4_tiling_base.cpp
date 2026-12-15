@@ -15,17 +15,15 @@
 
 #include "layer_norm_v4_tiling.h"
 #include "error_util.h"
+#include "../../norm_common/op_host/norm_error_report.h"
 #include "exe_graph/runtime/shape.h"
 
 using namespace Ops::Base;
 
 namespace optiling {
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常/策略失败)统一上报EZ1008, 不再生成EZ9999内部码
 static void ReportTilingStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "LayerNormV4", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE(opName != nullptr ? opName : "LayerNormV4", "%s", reason.c_str());
 }
 
 constexpr size_t K_INPUT_IDX_X = 0;
@@ -98,8 +96,9 @@ ge::graphStatus GetCommonShapeAttrsInfo(gert::TilingContext* context, uint64_t c
 {
     OP_CHECK_IF(
         colSize <= 0,
-        ReportTilingStageError(context->GetNodeName(), "GetShapeAttrsInfo: colSize is " + std::to_string(colSize) +
-                                                           "; the size of the non-normalized shape is invalid"),
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", std::to_string(colSize).c_str(),
+                                                  "colSize must be positive; the size of the non-normalized shape is "
+                                                  "invalid"),
         return ge::GRAPH_FAILED);
     if (rowSize == 0) {
         const auto* compileInfo = context->GetCompileInfo<LayerNormV4CompileInfo>();
@@ -108,11 +107,12 @@ ge::graphStatus GetCommonShapeAttrsInfo(gert::TilingContext* context, uint64_t c
                         context->GetNodeName(),
                         "GetShapeAttrsInfo: compile info is null; cannot select the empty-reduction template"),
                     return ge::GRAPH_FAILED);
-        OP_CHECK_IF(
-            !compileInfo->isRegBase,
-            ReportTilingStageError(context->GetNodeName(),
-                                   "GetShapeAttrsInfo: zero reduction size is only supported on regbase platforms"),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(!compileInfo->isRegBase,
+                    Ops::NN::ErrorReport::UnsupportedCapability(
+                        context->GetNodeName(),
+                        "zero reduction size is only supported on regbase platforms; the current SoC does not support "
+                        "empty-reduction LayerNormV4"),
+                    return ge::GRAPH_FAILED);
     }
 
     commonParams.colSize = colSize;

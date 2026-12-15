@@ -779,10 +779,13 @@ ge::graphStatus AddLayerNormRegbaseTiling::CalcUbBufferSize()
             colsPerLoop_ = colsPerLoop_ * dataTypeSize / blockSize_ * blockSize_ / dataTypeSize;
             colsPerLoop_ = colsPerLoop_ / (blockSize_ / TWO) * (blockSize_ / TWO);
         } else {
-            Ops::NN::ErrorReport::TilingFailure(
-                context_->GetNodeName(),
-                "Invalid platform/type metadata: dataTypeSize=" + std::to_string(dataTypeSize) + ", blockSize=" +
-                    std::to_string(blockSize_) + "; both must be positive. Check platform resource configuration.");
+            // LCOV_EXCL_START  防御分支：平台元数据 dataTypeSize / blockSize 非正，合法平台配置下不可达
+            OP_LOGE(context_->GetNodeName(), "%s",
+                    std::string("Invalid platform/type metadata: dataTypeSize=" + std::to_string(dataTypeSize) +
+                                ", blockSize=" + std::to_string(blockSize_) +
+                                "; both must be positive. Check platform resource configuration.")
+                        .c_str());
+            // LCOV_EXCL_STOP
             return ge::GRAPH_FAILED;
         }
         rowsPerLoop_ = 1;

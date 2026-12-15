@@ -13,6 +13,7 @@
 #include <string>
 #include <gtest/gtest.h>
 #include "log/log.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "platform/platform_infos_def.h"
 #include "ut_op_util.h"
 #include "test_cube_util.h"
@@ -32,7 +33,7 @@ struct GatherStatsTilingRun {
 };
 
 // 以 total_sum=[nLength, cLength] 构造 tiling 上下文并执行注册的 tiling 入口
-GatherStatsTilingRun RunTiling(int64_t nLength, int64_t cLength)
+GatherStatsTilingRun RunTiling(int64_t nLength, int64_t cLength, uint32_t ubSize = 245760U)
 {
     gert::StorageShape total_sum_shape = {{nLength, cLength}, {nLength, cLength}};
     gert::StorageShape total_square_sum_shape = {{nLength, cLength}, {nLength, cLength}};
@@ -59,6 +60,10 @@ GatherStatsTilingRun RunTiling(int64_t nLength, int64_t cLength)
     map<string, string> aicore_spec;
     map<string, string> intrinsics;
     map<string, string> soc_version;
+    {
+        const std::string kDefaultUb = "245760"; // 仅供越限用例注入更小的 UB
+        compile_info_string.replace(compile_info_string.find(kDefaultUb), kDefaultUb.size(), std::to_string(ubSize));
+    }
     GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics, soc_version);
 
     // platform info
@@ -164,4 +169,27 @@ TEST_F(SyncBatchNormGatherStatsLogTextTiling, n_full_load_tiling_prints_tiling_d
     const auto run = RunTiling(16, 100);
     EXPECT_EQ(run.status, ge::GRAPH_SUCCESS);
     EXPECT_EQ(run.tilingKey, 10001U);
+}
+
+// covers sync_batch_norm_gather_stats_tiling_arch35.cpp:659-667
+// UB 只有 4 KB 时 nNotFullLoad 路径算出的 C 轴切分数为 0，tiling 失败并经 EZ1008 上报带当前值的 reason。
+TEST_F(SyncBatchNormGatherStatsLogTextTiling, small_ub_reports_c_tile_num_with_actual_value)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+    const auto run = RunTiling(16, 100, 4096U);
+    EXPECT_EQ(run.status, ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    std::string text;
+    for (const auto& err : errors) {
+        std::string line = std::string(err.error_id);
+        for (const auto& kv : err.args_map) {
+            line += " " + kv.first + "=" + kv.second;
+        }
+        std::cout << "[reason-text ut] " << line << std::endl;
+        text += line + "\n";
+    }
+    EXPECT_NE(text.find("EZ1008"), std::string::npos) << text;
+    EXPECT_NE(text.find("cTileNum must be positive, but got 0"), std::string::npos) << text;
 }

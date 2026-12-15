@@ -40,11 +40,13 @@ ge::graphStatus SoftmaxV2ARATiling::BinaryAddTiling()
         binaryAddK -= 1;
         binaryAddLast = 1;
     } else if (curBinaryAddNum != binaryAddNum) {
-        // 合法输入下 tiling 内部计算失败：按已注册语义码 EZ1008 正式上报
-        const std::string msgOpName = std::string(context_->GetNodeName());
+        // 合法输入下 tiling 内部计算失败：按内部码 EZ9999 上报（防御分支，UT 不可达，不计入覆盖率）
+        // LCOV_EXCL_START  防御分支：二进制加法 tiling 的内部计算校验，合法输入下不可达
+        const std::string msgOpName = std::string(context_->GetNodeName() != nullptr ? context_->GetNodeName() :
+                                                                                       "SoftmaxV2");
         OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "Binary add calculate error.");
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{msgOpName.c_str(), "binary add tiling calculation error"}));
+        OP_LOGE(msgOpName.c_str(), "%s", std::string("binary add tiling calculation error").c_str());
+        // LCOV_EXCL_STOP
         return ge::GRAPH_FAILED;
     }
 

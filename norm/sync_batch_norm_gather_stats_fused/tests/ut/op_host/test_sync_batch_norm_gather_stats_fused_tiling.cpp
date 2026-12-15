@@ -7,6 +7,7 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <algorithm>
 #include <iostream>
 #include <fstream>
 #include <vector>
@@ -41,6 +42,7 @@ protected:
 
 // ErrorManager raw message helpers (replaces weak-symbol capture)
 static std::vector<std::string> g_ezCodes;
+static std::vector<std::pair<std::string, std::string>> g_ezEntries;
 static bool g_ezCodesLoaded = false;
 
 static void InitErrMgr()
@@ -57,9 +59,15 @@ static void LoadEZCodes()
         return;
     }
     g_ezCodes.clear();
+    g_ezEntries.clear();
     const auto errors = error_message::GetErrMgrRawErrorMessages();
     for (const auto& e : errors) {
+        std::string fields;
+        for (const auto& v : e.args_value) {
+            fields += v != nullptr ? std::string(v.get()) : std::string();
+        }
         g_ezCodes.push_back(e.error_id == nullptr ? std::string() : std::string(e.error_id.get()));
+        g_ezEntries.emplace_back(g_ezCodes.back(), fields);
     }
     g_ezCodesLoaded = true;
 }
@@ -202,6 +210,10 @@ public:
         if (!guarded) {
             return;
         }
+        // 框架契约类失败按设计上报内部码 EZ9999（ops-nn !19666）：用例名含 ez9999 的用例豁免
+        if (std::string(test_info.name()).find("ez9999") != std::string::npos) {
+            return;
+        }
         if (HasEZCode("EZ9999")) {
             ADD_FAILURE() << "EZ9999 captured during test [" << test_info.name() << "] in " << test_info.file();
         }
@@ -213,8 +225,29 @@ static const auto _inst_sbngs = []() {
 }();
 
 // 错误码用例公共入口: 复用原用例的 faker 搭建, 允许覆盖 mean 形状/数据类型、attr 值与 coreNum
+// 节点属性；dropAttr 非空时去掉同名属性以构造“用户漏配属性”的输入（属性按序号读取，去掉首个属性时清空全部属性）
+static std::vector<std::pair<std::string, Ops::NN::AnyValue>> MakeSbngsAttrs(float momentum, float eps,
+                                                                             const char* dropAttr)
+{
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs = {
+        {"momentum", Ops::NN::AnyValue::CreateFrom<float>(momentum)},
+        {"eps", Ops::NN::AnyValue::CreateFrom<float>(eps)}};
+    if (dropAttr != nullptr) {
+        if (attrs.front().first == dropAttr) {
+            attrs.clear();
+            return attrs;
+        }
+        attrs.erase(std::remove_if(attrs.begin(), attrs.end(),
+                                   [dropAttr](const std::pair<std::string, Ops::NN::AnyValue>& item) {
+                                       return item.first == dropAttr;
+                                   }),
+                    attrs.end());
+    }
+    return attrs;
+}
+
 static ge::graphStatus RunSbngsTilingCase(gert::StorageShape& meanShape, ge::DataType meanDtype, float momentum,
-                                          float eps, uint64_t coreNum)
+                                          float eps, uint64_t coreNum, const char* dropAttr = nullptr)
 {
     gert::StorageShape invstd_shape = {{4, 256}, {4, 256}};
     gert::StorageShape counts_shape = {{4}, {4}};
@@ -287,8 +320,7 @@ static ge::graphStatus RunSbngsTilingCase(gert::StorageShape& meanShape, ge::Dat
                       .NodeOutputTd(1, meanDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(2, meanDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(3, meanDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"momentum", Ops::NN::AnyValue::CreateFrom<float>(momentum)},
-                                  {"eps", Ops::NN::AnyValue::CreateFrom<float>(eps)}})
+                      .NodeAttrs(MakeSbngsAttrs(momentum, eps, dropAttr))
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -327,6 +359,38 @@ TEST_F(SyncBatchNormGatherStatsFusedTiling, err_momentum_out_of_range_ez0026)
     EXPECT_ERROR_CODE("EZ0026");
 }
 
+// 用户漏配属性属于可自助修复的问题：保留正式码 EZ1008 并给出完整原因，不上报内部码（ops-nn !19666 检视意见）。
+static void ExpectFormalAttrError(const char* reasonPrefix)
+{
+    EXPECT_ERROR_CODE("EZ1008");
+    EXPECT_FALSE(HasEZCode("EZ9999"));
+    size_t formalCount = 0;
+    for (const auto& entry : g_ezEntries) {
+        std::cout << "[inner-error ut] error_id=" << entry.first << " " << entry.second << std::endl;
+        if (entry.first == "EZ1008") {
+            formalCount++;
+            EXPECT_NE(entry.second.find(reasonPrefix), std::string::npos) << entry.second;
+        }
+    }
+    EXPECT_GT(formalCount, 0U) << "no EZ1008 record captured";
+}
+
+TEST_F(SyncBatchNormGatherStatsFusedTiling, err_momentum_missing_keeps_formal_code)
+{
+    gert::StorageShape mean = {{4, 256}, {4, 256}};
+    InitErrMgr();
+    EXPECT_EQ(RunSbngsTilingCase(mean, ge::DT_FLOAT, 0.1f, 1e-5f, 48, "momentum"), ge::GRAPH_FAILED);
+    ExpectFormalAttrError("the required attr momentum is missing in the tiling context");
+}
+
+TEST_F(SyncBatchNormGatherStatsFusedTiling, err_eps_missing_keeps_formal_code)
+{
+    gert::StorageShape mean = {{4, 256}, {4, 256}};
+    InitErrMgr();
+    EXPECT_EQ(RunSbngsTilingCase(mean, ge::DT_FLOAT, 0.1f, 1e-5f, 48, "eps"), ge::GRAPH_FAILED);
+    ExpectFormalAttrError("the required attr eps is missing in the tiling context");
+}
+
 TEST_F(SyncBatchNormGatherStatsFusedTiling, err_eps_not_positive_ez0026)
 {
     gert::StorageShape mean = {{4, 256}, {4, 256}};
@@ -335,10 +399,10 @@ TEST_F(SyncBatchNormGatherStatsFusedTiling, err_eps_not_positive_ez0026)
     EXPECT_ERROR_CODE("EZ0026");
 }
 
-TEST_F(SyncBatchNormGatherStatsFusedTiling, err_core_num_zero_ez1008)
+TEST_F(SyncBatchNormGatherStatsFusedTiling, err_core_num_zero_ez9999)
 {
     gert::StorageShape mean = {{4, 256}, {4, 256}};
     InitErrMgr();
     EXPECT_EQ(RunSbngsTilingCase(mean, ge::DT_FLOAT, 0.1f, 1e-5f, 0), ge::GRAPH_FAILED);
-    EXPECT_ERROR_CODE("EZ1008");
+    EXPECT_ERROR_CODE("EZ9999");
 }
