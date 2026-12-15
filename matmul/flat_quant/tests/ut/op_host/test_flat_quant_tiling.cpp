@@ -1646,8 +1646,9 @@ TEST_F(FlatQuantTiling, 910d_flat_quant_mxfp4_tiling_008)
 } // namespace
 
 // ============================================================================
-// Error code verification UT for E*9*** remediation (2026-10-21)
-// Reads ErrorManager output only for FlatQuantTiling; asserts no EZ9999.
+// ErrorManager capture channel self-check: reporting, consuming reads and
+// re-reporting all work (internal EZ9999 is a legitimate code for
+// internal-state failures since the 2026-12 error-code remediation).
 // ============================================================================
 namespace {
 bool HasFlatQuantError(const std::vector<error_message::ErrMsgRawItem>& errors, const std::string& code)
@@ -1678,45 +1679,141 @@ TEST_F(FlatQuantTiling, error_capture_channel_self_check)
 
     EXPECT_EQ(error_message::ReportUserDefinedErrMsg("EU0000", "%s", marker.c_str()), 0);
     EXPECT_EQ(error_message::ReportInnerErrMsg(__FILE__, __FUNCTION__, __LINE__, "EZ9999", "%s", marker.c_str()), 0);
-    // Consume the deliberate EZ9999 here so the listener only checks unexpected errors.
+    // Consume the deliberate EZ9999 here, then verify the channel still observes later reports.
     const auto subsequentErrors = error_message::GetErrMgrRawErrorMessages();
     EXPECT_TRUE(HasFlatQuantError(subsequentErrors, "EU0000"));
     EXPECT_TRUE(HasFlatQuantError(subsequentErrors, "EZ9999"))
-        << "EZ9999 guard stopped observing reports after an ordinary error or a consuming read";
+        << "error capture stopped observing reports after an ordinary error or a consuming read";
 }
 
-class FLAT_QUANTNoEz9999Check : public testing::EmptyTestEventListener {
-public:
-    void OnTestStart(const testing::TestInfo& test_info) override
-    {
-        if (std::string(test_info.test_suite_name()) != "FlatQuantTiling") {
-            return;
-        }
-        savedContext_ = error_message::GetErrMgrContext();
-        auto context = savedContext_;
-        context.work_stream_id = reinterpret_cast<std::uintptr_t>(this);
-        // Reporting initializes ErrorManager lazily in its default INTERNAL_MODE.
-        // Use a private context without changing the process-wide error mode.
-        error_message::SetErrMgrContext(context);
-        (void)error_message::GetErrMgrRawErrorMessages();
-    }
-    void OnTestEnd(const testing::TestInfo& test_info) override
-    {
-        if (std::string(test_info.test_suite_name()) != "FlatQuantTiling") {
-            return;
-        }
-        const auto errors = error_message::GetErrMgrRawErrorMessages();
-        error_message::SetErrMgrContext(savedContext_);
-        if (HasFlatQuantError(errors, "EZ9999")) {
-            ADD_FAILURE() << "EZ9999 captured during test [" << test_info.name() << "] in " << test_info.file();
-        }
-    }
-
-private:
-    error_message::ErrorManagerContext savedContext_;
-};
-static const auto _inst_FLAT_QUANT = []() {
-    testing::UnitTest::GetInstance()->listeners().Append(new FLAT_QUANTNoEz9999Check());
-    return 0;
-}();
 } // namespace
+
+TEST_F(FlatQuantTiling, err_tiling_group_list_unsupported_on_dav3510)
+{
+    // ascend950 系不支持 group_list: 用户可感知的输入校验失败, 上报 EZ3002(注册项含完整 Solution)
+    gert::StorageShape x_shape = {{16, 64, 64}, {16, 64, 64}};
+    gert::StorageShape kronecker_p1_shape = {{64, 64}, {64, 64}};
+    gert::StorageShape kronecker_p2_shape = {{64, 64}, {64, 64}};
+    gert::StorageShape group_list_shape = {{8}, {8}};
+    gert::StorageShape out_shape = {{16, 64, 64}, {16, 64, 64}};
+    gert::StorageShape quant_scale_shape = {{16}, {16}};
+
+    string compile_info_string = R"({
+                                        "hardware_info": {
+                                            "BT_SIZE": 0,
+                                            "load3d_constraints": "1",
+                                            "Intrinsic_fix_pipe_l0c2out": false,
+                                            "Intrinsic_data_move_l12ub": true,
+                                            "Intrinsic_data_move_l0c2ub": true,
+                                            "Intrinsic_data_move_out2l1_nd2nz": false,
+                                            "UB_SIZE": 196608,
+                                            "L2_SIZE": 33554432,
+                                            "L1_SIZE": 524288,
+                                            "L0A_SIZE": 65536,
+                                            "L0B_SIZE": 65536,
+                                            "L0C_SIZE": 131072,
+                                            "CORE_NUM": 48
+                                        }
+                                    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    struct FlatQuantCompileInfo {
+        int64_t aicNum = 24;
+        int64_t aivNum = 48;
+        NpuArch npuArch = NpuArch::DAV_3510; // David 家族不支持 group_list
+    } compile_info;
+
+    std::string op_type("FlatQuant");
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+
+    auto param = gert::TilingData::CreateCap(8192);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    ASSERT_NE(param, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("FlatQuant")
+                      .NodeIoNum(4, 2)
+                      .IrInstanceNum({1, 1, 1, 1})
+                      .InputShapes({&x_shape, &kronecker_p1_shape, &kronecker_p2_shape, &group_list_shape})
+                      .OutputShapes({&out_shape, &quant_scale_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeAttrs({{"clip_ratio", Ops::NN::AnyValue::CreateFrom<float>(1.0)},
+                                  {"dst_dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(ge::DT_INT4)},
+                                  {"dst_type_max", Ops::NN::AnyValue::CreateFrom<float>(0.0)},
+                                  {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT4, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+TEST_F(FlatQuantTiling, err_tiling_prepare_core_num_zero)
+{
+    // TilingPrepare 阶段 CORE_NUM=0 -> AIC 核数为 0 的内部状态类失败 -> OP_LOGE 自带 EZ9999 内部错误码
+    string compile_info_string = R"({
+                                        "hardware_info": {
+                                            "BT_SIZE": 0,
+                                            "load3d_constraints": "1",
+                                            "Intrinsic_fix_pipe_l0c2out": false,
+                                            "Intrinsic_data_move_l12ub": true,
+                                            "Intrinsic_data_move_l0c2ub": true,
+                                            "Intrinsic_data_move_out2l1_nd2nz": false,
+                                            "UB_SIZE": 196608,
+                                            "L2_SIZE": 33554432,
+                                            "L1_SIZE": 524288,
+                                            "L0A_SIZE": 65536,
+                                            "L0B_SIZE": 65536,
+                                            "L0C_SIZE": 131072,
+                                            "CORE_NUM": 0
+                                        }
+                                    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    struct {
+        int64_t aicNum = 0;
+        int64_t aivNum = 0;
+        NpuArch npuArch = NpuArch::DAV_2201;
+    } compile_info;
+
+    std::string op_type("FlatQuant");
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+
+    EXPECT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
+}

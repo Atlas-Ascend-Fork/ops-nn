@@ -20,12 +20,12 @@
 
 namespace optiling {
 using namespace Ops::NN::OpTiling;
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常/策略失败)统一上报EZ1008, 不再生成EZ9999内部码
+// Tiling阶段内部状态类失败(框架对象为空/平台信息异常/策略失败)统一走 OP_LOGE 自带的 EZ9999 内部错误码上报，
+// 不占用用户错误码段(EZ1008 注册项缺 Possible Cause/Symptom，用户无法闭环)。
+// 用户可感知的输入校验路径(OP_LOGE_FOR_INVALID_* 宏族)保持不变。
 static void ReportTilingStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "AdaLayerNorm", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE(opName != nullptr ? opName : "AdaLayerNorm", "%s", reason.c_str());
 }
 
 constexpr int32_t INPUT_TENSOR_NUM = 3;
@@ -137,7 +137,8 @@ ge::graphStatus AdaLayerNormTiling::RunBigKernelTiling()
     OP_CHECK_IF(compileInfo == nullptr,
                 ReportTilingStageError(
                     tilingContext->GetNodeName(),
-                    "GetPlatformInfo: compile info is null; check the SoC-specific OPP package and its loading logs"),
+                    "the compile info of the current SoC is unavailable; check that the OPP package matching the SoC "
+                    "is installed and loaded correctly"),
                 return ge::GRAPH_FAILED);
     int32_t coreNumPlatform = compileInfo->coreNum;
     int32_t needCoreNum = SplitCore(coreNumPlatform, compileInfo->isRegBase);
@@ -272,7 +273,8 @@ static ge::graphStatus TilingPrepareTiling(gert::TilingParseContext* context)
     OP_CHECK_IF(compileInfo == nullptr,
                 ReportTilingStageError(
                     context->GetNodeName(),
-                    "GetCompiledInfo: compile info is null; check the SoC-specific OPP package and its loading logs"),
+                    "the compile info of the current SoC is unavailable; check that the OPP package matching the SoC "
+                    "is installed and loaded correctly"),
                 return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
@@ -282,9 +284,10 @@ static ge::graphStatus TilingPrepareTiling(gert::TilingParseContext* context)
     compileInfo->isRegBase = IsRegbaseSocVersion(context);
 
     OP_TILING_CHECK(compileInfo->coreNum <= 0,
-                    ReportTilingStageError(context->GetNodeName(), "GetCoreNumAiv returned " +
-                                                                       std::to_string(compileInfo->coreNum) +
-                                                                       "; check the platform info and SoC"),
+                    ReportTilingStageError(context->GetNodeName(),
+                                           "the AIV core count (" + std::to_string(compileInfo->coreNum) +
+                                               ") reported by the platform is invalid; check the SoC and OPP package "
+                                               "installation"),
                     return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

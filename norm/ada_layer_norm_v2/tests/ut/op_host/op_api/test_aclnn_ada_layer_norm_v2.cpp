@@ -64,3 +64,36 @@ TEST_F(l2_ada_layer_norm_v2_test, ascend910B2_param_invalid)
     CommonTest({4, 16, 128}, {4, 128}, {128}, {4, 4, 128}, {4, 16, 1}, ACL_FLOAT, ACLNN_ERR_PARAM_INVALID);
     CommonTest({4, 16, 128}, {4, 128}, {128}, {4, 16, 128}, {4, 16, 128}, ACL_FLOAT, ACLNN_ERR_PARAM_INVALID);
 }
+TEST_F(l2_ada_layer_norm_v2_test, ascend910B2_param_nullptr)
+{
+    // 必选入参/出参为空指针: 校验走 CheckNotNull, 上报 EZ0004(注册项含可执行 Solution)
+    auto x = TensorDesc({4, 16, 128}, ACL_FLOAT, ACL_FORMAT_NCL);
+    auto scale = TensorDesc({4, 128}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto shift = TensorDesc({4, 128}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto weight = TensorDesc({128}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto bias = TensorDesc({128}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({4, 16, 128}, ACL_FLOAT, ACL_FORMAT_NCL);
+    auto mean = TensorDesc({4, 16, 1}, ACL_FLOAT, ACL_FORMAT_NCL);
+    auto rstd = TensorDesc({4, 16, 1}, ACL_FLOAT, ACL_FORMAT_NCL);
+    uint64_t workspace_size = 0;
+
+    // x nullptr
+    auto ut1 = OP_API_UT(aclnnAdaLayerNormV2, INPUT((aclTensor*)nullptr, scale, shift, weight, bias, 0.00001),
+                         OUTPUT(out, mean, rstd));
+    EXPECT_EQ(ut1.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_NULLPTR);
+
+    // scale nullptr
+    auto ut2 = OP_API_UT(aclnnAdaLayerNormV2, INPUT(x, (aclTensor*)nullptr, shift, weight, bias, 0.00001),
+                         OUTPUT(out, mean, rstd));
+    EXPECT_EQ(ut2.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_NULLPTR);
+
+    // shift nullptr
+    auto ut3 = OP_API_UT(aclnnAdaLayerNormV2, INPUT(x, scale, (aclTensor*)nullptr, weight, bias, 0.00001),
+                         OUTPUT(out, mean, rstd));
+    EXPECT_EQ(ut3.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_NULLPTR);
+
+    // out nullptr
+    auto ut4 = OP_API_UT(aclnnAdaLayerNormV2, INPUT(x, scale, shift, weight, bias, 0.00001),
+                         OUTPUT((aclTensor*)nullptr, mean, rstd));
+    EXPECT_EQ(ut4.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_NULLPTR);
+}

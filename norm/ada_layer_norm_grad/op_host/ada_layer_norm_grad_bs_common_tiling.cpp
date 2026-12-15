@@ -16,14 +16,6 @@
 #include "ada_layer_norm_grad_tiling.h"
 
 namespace optiling {
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常/策略失败)统一上报EZ1008, 不再生成EZ9999内部码
-static void ReportTilingStageError(const char* opName, const std::string& reason)
-{
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "AdaLayerNormGrad", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
-}
-
 static const int64_t MERGE_BS_COMMON_LNG_BLOCK_BYTES = 32;
 static const int64_t MERGE_BS_COMMON_LNG_B32_DTYPE_SIZE = 4;
 static const int64_t MERGE_BS_COMMON_LNG_B16_ALIGN_FACTOR = 16;
@@ -91,9 +83,13 @@ ge::graphStatus AdaLayerNormGradMergeBSCommonTiling::DoOpTiling()
 
     // calculate ub tiling, row split ub
     int64_t ubFormer = CalculateUbFormer();
+    // 行长(归一化维乘积)超过可用 UB 属用户可感知/可修复的输入校验，走正式注册码 EZ0012
+    // (注册项含完整 Solution)，报错携带实际值与用户侧处理动作
     OP_CHECK_IF((ubFormer <= 0),
-                ReportTilingStageError(context_->GetNodeName(), "DoOpTiling: ubFormer is " + std::to_string(ubFormer) +
-                                                                    "; the remaining UB cannot fit one row of data"),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context_->GetNodeName(), "x", std::to_string(col_).c_str(),
+                    "the normalized dims of x are too large for the available UB; reduce the input size or use a "
+                    "supported input shape"),
                 return ge::GRAPH_FAILED);
     int64_t ubLoopOfFormerBlock = Ops::Base::CeilDiv(blockFormer, ubFormer);
     int64_t ubLoopOfTailBlock = Ops::Base::CeilDiv(blockTail, ubFormer);
