@@ -31,10 +31,11 @@ public:
     __aicore__ inline void Init(GM_ADDR x, GM_ADDR attenMask, GM_ADDR bias, GM_ADDR y)
     {
         if (GetBlockIdx() < tilingData->tailStartCoreIdx) {
-            offset = GetBlockIdx() * tilingData->singleCoreSize;
+            offset = static_cast<int64_t>(GetBlockIdx()) * tilingData->singleCoreSize;
             batchSize = tilingData->singleCoreSize;
         } else {
-            offset = GetBlockIdx() * (tilingData->singleCoreSize - 1) + tilingData->tailStartCoreIdx;
+            offset = static_cast<int64_t>(GetBlockIdx()) * (tilingData->singleCoreSize - 1) +
+                     tilingData->tailStartCoreIdx;
             batchSize = tilingData->singleCoreSize - 1;
         }
 
@@ -83,7 +84,8 @@ private:
 private:
     TPipe pipe;
     TQue<QuePosition::VECOUT, 1> vecOutQueue;
-    uint32_t offset, batchSize;
+    int64_t offset;
+    uint32_t batchSize;
     uint32_t stackNum, loopCount, loopTailSize, typeSize;
     GlobalTensor<T> yGm;
     const MaskedSoftmaxWithRelPosBiasTilingData* __restrict__ tilingData;

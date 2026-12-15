@@ -32,10 +32,11 @@ public:
     {
         int64_t offset = 0;
         if (GetBlockIdx() < tilingData->tailStartCoreIdx) {
-            offset = GetBlockIdx() * tilingData->singleCoreSize;
+            offset = static_cast<int64_t>(GetBlockIdx()) * tilingData->singleCoreSize;
             batchSize = tilingData->singleCoreSize;
         } else {
-            offset = GetBlockIdx() * (tilingData->singleCoreSize - 1) + tilingData->tailStartCoreIdx;
+            offset = static_cast<int64_t>(GetBlockIdx()) * (tilingData->singleCoreSize - 1) +
+                     tilingData->tailStartCoreIdx;
             batchSize = tilingData->singleCoreSize - 1;
         }
         if (batchSize == 0) {
