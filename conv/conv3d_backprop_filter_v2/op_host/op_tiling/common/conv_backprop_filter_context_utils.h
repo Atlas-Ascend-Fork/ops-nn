@@ -60,15 +60,11 @@ struct Conv3dBpFilterV2RunInfo {
     int32_t dilation_d;
     int32_t ci1; // another input channels parameter
 
-    uint64_t bl1_bound;             // buffer limit 1 bound, tiling结果的衍生参数，不建议放在这里
-    int32_t batch_dout_single_core; // batch*dout per core, tiling结果的衍生参数，不建议放在这里
     int32_t groups;
     int32_t mag_factor;
 
     // Tiling parameters
     uint32_t k0;
-    uint32_t m0;
-    uint32_t n0;
     uint32_t hf32Flag;
 
     ge::DataType a_dtype = ge::DT_FLOAT16;
@@ -77,7 +73,6 @@ struct Conv3dBpFilterV2RunInfo {
     int32_t a_dtype_bytes = 2;
     int32_t b_dtype_bytes = 2;
     int32_t c_dtype_bytes = 2;
-    uint32_t core_num;
     OutputPadding output_padding;
 };
 

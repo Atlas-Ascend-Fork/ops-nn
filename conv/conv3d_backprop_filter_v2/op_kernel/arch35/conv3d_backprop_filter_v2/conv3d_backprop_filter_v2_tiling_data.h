@@ -18,6 +18,8 @@
 namespace AscendC {
 namespace conv_bp_v2_kernel {
 struct TConv3DDwTiling {
+    // batch * dout 方向的单核分块数, 可达 2^32 及以上, 不能收窄为 32 位; 放在最前保证 8 字节对齐
+    uint64_t singleCoreBatchDout = 1;
     uint32_t batch = 1;
     uint32_t cin = 1;
     uint32_t cout = 1;
@@ -32,53 +34,48 @@ struct TConv3DDwTiling {
     uint32_t dk = 1;
     uint32_t hk = 1;
     uint32_t wk = 1;
-    uint32_t group = 1;
-    uint32_t realGroup = 1;
     uint32_t strideD = 1;
     uint32_t strideH = 1;
     uint32_t strideW = 1;
     uint32_t padFront = 1;
-    uint32_t padBack = 1;
     uint32_t padUp = 1;
-    uint32_t padDown = 1;
     uint32_t padLeft = 1;
     uint32_t padRight = 1;
     uint32_t dilationD = 1;
     uint32_t dilationH = 1;
     uint32_t dilationW = 1;
-    uint32_t channelSize = 1;
-    uint32_t al0Pbuffer = 1;
-    uint32_t bl0Pbuffer = 1;
-    uint32_t cl0Pbuffer = 1;
-    uint32_t al1Pbuffer = 1;
-    uint32_t bl1Pbuffer = 1;
-    uint32_t baseM = 1;
-    uint32_t baseK = 1;
-    uint32_t baseN = 1;
-    uint32_t m0 = 1;
-    uint32_t k0 = 1;
-    uint32_t n0 = 1;
-    uint32_t stepKa = 1;
-    uint32_t stepKb = 1;
-    uint32_t iterateOrder = 1;
     uint32_t bl1Bound = 1;
     uint32_t al1Bound = 1;
-    uint32_t hf32Flag = 1;
-    uint32_t singleCoreDk = 1;
-    uint32_t singleCoreGroup = 1;
-    uint32_t singleCoreCout = 1;
     uint32_t singleCoreHo = 1;
     uint32_t splitWo = 128;
-    uint32_t streamkType = 1;
-    uint32_t coreNum = 1;
-    uint32_t singleCoreM = 1;
     uint32_t singleCoreN = 1;
     uint32_t singleCoreK = 1;
-    uint64_t singleCoreBatch = 1;
-    uint64_t singleCoreCin = 1;
-    uint64_t singleCoreBatchDout = 1;
+    uint16_t group = 1;
+    uint16_t realGroup = 1;
+    uint16_t baseM = 1;
+    uint16_t baseK = 1;
+    uint16_t baseN = 1;
+    uint16_t singleCoreCout = 1;
+    uint16_t singleCoreM = 1;
+    uint16_t singleCoreCin = 1;
+    uint16_t coreNum = 1;
+    uint8_t channelSize = 1;
+    uint8_t al0Pbuffer = 1;
+    uint8_t bl0Pbuffer = 1;
+    uint8_t cl0Pbuffer = 1;
+    uint8_t al1Pbuffer = 1;
+    uint8_t bl1Pbuffer = 1;
+    uint8_t m0 = 1;
+    uint8_t k0 = 1;
+    uint8_t n0 = 1;
+    uint8_t stepKa = 1;
+    uint8_t stepKb = 1;
+    uint8_t iterateOrder = 1;
+    uint8_t hf32Flag = 0;
+    uint8_t streamkType = 1;
     // host 计算的非切分 W 窗口修正标志（!isSplitWo_ && b1NaturalW != wo），kernel 直接消费
-    uint64_t needWWindow = 0;
+    uint8_t needWWindow = 0;
+    uint8_t rsv[7] = {0}; // reserved, keep zero; 补齐到 168 B (PostTiling 校验 size % 8 == 0)
 };
 
 struct Conv3DBackpropFilterV2TilingData {

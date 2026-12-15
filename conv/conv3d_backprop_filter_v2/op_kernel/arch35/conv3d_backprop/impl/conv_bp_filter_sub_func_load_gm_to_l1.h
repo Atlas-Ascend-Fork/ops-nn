@@ -101,7 +101,7 @@ __aicore__ inline void LoadToA1(Intf* self, bool cachePosA1, uint64_t kaIdx, con
     auto l1UseKa_ = (kaStepIdx + 1 == DivCeil(self->ctx.kIter_, self->ctx.tiling_->stepKa)) ?
                         self->ctx.singleShapeHo_ * self->ctx.singleShapeWo_ -
                             kaStepIdx * self->ctx.tiling_->stepKa * self->ctx.tiling_->baseK :
-                        self->ctx.tiling_->stepKa * self->ctx.tiling_->baseK;
+                        static_cast<uint32_t>(self->ctx.tiling_->stepKa) * self->ctx.tiling_->baseK;
     a1Params.alignedL1UseKa = ShiftCeilChannelSize<Intf>(l1UseKa_, self->ctx.tiling_->k0) * self->ctx.tiling_->k0;
 
     if constexpr (IsSameType<typename Intf::SrcT, float>::value) {

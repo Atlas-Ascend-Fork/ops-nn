@@ -82,7 +82,7 @@ static __aicore__ inline void SplitWLoadToA1Dn2Nz(Intf* self, uint64_t kaIdx, co
                                 self->ctx.tiling_->m0;
     dn2NzParams.dstNzNStride = 1;
     // NDC1HWC0排布，Matrix数量配置的是H轴，目的Matrix间隔为W*C0，即nValue * k0;
-    dn2NzParams.dstNzMatrixStride = dn2NzParams.nValue * self->ctx.tiling_->k0;
+    dn2NzParams.dstNzMatrixStride = static_cast<uint32_t>(dn2NzParams.nValue) * self->ctx.tiling_->k0;
     // 由于切wo存在多搬情况，需要修正alignedL1UseKa,防止load2d时计算的src_stride错误
     a1Params.alignedL1UseKa = dn2NzParams.dstNzC0Stride;
 }
@@ -208,7 +208,7 @@ static __aicore__ inline void SplitWLoadToA1Nd2Nz(Intf* self, uint64_t kaIdx, co
                                 self->ctx.tiling_->m0;
     nd2NzParams.dstNzNStride = 1;
     // NDC1HWC0排布，Matrix数量配置的是H轴，目的Matrix间隔为W*C0，即nValue * k0;
-    nd2NzParams.dstNzMatrixStride = nd2NzParams.nValue * self->ctx.tiling_->k0;
+    nd2NzParams.dstNzMatrixStride = static_cast<uint32_t>(nd2NzParams.nValue) * self->ctx.tiling_->k0;
     // 由于切wo存在多搬情况，需要修正alignedL1UseKa,防止load2d时计算的src_stride错误
     a1Params.alignedL1UseKa = nd2NzParams.dstNzC0Stride;
 }

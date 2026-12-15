@@ -269,9 +269,11 @@ struct UpdateMNIdx {
             out2L1Params.isFreeBL1 = true;
         } else {
             bool kIterCeilStepKaGreaterAl1Pbuffer = self->ctx.kIter_ >
-                                                    self->ctx.tiling_->stepKa * self->ctx.tiling_->al1Pbuffer;
+                                                    static_cast<uint64_t>(self->ctx.tiling_->stepKa) *
+                                                        self->ctx.tiling_->al1Pbuffer;
             bool kIterCeilStepKbGreaterBl1Pbuffer = self->ctx.kIter_ >
-                                                    self->ctx.tiling_->stepKb * self->ctx.tiling_->bl1Pbuffer;
+                                                    static_cast<uint64_t>(self->ctx.tiling_->stepKb) *
+                                                        self->ctx.tiling_->bl1Pbuffer;
             out2L1Params.isLoad2L1A = kIterCeilStepKaGreaterAl1Pbuffer || self->ctx.singleShapeBatch_ > 1;
             out2L1Params.isFreeAL1 = out2L1Params.isLoad2L1A;
             out2L1Params.isLoad2L1B = kIterCeilStepKbGreaterBl1Pbuffer || self->ctx.singleShapeBatch_ > 1;

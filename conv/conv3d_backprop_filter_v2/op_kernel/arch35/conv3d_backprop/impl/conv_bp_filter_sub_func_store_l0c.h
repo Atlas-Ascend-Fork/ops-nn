@@ -35,7 +35,8 @@ static __aicore__ inline void LoadL0c2GmDkhkwkEqOne(Intf* self, const GlobalTens
     bool tailCinExist = (self->ctx.singleShapeCin_ & 0xF) != 0;
     CalcL0cParams(self, tailCinExist);
 
-    int64_t dstOffset = self->ctx.curMIdx_ * self->ctx.tiling_->baseM * self->ctx.dhwK_ * self->ctx.cinG_ +
+    int64_t dstOffset = static_cast<int64_t>(self->ctx.curMIdx_) * self->ctx.tiling_->baseM * self->ctx.dhwK_ *
+                            self->ctx.cinG_ +
                         self->ctx.curNIdx_ * self->ctx.tiling_->baseN * self->ctx.tiling_->dk;
 
     // the problem is simplified to (ci1, co1, co0, ci0) -> (co, ci) NZ2ND
@@ -70,7 +71,7 @@ template <class Intf>
 static __aicore__ inline void LoadL0c2GmDkhkwkEqOneNz2DHWCN(Intf* self, const GlobalTensor<typename Intf::DstT>& output,
                                                             LocalTensor<typename Intf::L0cT>& l0c)
 {
-    int64_t dstOffset = self->ctx.curMIdx_ * self->ctx.tiling_->baseM +
+    int64_t dstOffset = static_cast<int64_t>(self->ctx.curMIdx_) * self->ctx.tiling_->baseM +
                         self->ctx.curNIdx_ * self->ctx.tiling_->baseN * self->ctx.tiling_->cout;
 
     // the problem is simplified to (ci1, co1, co0, ci0) -> (ci, co) NZ2DN
@@ -112,7 +113,8 @@ static __aicore__ inline void LoadL0c2GmBaseNUndivided(Intf* self, const GlobalT
 
     AscendC::FixpipeParamsArch3510<CO2Layout::COLUMN_MAJOR> fixPipeParams;
     uint64_t nValueSum = 0;
-    int64_t dstOffset = self->ctx.curMIdx_ * self->ctx.tiling_->baseM * self->ctx.cinG_ * self->ctx.dhwK_;
+    int64_t dstOffset = static_cast<int64_t>(self->ctx.curMIdx_) * self->ctx.tiling_->baseM * self->ctx.cinG_ *
+                        self->ctx.dhwK_;
     uint32_t c1hkwk = ShiftDivM0(self->ctx.baseUseN_, baseCin);
     uint64_t c1hkwkPlusHead = c1hkwk + self->ctx.head_;
     uint64_t baseNIter = Ceil((c1hkwkPlusHead >= self->ctx.hwK_) ? c1hkwkPlusHead - self->ctx.hwK_ : 0,
@@ -177,7 +179,8 @@ static __aicore__ inline void LoadL0c2GmBaseNUndividedNz2Nd(Intf* self, const Gl
 
     AscendC::FixpipeParamsArch3510<CO2Layout::ROW_MAJOR> fixPipeParams;
     uint64_t nValueSum = 0;
-    int64_t dstOffset = self->ctx.curMIdx_ * self->ctx.tiling_->baseM * self->ctx.cinG_ * self->ctx.dhwK_;
+    int64_t dstOffset = static_cast<int64_t>(self->ctx.curMIdx_) * self->ctx.tiling_->baseM * self->ctx.cinG_ *
+                        self->ctx.dhwK_;
     uint32_t c1hkwk = ShiftDivM0(self->ctx.baseUseN_, baseCin);
     uint64_t c1hkwkPlusHead = c1hkwk + self->ctx.head_;
     uint64_t baseNIter = Ceil((c1hkwkPlusHead >= self->ctx.hwK_) ? c1hkwkPlusHead - self->ctx.hwK_ : 0,
@@ -239,7 +242,7 @@ static __aicore__ inline void LoadL0c2GmBaseNUndividedNz2DHWCN(Intf* self,
 
     AscendC::FixpipeParamsArch3510<CO2Layout::COLUMN_MAJOR> fixPipeParams;
     uint64_t nValueSum = 0;
-    int64_t dstOffset = self->ctx.curMIdx_ * self->ctx.tiling_->baseM;
+    int64_t dstOffset = static_cast<int64_t>(self->ctx.curMIdx_) * self->ctx.tiling_->baseM;
     uint32_t c1hkwk = ShiftDivM0(self->ctx.baseUseN_, baseCin);
     uint64_t c1hkwkPlusHead = c1hkwk + self->ctx.head_;
     uint64_t baseNIter = Ceil((c1hkwkPlusHead >= self->ctx.hwK_) ? c1hkwkPlusHead - self->ctx.hwK_ : 0,
@@ -302,7 +305,8 @@ static __aicore__ inline void LoadL0c2GmNormal(Intf* self, const GlobalTensor<ty
     bool tailCinExist = (self->ctx.singleShapeCin_ & 0xF) != 0;
     CalcL0cParams(self, tailCinExist);
 
-    int64_t dstOffset = self->ctx.curMIdx_ * self->ctx.tiling_->baseM * self->ctx.dhwK_ * self->ctx.cinG_ +
+    int64_t dstOffset = static_cast<int64_t>(self->ctx.curMIdx_) * self->ctx.tiling_->baseM * self->ctx.dhwK_ *
+                            self->ctx.cinG_ +
                         (self->ctx.curNIdx_ % self->ctx.cinHkWkLoop_) *
                             Ceil(self->ctx.tiling_->baseN, self->ctx.curSingleCoreDk_) * self->ctx.tiling_->dk +
                         (self->ctx.curNIdx_ / self->ctx.cinHkWkLoop_) * self->ctx.curSingleCoreDk_ * self->ctx.hwK_;
@@ -356,7 +360,8 @@ static __aicore__ inline void LoadL0c2GmNormalNz2Nd(Intf* self, const GlobalTens
     CalcL0cParams(self, tailCinExist);
 
     uint32_t curCin = Ceil(self->ctx.tiling_->baseN, self->ctx.curSingleCoreDk_ * self->ctx.hwK_);
-    int64_t dstOffset = self->ctx.curMIdx_ * self->ctx.tiling_->baseM * self->ctx.dhwK_ * self->ctx.cinG_ +
+    int64_t dstOffset = static_cast<int64_t>(self->ctx.curMIdx_) * self->ctx.tiling_->baseM * self->ctx.dhwK_ *
+                            self->ctx.cinG_ +
                         (self->ctx.curNIdx_ % self->ctx.cinHkWkLoop_) * curCin +
                         (self->ctx.curNIdx_ / self->ctx.cinHkWkLoop_) * self->ctx.curSingleCoreDk_ * self->ctx.hwK_ *
                             self->ctx.cinG_;
@@ -404,7 +409,7 @@ static __aicore__ inline void LoadL0c2GmNormalNz2DHWCN(Intf* self, const GlobalT
                                                        LocalTensor<typename Intf::L0cT>& l0c)
 {
     uint32_t curCin = Ceil(self->ctx.tiling_->baseN, self->ctx.curSingleCoreDk_ * self->ctx.hwK_);
-    int64_t dstOffset = self->ctx.curMIdx_ * self->ctx.tiling_->baseM +
+    int64_t dstOffset = static_cast<int64_t>(self->ctx.curMIdx_) * self->ctx.tiling_->baseM +
                         (self->ctx.curNIdx_ % self->ctx.cinHkWkLoop_) * curCin * self->ctx.tiling_->cout +
                         (self->ctx.curNIdx_ / self->ctx.cinHkWkLoop_) * self->ctx.curSingleCoreDk_ * self->ctx.hwK_ *
                             self->ctx.cinG_ * self->ctx.tiling_->cout;

@@ -32,11 +32,6 @@ using namespace Ops::NN::Optiling;
 using namespace AscendC;
 
 struct TilingValueDwArch35 {
-    uint32_t singleCoreBatch;
-    uint32_t singleCoreGroup;
-    uint32_t singleCoreDk;
-    uint32_t singleCoreCout;
-    uint64_t singleCoreCin;
     uint32_t singleCoreHo;
     uint32_t al0Pbuffer;
     uint32_t bl0Pbuffer;
@@ -49,7 +44,6 @@ struct TilingValueDwArch35 {
     uint32_t stepKa;
     uint32_t stepKb;
     uint32_t iterateOrder;
-    uint32_t bl1Bound;
     uint32_t al1Bound;
 };
 
@@ -203,7 +197,7 @@ protected:
 
     void PrintBasickBlockTilingData();
 
-    bool PrintInputsAttrs(conv_bp_v2_kernel::TConv3DDwTiling& tiling);
+    bool PrintInputsAttrs();
 
     void SetBasicBlockAttrsTiling();
 

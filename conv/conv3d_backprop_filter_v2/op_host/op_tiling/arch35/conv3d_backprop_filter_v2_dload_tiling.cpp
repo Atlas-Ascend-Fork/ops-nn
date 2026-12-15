@@ -196,7 +196,7 @@ ge::graphStatus Conv3DBackpropFilterV2DLoadTiling::DoOpTiling()
     // hf32Flag 显式写（基类 DoOpTiling 同款 runInfo 直传，本类 override 后须自写；
     // SetAttrTiling 只覆盖 stride/pad/dilation/realGroup）；singleCoreCin/Ho/Cout 为
     // DoLibApiTiling 派生量（baseN/hkwk/C0 与 singleCoreK/wo）
-    tilingData_.dwTiling.hf32Flag = runInfo_.hf32Flag; // 支持场景恒 1（cube_math_type==3）
+    tilingData_.dwTiling.hf32Flag = static_cast<uint8_t>(runInfo_.hf32Flag); // 支持场景恒 1（cube_math_type==3）
     return ge::GRAPH_SUCCESS;
 }
 

@@ -27,6 +27,7 @@
 #include "test_cube_util.h"
 #include "../../../../../common/op_host/op_tiling/conv_platform_util.h"
 #include "../../../../op_host/op_tiling/arch35/conv3d_backprop_filter_v2_stream_k_tiling.h"
+#include "../../../../op_host/op_tiling/common/conv_backprop_filter_tuning_tiling.h"
 
 using namespace std;
 using namespace ge;
@@ -271,8 +272,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      0,
-     "33 4 1152 4 1152 1 16 16 1 32 32 1 2 2 1 1 1 2 2 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 144 112 64 16 16 16 3 3 1 21504 "
-     "48384 0 1 1 144 16 16 1 32 144 64 256 1 0 16 0 9 0 0 0 "},
+     "9 0 33 4 1152 4 1152 1 16 16 1 32 32 1 2 2 1 2 2 0 0 0 0 1 1 1 21504 48384 16 16 64 256 65537 7340176 9437248 "
+     "1048720 34603040 33686018 51384336 16777475 0 0 "},
 
     {"conv_stdit_01_fp16_cv_ratio_1_to_1",
      "3510",
@@ -302,8 +303,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      0,
-     "33 4 1152 4 1152 1 16 16 1 32 32 1 2 2 1 1 1 2 2 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 144 112 64 16 16 16 3 3 1 21504 "
-     "48384 0 1 1 144 16 16 1 32 144 64 256 1 0 16 0 9 0 0 0 "},
+     "9 0 33 4 1152 4 1152 1 16 16 1 32 32 1 2 2 1 2 2 0 0 0 0 1 1 1 21504 48384 16 16 64 256 65537 7340176 9437248 "
+     "1048720 34603040 33686018 51384336 16777475 0 0 "},
 
     {"conv_stdit_01_fp16_cv_ratio_bad",
      "3510",
@@ -393,8 +394,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      512,
-     "1 512 512 16 16 1 16 16 1 32 32 1 2 2 512 32 1 2 2 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 16 256 64 16 16 16 1 1 0 16384 "
-     "4096 0 1 1 16 16 16 0 32 16 64 256 1 0 16 0 1 0 0 0 "},
+     "1 0 1 512 512 16 16 1 16 16 1 32 32 1 2 2 1 2 2 0 0 0 0 1 1 1 16384 4096 16 16 64 256 2097664 16777232 "
+     "1048640 1048592 34603040 33686018 17829904 1 0 0 "},
 
     {"conv_stdit_01_group",
      "3510",
@@ -424,8 +425,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      0,
-     "1 4 1152 1 288 1 16 16 1 32 32 1 2 2 4 4 1 2 2 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 144 64 64 16 16 16 1 1 1 4096 9216 "
-     "0 1 1 144 4 16 2 32 144 64 64 1 0 16 0 1 0 0 0 "},
+     "1 0 1 4 1152 1 288 1 16 16 1 32 32 1 2 2 1 2 2 0 0 0 0 1 1 1 4096 9216 4 16 64 64 262148 4194448 9437248 "
+     "1048720 34603040 33686018 17829904 33554689 0 0 "},
 
     {"magvit_07_b16_deterministic",
      "3510",
@@ -455,8 +456,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      0,
-     "16 256 256 256 256 20 32 32 22 34 34 3 3 3 1 1 1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 1 2 2 256 64 144 16 16 16 7 7 0 "
-     "8704 114688 0 1 1 256 32 32 1 32 256 144 1024 1 0 16 0 160 0 0 0 "},
+     "160 0 16 256 256 256 256 20 32 32 22 34 34 3 3 3 1 1 1 0 0 0 0 1 1 1 8704 114688 32 32 144 1024 65537 4194560 "
+     "16777360 1048832 34603040 33685762 118493200 16777223 0 0 "},
 
     {"conv_NCDHW_vqvae_net_ID_1_modified_deterministic",
      "3510",
@@ -486,8 +487,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      0,
-     "1 128 128 128 128 17 64 64 17 129 129 1 3 3 1 1 1 2 2 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 128 64 144 16 16 16 8 8 0 "
-     "35088 65536 0 1 1 128 64 64 1 32 128 144 4096 1 0 16 0 5 0 0 0 "},
+     "5 0 1 128 128 128 128 17 64 64 17 129 129 1 3 3 1 2 2 0 0 0 0 1 1 1 35088 65536 64 64 144 4096 65537 4194432 "
+     "8388752 1048704 34603040 33686018 135270416 16777224 0 0 "},
 
     {"aclnnConvolutionBackward_bf16_NCDHW_convPlan1_000001_deterministic",
      "3510",
@@ -517,8 +518,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      0,
-     "1 256 256 256 256 6 66 66 8 128 128 4 4 4 1 1 2 2 2 3 3 3 3 3 3 1 1 1 16 2 2 1 2 2 256 64 256 16 16 16 6 6 0 "
-     "32768 98304 0 1 1 256 66 66 0 32 256 256 4356 1 0 16 0 6 0 0 0 "},
+     "6 0 1 256 256 256 256 6 66 66 8 128 128 4 4 4 2 2 2 3 3 3 3 1 1 1 32768 98304 66 66 256 4356 65537 4194560 "
+     "16777472 1048832 34603040 33685762 101715984 6 0 0 "},
 
     {"aclnnConvolutionBackward_bf16_NCDHW_convPlan1_000002_deterministic",
      "3510",
@@ -548,8 +549,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      0,
-     "1 128 256 128 256 4 64 64 4 64 64 1 1 1 1 1 1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 256 64 128 16 16 16 2 2 1 16384 "
-     "32768 0 1 1 256 2 64 2 32 256 128 128 1 0 128 0 4 0 0 0 "},
+     "4 0 1 128 256 128 256 4 64 64 4 64 64 1 1 1 1 1 1 0 0 0 0 1 1 1 16384 32768 2 64 128 128 65537 4194560 "
+     "16777344 8388864 34603040 33686018 34607120 33554690 0 0 "},
 
     {"aclnnConvolutionBackward_3DDW_conv_bfloat16_NCDHW_net_ID4403_0002_deterministic",
      "3510",
@@ -579,8 +580,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      0,
-     "2 4 1152 4 1152 16 17 23 16 34 46 1 2 2 1 1 1 2 2 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 144 112 64 16 16 16 4 4 1 30912 "
-     "64512 0 1 1 144 17 23 1 32 144 64 391 1 0 16 0 8 0 0 0 "},
+     "8 0 2 4 1152 4 1152 16 17 23 16 34 46 1 2 2 1 2 2 0 0 0 0 1 1 1 30912 64512 17 23 64 391 65537 7340176 "
+     "9437248 1048720 34603040 33686018 68161552 16777476 0 0 "},
 
     {"aclnnConvolutionBackward_3DDW_SplitW_001",
      "3510",
@@ -610,8 +611,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      24,
      0,
-     "1 4 2 4 2 5 4 539 15 4 539 12 3 3 1 1 3 1 1 4 5 6 6 6 6 1 6 6 16 2 2 2 2 2 16 112 144 16 16 16 8 8 0 42560 15360 "
-     "0 1 1 16 4 128 1 32 16 144 2156 1 0 16 0 3 0 0 0 "},
+     "3 0 1 4 2 4 2 5 4 539 15 4 539 12 3 3 3 1 1 4 6 6 6 1 6 6 42560 15360 4 128 144 2156 65537 7340048 1048720 "
+     "1048592 34603040 33686018 135270416 16777224 0 0 "},
 
     // NDHWC key=1
     {"3DDW_bfloat16_NDHWC_1_deterministic",
@@ -642,8 +643,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      28,
      0,
-     "2 224 128 224 128 1 28 28 1 28 28 1 1 1 1 1 1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 128 32 224 16 16 16 1 1 0 18816 "
-     "4096 0 1 1 128 1 28 2 32 128 224 28 1 0 224 0 2 0 0 0 "},
+     "2 0 2 224 128 224 128 1 28 28 1 28 28 1 1 1 1 1 1 0 0 0 0 1 1 1 18816 4096 1 28 224 28 65537 2097280 8388832 "
+     "14680192 34603040 33686018 17829904 33554433 0 0 "},
 
     // NDHWC KEY=3
     {"3DDW_bfloat16_NDHWC_2_deterministic",
@@ -674,8 +675,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      0,
-     "1 256 512 256 512 1 16 16 1 16 16 1 3 3 1 1 1 1 1 0 0 1 1 1 1 1 1 1 16 2 2 1 2 2 256 64 144 16 16 16 4 4 0 4608 "
-     "65536 0 1 1 256 16 16 0 32 256 144 256 1 0 16 0 1 0 0 0 "},
+     "1 0 1 256 512 256 512 1 16 16 1 16 16 1 3 3 1 1 1 0 1 1 1 1 1 1 4608 65536 16 16 144 256 65537 4194560 "
+     "16777360 1048832 34603040 33685762 68161552 4 0 0 "},
 
     // NDHWC FP32
     {"3DDW_float32_NDHWC_1_deterministic",
@@ -706,8 +707,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      28,
      0,
-     "2 224 128 224 128 1 28 28 1 28 28 1 1 1 1 1 1 1 1 0 0 0 0 0 0 1 1 1 8 2 2 2 2 2 128 32 224 16 8 16 1 1 0 18816 "
-     "4096 0 1 1 128 1 28 2 32 128 224 28 1 0 224 0 2 0 0 0 "},
+     "2 0 2 224 128 224 128 1 28 28 1 28 28 1 1 1 1 1 1 0 0 0 0 1 1 1 18816 4096 1 28 224 28 65537 2097280 8388832 "
+     "14680192 34078752 33686018 17827856 33554433 0 0 "},
 
     // NDHWC group
     {"3DDW_bfloat16_NDHWC_1_deterministic_group",
@@ -738,8 +739,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      24,
      0,
-     "1 720 720 120 120 1 16 16 1 16 16 1 1 1 6 6 1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 128 64 128 16 16 16 1 1 0 8192 "
-     "8192 0 1 1 128 4 16 2 32 128 128 64 1 0 128 0 1 0 0 0 "},
+     "1 0 1 720 720 120 120 1 16 16 1 16 16 1 1 1 1 1 1 0 0 0 0 1 1 1 8192 8192 4 16 128 64 393222 4194432 8388736 "
+     "8388736 34603040 33686018 17829904 33554433 0 0 "},
 
     // groupEnlarge does not allow to adjust baseBlock
     {"3DDW_group_enlarge_baseM80",
@@ -770,8 +771,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      17,
      512,
-     "17 14 78 14 78 1 1 240 1 1 240 1 1 1 2 1 1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 80 192 16 16 16 16 2 2 1 11520 "
-     "30720 0 1 1 80 1 240 1 32 80 16 240 1 0 16 0 1 0 0 0 "},
+     "1 0 17 14 78 14 78 1 1 240 1 1 240 1 1 1 1 1 1 0 0 0 0 1 1 1 11520 30720 1 240 16 240 65538 12582992 5242896 "
+     "1048656 34603040 33686018 34607120 16777474 0 0 "},
 
     // when batchdout=1 or howo=1, streamkType will set 0; after streamK template merge,
     // host uniformly emits TPL_STREAM_K (template id 0), no standalone MN_STREAM_K key
@@ -803,8 +804,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      1,
      0,
-     "1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 16 16 16 16 16 16 1 1 0 256 256 0 1 1 16 1 "
-     "1 0 32 16 16 1 1 0 16 0 1 0 0 0 "},
+     "1 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 1 1 1 256 256 1 1 16 1 65537 1048592 1048592 1048592 34603040 "
+     "33686018 17829904 1 0 0 "},
 
     {"aclnnConvolutionBackward_3DDW_DilationMin",
      "3510",
@@ -834,8 +835,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      11,
      0,
-     "1 1 1 1 1 1 11 11 1 12 12 1 2 2 1 1 1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 16 16 64 16 16 16 1 1 0 768 256 0 1 1 "
-     "16 1 11 2 32 16 64 11 1 0 16 0 1 0 0 0 "},
+     "1 0 1 1 1 1 1 1 11 11 1 12 12 1 2 2 1 1 1 0 0 0 0 1 1 1 768 256 1 11 64 11 65537 1048592 1048640 1048592 "
+     "34603040 33686018 17829904 33554433 0 0 "},
 
     {"aclnnConvolutionBackward_3DDW_DilationMax",
      "3510",
@@ -865,8 +866,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      11,
      0,
-     "1 1 1 1 1 1 11 11 1 12 12 1 2 2 1 1 1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 16 16 64 16 16 16 1 1 0 768 256 0 1 1 "
-     "16 1 11 2 32 16 64 11 1 0 16 0 1 0 0 0 "},
+     "1 0 1 1 1 1 1 1 11 11 1 12 12 1 2 2 1 1 1 0 0 0 0 1 1 1 768 256 1 11 64 11 65537 1048592 1048640 1048592 "
+     "34603040 33686018 17829904 33554433 0 0 "},
 
     {"aclnnConvolutionBackward_3DDW_DilationOver",
      "3510",
@@ -926,8 +927,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      2,
      0,
-     "1 1 1 1 1 1 2 300 1 3 301 1 2 2 1 1 1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 16 256 64 16 16 16 2 2 0 19264 8192 0 1 "
-     "1 16 1 300 2 32 16 64 300 1 0 16 0 1 0 0 0 "},
+     "1 0 1 1 1 1 1 1 2 300 1 3 301 1 2 2 1 1 1 0 0 0 0 1 1 1 19264 8192 1 300 64 300 65537 16777232 1048640 "
+     "1048592 34603040 33686018 34607120 33554434 0 0 "},
 
     {"aclnnConvolutionBackward_3DDW_StrideHMax",
      "3510",
@@ -957,8 +958,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      1,
      256,
-     "1 1 1 1 1 1 1 1 1 2147483646 1 1 1 1 1 1 1 2147483646 1 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 16 16 16 16 16 16 1 1 0 "
-     "256 256 0 1 1 16 1 1 0 32 16 16 1 1 0 16 0 1 0 0 0 "},
+     "1 0 1 1 1 1 1 1 1 1 1 2147483646 1 1 1 1 1 2147483646 1 0 0 0 0 1 1 1 256 256 1 1 16 1 65537 1048592 1048592 "
+     "1048592 34603040 33686018 17829904 1 0 0 "},
 
     {"aclnnConvolutionBackward_3DDW_StrideWMax",
      "3510",
@@ -988,8 +989,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      1,
      256,
-     "1 1 1 1 1 1 1 1 1 1 2147483646 1 1 1 1 1 1 1 2147483646 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 16 16 16 16 16 16 1 1 0 "
-     "256 256 0 1 1 16 1 1 0 32 16 16 1 1 0 16 0 1 0 0 0 "},
+     "1 0 1 1 1 1 1 1 1 1 1 1 2147483646 1 1 1 1 1 2147483646 0 0 0 0 1 1 1 256 256 1 1 16 1 65537 1048592 1048592 "
+     "1048592 34603040 33686018 17829904 1 0 0 "},
 
     {"aclnnConvolutionBackward_3DDW_StrideWMax_NDHWC",
      "3510",
@@ -1019,8 +1020,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      1,
      256,
-     "1 1 1 1 1 1 1 1 1 1 2147483646 1 1 1 1 1 1 1 2147483646 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 16 16 16 16 16 16 1 1 0 "
-     "256 256 0 1 1 16 1 1 0 32 16 16 1 1 0 16 0 1 0 0 0 "},
+     "1 0 1 1 1 1 1 1 1 1 1 1 2147483646 1 1 1 1 1 2147483646 0 0 0 0 1 1 1 256 256 1 1 16 1 65537 1048592 1048592 "
+     "1048592 34603040 33686018 17829904 1 0 0 "},
 
     {"aclnnConvolutionBackward_3DDW_SplitW0",
      "3510",
@@ -1050,8 +1051,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      16,
      256,
-     "16 1 1 1 1 1 16 513 1 962 32770 1 2 2 1 1 1 64 64 0 0 0 0 0 0 1 1 1 16 2 2 2 2 2 16 256 64 16 16 16 8 8 0 32768 "
-     "32768 0 1 1 16 16 128 1 32 16 64 8208 1 0 16 0 1 0 0 0 "},
+     "1 0 16 1 1 1 1 1 16 513 1 962 32770 1 2 2 1 64 64 0 0 0 0 1 1 1 32768 32768 16 128 64 8208 65537 16777232 "
+     "1048640 1048592 34603040 33686018 135270416 16777224 0 0 "},
 
     {"aclnnConvolutionBackward_3DDW_ShrinkBaseBlock",
      "3510",
@@ -1081,8 +1082,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      1,
      256,
-     "1 3 3 3 3 1 1 3 1 54 142 1 1 40 1 1 1 61 57 0 0 0 0 25 26 1 1 2 16 2 2 2 2 2 16 16 224 16 16 16 1 1 0 336 512 0 "
-     "1 1 16 1 16 0 32 16 640 3 1 0 16 0 1 0 0 0 "},
+     "1 0 1 3 3 3 3 1 1 3 1 54 142 1 1 40 1 61 57 0 0 25 26 1 1 2 336 512 1 16 640 3 65537 1048592 1048800 1048592 "
+     "34603040 33686018 17829904 1 0 0 "},
 
     {"aclnnConvolutionBackward_3DDW_CheckHoShapeErr",
      "3510",
@@ -1202,8 +1203,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      256,
-     "16 16 16 16 16 2 5 10 5 9 38 4 5 10 1 1 1 1 60 0 0 0 0 256 256 1 1 1 16 2 2 2 2 2 16 64 208 16 16 16 1 1 0 1280 "
-     "1024 0 1 1 16 5 10 1 32 16 800 50 1 0 16 0 4 0 0 0 "},
+     "4 0 16 16 16 16 16 2 5 10 5 9 38 4 5 10 1 1 60 0 0 256 256 1 1 1 1280 1024 5 10 800 50 65537 4194320 1048784 "
+     "1048592 34603040 33686018 17829904 16777217 0 0 "},
 
     {"aclnnConvolutionBackward_3DDW_padH256",
      "3510",
@@ -1233,8 +1234,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      256,
-     "16 16 16 16 16 2 20 10 5 443 518 4 5 10 1 1 1 50 60 0 0 256 256 16 16 1 1 1 16 2 2 2 2 2 16 64 208 16 16 16 4 4 "
-     "0 4320 4096 0 1 1 16 20 10 1 32 16 800 200 1 0 16 0 4 0 0 0 "},
+     "4 0 16 16 16 16 16 2 20 10 5 443 518 4 5 10 1 50 60 0 256 16 16 1 1 1 4320 4096 20 10 800 200 65537 4194320 "
+     "1048784 1048592 34603040 33686018 68161552 16777220 0 0 "},
 
     {"aclnnConvolutionBackward_3DDW_AdjustSmallBlock",
      "3510",
@@ -1264,8 +1265,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      0,
-     "32 1024 1024 1024 1024 1 14 14 1 14 14 1 1 1 1 1 1 1 1 0 0 0 0 0 0 1 1 1 8 2 2 1 2 2 256 32 256 16 8 16 3 3 0 "
-     "28672 24576 0 1 1 256 14 14 1 36 256 256 196 1 0 256 0 16 0 0 0 "},
+     "16 0 32 1024 1024 1024 1024 1 14 14 1 14 14 1 1 1 1 1 1 0 0 0 0 1 1 1 28672 24576 14 14 256 196 65537 2097408 "
+     "16777472 16777472 34078756 33685762 51382288 16777219 0 0 "},
 
     {"aclnnConvolutionBackward_2DDW_SplitKernelOnKStartPtExceedLimit",
      "3510",
@@ -1295,8 +1296,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      256,
-     "1 1 1 1 1 1 192 43 1 625 1 1 172 142 1 1 1 3 3 0 0 60 60 134 134 1 1 1 8 2 2 2 2 2 16 32 256 16 8 16 8 8 0 4816 "
-     "4096 0 1 1 16 6 43 2 32 16 390784 258 1 0 16 0 1 0 0 0 "},
+     "1 0 1 1 1 1 1 1 192 43 1 625 1 1 172 142 1 3 3 0 60 134 134 1 1 1 4816 4096 6 43 390784 258 65537 2097168 "
+     "1048832 1048592 34078752 33686018 135268368 33554440 0 0 "},
 
     {"aclnnConvolutionBackward_2DDW_AdjustSmallCaseBaseBlockForSingleCoreN",
      "3510",
@@ -1326,8 +1327,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      26,
      0,
-     "21 18 18 18 18 1 38 277 1 570 4155 1 15 15 1 1 1 15 15 0 0 0 0 0 0 1 1 1 8 2 2 2 1 1 32 16 256 16 8 16 1 1 0 "
-     "90000 1024 0 1 1 32 3 16 2 32 32 3600 831 1 0 16 0 21 0 0 0 "},
+     "21 0 21 18 18 18 18 1 38 277 1 570 4155 1 15 15 1 15 15 0 0 0 0 1 1 1 90000 1024 3 16 3600 831 65537 1048608 "
+     "2097408 1048608 34078752 16843266 17827856 33554433 0 0 "},
     {"conv3d_bp_filter_wino_fp32_3x3",
      "3510",
      "3510",
@@ -1356,8 +1357,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      1024,
-     "1 256 256 256 256 1 16 16 1 16 16 1 3 3 1 1 1 1 1 0 0 1 1 1 1 1 1 1 8 2 2 1 1 1 128 128 128 16 8 16 1 1 0 48 "
-     "65536 0 1 1 128 8 512 1 32 128 128 128 1 0 16 0 1 0 0 0 "},
+     "1 0 1 256 256 256 256 1 16 16 1 16 16 1 3 3 1 1 1 0 1 1 1 1 1 1 48 65536 8 512 128 128 65537 8388736 8388736 "
+     "1048704 34078752 16843010 17827856 16777217 0 0 "},
     // A5(3510) 2D pad_w=5不小于kernel, 但有效tile比例≈0.93达标(阈值0.5), 放通winograd
     {"conv3d_bp_filter_wino_fp32_2d_pad_w5_ratio_pass",
      "3510",
@@ -1387,8 +1388,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      264192,
-     "16 320 256 320 256 1 229 186 1 227 178 1 3 3 1 1 1 1 1 0 0 2 2 5 5 1 1 1 8 2 2 1 1 1 128 128 128 16 8 16 1 1 0 "
-     "48 65536 0 1 1 128 0 512 1 32 128 128 128 1 0 16 0 1 0 0 0 "},
+     "1 0 16 320 256 320 256 1 229 186 1 227 178 1 3 3 1 1 1 0 2 5 5 1 1 1 48 65536 0 512 128 128 65537 8388736 "
+     "8388736 1048704 34078752 16843010 17827856 16777217 0 0 "},
     // A5(3510) 2D pad=6时有效tile比例196/400=0.49低于阈值0.5, winograd阻止退回stream_k
     {"conv3d_bp_filter_wino_fp32_2d_ratio_reject",
      "3510",
@@ -1418,8 +1419,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      32,
      0,
-     "1 64 64 64 64 1 40 40 1 30 30 1 3 3 1 1 1 1 1 0 0 6 6 6 6 1 1 1 8 2 2 2 2 2 64 48 144 16 8 16 5 5 0 3840 15360 0 "
-     "1 1 64 5 40 2 32 64 144 200 1 0 16 0 1 0 0 0 "},
+     "1 0 1 64 64 64 64 1 40 40 1 30 30 1 3 3 1 1 1 0 6 6 6 1 1 1 3840 15360 5 40 144 200 65537 3145792 4194448 "
+     "1048640 34078752 33686018 84936720 33554437 0 0 "},
     // A5(3510) 2D fmap H=2时有效高ho_valid=hi-kh+1=0, winograd阻止退回stream_k
     {"conv3d_bp_filter_wino_fp32_2d_valid_area_small_reject",
      "3510",
@@ -1449,8 +1450,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      8,
      0,
-     "1 64 64 64 64 1 2 40 1 2 40 1 3 3 1 1 1 1 1 0 0 1 1 1 1 1 1 1 8 2 2 2 2 2 64 48 144 16 8 16 1 1 0 3200 3072 0 1 "
-     "1 64 1 40 2 32 64 144 40 1 0 16 0 1 0 0 0 "},
+     "1 0 1 64 64 64 64 1 2 40 1 2 40 1 3 3 1 1 1 0 1 1 1 1 1 1 3200 3072 1 40 144 40 65537 3145792 4194448 1048640 "
+     "34078752 33686018 17827856 33554433 0 0 "},
     // A6(9201) 2D pad_w=5不小于kernel(3), pad<kernel判据阻止winograd退回stream_k
     {"conv3d_bp_filter_wino_960_pad_w5_below_kernel_reject",
      "9201",
@@ -1480,8 +1481,8 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      true,
      20,
      0,
-     "16 320 256 320 256 1 229 186 1 227 178 1 3 3 1 1 1 1 1 0 0 2 2 5 5 1 1 1 8 2 2 1 2 2 256 32 144 16 8 16 6 6 0 "
-     "14240 49152 0 1 1 256 229 186 0 32 256 144 42594 1 0 16 0 16 0 0 0 "},
+     "16 0 16 320 256 320 256 1 229 186 1 227 178 1 3 3 1 1 1 0 2 5 5 1 1 1 14240 49152 229 186 144 42594 65537 "
+     "2097408 16777360 1048832 34078752 33685762 101713936 6 0 0 "},
 
     // 门禁1：out_backprop的N维(1)与x的batch(2)不一致，tiling侧SetGradOutputDesc阻止
     {"aclnnConvolutionBackward_3DDW_CheckBatchMismatch",
@@ -1601,8 +1602,8 @@ TEST_F(Conv3DBackpropFilterV2TilingRunTime3, tf_padding_same_recal_when_pads_neg
         true,
         32,
         1024,
-        "1 256 256 256 256 1 16 16 1 16 16 1 3 3 1 1 1 1 1 0 0 1 1 1 1 1 1 1 8 2 2 1 1 1 128 128 128 16 8 16 1 1 0 "
-        "48 65536 0 1 1 128 8 512 1 32 128 128 128 1 0 16 0 1 0 0 0 "};
+        "1 0 1 256 256 256 256 1 16 16 1 16 16 1 3 3 1 1 1 0 1 1 1 1 1 1 48 65536 8 512 128 128 65537 8388736 8388736 "
+        "1048704 34078752 16843010 17827856 16777217 0 0 "};
     TestOneParamCase(tfSameParam);
 }
 
@@ -1641,8 +1642,8 @@ TEST_F(Conv3DBackpropFilterV2TilingRunTime3, needWWindow_true)
         1,
         0,
         // 末尾两个 int32 为 needWWindow(uint64) 的低/高 32 位：1 0
-        "1 16 16 16 16 1 1 2 1 1 7 1 1 3 1 1 1 1 1 0 0 0 0 0 0 1 1 2 16 2 2 2 2 2 16 16 48 16 16 16 1 1 0 896 256 "
-        "0 1 1 16 1 2 0 32 16 48 2 1 0 16 0 1 0 1 0 ",
+        "1 0 1 16 16 16 16 1 1 2 1 1 7 1 1 3 1 1 1 0 0 0 0 1 1 2 896 256 1 2 48 2 65537 1048592 1048624 1048592 "
+        "34603040 33686018 17829904 1 1 0 ",
         {0, 0, 0, 0, 1}};
     TestOneParamCase(needWWindowParam);
 }
@@ -1735,6 +1736,287 @@ TEST(Conv3DBackpropFilterV2StreamKUnitTest, adjustStepKForL1FallbackWhenL1Always
     EXPECT_EQ(tiling.blockTiling_.blockBaseK, 64U);
     EXPECT_EQ(tiling.blockTiling_.stepKa, 3U);
     EXPECT_EQ(tiling.blockTiling_.stepKb, 4U);
+}
+
+// 知识库命中路径。UT 环境没有 runtime_kb，QueryBank 不会成功，TranslateTunerTiling 无法经正常的 tiling 入口进入，
+// 这里直接构造知识库的 tiling 结构体来驱动转换函数。
+TEST(Conv3DBackpropFilterV2StreamKUnitTest, translateTunerTilingWhenKnowledgeBankHit)
+{
+    gert::StorageShape filterSizes = {{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}};
+    gert::StorageShape outBackpropShape = {{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}};
+    gert::StorageShape fmapShape = {{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}};
+    std::vector<gert::StorageShape> outputShapes(1, {{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}});
+    std::vector<void*> outputShapesRef(1, &outputShapes[0]);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    Ops::NN::Conv::Conv3DBackpropV2CompileInfo compileInfo;
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(COMPILE_INFO_STR_950.c_str()),
+                                     reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    map<string, string> socVersion;
+    GetPlatFormInfos(COMPILE_INFO_STR_950.c_str(), socInfos, aicoreSpec, intrinsics, socVersion);
+    map<string, string> socVersionInfos = {{"SoC_version", "3510"}, {"Short_SoC_version", "3510"}};
+    map<string, string> npuarchs = {{"SoC_version", "3510"}, {"Short_SoC_version", "3510"}, {"NpuArch", "3510"}};
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                           intrinsics);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", npuarchs);
+
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    auto tilingDataCap = gert::TilingData::CreateCap(2048);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("Conv3DBackpropFilterV2")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&fmapShape, &filterSizes, &outBackpropShape})
+                      .OutputShapes(outputShapesRef)
+                      .PlatformInfo(reinterpret_cast<void*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .DeterministicInfo(reinterpret_cast<int32_t*>(0))
+                      .CompileInfo(&compileInfo)
+                      .Workspace(workspace)
+                      .TilingData(tilingDataCap.get())
+                      .Build();
+    auto tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext, nullptr);
+
+    Ops::NN::Conv::Conv3DBackpropFilterV2StreamKTiling tiling(tilingContext);
+    tiling.platformInfo_.core_num = 32;
+    // runInfo_：TranslateRunInfoData 读取的形状与属性（成员没有默认值，逐个赋值）
+    tiling.runInfo_.batch = 2;
+    tiling.runInfo_.co = 8;
+    tiling.runInfo_.ci = 4;
+    tiling.runInfo_.dout = 1;
+    tiling.runInfo_.wo = 4;
+    tiling.runInfo_.ho = 4;
+    tiling.runInfo_.wi = 6;
+    tiling.runInfo_.hi = 6;
+    tiling.runInfo_.di = 1;
+    tiling.runInfo_.kw = 3;
+    tiling.runInfo_.kh = 3;
+    tiling.runInfo_.kd = 1;
+    tiling.runInfo_.stride_w = 1;
+    tiling.runInfo_.stride_h = 1;
+    tiling.runInfo_.stride_d = 1;
+    tiling.runInfo_.pad_l = 1;
+    tiling.runInfo_.pad_r = 1;
+    tiling.runInfo_.pad_u = 1;
+    tiling.runInfo_.pad_d = 1;
+    tiling.runInfo_.pad_f = 1;
+    tiling.runInfo_.pad_b = 1;
+    tiling.runInfo_.dilation_w = 1;
+    tiling.runInfo_.dilation_h = 1;
+    tiling.runInfo_.dilation_d = 1;
+    tiling.runInfo_.groups = 1;
+    tiling.runInfo_.hf32Flag = 0;
+
+    // 知识库里的 tiling 结果（成员没有默认值，逐个赋值）
+    auto tuner = std::make_shared<tuningtiling::Conv3DBackpropFilterTunerTiling>();
+    tuner->cin1G = 1;
+    tuner->cout1G = 1;
+    tuner->realGroup = 1;
+    tuner->channelSize = 16;
+    tuner->al0Pbuffer = 2;
+    tuner->bl0Pbuffer = 2;
+    tuner->cl0Pbuffer = 1;
+    tuner->al1Pbuffer = 2;
+    tuner->bl1Pbuffer = 2;
+    tuner->baseM = 144;
+    tuner->baseK = 32;
+    tuner->baseN = 64;
+    tuner->m0 = 16;
+    tuner->k0 = 16;
+    tuner->n0 = 16;
+    tuner->stepKa = 3;
+    tuner->stepKb = 4;
+    tuner->iterateOrder = 0;
+    tuner->bl1Bound = 21504;
+    tuner->al1Bound = 48384;
+    tuner->singleCoreCout = 144;
+    tuner->singleCoreHo = 4;
+    tuner->splitWo = 4;
+    tuner->singleCoreCin = 16;
+    tuner->singleCoreBatchDout = 2;
+    tuner->streamkType = 1;
+    tuner->coreNum = 0;
+    tuner->singleCoreM = 144;
+    tuner->singleCoreN = 64;
+    tuner->singleCoreK = 16;
+    tuner->isSplitKernelHW = false;
+    tuner->groupEnlarge = false;
+    tuner->coreBindDirection = 1;
+    tuningtiling::TuningTilingDefPtr tuningTiling = tuner;
+
+    ASSERT_TRUE(tiling.TranslateTunerTiling(tuningTiling));
+    const auto& dwt = tiling.tilingData_.dwTiling;
+    // 形状与属性来自 runInfo_
+    EXPECT_EQ(dwt.batch, 2U);
+    EXPECT_EQ(dwt.cout, 8U);
+    EXPECT_EQ(dwt.cin, 4U);
+    EXPECT_EQ(dwt.hi, 6U);
+    EXPECT_EQ(dwt.wi, 6U);
+    EXPECT_EQ(dwt.ho, 4U);
+    EXPECT_EQ(dwt.wo, 4U);
+    EXPECT_EQ(dwt.hk, 3U);
+    EXPECT_EQ(dwt.wk, 3U);
+    EXPECT_EQ(dwt.padLeft, 1U);
+    EXPECT_EQ(dwt.padFront, 1U);
+    EXPECT_EQ(dwt.strideH, 1U);
+    EXPECT_EQ(dwt.dilationW, 1U);
+    EXPECT_EQ(dwt.group, 1);
+    EXPECT_EQ(dwt.hf32Flag, 0);
+    // 基本块与缓冲参数来自知识库
+    EXPECT_EQ(dwt.cin1G, 1U);
+    EXPECT_EQ(dwt.bl1Bound, 21504U);
+    EXPECT_EQ(dwt.al1Bound, 48384U);
+    EXPECT_EQ(dwt.channelSize, 16);
+    EXPECT_EQ(dwt.al0Pbuffer, 2);
+    EXPECT_EQ(dwt.bl0Pbuffer, 2);
+    EXPECT_EQ(dwt.cl0Pbuffer, 1);
+    EXPECT_EQ(dwt.al1Pbuffer, 2);
+    EXPECT_EQ(dwt.bl1Pbuffer, 2);
+    EXPECT_EQ(dwt.baseM, 144);
+    EXPECT_EQ(dwt.baseK, 32);
+    EXPECT_EQ(dwt.baseN, 64);
+    EXPECT_EQ(dwt.m0, 16);
+    EXPECT_EQ(dwt.k0, 16);
+    EXPECT_EQ(dwt.n0, 16);
+    EXPECT_EQ(dwt.stepKa, 3);
+    EXPECT_EQ(dwt.stepKb, 4);
+    EXPECT_EQ(dwt.iterateOrder, 0);
+    EXPECT_EQ(dwt.singleCoreCout, 144);
+    EXPECT_EQ(dwt.singleCoreHo, 4U);
+    EXPECT_EQ(dwt.splitWo, 4U);
+    EXPECT_EQ(dwt.singleCoreCin, 16);
+    EXPECT_EQ(dwt.singleCoreBatchDout, 2U);
+    EXPECT_EQ(dwt.streamkType, 1);
+    EXPECT_EQ(dwt.singleCoreM, 144);
+    EXPECT_EQ(dwt.singleCoreN, 64U);
+    EXPECT_EQ(dwt.singleCoreK, 16U);
+    // 知识库里的 coreNum 为 0 时，取平台核数
+    EXPECT_EQ(dwt.coreNum, 32);
+    EXPECT_EQ(tiling.blockTiling_.coreBindDirection, 1U);
+    EXPECT_FALSE(tiling.blockTiling_.isSplitKernelHW);
+    EXPECT_FALSE(tiling.blockTiling_.groupEnlarge);
+
+    // 知识库里的 coreNum 非 0 时直接使用
+    tuner->coreNum = 24;
+    ASSERT_TRUE(tiling.TranslateTunerTiling(tuningTiling));
+    EXPECT_EQ(tiling.tilingData_.dwTiling.coreNum, 24);
+
+    // 空指针
+    tuningtiling::TuningTilingDefPtr nullTiling = nullptr;
+    EXPECT_FALSE(tiling.TranslateTunerTiling(nullTiling));
+}
+
+// 构造 kernel 侧单元测试使用的 TilingContext (950 平台, NCDHW) 并执行回调; 各 holder 在本函数作用域内保持有效
+template <typename Func>
+static void WithStreamKUnitTestContext(std::initializer_list<int64_t> fmapShape,
+                                       std::initializer_list<int64_t> dedyShape,
+                                       std::initializer_list<int64_t> filterShape, ge::DataType dtype, Func&& callback)
+{
+    gert::StorageShape filterSizes = {filterShape, filterShape};
+    gert::StorageShape outBackpropShape = {dedyShape, dedyShape};
+    gert::StorageShape fmapStorage = {fmapShape, fmapShape};
+    std::vector<gert::StorageShape> outputShapes(1, {filterShape, filterShape});
+    std::vector<void*> outputShapesRef(1, &outputShapes[0]);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    Ops::NN::Conv::Conv3DBackpropV2CompileInfo compileInfo;
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(COMPILE_INFO_STR_950.c_str()),
+                                     reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    map<string, string> socVersion;
+    GetPlatFormInfos(COMPILE_INFO_STR_950.c_str(), socInfos, aicoreSpec, intrinsics, socVersion);
+    map<string, string> socVersionInfos = {{"SoC_version", "3510"}, {"Short_SoC_version", "3510"}};
+    map<string, string> npuArchs = {{"SoC_version", "3510"}, {"Short_SoC_version", "3510"}, {"NpuArch", "3510"}};
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                           intrinsics);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", npuArchs);
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("Conv3DBackpropFilterV2");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_EQ(opImpl->tiling_parse(kernelHolder.GetContext<gert::TilingParseContext>()), ge::GRAPH_SUCCESS);
+
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    auto tilingDataCap = gert::TilingData::CreateCap(2048);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("Conv3DBackpropFilterV2")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&fmapStorage, &filterSizes, &outBackpropShape})
+                      .OutputShapes(outputShapesRef)
+                      .PlatformInfo(reinterpret_cast<void*>(&platformInfo))
+                      .NodeInputTd(0, dtype, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeInputTd(2, dtype, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeAttrs({{"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1, 1})},
+                                  {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0, 0, 0, 0})},
+                                  {"dilations", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1, 1})},
+                                  {"groups", Ops::NN::AnyValue::CreateFrom<int64_t>(1)},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCDHW")},
+                                  {"enable_hf32", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"output_padding", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0})},
+                                  {"padding", Ops::NN::AnyValue::CreateFrom<std::string>("VALID")}})
+                      .DeterministicInfo(reinterpret_cast<int32_t*>(0))
+                      .CompileInfo(&compileInfo)
+                      .Workspace(workspace)
+                      .TilingData(tilingDataCap.get())
+                      .Build();
+    auto tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext, nullptr);
+    callback(tilingContext);
+}
+
+// batch * dout 方向的单核分块数可达 2^32：32 个核、16 个尾块时每个尾块分到 2 个核，
+// batch = 131072、dout = 65536 时每核分块为 2^33 / 2 = 2^32。
+// dwTiling.singleCoreBatchDout 若收窄为 32 位会变成 0，而 kernel 的 CalcStreamK 会用它作除数。
+TEST(Conv3DBackpropFilterV2StreamKUnitTest, singleCoreBatchDoutKeepsUint64Range)
+{
+    WithStreamKUnitTestContext(
+        {131072, 16, 65536, 16, 16}, {131072, 4096, 65536, 14, 14}, {4096, 16, 1, 3, 3}, ge::DT_FLOAT,
+        [&](gert::TilingContext* tilingContext) {
+            auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("Conv3DBackpropFilterV2");
+            ASSERT_NE(opImpl, nullptr);
+            ASSERT_EQ(opImpl->tiling(tilingContext), ge::GRAPH_SUCCESS);
+            const auto* tilingData = tilingContext->GetRawTilingData();
+            ASSERT_EQ(tilingData->GetDataSize(), sizeof(AscendC::conv_bp_v2_kernel::Conv3DBackpropFilterV2TilingData));
+            const auto& dwt = reinterpret_cast<const AscendC::conv_bp_v2_kernel::Conv3DBackpropFilterV2TilingData*>(
+                                  tilingData->GetData())
+                                  ->dwTiling;
+            // M = 4096 分成 16 个基本块，每个尾块分到 2 个核，按 batch * dout 方向切分
+            EXPECT_EQ(dwt.coreNum, 32);
+            EXPECT_EQ(dwt.streamkType, 1);
+            EXPECT_EQ(dwt.singleCoreBatchDout, static_cast<uint64_t>(1) << 32);
+        });
 }
 
 INSTANTIATE_TEST_CASE_P(CONV3DDW950, Conv3DBackpropFilterV2TilingRunTime3, testing::ValuesIn(cases_params_950));

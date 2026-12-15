@@ -57,8 +57,6 @@ __aicore__ inline void CheckTiling(Intf* self)
                    self->ctx.tiling_->hk);
     ascendc_assert((self->ctx.tiling_->wk > 0), "original wk is %d, which should be larger than 0",
                    self->ctx.tiling_->wk);
-    ascendc_assert((self->ctx.tiling_->singleCoreBatch > 0), "singleCoreBatch is %d, which should be larger than 0",
-                   self->ctx.tiling_->singleCoreBatch);
     ascendc_assert((self->ctx.tiling_->singleCoreCout > 0), "singleCoreCout is %d, which should be larger than 0",
                    self->ctx.tiling_->singleCoreCout);
     ascendc_assert((self->ctx.tiling_->singleCoreHo > 0), "singleCoreHo is %d, which should be larger than 0",
@@ -232,15 +230,15 @@ static __aicore__ inline void InitMmadParams(Intf* self)
 template <class Intf>
 __aicore__ inline void InitParams(Intf* self)
 {
-    self->ctx.baseMN_ = self->ctx.tiling_->baseM * self->ctx.tiling_->baseN;
+    self->ctx.baseMN_ = static_cast<uint32_t>(self->ctx.tiling_->baseM) * self->ctx.tiling_->baseN;
     self->ctx.hwK_ = static_cast<uint64_t>(self->ctx.tiling_->hk) * self->ctx.tiling_->wk;
     self->ctx.hwO_ = static_cast<uint64_t>(self->ctx.tiling_->ho) * self->ctx.tiling_->wo;
     self->ctx.hwI_ = static_cast<uint64_t>(self->ctx.tiling_->hi) * self->ctx.tiling_->wi;
     self->ctx.dhwK_ = self->ctx.hwK_ * self->ctx.tiling_->dk;
     self->ctx.dhwO_ = self->ctx.hwO_ * self->ctx.tiling_->dout;
     self->ctx.dhwI_ = self->ctx.hwI_ * self->ctx.tiling_->di;
-    self->ctx.kal1_ = self->ctx.tiling_->stepKa * self->ctx.tiling_->baseK;
-    self->ctx.kbl1_ = self->ctx.tiling_->stepKb * self->ctx.tiling_->baseK;
+    self->ctx.kal1_ = static_cast<uint32_t>(self->ctx.tiling_->stepKa) * self->ctx.tiling_->baseK;
+    self->ctx.kbl1_ = static_cast<uint32_t>(self->ctx.tiling_->stepKb) * self->ctx.tiling_->baseK;
 
     // simplify the calculation of hi = (ho - 1) * strideh + (hk - 1) * dilationh + 1
     self->ctx.strideKernelDilationH = static_cast<int64_t>(self->ctx.tiling_->hk - 1) * self->ctx.tiling_->dilationH +
@@ -277,7 +275,8 @@ template <class Intf>
 __aicore__ inline void InitStepMParams(Intf* self)
 {
     self->ctx.mIter_ = Ceil(self->ctx.singleShapeCout_, self->ctx.tiling_->baseM);
-    self->ctx.tailM_ = self->ctx.singleShapeCout_ - self->ctx.tiling_->baseM * (self->ctx.mIter_ - 1);
+    self->ctx.tailM_ = self->ctx.singleShapeCout_ -
+                       static_cast<uint32_t>(self->ctx.tiling_->baseM) * (self->ctx.mIter_ - 1);
 #ifdef __CCE_KT_TEST__
     ascendc_assert((self->ctx.mIter_ > 0), "self->ctx.mIter_ is %d, which should be larger than 0", self->ctx.mIter_);
 #endif
@@ -289,7 +288,7 @@ __aicore__ inline void InitStepKParams(Intf* self)
     uint64_t singleCoreHoWo = static_cast<uint64_t>(self->ctx.singleShapeHo_) * self->ctx.tiling_->wo;
     uint64_t kIter = Ceil(singleCoreHoWo, self->ctx.tiling_->baseK);
     self->ctx.kIter_ = kIter;
-    self->ctx.tailK_ = singleCoreHoWo - self->ctx.tiling_->baseK * (kIter - 1);
+    self->ctx.tailK_ = singleCoreHoWo - static_cast<uint32_t>(self->ctx.tiling_->baseK) * (kIter - 1);
     self->ctx.stepKaRound = Ceil(kIter, self->ctx.tiling_->stepKa);
     self->ctx.stepKbRound = Ceil(kIter, self->ctx.tiling_->stepKb);
 #ifdef __CCE_KT_TEST__
@@ -305,7 +304,7 @@ __aicore__ inline void InitStepNParams(Intf* self)
                                     self->ctx.tiling_->channelSize * self->ctx.hwK_,
                                 self->ctx.tiling_->baseN);
         self->ctx.tailN_ = self->ctx.singleShapeCin_ * self->ctx.hwK_ -
-                           self->ctx.tiling_->baseN * (self->ctx.nIter_ - 1);
+                           static_cast<uint32_t>(self->ctx.tiling_->baseN) * (self->ctx.nIter_ - 1);
     } else {
         uint64_t curNWithoutDk = ShiftCeilM0(self->ctx.singleShapeCin_, self->ctx.tiling_->n0) * self->ctx.tiling_->n0 *
                                  self->ctx.hwK_;
@@ -348,10 +347,10 @@ __aicore__ inline void UpdateMNIdxFirstIterate(Intf* self, Out2L1ScalarParams& o
     } else {
         bool isLastNLoop = self->ctx.nIter_ == 1;
         bool isLastMLoop = self->ctx.mIter_ == 1;
-        bool kIterCeilStepKaGreaterAl1Pbuffer = self->ctx.kIter_ >
-                                                self->ctx.tiling_->stepKa * self->ctx.tiling_->al1Pbuffer;
-        bool kIterCeilStepKbGreaterBl1Pbuffer = self->ctx.kIter_ >
-                                                self->ctx.tiling_->stepKb * self->ctx.tiling_->bl1Pbuffer;
+        bool kIterCeilStepKaGreaterAl1Pbuffer = self->ctx.kIter_ > static_cast<uint64_t>(self->ctx.tiling_->stepKa) *
+                                                                       self->ctx.tiling_->al1Pbuffer;
+        bool kIterCeilStepKbGreaterBl1Pbuffer = self->ctx.kIter_ > static_cast<uint64_t>(self->ctx.tiling_->stepKb) *
+                                                                       self->ctx.tiling_->bl1Pbuffer;
 
         out2L1Params.isFreeAL1 = kIterCeilStepKaGreaterAl1Pbuffer || self->ctx.singleShapeBatch_ > 1 ||
                                  self->ctx.isSplitWo_ == 1 || (self->ctx.tiling_->iterateOrder) ||

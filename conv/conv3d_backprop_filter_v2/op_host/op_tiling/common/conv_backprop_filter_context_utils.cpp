@@ -526,8 +526,6 @@ bool SetFmapDesc(const gert::TilingContext* context, Conv3dBpFilterV2RunInfo& ru
         runInfoV2.k0 = DEFAULT_C0;
     }
     runInfoV2.ci1 = Ops::Base::CeilDiv(runInfoV2.ci, static_cast<int32_t>(runInfoV2.k0));
-    runInfoV2.m0 = BLOCK_CUBE;
-    runInfoV2.n0 = BLOCK_CUBE;
     return true;
 }
 

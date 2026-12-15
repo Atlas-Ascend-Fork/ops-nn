@@ -189,9 +189,10 @@ protected:
         uint64_t groupOffsetC = 0;
         uint64_t coutOffsetC = 0;
         if constexpr (yCubeFormat == ConvolutionBackprop::CubeFormat::DHWCN) {
-            coutOffsetC = mCoreIndx_ * tiling_->singleCoreCout;
+            coutOffsetC = static_cast<uint64_t>(mCoreIndx_) * tiling_->singleCoreCout;
         } else {
-            coutOffsetC = mCoreIndx_ * tiling_->singleCoreCout * tiling_->cin * tiling_->dk * tiling_->hk * tiling_->wk;
+            coutOffsetC = static_cast<uint64_t>(mCoreIndx_) * tiling_->singleCoreCout * tiling_->cin * tiling_->dk *
+                          tiling_->hk * tiling_->wk;
         }
 
         // 判断条件为是否为分组卷积
@@ -201,7 +202,7 @@ protected:
                 groupOffsetC = static_cast<uint64_t>(groupIdx) * tiling_->cout1G;
             } else {
                 // C矩阵的GM排布为group cout/group cin/group dk hk wk，而每轮处理的group都是经过扩维的
-                // 因此可以将enlarge_看成扩维前singleCoreGroup，而enlarge * cout/group等于coutG_，因此偏移计算如下
+                // 因此可以将enlarge_看成扩维前每组的 co 数，而enlarge * cout/group等于coutG_，因此偏移计算如下
                 // group与cout绑定，而ncdhw和ndhwc格式的排布cout并未发生变化，因此groupOffsetC和coutOffsetC都无需发生变化
                 groupOffsetC = static_cast<uint64_t>(groupIdx) * tiling_->cout1G * (tiling_->cin / tiling_->group) *
                                tiling_->dk * tiling_->hk * tiling_->wk;
@@ -213,7 +214,8 @@ protected:
         }
 
         if constexpr (yCubeFormat == ConvolutionBackprop::CubeFormat::NCDHW) {
-            uint64_t cinDkOffset = cinCoreIndx_ * tiling_->singleCoreCin * tiling_->dk * tiling_->hk * tiling_->wk +
+            uint64_t cinDkOffset = static_cast<uint64_t>(cinCoreIndx_) * tiling_->singleCoreCin * tiling_->dk *
+                                       tiling_->hk * tiling_->wk +
                                    dkIdx * tiling_->hk * tiling_->wk;
             offsetC_ = groupOffsetC + cinDkOffset + coutOffsetC;
         } else if constexpr (yCubeFormat == ConvolutionBackprop::CubeFormat::NDHWC) {
@@ -223,7 +225,7 @@ protected:
             offsetC_ = groupOffsetC + cinDkOffset + coutOffsetC;
         } else {
             // DHWCN
-            uint64_t cinDkOffset = cinCoreIndx_ * tiling_->singleCoreCin * tiling_->cout +
+            uint64_t cinDkOffset = static_cast<uint64_t>(cinCoreIndx_) * tiling_->singleCoreCin * tiling_->cout +
                                    dkIdx * tiling_->hk * tiling_->wk * (tiling_->cin / tiling_->group) * tiling_->cout;
             offsetC_ = groupOffsetC + cinDkOffset + coutOffsetC;
         }
@@ -274,14 +276,14 @@ protected:
         if (groupIdx == (tiling_->realGroup - 1)) {
             if (tailCinG_ < tiling_->cin1G) {
                 uint64_t tailN = tailCinG_ * tiling_->hk * tiling_->wk;
-                uint64_t singleCoreN = tiling_->singleCoreCin * tiling_->hk * tiling_->wk;
+                uint64_t singleCoreN = static_cast<uint64_t>(tiling_->singleCoreCin) * tiling_->hk * tiling_->wk;
                 uint64_t currentN = nCoreIndx_ * singleCoreN;
                 if (tailN <= currentN) {
                     singleShapeNInCurrentHo_ = 0;
                     return;
                 } else {
                     uint64_t nRemain = tailN - currentN;
-                    uint32_t cinRemain = tailCinG_ - nCoreIndx_ * tiling_->singleCoreCin;
+                    uint32_t cinRemain = tailCinG_ - static_cast<uint32_t>(nCoreIndx_) * tiling_->singleCoreCin;
                     singleShapeNInCurrentHo_ = nRemain < singleCoreN ? nRemain : singleCoreN;
                     // 310时，每个核的cin大小是由singleShapeCin_传递，因此，需计算singleShapeCin_
                     singleShapeCin_ = cinRemain < tiling_->singleCoreCin ? cinRemain : tiling_->singleCoreCin;
@@ -290,7 +292,7 @@ protected:
 
             if (tailCoutG_ < tiling_->cout1G) {
                 uint32_t tailM = tailCoutG_;
-                uint32_t currentM = mCoreIndx_ * tiling_->singleCoreCout;
+                uint32_t currentM = static_cast<uint32_t>(mCoreIndx_) * tiling_->singleCoreCout;
                 if (tailM <= currentM) {
                     singleShapeMInCurrentHo_ = 0;
                     return;
@@ -314,7 +316,7 @@ protected:
         SetFlag<HardEvent::MTE3_V>(eventIdMte3ToV);
         WaitFlag<HardEvent::MTE3_V>(eventIdMte3ToV);
 
-        int32_t clearSize = tiling_->baseM * tiling_->baseN;
+        int32_t clearSize = static_cast<uint32_t>(tiling_->baseM) * tiling_->baseN;
         LocalTensor<float> tempBuf = dw_.ctx.vecBuf_.template Get<float>();
         Duplicate(tempBuf, 0.0f, clearSize);
         event_t eventIdVToMte3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));

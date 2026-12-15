@@ -59,7 +59,7 @@ __aicore__ inline void updateParasForSplitW(Intf* self, Out2L1ScalarParams& out2
     uint64_t singleCoreHoWo = static_cast<uint64_t>(self->ctx.singleShapeHo_) * self->ctx.singleShapeWo_;
     uint64_t kIter = Ceil(singleCoreHoWo, self->ctx.tiling_->baseK);
     self->ctx.kIter_ = kIter;
-    self->ctx.tailK_ = singleCoreHoWo - self->ctx.tiling_->baseK * (kIter - 1);
+    self->ctx.tailK_ = singleCoreHoWo - static_cast<uint32_t>(self->ctx.tiling_->baseK) * (kIter - 1);
     self->ctx.stepKbRound = Ceil(kIter, self->ctx.tiling_->stepKb);
     self->ctx.stepKaRound = Ceil(kIter, self->ctx.tiling_->stepKa);
 
@@ -304,7 +304,7 @@ __aicore__ inline void ExecuteMTE1L0b(Intf* self, Out2L1ScalarParams& out2L1Para
         l0b = l0b[l0bPingPongAddr];
     }
     self->ctx.load3d_.mStartPt = (k - kbIdx) * self->ctx.tiling_->baseK % self->ctx.singleShapeWo_ +
-                                 kbIdx * self->ctx.tiling_->baseK;
+                                 static_cast<uint32_t>(kbIdx) * self->ctx.tiling_->baseK;
 
     if (unlikely(out2L1Params.isLoad2L1B && isLoadB1)) {
         if (b1PingPongFlag) {
