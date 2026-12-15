@@ -14,6 +14,7 @@
  */
 
 #pragma once
+#include "../utils/common_utils.h"
 
 namespace Cmct {
 namespace Gemm {
@@ -55,7 +56,7 @@ __aicore__ inline bool CopyFusionX3NdDma(LocalTensor inputLocal, AscendC::Global
 template <typename DataTypeIn, typename LocalTensor>
 __aicore__ inline void CopyFusionX3Broadcast(LocalTensor inputLocal, AscendC::GlobalTensor<DataTypeIn>& inputGlobal,
                                              int64_t offset, int64_t strideN, int64_t curAivNAlign, int64_t stageSize,
-                                             int64_t x3M, uint32_t blockLen, uint32_t srcStride, uint32_t dstStride,
+                                             int64_t x3M, uint32_t blockLen, int64_t srcStride, uint32_t dstStride,
                                              const AscendC::DataCopyPadExtParams<DataTypeIn>& padParams)
 {
     if (curAivNAlign <= 0 || strideN <= 0 || x3M <= 0 || stageSize <= 0) {
@@ -68,7 +69,7 @@ __aicore__ inline void CopyFusionX3Broadcast(LocalTensor inputLocal, AscendC::Gl
         int64_t x3Row = (rowOffset + row) % x3M;
         int64_t segRows = AscendC::Std::min(rowCount - row, x3M - x3Row);
         int64_t x3Offset = x3Row * strideN + colOffset;
-        AscendC::DataCopyExtParams segmentCopyParams{static_cast<uint16_t>(segRows), blockLen, srcStride, dstStride, 0};
+        AscendC::DataCopyExtParams segmentCopyParams(static_cast<uint16_t>(segRows), blockLen, srcStride, dstStride, 0);
         AscendC::DataCopyPad(inputLocal[row * curAivNAlign], inputGlobal[x3Offset], segmentCopyParams, padParams);
         row += segRows;
     }
@@ -95,7 +96,7 @@ __aicore__ inline bool CopyFusionX3Aligned(LocalTensor inputLocal, AscendC::Glob
     }
     uint16_t blockCount = static_cast<uint16_t>(stageSize / curAivNAlign);
     uint32_t blockLen = static_cast<uint32_t>(curAivN * sizeof(DataTypeOut));
-    uint32_t srcStride = static_cast<uint32_t>((strideN - curAivN) * sizeof(DataTypeIn));
+    auto srcStride = GetGmRowStride<DataTypeIn>(strideN, curAivN);
     AscendC::DataCopyExtParams copyParams{blockCount, blockLen, srcStride, dstStride, 0};
     AscendC::DataCopyPadExtParams<DataTypeIn> padParams{enablePad, 0, 0, 0};
     if (!x3BatchBroadcast || x3M <= 0) {

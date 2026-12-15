@@ -403,6 +403,12 @@ ge::graphStatus MatMulV3Tiling::ValidateOpSpecific()
                 Ops::NN::FormatString("The shape dims of %s must all be %s", "a, b", "2 or 3").c_str());
             return ge::GRAPH_FAILED;
         }
+        if (args_.kValue == 0UL && args_.mValue * args_.nValue > UINT32_MAX) {
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                args_.opName, "y", Ops::Base::ToString(context_->GetOutputShape(0)->GetOriginShape()).c_str(),
+                "The number of output elements must not exceed UINT32_MAX when K is zero");
+            return ge::GRAPH_FAILED;
+        }
     }
     return ge::GRAPH_SUCCESS;
 }

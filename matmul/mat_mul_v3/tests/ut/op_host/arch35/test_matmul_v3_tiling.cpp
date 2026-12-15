@@ -7030,6 +7030,8 @@ public:
 
     ge::graphStatus ValidateShapePublic() { return ValidateShape(); }
 
+    ge::graphStatus ValidateOpSpecificPublic() { return ValidateOpSpecific(); }
+
     ge::graphStatus ValidateBiasPublic() { return ValidateBias(); }
 
     ge::graphStatus ValidateDtypePublic() { return ValidateDtype(); }
@@ -7338,6 +7340,23 @@ TEST_F(MatMulV3TilingAdvancedDirectTest, ValidateShape_KZeroWithBias_Fail)
     auto tiling = CreateTiling();
     ASSERT_EQ(tiling->GetShapeAttrsInfoPublic(), ge::GRAPH_FAILED);
     EXPECT_EQ(tiling->ValidateShapePublic(), ge::GRAPH_FAILED);
+}
+
+// K=0且无bias，M、N单维合法，但M*N恰好超过UINT32_MAX。
+TEST_F(MatMulV3TilingAdvancedDirectTest, ValidateOpSpecific_KZeroOutputExceedsUint32Max_Fail)
+{
+    gert::StorageShape a = {{65536, 0}, {65536, 0}};
+    gert::StorageShape b = {{0, 65536}, {0, 65536}};
+    gert::StorageShape y = {{65536, 65536}, {65536, 65536}};
+    BuildContext(a, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND, b, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND, y,
+                 DT_FLOAT16);
+    auto tiling = CreateTiling();
+    ASSERT_EQ(tiling->InitContextPublic(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(tiling->CheckArgsPublic(), ge::GRAPH_SUCCESS);
+    tiling->ExtractFormatPublic();
+    tiling->ExtractDtypePublic();
+    ASSERT_EQ(tiling->GetShapePublic(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling->ValidateOpSpecificPublic(), ge::GRAPH_FAILED);
 }
 
 // L277-287：m=0不满足(0, INT32_MAX]时报错返回GRAPH_FAILED（k=0无bias可通过前道校验形成对照）

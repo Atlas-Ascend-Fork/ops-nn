@@ -37,6 +37,7 @@
 
 #pragma once
 #include "./block_mmad.h"
+#include "../utils/common_utils.h"
 #include "../utils/layout_utils.h"
 #include "../utils/tuple_utils.h"
 #include "../policy/dispatch_policy.h"
@@ -169,7 +170,7 @@ public:
             uint32_t alignM = AscendC::CeilAlign(tailM_, ALIGN_NUM);
             uint8_t rightPadding = static_cast<uint8_t>(alignM - tailM_);
             AscendC::DataCopyPadExtParams<float> copyPadParams{true, 0, rightPadding, 0};
-            uint32_t srcStride = static_cast<uint32_t>((m_ - tailM_) * sizeof(float));
+            auto srcStride = GetGmRowStride<float>(m_, tailM_);
             uint32_t dstStride = static_cast<uint32_t>((baseM_ - alignM) / ALIGN_NUM);
             AscendC::DataCopyExtParams copyParams{static_cast<uint16_t>(currentK_),
                                                   static_cast<uint32_t>(tailM_ * sizeof(float)), srcStride, dstStride,
@@ -179,7 +180,7 @@ public:
             uint32_t alignK = AscendC::CeilAlign(currentK_, ALIGN_NUM);
             uint8_t rightPadding = static_cast<uint8_t>(alignK - currentK_);
             AscendC::DataCopyPadExtParams<float> copyPadParams{true, 0, rightPadding, 0};
-            uint32_t srcStride = static_cast<uint32_t>((k_ - currentK_) * sizeof(float));
+            auto srcStride = GetGmRowStride<float>(k_, currentK_);
             uint32_t dstStride = static_cast<uint32_t>((baseK_ - alignK) / ALIGN_NUM);
             AscendC::DataCopyExtParams copyParams{static_cast<uint16_t>(tailM_),
                                                   static_cast<uint32_t>(currentK_ * sizeof(float)), srcStride,
@@ -198,7 +199,7 @@ public:
             uint32_t padK = AscendC::CeilAlign(currentK_, ALIGN_NUM);
             uint8_t rightPadding = static_cast<uint8_t>(padK - currentK_);
             AscendC::DataCopyPadExtParams<float> copyPadParams{true, 0, rightPadding, 0};
-            uint32_t srcStride = static_cast<uint32_t>((k_ - currentK_) * sizeof(float));
+            auto srcStride = GetGmRowStride<float>(k_, currentK_);
             uint32_t dstStride = static_cast<uint32_t>((FMA_BSTRIDE - padK) / ALIGN_NUM);
             for (uint32_t row = 0U; row < tailN_; row += FMA_COPY_ROWS) {
                 uint32_t rows = (tailN_ - row < FMA_COPY_ROWS) ? (tailN_ - row) : FMA_COPY_ROWS;
@@ -212,7 +213,7 @@ public:
             uint32_t alignN = AscendC::CeilAlign(tailN_, ALIGN_NUM);
             uint8_t rightPadding = static_cast<uint8_t>(alignN - tailN_);
             AscendC::DataCopyPadExtParams<float> copyPadParams{true, 0, rightPadding, 0};
-            uint32_t srcStride = static_cast<uint32_t>((n_ - tailN_) * sizeof(float));
+            auto srcStride = GetGmRowStride<float>(n_, tailN_);
             uint32_t dstStride = static_cast<uint32_t>((baseN_ - alignN) / ALIGN_NUM);
             AscendC::DataCopyExtParams copyParams{static_cast<uint16_t>(currentK_),
                                                   static_cast<uint32_t>(tailN_ * sizeof(float)), srcStride, dstStride,
@@ -461,7 +462,7 @@ public:
         if ((baseN_ - tailN_) % ALIGN_NUM == 0) {
             // 常规2D搬运: UB侧行距(srcStride)以32B为单位, 要求(baseN-tailN)被8整除(即tailN%8==0)
             uint32_t srcStride = static_cast<uint32_t>((baseN_ - tailN_) / ALIGN_NUM);
-            uint32_t dstStride = static_cast<uint32_t>((n_ - tailN_) * sizeof(float));
+            auto dstStride = GetGmRowStride<float>(n_, tailN_);
             AscendC::DataCopyExtParams copyParams{blockCount, blockLen, srcStride, dstStride, 0};
             AscendC::DataCopyPad(cGlobal, outubLocal, copyParams);
         } else {
