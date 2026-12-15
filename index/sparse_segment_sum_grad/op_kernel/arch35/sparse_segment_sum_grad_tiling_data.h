@@ -20,12 +20,22 @@
 #ifndef SPARSE_SEGMENT_SUM_GRAD_TILING_DATA_H
 #define SPARSE_SEGMENT_SUM_GRAD_TILING_DATA_H
 
+#include <stdint.h>
+
+// scatter 路径编译期 UB 预算（host tiling 与 kernel 共用的单一事实来源）：
+// staging = rowUb/jUb（各 = 线程数个 int32）+ valUb（每线程 SCATTER_VEC_INNER 个 float）
+constexpr uint32_t SG_SCATTER_THREADS = 256;   // scatter VF 线程数（kernel 侧 = GRAD_BLOCK_THREADS）
+constexpr uint32_t SG_SCATTER_VEC_INNER = 174; // valUb 每线程内层槽位（inner<=170 + 4 垫尾）
+constexpr uint32_t SG_SCATTER_UB_BYTES = (SG_SCATTER_THREADS * 2) * sizeof(int32_t) +
+                                         SG_SCATTER_THREADS * SG_SCATTER_VEC_INNER * sizeof(float);
+
 struct SparseSegmentSumGradTilingData {
     int64_t N;                   // segment 条目数 (= len(indices) = len(segment_ids))
     int64_t innerSize;           // grad 内层维度乘积 (= product(grad.shape[1:]))
     int64_t outputDim0;          // output 第一维大小
     int64_t totalOutputElements; // output 总元素数 (= outputDim0 * innerSize)
     int32_t needCoreNum;         // 实际使用核数
+    int32_t pathMode;            // 0 = scatter(确定性分片归并), 1 = gather(行分区直接累加)
 };
 
 #endif // SPARSE_SEGMENT_SUM_GRAD_TILING_DATA_H

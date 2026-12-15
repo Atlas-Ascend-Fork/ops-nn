@@ -42,6 +42,8 @@ bool SegmentSumSimdTiling::IsAtomicSupport()
     return false;
 }
 
+bool SegmentSumSimdTiling::IsHalfLikeDtype() const { return dataType_ == ge::DT_FLOAT16 || dataType_ == ge::DT_BF16; }
+
 bool SegmentSumSimdTiling::IsCapable()
 {
     isAtomicSupport_ = IsAtomicSupport();
@@ -150,23 +152,28 @@ void SegmentSumSimdTiling::DoSplitColUBTiling(int64_t availableUbsize)
 {
     // inner大于512B，UB初始inner为512B，如果行比较小不够分，则inner每次增加128B
     isSplitCol_ = true;
+    // float16/bfloat16 累加器走 fp32：y/tmp 行字节数翻倍，另需一块 yBufferSize 的 xCast 缓冲
+    int64_t sumRowFactor = IsHalfLikeDtype() ? NUM_TWO : 1;
+    // xCast 缓冲与 y 同为 yBufferSize（fp32 行），占 sumRowFactor 个槽：
+    // half 需 (Y_BUFFER_NUM+1)*sumRowFactor = 8 槽，非 half 无 xCast，保持 Y_BUFFER_NUM 槽
+    int64_t yReserveSlots = IsHalfLikeDtype() ? (Y_BUFFER_NUM + 1) * sumRowFactor : Y_BUFFER_NUM;
     int64_t innerSizeAlign = Ops::Base::CeilAlign(normalCoreInnerNum_ * valueTypeBytes_, ubBlockSize_);
     int64_t tmpColSize = BLOCK_TILING_THRES + idTypeBytes_;
     int64_t tmpRowNum = availableUbsize / tmpColSize;
     int64_t minOutter = std::min(MIN_OUTTERS, normalCoreOutterNum_);
-    while (tmpRowNum - Y_BUFFER_NUM > minOutter) {
+    while (tmpRowNum - yReserveSlots > minOutter) {
         if (tmpColSize >= static_cast<int64_t>(innerSizeAlign + idTypeBytes_)) {
             break;
         }
         tmpColSize += INNER_ADD_NUM;
         tmpRowNum = availableUbsize / tmpColSize;
     }
-    int64_t rowNumInUb = std::min(tmpRowNum - Y_BUFFER_NUM, normalCoreOutterNum_);
+    int64_t rowNumInUb = std::min(tmpRowNum - yReserveSlots, normalCoreOutterNum_);
     int64_t colSizeInUb = std::min(static_cast<int64_t>(tmpColSize - idTypeBytes_), innerSizeAlign);
 
     xBufferSize_ = rowNumInUb * colSizeInUb;
     segmentIdBufferSize_ = Ops::Base::CeilAlign(rowNumInUb * idTypeBytes_, ubBlockSize_);
-    yBufferSize_ = colSizeInUb;
+    yBufferSize_ = colSizeInUb * sumRowFactor;
 
     normalCoreRowUbLoop_ = Ops::Base::CeilDiv(normalCoreOutterNum_, rowNumInUb);
     normalCoreNormalLoopOutters_ = Ops::Base::CeilDiv(normalCoreOutterNum_, normalCoreRowUbLoop_);
@@ -198,16 +205,21 @@ void SegmentSumSimdTiling::DoUBTiling()
     }
 
     availableUbsize -= ubBlockSize_ - idTypeBytes_; // 预留给segmentId对齐
+    // float16/bfloat16 累加器走 fp32：y/tmp 行字节数翻倍，另需一块 yBufferSize 的 xCast 缓冲
+    int64_t sumRowFactor = IsHalfLikeDtype() ? NUM_TWO : 1;
+    // xCast 缓冲与 y 同为 yBufferSize（fp32 行），占 sumRowFactor 个槽：
+    // half 需 (Y_BUFFER_NUM+1)*sumRowFactor = 8 槽，非 half 无 xCast，保持 Y_BUFFER_NUM 槽
+    int64_t yReserveSlots = IsHalfLikeDtype() ? (Y_BUFFER_NUM + 1) * sumRowFactor : Y_BUFFER_NUM;
     // 如果inner小于512B，分核及切UB均不使用inner
     if (normalCoreInnerNum_ * valueTypeBytes_ <= BLOCK_TILING_THRES) {
         int64_t innerSizeAlign = Ops::Base::CeilAlign(normalCoreInnerNum_ * valueTypeBytes_, ubBlockSize_);
         int64_t tmpColSize = innerSizeAlign + idTypeBytes_;
         int64_t tmpRowNum = availableUbsize / tmpColSize;
-        int64_t rowNumInUb = std::min(tmpRowNum - Y_BUFFER_NUM, normalCoreOutterNum_);
+        int64_t rowNumInUb = std::min(tmpRowNum - yReserveSlots, normalCoreOutterNum_);
 
         xBufferSize_ = rowNumInUb * innerSizeAlign;
         segmentIdBufferSize_ = Ops::Base::CeilAlign(rowNumInUb * idTypeBytes_, ubBlockSize_);
-        yBufferSize_ = innerSizeAlign;
+        yBufferSize_ = innerSizeAlign * sumRowFactor;
 
         normalCoreRowUbLoop_ = Ops::Base::CeilDiv(normalCoreOutterNum_, rowNumInUb);
         normalCoreNormalLoopOutters_ = Ops::Base::CeilDiv(normalCoreOutterNum_, normalCoreRowUbLoop_);
@@ -245,7 +257,11 @@ void SegmentSumSimdTiling::DoMultCoreAddTiling()
     int64_t mulAddUbsize = ubSize_;
     multAddIdsBufferSize_ = Ops::Base::CeilAlign(NUM_TWO * blockNumInRow_ * idTypeBytes_, ubBlockSize_);
     mulAddUbsize -= multAddIdsBufferSize_;
-    mulAddUbsize /= blockNumInRow_ * NUM_TWO + Y_BUFFER_NUM;
+    int64_t sumRowFactor = IsHalfLikeDtype() ? NUM_TWO : 1;
+    // xCast 缓冲与 y 同为 yBufferSize（fp32 行），占 sumRowFactor 个槽：
+    // half 需 (Y_BUFFER_NUM+1)*sumRowFactor = 8 槽，非 half 无 xCast，保持 Y_BUFFER_NUM 槽
+    int64_t yReserveSlots = IsHalfLikeDtype() ? (Y_BUFFER_NUM + 1) * sumRowFactor : Y_BUFFER_NUM;
+    mulAddUbsize /= blockNumInRow_ * NUM_TWO + yReserveSlots;
     int64_t availableInnerUb = Ops::Base::FloorAlign(mulAddUbsize, static_cast<int64_t>(ubBlockSize_));
 
     int64_t innerNumInUb = availableInnerUb / valueTypeBytes_;
@@ -260,7 +276,7 @@ void SegmentSumSimdTiling::DoMultCoreAddTiling()
                                      (tailCoreMultAddInnerLoop_ - 1) * tailCoreMultAddNormalLoopInners_;
 
     multAddXBufferSize_ = blockNumInRow_ * NUM_TWO * availableInnerUb;
-    multAddYBufferSize_ = availableInnerUb;
+    multAddYBufferSize_ = availableInnerUb * sumRowFactor;
 }
 
 ge::graphStatus SegmentSumSimdTiling::DoOpTiling()

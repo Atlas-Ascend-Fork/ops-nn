@@ -18,6 +18,7 @@
 #include "simt_api/asc_fp16.h"
 #include "simt_api/asc_bf16.h"
 #include "segment_sum_struct.h"
+#include "segment_sum_acc_type.h"
 
 namespace SegmentSum {
 constexpr uint32_t TMP_ROWS_PER_CORE = 2;
@@ -149,8 +150,9 @@ __simt_vf__ __launch_bounds__(MAX_THREAD_NUM) inline void Compute(__gm__ TX* xAd
                                                                   uint32_t uniqueIdNum, IdxT baseOffset,
                                                                   uint32_t idsNum)
 {
+    using TAcc = SegmentSumAccType<TX>;
     for (uint32_t i = threadIdx.y; i < uniqueIdNum; i += blockDim.y) {
-        TX res = 0;
+        TAcc res = 0;
         uint32_t nextIdPos = (i != uniqueIdNum - 1) ? uniqueIdPosAddr[i + 1] : idsNum;
         for (int32_t j = uniqueIdPosAddr[i]; j < nextIdPos; j++) {
             IdxT offset = (baseOffset + j) * colSize + threadIdx.x;
@@ -158,9 +160,9 @@ __simt_vf__ __launch_bounds__(MAX_THREAD_NUM) inline void Compute(__gm__ TX* xAd
         }
         IdxT outputOffset = segmentIdsAddr[baseOffset + uniqueIdPosAddr[i]] * colSize + threadIdx.x;
         if (i == 0 || i == uniqueIdNum - 1) {
-            asc_atomic_add(outputAddr + outputOffset, res);
+            asc_atomic_add(outputAddr + outputOffset, static_cast<TX>(res));
         } else {
-            outputAddr[outputOffset] = res;
+            outputAddr[outputOffset] = static_cast<TX>(res);
         }
     }
     return;
@@ -177,7 +179,8 @@ __simt_vf__ __launch_bounds__(MAX_THREAD_NUM) inline void ComputeForDeterminstic
         }
     }
     for (uint32_t i = threadIdx.y; i < uniqueIdNum; i += blockDim.y) {
-        TX res = 0;
+        using TAcc = SegmentSumAccType<TX>;
+        TAcc res = 0;
         uint32_t nextIdPos = (i != uniqueIdNum - 1) ? uniqueIdPosAddr[i + 1] : idsNum;
         for (int32_t j = uniqueIdPosAddr[i]; j < nextIdPos; j++) {
             IdxT offset = (baseOffset + j) * colSize + threadIdx.x;
@@ -186,12 +189,12 @@ __simt_vf__ __launch_bounds__(MAX_THREAD_NUM) inline void ComputeForDeterminstic
         if (i == 0 || i == uniqueIdNum - 1) { // 如果uniqueid个数是1，那么只搬首行，那么尾行在ws就是随机值+（-1）id
             int32_t bias = (i == 0) ? 0 : 1;
             int32_t offsetInWs = get_block_idx() * TMP_ROWS_PER_CORE + bias;
-            tmpRowWs[offsetInWs * colSize + threadIdx.x] = res;
+            tmpRowWs[offsetInWs * colSize + threadIdx.x] = static_cast<TX>(res);
             if (threadIdx.x == 0) {
                 tmpIdWs[offsetInWs] = segmentIdsAddr[baseOffset + uniqueIdPosAddr[i]];
             }
         } else {
-            outputAddr[segmentIdsAddr[baseOffset + uniqueIdPosAddr[i]] * colSize + threadIdx.x] = res;
+            outputAddr[segmentIdsAddr[baseOffset + uniqueIdPosAddr[i]] * colSize + threadIdx.x] = static_cast<TX>(res);
         }
     }
     return;
@@ -201,6 +204,7 @@ template <typename TX, typename Index, typename IdxT>
 __simt_vf__ __launch_bounds__(MAX_THREAD_NUM) inline void ComputeInWs(__gm__ TX* tmpRowWs, __gm__ Index* segmentIdsWs,
                                                                       __gm__ TX* outputAddr, IdxT colSize)
 {
+    using TAcc = SegmentSumAccType<TX>;
     for (uint32_t i = threadIdx.y; i < TMP_ROWS_TOTAL; i += blockDim.y) {
         if (segmentIdsWs[i] == -1) {
             continue;
@@ -211,8 +215,9 @@ __simt_vf__ __launch_bounds__(MAX_THREAD_NUM) inline void ComputeInWs(__gm__ TX*
                 continue;
             }
         }
-        TX res = tmpRowWs[i * colSize + threadIdx.x]; // 走到这里要么是第0组的线程，要么是当前线程组对应的id跟上一个非-1
-                                                      // id不同，就是一个新id的起始
+        TAcc res = tmpRowWs[i * colSize +
+                            threadIdx.x]; // 走到这里要么是第0组的线程，要么是当前线程组对应的id跟上一个非-1
+                                          // id不同，就是一个新id的起始
         for (Index j = i + 1; j < TMP_ROWS_TOTAL; j++) { // 从当前组线程开始往后加，知道id跟自己对应的id不同
             if (segmentIdsWs[j] == -1) {
                 continue;
@@ -222,7 +227,7 @@ __simt_vf__ __launch_bounds__(MAX_THREAD_NUM) inline void ComputeInWs(__gm__ TX*
             }
             res += tmpRowWs[j * colSize + threadIdx.x];
         }
-        asc_atomic_add(outputAddr + segmentIdsWs[i] * colSize + threadIdx.x, res);
+        asc_atomic_add(outputAddr + segmentIdsWs[i] * colSize + threadIdx.x, static_cast<TX>(res));
     }
 }
 
