@@ -75,9 +75,9 @@
           P_i = cast\_to\_dst\_type(V_i/mxscale, round\_mode), \space i\space from\space 1\space to\space 32\\
           $$
 
-        - The quantized $P_{i}$ values form the output yOut according to the positions of the corresponding $V_{i}$, and mxscale values form the output mxscaleOut according to the corresponding groups along the axis dimension.
+        - The quantized $P_{i}$ values form the output yOut according to the positions of the corresponding $V_{i}$, and mxscale values form the output scaleOut according to the corresponding groups along the axis dimension.
 
-        - emax: The exponent of the maximum normal number of the corresponding data type.
+        - emax: The unbiased exponent of the largest normal number of the corresponding data type.
 
             | DataType | Emax |
             | :-----------: | :--: |
@@ -123,7 +123,7 @@
             P_i = cast\_to\_dst\_type(V_i/mxscale, round\_mode), \space i\space from\space 1\space to\space 32\\
             $$
 
-          - The quantized $P_{i}$ values form the output yOut according to the positions of the corresponding $V_{i}$, and mxscale values form the output mxscaleOut according to the corresponding groups along the axis dimension.
+          - The quantized $P_{i}$ values form the output yOut according to the positions of the corresponding $V_{i}$, and mxscale values form the output scaleOut according to the corresponding groups along the axis dimension.
         - When dstTypeMax != 6.0/7.0:
           - Divide the long vector into blocks, each of length k. Compute a block scaling factor $S_{fp32}^b$ for each block separately, and then map all elements in the block to the target low-precision type using the same $S_{fp32}^b$. If the last block contains fewer than k elements, treat the missing values as 0 and process the block as a complete one.
           - Find the maximum absolute value in the block:
@@ -149,7 +149,7 @@
           - Calculate the block scale factor: $S_{ue8m0}^b=2^{E_{int}^b}$
           - Calculate the block conversion factor: $R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
           - The final step of quantization: for each element in the block, $d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$. The final quantized output is $\left(S^b, [d^i]_{i=1}^k\right)$, where $S^b$ denotes the block scaling factor, that is, $S_{ue8m0}^b$, and $[d^i]_{i=1}^k$ denotes the quantized data in the block.
-          - The quantized $P_{i}$ values form the output yOut according to the positions of the corresponding $V_{i}$, and mxscale values form the output mxscaleOut according to the corresponding groups along the axis dimension.
+          - The quantized $P_{i}$ values form the output yOut according to the positions of the corresponding $V_{i}$, and mxscale values form the output scaleOut according to the corresponding groups along the axis dimension.
 
     <!-- end id8 -->
 
@@ -429,8 +429,8 @@ aclnnStatus aclnnRotateQuant(
   - The shape of x is (M, N), and the shape of rotation is (K, K).
   - The shape of rotation must be a square matrix (K, K).
   - The length (N) of the second dimension of x must be a multiple of K, and N must be divisible by 8.
-  - When the output data type of yOut is int8, the shape of y must be the same as the shape of x (M, N).
-  - When the output data type of yOut is int32, the shape of y must be (M, N//8).
+  - When the output data type of yOut is int8, the shape of yOut must be the same as the shape of x (M, N).
+  - When the output data type of yOut is int32, the shape of yOut must be (M, N//8).
   - x and rotation must have the same data type.
   - The shape of scaleOut must be (M), and the data type must be FLOAT.
   - alpha is an optional input. In the current version, only a null pointer can be passed.
