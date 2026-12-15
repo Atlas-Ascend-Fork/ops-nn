@@ -17,7 +17,7 @@ FILE_NOT_EXIST_DES="File not found."
 FILE_READ_FAILED="0x0082"
 FILE_READ_FAILED_DES="File read failed."
 
-CURR_PATH=$(dirname $(readlink -f $0))
+CURR_PATH=$(dirname "$(readlink -f "$0")")
 COMMON_INC_FILE="${CURR_PATH}/common_func.inc"
 OPP_COMMON_FILE="${CURR_PATH}/opp_common.sh"
 

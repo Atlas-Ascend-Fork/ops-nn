@@ -23,7 +23,7 @@ PERM_DENIED_DES="Permission denied."
 
 # run package's files info
 SOURCEDIR="$PWD/ops_nn"
-CURR_PATH=$(dirname $(readlink -f $0))
+CURR_PATH=$(dirname "$(readlink -f "$0")")
 VERSION_INFO_FILE="${CURR_PATH}/../version.info"
 FILELIST_FILE="${CURR_PATH}/filelist.csv"
 COMMON_PARSER_FILE="${CURR_PATH}/install_common_parser.sh"

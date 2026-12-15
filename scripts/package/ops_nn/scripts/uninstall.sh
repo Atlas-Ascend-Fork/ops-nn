@@ -9,7 +9,7 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-CURR_PATH=$(dirname $(readlink -f $0))
+CURR_PATH=$(dirname "$(readlink -f "$0")")
 
 # error number and description
 FILE_NOT_EXIST="0x0080"
