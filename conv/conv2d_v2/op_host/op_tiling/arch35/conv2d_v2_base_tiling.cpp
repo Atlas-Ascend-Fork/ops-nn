@@ -129,6 +129,7 @@ bool Conv2dBaseTiling::EnableOptGroup()
      * offset size: ci1Opt * kh * kw * 17 * 32B
      */
     if ((apiInputPlatformInfo.npuArch == NpuArch::DAV_9201 || apiInputPlatformInfo.npuArch == NpuArch::DAV_9202) &&
+        descInfo_.weightFormat == ge::Format::FORMAT_NCHW && descInfo_.outFormat == ge::Format::FORMAT_NCHW &&
         shapeInfo_.kh == VSELR_KERNEL_SIZE && shapeInfo_.kw == VSELR_KERNEL_SIZE &&
         coutOptAlign <= VSELR_COUT_OPT_SIZE) {
         bool vselrFlag = ConvAlignB(optGroupInfo_.cinOpt, k0) * shapeInfo_.kh * shapeInfo_.kw * coutOptAlign *

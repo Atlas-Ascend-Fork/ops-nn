@@ -336,7 +336,8 @@ __aicore__ inline void OptGroupVecInit(Intf* self)
 
     if constexpr (Intf::isConv3D) {
         self->ctx.singleCoreDo = self->ctx.convTilingData->singleCoreDo;
-    } else if constexpr (VEC_NUM == SINGLE_VEC_CORE && !Intf::isQuantScene) {
+    } else if constexpr (VEC_NUM == SINGLE_VEC_CORE && !Intf::isQuantScene && Intf::formatOutput == ConvFormat::NCHW &&
+                         Intf::formatWeight == ConvFormat::NCHW) {
         if (self->ctx.convTilingData->kernelH == VSELR_KERNEL_SIZE &&
             self->ctx.convTilingData->kernelW == VSELR_KERNEL_SIZE && self->ctx.coOptAlign <= VSELR_COUT_OPT_SIZE) {
             self->ctx.vselrFlag = true;
