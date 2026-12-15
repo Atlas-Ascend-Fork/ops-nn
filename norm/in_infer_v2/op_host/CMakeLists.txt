@@ -10,4 +10,4 @@
 
 # 仅 ascend950 ascend350（arch35 tiling 目录）
 add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE in_infer_v2
-        ACLNNTYPE aclnn_exclude COMPUTE_UNIT ascend950 ascend350 TILING_DIR arch35 arch35)
+        ACLNNTYPE aclnn_exclude COMPUTE_UNIT ascend950 ascend350 ascend960dt ascend960pr TILING_DIR arch35 arch35 arch35 arch35)

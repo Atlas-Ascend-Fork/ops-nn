@@ -19,6 +19,6 @@ add_kernel_sources(
 # arch35: ascend950, ascend960dt, ascend350
 add_kernel_sources(
     KERNEL_SRC arch35/foreach_add_list.cpp
-    COMPUTE_UNITS ascend950 ascend960dt ascend350
+    COMPUTE_UNITS ascend950 ascend960dt ascend350 ascend960pr
     AUTO_SYNC false
 )

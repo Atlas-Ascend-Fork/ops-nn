@@ -56,6 +56,8 @@ public:
             .ExtendCfgInfo("opFile.value", "max_pool_3d_grad_grad")
             .ExtendCfgInfo("opInterface.value", "max_pool_3d_grad_grad");
         this->AICore().AddConfig("ascend950", aiCoreConfig);
+        this->AICore().AddConfig("ascend960dt", aiCoreConfig);
+        this->AICore().AddConfig("ascend960pr", aiCoreConfig);
         this->AICore().AddConfig("ascend350", aiCoreConfig);
     }
 };

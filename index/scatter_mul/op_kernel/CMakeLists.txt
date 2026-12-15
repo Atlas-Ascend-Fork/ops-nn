@@ -10,6 +10,6 @@
 
 add_kernel_sources(
     KERNEL_SRC arch35/scatter_mul.cpp
-    COMPUTE_UNITS ascend950 ascend350
+    COMPUTE_UNITS ascend950 ascend350 ascend960dt ascend960pr
     OPTIONS "--cce-no-dcache-flush"
 )

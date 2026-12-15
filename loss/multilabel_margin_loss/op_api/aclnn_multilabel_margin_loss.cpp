@@ -47,10 +47,7 @@ static const std::initializer_list<op::DataType> TARGET_DTYPE_SUPPORT_LIST = {Da
 
 static const std::initializer_list<DataType>& GetDtypeSupportList()
 {
-    if (GetCurrentPlatformInfo().GetSocVersion() >= SocVersion::ASCEND910B &&
-        GetCurrentPlatformInfo().GetSocVersion() <= SocVersion::ASCEND910E) {
-        return ASCEND910B_DTYPE_SUPPORT_LIST;
-    } else if (Ops::NN::AclnnUtil::IsRegbase()) {
+    if (GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase()) {
         return ASCEND910B_DTYPE_SUPPORT_LIST;
     }
     return ASCEND910_DTYPE_SUPPORT_LIST;
@@ -217,7 +214,7 @@ static aclnnStatus WriteBackOutputs(const aclTensor* outLoss, const aclTensor* o
     CHECK_COND(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR, "viewcopy out failed!");
 
     const aclTensor* isTargetOut = outIsTarget;
-    if (GetCurrentPlatformInfo().GetCurNpuArch() != NpuArch::DAV_3510) {
+    if (!Ops::NN::AclnnUtil::IsRegbase()) {
         isTargetOut = l0op::Cast(outIsTarget, isTarget->GetDataType(), executor);
         CHECK_COND(isTargetOut != nullptr, ACLNN_ERR_INNER_NULLPTR, "cast isTarget failed!");
     }
@@ -261,7 +258,7 @@ aclnnStatus aclnnMultilabelMarginLossGetWorkspaceSize(const aclTensor* self, con
     // 不预 cast self:kernel 模板化直收 fp32/fp16/bf16 x(内部 fp32 累加),使 (x,is_target) combo 同 dtype、
     // is_target 直接产 self dtype,免 int32/fp32->self 的 Cast 依赖。
     auto selfCasted = selfContiguous;
-    if (GetCurrentPlatformInfo().GetCurNpuArch() != NpuArch::DAV_3510 && self->GetDataType() == op::DataType::DT_BF16) {
+    if (!Ops::NN::AclnnUtil::IsRegbase() && self->GetDataType() == op::DataType::DT_BF16) {
         selfCasted = l0op::Cast(selfCasted, DataType::DT_FLOAT, uniqueExecutor.get());
         CHECK_COND(selfCasted != nullptr, ACLNN_ERR_INNER_NULLPTR, "cast self failed!");
     }

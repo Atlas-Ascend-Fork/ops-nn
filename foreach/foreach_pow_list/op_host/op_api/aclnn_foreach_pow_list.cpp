@@ -44,6 +44,8 @@ static const std::initializer_list<DataType>& GetDtypeSupportList()
     switch (GetCurrentPlatformInfo().GetCurNpuArch()) {
         case NpuArch::DAV_2201:
         case NpuArch::DAV_3510:
+        case NpuArch::DAV_9201:
+        case NpuArch::DAV_9202:
             return POW_LIST_TENSOR_DTYPE_SUPPORT_LIST;
         default:
             return EMPTY_LIST;
