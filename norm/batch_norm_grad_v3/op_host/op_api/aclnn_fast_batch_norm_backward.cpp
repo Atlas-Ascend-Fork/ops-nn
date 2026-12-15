@@ -39,18 +39,18 @@
 using namespace op;
 
 namespace {
-// aclnn op_api层空指针失败出口统一上报EZ1011(nnopbase注册码, Arglist={functionName,paraName})。
+// aclnn op_api层空指针失败出口统一上报EZ0004(注册码, Arglist={param_name,op_name})。
+// 注册项Solution为"Check whether the required parameters of the operator are correctly set."，
+// 报错文案指明必传入参与接口名，用户可按提示自查入参并修正后重试，形成自闭环。
 // op_api编译单元带-DOP_LOG_LIBOPAPI_ONLY, log/log.h内OP_LOGE_WITHOUT_REPORT(opName版)不可见,
 // 日志走始终可见的OP_LOGE_LIBOPAPI_REPORT。
-void ReportNullPointerError(const char* functionName, const char* paraName)
+void ReportNullPointerError(const char* opName, const char* paraName)
 {
-    std::string funcName = functionName;
-    std::string paramName = paraName;
-    std::string msg = funcName + " failed because " + paramName + " cannot be a NULL pointer.";
-    OP_LOGE_LIBOPAPI_REPORT(funcName.c_str(), "%s", msg.c_str());
-    const std::vector<const char*> msgKey = {"functionName", "paraName"};
-    const std::vector<const char*> msgValue = {funcName.c_str(), paramName.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1011", msgKey, msgValue);
+    std::string msg = std::string(opName) + ": the required parameter " + paraName + " is a NULL pointer.";
+    OP_LOGE_LIBOPAPI_REPORT(opName, "%s", msg.c_str());
+    const std::vector<const char*> msgKey = {"param_name", "op_name"};
+    const std::vector<const char*> msgValue = {paraName, opName};
+    REPORT_PREDEFINED_ERR_MSG("EZ0004", msgKey, msgValue);
 }
 } // namespace
 #ifdef __cplusplus
@@ -89,8 +89,8 @@ static inline bool isBatchNormSupportNcdhw(void)
 
 static bool CheckInputNotNull(const aclTensor* gradOut, const aclTensor* input)
 {
-    OP_CHECK(gradOut != nullptr, ReportNullPointerError(__func__, "gradOut"), return false);
-    OP_CHECK(input != nullptr, ReportNullPointerError(__func__, "input"), return false);
+    OP_CHECK(gradOut != nullptr, ReportNullPointerError("aclnnFastBatchNormBackward", "gradOut"), return false);
+    OP_CHECK(input != nullptr, ReportNullPointerError("aclnnFastBatchNormBackward", "input"), return false);
 
     return true;
 }
@@ -107,10 +107,10 @@ static inline bool isBatchNormSupportAscendC(void)
 // null返回161001，长度非法返回161002，与文档错误码表一致。
 static aclnnStatus CheckOutputMask(const aclBoolArray* fastOutputMask)
 {
-    OP_CHECK(fastOutputMask != nullptr, ReportNullPointerError(__func__, "fastOutputMask"),
+    OP_CHECK(fastOutputMask != nullptr, ReportNullPointerError("aclnnFastBatchNormBackward", "outputMask"),
              return ACLNN_ERR_PARAM_NULLPTR);
     if (fastOutputMask->Size() != FAST_BN_GRAD_RESULT_CNT) {
-        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnFastBatchNormBackward", "fastOutputMask",
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnFastBatchNormBackward", "outputMask",
                                      std::to_string(fastOutputMask->Size()).c_str(),
                                      std::to_string(FAST_BN_GRAD_RESULT_CNT).c_str());
         return ACLNN_ERR_PARAM_INVALID;
@@ -122,15 +122,19 @@ static bool CheckMaskNotNull(const aclTensor* fastGradInput, const aclTensor* fa
                              const aclTensor* fastGradBias, const aclBoolArray* fastOutputMask)
 {
     // fast batch norm backward: check output mask validity
-    OP_CHECK(fastOutputMask != nullptr, ReportNullPointerError(__func__, "fastOutputMask"), return false);
+    OP_CHECK(fastOutputMask != nullptr, ReportNullPointerError("aclnnFastBatchNormBackward", "outputMask"),
+             return false);
     if ((*fastOutputMask)[0]) {
-        OP_CHECK(fastGradInput != nullptr, ReportNullPointerError(__func__, "fastGradInput"), return false);
+        OP_CHECK(fastGradInput != nullptr, ReportNullPointerError("aclnnFastBatchNormBackward", "gradInput"),
+                 return false);
     }
     if ((*fastOutputMask)[GRAD_WEIGHT_INDEX]) {
-        OP_CHECK(fastGradWeight != nullptr, ReportNullPointerError(__func__, "fastGradWeight"), return false);
+        OP_CHECK(fastGradWeight != nullptr, ReportNullPointerError("aclnnFastBatchNormBackward", "gradWeight"),
+                 return false);
     }
     if ((*fastOutputMask)[GRAD_BIAS_INDEX]) {
-        OP_CHECK(fastGradBias != nullptr, ReportNullPointerError(__func__, "fastGradBias"), return false);
+        OP_CHECK(fastGradBias != nullptr, ReportNullPointerError("aclnnFastBatchNormBackward", "gradBias"),
+                 return false);
     }
     return true;
 }
