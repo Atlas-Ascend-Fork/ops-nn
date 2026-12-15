@@ -10,6 +10,7 @@
 #include "aclnn_selu_backward.h"
 
 #include "op_api/op_api_def_nn.h"
+#include "op_api/aclnn_util_nn.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "opdev/common_types.h"
 #include "opdev/data_type_utils.h"
@@ -40,8 +41,9 @@ static inline const std::initializer_list<op::DataType> ASCEND910B_DTYPE_SUPPORT
 
 static const std::initializer_list<DataType>& GetDtypeSupportList()
 {
-    if (GetCurrentPlatformInfo().GetSocVersion() >= SocVersion::ASCEND910B &&
-        GetCurrentPlatformInfo().GetSocVersion() <= SocVersion::ASCEND910E) {
+    // 910B 系列与 RegBase（960dt/pr）架构走 ASCEND910B 支持列表
+    auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    if (curArch == NpuArch::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(curArch)) {
         return ASCEND910B_DTYPE_SUPPORT_LIST;
     } else {
         return ASCEND910_DTYPE_SUPPORT_LIST;

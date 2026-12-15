@@ -16,10 +16,11 @@ add_kernel_sources(
 
 add_kernel_sources(
     KERNEL_SRC arch35/foreach_sigmoid.cpp
-    COMPUTE_UNITS  ascend350
+    COMPUTE_UNITS  ascend350 ascend960dt ascend960pr
     AUTO_SYNC false
 )
 
+# Ascend950 runs the flat RegBase transport; Ascend350 and Ascend960 keep the original SIMT entry above.
 add_kernel_sources(
     KERNEL_SRC arch35/foreach_sigmoid_flat.cpp
     COMPUTE_UNITS ascend950

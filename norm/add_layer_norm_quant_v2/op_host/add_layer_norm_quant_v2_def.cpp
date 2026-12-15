@@ -198,6 +198,8 @@ public:
             .DynamicShapeSupportFlag(true)
             .ExtendCfgInfo("opFile.value", "add_layer_norm_quant_v2_apt");
         this->AICore().AddConfig("ascend950", config_950);
+        this->AICore().AddConfig("ascend960dt", config_950);
+        this->AICore().AddConfig("ascend960pr", config_950);
 
         OpAICoreConfig config310P;
         config310P.Input("x1")

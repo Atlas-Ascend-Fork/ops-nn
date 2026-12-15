@@ -36,8 +36,9 @@ static const std::initializer_list<op::DataType> DTYPE_SUPPORT_LIST = {DataType:
 
 static inline bool CheckSocVersionIsSupportBf16(void)
 {
-    return GetCurrentPlatformInfo().GetSocVersion() >= SocVersion::ASCEND910B &&
-           GetCurrentPlatformInfo().GetSocVersion() <= SocVersion::ASCEND910E;
+    // 910B 系列与 RegBase（960dt/pr）架构支持 bf16
+    auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    return curArch == NpuArch::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(curArch);
 }
 
 // 检查输入和输出的数据类型是否在算子的支持列表内

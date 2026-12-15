@@ -18,7 +18,14 @@ common@ops-nn:
       kernel_style: null
     unrelease:
       test_code: null
-      non_delivery: null
+      non_delivery:
+      - ops/ops-nn/foreach/foreach_addcmul_scalar_list/op_host/foreach_addcmul_scalar_list_def.cpp
+      - ops/ops-nn/foreach/foreach_erfc/op_host/foreach_erfc_def.cpp
+      - ops/ops-nn/foreach/foreach_log2/op_host/foreach_log2_def.cpp
+      - ops/ops-nn/foreach/foreach_mul_list/op_host/foreach_mul_list_def.cpp
+      - ops/ops-nn/foreach/foreach_sigmoid/op_host/foreach_sigmoid_def.cpp
+      - ops/ops-nn/foreach/foreach_sub_scalar/op_host/foreach_sub_scalar_def.cpp
+      - ops/ops-nn/loss/mse_loss_v2/op_host/mse_loss_v2_def.cpp
       open_source: null
 
 HPTG1@ops-nn:

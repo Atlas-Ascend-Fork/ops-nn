@@ -13,6 +13,7 @@
 #include "../../foreach_utils/op_host/foreach_contiguous_helper.h"
 #include "aclnn_kernels/contiguous.h"
 #include "op_api/op_api_def_nn.h"
+#include "op_api/aclnn_util_nn.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "opdev/op_dfx.h"
 #include "opdev/make_op_executor.h"
@@ -52,15 +53,12 @@ static inline bool CheckFormat(const aclTensorList* self, const aclTensorList* o
 
 static const std::initializer_list<DataType>& GetDtypeSupportList()
 {
-    switch (GetCurrentPlatformInfo().GetSocVersion()) {
-        case SocVersion::ASCEND910B:
-        case SocVersion::ASCEND910_93:
-        case SocVersion::ASCEND950:
-        case SocVersion::ASCEND350:
-            return ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPPORT_LIST;
-        default:
-            return EMPTY_LIST;
+    auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    // ASCEND910B~ASCEND910E（910B 系列，含 ASCEND950/ASCEND350）对应 DAV_2201 或 RegBase 架构（含 960dt/pr）
+    if (curArch == NpuArch::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(curArch)) {
+        return ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPPORT_LIST;
     }
+    return EMPTY_LIST;
 }
 
 static inline bool CheckDtypeValid(const aclTensorList* self, const aclTensorList* out)

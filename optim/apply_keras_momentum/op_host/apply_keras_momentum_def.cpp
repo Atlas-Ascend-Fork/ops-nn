@@ -71,6 +71,8 @@ public:
             .ExtendCfgInfo("opInterface.value", "apply_keras_momentum")
             .ExtendCfgInfo("opFile.value", "apply_keras_momentum");
         this->AICore().AddConfig("ascend950", aicoreConfig);
+        this->AICore().AddConfig("ascend960dt", aicoreConfig);
+        this->AICore().AddConfig("ascend960pr", aicoreConfig);
         this->AICore().AddConfig("ascend350", aicoreConfig);
     }
 };
