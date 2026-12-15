@@ -86,6 +86,9 @@ using AscendC::MicroAPI::UpdateMask;
 
 constexpr uint32_t VL_FP32 = platform::GetVRegSize() / sizeof(float);
 
+// var + epsilon 接近零时，倒标准差的舍入误差会被 (x - mean) 和 grads 放大。
+constexpr AscendC::MicroAPI::DivSpecificMode rstdDivMode = {AscendC::MicroAPI::MaskMergeMode::ZEROING, true};
+
 constexpr AscendC::MicroAPI::CastTrait castTraitB16ToFp32 = {
     AscendC::MicroAPI::RegLayout::ZERO,
     AscendC::MicroAPI::SatMode::UNKNOWN,
@@ -1413,7 +1416,7 @@ private:
         VfLoops lp = MakeVfLoops(cnt);
         __VEC_SCOPE__
         {
-            RegTensor<float> varReg, oneReg;
+            RegTensor<float> varReg, oneReg, rstdReg;
             MaskReg fullMask = CreateMask<float, MaskPattern::ALL>();
             Duplicate(oneReg, 1.0f);
             for (uint16_t i = 0; i < lp.fullLoops; i++) {
@@ -1421,8 +1424,8 @@ private:
                 DataCopy<float, LoadDist::DIST_NORM>(varReg, varAddr + offset);
                 Adds(varReg, varReg, epsilon_, fullMask);
                 Sqrt(varReg, varReg, fullMask);
-                Div(varReg, oneReg, varReg, fullMask);
-                DataCopy<float, StoreDist::DIST_NORM>(rstdAddr + offset, varReg, fullMask);
+                Div<float, &rstdDivMode>(rstdReg, oneReg, varReg, fullMask);
+                DataCopy<float, StoreDist::DIST_NORM>(rstdAddr + offset, rstdReg, fullMask);
             }
             for (uint16_t i = lp.fullLoops; i < lp.totalLoops; i++) { // 尾块 0 或 1 次
                 uint32_t tail = lp.tailCount;
@@ -1431,8 +1434,8 @@ private:
                 DataCopy<float, LoadDist::DIST_NORM>(varReg, varAddr + offset);
                 Adds(varReg, varReg, epsilon_, tailMask);
                 Sqrt(varReg, varReg, tailMask);
-                Div(varReg, oneReg, varReg, tailMask);
-                DataCopy<float, StoreDist::DIST_NORM>(rstdAddr + offset, varReg, tailMask);
+                Div<float, &rstdDivMode>(rstdReg, oneReg, varReg, tailMask);
+                DataCopy<float, StoreDist::DIST_NORM>(rstdAddr + offset, rstdReg, tailMask);
             }
         }
     }
