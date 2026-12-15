@@ -18,6 +18,7 @@
 #include "conv3d_backprop_filter_v2/conv3d_backprop_filter_v2.h"
 #include "conv3d_backprop_filter_v2/conv3d_backprop_filter_v2_init_output_arch35.h"
 #include "conv3d_backprop_filter_v2/conv3d_dw_v2_basic_block_arch35.h"
+#include "conv3d_backprop_filter_v2/conv3d_dw_v2_basic_block_small_shape_arch35.h"
 #include "conv3d_backprop_filter_v2/conv3d_backprop_filter_v2_tiling_data.h"
 #include "conv3d_backprop_filter_v2/conv3d_dw_winograd.h"
 #include "conv3d_backprop_filter_v2/conv3d_dw_dload.h"
@@ -78,12 +79,20 @@ __global__ __aicore__ void conv3d_backprop_filter_v2_arch35(GM_ADDR x, GM_ADDR f
         CONV3D_DW_INPUT_RUN_OP(Conv3DDwDLoad<DTYPE_X>);
         return;
     }
+
     Conv3dDwInitOutput<DTYPE_Y> opInitOutput;
     opInitOutput.Init(y, &tilingData);
     opInitOutput.Process();
     opInitOutput.Destroy();
 
-    if constexpr (conv3DDWTemplateId == TPL_STREAM_K) {
+    if constexpr (conv3DDWTemplateId == TPL_SMALL_SHAPE) {
+        // 小shape模板：核间不切K、每核单轮搬入/计算/搬出、核内无GM累加，无workspace
+        Conv3dDwBasicBlockSmallShape<DTYPE_X> op;
+        op.Init(x, out_backprop, y, &tilingData);
+        op.Process();
+    } else if constexpr (conv3DDWTemplateId == TPL_STREAM_K) {
+        // STREAM_K/MN_STREAM_K 模板已合并：统一由MNStreamK类承接（主轮+尾轮streamk，
+        // 调度差异由运行期tilingData.streamkType区分）
         CONV3D_DW_INPUT_RUN_OP(Conv3dDwBasicBlockMNStreamK<DTYPE_X, FORMAT_X, DTYPE_OUT_BACKPROP, FORMAT_OUT_BACKPROP,
                                                            DTYPE_Y, FORMAT_Y, isSplitKernelHW, groupEnlarge>);
     }

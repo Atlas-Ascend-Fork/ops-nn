@@ -26,6 +26,7 @@
 #include "register/op_impl_registry.h"
 #include "../../../../../common/op_host/op_tiling/conv_platform_util.h"
 #include "test_cube_util.h"
+#include "../../../../op_host/op_tiling/arch35/conv3d_backprop_filter_v2_small_shape_tiling.h"
 
 using namespace std;
 using namespace ge;
@@ -59,6 +60,10 @@ struct Conv3DBpFilterV2CovParam {
     ge::DataType xDtype = ge::DT_UNDEFINED;
     ge::DataType dedyDtype = ge::DT_UNDEFINED;
     ge::DataType yDtype = ge::DT_UNDEFINED;
+    int64_t expect_tiling_key = -1;
+    int64_t expect_block_dim = -1;
+    string expect_tiling_data;
+    int64_t expect_workspace = -1;
 };
 
 const string DW_COV_CI_950 = R"({"_pattern": "Conv3d_backprop_filter_v2", "tiling_type": "binary",
@@ -98,6 +103,18 @@ static ge::DataType DwCovDtype(const string& dtype)
         return ge::DT_HIFLOAT8;
     }
     return ge::DT_FLOAT16;
+}
+
+static string DwCovTilingData2Str(const gert::TilingData* tiling_data)
+{
+    auto data = tiling_data->GetData();
+    string result;
+    for (size_t i = 0; i < tiling_data->GetDataSize(); i += sizeof(int32_t)) {
+        result += std::to_string((reinterpret_cast<const int32_t*>(data)[i / sizeof(int32_t)]));
+        result += " ";
+    }
+
+    return result;
 }
 
 static void TestOneFilterCovCase(const Conv3DBpFilterV2CovParam& param)
@@ -194,6 +211,18 @@ static void TestOneFilterCovCase(const Conv3DBpFilterV2CovParam& param)
     auto tiling_key = tiling_context->GetOutputPointer<uint64_t>(0);
     auto block_dim = tiling_context->GetOutputPointer<uint32_t>(1);
     std::cout << ">>>>>tilingKey=" << *tiling_key << " blockDim=" << *block_dim << std::endl;
+    if (param.expect_tiling_key >= 0) {
+        ASSERT_EQ(*tiling_key, static_cast<uint64_t>(param.expect_tiling_key));
+    }
+    if (param.expect_block_dim >= 0) {
+        ASSERT_EQ(*block_dim, static_cast<uint32_t>(param.expect_block_dim));
+    }
+    if (!param.expect_tiling_data.empty()) {
+        ASSERT_EQ(DwCovTilingData2Str(tiling_context->GetRawTilingData()), param.expect_tiling_data);
+    }
+    if (param.expect_workspace >= 0) {
+        ASSERT_EQ(tiling_context->GetWorkspaceSizes(1)[0], static_cast<size_t>(param.expect_workspace));
+    }
 }
 
 class Conv3DBpFilterV2CovSuite : public testing::TestWithParam<Conv3DBpFilterV2CovParam> {};
@@ -1245,4 +1274,928 @@ static Conv3DBpFilterV2CovParam dw_cov_cases[] = {
 };
 
 INSTANTIATE_TEST_SUITE_P(Conv3DBpFilterV2Cov, Conv3DBpFilterV2CovSuite, testing::ValuesIn(dw_cov_cases));
+
+// 小shape模板用例：同步自 cann/ops-nn PR #19845，并按本实现的准入规则调整
+static Conv3DBpFilterV2CovParam dw_cov_small_shape_cases[] = {
+    Conv3DBpFilterV2CovParam{"ss960_fp16_1x1_ho2",
+                             "float16",
+                             {1, 16, 1, 2, 4},
+                             {1, 16, 1, 2, 4},
+                             {32, 16, 1, 1, 1},
+                             {32, 16, 1, 1, 1},
+                             {1, 32, 1, 2, 4},
+                             {1, 32, 1, 2, 4},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             3,
+                             2,
+                             "1 16 32 16 32 1 2 4 1 2 4 1 1 1 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 16 16 16 16 16 16 1 1 1 256 256 0 1 1 "
+                             "16 2 4 0 64 16 16 8 1 0 16 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_bf16_1x1_ho2",
+                             "bfloat16",
+                             {1, 16, 1, 2, 4},
+                             {1, 16, 1, 2, 4},
+                             {32, 16, 1, 1, 1},
+                             {32, 16, 1, 1, 1},
+                             {1, 32, 1, 2, 4},
+                             {1, 32, 1, 2, 4},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             3,
+                             2,
+                             "1 16 32 16 32 1 2 4 1 2 4 1 1 1 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 16 16 16 16 16 16 1 1 1 256 256 0 1 1 "
+                             "16 2 4 0 64 16 16 8 1 0 16 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_fp16_kd2_3x2_ho2",
+                             "float16",
+                             {1, 2, 2, 4, 5},
+                             {1, 2, 2, 4, 5},
+                             {2, 2, 2, 3, 2},
+                             {2, 2, 2, 3, 2},
+                             {1, 2, 1, 2, 4},
+                             {1, 2, 1, 2, 4},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             3,
+                             2,
+                             "1 2 2 2 2 1 2 4 2 4 5 2 3 2 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 16 16 96 16 16 16 1 1 0 480 256 0 1 1 "
+                             "16 2 4 0 64 16 96 8 1 0 16 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_bf16_kd4_ho2",
+                             "bfloat16",
+                             {1, 32, 4, 2, 4},
+                             {1, 32, 4, 2, 4},
+                             {64, 32, 4, 1, 1},
+                             {64, 32, 4, 1, 1},
+                             {1, 64, 1, 2, 4},
+                             {1, 64, 1, 2, 4},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             3,
+                             32,
+                             "1 32 64 32 64 1 2 4 4 2 4 4 1 1 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 16 16 16 16 16 16 1 1 1 256 256 0 1 1 "
+                             "16 2 4 0 64 16 16 8 1 0 16 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_fp16_3x3_ho2",
+                             "float16",
+                             {1, 16, 1, 4, 4},
+                             {1, 16, 1, 4, 4},
+                             {32, 16, 1, 3, 3},
+                             {32, 16, 1, 3, 3},
+                             {1, 32, 1, 2, 2},
+                             {1, 32, 1, 2, 2},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             3,
+                             2,
+                             "1 16 32 16 32 1 2 2 1 4 4 1 3 3 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 16 16 144 16 16 16 1 1 0 640 256 0 1 1 "
+                             "16 2 2 0 64 16 144 4 1 0 16 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_fp16_all1",
+                             "float16",
+                             {1, 1, 1, 1, 1},
+                             {1, 1, 1, 1, 1},
+                             {1, 1, 1, 1, 1},
+                             {1, 1, 1, 1, 1},
+                             {1, 1, 1, 1, 1},
+                             {1, 1, 1, 1, 1},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             3,
+                             1,
+                             "1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 16 16 16 16 16 16 1 1 0 256 256 0 1 1 "
+                             "16 1 1 0 64 16 16 1 1 0 16 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_fp16_batch4",
+                             "float16",
+                             {4, 16, 1, 2, 4},
+                             {4, 16, 1, 2, 4},
+                             {32, 16, 1, 1, 1},
+                             {32, 16, 1, 1, 1},
+                             {4, 32, 1, 2, 4},
+                             {4, 32, 1, 2, 4},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             3,
+                             2,
+                             "4 16 32 16 32 1 2 4 1 2 4 1 1 1 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 16 16 16 16 16 16 1 1 1 256 256 0 1 1 "
+                             "16 2 4 0 64 16 16 8 1 0 16 0 4 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_fp16_addaxis1024",
+                             "float16",
+                             {1, 16, 1, 8, 128},
+                             {1, 16, 1, 8, 128},
+                             {32, 16, 1, 1, 1},
+                             {32, 16, 1, 1, 1},
+                             {1, 32, 1, 8, 128},
+                             {1, 32, 1, 8, 128},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             3,
+                             2,
+                             "1 16 32 16 32 1 8 128 1 8 128 1 1 1 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 16 1024 16 16 16 16 1 1 1 16384 16384 0 1 1 "
+                             "16 8 128 0 64 16 16 1024 1 0 16 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_bf16_3x3_batch2",
+                             "bfloat16",
+                             {2, 32, 1, 4, 4},
+                             {2, 32, 1, 4, 4},
+                             {32, 32, 1, 3, 3},
+                             {32, 32, 1, 3, 3},
+                             {2, 32, 1, 2, 2},
+                             {2, 32, 1, 2, 2},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             3,
+                             4,
+                             "2 32 32 32 32 1 2 2 1 4 4 1 3 3 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 16 16 144 16 16 16 1 1 0 640 256 0 1 1 "
+                             "16 2 2 0 64 16 144 4 1 0 16 0 2 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_fp16_3x3_m288",
+                             "float16",
+                             {1, 16, 1, 8, 7},
+                             {1, 16, 1, 8, 7},
+                             {32, 16, 1, 3, 3},
+                             {32, 16, 1, 3, 3},
+                             {1, 32, 1, 6, 5},
+                             {1, 32, 1, 6, 5},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             3,
+                             2,
+                             "1 16 32 16 32 1 6 5 1 8 7 1 3 3 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 16 32 144 16 16 16 1 1 0 1120 512 0 1 1 "
+                             "16 6 5 0 64 16 144 30 1 0 16 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_fp16_3x3_c224",
+                             "float16",
+                             {1, 224, 1, 4, 4},
+                             {1, 224, 1, 4, 4},
+                             {224, 224, 1, 3, 3},
+                             {224, 224, 1, 3, 3},
+                             {1, 224, 1, 2, 2},
+                             {1, 224, 1, 2, 2},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             3,
+                             56,
+                             "1 224 224 224 224 1 2 2 1 4 4 1 3 3 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 64 16 144 16 16 16 1 1 0 640 1024 0 1 1 "
+                             "64 2 2 0 64 64 144 4 1 0 16 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss950_fallback_small_shape_not_admitted",
+                             "float16",
+                             {1, 16, 1, 2, 4},
+                             {1, 16, 1, 2, 4},
+                             {32, 16, 1, 1, 1},
+                             {32, 16, 1, 1, 1},
+                             {1, 32, 1, 2, 4},
+                             {1, 32, 1, 2, 4},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "3510",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             0,
+                             2,
+                             "1 16 32 16 32 1 2 4 1 2 4 1 1 1 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 32 16 16 16 16 16 1 1 1 256 512 0 1 1 "
+                             "32 1 4 2 32 32 16 4 1 0 16 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_fallback_groups2",
+                             "float16",
+                             {1, 16, 1, 2, 4},
+                             {1, 16, 1, 2, 4},
+                             {32, 8, 1, 1, 1},
+                             {32, 8, 1, 1, 1},
+                             {1, 32, 1, 2, 4},
+                             {1, 32, 1, 2, 4},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             2,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             512,
+                             2,
+                             "1 16 32 16 32 1 2 4 1 2 4 1 1 1 2 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 32 16 16 16 16 16 1 1 1 256 512 0 1 1 "
+                             "32 1 4 2 64 32 16 4 1 0 16 0 1 0 0 0 ",
+                             50331648},
+    Conv3DBpFilterV2CovParam{"ss960_fallback_fp32",
+                             "float32",
+                             {1, 16, 1, 2, 4},
+                             {1, 16, 1, 2, 4},
+                             {32, 16, 1, 1, 1},
+                             {32, 16, 1, 1, 1},
+                             {1, 32, 1, 2, 4},
+                             {1, 32, 1, 2, 4},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             0,
+                             2,
+                             "1 16 32 16 32 1 2 4 1 2 4 1 1 1 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 8 2 2 2 "
+                             "2 2 32 16 16 16 8 16 1 1 1 256 512 0 1 1 "
+                             "32 1 4 2 64 32 16 4 1 0 16 0 1 0 0 0 ",
+                             50331648},
+    Conv3DBpFilterV2CovParam{"ss960_fallback_ndhwc",
+                             "bfloat16",
+                             {2, 1, 28, 28, 224},
+                             {2, 1, 28, 28, 224},
+                             {128, 1, 1, 1, 224},
+                             {128, 1, 1, 1, 224},
+                             {2, 1, 28, 28, 128},
+                             {2, 1, 28, 28, 128},
+                             ge::FORMAT_NDHWC,
+                             ge::FORMAT_NDHWC,
+                             ge::FORMAT_NDHWC,
+                             ge::FORMAT_NDHWC,
+                             ge::FORMAT_NDHWC,
+                             ge::FORMAT_NDHWC,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NDHWC",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             0,
+                             28,
+                             "2 224 128 224 128 1 28 28 1 28 28 1 1 1 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 128 32 224 16 16 16 1 1 0 18816 4096 0 1 1 "
+                             "128 1 28 2 64 128 224 28 1 0 224 0 2 0 0 0 ",
+                             50331648},
+    Conv3DBpFilterV2CovParam{"ss960_fallback_pad1",
+                             "float16",
+                             {1, 16, 1, 4, 4},
+                             {1, 16, 1, 4, 4},
+                             {32, 16, 1, 3, 3},
+                             {32, 16, 1, 3, 3},
+                             {1, 32, 1, 4, 4},
+                             {1, 32, 1, 4, 4},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 1, 1, 1, 1},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             0,
+                             4,
+                             "1 16 32 16 32 1 4 4 1 4 4 1 3 3 1 1 "
+                             "1 1 1 0 0 1 1 1 1 1 1 1 16 2 2 2 "
+                             "2 2 32 16 144 16 16 16 1 1 0 384 512 0 1 1 "
+                             "32 1 4 2 64 32 144 4 1 0 16 0 1 0 0 0 ",
+                             50331648},
+    Conv3DBpFilterV2CovParam{"ss960_fallback_stride2",
+                             "float16",
+                             {1, 16, 1, 3, 3},
+                             {1, 16, 1, 3, 3},
+                             {32, 16, 1, 3, 3},
+                             {32, 16, 1, 3, 3},
+                             {1, 32, 1, 1, 1},
+                             {1, 32, 1, 1, 1},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 2, 2},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             0,
+                             1,
+                             "1 16 32 16 32 1 1 1 1 3 3 1 3 3 1 1 "
+                             "1 2 2 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 32 16 144 16 16 16 1 1 0 1584 512 0 1 1 "
+                             "32 1 1 0 64 32 144 1 1 0 16 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_fallback_dilation2",
+                             "float16",
+                             {1, 16, 1, 5, 5},
+                             {1, 16, 1, 5, 5},
+                             {32, 16, 1, 3, 3},
+                             {32, 16, 1, 3, 3},
+                             {1, 32, 1, 1, 1},
+                             {1, 32, 1, 1, 1},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 2, 2},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             0,
+                             1,
+                             "1 16 32 16 32 1 1 1 1 5 5 1 3 3 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 2 2 16 2 2 2 "
+                             "2 2 32 16 144 16 16 16 1 1 0 1600 512 0 1 1 "
+                             "32 1 1 0 64 32 144 1 1 0 16 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_fallback_addaxis_gt1024",
+                             "float16",
+                             {1, 16, 1, 8, 130},
+                             {1, 16, 1, 8, 130},
+                             {32, 16, 1, 1, 1},
+                             {32, 16, 1, 1, 1},
+                             {1, 32, 1, 8, 130},
+                             {1, 32, 1, 8, 130},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             0,
+                             8,
+                             "1 16 32 16 32 1 8 130 1 8 130 1 1 1 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 32 144 16 16 16 16 1 1 1 6240 4608 0 1 1 "
+                             "32 1 130 2 64 32 16 130 1 0 16 0 1 0 0 0 ",
+                             50331648},
+    Conv3DBpFilterV2CovParam{"ss960_fallback_totalcnt_gt_corenum",
+                             "float16",
+                             {1, 16, 1000, 1, 1},
+                             {1, 16, 1000, 1, 1},
+                             {32, 16, 1000, 1, 1},
+                             {32, 16, 1000, 1, 1},
+                             {1, 32, 1, 1, 1},
+                             {1, 32, 1, 1, 1},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             0,
+                             64,
+                             "1 16 32 16 32 1 1 1 1000 1 1 1000 1 1 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 32 16 16 16 16 16 1 1 1 256 512 0 1 1 "
+                             "32 1 1 0 64 32 16 1 1 0 16 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_fallback_splitkernel_16x16",
+                             "float16",
+                             {1, 2, 1, 32, 32},
+                             {1, 2, 1, 32, 32},
+                             {2, 2, 1, 16, 16},
+                             {2, 2, 1, 16, 16},
+                             {1, 2, 1, 17, 17},
+                             {1, 2, 1, 17, 17},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             0,
+                             17,
+                             "1 2 2 2 2 1 17 17 1 32 32 1 16 16 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 16 32 256 16 16 16 1 1 0 9216 512 0 1 1 "
+                             "16 1 17 2 64 16 4096 17 1 0 16 0 1 0 0 0 ",
+                             50331648},
+    Conv3DBpFilterV2CovParam{"ss960_fp16_1x1_c16384_core64",
+                             "float16",
+                             {1, 192, 1, 2, 4},
+                             {1, 192, 1, 2, 4},
+                             {16384, 192, 1, 1, 1},
+                             {16384, 192, 1, 1, 1},
+                             {1, 16384, 1, 2, 4},
+                             {1, 16384, 1, 2, 4},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             3,
+                             64,
+                             "1 192 16384 192 16384 1 2 4 1 2 4 1 1 1 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 1 "
+                             "2 2 256 16 192 16 16 16 1 1 1 3072 4096 0 1 1 "
+                             "256 2 4 0 64 256 192 8 1 0 192 0 1 0 0 0 ",
+                             16777216},
+    Conv3DBpFilterV2CovParam{"ss960_fp16_wo512",
+                             "float16",
+                             {1, 16, 1, 1, 512},
+                             {1, 16, 1, 1, 512},
+                             {32, 16, 1, 1, 1},
+                             {32, 16, 1, 1, 1},
+                             {1, 32, 1, 1, 512},
+                             {1, 32, 1, 1, 512},
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             ge::FORMAT_NCDHW,
+                             {1, 1, 1, 1, 1},
+                             {0, 0, 0, 0, 0, 0},
+                             {1, 1, 1, 1, 1},
+                             1,
+                             "NCDHW",
+                             "VALID",
+                             false,
+                             true,
+                             {0, 0, 0, 0, 0},
+                             "9201",
+                             ge::DT_UNDEFINED,
+                             ge::DT_UNDEFINED,
+                             ge::DT_FLOAT,
+                             3,
+                             2,
+                             "1 16 32 16 32 1 1 512 1 1 512 1 1 1 1 1 "
+                             "1 1 1 0 0 0 0 0 0 1 1 1 16 2 2 2 "
+                             "2 2 16 512 16 16 16 16 1 1 1 8192 8192 0 1 1 "
+                             "16 1 512 0 64 16 16 512 1 0 16 0 1 0 0 0 ",
+                             16777216}};
+
+INSTANTIATE_TEST_SUITE_P(Conv3DBpFilterV2CovSmallShape, Conv3DBpFilterV2CovSuite,
+                         testing::ValuesIn(dw_cov_small_shape_cases));
+
+TEST(Conv3DBackpropFilterV2SmallShapeUnitTest, checkSmallShapeAttrsSizeAndCapable)
+{
+    gert::StorageShape filter_sizes = {{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}};
+    gert::StorageShape out_backprop_shape = {{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}};
+    gert::StorageShape fmap_shape = {{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}};
+    std::vector<gert::StorageShape> output_shapes(1, {{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}});
+    std::vector<void*> output_shapes_ref(1, &output_shapes[0]);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    Ops::NN::Conv::Conv3DBackpropV2CompileInfo compile_info;
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs(
+                                 {const_cast<char*>(DW_COV_CI_960.c_str()), reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    map<string, string> soc_version;
+    GetPlatFormInfos(DW_COV_CI_960.c_str(), soc_infos, aicore_spec, intrinsics, soc_version);
+    map<string, string> soc_version_infos = {{"SoC_version", "9201"}, {"Short_SoC_version", "9201"}};
+    map<string, string> npuarchs = {{"SoC_version", "9201"}, {"Short_SoC_version", "9201"}, {"NpuArch", "9201"}};
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version",
+                                                                                            soc_version_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", npuarchs);
+
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    auto tiling_data = gert::TilingData::CreateCap(2048);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("Conv3DBackpropFilterV2")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&fmap_shape, &filter_sizes, &out_backprop_shape})
+                      .OutputShapes(output_shapes_ref)
+                      .PlatformInfo(reinterpret_cast<void*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .DeterministicInfo(reinterpret_cast<int32_t*>(0))
+                      .CompileInfo(&compile_info)
+                      .Workspace(workspace)
+                      .TilingData(tiling_data.get())
+                      .Build();
+    auto tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context, nullptr);
+
+    using SmallShapeTiling = Ops::NN::Conv::Conv3DBackpropFilterV2SmallShapeTiling;
+    SmallShapeTiling tiling(tiling_context);
+    auto checkAttrs = [&tiling](auto mutate) -> bool {
+        Ops::NN::Conv::Conv3dBpFilterV2RunInfo& r = tiling.runInfo_;
+        r = Ops::NN::Conv::Conv3dBpFilterV2RunInfo{};
+        r.batch = 1;
+        r.dout = 1;
+        r.ho = 1;
+        r.wo = 4;
+        r.kh = 3;
+        r.kw = 3;
+        r.stride_d = 1;
+        r.stride_h = 1;
+        r.stride_w = 1;
+        r.dilation_d = 1;
+        r.dilation_h = 1;
+        r.dilation_w = 1;
+        r.groups = 1;
+        tiling.dtypeByte_ = 2;
+        tiling.format_ = {ge::FORMAT_NCDHW, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW};
+        mutate(tiling);
+        return tiling.CheckSmallShapeAttrs();
+    };
+
+    EXPECT_TRUE(checkAttrs([](SmallShapeTiling&) {}));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.groups = 2; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_f = 1; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_b = 1; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_u = 1; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_d = 1; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_l = 1; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.pad_r = 1; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.stride_d = 2; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.stride_h = 2; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.stride_w = 2; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.dilation_d = 2; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.dilation_h = 2; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.dilation_w = 2; }));
+    // 累加轴阈值：batch*dout*ho*wo 恰为 1024 时准入，超过则拒绝
+    EXPECT_TRUE(checkAttrs([](SmallShapeTiling& t) {
+        t.runInfo_.ho = 2;
+        t.runInfo_.wo = 512;
+    }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) {
+        t.runInfo_.batch = 2;
+        t.runInfo_.ho = 2;
+        t.runInfo_.wo = 512;
+    }));
+    EXPECT_TRUE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.wo = 512; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.runInfo_.wo = 513; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.dtypeByte_ = 4; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.format_.fmapFormat = ge::FORMAT_NDHWC; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.format_.dedyFormat = ge::FORMAT_NDHWC; }));
+    EXPECT_FALSE(checkAttrs([](SmallShapeTiling& t) { t.format_.filterFormat = ge::FORMAT_DHWCN; }));
+
+    auto checkSize = [&tiling](uint64_t mValue, uint32_t coreNum) -> bool {
+        tiling.mmInfo_.mValue = mValue;
+        tiling.mmInfo_.nValue = 256;
+        tiling.runInfo_.kd = 1;
+        tiling.runInfo_.real_g = 1;
+        tiling.platformInfo_.core_num = coreNum;
+        return tiling.CheckSmallShapeSize();
+    };
+    EXPECT_TRUE(checkSize(256, 1));
+    EXPECT_FALSE(checkSize(257, 1));
+    EXPECT_TRUE(checkSize(16384, 64));
+    EXPECT_FALSE(checkSize(16640, 64));
+
+    auto checkCapable = [&tiling, &checkAttrs, &checkSize](NpuArch npuArch) -> bool {
+        checkSize(256, 64);
+        checkAttrs([](SmallShapeTiling&) {});
+        tiling.platformInfo_.npuArch = npuArch;
+        return tiling.IsCapable();
+    };
+    EXPECT_TRUE(checkCapable(NpuArch::DAV_9201));
+    EXPECT_TRUE(checkCapable(NpuArch::DAV_9202));
+    EXPECT_FALSE(checkCapable(NpuArch::DAV_3510));
+}
+
 } // namespace
