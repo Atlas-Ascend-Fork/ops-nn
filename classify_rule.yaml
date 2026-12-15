@@ -14,6 +14,7 @@ common@ops-nn:
         - ops/ops-nn/docs/zh/op_api_list.md
         - ops/ops-nn/docs/en/op_api_list.md
         - ops/ops-nn/docs/zh/menu_aclnn_api.md
+        - ops/ops-nn/docs/en/menu_aclnn_api.md
         - ops/ops-nn/docs/zh/torch_api_list.md
         - ops/ops-nn/docs/en/torch_api_list.md
         - ops/ops-nn/docs/zh/menu_torch_api.md
