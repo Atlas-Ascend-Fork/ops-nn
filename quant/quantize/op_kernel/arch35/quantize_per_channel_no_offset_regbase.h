@@ -168,6 +168,70 @@ __aicore__ inline void QuantizePerChannelNoOffsetRegbase<T, T1, T2, U, DivMode, 
     uint16_t VL = AscendC::VECTOR_REG_WIDTH / sizeof(float);
     uint32_t xLocalOffset = static_cast<uint32_t>(tilingData_.baseLen);
 
+#if (__NPU_ARCH__ == 5162)
+    // 5162 fp16/bf16 -> int8 without precision promotion: when T/T1 are both
+    // half (or both bfloat16), skip the fp32 chain and compute in the half domain
+    // (no offset; per-channel: element-wise scale along the innermost axis).
+    if constexpr (((IsSameType<T, half>::value && IsSameType<T1, half>::value) ||
+                   (IsSameType<T, bfloat16_t>::value && IsSameType<T1, bfloat16_t>::value)) &&
+                  IsSameType<U, int8_t>::value && DivMode != TPL_DIV_MODE_DIV && SqrtMode != TPL_SQRT_MODE) {
+        constexpr uint16_t vlHalf = AscendC::VECTOR_REG_WIDTH / sizeof(half);
+        uint16_t vfLoopNum = (dataCount + vlHalf - 1) / vlHalf;
+        // __VEC_SCOPE__ must wrap all Reg operations and register declarations; otherwise Reg operations
+        // fall back to generic IR and bisheng legalization fails with "Do not know how to split the result
+        // of this operator".
+        __VEC_SCOPE__
+        {
+            AscendC::Reg::RegTensor<half> vHalfX;
+            AscendC::Reg::RegTensor<half> vHalfS;
+            AscendC::Reg::RegTensor<half> vHalfY;
+            AscendC::Reg::RegTensor<yCopyDtype> vHalfOut;
+            // bf16 source regs (loaded then cast to half; unused when T/T1 are half)
+            AscendC::Reg::RegTensor<T> vSrcX;
+            AscendC::Reg::RegTensor<T1> vSrcS;
+            AscendC::Reg::MaskReg mask;
+            for (uint16_t j = 0; j < static_cast<uint16_t>(nRow); ++j) {
+                uint32_t count = dataCount;
+                __ubuf__ T* rowXAddr = xLocalAddr + j * xLocalOffset;
+                for (uint16_t i = 0; i < vfLoopNum; i++) {
+                    mask = AscendC::Reg::UpdateMask<half>(count);
+                    // x/scale: element-wise load along the innermost axis (DIST_NORM, no broadcast
+                    // unlike per-tensor); bf16 is cast to half at 16-bit lanes.
+                    if constexpr (IsSameType<T, bfloat16_t>::value) {
+                        AscendC::Reg::LoadAlign<T, AscendC::Reg::LoadDist::DIST_NORM>(vSrcX, rowXAddr + i * vlHalf);
+                        AscendC::Reg::Cast<
+                            half, T, QuantizeBase<T, T1, T2, U, DivMode, RoundMode, SqrtMode>::CAST_TRAIT_BF16_TO_HALF>(
+                            vHalfX, vSrcX, mask);
+                    } else {
+                        AscendC::Reg::LoadAlign<half, AscendC::Reg::LoadDist::DIST_NORM>(vHalfX, rowXAddr + i * vlHalf);
+                    }
+                    if constexpr (IsSameType<T1, bfloat16_t>::value) {
+                        AscendC::Reg::LoadAlign<T1, AscendC::Reg::LoadDist::DIST_NORM>(vSrcS,
+                                                                                       scaleLocalAddr + i * vlHalf);
+                        AscendC::Reg::Cast<
+                            half, T1,
+                            QuantizeBase<T, T1, T2, U, DivMode, RoundMode, SqrtMode>::CAST_TRAIT_BF16_TO_HALF>(
+                            vHalfS, vSrcS, mask);
+                    } else {
+                        AscendC::Reg::LoadAlign<half, AscendC::Reg::LoadDist::DIST_NORM>(vHalfS,
+                                                                                         scaleLocalAddr + i * vlHalf);
+                    }
+                    AscendC::Reg::Mul(vHalfY, vHalfX, vHalfS, mask);
+                    AscendC::Reg::Cast<
+                        int8_t, half,
+                        QuantizeBase<T, T1, T2, U, DivMode, RoundMode, SqrtMode>::CAST_TRAIT_HALF_TO_INT8>(
+                        vHalfOut, vHalfY, mask);
+                    AscendC::Reg::StoreAlign<yCopyDtype, AscendC::Reg::StoreDist::DIST_PACK_B16>(
+                        outLocalAddr + i * vlHalf + j * xLocalOffset, vHalfOut, mask);
+                }
+            }
+        }
+        inQueueX_.FreeTensor<T>(xLocal);
+        outQueueY_.EnQue<yCopyDtype>(outLocal);
+        return;
+    }
+#endif
+
     // no offset
     __VEC_SCOPE__
     {

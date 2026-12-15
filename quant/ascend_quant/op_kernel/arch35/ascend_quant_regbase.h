@@ -134,6 +134,44 @@ __aicore__ inline void AscendQuantPerTensorRegbase<T, U, RoundMode, OffsetZero>:
     float ATTR_SCALE = tilingData_->scale;
     float ATTR_OFFSET = tilingData_->offset;
 
+#if (__NPU_ARCH__ == 5162)
+    // 5162 fp16->int8 without precision promotion: compute directly in the half domain
+    // in a dedicated VEC_SCOPE; queue operations stay outside the scope.
+    // FreeTensor/EnQue/return inside a VF block breaks vectorization legalization
+    // (non-vector control flow and early return are not allowed in a VF block).
+    if constexpr (IsSameType<T, half>::value && IsSameType<U, int8_t>::value) {
+        constexpr uint16_t vlHalf = AscendC::VECTOR_REG_WIDTH / sizeof(half);
+        half attrScaleHalf = static_cast<half>(tilingData_->scale);
+        half attrOffsetHalf = static_cast<half>(tilingData_->offset);
+        uint16_t vfLoopNum = (dataCount + vlHalf - 1) / vlHalf;
+        uint32_t count = dataCount;
+        __VEC_SCOPE__
+        {
+            AscendC::Reg::RegTensor<T> vregX;
+            AscendC::Reg::RegTensor<half> vregHalfY;
+            AscendC::Reg::RegTensor<yCopyDtype> vregY;
+            AscendC::Reg::MaskReg mask;
+            for (uint16_t i = 0; i < vfLoopNum; i++) {
+                mask = AscendC::Reg::UpdateMask<half>(count);
+                AscendC::Reg::LoadAlign<half, AscendC::Reg::LoadDist::DIST_NORM>(vregX, xLocalAddr + i * vlHalf);
+                if constexpr (OffsetZero != TPL_OFFSET_ZERO) {
+                    AscendC::Reg::Muls(vregHalfY, vregX, attrScaleHalf, mask);
+                    AscendC::Reg::Adds(vregHalfY, vregHalfY, attrOffsetHalf, mask);
+                } else {
+                    AscendC::Reg::Muls(vregHalfY, vregX, attrScaleHalf, mask);
+                }
+                AscendC::Reg::Cast<int8_t, half, AscendQuantBase<T, U, RoundMode>::CAST_TRAIT_HALF_TO_INT8>(
+                    vregY, vregHalfY, mask);
+                AscendC::Reg::StoreAlign<yCopyDtype, AscendC::Reg::StoreDist::DIST_PACK_B16>(outLocalAddr + i * vlHalf,
+                                                                                             vregY, mask);
+            }
+        }
+        inQueueX_.FreeTensor(xLocal);
+        outQueueY_.EnQue(outLocal);
+        return;
+    }
+#endif
+
     __VEC_SCOPE__
     {
         // x: fp32, fp16

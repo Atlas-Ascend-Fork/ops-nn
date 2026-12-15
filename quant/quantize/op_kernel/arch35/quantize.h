@@ -127,6 +127,11 @@ protected:
         AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::UNKNOWN, AscendC::Reg::MaskMergeMode::ZEROING,
         RoundMode::UNKNOWN};
 
+    // bf16 -> half at 16-bit lanes (no b32 unpack); saturates to half max for |v| > 65504
+    static constexpr AscendC::Reg::CastTrait CAST_TRAIT_BF16_TO_HALF = {
+        AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::SAT, AscendC::Reg::MaskMergeMode::ZEROING,
+        AscendC::RoundMode::CAST_RINT};
+
     constexpr static AscendC::Reg::CastTrait CAST_TRAIT_INT32_TO_FP32 = {
         AscendC::Reg::RegLayout::UNKNOWN, AscendC::Reg::SatMode::UNKNOWN, AscendC::Reg::MaskMergeMode::ZEROING,
         RoundMode::CAST_RINT};
