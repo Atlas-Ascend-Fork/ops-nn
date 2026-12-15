@@ -91,7 +91,7 @@ private:
     int64_t rowBlockFactor_{0};
     int64_t lastLoopRepateCount_{0};
     int64_t lastLoopPreIndex_{-1};
-    int64_t dupIdxStart_{0};
+    bool isFirstRunInBlock_{true};
     int64_t valueTmpCols_{0};
     int64_t indexBlockNum_{0};
     int64_t lastLoopIdxCount_{0};
@@ -192,8 +192,10 @@ IndexPutWithSortV2SIMDKernel<SELF_TYPE, IDX_TYPE, ACCUMULATE, IS_CAST, CAST_TYPE
     LocalTensor<SELF_TYPE> valueSumLocal = isInit_ ? valueSumQue_.AllocTensor<SELF_TYPE>() :
                                                      valueSumQue_.DeQue<SELF_TYPE>();
     LocalTensor<CAST_TYPE> castLocal;
+    __ubuf__ CAST_TYPE* castSumAddr = nullptr;
     if constexpr (IS_CAST) {
         castLocal = isInit_ ? valueCastQue_.AllocTensor<CAST_TYPE>() : valueCastQue_.DeQue<CAST_TYPE>();
+        castSumAddr = (__ubuf__ CAST_TYPE*)castLocal.GetPhyAddr();
     }
     if (isInit_) {
         firstFlag_ = false;
@@ -209,7 +211,6 @@ IndexPutWithSortV2SIMDKernel<SELF_TYPE, IDX_TYPE, ACCUMULATE, IS_CAST, CAST_TYPE
 
     __ubuf__ SELF_TYPE* valueAddr = (__ubuf__ SELF_TYPE*)valueLocal.GetPhyAddr();
     __ubuf__ SELF_TYPE* valueSumAddr = (__ubuf__ SELF_TYPE*)valueSumLocal.GetPhyAddr();
-    __ubuf__ CAST_TYPE* castSumAddr = (__ubuf__ CAST_TYPE*)castLocal.GetPhyAddr();
     __VEC_SCOPE__
     {
         AscendC::Reg::RegTensor<SELF_TYPE> valueReg;
@@ -302,7 +303,7 @@ __aicore__ inline void IndexPutWithSortV2SIMDKernel<SELF_TYPE, IDX_TYPE, ACCUMUL
                                 curIndex == preIndex && curIndex != nextIndex;
     bool isFullUniqueIdxRear = (repeatCount + lastLoopRepateCount_) == curCoreProcessRowCount_ &&
                                curIndex == preIndex && curIndex == nextIndex;
-    bool isFrontHalf = dupIdxStart_ == 0 && curIndex == preIndex && curIndex != nextIndex;
+    bool isFrontHalf = isFirstRunInBlock_ && curIndex == preIndex && curIndex != nextIndex;
     bool isRearHalf = isRowLoopEnd && row == rowLen - 1 && curIndex == nextIndex;
     LocalTensor<SELF_TYPE> valueSumLocal = valueSumQue_.DeQue<SELF_TYPE>();
     LocalTensor<CAST_TYPE> castLocal;
@@ -357,7 +358,7 @@ __aicore__ inline void IndexPutWithSortV2SIMDKernel<SELF_TYPE, IDX_TYPE, ACCUMUL
         if constexpr (IS_CAST) {
             valueCastQue_.FreeTensor(castLocal);
         }
-        dupIdxStart_ += repeatCount + lastLoopRepateCount_;
+        isFirstRunInBlock_ = false;
         lastLoopPreIndex_ = -1;
         lastLoopRepateCount_ = 0;
     }
@@ -433,10 +434,11 @@ IndexPutWithSortV2SIMDKernel<SELF_TYPE, IDX_TYPE, ACCUMULATE, IS_CAST, CAST_TYPE
         lastLoopRepateCount_ = 0;
         lastLoopPreIndex_ = -1;
         firstFlag_ = true;
+        // A run beginning at this block boundary can span several UB loads.
+        isFirstRunInBlock_ = true;
         for (uint64_t rowIdx = 0; rowIdx < rowLoopNum; rowIdx++) {
             auto rowLen = rowIdx == rowLoopNum - 1 ? rowTailDataLen : rowLoopDataLen;
             bool endFlag = rowIdx == rowLoopNum - 1 ? true : false;
-            dupIdxStart_ = rowIdx * rowLoopDataLen;
             CopyInIdx(rowIdx, rowLen, endFlag);
             LocalTensor<IDX_TYPE> indexTotalLocal = indexQue_.DeQue<IDX_TYPE>();
             LocalTensor<int32_t> posidxLocal = posidxQue_.DeQue<int32_t>();
@@ -565,10 +567,9 @@ IndexPutWithSortV2SIMDKernel<SELF_TYPE, IDX_TYPE, ACCUMULATE, IS_CAST, CAST_TYPE
     }
     pipe_->Reset();
     pipe_->InitBuffer(valueQue_, DOUBLE_BUFFER, tilingData_->ubFactor * sizeof(CAST_TYPE));
-    pipe_->InitBuffer(valueCastQue_, 1, tilingData_->ubFactor * HIGH_TYPE);
-
+    pipe_->InitBuffer(valueSumQue_, DOUBLE_BUFFER, tilingData_->ubFactor * sizeof(SELF_TYPE));
     if constexpr (IS_CAST) {
-        pipe_->InitBuffer(valueSumQue_, DOUBLE_BUFFER, tilingData_->ubFactor * sizeof(SELF_TYPE));
+        pipe_->InitBuffer(valueCastQue_, 1, tilingData_->ubFactor * HIGH_TYPE);
     }
     IDX_TYPE indexValue = -1, startIdx = -1, endIdx = -1;
     GetComputeRangeIdx(startIdx, endIdx, indexValue);
