@@ -271,7 +271,7 @@ void TransposeQuantBatchMatMulAswTiling::ApplyQbmmMxTailWindow(const QuantBatchM
 
     const uint64_t mBaseTail = args_.mValue % baseM;
     const uint64_t nBaseTail = args_.nValue % baseN;
-    const bool isInnerAxisAlign = args_.kValue * args_.aDtypeSize % qmmv3_tiling_const::MTE2_ADDRESS_ALIGN_SIZE == 0UL;
+    const bool isInnerAxisAlign = args_.kValue * args_.aDtypeSize % qmmv3_tiling_const::L2_ALIGN_SIZE == 0UL;
     const bool balanceAfterFixp = args_.kValue < balanceFixpKThreshold ||
                                   (args_.kValue == balanceFixpKThreshold && nBlockCnt >= minNBlockCntFixpBalanced);
     if (mBlockCnt != 1UL && nBlockCnt != 1UL) {

@@ -152,8 +152,11 @@ ge::graphStatus QBMMV3StreamKTiling960::DoOpTiling()
         return ge::GRAPH_PARAM_INVALID;
     }
 
-    OP_LOGD(inputParams_.opName, "StreamK basic block calculation succeeded. Starting L1 tiling.");
-    CalL1Tiling();
+    OP_LOGD(inputParams_.opName, "run into DoOpTiling after");
+    if (!CalL1Tiling()) {
+        OP_LOGD(inputParams_.opName, "StreamkTiling CalL1Tiling failed, continue next tiling mode");
+        return ge::GRAPH_PARAM_INVALID;
+    }
 
     if (!IsProfilingBetter()) {
         OP_LOGD(inputParams_.opName, "The estimated StreamK gain is insufficient. Trying the next tiling mode.");
@@ -205,9 +208,16 @@ bool QBMMV3StreamKTiling960::IsProfilingBetter()
     BaseBlockRes baseBlockAwst = baseBlockDatabalance.GetOutput();
     L1TilingDataCalculator l1Tiling(inputParams_, compileInfo_, baseBlockAwst.baseM, baseBlockAwst.baseN,
                                     baseBlockAwst.baseK);
-    l1Tiling.Compute(L1TilingMode::DEFAULT);
+    const L1TilingMode l1Mode = UseBwSaturatingSizeL1Tiling(inputParams_, compileInfo_) ?
+                                    L1TilingMode::BW_SATURATING_SIZE :
+                                    L1TilingMode::DEFAULT;
+    if (!l1Tiling.Compute(l1Mode)) {
+        return false;
+    }
     L1TilingData l1Res = l1Tiling.GetOutput();
     uint64_t awstKl1 = std::min(l1Res.stepKa_, l1Res.stepKb_) * baseBlockAwst.baseK;
+    uint64_t awstScaleKl1 = std::min(l1Res.stepKa_ * l1Res.scaleFactorA_, l1Res.stepKb_ * l1Res.scaleFactorB_) *
+                            baseBlockAwst.baseK;
 
     SocSpecifyParams socParams;
     bool isValidInfo = baseBlockDatabalance.GetSocSpecAdjustBalanceInfo(socParams);
@@ -223,7 +233,7 @@ bool QBMMV3StreamKTiling960::IsProfilingBetter()
     TilingCostEvaluator aswtEvaluator(socParams);
     CaseInfo aswtCaseInfo{inputParams_.mSize,  inputParams_.nSize,  inputParams_.kSize, baseBlockAwst.baseM,
                           baseBlockAwst.baseN, baseBlockAwst.baseK, aswtUsedCore,       awstKl1,
-                          cDtypeBytes};
+                          cDtypeBytes,         awstScaleKl1};
 
     AicTimeCost aswtResult;
     if (!aswtEvaluator.EvaluateAicTime(aswtCaseInfo, inputParams_, compileInfo_, aswtResult)) {
@@ -239,7 +249,7 @@ bool QBMMV3StreamKTiling960::IsProfilingBetter()
                                       static_cast<uint64_t>(compileInfo_.aicNum));
     CaseInfo skCaseInfo{inputParams_.mSize, inputParams_.nSize, inputParams_.kSize, skMt.baseM,
                         skMt.baseN,         skMt.baseK,         skUsedCoreNum,      tilingData_.streamKTiling.kL1,
-                        cDtypeBytes};
+                        cDtypeBytes,        skMt.scaleKL1};
 
     StreamKTimeCost skResult;
     if (!skEvaluator.EvaluateStreamkCost(skCaseInfo, tilingData_.streamKTiling.singleCoreK, inputParams_, compileInfo_,
@@ -253,7 +263,7 @@ bool QBMMV3StreamKTiling960::IsProfilingBetter()
     }
 }
 
-void QBMMV3StreamKTiling960::CalL1Tiling()
+bool QBMMV3StreamKTiling960::CalL1Tiling()
 {
     tilingData_.matmulTiling.dbL0C = (tilingData_.matmulTiling.baseM * tilingData_.matmulTiling.baseN * DATA_SIZE_L0C *
                                           DB_SIZE <=
@@ -263,7 +273,13 @@ void QBMMV3StreamKTiling960::CalL1Tiling()
     L1TilingDataCalculator l1Tiling(inputParams_, compileInfo_, tilingData_.matmulTiling.baseM,
                                     tilingData_.matmulTiling.baseN, tilingData_.matmulTiling.baseK);
 
-    l1Tiling.Compute(L1TilingMode::DEFAULT);
+    // 9201 per-group 量化：stepK 按打满 MTE2 带宽的单次搬运量确定，不走 DEFAULT
+    const L1TilingMode l1Mode = UseBwSaturatingSizeL1Tiling(inputParams_, compileInfo_) ?
+                                    L1TilingMode::BW_SATURATING_SIZE :
+                                    L1TilingMode::DEFAULT;
+    if (!l1Tiling.Compute(l1Mode)) {
+        return false;
+    }
     L1TilingData l1Res = l1Tiling.GetOutput();
 
     tilingData_.streamKTiling.kL1 = std::min(l1Res.stepKa_, l1Res.stepKb_) * tilingData_.matmulTiling.baseK;
@@ -272,6 +288,7 @@ void QBMMV3StreamKTiling960::CalL1Tiling()
                                                      l1Res.stepKb_ * l1Res.scaleFactorB_) *
                                             tilingData_.matmulTiling.baseK;
     }
+    return true;
 }
 
 uint64_t QBMMV3StreamKTiling960::GetBatchMode() const { return TPL_WITHOUT_BATCH; }

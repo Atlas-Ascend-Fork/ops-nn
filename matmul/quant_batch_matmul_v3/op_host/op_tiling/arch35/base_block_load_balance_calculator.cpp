@@ -58,6 +58,16 @@ bool BaseBlockCalculator::IsDoubleEqual(double a, double b) const
     return diff > -LB_DOUBLE_EQUAL_EPS && diff < LB_DOUBLE_EQUAL_EPS;
 }
 
+uint64_t BaseBlockCalculator::GetLoadBalanceOuterKInnerAlignSize(uint64_t shapeSize, ge::DataType dtype) const
+{
+    const uint64_t shapeBytes = GetSizeWithDataType(shapeSize, dtype);
+    uint64_t alignSize = qmmv3_tiling_const::L1_ALIGN_SIZE; // 默认 32B 档
+    if (shapeBytes % qmmv3_tiling_const::L2_ALIGN_SIZE == 0UL) {
+        alignSize = qmmv3_tiling_const::L2_ALIGN_SIZE; // 128B 档
+    }
+    return GetShapeWithDataType(alignSize, dtype);
+}
+
 bool BaseBlockCalculator::IsBaseK64Aligned(ge::DataType dtype) const
 {
     if (inputParams_.scaleDtype == ge::DT_FLOAT8_E8M0 || dtype == ge::DT_INT4 || dtype == Ops::NN::DT_HIFLOAT4) {
@@ -366,6 +376,13 @@ bool BaseBlockCalculator::ComputeBaseBlockLoadBalance()
     bool mIsSplite = inputParams_.mSize >= inputParams_.nSize && isMxOrHif4PerGroup;
     bool nIsSplite = inputParams_.mSize < inputParams_.nSize && isMxOrHif4PerGroup;
 
+    if (inputParams_.transA) {
+        baseMAlign = GetLoadBalanceOuterKInnerAlignSize(inputParams_.mSize, inputParams_.aDtype);
+    }
+    if (!inputParams_.transB) {
+        baseNAlign = GetLoadBalanceOuterKInnerAlignSize(inputParams_.nSize, inputParams_.bDtype);
+    }
+
     uint64_t maxBaseM = CalMaxBasicBlockLimited(inputParams_.mSize, baseMAlign, compileInfo_.l0aSize, mIsSplite);
     uint64_t maxBaseN = CalMaxBasicBlockLimited(inputParams_.nSize, baseNAlign, compileInfo_.l0bSize, nIsSplite);
 
@@ -393,6 +410,8 @@ bool BaseBlockCalculator::ComputeBaseBlockLoadBalance()
                            (1 - socSpecAdjustBalanceInfo.l2Bw / socSpecAdjustBalanceInfo.hbmBw) * cmRange;
     double cubeBoundParam = (aElementBytes * curM + bElementBytes * curN) / (static_cast<double>(curM) * curN);
     double balanceRate = GetBalanceRate(curM, curN);
+    bool foundPerfectBalance = false;
+    uint64_t roundPerfectBalance = ~0UL;
     for (uint64_t curBaseM = maxBaseM; curBaseM >= 1 && curBaseM <= maxBaseM; curBaseM -= baseMAlign) {
         uint64_t curMaxBaseN = std::min(
             maxBaseN, ops::FloorAlign(compileInfo_.l0cSize / qmmv3_tiling_const::DATA_SIZE_L0C / curBaseM, baseNAlign));
@@ -408,11 +427,20 @@ bool BaseBlockCalculator::ComputeBaseBlockLoadBalance()
             bool balanceCond = ((curCubeBoundParam / curBalanceRate) < (cubeBoundParam / balanceRate)) ||
                                (IsDoubleEqual(curCubeBoundParam / curBalanceRate, cubeBoundParam / balanceRate) &&
                                 curBalanceRate > balanceRate);
-            if (cubeBoundCond || balanceCond) {
+            // 如果有能达到cubebound,并且完美负载均衡的情况下，只在同满足cubebound并且完美负载均衡的候选基本块中，选择单核计算轮数最小的基本块。
+            uint64_t curRound = GetSingleCoreMaxRound(ops::CeilAlign(curBaseM, baseMAlign),
+                                                      ops::CeilAlign(curBaseN, baseNAlign));
+            if (cubeBoundCond || (!foundPerfectBalance && balanceCond) ||
+                (foundPerfectBalance && IsDoubleEqual(curBalanceRate, 1.0) && curCubeBoundParam < cubeBoundEdge &&
+                 curRound < roundPerfectBalance)) {
                 baseBlockInit.baseM = ops::CeilAlign(curBaseM, baseMAlign);
                 baseBlockInit.baseN = ops::CeilAlign(curBaseN, baseNAlign);
                 cubeBoundParam = curCubeBoundParam;
                 balanceRate = curBalanceRate;
+                if (IsDoubleEqual(curBalanceRate, 1.0) && curCubeBoundParam < cubeBoundEdge) {
+                    foundPerfectBalance = true;
+                    roundPerfectBalance = curRound;
+                }
             }
         }
     }

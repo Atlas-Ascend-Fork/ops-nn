@@ -121,6 +121,11 @@ bool L1TilingDataCalculator::Compute(L1TilingMode mode)
         case L1TilingMode::STREAMK:
             computeResult = ComputeL1TilingStreamK();
             break;
+        case L1TilingMode::BW_SATURATING_SIZE:
+            computeResult = ComputeL1TilingByBwSaturatingSize();
+            if (computeResult) {
+                break;
+            }
         case L1TilingMode::DEFAULT:
         default:
             computeResult = ComputeL1TilingDefault();
@@ -225,6 +230,53 @@ bool L1TilingDataCalculator::ComputeL1TilingDefault()
         }
     }
     return true;
+}
+
+bool L1TilingDataCalculator::ComputeL1TilingByBwSaturatingSize()
+{
+    // stepK 按打满 MTE2 带宽的单次搬运量（32KB）确定
+    uint64_t baseASize = GetSizeWithDataType(baseM_ * baseK_, inputParams_.aDtype);
+    uint64_t baseBSize = GetSizeWithDataType(baseN_ * baseK_, inputParams_.bDtype);
+    uint64_t scaleABaseK = GetScaleBaseK(inputParams_.perTokenScaleDtype, baseK_);
+    uint64_t scaleBBaseK = GetScaleBaseK(inputParams_.scaleDtype, baseK_);
+    uint64_t baseScaleASize = GetSizeWithDataType(scaleABaseK * baseM_, inputParams_.perTokenScaleDtype);
+    uint64_t baseScaleBSize = GetSizeWithDataType(scaleBBaseK * baseN_, inputParams_.scaleDtype);
+    OP_TILING_CHECK(
+        baseASize == 0UL || baseBSize == 0UL,
+        CUBE_INNER_ERR_REPORT(inputParams_.opName,
+                              "Invalid L1 base size: baseASize(%lu) and baseBSize(%lu) should be greater than 0.",
+                              baseASize, baseBSize),
+        return false);
+
+    uint64_t sharedStepBytes = baseASize + baseBSize + baseScaleASize + baseScaleBSize;
+    uint64_t singleStepBytes = std::max(baseASize, baseBSize);
+    uint64_t stepK = GetBwSaturatingStepK(singleStepBytes, sharedStepBytes);
+    l1TilingData_.depthKa_ = stepK * qmmv3_tiling_const::DOUBLE_BUFFER_NUM;
+    l1TilingData_.depthKb_ = stepK * qmmv3_tiling_const::DOUBLE_BUFFER_NUM;
+    if (!CalStepKs() || !CalScaleFactors(baseASize, baseBSize)) {
+        return false;
+    }
+    return true;
+}
+
+uint64_t L1TilingDataCalculator::GetBwSaturatingStepK(uint64_t singleStepBytes, uint64_t sharedStepBytes) const
+{
+    if (singleStepBytes == 0UL) {
+        return 1UL;
+    }
+    uint64_t targetBytes = MTE2_MIN_LOAD_SIZE;
+    if (leftL1Size_ < MTE2_MIN_LOAD_SIZE * qmmv3_tiling_const::DOUBLE_BUFFER_NUM) {
+        targetBytes = std::max(leftL1Size_ / qmmv3_tiling_const::DOUBLE_BUFFER_NUM, 1UL);
+    }
+    uint64_t stepK = ops::CeilDiv(targetBytes, singleStepBytes);
+    const uint64_t maxStepKByL1 = leftL1Size_ / (qmmv3_tiling_const::DOUBLE_BUFFER_NUM * sharedStepBytes);
+    stepK = std::min(stepK, maxStepKByL1);
+    constexpr uint64_t minParallelStepK = 2UL; // 2: stepk最小2，让l0可开db
+    if (stepK == 1UL && inputParams_.kSize > baseK_ &&
+        leftL1Size_ >= minParallelStepK * qmmv3_tiling_const::DOUBLE_BUFFER_NUM * sharedStepBytes) {
+        stepK = minParallelStepK;
+    }
+    return stepK;
 }
 
 bool L1TilingDataCalculator::ComputeL1TilingAL1FullLoad()

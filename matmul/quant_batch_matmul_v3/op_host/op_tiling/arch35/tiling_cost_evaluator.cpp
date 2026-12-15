@@ -17,6 +17,7 @@
 #include "matmul/common/op_host/math_util_nn.h"
 #include "quant_batch_matmul_v3_tiling_util.h"
 #include <algorithm>
+#include <numeric>
 
 namespace optiling {
 
@@ -31,20 +32,38 @@ static constexpr double FIXP_ALIGN_PENALTY_FACTOR = 0.6;      // baseN/N非128B�
 static constexpr double FIXP_TAIL_ALIGN_PENALTY_FACTOR = 0.8; // 仅尾块n非128B对齐，弱惩罚
 static constexpr double VECTOR_HEAD_COST_US = 0.6;
 static constexpr int64_t VEC_CAL_BYTES_PER_CYCLE = 256;
-static constexpr double MXFP4_PER_GROUP_SCALE_RATIO = 1.0 / 16;
+static constexpr double MXFP4_PER_GROUP_SCALE_RATIO = 1.0 / 64;
 static constexpr double MXFP8_PER_GROUP_SCALE_RATIO = 1.0 / 32;
-static constexpr double HIF4_PER_GROUP_SCALE_RATIO = 1.0 / 8;
+static constexpr double HIF4_PER_GROUP_SCALE_RATIO = 1.0 / 16;
 static constexpr uint64_t SCALE_GROUP_BYTES_RATIO_MX = 32UL;
 static constexpr uint64_t SCALE_GROUP_BYTES_RATIO_HIF4 = 16UL;
 
-// MTE2 burst对齐粒度，非对齐时产生拆包导致带宽折损
+// MTE2 burst 对齐粒度：burst_len / src_stride 未对齐时按该粒度补齐或跨行整行搬运
 static constexpr uint64_t MTE2_BURST_ALIGN_SIZE = 128UL;
-static constexpr double MTE2_UNALIGNED_PENALTY = 0.85; // 拆包惩罚因子
+static constexpr double
+    MTE2_UNALIGNED_PENALTY = 0.85; // AIV 侧 workspace/输出搬运（EstimateStreamkAivTime）的拆包惩罚因子
 
-// MTE1 LoadData 拆分相关常量（参考 block_mmad_mx.h）
+// dn2nz/nd2nz 连续整块拆分行距上限：burst 内轴覆盖整行且行距不超过上限时，
+// 整个矩阵按一个连续数据块拆分，仅尾部一次补齐
+static constexpr uint64_t NORMAL_CONTIGUOUS_STRIDE_BYTES = 256UL; // 常见mte2并包的src_stride阈值256B， scale 搬运
+static constexpr uint64_t
+    DN2NZB8_CONTIGUOUS_STRIDE_BYTES = 128UL; // dn2nz.b8的并包src_stride阈值128B，外轴搬A/B可能使用
+
 static constexpr uint64_t BLOCK_CUBE = 16UL;
 static constexpr uint64_t B4_MIN_STEP = 4UL;    // FP4类型最小搬运步长，单位为BLOCK_CUBE
 static constexpr uint64_t B4_SPLIT_BASE = 64UL; // B4_MIN_STEP * BLOCK_CUBE，baseM/baseN为64倍数时不拆
+
+static double GetPerGroupScaleVolumeRatio(const QuantBatchMatmulInfo& inputInfo, ge::DataType dtype)
+{
+    // per-group scale 字节 / 数据A/B的K元素个数
+    if (inputInfo.isMxPerGroup) {
+        return (dtype == ge::DT_FLOAT4_E2M1) ? MXFP4_PER_GROUP_SCALE_RATIO : MXFP8_PER_GROUP_SCALE_RATIO;
+    }
+    if (inputInfo.isHif4PerGroup) {
+        return HIF4_PER_GROUP_SCALE_RATIO;
+    }
+    return 0.0;
+}
 
 TilingCostEvaluator::TilingCostEvaluator(const SocSpecifyParams& socParmas) : socParams_(socParmas) {}
 
@@ -62,66 +81,20 @@ bool TilingCostEvaluator::IsValidSocParams() const
            socParams_.l0mxBw > 0.0 && socParams_.l0BwB4KoutterAxis > 0.0;
 }
 
-double TilingCostEvaluator::GetRealL2Bw(const CaseInfo& caseInfo, const QuantBatchMatmulInfo& inputInfo,
-                                        const QuantBatchMatmulV3CompileInfo& compileInfo)
+double TilingCostEvaluator::GetRealL2Bw(const CaseInfo& caseInfo,
+                                        const QuantBatchMatmulV3CompileInfo& compileInfo) const
 {
-    // 单核峰值带宽由总带宽按满核数换算，核数不足时按比例缩减
+    // 单核峰值带宽由总带宽按满核数换算，核数不足时按比例缩减；拆包开销已按流量建模，不折损带宽
     double perCoreBw = socParams_.l2Bw / static_cast<double>(compileInfo.aicNum);
-    double realBw = std::min(socParams_.l2Bw, perCoreBw * static_cast<double>(caseInfo.usedCoreNum));
-
-    // 拆包惩罚：K为内轴时kL1非128B对齐，K为外轴时baseM/baseN非128B对齐
-    bool misalignedKInner = false;
-    bool misalignedKouterA = false;
-    bool misalignedKouterB = false;
-    if (!inputInfo.transA || inputInfo.transB) {
-        misalignedKInner = GetSizeWithDataType(caseInfo.kL1, inputInfo.aDtype) % MTE2_BURST_ALIGN_SIZE != 0 ||
-                           GetSizeWithDataType(caseInfo.kSize, inputInfo.aDtype) % MTE2_BURST_ALIGN_SIZE != 0;
-    } else if (inputInfo.transA) {
-        misalignedKouterA = GetSizeWithDataType(caseInfo.baseM, inputInfo.aDtype) % MTE2_BURST_ALIGN_SIZE != 0 ||
-                            GetSizeWithDataType(caseInfo.mSize, inputInfo.aDtype) % MTE2_BURST_ALIGN_SIZE != 0;
-    } else if (!inputInfo.transB) {
-        misalignedKouterB = GetSizeWithDataType(caseInfo.baseN, inputInfo.bDtype) % MTE2_BURST_ALIGN_SIZE != 0 ||
-                            GetSizeWithDataType(caseInfo.nSize, inputInfo.bDtype) % MTE2_BURST_ALIGN_SIZE != 0;
-    }
-    if (misalignedKInner) {
-        realBw *= MTE2_UNALIGNED_PENALTY;
-    }
-
-    if (misalignedKouterA || misalignedKouterB) {
-        realBw *= MTE2_UNALIGNED_PENALTY;
-    }
-    return realBw;
+    return std::min(socParams_.l2Bw, perCoreBw * static_cast<double>(caseInfo.usedCoreNum));
 }
 
-double TilingCostEvaluator::GetRealHbmBw(const CaseInfo& caseInfo, const QuantBatchMatmulInfo& inputInfo,
-                                         const QuantBatchMatmulV3CompileInfo& compileInfo)
+double TilingCostEvaluator::GetRealHbmBw(const CaseInfo& caseInfo,
+                                         const QuantBatchMatmulV3CompileInfo& compileInfo) const
 {
     // 单核峰值带宽由总带宽按满核数换算，核数不足时按比例缩减
     double perCoreBw = socParams_.hbmBw / static_cast<double>(compileInfo.aicNum);
-    double realBw = std::min(socParams_.hbmBw, perCoreBw * static_cast<double>(caseInfo.usedCoreNum));
-
-    // 拆包惩罚：K为内轴时kL1非128B对齐，K为外轴时baseM/baseN非128B对齐
-    bool misalignedKInner = false;
-    bool misalignedKouterA = false;
-    bool misalignedKouterB = false;
-    if (!inputInfo.transA || inputInfo.transB) {
-        misalignedKInner = GetSizeWithDataType(caseInfo.kL1, inputInfo.aDtype) % MTE2_BURST_ALIGN_SIZE != 0 ||
-                           GetSizeWithDataType(caseInfo.kSize, inputInfo.aDtype) % MTE2_BURST_ALIGN_SIZE != 0;
-    } else if (inputInfo.transA) {
-        misalignedKouterA = GetSizeWithDataType(caseInfo.baseM, inputInfo.aDtype) % MTE2_BURST_ALIGN_SIZE != 0 ||
-                            GetSizeWithDataType(caseInfo.mSize, inputInfo.aDtype) % MTE2_BURST_ALIGN_SIZE != 0;
-    } else if (!inputInfo.transB) {
-        misalignedKouterB = GetSizeWithDataType(caseInfo.baseN, inputInfo.bDtype) % MTE2_BURST_ALIGN_SIZE != 0 ||
-                            GetSizeWithDataType(caseInfo.nSize, inputInfo.bDtype) % MTE2_BURST_ALIGN_SIZE != 0;
-    }
-    if (misalignedKInner) {
-        realBw *= MTE2_UNALIGNED_PENALTY;
-    }
-
-    if (misalignedKouterA || misalignedKouterB) {
-        realBw *= MTE2_UNALIGNED_PENALTY;
-    }
-    return realBw;
+    return std::min(socParams_.hbmBw, perCoreBw * static_cast<double>(caseInfo.usedCoreNum));
 }
 
 void TilingCostEvaluator::EsitmateMmadTime(const CaseInfo& caseInfo, const QuantBatchMatmulInfo& inputInfo,
@@ -251,6 +224,126 @@ void TilingCostEvaluator::EstimateMte1Time(const CaseInfo& caseInfo, const Quant
     }
 }
 
+double TilingCostEvaluator::CalcMte2BurstMovedBytesRatio(uint64_t burstBytes, uint64_t stepBytes, uint64_t repeat)
+{
+    // burst_len 未对齐：每笔尾部按 128B 补齐；src_stride 未对齐：起始相位以 step%128 逐笔漂移，
+    // 跨行 burst 整行搬运。相位序列周期 128/gcd，整周期闭式累加，尾笔按真实序列补齐
+    const double nominalBytes = static_cast<double>(repeat) * static_cast<double>(burstBytes);
+    if (burstBytes == 0UL || repeat == 0UL) {
+        return 1.0;
+    }
+    const uint64_t gcdVal = std::gcd(stepBytes % MTE2_BURST_ALIGN_SIZE, MTE2_BURST_ALIGN_SIZE);
+    const uint64_t phaseCycle = MTE2_BURST_ALIGN_SIZE / gcdVal;
+    const uint64_t fullCycles = repeat / phaseCycle;
+    const uint64_t remainBursts = repeat % phaseCycle;
+
+    double cycleBytes = 0.0;
+    for (uint64_t phase = 0; phase < phaseCycle; ++phase) {
+        cycleBytes += static_cast<double>(ops::CeilAlign(phase * gcdVal + burstBytes, MTE2_BURST_ALIGN_SIZE));
+    }
+    double remainBytes = 0.0;
+    uint64_t phase = 0;
+    for (uint64_t burst = 0; burst < remainBursts; ++burst) {
+        remainBytes += static_cast<double>(ops::CeilAlign(phase + burstBytes, MTE2_BURST_ALIGN_SIZE));
+        phase = (phase + stepBytes) % MTE2_BURST_ALIGN_SIZE;
+    }
+    const double actualBytes = static_cast<double>(fullCycles) * cycleBytes + remainBytes;
+    return actualBytes / nominalBytes;
+}
+
+double TilingCostEvaluator::CalcMte2ContiguousBlockRatio(uint64_t matrixBytes)
+{
+    // dn2nz/nd2nz 连续整块拆分：整块字节数仅尾部一次补齐
+    if (matrixBytes == 0UL) {
+        return 1.0;
+    }
+    return static_cast<double>(ops::CeilAlign(matrixBytes, MTE2_BURST_ALIGN_SIZE)) / static_cast<double>(matrixBytes);
+}
+
+double TilingCostEvaluator::CalcOperandMte2MovedBytes(const CaseInfo& caseInfo, const QuantBatchMatmulInfo& inputInfo,
+                                                      bool isKOuterAxis, uint64_t outerSize, uint64_t outerBase,
+                                                      uint64_t tileCnt, ge::DataType dtype, bool isDn2nz)
+{
+    double dataBytes = GetSizeWithDataType(tileCnt * outerBase * inputInfo.kSize, dtype);
+    double dataRatio = CalcMte2BurstMovedBytesRatio(
+        GetSizeWithDataType(isKOuterAxis ? outerBase : caseInfo.kL1, dtype),
+        GetSizeWithDataType(isKOuterAxis ? outerSize : inputInfo.kSize, dtype),
+        isKOuterAxis ? caseInfo.kL1 : outerBase);
+    // 整块拆分（并包）：基块覆盖整行（>=内轴长度）且行字节<=指令行距上限（dn2nz.B8
+    // 128B，其余的都是256B）时，多行并成一个连续数据块搬运，仅尾部一次补齐
+    uint64_t contiguousStrideBytes = isDn2nz ? DN2NZB8_CONTIGUOUS_STRIDE_BYTES : NORMAL_CONTIGUOUS_STRIDE_BYTES;
+    uint64_t innerBase = isKOuterAxis ? outerBase : caseInfo.kL1;
+    uint64_t innerSize = isKOuterAxis ? outerSize : inputInfo.kSize;
+    if (innerBase >= innerSize && GetSizeWithDataType(innerSize, dtype) <= contiguousStrideBytes) {
+        dataRatio = CalcMte2ContiguousBlockRatio(static_cast<uint64_t>(dataBytes));
+    }
+    return dataBytes * dataRatio + CalcPerGroupScaleMovedBytes(inputInfo, isKOuterAxis, dataBytes, outerSize, outerBase,
+                                                               caseInfo.scaleKL1, dtype);
+}
+
+double TilingCostEvaluator::CalcPerGroupScaleMovedBytes(const QuantBatchMatmulInfo& inputInfo, bool isKOuterAxis,
+                                                        double dataBytes, uint64_t outerSize, uint64_t outerBase,
+                                                        uint64_t scaleKL1, ge::DataType dtype)
+{
+    // per-group scale 实际搬运量：mx 与 hif4 均按 B16 粒度 nd2nz/dn2nz 指令搬运，指令随
+    // 转置方向切换——K 内轴走 dn2nz（笔数=外轴基块）：行距 = scale 单元素字节×K/group、
+    // burst = scaleKL1/group（mx 即 (scaleKL1/group)×sizeof(e8m0)、hif4 即 scaleVolumeRatio×
+    // scaleKL1，数值一致）；K 外轴走 nd2nz 镜像布局 [K/group, 外轴]（两个 scale 打包一个
+    // half）：行距 = 外轴 shape×2B、burst = 2×外轴基块，笔数 mx = scaleKL1/(group×2)、
+    // hif4 = 2×scaleKL1/group。整块拆分与数据侧同规则：burst 覆盖整行且行距<=指令行距
+    // 上限（dn2nz.b8的是128B，其余的是256B）
+    if (!inputInfo.isMxPerGroup && !inputInfo.isHif4PerGroup) {
+        return 0.0;
+    }
+    double scaleVolumeRatio = GetPerGroupScaleVolumeRatio(inputInfo, dtype);
+    double scaleBytes = dataBytes * scaleVolumeRatio;
+    const uint64_t groupSize = GetScaleGroupSize(inputInfo.scaleDtype);
+    const uint64_t packBytes = qmmv3_tiling_const::MXFP_MULTI_BASE_SIZE;
+    uint64_t burstBytes = 0UL;
+    uint64_t stepBytes = 0UL;
+    uint64_t repeat = 0UL;
+    if (isKOuterAxis) {
+        // K 外轴 nd2nz：依据half（2B）类型打包，scale在GM 上的实际排布
+        stepBytes = outerSize * packBytes;
+        burstBytes = outerBase * packBytes;
+        repeat = inputInfo.isHif4PerGroup ? (packBytes * scaleKL1 / groupSize) : (scaleKL1 / (groupSize * packBytes));
+    } else {
+        // K 内轴 dn2nz
+        stepBytes = inputInfo.kSize * scaleVolumeRatio;
+        burstBytes = scaleKL1 * scaleVolumeRatio;
+        repeat = outerBase;
+    }
+    if (burstBytes >= stepBytes && stepBytes <= NORMAL_CONTIGUOUS_STRIDE_BYTES) {
+        return scaleBytes * CalcMte2ContiguousBlockRatio(static_cast<uint64_t>(scaleBytes));
+    }
+    return scaleBytes * CalcMte2BurstMovedBytesRatio(burstBytes, stepBytes, repeat);
+}
+
+double TilingCostEvaluator::EstimateMte2TimeWithBurstMisalign(const CaseInfo& caseInfo,
+                                                              const QuantBatchMatmulInfo& inputInfo,
+                                                              const QuantBatchMatmulV3CompileInfo& compileInfo) const
+{
+    // MTE2 耗时评估：L2 命中为 tile 间复用流量、HBM 命中为首次加载流量；
+    // A/B 及 per-group scale 按各自突发结构计算未对齐放大系数后加权，再除以核数缩放带宽
+    uint64_t mCnt = MathUtil::CeilDivision(caseInfo.mSize, caseInfo.baseM);
+    uint64_t nCnt = MathUtil::CeilDivision(caseInfo.nSize, caseInfo.baseN);
+    double l2HitBytes = 0;
+    double hbmHitBytes = 0;
+    if (mCnt > 0UL && nCnt > 0UL) {
+        // K 外轴侧（transA 的 A / 非 transB 的 B）沿M/N轴突发，K 内轴侧沿 K 突发，
+        double aBytes = CalcOperandMte2MovedBytes(caseInfo, inputInfo, inputInfo.transA, caseInfo.mSize, caseInfo.baseM,
+                                                  mCnt, inputInfo.aDtype);
+        double bBytes = CalcOperandMte2MovedBytes(caseInfo, inputInfo, !inputInfo.transB, caseInfo.nSize,
+                                                  caseInfo.baseN, nCnt, inputInfo.bDtype);
+        l2HitBytes = static_cast<double>(nCnt - 1UL) * aBytes + static_cast<double>(mCnt - 1UL) * bBytes;
+        hbmHitBytes = aBytes + bBytes;
+    }
+
+    double realL2Bw = GetRealL2Bw(caseInfo, compileInfo) * SECONDS_TO_US;
+    double realHbmBw = GetRealHbmBw(caseInfo, compileInfo) * SECONDS_TO_US;
+    return l2HitBytes / realL2Bw + hbmHitBytes / realHbmBw;
+}
+
 void TilingCostEvaluator::EstimateMte2Time(const CaseInfo& caseInfo, const QuantBatchMatmulInfo& inputInfo,
                                            const QuantBatchMatmulV3CompileInfo& compileInfo, AicTimeCost& res)
 {
@@ -260,37 +353,7 @@ void TilingCostEvaluator::EstimateMte2Time(const CaseInfo& caseInfo, const Quant
     uint64_t totalTiles = mCnt * nCnt;
     uint64_t roundPerCore = MathUtil::CeilDivision(totalTiles, caseInfo.usedCoreNum);
 
-    // L2命中：A/B在tile间复用的数据量；HBM命中：A/B首次从HBM加载的独占数据量
-    double l2HitBytes = 0;
-    double hbmHitBytes = 0;
-    if (mCnt > 0 && nCnt > 0) {
-        uint64_t lhsM = mCnt * static_cast<int64_t>(caseInfo.baseM);
-        uint64_t lhsN = nCnt * static_cast<int64_t>(caseInfo.baseN);
-        l2HitBytes = GetSizeWithDataType(
-            (((lhsM / caseInfo.baseM - 1) * lhsN + (lhsN / caseInfo.baseN - 1) * lhsM) * inputInfo.kSize),
-            inputInfo.aDtype);
-        hbmHitBytes = GetSizeWithDataType(((lhsM + lhsN) * inputInfo.kSize), inputInfo.aDtype);
-    }
-
-    // per-group scale 额外访存量
-    if (inputInfo.isMxPerGroup) {
-        if (inputInfo.aDtype == ge::DT_FLOAT4_E2M1) {
-            l2HitBytes *= (1 + MXFP4_PER_GROUP_SCALE_RATIO);
-            hbmHitBytes *= (1 + MXFP4_PER_GROUP_SCALE_RATIO);
-        } else {
-            l2HitBytes *= (1 + MXFP8_PER_GROUP_SCALE_RATIO);
-            hbmHitBytes *= (1 + MXFP8_PER_GROUP_SCALE_RATIO);
-        }
-    } else if (inputInfo.isHif4PerGroup) {
-        hbmHitBytes *= (1 + HIF4_PER_GROUP_SCALE_RATIO);
-        l2HitBytes *= (1 + HIF4_PER_GROUP_SCALE_RATIO);
-    }
-
-    // 实际带宽受核数和拆包影响，单位 TB/s -> B/us
-    double realL2Bw = GetRealL2Bw(caseInfo, inputInfo, compileInfo) * SECONDS_TO_US;
-    double realHbmBw = GetRealHbmBw(caseInfo, inputInfo, compileInfo) * SECONDS_TO_US;
-
-    res.mte2TotalTime = l2HitBytes / realL2Bw + hbmHitBytes / realHbmBw;
+    res.mte2TotalTime = EstimateMte2TimeWithBurstMisalign(caseInfo, inputInfo, compileInfo);
 
     // 尾轮MTE2耗时：单轮时等于总耗时，多轮时按尾轮tile数占比估算
     if (roundPerCore <= 1UL) {

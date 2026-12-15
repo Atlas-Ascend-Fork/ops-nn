@@ -65,7 +65,7 @@ private:
     //  streamk 收益是否够好
     bool IsProfilingBetter();
     bool CalcBasicBlockV2();
-    void CalL1Tiling();
+    bool CalL1Tiling();
     uint64_t GetBatchMode() const;
     uint64_t GetKernelType() const;
     uint64_t GetApiLevel(NpuArch npuArch) const;

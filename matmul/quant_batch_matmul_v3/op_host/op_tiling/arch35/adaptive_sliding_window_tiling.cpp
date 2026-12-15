@@ -460,16 +460,16 @@ bool AdaptiveSlidingWindowTiling::AreOperandInnerAxesAligned() const
     const uint64_t bInnerAxis = inputParams_.transB ? inputParams_.kSize : inputParams_.nSize;
     const uint64_t aInnerAxisBytes = GetSizeWithDataType(aInnerAxis, inputParams_.aDtype);
     const uint64_t bInnerAxisBytes = GetSizeWithDataType(bInnerAxis, inputParams_.bDtype);
-    return aInnerAxisBytes % qmmv3_tiling_const::MTE2_ADDRESS_ALIGN_SIZE == 0UL &&
-           bInnerAxisBytes % qmmv3_tiling_const::MTE2_ADDRESS_ALIGN_SIZE == 0UL;
+    return aInnerAxisBytes % qmmv3_tiling_const::L2_ALIGN_SIZE == 0UL &&
+           bInnerAxisBytes % qmmv3_tiling_const::L2_ALIGN_SIZE == 0UL;
 }
 
 bool AdaptiveSlidingWindowTiling::AreKInnerAxesAligned() const
 {
     const uint64_t aKBytes = GetSizeWithDataType(inputParams_.kSize, inputParams_.aDtype);
     const uint64_t bKBytes = GetSizeWithDataType(inputParams_.kSize, inputParams_.bDtype);
-    const bool isAInnerKAligned = inputParams_.transA || aKBytes % qmmv3_tiling_const::MTE2_ADDRESS_ALIGN_SIZE == 0UL;
-    const bool isBInnerKAligned = !inputParams_.transB || bKBytes % qmmv3_tiling_const::MTE2_ADDRESS_ALIGN_SIZE == 0UL;
+    const bool isAInnerKAligned = inputParams_.transA || aKBytes % qmmv3_tiling_const::L2_ALIGN_SIZE == 0UL;
+    const bool isBInnerKAligned = !inputParams_.transB || bKBytes % qmmv3_tiling_const::L2_ALIGN_SIZE == 0UL;
     return isAInnerKAligned && isBInnerKAligned;
 }
 
@@ -841,7 +841,7 @@ void AdaptiveSlidingWindowTiling::OptimizeEdgeBasicBlock()
                              (inputParams_.kSize == BASIC_BLOCK_SIZE_1024 &&
                               adaptiveWin_.nBlockCnt >= 8)); // With enough N tiles, imbalance impact is negligible.
     bool isInnerAxisAlign = GetSizeWithDataType(inputParams_.kSize, inputParams_.aDtype) %
-                                qmmv3_tiling_const::MTE2_ADDRESS_ALIGN_SIZE ==
+                                qmmv3_tiling_const::L2_ALIGN_SIZE ==
                             0UL;
     if (mBaseTail > 0UL && !inputParams_.transA &&
         (isInnerAxisAlign || (inputParams_.mSize >= qmmv3_tiling_const::LOAD_BALANCE_THRESHOLD && !isMxfp4))) {

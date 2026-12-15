@@ -225,7 +225,10 @@ bool AdaptiveSlidingWindowMXBasicAPITiling::CalL1Tiling()
                              qmmv3_tiling_const::DOUBLE_BUFFER_NUM :
                              1U;
 
-    L1TilingMode mode = isAFullLoad_ ? L1TilingMode::A_L1_FULL_LOAD : L1TilingMode::DEFAULT;
+    L1TilingMode mode = isAFullLoad_ ? L1TilingMode::A_L1_FULL_LOAD :
+                                       (UseBwSaturatingSizeL1Tiling(inputParams_, compileInfo_) ?
+                                            L1TilingMode::BW_SATURATING_SIZE :
+                                            L1TilingMode::DEFAULT);
     // MX tiling 链路可能选入 L0C ping-pong 模板，9201 splitN 场景按需收敛 stepK。
     L1TilingDataCalculator l1Calculator(inputParams_, compileInfo_, basicTiling_.baseM, basicTiling_.baseN,
                                         basicTiling_.baseK, 0UL, true);
@@ -550,7 +553,10 @@ bool AdaptiveSlidingWindowMXBasicAPITiling::CanSelectMultiBufferByL1Plan(bool is
                                                                          uint64_t baseN) const
 {
     // Faithful dry-run of the final L1 tiling + N-buffer selection for this candidate, mirroring the cube path.
-    const L1TilingMode mode = isAFullLoad ? L1TilingMode::A_L1_FULL_LOAD : L1TilingMode::DEFAULT;
+    const L1TilingMode mode = isAFullLoad ? L1TilingMode::A_L1_FULL_LOAD :
+                                            (UseBwSaturatingSizeL1Tiling(inputParams_, compileInfo_) ?
+                                                 L1TilingMode::BW_SATURATING_SIZE :
+                                                 L1TilingMode::DEFAULT);
     L1TilingDataCalculator calculator(inputParams_, compileInfo_, baseM, baseN, adaptiveWin_.baseK, 0UL, true);
     if (!calculator.Compute(mode)) {
         return false;
