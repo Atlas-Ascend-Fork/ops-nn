@@ -13,6 +13,7 @@
  * \brief
  */
 
+#include <algorithm>
 #include "log/log.h"
 #include "ctc_loss_v2_grad_tiling_arch35.h"
 
@@ -171,14 +172,14 @@ void CTCLossV2GradTiling4AscendC::InitGmParams()
 void CTCLossV2GradTiling4AscendC::InitCalGradThreadParams(const int64_t maxThreadNum)
 {
     int64_t totalThreadNum = batchSize * maxInputLength * symbolSet;
-    int64_t threadNumPerBlock = (totalThreadNum + coreNum - 1) / coreNum;
+    int64_t threadNumPerBlock = std::max<int64_t>(1, (totalThreadNum + coreNum - 1) / coreNum);
     calGradThreadNum = threadNumPerBlock < maxThreadNum ? threadNumPerBlock : maxThreadNum;
 }
 
 void CTCLossV2GradTiling4AscendC::InitUpdateLcabThreadParams(const int64_t maxThreadNum)
 {
     int64_t totalThreadNum = batchSize * maxInputLength;
-    int64_t threadNumPerBlock = (totalThreadNum + coreNum - 1) / coreNum;
+    int64_t threadNumPerBlock = std::max<int64_t>(1, (totalThreadNum + coreNum - 1) / coreNum);
     updateLcabThreadNum = threadNumPerBlock < maxThreadNum ? threadNumPerBlock : maxThreadNum;
 }
 
@@ -190,7 +191,7 @@ void CTCLossV2GradTiling4AscendC::InitLogBetaThreadParams(const int64_t maxThrea
     }
     // 计算blockDimY的值
     int64_t threadsMaxBatch = maxThreadNum / threadsTarget;
-    int64_t threadsPerBlockBatch = (batchSize + coreNum - 1) / coreNum;
+    int64_t threadsPerBlockBatch = std::max<int64_t>(1, (batchSize + coreNum - 1) / coreNum);
     blockDimX = threadsTarget;
     blockDimY = threadsPerBlockBatch < threadsMaxBatch ? threadsPerBlockBatch : threadsMaxBatch;
     logBetaThreadNum = blockDimX * blockDimY;

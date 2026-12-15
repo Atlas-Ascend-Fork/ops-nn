@@ -77,7 +77,7 @@ Let $y_{k}^{t}$ denote the probability that the real character is $k$ at time $t
     <tr>
       <td>targets</td>
       <td>Input</td>
-      <td>Target sequence.</td>
+      <td>Target sequence. When the operator is called through the aclnn interface aclnnCtcLossBackward, targets also supports BOOL, FLOAT, and FLOAT16, which are converted to INT64 inside the interface.</td>
       <td>INT32, INT64</td>
       <td>ND</td>
     </tr>
@@ -112,7 +112,7 @@ Let $y_{k}^{t}$ denote the probability that the real character is $k$ at time $t
     <tr>
       <td>blank</td>
       <td>Attribute</td>
-      <td>Position of the blank character.</td>
+      <td>Position of the blank character, with the value range [0,C), where C is the size of the third dimension of log_probs.</td>
       <td>INT</td>
       <td>-</td>
     </tr>

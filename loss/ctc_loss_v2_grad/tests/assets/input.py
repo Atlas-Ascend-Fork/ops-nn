@@ -83,7 +83,7 @@ def ctc_loss_v2_grad_input(
     # ---- 长度：采用注入的确定值；缺省则退化为合法构造 ----
     il = _int_list(input_lengths)
     tl = _int_list(target_lengths)
-    if len(il) != N or any(v <= 0 for v in il):
+    if len(il) != N or any(v < 0 for v in il):
         il = [T] * N
     il = [min(int(v), T) for v in il]  # input_length 不得超过 T
 

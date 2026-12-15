@@ -47,9 +47,9 @@ extern "C" {
  * @param [in] targets(aclTensor*): 数据类型支持INT64,INT32,BOOL,FLOAT,FLOAT16数据类型，当shape为($N,S$)，
  * $S$为不小于$targetLengths$中的最大值的值；或者shape为(SUM($targetLengths$))，假设$targets$是未填充的而且在1维内级联的；
  * 支持[非连续的Tensor](https://)，数据格式支持ND。
- * @param [in] inputLengths(aclIntArray*)：数据类型支持UINT8,INT8,INT16,INT32,INT64，数组长度为$N$，
+ * @param [in] inputLengths(aclIntArray*)：数据类型支持INT32,INT64，数组长度为$N$，
  * 数组中的每个值必须小于等于$T$。
- * @param [in] targetLengths(aclIntArray*)：数据类型支持UINT8,INT8,INT16,INT32,INT64，数组长度为$N$，
+ * @param [in] targetLengths(aclIntArray*)：数据类型支持INT32,INT64，数组长度为$N$，
  * 当targets的shape为($N,S$)时，数组中的每个值必须小于等于$S$。
  * @param [in] negLogLikelihood(aclTensor*)：数据类型支持FLOAT,DOUBLE数据类型(数据类型必须和logProbs一致)，
  * 表示相对于每个输入节点可微分的损失值，该Tensor必须为1维，支持[非连续的Tensor](https://)，数据格式支持ND。

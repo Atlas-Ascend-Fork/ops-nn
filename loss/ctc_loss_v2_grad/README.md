@@ -75,7 +75,7 @@
     <tr>
       <td>targets</td>
       <td>输入</td>
-      <td>目标序列。</td>
+      <td>目标序列。通过aclnn接口aclnnCtcLossBackward调用时，targets另支持BOOL、FLOAT、FLOAT16，接口内部先转换为INT64。</td>
       <td>INT32、INT64</td>
       <td>ND</td>
     </tr>
@@ -110,7 +110,7 @@
     <tr>
       <td>blank</td>
       <td>属性</td>
-      <td>blank字符的位置。</td>
+      <td>blank字符的位置，取值范围为[0,C)，C为log_probs第三维的长度。</td>
       <td>INT</td>
       <td>-</td>
     </tr>
