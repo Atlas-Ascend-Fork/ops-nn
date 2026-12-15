@@ -30,8 +30,8 @@
 - shape约束：输入gamma的shape必须为1维，并且shape取值和x1，x2输入shape的尾轴相同，即：gamma.shape = \[x1.shape\[-1\]\]。
 
 - attr约束：
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：dst\_type仅支持DT\_INT8、DT\_HIFLOAT8、DT\_FLOAT8\_E4M3FN、DT\_FLOAT8\_E5M2。
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：dst\_type仅支持DT\_INT8、DT\_HIFLOAT8、DT\_FLOAT8\_E4M3FN、DT\_FLOAT8\_E5M2。
   <!-- end id7 -->
   <!-- npu="910b" id8 -->
   - <term>Atlas A2系列产品</term>：dst\_type仅支持DT\_INT8。
@@ -54,3 +54,7 @@
 <!-- npu="950" id3 -->
 <term>Ascend 950PR&950DT系列产品</term>
 <!-- end id3 -->
+
+<!-- npu="960" id10 -->
+<term>Ascend 960DT系列产品</term>
+<!-- end id10 -->

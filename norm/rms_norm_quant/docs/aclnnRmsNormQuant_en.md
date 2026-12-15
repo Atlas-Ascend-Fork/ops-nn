@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id19 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id19 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -186,8 +189,8 @@ aclnnStatus aclnnRmsNormQuant(
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: The data type of the input parameters `x`, `gamma`, `beta`, and `scale` supports only FLOAT16 and BFLOAT16. `offset` supports only INT8. The shape of `scale` is `[1]`. The data type of the output parameter `y` supports only INT8 and INT32 (the INT4 quantization result is carried by INT32, in which case the last dimension of `y` is 1/8 of the last dimension of `x`. Directly declaring the output with the INT4 data type is not supported).
   <!-- end id8 -->
 
-  <!-- npu="950" id15 -->
-  - <term>Ascend 950PR&950DT products</term>: The shape of `scale` is `[1]` or `[H]`, where `H` is the size of the tail axis of `x`. The shape of `offset` is the same as `scale`. Both `gamma` and `beta` support `[H]` or `[1,H]`, and their dimension counts are not required to be the same.
+  <!-- npu="950,960" id15 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: The shape of `scale` is `[1]` or `[H]`, where `H` is the size of the tail axis of `x`. The shape of `offset` is the same as `scale`. Both `gamma` and `beta` support `[H]` or `[1,H]`, and their dimension counts are not required to be the same.
   <!-- end id15 -->
 
 - **Return Value**
@@ -269,8 +272,8 @@ aclnnStatus aclnnRmsNormQuant(
 
 ## Constraints
 
-<!-- npu="950,A3,910b,310p,310b" id16 -->
-- <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas 200I/500 A2 inference products</term>: A null tensor is a tensor whose shape contains 0, and is not equivalent to a null pointer or a scalar. When the remaining shape and data type constraints are satisfied, both `x` and `y` can be null tensors. The first-phase API returns a 0-byte workspace, and the second-phase API does not perform computation. Mandatory parameters must still provide tensor objects.
+<!-- npu="950,960,A3,910b,310p,310b" id16 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas 200I/500 A2 inference products</term>: A null tensor is a tensor whose shape contains 0, and is not equivalent to a null pointer or a scalar. When the remaining shape and data type constraints are satisfied, both `x` and `y` can be null tensors. The first-phase API returns a 0-byte workspace, and the second-phase API does not perform computation. Mandatory parameters must still provide tensor objects.
 <!-- end id16 -->
 
 - If the value of input parameter scale or offset is NaN, or the RmsNorm computation result (corresponding to $quant\_in_i$ in the formula) is NaN, the final output of this API is 0.
@@ -278,11 +281,11 @@ aclnnStatus aclnnRmsNormQuant(
 <!-- npu="310p" id9 -->
 - <term>Atlas inference products</term>: The length of the last dimension of x and y, and the length of the last dimension of gamma, must be greater than or equal to 32 bytes.
 <!-- end id9 -->
-<!-- npu="950" id10 -->
-- <term>Ascend 950PR&950DT products</term>: When the data type of `y` is INT4, the last dimension of `x`, `gamma`, and `beta` must be an even number.
+<!-- npu="950,960" id10 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: When the data type of `y` is INT4, the last dimension of `x`, `gamma`, and `beta` must be an even number.
 <!-- end id10 -->
-<!-- npu="950" id11 -->
-- <term>Ascend 950PR&950DT products</term>: When the data type of `y` is INT32, the last dimension of `y` must be 1/8 of the last dimension of `x`.
+<!-- npu="950,960" id11 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: When the data type of `y` is INT32, the last dimension of `y` must be 1/8 of the last dimension of `x`.
 <!-- end id11 -->
 <!-- npu="A3,910b" id18 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: The INT4 quantization result must be declared with the INT32 data type. In this case, the last dimension of `y` must be 1/8 of the last dimension of `x`. Directly declaring the output with the INT4 data type is not supported.
@@ -308,8 +311,8 @@ aclnnStatus aclnnRmsNormQuant(
     | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT16       | INT8           | DOUBLE      |INT8      |
   <!-- end id13 -->
 
-  <!-- npu="950" id14 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id14 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
 
     | x data type | Gamma Data Type | Beta Data Type | Scale Data Type | Offset Data Type | Epsilon Data Type | y Data Type |
     | --------- | ------------- | ------------- | ------------- | -------------- | --------- |--------- |

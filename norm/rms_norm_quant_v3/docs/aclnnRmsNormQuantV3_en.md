@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -333,16 +336,16 @@ aclnnStatus aclnnRmsNormQuantV3(
 
 - An empty tensor is a tensor whose shape contains 0. It is not equivalent to a null pointer or a scalar. When the other shape and data type constraints are met, `x` and all valid outputs can be empty tensors: when `outputRstd` is False, only `y` is required to be empty; when True, `rstd` is also required to be empty. For example, when `x` is `[0,H]`, empty output is supported. When `x` is `[B,0]` with `B>0` and `outputRstd` is True, it is not supported. For a valid empty output use case, the first-phase API returns a 0-byte workspace, and the second-phase API does not perform computation.
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>: When the data type of `y` is INT4, the last dimension of `x`, `gamma`, and `beta` must be an even number.
+<!-- npu="950,960" id7 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: When the data type of `y` is INT4, the last dimension of `x`, `gamma`, and `beta` must be an even number.
 <!-- end id7 -->
-<!-- npu="950" id8 -->
-- <term>Ascend 950PR&950DT products</term>: When the data type of `y` is INT32, the last axis size of `x` must be a multiple of 8.
+<!-- npu="950,960" id8 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: When the data type of `y` is INT32, the last axis size of `x` must be a multiple of 8.
 <!-- end id8 -->
 - Supported data types for each product model:
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
 
     | x data type | Gamma Data Type | Scale Data Type | Offset Data Type | Beta Data Type |Epsilon Data Type | y Data Type | Rstd Data Type |
     | --------- | ------------- |  ------------- | -------------- |------------- | --------- |--------- |--------- |
@@ -364,9 +367,12 @@ aclnnStatus aclnnRmsNormQuantV3(
 
 The following is sample code for reference only. For the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
-<!-- npu="950" id10 -->
+<!-- npu="950,960" id10 -->
 ```Cpp
+#include <algorithm>
+#include <cctype>
 #include <iostream>
+#include <string>
 #include <vector>
 #include <cmath>
 #include <cstring>
@@ -420,13 +426,17 @@ bool CheckHardwareSupport()
 
     LOG_PRINT("Current SOC: %s\n", socName);
 
-    // This operator supports only Ascend 950PR&950DT products.
-    if (strstr(socName, "Ascend950") != nullptr || strstr(socName, "ascend950") != nullptr) {
+    // This operator supports Ascend 960DT products and Ascend 950PR&950DT products.
+    std::string soc(socName);
+    std::transform(soc.begin(), soc.end(), soc.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    if (soc.find("ascend950") != std::string::npos || soc.find("ascend960dt") != std::string::npos) {
         return true;
     }
 
-    LOG_PRINT("Warning: This operator only supports Ascend 950PR&950DT products, current SOC '%s' is not supported. Skip test.\n",
-              socName);
+    LOG_PRINT(
+        "Warning: This operator only supports Ascend950/Ascend960DT, current SOC '%s' is not supported. Skip test.\n",
+        socName);
     return false;
 }
 

@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id8 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id8 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -375,14 +378,10 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
   - When the input is Inf: 1) output yOut is 0; 2) output mxscaleOut is 255, and the fill value of even pads is 0; 3) output rstdOut is 0.
   - When the input is NaN: 1) output yOut is 0; 2) output mxscaleOut is 255, and the fill value of even pads is 0; 3) output rstdOut is NaN.
 
-- **Data Format Description**
-
-  It is recommended to use the ND format for all input and output tensors. Other data formats are converted to the ND format by the framework by default for processing.
-
 - **Supported Data Types by Product Model**
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
 
     | `x` data type | `gamma` Data Type | `beta` Data Type | `yOut` Data Type | `mxscaleOut` Data Type | `rstdOut` Data Type |
     | ----------- | -------------- | ------------- | -------------- | ------------------- | ---------------- |

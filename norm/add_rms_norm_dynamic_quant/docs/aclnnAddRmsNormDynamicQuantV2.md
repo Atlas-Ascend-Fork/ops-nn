@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -402,10 +405,6 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
 
 ## 约束说明
 
-- **数据格式说明**
-
-  所有输入输出Tensor的数据格式推荐使用ND格式，其他数据格式会由框架默认转换成ND格式进行处理。
-
 - **输入参数约束**
 
   - 当outputMask不为空时，参数smoothScale1Optional有值时，则outputMask[0]必须为True。参数smoothScale2Optional有值时，则outputMask[1]必须为True。
@@ -425,8 +424,8 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
 
 - **各产品型号支持数据类型说明**
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
 
     | `x1`/`x2`/`gamma`/`smoothScale1Optional`/`smoothScale2Optional`/`betaOptional`数据类型 | `y1Out`/`y2Out`数据类型 | `xOut`数据类型 | `scale1Out`/`scale2Out`数据类型 |
     | :----------------------------------------------: | :-----------------------: | :-------------: | :------------------------------: |

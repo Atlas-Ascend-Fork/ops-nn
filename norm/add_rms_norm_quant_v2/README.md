@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | √ |
 | <term>Atlas A2系列产品</term> | √ |
@@ -198,7 +199,7 @@
 
 | 产品 | x类参数/scale参数/zero point参数合法组合 | `y1`、`y2`数据类型（`dst_type`） | `div_mode` |
 | --- | --- | --- | --- |
-| <term>Ascend 950PR&950DT系列产品</term> | FLOAT16/FLOAT32/INT32、BFLOAT16/FLOAT32/INT32、FLOAT32/FLOAT32/FLOAT32、FLOAT16/FLOAT16/FLOAT16、BFLOAT16/BFLOAT16/BFLOAT16、FLOAT16/FLOAT32/FLOAT32、BFLOAT16/FLOAT32/FLOAT32 | INT8、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN；`y1`与`y2`的数据类型保持一致 | True、False |
+| <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term> | FLOAT16/FLOAT32/INT32、BFLOAT16/FLOAT32/INT32、FLOAT32/FLOAT32/FLOAT32、FLOAT16/FLOAT16/FLOAT16、BFLOAT16/BFLOAT16/BFLOAT16、FLOAT16/FLOAT32/FLOAT32、BFLOAT16/FLOAT32/FLOAT32 | INT8、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN；`y1`与`y2`的数据类型保持一致 | True、False |
 | <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term> | FLOAT16/FLOAT32/INT32、BFLOAT16/BFLOAT16/BFLOAT16、BFLOAT16/FLOAT32/INT32 | INT8 | 原生V2路径仅支持True；aclnn API满足V1回退条件时支持False |
 | <term>Atlas推理系列产品</term> | FLOAT16/FLOAT32/INT32 | INT8 | 原生V2路径仅支持True；aclnn API满足V1回退条件时支持False |
 
@@ -208,17 +209,17 @@
 
 | 产品 | 静态shape能力 | 动态shape能力 | 第二路量化 | 其他用户可观察限制 |
 | --- | --- | --- | --- | --- |
-| <term>Ascend 950PR&950DT系列产品</term> | 输入、输出均支持ND格式 | 输入、输出均支持ND格式 | `scales2`或`zero_points2`任一非空时，`y2`为有效输出。仅`zero_points2`非空时，`scales2`按1处理，$y2=round(y+zero\_points2)$ | - |
+| <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term> | 输入、输出均支持ND格式 | 输入、输出均支持ND格式 | `scales2`或`zero_points2`任一非空时，`y2`为有效输出。仅`zero_points2`非空时，`scales2`按1处理，$y2=round(y+zero\_points2)$ | - |
 | <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term> | 输入、输出均支持ND格式 | 输入、输出均支持ND格式 | `y2`仅在`scales2`非空时有效；`zero_points2`非空时，`scales2`必须同时非空 | 输入为inf时，输出为inf；输入为NaN时，输出为NaN |
 | <term>Atlas推理系列产品</term> | 输入、输出均支持ND格式 | 输入、输出均支持ND格式 | `y2`仅在`scales2`非空时有效；`zero_points2`非空时，`scales2`必须同时非空 | 输入不支持inf和NaN；`gamma`包含的归一化元素个数不能小于32 |
 
 ## 约束说明
 
-- <term>Ascend 950PR&950DT系列产品</term>的ACLNN接口要求非空指针Tensor的rank为1–8，实际维长不大于INT32_MAX；图模式运行时rank不大于8。`gamma`对应完整归一化尾轴。历史`[1,N]` gamma/beta别名的兼容处理属于ACLNN接口，不改变图模式的尾轴归约规则。
-- <term>Ascend 950PR&950DT系列产品</term>的ACLNN接口要求`xOut`与`rmsNormOut`至少一个非空，二者也可以同时输出；`rmsNormOut`与`betaOptional`相互独立。图模式通过`output_res`决定是否输出`resOut`；`resOut`是加偏置、量化之前的归一化结果。`scales2`或`zero_points2`任一存在时启用第二路量化；两者均缺省时，图模式的`y2`为shape `[1]`的无效占位输出，ACLNN的`y2Out`不写入有效量化结果，不应参与数值比对。
-- <term>Ascend 950PR&950DT系列产品</term>支持第一路标量量化：`scales1`与非空的`zero_points1`均为shape `[1]`，`scales2`、`zero_points2`均缺省，且`div_mode=True`。同一个scale与zero point用于完整归一化尾轴的所有元素；数据类型关系仍须满足产品组合约束。
-- GE图定义中未知维用`-1`、未知rank用`[-2]`表示，执行前必须具体化并满足对应产品的shape约束；ACLNN接口只接收具体的Tensor描述。<term>Ascend 950PR&950DT系列产品</term>图模式按连续ND存储处理；ACLNN支持参数表中的非连续输入、输出视图，由接口连续化输入并回写启用的输出。
-- <term>Ascend 950PR&950DT系列产品</term>支持shape合法的空Tensor，不执行元素计算，输出保留形状推导结果。
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>的ACLNN接口要求非空指针Tensor的rank为1–8，实际维长不大于INT32_MAX；图模式运行时rank不大于8。`gamma`对应完整归一化尾轴。历史`[1,N]` gamma/beta别名的兼容处理属于ACLNN接口，不改变图模式的尾轴归约规则。
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>的ACLNN接口要求`xOut`与`rmsNormOut`至少一个非空，二者也可以同时输出；`rmsNormOut`与`betaOptional`相互独立。图模式通过`output_res`决定是否输出`resOut`；`resOut`是加偏置、量化之前的归一化结果。`scales2`或`zero_points2`任一存在时启用第二路量化；两者均缺省时，图模式的`y2`为shape `[1]`的无效占位输出，ACLNN的`y2Out`不写入有效量化结果，不应参与数值比对。
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>支持第一路标量量化：`scales1`与非空的`zero_points1`均为shape `[1]`，`scales2`、`zero_points2`均缺省，且`div_mode=True`。同一个scale与zero point用于完整归一化尾轴的所有元素；数据类型关系仍须满足产品组合约束。
+- GE图定义中未知维用`-1`、未知rank用`[-2]`表示，执行前必须具体化并满足对应产品的shape约束；ACLNN接口只接收具体的Tensor描述。<term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>图模式按连续ND存储处理；ACLNN支持参数表中的非连续输入、输出视图，由接口连续化输入并回写启用的输出。
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>支持shape合法的空Tensor，不执行元素计算，输出保留形状推导结果。
 
 以下四条输出及量化参数组合限制适用于<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>和<term>Atlas推理系列产品</term>：
 
@@ -231,11 +232,7 @@
 
   参数`x1`、`x2`、`gamma`、`bias`、`scales1`、`scales2`、`zero_points1`、`zero_points2`、`y1`、`y2`、`x`、`resOut`的shape中每一维大小都不大于INT32的最大值2147483647。
 
-- **数据格式说明**
-
-    所有输入输出Tensor的数据格式推荐使用ND格式，其他数据格式会由框架默认转换成ND格式进行处理。
-
-- <term>Ascend 950PR&950DT系列产品</term>的RMS归约覆盖`gamma`对应的完整尾轴，归约元素数为这些维度的乘积；`axis=-1`是量化接口的属性，不把多维`gamma`的RMS归约收窄为最后一维。bias存在时其shape与gamma一致。
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>的RMS归约覆盖`gamma`对应的完整尾轴，归约元素数为这些维度的乘积；`axis=-1`是量化接口的属性，不把多维`gamma`的RMS归约收窄为最后一维。bias存在时其shape与gamma一致。
 - Kernel/GEIR参数校验失败通过图构建或tiling的失败状态和诊断信息报告；ACLNN的161001、161002为该API层返回码，不作为Kernel/GEIR的统一返回码。
 
 ## 调用说明

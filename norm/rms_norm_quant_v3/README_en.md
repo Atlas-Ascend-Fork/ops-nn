@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     ×    |
 |  <term>Atlas A2 products</term>     |     ×    |
@@ -167,7 +168,7 @@ English | [简体中文](./README.md)
 
 - When the input shape and data type constraints are satisfied, `x` supports an empty tensor and all valid outputs are empty tensors, and the GE framework does not execute the Kernel; the disabled `y2` and `rstd` are also deduced as empty tensors. The scenario where `output_rstd` is True and `rstd` is non-empty after reduction is not supported.
 
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - When the data type of `x` is FLOAT32, the data types of `scales1`, `scales2`, `zero_points1`, and `zero_points2` can only be FLOAT32; when the data type of `x` is FLOAT16 or BFLOAT16 and the data types of `scales1` and `scales2` are FLOAT32, the data types of `zero_points1` and `zero_points2` can only be FLOAT32 or INT32; otherwise, the data types of `scales1` and `scales2` need to be consistent with the data type of `x`, both being FLOAT16 or BFLOAT16, and the data types of `zero_points1` and `zero_points2` also need to be consistent with the data type of `x` or be INT8.
   - When the data type of `y` is INT4, the last dimension of `x`, `gamma`, and `beta` must be an even number.
   - `zero_points2` can serve as an optional input only when `scales2` exists.

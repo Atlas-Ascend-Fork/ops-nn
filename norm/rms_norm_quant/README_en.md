@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :---------------------- | :------: |
+| <term>Ascend 960DT products</term>                                                      |    √    |
 | <term>Ascend 950PR&950DT products</term>                                                |    √    |
 | <term>Atlas A3 products</term>                        |    √    |
 | <term>Atlas A2 products</term> |    √    |
@@ -115,6 +116,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
+- <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term>: invoked via the [aclnnRmsNormQuant](docs/aclnnRmsNormQuant_en.md) interface, which dispatches to RmsNormQuantV2 internally.
 - <term>Atlas inference products</term>: the trailing axis lengths of x and y, and the trailing axis length of gamma, must be greater than or equal to 32 Bytes.
 
 ## Invocation Description

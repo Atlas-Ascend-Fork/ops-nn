@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id19 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id19 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -346,7 +349,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
       <td>161002</td>
       <td>
       The data type of the input or output is not within the supported range, the rank or dimension length exceeds the API limit, the shape of `y1Out`, `y2Out`, `xOut`, or `rmsNormOut` does not match that of `x1`, the shape of `gamma` does not match the dimensions of `x1` that require norm, or the parameter combination is not supported by the current product.
-      On <term>Ascend 950PR&950DT products</term>, epsilon is not finite and positive after conversion to float32.
+      On <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term>, epsilon is not finite and positive after conversion to float32.
       </td>
     </tr>
   </tbody></table>
@@ -400,15 +403,15 @@ aclnnStatus aclnnAddRmsNormQuantV2(
 - When both `scales2Optional` and `zeroPoints2Optional` are null pointers, the second quantization path is disabled. `y2Out` must still satisfy the non-null, shape, and dtype constraints in the parameter table, but the API does not write a valid quantization result to it. Its value must not be read as a valid second-path output.
 - Inputs marked as supporting non-contiguous in the parameter table are made contiguous by this API. Enabled outputs are written back to the views provided by the caller.
 
-<!-- npu="950" id15 -->
-- For <term>Ascend 950PR&950DT products</term>, the RMS reduction covers the complete normalization tail axis corresponding to `gamma`. `axis=-1` does not restrict the reduction of a multi-dimensional `gamma` to the last dimension. Element value constraints (such as a non-zero scale in division quantization) are guaranteed by the caller. The API does not scan the Tensor element by element and return a dedicated parameter error code.
+<!-- npu="950,960" id15 -->
+- For <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term>, the RMS reduction covers the complete normalization tail axis corresponding to `gamma`. `axis=-1` does not restrict the reduction of a multi-dimensional `gamma` to the last dimension. Element value constraints (such as a non-zero scale in division quantization) are guaranteed by the caller. The API does not scan the Tensor element by element and return a dedicated parameter error code.
 <!-- end id15 -->
 - The size of each dimension in the shape of parameters `x1`, `x2`, `gamma`, `scales1`, `scales2Optional`, `zeroPoints1Optional`, `zeroPoints2Optional`, `betaOptional`, `y1Out`, `y2Out`, `xOut`, and `rmsNormOut` must not exceed the maximum INT32 value of 2147483647.
 
-<!-- npu="950" id13 -->
-- <term>Ascend 950PR&950DT products</term>: At least one of `xOut` and `rmsNormOut` must be non-null; `ACLNN_ERR_PARAM_NULLPTR` is returned if both are null. `xOut` may be null when `rmsNormOut` is non-null, and both outputs may be requested. Whether `rmsNormOut` is computed depends only on whether that output is requested.
-- <term>Ascend 950PR&950DT products</term>: First-path per-tensor quantization is supported when `scales1` and the non-null `zeroPoints1Optional` both have shape `[1]`, `scales2Optional` and `zeroPoints2Optional` are null, and `divMode=True`. The same scale and zero point apply to every element of the complete normalized suffix. The dtype combination constraints still apply.
-- <term>Ascend 950PR&950DT products</term>: support passing in a null pointer for `scales2Optional` while `zeroPoints2Optional` is non-null. In this case, `scales2` of the second quantization is processed as 1; that is, regardless of whether `divMode` is True or False, $y2Out=round(y+zero\_points2)$ always holds, and the shape of `y2Out` remains consistent with that of `x1`.
+<!-- npu="950,960" id13 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: At least one of `xOut` and `rmsNormOut` must be non-null; `ACLNN_ERR_PARAM_NULLPTR` is returned if both are null. `xOut` may be null when `rmsNormOut` is non-null, and both outputs may be requested. Whether `rmsNormOut` is computed depends only on whether that output is requested.
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: First-path per-tensor quantization is supported when `scales1` and the non-null `zeroPoints1Optional` both have shape `[1]`, `scales2Optional` and `zeroPoints2Optional` are null, and `divMode=True`. The same scale and zero point apply to every element of the complete normalized suffix. The dtype combination constraints still apply.
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: support passing in a null pointer for `scales2Optional` while `zeroPoints2Optional` is non-null. In this case, `scales2` of the second quantization is processed as 1; that is, regardless of whether `divMode` is True or False, $y2Out=round(y+zero\_points2)$ always holds, and the shape of `y2Out` remains consistent with that of `x1`.
 <!-- end id13 -->
 
 <!-- npu="A3,910b,310p" id14 -->
@@ -433,16 +436,12 @@ aclnnStatus aclnnAddRmsNormQuantV2(
 - <term>Atlas inference products</term>: The combination where the quantization parameter has the same shape as `gamma` is supported: the shape of `gamma` is consistent with the dimension of `x1` that requires norm. The shape of `scales1` is consistent with `gamma`. `scales2Optional`, `zeroPoints1Optional`, and `zeroPoints2Optional` are optional. When non-null, their shape is consistent with `scales1`. `betaOptional` is optional. When non-null, its shape is consistent with `gamma`. `divMode` supports True and False. `y1Out`, `y2Out`, and `xOut` are all mandatory. `rmsNormOut` is a null pointer. When `scales2Optional` is non-null, `y2Out` is a valid quantization result. Otherwise, `y2Out` has no valid quantization result.
 <!-- end id18 -->
 
-<!-- npu="950" id16 -->
-- On <term>Ascend 950PR&950DT products</term>, `betaOptional` and `rmsNormOut` are independent of each other:
+<!-- npu="950,960" id16 -->
+- On <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term>, `betaOptional` and `rmsNormOut` are independent of each other:
   - When `rmsNormOut` is output, `betaOptional` can be present or absent.
   - When `rmsNormOut` is not output (a null pointer is passed in), `betaOptional` can still be present or absent.
   - The computation result of `rmsNormOut` is $\frac{1}{\operatorname{Rms}(\mathbf{x})} * x_i * g_i$, excluding the beta computation.
 <!-- end id16 -->
-
-- Data format description:
-
-  It is recommended to use the ND format for all input and output tensors. Other data formats are converted to the ND format by the framework by default for processing.
 
 - The supported data type combinations for each product model are as follows. The data types listed in the table are all the types passed when calling the API. Types separated by "," in the same cell can be selected arbitrarily, but each parameter must satisfy the combination in the same row. For parameters that allow passing a null pointer, the data type is checked only when non-null.
 
@@ -464,8 +463,8 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | INT8, INT32 | INT32 | FLOAT16 | INT8 | INT8 | FLOAT16 | FLOAT16 |
   <!-- end id11 -->
 
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
 
     | x1 data type | x2 data type | Gamma Data Type | scales1 Data Type | scales2Optional Data Type | zeroPoints1Optional Data Type | zeroPoints2Optional Data Type | betaOptional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type | rmsNormOut Data Type |
     | - | - | - | - | - | - | - | - | - | - | - | - |

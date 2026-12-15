@@ -9,7 +9,9 @@
  */
 
 #include <algorithm>
+#include <cctype>
 #include <iostream>
+#include <string>
 #include <vector>
 #include <cmath>
 #include <cstring>
@@ -61,11 +63,15 @@ bool CheckHardwareSupport()
         return false;
     }
     LOG_PRINT("Current SOC: %s\n", socName);
-    if (strstr(socName, "Ascend950") != nullptr || strstr(socName, "ascend950") != nullptr) {
+    std::string soc(socName);
+    std::transform(soc.begin(), soc.end(), soc.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    if (soc.find("ascend950") != std::string::npos || soc.find("ascend960dt") != std::string::npos) {
         return true;
     }
-    LOG_PRINT("Warning: This operator only supports Ascend950, current SOC '%s' is not supported. Skip test.\n",
-              socName);
+    LOG_PRINT(
+        "Warning: This operator only supports Ascend950/Ascend960DT, current SOC '%s' is not supported. Skip test.\n",
+        socName);
     return false;
 }
 

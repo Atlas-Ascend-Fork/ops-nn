@@ -154,8 +154,10 @@ static aclnnStatus RunOutputContractCase(op::SocVersion socVersion, bool hasXOut
                                          bool divMode = true)
 {
     op::SocVersionManager versionManager(socVersion);
-    const vector<int64_t> quantShape = socVersion == op::SocVersion::ASCEND950 ? vector<int64_t>{64} :
-                                                                                 vector<int64_t>{1};
+    const vector<int64_t> quantShape = (socVersion == op::SocVersion::ASCEND950 ||
+                                        socVersion == op::SocVersion::ASCEND960DT) ?
+                                           vector<int64_t>{64} :
+                                           vector<int64_t>{1};
     auto x1 = TensorDesc({8, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
     auto x2 = TensorDesc({8, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
     auto gamma = TensorDesc({64}, ACL_FLOAT16, ACL_FORMAT_ND);
@@ -328,6 +330,32 @@ TEST_F(l2_add_rms_norm_quant_v2_test, ascend950_accepts_x_out_with_optional_res_
             for (bool divMode : {false, true}) {
                 SCOPED_TRACE(testing::Message() << "res=" << hasResOut << " beta=" << hasBeta << " div=" << divMode);
                 EXPECT_EQ(RunOutputContractCase(op::SocVersion::ASCEND950, true, hasResOut, hasBeta, divMode),
+                          ACLNN_SUCCESS);
+            }
+        }
+    }
+}
+
+TEST_F(l2_add_rms_norm_quant_v2_test, ascend960dt_requires_at_least_one_nonquantized_output)
+{
+    for (bool hasResOut : {false, true}) {
+        for (bool hasBeta : {false, true}) {
+            for (bool divMode : {false, true}) {
+                SCOPED_TRACE(testing::Message() << "res=" << hasResOut << " beta=" << hasBeta << " div=" << divMode);
+                EXPECT_EQ(RunOutputContractCase(op::SocVersion::ASCEND960DT, false, hasResOut, hasBeta, divMode),
+                          hasResOut ? ACLNN_SUCCESS : ACLNN_ERR_PARAM_NULLPTR);
+            }
+        }
+    }
+}
+
+TEST_F(l2_add_rms_norm_quant_v2_test, ascend960dt_accepts_x_out_with_optional_res_and_beta)
+{
+    for (bool hasResOut : {false, true}) {
+        for (bool hasBeta : {false, true}) {
+            for (bool divMode : {false, true}) {
+                SCOPED_TRACE(testing::Message() << "res=" << hasResOut << " beta=" << hasBeta << " div=" << divMode);
+                EXPECT_EQ(RunOutputContractCase(op::SocVersion::ASCEND960DT, true, hasResOut, hasBeta, divMode),
                           ACLNN_SUCCESS);
             }
         }

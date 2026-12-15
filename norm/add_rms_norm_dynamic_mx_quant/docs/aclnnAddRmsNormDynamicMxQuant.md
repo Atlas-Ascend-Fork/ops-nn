@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -407,14 +410,10 @@ aclnnStatus aclnnAddRmsNormDynamicMxQuant(
   - 当输入是Inf时：1、输出yOut为0；2、输出xOut为Inf；3、输出mxscaleOut为255，偶数pad填充值为0；4、outputRstd为True时，输出rstdOut为0。
   - 当输入是NaN时：1、输出yOut为0；2、输出xOut为NaN；3、输出mxscaleOut为255，偶数pad填充值为0；4、outputRstd为True时，输出rstdOut为NaN。
 
-- **数据格式说明**
-
-  所有输入输出Tensor的数据格式推荐使用ND格式，其他数据格式会由框架默认转换成ND格式进行处理。
-
 - **各产品型号支持数据类型说明**
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
 
     | `x1`数据类型 | `x2`数据类型 | `gamma`数据类型 | `beta`数据类型 | `yOut`数据类型 | `xOut`数据类型 | `mxscaleOut`数据类型 | `rstdOut`数据类型 |
     | ----------- | ----------- | -------------- | ------------- | -------------- | ------------- | ------------------- | ---------------- |
@@ -450,8 +449,8 @@ aclnnStatus aclnnAddRmsNormDynamicMxQuant(
 
 ## 调用示例
 
-<!-- npu="950" id8 -->
-通用编译流程参见[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。以下步骤适用于已安装本仓源码构建的`custom_nn`算子包：将下方代码保存为`example.cpp`，在其所在目录执行。`CANN_INSTALL_DIR`替换为实际CANN安装目录，`CUSTOM_OP_DIR`指向该版本的自定义算子包目录；头文件和库须来自同一套安装。需要g++及<term>Ascend 950PR&950DT系列产品</term>，示例使用设备0。
+<!-- npu="950,960" id8 -->
+通用编译流程参见[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。以下步骤适用于已安装本仓源码构建的`custom_nn`算子包：将下方代码保存为`example.cpp`，在其所在目录执行。`CANN_INSTALL_DIR`替换为实际CANN安装目录，`CUSTOM_OP_DIR`指向该版本的自定义算子包目录；头文件和库须来自同一套安装。需要g++及<term>Ascend 960DT系列产品</term>或<term>Ascend 950PR&950DT系列产品</term>，示例使用设备0。
 <!-- end id8 -->
 
 ```bash

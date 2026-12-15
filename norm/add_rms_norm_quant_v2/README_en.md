@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -200,7 +201,7 @@ The data types and data formats in the parameter table are the union of capabili
 
 | Product | Valid combinations of x-type parameters/scale parameters/zero point parameters | Data types of `y1` and `y2` (`dst_type`) | `div_mode` |
 | --- | --- | --- | --- |
-| <term>Ascend 950PR&950DT products</term> | FLOAT16/FLOAT32/INT32, BFLOAT16/FLOAT32/INT32, FLOAT32/FLOAT32/FLOAT32, FLOAT16/FLOAT16/FLOAT16, BFLOAT16/BFLOAT16/BFLOAT16, FLOAT16/FLOAT32/FLOAT32, BFLOAT16/FLOAT32/FLOAT32 | INT8, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN; `y1` and `y2` have the same data type | True, False |
+| <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term> | FLOAT16/FLOAT32/INT32, BFLOAT16/FLOAT32/INT32, FLOAT32/FLOAT32/FLOAT32, FLOAT16/FLOAT16/FLOAT16, BFLOAT16/BFLOAT16/BFLOAT16, FLOAT16/FLOAT32/FLOAT32, BFLOAT16/FLOAT32/FLOAT32 | INT8, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN; `y1` and `y2` have the same data type | True, False |
 | <term>Atlas A3 products</term>, <term>Atlas A2 products</term> | FLOAT16/FLOAT32/INT32, BFLOAT16/BFLOAT16/BFLOAT16, BFLOAT16/FLOAT32/INT32 | INT8 | The native V2 path supports only True; False is supported when the aclnn API meets the V1 fallback conditions |
 | <term>Atlas inference products</term> | FLOAT16/FLOAT32/INT32 | INT8 | The native V2 path supports only True; False is supported when the aclnn API meets the V1 fallback conditions |
 
@@ -210,17 +211,17 @@ For <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, and <term>At
 
 | Product | Static shape capability | Dynamic shape capability | Second quantization path | Other user-observable restrictions |
 | --- | --- | --- | --- | --- |
-| <term>Ascend 950PR&950DT products</term> | Both inputs and outputs support the ND format | Both inputs and outputs support the ND format | When either `scales2` or `zero_points2` is not empty, `y2` is a valid output. When only `zero_points2` is not empty, `scales2` is processed as 1, and $y2=round(y+zero\_points2)$ | - |
+| <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term> | Both inputs and outputs support the ND format | Both inputs and outputs support the ND format | When either `scales2` or `zero_points2` is not empty, `y2` is a valid output. When only `zero_points2` is not empty, `scales2` is processed as 1, and $y2=round(y+zero\_points2)$ | - |
 | <term>Atlas A3 products</term>, <term>Atlas A2 products</term> | Both inputs and outputs support the ND format | Both inputs and outputs support the ND format | `y2` is valid only when `scales2` is not empty; when `zero_points2` is not empty, `scales2` must not be empty at the same time | When the input is inf, the output is inf; when the input is NaN, the output is NaN |
 | <term>Atlas inference products</term> | Both inputs and outputs support the ND format | Both inputs and outputs support the ND format | `y2` is valid only when `scales2` is not empty; when `zero_points2` is not empty, `scales2` must not be empty at the same time | inf and NaN are not supported for the input; the number of normalization elements contained in `gamma` cannot be less than 32 |
 
 ## Constraints
 
-- The ACLNN API of <term>Ascend 950PR&950DT products</term> requires the rank of a non-null pointer tensor to be 1–8, and the actual dimension length must not exceed INT32_MAX; in graph mode, the rank must not exceed 8. `gamma` corresponds to the complete normalization tail axis. The compatibility handling of the historical `[1,N]` gamma/beta alias belongs to the ACLNN API and does not change the tail-axis reduction rule in graph mode.
-- The ACLNN API of <term>Ascend 950PR&950DT products</term> requires at least one of `xOut` and `rmsNormOut` to be non-null; both outputs may be requested. `rmsNormOut` is independent of `betaOptional`. In graph mode, `output_res` determines whether to output `resOut`; `resOut` is the normalization result before bias addition and quantization. The second quantization path is enabled when either `scales2` or `zero_points2` exists; when both are absent, `y2` in graph mode is an invalid placeholder output with shape `[1]`, and `y2Out` of the ACLNN API does not write a valid quantization result and should not participate in numerical comparison.
-- <term>Ascend 950PR&950DT products</term> support first-path per-tensor quantization when `scales1` and the non-null `zero_points1` both have shape `[1]`, `scales2` and `zero_points2` are absent, and `div_mode=True`. The same scale and zero point apply to every element of the complete normalized suffix. The product dtype combination constraints still apply.
-- In the GE graph definition, an unknown dimension is represented by `-1` and an unknown rank is represented by `[-2]`; they must be specialized before execution and meet the shape constraints of the corresponding product. The ACLNN API accepts only concrete tensor descriptions. In graph mode of <term>Ascend 950PR&950DT products</term>, tensors are processed as contiguous ND storage; the ACLNN API supports non-contiguous input and output views in the parameter table, makes the input contiguous, and writes back the enabled outputs.
-- <term>Ascend 950PR&950DT products</term> support empty tensors with valid shapes. No element computation is performed, and the output retains the shape inference result.
+- The ACLNN API of <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term> requires the rank of a non-null pointer tensor to be 1–8, and the actual dimension length must not exceed INT32_MAX; in graph mode, the rank must not exceed 8. `gamma` corresponds to the complete normalization tail axis. The compatibility handling of the historical `[1,N]` gamma/beta alias belongs to the ACLNN API and does not change the tail-axis reduction rule in graph mode.
+- The ACLNN API of <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term> requires at least one of `xOut` and `rmsNormOut` to be non-null; both outputs may be requested. `rmsNormOut` is independent of `betaOptional`. In graph mode, `output_res` determines whether to output `resOut`; `resOut` is the normalization result before bias addition and quantization. The second quantization path is enabled when either `scales2` or `zero_points2` exists; when both are absent, `y2` in graph mode is an invalid placeholder output with shape `[1]`, and `y2Out` of the ACLNN API does not write a valid quantization result and should not participate in numerical comparison.
+- <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term> support first-path per-tensor quantization when `scales1` and the non-null `zero_points1` both have shape `[1]`, `scales2` and `zero_points2` are absent, and `div_mode=True`. The same scale and zero point apply to every element of the complete normalized suffix. The product dtype combination constraints still apply.
+- In the GE graph definition, an unknown dimension is represented by `-1` and an unknown rank is represented by `[-2]`; they must be specialized before execution and meet the shape constraints of the corresponding product. The ACLNN API accepts only concrete tensor descriptions. In graph mode of <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term>, tensors are processed as contiguous ND storage; the ACLNN API supports non-contiguous input and output views in the parameter table, makes the input contiguous, and writes back the enabled outputs.
+- <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term> support empty tensors with valid shapes. No element computation is performed, and the output retains the shape inference result.
 
 The following four output and quantization parameter combination restrictions apply to <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, and <term>Atlas inference products</term>:
 
@@ -233,11 +234,7 @@ The following four output and quantization parameter combination restrictions ap
 
   For the shapes of parameters `x1`, `x2`, `gamma`, `bias`, `scales1`, `scales2`, `zero_points1`, `zero_points2`, `y1`, `y2`, `x`, and `resOut`, the size of each dimension must not exceed the INT32 maximum value 2147483647.
 
-- **Data format description**
-
-  For all input and output tensors, the ND format is recommended as the data format. Other data formats are converted to the ND format by the framework by default for processing.
-
-- The RMS reduction of <term>Ascend 950PR&950DT products</term> covers the complete tail axis corresponding to `gamma`, and the number of reduced elements is the product of these dimensions; `axis=-1` is an attribute of the quantization API and does not narrow the RMS reduction of multi-dimensional `gamma` to the last dimension. When bias exists, its shape is the same as that of gamma.
+- The RMS reduction of <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term> covers the complete tail axis corresponding to `gamma`, and the number of reduced elements is the product of these dimensions; `axis=-1` is an attribute of the quantization API and does not narrow the RMS reduction of multi-dimensional `gamma` to the last dimension. When bias exists, its shape is the same as that of gamma.
 - Kernel/GEIR parameter check failures are reported through the failure status and diagnostic information of graph construction or tiling; 161001 and 161002 of the ACLNN API are return codes at the API layer and are not used as unified return codes of Kernel/GEIR.
 
 ## Invocation Description

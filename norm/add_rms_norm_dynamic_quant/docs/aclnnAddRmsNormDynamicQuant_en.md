@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -317,9 +320,9 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
     </tr>
   </tbody></table>
 
-<!-- npu="950" id10 -->
+<!-- npu="950,960" id10 -->
 
-- <term>Ascend 950PR&950DT products</term>: The data type of `x2`, `gamma`, non-null-pointer `smoothScale1Optional` and `smoothScale2Optional`, and `xOut` must be consistent with `x1`. Even if the data type of each parameter is within the supported range, 161002 (ACLNN_ERR_PARAM_INVALID) is still returned when this consistency constraint is not met.
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: The data type of `x2`, `gamma`, non-null-pointer `smoothScale1Optional` and `smoothScale2Optional`, and `xOut` must be consistent with `x1`. Even if the data type of each parameter is within the supported range, 161002 (ACLNN_ERR_PARAM_INVALID) is still returned when this consistency constraint is not met.
 
 <!-- end id10 -->
 
@@ -372,10 +375,6 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
 
   Whether empty tensors are supported: empty input yields empty output.
 
-- **Data Format Description**
-
-  It is recommended to use the ND format for all input and output tensors. Other data formats are converted to the ND format by the framework by default for processing.
-
 - **Supported Data Types by Product Model**
 
   <!-- npu="A3,910b" id8 -->
@@ -387,8 +386,8 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
     | BFLOAT16    | BFLOAT16    | BFLOAT16       | BFLOAT16                      | BFLOAT16                      | INT8           | INT8           | BFLOAT16            | FLOAT32            | FLOAT32            |
   <!-- end id8 -->
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
 
     | `x1` data type | `x2` data type | `gamma` Data Type | `smoothScale1Optional` Data Type | `smoothScale2Optional` Data Type | `y1Out` Data Type | `y2Out` Data Type | `xOut` Data Type | `scale1Out` Data Type | `scale2Out` Data Type |
     | ----------- | ----------- | -------------- | ----------------------------- | ----------------------------- | -------------- | -------------- | ------------------ | ------------------ | ------------------ |

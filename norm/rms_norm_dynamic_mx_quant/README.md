@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     ×    |
 |  <term>Atlas A2系列产品</term>     |     ×    |
@@ -175,7 +176,7 @@
 - 支持空Tensor。x尾轴之外存在空维时不产生有效数据；尾轴为空时，y和mxscale为空，启用的rstd为NaN。
 - 图推导支持未知维（-1）和未知rank（-2）；执行前须具体化为满足上述rank、轴长及数据类型约束的Tensor。
 
-- <term>Ascend 950PR&950DT系列产品</term>：
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
 
   mxscale的shape约束说明如下：
   - rank(mxscale) = rank(x) + 1。

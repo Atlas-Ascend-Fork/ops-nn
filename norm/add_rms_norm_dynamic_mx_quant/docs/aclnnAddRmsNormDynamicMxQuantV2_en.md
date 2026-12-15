@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -432,14 +435,10 @@ aclnnStatus aclnnAddRmsNormDynamicMxQuantV2(
   - When the input is NaN: 1. Output yOut is 0; 2. Output xOut is NaN; 3. Output mxscaleOut is 255, and the even padding value is 0; 4. When outputRstd is True, output rstdOut is NaN.
   - The preceding boundary value rules apply to x3Optional, x1, and x2.
 
-- **Data Format Description**
-
-  It is recommended to use the ND format for all input and output tensors. Other data formats are converted to the ND format by the framework by default for processing.
-
 - **Supported Data Types by Product Model**
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
 
     | `x1` data type | `x2` data type | `gamma` Data Type | `beta` Data Type | `x3Optional` Data Type | `yOut` Data Type | `xOut` Data Type | `mxscaleOut` Data Type | `rstdOut` Data Type |
     | ----------- | ----------- | -------------- | ------------- | ----------- | -------------- | ------------- | ------------------- | ---------------- |
@@ -483,8 +482,8 @@ aclnnStatus aclnnAddRmsNormDynamicMxQuantV2(
 
 ## Examples
 
-<!-- npu="950" id8 -->
-For the general compilation process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md). The following steps apply to the `custom_nn` operator package built from the source code of this repository: save the code below as `example.cpp` and execute it in its directory. Replace `CANN_INSTALL_DIR` with the actual CANN installation directory, and point `CUSTOM_OP_DIR` to the custom operator package directory of this version; the header files and libraries must come from the same installation. g++ and <term>Ascend 950PR&950DT products</term> are required, and the example uses device 0.
+<!-- npu="950,960" id8 -->
+For the general compilation process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md). The following steps apply to the `custom_nn` operator package built from the source code of this repository: save the code below as `example.cpp` and execute it in its directory. Replace `CANN_INSTALL_DIR` with the actual CANN installation directory, and point `CUSTOM_OP_DIR` to the custom operator package directory of this version; the header files and libraries must come from the same installation. g++ and <term>Ascend 960DT products</term> or <term>Ascend 950PR&950DT products</term> are required, and the example uses device 0.
 <!-- end id8 -->
 
 ```bash

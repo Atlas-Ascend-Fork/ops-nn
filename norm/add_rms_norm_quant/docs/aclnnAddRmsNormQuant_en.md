@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id16 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id16 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -367,14 +370,14 @@ aclnnStatus aclnnAddRmsNormQuant(
 - When both `scales2Optional` and `zeroPoints2Optional` are null pointers, the second quantization path is disabled. `y2Out` must still satisfy the non-null, shape, and dtype constraints in the parameter table, but the API does not write a valid quantization result to it. Its value must not be read as a valid second-path output.
 - A valid null Tensor does not perform element computation. The first-phase API returns success and workspaceSize is 0. The output Tensor description is provided by the caller according to the parameter table.
 
-<!-- npu="950" id15 -->
-- For <term>Ascend 950PR&950DT products</term>, the RMS reduction covers the complete normalization tail axis corresponding to `gamma`. `axis=-1` does not restrict the reduction of a multi-dimensional `gamma` to the last dimension. Element value constraints (such as a non-zero scale in division quantization) are guaranteed by the caller. The API does not scan the Tensor element by element and return a dedicated parameter error code.
+<!-- npu="950,960" id15 -->
+- For <term>Ascend 960DT products</term> and <term>Ascend 950PR&950DT products</term>, the RMS reduction covers the complete normalization tail axis corresponding to `gamma`. `axis=-1` does not restrict the reduction of a multi-dimensional `gamma` to the last dimension. Element value constraints (such as a non-zero scale in division quantization) are guaranteed by the caller. The API does not scan the Tensor element by element and return a dedicated parameter error code.
 <!-- end id15 -->
 
 - Each dimension size of the shapes of parameters `x1`, `x2`, `gamma`, `scales1`, `scales2Optional`, `zeroPoints1Optional`, `zeroPoints2Optional`, `y1Out`, `y2Out`, and `xOut` must not be greater than the INT32 maximum value 2147483647.
 
-<!-- npu="950" id13 -->
-- <term>Ascend 950PR&950DT products</term>: support passing in a null pointer for `scales2Optional` while `zeroPoints2Optional` is non-null. In this case, `scales2` of the second quantization is processed as 1; that is, regardless of whether `divMode` is True or False, $y2Out=round(y+zero\_points2)$ always holds, and the shape of `y2Out` remains consistent with that of `x1`.
+<!-- npu="950,960" id13 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: support passing in a null pointer for `scales2Optional` while `zeroPoints2Optional` is non-null. In this case, `scales2` of the second quantization is processed as 1; that is, regardless of whether `divMode` is True or False, $y2Out=round(y+zero\_points2)$ always holds, and the shape of `y2Out` remains consistent with that of `x1`.
 <!-- end id13 -->
 
 <!-- npu="A3,910b,310p" id14 -->
@@ -384,10 +387,6 @@ aclnnStatus aclnnAddRmsNormQuant(
 <!-- npu="310p" id9 -->
 - <term>Atlas inference products</term>: The norm axis length of `x1`, `x2`, `y1Out`, `y2Out`, and `xOut`, as well as the length of `gamma`, `scales1`, `scales2Optional`, `zeroPoints1Optional`, and `zeroPoints2Optional`, must be greater than or equal to 32 Bytes.
 <!-- end id9 -->
-
-- Data format description:
-
-  It is recommended to use the ND format for all input and output tensors. Other data formats are converted to the ND format by the framework by default for processing.
 
 - Supported data types for each product model:
 
@@ -408,8 +407,8 @@ aclnnStatus aclnnAddRmsNormQuant(
     | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 |     INT8 | INT8 | FLOAT16 |
   <!-- end id11 -->
 
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
 
     | x1 data type | x2 data type | Gamma Data Type | scales1 Data Type |     scales2Optional Data Type | zeroPoints1Optional Data Type |     zeroPoints2Optional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type |
     | - | - | - | - | - | - | - | - | - | - |

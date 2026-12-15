@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id19 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id19 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -184,8 +187,8 @@ aclnnStatus aclnnRmsNormQuant(
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：入参`x`、`gamma`、`beta`、`scale`的数据类型仅支持FLOAT16、BFLOAT16；`offset`仅支持INT8；`scale`的shape为`[1]`；出参`y`的数据类型仅支持INT8、INT32（INT4量化结果通过INT32承载，此时`y`的维度数与`x`一致，除尾轴外的各维大小与`x`一致，尾轴大小为`x`尾轴大小的1/8，不支持直接以INT4数据类型声明输出）。
   <!-- end id8 -->
 
-  <!-- npu="950" id15 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：`scale`的shape为`[1]`或`[H]`，其中`H`为`x`的尾轴大小，`offset`的shape与`scale`相同。`gamma`和`beta`均支持`[H]`或`[1,H]`，两者的维度数不要求相同。
+  <!-- npu="950,960" id15 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：`scale`的shape为`[1]`或`[H]`，其中`H`为`x`的尾轴大小，`offset`的shape与`scale`相同。`gamma`和`beta`均支持`[H]`或`[1,H]`，两者的维度数不要求相同。
   <!-- end id15 -->
 
 - **返回值**
@@ -267,8 +270,8 @@ aclnnStatus aclnnRmsNormQuant(
 
 ## 约束说明
 
-<!-- npu="950,A3,910b,310p,310b" id16 -->
-- <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>：空Tensor是shape中存在0的Tensor，不等同于空指针或标量。满足其余shape、数据类型约束时，支持`x`与`y`均为空Tensor，第一段接口返回0字节workspace，第二段接口不执行计算。必选参数仍须提供Tensor对象。
+<!-- npu="950,960,A3,910b,310p,310b" id16 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>：空Tensor是shape中存在0的Tensor，不等同于空指针或标量。满足其余shape、数据类型约束时，支持`x`与`y`均为空Tensor，第一段接口返回0字节workspace，第二段接口不执行计算。必选参数仍须提供Tensor对象。
 <!-- end id16 -->
 
 - 当输入参数`scale`或`offset`的值为NaN，或者RmsNorm的计算结果（对应计算公式中的$quant\_in_i$）为NaN时，该接口的最终输出结果为0。
@@ -276,11 +279,11 @@ aclnnStatus aclnnRmsNormQuant(
 <!-- npu="310p" id9 -->
 - <term>Atlas推理系列产品</term>：`x`、`y`的尾轴长度，以及`gamma`的尾轴长度必须大于等于32字节。
 <!-- end id9 -->
-<!-- npu="950" id10 -->
-- <term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT4时，`x`、`gamma`以及`beta`的最后一维必须为偶数。
+<!-- npu="950,960" id10 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT4时，`x`、`gamma`以及`beta`的最后一维必须为偶数。
 <!-- end id10 -->
-<!-- npu="950" id11 -->
-- <term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT32时，`x`的尾轴大小必须是8的倍数；`y`的维度数与`x`一致，除尾轴外的各维大小与`x`一致，尾轴大小为`x`尾轴大小的1/8。
+<!-- npu="950,960" id11 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT32时，`x`的尾轴大小必须是8的倍数；`y`的维度数与`x`一致，除尾轴外的各维大小与`x`一致，尾轴大小为`x`尾轴大小的1/8。
 <!-- end id11 -->
 <!-- npu="A3,910b" id18 -->
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：INT4量化结果须以INT32数据类型声明，`x`的尾轴大小必须是8的倍数；`y`的维度数与`x`一致，除尾轴外的各维大小与`x`一致，尾轴大小为`x`尾轴大小的1/8；不支持直接以INT4数据类型声明输出。
@@ -306,8 +309,8 @@ aclnnStatus aclnnRmsNormQuant(
     | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT16       | INT8           | DOUBLE      |INT8      |
   <!-- end id13 -->
 
-  <!-- npu="950" id14 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id14 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
 
     | x数据类型 | gamma数据类型 | beta数据类型 | scale数据类型 | offset数据类型 | epsilon数据类型 | y数据类型 |
     | --------- | ------------- | ------------- | ------------- | -------------- | --------- |--------- |

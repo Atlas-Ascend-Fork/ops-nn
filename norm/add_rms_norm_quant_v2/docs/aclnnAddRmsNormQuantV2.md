@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id19 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id19 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -343,7 +346,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
       <td>
-      输入或输出的数据类型不在支持范围内，rank或维长超出接口限制，`x1`与`y1Out`、`y2Out`、`xOut`、`rmsNormOut`之间的shape不匹配，`gamma`与`x1`需要norm的维度不匹配，或参数组合不受当前产品支持。<term>Ascend 950PR&950DT系列产品</term>上，epsilon转换为FLOAT32后不是有限正数。
+      输入或输出的数据类型不在支持范围内，rank或维长超出接口限制，`x1`与`y1Out`、`y2Out`、`xOut`、`rmsNormOut`之间的shape不匹配，`gamma`与`x1`需要norm的维度不匹配，或参数组合不受当前产品支持。<term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>上，epsilon转换为FLOAT32后不是有限正数。
       </td>
     </tr>
   </tbody></table>
@@ -397,15 +400,15 @@ aclnnStatus aclnnAddRmsNormQuantV2(
 - 当`scales2Optional`与`zeroPoints2Optional`同时为空指针时，第二路量化未启用。`y2Out`仍须满足参数表的非空、shape、dtype约束，但接口不写入有效量化结果，不应读取其值作为有效的第二路输出。
 - 参数表中标注支持非连续的输入由本接口连续化，启用的输出回写到调用者提供的视图。
 
-<!-- npu="950" id15 -->
-- <term>Ascend 950PR&950DT系列产品</term>的RmsNorm覆盖`gamma`对应的完整归一化尾轴；`axis=-1`不把多维`gamma`的归约限制为最后一维。元素值约束（如除法量化的scale非零）由调用方保证，API不逐元素扫描Tensor并返回专用参数错误码。
+<!-- npu="950,960" id15 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>的RmsNorm覆盖`gamma`对应的完整归一化尾轴；`axis=-1`不把多维`gamma`的归约限制为最后一维。元素值约束（如除法量化的scale非零）由调用方保证，API不逐元素扫描Tensor并返回专用参数错误码。
 <!-- end id15 -->
 - 参数`x1`、`x2`、`gamma`、`scales1`、`scales2Optional`、`zeroPoints1Optional`、`zeroPoints2Optional`、`betaOptional`、`y1Out`、`y2Out`、`xOut`、`rmsNormOut`的shape中每一维大小都不大于INT32的最大值2147483647。
 
-<!-- npu="950" id13 -->
-- <term>Ascend 950PR&950DT系列产品</term>：`xOut`与`rmsNormOut`至少一个非空，两者同时为空时返回`ACLNN_ERR_PARAM_NULLPTR`；`rmsNormOut`非空时允许`xOut`为空，也支持同时输出两者。是否计算`rmsNormOut`仅由该输出是否请求决定。
-- <term>Ascend 950PR&950DT系列产品</term>：当`scales1`与非空的`zeroPoints1Optional`均为shape `[1]`、`scales2Optional`与`zeroPoints2Optional`均为空指针、`divMode=True`时，支持第一路标量量化。同一个scale与zero point用于完整归一化尾轴的所有元素，数据类型关系仍须满足参数组合约束。
-- <term>Ascend 950PR&950DT系列产品</term>：支持`scales2Optional`传入空指针且`zeroPoints2Optional`非空。此时第二路量化的`scales2`按1处理，即无论`divMode`取值为True还是False，均有$y2Out=round(y+zero\_points2)$，且`y2Out`的shape与`x1`保持一致。
+<!-- npu="950,960" id13 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：`xOut`与`rmsNormOut`至少一个非空，两者同时为空时返回`ACLNN_ERR_PARAM_NULLPTR`；`rmsNormOut`非空时允许`xOut`为空，也支持同时输出两者。是否计算`rmsNormOut`仅由该输出是否请求决定。
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：当`scales1`与非空的`zeroPoints1Optional`均为shape `[1]`、`scales2Optional`与`zeroPoints2Optional`均为空指针、`divMode=True`时，支持第一路标量量化。同一个scale与zero point用于完整归一化尾轴的所有元素，数据类型关系仍须满足参数组合约束。
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：支持`scales2Optional`传入空指针且`zeroPoints2Optional`非空。此时第二路量化的`scales2`按1处理，即无论`divMode`取值为True还是False，均有$y2Out=round(y+zero\_points2)$，且`y2Out`的shape与`x1`保持一致。
 <!-- end id13 -->
 
 <!-- npu="A3,910b,310p" id14 -->
@@ -430,16 +433,12 @@ aclnnStatus aclnnAddRmsNormQuantV2(
 - <term>Atlas推理系列产品</term>：支持量化参数与`gamma`同shape的组合：`gamma`的shape与`x1`需要norm的维度一致，`scales1`的shape与`gamma`一致；`scales2Optional`、`zeroPoints1Optional`、`zeroPoints2Optional`可选，非空时shape与`scales1`一致；`betaOptional`可选，非空时shape与`gamma`一致；`divMode`支持True和False；`y1Out`、`y2Out`、`xOut`均必传，`rmsNormOut`为空指针。当`scales2Optional`非空时，`y2Out`为有效量化结果；否则，`y2Out`无有效量化结果。
 <!-- end id18 -->
 
-<!-- npu="950" id16 -->
-- <term>Ascend 950PR&950DT系列产品</term>上`betaOptional`与`rmsNormOut`相互独立：
+<!-- npu="950,960" id16 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>上`betaOptional`与`rmsNormOut`相互独立：
   - `rmsNormOut`输出时，`betaOptional`可以有，也可以没有。
   - `rmsNormOut`不输出（传入空指针）时，`betaOptional`也可以有，也可以没有。
   - `rmsNormOut`的计算结果为$\frac{1}{\operatorname{Rms}(\mathbf{x})} * x_i * g_i$，不包含beta计算。
 <!-- end id16 -->
-
-- 数据格式说明：
-
-  所有输入输出Tensor的数据格式推荐使用ND格式，其他数据格式会由框架默认转换成ND格式进行处理。
 
 - 各产品型号支持的数据类型组合如下。表中列出的数据类型均为调用接口时传入的类型；同一单元格内以“、”分隔的类型可任选一种，但各参数须满足同一行的组合。允许传入空指针的参数，仅在非空时核对其数据类型。
 
@@ -461,8 +460,8 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16、FLOAT32 | FLOAT32 | INT8、INT32 | INT32 | FLOAT16 | INT8 | INT8 | FLOAT16 | FLOAT16 |
   <!-- end id11 -->
 
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
 
     | x1数据类型 | x2数据类型 | gamma数据类型 | scales1数据类型 | scales2Optional数据类型 | zeroPoints1Optional数据类型 | zeroPoints2Optional数据类型 | betaOptional数据类型 | y1Out数据类型 | y2Out数据类型 | xOut数据类型 | rmsNormOut数据类型 |
     | - | - | - | - | - | - | - | - | - | - | - | - |

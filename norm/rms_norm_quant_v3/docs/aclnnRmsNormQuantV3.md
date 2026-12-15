@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id12 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -336,16 +339,16 @@ aclnnStatus aclnnRmsNormQuantV3(
 <!-- npu="A3,910b,310b,310p,910" id11 -->
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：不支持本接口，调用时返回ACLNN_ERR_PARAM_INVALID。
 <!-- end id11 -->
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT4时，`x`、`gamma`以及`beta`的尾轴大小必须为偶数。
+<!-- npu="950,960" id7 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT4时，`x`、`gamma`以及`beta`的尾轴大小必须为偶数。
 <!-- end id7 -->
-<!-- npu="950" id8 -->
-- <term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT32时，`x`的尾轴大小必须是8的倍数。
+<!-- npu="950,960" id8 -->
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT32时，`x`的尾轴大小必须是8的倍数。
 <!-- end id8 -->
 - 各产品型号支持数据类型说明：
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
 
     | x数据类型 | gamma数据类型 | scale数据类型 | offset数据类型 | beta数据类型 |epsilon数据类型 | y数据类型 | rstd数据类型 |
     | --------- | ------------- |  ------------- | -------------- |------------- | --------- |--------- |--------- |
@@ -367,13 +370,15 @@ aclnnStatus aclnnRmsNormQuantV3(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-<!-- npu="950" id10 -->
+<!-- npu="950,960" id10 -->
 ```cpp
 #include <iostream>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <vector>
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <memory>
 #include "acl/acl.h"
@@ -425,13 +430,17 @@ bool CheckHardwareSupport()
 
     LOG_PRINT("Current SOC: %s\n", socName);
 
-    // 该算子仅支持Ascend 950PR&950DT系列产品
-    if (strstr(socName, "Ascend950") != nullptr || strstr(socName, "ascend950") != nullptr) {
+    // 该算子支持Ascend 960DT系列产品、Ascend 950PR&950DT系列产品
+    std::string soc(socName);
+    std::transform(soc.begin(), soc.end(), soc.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    if (soc.find("ascend950") != std::string::npos || soc.find("ascend960dt") != std::string::npos) {
         return true;
     }
 
-    LOG_PRINT("Warning: This operator only supports Ascend 950PR&950DT products, current SOC '%s' is not supported. Skip test.\n",
-              socName);
+    LOG_PRINT(
+        "Warning: This operator only supports Ascend950/Ascend960DT, current SOC '%s' is not supported. Skip test.\n",
+        socName);
     return false;
 }
 

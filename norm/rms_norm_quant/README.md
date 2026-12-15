@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :---------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                                                      |    √    |
 | <term>Ascend 950PR&950DT系列产品</term>                                                |    √    |
 | <term>Atlas A3系列产品</term>                        |    √    |
 | <term>Atlas A2系列产品</term> |    √    |
@@ -113,6 +114,7 @@
 
 ## 约束说明
 
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：通过[aclnnRmsNormQuant](docs/aclnnRmsNormQuant.md)接口调用，底层分发至RmsNormQuantV2执行。
 - <term>Atlas推理系列产品</term>：x、y的尾轴长度，以及gamma的尾轴长度必须大于等于32 Bytes。
 
 ## 调用说明

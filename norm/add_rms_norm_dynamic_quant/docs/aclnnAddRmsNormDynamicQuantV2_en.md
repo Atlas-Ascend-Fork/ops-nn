@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -392,10 +395,6 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
 
 ## Constraints
 
-- **Data Format Description**
-
-  It is recommended to use the ND format for all input and output tensors. Other data formats are converted to the ND format by the framework by default for processing.
-
 - **Input Parameter Constraints**
 
   - When outputMaskOptional is not empty and smoothScale1Optional has a value, outputMaskOptional[0] must be True. When smoothScale2Optional has a value, outputMaskOptional[1] must be True.
@@ -411,8 +410,8 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
 
 - **Supported Data Types by Product Model**
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
 
     | `x1`/`x2`/`gamma`/`smoothScale1`/`smoothScale2`/`beta` Data Type | `y1Out`/`y2Out` Data Type | `xOut` Data Type | `scale1Out`/`scale2Out` Data Type |
     | :----------------------------------------------: | :-----------------------: | :-------------: | :------------------------------: |

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     ×    |
 |  <term>Atlas A2 products</term>     |     ×    |
@@ -177,7 +178,7 @@ English | [简体中文](./README.md)
 - Empty tensors are supported. When an empty dimension exists outside the tail axis of x, no valid data is produced; when the tail axis is empty, y and mxscale are empty, and the enabled rstd is NaN.
 - Graph inference supports unknown dimensions (-1) and unknown ranks (-2); before execution, you must concretize the tensor to satisfy the preceding rank, axis length, and data type constraints.
 
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
 
   The shape constraints of mxscale are as follows:
   - rank(mxscale) = rank(x) + 1.

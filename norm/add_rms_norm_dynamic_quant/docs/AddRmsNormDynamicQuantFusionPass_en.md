@@ -32,8 +32,8 @@ Use case 2: dual-path mode
 - shape constraint: the shape of the input gamma must be 1D, and its value must be the same as the last dimension of the input shapes of x1 and x2, that is: gamma.shape = \[x1.shape\[-1\]\].
 
 - attr constraint:
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>: dst\_type only supports DT\_INT8, DT\_HIFLOAT8, DT\_FLOAT8\_E4M3FN, and DT\_FLOAT8\_E5M2.
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: dst\_type only supports DT\_INT8, DT\_HIFLOAT8, DT\_FLOAT8\_E4M3FN, and DT\_FLOAT8\_E5M2.
   <!-- end id7 -->
   <!-- npu="910b" id8 -->
   - <term>Atlas A2 products</term>: dst\_type only supports DT\_INT8.
@@ -56,3 +56,7 @@ Use case 2: dual-path mode
 <!-- npu="950" id3 -->
 <term>Ascend 950PR&950DT products</term>
 <!-- end id3 -->
+
+<!-- npu="960" id10 -->
+<term>Ascend 960DT products</term>
+<!-- end id10 -->
