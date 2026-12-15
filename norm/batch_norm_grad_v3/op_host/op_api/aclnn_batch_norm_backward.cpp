@@ -32,18 +32,18 @@
 using namespace op;
 
 namespace {
-// aclnn op_api层空指针失败出口统一上报EZ1011(nnopbase注册码, Arglist={functionName,paraName})。
+// aclnn op_api层空指针失败出口统一上报EZ0004(注册码, Arglist={param_name,op_name})。
+// 注册项Solution为"Check whether the required parameters of the operator are correctly set."，
+// 报错文案指明必传入参与接口名，用户可按提示自查入参并修正后重试，形成自闭环。
 // op_api编译单元带-DOP_LOG_LIBOPAPI_ONLY, log/log.h内OP_LOGE_WITHOUT_REPORT(opName版)不可见,
 // 日志走始终可见的OP_LOGE_LIBOPAPI_REPORT。
-void ReportNullPointerError(const char* functionName, const char* paraName)
+void ReportNullPointerError(const char* opName, const char* paraName)
 {
-    std::string funcName = functionName;
-    std::string paramName = paraName;
-    std::string msg = funcName + " failed because " + paramName + " cannot be a NULL pointer.";
-    OP_LOGE_LIBOPAPI_REPORT(funcName.c_str(), "%s", msg.c_str());
-    const std::vector<const char*> msgKey = {"functionName", "paraName"};
-    const std::vector<const char*> msgValue = {funcName.c_str(), paramName.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1011", msgKey, msgValue);
+    std::string msg = std::string(opName) + ": the required parameter " + paraName + " is a NULL pointer.";
+    OP_LOGE_LIBOPAPI_REPORT(opName, "%s", msg.c_str());
+    const std::vector<const char*> msgKey = {"param_name", "op_name"};
+    const std::vector<const char*> msgValue = {paraName, opName};
+    REPORT_PREDEFINED_ERR_MSG("EZ0004", msgKey, msgValue);
 }
 } // namespace
 #ifdef __cplusplus
@@ -73,8 +73,8 @@ static inline bool isBatchNormSupportNcdhw(void)
 
 static bool CheckInputNotNull(const aclTensor* gradOut, const aclTensor* input)
 {
-    OP_CHECK(gradOut != nullptr, ReportNullPointerError(__func__, "gradOut"), return false);
-    OP_CHECK(input != nullptr, ReportNullPointerError(__func__, "input"), return false);
+    OP_CHECK(gradOut != nullptr, ReportNullPointerError("aclnnBatchNormBackward", "gradOut"), return false);
+    OP_CHECK(input != nullptr, ReportNullPointerError("aclnnBatchNormBackward", "input"), return false);
 
     return true;
 }
@@ -82,7 +82,8 @@ static bool CheckInputNotNull(const aclTensor* gradOut, const aclTensor* input)
 static aclnnStatus CheckMask(const aclTensor* gradInput, const aclTensor* gradWeight, const aclTensor* gradBias,
                              const aclBoolArray* outputMask)
 {
-    OP_CHECK(outputMask != nullptr, ReportNullPointerError(__func__, "outputMask"), return ACLNN_ERR_PARAM_NULLPTR);
+    OP_CHECK(outputMask != nullptr, ReportNullPointerError("aclnnBatchNormBackward", "outputMask"),
+             return ACLNN_ERR_PARAM_NULLPTR);
     // outputMask长度必须为3且所有平台一致校验，长度2/4原样通过会造成(*outputMask)[2]越界读（issue#8817/#7034）
     if (outputMask->Size() != BN_GRAD_V3_RESULT_CNT) {
         OP_LOGE_FOR_INVALID_LISTSIZE("aclnnBatchNormBackward", "outputMask", std::to_string(outputMask->Size()).c_str(),
@@ -90,13 +91,16 @@ static aclnnStatus CheckMask(const aclTensor* gradInput, const aclTensor* gradWe
         return ACLNN_ERR_PARAM_INVALID;
     }
     if ((*outputMask)[0]) {
-        OP_CHECK(gradInput != nullptr, ReportNullPointerError(__func__, "gradInput"), return ACLNN_ERR_PARAM_NULLPTR);
+        OP_CHECK(gradInput != nullptr, ReportNullPointerError("aclnnBatchNormBackward", "gradInput"),
+                 return ACLNN_ERR_PARAM_NULLPTR);
     }
     if ((*outputMask)[GRAD_WEIGHT_INDEX]) {
-        OP_CHECK(gradWeight != nullptr, ReportNullPointerError(__func__, "gradWeight"), return ACLNN_ERR_PARAM_NULLPTR);
+        OP_CHECK(gradWeight != nullptr, ReportNullPointerError("aclnnBatchNormBackward", "gradWeight"),
+                 return ACLNN_ERR_PARAM_NULLPTR);
     }
     if ((*outputMask)[GRAD_BIAS_INDEX]) {
-        OP_CHECK(gradBias != nullptr, ReportNullPointerError(__func__, "gradBias"), return ACLNN_ERR_PARAM_NULLPTR);
+        OP_CHECK(gradBias != nullptr, ReportNullPointerError("aclnnBatchNormBackward", "gradBias"),
+                 return ACLNN_ERR_PARAM_NULLPTR);
     }
     return ACLNN_SUCCESS;
 }

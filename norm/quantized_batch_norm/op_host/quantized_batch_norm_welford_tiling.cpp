@@ -133,6 +133,7 @@ ge::graphStatus QuantizedBatchNormWelfordTiling::PostTiling()
         return ge::GRAPH_FAILED;
     }
     if (td_.GetDataSize() > quantRawTilingData->GetCapacity()) {
+        // 框架契约类失败(tiling 数据超过框架提供的缓冲区容量)属于 CANN 内部错误，按内部码 EZ9999 上报
         const std::string reason = "PostTiling: tiling data size " + std::to_string(td_.GetDataSize()) +
                                    " bytes exceeds the tiling buffer capacity " +
                                    std::to_string(quantRawTilingData->GetCapacity()) +

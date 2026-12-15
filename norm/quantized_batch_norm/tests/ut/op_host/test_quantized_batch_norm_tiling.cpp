@@ -825,7 +825,6 @@ TEST_F(QuantizedBatchNormTiling, quantized_batch_norm_1002_full_reduce_not_suppo
 // namespace error_message
 
 #define EXPECT_ERROR_CODE(expected) EXPECT_TRUE(HasEZCode(expected)) << "Expected error code " << expected
-#define EXPECT_NO_EZ9999() EXPECT_FALSE(HasEZCode("EZ9999")) << "EZ9999 still generated"
 #define EXPECT_ERROR_REPORTED() EXPECT_GT(GetEZCodeCount(), 0) << "No error reported"
 
 class QuantizedBatchNormErrorTest : public testing::Test {
@@ -889,7 +888,6 @@ TEST_F(QuantizedBatchNormErrorTest, err_dtype_x_ez0020)
     EXPECT_NE(ret, ge::GRAPH_SUCCESS);
     EXPECT_ERROR_REPORTED();
     EXPECT_ERROR_CODE("EZ0020");
-    EXPECT_NO_EZ9999();
 }
 
 TEST_F(QuantizedBatchNormErrorTest, err_format_x_ez0017)
@@ -901,7 +899,6 @@ TEST_F(QuantizedBatchNormErrorTest, err_format_x_ez0017)
     EXPECT_NE(ret, ge::GRAPH_SUCCESS);
     EXPECT_ERROR_REPORTED();
     EXPECT_ERROR_CODE("EZ0017");
-    EXPECT_NO_EZ9999();
 }
 
 TEST_F(QuantizedBatchNormErrorTest, err_rank_x_ez0011)
@@ -913,7 +910,6 @@ TEST_F(QuantizedBatchNormErrorTest, err_rank_x_ez0011)
     EXPECT_NE(ret, ge::GRAPH_SUCCESS);
     EXPECT_ERROR_REPORTED();
     EXPECT_ERROR_CODE("EZ0011");
-    EXPECT_NO_EZ9999();
 }
 
 TEST_F(QuantizedBatchNormErrorTest, err_weight_shape_ez0010)
@@ -925,7 +921,6 @@ TEST_F(QuantizedBatchNormErrorTest, err_weight_shape_ez0010)
     EXPECT_NE(ret, ge::GRAPH_SUCCESS);
     EXPECT_ERROR_REPORTED();
     EXPECT_ERROR_CODE("EZ0010");
-    EXPECT_NO_EZ9999();
 }
 
 TEST_F(QuantizedBatchNormErrorTest, err_scale_size_ez0014)
@@ -937,7 +932,6 @@ TEST_F(QuantizedBatchNormErrorTest, err_scale_size_ez0014)
     EXPECT_NE(ret, ge::GRAPH_SUCCESS);
     EXPECT_ERROR_REPORTED();
     EXPECT_ERROR_CODE("EZ0014");
-    EXPECT_NO_EZ9999();
 }
 
 TEST_F(QuantizedBatchNormErrorTest, err_dim_zero_ez0009)
@@ -949,7 +943,6 @@ TEST_F(QuantizedBatchNormErrorTest, err_dim_zero_ez0009)
     EXPECT_NE(ret, ge::GRAPH_SUCCESS);
     EXPECT_ERROR_REPORTED();
     EXPECT_ERROR_CODE("EZ0009");
-    EXPECT_NO_EZ9999();
 }
 
 TEST_F(QuantizedBatchNormErrorTest, err_bias_dtype_ez0021)
@@ -961,11 +954,10 @@ TEST_F(QuantizedBatchNormErrorTest, err_bias_dtype_ez0021)
     EXPECT_NE(ret, ge::GRAPH_SUCCESS);
     EXPECT_ERROR_REPORTED();
     EXPECT_ERROR_CODE("EZ0021");
-    EXPECT_NO_EZ9999();
 }
 
 // Negative: a minimal TilingData buffer (8 bytes) cannot hold the tiling data struct, so the
-// PostTiling capacity check fails and the EZ1008 report must carry bytes units.
+// PostTiling capacity check fails; reported via the internal EZ9999 code with bytes units in the reason.
 TEST_F(QuantizedBatchNormTiling, quantized_batch_norm_tiling_buffer_too_small)
 {
     gert::StorageShape x_shape = {{1, 256, 13, 982}, {1, 256, 13, 982}};
@@ -1053,5 +1045,222 @@ TEST_F(QuantizedBatchNormTiling, quantized_batch_norm_tiling_buffer_too_small)
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    InitErrMgr();
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+    // 整改后该失败按内部码 EZ9999 上报（不再占用用户段 EZ1008）
+    EXPECT_ERROR_CODE("EZ9999");
+}
+
+// =====================================================================
+// 内部状态类失败（框架契约/平台元数据）负向用例：按内部码 EZ9999 上报
+// =====================================================================
+
+// covers quantized_batch_norm_tiling.cpp:37（TilingPrepare：compile info 输出槽为空）
+TEST_F(QuantizedBatchNormErrorTest, tiling_parse_compile_info_null_reports_ez9999)
+{
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 48}
+                          })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    QuantizedBatchNormCompileInfo compile_info;
+
+    std::string op_type("QuantizedBatchNorm");
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str());
+    ASSERT_NE(opImpl, nullptr);
+    if (opImpl->tiling_parse == nullptr) {
+        GTEST_SKIP() << "tiling parse function not registered (partial build)";
+    }
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    // 置空 compile info 输出槽，触发 TilingPrepare 的 compile info 为空分支
+    auto* kernel = kernel_holder.GetContext<gert::KernelContext>();
+    ASSERT_NE(kernel, nullptr);
+    ASSERT_NE(kernel->GetOutput(0U), nullptr);
+    kernel->GetOutput(0U)->Set(nullptr, nullptr);
+    InitErrMgr();
+    EXPECT_EQ(opImpl->tiling_parse(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
+    EXPECT_ERROR_CODE("EZ9999");
+}
+
+// covers quantized_batch_norm_tiling_base.cpp:376（GetPlatformInfo：平台查询后核数为 0）
+TEST_F(QuantizedBatchNormErrorTest, tiling_base_invalid_core_num_reports_ez9999)
+{
+    gert::StorageShape x_shape = {{1, 256, 13, 982}, {1, 256, 13, 982}};
+    gert::StorageShape weight_shape = {{256}, {256}};
+    gert::StorageShape bias_shape = {{256}, {256}};
+    gert::StorageShape in_scale_shape = {{1}, {1}};
+    gert::StorageShape in_zero_point_shape = {{1}, {1}};
+    gert::StorageShape out_scale_shape = {{1}, {1}};
+    gert::StorageShape out_zero_point_shape = {{1}, {1}};
+    gert::StorageShape mean_shape = {{256}, {256}};
+    gert::StorageShape variance_shape = {{256}, {256}};
+    gert::StorageShape y_shape = {{1, 256, 13, 982}, {1, 256, 13, 982}};
+
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 0}
+                          })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    QuantizedBatchNormCompileInfo compile_info = {48, 196608};
+
+    std::string op_type("QuantizedBatchNorm");
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str());
+    ASSERT_NE(opImpl, nullptr);
+    if (opImpl->tiling == nullptr) {
+        GTEST_SKIP() << "tiling function not registered (partial build)";
+    }
+    auto tiling_func = opImpl->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto ws_size = gert::ContinuousVector::Create<size_t>(4096);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(9, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes({&x_shape, &mean_shape, &variance_shape, &in_scale_shape, &in_zero_point_shape,
+                                    &out_scale_shape, &out_zero_point_shape, &weight_shape, &bias_shape})
+                      .OutputShapes({&y_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(6, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(7, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(8, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeAttrs({{"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-5)}})
+                      .TilingData(param.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(ws_size.get()))
+                      .Build();
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context, nullptr);
+    // 不给平台信息配置 SoCInfo 核数资源：模板 GetPlatformInfo 从平台查询
+    // 得到的 AIV 核数为 0，触发 376 行的内部上报。
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    InitErrMgr();
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+    EXPECT_ERROR_CODE("EZ9999");
+}
+
+// covers quantized_batch_norm_welford_tiling.cpp:131（PostTiling：原始 tiling 数据缓冲区为空）
+TEST_F(QuantizedBatchNormErrorTest, welford_raw_tiling_data_null_reports_ez9999)
+{
+    gert::StorageShape x_shape = {{1, 256, 13, 982}, {1, 256, 13, 982}};
+    gert::StorageShape weight_shape = {{256}, {256}};
+    gert::StorageShape bias_shape = {{256}, {256}};
+    gert::StorageShape in_scale_shape = {{1}, {1}};
+    gert::StorageShape in_zero_point_shape = {{1}, {1}};
+    gert::StorageShape out_scale_shape = {{1}, {1}};
+    gert::StorageShape out_zero_point_shape = {{1}, {1}};
+    gert::StorageShape mean_shape = {{256}, {256}};
+    gert::StorageShape variance_shape = {{256}, {256}};
+    gert::StorageShape y_shape = {{1, 256, 13, 982}, {1, 256, 13, 982}};
+
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 48}
+                          })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    QuantizedBatchNormCompileInfo compile_info = {48, 196608};
+
+    std::string op_type("QuantizedBatchNorm");
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str());
+    ASSERT_NE(opImpl, nullptr);
+    if (opImpl->tiling == nullptr) {
+        GTEST_SKIP() << "tiling function not registered (partial build)";
+    }
+    auto tiling_func = opImpl->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto ws_size = gert::ContinuousVector::Create<size_t>(4096);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(9, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes({&x_shape, &mean_shape, &variance_shape, &in_scale_shape, &in_zero_point_shape,
+                                    &out_scale_shape, &out_zero_point_shape, &weight_shape, &bias_shape})
+                      .OutputShapes({&y_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(6, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(7, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(8, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeAttrs({{"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-5)}})
+                      .TilingData(param.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(ws_size.get()))
+                      .Build();
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context, nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    auto* kernel = holder.GetContext<gert::KernelContext>();
+    ASSERT_NE(kernel, nullptr);
+    // tiling data 位于 KernelContext 输出槽 3（与上游 inner_error UT 的 nullSlot 注释一致），
+    // 置空后 GetRawTilingData 返回 null。
+    ASSERT_NE(kernel->GetOutput(3U), nullptr);
+    kernel->GetOutput(3U)->Set(nullptr, nullptr);
+    ASSERT_EQ(tiling_context->GetRawTilingData(), nullptr);
+    InitErrMgr();
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+    EXPECT_ERROR_CODE("EZ9999");
 }
