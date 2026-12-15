@@ -87,7 +87,7 @@ TEST_F(SegmentSumTiling, tiling_parse_zero_platform_resource_reports_internal_er
 
 static void ExecuteTestCase(gert::StorageShape& dataStorageShape, gert::StorageShape& segmentIdsStorageShape,
                             gert::StorageShape& outputStorageShape, ge::DataType dtype, ge::DataType segmentIds_dtype,
-                            uint64_t except_tilingkey, std::string expect)
+                            uint64_t except_tilingkey, std::string expect, bool deterministic = false)
 {
     // dlog_setlevel(0, 0, 0);
 
@@ -159,6 +159,7 @@ static void ExecuteTestCase(gert::StorageShape& dataStorageShape, gert::StorageS
                       .NodeInputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(1, segmentIds_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .DeterministicInfo(deterministic ? 1 : 0)
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -179,7 +180,9 @@ static void ExecuteTestCase(gert::StorageShape& dataStorageShape, gert::StorageS
     // dlog_setlevel((0, 3, 0));
     auto tiling_data_result = to_string<int32_t>(tilingData->GetData(), tilingData->GetDataSize());
     std::cout << tiling_data_result << std::endl;
-    EXPECT_EQ(tiling_data_result, expect);
+    if (!expect.empty()) {
+        EXPECT_EQ(tiling_data_result, expect);
+    }
 }
 
 TEST_F(SegmentSumTiling, simt)
@@ -208,4 +211,24 @@ TEST_F(SegmentSumTiling, simt_perf)
     uint64_t except_tilingkey = 1000;
     std::string expect = "2500 0 1 0 39 0 43 0 0 27640 1 1 39 43 39 43 ";
     ExecuteTestCase(data_shape, segment_ids_shape, y_shape, dtype, segment_ids_dtype, except_tilingkey, expect);
+}
+
+TEST_F(SegmentSumTiling, simt_input_and_output_int32_boundaries)
+{
+    for (auto idsType : {ge::DT_INT32, ge::DT_INT64}) {
+        for (auto dtype : {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16}) {
+            for (bool det : {false, true}) {
+                for (int64_t rows : {134000000LL, 134217728LL, 134300000LL}) {
+                    gert::StorageShape x = {{rows, 16}, {rows, 16}};
+                    gert::StorageShape ids = {{rows}, {rows}};
+                    gert::StorageShape y = {{33, 16}, {33, 16}};
+                    ExecuteTestCase(x, ids, y, dtype, idsType, rows < 134217728 ? 1000 : 1001, "", det);
+                }
+                gert::StorageShape x = {{64, 16}, {64, 16}};
+                gert::StorageShape ids = {{64}, {64}};
+                gert::StorageShape y = {{134217728, 16}, {134217728, 16}};
+                ExecuteTestCase(x, ids, y, dtype, idsType, 1001, "", det);
+            }
+        }
+    }
 }

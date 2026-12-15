@@ -51,6 +51,7 @@ private:
     uint32_t segIdsTailLoopTailCore_{0};
     uint32_t loopTimes_{0};
     uint32_t loopTimesTailCore_{0};
+    uint32_t useInt64Index_{0}; // 1: 元素偏移用 int64 索引(大 shape), 0: int32 快路径
 };
 } // namespace optiling
 #endif // SEGMENT_SUM_SIMT_TILING_H
