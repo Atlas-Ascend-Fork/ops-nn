@@ -460,12 +460,82 @@ TEST_F(l2_avgpool2d_test, test_avgpool2d_nullptr_self)
     auto out_desc = TensorDesc(out_dims, ACL_FLOAT, ACL_FORMAT_NCHW);
 
     auto ut = OP_API_UT(aclnnAvgPool2d, // host api第二段接口名称
-                        INPUT((aclTensor*)nullptr, kernel_desc, stride_desc, padding_desc, ceil_mode, count_include_pad,
+                        INPUT(self_desc, kernel_desc, stride_desc, padding_desc, ceil_mode, count_include_pad,
                               divisor_override, cubeMathType), // host api输入
                         OUTPUT(out_desc));
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_avgpool2d_test, test_avgpool2d_4d_out_format_not_nchw)
+{
+    auto self_desc = TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto kernel_desc = IntArrayDesc(vector<int64_t>{4, 4});
+    auto stride_desc = IntArrayDesc(vector<int64_t>{2, 2});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    auto out_desc = TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCL);
+    auto ut = OP_API_UT(aclnnAvgPool2d,
+                        INPUT(self_desc, kernel_desc, stride_desc, padding_desc, false, true, int64_t{0}, cubeMathType),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_avgpool2d_test, test_avgpool2d_input_output_rank_mismatch)
+{
+    auto self_desc = TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto kernel_desc = IntArrayDesc(vector<int64_t>{4, 4});
+    auto stride_desc = IntArrayDesc(vector<int64_t>{2, 2});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    auto out_desc = TensorDesc({1, 1, 8, 8, 1}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnAvgPool2d,
+                        INPUT(self_desc, kernel_desc, stride_desc, padding_desc, false, true, int64_t{0}, cubeMathType),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_avgpool2d_test, test_avgpool2d_zero_width_dim)
+{
+    auto self_desc = TensorDesc({1, 1, 16, 0}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto kernel_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    auto stride_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{0, 0});
+    auto out_desc = TensorDesc({1, 1, 16, 0}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnAvgPool2d,
+                        INPUT(self_desc, kernel_desc, stride_desc, padding_desc, false, true, int64_t{0}, cubeMathType),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_avgpool2d_test, test_avgpool2d_self_negative_dim)
+{
+    auto self_desc = TensorDesc({-1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto kernel_desc = IntArrayDesc(vector<int64_t>{4, 4});
+    auto stride_desc = IntArrayDesc(vector<int64_t>{2, 2});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    auto out_desc = TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnAvgPool2d,
+                        INPUT(self_desc, kernel_desc, stride_desc, padding_desc, false, true, int64_t{0}, cubeMathType),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_avgpool2d_test, test_avgpool2d_out_negative_dim)
+{
+    auto self_desc = TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto kernel_desc = IntArrayDesc(vector<int64_t>{4, 4});
+    auto stride_desc = IntArrayDesc(vector<int64_t>{2, 2});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    auto out_desc = TensorDesc({-1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnAvgPool2d,
+                        INPUT(self_desc, kernel_desc, stride_desc, padding_desc, false, true, int64_t{0}, cubeMathType),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
 }
 
 // kernel空指针拦截

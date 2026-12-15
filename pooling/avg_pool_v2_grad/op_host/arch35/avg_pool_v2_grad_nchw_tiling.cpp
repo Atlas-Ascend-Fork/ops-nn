@@ -256,10 +256,10 @@ void AvgPoolV2GradCommonNCHWTiling::PrintBaseData() const
 {
     OP_LOGI(context_->GetNodeName(), "PrintBaseData start running");
     std::ostringstream info;
-    info << "baseData.vRegSize: " << baseData.vRegSize;
-    info << ", baseData.ubBlockSize: " << baseData.ubBlockSize;
-    info << ", baseData.inputBytes: " << baseData.inputBytes;
-    info << ", baseData.availableUb: " << baseData.availableUb;
+    info << "baseData.vRegSize: " << baseData.vRegSize << " bytes";
+    info << ", baseData.ubBlockSize: " << baseData.ubBlockSize << " bytes";
+    info << ", baseData.inputBytes: " << baseData.inputBytes << " bytes";
+    info << ", baseData.availableUb: " << baseData.availableUb << " bytes";
     info << ", baseData.dataNumInOneBlock: " << baseData.dataNumInOneBlock;
     info << ", baseData.proDataNumInOneBeat: " << baseData.proDataNumInOneBeat;
     info << ", baseData.totalCoreNum: " << baseData.totalCoreNum;
@@ -353,7 +353,7 @@ ge::graphStatus AvgPoolV2GradCommonNCHWTiling::DoOpTiling()
     int64_t vlLen = baseData.vRegSize / sizeof(float);
     if (wBatchCnt <= vlLen / DOUBLE) {
         OP_CHECK_IF(baseData.isOverlap,
-                    OP_LOGI(context_->GetNodeName(), "nchw template is not capable for overlap case."),
+                    OP_LOGE(context_->GetNodeName(), "nchw template is not capable for overlap case."),
                     return ge::GRAPH_PARAM_INVALID);
 
         int64_t hBatchCnt = std::min(splitData.hInputInner, inputData.gradShape[H_DIM]) / baseData.hProBatchSize;
@@ -363,14 +363,18 @@ ge::graphStatus AvgPoolV2GradCommonNCHWTiling::DoOpTiling()
             allGatherCnt <= vlLen / VL_FACTOR,
             OP_LOGI(
                 context_->GetNodeName(),
-                "nchw template is not capable, allGatherCnt: %ld, hBatchCnt is %ld, wBatchCnt: %ld, highAxisInner:%ld.",
-                allGatherCnt, hBatchCnt, wBatchCnt, splitData.highAxisInner),
+                "nchw template is not capable, allGatherCnt: %ld, hBatchCnt is %ld, wBatchCnt: %ld, highAxisInner:%ld, "
+                "vlLen: %ld, limit: %ld.",
+                allGatherCnt, hBatchCnt, wBatchCnt, splitData.highAxisInner, vlLen, vlLen / VL_FACTOR),
             return ge::GRAPH_PARAM_INVALID);
     }
     bool bankConfilictGrad = (baseData.wProBatchSize * baseData.inputBytes) % BANK_FACTOR == 0;
     bool bankConfilictOut = (baseData.wProBatchSize * inputData.stride[W_DIM] * sizeof(float)) % BANK_FACTOR == 0;
     OP_CHECK_IF(bankConfilictGrad || bankConfilictOut,
-                OP_LOGI(context_->GetNodeName(), "nchw template is not capable because of bank Conflict."),
+                OP_LOGE(context_->GetNodeName(),
+                        "nchw template is not capable because of bank Conflict, bankConfilictGrad=%d, "
+                        "bankConfilictOut=%d.",
+                        static_cast<int32_t>(bankConfilictGrad), static_cast<int32_t>(bankConfilictOut)),
                 return ge::GRAPH_PARAM_INVALID);
 
     DoBlockTiling();

@@ -32,6 +32,33 @@ using namespace ut_util;
 using namespace std;
 using namespace ge;
 
+#include "pooling/pool_3d_common/op_host/arch35/pool_tiling_templates_registry.h"
+#include "pooling/pool_3d_common/op_host/arch35/pool_3d_ncdhw_small_kernel_tiling.h"
+#define private public
+#include "pooling/pool_3d_common/op_host/arch35/pool_3d_small_kernel_ndhwc_tiling.h"
+#undef private
+
+namespace {
+class ExposedPool3DNcdhwSmallKernelTiling : public optiling::Pool3DNcdhwSmallKernelTiling {
+public:
+    using optiling::Pool3DNcdhwSmallKernelTiling::CalcSplitMaxBatch;
+    using optiling::Pool3DNcdhwSmallKernelTiling::CalcSplitMaxCols;
+    using optiling::Pool3DNcdhwSmallKernelTiling::CalcSplitMaxDepth;
+    using optiling::Pool3DNcdhwSmallKernelTiling::Pool3DNcdhwSmallKernelTiling;
+    ge::graphStatus GetPlatformInfo() override { return ge::GRAPH_SUCCESS; }
+    ge::graphStatus GetShapeAttrsInfo() override { return ge::GRAPH_SUCCESS; }
+};
+
+class ExposedPool3DSmallKernelNDHWCTiling : public optiling::Pool3DSmallKernelNDHWCTiling {
+public:
+    using optiling::Pool3DSmallKernelNDHWCTiling::CalcSplitMaxBatch;
+    using optiling::Pool3DSmallKernelNDHWCTiling::CalcSplitMaxCols;
+    using optiling::Pool3DSmallKernelNDHWCTiling::Pool3DSmallKernelNDHWCTiling;
+    ge::graphStatus GetPlatformInfo() override { return ge::GRAPH_SUCCESS; }
+    ge::graphStatus GetShapeAttrsInfo() override { return ge::GRAPH_SUCCESS; }
+};
+} // namespace
+
 namespace {
 // DAV_3510: UB_SIZE 245760, CORE_NUM 64, NpuArch 3510 (regbase)
 const char* const MAX_POOL_3D_DAV_3510_COMPILE_INFO = R"({
@@ -442,4 +469,49 @@ TEST_F(MaxPool3DExtraTiling, MaxPool3D_SamePadNeedOverflowInt64_Failed)
                          {{1, 1, 4611686018427387904LL, 1, 1}, {1, 1, 4611686018427387904LL, 1, 1}}, {1, 1, 3, 3, 3},
                          {1, 1, 4, 1, 1}, "SAME", {0, 0, 0, 0, 0, 0}, {1, 1, 1, 1, 1}, "NCDHW", 0, ge::DT_FLOAT16,
                          ge::GRAPH_FAILED, 0UL, -1);
+}
+
+static gert::KernelRunContextHolder BuildMaxPool3DMinimalContext()
+{
+    static gert::StorageShape xShape = {{1, 1, 4, 4, 4}, {1, 1, 4, 4, 4}};
+    static gert::StorageShape yShape = {{1, 1, 2, 2, 2}, {1, 1, 2, 2, 2}};
+    static auto tilingData = gert::TilingData::CreateCap(4096);
+    static auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    static fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    static optiling::MaxPool3DCompileInfo compileInfo{};
+    return gert::TilingContextFaker()
+        .SetOpType("MaxPool3D")
+        .NodeIoNum(1, 1)
+        .IrInstanceNum({1})
+        .InputShapes({&xShape})
+        .OutputShapes({&yShape})
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+        .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+        .TilingData(tilingData.get())
+        .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()))
+        .Build();
+}
+
+TEST_F(MaxPool3DExtraTiling, Pool3DNcdhwSmallKernel_InvalidSplitArgs)
+{
+    auto holder = BuildMaxPool3DMinimalContext();
+    gert::TilingContext* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    ExposedPool3DNcdhwSmallKernelTiling tiling(context);
+    tiling.CalcSplitMaxCols(0, 1);
+    tiling.CalcSplitMaxDepth(0, 1);
+    tiling.CalcSplitMaxBatch(0, 1);
+}
+
+TEST_F(MaxPool3DExtraTiling, Pool3DSmallKernelNDHWC_InvalidSplitArgs)
+{
+    auto holder = BuildMaxPool3DMinimalContext();
+    gert::TilingContext* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    ExposedPool3DSmallKernelNDHWCTiling tiling(context);
+    tiling.CalcSplitMaxCols(0, 1);
+    tiling.CalcSplitMaxBatch(0, 1);
 }

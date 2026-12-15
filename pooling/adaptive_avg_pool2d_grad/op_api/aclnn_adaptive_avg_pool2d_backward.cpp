@@ -30,6 +30,7 @@
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"
 #include "opdev/op_log.h"
+#include "op_common/log/log.h"
 #include "opdev/shape_utils.h"
 #include "opdev/tensor_view_utils.h"
 #include "opdev/fast_vector.h"
@@ -73,21 +74,25 @@ static bool CheckInputDims(const aclTensor* gradOutput, const aclTensor* self, c
     const op::Shape gradOutputShape = gradOutput->GetViewShape();
 
     if (gradOutputDimNum != selfDimNum) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "DimNum of inputs should be equal, gradOutput [%zu], self [%zu]",
-                gradOutputDimNum, selfDimNum);
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            "aclnnAdaptiveAvgPool2dBackward", "gradOutput and self",
+            (std::to_string(gradOutputDimNum) + " and " + std::to_string(selfDimNum)).c_str(),
+            "dim num of inputs must be equal");
         return false;
     }
     for (size_t i = 0; i < selfDimNum; i++) {
         if (selfShape.GetDim(i) < 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self'dims is invalid, self No.[%lu] dim is [%ld].", i + 1,
-                    selfShape.GetDim(i));
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                "aclnnAdaptiveAvgPool2dBackward", "self dim", std::to_string(selfShape.GetDim(i)).c_str(),
+                ("self dim No." + std::to_string(i + 1) + " must be non-negative").c_str());
             return false;
         }
     }
     for (size_t i = 0; i < gradOutputDimNum; i++) {
         if (gradOutputShape.GetDim(i) < 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradOutput'dims is invalid, self No.[%lu] dim is [%ld].", i + 1,
-                    gradOutputShape.GetDim(i));
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                "aclnnAdaptiveAvgPool2dBackward", "gradOutput dim", std::to_string(gradOutputShape.GetDim(i)).c_str(),
+                ("gradOutput dim No." + std::to_string(i + 1) + " must be non-negative").c_str());
             return false;
         }
     }
@@ -104,26 +109,35 @@ static bool CheckInputOutputShape(const aclTensor* gradOutput, const aclTensor* 
     const op::Shape gradOutShape = gradOutput->GetViewShape();
 
     if (outDimNum != chwShapesizes && outDimNum != nchwShapesizes) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "out dims %zu should be in 3 or 4.", outDimNum);
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnAdaptiveAvgPool2dBackward", "out",
+                                                 std::to_string(outDimNum).c_str(), "out dims must be 3 or 4");
         return false;
     }
     if (outDimNum != selfDimNum) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "DimNum of inputs should be equal, out [%zu], self [%zu]", outDimNum,
-                selfDimNum);
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            "aclnnAdaptiveAvgPool2dBackward", "out and self",
+            (std::to_string(outDimNum) + " and " + std::to_string(selfDimNum)).c_str(),
+            "dim num of inputs must be equal");
         return false;
     }
     // 2 is dim offset
     if (outDimNum > 2U) {
         for (size_t i = 0; i < outDimNum - 2U; i++) {
             if (outShape.GetDim(i) != selfShape.GetDim(i)) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Out_shape[%zu]: %ld should equal to input_shape[%zu]: %ld", i,
-                        outShape[i], i, selfShape[i]);
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    "aclnnAdaptiveAvgPool2dBackward", "out and self",
+                    (std::string(op::ToString(outShape).GetString()) + " and " + op::ToString(selfShape).GetString())
+                        .c_str(),
+                    "out shape must match self shape on non-HW dims");
                 return false;
             }
 
             if (gradOutShape.GetDim(i) != selfShape.GetDim(i)) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradOut_Shape[%zu]: %ld should equal to input_shape[%zu]: %ld", i,
-                        gradOutShape[i], i, selfShape[i]);
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON("aclnnAdaptiveAvgPool2dBackward", "gradOutput and self",
+                                                       (std::string(op::ToString(gradOutShape).GetString()) + " and " +
+                                                        op::ToString(selfShape).GetString())
+                                                           .c_str(),
+                                                       "gradOutput shape must match self shape on non-HW dims");
                 return false;
             }
         }
@@ -162,15 +176,19 @@ static bool CheckDtypeValid(const aclTensor* gradOutput, const aclTensor* self)
 static bool CheckFormat(const aclTensor* gradOutput, const aclTensor* self)
 {
     if (gradOutput->GetStorageFormat() != self->GetStorageFormat()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of inputs should be equal, gradOutput [%s], self [%s]",
-                op::ToString(gradOutput->GetStorageFormat()).GetString(),
-                op::ToString(self->GetStorageFormat()).GetString());
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnAdaptiveAvgPool2dBackward", "gradOutput and self",
+                                                (std::string(op::ToString(gradOutput->GetStorageFormat()).GetString()) +
+                                                 " and " + op::ToString(self->GetStorageFormat()).GetString())
+                                                    .c_str(),
+                                                "format of inputs must be equal");
         return false;
     }
 
     // 如果输入格式是私有格式，记录日志，直接报错
     if (op::IsPrivateFormat(gradOutput->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format don't support private format.");
+        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON("aclnnAdaptiveAvgPool2dBackward", "gradOutput",
+                                               op::ToString(gradOutput->GetStorageFormat()).GetString(),
+                                               "private format is not supported");
         return false;
     }
 

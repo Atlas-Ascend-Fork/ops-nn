@@ -12,6 +12,7 @@
 #include <iostream>
 #include "../../../op_graph/max_pool3d_with_argmax_v2_proto.h"
 #include "infershape_test_util.h"
+#include "kernel_run_context_facker.h"
 #include "ut_op_common.h"
 #include "error_util.h"
 #include "log/log.h"
@@ -86,4 +87,26 @@ TEST_F(MaxPool3DWithArgmaxV2InferShapeTest, max_pool3d_with_argmax_v2_infershape
     gert::Shape* indices = holder.GetContext<gert::InferShapeContext>()->GetOutputShape(1);
     ASSERT_EQ(Shape2String(*output), "[5, 125, 46, 46, 589]");
     ASSERT_EQ(Shape2String(*indices), "[5, 125, 46, 46, 589]");
+}
+
+TEST_F(MaxPool3DWithArgmaxV2InferShapeTest, infer_datatype_null_attrs)
+{
+    auto inferDtypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPool3DWithArgmaxV2")->infer_datatype;
+    ASSERT_NE(inferDtypeFunc, nullptr);
+    ge::DataType xDtype = ge::DT_FLOAT;
+    ge::DataType yDtype = ge::DT_UNDEFINED;
+    ge::DataType indicesDtype = ge::DT_UNDEFINED;
+    auto holder = gert::InferDataTypeContextFaker()
+                      .NodeIoNum(1, 2)
+                      .IrInstanceNum({1, 2})
+                      .NodeInputTd(0, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, indicesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .InputDataTypes({&xDtype})
+                      .OutputDataTypes({&yDtype, &indicesDtype})
+                      .Build();
+    auto context = holder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_NE(context, nullptr);
+    reinterpret_cast<KernelRunContext*>(context)->compute_node_info = nullptr;
+    ASSERT_EQ(inferDtypeFunc(context), ge::GRAPH_FAILED);
 }

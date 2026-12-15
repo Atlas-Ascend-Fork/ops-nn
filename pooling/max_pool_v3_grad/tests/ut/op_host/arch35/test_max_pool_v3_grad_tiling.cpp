@@ -1312,3 +1312,38 @@ TEST_F(MaxPoolV3GradTilingTest, max_pool_v3_grad_tiling_fail_output_spatial_mism
     tc.expectResult = ge::GRAPH_FAILED;
     DoTilingTest(ge::DT_FLOAT, tc);
 }
+
+// ==================== NHWC IsCapable 防御分支 ====================
+
+// 不支持的 dtype: NHWC 小核模板 IsCapable 打印日志并返回 false。
+TEST_F(MaxPoolV3GradTilingTest, nhwc_is_capable_rejects_unsupported_dtype)
+{
+    static gert::StorageShape ioShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    struct DummyCompileInfo {
+    } compile_info;
+    auto tilingData = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(tilingData, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("MaxPoolV3Grad")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&ioShape, &ioShape, &ioShape})
+                      .OutputShapes({&ioShape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(tilingData.get())
+                      .Build();
+    gert::TilingContext* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+
+    optiling::MaxPoolV3GradNHWCSmallKernelTiling tiling(context);
+    tiling.nhwcInputData_.inputFormat = ge::FORMAT_NHWC;
+    tiling.nhwcInputData_.inputDtype = ge::DT_DOUBLE;
+    EXPECT_FALSE(tiling.IsCapable());
+}

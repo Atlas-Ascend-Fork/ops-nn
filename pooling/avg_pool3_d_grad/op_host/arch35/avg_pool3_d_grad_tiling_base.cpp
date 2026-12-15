@@ -239,7 +239,9 @@ ge::graphStatus AvgPool3DGradTilingBase::SetInputParams()
 
     // backward 的输出即输入梯度：output 秩必须与 orig_input_shape 描述的原始输入秩一致
     if (shapeDim != outShape.GetDimNum()) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context_->GetNodeName(), "orig_input_shape and output", "rank mismatch",
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context_->GetNodeName(), "orig_input_shape and output",
+                                               "orig_input_shape rank " + std::to_string(shapeDim) +
+                                                   " mismatches output rank " + std::to_string(outShape.GetDimNum()),
                                                "output rank should be the same as orig_input_shape dim count");
         return ge::GRAPH_FAILED;
     }
@@ -257,8 +259,12 @@ ge::graphStatus AvgPool3DGradTilingBase::SetInputParams()
     SetGradDims(inputData.inputFormat, outShape.GetDimNum(), outDimsFmt);
     AvgPool3DCommon outDims = outDimsFmt;
     if (!OutShapeMatches(shapeValue, origDims, is5d, outShape, outDimsFmt)) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context_->GetNodeName(), "orig_input_shape and output", "shape mismatch",
-                                               "orig_input_shape should be the same as output shape");
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            context_->GetNodeName(), "orig_input_shape and output",
+            "orig_input_shape [" + std::to_string(shapeValue[origDims.cDim]) + ", " +
+                std::to_string(shapeValue[origDims.dDim]) + ", " + std::to_string(shapeValue[origDims.hDim]) + ", " +
+                std::to_string(shapeValue[origDims.wDim]) + "] mismatches output " + Ops::Base::ToString(outShape),
+            "orig_input_shape should be the same as output shape");
         return ge::GRAPH_FAILED;
     }
 
@@ -476,15 +482,25 @@ void AvgPool3DGradTilingBase::ComputeExpectedShape(int64_t& expectedD, int64_t& 
 ge::graphStatus AvgPool3DGradTilingBase::CheckGradValid()
 {
     if (!IsKernelStrideValid()) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context_->GetNodeName(), "ksize and strides",
-                                               "kernel/stride should be greater than 0",
-                                               "ksize and strides must be greater than 0");
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            context_->GetNodeName(), "ksize and strides",
+            "ksize [" + std::to_string(inputData.kernelSize[D_DIM]) + ", " +
+                std::to_string(inputData.kernelSize[H_DIM]) + ", " + std::to_string(inputData.kernelSize[W_DIM]) +
+                "], strides [" + std::to_string(inputData.stride[D_DIM]) + ", " +
+                std::to_string(inputData.stride[H_DIM]) + ", " + std::to_string(inputData.stride[W_DIM]) + "]",
+            "ksize and strides must be greater than 0");
         return ge::GRAPH_FAILED;
     }
     if (!IsPadValid()) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context_->GetNodeName(), "pads",
-                                               "pad should be >= 0 and smaller than kernel size",
-                                               "pads must be >= 0 and smaller than kernel size");
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            context_->GetNodeName(), "pads",
+            "pads [" + std::to_string(inputData.pad[FRONT_PAD_INDEX]) + ", " +
+                std::to_string(inputData.pad[BACKEND_PAD_INDEX]) + ", " + std::to_string(inputData.pad[TOP_PAD_INDEX]) +
+                ", " + std::to_string(inputData.pad[BOTTOM_PAD_INDEX]) + ", " +
+                std::to_string(inputData.pad[LEFT_PAD_INDEX]) + ", " + std::to_string(inputData.pad[RIGHT_PAD_INDEX]) +
+                "], kernel size [" + std::to_string(inputData.kernelSize[D_DIM]) + ", " +
+                std::to_string(inputData.kernelSize[H_DIM]) + ", " + std::to_string(inputData.kernelSize[W_DIM]) + "]",
+            "pads must be >= 0 and smaller than kernel size");
         return ge::GRAPH_FAILED;
     }
     int64_t expectedD = 0;

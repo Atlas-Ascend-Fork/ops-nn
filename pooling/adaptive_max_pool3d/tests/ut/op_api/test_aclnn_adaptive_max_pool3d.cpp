@@ -396,3 +396,107 @@ TEST_F(l2_adaptive_max_pool3d_test, Ascend950_regbase_workspace)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
+
+TEST_F(l2_adaptive_max_pool3d_test, adaptive_max_pool3d_out_rank_invalid)
+{
+    auto self_desc = TensorDesc({2, 1, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW).ValueRange(10, 20);
+    auto output_size_desc = IntArrayDesc(vector<int64_t>{1, 1, 1});
+    auto out_tensor_desc = TensorDesc({2, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW);
+    auto indices_tensor_desc = TensorDesc({2, 1, 1, 1, 1}, ACL_INT32, ACL_FORMAT_NCDHW);
+    auto ut = OP_API_UT(aclnnAdaptiveMaxPool3d, INPUT(self_desc, output_size_desc),
+                        OUTPUT(out_tensor_desc, indices_tensor_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_max_pool3d_test, adaptive_max_pool3d_indices_rank_invalid)
+{
+    auto self_desc = TensorDesc({2, 1, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW).ValueRange(10, 20);
+    auto output_size_desc = IntArrayDesc(vector<int64_t>{1, 1, 1});
+    auto out_tensor_desc = TensorDesc({2, 1, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW);
+    auto indices_tensor_desc = TensorDesc({2, 1, 1}, ACL_INT32, ACL_FORMAT_NCDHW);
+    auto ut = OP_API_UT(aclnnAdaptiveMaxPool3d, INPUT(self_desc, output_size_desc),
+                        OUTPUT(out_tensor_desc, indices_tensor_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_max_pool3d_test, Ascend950_regbase_invalid_format)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    op::NpuArchManager archManager(::NpuArch::DAV_3510);
+    auto self_desc = TensorDesc({2, 1, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_FRACTAL_NZ).ValueRange(10, 20);
+    auto output_size_desc = IntArrayDesc(vector<int64_t>{1, 1, 1});
+    auto out_tensor_desc = TensorDesc({2, 1, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW);
+    auto indices_tensor_desc = TensorDesc({2, 1, 1, 1, 1}, ACL_INT32, ACL_FORMAT_NCDHW);
+    auto ut = OP_API_UT(aclnnAdaptiveMaxPool3d, INPUT(self_desc, output_size_desc),
+                        OUTPUT(out_tensor_desc, indices_tensor_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_max_pool3d_test, Ascend950_regbase_outshape_size3_mismatch)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    op::NpuArchManager archManager(::NpuArch::DAV_3510);
+    auto self_desc = TensorDesc({2, 1, 3, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCDHW).ValueRange(10, 20);
+    auto output_size_desc = IntArrayDesc(vector<int64_t>{1, 2, 2});
+    auto out_tensor_desc = TensorDesc({2, 1, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW);
+    auto indices_tensor_desc = TensorDesc({2, 1, 1, 1, 1}, ACL_INT32, ACL_FORMAT_NCDHW);
+    auto ut = OP_API_UT(aclnnAdaptiveMaxPool3d, INPUT(self_desc, output_size_desc),
+                        OUTPUT(out_tensor_desc, indices_tensor_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_max_pool3d_test, Ascend950_regbase_outshape_size1_mismatch)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    op::NpuArchManager archManager(::NpuArch::DAV_3510);
+    auto self_desc = TensorDesc({2, 1, 3, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCDHW).ValueRange(10, 20);
+    auto output_size_desc = IntArrayDesc(vector<int64_t>{2});
+    auto out_tensor_desc = TensorDesc({2, 1, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW);
+    auto indices_tensor_desc = TensorDesc({2, 1, 1, 1, 1}, ACL_INT32, ACL_FORMAT_NCDHW);
+    auto ut = OP_API_UT(aclnnAdaptiveMaxPool3d, INPUT(self_desc, output_size_desc),
+                        OUTPUT(out_tensor_desc, indices_tensor_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_max_pool3d_test, Ascend950_regbase_outsize_len_invalid)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    op::NpuArchManager archManager(::NpuArch::DAV_3510);
+    auto self_desc = TensorDesc({2, 1, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW).ValueRange(10, 20);
+    auto output_size_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    auto out_tensor_desc = TensorDesc({2, 1, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW);
+    auto indices_tensor_desc = TensorDesc({2, 1, 1, 1, 1}, ACL_INT32, ACL_FORMAT_NCDHW);
+    auto ut = OP_API_UT(aclnnAdaptiveMaxPool3d, INPUT(self_desc, output_size_desc),
+                        OUTPUT(out_tensor_desc, indices_tensor_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_max_pool3d_test, adaptive_max_pool3d_self_nonleading_dim_zero)
+{
+    auto self_desc = TensorDesc({2, 0, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW).ValueRange(10, 20);
+    auto output_size_desc = IntArrayDesc(vector<int64_t>{1, 1, 1});
+    auto out_tensor_desc = TensorDesc({2, 0, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW);
+    auto indices_tensor_desc = TensorDesc({2, 0, 1, 1, 1}, ACL_INT32, ACL_FORMAT_NCDHW);
+    auto ut = OP_API_UT(aclnnAdaptiveMaxPool3d, INPUT(self_desc, output_size_desc),
+                        OUTPUT(out_tensor_desc, indices_tensor_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_max_pool3d_test, adaptive_max_pool3d_outputsize_value_zero)
+{
+    auto self_desc = TensorDesc({2, 1, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW).ValueRange(10, 20);
+    auto output_size_desc = IntArrayDesc(vector<int64_t>{0, 1, 1});
+    auto out_tensor_desc = TensorDesc({2, 1, 0, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW);
+    auto indices_tensor_desc = TensorDesc({2, 1, 0, 1, 1}, ACL_INT32, ACL_FORMAT_NCDHW);
+    auto ut = OP_API_UT(aclnnAdaptiveMaxPool3d, INPUT(self_desc, output_size_desc),
+                        OUTPUT(out_tensor_desc, indices_tensor_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}

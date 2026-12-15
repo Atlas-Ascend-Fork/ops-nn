@@ -396,3 +396,69 @@ TEST_F(l2_adaptive_avg_pool2d_backward_test, adaptive_avg_pool2d_backward_self_n
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
+
+TEST_F(l2_adaptive_avg_pool2d_backward_test, adaptive_avg_pool2d_backward_out_self_dim_mismatch)
+{
+    auto grad_output_tensor_desc = TensorDesc({2, 2, 5}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-50, 50);
+    auto input_tensor_desc = TensorDesc({2, 2, 5}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-50, 50);
+    auto output_tensor = TensorDesc({2, 2, 5, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool2dBackward, INPUT(grad_output_tensor_desc, input_tensor_desc),
+                        OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool2d_backward_test, adaptive_avg_pool2d_backward_out_self_nc_mismatch)
+{
+    auto grad_output_tensor_desc = TensorDesc({2, 3, 5, 4}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-50, 50);
+    auto input_tensor_desc = TensorDesc({2, 3, 5, 4}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-50, 50);
+    auto output_tensor = TensorDesc({2, 4, 5, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool2dBackward, INPUT(grad_output_tensor_desc, input_tensor_desc),
+                        OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool2d_backward_test, adaptive_avg_pool2d_backward_format_mismatch)
+{
+    auto grad_output_tensor_desc = TensorDesc({2, 2, 5, 4}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-50, 50);
+    auto input_tensor_desc = TensorDesc({2, 2, 5, 4}, ACL_FLOAT, ACL_FORMAT_NHWC).ValueRange(-50, 50);
+    auto output_tensor = TensorDesc({2, 2, 5, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool2dBackward, INPUT(grad_output_tensor_desc, input_tensor_desc),
+                        OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool2d_backward_test, adaptive_avg_pool2d_backward_private_format)
+{
+    auto grad_output_tensor_desc = TensorDesc({2, 2, 5, 4}, ACL_FLOAT, ACL_FORMAT_NC1HWC0).ValueRange(-50, 50);
+    auto input_tensor_desc = TensorDesc({2, 2, 5, 4}, ACL_FLOAT, ACL_FORMAT_NC1HWC0).ValueRange(-50, 50);
+    auto output_tensor = TensorDesc({2, 2, 5, 4}, ACL_FLOAT, ACL_FORMAT_NC1HWC0);
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool2dBackward, INPUT(grad_output_tensor_desc, input_tensor_desc),
+                        OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool2d_backward_test, adaptive_avg_pool2d_backward_self_negative_dim)
+{
+    auto grad_output_tensor_desc = TensorDesc({2, 2, 5, 4}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-50, 50);
+    auto input_tensor_desc = TensorDesc({2, 2, -1, 4}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-50, 50);
+    auto output_tensor = TensorDesc({2, 2, 5, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool2dBackward, INPUT(grad_output_tensor_desc, input_tensor_desc),
+                        OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool2d_backward_test, adaptive_avg_pool2d_backward_gradoutput_negative_dim)
+{
+    auto grad_output_tensor_desc = TensorDesc({2, 2, -1, 4}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-50, 50);
+    auto input_tensor_desc = TensorDesc({2, 2, 5, 4}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-50, 50);
+    auto output_tensor = TensorDesc({2, 2, 5, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool2dBackward, INPUT(grad_output_tensor_desc, input_tensor_desc),
+                        OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}

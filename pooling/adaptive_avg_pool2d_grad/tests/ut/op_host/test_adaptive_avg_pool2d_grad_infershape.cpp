@@ -19,6 +19,7 @@
 #include "ut_op_common.h"
 #include "error_util.h"
 #include "log/log.h"
+#include "base/err_mgr.h"
 
 using namespace ge;
 
@@ -224,4 +225,28 @@ TEST_F(AdaptiveAvgPool2dGradInferShapeTest, infershape_input_output_dim_mismatch
 TEST_F(AdaptiveAvgPool2dGradInferShapeTest, infershape_invalid_output_size_value)
 {
     ExecuteInferShapeErrorTestCase({1, 4, 8, 8}, {1, 4, -1, 16}, ge::DT_FLOAT, ge::Format::FORMAT_NCHW);
+}
+
+// output shape 容器为空（内部失败）：上报内部段码 EZ9999
+TEST_F(AdaptiveAvgPool2dGradInferShapeTest, errmsg_missing_output_shape_reports_ez9999)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("AdaptiveAvgPool2dGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::StorageShape yGradShape = {{2, 2, 4, 4}, {2, 2, 4, 4}};
+    gert::StorageShape xShape = {{2, 2, 8, 8}, {2, 2, 8, 8}};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1}, {0})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::Format::FORMAT_NCHW, ge::Format::FORMAT_RESERVED)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::Format::FORMAT_NCHW, ge::Format::FORMAT_RESERVED)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::Format::FORMAT_NCHW, ge::Format::FORMAT_RESERVED)
+                      .InputShapes({&yGradShape, &xShape})
+                      .NodeAttrs({{"output_size", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({2, 2, 8, 8})}})
+                      .Build();
+    (void)error_message::GetErrMgrRawErrorMessages();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors[0].error_id, nullptr);
+    EXPECT_EQ(std::string(errors[0].error_id.get()), "EZ9999");
 }

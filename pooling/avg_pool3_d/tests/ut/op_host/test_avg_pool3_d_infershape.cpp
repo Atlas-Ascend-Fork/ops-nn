@@ -299,6 +299,27 @@ static AvgPool3DProtoTestParam general_cases_params[] = {
      "VALID",
      false},
 
+    {"avgpool3d_NDHWC_negative_pad_valid",
+     {40, 48, 14, 14, 3},
+     {40, 48, 7, 5, 3},
+     FORMAT_NDHWC,
+     FORMAT_NDHWC,
+     {5, 3, 3},
+     {1, 2, 3},
+     {-1, 0, 0},
+     false,
+     "NDHWC",
+     "VALID",
+     false},
+
 };
 
 INSTANTIATE_TEST_CASE_P(AvgPool3D, AvgPool3DRuntimeProtoTest, testing::ValuesIn(general_cases_params));
+
+// infer_shape 注册函数收到空 context: 直接返回失败。
+TEST(AvgPool3DNullContext, infer_shape_null_context)
+{
+    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("AvgPool3D")->infer_shape;
+    ASSERT_NE(infer_shape_func, nullptr);
+    EXPECT_EQ(infer_shape_func(nullptr), ge::GRAPH_FAILED);
+}

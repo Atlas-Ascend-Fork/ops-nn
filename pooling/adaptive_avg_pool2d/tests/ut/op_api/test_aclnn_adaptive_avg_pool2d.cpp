@@ -295,3 +295,63 @@ TEST_F(l2_adaptive_avg_pool2d_test, ascend910B2_empty_input_empty_output)
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
     EXPECT_EQ(workspaceSize, 0);
 }
+
+TEST_F(l2_adaptive_avg_pool2d_test, adaptive_avg_pool2d_out_dim_mismatch)
+{
+    auto input_tensor = TensorDesc({2, 2, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(0, 100);
+    auto int_array_desc = IntArrayDesc(vector<int64_t>{3, 3});
+    auto output_tensor = TensorDesc({2, 2, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool2d, INPUT(input_tensor, int_array_desc), OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool2d_test, adaptive_avg_pool2d_format_mismatch)
+{
+    auto input_tensor = TensorDesc({2, 2, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(0, 100);
+    auto int_array_desc = IntArrayDesc(vector<int64_t>{2, 2});
+    auto output_tensor = TensorDesc({2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NHWC);
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool2d, INPUT(input_tensor, int_array_desc), OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool2d_test, adaptive_avg_pool2d_self_ncl_4d)
+{
+    auto input_tensor = TensorDesc({2, 2, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCL).ValueRange(0, 100);
+    auto int_array_desc = IntArrayDesc(vector<int64_t>{2, 2});
+    auto output_tensor = TensorDesc({2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCL);
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool2d, INPUT(input_tensor, int_array_desc), OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool2d_test, adaptive_avg_pool2d_outputsize_len_invalid)
+{
+    auto input_tensor = TensorDesc({2, 2, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(0, 100);
+    auto int_array_desc = IntArrayDesc(vector<int64_t>{2, 2, 2});
+    auto output_tensor = TensorDesc({2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool2d, INPUT(input_tensor, int_array_desc), OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool2d_test, adaptive_avg_pool2d_outputsize_mismatch)
+{
+    auto input_tensor = TensorDesc({2, 2, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(0, 100);
+    auto int_array_desc = IntArrayDesc(vector<int64_t>{2, 1});
+    auto output_tensor = TensorDesc({2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool2d, INPUT(input_tensor, int_array_desc), OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool2d_test, adaptive_avg_pool2d_private_format)
+{
+    auto input_tensor = TensorDesc({2, 2, 3, 3}, ACL_FLOAT, ACL_FORMAT_NC1HWC0).ValueRange(0, 100);
+    auto int_array_desc = IntArrayDesc(vector<int64_t>{2, 2});
+    auto output_tensor = TensorDesc({2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NC1HWC0);
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool2d, INPUT(input_tensor, int_array_desc), OUTPUT(output_tensor));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}

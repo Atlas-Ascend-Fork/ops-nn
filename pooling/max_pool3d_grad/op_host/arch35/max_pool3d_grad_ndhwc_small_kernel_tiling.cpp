@@ -164,7 +164,8 @@ bool MaxPool3DGradNDHWCSmallKernelTiling::IsCapable()
     int64_t batchSize = ndhwcBase->GetBaseData().dProBatchSize * ndhwcBase->GetBaseData().hProBatchSize *
                         ndhwcBase->GetBaseData().wProBatchSize;
     if (batchSize >= BATCH_LIMIT) {
-        OP_LOGI("IsCapable", "batch size too large: %ld", batchSize);
+        OP_LOGI("IsCapable", "batch size too large: %ld, which should be less than %ld", batchSize,
+                static_cast<int64_t>(BATCH_LIMIT));
         return false;
     }
 

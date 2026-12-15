@@ -264,7 +264,7 @@ ge::graphStatus AdaptiveAvgPool2dSplitHTiling::DoOpTiling()
             computeInfo_.resQue1Size = slimResQue;
             computeInfo_.resQue2Size = slimResQue;
             CalUbBlockFactor(computeInfo_);
-            OP_LOGD(context_->GetNodeName(), "SplitH slim: hIn=1 kW=1 hoFactor=%lu slimTotal=%lu avail=%lu",
+            OP_LOGD(context_->GetNodeName(), "SplitH slim: hIn=1 kW=1 hoFactor=%lu slimTotal=%lu avail=%lu bytes",
                     computeInfo_.hoFactor, slimTotal, computeInfo_.availableUbSize);
         } else {
             CalUbSplitSize();

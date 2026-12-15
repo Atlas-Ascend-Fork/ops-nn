@@ -150,11 +150,11 @@ ge::graphStatus InferShapeForMaxPoolGradWithArgmaxV3(gert::InferShapeContext* co
                                                  "required input, descriptor, attribute or attribute data is missing"),
         return ge::GRAPH_FAILED);
     gert::Shape* yShape = context->GetOutputShape(0);
-    OP_CHECK_IF(yShape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "yShape is null; InferShape cannot continue"})),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        yShape == nullptr,
+        OP_LOGE(Ops::Base::GetOpInfo(context).c_str(),
+                "The output shape description is unavailable, so the output shape of the operator cannot be inferred."),
+        return ge::GRAPH_FAILED);
     size_t xDimNum = xShape->GetDimNum();
     if (Ops::Base::IsUnknownShape(*xShape) || Ops::Base::IsUnknownShape(*gradShape) ||
         Ops::Base::IsUnknownShape(*argmaxShape)) {

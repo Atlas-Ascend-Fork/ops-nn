@@ -50,7 +50,7 @@ bool AdaptiveAvgPool2dUpsampleHTiling::IsCapable()
 
     OP_LOGD(context_->GetNodeName(),
             "AdaptiveAvgPool2dUpsampleHTiling IsCapable: hIn=%lu, hOut=%lu, wIn=%lu, wOut=%lu, "
-            "kHMax=%lu, kWMax=%lu, NC=%lu, ubSize=%lu, vfLen=%lu, isWOutValid=%s, isWUp=%s, "
+            "kHMax=%lu, kWMax=%lu, NC=%lu, ubSize=%lu bytes, vfLen=%lu, isWOutValid=%s, isWUp=%s, "
             "isHin1TinyW=%s, isFp32WUpSmallWin=%s, result=%s",
             input_.hIn, input_.hOut, input_.wIn, input_.wOut, computeInfo_.kernelHMax, computeInfo_.kernelWMax,
             input_.nIn * input_.cIn, computeInfo_.availableUbSize, computeInfo_.vfLen, isWOutValid ? "true" : "false",

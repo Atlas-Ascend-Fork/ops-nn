@@ -216,3 +216,130 @@ TEST_F(AdaptiveAvgPool3dTiling950Test, adaptive_avg_pool3d_gather_trans_float16_
 
     ExecuteAdaptiveAvgPool3d950TestCase(xShape, yShape, outputSize, dataFormat, dataType, 32);
 }
+
+// ============ 负向用例: 非法 data_format / PostTiling 防御分支 ============
+
+// data_format 既非 NCDHW 也非 NDHWC: 模板 DoOpTiling 中 GetAndCheckDataFormat 拒绝。
+TEST_F(AdaptiveAvgPool3dTiling950Test, adaptive_avg_pool3d_invalid_data_format)
+{
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 64}
+                          })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    std::map<std::string, std::string> npu_arch_infos = {{"NpuArch", "3510"}};
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    AdaptiveAvgPool3dCompileInfo compile_info;
+
+    gert::StorageShape x_shape = {{1, 4, 4, 4, 4}, {1, 4, 4, 4, 4}};
+    gert::StorageShape y_shape = {{1, 4, 1, 1, 1}, {1, 4, 1, 1, 1}};
+    auto tiling_data = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    ASSERT_NE(tiling_data, nullptr);
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("AdaptiveAvgPool3d")
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1})
+                      .InputShapes({&x_shape})
+                      .OutputShapes({&y_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"output_size", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1})},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")}})
+                      .TilingData(tiling_data.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", npu_arch_infos);
+
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl("AdaptiveAvgPool3d")->tiling;
+    ASSERT_NE(tiling_func, nullptr);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+// 输出 slot kOutputDynUBufSize 缺失: NDHWC 走 simt 模板, PostTiling 中 SetLocalMemorySize 失败。
+TEST_F(AdaptiveAvgPool3dTiling950Test, adaptive_avg_pool3d_simt_post_tiling_set_local_memory_failed)
+{
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 64}
+                          })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    std::map<std::string, std::string> npu_arch_infos = {{"NpuArch", "3510"}};
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    AdaptiveAvgPool3dCompileInfo compile_info;
+
+    gert::StorageShape x_shape = {{19, 46, 50, 33, 5}, {19, 46, 50, 33, 5}};
+    gert::StorageShape y_shape = {{19, 157, 163, 172, 5}, {19, 157, 163, 172, 5}};
+    auto tiling_data = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    ASSERT_NE(tiling_data, nullptr);
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("AdaptiveAvgPool3d")
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1})
+                      .InputShapes({&x_shape})
+                      .OutputShapes({&y_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"output_size", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({157, 163, 172})},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NDHWC")}})
+                      .TilingData(tiling_data.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", npu_arch_infos);
+
+    auto* raw = tiling_context->GetContext();
+    raw->values[raw->input_size + gert::TilingContext::kOutputDynUBufSize] = nullptr;
+
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl("AdaptiveAvgPool3d")->tiling;
+    ASSERT_NE(tiling_func, nullptr);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}

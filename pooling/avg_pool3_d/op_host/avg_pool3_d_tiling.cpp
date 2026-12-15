@@ -178,10 +178,7 @@ using namespace avgPool3DTilingCompileInfo;
 inline std::unique_ptr<nlohmann::json> GetCompileInfoJson(gert::TilingParseContext* context)
 {
     auto json_str = context->GetCompiledJson();
-    OP_CHECK_IF(json_str == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{context->GetNodeName(), "json_str is nullptr!"})),
-                return nullptr);
+    OP_CHECK_IF(json_str == nullptr, OP_LOGE(context->GetNodeName(), "json_str is nullptr!"), return nullptr);
     std::unique_ptr<nlohmann::json> parsed_object_cinfo = std::make_unique<nlohmann::json>(
         nlohmann::json::parse(json_str));
     return parsed_object_cinfo;
@@ -537,10 +534,7 @@ static ge::graphStatus KernelTiling(gert::TilingContext* context, TilingParams& 
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
     OP_CHECK_IF(
         currentWorkspace == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(),
-                                      "currentWorkspace is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context->GetNodeName(), "currentWorkspace is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     currentWorkspace[0] = params.atomicAddNum == 0UL ? static_cast<size_t>(WORK_SPACE_SIZE) :
                                                        static_cast<size_t>(WORK_SPACE_SIZE + CORE_SYNC_SPACE_SIZE);
@@ -576,10 +570,7 @@ static ge::graphStatus Tiling4AvgPool3DVec(gert::TilingContext* context)
 
     auto attrPtr = context->GetAttrs();
     OP_CHECK_IF(attrPtr == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context->GetNodeName(),
-                                              "attrPtr is null; tiling preparation or calculation cannot continue"})),
+                OP_LOGE(context->GetNodeName(), "attrPtr is null; tiling preparation or calculation cannot continue"),
                 return ge::GRAPH_FAILED);
 
     auto ksizePtr = attrPtr->GetAttrPointer<gert::ContinuousVector>(KSIZE_INDEX);
@@ -704,33 +695,21 @@ static ge::graphStatus TilingPrepare4AvgPool3DVec(gert::TilingParseContext* cont
     auto compileInfo = context->GetCompiledInfo<AvgPool3DCubeCompileInfo>();
     OP_CHECK_IF(
         compileInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(),
-                                      "compileInfo is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context->GetNodeName(), "compileInfo is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     auto platformInfo = context->GetPlatformInfo();
     OP_CHECK_IF(
         platformInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(),
-                                      "platformInfo is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context->GetNodeName(), "platformInfo is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->platform_soc_version = ascendcPlatform.GetSocVersion();
     compileInfo->core_num = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((compileInfo->core_num <= 0),
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{nodeName, "Failed to get core num."})),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF((compileInfo->core_num <= 0), OP_LOGE(nodeName, "Failed to get core num."), return ge::GRAPH_FAILED);
     uint64_t ubSizePlatForm;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ub_size = static_cast<int64_t>(ubSizePlatForm);
-    OP_CHECK_IF((compileInfo->ub_size <= 0),
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{nodeName, "Failed to get ub size."})),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF((compileInfo->ub_size <= 0), OP_LOGE(nodeName, "Failed to get ub size."), return ge::GRAPH_FAILED);
     compileInfo->is_ascend_c = true;
     compileInfo->is_regbase = Ops::NN::OpTiling::IsRegbaseSocVersion(context);
     OP_LOGD(nodeName, "TilingPrepare4AvgPool3D Vector end.");
@@ -742,17 +721,11 @@ static ge::graphStatus TilingPrepare4AvgPool3DVec(gert::TilingParseContext* cont
 
 ge::graphStatus Tiling4AvgPool3D(gert::TilingContext* context)
 {
-    OP_CHECK_IF(context == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{"AvgPool3D", "tiling context is null"})),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(context == nullptr, OP_LOGE("AvgPool3D", "tiling context is null"), return ge::GRAPH_FAILED);
     auto compileInfo = static_cast<const AvgPool3DCubeCompileInfo*>(context->GetCompileInfo());
     OP_CHECK_IF(
         compileInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(),
-                                      "compileInfo is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context->GetNodeName(), "compileInfo is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     if (compileInfo->is_regbase) {
         return Tiling4AvgPool3DNNRegBase(context);

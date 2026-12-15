@@ -88,10 +88,7 @@ ge::graphStatus InferShape4MaxPool3DWithArgmaxV2(gert::InferShapeContext* contex
     auto input_format = src_td->GetOriginFormat();
     auto indices_td = context->GetOutputDesc(INDEX_OUT_INDICES);
     OP_CHECK_IF(indices_td == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context->GetNodeName(),
-                                              "indices_td is null; shape/type inference cannot continue"})),
+                OP_LOGE(context->GetNodeName(), "indices_td is null; shape/type inference cannot continue"),
                 return ge::GRAPH_FAILED);
     auto indices_dtype = indices_td->GetDataType();
     OP_LOGD(context->GetNodeName(), "indices_dtype = %d", indices_dtype);
@@ -109,12 +106,9 @@ ge::graphStatus InferShape4MaxPool3DWithArgmaxV2(gert::InferShapeContext* contex
     size_t input_w_dim = SHAPE_W_DIM;
 
     auto attrs = context->GetAttrs();
-    OP_CHECK_IF(
-        attrs == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(), "attrs is null; shape/type inference cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(attrs == nullptr,
+                OP_LOGE(context->GetNodeName(), "attrs is null; shape/type inference cannot continue"),
+                return ge::GRAPH_FAILED);
 
     auto ksize = attrs->GetAttrPointer<gert::ContinuousVector>(INDEX_KSIZE);
     OP_CHECK_IF(ksize == nullptr,
@@ -190,18 +184,12 @@ ge::graphStatus InferShape4MaxPool3DWithArgmaxV2(gert::InferShapeContext* contex
         return ge::GRAPH_FAILED);
     gert::Shape* out_max_shape = context->GetOutputShape(INDEX_OUT_MAX);
     OP_CHECK_IF(out_max_shape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context->GetNodeName(),
-                                              "out_max_shape is null; shape/type inference cannot continue"})),
+                OP_LOGE(context->GetNodeName(), "out_max_shape is null; shape/type inference cannot continue"),
                 return ge::GRAPH_FAILED);
     *out_max_shape = *in_shape;
     gert::Shape* out_indices_shape = context->GetOutputShape(INDEX_OUT_INDICES);
     OP_CHECK_IF(out_indices_shape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context->GetNodeName(),
-                                              "out_indices_shape is null; shape/type inference cannot continue"})),
+                OP_LOGE(context->GetNodeName(), "out_indices_shape is null; shape/type inference cannot continue"),
                 return ge::GRAPH_FAILED);
     *out_indices_shape = *in_shape;
 
@@ -255,12 +243,9 @@ static ge::graphStatus InferDataType4MaxPool3DWithArgmaxV2(gert::InferDataTypeCo
     context->SetOutputDataType(INDEX_OUT_MAX, x);
 
     auto attrsPtr = context->GetAttrs();
-    OP_CHECK_IF(
-        attrsPtr == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{context->GetNodeName(),
-                                                            "attrsPtr is null; shape/type inference cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(attrsPtr == nullptr,
+                OP_LOGE(context->GetNodeName(), "attrsPtr is null; shape/type inference cannot continue"),
+                return ge::GRAPH_FAILED);
     const int64_t* dstDtype = attrsPtr->GetAttrPointer<int64_t>(INDEX_DTYPE);
     OP_CHECK_IF(dstDtype == nullptr,
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "dtype",

@@ -31,7 +31,7 @@ bool AdaptiveAvgPool3dParaPoolTiling::IsCapable()
     OP_TILING_CHECK(GetAndCheckDataFormat() != ge::GRAPH_SUCCESS,
                     VECTOR_INNER_ERR_REPORT_TILIING(context_, "GetAndCheckDataFormat fail."), return false);
     if (input_.dataFormat != ge::Format::FORMAT_NCDHW) {
-        OP_LOGD(context_->GetNodeName(), "AdaptiveAvgPool3dParaPoolTiling only support attr data_format NCDHW");
+        OP_LOGD(context_->GetNodeName(), "AdaptiveAvgPool3dParaPoolTiling only supports attr data_format NCDHW");
         return false;
     }
     if (ge::GetSizeByDataType(input_.xDtype) == 0) {
@@ -198,8 +198,8 @@ ge::graphStatus AdaptiveAvgPool3dParaPoolTiling::SearchUbFactor()
     }
     BinarySearch(avgComputeInfo_.woFactor);
 
-    OP_LOGD(context_->GetNodeName(), "doFactor = %lu, hoFactor = %lu, woFactor = %lu", avgComputeInfo_.doFactor,
-            avgComputeInfo_.hoFactor, avgComputeInfo_.woFactor);
+    OP_LOGD(context_->GetNodeName(), "SearchUbFactor: doFactor = %lu, hoFactor = %lu, woFactor = %lu",
+            avgComputeInfo_.doFactor, avgComputeInfo_.hoFactor, avgComputeInfo_.woFactor);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -219,8 +219,8 @@ ge::graphStatus AdaptiveAvgPool3dParaPoolTiling::SearchOuter()
     }
     SearchOuterSingle(avgComputeInfo_.woFactor);
 
-    OP_LOGD(context_->GetNodeName(), "doFactor = %lu, hoFactor = %lu, woFactor = %lu", avgComputeInfo_.doFactor,
-            avgComputeInfo_.hoFactor, avgComputeInfo_.woFactor);
+    OP_LOGD(context_->GetNodeName(), "SearchOuter: doFactor = %lu, hoFactor = %lu, woFactor = %lu",
+            avgComputeInfo_.doFactor, avgComputeInfo_.hoFactor, avgComputeInfo_.woFactor);
     return ge::GRAPH_SUCCESS;
 }
 

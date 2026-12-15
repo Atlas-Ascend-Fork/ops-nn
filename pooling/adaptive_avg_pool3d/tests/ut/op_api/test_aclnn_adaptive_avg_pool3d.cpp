@@ -299,3 +299,55 @@ TEST_F(l2_adaptive_avg_pool3d_test, ascend910B2_negative_leading_dimension)
     uint64_t workspaceSize = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
 }
+
+TEST_F(l2_adaptive_avg_pool3d_test, adaptive_avg_pool3d_self_rank_invalid)
+{
+    auto self = TensorDesc({2, 3, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto size = IntArrayDesc(vector<int64_t>{2, 2, 2});
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool3d, INPUT(self, size), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool3d_test, adaptive_avg_pool3d_self_nonleading_dim_zero)
+{
+    auto self = TensorDesc({2, 0, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({2, 2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto size = IntArrayDesc(vector<int64_t>{2, 2, 2});
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool3d, INPUT(self, size), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool3d_test, adaptive_avg_pool3d_out_spatial_dim_zero)
+{
+    auto self = TensorDesc({2, 3, 4, 5, 6}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({2, 3, 0, 5, 6}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto size = IntArrayDesc(vector<int64_t>{1, 5, 6});
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool3d, INPUT(self, size), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool3d_test, adaptive_avg_pool3d_private_format)
+{
+    auto self = TensorDesc({2, 2, 2, 4, 3}, ACL_FLOAT, ACL_FORMAT_NC1HWC0);
+    auto out = TensorDesc({2, 2, 2, 3, 2}, ACL_FLOAT, ACL_FORMAT_NC1HWC0);
+    auto size = IntArrayDesc(vector<int64_t>{2, 3, 2});
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool3d, INPUT(self, size), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_avg_pool3d_test, ascend950_adaptive_avg_pool3d_private_format)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    op::NpuArchManager archManager(::NpuArch::DAV_3510);
+    auto self = TensorDesc({2, 2, 2, 4, 3}, ACL_FLOAT, ACL_FORMAT_NC1HWC0);
+    auto out = TensorDesc({2, 2, 2, 3, 2}, ACL_FLOAT, ACL_FORMAT_NC1HWC0);
+    auto size = IntArrayDesc(vector<int64_t>{2, 3, 2});
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool3d, INPUT(self, size), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}

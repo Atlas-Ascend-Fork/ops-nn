@@ -222,9 +222,7 @@ ge::graphStatus AdaptiveMaxPool3DGradTilingBase::DoLibApiTiling() { return ge::G
 ge::graphStatus AdaptiveMaxPool3DGradTilingBase::GetPlatformInfo()
 {
     auto compileInfo = reinterpret_cast<const Tiling4AdaptiveMaxPool3DGradCompileInfo*>(context_->GetCompileInfo());
-    OP_CHECK_IF(compileInfo == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{context_->GetNodeName(), "compile info is null"})),
+    OP_CHECK_IF(compileInfo == nullptr, OP_LOGE(context_->GetNodeName(), "compile info is null"),
                 return ge::GRAPH_FAILED);
     maxPoolGradParams.totalCoreNum = compileInfo->totalCoreNum;
     maxPoolGradParams.maxUbSize = compileInfo->maxUbSize;
@@ -295,7 +293,7 @@ void AdaptiveMaxPool3DGradTilingBase::PrintTilingData()
             "TilingData nc: %lu, di: %lu, hi: %lu, wi: %lu do: %lu, ho: %lu, wo: %lu, "
             "kdMax: %lu, khMax: %lu, kwMax: %lu, "
             "baseNc: %lu, baseDo: %lu, baseHo: %lu, baseWo: %lu, ncTail: %lu, doTail: %lu, hoTail: %lu, woTail: %lu, "
-            "ncCnt: %lu, doCnt: %lu, hoCnt: %lu, woCnt: %lu, totalCnt: %lu, usedCoreNum: %lu, totalUBSize: %lu.",
+            "ncCnt: %lu, doCnt: %lu, hoCnt: %lu, woCnt: %lu, totalCnt: %lu, usedCoreNum: %lu, totalUBSize: %lu bytes.",
             tilingData.get_ncDim(), tilingData.get_diDim(), tilingData.get_hiDim(), tilingData.get_wiDim(),
             tilingData.get_doDim(), tilingData.get_hoDim(), tilingData.get_woDim(), tilingData.get_kdMax(),
             tilingData.get_khMax(), tilingData.get_kwMax(), tilingData.get_baseNc(), tilingData.get_baseDo(),

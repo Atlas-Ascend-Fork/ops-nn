@@ -460,3 +460,79 @@ TEST_F(AvgPool3DExtraTiling, AvgPool3D_OneKsize_CeilMode)
                          {1, 1, 2, 2, 2}, {0, 0, 0, 0, 0, 0}, true, true, 0, "NCDHW", ge::DT_FLOAT16, ge::GRAPH_SUCCESS,
                          0UL, -1);
 }
+
+// ===================== CubeCompileInfo / CubeTiling 防御分支 =====================
+
+// JSON 解析异常: AnalyzeCompileInfo 捕获 std::exception 后返回 false。
+TEST(AvgPool3DCubeTilingNegative, analyze_compile_info_invalid_json)
+{
+    optiling::avgPool3DTilingCompileInfo::AvgPool3DCubeCompileInfo compile_info;
+    EXPECT_FALSE(compile_info.AnalyzeCompileInfo("AvgPool3D", "{not a valid json"));
+}
+
+// JSON 数组形态且 repo_seeds/repo_range 首个 key 不一致: 循环内校验失败。
+TEST(AvgPool3DCubeTilingNegative, analyze_compile_info_array_key_mismatch)
+{
+    optiling::avgPool3DTilingCompileInfo::AvgPool3DCubeCompileInfo compile_info;
+    const char* compile_info_str = R"([{"_vars": [["batch_n"]], "repo_seeds": {"1": [1]}, "repo_range": {"2": [1]}}])";
+    EXPECT_FALSE(compile_info.AnalyzeCompileInfo("AvgPool3D", compile_info_str));
+}
+
+// tiling_id 无法匹配任意已编译范围: 打印错误并返回 GRAPH_FAILED。
+TEST(AvgPool3DCubeTilingNegative, cube_tiling_shape_not_covered)
+{
+    static gert::StorageShape io_shape = {{1, 1, 1}, {1, 1, 1}};
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::avgPool3DTilingCompileInfo::AvgPool3DCubeCompileInfo context_compile_info;
+    auto tiling_data = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(tiling_data, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("AvgPool3D")
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1})
+                      .InputShapes({&io_shape})
+                      .OutputShapes({&io_shape})
+                      .CompileInfo(&context_compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(tiling_data.get())
+                      .Build();
+    gert::TilingContext* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+
+    optiling::avgPool3DTilingCompileInfo::AvgPool3DCubeCompileInfo compile_info;
+    int64_t input_shape[4] = {1, 1, 1, 1};
+    gert::Shape var_value;
+    var_value.SetDimNum(2);
+    var_value.SetDim(0, 1);
+    var_value.SetDim(1, 1);
+    EXPECT_EQ(optiling::avgPool3DTilingCompileInfo::CubeTiling(input_shape, 4, var_value, compile_info, context),
+              ge::GRAPH_FAILED);
+}
+
+// ===================== pool_3d_common 公共校验分支 =====================
+
+// 输入 dtype 不在 {FLOAT, FLOAT16, BF16}: GetShapeAndDtype 报错拒绝。
+TEST_F(AvgPool3DExtraTiling, AvgPool3D_InvalidDtype_Failed)
+{
+    gert::StorageShape xShape = {{1, 1, 8, 8, 8}, {1, 1, 8, 8, 8}};
+    gert::StorageShape yShape = {{1, 1, 3, 3, 3}, {1, 1, 3, 3, 3}};
+    std::vector<int64_t> ksize = {1, 1, 3, 3, 3};
+    std::vector<int64_t> strides = {1, 1, 2, 2, 2};
+    std::vector<int64_t> pads = {0, 0, 0, 0, 0, 0};
+    ExecuteAvgPool3DCase(xShape, yShape, ksize, strides, pads, false, true, 0, "NCDHW", ge::DT_INT32, ge::GRAPH_FAILED,
+                         0UL, -1);
+}
+
+TEST_F(AvgPool3DExtraTiling, AvgPool3D_InvalidDtype)
+{
+    gert::StorageShape xShape = {{2, 8, 8, 8, 8}, {2, 8, 8, 8, 8}};
+    gert::StorageShape yShape = {{2, 8, 4, 4, 4}, {2, 8, 4, 4, 4}};
+    std::vector<int64_t> ksize = {1, 1, 1, 1, 1};
+    std::vector<int64_t> strides = {1, 1, 2, 2, 2};
+    std::vector<int64_t> pads = {0, 0, 0, 0, 0, 0};
+    ExecuteAvgPool3DCase(xShape, yShape, ksize, strides, pads, false, true, 0, "NCDHW", ge::DT_DOUBLE, ge::GRAPH_FAILED,
+                         0, -1);
+}

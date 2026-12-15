@@ -163,7 +163,7 @@ ge::graphStatus MaxPoolGradWithArgmaxV3BaseTiling::GetShapeAttrsInfo()
     if (gradShape != argmaxShape) {
         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context_->GetNodeName(), "grad shape",
                                                   std::to_string(gradShape.GetShapeSize()),
-                                                  "grad shape should be same with argmax shape");
+                                                  "grad shape should be the same as argmax shape");
         return ge::GRAPH_FAILED;
     }
 
@@ -173,7 +173,7 @@ ge::graphStatus MaxPoolGradWithArgmaxV3BaseTiling::GetShapeAttrsInfo()
     if (yShape != xShape) {
         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context_->GetNodeName(), "output shape",
                                                   std::to_string(yShape.GetShapeSize()),
-                                                  "output shape should be same with input shape");
+                                                  "output shape should be the same as input shape");
         return ge::GRAPH_FAILED;
     }
 

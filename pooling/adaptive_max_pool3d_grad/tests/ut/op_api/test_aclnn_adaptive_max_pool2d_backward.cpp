@@ -386,3 +386,27 @@ TEST_F(l2_adaptive_max_pool2d_backward_test, ascend910B2_4d_empty_self)
     EXPECT_EQ(aclRet, ACL_SUCCESS);
     EXPECT_EQ(workspace_size, 0);
 }
+
+TEST_F(l2_adaptive_max_pool2d_backward_test, adaptive_max_pool2d_backward_format_mismatch)
+{
+    auto grad_output_desc = TensorDesc({2, 3, 1, 1}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-10, 10);
+    auto self_desc = TensorDesc({2, 3, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    auto indices_desc = TensorDesc({2, 3, 1, 1}, ACL_INT32, ACL_FORMAT_NCHW);
+    auto grad_input_desc = TensorDesc({2, 3, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto ut = OP_API_UT(aclnnAdaptiveMaxPool2dBackward, INPUT(grad_output_desc, self_desc, indices_desc),
+                        OUTPUT(grad_input_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_adaptive_max_pool2d_backward_test, adaptive_max_pool2d_backward_private_format)
+{
+    auto grad_output_desc = TensorDesc({2, 3, 1, 1}, ACL_FLOAT, ACL_FORMAT_NC1HWC0).ValueRange(-10, 10);
+    auto self_desc = TensorDesc({2, 3, 2, 2}, ACL_FLOAT, ACL_FORMAT_NC1HWC0).ValueRange(-10, 10);
+    auto indices_desc = TensorDesc({2, 3, 1, 1}, ACL_INT32, ACL_FORMAT_NC1HWC0);
+    auto grad_input_desc = TensorDesc({2, 3, 2, 2}, ACL_FLOAT, ACL_FORMAT_NC1HWC0);
+    auto ut = OP_API_UT(aclnnAdaptiveMaxPool2dBackward, INPUT(grad_output_desc, self_desc, indices_desc),
+                        OUTPUT(grad_input_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}

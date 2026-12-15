@@ -168,3 +168,35 @@ TEST_F(MaxPoolGradMissingAttrTiling, explicit_data_format_nhwc)
     ge::graphStatus explicitStatus = RunMaxPoolGradMissingAttrCaseStatus(true);
     EXPECT_EQ(explicitStatus, ge::GRAPH_SUCCESS);
 }
+
+// 非 NCHW 布局: NCHW 模板 IsCapable 打印告警并返回 false（默认 inputFormat 为 NHWC）。
+TEST(MaxPoolGradTilingNegative, nchw_is_capable_rejects_non_nchw)
+{
+    static gert::StorageShape ioShape = {{1, 1, 1, 1}, {1, 1, 1, 1}};
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    struct DummyCompileInfo {
+    } compile_info;
+    auto tilingData = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(tilingData, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("MaxPoolGrad")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&ioShape, &ioShape, &ioShape})
+                      .OutputShapes({&ioShape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(tilingData.get())
+                      .Build();
+    gert::TilingContext* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+
+    optiling::MaxPoolGradNCHWTiling tiling(context);
+    tiling.inputData.inputFormat = ge::FORMAT_ND;
+    EXPECT_FALSE(tiling.IsCapable());
+}

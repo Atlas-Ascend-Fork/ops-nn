@@ -109,8 +109,16 @@ bool AdaptiveMaxPool3DGradNormalTiling::SetNormalParamsUB()
         maxPoolGradParams.ubCutAxis = TILING_UB_CUT_WO;
         return true;
     }
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                              (std::vector<const char*>{context_->GetNodeName(), "Normal set tiling failed."}));
+    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+        context_->GetNodeName(), "y, x",
+        ("[" + std::to_string(maxPoolGradParams.doDim) + ", " + std::to_string(maxPoolGradParams.hoDim) + ", " +
+         std::to_string(maxPoolGradParams.woDim) + "], [" + std::to_string(maxPoolGradParams.diDim) + ", " +
+         std::to_string(maxPoolGradParams.hiDim) + ", " + std::to_string(maxPoolGradParams.wiDim) + "]")
+            .c_str(),
+        ("The working buffers for one output element exceed the UB capacity (" +
+         std::to_string(maxPoolGradParams.maxUbSize) +
+         " bytes). Please reduce the kernel size or the output size, or use a smaller data type.")
+            .c_str());
     return false;
 }
 

@@ -278,3 +278,124 @@ TEST_F(l2_avgpool2dbackward_test, ascend310P_test_avgpool2dbackwardbackward_glob
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+static void RunAvgPool2dBackwardNegative(const TensorDesc& gradOutput, const TensorDesc& self,
+                                         const vector<int64_t>& kernel, const vector<int64_t>& stride,
+                                         const vector<int64_t>& padding, const TensorDesc& gradInput,
+                                         int8_t cubeMathTypeValue = 1)
+{
+    auto kernel_desc = IntArrayDesc(kernel);
+    auto stride_desc = IntArrayDesc(stride);
+    auto padding_desc = IntArrayDesc(padding);
+    auto ut = OP_API_UT(
+        aclnnAvgPool2dBackward,
+        INPUT(gradOutput, self, kernel_desc, stride_desc, padding_desc, false, false, int64_t{0}, cubeMathTypeValue),
+        OUTPUT(gradInput));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_gradOutput_format_invalid)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NHWC),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {2, 2}, {2, 2}, {0, 0},
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW));
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_self_format_invalid)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NHWC), {2, 2}, {2, 2}, {0, 0},
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW));
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_gradInput_format_invalid)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {2, 2}, {2, 2}, {0, 0},
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NHWC));
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_4d_gradInput_not_nchw)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {2, 2}, {2, 2}, {0, 0},
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCL));
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_dim_mismatch)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {2, 2}, {2, 2}, {0, 0},
+                                 TensorDesc({1, 1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW));
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_gradOutput_negative_dim)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({-1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {2, 2}, {2, 2}, {0, 0},
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW));
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_self_negative_dim)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                                 TensorDesc({-1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {2, 2}, {2, 2}, {0, 0},
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW));
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_gradInput_negative_dim)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {2, 2}, {2, 2}, {0, 0},
+                                 TensorDesc({-1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW));
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_stride_len_invalid)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {2, 2}, {1, 1, 1}, {0, 0},
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW));
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_padding_len_invalid)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {2, 2}, {2, 2}, {0, 0, 0},
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW));
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_cubeMathType_invalid)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {2, 2}, {2, 2}, {0, 0},
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), 4);
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_output_shape_mismatch)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {2, 2}, {2, 2}, {0, 0},
+                                 TensorDesc({1, 2, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW));
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_paddingH_too_large)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 7, 7}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {4, 4}, {2, 2}, {3, 3},
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW));
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_paddingW_too_large)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 8, 7}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {4, 4}, {2, 2}, {0, 3},
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW));
+}
+
+TEST_F(l2_avgpool2dbackward_test, ascend910B2_avgpool2dbackward_dtype_mismatch)
+{
+    RunAvgPool2dBackwardNegative(TensorDesc({1, 1, 8, 8}, ACL_FLOAT16, ACL_FORMAT_NCHW),
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW), {2, 2}, {2, 2}, {0, 0},
+                                 TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW));
+}

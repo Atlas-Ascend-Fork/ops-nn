@@ -147,7 +147,9 @@ protected:
     {
         computeInfo.xDtypeSize = ge::GetSizeByDataType(input_.xDtype);
         if (computeInfo.xDtypeSize == 0) {
-            OP_LOGE(context_->GetNodeName(), "Get xDtype size is 0, not support");
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "x",
+                                                  Ops::Base::ToString(input_.xDtype).c_str(),
+                                                  "the dtype of x is not supported");
             return false;
         }
         computeInfo.vfLen = Ops::Base::GetVRegSize(context_) / computeInfo.xDtypeSize;

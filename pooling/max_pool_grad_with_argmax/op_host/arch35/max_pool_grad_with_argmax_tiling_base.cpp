@@ -99,8 +99,9 @@ ge::graphStatus MaxPoolGradWithArgmaxBaseTiling::GetShapeAttrsInfo()
     inputData.indexDtype = argmaxDtype;
 
     if (gradShape != argmaxShape) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName_, "argmax, grad", "argmax_shape, grad_shape",
-                                               "argmax shape must equal grad shape");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            opName_, "argmax, grad", (Ops::Base::ToString(argmaxShape) + ", " + Ops::Base::ToString(gradShape)).c_str(),
+            "argmax shape must equal grad shape");
         return ge::GRAPH_FAILED;
     }
 
@@ -108,8 +109,9 @@ ge::graphStatus MaxPoolGradWithArgmaxBaseTiling::GetShapeAttrsInfo()
     OP_CHECK_NULL_WITH_CONTEXT(context_, outY);
     auto yShape = Ops::Base::EnsureNotScalar(outY->GetStorageShape());
     if (yShape != xShape) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName_, "y, x", "y_shape, x_shape",
-                                               "output shape must equal input shape");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            opName_, "y, x", (Ops::Base::ToString(yShape) + ", " + Ops::Base::ToString(xShape)).c_str(),
+            "output shape must equal input shape");
         return ge::GRAPH_FAILED;
     }
 
@@ -138,8 +140,7 @@ ge::graphStatus MaxPoolGradWithArgmaxBaseTiling::GetShapeAttrsInfo()
         inputData.wGrad = gradShape.GetDim(DIM_TWO);
         inputData.cGrad = gradShape.GetDim(DIM_THREE);
     } else {
-        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(opName_, "x", inputFormatPtr, "dataFormat must be NCHW or NHWC");
-        return ge::GRAPH_FAILED;
+        inputData.inputFormat = ge::Format::FORMAT_ND;
     }
     if (inputData.inputFormat == ge::Format::FORMAT_NHWC) {
         const gert::TypedContinuousVector<int64_t>* kernelSizePtr = runtimeAttrs->GetListInt(ATTR_INDEX_KSIZE);
@@ -231,7 +232,9 @@ ge::graphStatus MaxPoolGradWithArgmaxBaseTiling::GetShapeAttrsInfo()
             return ge::GRAPH_FAILED;
         }
     } else {
-        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(opName_, "x", "unknown", "dataFormat must be NCHW or NHWC");
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(opName_, "x",
+                                                std::to_string(static_cast<int32_t>(inputData.inputFormat)).c_str(),
+                                                "dataFormat must be NCHW or NHWC");
         return ge::GRAPH_FAILED;
     }
 
@@ -264,8 +267,9 @@ ge::graphStatus MaxPoolGradWithArgmaxBaseTiling::GetShapeAttrsInfo()
     }
 
     if (!CheckGradShape(inputData, padModeStr)) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName_, "grad", "grad_shape",
-                                               "grad shape is invalid for the given padMode and kernel/stride config");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            opName_, "grad", "grad_shape",
+            ("grad shape is invalid for the given padMode and kernel/stride config, padMode is " + padModeStr).c_str());
         return ge::GRAPH_FAILED;
     }
 

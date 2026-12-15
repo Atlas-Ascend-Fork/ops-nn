@@ -120,7 +120,8 @@ static ge::graphStatus GetShapeAndDtype(gert::TilingContext* context_, Pool3DInp
     OPS_CHECK_NULL_WITH_CONTEXT(context_, inputDesc);
     auto dtype = inputDesc->GetDataType();
     if (IsInvalidType(dtype)) {
-        VECTOR_INNER_ERR_REPORT_TILIING(context_->GetNodeName(), "AvgPool3D: invalid dtype");
+        VECTOR_INNER_ERR_REPORT_TILIING(context_->GetNodeName(), "AvgPool3D: invalid dtype %d",
+                                        static_cast<int32_t>(dtype));
         return ge::GRAPH_FAILED;
     }
     inputData.dtypeSize = ge::GetSizeByDataType(dtype);
@@ -150,7 +151,8 @@ static ge::graphStatus GetShapeAndDtype(gert::TilingContext* context_, Pool3DInp
         inputData.channels = inputShape.GetDim(commInfo.cDim);
     } else {
         VECTOR_INNER_ERR_REPORT_TILIING(context_->GetNodeName(),
-                                        "AvgPool3D: only support NCDHW and NDHWC, not support format.");
+                                        "AvgPool3D: format %d is not supported, only NCDHW and NDHWC are supported.",
+                                        static_cast<int32_t>(inputData.inputFormat));
         return ge::GRAPH_FAILED;
     }
     inputData.inputShape = {inputShape.GetDim(commInfo.dDim), inputShape.GetDim(commInfo.hDim),
@@ -166,10 +168,11 @@ static ge::graphStatus GetStrideInfo(gert::TilingContext* context_, const gert::
     auto stride = runtimeAttrs->GetListInt(STRIDE_POS);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, stride);
     auto strideDim = stride->GetSize();
-    OP_TILING_CHECK(strideDim != ONE_DIMS && strideDim != DHW_DIMS && strideDim != NCDHW_DIMS,
-                    VECTOR_INNER_ERR_REPORT_TILIING(context_, "AvgPool3D: stride must have %d, %d, or %d elements ",
-                                                    ONE_DIMS, DHW_DIMS, NCDHW_DIMS),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        strideDim != ONE_DIMS && strideDim != DHW_DIMS && strideDim != NCDHW_DIMS,
+        VECTOR_INNER_ERR_REPORT_TILIING(context_, "AvgPool3D: stride must have %d, %d, or %d elements, but got %zu ",
+                                        ONE_DIMS, DHW_DIMS, NCDHW_DIMS, strideDim),
+        return ge::GRAPH_FAILED);
 
     int64_t dStride = 1;
     int64_t hStride = 1;
@@ -204,11 +207,11 @@ static ge::graphStatus GetKernelKsizeInfo(gert::TilingContext* context_, const g
     auto kernelSize = runtimeAttrs->GetListInt(KERNEL_POS);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, kernelSize);
     auto kSzieDim = kernelSize->GetSize();
-    OP_TILING_CHECK(
-        kSzieDim != ONE_DIMS && kSzieDim != DHW_DIMS && kSzieDim != NCDHW_DIMS,
-        VECTOR_INNER_ERR_REPORT_TILIING(context_, "AvgPool3D: kernel_size must have %d, %d, or %d elements ", ONE_DIMS,
-                                        DHW_DIMS, NCDHW_DIMS),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(kSzieDim != ONE_DIMS && kSzieDim != DHW_DIMS && kSzieDim != NCDHW_DIMS,
+                    VECTOR_INNER_ERR_REPORT_TILIING(
+                        context_, "AvgPool3D: kernel_size must have %d, %d, or %d elements, but got %zu ", ONE_DIMS,
+                        DHW_DIMS, NCDHW_DIMS, kSzieDim),
+                    return ge::GRAPH_FAILED);
     int64_t dKernelSize = 1;
     int64_t hKernelSize = 1;
     int64_t wKernelSize = 1;

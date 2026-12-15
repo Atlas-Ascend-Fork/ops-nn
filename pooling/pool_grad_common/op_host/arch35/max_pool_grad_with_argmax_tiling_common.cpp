@@ -39,7 +39,8 @@ ge::graphStatus MaxPoolGradWithArgmaxTilingCommon::GetPlatformInfo()
         hardwareData.ubSize = static_cast<int64_t>(ubSizePlatform);
     }
 
-    OP_TILING_CHECK(hardwareData.coreNum == 0, CUBE_INNER_ERR_REPORT(context_, "coreNum is 0"),
+    OP_TILING_CHECK(hardwareData.coreNum == 0,
+                    CUBE_INNER_ERR_REPORT(context_, "coreNum is 0, but expected greater than 0"),
                     return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -49,27 +50,27 @@ void MaxPoolGradWithArgmaxTilingCommon::PrintInputData() const
     OP_LOGD("MaxPoolGradWithArgmaxTilingCommon", "[MaxPoolGradWithArgmax] PrintInputData start running");
 
     std::ostringstream info;
-    info << "inputData.hPad: " << inputData.hPad << std::endl;
-    info << "inputData.wPad: " << inputData.wPad << std::endl;
-    info << "inputData.hKernel: " << inputData.hKernel << std::endl;
-    info << "inputData.wKernel: " << inputData.wKernel << std::endl;
-    info << "inputData.hStride: " << inputData.hStride << std::endl;
-    info << "inputData.wStride: " << inputData.wStride << std::endl;
-    info << "inputData.hDilation: " << inputData.hDilation << std::endl;
-    info << "inputData.wDilation: " << inputData.wDilation << std::endl;
-    info << "inputData.ceilMode: " << inputData.ceilMode << std::endl;
-    info << "inputData.inputDtype: " << inputData.inputDtype << std::endl;
-    info << "inputData.indexDtype: " << inputData.indexDtype << std::endl;
-    info << "inputData.nGrad: " << inputData.nGrad << std::endl;
-    info << "inputData.cGrad: " << inputData.cGrad << std::endl;
-    info << "inputData.hGrad: " << inputData.hGrad << std::endl;
-    info << "inputData.wGrad: " << inputData.wGrad << std::endl;
-    info << "inputData.nX: " << inputData.nX << std::endl;
-    info << "inputData.cX: " << inputData.cX << std::endl;
-    info << "inputData.hX: " << inputData.hX << std::endl;
-    info << "inputData.wX: " << inputData.wX << std::endl;
-    info << "inputData.inputFormat: " << inputData.inputFormat << std::endl;
-    info << "inputData.isInt32Meet: " << inputData.isInt32Meet << std::endl;
+    info << "inputData.hPad: " << inputData.hPad << "; ";
+    info << "inputData.wPad: " << inputData.wPad << "; ";
+    info << "inputData.hKernel: " << inputData.hKernel << "; ";
+    info << "inputData.wKernel: " << inputData.wKernel << "; ";
+    info << "inputData.hStride: " << inputData.hStride << "; ";
+    info << "inputData.wStride: " << inputData.wStride << "; ";
+    info << "inputData.hDilation: " << inputData.hDilation << "; ";
+    info << "inputData.wDilation: " << inputData.wDilation << "; ";
+    info << "inputData.ceilMode: " << inputData.ceilMode << "; ";
+    info << "inputData.inputDtype: " << inputData.inputDtype << "; ";
+    info << "inputData.indexDtype: " << inputData.indexDtype << "; ";
+    info << "inputData.nGrad: " << inputData.nGrad << "; ";
+    info << "inputData.cGrad: " << inputData.cGrad << "; ";
+    info << "inputData.hGrad: " << inputData.hGrad << "; ";
+    info << "inputData.wGrad: " << inputData.wGrad << "; ";
+    info << "inputData.nX: " << inputData.nX << "; ";
+    info << "inputData.cX: " << inputData.cX << "; ";
+    info << "inputData.hX: " << inputData.hX << "; ";
+    info << "inputData.wX: " << inputData.wX << "; ";
+    info << "inputData.inputFormat: " << inputData.inputFormat << "; ";
+    info << "inputData.isInt32Meet: " << inputData.isInt32Meet << "; ";
 
     OP_LOGI("MaxPoolGradWithArgmaxBase", "%s", info.str().c_str());
 }

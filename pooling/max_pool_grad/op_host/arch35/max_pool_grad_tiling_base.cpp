@@ -129,7 +129,7 @@ bool MaxPoolGradTilingBase::CheckInputShape()
         OP_CHECK_IF(xDimVal == 0,
                     OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                         context_->GetNodeName(), "x", std::to_string(xDimVal).c_str(),
-                        ("the dim" + std::to_string(i) + " of x should not be 0").c_str()),
+                        ("the dim " + std::to_string(i) + " of x should not be 0").c_str()),
                     return false);
     }
 

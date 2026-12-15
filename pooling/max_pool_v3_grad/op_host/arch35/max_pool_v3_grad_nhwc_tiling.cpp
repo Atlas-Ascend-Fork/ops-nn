@@ -495,7 +495,8 @@ ge::graphStatus MaxPoolV3GradNHWCSmallKernelTiling::GetShapeAttrsInfo()
 bool MaxPoolV3GradNHWCSmallKernelTiling::IsCapable()
 {
     if (nhwcInputData_.inputFormat != ge::Format::FORMAT_NHWC) {
-        OP_LOGW(context_->GetNodeName(), "inputFormat invalid, expected NHWC");
+        OP_LOGW(context_->GetNodeName(), "inputFormat invalid: %d, expected NHWC(%d)",
+                static_cast<int32_t>(nhwcInputData_.inputFormat), static_cast<int32_t>(ge::Format::FORMAT_NHWC));
         return false;
     }
 
@@ -504,7 +505,9 @@ bool MaxPoolV3GradNHWCSmallKernelTiling::IsCapable()
         nhwcInputData_.inputDtype != ge::DT_UINT8 && nhwcInputData_.inputDtype != ge::DT_INT16 &&
         nhwcInputData_.inputDtype != ge::DT_UINT16 && nhwcInputData_.inputDtype != ge::DT_INT32 &&
         nhwcInputData_.inputDtype != ge::DT_INT64) {
-        OP_LOGI(context_->GetNodeName(), "dtype %d not supported by nhwc fast path",
+        OP_LOGI(context_->GetNodeName(),
+                "dtype %d not supported by nhwc fast path, supported dtypes are DT_FLOAT, DT_FLOAT16, DT_BF16, "
+                "DT_INT8, DT_UINT8, DT_INT16, DT_UINT16, DT_INT32, DT_INT64",
                 static_cast<int32_t>(nhwcInputData_.inputDtype));
         return false;
     }
@@ -528,7 +531,7 @@ bool MaxPoolV3GradNHWCSmallKernelTiling::IsCapable()
 
     int64_t batchSize = nhwcBase_.GetBaseData().hProBatchSize * nhwcBase_.GetBaseData().wProBatchSize;
     if (batchSize >= BATCH_LIMIT) {
-        OP_LOGI(context_->GetNodeName(), "batch size too large: %ld", batchSize);
+        OP_LOGI(context_->GetNodeName(), "batch size too large: %ld, limit %ld", batchSize, BATCH_LIMIT);
         return false;
     }
 

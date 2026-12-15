@@ -459,36 +459,36 @@ void AdaptiveAvgPool3dGradTilingSmallKernel::PrintSplitData() const
 
     std::ostringstream info;
     info << "baseData.availableUb: " << baseData.availableUb << ", inputNCSize: " << baseData.inputNCSize
-         << ", totalCoreNum: " << baseData.totalCoreNum << std::endl;
+         << ", totalCoreNum: " << baseData.totalCoreNum << "; ";
 
-    info << "splitData.highAxisInner: " << splitData.highAxisInner << std::endl;
-    info << "splitData.highAxisTail: " << splitData.highAxisTail << std::endl;
-    info << "splitData.highAxisOuter: " << splitData.highAxisOuter << std::endl;
+    info << "splitData.highAxisInner: " << splitData.highAxisInner << "; ";
+    info << "splitData.highAxisTail: " << splitData.highAxisTail << "; ";
+    info << "splitData.highAxisOuter: " << splitData.highAxisOuter << "; ";
 
-    info << "splitData.dOutputInner: " << splitData.dOutputInner << std::endl;
-    info << "splitData.dOutputTail: " << splitData.dOutputTail << std::endl;
-    info << "splitData.dOutputOuter: " << splitData.dOutputOuter << std::endl;
+    info << "splitData.dOutputInner: " << splitData.dOutputInner << "; ";
+    info << "splitData.dOutputTail: " << splitData.dOutputTail << "; ";
+    info << "splitData.dOutputOuter: " << splitData.dOutputOuter << "; ";
 
-    info << "splitData.hOutputInner: " << splitData.hOutputInner << std::endl;
-    info << "splitData.hOutputTail: " << splitData.hOutputTail << std::endl;
-    info << "splitData.hOutputOuter: " << splitData.hOutputOuter << std::endl;
+    info << "splitData.hOutputInner: " << splitData.hOutputInner << "; ";
+    info << "splitData.hOutputTail: " << splitData.hOutputTail << "; ";
+    info << "splitData.hOutputOuter: " << splitData.hOutputOuter << "; ";
 
-    info << "splitData.wOutputInner: " << splitData.wOutputInner << std::endl;
-    info << "splitData.wOutputTail: " << splitData.wOutputTail << std::endl;
-    info << "splitData.wOutputOuter: " << splitData.wOutputOuter << std::endl;
+    info << "splitData.wOutputInner: " << splitData.wOutputInner << "; ";
+    info << "splitData.wOutputTail: " << splitData.wOutputTail << "; ";
+    info << "splitData.wOutputOuter: " << splitData.wOutputOuter << "; ";
 
-    info << "splitData.normalCoreProcessNum: " << splitData.normalCoreProcessNum << std::endl;
-    info << "splitData.tailCoreProcessNum: " << splitData.tailCoreProcessNum << std::endl;
-    info << "splitData.usedCoreNum: " << splitData.usedCoreNum << std::endl;
-    info << "splitData.totalBaseBlockNum: " << splitData.totalBaseBlockNum << std::endl;
+    info << "splitData.normalCoreProcessNum: " << splitData.normalCoreProcessNum << "; ";
+    info << "splitData.tailCoreProcessNum: " << splitData.tailCoreProcessNum << "; ";
+    info << "splitData.usedCoreNum: " << splitData.usedCoreNum << "; ";
+    info << "splitData.totalBaseBlockNum: " << splitData.totalBaseBlockNum << "; ";
 
-    info << "splitData.inputQueBufferSize: " << splitData.inputQueBufferSize << std::endl;
-    info << "splitData.transQueBufferSize: " << splitData.transQueBufferSize << std::endl;
-    info << "splitData.transOutQueBufferSize: " << splitData.transOutQueBufferSize << std::endl;
-    info << "splitData.totalBufferSize: " << splitData.totalBufferSize << std::endl;
+    info << "splitData.inputQueBufferSize: " << splitData.inputQueBufferSize << "; ";
+    info << "splitData.transQueBufferSize: " << splitData.transQueBufferSize << "; ";
+    info << "splitData.transOutQueBufferSize: " << splitData.transOutQueBufferSize << "; ";
+    info << "splitData.totalBufferSize: " << splitData.totalBufferSize << "; ";
 
     info << "highAxisPadding: " << highAxisPadding << ", highAxisValidRate: " << highAxisValidRate
-         << ", ubUseRate: " << ubUseRate << ", coreUseRate: " << coreUseRate << std::endl;
+         << ", ubUseRate: " << ubUseRate << ", coreUseRate: " << coreUseRate << "; ";
 
     OP_LOGI("AdaptiveAvgPool3dGradNCDHW", "%s", info.str().c_str());
 }

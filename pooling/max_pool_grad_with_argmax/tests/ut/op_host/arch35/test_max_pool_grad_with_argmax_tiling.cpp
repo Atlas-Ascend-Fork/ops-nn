@@ -425,3 +425,16 @@ TEST_F(MaxPoolGradWithArgmaxTiling, MaxPoolGradWithArgmaxTiling_InvalidStridesLe
     ExecuteTestCase(xShape, yShape, gradShape, argmaxShape, ksize, strides, "SAME", ge::DT_FLOAT16, ge::DT_INT64, false,
                     "NHWC", 0UL, ge::GRAPH_FAILED);
 }
+
+TEST_F(MaxPoolGradWithArgmaxTiling, MaxPoolGradWithArgmaxTiling_InvalidFormat)
+{
+    gert::StorageShape xShape = {{2, 2, 3911, 2}, {2, 2, 3911, 2}};
+    gert::StorageShape yShape = xShape;
+    gert::StorageShape argmaxShape = {{2, 2, 1955, 1}, {2, 2, 1955, 1}};
+    gert::StorageShape gradShape = {{2, 2, 1955, 1}, {2, 2, 1955, 1}};
+    std::vector<int64_t> ksize = {1, 1, 2, 2};
+    std::vector<int64_t> strides = {1, 1, 2, 366};
+    std::string pads = "VALID";
+    ExecuteTestCase(xShape, yShape, gradShape, argmaxShape, ksize, strides, pads, ge::DT_FLOAT, ge::DT_INT32, false,
+                    "NCDHW", 0, ge::GRAPH_FAILED);
+}

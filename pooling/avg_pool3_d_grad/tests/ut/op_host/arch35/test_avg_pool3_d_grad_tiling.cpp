@@ -468,3 +468,23 @@ TEST_F(AvgPool3DGradTiling, simt_overlap_divisor)
     RunTiling(origInput, gradsShape, outputShape, {4, 4, 4}, {4, 4, 4}, {0, 0, 0}, false, false, 5, "NDHWC",
               ge::DT_FLOAT, 4370);
 }
+
+TEST_F(AvgPool3DGradTiling, ndhwc_probatch_over_limit_falls_back)
+{
+    vector<int64_t> origInput = {1, 23, 23, 23, 4};
+    gert::StorageShape gradsShape = {{1, 16, 16, 16, 4}, {1, 16, 16, 16, 4}};
+    gert::StorageShape outputShape = {{1, 23, 23, 23, 4}, {1, 23, 23, 23, 4}};
+    RunTiling(origInput, gradsShape, outputShape, {8, 8, 8}, {1, 1, 1}, {0, 0, 0}, false, true, 0, "NDHWC",
+              ge::DT_FLOAT, 2322);
+}
+
+// ==================== CheckGradValid: ksize/stride 非正 ====================
+
+// strides 中出现 0: IsKernelStrideValid 失败, CheckGradValid 拒绝。
+TEST_F(AvgPool3DGradTiling, base_invalid_stride_zero)
+{
+    gert::StorageShape gradsShape = {{1, 15, 2, 17, 1}, {1, 15, 2, 17, 1}};
+    gert::StorageShape outputShape = {{15, 9, 16, 1}, {15, 9, 16, 1}};
+    RunMixedRankBaseCheck({15, 9, 16, 1}, gradsShape, outputShape, {5, 4, 1}, {0, 1, 1}, {1, 2, 0}, true, "NCDHW",
+                          ge::GRAPH_FAILED);
+}

@@ -204,7 +204,8 @@ ge::graphStatus AdaptiveAvgPool2dSmallKernelTiling::SearchUbFactor()
     }
     BinarySearch(computeInfo_.woFactor);
 
-    OP_LOGD(context_->GetNodeName(), "hoFactor = %lu, woFactor = %lu", computeInfo_.hoFactor, computeInfo_.woFactor);
+    OP_LOGD(context_->GetNodeName(), "SearchUbFactor: hoFactor = %lu, woFactor = %lu", computeInfo_.hoFactor,
+            computeInfo_.woFactor);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -221,7 +222,8 @@ ge::graphStatus AdaptiveAvgPool2dSmallKernelTiling::SearchOuter()
     }
     SearchOuterSingle(computeInfo_.woFactor);
 
-    OP_LOGD(context_->GetNodeName(), "hoFactor = %lu, woFactor = %lu", computeInfo_.hoFactor, computeInfo_.woFactor);
+    OP_LOGD(context_->GetNodeName(), "SearchOuter: hoFactor = %lu, woFactor = %lu", computeInfo_.hoFactor,
+            computeInfo_.woFactor);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -233,7 +235,7 @@ ge::graphStatus AdaptiveAvgPool2dSmallKernelTiling::InitUbFactor()
     if (kernelW <= 0 || kernelH <= 0) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(opName_, "kernelHMax, kernelWMax",
                                                (std::to_string(kernelH) + ", " + std::to_string(kernelW)).c_str(),
-                                               "Kernel size <= 0, not support");
+                                               "Kernel size must be greater than 0");
         return ge::GRAPH_FAILED;
     }
 

@@ -162,10 +162,7 @@ static bool GetAvgPool3DPads(const InferShapeContext* context, const AvgPool3DIn
 {
     const auto runtime_attrs = context->GetAttrs();
     OP_CHECK_IF(runtime_attrs == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context->GetNodeName(),
-                                              "runtime_attrs is null; shape/type inference cannot continue"})),
+                OP_LOGE(context->GetNodeName(), "runtime_attrs is null; shape/type inference cannot continue"),
                 return false);
     const auto pads_list = runtime_attrs->GetAttrPointer<gert::ContinuousVector>(pads_idx);
     OP_CHECK_IF(
@@ -213,7 +210,9 @@ static bool GetAvgPool3DPads(const InferShapeContext* context, const AvgPool3DIn
     bool negative_pad = std::any_of(pads_list_data, pads_list_data + pads_list->GetSize(),
                                     [](int64_t val) -> bool { return val < 0; });
     if (negative_pad) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("AvgPool3D", "Value of pads", "negative value found",
+        auto negIt = std::find_if(pads_list_data, pads_list_data + pads_list->GetSize(),
+                                  [](int64_t val) { return val < 0; });
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("AvgPool3D", "Value of pads", std::to_string(*negIt).c_str(),
                                               "each element of pads must be >= 0");
         return false;
     }
@@ -225,10 +224,7 @@ static bool GetStridesForAvgPool3D(const InferShapeContext* context, ge::Format 
 {
     const auto runtime_attrs = context->GetAttrs();
     OP_CHECK_IF(runtime_attrs == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context->GetNodeName(),
-                                              "runtime_attrs is null; shape/type inference cannot continue"})),
+                OP_LOGE(context->GetNodeName(), "runtime_attrs is null; shape/type inference cannot continue"),
                 return false);
 
     const auto strides_list = runtime_attrs->GetAttrPointer<gert::ContinuousVector>(kAvgPool3DStridesIdx);
@@ -279,10 +275,7 @@ static bool GetKSize(const InferShapeContext* context, ge::Format x_format, AvgP
 {
     const auto runtime_attrs = context->GetAttrs();
     OP_CHECK_IF(runtime_attrs == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context->GetNodeName(),
-                                              "runtime_attrs is null; shape/type inference cannot continue"})),
+                OP_LOGE(context->GetNodeName(), "runtime_attrs is null; shape/type inference cannot continue"),
                 return false);
 
     const auto ksize_list = runtime_attrs->GetAttrPointer<gert::ContinuousVector>(kAvgPool3DKSizeIdx);
@@ -409,29 +402,20 @@ static bool ResolveAvgPool3DFormat(const InferShapeContext* context, ge::Format 
     }
     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("AvgPool3D", "data_format", data_format,
                                           "The value of data_format should be NDHWC or NCDHW when format is ND");
-    REPORT_PREDEFINED_ERR_MSG("EZ0026",
-                              (std::vector<const char*>{"param_name", "op_name", "incorrect_value", "reason"}),
-                              (std::vector<const char*>{"data_format", "AvgPool3D", data_format,
-                                                        "The value of data_format should be NDHWC or NCDHW when "
-                                                        "format is ND"}));
     return false;
 }
 
 static ge::graphStatus InferShapeForAvgPool3D(InferShapeContext* context)
 {
     if (context == nullptr) {
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{"AvgPool3D", "context is null"}));
+        OP_LOGE("AvgPool3D", "context is null");
         return ge::GRAPH_FAILED;
     }
     const auto op_name = context->GetNodeName() == nullptr ? "AvgPool3D" : context->GetNodeName();
 
     const auto runtime_attrs = context->GetAttrs();
     OP_CHECK_IF(runtime_attrs == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context->GetNodeName(),
-                                              "runtime_attrs is null; shape/type inference cannot continue"})),
+                OP_LOGE(context->GetNodeName(), "runtime_attrs is null; shape/type inference cannot continue"),
                 return ge::GRAPH_FAILED);
     const auto ceil_mode = runtime_attrs->GetAttrPointer<bool>(kAvgPool3DCeilModeIdx);
     OP_CHECK_IF(ceil_mode == nullptr,
@@ -450,12 +434,9 @@ static ge::graphStatus InferShapeForAvgPool3D(InferShapeContext* context)
     }
 
     const auto y_shape = context->GetOutputShape(0);
-    OP_CHECK_IF(
-        y_shape == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{context->GetNodeName(),
-                                                            "y_shape is null; shape/type inference cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(y_shape == nullptr,
+                OP_LOGE(context->GetNodeName(), "y_shape is null; shape/type inference cannot continue"),
+                return ge::GRAPH_FAILED);
 
     const auto x_shape = context->GetInputShape(0);
     OPS_CHECK_NULL_WITH_CONTEXT(context, x_shape);
@@ -465,12 +446,9 @@ static ge::graphStatus InferShapeForAvgPool3D(InferShapeContext* context)
     }
 
     const auto y_desc = context->GetOutputDesc(0);
-    OP_CHECK_IF(
-        y_desc == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(), "y_desc is null; shape/type inference cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(y_desc == nullptr,
+                OP_LOGE(context->GetNodeName(), "y_desc is null; shape/type inference cannot continue"),
+                return ge::GRAPH_FAILED);
     ge::Format y_format = ge::FORMAT_ND;
     if (!ResolveAvgPool3DFormat(context, y_desc->GetOriginFormat(), y_format)) {
         return ge::GRAPH_FAILED;

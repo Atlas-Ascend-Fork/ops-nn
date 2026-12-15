@@ -240,3 +240,46 @@ TEST_F(AvgPoolGradInfershape, infer_shape_null_context)
     auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("AvgPoolGrad")->infer_shape;
     ASSERT_EQ(inferShapeFunc(nullptr), ge::GRAPH_FAILED);
 }
+
+TEST_F(AvgPoolGradInfershape, infer_shape_null_output_shape)
+{
+    std::vector<int32_t> inputShapeData = {2, 3, 4, 4};
+    int64_t input0Size = static_cast<int64_t>(inputShapeData.size());
+    gert::StorageShape gradShape = {{2, 3, 4, 4}, {2, 3, 4, 4}};
+    gert::StorageShape outputShape = {{}, {}};
+
+    size_t totalSize = 0;
+    auto tensorHolder = gert::Tensor::CreateFollowing(input0Size, ge::DT_INT32, totalSize);
+    auto tensor = reinterpret_cast<gert::Tensor*>(tensorHolder.get());
+    tensor->MutableStorageShape().AppendDim(input0Size);
+    tensor->MutableOriginShape().AppendDim(input0Size);
+    tensor->SetOriginFormat(ge::FORMAT_ND);
+    tensor->SetStorageFormat(ge::FORMAT_ND);
+    (void)memcpy_s(tensor->GetData<uint8_t>(), totalSize - sizeof(gert::Tensor), inputShapeData.data(),
+                   inputShapeData.size() * sizeof(int32_t));
+
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType("AvgPoolGrad")
+                      .NodeIoNum(INPUT_NUM, OUTPUT_NUM)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({tensor, &gradShape})
+                      .OutputShapes({&outputShape})
+                      .NodeAttrs({{"ksize", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 2, 2})},
+                                  {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 2, 2})},
+                                  {"padding", Ops::NN::AnyValue::CreateFrom<std::string>("SAME")},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")}})
+                      .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    auto chain = const_cast<gert::Chain*>(context->GetOutput(0));
+    ASSERT_NE(chain, nullptr);
+    chain->GetValue<void*>() = nullptr;
+    ASSERT_EQ(context->GetOutputShape(0), nullptr);
+
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("AvgPoolGrad")->infer_shape;
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}

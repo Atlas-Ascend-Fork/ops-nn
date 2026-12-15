@@ -30,6 +30,7 @@
 #include "platform/platform_infos_def.h"
 #include "platform/platform_info.h"
 #include "../../../../op_kernel/arch35/adaptive_avg_pool2d_grad_struct.h"
+#include "../../../../op_host/arch35/adaptive_avg_pool2d_grad_base_tiling.h"
 
 using namespace std;
 using namespace ge;
@@ -647,4 +648,61 @@ TEST_F(AdaptiveAvgPool2dGradTilingTest, small_kernel_more_irregular_shapes_smoke
         ExecuteAdaptiveAvgPool2dGradTilingKeyCase(item.yGradShape, item.xShape, item.dtype, item.format,
                                                   item.expectTilingKey);
     }
+}
+// ============ GetPlatformInfo 走 compileInfo 分支防护用例 ============
+
+static void NullTilingInputSlot(gert::TilingContext* context, size_t offset)
+{
+    auto nodeInfo = context->GetComputeNodeInfo();
+    size_t index = nodeInfo->GetInputsNum() + nodeInfo->GetOutputsNum() + offset;
+    auto chain = const_cast<gert::Chain*>(context->GetInput(index));
+    ASSERT_NE(chain, nullptr);
+    chain->GetValue<void*>() = nullptr;
+}
+
+// platformInfo 为空但 compileInfo 有效: GetPlatformInfo 从 compileInfo 取值成功后打印日志并返回成功。
+TEST_F(AdaptiveAvgPool2dGradTilingTest, base_get_platform_info_from_compile_info)
+{
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(COMPILE_INFO_STRING.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    AdaptiveAvgPool2dGradCompileInfo compileInfo;
+    PrepareAdaptiveAvgPool2dGradCompileInfo(compileInfo, platformInfo);
+
+    gert::StorageShape yGradShape = MakeStorageShape({1, 4, 8, 8});
+    gert::StorageShape xShape = MakeStorageShape({1, 4, 16, 16});
+    gert::StorageShape xGradShape = MakeStorageShape({1, 4, 16, 16});
+    auto tilingData = gert::TilingData::CreateCap(4096);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    ASSERT_NE(tilingData, nullptr);
+    ASSERT_NE(workspace, nullptr);
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(TEST_OP_TYPE)
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::Format::FORMAT_RESERVED)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::Format::FORMAT_RESERVED)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::Format::FORMAT_RESERVED)
+                      .InputShapes({&yGradShape, &xShape})
+                      .OutputShapes({&xGradShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeAttrs({{"output_size", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 4, 16, 16})}})
+                      .TilingData(tilingData.get())
+                      .Workspace(workspace)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext, nullptr);
+    NullTilingInputSlot(tilingContext, 1);
+    ASSERT_EQ(tilingContext->GetPlatformInfo(), nullptr);
+    ASSERT_NE(tilingContext->GetCompileInfo(), nullptr);
+
+    optiling::AdaptiveAvgPool2dGradTilingBase tiling(tilingContext);
+    EXPECT_EQ(tiling.GetPlatformInfo(), ge::GRAPH_SUCCESS);
 }

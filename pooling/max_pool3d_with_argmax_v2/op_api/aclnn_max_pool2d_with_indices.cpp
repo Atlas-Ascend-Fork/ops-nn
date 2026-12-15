@@ -19,6 +19,7 @@
 #include "aclnn_kernels/cast.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "opdev/op_log.h"
+#include "op_common/log/log.h"
 #include "opdev/op_dfx.h"
 #include "opdev/common_types.h"
 #include "opdev/data_type_utils.h"
@@ -135,18 +136,23 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* out, const a
 static bool CheckFormat(const aclTensor* self, const aclTensor* out)
 {
     if (self->GetStorageFormat() != out->GetStorageFormat()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of input and output should be same, self [%s], out [%s].",
-                op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
+        std::string formatMsg = op::ToString(self->GetStorageFormat()).GetString() + std::string(" and ") +
+                                op::ToString(out->GetStorageFormat()).GetString();
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnMaxPool2dWithIndicesGetWorkspaceSize", "self and out",
+                                                formatMsg.c_str(), "format of self and out should be the same");
         return false;
     }
 
     // 如果输入格式是私有格式，记录日志，直接报错
     OP_CHECK(!op::IsPrivateFormat(self->GetStorageFormat()),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only support NCHW or CHW"), return false);
+             OP_LOGE_FOR_INVALID_FORMAT("aclnnMaxPool2dWithIndicesGetWorkspaceSize", "self",
+                                        op::ToString(self->GetStorageFormat()).GetString(), "NCHW or CHW"),
+             return false);
 
     // 仅支持NCHW、CHW
     if (self->GetViewShape().GetDimNum() != DIMENTION_3 && self->GetViewShape().GetDimNum() != DIMENTION_4) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "3D or 4D tensor expected for inputs");
+        OP_LOGE_FOR_INVALID_SHAPEDIM("aclnnMaxPool2dWithIndicesGetWorkspaceSize", "self",
+                                     (std::to_string(self->GetViewShape().GetDimNum()) + "D").c_str(), "3D or 4D");
         return false;
     }
 
@@ -157,7 +163,8 @@ static bool CheckFormat(const aclTensor* self, const aclTensor* out)
 static inline bool CheckAttrSize1Or2(const aclIntArray* param)
 {
     if ((param->Size() != 1) && (param->Size() != SIZE_2)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "param size must be a single int, or a tuple of two ints");
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPool2dWithIndicesGetWorkspaceSize", "param",
+                                     std::to_string(param->Size()).c_str(), "1 or 2");
         return false;
     }
     return true;
@@ -167,7 +174,8 @@ static inline bool CheckAttrSize1Or2(const aclIntArray* param)
 static inline bool CheckAttrSize0Or1Or2(const aclIntArray* param)
 {
     if ((param->Size() != 0) && (param->Size() != 1) && (param->Size() != SIZE_2)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "param size must be a single int, or a tuple of two ints");
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPool2dWithIndicesGetWorkspaceSize", "param",
+                                     std::to_string(param->Size()).c_str(), "0, 1 or 2");
         return false;
     }
     return true;
@@ -235,9 +243,9 @@ static bool CheckOutAndIndicesShape(const aclTensor* self, int64_t kH, int64_t k
     const int64_t width = self->GetViewShape().GetDim(widthIdx);
 
     OP_CHECK(((nInputPlane != 0) && (height != 0) && (width != 0)),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                     "Expected tensor with optional 0 dim batch size, but got nInputPlane:%ld, height:%ld, width:%ld",
-                     nInputPlane, height, width),
+             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                 "aclnnMaxPool2dWithIndicesGetWorkspaceSize", "self", op::ToString(self->GetViewShape()).GetString(),
+                 "nInputPlane, height and width should be non-zero, only batch dim may be 0"),
              return false);
 
     const int64_t outHeight = PoolingOutShape(height, kH, padH, padH, dH, dilationH, ceilMode);
@@ -273,10 +281,11 @@ static bool CheckOutAndIndicesShape(const aclTensor* self, int64_t kH, int64_t k
             // ND场景下，推导出的Indices的shape与输出Out的shape相等
             if (calcOutShape.GetShapeSize() * sizeof(int32_t) >
                 indices->GetViewShape().GetShapeSize() * sizeof(int8_t)) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                        "calIndicesShapeSize should be smaller than indicesShapeSize, but got calIndicesShapeSize:%ld, "
-                        "indices:%ld ",
-                        calcOutShape.GetShapeSize(), indices->GetViewShape().GetShapeSize());
+                OP_LOGE_FOR_INVALID_SHAPESIZE(
+                    "aclnnMaxPool2dWithIndicesGetWorkspaceSize", "indices",
+                    std::to_string(indices->GetViewShape().GetShapeSize()).c_str(),
+                    ("at least " + std::to_string(calcOutShape.GetShapeSize() * static_cast<int64_t>(sizeof(int32_t))))
+                        .c_str());
                 return false;
             }
         }
@@ -287,50 +296,54 @@ static bool CheckShape(const aclTensor* self, const aclIntArray* kernelSize, con
                        const aclIntArray* padding, const aclIntArray* dilation, bool ceilMode, aclTensor* out,
                        aclTensor* indices, bool isMask, bool isMask2ND)
 {
-    OP_CHECK(
-        CheckAttrSize1Or2(kernelSize),
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The size of kernelSize must be one or two, but got %zu.", kernelSize->Size()),
-        return false);
-    OP_CHECK(
-        CheckAttrSize0Or1Or2(stride),
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The size of stride must be zero, one or two, but got %zu.", stride->Size()),
-        return false);
-    OP_CHECK(CheckAttrSize1Or2(padding),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The size of padding must be one or two, but got %zu.", padding->Size()),
+    OP_CHECK(CheckAttrSize1Or2(kernelSize),
+             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPool2dWithIndicesGetWorkspaceSize", "kernelSize",
+                                          std::to_string(kernelSize->Size()).c_str(), "1 or 2"),
              return false);
-    OP_CHECK(
-        CheckAttrSize1Or2(dilation),
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The size of dilation must be one or two, but got %zu.", dilation->Size()),
-        return false);
+    OP_CHECK(CheckAttrSize0Or1Or2(stride),
+             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPool2dWithIndicesGetWorkspaceSize", "stride",
+                                          std::to_string(stride->Size()).c_str(), "0, 1 or 2"),
+             return false);
+    OP_CHECK(CheckAttrSize1Or2(padding),
+             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPool2dWithIndicesGetWorkspaceSize", "padding",
+                                          std::to_string(padding->Size()).c_str(), "1 or 2"),
+             return false);
+    OP_CHECK(CheckAttrSize1Or2(dilation),
+             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPool2dWithIndicesGetWorkspaceSize", "dilation",
+                                          std::to_string(dilation->Size()).c_str(), "1 or 2"),
+             return false);
 
     // 校验kernel的值
     const aclIntArray& kernelRef = *kernelSize;
     const int64_t kH = kernelRef[0];
     const int64_t kW = (kernelRef.Size() == 1) ? kH : kernelRef[1];
-    OP_CHECK(
-        ((kH > 0) && (kW > 0)),
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The size of kernel should be greater than 0, but got kh:%ld, kw:%ld", kH, kW),
-        return false);
+    OP_CHECK(((kH > 0) && (kW > 0)),
+             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON("aclnnMaxPool2dWithIndicesGetWorkspaceSize", "kernelH and kernelW",
+                                                    (std::to_string(kH) + " and " + std::to_string(kW)).c_str(),
+                                                    "all kernel elements should be greater than 0"),
+             return false);
 
     // 校验stride的值，stride的数值不能等于0
     const aclIntArray& strideRef = *stride;
     const int64_t dH = (strideRef.Size() == 0) ? kH : strideRef[0];
     const int64_t dW = (strideRef.Size() == 0) ? kW : ((strideRef.Size() == 1) ? dH : strideRef[1]);
-    OP_CHECK(
-        ((dH > 0) && (dW > 0)),
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The size of stride should be greater than 0, but got dh:%ld, dw:%ld", dH, dW),
-        return false);
+    OP_CHECK(((dH > 0) && (dW > 0)),
+             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON("aclnnMaxPool2dWithIndicesGetWorkspaceSize", "strideH and strideW",
+                                                    (std::to_string(dH) + " and " + std::to_string(dW)).c_str(),
+                                                    "all stride elements should be greater than 0"),
+             return false);
 
     // 校验padding的值，padding的数值不能大于 kernelSize/2
     const aclIntArray& paddingRef = *padding;
     const int64_t padH = paddingRef[0];
     const int64_t padW = (paddingRef.Size() == 1) ? padH : paddingRef[1];
     const int RATIO_KERNEL_PAD = 2;
-    OP_CHECK(((padH >= 0) && (padW >= 0) && (padH <= (kH / RATIO_KERNEL_PAD)) && (padW <= (kW / RATIO_KERNEL_PAD))),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                     "pad should be >= 0 and <= half of kernel size, but got kh:%ld, kw:%ld, padH:%ld, padW:%ld", kH,
-                     kW, padH, padW),
-             return false);
+    OP_CHECK(
+        ((padH >= 0) && (padW >= 0) && (padH <= (kH / RATIO_KERNEL_PAD)) && (padW <= (kW / RATIO_KERNEL_PAD))),
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON("aclnnMaxPool2dWithIndicesGetWorkspaceSize", "paddingH and paddingW",
+                                               (std::to_string(padH) + " and " + std::to_string(padW)).c_str(),
+                                               "padding should be non-negative and at most half of kernel size"),
+        return false);
 
     // 校验padding的值，padding的数值不能小于 0
     if (padH < 0 || padW < 0) {
@@ -343,16 +356,19 @@ static bool CheckShape(const aclTensor* self, const aclIntArray* kernelSize, con
     const int64_t dilationH = dilationRef[0];
     const int64_t dilationW = (dilationRef.Size() == 1) ? dilationH : dilationRef[1];
     if (Ops::NN::AclnnUtil::IsRegbase()) {
-        OP_CHECK(
-            ((dilationH > 0) && (dilationW > 0)),
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dilation should be greater than 0, but got dilationH:%ld, dilationW:%ld",
-                    dilationH, dilationW),
-            return false);
-    } else {
-        OP_CHECK(((dilationH == 1) && (dilationW == 1)),
-                 OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dilation only support 1, but got dilationH:%ld, dilationW:%ld",
-                         dilationH, dilationW),
+        OP_CHECK(((dilationH > 0) && (dilationW > 0)),
+                 OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                     "aclnnMaxPool2dWithIndicesGetWorkspaceSize", "dilationH and dilationW",
+                     (std::to_string(dilationH) + " and " + std::to_string(dilationW)).c_str(),
+                     "dilation should be greater than 0"),
                  return false);
+    } else {
+        OP_CHECK(
+            ((dilationH == 1) && (dilationW == 1)),
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                "aclnnMaxPool2dWithIndicesGetWorkspaceSize", "dilationH and dilationW",
+                (std::to_string(dilationH) + " and " + std::to_string(dilationW)).c_str(), "dilation only supports 1"),
+            return false);
     }
 
     // 检查out和indices的shape
@@ -388,7 +404,9 @@ static bool CheckTupleNullptr(std::tuple<const aclTensor*, const aclTensor*> ten
 {
     static const int RESULT_NUM = 2;
     if (std::tuple_size<decltype(tensorTuple)>::value != RESULT_NUM) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The length of tuple returned by MaxPoolWithArgmaxV1 is not 2.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "The length of tuple returned by MaxPoolWithArgmaxV1 is %zu, which should be 2.",
+                std::tuple_size<decltype(tensorTuple)>::value);
         return false;
     }
 
@@ -506,12 +524,12 @@ static op::DataType GetCastDtypeForMask(const aclTensor* self, bool isMask2ND)
 static const aclTensor* SelfPreProcess(const aclTensor* self, bool isMask, bool isMask2ND, aclOpExecutor* executor)
 {
     auto castSelf = l0op::Cast(self, GetCastDtypeForMask(self, isMask2ND), executor);
-    OP_CHECK(castSelf != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The self Cast return nullptr."), return nullptr);
+    OP_CHECK(castSelf != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The self Cast returned nullptr."), return nullptr);
     if (isMask) {
         /* 自定义mask语义接口时，将输入转换为5HD */
         int64_t groups = 1;
         auto selfTrans = l0op::TransDataSpecial(castSelf, Format::FORMAT_NC1HWC0, groups, executor);
-        OP_CHECK(selfTrans != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The TransDataSpecial return nullptr."),
+        OP_CHECK(selfTrans != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The TransDataSpecial returned nullptr."),
                  return nullptr);
         return selfTrans;
     } else {
@@ -528,15 +546,15 @@ static TupleArrayOut OutputProcess(TupleArrayOut output, const aclTensor* self, 
         /* 自定义接口时，将输出out从5HD转为NCHW格式 */
         int64_t groups = 1;
         auto outTrans = l0op::TransDataSpecial(std::get<0>(output), Format::FORMAT_NCHW, groups, executor);
-        OP_CHECK(outTrans != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The out TransDataSpecial return nullptr."),
+        OP_CHECK(outTrans != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The out TransDataSpecial returned nullptr."),
                  return nullptrArray);
 
         castOut = l0op::Cast(outTrans, self->GetDataType(), executor);
-        OP_CHECK(castOut != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The out Cast return nullptr."),
+        OP_CHECK(castOut != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The out Cast returned nullptr."),
                  return nullptrArray);
     } else {
         castOut = l0op::Cast(std::get<0>(output), self->GetDataType(), executor);
-        OP_CHECK(castOut != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The out Cast return nullptr."),
+        OP_CHECK(castOut != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The out Cast returned nullptr."),
                  return nullptrArray);
     }
     /* 由于算子输出的indices的数据内存，是按照NCHW方式格式排布的mask值。通过指定输出indices内存地址的方式，

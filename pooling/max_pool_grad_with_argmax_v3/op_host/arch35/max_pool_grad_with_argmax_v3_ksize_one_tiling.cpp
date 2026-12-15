@@ -108,22 +108,22 @@ void MaxPoolGradWithArgmaxV3KsizeOneTiling::PrintBaseData() const
     OP_LOGD("MaxPoolGradWithArgmaxV3KsizeOne", "[MaxPoolGradWithArgmaxV3KsizeOne] PrintBaseData start running");
 
     std::ostringstream info;
-    info << "baseData_.vRegSize: " << baseData_.vRegSize << std::endl;
-    info << "baseData_.ubBlockSize: " << baseData_.ubBlockSize << std::endl;
+    info << "baseData_.vRegSize: " << baseData_.vRegSize << "; ";
+    info << "baseData_.ubBlockSize: " << baseData_.ubBlockSize << "; ";
 
-    info << "baseData_.inputBytes: " << baseData_.inputBytes << std::endl;
-    info << "baseData_.indexBytes: " << baseData_.indexBytes << std::endl;
-    info << "baseData_.availableUb: " << baseData_.availableUb << std::endl;
-    info << "baseData_.maxDataNumInOneBlock: " << baseData_.maxDataNumInOneBlock << std::endl;
-    info << "baseData_.proDataNumInOneBeatT2: " << baseData_.proDataNumInOneBeatT2 << std::endl;
-    info << "baseData_.totalCoreNum: " << baseData_.totalCoreNum << std::endl;
-    info << "baseData_.coreUsedForBestPerformance: " << baseData_.coreUsedForBestPerformance << std::endl;
+    info << "baseData_.inputBytes: " << baseData_.inputBytes << "; ";
+    info << "baseData_.indexBytes: " << baseData_.indexBytes << "; ";
+    info << "baseData_.availableUb: " << baseData_.availableUb << "; ";
+    info << "baseData_.maxDataNumInOneBlock: " << baseData_.maxDataNumInOneBlock << "; ";
+    info << "baseData_.proDataNumInOneBeatT2: " << baseData_.proDataNumInOneBeatT2 << "; ";
+    info << "baseData_.totalCoreNum: " << baseData_.totalCoreNum << "; ";
+    info << "baseData_.coreUsedForBestPerformance: " << baseData_.coreUsedForBestPerformance << "; ";
 
-    info << "baseData_.isPad: " << baseData_.isPad << std::endl;
-    info << "baseData_.isOverlap: " << baseData_.isOverlap << std::endl;
-    info << "baseData_.hProBatchSize: " << baseData_.hProBatchSize << std::endl;
-    info << "baseData_.wProBatchSize: " << baseData_.wProBatchSize << std::endl;
-    info << "baseData_.moveDataNumCacheLineT2: " << baseData_.moveDataNumCacheLineT2 << std::endl;
+    info << "baseData_.isPad: " << baseData_.isPad << "; ";
+    info << "baseData_.isOverlap: " << baseData_.isOverlap << "; ";
+    info << "baseData_.hProBatchSize: " << baseData_.hProBatchSize << "; ";
+    info << "baseData_.wProBatchSize: " << baseData_.wProBatchSize << "; ";
+    info << "baseData_.moveDataNumCacheLineT2: " << baseData_.moveDataNumCacheLineT2 << "; ";
 
     OP_LOGI("MaxPoolGradWithArgmaxV3NHWC", "%s", info.str().c_str());
 }
@@ -133,14 +133,14 @@ void MaxPoolGradWithArgmaxV3KsizeOneTiling::PrintTilingData() const
     OP_LOGD("MaxPoolGradWithArgmaxV3KsizeOne", "[MaxPoolGradWithArgmaxV3KsizeOneTiling] PrintTilingData start running");
 
     std::ostringstream info;
-    info << "usedCoreNum: " << usedCoreNum_ << std::endl;
-    info << "blockFactor: " << blockFactor_ << std::endl;
-    info << "tailBlockFactor: " << tailBlockFactor_ << std::endl;
-    info << "coreLoop: " << coreLoop_ << std::endl;
-    info << "tailCoreLoop: " << tailCoreLoop_ << std::endl;
-    info << "ubFactor: " << ubFactor_ << std::endl;
-    info << "tailUbFactor: " << tailUbFactor_ << std::endl;
-    info << "tailCoreTailUbFactor: " << tailCoreTailUbFactor_ << std::endl;
+    info << "usedCoreNum: " << usedCoreNum_ << "; ";
+    info << "blockFactor: " << blockFactor_ << "; ";
+    info << "tailBlockFactor: " << tailBlockFactor_ << "; ";
+    info << "coreLoop: " << coreLoop_ << "; ";
+    info << "tailCoreLoop: " << tailCoreLoop_ << "; ";
+    info << "ubFactor: " << ubFactor_ << "; ";
+    info << "tailUbFactor: " << tailUbFactor_ << "; ";
+    info << "tailCoreTailUbFactor: " << tailCoreTailUbFactor_ << "; ";
 
     OP_LOGI("MaxPoolGradWithArgmaxV3KsizeOne", "%s", info.str().c_str());
 }

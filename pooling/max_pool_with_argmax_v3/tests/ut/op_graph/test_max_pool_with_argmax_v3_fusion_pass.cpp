@@ -365,3 +365,17 @@ TEST_F(MaxPoolWithArgmaxV3FusionPassTest, maxpoolwithargmax_v2_unsupported_soc_9
 
     CheckFusedNodeExists(graph, true);
 }
+
+TEST_F(MaxPoolWithArgmaxV3FusionPassTest, maxpoolwithargmax_invalid_ksize_size_not_fused)
+{
+    auto graphBuilder = es::EsGraphBuilder("maxpoolwithargmax_invalid_ksize_size_not_fused");
+    auto x = graphBuilder.CreateInput(0, "x", DT_FLOAT, FORMAT_NCHW, {64, 32, 32, 32});
+    auto outputs = CreatePoolNode(graphBuilder, "MaxPoolWithArgmaxV2", x, {1, 2}, {1, 2, 2, 1}, {1, 1, 1, 1},
+                                  {1, 1, 1, 1});
+    std::shared_ptr<Graph> graph = graphBuilder.BuildAndReset({outputs.first, outputs.second});
+
+    CustomPassContext passContext;
+    MaxPoolWithArgmaxV3FusionPass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), GRAPH_NOT_CHANGED);
+    ExpectNodeTypeNotFound(graph, "MaxPoolWithArgmaxV3");
+}

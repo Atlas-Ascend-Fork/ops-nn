@@ -97,7 +97,6 @@ void AdaptiveMaxPool3dBigKernelTiling::PrintTilingData() const
     info << ", totalIdx: " << bigKernelInfo.totalIdx;
     info << ", maxCount: " << bigKernelInfo.maxCount;
     info << ", batchCount: " << bigKernelInfo.batchCount;
-    info << std::endl;
 
     OP_LOGI("AdaptiveMaxPool3dBigKernel", "%s", info.str().c_str());
 }
@@ -124,7 +123,8 @@ ge::graphStatus AdaptiveMaxPool3dBigKernelTiling::DoOpTiling()
 {
     OP_LOGD(context_->GetNodeName(), "AdaptiveMaxPool3dBigKernelTiling DoOpTiling start.");
     if (GetAndCheckIndicesDtype() != ge::GRAPH_SUCCESS) {
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON("AdaptiveMaxPool3d", "indices", "unexpected",
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON("AdaptiveMaxPool3d", "indices",
+                                              ge::TypeUtils::DataTypeToSerialString(input_.indicesDtype).c_str(),
                                               "dtype must be DT_INT32 or DT_INT64");
         return ge::GRAPH_FAILED;
     }

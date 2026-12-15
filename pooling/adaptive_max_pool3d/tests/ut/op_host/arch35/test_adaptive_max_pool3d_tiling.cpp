@@ -212,7 +212,7 @@ INSTANTIATE_TEST_CASE_P(AdaptiveMaxPool3d, AdaptiveMaxPool3dTilingTest, testing:
 
 static void ExecuteTilingFailureTest(const gert::StorageShape& x_shape, const gert::StorageShape& y_shape,
                                      const std::vector<int64_t>& output_size, ge::DataType data_type, ge::Format format,
-                                     ge::graphStatus expect_result)
+                                     ge::graphStatus expect_result, const std::string& dataFormat = "")
 {
     string op_type("AdaptiveMaxPool3d");
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
@@ -257,6 +257,11 @@ static void ExecuteTilingFailureTest(const gert::StorageShape& x_shape, const ge
     ASSERT_NE(tiling_data, nullptr);
 
     gert::StorageShape indices_shape = {y_shape};
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs = {
+        {"output_size", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>(output_size)}};
+    if (!dataFormat.empty()) {
+        attrs.push_back({"data_format", Ops::NN::AnyValue::CreateFrom<std::string>(dataFormat)});
+    }
 
     auto holder = gert::TilingContextFaker()
                       .SetOpType("AdaptiveMaxPool3d")
@@ -269,7 +274,7 @@ static void ExecuteTilingFailureTest(const gert::StorageShape& x_shape, const ge
                       .NodeInputTd(0, data_type, format, format)
                       .NodeOutputTd(0, data_type, format, format)
                       .NodeOutputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"output_size", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>(output_size)}})
+                      .NodeAttrs(attrs)
                       .TilingData(tiling_data.get())
                       .Workspace(ws_size)
                       .Build();
@@ -324,4 +329,74 @@ TEST(AdaptiveMaxPool3dTilingFail, tiling_fail_dhw_too_large)
     gert::StorageShape x_shape = {{1, 1, 2048, 2048, 2048}, {1, 1, 2048, 2048, 2048}};
     gert::StorageShape y_shape = {{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}};
     ExecuteTilingFailureTest(x_shape, y_shape, {1, 1, 1}, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::GRAPH_FAILED);
+}
+
+// ======================== PostTiling 防御分支 ========================
+
+// wOut 较大导致三次 BinarySearch 后仍走到末尾日志分支, 覆盖 SearchUbFactor 的完整搜索路径。
+TEST(AdaptiveMaxPool3dTilingFail, tiling_para_search_ubfactor_fallthrough)
+{
+    gert::StorageShape x_shape = {{1, 64, 1, 1, 256}, {1, 64, 1, 1, 256}};
+    gert::StorageShape y_shape = {{1, 64, 1, 1, 256}, {1, 64, 1, 1, 256}};
+    ExecuteTilingFailureTest(x_shape, y_shape, {1, 1, 256}, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::GRAPH_SUCCESS, "NCDHW");
+}
+
+// 输出 slot kOutputDynUBufSize 缺失时 SetLocalMemorySize 失败, 注册 tiling 返回失败。
+TEST(AdaptiveMaxPool3dTilingFail, post_tiling_set_local_memory_failed)
+{
+    string compile_info_string = R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                                                       "Intrinsic_fix_pipe_l0c2out": false,
+                                                       "Intrinsic_data_move_l12ub": true,
+                                                       "Intrinsic_data_move_l0c2ub": true,
+                                                       "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                       "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                                                       "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                                                       "CORE_NUM": 40}
+                                    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::AdaptiveMaxPool3dCompileInfo compile_info;
+
+    gert::StorageShape x_shape = {{1, 64, 1, 1, 1}, {1, 64, 1, 1, 1}};
+    gert::StorageShape y_shape = {{1, 64, 1, 1, 1}, {1, 64, 1, 1, 1}};
+    gert::StorageShape indices_shape = {y_shape};
+    auto tiling_data = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    ASSERT_NE(tiling_data, nullptr);
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("AdaptiveMaxPool3d")
+                      .NodeIoNum(1, 2)
+                      .IrInstanceNum({1})
+                      .InputShapes({&x_shape})
+                      .OutputShapes({&y_shape, &indices_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeOutputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"output_size", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>({1, 1, 1})}})
+                      .TilingData(tiling_data.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    auto* raw = tiling_context->GetContext();
+    raw->output_size = gert::TilingContext::kOutputDynUBufSize;
+
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl("AdaptiveMaxPool3d")->tiling;
+    ASSERT_NE(tiling_func, nullptr);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
 }

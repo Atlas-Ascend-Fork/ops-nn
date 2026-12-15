@@ -119,7 +119,6 @@ void AdaptiveAvgPool2dBigKernelTiling::PrintTilingData() const
     info << ", totalIdx: " << avgBigKernelInfo.totalIdx;
     info << ", maxCount: " << avgBigKernelInfo.maxCount;
     info << ", batchCount: " << avgBigKernelInfo.batchCount;
-    info << std::endl;
 
     OP_LOGI("AdaptiveAvgPool2dBigKernel", "%s", info.str().c_str());
 }

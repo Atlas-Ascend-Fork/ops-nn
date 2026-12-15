@@ -93,7 +93,7 @@ static ge::graphStatus CheckNonSpatialDimIsOne(const gert::InferShapeContext* co
 inline ge::graphStatus SetAllUnknownDim(const int64_t rank, gert::Shape* output_shape)
 {
     OP_CHECK_IF(output_shape == nullptr,
-                OP_LOGD("SetAllUnknownDim", "the output_shape is nullptr, return unsuccessful"),
+                OP_LOGE("SetAllUnknownDim", "the output_shape is nullptr, SetAllUnknownDim returns failed"),
                 return ge::GRAPH_FAILED);
     output_shape->SetDimNum(rank);
     for (int64_t i = 0; i < rank; ++i) {
@@ -106,6 +106,7 @@ inline ge::graphStatus SetAllUnknownDim(const int64_t rank, gert::Shape* output_
 ge::graphStatus InferShape4AvgPoolV2Grad(gert::InferShapeContext* context)
 {
     if (context == nullptr) {
+        OP_LOGE("AvgPoolV2Grad", "context is nullptr, infershape cannot continue.");
         return GRAPH_FAILED;
     }
     OP_LOGD(context->GetNodeName(), "runtime2.0 AvgPoolV2Grad infershape running");
@@ -202,7 +203,7 @@ ge::graphStatus InferShape4AvgPoolV2Grad(gert::InferShapeContext* context)
     OP_CHECK_IF(
         inputShape0 == nullptr,
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "orig_input_shape",
-                                                 "required input, descriptor, attribute or attribute data is missing"),
+                                                 "the value tensor of orig_input_shape is missing in the context"),
         return ge::GRAPH_FAILED);
     size_t inputDimNum = static_cast<size_t>(inputShape0->GetOriginShape().GetShapeSize());
     const int32_t* shapeValue = inputShape0->GetData<int32_t>();
@@ -220,9 +221,7 @@ ge::graphStatus InferShape4AvgPoolV2Grad(gert::InferShapeContext* context)
 
     gert::Shape* OutShape = context->GetOutputShape(IDX_OUTPUT);
     OP_CHECK_IF(OutShape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "OutShape is null; InferShape cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "OutShape is null; InferShape cannot continue"),
                 return ge::GRAPH_FAILED);
 
     if (Ops::Base::IsUnknownShape(*inputShape1) || !IsConstTensor(inputShape0)) {

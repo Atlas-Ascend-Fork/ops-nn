@@ -73,9 +73,9 @@ inline static bool IsRegbaseSoc()
 {
     PlatformInfo platform_info;
     OptionalInfo optional_info;
-    OP_LOGE_IF(
-        PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platform_info, optional_info) != SUCCESS,
-        false, kPassName.c_str(), "Get platform_info failed.");
+    auto platRet = PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platform_info, optional_info);
+    OP_LOGE_IF(platRet != SUCCESS, false, kPassName.c_str(), "Get platform_info failed, ret = %d.",
+               static_cast<int32_t>(platRet));
     const std::string socName = platform_info.str_info.short_soc_version;
     bool isRegbaseSoc = (socName == "Ascend950" || socName == "Ascend350" || socName == "Ascend960DT" ||
                          socName == "Ascend960PR" || socName == "MC62");

@@ -24,10 +24,192 @@
 #include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "test_cube_util.h"
 #include "../../../../op_kernel/arch35/avg_pool_update_tiling_data.h"
+#include <cstdarg>
+#include <cstdio>
+namespace errmsg_capture {
+struct ReportedError {
+    std::string code;
+    std::vector<std::string> keys;
+    std::vector<std::string> values;
+    std::string message;
+};
+
+inline bool& Enabled()
+{
+    static bool enabled = false;
+    return enabled;
+}
+
+inline std::vector<ReportedError>& Store()
+{
+    static std::vector<ReportedError> store;
+    return store;
+}
+} // namespace errmsg_capture
+
+// Test-side definitions that take precedence over the weak liberror_manager symbols. While a capture is enabled,
+// every report is recorded with its error code, keys, values and message, so assertions do not depend on the
+// toolkit error registry. Otherwise the report is passed to the real implementation unchanged.
+namespace error_message {
+__attribute__((weak)) int32_t ReportPredefinedErrMsg(const char* error_code, const std::vector<const char*>& key,
+                                                     const std::vector<const char*>& value)
+{
+    if (!errmsg_capture::Enabled()) {
+        std::map<std::string, std::string> argsMap;
+        for (size_t i = 0; i < key.size() && i < value.size(); ++i) {
+            argsMap.emplace(key[i] != nullptr ? key[i] : "", value[i] != nullptr ? value[i] : "");
+        }
+        return ErrorManager::GetInstance().ReportErrMessage(error_code != nullptr ? error_code : "", argsMap);
+    }
+    errmsg_capture::ReportedError error;
+    error.code = error_code != nullptr ? error_code : "";
+    for (const char* k : key) {
+        error.keys.emplace_back(k != nullptr ? k : "");
+    }
+    for (const char* v : value) {
+        error.values.emplace_back(v != nullptr ? v : "");
+    }
+    errmsg_capture::Store().push_back(std::move(error));
+    return 0;
+}
+
+__attribute__((weak)) int32_t ReportInnerErrMsg(const char* file_name, const char* func, uint32_t line,
+                                                const char* error_code, const char* format, ...)
+{
+    char message[2048] = {0};
+    va_list args;
+    va_start(args, format);
+    (void)vsnprintf(message, sizeof(message), format != nullptr ? format : "", args);
+    va_end(args);
+    if (!errmsg_capture::Enabled()) {
+        (void)func;
+        (void)line;
+        return ErrorManager::GetInstance().ReportInterErrMessage(error_code != nullptr ? error_code : "", message);
+    }
+    errmsg_capture::ReportedError error;
+    error.code = error_code != nullptr ? error_code : "";
+    error.message = message;
+    errmsg_capture::Store().push_back(std::move(error));
+    return 0;
+}
+} // namespace error_message
+
+namespace errmsg_test {
+class CaptureGuard {
+public:
+    CaptureGuard()
+    {
+        errmsg_capture::Store().clear();
+        errmsg_capture::Enabled() = true;
+    }
+
+    ~CaptureGuard()
+    {
+        errmsg_capture::Enabled() = false;
+        errmsg_capture::Store().clear();
+    }
+};
+
+inline void StopCapture()
+{
+    errmsg_capture::Enabled() = false;
+    errmsg_capture::Store().clear();
+}
+
+inline std::string Describe(const errmsg_capture::ReportedError& report)
+{
+    std::string text = report.code;
+    for (size_t i = 0; i < report.keys.size() && i < report.values.size(); ++i) {
+        text += " " + report.keys[i] + "=" + report.values[i];
+    }
+    return text + " " + report.message;
+}
+
+inline void ExpectReport(const std::string& expectedCode, const std::map<std::string, std::string>& expectedArgs = {},
+                         const std::vector<std::string>& expectedPhrases = {})
+{
+    const auto& reports = errmsg_capture::Store();
+    ASSERT_FALSE(reports.empty()) << "no error report was captured";
+    std::string captured;
+    for (const auto& report : reports) {
+        if (report.code == expectedCode) {
+            bool matched = true;
+            for (const auto& expected : expectedArgs) {
+                bool found = false;
+                for (size_t i = 0; i < report.keys.size() && i < report.values.size(); ++i) {
+                    if (report.keys[i] == expected.first) {
+                        found = true;
+                        if (report.values[i] != expected.second) {
+                            matched = false;
+                        }
+                    }
+                }
+                if (!found) {
+                    matched = false;
+                }
+            }
+            for (const auto& phrase : expectedPhrases) {
+                if (report.message.find(phrase) == std::string::npos) {
+                    matched = false;
+                }
+            }
+            if (matched) {
+                return;
+            }
+        }
+        captured += "[" + Describe(report) + "]";
+    }
+    FAIL() << "error " << expectedCode << " with the expected arguments was not reported, captured: " << captured;
+}
+} // namespace errmsg_test
+
+namespace errmsg_test {
+inline void ClearErrorMessages()
+{
+    errmsg_capture::Store().clear();
+    errmsg_capture::Enabled() = true;
+}
+
+inline bool ArgsMatch(const errmsg_capture::ReportedError& report,
+                      const std::map<std::string, std::string>& expectedArgs)
+{
+    for (const auto& expected : expectedArgs) {
+        bool found = false;
+        for (size_t i = 0; i < report.keys.size() && i < report.values.size(); ++i) {
+            if (report.keys[i] == expected.first) {
+                found = true;
+                if (report.values[i] != expected.second) {
+                    return false;
+                }
+            }
+        }
+        if (!found) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline void ExpectFirstError(const std::string& expectedCode, const std::map<std::string, std::string>& expectedArgs)
+{
+    const auto& reports = errmsg_capture::Store();
+    ASSERT_FALSE(reports.empty());
+    for (const auto& report : reports) {
+        if (report.code == expectedCode && ArgsMatch(report, expectedArgs)) {
+            return;
+        }
+    }
+    FAIL() << "error " << expectedCode << " with the expected arguments was not reported";
+}
+} // namespace errmsg_test
 
 using namespace ut_util;
 
 class AvgPoolUpdateTiling : public testing::Test {
+public:
+    void TearDown() override { errmsg_test::StopCapture(); }
+
+protected:
 protected:
     static void SetUpTestCase() { std::cout << "AvgPoolUpdateTiling SetUp" << std::endl; }
     static void TearDownTestCase() { std::cout << "AvgPoolUpdateTiling TearDown" << std::endl; }
@@ -68,6 +250,7 @@ struct TilingCaseExpect {
     int64_t expectPadR = 0;
     int32_t expectIsNhwc = 0;
     int64_t expectOutC = 0;
+    bool nullDynUbuf = false;
 };
 
 static gert::StorageShape MakeStorageShape(const std::vector<int64_t>& dims)
@@ -143,6 +326,10 @@ static void DoTilingCase(const TilingCaseInput& in, const TilingCaseExpect& exp)
 
     // 4. call tiling function
     auto tilingFn = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+    if (exp.nullDynUbuf) {
+        auto* kernelCtx = static_cast<gert::KernelContext*>(ctx);
+        kernelCtx->context_.values[kernelCtx->context_.input_size + gert::TilingContext::kOutputDynUBufSize] = nullptr;
+    }
     if (exp.expectSuccess) {
         EXPECT_EQ(tilingFn(ctx), ge::GRAPH_SUCCESS);
         auto* td = ctx->GetTilingData<AvgPoolUpdateTilingData>();
@@ -319,21 +506,6 @@ TEST_F(AvgPoolUpdateTiling, avg_pool_update_x1_empty_fail)
 // outH*strideH/outW*strideW 溢出检查之后，同类极端输入先在此处以正式码拦截
 // ============================================================================
 namespace {
-namespace errmsg_test {
-inline void ClearErrorMessages() { (void)ErrorManager::GetInstance().GetRawErrorMessages(); }
-
-inline void ExpectFirstError(const std::string& expectedCode, const std::map<std::string, std::string>& expectedArgs)
-{
-    auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
-    ASSERT_FALSE(errors.empty());
-    EXPECT_EQ(errors.front().error_id, expectedCode);
-    for (const auto& expected : expectedArgs) {
-        const auto actual = errors.front().args_map.find(expected.first);
-        ASSERT_NE(actual, errors.front().args_map.end());
-        EXPECT_EQ(actual->second, expected.second);
-    }
-}
-} // namespace errmsg_test
 
 ge::graphStatus RunTilingRaw(const std::vector<int64_t>& x1Shape, const std::vector<int64_t>& x2Shape,
                              const std::vector<int64_t>& strides)
@@ -399,4 +571,101 @@ TEST_F(AvgPoolUpdateTiling, errmsg_out_w_times_stride_w_overflow_ez0026)
     errmsg_test::ClearErrorMessages();
     EXPECT_EQ(RunTilingRaw({1, 1, 8589934595, 1}, {1, 1, 1, 1}, {1, 1, 2147483647, 1}), ge::GRAPH_FAILED);
     errmsg_test::ExpectFirstError("EZ0026", {{"param_name", "strides"}});
+}
+
+namespace {
+// 与 RunTilingRaw 相同的上下文构造，允许同时指定 ksize 与 strides（NHWC 布局）
+ge::graphStatus RunTilingWithAttrs(const std::vector<int64_t>& x1Shape, const std::vector<int64_t>& strides,
+                                   const std::vector<int64_t>& ksize)
+{
+    fe::PlatFormInfos pf;
+    std::map<std::string, std::string> soc, ai, intr;
+    GetPlatFormInfos(R"({"hardware_info":{"UB_SIZE":253952,"CORE_NUM":64}})", soc, ai, intr);
+    std::map<std::string, std::string> version;
+    version["Short_SoC_version"] = "Ascend950";
+    version["NpuArch"] = "3510";
+    pf.Init();
+
+    auto tilingFn = gert::OpImplRegistry::GetInstance().GetOpImpl("AvgPoolUpdate")->tiling;
+    gert::StorageShape x1S = MakeStorageShape(x1Shape);
+    gert::StorageShape x2S = MakeStorageShape({1, 1, 1, 1});
+    gert::StorageShape yS = MakeStorageShape(x1Shape);
+    auto param = gert::TilingData::CreateCap(4096);
+    auto wsh = gert::ContinuousVector::Create<size_t>(4096);
+    auto th = gert::TilingContextFaker()
+                  .NodeIoNum(2, 1)
+                  .IrInstanceNum({1, 1})
+                  .InputShapes({&x1S, &x2S})
+                  .OutputShapes({&yS})
+                  .CompileInfo(&compileInfo)
+                  .NodeAttrs({{"ksize", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(ksize)},
+                              {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(strides)},
+                              {"padding_mode", Ops::NN::AnyValue::CreateFrom<std::string>("SAME")},
+                              {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0, 0})},
+                              {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NHWC")},
+                              {"ceil_mode", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                              {"exclusive", Ops::NN::AnyValue::CreateFrom<bool>(true)}})
+                  .PlatformInfo(reinterpret_cast<char*>(&pf))
+                  .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                  .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                  .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                  .TilingData(param.get())
+                  .Workspace(reinterpret_cast<gert::ContinuousVector*>(wsh.get()))
+                  .Build();
+    auto* ctx = th.GetContext<gert::TilingContext>();
+    ctx->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc);
+    ctx->GetPlatformInfo()->SetPlatformRes("AICoreSpec", ai);
+    ctx->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    ctx->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intr);
+    ctx->GetPlatformInfo()->SetPlatformRes("version", version);
+    return tilingFn(ctx);
+}
+} // namespace
+
+// ksize 的 H 维非法：param_name 需标明具体维度 ksize[h]
+TEST_F(AvgPoolUpdateTiling, errmsg_ksize_h_invalid_names_the_axis_ez0024)
+{
+    errmsg_test::ClearErrorMessages();
+    EXPECT_EQ(RunTilingWithAttrs({1, 8, 8, 4}, {1, 1, 1, 1}, {1, 0, 1, 1}), ge::GRAPH_FAILED);
+    errmsg_test::ExpectFirstError("EZ0024", {{"param_name", "ksize[h]"}, {"incorrect_value", "0"}});
+}
+
+// ksize 的 W 维非法：param_name 需标明具体维度 ksize[w]
+TEST_F(AvgPoolUpdateTiling, errmsg_ksize_w_invalid_names_the_axis_ez0024)
+{
+    errmsg_test::ClearErrorMessages();
+    EXPECT_EQ(RunTilingWithAttrs({1, 8, 8, 4}, {1, 1, 1, 1}, {1, 1, 0, 1}), ge::GRAPH_FAILED);
+    errmsg_test::ExpectFirstError("EZ0024", {{"param_name", "ksize[w]"}, {"incorrect_value", "0"}});
+}
+
+// strides 的 H 维非法：param_name 需标明具体维度 strides[h]
+TEST_F(AvgPoolUpdateTiling, errmsg_strides_h_invalid_names_the_axis_ez0024)
+{
+    errmsg_test::ClearErrorMessages();
+    EXPECT_EQ(RunTilingWithAttrs({1, 8, 8, 4}, {1, 0, 1, 1}, {1, 1, 1, 1}), ge::GRAPH_FAILED);
+    errmsg_test::ExpectFirstError("EZ0024", {{"param_name", "strides[h]"}, {"incorrect_value", "0"}});
+}
+
+// strides 的 W 维非法：param_name 需标明具体维度 strides[w]
+TEST_F(AvgPoolUpdateTiling, errmsg_strides_w_invalid_names_the_axis_ez0024)
+{
+    errmsg_test::ClearErrorMessages();
+    EXPECT_EQ(RunTilingWithAttrs({1, 8, 8, 4}, {1, 1, 0, 1}, {1, 1, 1, 1}), ge::GRAPH_FAILED);
+    errmsg_test::ExpectFirstError("EZ0024", {{"param_name", "strides[w]"}, {"incorrect_value", "0"}});
+}
+
+// SetLocalMemorySize 失败(dyn ubuf 输出槽为空)时 tiling 返回失败
+TEST_F(AvgPoolUpdateTiling, avg_pool_update_set_local_memory_size_fail)
+{
+    DoTilingCase({/*x1*/ {1, 4, 4, 3},
+                  /*x2*/ {1, 8, 8, 3},
+                  ge::DT_FLOAT,
+                  {1, 2, 2, 1},
+                  {1, 2, 2, 1},
+                  "CALCULATED",
+                  {1, 1, 1, 1},
+                  "NHWC",
+                  false,
+                  true},
+                 {false, 1, 48, 4, 4, 8, 8, 2, 2, 2, 2, 1, 0, 1, 0, 1, 3, true});
 }

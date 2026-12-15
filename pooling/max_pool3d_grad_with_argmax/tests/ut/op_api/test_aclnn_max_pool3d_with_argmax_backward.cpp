@@ -1,12 +1,11 @@
 /**
- * This program is free software, you can redistribute it and/or modify.
- * Copyright (c) 2025 Huawei Technologies Co., Ltd.
- * This file is a part of the CANN Open Software.
- * Licensed under CANN Open Software License Agreement Version 2.0 (the "License").
+ * Copyright (c) 2025-2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
- * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING
- * BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE. See LICENSE in the root of
- * the software repository for the full text of the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <vector>
 #include <array>
@@ -224,4 +223,66 @@ TEST_F(l2_max_pool3d_with_argmax_backward_test, ascend910B2_exception_dilation_s
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+static void RunMaxPool3dBackwardNegative(const TensorDesc& gradOutput, const TensorDesc& self,
+                                         const TensorDesc& indices, const TensorDesc& gradInput)
+{
+    auto kernel_desc = IntArrayDesc(vector<int64_t>{2});
+    auto stride_desc = IntArrayDesc(vector<int64_t>{2});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{0});
+    auto dilation_desc = IntArrayDesc(vector<int64_t>{1});
+    auto ut = OP_API_UT(aclnnMaxPool3dWithArgmaxBackward,
+                        INPUT(gradOutput, self, indices, kernel_desc, stride_desc, padding_desc, dilation_desc, false),
+                        OUTPUT(gradInput));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_max_pool3d_with_argmax_backward_test, ascend910B2_exception_format_mismatch)
+{
+    RunMaxPool3dBackwardNegative(TensorDesc({2, 3, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCL),
+                                 TensorDesc({2, 3, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW),
+                                 TensorDesc({2, 3, 1, 1, 1}, ACL_INT32, ACL_FORMAT_NCDHW),
+                                 TensorDesc({2, 3, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW));
+}
+
+TEST_F(l2_max_pool3d_with_argmax_backward_test, ascend910B2_exception_private_indices_format)
+{
+    RunMaxPool3dBackwardNegative(TensorDesc({2, 3, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW),
+                                 TensorDesc({2, 3, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW),
+                                 TensorDesc({2, 3, 1, 1, 1}, ACL_INT32, ACL_FORMAT_NC1HWC0),
+                                 TensorDesc({2, 3, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW));
+}
+
+TEST_F(l2_max_pool3d_with_argmax_backward_test, ascend910B2_exception_gradOutput_rank)
+{
+    RunMaxPool3dBackwardNegative(TensorDesc({3, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW),
+                                 TensorDesc({2, 3, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW),
+                                 TensorDesc({2, 3, 1, 1, 1}, ACL_INT32, ACL_FORMAT_NCDHW),
+                                 TensorDesc({2, 3, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW));
+}
+
+TEST_F(l2_max_pool3d_with_argmax_backward_test, ascend910B2_exception_gradInput_rank)
+{
+    RunMaxPool3dBackwardNegative(TensorDesc({2, 3, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW),
+                                 TensorDesc({2, 3, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW),
+                                 TensorDesc({2, 3, 1, 1, 1}, ACL_INT32, ACL_FORMAT_NCDHW),
+                                 TensorDesc({3, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW));
+}
+
+TEST_F(l2_max_pool3d_with_argmax_backward_test, ascend910B2_exception_indices_rank)
+{
+    RunMaxPool3dBackwardNegative(TensorDesc({2, 3, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW),
+                                 TensorDesc({2, 3, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW),
+                                 TensorDesc({3, 1, 1}, ACL_INT32, ACL_FORMAT_NCDHW),
+                                 TensorDesc({2, 3, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW));
+}
+
+TEST_F(l2_max_pool3d_with_argmax_backward_test, ascend910B2_exception_self_rank)
+{
+    RunMaxPool3dBackwardNegative(TensorDesc({2, 3, 1, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCDHW),
+                                 TensorDesc({3, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW),
+                                 TensorDesc({2, 3, 1, 1, 1}, ACL_INT32, ACL_FORMAT_NCDHW),
+                                 TensorDesc({2, 3, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCDHW));
 }

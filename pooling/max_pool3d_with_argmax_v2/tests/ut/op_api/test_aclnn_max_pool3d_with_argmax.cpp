@@ -632,3 +632,41 @@ TEST_F(l2_max_pool3d_with_argmax_test, rejects_kernel_larger_than_input_spatial)
     uint64_t workspace_size = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
 }
+
+// 910B 上输入 D*H*W 超过 INT_MAX: l0op 的 AiCore 支持性检查返回 false, 最终返回 PARAM_INVALID
+TEST_F(l2_max_pool3d_with_argmax_test, ncdhw_dhw_exceed_int_max)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910B);
+    vector<int64_t> self_dims = {1, 8, 2000, 2000, 1000};
+    vector<int64_t> kernel_dims = {1, 1, 1};
+    vector<int64_t> stride_dims = {1, 1, 1};
+    vector<int64_t> padding_dims = {0, 0, 0};
+    vector<int64_t> dilation_dims = {1, 1, 1};
+    vector<int64_t> out_dims = {1, 8, 2000, 2000, 1000};
+    vector<int64_t> indices_dims = {1, 8, 2000, 2000, 1000};
+
+    auto self_desc = TensorDesc(self_dims, ACL_FLOAT, ACL_FORMAT_NCDHW);
+    auto out_tensor_desc = TensorDesc(out_dims, ACL_FLOAT, ACL_FORMAT_NCDHW);
+    auto indices_tensor_desc = TensorDesc(indices_dims, ACL_INT32, ACL_FORMAT_NCDHW);
+
+    auto ut = OP_API_UT(aclnnMaxPool3dWithArgmax,
+                        INPUT(self_desc, IntArrayDesc(kernel_dims), IntArrayDesc(stride_dims),
+                              IntArrayDesc(padding_dims), IntArrayDesc(dilation_dims), false),
+                        OUTPUT(out_tensor_desc, indices_tensor_desc));
+
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_INNER_NULLPTR);
+}
+
+TEST_F(l2_max_pool3d_with_argmax_test, ascend950_exception_unsupported_format)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto ut = OP_API_UT(aclnnMaxPool3dWithArgmax,
+                        INPUT(TensorDesc({1, 8, 6, 6, 6}, ACL_FLOAT, ACL_FORMAT_NHWC),
+                              IntArrayDesc(vector<int64_t>{2, 2, 2}), IntArrayDesc(vector<int64_t>{2, 2, 2}),
+                              IntArrayDesc(vector<int64_t>{0, 0, 0}), IntArrayDesc(vector<int64_t>{1, 1, 1}), false),
+                        OUTPUT(TensorDesc({1, 8, 3, 3, 3}, ACL_FLOAT, ACL_FORMAT_NHWC),
+                               TensorDesc({1, 8, 3, 3, 3}, ACL_INT32, ACL_FORMAT_NHWC)));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}

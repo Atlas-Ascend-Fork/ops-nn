@@ -29,17 +29,11 @@ static ge::graphStatus TilingPrepare4AdaptiveMaxPool3DGrad(gert::TilingParseCont
 {
     OP_LOGD(context, "Enter TilingPrepare4AdaptiveMaxPool3DGrad.");
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
-    OP_CHECK_IF(platformInfoPtr == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(), "platformInfoPtr is null"})),
+    OP_CHECK_IF(platformInfoPtr == nullptr, OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "platformInfoPtr is null"),
                 return ge::GRAPH_FAILED);
 
     auto compileInfoPtr = context->GetCompiledInfo<Tiling4AdaptiveMaxPool3DGradCompileInfo>();
-    OP_CHECK_IF(compileInfoPtr == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(), "compileInfoPtr is null"})),
+    OP_CHECK_IF(compileInfoPtr == nullptr, OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "compileInfoPtr is null"),
                 return ge::GRAPH_FAILED);
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
@@ -47,16 +41,10 @@ static ge::graphStatus TilingPrepare4AdaptiveMaxPool3DGrad(gert::TilingParseCont
     compileInfoPtr->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfoPtr->maxUbSize);
     OP_CHECK_IF((compileInfoPtr->totalCoreNum <= 0),
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(), "Failed to get corenum size"})),
-                return ge::GRAPH_FAILED);
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "Failed to get corenum size"), return ge::GRAPH_FAILED);
 
     OP_CHECK_IF((compileInfoPtr->maxUbSize <= 0),
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(), "Failed to get maxub size"})),
-                return ge::GRAPH_FAILED);
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "Failed to get maxub size"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

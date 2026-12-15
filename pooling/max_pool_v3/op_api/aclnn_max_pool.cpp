@@ -19,6 +19,7 @@
 #include "aclnn_kernels/common/op_error_check.h"
 #include "opdev/op_dfx.h"
 #include "opdev/op_log.h"
+#include "op_common/log/log.h"
 #include "opdev/common_types.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/format_utils.h"
@@ -107,20 +108,24 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* out)
 static bool CheckFormat(const aclTensor* self, const aclTensor* out)
 {
     if (self->GetStorageFormat() != out->GetStorageFormat()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of input and output should be same, self [%s], out [%s].",
-                op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
+        std::string formatMsg = op::ToString(self->GetStorageFormat()).GetString() + std::string(" and ") +
+                                op::ToString(out->GetStorageFormat()).GetString();
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnMaxPoolGetWorkspaceSize", "self and out", formatMsg.c_str(),
+                                                "format of self and out should be the same");
         return false;
     }
 
     // 如果输入格式是私有格式，记录日志，直接报错
     if (op::IsPrivateFormat(self->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only support NCHW or CHW");
+        OP_LOGE_FOR_INVALID_FORMAT("aclnnMaxPoolGetWorkspaceSize", "self",
+                                   op::ToString(self->GetStorageFormat()).GetString(), "NCHW or CHW");
         return false;
     }
 
     // 仅支持NCHW、CHW、4维ND
     if (self->GetViewShape().GetDimNum() != DIMENTION_3 && self->GetViewShape().GetDimNum() != DIMENTION_4) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "3D or 4D tensor expected for inputs");
+        OP_LOGE_FOR_INVALID_SHAPEDIM("aclnnMaxPoolGetWorkspaceSize", "self",
+                                     (std::to_string(self->GetViewShape().GetDimNum()) + "D").c_str(), "3D or 4D");
         return false;
     }
 
@@ -131,7 +136,8 @@ static bool CheckFormat(const aclTensor* self, const aclTensor* out)
 static inline bool CheckAttrSize1Or2(const aclIntArray* param)
 {
     if ((param->Size() != SIZE_1) && (param->Size() != SIZE_2)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "param must be a list of single int, or two ints");
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPoolGetWorkspaceSize", "param", std::to_string(param->Size()).c_str(),
+                                     "1 or 2");
         return false;
     }
     return true;
@@ -141,7 +147,8 @@ static inline bool CheckAttrSize1Or2(const aclIntArray* param)
 static inline bool CheckAttrSize0Or1Or2(const aclIntArray* param)
 {
     if ((param->Size() != 0) && (param->Size() != SIZE_1) && (param->Size() != SIZE_2)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "param must be a list of empty, single int, or two ints");
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPoolGetWorkspaceSize", "param", std::to_string(param->Size()).c_str(),
+                                     "0, 1 or 2");
         return false;
     }
     return true;
@@ -151,7 +158,8 @@ static inline bool CheckAttrSize0Or1Or2(const aclIntArray* param)
 static inline bool CheckAttrSize0Or1Or2Or4(const aclIntArray* param)
 {
     if ((param->Size() != 0) && (param->Size() != SIZE_1) && (param->Size() != SIZE_2) && (param->Size() != SIZE_4)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "param must be a list of empty, single int, or a tuple of two or four ints");
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPoolGetWorkspaceSize", "param", std::to_string(param->Size()).c_str(),
+                                     "0, 1, 2 or 4");
         return false;
     }
     return true;
@@ -239,26 +247,31 @@ static aclnnStatus CheckDilationsValue(const aclIntArray& dilationsRef)
     if (dilationsRef.Size() == SIZE_1) {
         const int64_t dilationsHW = dilationsRef[0];
         OP_CHECK((dilationsHW == 1),
-                 OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dilation value along each spatial axis only support 1, but got %ld",
-                         dilationsHW),
+                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnMaxPoolGetWorkspaceSize", "dilation",
+                                                       std::to_string(dilationsHW).c_str(),
+                                                       "dilation value along each spatial axis only supports 1"),
                  return ACLNN_ERR_PARAM_INVALID);
     } else if (dilationsRef.Size() == SIZE_2) {
         const int64_t dilationsH = dilationsRef[0];
         const int64_t dilationsW = dilationsRef[INDEX_1];
-        OP_CHECK(
-            ((dilationsH == 1) && (dilationsW == 1)),
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dilation value along each spatial axis only support 1, but got %ld, %ld",
-                    dilationsH, dilationsW),
-            return ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(((dilationsH == 1) && (dilationsW == 1)),
+                 OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                     "aclnnMaxPoolGetWorkspaceSize", "dilationH and dilationW",
+                     (std::to_string(dilationsH) + " and " + std::to_string(dilationsW)).c_str(),
+                     "dilation value along each spatial axis only supports 1"),
+                 return ACLNN_ERR_PARAM_INVALID);
     } else if (dilationsRef.Size() == SIZE_4) {
         const int64_t dilationsHL = dilationsRef[0];
         const int64_t dilationsHR = dilationsRef[INDEX_1];
         const int64_t dilationsWL = dilationsRef[INDEX_2];
         const int64_t dilationsWR = dilationsRef[INDEX_3];
         OP_CHECK(((dilationsHL == 1) && (dilationsHR == 1) && (dilationsWL == 1) && (dilationsWR == 1)),
-                 OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                         "dilation value along each spatial axis only support 1, but got %ld, %ld, %ld, %ld",
-                         dilationsHL, dilationsHR, dilationsWL, dilationsWR),
+                 OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                     "aclnnMaxPoolGetWorkspaceSize", "dilationHL, dilationHR, dilationWL and dilationWR",
+                     (std::to_string(dilationsHL) + ", " + std::to_string(dilationsHR) + ", " +
+                      std::to_string(dilationsWL) + " and " + std::to_string(dilationsWR))
+                         .c_str(),
+                     "dilation value along each spatial axis only supports 1"),
                  return ACLNN_ERR_PARAM_INVALID);
     }
     return ACLNN_SUCCESS;
@@ -269,20 +282,20 @@ static aclnnStatus CheckParamsLogic(const aclIntArray* kernelShape, const aclInt
                                     const aclIntArray* pads, const aclIntArray* dilations)
 {
     OP_CHECK(CheckAttrSize1Or2(kernelShape),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The size of kernelShape must be one or two, but got %zu.",
-                     kernelShape->Size()),
+             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPoolGetWorkspaceSize", "kernelShape",
+                                          std::to_string(kernelShape->Size()).c_str(), "1 or 2"),
              return ACLNN_ERR_PARAM_INVALID);
-    OP_CHECK(
-        CheckAttrSize0Or1Or2(strides),
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The size of strides must be zero, one or two, but got %zu.", strides->Size()),
-        return ACLNN_ERR_PARAM_INVALID);
-    OP_CHECK(
-        CheckAttrSize0Or1Or2Or4(pads),
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The size of pads must be zero, one, two or four, but got %zu.", pads->Size()),
-        return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckAttrSize0Or1Or2(strides),
+             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPoolGetWorkspaceSize", "strides",
+                                          std::to_string(strides->Size()).c_str(), "0, 1 or 2"),
+             return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(CheckAttrSize0Or1Or2Or4(pads),
+             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPoolGetWorkspaceSize", "pads", std::to_string(pads->Size()).c_str(),
+                                          "0, 1, 2 or 4"),
+             return ACLNN_ERR_PARAM_INVALID);
     OP_CHECK(CheckAttrSize0Or1Or2Or4(dilations),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The size of dilations must be zero, one, two or four, but got %zu.",
-                     dilations->Size()),
+             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPoolGetWorkspaceSize", "dilations",
+                                          std::to_string(dilations->Size()).c_str(), "0, 1, 2 or 4"),
              return ACLNN_ERR_PARAM_INVALID);
 
     if (dilations->Size() == SIZE_4) {
@@ -291,8 +304,7 @@ static aclnnStatus CheckParamsLogic(const aclIntArray* kernelShape, const aclInt
 
     const int64_t autoPadDefault = 0;
     if (autoPad != autoPadDefault) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "value of autoPad must be zero representing NOTSET, but got autoPad:%ld",
-                autoPad);
+        OP_LOGE_FOR_INVALID_VALUE("aclnnMaxPoolGetWorkspaceSize", "autoPad", std::to_string(autoPad).c_str(), "0");
         return ACLNN_ERR_PARAM_INVALID;
     }
 
@@ -315,9 +327,9 @@ static bool CheckOutputShape(const aclTensor* self, const int64_t kH, const int6
     const int64_t height = is3d ? self->GetViewShape().GetDim(INDEX_1) : self->GetViewShape().GetDim(INDEX_2);
     const int64_t width = is3d ? self->GetViewShape().GetDim(INDEX_2) : self->GetViewShape().GetDim(INDEX_3);
     OP_CHECK(((nInputPlane != 0) && (height != 0) && (width != 0)),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected tensor with optional 0 dim batch size,\
-                     but got nInputPlane:%ld, height:%ld, width:%ld",
-                     nInputPlane, height, width),
+             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                 "aclnnMaxPoolGetWorkspaceSize", "self", op::ToString(self->GetViewShape()).GetString(),
+                 "nInputPlane, height and width should be non-zero, only batch dim may be 0"),
              return false);
 
     const int64_t outHeight = PoolingOutShape(height, kH, padHL, padHR, dH, dilationHW, ceilMode);
@@ -341,18 +353,20 @@ static bool CheckShape(const aclTensor* self, const aclIntArray* kernelShape, co
     const aclIntArray& kernelRef = *kernelShape;
     const int64_t kH = kernelRef[0];
     const int64_t kW = (kernelRef.Size() == SIZE_1) ? kH : kernelRef[INDEX_1];
-    OP_CHECK(
-        ((kH > 0) && (kW > 0)),
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The size of kernel should be greater than 0, but got kh:%ld, kw:%ld", kH, kW),
-        return false);
+    OP_CHECK(((kH > 0) && (kW > 0)),
+             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON("aclnnMaxPoolGetWorkspaceSize", "kernelH and kernelW",
+                                                    (std::to_string(kH) + " and " + std::to_string(kW)).c_str(),
+                                                    "all kernel elements should be greater than 0"),
+             return false);
 
     // 校验strides的值，strides的数值不能等于0
     const aclIntArray& stridesRef = *strides;
     const int64_t dH = (stridesRef.Size() == 0) ? 1 : stridesRef[0];
     const int64_t dW = (stridesRef.Size() == 0) ? 1 : ((stridesRef.Size() == SIZE_1) ? dH : stridesRef[INDEX_1]);
     OP_CHECK(((dH > 0) && (dW > 0)),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The size of strides should be greater than 0, but got dh:%ld, dw:%ld",
-                     dH, dW),
+             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON("aclnnMaxPoolGetWorkspaceSize", "strideH and strideW",
+                                                    (std::to_string(dH) + " and " + std::to_string(dW)).c_str(),
+                                                    "all strides elements should be greater than 0"),
              return false);
 
     // 校验pads的值，pads的数值小于等于kernelShape
@@ -377,13 +391,14 @@ static bool CheckShape(const aclTensor* self, const aclIntArray* kernelShape, co
         padWL = padsRef[INDEX_1];
         padWR = padsRef[INDEX_3];
     }
-    OP_CHECK(
-        (((padHL + padHR) <= kH) && ((padWL + padWR) <= kW)),
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "padding for the sum of beginning and ending along each spatial axis, should be smaller than, or "
-                "equal to value of kernel size, but got kh:%ld, kw:%ld, padHL:%ld, padHR:%ld, padWL:%ld, padWR:%ld",
-                kH, kW, padHL, padHR, padWL, padWR),
-        return false);
+    OP_CHECK((((padHL + padHR) <= kH) && ((padWL + padWR) <= kW)),
+             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON("aclnnMaxPoolGetWorkspaceSize", "padHL, padHR, padWL and padWR",
+                                                    (std::to_string(padHL) + ", " + std::to_string(padHR) + ", " +
+                                                     std::to_string(padWL) + " and " + std::to_string(padWR))
+                                                        .c_str(),
+                                                    "padding for the sum of beginning and ending along each spatial "
+                                                    "axis should be smaller than or equal to kernel size"),
+             return false);
     // 检查out的shape是否符合预期输出
     const bool ret = CheckOutputShape(self, kH, kW, padHL, padHR, padWL, padWR, dH, dW, DILATIONS_HW_DEFAULT, ceilMode,
                                       out);
@@ -448,7 +463,7 @@ static const aclTensor* Selfto5HDProcess(const aclTensor* self, aclOpExecutor* e
     // 非将self的输入格式转换为5HD
     int64_t groups = 1;
     auto selfTrans = l0op::TransDataSpecial(self, Format::FORMAT_NC1HWC0, groups, executor);
-    OP_CHECK(selfTrans != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The self TransData fail, return nullptr."),
+    OP_CHECK(selfTrans != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The self TransData failed and returned nullptr."),
              return nullptr);
 
     return selfTrans;
@@ -459,7 +474,7 @@ static const aclTensor* OuttoNDProcess(const aclTensor* output, aclOpExecutor* e
     // 将输出转为NCHW格式
     int64_t groups = 1;
     auto outTrans = l0op::TransDataSpecial(output, Format::FORMAT_NCHW, groups, executor);
-    OP_CHECK(outTrans != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The output TransData fail, return nullptr."),
+    OP_CHECK(outTrans != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The output TransData failed and returned nullptr."),
              return nullptr);
 
     return outTrans;

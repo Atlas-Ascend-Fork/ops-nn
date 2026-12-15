@@ -348,12 +348,12 @@ static ge::graphStatus ParseAttrs(gert::TilingContext* context, AvgPoolUpdateTil
 
     // 校验 ksize/strides 范围（H/W > 0，int64_t → int32_t 安全窄化）
     OP_CHECK_IF(attr.ksizeArr[layout.hIdx] <= 0,
-                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "ksize",
+                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "ksize[h]",
                                           std::to_string(attr.ksizeArr[layout.hIdx]).c_str(), "> 0"),
                 return ge::GRAPH_FAILED);
     tiling->kH = static_cast<int32_t>(attr.ksizeArr[layout.hIdx]);
     OP_CHECK_IF(attr.ksizeArr[layout.wIdx] <= 0,
-                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "ksize",
+                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "ksize[w]",
                                           std::to_string(attr.ksizeArr[layout.wIdx]).c_str(), "> 0"),
                 return ge::GRAPH_FAILED);
     tiling->kW = static_cast<int32_t>(attr.ksizeArr[layout.wIdx]);
@@ -367,12 +367,12 @@ static ge::graphStatus ParseAttrs(gert::TilingContext* context, AvgPoolUpdateTil
                                           std::to_string(attr.ksizeArr[layout.cIdx]).c_str(), "C dimension must be 1"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(attr.stridesArr[layout.hIdx] <= 0,
-                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "strides",
+                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "strides[h]",
                                           std::to_string(attr.stridesArr[layout.hIdx]).c_str(), "> 0"),
                 return ge::GRAPH_FAILED);
     tiling->strideH = static_cast<int32_t>(attr.stridesArr[layout.hIdx]);
     OP_CHECK_IF(attr.stridesArr[layout.wIdx] <= 0,
-                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "strides",
+                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "strides[w]",
                                           std::to_string(attr.stridesArr[layout.wIdx]).c_str(), "> 0"),
                 return ge::GRAPH_FAILED);
     tiling->strideW = static_cast<int32_t>(attr.stridesArr[layout.wIdx]);
@@ -535,13 +535,17 @@ static ge::graphStatus AvgPoolUpdateTilingFunc(gert::TilingContext* context)
                 OP_LOGE(context, "GetWorkspaceSize error"), return ge::GRAPH_FAILED);
 
     OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-                OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "ubSize %lu bytes <= DCACHE_SIZE + STATIC_UB_ESTIMATE (%u bytes)", ubSize,
+                        DCACHE_SIZE + STATIC_UB_ESTIMATE),
+                return ge::GRAPH_FAILED);
     // ascend950 UB ≤ 256KB，减去 DCACHE_SIZE+STATIC_UB_ESTIMATE 后远小于 UINT32_MAX，窄化安全
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
-                OP_LOGE(context, "SetLocalMemorySize failed, ubSize=%lu, DCACHE_SIZE=%u, STATIC_UB_ESTIMATE=%u", ubSize,
-                        DCACHE_SIZE, STATIC_UB_ESTIMATE),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (res != ge::GRAPH_SUCCESS),
+        OP_LOGE(context,
+                "SetLocalMemorySize failed, ubSize=%lu bytes, DCACHE_SIZE=%u bytes, STATIC_UB_ESTIMATE=%u bytes",
+                ubSize, DCACHE_SIZE, STATIC_UB_ESTIMATE),
+        return ge::GRAPH_FAILED);
     auto blockDimRet = context->SetBlockDim(static_cast<uint32_t>(tiling->needCoreNum));
     OP_CHECK_IF(blockDimRet != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "SetBlockDim failed, needCoreNum=%d", tiling->needCoreNum), return ge::GRAPH_FAILED);

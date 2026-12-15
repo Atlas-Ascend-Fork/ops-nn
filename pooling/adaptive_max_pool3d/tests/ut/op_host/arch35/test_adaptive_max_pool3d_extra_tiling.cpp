@@ -262,6 +262,17 @@ TEST_F(AdaptiveMaxPool3dExtraTiling, adaptive_max_pool3d_para_search_outer_exit_
                                       ge::GRAPH_SUCCESS, 0, 64);
 }
 
+// para fp16: dOut=1/hOut=1 使 do/ho 的 BinarySearch 均无法收缩占用, 必须由 wo 收缩;
+// InitUbFactor 后 occupy 超大 -> 依次跳过 do/ho -> BinarySearch(woFactor) 后走到 SearchUbFactor
+// 末尾日志分支; 最终 key=0
+TEST_F(AdaptiveMaxPool3dExtraTiling, adaptive_max_pool3d_para_search_ubfactor_fallthrough)
+{
+    gert::StorageShape xShape = {{1, 64, 1, 1, 20000}, {1, 64, 1, 1, 20000}};
+    gert::StorageShape yShape = {{1, 64, 1, 1, 20000}, {1, 64, 1, 1, 20000}};
+    ExecuteAdaptiveMaxPool3dExtraCase(xShape, yShape, ge::DT_FLOAT16, ge::DT_INT32, MakeAttrs({1, 1, 20000}),
+                                      ge::GRAPH_SUCCESS, 0);
+}
+
 // ===================== BigKernel 模板(优先级 1) 正向选中 =====================
 
 // big_kernel fp16: kD=kH=kW=32(kprod=32768>=1024, 第三档无输出规模限制), para 因 kprod>=128 拒绝;

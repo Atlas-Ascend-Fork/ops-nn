@@ -17,6 +17,7 @@
 #include "aclnn_kernels/contiguous.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "opdev/op_log.h"
+#include "op_common/log/log.h"
 #include "opdev/op_dfx.h"
 #include "opdev/common_types.h"
 #include "opdev/data_type_utils.h"
@@ -82,29 +83,33 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* out, const a
 static bool CheckFormat(const aclTensor* self, const aclTensor* out, const aclTensor* indices)
 {
     if (self->GetStorageFormat() != out->GetStorageFormat()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of input and output should be same, self [%s], out [%s].",
-                op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
+        std::string formatMsg = op::ToString(self->GetStorageFormat()).GetString() + std::string(" and ") +
+                                op::ToString(out->GetStorageFormat()).GetString();
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnMaxPool3dWithArgmaxGetWorkspaceSize", "self and out",
+                                                formatMsg.c_str(), "format of self and out should be the same");
         return false;
     }
 
     if (self->GetStorageFormat() != indices->GetStorageFormat()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of input and indices should be same, self [%s], indices [%s].",
-                op::ToString(self->GetStorageFormat()).GetString(),
-                op::ToString(indices->GetStorageFormat()).GetString());
+        std::string formatMsg = op::ToString(self->GetStorageFormat()).GetString() + std::string(" and ") +
+                                op::ToString(indices->GetStorageFormat()).GetString();
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnMaxPool3dWithArgmaxGetWorkspaceSize", "self and indices",
+                                                formatMsg.c_str(), "format of self and indices should be the same");
         return false;
     }
 
     // Only 4D or 5D input tensors are supported
     if (self->GetViewShape().GetDimNum() != CDHW_DIMS && self->GetViewShape().GetDimNum() != NCDHW_DIMS) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "4D or 5D tensor expected for inputs");
+        OP_LOGE_FOR_INVALID_SHAPEDIM("aclnnMaxPool3dWithArgmaxGetWorkspaceSize", "self",
+                                     (std::to_string(self->GetViewShape().GetDimNum()) + "D").c_str(), "4D or 5D");
         return false;
     }
 
     if (Ops::NN::AclnnUtil::IsRegbase()) {
         if (self->GetStorageFormat() != ge::FORMAT_NDHWC && self->GetStorageFormat() != ge::FORMAT_NCDHW &&
             self->GetStorageFormat() != ge::FORMAT_NCHW && self->GetStorageFormat() != ge::FORMAT_ND) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of input is not supported, self [%s].",
-                    op::ToString(self->GetStorageFormat()).GetString());
+            OP_LOGE_FOR_INVALID_FORMAT("aclnnMaxPool3dWithArgmaxGetWorkspaceSize", "self",
+                                       op::ToString(self->GetStorageFormat()).GetString(), "NDHWC, NCDHW, NCHW or ND");
             return false;
         }
     }
@@ -118,65 +123,80 @@ static bool CheckParamsValid(const aclIntArray* kernelSize, const aclIntArray* s
     // Kernel check
     const aclIntArray& kernelRef = *kernelSize;
     OP_CHECK(((kernelRef.Size() == 1) || (kernelRef.Size() == 3)),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The length of kernelSize can be only 1 or 3"), return false);
+             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPool3dWithArgmaxGetWorkspaceSize", "kernelSize",
+                                          std::to_string(kernelRef.Size()).c_str(), "1 or 3"),
+             return false);
     const int64_t kernelD = kernelRef[0];
     const int64_t kernelH = (kernelRef.Size() == 1) ? kernelD : kernelRef[1];
     const int64_t kernelW = (kernelRef.Size() == 1) ? kernelD : kernelRef[2];
     OP_CHECK(((kernelD > 0) && (kernelH > 0) && (kernelW > 0)),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                     "The value of kernel should be greater than 0, but got kernelD:%ld, kernelH:%ld, kernelW:%ld",
-                     kernelD, kernelH, kernelW),
+             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                 "aclnnMaxPool3dWithArgmaxGetWorkspaceSize", "kernelD, kernelH and kernelW",
+                 (std::to_string(kernelD) + ", " + std::to_string(kernelH) + " and " + std::to_string(kernelW)).c_str(),
+                 "all kernel elements should be greater than 0"),
              return false);
 
     // Stride check
     const aclIntArray& strideRef = *stride;
     OP_CHECK(((strideRef.Size() == 0) || (strideRef.Size() == 1) || (strideRef.Size() == 3)),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The length of stride can be only 1 or 3"), return false);
+             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPool3dWithArgmaxGetWorkspaceSize", "stride",
+                                          std::to_string(strideRef.Size()).c_str(), "0, 1 or 3"),
+             return false);
     const int64_t strideD = (strideRef.Size() == 0) ? kernelD : strideRef[0];
     const int64_t strideH = (strideRef.Size() == 0) ? kernelH : ((strideRef.Size() == 1) ? strideD : strideRef[1]);
     const int64_t strideW = (strideRef.Size() == 0) ? kernelW : ((strideRef.Size() == 1) ? strideD : strideRef[2]);
     OP_CHECK(((strideD > 0) && (strideH > 0) && (strideW > 0)),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                     "The value of stride should be greater than 0, but got strideD:%ld, strideH:%ld, strideW:%ld",
-                     strideD, strideH, strideW),
+             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                 "aclnnMaxPool3dWithArgmaxGetWorkspaceSize", "strideD, strideH and strideW",
+                 (std::to_string(strideD) + ", " + std::to_string(strideH) + " and " + std::to_string(strideW)).c_str(),
+                 "all stride elements should be greater than 0"),
              return false);
 
     // Padding check
     const aclIntArray& paddingRef = *padding;
     OP_CHECK(((paddingRef.Size() == 1) || (paddingRef.Size() == 3)),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The length of padding can be only 1 or 3"), return false);
+             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPool3dWithArgmaxGetWorkspaceSize", "padding",
+                                          std::to_string(paddingRef.Size()).c_str(), "1 or 3"),
+             return false);
     const int64_t paddingD = paddingRef[0];
     const int64_t paddingH = (paddingRef.Size() == 1) ? paddingD : paddingRef[1];
     const int64_t paddingW = (paddingRef.Size() == 1) ? paddingD : paddingRef[2];
     const int ratioKernelPad = 2;
-    OP_CHECK(((paddingD >= 0) && (paddingH >= 0) && (paddingW >= 0)),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                     "The value of padding should be greater than or equal to 0, but got paddingD:%ld, paddingH:%ld, "
-                     "paddingW:%ld",
-                     paddingD, paddingH, paddingW),
-             return false);
-    OP_CHECK(((paddingD <= (kernelD / ratioKernelPad)) && (paddingH <= (kernelH / ratioKernelPad)) &&
-              (paddingW <= (kernelW / ratioKernelPad))),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                     "Padding should be smaller than or equal to half of kernel size, "
-                     "but got kernelD:%ld, kernelH:%ld, kernelW:%ld, paddingD:%ld, paddingH:%ld, paddingW:%ld",
-                     kernelD, kernelH, kernelW, paddingD, paddingH, paddingW),
-             return false);
+    OP_CHECK(
+        ((paddingD >= 0) && (paddingH >= 0) && (paddingW >= 0)),
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            "aclnnMaxPool3dWithArgmaxGetWorkspaceSize", "paddingD, paddingH and paddingW",
+            (std::to_string(paddingD) + ", " + std::to_string(paddingH) + " and " + std::to_string(paddingW)).c_str(),
+            "all padding elements should be greater than or equal to 0"),
+        return false);
+    OP_CHECK(
+        ((paddingD <= (kernelD / ratioKernelPad)) && (paddingH <= (kernelH / ratioKernelPad)) &&
+         (paddingW <= (kernelW / ratioKernelPad))),
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            "aclnnMaxPool3dWithArgmaxGetWorkspaceSize", "paddingD, paddingH and paddingW",
+            (std::to_string(paddingD) + ", " + std::to_string(paddingH) + " and " + std::to_string(paddingW)).c_str(),
+            "padding should be smaller than or equal to half of kernel size"),
+        return false);
 
     // Dilation check
     const aclIntArray& dilationRef = *dilation;
     OP_CHECK(((dilationRef.Size() == 1) || (dilationRef.Size() == 3)),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The length of dilation can be only 1 or 3"), return false);
+             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnMaxPool3dWithArgmaxGetWorkspaceSize", "dilation",
+                                          std::to_string(dilationRef.Size()).c_str(), "1 or 3"),
+             return false);
     const int64_t dilationD = dilationRef[0];
     const int64_t dilationH = (dilationRef.Size() == 1) ? dilationD : dilationRef[1];
     const int64_t dilationW = (dilationRef.Size() == 1) ? dilationD : dilationRef[2];
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
     if (curArch == Ops::Base::DAV_2201 || curArch == Ops::Base::DAV_1001) {
-        OP_CHECK(((dilationD == 1) && (dilationH == 1) && (dilationW == 1)),
-                 OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                         "The value of dilation should be equal 1, but got dilationD:%ld, dilationH:%ld, dilationW:%ld",
-                         dilationD, dilationH, dilationW),
-                 return false);
+        OP_CHECK(
+            ((dilationD == 1) && (dilationH == 1) && (dilationW == 1)),
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                "aclnnMaxPool3dWithArgmaxGetWorkspaceSize", "dilationD, dilationH and dilationW",
+                (std::to_string(dilationD) + ", " + std::to_string(dilationH) + " and " + std::to_string(dilationW))
+                    .c_str(),
+                "dilation should be equal to 1"),
+            return false);
     }
 
     return true;

@@ -90,11 +90,8 @@ ge::graphStatus MaxPool3DWithArgmaxV2GatherTiling::GetPlatformInfo()
     auto platformPtr = context_->GetPlatformInfo();
     if (platformPtr == nullptr) {
         auto compileInfoPtr = static_cast<const MaxPool3DWithArgmaxV2CompileInfo*>(context_->GetCompileInfo());
-        OP_CHECK_IF(
-            compileInfoPtr == nullptr,
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{context_->GetNodeName(), "compile info is null"})),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(compileInfoPtr == nullptr, OP_LOGE(context_->GetNodeName(), "compile info is null"),
+                    return ge::GRAPH_FAILED);
         coreNum = compileInfoPtr->coreNum;
 
         ubSize = compileInfoPtr->ubSize;
@@ -106,10 +103,7 @@ ge::graphStatus MaxPool3DWithArgmaxV2GatherTiling::GetPlatformInfo()
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatform);
         ubSize = ubSizePlatform;
     }
-    OP_CHECK_IF(coreNum == 0,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{context_->GetNodeName(), "coreNum is 0"})),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context_->GetNodeName(), "coreNum is 0"), return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -119,10 +113,7 @@ ge::graphStatus MaxPool3DWithArgmaxV2GatherTiling::GetShapeAttrsInfo()
     auto platformInfo = context_->GetPlatformInfo();
     OP_CHECK_IF(
         platformInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "platformInfo is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context_->GetNodeName(), "platformInfo is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     if (!Ops::NN::OpTiling::IsRegbaseSocVersion(context_)) {
@@ -159,18 +150,14 @@ ge::graphStatus MaxPool3DWithArgmaxV2GatherTiling::GetShapeAttrsInfo()
 
     auto outX = context_->GetOutputShape(0);
     OP_CHECK_IF(outX == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context_->GetNodeName(),
-                                              "outX is null; tiling preparation or calculation cannot continue"})),
+                OP_LOGE(context_->GetNodeName(),
+                        "The output tensor of the operator is unavailable, so the operator cannot be tiled."),
                 return ge::GRAPH_FAILED);
     auto outShape = EnsureNotScalar(outX->GetStorageShape());
     auto indicesX = context_->GetOutputShape(1);
     OP_CHECK_IF(indicesX == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context_->GetNodeName(),
-                                              "indicesX is null; tiling preparation or calculation cannot continue"})),
+                OP_LOGE(context_->GetNodeName(),
+                        "The output indices tensor of the operator is unavailable, so the operator cannot be tiled."),
                 return ge::GRAPH_FAILED);
     auto indicesShape = EnsureNotScalar(indicesX->GetStorageShape());
     if (indicesShape != outShape) {
@@ -182,10 +169,7 @@ ge::graphStatus MaxPool3DWithArgmaxV2GatherTiling::GetShapeAttrsInfo()
     auto runtimeAttrs = context_->GetAttrs();
     OP_CHECK_IF(
         runtimeAttrs == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "runtimeAttrs is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context_->GetNodeName(), "runtimeAttrs is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     std::string inputFormatStr("NCDHW");
     const char* inputFormat = runtimeAttrs->GetAttrPointer<char>(FORMAT_POS);
@@ -220,13 +204,10 @@ ge::graphStatus MaxPool3DWithArgmaxV2GatherTiling::GetShapeAttrsInfo()
                                                    uint64_t(outShape.GetDim(w_dim))};
 
     auto outputIndicesDesc = context_->GetOutputDesc(1);
-    OP_CHECK_IF(
-        outputIndicesDesc == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "outputIndicesDesc is null; tiling preparation or calculation cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(outputIndicesDesc == nullptr,
+                OP_LOGE(context_->GetNodeName(),
+                        "outputIndicesDesc is null; tiling preparation or calculation cannot continue"),
+                return ge::GRAPH_FAILED);
     auto indicesDtype = outputIndicesDesc->GetDataType();
     OP_CHECK_IF(inputShape.GetDim(d_dim) * inputShape.GetDim(h_dim) * inputShape.GetDim(w_dim) >
                         static_cast<int64_t>(std::numeric_limits<int32_t>::max()) &&

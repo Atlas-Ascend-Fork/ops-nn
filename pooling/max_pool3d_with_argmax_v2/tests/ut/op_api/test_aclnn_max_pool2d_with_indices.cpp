@@ -562,11 +562,64 @@ TEST_F(l2_max_pool2d_with_indices_test, ascend910B2_abnormal_self_privateFormat)
     auto ut = OP_API_UT(aclnnMaxPool2dWithIndices,
                         INPUT(self_desc, kernel_desc, stride_desc, padding_desc, dilation_desc, ceilMode),
                         OUTPUT(out_tensor_desc, indices_tensor_desc));
+
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
+static void RunMaxPool2dWithIndicesNegative(const TensorDesc& self, const TensorDesc& out, const TensorDesc& indices,
+                                            const vector<int64_t>& kernel, const vector<int64_t>& stride,
+                                            const vector<int64_t>& padding, const vector<int64_t>& dilation,
+                                            bool ceilMode = false)
+{
+    auto kernel_desc = IntArrayDesc(kernel);
+    auto stride_desc = IntArrayDesc(stride);
+    auto padding_desc = IntArrayDesc(padding);
+    auto dilation_desc = IntArrayDesc(dilation);
+    auto ut = OP_API_UT(aclnnMaxPool2dWithIndices,
+                        INPUT(self, kernel_desc, stride_desc, padding_desc, dilation_desc, ceilMode),
+                        OUTPUT(out, indices));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_max_pool2d_with_indices_test, ascend910B2_exception_format_mismatch)
+{
+    RunMaxPool2dWithIndicesNegative(
+        TensorDesc({2, 3, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW), TensorDesc({2, 3, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCL),
+        TensorDesc({2, 3, 1, 1}, ACL_INT32, ACL_FORMAT_NCHW), {2, 2}, {2, 2}, {0, 0}, {1, 1});
+}
+
+TEST_F(l2_max_pool2d_with_indices_test, ascend910B2_exception_stride_len)
+{
+    RunMaxPool2dWithIndicesNegative(
+        TensorDesc({2, 3, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW), TensorDesc({2, 3, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCHW),
+        TensorDesc({2, 3, 1, 1}, ACL_INT32, ACL_FORMAT_NCHW), {2, 2}, {1, 1, 1}, {0, 0}, {1, 1});
+}
+
+TEST_F(l2_max_pool2d_with_indices_test, ascend950_exception_dilation_zero)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    RunMaxPool2dWithIndicesNegative(
+        TensorDesc({2, 3, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW), TensorDesc({2, 3, 1, 1}, ACL_FLOAT, ACL_FORMAT_NCHW),
+        TensorDesc({2, 3, 1, 1}, ACL_INT32, ACL_FORMAT_NCHW), {2, 2}, {2, 2}, {0, 0}, {0, 0});
+}
+
+TEST_F(l2_max_pool2d_with_indices_test, ascend910B2_mask_kernel_one)
+{
+    auto kernel_desc = IntArrayDesc(vector<int64_t>{1});
+    auto stride_desc = IntArrayDesc(vector<int64_t>{1});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{0});
+    auto dilation_desc = IntArrayDesc(vector<int64_t>{1});
+    auto ut = OP_API_UT(aclnnMaxPool2dWithMask,
+                        INPUT(TensorDesc({2, 3, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW), kernel_desc, stride_desc,
+                              padding_desc, dilation_desc, true),
+                        OUTPUT(TensorDesc({2, 3, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW),
+                               TensorDesc({2, 3, 1, 64}, ACL_INT8, ACL_FORMAT_NCHW)));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACL_SUCCESS);
+}
 // 异常场景：kernelSize的元素个数是0
 TEST_F(l2_max_pool2d_with_indices_test, ascend910B2_abnormal_kenelSize_0)
 {

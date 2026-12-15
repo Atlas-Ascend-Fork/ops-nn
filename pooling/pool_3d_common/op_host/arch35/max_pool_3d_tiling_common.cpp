@@ -258,11 +258,11 @@ static ge::graphStatus GetDilationInfo(gert::TilingContext* context_, const gert
         inputData.dilation = {1, 1, 1};
     } else {
         auto dilationDim = dilation->GetSize();
-        OP_TILING_CHECK(
-            dilationDim != ONE_DIMS && dilationDim != DHW_DIMS && dilationDim != NCDHW_DIMS,
-            VECTOR_INNER_ERR_REPORT_TILIING(context_, "MaxPool3D: dilation must have %d, %d, or %d elements ", ONE_DIMS,
-                                            DHW_DIMS, NCDHW_DIMS),
-            return ge::GRAPH_FAILED);
+        OP_TILING_CHECK(dilationDim != ONE_DIMS && dilationDim != DHW_DIMS && dilationDim != NCDHW_DIMS,
+                        VECTOR_INNER_ERR_REPORT_TILIING(
+                            context_, "MaxPool3D: dilation must have %d, %d, or %d elements, but got %zu ", ONE_DIMS,
+                            DHW_DIMS, NCDHW_DIMS, dilationDim),
+                        return ge::GRAPH_FAILED);
 
         int64_t dDilation = 1;
         int64_t hDilation = 1;
@@ -282,7 +282,8 @@ static ge::graphStatus GetDilationInfo(gert::TilingContext* context_, const gert
         }
         OP_TILING_CHECK(dDilation <= 0 || hDilation <= 0 || wDilation <= 0,
                         VECTOR_INNER_ERR_REPORT_TILIING(context_->GetNodeName(),
-                                                        "MaxPool3D: not support dilation shape [%ld, %ld, %ld]",
+                                                        "MaxPool3D: the dilation of the D, H and W dimensions "
+                                                        "should be greater than 0, not support [%ld, %ld, %ld]",
                                                         dDilation, hDilation, wDilation),
                         return ge::GRAPH_FAILED);
         OP_CHECK_IF(dDilation > MAX_ATTR_VALUE || hDilation > MAX_ATTR_VALUE || wDilation > MAX_ATTR_VALUE,
@@ -304,10 +305,11 @@ static ge::graphStatus GetStrideInfo(gert::TilingContext* context_, const gert::
     auto stride = runtimeAttrs->GetListInt(STRIDE_POS);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, stride);
     auto strideDim = stride->GetSize();
-    OP_TILING_CHECK(strideDim != ONE_DIMS && strideDim != DHW_DIMS && strideDim != NCDHW_DIMS,
-                    VECTOR_INNER_ERR_REPORT_TILIING(context_, "MaxPool3D: stride must have %d, %d, or %d elements ",
-                                                    ONE_DIMS, DHW_DIMS, NCDHW_DIMS),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        strideDim != ONE_DIMS && strideDim != DHW_DIMS && strideDim != NCDHW_DIMS,
+        VECTOR_INNER_ERR_REPORT_TILIING(context_, "MaxPool3D: stride must have %d, %d, or %d elements, but got %zu ",
+                                        ONE_DIMS, DHW_DIMS, NCDHW_DIMS, strideDim),
+        return ge::GRAPH_FAILED);
 
     int64_t dStride = 1;
     int64_t hStride = 1;
@@ -357,11 +359,11 @@ static ge::graphStatus GetKernelKsizeInfo(gert::TilingContext* context_, const g
     auto kernelSize = runtimeAttrs->GetListInt(KERNEL_POS);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, kernelSize);
     auto kSzieDim = kernelSize->GetSize();
-    OP_TILING_CHECK(
-        kSzieDim != ONE_DIMS && kSzieDim != DHW_DIMS && kSzieDim != NCDHW_DIMS,
-        VECTOR_INNER_ERR_REPORT_TILIING(context_, "MaxPool3D: kernel_size must have %d, %d, or %d elements ", ONE_DIMS,
-                                        DHW_DIMS, NCDHW_DIMS),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(kSzieDim != ONE_DIMS && kSzieDim != DHW_DIMS && kSzieDim != NCDHW_DIMS,
+                    VECTOR_INNER_ERR_REPORT_TILIING(
+                        context_, "MaxPool3D: kernel_size must have %d, %d, or %d elements, but got %zu ", ONE_DIMS,
+                        DHW_DIMS, NCDHW_DIMS, kSzieDim),
+                    return ge::GRAPH_FAILED);
     int64_t dKernelSize = 1;
     int64_t hKernelSize = 1;
     int64_t wKernelSize = 1;
@@ -412,7 +414,8 @@ static ge::graphStatus GetPadInfo(gert::TilingContext* context_, const gert::Run
         OPS_CHECK_NULL_WITH_CONTEXT(context_, padding);
         OP_TILING_CHECK(
             padding->GetSize() != PAD_DIMS,
-            VECTOR_INNER_ERR_REPORT_TILIING(context_, "MaxPool3D: pad list must have %d elements ", PAD_DIMS),
+            VECTOR_INNER_ERR_REPORT_TILIING(context_, "MaxPool3D: pad list must have %d elements, but got %zu ",
+                                            PAD_DIMS, padding->GetSize()),
             return ge::GRAPH_FAILED);
         int64_t frontPad = padding->GetData()[FRONT_PAD_INDEX];
         int64_t backendPad = padding->GetData()[BACKEND_PAD_INDEX];

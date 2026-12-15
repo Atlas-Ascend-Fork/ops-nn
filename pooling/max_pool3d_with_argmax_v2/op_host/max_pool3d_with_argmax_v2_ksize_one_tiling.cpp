@@ -69,11 +69,8 @@ ge::graphStatus MaxPool3DWithArgmaxV2KsizeOneTiling::GetPlatformInfo()
     auto platformPtr = context_->GetPlatformInfo();
     if (platformPtr == nullptr) {
         auto compileInfoPtr = static_cast<const MaxPool3DWithArgmaxV2CompileInfo*>(context_->GetCompileInfo());
-        OP_CHECK_IF(
-            compileInfoPtr == nullptr,
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{context_->GetNodeName(), "compile info is null"})),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(compileInfoPtr == nullptr, OP_LOGE(context_->GetNodeName(), "compile info is null"),
+                    return ge::GRAPH_FAILED);
         coreNum = compileInfoPtr->coreNum;
         ubSize = compileInfoPtr->ubSize;
     } else {
@@ -84,8 +81,10 @@ ge::graphStatus MaxPool3DWithArgmaxV2KsizeOneTiling::GetPlatformInfo()
         ubSize = ubSizePlatform;
     }
     OP_CHECK_IF(coreNum == 0,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{context_->GetNodeName(), "coreNum is 0"})),
+                OP_LOGE(context_->GetNodeName(),
+                        "Failed to obtain the AI Core number from the platform information (value is %ld). Please "
+                        "check whether the platform information or SoC version is correctly set.",
+                        coreNum),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -95,10 +94,7 @@ ge::graphStatus MaxPool3DWithArgmaxV2KsizeOneTiling::GetShapeAttrsInfo()
     auto platformInfo = context_->GetPlatformInfo();
     OP_CHECK_IF(
         platformInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "platformInfo is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context_->GetNodeName(), "platformInfo is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     if (!Ops::NN::OpTiling::IsRegbaseSocVersion(context_)) {
         return ge::GRAPH_PARAM_INVALID;
@@ -134,18 +130,12 @@ ge::graphStatus MaxPool3DWithArgmaxV2KsizeOneTiling::GetShapeAttrsInfo()
 
     auto outX = context_->GetOutputShape(0);
     OP_CHECK_IF(outX == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context_->GetNodeName(),
-                                              "outX is null; tiling preparation or calculation cannot continue"})),
+                OP_LOGE(context_->GetNodeName(), "outX is null; tiling preparation or calculation cannot continue"),
                 return ge::GRAPH_FAILED);
     auto outShape = EnsureNotScalar(outX->GetStorageShape());
     auto indicesX = context_->GetOutputShape(1);
     OP_CHECK_IF(indicesX == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context_->GetNodeName(),
-                                              "indicesX is null; tiling preparation or calculation cannot continue"})),
+                OP_LOGE(context_->GetNodeName(), "indicesX is null; tiling preparation or calculation cannot continue"),
                 return ge::GRAPH_FAILED);
     auto indicesShape = EnsureNotScalar(indicesX->GetStorageShape());
     if (indicesShape != outShape) {
@@ -158,10 +148,7 @@ ge::graphStatus MaxPool3DWithArgmaxV2KsizeOneTiling::GetShapeAttrsInfo()
     auto runtimeAttrs = context_->GetAttrs();
     OP_CHECK_IF(
         runtimeAttrs == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "runtimeAttrs is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context_->GetNodeName(), "runtimeAttrs is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     std::string inputFormatStr("NCDHW");
     const char* inputFormat = runtimeAttrs->GetAttrPointer<char>(FORMAT_POS);
@@ -197,21 +184,21 @@ ge::graphStatus MaxPool3DWithArgmaxV2KsizeOneTiling::GetShapeAttrsInfo()
                                                    uint64_t(outShape.GetDim(w_dim))};
 
     auto outputIndicesDesc = context_->GetOutputDesc(1);
-    OP_CHECK_IF(
-        outputIndicesDesc == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "outputIndicesDesc is null; tiling preparation or calculation cannot continue"})),
-        return ge::GRAPH_FAILED);
-    auto indicesDtype = outputIndicesDesc->GetDataType();
-    OP_CHECK_IF(inputShape.GetDim(d_dim) * inputShape.GetDim(h_dim) * inputShape.GetDim(w_dim) >
-                        static_cast<int64_t>(std::numeric_limits<int32_t>::max()) &&
-                    indicesDtype != ge::DT_INT64,
-                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "indices",
-                                                      ge::TypeUtils::DataTypeToSerialString(indicesDtype).c_str(),
-                                                      "D*H*W exceeds int32 max, indices must be int64"),
+    OP_CHECK_IF(outputIndicesDesc == nullptr,
+                OP_LOGE(context_->GetNodeName(),
+                        "outputIndicesDesc is null; tiling preparation or calculation cannot continue"),
                 return ge::GRAPH_FAILED);
+    auto indicesDtype = outputIndicesDesc->GetDataType();
+    OP_CHECK_IF(
+        inputShape.GetDim(d_dim) * inputShape.GetDim(h_dim) * inputShape.GetDim(w_dim) >
+                static_cast<int64_t>(std::numeric_limits<int32_t>::max()) &&
+            indicesDtype != ge::DT_INT64,
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+            context_->GetNodeName(), "indices", ge::TypeUtils::DataTypeToSerialString(indicesDtype).c_str(),
+            ("D*H*W " + std::to_string(inputShape.GetDim(d_dim) * inputShape.GetDim(h_dim) * inputShape.GetDim(w_dim)) +
+             " exceeds int32 max, indices must be int64")
+                .c_str()),
+        return ge::GRAPH_FAILED);
 
     int32_t dValue = 0;
     int32_t hValue = 0;
@@ -412,22 +399,22 @@ void MaxPool3DWithArgmaxV2KsizeOneTiling::PrintBaseData() const
     OP_LOGD("MaxPool3DWithArgmaxV2KsizeOne", "[MaxPool3DWithArgmaxV2KsizeOneTiling] PrintBaseData start running");
 
     std::ostringstream info;
-    info << "inputBytes: " << inputBytes_ << std::endl;
-    info << "indexBytes: " << indexBytes_ << std::endl;
-    info << "ncTotal: " << ncTotal_ << std::endl;
+    info << "inputBytes: " << inputBytes_ << "; ";
+    info << "indexBytes: " << indexBytes_ << "; ";
+    info << "ncTotal: " << ncTotal_ << "; ";
     info << "inputShape: [" << inputData.inputShape[D_DIM] << ", " << inputData.inputShape[H_DIM] << ", "
-         << inputData.inputShape[W_DIM] << "]" << std::endl;
+         << inputData.inputShape[W_DIM] << "]" << "; ";
     info << "outShape: [" << inputData.outShape[D_DIM] << ", " << inputData.outShape[H_DIM] << ", "
-         << inputData.outShape[W_DIM] << "]" << std::endl;
+         << inputData.outShape[W_DIM] << "]" << "; ";
     info << "kernelSize: [" << inputData.kernelSize[D_DIM] << ", " << inputData.kernelSize[H_DIM] << ", "
-         << inputData.kernelSize[W_DIM] << "]" << std::endl;
+         << inputData.kernelSize[W_DIM] << "]" << "; ";
     info << "stride: [" << inputData.stride[D_DIM] << ", " << inputData.stride[H_DIM] << ", " << inputData.stride[W_DIM]
-         << "]" << std::endl;
+         << "]" << "; ";
     info << "pad: [" << inputData.pad[D_DIM] << ", " << inputData.pad[H_DIM] << ", " << inputData.pad[W_DIM] << "]"
-         << std::endl;
-    info << "batches: " << inputData.batches << std::endl;
-    info << "coreNum: " << coreNum << std::endl;
-    info << "ubSize: " << ubSize << std::endl;
+         << "; ";
+    info << "batches: " << inputData.batches << "; ";
+    info << "coreNum: " << coreNum << "; ";
+    info << "ubSize: " << ubSize << "; ";
 
     OP_LOGI("MaxPool3DWithArgmaxV2KsizeOne", "%s", info.str().c_str());
 }
@@ -437,16 +424,16 @@ void MaxPool3DWithArgmaxV2KsizeOneTiling::PrintTilingData() const
     OP_LOGD("MaxPool3DWithArgmaxV2KsizeOne", "[MaxPool3DWithArgmaxV2KsizeOneTiling] PrintTilingData start running");
 
     std::ostringstream info;
-    info << "usedCoreNum: " << usedCoreNum_ << std::endl;
-    info << "blockFactor: " << blockFactor_ << std::endl;
-    info << "tailBlockFactor: " << tailBlockFactor_ << std::endl;
-    info << "coreLoop: " << coreLoop_ << std::endl;
-    info << "tailCoreLoop: " << tailCoreLoop_ << std::endl;
-    info << "ubFactor: " << ubFactor_ << std::endl;
-    info << "tailUbFactor: " << tailUbFactor_ << std::endl;
-    info << "tailCoreTailUbFactor: " << tailCoreTailUbFactor_ << std::endl;
-    info << "inputBufferSize: " << inputBufferSize_ << std::endl;
-    info << "argmaxBufferSize: " << argmaxBufferSize_ << std::endl;
+    info << "usedCoreNum: " << usedCoreNum_ << "; ";
+    info << "blockFactor: " << blockFactor_ << "; ";
+    info << "tailBlockFactor: " << tailBlockFactor_ << "; ";
+    info << "coreLoop: " << coreLoop_ << "; ";
+    info << "tailCoreLoop: " << tailCoreLoop_ << "; ";
+    info << "ubFactor: " << ubFactor_ << "; ";
+    info << "tailUbFactor: " << tailUbFactor_ << "; ";
+    info << "tailCoreTailUbFactor: " << tailCoreTailUbFactor_ << "; ";
+    info << "inputBufferSize: " << inputBufferSize_ << "; ";
+    info << "argmaxBufferSize: " << argmaxBufferSize_ << "; ";
 
     OP_LOGI("MaxPool3DWithArgmaxV2KsizeOne", "%s", info.str().c_str());
 }

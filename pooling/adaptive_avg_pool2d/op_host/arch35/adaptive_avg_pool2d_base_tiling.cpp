@@ -66,8 +66,14 @@ ge::graphStatus AdaptivePool2dBaseTiling::CheckOutDims()
     }
 
     if (nOutDim != input_.nIn || cOutDim != input_.cIn || hOutDim != input_.hOut || wOutDim != input_.wOut) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(opName_, "out", "nOutDim, cOutDim, hOutDim, wOutDim",
-                                               "Invalid shape. Maybe out tensor is error.");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            opName_, "out",
+            ("[" + std::to_string(nOutDim) + ", " + std::to_string(cOutDim) + ", " + std::to_string(hOutDim) + ", " +
+             std::to_string(wOutDim) + "]")
+                .c_str(),
+            ("Invalid shape, expected [" + std::to_string(input_.nIn) + ", " + std::to_string(input_.cIn) + ", " +
+             std::to_string(input_.hIn) + ", " + std::to_string(input_.wIn) + "]")
+                .c_str());
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;

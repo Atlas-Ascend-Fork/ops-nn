@@ -26,6 +26,7 @@
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "platform/platform_info.h"
+#include "base/err_mgr.h"
 
 namespace {
 template <typename T>
@@ -315,4 +316,36 @@ TEST_F(MaxPoolV3GradInfershapeTest, max_pool_v3_grad_fail_unknown_output_c_input
     // orig_output C 为 -1 时，input 与 grad 已知的 C 仍需一致。
     RunInfershape({1, 2, 4, 4}, {1, -1, 2, 2}, {1, 3, 2, 2}, ge::DT_FLOAT, {1, 1, 2, 2}, {1, 1, 2, 2}, "CALCULATED",
                   {0, 0, 0, 0}, "NCHW", false, false, ge::GRAPH_FAILED);
+}
+
+// output shape 容器为空（内部失败）：上报内部段码 EZ9999
+TEST_F(MaxPoolV3GradInfershapeTest, errmsg_missing_output_shape_reports_ez9999)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPoolV3Grad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::StorageShape origInputS = {{1, 1, 4, 4}, {1, 1, 4, 4}};
+    gert::StorageShape origOutputS = {{1, 1, 2, 2}, {1, 1, 2, 2}};
+    gert::StorageShape gradS = {{1, 1, 2, 2}, {1, 1, 2, 2}};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1}, {0})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_RESERVED)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_RESERVED)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_RESERVED)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_RESERVED)
+                      .NodeAttrs({{"ksize", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 2, 2})},
+                                  {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 2, 2})},
+                                  {"padding_mode", Ops::NN::AnyValue::CreateFrom<std::string>("CALCULATED")},
+                                  {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0, 0})},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")},
+                                  {"global_pooling", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"ceil_mode", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .InputShapes({&origInputS, &origOutputS, &gradS})
+                      .Build();
+    (void)error_message::GetErrMgrRawErrorMessages();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors[0].error_id, nullptr);
+    EXPECT_EQ(std::string(errors[0].error_id.get()), "EZ9999");
 }
