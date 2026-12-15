@@ -364,6 +364,10 @@ void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64
 
     EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
     ASSERT_EQ(tilingContext->GetTilingKey(), expectTilingKey);
+    if (expectTilingKey == 20000) {
+        // the small path ends with a cross-core SyncAll and must ask for the batch schedule mode
+        EXPECT_EQ(tilingContext->GetScheduleMode(), 1U);
+    }
     if (checkWorkspace) {
         /* Every AscendC operator reserves the library's own workspace, so the total is never zero;
          * what this case pins is the part ON TOP of that reservation. At fp32 dw and db accumulate
@@ -376,16 +380,15 @@ void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64
         auto* wsData = reinterpret_cast<const size_t*>(wsSize->GetData());
         const int64_t privateBytes = static_cast<int64_t>(wsData[0]) - reserved;
         if (expectTilingKey == 20000) {
-            /* Regbase small path. At fp32 dw and db accumulate into the outputs themselves and the
-             * path asks for no private workspace; a narrow dtype additionally stores the fp32
-             * accumulators and per-core recurrent-state planes, and the accumulators alone are
-             * 4H x (I + H) floats for dw plus 4H for db. */
+            /* Regbase small path. Every dtype stores one fp32 dw / db accumulator slot per core,
+             * and the accumulators alone are 4H x (I + H) floats for dw plus 4H for db per slot; a
+             * narrow dtype additionally stores per-core recurrent-state planes. */
+            const int64_t accumulatorBytes = 4 * hiddenSize * (inputSize + hiddenSize + 1) *
+                                             static_cast<int64_t>(sizeof(float));
+            ASSERT_GE(privateBytes, accumulatorBytes);
             if (dataType == ge::DT_FLOAT) {
-                ASSERT_EQ(privateBytes, 0);
-            } else {
-                const int64_t accumulatorBytes = 4 * hiddenSize * (inputSize + hiddenSize + 1) *
-                                                 static_cast<int64_t>(sizeof(float));
-                ASSERT_GE(privateBytes, accumulatorBytes);
+                // fp32 has no recurrent-state planes, so the private part is whole slots only
+                ASSERT_EQ(privateBytes % accumulatorBytes, 0);
             }
         } else if (dataType == ge::DT_FLOAT) {
             /* Wide path fp32: dgate, xh and dxh planes. */

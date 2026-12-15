@@ -124,8 +124,8 @@ class SingleLayerLstmGradRegbaseBf16 : public testing::TestWithParam<ge::DataTyp
 TEST_P(SingleLayerLstmGradRegbaseBf16, accepts_same_dtype_and_sizes_accumulator)
 {
     TilingInfo fp32, narrow;
-    // FP32 also takes the small path now; dw/db accumulate into the public outputs,
-    // so the whole fp32 plan is the framework-reserved prefix.
+    // Every dtype accumulates dw / db in one private GM slot per core (usedCores slots), so
+    // neither plan is the bare framework-reserved prefix any more.
     ASSERT_TRUE(ExecuteTiling(MakePara(ge::DT_FLOAT), fp32));
     ASSERT_TRUE(ExecuteTiling(MakePara(GetParam()), narrow));
     EXPECT_EQ(fp32.tilingKey, 20000);
@@ -134,10 +134,15 @@ TEST_P(SingleLayerLstmGradRegbaseBf16, accepts_same_dtype_and_sizes_accumulator)
     ASSERT_EQ(fp32.workspaceSizes.size(), 1U);
     ASSERT_EQ(narrow.workspaceSizes.size(), 1U);
     const auto* plan = reinterpret_cast<const LstmGradRegbaseSmallTilingData*>(narrow.tilingData.get());
-    const int64_t frameworkWorkspace = fp32.workspaceSizes[0];
+    const auto* fp32Plan = reinterpret_cast<const LstmGradRegbaseSmallTilingData*>(fp32.tilingData.get());
+    EXPECT_EQ(fp32.blockNum, fp32Plan->usedCores);
+    EXPECT_EQ(narrow.blockNum, plan->usedCores);
     const int64_t accumulatorFloats = 4 * H * (I + H + 1);
-    const int64_t stateFloats = 2 * plan->usedCores * B * H;
-    EXPECT_EQ(narrow.workspaceSizes[0] - frameworkWorkspace, (accumulatorFloats + stateFloats) * 4);
+    const int64_t fp32Slots = fp32Plan->usedCores * accumulatorFloats;
+    const int64_t narrowSlots = plan->usedCores * accumulatorFloats + 2 * plan->usedCores * B * H;
+    // What is left after taking the slots out is the same framework reservation in both plans.
+    EXPECT_GT(fp32Slots * 4, 0);
+    EXPECT_EQ(fp32.workspaceSizes[0] - fp32Slots * 4, narrow.workspaceSizes[0] - narrowSlots * 4);
     EXPECT_EQ(plan->biasComponents, 1);
 }
 TEST_P(SingleLayerLstmGradRegbaseBf16, preserves_two_bias_components_for_replay)
@@ -275,12 +280,13 @@ TEST_P(SingleLayerLstmGradZeroFeatures, recurrent_only_plan)
     TilingInfo info;
     ASSERT_TRUE(ExecuteTiling(MakePara(GetParam(), -1, ge::DT_FLOAT, false, false, 0), info));
     EXPECT_EQ(info.tilingKey, 20000);
-    EXPECT_EQ(info.blockNum, 1U);
+    // Cores follow the batch, not the input width: one per batch row while the device has them.
+    EXPECT_EQ(info.blockNum, static_cast<uint32_t>(B));
     ASSERT_GE(info.tilingDataSize, sizeof(LstmGradRegbaseSmallTilingData));
     const auto* plan = reinterpret_cast<const LstmGradRegbaseSmallTilingData*>(info.tilingData.get());
     EXPECT_EQ(plan->inputSize, 0);
     EXPECT_EQ(plan->numIChunks, 0);
-    EXPECT_EQ(plan->usedCores, 1);
+    EXPECT_EQ(plan->usedCores, B);
     EXPECT_EQ(plan->hiddenSize, H);
 }
 INSTANTIATE_TEST_SUITE_P(Bf16, SingleLayerLstmGradZeroFeatures, testing::Values(ge::DT_BF16));

@@ -189,6 +189,7 @@ public:
         backward_ = tiling->direction != 0;
         gateOrder_ = static_cast<int32_t>(tiling->gateOrder);
         usedCores_ = static_cast<int32_t>(tiling->usedCores);
+        batchParallel_ = tiling->batchCores > 0;
         chunkCols_ = static_cast<int32_t>(tiling->chunkCols);
         mBlock_ = static_cast<int32_t>(tiling->mBlock);
         numIChunks_ = static_cast<int32_t>(tiling->numIChunks);
@@ -211,7 +212,7 @@ public:
         slotJ_ = (gateOrder_ == GATE_ORDER_IJFO) ? OFFSET_J : OFFSET_F;
         slotF_ = (gateOrder_ == GATE_ORDER_IJFO) ? OFFSET_F : OFFSET_J;
 
-        layout_.Fill(tBlock_, bBlock_, hidden_, chunkCols_, mBlock_, sizeof(T), gBlock_);
+        layout_.Fill(tBlock_, bBlock_, hidden_, chunkCols_, mBlock_, sizeof(T), gBlock_, batchParallel_);
         haT_ = static_cast<uint32_t>(layout_.hAlignT);
         haF_ = static_cast<uint32_t>(layout_.hAlignF);
         pipe->InitBuffer(ubBuf_, static_cast<uint32_t>(layout_.totalBytes));
@@ -240,7 +241,24 @@ public:
         dcPrevGm_.SetGlobalBuffer(reinterpret_cast<__gm__ T*>(dcPrev));
         // Narrow IO uses FP32 batch-reduction buffers, then materializes each time step's
         // parameter delta and accumulated parameter gradient at the public dtype.
-        if constexpr (std::is_same<T, float>::value) {
+        if (batchParallel_) {
+            /* Batch-parallel: slot blockIdx_ of the dw / db partial accumulators, then the per-core
+             * recurrent-state planes of the narrow replay. The host sizes the workspace in this
+             * order. */
+            __gm__ float* accBase = reinterpret_cast<__gm__ float*>(workspace);
+            const int64_t slotFloats = static_cast<int64_t>(gates_) * cols_;
+            accBaseGm_.SetGlobalBuffer(accBase);
+            dwAccGm_.SetGlobalBuffer(accBase + static_cast<int64_t>(blockIdx_) * slotFloats);
+            dbAccGm_.SetGlobalBuffer(accBase + static_cast<int64_t>(usedCores_) * slotFloats +
+                                     static_cast<int64_t>(blockIdx_) * gates_);
+            if constexpr (!std::is_same<T, float>::value) {
+                const int64_t stateBase = static_cast<int64_t>(usedCores_) * static_cast<int64_t>(gates_) *
+                                              (cols_ + 1) +
+                                          2 * blockIdx_ * static_cast<int64_t>(batch_) * hidden_;
+                recurrentHGm_.SetGlobalBuffer(accBase + stateBase);
+                recurrentCGm_.SetGlobalBuffer(accBase + stateBase + static_cast<int64_t>(batch_) * hidden_);
+            }
+        } else if constexpr (std::is_same<T, float>::value) {
             dwAccGm_.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(dw));
             dbAccGm_.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(db));
         } else {
@@ -275,9 +293,15 @@ public:
          * dw accumulates into fp32 GM after the first block. The bias owner keeps its compensated
          * sum in UB across both walks and writes db once. No caller-side initialization is needed.
          * dx is written once per row and needs no accumulation. */
-        for (int32_t b0 = 0; b0 < batch_; b0 += bBlock_) {
-            b0_ = b0;
-            bCur_ = ((batch_ - b0) < bBlock_) ? (batch_ - b0) : bBlock_;
+        const int32_t bBlocks = static_cast<int32_t>(LstmGradRegbase::CeilDivI64(batch_, bBlock_));
+        /* Batch blocks are dealt round-robin: core b walks blocks b, b + usedCores, ... In the
+         * legacy model every core walks all of them. */
+        const int32_t bStride = batchParallel_ ? usedCores_ : 1;
+        for (int32_t bi = batchParallel_ ? blockIdx_ : 0; bi < bBlocks; bi += bStride) {
+            b0_ = bi * bBlock_;
+            bCur_ = ((batch_ - b0_) < bBlock_) ? (batch_ - b0_) : bBlock_;
+            firstAccBlock_ = batchParallel_ ? (bi == blockIdx_) : (b0_ == 0);
+            lastBatchBlock_ = batchParallel_ ? (bi + bStride >= bBlocks) : (b0_ + bCur_ == batch_);
             StageBatchState();
             Prologue();
             parity_ = 0;
@@ -289,13 +313,16 @@ public:
                 StageBlock();
                 ProcessChain();
                 ProcessColumns();
-                if (blockIdx_ == usedCores_ - 1) {
+                if (batchParallel_ || blockIdx_ == usedCores_ - 1) {
                     ProcessTail();
                 }
             }
-            if (blockIdx_ == usedCores_ - 1) {
+            if (batchParallel_ || blockIdx_ == usedCores_ - 1) {
                 WritePrevState();
             }
+        }
+        if (batchParallel_) {
+            ReduceSlots();
         }
     }
 
@@ -347,11 +374,15 @@ private:
     // Each core carries its own recurrent state, so no cross-core fence is needed.
     __aicore__ inline void ProcessNarrowSteps()
     {
+        const int32_t bBlocks = static_cast<int32_t>(LstmGradRegbase::CeilDivI64(batch_, bBlock_));
+        const int32_t bStride = batchParallel_ ? usedCores_ : 1;
         for (int32_t lt = timeStep_ - 1; lt >= 0; --lt) {
             narrowAccumulate_ = lt != timeStep_ - 1;
-            for (int32_t b0 = 0; b0 < batch_; b0 += bBlock_) {
-                b0_ = b0;
-                bCur_ = ((batch_ - b0) < bBlock_) ? (batch_ - b0) : bBlock_;
+            for (int32_t bi = batchParallel_ ? blockIdx_ : 0; bi < bBlocks; bi += bStride) {
+                b0_ = bi * bBlock_;
+                bCur_ = ((batch_ - b0_) < bBlock_) ? (batch_ - b0_) : bBlock_;
+                firstAccBlock_ = !narrowAccumulate_ && (batchParallel_ ? (bi == blockIdx_) : (b0_ == 0));
+                lastBatchBlock_ = batchParallel_ ? (bi + bStride >= bBlocks) : (b0_ + bCur_ == batch_);
                 StageBatchState();
                 if (!narrowAccumulate_) {
                     Prologue();
@@ -369,7 +400,7 @@ private:
                 StageBlock();
                 ProcessChain();
                 ProcessColumns();
-                if (blockIdx_ == usedCores_ - 1) {
+                if (batchParallel_ || blockIdx_ == usedCores_ - 1) {
                     ProcessTail();
                     if (lt == 0) {
                         WritePrevState();
@@ -387,6 +418,10 @@ private:
             }
         }
         narrowAccumulate_ = false;
+        if (batchParallel_) {
+            ReduceSlots();
+            return;
+        }
         FinishColumns();
         if (blockIdx_ == usedCores_ - 1) {
             FinishTailColumns();
@@ -867,6 +902,15 @@ private:
     // dx[:, cols] and dw[:, cols] for this core's input-column chunks
     __aicore__ inline void ProcessColumns()
     {
+        if (batchParallel_) {
+            /* dgate in this core's UB covers ITS batch rows only, so no column can be handed to
+             * another core: every core streams all input-column chunks over its own rows. */
+            for (int32_t col0 = 0; col0 < inputSize_; col0 += chunkCols_) {
+                const int32_t w = ((inputSize_ - col0) < chunkCols_) ? (inputSize_ - col0) : chunkCols_;
+                ProcessOneChunk(col0, w);
+            }
+            return;
+        }
         const int32_t per = numIChunks_ / usedCores_;
         const int32_t former = numIChunks_ % usedCores_;
         const int32_t myCount = per + ((blockIdx_ < former) ? 1 : 0);
@@ -1164,8 +1208,8 @@ private:
         p.blockLen = static_cast<uint32_t>(w * FP32_SIZE);
         p.srcStride = static_cast<uint32_t>((static_cast<int64_t>(chunkCols_) * FP32_SIZE - burst) / UB_BLOCK_BYTES);
         p.dstStride = static_cast<uint32_t>((cols_ - w) * FP32_SIZE);
-        // FP32 also accumulates across time blocks within the first batch block.
-        if (b0_ != 0 || (std::is_same<T, float>::value && blkLt0_ + blkSteps_ < timeStep_) ||
+        // The first store into this core's accumulator overwrites; every later one adds.
+        if (!firstAccBlock_ || (std::is_same<T, float>::value && blkLt0_ + blkSteps_ < timeStep_) ||
             (!std::is_same<T, float>::value && narrowAccumulate_)) {
             AscendC::SetAtomicAdd<float>();
         }
@@ -1282,10 +1326,10 @@ private:
         if (isBias_) {
             __local_mem__ float* dbStage = UbPtr<float>(layout_.dbStageOff);
             __local_mem__ float* dbComp = UbPtr<float>(layout_.dbCompOff);
-            const bool firstBlock = b0_ == 0 && ((!std::is_same<T, float>::value && !narrowAccumulate_) ||
-                                                 (std::is_same<T, float>::value &&
-                                                  blkLt0_ == ((timeStep_ - 1) / tBlock_) * tBlock_));
-            const bool lastBlock = b0_ + bCur_ == batch_ && (!std::is_same<T, float>::value || blkLt0_ == 0);
+            const bool firstBlock = firstAccBlock_ && ((!std::is_same<T, float>::value && !narrowAccumulate_) ||
+                                                       (std::is_same<T, float>::value &&
+                                                        blkLt0_ == ((timeStep_ - 1) / tBlock_) * tBlock_));
+            const bool lastBlock = lastBatchBlock_ && (!std::is_same<T, float>::value || blkLt0_ == 0);
             const uint16_t hSteps = static_cast<uint16_t>((hidden_ + VL_F32 - 1) / VL_F32);
             /* The previous block's db copy reads this same staging buffer, and these stores would
              * otherwise overtake it -- the write-after-read counterpart of the MTE3_V that
@@ -1560,6 +1604,162 @@ private:
         }
     }
 
+    /* Batch-parallel epilogue. Every core has accumulated dw / db for its own batch blocks in slot
+     * blockIdx_ of the GM partials. One barrier publishes them; the slots are then summed in core
+     * order, so the fp32 result never depends on which core got there first. dbStage / dbComp are
+     * free after the walk and stage the db slots. */
+    __aicore__ inline void ReduceSlots()
+    {
+        PipeSync<AscendC::HardEvent::V_MTE3>();
+        AscendC::DataCacheCleanAndInvalid<float, AscendC::CacheLine::ENTIRE_DATA_CACHE>(accBaseGm_);
+        AscendC::SyncAll<true>();
+        int32_t task = 0;
+        for (int32_t col0 = 0; col0 < cols_; col0 += chunkCols_) {
+            const int32_t w = ((cols_ - col0) < chunkCols_) ? (cols_ - col0) : chunkCols_;
+            for (int32_t slot = 0; slot < static_cast<int32_t>(LSTM_GATE_NUM); ++slot) {
+                for (int32_t g0 = 0; g0 < hidden_; g0 += gBlock_) {
+                    const int32_t gCur = ((hidden_ - g0) < gBlock_) ? (hidden_ - g0) : gBlock_;
+                    if ((task++ % usedCores_) == blockIdx_) {
+                        SumSlotsDw(col0, w, slot * hidden_ + g0, gCur);
+                    }
+                }
+            }
+        }
+        if (isBias_ && blockIdx_ == 0) {
+            SumSlotsDb();
+        }
+    }
+
+    // dw[gate rows, cols] = the sum of every core's slot, written at the operator's width
+    __aicore__ inline void SumSlotsDw(int32_t col0, int32_t w, int32_t gRow0, int32_t gCur)
+    {
+        const int64_t burst = AlignUpI64(static_cast<int64_t>(w) * FP32_SIZE, UB_BLOCK_BYTES);
+        const int64_t slotFloats = static_cast<int64_t>(gates_) * cols_;
+        const int64_t elem0 = static_cast<int64_t>(gRow0) * cols_ + col0;
+        AscendC::DataCopyExtParams p;
+        p.blockCount = static_cast<uint16_t>(gCur);
+        p.blockLen = static_cast<uint32_t>(w * FP32_SIZE);
+        p.srcStride = static_cast<uint32_t>((cols_ - w) * FP32_SIZE);
+        p.dstStride = static_cast<uint32_t>((static_cast<int64_t>(chunkCols_) * FP32_SIZE - burst) / UB_BLOCK_BYTES);
+        AscendC::DataCopyPadExtParams<float> pad{false, 0, 0, 0};
+        /* The previous task's store may still be reading dwAcc. Without this wait the next slot's
+         * load replaced it first: at hidden 43 every gate's dw came out as its successor's. */
+        PipeSync<AscendC::HardEvent::MTE3_MTE2>();
+        AscendC::DataCopyPad(UbTensor<float>(layout_.dwAccOff), accBaseGm_[elem0], p, pad);
+        PipeSync<AscendC::HardEvent::MTE2_V>();
+        __local_mem__ float* accU = UbPtr<float>(layout_.dwAccOff);
+        __local_mem__ float* stageU = UbPtr<float>(layout_.reduceStageOff);
+        const uint32_t CW = static_cast<uint32_t>(chunkCols_);
+        for (int32_t c = 1; c < usedCores_; ++c) {
+            AscendC::DataCopyPad(UbTensor<float>(layout_.reduceStageOff), accBaseGm_[c * slotFloats + elem0], p, pad);
+            PipeSync<AscendC::HardEvent::MTE2_V>();
+            __VEC_SCOPE__
+            {
+                Micro::LocalMemBar<Micro::MemType::VEC_STORE, Micro::MemType::VEC_LOAD>();
+                uint32_t maskCntW = static_cast<uint32_t>(w);
+                Micro::MaskReg mW = Micro::UpdateMask<float>(maskCntW);
+                for (uint16_t g = 0; g < static_cast<uint16_t>(gCur); ++g) {
+                    Micro::RegTensor<float> sum, part;
+                    Micro::DataCopy<float, Micro::LoadDist::DIST_NORM>(sum, accU + static_cast<uint32_t>(g) * CW);
+                    Micro::DataCopy<float, Micro::LoadDist::DIST_NORM>(part, stageU + static_cast<uint32_t>(g) * CW);
+                    Micro::Add(sum, sum, part, mW);
+                    Micro::DataCopy<float, Micro::StoreDist::DIST_NORM>(accU + static_cast<uint32_t>(g) * CW, sum, mW);
+                }
+            }
+            PipeSync<AscendC::HardEvent::V_MTE2>(); // the stage is overwritten by the next slot
+        }
+        // the last slot's stage was only read by the vector unit; dwAcc is drained above per task
+        AscendC::DataCopyExtParams q;
+        q.blockCount = static_cast<uint16_t>(gCur);
+        if constexpr (std::is_same<T, float>::value) {
+            PipeSync<AscendC::HardEvent::V_MTE3>();
+            q.blockLen = static_cast<uint32_t>(w * FP32_SIZE);
+            q.srcStride = p.dstStride;
+            q.dstStride = p.srcStride;
+            AscendC::DataCopyPad(dwGm_[elem0], UbTensor<float>(layout_.dwAccOff), q);
+        } else {
+            // narrowAccumulate_ is false here: one rounding, after the complete sum
+            const int32_t wAlign = static_cast<int32_t>(
+                AlignUpI64(static_cast<int64_t>(w) * sizeof(T), UB_BLOCK_BYTES) / sizeof(T));
+            NarrowDwAcc(w, wAlign, gCur);
+            PipeSync<AscendC::HardEvent::V_MTE3>();
+            q.blockLen = static_cast<uint32_t>(w * sizeof(T));
+            q.srcStride = 0; // outStage's pitch IS the burst's 32B rounding
+            q.dstStride = static_cast<uint32_t>((cols_ - w) * sizeof(T));
+            AscendC::DataCopyPad(dwGm_[elem0], UbTensor<T>(layout_.outStageOff), q);
+        }
+    }
+
+    // db = the sum of every core's slot, written at the operator's width
+    __aicore__ inline void SumSlotsDb()
+    {
+        AscendC::DataCopyExtParams p;
+        p.blockCount = static_cast<uint16_t>(LSTM_GATE_NUM);
+        p.blockLen = static_cast<uint32_t>(hidden_ * FP32_SIZE);
+        p.srcStride = 0;
+        p.dstStride = 0;
+        AscendC::DataCopyPadExtParams<float> pad{false, 0, 0, 0};
+        const int64_t dbBase = static_cast<int64_t>(usedCores_) * static_cast<int64_t>(gates_) * cols_;
+        PipeSync<AscendC::HardEvent::MTE3_MTE2>();
+        AscendC::DataCopyPad(UbTensor<float>(layout_.dbStageOff), accBaseGm_[dbBase], p, pad);
+        PipeSync<AscendC::HardEvent::MTE2_V>();
+        const uint32_t H = static_cast<uint32_t>(hidden_);
+        const uint16_t hSteps = static_cast<uint16_t>((hidden_ + VL_F32 - 1) / VL_F32);
+        for (int32_t c = 1; c < usedCores_; ++c) {
+            PipeSync<AscendC::HardEvent::V_MTE2>();
+            AscendC::DataCopyPad(UbTensor<float>(layout_.dbCompOff),
+                                 accBaseGm_[dbBase + static_cast<int64_t>(c) * gates_], p, pad);
+            PipeSync<AscendC::HardEvent::MTE2_V>();
+            __local_mem__ float* sumU = UbPtr<float>(layout_.dbStageOff);
+            __local_mem__ float* partU = UbPtr<float>(layout_.dbCompOff);
+            __VEC_SCOPE__
+            {
+                Micro::LocalMemBar<Micro::MemType::VEC_STORE, Micro::MemType::VEC_LOAD>();
+                for (uint16_t slot = 0; slot < static_cast<uint16_t>(LSTM_GATE_NUM); ++slot) {
+                    uint32_t maskCntH = H;
+                    for (uint16_t k = 0; k < hSteps; ++k) {
+                        Micro::MaskReg mH = Micro::UpdateMask<float>(maskCntH);
+                        uint32_t off = static_cast<uint32_t>(slot) * haF_ + static_cast<uint32_t>(k) * VL_F32;
+                        Micro::RegTensor<float> sum, part;
+                        Micro::DataCopy<float, Micro::LoadDist::DIST_NORM>(sum, sumU + off);
+                        Micro::DataCopy<float, Micro::LoadDist::DIST_NORM>(part, partU + off);
+                        Micro::Add(sum, sum, part, mH);
+                        Micro::DataCopy<float, Micro::StoreDist::DIST_NORM>(sumU + off, sum, mH);
+                    }
+                }
+            }
+        }
+        if constexpr (std::is_same<T, float>::value) {
+            PipeSync<AscendC::HardEvent::V_MTE3>();
+            AscendC::DataCopyExtParams q{static_cast<uint16_t>(LSTM_GATE_NUM),
+                                         static_cast<uint32_t>(hidden_ * FP32_SIZE), 0, 0, 0};
+            AscendC::DataCopyPad(dbGm_[0], UbTensor<float>(layout_.dbStageOff), q);
+        } else {
+            __local_mem__ float* sumU = UbPtr<float>(layout_.dbStageOff);
+            __local_mem__ T* outU = UbPtr<T>(layout_.outStageOff);
+            __VEC_SCOPE__
+            {
+                Micro::LocalMemBar<Micro::MemType::VEC_STORE, Micro::MemType::VEC_LOAD>();
+                for (uint16_t slot = 0; slot < static_cast<uint16_t>(LSTM_GATE_NUM); ++slot) {
+                    uint32_t maskCntH = H;
+                    for (uint16_t k = 0; k < hSteps; ++k) {
+                        Micro::MaskReg mH = Micro::UpdateMask<float>(maskCntH);
+                        uint32_t srcOff = static_cast<uint32_t>(slot) * haF_ + static_cast<uint32_t>(k) * VL_F32;
+                        uint32_t dstOff = static_cast<uint32_t>(slot) * haT_ + static_cast<uint32_t>(k) * VL_F32;
+                        Micro::RegTensor<float> r;
+                        Micro::DataCopy<float, Micro::LoadDist::DIST_NORM>(r, sumU + srcOff);
+                        RoundToInput<T>(r, mH);
+                        StoreF32<T>(outU, r, mH, dstOff);
+                    }
+                }
+            }
+            PipeSync<AscendC::HardEvent::V_MTE3>();
+            AscendC::DataCopyExtParams q{static_cast<uint16_t>(LSTM_GATE_NUM),
+                                         static_cast<uint32_t>(hidden_ * sizeof(T)), 0, 0, 0};
+            AscendC::DataCopyPad(dbGm_[0], UbTensor<T>(layout_.outStageOff), q);
+        }
+    }
+
 private:
     int32_t timeStep_{0};
     int32_t batch_{0};
@@ -1611,6 +1811,11 @@ private:
     AscendC::GlobalTensor<float> dwAccGm_, dbAccGm_;
     AscendC::GlobalTensor<float> recurrentHGm_, recurrentCGm_;
     bool narrowAccumulate_{false}; // see the note where they are bound
+    /* Batch-parallel model: batch blocks dealt round-robin over the cores, per-core dw / db slots. */
+    bool batchParallel_{false};
+    bool firstAccBlock_{true};  // this core's first store into its accumulator overwrites
+    bool lastBatchBlock_{true}; // this core's last batch block (writes its db slot)
+    AscendC::GlobalTensor<float> accBaseGm_;
 };
 
 } // namespace LstmGradRegbase
