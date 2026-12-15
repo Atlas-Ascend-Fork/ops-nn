@@ -960,44 +960,57 @@ TEST_F(l2_weight_quant_batch_matmul_v2_cov_910b, int8_nd_transposed_1dim_scale_s
     EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y), ACLNN_SUCCESS);
 }
 
-TEST_F(l2_weight_quant_batch_matmul_v2_cov_910b, v3_nd_transposed_weight_with_dense_group_scale)
+static constexpr int64_t GROUP_TEST_M = 4;
+static constexpr int64_t GROUP_TEST_K = 128;
+static constexpr int64_t GROUP_TEST_N = 64;
+static constexpr int GROUP_TEST_SIZE = 64;
+static constexpr int64_t GROUP_TEST_COUNT = GROUP_TEST_K / GROUP_TEST_SIZE;
+
+class WeightQuantBatchMatmulV2TransposedGroupTest : public testing::TestWithParam<op::SocVersion> {
+    op::SocVersionManager versionManager_{GetParam()};
+};
+
+TEST_P(WeightQuantBatchMatmulV2TransposedGroupTest, v3_nd_transposed_weight_with_dense_group_scale)
 {
-    auto* x = MakeTensor({4, 128}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
-    auto* weight = MakeTensor({128, 64}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
-    auto* scale = MakeTensor({2, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
-    EXPECT_EQ(RunV3(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 64, 0,
-                    MakeTensor({4, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS)),
-              ACLNN_SUCCESS);
+    auto* x = MakeTensor({GROUP_TEST_M, GROUP_TEST_K}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* weight = MakeTensor({GROUP_TEST_K, GROUP_TEST_N}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
+    auto* scale = MakeTensor({GROUP_TEST_COUNT, GROUP_TEST_N}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* y = MakeTensor({GROUP_TEST_M, GROUP_TEST_N}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunV3(x, weight, scale, nullptr, nullptr, nullptr, nullptr, GROUP_TEST_SIZE, 0, y), ACLNN_SUCCESS);
 }
 
-TEST_F(l2_weight_quant_batch_matmul_v2_cov_910b, v3_nd_transposed_weight_with_transposed_group_scale_and_offset)
+TEST_P(WeightQuantBatchMatmulV2TransposedGroupTest, v3_nd_transposed_weight_with_transposed_group_scale_and_offset)
 {
-    auto* x = MakeTensor({4, 128}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
-    auto* weight = MakeTensor({128, 64}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
-    auto* scale = MakeTensor({2, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
-    auto* offset = MakeTensor({2, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
-    auto* y = MakeTensor({4, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
-    EXPECT_EQ(RunV3(x, weight, scale, offset, nullptr, nullptr, nullptr, 64, 0, y), ACLNN_SUCCESS);
+    auto* x = MakeTensor({GROUP_TEST_M, GROUP_TEST_K}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* weight = MakeTensor({GROUP_TEST_K, GROUP_TEST_N}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
+    auto* scale = MakeTensor({GROUP_TEST_COUNT, GROUP_TEST_N}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
+    auto* offset = MakeTensor({GROUP_TEST_COUNT, GROUP_TEST_N}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
+    auto* y = MakeTensor({GROUP_TEST_M, GROUP_TEST_N}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunV3(x, weight, scale, offset, nullptr, nullptr, nullptr, GROUP_TEST_SIZE, 0, y), ACLNN_SUCCESS);
 }
 
-TEST_F(l2_weight_quant_batch_matmul_v2_cov_910b, v3_nd_transposed_weight_with_single_column_group_scale)
+TEST_P(WeightQuantBatchMatmulV2TransposedGroupTest, v3_nd_transposed_weight_with_single_column_group_scale)
 {
-    auto* x = MakeTensor({4, 128}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
-    auto* weight = MakeTensor({128, 1}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
-    auto* scale = MakeTensor({2, 1}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
-    auto* y = MakeTensor({4, 1}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
-    EXPECT_EQ(RunV3(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 64, 0, y), ACLNN_SUCCESS);
+    auto* x = MakeTensor({GROUP_TEST_M, GROUP_TEST_K}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* weight = MakeTensor({GROUP_TEST_K, 1}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
+    auto* scale = MakeTensor({GROUP_TEST_COUNT, 1}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* y = MakeTensor({GROUP_TEST_M, 1}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunV3(x, weight, scale, nullptr, nullptr, nullptr, nullptr, GROUP_TEST_SIZE, 0, y), ACLNN_SUCCESS);
 }
 
-TEST_F(l2_weight_quant_batch_matmul_v2_cov_910b, v3_nd_transposed_weight_rejects_strided_group_offset)
+TEST_P(WeightQuantBatchMatmulV2TransposedGroupTest, v3_nd_transposed_weight_rejects_strided_group_offset)
 {
-    auto* x = MakeTensor({4, 128}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
-    auto* weight = MakeTensor({128, 64}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
-    auto* scale = MakeTensor({2, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
-    auto* offset = MakeTensor({2, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_NOT_CONTIGUOUS);
-    auto* y = MakeTensor({4, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
-    EXPECT_EQ(RunV3(x, weight, scale, offset, nullptr, nullptr, nullptr, 64, 0, y), ACLNN_ERR_PARAM_INVALID);
+    auto* x = MakeTensor({GROUP_TEST_M, GROUP_TEST_K}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* weight = MakeTensor({GROUP_TEST_K, GROUP_TEST_N}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
+    auto* scale = MakeTensor({GROUP_TEST_COUNT, GROUP_TEST_N}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* offset = MakeTensor({GROUP_TEST_COUNT, GROUP_TEST_N}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_NOT_CONTIGUOUS);
+    auto* y = MakeTensor({GROUP_TEST_M, GROUP_TEST_N}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunV3(x, weight, scale, offset, nullptr, nullptr, nullptr, GROUP_TEST_SIZE, 0, y),
+              ACLNN_ERR_PARAM_INVALID);
 }
+
+INSTANTIATE_TEST_SUITE_P(A2A3, WeightQuantBatchMatmulV2TransposedGroupTest,
+                         testing::Values(op::SocVersion::ASCEND910B, op::SocVersion::ASCEND910_93));
 
 // 二段接口空executor
 TEST_F(l2_weight_quant_batch_matmul_v2_cov_910b, v2_execute_null_executor_invalid)

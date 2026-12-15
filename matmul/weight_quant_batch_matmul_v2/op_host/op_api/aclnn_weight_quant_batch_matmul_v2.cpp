@@ -2365,7 +2365,8 @@ aclnnStatus CheckContiguous(const aclTensor*& x, const aclTensor*& weight, const
                             const int& antiquantGroupSize, bool& transposeX, bool& transposeWeight,
                             aclOpExecutor* executor)
 {
-    if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510) {
+    const auto npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    if (npuArch == Ops::Base::DAV_3510) {
         OP_CHECK(!transposeX && IsContiguous(x),
                  OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                      kOpName, "x", "transposed or not contiguous",
@@ -2374,9 +2375,7 @@ aclnnStatus CheckContiguous(const aclTensor*& x, const aclTensor*& weight, const
     }
     CHECK_RET(TensorContiguousProcess(x, transposeX, executor), ACLNN_ERR_INNER_NULLPTR);
 
-    const auto socVersion = GetCurrentPlatformInfo().GetSocVersion();
-    const bool prepareGroupAntiquant = (socVersion == SocVersion::ASCEND910B ||
-                                        socVersion == SocVersion::ASCEND910_93) &&
+    const bool prepareGroupAntiquant = npuArch == NpuArch::DAV_2201 &&
                                        weight->GetStorageFormat() == Format::FORMAT_ND && transposeWeight &&
                                        antiquantGroupSize > 0;
 
