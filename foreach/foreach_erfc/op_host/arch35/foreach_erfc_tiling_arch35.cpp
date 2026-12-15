@@ -159,7 +159,7 @@ static ge::graphStatus ValidateForeachErfc(gert::TilingContext* context, int32_t
                             .c_str(),
                         ("The shape size of " + std::to_string(i) +
                          "th tensor in tensor list y should be greater than or equal to that of the tensor "
-                         "in the same position of the another tensor list x")
+                         "in the same position of the other tensor list x")
                             .c_str()),
                     return ge::GRAPH_FAILED);
     }
@@ -275,7 +275,9 @@ static ge::graphStatus Tiling4ForeachErfc(gert::TilingContext* context)
     const int64_t tileElements = Ops::Base::FloorAlign((availableUb / bytesPerElement) * elementBytes, blockBytes) /
                                  elementBytes;
     OP_CHECK_IF(tileElements < 1 || tileElements > std::numeric_limits<uint32_t>::max(),
-                OP_LOGE(context, "invalid Erfc flat tile element count %ld", tileElements), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "invalid Erfc flat tile element count %ld, which should be in [1, %lu]", tileElements,
+                        static_cast<uint64_t>(std::numeric_limits<uint32_t>::max())),
+                return ge::GRAPH_FAILED);
     tiling->tileElems = static_cast<uint32_t>(tileElements);
     // Erfc allocates its vector queues statically through TPipe.
     return context->SetLocalMemorySize(0);

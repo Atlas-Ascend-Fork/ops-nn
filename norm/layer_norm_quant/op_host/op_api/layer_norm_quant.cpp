@@ -47,7 +47,7 @@ std::array<aclTensor*, LAYER_NORM_QUANT_OUT_NUM> LayerNormQuant(const aclTensor*
 
     L0_DFX(LayerNormQuant, x, gamma, beta, scale, zeroPointsOptional, quantMode, epsilon);
 
-    OP_LOGI("LayerNormQuant L0_DFX.");
+    OP_LOGI("LayerNormQuant L0_DFX quantMode=%d epsilon=%f.", quantMode, epsilon);
 
     auto res = executor->AllocTensor(x->GetViewShape(), DataType::DT_INT8, op::Format::FORMAT_ND);
     auto scaleOut = executor->AllocTensor(reduceShape, DataType::DT_FLOAT, op::Format::FORMAT_ND);

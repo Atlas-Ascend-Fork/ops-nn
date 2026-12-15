@@ -89,8 +89,10 @@ bool ApplyAdagradToInplaceFusionPass::MeetRequirements(const GNode& matchedNode)
                "ApplyAdagrad input num is %zu, expected %ld.", matchedNode.GetInputsSize(), kInputNum);
     TensorDesc varDesc;
     OP_LOGE_IF(matchedNode.GetInputDesc(kVarIdx, varDesc) != SUCCESS, false, kPassName, "Get var desc failed.");
-    OP_LOGE_IF(!IsSupportedDtype(varDesc.GetDataType()), false, kPassName,
-               "Var dtype %d is not supported by InplaceApplyAdagrad.", varDesc.GetDataType());
+    OP_LOGE_IF(
+        !IsSupportedDtype(varDesc.GetDataType()), false, kPassName,
+        "Var dtype %d is not supported by InplaceApplyAdagrad, supported dtypes are [DT_BF16, DT_FLOAT16, DT_FLOAT].",
+        varDesc.GetDataType());
     return true;
 }
 

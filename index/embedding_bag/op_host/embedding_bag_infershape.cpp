@@ -52,11 +52,10 @@ using namespace ge;
 namespace ops {
 static ge::graphStatus ReportInferShapeFailure(const char* opName, const char* reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {
-        opName, "Operator shape inference execution failed. Preserve the execution logs and contact operator support."};
-    REPORT_PREDEFINED_ERR_MSG("EZ1014", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason);
+    OP_LOGE(opName,
+            "%s. Please check that the CANN package, driver and operator binary match the device; if the issue "
+            "persists, collect the operator logs and contact technical support.",
+            reason);
     return ge::GRAPH_FAILED;
 }
 
@@ -312,7 +311,7 @@ static ge::graphStatus CheckIsUnknown(const gert::Shape* check_shape)
     return false;
 }
 
-static bool InferShapeForEmbeddingBagSupport(gert::InferShapeContext* context)
+static ge::graphStatus InferShapeForEmbeddingBagSupport(gert::InferShapeContext* context)
 {
     OP_LOGD(context->GetNodeName(), "runtime2.0 EmbeddingBagSupport infershape running.");
     auto const offsets_shape = context->GetOptionalInputShape(OFFSETS_IDX);
@@ -328,7 +327,10 @@ static bool InferShapeForEmbeddingBagSupport(gert::InferShapeContext* context)
     }
 
     if (indices_shape->GetDimNum() != DIM_NUM_TWO && offsets_shape == nullptr) {
-        return ReportInferShapeFailure(context->GetNodeName(), "offsets is required for 1D indices");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+            context->GetNodeName(), "offsets",
+            "The offsets input is required when indices is 1D. Please provide offsets or use 2D indices.");
+        return ge::GRAPH_FAILED;
     }
 
     auto* attrs = context->GetAttrs();
@@ -341,7 +343,9 @@ static bool InferShapeForEmbeddingBagSupport(gert::InferShapeContext* context)
     }
     const bool* include_last_offset = attrs->GetAttrPointer<bool>(INCLUDE_LAST_WEIGHT_IDX);
     if (include_last_offset == nullptr) {
-        return ReportInferShapeFailure(context->GetNodeName(), "attr include_last_offset is null");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "include_last_offset",
+                                                 "required parameter include_last_offset is missing");
+        return ge::GRAPH_FAILED;
     }
 
     int64_t embedding_dim = weight_shape->GetDim(EMBEDDING_DIM_IDX);
@@ -418,7 +422,9 @@ static ge::graphStatus InferShapeForEmbeddingBag(gert::InferShapeContext* contex
     }
     const bool* include_last_offset = attrs->GetAttrPointer<bool>(INCLUDE_LAST_WEIGHT_IDX);
     if (include_last_offset == nullptr) {
-        return ReportInferShapeFailure(context->GetNodeName(), "attr include_last_offset is null");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "include_last_offset",
+                                                 "required parameter include_last_offset is missing");
+        return ge::GRAPH_FAILED;
     }
     const char* mode = attrs->GetAttrPointer<char>(MODE_IDX);
     if (mode == nullptr) {

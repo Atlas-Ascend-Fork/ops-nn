@@ -28,59 +28,150 @@
 #include "ut_op_util.h"
 #include "ut_op_common.h"
 #include "platform/platform_infos_def.h"
+#include <cstdarg>
+#include <cstdio>
+namespace errmsg_capture {
+struct ReportedError {
+    std::string code;
+    std::vector<std::string> keys;
+    std::vector<std::string> values;
+    std::string message;
+};
+
+inline bool& Enabled()
+{
+    static bool enabled = false;
+    return enabled;
+}
+
+inline std::vector<ReportedError>& Store()
+{
+    static std::vector<ReportedError> store;
+    return store;
+}
+} // namespace errmsg_capture
+
+// Test-side definitions that take precedence over the weak liberror_manager symbols. While a capture is enabled,
+// every report is recorded with its error code, keys, values and message, so assertions do not depend on the
+// toolkit error registry. Otherwise the report is passed to the real implementation unchanged.
+namespace error_message {
+__attribute__((weak)) int32_t ReportPredefinedErrMsg(const char* error_code, const std::vector<const char*>& key,
+                                                     const std::vector<const char*>& value)
+{
+    if (!errmsg_capture::Enabled()) {
+        std::map<std::string, std::string> argsMap;
+        for (size_t i = 0; i < key.size() && i < value.size(); ++i) {
+            argsMap.emplace(key[i] != nullptr ? key[i] : "", value[i] != nullptr ? value[i] : "");
+        }
+        return ErrorManager::GetInstance().ReportErrMessage(error_code != nullptr ? error_code : "", argsMap);
+    }
+    errmsg_capture::ReportedError error;
+    error.code = error_code != nullptr ? error_code : "";
+    for (const char* k : key) {
+        error.keys.emplace_back(k != nullptr ? k : "");
+    }
+    for (const char* v : value) {
+        error.values.emplace_back(v != nullptr ? v : "");
+    }
+    errmsg_capture::Store().push_back(std::move(error));
+    return 0;
+}
+
+__attribute__((weak)) int32_t ReportInnerErrMsg(const char* file_name, const char* func, uint32_t line,
+                                                const char* error_code, const char* format, ...)
+{
+    char message[2048] = {0};
+    va_list args;
+    va_start(args, format);
+    (void)vsnprintf(message, sizeof(message), format != nullptr ? format : "", args);
+    va_end(args);
+    if (!errmsg_capture::Enabled()) {
+        (void)func;
+        (void)line;
+        return ErrorManager::GetInstance().ReportInterErrMessage(error_code != nullptr ? error_code : "", message);
+    }
+    errmsg_capture::ReportedError error;
+    error.code = error_code != nullptr ? error_code : "";
+    error.message = message;
+    errmsg_capture::Store().push_back(std::move(error));
+    return 0;
+}
+} // namespace error_message
+
+namespace errmsg_test {
+class CaptureGuard {
+public:
+    CaptureGuard()
+    {
+        errmsg_capture::Store().clear();
+        errmsg_capture::Enabled() = true;
+    }
+
+    ~CaptureGuard()
+    {
+        errmsg_capture::Enabled() = false;
+        errmsg_capture::Store().clear();
+    }
+};
+
+inline void StopCapture()
+{
+    errmsg_capture::Enabled() = false;
+    errmsg_capture::Store().clear();
+}
+
+inline std::string Describe(const errmsg_capture::ReportedError& report)
+{
+    std::string text = report.code;
+    for (size_t i = 0; i < report.keys.size() && i < report.values.size(); ++i) {
+        text += " " + report.keys[i] + "=" + report.values[i];
+    }
+    return text + " " + report.message;
+}
+
+inline void ExpectReport(const std::string& expectedCode, const std::map<std::string, std::string>& expectedArgs = {},
+                         const std::vector<std::string>& expectedPhrases = {})
+{
+    const auto& reports = errmsg_capture::Store();
+    ASSERT_FALSE(reports.empty()) << "no error report was captured";
+    std::string captured;
+    for (const auto& report : reports) {
+        if (report.code == expectedCode) {
+            bool matched = true;
+            for (const auto& expected : expectedArgs) {
+                bool found = false;
+                for (size_t i = 0; i < report.keys.size() && i < report.values.size(); ++i) {
+                    if (report.keys[i] == expected.first) {
+                        found = true;
+                        if (report.values[i] != expected.second) {
+                            matched = false;
+                        }
+                    }
+                }
+                if (!found) {
+                    matched = false;
+                }
+            }
+            for (const auto& phrase : expectedPhrases) {
+                if (report.message.find(phrase) == std::string::npos) {
+                    matched = false;
+                }
+            }
+            if (matched) {
+                return;
+            }
+        }
+        captured += "[" + Describe(report) + "]";
+    }
+    FAIL() << "error " << expectedCode << " with the expected arguments was not reported, captured: " << captured;
+}
+} // namespace errmsg_test
 
 using namespace std;
 using namespace ge;
 
-namespace error_message {
-// Other operator UTs may replace the reporting API with a weak capture implementation.
-void ResetCapture() __attribute__((weak));
-std::string GetLastError() __attribute__((weak));
-int GetReportCount() __attribute__((weak));
-} // namespace error_message
-
 class EmbeddingBagTiling : public testing::Test {
 protected:
-    static void ResetErrorReports()
-    {
-        (void)ErrorManager::GetInstance().GetRawErrorMessages();
-        if (error_message::ResetCapture != nullptr) {
-            error_message::ResetCapture();
-        }
-    }
-
-    static void ExpectSingleErrorReport(const std::string& expectedCode,
-                                        const std::initializer_list<std::string>& messageParts)
-    {
-        const auto errors = ErrorManager::GetInstance().GetRawErrorMessages();
-        if (error_message::GetLastError != nullptr && error_message::GetReportCount != nullptr &&
-            error_message::GetReportCount() != 0) {
-            const auto reportCount = error_message::GetReportCount();
-            const auto reportedCode = error_message::GetLastError();
-            if (error_message::ResetCapture != nullptr) {
-                error_message::ResetCapture();
-            }
-            EXPECT_EQ(reportCount, 1);
-            EXPECT_EQ(reportedCode, expectedCode);
-            if (errors.empty()) {
-                // The legacy weak collector exposes the code and count, but no formatted message.
-                return;
-            }
-        }
-        ASSERT_EQ(errors.size(), 1U);
-        EXPECT_EQ(errors[0].error_id, expectedCode);
-        if (expectedCode == "EZ1008" || expectedCode == "EZ1014") {
-            EXPECT_NE(errors[0].error_message.find("Preserve the execution logs"), std::string::npos);
-            for (const auto* detail : {"compileInfo", "compile info", "compiled info", "platformInfo", "platform info",
-                                       "attrs is null", "shape is null", "totalCoreNum"}) {
-                EXPECT_EQ(errors[0].error_message.find(detail), std::string::npos);
-            }
-        }
-        for (const auto& part : messageParts) {
-            EXPECT_NE(errors[0].error_message.find(part), std::string::npos) << errors[0].error_message;
-        }
-    }
-
     static void SetUpTestCase() { std::cout << "EmbeddingBagTiling SetUp" << std::endl; }
 
     static void TearDownTestCase() { std::cout << "EmbeddingBagTiling TearDown" << std::endl; }
@@ -188,9 +279,9 @@ TEST_F(EmbeddingBagTiling, embedding_bag_tiling_0)
     ASSERT_NE(compileInfoSlot, nullptr);
     compileInfoSlot->Set(nullptr, nullptr);
     ASSERT_EQ(tiling_context->GetCompileInfo(), nullptr);
-    ResetErrorReports();
+    errmsg_test::CaptureGuard capture;
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
-    ExpectSingleErrorReport("EZ1008", {"tiling execution failed"});
+    errmsg_test::ExpectReport("EZ9999", {}, {"compileInfo is null", "contact technical support"});
 }
 
 TEST_F(EmbeddingBagTiling, embedding_bag_tiling_1)
@@ -303,7 +394,55 @@ TEST_F(EmbeddingBagTiling, missing_compile_metadata_reports_tiling_execution_fai
     ASSERT_NE(context, nullptr);
     context->GetOutput(0)->Set(nullptr, nullptr);
     ASSERT_EQ(holder.GetContext<gert::TilingParseContext>()->GetCompiledInfo<void>(), nullptr);
-    ResetErrorReports();
+    errmsg_test::CaptureGuard capture;
     EXPECT_EQ(impl->tiling_parse(context), ge::GRAPH_FAILED);
-    ExpectSingleErrorReport("EZ1008", {"tiling execution failed"});
+    errmsg_test::ExpectReport("EZ9999", {}, {"compileInfo is null", "contact technical support"});
+}
+
+TEST_F(EmbeddingBagTiling, tiling_parse_zero_ub_size_failed)
+{
+    std::string op_type("EmbeddingBag");
+    auto impl = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str());
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+    auto tiling_parse_func = impl->tiling_parse;
+
+    string compile_info_string = R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                                                       "Intrinsic_fix_pipe_l0c2out": false,
+                                                       "Intrinsic_data_move_l12ub": true,
+                                                       "Intrinsic_data_move_l0c2ub": true,
+                                                       "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                       "UB_SIZE": 0, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                                                       "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                                                       "CORE_NUM": 48}
+                                    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    struct EmbeddingBagCompileInfo {
+        int32_t totalCoreNum = 0;
+        int64_t sysWorkspaceSize = 0;
+        int64_t ubSizePlatForm = 0;
+    } compile_info;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+
+    errmsg_test::CaptureGuard capture;
+    EXPECT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
+    errmsg_test::ExpectReport("EZ9999", {}, {"Failed to get ub size"});
 }

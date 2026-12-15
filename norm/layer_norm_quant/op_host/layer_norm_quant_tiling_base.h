@@ -115,15 +115,25 @@ inline __attribute__((always_inline)) ge::graphStatus CheckSplit(T* tilingDataPt
     OP_CHECK_IF(tilingDataPtr == nullptr, OP_LOGE(context->GetNodeName(), "tilingDataPtr should not be empty"),
                 return ge::GRAPH_FAILED);
     if (totalMemNeed > sumData) {
-        OP_CHECK_IF(sumData <= 0, OP_LOGE(context->GetNodeName(), "sumData is invalid!"), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            sumData <= 0,
+            OP_LOGE(context->GetNodeName(), "sumData is invalid, sumData is %ld, which should be greater than 0",
+                    static_cast<int64_t>(sumData)),
+            return ge::GRAPH_FAILED);
         uint32_t timeCopyIn = static_cast<uint32_t>(CeilDiv(totalMemNeed, sumData));
         tilingDataPtr->set_firstDimPerTimes(
             (ptrCon.nlFirstdimPerCoreNum / timeCopyIn == 0) ? 1 : ptrCon.nlFirstdimPerCoreNum / timeCopyIn);
     } else {
         tilingDataPtr->set_firstDimPerTimes(ptrCon.nlFirstdimPerCoreNum);
     }
-    OP_CHECK_IF(tilingDataPtr->get_firstDimPerTimes() >= UINT_MAX - tilingDataPtr->get_nlFirstdimPerCore(),
-                OP_LOGE(context->GetNodeName(), "row_work + row_step is invalid!"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        tilingDataPtr->get_firstDimPerTimes() >= UINT_MAX - tilingDataPtr->get_nlFirstdimPerCore(),
+        OP_LOGE(context->GetNodeName(),
+                "firstDimPerTimes + nlFirstdimPerCore is invalid, firstDimPerTimes is %lu, nlFirstdimPerCore is %lu, "
+                "which should not reach %lu",
+                static_cast<uint64_t>(tilingDataPtr->get_firstDimPerTimes()),
+                static_cast<uint64_t>(tilingDataPtr->get_nlFirstdimPerCore()), static_cast<uint64_t>(UINT_MAX)),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 } // namespace optiling

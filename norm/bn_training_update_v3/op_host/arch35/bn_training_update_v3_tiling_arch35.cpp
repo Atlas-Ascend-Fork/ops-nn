@@ -274,11 +274,13 @@ ge::graphStatus BNTrainingUpdateV3Tiling::CalcNhwcRowsUbTile()
                       (2 * FLOAT_BYTES + 4 * xDtypeSize_);
     int64_t minWindow = (xDtypeSize_ == 2) ? (2 * VL) : VL;
     int64_t wMax = (wAfford / VL) * VL;
-    OP_CHECK_IF(wMax < minWindow,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                    context_->GetNodeName(), "ubTileSize", "0",
-                    ("NHWC rows path: C=" + std::to_string(numC_) + " window budget exceeds UB").c_str()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        wMax < minWindow,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "wMax", std::to_string(wMax).c_str(),
+                                              ("NHWC rows path: C=" + std::to_string(numC_) +
+                                               " window budget exceeds UB, minWindow=" + std::to_string(minWindow))
+                                                  .c_str()),
+        return ge::GRAPH_FAILED);
 
     // Reuse each wide channel window across rows and distribute statistics writes.
     if (numC_ > wMax && numC_ / minWindow >= coreNum_) {

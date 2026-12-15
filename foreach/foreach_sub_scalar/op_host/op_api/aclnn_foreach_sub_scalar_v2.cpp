@@ -27,6 +27,7 @@
 #include <string>
 #include <vector>
 #include "base/err_msg.h"
+#include "log/log.h"
 
 using namespace op;
 
@@ -58,28 +59,19 @@ static inline bool CheckFormat(const aclTensorList* subScalarV2Self, const aclTe
     for (uint64_t i = 0; i < subScalarV2Self->Size(); i++) {
         // 输入输出的格式需要一致
         if ((*subScalarV2Self)[i]->GetStorageFormat() != (*out)[i]->GetStorageFormat()) {
-            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s",
-                                   "Input self and output out must have identical storage formats.");
-            REPORT_PREDEFINED_ERR_MSG(
-                "EZ0018", (std::vector<const char*>{"param_names", "op_name", "incorrect_formats", "reason"}),
-                (std::vector<const char*>{"x,out", "aclnnForeachSubScalarV2",
-                                          (std::to_string(static_cast<int>((*subScalarV2Self)[i]->GetStorageFormat())) +
-                                           "," + std::to_string(static_cast<int>((*out)[i]->GetStorageFormat())))
-                                              .c_str(),
-                                          "Input self and output out must have identical storage formats."}));
+            const std::string formats = std::string(
+                                            op::ToString((*subScalarV2Self)[i]->GetStorageFormat()).GetString()) +
+                                        ", " + op::ToString((*out)[i]->GetStorageFormat()).GetString();
+            OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnForeachSubScalarV2", "x,out", formats.c_str(),
+                                                    "Input self and output out must have identical storage formats.");
             return false;
         }
 
         // self格式不能是私有格式
         if (IsPrivateFormat((*subScalarV2Self)[i]->GetStorageFormat())) {
-            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s",
-                                   "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
-            REPORT_PREDEFINED_ERR_MSG(
-                "EZ0035", (std::vector<const char*>{"param_name", "op_name", "incorrect_format", "reason"}),
-                (std::vector<const char*>{
-                    "x", "aclnnForeachSubScalarV2",
-                    (std::to_string(static_cast<int>((*subScalarV2Self)[i]->GetStorageFormat()))).c_str(),
-                    "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW."}));
+            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON("aclnnForeachSubScalarV2", "x",
+                                                   op::ToString((*subScalarV2Self)[i]->GetStorageFormat()).GetString(),
+                                                   "Format only supports ND, NCHW, NHWC, HWCN, NDHWC and NCDHW.");
             return false;
         }
     }
@@ -92,9 +84,9 @@ static const std::initializer_list<ge::DataType>& GetDtypeSupportList()
     if (subScalarV2Arch == NpuArch::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(subScalarV2Arch)) {
         return ASCEND910BC_TENSOR_DTYPE_DTYPE_SUPPORT_LIST;
     } else {
-        const std::string reason = (("support for " +
-                                     std::string(op::ToString(GetCurrentPlatformInfo().GetSocVersion()).GetString()) +
-                                     " is not implemented"));
+        const std::string reason = "The operator is not implemented on SoC " +
+                                   std::string(op::ToString(GetCurrentPlatformInfo().GetSocVersion()).GetString()) +
+                                   ".";
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_RUNTIME_ERROR, "%s", reason.c_str());
         REPORT_PREDEFINED_ERR_MSG("EZ3002", (std::vector<const char*>{"optype", "opskernel", "reason"}),
                                   (std::vector<const char*>{"ForeachSubScalar", "AiCore", reason.c_str()}));

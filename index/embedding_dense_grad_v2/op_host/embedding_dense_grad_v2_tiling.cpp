@@ -29,11 +29,10 @@ using namespace Ops::NN::OpTiling;
 namespace {
 ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {
-        opName, "Operator tiling execution failed. Preserve the execution logs and contact operator support."};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    OP_LOGE(opName,
+            "%s. Please check that the CANN package, driver and operator binary match the device; if the issue "
+            "persists, collect the operator logs and contact technical support.",
+            reason.c_str());
     return ge::GRAPH_FAILED;
 }
 } // namespace
@@ -559,10 +558,10 @@ ge::graphStatus TilingPrepareForEmbeddingDenseGradV2(gert::TilingParseContext* c
     if (compileInfo->ubSizePlatForm <= 0) {
         return ReportTilingFailure(context->GetNodeName(), "UB size must be positive");
     }
-    OP_LOGD(context->GetNodeName(), "ub_size_platform is %lu", compileInfo->ubSizePlatForm);
+    OP_LOGD(context->GetNodeName(), "ub_size_platform is %lu bytes", compileInfo->ubSizePlatForm);
     uint64_t totalUbSize = 0;
     platformInfo->GetLocalMemSize(fe::LocalMemType::UB, totalUbSize);
-    OP_LOGD(context->GetNodeName(), "total ub size is %lu", totalUbSize);
+    OP_LOGD(context->GetNodeName(), "total ub size is %lu bytes", totalUbSize);
     OP_LOGD(context->GetNodeName(), "Tiling prepare for embedding dense grad v2 end");
     return ge::GRAPH_SUCCESS;
 }

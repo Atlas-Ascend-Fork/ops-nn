@@ -110,9 +110,11 @@ static ge::graphStatus ValidateForeachLog2(gert::TilingContext* context, uint64_
         OP_CHECK_IF(dataCount < 0 || totalElements > std::numeric_limits<int64_t>::max() - dataCount,
                     OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                         context->GetNodeName(), "x", std::to_string(dataCount).c_str(),
-                        ("The shape size of the " + std::to_string(i) +
-                         "th tensor in the tensor list must be 0 or a positive number, and the total element "
-                         "count of the tensor list must not overflow")
+                        ("The shape size of tensor[" + std::to_string(i) +
+                         "] in the tensor list must be 0 or a positive number, and the total element "
+                         "count of the tensor list must not overflow, totalElements is " +
+                         std::to_string(totalElements) + " and the limit is " +
+                         std::to_string(std::numeric_limits<int64_t>::max()))
                             .c_str()),
                     return ge::GRAPH_FAILED);
         totalElements += dataCount;
@@ -128,7 +130,8 @@ static ge::graphStatus ValidateForeachLog2(gert::TilingContext* context, uint64_
             outputDesc->GetDataType() != listDtype,
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                 context->GetNodeName(), "y", ge::TypeUtils::DataTypeToSerialString(outputDesc->GetDataType()).c_str(),
-                "The dtype of y must be the same as x"),
+                ("The dtype of y must be the same as x (" + ge::TypeUtils::DataTypeToSerialString(listDtype) + ")")
+                    .c_str()),
             return ge::GRAPH_FAILED);
         const gert::Shape& outputStorageShape = outputShape->GetStorageShape();
         // 校验 y 的 shape 与对应位置的 x 严格一致
@@ -289,8 +292,13 @@ static ge::graphStatus ForeachLog2FlatTilingFunc(gert::TilingContext* context)
     const uint64_t alignElements = FLAT_DMA_ALIGN_BYTES / storageBytes;
     const uint64_t rawTileElements = ubSize / bytesPerElement;
     const uint64_t tileElements = rawTileElements / alignElements * alignElements;
-    OP_CHECK_IF(tileElements == 0U || tileElements > 0xFFFFFFFFU,
-                OP_LOGE(context, "UB is insufficient for the flat unary transport tile"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        tileElements == 0U || tileElements > 0xFFFFFFFFU,
+        OP_LOGE(
+            context,
+            "UB is insufficient for the flat unary transport tile, tileElements is %lu, which should be in [1, %lu]",
+            tileElements, 0xFFFFFFFFUL),
+        return ge::GRAPH_FAILED);
     tilingData->tileElems = static_cast<uint32_t>(tileElements);
 
     const int64_t limitedCoreNum = std::min<int64_t>(coreNum, FOREACH_FLAT_MAX_CORE_COUNT);
@@ -427,7 +435,13 @@ static ge::graphStatus ForeachLog2TilingFunc(gert::TilingContext* context)
         auto storageShape = shapePtr->GetStorageShape();
         int64_t numel = storageShape.GetShapeSize();
         OP_CHECK_IF(totalElements > std::numeric_limits<int64_t>::max() - numel,
-                    OP_LOGE(context, "totalElements overflow in foreach_log2"), return ge::GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                        context->GetNodeName(), "input1", std::to_string(numel).c_str(),
+                        ("The total element count of the tensor list must not overflow, totalElements is " +
+                         std::to_string(totalElements) + " and the limit is " +
+                         std::to_string(std::numeric_limits<int64_t>::max()))
+                            .c_str()),
+                    return ge::GRAPH_FAILED);
         tiling->tensorElements[i] = numel;
         totalElements += numel;
     }

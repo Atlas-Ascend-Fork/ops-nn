@@ -210,7 +210,7 @@ static ge::graphStatus SetupSparseApplyFtrlTilingData(gert::TilingContext* conte
 
     context->SetBlockDim(static_cast<uint32_t>(needCoreNum));
     const ge::graphStatus scheduleStatus = context->SetScheduleMode(1);
-    OP_CHECK_IF(scheduleStatus != ge::GRAPH_SUCCESS, OP_LOGE(context, "SetScheduleMode(1) failed"),
+    OP_CHECK_IF(scheduleStatus != ge::GRAPH_SUCCESS, OP_LOGE(context, "SetScheduleMode(STREAM_MODE) failed"),
                 return ge::GRAPH_FAILED);
 
     auto indicesDesc = context->GetInputDesc(INDICES_INPUT_IDX);
@@ -230,7 +230,8 @@ static ge::graphStatus SetupSparseApplyFtrlTilingData(gert::TilingContext* conte
     ws[0] = static_cast<size_t>(sysWorkspaceSize);
 
     OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-                OP_LOGE(context, "ubSize %lu <= dcacheSize(%u) + STATIC_UB_ESTIMATE", ubSize, DCACHE_SIZE),
+                OP_LOGE(context, "ubSize %lu bytes <= dcacheSize(%u bytes) + STATIC_UB_ESTIMATE(%u bytes)", ubSize,
+                        DCACHE_SIZE, STATIC_UB_ESTIMATE),
                 return ge::GRAPH_FAILED);
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetLocalMemorySize failed"), return ge::GRAPH_FAILED);

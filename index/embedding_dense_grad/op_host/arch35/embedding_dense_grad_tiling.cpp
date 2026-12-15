@@ -58,12 +58,16 @@ static ge::graphStatus TilingPrepareForEmbeddingDenseGrad(gert::TilingParseConte
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compile_info->maxCoreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((compile_info->maxCoreNum <= 0), OP_LOGE(context->GetNodeName(), "The core num is invalid."),
+    OP_CHECK_IF((compile_info->maxCoreNum <= 0),
+                OP_LOGE(context->GetNodeName(), "The core num is %ld, which should be greater than 0.",
+                        static_cast<int64_t>(compile_info->maxCoreNum)),
                 return ge::GRAPH_FAILED);
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compile_info->ubSizePlatform = static_cast<uint32_t>(ubSize);
-    OP_CHECK_IF((compile_info->ubSizePlatform <= 0), OP_LOGE(context->GetNodeName(), "The ubSize is invalid."),
+    OP_CHECK_IF((compile_info->ubSizePlatform <= 0),
+                OP_LOGE(context->GetNodeName(), "The ubSize is %u bytes, which should be greater than 0.",
+                        compile_info->ubSizePlatform),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

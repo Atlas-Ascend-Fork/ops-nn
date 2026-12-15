@@ -37,7 +37,8 @@ ge::graphStatus GetSwigluGroupGradPlatformInfo(gert::TilingContext* context, uin
         ubSize = compileInfoPtr->ubSize;
     }
 
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context->GetNodeName(), "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context->GetNodeName(), "coreNum is 0, coreNum must be greater than 0"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -179,7 +180,7 @@ static ge::graphStatus ParseOptionalInputs(gert::TilingContext* context, SwigluG
             yOriginShape->GetDim(yOriginShape->GetDimNum() - 1) != inputData.H,
             OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                 context->GetNodeName(), "y_origin", std::to_string(yOriginShape->GetDim(yOriginShape->GetDimNum() - 1)),
-                "y_origin.shape[-1] must equal grad_y.shape[-1]"),
+                ("y_origin.shape[-1] must equal grad_y.shape[-1] (" + std::to_string(inputData.H) + ")").c_str()),
             return ge::GRAPH_FAILED);
         int64_t yOriginTotalRows = 1;
         for (size_t i = 0; i < yOriginShape->GetDimNum() - 1; ++i) {

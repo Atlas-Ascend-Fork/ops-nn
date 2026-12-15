@@ -45,7 +45,8 @@ static Status ParseBoundingBoxDecodeAttr(json& attr, std::vector<int64_t>& max_s
         if (attr.contains("f")) {
             std::string wh_ratio_clip_str = attr["f"];
             if (!StrToFloat(wh_ratio_clip_str, wh_ratio_clip)) {
-                OP_LOGE("bounding_box_decode", "invalid wh_ratio_clip value: %s", wh_ratio_clip_str.c_str());
+                OP_LOGE("bounding_box_decode", "invalid wh_ratio_clip value: %s, a float value is required",
+                        wh_ratio_clip_str.c_str());
                 return FAILED;
             }
         } else {
@@ -106,8 +107,9 @@ static Status ParseParamsBoundingBoxDecodeV2(const ge::Operator& op_src, ge::Ope
                     if (attr.contains("f")) {
                         std::string value_str = attr["f"];
                         if (!StrToFloat(value_str, attr_map[attr_name])) {
-                            OP_LOGE_WITHOUT_REPORT(GetOpName(op_dest).c_str(), "invalid %s value: %s",
-                                                   attr_name.c_str(), value_str.c_str());
+                            OP_LOGE_WITHOUT_REPORT(GetOpName(op_dest).c_str(),
+                                                   "invalid %s value: %s, a float value is required", attr_name.c_str(),
+                                                   value_str.c_str());
                             return FAILED;
                         }
                     } else {

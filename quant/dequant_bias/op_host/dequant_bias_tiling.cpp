@@ -132,9 +132,7 @@ ge::graphStatus DequantBiasTiling::GetPlatformInfo()
     if (platformInfo == nullptr) {
         const std::string msgOpName = std::string(Ops::Base::GetOpInfo(context_));
         const std::string msgReason = (std::string(__func__) + ": " + "fail to get platform info");
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
+        OP_LOGE(msgOpName.c_str(), "%s", msgReason.c_str());
         return ge::GRAPH_FAILED;
     };
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
@@ -153,7 +151,7 @@ ge::graphStatus DequantBiasTiling::CheckParamsValidity1(const gert::Shape& xShap
     // attr属性校验
     if (outputDtype != SIZE_1 && outputDtype != SIZE_27) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "output_dtype", std::to_string(outputDtype),
-                                              "Attr outputDtype should be 1 or 27");
+                                              "Attr outputDtype should be DT_FLOAT16 or DT_BF16.");
         return ge::GRAPH_FAILED;
     }
 
@@ -255,13 +253,9 @@ ge::graphStatus DequantBiasTiling::CheckParamsValidity3()
             const std::string msgOpName = std::string(((context_) == nullptr || (context_)->GetNodeName() == nullptr ?
                                                            "dequant_bias" :
                                                            (context_)->GetNodeName()));
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                                   "Tiling framework object asDesc is unavailable; check the operator registration and "
-                                   "context construction.");
-            REPORT_PREDEFINED_ERR_MSG(
-                "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object asDesc is unavailable; check the "
-                                                             "operator registration and context construction."}));
+            OP_LOGE(msgOpName.c_str(), "%s",
+                    "Tiling framework object asDesc is unavailable; check the operator registration and "
+                    "context construction.");
             return ge::GRAPH_FAILED;
         };
         asDtype = asDesc->GetDataType();
@@ -316,13 +310,9 @@ ge::graphStatus DequantBiasTiling::GetShapeAttrsInfo()
         const std::string msgOpName = std::string(((context_) == nullptr || (context_)->GetNodeName() == nullptr ?
                                                        "dequant_bias" :
                                                        (context_)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                               "Tiling framework object yShapePtr is unavailable; check the operator registration and "
-                               "context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object yShapePtr is unavailable; check the "
-                                                         "operator registration and context construction."}));
+        OP_LOGE(msgOpName.c_str(), "%s",
+                "Tiling framework object yShapePtr is unavailable; check the operator registration and "
+                "context construction.");
         return ge::GRAPH_FAILED;
     };
     const gert::Shape yShape = yShapePtr->GetStorageShape();
@@ -333,13 +323,9 @@ ge::graphStatus DequantBiasTiling::GetShapeAttrsInfo()
         const std::string msgOpName = std::string(((context_) == nullptr || (context_)->GetNodeName() == nullptr ?
                                                        "dequant_bias" :
                                                        (context_)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(
+        OP_LOGE(
             msgOpName.c_str(), "%s",
             "Tiling framework object attrs is unavailable; check the operator registration and context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object attrs is unavailable; check the "
-                                                         "operator registration and context construction."}));
         return ge::GRAPH_FAILED;
     };
     const int64_t* outpurDtypePtr = attrs->GetAttrPointer<int64_t>(0);
@@ -382,13 +368,9 @@ ge::graphStatus DequantBiasTiling::GetShapeAttrsInfo()
             const std::string msgOpName = std::string(((context_) == nullptr || (context_)->GetNodeName() == nullptr ?
                                                            "dequant_bias" :
                                                            (context_)->GetNodeName()));
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                                   "Tiling framework object biasDesc is unavailable; check the operator registration "
-                                   "and context construction.");
-            REPORT_PREDEFINED_ERR_MSG(
-                "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object biasDesc is unavailable; check "
-                                                             "the operator registration and context construction."}));
+            OP_LOGE(msgOpName.c_str(), "%s",
+                    "Tiling framework object biasDesc is unavailable; check the operator registration "
+                    "and context construction.");
             return ge::GRAPH_FAILED;
         };
         biasDtype = biasDesc->GetDataType();
@@ -412,8 +394,8 @@ void DequantBiasTiling::ShowTilingData()
 {
     OP_LOGI(opName,
             "DequantBiasTilingData is M:%u, N:%u, nAlign:%u, asExist:%u, needCoreNum:%u, "
-            "perCoreRow:%u, tailCoreRow:%u, inBufferSize:%u, wsBufferSize:%u, asBufferSize:%u, "
-            "biasBufferSize:%u, perCoreLoopRow:%u, perCoreTailLoopRow:%u, perCoreLoops:%u, "
+            "perCoreRow:%u, tailCoreRow:%u, inBufferSize(bytes):%u, wsBufferSize(bytes):%u, asBufferSize(bytes):%u, "
+            "biasBufferSize(bytes):%u, perCoreLoopRow:%u, perCoreTailLoopRow:%u, perCoreLoops:%u, "
             "tailCoreLoopRow:%u, tailCoreTailLoopRow:%u, tailCoreLoops:%u",
             dequantBiasTilingData.get_M(), dequantBiasTilingData.get_N(), dequantBiasTilingData.get_nAlign(),
             dequantBiasTilingData.get_asExist(), dequantBiasTilingData.get_needCoreNum(),
@@ -477,13 +459,9 @@ ge::graphStatus DequantBiasTiling::PostTiling()
         const std::string msgOpName = std::string(((context_) == nullptr || (context_)->GetNodeName() == nullptr ?
                                                        "dequant_bias" :
                                                        (context_)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                               "Tiling framework object tilingData is unavailable; check the operator registration and "
-                               "context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object tilingData is unavailable; check the "
-                                                         "operator registration and context construction."}));
+        OP_LOGE(msgOpName.c_str(), "%s",
+                "Tiling framework object tilingData is unavailable; check the operator registration and "
+                "context construction.");
         return ge::GRAPH_FAILED;
     };
     dequantBiasTilingData.SaveToBuffer(tilingData->GetData(), tilingData->GetCapacity());

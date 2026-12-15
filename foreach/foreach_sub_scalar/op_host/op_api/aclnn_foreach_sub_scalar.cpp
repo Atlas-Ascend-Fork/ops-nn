@@ -24,6 +24,7 @@
 #include "opdev/platform.h"
 #include "opdev/make_op_executor.h"
 #include "../../foreach_utils/op_host/foreach_null_check_helper.h"
+#include "op_common/log/log.h"
 
 using namespace op;
 
@@ -56,15 +57,20 @@ static inline bool CheckFormat(const aclTensorList* subScalarSelf, const aclTens
     for (uint64_t i = 0; i < subScalarSelf->Size(); i++) {
         // 输入输出的格式需要一致
         if ((*subScalarSelf)[i]->GetStorageFormat() != (*out)[i]->GetStorageFormat()) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of input and output should be equal. self [%s], out [%s].",
-                    ToString((*subScalarSelf)[i]->GetStorageShape()).GetString(),
-                    ToString((*out)[i]->GetStorageShape()).GetString());
+            OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(
+                "aclnnForeachSubScalar", "self and out",
+                (ToString((*subScalarSelf)[i]->GetStorageFormat()).GetString() + std::string(" and ") +
+                 ToString((*out)[i]->GetStorageFormat()).GetString())
+                    .c_str(),
+                "format of input and output should be equal");
             return false;
         }
 
         // self格式不能是私有格式
         if (IsPrivateFormat((*subScalarSelf)[i]->GetStorageFormat())) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
+            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
+                "aclnnForeachSubScalar", "self", op::ToString((*subScalarSelf)[i]->GetStorageFormat()).GetString(),
+                "format is not supported, only ND, NCHW, NHWC, HWCN, NDHWC and NCDHW are supported");
             return false;
         }
     }
@@ -88,7 +94,7 @@ static inline bool CheckDtypeValid(const aclTensorList* subScalarSelf, const acl
 {
     const auto& dtypeSupportList = GetDtypeSupportList();
     if (dtypeSupportList.size() == 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "support for %s is not implemented",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "support for %s is not implemented, dtype support list is empty",
                 op::ToString(GetCurrentPlatformInfo().GetSocVersion()).GetString());
         return false;
     }

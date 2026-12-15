@@ -17,6 +17,7 @@
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
+#include "opdev/platform.h"
 
 using namespace std;
 
@@ -42,4 +43,53 @@ TEST_F(l2_foreach_sub_scalar_test, ascend910B2_foreach_sub_scalar_test_non_conti
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
+}
+
+// self and out storage format mismatch
+TEST_F(l2_foreach_sub_scalar_test, ascend910B2_foreach_sub_scalar_format_mismatch)
+{
+    vector<int64_t> dims = {2, 4};
+    auto scalar = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto x = TensorDesc(dims, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto out = TensorDesc(dims, ACL_FLOAT, ACL_FORMAT_NCHW).Precision(0.001, 0.001);
+    auto xList = TensorListDesc({x});
+    auto outList = TensorListDesc({out});
+
+    auto ut = OP_API_UT(aclnnForeachSubScalar, INPUT(xList, scalar), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+// self uses a private storage format
+TEST_F(l2_foreach_sub_scalar_test, ascend910B2_foreach_sub_scalar_private_format)
+{
+    vector<int64_t> dims = {1, 1, 1, 1};
+    auto scalar = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto x = TensorDesc(dims, ACL_FLOAT, ACL_FORMAT_NC1HWC0).ValueRange(-1, 1);
+    auto out = TensorDesc(dims, ACL_FLOAT, ACL_FORMAT_NC1HWC0).Precision(0.001, 0.001);
+    auto xList = TensorListDesc({x});
+    auto outList = TensorListDesc({out});
+
+    auto ut = OP_API_UT(aclnnForeachSubScalar, INPUT(xList, scalar), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+// SoC without a registered dtype support list is rejected
+TEST_F(l2_foreach_sub_scalar_test, ascend910_unsupported_soc_rejected)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910);
+    vector<int64_t> dims = {2, 4};
+    auto scalar = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto x = TensorDesc(dims, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto out = TensorDesc(dims, ACL_FLOAT, ACL_FORMAT_ND).Precision(0.001, 0.001);
+    auto xList = TensorListDesc({x});
+    auto outList = TensorListDesc({out});
+
+    auto ut = OP_API_UT(aclnnForeachSubScalar, INPUT(xList, scalar), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
 }

@@ -164,7 +164,10 @@ ge::graphStatus ValidateContract(gert::TilingContext* context, const gert::Shape
                     "input origin formats must be identical and supported"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!FormatMatchesRank(gammaOriginFormat, rank),
-                OP_LOGE(context, "input origin format does not match rank %zu", rank), return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
+                    context->GetNodeName(), "res_gamma", Ops::Base::ToString(gammaOriginFormat).c_str(),
+                    ("input origin format must match rank " + std::to_string(rank)).c_str()),
+                return ge::GRAPH_FAILED);
 
     for (size_t index = 0U; index < rank; ++index) {
         const int64_t gammaDim = gammaShape.GetDim(index);
@@ -174,8 +177,10 @@ ge::graphStatus ValidateContract(gert::TilingContext* context, const gert::Shape
                                                    Ops::Base::ToString(gammaShape), "each dim must be nonnegative"),
             return ge::GRAPH_FAILED);
         OP_CHECK_IF(betaShape.GetDim(index) != gammaDim,
-                    OP_LOGE(context, "res_beta dim[%zu]=%ld differs from res_gamma dim[%zu]=%ld", index,
-                            betaShape.GetDim(index), index, gammaDim),
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        context->GetNodeName(), "res_gamma and res_beta",
+                        (Ops::Base::ToString(gammaShape) + " and " + Ops::Base::ToString(betaShape)).c_str(),
+                        "res_beta dims must equal res_gamma dims"),
                     return ge::GRAPH_FAILED);
         const int64_t expectedOutputDim = index == REDUCE_AXIS ? 1 : gammaDim;
         OP_CHECK_IF(pdGammaShape.GetDim(index) != expectedOutputDim || pdBetaShape.GetDim(index) != expectedOutputDim,
@@ -220,7 +225,10 @@ ge::graphStatus INTrainingUpdateGradGammaBetaTilingFunc(gert::TilingContext* con
     for (size_t index = REDUCE_AXIS + 1U; index < inputShape->GetDimNum(); ++index) {
         uint64_t multiplied = 0U;
         OP_CHECK_IF(!SafeMultiply(outputElements, static_cast<uint64_t>(inputShape->GetDim(index)), multiplied),
-                    OP_LOGE(context, "output element count overflows uint64"), return ge::GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "res_gamma",
+                                                              std::to_string(outputElements).c_str(),
+                                                              "output element count must not overflow uint64"),
+                    return ge::GRAPH_FAILED);
         outputElements = multiplied;
     }
     const uint64_t reduceCount = static_cast<uint64_t>(inputShape->GetDim(REDUCE_AXIS));
@@ -250,12 +258,17 @@ ge::graphStatus INTrainingUpdateGradGammaBetaTilingFunc(gert::TilingContext* con
                     vectorLength < FP32_BYTES || ubBlockSize < FP32_BYTES || vectorLength < ubBlockSize ||
                     vectorLength % FP32_BYTES != 0U || ubBlockSize % FP32_BYTES != 0U ||
                     vectorLength % ubBlockSize != 0U || vectorLength > DATA_COPY_MAX_BYTES,
-                OP_LOGE(context, "invalid Ascend 950 vector platform resources"), return ge::GRAPH_FAILED);
+                OP_LOGE(context,
+                        "invalid Ascend 950 vector platform resources, vectorLength=%lu, ubBlockSize=%lu, "
+                        "expect multiple of %lu and <= %lu",
+                        vectorLength, ubBlockSize, FP32_BYTES, DATA_COPY_MAX_BYTES),
+                return ge::GRAPH_FAILED);
 
     const uint64_t vectorElements = vectorLength / FP32_BYTES;
     const uint64_t blockElements = ubBlockSize / FP32_BYTES;
     OP_CHECK_IF(blockElements > std::numeric_limits<uint8_t>::max(),
-                OP_LOGE(context, "UB block element count does not fit DataCopyPad padding fields"),
+                OP_LOGE(context, "UB block element count %lu exceeds the DataCopyPad padding field limit %u",
+                        blockElements, static_cast<uint32_t>(std::numeric_limits<uint8_t>::max())),
                 return ge::GRAPH_FAILED);
 
     uint64_t outputBlocks = 0U;
@@ -318,9 +331,15 @@ ge::graphStatus INTrainingUpdateGradGammaBetaTilingFunc(gert::TilingContext* con
             reduceRowsPerTile = 1U;
         }
     }
-    OP_CHECK_IF(reduceRowsPerTile == 0U || reduceRowsPerTile > std::numeric_limits<uint16_t>::max() ||
-                    extraBlockCoreCount > std::numeric_limits<uint32_t>::max(),
-                OP_LOGE(context, "kernel tiling fields exceed their encoded ranges"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        reduceRowsPerTile == 0U || reduceRowsPerTile > std::numeric_limits<uint16_t>::max() ||
+            extraBlockCoreCount > std::numeric_limits<uint32_t>::max(),
+        OP_LOGE(context,
+                "kernel tiling fields exceed their encoded ranges, reduceRowsPerTile=%lu, "
+                "extraBlockCoreCount=%lu, expected reduceRowsPerTile in [1, %u] and extraBlockCoreCount <= %u",
+                reduceRowsPerTile, extraBlockCoreCount, static_cast<uint32_t>(std::numeric_limits<uint16_t>::max()),
+                std::numeric_limits<uint32_t>::max()),
+        return ge::GRAPH_FAILED);
 
     float safeMagnitude = std::numeric_limits<float>::max();
     float inputScale = 1.0F;
@@ -381,7 +400,9 @@ ge::graphStatus INTrainingUpdateGradGammaBetaTilingFunc(gert::TilingContext* con
 
     auto* rawTilingData = context->GetRawTilingData();
     OP_CHECK_NULL_WITH_CONTEXT(context, rawTilingData);
-    OP_CHECK_IF(sizeof(tilingData) > rawTilingData->GetCapacity(), OP_LOGE(context, "raw tiling buffer is too small"),
+    OP_CHECK_IF(sizeof(tilingData) > rawTilingData->GetCapacity(),
+                OP_LOGE(context, "raw tiling buffer is too small, required %zu bytes, capacity %zu bytes",
+                        sizeof(tilingData), rawTilingData->GetCapacity()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         memcpy_s(rawTilingData->GetData(), rawTilingData->GetCapacity(), &tilingData, sizeof(tilingData)) != EOK,

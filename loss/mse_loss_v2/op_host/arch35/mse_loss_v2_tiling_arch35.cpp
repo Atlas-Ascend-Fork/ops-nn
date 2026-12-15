@@ -74,9 +74,9 @@ ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, 
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0, must be greater than 0"), return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0 bytes, must be greater than 0"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -204,8 +204,11 @@ static ge::graphStatus Tiling4MSELossV2Arch35(gert::TilingContext* context)
                 OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
 
     gert::Shape shapeInput;
-    OP_CHECK_IF(CheckShapeInfo(context, shapeInput) != ge::GRAPH_SUCCESS, OP_LOGE(context, "CheckShapeInfo error"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        CheckShapeInfo(context, shapeInput) != ge::GRAPH_SUCCESS,
+        OP_LOGE(context, "CheckShapeInfo error: input/target/output shape validation failed, shapes must be identical "
+                         "and rank must be <= 8"),
+        return ge::GRAPH_FAILED);
     int64_t totalIdx = shapeInput.GetShapeSize();
     // Empty tensor is not supported (aligns with ascend910b mse_loss_v2 tiling, which rejects totalLength==0,
     // and with sibling losses). Empty is short-circuited earlier by aclnn L2.
@@ -215,17 +218,24 @@ static ge::graphStatus Tiling4MSELossV2Arch35(gert::TilingContext* context)
                 return ge::GRAPH_FAILED);
 
     ge::DataType dataType;
-    OP_CHECK_IF(CheckDtypeInfo(context, dataType) != ge::GRAPH_SUCCESS, OP_LOGE(context, "CheckDtypeInfo error"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        CheckDtypeInfo(context, dataType) != ge::GRAPH_SUCCESS,
+        OP_LOGE(context, "CheckDtypeInfo error: dtype validation failed, input/target/output dtype must be supported "
+                         "and consistent"),
+        return ge::GRAPH_FAILED);
 
     uint32_t reduction = REDUCTION_MEAN;
-    OP_CHECK_IF(GetReduction(context, reduction) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetReduction error"),
+    OP_CHECK_IF(GetReduction(context, reduction) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "GetReduction error: failed to get reduction attribute, current value: %u", reduction),
                 return ge::GRAPH_FAILED);
 
     bool useDoubleBuffer = false;
-    OP_CHECK_IF(FillTilingData4MSELossV2Arch35(context, ubSize, coreNum, totalIdx, reduction, useDoubleBuffer) !=
-                    ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "FillTilingData4MSELossV2Arch35 error"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        FillTilingData4MSELossV2Arch35(context, ubSize, coreNum, totalIdx, reduction, useDoubleBuffer) !=
+            ge::GRAPH_SUCCESS,
+        OP_LOGE(context, "FillTilingData4MSELossV2Arch35 error: failed to fill tiling data, ubSize=%lu, coreNum=%ld",
+                ubSize, coreNum),
+        return ge::GRAPH_FAILED);
 
     uint32_t dTypeX = static_cast<uint32_t>(dataType);
     ASCENDC_TPL_SEL_PARAM(context, dTypeX, useDoubleBuffer ? 1ULL : 0ULL);

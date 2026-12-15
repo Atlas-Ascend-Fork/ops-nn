@@ -793,7 +793,7 @@ static ge::graphStatus FillAndLogTilingData(gert::TilingContext* context, const 
     ActULQClampMinGradTilingData* td = context->GetTilingData<ActULQClampMinGradTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, td);
     OP_CHECK_IF(memset_s(td, sizeof(ActULQClampMinGradTilingData), 0, sizeof(ActULQClampMinGradTilingData)) != EOK,
-                OP_LOGE(context, "memset tilingdata error"), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "memset tilingdata error in FillAndLogTilingData"), return ge::GRAPH_FAILED);
 
     int64_t axisStride[MAX_PATTERN_RANK] = {0};
     ComputeAxisStrides(ctx, axisStride);
@@ -887,7 +887,7 @@ static ge::graphStatus FillEmptyTilingData(gert::TilingContext* context, const C
     ActULQClampMinGradTilingData* td = context->GetTilingData<ActULQClampMinGradTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, td);
     OP_CHECK_IF(memset_s(td, sizeof(ActULQClampMinGradTilingData), 0, sizeof(ActULQClampMinGradTilingData)) != EOK,
-                OP_LOGE(context, "memset tilingdata error"), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "memset tilingdata error in FillEmptyTilingData"), return ge::GRAPH_FAILED);
 
     td->axisShape[0] = ctx.aTotalEmpty; // aTotal 走 axisShape[0]
     td->usedCoreNum = ctx.usedCoreNum;

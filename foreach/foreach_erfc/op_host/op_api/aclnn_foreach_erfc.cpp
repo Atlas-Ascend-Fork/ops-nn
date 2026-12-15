@@ -20,6 +20,7 @@
 #include "opdev/tensor_view_utils.h"
 #include "opdev/platform.h"
 #include "../../foreach_utils/op_host/foreach_null_check_helper.h"
+#include "op_common/log/log.h"
 
 using namespace op;
 
@@ -44,7 +45,12 @@ static inline bool CheckFormat(const aclTensorList* self, const aclTensorList* o
     for (uint64_t i = 0; i < self->Size(); i++) {
         // self格式不能是私有格式
         if (IsPrivateFormat((*self)[i]->GetStorageFormat()) || IsPrivateFormat((*out)[i]->GetStorageFormat())) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
+            OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(
+                "aclnnForeachErfc", "self and out",
+                (op::ToString((*self)[i]->GetStorageFormat()).GetString() + std::string(" and ") +
+                 op::ToString((*out)[i]->GetStorageFormat()).GetString())
+                    .c_str(),
+                "format only supports ND, NCHW, NHWC, HWCN, NDHWC and NCDHW");
             return false;
         }
     }
@@ -90,7 +96,10 @@ static inline bool CheckDtypeValid(const aclTensorList* self, const aclTensorLis
 static inline bool CheckShape(const aclTensorList* self, const aclTensorList* out)
 {
     if (self->Size() != out->Size()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Tensor lists must have the same number of tensors");
+        OP_LOGE_FOR_INVALID_TENSORNUMS_WITH_REASON(
+            "aclnnForeachErfc", "self and out",
+            (std::to_string(self->Size()) + " and " + std::to_string(out->Size())).c_str(),
+            "tensor lists must have the same number of tensors");
         return false;
     }
 

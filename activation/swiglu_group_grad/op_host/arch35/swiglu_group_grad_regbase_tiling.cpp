@@ -96,7 +96,7 @@ ge::graphStatus SwigluGroupGradArch35Tiling::GetPlatformInfo()
     }
     ubAlignBytes_ = static_cast<int64_t>(Ops::Base::GetUbBlockSize(tilingContext));
     OP_CHECK_IF(coreNumAll_ == 0, OP_LOGE(tilingContext->GetNodeName(), "coreNumAll is 0"), return ge::GRAPH_FAILED);
-    OP_LOGD(tilingContext->GetNodeName(), "SwigluGroupGradArch35Tiling GetPlatformInfo: coreNum=%ld, ubSize=%lu",
+    OP_LOGD(tilingContext->GetNodeName(), "SwigluGroupGradArch35Tiling GetPlatformInfo: coreNum=%ld, ubSize=%lu bytes",
             coreNumAll_, ubSize_);
     return ge::GRAPH_SUCCESS;
 }
@@ -219,8 +219,10 @@ ge::graphStatus SwigluGroupGradArch35Tiling::ParseOptionalInputs()
             yOriginTotalRows *= yOriginShape.GetDim(i);
         }
         OP_CHECK_IF(yOriginTotalRows != totalRows_,
-                    OP_LOGE(tilingContext->GetNodeName(), "y_origin outer numel(%ld) must equal totalRows(%ld)",
-                            yOriginTotalRows, totalRows_),
+                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                        tilingContext->GetNodeName(), "y_origin and grad_y",
+                        std::to_string(yOriginTotalRows) + " and " + std::to_string(totalRows_),
+                        "y_origin outer numel must equal grad_y outer numel"),
                     return ge::GRAPH_FAILED);
     }
 
@@ -274,10 +276,10 @@ ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
 
     int64_t ubAvailable = static_cast<int64_t>(ubSize_);
     int64_t ubUsable = ubAvailable - UB_MARGIN_BYTES;
-    OP_CHECK_IF(
-        ubUsable <= 0,
-        OP_LOGE(tilingContext->GetNodeName(), "UB too small: available=%ld, margin=%ld", ubAvailable, UB_MARGIN_BYTES),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubUsable <= 0,
+                OP_LOGE(tilingContext->GetNodeName(), "UB too small: available=%ld bytes, margin=%ld bytes",
+                        ubAvailable, UB_MARGIN_BYTES),
+                return ge::GRAPH_FAILED);
 
     const auto alignScalar = [&](int64_t elements) -> int64_t {
         return AlignUpHost(elements * FP32_BYTES_HOST, ubAlignBytes_);
@@ -336,11 +338,11 @@ ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
         while (ubChunkH >= VEC_ALIGN_HOST && calcLegacyTreeLimit(ubChunkH) > ubUsable) {
             ubChunkH -= VEC_ALIGN_HOST;
         }
-        OP_CHECK_IF(
-            ubChunkH < VEC_ALIGN_HOST,
-            OP_LOGE(tilingContext->GetNodeName(), "ubChunkH is invalid, ubUsable=%ld, H=%ld, alignedHiddenSize=%ld",
-                    ubUsable, hiddenSize_, alignedHiddenSize),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(ubChunkH < VEC_ALIGN_HOST,
+                    OP_LOGE(tilingContext->GetNodeName(),
+                            "ubChunkH is %ld, which should be at least %ld, ubUsable=%ld, H=%ld, alignedHiddenSize=%ld",
+                            ubChunkH, static_cast<int64_t>(VEC_ALIGN_HOST), ubUsable, hiddenSize_, alignedHiddenSize),
+                    return ge::GRAPH_FAILED);
 
         {
             // Retain the original fixed-depth power-of-two task decomposition.
@@ -349,13 +351,17 @@ ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
             int64_t fixedTreeTaskCount = 1;
             while (fixedTreeTaskCount < minTaskCount) {
                 OP_CHECK_IF(fixedTreeTaskCount > std::numeric_limits<int64_t>::max() / 2,
-                            OP_LOGE(tilingContext->GetNodeName(), "ultra-wide task count overflow"),
+                            OP_LOGE(tilingContext->GetNodeName(),
+                                    "ultra-wide task count %ld overflows, which should not exceed %ld",
+                                    fixedTreeTaskCount, static_cast<int64_t>(std::numeric_limits<int64_t>::max() / 2)),
                             return ge::GRAPH_FAILED);
                 fixedTreeTaskCount <<= 1;
             }
 
             OP_CHECK_IF(fixedTreeTaskCount > ubUsable / FP32_BYTES_HOST,
-                        OP_LOGE(tilingContext->GetNodeName(), "ultra-wide partial buffer exceeds UB"),
+                        OP_LOGE(tilingContext->GetNodeName(),
+                                "ultra-wide partial buffer exceeds UB: bufferBytes=%ld, ubBytes=%ld",
+                                fixedTreeTaskCount * FP32_BYTES_HOST, ubUsable),
                         return ge::GRAPH_FAILED);
             int64_t maxTaskElements = CalcMaxFixedDepthNodeSize(hiddenSize_, fixedTreeTaskCount);
             int64_t alignedMaxTaskElements = AlignUpHost(maxTaskElements, VEC_ALIGN_HOST);
@@ -365,7 +371,9 @@ ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
                        ubUsable) {
                 OP_CHECK_IF(fixedTreeTaskCount > ubUsable / (2 * FP32_BYTES_HOST) ||
                                 fixedTreeTaskCount > std::numeric_limits<int64_t>::max() / 2,
-                            OP_LOGE(tilingContext->GetNodeName(), "ultra-wide task count overflow while fitting UB"),
+                            OP_LOGE(tilingContext->GetNodeName(),
+                                    "ultra-wide task count %ld overflows while fitting UB, ubUsable=%ld bytes",
+                                    fixedTreeTaskCount, ubUsable),
                             return ge::GRAPH_FAILED);
                 fixedTreeTaskCount <<= 1;
                 maxTaskElements = CalcMaxFixedDepthNodeSize(hiddenSize_, fixedTreeTaskCount);
@@ -384,9 +392,11 @@ ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
             ubChunkH = alignedMaxTaskElements;
             numChunksPerRow = fixedTreeTaskCount;
         }
-        OP_CHECK_IF(calcBytes(1, ubChunkH, true, true) > ubUsable,
-                    OP_LOGE(tilingContext->GetNodeName(), "native ultra-wide buffers exceed UB"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            calcBytes(1, ubChunkH, true, true) > ubUsable,
+            OP_LOGE(tilingContext->GetNodeName(), "native ultra-wide buffers exceed UB: bufferBytes=%ld, ubBytes=%ld",
+                    calcBytes(1, ubChunkH, true, true), ubUsable),
+            return ge::GRAPH_FAILED);
     } else if (!crossCore && calcBytes(1, alignedHiddenSize, false, false) <= ubUsable) {
         blkH = std::min(maxRowsPerCore, ubUsable / (2 * alignedHiddenSize * dt * planes));
         if (blkH >= FP32_ALIGN_HOST) {
@@ -395,7 +405,10 @@ ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
         while (blkH > 0 && calcBytes(blkH, alignedHiddenSize, false, false) > ubUsable) {
             blkH = blkH > FP32_ALIGN_HOST ? FloorAlignHost(blkH - 1, FP32_ALIGN_HOST) : blkH - 1;
         }
-        OP_CHECK_IF(blkH <= 0, OP_LOGE(tilingContext->GetNodeName(), "invalid full-row tile"), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            blkH <= 0,
+            OP_LOGE(tilingContext->GetNodeName(), "invalid full-row tile: blkH=%ld, must be greater than 0", blkH),
+            return ge::GRAPH_FAILED);
     } else {
         splitHidden = crossCore ? 1 : 0;
         ubChunkH = std::min(alignedHiddenSize, FloorAlignHost(ubUsable / (2 * dt * planes), VEC_ALIGN_HOST));
@@ -407,7 +420,9 @@ ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
             ubChunkH -= VEC_ALIGN_HOST;
         }
         OP_CHECK_IF(ubChunkH < VEC_ALIGN_HOST,
-                    OP_LOGE(tilingContext->GetNodeName(), "native double-buffer chunk does not fit UB"),
+                    OP_LOGE(tilingContext->GetNodeName(),
+                            "native double-buffer chunk does not fit UB: chunkBytes=%ld, ubBytes=%ld",
+                            calcBytes(1, ubChunkH, crossCore, false), ubUsable),
                     return ge::GRAPH_FAILED);
         numChunksPerRow = CeilDivHost(alignedHiddenSize, ubChunkH);
     }

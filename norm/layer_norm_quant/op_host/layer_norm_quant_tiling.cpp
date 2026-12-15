@@ -37,8 +37,6 @@ constexpr uint32_t LAYER_NORM_HALF_SIZE = 2;
 void LayerNormQuantTiling::PrintTilingData()
 {
     OP_LOGD(context, "Start LayerNormQuantTilingData printing");
-    OP_LOGD(context, "------------------------------------------");
-    OP_LOGD(context, "------------------------------------------");
     OP_LOGD(context, "numCore is %u", tilingData.get_numCore());
     OP_LOGD(context, "colsAligned is %u", tilingData.get_colsAligned());
     OP_LOGD(context, "numFirstDim is %u", tilingData.get_numFirstDim());
@@ -52,8 +50,6 @@ void LayerNormQuantTiling::PrintTilingData()
     OP_LOGD(context, "sliceSize is %u", tilingData.get_sliceSize());
     OP_LOGD(context, "tailSliceSize is %u", tilingData.get_tailSliceSize());
     OP_LOGD(context, "tilingKey is %lu", context->GetTilingKey());
-    OP_LOGD(context, "------------------------------------------");
-    OP_LOGD(context, "------------------------------------------");
     OP_LOGD(context, "End LayerNormQuantTilingData printing");
 }
 
@@ -73,7 +69,12 @@ ge::graphStatus LayerNormQuantTiling::GetTilingSliceInfo()
                                    i8BufNumForMulRow * sizeof(uint8_t); // 2*2 +1
 
     OP_CHECK_IF(colsAligned > (UINT_MAX / (singleRowSizePerElem + multiRowSizePerElem)),
-                OP_LOGE(context->GetNodeName(), "RowBufferSize invalid!"), return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "colsAligned", std::to_string(static_cast<uint64_t>(colsAligned)),
+                    ("colsAligned must not exceed " +
+                     std::to_string(static_cast<uint64_t>(UINT_MAX / (singleRowSizePerElem + multiRowSizePerElem))))
+                        .c_str()),
+                return ge::GRAPH_FAILED);
     uint32_t singleRowBufferSize = singleRowSizePerElem * colsAligned;
     uint32_t multiRowBufferSize = multiRowSizePerElem * colsAligned;
 
@@ -137,13 +138,23 @@ ge::graphStatus LayerNormQuantTiling::startTiling()
     if (tilingData.get_sliceNum() == 1) {
         uint64_t totalMemNeed = static_cast<uint64_t>(FP16_DATA_USED) * layerNormPtrCon.nlFirstdimPerCoreNum *
                                 colsAligned;
-        OP_CHECK_IF(colsAligned > (UINT_MAX / FP16_OTHER_USED), OP_LOGE(context->GetNodeName(), "sumData is invalid!"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            colsAligned > (UINT_MAX / FP16_OTHER_USED),
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                context->GetNodeName(), "colsAligned", std::to_string(static_cast<uint64_t>(colsAligned)),
+                ("colsAligned must not exceed " + std::to_string(static_cast<uint64_t>(UINT_MAX / FP16_OTHER_USED)))
+                    .c_str()),
+            return ge::GRAPH_FAILED);
         uint32_t sumData = (layerNormPtrCon.maxUbSize - NUM_TEMP_BUF -
                             static_cast<uint32_t>(FP16_OTHER_USED) * colsAligned - SCALAR_USED) /
                            LAYER_NORM_HALF_SIZE;
         OP_CHECK_IF(CeilDiv(totalMemNeed, static_cast<uint64_t>(sumData)) > UINT_MAX,
-                    OP_LOGE(context->GetNodeName(), "totalMemNeed is invalid!"), return ge::GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                        context->GetNodeName(), "totalMemNeed", std::to_string(static_cast<uint64_t>(totalMemNeed)),
+                        ("totalMemNeed with sumData " + std::to_string(static_cast<uint64_t>(sumData)) +
+                         " must not make the CeilDiv result exceed " + std::to_string(static_cast<uint64_t>(UINT_MAX)))
+                            .c_str()),
+                    return ge::GRAPH_FAILED);
         ret = CheckSplit(&tilingData, totalMemNeed, static_cast<uint64_t>(sumData), layerNormPtrCon, context);
         if (ret == ge::GRAPH_FAILED) {
             return ret;

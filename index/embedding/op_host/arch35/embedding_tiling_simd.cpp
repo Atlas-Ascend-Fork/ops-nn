@@ -78,7 +78,7 @@ ge::graphStatus EmbeddingTilingBase::SimdTwoDimTiling()
 void EmbeddingTilingBase::ShowSimdTilingData()
 {
     OP_LOGI(opName_,
-            "simdTwoDimTilingData is needCoreNum: %d, indiceFactor: %d, dtypeSize: %d, gatherDimSize: %ld,"
+            "simdTwoDimTilingData is needCoreNum: %d, indiceFactor: %d, dtypeSize: %d, gatherDimSize: %ld, "
             "gatherSize: %ld, innerSize: %ld, blockFactor: %ld, tailBlockFactor: %ld, maxElement: %ld",
             simdTwoDimTilingData_.get_needCoreNum(), simdTwoDimTilingData_.get_indiceFactor(),
             simdTwoDimTilingData_.get_dtypeSize(), simdTwoDimTilingData_.get_gatherDimSize(),

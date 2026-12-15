@@ -261,9 +261,9 @@ static ge::graphStatus SetInplaceAddTilingData(gert::TilingContext* context, int
         needCoreNum = Ops::Base::CeilDiv(totalWork, perCoreWork);
     }
     OP_CHECK_IF(needCoreNum <= 0 || needCoreNum > coreNum || needCoreNum > INT32_MAX_VALUE,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "needCoreNum",
-                                                      std::to_string(needCoreNum).c_str(),
-                                                      "needCoreNum must fit in int32 and not exceed coreNum"),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "needCoreNum", std::to_string(needCoreNum).c_str(),
+                    ("needCoreNum must fit in int32 and not exceed coreNum (" + std::to_string(coreNum) + ")").c_str()),
                 return ge::GRAPH_FAILED);
 
     tiling.needCoreNum = static_cast<int32_t>(needCoreNum);

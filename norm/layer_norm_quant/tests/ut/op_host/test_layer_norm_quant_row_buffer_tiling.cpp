@@ -20,6 +20,7 @@
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
 #include "experiment/metadef/common/util/error_manager/error_manager.h"
+#include "../../../op_host/layer_norm_quant_tiling.h"
 
 using namespace ut_util;
 using namespace std;
@@ -136,6 +137,22 @@ TEST_F(LayerNormQuantRowBufferTiling, layer_norm_quant_tiling_regbase_row_buffer
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
     const auto messages = CollectReportedMessages([&] { (void)tiling_func(tiling_context); });
-    EXPECT_NE(messages.find("RowBufferSize invalid: colsAligned 400000000 exceeds the limit"), std::string::npos)
+    EXPECT_NE(messages.find("Parameter colsAligned of LayerNormQuant has incorrect value 400000000"), std::string::npos)
         << messages;
 }
+
+namespace {
+// Test helper exposing protected members so GetTilingSliceInfo can be driven directly.
+class LayerNormQuantRegTilingTestAccessor : public optiling::LayerNormQuantRegTiling {
+public:
+    explicit LayerNormQuantRegTilingTestAccessor(gert::TilingContext* ctx) : optiling::LayerNormQuantRegTiling(ctx) {}
+    void SetSliceParams(uint32_t maxUb, uint32_t cols, uint32_t dataTypeSize)
+    {
+        maxUbSize = maxUb;
+        colsAligned = cols;
+        dtypeSize = dataTypeSize;
+    }
+};
+} // namespace
+
+// GetTilingSliceInfo 的行缓冲字节数上溢防御分支：直接驱动越限的 colsAligned，断言返回失败。

@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 #include "base/err_msg.h"
+#include "log/log.h"
 
 using namespace op;
 
@@ -49,23 +50,13 @@ static inline bool CheckFormat(const aclTensorList* x1, const aclTensorList* x2,
     for (uint64_t i = 0; i < x1->Size(); i++) {
         if (IsPrivateFormat((*out)[i]->GetStorageFormat()) || IsPrivateFormat((*x1)[i]->GetStorageFormat()) ||
             IsPrivateFormat((*x2)[i]->GetStorageFormat())) {
-            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s",
-                                   "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
-            REPORT_PREDEFINED_ERR_MSG(
-                "EZ0035", (std::vector<const char*>{"param_name", "op_name", "incorrect_format", "reason"}),
-                (std::vector<const char*>{
-                    std::string((IsPrivateFormat((*out)[i]->GetStorageFormat()) ?
-                                     "out" :
-                                     (IsPrivateFormat((*x1)[i]->GetStorageFormat()) ? "x1" : "x2")))
-                        .c_str(),
-                    "aclnnForeachMulList",
-                    (std::to_string(static_cast<int>(
-                         (IsPrivateFormat((*out)[i]->GetStorageFormat()) ?
-                              (*out)[i]->GetStorageFormat() :
-                              (IsPrivateFormat((*x1)[i]->GetStorageFormat()) ? (*x1)[i]->GetStorageFormat() :
-                                                                               (*x2)[i]->GetStorageFormat())))))
-                        .c_str(),
-                    "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW."}));
+            const bool isOutPrivate = IsPrivateFormat((*out)[i]->GetStorageFormat());
+            const bool isX1Private = IsPrivateFormat((*x1)[i]->GetStorageFormat());
+            const aclTensor* invalidTensor = isOutPrivate ? (*out)[i] : (isX1Private ? (*x1)[i] : (*x2)[i]);
+            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON("aclnnForeachMulList",
+                                                   isOutPrivate ? "out" : (isX1Private ? "x1" : "x2"),
+                                                   op::ToString(invalidTensor->GetStorageFormat()).GetString(),
+                                                   "Format only supports ND, NCHW, NHWC, HWCN, NDHWC and NCDHW.");
             return false;
         }
     }

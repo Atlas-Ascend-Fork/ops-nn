@@ -129,8 +129,11 @@ static bool CheckDimension(const aclTensor* grad, const aclTensor* indices)
         indicesShapeSum *= indicesShape.GetDim(i);
     }
     if (indicesShapeSum != gradShapeSum) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "grad shape %s does not match with indices shape %s.",
-                op::ToString(grad->GetViewShape()).GetString(), op::ToString(indices->GetViewShape()).GetString());
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON("aclnnEmbeddingDenseBackward", "grad and indices",
+                                               (std::string(op::ToString(grad->GetViewShape()).GetString()) + " and " +
+                                                op::ToString(indices->GetViewShape()).GetString())
+                                                   .c_str(),
+                                               "grad shape must match indices shape");
         return false;
     }
     return true;
@@ -142,13 +145,16 @@ static bool CheckOutShape(const aclTensor* out, const aclTensor* grad, const uin
     auto gradShape = grad->GetViewShape();
     auto outDimNum = outShape.GetDimNum();
     if (outDimNum != OUT_SHAPE) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outDim shape is not equal to 2");
+        OP_LOGE_FOR_INVALID_SHAPEDIM("aclnnEmbeddingDenseBackward", "out", std::to_string(outDimNum).c_str(), "2D");
         return false;
     }
     if (static_cast<uint64_t>(outShape.GetDim(0)) != numWeights ||
         outShape.GetDim(1) != gradShape.GetDim(gradShape.GetDimNum() - 1)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "out shape %s does not match infershape {%lu, %ld}.",
-                op::ToString(out->GetViewShape()).GetString(), numWeights, gradShape.GetDim(gradShape.GetDimNum() - 1));
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON("aclnnEmbeddingDenseBackward", "out",
+                                              op::ToString(out->GetViewShape()).GetString(),
+                                              ("out shape must match {" + std::to_string(numWeights) + ", " +
+                                               std::to_string(gradShape.GetDim(gradShape.GetDimNum() - 1)) + "}")
+                                                  .c_str());
         return false;
     }
     return true;
@@ -159,7 +165,12 @@ static bool CheckFormat(const aclTensor* grad, const aclTensor* indices, const a
     // 如果输入格式是私有格式，记录日志，直接报错
     if (op::IsPrivateFormat(grad->GetStorageFormat()) || op::IsPrivateFormat(indices->GetStorageFormat()) ||
         op::IsPrivateFormat(out->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only support ND.");
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnEmbeddingDenseBackward", "grad, indices and out",
+                                                (std::string(op::ToString(grad->GetStorageFormat()).GetString()) +
+                                                 ", " + op::ToString(indices->GetStorageFormat()).GetString() +
+                                                 " and " + op::ToString(out->GetStorageFormat()).GetString())
+                                                    .c_str(),
+                                                "only ND format is supported");
         return false;
     }
     return true;

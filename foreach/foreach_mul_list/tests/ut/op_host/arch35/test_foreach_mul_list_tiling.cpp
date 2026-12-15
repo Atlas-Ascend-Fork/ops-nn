@@ -36,11 +36,13 @@ protected:
 
 static void RunCase(std::initializer_list<int64_t> x1Shape, std::initializer_list<int64_t> x2Shape,
                     std::initializer_list<int64_t> yShape, ge::DataType x1Dt, ge::DataType x2Dt, ge::DataType yDt,
-                    ge::graphStatus expectStatus, uint64_t expectKey)
+                    ge::graphStatus expectStatus, uint64_t expectKey, uint64_t coreNum = 64, uint64_t ubSize = 253952)
 {
     fe::PlatFormInfos pf;
     std::map<std::string, std::string> soc, ai, intr;
-    GetPlatFormInfos(R"({"hardware_info":{"UB_SIZE":253952,"CORE_NUM":64}})", soc, ai, intr);
+    const std::string platformJson = std::string("{\"hardware_info\":{\"UB_SIZE\":") + std::to_string(ubSize) +
+                                     ",\"CORE_NUM\":" + std::to_string(coreNum) + "}}";
+    GetPlatFormInfos(platformJson.c_str(), soc, ai, intr);
     pf.Init();
 
     struct ForeachMulListCompileInfo {
@@ -132,6 +134,16 @@ TEST_F(ForeachMulListTilingTest, foreach_mul_list_dtype_mismatch)
     const auto reportedErrors = ErrorManager::GetInstance().GetRawErrorMessages();
     ASSERT_FALSE(reportedErrors.empty());
     EXPECT_EQ(reportedErrors.front().error_id, "EZ0020");
+}
+
+TEST_F(ForeachMulListTilingTest, foreach_mul_list_platform_failure_reports_single_ez9999)
+{
+    (void)ErrorManager::GetInstance().GetRawErrorMessages();
+    // 平台 coreNum/ubSize 为 0：GetPlatformInfo 内首报 EZ9999，包装层使用 WITHOUT_REPORT，不应产生重复上报。
+    RunCase({4, 4}, {4, 4}, {4, 4}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_FAILED, 0, 0, 0);
+    const auto reportedErrors = ErrorManager::GetInstance().GetRawErrorMessages();
+    ASSERT_EQ(reportedErrors.size(), 1U);
+    EXPECT_EQ(reportedErrors.front().error_id, "EZ9999");
 }
 
 namespace {

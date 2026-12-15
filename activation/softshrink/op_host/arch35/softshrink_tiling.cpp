@@ -81,9 +81,10 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, SoftShrinkP
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     info.coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(info.coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(info.coreNum == 0, OP_LOGE(context, "coreNum is 0, expected greater than 0"), return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, info.ubSize);
-    OP_CHECK_IF(info.ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(info.ubSize == 0, OP_LOGE(context, "ubSize must be greater than 0, but got 0"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -121,7 +122,8 @@ static ge::graphStatus GetLambdAttr(gert::TilingContext* context, float& lambd)
         }
     }
     OP_CHECK_IF(lambd < 0.0f || std::isnan(lambd),
-                OP_LOGE(context, "lambd must be in [0, +inf) and must not be nan, got %f", lambd),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "lambd", std::to_string(lambd),
+                                                      "lambd must be in [0, +inf) and must not be nan"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

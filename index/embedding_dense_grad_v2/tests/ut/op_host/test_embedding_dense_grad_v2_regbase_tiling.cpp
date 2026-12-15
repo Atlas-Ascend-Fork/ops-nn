@@ -336,7 +336,7 @@ TEST_F(EmbeddingDenseGradV2RegBaseTiling, regbase_tiling_indices_int64)
 
 // ==================== 平台资源异常与 elewise 回退分支 ====================
 
-// UB 大小为 0: 触达 GetPlatformInfo 的 ubSize_ <= 0 分支与 ReportTilingFailure(EZ1008) 上报路径
+// UB 大小为 0: 触达 GetPlatformInfo 的 ubSize_ <= 0 分支与 ReportTilingFailure(EZ9999) 上报路径
 TEST_F(EmbeddingDenseGradV2RegBaseTiling, regbase_tiling_zero_ub_size_reports_tiling_error)
 {
     gert::StorageShape grad_shape = {{1024, 4096}, {1024, 4096}};
@@ -359,4 +359,88 @@ TEST_F(EmbeddingDenseGradV2RegBaseTiling, regbase_tiling_small_elewise_uses_fall
 
     ExecuteRegBaseTilingTest(grad_shape, indices_shape, posidx_shape, output_shape, ge::DT_FLOAT, 50, -1, false,
                              ge::GRAPH_SUCCESS);
+}
+
+// pos_idx shape 缺失: 触达 VerifyIndicesAndPosIdx 的 pos_idx shape 空指针防御分支
+TEST_F(EmbeddingDenseGradV2RegBaseTiling, regbase_tiling_missing_pos_idx_shape_failed)
+{
+    std::string op_type("EmbeddingDenseGradV2");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    InitPlatForm(platform_info, "Ascend950");
+
+    struct EmbeddingDenseGradV2CompileInfo {
+        int32_t totalCoreNum = 0;
+        uint64_t ubSizePlatForm = 0;
+        bool isRegBase = true;
+    } compile_info;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version",
+                                                                                            soc_version_infos);
+    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+
+    gert::StorageShape grad_shape = {{1024, 4096}, {1024, 4096}};
+    gert::StorageShape indices_shape = {{1024}, {1024}};
+    gert::StorageShape posidx_shape = {{1024}, {1024}};
+    gert::StorageShape output_shape = {{100, 4096}, {100, 4096}};
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&grad_shape, &indices_shape, &posidx_shape})
+                      .OutputShapes({&output_shape})
+                      .CompileInfo(&compile_info)
+                      .NodeAttrs({{"num_weights", Ops::NN::AnyValue::CreateFrom<int64_t>(100)},
+                                  {"padding_idx", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)},
+                                  {"scale_grad_by_freq", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    // Keep the pos_idx tensor desc (inputs_num == 3) but drop its shape so GetInputShape(2) is null.
+    auto* kernel_context = reinterpret_cast<gert::KernelContext*>(tiling_context);
+    ASSERT_NE(kernel_context->MutableInput(2), nullptr);
+    kernel_context->MutableInput(2)->Set(nullptr, nullptr);
+    ASSERT_EQ(tiling_context->GetInputShape(2), nullptr);
+
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
 }

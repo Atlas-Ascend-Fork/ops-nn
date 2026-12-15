@@ -65,3 +65,80 @@ TEST_F(EmbeddingDenseGradV2ProtoTest, infer_dtype_test)
         EXPECT_EQ(context->GetOutputDataType(0), outputRef);
     }
 }
+
+TEST_F(EmbeddingDenseGradV2ProtoTest, infer_shape_missing_num_weights_attr_failed)
+{
+    auto inferShape = gert::OpImplRegistry::GetInstance().GetOpImpl("EmbeddingDenseGradV2")->infer_shape;
+    ASSERT_NE(inferShape, nullptr);
+    gert::Shape grad = {4, 3};
+    gert::Shape indices = {4};
+    gert::Shape pos = {4};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&grad, &indices, &pos})
+                      .NodeAttrs({})
+                      .Build();
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(inferShape(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(EmbeddingDenseGradV2ProtoTest, infer_shape_missing_padding_idx_attr_failed)
+{
+    auto inferShape = gert::OpImplRegistry::GetInstance().GetOpImpl("EmbeddingDenseGradV2")->infer_shape;
+    ASSERT_NE(inferShape, nullptr);
+    gert::Shape grad = {4, 3};
+    gert::Shape indices = {4};
+    gert::Shape pos = {4};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&grad, &indices, &pos})
+                      .NodeAttrs({{"num_weights", Ops::NN::AnyValue::CreateFrom<int64_t>(10)}})
+                      .Build();
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(inferShape(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(EmbeddingDenseGradV2ProtoTest, infer_shape_missing_scale_grad_by_freq_attr_failed)
+{
+    auto inferShape = gert::OpImplRegistry::GetInstance().GetOpImpl("EmbeddingDenseGradV2")->infer_shape;
+    ASSERT_NE(inferShape, nullptr);
+    gert::Shape grad = {4, 3};
+    gert::Shape indices = {4};
+    gert::Shape pos = {4};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&grad, &indices, &pos})
+                      .NodeAttrs({{"num_weights", Ops::NN::AnyValue::CreateFrom<int64_t>(10)},
+                                  {"padding_idx", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)}})
+                      .Build();
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(inferShape(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(EmbeddingDenseGradV2ProtoTest, infer_shape_missing_output_shape_failed)
+{
+    auto inferShape = gert::OpImplRegistry::GetInstance().GetOpImpl("EmbeddingDenseGradV2")->infer_shape;
+    ASSERT_NE(inferShape, nullptr);
+    gert::Shape grad = {4, 3};
+    gert::Shape indices = {4};
+    gert::Shape pos = {4};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&grad, &indices, &pos})
+                      .NodeAttrs({{"num_weights", Ops::NN::AnyValue::CreateFrom<int64_t>(10)},
+                                  {"padding_idx", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)},
+                                  {"scale_grad_by_freq", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .Build();
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    reinterpret_cast<gert::KernelContext*>(context)->GetOutput(0)->Set(nullptr, nullptr);
+    ASSERT_EQ(context->GetOutputShape(0), nullptr);
+    EXPECT_EQ(inferShape(context), ge::GRAPH_FAILED);
+}

@@ -29,12 +29,9 @@
 #include "../../op_kernel/arch35/apply_ftrl_v2_tiling_data.h"
 
 namespace optiling {
-// Tiling 阶段框架契约类失败(memset 失败)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成 EZ9999 内部码
 static void ReportTilingStageError(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "ApplyFtrlV2", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE(opName != nullptr ? opName : "ApplyFtrlV2", "%s", reason.c_str());
 }
 
 using Ops::Base::CeilAlign;
@@ -284,7 +281,6 @@ static void CalcBlockTiling(int64_t totalElements, uint32_t minDtypeBits, int64_
 // Tiling 分发入口
 static ge::graphStatus ApplyFtrlV2TilingFunc(gert::TilingContext* context)
 {
-    OP_LOGD(context->GetNodeName(), "Begin the tiling process for Arch35 architecture");
     OP_LOGI(context->GetNodeName(), "Enter ApplyFtrlV2TilingFunc");
     // 1. 获取平台信息
     uint64_t ubSize;

@@ -58,9 +58,10 @@ ge::graphStatus MaskedScatterWithPositionTiling::GetPlatformInfo() // 1、获取
 
     totalCoreNum_ = static_cast<int64_t>(compileInfo->totalCoreNum);
     ubSize_ = compileInfo->ubSize - DCACHE_SIZE;
-    OP_CHECK_IF((ubSize_ <= 0), OP_LOGE_WITHOUT_REPORT(opName_, "Invalid UB size: %ld bytes", ubSize_),
+    OP_CHECK_IF((ubSize_ <= 0),
+                OP_LOGE_WITHOUT_REPORT(opName_, "Invalid UB size: %ld bytes, expected greater than 0", ubSize_),
                 return ge::GRAPH_FAILED);
-    OP_LOGI(opName_, "MaskedScatterWithPositionTiling::GetPlatformInfo ubSize_=%d, totalCoreNum_=%d", ubSize_,
+    OP_LOGI(opName_, "MaskedScatterWithPositionTiling::GetPlatformInfo ubSize_=%ld, totalCoreNum_=%ld", ubSize_,
             totalCoreNum_);
     return ge::GRAPH_SUCCESS;
 }
@@ -309,7 +310,7 @@ ge::graphStatus MaskedScatterWithPositionTiling::CheckDataType()
     }
 
     auto inputPositionPtr = context_->GetRequiredInputDesc(INPUT_POSITION_IDX);
-    OP_CHECK_IF(inputPositionPtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "position"),
+    OP_CHECK_IF(inputPositionPtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "position desc"),
                 return ge::GRAPH_FAILED);
     auto positionDtype = inputPositionPtr->GetDataType();
     if (positionDtype != ge::DT_INT64) {
@@ -353,15 +354,17 @@ static ge::graphStatus TilingParse4MaskedScatterWithPosition(gert::TilingParseCo
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF(
         (compileInfo->totalCoreNum <= 0),
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Invalid platform core num: %ld", compileInfo->totalCoreNum),
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Invalid platform core num: %ld, expected greater than 0",
+                               compileInfo->totalCoreNum),
         return ge::GRAPH_FAILED);
 
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF((compileInfo->ubSize <= 0),
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Invalid platform ub size: %ld", compileInfo->ubSize),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (compileInfo->ubSize <= 0),
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Invalid platform ub size: %ld bytes", compileInfo->ubSize),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

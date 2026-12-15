@@ -207,7 +207,9 @@ static ge::graphStatus InferShapeForSwigluGroupGrad(gert::InferShapeContext* con
             if (weight_known && total_rows_known && weightElementNum != totalRows) {
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                     context->GetNodeName(), "weight", std::to_string(weightElementNum).c_str(),
-                    "The element num of weight must be equal to the product of grad_y leading dims.");
+                    ("The element num of weight must be equal to the product of grad_y leading dims (" +
+                     std::to_string(totalRows) + ").")
+                        .c_str());
                 return ge::GRAPH_FAILED;
             }
         }
@@ -300,7 +302,7 @@ static ge::graphStatus InferDataTypeForSwigluGroupGrad(gert::InferDataTypeContex
     if (has_y_origin && !has_weight) {
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
             context->GetNodeName(), "weight, y_origin",
-            "y_origin requires weight. has_weight=" + std::to_string(static_cast<int>(has_weight)) +
+            "y_origin requires weight (dtype inference). has_weight=" + std::to_string(static_cast<int>(has_weight)) +
                 ", has_y_origin=" + std::to_string(static_cast<int>(has_y_origin)));
         return ge::GRAPH_FAILED;
     }

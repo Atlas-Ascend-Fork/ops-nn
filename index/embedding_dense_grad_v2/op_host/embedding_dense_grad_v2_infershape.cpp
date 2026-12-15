@@ -30,11 +30,10 @@ constexpr size_t EMBEDDING_DENSE_GRAD_ATTR_SCALE_GRAD_BY_FREQ = 2;
 namespace ops {
 static ge::graphStatus ReportInferShapeFailure(const char* opName, const char* reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {
-        opName, "Operator shape inference execution failed. Preserve the execution logs and contact operator support."};
-    REPORT_PREDEFINED_ERR_MSG("EZ1014", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason);
+    OP_LOGE(opName,
+            "%s. Please check that the CANN package, driver and operator binary match the device; if the issue "
+            "persists, collect the operator logs and contact technical support.",
+            reason);
     return ge::GRAPH_FAILED;
 }
 
@@ -59,15 +58,21 @@ static ge::graphStatus InferShapeForEmbeddingDenseGradV2(gert::InferShapeContext
 
     auto num_weights = attrs->GetAttrPointer<int64_t>(EMBEDDING_DENSE_GRAD_ATTR_NUM_WEIGHTS);
     if (num_weights == nullptr) {
-        return ReportInferShapeFailure(context->GetNodeName(), "num_weights attribute is null");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "num_weights",
+                                                 "required parameter num_weights is missing");
+        return ge::GRAPH_FAILED;
     }
     auto padding_idx = attrs->GetAttrPointer<int64_t>(EMBEDDING_DENSE_GRAD_ATTR_PADDING_IDX);
     if (padding_idx == nullptr) {
-        return ReportInferShapeFailure(context->GetNodeName(), "padding_idx attribute is null");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "padding_idx",
+                                                 "required parameter padding_idx is missing");
+        return ge::GRAPH_FAILED;
     }
     auto scale_grad_by_freq = attrs->GetAttrPointer<bool>(EMBEDDING_DENSE_GRAD_ATTR_SCALE_GRAD_BY_FREQ);
     if (scale_grad_by_freq == nullptr) {
-        return ReportInferShapeFailure(context->GetNodeName(), "scale_grad_by_freq attribute is null");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "scale_grad_by_freq",
+                                                 "required parameter scale_grad_by_freq is missing");
+        return ge::GRAPH_FAILED;
     }
 
     int64_t output_shape_len = 2;
