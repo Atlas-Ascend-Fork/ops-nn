@@ -4399,6 +4399,16 @@
     <td>SyncBNTrainingUpdate算子用于更新在BatchNormTraining过程中的全局的均值。</td>
   </tr>
   <tr>
+    <td>norm</td>
+    <td><a href="../../norm/lrn/README.md">lrn</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>LRN（Local Response Normalization，局部响应归一化），对4-D NCHW输入按通道窗口执行跨通道（ACROSS_CHANNELS）归一化。</td>
+  </tr>
+  <tr>
     <td>optim</td>
     <td><a href="../../optim/advance_step/README.md">advance_step</a></td>
     <td>✓</td>

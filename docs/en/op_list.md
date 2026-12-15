@@ -5691,6 +5691,16 @@ All operator categories and operators provided by the project are as follows:
     <td>Computes the reduction stage of the Lp norm (V2). The attribute p supports ±inf and any finite floating-point order; reduces |x| along axes by count, sum, power sum, max, or min, without taking the final 1/p-th root.</td>
   </tr>
   <tr>
+    <td>norm</td>
+    <td><a href="../../norm/lrn/README_en.md">lrn</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>LRN (local response normalization): normalizes a 4-D NCHW input across a channel window (ACROSS_CHANNELS).</td>
+  </tr>
+  <tr>
     <td>matmul</td>
     <td><a href="../../matmul/quant_matmul_activation_quant/README_en.md">quant_matmul_activation_quant</a></td>
     <td>✓</td>

@@ -9,15 +9,27 @@
  */
 
 /*!
- * \file lrn_tf_plugin.cpp
- * \brief
+ * \file lrn_graph_infer.cpp
+ * \brief LRN infer dtype. y has the same dtype as x.
  */
-#include "register/register.h"
+#include "register/op_impl_registry.h"
+#include "log/log.h"
 
-namespace domi {
-REGISTER_CUSTOM_OP("LRN")
-    .FrameworkType(TENSORFLOW)
-    .OriginOpType("LRN")
-    .ParseParamsByOperatorFn(AutoMappingByOpFn)
-    .ImplyType(ImplyType::TVM);
-} // namespace domi
+using namespace ge;
+
+namespace ops {
+constexpr uint32_t X_IDX = 0;
+constexpr uint32_t Y_IDX = 0;
+
+ge::graphStatus InferDataTypeLRN(gert::InferDataTypeContext* context)
+{
+    if (context == nullptr) {
+        OP_LOGE("LRN", "InferDataTypeContext is nullptr.");
+        return ge::GRAPH_FAILED;
+    }
+    context->SetOutputDataType(Y_IDX, context->GetInputDataType(X_IDX));
+    return GRAPH_SUCCESS;
+}
+
+IMPL_OP(LRN).InferDataType(InferDataTypeLRN);
+} // namespace ops
