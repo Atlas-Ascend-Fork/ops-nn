@@ -73,6 +73,13 @@ static aclTensor* MakeTensor(const vector<int64_t>& viewShape, aclDataType dtype
     return tensor;
 }
 
+using ScopedTensor = std::unique_ptr<aclTensor, decltype(&aclDestroyTensor)>;
+
+static ScopedTensor MakeScopedTensor(const vector<int64_t>& viewShape, aclDataType dtype, TensorLayout layout)
+{
+    return ScopedTensor(MakeTensor(viewShape, dtype, ACL_FORMAT_ND, layout), aclDestroyTensor);
+}
+
 // 使用显式strides创建tensor(用于构造特殊连续性语义, 如(1,1)广播步长)
 static aclTensor* MakeTensorWithStrides(const vector<int64_t>& viewShape, aclDataType dtype, aclFormat format,
                                         const vector<int64_t>& strides)
@@ -100,9 +107,12 @@ static aclnnStatus RunV3(const aclTensor* x, const aclTensor* weight, const aclT
 {
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
-    return aclnnWeightQuantBatchMatmulV3GetWorkspaceSize(x, weight, antiquantScale, antiquantOffset, quantScale,
-                                                         quantOffset, bias, antiquantGroupSize, innerPrecise, y,
-                                                         &workspaceSize, &executor);
+    const auto status = aclnnWeightQuantBatchMatmulV3GetWorkspaceSize(x, weight, antiquantScale, antiquantOffset,
+                                                                      quantScale, quantOffset, bias, antiquantGroupSize,
+                                                                      innerPrecise, y, &workspaceSize, &executor);
+    const std::unique_ptr<aclOpExecutor, decltype(&aclDestroyAclOpExecutor)> executorGuard(executor,
+                                                                                           aclDestroyAclOpExecutor);
+    return status;
 }
 
 static aclnnStatus RunNz(const aclTensor* x, const aclTensor* weight, const aclTensor* antiquantScale,
@@ -926,6 +936,65 @@ TEST_F(l2_weight_quant_batch_matmul_v2_cov_910b, int8_nd_transposed_1dim_scale_s
     auto* y = MakeTensor({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y), ACLNN_SUCCESS);
 }
+
+static constexpr int64_t GROUP_TEST_M = 4;
+static constexpr int64_t GROUP_TEST_K = 128;
+static constexpr int64_t GROUP_TEST_N = 64;
+static constexpr int GROUP_TEST_SIZE = 64;
+static constexpr int64_t GROUP_TEST_COUNT = GROUP_TEST_K / GROUP_TEST_SIZE;
+
+class WeightQuantBatchMatmulV2TransposedGroupTest : public testing::TestWithParam<op::SocVersion> {
+    op::SocVersionManager versionManager_{GetParam()};
+};
+
+TEST_P(WeightQuantBatchMatmulV2TransposedGroupTest, v3_nd_transposed_weight_with_dense_group_scale)
+{
+    const auto x = MakeScopedTensor({GROUP_TEST_M, GROUP_TEST_K}, ACL_FLOAT16, LAYOUT_CONTIGUOUS);
+    const auto weight = MakeScopedTensor({GROUP_TEST_K, GROUP_TEST_N}, ACL_INT8, LAYOUT_TRANSPOSED);
+    const auto scale = MakeScopedTensor({GROUP_TEST_COUNT, GROUP_TEST_N}, ACL_FLOAT16, LAYOUT_CONTIGUOUS);
+    const auto y = MakeScopedTensor({GROUP_TEST_M, GROUP_TEST_N}, ACL_FLOAT16, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(
+        RunV3(x.get(), weight.get(), scale.get(), nullptr, nullptr, nullptr, nullptr, GROUP_TEST_SIZE, 0, y.get()),
+        ACLNN_SUCCESS);
+}
+
+TEST_P(WeightQuantBatchMatmulV2TransposedGroupTest, v3_nd_transposed_weight_with_transposed_group_scale_and_offset)
+{
+    const auto x = MakeScopedTensor({GROUP_TEST_M, GROUP_TEST_K}, ACL_FLOAT16, LAYOUT_CONTIGUOUS);
+    const auto weight = MakeScopedTensor({GROUP_TEST_K, GROUP_TEST_N}, ACL_INT8, LAYOUT_TRANSPOSED);
+    const auto scale = MakeScopedTensor({GROUP_TEST_COUNT, GROUP_TEST_N}, ACL_FLOAT16, LAYOUT_TRANSPOSED);
+    const auto offset = MakeScopedTensor({GROUP_TEST_COUNT, GROUP_TEST_N}, ACL_FLOAT16, LAYOUT_TRANSPOSED);
+    const auto y = MakeScopedTensor({GROUP_TEST_M, GROUP_TEST_N}, ACL_FLOAT16, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(
+        RunV3(x.get(), weight.get(), scale.get(), offset.get(), nullptr, nullptr, nullptr, GROUP_TEST_SIZE, 0, y.get()),
+        ACLNN_SUCCESS);
+}
+
+TEST_P(WeightQuantBatchMatmulV2TransposedGroupTest, v3_nd_transposed_weight_with_single_column_group_scale)
+{
+    const auto x = MakeScopedTensor({GROUP_TEST_M, GROUP_TEST_K}, ACL_FLOAT16, LAYOUT_CONTIGUOUS);
+    const auto weight = MakeScopedTensor({GROUP_TEST_K, 1}, ACL_INT8, LAYOUT_TRANSPOSED);
+    const auto scale = MakeScopedTensor({GROUP_TEST_COUNT, 1}, ACL_FLOAT16, LAYOUT_CONTIGUOUS);
+    const auto y = MakeScopedTensor({GROUP_TEST_M, 1}, ACL_FLOAT16, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(
+        RunV3(x.get(), weight.get(), scale.get(), nullptr, nullptr, nullptr, nullptr, GROUP_TEST_SIZE, 0, y.get()),
+        ACLNN_SUCCESS);
+}
+
+TEST_P(WeightQuantBatchMatmulV2TransposedGroupTest, v3_nd_transposed_weight_rejects_strided_group_offset)
+{
+    const auto x = MakeScopedTensor({GROUP_TEST_M, GROUP_TEST_K}, ACL_FLOAT16, LAYOUT_CONTIGUOUS);
+    const auto weight = MakeScopedTensor({GROUP_TEST_K, GROUP_TEST_N}, ACL_INT8, LAYOUT_TRANSPOSED);
+    const auto scale = MakeScopedTensor({GROUP_TEST_COUNT, GROUP_TEST_N}, ACL_FLOAT16, LAYOUT_CONTIGUOUS);
+    const auto offset = MakeScopedTensor({GROUP_TEST_COUNT, GROUP_TEST_N}, ACL_FLOAT16, LAYOUT_NOT_CONTIGUOUS);
+    const auto y = MakeScopedTensor({GROUP_TEST_M, GROUP_TEST_N}, ACL_FLOAT16, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(
+        RunV3(x.get(), weight.get(), scale.get(), offset.get(), nullptr, nullptr, nullptr, GROUP_TEST_SIZE, 0, y.get()),
+        ACLNN_ERR_PARAM_INVALID);
+}
+
+INSTANTIATE_TEST_SUITE_P(A2A3, WeightQuantBatchMatmulV2TransposedGroupTest,
+                         testing::Values(op::SocVersion::ASCEND910B, op::SocVersion::ASCEND910_93));
 
 // 二段接口空executor
 TEST_F(l2_weight_quant_batch_matmul_v2_cov_910b, v2_execute_null_executor_invalid)

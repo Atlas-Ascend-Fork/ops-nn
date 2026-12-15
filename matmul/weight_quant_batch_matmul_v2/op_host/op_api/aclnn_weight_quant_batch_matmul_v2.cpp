@@ -2006,6 +2006,40 @@ static aclIntArray* GetPerm(int64_t dim, aclOpExecutor* executor)
     return executor->AllocIntArray(valuePerm.data(), dim);
 }
 
+static aclnnStatus PrepareTransposedGroupAntiquant(const aclTensor*& tensor, const char* name, aclOpExecutor* executor)
+{
+    if (tensor == nullptr) {
+        return ACLNN_SUCCESS;
+    }
+    OP_CHECK(tensor->GetViewShape().GetDimNum() == ANTIQUANT_DIM_MAX_VALUE,
+             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(op::internal::GetLogApiInfo().c_str(), name,
+                                                      std::to_string(tensor->GetViewShape().GetDimNum()).c_str(),
+                                                      "per-group quantization requires a two-dimensional tensor"),
+             return ACLNN_ERR_PARAM_INVALID);
+    if (IsTransLastTwoDims(tensor)) {
+        CHECK_RET(CreateTransposedView(tensor, executor), ACLNN_ERR_INNER_NULLPTR);
+        return ACLNN_SUCCESS;
+    }
+    OP_CHECK(IsContiguous(tensor),
+             OP_LOGE_FOR_INVALID_STRIDE(op::internal::GetLogApiInfo().c_str(), name,
+                                        op::ToString(tensor->GetViewStrides()).GetString(),
+                                        "contiguous or a transpose of the last two dims"),
+             return ACLNN_ERR_PARAM_INVALID);
+
+    // A dense tensor with a singleton axis has the same element order after swapping the two axes.
+    const auto& shape = tensor->GetViewShape();
+    if (shape.GetDim(0) == 1 || shape.GetDim(1) == 1) {
+        CHECK_RET(CreateTransposedView(tensor, executor), ACLNN_ERR_INNER_NULLPTR);
+        return ACLNN_SUCCESS;
+    }
+
+    auto perm = GetPerm(shape.GetDimNum(), executor);
+    CHECK_RET(perm != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    tensor = l0op::Transpose(tensor, perm, executor);
+    CHECK_RET(tensor != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    return ACLNN_SUCCESS;
+}
+
 static aclnnStatus TransposeAndTransDataForInputs(const aclTensor*& weight, const aclTensor*& antiquantScale,
                                                   const aclTensor*& antiquantOffsetOptional, bool& transposeWeight,
                                                   aclOpExecutor* executor)
@@ -2314,7 +2348,8 @@ aclnnStatus CheckContiguous(const aclTensor*& x, const aclTensor*& weight, const
                             const int& antiquantGroupSize, bool& transposeX, bool& transposeWeight,
                             aclOpExecutor* executor)
 {
-    if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510) {
+    const auto npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    if (npuArch == Ops::Base::DAV_3510) {
         OP_CHECK(!transposeX && IsContiguous(x),
                  OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                      kOpName, "x", "transposed or not contiguous",
@@ -2322,6 +2357,10 @@ aclnnStatus CheckContiguous(const aclTensor*& x, const aclTensor*& weight, const
                  return ACLNN_ERR_PARAM_INVALID);
     }
     CHECK_RET(TensorContiguousProcess(x, transposeX, executor), ACLNN_ERR_INNER_NULLPTR);
+
+    const bool prepareGroupAntiquant = npuArch == NpuArch::DAV_2201 &&
+                                       weight->GetStorageFormat() == Format::FORMAT_ND && transposeWeight &&
+                                       antiquantGroupSize > 0;
 
     if (weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ &&
         GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND310P) {
@@ -2333,12 +2372,18 @@ aclnnStatus CheckContiguous(const aclTensor*& x, const aclTensor*& weight, const
         if (!IsNzFormat(weight)) {
             CHECK_RET(TensorContiguousProcess(weight, transposeWeight, executor), ACLNN_ERR_INNER_NULLPTR);
         }
-        bool transposeAntiQuant = (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9201) ?
-                                      false :
-                                      transposeWeight;
-        CHECK_RET(TensorContiguousProcess(antiquantScale, transposeAntiQuant, executor), ACLNN_ERR_INNER_NULLPTR);
-        CHECK_RET(TensorContiguousProcess(antiquantOffsetOptional, transposeAntiQuant, executor),
-                  ACLNN_ERR_INNER_NULLPTR);
+        if (prepareGroupAntiquant) {
+            auto ret = PrepareTransposedGroupAntiquant(antiquantScale, "antiquantScale", executor);
+            CHECK_RET(ret == ACLNN_SUCCESS, ret);
+            ret = PrepareTransposedGroupAntiquant(antiquantOffsetOptional, "antiquantOffsetOptional", executor);
+            CHECK_RET(ret == ACLNN_SUCCESS, ret);
+        } else {
+            const bool transposeAntiQuant = op::GetCurrentPlatformInfo().GetCurNpuArch() != Ops::Base::DAV_9201 &&
+                                            transposeWeight;
+            CHECK_RET(TensorContiguousProcess(antiquantScale, transposeAntiQuant, executor), ACLNN_ERR_INNER_NULLPTR);
+            CHECK_RET(TensorContiguousProcess(antiquantOffsetOptional, transposeAntiQuant, executor),
+                      ACLNN_ERR_INNER_NULLPTR);
+        }
     }
     // 对于不支持非连续输入的Tensor做连续处理
     CHECK_RET(CreateContiguous(quantScaleOptional, executor), ACLNN_ERR_INNER_NULLPTR);
