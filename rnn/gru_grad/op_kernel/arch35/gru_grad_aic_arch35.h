@@ -260,6 +260,7 @@ __aicore__ inline void GruGradKernel<DTYPE>::ReduceS1()
             SyncVtoM3();
             DataCopy(this->dhPrevF32Gm[(mStart + r) * this->H + h0], this->ubTmp, static_cast<uint32_t>(seg));
             SyncM3toV();
+            SyncM3toM2(); // WAR: 本行 MTE3 读 ubTmp → 下一行/段的 MTE2 重写 ubTmp
         }
     }
     // MTE3 写(dhPrevF32) → 同核后续 MTE2 读跨管定序：SyncM3toV 仅排 V 管，

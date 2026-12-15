@@ -104,7 +104,7 @@ __aicore__ inline void GruGradKernel<DTYPE>::RunDgateResident(GlobalTensor<DTYPE
     const int64_t cTileBytes = AlignUp512(mSub * p.nStep * static_cast<int64_t>(sizeof(float)));
     // a 侧全 K 单次 ND2NZ——[mSub, K] 一次入 L1（单 op 替代 dgChunkCnt_ 次 4KB 窄行突发）。
     // 同一全 K 像一次 SplitA 整装 L0A(48KB≤64KB, kStep 跨 k 分形), 各 Mmad 取
-    // cIdx×l1AElems 偏移视图——12 次 SplitA/chunk 合并为 1 次/步, Mmad 序不变(数值
+    // 各 chunk 的分形偏移视图——12 次 SplitA/chunk 合并为 1 次/步, Mmad 序不变(数值
     // 逐位一致), 消除 L0A 逐 chunk WAR 与 11 次串行发射(屏障仍由 L0B 的 B 侧 WAR 决定,
     // B 侧 w_hh 远大于 L0B 不可合并)。a1Full 提升作用域供 SplitA 消费。
     const int64_t aFullElems = this->dgChunkCnt_ * p.l1AElems;
@@ -155,8 +155,13 @@ __aicore__ inline void GruGradKernel<DTYPE>::RunDgateResident(GlobalTensor<DTYPE
             }
             AscendC::LocalTensor<DTYPE> b1(
                 TPosition::B1, (flat < this->dgResident_) ? flat * this->dgSlotBBytes_ : bScrOff, p.l1BElems);
-            AscendC::LocalTensor<DTYPE> a2c(TPosition::A2, cIdx * p.l1AElems * static_cast<int64_t>(sizeof(DTYPE)),
-                                            p.l1AElems);
+            // 全 K 像按 SplitA(mSub=16 行)产出紧凑 k 分形序列：chunk cIdx 的 L0A 起始 =
+            // cIdx×ceil(kChunk/16)×256 元素，与 mStep 无关。原 cIdx×l1AElems 视图仅在
+            // mStep=16 时恰好相等（l1AElems=ceilAlign(mStep,16)×kChunk）；mStep>16 时
+            // chunk≥1 的 Mmad 读到未写的 L0A 区域，dgate 结果错误。
+            const int64_t aChunkFracts = (p.kChunk + ggcube::CUBE_BLOCK - 1) / ggcube::CUBE_BLOCK;
+            const int64_t a2cOff = cIdx * aChunkFracts * ggcube::FRACT_ELEMS * static_cast<int64_t>(sizeof(DTYPE));
+            AscendC::LocalTensor<DTYPE> a2c(TPosition::A2, a2cOff, p.l1AElems);
             ggcube::SplitBV2<DTYPE>(b2, b1, kLoad, nSub, kLoad); // 单次调用转置(singleK=槽行数)
             ggsync::WaitMte1ToM();
             if (firstK) {
