@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：不支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：不支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：不支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -123,17 +126,17 @@ aclnnStatus aclnnForeachSqrt(
   </tbody>
   </table>
 
-    <!-- npu="A3,910b" id7 -->
+    <!-- npu="A3,910b" id8 -->
     - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：入参`x`的shape size小于等于出参`out`的shape size。支持空TensorList（0成员），此时`x`和`out`均为空列表。
-    <!-- end id7 -->
-
-    <!-- npu="A3,910b" id10 -->
-    - 空TensorList（0成员）与列表内包含空Tensor（0元素张量）含义不同；空TensorList不要求`x`和`out`的shape size一致。
-    <!-- end id10 -->
-
-    <!-- npu="950" id8 -->
-    - <term>Ascend 950PR&950DT系列产品</term>：入参`x`的shape size与出参`out`的shape size一致。入参`x`和出参`out`支持包含的最大Tensor个数均为256，列表长度范围为[1, 256]，不支持空TensorList（0成员）。
     <!-- end id8 -->
+
+    <!-- npu="A3,910b" id11 -->
+    - 空TensorList（0成员）与列表内包含空Tensor（0元素张量）含义不同；空TensorList不要求`x`和`out`的shape size一致。
+    <!-- end id11 -->
+
+    <!-- npu="950" id9 -->
+    - <term>Ascend 950PR&950DT系列产品</term>：入参`x`的shape size与出参`out`的shape size一致。入参`x`和出参`out`支持包含的最大Tensor个数均为256，列表长度范围为[1, 256]，不支持空TensorList（0成员）。
+    <!-- end id9 -->
 
 - **返回值**
 
@@ -184,9 +187,9 @@ aclnnStatus aclnnForeachSqrt(
     </tr>
   </tbody></table>
 
-  <!-- npu="950" id9 -->
+  <!-- npu="950" id10 -->
   - <term>Ascend 950PR&950DT系列产品</term>：`x`和`out`的Tensor个数相同且均超过256时，返回`ACLNN_ERR_INNER_NULLPTR`（561103）。
-  <!-- end id9 -->
+  <!-- end id10 -->
 
 ## aclnnForeachSqrt
 

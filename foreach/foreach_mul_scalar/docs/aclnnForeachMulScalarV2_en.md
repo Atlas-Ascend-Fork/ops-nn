@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Not supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
@@ -138,23 +141,23 @@ aclnnStatus aclnnForeachMulScalarV2(
   </tbody>
   </table>
 
-  <!-- npu="A3,910b" id7 -->
+  <!-- npu="A3,910b" id8 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
     - The input `x` and output `out` each support a maximum of 50 tensors.
     - The data type of `scalar` has a specific correspondence with the data type of the input `x`:
       - When the data type of `x` is FLOAT32 or BFLOAT16, the data type of `scalar` supports FLOAT32 and DOUBLE.
       - When the data type of `x` is FLOAT16, the data type of `scalar` supports FLOAT16 and DOUBLE.
       - When the data type of `x` is INT32, the data type of `scalar` supports INT32 and INT64.
-  <!-- end id7 -->
+  <!-- end id8 -->
 
-  <!-- npu="950" id8 -->
+  <!-- npu="950" id9 -->
   - <term>Ascend 950PR&950DT products</term>:
     - The input `x` and output `out` each support a maximum of 256 tensors.
     - The data type of `scalar` has a specific correspondence with the data type of the input `x`:
       - When the data type of `x` is BFLOAT16 or FLOAT32, the data type of `scalar` supports FLOAT32 and DOUBLE.
       - When the data type of `x` is FLOAT16, the data type of `scalar` supports FLOAT16, FLOAT32, and DOUBLE.
       - When the data type of `x` is INT32, the data type of `scalar` supports INT32 and INT64.
-  <!-- end id8 -->
+  <!-- end id9 -->
 
 - **Return Value**
 

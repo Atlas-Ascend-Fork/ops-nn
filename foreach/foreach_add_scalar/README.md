@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+| <term>Ascend 960DT系列产品</term> | √ |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -73,7 +74,7 @@
   - 当`x`的数据类型为FLOAT32、FLOAT16、INT32时，`scalar`数据类型与`x`的数据类型保持一致。
   - 当`x`的数据类型为BFLOAT16时，`scalar`数据类型支持FLOAT32。
   - 当`x`的数据类型为INT16、INT8、UINT8时，数据类型支持INT32。
-- <term>Ascend 950PR&950DT系列产品</term>：
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
   - 不支持INT16、INT8、UINT8。
   - 当`x`的数据类型为FLOAT32、INT32时，`scalar`数据类型与`x`的数据类型保持一致。
   - 当`x`的数据类型为BFLOAT16时，`scalar`数据类型支持FLOAT32。

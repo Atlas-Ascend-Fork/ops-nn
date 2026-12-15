@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：不支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：不支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：不支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -136,23 +139,23 @@ aclnnStatus aclnnForeachAddScalar(
   </tbody>
   </table>
 
-  <!-- npu="A3,910b" id7 -->
+  <!-- npu="A3,910b" id8 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
 
     参数`scalar`数据类型与入参`x`的数据类型具有一定对应关系：
     - 当`x`的数据类型为FLOAT32、FLOAT16、INT32时，数据类型与`x`的数据类型保持一致。
     - 当`x`的数据类型为BFLOAT16时，数据类型支持FLOAT32。
     - 当`x`的数据类型为INT16、INT8、UINT8时，数据类型支持INT32。
-  <!-- end id7 -->
+  <!-- end id8 -->
 
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
     - 参数`x`、`out`支持包含的最大Tensor个数均为256，且不支持INT16、INT8、UINT8。
     - 参数`scalar`数据类型与入参`x`的数据类型具有一定对应关系：
       - 当`x`的数据类型为FLOAT32、INT32时，数据类型与`x`的数据类型保持一致。
       - 当`x`的数据类型为BFLOAT16时，数据类型支持FLOAT32。
       - 当`x`的数据类型为FLOAT16时，数据类型支持FLOAT16；若需使用FLOAT32标量，请使用aclnnForeachAddScalarV2。
-  <!-- end id8 -->
+  <!-- end id9 -->
 
 - **返回值**
 
@@ -205,12 +208,12 @@ aclnnStatus aclnnForeachAddScalar(
     </tr>
   </tbody></table>
 
-  <!-- npu="950" id13 -->
+  <!-- npu="950,960" id14 -->
   > 说明：
   >
-  > <term>Ascend 950PR&950DT系列产品</term>：x的tensorList长度（包含的Tensor个数）小于out的tensorList长度（包含的Tensor个数），报错的返回码和错误码分别为：ACLNN_ERR_INNER_TILING_ERROR和561002。
+  > <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：x的tensorList长度（包含的Tensor个数）小于out的tensorList长度（包含的Tensor个数），报错的返回码和错误码分别为：ACLNN_ERR_INNER_TILING_ERROR和561002。
 
-  <!-- end id13 -->
+  <!-- end id14 -->
 
 ## aclnnForeachAddScalar
 
@@ -265,15 +268,15 @@ aclnnStatus aclnnForeachAddScalar(
 - 数据格式：公开参数表为ND；私有格式在首段返回161002。
 - 浮点subnormal（次正规数）及FLOAT16溢出输入未做特殊处理，遵循设备默认浮点语义；FLOAT16溢出可能产生±Inf或饱和到±65504，不保证与其他中间精度实现逐位一致。
 - 不同产品中out与x的tensorList长度约束关系如下：
-  <!-- npu="A3,910b" id10 -->
+  <!-- npu="A3,910b" id11 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
     out的tensorList长度（包含的Tensor个数）需大于等于x的tensorList长度（包含的Tensor个数）。
-  <!-- end id10 -->
-
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
-    x与out的tensorList长度（包含的Tensor个数）需一致。
   <!-- end id11 -->
+
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
+    x与out的tensorList长度（包含的Tensor个数）需一致。
+  <!-- end id12 -->
 
 ## 调用示例
 

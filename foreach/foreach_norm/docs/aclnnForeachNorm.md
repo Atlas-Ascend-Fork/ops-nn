@@ -2,31 +2,34 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：不支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：不支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：不支持
+<!-- end id7 -->
 
 ## 功能说明
 
 - 接口功能：对输入张量列表的每个张量进行范数运算。
 - 计算公式：
 
-  <!-- npu="A3,910b" id7 -->
+  <!-- npu="A3,910b" id8 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
 
     $$
@@ -42,10 +45,10 @@
     $$
     y_i = \left(\sum_{j=0}^{m_i-1}|x_{i,j}|^{p}\right)^{\frac{1}{{p}}}
     $$
-  <!-- end id7 -->
+  <!-- end id8 -->
 
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
     $$
     x = [{x_0}, {x_1}, ... {x_{n-1}}]\\
@@ -74,7 +77,7 @@
       $$
       y_i = \left(\sum_{j=0}^{m_i-1}|x_{i,j}|^{2}\right)^{\frac{1}{{2}}}
       $$
-  <!-- end id8 -->
+  <!-- end id9 -->
 
 ## 函数原型
 
@@ -178,18 +181,18 @@ aclnnStatus aclnnForeachNorm(
 
   - 参数`x`、`out`的列表长度一致，最大长度均为256个。空TensorList不等同于列表内包含空Tensor，空TensorList的支持情况如下：
 
-  <!-- npu="A3,910b" id12 -->
+  <!-- npu="A3,910b" id13 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：支持空TensorList，此时`x`和`out`均为空列表。
-  <!-- end id12 -->
+  <!-- end id13 -->
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：不支持空TensorList，参数`x`、`out`的列表长度范围为[1, 256]。
-  <!-- end id9 -->
+  <!-- npu="950,960" id10 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：不支持空TensorList，参数`x`、`out`的列表长度范围为[1, 256]。
+  <!-- end id10 -->
 
-  <!-- npu="A3,910b" id10 -->
+  <!-- npu="A3,910b" id11 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
     scalar参数仅支持1和2两种取值，其他取值无法保证精度。
-  <!-- end id10 -->
+  <!-- end id11 -->
 
 - **返回值**
 
@@ -245,9 +248,9 @@ aclnnStatus aclnnForeachNorm(
     </tr>
   </tbody></table>
 
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：`x`或`out`的Tensor列表长度超过256个时，返回`ACLNN_ERR_PARAM_INVALID`（161002）。
-  <!-- end id11 -->
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：`x`或`out`的Tensor列表长度超过256个时，返回`ACLNN_ERR_PARAM_INVALID`（161002）。
+  <!-- end id12 -->
 
 ## aclnnForeachNorm
 

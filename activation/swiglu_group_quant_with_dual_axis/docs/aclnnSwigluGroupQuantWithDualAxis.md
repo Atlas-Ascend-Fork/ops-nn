@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：不支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：不支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：不支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：不支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：不支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：不支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：不支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -457,7 +460,7 @@ inline int64_t Numel(const std::vector<int64_t>& shape)
     return size;
 }
 
-// The MX V2 path and the dual-axis operator only ship an Ascend950 kernel, so
+// The MX V2 path and the dual-axis operator ship an Ascend950/Ascend960 kernel, so
 // running their aclnn calls on another SOC fails inside tiling. Report a skip
 // instead of a false failure. An unavailable SOC name keeps the legacy
 // behaviour of running the example.
@@ -469,10 +472,11 @@ inline bool CheckHardwareSupport(const char* operatorName)
         return true;
     }
     std::cout << "Current SOC: " << socName << std::endl;
-    if (strstr(socName, "Ascend950") != nullptr || strstr(socName, "ascend950") != nullptr) {
+    if (strstr(socName, "Ascend950") != nullptr || strstr(socName, "ascend950") != nullptr ||
+        strstr(socName, "Ascend960") != nullptr || strstr(socName, "ascend960") != nullptr) {
         return true;
     }
-    std::cout << "Warning: " << operatorName << " only supports Ascend950, current SOC '" << socName
+    std::cout << "Warning: " << operatorName << " only supports Ascend950/Ascend960, current SOC '" << socName
               << "' is not supported. Skip test." << std::endl;
     return false;
 }

@@ -4,31 +4,34 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Not supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
 - Description: Performs a norm operation on each tensor in the input tensor list.
 - Formula:
 
-  <!-- npu="A3,910b" id7 -->
+  <!-- npu="A3,910b" id8 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
 
     $$
@@ -44,10 +47,10 @@
     $$
     y_i = \left(\sum_{j=0}^{m_i-1}|x_{i,j}|^{p}\right)^{\frac{1}{{p}}}
     $$
-  <!-- end id7 -->
+  <!-- end id8 -->
 
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
 
     $$
     x = [{x_0}, {x_1}, ... {x_{n-1}}]\\
@@ -76,7 +79,7 @@
       $$
       y_i = \left(\sum_{j=0}^{m_i-1}|x_{i,j}|^{2}\right)^{\frac{1}{{2}}}
       $$
-  <!-- end id8 -->
+  <!-- end id9 -->
 
 ## Function Prototype
 
@@ -180,13 +183,13 @@ aclnnStatus aclnnForeachNorm(
 
   - The `x` and `out` lists have the same length, with a maximum of 256 tensors each. An empty TensorList is not the same as a list containing empty tensors. Support for an empty TensorList is product-specific:
 
-  <!-- npu="A3,910b" id12 -->
+  <!-- npu="A3,910b" id13 -->
   - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: Empty tensor lists are supported; both `x` and `out` are empty lists.
-  <!-- end id12 -->
+  <!-- end id13 -->
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>: Empty tensor lists are not supported; the `x` and `out` list lengths must be in the range [1, 256].
-  <!-- end id9 -->
+  <!-- npu="950,960" id10 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: Empty tensor lists are not supported; the `x` and `out` list lengths must be in the range [1, 256].
+  <!-- end id10 -->
 
 - **Return Value**
 
@@ -242,9 +245,9 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
     </tr>
   </tbody></table>
 
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT products</term>: If the tensor list length of `x` or `out` exceeds 256, `ACLNN_ERR_PARAM_INVALID` (161002) is returned.
-  <!-- end id11 -->
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: If the tensor list length of `x` or `out` exceeds 256, `ACLNN_ERR_PARAM_INVALID` (161002) is returned.
+  <!-- end id12 -->
 
 ## aclnnForeachNorm
 

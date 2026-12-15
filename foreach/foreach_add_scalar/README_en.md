@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+| <term>Ascend 960DT products</term> | √ |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -75,11 +76,11 @@ English | [简体中文](./README.md)
   - When the data type of `x` is FLOAT32, FLOAT16, or INT32, the data type of `scalar` is the same as the data type of `x`.
   - When the data type of `x` is BFLOAT16, the data type of `scalar` supports FLOAT32.
   - When the data type of `x` is INT16, INT8, or UINT8, the data type supports INT32.
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
   - INT16, INT8, and UINT8 are not supported.
   - When the data type of `x` is FLOAT32 or INT32, the data type of `scalar` is the same as the data type of `x`.
   - When the data type of `x` is BFLOAT16, the data type of `scalar` supports FLOAT32.
-  - When the data type of `x` is FLOAT16, the data type of `scalar` supports FLOAT16, FLOAT32.
+  - When the data type of `x` is FLOAT16, the data type of `scalar` supports FLOAT16; if a FLOAT32 scalar is required, use aclnnForeachAddScalarV2.
 
 - <term>Kirin X90 processor series products</term>, <term>Kirin 9030 processor series products</term>: BFLOAT16, INT16, INT8, and UINT8 are not supported.
 

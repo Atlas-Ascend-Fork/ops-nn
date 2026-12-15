@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Not supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
@@ -160,22 +163,22 @@ aclnnStatus aclnnForeachAddcmulScalar(
   </tbody>
   </table>
 
-  <!-- npu="A3,910b" id7 -->
+  <!-- npu="A3,910b" id8 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
 
     The data type of the `scalar` parameter has a specific correspondence with the data type of the input `x1`:
     - When the data type of <code>x1</code> is FLOAT32, FLOAT16, or INT32, the data type of <code>scalar</code> must be the same as that of <code>x1</code>.
     - When the data type of `x1` is BFLOAT16, the data type of `scalar` supports FLOAT32.
-  <!-- end id7 -->
+  <!-- end id8 -->
 
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
     - The maximum number of tensors supported by the <code>x1</code>, <code>x2</code>, <code>x3</code>, and <code>out</code> parameters is 256.
     - The data type of the `scalar` parameter has a specific correspondence with the data type of the input `x1`:
       - When the data type of `x1` is FLOAT32 or INT32, the data type of `scalar` must be consistent with the data type of `x1`.
       - When the data type of `x1` is BFLOAT16, the data type of `scalar` supports FLOAT32.
-      - When the data type of `x1` is FLOAT16, the data type of `scalar` supports FLOAT16 and FLOAT32.
-  <!-- end id8 -->
+      - When the data type of `x1` is FLOAT16, the data type of `scalar` supports FLOAT16; if a FLOAT32 scalar is required, use aclnnForeachAddcmulScalarV2.
+  <!-- end id9 -->
 
 - **Return Value**
 

@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | × |
 | <term>Atlas A2系列产品</term> | × |
@@ -83,7 +84,7 @@ $$
 
 ## 约束说明
 
-- 仅支持 Ascend 950；输入 `x` 和 `grad_y` 必须为二维 Tensor，且 shape 分别为 `[T, 2H]` 和 `[T, H]`。
+- 仅支持 Ascend 950PR&950DT系列产品、Ascend 960DT系列产品；输入 `x` 和 `grad_y` 必须为二维 Tensor，且 shape 分别为 `[T, 2H]` 和 `[T, H]`。
 - `x` 的最后一维必须为 64 的整数倍，`grad_y` 的最后一维必须等于 `x` 最后一维的一半。
 - 非 group 场景不传入 `group_index`、`weight` 和 `y_origin`；group 场景必须传入 `group_index`。
 - `group_index` 采用 cumsum 模式，必须满足严格递增且最后一个值等于 `T`。

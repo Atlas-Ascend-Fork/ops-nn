@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | × |
 | <term>Atlas A2 products</term> | × |
@@ -85,7 +86,7 @@ $$
 
 ## Constraints
 
-- Only Ascend 950 is supported. The inputs `x` and `grad_y` must be 2-dim tensors, with shapes `[T, 2H]` and `[T, H]` respectively.
+- Only Ascend 950PR&950DT products and Ascend 960DT products are supported. The inputs `x` and `grad_y` must be 2-dim tensors, with shapes `[T, 2H]` and `[T, H]` respectively.
 - The last dimension of `x` must be a multiple of 64, and the last dimension of `grad_y` must equal half of the last dimension of `x`.
 - In the non-group scenario, do not pass `group_index`, `weight`, or `y_origin`; in the group scenario, `group_index` must be passed.
 - `group_index` uses the cumsum mode, must be strictly increasing, and its last value must equal `T`.

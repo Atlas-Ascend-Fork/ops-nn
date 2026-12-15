@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Not supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
@@ -136,7 +139,7 @@ aclnnStatus aclnnForeachAddScalarV2(
   </tbody>
   </table>
 
-<!-- npu="A3,910b" id7 -->
+<!-- npu="A3,910b" id8 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
 
   The input parameter `scalar` and the input parameter `x` have a specific data type correspondence:
@@ -144,17 +147,17 @@ aclnnStatus aclnnForeachAddScalarV2(
    - When the data type of `x` is FLOAT32 or BFLOAT16, the data type supports FLOAT32 and DOUBLE.
    - When the data type of `x` is FLOAT16, the data type supports FLOAT16 and DOUBLE.
    - When the data type of `x` is INT32, INT16, INT8, or UINT8, the supported data types are INT32 and INT64.
-<!-- end id7 -->
+<!-- end id8 -->
 
-<!-- npu="950" id8 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="950,960" id9 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
   - The input parameter `x` supports a maximum of 256 tensors and does not support INT16, INT8, or UINT8.
   - The input parameter `scalar` and the input parameter `x` have a specific data type correspondence:
     - When the data type of `x` is BFLOAT16 or FLOAT32, the supported data types are FLOAT32 and DOUBLE.
     - When the data type of `x` is FLOAT16, the supported data types are FLOAT16, FLOAT32, and DOUBLE.
     - When the data type of `x` is INT32, the supported data types are INT32 and INT64.
   - The output parameter `out` supports a maximum of 256 tensors.
-<!-- end id8 -->
+<!-- end id9 -->
 
 - **Return Value**
 
@@ -202,12 +205,12 @@ aclnnStatus aclnnForeachAddScalarV2(
     </tr>
   </tbody></table>
 
-  <!-- npu="950" id13 -->
+  <!-- npu="950,960" id14 -->
   > Note:
   >
-  > <term>Ascend 950PR&950DT products</term>: If the tensor list length of x (the number of tensors it contains) is less than the tensor list length of out (the number of tensors it contains), the Error Code and error code are 'ACLNN_ERR_INNER_TILING_ERROR' and '561002', respectively.
+  > <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: If the tensor list length of x (the number of tensors it contains) is less than the tensor list length of out (the number of tensors it contains), the Error Code and error code are 'ACLNN_ERR_INNER_TILING_ERROR' and '561002', respectively.
 
-  <!-- end id13 -->
+  <!-- end id14 -->
 
 ## aclnnForeachAddScalarV2
 
@@ -262,15 +265,15 @@ aclnnStatus aclnnForeachAddScalarV2(
 - An empty TensorList (length 0) is treated as a no-op: the first-stage API returns success and workspaceSize is 0.
 - Data format: the public parameter table is ND; private formats return 161002 in the first-stage API.
 - The tensorList length constraint relationship between out and x in different products is as follows:
-  <!-- npu="A3,910b" id10 -->
+  <!-- npu="A3,910b" id11 -->
   - <term>Atlas A2 series products</term>, <term>Atlas A3 series products</term>:
     The tensorList length of out (the number of contained tensors) must be greater than or equal to that of x.
-  <!-- end id10 -->
-
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT products</term>:
-    The tensor list lengths of x and out (the number of tensors they contain) must be consistent.
   <!-- end id11 -->
+
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
+    The tensor list lengths of x and out (the number of tensors they contain) must be consistent.
+  <!-- end id12 -->
 
 ## Examples
 

@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+| <term>Ascend 960DT系列产品</term> | √ |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -85,7 +86,7 @@
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
   - 当`x1`的数据类型为FLOAT32、FLOAT16、INT32时，`scalar`数据类型与`x1`的数据类型保持一致。
   - 当`x1`的数据类型为BFLOAT16时，`scalar`数据类型支持FLOAT32。
-- <term>Ascend 950PR&950DT系列产品</term>：
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
   - 当`x1`的数据类型为FLOAT32、INT32时，`scalar`数据类型与`x1`的数据类型保持一致。
   - 当`x1`的数据类型为BFLOAT16时，`scalar`数据类型支持FLOAT32。
   - 当`x1`的数据类型为FLOAT16时，`scalar`数据类型支持FLOAT16；若需使用FLOAT32标量，请使用aclnnForeachAddcmulScalarV2。
