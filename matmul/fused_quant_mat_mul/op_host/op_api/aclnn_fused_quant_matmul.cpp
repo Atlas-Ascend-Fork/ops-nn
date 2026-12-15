@@ -153,7 +153,8 @@ static aclnnStatus PreMatmulCalcProcess(TupleInput& inputTensors, TupleQuant& qu
 
     CHECK_RET(CheckDimRange(inputTensors, quantTensors, out), ACLNN_ERR_PARAM_INVALID);
     // 输入int32转int4处理
-    A4W4CaseProcess(x1, x2, executor);
+    ret = A4W4CaseProcess(x1, x2, executor);
+    CHECK_RET(ret == ACLNN_SUCCESS, ret);
     if (x2->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ) {
         op::Shape x2StorageShape = GetWeightNzShape(x2, transposeX2);
         x2->SetStorageShape(x2StorageShape);
@@ -212,6 +213,21 @@ bool CheckQuantScaleShape(const aclTensor*& x1, const aclTensor*& x2, const aclT
     return true;
 }
 
+static bool CheckOriginLastDim(const aclTensor* tensor, const char* tensorName)
+{
+    constexpr int64_t MAX_LAST_DIM = 65535;
+    // Tiling validates the L0 input origin shape. Keep the first-stage check on the same shape so that
+    // SetViewShape-only transpose normalization and direct NZ inputs do not tighten the existing contract.
+    const auto& shape = tensor->GetOriginalShape();
+    const int64_t lastDim = shape.GetDim(shape.GetDimNum() - 1);
+    if (lastDim > MAX_LAST_DIM) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The last dimension of %s must be at most %ld, but got %ld.", tensorName,
+                MAX_LAST_DIM, lastDim);
+        return false;
+    }
+    return true;
+}
+
 static aclnnStatus aclnnFusedQuantMatmulGetWorkspaceSizeCommonProcess(TupleInput& inputTensors,
                                                                       TupleQuant& quantTensors,
                                                                       TupleFused& fusedTensors, TupleAttr& boolsTrans,
@@ -260,6 +276,8 @@ static aclnnStatus aclnnFusedQuantMatmulGetWorkspaceSizeCommonProcess(TupleInput
     int64_t dtype = 0;
     TupleTensor inOutTuple = std::tie(reformatedX1, reformatedX2, out);
     GetDtypeAndTranspose(inOutTuple, dtype, transposeX1, transposeX2);
+    CHECK_RET(CheckOriginLastDim(reformatedX1, "x1") && CheckOriginLastDim(reformatedX2, "x2"),
+              ACLNN_ERR_PARAM_INVALID);
 
     QuantMatmulChecker qmmV3Checker(
         inputTuple, quantTuple, boolsTrans, out, isWeightNz,
