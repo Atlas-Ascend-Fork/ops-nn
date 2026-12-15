@@ -570,7 +570,9 @@ protected:
                                                       static_cast<uint32_t>(hwOut * effectiveCout);
             }
 
-            const bool lastChunk = (chunkIter.mOff + blockCtx.hoL0 >= blockCtx.actualM);
+            typename Scheme::ChunkIter peekIter = chunkIter;
+            ChunkPeek peek;
+            const bool lastChunk = !scheme_.PeekNextWindow(blockCtx, tiling, peekIter, peek);
             bool firstN = true;
             if (needLoadBias) {
                 SetFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
