@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -94,3 +95,4 @@ None
 | Invocation method | Invocation sample                                                                   | Description                                                             |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_gelu_backward](./examples/test_aclnn_gelu_backward.cpp) | Invokes the GeluGrad operator through the [aclnnGeluBackward](./docs/aclnnGeluBackward_en.md) API.    |
+| Graph mode | [test_geir_gelu_grad](./examples/test_geir_gelu_grad.cpp) | Invoke the GeluGrad operator by constructing a graph through the [operator IR](./op_graph/gelu_grad_proto.h). |

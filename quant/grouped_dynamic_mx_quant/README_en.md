@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>     |    ×     |
 | <term>Atlas A2 products</term> |    ×     |
@@ -202,3 +203,4 @@ English | [简体中文](./README.md)
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_grouped_dynamic_mx_quant](./examples/arch35/test_aclnn_grouped_dynamic_mx_quant.cpp) | Invoke the GroupedDynamicMxQuant operator through the [aclnnGroupedDynamicMxQuant](./docs/aclnnGroupedDynamicMxQuant_en.md) API. |
 | aclnn invocation | [test_aclnn_grouped_dynamic_mx_quant_v2](./examples/arch35/test_aclnn_grouped_dynamic_mx_quant_v2.cpp) | Invoke the GroupedDynamicMxQuant operator through the [aclnnGroupedDynamicMxQuantV2](./docs/aclnnGroupedDynamicMxQuantV2_en.md) API. |
+| Graph mode | [test_geir_grouped_dynamic_mx_quant](./examples/test_geir_grouped_dynamic_mx_quant.cpp) | Invoke the GroupedDynamicMxQuant operator by constructing a graph through the [operator IR](./op_graph/grouped_dynamic_mx_quant_proto.h). |

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -89,3 +90,4 @@ None.
 | Invocation method   | Sample code           | Description                                                                |
 | ---------------- | --------------------------- |-------------------------------------------------------------------|
 | aclnn interface  | [test_aclnn_silu_grad.cpp](examples/test_aclnn_silu_grad.cpp) | Invokes the SiluGrad operator through the [aclnnSiluBackward](docs/aclnnSiluBackward_en.md) interface. |
+| Graph mode | [test_geir_silu_grad](examples/test_geir_silu_grad.cpp) | Invoke the SiluGrad operator by constructing a graph through the [operator IR](op_graph/silu_grad_proto.h). |

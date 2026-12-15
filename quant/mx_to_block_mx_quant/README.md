@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                             |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                             |    √     |
 | <term>Atlas A3系列产品</term>     |    ×     |
 | <term>Atlas A2系列产品</term> |    ×     |
@@ -125,3 +126,4 @@ $$
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_mx_to_block_mx_quant](./examples/arch35/test_aclnn_mx_to_block_mx_quant.cpp) | 通过[aclnnMxToBlockMxQuant](./docs/aclnnMxToBlockMxQuant.md)接口方式调用MxToBlockMxQuant算子。 |
 | PyTorch API | - | 通过[mx_to_block_mx_quant](./docs/torchapi_mx_to_block_mx_quant.md)接口调用MxToBlockMxQuant算子。 |
+| 图模式 | [test_geir_mx_to_block_mx_quant](./examples/test_geir_mx_to_block_mx_quant.cpp) | 通过[算子IR](./op_graph/mx_to_block_mx_quant_proto.h)构图方式调用MxToBlockMxQuant算子。 |

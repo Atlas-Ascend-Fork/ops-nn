@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id10 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -206,8 +209,8 @@ aclnnStatus aclnnAscendQuantV3(
     - The input parameter `axis` supports specifying the last two dimensions of x (assuming the input x has xDimNum dimensions, the value range of axis is [-2, -1] or [xDimNum-2, xDimNum-1]).
   <!-- end id7 -->
 
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
     - The data format of `x`, `scale`, and `offset` does not support NZ.
     - Input parameter `roundMode`: When `dstType` is FLOAT8_E5M2 or FLOAT8_E4M3FN, only round is supported. When `dstType` is HIFLOAT8, round and hybrid are supported. When `dstType` is another type, round, ceil, trunc, and floor are supported.
     - The input parameter `axis` supports specifying the last two dimensions of x (assuming the input x has xDimNum dimensions, the value range of axis is [-2, -1] or [xDimNum-2, xDimNum-1]).

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -87,3 +88,4 @@ None
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_glu_backward](examples/test_aclnn_glu_backward.cpp) | Calls the GluGrad operator through the [aclnnGluBackward](docs/aclnnGluBackward_en.md) interface. |
+| Graph mode | [test_geir_glu_grad](examples/test_geir_glu_grad.cpp) | Invoke the GLUGrad operator by constructing a graph through the [operator IR](op_graph/glu_grad_proto.h). |

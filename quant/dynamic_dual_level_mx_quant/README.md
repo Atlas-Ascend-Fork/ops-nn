@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                             |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                             |    √     |
 | <term>Atlas A3系列产品</term>     |    ×     |
 | <term>Atlas A2系列产品</term> |    ×     |
@@ -174,4 +175,4 @@
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn接口(V1)  | [test_aclnn_dynamic_dual_level_mx_quant](examples/arch35/test_aclnn_dynamic_dual_level_mx_quant.cpp) | 通过[aclnnDynamicDualLevelMxQuant](docs/aclnnDynamicDualLevelMxQuant.md)接口方式调用DynamicDualLevelMxQuant算子，不提供scale_alg时按默认值0处理。 |
 | aclnn接口(V2)  | [test_aclnn_dynamic_dual_level_mx_quant_v2](examples/arch35/test_aclnn_dynamic_dual_level_mx_quant_v2.cpp) | 通过[aclnnDynamicDualLevelMxQuantV2](docs/aclnnDynamicDualLevelMxQuantV2.md)接口方式调用DynamicDualLevelMxQuant算子，支持scale_alg取值0、1、2。 |
-| 图模式 | -  | 通过[算子IR](op_graph/dynamic_dual_level_mx_quant_proto.h)构图方式调用DynamicDualLevelMxQuant算子。         |
+| 图模式 | [test_geir_dynamic_dual_level_mx_quant](examples/test_geir_dynamic_dual_level_mx_quant.cpp) | 通过[算子IR](op_graph/dynamic_dual_level_mx_quant_proto.h)构图方式调用DynamicDualLevelMxQuant算子。         |

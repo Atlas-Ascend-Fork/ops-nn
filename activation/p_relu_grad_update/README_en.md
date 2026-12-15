@@ -102,3 +102,4 @@ None
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_prelu_backward](./examples/test_aclnn_prelu_backward.cpp) | Calls the PReluGradUpdate operator through the [aclnnPReluBackward](./docs/aclnnPreluBackward_en.md) interface. |
+| Graph mode | [test_geir_prelu_grad](./examples/test_geir_prelu_grad.cpp) | Invoke the PReluGrad operator by constructing a graph through the [operator IR](./op_graph/prelu_grad_proto.h). |

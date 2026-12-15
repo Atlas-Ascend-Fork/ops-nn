@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :----------------------------------------- | :------:|
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | × |
 | <term>Atlas A2系列产品</term> | × |
@@ -114,4 +115,4 @@
 | 调用方式 | 调用样例                                                                   | 说明                                                             |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_grouped_quant_max](./examples/arch35/test_aclnn_grouped_quant_max.cpp) | 通过[aclnnGroupedQuantMax](./docs/aclnnGroupedQuantMax.md)接口方式调用GroupedQuantMax算子。    |
-| 图模式调用 | -   | 通过[算子IR](./op_graph/grouped_quant_max_proto.h)构图方式调用GroupedQuantMax算子。 |
+| 图模式调用 | [test_geir_grouped_quant_max](./examples/test_geir_grouped_quant_max.cpp) | 通过[算子IR](./op_graph/grouped_quant_max_proto.h)构图方式调用GroupedQuantMax算子。 |

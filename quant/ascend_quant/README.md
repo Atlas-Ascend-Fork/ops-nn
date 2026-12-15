@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     ×    |
 |  <term>Atlas A2系列产品</term>     |     ×    |
@@ -96,7 +97,7 @@
     </tr>
   </tbody></table>
 
-- <term>Ascend 950PR&950DT系列产品 </term>：输入数据类型支持FLOAT32、FLOAT16；输出支持INT8、INT4、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN。
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：输入数据类型支持FLOAT32、FLOAT16；输出支持INT8、INT4、HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN。
 
 ## 约束说明
 
@@ -106,4 +107,4 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| 图模式 | -  | 通过[算子IR](op_graph/ascend_quant_proto.h)构图方式调用AscendQuant算子。         |
+| 图模式 | [test_geir_ascend_quant](examples/test_geir_ascend_quant.cpp) | 通过[算子IR](op_graph/ascend_quant_proto.h)构图方式调用AscendQuant算子。         |

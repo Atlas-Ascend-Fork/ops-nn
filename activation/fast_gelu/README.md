@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -63,3 +64,4 @@
 | 调用方式 | 样例代码                                                                   | 说明                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_fast_gelu](examples/test_aclnn_fast_gelu.cpp) | 通过[aclnnFastGelu](docs/aclnnFastGelu.md)接口方式调用fast_gelu算子。 |
+| 图模式 | [test_geir_fast_gelu](examples/test_geir_fast_gelu.cpp) | 通过[算子IR](op_graph/fast_gelu_proto.h)构图方式调用FastGelu算子。 |

@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                             |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                             |    √     |
 | <term>Atlas A3系列产品</term>     |    ×     |
 | <term>Atlas A2系列产品</term> |    ×     |
@@ -132,4 +133,4 @@
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn接口  | [test_aclnn_grouped_dynamic_block_quant](examples/arch35/test_aclnn_grouped_dynamic_block_quant.cpp) | 通过[aclnnGroupedDynamicBlockQuant](docs/aclnnGroupedDynamicBlockQuant.md)接口方式调用GroupedDynamicBlockQuant算子。 |
 | aclnn接口  | [test_aclnn_grouped_dynamic_block_quant_v2](examples/arch35/test_aclnn_grouped_dynamic_block_quant_v2.cpp) | 通过[aclnnGroupedDynamicBlockQuantV2](docs/aclnnGroupedDynamicBlockQuantV2.md)接口方式调用GroupedDynamicBlockQuant算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/grouped_dynamic_block_quant_proto.h)构图方式调用GroupedDynamicBlockQuant算子。         |
+| 图模式 | [test_geir_grouped_dynamic_block_quant](examples/test_geir_grouped_dynamic_block_quant.cpp) | 通过[算子IR](op_graph/grouped_dynamic_block_quant_proto.h)构图方式调用GroupedDynamicBlockQuant算子。         |

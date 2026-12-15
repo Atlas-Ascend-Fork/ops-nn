@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -262,8 +265,8 @@ aclnnStatus aclnnInplaceQuantScatter(
     |INT8|INT64|FLOAT16|FLOAT32|INT32|
 
   <!-- end id9 -->
-  <!-- npu="950,A3,910b" id10 -->
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960,A3,910b" id10 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
     |selfRef|indices|updates|quantScales|quantZeroPoints|
     |---|---|---|---|---|

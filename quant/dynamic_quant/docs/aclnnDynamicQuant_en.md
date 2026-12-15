@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -262,8 +265,8 @@ aclnnStatus aclnnDynamicQuant(
 
 ## Constraints
 
-<!-- npu="950,A3,910b" id9 -->
-- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>:
+<!-- npu="950,960,A3,910b" id9 -->
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
   - When the data type of yOut is INT4, the last dimension of x and yOut must be divisible by 2. Non-contiguous tensors are not supported.
   - When the data type of yOut is INT32, the last dimension of x must be divisible by 8.
 <!-- end id9 -->

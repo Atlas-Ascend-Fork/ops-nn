@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                       |    √     |
 | <term>Ascend 950PR&950DT products</term>                       |    √     |
 | <term>Atlas A3 products</term>     |    √     |
 | <term>Atlas A2 products</term>     |    √     |
@@ -105,7 +106,7 @@ English | [简体中文](./README.md)
 - `scale` and `offset` are scalar attributes. Only per-tensor dequantization is supported.
 - The shapes of the input `x` and output `y` must be completely identical. Empty tensors are not supported, and the size of each dimension must be greater than 0.
 - The `dtype` attribute supports only FLOAT16 and FLOAT32, and must be consistent with the actual dtype of the output `y`.
-- Only <term>Ascend 950PR&950DT products</term> are supported. Other product forms are not supported.
+- Only <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> are supported. Other product forms are not supported.
 - Currently, no aclnn API is provided. Only graph-mode invocation is supported.
 
 ## Invocation Description

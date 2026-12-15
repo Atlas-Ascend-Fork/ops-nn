@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -96,4 +97,4 @@ None
 | Invocation method   | Sample code           | Description                                                                         |
 | ---------------- | --------------------------- |----------------------------------------------------------------------------|
 | aclnn API  | [test_aclnn_sigmoid_grad.cpp](examples/test_aclnn_sigmoid_grad.cpp) | Calls the SigmoidGrad operator through the [aclnnSigmoidBackward](docs/aclnnSigmoidBackward_en.md) API. |
-| Graph mode | - | Calls the SigmoidGrad operator through graph construction with the [operator IR](op_graph/sigmoid_grad_proto.h). |
+| Graph mode | [test_geir_sigmoid_grad](examples/test_geir_sigmoid_grad.cpp) | Calls the SigmoidGrad operator through graph construction with the [operator IR](op_graph/sigmoid_grad_proto.h). |

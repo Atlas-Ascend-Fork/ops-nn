@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -221,8 +224,8 @@ aclnnStatus aclnnDynamicBlockQuantV2(
     - The `dstTypeMax` parameter supports only the value 0.
     - The data type of the parameter `yOut` only supports INT8.
   <!-- end id7 -->
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
     - The value of the `roundModeOptional` parameter has a correspondence with the data type of the `yOut` parameter:
       - When the data type of output `yOut` is HIFLOAT8, the `roundModeOptional` parameter supports being set to round.
       - If the data type of output `yOut` is INT8, FLOAT8_E4M3FN, or FLOAT8_E5M2, the parameter `roundModeOptional` can be set to rint.
@@ -484,8 +487,8 @@ The sample code is as follows and is for reference only. For details about compi
   ```
 <!-- end id9 -->
 
-<!-- npu="950" id10 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="950,960" id10 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
 
   ```Cpp
   #include <iostream>

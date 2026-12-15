@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>     |    √     |
 | <term>Atlas A2 products</term> |    √     |
@@ -124,4 +125,4 @@ None
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn invocation  | [test_aclnn_ascend_anti_quant](examples/test_aclnn_ascend_anti_quant.cpp) | Invokes the AscendAntiQuantV2 operator through the [aclnnAscendAntiQuant](docs/aclnnAscendAntiQuant_en.md) interface. |
-| Graph-mode invocation | -  | Builds the graph and invokes the AscendAntiQuantV2 operator through the [operator IR](op_graph/ascend_anti_quant_v2_proto.h).         |
+| Graph mode | [test_geir_ascend_anti_quant_v2](examples/test_geir_ascend_anti_quant_v2.cpp) | Invoke the AscendAntiQuantV2 operator by constructing a graph through the [operator IR](op_graph/ascend_anti_quant_v2_proto.h). |

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------- | ------|
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>     |    ×     |
 | <term>Atlas A2 products</term> |    ×     |
@@ -165,3 +166,4 @@ English | [简体中文](./README.md)
 | aclnn API  | [test_aclnn_situ_glu_group](./examples/test_aclnn_situ_glu_group.cpp) | Calls the SituGluGroup operator through the [aclnnSituGluGroup](./docs/aclnnSituGluGroup_en.md) interface (including the optional inputs weight/group_index). |
 | GE graph mode | -  | Calls the SituGluGroup operator by building a graph through [operator IR](./op_graph/situ_glu_group_proto.h).         |
 | PyTorch API |  -  | Calls the SituGluGroup operator through the [situ_glu_group](./docs/torchapi_situ_glu_group_en.md) interface.         |
+| Graph mode | [test_geir_situ_glu_group](./examples/test_geir_situ_glu_group.cpp) | Invoke the SituGluGroup operator by constructing a graph through the [operator IR](./op_graph/situ_glu_group_proto.h). |

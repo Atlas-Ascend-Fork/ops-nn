@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -117,3 +118,4 @@ None
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn interface | [test_aclnn_elu_backward](examples/test_aclnn_elu_backward.cpp) | Calls the operator through the [aclnnEluBackward](docs/aclnnEluBackward_en.md) interface. |
+| Graph mode | [test_geir_elu_grad_v2](examples/test_geir_elu_grad_v2.cpp) | Invoke the EluGradV2 operator by constructing a graph through the [operator IR](op_graph/elu_grad_v2_proto.h). |

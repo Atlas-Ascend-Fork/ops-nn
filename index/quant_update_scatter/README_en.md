@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -27,13 +28,13 @@ The operator first quantizes updates along the quantAxis dimension: quantScales 
   - updates (aclTensor*, calculation input): a tensor on the Device side, the update data tensor. The number of dimensions of updates must match the number of dimensions of selfRef. The size of its 1st dimension equals the size of the 1st dimension of indices and is not greater than the size of the 1st dimension of selfRef. The size of its axis dimension is not greater than the size of the axis dimension of selfRef. The sizes of the other dimensions must equal the sizes of the corresponding dimensions of selfRef. The [data format](../../docs/en/context/data_format.md) supports ND, and [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md) are supported.
     - <term>Atlas inference products</term>: the data type supports FLOAT16. The size of the last dimension must be 32B aligned.
     - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: the data types support BFLOAT16 and FLOAT16. The size of the last dimension must be 32B aligned.
-    - <term>Ascend 950PR&950DT products</term>: the data types support BFLOAT16 and FLOAT16.
+    - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: the data types support BFLOAT16 and FLOAT16.
   - quantScales (aclTensor*, calculation input): a tensor on the Device side, the quantization scale tensor. 1 to 8 dimensions are supported. The number of elements of quantScales must equal the size of updates along the quantAxis dimension. [Non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md) are supported, and the [data format](../../docs/en/context/data_format.md) supports ND.
     - <term>Atlas inference products</term>: the data type supports FLOAT32.
-    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, and <term>Ascend 950PR&950DT products</term>: the data types support BFLOAT16 and FLOAT32.
+    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, and <term>Ascend 960DT products</term>: the data types support BFLOAT16 and FLOAT32.
   - quantZeroPoints (aclTensor*, calculation input): a tensor on the Device side, the quantization offset tensor. 1 to 8 dimensions are supported. The number of elements of quantZeroPoints must equal the size of updates along the quantAxis dimension. [Non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md) are supported, the [data format](../../docs/en/context/data_format.md) supports ND, and it is an optional parameter.
     - <term>Atlas inference products</term>: the data type supports INT32.
-    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, and <term>Ascend 950PR&950DT products</term>: the data types support BFLOAT16 and INT32.
+    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, and <term>Ascend 960DT products</term>: the data types support BFLOAT16 and INT32.
   - axis (int64_t, calculation input): the dimension on updates used for updating. The data type is INT64, and the value range is [-len(updates.shape) + 1, -1) or [1, len(updates.shape) - 1).
   - quantAxis (int64_t, calculation input): the dimension on updates used for quantization. The data type is INT64, and the supported values are -1 or len(updates.shape) - 1.
   - reduction (int64_t, calculation input): specifies the data operation mode. The data type is INT64, and the supported value is 1 (update).
@@ -49,7 +50,7 @@ The operator first quantizes updates along the quantAxis dimension: quantScales 
     |INT8|INT32|FLOAT16|FLOAT32|INT32|
     |INT8|INT64|FLOAT16|FLOAT32|INT32|
 
-  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, and <term>Ascend 950PR&950DT products</term>:
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, and <term>Ascend 960DT products</term>:
 
     |selfRef|indices|updates|quantScales|quantZeroPoints|
     |---|---|---|---|---|
@@ -63,3 +64,4 @@ The operator first quantizes updates along the quantAxis dimension: quantScales 
 | Invocation method | Sample code | Description |
 | --- | --- | --- |
 | aclnn API | [test_aclnn_inplace_quant_scatter](examples/test_aclnn_inplace_quant_scatter.cpp) | Calls the QuantUpdateScatter operator through the [aclnnInplaceQuantScatter](docs/aclnnInplaceQuantScatter_en.md) API. |
+| Graph mode | [test_geir_quant_update_scatter](examples/test_geir_quant_update_scatter.cpp) | Invoke the QuantUpdateScatter operator by constructing a graph through the [operator IR](op_graph/quant_update_scatter_proto.h). |

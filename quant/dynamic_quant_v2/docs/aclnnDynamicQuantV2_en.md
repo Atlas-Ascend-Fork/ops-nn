@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -330,8 +333,8 @@ aclnnStatus aclnnDynamicQuantV2(
 
 ## Constraints
 
-<!-- npu="950,A3,910b" id9 -->
-- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>:
+<!-- npu="950,960,A3,910b" id9 -->
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
   - If the data type of `yOut` is INT4, the last dimensions of `x` and `yOut` must be divisible by 2.
   - If the data type of `yOut` is INT32, the last dimension of `x` must be divisible by 8.
   - When groupIndexOptional is used, the number of experts must not exceed the product of all dimensions of x excluding the last dimension. The values of groupIndexOptional must be a non-decreasing array, with each value no less than 0, and the last value must equal the product of all dimensions of x excluding the last dimension. Otherwise, the result is meaningless.

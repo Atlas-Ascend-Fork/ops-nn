@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------- | ------|
+| <term>Ascend 960DT系列产品</term>                             |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                             |    √     |
 | <term>Atlas A3系列产品</term>     |    ×     |
 | <term>Atlas A2系列产品</term> |    ×     |
@@ -161,5 +162,5 @@
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_situ_glu_group](./examples/test_aclnn_situ_glu_group.cpp) | 通过[aclnnSituGluGroup](./docs/aclnnSituGluGroup.md)接口调用SituGluGroup算子（含可选输入weight/group_index）。 |
-| GE图模式 | -  | 通过[算子IR](./op_graph/situ_glu_group_proto.h)构图方式调用SituGluGroup算子。         |
+| GE图模式 | [test_geir_situ_glu_group](./examples/test_geir_situ_glu_group.cpp) | 通过[算子IR](./op_graph/situ_glu_group_proto.h)构图方式调用SituGluGroup算子。         |
 | PyTorch API |  -  | 通过[situ_glu_group](./docs/torchapi_situ_glu_group.md)接口调用SituGluGroup算子。         |

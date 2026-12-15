@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -71,3 +72,4 @@ $$out_i=\mathrm{PRelu}(x_i)=\max(0, x_i) + weight \times \min(0, x_i)$$
 | 调用方式 | 调用样例                                                                   | 说明                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_prelu](./examples/test_aclnn_prelu.cpp) | 通过[aclnnPrelu](./docs/aclnnPrelu.md)接口方式调用Prelu算子。 |
+| 图模式 | [test_geir_prelu](./examples/test_geir_prelu.cpp) | 通过[算子IR](./op_graph/p_relu_proto.h)构图方式调用PRelu算子。 |

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -84,3 +85,4 @@ None
 | Invocation method   | Sample code                                                                         | Description                                                                                 |
 | ---------------- |------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
 | aclnn invocation  | [test_aclnn_gelu.cpp](examples/test_aclnn_gelu.cpp) | Calls the Gelu operator through the [aclnnGelu](docs/aclnnGelu_en.md) interface. |
+| Graph mode | [test_geir_gelu](examples/test_geir_gelu.cpp) | Invoke the Gelu operator by constructing a graph through the [operator IR](op_graph/gelu_proto.h). |

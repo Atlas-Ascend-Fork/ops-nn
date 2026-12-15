@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -67,4 +68,4 @@ $$out_i = self_i \times \tanh(\mathrm{Softplus}(\mathrm{self}_i))$$
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_mish](./examples/test_aclnn_mish.cpp) | 通过[aclnnMish&aclnnInplaceMish](./docs/aclnnMish&aclnnInplaceMish.md)接口方式调用Mish算子。 |
 | aclnn调用 | [test_aclnn_inplace_mish](./examples/test_aclnn_inplace_mish.cpp) | 通过[aclnnMish&aclnnInplaceMish](./docs/aclnnMish&aclnnInplaceMish.md)接口方式调用Mish算子。 |
-| 图模式 | - | 通过[算子IR](./op_graph/mish_proto.h)构图方式调用Mish算子。 |
+| 图模式 | [test_geir_mish](./examples/test_geir_mish.cpp) | 通过[算子IR](./op_graph/mish_proto.h)构图方式调用Mish算子。 |

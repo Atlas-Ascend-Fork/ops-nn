@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -95,4 +96,4 @@ result、grad和y的shape和数据类型需要一致。
 | 调用方式 | 调用样例 | 说明 |
 | ---- |---- | ---- |
 | aclnn调用 | [test_aclnn_hardtanh_grad](examples/test_aclnn_hardtanh_grad.cpp) | 通过[aclnnHardtanhBackWard](docs/aclnnHardtanhBackward.md)方式调用HardtanhGrad算子。|
-| 图模式 | - | 通过[算子IR](op_graph/hardtanh_grad_proto.h)构图方式调用HardtanhGrad算子。 |
+| 图模式 | [test_geir_hardtanh_grad](examples/test_geir_hardtanh_grad.cpp) | 通过[算子IR](op_graph/hardtanh_grad_proto.h)构图方式调用HardtanhGrad算子。 |

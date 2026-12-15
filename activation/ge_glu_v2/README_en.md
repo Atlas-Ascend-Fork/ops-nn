@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -109,4 +110,4 @@ None
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_ge_glu](./examples/test_aclnn_ge_glu.cpp) | Calls the GeGluV2 operator through the [aclnnGeGlu](./docs/aclnnGeGlu_en.md) interface.    |
 | aclnn invocation | [test_aclnn_ge_glu_v3](./examples/test_aclnn_ge_glu_v3.cpp) | Calls the GeGluV2 operator through the [aclnnGeGluV3](./docs/aclnnGeGluV3_en.md) interface.    |
-| Graph-mode invocation | -  | Calls the GeGluV2 operator by constructing a graph through the [operator IR](./op_graph/ge_glu_v2_proto.h). |
+| Graph mode | [test_geir_ge_glu_v2](./examples/test_geir_ge_glu_v2.cpp) | Invoke the GeGluV2 operator by constructing a graph through the [operator IR](./op_graph/ge_glu_v2_proto.h). |

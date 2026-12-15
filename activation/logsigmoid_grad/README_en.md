@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -80,3 +81,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code                                                                         | Description                                                                               |
 | ---------------- |------------------------------------------------------------------------------|----------------------------------------------------------------------------------|
 | aclnn interface  | [test_aclnn_logsigmoid_grad.cpp](examples/test_aclnn_logsigmoid_grad.cpp) | Invokes the LogSigmoidGrad operator through the [aclnnLogSigmoidBackward](docs/aclnnLogSigmoidBackward_en.md) interface. |
+| Graph mode | [test_geir_logsigmoid_grad](examples/test_geir_logsigmoid_grad.cpp) | Invoke the LogSigmoidGrad operator by constructing a graph through the [operator IR](op_graph/logsigmoid_grad_proto.h). |

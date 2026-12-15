@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>     |    ×     |
 | <term>Atlas A2 products</term> |    ×     |
@@ -96,4 +97,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample Code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_dynamic_block_mx_quant](examples/arch35/test_aclnn_dynamic_block_mx_quant.cpp) | Invokes the DynamicBlockMxQuant operator through the [aclnnDynamicBlockMxQuant](docs/aclnnDynamicBlockMxQuant_en.md) API. |
-| Graph mode | -  | Invokes the DynamicBlockMxQuant operator through graph construction using the [operator IR](op_graph/dynamic_block_mx_quant_proto.h).         |
+| Graph mode | [test_geir_dynamic_block_mx_quant](examples/test_geir_dynamic_block_mx_quant.cpp) | Invokes the DynamicBlockMxQuant operator through graph construction using the [operator IR](op_graph/dynamic_block_mx_quant_proto.h).         |

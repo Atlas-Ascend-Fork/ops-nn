@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | √ |
 | <term>Atlas A2系列产品</term> | √ |
@@ -87,4 +88,4 @@ $$
 | 调用方式 | 样例代码 | 说明 |
 | :--- | :--- | :--- |
 | aclnn API | [test_aclnn_softplus](./examples/test_aclnn_softplus.cpp) | 通过aclnnSoftplusGetWorkspaceSize、aclnnSoftplus接口调用SoftplusV2算子，接口说明参见[aclnnSoftplus](./docs/aclnnSoftplus.md)。 |
-| GE图模式 | - | 通过[算子IR定义](./op_graph/softplus_v2_proto.h)中的REG_OP(SoftplusV2)构图调用SoftplusV2算子。 |
+| GE图模式 | [test_geir_softplus_v2](./examples/test_geir_softplus_v2.cpp) | 通过[算子IR定义](./op_graph/softplus_v2_proto.h)中的REG_OP(SoftplusV2)构图调用SoftplusV2算子。 |

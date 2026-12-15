@@ -4,6 +4,7 @@
 
 |产品|是否支持|
 |:----------|:----------:|
+|<term>Ascend 960DT系列产品</term>|√|
 |<term>Ascend 950PR&950DT系列产品</term>|√|
 |<term>Atlas A3系列产品</term>|×|
 |<term>Atlas A2系列产品</term>|×|
@@ -74,6 +75,6 @@
 
 | 调用方式 | 样例代码 | 说明 |
 | :--- | :--- | :--- |
-| GE图模式 | - | 通过[算子IR](./op_graph/ascend_dequant_proto.h)构图方式调用AscendDequant算子。 |
+| GE图模式 | [test_geir_ascend_dequant](examples/test_geir_ascend_dequant.cpp) | 通过[算子IR](./op_graph/ascend_dequant_proto.h)构图方式调用AscendDequant算子。 |
 
 本算子不提供aclnn接口（`ACLNNTYPE aclnn_exclude`），当前仅支持GE图模式调用。

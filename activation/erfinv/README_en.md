@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 |:---|:---:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -68,3 +69,4 @@ Here $x=erf(y)=\frac{2}{\sqrt{\pi}} \int_{0}^{y} e^{-t^2} dt$
 | Invocation method | Invocation sample | Description |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_erfinv](./examples/test_aclnn_erfinv.cpp) | Invoke the Erfinv operator through the [aclnnErfinv](./docs/aclnnErfinv&aclnnInplaceErfinv_en.md) API. |
+| Graph mode | [test_geir_erfinv](./examples/test_geir_erfinv.cpp) | Invoke the Erfinv operator by constructing a graph through the [operator IR](./op_graph/erfinv_proto.h). |

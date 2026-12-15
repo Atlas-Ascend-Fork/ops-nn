@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                             |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                             |    √     |
 | <term>Atlas A3系列产品</term>     |    ×     |
 | <term>Atlas A2系列产品</term> |    ×     |
@@ -173,4 +174,4 @@
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn接口(V1)  | [test_aclnn_dynamic_mx_quant_with_dual_axis](examples/arch35/test_aclnn_dynamic_mx_quant_with_dual_axis.cpp) | 通过[aclnnDynamicMxQuantWithDualAxis](docs/aclnnDynamicMxQuantWithDualAxis.md)接口方式调用，支持scale_alg=0/1。 |
 | aclnn接口(V2)  | [test_aclnn_dynamic_mx_quant_with_dual_axis_v2](examples/arch35/test_aclnn_dynamic_mx_quant_with_dual_axis_v2.cpp) | 通过[aclnnDynamicMxQuantWithDualAxisV2](docs/aclnnDynamicMxQuantWithDualAxisV2.md)接口方式调用，支持scale_alg=0/1/2。 |
-| 图模式 | -  | 通过[算子IR](op_graph/dynamic_mx_quant_with_dual_axis_proto.h)构图方式调用DynamicMxQuantWithDualAxis算子。         |
+| 图模式 | [test_geir_dynamic_mx_quant_with_dual_axis](examples/test_geir_dynamic_mx_quant_with_dual_axis.cpp) | 通过[算子IR](op_graph/dynamic_mx_quant_with_dual_axis_proto.h)构图方式调用DynamicMxQuantWithDualAxis算子。         |

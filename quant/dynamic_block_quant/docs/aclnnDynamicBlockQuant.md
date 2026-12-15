@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -208,8 +211,8 @@ aclnnStatus aclnnDynamicBlockQuant(
     - 参数`colBlockSize`仅支持取值128。
     - 参数`yOut`的数据类型仅支持INT8。
   <!-- end id7 -->
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
     - 参数`roundModeOptional`的取值与参数`yOut`的数据类型存在对应关系：
       - 当输出`yOut`的数据类型是HIFLOAT8时，参数`roundModeOptional`支持设置为round。
       - 当输出`yOut`的数据类型是INT8、FLOAT8_E4M3FN、FLOAT8_E5M2时，参数`roundModeOptional`支持设置为rint。
@@ -475,8 +478,8 @@ aclnnStatus aclnnDynamicBlockQuant(
 
 <!-- end id9 -->
 
-<!-- npu="950" id10 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
+<!-- npu="950,960" id10 -->
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
   ```cpp
   #include <iostream>

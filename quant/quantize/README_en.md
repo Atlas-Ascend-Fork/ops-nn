@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>     |    √     |
 | <term>Atlas A2 products</term> |    √     |
@@ -76,3 +77,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API | [test_aclnn_quantize.cpp](examples/test_aclnn_quantize.cpp) | Invoke the operator through the [aclnnQuantize.md](docs/aclnnQuantize_en.md) API. |
+| Graph mode | [test_geir_quantize](examples/test_geir_quantize.cpp) | Invoke the Quantize operator by constructing a graph through the [operator IR](op_graph/quantize_proto.h). |

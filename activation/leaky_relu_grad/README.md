@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -91,3 +92,4 @@ $$
 | 调用方式   | 样例代码                                                                         | 说明                                                                               |
 | ---------------- |------------------------------------------------------------------------------|----------------------------------------------------------------------------------|
 | aclnn接口  | [test_aclnn_leaky_relu_backward.cpp](examples/test_aclnn_leaky_relu_backward.cpp) | 通过[aclnnLeakyReluBackward](docs/aclnnLeakyReluBackward.md)接口方式调用LeakyReluGrad算子。 |
+| 图模式 | [test_geir_leaky_relu_grad](examples/test_geir_leaky_relu_grad.cpp) | 通过[算子IR](op_graph/leaky_relu_grad_proto.h)构图方式调用LeakyReluGrad算子。 |

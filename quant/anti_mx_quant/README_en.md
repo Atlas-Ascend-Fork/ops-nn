@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>     |    ×     |
 | <term>Atlas A2 products</term> |    ×     |
@@ -95,3 +96,4 @@ English | [简体中文](./README.md)
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_anti_mx_quant](./examples/arch35/test_aclnn_anti_mx_quant.cpp) | Calls the AntiMxQuant operator through the [aclnnAntiMxQuant](./docs/aclnnAntiMxQuant_en.md) interface. |
+| Graph mode | [test_geir_anti_mx_quant](./examples/test_geir_anti_mx_quant.cpp) | Invoke the AntiMxQuant operator by constructing a graph through the [operator IR](./op_graph/anti_mx_quant_proto.h). |

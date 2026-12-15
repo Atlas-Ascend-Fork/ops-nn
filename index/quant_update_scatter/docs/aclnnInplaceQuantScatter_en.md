@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -264,8 +267,8 @@ aclnnStatus aclnnInplaceQuantScatter(
     |INT8|INT64|FLOAT16|FLOAT32|INT32|
 
   <!-- end id9 -->
-  <!-- npu="950,A3,910b" id10 -->
-  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960,A3,910b" id10 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
 
     | selfRef | Indices | Updates | quantScales | quantZeroPoints |
     |---|---|---|---|---|

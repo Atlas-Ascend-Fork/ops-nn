@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -76,3 +77,4 @@ English | [简体中文](./README.md)
 | --- | --- | --- |
 | aclnn API | [test_aclnn_leaky_relu.cpp](examples/test_aclnn_leaky_relu.cpp) | Calls the LeakyRelu operator through the [aclnnLeakyRelu&aclnnInplaceLeakyRelu](docs/aclnnLeakyRelu&aclnnInplaceLeakyRelu_en.md) API. |
 | aclnn API | [test_aclnn_inplace_leaky_relu.cpp](examples/test_aclnn_inplace_leaky_relu.cpp) | Calls the LeakyRelu operator through the [aclnnLeakyRelu&aclnnInplaceLeakyRelu](docs/aclnnLeakyRelu&aclnnInplaceLeakyRelu_en.md) API. |
+| Graph mode | [test_geir_leaky_relu](examples/test_geir_leaky_relu.cpp) | Invoke the LeakyRelu operator by constructing a graph through the [operator IR](op_graph/leaky_relu_proto.h). |

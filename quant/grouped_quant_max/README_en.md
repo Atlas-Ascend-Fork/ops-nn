@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | × |
 | <term>Atlas A2 products</term> | × |
@@ -116,4 +117,4 @@ English | [简体中文](./README.md)
 | Invocation method | Invocation sample | Description |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_grouped_quant_max](./examples/arch35/test_aclnn_grouped_quant_max.cpp) | Invoke the GroupedQuantMax operator through the [aclnnGroupedQuantMax](./docs/aclnnGroupedQuantMax_en.md) API.    |
-| Graph-mode invocation | -   | Invoke the GroupedQuantMax operator through graph construction using the [operator IR](./op_graph/grouped_quant_max_proto.h). |
+| Graph mode | [test_geir_grouped_quant_max](./examples/test_geir_grouped_quant_max.cpp) | Invoke the GroupedQuantMax operator by constructing a graph through the [operator IR](./op_graph/grouped_quant_max_proto.h). |

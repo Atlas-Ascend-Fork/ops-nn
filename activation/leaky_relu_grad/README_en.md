@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -93,3 +94,4 @@ None
 | Invocation method   | Sample code                                                                         | Description                                                                               |
 | ---------------- |------------------------------------------------------------------------------|----------------------------------------------------------------------------------|
 | aclnn API  | [test_aclnn_leaky_relu_backward.cpp](examples/test_aclnn_leaky_relu_backward.cpp) | Calls the LeakyReluGrad operator through the [aclnnLeakyReluBackward](docs/aclnnLeakyReluBackward_en.md) API. |
+| Graph mode | [test_geir_leaky_relu_grad](examples/test_geir_leaky_relu_grad.cpp) | Invoke the LeakyReluGrad operator by constructing a graph through the [operator IR](op_graph/leaky_relu_grad_proto.h). |

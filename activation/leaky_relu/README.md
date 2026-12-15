@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -74,3 +75,4 @@
 | ---------------- |------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
 | aclnn接口  | [test_aclnn_leaky_relu.cpp](examples/test_aclnn_leaky_relu.cpp) | 通过[aclnnLeakyRelu&aclnnInplaceLeakyRelu](docs/aclnnLeakyRelu&aclnnInplaceLeakyRelu.md)接口方式调用LeakyRelu算子。 |
 | aclnn接口  | [test_aclnn_inplace_leaky_relu.cpp](examples/test_aclnn_inplace_leaky_relu.cpp) | 通过[aclnnLeakyRelu&aclnnInplaceLeakyRelu](docs/aclnnLeakyRelu&aclnnInplaceLeakyRelu.md)接口方式调用LeakyRelu算子。 |
+| 图模式 | [test_geir_leaky_relu](examples/test_geir_leaky_relu.cpp) | 通过[算子IR](op_graph/leaky_relu_proto.h)构图方式调用LeakyRelu算子。 |

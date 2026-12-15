@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     ×    |
 |  <term>Atlas A2 products</term>     |     ×    |
@@ -98,7 +99,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Ascend 950PR&950DT products </term>: Input data types support FLOAT32 and FLOAT16; output data types support INT8, INT4, HIFLOAT8, FLOAT8_E5M2, and FLOAT8_E4M3FN.
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: Input data types support FLOAT32 and FLOAT16; output data types support INT8, INT4, HIFLOAT8, FLOAT8_E5M2, and FLOAT8_E4M3FN.
 
 ## Constraints
 
@@ -108,4 +109,4 @@ None
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| Graph mode | -  | Calls the AscendQuant operator by constructing a graph through the [operator IR](op_graph/ascend_quant_proto.h).         |
+| Graph mode | [test_geir_ascend_quant](examples/test_geir_ascend_quant.cpp) | Calls the AscendQuant operator by constructing a graph through the [operator IR](op_graph/ascend_quant_proto.h).         |

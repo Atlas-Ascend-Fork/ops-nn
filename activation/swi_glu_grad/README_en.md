@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -87,4 +88,4 @@ None
 | Invocation method | Invocation sample                                                                   | Description                                                             |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_swi_glu_grad](./examples/test_aclnn_swi_glu_grad.cpp) | Invokes the SwiGluGrad operator through the [aclnnSwiGluGrad](./docs/aclnnSwiGluGrad_en.md) interface.    |
-| Graph-mode invocation | -   | Invokes the SwiGluGrad operator through graph construction with the [operator IR](./op_graph/swi_glu_grad_proto.h). |
+| Graph mode | [test_geir_swi_glu_grad](./examples/test_geir_swi_glu_grad.cpp) | Invoke the SwiGluGrad operator by constructing a graph through the [operator IR](./op_graph/swi_glu_grad_proto.h). |

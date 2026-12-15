@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :----------------------------------------- | :------:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | × |
 | <term>Atlas A2 products</term> | × |
@@ -102,4 +103,4 @@ English | [简体中文](./README.md)
 | Invocation method | Invocation sample                                                                   | Description                                                             |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_quant_max](./examples/arch35/test_aclnn_quant_max.cpp) | Invokes the QuantMax operator through the [aclnnQuantMax](./docs/aclnnQuantMax_en.md) interface.    |
-| Graph-mode invocation | -   | Invokes the QuantMax operator through the [operator IR](./op_graph/quant_max_proto.h) graph construction method. |
+| Graph mode | [test_geir_quant_max](./examples/test_geir_quant_max.cpp) | Invoke the QuantMax operator by constructing a graph through the [operator IR](./op_graph/quant_max_proto.h). |

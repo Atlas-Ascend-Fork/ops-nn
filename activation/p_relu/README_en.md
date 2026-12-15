@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -73,3 +74,4 @@ None
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_prelu](./examples/test_aclnn_prelu.cpp) | Invoke the Prelu operator through the [aclnnPrelu](./docs/aclnnPrelu_en.md) API. |
+| Graph mode | [test_geir_prelu](./examples/test_geir_prelu.cpp) | Invoke the PRelu operator by constructing a graph through the [operator IR](./op_graph/p_relu_proto.h). |

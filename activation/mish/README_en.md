@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -69,4 +70,4 @@ where $\mathrm{Softplus}(self_i) = \ln{(1 + \exp{(self_i)})}$
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_mish](./examples/test_aclnn_mish.cpp) | Calls the Mish operator through the [aclnnMish&aclnnInplaceMish](./docs/aclnnMish&aclnnInplaceMish_en.md) interface. |
 | aclnn invocation | [test_aclnn_inplace_mish](./examples/test_aclnn_inplace_mish.cpp) | Calls the Mish operator through the [aclnnMish&aclnnInplaceMish](./docs/aclnnMish&aclnnInplaceMish_en.md) interface. |
-| Graph mode | - | Calls the Mish operator by building a graph through [operator IR](./op_graph/mish_proto.h). |
+| Graph mode | [test_geir_mish](./examples/test_geir_mish.cpp) | Calls the Mish operator by building a graph through [operator IR](./op_graph/mish_proto.h). |

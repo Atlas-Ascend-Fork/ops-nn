@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -71,4 +72,4 @@ None
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_sigmoid](examples/test_aclnn_sigmoid.cpp) | Invoke the Sigmoid operator through the [aclnnSigmoid&aclnnInplaceSigmoid](docs/aclnnSigmoid&aclnnInplaceSigmoid_en.md) interface. |
 | aclnn invocation | [test_aclnn_inplace_sigmoid](examples/test_aclnn_inplace_sigmoid.cpp) | Invoke the Sigmoid operator through the [aclnnSigmoid&aclnnInplaceSigmoid](docs/aclnnSigmoid&aclnnInplaceSigmoid_en.md) interface. |
-| Graph mode | - | Invoke the Sigmoid operator by constructing a graph through the [operator IR](op_graph/sigmoid_proto.h). |
+| Graph mode | [test_geir_sigmoid](examples/test_geir_sigmoid.cpp) | Invoke the Sigmoid operator by constructing a graph through the [operator IR](op_graph/sigmoid_proto.h). |

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>     |    √     |
 | <term>Atlas A2 products</term> |    √     |
@@ -197,4 +198,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn invocation  | [test_aclnn_dynamic_quant_v2](examples/test_aclnn_dynamic_quant_v2.cpp) | Invoke the DynamicQuantV2 operator through the [aclnnDynamicQuantV2](docs/aclnnDynamicQuantV2_en.md) interface. |
-| Graph mode | -  | Invoke the DynamicQuantV2 operator by constructing a graph through the [operator IR](op_graph/dynamic_quant_v2_proto.h).         |
+| Graph mode | [test_geir_dynamic_quant_v2](examples/test_geir_dynamic_quant_v2.cpp) | Invoke the DynamicQuantV2 operator by constructing a graph through the [operator IR](op_graph/dynamic_quant_v2_proto.h).         |

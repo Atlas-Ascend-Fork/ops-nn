@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>     |    ×     |
 | <term>Atlas A2 products</term> |    ×     |
@@ -123,3 +124,4 @@ English | [简体中文](./README.md)
 | aclnn V1 invocation | [test_aclnn_dynamic_mx_quant](./examples/arch35/test_aclnn_dynamic_mx_quant.cpp) | Calls [aclnnDynamicMxQuant](./docs/aclnnDynamicMxQuant_en.md), which supports scale_alg=0/1. |
 | aclnn V2 invocation | [test_aclnn_dynamic_mx_quant_v2](./examples/arch35/test_aclnn_dynamic_mx_quant_v2.cpp) | Calls [aclnnDynamicMxQuantV2](./docs/aclnnDynamicMxQuantV2_en.md), which supports scale_alg=0/1/2. |
 | aclnn V3 invocation | [test_aclnn_dynamic_mx_quant_v3](./examples/arch35/test_aclnn_dynamic_mx_quant_v3.cpp) | Calls [aclnnDynamicMxQuantV3](./docs/aclnnDynamicMxQuantV3_en.md), which supports scale_alg=0/1/2/3. |
+| Graph mode | [test_geir_dynamic_mx_quant](./examples/test_geir_dynamic_mx_quant.cpp) | Invoke the DynamicMxQuant operator by constructing a graph through the [operator IR](./op_graph/dynamic_mx_quant_proto.h). |

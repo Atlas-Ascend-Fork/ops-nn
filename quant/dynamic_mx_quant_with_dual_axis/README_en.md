@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>     |    ×     |
 | <term>Atlas A2 products</term> |    ×     |
@@ -175,4 +176,4 @@ English | [简体中文](./README.md)
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn invocation (V1)  | [test_aclnn_dynamic_mx_quant_with_dual_axis](examples/arch35/test_aclnn_dynamic_mx_quant_with_dual_axis.cpp) | Invokes the operator through the [aclnnDynamicMxQuantWithDualAxis](docs/aclnnDynamicMxQuantWithDualAxis_en.md) interface; supports scale_alg=0/1. |
 | aclnn invocation (V2)  | [test_aclnn_dynamic_mx_quant_with_dual_axis_v2](examples/arch35/test_aclnn_dynamic_mx_quant_with_dual_axis_v2.cpp) | Invokes the operator through the [aclnnDynamicMxQuantWithDualAxisV2](docs/aclnnDynamicMxQuantWithDualAxisV2_en.md) interface; supports scale_alg=0/1/2. |
-| Graph-mode invocation | -  | Builds the graph and invokes the DynamicMxQuantWithDualAxis operator through the [operator IR](op_graph/dynamic_mx_quant_with_dual_axis_proto.h).         |
+| Graph mode | [test_geir_dynamic_mx_quant_with_dual_axis](examples/test_geir_dynamic_mx_quant_with_dual_axis.cpp) | Invoke the DynamicMxQuantWithDualAxis operator by constructing a graph through the [operator IR](op_graph/dynamic_mx_quant_with_dual_axis_proto.h). |

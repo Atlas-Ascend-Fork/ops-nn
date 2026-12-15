@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>     |    ×     |
 | <term>Atlas A2 products</term> |    ×     |
@@ -127,3 +128,4 @@ $$
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_mx_to_block_mx_quant](./examples/arch35/test_aclnn_mx_to_block_mx_quant.cpp) | Calls the MxToBlockMxQuant operator through the [aclnnMxToBlockMxQuant](./docs/aclnnMxToBlockMxQuant_en.md) interface. |
 | PyTorch API | - | Calls the MxToBlockMxQuant operator through the [mx_to_block_mx_quant](./docs/torchapi_mx_to_block_mx_quant_en.md) interface. |
+| Graph mode | [test_geir_mx_to_block_mx_quant](./examples/test_geir_mx_to_block_mx_quant.cpp) | Invoke the MxToBlockMxQuant operator by constructing a graph through the [operator IR](./op_graph/mx_to_block_mx_quant_proto.h). |

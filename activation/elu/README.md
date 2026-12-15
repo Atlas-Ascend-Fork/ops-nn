@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -113,3 +114,4 @@
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_elu](./examples/test_aclnn_elu.cpp) | 通过[aclnnElu&aclnnInplaceElu](./docs/aclnnElu&aclnnInplaceElu.md)接口方式调用Elu算子。 |
 | aclnn调用 | [test_aclnn_inplace_elu](./examples/test_aclnn_inplace_elu.cpp) | 通过[aclnnElu&aclnnInplaceElu](./docs/aclnnElu&aclnnInplaceElu.md)接口方式调用Elu算子。 |
+| 图模式 | [test_geir_elu](./examples/test_geir_elu.cpp) | 通过[算子IR](./op_graph/elu_proto.h)构图方式调用Elu算子。 |

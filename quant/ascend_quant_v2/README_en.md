@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -118,7 +119,7 @@ English | [简体中文](./README.md)
   - The output tensor data type supports only INT8 and INT4.
   - dst_type: supports the values 2 and 29, indicating INT8 and INT4, respectively.
   - axis: supports the last two dimensions of x (assuming the number of dimensions of the input x is xDimNum, the value range of axis is [-2, -1] or [xDimNum-2, xDimNum-1]).
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
    - round_mode: when dst_type is FLOAT8_E5M2 or FLOAT8_E4M3FN, only round is supported. When dst_type is HIFLOAT8, round and hybrid are supported. When dst_type is another type, round, ceil, trunc, and floor are supported.
    - axis: supports the last two dimensions of x (assuming the number of dimensions of the input x is xDimNum, the value range of axis is [-2, -1] or [xDimNum-2, xDimNum-1]).
 
@@ -134,4 +135,4 @@ None
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_ascend_quant](examples/arch22/test_aclnn_ascend_quant.cpp) | Invokes the AscendQuantV2 operator through the [aclnnAscendQuant](docs/aclnnAscendQuant_en.md) API. |
 | aclnn API  | [test_aclnn_ascend_quant_v3](examples/test_aclnn_ascend_quant_v3.cpp) | Invokes the AscendQuantV2 operator through the [aclnnAscendQuantV3](docs/aclnnAscendQuantV3_en.md) API. |
-| Graph mode | -  | Invokes the AscendQuantV2 operator through graph construction using the [operator IR](op_graph/ascend_quant_v2_proto.h).         |
+| Graph mode | [test_geir_ascend_quant_v2](examples/test_geir_ascend_quant_v2.cpp) | Invokes the AscendQuantV2 operator through graph construction using the [operator IR](op_graph/ascend_quant_v2_proto.h).         |

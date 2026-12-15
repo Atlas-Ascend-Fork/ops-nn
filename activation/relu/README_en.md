@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -70,4 +71,4 @@ None
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_relu](examples/test_aclnn_relu.cpp) | Invoke the Relu operator through the [aclnnRelu&aclnnInplaceRelu](docs/aclnnRelu&aclnnInplaceRelu_en.md) interface. |
 | aclnn invocation | [test_aclnn_inplace_relu](examples/test_aclnn_inplace_relu.cpp) | Invoke the Relu operator through the [aclnnRelu&aclnnInplaceRelu](docs/aclnnRelu&aclnnInplaceRelu_en.md) interface. |
-| Graph mode | - | Invoke the Relu operator by constructing a graph through the [operator IR](op_graph/relu_proto.h). |
+| Graph mode | [test_geir_relu](examples/test_geir_relu.cpp) | Invoke the Relu operator by constructing a graph through the [operator IR](op_graph/relu_proto.h). |

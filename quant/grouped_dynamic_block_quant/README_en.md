@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :--- | :---: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | × |
 | <term>Atlas A2 products</term> | × |
@@ -134,4 +135,4 @@ English | [简体中文](./README.md)
 | --- | --- | --- |
 | aclnn API | [test_aclnn_grouped_dynamic_block_quant](examples/arch35/test_aclnn_grouped_dynamic_block_quant.cpp) | Calls the GroupedDynamicBlockQuant operator through the [aclnnGroupedDynamicBlockQuant](docs/aclnnGroupedDynamicBlockQuant_en.md) API. |
 | aclnn API | [test_aclnn_grouped_dynamic_block_quant_v2](examples/arch35/test_aclnn_grouped_dynamic_block_quant_v2.cpp) | Calls the GroupedDynamicBlockQuant operator through the [aclnnGroupedDynamicBlockQuantV2](docs/aclnnGroupedDynamicBlockQuantV2_en.md) API. |
-| Graph mode | - | Calls the GroupedDynamicBlockQuant operator by building the graph through the [operator IR](op_graph/grouped_dynamic_block_quant_proto.h). |
+| Graph mode | [test_geir_grouped_dynamic_block_quant](examples/test_geir_grouped_dynamic_block_quant.cpp) | Calls the GroupedDynamicBlockQuant operator by building the graph through the [operator IR](op_graph/grouped_dynamic_block_quant_proto.h). |

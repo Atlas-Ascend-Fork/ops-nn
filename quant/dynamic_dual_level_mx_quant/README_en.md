@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>     |    ×     |
 | <term>Atlas A2 products</term> |    ×     |
@@ -176,4 +177,4 @@ English | [简体中文](./README.md)
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn interface (V1)  | [test_aclnn_dynamic_dual_level_mx_quant](examples/arch35/test_aclnn_dynamic_dual_level_mx_quant.cpp) | Invokes the DynamicDualLevelMxQuant operator through the [aclnnDynamicDualLevelMxQuant](docs/aclnnDynamicDualLevelMxQuant_en.md) interface; scale_alg defaults to 0 when it is not provided. |
 | aclnn interface (V2)  | [test_aclnn_dynamic_dual_level_mx_quant_v2](examples/arch35/test_aclnn_dynamic_dual_level_mx_quant_v2.cpp) | Invokes the DynamicDualLevelMxQuant operator through the [aclnnDynamicDualLevelMxQuantV2](docs/aclnnDynamicDualLevelMxQuantV2_en.md) interface; supports scale_alg values 0, 1, and 2. |
-| Graph mode | -  | Invokes the DynamicDualLevelMxQuant operator through the [operator IR](op_graph/dynamic_dual_level_mx_quant_proto.h) graph construction method.         |
+| Graph mode | [test_geir_dynamic_dual_level_mx_quant](examples/test_geir_dynamic_dual_level_mx_quant.cpp) | Invokes the DynamicDualLevelMxQuant operator through the [operator IR](op_graph/dynamic_dual_level_mx_quant_proto.h) graph construction method.         |

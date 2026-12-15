@@ -7,6 +7,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -107,4 +108,4 @@ None
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn interface | [test_aclnn_swish_grad](examples/test_aclnn_swish_grad.cpp) | Calls the SwishGrad operator through the [aclnnSwishBackward](docs/aclnnSwishBackward_en.md) interface. |
-| Graph mode | - | Calls the SwishGrad operator by building a graph through [operator IR](op_graph/swish_grad_proto.h). |
+| Graph mode | [test_geir_swish_grad](examples/test_geir_swish_grad.cpp) | Calls the SwishGrad operator by building a graph through [operator IR](op_graph/swish_grad_proto.h). |

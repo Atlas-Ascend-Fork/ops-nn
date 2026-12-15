@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -127,7 +128,7 @@ English | [简体中文](./README.md)
     - Parameter `dst_type_max` supports only the value 0.
     - The data type of parameter `y` supports only INT8.
 
-  - <term>Ascend 950PR&950DT products</term>:
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
     - The value of parameter `round_mode` has a mapping with the data type of parameter `y`:
       - When the data type of output `y` is HIFLOAT8, parameter `round_mode` supports round.
       - When the data type of output `y` is INT8, FLOAT8_E4M3FN, or FLOAT8_E5M2, parameter `round_mode` supports rint.
@@ -143,6 +144,4 @@ None
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn interface  | [test_aclnn_dynamic_block_quant](examples/test_aclnn_dynamic_block_quant.cpp) | Calls the DynamicBlockQuant operator through the [aclnnDynamicBlockQuant](docs/aclnnDynamicBlockQuant_en.md) interface. |
-| Graph-mode invocation | -  | Calls the DynamicBlockQuant operator by building a graph with the [operator IR](op_graph/dynamic_block_quant_proto.h).         |
-
-<!--Graph mode supports only the Ascend 950PR&950DT products-->
+| Graph mode | [test_geir_dynamic_block_quant](examples/test_geir_dynamic_block_quant.cpp) | Invoke the DynamicBlockQuant operator by constructing a graph through the [operator IR](op_graph/dynamic_block_quant_proto.h). |

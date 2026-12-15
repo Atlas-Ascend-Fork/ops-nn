@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -97,4 +98,4 @@ result, grad, and y must have the same shape and data type.
 | Invocation method | Invocation sample | Description |
 | ---- |---- | ---- |
 | aclnn invocation | [test_aclnn_hardtanh_grad](examples/test_aclnn_hardtanh_grad.cpp) | Invokes the HardtanhGrad operator through [aclnnHardtanhBackward](docs/aclnnHardtanhBackward_en.md).|
-| Graph-mode invocation | - | Invokes the HardtanhGrad operator through graph construction with the [operator IR](op_graph/hardtanh_grad_proto.h). |
+| Graph mode | [test_geir_hardtanh_grad](examples/test_geir_hardtanh_grad.cpp) | Invoke the HardtanhGrad operator by constructing a graph through the [operator IR](op_graph/hardtanh_grad_proto.h). |

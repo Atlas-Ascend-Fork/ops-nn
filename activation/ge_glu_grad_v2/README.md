@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -97,4 +98,4 @@
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_ge_glu_backward](./examples/test_aclnn_ge_glu_backward.cpp) | 通过[aclnnGeGluBackward](./docs/aclnnGeGluBackward.md)接口方式调用GeGluGradV2算子。    |
 | aclnn调用 | [test_aclnn_ge_glu_v3_backward](./examples/test_aclnn_ge_glu_v3_backward.cpp) | 通过[aclnnGeGluV3Backward](./docs/aclnnGeGluV3Backward.md)接口方式调用GeGluGradV2算子。    |
-| 图模式调用 | -   | 通过[算子IR](./op_graph/ge_glu_grad_v2_proto.h)构图方式调用GeGluGradV2算子。 |
+| 图模式调用 | [test_geir_ge_glu_grad_v2](./examples/test_geir_ge_glu_grad_v2.cpp) | 通过[算子IR](./op_graph/ge_glu_grad_v2_proto.h)构图方式调用GeGluGradV2算子。 |

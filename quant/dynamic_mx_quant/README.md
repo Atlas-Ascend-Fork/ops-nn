@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                             |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                             |    √     |
 | <term>Atlas A3系列产品</term>     |    ×     |
 | <term>Atlas A2系列产品</term> |    ×     |
@@ -121,3 +122,4 @@
 | aclnn V1调用 | [test_aclnn_dynamic_mx_quant](./examples/arch35/test_aclnn_dynamic_mx_quant.cpp) | 通过[aclnnDynamicMxQuant](./docs/aclnnDynamicMxQuant.md)接口调用，支持scale_alg=0/1。 |
 | aclnn V2调用 | [test_aclnn_dynamic_mx_quant_v2](./examples/arch35/test_aclnn_dynamic_mx_quant_v2.cpp) | 通过[aclnnDynamicMxQuantV2](./docs/aclnnDynamicMxQuantV2.md)接口调用，支持scale_alg=0/1/2。 |
 | aclnn V3调用 | [test_aclnn_dynamic_mx_quant_v3](./examples/arch35/test_aclnn_dynamic_mx_quant_v3.cpp) | 通过[aclnnDynamicMxQuantV3](./docs/aclnnDynamicMxQuantV3.md)接口调用，支持scale_alg=0/1/2/3。 |
+| 图模式 | [test_geir_dynamic_mx_quant](./examples/test_geir_dynamic_mx_quant.cpp) | 通过[算子IR](./op_graph/dynamic_mx_quant_proto.h)构图方式调用DynamicMxQuant算子。 |
