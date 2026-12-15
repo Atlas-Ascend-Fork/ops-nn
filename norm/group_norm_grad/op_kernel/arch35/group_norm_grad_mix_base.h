@@ -1103,7 +1103,7 @@ __aicore__ inline void GroupNormGradMixBase<T, U>::ProcessStage2Mode2Once(int64_
         __ubuf__ float* sumDgammaResultCacheLocal = (__ubuf__ float*)sumDgammaAllCacheUb[this->resultCacheId *
                                                                                          this->cFactorStage2Mode2]
                                                         .GetPhyAddr();
-        VFCastFloat2T(outDgammaLocal, sumDgammaResultCacheLocal, this->cFactorStage2Mode2, GetVRegSize());
+        VFCastFloat2T(outDgammaLocal, sumDgammaResultCacheLocal, this->cFactorStage2Mode2, VecLen_);
     }
     DataCopyExtParams copyOutParams;
     copyOutParams.blockCount = 1;
