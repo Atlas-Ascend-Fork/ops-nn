@@ -14,11 +14,17 @@
  */
 #pragma once
 
+#include <memory>
+
+#include "exe_graph/runtime/tiling_context.h"
+#include "matmul_tiling_cfg.h"
 #include "matmul_v3_common_advanced.h"
 #include "matmul_v3_compile_info_advanced.h"
 #include "matmul_v3_tiling_key.h"
 #include "../../../op_kernel/arch35/mat_mul_v3_tiling_key_public.h"
 #include "op_common/op_host/util/op_const_def.h"
+
+enum class L2CacheMode : std::uint32_t;
 
 namespace optiling {
 namespace matmul_v3_advanced {
@@ -32,6 +38,68 @@ inline bool IsNpuArch3510Series(NpuArch npuArch)
 
 class MatMulV3TilingHelper {
 public:
+    static bool IsFp16OrBf16(ge::DataType type) { return type == ge::DT_FLOAT16 || type == ge::DT_BF16; }
+
+    struct BatchedFullLoadPlan {
+        uint32_t mL1 = 0;
+        uint32_t nL1 = 0;
+        uint32_t baseK = 0;
+        uint32_t kL1 = 0;
+    };
+
+    static BatchedFullLoadPlan SearchBatchedFullLoadPlan(const MatmulV3CompileInfo& compileInfo,
+                                                         const MatMulV3Args& args, MatMulV3FullLoad fullLoad);
+    static uint64_t SelectBatchedFullLoadL1BufferNum(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
+                                                     const BatchedFullLoadPlan& plan, MatMulV3FullLoad fullLoad);
+    // 由调用方提供具体的 ASW 策略和结果类型，通用 helper 无需依赖 BatchMatMul。
+    template <typename AswTiling, typename AswTilingData>
+    static bool CheckAswResidency(gert::TilingContext* context, const MatmulV3CompileInfo& compileInfo,
+                                  const MatMulV3Args& args, MatMulV3FullLoad fullLoad)
+    {
+        if (context == nullptr || context->GetPlatformInfo() == nullptr) {
+            return false;
+        }
+        class ProbeConfig : public MatMulTilingCfg {
+        public:
+            ProbeConfig(const MatmulV3CompileInfo& info, const MatMulV3Args& args) : MatMulTilingCfg(true, &info, &args)
+            {}
+            ge::graphStatus Update(const TilingResult& value) override
+            {
+                result = value;
+                return ge::GRAPH_SUCCESS;
+            }
+            TilingResult result{};
+        };
+        class AswProbe : public AswTiling {
+        public:
+            using AswTiling::AswTiling;
+
+        protected:
+            void DumpTilingInfo() override {}
+        };
+
+        ProbeConfig config(compileInfo, args);
+        AswProbe probe(context, config);
+        if (probe.DoTiling() != ge::GRAPH_SUCCESS || config.result.tilingData == nullptr) {
+            return false;
+        }
+        const auto data = std::static_pointer_cast<AswTilingData>(config.result.tilingData);
+        const auto& asw = data->matMulTilingData;
+        // ASW 沿非驻留轴切成多块时，会重复搬入驻留侧。
+        const bool residentA = fullLoad == MatMulV3FullLoad::A_FULL_LOAD;
+        const uint64_t block = residentA ? asw.nL1 : asw.mL1;
+        const uint64_t dim = residentA ? args.nValue : args.mValue;
+        return block != 0 && dim > block &&
+               CheckBatchedFullLoadBenefit(compileInfo, args, asw.mL1, asw.nL1, context->GetPlatformInfo());
+    }
+
+    static bool CheckBatchedFullLoadBenefit(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
+                                            uint64_t mL1, uint64_t nL1, fe::PlatFormInfos* platformInfo);
+
+    static L2CacheMode SelectBatchedFullLoadL2CacheMode(const MatmulV3CompileInfo& compileInfo,
+                                                        fe::PlatFormInfos* platformInfo, L2CacheMode cacheMode,
+                                                        L2CacheMode residentDisable);
+
     static void ResetBase(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args, MatMulV3RunInfo& runInfo);
     // cubeBoundEdge收缩系数：按芯片规格定义，3510为0.85，9201/9202为0.95
     static double GetCubeBoundRatio(const MatmulV3CompileInfo& compileInfo);

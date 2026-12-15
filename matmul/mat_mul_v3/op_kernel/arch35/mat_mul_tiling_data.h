@@ -150,6 +150,8 @@ struct BatchMatMulV3BasicTilingData {
     MatMulV3BasicTilingData matMulTilingData;
     uint32_t batchDimAll = 1;
     uint32_t batchX3 = 1;
+    // Full-load resident input batch stride in elements; zero means broadcast.
+    uint64_t residentBatchStride = 0;
 };
 #pragma pack(pop)
 

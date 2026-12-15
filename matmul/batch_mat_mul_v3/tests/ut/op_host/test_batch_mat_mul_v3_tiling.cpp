@@ -12,9 +12,11 @@
 
 #include <iostream>
 #include <cstdlib>
+#include <cstring>
 #include <nlohmann/json.hpp>
 #include <vector>
 #include <memory>
+#include <optional>
 #include "exe_graph/runtime/continuous_vector.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
@@ -23,7 +25,9 @@
 #include "platform/platform_infos_def.h"
 #include "test_cube_util.h"
 #include "tiling_context_faker.h"
+#include "../../../../mat_mul_v3/op_host/op_tiling/arch35/matmul_v3_tiling_helper.h"
 #include "../../../../mat_mul_v3/op_host/op_tiling/matmul_v3_compile_info.h"
+#include "../../../../mat_mul_v3/op_kernel/arch35/mat_mul_tiling_data.h"
 #include "../../../../common/op_host/op_tiling/debug_tiling.h"
 #include "../../../op_host/op_tiling/batch_mat_mul_v3_base_tiling.h"
 #include "../../../op_host/op_tiling/arch35/batch_matmul_v3_tiling_advanced.h"
@@ -198,6 +202,8 @@ struct TilingTestParam {
 
     ge::DataType input_dtype = DT_FLOAT;
     ge::DataType y_dtype = DT_FLOAT;
+    std::optional<uint64_t> expected_resident_stride = std::nullopt;
+    bool expect_whole_k = false;
     bool bad_aiv_ratio = false; // 破坏AIV:AIC配比触发streamk拒绝
 };
 
@@ -252,9 +258,9 @@ static string to_string(const std::stringstream& tiling_data)
     return result;
 }
 
-TEST_P(BatchMatMulV3TilingRuntime, general_cases)
+static void RunTilingCase(const TilingTestParam& param)
 {
-    TilingTestParam param = GetParam();
+    SCOPED_TRACE(param.case_name);
     gert::StorageShape x1_shape = {param.x1_shape, param.x1_shape};
     gert::StorageShape x2_shape = {param.x2_shape, param.x2_shape};
     std::vector<gert::StorageShape> output_shapes(1, {param.y_shape, param.y_shape});
@@ -338,13 +344,38 @@ TEST_P(BatchMatMulV3TilingRuntime, general_cases)
     ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
     uint64_t tiling_key = tiling_context->GetTilingKey();
     uint32_t block_dim = tiling_context->GetBlockDim();
-    auto tiling_data_result = TilingData2Str(tiling_context->GetRawTilingData(), param.case_name, tiling_key);
-    auto golden_tiling_data = GenGoldenTilingData(param.tiling_data, param.case_name, param.tiling_key);
-    cout << "===== " << tiling_key << " === " << tiling_data_result << std::endl;
     ASSERT_EQ(tiling_key, param.tiling_key);
     ASSERT_EQ(block_dim, param.block_dim);
-    ASSERT_EQ(tiling_data_result, golden_tiling_data);
+    if (param.expected_resident_stride.has_value()) {
+        const auto* raw_data = tiling_context->GetRawTilingData();
+        ASSERT_NE(raw_data, nullptr);
+        BatchMatMulV3BasicTilingData data{};
+        ASSERT_EQ(raw_data->GetDataSize(), sizeof(data));
+        std::memcpy(&data, raw_data->GetData(), sizeof(data));
+        EXPECT_EQ(data.residentBatchStride, *param.expected_resident_stride);
+        if (param.expect_whole_k) {
+            const auto& tiling = data.matMulTilingData;
+            ASSERT_GT(tiling.baseK, 0U);
+            EXPECT_GT(tiling.kL1, tiling.k);
+            EXPECT_EQ(tiling.kL1 % tiling.baseK, 0U);
+            EXPECT_LE(tiling.kL1 / tiling.baseK, 4U);
+            constexpr uint64_t kAlignment = 16;
+            const uint64_t aligned_k = (tiling.k + kAlignment - 1) / kAlignment * kAlignment;
+            // BL1 FullLoad 为 B 预留两个缓冲，其余 L1 空间用于搬入 A。
+            const uint64_t resident_elements = 2 * tiling.nL1 * aligned_k;
+            const uint64_t stream_elements = uint64_t{tiling.l1BufferNum} * tiling.mL1 * tiling.kL1;
+            EXPECT_LE((resident_elements + stream_elements) * sizeof(uint16_t), compile_info.l1Size);
+        }
+    }
+    if (!param.tiling_data.empty() || !param.expected_resident_stride.has_value()) {
+        auto tiling_data_result = TilingData2Str(tiling_context->GetRawTilingData(), param.case_name, tiling_key);
+        auto golden_tiling_data = GenGoldenTilingData(param.tiling_data, param.case_name, param.tiling_key);
+        cout << "===== " << tiling_key << " === " << tiling_data_result << std::endl;
+        ASSERT_EQ(tiling_data_result, golden_tiling_data);
+    }
 }
+
+TEST_P(BatchMatMulV3TilingRuntime, general_cases) { RunTilingCase(GetParam()); }
 
 static TilingTestParam ascend910B_cases_params[] = {
     {"BatchMatMulV3_basic_test01",
@@ -822,6 +853,107 @@ static TilingTestParam ascend910B_cases_params[] = {
      "0 0 0 1 0 1 1 1 16 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 24 1500 1500 1500 1 1 1 1 1 1 1 1 1 1500 1500 1500 0 0 1 1500 "
      "31 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 "}};
 
+static const char* const dav3510_full_load_compile_info =
+    R"({"_pattern": "MatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "enable_hf32":1},
+      "binary_attrs":{"bias_flag":false, "nd_flag":true, "split_k_flag":false, "zero_flag":false, "weight_nz": false, "l2_size":134217728},"binary_mode_flag":true,
+      "block_dim":{"CORE_NUM":32, "vector_core_cnt": 64},"corerect_range_flag":null,"dynamic_mode":"dynamic_mkn", "fused_double_operand_num": 0,
+      "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "unknown", "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": false, "Intrinsic_data_move_l0c2ub": false, "Intrinsic_data_move_l12bt": true, "Intrinsic_data_move_out2l1_nd2nz": true, "UB_SIZE": 253952, "L2_SIZE": 134217728, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 32, "vector_core_cnt": 64, "npuArch": "dav3510" },
+      "format_a":"ND","format_b":"ND","repo_range":{},"repo_seeds":{}})";
+
+TEST_F(BatchMatMulV3TilingRuntime, dav3510_batched_al1_full_load)
+{
+    const TilingTestParam param{"dav3510_batched_al1_full_load",
+                                "BatchMatMulV3",
+                                dav3510_full_load_compile_info,
+                                FORMAT_ND,
+                                FORMAT_ND,
+                                FORMAT_ND,
+                                FORMAT_ND,
+                                FORMAT_ND,
+                                FORMAT_ND,
+                                false,
+                                false,
+                                0,
+                                false,
+                                {480, 256, 128},
+                                {480, 128, 1024},
+                                {480, 256, 1024},
+                                false,
+                                0,
+                                0,
+                                32,
+                                0x10002UL,
+                                "",
+                                DT_FLOAT16,
+                                DT_FLOAT16,
+                                256UL * 128};
+    RunTilingCase(param);
+}
+
+TEST_F(BatchMatMulV3TilingRuntime, dav3510_batched_bl1_full_load_whole_k)
+{
+    const TilingTestParam param{"dav3510_batched_bl1_full_load_whole_k",
+                                "BatchMatMulV3",
+                                dav3510_full_load_compile_info,
+                                FORMAT_ND,
+                                FORMAT_ND,
+                                FORMAT_ND,
+                                FORMAT_ND,
+                                FORMAT_ND,
+                                FORMAT_ND,
+                                true,
+                                true,
+                                0,
+                                false,
+                                {84, 247, 486},
+                                {84, 241, 247},
+                                {84, 486, 241},
+                                false,
+                                0,
+                                0,
+                                32,
+                                0x20052UL,
+                                "",
+                                DT_FLOAT16,
+                                DT_FLOAT16,
+                                247UL * 241,
+                                true};
+    RunTilingCase(param);
+}
+
+TEST_F(BatchMatMulV3TilingRuntime, dav3510_batched_full_load_read_saving_gate)
+{
+    using optiling::matmul_v3_advanced::MatMulV3Args;
+    using optiling::matmul_v3_advanced::MatMulV3BatchInfo;
+    using optiling::matmul_v3_advanced::MatMulV3TilingHelper;
+
+    fe::PlatFormInfos platform_info;
+    ASSERT_TRUE(platform_info.Init());
+    map<string, string> soc_infos{{"ai_core_cnt", "32"}};
+    map<string, string> aicore_spec{{"cube_freq", "1650"}};
+    map<string, string> aicore_memory_rates{{"ddr_rate", "31"}, {"l2_rate", "100"}};
+    platform_info.SetPlatformRes("SoCInfo", soc_infos);
+    platform_info.SetPlatformRes("AICoreSpec", aicore_spec);
+    platform_info.SetPlatformRes("AICoreMemoryRates", aicore_memory_rates);
+
+    optiling::MatmulV3CompileInfo compile_info{};
+    compile_info.npuArch = Ops::Base::DAV_3510;
+    compile_info.aicNum = 32;
+    compile_info.l2Size = 128UL * 1024 * 1024;
+    MatMulV3BatchInfo batch_info{};
+    batch_info.batchA = batch_info.batchB = batch_info.batchC = 64;
+    MatMulV3Args args{};
+    args.batchInfo = &batch_info;
+    args.mValue = 16;
+    args.kValue = 512;
+    args.nValue = 1024;
+    args.aDtypeSize = sizeof(uint16_t);
+
+    // 同一 shape 沿 N 切两块和四块，省读估时分别约为 0.47% 和 1.41%。
+    EXPECT_FALSE(MatMulV3TilingHelper::CheckBatchedFullLoadBenefit(compile_info, args, 16, 512, &platform_info));
+    EXPECT_TRUE(MatMulV3TilingHelper::CheckBatchedFullLoadBenefit(compile_info, args, 16, 256, &platform_info));
+}
+
 static TilingTestParam dav3510_cases_params[] = {
     {"BatchMatMulV3_dav3510_test_iterbatch_1",
      "BatchMatMulV3",
@@ -848,7 +980,7 @@ static TilingTestParam dav3510_cases_params[] = {
      0,
      32,
      2UL,
-     "32 320 32 32 160 32 32 160 32 32 32 1 1 1 1 0 0 33686528 0 160 1 0 100 0 1024 100 1 "},
+     "32 320 32 32 160 32 32 160 32 32 32 1 1 1 1 0 0 33686528 0 160 1 0 100 0 1024 100 1 0 0 0 "},
     // singleCoreM 256->16
     {"BatchMatMulV3_dav3510_test_asw_1",
      "BatchMatMulV3",
@@ -875,16 +1007,12 @@ static TilingTestParam dav3510_cases_params[] = {
      0,
      32,
      2UL,
-     "1 1 1 1 16 16 16 16 16 16 1 1 1 1 1 0 0 33686529 0 16 1 0 1 0 1024 1 1 "},
+     "1 1 1 1 16 16 16 16 16 16 1 1 1 1 1 0 0 33686529 0 16 1 0 1 0 1024 1 1 0 0 0 "},
     // singeCoreK / baseK < 8  -> 之前stepK= 1 全载场景去掉上述判断代码以后, stepK = 2
     // bmm aFullLoad basic
     {"BatchMatMulV3_dav3510_test_al1fullload_2",
      "BatchMatMulV3",
-     R"({"_pattern": "MatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "enable_hf32":1},
-      "binary_attrs":{"bias_flag":false, "nd_flag":true, "split_k_flag":false, "zero_flag":false, "weight_nz": false, "l2_size":134217728},"binary_mode_flag":true,
-      "block_dim":{"CORE_NUM":32, "vector_core_cnt": 64},"corerect_range_flag":null,"dynamic_mode":"dynamic_mkn", "fused_double_operand_num": 0,
-      "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "unknown", "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": false, "Intrinsic_data_move_l0c2ub": false, "Intrinsic_data_move_l12bt": true, "Intrinsic_data_move_out2l1_nd2nz": true, "UB_SIZE": 253952, "L2_SIZE": 134217728, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 32, "vector_core_cnt": 64, "npuArch": "dav3510" },
-      "format_a":"ND","format_b":"ND","repo_range":{},"repo_seeds":{}})",
+     dav3510_full_load_compile_info,
      ge::FORMAT_ND,
      ge::FORMAT_ND,
      ge::FORMAT_ND,
@@ -903,16 +1031,15 @@ static TilingTestParam dav3510_cases_params[] = {
      0,
      32,
      65554UL,
-     "32 11 2687 29 16 128 32 256 128 32 29 1 1 1 1 0 0 16909313 0 256 1 0 230 0 1024 230 1 "},
+     "32 11 2687 29 16 128 32 256 128 32 29 1 1 1 1 0 0 16909313 0 256 1 0 230 0 1024 230 1 0 0 0 ",
+     DT_FLOAT,
+     DT_FLOAT,
+     0UL},
     // singleCoreM 256->64
     // 拆分tiling后修复bmm b全载tilingKey和adjustTiling不匹配问题, apiLevel_未赋值导致ubDb未正确计算
     {"BatchMatMulV3_dav3510_test_bl1fullload_1",
      "BatchMatMulV3",
-     R"({"_pattern": "MatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "enable_hf32":1},
-      "binary_attrs":{"bias_flag":false, "nd_flag":true, "split_k_flag":false, "zero_flag":false, "weight_nz": false, "l2_size":134217728},"binary_mode_flag":true,
-      "block_dim":{"CORE_NUM":32, "vector_core_cnt": 64},"corerect_range_flag":null,"dynamic_mode":"dynamic_mkn", "fused_double_operand_num": 0,
-      "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "unknown", "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": false, "Intrinsic_data_move_l0c2ub": false, "Intrinsic_data_move_l12bt": true, "Intrinsic_data_move_out2l1_nd2nz": true, "UB_SIZE": 253952, "L2_SIZE": 134217728, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 32, "vector_core_cnt": 64, "npuArch": "dav3510" },
-      "format_a":"ND","format_b":"ND","repo_range":{},"repo_seeds":{}})",
+     dav3510_full_load_compile_info,
      ge::FORMAT_ND,
      ge::FORMAT_ND,
      ge::FORMAT_ND,
@@ -931,7 +1058,10 @@ static TilingTestParam dav3510_cases_params[] = {
      0,
      32,
      131090UL,
-     "32 64 16 3680 64 16 96 128 256 32 3680 1 1 1 1 0 0 33686529 0 128 1 0 47 0 1024 47 1 "},
+     "32 64 16 3680 64 16 96 128 256 32 3680 1 1 1 1 0 0 33686529 0 128 1 0 47 0 1024 47 1 0 0 0 ",
+     DT_FLOAT,
+     DT_FLOAT,
+     0UL},
     {"BatchMatMulV3_dav3510_test_iterbatch_basicapi_fp32_01",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"adj_x1":false,"adj_x2":false, "offset_x":0, "enable_hf32":true},
@@ -1113,7 +1243,7 @@ static TilingTestParam dav3510_cases_params[] = {
      0,
      32,
      2101330UL,
-     "32 133 204 217211 144 208 128 144 208 32 13576 1 1 1 1 0 0 16843265 0 144 1 0 2 0 1024 2 1 "},
+     "32 133 204 217211 144 208 128 144 208 32 13576 1 1 1 1 0 0 16843265 0 144 1 0 2 0 1024 2 1 0 0 0 "},
     {"BatchMatMulV3_dav3510_test_swat_1",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "enable_hf32":1},
@@ -1139,7 +1269,7 @@ static TilingTestParam dav3510_cases_params[] = {
      0,
      32,
      17UL,
-     "32 21 9 16559 32 16 512 32 16 256 16559 1 1 1 1 0 0 33686528 0 32 1 1 0 1 1024 1804 1 "},
+     "32 21 9 16559 32 16 512 32 16 256 16559 1 1 1 1 0 0 33686528 0 32 1 1 0 1 1024 1804 1 0 0 0 "},
     {"BatchMatMulV3_dav3510_test_swat_2",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":true, "offset_x":0, "enable_hf32":1},
@@ -1165,7 +1295,7 @@ static TilingTestParam dav3510_cases_params[] = {
      0,
      32,
      65UL,
-     "21 4 1 13851 16 16 1024 16 16 512 13851 1 1 1 1 0 0 33686528 0 16 1 13851 0 1 1024 21 1 "},
+     "21 4 1 13851 16 16 1024 16 16 512 13851 1 1 1 1 0 0 33686528 0 16 1 13851 0 1 1024 21 1 0 0 0 "},
     // {
     //   "BatchMatMulV3_dav3510_test_basiciterbatch_02", "BatchMatMulV3", R"({"_pattern": "MatMul",
     //   "attrs":{"adj_x1":true,"adj_x2":false, "offset_x":0, "enable_hf32":true},
@@ -1364,7 +1494,7 @@ static TilingTestParam ascend960dt_cases_params[] = {
      0,
      64,
      2UL,
-     "64 320 32 32 320 32 32 320 32 16 32 1 1 1 1 0 0 33686528 0 320 1 32 0 1 2048 100 1 "},
+     "64 320 32 32 320 32 32 320 32 16 32 1 1 1 1 0 0 33686528 0 320 1 32 0 1 2048 100 1 0 0 0 "},
     {"BatchMatMulV3_960dt_test_asw_1",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":false, "offset_x":0, "enable_hf32":1},
@@ -1390,7 +1520,7 @@ static TilingTestParam ascend960dt_cases_params[] = {
      0,
      64,
      2UL,
-     "1 1 1 1 16 16 16 16 16 16 1 1 1 1 1 0 0 33686529 0 16 1 1 0 1 2048 1 1 "},
+     "1 1 1 1 16 16 16 16 16 16 1 1 1 1 1 0 0 33686529 0 16 1 1 0 1 2048 1 1 0 0 0 "},
     {"BatchMatMulV3_960dt_test_al1fullload_2",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "enable_hf32":1},
@@ -1416,7 +1546,7 @@ static TilingTestParam ascend960dt_cases_params[] = {
      0,
      64,
      65554UL,
-     "64 11 2687 29 16 128 32 256 128 32 29 1 1 1 1 0 0 16909313 0 256 1 1 0 1 2048 230 1 "},
+     "64 11 2687 29 16 128 32 256 128 32 29 1 1 1 1 0 0 16909313 0 256 1 1 0 1 2048 230 1 0 0 0 "},
     {"BatchMatMulV3_960dt_test_bl1fullload_1",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "enable_hf32":1},
@@ -1442,7 +1572,7 @@ static TilingTestParam ascend960dt_cases_params[] = {
      0,
      47,
      131090UL,
-     "47 64 16 3680 64 16 96 128 256 32 3680 1 1 1 1 0 0 33686529 0 128 1 1 0 1 2048 47 1 "},
+     "47 64 16 3680 64 16 96 128 256 32 3680 1 1 1 1 0 0 33686529 0 128 1 1 0 1 2048 47 1 0 0 0 "},
     {"BatchMatMulV3_960dt_test_iterbatch_basicapi_fp32_01",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"adj_x1":false,"adj_x2":false, "offset_x":0, "enable_hf32":true},
@@ -1624,7 +1754,7 @@ static TilingTestParam ascend960dt_cases_params[] = {
      0,
      64,
      4178UL,
-     "64 133 204 217211 144 208 128 144 208 32 6788 1 1 1 1 0 0 16843265 0 144 1 0 2 0 1024 2 1 "},
+     "64 133 204 217211 144 208 128 144 208 32 6788 1 1 1 1 0 0 16843265 0 144 1 0 2 0 1024 2 1 0 0 0 "},
     {"BatchMatMulV3_960dt_test_swat_1",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "enable_hf32":1},
@@ -1650,7 +1780,7 @@ static TilingTestParam ascend960dt_cases_params[] = {
      0,
      64,
      17UL,
-     "64 21 9 16559 32 16 512 32 16 256 16559 1 1 1 1 0 0 33686528 0 32 1 1 0 1 2048 1804 1 "},
+     "64 21 9 16559 32 16 512 32 16 256 16559 1 1 1 1 0 0 33686528 0 32 1 1 0 1 2048 1804 1 0 0 0 "},
     {"BatchMatMulV3_960dt_test_swat_2",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":true, "offset_x":0, "enable_hf32":1},
@@ -1676,7 +1806,7 @@ static TilingTestParam ascend960dt_cases_params[] = {
      0,
      64,
      4162UL,
-     "64 4 1 13851 16 16 1024 16 16 512 4617 1 1 1 1 0 0 16843264 0 16 1 13851 0 1 1024 21 1 "},
+     "64 4 1 13851 16 16 1024 16 16 512 4617 1 1 1 1 0 0 16843264 0 16 1 13851 0 1 1024 21 1 0 0 0 "},
     {"BatchMatMulV3_960dt_test_bmm_iterbatch_broadcast",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":true, "offset_x":0, "enable_hf32":1},
@@ -1734,7 +1864,7 @@ static TilingTestParam ascend960pr_cases_params[] = {
      0,
      64,
      2UL,
-     "64 320 32 32 320 32 32 320 32 16 32 1 1 1 1 0 0 33686528 0 320 1 32 0 1 2048 100 1 "},
+     "64 320 32 32 320 32 32 320 32 16 32 1 1 1 1 0 0 33686528 0 320 1 32 0 1 2048 100 1 0 0 0 "},
     {"BatchMatMulV3_960pr_test_asw_1",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":false, "offset_x":0, "enable_hf32":1},
@@ -1760,7 +1890,7 @@ static TilingTestParam ascend960pr_cases_params[] = {
      0,
      64,
      2UL,
-     "1 1 1 1 16 16 16 16 16 16 1 1 1 1 1 0 0 33686529 0 16 1 1 0 1 2048 1 1 "},
+     "1 1 1 1 16 16 16 16 16 16 1 1 1 1 1 0 0 33686529 0 16 1 1 0 1 2048 1 1 0 0 0 "},
     {"BatchMatMulV3_960pr_test_al1fullload_2",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "enable_hf32":1},
@@ -1786,7 +1916,7 @@ static TilingTestParam ascend960pr_cases_params[] = {
      0,
      64,
      65554UL,
-     "64 11 2687 29 16 128 32 256 128 32 29 1 1 1 1 0 0 16909313 0 256 1 1 0 1 2048 230 1 "},
+     "64 11 2687 29 16 128 32 256 128 32 29 1 1 1 1 0 0 16909313 0 256 1 1 0 1 2048 230 1 0 0 0 "},
     {"BatchMatMulV3_960pr_test_bl1fullload_1",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "enable_hf32":1},
@@ -1812,7 +1942,7 @@ static TilingTestParam ascend960pr_cases_params[] = {
      0,
      47,
      131090UL,
-     "47 64 16 3680 64 16 96 128 256 32 3680 1 1 1 1 0 0 33686529 0 128 1 1 0 1 2048 47 1 "},
+     "47 64 16 3680 64 16 96 128 256 32 3680 1 1 1 1 0 0 33686529 0 128 1 1 0 1 2048 47 1 0 0 0 "},
     {"BatchMatMulV3_960pr_test_iterbatch_basicapi_fp32_01",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"adj_x1":false,"adj_x2":false, "offset_x":0, "enable_hf32":true},
@@ -1994,7 +2124,7 @@ static TilingTestParam ascend960pr_cases_params[] = {
      0,
      64,
      4178UL,
-     "64 133 204 217211 144 208 128 144 208 32 6788 1 1 1 1 0 0 16843265 0 144 1 0 2 0 1024 2 1 "},
+     "64 133 204 217211 144 208 128 144 208 32 6788 1 1 1 1 0 0 16843265 0 144 1 0 2 0 1024 2 1 0 0 0 "},
     {"BatchMatMulV3_960pr_test_swat_1",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "enable_hf32":1},
@@ -2020,7 +2150,7 @@ static TilingTestParam ascend960pr_cases_params[] = {
      0,
      64,
      17UL,
-     "64 21 9 16559 32 16 512 32 16 256 16559 1 1 1 1 0 0 33686528 0 32 1 1 0 1 2048 1804 1 "},
+     "64 21 9 16559 32 16 512 32 16 256 16559 1 1 1 1 0 0 33686528 0 32 1 1 0 1 2048 1804 1 0 0 0 "},
     {"BatchMatMulV3_960pr_test_swat_2",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":true, "offset_x":0, "enable_hf32":1},
@@ -2046,7 +2176,7 @@ static TilingTestParam ascend960pr_cases_params[] = {
      0,
      64,
      4162UL,
-     "64 4 1 13851 16 16 1024 16 16 512 4617 1 1 1 1 0 0 16843264 0 16 1 13851 0 1 1024 21 1 "},
+     "64 4 1 13851 16 16 1024 16 16 512 4617 1 1 1 1 0 0 16843264 0 16 1 13851 0 1 1024 21 1 0 0 0 "},
     {"BatchMatMulV3_960pr_test_bmm_iterbatch_broadcast",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":true, "offset_x":0, "enable_hf32":1},

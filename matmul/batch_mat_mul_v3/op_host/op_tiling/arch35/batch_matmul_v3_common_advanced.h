@@ -13,6 +13,7 @@
  * \brief
  */
 #pragma once
+#include "matmul/common/op_host/math_util_nn.h"
 
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_v3_common_advanced.h"
 
@@ -30,5 +31,19 @@ constexpr uint64_t ND_NZ_DIM_DIFF = 2;
 constexpr uint64_t BATCH_DIM_MAX = 6;
 constexpr uint64_t NUM_EIGHT = 8UL;
 constexpr uint64_t MAX_BIAS_DIM = 3UL;
+
+constexpr double MIN_RESIDENT_BATCH_BALANCE = 0.8;
+
+// Same average/max-work metric used by IterBatch. Resident scheduling assigns
+// whole independent batches; unlike IterBatch it has no iterBatchL1 grouping.
+inline double GetResidentBatchBalance(uint64_t batch, uint64_t cores)
+{
+    if (batch == 0 || cores == 0) {
+        return 0.0;
+    }
+    // 整 batch 分配下最忙核的任务数，用作均衡度分母。
+    const uint64_t maxBatchesPerCore = ops::CeilDiv(batch, cores);
+    return (static_cast<double>(batch) / static_cast<double>(cores)) / static_cast<double>(maxBatchesPerCore);
+}
 } // namespace batch_matmul_v3_advanced
 } // namespace optiling

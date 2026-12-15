@@ -13,10 +13,15 @@
  * \brief
  */
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdlib>
 #include <cmath>
+#include <iterator>
+#include <limits>
+#include <numeric>
 #include "matmul_v3_tiling_helper.h"
+#include "../../../op_kernel/arch35/mat_mul_tiling_data.h"
 #include "matmul/common/op_host/math_util_nn.h"
 #include "platform/platform_infos_def.h"
 #include "op_common/op_host/util/op_const_def.h"
@@ -236,6 +241,23 @@ const static std::map<NpuArch, GetL0C2OutFunc> GetL0C2OutFuncMap = {
     {Ops::Base::DAV_9202, GetL0C2OutDav9201},
 };
 
+double GetCubeBoundEdge(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args, uint64_t batchNum,
+                        double hbmBW, double l2BW, double computePower)
+{
+    const double cmr = (static_cast<double>(args.mValue) + args.nValue) /
+                       (static_cast<double>(args.mValue) * args.nValue);
+    const double l2CacheUsage = std::max(
+        static_cast<double>(batchNum * (args.mValue + args.nValue) * args.kValue * args.aDtypeSize) /
+            compileInfo.l2Size,
+        1.0);
+    return l2BW / computePower + l2CacheUsage * (1 - l2BW / hbmBW) * cmr - (1 + l2BW / hbmBW) / args.kValue;
+}
+
+double GetFixpipeBoundEdge(const MatMulV3Args& args, double hbmBW, double l2BW)
+{
+    return (args.mValue * args.nValue * hbmBW) / ((args.mValue + args.nValue) * l2BW);
+}
+
 uint64_t GetMaxBaseWithLimit(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
                              uint64_t baseMNBufferLimit, uint64_t baseAlignUnit, bool isRightMatrix, bool isMemoryBound)
 {
@@ -330,10 +352,271 @@ static void GetBaseK(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args&
         }
     }
 }
+
+// 非驻留侧的 L1 搬入按 256 B 对齐估算。
+constexpr uint64_t RESIDENT_STREAM_ALIGNMENT_BYTES = BASIC_BLOCK_K_256_BYTE;
+// 非驻留侧双缓冲，每份缓冲区至少预留 64 KiB。
+constexpr uint64_t MIN_STREAM_L1_BUFFER_BYTES = 64UL * KB_SIZE;
+
+constexpr uint64_t MIN_RESIDENT_BYTES = 16384;
+// 普通分片至少达到带宽表的饱和档。
+constexpr uint64_t MIN_STREAM_TRANSFER_BYTES = 64UL * KB_SIZE;
+constexpr uint64_t MIN_STREAM_K_ELEMENTS = ALIGN_128 / DATA_SIZE_FP16;
+constexpr uint64_t MAX_STREAM_K_STEPS = 4;
+constexpr uint64_t STREAM_ALIGNMENT_ELEMENTS = RESIDENT_STREAM_ALIGNMENT_BYTES / DATA_SIZE_FP16;
+
+// 按分片字节数和连续内轴宽度插值得到相对搬移效率。
+inline double StreamImportEfficiency(uint64_t bytes, uint64_t rowBytes)
+{
+    constexpr uint64_t IMPORT_SIZE_BYTES[] = {4096, 8192, 16384, 65536};
+    constexpr uint64_t IMPORT_D_VALUES_BYTES[2] = {128, 256};
+    // 行对应分片字节数，列对应连续内轴宽度。
+    constexpr double IMPORT_BANDWIDTH_RATIOS[std::size(IMPORT_SIZE_BYTES)][2] = {
+        {0.30, 0.35}, {0.55, 0.60}, {0.60, 0.90}, {0.60, 1.00}};
+    // 按分片字节数插值后，保留两个内轴宽度档位的效率。
+    double ratios[2];
+    for (uint32_t row = 0; row < std::size(ratios); ++row) {
+        ratios[row] = IMPORT_BANDWIDTH_RATIOS[std::size(IMPORT_SIZE_BYTES) - 1][row];
+        if (bytes < IMPORT_SIZE_BYTES[0]) {
+            ratios[row] = IMPORT_BANDWIDTH_RATIOS[0][row] * bytes / IMPORT_SIZE_BYTES[0];
+            continue;
+        }
+        for (uint32_t i = 1; i < std::size(IMPORT_SIZE_BYTES); ++i) {
+            if (bytes <= IMPORT_SIZE_BYTES[i]) {
+                const double weight = std::log2(static_cast<double>(bytes) / IMPORT_SIZE_BYTES[i - 1]) /
+                                      std::log2(static_cast<double>(IMPORT_SIZE_BYTES[i]) / IMPORT_SIZE_BYTES[i - 1]);
+                ratios[row] = IMPORT_BANDWIDTH_RATIOS[i - 1][row] +
+                              weight * (IMPORT_BANDWIDTH_RATIOS[i][row] - IMPORT_BANDWIDTH_RATIOS[i - 1][row]);
+                break;
+            }
+        }
+    }
+    if (rowBytes < IMPORT_D_VALUES_BYTES[0]) {
+        return ratios[0] * rowBytes / IMPORT_D_VALUES_BYTES[0];
+    }
+    const double weight = std::min(1.0, static_cast<double>(rowBytes - IMPORT_D_VALUES_BYTES[0]) /
+                                            (IMPORT_D_VALUES_BYTES[1] - IMPORT_D_VALUES_BYTES[0]));
+    return ratios[0] + (ratios[1] - ratios[0]) * weight;
+}
+
+// 以完整行首偏移周期的平均搬移量估算效率，假定跨界数据不复用。
+// rowBytes 是分片每行的有效字节数，pitchBytes 是 GM 中相邻行起点的字节距离。
+inline double StreamAlignmentEfficiency(uint64_t rowBytes, uint64_t pitchBytes)
+{
+    // 用非驻留侧候选的 256 B 对齐粒度估算搬移覆盖范围。
+    constexpr uint64_t alignment = RESIDENT_STREAM_ALIGNMENT_BYTES;
+    // 行跨度与对齐粒度的最大公约数，是周期内可能偏移值的间隔。
+    const uint64_t offsetStep = std::gcd(pitchBytes, alignment);
+    // 行首偏移周期
+    const uint64_t rowPeriod = alignment / offsetStep;
+    // 每行有效宽度向上对齐后留下的空余字节，已对齐时为 0。
+    const uint64_t paddingBytes = (alignment - rowBytes % alignment) % alignment;
+    // 周期内偏移是 offsetStep 的各个倍数，超过补齐字节数才多覆盖一个对齐单元。
+    const uint64_t extraRows = rowPeriod - (paddingBytes / offsetStep + 1);
+    const double extraRatio = static_cast<double>(extraRows) / rowPeriod;
+    // 效率 = 有效字节数 / (有效字节数 + 补齐字节数 + 跨界比例 * 对齐粒度)。
+    return rowBytes / (rowBytes + paddingBytes + extraRatio * alignment);
+}
+
+inline bool CheckResidentL1Budget(uint64_t l1Bytes, uint64_t residentBytes)
+{
+    // 驻留侧和非驻留侧各用双缓冲，residentBytes 为驻留侧单份缓冲区的对齐后大小。
+    constexpr uint64_t streamReserve = DB_SIZE * MIN_STREAM_L1_BUFFER_BYTES;
+    return l1Bytes >= streamReserve && residentBytes <= (l1Bytes - streamReserve) / DB_SIZE;
+}
+
+uint64_t GetResidentBlockCost(uint64_t streamDim, uint64_t streamL1, uint64_t residentL1)
+{
+    // 分块开销 qR + (qL - D)：q 为输出块数，R 为驻留轴宽，qL - D 为尾块补齐长度。
+    const uint64_t blockCount = MathUtil::CeilDivision(streamDim, streamL1);
+    return blockCount * (streamL1 + residentL1) - streamDim;
+}
+
+struct ResidentScore {
+    double importCost = std::numeric_limits<double>::infinity();
+    uint64_t blockCost = 0;
+    bool l0cPingPong = false;
+    bool outputAligned = false;
+
+    bool IsBetterThan(const ResidentScore& other) const
+    {
+        // 依次比较搬入估时、分块开销、L0C 双缓冲和 C 写出对齐。
+        if (importCost != other.importCost) {
+            return importCost < other.importCost;
+        }
+        if (blockCost != other.blockCost) {
+            return blockCost < other.blockCost;
+        }
+        if (l0cPingPong != other.l0cPingPong) {
+            return l0cPingPong;
+        }
+        return outputAligned && !other.outputAligned;
+    }
+};
+
+// 转置仅改变连续内轴的选择，NN/NT/TN/TT 复用同一套枚举与计分。
+double StreamImportCost(uint64_t streamDim, uint64_t kValue, uint64_t streamL1, uint64_t kL1, bool kInner)
+{
+    // 驻留侧成本对所有候选相同，不参与评分，避免累加舍入影响同分排序。
+    double cost = 0.0;
+    const uint64_t pitchBytes = DATA_SIZE_FP16 * (kInner ? kValue : streamDim);
+    // 非驻留轴和 K 轴均按 [普通块, 尾块] 记录长度与数量。
+    const uint64_t streamLengths[] = {streamL1, streamDim % streamL1};
+    const uint64_t streamCounts[] = {streamDim / streamL1, streamDim % streamL1 != 0 ? 1UL : 0UL};
+    const uint64_t kLengths[] = {kL1, kValue % kL1};
+    const uint64_t kCounts[] = {kValue / kL1, kValue % kL1 != 0 ? 1UL : 0UL};
+    for (uint32_t i = 0; i < 2; ++i) {
+        for (uint32_t j = 0; j < 2; ++j) {
+            // 空尾块不能参与效率计算，否则零字节除以零效率会产生NaN。
+            if (streamCounts[i] == 0 || kCounts[j] == 0) {
+                continue;
+            }
+            const uint64_t bytes = DATA_SIZE_FP16 * streamLengths[i] * kLengths[j];
+            // 本次分片的有效行宽，尾块取实际宽度。
+            const uint64_t rowBytes = DATA_SIZE_FP16 * (kInner ? kLengths[j] : streamLengths[i]);
+            const double alignmentEfficiency = StreamAlignmentEfficiency(rowBytes, pitchBytes);
+            cost += streamCounts[i] * kCounts[j] * bytes /
+                    (StreamImportEfficiency(bytes, rowBytes) * alignmentEfficiency);
+        }
+    }
+    return cost;
+}
+
 } // namespace
 
 namespace optiling {
 namespace matmul_v3_advanced {
+
+bool MatMulV3TilingHelper::CheckBatchedFullLoadBenefit(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
+                                                       uint64_t mL1, uint64_t nL1, fe::PlatFormInfos* platformInfo)
+{
+    if (mL1 == 0 || nL1 == 0) {
+        return false;
+    }
+    const double hbmBW = GetHbmBW(static_cast<int64_t>(compileInfo.aicNum), compileInfo, platformInfo);
+    const double l2BW = GetL2BW(static_cast<int64_t>(compileInfo.aicNum), compileInfo, platformInfo);
+    constexpr double MIN_ASW_READ_SAVING_RATIO = 0.01;
+    const uint64_t mCnt = MathUtil::CeilDivision(static_cast<uint64_t>(args.mValue), mL1);
+    const uint64_t nCnt = MathUtil::CeilDivision(static_cast<uint64_t>(args.nValue), nL1);
+    const double m = static_cast<double>(args.mValue);
+    const double n = static_cast<double>(args.nValue);
+    // 首读按 HBM，重复读按 L2 估时；两项约去共有的 batch、K 和元素字节数。
+    const double firstReadTime = (m + n) / hbmBW;
+    const double repeatedReadTime = (m * (nCnt - 1) + n * (mCnt - 1)) / l2BW;
+    if (repeatedReadTime <= MIN_ASW_READ_SAVING_RATIO * (firstReadTime + repeatedReadTime)) {
+        return false;
+    }
+    const double computePower = GetCoreFreq(platformInfo) * NUM_EIGHT * compileInfo.aicNum;
+    const double cubeBoundEdge = GetCubeBoundEdge(compileInfo, args, args.batchInfo->batchA, hbmBW, l2BW,
+                                                  computePower) *
+                                 GetCubeBoundRatio(compileInfo);
+    // A、B 每个 batch 各读一次，读量等效为 ASW 的 baseM=M、baseN=N。
+    const double cubeBoundParam = 1.0 / args.mValue + 1.0 / args.nValue;
+    return cubeBoundParam > cubeBoundEdge && args.kValue >= GetFixpipeBoundEdge(args, hbmBW, l2BW);
+}
+
+L2CacheMode MatMulV3TilingHelper::SelectBatchedFullLoadL2CacheMode(const MatmulV3CompileInfo& compileInfo,
+                                                                   fe::PlatFormInfos* platformInfo,
+                                                                   L2CacheMode cacheMode, L2CacheMode residentDisable)
+{
+    // L2 相对 HBM 的带宽优势不足时，A、B 均绕过 L2。
+    constexpr double MIN_L2_TO_HBM_BW_RATIO = 2.0;
+    const auto aicNum = static_cast<int64_t>(compileInfo.aicNum);
+    const double hbmBW = GetHbmBW(aicNum, compileInfo, platformInfo);
+    const double l2BW = GetL2BW(aicNum, compileInfo, platformInfo);
+    if (l2BW < MIN_L2_TO_HBM_BW_RATIO * hbmBW) {
+        return L2CacheMode::ALL_L2_CACHE_DISABLE;
+    }
+    // 沿用非驻留侧的 L2 配置，强制驻留侧绕过 L2。
+    return static_cast<L2CacheMode>(static_cast<uint32_t>(cacheMode) | static_cast<uint32_t>(residentDisable));
+}
+
+MatMulV3TilingHelper::BatchedFullLoadPlan MatMulV3TilingHelper::SearchBatchedFullLoadPlan(
+    const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args, MatMulV3FullLoad fullLoad)
+{
+    const bool isAL1 = fullLoad == MatMulV3FullLoad::A_FULL_LOAD;
+    const uint64_t residentDim = isAL1 ? args.mValue : args.nValue;
+    const uint64_t streamDim = isAL1 ? args.nValue : args.mValue;
+    const uint64_t kValue = args.kValue;
+    const uint64_t residentL1 = ops::CeilAlign(residentDim, BASIC_BLOCK_SIZE_16);
+    const uint64_t kAlignedValue = ops::CeilAlign(kValue, BASIC_BLOCK_SIZE_16);
+    const uint64_t residentBytes = DATA_SIZE_FP16 * residentL1 * kAlignedValue;
+    if (DATA_SIZE_FP16 * residentDim * kValue < MIN_RESIDENT_BYTES ||
+        !CheckResidentL1Budget(compileInfo.l1Size, residentBytes)) {
+        return {};
+    }
+
+    // 按双缓冲搜索候选，选定切分后再判断非驻留侧能否开启四缓冲。
+    const uint64_t remainL1Size = compileInfo.l1Size - DB_SIZE * residentBytes;
+    const bool streamKInner = isAL1 ? args.isBTrans : !args.isATrans;
+    const uint64_t streamL0Size = isAL1 ? compileInfo.l0BSize : compileInfo.l0ASize;
+    const uint64_t residentL0Size = isAL1 ? compileInfo.l0ASize : compileInfo.l0BSize;
+    const uint64_t cDtypeSize = isAL1 ? ge::GetSizeByDataType(args.cType) : 0;
+    ResidentScore bestScore;
+    BatchedFullLoadPlan bestPlan{};
+    const uint64_t alignedStreamDim = ops::CeilAlign(streamDim, BASIC_BLOCK_SIZE_16);
+    const uint64_t maxStreamL1 = ops::FloorAlign(
+        std::min(alignedStreamDim, compileInfo.l0CSize / (DATA_SIZE_FP32 * residentL1)), BASIC_BLOCK_SIZE_16);
+    const uint64_t streamL1Step = streamKInner ? BASIC_BLOCK_SIZE_16 : STREAM_ALIGNMENT_ELEMENTS;
+    const uint64_t endStreamL1 = ops::CeilAlign(maxStreamL1, streamL1Step);
+    for (uint64_t alignedStreamL1 = streamL1Step; alignedStreamL1 <= endStreamL1; alignedStreamL1 += streamL1Step) {
+        // 除了对齐分块，允许整轴搬入一次，仍须满足 L0C 容量。
+        const uint64_t streamL1 = std::min(alignedStreamL1, alignedStreamDim);
+        if (streamL1 > maxStreamL1) {
+            break;
+        }
+        const uint64_t blockCost = GetResidentBlockCost(streamDim, streamL1, residentL1);
+        const uint64_t maxKL1WithBuffer = remainL1Size / (DB_SIZE * DATA_SIZE_FP16 * streamL1);
+        const uint64_t streamWidth = std::min(streamDim, streamL1);
+        const bool l0cPingPong = DB_SIZE * DATA_SIZE_FP32 * streamL1 * residentL1 <= compileInfo.l0CSize;
+        const uint64_t maxBaseK = ops::FloorAlign(
+            std::min({streamL0Size / (DB_SIZE * DATA_SIZE_FP16 * streamL1),
+                      residentL0Size / (DB_SIZE * DATA_SIZE_FP16 * residentL1), kAlignedValue}),
+            BASIC_BLOCK_SIZE_16);
+        for (uint64_t baseK = BASIC_BLOCK_SIZE_16; baseK <= maxBaseK; baseK += BASIC_BLOCK_SIZE_16) {
+            // stepK 上限受到 kValue，L1 容量和最大步数约束。
+            const uint64_t maxStepK = std::min(
+                {MAX_STREAM_K_STEPS, MathUtil::CeilDivision(kValue, baseK), maxKL1WithBuffer / baseK});
+            for (uint64_t stepK = 1; stepK <= maxStepK; ++stepK) {
+                const uint64_t kL1 = baseK * stepK;
+                const bool validKL1 = kL1 >= kValue || (streamKInner ? kL1 % STREAM_ALIGNMENT_ELEMENTS == 0 :
+                                                                       kL1 >= MIN_STREAM_K_ELEMENTS);
+                const uint64_t kWidth = std::min(kValue, kL1);
+                const uint64_t rowBytes = DATA_SIZE_FP16 * (streamKInner ? kWidth : streamWidth);
+                if (!validKL1 || rowBytes < RESIDENT_STREAM_ALIGNMENT_BYTES ||
+                    DATA_SIZE_FP16 * streamWidth * kWidth < MIN_STREAM_TRANSFER_BYTES) {
+                    continue;
+                }
+                const ResidentScore score{StreamImportCost(streamDim, kValue, streamL1, kL1, streamKInner), blockCost,
+                                          l0cPingPong, isAL1 && streamWidth * cDtypeSize % ALIGN_128 == 0};
+                if (score.IsBetterThan(bestScore)) {
+                    bestScore = score;
+                    bestPlan = {static_cast<uint32_t>(isAL1 ? residentL1 : streamL1),
+                                static_cast<uint32_t>(isAL1 ? streamL1 : residentL1), static_cast<uint32_t>(baseK),
+                                static_cast<uint32_t>(kL1)};
+                }
+            }
+        }
+    }
+    return bestPlan;
+}
+
+uint64_t MatMulV3TilingHelper::SelectBatchedFullLoadL1BufferNum(const MatmulV3CompileInfo& compileInfo,
+                                                                const MatMulV3Args& args,
+                                                                const BatchedFullLoadPlan& plan,
+                                                                MatMulV3FullLoad fullLoad)
+{
+    const bool isAL1 = fullLoad == MatMulV3FullLoad::A_FULL_LOAD;
+    const uint64_t residentL1 = isAL1 ? plan.mL1 : plan.nL1;
+    const uint64_t streamL1 = isAL1 ? plan.nL1 : plan.mL1;
+    const uint64_t residentDtypeSize = isAL1 ? args.aDtypeSize : args.bDtypeSize;
+    const uint64_t streamDtypeSize = isAL1 ? args.bDtypeSize : args.aDtypeSize;
+    const uint64_t residentBytes = residentL1 * ops::CeilAlign(args.kValue, BASIC_BLOCK_SIZE_16) * residentDtypeSize;
+    const uint64_t streamBytes = streamL1 * plan.kL1 * streamDtypeSize;
+    // 驻留侧保留双缓冲，剩余 L1 可容纳四份非驻留分片时开启四缓冲。
+    return DB_SIZE * residentBytes + NUM_FOUR * streamBytes <= compileInfo.l1Size ? NUM_FOUR : DB_SIZE;
+}
+
 bool IsMatMulTiling(const MatMulV3Args& args, NpuArch npuArch)
 {
     if (!IsNpuArch3510Series(npuArch)) {
@@ -545,7 +828,6 @@ void MatMulV3TilingHelper::GetRebalanceBlock(const MatmulV3CompileInfo& compileI
     }
     // balanceRateEdge用于判断是否取得最优解，进行减枝, 默认0.9
     double balanceRateEdge = 0.9;
-    double cmr = (static_cast<double>(args.mValue) + args.nValue) / (static_cast<double>(args.mValue) * args.nValue);
     double computePower = singleCoreComputePower * compileInfo.aicNum;
 
     // 切K场景，要求输出size同时小于L0C和UB
@@ -554,12 +836,7 @@ void MatMulV3TilingHelper::GetRebalanceBlock(const MatmulV3CompileInfo& compileI
                                      std::min(compileInfo.l0CSize, compileInfo.ubSize * GetAivToAicRatio(compileInfo));
 
     uint64_t batchNum = IsMatMulTiling(args, compileInfo.npuArch) ? 1UL : args.batchInfo->batchA;
-    double l2CacheUsage = std::max(
-        static_cast<double>(batchNum * (args.mValue + args.nValue) * args.kValue * args.aDtypeSize) /
-            compileInfo.l2Size,
-        1.0);
-    runInfo.cubeBoundEdge = (l2BW / computePower) + l2CacheUsage * (1 - l2BW / hbmBW) * cmr -
-                            (1 + l2BW / hbmBW) / args.kValue;
+    runInfo.cubeBoundEdge = GetCubeBoundEdge(compileInfo, args, batchNum, hbmBW, l2BW, computePower);
     uint64_t baseMBest = std::min(ops::CeilAlign(args.mValue, BASIC_BLOCK_SIZE_16), BASIC_BLOCK_SIZE_256);
     uint64_t baseNBest = std::max(
         BASIC_BLOCK_SIZE_16,
@@ -570,7 +847,7 @@ void MatMulV3TilingHelper::GetRebalanceBlock(const MatmulV3CompileInfo& compileI
     uint64_t innerAlignUnit = isMemoryBound ? BASIC_BLOCK_SIZE_128 : BASIC_BLOCK_SIZE_64;
 
     // fixpipe bound场景下，要求baseN是256B对齐，发挥搬出带宽
-    double fixpBoundEdge = (args.mValue * args.nValue * hbmBW) / ((args.mValue + args.nValue) * l2BW);
+    double fixpBoundEdge = GetFixpipeBoundEdge(args, hbmBW, l2BW);
     uint64_t baseMAlignUnit = args.isATrans ? innerAlignUnit / args.aDtypeSize : BASIC_BLOCK_SIZE_16;
     uint64_t baseNAlignUnit = (static_cast<double>(args.kValue) < fixpBoundEdge) ?
                                   (BASIC_BLOCK_K_256_BYTE / args.bDtypeSize) :

@@ -28,7 +28,7 @@ template <class A_TYPE, class B_TYPE, class C_TYPE, class BIAS_TYPE, class A_LAY
           uint64_t FULL_LOAD_MODE, uint64_t L0C2OUT_MODEL = 0, uint64_t FUSED_OP_TYPE = 0>
 __aicore__ inline void MatMulBL1FullLoadKernel(GM_ADDR aGM, GM_ADDR bGM, GM_ADDR biasGM, GM_ADDR cGM,
                                                GM_ADDR workspaceGM, const MatMulV3BasicTilingData& tilingData,
-                                               int64_t batch = 0)
+                                               int64_t batch = 0, uint64_t residentBatchStride = 0)
 {
     // 定义矩阵的类型和布局
     using AType = A_TYPE;
@@ -78,6 +78,8 @@ __aicore__ inline void MatMulBL1FullLoadKernel(GM_ADDR aGM, GM_ADDR bGM, GM_ADDR
     if constexpr (L0C2OUT_MODEL != Blaze::Gemm::ON_THE_FLY) {
         params.epilogueParams = {cGM};
     }
+    // 驻留侧 B 在 GM 中的 batch 间距，单位为元素，0 表示广播。
+    params.mmadParams.residentBatchStride = residentBatchStride;
     MatmulKernel mm;
     mm(params);
 }

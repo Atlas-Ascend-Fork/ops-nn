@@ -17,6 +17,7 @@
 
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_v3_base_tiling_advanced.h"
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_v3_basic_aswt_tiling.h"
+#include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_v3_tiling_helper.h"
 
 namespace optiling {
 namespace batch_matmul_v3_advanced {
@@ -24,12 +25,15 @@ using namespace matmul_v3_advanced;
 class BatchMatMulV3AswBL1FullLoadBasicTiling : public MatMulV3BasicAswtTiling {
 public:
     BatchMatMulV3AswBL1FullLoadBasicTiling(gert::TilingContext* context, MatMulTilingCfg& cfg)
-        : MatMulV3BasicAswtTiling(context, cfg){};
+        : MatMulV3BasicAswtTiling(context, cfg) {};
 
-    ~BatchMatMulV3AswBL1FullLoadBasicTiling() override{};
+    ~BatchMatMulV3AswBL1FullLoadBasicTiling() override {};
     void CheckTensorApiSupport();
 
 protected:
+    bool TryBatchedResident();
+    MatMulV3TilingHelper::BatchedFullLoadPlan batchPlan_{};
+    bool batchedResident_ = false;
     bool IsCapable() override;
 
     ge::graphStatus DoOpTiling() override;
@@ -37,7 +41,7 @@ protected:
     uint64_t GetTilingKey() const override;
 
     ge::graphStatus GetTilingData(TilingResult& tiling) const override;
-    MatMulV3ApiLevel apiLevel_ {MatMulV3ApiLevel::BASIC_LEVEL};
+    MatMulV3ApiLevel apiLevel_{MatMulV3ApiLevel::BASIC_LEVEL};
 };
 } // namespace batch_matmul_v3_advanced
 } // namespace optiling
