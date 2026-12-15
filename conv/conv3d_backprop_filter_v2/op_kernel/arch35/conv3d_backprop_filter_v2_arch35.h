@@ -86,10 +86,19 @@ __global__ __aicore__ void conv3d_backprop_filter_v2_arch35(GM_ADDR x, GM_ADDR f
     opInitOutput.Destroy();
 
     if constexpr (conv3DDWTemplateId == TPL_SMALL_SHAPE) {
-        // 小shape模板：核间不切K、每核单轮搬入/计算/搬出、核内无GM累加，无workspace
-        Conv3dDwBasicBlockSmallShape<DTYPE_X> op;
-        op.Init(x, out_backprop, y, &tilingData);
-        op.Process();
+        if (tilingData.dwTiling.streamkType == NO_STREAMK_CALC) {
+            // 小shape模板：核间不切K、每核单轮搬入/计算/搬出、核内无GM累加，无workspace
+            Conv3dDwBasicBlockSmallShape<DTYPE_X, false> op;
+            op.Init(x, out_backprop, y, &tilingData);
+            op.Process();
+        } else {
+            // 小shape核间切K模板：2个cube核按BATCHDOUT/HWOUT策略各算同一tile的一部分，
+            // 块尾直接fixpipe到GM随路(atomic)累加，无vector核间累加、无workspace
+            // （依赖上方InitOutput清零前置）
+            Conv3dDwBasicBlockSmallShape<DTYPE_X, true> op;
+            op.Init(x, out_backprop, y, &tilingData);
+            op.Process();
+        }
     } else if constexpr (conv3DDWTemplateId == TPL_STREAM_K) {
         // STREAM_K/MN_STREAM_K 模板已合并：统一由MNStreamK类承接（主轮+尾轮streamk，
         // 调度差异由运行期tilingData.streamkType区分）

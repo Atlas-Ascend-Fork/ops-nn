@@ -18,17 +18,17 @@
 
 #include <register/tilingdata_base.h>
 #include <tiling/tiling_api.h>
-#include "conv3d_backprop_filter_v2_basic_block_tiling_arch35.h"
+#include "conv3d_backprop_filter_v2_stream_k_tiling.h"
 #include "conv3d_backprop_filter_v2_common.h"
 
 namespace Ops {
 namespace NN {
 namespace Conv {
 
-class Conv3DBackpropFilterV2SmallShapeTiling : public Conv3DDWV2BasicBlockTilingArch35 {
+class Conv3DBackpropFilterV2SmallShapeTiling : public Conv3DBackpropFilterV2StreamKTiling {
 public:
     explicit Conv3DBackpropFilterV2SmallShapeTiling(gert::TilingContext* context)
-        : Conv3DDWV2BasicBlockTilingArch35(context)
+        : Conv3DBackpropFilterV2StreamKTiling(context)
     {
         Reset();
     }
@@ -48,10 +48,6 @@ private:
     bool CheckSmallShapeAttrs() const;
 
     bool CheckSmallShapeSize() const;
-
-    void InitSingleWoSplit();
-
-    void AdjustBaseBlock4FillCore();
 
     uint64_t CalTotalCnt() const;
 };

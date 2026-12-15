@@ -20,14 +20,15 @@
 // 原两槽位（STREAM_K/MN_STREAM_K）合并由 host 统一编码为 STREAM_K，调度差异由运行期
 // tilingData.streamkType 区分，kernel 分派同一实现。MN_STREAM_K 为历史保留槽位：host 不产出、
 #define TPL_STREAM_K 1
-#define TPL_MN_STREAM_K 2
-
+// 1、小shape模板：核间不切K、每核单轮搬入/计算/搬出(calRound_=1)、核内无GM累加、
+// group=1/pad=0/stride=1/dilation=1；isSplitKernelHW/groupEnlarge 恒为0
+// 2、小shape核间切K：streamkType=STREAMK_BATCHDOUT/HWOUT且coreStreamK=2，
+// 2个cube核按BATCHDOUT/HWOUT策略各算同一tile的一部分后块尾直接fixpipe到GM随路(atomic)累加
+#define TPL_SMALL_SHAPE 2
 // DLoad 模板（原 TPL_FMAP_RESIDENT 改名）。宏值不参与编码（取 LIST 位置索引），
 // host/kernel 两侧 LIST 顺序必须保持一致。
 #define TPL_DLOAD 3
-// 小shape模板：核间不切K、每核单轮搬入/计算/搬出(calRound_=1)、核内无GM累加、
-// group=1/pad=0/stride=1/dilation=1；isSplitKernelHW/groupEnlarge 恒为0，仅注册1个组合
-#define TPL_SMALL_SHAPE 4
+
 #define TPL_WINOGRAD_DISABLE 0
 #define TPL_WINOGRAD_SINGLE_SHAPE_TILE_1 1
 #define TPL_WINOGRAD_SINGLE_SHAPE_TILE_2 2
@@ -43,9 +44,7 @@
 // 模板参数
 ASCENDC_TPL_ARGS_DECL(Conv3dBackPropFilterV2,
                       ASCENDC_TPL_UINT_DECL(conv3DDWTemplateId, ASCENDC_TPL_8_BW, ASCENDC_TPL_UI_LIST, TPL_STREAM_K,
-                                            TPL_MN_STREAM_K, TPL_DLOAD,
-                                            TPL_SMALL_SHAPE), // LIST模式, 穷举；尾部 append 保序，
-                      // MN_STREAM_K(索引1) 为历史保留槽位：不产出 key、不编译实例，仅为 DLoad 索引占位
+                                            TPL_SMALL_SHAPE, TPL_DLOAD),
                       ASCENDC_TPL_BOOL_DECL(isSplitKernelHW, 0, 1), ASCENDC_TPL_BOOL_DECL(groupEnlarge, 0, 1),
                       ASCENDC_TPL_UINT_DECL(winogradTilingFlag, ASCENDC_TPL_8_BW, ASCENDC_TPL_UI_LIST,
                                             TPL_WINOGRAD_DISABLE, TPL_WINOGRAD_SINGLE_SHAPE_TILE_1,

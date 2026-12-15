@@ -10,15 +10,9 @@
 
 /*!
  * \file conv_bp_small_shape_store.h
- * \brief StoreOut模块：L0C→GM直出（fixpipe，NCDHW y布局[co][ci][dk][hk][wk]）。
- * 单子块（curM/curN子块索引恒0）下通用路径两变体的定参数式：
- *   1) dhwK==1（kd=1且1x1）：ROW_MAJOR，(ci1,co1,co0,ci0)->(co,ci)，
- *      ndNum=1、mSize=mLen、nSize=ciSlice、srcStride=Ceil(mLen,16)*16、dstStride=cin
- *   2) 否则（baseN为hk*wk*16整倍，host准入保证）：COLUMN_MAJOR单次调用（curSingleCoreDk==1），
- *      dnNum=mLen、mSize=hwK、nSize=ciSlice、srcNzC0Stride=Ceil(mLen,16)*16、
- *      srcStride=hwK*Ceil(mLen,16)*16、dstStride=dhwK、dstDnMatrixStride=cin*dhwK
- * 尾块截断：nSize/dnNum取真实段长（cinG=cin，group=1），mLen==1补16产生的L0C多余列由真实dnNum/mSize截断。
- * atomic：与入口清零（Conv3dDwInitOutput）配合，覆盖对齐尾块多写相邻核区域的场景。
+ * \brief StoreOut：L0C→GM一次搬出（fixpipe），y为NCDHW布局[co][ci][dk][hk][wk]，atomic add配合入口清零。
+ *        dhwK==1时L0C即[co][ci]，走ROW_MAJOR；否则走COLUMN_MAJOR（NZ2DN）：
+ *        y[co][ci][hw] = L0C[co][hw*16+ci]，对应L0C的N轴布局[cin16组][hkwk][c0]。
  */
 
 #ifndef CONV_BP_SMALL_SHAPE_STORE_H
@@ -32,32 +26,30 @@ template <typename SrcT>
 __aicore__ inline void StoreOut(const SmallShapeCtx<SrcT>& ctx)
 {
     SetAtomicAdd<float>();
-
-    FixpipeParamsArch3510<CO2Layout::ROW_MAJOR> fpEqOne = {};
-    FixpipeParamsArch3510<CO2Layout::COLUMN_MAJOR> fpNormal = {};
+    // 段长取真实值，mLen==1补16多出的L0C行列不会被搬出
     if (ctx.dhwK == 1) {
-        fpEqOne.params.ndNum = 1;
-        fpEqOne.mSize = static_cast<uint16_t>(ctx.mLen);
-        fpEqOne.nSize = static_cast<uint16_t>(ctx.ciSlice);
-        fpEqOne.srcStride = CeilDivU64(ctx.mLen, SS_C0) * SS_C0; // N轴源步长（M16对齐）
-        fpEqOne.dstStride = ctx.cfg.cin;                         // D轴目的步长（相邻co）
-        fpEqOne.quantPre = QuantMode_t::NoQuant;
-        fpEqOne.unitFlag = 0;
-        Fixpipe<float, float, CFG_ROW_MAJOR>(ctx.yGm[ctx.yBase], ctx.l0c, fpEqOne);
+        FixpipeParamsArch3510<CO2Layout::ROW_MAJOR> fp = {};
+        fp.params.ndNum = 1;
+        fp.mSize = static_cast<uint16_t>(ctx.mLen);
+        fp.nSize = static_cast<uint16_t>(ctx.ciSlice);
+        fp.srcStride = ctx.mLen16;  // N轴源步长：每16个ci（一个分形）源地址跳mLen16*16个元素
+        fp.dstStride = ctx.cfg.cin; // 相邻co的目的步长
+        Fixpipe<float, float, CFG_ROW_MAJOR>(ctx.yGm[ctx.yBase], ctx.l0c, fp);
     } else {
-        fpNormal.params.dnNum = static_cast<uint16_t>(ctx.mLen);
-        fpNormal.mSize = static_cast<uint16_t>(ctx.hwK);
-        fpNormal.nSize = static_cast<uint16_t>(ctx.ciSlice);
-        fpNormal.params.srcNzMatrixStride = 1;
-        fpNormal.params.srcNzC0Stride = CeilDivU64(ctx.mLen, SS_C0) * SS_C0;
-        fpNormal.srcStride = ctx.hwK * CeilDivU64(ctx.mLen, SS_C0) * SS_C0;
-        fpNormal.dstStride = ctx.dhwK;
-        fpNormal.params.dstDnMatrixStride = static_cast<uint64_t>(ctx.cfg.cin) * ctx.dhwK;
-        fpNormal.quantPre = QuantMode_t::NoQuant;
-        fpNormal.unitFlag = 0;
-        Fixpipe<float, float, CFG_COLUMN_MAJOR>(ctx.yGm[ctx.yBase], ctx.l0c, fpNormal);
+        // NZ2DN：y[dn*dstDnMatrixStride + n*dstStride + m] = L0C[dn][m*srcNzC0Stride + n]，
+        // 其中dn=co、n=ci、m=核位置。相邻co在L0C相距16个元素（srcNzMatrixStride以16个元素为单位），
+        // 相邻核位置相距一个16宽分形（srcNzC0Stride），相邻cin16组相距hwK个分形（srcStride）
+        FixpipeParamsArch3510<CO2Layout::COLUMN_MAJOR> fp = {};
+        fp.params.dnNum = static_cast<uint16_t>(ctx.mLen);
+        fp.mSize = static_cast<uint16_t>(ctx.hwK);
+        fp.nSize = static_cast<uint16_t>(ctx.ciSlice);
+        fp.params.srcNzMatrixStride = 1;
+        fp.params.srcNzC0Stride = ctx.mLen16;
+        fp.srcStride = ctx.hwK * ctx.mLen16;
+        fp.dstStride = ctx.dhwK;
+        fp.params.dstDnMatrixStride = static_cast<uint64_t>(ctx.cfg.cin) * ctx.dhwK;
+        Fixpipe<float, float, CFG_COLUMN_MAJOR>(ctx.yGm[ctx.yBase], ctx.l0c, fp);
     }
-
     SetAtomicNone();
 }
 

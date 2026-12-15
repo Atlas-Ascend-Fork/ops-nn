@@ -24,14 +24,17 @@
 
 using namespace AscendC;
 
-template <typename SrcT>
+// kSplit2Core：小shape核间切K模式（blockDim=2*totalCnt，2个cube核按BATCHDOUT/HWOUT策略各算
+// 同一tile的一部分，fixpipe直接随路atomic累加到GM；见small_shape/串联类注释）
+template <typename SrcT, bool kSplit2Core = false>
 class Conv3dDwBasicBlockSmallShape {
 public:
     __aicore__ inline void Init(GM_ADDR x, GM_ADDR dedy, GM_ADDR y,
                                 const conv_bp_v2_kernel::Conv3DBackpropFilterV2TilingData* tilingData)
     {
-        // dwTiling即用即读；形状/块档直传（singleCoreM/N==baseM/baseN、singleCoreK=ho*wo、
-        // splitWo=wo、streamkType=0、usedCoreNum=totalCnt均由host小shape tiling保证）
+        // dwTiling即用即读；形状/块档直传（singleCoreM/N==baseM/baseN、splitWo=wo、
+        // 不切K时singleCoreK=ho*wo/singleCoreBatchDout=batch*dout、切K时为DoStreamKTiling的
+        // BATCHDOUT/HWOUT切分参数，均由host小shape tiling保证）
         const conv_bp_v2_kernel::TConv3DDwTiling& dw = tilingData->dwTiling;
         config_.batch = dw.batch;
         config_.cout = dw.cout;
@@ -45,10 +48,26 @@ public:
         config_.dk = dw.dk;
         config_.hk = dw.hk;
         config_.wk = dw.wk;
+        // H/W向卷积步长与pad直传（host准入：H/W向stride∈{1,2}、pad∈{0,1}；D向pad=0/stride=1、
+        // dilation恒1——D向dinIdx=oIdx+dkIdx恒有效无须参数；padB/padD经di/hi隐式体现）
+        config_.strideH = dw.strideH;
+        config_.strideW = dw.strideW;
+        config_.padU = dw.padUp;
+        config_.padL = dw.padLeft;
+        config_.padR = dw.padRight;
         config_.baseM = dw.baseM;
         config_.baseK = dw.baseK;
         config_.baseN = dw.baseN;
         config_.coreNum = dw.coreNum;
+        // 驻留深度直传：L1集一次装载min(stepKa,stepKb)个baseK分块（多块驻留批装载）
+        config_.stepKa = dw.stepKa;
+        config_.stepKb = dw.stepKb;
+        // 核间切K分核参数（kSplit2Core时消费；host由DoStreamKTiling产出并经tilingData下发）：
+        // streamkType=BATCHDOUT/HWOUT、singleCoreBatchDout=Ceil(bd/2)或bd全量、
+        // singleCoreK=Ceil(ho/2)*wo（wo对齐）或ho*wo全量
+        config_.streamkType = dw.streamkType;
+        config_.singleCoreBatchDout = static_cast<uint32_t>(dw.singleCoreBatchDout);
+        config_.singleCoreK = dw.singleCoreK;
         // 缓冲开关直传：L1集/L0半区乒乓与L0C视图分半按tiling pbuffer联动
         config_.al1Pbuffer = dw.al1Pbuffer;
         config_.bl1Pbuffer = dw.bl1Pbuffer;
@@ -73,7 +92,7 @@ public:
     }
 
 private:
-    BpSmallShape::ConvBackpropFilterSmallShape<SrcT> op_;
+    BpSmallShape::ConvBackpropFilterSmallShape<SrcT, kSplit2Core> op_;
     BpSmallShape::SmallShapeConfig config_ = {};
     GM_ADDR x_ = nullptr;
     GM_ADDR dedy_ = nullptr;

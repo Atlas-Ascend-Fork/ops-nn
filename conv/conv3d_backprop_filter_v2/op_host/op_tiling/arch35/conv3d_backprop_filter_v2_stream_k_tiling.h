@@ -40,14 +40,16 @@ protected:
 
     ge::graphStatus GetWorkspaceSize() override;
 
-private:
     void InitSplitWOI();
 
+    void AdjustSmallCaseBaseBlock();
+
+    void DoStreamKTiling();
+
+private:
     void AdjustSmallCaseBaseBlockForStreamK(uint64_t nBlockCnt);
 
     void AdjustSmallCaseBaseBlockForSingleCoreN(uint64_t mBlockCnt, uint64_t nBlockCnt);
-
-    void AdjustSmallCaseBaseBlock();
 
     uint64_t GetSingleShapeKByStreamK();
 
@@ -57,8 +59,6 @@ private:
     bool IsMte2BatchDoutBetter(uint64_t singleShapeBatchDout, uint64_t singleCoreBatchDout, uint64_t singleShapeK);
 
     bool IsSplitBatchDoutBetter();
-
-    void DoStreamKTiling();
 
     uint32_t CalcUsedCoreNum(uint64_t totalCnt) const;
 

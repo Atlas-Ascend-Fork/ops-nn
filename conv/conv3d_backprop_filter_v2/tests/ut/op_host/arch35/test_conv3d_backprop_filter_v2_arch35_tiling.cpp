@@ -182,6 +182,9 @@ static void TestOneParamCase(const Conv3DBpFilterV2TilingTestParam& param)
     auto tiling_key = tiling_context->GetOutputPointer<uint64_t>(0);
     auto block_dim = tiling_context->GetOutputPointer<uint32_t>(1);
     auto tiling_data_result = TilingData2Str(tiling_context->GetRawTilingData());
+    // 实际值诊断输出（期望值过期时据此更新param）
+    printf("[ACTUAL] %s tiling_key=%lu block_dim=%u\n", param.case_name.c_str(), *tiling_key, *block_dim);
+    printf("[ACTUAL] tiling_data=%s\n", tiling_data_result.c_str());
     ASSERT_EQ(*tiling_key, param.tiling_key);
     ASSERT_EQ(*block_dim, param.block_dim);
     ASSERT_EQ(tiling_data_result, param.tiling_data);
@@ -237,19 +240,6 @@ const string COMPILE_INFO_STR_950_CV_BAD = R"({"_pattern": "Conv3d_backprop_filt
                           "UB_SIZE": 245760, "L2_SIZE": 134217728, "L1_SIZE": 524288,
                           "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 32,
                           "cube_core_cnt": 32, "vector_core_cnt": 16, "core_type_list": "CubeCore,VectorCore"}
-                          })";
-
-// 120核环境（TTK仿真上报环境）
-const string COMPILE_INFO_STR_120_CORE = R"({"_pattern": "Conv3d_backprop_filter_v2", "tiling_type": "binary",
-                          "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "0",
-                          "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": true,
-                          "intrinsic_fix_pipe_l0c2out_f322bf16": true,
-                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": true,
-                          "Intrinsic_fix_pipe_pre_conv_cast": true,
-                          "Intrinsic_data_move_l12bt": true,
-                          "UB_SIZE": 245760, "L2_SIZE": 134217728, "L1_SIZE": 524288,
-                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 120,
-                          "cube_core_cnt": 120, "vector_core_cnt": 240, "core_type_list": "CubeCore,VectorCore"}
                           })";
 
 Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
@@ -1749,158 +1739,4 @@ TEST(Conv3DBackpropFilterV2StreamKUnitTest, adjustStepKForL1FallbackWhenL1Always
 
 INSTANTIATE_TEST_CASE_P(CONV3DDW950, Conv3DBackpropFilterV2TilingRunTime3, testing::ValuesIn(cases_params_950));
 
-// 诊断用例：复现TTK上报的 [16,512,1,8,8]x[512,512,1,3,3] pads[0,0,1,1,1,1] bf16 NCDHW（36核，对应9599）
-static void DiagOneCase(const Conv3DBpFilterV2TilingTestParam& param)
-{
-    gert::StorageShape filter_sizes = {param.filter_shape, param.filter_shape};
-    gert::StorageShape out_backprop_shape = {param.out_backprop_ori_shape, param.out_backprop_shape};
-    gert::StorageShape fmap_shape = {param.fmap_ori_shape, param.fmap_shape};
-    std::vector<gert::StorageShape> output_shapes(1, {param.filter_ori_shape, param.filter_shape});
-    std::vector<void*> output_shapes_ref(1);
-    for (size_t i = 0; i < output_shapes.size(); ++i) {
-        output_shapes_ref[i] = &output_shapes[i];
-    }
-
-    fe::PlatFormInfos platform_info;
-    platform_info.Init();
-    Ops::NN::Conv::Conv3DBackpropV2CompileInfo compile_info;
-    auto kernel_holder = gert::KernelRunContextFaker()
-                             .KernelIONum(2, 1)
-                             .Inputs({const_cast<char*>(param.compile_info.c_str()),
-                                      reinterpret_cast<void*>(&platform_info)})
-                             .Outputs({&compile_info})
-                             .Build();
-    map<string, string> soc_infos;
-    map<string, string> aicore_spec;
-    map<string, string> intrinsics;
-    map<string, string> soc_version;
-    GetPlatFormInfos(param.compile_info.c_str(), soc_infos, aicore_spec, intrinsics, soc_version);
-    map<string, string> soc_version_infos = {{"SoC_version", param.soc_version},
-                                             {"Short_SoC_version", param.short_soc_version}};
-
-    map<string, string> npuarchs = {{"SoC_version", param.soc_version},
-                                    {"Short_SoC_version", param.short_soc_version},
-                                    {"NpuArch", param.short_soc_version}};
-    std::string op_type("Conv3DBackpropFilterV2");
-    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
-    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
-    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
-                                                                                            intrinsics);
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version",
-                                                                                            soc_version_infos);
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", npuarchs);
-    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::TilingParseContext>()), ge::GRAPH_SUCCESS);
-
-    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
-    auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
-    auto tiling_data = gert::TilingData::CreateCap(2048);
-
-    auto holder = gert::TilingContextFaker()
-                      .SetOpType(op_type)
-                      .NodeIoNum(3, 1)
-                      .IrInstanceNum({1, 1, 1})
-                      .InputShapes({&fmap_shape, &filter_sizes, &out_backprop_shape})
-                      .OutputShapes(output_shapes_ref)
-                      .PlatformInfo(reinterpret_cast<void*>(&platform_info))
-                      .NodeAttrs({{"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(param.strides)},
-                                  {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(param.pads)},
-                                  {"dilations", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(param.dilations)},
-                                  {"groups", Ops::NN::AnyValue::CreateFrom<int64_t>(param.groups)},
-                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>(param.data_format)},
-                                  {"enable_hf32", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                                  {"output_padding", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(
-                                                         std::vector<int64_t>{0, 0, 0, 0, 0})},
-                                  {"padding", Ops::NN::AnyValue::CreateFrom<std::string>(param.padding)}})
-                      .NodeInputTd(0, param.dtype, param.fmap_ori_format, param.fmap_format)
-                      .NodeInputTd(1, ge::DT_INT32, param.filter_ori_format, param.filter_format)
-                      .NodeInputTd(2, param.dtype, param.out_backprop_ori_format, param.out_backprop_format)
-                      .NodeOutputTd(0, ge::DT_FLOAT, param.filter_ori_format, param.filter_format)
-                      .DeterministicInfo(reinterpret_cast<int32_t*>(param.deterministic))
-                      .CompileInfo(&compile_info)
-                      .Workspace(workspace)
-                      .TilingData(tiling_data.get())
-                      .Build();
-
-    auto tiling_context = holder.GetContext<gert::TilingContext>();
-    ge::graphStatus ret = tiling_func(tiling_context);
-    printf("[DIAG] %s tiling ret=%d\n", param.case_name.c_str(), (int32_t)ret);
-    if (ret == ge::GRAPH_SUCCESS) {
-        auto tiling_key = tiling_context->GetOutputPointer<uint64_t>(0);
-        auto block_dim = tiling_context->GetOutputPointer<uint32_t>(1);
-        printf("[DIAG] tiling_key=%lu block_dim=%u\n", *tiling_key, *block_dim);
-        printf("[DIAG] tiling_data=%s\n", TilingData2Str(tiling_context->GetRawTilingData()).c_str());
-    }
-}
-
-TEST_F(Conv3DBackpropFilterV2TilingRunTime3, ttk_diag_36core_pads1111)
-{
-    static const Conv3DBpFilterV2TilingTestParam param = {"ttk_diag_36core_pads1111",
-                                                          "3510",
-                                                          "3510",
-                                                          COMPILE_INFO_STR_120_CORE,
-                                                          {16, 512, 1, 8, 8},
-                                                          {16, 512, 1, 8, 8},
-                                                          {512, 512, 1, 3, 3},
-                                                          {512, 512, 1, 3, 3},
-                                                          {16, 512, 1, 8, 8},
-                                                          {16, 512, 1, 8, 8},
-                                                          ge::FORMAT_NCDHW,
-                                                          ge::FORMAT_NCDHW,
-                                                          ge::FORMAT_NCDHW,
-                                                          ge::FORMAT_NCDHW,
-                                                          ge::FORMAT_NCDHW,
-                                                          ge::FORMAT_NCDHW,
-                                                          ge::DT_BF16,
-                                                          {1, 1, 1, 1, 1},
-                                                          {0, 0, 1, 1, 1, 1},
-                                                          {1, 1, 1, 1, 1},
-                                                          1,
-                                                          "NCDHW",
-                                                          "VALID",
-                                                          0,
-                                                          true,
-                                                          true,
-                                                          0,
-                                                          0,
-                                                          ""};
-    DiagOneCase(param);
-}
-
-TEST_F(Conv3DBackpropFilterV2TilingRunTime3, ttk_diag_36core_pads0)
-{
-    static const Conv3DBpFilterV2TilingTestParam param = {"ttk_diag_36core_pads0",
-                                                          "3510",
-                                                          "3510",
-                                                          COMPILE_INFO_STR_120_CORE,
-                                                          {16, 512, 1, 10, 10},
-                                                          {16, 512, 1, 10, 10},
-                                                          {512, 512, 1, 3, 3},
-                                                          {512, 512, 1, 3, 3},
-                                                          {16, 512, 1, 8, 8},
-                                                          {16, 512, 1, 8, 8},
-                                                          ge::FORMAT_NCDHW,
-                                                          ge::FORMAT_NCDHW,
-                                                          ge::FORMAT_NCDHW,
-                                                          ge::FORMAT_NCDHW,
-                                                          ge::FORMAT_NCDHW,
-                                                          ge::FORMAT_NCDHW,
-                                                          ge::DT_BF16,
-                                                          {1, 1, 1, 1, 1},
-                                                          {0, 0, 0, 0, 0, 0},
-                                                          {1, 1, 1, 1, 1},
-                                                          1,
-                                                          "NCDHW",
-                                                          "VALID",
-                                                          0,
-                                                          true,
-                                                          true,
-                                                          0,
-                                                          0,
-                                                          ""};
-    DiagOneCase(param);
-}
 } // namespace
