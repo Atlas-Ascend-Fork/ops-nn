@@ -3090,6 +3090,16 @@
   </tr>
   <tr>
     <td>loss</td>
+    <td><a href="../../loss/softmax_cross_entropy_loss/README.md">softmax_cross_entropy_loss</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>计算分类交叉熵损失。</td>
+  </tr>
+  <tr>
+    <td>loss</td>
     <td><a href="../../loss/sparse_softmax_cross_entropy_with_logits/README.md">sparse_softmax_cross_entropy_with_logits</a></td>
     <td>✓</td>
     <td>✓</td>

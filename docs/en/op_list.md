@@ -3002,6 +3002,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>loss</td>
+    <td><a href="../../loss/softmax_cross_entropy_loss/README_en.md">softmax_cross_entropy_loss</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>Computes the categorical cross entropy loss.</td>
+  </tr>
+  <tr>
+    <td>loss</td>
     <td><a href="../../loss/sparse_softmax_cross_entropy_with_logits/README_en.md">sparse_softmax_cross_entropy_with_logits</a></td>
     <td>✓</td>
     <td>✓</td>
