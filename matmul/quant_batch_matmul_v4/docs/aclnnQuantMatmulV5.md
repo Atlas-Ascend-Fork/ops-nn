@@ -1001,7 +1001,9 @@ aclnnStatus aclnnQuantMatmulV5(
 
 以下说明适用于x1、x2和out：
 
+<!-- npu="950" id21 -->
 - <term>Ascend 950PR&950DT系列产品</term>：全量化场景下，支持x1的m=0或x2的n=0，此时out为空Tensor。其他空Tensor场景不支持。
+<!-- end id21 -->
 - 其他产品：不支持空Tensor。
 
 其他参数的空Tensor限制以各参数及对应量化场景的说明为准。可选参数传入nullptr表示不使用该参数，与传入空Tensor不同。

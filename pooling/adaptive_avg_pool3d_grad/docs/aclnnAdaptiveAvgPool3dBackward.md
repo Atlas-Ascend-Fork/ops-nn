@@ -171,7 +171,9 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
       </tr>
     </tbody>
     </table>
-    <term>Ascend 950PR&950DT系列产品</term>: gradOutput，self的shape，N轴取值可以为0
+<!-- npu="950" id7 -->
+- <term>Ascend 950PR&950DT系列产品</term>：gradOutput、self的shape的N轴取值可以为0。
+<!-- end id7 -->
 
 ## aclnnAdaptiveAvgPool3dBackward
 

@@ -696,6 +696,8 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
     return 0;
   }
 
+  ```
+
 <!-- end id12 -->
 <!-- npu="950" id13 -->
 - <term>Ascend 950PR&950DT系列产品</term> ：
