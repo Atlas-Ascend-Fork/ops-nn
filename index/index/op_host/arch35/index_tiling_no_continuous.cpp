@@ -504,15 +504,15 @@ uint64_t IndexNonContinuousTiling::GetTilingKey() const
     uint32_t isPerf = 0;
     uint32_t xDtype = 0;
     if (isIndexPut_) { // IndexPutV2
-        isOverlength = inputLength_ > UINT32_MAX || outputLength_ > UINT32_MAX ||
+        isOverlength = inputLength_ > UINT32_MAX || outputLength_ > static_cast<uint64_t>(INT32_MAX) ||
                        IsOffsetOverlength(xShape_, xStride_) || IsOffsetOverlength(valueShape_, valueStride_);
         for (int64_t i = 0; i < tensorNum_ && i < MAX_SUPPORT_DIM_NUM && !isOverlength; ++i) {
             isOverlength = IsOffsetOverlength(indexShape_, isCoalesced_ ? indexStride1_ : indexstrideList[i]);
         }
     } else { // Index
         auto idxDtype = context_->GetInputDesc(paramIndicesIdx_)->GetDataType();
-        isOverlength = inputLength_ > UINT32_MAX || outputLength_ > UINT32_MAX || idxDtype == ge::DT_INT64 ||
-                       IsOffsetOverlength(xShape_, xStride_);
+        isOverlength = inputLength_ > UINT32_MAX || outputLength_ > static_cast<uint64_t>(INT32_MAX) ||
+                       idxDtype == ge::DT_INT64 || IsOffsetOverlength(xShape_, xStride_);
         for (int64_t i = 0; i < tensorNum_ && i < MAX_SUPPORT_DIM_NUM && !isOverlength; ++i) {
             isOverlength = IsOffsetOverlength(indexShape_, isCoalesced_ ? indexStride1_ : indexstrideList[i]);
         }

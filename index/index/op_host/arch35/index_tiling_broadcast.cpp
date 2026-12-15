@@ -270,7 +270,7 @@ ge::graphStatus IndexBroadcastTiling::DoOpTiling()
 
 uint64_t IndexBroadcastTiling::GetTilingKey() const
 {
-    uint32_t isOverlength = inputLength_ > UINT32_MAX || outputLength_ > UINT32_MAX;
+    uint32_t isOverlength = inputLength_ > UINT32_MAX || outputLength_ > static_cast<uint64_t>(INT32_MAX);
     return GET_TPL_TILING_KEY(xDtype_, INDEX_NOT_FULL_LOAD, 0, 0, 0, 0, isOverlength, 1);
 }
 
