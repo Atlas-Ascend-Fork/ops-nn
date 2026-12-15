@@ -7,6 +7,8 @@
 - [add_rms_norm_dynamic_quant](../../norm/add_rms_norm_dynamic_mx_quant/docs/torchapi_add_rms_norm_dynamic_quant_en.md)
 - [situ_glu](../../activation/situ_glu/docs/torchapi_situ_glu_en.md)
 - [situ_glu_grad](../../activation/situ_glu_grad/docs/torchapi_situ_glu_grad_en.md)
+- [situ_glu_group](../../activation/situ_glu_group/docs/torchapi_situ_glu_group_en.md)
+- [situ_glu_group_grad](../../activation/situ_glu_group_grad/docs/torchapi_situ_glu_group_grad_en.md)
 - [swiglu_group](../../activation/swiglu_group/docs/torchapi_swiglu_group_en.md)
 - [cla_gate_quant](../../activation/cla_gate_quant/docs/torchapi_cla_gate_quant_en.md)
 - [cla_gate_backward](../../activation/cla_gate_backward/docs/torchapi_cla_gate_backward_en.md)
@@ -32,3 +34,4 @@
 - [transpose_quant_batch_mat_mul](../../matmul/transpose_quant_batch_mat_mul/docs/torchapi_transpose_quant_batch_mat_mul_en.md)
 - [transpose_batch_mat_mul](../../matmul/transpose_batch_mat_mul/docs/torchapi_transpose_batch_mat_mul_en.md)
 - [gemm_syrk](../../matmul/gemm_syrk/docs/torchapi_gemm_syrk_en.md)
+- [quant_max](../../quant/quant_max_v2/docs/torchapi_quant_max_en.md)
