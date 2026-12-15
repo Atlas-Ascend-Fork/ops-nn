@@ -442,32 +442,14 @@ static bool IsA16MxFp4(const aclTensor* weight, const aclTensor* antiquantScale)
            antiquantScale->GetDataType() == DataType::DT_FLOAT8_E8M0;
 }
 
-static bool IsA16W8PerChannel(const aclTensor* weight, int antiquantGroupSize)
-{
-    return (weight->GetDataType() == DataType::DT_INT8 || weight->GetDataType() == DataType::DT_FLOAT8_E4M3FN ||
-            weight->GetDataType() == DataType::DT_HIFLOAT8) &&
-           antiquantGroupSize == 0;
-}
-
-static bool IsA16W4PerChannel(const aclTensor* weight, int antiquantGroupSize)
-{
-    return (weight->GetDataType() == DataType::DT_INT4 || weight->GetDataType() == DataType::DT_FLOAT4_E2M1) &&
-           antiquantGroupSize == 0;
-}
-
-// 在DAV_9201 A16MxFP4、A16W8 per_channel、A16W4 per_channel、A16HiF4的NZ场景
-// 以及A16W8 per_channel、A16W4 per_channel的ND场景，aclnn接口的scale是转置的
-static bool IsWeightNk9201(const aclTensor* weight, bool a16MxFp4, bool a16w8PerChannel, bool a16w4PerChannel,
-                           bool a16Hif4)
+// DAV_9201/DAV_9202 的 A16 MXFP4 和 A16HiF4 仍沿用 NZ 下的 scale 布局。
+static bool IsWeightNk9201(const aclTensor* weight, bool a16MxFp4, bool a16Hif4)
 {
     if (!IsDav92Platform()) {
         return false;
     }
     bool isNz = weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ;
-    bool isNd = weight->GetStorageFormat() == Format::FORMAT_ND;
-    bool transposeWeight = IsTransposeLastTwoDims(weight);
-    return (isNz && (a16MxFp4 || a16w8PerChannel || (a16w4PerChannel && transposeWeight) || a16Hif4)) ||
-           (isNd && (a16w8PerChannel || a16w4PerChannel) && transposeWeight);
+    return isNz && (a16MxFp4 || a16Hif4);
 }
 
 // 非per_group场景antiquantScale支持(1),(n),(1,n), 且group size应该为0
@@ -494,8 +476,7 @@ static bool CheckAntiquantScale2DimPerTensor(const aclTensor* antiquantScale, in
         return true;
     }
     const std::string expectedShape = "[" + std::to_string(isWeightNk ? nWeight : static_cast<long int>(1)) + ", " +
-                                      std::to_string(isWeightNk ? static_cast<long int>(1) : nWeight) + "]" +
-                                      (IsDav92Platform() ? "" : " or [1, 1]");
+                                      std::to_string(isWeightNk ? static_cast<long int>(1) : nWeight) + "] or [1, 1]";
     OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
         kOpName, "antiquantScale", op::ToString(antiquantScale->GetViewShape()).GetString(),
         ("When antiquantGroupSize is 0, the shape of antiquantScale must be " + expectedShape).c_str());
@@ -530,10 +511,8 @@ static bool CheckAntiquantParamShape(const aclTensor* weight, const aclTensor* a
     bool isWeightNk310P = weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ &&
                           GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND310P;
     bool a16MxFp4 = IsA16MxFp4(weight, antiquantScale);
-    bool a16w8PerChannel = IsA16W8PerChannel(weight, antiquantGroupSize);
-    bool a16w4PerChannel = IsA16W4PerChannel(weight, antiquantGroupSize);
     bool a16Hif4 = weight->GetDataType() == Ops::NN::DT_HIFLOAT4;
-    bool isWeightNk9201 = IsWeightNk9201(weight, a16MxFp4, a16w8PerChannel, a16w4PerChannel, a16Hif4);
+    bool isWeightNk9201 = IsWeightNk9201(weight, a16MxFp4, a16Hif4);
     bool isWeightNk = isWeightNk310P || isWeightNk9201;
 
     CHECK_RET(CheckAntiquantScale1DimShape(antiquantScale, nWeight, antiquantGroupSize), false);
@@ -2171,6 +2150,10 @@ static aclnnStatus ModifyTensorDtype(const aclTensor*& tensorRef, aclTensor* ten
                          executor->CreateView(tensorRef, tensorRef->GetViewShape(), tensorRef->GetViewOffset()) :
                          tensorMod;
     CHECK_RET(tensorTmp != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    if (tensorRef->GetDataType() == DataType::DT_INT64 && dtype == DataType::DT_UINT64) {
+        tensorTmp->SetViewStrides(tensorRef->GetViewStrides());
+        tensorTmp->SetStorageShape(tensorRef->GetStorageShape());
+    }
     tensorTmp->SetDataType(dtype);
     tensorRef = tensorTmp;
     return ACLNN_SUCCESS;
@@ -2395,7 +2378,18 @@ aclnnStatus CheckContiguous(const aclTensor*& x, const aclTensor*& weight, const
             ret = PrepareTransposedGroupAntiquant(antiquantOffsetOptional, "antiquantOffsetOptional", executor);
             CHECK_RET(ret == ACLNN_SUCCESS, ret);
         } else {
-            const bool transposeAntiQuant = !IsDav92Platform() && transposeWeight;
+            bool transposeAntiQuant = transposeWeight;
+            if (transposeWeight && IsDav92Platform()) {
+                const auto& scaleShape = antiquantScale->GetViewShape();
+                transposeAntiQuant = antiquantGroupSize == 0 && scaleShape.GetDimNum() == ANTIQUANT_DIM_MAX_VALUE &&
+                                     scaleShape.GetShapeSize() != 1;
+                OP_CHECK(!transposeAntiQuant ||
+                             (IsTransLastTwoDims(antiquantScale) &&
+                              (antiquantOffsetOptional == nullptr || IsTransLastTwoDims(antiquantOffsetOptional))),
+                         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                                 "Two-dimensional antiquantScale and antiquantOffsetOptional must be transposed."),
+                         return ACLNN_ERR_PARAM_INVALID);
+            }
             CHECK_RET(TensorContiguousProcess(antiquantScale, transposeAntiQuant, executor), ACLNN_ERR_INNER_NULLPTR);
             CHECK_RET(TensorContiguousProcess(antiquantOffsetOptional, transposeAntiQuant, executor),
                       ACLNN_ERR_INNER_NULLPTR);

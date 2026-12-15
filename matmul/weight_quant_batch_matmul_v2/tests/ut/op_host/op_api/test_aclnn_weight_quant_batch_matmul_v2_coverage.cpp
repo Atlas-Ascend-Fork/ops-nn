@@ -175,7 +175,7 @@ TEST_F(l2_weight_quant_batch_matmul_v2_cov_9201, int8_nd_transposed_uint64_scale
 {
     auto* x = MakeTensor({16, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     auto* weight = MakeTensor({64, 32}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
-    auto* scale = MakeTensor({32, 1}, ACL_UINT64, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* scale = MakeTensor({1, 32}, ACL_UINT64, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
     auto* y = MakeTensor({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y), ACLNN_SUCCESS);
 }
@@ -185,7 +185,7 @@ TEST_F(l2_weight_quant_batch_matmul_v2_cov_9201, int8_nd_transposed_int64_scale_
 {
     auto* x = MakeTensor({16, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     auto* weight = MakeTensor({64, 32}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
-    auto* scale = MakeTensor({32, 1}, ACL_INT64, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* scale = MakeTensor({1, 32}, ACL_INT64, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
     auto* y = MakeTensor({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y), ACLNN_SUCCESS);
 }
@@ -317,7 +317,7 @@ TEST_F(l2_weight_quant_batch_matmul_v2_cov_9201, int8_nz_c032_perchannel_success
 {
     auto* x = MakeTensor({16, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     auto* weight = MakeTensor({64, 32}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ, LAYOUT_TRANSPOSED, {1, 4, 16, 32});
-    auto* scale = MakeTensor({32, 1}, ACL_UINT64, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* scale = MakeTensor({1, 32}, ACL_UINT64, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
     auto* y = MakeTensor({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y), ACLNN_SUCCESS);
 }
@@ -478,7 +478,7 @@ TEST_F(l2_weight_quant_batch_matmul_v2_cov_9201, int4_nz_perchannel_transposed_s
 {
     auto* x = MakeTensor({16, 128}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     auto* weight = MakeTensor({128, 64}, ACL_INT4, ACL_FORMAT_FRACTAL_NZ, LAYOUT_TRANSPOSED, {1, 8, 16, 64});
-    auto* scale = MakeTensor({64, 1}, ACL_UINT64, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* scale = MakeTensor({1, 64}, ACL_UINT64, ACL_FORMAT_ND, LAYOUT_TRANSPOSED);
     auto* y = MakeTensor({16, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y), ACLNN_SUCCESS);
 }

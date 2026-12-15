@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include "common/inc/op_host/op_const_def_nn.h"
 #include "es_nn_ops.h"
 #include "ge/es_graph_builder.h"
 #include "register/register_custom_pass.h"
@@ -183,6 +184,27 @@ static std::vector<QuantBatchMatmulV4ToV3FusionPassParam> GetParams()
             continue;
         }
         params.emplace_back(ParseParam(fields));
+    }
+    for (auto yDtype : {DT_FLOAT16, DT_BF16}) {
+        QuantBatchMatmulV4ToV3FusionPassParam param{};
+        param.caseName = yDtype == DT_FLOAT16 ? "keep_v4_mxfp8_hif4_fp16" : "keep_v4_mxfp8_hif4_bf16";
+        param.x1Dtype = DT_FLOAT8_E4M3FN;
+        param.x2Dtype = Ops::NN::DT_HIFLOAT4;
+        param.x1ScaleDtype = DT_FLOAT8_E8M0;
+        param.x2ScaleDtype = Ops::NN::DT_HIFLOAT4_SCALE;
+        param.yDtype = yDtype;
+        param.dtypeAttr = static_cast<int>(yDtype);
+        param.groupSize = -1;
+        param.transposeX2 = true;
+        param.hasX1Scale = true;
+        param.hasX2Scale = true;
+        param.x1DimNum = 2;
+        param.x2DimNum = 2;
+        param.x1ScaleDimNum = 3;
+        param.x2ScaleDimNum = 3;
+        param.expectedStatus = GRAPH_NOT_CHANGED;
+        param.expectFusion = false;
+        params.emplace_back(param);
     }
     return params;
 }

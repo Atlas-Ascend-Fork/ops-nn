@@ -16,6 +16,7 @@
 #include "ge/ge_utils.h"
 
 #include "common/inc/error_util.h"
+#include "common/inc/op_host/op_const_def_nn.h"
 #include "quant_batch_matmul_v4_to_v3_fusion_pass.h"
 
 using namespace ge;
@@ -187,6 +188,12 @@ bool QuantBatchMatmulV4ToV3FusionPass::MeetRequirements(const std::unique_ptr<Ma
     TensorDesc x2ScaleDesc;
     auto x2ScaleResult = quantBatchMatmulV4GNode.GetInputDesc(V4_X2SCALE_INDEX, x2ScaleDesc);
     if (x1ScaleResult == SUCCESS && x2ScaleResult == SUCCESS) {
+        if (x1Dtype == DT_FLOAT8_E4M3FN && x2Dtype == Ops::NN::DT_HIFLOAT4 &&
+            x1ScaleDesc.GetDataType() == DT_FLOAT8_E8M0 && x2ScaleDesc.GetDataType() == Ops::NN::DT_HIFLOAT4_SCALE &&
+            (yDtype == DT_BF16 || yDtype == DT_FLOAT16)) {
+            OPS_LOG_D(QUANT_BATCH_MATMUL_V4_TO_V3_FUSION_PASS_NAME, "Keep V4 for MXFP8 x HiF4.");
+            return false;
+        }
         bool isA8W8GBDtype = (x1Dtype == DT_INT8 && x2Dtype == DT_INT8 && x1ScaleDesc.GetDataType() == DT_FLOAT &&
                               x2ScaleDesc.GetDataType() == DT_FLOAT && yDtype == DT_BF16);
         auto x1Shape = x1Desc.GetOriginShape();
