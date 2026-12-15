@@ -73,7 +73,10 @@ def _effective_epsilon(epsilon, x_dtype):
     """dtype 相关的 eps 下界：仅 fp16 且 eps<=1e-7 时夹到 1e-7（eps≈0 时取 0），
     其余取原值。与 tiling 端 GetAndCheckOtherAttrs 语义一致。"""
     epsilon = float(epsilon)
-    if "float16" in str(x_dtype).lower() and epsilon <= 1e-7:
+    if (
+        str(x_dtype).lower().replace("torch.", "") in ("float16", "half")
+        and epsilon <= 1e-7
+    ):
         return 0.0 if math.isclose(epsilon, 0.0, rel_tol=1e-6, abs_tol=0.0) else 1e-7
     return epsilon
 
@@ -95,6 +98,39 @@ def _normalize_dims(axes, ndim):
             seen.add(axis)
             out.append(axis)
     return tuple(out)
+
+
+_TORCH_DTYPES = {
+    "float16": torch.float16,
+    "bfloat16": torch.bfloat16,
+    "float32": torch.float32,
+    "float64": torch.float64,
+}
+
+
+def _dtype_from_name(name):
+    """dtype 名 → torch dtype。"""
+    return _TORCH_DTYPES[str(name).replace("torch.", "")]
+
+
+def _is_empty_reduce(x_t, dims):
+    """归约轴长度为 0（含全轴归约下的 0 元素张量），此时输出非空但没有可归约的元素。"""
+    if x_t.numel() == 0:
+        return True
+    return dims is not None and any(x_t.shape[axis] == 0 for axis in dims)
+
+
+def _filled_reduce(x_t, dims, keepdim, value, dtype):
+    """按归约后的形状填充常量，dims=None 表示全轴归约。"""
+    if keepdim:
+        shape = [
+            1 if (dims is None or i in dims) else s for i, s in enumerate(x_t.shape)
+        ]
+    else:
+        shape = [
+            s for i, s in enumerate(x_t.shape) if dims is not None and i not in dims
+        ]
+    return torch.full(shape, value, dtype=dtype)
 
 
 def _vector_norm(x_t, p, dims, keepdim):
@@ -121,13 +157,22 @@ def lp_norm_v2_golden(x, *, p=2.0, axes=[], keepdim=False, epsilon=1e-12, **kwar
 
     参数名与顺序跟随 lp_norm_v2_def.cpp 的输入与属性（不含输出）。
     """
+    in_name = str(x.dtype).replace("torch.", "")
+    out_dtypes = _dtype_names(kwargs.get("output_dtypes") or ())
+    out_name = out_dtypes[0] if out_dtypes else in_name
     x_t = _np_to_torch(x)
     dims = _normalize_dims(axes, x_t.dim())
-    x_c = x_t.to(_compute_dtype(x_t.dtype))
-    res = _vector_norm(x_c, p, dims, bool(keepdim))
-    eps = _effective_epsilon(epsilon, x_t.dtype)
-    res = torch.maximum(res, torch.tensor(eps, dtype=x_c.dtype))
-    return [_torch_to_numpy(res, x.dtype)]
+    eps = _effective_epsilon(epsilon, in_name)
+    if _is_empty_reduce(x_t, dims):
+        fill = float("inf") if float(p) == float("-inf") else eps
+        res = _filled_reduce(x_t, dims, bool(keepdim), fill, _compute_dtype(x_t.dtype))
+    else:
+        x_c = x_t.to(_compute_dtype(x_t.dtype))
+        res = torch.maximum(
+            _vector_norm(x_c, p, dims, bool(keepdim)),
+            torch.tensor(eps, dtype=x_c.dtype),
+        )
+    return [_torch_to_numpy(res, out_name)]
 
 
 def aclnn_norm_golden(self_t, p, dim, keepdim, out=None, **kwargs):
@@ -136,26 +181,48 @@ def aclnn_norm_golden(self_t, p, dim, keepdim, out=None, **kwargs):
     参数位置跟随 aclnnNormGetWorkspaceSize（不含 workspaceSize 与 executor）。
     """
     dims = _normalize_dims(dim, self_t.dim())
-    x_c = self_t.to(_compute_dtype(self_t.dtype))
-    res = _vector_norm(x_c, float(p), dims, bool(keepdim))
-    return [res.to(self_t.dtype)]
+    target = out.dtype if out is not None else self_t.dtype
+    if self_t.numel() == 0:
+        if out is not None:
+            return [torch.zeros(out.shape, dtype=target)]
+        return [_filled_reduce(self_t, dims, bool(keepdim), 0.0, target)]
+    res = _vector_norm(
+        self_t.to(_compute_dtype(self_t.dtype)), float(p), dims, bool(keepdim)
+    )
+    return [res.to(target)]
 
 
 def aclnn_linalg_vector_norm_golden(
-    self_t, ord, dims, keepDims, dtype, out=None, **kwargs
+    self_t,
+    ord=None,
+    dims=None,
+    keepDims=None,
+    dtype=None,
+    out=None,
+    dim=None,
+    keepdim=None,
+    **kwargs,
 ):
     """ACLNN golden（aclnnLinalgVectorNorm）：torch 入/出，返回 [y]。
 
     参数位置跟随 aclnnLinalgVectorNormGetWorkspaceSize（不含 workspaceSize 与
     executor）；dtype 为 aclDataType（0=float32/1=float16/27=bfloat16），
-    指定计算与输出精度。
+    指定计算与输出精度。归约轴与 keepdim 同时接受头文件写法 dims/keepDims
+    与用例常用写法 dim/keepdim。
     """
+    dims = dims if dims is not None else dim
+    keepDims = keepDims if keepDims is not None else keepdim
     dims = _normalize_dims(dims, self_t.dim())
     compute_dtype = _ACL_DTYPE_TO_TORCH.get(int(dtype), torch.float32)
+    if self_t.numel() == 0:
+        target = out.dtype if out is not None else compute_dtype
+        if out is not None:
+            return [torch.zeros(out.shape, dtype=target)]
+        return [_filled_reduce(self_t, dims, bool(keepDims), 0.0, target)]
     res = torch.linalg.vector_norm(
         self_t.to(compute_dtype), ord=float(ord), dim=dims, keepdim=bool(keepDims)
     )
-    return [res]
+    return [res.to(out.dtype) if out is not None else res]
 
 
 def linalg_vector_norm_golden(
@@ -166,39 +233,79 @@ def linalg_vector_norm_golden(
     参数跟随 torch.linalg.vector_norm 签名；dtype 缺省时按输入 dtype 计算。
     """
     dims = _normalize_dims(dim, x.dim())
-    x_c = x.to(_compute_dtype(x.dtype))
-    res = _vector_norm(x_c, ord, dims, bool(keepdim))
-    return [res.to(x.dtype)]
+    target = x.dtype if dtype is None else dtype
+    if _is_empty_reduce(x, dims) and float(ord) in (float("inf"), float("-inf")):
+        return [_filled_reduce(x, dims, bool(keepdim), 0.0, target)]
+    return [
+        torch.linalg.vector_norm(x.to(target), ord=ord, dim=dims, keepdim=bool(keepdim))
+    ]
+
+
+def _dtype_names(values):
+    """output_dtypes → dtype 名列表；元素为 (dtype, format) 时取 dtype。"""
+    return [str(v[0]) if isinstance(v, (tuple, list)) else str(v) for v in values]
 
 
 class LpNormV2XpuRef:
-    """torch 三方标杆（GPU 参考，kernel/GEIR 交叉比对）。
+    """torch 三方标杆（GPU 参考，kernel/GEIR 交叉比对）。"""
 
-    输入为设备侧 torch.Tensor：与 torch 向量范数语义一致（无 eps 下界），
-    按输入 dtype 计算（与三方 GPU 同精度）。
-    """
-
-    def __call__(self, x, *, p=2.0, axes=[], keepdim=False, epsilon=1e-12, **kwargs):
+    def __call__(
+        self,
+        x,
+        *,
+        p=2.0,
+        axes=[],
+        keepdim=False,
+        epsilon=1e-12,
+        output_dtypes=None,
+        **kwargs,
+    ):
         dims = _normalize_dims(axes, x.dim())
-        res = _vector_norm(x, float(p), dims, bool(keepdim))
-        return [res.to(x.dtype)]
+        target = _dtype_from_name(output_dtypes[0]) if output_dtypes else x.dtype
+        eps = _effective_epsilon(epsilon, x.dtype)
+        if _is_empty_reduce(x, dims):
+            fill = float("inf") if float(p) == float("-inf") else eps
+            return [_filled_reduce(x, dims, bool(keepdim), fill, target)]
+        res = torch.maximum(
+            _vector_norm(x.to(torch.float32), float(p), dims, bool(keepdim)),
+            torch.tensor(eps, dtype=torch.float32),
+        )
+        return [res.to(target)]
 
 
 class AclnnNormXpuRef:
     """torch 三方标杆（aclnnNorm 交叉比对）。"""
 
-    def __call__(self, self_t, p, dim, keepdim, out=None, **kwargs):
+    def __call__(self, self_t, p, dim, keepdim, out=None, output_dtypes=None, **kwargs):
         dims = _normalize_dims(dim, self_t.dim())
-        res = _vector_norm(self_t, float(p), dims, bool(keepdim))
-        return [res.to(self_t.dtype)]
+        target = _dtype_from_name(output_dtypes[0]) if output_dtypes else self_t.dtype
+        if self_t.numel() == 0:
+            return [_filled_reduce(self_t, dims, bool(keepdim), 0.0, target)]
+        res = _vector_norm(self_t.to(torch.float32), float(p), dims, bool(keepdim))
+        return [res.to(target)]
 
 
 class AclnnLinalgVectorNormXpuRef:
     """torch 三方标杆（aclnnLinalgVectorNorm 交叉比对）。"""
 
-    def __call__(self, self_t, ord, dims, keepDims, dtype, out=None, **kwargs):
+    def __call__(
+        self,
+        self_t,
+        ord=None,
+        dims=None,
+        keepDims=None,
+        dtype=None,
+        out=None,
+        dim=None,
+        keepdim=None,
+        **kwargs,
+    ):
+        dims = dims if dims is not None else dim
+        keepDims = keepDims if keepDims is not None else keepdim
         dims = _normalize_dims(dims, self_t.dim())
         compute_dtype = _ACL_DTYPE_TO_TORCH.get(int(dtype), torch.float32)
+        if self_t.numel() == 0:
+            return [_filled_reduce(self_t, dims, bool(keepDims), 0.0, compute_dtype)]
         res = torch.linalg.vector_norm(
             self_t.to(compute_dtype), ord=float(ord), dim=dims, keepdim=bool(keepDims)
         )
@@ -211,6 +318,9 @@ class TorchLinalgVectorNormXpuRef:
     def __call__(
         self, x, ord=2, dim=None, keepdim=False, dtype=None, out=None, **kwargs
     ):
+        target = _dtype_from_name(dtype) if isinstance(dtype, str) else dtype
+        if target is not None:
+            x = x.to(target)
         dims = _normalize_dims(dim, x.dim())
         res = _vector_norm(x, float(ord), dims, bool(keepdim))
         return [res.to(x.dtype)]

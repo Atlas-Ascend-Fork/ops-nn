@@ -11,7 +11,7 @@
 # ----------------------------------------------------------------------------
 
 """LogSoftmaxV2 golden：kernel/GEIR = log_softmax_v2（numpy），aclnn = aclnnLogSoftmax，
-e2e = torch.ops.aten.log_softmax（torch）。真值为 CPU aten.log_softmax。"""
+e2e = torch.log_softmax、tf.raw_ops.LogSoftmax（torch 真值）。真值为 CPU torch.log_softmax。"""
 
 import numpy as np
 import torch
@@ -24,7 +24,8 @@ except ImportError:  # pragma: no cover
 __spec__ = {
     "log_softmax_v2": "LogSoftmaxV2Spec",
     "aclnnLogSoftmax": "AclnnLogSoftmaxSpec",
-    "torch.ops.aten.log_softmax": "AtenLogSoftmaxSpec",
+    "torch.log_softmax": "TorchLogSoftmaxSpec",
+    "tf.raw_ops.LogSoftmax": "TfLogSoftmaxSpec",
 }
 
 
@@ -48,6 +49,19 @@ def _torch_to_numpy(tensor, dtype_name):
     """结果 → numpy，cast 到输出 dtype。"""
     array = tensor.detach().cpu().numpy()
     return np.ascontiguousarray(array.astype(dtype_name, copy=False))
+
+
+_TORCH_DTYPES = {
+    "float16": torch.float16,
+    "bfloat16": torch.bfloat16,
+    "float32": torch.float32,
+    "float64": torch.float64,
+}
+
+
+def _dtype_from_name(name):
+    """dtype 名 → torch dtype。"""
+    return _TORCH_DTYPES[str(name).replace("torch.", "")]
 
 
 def _normalize_axes(axes, ndim):
@@ -75,6 +89,19 @@ def _aten_log_softmax(x, axes):
     return out.reshape(*keep_shape, *axes_shape).permute(
         [perm.index(i) for i in range(x.dim())]
     )
+
+
+def _tf_to_torch(tensor):
+    """TF 张量 → torch CPU 张量（bf16 经位视图还原）；numpy 与 torch 入参原样转换。"""
+    if isinstance(tensor, torch.Tensor):
+        return tensor
+    if isinstance(tensor, np.ndarray):
+        return _np_to_torch(tensor)
+    array = np.asarray(tensor.numpy())
+    as_numpy_dtype = getattr(tensor.dtype, "as_numpy_dtype", None)
+    if as_numpy_dtype is not None:
+        array = array.view(as_numpy_dtype)
+    return _np_to_torch(array)
 
 
 class LogSoftmaxV2Spec:
@@ -113,20 +140,22 @@ class AclnnLogSoftmaxSpec:
     def golden(selfT, dim, out=None, **kwargs):
         """参数跟随 aclnnLogSoftmaxGetWorkspaceSize（不含 workspaceSize 与 executor）。"""
         dim = _normalize_axes(dim, selfT.dim())[0]
-        x = selfT.to(_compute_dtype(selfT))
-        y = _aten_log_softmax(x, [dim])
         target = out.dtype if out is not None else selfT.dtype
-        return y.to(target)
+        x = selfT.to(target)
+        return _aten_log_softmax(x.to(_compute_dtype(x)), [dim]).to(target)
 
     class ThirdPartyImpl:
         """torch 三方标杆：dim 直传。"""
 
-        def __init__(self, *, dim=-1, **kwargs):
+        def __init__(self, *, dim=-1, output_dtypes=None, **kwargs):
             self.dim = int(dim)
+            self.y_dtype = _dtype_from_name(output_dtypes[0]) if output_dtypes else None
 
         def __call__(self, *args, **kwargs):
-            # 入参名 self 与保留名冲突，按位置取 args[0]
-            return [torch.log_softmax(args[0], dim=self.dim)]
+            x = args[0] if args else kwargs.get("self", kwargs.get("selfT"))
+            if self.y_dtype is not None:
+                x = x.to(self.y_dtype)
+            return [torch.log_softmax(x, dim=self.dim)]
 
     third_party = {"torch": ThirdPartyImpl}
     tolerance = {
@@ -136,28 +165,26 @@ class AclnnLogSoftmaxSpec:
     }
 
 
-class AtenLogSoftmaxSpec:
-    """e2e 流程：torch 入/出。"""
+class TorchLogSoftmaxSpec:
+    """e2e 流程：torch.log_softmax 入/出。"""
 
     def golden(selfT, dim, dtype=None, **kwargs):
         """参数跟随 aten schema；dtype 指定时输出为该 dtype，否则同输入。"""
         dim = _normalize_axes(dim, selfT.dim())[0]
-        x_raw = selfT.detach().cpu()
-        y = _aten_log_softmax(x_raw.to(_compute_dtype(x_raw)), [dim])
-        target = dtype if dtype is not None else selfT.dtype
-        return y.to(target)
+        target = selfT.dtype if dtype is None else dtype
+        return _aten_log_softmax(selfT.detach().cpu().to(target), [dim])
 
     class ThirdPartyImpl:
         """torch 三方标杆：dim/dtype 透传。"""
 
         def __init__(self, *, dim=-1, dtype=None, **kwargs):
             self.dim = int(dim)
-            self.dtype = dtype
+            self.dtype = _dtype_from_name(dtype) if isinstance(dtype, str) else dtype
 
-        def __call__(self, *args, **kwargs):
-            # 入参名 self 与保留名冲突，按位置取 args[0]
+        def __call__(self, input=None, *args, **kwargs):
+            x = input if input is not None else args[0]
             kwargs = {} if self.dtype is None else {"dtype": self.dtype}
-            return [torch.ops.aten.log_softmax(args[0], self.dim, **kwargs)]
+            return [torch.ops.aten.log_softmax(x, self.dim, **kwargs)]
 
     third_party = {"torch": ThirdPartyImpl}
     tolerance = {
@@ -165,3 +192,13 @@ class AtenLogSoftmaxSpec:
         "bfloat16": {"standard": "mix_tolerance"},
         "float32": {"standard": "mix_tolerance"},
     }
+
+
+class TfLogSoftmaxSpec:
+    """e2e 流程：tf.raw_ops.LogSoftmax 入/出。"""
+
+    def golden(logits, **kwargs):
+        """参数跟随 TF LogSoftmax 算子：沿最后一维计算，输出与输入同 dtype。"""
+        return TorchLogSoftmaxSpec.golden(_tf_to_torch(logits), -1)
+
+    third_party = {"tf": "tf.raw_ops.LogSoftmax"}

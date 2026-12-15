@@ -14,8 +14,9 @@
 e2e = torch.ops.aten.native_group_norm_backward（torch）。真值为 CPU aten.native_group_norm_backward。
 
 布局：dy/x: (N, C, ...)；mean/rstd: (N, group)；gamma: (C,)。
-三输出均为 dy dtype；掩码（kernel 的 *_is_require / aclnn/e2e 的 outputMask）
-为 False 的输出返回 None。"""
+输出 dtype 跟随接口：kernel 取用例声明的输出 dtype，aclnn 取对应输出张量的 dtype，
+e2e 下 dx 与 dy 同 dtype、dgamma 和 dbeta 与 weight 同 dtype。掩码
+（kernel 的 *_is_require / aclnn/e2e 的 outputMask）为 False 的输出返回 None。"""
 
 import numpy as np
 import torch
@@ -43,7 +44,7 @@ def _np_to_torch(array):
 def _compute_dtype(*tensors):
     """计算精度：任一入参 fp64 则整体 fp64（Promote），否则 fp32。"""
     for tensor in tensors:
-        if tensor.dtype == torch.float64:
+        if tensor is not None and tensor.dtype == torch.float64:
             return torch.float64
     return torch.float32
 
@@ -52,6 +53,14 @@ def _torch_to_numpy(tensor, dtype_name):
     """结果 → numpy，cast 到输出 dtype。"""
     array = tensor.detach().cpu().numpy()
     return np.ascontiguousarray(array.astype(dtype_name, copy=False))
+
+
+def _check_group(group):
+    """num_groups / group 须为正整数，非法取值直接报错而不是让后续计算崩溃。"""
+    group = int(group)
+    if group <= 0:
+        raise ValueError(f"group must be a positive integer, got {group}")
+    return group
 
 
 def _check_mask(mask):
@@ -106,6 +115,11 @@ def _aten_group_norm_backward(g, xv, m, r, w, n, c, hw, group, mask, orig_shape)
     return dx, dgamma, dbeta
 
 
+def _dtype_names(values):
+    """output_dtypes → dtype 名列表；元素为 (dtype, format) 时取 dtype。"""
+    return [str(v[0]) if isinstance(v, (tuple, list)) else str(v) for v in values]
+
+
 class GroupNormGradSpec:
     """kernel/GEIR 流程：numpy 入/出。"""
 
@@ -125,6 +139,7 @@ class GroupNormGradSpec:
     ):
         """参数跟随 group_norm_grad_def.cpp，num_groups 必选。"""
         mask = _check_mask([dx_is_require, dgamma_is_require, dbeta_is_require])
+        _check_group(num_groups)
 
         dy_raw = _np_to_torch(dy)
         mean_raw = _np_to_torch(mean)
@@ -144,7 +159,7 @@ class GroupNormGradSpec:
             g, xv, m, r, w, n, c, hw, int(num_groups), mask, tuple(dy.shape)
         )
 
-        out_dtypes = [str(d) for d in (kwargs.get("output_dtypes") or ())]
+        out_dtypes = _dtype_names(kwargs.get("output_dtypes") or ())
         outputs = []
         for i, result in enumerate((dx, dgamma, dbeta)):
             if not mask[i]:
@@ -176,6 +191,11 @@ class GroupNormGradSpec:
 
         def __call__(self, dy, mean, rstd, x, gamma, **kwargs):
             orig_dtype = dy.dtype
+            gamma = (
+                torch.ones(x.shape[1], dtype=dy.dtype, device=dy.device)
+                if gamma is None
+                else gamma
+            )
             dy, mean, rstd, x, gamma = _unify_for_aten(dy, mean, rstd, x, gamma)
             # 复用_nchw折叠：N=0时原numel//(n*c)除零崩溃、HW=0时被错误置1，
             # reshape(n,c,-1)对0元素张量存在-1维歧义
@@ -229,13 +249,18 @@ class AclnnGroupNormBackwardSpec:
     ):
         """参数跟随 aclnnGroupNormBackwardGetWorkspaceSize（不含 workspaceSize 与 executor）。"""
         mask = _check_mask(outputMask)
+        n, c, hw, group = int(N), int(C), int(HxW), _check_group(group)
 
         compute = _compute_dtype(gradOut, input, mean, rstd, gamma)
-        g = _nchw(gradOut.to(compute))
-        xv = _nchw(input.to(compute))
-        m = mean.to(compute)
-        r = rstd.to(compute)
-        w = gamma.to(compute)
+        g = gradOut.to(compute).reshape(n, c, hw)
+        xv = input.to(compute).reshape(n, c, hw)
+        m = mean.to(compute).reshape(n, group)
+        r = rstd.to(compute).reshape(n, group)
+        w = (
+            torch.ones(c, dtype=compute)
+            if gamma is None
+            else gamma.to(compute).reshape(c)
+        )
 
         dx, dgamma, dbeta = _aten_group_norm_backward(
             g,
@@ -243,10 +268,10 @@ class AclnnGroupNormBackwardSpec:
             m,
             r,
             w,
-            int(N),
-            int(C),
-            int(HxW),
-            int(group),
+            n,
+            c,
+            hw,
+            group,
             mask,
             tuple(gradOut.shape),
         )
@@ -273,6 +298,11 @@ class AclnnGroupNormBackwardSpec:
 
         def __call__(self, gradOut, input, mean, rstd, gamma, **kwargs):
             orig_dtype = gradOut.dtype
+            gamma = (
+                torch.ones(self.c, dtype=mean.dtype, device=mean.device)
+                if gamma is None
+                else gamma
+            )
             gradOut, input, mean, rstd, gamma = _unify_for_aten(
                 gradOut, input, mean, rstd, gamma
             )
@@ -288,8 +318,10 @@ class AclnnGroupNormBackwardSpec:
                 self.group,
                 self.mask,
             )
+            dtypes = (orig_dtype, gamma.dtype, gamma.dtype)
             return [
-                o.to(orig_dtype) if o is not None else None for o in (dx, dgamma, dbeta)
+                None if o is None else o.to(d)
+                for o, d in zip((dx, dgamma, dbeta), dtypes)
             ]
 
     third_party = {"torch": ThirdPartyImpl}
@@ -318,6 +350,7 @@ class AtenGroupNormBackwardSpec:
     ):
         """参数跟随 aten schema；grad_weight/grad_bias 同 weight dtype，grad_input 同 grad_out。"""
         mask = _check_mask(output_mask)
+        n, c, hw, group = int(N), int(C), int(HxW), _check_group(group)
 
         g_raw = grad_out.detach().cpu()
         x_raw = input.detach().cpu()
@@ -327,10 +360,6 @@ class AtenGroupNormBackwardSpec:
         compute = _compute_dtype(
             g_raw, x_raw, m_raw, r_raw, *([w_raw] if w_raw is not None else [])
         )
-        g = _nchw(g_raw.to(compute))
-        xv = _nchw(x_raw.to(compute))
-        m = m_raw.to(compute)
-        r = r_raw.to(compute)
         if w_raw is not None:
             w = w_raw.to(compute)
             weight_dtype = weight.dtype
@@ -338,21 +367,17 @@ class AtenGroupNormBackwardSpec:
             w = torch.ones([int(C)], dtype=compute)
             weight_dtype = grad_out.dtype
 
+        g = g_raw.to(compute).reshape(n, c, hw)
+        xv = x_raw.to(compute).reshape(n, c, hw)
+        m = m_raw.to(compute).reshape(n, group)
+        r = r_raw.to(compute).reshape(n, group)
+        w = w.to(compute).reshape(c) if w_raw is not None else w
+
         dx, dgamma, dbeta = _aten_group_norm_backward(
-            g,
-            xv,
-            m,
-            r,
-            w,
-            int(N),
-            int(C),
-            int(HxW),
-            int(group),
-            mask,
-            tuple(grad_out.shape),
+            g, xv, m, r, w, n, c, hw, group, mask, tuple(grad_out.shape)
         )
 
-        target_dtypes = [grad_out.dtype, weight_dtype, grad_out.dtype]
+        target_dtypes = [grad_out.dtype, weight_dtype, weight_dtype]
         outputs = []
         for result, dtype in zip((dx, dgamma, dbeta), target_dtypes):
             outputs.append(result.to(dtype) if result is not None else None)
@@ -376,6 +401,8 @@ class AtenGroupNormBackwardSpec:
                     vals[i] = args[idx]
                     idx += 1
             orig_dtype = vals[0].dtype
+            if vals[4] is None:
+                vals[4] = torch.ones(self.c, dtype=vals[0].dtype, device=vals[0].device)
             unified = _unify_for_aten(*vals)
             dx, dgamma, dbeta = torch.ops.aten.native_group_norm_backward(
                 unified[0],

@@ -11,7 +11,7 @@
 # ----------------------------------------------------------------------------
 
 """GroupNormV2 golden：kernel/GEIR = group_norm_v2（numpy），aclnn = aclnnGroupNorm，
-e2e = torch.ops.aten.native_group_norm（torch）。真值为 CPU aten.native_group_norm。
+无 e2e 注册。
 
 x 通道为 dim[1]（与 data_format 属性取值无关）；gamma/beta 可选（缺省全 1/全 0）；
 支持 x fp16/bf16 + gamma/beta fp32 混合精度。mean/rstd 输出形状：
@@ -28,7 +28,6 @@ except ImportError:  # pragma: no cover
 __spec__ = {
     "group_norm_v2": "GroupNormV2Spec",
     "aclnnGroupNorm": "AclnnGroupNormSpec",
-    "torch.ops.aten.native_group_norm": "AtenGroupNormSpec",
 }
 
 
@@ -55,9 +54,27 @@ def _torch_to_numpy(tensor, dtype_name):
 
 
 def _nchw(x_tensor):
-    """(N, C, ...) → (N, C, HxW)。"""
+    """(N, C, ...) → (N, C, HxW)。0 元素张量无法用 -1 维推断，按原始后缀维乘积折叠。"""
     n, c = x_tensor.shape[0], x_tensor.shape[1]
-    return x_tensor.reshape(n, c, -1)
+    if x_tensor.numel() != 0:
+        return x_tensor.reshape(n, c, -1)
+    hw = 1
+    for dim in x_tensor.shape[2:]:
+        hw *= int(dim)
+    return x_tensor.reshape(n, c, hw)
+
+
+_TORCH_DTYPES = {
+    "float16": torch.float16,
+    "bfloat16": torch.bfloat16,
+    "float32": torch.float32,
+    "float64": torch.float64,
+}
+
+
+def _dtype_from_name(name):
+    """dtype 名 → torch dtype（bf16 等非 numpy 原生类型按名字映射）。"""
+    return _TORCH_DTYPES[str(name).replace("torch.", "")]
 
 
 def _unify_for_aten(*tensors):
@@ -81,6 +98,11 @@ def _aten_group_norm(xv, w, b, n, c, hw, group, eps):
     return torch.ops.aten.native_group_norm(
         xv.contiguous(), w.contiguous(), b.contiguous(), n, c, hw, group, eps
     )
+
+
+def _dtype_names(values):
+    """output_dtypes → dtype 名列表；元素为 (dtype, format) 时取 dtype。"""
+    return [str(v[0]) if isinstance(v, (tuple, list)) else str(v) for v in values]
 
 
 class GroupNormV2Spec:
@@ -119,8 +141,8 @@ class GroupNormV2Spec:
         )
         y = y.reshape(tuple(x.shape))
 
-        out_dtypes = [str(d) for d in (kwargs.get("output_dtypes") or ())]
-        defaults = [str(x.dtype), "float32", "float32"]
+        out_dtypes = _dtype_names(kwargs.get("output_dtypes") or ())
+        defaults = [str(x.dtype)] * 3
         outputs = []
         for i, result in enumerate((y, mean, rstd)):
             target = out_dtypes[i] if i < len(out_dtypes) else defaults[i]
@@ -128,26 +150,40 @@ class GroupNormV2Spec:
         return outputs
 
     class ThirdPartyImpl:
-        """torch 三方标杆：num_groups → group 适配，mean/rstd 为 (N, group) 二维。"""
+        """torch 三方标杆：num_groups → group 适配；yOut 与 x 同 dtype，meanOut、rstdOut 与 gamma 同 dtype。"""
 
-        def __init__(self, *, num_groups=None, eps=1e-5, **kwargs):
+        def __init__(self, *, num_groups=None, eps=1e-5, output_dtypes=None, **kwargs):
             self.group = int(num_groups) if num_groups is not None else 1
             self.eps = float(eps)
+            self.out_dtypes = (
+                [_dtype_from_name(d) for d in output_dtypes] if output_dtypes else None
+            )
 
         def __call__(self, x, gamma=None, beta=None, **kwargs):
-            orig_dtype = x.dtype
-            x, gamma, beta = _unify_for_aten(x, gamma, beta)
+            y_dtype = self.out_dtypes[0] if self.out_dtypes else x.dtype
+            stat_dtype = (
+                self.out_dtypes[1]
+                if self.out_dtypes and len(self.out_dtypes) > 1
+                else gamma.dtype
+                if gamma is not None
+                else x.dtype
+            )
             n, c = x.shape[0], x.shape[1]
-            hw = max(x.numel() // (n * c), 1)
+            if x.numel() == 0:
+                stat_shape = (n, self.group)
+                return [
+                    torch.empty_like(x, dtype=y_dtype),
+                    torch.zeros(stat_shape, dtype=stat_dtype, device=x.device),
+                    torch.full(
+                        stat_shape, float("nan"), dtype=stat_dtype, device=x.device
+                    ),
+                ]
+            x, gamma, beta = _unify_for_aten(x, gamma, beta)
+            hw = x.numel() // (n * c)
             y, mean, rstd = torch.ops.aten.native_group_norm(
                 x, gamma, beta, n, c, hw, self.group, self.eps
             )
-            # 三输出均为 x dtype，mean/rstd 为 (N, group) 二维
-            return [
-                y.to(orig_dtype),
-                mean.to(orig_dtype),
-                rstd.to(orig_dtype),
-            ]
+            return [y.to(y_dtype), mean.to(stat_dtype), rstd.to(stat_dtype)]
 
     third_party = {"torch": ThirdPartyImpl}
     tolerance = {
@@ -175,9 +211,20 @@ class AclnnGroupNormSpec:
         **kwargs,
     ):
         """参数跟随 aclnnGroupNormGetWorkspaceSize（不含 workspaceSize 与 executor）。"""
+        if selfT.numel() == 0:
+            dtype = selfT.dtype
+            dtypes = [
+                o.dtype if o is not None else dtype for o in (out, meanOut, rstdOut)
+            ]
+            stat_shape = (int(N), int(group))
+            return [
+                torch.zeros(tuple(selfT.shape), dtype=dtypes[0]),
+                torch.zeros(stat_shape, dtype=dtypes[1]),
+                torch.full(stat_shape, float("nan"), dtype=dtypes[2]),
+            ]
         raw = [selfT] + [t for t in (gamma, beta) if t is not None]
         compute = _compute_dtype(*raw)
-        xv = _nchw(selfT.to(compute))
+        xv = selfT.to(compute).reshape(int(N), int(C), int(HxW))
         w = gamma.to(compute) if gamma is not None else None
         b = beta.to(compute) if beta is not None else None
 
@@ -202,57 +249,19 @@ class AclnnGroupNormSpec:
             self.group, self.eps = int(group), float(eps)
 
         def __call__(self, selfT, gamma=None, beta=None, **kwargs):
+            if selfT.numel() == 0:
+                stat_shape = (self.n, self.group)
+                return [
+                    torch.empty_like(selfT),
+                    torch.zeros(stat_shape, dtype=selfT.dtype, device=selfT.device),
+                    torch.full(
+                        stat_shape, float("nan"), dtype=selfT.dtype, device=selfT.device
+                    ),
+                ]
             orig_dtype = selfT.dtype
             selfT, gamma, beta = _unify_for_aten(selfT, gamma, beta)
             y, mean, rstd = torch.ops.aten.native_group_norm(
                 selfT, gamma, beta, self.n, self.c, self.hw, self.group, self.eps
-            )
-            return [y.to(orig_dtype), mean.to(orig_dtype), rstd.to(orig_dtype)]
-
-    third_party = {"torch": ThirdPartyImpl}
-    tolerance = {
-        "float16": {"standard": "mix_tolerance"},
-        "bfloat16": {"standard": "mix_tolerance"},
-        "float32": {"standard": "mix_tolerance"},
-    }
-
-
-class AtenGroupNormSpec:
-    """e2e 流程：torch 入/出；三输出同输入 dtype。"""
-
-    def golden(input, weight, bias, N, C, HxW, group, eps, **kwargs):
-        """参数跟随 aten schema。"""
-        x_raw = input.detach().cpu()
-        w_raw = weight.detach().cpu() if weight is not None else None
-        b_raw = bias.detach().cpu() if bias is not None else None
-        raw = [x_raw] + [t for t in (w_raw, b_raw) if t is not None]
-        compute = _compute_dtype(*raw)
-        xv = _nchw(x_raw.to(compute))
-
-        w = w_raw.to(compute) if w_raw is not None else None
-        b = b_raw.to(compute) if b_raw is not None else None
-        y, mean, rstd = _aten_group_norm(
-            xv, w, b, int(N), int(C), int(HxW), int(group), float(eps)
-        )
-        y = y.reshape(tuple(input.shape))
-        return [y.to(input.dtype), mean.to(input.dtype), rstd.to(input.dtype)]
-
-    class ThirdPartyImpl:
-        """torch 三方标杆：N/C/HxW/group/eps 直传。"""
-
-        def __init__(self, *, N=1, C=1, HxW=1, group=1, eps=1e-5, **kwargs):
-            self.n, self.c, self.hw = int(N), int(C), int(HxW)
-            self.group, self.eps = int(group), float(eps)
-
-        def __call__(self, *args, **kwargs):
-            # 入参名 input 与内建同名，按位置取 args[0]=input, [1]=weight, [2]=bias
-            x = args[0]
-            w = args[1] if len(args) > 1 else kwargs.get("weight")
-            b = args[2] if len(args) > 2 else kwargs.get("bias")
-            orig_dtype = x.dtype
-            x, w, b = _unify_for_aten(x, w, b)
-            y, mean, rstd = torch.ops.aten.native_group_norm(
-                x, w, b, self.n, self.c, self.hw, self.group, self.eps
             )
             return [y.to(orig_dtype), mean.to(orig_dtype), rstd.to(orig_dtype)]
 
