@@ -25,6 +25,47 @@ protected:
     static void TearDownTestCase() { cout << "index_fill_tensor_test TearDown" << endl; }
 };
 
+namespace {
+void CheckIndexFillTensorBounds(int64_t dim, const vector<int64_t>& indices, aclnnStatus expected)
+{
+    auto self = TensorDesc({2, 4}, ACL_INT32, ACL_FORMAT_ND).ValueRange(1, 8);
+    auto index = IntArrayDesc(indices);
+    auto value = ScalarDesc(static_cast<int32_t>(-1));
+    auto out = TensorDesc({2, 4}, ACL_INT32, ACL_FORMAT_ND);
+
+    auto outOfPlace = OP_API_UT(aclnnIndexFillTensor, INPUT(self, dim, index, value), OUTPUT(out));
+    auto inPlace = OP_API_UT(aclnnInplaceIndexFillTensor, INPUT(self, dim, index, value), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(outOfPlace.TestGetWorkspaceSize(&workspaceSize), expected);
+    EXPECT_EQ(inPlace.TestGetWorkspaceSize(&workspaceSize), expected);
+}
+} // namespace
+
+TEST_F(l2_index_fill_tensor_test, AcceptsEmptyIndexOnNegativeAxis)
+{
+    CheckIndexFillTensorBounds(-1, {}, ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_fill_tensor_test, AcceptsBothIndexBoundsOnFirstAxis)
+{
+    CheckIndexFillTensorBounds(-2, {-2, 1}, ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_fill_tensor_test, AcceptsRepeatedAndEquivalentIndices)
+{
+    CheckIndexFillTensorBounds(-1, {-4, 0, 0, -1, 3}, ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_fill_tensor_test, RejectsIndexEqualToAxisSize)
+{
+    CheckIndexFillTensorBounds(1, {0, 4}, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_fill_tensor_test, RejectsIndexJustBelowNegativeBound)
+{
+    CheckIndexFillTensorBounds(-1, {-4, -5}, ACLNN_ERR_PARAM_INVALID);
+}
+
 // 正常场景 self:int32 fillVal:int32
 TEST_F(l2_index_fill_tensor_test, test_index_fill_support_int32_out)
 {

@@ -42,6 +42,7 @@ struct IndexFillTestParams {
     int tailCoreNumTaskIndices;
     int frontCoreDataTaskIndices;
     int tailCoreDataTaskIndices;
+    int coreNum = 48;
 };
 
 class index_fill_test : public testing::Test {
@@ -50,24 +51,29 @@ protected:
     static void TearDownTestCase() { cout << "index_fill_test TearDown\n" << endl; }
 
     // 通用测试执行函数（提取所有重复逻辑）
-    static void RunTest(const IndexFillTestParams& params, int tilingKey)
+    static void RunTest(const IndexFillTestParams& params, int tilingKey, const vector<int32_t>& indices = {},
+                        const vector<float>& expected = {})
     {
         // 固定常量定义
         const size_t kSysWorkspaceSize = 16 * 1024 * 1024 + 4096;
         const size_t kUbSize = 196352;
-        const int kCoreNum = 48;
-        const size_t kValueSize = 1 * sizeof(int32_t);
+        const int kCoreNum = params.coreNum;
+        const size_t kValueSize = sizeof(float);
 
         // 计算数据尺寸（Q=0时为二维：P*N，否则为三维：P*N*Q）
         size_t dataDim3 = (params.Q == 0) ? 1 : params.Q;
         size_t dataSize = params.P * params.N * dataDim3 * sizeof(float);
         size_t indicesSize = params.indicesNum * sizeof(int32_t);
+        if (!expected.empty()) {
+            ASSERT_EQ(indices.size(), static_cast<size_t>(params.indicesNum));
+            ASSERT_EQ(expected.size() * sizeof(float), dataSize);
+        }
 
         // 设备内存分配
         uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(kSysWorkspaceSize);
         uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(sizeof(IndexFillTilingData));
         uint8_t* xGM = (uint8_t*)AscendC::GmAlloc(dataSize);
-        uint8_t* indicesGM = (uint8_t*)AscendC::GmAlloc(indicesSize);
+        uint8_t* indicesGM = (uint8_t*)AscendC::GmAlloc(indicesSize == 0 ? sizeof(int32_t) : indicesSize);
         uint8_t* valueGM = (uint8_t*)AscendC::GmAlloc(kValueSize);
         uint8_t* yGM = (uint8_t*)AscendC::GmAlloc(dataSize);
 
@@ -76,6 +82,15 @@ protected:
         memset(indicesGM, 0, indicesSize);
         memset(valueGM, 0, kValueSize);
         memset(yGM, 0, dataSize);
+        if (!expected.empty()) {
+            for (size_t i = 0; i < expected.size(); ++i) {
+                reinterpret_cast<float*>(xGM)[i] = static_cast<float>(i + 1);
+            }
+            if (!indices.empty()) {
+                memcpy(indicesGM, indices.data(), indicesSize);
+            }
+            *reinterpret_cast<float*>(valueGM) = -1.0F;
+        }
 
         // 配置Tiling参数
         IndexFillTilingData* tilingData = reinterpret_cast<IndexFillTilingData*>(tiling);
@@ -95,6 +110,9 @@ protected:
         ICPU_SET_TILING_KEY(tilingKey);
         AscendC::SetKernelMode(KernelMode::AIV_MODE);
         ICPU_RUN_KF(index_fill, kCoreNum, xGM, indicesGM, valueGM, yGM, workspace, tiling);
+        for (size_t i = 0; i < expected.size(); ++i) {
+            EXPECT_EQ(reinterpret_cast<float*>(yGM)[i], expected[i]) << "output offset " << i;
+        }
 
         // 内存释放（顺序与分配相反）
         AscendC::GmFree(yGM);
@@ -104,7 +122,45 @@ protected:
         AscendC::GmFree(tiling);
         AscendC::GmFree(workspace);
     }
+
+    // 输入从 1 递增，沿长度为 4 的轴填充 -1。Q 为 0 时处理末轴，否则处理整段切片。
+    static void CheckFill(const vector<int32_t>& indices, const vector<float>& expected, int q = 0)
+    {
+        const int count = static_cast<int>(indices.size());
+        IndexFillTestParams params = {.P = 2,
+                                      .N = 4,
+                                      .Q = q,
+                                      .indicesNum = count,
+                                      .indicesProcessMode = 0,
+                                      .frontCoreNumTaskIndices = 1,
+                                      .tailCoreNumTaskIndices = 0,
+                                      .frontCoreDataTaskIndices = count,
+                                      .tailCoreDataTaskIndices = 0,
+                                      .coreNum = 1};
+        RunTest(params, q == 0 ? 4 : 0, indices, expected);
+    }
 };
+
+TEST_F(index_fill_test, EmptyIndicesPreserveInput) { CheckFill({}, {1, 2, 3, 4, 5, 6, 7, 8}); }
+
+TEST_F(index_fill_test, FillsFirstAndLastColumns) { CheckFill({-4, 3}, {-1, 2, 3, -1, -1, 6, 7, -1}); }
+
+TEST_F(index_fill_test, RepeatedAndEquivalentIndicesFillOneColumn)
+{
+    CheckFill({1, 1, -3}, {1, -1, 3, 4, 5, -1, 7, 8});
+}
+
+TEST_F(index_fill_test, OutOfRangeIndicesPreserveInput) { CheckFill({-5, 4}, {1, 2, 3, 4, 5, 6, 7, 8}); }
+
+TEST_F(index_fill_test, SkipsInvalidIndicesAndContinuesFilling)
+{
+    CheckFill({4, 0, -5, -1}, {-1, 2, 3, -1, -1, 6, 7, -1});
+}
+
+TEST_F(index_fill_test, FillsEntireSlicesOnNonTailAxis)
+{
+    CheckFill({-3, 4, 1, -5}, {1, 2, -1, -1, 5, 6, 7, 8, 9, 10, -1, -1, 13, 14, 15, 16}, 2);
+}
 
 // 测试用例简化为：仅配置参数+调用通用函数
 TEST_F(index_fill_test, index_fill_kernel_test_key_0)
