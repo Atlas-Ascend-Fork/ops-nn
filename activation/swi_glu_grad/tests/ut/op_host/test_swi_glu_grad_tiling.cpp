@@ -11,6 +11,7 @@
 #include <iostream>
 #include <fstream>
 #include <vector>
+#include <cstdint>
 #include <gtest/gtest.h>
 #include "log/log.h"
 #include "array_ops.h"
@@ -34,6 +35,90 @@ protected:
 
     static void TearDownTestCase() { std::cout << "SwiGluGradTiling TearDown" << std::endl; }
 };
+
+static ge::graphStatus RunSwiGluGradTilingWithDim(gert::StorageShape gradShape, gert::StorageShape xShape,
+                                                  gert::StorageShape outShape, const int64_t dim)
+{
+    string compile_info_string = R"({
+          "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                            "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true, "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                            "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                            "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                            "CORE_NUM": 40}
+                            })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    struct SwiGluCompileInfo {};
+    SwiGluCompileInfo compile_info;
+
+    std::string op_type("SwiGluGrad");
+    auto op_impl = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str());
+    if (op_impl == nullptr) {
+        ADD_FAILURE() << "SwiGluGrad op impl is not registered";
+        return ge::GRAPH_FAILED;
+    }
+    auto tiling_func = op_impl->tiling;
+    auto tiling_parse_func = op_impl->tiling_parse;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    if (!kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init()) {
+        ADD_FAILURE() << "failed to init TilingParseContext platform info";
+        return ge::GRAPH_FAILED;
+    }
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    if (tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()) != ge::GRAPH_SUCCESS) {
+        ADD_FAILURE() << "tiling_parse_func failed before tiling_func invocation";
+        return ge::GRAPH_FAILED;
+    }
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    if (param == nullptr) {
+        ADD_FAILURE() << "failed to create TilingData";
+        return ge::GRAPH_FAILED;
+    }
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("SwiGluGrad")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&gradShape, &xShape})
+                      .OutputShapes({&outShape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"dim", Ops::NN::AnyValue::CreateFrom<int64_t>(dim)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    if (tiling_context == nullptr || tiling_context->GetPlatformInfo() == nullptr) {
+        ADD_FAILURE() << "failed to build TilingContext";
+        return ge::GRAPH_FAILED;
+    }
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    return tiling_func(tiling_context);
+}
 
 TEST_F(SwiGluGradTiling, swi_glu_grad_tiling_001)
 {
@@ -293,4 +378,29 @@ TEST_F(SwiGluGradTiling, swi_glu_grad_tiling_003)
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, 1000011);
     // dlog_setlevel(OP,0,0);
+}
+
+TEST_F(SwiGluGradTiling, swi_glu_grad_tiling_004_dim_int64_max)
+{
+    gert::StorageShape grad_shape = {{2, 16}, {2, 16}};
+    gert::StorageShape input_shape = {{2, 32}, {2, 32}};
+    gert::StorageShape out_shape = {{2, 32}, {2, 32}};
+    EXPECT_EQ(RunSwiGluGradTilingWithDim(grad_shape, input_shape, out_shape, INT64_MAX), ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluGradTiling, swi_glu_grad_tiling_005_dim_int32_max)
+{
+    gert::StorageShape grad_shape = {{2, 16}, {2, 16}};
+    gert::StorageShape input_shape = {{2, 32}, {2, 32}};
+    gert::StorageShape out_shape = {{2, 32}, {2, 32}};
+    EXPECT_EQ(RunSwiGluGradTilingWithDim(grad_shape, input_shape, out_shape, INT32_MAX), ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluGradTiling, swi_glu_grad_tiling_006_dim_neg1_success)
+{
+    // dim 缺省值 -1：应归一化为最后一维，合法形状必须成功；同时与 004/005 的负例形成对照。
+    gert::StorageShape grad_shape = {{2, 16}, {2, 16}};
+    gert::StorageShape input_shape = {{2, 32}, {2, 32}};
+    gert::StorageShape out_shape = {{2, 32}, {2, 32}};
+    EXPECT_EQ(RunSwiGluGradTilingWithDim(grad_shape, input_shape, out_shape, -1), ge::GRAPH_SUCCESS);
 }
