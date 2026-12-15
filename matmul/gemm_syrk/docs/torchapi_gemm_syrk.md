@@ -28,13 +28,13 @@
 
 - 接口功能：
 
-  实现对称秩k更新（syrk，参考cublas `syrk`）计算。原地更新对称矩阵C：底层封装
+  实现对称秩k更新（syrk，参考cuBLAS `syrk`）计算。原地更新对称矩阵C：底层封装
   `aclnnGemmSyrk`，将c同时绑定为算子的输入与输出（同一device buffer），计算结果
   默认fill_mode="full"时完整写回整个对称矩阵；fill_mode="up"/"low"时仅写目标三角（含对角），
   另一侧保持原值不动。transpose_x为True时a以转置的
   (k, m) 布局存储，对应cublas syrk的OP_T语义。
 
-- 计算公式（transpose_x = False，a为（…, m, k），2~6维，前面为batch轴）：
+- 计算公式（transpose_x = False，a为（…, m, k），2~6维，前面为Batch轴）：
 
   <div>
   C = α × (A @ A<sup>T</sup>) + β × C
@@ -150,7 +150,7 @@ cann_ops_nn.gemm_syrk(a, c, *, alpha=None, beta=None, transpose_x=False,
         <td>c</td>
         <td>Tensor</td>
         <td>必选</td>
-        <td>原地更新后的对称矩阵C（即输入的c本身，同一tensor对象）。fill_mode="full"时完整写回整个对称矩阵；"up"/"low"时仅写目标三角（含对角）。</td>
+        <td>原地更新后的对称矩阵C（即输入的c本身，同一Tensor对象）。fill_mode="full"时完整写回整个对称矩阵；"up"/"low"时仅写目标三角（含对角）。</td>
         <td>FLOAT16、BFLOAT16、FLOAT32（HF32/FLOAT16）</td>
         <td>（…, m, m）（与a的batch轴一致）</td>
     </tr>
@@ -161,7 +161,7 @@ cann_ops_nn.gemm_syrk(a, c, *, alpha=None, beta=None, transpose_x=False,
 
 - 该接口支持推理场景下使用。
 - a与c的数据类型必须一致（FLOAT16、BFLOAT16或FLOAT32），数据格式仅支持ND，维度为2~6维。
-- FLOAT32输入的Cube计算精度跟随全局hf32配置：优先使用`torch_npu.npu.matmul.cube_math_type`；未设置时按`torch.npu.matmul.allow_hf32`选择USE_HF32（开启）或KEEP_DTYPE（关闭，此时FLOAT32输入不支持）。该接口不提供逐算子`cube_math_type`参数。
+- FLOAT32输入的Cube计算精度跟随全局HF32配置：优先使用`torch_npu.npu.matmul.cube_math_type`；未设置时按`torch.npu.matmul.allow_hf32`选择USE_HF32（开启）或KEEP_DTYPE（关闭，此时FLOAT32输入不支持）。该接口不提供逐算子`cube_math_type`参数。
 - c必须为方阵且m轴与a一致（transpose_x为True时m为a的最后一维），batch轴与a一致（原地更新不支持广播）。
 - k轴为0或alpha为0时，接口自动路由为逐元素计算C = beta * C，不进入matmul计算路径；该退化路径仅支持fill_mode="full"。
 - fill_mode支持"full"/"up"/"low"；"up"/"low"仅写出目标三角（含对角），未写出三角保持原值不动。

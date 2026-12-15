@@ -155,7 +155,7 @@ cann_ops_nn.swiglu_group_quant(
   )
   ```
 
-- 图模式（torchair）调用：
+- 图模式（TorchAir）调用：
 
   ```python
   import torch

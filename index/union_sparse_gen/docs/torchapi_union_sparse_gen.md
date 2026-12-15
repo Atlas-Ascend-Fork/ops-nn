@@ -142,7 +142,7 @@ cann_ops_nn.union_sparse_gen(
 
   KV只有seqUsed时不受Q slot限制。所有已传长度Tensor必须具有相同B；cu形状为 [B+1]，seqUsed为 [B]，定长Q时KV描述符的B必须等于 `ceil(T/maxQ)`。
 
-  四个Tensor均为空时，正maxQ通过 `ceil(T/maxQ)` 确定B；`maxQ=0` 时必须 `T=0`，并按空batch处理。有KV长度Tensor时可确定非空B，允许 `maxQ=0`、`T=0`。`B=0` 时 `T=G=0`。定长KV要求 `ceil(maxKV/Y)≤INT32_MAX`；不要求 `KV≥Q`。默认 `max=-1` 仅在被忽略时合法。
+  四个Tensor均为空时，正maxQ通过 `ceil(T/maxQ)` 确定B；`maxQ=0` 时必须 `T=0`，并按空Batch处理。有KV长度Tensor时可确定非空B，允许 `maxQ=0`、`T=0`。`B=0` 时 `T=G=0`。定长KV要求 `ceil(maxKV/Y)≤INT32_MAX`；不要求 `KV≥Q`。默认 `max=-1` 仅在被忽略时合法。
 
 - CPU长度校验后，cu转为NPU INT64，seqUsed转为NPU INT32。不新增Q/KV布局参数。
 - 公共入口根据CPU长度计算G/Lmax/U并分配输出，调用成本包含校验和长度下发；首次调用可能JIT编译C++桥接，需可用的C++编译器与ninja；缺少ninja时，在当前Python环境执行`python -m pip install ninja`。

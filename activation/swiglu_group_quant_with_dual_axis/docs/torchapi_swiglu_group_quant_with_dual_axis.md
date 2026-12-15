@@ -117,7 +117,7 @@ cann_ops_nn.swiglu_group_quant_with_dual_axis(
 - `quant_mode`仅支持`1`；`dst_type`支持Torch编码`291`（`float8_e5m2`）、`292`（`float8_e4m3fn`），并兼容ACLNN/GE编码`35`、`36`。
 - `weight`仅在提供`group_index`时允许，元素数必须等于`T`；non-group场景传`weight`将被拒绝。
 - `group_index`的元素值在设备执行时校验：非法值（负值、递减、越界、末元素不等于`T`）
-  会触发设备执行异常，异步调用可能在后续`torch.npu.synchronize()`时才报告失败；
+  会触发设备执行异常，异步调用可能在后续`torch.npu.synchronize()`时才报告失败。
   失败后所有输出均不可使用。参数校验阶段只校验dtype、维数与元素个数，不保证元素值合法。
 - `clamp_limit = -1.0`关闭Clamp，否则必须为有限正数；`alpha`必须为有限正数，`bias`必须有限。
 - 该接口仅支持前向，不支持autograd。

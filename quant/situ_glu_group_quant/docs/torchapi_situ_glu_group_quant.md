@@ -90,12 +90,12 @@ cann_ops_nn.situ_glu_group_quant(
 | 参数名 | 参数类型 | 描述 | 数据类型 | 维度(shape) |
 | --- | --- | --- | --- | --- |
 | `y` | Tensor | 量化结果。 | float8_e4m3fn | `x.shape[:-1] + [EPR]` |
-| `y_scale` | Tensor | MX量化缩放因子，每32个元素一组对应一个scale。 | float8_e8m0 | `x.shape[:-1] + [ceil(ceil(EPR/32)/2), 2]` |
+| `y_scale` | Tensor | MX量化缩放因子，每32个元素一组对应一个缩放因子。 | float8_e8m0 | `x.shape[:-1] + [ceil(ceil(EPR/32)/2), 2]` |
 
 ## 约束说明
 
 - 该接口支持训练、推理场景下使用。
-- 执行模式：支持eager（单算子直接调用）与TorchAir图模式调用（converter见`torch_extension/graph_convert_situ_glu_group_quant.py`）；
+- 执行模式：支持eager（单算子模式调用）与TorchAir图模式调用（converter见`torch_extension/graph_convert_situ_glu_group_quant.py`）；
 - `x`末维必须为正偶数，EPR ∈ [128, 3072]且为32的倍数（防呆拒收）。
 - `weight`元素个数必须等于`x`展开后的总行数（防呆拒收）。
 - `beta`必须大于0；`linear_beta`任意取值合法（≤0禁用软限幅，>0启用）；`axis`/`quant_mode`/`dst_type`/`round_mode`/`group_list_type`当前仅支持默认合法值，非法值防呆拒收。**注意：`group_list_type`默认值为0（预留模式），按默认签名调用（即使不传`group_index`）也会被拒收，必须显式传`group_list_type=1`。**

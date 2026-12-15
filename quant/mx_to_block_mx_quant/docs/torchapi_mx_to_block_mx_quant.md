@@ -35,16 +35,16 @@
   \end{aligned}
   $$
 
-  - 其中 $mxscale_{fp4\_block}$ 是输入mxscale提供的FP8_E8M0缩放系数；$MAX\_OFFSET$ 是输入和输出数据类型之间的指数偏移量；$x_{fp4}$ 是量化得到的FLOAT4张量；$x_{fp8}$ 是转换得到的FLOAT8张量。
+  - 其中 $mxscale_{fp4\_block}$ 是输入mxscale提供的FLOAT8_E8M0缩放系数；$MAX\_OFFSET$ 是输入和输出数据类型之间的指数偏移量；$x_{fp4}$ 是量化得到的FLOAT4张量；$x_{fp8}$ 是转换得到的FLOAT8张量。
 
   - MAX_OFFSET对照表：
 
     | 输入     | 输出       | MAX_OFFSET |
     | -------- | ---------- | ---------- |
     | FLOAT4_E2M1 | FLOAT8_E5M2 | 13 |
-    | FP4_E1M2 | FP8_E5M2   | 15         |
-    | FP4_E2M1 | FP8_E4M3FN | 6          |
-    | FP4_E1M2 | FP8_E4M3FN | 8          |
+    | FLOAT4_E1M2 | FLOAT8_E5M2   | 15         |
+    | FLOAT4_E2M1 | FLOAT8_E4M3FN | 6          |
+    | FLOAT4_E1M2 | FLOAT8_E4M3FN | 8          |
 
 ## 函数原型
 

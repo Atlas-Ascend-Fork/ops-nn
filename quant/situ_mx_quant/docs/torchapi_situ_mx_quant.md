@@ -54,7 +54,7 @@
     $$
 
     $$
-    y\_scale = 2^{shared\_exp}  (E8M0)
+    y\_scale = 2^{shared\_exp} (E8M0)
     $$
 
     $$

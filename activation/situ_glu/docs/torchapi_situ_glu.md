@@ -100,7 +100,7 @@ cann_ops_nn.situ_glu(
 | `x` | Tensor | 必选 | SiTU输入，`dim`维度会被均分为门控（gate）与上路径（up）两部分。 | FLOAT16、FLOAT32、BFLOAT16 | 1-25维，`dim`维度为偶数 |
 | `dim` | int | 可选 | 切分维度，取值范围`[-x.dim(), x.dim()-1]`，默认`-1`。 | - | - |
 | `beta` | float | 可选 | SiTU门控部分的缩放系数，控制tanh非线性强度。建议为非零正值，默认`1.0`。 | - | - |
-| `linear_beta` | float | 可选 | up路径线性tanh的缩放系数。大于0时对up施加有界化变换；小于等于0时up直接透传。默认`0.0`。 | - | - |
+| `linear_beta` | float | 可选 | 上路径线性tanh的缩放系数。大于0时对up施加有界化变换；小于等于0时up直接透传。默认`0.0`。 | - | - |
 | `activate_left` | bool | 可选 | 切分`x`时gate是否为前半部分。`True`表示gate为前半、up为后半；`False`表示gate为后半、up为前半。默认`True`。 | - | - |
 
 ## 返回值说明

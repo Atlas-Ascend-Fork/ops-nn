@@ -30,10 +30,10 @@
   | --- | --- | --- | --- | --- |
   | MX | torch.float8_e4m3fn（MXFP8）或torch.uint8（MXFP4，x1_dtype/x2_dtype指定为float4_e2m1fn_x2） | torch.float8_e8m0fnu，4维 | torch.float8_e8m0fnu，4维 | K为64的倍数；MXFP4且perm_x2为[0, 1, 2]时N必须为偶数，其余场景N无限制 |
   | FP8（K-C） | torch.float8_e4m3fn与torch.float8_e5m2（可任意组合） | torch.float32，1维(M,) | torch.float32，1维(N,) | K=512，N=128 |
-  | HIFP8 | torch.uint8（hifloat8存储，x1_dtype/x2_dtype指定为torch_npu.hifloat8） | 可传可不传 | torch.uint64或torch.int64（按位解释，低32位为FLOAT32位模式），1维(N,)，per-channel FIXPIPE反量化缩放因子 | K、N无限制，均为正数 |
+  | HIFP8 | torch.uint8（hifloat8存储，x1_dtype/x2_dtype指定为torch_npu.hifloat8） | 可传可不传 | torch.uint64或torch.int64（按位解释，低32位为FLOAT32位模式），1维(N,)，per-channel Fixpipe反量化缩放因子 | K、N无限制，均为正数 |
   | INT8 W8A8（K-C） | torch.int8 | torch.float32，2维(M, B) | torch.float32，2维(B, N) | K为32的倍数，N为16的倍数 |
 
-- 计算公式（以batch维的每个切片为例）：
+- 计算公式（以Batch维的每个切片为例）：
 
   - MX量化：
 
@@ -99,7 +99,7 @@ cann_ops_nn.transpose_quant_batch_mat_mul(
 | dtype | int | 必选 | 输出y的数据类型枚举值：1表示torch.float16，27表示torch.bfloat16，34表示HIFLOAT8（仅T-C量化支持，torch侧以torch.uint8承载）。INT8 W8A8 仅支持27。 | int64 | - |
 | bias | Tensor | 可选 | 矩阵乘运算后累加的偏置。预留参数，当前暂不支持，必须传入None。 | - | - |
 | x1_scale | Tensor | 可选 | x1的量化缩放因子。MX场景必选；FP8（K-C）场景必选，为per-token缩放因子；INT8 W8A8必选，shape为(M, B)；HIFP8场景不参与计算，可传可不传。 | MX：torch.float8_e8m0fnu；FP8、INT8 W8A8：torch.float32 | MX：4维，(M, B, K/64, 2)；FP8：1维，(M,)；INT8 W8A8：2维，(M, B) |
-| x2_scale | Tensor | 可选 | x2的量化缩放因子。MX场景必选；FP8（K-C）场景必选，为per-channel缩放因子；INT8 W8A8必选，shape为(B, N)；HIFP8场景必选，为per-channel FIXPIPE缩放因子，需提前调用torch_npu.npu_trans_quant_param将FLOAT32缩放因子转换为torch.int64/torch.uint64后传入。 | MX：torch.float8_e8m0fnu；FP8、INT8 W8A8：torch.float32；HIFP8：torch.uint64或torch.int64（按位解释为UINT64） | MX：4维，perm_x2为[0, 1, 2]时为(B, K/64, N, 2)，perm_x2为[0, 2, 1]时为(B, N, K/64, 2)；FP8：1维，(N,)；INT8 W8A8：2维，(B, N)；HIFP8：1维，(N,) |
+| x2_scale | Tensor | 可选 | x2的量化缩放因子。MX场景必选；FP8（K-C）场景必选，为per-channel缩放因子；INT8 W8A8必选，shape为(B, N)；HIFP8场景必选，为per-channel FIXPIPE缩放因子，需提前调用torch_npu.npu_trans_quant_param将float32缩放因子转换为torch.int64/torch.uint64后传入。 | MX：torch.float8_e8m0fnu；FP8、INT8 W8A8：torch.float32；HIFP8：torch.uint64或torch.int64（按位解释为UINT64） | MX：4维，perm_x2为[0, 1, 2]时为(B, K/64, N, 2)，perm_x2为[0, 2, 1]时为(B, N, K/64, 2)；FP8：1维，(N,)；INT8 W8A8：2维，(B, N)；HIFP8：1维，(N,) |
 | group_sizes | List[int] | 可选 | 量化分组大小[groupSizeM, groupSizeN, groupSizeK]，每个元素取值范围为[0, 65535]。MX量化场景groupSizeM和groupSizeN仅支持0或1（取值为0时由接口根据scale的shape推断），groupSizeK仅支持32；FP8（K-C）场景固定传[0, 0, 0]；HIFP8场景传[0, 0, 0]。 | int64 | - |
 | perm_x1 | List[int] | 可选 | x1的转置序列，仅支持[1, 0, 2]，默认值[1, 0, 2]。 | int64 | - |
 | perm_x2 | List[int] | 可选 | x2的转置序列，支持[0, 1, 2]和[0, 2, 1]，默认值[0, 1, 2]。FP8（K-C）与INT8 W8A8 仅支持[0, 1, 2]。 | int64 | - |
@@ -119,8 +119,8 @@ cann_ops_nn.transpose_quant_batch_mat_mul(
 ## 约束说明
 
 - 该接口支持单算子模式和TorchAir图模式调用。
-- 图模式（TorchAir）下三种量化模式复用同一个GE Converter，按输入/scale数据类型自动分派：MXFP8（torch.float8_e4m3fn + torch.float8_e8m0fnu scale）与MXFP4（torch.uint8 + x1_dtype/x2_dtype指定float4_e2m1fn_x2 + torch.float8_e8m0fnu scale）可以在同一个图中同时使用；FP8（K-C，torch.float32 scale）与HIFP8（x1_dtype/x2_dtype指定hifloat8 + torch.uint64/int64 scale）同样由该Converter支持。图模式下MXFP4、HIFP8仍需传入x1_dtype/x2_dtype，其语义与单算子模式一致。图模式不含INT8 W8A8 K-C，该模式仅支持单算子模式。
-- x1、x2必须是NPU Tensor；x1_scale、x2_scale按量化模式要求传入（见下文"各量化模式的差异化约束"）。
+- 图模式（TorchAir）下三种量化模式复用同一个GE Converter，按输入/scale数据类型自动分派：MXFP8（torch.float8_e4m3fn + torch.float8_e8m0fnu scale）与MXFP4（torch.uint8 + x1_dtype/x2_dtype指定float4_e2m1fn_x2 + torch.float8_e8m0fnu scale）可以在同一个图中同时使用；FP8（K-C，torch.float32 scale）与HIFP8（x1_dtype/x2_dtype指定HIFLOAT8 + torch.uint64/int64 scale）同样由该Converter支持。图模式下MXFP4、HIFP8仍需传入x1_dtype/x2_dtype，其语义与单算子模式一致。图模式不含INT8 W8A8 K-C，该模式仅支持单算子模式。
+- x1、x2必须是NPU Tensor；x1_scale、x2_scale按量化模式要求传入（见下文“各量化模式的差异化约束”）。
 - MXFP4且perm_x2为[0, 1, 2]时，N必须为偶数：float4_e2m1fn_x2沿N轴拼包（两个FP4值占一个字节，x2最后一维为N/2），N为奇数时无法完整拼包，接口返回参数错误。MXFP8与perm_x2为[0, 2, 1]的场景不受此约束。
 - 仅支持3维Tensor：x1的shape为(M, B, K)，x2的shape为(B, K, N)或(B, N, K)，x1与x2的batch轴和K轴必须一致，不支持batch轴广播。
 - x1、x2的batch轴若由expand得到（batch轴的stride为0且长度大于1，即单Batch数据被expand成多个Batch），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当Batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
@@ -150,7 +150,7 @@ cann_ops_nn.transpose_quant_batch_mat_mul(
   - x2_scale的数据类型必须为torch.uint64或torch.int64，shape为(N,)；两者均按64位**位模式**解释，int64不是数值语义。其每个元素的**低32位存放torch.float32的位模式**（1.0编码为0x000000003F800000），高32位无意义。不要传入数值语义的整数（例如scale=2就传2），否则2会被按位重解释为FLOAT32的denormal位模式，导致结果错误且无告警。
   - x1_scale可传可不传，该参数不参与计算。
   - K、N无特殊对齐约束（均为正数即可），perm_x2支持[0, 1, 2]和[0, 2, 1]。
-  - x2支持FRACTAL_NZ格式（与MXFP8一致，x2的NZ转换为viewshape视角下shape不变，仅物理排布不同）。
+  - x2支持FRACTAL_NZ格式（与MXFP8一致，x2的NZ转换在viewshape视角下shape不变，仅物理排布不同）。
   - dtype支持1（FLOAT16）、27（bf16）、34（HIFLOAT8）；dtype=34（T-C）时输出HIFLOAT8，torch侧以torch.uint8承载，需自行按HIFLOAT8解析；x2是否NZ均支持。
   - group_sizes传[0, 0, 0]。
 <!-- npu="A3,910b" id7 -->

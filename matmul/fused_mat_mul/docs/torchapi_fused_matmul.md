@@ -93,7 +93,7 @@ cann_ops_nn.fused_matmul(
 
 - 该接口当前支持单算子模式调用。
 - x、x2、bias和x3必须是NPU Tensor，可选Tensor可以传入None。
-- x和x2的数据类型必须一致，shape必须满足矩阵乘关系；多维场景下x和x2的batch维度必须一致，不支持batch轴广播，以下relu共享x2场景除外。
+- x和x2的数据类型必须一致，shape必须满足矩阵乘关系；多维场景下x和x2的Batch维度必须一致，不支持Batch轴广播，以下relu共享x2场景除外。
 - x、x2、x3的前置batch轴若由expand得到（某个batch轴的stride为0且长度大于1，即单batch数据被expand成多个batch），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
 <!-- npu="950" -->
 - 当fused_op_type="relu"时，支持x为3-6维、x不转置且x2的所有batch轴均为1（包括x2为二维）的场景。此时x和x2的维度数可以不同，输出shape按MatMul的batch轴广播规则确定；x的所有batch轴与M轴长度的乘积不能超过INT32_MAX。
@@ -102,7 +102,7 @@ cann_ops_nn.fused_matmul(
 - 当fused_op_type为"add"或"mul"时，x3的数据类型必须与x一致。
 - 当fused_op_type取值为"add"、"mul"时，在BMM（三维）场景下，x3支持2-3维；二维x3可按矩阵广播用于三维输出，三维x3的batch轴需要与y一致或为1。
 - 当alpha或beta转换为FLOAT32后不等于1.0时，仅支持fused_op_type="add"的二维或三维场景。bias须为None，三维场景下x、x2和x3的batch轴须一致。x、x2、x3和y的数据类型须同为torch.float16、torch.bfloat16或torch.float32。torch.float32场景需开启HF32（cube_math_type=USE_HF32或allow_hf32=True）。
-- fused_op_type的字符串长度不能超过100。
+- fused_op_type的字符串长度不能超过100个字符。
 - torch_npu.npu.matmul.cube_math_type的优先级最高。该值不为None时，接口直接使用其设置的Cube计算模式，torch_npu.npu.matmul.allow_hf32不生效；该值为None时，接口才根据torch_npu.npu.matmul.allow_hf32选择USE_HF32或KEEP_DTYPE。
 
 ## 确定性计算

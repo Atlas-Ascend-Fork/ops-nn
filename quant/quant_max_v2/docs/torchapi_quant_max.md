@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：`quant_max` 按 `group_list` 给出的分组（`group_list=None` 时整个tensor视为单组，即Per-Tensor）对输入 `x` 求每组 `|x|` 的最大值 `amax`，并输出量化结果 `y`。传入 `scale` 时为静态量化；不传（`None`）时为动态量化，此时额外输出量化系数 `y_scale`。`amax` 恒为必选输出。底层封装aclnnQuantMaxV2，详细参数契约参见 [aclnnQuantMaxV2](aclnnQuantMaxV2.md)。
+- 接口功能：`quant_max` 按 `group_list` 给出的分组（`group_list=None` 时整个Tensor视为单组，即Per-Tensor）对输入 `x` 求每组 `|x|` 的最大值 `amax`，并输出量化结果 `y`。传入 `scale` 时为静态量化；不传（`None`）时为动态量化，此时额外输出量化系数 `y_scale`。`amax` 恒为必选输出。底层封装aclnnQuantMaxV2，详细参数契约参见 [aclnnQuantMaxV2](aclnnQuantMaxV2.md)。
 
 - 计算公式：
 

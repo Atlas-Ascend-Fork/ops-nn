@@ -96,9 +96,9 @@
     E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为正规数，且} E_{int}^b < 254 \text{且} M_{fixp}^b > 0 \\ E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为非正规数，且} M_{fixp}^b > 0.5 \\ E_{int}^b, & \text{否则} \end{cases}
     $$
 
-  - 计算块缩放因子：$S_{ue8m0}^b=2^{E_{int}^b}$
-  - 计算块转换因子：$R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
-  - 应用到量化的最终步骤：$d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$
+  - 计算块缩放因子：$S_{ue8m0}^b=2^{E_{int}^b}$。
+  - 计算块转换因子：$R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$。
+  - 应用到量化的最终步骤：$d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$。
 
 ## 函数原型
 
@@ -148,7 +148,7 @@ cann_ops_nn.add_rms_norm_dynamic_quant(x1, x2, gamma, beta=None, x3=None, epsilo
         <td>gamma</td>
         <td>Tensor</td>
         <td>必选</td>
-        <td>标准化过程中的权重张量，公式中的gamma。shape需与x1最后一维一致。</td>
+        <td>归一化过程中的权重张量，公式中的gamma。shape需与x1最后一维一致。</td>
         <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>(D,)</td>
     </tr>
@@ -156,7 +156,7 @@ cann_ops_nn.add_rms_norm_dynamic_quant(x1, x2, gamma, beta=None, x3=None, epsilo
         <td>beta</td>
         <td>Tensor</td>
         <td>可选</td>
-        <td>标准化过程中的偏置项，公式中的beta。shape和数据类型需与gamma一致。</td>
+        <td>归一化过程中的偏置项，公式中的beta。shape和数据类型需与gamma一致。</td>
         <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>(D,)</td>
     </tr>
@@ -252,7 +252,7 @@ cann_ops_nn.add_rms_norm_dynamic_quant(x1, x2, gamma, beta=None, x3=None, epsilo
         <td>mxscale</td>
         <td>Tensor</td>
         <td>必选</td>
-        <td>每个分组（blocksize=32）对应的量化尺度，公式中的mxscale和Sb，E8M0编码。单算子模式下dtype为float8_e8m0fnu；图模式（torchair）下dtype为uint8，二者字节布局一致，可通过view(torch.uint8)互转。shape为x1.shape[:-1]拼接(ceil(ceil(D/32)/2), 2)，即rank比x1多1，倒数第二维为块数向上取整到偶数后的一半，最后一维为2。</td>
+        <td>每个分组（blocksize=32）对应的量化尺度，公式中的mxscale和Sb，E8M0编码。单算子模式下dtype为float8_e8m0fnu；图模式（TorchAir）下dtype为uint8，二者字节布局一致，可通过view(torch.uint8)互转。shape为x1.shape[:-1]拼接(ceil(ceil(D/32)/2), 2)，即rank比x1多1，倒数第二维为块数向上取整到偶数后的一半，最后一维为2。</td>
         <td>float8_e8m0fnu、uint8</td>
         <td>(..., ceil(ceil(D/32)/2), 2)</td>
     </tr>

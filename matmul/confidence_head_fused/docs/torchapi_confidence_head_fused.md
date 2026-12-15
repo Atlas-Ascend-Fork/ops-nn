@@ -26,7 +26,7 @@
 - 接口功能：将hidden与可选的markov_emb沿最后一维逻辑拼接，与weight做矩阵向量乘，加上可选的bias，经temperature缩放、可选截断和Sigmoid计算后，输出每行的置信度。矩阵乘累加、后处理及输出的数据类型为FLOAT32。
 - 计算公式：
 
-  以下以三维输入为例；二维输入省略batch下标$b$。$K_1$为hidden的最后一维长度。markov_emb为None时$K_2=0$，否则$K_2$为markov_emb的最后一维长度。weight的长度为$K_1+K_2$。
+  以下以三维输入为例；二维输入省略Batch下标$b$。$K_1$为hidden的最后一维长度。markov_emb为None时$K_2=0$，否则$K_2$为markov_emb的最后一维长度。weight的长度为$K_1+K_2$。
 
   1. 沿最后一维逻辑拼接后，计算矩阵向量乘并加偏置：
 
@@ -88,7 +88,7 @@ cann_ops_nn.confidence_head_fused(
 
 ## 返回值说明
 
-| 输出名 | 输出类型 | 描述 | 数据类型 | 维度(shape) |
+| 输出名 | 输出类型 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- |
 | out | Tensor | 每行的置信度，shape为hidden去除最后一维。 | torch.float32 | (N,) 或 (B, N) |
 

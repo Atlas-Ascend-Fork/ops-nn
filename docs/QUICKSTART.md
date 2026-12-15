@@ -20,7 +20,7 @@
 
 本阶段目的是**快速体验项目标准流程**，验证环境能否成功进行算子源码编译、打包、安装和运行。
 
-> 本指南以单算子编译过程为例，也支持编译整个算子库算子、离线编译等多种场景，编译过程中的常见问题均可参考[《源码构建指南》](zh/install/compile.md)。
+> 本指南以单算子编译过程为例，也支持编译整个算子库算子、离线编译等多种场景，编译过程中的常见问题均可参考《[源码构建指南](zh/install/compile.md)》。
 
 ### 1. 进入项目源码
 
@@ -30,7 +30,7 @@
 
 - 非CANNLab云开发环境：
 
-  从[release仓库](https://gitcode.com/cann/release-management)各文件夹下的release-notes文件获取源码与CANN版本配套关系（CANN ops组合包内可独立升级子包配套关系），执行如下命令下载源码，\$\{tag\_version\}替换为目标分支标签，例如9.0.0。
+  从[release仓库](https://gitcode.com/cann/release-management)各文件夹下的release-notes文件获取源码与CANN版本配套关系（CANN ops组合包内可独立升级子包配套关系），执行如下命令下载源码，\$\{tag\_version\}替换为目标分支标签，例如v9.0.0。
 
   ```bash
   git clone -b ${tag_version} https://gitcode.com/cann/ops-nn.git && cd ops-nn
@@ -65,11 +65,11 @@ bash build.sh --pkg --soc=${soc_version} --ops=add_example -j16
 
 若提示如下信息，说明编译成功：
 
-```output
+```text
 Self-extractable archive "cann-ops-nn-custom_linux-${arch}.run" successfully created.
 ```
 
-编译成功后，run包存放于项目根目录的build_out目录下。
+编译成功后，自定义算子包存放于项目根目录的build_out目录下。
 
 ### 3. 安装AddExample算子包
 
@@ -108,13 +108,13 @@ bash build.sh --run_example add_example eager cust --vendor_name=custom --soc=${
 - <算子名>：add_example
 - <运行模式>：eager
 - <包模式>：cust
-- --vendor_name（可选）：vendor_name表示构建的自定义算子包名，默认名为custom
+- --vendor_name（可选）：--vendor_name表示构建的自定义算子包名，默认名为custom
 
 > **注意**：运行样例时需确保`--soc`参数与编译算子包时使用的`--soc`取值一致，否则可能报`error 161001`（如`aclnnXxxGetWorkspaceSize failed`）。如遇此错误，请回到[第2节](#2-编译addexample算子)核对`--soc`取值后重新编译安装。
 
 预期输出：打印算子`AddExample`的加法计算结果，表明算子已成功部署并正确执行。
 
-```bash
+```text
 add_example first input[0] is: 1.000000, second input[0] is: 1.000000, result[0] is: 2.000000
 add_example first input[1] is: 1.000000, second input[1] is: 1.000000, result[1] is: 2.000000
 add_example first input[2] is: 1.000000, second input[2] is: 1.000000, result[2] is: 2.000000
@@ -153,7 +153,7 @@ __aicore__ inline void AddExample<T>::Compute(int64_t currentNum)
 
 重复[编译运行](#一编译运行)章节中的步骤：
 
-1. **重新编译**：
+1. **重新编译：**
 
     先回到项目根目录，编译命令如下：
 
@@ -167,21 +167,21 @@ __aicore__ inline void AddExample<T>::Compute(int64_t currentNum)
     - Atlas A3系列产品：取值为ascend910_93
     - 950系列产品：取值为ascend950
 
-2. **重新安装**：
+2. **重新安装：**
 
     ```bash
     ./build_out/cann-ops-nn-*linux*.run
     ```
 
-3. **重新验证**：
+3. **重新验证：**
 
     ```bash
     bash build.sh --run_example add_example eager cust --vendor_name=custom --soc=${soc_version}
     ```
 
-4. **成功标志**：输出结果变成乘法结果。
+4. **成功标志：**输出结果变成乘法结果。
 
-    ```bash
+    ```text
     add_example first input[0] is: 1.000000, second input[0] is: 1.000000, result[0] is: 1.000000
     add_example first input[1] is: 1.000000, second input[1] is: 1.000000, result[1] is: 1.000000
     add_example first input[2] is: 1.000000, second input[2] is: 1.000000, result[2] is: 1.000000
@@ -220,7 +220,9 @@ __aicore__ inline void AddExample<T>::Compute(int64_t currentNum)
 
   ```cpp
   // 在Compute中，对已有的zLocal打印Tensor信息
-  DumpTensor(zLocal, 0, 128);
+  DumpTensor(zLocal, 0, dataLen);
+  DumpTensor(zLocal, 0, currentNum);
+  // 0表示用户的自定义附加信息，比如当前的代码行号；currentNum表示元素个数
   ```
 
 ### 2. 性能采集
@@ -276,7 +278,7 @@ int aclnnAddExampleTest(int32_t deviceId, aclrtStream& stream) {
 }
 ```
 
-> **注意**：修改shape时需同步修改对应Host侧数据Vector的长度（本例`selfX`、`selfY`、`out`三者的vector长度都要从默认的2048改为4096 = 8×8×8×8），并保证三者shape一致，否则会出现数据越界或结果不匹配。
+> **注意**：修改shape时需同步修改对应Host侧数据Vector的长度（本例`selfX`、`selfY`、`out`三者的Vector长度都要从默认的2048改为4096 = 8×8×8×8），并保证三者shape一致，否则会出现数据越界或结果不匹配。
 
 ### 2. 重新编译并验证
 

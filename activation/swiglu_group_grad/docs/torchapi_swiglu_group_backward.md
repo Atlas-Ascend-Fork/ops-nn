@@ -33,8 +33,8 @@
 
   符号说明：
 
-  - `s = σ(g̃)`：`g̃`的sigmoid取值；
-  - `f = SiLU(g̃) = g̃·s`：`g̃`的SiLU取值；
+  - `s = σ(g̃)`：`g̃`的sigmoid取值。
+  - `f = SiLU(g̃) = g̃·s`：`g̃`的SiLU取值。
   - `c`：clamp门限，即`clamp_limit`。
 
   为避免`∞·0`，SiLU导数采用如下数值改写形式：
@@ -61,7 +61,7 @@
   grad\_weight = \Sigma(grad\_output \cdot y\_origin) \text{ along hidden dim}
   $$
 
-  其中`I`为开区间指示函数（边界值时mask=0），`m_r`为group_index mask，`w_t`为weight的broadcast。
+  其中`I`为开区间指示函数（边界值时mask=0），`m_r`为group_index mask，`w_t`为weight的Broadcast。
 
 ## 函数原型
 

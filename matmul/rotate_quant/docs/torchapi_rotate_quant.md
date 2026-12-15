@@ -81,11 +81,11 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
     - group_list_type必须从[0, 1]中取值。
     - group_list的shape为(E,)，E表示分组数，E需要大于等于1且小于等于1024。
     - group_list的数值需要满足以下条件，否则无法保证输出是否符合预期：
-      - 当group_list_type为0时，group_list必须为非负单调非递减数列，表示分组后每组大小的cumsum结果（累计和），最后一个值应小于等于x中tensor的第一维。
-      - 当group_list_type为1时，group_list必须为非负数列，表示分组后每组大小，数值的总和应小于等于x中tensor的第一维。
+      - 当group_list_type为0时，group_list必须为非负单调非递减数列，表示分组后每组大小的cumsum结果（累计和），最后一个值应小于等于x中Tensor的第一维。
+      - 当group_list_type为1时，group_list必须为非负数列，表示分组后每组大小，数值的总和应小于等于x中Tensor的第一维。
   - group_list传入None时，x的shape为(*, N)，维度范围[1, 7]；rotation的shape为(K, K)或(N/K, K, K)，维度范围[2, 3]。
   - group_list不为None时，x的shape为(M, N)，维度仅限二维；rotation的shape为(E, K, K)或(E, N/K, K, K)，维度范围[3, 4]。
-  - K值仅支持取32，64，128，256。
+  - K值仅支持取32、64、128、256。
   - x最后一维的长度(N)必须是K的整数倍。
   - 当dst_dtype为torch_npu.float4_e2m1fn_x2时，输入x最后一维的长度(N)必须同时可被2整除。
   - dst_dtype支持torch_npu.float4_e2m1fn_x2、torch.float8_e4m3fn或torch.float8_e5m2。
@@ -126,7 +126,7 @@ x, rotation, *, alpha=None, dst_dtype=None, axis=-1, round_mode="rint", scale_al
 
 ## 确定性计算
 
-默认支持确定性计算
+默认支持确定性计算。
 
 ## 调用示例
 

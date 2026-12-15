@@ -66,7 +66,7 @@ cann_ops_nn.clipped_swiglu_grad(
 | --- | --- | --- | --- | --- | --- |
 | `grad_y` | Tensor | 必选 | 正向输出`y`的梯度，`dim`维为`x`的一半。 | `torch.float16`、`torch.bfloat16`、`torch.float32` | 与`x`相同，但`dim`维为`x`对应维度的一半 |
 | `x` | Tensor | 必选 | 正向输入，用于重算正向中间量。 | `torch.float16`、`torch.bfloat16`、`torch.float32` | 1-8维，`dim`维大小为偶数 |
-| `group_index` | Tensor | 可选 | 分组索引，第`i`个元素表示第`i`组处理的batch数量。 | `torch.int64` | 1维，元素个数不超过8192 |
+| `group_index` | Tensor | 可选 | 分组索引，第`i`个元素表示第`i`组处理的Batch数量。 | `torch.int64` | 1维，元素个数不超过8192 |
 | `dim` | int | 可选 | 合轴及切分的维度序号，取值范围`[-x.dim(), x.dim()-1]`，默认`-1`。 | - | - |
 | `alpha` | float | 可选 | SwiGLU激活系数，默认`1.702`。 | - | - |
 | `limit` | float | 可选 | 截断门限值，必须大于0，默认`7.0`。 | - | - |
@@ -120,7 +120,7 @@ cann_ops_nn.clipped_swiglu_grad(
   print(grad_x.shape, grad_x.dtype)
   ```
 
-- 图模式（torchair）调用：
+- 图模式（TorchAir）调用：
 
   ```python
   import torch

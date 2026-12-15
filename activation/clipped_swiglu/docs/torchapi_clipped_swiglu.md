@@ -48,7 +48,7 @@
 
      其中 `sum` 表示 `group_index` 所有元素之和。当不输入 `group_index` 时，跳过该步骤。
 
-  1. 根据输入参数 `interleaved`，对 `x` 进行切分：
+  3. 根据输入参数 `interleaved`，对 `x` 进行切分：
 
      当 `interleaved=True`（奇偶切分）：
 
@@ -66,7 +66,7 @@
      A = x[ : , : h], \quad B = x[ : , h : ]
      $$
 
-  1. 根据 `alpha`、`limit`、`bias`、`clamp_mode` 进行变体SwiGLU计算（`alpha`、`bias` 仅在 `clamp_mode=0` 时生效，`clamp_mode=1` 时二者不参与计算）：
+  4. 根据 `alpha`、`limit`、`bias`、`clamp_mode` 进行变体SwiGLU计算（`alpha`、`bias` 仅在 `clamp_mode=0` 时生效，`clamp_mode=1` 时二者不参与计算）：
 
      当 `clamp_mode=0`（clamp操作在silu之前）：
 
@@ -104,7 +104,7 @@
      y = y\_glu \cdot B
      $$
 
-  1. 重塑输出张量 `y` 的维度数量与合轴前的 `x` 一致，`dim` 轴上的大小为 `x` 的一半，其他维度与 `x` 相同。
+  5. 重塑输出张量 `y` 的维度数量与合轴前的 `x` 一致，`dim` 轴上的大小为 `x` 的一半，其他维度与 `x` 相同。
 
 ## 函数原型
 
@@ -127,7 +127,7 @@ cann_ops_nn.clipped_swiglu(
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- | --- |
 | `x` | Tensor | 必选 | 公式中的输入 `x`，在 `dim` 对应维度上必须为偶数。 | `torch.float16`、`torch.bfloat16`、`torch.float32` | 1-8 维 |
-| `group_index` | Tensor | 可选 | 公式中的 `group_index`。第 `i` 个元素代表第 `i` 组需要处理 `x` 的batch数量。传入 `None` 表示不分组。 | `torch.int64` | 1 维，每个元素必须为大于等于0 的整数，所有元素之和必须大于0，且必须小于等于 `x` 的shape中 `dim` 轴之前所有维度的乘积（即总行数）；当 `dim=0` 时，`dim` 轴之前无维度，该乘积视为1，所有元素之和必须大于0 且小于等于1。支持的group分组数量由UB空间大小决定。 |
+| `group_index` | Tensor | 可选 | 公式中的 `group_index`。第 `i` 个元素代表第 `i` 组需要处理 `x` 的Batch数量。传入 `None` 表示不分组。 | `torch.int64` | 1 维，每个元素必须为大于等于0 的整数，所有元素之和必须大于0，且必须小于等于 `x` 的shape中 `dim` 轴之前所有维度的乘积（即总行数）；当 `dim=0` 时，`dim` 轴之前无维度，该乘积视为1，所有元素之和必须大于0 且小于等于1。支持的group分组数量由UB空间大小决定。 |
 | `dim` | int | 可选 | 对 `x` 进行合轴以及切分的维度序号，取值范围 `[-x.dim(), x.dim()-1]`。默认值 `-1`。 | - | - |
 | `alpha` | float | 可选 | 变体SwiGLU的缩放参数，建议值 `1.702`。默认值 `1.702`。仅 `clamp_mode=0` 时生效。 | - | - |
 | `limit` | float | 可选 | 变体SwiGLU的门限值，必须大于0，建议值 `7.0`。默认值 `7.0`。 | - | - |

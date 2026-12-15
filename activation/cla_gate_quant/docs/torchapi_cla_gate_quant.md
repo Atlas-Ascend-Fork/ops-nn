@@ -34,10 +34,10 @@
 
 - 计算流程：
 
-  1. 两路head-wise Sigmoid门控：`s_g = sigmoid(global_gate_logits)`、`s_l = sigmoid(local_gate_logits)`；
-  2. gate融合：`merged = s_g * global_attn + s_l * local_attn`；
-  3. 量化前逻辑矩阵：`X = reshape(merged, [T, K])`，`K = N × D`；
-  4. row-wise量化（K方向，`[1,32]` block）得到 `row_data` 与 `row_scale`；
+  1. 两路head-wise Sigmoid门控：`s_g = sigmoid(global_gate_logits)`、`s_l = sigmoid(local_gate_logits)`。
+  2. gate融合：`merged = s_g * global_attn + s_l * local_attn`。
+  3. 量化前逻辑矩阵：`X = reshape(merged, [T, K])`，`K = N × D`。
+  4. row-wise量化（K方向，`[1,32]` block）得到 `row_data` 与 `row_scale`。
   5. `dual_axis_flag=True` 时额外做col-wise量化（T方向，`[32,1]` block）得到
      `col_data` 与 `col_scale`；`dual_axis_flag=False` 时 `col_data`/`col_scale` 返回空Tensor。
 

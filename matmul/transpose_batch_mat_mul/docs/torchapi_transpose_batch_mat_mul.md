@@ -25,8 +25,8 @@
 
 - 接口功能：完成三维张量x1与x2的矩阵乘计算，底层封装`aclnnTransposeBatchMatMul`；当x2为FRACTAL_NZ格式时，封装`aclnnTransposeBatchMatMulWeightNz`。x1/x2支持按`perm_x1`/`perm_x2`指定的转置序列计算，输出按`perm_y`排列。
 - 示例：x1的shape是(M, B, K)，x2的shape是(B, K, N)时：
-  - scale为None、batch_split_factor等于1：输出y的shape为(M, B, N)，dtype与x1一致；
-  - scale不为None、batch_split_factor等于1：输出y的shape为(M, 1, B * N)，dtype为INT8；
+  - scale为None、batch_split_factor等于1：输出y的shape为(M, B, N)，dtype与x1一致。
+  - scale不为None、batch_split_factor等于1：输出y的shape为(M, 1, B * N)，dtype为INT8。
   - scale为None、batch_split_factor大于1：输出y的shape为(batch_split_factor, M, B * N / batch_split_factor)。
 
 ## 函数原型
@@ -62,13 +62,13 @@ cann_ops_nn.transpose_batch_mat_mul(
 
 ## 返回值说明
 
-| 输出名 | 输出类型 | 描述 | 数据类型 | 维度(shape) |
+| 输出名 | 输出类型 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- |
-| y | Tensor | 矩阵乘的输出。 | scale为None时与x1一致；scale不为None时为torch.int8 | scale为None且batch_split_factor=1时按perm_y返回(M,B,N)或(B,M,N)；scale不为None时为(M, 1, B * N)；batch_split_factor>1时为(batch_split_factor, M, B * N / batch_split_factor) |
+| y | Tensor | 矩阵乘的输出。 | scale为None时与x1一致；scale不为None时为torch.int8 | scale为None且batch_split_factor=1时按perm_y返回(M,B,N)或(B,M,N)；scale不为None时为(M, 1, B × N)；batch_split_factor>1时为(batch_split_factor, M, B × N / batch_split_factor) |
 
 ## 约束说明
 
-- 仅支持3维Tensor，x1/x2的batch轴和K轴必须一致，不支持batch轴广播。
+- 仅支持3维Tensor，x1/x2的Batch轴和K轴必须一致，不支持Batch轴广播。
 - x1、x2的batch轴若由expand得到（batch轴的stride为0且长度大于1，即单Batch数据被expand成多个Batch），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当Batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
 - x1/x2的数据类型必须一致且为FLOAT16、BFLOAT16或FLOAT32。
 - scale仅支持FLOAT16输入 + INT8输出；传入scale时batch_split_factor必须为1。
