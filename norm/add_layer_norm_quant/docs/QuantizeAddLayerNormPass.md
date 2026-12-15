@@ -10,8 +10,8 @@
 
 ![quantize_add_layer_norm_pass_2](../../../docs/zh/figures/quantize_add_layer_norm_pass_2.png)
 
-<!-- npu="950" id6 -->
-场景3：在<term>Ascend 950PR&950DT系列产品</term>平台下，将AddLayerNorm算子和其后面链接的1个或2个Quantize或AscendQuantV2算子融合为AddLayerNormQuant算子
+<!-- npu="950,960" id6 -->
+场景3：在<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>平台下，将AddLayerNorm算子和其后面链接的1个或2个Quantize或AscendQuantV2算子融合为AddLayerNormQuant算子
 
 ![quantize_add_layer_norm_pass_3](../../../docs/zh/figures/quantize_add_layer_norm_pass_3.png)
 
@@ -20,8 +20,8 @@
 
 ## 使用约束
 
-  <!-- npu="950" id5 -->
-- <term>Ascend 950PR&950DT系列产品</term>场景下
+  <!-- npu="950,960" id5 -->
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>场景下
   - 量化节点须为Quantize或AscendQuantV2。支持单路量化或双路量化，双路量化时，须两个量化的节点类型一致。量化类型仅支持INT8。
   - AddLayerNorm的输入参数x1的数据类型为BFLOAT16、FLOAT16、FLOAT32。其他输入参数的数据类型须与x1保持一致。AddLayerNorm输出无mean或rstd。
   - 当量化节点为Quantize时，其输入参数x的数据类型须与AddLayerNorm的输入参数x1的数据类型一致。其输入参数scale的数据类型须为FLOAT32或与AddLayerNorm的输入参数x1的数据类型一致。
@@ -47,3 +47,7 @@
 <!-- npu="950" id3 -->
 <term>Ascend 950PR&950DT系列产品</term>
 <!-- end id3 -->
+
+<!-- npu="960" id7 -->
+<term>Ascend 960DT系列产品</term>
+<!-- end id7 -->

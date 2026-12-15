@@ -19,16 +19,16 @@ The smooth operation of DynamicQuant can also be expressed using Mul. In this ca
 ## Constraints
 
 - dtype constraints
-  <!-- npu="950" id3 -->
-  - In Ascend 950PR&950DT series product scenarios, the x1 data type of AddLayerNorm supports fp16, bf16, and fp32.
+  <!-- npu="950,960" id3 -->
+  - In Ascend 950PR&950DT series product and Ascend 960DT series product scenarios, the x1 data type of AddLayerNorm supports fp16, bf16, and fp32.
   <!-- end id3 -->
   <!-- npu="910b" id4 -->
   - In Atlas A2 series product scenarios, the x1 data type of AddLayerNorm supports fp16 and bf16.
   <!-- end id4 -->
   - The dtypes of the other inputs x2, gamma, beta, and bias of AddLayerNorm must be consistent with x1.
   - The input x of DynamicQuant must be consistent with the x1 data type of AddLayerNorm.
-  <!-- npu="950" id5 -->
-  - In Ascend 950PR&950DT series product scenarios, if DynamicQuant has a smooth parameter, the dtype of smooth must be consistent with the x1 data type of AddLayerNorm.
+  <!-- npu="950,960" id5 -->
+  - In Ascend 950PR&950DT series product and Ascend 960DT series product scenarios, if DynamicQuant has a smooth parameter, the dtype of smooth must be consistent with the x1 data type of AddLayerNorm.
 
   <!-- end id5 -->
 - Graph structure constraints
@@ -45,3 +45,7 @@ The smooth operation of DynamicQuant can also be expressed using Mul. In this ca
 <!-- npu="950" id2 -->
 <term>Ascend 950PR&950DT products</term>
 <!-- end id2 -->
+
+<!-- npu="960" id6 -->
+<term>Ascend 960DT products</term>
+<!-- end id6 -->

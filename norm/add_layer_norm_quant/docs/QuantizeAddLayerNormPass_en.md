@@ -12,8 +12,8 @@ Scenario 2: Fuse away the one AscendQuant or AscendQuantV2 operator node connect
 
 ![quantize_add_layer_norm_pass_2](../../../docs/en/figures/quantize_add_layer_norm_pass_2.png)
 
-<!-- npu="950" id6 -->
-Scenario 3: On the <term>Ascend 950PR&950DT products</term> platform, fuse the AddLayerNorm operator and the one or two Quantize or AscendQuantV2 operators connected after it into the AddLayerNormQuant operator.
+<!-- npu="950,960" id6 -->
+Scenario 3: On the <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> platform, fuse the AddLayerNorm operator and the one or two Quantize or AscendQuantV2 operators connected after it into the AddLayerNormQuant operator.
 
 ![quantize_add_layer_norm_pass_3](../../../docs/en/figures/quantize_add_layer_norm_pass_3.png)
 
@@ -22,8 +22,8 @@ Scenario 3: On the <term>Ascend 950PR&950DT products</term> platform, fuse the A
 
 ## Constraints
 
-<!-- npu="950" id5 -->
-- In <term>Ascend 950PR&950DT products</term> scenarios
+<!-- npu="950,960" id5 -->
+- In <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> scenarios
   - The quantization node must be Quantize or AscendQuantV2. Single-path or dual-path quantization is supported. For dual-path quantization, the two quantization nodes must have consistent types. Only the int8 quantization type is supported.
   - The data type of the input parameter x1 of AddLayerNorm is bf16, fp16, or fp32. The data types of other input parameters must be consistent with x1. The AddLayerNorm output has no mean or rstd.
   - When the quantization node is Quantize, the data type of its input parameter x must be consistent with the data type of the input parameter x1 of AddLayerNorm. The data type of its input parameter scale must be fp32 or consistent with the data type of the input parameter x1 of AddLayerNorm.
@@ -49,3 +49,7 @@ Scenario 3: On the <term>Ascend 950PR&950DT products</term> platform, fuse the A
 <!-- npu="950" id3 -->
 <term>Ascend 950PR&950DT products</term>
 <!-- end id3 -->
+
+<!-- npu="960" id7 -->
+<term>Ascend 960DT products</term>
+<!-- end id7 -->
