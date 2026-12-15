@@ -119,3 +119,46 @@ TEST_F(SoftplusGradTest, RandomInput1024) { RunSoftplusGradCase(1024, "random");
 TEST_F(SoftplusGradTest, RandomInput4096) { RunSoftplusGradCase(4096, "random"); }
 
 TEST_F(SoftplusGradTest, SpecialValues) { RunSoftplusGradCase(256, "special"); }
+
+TEST_F(SoftplusGradTest, HalfLargeDenominator)
+{
+    constexpr size_t count = 256;
+    constexpr size_t bytes = count * sizeof(half);
+    auto gradients = static_cast<half*>(AscendC::GmAlloc(bytes));
+    auto features = static_cast<half*>(AscendC::GmAlloc(bytes));
+    auto backprops = static_cast<half*>(AscendC::GmAlloc(bytes));
+    auto tiling = static_cast<BroadcastOneDimTilingDataAdvance*>(
+        AscendC::GmAlloc(sizeof(BroadcastOneDimTilingDataAdvance)));
+    if (!gradients || !features || !backprops || !tiling) {
+        for (auto buffer : std::array<void*, 4>{gradients, features, backprops, tiling}) {
+            if (buffer) {
+                AscendC::GmFree(buffer);
+            }
+        }
+        FAIL() << "Failed to allocate SoftplusGrad FP16 test buffers";
+    }
+    *tiling = {};
+    tiling->dimLen = count;
+    tiling->tileNum = 1024;
+    tiling->blockNum = 1;
+    for (size_t i = 0; i < count; ++i) {
+        gradients[i] = i % 2 == 0 ? -32768.0f : 32768.0f;
+        features[i] = i % 2 == 0 ? -16.0f : -12.0f;
+    }
+    auto kernel = [](GM_ADDR grad, GM_ADDR feat, GM_ADDR out, GM_ADDR data) {
+        using Dag = SoftplusGradDag<half>::OpDag;
+        BroadcastSch<202, Dag> sch(data);
+        sch.Process(grad, feat, out);
+    };
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(kernel, 1, reinterpret_cast<GM_ADDR>(gradients), reinterpret_cast<GM_ADDR>(features),
+                reinterpret_cast<GM_ADDR>(backprops), reinterpret_cast<GM_ADDR>(tiling));
+    for (size_t i = 0; i < count; ++i) {
+        float expected = static_cast<float>(gradients[i]) / (1.0f + std::exp(-static_cast<float>(features[i])));
+        EXPECT_NEAR(static_cast<float>(backprops[i]), expected, std::abs(expected) * 1.0e-3f) << i;
+    }
+    AscendC::GmFree(gradients);
+    AscendC::GmFree(features);
+    AscendC::GmFree(backprops);
+    AscendC::GmFree(tiling);
+}

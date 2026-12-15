@@ -27,7 +27,7 @@ constexpr int CastModeFromFloat = 1;
 template <typename U>
 struct SoftplusGradDag {
     using ConstNegOne = MAKE_CONST(float, -1);
-    using ConstOne = MAKE_CONST(U, 1);
+    using ConstOne = MAKE_CONST(float, 1);
 
     using OpCopyInGrads = Bind<Vec::CopyInBrc<U>, Placeholder::In0<U>>;
     using OpCopyInFeats = Bind<Vec::CopyInBrc<U>, Placeholder::In1<U>>;
@@ -36,9 +36,8 @@ struct SoftplusGradDag {
     using OpFeatF32 = Bind<Vec::Cast<float, U, CastModeToFloat>, OpCopyInFeats>;
     using OpNegFeat = Bind<Vec::Muls<float>, OpFeatF32, ConstNegOne>;
     using OpExpF32 = Bind<Vec::Exp<float>, OpNegFeat>;
-    using OpExpU = Bind<Vec::Cast<U, float, CastModeFromFloat>, OpExpF32>;
-    using OpDenomU = Bind<Vec::Adds<U>, OpExpU, ConstOne>;
-    using OpDenomF32 = Bind<Vec::Cast<float, U, CastModeToFloat>, OpDenomU>;
+    // Narrowing exp(-x) to FP16 can overflow even when the final gradient is representable.
+    using OpDenomF32 = Bind<Vec::Adds<float>, OpExpF32, ConstOne>;
     using OpResultF32 = Bind<Vec::DivHighPrecision<float>, OpGradF32, OpDenomF32>;
     using OpResult = Bind<Vec::Cast<U, float, CastModeFromFloat>, OpResultF32>;
 
