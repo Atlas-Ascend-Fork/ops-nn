@@ -85,6 +85,8 @@ English | [简体中文](./README.md)
 - Zero-length dimensions are supported: when a non-reduced dimension is 0, the output is an empty tensor of the corresponding shape; when a reduced dimension is 0, the corresponding output elements are 0.
 - Dynamic shapes (the graph describes a shape containing -1, an unknown dimension) and dynamic ranks (the graph describes a shape of [-2], an unknown number of dimensions) are supported.
 - The data type of y is the same as x. When x is INT32, the output is still INT32 (no implicit type promotion), and the caller must ensure that the intermediate accumulation does not overflow.
+- When x is INT32, the sum of squares is accumulated exactly in int64, and the result equals the square root of the exact sum of squares rounded down. When the sum of squares reaches 2^62 or above, the result exceeds the int32 range and the output is INT32_MAX (provided that the sum of squares itself does not overflow; see the previous item).
+- When x is FLOAT, the sum of squares is accumulated in float32 and the square root is correctly rounded (round to nearest, ties to even). The deviation from the exact value comes from the rounding error of the float32 accumulation.
 
 ## Invocation Description
 

@@ -23,7 +23,7 @@
  * 4 dtype 路径（编译期 if constexpr 分发）：
  *   fp16 / bf16：LoadAlign DIST_UNPACK_B16 + Cast→fp32 / fp32→Cast + StoreAlign DIST_PACK_B32
  *   fp32：     LoadAlign / StoreAlign 直通
- *   int32：    LoadAlign + Cast→fp32 / fp32→Cast(trunc) + StoreAlign
+ *   int32：    Cast→int64 后平方，平方和用 int64 精确累加；整数部分由整数比较确定后截断，结果与精确值一致
  */
 #ifndef OPS_NORM_EUCLIDEAN_NORM_H_
 #define OPS_NORM_EUCLIDEAN_NORM_H_
@@ -44,7 +44,13 @@ constexpr uint32_t kVlBytes = Ops::Base::GetVRegSize(); // VL = 256B
 constexpr uint32_t kRepF32 = kVlBytes / sizeof(float);  // = 64
 constexpr uint16_t kRepF32U = static_cast<uint16_t>(kRepF32);
 constexpr uint32_t kBlockBytes = Ops::Base::GetUbBlockSize(); // 32B
-constexpr uint32_t kBlockF32 = kBlockBytes / sizeof(float);   // = 8
+// int32 精确开方每个输出元素占用的字节数（15 个 int64 缓冲区、比较掩码、fp32 估计值）
+constexpr int64_t kSqrtBytesPerElem = 15 * 8 + 5 + 4;
+// int32 精确开方工作区的最小元素数（int64）：至少放得下一个 32 元素的块
+constexpr int64_t kSqrtMinWorkElems = kSqrtBytesPerElem * 32 / 8;
+static_assert(kSqrtWorkUbBytes / static_cast<int64_t>(sizeof(int64_t)) >= kSqrtMinWorkElems,
+              "the fallback buffer of ExactSqrtI32Post must hold at least one 32-element block");
+constexpr uint32_t kBlockF32 = kBlockBytes / sizeof(float); // = 8
 
 constexpr AscendC::Reg::CastTrait kCastTraitToFp32{AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::UNKNOWN,
                                                    AscendC::Reg::MaskMergeMode::ZEROING, AscendC::RoundMode::CAST_NONE};
@@ -56,6 +62,9 @@ constexpr AscendC::Reg::CastTrait kCastTraitFromFp32Fp16{AscendC::Reg::RegLayout
 constexpr AscendC::Reg::CastTrait kCastTraitFromFp32Int32{AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::NO_SAT,
                                                           AscendC::Reg::MaskMergeMode::ZEROING,
                                                           AscendC::RoundMode::CAST_TRUNC};
+
+constexpr AscendC::Reg::SqrtSpecificMode kSqrtExactFp32{AscendC::Reg::MaskMergeMode::ZEROING, false,
+                                                        AscendC::SqrtAlgo::PRECISION_0ULP_FTZ_FALSE};
 
 // ─── __simd_vf__ 函数（asc_vf_call 调用目标）───
 
@@ -90,47 +99,53 @@ __simd_vf__ inline void CastSquareVfImpl(__ubuf__ DType* src, __ubuf__ float* ds
     }
 }
 
-__simd_vf__ inline void ClearChunkExtTailRVfImpl(__ubuf__ float* base, uint32_t extStart, uint32_t aStride,
+template <typename ComputeT>
+__simd_vf__ inline void ClearChunkExtTailRVfImpl(__ubuf__ ComputeT* base, uint32_t extStart, uint32_t aStride,
                                                  uint32_t extLanes, uint16_t aU16, uint16_t repPerA)
 {
-    AscendC::Reg::RegTensor<float> idReg;
-    AscendC::Reg::Duplicate(idReg, 0.0f);
+    constexpr uint32_t kRepVf = kVlBytes / sizeof(ComputeT);
+    AscendC::Reg::RegTensor<ComputeT> idReg;
+    AscendC::Reg::Duplicate(idReg, static_cast<ComputeT>(0));
 
     for (uint16_t a = 0; a < aU16; ++a) {
         int32_t aOff = static_cast<int32_t>(a) * static_cast<int32_t>(aStride);
         uint32_t remaining = extLanes;
         for (uint16_t r = 0; r < repPerA; ++r) {
             int32_t off = aOff + static_cast<int32_t>(extStart) +
-                          static_cast<int32_t>(r) * static_cast<int32_t>(kRepF32);
-            auto mask = AscendC::Reg::UpdateMask<float>(remaining);
+                          static_cast<int32_t>(r) * static_cast<int32_t>(kRepVf);
+            auto mask = AscendC::Reg::UpdateMask<ComputeT>(remaining);
             AscendC::Reg::StoreAlign(base + off, idReg, mask);
         }
     }
 }
 
-__simd_vf__ inline void ClearChunkExtTailAVfImpl(__ubuf__ float* base, uint32_t startElem, uint32_t totalClear,
+template <typename ComputeT>
+__simd_vf__ inline void ClearChunkExtTailAVfImpl(__ubuf__ ComputeT* base, uint32_t startElem, uint32_t totalClear,
                                                  uint16_t repCount)
 {
-    AscendC::Reg::RegTensor<float> idReg;
-    AscendC::Reg::Duplicate(idReg, 0.0f);
+    constexpr uint32_t kRepVf = kVlBytes / sizeof(ComputeT);
+    AscendC::Reg::RegTensor<ComputeT> idReg;
+    AscendC::Reg::Duplicate(idReg, static_cast<ComputeT>(0));
     AscendC::Reg::MaskReg mask;
     uint32_t remaining = totalClear;
     for (uint16_t i = 0; i < repCount; ++i) {
-        int32_t off = static_cast<int32_t>(startElem) + static_cast<int32_t>(i) * static_cast<int32_t>(kRepF32);
-        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        int32_t off = static_cast<int32_t>(startElem) + static_cast<int32_t>(i) * static_cast<int32_t>(kRepVf);
+        mask = AscendC::Reg::UpdateMask<ComputeT>(remaining);
         AscendC::Reg::StoreAlign(base + off, idReg, mask);
     }
 }
 
-__simd_vf__ inline void MergeTmpBufVfImpl(__ubuf__ float* p0, __ubuf__ float* p1, uint32_t totalElems,
+template <typename ComputeT>
+__simd_vf__ inline void MergeTmpBufVfImpl(__ubuf__ ComputeT* p0, __ubuf__ ComputeT* p1, uint32_t totalElems,
                                           uint16_t repeatTime)
 {
-    AscendC::Reg::RegTensor<float> aReg, bReg;
+    constexpr uint32_t kRepVf = kVlBytes / sizeof(ComputeT);
+    AscendC::Reg::RegTensor<ComputeT> aReg, bReg;
     AscendC::Reg::MaskReg mask;
     uint32_t remaining = totalElems;
     for (uint16_t i = 0; i < repeatTime; ++i) {
-        int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepF32);
-        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepVf);
+        mask = AscendC::Reg::UpdateMask<ComputeT>(remaining);
         AscendC::Reg::LoadAlign(aReg, p0 + off);
         AscendC::Reg::LoadAlign(bReg, p1 + off);
         AscendC::Reg::Add(aReg, aReg, bReg, mask);
@@ -138,29 +153,33 @@ __simd_vf__ inline void MergeTmpBufVfImpl(__ubuf__ float* p0, __ubuf__ float* p1
     }
 }
 
-__simd_vf__ inline void ClearCacheTreeVfImpl(__ubuf__ float* base, uint32_t totalElems, uint16_t repeatTime)
+template <typename ComputeT>
+__simd_vf__ inline void ClearCacheTreeVfImpl(__ubuf__ ComputeT* base, uint32_t totalElems, uint16_t repeatTime)
 {
-    AscendC::Reg::RegTensor<float> zReg;
-    AscendC::Reg::Duplicate(zReg, 0.0f);
+    constexpr uint32_t kRepVf = kVlBytes / sizeof(ComputeT);
+    AscendC::Reg::RegTensor<ComputeT> zReg;
+    AscendC::Reg::Duplicate(zReg, static_cast<ComputeT>(0));
     AscendC::Reg::MaskReg mask;
     uint32_t remaining = totalElems;
     for (uint16_t i = 0; i < repeatTime; ++i) {
-        int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepF32);
-        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepVf);
+        mask = AscendC::Reg::UpdateMask<ComputeT>(remaining);
         AscendC::Reg::StoreAlign(base + off, zReg, mask);
     }
 }
 
-__simd_vf__ inline void DoCachingVfImpl(__ubuf__ float* srcPtr, __ubuf__ float* cachePtr, uint32_t laneN,
+template <typename ComputeT>
+__simd_vf__ inline void DoCachingVfImpl(__ubuf__ ComputeT* srcPtr, __ubuf__ ComputeT* cachePtr, uint32_t laneN,
                                         uint32_t levelStride, int32_t levelOff, uint16_t repeatTime,
                                         uint16_t cacheLvlU16)
 {
-    AscendC::Reg::RegTensor<float> aReg, bReg;
+    constexpr uint32_t kRepVf = kVlBytes / sizeof(ComputeT);
+    AscendC::Reg::RegTensor<ComputeT> aReg, bReg;
     AscendC::Reg::MaskReg mask;
     uint32_t remaining = laneN;
     for (uint16_t i = 0; i < repeatTime; ++i) {
-        int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepF32);
-        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepVf);
+        mask = AscendC::Reg::UpdateMask<ComputeT>(remaining);
 
         AscendC::Reg::LoadAlign(aReg, srcPtr + off);
 
@@ -170,6 +189,22 @@ __simd_vf__ inline void DoCachingVfImpl(__ubuf__ float* srcPtr, __ubuf__ float* 
             AscendC::Reg::Add(aReg, aReg, bReg, mask);
         }
         AscendC::Reg::StoreAlign(cachePtr + levelOff + off, aReg, mask);
+    }
+}
+
+// int32 输入专用：平方。数据已由 Cast 转成 int64 存放在 tmpBuf 槽位，这里原地做 int64 乘法
+__simd_vf__ inline void SquareI64VfImpl(__ubuf__ int64_t* data, uint32_t totalElems, uint16_t repeatTime)
+{
+    constexpr uint32_t kRepVf = kVlBytes / sizeof(int64_t);
+    AscendC::Reg::RegTensor<int64_t> aReg;
+    AscendC::Reg::MaskReg mask;
+    uint32_t remaining = totalElems;
+    for (uint16_t i = 0; i < repeatTime; ++i) {
+        int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepVf);
+        mask = AscendC::Reg::UpdateMask<int64_t>(remaining);
+        AscendC::Reg::LoadAlign(aReg, data + off);
+        AscendC::Reg::Mul(aReg, aReg, aReg, mask);
+        AscendC::Reg::StoreAlign(data + off, aReg, mask);
     }
 }
 
@@ -187,7 +222,11 @@ __simd_vf__ inline void PostElewiseVfImpl(__ubuf__ float* rootPtr, __ubuf__ DTyp
         mask = AscendC::Reg::UpdateMask<float>(remaining);
 
         AscendC::Reg::LoadAlign(f32Reg, rootPtr + off);
-        AscendC::Reg::Sqrt(f32Reg, f32Reg, mask);
+        if constexpr (IsFp32) {
+            AscendC::Reg::Sqrt<float, &kSqrtExactFp32>(f32Reg, f32Reg, mask);
+        } else {
+            AscendC::Reg::Sqrt(f32Reg, f32Reg, mask);
+        }
 
         if constexpr (IsFp32) {
             AscendC::Reg::StoreAlign(outPtr + off, f32Reg, mask);
@@ -217,7 +256,11 @@ __simd_vf__ inline void Phase2PostElewiseVfImpl(__ubuf__ float* srcPtr, __ubuf__
         mask = AscendC::Reg::UpdateMask<float>(remaining);
 
         AscendC::Reg::LoadAlign(f32Reg, srcPtr + off);
-        AscendC::Reg::Sqrt(f32Reg, f32Reg, mask);
+        if constexpr (IsFp32) {
+            AscendC::Reg::Sqrt<float, &kSqrtExactFp32>(f32Reg, f32Reg, mask);
+        } else {
+            AscendC::Reg::Sqrt(f32Reg, f32Reg, mask);
+        }
 
         if constexpr (IsFp32) {
             AscendC::Reg::StoreAlign(dstPtr + off, f32Reg, mask);
@@ -245,12 +288,16 @@ template <typename DType, bool isTailR>
 class EuclideanNormKernel {
 public:
     using D_T = DType;
-    using ComputeT = float;
+    // 中间计算类型：int32 输入用 int64 精确累加平方和，其余 dtype 沿用 fp32
+    using ComputeT = std::conditional_t<std::is_same_v<DType, int32_t>, int64_t, float>;
 
     static constexpr bool kIsFp32 = std::is_same_v<D_T, float>;
     static constexpr bool kIsInt32 = std::is_same_v<D_T, int32_t>;
     static constexpr bool kIsB16 = (sizeof(D_T) == 2); // fp16 / bf16
     static constexpr bool kNeedCast = !kIsFp32;
+    // 计算类型的向量参数（fp32：每重复 64 个元素、每块 8 个元素；int64：每重复 32 个元素、每块 4 个元素）
+    static constexpr uint16_t kRepC = static_cast<uint16_t>(kVlBytes / sizeof(ComputeT));
+    static constexpr uint32_t kBlockC = kBlockBytes / sizeof(ComputeT);
 
     __aicore__ inline EuclideanNormKernel() {}
 
@@ -289,6 +336,9 @@ private:
     __aicore__ inline void ReduceRPattern();
     __aicore__ inline void ClearCacheTreeVf();
     __aicore__ inline void DoCachingVf(uint16_t cacheID);
+    __aicore__ inline void ExactSqrtI32Post(const AscendC::LocalTensor<ComputeT>& sums, int64_t count,
+                                            const AscendC::LocalTensor<D_T>& out,
+                                            const AscendC::LocalTensor<ComputeT>& work);
 
     // ─── 辅助 ───
     __aicore__ inline int32_t LastAAxis() const;
@@ -328,7 +378,7 @@ private:
     int64_t preReduceUbSize_ = 0;  // = tilingData.preReduceUbSize，Phase 2 kernel 侧反推 aUbFactor 用
     int64_t postReduceUbSize_ = 0; // = tilingData.postReduceUbSize
     int64_t tmpSlotElems_ = 0;
-    int64_t cacheBufElems_ = 0; // = cacheBufUbSize / sizeof(float)，用于 ClearCacheTreeVf
+    int64_t cacheBufElems_ = 0; // = cacheBufUbSize / sizeof(ComputeT)，用于 ClearCacheTreeVf
 
     // 输出端 stride（A 轴 dense 排列）
     int64_t outStride_[MAX_PATTERN_RANK] = {0};
@@ -341,11 +391,12 @@ private:
     TBuf<QuePosition::VECCALC> tmpBuf_;
     TBuf<QuePosition::VECCALC> cacheBuf_;
     TQue<QuePosition::VECOUT, 1> outQue_;
+    TBuf<QuePosition::VECCALC> sqrtBuf_; // 仅 int32：精确开方的兜底工作区
 
     // ─── group 模板 ───
-    GlobalTensor<float> wsGm_; // workspace GM 基址（fp32，Phase 1 写、Phase 2 读）
-    int64_t rGroupCnt_ = 0;    // Phase 1 分组数 = Phase 2 workspace R 维
-    int64_t aTotal_ = 0;       // ∏ 所有 A 轴 axisShape（workspace 列数）
+    GlobalTensor<ComputeT> wsGm_; // workspace GM 基址（计算类型，Phase 1 写、Phase 2 读）
+    int64_t rGroupCnt_ = 0;       // Phase 1 分组数 = Phase 2 workspace R 维
+    int64_t aTotal_ = 0;          // ∏ 所有 A 轴 axisShape（workspace 列数）
 };
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -487,8 +538,8 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::Init(GM_ADDR x, GM_A
     rLoopCntTotal_ = td->rLoopCntTotal;
     preReduceUbSize_ = td->preReduceUbSize;
     postReduceUbSize_ = td->postReduceUbSize;
-    tmpSlotElems_ = td->tmpBufUbSize / static_cast<int64_t>(sizeof(float));
-    cacheBufElems_ = td->cacheBufUbSize / static_cast<int64_t>(sizeof(float));
+    tmpSlotElems_ = td->tmpBufUbSize / static_cast<int64_t>(sizeof(ComputeT));
+    cacheBufElems_ = td->cacheBufUbSize / static_cast<int64_t>(sizeof(ComputeT));
 
     bisectionPos_ = static_cast<int64_t>(FindNearestPower2(static_cast<uint64_t>(rLoopCntTotal_)));
     bisectionTail_ = rLoopCntTotal_ - bisectionPos_;
@@ -512,6 +563,9 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::Init(GM_ADDR x, GM_A
     pipe_.InitBuffer(tmpBuf_, td->tmpBufUbSize * 2);
     pipe_.InitBuffer(cacheBuf_, td->cacheBufUbSize);
     pipe_.InitBuffer(outQue_, /*bufNum=*/1, td->postReduceUbSize);
+    if constexpr (kIsInt32) {
+        pipe_.InitBuffer(sqrtBuf_, kSqrtWorkUbBytes);
+    }
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -877,18 +931,26 @@ template <typename DType, bool isTailR>
 __aicore__ inline void EuclideanNormKernel<DType, isTailR>::CastSquareVf(AscendC::LocalTensor<D_T>& preIn,
                                                                          uint32_t slot)
 {
-    auto tmpAll = tmpBuf_.Get<float>();
+    auto tmpAll = tmpBuf_.Get<ComputeT>();
     auto tmpSlot = tmpAll[static_cast<int32_t>(slot) * static_cast<int32_t>(tmpSlotElems_)];
 
     __ubuf__ D_T* srcPtr = reinterpret_cast<__ubuf__ D_T*>(preIn.GetPhyAddr());
-    __ubuf__ float* dstPtr = reinterpret_cast<__ubuf__ float*>(tmpSlot.GetPhyAddr());
 
     // 整个 UB tile 元素数（按 padded 占用 —— rUbFactorAlign 覆盖 rSplit==lastR 时的 burst tail pad）
     const uint32_t totalElems = static_cast<uint32_t>(aUbFactorAlign_ * innerAProdAlign_ * rUbFactorAlign_ *
                                                       innerRProdAlign_);
-    const uint16_t repeatTime = static_cast<uint16_t>((totalElems + kRepF32U - 1) / kRepF32U);
+    if constexpr (kIsInt32) {
+        // int32 → int64（逐元素 1:1 对应）→ 原地平方：平方和全程用 int64 精确累加
+        __ubuf__ ComputeT* dstPtr = reinterpret_cast<__ubuf__ ComputeT*>(tmpSlot.GetPhyAddr());
+        Cast(tmpSlot, preIn, RoundMode::CAST_NONE, totalElems);
+        const uint16_t repeatTime = static_cast<uint16_t>((totalElems + kRepC - 1) / kRepC);
+        asc_vf_call<SquareI64VfImpl>(dstPtr, totalElems, repeatTime);
+    } else {
+        __ubuf__ float* dstPtr = reinterpret_cast<__ubuf__ float*>(tmpSlot.GetPhyAddr());
+        const uint16_t repeatTime = static_cast<uint16_t>((totalElems + kRepC - 1) / kRepC);
 
-    asc_vf_call<CastSquareVfImpl<D_T>>(srcPtr, dstPtr, totalElems, repeatTime);
+        asc_vf_call<CastSquareVfImpl<D_T>>(srcPtr, dstPtr, totalElems, repeatTime);
+    }
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -913,9 +975,9 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::ClearChunkExtensionV
         return;
     }
 
-    auto tmpAll = tmpBuf_.Get<float>();
+    auto tmpAll = tmpBuf_.Get<ComputeT>();
     auto tmpSlot = tmpAll[static_cast<int32_t>(slot) * static_cast<int32_t>(tmpSlotElems_)];
-    __ubuf__ float* base = reinterpret_cast<__ubuf__ float*>(tmpSlot.GetPhyAddr());
+    __ubuf__ ComputeT* base = reinterpret_cast<__ubuf__ ComputeT*>(tmpSlot.GetPhyAddr());
 
     if constexpr (isTailR) {
         // EuclideanNorm 满足 fast path：pre_elewise = square, pad_value = 0, identity = 0
@@ -926,24 +988,27 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::ClearChunkExtensionV
         const uint32_t aBundleEntries = static_cast<uint32_t>(aUbFactorAlign_ * innerAProdAlign_);
         const uint32_t innerRPA = static_cast<uint32_t>(innerRProdAlign_);
         const uint32_t rLenInner = static_cast<uint32_t>(rLen) * innerRPA;
-        const uint32_t extStart = (rLenInner + kBlockF32 - 1) / kBlockF32 * kBlockF32; // CeilAlign 到 fp32 block
-        const uint32_t aStride = static_cast<uint32_t>(rUbFactorAlign_) * innerRPA;    // padded UB 步距
+        // DataCopyPad 的行尾补齐按 D_T 的块大小计（计算元素与 D_T 元素 1:1 对应），起点按该边界对齐
+        const uint32_t bsDt = kBlockBytes / static_cast<uint32_t>(sizeof(D_T));
+        const uint32_t extStart = (rLenInner + bsDt - 1) / bsDt * bsDt;
+        const uint32_t aStride = static_cast<uint32_t>(rUbFactorAlign_) * innerRPA; // padded UB 步距
         if (extStart >= aStride) {
             return; // head 已覆盖所有 pad lane，无 tail 需清
         }
         const uint32_t extLanes = aStride - extStart;
-        const uint32_t repPerA = (extLanes + kRepF32 - 1) / kRepF32;
+        const uint32_t repPerA = (extLanes + kRepC - 1) / kRepC;
         const uint16_t aU16 = static_cast<uint16_t>(aBundleEntries);
 
-        asc_vf_call<ClearChunkExtTailRVfImpl>(base, extStart, aStride, extLanes, aU16, static_cast<uint16_t>(repPerA));
+        asc_vf_call<ClearChunkExtTailRVfImpl<ComputeT>>(base, extStart, aStride, extLanes, aU16,
+                                                        static_cast<uint16_t>(repPerA));
     } else {
         // tail-A：rSplit 在 UB 最外层，单段连续清零
         const uint32_t cellElems = static_cast<uint32_t>(aUbFactorAlign_ * innerAProdAlign_ * innerRProdAlign_);
         const uint32_t startElem = static_cast<uint32_t>(rLen) * cellElems;
         const uint32_t totalClear = (static_cast<uint32_t>(rUbFactor_) - static_cast<uint32_t>(rLen)) * cellElems;
-        const uint32_t repCount = (totalClear + kRepF32 - 1) / kRepF32;
+        const uint32_t repCount = (totalClear + kRepC - 1) / kRepC;
 
-        asc_vf_call<ClearChunkExtTailAVfImpl>(base, startElem, totalClear, static_cast<uint16_t>(repCount));
+        asc_vf_call<ClearChunkExtTailAVfImpl<ComputeT>>(base, startElem, totalClear, static_cast<uint16_t>(repCount));
     }
 }
 
@@ -953,15 +1018,15 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::ClearChunkExtensionV
 template <typename DType, bool isTailR>
 __aicore__ inline void EuclideanNormKernel<DType, isTailR>::MergeTmpBufVf()
 {
-    auto tmpAll = tmpBuf_.Get<float>();
-    __ubuf__ float* p0 = reinterpret_cast<__ubuf__ float*>(tmpAll.GetPhyAddr());
-    __ubuf__ float* p1 = p0 + tmpSlotElems_;
+    auto tmpAll = tmpBuf_.Get<ComputeT>();
+    __ubuf__ ComputeT* p0 = reinterpret_cast<__ubuf__ ComputeT*>(tmpAll.GetPhyAddr());
+    __ubuf__ ComputeT* p1 = p0 + tmpSlotElems_;
 
     const uint32_t totalElems = static_cast<uint32_t>(aUbFactorAlign_ * innerAProdAlign_ * rUbFactorAlign_ *
                                                       innerRProdAlign_);
-    const uint16_t repeatTime = static_cast<uint16_t>((totalElems + kRepF32U - 1) / kRepF32U);
+    const uint16_t repeatTime = static_cast<uint16_t>((totalElems + kRepC - 1) / kRepC);
 
-    asc_vf_call<MergeTmpBufVfImpl>(p0, p1, totalElems, repeatTime);
+    asc_vf_call<MergeTmpBufVfImpl<ComputeT>>(p0, p1, totalElems, repeatTime);
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -975,7 +1040,7 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::MergeTmpBufVf()
 template <typename DType, bool isTailR>
 __aicore__ inline void EuclideanNormKernel<DType, isTailR>::ReduceRPattern()
 {
-    auto tmpAll = tmpBuf_.Get<float>();
+    auto tmpAll = tmpBuf_.Get<ComputeT>();
     auto src = tmpAll;
     auto dst = tmpAll[static_cast<int32_t>(tmpSlotElems_)];
 
@@ -985,12 +1050,12 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::ReduceRPattern()
 
     if constexpr (isTailR) {
         uint32_t srcShape[2] = {aBundle, rBundle};
-        AscendC::ReduceSum<float, AscendC::Pattern::Reduce::AR, /*isReuseSource=*/true>(dst, src, srcShape,
-                                                                                        /*srcInnerPad=*/true);
+        AscendC::ReduceSum<ComputeT, AscendC::Pattern::Reduce::AR, /*isReuseSource=*/true>(dst, src, srcShape,
+                                                                                           /*srcInnerPad=*/true);
     } else {
         uint32_t srcShape[2] = {rBundle, aBundle};
-        AscendC::ReduceSum<float, AscendC::Pattern::Reduce::RA, /*isReuseSource=*/true>(dst, src, srcShape,
-                                                                                        /*srcInnerPad=*/true);
+        AscendC::ReduceSum<ComputeT, AscendC::Pattern::Reduce::RA, /*isReuseSource=*/true>(dst, src, srcShape,
+                                                                                           /*srcInnerPad=*/true);
     }
 }
 
@@ -1000,11 +1065,11 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::ReduceRPattern()
 template <typename DType, bool isTailR>
 __aicore__ inline void EuclideanNormKernel<DType, isTailR>::ClearCacheTreeVf()
 {
-    __ubuf__ float* base = reinterpret_cast<__ubuf__ float*>(cacheBuf_.Get<float>().GetPhyAddr());
+    __ubuf__ ComputeT* base = reinterpret_cast<__ubuf__ ComputeT*>(cacheBuf_.Get<ComputeT>().GetPhyAddr());
     const uint32_t totalElems = static_cast<uint32_t>(cacheBufElems_);
-    const uint16_t repeatTime = static_cast<uint16_t>((totalElems + kRepF32U - 1) / kRepF32U);
+    const uint16_t repeatTime = static_cast<uint16_t>((totalElems + kRepC - 1) / kRepC);
 
-    asc_vf_call<ClearCacheTreeVfImpl>(base, totalElems, repeatTime);
+    asc_vf_call<ClearCacheTreeVfImpl<ComputeT>>(base, totalElems, repeatTime);
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -1014,18 +1079,18 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::ClearCacheTreeVf()
 template <typename DType, bool isTailR>
 __aicore__ inline void EuclideanNormKernel<DType, isTailR>::DoCachingVf(uint16_t cacheID)
 {
-    auto tmpAll = tmpBuf_.Get<float>();
-    __ubuf__ float* srcPtr = reinterpret_cast<__ubuf__ float*>(
+    auto tmpAll = tmpBuf_.Get<ComputeT>();
+    __ubuf__ ComputeT* srcPtr = reinterpret_cast<__ubuf__ ComputeT*>(
         tmpAll[static_cast<int32_t>(tmpSlotElems_)].GetPhyAddr());
-    __ubuf__ float* cachePtr = reinterpret_cast<__ubuf__ float*>(cacheBuf_.Get<float>().GetPhyAddr());
+    __ubuf__ ComputeT* cachePtr = reinterpret_cast<__ubuf__ ComputeT*>(cacheBuf_.Get<ComputeT>().GetPhyAddr());
 
     const uint32_t laneN = static_cast<uint32_t>(aUbFactorAlign_ * innerAProdAlign_);
-    const uint32_t levelStride = (laneN + kBlockF32 - 1) / kBlockF32 * kBlockF32;
+    const uint32_t levelStride = (laneN + kBlockC - 1) / kBlockC * kBlockC;
     const int32_t levelOff = static_cast<int32_t>(cacheID) * static_cast<int32_t>(levelStride);
-    const uint16_t repeatTime = static_cast<uint16_t>((laneN + kRepF32U - 1) / kRepF32U);
+    const uint16_t repeatTime = static_cast<uint16_t>((laneN + kRepC - 1) / kRepC);
     const uint16_t cacheLvlU16 = cacheID;
 
-    asc_vf_call<DoCachingVfImpl>(srcPtr, cachePtr, laneN, levelStride, levelOff, repeatTime, cacheLvlU16);
+    asc_vf_call<DoCachingVfImpl<ComputeT>>(srcPtr, cachePtr, laneN, levelStride, levelOff, repeatTime, cacheLvlU16);
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -1035,18 +1100,134 @@ template <typename DType, bool isTailR>
 __aicore__ inline void EuclideanNormKernel<DType, isTailR>::PostElewise(int64_t aLen)
 {
     const uint32_t laneN = static_cast<uint32_t>(aUbFactorAlign_ * innerAProdAlign_);
-    const uint32_t levelStride = (laneN + kBlockF32 - 1) / kBlockF32 * kBlockF32;
+    const uint32_t levelStride = (laneN + kBlockC - 1) / kBlockC * kBlockC;
     const int32_t rootOff = static_cast<int32_t>(cacheCount_ - 1) * static_cast<int32_t>(levelStride);
 
-    __ubuf__ float* rootPtr = reinterpret_cast<__ubuf__ float*>(cacheBuf_.Get<float>().GetPhyAddr()) + rootOff;
-
     auto outLocal = outQue_.AllocTensor<D_T>();
-    __ubuf__ D_T* outPtr = reinterpret_cast<__ubuf__ D_T*>(outLocal.GetPhyAddr());
 
-    const uint16_t repeatTime = static_cast<uint16_t>((laneN + kRepF32U - 1) / kRepF32U);
+    if constexpr (kIsInt32) {
+        // int32：平方和是精确整数，整数部分由整数比较确定，结果与精确值截断一致。
+        // 此时归约已结束，tmpBuf 整体用作开方的中间量
+        ExactSqrtI32Post(cacheBuf_.Get<ComputeT>()[rootOff], static_cast<int64_t>(laneN), outLocal,
+                         tmpBuf_.Get<ComputeT>());
+    } else {
+        __ubuf__ ComputeT* rootPtr = reinterpret_cast<__ubuf__ ComputeT*>(cacheBuf_.Get<ComputeT>().GetPhyAddr()) +
+                                     rootOff;
+        __ubuf__ D_T* outPtr = reinterpret_cast<__ubuf__ D_T*>(outLocal.GetPhyAddr());
+        const uint16_t repeatTime = static_cast<uint16_t>((laneN + kRepF32U - 1) / kRepF32U);
 
-    asc_vf_call<PostElewiseVfImpl<D_T>>(rootPtr, outPtr, laneN, repeatTime);
+        asc_vf_call<PostElewiseVfImpl<D_T>>(rootPtr, outPtr, laneN, repeatTime);
+    }
     outQue_.EnQue(outLocal);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// ExactSqrtI32Post（仅 int32 输入）：平方和 S（int64 精确整数）→ floor(sqrt(S)) → int32
+//
+// fp32 开方只用来定出搜索区间 [r - 2048, r + 2047]（r 为估计值，下限取 0）：S < 2^62 时估计值与
+// floor(sqrt(S)) 的差远小于 2048，区间必然包含 floor(sqrt(S))；区间内用整数平方比较做 12 次二分。
+// S < 2^62（即结果可以用 int32 表示）时结果与精确值一致；S >= 2^62 时输出 INT32_MAX。
+//
+// 候选值 m 的平方不直接用 64 位乘法（它对大操作数不保证精确），而是把 m 拆成高 16 位 a 和低 16 位 b：
+//   m^2 = a^2 * 2^32 + 2ab * 2^16 + b^2
+// 三个乘积的操作数都小于 2^16、结果都小于 2^32，乘法是精确的；再用移位和加法拼成高、低各 32 位，
+// 与 S 的高、低 32 位比较。
+//
+// 只使用基本 API，按块处理。工作区在调用方给的 tmpBuf 区域和兜底缓冲区中取较大的一个。
+// int64 向量运算的地址必须 256B 对齐，所以块大小取 32 的整数倍，各缓冲区按块大小错开。
+// 每个输出元素预留 129 字节：15 个 int64 缓冲区、比较掩码（每 64 个元素 8 字节）、fp32 估计值。
+// ════════════════════════════════════════════════════════════════════════════
+template <typename DType, bool isTailR>
+__aicore__ inline void EuclideanNormKernel<DType, isTailR>::ExactSqrtI32Post(const AscendC::LocalTensor<ComputeT>& sums,
+                                                                             int64_t count,
+                                                                             const AscendC::LocalTensor<D_T>& out,
+                                                                             const AscendC::LocalTensor<ComputeT>& work)
+{
+    // 两块可用区域里取较大的，块大则循环次数少
+    const AscendC::LocalTensor<ComputeT> w = work.GetSize() > sqrtBuf_.Get<ComputeT>().GetSize() ?
+                                                 work :
+                                                 sqrtBuf_.Get<ComputeT>();
+    int64_t chunk = w.GetSize() * 8 / kSqrtBytesPerElem / 32 * 32;
+    chunk = chunk < count ? chunk : (count + 31) / 32 * 32;
+    const int64_t c = chunk;
+    const int64_t maskStride = (c / 8 + 31) / 32 * 32; // 每个比较掩码占用的字节数（每 64 个元素压成 8 字节）
+    auto lo = w;
+    auto hi = w[c];
+    auto mid = w[2 * c];
+    auto a = w[3 * c];
+    auto b = w[4 * c];
+    auto p = w[5 * c];
+    auto q = w[6 * c];
+    auto sHi = w[7 * c];
+    auto sLo = w[8 * c];
+    auto mask16 = w[9 * c];
+    auto mask32 = w[10 * c];
+    auto one = w[11 * c];
+    auto shift16 = w[12 * c];
+    auto shift32 = w[13 * c];
+    auto zero = w[14 * c];
+    auto m1 = w.template ReinterpretCast<uint8_t>()[120 * c];
+    auto m2 = w.template ReinterpretCast<uint8_t>()[120 * c + maskStride];
+    auto m3 = w.template ReinterpretCast<uint8_t>()[120 * c + 2 * maskStride];
+    auto f = w.template ReinterpretCast<float>()[30 * c + 2 * maskStride];
+
+    Duplicate(mask16, static_cast<ComputeT>(0xFFFF), c);
+    Duplicate(mask32, static_cast<ComputeT>(0xFFFFFFFF), c);
+    Duplicate(one, static_cast<ComputeT>(1), c);
+    Duplicate(shift16, static_cast<ComputeT>(16), c);
+    Duplicate(shift32, static_cast<ComputeT>(32), c);
+    Duplicate(zero, static_cast<ComputeT>(0), c);
+
+    for (int64_t off = 0; off < count; off += c) {
+        const int64_t n = (off + c < count) ? c : (count - off);
+        const int32_t maskCount = static_cast<int32_t>((n + 63) / 64 * 8);
+        auto s = sums[off];
+        auto d = out[off];
+        // S 的高、低 32 位
+        ShiftRight(sHi, s, shift32, n);
+        And(sLo, s, mask32, n);
+        // 1) fp32 估计 r；S >= 2^62 时结果超出 int32 范围，不在精确保证内，这里只限制估计值的范围
+        Cast(f, s, RoundMode::CAST_RINT, n);
+        Sqrt(f, f, n);
+        Mins(f, f, 2147483392.0f, n);
+        Cast(mid, f, RoundMode::CAST_TRUNC, n);
+        // 2) 搜索区间 [r - 2048, r + 2047]
+        Adds(hi, mid, static_cast<ComputeT>(-2048), n);
+        Max(lo, hi, zero, n);
+        Adds(hi, lo, static_cast<ComputeT>(4095), n);
+        // 3) 12 次二分：保留满足 mid^2 <= S 的最大 mid
+        for (int32_t k = 0; k < 12; ++k) {
+            Add(mid, lo, hi, n);
+            Adds(mid, mid, one, n);
+            ShiftRight(mid, mid, one, n);
+            // 候选值的平方：a = mid >> 16，b = mid & 0xFFFF
+            ShiftRight(a, mid, shift16, n);
+            And(b, mid, mask16, n);
+            Mul(p, a, b, n);              // ab
+            Mul(q, b, b, n);              // b^2
+            Mul(b, a, a, n);              // b := a^2
+            Add(p, p, p, n);              // 2ab
+            ShiftLeft(p, p, shift16, n);  // 2ab * 2^16
+            Add(p, p, q, n);              // 2ab * 2^16 + b^2
+            And(q, p, mask32, n);         // q := 平方的低 32 位
+            ShiftRight(p, p, shift32, n); // (2ab >> 16) + 进位
+            Add(b, b, p, n);              // b := 平方的高 32 位
+            // 平方 <= S 等价于：高 32 位 b < sHi，或 b == sHi 且低 32 位 q <= sLo
+            Compare(m1, b, sHi, AscendC::CMPMODE::LT, n);
+            Compare(m2, b, sHi, AscendC::CMPMODE::EQ, n);
+            Compare(m3, q, sLo, AscendC::CMPMODE::LE, n);
+            And(m3, m2, m3, maskCount);
+            Or(m3, m1, m3, maskCount);
+            Adds(q, mid, static_cast<ComputeT>(-1), n);                           // q = mid - 1
+            Select(p, m3, mid, lo, AscendC::SELMODE::VSEL_TENSOR_TENSOR_MODE, n); // p = 新的下界
+            Select(hi, m3, hi, q, AscendC::SELMODE::VSEL_TENSOR_TENSOR_MODE, n);  // hi = 新的上界
+            Add(lo, p, zero, n);
+        }
+        // 4) S >= 2^62 时结果超出 int32 范围，饱和到 INT32_MAX 后截断成 int32
+        Duplicate(a, static_cast<ComputeT>(2147483647), c);
+        Min(lo, lo, a, n);
+        Cast(d, lo, RoundMode::CAST_NONE, n);
+    }
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -1101,7 +1282,7 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::InitGroup(GM_ADDR x,
                                                                       const EuclideanNormTilingData* td)
 {
     Init(x, y, td); // 复用 normal 全套 UB/字段初始化
-    wsGm_.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(workspace));
+    wsGm_.SetGlobalBuffer(reinterpret_cast<__gm__ ComputeT*>(workspace));
     rGroupCnt_ = td->rGroupCnt; // 2D 网格的 R 分组数 = workspace 行数
 
     // aTotal_ = ∏ 所有 A 轴 axisShape = workspace 列数 = 输出元素总数
@@ -1280,23 +1461,23 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::Phase1OutputToWorksp
     // cache 树每层 levelStride 个 fp32，共 cacheCount 层，根在第 cacheCount-1 层
     int64_t bisectionPos = static_cast<int64_t>(FindNearestPower2(static_cast<uint64_t>(rCount)));
     int64_t cacheCount = static_cast<int64_t>(CalLog2(static_cast<uint64_t>(bisectionPos))) + 1;
-    int64_t laneN = aUbFactorAlign_ * innerAProdAlign_;                    // 每层有效 + padding 的 A 元素总数
-    int64_t levelStride = (laneN + kBlockF32 - 1) / kBlockF32 * kBlockF32; // CeilAlign 到 32B
-    int64_t rootOff = (cacheCount - 1) * levelStride;                      // 根地址 = cacheBuf 基址 + rootOff
+    int64_t laneN = aUbFactorAlign_ * innerAProdAlign_;              // 每层有效 + padding 的 A 元素总数
+    int64_t levelStride = (laneN + kBlockC - 1) / kBlockC * kBlockC; // CeilAlign 到 32B
+    int64_t rootOff = (cacheCount - 1) * levelStride;                // 根地址 = cacheBuf 基址 + rootOff
 
     // PipeV → MTE3 fence: cache 树所有 VF 写 (DoCachingVf/ReduceRPattern 等) 对 MTE3 可见
     event_t eventIdVToMte3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
     SetFlag<HardEvent::V_MTE3>(eventIdVToMte3);
     WaitFlag<HardEvent::V_MTE3>(eventIdVToMte3);
 
-    auto cacheLocal = cacheBuf_.Get<float>(); // LocalTensor<float>，引用 cacheBuf
+    auto cacheLocal = cacheBuf_.Get<ComputeT>(); // LocalTensor<ComputeT>，引用 cacheBuf
 
     // ── MTE3 CopyOut: cache 树根 → workspace ──
     // 参数模式与 CopyOut 完全一致，仅 sizeof(D_T) → sizeof(float)
     DataCopyExtParams ext;
     if constexpr (isTailR) {
         // tail-R: A bundle 在外层，无行尾 padding → 单 block 连续搬
-        ext.blockLen = static_cast<uint32_t>(aLen * innerAProd_ * static_cast<int64_t>(sizeof(float)));
+        ext.blockLen = static_cast<uint32_t>(aLen * innerAProd_ * static_cast<int64_t>(sizeof(ComputeT)));
         ext.blockCount = 1;
         ext.srcStride = 0;
     } else {
@@ -1305,18 +1486,18 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::Phase1OutputToWorksp
         const int64_t lastASize = axisShape_[lastA];
         if (aSplit_ == lastA) {
             // 单 A 轴 → 单 block
-            ext.blockLen = static_cast<uint32_t>(aLen * static_cast<int64_t>(sizeof(float)));
+            ext.blockLen = static_cast<uint32_t>(aLen * static_cast<int64_t>(sizeof(ComputeT)));
             ext.blockCount = 1;
             ext.srcStride = 0;
         } else {
             // 多 A 轴 bundle: 每 block = 最内 A 轴一行，blockCount = 总行数
-            ext.blockLen = static_cast<uint32_t>(lastASize * static_cast<int64_t>(sizeof(float)));
+            ext.blockLen = static_cast<uint32_t>(lastASize * static_cast<int64_t>(sizeof(ComputeT)));
             ext.blockCount = static_cast<uint16_t>(aLen * innerAProd_ / lastASize);
             // CopyIn 时 pad 的个数是按 DType 计算的。当前是float类型，pad 的个数不变，占用字节变多，所以 srcStride
             // 可能为0，也可能为1
             int64_t bsElem = kBlockBytes / static_cast<int64_t>(sizeof(DType));
             int64_t lastASizeAlign = ((lastASize + bsElem - 1) / bsElem) * bsElem;
-            ext.srcStride = (lastASizeAlign - lastASize) * static_cast<int64_t>(sizeof(float)) / kBlockBytes;
+            ext.srcStride = (lastASizeAlign - lastASize) * static_cast<int64_t>(sizeof(ComputeT)) / kBlockBytes;
         }
     }
 
@@ -1347,8 +1528,8 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::Phase2Process()
     // preInBuf 复用 Phase1 开 DB 的那个物理槽（单路 preReduceUbSize_ 字节）
     // R 全载: rUbFactor_p2 = rGroupCnt_
     // aUbFactor_p2 = preInBuf 单路 fp32 容量 / rGroupCnt_，floor，再 FloorAlign/CeilAlign + 三上界
-    const int64_t preInElems = preReduceUbSize_ / static_cast<int64_t>(sizeof(float));
-    constexpr int64_t BS_FP32 = kBlockBytes / static_cast<int64_t>(sizeof(float)); // = 8
+    const int64_t preInElems = preReduceUbSize_ / static_cast<int64_t>(sizeof(ComputeT));
+    constexpr int64_t BS_FP32 = kBlockBytes / static_cast<int64_t>(sizeof(ComputeT)); // = 8
 
     int64_t aUbFactorP2 = preInElems / rGroupCnt_; // floor
     if (aUbFactorP2 >= BS_FP32) {
@@ -1398,27 +1579,28 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::Phase2Process()
         // src: workspace[rGroupCnt_, aTotal_]，fp32
         // dst: preInBuf [rGroupCnt_, a_len_ub]，fp32 dense 排布，行间无 gap
         //      每行 a_len_ub 元素（a_len 有效 + rightPad 清零）
-        auto preInLocal = preInQue_.AllocTensor<float>();
+        auto preInLocal = preInQue_.AllocTensor<ComputeT>();
         {
             DataCopyExtParams ext;
             // blockLen:    每行搬 a_len 个 fp32 有效值 (字节)
             // blockCount: 搬 rGroupCnt_ 行（workspace 的 R 维）
-            ext.blockLen = static_cast<uint32_t>(a_len * static_cast<int64_t>(sizeof(float)));
+            ext.blockLen = static_cast<uint32_t>(a_len * static_cast<int64_t>(sizeof(ComputeT)));
             ext.blockCount = static_cast<uint16_t>(rGroupCnt_);
             // srcStride: workspace 行间 stride - blockLen = 下一行首与当前行尾的字节 gap
             //   workspace 每行 aTotal_ 个 fp32，gap = aTotal_*4 - a_len*4
-            ext.srcStride = static_cast<uint32_t>(aTotal_ * static_cast<int64_t>(sizeof(float)) -
+            ext.srcStride = static_cast<uint32_t>(aTotal_ * static_cast<int64_t>(sizeof(ComputeT)) -
                                                   static_cast<int64_t>(ext.blockLen));
             // dstStride=0: UB 内行间紧密排列，每行占 a_len_ub fp32，无额外 gap
             ext.dstStride = 0;
 
             // isPad=true, leftPad=0, rightPad=a_len_ub-a_len, padValue=0.0f(sum identity)
-            DataCopyPadExtParams<float> padParams{true, 0, static_cast<uint8_t>(a_len_ub - a_len), 0.0f};
+            DataCopyPadExtParams<ComputeT> padParams{true, 0, static_cast<uint8_t>(a_len_ub - a_len),
+                                                     static_cast<ComputeT>(0)};
 
             DataCopyPad(preInLocal, wsGm_[a_off], ext, padParams);
         }
         preInQue_.EnQue(preInLocal);
-        auto preInDeq = preInQue_.DeQue<float>();
+        auto preInDeq = preInQue_.DeQue<ComputeT>();
 
         // ── 3b) ReduceSum<fp32, RA, srcInnerPad=true> ──
         // Pattern RA: srcShape = {outerR, innerA} = {rGroupCnt_, a_len_ub}
@@ -1427,23 +1609,29 @@ __aicore__ inline void EuclideanNormKernel<DType, isTailR>::Phase2Process()
         //   硬件按 sum identity(0) 处理 pad 段，不影响有效结果
         // isReuseSource=true: 同 tmpBuf slot，复用 src 内存（dst 不可与 src 重叠）
         {
-            auto tmpAll = tmpBuf_.Get<float>();
+            auto tmpAll = tmpBuf_.Get<ComputeT>();
             uint32_t srcShape[2] = {static_cast<uint32_t>(rGroupCnt_), static_cast<uint32_t>(a_len_ub)};
-            ReduceSum<float, AscendC::Pattern::Reduce::RA, true>(tmpAll, preInDeq, srcShape, true);
+            ReduceSum<ComputeT, AscendC::Pattern::Reduce::RA, true>(tmpAll, preInDeq, srcShape, true);
         }
         preInQue_.FreeTensor(preInDeq); // Reduce 后立即释放，不等到循环末尾
 
         // ── 3c) Post-elewise: Sqrt(fp32) + Cast→D_T → outBuf → MTE3 CopyOut → yGm ──
         // 仅处理 a_len 个有效元素（跳过 UB 尾 padding a_len_ub - a_len）
         {
-            auto tmpSrc = tmpBuf_.Get<float>();
+            auto tmpSrc = tmpBuf_.Get<ComputeT>();
             auto outLocal = outQue_.AllocTensor<D_T>();
-            __ubuf__ float* srcPtr = reinterpret_cast<__ubuf__ float*>(tmpSrc.GetPhyAddr());
-            __ubuf__ D_T* dstPtr = reinterpret_cast<__ubuf__ D_T*>(outLocal.GetPhyAddr());
 
-            const uint16_t repeatTime = static_cast<uint16_t>((static_cast<uint32_t>(a_len) + kRepF32U - 1) / kRepF32U);
-
-            asc_vf_call<Phase2PostElewiseVfImpl<D_T>>(srcPtr, dstPtr, static_cast<uint32_t>(a_len), repeatTime);
+            if constexpr (kIsInt32) {
+                // tmpBuf 的另一个槽位（下标从 tmpSlotElems_ 起）用作开方的中间量
+                ExactSqrtI32Post(tmpSrc, static_cast<int64_t>(a_len), outLocal,
+                                 tmpBuf_.Get<ComputeT>()[static_cast<int32_t>(tmpSlotElems_)]);
+            } else {
+                __ubuf__ ComputeT* srcPtr = reinterpret_cast<__ubuf__ ComputeT*>(tmpSrc.GetPhyAddr());
+                __ubuf__ D_T* dstPtr = reinterpret_cast<__ubuf__ D_T*>(outLocal.GetPhyAddr());
+                const uint16_t repeatTime = static_cast<uint16_t>((static_cast<uint32_t>(a_len) + kRepF32U - 1) /
+                                                                  kRepF32U);
+                asc_vf_call<Phase2PostElewiseVfImpl<D_T>>(srcPtr, dstPtr, static_cast<uint32_t>(a_len), repeatTime);
+            }
 
             outQue_.EnQue(outLocal);
 

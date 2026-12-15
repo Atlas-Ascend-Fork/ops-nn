@@ -15,8 +15,8 @@
  *   - axes 是 const tensor（IndexNumberType：int32 / int64）；运行时未知 → 输出标 unknown rank
  *   - axes==[]（empty）→ 无归约轴：y shape = x shape，逐元素 sqrt(x²)=|x|（对标 TF reduce_euclidean_norm
  *     的 axis=[] 行为：不做轴归约；含 0 维的 x 保持 0 元素输出，不得误写标量）
- *   - 越界 / 重复 axes → GRAPH_FAILED（与 tiling 端 ParseAxesTensor 同步报错；
- *     重复 axes 在 keep_dims=true 下会让 shape 幂等地正确，但 tiling 仍会拒绝，
+ *   - 越界 / 重复 axes → GRAPH_FAILED，并按正式错误码 EZ0026 首报（与 tiling 端 ParseAxesTensor
+ *     同步报错；重复 axes 在 keep_dims=true 下会让 shape 幂等地正确，但 tiling 仍会拒绝，
  *     infershape 端早拒绝免得后端做无用功）
  *   - keep_dims 是 OPTIONAL attr，默认 false（与 op_def `Attr("keep_dims").AttrType(OPTIONAL).Bool(false)` 对齐）；
  *     GetAttrPointer 返回 nullptr 时按默认值兜底
@@ -49,9 +49,12 @@ constexpr int32_t kMinAxisNum = 2;       // 与 tiling::kMinAxisNum 一致
 
 // 解析 axes tensor 内容到 int64 数组：
 //   axesNum == 0 时不归约（axesOut 为空，y shape = x shape，与 tiling::ParseAxesTensor 一致）；
-//   否则按 int32 / int64 dtype 读，归一化负数到 [0, xRank)，重复/越界报错（GRAPH_FAILED）。
+//   否则按 int32 / int64 dtype 读，归一化负数到 [0, xRank)。越界 / 重复在发现处按正式错误码
+//   EZ0026 首报（OP_LOGE_FOR_INVALID_VALUE_WITH_REASON，与 tiling 端 ParseAxesTensor 同宏同文案；
+//   infershape 是 GEIR 通路的首个校验门，不得落泛化码 EZ9999）。失败路径均已在函数内上报，
+//   调用点只返回 GRAPH_FAILED，不重复上报。
 static bool LoadAxesFromTensor(const gert::Tensor* axesTensor, int64_t xRank, std::vector<int64_t>& axesOut,
-                               bool& dataNotAvailable, std::string& errMsg)
+                               bool& dataNotAvailable, const char* nodeName)
 {
     const int64_t axesNum = axesTensor->GetShapeSize();
     if (axesNum == 0) {
@@ -63,13 +66,19 @@ static bool LoadAxesFromTensor(const gert::Tensor* axesTensor, int64_t xRank, st
     std::set<int64_t> seen;
     auto pushOne = [&](int64_t v, int64_t idx) -> bool {
         if (v < -xRank || v >= xRank) {
-            errMsg = "axes[" + std::to_string(idx) + "]=" + std::to_string(v) + " out of range [-" +
-                     std::to_string(xRank) + ", " + std::to_string(xRank) + ")";
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                nodeName, "axes", std::to_string(v).c_str(),
+                ("axes[" + std::to_string(idx) + "] must be in [-" + std::to_string(xRank) + ", " +
+                 std::to_string(xRank) + ") for input rank " + std::to_string(xRank))
+                    .c_str());
             return false;
         }
         const int64_t norm = (v < 0) ? (v + xRank) : v;
         if (!seen.insert(norm).second) {
-            errMsg = "duplicate axis " + std::to_string(norm) + " in axes (input idx=" + std::to_string(idx) + ")";
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName, "axes", std::to_string(v).c_str(),
+                                                  ("axes[" + std::to_string(idx) + "] normalizes to duplicate axis " +
+                                                   std::to_string(norm) + " for input rank " + std::to_string(xRank))
+                                                      .c_str());
             return false;
         }
         axesOut.push_back(norm);
@@ -103,7 +112,11 @@ static bool LoadAxesFromTensor(const gert::Tensor* axesTensor, int64_t xRank, st
             dataNotAvailable = true;
         }
     } else {
-        errMsg = "axes dtype " + std::to_string(static_cast<int>(dt)) + " is not int32/int64";
+        // dtype 非法沿用错误码整改（6f13663b29）的正式上报口径：EZ0026，incorrect_value 为 axes 元素数
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName, "axes", std::to_string(axesNum).c_str(),
+                                              ("axes dtype " + std::to_string(static_cast<int>(dt)) +
+                                               " is not int32/int64; xRank=" + std::to_string(xRank))
+                                                  .c_str());
         return false;
     }
     return true;
@@ -253,13 +266,9 @@ static ge::graphStatus InferShape4EuclideanNorm(gert::InferShapeContext* context
     // 4) axes 解析：empty → 无归约轴（y shape = x shape）；否则按 int32/int64 读 + 越界/重复检查；
     //    动态输入编译期无数据 → 输出置 unknown rank（与 axesTensor 缺失分支同兜底）
     std::vector<int64_t> axes;
-    std::string errMsg;
     bool axesDataNotAvailable = false;
-    if (!LoadAxesFromTensor(axesTensor, xRank, axes, axesDataNotAvailable, errMsg)) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "axes",
-                                              std::to_string(axesTensor->GetShapeSize()).c_str(),
-                                              (errMsg + "; xRank=" + std::to_string(xRank)).c_str());
-        return GRAPH_FAILED;
+    if (!LoadAxesFromTensor(axesTensor, xRank, axes, axesDataNotAvailable, context->GetNodeName())) {
+        return GRAPH_FAILED; // 越界/重复 → EZ0026 已在 LoadAxesFromTensor 内正式首报，此处不重复上报
     }
     if (axesDataNotAvailable) {
         Ops::Base::SetUnknownRank(*yShape);

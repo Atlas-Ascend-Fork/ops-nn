@@ -32,6 +32,9 @@
 
 constexpr int32_t MAX_PATTERN_RANK = 9;
 
+// int32 输入专用：精确整数开方的兜底工作区字节数（tmpBuf 不够大时使用，host 与 kernel 共用）
+constexpr int64_t kSqrtWorkUbBytes = 8192;
+
 struct EuclideanNormTilingData {
     // ─── pattern 描述（去 1 / 合轴 / 补 leading A / 补 R 增广之后）───
     int32_t axisNum = 0;                        // 2~MAX_PATTERN_RANK

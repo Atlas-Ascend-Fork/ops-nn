@@ -91,6 +91,7 @@ void SetupKernelHolder(fe::PlatFormInfos& platformInfo, EuclideanNormCompileInfo
 struct UtTilingResult {
     ge::graphStatus status = ge::GRAPH_FAILED;
     EuclideanNormTilingData td;
+    size_t workspaceBytes = 0; // 用户 workspace 字节数（不含框架系统 workspace）
 };
 UtTilingResult RunTilingSimple(const std::vector<int64_t>& xDims, const std::vector<int32_t>& axes, ge::DataType dtype,
                                bool keepDims, const std::vector<int64_t>& yDims)
@@ -154,6 +155,9 @@ UtTilingResult RunTilingSimple(const std::vector<int64_t>& xDims, const std::vec
     auto* rawTilingData = tilingContext->GetRawTilingData();
     if (rawTilingData != nullptr) {
         result.td = *reinterpret_cast<const EuclideanNormTilingData*>(rawTilingData->GetData());
+    }
+    if (wsSize->GetSize() > 0) {
+        result.workspaceBytes = reinterpret_cast<const size_t*>(wsSize->GetData())[0];
     }
     return result;
 }
@@ -813,6 +817,43 @@ TEST_F(EuclideanNormTiling, tiling_fp16_cachabuf_spit_axis_fallback)
     const int64_t sum4 = 2 * result.td.preReduceUbSize + 2 * result.td.tmpBufUbSize + result.td.cacheBufUbSize +
                          result.td.postReduceUbSize;
     EXPECT_LE(sum4, kUtUbSize); // 回退重算后四缓冲总量仍守预算
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// 用例 15：int32 输入的中间计算按 int64 计入 UB 预算
+//   int32 (8, 11257) axes=[1]（同用例 10 形态）：平方和用 int64 累加，
+//   tmpBuf 每个元素 8 字节；四缓冲总量加上精确开方的预留空间后不超过 UB。
+// ────────────────────────────────────────────────────────────────────────────
+TEST_F(EuclideanNormTiling, tiling_int32_ub_budget_uses_int64_compute)
+{
+    auto result = RunTilingSimple({8, 11257}, {1}, ge::DT_INT32, false, {8});
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    const int64_t unit = result.td.aUbFactorAlign * result.td.innerAProdAlign * result.td.rUbFactorAlign *
+                         result.td.innerRProdAlign;
+    EXPECT_EQ(result.td.tmpBufUbSize, (unit * 8 + 31) / 32 * 32); // 32 字节对齐
+    const int64_t sum4 = 2 * result.td.preReduceUbSize + 2 * result.td.tmpBufUbSize + result.td.cacheBufUbSize +
+                         result.td.postReduceUbSize;
+    EXPECT_LE(sum4 + kSqrtWorkUbBytes, kUtUbSize);
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// 用例 16：int32 输入的多核中间结果（workspace）按 int64 计
+//   int32 (4, 300000) axes=[1]：输出 4 个、归约轴很长，走 group 模板，每个核把平方和的
+//   部分和写入 workspace。int32 的部分和是 int64，每个元素 8 字节（float32 为 4 字节）。
+// ────────────────────────────────────────────────────────────────────────────
+TEST_F(EuclideanNormTiling, tiling_int32_group_workspace_is_int64)
+{
+    auto resI32 = RunTilingSimple({4, 300000}, {1}, ge::DT_INT32, false, {4});
+    auto resF32 = RunTilingSimple({4, 300000}, {1}, ge::DT_FLOAT, false, {4});
+    ASSERT_EQ(resI32.status, ge::GRAPH_SUCCESS);
+    ASSERT_EQ(resF32.status, ge::GRAPH_SUCCESS);
+    ASSERT_GT(resI32.td.rGroupCnt, 0);
+    ASSERT_GT(resF32.td.rGroupCnt, 0);
+    // 框架系统 workspace 两种 dtype 相同，用 float32 的结果把它扣掉
+    const size_t userF32 = static_cast<size_t>(resF32.td.rGroupCnt * 4 * 4);
+    ASSERT_GE(resF32.workspaceBytes, userF32);
+    const size_t systemWs = resF32.workspaceBytes - userF32;
+    EXPECT_EQ(resI32.workspaceBytes, static_cast<size_t>(resI32.td.rGroupCnt * 4 * 8) + systemWs);
 }
 
 // ---------------------------------------------------------------------------
