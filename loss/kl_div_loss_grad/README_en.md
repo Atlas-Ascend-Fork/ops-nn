@@ -59,13 +59,13 @@
 ## Constraints
 
 - The data format supports only ND.
-- The data types of `grad`, `input`, `target`, and `y` must be the same, supporting only BFLOAT16, FLOAT16, and FLOAT; otherwise the tiling stage reports an error.
+- When the operator is called through the operator IR (GE graph mode or direct Kernel invocation), the data types of `grad`, `input`, `target`, and `y` must be the same, supporting only BFLOAT16, FLOAT16, and FLOAT; otherwise the tiling stage reports an error. When calling the aclnn API, the data type of `out` only needs to be in the supported list and convertible from the data type of `self`.
 - The shape of `input` must be the same as the shape of `y`.
 - The shapes of `input` and `target` must satisfy the broadcast relationship, and the shape of `grad` must be able to broadcast to the broadcast result of `input` and `target`. Otherwise, ACLNN_ERR_PARAM_INVALID (161002) is returned when calling the aclnn API.
 - The ranks of `grad`, `input`, `target`, and `y` must not exceed 8.
 - The `reduction` value range: the operator IR supports "none", "mean", "sum", and "batchmean"; the aclnn API supports integers 0, 1, 2, 3; other values return ACLNN_ERR_PARAM_INVALID (161002).
 - When `reduction` is "mean" or "batchmean", `input` must not be an empty Tensor (containing a dimension with 0 elements); otherwise the tiling stage reports an error.
-- Empty Tensor (containing zero-length dimensions or with a total element count of 0): when `input` is an empty Tensor, calling the first-phase aclnn API returns ACLNN_SUCCESS with workspaceSize of 0 without dispatching device computation; the content of `y` retains the pre-call memory content.
+- Empty Tensor (containing zero-length dimensions or with a total element count of 0): when the operator is called through the operator IR (GE graph mode or direct Kernel invocation), a request whose `input` is an empty Tensor fails at the tiling stage (also when `reduction` is "none" or "sum") without dispatching device computation; when calling the aclnn API, the first-phase API returns ACLNN_SUCCESS with workspaceSize of 0 without dispatching device computation, and the content of `y` retains the pre-call memory content.
 - Dynamic shape: the operator definition declares dynamic shape and dynamic rank support. Through the aclnn API, all input shapes must be determined; unknown dimensions are not accepted.
 - When `log_target` is `true`, the computation contains `exp(target)`: on <term>Ascend 950PR&950DT products</term>, exp is computed in FP32 precision (input is first converted to FP32, result converted back to the input type), with an overflow threshold of approximately 88.72 (exp(target) is inf when target > ~88.72); whether the final output is inf depends on whether exp(target) x grad x scaling exceeds the output data type's representable range, not solely on the target input domain.
 - Subnormal inputs participate in computation per IEEE 754 semantics, with intermediate computation performed in FLOAT precision.
