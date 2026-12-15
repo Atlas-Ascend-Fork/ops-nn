@@ -97,6 +97,9 @@ struct GruDataInfo {
     const aclTensor* lastResult; //  上一层的推理结果，作为下一层的输入
     int64_t totalValidSteps;     //  sum(batch_size)
 };
+// L0 Gru 输出六元组槽位：{y, h 序列（兼 hOut 与 hy 来源）, r, z, n, nH}
+constexpr size_t GRU_OUT_Y = 0;
+
 } // namespace
 
 #ifdef __cplusplus
@@ -134,12 +137,31 @@ static inline bool CheckNotNull(const aclTensor* input, const aclTensorList* par
     OP_CHECK_NULL(params, return false);
     OP_CHECK_NULL(output, return false);
     OP_CHECK_NULL(hy, return false);
+    // TensorList 元素可能为空，后续 (*params)[i]->GetDataType() 会直接解引用。
+    for (uint64_t i = 0; i < params->Size(); i++) {
+        OP_CHECK_NULL((*params)[i], return false);
+    }
     if (train) {
         OP_CHECK_NULL(rOut, return false);
         OP_CHECK_NULL(zOut, return false);
         OP_CHECK_NULL(nOut, return false);
         OP_CHECK_NULL(hnOut, return false);
         OP_CHECK_NULL(hOut, return false);
+        for (uint64_t i = 0; i < rOut->Size(); i++) {
+            OP_CHECK_NULL((*rOut)[i], return false);
+        }
+        for (uint64_t i = 0; i < zOut->Size(); i++) {
+            OP_CHECK_NULL((*zOut)[i], return false);
+        }
+        for (uint64_t i = 0; i < nOut->Size(); i++) {
+            OP_CHECK_NULL((*nOut)[i], return false);
+        }
+        for (uint64_t i = 0; i < hnOut->Size(); i++) {
+            OP_CHECK_NULL((*hnOut)[i], return false);
+        }
+        for (uint64_t i = 0; i < hOut->Size(); i++) {
+            OP_CHECK_NULL((*hOut)[i], return false);
+        }
     }
     return true;
 }
@@ -339,8 +361,19 @@ static bool CheckShape(const aclTensor* input, const aclTensorList* params, cons
                 "The sequence length (timeStep) of input should be greater than 0, but %ld was obtained.", timeStep);
         return false;
     }
+    // 负维（-1/-2 动态标记）直接拒绝，避免进入 L2 编排与 tiling 算术。
+    if (batchSize < 0 || inputSize < 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The batch size(%ld) and input size(%ld) of input should be non-negative.",
+                batchSize, inputSize);
+        return false;
+    }
     //  W_ih[0] = 3H
-    auto hiddenSize = (*params)[0]->GetViewShape().GetDim(0) / GRU_GATE_NUM;
+    auto wiDim0 = (*params)[0]->GetViewShape().GetDim(0);
+    OP_CHECK(wiDim0 > 0 && wiDim0 % GRU_GATE_NUM == 0,
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                     "The dim(0) of params[0] (wi) should be a positive multiple of 3, but %ld was obtained.", wiDim0),
+             return false);
+    auto hiddenSize = wiDim0 / GRU_GATE_NUM;
     uint64_t dScale = bidirection ? 2 : 1;
 
     CHECK_RET(CheckLayerParams(params, numLayers, hasBias, dScale, hiddenSize, inputSize), false);
@@ -370,6 +403,11 @@ static aclnnStatus CheckParams(const aclTensor* input, const aclTensorList* para
                                aclTensor* hy, aclTensorList* rOut, aclTensorList* zOut, aclTensorList* nOut,
                                aclTensorList* hnOut, aclTensorList* hOut)
 {
+    // numLayers=0 可与空 params 一同通过校验，随后 CheckShape 取 (*params)[0] 越界。
+    OP_CHECK(
+        numLayers >= INDEX_1,
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "numLayers should be a positive integer, but %lld was obtained.", numLayers),
+        return ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckNotNull(input, params, hx, train, output, hy, rOut, zOut, nOut, hnOut, hOut),
               ACLNN_ERR_PARAM_NULLPTR);
     CHECK_RET(CheckDtypeValid(input, params, hx, train, output, hy, rOut, zOut, nOut, hnOut, hOut),
@@ -678,9 +716,9 @@ static aclnnStatus CheckDataParamsValid(const GruDataParamsIn& inputs, const Gru
              return ret);
 
     OP_CHECK(inputs.numLayers >= INDEX_1,
-             OP_LOGE(ACLNN_ERR_PARAM_NULLPTR, "numLayers should be a positive integer, but %lld was obtained.",
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "numLayers should be a positive integer, but %lld was obtained.",
                      inputs.numLayers),
-             return ACLNN_ERR_PARAM_NULLPTR);
+             return ACLNN_ERR_PARAM_INVALID);
 
     //  空输入（I=0）直接回填0返回成功，不进入 GRU kernel（底层不支持特征维为0的matmul）。
     if (inputs.batchSizes != nullptr) {
@@ -715,6 +753,8 @@ static aclnnStatus CheckDataParamsValid(const GruDataParamsIn& inputs, const Gru
 static aclnnStatus ProcessViewCopyOutputH(std::vector<const aclTensor*>& hOut, aclTensor* hy, aclOpExecutor* executor)
 {
     auto outputHConcat = SplitToConcat(hOut, 0, executor);
+    // SplitToConcat 失败或空列表返回空指针，需受控失败。
+    CHECK_RET(outputHConcat != nullptr, ACLNN_ERR_INNER_NULLPTR);
     auto viewCopyResultOutputH = l0op::ViewCopy(outputHConcat, hy, executor);
     CHECK_RET(viewCopyResultOutputH != nullptr, ACLNN_ERR_INNER_NULLPTR);
     return ACLNN_SUCCESS;
@@ -943,12 +983,16 @@ static aclnnStatus FillTensorListWithZero(const aclTensorList* list, aclOpExecut
         return ACLNN_SUCCESS;
     }
 
-    //  转连续内存
+    // Contiguous 失败返回空指针，未判空会传入后续编排。
     auto inputCtg = l0op::Contiguous(inputs.input, uniqueExecutor.get());
+    CHECK_RET(inputCtg != nullptr, ACLNN_ERR_INNER_NULLPTR);
     auto paramsCtg = ProcessInputContiguous(inputs.params, uniqueExecutor.get());
-    //  packed 路径 hx 判空（对齐定长路径处理；hx 为空指针时跳过连续性转换）
+    CHECK_RET(paramsCtg != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    //  packed 路径 hx：非空而 Contiguous 失败时不得写回空指针（会被当作无初始隐状态继续执行）
     auto hxCtg = inputs.hx != nullptr ? l0op::Contiguous(inputs.hx, uniqueExecutor.get()) : nullptr;
+    CHECK_RET(inputs.hx == nullptr || hxCtg != nullptr, ACLNN_ERR_INNER_NULLPTR);
     auto batchSizeCtg = l0op::Contiguous(inputs.batchSizes, uniqueExecutor.get());
+    CHECK_RET(batchSizeCtg != nullptr, ACLNN_ERR_INNER_NULLPTR);
     inputs.input = inputCtg;
     inputs.params = paramsCtg;
     inputs.hx = hxCtg;
@@ -1008,10 +1052,13 @@ static aclnnStatus ProcessOutputH(std::tuple<const aclTensor*, const aclTensor*,
 
     const int64_t offsetData[] = {copyStep, 0, 0};
     aclIntArray* offsets = executor->AllocIntArray(offsetData, 3);
+    CHECK_RET(offsets != nullptr, ACLNN_ERR_INNER_NULLPTR);
     const int64_t sizeData[] = {1, batch, hidden};
     aclIntArray* size = executor->AllocIntArray(sizeData, 3);
+    CHECK_RET(size != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     auto thOutput = l0op::Slice(std::get<1>(layerResult), offsets, size, executor);
+    CHECK_RET(thOutput != nullptr, ACLNN_ERR_INNER_NULLPTR);
     hyVector.emplace_back(thOutput);
 
     return ACLNN_SUCCESS;
@@ -1139,8 +1186,9 @@ aclnnStatus aclnnGRUGetWorkspaceSize(const aclTensor* input, const aclTensorList
     }
 
     // 转连续内存布局
-    // input
+    // input：Contiguous 结果未判空即解引用（同函数 params/hx 均判空，此处对齐）
     auto inputContiguous = l0op::Contiguous(input, uniqueExecutor.get());
+    CHECK_RET(inputContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
     // params
     auto paramsContiguous = ProcessInputContiguous(params, uniqueExecutor.get());
     CHECK_RET(paramsContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
@@ -1156,7 +1204,10 @@ aclnnStatus aclnnGRUGetWorkspaceSize(const aclTensor* input, const aclTensorList
     if (batchFirst) {
         std::vector<int64_t> perm = {1, 0, 2};
         auto valuePerm = uniqueExecutor.get()->AllocIntArray(perm.data(), 3);
+        CHECK_RET(valuePerm != nullptr, ACLNN_ERR_INNER_NULLPTR);
         curInput = l0op::Transpose(inputContiguous, valuePerm, uniqueExecutor.get());
+        // 转置失败返回空指针，随后直接解引用 curInput 取 shape。
+        CHECK_RET(curInput != nullptr, ACLNN_ERR_INNER_NULLPTR);
     }
 
     // 计算单方向输出的hiddenSize和shape
@@ -1187,10 +1238,14 @@ aclnnStatus aclnnGRUGetWorkspaceSize(const aclTensor* input, const aclTensorList
             auto layerResultForward = GruSingleLayerDirec(
                 curInput, paramsContiguous, hxContiguous, yOutForward, outputHOutForward, rOutForward, zOutForward,
                 nOutForward, nHOutForward, "UNIDIRECTIONAL", bidirection, train, i, hasBias, uniqueExecutor.get());
+            // GruSingleLayerDirec 失败返回全空六元组，直接使用会解引用空指针。
+            CHECK_RET(std::get<GRU_OUT_Y>(layerResultForward) != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-            ProcessViewCopy(layerResultForward, rOut, zOut, nOut, hnOut, hOut, i, bidirection, "UNIDIRECTIONAL",
-                            uniqueExecutor.get());
-            ProcessOutputH(layerResultForward, hyVector, "UNIDIRECTIONAL", uniqueExecutor.get());
+            ret = ProcessViewCopy(layerResultForward, rOut, zOut, nOut, hnOut, hOut, i, bidirection, "UNIDIRECTIONAL",
+                                  uniqueExecutor.get());
+            CHECK_RET(ret == ACLNN_SUCCESS, ret);
+            ret = ProcessOutputH(layerResultForward, hyVector, "UNIDIRECTIONAL", uniqueExecutor.get());
+            CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
             if (bidirection) {
                 auto yOutBackward = uniqueExecutor.get()->AllocTensor(outShape, input->GetDataType(),
@@ -1216,16 +1271,22 @@ aclnnStatus aclnnGRUGetWorkspaceSize(const aclTensor* input, const aclTensorList
                                                                outputHOutBackward, rOutBackward, zOutBackward,
                                                                nOutBackward, nHOutBackward, "REDIRECTIONAL",
                                                                bidirection, train, i, hasBias, uniqueExecutor.get());
+                CHECK_RET(std::get<GRU_OUT_Y>(layerResultBackward) != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
                 op::FVector<const aclTensor*> inputConcat;
                 inputConcat.emplace_back(std::get<0>(layerResultForward));
                 inputConcat.emplace_back(std::get<0>(layerResultBackward));
                 auto tensorListInput = uniqueExecutor.get()->AllocTensorList(inputConcat.data(), inputConcat.size());
+                CHECK_RET(tensorListInput != nullptr, ACLNN_ERR_INNER_NULLPTR);
                 curInput = l0op::ConcatD(tensorListInput, INDEX_2, uniqueExecutor.get());
-                ProcessViewCopy(layerResultBackward, rOut, zOut, nOut, hnOut, hOut, i, bidirection, "REDIRECTIONAL",
-                                uniqueExecutor.get());
+                // ConcatD 失败返回空指针，未判空赋给 curInput 会把空指针传入下一层。
+                CHECK_RET(curInput != nullptr, ACLNN_ERR_INNER_NULLPTR);
+                ret = ProcessViewCopy(layerResultBackward, rOut, zOut, nOut, hnOut, hOut, i, bidirection,
+                                      "REDIRECTIONAL", uniqueExecutor.get());
+                CHECK_RET(ret == ACLNN_SUCCESS, ret);
                 // 从outputHout切出最后时刻的h -> hyVector
-                ProcessOutputH(layerResultBackward, hyVector, "REDIRECTIONAL", uniqueExecutor.get());
+                ret = ProcessOutputH(layerResultBackward, hyVector, "REDIRECTIONAL", uniqueExecutor.get());
+                CHECK_RET(ret == ACLNN_SUCCESS, ret);
             } else {
                 curInput = std::get<0>(layerResultForward);
             }
@@ -1235,11 +1296,14 @@ aclnnStatus aclnnGRUGetWorkspaceSize(const aclTensor* input, const aclTensorList
         if (batchFirst) {
             std::vector<int64_t> perm = {1, 0, 2};
             auto valuePerm = uniqueExecutor.get()->AllocIntArray(perm.data(), 3);
+            CHECK_RET(valuePerm != nullptr, ACLNN_ERR_INNER_NULLPTR);
             outputY = l0op::Transpose(curInput, valuePerm, uniqueExecutor.get());
+            CHECK_RET(outputY != nullptr, ACLNN_ERR_INNER_NULLPTR);
         }
         auto viewCopyResultInput = l0op::ViewCopy(outputY, output, uniqueExecutor.get());
         CHECK_RET(viewCopyResultInput != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        ProcessViewCopyOutputH(hyVector, hy, uniqueExecutor.get());
+        ret = ProcessViewCopyOutputH(hyVector, hy, uniqueExecutor.get());
+        CHECK_RET(ret == ACLNN_SUCCESS, ret);
         //  推理模式分支
         //  门输出tensor在循环外分配，所有层复用同一块
     } else {
@@ -1280,8 +1344,10 @@ aclnnStatus aclnnGRUGetWorkspaceSize(const aclTensor* input, const aclTensorList
             auto layerResultForward = GruSingleLayerDirec(
                 curInput, paramsContiguous, hxContiguous, yOutForward, outputHOutForward, rOutForward, zOutForward,
                 nOutForward, nHOutForward, "UNIDIRECTIONAL", bidirection, train, i, hasBias, uniqueExecutor.get());
+            CHECK_RET(std::get<GRU_OUT_Y>(layerResultForward) != nullptr, ACLNN_ERR_INNER_NULLPTR);
             // 从outputHout切出最后时刻的h -> hyVector
-            ProcessOutputH(layerResultForward, hyVector, "UNIDIRECTIONAL", uniqueExecutor.get());
+            ret = ProcessOutputH(layerResultForward, hyVector, "UNIDIRECTIONAL", uniqueExecutor.get());
+            CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
             if (bidirection) {
                 auto yOutBackward = uniqueExecutor.get()->AllocTensor(outShape, input->GetDataType(),
@@ -1296,14 +1362,18 @@ aclnnStatus aclnnGRUGetWorkspaceSize(const aclTensor* input, const aclTensorList
                                                                outputHOutBackward, rOutBackward, zOutBackward,
                                                                nOutBackward, nHOutBackward, "REDIRECTIONAL",
                                                                bidirection, train, i, hasBias, uniqueExecutor.get());
+                CHECK_RET(std::get<GRU_OUT_Y>(layerResultBackward) != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
                 op::FVector<const aclTensor*> inputConcat;
                 inputConcat.emplace_back(std::get<0>(layerResultForward));
                 inputConcat.emplace_back(std::get<0>(layerResultBackward));
                 auto tensorListInput = uniqueExecutor.get()->AllocTensorList(inputConcat.data(), inputConcat.size());
+                CHECK_RET(tensorListInput != nullptr, ACLNN_ERR_INNER_NULLPTR);
                 curInput = l0op::ConcatD(tensorListInput, INDEX_2, uniqueExecutor.get());
+                CHECK_RET(curInput != nullptr, ACLNN_ERR_INNER_NULLPTR);
                 // 从outputHout切出最后时刻的h -> hyVector
-                ProcessOutputH(layerResultBackward, hyVector, "REDIRECTIONAL", uniqueExecutor.get());
+                ret = ProcessOutputH(layerResultBackward, hyVector, "REDIRECTIONAL", uniqueExecutor.get());
+                CHECK_RET(ret == ACLNN_SUCCESS, ret);
             } else {
                 curInput = std::get<0>(layerResultForward);
             }
@@ -1312,11 +1382,14 @@ aclnnStatus aclnnGRUGetWorkspaceSize(const aclTensor* input, const aclTensorList
         if (batchFirst) {
             std::vector<int64_t> perm = {1, 0, 2};
             auto valuePerm = uniqueExecutor.get()->AllocIntArray(perm.data(), 3);
+            CHECK_RET(valuePerm != nullptr, ACLNN_ERR_INNER_NULLPTR);
             outY = l0op::Transpose(curInput, valuePerm, uniqueExecutor.get());
+            CHECK_RET(outY != nullptr, ACLNN_ERR_INNER_NULLPTR);
         }
         auto viewCopyResultInput = l0op::ViewCopy(outY, output, uniqueExecutor.get());
         CHECK_RET(viewCopyResultInput != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        ProcessViewCopyOutputH(hyVector, hy, uniqueExecutor.get());
+        ret = ProcessViewCopyOutputH(hyVector, hy, uniqueExecutor.get());
+        CHECK_RET(ret == ACLNN_SUCCESS, ret);
     }
 
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();

@@ -31,6 +31,7 @@ ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reaso
     OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
     return ge::GRAPH_FAILED;
 }
+
 } // namespace
 
 GruTilingOp::GruTilingOp(gert::TilingContext* context) : context_(context) {}
@@ -77,8 +78,11 @@ ge::graphStatus GruTilingOp::GetOpInfo()
                     OP_LOGE(context_->GetNodeName(), "2D packed input requires batch_sizes."), return ge::GRAPH_FAILED);
         auto batchSizeShape = batchSizeTensor->GetStorageShape();
         gruParams_.timeStep = batchSizeShape.GetDim(0);
-
-        auto outputHShape = context_->GetOutputShape(1)->GetStorageShape(); //  [B,H]
+        auto outputHTensor = context_->GetOutputShape(1);
+        OP_CHECK_IF(outputHTensor == nullptr,
+                    OP_LOGE(context_->GetNodeName(), "failed to get output_h shape of packed input."),
+                    return ge::GRAPH_FAILED);
+        auto outputHShape = outputHTensor->GetStorageShape(); //  [B,H]
         gruParams_.batch = outputHShape.GetDim(0);
     } else {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x", std::to_string(xDimNum).c_str(),
@@ -304,7 +308,10 @@ ge::graphStatus GruTilingOp::Init()
     // set sync op batchmode
     context_->SetScheduleMode(SCHEDULE_MODE);
 
-    auto dataType = context_->GetInputDesc(0)->GetDataType();
+    auto inputDesc = context_->GetInputDesc(0);
+    OP_CHECK_IF(inputDesc == nullptr, OP_LOGE(context_->GetNodeName(), "failed to get the input descriptor of x."),
+                return ge::GRAPH_FAILED);
+    auto dataType = inputDesc->GetDataType();
     gruParams_.dataType = dataType == ge::DT_FLOAT ? FP32_BYTES : FP16_BYTES;
 
     // get op info
@@ -317,12 +324,25 @@ ge::graphStatus GruTilingOp::Init()
 
     // get UB L1 size
     auto platformInfo = context_->GetPlatformInfo();
-
+    OP_CHECK_IF(platformInfo == nullptr, OP_LOGE(context_->GetNodeName(), "failed to get the platform info."),
+                return ge::GRAPH_FAILED);
+    gruParams_.sysAicCoreNum = platformInfo->GetCoreNumByType("AiCore");
+    // AiCore 核数为 0/负值会使分块除零。
+    OP_CHECK_IF(gruParams_.sysAicCoreNum <= 0,
+                OP_LOGE(context_->GetNodeName(),
+                        "the AiCore count reported by the platform should be positive, but %ld was obtained.",
+                        gruParams_.sysAicCoreNum),
+                return ge::GRAPH_FAILED);
     int32_t doubleNum = 2;
-    gruParams_.sysAicCoreNum = context_->GetPlatformInfo()->GetCoreNumByType("AiCore");
     gruParams_.sysAivCoreNum = gruParams_.sysAicCoreNum * doubleNum;
     platformInfo->GetLocalMemSize(fe::LocalMemType::UB, gruParams_.ubSize);
     platformInfo->GetLocalMemSize(fe::LocalMemType::L1, gruParams_.l1Size);
+    OP_CHECK_IF(gruParams_.ubSize <= 0 || gruParams_.l1Size <= 0,
+                OP_LOGE(context_->GetNodeName(),
+                        "the UB/L1 memory size reported by the platform should be positive, but UB=%lu, L1=%lu "
+                        "were obtained.",
+                        gruParams_.ubSize, gruParams_.l1Size),
+                return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -331,7 +351,10 @@ ge::graphStatus GruTilingOp::DoTiling()
 {
     // 910B/C AscendC
 
-    auto dataType = context_->GetInputDesc(0)->GetDataType();
+    auto inputDesc = context_->GetInputDesc(0);
+    OP_CHECK_IF(inputDesc == nullptr, OP_LOGE(context_->GetNodeName(), "failed to get the input descriptor of x."),
+                return ge::GRAPH_FAILED);
+    auto dataType = inputDesc->GetDataType();
 
     GruTilingData* tilingData = context_->GetTilingData<GruTilingData>();
     if (tilingData == nullptr) {
@@ -344,13 +367,50 @@ ge::graphStatus GruTilingOp::DoTiling()
                                    "DoTiling: failed to clear the GruTilingData buffer with memset_s.");
     }
 
-    GetMMTiling(*tilingData, static_cast<matmul_tiling::DataType>(dataType));
+    // MM 分块参数与 GM 偏移为 int32，各轴超限会被 static_cast 截断，按轴独立拦截。
+    OP_CHECK_IF(gruParams_.timeStep > INT32_MAX,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x",
+                                                         std::to_string(gruParams_.timeStep).c_str(),
+                                                         "timeStep exceeds INT32_MAX; matmul tiling M/N/K are int32."),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        gruParams_.batch > INT32_MAX,
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x", std::to_string(gruParams_.batch).c_str(),
+                                                 "batch exceeds INT32_MAX; matmul tiling M/N/K are int32."),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(gruParams_.inputSize > INT32_MAX,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x",
+                                                         std::to_string(gruParams_.inputSize).c_str(),
+                                                         "inputSize exceeds INT32_MAX; matmul tiling M/N/K are int32."),
+                return ge::GRAPH_FAILED);
+    // MM 的 N 维为 3*hiddenSize，上限按 3H 折算。
+    OP_CHECK_IF(gruParams_.hiddenSize > INT32_MAX / GRU_GATE_NUM,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context_->GetNodeName(), "wh", std::to_string(gruParams_.hiddenSize).c_str(),
+                    "hiddenSize exceeds INT32_MAX / 3; the matmul N dim is 3*hiddenSize and M/N/K are int32."),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(gruParams_.totalSteps > INT32_MAX,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context_->GetNodeName(), "x", std::to_string(gruParams_.totalSteps).c_str(),
+                    "totalSteps (timeStep*batch) exceeds INT32_MAX; matmul tiling M/N/K are int32."),
+                return ge::GRAPH_FAILED);
 
-    GetVectorTiling();
+    // GetMMTiling 失败必须阻断，否则 MM tiling 参数未定义即继续执行。
+    if (GetMMTiling(*tilingData, static_cast<matmul_tiling::DataType>(dataType)) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
-    CalcTilingKey();
+    if (GetVectorTiling() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
-    SetTilingData(*tilingData);
+    if (CalcTilingKey() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+
+    if (SetTilingData(*tilingData) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     auto launchCore = (gruParams_.usedCoreNum + DEFAULT_INDEX_TWO - 1) / DEFAULT_INDEX_TWO;
     context_->SetBlockDim(launchCore);
@@ -363,8 +423,10 @@ ge::graphStatus GruTilingOp::DoTiling()
     int64_t hiddenMMWorkspaceSize = gruParams_.timeStep * gruParams_.batch * 3 * gruParams_.hiddenSize *
                                     4; //  3是门数量 4是float字节
     int64_t workspaceSize = inputMMWorkspaceSize + hiddenMMWorkspaceSize;
-
     size_t* workspace_size = context_->GetWorkspaceSizes(1);
+    OP_CHECK_IF(workspace_size == nullptr,
+                OP_LOGE(context_->GetNodeName(), "failed to get the workspace size buffer from the context."),
+                return ge::GRAPH_FAILED);
     *workspace_size = workspaceSize + sysWorkspaceByteSize;
 
     PrintTilingData();

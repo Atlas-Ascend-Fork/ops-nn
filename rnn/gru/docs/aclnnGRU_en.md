@@ -337,12 +337,12 @@ aclnnStatus aclnnGRU(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>input, params, output, or hy is a null pointer, or rOut, zOut, nOut, hnOut, or hOut is a null pointer in training mode.</td>
+      <td>input, params, output, or hy is a null pointer; rOut, zOut, nOut, hnOut, or hOut is a null pointer in training mode; or an element in params or in the gated output lists in training mode is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="8">161002</td>
-      <td>The data type of input, elements in params, hx, output, hy, or the gated output in training mode is not in the supported range (only FLOAT32 and FLOAT16 are supported).</td>
+      <td rowspan="13">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="13">161002</td>
+      <td>The data type of input, elements in params, hx, output, hy, or the gated output in training mode is not in the supported range (only FLOAT32 and FLOAT16 are supported), or the data type of batchSizes is not INT64.</td>
     </tr>
     <tr>
       <td>The data types of input, elements in params, hx, output, hy, and the gated output in training mode are inconsistent.</td>
@@ -354,7 +354,13 @@ aclnnStatus aclnnGRU(
       <td>In training mode, the list lengths of rOut, zOut, nOut, hnOut, and hOut are incorrect (should be D * numLayers).</td>
     </tr>
     <tr>
-      <td>The dimension of input is not 2D or 3D.</td>
+      <td>The dimension of input does not match the mode: input must be 3D when batchSizes is a null pointer, and input must be 2D when batchSizes is not a null pointer.</td>
+    </tr>
+    <tr>
+      <td>The sequence length T of input is less than or equal to 0 (in fixed-length mode only; in variable-length mode, the length of batchSizes implies T &gt; 0).</td>
+    </tr>
+    <tr>
+      <td>numLayers is less than 1.</td>
     </tr>
     <tr>
       <td>The dimension of the weight in params is not 2D, or the dimension of the bias is not 1D.</td>
@@ -364,6 +370,15 @@ aclnnStatus aclnnGRU(
     </tr>
     <tr>
       <td>The shapes of weights or biases in params do not meet the expectation: $W_{ih}$ should be $[3H, I]$ for the first layer and $[3H, D*H]$ for non-first layers, $W_{hh}$ should be $[3H, H]$, and biases should be $[3H]$.</td>
+    </tr>
+    <tr>
+      <td>In variable-length mode, batchSizes is not a null pointer but contains no elements, the batch count is not greater than 0, the 0th dimension of input (sum(batch_size)) exceeds time_step * batch_size, or the last dimension of output is not an even number when bidirection is true.</td>
+    </tr>
+    <tr>
+      <td>In fixed-length mode, the last dimension of output is not an even number when bidirection is true.</td>
+    </tr>
+    <tr>
+      <td>A dimension of input or params is negative.</td>
     </tr>
   </tbody></table>
 
@@ -418,6 +433,8 @@ aclnnStatus aclnnGRU(
   - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: aclnnGRU defaults to a deterministic implementation.
 
   <!-- end id7 -->
+
+- Shape limits: each dimension of input (time_step, batch_size, input_size), time_step * batch_size, and 3 * hidden_size must not exceed INT32_MAX (2147483647). Otherwise, the call fails.
 
 ## Example
 

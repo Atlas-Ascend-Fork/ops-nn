@@ -48,16 +48,21 @@ extern "C" {
  *                      定长模式：shape为(T, B, D*H)或batchFirst=true时为(B, T, D*H)。
  *                      不定长模式：shape为(sum(batch_size), D*H)。
  * @param [out] hy: 最终隐状态，数据类型与input保持一致，shape为(L*D, B, H)。
- * @param [out] rOut: 训练模式下输出重置门中间结果，数据类型与input保持一致，shape与output一致。
+ * @param [out] rOut: 训练模式下输出重置门中间结果，数据类型与input保持一致，aclTensorList长度为L*D，
+ *                    按层先方向后排布；定长模式每个元素shape为(T, B, H)，不定长模式为(sum(batch_size), H)。
  *                    非训练模式下传入空指针。
- * @param [out] zOut: 训练模式下输出更新门中间结果，数据类型与input保持一致，shape与output一致。
+ * @param [out] zOut: 训练模式下输出更新门中间结果，数据类型与input保持一致，aclTensorList长度为L*D，
+ *                    按层先方向后排布；定长模式每个元素shape为(T, B, H)，不定长模式为(sum(batch_size), H)。
  *                    非训练模式下传入空指针。
- * @param [out] nOut: 训练模式下输出新门中间结果，数据类型与input保持一致，shape与output一致。
+ * @param [out] nOut: 训练模式下输出新门中间结果，数据类型与input保持一致，aclTensorList长度为L*D，
+ *                    按层先方向后排布；定长模式每个元素shape为(T, B, H)，不定长模式为(sum(batch_size), H)。
  *                    非训练模式下传入空指针。
- * @param [out] hnOut: 训练模式下输出隐状态与新门乘积中间结果，数据类型与input保持一致，shape与output一致。
- *                      非训练模式下传入空指针。
- * @param [out] hOut: 训练模式下输出隐状态中间结果，数据类型与input保持一致，shape与output一致。
- *                     非训练模式下传入空指针。
+ * @param [out] hnOut: 训练模式下输出隐状态与新门乘积中间结果，数据类型与input保持一致，aclTensorList长度为L*D，
+ *                    按层先方向后排布；定长模式每个元素shape为(T, B, H)，不定长模式为(sum(batch_size), H)。
+ *                    非训练模式下传入空指针。
+ * @param [out] hOut: 训练模式下输出隐状态中间结果，数据类型与input保持一致，aclTensorList长度为L*D，
+ *                    按层先方向后排布；定长模式每个元素shape为(T, B, H)，不定长模式为(sum(batch_size), H)。
+ *                    非训练模式下传入空指针。
  * @param [out] workspaceSize: 返回需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含了算子计算流程。
  * @return aclnnStatus: 返回状态码
