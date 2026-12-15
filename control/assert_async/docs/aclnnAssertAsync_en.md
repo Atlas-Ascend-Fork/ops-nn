@@ -205,7 +205,7 @@ aclnnStatus aclnnAssertAsync(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address allocated on the Device. The current implementation does not require a workspace, so nullptr can be passed in.</td>
+      <td>Workspace memory address allocated on the Device.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
@@ -235,6 +235,7 @@ aclnnStatus aclnnAssertAsync(
 ## Constraints
 
 - Deterministic computation: aclnnAssertAsync defaults to a deterministic implementation.
+- workspace parameter: If the workspaceSize returned by the first-stage API aclnnAssertAsyncGetWorkspaceSize is non-zero, allocate a Device buffer of that size and pass it in; nullptr is allowed only when workspaceSize is 0. Passing nullptr with a non-zero workspaceSize makes the second-stage API return ACLNN_ERR_PARAM_NULLPTR (161001) without executing the assertion.
 - This API has no output tensor and involves no floating-point computation; the decision is bit-exact by behavior, so the floating-point tolerance (atol/rtol) precision standard for output tensors does not apply.
 - Assertion failure occurs inside the device-side kernel; the operator failure must be observed through stream synchronization.
 - This operator supports only the direct aclnn API invocation path and does not support dynamic graph (dynamic shape) scenarios.

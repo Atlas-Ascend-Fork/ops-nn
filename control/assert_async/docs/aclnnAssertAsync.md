@@ -203,7 +203,7 @@ aclnnStatus aclnnAssertAsync(
     <tr>
       <td>workspace</td>
       <td>输入</td>
-      <td>在Device侧申请的workspace内存地址。当前实现无需workspace，可传入nullptr。</td>
+      <td>在Device侧申请的workspace内存地址。</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
@@ -233,6 +233,7 @@ aclnnStatus aclnnAssertAsync(
 ## 约束说明
 
 - 确定性说明：aclnnAssertAsync默认确定性实现。
+- workspace参数：若第一段接口aclnnAssertAsyncGetWorkspaceSize返回的workspaceSize非0，须按该大小申请Device内存并传入；仅当workspaceSize为0时，才允许传nullptr。workspaceSize非0却传nullptr时，第二段接口返回ACLNN_ERR_PARAM_NULLPTR（161001），断言不会执行。
 - 本接口无输出张量、无浮点计算，判定按行为 bit-exact 进行，不适用输出张量的浮点容差（atol/rtol）精度标准。
 - 断言失败发生在设备侧kernel内，需通过stream同步感知算子失败。
 - 本算子仅支持aclnn接口直调通路，不支持动态图（动态shape）场景。
