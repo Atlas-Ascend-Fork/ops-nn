@@ -7,9 +7,11 @@ Device-level regression cases for the export clamping behavior (`export_output_s
 
 Requirements: an Ascend 950PR device, the CANN environment (`ge`/`es_nn` Python packages), and a user with device access.
 
+Run from the `ops-nn` repository root:
+
 ```sh
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
-python3 tests/st/export_output_st.py
+python3 hash/embedding_hash_table_export/tests/st/export_output_st.py
 ```
 
 Note: the clamping logic lives in the kernel, which op_host UT does not cover; these cases are intended for device-environment regression runs.

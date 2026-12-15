@@ -7,9 +7,11 @@
 
 运行依赖：Ascend 950PR 设备、CANN 环境（`ge`/`es_nn` Python 包）、root 或设备可用用户。
 
+在 `ops-nn` 仓库根目录执行：
+
 ```sh
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
-python3 tests/st/export_output_st.py
+python3 hash/embedding_hash_table_export/tests/st/export_output_st.py
 ```
 
 说明：钳制逻辑位于 kernel，op_host UT 不覆盖执行路径，本用例供设备环境回归。
