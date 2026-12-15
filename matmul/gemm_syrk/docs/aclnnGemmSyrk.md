@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id11 -->
 <!-- npu="950" id10 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id10 -->
@@ -287,7 +290,7 @@ aclnnStatus aclnnGemmSyrk(
 - 确定性说明：
 
   <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：aclnnGemmSyrk默认确定性实现（每个输出tile由单条Mmad链按固定顺序累加，无原子操作与切K归约）。
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：aclnnGemmSyrk默认确定性实现（每个输出tile由单条Mmad链按固定顺序累加，无原子操作与切K归约）。
   <!-- end id11 -->
 
 - m、k各维度及多维Batch乘积的取值范围为[0, 2147483647]。

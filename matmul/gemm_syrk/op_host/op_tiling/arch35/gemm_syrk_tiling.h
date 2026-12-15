@@ -15,7 +15,8 @@
  * GemmSyrk: C = alpha * (A @ A^T) + beta * C, in-place on the symmetric c
  * ([..., m, m]); transpose_x binds the transposed (..., k, m) storage and
  * computes C = alpha * (A^T @ A) + beta * C. The kernel is the Blaze single-
- * fetch syrk assembly (MIX 1 AIC : 2 AIV). This facade extracts and validates
+ * fetch syrk assembly (MIX 1 AIC : 2 AIV on DAV_3510, 1:1 on DAV_9201/9202).
+ * This facade extracts and validates
  * the syrk inputs, maps them onto the matmul arg model (n == m, B == A) and
  * dispatches through the tiling strategy priorities
  * (gemm_syrk_tiling_strategy.h) to the registered GemmSyrkBaseTiling, where

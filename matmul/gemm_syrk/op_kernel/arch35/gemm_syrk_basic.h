@@ -13,7 +13,8 @@
  * \brief GemmSyrk Blaze kernel: C = alpha * (A @ A^T) + beta * C, in-place on C.
  *
  * Single-fetch syrk assembly (Blaze BlockMmadSyrk + GemmUniversal syrk
- * specialization, MIX 1 AIC : 2 AIV):
+ * specialization; MIX 1 AIC : 2 AIV on DAV_3510, 1 AIC : 1 AIV on
+ * DAV_9201/9202 where the single AIV consumes both fixpipe images):
  *   - TRANS == false: a is the row-major (..., m, k) ND tensor. Each A
  *     row-block is fetched from GM exactly once per (row-block pair,
  *     k-chunk) with a single nd2nz CopyGM2L1. The NZ arrangement of X(m, k)

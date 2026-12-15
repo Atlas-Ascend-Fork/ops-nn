@@ -24,6 +24,8 @@ constexpr int32_t SYRK_BASE = 0;
 
 const static std::map<NpuArch, std::vector<int32_t>> GemmSyrkPrioritiesMap = {
     {NpuArch::DAV_3510, {strategy::SYRK_BASE}},
+    {NpuArch::DAV_9201, {strategy::SYRK_BASE}},
+    {NpuArch::DAV_9202, {strategy::SYRK_BASE}},
 };
 
 inline std::vector<int32_t> GetGemmSyrkPriorities(NpuArch npuArch)

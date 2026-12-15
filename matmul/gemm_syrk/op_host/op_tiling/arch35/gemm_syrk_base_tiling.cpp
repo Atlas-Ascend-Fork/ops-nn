@@ -134,13 +134,16 @@ uint64_t SearchBestBlock(uint64_t mValue, uint64_t kValue, uint64_t batchCnt, ui
 }
 } // namespace
 
+// Arch3510 (AIC:AIV = 1:2) and Arch9201/9202 (AIC:AIV = 1:1) share the SYRK_BASE strategy.
 MM_REGISTER_TILING_TEMPLATE(GemmSyrk, GemmSyrkBaseTiling, DAV_3510, SYRK_BASE);
+MM_REGISTER_TILING_TEMPLATE(GemmSyrk, GemmSyrkBaseTiling, DAV_9201, SYRK_BASE);
+MM_REGISTER_TILING_TEMPLATE(GemmSyrk, GemmSyrkBaseTiling, DAV_9202, SYRK_BASE);
 
 bool GemmSyrkBaseTiling::IsCapable()
 {
-    // Capability probe: report nothing here. The facade reports a single
-    // execution error when no registered strategy is capable.
-    return compileInfo_.aicNum != 0UL && compileInfo_.aivNum == compileInfo_.aicNum * NUM_TWO;
+    // CV pairing from the shared per-arch helper: Arch3510 is 1:2, Arch9201/9202 is 1:1.
+    const uint64_t aivPerAic = matmul_v3_advanced::MatMulV3TilingHelper::GetAivToAicRatio(compileInfo_);
+    return compileInfo_.aicNum != 0UL && compileInfo_.aivNum == compileInfo_.aicNum * aivPerAic;
 }
 
 ge::graphStatus GemmSyrkBaseTiling::DoOpTiling()
@@ -163,19 +166,33 @@ ge::graphStatus GemmSyrkBaseTiling::DoOpTiling()
     // Symmetric square caps from the hardware budgets and the ASW basic runInfo.
     const uint64_t mAlign = ops::CeilAlign(args_.mValue, BASIC_BLOCK_SIZE_16);
     const uint64_t nAlign = ops::CeilAlign(args_.nValue, BASIC_BLOCK_SIZE_16);
-    // Only FillMode=full use half L0C
     const auto* attrs = context_->GetAttrs();
     const char* fillMode = attrs == nullptr ? nullptr : attrs->GetAttrPointer<char>(3);
     const bool isUplo = (fillMode != nullptr) && (std::string(fillMode) != "full");
-    const uint64_t l0cBlockMax = isUplo ? SyrkFloorSqrt16(compileInfo_.l0CSize / sizeof(float)) :
-                                          SyrkFloorSqrt16(compileInfo_.l0CSize / NUM_TWO / sizeof(float));
+    const bool isDav9201 = (compileInfo_.npuArch == NpuArch::DAV_9201 || compileInfo_.npuArch == NpuArch::DAV_9202);
+    // Arch3510: full uses the conservative half L0C slot, up/low the full
+    // slot (single image). Arch9201/9202: single L0C slot with the full
+    // budget; the single-lane UB (2 images for full, 1 for up/low) is the
+    // binding cap below.
+    const uint64_t l0cBudget = isDav9201 ? compileInfo_.l0CSize :
+                                           (isUplo ? compileInfo_.l0CSize : compileInfo_.l0CSize / NUM_TWO);
+    const uint64_t l0cBlockMax = SyrkFloorSqrt16(l0cBudget / sizeof(float));
     const uint64_t kL1 = std::max<uint64_t>(runInfo_.baseK * runInfo_.stepKa, BASIC_BLOCK_SIZE_16);
     uint64_t l1BlockMax = compileInfo_.l1Size / DB_SIZE / (NUM_TWO * args_.aDtypeSize * kL1);
     l1BlockMax = (l1BlockMax / BASIC_BLOCK_SIZE_16) * BASIC_BLOCK_SIZE_16;
     uint64_t l0BlockMax = compileInfo_.l0ASize / NUM_TWO / args_.aDtypeSize / runInfo_.baseK;
     l0BlockMax = (l0BlockMax / BASIC_BLOCK_SIZE_16) * BASIC_BLOCK_SIZE_16;
-
-    const uint64_t hardCap = std::min({mAlign, nAlign, l0cBlockMax, l1BlockMax, l0BlockMax});
+    // UB feasibility for the single AIV lane of the 1:1 pairing: full mode
+    // hosts both fp32 images, up/low only the emitted one. On 3510 the L0C
+    // slot budget already binds and the row-split image is half-sized per
+    // lane, so the UB cap is only applied to 9201/9202.
+    const uint64_t imagesPerLane = (isDav9201 && !isUplo) ? NUM_TWO : 1UL;
+    const uint64_t ubBlockMax = SyrkFloorSqrt16(compileInfo_.ubSize /
+                                                (imagesPerLane * sizeof(float) + args_.aDtypeSize));
+    uint64_t hardCap = std::min({mAlign, nAlign, l0cBlockMax, l1BlockMax, l0BlockMax});
+    if (isDav9201) {
+        hardCap = std::min(hardCap, ubBlockMax);
+    }
     const uint64_t coreBudget = std::min<uint64_t>(runInfo_.usedCoreNum, compileInfo_.aicNum);
     const uint64_t kL1Max = runInfo_.baseK *
                             std::min<uint64_t>({runInfo_.stepKa, runInfo_.stepKb, SYRK_MAX_K_L1_STAGES});
@@ -186,9 +203,9 @@ ge::graphStatus GemmSyrkBaseTiling::DoOpTiling()
     OP_LOGI("GemmSyrk",
             "syrk clamp inputs: baseM=%lu baseN=%lu stepM=%lu stepN=%lu baseK=%lu "
             "kL1=%lu l0cBlockMax=%lu "
-            "l1BlockMax=%lu l0BlockMax=%lu coreBudget=%lu kIters=%lu -> baseBlock=%lu",
+            "l1BlockMax=%lu l0BlockMax=%lu ubBlockMax=%lu coreBudget=%lu kIters=%lu -> baseBlock=%lu",
             runInfo_.baseM, runInfo_.baseN, runInfo_.stepM, runInfo_.stepN, runInfo_.baseK, kL1, l0cBlockMax,
-            l1BlockMax, l0BlockMax, coreBudget, kIters, syrkBase);
+            l1BlockMax, l0BlockMax, ubBlockMax, coreBudget, kIters, syrkBase);
     runInfo_.baseM = syrkBase;
     runInfo_.baseN = syrkBase;
     return ge::GRAPH_SUCCESS;

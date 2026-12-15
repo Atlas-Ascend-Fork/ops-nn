@@ -52,6 +52,10 @@ public:
             .PrecisionReduceFlag(true)
             .ExtendCfgInfo("aclnnSupport.value", "support_aclnn");
         this->AICore().AddConfig("ascend950", config);
+        // DAV_9201/9202 (Ascend 960DT/960PR): reuse the arch35 kernel path,
+        // CV pairing is AIC:AIV = 1:1.
+        this->AICore().AddConfig("ascend960dt", config);
+        this->AICore().AddConfig("ascend960pr", config);
     }
 };
 

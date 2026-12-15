@@ -19,6 +19,7 @@
 #include "gemm_syrk_tiling_strategy.h"
 #include "error_util.h"
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_tiling_registry.h"
+#include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_v3_tiling_helper.h"
 
 namespace {
 static constexpr uint32_t INDEX_A = 0;
@@ -66,22 +67,24 @@ ge::graphStatus GemmSyrkTiling::GetPlatformInfo()
                     return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     auto socVersion = ascendcPlatform.GetSocVersion();
-    if (socVersion != platform_ascendc::SocVersion::ASCEND950) {
+    auto npuArch = ascendcPlatform.GetCurNpuArch();
+    if (npuArch != NpuArch::DAV_3510 && npuArch != NpuArch::DAV_9201 && npuArch != NpuArch::DAV_9202) {
         const char* nodeName = context_->GetNodeName();
         const std::string opName = (nodeName != nullptr) ? nodeName : SYRK_OP_NAME;
         OP_LOGE_WITHOUT_REPORT(opName.c_str(),
-                               "GemmSyrk only supports Ascend 950 / 350 (DAV_3510), current socVersion is %d",
-                               static_cast<int32_t>(socVersion));
+                               "GemmSyrk only supports DAV_3510 / DAV_9201 / DAV_9202 (Ascend 950/350, 960DT/960PR), "
+                               "current npuArch is %d",
+                               static_cast<uint32_t>(npuArch));
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1009", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{opName.c_str(), "only Ascend 950 / 350 (DAV_3510) is supported"}));
+            (std::vector<const char*>{opName.c_str(), "only DAV_3510 / DAV_9201 / DAV_9202 is supported"}));
         return ge::GRAPH_FAILED;
     }
     // Feed the matmul compile info consumed by the basic tiling strategy.
     mmCompileInfo_ = {};
     mmCompileInfo_.aicNum = ascendcPlatform.GetCoreNumAic();
     mmCompileInfo_.aivNum = ascendcPlatform.GetCoreNumAiv();
-    mmCompileInfo_.npuArch = ascendcPlatform.GetCurNpuArch();
+    mmCompileInfo_.npuArch = npuArch;
     mmCompileInfo_.socVersion = socVersion;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::L1, mmCompileInfo_.l1Size);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::L0_A, mmCompileInfo_.l0ASize);
@@ -90,14 +93,18 @@ ge::graphStatus GemmSyrkTiling::GetPlatformInfo()
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::L2, mmCompileInfo_.l2Size);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, mmCompileInfo_.ubSize);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::BT, mmCompileInfo_.btSize);
-    if (mmCompileInfo_.aivNum != mmCompileInfo_.aicNum * NUM_TWO) {
+    // The MIX CV pairing is per-arch: Arch3510 is 1:2, Arch9201/9202 is 1:1.
+    const uint64_t aivPerAic = matmul_v3_advanced::MatMulV3TilingHelper::GetAivToAicRatio(mmCompileInfo_);
+    if (mmCompileInfo_.aivNum != mmCompileInfo_.aicNum * aivPerAic) {
         const char* nodeName = context_->GetNodeName();
         const std::string opName = (nodeName != nullptr) ? nodeName : SYRK_OP_NAME;
-        OP_LOGE_WITHOUT_REPORT(opName.c_str(), "GemmSyrk requires aicNum:aivNum = 1:2 (MIX), aicNum=%lu, aivNum=%lu",
-                               mmCompileInfo_.aicNum, mmCompileInfo_.aivNum);
+        OP_LOGE_WITHOUT_REPORT(opName.c_str(), "GemmSyrk requires aicNum:aivNum = 1:%lu (MIX), aicNum=%lu, aivNum=%lu",
+                               aivPerAic, mmCompileInfo_.aicNum, mmCompileInfo_.aivNum);
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1009", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{opName.c_str(), "the kernel requires the MIX aicNum:aivNum = 1:2 ratio"}));
+            (std::vector<const char*>{opName.c_str(),
+                                      "the kernel requires the arch-paired MIX ratio (1:2 on DAV_3510, 1:1 on "
+                                      "DAV_9201/DAV_9202)"}));
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
