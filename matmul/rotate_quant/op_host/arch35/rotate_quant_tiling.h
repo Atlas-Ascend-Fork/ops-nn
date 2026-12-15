@@ -93,7 +93,6 @@ protected:
     bool IsHiFloat4Output() const;
     uint64_t GetEpilogueWorkspaceBytes(uint32_t maxRows) const;
     bool SetBaseBlockTiling();
-    bool SetHiFloat4MatmulTiling();
     bool SetMatmulTiling();
     void SetUbDB();
 

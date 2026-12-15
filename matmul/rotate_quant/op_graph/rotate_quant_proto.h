@@ -16,11 +16,12 @@
 #define OPS_ROTATE_QUANT_PROTO_H_
 
 #include "graph/operator_reg.h"
+#include "../../../common/inc/op_host/op_const_def_nn.h"
 
 namespace ge {
 /**
 * @brief Performs rotation transformation on the input tensor x using a rotation matrix,
-* followed by per-token symmetric dynamic quantization or per-group dynamic MX quantization. \n
+* followed by per-token symmetric dynamic quantization or block quantization (MX or HiF4). \n
 *
 * @par Inputs:
 * @li x: A tensor. Input data for rotation and quantization.
@@ -29,14 +30,14 @@ namespace ge {
 * Must be one of the following types: float16, bfloat16. Has the same type as input "x".
 * The format supports ND.
 * @li alpha: A tensor. Optional scaling coefficient for clamp range limitation.
-* Only supported when y_dtype is float4_e2m1, float8_e4m3fn, or float8_e5m2. Not supported when y_dtype is int4 or int8.
-* Must be bfloat16. The format supports ND. \n
+* Supported for float4_e2m1, float8_e4m3fn and float8_e5m2. Omit alpha for hifloat4.
+* When present, alpha has shape [1], data type bfloat16 and format ND. \n
 *
 * @par Outputs:
 * @li y: When the output data type is int4 or int8, the shape is [M, N].
-* When the output data type is float4_e2m1, float8_e4m3fn, or float8_e5m2, the shape is [M, N]. \n
+* For MX and HiF4 outputs, y has the same shape as x. \n
 * @li scale: When the output data type is float32, the shape is [M].
-* When the output data type is float8_e8m0, the shape is [M, ceilDiv(N,64), 2]. \n
+* When the output data type is float8_e8m0, the shape is [*, ceilDiv(N,64), 2]. HiF4 scale has shape [*, N/64, 1]. \n
 *
 * @par Attributes:
 * @li y_dtype: An optional int. Specifies the output data type of y. Defaults to DT_INT8. \n
@@ -49,7 +50,7 @@ namespace ge {
 * @par Constraints:
 * Atlas A3 supports per-token dynamic quantization.Ascend 950PR&950DT products support per-group dynamic MX
 quantization.
-* Atlas A3 products, Atlas A2 products, Ascend 950PR&950DT products: \n
+* Atlas A3 products, Atlas A2 products: \n
 * - x shape is [M, N], rot shape is [K, K]. rot must be a square matrix.
 * - N must be a multiple of K, and N must be divisible by 8.
 * - x and rot must have the same data type.
@@ -62,10 +63,12 @@ quantization.
 * - x and rot must have the same data type.
 * - scale output shape is [*, ceilDiv(N,64), 2].
 * - K must be one of {32, 64, 128, 256}. \n
-* - Optional group_list and group_list_type enable M-axis grouping only on Ascend950.
+* - Optional group_list and group_list_type enable M-axis grouping on Ascend950 and Ascend960.
 *   Grouped shapes are x[M,N], rot[E,K,K] or [E,N/K,K,K], group_list[E], with 1 <= E <= 1024.
-*   Other platforms retain the original ungrouped interface and kernel input list. \n
-
+* Ascend960 HiF4 accepts the same x and rotation shapes, including grouped mode with 2-D x.
+* K is 64, 128 or 256. Each block of 64 values has one four-byte scale, with shape [*, N/64, 1].
+* HiF4 requires round_mode="rint", scale_alg=0 and dst_type_max=0. Omit alpha. \n
+*
 * | x        | rot      | alpha | y              | scale       |
 * |----------|----------|-------|----------------|-------------|
 * | BF16     | BF16     | N/A   | INT4           | FLOAT32     |
@@ -78,14 +81,16 @@ quantization.
 * | BF16     | BF16     | BF16  | FLOAT8_E4M3FN  | FLOAT8_E8M0 |
 * | FLOAT16  | FLOAT16  | BF16  | FLOAT8_E5M2    | FLOAT8_E8M0 |
 * | BF16     | BF16     | BF16  | FLOAT8_E5M2    | FLOAT8_E8M0 |
+* | FLOAT16  | FLOAT16  | N/A   | HIFLOAT4       | HIFLOAT4_SCALE |
+* | BF16     | BF16     | N/A   | HIFLOAT4       | HIFLOAT4_SCALE |
 */
 REG_OP(RotateQuant)
     .INPUT(x, TensorType({DT_FLOAT16, DT_BF16}))
     .INPUT(rot, TensorType({DT_FLOAT16, DT_BF16}))
     .OPTIONAL_INPUT(alpha, TensorType({DT_BF16}))
     .OPTIONAL_INPUT(group_list, TensorType({DT_INT64}))
-    .OUTPUT(y, TensorType({DT_INT8, DT_INT4, DT_FLOAT4_E2M1, DT_FLOAT8_E4M3FN, DT_FLOAT8_E5M2}))
-    .OUTPUT(scale, TensorType({DT_FLOAT32, DT_FLOAT8_E8M0}))
+    .OUTPUT(y, TensorType({DT_INT8, DT_INT4, DT_FLOAT4_E2M1, DT_FLOAT8_E4M3FN, DT_FLOAT8_E5M2, Ops::NN::DT_HIFLOAT4}))
+    .OUTPUT(scale, TensorType({DT_FLOAT32, DT_FLOAT8_E8M0, Ops::NN::DT_HIFLOAT4_SCALE}))
     .ATTR(y_dtype, Int, DT_INT8)
     .ATTR(axis, Int, -1)
     .ATTR(round_mode, String, "rint")

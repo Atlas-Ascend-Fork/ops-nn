@@ -236,7 +236,7 @@ static bool CheckDtypeValid(const aclTensor* x, const aclTensor* rotation, const
     return CheckScaleDtypeValid(scaleOut, yOut);
 }
 
-static bool CheckMxRotationShape(const aclTensor* x, const aclTensor* rotation)
+static bool CheckFloatRotationShape(const aclTensor* x, const aclTensor* rotation)
 {
     auto xShape = x->GetViewShape();
     auto rotShape = rotation->GetViewShape();
@@ -323,52 +323,14 @@ static bool CheckOutputShape(const aclTensor* x, const aclTensor* yOut, const ac
     return true;
 }
 
-static bool CheckMxShape(const aclTensor* x, const aclTensor* rotation, const aclTensor* yOut,
-                         const aclTensor* scaleOut)
-{
-    return CheckMxRotationShape(x, rotation) && CheckOutputShape(x, yOut, scaleOut, MX_SCALE_LAST_SIZE);
-}
-
 static bool CheckHif4RotKSize(int64_t K)
 {
-    OP_CHECK(
-        K == ROT_K_SIZE_64 || K == ROT_K_SIZE_128,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "rotation.dim-1", std::to_string(K).c_str(),
-                                              "the last dimension of rotation must be 64 or 128 for HIFLOAT4 output"),
-        return false);
-    return true;
-}
-
-static bool CheckHif4RotMatrixShape(const op::Shape& rotShape, int64_t K)
-{
-    OP_CHECK(rotShape.GetDimNum() == MIN_ROT_DIM_NUM,
-             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(kOpName, "rotation",
-                                                      (std::to_string(rotShape.GetDimNum()) + "D").c_str(),
-                                                      "the shape of rotation must be 2D for HIFLOAT4 output"),
-             return false);
-    OP_CHECK(rotShape.GetDim(0) == K,
-             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                 kOpName, "rotation.dim0, rotation.dim1",
-                 FormatString("%s, %s", std::to_string(rotShape.GetDim(0)).c_str(), std::to_string(K).c_str()).c_str(),
-                 "the last two dimensions of rotation must be equal"),
+    OP_CHECK(K == ROT_K_SIZE_64 || K == ROT_K_SIZE_128 || K == ROT_K_SIZE_256,
+             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                 kOpName, "rotation.dim-1", std::to_string(K).c_str(),
+                 "the last dimension of rotation must be 64, 128 or 256 for HIFLOAT4 output"),
              return false);
     return true;
-}
-
-static bool CheckHif4Shape(const aclTensor* x, const aclTensor* rotation, const aclTensor* yOut,
-                           const aclTensor* scaleOut, int64_t N, int64_t K)
-{
-    if (!CheckHif4RotKSize(K)) {
-        return false;
-    }
-    OP_CHECK(
-        N % K == 0,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            kOpName, "N", FormatString("%ld", N).c_str(),
-            FormatString("The value of %s must be divisible by %s, the value of %s is %ld", "N", "K", "K", K).c_str()),
-        return false);
-    return CheckHif4RotMatrixShape(rotation->GetViewShape(), K) &&
-           CheckOutputShape(x, yOut, scaleOut, HIF4_SCALE_LAST_SIZE);
 }
 
 static bool CheckIntRotationShape(const aclTensor* x, const aclTensor* rotation)
@@ -478,26 +440,14 @@ static bool CheckIntOutputShape(const aclTensor* x, const aclTensor* yOut, const
 
 static bool CheckShape(const aclTensor* x, const aclTensor* rotation, const aclTensor* yOut, const aclTensor* scaleOut)
 {
-    if (scaleOut->GetDataType() == op::DataType::DT_FLOAT8_E8M0) {
-        return CheckMxShape(x, rotation, yOut, scaleOut);
-    }
-    if (scaleOut->GetDataType() == static_cast<op::DataType>(Ops::NN::DT_HIFLOAT4_SCALE)) {
-        auto xDimNum = x->GetViewShape().GetDimNum();
-        OP_CHECK(xDimNum >= 1 && xDimNum <= MAX_X_DIM_NUM,
-                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(kOpName, "x", FormatString("%zu", xDimNum).c_str(),
-                                                          FormatString("The shape dim of %s must be in range [%d, %d]",
-                                                                       "x", 1, static_cast<int>(MAX_X_DIM_NUM))
-                                                              .c_str()),
-                 return false);
-        auto rotDimNum = rotation->GetViewShape().GetDimNum();
-        OP_CHECK(rotDimNum >= 1,
-                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                     kOpName, "rotation", FormatString("%zu", rotDimNum).c_str(),
-                     FormatString("The shape dim of %s must be at least %d", "rotation", 1).c_str()),
-                 return false);
-        int64_t N = x->GetViewShape().GetDim(xDimNum - 1);
-        int64_t K = rotation->GetViewShape().GetDim(rotDimNum - 1);
-        return CheckHif4Shape(x, rotation, yOut, scaleOut, N, K);
+    const bool hif4 = yOut->GetDataType() == static_cast<op::DataType>(Ops::NN::DT_HIFLOAT4);
+    if (hif4 || scaleOut->GetDataType() == op::DataType::DT_FLOAT8_E8M0) {
+        if (!CheckFloatRotationShape(x, rotation)) {
+            return false;
+        }
+        const auto& rotShape = rotation->GetViewShape();
+        return (!hif4 || CheckHif4RotKSize(rotShape.GetDim(rotShape.GetDimNum() - 1))) &&
+               CheckOutputShape(x, yOut, scaleOut, hif4 ? HIF4_SCALE_LAST_SIZE : MX_SCALE_LAST_SIZE);
     }
     return CheckIntRotationShape(x, rotation) && CheckIntOutputShape(x, yOut, scaleOut);
 }
@@ -522,13 +472,12 @@ static bool CheckFormat(const aclTensor* x, const aclTensor* rotation, const acl
     return true;
 }
 
-static bool CheckAlphaDtype(const aclTensor* alpha, const aclTensor* scaleOut)
+static bool CheckAlpha(const aclTensor* alpha, const aclTensor* scaleOut)
 {
     if (scaleOut->GetDataType() != op::DataType::DT_FLOAT8_E8M0) {
         OP_CHECK(alpha == nullptr,
-                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                     kOpName, "alpha", "not null",
-                     FormatString("The value of %s must be null when scaleAlg is not 2", "alpha").c_str()),
+                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "alpha", "not null",
+                                                       "alpha is only supported for MXFP4 and MXFP8 output"),
                  return false);
         return true;
     }
@@ -662,11 +611,11 @@ static bool CheckGroupShape(const aclTensor* x, const aclTensor* rotation, const
              OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "groupList", "not nullptr",
                                                    "grouped quantization requires Ascend950, DAV_9201 or DAV_9202"),
              return false);
-    OP_CHECK(std::find(OUT_DTYPE_SUPPORT_LIST_MX.begin(), OUT_DTYPE_SUPPORT_LIST_MX.end(), yOut->GetDataType()) !=
-                 OUT_DTYPE_SUPPORT_LIST_MX.end(),
-             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                 kOpName, "yOut.dtype", op::ToString(yOut->GetDataType()).GetString(),
-                 "grouped quantization supports only FLOAT4_E2M1, FLOAT8_E4M3FN and FLOAT8_E5M2"),
+    const bool hif4 = yOut->GetDataType() == static_cast<op::DataType>(Ops::NN::DT_HIFLOAT4);
+    OP_CHECK(hif4 || std::find(OUT_DTYPE_SUPPORT_LIST_MX.begin(), OUT_DTYPE_SUPPORT_LIST_MX.end(),
+                               yOut->GetDataType()) != OUT_DTYPE_SUPPORT_LIST_MX.end(),
+             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "yOut.dtype", op::ToString(yOut->GetDataType()).GetString(),
+                                                   "grouped quantization requires MX FP4/FP8 or HIFLOAT4 output"),
              return false);
     const auto& xShape = x->GetViewShape();
     const auto& rotShape = rotation->GetViewShape();
@@ -728,7 +677,8 @@ static bool CheckGroupShape(const aclTensor* x, const aclTensor* rotation, const
                                                    .c_str(),
                                                "rotation dim1 must equal N/K for 4D grouped rotation"),
         return false);
-    return CheckOutputShape(x, yOut, scaleOut, MX_SCALE_LAST_SIZE);
+    return (!hif4 || CheckHif4RotKSize(K)) &&
+           CheckOutputShape(x, yOut, scaleOut, hif4 ? HIF4_SCALE_LAST_SIZE : MX_SCALE_LAST_SIZE);
 }
 
 static aclnnStatus CheckParams(const aclTensor* x, const aclTensor* rotation, const aclTensor* alpha,
@@ -743,7 +693,7 @@ static aclnnStatus CheckParams(const aclTensor* x, const aclTensor* rotation, co
         CHECK_RET(CheckShape(x, rotation, yOut, scaleOut), ACLNN_ERR_PARAM_INVALID);
     }
     CHECK_RET(CheckFormat(x, rotation, yOut, scaleOut), ACLNN_ERR_PARAM_INVALID);
-    CHECK_RET(CheckAlphaDtype(alpha, scaleOut), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckAlpha(alpha, scaleOut), ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }
 

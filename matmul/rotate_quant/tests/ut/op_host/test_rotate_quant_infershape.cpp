@@ -187,7 +187,8 @@ TEST_F(RotateQuantInferShape, RotateQuant_InferDtype_case_0)
 }
 
 static void CheckGroupedInferShapePlatform(const string& socVersion, ge::graphStatus expected, int64_t rotSlices = 0,
-                                           int32_t archType = 0, ge::DataType outputType = ge::DT_FLOAT8_E4M3FN)
+                                           int32_t archType = 0, ge::DataType outputType = ge::DT_FLOAT8_E4M3FN,
+                                           bool dynamicN = false)
 {
     SCOPED_TRACE(::testing::Message() << "soc=" << socVersion << ", arch=" << archType << ", rotSlices=" << rotSlices
                                       << ", outputType=" << static_cast<int32_t>(outputType));
@@ -204,7 +205,7 @@ static void CheckGroupedInferShapePlatform(const string& socVersion, ge::graphSt
     // Runtime inputs are compacted: the missing alpha occupies no instance.
     // The group list is the fourth IR input, but the third runtime input.
     const int64_t k = outputType == Ops::NN::DT_HIFLOAT4 ? 64 : 32;
-    const int64_t n = 3 * k;
+    const int64_t n = dynamicN ? ge::UNKNOWN_DIM : 3 * k;
     gert::StorageShape x = {{29, n}, {29, n}};
     gert::StorageShape rot = {{7, k, k}, {7, k, k}};
     if (rotSlices != 0) {
@@ -242,7 +243,9 @@ static void CheckGroupedInferShapePlatform(const string& socVersion, ge::graphSt
     ASSERT_EQ(impl->infer_shape(context), expected);
     if (expected == ge::GRAPH_SUCCESS) {
         EXPECT_EQ(*context->GetOutputShape(0), gert::Shape({29, n}));
-        EXPECT_EQ(*context->GetOutputShape(1), gert::Shape({29, (n + 63) / 64, 2}));
+        const int64_t scaleLastDim = outputType == Ops::NN::DT_HIFLOAT4 ? 1 : 2;
+        const int64_t scaleBlocks = dynamicN ? ge::UNKNOWN_DIM : (n + 63) / 64;
+        EXPECT_EQ(*context->GetOutputShape(1), gert::Shape({29, scaleBlocks, scaleLastDim}));
     }
 }
 
@@ -263,10 +266,22 @@ TEST_F(RotateQuantInferShape, Dav920SeriesGroupedMxAndHiFloat4)
         CheckGroupedInferShapePlatform(soc, ge::GRAPH_SUCCESS, 0, arch);
         CheckGroupedInferShapePlatform(soc, ge::GRAPH_SUCCESS, 3, arch);
         CheckGroupedInferShapePlatform(soc, ge::GRAPH_FAILED, 2, arch);
-        CheckGroupedInferShapePlatform(soc, ge::GRAPH_FAILED, 0, arch, Ops::NN::DT_HIFLOAT4);
+        CheckGroupedInferShapePlatform(soc, ge::GRAPH_SUCCESS, 0, arch, Ops::NN::DT_HIFLOAT4);
+        CheckGroupedInferShapePlatform(soc, ge::GRAPH_SUCCESS, 3, arch, Ops::NN::DT_HIFLOAT4);
+        CheckGroupedInferShapePlatform(soc, ge::GRAPH_FAILED, 2, arch, Ops::NN::DT_HIFLOAT4);
     };
     checkPlatform("Ascend960DT", static_cast<int32_t>(Ops::Base::DAV_9201));
     checkPlatform("Ascend960PR", static_cast<int32_t>(Ops::Base::DAV_9202));
+}
+
+TEST_F(RotateQuantInferShape, GroupedPerNRotationWithDynamicN)
+{
+    CheckGroupedInferShapePlatform("Ascend950", ge::GRAPH_SUCCESS, 3, static_cast<int32_t>(Ops::Base::DAV_3510),
+                                   ge::DT_FLOAT4_E2M1, true);
+    CheckGroupedInferShapePlatform("Ascend960DT", ge::GRAPH_SUCCESS, 3, static_cast<int32_t>(Ops::Base::DAV_9201),
+                                   Ops::NN::DT_HIFLOAT4, true);
+    CheckGroupedInferShapePlatform("Ascend960PR", ge::GRAPH_SUCCESS, 3, static_cast<int32_t>(Ops::Base::DAV_9202),
+                                   Ops::NN::DT_HIFLOAT4, true);
 }
 
 TEST_F(RotateQuantInferShape, GroupedPerNRotation)
@@ -369,6 +384,34 @@ static void SetPlatformDav9201()
     fe::PlatformInfoManager::Instance().platform_info_map_["dav9201"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
     ops::ut::RegisterNpuArchResource("dav9201", 9201);
+}
+
+TEST_F(RotateQuantInferShape, NormalPerNRotationWithDynamicN)
+{
+    SetPlatformDav9201();
+    auto impl = gert::OpImplRegistry::GetInstance().GetOpImpl("RotateQuant");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+
+    gert::Shape x{4, ge::UNKNOWN_DIM};
+    gert::Shape rot{3, 64, 64};
+    gert::Shape y;
+    gert::Shape scale;
+    auto holder = gert::InferShapeContextFaker()
+                      .IrInstanceNum({1, 1, 0, 0}, {1, 1})
+                      .InputShapes({&x, &rot})
+                      .OutputShapes({&y, &scale})
+                      .NodeInputTd(0, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, Ops::NN::DT_HIFLOAT4, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, Ops::NN::DT_HIFLOAT4_SCALE, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"y_dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(Ops::NN::DT_HIFLOAT4)}})
+                      .Build();
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(impl->infer_shape(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(*context->GetOutputShape(0), x);
+    EXPECT_EQ(*context->GetOutputShape(1), gert::Shape({4, ge::UNKNOWN_DIM, 1}));
 }
 
 // hif4 infershape: 2D x, scale shape = (M, CeilDiv(N,64), 1)

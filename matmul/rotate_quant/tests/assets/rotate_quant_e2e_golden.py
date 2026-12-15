@@ -9,7 +9,7 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
-"""Ascend 950 references for ordinary and grouped Torch RotateQuant APIs."""
+"""References for ordinary and grouped Torch RotateQuant APIs."""
 
 import os
 import sys
@@ -20,19 +20,22 @@ import torch
 
 sys.path.insert(0, os.path.dirname(__file__))
 from rotate_quant_kernel_golden import (
+    HIF4_FORMAT,
     _as_numpy,
     _unpack_fp4,
     compare_grouped_outputs,
-    compute_grouped_rotate_mx,
-    compute_rotate_mx,
+    compute_grouped_rotate_quant,
+    compute_rotate_quant,
+    np_fp4_e1m2,
     np_fp4_e2m1,
     np_mx_scale,
 )
 
-_DST_TO_MX = {
+_DST_TO_FORMAT = {
     torch.float8_e5m2: "float8_e5m2",
     torch.float8_e4m3fn: "float8_e4m3fn",
     296: "float4_e2m1",
+    298: HIF4_FORMAT,
     23: "float8_e5m2",
     24: "float8_e4m3fn",
     291: "float8_e5m2",
@@ -45,15 +48,15 @@ def _schema_int(value):
     return int(value) if isinstance(value, torch.Tensor) else index(value)
 
 
-def _mx_dtype(dst_dtype):
+def _quant_format(dst_dtype):
     try:
         key = (
             dst_dtype if isinstance(dst_dtype, torch.dtype) else _schema_int(dst_dtype)
         )
-        return _DST_TO_MX[key]
+        return _DST_TO_FORMAT[key]
     except (KeyError, TypeError) as error:
         raise ValueError(
-            "Ascend 950 E2E golden requires an explicit MX dst_dtype"
+            "RotateQuant E2E golden requires an explicit MX or HIF4 dst_dtype"
         ) from error
 
 
@@ -68,6 +71,7 @@ def _logical_output(value, golden, name):
             "float8_e5m2": "float8_e5m2",
             "float8_e8m0": "float8_e8m0fnu",
             "float8_e8m0fnu": "float8_e8m0fnu",
+            "float32": "float32",
         }
         expected = getattr(torch, dtype_names[golden.dtype.name])
         if value.dtype != expected:
@@ -113,8 +117,13 @@ def _compare_torch_outputs(
         "float8_e5m2",
     ):
         raise ValueError("Torch golden y must use packed FP4 or native FP4/FP8")
-    if golden_scale.dtype != np.dtype(np_mx_scale):
-        raise ValueError("Torch golden scale must retain its E8M0 dtype")
+    if golden_scale.dtype == np.float32:
+        if golden_y.dtype != np.uint8:
+            raise ValueError("Torch HIF4 golden y must contain packed uint8 codes")
+    elif golden_scale.dtype != np.dtype(np_mx_scale):
+        raise ValueError(
+            "Torch golden scale must retain its E8M0 or HIF4 carrier dtype"
+        )
     y, y_failure = _logical_output(y, golden_y, "y")
     scale, scale_failure = _logical_output(scale, golden_scale, "scale")
     results = compare_grouped_outputs(
@@ -132,7 +141,7 @@ def _compare_torch_outputs(
 
 
 class CannOpsNnRotateQuantTestSpec:
-    """Match the Torch output carriers: packed uint8 FP4, native FP8 and E8M0."""
+    """Match the packed FP4 values, native FP8 and encoded scale carriers."""
 
     @staticmethod
     def golden(
@@ -163,18 +172,18 @@ class CannOpsNnRotateQuantTestSpec:
         if isinstance(dst_type_max, torch.Tensor):
             dst_type_max = dst_type_max.item()
         quant_options = {
-            "mx_ele_dtype": _mx_dtype(dst_dtype),
+            "quant_format": _quant_format(dst_dtype),
             "round_mode": "rint" if round_mode is None else round_mode,
             "scale_alg": 0 if scale_alg is None else _schema_int(scale_alg),
             "dst_type_max": 0.0 if dst_type_max is None else dst_type_max,
         }
         if group_list is not None:
-            y, scale = compute_grouped_rotate_mx(
+            y, scale = compute_grouped_rotate_quant(
                 x, rotation, alpha, group_list, group_list_type, **quant_options
             )
         else:
-            y, scale = compute_rotate_mx(x, rotation, alpha, **quant_options)
-        if y.dtype == np.dtype(np_fp4_e2m1):
+            y, scale = compute_rotate_quant(x, rotation, alpha, **quant_options)
+        if y.dtype in (np.dtype(np_fp4_e2m1), np.dtype(np_fp4_e1m2)):
             codes = y.view(np.uint8)
             y = (codes[..., 0::2] & 0x0F) | (codes[..., 1::2] << 4)
         return [y, scale]

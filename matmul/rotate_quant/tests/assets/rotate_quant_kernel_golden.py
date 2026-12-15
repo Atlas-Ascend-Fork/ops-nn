@@ -17,6 +17,7 @@ rotate_quant kernel golden 实现。
 2. 矩阵乘中间精度 bfloat16 (Fixpipe F322BF16)
 3. 可选 clamp: alpha 在 (0,1) 内时, 按 32 一组求 groupMax, Y clamp 到 ±alpha*groupMax
 4. MX 量化: group=32, scale=e8m0, 输出 y + scale
+   HiF4 量化: group=64, E6M2 主 scale 与两级子组指数, E1M2 输出
 """
 
 from functools import lru_cache
@@ -34,6 +35,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 np_bfloat16 = _util.np_bfloat16
 np_fp4_e2m1 = _util.np_fp4_e2m1
+np_fp4_e1m2 = _util.np_fp4_e1m2
 np_fp8_e4m3 = _util.np_fp8_e4m3
 np_fp8_e5m2 = _util.np_fp8_e5m2
 np_mx_scale = _util.np_fp8_e8m0
@@ -41,6 +43,9 @@ np_mx_scale = _util.np_fp8_e8m0
 MXFP4_DST_DTYPE = 40
 FP8_E4M3FN_DST_DTYPE = 36
 FP8_E5M2_DST_DTYPE = 35
+HIF4_DST_DTYPE = 42
+HIF4_FORMAT = "hifloat4"
+HIF4_BLOCK_SIZE = 64
 
 _MX_DTYPE_MAP = {
     "float4_e2m1": np_fp4_e2m1,
@@ -48,10 +53,11 @@ _MX_DTYPE_MAP = {
     "float8_e5m2": np_fp8_e5m2,
 }
 
-_Y_DTYPE_TO_MX = {
+_Y_DTYPE_TO_FORMAT = {
     MXFP4_DST_DTYPE: "float4_e2m1",
     FP8_E4M3FN_DST_DTYPE: "float8_e4m3fn",
     FP8_E5M2_DST_DTYPE: "float8_e5m2",
+    HIF4_DST_DTYPE: HIF4_FORMAT,
 }
 
 
@@ -131,12 +137,12 @@ def _finite_values(dtype_name):
     return np.concatenate((-positive[:0:-1], positive))
 
 
-def _unpack_fp4(packed):
+def _unpack_fp4(packed, dtype=np_fp4_e2m1):
     """Return two logical FP4 values per byte, low nibble first."""
     codes = np.empty(packed.shape[:-1] + (packed.shape[-1] * 2,), dtype=np.uint8)
     codes[..., 0::2] = packed & 0x0F
     codes[..., 1::2] = packed >> 4
-    return codes.view(np_fp4_e2m1)
+    return codes.view(dtype)
 
 
 def compare_quantized(output, golden, compare_context=None):
@@ -174,11 +180,11 @@ def compare_codes(output, golden):
     failure = _shape_dtype_failure(output, golden)
     if failure is not None:
         return failure
-    if output.dtype.itemsize != 1:
-        raise ValueError("RotateQuant encoded outputs must use one-byte NumPy carriers")
+    # Compare raw payloads, including all four bytes of each HIF4 scale record.
+    code_dtype = np.dtype(f"u{golden.dtype.itemsize}")
     return _result(
-        np.ascontiguousarray(output).view(np.uint8)
-        != np.ascontiguousarray(golden).view(np.uint8),
+        np.ascontiguousarray(output).view(code_dtype)
+        != np.ascontiguousarray(golden).view(code_dtype),
         reason="RotateQuant output codes differ",
     )
 
@@ -258,17 +264,20 @@ def _covered_rows(compare_context, row_count):
 def compare_grouped_outputs(
     y, scale, golden_y, golden_scale, compare_context, *, preserve_tail
 ):
-    """Check computed rows with MX tolerances and caller-owned tails exactly.
+    """Check computed rows and preserve caller-owned tails exactly.
 
     Torch allocates empty outputs, so its uncovered tail has no defined initial
     value. Kernel/ACLNN buffers are initialized by the caller and must retain it.
     """
     arrays = [_as_numpy(value) for value in (y, scale, golden_y, golden_scale)]
     y, scale, golden_y, golden_scale = arrays
+    is_hif4 = golden_scale.dtype == np.float32
+    if is_hif4 and golden_y.dtype == np.dtype(np_fp4_e1m2) and y.dtype == np.uint8:
+        packed_shape = golden_y.shape[:-1] + (golden_y.shape[-1] // 2,)
+        if y.shape == packed_shape:
+            y = _unpack_fp4(y, np_fp4_e1m2)
     covered = _covered_rows(compare_context, golden_y.shape[0])
     valid = slice(0, covered)
-    logical_n = golden_y.shape[-1] * (2 if golden_y.dtype == np.uint8 else 1)
-    scale_groups = (logical_n + 31) // 32
 
     def compare_rows(actual, expected, compare, **options):
         failure = _shape_dtype_failure(actual, expected)
@@ -298,6 +307,13 @@ def compare_grouped_outputs(
         )
         return result
 
+    if is_hif4:
+        return [
+            compare_rows(y, golden_y, compare_codes),
+            compare_rows(scale, golden_scale, compare_codes),
+        ]
+    logical_n = golden_y.shape[-1] * (2 if golden_y.dtype == np.uint8 else 1)
+    scale_groups = (logical_n + 31) // 32
     return [
         compare_rows(y, golden_y, compare_quantized),
         compare_rows(
@@ -482,16 +498,74 @@ def _apply_clamp(y_bf16, alpha):
     return y_pad.reshape(orig_shape).astype(np_bfloat16)
 
 
-def compute_rotate_mx(
+def _hif4_quantize(y_bf16):
+    blocks = y_bf16.reshape(-1, HIF4_BLOCK_SIZE)
+    # The vector reduction uses unsigned BF16 magnitude bits.
+    abs_bits = blocks.view(np.uint16) & 0x7FFF
+    max4 = abs_bits.reshape(-1, 16, 4).max(axis=-1)
+    max8 = max4.reshape(-1, 8, 2).max(axis=-1)
+    max64 = max8.max(axis=-1).view(np_bfloat16)
+
+    # vcvt_bf162e6m2 rounds the BF16 product and has no saturation operand.
+    one_seventh = np.uint16(0x3E12).view(np_bfloat16)
+    scale = np.multiply(max64, one_seventh, dtype=np_bfloat16)
+    bits = scale.view(np.uint16).astype(np.int32)
+    # Drop five BF16 fraction bits, breaking halfway ties toward an even code.
+    rounded = (bits + 0x0F + ((bits >> 5) & 1)) >> 5
+    bias_difference = 127 - 48
+    code = rounded - bias_difference * 4
+    # A BF16 scale product of zero has E6M2 code 0, including underflow to zero.
+    zero_scale = bits == 0
+    nan_scale = (bits < (bias_difference << 7)) | (code > 254)
+    ea = np.where(zero_scale, 0, np.where(nan_scale, 255, code)).astype(np.uint8)
+
+    # The dedicated reciprocal returns BF16. Keep this narrowing point as well
+    # as those in the input and reduction products that feed the comparisons.
+    ea_value = np.ldexp(
+        1 + (ea % 4).astype(np.float32) / 4, ea.astype(np.int32) // 4 - 48
+    )
+    ea_value[ea == 255] = np.nan
+    ea_reciprocal = (1 / ea_value).astype(np_bfloat16)[:, None]
+
+    max8_scaled = np.multiply(max8.view(np_bfloat16), ea_reciprocal, dtype=np_bfloat16)
+    eb = max8_scaled >= 4
+    eb_reciprocal = np.repeat(np.where(eb, 0.5, 1.0), 2, axis=-1).astype(np_bfloat16)
+    max4_scaled = np.multiply(max4.view(np_bfloat16), ea_reciprocal, dtype=np_bfloat16)
+    max4_scaled = np.multiply(max4_scaled, eb_reciprocal, dtype=np_bfloat16)
+    ec = max4_scaled >= 2
+    ec_reciprocal = np.where(ec, 0.5, 1.0).astype(np_bfloat16)
+    reciprocal = np.multiply(eb_reciprocal, ec_reciprocal, dtype=np_bfloat16)
+    reciprocal = np.multiply(reciprocal, ea_reciprocal, dtype=np_bfloat16)
+    values = np.multiply(blocks, np.repeat(reciprocal, 4, axis=-1), dtype=np_bfloat16)
+
+    scale_bytes = np.concatenate(
+        (
+            ea[:, None],
+            np.packbits(eb, axis=-1, bitorder="little"),
+            np.packbits(ec, axis=-1, bitorder="little"),
+        ),
+        axis=-1,
+    )
+    scale_shape = y_bf16.shape[:-1] + (y_bf16.shape[-1] // HIF4_BLOCK_SIZE, 1)
+    # The device output uses the positive zero code for an exact scaled zero.
+    values_f32 = values.astype(np.float32)
+    values_f32 = np.where(values_f32 == 0, np.float32(0.0), values_f32)
+    return [
+        values_f32.astype(np_fp4_e1m2).reshape(y_bf16.shape),
+        scale_bytes.view(np.float32).reshape(scale_shape),
+    ]
+
+
+def compute_rotate_quant(
     x,
     rotation,
     alpha=None,
-    mx_ele_dtype="float4_e2m1",
+    quant_format="float4_e2m1",
     round_mode="rint",
     scale_alg=0,
     dst_type_max=0,
 ):
-    """旋转 + 可选 clamp + MX 量化."""
+    """旋转后执行 MX 或 HiF4 量化，MX 支持可选 clamp。"""
     x, rotation, alpha = map(_to_numpy, (x, rotation, alpha))
     if not 1 <= x.ndim <= 7 or rotation.ndim not in (2, 3):
         raise ValueError(
@@ -505,13 +579,17 @@ def compute_rotate_mx(
         raise ValueError(
             "x and rotation must have matching FP16/BF16 (or promoted FP32) dtype"
         )
+    is_hif4 = quant_format == HIF4_FORMAT
+    if is_hif4 and alpha is not None:
+        raise ValueError("alpha must be None for HiF4 output")
     if alpha is not None and (
         alpha.shape != (1,) or alpha.dtype not in (np_bfloat16, np.float32)
     ):
         raise ValueError("alpha must be BF16 [1] (or promoted FP32)")
     orig_shape = x.shape
     n, k = orig_shape[-1], rotation.shape[-1]
-    if k not in (32, 64, 128, 256) or rotation.shape[-2] != k or n % k:
+    supported_k = (64, 128, 256) if is_hif4 else (32, 64, 128, 256)
+    if k not in supported_k or rotation.shape[-2] != k or n % k:
         raise ValueError("rotation must be square with supported K dividing N")
     if rotation.ndim == 3 and rotation.shape[0] != n // k:
         raise ValueError("per-column rotation count must equal N/K")
@@ -524,11 +602,15 @@ def compute_rotate_mx(
     else:
         y = np.matmul(x_f.reshape(-1, k), rot_f).reshape(orig_shape)
     y = y.astype(np_bfloat16)
+    if is_hif4:
+        if (round_mode, scale_alg, dst_type_max) != ("rint", 0, 0.0):
+            raise ValueError("HiF4 requires rint, scale_alg=0 and dst_type_max=0")
+        return _hif4_quantize(y)
     if alpha is not None:
         y = _apply_clamp(y, alpha)
     ele_array, scale_array = mx_quantize(
         y,
-        mx_ele_dtype=mx_ele_dtype,
+        mx_ele_dtype=quant_format,
         axis=-1,
         block_size=32,
         round_mode=round_mode,
@@ -538,13 +620,13 @@ def compute_rotate_mx(
     return [ele_array, scale_array]
 
 
-def compute_grouped_rotate_mx(
+def compute_grouped_rotate_quant(
     x,
     rotation,
     alpha=None,
     group_list=None,
     group_list_type=0,
-    mx_ele_dtype="float4_e2m1",
+    quant_format="float4_e2m1",
     round_mode="rint",
     scale_alg=0,
     dst_type_max=0,
@@ -562,38 +644,37 @@ def compute_grouped_rotate_mx(
         raise ValueError("Grouped N must be positive")
     ranges = grouped_ranges(group_list, group_list_type, m, rotation.shape[0])
     # All groups share rotation metadata. Validate it and the attributes even for empty groups.
-    compute_rotate_mx(
+    empty_y, empty_scale = compute_rotate_quant(
         x[:0],
         rotation[0],
         alpha,
-        mx_ele_dtype,
+        quant_format,
         round_mode,
         scale_alg,
         dst_type_max,
     )
-    y_dtype = _MX_DTYPE_MAP[mx_ele_dtype]
-    scale_shape = (m, (n + 63) // 64, 2)
+    scale_shape = (m,) + empty_scale.shape[1:]
     y = (
-        np.ones(x.shape, dtype=y_dtype)
+        np.ones(x.shape, dtype=empty_y.dtype)
         if initial_y is None
         else _as_numpy(initial_y).copy()
     )
     scale = (
-        np.ones(scale_shape, dtype=np_mx_scale)
+        np.ones(scale_shape, dtype=empty_scale.dtype)
         if initial_scale is None
         else _as_numpy(initial_scale).copy()
     )
-    if y.shape != x.shape or y.dtype != np.dtype(y_dtype):
+    if y.shape != x.shape or y.dtype != empty_y.dtype:
         raise ValueError("Initial grouped Y has the wrong shape or dtype")
-    if scale.shape != scale_shape or scale.dtype != np.dtype(np_mx_scale):
+    if scale.shape != scale_shape or scale.dtype != empty_scale.dtype:
         raise ValueError("Initial grouped scale has the wrong shape or dtype")
     for index, (start, end) in enumerate(ranges):
         if end > start:
-            y[start:end], scale[start:end] = compute_rotate_mx(
+            y[start:end], scale[start:end] = compute_rotate_quant(
                 x[start:end],
                 rotation[index],
                 alpha,
-                mx_ele_dtype,
+                quant_format,
                 round_mode,
                 scale_alg,
                 dst_type_max,
@@ -630,28 +711,28 @@ class RotateQuantTestSpec:
         trans=False,
         **kwargs,
     ):
-        if int(y_dtype) not in _Y_DTYPE_TO_MX:
+        if int(y_dtype) not in _Y_DTYPE_TO_FORMAT:
             raise ValueError(f"Unsupported RotateQuant y_dtype: {y_dtype}")
         if axis not in (-1, x.ndim - 1) or trans:
             raise ValueError("RotateQuant requires the last axis and trans=False")
-        mx_ele_dtype = _Y_DTYPE_TO_MX[int(y_dtype)]
+        quant_format = _Y_DTYPE_TO_FORMAT[int(y_dtype)]
         if group_list is not None:
-            return compute_grouped_rotate_mx(
+            return compute_grouped_rotate_quant(
                 x,
                 rotation,
                 alpha,
                 group_list,
                 group_list_type,
-                mx_ele_dtype,
+                quant_format,
                 str(round_mode),
                 int(scale_alg),
                 float(dst_type_max),
             )
-        return compute_rotate_mx(
+        return compute_rotate_quant(
             x,
             rotation,
             alpha=alpha,
-            mx_ele_dtype=mx_ele_dtype,
+            quant_format=quant_format,
             round_mode=str(round_mode),
             scale_alg=int(scale_alg),
             dst_type_max=float(dst_type_max),

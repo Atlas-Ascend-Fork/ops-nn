@@ -25,6 +25,7 @@ _FP8_E4M3FN = 24
 _NPU_FP8_E5M2 = 291
 _NPU_FP8_E4M3FN = 292
 _FP4 = 296
+_HIF4 = 298
 _MX_SCALE_DTYPE = getattr(torch, "float8_e8m0fnu", None)
 
 _MIN_INPUT_RANK = 1
@@ -37,6 +38,7 @@ _MAX_GROUP_NUM = 1024
 _GROUP_LIST_TYPE_CUMSUM = 0
 _GROUP_LIST_TYPE_COUNT = 1
 _SUPPORTED_MX_ROT_K_SIZES = (32, 64, 128, 256)
+_SUPPORTED_HIF4_ROT_K_SIZES = (64, 128, 256)
 _SCALE_ALG_OCP = 0
 _SCALE_ALG_CUBLAS = 1
 _SCALE_ALG_DYNAMIC = 2
@@ -47,6 +49,7 @@ _FP4_VALUES_PER_BYTE = 2
 # Two E8M0 scale codes describe a pair of 32-element MX blocks.
 _MX_SCALE_PAIR_SIZE = 64
 _MX_SCALES_PER_PAIR = 2
+_HIF4_SCALE_BLOCK_SIZE = 64
 
 _OUTPUT_DTYPES = {
     _INT8: torch.int8,
@@ -56,6 +59,7 @@ _OUTPUT_DTYPES = {
     _NPU_FP8_E5M2: torch.float8_e5m2,
     _NPU_FP8_E4M3FN: torch.float8_e4m3fn,
     _FP4: torch.uint8,
+    _HIF4: torch.uint8,
 }
 
 
@@ -95,17 +99,19 @@ def _check_params(
         lambda: "group_list_type must be 0 (cumsum) or 1 (count)",
     )
 
-    is_mx = dst_dtype not in (_INT8, _INT4)
+    is_block_quant = dst_dtype not in (_INT8, _INT4)
+    is_hif4 = dst_dtype == _HIF4
     if group_list is None:
         torch._check(
             rotation.dim() in (_MATRIX_RANK, _BATCHED_MATRIX_RANK)
-            if is_mx
+            if is_block_quant
             else rotation.dim() == _MATRIX_RANK,
-            lambda: "ordinary rotation must be [K,K] or, for MX output, [N/K,K,K]",
+            lambda: "ordinary rotation must be [K,K] or, for MX/HIF4 output, [N/K,K,K]",
         )
     else:
         torch._check(
-            is_mx, lambda: "grouped rotate_quant only supports MXFP4/MXFP8 output"
+            is_block_quant,
+            lambda: "grouped rotate_quant only supports MXFP4/MXFP8/HIF4 output",
         )
         torch._check(
             x.dim() == _MATRIX_RANK, lambda: "grouped x must be 2-dimensional [M,N]"
@@ -134,15 +140,21 @@ def _check_params(
         rotation.shape[-2] == k, lambda: "rotation last two dimensions must be [K,K]"
     )
     torch._check(n % k == 0, lambda: "x last dimension must be divisible by K")
-    if is_mx:
-        torch._check(
-            _MX_SCALE_DTYPE is not None,
-            lambda: "MX output requires torch.float8_e8m0fnu support",
-        )
-        torch._check(
-            k in _SUPPORTED_MX_ROT_K_SIZES,
-            lambda: "MX rotation K must be 32, 64, 128 or 256",
-        )
+    if is_block_quant:
+        if is_hif4:
+            torch._check(
+                k in _SUPPORTED_HIF4_ROT_K_SIZES,
+                lambda: "HIF4 rotation K must be 64, 128 or 256",
+            )
+        else:
+            torch._check(
+                _MX_SCALE_DTYPE is not None,
+                lambda: "MX output requires torch.float8_e8m0fnu support",
+            )
+            torch._check(
+                k in _SUPPORTED_MX_ROT_K_SIZES,
+                lambda: "MX rotation K must be 32, 64, 128 or 256",
+            )
         if (
             group_list is None and rotation.dim() == _BATCHED_MATRIX_RANK
         ) or rotation.dim() == _GROUPED_BATCHED_MATRIX_RANK:
@@ -150,18 +162,20 @@ def _check_params(
                 rotation.shape[-3] == n // k,
                 lambda: "rotation N-segment dimension must equal N/K",
             )
-        allowed_algs = (
-            (_SCALE_ALG_OCP, _SCALE_ALG_DYNAMIC)
-            if dst_dtype == _FP4
-            else (_SCALE_ALG_OCP, _SCALE_ALG_CUBLAS)
-        )
+        if is_hif4:
+            allowed_algs = (_SCALE_ALG_OCP,)
+            torch._check(alpha is None, lambda: "alpha must be None for HIF4 output")
+        elif dst_dtype == _FP4:
+            allowed_algs = (_SCALE_ALG_OCP, _SCALE_ALG_DYNAMIC)
+        else:
+            allowed_algs = (_SCALE_ALG_OCP, _SCALE_ALG_CUBLAS)
         torch._check(
             scale_alg in allowed_algs,
             lambda: "scale_alg is not supported for dst_dtype",
         )
         if dst_dtype != _FP4:
             torch._check(
-                round_mode == "rint", lambda: "MXFP8 output only supports rint"
+                round_mode == "rint", lambda: "MXFP8 and HIF4 output only support rint"
             )
     else:
         torch._check(
@@ -239,10 +253,16 @@ class RotateQuantOpBuilder(OpBuilder):
             out_shape = list(x.shape)
             if dst_dtype == _INT4:
                 out_shape[-1] //= _INT4_VALUES_PER_INT32
-            elif dst_dtype == _FP4:
+            elif dst_dtype in (_FP4, _HIF4):
                 out_shape[-1] //= _FP4_VALUES_PER_BYTE
             if dst_dtype in (_INT8, _INT4):
                 scale_shape, scale_dtype = [x.shape[0]], torch.float32
+            elif dst_dtype == _HIF4:
+                scale_shape = list(x.shape[:-1]) + [
+                    x.shape[-1] // _HIF4_SCALE_BLOCK_SIZE,
+                    1,
+                ]
+                scale_dtype = torch.float32
             else:
                 scale_shape = list(x.shape[:-1]) + [
                     (x.shape[-1] + _MX_SCALE_PAIR_SIZE - 1) // _MX_SCALE_PAIR_SIZE,
@@ -280,23 +300,24 @@ def rotate_quant(
         x: float16/bfloat16 input, [*, N]; grouped input must be [M, N].
         rotation: Same dtype as x. Ordinary: [K, K] or [N/K, K, K].
             Grouped: [E, K, K] or [E, N/K, K, K], with 1 <= E <= 1024.
-        alpha: Optional bfloat16 [1] clipping factor for MX output.
-        dst_dtype: INT8 (default), packed INT4, MXFP4 or MXFP8 target enum.
-            FP4 uses torch_npu.float4_e2m1fn_x2.
+        alpha: Optional bfloat16 [1] clipping factor for MX output. Must be None for HIF4.
+        dst_dtype: INT8 (default), packed INT4, MXFP4, MXFP8 or HIF4 target enum.
+            MXFP4 uses torch_npu.float4_e2m1fn_x2. HIF4 uses 298 on Ascend 960DT/960PR.
             Ascend 950 requires an explicit MX target; A2/A3 support INT8/INT4.
         axis: -1 or x.dim()-1, default -1.
-        round_mode: 'rint', 'round' or 'floor'; MXFP8 requires 'rint'.
-        scale_alg: INT8/INT4: 0; MXFP4: 0 or 2; MXFP8: 0 or 1.
+        round_mode: 'rint', 'round' or 'floor'; MXFP8 and HIF4 require 'rint'.
+        scale_alg: 0 for INT8/INT4/HIF4, 0 or 2 for MXFP4, 0 or 1 for MXFP8.
         dst_type_max: In [6, 12] for scale_alg=2, otherwise 0.
         transpose_y: Only False is supported.
-        group_list: Optional NPU int64 [E] M-axis partition, Ascend 950 only.
+        group_list: Optional NPU int64 [E] M-axis partition for MX or HIF4.
             Empty groups and partial coverage of M are supported.
         group_list_type: 0 for cumulative row counts, 1 for row counts.
 
     Returns:
-        (y, scale) on x.device. INT4 uses int32 [M, N/8]; FP4 uses packed
+        (y, scale) on x.device. INT4 uses int32 [M, N/8]; MXFP4 and HIF4 use packed
         uint8 [*, N/2] and requires unpacking. Other targets retain x.shape.
         INT scale is float32 [M]; MX scale is native float8_e8m0fnu [*, ceil(N/64), 2].
+        HIF4 scale is a four-byte encoding carried by float32 [*, N/64, 1].
         Uncovered grouped rows have unspecified contents.
         See docs/torchapi_rotate_quant.md for limits.
     """

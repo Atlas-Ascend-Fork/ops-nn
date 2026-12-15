@@ -47,4 +47,5 @@ if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
         "ascend910B1"
         ""
     )
+    add_subdirectory(tests/ut/op_kernel)
 endif()

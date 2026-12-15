@@ -22,6 +22,7 @@ constexpr int64_t INT4_VALUES_PER_INT32 = 8;
 constexpr int64_t FP4_VALUES_PER_BYTE = 2;
 constexpr int64_t MX_SCALE_PAIR_SIZE = 64;
 constexpr int64_t MX_SCALES_PER_PAIR = 2;
+constexpr int64_t HIF4_SCALE_BLOCK_SIZE = 64;
 constexpr int64_t MIN_INPUT_RANK = 1;
 constexpr int64_t MAX_INPUT_RANK = 7;
 constexpr int64_t MATRIX_RANK = 2;
@@ -78,6 +79,9 @@ std::tuple<at::Tensor, at::Tensor> rotate_quant(const at::Tensor& x, const at::T
                         "FP4 output must be requested with dst_dtype=torch_npu.float4_e2m1fn_x2");
             outScalarType = at::kByte;
             break;
+        case ACL_HIFLOAT4_NUM:
+            outScalarType = at::kByte;
+            break;
         case ACL_FLOAT8_E5M2:
             outScalarType = at::kFloat8_e5m2;
             break;
@@ -88,8 +92,11 @@ std::tuple<at::Tensor, at::Tensor> rotate_quant(const at::Tensor& x, const at::T
             TORCH_CHECK(false, "unsupported dst_dtype for rotate_quant: ", dstDtypeValue);
     }
     const bool isMx = outAclType == ACL_FLOAT4_E2M1 || outAclType == ACL_FLOAT8_E5M2 || outAclType == ACL_FLOAT8_E4M3FN;
-    TORCH_CHECK(!grouped || isMx, "grouped rotate_quant only supports MXFP4/MXFP8 output");
-    TORCH_CHECK(isMx || x.dim() == MATRIX_RANK, "INT8/INT4 x must be 2-dimensional [M,N]");
+    const bool isHif4 = outAclType == ACL_HIFLOAT4_NUM;
+    const bool packedFp4 = outAclType == ACL_FLOAT4_E2M1 || isHif4;
+    TORCH_CHECK(!isHif4 || !alpha.has_value(), "alpha must be None for HIF4 output");
+    TORCH_CHECK(!grouped || isMx || isHif4, "grouped rotate_quant only supports MXFP4/MXFP8/HIF4 output");
+    TORCH_CHECK(isMx || isHif4 || x.dim() == MATRIX_RANK, "INT8/INT4 x must be 2-dimensional [M,N]");
     TORCH_CHECK(!grouped || x.dim() == MATRIX_RANK, "grouped x must be 2-dimensional [M,N]");
 
     std::vector<int64_t> outShape(x.sizes().begin(), x.sizes().end());
@@ -97,7 +104,7 @@ std::tuple<at::Tensor, at::Tensor> rotate_quant(const at::Tensor& x, const at::T
     if (isInt4) {
         TORCH_CHECK(n % INT4_VALUES_PER_INT32 == 0, "INT4 N must be divisible by 8");
         outShape.back() /= INT4_VALUES_PER_INT32;
-    } else if (outAclType == ACL_FLOAT4_E2M1) {
+    } else if (packedFp4) {
         TORCH_CHECK(n % FP4_VALUES_PER_BYTE == 0, "FP4 N must be divisible by 2");
         outShape.back() /= FP4_VALUES_PER_BYTE;
     }
@@ -106,6 +113,11 @@ std::tuple<at::Tensor, at::Tensor> rotate_quant(const at::Tensor& x, const at::T
         scaleShape.assign(x.sizes().begin(), x.sizes().end());
         scaleShape.back() = n / MX_SCALE_PAIR_SIZE + (n % MX_SCALE_PAIR_SIZE != 0);
         scaleShape.push_back(MX_SCALES_PER_PAIR);
+    } else if (isHif4) {
+        TORCH_CHECK(n % HIF4_SCALE_BLOCK_SIZE == 0, "HIF4 N must be divisible by 64");
+        scaleShape.assign(x.sizes().begin(), x.sizes().end());
+        scaleShape.back() = n / HIF4_SCALE_BLOCK_SIZE;
+        scaleShape.push_back(1);
     } else {
         scaleShape = {x.size(0)};
     }
@@ -117,8 +129,14 @@ std::tuple<at::Tensor, at::Tensor> rotate_quant(const at::Tensor& x, const at::T
         scale = scale.view(at::ScalarType::Float8_e8m0fnu);
     }
     // Torch counts packed FP4 bytes; ACLNN uses logical FP4 elements.
-    TensorWrapper yWrapper{y, outAclType, outAclType == ACL_FLOAT4_E2M1 ? y.dim() - 1 : -1};
-    TensorWrapper scaleWrapper{scale, isMx ? ACL_FLOAT8_E8M0 : ACL_FLOAT};
+    TensorWrapper yWrapper{y, outAclType, packedFp4 ? y.dim() - 1 : -1};
+    aclDataType scaleAclType = ACL_FLOAT;
+    if (isMx) {
+        scaleAclType = ACL_FLOAT8_E8M0;
+    } else if (isHif4) {
+        scaleAclType = ACL_HIFLOAT4_SCALE_NUM;
+    }
+    TensorWrapper scaleWrapper{scale, scaleAclType};
 
     const int64_t axisValue = axis.value_or(-1);
     const int64_t scaleAlgValue = scaleAlg.value_or(0);

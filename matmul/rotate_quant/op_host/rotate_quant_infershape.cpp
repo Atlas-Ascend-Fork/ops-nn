@@ -246,7 +246,7 @@ static ge::graphStatus CheckInputShape4Mx(gert::InferShapeContext* context)
                                               Ops::Base::ToString(*rotShape).c_str(), "rotation K must be nonzero.");
         return ge::GRAPH_FAILED;
     }
-    if (xN % rotLastDim != 0) {
+    if (xN != ge::UNKNOWN_DIM && xN % rotLastDim != 0) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "x, rotation",
                                                Ops::NN::FormatString("%s, %s", Ops::Base::ToString(*xShape).c_str(),
                                                                      Ops::Base::ToString(*rotShape).c_str())
@@ -258,7 +258,7 @@ static ge::graphStatus CheckInputShape4Mx(gert::InferShapeContext* context)
     if (groupShape != nullptr) {
         if (xDimNum != DIMENSION_2 || groupShape->GetDimNum() != 1 || groupShape->GetDim(0) < 1 ||
             groupShape->GetDim(0) > MAX_GROUP_NUM || rotShape->GetDim(0) != groupShape->GetDim(0) ||
-            (rotDimNum == MAX_GROUPED_ROT_DIM_NUM && rotShape->GetDim(1) != xN / rotLastDim)) {
+            (rotDimNum == MAX_GROUPED_ROT_DIM_NUM && xN != ge::UNKNOWN_DIM && rotShape->GetDim(1) != xN / rotLastDim)) {
             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                 context->GetNodeName(), "x, rotation, group_list",
                 Ops::NN::FormatString("%s, %s, %s", Ops::Base::ToString(*xShape).c_str(),
@@ -281,7 +281,7 @@ static ge::graphStatus CheckInputShape4Mx(gert::InferShapeContext* context)
                 return ge::GRAPH_FAILED;
             }
         }
-    } else if (rotDimNum == MAX_ROT_DIM_NUM) {
+    } else if (rotDimNum == MAX_ROT_DIM_NUM && xN != ge::UNKNOWN_DIM) {
         int64_t nKRatio = xN / rotLastDim;
         int64_t rotFirstDim = rotShape->GetDim(0);
         if (rotFirstDim != nKRatio) {
@@ -343,7 +343,7 @@ static ge::graphStatus InferShape4Mx(gert::InferShapeContext* context)
     for (size_t i = 0; i < xDimNum - 1; ++i) {
         scaleShape->SetDim(i, xShape->GetDim(i));
     }
-    scaleShape->SetDim(xDimNum - 1, Ops::Base::CeilDiv(xN, MX_BLOCK_SIZE));
+    scaleShape->SetDim(xDimNum - 1, xN == ge::UNKNOWN_DIM ? ge::UNKNOWN_DIM : Ops::Base::CeilDiv(xN, MX_BLOCK_SIZE));
     scaleShape->SetDim(xDimNum, scaleLastDim);
     return ge::GRAPH_SUCCESS;
 }
@@ -376,13 +376,6 @@ static ge::graphStatus RotateQuantInferShape(gert::InferShapeContext* context)
         if (pDstDtype != nullptr) {
             yDtype = static_cast<ge::DataType>(*pDstDtype);
         }
-    }
-
-    if (context->GetOptionalInputShape(3) != nullptr && yDtype == Ops::NN::DT_HIFLOAT4) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "y_dtype",
-                                              Ops::NN::FormatString("%d", static_cast<int32_t>(yDtype)).c_str(),
-                                              "Grouped RotateQuant requires MX FP4/FP8 output.");
-        return ge::GRAPH_FAILED;
     }
 
     if (IsRotateQuantDav3510Support()) {

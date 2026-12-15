@@ -10,6 +10,17 @@
 
 #ifndef _ROTATE_QUANT_TILING_DEF_H
 #define _ROTATE_QUANT_TILING_DEF_H
+
+#if defined(RQ_UT_ENTRY)
+#include <cstring>
+#include "kernel_tiling/kernel_tiling.h"
+
+// The arch35 entries receive a serialized RotateQuantAptTilingData and their own dtype definitions.
+#undef GET_TILING_DATA_WITH_STRUCT
+#define GET_TILING_DATA_WITH_STRUCT(tilingStruct, tilingData, tilingAddress) \
+    tilingStruct tilingData;                                                 \
+    std::memcpy(&tilingData, tilingAddress, sizeof(tilingData))
+#else
 #define DTYPE_X bfloat16_t
 #define DTYPE_Y int8_t
 
@@ -31,4 +42,5 @@ inline void InitRotateQuantTilingData(RotateQuantOpt::RotateQuantTilingData& til
     RotateQuantOpt::RotateQuantTilingData tilingData; \
     InitRotateQuantTilingData
 
+#endif // RQ_UT_ENTRY
 #endif

@@ -62,13 +62,16 @@ __aicore__ inline void RotateQuantBlazeKernelImpl(GM_ADDR xGM, GM_ADDR rotGM, GM
 
     bfloat16_t alpha{};
     bool needClamp = false;
-    if (tilingData.hasAlpha == 1) {
-        auto alphaLayout = asc::te::make_layout(asc::te::make_shape(1L), asc::te::make_shape(1L));
-        auto gmAlpha = asc::te::make_tensor(
-            asc::te::make_mem_ptr<asc::te::location::gm>(reinterpret_cast<__gm__ bfloat16_t*>(alphaGM)), alphaLayout);
-        alpha = gmAlpha[0];
-        const float alphaValue = AscendC::Cast(alpha);
-        needClamp = alphaValue > 0.0f && alphaValue < 1.0f;
+    if constexpr (!BlockEpilogue::IS_HIF4) {
+        if (tilingData.hasAlpha == 1) {
+            auto alphaLayout = asc::te::make_layout(asc::te::make_shape(1L), asc::te::make_shape(1L));
+            auto gmAlpha = asc::te::make_tensor(
+                asc::te::make_mem_ptr<asc::te::location::gm>(reinterpret_cast<__gm__ bfloat16_t*>(alphaGM)),
+                alphaLayout);
+            alpha = gmAlpha[0];
+            const float alphaValue = AscendC::Cast(alpha);
+            needClamp = alphaValue > 0.0f && alphaValue < 1.0f;
+        }
     }
 
     const typename BlockEpilogue::Params epilogueParams{yGM,
