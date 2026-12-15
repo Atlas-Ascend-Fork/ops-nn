@@ -53,9 +53,7 @@ static ge::graphStatus InferShape4AdaptiveAvgPool3dGrad(gert::InferShapeContext*
     // output shape
     gert::Shape* xGradShape = context->GetOutputShape(X_GRAD_INDEX);
     OP_CHECK_IF(xGradShape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "xGradShape is null; InferShape cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "xGradShape is null; InferShape cannot continue"),
                 return ge::GRAPH_FAILED);
 
     // attributes ptr
@@ -88,12 +86,9 @@ static ge::graphStatus InferShape4AdaptiveAvgPool3dGrad(gert::InferShapeContext*
 
     fe::PlatformInfo platform_info;
     fe::OptionalInfo optional_info;
-    OP_CHECK_IF(
-        (fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platform_info, optional_info) !=
-         ge::GRAPH_SUCCESS),
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{context->GetNodeName(), "Cannot get platform info!"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platform_info, optional_info) !=
+                 ge::GRAPH_SUCCESS),
+                OP_LOGE(context->GetNodeName(), "Cannot get platform info!"), return ge::GRAPH_FAILED);
 
     // 输出shape赋值+0维度校验
     for (size_t i = 0; i < xDimNum; ++i) {

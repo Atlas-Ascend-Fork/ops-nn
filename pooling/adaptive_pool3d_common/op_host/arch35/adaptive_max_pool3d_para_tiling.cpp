@@ -169,8 +169,8 @@ ge::graphStatus AdaptiveMaxPool3dParaPoolTiling::SearchUbFactor()
     }
     BinarySearch(computeInfo_.woFactor);
 
-    OP_LOGD(context_->GetNodeName(), "doFactor = %lu, hoFactor = %lu, woFactor = %lu", computeInfo_.doFactor,
-            computeInfo_.hoFactor, computeInfo_.woFactor);
+    OP_LOGD(context_->GetNodeName(), "SearchUbFactor: doFactor = %lu, hoFactor = %lu, woFactor = %lu",
+            computeInfo_.doFactor, computeInfo_.hoFactor, computeInfo_.woFactor);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -190,8 +190,8 @@ ge::graphStatus AdaptiveMaxPool3dParaPoolTiling::SearchOuter()
     }
     SearchOuterSingle(computeInfo_.woFactor);
 
-    OP_LOGD(context_->GetNodeName(), "doFactor = %lu, hoFactor = %lu, woFactor = %lu", computeInfo_.doFactor,
-            computeInfo_.hoFactor, computeInfo_.woFactor);
+    OP_LOGD(context_->GetNodeName(), "SearchOuter: doFactor = %lu, hoFactor = %lu, woFactor = %lu",
+            computeInfo_.doFactor, computeInfo_.hoFactor, computeInfo_.woFactor);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -220,7 +220,8 @@ ge::graphStatus AdaptiveMaxPool3dParaPoolTiling::DoOpTiling()
 {
     OP_LOGD(context_->GetNodeName(), "AdaptiveMaxPool3dParaPoolTiling DoOpTiling start.");
     if (GetAndCheckIndicesDtype() != ge::GRAPH_SUCCESS) {
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON("AdaptiveMaxPool3d", "indices", "unexpected",
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON("AdaptiveMaxPool3d", "indices",
+                                              ge::TypeUtils::DataTypeToSerialString(input_.indicesDtype).c_str(),
                                               "dtype must be DT_INT32 or DT_INT64");
         return ge::GRAPH_FAILED;
     }

@@ -496,8 +496,9 @@ ge::graphStatus AvgPool3DGradNCDHWTiling::DoOpTiling()
             OP_CHECK_IF(
                 allGatherCnt <= vlLen / VL_FACTOR,
                 OP_LOGI(context_->GetNodeName(),
-                        "ncdhw template not capable, allGatherCnt: %ld, dBatch:%ld, hBatch:%ld, wBatch:%ld, high:%ld.",
-                        allGatherCnt, dBatchCnt, hBatchCnt, wBatchCnt, splitData.highAxisInner),
+                        "ncdhw template not capable, allGatherCnt: %ld, dBatch:%ld, hBatch:%ld, wBatch:%ld, high:%ld, "
+                        "capacity: %ld.",
+                        allGatherCnt, dBatchCnt, hBatchCnt, wBatchCnt, splitData.highAxisInner, vlLen / VL_FACTOR),
                 return ge::GRAPH_PARAM_INVALID);
         }
     }

@@ -36,7 +36,8 @@ bool AdaptiveMaxPool3DTilingSimt::IsCapable() { return true; }
 ge::graphStatus AdaptiveMaxPool3DTilingSimt::DoOpTiling()
 {
     if (GetAndCheckIndicesDtype() != ge::GRAPH_SUCCESS) {
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON("AdaptiveMaxPool3d", "indices", "unexpected",
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON("AdaptiveMaxPool3d", "indices",
+                                              ge::TypeUtils::DataTypeToSerialString(input_.indicesDtype).c_str(),
                                               "dtype must be DT_INT32 or DT_INT64");
         return ge::GRAPH_FAILED;
     }
@@ -82,10 +83,10 @@ ge::graphStatus AdaptiveMaxPool3DTilingSimt::PostTiling()
 {
     ubSize = input_.ubSize - DCACHE_SIZE;
     auto res = context_->SetLocalMemorySize(ubSize);
-    OP_TILING_CHECK(
-        (res != ge::GRAPH_SUCCESS),
-        VECTOR_INNER_ERR_REPORT_TILIING(context_->GetNodeName(), "SetLocalMemorySize ubSize = %lu failed.", ubSize),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK((res != ge::GRAPH_SUCCESS),
+                    VECTOR_INNER_ERR_REPORT_TILIING(context_->GetNodeName(),
+                                                    "SetLocalMemorySize ubSize = %lu bytes failed.", ubSize),
+                    return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

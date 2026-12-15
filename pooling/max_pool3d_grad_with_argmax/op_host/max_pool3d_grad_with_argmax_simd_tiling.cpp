@@ -442,21 +442,21 @@ void MaxPool3DGradWithArgmaxNCDHWTiling::PrintBaseData() const
     OP_LOGD("MaxPool3DGradWithArgmaxNCDHW", "[MaxPool3DGradWithArgmaxNCDHW] PrintBaseData start running");
 
     std::ostringstream info;
-    info << "baseData.vRegSize: " << baseData.vRegSize << std::endl;
-    info << "baseData.ubBlockSize: " << baseData.ubBlockSize << std::endl;
-    info << "baseData.inputBytes: " << baseData.inputBytes << std::endl;
-    info << "baseData.indexBytes: " << baseData.indexBytes << std::endl;
-    info << "baseData.availableUb: " << baseData.availableUb << std::endl;
-    info << "baseData.maxDataNumInOneBlock: " << baseData.maxDataNumInOneBlock << std::endl;
-    info << "baseData.proDataNumInOneBeatT2: " << baseData.proDataNumInOneBeatT2 << std::endl;
-    info << "baseData.totalCoreNum: " << baseData.totalCoreNum << std::endl;
-    info << "baseData.coreUsedForBestPerformance: " << baseData.coreUsedForBestPerformance << std::endl;
-    info << "baseData.isPad: " << baseData.isPad << std::endl;
-    info << "baseData.isOverlap: " << baseData.isOverlap << std::endl;
-    info << "baseData.hProBatchSize: " << baseData.hProBatchSize << std::endl;
-    info << "baseData.wProBatchSize: " << baseData.wProBatchSize << std::endl;
-    info << "baseData.dProBatchSize: " << baseData.dProBatchSize << std::endl;
-    info << "baseData.inputNCSize: " << baseData.inputNCSize << std::endl;
+    info << "baseData.vRegSize: " << baseData.vRegSize << "; ";
+    info << "baseData.ubBlockSize: " << baseData.ubBlockSize << "; ";
+    info << "baseData.inputBytes: " << baseData.inputBytes << "; ";
+    info << "baseData.indexBytes: " << baseData.indexBytes << "; ";
+    info << "baseData.availableUb: " << baseData.availableUb << "; ";
+    info << "baseData.maxDataNumInOneBlock: " << baseData.maxDataNumInOneBlock << "; ";
+    info << "baseData.proDataNumInOneBeatT2: " << baseData.proDataNumInOneBeatT2 << "; ";
+    info << "baseData.totalCoreNum: " << baseData.totalCoreNum << "; ";
+    info << "baseData.coreUsedForBestPerformance: " << baseData.coreUsedForBestPerformance << "; ";
+    info << "baseData.isPad: " << baseData.isPad << "; ";
+    info << "baseData.isOverlap: " << baseData.isOverlap << "; ";
+    info << "baseData.hProBatchSize: " << baseData.hProBatchSize << "; ";
+    info << "baseData.wProBatchSize: " << baseData.wProBatchSize << "; ";
+    info << "baseData.dProBatchSize: " << baseData.dProBatchSize << "; ";
+    info << "baseData.inputNCSize: " << baseData.inputNCSize << "; ";
 
     OP_LOGI("MaxPool3DGradWithArgmaxNCDHW", "%s", info.str().c_str());
 }
@@ -466,34 +466,34 @@ void MaxPool3DGradWithArgmaxNCDHWTiling::PrintSplitData() const
     OP_LOGD("MaxPool3DGradWithArgmaxNCDHW", "[MaxPool3DGradWithArgmaxNCDHW] PrintSplitData start running");
 
     std::ostringstream info;
-    info << "splitData.isCheckRange: " << splitData.isCheckRange << std::endl;
-    info << "splitData.isStrideAligned: " << splitData.isStrideAligned << std::endl;
+    info << "splitData.isCheckRange: " << splitData.isCheckRange << "; ";
+    info << "splitData.isStrideAligned: " << splitData.isStrideAligned << "; ";
 
-    info << "splitData.highAxisInner: " << splitData.highAxisInner << std::endl;
-    info << "splitData.highAxisTail: " << splitData.highAxisTail << std::endl;
-    info << "splitData.highAxisOuter: " << splitData.highAxisOuter << std::endl;
+    info << "splitData.highAxisInner: " << splitData.highAxisInner << "; ";
+    info << "splitData.highAxisTail: " << splitData.highAxisTail << "; ";
+    info << "splitData.highAxisOuter: " << splitData.highAxisOuter << "; ";
 
-    info << "splitData.hOutputInner: " << splitData.hOutputInner << std::endl;
-    info << "splitData.hOutputTail: " << splitData.hOutputTail << std::endl;
-    info << "splitData.hOutputOuter: " << splitData.hOutputOuter << std::endl;
+    info << "splitData.hOutputInner: " << splitData.hOutputInner << "; ";
+    info << "splitData.hOutputTail: " << splitData.hOutputTail << "; ";
+    info << "splitData.hOutputOuter: " << splitData.hOutputOuter << "; ";
 
-    info << "splitData.wOutputInner: " << splitData.wOutputInner << std::endl;
-    info << "splitData.wOutputTail: " << splitData.wOutputTail << std::endl;
-    info << "splitData.wOutputOuter: " << splitData.wOutputOuter << std::endl;
+    info << "splitData.wOutputInner: " << splitData.wOutputInner << "; ";
+    info << "splitData.wOutputTail: " << splitData.wOutputTail << "; ";
+    info << "splitData.wOutputOuter: " << splitData.wOutputOuter << "; ";
 
-    info << "splitData.dOutputInner: " << splitData.dOutputInner << std::endl;
-    info << "splitData.dOutputTail: " << splitData.dOutputTail << std::endl;
-    info << "splitData.dOutputOuter: " << splitData.dOutputOuter << std::endl;
+    info << "splitData.dOutputInner: " << splitData.dOutputInner << "; ";
+    info << "splitData.dOutputTail: " << splitData.dOutputTail << "; ";
+    info << "splitData.dOutputOuter: " << splitData.dOutputOuter << "; ";
 
-    info << "splitData.normalCoreProcessNum: " << splitData.normalCoreProcessNum << std::endl;
-    info << "splitData.tailCoreProcessNum: " << splitData.tailCoreProcessNum << std::endl;
-    info << "splitData.usedCoreNum: " << splitData.usedCoreNum << std::endl;
-    info << "splitData.totalBaseBlockNum: " << splitData.totalBaseBlockNum << std::endl;
+    info << "splitData.normalCoreProcessNum: " << splitData.normalCoreProcessNum << "; ";
+    info << "splitData.tailCoreProcessNum: " << splitData.tailCoreProcessNum << "; ";
+    info << "splitData.usedCoreNum: " << splitData.usedCoreNum << "; ";
+    info << "splitData.totalBaseBlockNum: " << splitData.totalBaseBlockNum << "; ";
 
-    info << "splitData.outputBufferSize: " << splitData.outputBufferSize << std::endl;
-    info << "splitData.gradBufferSize: " << splitData.gradBufferSize << std::endl;
-    info << "splitData.argmaxBufferSize: " << splitData.argmaxBufferSize << std::endl;
-    info << "splitData.totalBufferSize: " << splitData.totalBufferSize << std::endl;
+    info << "splitData.outputBufferSize: " << splitData.outputBufferSize << "; ";
+    info << "splitData.gradBufferSize: " << splitData.gradBufferSize << "; ";
+    info << "splitData.argmaxBufferSize: " << splitData.argmaxBufferSize << "; ";
+    info << "splitData.totalBufferSize: " << splitData.totalBufferSize << "; ";
 
     OP_LOGI("MaxPool3DGradWithArgmaxNCDHW", "%s", info.str().c_str());
 }

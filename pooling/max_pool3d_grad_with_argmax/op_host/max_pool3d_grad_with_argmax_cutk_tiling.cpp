@@ -282,11 +282,19 @@ void MaxPool3DGradWithArgmaxCutKTiling::SetOtherTilingParams()
 ge::graphStatus MaxPool3DGradWithArgmaxCutKTiling::DoOpTiling()
 {
     bool res = SetCutKTilingParams();
-    OP_CHECK_IF(!res,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context_->GetNodeName(), "CutK cal tiling params failed."})),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        !res,
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            context_->GetNodeName(), "y, x",
+            ("[" + std::to_string(maxPoolGradParams.doDim) + ", " + std::to_string(maxPoolGradParams.hoDim) + ", " +
+             std::to_string(maxPoolGradParams.woDim) + "], [" + std::to_string(maxPoolGradParams.diDim) + ", " +
+             std::to_string(maxPoolGradParams.hiDim) + ", " + std::to_string(maxPoolGradParams.wiDim) + "]")
+                .c_str(),
+            ("The working buffers for one output element exceed the UB capacity (" +
+             std::to_string(maxPoolGradParams.maxUbSize) +
+             " bytes). Please reduce the kernel size or the output size, or use a smaller data type.")
+                .c_str()),
+        return ge::GRAPH_FAILED);
     maxPoolGradParams.tilingType = TILING_TYPE_CUTK;
     SetOtherTilingParams();
     SetBaseTilingData();

@@ -82,9 +82,7 @@ ge::graphStatus InferShapeForMaxPoolWithArgmaxV3(gert::InferShapeContext* contex
     auto input_format = src_td->GetOriginFormat();
     auto indices_td = context->GetOutputDesc(INDEX_OUT_INDICES);
     OP_CHECK_IF(indices_td == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "indices_td is null; InferShape cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "indices_td is null; InferShape cannot continue"),
                 return ge::GRAPH_FAILED);
     auto indices_dtype = indices_td->GetDataType();
     OP_LOGD(context->GetNodeName(), "indices_dtype = %d", indices_dtype);
@@ -184,20 +182,14 @@ ge::graphStatus InferShapeForMaxPoolWithArgmaxV3(gert::InferShapeContext* contex
                                                  "required input, descriptor, attribute or attribute data is missing"),
         return ge::GRAPH_FAILED);
     gert::Shape* out_max_shape = context->GetOutputShape(INDEX_OUT_MAX);
-    OP_CHECK_IF(
-        out_max_shape == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                            "out_max_shape is null; InferShape cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(out_max_shape == nullptr,
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "out_max_shape is null; InferShape cannot continue"),
+                return ge::GRAPH_FAILED);
     *out_max_shape = *in_shape;
     gert::Shape* out_indices_shape = context->GetOutputShape(INDEX_OUT_INDICES);
-    OP_CHECK_IF(
-        out_indices_shape == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                            "out_indices_shape is null; InferShape cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(out_indices_shape == nullptr,
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "out_indices_shape is null; InferShape cannot continue"),
+                return ge::GRAPH_FAILED);
     *out_indices_shape = *in_shape;
 
     if (Ops::Base::IsUnknownRank(*in_shape) || Ops::Base::IsUnknownShape(*in_shape)) {

@@ -15,6 +15,7 @@
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"
 #include "opdev/op_log.h"
+#include "op_common/log/log.h"
 #include "opdev/shape_utils.h"
 #include "opdev/tensor_view_utils.h"
 #include "opdev/framework_op.h"
@@ -77,7 +78,9 @@ static aclnnStatus CheckArrayDataAvgPoolBackWard(const aclIntArray* kernelSize, 
     for (uint64_t i = 0; i < kernelSize->Size(); i++) {
         auto size = (*kernelSize)[i];
         if (size <= 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "kernelSize [%lu] data [%li] is less than or equal to 0.", i, size);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAvgPool3dBackwardGetWorkspaceSize", "kernelSize",
+                                                  std::to_string(size).c_str(),
+                                                  "all kernelSize elements should be greater than 0");
             return ACLNN_ERR_PARAM_INVALID;
         }
     }
@@ -85,7 +88,9 @@ static aclnnStatus CheckArrayDataAvgPoolBackWard(const aclIntArray* kernelSize, 
     for (uint64_t i = 0; i < stride->Size(); i++) {
         auto size = (*stride)[i];
         if (size <= 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "stride [%lu] data [%li] is less than or equal to 0.", i, size);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAvgPool3dBackwardGetWorkspaceSize", "stride",
+                                                  std::to_string(size).c_str(),
+                                                  "all stride elements should be greater than 0");
             return ACLNN_ERR_PARAM_INVALID;
         }
     }
@@ -98,12 +103,16 @@ static aclnnStatus CheckArrayDataAvgPoolBackWard(const aclIntArray* kernelSize, 
         auto halfKsize = (*kernelSize)[i] / 2;
         auto padSize = (*padding)[i];
         if (halfKsize < padSize) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "padding [%lu] data [%li] should less than kernelSize / 2 [%ld].", i,
-                    padSize, halfKsize);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                "aclnnAvgPool3dBackwardGetWorkspaceSize", "padding", std::to_string(padSize).c_str(),
+                ("padding should be less than or equal to half of kernelSize (" + std::to_string(halfKsize) + ")")
+                    .c_str());
             return ACLNN_ERR_PARAM_INVALID;
         }
         if (padSize < 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "padding [%lu] data [%li] is less than 0.", i, padSize);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAvgPool3dBackwardGetWorkspaceSize", "padding",
+                                                  std::to_string(padSize).c_str(),
+                                                  "all padding elements should be non-negative");
             return ACLNN_ERR_PARAM_INVALID;
         }
     }
@@ -154,33 +163,41 @@ static bool CheckDimVlid(const aclTensor* gradOutput, const aclTensor* self, con
     auto padsSize = padding->Size();
     auto gradShapeDimNum = static_cast<int64_t>(gradShape.GetDimNum());
     if (gradShapeDimNum != CDHW_SHAPE && gradShapeDimNum != NCDHW_SHAPE) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "grad dim [%zu] should be 4 or 5", gradShape.GetDimNum());
+        OP_LOGE_FOR_INVALID_SHAPEDIM("aclnnAvgPool3dBackwardGetWorkspaceSize", "gradOutput",
+                                     (std::to_string(gradShape.GetDimNum()) + "D").c_str(), "4D or 5D");
         return false;
     }
     if (inputShape.GetDimNum() != gradShape.GetDimNum() || inputShape.GetDimNum() != outShape.GetDimNum()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "self dim num [%zu] should be equal to grad dim num [%zu] and out dim num [%zu]",
-                inputShape.GetDimNum(), gradShape.GetDimNum(), outShape.GetDimNum());
+        std::string dimMsg = std::to_string(inputShape.GetDimNum()) + ", " + std::to_string(gradShape.GetDimNum()) +
+                             " and " + std::to_string(outShape.GetDimNum());
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON("aclnnAvgPool3dBackwardGetWorkspaceSize", "self, gradOutput and out",
+                                                  dimMsg.c_str(),
+                                                  "dim nums of self, gradOutput and out should be equal");
         return false;
     }
     for (size_t i = 0; i < inputShape.GetDimNum(); i++) {
         if (inputShape.GetDim(i) != outShape.GetDim(i)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self dim [%zu] is [%ld] should be equal to out dim [%ld]", i,
-                    inputShape.GetDim(i), outShape.GetDim(i));
+            std::string shapeMsg = op::ToString(inputShape).GetString() + std::string(" and ") +
+                                   op::ToString(outShape).GetString();
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON("aclnnAvgPool3dBackwardGetWorkspaceSize", "self and out",
+                                                   shapeMsg.c_str(), "self and out should have the same shape");
             return false;
         }
     }
 
     if (kSize != MIN_ARRAY_DIM_SIZE && kSize != MAX_ARRAY_DIM_SIZE) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "kernel size [%lu] must be 1 or 3", kSize);
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnAvgPool3dBackwardGetWorkspaceSize", "kernelSize",
+                                     std::to_string(kSize).c_str(), "1 or 3");
         return false;
     }
     if (padsSize != MIN_ARRAY_DIM_SIZE && padsSize != MAX_ARRAY_DIM_SIZE) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "padding size [%lu] must be 1 or 3", padsSize);
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnAvgPool3dBackwardGetWorkspaceSize", "padding",
+                                     std::to_string(padsSize).c_str(), "1 or 3");
         return false;
     }
     if (stridesSize != 0 && stridesSize != MIN_ARRAY_DIM_SIZE && stridesSize != MAX_ARRAY_DIM_SIZE) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "stride size [%lu] must be 0 or 1 or 3", stridesSize);
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnAvgPool3dBackwardGetWorkspaceSize", "stride",
+                                     std::to_string(stridesSize).c_str(), "0, 1 or 3");
         return false;
     }
 
@@ -190,16 +207,17 @@ static bool CheckDimVlid(const aclTensor* gradOutput, const aclTensor* self, con
 static bool CheckFormat(const aclTensor* gradOutput, const aclTensor* out)
 {
     if (gradOutput->GetStorageFormat() != out->GetStorageFormat()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of input and out should be equal, input [%s], out [%s].",
-                op::ToString(gradOutput->GetStorageFormat()).GetString(),
-                op::ToString(out->GetStorageFormat()).GetString());
+        std::string formatMsg = op::ToString(gradOutput->GetStorageFormat()).GetString() + std::string(" and ") +
+                                op::ToString(out->GetStorageFormat()).GetString();
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnAvgPool3dBackwardGetWorkspaceSize", "gradOutput and out",
+                                                formatMsg.c_str(), "format of gradOutput and out should be the same");
         return false;
     }
 
     // 如果输入格式是私有格式，记录日志，直接报错
     if (op::IsPrivateFormat(gradOutput->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format does not support private format, actual format is [%s].",
-                op::ToString(gradOutput->GetStorageFormat()).GetString());
+        OP_LOGE_FOR_INVALID_FORMAT("aclnnAvgPool3dBackwardGetWorkspaceSize", "gradOutput",
+                                   op::ToString(gradOutput->GetStorageFormat()).GetString(), "non-private format");
         return false;
     }
     return true;

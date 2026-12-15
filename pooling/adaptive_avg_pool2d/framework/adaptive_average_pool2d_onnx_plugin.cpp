@@ -34,7 +34,7 @@ static Status ParseParamsAdaptiveAvgPool2d(const Message* op_src, ge::Operator& 
                     v_output_size.push_back(attr.ints(i));
                 }
             } else {
-                OP_LOGE(GetOpName(op_dest).c_str(), "length of output_size must be 2.");
+                OP_LOGE(GetOpName(op_dest).c_str(), "length of output_size must be 2, but got %d.", attr.ints_size());
             }
             set_output_size_flag = true;
         }

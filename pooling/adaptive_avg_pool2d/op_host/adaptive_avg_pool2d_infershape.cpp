@@ -35,11 +35,11 @@ static ge::graphStatus InferShape4AdaptiveAvgPool2d(gert::InferShapeContext* con
                                                  "required input, descriptor, attribute or attribute data is missing"),
         return ge::GRAPH_FAILED);
     gert::Shape* y_shape = context->GetOutputShape(0);
-    OP_CHECK_IF(y_shape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "y_shape is null; InferShape cannot continue"})),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        y_shape == nullptr,
+        OP_LOGE(Ops::Base::GetOpInfo(context).c_str(),
+                "The output shape description is unavailable, so the output shape of the operator cannot be inferred."),
+        return ge::GRAPH_FAILED);
     if (Ops::Base::IsUnknownRank(*in_shape)) {
         Ops::Base::SetUnknownRank(*y_shape);
         return ge::GRAPH_SUCCESS;

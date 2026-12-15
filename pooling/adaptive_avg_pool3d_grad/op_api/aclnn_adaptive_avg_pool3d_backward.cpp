@@ -28,6 +28,7 @@
 #include "aclnn_kernels/reshape.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/op_log.h"
+#include "op_common/log/log.h"
 #include "aclnn_kernels/transpose.h"
 #include "op_api/aclnn_util.h"
 
@@ -66,35 +67,52 @@ static bool CheckInputOutDims(const aclTensor* gradOutput, const aclTensor* self
     const op::Shape outShape = out->GetViewShape();
 
     if (selfDimNum != CDHW_SHAPE_SIZES && selfDimNum != NCDHW_SHAPE_SIZES) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "non-empty 4D or 5D tensor expected for inputs.");
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            "aclnnAdaptiveAvgPool3dBackward", "self", std::to_string(selfDimNum).c_str(),
+            ("self rank must be 4 (CDHW) or 5 (NCDHW), shape " + std::string(op::ToString(selfShape).GetString()))
+                .c_str());
         return false;
     }
     if (selfDimNum != gradOutputDimNum || outDimNum != selfDimNum) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "inputs and out must have same DimNum.");
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            "aclnnAdaptiveAvgPool3dBackward", "self, gradOutput and out",
+            (std::to_string(selfDimNum) + ", " + std::to_string(gradOutputDimNum) + " and " + std::to_string(outDimNum))
+                .c_str(),
+            "self, gradOutput and out ranks must be equal");
         return false;
     }
 
     for (size_t i = Ops::NN::AclnnUtil::IsRegbase() ? 1 : 0; i < selfDimNum; i++) {
         if (selfShape.GetDim(i) <= 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self'dims is invalid, self No.[%lu] dim is not bigger than [%d].", i, 0);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                "aclnnAdaptiveAvgPool3dBackward", "self dim", std::to_string(selfShape.GetDim(i)).c_str(),
+                ("self dim No." + std::to_string(i) + " must be greater than 0").c_str());
             return false;
         }
         if (selfShape.GetDim(i) != outShape.GetDim(i)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "out dims No.[%lu] must match self dims.", i);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                "aclnnAdaptiveAvgPool3dBackward", "out dim", std::to_string(outShape.GetDim(i)).c_str(),
+                ("out dim No." + std::to_string(i) + " must match self dim " + std::to_string(selfShape.GetDim(i)))
+                    .c_str());
             return false;
         }
     }
     size_t offset = gradOutputDimNum - DHW_SHAPE_SIZES;
     for (size_t i = 0; i < offset; i++) {
         if (selfShape.GetDim(i) != gradOutputShape.GetDim(i)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradOutput dims No.[%lu] must match self dims.", i);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAdaptiveAvgPool3dBackward", "gradOutput dim",
+                                                  std::to_string(gradOutputShape.GetDim(i)).c_str(),
+                                                  ("gradOutput dim No." + std::to_string(i) + " must match self dim " +
+                                                   std::to_string(selfShape.GetDim(i)))
+                                                      .c_str());
             return false;
         }
     }
     for (size_t i = offset; i < gradOutputDimNum; i++) {
         if (gradOutputShape.GetDim(i) <= 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradOutput dims is invalid, self No.[%lu] dim is not bigger than [%d].",
-                    i, 0);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                "aclnnAdaptiveAvgPool3dBackward", "gradOutput dim", std::to_string(gradOutputShape.GetDim(i)).c_str(),
+                ("gradOutput dim No." + std::to_string(i) + " must be greater than 0").c_str());
             return false;
         }
     }
@@ -147,19 +165,25 @@ static bool CheckDtypeValid(const aclTensor* gradOutput, const aclTensor* self, 
 static bool CheckFormat(const aclTensor* gradOutput, const aclTensor* self, const aclTensor* out)
 {
     if (gradOutput->GetStorageFormat() != self->GetStorageFormat()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of inputs should be equal, gradOutput [%s], self [%s]",
-                op::ToString(gradOutput->GetStorageFormat()).GetString(),
-                op::ToString(self->GetStorageFormat()).GetString());
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnAdaptiveAvgPool3dBackward", "gradOutput and self",
+                                                (std::string(op::ToString(gradOutput->GetStorageFormat()).GetString()) +
+                                                 " and " + op::ToString(self->GetStorageFormat()).GetString())
+                                                    .c_str(),
+                                                "format of inputs must be equal");
         return false;
     }
     if (out->GetStorageFormat() != self->GetStorageFormat()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of self and out should be equal, out [%s], self [%s]",
-                op::ToString(out->GetStorageFormat()).GetString(), op::ToString(self->GetStorageFormat()).GetString());
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnAdaptiveAvgPool3dBackward", "out and self",
+                                                (std::string(op::ToString(out->GetStorageFormat()).GetString()) +
+                                                 " and " + op::ToString(self->GetStorageFormat()).GetString())
+                                                    .c_str(),
+                                                "format of self and out must be equal");
         return false;
     }
     // 如果输入格式是私有格式，记录日志，直接报错
     if (op::IsPrivateFormat(gradOutput->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only support NCDHW, ND.");
+        OP_LOGE_FOR_INVALID_FORMAT("aclnnAdaptiveAvgPool3dBackward", "gradOutput",
+                                   op::ToString(gradOutput->GetStorageFormat()).GetString(), "NCDHW or ND");
         return false;
     }
 
@@ -176,7 +200,13 @@ static aclnnStatus CheckParamsLogic(const aclTensor* gradOutput)
         !(gradOutputShapes.GetDim(gradOutputDim - D_DIM_INDEX_FROM_LAST) == 1 &&
           gradOutputShapes.GetDim(gradOutputDim - H_DIM_INDEX_FROM_LAST) == 1 &&
           gradOutputShapes.GetDim(gradOutputDim - W_DIM_INDEX_FROM_LAST) == 1)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "adaptive_avg_pool3d_backward only support D=1 && H=1 && W=1 on 910A!");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            "aclnnAdaptiveAvgPool3dBackward", "gradOutput shape",
+            (std::to_string(gradOutputShapes.GetDim(gradOutputDim - D_DIM_INDEX_FROM_LAST)) + ", " +
+             std::to_string(gradOutputShapes.GetDim(gradOutputDim - H_DIM_INDEX_FROM_LAST)) + " and " +
+             std::to_string(gradOutputShapes.GetDim(gradOutputDim - W_DIM_INDEX_FROM_LAST)))
+                .c_str(),
+            "adaptive_avg_pool3d_backward only supports D=1, H=1 and W=1 on 910A");
         return ACLNN_ERR_PARAM_INVALID;
     }
     return ACLNN_SUCCESS;

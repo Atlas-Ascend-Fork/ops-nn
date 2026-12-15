@@ -241,7 +241,7 @@ static ge::graphStatus HandleShape(const gert::InferShapeContext* context, const
     // unknown rank 优先放行：此时无法用 4D/维度规则校验，输出直接置为 unknown rank。
     if (origInputUnknownRank) {
         Ops::Base::SetUnknownRank(*outGradShape);
-        OP_LOGD(context->GetNodeName(), "MaxPoolV3Grad infershape handle unknown rank.");
+        OP_LOGD(context->GetNodeName(), "MaxPoolV3Grad infershape handles unknown rank (origInputUnknownRank).");
         return ge::GRAPH_SUCCESS;
     }
 
@@ -344,11 +344,10 @@ ge::graphStatus InferShapeMaxPoolV3Grad(gert::InferShapeContext* context)
     const gert::Shape* origOutputShape = context->GetInputShape(ORIG_OUTPUT_INDEX);
     const gert::Shape* gradShape = context->GetInputShape(GRAD_INDEX);
     gert::Shape* outGradShape = context->GetOutputShape(OUT_GRAD_INDEX);
-    OP_CHECK_IF(
-        origInputShape == nullptr,
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "orig_input",
-                                                 "required input, descriptor, attribute or attribute data is missing"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(origInputShape == nullptr,
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "orig_input",
+                                                         "the shape of orig_input is missing in the context"),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         origOutputShape == nullptr,
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "orig_output",
@@ -359,17 +358,14 @@ ge::graphStatus InferShapeMaxPoolV3Grad(gert::InferShapeContext* context)
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "grad",
                                                  "required input, descriptor, attribute or attribute data is missing"),
         return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        outGradShape == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                            "outGradShape is null; InferShape cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(outGradShape == nullptr,
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "outGradShape is null; InferShape cannot continue"),
+                return ge::GRAPH_FAILED);
 
     // unknownRank 优先于 attr 校验：unknown rank 输入无法用 4D/属性规则做进一步推导。
     if (Ops::Base::IsUnknownRank(*origInputShape)) {
         Ops::Base::SetUnknownRank(*outGradShape);
-        OP_LOGD(context->GetNodeName(), "MaxPoolV3Grad infershape handle unknown rank.");
+        OP_LOGD(context->GetNodeName(), "MaxPoolV3Grad infershape handles unknown rank (unknown input shape).");
         return ge::GRAPH_SUCCESS;
     }
 

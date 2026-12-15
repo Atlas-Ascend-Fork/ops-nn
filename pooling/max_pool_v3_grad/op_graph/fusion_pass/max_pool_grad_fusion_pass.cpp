@@ -81,7 +81,8 @@ bool GetAttrList4(const GNode& node, const char* attrName, std::vector<int64_t>&
         return false;
     }
     if (values.size() != kShapeAttrSize) {
-        OPS_LOG_D(kPassName.c_str(), "Attr %s size %zu is invalid.", attrName, values.size());
+        OPS_LOG_D(kPassName.c_str(), "Attr %s size %zu is invalid, expected %zu.", attrName, values.size(),
+                  kShapeAttrSize);
         return false;
     }
     return true;

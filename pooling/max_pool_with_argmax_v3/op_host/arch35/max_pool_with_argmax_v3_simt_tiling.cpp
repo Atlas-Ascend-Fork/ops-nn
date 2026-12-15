@@ -157,7 +157,7 @@ uint64_t MaxPoolWithArgmaxV3TilingSIMT::GetTilingKey() const
 ge::graphStatus MaxPoolWithArgmaxV3TilingSIMT::PostTiling()
 {
     OP_CHECK_IF(context_->GetRawTilingData()->GetCapacity() < tiling.GetDataSize(),
-                OP_LOGE(context_, "tiling data's[%zu] is larger than capacity[%zu].", tiling.GetDataSize(),
+                OP_LOGE(context_, "Tiling data size [%zu] is larger than capacity [%zu].", tiling.GetDataSize(),
                         context_->GetRawTilingData()->GetCapacity()),
                 return ge::GRAPH_FAILED);
     tiling.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());

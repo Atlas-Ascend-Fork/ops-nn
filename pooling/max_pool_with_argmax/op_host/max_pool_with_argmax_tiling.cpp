@@ -29,19 +29,13 @@ ge::graphStatus TilingPrepare4MaxPoolWithArgmax(gert::TilingParseContext* contex
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
     OP_CHECK_IF(
         platformInfoPtr == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(),
-                                      "platformInfoPtr is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context->GetNodeName(), "platformInfoPtr is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
 
     auto compileInfoPtr = context->GetCompiledInfo<MaxPoolWithArgmaxCompileInfo>();
     OP_CHECK_IF(
         compileInfoPtr == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(),
-                                      "compileInfoPtr is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context->GetNodeName(), "compileInfoPtr is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);

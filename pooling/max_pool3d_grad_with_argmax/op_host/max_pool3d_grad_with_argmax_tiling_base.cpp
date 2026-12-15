@@ -95,10 +95,8 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBase::CheckInputDtype()
                                                  "required input, descriptor, attribute or attribute data is missing"),
         return ge::GRAPH_FAILED);
     OP_CHECK_IF(context_->GetOutputDesc(Y_INDEX) == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{Ops::Base::GetOpInfo(context_).c_str(),
-                                              "context_->GetOutputDesc(Y_INDEX) is null; Tiling cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context_).c_str(),
+                        "The description of output y is unavailable, so the operator cannot be tiled."),
                 return ge::GRAPH_FAILED);
     auto xDataType = context_->GetInputDesc(X_INDEX)->GetDataType();
     auto gradDataType = context_->GetInputDesc(GRAD_INDEX)->GetDataType();
@@ -272,20 +270,30 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBase::CheckInputValid()
     const uint64_t dilationW = maxPoolGradParams.dilationW;
 
     // check 1
-    OP_CHECK_IF((pDTop > (kd / 2)) || (pHTop > (kh / 2)) || (pWTop > (kw / 2)),
-                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                    context_->GetNodeName(), "pads, ksize, dilation",
-                    (std::to_string(pDTop) + ", " + std::to_string(pHTop) + ", " + std::to_string(pWTop)).c_str(),
-                    "pads must not exceed half the kernel size"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (pDTop > (kd / 2)) || (pHTop > (kh / 2)) || (pWTop > (kw / 2)),
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            context_->GetNodeName(), "pads, ksize, dilation",
+            ("pads " + std::to_string(pDTop) + ", " + std::to_string(pHTop) + ", " + std::to_string(pWTop) +
+             ", kernelSize " + std::to_string(kd) + ", " + std::to_string(kh) + ", " + std::to_string(kw) +
+             ", upper limit " + std::to_string(kd / 2) + ", " + std::to_string(kh / 2) + ", " + std::to_string(kw / 2))
+                .c_str(),
+            "pads must not exceed half the kernel size"),
+        return ge::GRAPH_FAILED);
     // check 2
-    OP_CHECK_IF((pDTop > ((kd - 1) * dilationD + 1) / 2) || (pHTop > ((kh - 1) * dilationH + 1) / 2) ||
-                    (pWTop > ((kw - 1) * dilationW + 1) / 2),
-                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                    context_->GetNodeName(), "pads, ksize, dilation",
-                    (std::to_string(pDTop) + ", " + std::to_string(pHTop) + ", " + std::to_string(pWTop)).c_str(),
-                    "pads must not exceed half the effective kernel size"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (pDTop > ((kd - 1) * dilationD + 1) / 2) || (pHTop > ((kh - 1) * dilationH + 1) / 2) ||
+            (pWTop > ((kw - 1) * dilationW + 1) / 2),
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            context_->GetNodeName(), "pads, ksize, dilation",
+            ("pads " + std::to_string(pDTop) + ", " + std::to_string(pHTop) + ", " + std::to_string(pWTop) +
+             ", kernelSize " + std::to_string(kd) + ", " + std::to_string(kh) + ", " + std::to_string(kw) +
+             ", dilation " + std::to_string(dilationD) + ", " + std::to_string(dilationH) + ", " +
+             std::to_string(dilationW) + ", upper limit " + std::to_string(((kd - 1) * dilationD + 1) / 2) + ", " +
+             std::to_string(((kh - 1) * dilationH + 1) / 2) + ", " + std::to_string(((kw - 1) * dilationW + 1) / 2))
+                .c_str(),
+            "pads must not exceed half the effective kernel size"),
+        return ge::GRAPH_FAILED);
     // check 3
     // Check outerDim invaild
     int64_t doExpected, hoExpected, woExpected;
@@ -375,8 +383,9 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBase::GetPlatformInfo()
 {
     auto compileInfo = reinterpret_cast<const Tiling4MaxPool3DGradWithArgmaxCompileInfo*>(context_->GetCompileInfo());
     OP_CHECK_IF(compileInfo == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{context_->GetNodeName(), "compile info is null"})),
+                OP_LOGE(context_->GetNodeName(),
+                        "The operator compile information is unavailable, so the operator cannot be tiled and "
+                        "executed. Please check that the operator package matches the CANN toolkit and the SoC."),
                 return ge::GRAPH_FAILED);
     maxPoolGradParams.totalCoreNum = compileInfo->totalCoreNum;
     maxPoolGradParams.maxUbSize = compileInfo->maxUbSize;
@@ -471,7 +480,7 @@ void MaxPool3DGradWithArgmaxTilingBase::PrintTilingData()
             "kd: %lu, kh: %lu, kw: %lu sd: %lu, sh: %lu, sw: %lu, "
             "pDTop: %lu, pHTop: %lu, pWTop: %lu pDBottom: %lu, pHBottom: %lu, pWBottom: %lu, "
             "baseNc: %lu, baseDo: %lu, baseHo: %lu, baseWo: %lu ncTail: %lu, doTail: %lu, hoTail: %lu, woTail: %lu, "
-            "ncCnt: %lu, doCnt: %lu, hoCnt: %lu, woCnt: %lu totalCnt: %lu, usedCoreNum: %lu, totalUBSize: %lu, "
+            "ncCnt: %lu, doCnt: %lu, hoCnt: %lu, woCnt: %lu totalCnt: %lu, usedCoreNum: %lu, totalUBSize: %lu bytes, "
             "ceilMode: %d, isOverLap: %d.",
             tilingData.get_ncDim(), tilingData.get_diDim(), tilingData.get_hiDim(), tilingData.get_wiDim(),
             tilingData.get_doDim(), tilingData.get_hoDim(), tilingData.get_woDim(), tilingData.get_kd(),

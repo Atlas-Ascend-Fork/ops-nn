@@ -69,7 +69,9 @@ static ge::graphStatus UpdateMaxShape(const int64_t (&param)[PARAM_NUM], bool ce
     if (DivRtn(exact_size, strides, div_result) != ge::GRAPH_SUCCESS) {
         const char* opName_ = "MaxPool3DGradWithArgmax";
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "exact_size", std::to_string(exact_size).c_str(),
-                                              "UpdateMaxShape DivRtn failed, strides or exact_size invalid");
+                                              ("UpdateMaxShape DivRtn failed, strides is " + std::to_string(strides) +
+                                               ", exact_size is " + std::to_string(exact_size))
+                                                  .c_str());
         return ge::GRAPH_FAILED;
     }
     out_max_shape = div_result + 1;
@@ -140,7 +142,7 @@ ge::graphStatus InferShapeForMaxPool3DGradWithArgmax(gert::InferShapeContext* co
         if (ksize_data[i] <= 0) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, (std::string("ksize[") + std::to_string(i) + "]").c_str(),
                                                   std::to_string(ksize_data[i]).c_str(),
-                                                  "ksize value should bigger than 0");
+                                                  "ksize value should be greater than 0");
             return GRAPH_FAILED;
         }
     }
@@ -162,7 +164,7 @@ ge::graphStatus InferShapeForMaxPool3DGradWithArgmax(gert::InferShapeContext* co
         if (strides_data[i] <= 0) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, (std::string("strides[") + std::to_string(i) + "]").c_str(),
                                                   std::to_string(strides_data[i]).c_str(),
-                                                  "strides value should bigger than 0");
+                                                  "strides value should be greater than 0");
             return GRAPH_FAILED;
         }
     }
@@ -209,7 +211,7 @@ ge::graphStatus InferShapeForMaxPool3DGradWithArgmax(gert::InferShapeContext* co
         if (dilation_data[i] <= 0) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, (std::string("dilation[") + std::to_string(i) + "]").c_str(),
                                                   std::to_string(dilation_data[i]).c_str(),
-                                                  "dilation value should bigger than 0");
+                                                  "dilation value should be greater than 0");
             return GRAPH_FAILED;
         }
     }
@@ -227,7 +229,7 @@ ge::graphStatus InferShapeForMaxPool3DGradWithArgmax(gert::InferShapeContext* co
     if ((pD > (kD / NUMBER_TWO)) || (pH > (kH / NUMBER_TWO)) || (pW > (kW / NUMBER_TWO))) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             opName_, "pD, pH, pW", (std::to_string(pD) + ", " + std::to_string(pH) + ", " + std::to_string(pW)).c_str(),
-            "padSize should smaller than kernelSize div 2");
+            "padSize should be smaller than kernelSize / 2");
         return ge::GRAPH_FAILED;
     }
 
@@ -235,7 +237,7 @@ ge::graphStatus InferShapeForMaxPool3DGradWithArgmax(gert::InferShapeContext* co
         (pW > ((kW - 1) * dW + 1) / NUMBER_TWO)) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             opName_, "pD, pH, pW", (std::to_string(pD) + ", " + std::to_string(pH) + ", " + std::to_string(pW)).c_str(),
-            "padSize should smaller than ((kernelSize - 1) * dilation + 1) / 2");
+            "padSize should be smaller than ((kernelSize - 1) * dilation + 1) / 2");
         return ge::GRAPH_FAILED;
     }
 
@@ -280,8 +282,12 @@ ge::graphStatus InferShapeForMaxPool3DGradWithArgmax(gert::InferShapeContext* co
         CalcOutDim(xShape->GetDim(input_w_dim), kW, sW, pW, dW, *ceil_mode, woExpected) != ge::GRAPH_SUCCESS) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
             opName_, "x",
-            (std::to_string(xShape->GetDim(input_d_dim)) + ", " + std::to_string(xShape->GetDim(input_h_dim)) + ", " +
-             std::to_string(xShape->GetDim(input_w_dim)))
+            ("x D/H/W " + std::to_string(xShape->GetDim(input_d_dim)) + ", " +
+             std::to_string(xShape->GetDim(input_h_dim)) + ", " + std::to_string(xShape->GetDim(input_w_dim)) +
+             ", kernelSize " + std::to_string(kD) + ", " + std::to_string(kH) + ", " + std::to_string(kW) +
+             ", stride " + std::to_string(sD) + ", " + std::to_string(sH) + ", " + std::to_string(sW) + ", padding " +
+             std::to_string(pD) + ", " + std::to_string(pH) + ", " + std::to_string(pW) + ", dilation " +
+             std::to_string(dD) + ", " + std::to_string(dH) + ", " + std::to_string(dW))
                 .c_str(),
             "CalcOutDim for x D/H/W failed, strides or input value invalid.");
         return ge::GRAPH_FAILED;

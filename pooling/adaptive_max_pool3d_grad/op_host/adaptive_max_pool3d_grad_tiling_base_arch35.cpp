@@ -147,9 +147,7 @@ ge::graphStatus AdaptiveMaxPool3dGradTilingBaseV35::GetShapeAttrsInfo()
 {
     auto platformInfo = context_->GetPlatformInfo();
     OP_CHECK_IF(platformInfo == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context_).c_str(),
-                                                                    "platformInfo is null; Tiling cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context_).c_str(), "platformInfo is null; Tiling cannot continue"),
                 return ge::GRAPH_FAILED);
     if (!Ops::NN::OpTiling::IsRegbaseSocVersion(context_)) {
         return ge::GRAPH_PARAM_INVALID;
@@ -157,12 +155,11 @@ ge::graphStatus AdaptiveMaxPool3dGradTilingBaseV35::GetShapeAttrsInfo()
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     auto npuArch = ascendcPlatform.GetCurNpuArch();
     auto nodeName = context_->GetNodeName();
-    OP_LOGD(nodeName, "GetShapeAttrsInfo begin 950, arch:%d.", npuArch);
+    OP_LOGD(nodeName, "GetShapeAttrsInfo begin for Ascend950, npuArch:%d.", npuArch);
 
     if (npuArch != Ops::Base::DAV_3510 && npuArch != Ops::Base::DAV_9201 && npuArch != Ops::Base::DAV_9202) {
         return ge::GRAPH_PARAM_INVALID;
     }
-    OP_LOGD(nodeName, "GetShapeAttrsInfo begin.");
 
     OP_LOGD(context_->GetNodeName(), "Enter AdaptiveMaxPool3dGradTilingBaseV35 GetShapeAttrsInfo.");
     OP_CHECK_IF(ge::GRAPH_SUCCESS != CheckInputDtype(),
@@ -188,11 +185,8 @@ ge::graphStatus AdaptiveMaxPool3dGradTilingBaseV35::GetPlatformInfo()
     auto platformPtr = context_->GetPlatformInfo();
     if (platformPtr == nullptr) {
         auto compileInfoPtr = static_cast<const AdaptiveMaxPool3dGradCompileInfoV35*>(context_->GetCompileInfo());
-        OP_CHECK_IF(
-            compileInfoPtr == nullptr,
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{context_->GetNodeName(), "compile info is null"})),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(compileInfoPtr == nullptr, OP_LOGE(context_->GetNodeName(), "compile info is null"),
+                    return ge::GRAPH_FAILED);
         coreNum_ = compileInfoPtr->coreNum;
         ubSize_ = compileInfoPtr->ubSizePlatForm;
     } else {
@@ -204,10 +198,7 @@ ge::graphStatus AdaptiveMaxPool3dGradTilingBaseV35::GetPlatformInfo()
         ubSize_ = static_cast<int64_t>(ubSizePlatform);
     }
 
-    OP_CHECK_IF(coreNum_ == 0,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{context_->GetNodeName(), "coreNum is 0"})),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum_ == 0, OP_LOGE(context_->GetNodeName(), "coreNum is 0"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -215,12 +206,9 @@ ge::graphStatus AdaptiveMaxPool3dGradTilingBaseV35::GetWorkspaceSize()
 {
     auto sys_workspace = WS_SYS_SIZE;
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
-    OP_CHECK_IF(
-        currentWorkspace == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{Ops::Base::GetOpInfo(context_).c_str(),
-                                                            "currentWorkspace is null; Tiling cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(currentWorkspace == nullptr,
+                OP_LOGE(Ops::Base::GetOpInfo(context_).c_str(), "currentWorkspace is null; Tiling cannot continue"),
+                return ge::GRAPH_FAILED);
     currentWorkspace[0] = sys_workspace;
     return ge::GRAPH_SUCCESS;
 }

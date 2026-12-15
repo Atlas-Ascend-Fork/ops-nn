@@ -216,7 +216,7 @@ ge::graphStatus MaxPool3DGradTilingBase::CheckAttrVal()
     for (uint32_t i = 0; i < static_cast<uint32_t>(padsDimNum); i++) {
         if (padsVector[i] < 0) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "pads", std::to_string(padsVector[i]).c_str(),
-                                                  "pads value should be bigger or equal 0");
+                                                  "pads value should be greater than or equal to 0");
             return ge::GRAPH_FAILED;
         }
     }
@@ -419,7 +419,9 @@ ge::graphStatus MaxPool3DGradTilingBase::CheckInputValid()
         (woExpected <= 0) || (woExpected != inputData.wGrad)) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             opName_, "do, ho, wo",
-            (std::to_string(doExpected) + ", " + std::to_string(hoExpected) + ", " + std::to_string(woExpected))
+            ("expected " + std::to_string(doExpected) + ", " + std::to_string(hoExpected) + ", " +
+             std::to_string(woExpected) + ", actual grads " + std::to_string(inputData.dGrad) + ", " +
+             std::to_string(inputData.hGrad) + ", " + std::to_string(inputData.wGrad))
                 .c_str(),
             "OuterDim size must be positive and match grads dimensions");
         return ge::GRAPH_FAILED;
@@ -503,7 +505,8 @@ ge::graphStatus MaxPool3DGradTilingBase::GetPlatformInfo()
         ubSize_ = static_cast<int64_t>(ubSizePlatform);
     }
 
-    OP_CHECK_IF(coreNum_ == 0, OP_LOGE(context_->GetNodeName(), "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum_ == 0, OP_LOGE(context_->GetNodeName(), "coreNum is 0, expected coreNum > 0"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

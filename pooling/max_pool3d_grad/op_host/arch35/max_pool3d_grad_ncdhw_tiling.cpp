@@ -107,7 +107,8 @@ bool MaxPool3DGradNCDHWTiling::IsCapable()
 {
     base->InitializationVars(context_, ubSize_, coreNum_);
     if (inputData.inputFormat != ge::Format::FORMAT_NCDHW) {
-        OP_LOGW("IsCapable", "inputFormat invalid");
+        OP_LOGW("IsCapable", "inputFormat invalid: %d, expected FORMAT_NCDHW(%d)",
+                static_cast<int32_t>(inputData.inputFormat), static_cast<int32_t>(ge::Format::FORMAT_NCDHW));
         return false;
     }
     if (inputData.dDilation != 1 || inputData.hDilation != 1 || inputData.wDilation != 1) {

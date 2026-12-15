@@ -249,10 +249,7 @@ static ge::graphStatus KernelTiling(gert::TilingContext* context, const Adaptive
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
     OP_CHECK_IF(
         currentWorkspace == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(),
-                                      "currentWorkspace is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context->GetNodeName(), "currentWorkspace is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     currentWorkspace[0] = sysWorkspaceSize;
 
@@ -286,10 +283,7 @@ static ge::graphStatus Tiling4AdaptiveAvgPool3d(gert::TilingContext* context)
 
     auto attrPtr = context->GetAttrs();
     OP_CHECK_IF(attrPtr == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context->GetNodeName(),
-                                              "attrPtr is null; tiling preparation or calculation cannot continue"})),
+                OP_LOGE(context->GetNodeName(), "attrPtr is null; tiling preparation or calculation cannot continue"),
                 return ge::GRAPH_FAILED);
     auto outputSizePtr = attrPtr->GetAttrPointer<gert::ContinuousVector>(OUTPUT_SIZE_INDEX);
     OP_CHECK_IF(outputSizePtr == nullptr,
@@ -333,34 +327,25 @@ static ge::graphStatus TilingPrepare4AdaptiveAvgPool3d(gert::TilingParseContext*
     auto nodeName = context->GetNodeName();
     OP_LOGD(nodeName, "TilingPrepare4AdaptiveAvgPool3d start.");
     auto compileInfo = context->GetCompiledInfo<AdaptiveAvgPool3dCompileInfo>();
-    OP_CHECK_IF(
-        compileInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(),
-                                      "compileInfo is null; tiling preparation or calculation cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfo == nullptr,
+                OP_LOGE(context->GetNodeName(),
+                        "The operator compile information is unavailable, so the operator cannot be tiled and "
+                        "executed. Please check that the operator package matches the CANN toolkit and the SoC."),
+                return ge::GRAPH_FAILED);
     auto platformInfo = context->GetPlatformInfo();
     OP_CHECK_IF(
         platformInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(),
-                                      "platformInfo is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context->GetNodeName(), "platformInfo is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((compileInfo->totalCoreNum <= 0),
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{nodeName, "Failed to get core num."})),
+    OP_CHECK_IF((compileInfo->totalCoreNum <= 0), OP_LOGE(nodeName, "Failed to get core num."),
                 return ge::GRAPH_FAILED);
     compileInfo->sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     uint64_t ubSizePlatForm;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ubSizePlatForm = static_cast<int64_t>(ubSizePlatForm);
-    OP_CHECK_IF((compileInfo->ubSizePlatForm <= 0),
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{nodeName, "Failed to get ub size."})),
+    OP_CHECK_IF((compileInfo->ubSizePlatForm <= 0), OP_LOGE(nodeName, "Failed to get ub size."),
                 return ge::GRAPH_FAILED);
     OP_LOGD(nodeName, "TilingPrepare4AdaptiveAvgPool3d end.");
 

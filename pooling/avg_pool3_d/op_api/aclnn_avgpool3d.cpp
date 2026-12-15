@@ -19,6 +19,7 @@
 #include "opdev/format_utils.h"
 #include "opdev/tensor_view_utils.h"
 #include "opdev/op_log.h"
+#include "op_common/log/log.h"
 #include "op_api/aclnn_util.h"
 #include "aclnn_kernels/common/op_error_check.h"
 
@@ -107,14 +108,16 @@ static bool CheckFormat(const aclTensor* self, const aclTensor* out)
 {
     // 检查self和out的format是否一致
     if (self->GetStorageFormat() != out->GetStorageFormat()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self and out format should be same. Actual: self is [%s], out is [%s].",
-                op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
+        std::string formatMsg = op::ToString(self->GetStorageFormat()).GetString() + std::string(" and ") +
+                                op::ToString(out->GetStorageFormat()).GetString();
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnAvgPool3dGetWorkspaceSize", "self and out", formatMsg.c_str(),
+                                                "self and out format should be the same");
         return false;
     }
     // 如果输入格式是私有格式，记录日志，直接报错
     if (op::IsPrivateFormat(self->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Not support format [%s].",
-                op::ToString(self->GetStorageFormat()).GetString());
+        OP_LOGE_FOR_INVALID_FORMAT("aclnnAvgPool3dGetWorkspaceSize", "self",
+                                   op::ToString(self->GetStorageFormat()).GetString(), "non-private format");
         return false;
     }
 
@@ -139,17 +142,21 @@ static inline int64_t PoolingOutShape(const int64_t inputSize, const int64_t ker
 static bool CheckAttrValue(const int64_t kernel, const int64_t stride, const int64_t pad, const int64_t input)
 {
     if (kernel <= 0 || kernel > input) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "kernel value(%ld) is invalid, must be (0, %ld].", kernel, input);
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAvgPool3dGetWorkspaceSize", "kernel",
+                                              std::to_string(kernel).c_str(),
+                                              ("kernel should be in (0, " + std::to_string(input) + "]").c_str());
         return false;
     }
 
     if (stride <= 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "stride value(%ld) is less than or equal to 0.", stride);
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAvgPool3dGetWorkspaceSize", "stride",
+                                              std::to_string(stride).c_str(), "stride should be greater than 0");
         return false;
     }
 
     if (!(pad >= 0 && pad <= kernel / 2)) { // 2: double
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "padding value(%ld) is invalid, must be [0, kernel/2].", pad);
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAvgPool3dGetWorkspaceSize", "padding", std::to_string(pad).c_str(),
+                                              "padding should be in [0, kernel/2]");
         return false;
     }
 
@@ -206,22 +213,28 @@ static bool CheckShape(const aclTensor* self, const aclIntArray* kernel, const a
     // 检查self/out是否是4D或5D
     if (!((self->GetViewShape().GetDimNum() == DIM_NUM_5D || self->GetViewShape().GetDimNum() == DIM_NUM_4D) &&
           (self->GetViewShape().GetDimNum() == out->GetViewShape().GetDimNum()))) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self and out must maintain same format, support 4D or 5D.");
+        std::string dimMsg = std::to_string(self->GetViewShape().GetDimNum()) + " and " +
+                             std::to_string(out->GetViewShape().GetDimNum());
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON("aclnnAvgPool3dGetWorkspaceSize", "self and out", dimMsg.c_str(),
+                                                  "self and out must both be 4D or both be 5D");
         return false;
     }
 
     if (kernel->Size() != 1 && kernel->Size() != KERNEL_SIZE) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected length of kernel is 1 or 3, but got %lu.", kernel->Size());
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnAvgPool3dGetWorkspaceSize", "kernelSize",
+                                     std::to_string(kernel->Size()).c_str(), "1 or 3");
         return false;
     }
 
     if (padding->Size() != 1 && padding->Size() != PAD_SIZE) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected length of padding is 1 or 3, but got %lu.", padding->Size());
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnAvgPool3dGetWorkspaceSize", "padding",
+                                     std::to_string(padding->Size()).c_str(), "1 or 3");
         return false;
     }
 
     if (stride->Size() != 0 && stride->Size() != 1 && stride->Size() != STRIDE_SIZE) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected length of stride is 0 or 1 or 3, but got: %lu.", stride->Size());
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnAvgPool3dGetWorkspaceSize", "stride", std::to_string(stride->Size()).c_str(),
+                                     "0, 1 or 3");
         return false;
     }
     // 检查out的shape是否符合预期输出

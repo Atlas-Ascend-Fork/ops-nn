@@ -65,7 +65,6 @@ static graphStatus InferShapeForAvg(InferShapeContext* context, size_t const_ten
 {
     OP_CHECK_IF(context == nullptr, CUBE_INNER_ERR_REPORT("", "Get %s failed.", "context"), return GRAPH_FAILED);
 
-    OP_LOGD(context->GetNodeName(), "Enter avgpool3dgrad shape infer.");
     const auto op_name = context->GetNodeName();
     auto y_shape = context->GetOutputShape(0);
     OP_CHECK_IF(y_shape == nullptr, CUBE_INNER_ERR_REPORT("", "Get %s failed.", "y shape"), return GRAPH_FAILED);
@@ -83,12 +82,14 @@ static graphStatus InferShapeForAvg(InferShapeContext* context, size_t const_ten
     // aligned with canndev AvgPool3DGradVerify: orig_input_shape desc rank must be 1 or 5
     const size_t origRank = const_tensor_ori_shape.GetDimNum();
     OP_CHECK_IF(origRank != 1 && origRank != kConv3dDimSizeLimit,
-                CUBE_INNER_ERR_REPORT(op_name, "%s dim num %zu invalid.", const_tensor_name, origRank),
+                CUBE_INNER_ERR_REPORT(op_name, "%s dim num %zu is invalid, should be 1 or %zu.", const_tensor_name,
+                                      origRank, static_cast<size_t>(kConv3dDimSizeLimit)),
                 return GRAPH_FAILED);
     // aligned with canndev Verify: grads rank must be 5 or unknown rank
     const bool gradsIsUnknownRank = Ops::Base::IsUnknownRank(*first_input_shape);
     OP_CHECK_IF(first_input_shape->GetDimNum() != kConv3dDimSizeLimit && !gradsIsUnknownRank,
-                CUBE_INNER_ERR_REPORT(op_name, "grads dim num %zu invalid.", first_input_shape->GetDimNum()),
+                CUBE_INNER_ERR_REPORT(op_name, "grads dim num %zu is invalid, should be %zu.",
+                                      first_input_shape->GetDimNum(), static_cast<size_t>(kConv3dDimSizeLimit)),
                 return GRAPH_FAILED);
 
     const bool origDyn = IsUnknownShape(&const_tensor_ori_shape) || Ops::Base::IsUnknownRank(const_tensor_ori_shape);
@@ -117,7 +118,8 @@ static graphStatus InferShapeForAvg(InferShapeContext* context, size_t const_ten
     // aligned with canndev: const data must carry exactly 5 values
     size_t const_tensor_dim_num = static_cast<size_t>(const_tensor_ori_shape.GetShapeSize());
     OP_CHECK_IF(const_tensor_dim_num != kConv3dDimSizeLimit,
-                CUBE_INNER_ERR_REPORT(op_name, "%s dim num %zu invalid.", const_tensor_name, const_tensor_dim_num),
+                CUBE_INNER_ERR_REPORT(op_name, "%s dim num %zu is invalid, should be %zu.", const_tensor_name,
+                                      const_tensor_dim_num, static_cast<size_t>(kConv3dDimSizeLimit)),
                 return GRAPH_FAILED);
     y_shape->SetDimNum(kConv3dDimSizeLimit);
 
@@ -133,7 +135,7 @@ static graphStatus InferShapeForAvg(InferShapeContext* context, size_t const_ten
             y_shape->SetDim(idx, tensor_data[idx]);
         }
     } else {
-        CUBE_INNER_ERR_REPORT(op_name, "tensor %s not support dtype %s.", const_tensor_name,
+        CUBE_INNER_ERR_REPORT(op_name, "tensor %s does not support dtype %s.", const_tensor_name,
                               ge::TypeUtils::DataTypeToAscendString(datatype).GetString());
         return GRAPH_FAILED;
     }

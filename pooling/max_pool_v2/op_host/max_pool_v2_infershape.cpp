@@ -57,9 +57,8 @@ static ge::graphStatus InferShapePaddingValid(gert::InferShapeContext* context, 
     auto outShape = context->GetOutputShape(0);
     OP_CHECK_IF(
         outShape == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{context->GetNodeName(),
-                                                            "outShape is null; shape/type inference cannot continue"})),
+        OP_LOGE(context->GetNodeName(),
+                "The output shape description is unavailable, so the output shape and type cannot be inferred."),
         return ge::GRAPH_FAILED);
     *outShape = *inShape;
     auto ksize = context->GetInputTensor(INPUT_KSIZE_IDX);
@@ -107,12 +106,9 @@ static ge::graphStatus InferShapePaddingSame(gert::InferShapeContext* context, s
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "x", "required input x shape is missing"),
         return ge::GRAPH_FAILED);
     auto outShape = context->GetOutputShape(0);
-    OP_CHECK_IF(
-        outShape == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{context->GetNodeName(),
-                                                            "outShape is null; shape/type inference cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(outShape == nullptr,
+                OP_LOGE(context->GetNodeName(), "outShape is null; shape/type inference cannot continue"),
+                return ge::GRAPH_FAILED);
     *outShape = *inShape;
     auto strides = context->GetInputTensor(INPUT_STRIDES_IDX);
     OP_CHECK_IF(strides == nullptr,
@@ -157,9 +153,8 @@ static ge::graphStatus InferShape4MaxPoolV2(gert::InferShapeContext* context)
     auto outShape = context->GetOutputShape(0);
     OP_CHECK_IF(
         outShape == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{context->GetNodeName(),
-                                                            "outShape is null; shape/type inference cannot continue"})),
+        OP_LOGE(context->GetNodeName(),
+                "The output shape description is unavailable, so the output shape and type cannot be inferred."),
         return ge::GRAPH_FAILED);
     if (Ops::Base::IsUnknownRank(*inShape)) {
         Ops::Base::SetUnknownShape(INSHAPE_DIM_NUM, *outShape);
@@ -167,12 +162,9 @@ static ge::graphStatus InferShape4MaxPoolV2(gert::InferShapeContext* context)
     }
 
     auto attrs = context->GetAttrs();
-    OP_CHECK_IF(
-        attrs == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(), "attrs is null; shape/type inference cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(attrs == nullptr,
+                OP_LOGE(context->GetNodeName(), "attrs is null; shape/type inference cannot continue"),
+                return ge::GRAPH_FAILED);
 
     const char* dataFormatPtr = attrs->GetAttrPointer<char>(INDEX_DATA_FORMAT);
     std::string dataFormatStr = dataFormatPtr == nullptr ? "NHWC" : dataFormatPtr;

@@ -43,7 +43,7 @@ bool AvgPool3DGradNDHWCTiling::IsCapable()
 
     int64_t batchSize = baseData.dProBatchSize * baseData.hProBatchSize * baseData.wProBatchSize;
     if (batchSize >= BATCH_LIMIT) {
-        OP_LOGI(context_->GetNodeName(), "The batch is too large.");
+        OP_LOGI(context_->GetNodeName(), "The batch size [%ld] exceeds limit [%ld].", batchSize, BATCH_LIMIT);
         return false;
     }
     splitData.nOutputInner = 1;

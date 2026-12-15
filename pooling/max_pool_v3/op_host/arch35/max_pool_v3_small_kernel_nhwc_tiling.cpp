@@ -164,7 +164,7 @@ void MaxPoolV3NHWCSmallKernelTiling::CalcSplitMaxRows(int64_t maxInCols)
                                  inputData.outShape[H_DIM]);
     }
     if (outUbFactorH_ <= 0) {
-        OP_LOGE(context_, "MaxPool outUbFactorH_ is %ld.", outUbFactorH_);
+        OP_LOGE(context_, "MaxPool outUbFactorH_ is %ld, must be greater than 0.", outUbFactorH_);
         return;
     }
     ubFactorN_ = 1;
@@ -177,7 +177,7 @@ void MaxPoolV3NHWCSmallKernelTiling::CalcSplitMaxRows(int64_t maxInCols)
 void MaxPoolV3NHWCSmallKernelTiling::CalcSplitMaxCols(int64_t minInRows)
 {
     if (minInRows <= 0) {
-        OP_LOGE(context_, "MaxPool minInRows is %ld.", minInRows);
+        OP_LOGE(context_, "MaxPool minInRows is %ld, must be greater than 0.", minInRows);
         return;
     }
     int64_t outColsLower = 1;
@@ -202,7 +202,7 @@ void MaxPoolV3NHWCSmallKernelTiling::CalcSplitMaxCols(int64_t minInRows)
                                  inputData.outShape[W_DIM]);
     }
     if (outUbFactorW_ <= 0) {
-        OP_LOGE(context_, "MaxPool outUbFactorW_ is %ld.", outUbFactorW_);
+        OP_LOGE(context_, "MaxPool outUbFactorW_ is %ld, must be greater than 0.", outUbFactorW_);
         return;
     }
     ubFactorN_ = 1;

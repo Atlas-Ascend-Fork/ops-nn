@@ -66,11 +66,8 @@ ge::graphStatus MaxPool3DWithArgmaxV2NcTransposeTiling::GetPlatformInfo()
     auto platformPtr = context_->GetPlatformInfo();
     if (platformPtr == nullptr) {
         auto compileInfoPtr = static_cast<const MaxPool3DWithArgmaxV2CompileInfo*>(context_->GetCompileInfo());
-        OP_CHECK_IF(
-            compileInfoPtr == nullptr,
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{context_->GetNodeName(), "compile info is null"})),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(compileInfoPtr == nullptr, OP_LOGE(context_->GetNodeName(), "compile info is null"),
+                    return ge::GRAPH_FAILED);
         ubSize = compileInfoPtr->ubSize;
         coreNum = compileInfoPtr->coreNum;
     } else {
@@ -81,8 +78,7 @@ ge::graphStatus MaxPool3DWithArgmaxV2NcTransposeTiling::GetPlatformInfo()
         ubSize = ubSizePlatform;
     }
     OP_CHECK_IF(coreNum == 0,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{context_->GetNodeName(), "coreNum is 0"})),
+                OP_LOGE(context_->GetNodeName(), "coreNum is %ld, which should be greater than 0.", coreNum),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -92,10 +88,7 @@ ge::graphStatus MaxPool3DWithArgmaxV2NcTransposeTiling::ValidatePlatformAndInput
     auto platformInfo = context_->GetPlatformInfo();
     OP_CHECK_IF(
         platformInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "platformInfo is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context_->GetNodeName(), "platformInfo is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     if (!Ops::NN::OpTiling::IsRegbaseSocVersion(context_)) {
         return ge::GRAPH_PARAM_INVALID;
@@ -137,19 +130,13 @@ ge::graphStatus MaxPool3DWithArgmaxV2NcTransposeTiling::ParseShapeAndFormat()
     auto inputShape = inputX->GetStorageShape();
     auto outX = context_->GetOutputShape(0);
     OP_CHECK_IF(outX == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context_->GetNodeName(),
-                                              "outX is null; tiling preparation or calculation cannot continue"})),
+                OP_LOGE(context_->GetNodeName(), "outX is null; tiling preparation or calculation cannot continue"),
                 return ge::GRAPH_FAILED);
     auto outShape = outX->GetStorageShape();
     auto runtimeAttrs = context_->GetAttrs();
     OP_CHECK_IF(
         runtimeAttrs == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "runtimeAttrs is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context_->GetNodeName(), "runtimeAttrs is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     std::string inputFormatStr("NCDHW");
     const char* inputFormat = runtimeAttrs->GetAttrPointer<char>(FORMAT_POS);
@@ -188,10 +175,7 @@ ge::graphStatus MaxPool3DWithArgmaxV2NcTransposeTiling::GetShapeAttrsInfo()
     auto runtimeAttrs = context_->GetAttrs();
     OP_CHECK_IF(
         runtimeAttrs == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "runtimeAttrs is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context_->GetNodeName(), "runtimeAttrs is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     ret = ParseKernelStrideAttrs(runtimeAttrs);
     if (ret != ge::GRAPH_SUCCESS) {
@@ -224,10 +208,10 @@ ge::graphStatus MaxPool3DWithArgmaxV2NcTransposeTiling::ParseKernelStrideAttrs(c
                                                       "ksize list size must be greater than or equal to 3"),
                 return ge::GRAPH_FAILED);
     const int64_t* kData = kernelSize->GetData();
-    OP_CHECK_IF(kData == nullptr,
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "ksize",
-                                                         "required parameter ksize is missing"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        kData == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "ksize", "the data of ksize is missing"),
+        return ge::GRAPH_FAILED);
     dValue = *kData;
     hValue = *(kData + 1);
     wValue = *(kData + MP_MAX_3D_DIM_TWO);
@@ -583,8 +567,8 @@ void MaxPool3DWithArgmaxV2NcTransposeTiling::DoUBTiling()
     OP_CHECK_IF(splitData_.wOutputInner <= 0 || splitData_.hOutputInner <= 0 || splitData_.dOutputInner <= 0 ||
                     splitData_.ncInner <= 0,
                 CUBE_INNER_ERR_REPORT(context_,
-                                      "NcTranspose: invalid inner values after SearchBestTiling, "
-                                      "wInner=%ld, hInner=%ld, dInner=%ld, ncInner=%ld",
+                                      "NcTranspose: invalid inner values after SearchBestTiling, all inner values "
+                                      "must be positive, wInner=%ld, hInner=%ld, dInner=%ld, ncInner=%ld",
                                       splitData_.wOutputInner, splitData_.hOutputInner, splitData_.dOutputInner,
                                       splitData_.ncInner),
                 return);

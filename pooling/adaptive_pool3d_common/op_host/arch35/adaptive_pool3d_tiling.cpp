@@ -71,7 +71,7 @@ ge::graphStatus AdaptivePool3dBaseTiling::GetAndCheckDataFormat()
     } else if (inputFormatStr == "NDHWC") {
         input_.dataFormat = ge::Format::FORMAT_NDHWC;
     } else {
-        VECTOR_INNER_ERR_REPORT_TILIING(context_, "AdaptivePool3d only support NCDHW and NDHWC, not support format %s",
+        VECTOR_INNER_ERR_REPORT_TILIING(context_, "AdaptivePool3d supports only NCDHW and NDHWC, unsupported format %s",
                                         inputFormatStr.c_str());
         return ge::GRAPH_FAILED;
     }
@@ -103,7 +103,7 @@ ge::graphStatus AdaptivePool3dBaseTiling::GetShapeAttrsInfo()
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     auto npuArch = ascendcPlatform.GetCurNpuArch();
     auto nodeName = context_->GetNodeName() == nullptr ? "AdaptivePool3d" : context_->GetNodeName();
-    OP_LOGD(nodeName, "GetShapeAttrsInfo begin 950, arch:%d.", npuArch);
+    OP_LOGD(nodeName, "GetShapeAttrsInfo begin for Ascend950, npuArch:%d.", npuArch);
 
     if (npuArch != Ops::Base::DAV_3510 && npuArch != Ops::Base::DAV_9201 && npuArch != Ops::Base::DAV_9202) {
         return ge::GRAPH_PARAM_INVALID;

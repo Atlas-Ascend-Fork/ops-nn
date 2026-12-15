@@ -163,7 +163,7 @@ static ge::graphStatus ValidateAttr(gert::TilingContext* context, int64_t& poole
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
             context->GetNodeName(), "pooled_h/pooled_w",
             ("pooledH=" + std::to_string(pooledH) + " pooledW=" + std::to_string(pooledW)).c_str(),
-            "pooled_h/w must > 0");
+            "pooled_h/w must be greater than 0");
         return ge::GRAPH_FAILED;
     }
     if (spatialScaleH <= 0.0f || spatialScaleW <= 0.0f) {
@@ -171,7 +171,7 @@ static ge::graphStatus ValidateAttr(gert::TilingContext* context, int64_t& poole
             context->GetNodeName(), "spatial_scale_h/spatial_scale_w",
             ("spatialScaleH=" + std::to_string(spatialScaleH) + " spatialScaleW=" + std::to_string(spatialScaleW))
                 .c_str(),
-            "spatial_scale_h/w must > 0");
+            "spatial_scale_h/w must be greater than 0");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;

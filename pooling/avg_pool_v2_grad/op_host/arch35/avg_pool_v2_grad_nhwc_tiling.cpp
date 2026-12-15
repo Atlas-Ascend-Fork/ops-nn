@@ -278,21 +278,21 @@ void AvgPoolV2GradCommonNHWCTiling::PrintBaseData() const
     OP_LOGD("AvgPoolV2GradNHWC", "[AvgPoolV2GradNHWC] PrintBaseData start running");
 
     std::ostringstream info;
-    info << "baseData.vRegSize: " << baseData.vRegSize << std::endl;
-    info << "baseData.ubBlockSize: " << baseData.ubBlockSize << std::endl;
+    info << "baseData.vRegSize: " << baseData.vRegSize << " bytes; ";
+    info << "baseData.ubBlockSize: " << baseData.ubBlockSize << " bytes; ";
 
-    info << "baseData.gradBytes: " << baseData.gradBytes << std::endl;
-    info << "baseData.availableUb: " << baseData.availableUb << std::endl;
-    info << "baseData.maxDataNumInOneBlock: " << baseData.maxDataNumInOneBlock << std::endl;
-    info << "baseData.proDataNumInOneBeat: " << baseData.proDataNumInOneBeat << std::endl;
-    info << "baseData.totalCoreNum: " << baseData.totalCoreNum << std::endl;
-    info << "baseData.coreUsedForBestPerformance: " << baseData.coreUsedForBestPerformance << std::endl;
+    info << "baseData.gradBytes: " << baseData.gradBytes << " bytes; ";
+    info << "baseData.availableUb: " << baseData.availableUb << " bytes; ";
+    info << "baseData.maxDataNumInOneBlock: " << baseData.maxDataNumInOneBlock << "; ";
+    info << "baseData.proDataNumInOneBeat: " << baseData.proDataNumInOneBeat << "; ";
+    info << "baseData.totalCoreNum: " << baseData.totalCoreNum << "; ";
+    info << "baseData.coreUsedForBestPerformance: " << baseData.coreUsedForBestPerformance << "; ";
 
-    info << "baseData.isPad: " << baseData.isPad << std::endl;
-    info << "baseData.isOverlap: " << baseData.isOverlap << std::endl;
-    info << "baseData.hProBatchSize: " << baseData.hProBatchSize << std::endl;
-    info << "baseData.wProBatchSize: " << baseData.wProBatchSize << std::endl;
-    info << "baseData.moveDataNumCacheLine: " << baseData.moveDataNumCacheLine << std::endl;
+    info << "baseData.isPad: " << baseData.isPad << "; ";
+    info << "baseData.isOverlap: " << baseData.isOverlap << "; ";
+    info << "baseData.hProBatchSize: " << baseData.hProBatchSize << "; ";
+    info << "baseData.wProBatchSize: " << baseData.wProBatchSize << "; ";
+    info << "baseData.moveDataNumCacheLine: " << baseData.moveDataNumCacheLine << "; ";
 
     OP_LOGI("AvgPoolV2GradNHWC", "%s", info.str().c_str());
 }
@@ -302,33 +302,33 @@ void AvgPoolV2GradCommonNHWCTiling::PrintSplitData() const
     OP_LOGD("AvgPoolV2GradNHWC", "[AvgPoolV2GradNHWC] PrintSplitData start running");
 
     std::ostringstream info;
-    info << "splitData.isCheckRange: " << splitData.isCheckRange << std::endl;
-    info << "splitData.isStrideAligned: " << splitData.isStrideAligned << std::endl;
+    info << "splitData.isCheckRange: " << splitData.isCheckRange << "; ";
+    info << "splitData.isStrideAligned: " << splitData.isStrideAligned << "; ";
 
-    info << "splitData.nOutputInner: " << splitData.nOutputInner << std::endl;
-    info << "splitData.nOutputTail: " << splitData.nOutputTail << std::endl;
-    info << "splitData.nOutputOuter: " << splitData.nOutputOuter << std::endl;
+    info << "splitData.nOutputInner: " << splitData.nOutputInner << "; ";
+    info << "splitData.nOutputTail: " << splitData.nOutputTail << "; ";
+    info << "splitData.nOutputOuter: " << splitData.nOutputOuter << "; ";
 
-    info << "splitData.hOutputInner: " << splitData.hOutputInner << std::endl;
-    info << "splitData.hOutputTail: " << splitData.hOutputTail << std::endl;
-    info << "splitData.hOutputOuter: " << splitData.hOutputOuter << std::endl;
+    info << "splitData.hOutputInner: " << splitData.hOutputInner << "; ";
+    info << "splitData.hOutputTail: " << splitData.hOutputTail << "; ";
+    info << "splitData.hOutputOuter: " << splitData.hOutputOuter << "; ";
 
-    info << "splitData.wOutputInner: " << splitData.wOutputInner << std::endl;
-    info << "splitData.wOutputTail: " << splitData.wOutputTail << std::endl;
-    info << "splitData.wOutputOuter: " << splitData.wOutputOuter << std::endl;
+    info << "splitData.wOutputInner: " << splitData.wOutputInner << "; ";
+    info << "splitData.wOutputTail: " << splitData.wOutputTail << "; ";
+    info << "splitData.wOutputOuter: " << splitData.wOutputOuter << "; ";
 
-    info << "splitData.cOutputInner: " << splitData.cOutputInner << std::endl;
-    info << "splitData.cOutputTail: " << splitData.cOutputTail << std::endl;
-    info << "splitData.cOutputOuter: " << splitData.cOutputOuter << std::endl;
+    info << "splitData.cOutputInner: " << splitData.cOutputInner << "; ";
+    info << "splitData.cOutputTail: " << splitData.cOutputTail << "; ";
+    info << "splitData.cOutputOuter: " << splitData.cOutputOuter << "; ";
 
-    info << "splitData.normalCoreProcessNum: " << splitData.normalCoreProcessNum << std::endl;
-    info << "splitData.tailCoreProcessNum: " << splitData.tailCoreProcessNum << std::endl;
-    info << "splitData.usedCoreNum: " << splitData.usedCoreNum << std::endl;
-    info << "splitData.totalBaseBlockNum: " << splitData.totalBaseBlockNum << std::endl;
+    info << "splitData.normalCoreProcessNum: " << splitData.normalCoreProcessNum << "; ";
+    info << "splitData.tailCoreProcessNum: " << splitData.tailCoreProcessNum << "; ";
+    info << "splitData.usedCoreNum: " << splitData.usedCoreNum << "; ";
+    info << "splitData.totalBaseBlockNum: " << splitData.totalBaseBlockNum << "; ";
 
-    info << "splitData.outputBufferSize: " << splitData.outputBufferSize << std::endl;
-    info << "splitData.inputGradBufferSize: " << splitData.inputGradBufferSize << std::endl;
-    info << "splitData.totalBufferSize: " << splitData.totalBufferSize << std::endl;
+    info << "splitData.outputBufferSize: " << splitData.outputBufferSize << " bytes; ";
+    info << "splitData.inputGradBufferSize: " << splitData.inputGradBufferSize << " bytes; ";
+    info << "splitData.totalBufferSize: " << splitData.totalBufferSize << " bytes; ";
 
     OP_LOGI("AvgPoolV2GradNHWC", "%s", info.str().c_str());
 }

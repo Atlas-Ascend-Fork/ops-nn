@@ -98,7 +98,8 @@ void MaxPoolGradNCHWTilingHelper::DoBufferCalculate()
 bool MaxPoolGradNCHWTiling::IsCapable()
 {
     if (inputData.inputFormat != ge::Format::FORMAT_NCHW) {
-        OP_LOGW("IsCapable", "inputFormat invalid, expected NCHW");
+        OP_LOGW("IsCapable", "inputFormat invalid, expected NCHW, actual format: %d",
+                static_cast<int32_t>(inputData.inputFormat));
         return false;
     }
     if (inputData.hDilation != 1 || inputData.wDilation != 1) {
@@ -134,7 +135,8 @@ ge::graphStatus MaxPoolGradNCHWTiling::GetShapeAttrsInfo()
     }
 
     if (inputData.inputFormat != ge::Format::FORMAT_NCHW) {
-        OP_LOGW("GetShapeAttrsInfo", "inputFormat invalid, expected NCHW");
+        OP_LOGW("GetShapeAttrsInfo", "inputFormat invalid, expected NCHW, actual format: %d",
+                static_cast<int32_t>(inputData.inputFormat));
         return ge::GRAPH_PARAM_INVALID;
     }
 

@@ -38,9 +38,7 @@ static ge::graphStatus InferShape4AdaptiveAvgPool2dGrad(gert::InferShapeContext*
     // output shape
     gert::Shape* xGradShape = context->GetOutputShape(OUTPUT_INDEX);
     OP_CHECK_IF(xGradShape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "xGradShape is null; InferShape cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "xGradShape is null; InferShape cannot continue"),
                 return ge::GRAPH_FAILED);
 
     if (Ops::Base::IsUnknownRank(*gradShape)) {
@@ -71,7 +69,7 @@ static ge::graphStatus InferShape4AdaptiveAvgPool2dGrad(gert::InferShapeContext*
         if (output_size[i] < 0) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "orig_input_shape",
                                                   std::to_string(output_size[i]),
-                                                  "The value is invalid for orig_input_shape");
+                                                  "orig_input_shape must be non-negative");
             return GRAPH_FAILED;
         }
     }

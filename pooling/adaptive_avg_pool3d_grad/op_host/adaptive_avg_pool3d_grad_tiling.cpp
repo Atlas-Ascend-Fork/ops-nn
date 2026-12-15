@@ -108,9 +108,7 @@ ge::graphStatus AdaptiveAvgPool3dGradTiling::Init()
 
     auto compileInfo = static_cast<const AdaptiveAvgPool3dGradCompileInfo*>(context->GetCompileInfo());
     OP_CHECK_IF(compileInfo == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "compileInfo is null; Tiling cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "compileInfo is null; Tiling cannot continue"),
                 return ge::GRAPH_FAILED);
     uint32_t totalUBSize = static_cast<uint32_t>(compileInfo->ubSizePlatForm);
     uint32_t ubSize = totalUBSize - static_cast<uint32_t>(RESERVED_UB) - static_cast<uint32_t>(INDEX_USE_UB);
@@ -188,11 +186,7 @@ void AdaptiveAvgPool3dGradTiling::CalTilingKey(uint32_t ubSize)
         ncSliceNum = 1;
     } else {
         tilingKey = tilingKey * DTYPE_KEY_WEIGHT + NC_LARGE_KEY;
-        OP_CHECK_IF(ubSize == 0,
-                    REPORT_PREDEFINED_ERR_MSG(
-                        "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                        (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(), "ubSize is 0."})),
-                    return);
+        OP_CHECK_IF(ubSize == 0, OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "ubSize is 0."), return);
         ncSliceNum = (perCalcSize - 1 + static_cast<int64_t>(ubSize)) / static_cast<int64_t>(ubSize);
         ncAlignSliceLength = ncAlign / ncSliceNum / ALIGN_NUM * ALIGN_NUM;
         ncSliceNum = (ncNum - 1 + ncAlignSliceLength) / ncAlignSliceLength;
@@ -230,9 +224,7 @@ ge::graphStatus AdaptiveAvgPool3dGradTiling::RunKernelTiling()
     TilingData.set_deterministicFlag(deterministicFlag);
     size_t* workspaces = context->GetWorkspaceSizes(1);
     OP_CHECK_IF(workspaces == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "workspaces is null; Tiling cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "workspaces is null; Tiling cannot continue"),
                 return ge::GRAPH_FAILED);
     workspaces[0] = static_cast<size_t>(useWorkspaceSize) + static_cast<size_t>(sysWorkspaceSize) +
                     static_cast<size_t>(sysWorkspaceSize);
@@ -294,33 +286,24 @@ ge::graphStatus TilingPrepare4AdaptiveAvgPool3dGrad(gert::TilingParseContext* co
 
     auto compileInfo = context->GetCompiledInfo<AdaptiveAvgPool3dGradCompileInfo>();
     OP_CHECK_IF(compileInfo == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "compileInfo is null; Tiling cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "compileInfo is null; Tiling cannot continue"),
                 return ge::GRAPH_FAILED);
 
     auto platformInfo = context->GetPlatformInfo();
     OP_CHECK_IF(platformInfo == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "platformInfo is null; Tiling cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "platformInfo is null; Tiling cannot continue"),
                 return ge::GRAPH_FAILED);
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((compileInfo->coreNum <= 0),
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{nodeName, "Failed to get core num."})),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF((compileInfo->coreNum <= 0), OP_LOGE(nodeName, "Failed to get core num."), return ge::GRAPH_FAILED);
 
     compileInfo->sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
 
     uint64_t ubSizePlatForm = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ubSizePlatForm = ubSizePlatForm;
-    OP_CHECK_IF((compileInfo->ubSizePlatForm <= 0),
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{nodeName, "Failed to get ub size."})),
+    OP_CHECK_IF((compileInfo->ubSizePlatForm <= 0), OP_LOGE(nodeName, "Failed to get ub size."),
                 return ge::GRAPH_FAILED);
 
     OP_LOGD(nodeName, "TilingPrepare4AdaptiveAvgPool3dGrad end.");

@@ -30,10 +30,7 @@ bool MaxPool3DWithArgmaxV2HugeKernelTiling::IsCapable()
     auto platformInfo = context_->GetPlatformInfo();
     OP_CHECK_IF(
         platformInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "platformInfo is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context_->GetNodeName(), "platformInfo is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     if (Ops::NN::OpTiling::IsRegbaseSocVersion(context_)) {
@@ -95,10 +92,7 @@ ge::graphStatus MaxPool3DWithArgmaxV2HugeKernelTiling::GetWorkspaceSize()
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
     OP_CHECK_IF(
         currentWorkspace == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "currentWorkspace is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context_->GetNodeName(), "currentWorkspace is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     currentWorkspace[0] = sys_workspace + wsSize;
 

@@ -36,10 +36,7 @@ ge::graphStatus MaxPool3DWithArgmaxV2BigKernelRegbaseTiling::GetShapeAttrsInfo()
     auto platformInfo = context_->GetPlatformInfo();
     OP_CHECK_IF(
         platformInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "platformInfo is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context_->GetNodeName(), "platformInfo is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     if (!Ops::NN::OpTiling::IsRegbaseSocVersion(context_)) {
@@ -75,18 +72,12 @@ ge::graphStatus MaxPool3DWithArgmaxV2BigKernelRegbaseTiling::GetShapeAttrsInfo()
 
     auto outX = context_->GetOutputShape(0);
     OP_CHECK_IF(outX == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context_->GetNodeName(),
-                                              "outX is null; tiling preparation or calculation cannot continue"})),
+                OP_LOGE(context_->GetNodeName(), "outX is null; tiling preparation or calculation cannot continue"),
                 return ge::GRAPH_FAILED);
     auto outShape = EnsureNotScalar(outX->GetStorageShape());
     auto indicesX = context_->GetOutputShape(1);
     OP_CHECK_IF(indicesX == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context_->GetNodeName(),
-                                              "indicesX is null; tiling preparation or calculation cannot continue"})),
+                OP_LOGE(context_->GetNodeName(), "indicesX is null; tiling preparation or calculation cannot continue"),
                 return ge::GRAPH_FAILED);
     auto indicesShape = EnsureNotScalar(indicesX->GetStorageShape());
     if (indicesShape != outShape) {
@@ -96,13 +87,10 @@ ge::graphStatus MaxPool3DWithArgmaxV2BigKernelRegbaseTiling::GetShapeAttrsInfo()
         return ge::GRAPH_FAILED;
     }
     auto runtimeAttrs = context_->GetAttrs();
-    OP_CHECK_IF(
-        runtimeAttrs == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "runtimeAttrs is null; tiling preparation or calculation cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(runtimeAttrs == nullptr,
+                OP_LOGE(context_->GetNodeName(),
+                        "The runtime attributes of the operator are unavailable, so the operator cannot be tiled."),
+                return ge::GRAPH_FAILED);
 
     std::string inputFormatStr("NCDHW");
     const char* inputFormat = runtimeAttrs->GetAttrPointer<char>(FORMAT_POS);
@@ -134,13 +122,10 @@ ge::graphStatus MaxPool3DWithArgmaxV2BigKernelRegbaseTiling::GetShapeAttrsInfo()
                                                    uint64_t(outShape.GetDim(w_dim))};
 
     auto outputIndicesDesc = context_->GetOutputDesc(1);
-    OP_CHECK_IF(
-        outputIndicesDesc == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "outputIndicesDesc is null; tiling preparation or calculation cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(outputIndicesDesc == nullptr,
+                OP_LOGE(context_->GetNodeName(),
+                        "outputIndicesDesc is null; tiling preparation or calculation cannot continue"),
+                return ge::GRAPH_FAILED);
     auto indicesDtype = outputIndicesDesc->GetDataType();
     OP_CHECK_IF(inputShape.GetDim(d_dim) * inputShape.GetDim(h_dim) * inputShape.GetDim(w_dim) >
                         static_cast<int64_t>(std::numeric_limits<int32_t>::max()) &&
@@ -258,11 +243,8 @@ ge::graphStatus MaxPool3DWithArgmaxV2BigKernelRegbaseTiling::GetPlatformInfo()
     auto platformPtr = context_->GetPlatformInfo();
     if (platformPtr == nullptr) {
         auto compileInfoPtr = static_cast<const MaxPool3DWithArgmaxV2CompileInfo*>(context_->GetCompileInfo());
-        OP_CHECK_IF(
-            compileInfoPtr == nullptr,
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{context_->GetNodeName(), "compile info is null"})),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(compileInfoPtr == nullptr, OP_LOGE(context_->GetNodeName(), "compile info is null"),
+                    return ge::GRAPH_FAILED);
         coreNum = compileInfoPtr->coreNum;
         ubSize = compileInfoPtr->ubSize;
     } else {
@@ -272,10 +254,7 @@ ge::graphStatus MaxPool3DWithArgmaxV2BigKernelRegbaseTiling::GetPlatformInfo()
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatform);
         ubSize = static_cast<int64_t>(ubSizePlatform);
     }
-    OP_CHECK_IF(coreNum == 0,
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{context_->GetNodeName(), "coreNum is 0"})),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context_->GetNodeName(), "coreNum is 0"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -389,10 +368,7 @@ ge::graphStatus MaxPool3DWithArgmaxV2BigKernelRegbaseTiling::GetWorkspaceSize()
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
     OP_CHECK_IF(
         currentWorkspace == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "currentWorkspace is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context_->GetNodeName(), "currentWorkspace is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     // userWorkspace > 0 的多核协作路径调用 SyncAll()，需要系统区；
     // 仅 RegBase 且无业务区时整体置 0，其余情况保留 WS_SYS_SIZE + userWorkspace。

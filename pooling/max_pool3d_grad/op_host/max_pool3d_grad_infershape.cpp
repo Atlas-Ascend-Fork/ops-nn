@@ -53,11 +53,7 @@ static constexpr size_t PADS_W_END_INDEX = 5;
 
 inline ge::graphStatus SetAllUnknownDim(const int64_t rank, gert::Shape* output_shape)
 {
-    OP_CHECK_IF(output_shape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{"MaxPool3DGrad",
-                                              "SetAllUnknownDim: output_shape is null; InferShape cannot continue"})),
+    OP_CHECK_IF(output_shape == nullptr, OP_LOGE("MaxPool3DGrad", "output_shape is null; InferShape cannot continue"),
                 return ge::GRAPH_FAILED);
     output_shape->SetDimNum(rank);
     for (int64_t i = 0; i < rank; ++i) {
@@ -86,10 +82,7 @@ ge::graphStatus CheckPadInfoForMaxPool3DGrad(const gert::InferShapeContext* cont
     fe::OptionalInfo optional_info;
     OP_CHECK_IF((fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platform_info, optional_info) !=
                  ge::GRAPH_SUCCESS),
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(), "Cannot get platform info!"})),
-                return ge::GRAPH_FAILED);
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "Cannot get platform info!"), return ge::GRAPH_FAILED);
     OP_LOGD(context, "soc version is %s", platform_info.str_info.short_soc_version.c_str());
     if (padding != "SAME" && padding != "VALID" && padding != "CALCULATED") {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "padMode", padding.c_str(),
@@ -172,8 +165,7 @@ ge::graphStatus CheckAttrInfo(const gert::InferShapeContext* context)
         }
     }
     auto ret = CheckPadInfoForMaxPool3DGrad(context);
-    OP_CHECK_IF(ret != ge::GRAPH_SUCCESS,
-                OP_LOGE_WITHOUT_REPORT("InferShapeForMaxPool3DGrad", "CheckAttrInfo return failure"),
+    OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT("InferShapeForMaxPool3DGrad", "CheckAttrInfo failed"),
                 return ge::GRAPH_FAILED);
 
     const char* data_format = attrs->GetAttrPointer<char>(DATA_FORMAT_ATTR_INDEX);
@@ -282,7 +274,7 @@ ge::graphStatus CalculatePadsForMaxPool3DGrad(const gert::InferShapeContext* con
         pads[PADS_W_END_INDEX] = padW / PAD_HALF_DIVISOR + padW % PAD_HALF_DIVISOR;
     }
 
-    OP_LOGD(context->GetNodeName(), "MaxPool3DGrad padding is %s, calculated pads is [%s]", paddingStr.c_str(),
+    OP_LOGD(context->GetNodeName(), "MaxPool3DGrad padding is %s, calculated pads are [%s]", paddingStr.c_str(),
             (std::to_string(pads[0]) + ", " + std::to_string(pads[1]) + ", " + std::to_string(pads[2]) + ", " +
              std::to_string(pads[3]) + ", " + std::to_string(pads[4]) + ", " + std::to_string(pads[5]))
                 .c_str());
@@ -335,32 +327,27 @@ ge::graphStatus InferShapeForMaxPool3DGrad(gert::InferShapeContext* context)
 
     auto ret = CheckAttrInfo(context);
     OP_CHECK_IF(ret != GRAPH_SUCCESS,
-                OP_LOGE_WITHOUT_REPORT("InferShapeForMaxPool3DGrad", "CheckAttrInfo return unsuccessful"),
+                OP_LOGE_WITHOUT_REPORT("InferShapeForMaxPool3DGrad", "CheckAttrInfo returned unsuccessful"),
                 return ge::GRAPH_FAILED);
 
     const gert::Shape* xShape = context->GetInputShape(0);
-    OP_CHECK_IF(
-        xShape == nullptr,
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "orig_x",
-                                                 "required input, descriptor, attribute or attribute data is missing"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(xShape == nullptr,
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "orig_x",
+                                                         "the shape of this input is missing in the context"),
+                return ge::GRAPH_FAILED);
     const gert::Shape* origYShape = context->GetInputShape(1);
-    OP_CHECK_IF(
-        origYShape == nullptr,
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "orig_y",
-                                                 "required input, descriptor, attribute or attribute data is missing"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(origYShape == nullptr,
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "orig_y",
+                                                         "the shape of this input is missing in the context"),
+                return ge::GRAPH_FAILED);
     const gert::Shape* gradsShape = context->GetInputShape(2);
-    OP_CHECK_IF(
-        gradsShape == nullptr,
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "grads",
-                                                 "required input, descriptor, attribute or attribute data is missing"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(gradsShape == nullptr,
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "grads",
+                                                         "the shape of this input is missing in the context"),
+                return ge::GRAPH_FAILED);
     gert::Shape* yShape = context->GetOutputShape(0);
     OP_CHECK_IF(yShape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "yShape is null; InferShape cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "yShape is null; InferShape cannot continue"),
                 return ge::GRAPH_FAILED);
     size_t xDimNum = xShape->GetDimNum();
 
@@ -380,7 +367,7 @@ ge::graphStatus InferShapeForMaxPool3DGrad(gert::InferShapeContext* context)
     auto padsRet = CalculatePadsForMaxPool3DGrad(context, xShape);
     OP_CHECK_IF(
         padsRet != GRAPH_SUCCESS,
-        OP_LOGE_WITHOUT_REPORT("InferShapeForMaxPool3DGrad", "CalculatePadsForMaxPool3DGrad return unsuccessful"),
+        OP_LOGE_WITHOUT_REPORT("InferShapeForMaxPool3DGrad", "CalculatePadsForMaxPool3DGrad returned unsuccessful"),
         return ge::GRAPH_FAILED);
 
     yShape->SetDimNum(xDimNum);

@@ -216,9 +216,7 @@ static ge::graphStatus InferShapePaddingCalculated(gert::InferShapeContext* cont
         return ge::GRAPH_FAILED);
     auto out_shape = context->GetOutputShape(0);
     OP_CHECK_IF(out_shape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "out_shape is null; InferShape cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "out_shape is null; InferShape cannot continue"),
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(IsOutDimCalcOverflow(in_shape->GetDim(d_dim), strides_data[d_dim], *ceil_mode, pads_data[PAD_FRONT],
@@ -338,9 +336,7 @@ static ge::graphStatus InferShapePaddingValid(gert::InferShapeContext* context, 
         return ge::GRAPH_FAILED);
     auto out_shape = context->GetOutputShape(0);
     OP_CHECK_IF(out_shape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "out_shape is null; InferShape cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "out_shape is null; InferShape cannot continue"),
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(IsOutDimCalcOverflow(in_shape->GetDim(d_dim), strides_data[d_dim]) ||
@@ -403,9 +399,7 @@ static ge::graphStatus InferShapePaddingSame(gert::InferShapeContext* context, s
         return ge::GRAPH_FAILED);
     auto out_shape = context->GetOutputShape(0);
     OP_CHECK_IF(out_shape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "out_shape is null; InferShape cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "out_shape is null; InferShape cannot continue"),
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(IsOutDimCalcOverflow(in_shape->GetDim(d_dim), strides_data[d_dim]) ||
@@ -445,9 +439,7 @@ static ge::graphStatus InferShape4MaxPool3D(gert::InferShapeContext* context)
 
     gert::Shape* yShape = context->GetOutputShape(0);
     OP_CHECK_IF(yShape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "yShape is null; InferShape cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "yShape is null; InferShape cannot continue"),
                 return ge::GRAPH_FAILED);
 
     if (Ops::Base::IsUnknownRank(*xShape)) {

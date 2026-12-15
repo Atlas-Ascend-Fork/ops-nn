@@ -203,8 +203,9 @@ ge::graphStatus ComputeOneDim(gert::TilingContext* context, int64_t inputSize, i
 
     if (SubOverflow(inputSize, kernelSize, inputMinusKernel) ||
         ge::AddOverflow(inputMinusKernel, padBefore, numerator) || ge::AddOverflow(numerator, padAfter, numerator)) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), "pooling parameters", dimActual.c_str(),
-                                               "overflow occurred while computing the output size");
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            context->GetNodeName(), "pooling parameters", dimActual.c_str(),
+            "overflow occurred while computing the numerator (input - kernel + pads)");
         return ge::GRAPH_FAILED;
     }
 
@@ -214,7 +215,7 @@ ge::graphStatus ComputeOneDim(gert::TilingContext* context, int64_t inputSize, i
 
     if (ge::AddOverflow(quotient, 1, outputSize)) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), "pooling parameters", dimActual.c_str(),
-                                               "overflow occurred while computing the output size");
+                                               "overflow occurred while computing the output size (quotient + 1)");
         return ge::GRAPH_FAILED;
     }
 
@@ -225,8 +226,9 @@ ge::graphStatus ComputeOneDim(gert::TilingContext* context, int64_t inputSize, i
         int64_t inputWithPadBefore = 0;
         if (ge::MulOverflow(outputSize - 1, stride, lastWindowStart) ||
             ge::AddOverflow(inputSize, padBefore, inputWithPadBefore)) {
-            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), "pooling parameters", dimActual.c_str(),
-                                                   "overflow occurred while computing the output size");
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                context->GetNodeName(), "pooling parameters", dimActual.c_str(),
+                "overflow occurred while computing the last window start / padded input in ceil mode");
             return ge::GRAPH_FAILED;
         }
         if (lastWindowStart >= inputWithPadBefore) {
@@ -459,7 +461,14 @@ ge::graphStatus MaxPoolV3GradTilingBase::GetShapeAttrsInfo()
         if (outputHeight != computedOutputHeight || outputWidth != computedOutputWidth) {
             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                 context_->GetNodeName(), "orig_input, orig_output",
-                (origInputShapeText + ", " + origOutputShapeText).c_str(),
+                (origInputShapeText + ", " + origOutputShapeText + ", output H/W " + std::to_string(outputHeight) +
+                 ", " + std::to_string(outputWidth) + ", computed H/W " + std::to_string(computedOutputHeight) + ", " +
+                 std::to_string(computedOutputWidth) + ", kernel " + std::to_string(kernelHeight) + ", " +
+                 std::to_string(kernelWidth) + ", stride " + std::to_string(strideHeight) + ", " +
+                 std::to_string(strideWidth) + ", pads " + std::to_string(pads[0]) + ", " + std::to_string(pads[1]) +
+                 ", " + std::to_string(pads[2]) + ", " + std::to_string(pads[3]) + ", paddingMode " + paddingMode +
+                 ", ceilMode " + std::to_string(ceilMode))
+                    .c_str(),
                 "orig_output spatial dimensions do not match the pooling attributes");
             return ge::GRAPH_FAILED;
         }
@@ -509,7 +518,8 @@ ge::graphStatus MaxPoolV3GradTilingBase::GetPlatformInfo()
 
     coreNum_ = platform.GetCoreNumAiv();
     if (coreNum_ <= 0 || coreNum_ > static_cast<int64_t>(std::numeric_limits<int32_t>::max())) {
-        OP_LOGE(context_->GetNodeName(), "The AIV core number is invalid.");
+        OP_LOGE(context_->GetNodeName(), "The AIV core number is %ld, which should be in (0, %ld].", coreNum_,
+                static_cast<int64_t>(std::numeric_limits<int32_t>::max()));
         return ge::GRAPH_FAILED;
     }
 
@@ -518,7 +528,8 @@ ge::graphStatus MaxPoolV3GradTilingBase::GetPlatformInfo()
     ubSize_ = static_cast<int64_t>(ubSize);
 
     if (ubSize_ <= static_cast<int64_t>(DCACHE_SIZE)) {
-        OP_LOGE(context_->GetNodeName(), "UB size must be greater than the reserved DCache size.");
+        OP_LOGE(context_->GetNodeName(), "UB size %ld bytes must be greater than the reserved DCache size %ld bytes.",
+                ubSize_, static_cast<int64_t>(DCACHE_SIZE));
         return ge::GRAPH_FAILED;
     }
 

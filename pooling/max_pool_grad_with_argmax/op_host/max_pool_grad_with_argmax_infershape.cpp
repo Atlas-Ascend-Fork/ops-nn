@@ -36,7 +36,8 @@ static constexpr int64_t UNKNOWN_DIM_VALUE_ = -1LL;
 
 inline ge::graphStatus SetAllUnknownDim(const int64_t rank, gert::Shape* output_shape)
 {
-    OP_CHECK_IF(output_shape == nullptr, OP_LOGD("SetAllUnknownDim", "the output_shape is nullptr, return unsuccess"),
+    OP_CHECK_IF(output_shape == nullptr,
+                OP_LOGE("SetAllUnknownDim", "the output_shape is nullptr, SetAllUnknownDim returns failed"),
                 return ge::GRAPH_FAILED);
     output_shape->SetDimNum(rank);
     for (int64_t i = 0; i < rank; ++i) {
@@ -164,9 +165,7 @@ ge::graphStatus InferShapeForMaxPoolGradWithArgmax(gert::InferShapeContext* cont
         return ge::GRAPH_FAILED);
     gert::Shape* yShape = context->GetOutputShape(0);
     OP_CHECK_IF(yShape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "yShape is null; InferShape cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "yShape is null; InferShape cannot continue"),
                 return ge::GRAPH_FAILED);
     size_t xDimNum = xShape->GetDimNum();
     if (Ops::Base::IsUnknownShape(*xShape) || Ops::Base::IsUnknownShape(*gradShape) ||

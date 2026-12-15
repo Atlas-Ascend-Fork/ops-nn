@@ -83,10 +83,10 @@ ge::graphStatus AdaptiveAvgPool3DTilingSimt::PostTiling()
 {
     int64_t ubSize = input_.ubSize - DCACHE_SIZE;
     auto res = context_->SetLocalMemorySize(ubSize);
-    OP_TILING_CHECK(
-        (res != ge::GRAPH_SUCCESS),
-        VECTOR_INNER_ERR_REPORT_TILIING(context_->GetNodeName(), "SetLocalMemorySize ubSize = %ld failed.", ubSize),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK((res != ge::GRAPH_SUCCESS),
+                    VECTOR_INNER_ERR_REPORT_TILIING(context_->GetNodeName(),
+                                                    "SetLocalMemorySize ubSize = %ld bytes failed.", ubSize),
+                    return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

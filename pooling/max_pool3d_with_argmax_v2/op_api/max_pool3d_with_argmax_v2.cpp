@@ -67,7 +67,9 @@ static bool IsMaxPool3DWithArgmaxV2NcdhwAiCoreSupported(const aclTensor* self)
     const int64_t oneChannelDataVolume = input_shape[batchesDims] * input_shape[batchesDims + 1] *
                                          input_shape[batchesDims + NC];
     if (oneChannelDataVolume > INT_MAX) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "product of depth, height and width can't be greater than INT_MAX");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "product of depth, height and width is %ld, which can't be greater than INT_MAX (%ld)",
+                oneChannelDataVolume, static_cast<int64_t>(INT_MAX));
         return false;
     }
     return true;

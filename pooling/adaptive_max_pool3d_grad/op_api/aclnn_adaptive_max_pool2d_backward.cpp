@@ -21,6 +21,7 @@
 #include "aclnn_kernels/cast.h"
 #include "pooling/pool_3d_common/op_api/pool_3d_util.h"
 #include "adaptive_max_pool_common.h"
+#include "op_common/log/log.h"
 using namespace op;
 using namespace AdaptiveMaxPoolCommon;
 using namespace Pool3DCommon;
@@ -42,26 +43,28 @@ static bool CheckFormat(const aclTensor* gradOutput, const aclTensor* self, cons
     if ((self->GetStorageFormat() != gradOutput->GetStorageFormat()) ||
         (self->GetStorageFormat() != gradInput->GetStorageFormat()) ||
         (self->GetStorageFormat() != indices->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Format of self and gradOutput and gradInput and indices should be same, self[%s], gradOutput[%s], "
-                "gradInput[%s], indices[%s].",
-                op::ToString(self->GetStorageFormat()).GetString(),
-                op::ToString(gradOutput->GetStorageFormat()).GetString(),
-                op::ToString(gradInput->GetStorageFormat()).GetString(),
-                op::ToString(indices->GetStorageFormat()).GetString());
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnAdaptiveMaxPool2dBackward",
+                                                "self, gradOutput, gradInput and indices",
+                                                (std::string(op::ToString(self->GetStorageFormat()).GetString()) +
+                                                 ", " + op::ToString(gradOutput->GetStorageFormat()).GetString() +
+                                                 ", " + op::ToString(gradInput->GetStorageFormat()).GetString() +
+                                                 " and " + op::ToString(indices->GetStorageFormat()).GetString())
+                                                    .c_str(),
+                                                "format of self, gradOutput, gradInput and indices must be same");
         return false;
     }
 
     if (op::IsPrivateFormat(self->GetStorageFormat()) || op::IsPrivateFormat(gradInput->GetStorageFormat()) ||
         op::IsPrivateFormat(gradOutput->GetStorageFormat()) || op::IsPrivateFormat(indices->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only support NCHW or NCL, actual format is [%s].",
-                op::ToString(self->GetStorageFormat()).GetString());
+        OP_LOGE_FOR_INVALID_FORMAT("aclnnAdaptiveMaxPool2dBackward", "self",
+                                   op::ToString(self->GetStorageFormat()).GetString(), "NCHW or NCL");
         return false;
     }
 
     if (self->GetViewShape().GetDimNum() != NCL_DIMS && self->GetViewShape().GetDimNum() != CDHW_DIMS) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "3D or 4D tensor expected for self but got dim num:%zu",
-                self->GetViewShape().GetDimNum());
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnAdaptiveMaxPool2dBackward", "self",
+                                                 std::to_string(self->GetViewShape().GetDimNum()).c_str(),
+                                                 "3D or 4D tensor expected for self");
         return false;
     }
 
@@ -96,8 +99,9 @@ static bool CheckSelfShapeSupport(const aclTensor* self)
     const int64_t selfSize = selfDimW * selfDimH;
     if (!Ops::NN::AclnnUtil::IsRegbase()) {
         OP_CHECK((selfSize <= MAX_INT32),
-                 OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                         "The size of self should be less than or equal to 2^31 - 1, but got selfSize:%ld", selfSize),
+                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                     "aclnnAdaptiveMaxPool2dBackward", "self size", std::to_string(selfSize).c_str(),
+                     ("self size must be less than or equal to 2^31 - 1 (" + std::to_string(MAX_INT32) + ")").c_str()),
                  return false);
     }
     return true;

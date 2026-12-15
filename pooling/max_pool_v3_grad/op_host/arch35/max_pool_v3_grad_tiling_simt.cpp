@@ -80,7 +80,11 @@ ge::graphStatus MaxPoolV3GradSimtTiling::GetWorkspaceSize()
     size_t argmaxWorkspaceSize = 0;
     if (ge::MulOverflow(static_cast<size_t>(totalOutputElements_), indicesSize, argmaxWorkspaceSize) ||
         ge::AddOverflow(argmaxWorkspaceSize, WS_SYS_SIZE, argmaxWorkspaceSize)) {
-        OP_LOGE(context_->GetNodeName(), "The argmax workspace size computation overflowed.");
+        OP_LOGE(context_->GetNodeName(),
+                "The argmax workspace size computation overflowed: totalOutputElements=%ld, indicesSize=%zu, "
+                "WS_SYS_SIZE=%u, size_t max=%zu.",
+                totalOutputElements_, indicesSize, WS_SYS_SIZE,
+                static_cast<size_t>(std::numeric_limits<size_t>::max()));
         return ge::GRAPH_FAILED;
     }
     workspaceSizes[0] = argmaxWorkspaceSize;
@@ -106,12 +110,13 @@ ge::graphStatus MaxPoolV3GradSimtTiling::PostTiling()
 
     const int64_t localMemorySize = ubSize_ - static_cast<int64_t>(DCACHE_SIZE);
     if (localMemorySize > static_cast<int64_t>(std::numeric_limits<uint32_t>::max())) {
-        OP_LOGE(context_->GetNodeName(), "The local memory size exceeds uint32_t.");
+        OP_LOGE(context_->GetNodeName(), "The local memory size %ld bytes exceeds uint32_t max (%lu).", localMemorySize,
+                static_cast<uint64_t>(std::numeric_limits<uint32_t>::max()));
         return ge::GRAPH_FAILED;
     }
     const auto setMemoryStatus = context_->SetLocalMemorySize(static_cast<uint32_t>(localMemorySize));
     if (setMemoryStatus != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context_->GetNodeName(), "SetLocalMemorySize failed, rc=%d, localMemorySize=%lld.",
+        OP_LOGE(context_->GetNodeName(), "SetLocalMemorySize failed, rc=%d, localMemorySize=%lld bytes.",
                 static_cast<int32_t>(setMemoryStatus), static_cast<long long>(localMemorySize));
         return setMemoryStatus;
     }

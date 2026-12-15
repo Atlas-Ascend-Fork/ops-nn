@@ -461,11 +461,11 @@ ge::graphStatus MaxPoolV3BaseTiling::GetShapeAttrsInfo()
 {
     const char* opName_ = "MaxPoolV3";
     if (GetAttrsInfo() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context_, "GetAttrsInfo fail.");
+        OP_LOGE(context_, "GetAttrsInfo failed.");
         return ge::GRAPH_FAILED;
     }
     if (GetShapeAndDtype() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context_, "GetShapeAndDtype fail.");
+        OP_LOGE(context_, "GetShapeAndDtype failed.");
         return ge::GRAPH_FAILED;
     }
 
@@ -485,15 +485,15 @@ ge::graphStatus MaxPoolV3BaseTiling::GetShapeAttrsInfo()
         return ge::GRAPH_SUCCESS;
     }
     if (GetKernelInfo() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context_, "GetKernelInfo fail.");
+        OP_LOGE(context_, "GetKernelInfo failed.");
         return ge::GRAPH_FAILED;
     }
     if (GetPadInfo() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context_, "GetPadInfo fail.");
+        OP_LOGE(context_, "GetPadInfo failed.");
         return ge::GRAPH_FAILED;
     }
     if (CheckOutPutShape() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context_->GetNodeName(), "CheckOutPutShape fail");
+        OP_LOGE(context_->GetNodeName(), "CheckOutPutShape failed");
         return ge::GRAPH_FAILED;
     }
     RefineShape();

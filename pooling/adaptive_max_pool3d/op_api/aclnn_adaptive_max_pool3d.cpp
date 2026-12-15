@@ -20,6 +20,7 @@
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"
 #include "opdev/op_log.h"
+#include "op_common/log/log.h"
 #include "aclnn_kernels/cast.h"
 #include "aclnn_kernels/contiguous.h"
 #include "level0/reduce_mean.h"
@@ -75,16 +76,19 @@ static bool CheckInputOutputDims(const aclTensor* self, const aclTensor* out, co
     size_t outputDimNum = outputShape.GetDimNum();
     size_t indicesDimNum = indicesShape.GetDimNum();
     if (inputDimNum != static_cast<size_t>(NCDHW_SHAPE_SIZE) && inputDimNum != static_cast<size_t>(CDHW_SHAPE_SIZE)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Self dims %zu should be 5 or 4.", inputDimNum);
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnAdaptiveMaxPool3d", "self", std::to_string(inputDimNum).c_str(),
+                                                 "self dims must be 5 or 4");
         return false;
     }
     if (outputDimNum != static_cast<size_t>(NCDHW_SHAPE_SIZE) && outputDimNum != static_cast<size_t>(CDHW_SHAPE_SIZE)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Out dims %zu should be 5 or 4.", outputDimNum);
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnAdaptiveMaxPool3d", "out", std::to_string(outputDimNum).c_str(),
+                                                 "out dims must be 5 or 4");
         return false;
     }
     if (indicesDimNum != static_cast<size_t>(NCDHW_SHAPE_SIZE) &&
         indicesDimNum != static_cast<size_t>(CDHW_SHAPE_SIZE)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Indices dims %zu should be 5 or 4.", indicesDimNum);
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnAdaptiveMaxPool3d", "indices",
+                                                 std::to_string(indicesDimNum).c_str(), "indices dims must be 5 or 4");
         return false;
     }
     return true;
@@ -118,20 +122,24 @@ static inline bool CheckFormat(const aclTensor* self, const aclTensor* out)
     if (Ops::NN::AclnnUtil::IsRegbase()) {
         if (self->GetStorageFormat() != ge::FORMAT_NCDHW && self->GetStorageFormat() != ge::FORMAT_NCHW &&
             self->GetStorageFormat() != ge::FORMAT_ND) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of input is not supported, self [%s].",
-                    op::ToString(self->GetStorageFormat()).GetString());
+            OP_LOGE_FOR_INVALID_FORMAT("aclnnAdaptiveMaxPool3d", "self",
+                                       op::ToString(self->GetStorageFormat()).GetString(), "NCDHW, NCHW or ND");
             return false;
         }
     } else {
         if (self->GetStorageFormat() != ge::FORMAT_NCDHW && self->GetStorageFormat() != ge::FORMAT_NCHW) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of input should be NCDHW or NCHW.");
+            OP_LOGE_FOR_INVALID_FORMAT("aclnnAdaptiveMaxPool3d", "self",
+                                       op::ToString(self->GetStorageFormat()).GetString(), "NCDHW or NCHW");
             return false;
         }
     }
 
     if (self->GetStorageFormat() != out->GetStorageFormat()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of input and out should be equal, input [%s], out [%s].",
-                op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnAdaptiveMaxPool3d", "self and out",
+                                                (std::string(op::ToString(self->GetStorageFormat()).GetString()) +
+                                                 " and " + op::ToString(out->GetStorageFormat()).GetString())
+                                                    .c_str(),
+                                                "format of input and out must be equal");
         return false;
     }
     return true;
@@ -143,17 +151,29 @@ static bool CheckOutputSize4DAV3510(uint64_t size, const aclIntArray* outputSize
     for (size_t i = 0; i < OUTPUT_SIZE_THREE; ++i) {
         if (size == static_cast<uint64_t>(OUTPUT_SIZE_THREE)) {
             if ((*outputSize)[i] != outputShape.GetDim(i + offset)) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outShape value should match the outputSize value.");
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    "aclnnAdaptiveMaxPool3d", "outShape", std::to_string(outputShape.GetDim(i + offset)).c_str(),
+                    ("outShape[" + std::to_string(i + offset) + "] must match outputSize[" + std::to_string(i) + "] (" +
+                     std::to_string((*outputSize)[i]) + ")")
+                        .c_str());
                 return false;
             }
         } else if (size == static_cast<uint64_t>(OUTPUT_SIZE_ONE)) {
             if ((*outputSize)[0] != outputShape.GetDim(i + offset)) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outShape value should match the outputSize value.");
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    "aclnnAdaptiveMaxPool3d", "outShape", std::to_string(outputShape.GetDim(i + offset)).c_str(),
+                    ("outShape[" + std::to_string(i + offset) + "] must match outputSize[" + std::to_string(i) + "] (" +
+                     std::to_string((*outputSize)[i]) + ")")
+                        .c_str());
                 return false;
             }
         } else if (size == static_cast<uint64_t>(OUTPUT_SIZE_NONE)) {
             if (selfShape.GetDim(i + offset) != outputShape.GetDim(i + offset)) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outShape value should match the outputSize value.");
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    "aclnnAdaptiveMaxPool3d", "outShape", std::to_string(outputShape.GetDim(i + offset)).c_str(),
+                    ("outShape[" + std::to_string(i + offset) + "] must match outputSize[0] (" +
+                     std::to_string((*outputSize)[0]) + ")")
+                        .c_str());
                 return false;
             }
         }
@@ -168,12 +188,13 @@ static bool CheckOutShape(const aclTensor* self, const aclIntArray* outputSize, 
     if (Ops::NN::AclnnUtil::IsRegbase()) {
         if (size != static_cast<uint64_t>(OUTPUT_SIZE_NONE) && size != static_cast<uint64_t>(OUTPUT_SIZE_ONE) &&
             size != static_cast<uint64_t>(OUTPUT_SIZE_THREE)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outputSize length should be 0, 1 or 3.");
+            OP_LOGE_FOR_INVALID_LISTSIZE("aclnnAdaptiveMaxPool3d", "outputSize", std::to_string(size).c_str(),
+                                         "0, 1 or 3");
             return false;
         }
     } else {
         if (size != static_cast<uint64_t>(OUTPUT_SIZE_THREE)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outputSize length should be 3.");
+            OP_LOGE_FOR_INVALID_LISTSIZE("aclnnAdaptiveMaxPool3d", "outputSize", std::to_string(size).c_str(), "3");
             return false;
         }
     }
@@ -185,7 +206,11 @@ static bool CheckOutShape(const aclTensor* self, const aclIntArray* outputSize, 
     // 检查输入self shape与output shape的前2维是否一致
     for (size_t i = 0; i < offset; ++i) {
         if (selfShape.GetDim(i) != outputShape.GetDim(i)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The [%lu] dim of outShape value should match the selfShape's.", i);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAdaptiveMaxPool3d", "outShape",
+                                                  std::to_string(outputShape.GetDim(i)).c_str(),
+                                                  ("outShape[" + std::to_string(i) + "] must match selfShape (" +
+                                                   std::to_string(selfShape.GetDim(i)) + ")")
+                                                      .c_str());
             return false;
         }
     }
@@ -197,7 +222,11 @@ static bool CheckOutShape(const aclTensor* self, const aclIntArray* outputSize, 
     } else {
         for (size_t i = 0; i < size; ++i) {
             if ((*outputSize)[i] != outputShape.GetDim(i + offset)) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outShape value should match the outputSize value.");
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    "aclnnAdaptiveMaxPool3d", "outShape", std::to_string(outputShape.GetDim(i + offset)).c_str(),
+                    ("outShape[" + std::to_string(i + offset) + "] must match selfShape[" + std::to_string(i + offset) +
+                     "] (" + std::to_string(selfShape.GetDim(i + offset)) + ")")
+                        .c_str());
                 return false;
             }
         }
@@ -205,7 +234,11 @@ static bool CheckOutShape(const aclTensor* self, const aclIntArray* outputSize, 
     // 检查output shape 与indices shape是否一致
     for (size_t i = 0; i < size; ++i) {
         if (indicesShape.GetDim(i) != outputShape.GetDim(i)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The [%lu] dim of outShape value should match the indicesShape value.", i);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAdaptiveMaxPool3d", "outShape",
+                                                  std::to_string(outputShape.GetDim(i)).c_str(),
+                                                  ("outShape[" + std::to_string(i) + "] must match indicesShape (" +
+                                                   std::to_string(indicesShape.GetDim(i)) + ")")
+                                                      .c_str());
             return false;
         }
     }
@@ -231,7 +264,9 @@ static bool checkExceptiveValue(const aclTensor* self, const aclIntArray* output
     size_t selfDimNum = selfShape.GetDimNum();
     for (size_t i = INDEX_DIM1; i < selfDimNum; i++) {
         if (selfShape[i] < 1) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The [%lu] dim of selfShape is with size smaller than 1.", i);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                "aclnnAdaptiveMaxPool3d", "selfShape", std::to_string(selfShape[i]).c_str(),
+                ("selfShape[" + std::to_string(i) + "] must be greater than or equal to 1").c_str());
             return false;
         }
     }
@@ -245,21 +280,27 @@ static bool checkExceptiveValue(const aclTensor* self, const aclIntArray* output
     if (Ops::NN::AclnnUtil::IsRegbase()) {
         if (indices->GetDataType() == op::DataType::DT_INT32) {
             OP_CHECK((selfSize <= MAX_INT32),
-                     OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                             "The size of self is more than MAX_INT32, but the data type of indices should be int64."),
+                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAdaptiveMaxPool3d", "self size",
+                                                           std::to_string(selfSize).c_str(),
+                                                           ("self size must not exceed MAX_INT32 (" +
+                                                            std::to_string(MAX_INT32) + ") when indices dtype is int32")
+                                                               .c_str()),
                      return false);
         }
     } else {
         OP_CHECK((selfSize <= MAX_INT32),
-                 OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                         "The size of self should be less than or equal to 2^31 - 1, but got selfSize:%ld", selfSize),
+                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                     "aclnnAdaptiveMaxPool3d", "self size", std::to_string(selfSize).c_str(),
+                     ("self size must be less than or equal to 2^31 - 1 (" + std::to_string(MAX_INT32) + ")").c_str()),
                  return false);
     }
 
     // outputSize中元素值小于0
     for (size_t i = 0; i < outputSize->Size(); i++) {
         if ((*outputSize)[i] < 1) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The [%lu] dim of outputSize is less than 1.", i);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                "aclnnAdaptiveMaxPool3d", "outputSize", std::to_string((*outputSize)[i]).c_str(),
+                ("outputSize[" + std::to_string(i) + "] must be greater than or equal to 1").c_str());
             return false;
         }
     }

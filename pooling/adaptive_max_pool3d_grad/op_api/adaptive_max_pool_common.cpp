@@ -88,11 +88,13 @@ bool CheckShapeSame(const aclTensor* gradOutput, const aclTensor* self, const ac
     }
     for (size_t idx = 0; idx < selfDimNum; idx++) {
         if (gradOutputShape.GetDim(idx) != indicesShape.GetDim(idx)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradOutput dims No.[%lu] must match indices dims.", idx);
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradOutput dims No.[%lu] is %ld, which must match indices dim %ld.", idx,
+                    gradOutputShape.GetDim(idx), indicesShape.GetDim(idx));
             return false;
         }
         if (selfShape.GetDim(idx) != gradInputShape.GetDim(idx)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self dims No.[%lu] must match gradInput dims.", idx);
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self dims No.[%lu] is %ld, which must match gradInput dim %ld.", idx,
+                    selfShape.GetDim(idx), gradInputShape.GetDim(idx));
             return false;
         }
     }

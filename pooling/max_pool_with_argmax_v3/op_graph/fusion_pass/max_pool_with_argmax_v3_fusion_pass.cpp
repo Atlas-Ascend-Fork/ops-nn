@@ -92,7 +92,8 @@ bool ReadAttrVec4(const GNode& node, const char* attrName, std::vector<int64_t>&
         return false;
     }
     if (values.size() != kAttrVecSize) {
-        OPS_LOG_D(kPassName.c_str(), "Attr %s size %zu is invalid.", attrName, values.size());
+        OPS_LOG_D(kPassName.c_str(), "Attr %s size %zu is invalid, expected %zu.", attrName, values.size(),
+                  kAttrVecSize);
         return false;
     }
     return true;
@@ -156,7 +157,8 @@ bool ConvertDilationV3(const GNode& sourceNode, const Format inputFormat, const 
     hasDilation = (sourceNode.GetAttr("dilation", dilation) == SUCCESS);
     if (hasDilation) {
         if (dilation.size() != kAttrVecSize) {
-            OPS_LOG_D(kPassName.c_str(), "Attr dilation size %zu is invalid.", dilation.size());
+            OPS_LOG_D(kPassName.c_str(), "Attr dilation size %zu is invalid, expected %zu.", dilation.size(),
+                      kAttrVecSize);
             return false;
         }
         if ((inputFormat == FORMAT_NCHW) && isV2) {

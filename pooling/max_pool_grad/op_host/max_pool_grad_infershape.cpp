@@ -136,11 +136,10 @@ ge::graphStatus InferShapeForMaxPoolGrad(gert::InferShapeContext* context)
     const gert::Shape* x2Shape = context->GetInputShape(X2_INDEX);
     const gert::Shape* gradShape = context->GetInputShape(GRAD_INDEX);
     gert::Shape* yShape = context->GetOutputShape(Y_INDEX);
-    OP_CHECK_IF(
-        x1Shape == nullptr,
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "x1",
-                                                 "required input, descriptor, attribute or attribute data is missing"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(x1Shape == nullptr,
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "x1",
+                                                         "the shape of x1 is missing in the context"),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         x2Shape == nullptr,
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(Ops::Base::GetOpInfo(context).c_str(), "x2",
@@ -152,9 +151,7 @@ ge::graphStatus InferShapeForMaxPoolGrad(gert::InferShapeContext* context)
                                                  "required input, descriptor, attribute or attribute data is missing"),
         return ge::GRAPH_FAILED);
     OP_CHECK_IF(yShape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "yShape is null; InferShape cannot continue"})),
+                OP_LOGE(Ops::Base::GetOpInfo(context).c_str(), "yShape is null; InferShape cannot continue"),
                 return ge::GRAPH_FAILED);
 
     return HandleUnknownShape(context, x1Shape, x2Shape, gradShape, yShape);

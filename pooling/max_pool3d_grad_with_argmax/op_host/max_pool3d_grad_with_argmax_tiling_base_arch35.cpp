@@ -74,7 +74,7 @@ bool MaxPool3DGradWithArgmaxTilingBaseV35::CheckInputShape()
         OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
             opName_, "x, grad, argmax",
             (std::to_string(xDimNum) + ", " + std::to_string(gradDimNum) + ", " + std::to_string(argmaxDimNum)).c_str(),
-            "Input dim num should equal 5 or 4");
+            "Input dim num should be 5 or 4");
         return false;
     }
     for (uint32_t i = 0; i < xDimNum; i++) {
@@ -135,7 +135,7 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::CheckInputDtype()
                                                (std::to_string(static_cast<int32_t>(xDataType)) + ", " +
                                                 std::to_string(static_cast<int32_t>(gradDataType)))
                                                    .c_str(),
-                                               "x data type not equal grad data type.");
+                                               "x data type is not equal to grad data type.");
         return ge::GRAPH_FAILED;
     }
     if (xDataType != yOutDataType) {
@@ -143,7 +143,7 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::CheckInputDtype()
                                                (std::to_string(static_cast<int32_t>(xDataType)) + ", " +
                                                 std::to_string(static_cast<int32_t>(yOutDataType)))
                                                    .c_str(),
-                                               "x data type not equal y data type.");
+                                               "x data type is not equal to y data type.");
         return ge::GRAPH_FAILED;
     }
     if ((xDataType != ge::DT_FLOAT) && (xDataType != ge::DT_FLOAT16) && (xDataType != ge::DT_BF16)) {
@@ -194,7 +194,7 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::CheckAttrShape()
         if (kSizeVector[i] <= 0) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, (std::string("kSize[") + std::to_string(i) + "]").c_str(),
                                                   std::to_string(kSizeVector[i]).c_str(),
-                                                  "kSize value should bigger than 0");
+                                                  "kSize value should be greater than 0");
             return ge::GRAPH_FAILED;
         }
     }
@@ -202,7 +202,7 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::CheckAttrShape()
         if (stridesVector[i] <= 0) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, (std::string("strides[") + std::to_string(i) + "]").c_str(),
                                                   std::to_string(stridesVector[i]).c_str(),
-                                                  "strides value should bigger than 0");
+                                                  "strides value should be greater than 0");
             return ge::GRAPH_FAILED;
         }
     }
@@ -210,7 +210,7 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::CheckAttrShape()
         if (padsVector[i] < 0) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, (std::string("pads[") + std::to_string(i) + "]").c_str(),
                                                   std::to_string(padsVector[i]).c_str(),
-                                                  "pads value should bigger or equal 0");
+                                                  "pads value should be greater than or equal to 0");
             return ge::GRAPH_FAILED;
         }
     }
@@ -218,7 +218,7 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::CheckAttrShape()
         if (dilationsVector[i] <= 0) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                 opName_, (std::string("dilations[") + std::to_string(i) + "]").c_str(),
-                std::to_string(dilationsVector[i]).c_str(), "dilations value should bigger than 0");
+                std::to_string(dilationsVector[i]).c_str(), "dilations value should be greater than 0");
             return ge::GRAPH_FAILED;
         }
     }
@@ -318,16 +318,26 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::CheckInputValid()
     if ((pDTop > (kd / MAX_DIV)) || (pHTop > (kh / MAX_DIV)) || (pWTop > (kw / MAX_DIV))) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             opName_, "pD, pH, pW",
-            (std::to_string(pDTop) + ", " + std::to_string(pHTop) + ", " + std::to_string(pWTop)).c_str(),
-            "padSize should smaller than kernelSize div 2");
+            ("pads " + std::to_string(pDTop) + ", " + std::to_string(pHTop) + ", " + std::to_string(pWTop) +
+             ", kernelSize " + std::to_string(kd) + ", " + std::to_string(kh) + ", " + std::to_string(kw) +
+             ", upper limit " + std::to_string(kd / MAX_DIV) + ", " + std::to_string(kh / MAX_DIV) + ", " +
+             std::to_string(kw / MAX_DIV))
+                .c_str(),
+            "padSize should be smaller than kernelSize / 2");
         return ge::GRAPH_FAILED;
     }
     if ((pDTop > ((kd - 1) * dilationD + 1) / MAX_DIV) || (pHTop > ((kh - 1) * dilationH + 1) / MAX_DIV) ||
         (pWTop > ((kw - 1) * dilationW + 1) / MAX_DIV)) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             opName_, "pD, pH, pW",
-            (std::to_string(pDTop) + ", " + std::to_string(pHTop) + ", " + std::to_string(pWTop)).c_str(),
-            "padSize should smaller than ((kernelSize - 1) * dilation + 1) / 2.");
+            ("pads " + std::to_string(pDTop) + ", " + std::to_string(pHTop) + ", " + std::to_string(pWTop) +
+             ", kernelSize " + std::to_string(kd) + ", " + std::to_string(kh) + ", " + std::to_string(kw) +
+             ", dilation " + std::to_string(dilationD) + ", " + std::to_string(dilationH) + ", " +
+             std::to_string(dilationW) + ", upper limit " + std::to_string(((kd - 1) * dilationD + 1) / MAX_DIV) +
+             ", " + std::to_string(((kh - 1) * dilationH + 1) / MAX_DIV) + ", " +
+             std::to_string(((kw - 1) * dilationW + 1) / MAX_DIV))
+                .c_str(),
+            "padSize should be smaller than ((kernelSize - 1) * dilation + 1) / 2.");
         return ge::GRAPH_FAILED;
     }
     // Check outerDim invaild
@@ -348,7 +358,9 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::CheckInputValid()
         (woExpected <= 0) || (woExpected != inputData.wGrad)) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             opName_, "do, ho, wo",
-            (std::to_string(doExpected) + ", " + std::to_string(hoExpected) + ", " + std::to_string(woExpected))
+            ("expected " + std::to_string(doExpected) + ", " + std::to_string(hoExpected) + ", " +
+             std::to_string(woExpected) + ", actual grads " + std::to_string(inputData.dGrad) + ", " +
+             std::to_string(inputData.hGrad) + ", " + std::to_string(inputData.wGrad))
                 .c_str(),
             "OuterDim size invalid");
         return ge::GRAPH_FAILED;
@@ -385,7 +397,8 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::GetShapeAttrsInfo()
         return ge::GRAPH_FAILED;
     }
     if (ge::GRAPH_SUCCESS != CheckAttrShape()) {
-        OP_LOGE_FOR_INVALID_LISTSIZE(opName_, "Length of attr", "check failed", "3, 1, or 0");
+        OP_LOGE_FOR_INVALID_LISTSIZE(opName_, "kSize, strides, pads, dilations", "check failed",
+                                     "kSize/pads/dilations: 3 or 1, strides: 3, 1, or 0");
         return ge::GRAPH_FAILED;
     }
     if (ge::GRAPH_SUCCESS != SetInputParams()) {
@@ -397,7 +410,16 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::GetShapeAttrsInfo()
         return ge::GRAPH_FAILED;
     }
     if (ge::GRAPH_SUCCESS != CheckInputValid()) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(opName_, "d, h, w", "check failed", "The input shape is invalid.");
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            opName_, "d, h, w",
+            ("input d, h, w " + std::to_string(inputData.dX) + ", " + std::to_string(inputData.hX) + ", " +
+             std::to_string(inputData.wX) + ", kernel " + std::to_string(inputData.dKernel) + ", " +
+             std::to_string(inputData.hKernel) + ", " + std::to_string(inputData.wKernel) + ", pad " +
+             std::to_string(inputData.dPad) + ", " + std::to_string(inputData.hPad) + ", " +
+             std::to_string(inputData.wPad) + ", dilation " + std::to_string(inputData.dDilation) + ", " +
+             std::to_string(inputData.hDilation) + ", " + std::to_string(inputData.wDilation))
+                .c_str(),
+            "The input shape is invalid.");
         return ge::GRAPH_FAILED;
     }
     SetOtherInputParams();

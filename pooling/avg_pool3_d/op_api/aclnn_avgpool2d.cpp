@@ -16,6 +16,7 @@
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"
 #include "opdev/op_log.h"
+#include "op_common/log/log.h"
 #include "opdev/shape_utils.h"
 #include "opdev/tensor_view_utils.h"
 #include "opdev/framework_op.h"
@@ -49,14 +50,14 @@ static const aclTensor* GenWeightIdentity(aclOpExecutor* executor, int32_t block
 {
     int32_t enLarge = std::max(blockK, blockN);
     if (blockK == 0 || blockN == 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "blockN or blockK is 0");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "blockN or blockK is 0, blockN = %d, blockK = %d", blockN, blockK);
     }
     int32_t coutOpt = enLarge / blockN;
     int32_t cinOpt = enLarge / blockK;
     int64_t matrixSizeWeight = (int64_t)cinOpt * blockK * coutOpt * blockN;
     std::unique_ptr<T[]> input = std::make_unique<T[]>(matrixSizeWeight);
     if (input.get() == nullptr) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "nullptr error");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Failed to allocate memory for input buffer of size %ld", matrixSizeWeight);
     }
     for (int32_t j = 0; j < matrixSizeWeight; j++) {
         input[j] = 0;
@@ -75,7 +76,8 @@ static const aclTensor* GenWeightIdentity(aclOpExecutor* executor, int32_t block
                 }
                 int32_t valueIdx = cin1OptIdx * baseCin1OptIdx + cout1OptIdx * baseCout1OptIdx + nIdx * baseNIdx + kIdx;
                 if (valueIdx >= matrixSizeWeight) {
-                    OP_LOGE(ACLNN_ERR_PARAM_INVALID, "valueIdx error");
+                    OP_LOGE(ACLNN_ERR_PARAM_INVALID, "valueIdx %d is out of range, must be less than %ld", valueIdx,
+                            matrixSizeWeight);
                 }
 
                 input[valueIdx] = areaFactor;
@@ -214,7 +216,7 @@ static aclnnStatus GetPoolInfo(const aclTensor* self, const aclIntArray* kernel,
         avgPoolInfo.stridesH = avgPoolInfo.strides[NCHW_H_IDX];
         avgPoolInfo.stridesW = avgPoolInfo.strides[NCHW_W_IDX];
     } else {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format:%s not support.", formatStr.c_str());
+        OP_LOGE_FOR_INVALID_FORMAT("aclnnAvgPool2dGetWorkspaceSize", "self", formatStr.c_str(), "NCHW and NHWC");
         return ACLNN_ERR_PARAM_INVALID;
     }
 
@@ -291,38 +293,42 @@ static bool CheckFormat(const aclTensor* self, const aclTensor* out)
 {
     // 检查self的format是否为NCHW/NCL
     if (self->GetStorageFormat() != Format::FORMAT_NCHW && self->GetStorageFormat() != Format::FORMAT_NCL) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self format should be NCHW or NCL. Actual: self is [%s].",
-                op::ToString(self->GetStorageFormat()).GetString());
+        OP_LOGE_FOR_INVALID_FORMAT("aclnnAvgPool2dGetWorkspaceSize", "self",
+                                   op::ToString(self->GetStorageFormat()).GetString(), "NCHW or NCL");
         return false;
     }
 
     // 检查out的format是否为NCHW/NCL
     if (out->GetStorageFormat() != Format::FORMAT_NCHW && out->GetStorageFormat() != Format::FORMAT_NCL) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "out format should be NCHW or NCL. Actual: out is [%s].",
-                op::ToString(out->GetStorageFormat()).GetString());
+        OP_LOGE_FOR_INVALID_FORMAT("aclnnAvgPool2dGetWorkspaceSize", "out",
+                                   op::ToString(out->GetStorageFormat()).GetString(), "NCHW or NCL");
         return false;
     }
 
     // 检查当输入是4D时格式是否为NCHW
     if (self->GetViewShape().GetDimNum() == DIM_NUM_4D &&
         (self->GetStorageFormat() != Format::FORMAT_NCHW || out->GetStorageFormat() != Format::FORMAT_NCHW)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self and out should all be NCHW when 4D. Actual: self [%s], out [%s].",
-                op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
+        std::string formatMsg = op::ToString(self->GetStorageFormat()).GetString() + std::string(" and ") +
+                                op::ToString(out->GetStorageFormat()).GetString();
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnAvgPool2dGetWorkspaceSize", "self and out", formatMsg.c_str(),
+                                                "self and out should all be NCHW when 4D");
         return false;
     }
 
     // 检查当输入是3D时格式是否为NCL
     if (self->GetViewShape().GetDimNum() == DIM_NUM_3D &&
         (self->GetStorageFormat() != Format::FORMAT_NCL || out->GetStorageFormat() != Format::FORMAT_NCL)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self and out should all be NCL when 3D. Actual: self [%s], out [%s].",
-                op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
+        std::string formatMsg = op::ToString(self->GetStorageFormat()).GetString() + std::string(" and ") +
+                                op::ToString(out->GetStorageFormat()).GetString();
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON("aclnnAvgPool2dGetWorkspaceSize", "self and out", formatMsg.c_str(),
+                                                "self and out should all be NCL when 3D");
         return false;
     }
 
     // 如果输入格式是私有格式，记录日志，直接报错
     if (op::IsPrivateFormat(self->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Not support format [%s].",
-                op::ToString(self->GetStorageFormat()).GetString());
+        OP_LOGE_FOR_INVALID_FORMAT("aclnnAvgPool2dGetWorkspaceSize", "self",
+                                   op::ToString(self->GetStorageFormat()).GetString(), "non-private format");
         return false;
     }
 
@@ -362,22 +368,22 @@ static bool CheckPaddingValidAvgPool2D(const aclIntArray* kernelSize, const aclI
     // 1表示kernelSize长度为1
     const int64_t kernelW = kernelSize->Size() == kernelPaddingSize ? (*kernelSize)[kKernelSizeHIdx] :
                                                                       (*kernelSize)[kKernelSizeWIdx];
-    OP_CHECK(padding->Size() != 0, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "padding is empty"), return false);
+    OP_CHECK(padding->Size() != 0,
+             OP_LOGE_FOR_INVALID_LISTSIZE("aclnnAvgPool2dGetWorkspaceSize", "padding", "0", "1 or 2"), return false);
     const int64_t paddingH = (*padding)[kPaddingUpIdx];
     const int64_t paddingW = padding->Size() == kernelPaddingSize ? (*padding)[kPaddingUpIdx] :
                                                                     (*padding)[kPaddingLeftIdx];
     // MULTIPLIER 表示paddingH不能大于kernelH的一半，下同
     if (kernelH < MULTIPLIER * paddingH) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "value of paddingH should be at most half of kernelH. Actual: paddingH is [%ld],kernelH is [%ld].",
-                paddingH, kernelH);
+        std::string reason = "paddingH should be at most half of kernelH, actual kernelH is " + std::to_string(kernelH);
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAvgPool2dGetWorkspaceSize", "paddingH",
+                                              std::to_string(paddingH).c_str(), reason.c_str());
         return false;
     }
     if (kernelW < MULTIPLIER * paddingW) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "value of paddingW should be at most half of kernelW. Actual: paddingW is [%ld],"
-                " kernelW is [%ld].",
-                paddingW, kernelW);
+        std::string reason = "paddingW should be at most half of kernelW, actual kernelW is " + std::to_string(kernelW);
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAvgPool2dGetWorkspaceSize", "paddingW",
+                                              std::to_string(paddingW).c_str(), reason.c_str());
         return false;
     }
     return true;
@@ -392,9 +398,9 @@ static bool CheckOutputShape(const aclTensor* self, const aclIntArray* kernel, c
     const int64_t height = is3d ? self->GetViewShape().GetDim(INDEX_1) : self->GetViewShape().GetDim(INDEX_2);
     const int64_t width = is3d ? self->GetViewShape().GetDim(INDEX_2) : self->GetViewShape().GetDim(INDEX_3);
     OP_CHECK(((nInputPlane != 0) && (height != 0) && (width != 0)),
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected tensor with optional 0 dim batch size,\
-                     but got nInputPlane:%ld, height:%ld, width:%ld",
-                     nInputPlane, height, width),
+             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                 "aclnnAvgPool2dGetWorkspaceSize", "self", op::ToString(self->GetViewShape()).GetString(),
+                 "nInputPlane, height and width should be non-zero, only batch dim may be 0"),
              return false);
     const int64_t kH = (*kernel)[0];
     const int64_t kW = kernel->Size() == 1 ? kH : (*kernel)[1];
@@ -426,20 +432,25 @@ static bool CheckShape(const aclTensor* self, const aclIntArray* kernel, const a
     // 检查self/out是否是3D或4D
     if (!((self->GetViewShape().GetDimNum() == DIM_NUM_3D && out->GetViewShape().GetDimNum() == DIM_NUM_3D) ||
           (self->GetViewShape().GetDimNum() == DIM_NUM_4D && out->GetViewShape().GetDimNum() == DIM_NUM_4D))) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self and out must maintain same format, support 3D or 4D.");
+        std::string dimMsg = std::to_string(self->GetViewShape().GetDimNum()) + " and " +
+                             std::to_string(out->GetViewShape().GetDimNum());
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON("aclnnAvgPool2dGetWorkspaceSize", "self and out", dimMsg.c_str(),
+                                                  "self and out must both be 3D or both be 4D");
         return false;
     }
 
     bool validDims = self->GetViewShape().GetDim(1) != 0 && self->GetViewShape().GetDim(DIM2) != 0;
     if (!((self->GetViewShape().GetDimNum() == DIM_NUM_3D && self->GetViewShape().GetDim(0) != 0 && validDims) ||
           (self->GetViewShape().GetDimNum() == DIM_NUM_4D && validDims && self->GetViewShape().GetDim(DIM3) != 0))) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected tensor with optional 0 dim batch size for input, but got: %s.",
-                op::ToString(self->GetViewShape()).GetString());
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON("aclnnAvgPool2dGetWorkspaceSize", "self",
+                                              op::ToString(self->GetViewShape()).GetString(),
+                                              "expected tensor with optional 0 dim batch size for input");
         return false;
     }
 
     if (kernel->Size() < 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Length of kernel is less than 1.");
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnAvgPool2dGetWorkspaceSize", "kernelSize",
+                                     std::to_string(kernel->Size()).c_str(), "at least 1");
         return false;
     }
 
@@ -449,12 +460,14 @@ static bool CheckShape(const aclTensor* self, const aclIntArray* kernel, const a
     }
 
     if (padding->Size() != 1 && padding->Size() != PAD_DIM_2) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected length of padding is 1 or 2, but got %lu.", padding->Size());
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnAvgPool2dGetWorkspaceSize", "padding",
+                                     std::to_string(padding->Size()).c_str(), "1 or 2");
         return false;
     }
 
     if (stride->Size() > STRIDE_DIM_2) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected length of stride is 0 or 1 or 2, but got: %lu.", stride->Size());
+        OP_LOGE_FOR_INVALID_LISTSIZE("aclnnAvgPool2dGetWorkspaceSize", "stride", std::to_string(stride->Size()).c_str(),
+                                     "0, 1 or 2");
         return false;
     }
     bool result = CheckPaddingValidAvgPool2D(kernel, padding);
@@ -472,35 +485,45 @@ static bool CheckValue(const aclTensor* self, const aclIntArray* kernel, const a
     // 检查参数每一个维度的值是否合法
     for (size_t i = 0; i < self->GetViewShape().GetDimNum(); i++) {
         if (self->GetViewShape().GetDim(i) < 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Dim value of self is negative.");
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON("aclnnAvgPool2dGetWorkspaceSize", "self",
+                                                  op::ToString(self->GetViewShape()).GetString(),
+                                                  "all dim values of self should be non-negative");
             return false;
         }
     }
 
     for (size_t i = 0; i < out->GetViewShape().GetDimNum(); i++) {
         if (out->GetViewShape().GetDim(i) < 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Dim value of out is negative.");
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON("aclnnAvgPool2dGetWorkspaceSize", "out",
+                                                  op::ToString(out->GetViewShape()).GetString(),
+                                                  "all dim values of out should be non-negative");
             return false;
         }
     }
 
     for (size_t i = 0; i < kernel->Size(); i++) {
         if ((*kernel)[i] <= 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Dim value of kernel is less than or equal to 0.");
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAvgPool2dGetWorkspaceSize", "kernelSize",
+                                                  std::to_string((*kernel)[i]).c_str(),
+                                                  "all kernelSize elements should be greater than 0");
             return false;
         }
     }
 
     for (size_t i = 0; i < stride->Size(); i++) {
         if ((*stride)[i] <= 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Dim value of stride is less than or equal to 0.");
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAvgPool2dGetWorkspaceSize", "stride",
+                                                  std::to_string((*stride)[i]).c_str(),
+                                                  "all stride elements should be greater than 0");
             return false;
         }
     }
 
     for (size_t i = 0; i < padding->Size(); i++) {
         if ((*padding)[i] < 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Dim value of padding is negative.");
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnAvgPool2dGetWorkspaceSize", "padding",
+                                                  std::to_string((*padding)[i]).c_str(),
+                                                  "all padding elements should be non-negative");
             return false;
         }
     }
@@ -685,7 +708,7 @@ static const aclTensor* GenWeightDynamic(const aclTensor* self, bool exclusivePa
         return GenWeightIdentity(executor, blockK, blockN, dataType, areaFactorFp16);
     }
     // 其他类型暂不支持
-    OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Dtype %s do not support", op::ToString(self->GetDataType()).GetString());
+    OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Dtype %s is not supported", op::ToString(self->GetDataType()).GetString());
     return nullptr;
 }
 

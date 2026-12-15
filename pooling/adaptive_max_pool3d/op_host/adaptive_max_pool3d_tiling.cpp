@@ -48,20 +48,19 @@ uint64_t AdaptiveMaxPool3dTilingBase::GetTilingKey() const { return 0; }
 ge::graphStatus AdaptiveMaxPool3dTilingBase::GetPlatformInfo()
 {
     auto compileInfo = context_->GetCompileInfo<AdaptiveMaxPool3dCompileInfo>();
-    OP_CHECK_IF(
-        compileInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context_->GetNodeName(),
-                                      "compileInfo is null; tiling preparation or calculation cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfo == nullptr,
+                OP_LOGE(context_->GetNodeName(),
+                        "The operator compile information is unavailable, so the operator cannot be tiled and "
+                        "executed. Please check that the operator package matches the CANN toolkit and the SoC."),
+                return ge::GRAPH_FAILED);
     input_.coreNum = compileInfo->coreNum;
     input_.ubSizePlatForm = compileInfo->ubSizePlatForm;
-    OP_CHECK_IF(input_.coreNum <= 0,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context_->GetNodeName(), "GetPlatformInfo get corenum <= 0"})),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        input_.coreNum <= 0,
+        OP_LOGE(context_->GetNodeName(), "%s",
+                ("GetPlatformInfo get corenum " + std::to_string(input_.coreNum) + ", which should be greater than 0")
+                    .c_str()),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -102,16 +101,16 @@ ge::graphStatus AdaptiveMaxPool3dTilingBase::GetShapeAttrsInfo()
                                                       "The dimensions N, C, D, H, W must be at least 1"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(input_.Di * input_.Hi * input_.Wi > static_cast<int64_t>(std::numeric_limits<int32_t>::max()),
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName, "x", Ops::Base::ToString(xShape).c_str(),
-                                                      "The product D*H*W must not exceed int32 max value"),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    nodeName, "x", Ops::Base::ToString(xShape).c_str(),
+                    ("The product D*H*W is " + std::to_string(input_.Di * input_.Hi * input_.Wi) +
+                     ", which must not exceed int32 max value")
+                        .c_str()),
                 return ge::GRAPH_FAILED);
 
     auto attrPtr = context_->GetAttrs();
     OP_CHECK_IF(attrPtr == nullptr,
-                REPORT_PREDEFINED_ERR_MSG(
-                    "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context_->GetNodeName(),
-                                              "attrPtr is null; tiling preparation or calculation cannot continue"})),
+                OP_LOGE(context_->GetNodeName(), "attrPtr is null; tiling preparation or calculation cannot continue"),
                 return ge::GRAPH_FAILED);
     auto outputSizePtr = attrPtr->GetAttrPointer<gert::ContinuousVector>(0);
     OP_CHECK_IF(outputSizePtr == nullptr,
@@ -160,18 +159,12 @@ static ge::graphStatus TilingPrepare4AdaptiveMaxPool3d(gert::TilingParseContext*
     auto compileInfo = context->GetCompiledInfo<AdaptiveMaxPool3dCompileInfo>();
     OP_CHECK_IF(
         compileInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(),
-                                      "compileInfo is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context->GetNodeName(), "compileInfo is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
     auto platformInfo = context->GetPlatformInfo();
     OP_CHECK_IF(
         platformInfo == nullptr,
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{context->GetNodeName(),
-                                      "platformInfo is null; tiling preparation or calculation cannot continue"})),
+        OP_LOGE(context->GetNodeName(), "platformInfo is null; tiling preparation or calculation cannot continue"),
         return ge::GRAPH_FAILED);
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
@@ -180,15 +173,10 @@ static ge::graphStatus TilingPrepare4AdaptiveMaxPool3d(gert::TilingParseContext*
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ubSizePlatForm = ubSizePlatForm;
 
-    OP_CHECK_IF(
-        (compileInfo->coreNum <= 0),
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{context->GetNodeName(), "Failed to get corenum size"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((compileInfo->coreNum <= 0), OP_LOGE(context->GetNodeName(), "Failed to get corenum size"),
+                return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF((compileInfo->ubSizePlatForm <= 0),
-                REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{context->GetNodeName(), "Failed to get ub size"})),
+    OP_CHECK_IF((compileInfo->ubSizePlatForm <= 0), OP_LOGE(context->GetNodeName(), "Failed to get ub size"),
                 return ge::GRAPH_FAILED);
     OP_LOGD(context, "ub_size_platform is %lu", compileInfo->ubSizePlatForm);
     OP_LOGD(context, "TilingPrepare4AdaptiveMaxPool3d end");

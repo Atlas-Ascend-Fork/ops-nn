@@ -46,8 +46,8 @@ const aclTensor* AdaptiveAvgPool2d(const aclTensor* self, const aclIntArray* out
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1009", (std::vector<const char*>{"opName", "reason"}),
             (std::vector<const char*>{"AdaptiveAvgPool2d",
-                                      "AdaptiveAvgPool2dAiCore only supports ascend950/ascend960dt/ascend960pr; "
-                                      "current SoC is not regbase"}));
+                                      "The AdaptiveAvgPool2d operator only supports ascend950, ascend960dt and "
+                                      "ascend960pr, and is not supported on the current SoC"}));
     }
     auto out = executor->AllocTensor(outShape, self->GetDataType(), self->GetStorageFormat());
     if (out == nullptr) {

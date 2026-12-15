@@ -45,19 +45,13 @@ static ge::graphStatus InferShape4AdaptiveAvgPool3d(gert::InferShapeContext* con
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "x", "required input x shape is missing"),
         return ge::GRAPH_FAILED);
     gert::Shape* y_shape = context->GetOutputShape(Y_INDEX);
-    OP_CHECK_IF(
-        y_shape == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{context->GetNodeName(),
-                                                            "y_shape is null; shape/type inference cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(y_shape == nullptr,
+                OP_LOGE(context->GetNodeName(), "y_shape is null; shape/type inference cannot continue"),
+                return ge::GRAPH_FAILED);
     auto attr_ptr = context->GetAttrs();
-    OP_CHECK_IF(
-        attr_ptr == nullptr,
-        REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{context->GetNodeName(),
-                                                            "attr_ptr is null; shape/type inference cannot continue"})),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(attr_ptr == nullptr,
+                OP_LOGE(context->GetNodeName(), "attr_ptr is null; shape/type inference cannot continue"),
+                return ge::GRAPH_FAILED);
     auto output_size_ptr = attr_ptr->GetAttrPointer<gert::ContinuousVector>(OUTPUT_SIZE_INDEX);
     OP_CHECK_IF(output_size_ptr == nullptr,
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "output_size",
