@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>  |     √    |
 |  <term>Atlas A3 products</term>  |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
 |  <term>Kirin X90 processor series products</term> | √ |

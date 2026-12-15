@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id15 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id15 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -191,10 +194,10 @@ aclnnStatus aclnnForeachAddScalarList(
     </tr>
   </tbody></table>
 
-  <!-- npu="950" id13 -->
+  <!-- npu="950,960" id13 -->
   > 说明：
   >
-  > <term>Ascend 950PR&950DT系列产品</term>：x与out的tensorList长度（包含的Tensor个数）不一致，报错的返回码和错误码分别为：'ACLNN_ERR_INNER_TILING_ERROR和561002'。
+  > <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：x与out的tensorList长度（包含的Tensor个数）不一致，报错的返回码和错误码分别为：'ACLNN_ERR_INNER_TILING_ERROR和561002'。
 
   <!-- end id13 -->
 
@@ -258,8 +261,8 @@ aclnnStatus aclnnForeachAddScalarList(
     out的tensorList长度（包含的Tensor个数）需大于等于x的tensorList长度（包含的Tensor个数）。
   <!-- end id10 -->
 
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id11 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
     x与out的tensorList长度（包含的Tensor个数）需一致。
   <!-- end id11 -->
 
