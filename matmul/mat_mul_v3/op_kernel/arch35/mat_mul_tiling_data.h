@@ -154,6 +154,30 @@ struct BatchMatMulV3BasicTilingData {
 #pragma pack(pop)
 
 #pragma pack(push, 8)
+struct BatchMatMulV3BroadcastBasicTilingData {
+    MatMulV3BasicTilingData matMulTilingData;
+    uint32_t batchDimAll = 1; // 输出batch总数
+    uint32_t aBatchDim0 = 1;  // A/B/C各自的batch子维，供kernel做广播寻址
+    uint32_t aBatchDim1 = 1;
+    uint32_t aBatchDim2 = 1;
+    uint32_t aBatchDim3 = 1;
+    uint32_t bBatchDim0 = 1;
+    uint32_t bBatchDim1 = 1;
+    uint32_t bBatchDim2 = 1;
+    uint32_t bBatchDim3 = 1;
+    uint32_t cBatchDim0 = 1;
+    uint32_t cBatchDim1 = 1;
+    uint32_t cBatchDim2 = 1;
+    uint32_t cBatchDim3 = 1;
+    uint32_t biasBatchDimAll = 1;
+    uint32_t broadcastAxisA = 4;
+    uint32_t broadcastAxisB = 4;
+    uint32_t iterBatchL1 = 1;
+    uint32_t iterBatchL0 = 1;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 8)
 struct BatchMatMulV3IterBatchBasicTilingData {
     uint32_t m = 1;
     uint32_t n = 1;

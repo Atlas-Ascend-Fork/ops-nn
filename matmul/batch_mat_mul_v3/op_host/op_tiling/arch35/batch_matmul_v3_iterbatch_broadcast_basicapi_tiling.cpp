@@ -375,7 +375,7 @@ ge::graphStatus BatchMatMulV3IterBatchBroadcastBasicApiTiling::DoOpTiling()
 
 ge::graphStatus BatchMatMulV3IterBatchBroadcastBasicApiTiling::GetTilingData(TilingResult& tiling) const
 {
-    return GetTilingDataImpl<BatchMatMulV3TilingData>(tiling);
+    return GetTilingDataImpl<BatchMatMulV3BroadcastBasicTilingData>(tiling);
 }
 
 } // namespace batch_matmul_v3_advanced

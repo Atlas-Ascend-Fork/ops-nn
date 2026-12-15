@@ -35,41 +35,7 @@ ge::graphStatus BatchMatMulV3AswTiling::DoOpTiling()
 
     runInfo_.mixInfo.ubDB = MatMulV3TilingHelper::CalcUbDB(compileInfo_, runInfo_.baseM, runInfo_.baseN);
 
-    // 特殊处理3D非连续场景
-    if (MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 0UL) &&
-        MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1UL)) {
-        runInfo_.innerBatch = batchInfo_->batchC;
-    }
-    // 确认是否切换tensor api
-    CheckTensorApiSupport();
     return ge::GRAPH_SUCCESS;
-}
-
-void BatchMatMulV3AswTiling::CheckTensorApiSupport()
-{
-    bool isBatchMatmul = strcmp(context_->GetNodeType(), "BatchMatMulV3") == 0;
-    bool isNonContiguous = MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 0UL) &&
-                           MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1UL);
-    // FP32切K判断
-    bool isFp32 = (args_.aType == ge::DT_FLOAT && args_.bType == ge::DT_FLOAT);
-    bool isNdFormat = (args_.aFormat == ge::FORMAT_ND && args_.bFormat == ge::FORMAT_ND);
-    uint64_t fp32SplitKThreshold = args_.kValue > FP32_K_SWITCH_BASE ? FP32_SPLIT_K_BASE2 : FP32_SPLIT_K_BASE1;
-    bool isSplitK = false;
-    // 连续且非全载场景才支持切K
-    if (!isNonContiguous && isFp32 && !args_.isHf32 && isNdFormat && args_.kValue > fp32SplitKThreshold &&
-        fullLoad_ == MatMulV3FullLoad::NONE_FULL_LOAD) {
-        isSplitK = true;
-    }
-    // 非切K且连续场景下才允许切换tensor api实现
-    apiLevel_ = (isBatchMatmul && !isNonContiguous && !isSplitK && !args_.isAvoidTensorApi) ?
-                    MatMulV3ApiLevel::TENSOR_LEVEL :
-                    MatMulV3ApiLevel::HIGH_LEVEL;
-    // 1952当前只支持基础API
-    if (compileInfo_.npuArch == NpuArch::DAV_RESV) {
-        apiLevel_ = MatMulV3ApiLevel::HIGH_LEVEL;
-    }
-    batchModel_ = (apiLevel_ == MatMulV3ApiLevel::TENSOR_LEVEL) ? MatMulV3BatchModel::BROADCAST_BATCH_MODEL :
-                                                                  MatMulV3BatchModel::BATCH_MODEL;
 }
 
 uint64_t BatchMatMulV3AswTiling::GetTilingKey() const
@@ -82,8 +48,7 @@ uint64_t BatchMatMulV3AswTiling::GetTilingKey() const
     return BatchMatMulV3TilingKey()
         .SetTrans(args_.isATrans, args_.isBTrans)
         .SetModel(MatMulV3Model::BASIC)
-        .SetBatchModel(batchModel_)
-        .SetApiLevel(apiLevel_)
+        .SetApiLevel(MatMulV3ApiLevel::HIGH_LEVEL)
         .GetTilingKey();
 }
 

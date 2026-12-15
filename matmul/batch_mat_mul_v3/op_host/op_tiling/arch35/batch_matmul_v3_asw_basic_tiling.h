@@ -24,9 +24,9 @@ using namespace matmul_v3_advanced;
 class BatchMatMulV3AswBasicTiling : public MatMulV3BaseTiling {
 public:
     BatchMatMulV3AswBasicTiling(gert::TilingContext* context, MatMulTilingCfg& cfg)
-        : MatMulV3BaseTiling(context, cfg){};
+        : MatMulV3BaseTiling(context, cfg) {};
 
-    ~BatchMatMulV3AswBasicTiling() override{};
+    ~BatchMatMulV3AswBasicTiling() override {};
     void CheckTensorApiSupport();
 
 protected:
@@ -42,7 +42,10 @@ protected:
 
     void CalL1Tiling(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args, MatMulV3RunInfo& runInfo) const;
     MatMulV3ApiLevel apiLevel_{MatMulV3ApiLevel::BASIC_LEVEL};
+    MatMulV3BatchModel batchModel_{MatMulV3BatchModel::BATCH_MODEL};
     MatMulV3FullLoad fullLoad_{MatMulV3FullLoad::NONE_FULL_LOAD};
+    bool isBroadcast_{false}; // A/B某一batch子维为1而另一侧不为1，走tensor api的广播模板
+    bool isBatchBias_{false}; // bias带batch维，基础API模板的kernel不支持逐batch bias，同样走tensor api的广播模板
 };
 } // namespace batch_matmul_v3_advanced
 } // namespace optiling

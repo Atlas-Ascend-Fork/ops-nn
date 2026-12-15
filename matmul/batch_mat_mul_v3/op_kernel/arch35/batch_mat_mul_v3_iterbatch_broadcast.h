@@ -19,7 +19,7 @@ template <class A_TYPE, class B_TYPE, class C_TYPE, class BIAS_TYPE, class A_LAY
           bool A_BC, bool B_BC>
 __aicore__ inline void BatchMatMulIterBatchBroadcastKernel(GM_ADDR aGM, GM_ADDR bGM, GM_ADDR biasGM, GM_ADDR cGM,
                                                            GM_ADDR workspaceGM,
-                                                           const BatchMatMulV3TilingData& tilingData)
+                                                           const BatchMatMulV3BroadcastBasicTilingData& tilingData)
 {
     using AType = A_TYPE;
     using BType = B_TYPE;
@@ -45,37 +45,36 @@ __aicore__ inline void BatchMatMulIterBatchBroadcastKernel(GM_ADDR aGM, GM_ADDR 
     using Params = typename MatmulKernel::Params;
     using SchedulerParams = typename BlockScheduler::Params;
 
-    SchedulerParams schParams = {static_cast<uint32_t>(tilingData.matMulTilingData.tCubeTiling.baseM),
-                                 static_cast<uint32_t>(tilingData.matMulTilingData.tCubeTiling.baseN),
-                                 static_cast<uint32_t>(tilingData.matMulTilingData.tCubeTiling.baseK),
-                                 static_cast<uint32_t>(tilingData.iterBatchL1),
-                                 static_cast<uint32_t>(tilingData.iterBatchL0),
-                                 static_cast<uint32_t>(tilingData.broadcastAxisA),
-                                 static_cast<uint32_t>(tilingData.broadcastAxisB),
-                                 static_cast<uint32_t>(tilingData.aBatchDim0),
-                                 static_cast<uint32_t>(tilingData.aBatchDim1),
-                                 static_cast<uint32_t>(tilingData.aBatchDim2),
-                                 static_cast<uint32_t>(tilingData.aBatchDim3),
-                                 static_cast<uint32_t>(tilingData.bBatchDim0),
-                                 static_cast<uint32_t>(tilingData.bBatchDim1),
-                                 static_cast<uint32_t>(tilingData.bBatchDim2),
-                                 static_cast<uint32_t>(tilingData.bBatchDim3),
-                                 static_cast<uint32_t>(tilingData.cBatchDim0),
-                                 static_cast<uint32_t>(tilingData.cBatchDim1),
-                                 static_cast<uint32_t>(tilingData.cBatchDim2),
-                                 static_cast<uint32_t>(tilingData.cBatchDim3),
-                                 static_cast<uint8_t>(tilingData.mmadParam)};
+    SchedulerParams schParams = {tilingData.matMulTilingData.baseM,
+                                 tilingData.matMulTilingData.baseN,
+                                 tilingData.matMulTilingData.baseK,
+                                 tilingData.iterBatchL1,
+                                 tilingData.iterBatchL0,
+                                 tilingData.broadcastAxisA,
+                                 tilingData.broadcastAxisB,
+                                 tilingData.aBatchDim0,
+                                 tilingData.aBatchDim1,
+                                 tilingData.aBatchDim2,
+                                 tilingData.aBatchDim3,
+                                 tilingData.bBatchDim0,
+                                 tilingData.bBatchDim1,
+                                 tilingData.bBatchDim2,
+                                 tilingData.bBatchDim3,
+                                 tilingData.cBatchDim0,
+                                 tilingData.cBatchDim1,
+                                 tilingData.cBatchDim2,
+                                 tilingData.cBatchDim3,
+                                 tilingData.matMulTilingData.mmadParam};
 
     Params params = {
-        {tilingData.matMulTilingData.tCubeTiling.M, tilingData.matMulTilingData.tCubeTiling.N,
-         tilingData.matMulTilingData.tCubeTiling.Ka, tilingData.cBatchDimAll},
-        {aGM, bGM, cGM, biasGM, nullptr, nullptr, static_cast<uint64_t>(tilingData.matMulTilingData.tCubeTiling.M),
-         static_cast<uint64_t>(tilingData.matMulTilingData.tCubeTiling.N),
-         static_cast<uint64_t>(tilingData.matMulTilingData.tCubeTiling.Ka),
-         static_cast<uint64_t>(tilingData.matMulTilingData.tCubeTiling.baseM),
-         static_cast<uint64_t>(tilingData.matMulTilingData.tCubeTiling.baseN),
-         static_cast<uint64_t>(tilingData.matMulTilingData.tCubeTiling.baseK),
-         static_cast<uint64_t>(tilingData.iterBatchL1), static_cast<uint64_t>(tilingData.iterBatchL0), false, false},
+        {tilingData.matMulTilingData.m, tilingData.matMulTilingData.n, tilingData.matMulTilingData.k,
+         tilingData.batchDimAll},
+        {aGM, bGM, cGM, biasGM, nullptr, nullptr, static_cast<uint64_t>(tilingData.matMulTilingData.m),
+         static_cast<uint64_t>(tilingData.matMulTilingData.n), static_cast<uint64_t>(tilingData.matMulTilingData.k),
+         static_cast<uint64_t>(tilingData.matMulTilingData.baseM),
+         static_cast<uint64_t>(tilingData.matMulTilingData.baseN),
+         static_cast<uint64_t>(tilingData.matMulTilingData.baseK), static_cast<uint64_t>(tilingData.iterBatchL1),
+         static_cast<uint64_t>(tilingData.iterBatchL0), false, false},
         {},
         schParams};
 

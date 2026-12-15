@@ -32,27 +32,12 @@ MM_REGISTER_TILING_TEMPLATE(BatchMatMulV3, BatchMatMulV3AswBasicTiling, DAV_RESV
 
 bool BatchMatMulV3AswBasicTiling::IsCapable()
 {
-    bool isATransposeNonContiguous = MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 0UL);
-    bool isBTransposeNonContiguous = MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1UL);
-    if (isATransposeNonContiguous != isBTransposeNonContiguous) {
-        OP_LOGD(args_.opName, "ASW Basic only supports AB non-contiguous transpose.");
-        return false;
-    }
-    bool isEqualBatch = batchInfo_->batchA0 == batchInfo_->batchB0 && batchInfo_->batchA1 == batchInfo_->batchB1 &&
-                        batchInfo_->batchA2 == batchInfo_->batchB2 && batchInfo_->batchA3 == batchInfo_->batchB3;
-    if (!isEqualBatch) {
-        return false;
-    }
-    if (batchInfo_->batchBias > 1UL) {
-        return false;
-    }
-    bool isSupportType = (args_.aType == ge::DT_FLOAT16 || args_.aType == ge::DT_BF16) &&
-                         (args_.bType == ge::DT_FLOAT16 || args_.bType == ge::DT_BF16) &&
-                         (args_.cType == ge::DT_FLOAT16 || args_.cType == ge::DT_BF16 || args_.cType == ge::DT_FLOAT);
-    if ((!isSupportType) && args_.bFormat == ge::FORMAT_FRACTAL_NZ) {
-        // IsCapable 为探针层，不掌握最终结论，不做正式首报；仅调试日志并返回不匹配
-        OP_LOGD(args_.opName, "mat2 is FRACTAL_NZ while dtype %s is not supported by this strategy",
-                Ops::Base::ToString(args_.bType).c_str());
+    isBroadcast_ = !(batchInfo_->batchA0 == batchInfo_->batchB0 && batchInfo_->batchA1 == batchInfo_->batchB1 &&
+                     batchInfo_->batchA2 == batchInfo_->batchB2 && batchInfo_->batchA3 == batchInfo_->batchB3);
+    // 广播场景(batch子维不等)和bias带batch维的场景仅能由tensor api的广播模板承接，
+    // 基础API模板的kernel不支持广播寻址和逐batch bias
+    isBatchBias_ = batchInfo_->batchBias > 1UL;
+    if ((isBroadcast_ || isBatchBias_) && (args_.isAvoidTensorApi || compileInfo_.npuArch == NpuArch::DAV_RESV)) {
         return false;
     }
     return true;
@@ -76,11 +61,6 @@ ge::graphStatus BatchMatMulV3AswBasicTiling::DoOpTiling()
         runInfo_.l1BufferNum = NUM_TWO;
     }
 
-    // 特殊处理3D非连续场景
-    if (MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 0UL) &&
-        MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1UL)) {
-        runInfo_.innerBatch = batchInfo_->batchC;
-    }
     // 确认是否切换tensor api
     CheckTensorApiSupport();
     return ge::GRAPH_SUCCESS;
@@ -89,26 +69,18 @@ ge::graphStatus BatchMatMulV3AswBasicTiling::DoOpTiling()
 void BatchMatMulV3AswBasicTiling::CheckTensorApiSupport()
 {
     bool isBatchMatmul = strcmp(context_->GetNodeType(), "BatchMatMulV3") == 0;
-    bool isNonContiguous = MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 0UL) &&
-                           MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1UL);
-    // FP32切K判断
+    // FP32切K判断；广播场景和bias带batch维的场景仅能由tensor api的广播模板承接，不参与切K判定
     bool isFp32 = (args_.aType == ge::DT_FLOAT && args_.bType == ge::DT_FLOAT);
     bool isNdFormat = (args_.aFormat == ge::FORMAT_ND && args_.bFormat == ge::FORMAT_ND);
     uint64_t fp32SplitKThreshold = args_.kValue > FP32_K_SWITCH_BASE ? FP32_SPLIT_K_BASE2 : FP32_SPLIT_K_BASE1;
-    bool isSplitK = false;
-    // 连续且非全载场景才支持切K
-    if (!isNonContiguous && isFp32 && !args_.isHf32 && isNdFormat && args_.kValue > fp32SplitKThreshold &&
-        fullLoad_ == MatMulV3FullLoad::NONE_FULL_LOAD) {
-        isSplitK = true;
-    }
-    // 非切K且连续场景下才允许切换tensor api实现
-    apiLevel_ = (isBatchMatmul && !isNonContiguous && !isSplitK && !args_.isAvoidTensorApi) ?
+    bool isSplitK = !(isBroadcast_ || isBatchBias_) && isFp32 && !args_.isHf32 && isNdFormat &&
+                    args_.kValue > fp32SplitKThreshold && fullLoad_ == MatMulV3FullLoad::NONE_FULL_LOAD;
+    // 切K场景走基础API，其余场景切换tensor api实现；1952当前只支持基础API
+    apiLevel_ = (isBatchMatmul && !isSplitK && !args_.isAvoidTensorApi && compileInfo_.npuArch != NpuArch::DAV_RESV) ?
                     MatMulV3ApiLevel::TENSOR_LEVEL :
                     MatMulV3ApiLevel::BASIC_LEVEL;
-    // 1952当前只支持基础API
-    if (compileInfo_.npuArch == NpuArch::DAV_RESV) {
-        apiLevel_ = MatMulV3ApiLevel::BASIC_LEVEL;
-    }
+    batchModel_ = (isBroadcast_ || isBatchBias_) ? MatMulV3BatchModel::BROADCAST_BATCH_MODEL :
+                                                   MatMulV3BatchModel::BATCH_MODEL;
 }
 
 uint64_t BatchMatMulV3AswBasicTiling::GetTilingKey() const
@@ -116,12 +88,17 @@ uint64_t BatchMatMulV3AswBasicTiling::GetTilingKey() const
     return BatchMatMulV3TilingKey()
         .SetTrans(args_.isATrans, args_.isBTrans)
         .SetModel(MatMulV3Model::BASIC)
+        .SetBatchModel(batchModel_)
         .SetApiLevel(apiLevel_)
         .GetTilingKey();
 }
 
 ge::graphStatus BatchMatMulV3AswBasicTiling::GetTilingData(TilingResult& tiling) const
 {
+    // 广播批模型需下发A/B/C各自batch维及bias的batch维，由广播基础API结构承接
+    if (batchModel_ == MatMulV3BatchModel::BROADCAST_BATCH_MODEL) {
+        return GetTilingDataImpl<BatchMatMulV3BroadcastBasicTilingData>(tiling);
+    }
     return GetTilingDataImpl<BatchMatMulV3BasicTilingData>(tiling);
 }
 

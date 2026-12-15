@@ -457,6 +457,38 @@ protected:
         return GetTilingDataProcess(tilingData.matMulTilingData);
     };
 
+    virtual ge::graphStatus GetTilingDataProcess(BatchMatMulV3BroadcastBasicTilingData& tilingData) const
+    {
+        tilingData.batchDimAll = batchInfo_->batchC;
+        tilingData.biasBatchDimAll = batchInfo_->batchBias;
+        tilingData.aBatchDim0 = batchInfo_->batchA0;
+        tilingData.aBatchDim1 = batchInfo_->batchA1;
+        tilingData.aBatchDim2 = batchInfo_->batchA2;
+        tilingData.aBatchDim3 = batchInfo_->batchA3;
+        tilingData.bBatchDim0 = batchInfo_->batchB0;
+        tilingData.bBatchDim1 = batchInfo_->batchB1;
+        tilingData.bBatchDim2 = batchInfo_->batchB2;
+        tilingData.bBatchDim3 = batchInfo_->batchB3;
+        tilingData.cBatchDim0 = batchInfo_->batchC0;
+        tilingData.cBatchDim1 = batchInfo_->batchC1;
+        tilingData.cBatchDim2 = batchInfo_->batchC2;
+        tilingData.cBatchDim3 = batchInfo_->batchC3;
+        tilingData.broadcastAxisA = runInfo_.bmmRunInfo.broadcastAxisA;
+        tilingData.broadcastAxisB = runInfo_.bmmRunInfo.broadcastAxisB;
+        tilingData.iterBatchL1 = static_cast<uint32_t>(runInfo_.iterBatchL1);
+        tilingData.iterBatchL0 = static_cast<uint32_t>(runInfo_.iterBatchL0);
+        auto ret = GetTilingDataProcess(tilingData.matMulTilingData);
+        // 广播kernel的L1尺寸与L2 cache判定沿用baseM*stepM/baseN*stepN，保持下发值不变
+        tilingData.matMulTilingData.mL1 = static_cast<uint32_t>(
+            std::min(ops::CeilAlign(args_.mValue, BASIC_BLOCK_SIZE_16), runInfo_.baseM * runInfo_.stepM));
+        tilingData.matMulTilingData.nL1 = static_cast<uint32_t>(
+            std::min(ops::CeilAlign(args_.nValue, BASIC_BLOCK_SIZE_16), runInfo_.baseN * runInfo_.stepN));
+        tilingData.matMulTilingData.l2CacheDisable = SetDisableL2cache(
+            runInfo_.baseM * runInfo_.stepM, runInfo_.baseK * runInfo_.stepKa, runInfo_.baseK * runInfo_.stepKb,
+            runInfo_.baseN * runInfo_.stepN);
+        return ret;
+    };
+
     // MM基础API模板GetTilingDataProcess
     virtual ge::graphStatus GetTilingDataProcess(MatMulV3BasicTilingData& tilingData) const
     {
