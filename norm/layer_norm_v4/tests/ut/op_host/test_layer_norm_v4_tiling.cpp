@@ -2201,8 +2201,7 @@ TEST_F(LayerNormV4Tiling, layer_norm_v4_reduce_empty_rejects_zero_a_with_formal_
 {
     const auto result = RunLayerNormV4Tiling(0, 8, ge::DT_FLOAT, ge::DT_FLOAT);
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
-    EXPECT_FALSE(HasEZCode("EZ9999"));
-    EXPECT_FALSE(HasEZCode("EZ1008"));
+    EXPECT_TRUE(HasEZCode("EZ0015"));
     EXPECT_EQ(GetEZCodeCount(), 1);
 }
 
@@ -2210,9 +2209,7 @@ TEST_F(LayerNormV4Tiling, layer_norm_v4_reduce_empty_rejects_non_regbase_with_fo
 {
     const auto result = RunLayerNormV4Tiling(3, 0, ge::DT_FLOAT, ge::DT_FLOAT, false);
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
-    EXPECT_FALSE(HasEZCode("EZ9999"));
-    EXPECT_FALSE(HasEZCode("EZ1008"));
-    EXPECT_TRUE(HasEZCode("EZ1009"));
+    EXPECT_TRUE(HasEZCode("EZ0015"));
     EXPECT_EQ(GetEZCodeCount(), 1);
 }
 

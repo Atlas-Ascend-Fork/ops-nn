@@ -12,17 +12,12 @@
  * \file quantize_add_layer_norm_tiling.cpp
  * \brief
  */
+#include "../quantize_add_layer_norm_error_report.h"
 #include "quantize_add_layer_norm_tiling.h"
 #include "op_host/tiling_util.h"
 
 namespace optiling {
-// Tiling阶段框架契约类失败(框架对象为空/平台信息异常/策略失败)统一上报EZ1008, 不再生成EZ9999内部码
-static void ReportTilingStageError(const char* opName, const std::string& reason)
-{
-    const std::vector<const char*> msgKey = {"opName", "reason"};
-    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "QuantizeAddLayerNorm", reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
-}
+static constexpr auto& ReportTilingStageError = Ops::NN::ErrorReport::ReportQuantizeAddLayerNormError;
 
 static constexpr int64_t UB_RESERVED_BYTE = 256;
 static constexpr int64_t BLOCK_SIZE = 32;
@@ -61,8 +56,9 @@ bool CheckUbLimit(uint64_t ubSize, int32_t numCol, int64_t axis, int32_t dtSize)
 {
     uint32_t ubRequired = 0;
     OP_CHECK_IF(dtSize == 0,
-                ReportTilingStageError("QuantizeAddLayerNorm",
-                                       "the element size of the input dtype is 0; check the input dtype"),
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                    "QuantizeAddLayerNorm", "x1",
+                    "The input data type has a zero-byte element size. Use float16, bfloat16 or float32"),
                 return false);
     int32_t blockNum = BLOCK_SIZE / dtSize;
     int32_t numColAligned = CEIL_DIV(numCol, blockNum) * blockNum;
@@ -116,19 +112,18 @@ static bool GetAndSetAttrs(gert::TilingContext* context, int64_t& qdtype, int64_
         return false);
 
     const int64_t* qdtypePtr = attrs->GetInt(0);
-    OP_CHECK_IF(
-        nullptr == qdtypePtr,
-        ReportTilingStageError(
-            context->GetNodeName(),
-            "the required attr dtype is missing in the tiling context; check the attr registration on the node"),
-        return false);
+    OP_CHECK_IF(nullptr == qdtypePtr,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName() != nullptr ? context->GetNodeName() : "QuantizeAddLayerNorm", "dtype",
+                    "missing", "The required output data type attribute is missing. Set dtype, for example to DT_INT8"),
+                return false);
     qdtype = *qdtypePtr;
 
     const int64_t* axisPtr = attrs->GetInt(1);
     OP_CHECK_IF(nullptr == axisPtr,
                 ReportTilingStageError(
                     context->GetNodeName(),
-                    "the required attr axis is missing in the tiling context; check the attr registration on the node"),
+                    "the optional attr axis is missing in the tiling context; check the attr registration on the node"),
                 return false);
     axis = *axisPtr;
 
@@ -137,14 +132,14 @@ static bool GetAndSetAttrs(gert::TilingContext* context, int64_t& qdtype, int64_
         nullptr == epsPtr,
         ReportTilingStageError(
             context->GetNodeName(),
-            "the required attr epsilon is missing in the tiling context; check the attr registration on the node"),
+            "the optional attr epsilon is missing in the tiling context; check the attr registration on the node"),
         return false);
     eps = *epsPtr;
 
     const bool* enableAdditionalOutputPtr = attrs->GetBool(3);
     OP_CHECK_IF(
         nullptr == enableAdditionalOutputPtr,
-        ReportTilingStageError(context->GetNodeName(), "the required attr additional_output is missing in the tiling "
+        ReportTilingStageError(context->GetNodeName(), "the optional attr additional_output is missing in the tiling "
                                                        "context; check the attr registration on the node"),
         return false);
     enableAdditionalOutput = *enableAdditionalOutputPtr;

@@ -15,7 +15,7 @@
 
 #include "layer_norm_v4_tiling.h"
 #include "error_util.h"
-#include "../../norm_common/op_host/norm_error_report.h"
+#include "log/log.h"
 #include "exe_graph/runtime/shape.h"
 
 using namespace Ops::Base;
@@ -24,6 +24,12 @@ namespace optiling {
 static void ReportTilingStageError(const char* opName, const std::string& reason)
 {
     OP_LOGE(opName != nullptr ? opName : "LayerNormV4", "%s", reason.c_str());
+}
+
+static void ReportInvalidLayerNormV4Shape(const char* opName, uint64_t size, const char* reason)
+{
+    const char* name = opName != nullptr ? opName : "LayerNormV4";
+    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(name, "x", std::to_string(size).c_str(), reason);
 }
 
 constexpr size_t K_INPUT_IDX_X = 0;
@@ -94,12 +100,11 @@ ge::graphStatus LayerNormV4TilingBase::GetPlatformInfo()
 ge::graphStatus GetCommonShapeAttrsInfo(gert::TilingContext* context, uint64_t colSize, uint64_t rowSize,
                                         ParamsLayerNomrV4& commonParams)
 {
-    OP_CHECK_IF(
-        colSize <= 0,
-        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", std::to_string(colSize).c_str(),
-                                                  "colSize must be positive; the size of the non-normalized shape is "
-                                                  "invalid"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(colSize <= 0,
+                ReportInvalidLayerNormV4Shape(context->GetNodeName(), colSize,
+                                              "A dimension before the normalized axes is zero. "
+                                              "Use positive sizes for the non-normalized dimensions"),
+                return ge::GRAPH_FAILED);
     if (rowSize == 0) {
         const auto* compileInfo = context->GetCompileInfo<LayerNormV4CompileInfo>();
         OP_CHECK_IF(compileInfo == nullptr,
@@ -107,12 +112,13 @@ ge::graphStatus GetCommonShapeAttrsInfo(gert::TilingContext* context, uint64_t c
                         context->GetNodeName(),
                         "GetShapeAttrsInfo: compile info is null; cannot select the empty-reduction template"),
                     return ge::GRAPH_FAILED);
-        OP_CHECK_IF(!compileInfo->isRegBase,
-                    Ops::NN::ErrorReport::UnsupportedCapability(
-                        context->GetNodeName(),
-                        "zero reduction size is only supported on regbase platforms; the current SoC does not support "
-                        "empty-reduction LayerNormV4"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            !compileInfo->isRegBase,
+            ReportInvalidLayerNormV4Shape(
+                context->GetNodeName(), rowSize,
+                "This device cannot reduce a zero-sized normalized dimension. Use positive normalized dimensions "
+                "or a device that supports empty reductions"),
+            return ge::GRAPH_FAILED);
     }
 
     commonParams.colSize = colSize;

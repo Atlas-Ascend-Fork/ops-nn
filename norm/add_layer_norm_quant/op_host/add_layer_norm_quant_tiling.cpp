@@ -12,7 +12,7 @@
  * \file add_layer_norm_quant_tiling.cpp
  * \brief
  */
-#include "../../norm_common/op_host/norm_error_report.h"
+#include "log/log.h"
 #include <vector>
 #include "op_host/tiling_util.h"
 #include "add_layer_norm_quant_tiling.h"
@@ -304,8 +304,8 @@ static inline bool GetAttrs(gert::TilingContext* context, TilingDataT* tiling, b
 
     const char* qms = attrs->GetAttrPointer<char>(QUANT_MODE_IDX);
     OP_CHECK_IF(nullptr == qms,
-                Ops::NN::ErrorReport::TilingFailure(context->GetNodeName(),
-                                                    "Get required attr quantMode failed, tiling failed"),
+                OP_LOGE(context->GetNodeName(), "AddLayerNormQuant tiling could not read quant_mode. "
+                                                "Check the graph and operator package versions"),
                 return false);
     std::string quantModeStr = qms;
     isDynamicQuant = (quantModeStr == "dynamic");
@@ -683,11 +683,15 @@ static ge::graphStatus Tiling4AddLayerNormQuantMembase(gert::TilingContext* cont
     context->SetTilingKey(tilingKey);
 
     OP_CHECK_IF(tilingType == TILING_TYPE::SLICE_EXT,
-                Ops::NN::ErrorReport::UnsupportedCapability(
-                    context->GetNodeName(),
-                    "No supported UB tiling for reduction length=" + std::to_string(numCol) +
-                        ", dtypeBytes=" + std::to_string(dtSize) + ", availableUb=" + std::to_string(maxUbSize) +
-                        "; reduce the normalization dimension or use a supported implementation."),
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context->GetNodeName() != nullptr ? context->GetNodeName() : "AddLayerNormQuant", "x1 and x2",
+                    std::to_string(numCol).c_str(),
+                    ("The normalization length exceeds the device on-chip buffer limit for this data type. "
+                     "Element size is " +
+                     std::to_string(dtSize) + " bytes and available buffer is " + std::to_string(maxUbSize) +
+                     " bytes. Reduce the normalization length or use an "
+                     "implementation that supports it")
+                        .c_str()),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
@@ -852,14 +856,12 @@ inline ge::graphStatus GenSimplifiedKey4AddLayerNormQuant(gert::TilingContext* c
     errno_t err = strcat_s(simplifiedKey, DEST_MAX, simpleKeyTemp.c_str());
     OP_CHECK_IF((err != 0), OP_LOGE(context, "Error: strcat_s failed with error code %d.", err),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        strlen(simplifiedKey) > MAX_LEN_SIMPLIFIED_KEY,
-        Ops::NN::ErrorReport::TilingFailure(
-            context->GetNodeName(), "The generated simplifiedKey exceeds the internal max length: actual length=" +
-                                        std::to_string(strlen(simplifiedKey)) +
-                                        ", max length=" + std::to_string(MAX_LEN_SIMPLIFIED_KEY) +
-                                        "; internal simplified key generation overlength, not a user parameter error."),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(strlen(simplifiedKey) > MAX_LEN_SIMPLIFIED_KEY,
+                OP_LOGE(context->GetNodeName(),
+                        "AddLayerNormQuant tiling key length %zu exceeds the limit %zu. "
+                        "Check that the graph and CANN operator package versions match",
+                        strlen(simplifiedKey), static_cast<size_t>(MAX_LEN_SIMPLIFIED_KEY)),
+                return ge::GRAPH_FAILED);
     OP_LOGW("AddLayerNormQuant", "Finish AddLayerNormQuant genSimplifiedKey.");
     return ge::GRAPH_SUCCESS;
 }
