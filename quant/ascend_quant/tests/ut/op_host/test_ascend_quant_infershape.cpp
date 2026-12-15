@@ -158,26 +158,63 @@ TEST_F(AscendQuantProtoTest, infer_axis_type_with_nd)
     ASSERT_EQ(Ops::Base::ToString(*output_desc), Ops::Base::ToString(expected_output_shape));
 }
 
-TEST_F(AscendQuantProtoTest, AscendQuant_infer_datatype)
+TEST_F(AscendQuantProtoTest, AscendQuant_infer_datatype_missing_dst_type_uses_default)
 {
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("AscendQuant"), nullptr);
     auto data_type_func = gert::OpImplRegistry::GetInstance().GetOpImpl("AscendQuant")->infer_datatype;
-    if (data_type_func != nullptr) {
-        ge::DataType input_x_ref = ge::DT_FLOAT;
-        ge::DataType output_y_ref = ge::DT_INT8;
-        float input_attr_scale = 2.0;
-        float input_attr_offset = 1.0;
-        std::string input_attr_round_mode = "Round";
-        int32_t input_attr_dst_type = 2;
-        auto context_holder = gert::InferDataTypeContextFaker()
-                                  .IrInputNum(1)
-                                  .NodeIoNum(1, 1)
-                                  .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                                  .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
-                                  .InputDataTypes({&input_x_ref})
-                                  .OutputDataTypes({&output_y_ref})
-                                  .Build();
-        auto context = context_holder.GetContext<gert::InferDataTypeContext>();
-        ASSERT_NE(context, nullptr);
-    }
+    ASSERT_NE(data_type_func, nullptr);
+
+    ge::DataType input_x_ref = ge::DT_FLOAT;
+    // Seed the output dtype with DT_INT4 (not the expected DT_INT8), so the final assertion proves
+    // that infer_datatype actually wrote the output dtype instead of leaving the seed intact.
+    ge::DataType output_y_ref = ge::DT_INT4;
+    // dst_type is OPTIONAL in the op def; GE graph mode may omit it, then the default DT_INT8 must apply.
+    auto context_holder = gert::InferDataTypeContextFaker()
+                              .IrInputNum(1)
+                              .NodeIoNum(1, 1)
+                              .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(0, ge::DT_INT4, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .InputDataTypes({&input_x_ref})
+                              .OutputDataTypes({&output_y_ref})
+                              .NodeAttrs({{"scale", Ops::NN::AnyValue::CreateFrom<float>(2.0)},
+                                          {"offset", Ops::NN::AnyValue::CreateFrom<float>(1.0)}})
+                              .Build();
+    auto context = context_holder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_NE(context, nullptr);
+    context->SetOutputDataType(0, ge::DT_INT4);
+    ASSERT_EQ(context->GetOutputDataType(0), ge::DT_INT4);
+
+    EXPECT_EQ(data_type_func(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_INT8);
+}
+
+TEST_F(AscendQuantProtoTest, AscendQuant_infer_datatype_explicit_dst_type_is_honored)
+{
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("AscendQuant"), nullptr);
+    auto data_type_func = gert::OpImplRegistry::GetInstance().GetOpImpl("AscendQuant")->infer_datatype;
+    ASSERT_NE(data_type_func, nullptr);
+
+    ge::DataType input_x_ref = ge::DT_FLOAT;
+    // Seed with DT_INT8 (not DT_INT4) so the final assertion proves the explicit dst_type took effect.
+    ge::DataType output_y_ref = ge::DT_INT8;
+    auto context_holder = gert::InferDataTypeContextFaker()
+                              .IrInputNum(1)
+                              .NodeIoNum(1, 1)
+                              .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .InputDataTypes({&input_x_ref})
+                              .OutputDataTypes({&output_y_ref})
+                              .NodeAttrs({{"scale", Ops::NN::AnyValue::CreateFrom<float>(2.0)},
+                                          {"offset", Ops::NN::AnyValue::CreateFrom<float>(1.0)},
+                                          {"sqrt_mode", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                          {"round_mode", Ops::NN::AnyValue::CreateFrom<std::string>("Round")},
+                                          {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(ge::DT_INT4)}})
+                              .Build();
+    auto context = context_holder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_NE(context, nullptr);
+    context->SetOutputDataType(0, ge::DT_INT8);
+    ASSERT_EQ(context->GetOutputDataType(0), ge::DT_INT8);
+
+    EXPECT_EQ(data_type_func(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_INT4);
 }

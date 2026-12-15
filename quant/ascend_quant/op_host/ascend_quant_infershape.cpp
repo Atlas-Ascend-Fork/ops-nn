@@ -30,7 +30,9 @@ static ge::graphStatus InferDataTypeForAscendQuant(gert::InferDataTypeContext* c
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
 
     const int32_t* dstDtype = attrs->GetAttrPointer<int32_t>(ATTR_INDEX_OF_DST_TYPE);
-    ge::DataType outDtype = static_cast<ge::DataType>(*dstDtype);
+    // dst_type is OPTIONAL in the op def: GE graph mode allows it to be absent, and then the op def
+    // default (DT_INT8) applies. Fall back to it instead of dereferencing a null pointer.
+    const ge::DataType outDtype = (dstDtype == nullptr) ? ge::DT_INT8 : static_cast<ge::DataType>(*dstDtype);
     context->SetOutputDataType(0, outDtype);
     OP_LOGD(context->GetNodeName(), "End to do InferDataTypeForAscendQuant");
     return ge::GRAPH_SUCCESS;

@@ -38,6 +38,7 @@ constexpr size_t ATTR_OFFSET_INDEX = 1;
 constexpr size_t ATTR_SQRT_MODE_INDEX = 2;
 constexpr size_t ATTR_ROUND_MODE_INDEX = 3;
 constexpr size_t ATTR_DST_TYPE_INDEX = 4;
+constexpr int32_t DEFAULT_DST_TYPE = ge::DT_INT8;
 constexpr size_t OUTPUT_Y_INDEX = 0;
 
 constexpr size_t SYNC_WORKSPACE_SIZE = 0;
@@ -178,9 +179,10 @@ ge::graphStatus AscendQuantRegbase::CheckAttrs()
     const char* roundMode = attrs->GetAttrPointer<char>(ATTR_ROUND_MODE_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, roundMode);
     // get dstType
+    // dst_type is OPTIONAL in the op def (default DT_INT8); old graphs/IR may omit it.
+    // Keep tiling consistent with InferDataType by falling back to the op def default.
     const int32_t* dstType = attrs->GetAttrPointer<int32_t>(ATTR_DST_TYPE_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, dstType);
-    dstType_ = *dstType;
+    dstType_ = (dstType == nullptr) ? DEFAULT_DST_TYPE : *dstType;
 
     // check dstType and output dtype, must be same
     if (dstType_ != ge::DT_INT8 && dstType_ != ge::DT_INT4 && dstType_ != ge::DT_HIFLOAT8 &&

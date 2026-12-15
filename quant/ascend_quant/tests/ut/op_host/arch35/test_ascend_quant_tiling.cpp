@@ -41,13 +41,13 @@ protected:
 static void ExecuteTestCase(ge::DataType xDtype, ge::DataType yDtype, gert::StorageShape xShape,
                             gert::StorageShape yShape, float scale, float offset, bool sqrt_mode, string round_mode,
                             int64_t dst_type, int64_t expectTilingKey, string expectTilingData,
-                            ge::graphStatus status = ge::GRAPH_SUCCESS)
+                            ge::graphStatus status = ge::GRAPH_SUCCESS, bool hasDstType = true)
 {
     string compile_info_string = R"({
          "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
-                           "Intrinsic_fix_pipe_l0c2out": false, 
-                           "Intrinsic_data_move_l12ub": true, 
-                           "Intrinsic_data_move_l0c2ub": true, 
+                           "Intrinsic_fix_pipe_l0c2out": false,
+                           "Intrinsic_data_move_l12ub": true,
+                           "Intrinsic_data_move_l0c2ub": true,
                            "Intrinsic_data_move_out2l1_nd2nz": false,
                            "UB_SIZE": 253952, "L2_SIZE": 33554432, "L1_SIZE": 524288,
                            "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
@@ -93,6 +93,14 @@ static void ExecuteTestCase(ge::DataType xDtype, ge::DataType yDtype, gert::Stor
     auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
     ASSERT_NE(param, nullptr);
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs = {
+        {"scale", Ops::NN::AnyValue::CreateFrom<float>(scale)},
+        {"offset", Ops::NN::AnyValue::CreateFrom<float>(offset)},
+        {"sqrt_mode", Ops::NN::AnyValue::CreateFrom<bool>(sqrt_mode)},
+        {"round_mode", Ops::NN::AnyValue::CreateFrom<string>(round_mode)}};
+    if (hasDstType) {
+        attrs.emplace_back("dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(dst_type));
+    }
     auto holder = gert::TilingContextFaker()
                       .SetOpType(op_type)
                       .NodeIoNum(1, 1)
@@ -103,11 +111,7 @@ static void ExecuteTestCase(ge::DataType xDtype, ge::DataType yDtype, gert::Stor
                       .PlatformInfo(reinterpret_cast<char*>(&platform_info))
                       .NodeInputTd(0, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"scale", Ops::NN::AnyValue::CreateFrom<float>(scale)},
-                                  {"offset", Ops::NN::AnyValue::CreateFrom<float>(offset)},
-                                  {"sqrt_mode", Ops::NN::AnyValue::CreateFrom<bool>(sqrt_mode)},
-                                  {"round_mode", Ops::NN::AnyValue::CreateFrom<string>(round_mode)},
-                                  {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(dst_type)}})
+                      .NodeAttrs(attrs)
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -501,4 +505,22 @@ TEST_F(AscendQuantRegbaseTiling, test_tiling_hi8_invalid_round_mode)
     string expectTilingData = " ";
     ExecuteTestCase(xDtype, yDtype, xShape, yShape, scale, offset, sqrt_mode, round_mode, dst_type, expectTilingKey,
                     expectTilingData, ge::GRAPH_FAILED);
+}
+
+TEST_F(AscendQuantRegbaseTiling, test_tiling_missing_dst_type_uses_default)
+{
+    ge::DataType xDtype = ge::DT_FLOAT;
+    ge::DataType yDtype = ge::DT_INT8;
+    gert::StorageShape xShape = {{1, 64, 2, 64}, {1, 64, 2, 64}};
+    gert::StorageShape yShape = {{1, 64, 2, 64}, {1, 64, 2, 64}};
+    float scale = 2.0;
+    float offset = 1.0;
+    bool sqrt_mode = true;
+    string round_mode = "Round";
+    int64_t dst_type = static_cast<int64_t>(ge::DT_INT8);
+    int64_t expectTilingKey = 8;
+    string expectTilingData = "64 8192 128 128 128 0 4575657222490554368 ";
+    // dst_type is OPTIONAL; old graphs/IR may omit it, tiling must fall back to the op def default.
+    ExecuteTestCase(xDtype, yDtype, xShape, yShape, scale, offset, sqrt_mode, round_mode, dst_type, expectTilingKey,
+                    expectTilingData, ge::GRAPH_SUCCESS, false);
 }
