@@ -13,6 +13,7 @@
  * \brief
  */
 
+#include <cmath>
 #include <iostream>
 #include <vector>
 
@@ -156,6 +157,11 @@ namespace {
 // doutIsScalar is declared as ASCENDC_TPL_UINT_DECL(doutIsScalar, 1, UI_LIST, 0, ATTR_IS_TRUE), and UINT
 // params are encoded by their UI_LIST index: 0 -> index 0 (bit cleared), 1 -> index 1 (bit set).
 constexpr uint64_t SLG_DOUT_IS_SCALAR_MASK = 1UL << 16;
+// The scalars are written by tiling in the order sigma, negSigma, invertSigma, norm and are stored at the
+// tail of the broadcast tiling data.
+constexpr size_t SLG_SCALAR_NUM = 4;
+constexpr size_t SLG_SCALAR_INVERT_SIGMA_IDX = 2;
+constexpr size_t SLG_SCALAR_NORM_IDX = 3;
 } // namespace
 
 // Status-oriented helper: drives one SmoothL1LossGradV2 tiling invocation with independent per-port dtypes,
@@ -166,7 +172,7 @@ static void DoSmoothL1LossGradV2StatusCase(std::initializer_list<int64_t>& predi
                                            std::initializer_list<int64_t>& outputShape, ge::DataType predictDtype,
                                            ge::DataType labelDtype, ge::DataType doutDtype, ge::DataType outputDtype,
                                            const std::string& reduction, float sigma, ge::graphStatus expectedStatus,
-                                           uint64_t& outTilingKey)
+                                           uint64_t& outTilingKey, std::vector<float>* outScalars = nullptr)
 {
     fe::PlatFormInfos platFormInfo;
     map<string, string> socInfos;
@@ -233,6 +239,15 @@ static void DoSmoothL1LossGradV2StatusCase(std::initializer_list<int64_t>& predi
     EXPECT_EQ(tilingFunc(tilingContext), expectedStatus);
     if (expectedStatus == ge::GRAPH_SUCCESS) {
         outTilingKey = tilingContext->GetTilingKey();
+    }
+    if (expectedStatus == ge::GRAPH_SUCCESS && outScalars != nullptr) {
+        auto rawTilingData = tilingContext->GetRawTilingData();
+        const uint32_t* data = reinterpret_cast<const uint32_t*>(rawTilingData->GetData());
+        size_t dataNum = rawTilingData->GetDataSize() / sizeof(uint32_t);
+        ASSERT_GE(dataNum, SLG_SCALAR_NUM);
+        for (size_t i = 0; i < SLG_SCALAR_NUM; i++) {
+            outScalars->push_back(reinterpret_cast<const float&>(data[dataNum - SLG_SCALAR_NUM + i]));
+        }
     }
 }
 
@@ -348,9 +363,44 @@ TEST_F(SmoothL1LossGradV2Tiling, smooth_l1_loss_grad_v2_tiling_sigma_zero)
     std::initializer_list<int64_t> doutShape = {1, 1, 48};
     std::initializer_list<int64_t> outputShape = {2048, 1, 48};
     uint64_t tilingKey = 0;
+    std::vector<float> scalars;
     DoSmoothL1LossGradV2StatusCase(predictShape, labelShape, doutShape, outputShape, ge::DT_FLOAT, ge::DT_FLOAT,
-                                   ge::DT_FLOAT, ge::DT_FLOAT, "none", 0.0f, ge::GRAPH_SUCCESS, tilingKey);
+                                   ge::DT_FLOAT, ge::DT_FLOAT, "none", 0.0f, ge::GRAPH_SUCCESS, tilingKey, &scalars);
     EXPECT_EQ(tilingKey & SLG_DOUT_IS_SCALAR_MASK, 0U);
+    ASSERT_EQ(scalars.size(), SLG_SCALAR_NUM);
+    EXPECT_TRUE(std::isnan(scalars[SLG_SCALAR_INVERT_SIGMA_IDX]));
+}
+
+// 0 < sigma < 1e-6 is handled the same way as sigma = 0: invertSigma stays NaN (documented limitation).
+TEST_F(SmoothL1LossGradV2Tiling, smooth_l1_loss_grad_v2_tiling_tiny_sigma_nan_invert_sigma)
+{
+    std::initializer_list<int64_t> predictShape = {2048, 1, 48};
+    std::initializer_list<int64_t> labelShape = {2048, 1, 1};
+    std::initializer_list<int64_t> doutShape = {1, 1, 48};
+    std::initializer_list<int64_t> outputShape = {2048, 1, 48};
+    uint64_t tilingKey = 0;
+    std::vector<float> scalars;
+    DoSmoothL1LossGradV2StatusCase(predictShape, labelShape, doutShape, outputShape, ge::DT_FLOAT, ge::DT_FLOAT,
+                                   ge::DT_FLOAT, ge::DT_FLOAT, "mean", 5e-7f, ge::GRAPH_SUCCESS, tilingKey, &scalars);
+    EXPECT_EQ(tilingKey & SLG_DOUT_IS_SCALAR_MASK, 0U);
+    ASSERT_EQ(scalars.size(), SLG_SCALAR_NUM);
+    EXPECT_TRUE(std::isnan(scalars[SLG_SCALAR_INVERT_SIGMA_IDX]));
+}
+
+// reduction=mean with a broadcast predict: the scale factor is 1 / (element count of the broadcast output).
+TEST_F(SmoothL1LossGradV2Tiling, smooth_l1_loss_grad_v2_tiling_mean_cof_uses_broadcast_output_numel)
+{
+    std::initializer_list<int64_t> predictShape = {1, 4};
+    std::initializer_list<int64_t> labelShape = {300, 4};
+    std::initializer_list<int64_t> doutShape = {300, 4};
+    std::initializer_list<int64_t> outputShape = {300, 4};
+    uint64_t tilingKey = 0;
+    std::vector<float> scalars;
+    DoSmoothL1LossGradV2StatusCase(predictShape, labelShape, doutShape, outputShape, ge::DT_FLOAT, ge::DT_FLOAT,
+                                   ge::DT_FLOAT, ge::DT_FLOAT, "mean", 1.0f, ge::GRAPH_SUCCESS, tilingKey, &scalars);
+    EXPECT_EQ(tilingKey & SLG_DOUT_IS_SCALAR_MASK, 0U);
+    ASSERT_EQ(scalars.size(), SLG_SCALAR_NUM);
+    EXPECT_EQ(scalars[SLG_SCALAR_NORM_IDX], 1.0f / 1200.0f);
 }
 
 // scalar predict/label with reduction=mean: EnsureNotScalar maps the scalar to {1}, dimVal=1.

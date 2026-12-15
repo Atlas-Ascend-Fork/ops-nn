@@ -129,7 +129,7 @@ aclnnStatus aclnnSmoothL1LossBackward(
       <td class="tg-0pky">reduction（int64_t）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">指定要应用到输出的缩减，公式中的参数reduction。</td>
-      <td class="tg-0pky">支持0(none)|1(mean)|2(sum)。<br>'none'表示不应用缩减<br>'mean'表示输出的总和将除以输出中的元素数<br>'sum'表示输出将被求和</td>
+      <td class="tg-0pky">支持0(none)|1(mean)|2(sum)。<br>'none'表示不应用缩减<br>'mean'表示每个梯度元素除以gradInput的元素数<br>'sum'表示输出将被求和</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
@@ -277,7 +277,7 @@ aclnnStatus aclnnSmoothL1LossBackward(
 - 精度与特殊值：
     - FLOAT16、BFLOAT16输入在算子内部提升至FLOAT32计算后回写为输出数据类型。
     - 输入包含NaN/Inf时，输出按浮点语义传播。
-    - beta（sigma）为0时，当前实现在|x-y|<beta分段输出NaN，属已知缺陷（另行整改），此处仅如实记录，不构成使用承诺。
+    - 0<beta<1e-6时，仅|x-y|<beta的元素（含x=y）输出NaN，其余元素退化为sign语义；beta为0时整体退化为L1梯度，不产生NaN。其中x为self，y为target。
 
 ## 调用示例
 

@@ -45,7 +45,7 @@
 | dout      | 输入           | 梯度反向输入。                                                | BFLOAT16、FLOAT16、FLOAT32 | ND       |
 | gradient  | 输出           | 计算输出的梯度，shape为predict、label、dout做broadcast后的结果。 | BFLOAT16、FLOAT16、FLOAT32 | ND       |
 | sigma     | 可选属性       | L1与L2损失的分界阈值，默认值为1.0，必须是非负的。              | FLOAT32                  | -        |
-| reduction | 可选属性       | 指定要应用的缩减方式，默认值为"mean"，取值为"none"、"mean"、"sum"。对反向梯度：'mean'将每个梯度元素除以元素总数；'none'和'sum'不做额外缩放。 | STRING                   | -        |
+| reduction | 可选属性       | 指定要应用的缩减方式，默认值为"mean"，取值为"none"、"mean"、"sum"。对反向梯度：'mean'将每个梯度元素除以输出gradient的元素个数（即predict、label、dout做broadcast后的元素个数）；'none'和'sum'不做额外缩放。 | STRING                   | -        |
 
 ## 约束说明
 
