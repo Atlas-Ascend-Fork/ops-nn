@@ -14,7 +14,7 @@
  */
 #include <iostream>
 #include <limits>
-#include "../../norm_common/op_host/norm_error_report.h"
+#include "error_util.h"
 #include "op_host/tiling_util.h"
 #include "add_rms_norm_quant_tiling.h"
 
@@ -403,12 +403,10 @@ inline ge::graphStatus GenSimplifiedKey4AddRmsNormQuant(gert::TilingContext* con
     OP_CHECK_IF((err != 0), OP_LOGE(context, "Error: strcat_s failed with error code %d.", err),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(strlen(simplifiedKey) > MAX_LEN_SIMPLIFIED_KEY,
-                OP_LOGE(context->GetNodeName(), "%s",
-                        std::string("The generated simplifiedKey exceeds the internal max length: actual length=" +
-                                    std::to_string(strlen(simplifiedKey)) + " characters, max length=" +
-                                    std::to_string(MAX_LEN_SIMPLIFIED_KEY) + " characters" +
-                                    "; internal simplified key generation overlength, not a user parameter error.")
-                            .c_str()),
+                OPS_REPORT_VECTOR_INNER_ERR(context,
+                                            "length of simplifiedKey (%zu bytes) exceeds max allowed length "
+                                            "(%zu bytes), internal simplified key generation failed.",
+                                            strlen(simplifiedKey), MAX_LEN_SIMPLIFIED_KEY),
                 return ge::GRAPH_FAILED);
     OP_LOGW(context, "Finish AddRmsNormQuant genSimplifiedKey.");
     return ge::GRAPH_SUCCESS;

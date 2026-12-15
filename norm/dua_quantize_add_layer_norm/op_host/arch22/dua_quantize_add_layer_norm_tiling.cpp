@@ -200,7 +200,7 @@ static ge::graphStatus Tiling4DuaQuantizeAddLayerNorm(gert::TilingContext* conte
     OP_CHECK_IF(!(CheckUbLimit(ubSize, numLastDim, dataTypeSize)),
                 ReportTilingStageError(context->GetNodeName(),
                                        "the tiling requires more UB than the platform provides for the given "
-                                       "input; check the input size and the SoC"),
+                                       "input; reduce the last-dim size of x1 or check the SoC UB capacity"),
                 return ge::GRAPH_FAILED);
 
     SetTilingData(&tiling, numRow, numLastDim, numCore, nlFirstDimPerCore);

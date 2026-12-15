@@ -292,7 +292,8 @@ bool CalMixDtypeTiling(uint32_t& modeKey, uint64_t& rowFactor, uint64_t& ubFacto
         Ops::NN::ErrorReport::UnsupportedCapability(
             "RmsNorm", "Available UB=" + std::to_string(ubSize) + " bytes" +
                            " does not exceed fixed buffer requirement=" + std::to_string(notColBufSizeSum) + " bytes" +
-                           "; reduce the working set or select a supported platform/implementation.");
+                           "; check the SoC platform information or select a supported "
+                           "platform/implementation.");
         return false;
     }
     tmpCol = (tmpCol / BLOCK_ALIGN_NUM) * BLOCK_ALIGN_NUM;
@@ -357,12 +358,14 @@ static ge::graphStatus Tiling4RmsNorm(gert::TilingContext* context)
     OP_LOGD(context, " Tiling4RmsNorm");
     auto ptrCompileInfo = reinterpret_cast<const Tiling4RmsNormCompileInfo*>(context->GetCompileInfo());
     uint32_t numCore;
-    uint64_t ubSize;
+    uint64_t ubSize = 0;
     platform_ascendc::SocVersion curSocVersion;
     if (nullptr == ptrCompileInfo) {
         auto ascendc_platform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
         curSocVersion = ascendc_platform.GetSocVersion();
         numCore = ascendc_platform.GetCoreNumAiv();
+        // GetCoreMemSize 返回 void（CANN 9.3.0 tiling/platform/platform_ascendc.h :147），
+        // 无状态码可查，与全仓其余调用口径一致忽略返回值；此处仅保留 ubSize 显式初始化
         ascendc_platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     } else {
         numCore = ptrCompileInfo->totalCoreNum;
@@ -831,8 +834,10 @@ static ge::graphStatus Tiling4GemmaRmsNorm(gert::TilingContext* context)
 
     uint32_t numCore;
     uint32_t dataPerBlock;
-    uint64_t ubSize;
+    uint64_t ubSize = 0;
     setPlateCoreInfo(context, numCore, ubSize, curSocVersion);
+    OP_TILING_CHECK(ubSize <= UB_USED, OP_LOGE(context, "The UB size is smaller than the reserved space."),
+                    return ge::GRAPH_FAILED);
     ubSize = ubSize - UB_USED;
 
     uint32_t xDtypeKey = DTYPE_KEY_FP16;
