@@ -17,6 +17,7 @@
 #include "aclnn_kernels/common/op_error_check.h"
 #include "aclnn_kernels/contiguous.h"
 #include "common/inc/op_host/op_const_def_nn.h"
+#include "cube_util.h"
 #include "opdev/op_executor.h"
 #include "opdev/tensor_view_utils.h"
 
@@ -127,6 +128,10 @@ inline bool NeedCollapseQuantMatmulBroadcastBatch(const aclTensor* tensor, const
                                                   QuantMatmulBatchShapes& shapes)
 {
     if (tensor == nullptr || other == nullptr || out == nullptr) {
+        return false;
+    }
+    // Some tiling paths on other architectures require identical batch dimensions on both operands.
+    if (!IsNpuArch3510Series()) {
         return false;
     }
     const auto& shape = tensor->GetViewShape();
