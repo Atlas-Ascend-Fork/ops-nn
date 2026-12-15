@@ -115,10 +115,10 @@ static ge::graphStatus ForeachMinimumListTilingFunc(gert::TilingContext* context
         tiling->lastCoreElements = 0;
         context->SetBlockDim(1);
     } else {
-        tiling->perCoreElements = std::min(static_cast<int64_t>(65536), Ops::Base::CeilDiv(totalElements, coreNum));
+        tiling->perCoreElements = Ops::Base::CeilDiv(totalElements, coreNum);
         // 小数据量（totalElements < coreNum * 32）时保持未对齐的每核元素数，使 needCoreNum
         // 贴近 min(coreNum, totalElements)，避免对齐把核数压到 1 后单核按张量串行发起
-        // VF_CALL；大数据量时维持 32 对齐（warp 友好），行为不变。
+        // VF_CALL；大数据量时维持 32 对齐（warp 友好）。
         if (tiling->perCoreElements >= ALIGN_SIZE) {
             tiling->perCoreElements = Ops::Base::CeilAlign(tiling->perCoreElements, ALIGN_SIZE);
         }
@@ -130,6 +130,8 @@ static ge::graphStatus ForeachMinimumListTilingFunc(gert::TilingContext* context
                          " blocks, exceeding the tiling-data limit INT32_MAX")
                             .c_str()),
                     return ge::GRAPH_FAILED);
+        needCoreNum = std::max<int64_t>(needCoreNum, 1);
+        needCoreNum = std::min<int64_t>(needCoreNum, coreNum);
         tiling->needCoreNum = static_cast<int32_t>(needCoreNum);
         tiling->lastCoreElements = totalElements - tiling->perCoreElements * (needCoreNum - 1);
         context->SetBlockDim(static_cast<uint32_t>(needCoreNum));
