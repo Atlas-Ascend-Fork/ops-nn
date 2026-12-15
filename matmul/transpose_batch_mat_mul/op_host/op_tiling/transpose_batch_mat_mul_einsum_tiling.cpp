@@ -32,21 +32,38 @@ namespace {} // namespace
 namespace optiling {
 namespace transpose_batch_mat_mul {
 
-inline static ge::graphStatus CheckInputArgs(const gert::TilingContext* context)
+constexpr size_t INDEX_ENABLE_HF32 = 3;
+
+static bool IsHf32Enabled(const gert::TilingContext* context)
+{
+    const auto* attrs = context->GetAttrs();
+    if (attrs == nullptr || attrs->GetAttrNum() <= INDEX_ENABLE_HF32) {
+        return false;
+    }
+    const auto* enableHf32 = attrs->GetAttrPointer<bool>(INDEX_ENABLE_HF32);
+    return enableHf32 != nullptr && *enableHf32;
+}
+
+inline static ge::graphStatus CheckInputArgs(gert::TilingContext* context)
 {
     constexpr size_t INDEX_X1 = 0;
     constexpr size_t INDEX_X2 = 1;
     constexpr size_t INDEX_BIAS = 2;
     constexpr size_t INDEX_SCALE = 3;
-    constexpr size_t INDEX_ENABLE_HF32 = 3;
     constexpr size_t INDEX_BATCHSPLIT_FACTOR = 4;
     constexpr size_t ATTR_NUM = 5;
-    constexpr bool EINSUM_SUPPORT_ENABLE_HF32 = false;
     constexpr int32_t EINSUM_SUPPORT_BATCHSPLIT_FACTOR = 1;
-    OPS_CHECK_NULL_WITH_CONTEXT(context, context->GetInputDesc(INDEX_X1));
+    const auto* x1Desc = context->GetInputDesc(INDEX_X1);
+    const auto* x2Desc = context->GetInputDesc(INDEX_X2);
+    OPS_CHECK_NULL_WITH_CONTEXT(context, x1Desc);
     OPS_CHECK_NULL_WITH_CONTEXT(context, context->GetInputShape(INDEX_X1));
-    OPS_CHECK_NULL_WITH_CONTEXT(context, context->GetInputDesc(INDEX_X2));
+    OPS_CHECK_NULL_WITH_CONTEXT(context, x2Desc);
     OPS_CHECK_NULL_WITH_CONTEXT(context, context->GetInputShape(INDEX_X2));
+    const auto x1Format = ge::GetPrimaryFormat(x1Desc->GetStorageFormat());
+    const auto x2Format = ge::GetPrimaryFormat(x2Desc->GetStorageFormat());
+    OP_TILING_CHECK(x1Format != ge::FORMAT_ND || x2Format != ge::FORMAT_ND,
+                    OP_LOGI(context->GetNodeName(), "PpMatmulEinsum requires ND storage for x1 and x2."),
+                    return ge::GRAPH_FAILED);
     OP_TILING_CHECK((context->GetOptionalInputShape(INDEX_BIAS) != nullptr ||
                      context->GetOptionalInputShape(INDEX_SCALE) != nullptr),
                     OP_LOGI(context->GetNodeName(), "PpMatmulEinsum not support bias or scale."),
@@ -54,14 +71,24 @@ inline static ge::graphStatus CheckInputArgs(const gert::TilingContext* context)
     OPS_CHECK_NULL_WITH_CONTEXT(context, context->GetOutputDesc(0));
     auto attrs = context->GetAttrs();
     OPS_CHECK_NULL_WITH_CONTEXT(context, attrs);
-    if (attrs->GetAttrNum() >= ATTR_NUM) {
-        OP_TILING_CHECK((*(attrs->GetAttrPointer<bool>(INDEX_ENABLE_HF32)) != EINSUM_SUPPORT_ENABLE_HF32),
-                        OP_LOGI(context->GetNodeName(), "PpMatmulEinsum only support ENABLE_HF32=false."),
+    if (attrs->GetAttrNum() > INDEX_ENABLE_HF32) {
+        OPS_CHECK_NULL_WITH_CONTEXT(context, attrs->GetAttrPointer<bool>(INDEX_ENABLE_HF32));
+    }
+    if (IsHf32Enabled(context)) {
+        auto* platformInfo = context->GetPlatformInfo();
+        OPS_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+        const auto socVersion = platform_ascendc::PlatformAscendC(platformInfo).GetSocVersion();
+        OP_TILING_CHECK(socVersion != platform_ascendc::SocVersion::ASCEND910B ||
+                            x1Desc->GetDataType() != ge::DT_FLOAT || x2Desc->GetDataType() != ge::DT_FLOAT,
+                        OP_LOGI(context->GetNodeName(), "PpMatmulEinsum HF32 requires FP32 inputs on Ascend910B."),
                         return ge::GRAPH_FAILED);
-        OP_TILING_CHECK(
-            (*(attrs->GetAttrPointer<int32_t>(INDEX_BATCHSPLIT_FACTOR)) != EINSUM_SUPPORT_BATCHSPLIT_FACTOR),
-            OP_LOGI(context->GetNodeName(), "PpMatmulEinsum only support batch_split_factor=1."),
-            return ge::GRAPH_FAILED);
+    }
+    if (attrs->GetAttrNum() >= ATTR_NUM) {
+        const auto* batchSplitFactor = attrs->GetAttrPointer<int32_t>(INDEX_BATCHSPLIT_FACTOR);
+        OPS_CHECK_NULL_WITH_CONTEXT(context, batchSplitFactor);
+        OP_TILING_CHECK(*batchSplitFactor != EINSUM_SUPPORT_BATCHSPLIT_FACTOR,
+                        OP_LOGI(context->GetNodeName(), "PpMatmulEinsum only support batch_split_factor=1."),
+                        return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
 }
@@ -261,7 +288,8 @@ bool TransposeBatchMatMulEinsumTiling::GetTilingKey()
         return true;
     }
     uint64_t batchSplitMode = 0;
-    uint64_t ppMatmulMode = 1;
+    const uint64_t ppMatmulMode = IsHf32Enabled(context_) ? TRANSPOSE_BATCH_MAT_MUL_PP_MAT_MUL_EINSUM_MODE_HF32 :
+                                                            TRANSPOSE_BATCH_MAT_MUL_PP_MAT_MUL_EINSUM_MODE_TRUE;
     uint64_t tilingKey = GET_TPL_TILING_KEY(batchSplitMode, ppMatmulMode, matMulInfo_.transA, matMulInfo_.transB);
     ppMatmulDefaultTilingData_.tilingKey = tilingKey;
     OP_LOGI(context_->GetNodeName(), "tilingKey: %ld.", tilingKey);
@@ -270,7 +298,7 @@ bool TransposeBatchMatMulEinsumTiling::GetTilingKey()
 
 ge::graphStatus TransposeBatchMatMulEinsumTiling::PostTiling()
 {
-    PpMatmulTilingData tilingData;
+    PpMatmulTilingData tilingData{};
     size_t tilingDataSize = sizeof(PpMatmulTilingData);
     tilingData.batch = ppMatmulDefaultTilingData_.opShape.batchSize;
     tilingData.m = ppMatmulDefaultTilingData_.opShape.m;

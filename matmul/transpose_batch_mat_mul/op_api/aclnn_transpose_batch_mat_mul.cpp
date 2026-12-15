@@ -471,8 +471,9 @@ static const aclTensor* BuildTransposeBatchMatMulGraph(const aclTensor* x1, cons
     }
 
     // 构建matmul计算图
+    const bool enableHf32 = cubeMathType == USE_HF32 && x1->GetDataType() == DataType::DT_FLOAT;
     return l0op::TransposeBatchMatMul(reformX1, reformX2, contiguousBias, contiguousScale, perm_x1, perm_x2, perm_y,
-                                      cubeMathType == USE_HF32, batch_split_factor, executor);
+                                      enableHf32, batch_split_factor, executor);
 }
 
 static const aclTensor* BuildTransposeBatchMatMulWeightNzGraph(const aclTensor* x1, const aclTensor* x2,

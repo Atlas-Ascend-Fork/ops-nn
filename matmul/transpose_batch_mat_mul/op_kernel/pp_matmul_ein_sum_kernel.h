@@ -33,7 +33,7 @@ namespace PpMatMulNS {
 #if defined(__CCE_AICORE__) && __CCE_AICORE__ == 220 || \
     (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3003 || __NPU_ARCH__ == 3113))
 template <uint32_t SwizzleDirect, bool TA, bool TB, typename InDtype = half, typename OutDtype = half,
-          DataFormat FormatB = DataFormat::ND>
+          DataFormat FormatB = DataFormat::ND, bool EnableHf32 = false>
 class PpMatmulEinSum {
     using LocalTensor = AscendC::LocalTensor<InDtype>;
     template <DataFormat srcFormat = DataFormat::ND, DataFormat dstFormat = DataFormat::ND>
@@ -220,6 +220,15 @@ public:
 
     __aicore__ FORCE_INLINE void Process()
     {
+#if defined(__CCE_AICORE__) && __CCE_AICORE__ == 220
+        if constexpr (std::is_same_v<InDtype, float>) {
+            AscendC::SetHF32Mode(EnableHf32 ? AscendC::HF32Mode::ENABLE : AscendC::HF32Mode::DISABLE);
+            if constexpr (EnableHf32) {
+                // Match Matmul::SetHF32(true, 1): round to nearest, ties away from zero.
+                AscendC::SetHF32TransMode(AscendC::HF32TransMode::NEAREST_AWAY);
+            }
+        }
+#endif
         SetFlag<HardEvent::MTE1_MTE2>(EVENT_ID0);
         SetFlag<HardEvent::MTE1_MTE2>(EVENT_ID1);
         SetFlag<HardEvent::MTE1_MTE2>(EVENT_ID2);
@@ -480,6 +489,12 @@ public:
         WAIT_FLAG(MTE1, MTE2, EVENT_ID3);
         WAIT_FLAG(FIX, M, EVENT_ID0);
         PIPE_BARRIER(ALL);
+#if defined(__CCE_AICORE__) && __CCE_AICORE__ == 220
+        if constexpr (std::is_same_v<InDtype, float> && EnableHf32) {
+            AscendC::SetHF32TransMode(AscendC::HF32TransMode::NEAREST_EVEN);
+            AscendC::SetHF32Mode(AscendC::HF32Mode::DISABLE);
+        }
+#endif
     }
 
 private:
