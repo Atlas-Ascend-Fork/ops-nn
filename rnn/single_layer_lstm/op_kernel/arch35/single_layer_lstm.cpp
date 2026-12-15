@@ -246,7 +246,9 @@ extern "C" __global__ __aicore__ void single_layer_lstm(GM_ADDR x, GM_ADDR w, GM
             }
             SingleLayerLstmProj::CubeBoundary();
 #ifndef SINGLE_LAYER_LSTM_ONLY_PHASE_A
-            SingleLayerLstmFwd::CubeLoop<TIn>(wRec, hAllGM, base, L);
+            if (!L.vectorRecurrence) {
+                SingleLayerLstmFwd::CubeLoop<TIn>(wRec, hAllGM, base, L);
+            }
 #endif
             /* ONE MORE ROUND AT THE END OF EVERY BLOCK, AND IT IS NOT BOOKKEEPING. The next block's
              * phase A drains into the SAME VECOUT planes this block's last phase B round handed to
@@ -299,7 +301,7 @@ extern "C" __global__ __aicore__ void single_layer_lstm(GM_ADDR x, GM_ADDR w, GM
             /* wantCo is 1 unconditionally: `tanhc` is a declared output, and an output nobody writes
              * returns whatever was in the caller's buffer. */
             SingleLayerLstmFwd::VectorLoop<TIn>(stripe, base, igGM, h0GM, c0GM, hAllGM, cAllGM, storeGM, oTanhc, 1,
-                                                tilingData.logicalHiddenSize, L);
+                                                tilingData.logicalHiddenSize, L, biasGM, biasHhGM, hasBiasHh, wRec);
             AscendC::PipeBarrier<PIPE_ALL>();
             ScatterPlanes<TIn>(stripe, base, hAllGM, cAllGM, storeGM, oY, oH, oC, oI, oJ, oF, oO, L,
                                tilingData.seqLenMax);

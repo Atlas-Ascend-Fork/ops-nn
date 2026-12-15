@@ -384,6 +384,49 @@ TEST_F(SingleLayerLstmBudgetTest, every_batch_in_range_has_a_row_split) { CheckR
 
 TEST_F(SingleLayerLstmBudgetTest, the_block_walk_covers_every_row_exactly_once) { CheckBlockWalk(); }
 
+TEST_F(SingleLayerLstmBudgetTest, vector_recurrence_only_for_one_fp32_register_per_gate)
+{
+    namespace F = SingleLayerLstmFwd;
+    // 046 has logical H=57 padded to 64. Check the full block, tail and an empty second stripe.
+    const uint32_t rows = SingleLayerLstmBudget::PickRowChunk(55U, 64U, 26U, 8U, 4U);
+    ASSERT_GT(rows, 0U);
+    const uint32_t tail = 55U - ((55U - 1U) / rows) * rows;
+    for (uint32_t m : {rows, tail, 1U}) {
+        const F::Layout recurrent(55U, 64U, 26U, m, 4U);
+        EXPECT_TRUE(recurrent.vectorRecurrence);
+        EXPECT_EQ(recurrent.kChunk, 64U);
+        EXPECT_EQ(recurrent.kChunks, 1U);
+        EXPECT_EQ(recurrent.recWeightOff + 64U * 1024U, recurrent.ubBytes);
+        EXPECT_LE(recurrent.ubBytes, SingleLayerLstmCube::CAP_UB);
+        EXPECT_EQ(recurrent.gf, recurrent.gi + recurrent.plane * sizeof(float));
+        EXPECT_EQ(recurrent.gg, recurrent.gf + recurrent.plane * sizeof(float));
+        EXPECT_EQ(recurrent.go, recurrent.gg + recurrent.plane * sizeof(float));
+    }
+    for (uint32_t k : {32U, 40U, 56U, 64U, 72U, 96U, 128U, 136U, 8192U}) {
+        const F::Layout fp32(2U, k, 3U, 2U, 4U);
+        const F::Layout narrow(2U, k, 3U, 2U, 2U);
+        EXPECT_EQ(fp32.vectorRecurrence, k == 64U);
+        EXPECT_FALSE(narrow.vectorRecurrence);
+        EXPECT_EQ(narrow.recWeightOff, 0U);
+        EXPECT_EQ(fp32.kChunk, k > 128U ? 32U : k);
+        EXPECT_EQ(narrow.kChunk, fp32.kChunk);
+    }
+}
+
+TEST_F(SingleLayerLstmBudgetTest, vector_weight_cache_falls_back_to_cube_when_ub_is_full)
+{
+    // Both row tiles fit as a single N chunk, but only the smaller one can cache W_hh.
+    const SingleLayerLstmFwd::Layout fits(512U, 64U, 26U, 84U, 4U);
+    const SingleLayerLstmFwd::Layout fallback(512U, 64U, 26U, 86U, 4U);
+    EXPECT_TRUE(fits.vectorRecurrence);
+    EXPECT_LE(fits.ubBytes, SingleLayerLstmCube::CAP_UB);
+    EXPECT_EQ(fallback.nChunks, 1U);
+    EXPECT_FALSE(fallback.vectorRecurrence);
+    EXPECT_EQ(fallback.recWeightOff, 0U);
+    EXPECT_GT(fallback.ubBytes + 64U * 1024U, SingleLayerLstmCube::CAP_UB);
+    EXPECT_TRUE(SingleLayerLstmBudget::RecurrenceFits(512U, 64U, 26U, 86U, 4U));
+}
+
 TEST_F(SingleLayerLstmBudgetTest, compensated_projection_budget_includes_all_scratch_planes)
 {
     namespace C = SingleLayerLstmCube;

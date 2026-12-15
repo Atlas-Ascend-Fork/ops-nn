@@ -53,6 +53,8 @@ constexpr uint32_t C0F = SingleLayerLstmCube::C0_BYTES / sizeof(float); // 8 for
  * C0F, because SingleLayerLstmVec::TanhVec's Compares call is contractually a whole number of repeats and it reads
  * and writes over the rounded length. Padding costs 16 planes x at most 63 floats. */
 constexpr uint32_t VEC_REPEAT_ELEMS = 256U / sizeof(float);
+constexpr uint32_t REC_FMA_LANES = 4U;
+constexpr uint32_t REC_WEIGHT_ELEMS = VEC_REPEAT_ELEMS * GATES * VEC_REPEAT_ELEMS;
 
 /* fp32 planes the recurrence epilogue holds at once. EVERY ONE OF THEM IS [rowsMax, nChunk] -- the
  * vector half is tiled on the same H axis the cube is, so none of them grows with hidden_size:
@@ -284,6 +286,8 @@ struct Layout {
     bool aResident, wResident;
     uint32_t bOff[GATES], cOff[GATES], l1Bytes;
     uint32_t cub[GATES];
+    bool vectorRecurrence; // Shared by Cube and both vector subcores, including an empty stripe.
+    uint32_t recWeightOff;
     uint32_t gi, gf, gg, go, cc, hh, co, t1, t2, t3, t4, msk, ubBytes;
     /* Narrow staging for the outputs, held at the CALLER's width. Every output is computed in fp32
      * and narrowed on the way to GM, so these two carry a Cast result and nothing else. At
@@ -451,6 +455,11 @@ struct Layout {
         msk = ub.TakeT<uint8_t>(mskElems);
         nbuf = ub.TakeT<uint8_t>(plane * inBytes);
         nzero = ub.TakeT<uint8_t>(plane * inBytes);
+        // One FP32 register per gate covers the full padded row. Cache W_hh once per stripe.
+        // Leave the original Cube tiling intact when the additional 64 KiB would exceed UB.
+        vectorRecurrence = inBytes == sizeof(float) && hid == VEC_REPEAT_ELEMS && nChunks == 1U &&
+                           ub.cur + REC_WEIGHT_ELEMS * sizeof(float) <= SingleLayerLstmCube::CAP_UB;
+        recWeightOff = vectorRecurrence ? ub.TakeT<float>(REC_WEIGHT_ELEMS) : 0U;
         const uint32_t recurBytes = ub.cur;
 
         /* The widening staging starts at UB offset 0 and overlaps the recurrence planes on purpose: it
