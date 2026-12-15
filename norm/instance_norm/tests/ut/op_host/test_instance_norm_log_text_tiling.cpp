@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 #include "exe_graph/runtime/storage_format.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "exe_graph/runtime/storage_shape.h"
 #include "kernel_run_context_facker.h"
 #include "platform/platform_infos_def.h"
@@ -153,4 +154,39 @@ TEST(InstanceNormLogTextTiling, ara_welford_is_not_capable_when_ub_cannot_hold_f
     optiling::InstanceNormARAWelfordTiling tiling(holder.GetContext<gert::TilingContext>());
 
     EXPECT_EQ(tiling.DoTiling(), ge::GRAPH_PARAM_INVALID);
+}
+
+TEST(InstanceNormLogTextTiling, unsupported_soc_reports_supported_products)
+{
+    PlatformFixture fixture("196608");
+    optiling::InstanceNormCompileInfo compileInfo{};
+    auto x = MakeShape({1, 1, 8, 64});
+    auto gamma = MakeShape({64});
+    auto beta = MakeShape({64});
+    auto y = MakeShape({1, 1, 8, 64});
+    auto mean = MakeShape({1, 1, 1, 64});
+    auto variance = MakeShape({1, 1, 1, 64});
+    auto data = gert::TilingData::CreateCap(4096);
+    auto holder = MakeTilingContext(fixture, &compileInfo, x, gamma, beta, y, mean, variance, ge::DT_FLOAT,
+                                    ge::FORMAT_NHWC, "NHWC", data.get());
+    auto* context = holder.GetContext<gert::TilingContext>();
+    std::map<std::string, std::string> version = {{"NpuArch", "2201"}};
+    context->GetPlatformInfo()->SetPlatformRes("version", version);
+
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl(OP_TYPE);
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling, nullptr);
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+    EXPECT_EQ(impl->tiling(context), ge::GRAPH_FAILED);
+
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ3002");
+    EXPECT_NE(errors[0].error_message.find("Use an Ascend 950PR or 950DT product"), std::string::npos);
+    EXPECT_FALSE(errors[0].possible_cause.empty());
+    EXPECT_NE(errors[0].possible_cause, "N/A");
+    EXPECT_FALSE(errors[0].solution.empty());
+    EXPECT_NE(errors[0].solution, "N/A");
 }

@@ -61,21 +61,6 @@ aclTensor* BroadCastTensor(const op::Shape dstShape, const aclTensor* src, aclOp
 
 using namespace op;
 
-namespace {
-// aclnn op_api层空指针失败出口统一上报EZ1011(nnopbase注册码, Arglist={functionName,paraName})。
-// op_api编译单元带-DOP_LOG_LIBOPAPI_ONLY, log/log.h内OP_LOGE_WITHOUT_REPORT(opName版)不可见,
-// 日志走始终可见的OP_LOGE_LIBOPAPI_REPORT。
-void ReportNullPointerError(const char* functionName, const char* paraName)
-{
-    std::string funcName = functionName;
-    std::string paramName = paraName;
-    std::string msg = funcName + " failed because " + paramName + " cannot be a NULL pointer.";
-    OP_LOGE_LIBOPAPI_REPORT(funcName.c_str(), "%s", msg.c_str());
-    const std::vector<const char*> msgKey = {"functionName", "paraName"};
-    const std::vector<const char*> msgValue = {funcName.c_str(), paramName.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1011", msgKey, msgValue);
-}
-} // namespace
 static const std::initializer_list<op::DataType> DTYPE_SUPPORT_910_LIST = {op::DataType::DT_FLOAT,
                                                                            op::DataType::DT_FLOAT16};
 static const std::initializer_list<op::DataType> DTYPE_SUPPORT_910B_LIST = {
@@ -95,12 +80,13 @@ static inline bool IsSocVersion950(void) { return GetCurrentPlatformInfo().GetSo
 static bool CheckNotNull(const aclTensor* input, const aclTensor* mean, const aclTensor* invstd,
                          const aclTensor* counts, const aclTensor* meanAll, const aclTensor* invstdAll)
 {
-    OP_CHECK(input != nullptr, ReportNullPointerError(__func__, "input"), return false);
-    OP_CHECK(mean != nullptr, ReportNullPointerError(__func__, "mean"), return false);
-    OP_CHECK(invstd != nullptr, ReportNullPointerError(__func__, "invstd"), return false);
-    OP_CHECK(counts != nullptr, ReportNullPointerError(__func__, "counts"), return false);
-    OP_CHECK(meanAll != nullptr, ReportNullPointerError(__func__, "meanAll"), return false);
-    OP_CHECK(invstdAll != nullptr, ReportNullPointerError(__func__, "invstdAll"), return false);
+    constexpr const char* apiName = "aclnnBatchNormGatherStatsWithCountsGetWorkspaceSize";
+    OP_CHECK(input != nullptr, OP_LOGE_WITH_INVALID_INPUT(apiName, "input"), return false);
+    OP_CHECK(mean != nullptr, OP_LOGE_WITH_INVALID_INPUT(apiName, "mean"), return false);
+    OP_CHECK(invstd != nullptr, OP_LOGE_WITH_INVALID_INPUT(apiName, "invstd"), return false);
+    OP_CHECK(counts != nullptr, OP_LOGE_WITH_INVALID_INPUT(apiName, "counts"), return false);
+    OP_CHECK(meanAll != nullptr, OP_LOGE_WITH_INVALID_INPUT(apiName, "meanAll"), return false);
+    OP_CHECK(invstdAll != nullptr, OP_LOGE_WITH_INVALID_INPUT(apiName, "invstdAll"), return false);
     return true;
 }
 

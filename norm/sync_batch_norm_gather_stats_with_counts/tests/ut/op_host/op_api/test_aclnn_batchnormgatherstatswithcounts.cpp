@@ -11,7 +11,7 @@
 #include <array>
 #include <vector>
 
-#include "../../../op_host/op_api/aclnn_batch_norm_gather_stats_with_counts.h"
+#include "../../../../op_host/op_api/aclnn_batch_norm_gather_stats_with_counts.h"
 
 #include "op_api_ut_common/array_desc.h"
 #include "op_api_ut_common/inner/types.h"
@@ -600,6 +600,25 @@ TEST_F(l2BatchNormGatherStatsWithCountsTest, l2_batch_norm_gather_stats_with_cou
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_NULLPTR);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    size_t requiredParamErrors = 0;
+    for (const auto& error : errors) {
+        if (error.error_id == nullptr) {
+            continue;
+        }
+        EXPECT_STRNE(error.error_id.get(), "EZ1011");
+        if (std::string(error.error_id.get()) == "EZ0004") {
+            ++requiredParamErrors;
+            ASSERT_NE(error.error_message, nullptr);
+            EXPECT_NE(
+                std::string(error.error_message.get()).find("aclnnBatchNormGatherStatsWithCountsGetWorkspaceSize"),
+                std::string::npos);
+            EXPECT_NE(std::string(error.error_message.get()).find("Parameter input "), std::string::npos);
+            ASSERT_NE(error.solution, nullptr);
+            EXPECT_NE(std::string(error.solution.get()).find("parameters of the operator"), std::string::npos);
+        }
+    }
+    EXPECT_EQ(requiredParamErrors, 1U);
 }
 // namespace error_message
 

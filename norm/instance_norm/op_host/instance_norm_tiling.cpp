@@ -21,12 +21,12 @@ static ge::graphStatus Tiling4InstanceNorm(gert::TilingContext* context)
     if (Ops::NN::OpTiling::IsRegbaseSocVersion(context)) {
         return Ops::NN::Optiling::TilingRegistry::GetInstance().DoTilingImpl(context);
     }
-    // 当前 SoC 能力不支持：按已注册执行类语义码 EZ1009 正式上报（Arglist: opName, reason）
-    const std::string msgOpName = std::string(context->GetNodeName());
-    OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "InstanceNorm is not supported on the current chip!");
-    REPORT_PREDEFINED_ERR_MSG(
-        "EZ1009", (std::vector<const char*>{"opName", "reason"}),
-        (std::vector<const char*>{msgOpName.c_str(), "InstanceNorm is not supported on the current chip"}));
+    constexpr const char*
+        reason = "InstanceNorm is unsupported on the current chip. Use an Ascend 950PR or 950DT product";
+    OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "%s", reason);
+    const std::vector<const char*> keys = {"optype", "opskernel", "reason"};
+    const std::vector<const char*> values = {"InstanceNorm", "AiCore", reason};
+    REPORT_PREDEFINED_ERR_MSG("EZ3002", keys, values);
     return ge::GRAPH_FAILED;
 }
 
