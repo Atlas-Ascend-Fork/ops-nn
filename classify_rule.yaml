@@ -14,6 +14,10 @@ common@ops-nn:
         - ops/ops-nn/docs/zh/op_api_list.md
         - ops/ops-nn/docs/en/op_api_list.md
         - ops/ops-nn/docs/zh/menu_aclnn_api.md
+        - ops/ops-nn/docs/zh/torch_api_list.md
+        - ops/ops-nn/docs/en/torch_api_list.md
+        - ops/ops-nn/docs/zh/menu_torch_api.md
+        - ops/ops-nn/docs/en/menu_torch_api.md
       opensource_style: null
       kernel_style: null
     unrelease:
@@ -2274,6 +2278,10 @@ VC1@ops-nn:
         - ops/ops-nn/quant/quant_common/
         - ops/ops-nn/quant/quantize/
         - ops/ops-nn/quant/ascend_anti_quant_v2/
+        - ops/ops-nn/quant/dynamic_block_mx_quant/
+        - ops/ops-nn/quant/__init__.py
+        - ops/ops-nn/torch_extension/setup.py
+        - ops/ops-nn/torch_extension/cann_ops_nn/ops/quant/
         - ops/ops-nn/index/quant_update_scatter/
         - ops/ops-nn/index/sparse_slice/
       opensource_style: null
