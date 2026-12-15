@@ -27,11 +27,10 @@ namespace optiling {
 namespace {
 ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {
-        opName, "Operator tiling execution failed. Preserve the execution logs and contact operator support."};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    OP_LOGE(opName,
+            "%s. Please check that the CANN package, driver and operator binary match the device; if the issue "
+            "persists, collect the operator logs and contact technical support.",
+            reason.c_str());
     return ge::GRAPH_FAILED;
 }
 } // namespace
@@ -94,7 +93,8 @@ ge::graphStatus EmbeddingBagRegBaseTiling::GetPlatformInfo()
     auto aivNum = ascendcPlatform.GetCoreNumAiv();
     ubSize_ -= DCACHE_SIZE;
     if (aivNum <= 0) {
-        return ReportTilingFailure(opName, "fail to get coreNum, aivNum is " + std::to_string(aivNum));
+        return ReportTilingFailure(
+            opName, "fail to get coreNum, aivNum is " + std::to_string(aivNum) + ", expected greater than 0");
     }
     totalCoreNum_ = aivNum;
     auto npuArch = ascendcPlatform.GetCurNpuArch();
@@ -107,7 +107,7 @@ ge::graphStatus EmbeddingBagRegBaseTiling::GetShapeAttrsInfo()
 {
     auto weight = context_->GetInputShape(WEIGHT_IDX);
     if (weight == nullptr) {
-        OP_LOGE_WITH_INVALID_INPUT(opName, "weight");
+        OP_LOGE_WITH_INVALID_INPUT(opName, "weight shape");
         return ge::GRAPH_FAILED;
     }
     auto weightShape = weight->GetStorageShape();
@@ -129,12 +129,14 @@ ge::graphStatus EmbeddingBagRegBaseTiling::GetShapeAttrsInfo()
 
     auto indices = context_->GetInputShape(INDICES_IDX);
     if (indices == nullptr) {
-        OP_LOGE_WITH_INVALID_INPUT(opName, "indices");
+        OP_LOGE_WITH_INVALID_INPUT(opName, "indices shape");
         return ge::GRAPH_FAILED;
     }
     auto indiceShape = indices->GetStorageShape();
     if (indiceShape.GetDimNum() != 1 && indiceShape.GetDimNum() != DIM_TWO) {
-        return ReportTilingFailure(opName, "indices must be 1D or 2D");
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(opName, "indices", std::to_string(indiceShape.GetDimNum()).c_str(),
+                                                 "1D or 2D");
+        return ge::GRAPH_FAILED;
     }
     indicesNumel_ = indiceShape.GetShapeSize();
 
@@ -147,10 +149,18 @@ ge::graphStatus EmbeddingBagRegBaseTiling::GetShapeAttrsInfo()
     indicesTypeSize_ = ge::GetSizeByDataType(indicesType_);
 
     auto offsets = context_->GetInputShape(OFFSETS_IDX);
+    if (offsets == nullptr && indiceShape.GetDimNum() != DIM_TWO) {
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+            opName, "offsets",
+            "The offsets input is required when indices is 1D. Please provide offsets or use 2D indices.");
+        return ge::GRAPH_FAILED;
+    }
     if (offsets != nullptr) {
         auto offsetsShape = offsets->GetStorageShape();
         if (offsetsShape.GetDimNum() > 1) {
-            return ReportTilingFailure(opName, "offsets must be 1D");
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(opName, "offsets",
+                                                     std::to_string(offsetsShape.GetDimNum()).c_str(), "1D");
+            return ge::GRAPH_FAILED;
         }
         offsetsNum_ = offsetsShape.GetShapeSize();
 
@@ -172,18 +182,27 @@ ge::graphStatus EmbeddingBagRegBaseTiling::GetShapeAttrsInfo()
     if (sampleWeight != nullptr) {
         auto sampleWeightShape = sampleWeight->GetStorageShape();
         if (sampleWeightShape.GetDimNum() < 1 || sampleWeightShape.GetDimNum() > DIM_TWO) {
-            return ReportTilingFailure(opName, "per_sample_weights must be 1D or 2D");
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(opName, "per_sample_weights",
+                                                     std::to_string(sampleWeightShape.GetDimNum()).c_str(), "1D or 2D");
+            return ge::GRAPH_FAILED;
         }
         auto sampleWeightDesc = context_->GetOptionalInputDesc(PER_SAMPLE_WEIGHT_IDX);
         if (sampleWeightDesc == nullptr) {
             return ReportTilingFailure(opName, "per_sample_weights desc is null");
         }
         if (sampleWeightDesc->GetDataType() != weightType) {
-            return ReportTilingFailure(opName, "per_sample_weights must have the same dtype as weight");
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                opName, "per_sample_weights",
+                std::to_string(static_cast<int32_t>(sampleWeightDesc->GetDataType())).c_str(),
+                "must have the same dtype as weight");
+            return ge::GRAPH_FAILED;
         }
         sampleWeightNum_ = sampleWeightShape.GetShapeSize();
         if (sampleWeightNum_ != indicesNumel_) {
-            return ReportTilingFailure(opName, "per_sample_weights must have the same number of elements as indices");
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "per_sample_weights",
+                                                  std::to_string(sampleWeightNum_).c_str(),
+                                                  "must have the same number of elements as indices");
+            return ge::GRAPH_FAILED;
         }
         isNeedSampleWeight_ = 1;
     }
@@ -192,7 +211,10 @@ ge::graphStatus EmbeddingBagRegBaseTiling::GetShapeAttrsInfo()
         return ReportTilingFailure(opName, "output desc of y is null");
     }
     if (yDesc->GetDataType() != weightType) {
-        return ReportTilingFailure(opName, "y must have the same dtype as weight");
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(opName, "y",
+                                              std::to_string(static_cast<int32_t>(yDesc->GetDataType())).c_str(),
+                                              "must have the same dtype as weight");
+        return ge::GRAPH_FAILED;
     }
 
     auto attrs = context_->GetAttrs();
@@ -206,7 +228,8 @@ ge::graphStatus EmbeddingBagRegBaseTiling::GetShapeAttrsInfo()
     const std::string modeStr = std::string(modePtr);
     std::map<std::string, int64_t> modeMap = {{"sum", MDOE_SUM}, {"mean", MDOE_MEAN}, {"max", MDOE_MAX}};
     if (modeMap.find(modeStr) == modeMap.end()) {
-        return ReportTilingFailure(opName, "mode should be one of [sum, mean, max]");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "mode", modeStr.c_str(), "should be one of [sum, mean, max]");
+        return ge::GRAPH_FAILED;
     }
     mode_ = modeMap[modeStr];
     if (mode_ != MDOE_SUM) {
@@ -221,7 +244,8 @@ ge::graphStatus EmbeddingBagRegBaseTiling::GetShapeAttrsInfo()
 
     auto paddingIdxPtr = attrs->GetAttrPointer<int64_t>(ATTR_PADD_INDEX);
     if (paddingIdxPtr == nullptr) {
-        return ReportTilingFailure(opName, "attr padding_idx is null");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(opName, "padding_idx", "required parameter padding_idx is missing");
+        return ge::GRAPH_FAILED;
     }
     paddingIdx_ = *paddingIdxPtr;
 
@@ -532,7 +556,7 @@ void EmbeddingBagRegBaseTiling::SetTilingData()
 
 void EmbeddingBagRegBaseTiling::TilingDataPrint() const
 {
-    OP_LOGD(context_->GetNodeName(), "start print             ");
+    OP_LOGD(context_->GetNodeName(), "start print EmbeddingBag tiling data");
     OP_LOGD(context_->GetNodeName(), "usedCoreNum_:              %ld", usedCoreNum_);
     OP_LOGD(context_->GetNodeName(), "embeddingDim_:             %ld", embeddingDim_);
     OP_LOGD(context_->GetNodeName(), "indiceSize_:               %ld", indiceSize_);

@@ -63,7 +63,7 @@ ge::graphStatus EmbeddingNoContiguousTiling::GetPlatformInfo()
         (totalCoreNum_ <= 0 || ubSize_ <= 0),
         OP_LOGE(
             opName_,
-            "coreNum and ubSize should not be smaller than 0, but got coreNum [%ld] and ubSize [%ld], please check.",
+            "coreNum and ubSize should be greater than 0, but got coreNum [%ld] and ubSize [%ld] bytes, please check.",
             totalCoreNum_, ubSize_),
         return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
@@ -166,9 +166,9 @@ ge::graphStatus EmbeddingNoContiguousTiling::CheckInAndOutDtype()
         return ge::GRAPH_FAILED;
     }
     xDtypeSize_ = ge::GetSizeByDataType(xDtype_);
-    OP_CHECK_IF(xDtypeSize_ <= 0, OP_LOGE(opName_, "get xDtypeSize fail"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(xDtypeSize_ <= 0, OP_LOGE(opName_, "Get xDtypeSize failed"), return ge::GRAPH_FAILED);
     indicesDtypeSize_ = ge::GetSizeByDataType(indicesDtype_);
-    OP_CHECK_IF(indicesDtypeSize_ <= 0, OP_LOGE(opName_, "get indexDtypeSize fail"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(indicesDtypeSize_ <= 0, OP_LOGE(opName_, "Get indexDtypeSize failed"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

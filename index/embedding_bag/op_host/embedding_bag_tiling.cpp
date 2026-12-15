@@ -29,11 +29,10 @@ namespace optiling {
 namespace {
 ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"opName", "reason"};
-    const std::vector<const char*> values = {
-        opName, "Operator tiling execution failed. Preserve the execution logs and contact operator support."};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    OP_LOGE(opName,
+            "%s. Please check that the CANN package, driver and operator binary match the device; if the issue "
+            "persists, collect the operator logs and contact technical support.",
+            reason.c_str());
     return ge::GRAPH_FAILED;
 }
 } // namespace
@@ -318,16 +317,20 @@ ge::graphStatus TilingPrepareForEmbeddingBag(gert::TilingParseContext* context)
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ubSizePlatForm = static_cast<int64_t>(ubSizePlatForm);
     if (compileInfo->ubSizePlatForm <= 0) {
-        return ReportTilingFailure(context->GetNodeName(), "Failed to get ub size");
+        return ReportTilingFailure(context->GetNodeName(), "Failed to get ub size, ubSizePlatForm is " +
+                                                               std::to_string(compileInfo->ubSizePlatForm) +
+                                                               ", which should be greater than 0");
     }
-    OP_LOGD(context->GetNodeName(), "ub_size_platform is %lu", compileInfo->ubSizePlatForm);
+    OP_LOGD(context->GetNodeName(), "ub_size_platform is %lu bytes", compileInfo->ubSizePlatForm);
     compileInfo->sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     if (compileInfo->sysWorkspaceSize < 0) {
-        return ReportTilingFailure(context->GetNodeName(), "sysWorkspaceSize should be greater than or equal to zero");
+        return ReportTilingFailure(context->GetNodeName(), "sysWorkspaceSize is " +
+                                                               std::to_string(compileInfo->sysWorkspaceSize) +
+                                                               ", which should be greater than or equal to zero");
     }
     uint64_t totalUbSize = 0;
     platformInfo->GetLocalMemSize(fe::LocalMemType::UB, totalUbSize);
-    OP_LOGD(context->GetNodeName(), "total ub size is %lu", totalUbSize);
+    OP_LOGD(context->GetNodeName(), "total ub size is %lu bytes", totalUbSize);
     OP_LOGD(context->GetNodeName(), "Tiling prepare for EmbeddingBag end");
     return ge::GRAPH_SUCCESS;
 }

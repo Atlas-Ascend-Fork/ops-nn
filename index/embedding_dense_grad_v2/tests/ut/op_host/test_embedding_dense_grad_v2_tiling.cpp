@@ -28,6 +28,144 @@
 #include "ut_op_util.h"
 #include "ut_op_common.h"
 #include "platform/platform_infos_def.h"
+#include <cstdarg>
+#include <cstdio>
+namespace errmsg_capture {
+struct ReportedError {
+    std::string code;
+    std::vector<std::string> keys;
+    std::vector<std::string> values;
+    std::string message;
+};
+
+inline bool& Enabled()
+{
+    static bool enabled = false;
+    return enabled;
+}
+
+inline std::vector<ReportedError>& Store()
+{
+    static std::vector<ReportedError> store;
+    return store;
+}
+} // namespace errmsg_capture
+
+// Test-side definitions that take precedence over the weak liberror_manager symbols. While a capture is enabled,
+// every report is recorded with its error code, keys, values and message, so assertions do not depend on the
+// toolkit error registry. Otherwise the report is passed to the real implementation unchanged.
+namespace error_message {
+__attribute__((weak)) int32_t ReportPredefinedErrMsg(const char* error_code, const std::vector<const char*>& key,
+                                                     const std::vector<const char*>& value)
+{
+    if (!errmsg_capture::Enabled()) {
+        std::map<std::string, std::string> argsMap;
+        for (size_t i = 0; i < key.size() && i < value.size(); ++i) {
+            argsMap.emplace(key[i] != nullptr ? key[i] : "", value[i] != nullptr ? value[i] : "");
+        }
+        return ErrorManager::GetInstance().ReportErrMessage(error_code != nullptr ? error_code : "", argsMap);
+    }
+    errmsg_capture::ReportedError error;
+    error.code = error_code != nullptr ? error_code : "";
+    for (const char* k : key) {
+        error.keys.emplace_back(k != nullptr ? k : "");
+    }
+    for (const char* v : value) {
+        error.values.emplace_back(v != nullptr ? v : "");
+    }
+    errmsg_capture::Store().push_back(std::move(error));
+    return 0;
+}
+
+__attribute__((weak)) int32_t ReportInnerErrMsg(const char* file_name, const char* func, uint32_t line,
+                                                const char* error_code, const char* format, ...)
+{
+    char message[2048] = {0};
+    va_list args;
+    va_start(args, format);
+    (void)vsnprintf(message, sizeof(message), format != nullptr ? format : "", args);
+    va_end(args);
+    if (!errmsg_capture::Enabled()) {
+        (void)func;
+        (void)line;
+        return ErrorManager::GetInstance().ReportInterErrMessage(error_code != nullptr ? error_code : "", message);
+    }
+    errmsg_capture::ReportedError error;
+    error.code = error_code != nullptr ? error_code : "";
+    error.message = message;
+    errmsg_capture::Store().push_back(std::move(error));
+    return 0;
+}
+} // namespace error_message
+
+namespace errmsg_test {
+class CaptureGuard {
+public:
+    CaptureGuard()
+    {
+        errmsg_capture::Store().clear();
+        errmsg_capture::Enabled() = true;
+    }
+
+    ~CaptureGuard()
+    {
+        errmsg_capture::Enabled() = false;
+        errmsg_capture::Store().clear();
+    }
+};
+
+inline void StopCapture()
+{
+    errmsg_capture::Enabled() = false;
+    errmsg_capture::Store().clear();
+}
+
+inline std::string Describe(const errmsg_capture::ReportedError& report)
+{
+    std::string text = report.code;
+    for (size_t i = 0; i < report.keys.size() && i < report.values.size(); ++i) {
+        text += " " + report.keys[i] + "=" + report.values[i];
+    }
+    return text + " " + report.message;
+}
+
+inline void ExpectReport(const std::string& expectedCode, const std::map<std::string, std::string>& expectedArgs = {},
+                         const std::vector<std::string>& expectedPhrases = {})
+{
+    const auto& reports = errmsg_capture::Store();
+    ASSERT_FALSE(reports.empty()) << "no error report was captured";
+    std::string captured;
+    for (const auto& report : reports) {
+        if (report.code == expectedCode) {
+            bool matched = true;
+            for (const auto& expected : expectedArgs) {
+                bool found = false;
+                for (size_t i = 0; i < report.keys.size() && i < report.values.size(); ++i) {
+                    if (report.keys[i] == expected.first) {
+                        found = true;
+                        if (report.values[i] != expected.second) {
+                            matched = false;
+                        }
+                    }
+                }
+                if (!found) {
+                    matched = false;
+                }
+            }
+            for (const auto& phrase : expectedPhrases) {
+                if (report.message.find(phrase) == std::string::npos) {
+                    matched = false;
+                }
+            }
+            if (matched) {
+                return;
+            }
+        }
+        captured += "[" + Describe(report) + "]";
+    }
+    FAIL() << "error " << expectedCode << " with the expected arguments was not reported, captured: " << captured;
+}
+} // namespace errmsg_test
 
 using namespace std;
 using namespace ge;
@@ -1032,6 +1170,12 @@ void CheckTilingValidation(const TilingValidationInput& input, const char* expec
         compileInfoSlot->Set(nullptr, nullptr);
         ASSERT_EQ(context->GetCompileInfo(), nullptr);
     }
+    if (expectedCode != nullptr && std::string(expectedCode) == "EZ9999") {
+        errmsg_test::CaptureGuard capture;
+        EXPECT_EQ(impl->tiling(context), ge::GRAPH_FAILED);
+        errmsg_test::ExpectReport("EZ9999", {}, {expectedDetail, "contact technical support"});
+        return;
+    }
     (void)ErrorManager::GetInstance().GetRawErrorMessages();
     if (error_message::ResetCapture != nullptr) {
         error_message::ResetCapture();
@@ -1060,12 +1204,6 @@ void CheckTilingValidation(const TilingValidationInput& input, const char* expec
     }
     ASSERT_EQ(errors.size(), 1U);
     EXPECT_EQ(errors[0].error_id, expectedCode);
-    if (std::string(expectedCode) == "EZ1008") {
-        EXPECT_NE(errors[0].error_message.find("Preserve the execution logs"), std::string::npos);
-        for (const auto* detail : {"compileInfo", "compile info", "compiled info", "totalCoreNum"}) {
-            EXPECT_EQ(errors[0].error_message.find(detail), std::string::npos);
-        }
-    }
     EXPECT_NE(errors[0].error_message.find(context->GetNodeName()), std::string::npos);
     EXPECT_NE(errors[0].error_message.find(expectedDetail), std::string::npos) << errors[0].error_message;
     if (std::string(expectedCode) == "EZ0026") {
@@ -1081,7 +1219,7 @@ TEST_F(EmbeddingDenseGradV2Tiling, zero_platform_cores_report_tiling_error)
         TilingValidationInput input;
         input.totalCoreNum = 0;
         input.scaleGrad = scaleGrad;
-        CheckTilingValidation(input, "EZ1008", "tiling execution failed");
+        CheckTilingValidation(input, "EZ9999", "AIV core count must be greater than 0");
     }
 }
 
@@ -1089,7 +1227,7 @@ TEST_F(EmbeddingDenseGradV2Tiling, missing_compile_info_reports_tiling_error)
 {
     TilingValidationInput input;
     input.hasCompileInfo = false;
-    CheckTilingValidation(input, "EZ1008", "tiling execution failed");
+    CheckTilingValidation(input, "EZ9999", "compile info is null");
 }
 
 TEST_F(EmbeddingDenseGradV2Tiling, empty_grad_rows_report_shape_size_error)

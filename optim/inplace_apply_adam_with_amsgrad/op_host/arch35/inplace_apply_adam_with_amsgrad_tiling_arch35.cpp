@@ -122,7 +122,8 @@ static bool ResolveDtypeParams(ge::DataType dt, DtypeParams& out)
 static inline int64_t CeilDiv(int64_t a, int64_t b)
 {
     if (b == 0 || b < 0) {
-        OP_LOGE("InplaceApplyAdamWithAmsgrad", "CeilDiv invalid divisor b=%ld, fallback to 0.", static_cast<long>(b));
+        OP_LOGE("InplaceApplyAdamWithAmsgrad", "CeilDiv invalid divisor b=%ld, must be greater than 0, fallback to 0.",
+                static_cast<long>(b));
         return 0;
     }
     return (a + b - 1) / b;
@@ -131,7 +132,8 @@ static inline int64_t CeilDiv(int64_t a, int64_t b)
 static inline int64_t AlignDown(int64_t v, int64_t f)
 {
     if (f == 0 || f < 0) {
-        OP_LOGE("InplaceApplyAdamWithAmsgrad", "AlignDown invalid factor f=%ld, fallback to 0.", static_cast<long>(f));
+        OP_LOGE("InplaceApplyAdamWithAmsgrad", "AlignDown invalid factor f=%ld, must be greater than 0, fallback to 0.",
+                static_cast<long>(f));
         return 0;
     }
     return (v / f) * f;

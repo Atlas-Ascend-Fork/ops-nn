@@ -74,8 +74,11 @@ ge::graphStatus LayerNormQuantRegTiling::GetTilingSliceInfo()
                                    i8BufNumForMulRow * sizeof(uint8_t); // 2*2 +1  --  2*4 +1
 
     OP_CHECK_IF(colsAligned > (UINT_MAX / (singleRowSizePerElem + multiRowSizePerElem)),
-                OP_LOGE(context->GetNodeName(), "RowBufferSize invalid: colsAligned %u exceeds the limit %u.",
-                        colsAligned, UINT_MAX / (singleRowSizePerElem + multiRowSizePerElem)),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "colsAligned", std::to_string(static_cast<uint64_t>(colsAligned)),
+                    ("colsAligned must not exceed " +
+                     std::to_string(static_cast<uint64_t>(UINT_MAX / (singleRowSizePerElem + multiRowSizePerElem))))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
     uint32_t singleRowBufferSize = singleRowSizePerElem * colsAligned;
     uint32_t multiRowBufferSize = multiRowSizePerElem * colsAligned;
@@ -146,7 +149,12 @@ ge::graphStatus LayerNormQuantRegTiling::DoTiling()
                             static_cast<uint32_t>(FP16_OTHER_USED) * colsAligned - SCALAR_USED) /
                            dtypeSize;
         OP_CHECK_IF(CeilDiv(totalMemNeed, static_cast<uint64_t>(sumData)) > UINT_MAX,
-                    OP_LOGE(context->GetNodeName(), "totalMemNeed is invalid!"), return ge::GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                        context->GetNodeName(), "totalMemNeed", std::to_string(static_cast<uint64_t>(totalMemNeed)),
+                        ("totalMemNeed with sumData " + std::to_string(static_cast<uint64_t>(sumData)) +
+                         " must not make the CeilDiv result exceed " + std::to_string(static_cast<uint64_t>(UINT_MAX)))
+                            .c_str()),
+                    return ge::GRAPH_FAILED);
         ret = CheckSplit(&tilingData, totalMemNeed, static_cast<uint64_t>(sumData), layerNormPtrCon, context);
         if (ret == ge::GRAPH_FAILED) {
             return ret;
@@ -174,8 +182,6 @@ ge::graphStatus LayerNormQuantRegTiling::DoTiling()
 void LayerNormQuantRegTiling::PrintTilingRegBaseData()
 {
     OP_LOGD(context, "Start LayerNormQuantRegTiling printing");
-    OP_LOGD(context, "------------------------------------------");
-    OP_LOGD(context, "------------------------------------------");
     OP_LOGD(context, "numCore is %u", tilingData.get_numCore());
     OP_LOGD(context, "numLastDim is %u", tilingData.get_numLastDim());
     OP_LOGD(context, "colsAligned is %u", tilingData.get_colsAligned());
@@ -189,8 +195,6 @@ void LayerNormQuantRegTiling::PrintTilingRegBaseData()
     OP_LOGD(context, "sliceSize is %u", tilingData.get_sliceSize());
     OP_LOGD(context, "tailSliceSize is %u", tilingData.get_tailSliceSize());
     OP_LOGD(context, "tilingKey is %lu", context->GetTilingKey());
-    OP_LOGD(context, "------------------------------------------");
-    OP_LOGD(context, "------------------------------------------");
     OP_LOGD(context, "End LayerNormQuantRegTiling printing");
 }
 

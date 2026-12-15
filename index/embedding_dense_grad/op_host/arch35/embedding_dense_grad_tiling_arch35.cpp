@@ -221,11 +221,11 @@ static void TilingUBAndBlockOther(EmbeddingDenseGradACTilingParam& tilingParams)
 
     OP_LOGI("EmbeddingDenseGrad",
             "tilingParams: "
-            "ubSizePlatform: %u, baseSDim: %u, baseADim: %u, baseWDim: %u, "
+            "ubSizePlatform(bytes): %u, baseSDim: %u, baseADim: %u, baseWDim: %u, "
             "blockDim: %u, embeddingDim: %lu, embeddingDimPerCore: %lu, embeddingDimLastCore: %lu, "
             "gradFactor: %u, loopPerCoreIndice: %lu, indicesFactor: %u, indicesFactorTail: %u, "
             "loopPerCoreGrad: %lu, gradFactorPerRow: %u, gradFactorPerRowTail: %u, "
-            "loopPerCoreRowNumTail: %u, sortSharedBufSize: %u.",
+            "loopPerCoreRowNumTail: %u, sortSharedBufSize(bytes): %u.",
             tilingParams.ubSizePlatform, tilingParams.baseSDim, tilingParams.baseADim, tilingParams.baseWDim,
             tilingParams.blockDim, tilingParams.embeddingDim, tilingParams.embeddingDimPerCore,
             tilingParams.embeddingDimLastCore, tilingParams.gradFactor, tilingParams.loopPerCoreIndice,
@@ -461,7 +461,7 @@ static ge::graphStatus CalTilingParamForFullLoadIndices(EmbeddingDenseGradACTili
             "baseSDim: %u, baseADim: %u, baseWDim: %u, blockDim: %u, "
             "embeddingDim: %lu, embeddingPerCore: %lu, embeddingLastCore: %lu, "
             "gradFactor: %u, loopPerCoreIndice: %lu, indicesFactor: %u, indicesFactorTail: %u, "
-            "sortSharedBufSize: %u, loopPerCoreGrad: %lu, gradFactorPerRow: %u, gradFactorPerRowTail: %u, "
+            "sortSharedBufSize(bytes): %u, loopPerCoreGrad: %lu, gradFactorPerRow: %u, gradFactorPerRowTail: %u, "
             "loopPerCoreRowNumTail: %u.",
             tilingParams.baseSDim, tilingParams.baseADim, tilingParams.baseWDim, tilingParams.blockDim,
             tilingParams.embeddingDim, tilingParams.embeddingDimPerCore, tilingParams.embeddingDimLastCore,

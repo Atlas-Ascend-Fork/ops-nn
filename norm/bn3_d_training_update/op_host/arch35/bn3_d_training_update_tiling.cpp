@@ -150,11 +150,16 @@ ge::graphStatus Bn3dTrainingUpdateTiling::GetPlatformInfo()
         plat_.blockBytes = compileInfo->blockSize;
         plat_.libApiWorkspaceBytes = compileInfo->libApiWorkspaceBytes;
     }
-    OP_CHECK_IF(plat_.coreNum <= 0 || plat_.vlFp32 <= 0 || plat_.blockBytes <= 0 ||
-                    plat_.ubSize <= kPipeMetaReserveBytes + StatPhaseBytes(plat_),
-                OP_LOGE(context_, "BN3DTrainingUpdate: invalid platform values core=%ld ub=%ld vl=%ld block=%ld",
-                        plat_.coreNum, plat_.ubSize, plat_.vlFp32, plat_.blockBytes),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        plat_.coreNum <= 0 || plat_.vlFp32 <= 0 || plat_.blockBytes <= 0 ||
+            plat_.ubSize <= kPipeMetaReserveBytes + StatPhaseBytes(plat_),
+        OP_LOGE(
+            context_,
+            "BN3DTrainingUpdate: invalid platform values, core=%ld (should be > 0), ub=%ld bytes (should be > %ld), "
+            "vl=%ld (should be > 0), block=%ld (should be > 0)",
+            plat_.coreNum, plat_.ubSize, static_cast<int64_t>(kPipeMetaReserveBytes + StatPhaseBytes(plat_)),
+            plat_.vlFp32, plat_.blockBytes),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -165,10 +170,11 @@ ge::graphStatus Bn3dTrainingUpdateTiling::CheckAttrs()
     const float* factor = attrs->GetAttrPointer<float>(ATTR_FACTOR);
     const float* epsilon = attrs->GetAttrPointer<float>(ATTR_EPSILON);
 
-    OP_CHECK_IF(factor == nullptr || epsilon == nullptr,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "factor/epsilon", "nullptr",
-                                                      "both attributes are REQUIRED"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        factor == nullptr || epsilon == nullptr,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), (factor == nullptr ? "factor" : "epsilon"),
+                                              "nullptr", "required attribute is missing"),
+        return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(
         *epsilon < 0.0f,
@@ -332,8 +338,8 @@ ge::graphStatus Bn3dTrainingUpdateTiling::TilingChannelFirst()
         }
     }
     if (ssUb < 1) {
-        OP_LOGE(context_, "BN3DTrainingUpdate: cannot fit one channel-first tile in UB (ub=%ld stat=%ld)", plat_.ubSize,
-                StatPhaseBytes(plat_));
+        OP_LOGE(context_, "BN3DTrainingUpdate: cannot fit one channel-first tile in UB (ub=%ld bytes stat=%ld bytes)",
+                plat_.ubSize, StatPhaseBytes(plat_));
         return ge::GRAPH_FAILED;
     }
 
@@ -354,7 +360,7 @@ ge::graphStatus Bn3dTrainingUpdateTiling::TilingChannelFirst()
         }
     }
     if (kUb < 1) {
-        OP_LOGE(context_, "BN3DTrainingUpdate: cannot fit one channel window in UB (ub=%ld Ss=%" PRId64 ")",
+        OP_LOGE(context_, "BN3DTrainingUpdate: cannot fit one channel window in UB (ub=%ld bytes Ss=%" PRId64 ")",
                 plat_.ubSize, ssUb);
         return ge::GRAPH_FAILED;
     }
@@ -406,7 +412,7 @@ ge::graphStatus Bn3dTrainingUpdateTiling::TilingChannelLast()
         }
     }
     if (solvedBlock < 1) {
-        OP_LOGE(context_, "BN3DTrainingUpdate: cannot fit one channel block in UB (ub=%ld)", plat_.ubSize);
+        OP_LOGE(context_, "BN3DTrainingUpdate: cannot fit one channel block in UB (ub=%ld bytes)", plat_.ubSize);
         return ge::GRAPH_FAILED;
     }
     channelBlock_ = solvedBlock;
@@ -441,7 +447,8 @@ ge::graphStatus Bn3dTrainingUpdateTiling::TilingChannelLast()
         }
     }
     if (solvedRows < 1) {
-        OP_LOGE(context_, "BN3DTrainingUpdate: cannot fit one channel-last tile row in UB (ub=%ld)", plat_.ubSize);
+        OP_LOGE(context_, "BN3DTrainingUpdate: cannot fit one channel-last tile row in UB (ub=%ld bytes)",
+                plat_.ubSize);
         return ge::GRAPH_FAILED;
     }
     // ④ rows = min(rows_ub, max(rowsFloor, ceil(num / ceil(unitsTarget / channelBlocks)))):并行度目标
@@ -460,10 +467,12 @@ ge::graphStatus Bn3dTrainingUpdateTiling::FillChannelFirst()
 {
     auto raw = context_->GetRawTilingData();
     OP_CHECK_NULL_WITH_CONTEXT(context_, raw);
-    OP_CHECK_IF(raw->GetData() == nullptr ||
-                    raw->GetCapacity() < Bn3dTrainingUpdateOps::BN3D_TRAINING_UPDATE_CF_TILING_DATA_BYTES,
-                OP_LOGE(context_, "BN3DTrainingUpdate: raw tiling capacity %zu is too small", raw->GetCapacity()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        raw->GetData() == nullptr ||
+            raw->GetCapacity() < Bn3dTrainingUpdateOps::BN3D_TRAINING_UPDATE_CF_TILING_DATA_BYTES,
+        OP_LOGE(context_, "raw tiling capacity %zu is too small, at least %zu bytes are required", raw->GetCapacity(),
+                static_cast<size_t>(Bn3dTrainingUpdateOps::BN3D_TRAINING_UPDATE_CF_TILING_DATA_BYTES)),
+        return ge::GRAPH_FAILED);
     auto* data = reinterpret_cast<Bn3dTrainingUpdateChannelFirstTilingData*>(raw->GetData());
     data->c = channel_;
     data->spatial = spatial_;
@@ -493,10 +502,12 @@ ge::graphStatus Bn3dTrainingUpdateTiling::FillChannelLast()
 {
     auto raw = context_->GetRawTilingData();
     OP_CHECK_NULL_WITH_CONTEXT(context_, raw);
-    OP_CHECK_IF(raw->GetData() == nullptr ||
-                    raw->GetCapacity() < Bn3dTrainingUpdateOps::BN3D_TRAINING_UPDATE_CL_TILING_DATA_BYTES,
-                OP_LOGE(context_, "BN3DTrainingUpdate: raw tiling capacity %zu is too small", raw->GetCapacity()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        raw->GetData() == nullptr ||
+            raw->GetCapacity() < Bn3dTrainingUpdateOps::BN3D_TRAINING_UPDATE_CL_TILING_DATA_BYTES,
+        OP_LOGE(context_, "raw tiling capacity %zu is too small, at least %zu bytes are required", raw->GetCapacity(),
+                static_cast<size_t>(Bn3dTrainingUpdateOps::BN3D_TRAINING_UPDATE_CF_TILING_DATA_BYTES)),
+        return ge::GRAPH_FAILED);
     auto* data = reinterpret_cast<Bn3dTrainingUpdateChannelLastTilingData*>(raw->GetData());
     data->c = channel_;
     data->num = num_;
@@ -576,7 +587,8 @@ ge::graphStatus Bn3dTrainingUpdateTiling::TilingFlat()
     const int64_t total = num_ * channel_;
     tileElems_ = SolveFlatTileElems(total, elemBytes_, laneBlock_, plat_);
     if (tileElems_ < 1) {
-        OP_LOGE(context_, "BN3DTrainingUpdate: cannot fit one flat tile in UB (ub=%ld laneBlock=%ld total=%ld)",
+        OP_LOGE(context_,
+                "BN3DTrainingUpdate: cannot fit one flat tile in UB (ub=%ld bytes laneBlock=%ld total=%ld elements)",
                 plat_.ubSize, laneBlock_, total);
         return ge::GRAPH_FAILED;
     }
@@ -591,10 +603,12 @@ ge::graphStatus Bn3dTrainingUpdateTiling::FillFlat()
 {
     auto raw = context_->GetRawTilingData();
     OP_CHECK_NULL_WITH_CONTEXT(context_, raw);
-    OP_CHECK_IF(raw->GetData() == nullptr ||
-                    raw->GetCapacity() < Bn3dTrainingUpdateOps::BN3D_TRAINING_UPDATE_FLAT_TILING_DATA_BYTES,
-                OP_LOGE(context_, "BN3DTrainingUpdate: raw tiling capacity %zu is too small", raw->GetCapacity()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        raw->GetData() == nullptr ||
+            raw->GetCapacity() < Bn3dTrainingUpdateOps::BN3D_TRAINING_UPDATE_FLAT_TILING_DATA_BYTES,
+        OP_LOGE(context_, "raw tiling capacity %zu is too small, at least %zu bytes are required", raw->GetCapacity(),
+                static_cast<size_t>(Bn3dTrainingUpdateOps::BN3D_TRAINING_UPDATE_CF_TILING_DATA_BYTES)),
+        return ge::GRAPH_FAILED);
     auto* data = reinterpret_cast<Bn3dTrainingUpdateFlatTilingData*>(raw->GetData());
     data->c = channel_;
     data->channelRun = channelRun_;

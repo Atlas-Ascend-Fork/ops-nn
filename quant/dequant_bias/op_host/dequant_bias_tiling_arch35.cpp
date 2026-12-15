@@ -47,21 +47,25 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t* u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     *coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(*coreNum == 0, OP_LOGE(context, "coreNum=0"), return ge::GRAPH_FAILED);
-    ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, *ubSize);
-    OP_CHECK_IF((*ubSize <= RESERVED_UB),
-                OP_LOGE(context->GetNodeName(), "Get ub size failed, ub size: %u", static_cast<uint32_t>(*ubSize)),
+    OP_CHECK_IF(*coreNum == 0, OP_LOGE(context, "coreNum is 0, expected coreNum greater than 0."),
                 return ge::GRAPH_FAILED);
-    *blockSize = Ops::Base::GetUbBlockSize(context);
+    ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, *ubSize);
     OP_CHECK_IF(
-        (*blockSize <= 0),
-        OP_LOGE(context->GetNodeName(), "Get block Size failed, block size: %u", static_cast<uint32_t>(*blockSize)),
+        (*ubSize <= RESERVED_UB),
+        OP_LOGE(context->GetNodeName(), "Get ub size failed, ub size: %u bytes, which should be greater than %u bytes",
+                static_cast<uint32_t>(*ubSize), static_cast<uint32_t>(RESERVED_UB)),
         return ge::GRAPH_FAILED);
+    *blockSize = Ops::Base::GetUbBlockSize(context);
+    OP_CHECK_IF((*blockSize <= 0),
+                OP_LOGE(context->GetNodeName(), "Get block Size failed, block size: %u bytes",
+                        static_cast<uint32_t>(*blockSize)),
+                return ge::GRAPH_FAILED);
 
     *vectorLength = Ops::Base::GetVRegSize(context);
     OP_CHECK_IF((*vectorLength < SIZE_FLOAT),
-                OP_LOGE(context->GetNodeName(), "Get vector Length failed, vector Length: %u",
-                        static_cast<uint32_t>(*vectorLength)),
+                OP_LOGE(context->GetNodeName(),
+                        "Get vector Length failed, vector Length: %u bytes, which should be at least %u bytes",
+                        static_cast<uint32_t>(*vectorLength), static_cast<uint32_t>(SIZE_FLOAT)),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -179,10 +183,11 @@ static ge::graphStatus DequantBiasTilingFunc(gert::TilingContext* context)
 
     int64_t M = xShape.GetDim(0);
     int64_t N = xShape.GetDim(1);
-    OP_TILING_CHECK(
-        N > INT32_MAX,
-        VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(), "N of input x exceeds the supported range, N=%ld.", N),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(N > INT32_MAX,
+                    VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(),
+                                                    "N of input x exceeds the supported range [0, %ld], but got N=%ld.",
+                                                    static_cast<int64_t>(INT32_MAX), N),
+                    return ge::GRAPH_FAILED);
     OP_TILING_CHECK(
         M > SIZE_25000,
         OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(context->GetNodeName(), "x", std::to_string(M),
@@ -308,9 +313,7 @@ static ge::graphStatus DequantBiasTilingFunc(gert::TilingContext* context)
 /* ---- Exported wrapper functions (called from base dequant_bias_tiling.cpp) ---- */
 ge::graphStatus Arch35DequantBiasTilingImpl(gert::TilingContext* context)
 {
-    OP_TILING_CHECK(context == nullptr,
-                    VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(), "TilingParseContext is nullptr."),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(context == nullptr, OP_LOGE("DequantBias", "TilingContext is nullptr."), return ge::GRAPH_FAILED);
     return DequantBiasTilingFunc(context);
 }
 

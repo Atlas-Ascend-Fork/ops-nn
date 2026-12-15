@@ -136,6 +136,6 @@ TEST_F(LayerNormQuantRowBufferTiling, layer_norm_quant_tiling_regbase_row_buffer
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
     const auto messages = CollectReportedMessages([&] { (void)tiling_func(tiling_context); });
-    EXPECT_NE(messages.find("RowBufferSize invalid: colsAligned 400000000 exceeds the limit"), std::string::npos)
+    EXPECT_NE(messages.find("Parameter colsAligned of LayerNormQuant has incorrect value 400000000"), std::string::npos)
         << messages;
 }

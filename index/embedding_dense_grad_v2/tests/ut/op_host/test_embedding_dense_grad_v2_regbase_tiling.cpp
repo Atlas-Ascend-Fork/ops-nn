@@ -336,7 +336,7 @@ TEST_F(EmbeddingDenseGradV2RegBaseTiling, regbase_tiling_indices_int64)
 
 // ==================== 平台资源异常与 elewise 回退分支 ====================
 
-// UB 大小为 0: 触达 GetPlatformInfo 的 ubSize_ <= 0 分支与 ReportTilingFailure(EZ1008) 上报路径
+// UB 大小为 0: 触达 GetPlatformInfo 的 ubSize_ <= 0 分支与 ReportTilingFailure(EZ9999) 上报路径
 TEST_F(EmbeddingDenseGradV2RegBaseTiling, regbase_tiling_zero_ub_size_reports_tiling_error)
 {
     gert::StorageShape grad_shape = {{1024, 4096}, {1024, 4096}};

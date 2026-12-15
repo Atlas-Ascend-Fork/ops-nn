@@ -23,6 +23,7 @@
 #include "tiling/tiling_api.h"
 #include "platform/platform_info.h"
 #include "log/log.h"
+#include "graph/utils/type_utils.h"
 #include "foreach_addcmul_scalar_list_tiling.h"
 
 using namespace AscendC;
@@ -114,8 +115,8 @@ static ge::graphStatus ValidateAndGetTensorCount(const gert::TilingContext* cont
     tensorNum = idxInstanceInfoPtr->GetInstanceNum();
 
     OP_CHECK_IF((tensorNum > static_cast<uint64_t>(MAX_TENSOR_NUM_FOREACH_ADDCMUL_SCALAR_LIST)),
-                OP_LOGE(context, "tensorNum %lu exceeds MAX_TENSOR_NUM %d", tensorNum,
-                        MAX_TENSOR_NUM_FOREACH_ADDCMUL_SCALAR_LIST),
+                OP_LOGE_FOR_INVALID_TENSORNUM(context->GetNodeName(), "x1", static_cast<int64_t>(tensorNum),
+                                              std::to_string(MAX_TENSOR_NUM_FOREACH_ADDCMUL_SCALAR_LIST).c_str()),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -134,15 +135,20 @@ static ge::graphStatus ValidateForeachAddcmulScalarList(gert::TilingContext* con
     for (int64_t listIdx = 1; listIdx < INPUT_LIST_COUNT; listIdx++) {
         auto listInfoPtr = computeNodeInfoPtr->GetInputInstanceInfo(listIdx);
         OP_CHECK_NULL_WITH_CONTEXT(context, listInfoPtr);
-        OP_CHECK_IF((listInfoPtr->GetInstanceNum() != tensorNum),
-                    OP_LOGE(context, "input list %ld instance num %lu mismatch x1 instance num %lu", listIdx,
-                            listInfoPtr->GetInstanceNum(), tensorNum),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            (listInfoPtr->GetInstanceNum() != tensorNum),
+            OP_LOGE_FOR_INVALID_TENSORNUMS_WITH_REASON(
+                context->GetNodeName(), "input list and x1",
+                (std::to_string(listInfoPtr->GetInstanceNum()) + " and " + std::to_string(tensorNum)).c_str(),
+                ("The tensor num of input list " + std::to_string(listIdx) + " must be the same as x1").c_str()),
+            return ge::GRAPH_FAILED);
     }
     // y must have the same list size as x1.
     OP_CHECK_IF((computeNodeInfoPtr->GetOutputsNum() != tensorNum),
-                OP_LOGE(context, "output y instance num %lu mismatch x1 instance num %lu",
-                        computeNodeInfoPtr->GetOutputsNum(), tensorNum),
+                OP_LOGE_FOR_INVALID_TENSORNUMS_WITH_REASON(
+                    context->GetNodeName(), "y and x1",
+                    (std::to_string(computeNodeInfoPtr->GetOutputsNum()) + " and " + std::to_string(tensorNum)).c_str(),
+                    "The tensor num of output y must be the same as x1"),
                 return ge::GRAPH_FAILED);
 
     int64_t totalElements = 0;
@@ -155,25 +161,42 @@ static ge::graphStatus ValidateForeachAddcmulScalarList(gert::TilingContext* con
 
         ge::DataType currentDtype = x1Desc->GetDataType();
         OP_CHECK_IF((!IsSupportedDtype(currentDtype)),
-                    OP_LOGE(context, "x1[%lu] unsupported dtype %d", i, static_cast<int32_t>(currentDtype)),
+                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                        context->GetNodeName(), "x1", ge::TypeUtils::DataTypeToSerialString(currentDtype).c_str(),
+                        ("The dtype of x1[" + std::to_string(i) + "] is not supported").c_str()),
                     return ge::GRAPH_FAILED);
         if (listDtype == ge::DT_UNDEFINED) {
             listDtype = currentDtype;
         } else {
             OP_CHECK_IF((currentDtype != listDtype),
-                        OP_LOGE(context, "x1[%lu] dtype %d mismatch x1[0] dtype %d", i,
-                                static_cast<int32_t>(currentDtype), static_cast<int32_t>(listDtype)),
+                        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                            context->GetNodeName(), "x1 and x1[0]",
+                            (ge::TypeUtils::DataTypeToSerialString(currentDtype) + " and " +
+                             ge::TypeUtils::DataTypeToSerialString(listDtype))
+                                .c_str(),
+                            ("The dtype of x1[" + std::to_string(i) + "] must be the same as x1[0]").c_str()),
                         return ge::GRAPH_FAILED);
         }
 
         const gert::Shape& x1StorageShape = x1Shape->GetStorageShape();
-        OP_CHECK_IF((x1StorageShape.GetDimNum() > MAX_DIM_NUM),
-                    OP_LOGE(context, "x1[%lu] dim num %lu exceeds %ld", i, x1StorageShape.GetDimNum(), MAX_DIM_NUM),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            (x1StorageShape.GetDimNum() > MAX_DIM_NUM),
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                context->GetNodeName(), "x1", std::to_string(x1StorageShape.GetDimNum()).c_str(),
+                ("The shape dim of x1[" + std::to_string(i) + "] must not exceed " + std::to_string(MAX_DIM_NUM))
+                    .c_str()),
+            return ge::GRAPH_FAILED);
 
         int64_t dataCount = x1StorageShape.GetShapeSize();
         OP_CHECK_IF((dataCount < 0 || totalElements > std::numeric_limits<int64_t>::max() - dataCount),
-                    OP_LOGE(context, "totalElements overflow for x1[%lu]", i), return ge::GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                        context->GetNodeName(), "x1", std::to_string(dataCount).c_str(),
+                        ("The shape size of x1[" + std::to_string(i) +
+                         "] must be non-negative and the total element count must not overflow, totalElements is " +
+                         std::to_string(totalElements) + " and the limit is " +
+                         std::to_string(std::numeric_limits<int64_t>::max()))
+                            .c_str()),
+                    return ge::GRAPH_FAILED);
         totalElements += dataCount;
 
         // x2/x3 must match x1 dtype and storage shape at the same position.
@@ -182,9 +205,16 @@ static ge::graphStatus ValidateForeachAddcmulScalarList(gert::TilingContext* con
             auto inputShape = context->GetDynamicInputShape(listIdx, i);
             OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
             OP_CHECK_NULL_WITH_CONTEXT(context, inputShape);
-            OP_CHECK_IF((inputDesc->GetDataType() != listDtype || inputShape->GetStorageShape() != x1StorageShape),
-                        OP_LOGE(context, "input %ld[%lu] dtype or storage shape mismatch x1[%lu]", listIdx, i, i),
-                        return ge::GRAPH_FAILED);
+            OP_CHECK_IF(
+                (inputDesc->GetDataType() != listDtype || inputShape->GetStorageShape() != x1StorageShape),
+                OP_LOGE(context,
+                        "input %ld[%lu] dtype or storage shape mismatch x1[%lu], input dtype is %s, x1 dtype is %s, "
+                        "input storage shape is %s, x1 storage shape is %s",
+                        listIdx, i, i, ge::TypeUtils::DataTypeToSerialString(inputDesc->GetDataType()).c_str(),
+                        ge::TypeUtils::DataTypeToSerialString(listDtype).c_str(),
+                        Ops::Base::ToString(inputShape->GetStorageShape()).c_str(),
+                        Ops::Base::ToString(x1StorageShape).c_str()),
+                return ge::GRAPH_FAILED);
         }
 
         // y must match x1 dtype and contain at least as many elements as x1.
@@ -192,11 +222,20 @@ static ge::graphStatus ValidateForeachAddcmulScalarList(gert::TilingContext* con
         auto yShape = context->GetOutputShape(i);
         OP_CHECK_NULL_WITH_CONTEXT(context, yDesc);
         OP_CHECK_NULL_WITH_CONTEXT(context, yShape);
-        OP_CHECK_IF((yDesc->GetDataType() != listDtype), OP_LOGE(context, "y[%lu] dtype mismatch x1[%lu]", i, i),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            (yDesc->GetDataType() != listDtype),
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                context->GetNodeName(), "y", ge::TypeUtils::DataTypeToSerialString(yDesc->GetDataType()).c_str(),
+                ("The dtype of y[" + std::to_string(i) + "] must be the same as x1").c_str()),
+            return ge::GRAPH_FAILED);
         OP_CHECK_IF((yShape->GetStorageShape().GetShapeSize() < dataCount),
-                    OP_LOGE(context, "y[%lu] storage size %ld smaller than x1[%lu] element count %ld", i,
-                            yShape->GetStorageShape().GetShapeSize(), i, dataCount),
+                    OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
+                        context->GetNodeName(), "y and x1",
+                        (std::to_string(yShape->GetStorageShape().GetShapeSize()) + " and " + std::to_string(dataCount))
+                            .c_str(),
+                        ("The shape size of y[" + std::to_string(i) + "] must be greater than or equal to x1[" +
+                         std::to_string(i) + "]")
+                            .c_str()),
                     return ge::GRAPH_FAILED);
     }
 
@@ -206,14 +245,20 @@ static ge::graphStatus ValidateForeachAddcmulScalarList(gert::TilingContext* con
     auto scalarsShape = context->GetRequiredInputShape(SCALARS_INPUT_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context, scalarsDesc);
     OP_CHECK_NULL_WITH_CONTEXT(context, scalarsShape);
-    OP_CHECK_IF((scalarsShape->GetStorageShape().GetShapeSize() != static_cast<int64_t>(tensorNum)),
-                OP_LOGE(context, "scalars element count %ld mismatch tensorNum %lu",
-                        scalarsShape->GetStorageShape().GetShapeSize(), tensorNum),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF((listDtype != ge::DT_UNDEFINED && scalarsDesc->GetDataType() != listDtype),
-                OP_LOGE(context, "scalars dtype %d mismatch x1 dtype %d",
-                        static_cast<int32_t>(scalarsDesc->GetDataType()), static_cast<int32_t>(listDtype)),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (scalarsShape->GetStorageShape().GetShapeSize() != static_cast<int64_t>(tensorNum)),
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+            context->GetNodeName(), "scalars", std::to_string(scalarsShape->GetStorageShape().GetShapeSize()).c_str(),
+            ("The shape size of scalars must equal the tensor num " + std::to_string(tensorNum)).c_str()),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (listDtype != ge::DT_UNDEFINED && scalarsDesc->GetDataType() != listDtype),
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "scalars and x1",
+                                               (ge::TypeUtils::DataTypeToSerialString(scalarsDesc->GetDataType()) +
+                                                " and " + ge::TypeUtils::DataTypeToSerialString(listDtype))
+                                                   .c_str(),
+                                               "The dtype of scalars must be the same as x1"),
+        return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -328,7 +373,9 @@ static ge::graphStatus SetTilingContext(gert::TilingContext* context, int64_t ne
     context->SetTilingKey(tilingKey);
 
     auto res = context->SetLocalMemorySize(0);
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetLocalMemorySize failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
+                OP_LOGE(context, "SetLocalMemorySize failed, ret = %d", static_cast<int32_t>(res)),
+                return ge::GRAPH_FAILED);
 
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
     currentWorkspace[0] = 0;
@@ -385,11 +432,17 @@ static ge::graphStatus TilingParseForForeachAddcmulScalarList(gert::TilingParseC
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((compileInfo->coreNum <= 0), OP_LOGE(context, "Failed to get core num."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((compileInfo->coreNum <= 0),
+                OP_LOGE(context, "Failed to get core num, coreNum is %ld, which should be greater than 0.",
+                        static_cast<int64_t>(compileInfo->coreNum)),
+                return ge::GRAPH_FAILED);
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF((compileInfo->ubSize <= 0), OP_LOGE(context, "Failed to get ub size."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((compileInfo->ubSize <= 0),
+                OP_LOGE(context, "Failed to get ub size, ubSize is %ld bytes, which should be greater than 0.",
+                        compileInfo->ubSize),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

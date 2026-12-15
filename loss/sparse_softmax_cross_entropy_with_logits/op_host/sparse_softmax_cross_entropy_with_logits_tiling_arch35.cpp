@@ -219,7 +219,7 @@ ge::graphStatus SparseSoftmaxCrossEntropyWithLogitsTiling::CalTilingData()
                                        minValue);
     int64_t aNum_res = (allUbSize - static_cast<int64_t>(maxValue)) / (arBuf + aBuf);
     if (aNum_res < perBlock) {
-        OP_LOGD(context_, "can not full load r with db is 2, aNum_res = %ld", aNum_res);
+        OP_LOGD(context_, "cannot fully load r when db is 2, aNum_res = %ld", aNum_res);
         arBuf = AR_UB_T1_DB1_NUM * rAligned * inputByte1 + AR_UB_FP32_NUM * rAligned * DTYPE_LEN_FP32;
         aBuf = inputByte1 + inputByte2 + A_UB_FB32_NUM * DTYPE_LEN_FP32;
         aNum = allUbSize / (arBuf + aBuf);
@@ -228,7 +228,7 @@ ge::graphStatus SparseSoftmaxCrossEntropyWithLogitsTiling::CalTilingData()
                                            minValue);
         aNum_res = (allUbSize - static_cast<int64_t>(maxValue)) / (arBuf + aBuf);
         if (aNum_res < perBlock) {
-            OP_LOGD(context_, "can not full load r with db is 1, aNum_res = %ld", aNum_res);
+            OP_LOGD(context_, "cannot fully load r when db is 1, aNum_res = %ld", aNum_res);
             CalTilingDataRSplit();
             schIdNum = SCHID_SPLIT_R;
             return ge::GRAPH_SUCCESS;
@@ -326,7 +326,7 @@ void SparseSoftmaxCrossEntropyWithLogitsTiling::FillTilingData()
 void SparseSoftmaxCrossEntropyWithLogitsTiling::PrintTilingData()
 {
     auto nodeName = context_->GetNodeName();
-    OP_LOGD(nodeName, "SparseSoftmaxCrossEntropyWithLogits regbase tiling data begin print.");
+    OP_LOGD(nodeName, "SparseSoftmaxCrossEntropyWithLogits regbase begin printing tiling data.");
     OP_LOGD(nodeName, "realCoreNum = %ld.", tilingData_->realCoreNum);
     OP_LOGD(nodeName, "a = %ld.", tilingData_->a);
     OP_LOGD(nodeName, "r = %ld.", tilingData_->r);

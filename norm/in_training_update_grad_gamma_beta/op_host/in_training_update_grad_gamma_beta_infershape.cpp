@@ -124,7 +124,12 @@ static ge::graphStatus InferShapeForINTrainingUpdateGradGammaBeta(gert::InferSha
         return ge::GRAPH_FAILED;
     }
     if (!FormatMatchesRank(gammaFormat, gammaShape) || !FormatMatchesRank(betaFormat, betaShape)) {
-        OP_LOGE(context, "input origin format does not match rank");
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(
+            context->GetNodeName(), "res_gamma, res_beta",
+            (Ops::Base::ToString(gammaFormat) + ", " + Ops::Base::ToString(betaFormat)).c_str(),
+            ("input origin format must match rank, gamma rank " + std::to_string(gammaShape->GetDimNum()) +
+             " and beta rank " + std::to_string(betaShape->GetDimNum()))
+                .c_str());
         return ge::GRAPH_FAILED;
     }
     if (!ShapesCompatible(gammaShape, betaShape)) {
@@ -152,11 +157,17 @@ static ge::graphStatus InferShapeForINTrainingUpdateGradGammaBeta(gert::InferSha
         expectedShape.SetDim(0U, 1);
     }
     if (IsFullyConcrete(pdGammaShape) && !ShapesCompatible(pdGammaShape, &expectedShape)) {
-        OP_LOGE(context, "declared pd_gamma shape differs from the inferred shape");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            context->GetNodeName(), "pd_gamma and inferred shape",
+            (Ops::Base::ToString(*pdGammaShape) + " and " + Ops::Base::ToString(expectedShape)).c_str(),
+            "declared pd_gamma shape must equal the inferred shape");
         return ge::GRAPH_FAILED;
     }
     if (IsFullyConcrete(pdBetaShape) && !ShapesCompatible(pdBetaShape, &expectedShape)) {
-        OP_LOGE(context, "declared pd_beta shape differs from the inferred shape");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            context->GetNodeName(), "pd_beta and inferred shape",
+            (Ops::Base::ToString(*pdBetaShape) + " and " + Ops::Base::ToString(expectedShape)).c_str(),
+            "declared pd_beta shape must equal the inferred shape");
         return ge::GRAPH_FAILED;
     }
     *pdGammaShape = expectedShape;

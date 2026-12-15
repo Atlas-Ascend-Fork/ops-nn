@@ -43,8 +43,12 @@ ge::graphStatus InferDataTypeApplyAdagrad(gert::InferDataTypeContext* context)
     OP_LOGD(context->GetNodeName(), "Begin to do InferDataTypeApplyAdagrad");
     const ge::DataType varDtype = context->GetInputDataType(INPUT_VAR_INDEX);
     for (size_t inputIdx = INPUT_VAR_INDEX + 1; inputIdx < INPUT_NUM; ++inputIdx) {
-        OP_CHECK_IF(context->GetInputDataType(inputIdx) != varDtype,
-                    OP_LOGE(context->GetNodeName(), "All input dtypes must be the same."), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            context->GetInputDataType(inputIdx) != varDtype,
+            OP_LOGE(context->GetNodeName(),
+                    "All input dtypes must be the same, but input[%lu] dtype is %d while var dtype is %d.", inputIdx,
+                    static_cast<int32_t>(context->GetInputDataType(inputIdx)), static_cast<int32_t>(varDtype)),
+            return ge::GRAPH_FAILED);
     }
     context->SetOutputDataType(OUTPUT_VAR_INDEX, varDtype);
     OP_LOGD(context->GetNodeName(), "End to do InferDataTypeApplyAdagrad");

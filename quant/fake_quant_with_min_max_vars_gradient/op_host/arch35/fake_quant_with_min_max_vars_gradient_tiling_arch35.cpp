@@ -56,11 +56,11 @@ ge::graphStatus FakeQuantWithMinMaxVarsGradientTiling::GetCompileInfo()
     OP_CHECK_NULL_WITH_CONTEXT(context_, compileInfo);
     coreNum_ = compileInfo->vectorCoreNum;
     ubSize_ = compileInfo->ubSize;
-    OP_CHECK_IF(
-        (coreNum_ <= 0 || ubSize_ <= 0),
-        OP_LOGE(context_->GetNodeName(),
-                "FakeQuantWithMinMaxVarsGradient GetCompileInfo Failed, coreNum:%ld, ubSize:%lu.", coreNum_, ubSize_),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((coreNum_ <= 0 || ubSize_ <= 0),
+                OP_LOGE(context_->GetNodeName(),
+                        "FakeQuantWithMinMaxVarsGradient GetCompileInfo Failed, coreNum:%ld, ubSize:%lu bytes.",
+                        coreNum_, ubSize_),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -170,7 +170,8 @@ ge::graphStatus FakeQuantWithMinMaxVarsGradientTiling::CalcTiling()
     int64_t maxBaseLen = ubAvail / (7 * static_cast<int64_t>(sizeof(float)));
     maxBaseLen = (maxBaseLen / VECTOR_LEN_FP32) * VECTOR_LEN_FP32;
     if (maxBaseLen <= 0) {
-        OP_LOGE(context_->GetNodeName(), "UB size %lu too small for fake_quant_with_min_max_vars_gradient.", ubSize_);
+        OP_LOGE(context_->GetNodeName(), "UB size %lu bytes too small for fake_quant_with_min_max_vars_gradient.",
+                ubSize_);
         return ge::GRAPH_FAILED;
     }
     baseLen_ = (DEFAULT_BASE_LEN < maxBaseLen) ? DEFAULT_BASE_LEN : maxBaseLen;
@@ -279,7 +280,6 @@ static ge::graphStatus TilingForFakeQuantWithMinMaxVarsGradient(gert::TilingCont
     OP_LOGD("FakeQuantWithMinMaxVarsGradientTiling", "Enter TilingForFakeQuantWithMinMaxVarsGradient");
     OP_CHECK_IF(context == nullptr, OP_LOGE("FakeQuantWithMinMaxVarsGradientTiling", "Tiling context is null."),
                 return ge::GRAPH_FAILED);
-    OP_LOGD(context->GetNodeName(), "Begin the tiling process for Arch35 architecture");
     FakeQuantWithMinMaxVarsGradientTiling tiling(context);
     return tiling.DoTiling();
 }

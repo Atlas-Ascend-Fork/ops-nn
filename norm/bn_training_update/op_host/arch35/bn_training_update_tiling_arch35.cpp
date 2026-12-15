@@ -236,11 +236,11 @@ void LogTilingData(const gert::TilingContext* context, const BNTrainingUpdateTil
             data.factor, data.epsilon);
     OP_LOGI(name, "maxBroShape=%s", ArrayToText(data.maxBroShape, kRank).c_str());
     for (int64_t input = 0; input < data.numInputs; ++input) {
-        OP_LOGI(name, "input[%ld] shape=%s stride=%s", input, ArrayToText(data.inputShapes[input], kRank).c_str(),
+        OP_LOGD(name, "input[%ld] shape=%s stride=%s", input, ArrayToText(data.inputShapes[input], kRank).c_str(),
                 ArrayToText(data.inputStrides[input], kRank).c_str());
     }
     for (int64_t output = 0; output < data.numOutputs; ++output) {
-        OP_LOGI(name, "output[%ld] shape=%s stride=%s", output, ArrayToText(data.outputShapes[output], kRank).c_str(),
+        OP_LOGD(name, "output[%ld] shape=%s stride=%s", output, ArrayToText(data.outputShapes[output], kRank).c_str(),
                 ArrayToText(data.outputStrides[output], kRank).c_str());
     }
 }
@@ -292,8 +292,8 @@ ge::graphStatus FinalizeTiling(gert::TilingContext* context, const std::array<in
     }
 
     LogTilingData<kRank>(context, computed);
-    OP_LOGI(NodeName(context), "RANK=%ld tilingKey=%lu blockDim=%ld workspace=%zu", static_cast<long>(kRank), tilingKey,
-            multicore.numCores, currentWorkspace[0]);
+    OP_LOGI(NodeName(context), "RANK=%ld tilingKey=%lu blockDim=%ld workspace=%zu bytes", static_cast<long>(kRank),
+            tilingKey, multicore.numCores, currentWorkspace[0]);
     return ge::GRAPH_SUCCESS;
 }
 

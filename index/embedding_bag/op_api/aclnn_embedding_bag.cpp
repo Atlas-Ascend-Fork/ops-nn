@@ -184,7 +184,9 @@ static bool CheckDims(const aclTensor* weight, const aclTensor* indices, const a
         int64_t dimNum = static_cast<int64_t>(indices->GetViewShape().GetDimNum());
         int64_t maxDim = Ops::NN::AclnnUtil::IsRegbase() ? MAX_SUPPORT_DIM : MIN_SUPPORT_DIM;
         if (dimNum > maxDim) {
-            return ReportInvalidShapedim("indices", dimNum, "indices shape dim exceeds the supported maximum");
+            return ReportInvalidShapedim(
+                "indices", dimNum,
+                ("indices shape dim exceeds the supported maximum " + std::to_string(maxDim)).c_str());
         }
     }
 

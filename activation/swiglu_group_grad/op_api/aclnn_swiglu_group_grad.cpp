@@ -90,7 +90,8 @@ static inline bool CheckShape(const aclTensor* gradY, const aclTensor* x, const 
     auto gradYShape = gradY->GetViewShape();
     const size_t inputRank = gradYShape.GetDimNum();
     if (inputRank < 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradY must be at least 1D, got %zu dims.", inputRank);
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(ACLNN_SWIGLU_GROUP_GRAD_NAME, "gradY",
+                                                 std::to_string(inputRank).c_str(), "gradY must be at least 1D");
         return false;
     }
     const int64_t H = gradYShape.GetDim(inputRank - 1);
@@ -101,12 +102,14 @@ static inline bool CheckShape(const aclTensor* gradY, const aclTensor* x, const 
 
     auto xShape = x->GetViewShape();
     if (xShape.GetDimNum() < 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x must be at least 1D, got %zu dims.", xShape.GetDimNum());
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(ACLNN_SWIGLU_GROUP_GRAD_NAME, "x",
+                                                 std::to_string(xShape.GetDimNum()).c_str(), "x must be at least 1D");
         return false;
     }
     if (xShape.GetDim(xShape.GetDimNum() - 1) != H * SPLIT_NUM) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x.shape[-1]=%ld != 2*H=%ld", xShape.GetDim(xShape.GetDimNum() - 1),
-                H * SPLIT_NUM);
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            ACLNN_SWIGLU_GROUP_GRAD_NAME, "x.shape[-1]", std::to_string(xShape.GetDim(xShape.GetDimNum() - 1)).c_str(),
+            ("x.shape[-1] must equal 2*H (" + std::to_string(H * SPLIT_NUM) + ")").c_str());
         return false;
     }
     int64_t xTotalRows = 1;
@@ -114,13 +117,16 @@ static inline bool CheckShape(const aclTensor* gradY, const aclTensor* x, const 
         xTotalRows *= xShape.GetDim(i);
     }
     if (xTotalRows != totalRows) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x outer numel(%ld) must equal gradY outer numel(%ld).", xTotalRows,
-                totalRows);
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            ACLNN_SWIGLU_GROUP_GRAD_NAME, "x and gradY",
+            (std::to_string(xTotalRows) + " and " + std::to_string(totalRows)).c_str(),
+            "x outer numel must equal gradY outer numel");
         return false;
     }
 
     if (H <= 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "H=%ld must be > 0", H);
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(ACLNN_SWIGLU_GROUP_GRAD_NAME, "H", std::to_string(H).c_str(),
+                                              "H must be greater than 0");
         return false;
     }
 
@@ -132,7 +138,9 @@ static inline bool CheckShape(const aclTensor* gradY, const aclTensor* x, const 
         if (weightElementNum != totalRows) {
             OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                 ACLNN_SWIGLU_GROUP_GRAD_NAME, "weightOptional", std::to_string(weightElementNum).c_str(),
-                "The element num of weightOptional must be equal to the product of gradY leading dims.");
+                ("The element num of weightOptional must be equal to the product of gradY leading dims (" +
+                 std::to_string(totalRows) + ").")
+                    .c_str());
             return false;
         }
     }
@@ -144,12 +152,16 @@ static inline bool CheckShape(const aclTensor* gradY, const aclTensor* x, const 
     if (yOriginOptional != nullptr) {
         auto yOriginShape = yOriginOptional->GetViewShape();
         if (yOriginShape.GetDimNum() < 1) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "yOriginOptional must be at least 1D.");
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(ACLNN_SWIGLU_GROUP_GRAD_NAME, "yOriginOptional",
+                                                     std::to_string(yOriginShape.GetDimNum()).c_str(),
+                                                     "yOriginOptional must be at least 1D");
             return false;
         }
         if (yOriginShape.GetDim(yOriginShape.GetDimNum() - 1) != H) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "yOriginOptional.shape[-1]=%ld must equal H=%ld.",
-                    yOriginShape.GetDim(yOriginShape.GetDimNum() - 1), H);
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                ACLNN_SWIGLU_GROUP_GRAD_NAME, "yOriginOptional.shape[-1]",
+                std::to_string(yOriginShape.GetDim(yOriginShape.GetDimNum() - 1)).c_str(),
+                ("yOriginOptional.shape[-1] must equal H (" + std::to_string(H) + ")").c_str());
             return false;
         }
         int64_t yOriginTotalRows = 1;
@@ -157,8 +169,10 @@ static inline bool CheckShape(const aclTensor* gradY, const aclTensor* x, const 
             yOriginTotalRows *= yOriginShape.GetDim(i);
         }
         if (yOriginTotalRows != totalRows) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "yOriginOptional outer numel(%ld) must equal gradY outer numel(%ld).",
-                    yOriginTotalRows, totalRows);
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                ACLNN_SWIGLU_GROUP_GRAD_NAME, "yOriginOptional and gradY",
+                (std::to_string(yOriginTotalRows) + " and " + std::to_string(totalRows)).c_str(),
+                "yOriginOptional outer numel must equal gradY outer numel");
             return false;
         }
     }
@@ -166,13 +180,15 @@ static inline bool CheckShape(const aclTensor* gradY, const aclTensor* x, const 
     if (groupIndexOptional != nullptr) {
         auto groupIndexShape = groupIndexOptional->GetViewShape();
         if (groupIndexShape.GetDimNum() != 1) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "groupIndexOptional must be 1D, got %zu dims.",
-                    groupIndexShape.GetDimNum());
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(ACLNN_SWIGLU_GROUP_GRAD_NAME, "groupIndexOptional",
+                                                     std::to_string(groupIndexShape.GetDimNum()).c_str(),
+                                                     "groupIndexOptional must be 1D");
             return false;
         }
         if (groupIndexShape.GetDim(0) < 1) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "groupIndexOptional must have numel>=1, got %ld.",
-                    groupIndexShape.GetDim(0));
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(ACLNN_SWIGLU_GROUP_GRAD_NAME, "groupIndexOptional",
+                                                  std::to_string(groupIndexShape.GetDim(0)).c_str(),
+                                                  "groupIndexOptional numel must be greater than or equal to 1");
             return false;
         }
     }
@@ -185,17 +201,20 @@ static aclnnStatus CheckParams(const aclTensor* gradY, const aclTensor* x, const
                                const aclTensor* gradXOut, const aclTensor* gradWeightOutOptional)
 {
     if (yOriginOptional != nullptr && weightOptional == nullptr) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "weightOptional must be provided when yOriginOptional is present.");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(ACLNN_SWIGLU_GROUP_GRAD_NAME, "weightOptional", "nullptr",
+                                              "weightOptional must be provided when yOriginOptional is present");
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (weightOptional == nullptr && gradWeightOutOptional != nullptr) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradWeightOutOptional requires weightOptional.");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(ACLNN_SWIGLU_GROUP_GRAD_NAME, "gradWeightOutOptional", "non-null",
+                                              "gradWeightOutOptional requires weightOptional");
         return ACLNN_ERR_PARAM_INVALID;
     }
     CHECK_RET(CheckNotNull(gradY, x, gradXOut, gradWeightOutOptional, weightOptional, yOriginOptional),
               ACLNN_ERR_PARAM_NULLPTR);
     if (clampLimit != -1.0f && !(clampLimit > 0.0f)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "clampLimit must be -1.0 (no clamp) or > 0.0, but got %f.", clampLimit);
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(ACLNN_SWIGLU_GROUP_GRAD_NAME, "clampLimit", std::to_string(clampLimit),
+                                              "clampLimit must be -1.0 (no clamp) or greater than 0.0");
         return ACLNN_ERR_PARAM_INVALID;
     }
     CHECK_RET(

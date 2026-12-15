@@ -100,7 +100,7 @@ ge::graphStatus EmbeddingTilingBase::GetPlatformInfo()
         OP_CHECK_IF(compileInfoPtr == nullptr, OP_LOGE(context_, "compile info is null"), return ge::GRAPH_FAILED);
         aivNum_ = compileInfoPtr->coreNum;
         ubSize_ = compileInfoPtr->ubSize;
-        OP_LOGD(opName_, "Get ubSize from compileInfo is: %ld", ubSize_);
+        OP_LOGD(opName_, "Get ubSize from compileInfo is: %ld bytes", ubSize_);
         OP_LOGD(opName_, "Get aivNum from compileInfo is: %ld", aivNum_);
     } else {
         auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
@@ -108,7 +108,7 @@ ge::graphStatus EmbeddingTilingBase::GetPlatformInfo()
         uint64_t ubSizePlatform;
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatform);
         ubSize_ = static_cast<int64_t>(ubSizePlatform);
-        OP_LOGD(opName_, "Get ubSize from ascendcPlatform is: %ld", ubSize_);
+        OP_LOGD(opName_, "Get ubSize from ascendcPlatform is: %ld bytes", ubSize_);
         OP_LOGD(opName_, "Get aivNum from ascendcPlatform is: %ld", aivNum_);
     }
     aicoreParams_.blockDim = aivNum_;
@@ -125,7 +125,19 @@ inline ge::graphStatus EmbeddingTilingBase::GetXInfoAndCheck()
             "float32, float16, bfloat16, int64, uint64, int32, uint32, int16, uint16, int8, uint8 and bool");
         return ge::GRAPH_FAILED;
     }
-    xShape_ = context_->GetInputShape(INPUT_X_INDEX)->GetStorageShape();
+    auto xShape = context_->GetInputShape(INPUT_X_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, xShape);
+    if (context_->InputIsView(INPUT_X_INDEX)) {
+        OP_CHECK_IF(context_->GetInputOffset(INPUT_X_INDEX) < 0,
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                        context_->GetNodeName(), "x view offset",
+                        std::to_string(static_cast<int64_t>(context_->GetInputOffset(INPUT_X_INDEX))).c_str(),
+                        "input x view offset must be non-negative"),
+                    return ge::GRAPH_FAILED);
+        xShape_ = xShape->GetShape();
+    } else {
+        xShape_ = xShape->GetStorageShape();
+    }
     return ge::GRAPH_SUCCESS;
 }
 
@@ -238,7 +250,7 @@ ge::graphStatus EmbeddingTilingBase::SimtTwoDimTiling()
 void EmbeddingTilingBase::ShowBaseTilingData()
 {
     OP_LOGI(opName_,
-            "simtTwoDimTilingData is needCoreNum: %d, threadNum is: %d, gatherDimSize: %d,"
+            "simtTwoDimTilingData is needCoreNum: %d, threadNum is: %d, gatherDimSize: %d, "
             "innerSize: %d, perCoreElements: %d, lastCoreElements: %d",
             simtTwoDimTilingData_.get_needCoreNum(), simtTwoDimTilingData_.get_threadNum(),
             simtTwoDimTilingData_.get_gatherDimSize(), simtTwoDimTilingData_.get_innerSize(),

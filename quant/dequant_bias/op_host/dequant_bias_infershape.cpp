@@ -45,13 +45,9 @@ static ge::graphStatus InferShape4DequantBias(gert::InferShapeContext* context)
     if (yShape == nullptr) {
         const std::string msgOpName = std::string(
             ((context) == nullptr || (context)->GetNodeName() == nullptr ? "dequant_bias" : (context)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                               "InferShape framework object yShape is unavailable; check the operator registration and "
-                               "context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "InferShape framework object yShape is unavailable; check the "
-                                                         "operator registration and context construction."}));
+        OP_LOGE(msgOpName.c_str(), "%s",
+                "InferShape framework object yShape is unavailable; check the operator registration and "
+                "context construction.");
         return ge::GRAPH_FAILED;
     };
 
@@ -86,13 +82,9 @@ static graphStatus InferDataType4DequantBias(gert::InferDataTypeContext* context
     if (attrs == nullptr) {
         const std::string msgOpName = std::string(
             ((context) == nullptr || (context)->GetNodeName() == nullptr ? "dequant_bias" : (context)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                               "InferShape framework object attrs is unavailable; check the operator registration and "
-                               "context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "InferShape framework object attrs is unavailable; check the "
-                                                         "operator registration and context construction."}));
+        OP_LOGE(msgOpName.c_str(), "%s",
+                "InferShape framework object attrs is unavailable; check the operator registration and "
+                "context construction.");
         return ge::GRAPH_FAILED;
     };
     const int64_t* output_dtype = attrs->GetAttrPointer<int64_t>(0);
@@ -105,7 +97,7 @@ static graphStatus InferDataType4DequantBias(gert::InferDataTypeContext* context
         const std::string msgOpName = std::string(
             ((context) == nullptr || (context)->GetNodeName() == nullptr ? "dequant_bias" : (context)->GetNodeName()));
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(msgOpName.c_str(), "output_dtype", std::to_string(outdtype),
-                                              "Attr outputDtype should be 1 or 27");
+                                              "Attr outputDtype should be DT_FLOAT16(1) or DT_BF16(27).");
         return ge::GRAPH_FAILED;
     }
     OP_LOGD(context->GetNodeName(), "End to do InferDataType4DequantBias");

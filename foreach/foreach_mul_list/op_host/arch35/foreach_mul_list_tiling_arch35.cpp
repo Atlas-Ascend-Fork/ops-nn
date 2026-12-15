@@ -49,9 +49,9 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0, expected greater than 0"), return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0 bytes, expected greater than 0"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -118,8 +118,10 @@ static ge::graphStatus ValidateX1Tensor(gert::TilingContext* context, uint64_t i
                     OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                         context->GetNodeName(), "x1", ge::TypeUtils::DataTypeToSerialString(x1Dtype).c_str(),
                         ("The dtypes of all tensors in the tensor list must be the same. "
-                         "Currently, the dtype of the " +
-                         std::to_string(i) + "th tensor is inconsistent with that (" +
+                         "Currently, the dtype of tensor[" +
+                         std::to_string(i) +
+                         "]"
+                         " is inconsistent with that (" +
                          ge::TypeUtils::DataTypeToSerialString(listDtype) + ") of other tensors")
                             .c_str()),
                     return ge::GRAPH_FAILED);
@@ -128,22 +130,26 @@ static ge::graphStatus ValidateX1Tensor(gert::TilingContext* context, uint64_t i
     x1StorageShape = &x1Shape->GetStorageShape();
     // 校验 x1 的维度不超过 8 维
     OP_CHECK_IF(x1StorageShape->GetDimNum() > MAX_DIM_NUM,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                    context->GetNodeName(), "x1", std::to_string(x1StorageShape->GetDimNum()).c_str(),
-                    ("The shape dim of the " + std::to_string(i) +
-                     "th tensor in the tensor list should be less than or equal to " + std::to_string(MAX_DIM_NUM))
-                        .c_str()),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x1",
+                                                         std::to_string(x1StorageShape->GetDimNum()).c_str(),
+                                                         ("The shape dim of tensor[" + std::to_string(i) +
+                                                          "]"
+                                                          " in the tensor list should be less than or equal to " +
+                                                          std::to_string(MAX_DIM_NUM))
+                                                             .c_str()),
                 return ge::GRAPH_FAILED);
     int64_t dataCount = x1StorageShape->GetShapeSize();
     // 校验 x1 的元素数非负且累计不溢出
-    OP_CHECK_IF(dataCount < 0 || totalElements > std::numeric_limits<int64_t>::max() - dataCount,
-                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    context->GetNodeName(), "x1", std::to_string(dataCount).c_str(),
-                    ("The shape size of the " + std::to_string(i) +
-                     "th tensor in the tensor list must be 0 or a positive number, and the total element "
-                     "count of the tensor list must not overflow")
-                        .c_str()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        dataCount < 0 || totalElements > std::numeric_limits<int64_t>::max() - dataCount,
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+            context->GetNodeName(), "x1", std::to_string(dataCount).c_str(),
+            ("The shape size of tensor[" + std::to_string(i) +
+             "] in the tensor list must be 0 or a positive number, and the total element "
+             "count of the tensor list must not overflow, totalElements is " +
+             std::to_string(totalElements) + " and the limit is " + std::to_string(std::numeric_limits<int64_t>::max()))
+                .c_str()),
+        return ge::GRAPH_FAILED);
     totalElements += dataCount;
 
     return ge::GRAPH_SUCCESS;
@@ -168,11 +174,13 @@ static ge::graphStatus ValidateX2Tensor(gert::TilingContext* context, uint64_t i
                     ("the shape of tensor x2[" + std::to_string(i) + "] is missing in the tiling context").c_str()),
                 return ge::GRAPH_FAILED);
     // 校验 x2 的 dtype 与 x1 一致
-    OP_CHECK_IF(x2Desc->GetDataType() != listDtype,
-                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                    context->GetNodeName(), "x2", ge::TypeUtils::DataTypeToSerialString(x2Desc->GetDataType()).c_str(),
-                    "The dtype of x2 must be the same as x1"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        x2Desc->GetDataType() != listDtype,
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+            context->GetNodeName(), "x2", ge::TypeUtils::DataTypeToSerialString(x2Desc->GetDataType()).c_str(),
+            ("The dtype of x2 must be the same as x1 (" + ge::TypeUtils::DataTypeToSerialString(listDtype) + ")")
+                .c_str()),
+        return ge::GRAPH_FAILED);
     const gert::Shape& x2StorageShape = x2Shape->GetStorageShape();
     // 校验 x2 的 shape 与对应位置的 x1 严格一致
     OP_CHECK_IF(
@@ -208,7 +216,8 @@ static ge::graphStatus ValidateYTensor(gert::TilingContext* context, uint64_t i,
     OP_CHECK_IF(yDesc->GetDataType() != listDtype,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                     context->GetNodeName(), "y", ge::TypeUtils::DataTypeToSerialString(yDesc->GetDataType()).c_str(),
-                    "The dtype of y must be the same as x1"),
+                    ("The dtype of y must be the same as x1 (" + ge::TypeUtils::DataTypeToSerialString(listDtype) + ")")
+                        .c_str()),
                 return ge::GRAPH_FAILED);
     const gert::Shape& yStorageShape = yShape->GetStorageShape();
     // 校验 y 的 shape 与对应位置的 x1 严格一致
@@ -252,7 +261,8 @@ static ge::graphStatus ForeachMulListTilingFunc(gert::TilingContext* context)
     uint64_t ubSize;
     int64_t coreNum;
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "GetPlatformInfo failed, please check the error log above"),
+                return ge::GRAPH_FAILED);
 
     // 2. Get tensor list info from x1
     auto computeNodeInfoPtr = context->GetComputeNodeInfo();
@@ -305,8 +315,9 @@ static ge::graphStatus ForeachMulListTilingFunc(gert::TilingContext* context)
 
     ForeachMulListTilingData* tiling = context->GetTilingData<ForeachMulListTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    OP_CHECK_IF(memset_s(tiling, sizeof(ForeachMulListTilingData), 0, sizeof(ForeachMulListTilingData)) != EOK,
-                OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
+    int32_t memsetRet = memset_s(tiling, sizeof(ForeachMulListTilingData), 0, sizeof(ForeachMulListTilingData));
+    OP_CHECK_IF(memsetRet != EOK, OP_LOGE(context, "set tiling data error, memset_s ret = %d", memsetRet),
+                return ge::GRAPH_FAILED);
 
     for (uint64_t i = 0; i < tensorNum; i++) {
         auto shapePtr = context->GetDynamicInputShape(INPUT_IDX_0, i);
@@ -319,7 +330,13 @@ static ge::graphStatus ForeachMulListTilingFunc(gert::TilingContext* context)
         auto storageShape = shapePtr->GetStorageShape();
         int64_t numel = storageShape.GetShapeSize();
         OP_CHECK_IF(totalElements > std::numeric_limits<int64_t>::max() - numel,
-                    OP_LOGE(context, "totalElements overflow in foreach_mul_list"), return ge::GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                        context->GetNodeName(), "input1", std::to_string(numel).c_str(),
+                        ("The total element count of the tensor list must not overflow, totalElements is " +
+                         std::to_string(totalElements) + " and the limit is " +
+                         std::to_string(std::numeric_limits<int64_t>::max()))
+                            .c_str()),
+                    return ge::GRAPH_FAILED);
         tiling->tensorSizes[i] = numel;
         totalElements += numel;
     }

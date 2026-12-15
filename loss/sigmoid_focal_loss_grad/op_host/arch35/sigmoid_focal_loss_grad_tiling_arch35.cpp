@@ -19,6 +19,7 @@
 #include <string>
 
 #include "op_common/log/log.h"
+#include "graph/utils/type_utils.h"
 #include "register/op_def_registry.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "../../op_kernel/arch35/sigmoid_focal_loss_grad_struct.h"
@@ -149,19 +150,39 @@ ge::graphStatus ValidateTensorContract(gert::TilingContext* context, const Shape
     if (targetDesc->GetDataType() != ge::DT_INT32 || gradDesc->GetDataType() != info.predDtype ||
         !IsFloatingInputType(info.predDtype) || !IsFloatingInputType(info.doutDtype) ||
         (info.hasWeight && !IsFloatingInputType(info.weightDtype))) {
-        OP_LOGE(context->GetNodeName(), "dtype combination is unsupported");
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+            context->GetNodeName(), "pred, target, dout and weight",
+            (ge::TypeUtils::DataTypeToSerialString(info.predDtype) + ", " +
+             ge::TypeUtils::DataTypeToSerialString(targetDesc->GetDataType()) + ", " +
+             ge::TypeUtils::DataTypeToSerialString(info.doutDtype) + " and " +
+             ge::TypeUtils::DataTypeToSerialString(info.weightDtype))
+                .c_str(),
+            "target dtype must be int32, grad dtype must equal pred dtype, and pred, dout and weight dtypes must be "
+            "floating point");
         return ge::GRAPH_FAILED;
     }
     if (predDesc->GetStorageFormat() != ge::FORMAT_ND || targetDesc->GetStorageFormat() != ge::FORMAT_ND ||
         doutDesc->GetStorageFormat() != ge::FORMAT_ND || gradDesc->GetStorageFormat() != ge::FORMAT_ND ||
         (info.hasWeight && weightDesc->GetStorageFormat() != ge::FORMAT_ND)) {
-        OP_LOGE(context->GetNodeName(), "only ND format is supported");
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(context->GetNodeName(), "pred, target, dout, grad and weight",
+                                                (Ops::Base::ToString(predDesc->GetStorageFormat()) + ", " +
+                                                 Ops::Base::ToString(targetDesc->GetStorageFormat()) + ", " +
+                                                 Ops::Base::ToString(doutDesc->GetStorageFormat()) + " and " +
+                                                 Ops::Base::ToString(gradDesc->GetStorageFormat()))
+                                                    .c_str(),
+                                                "only ND format is supported");
         return ge::GRAPH_FAILED;
     }
     if (!IsSupportedNonEmptyRank2(predShape) || !IsSupportedNonEmptyRank2(targetShape) ||
         !IsSupportedNonEmptyRank2(doutShape) || !IsSupportedNonEmptyRank2(gradShape) ||
         (info.hasWeight && !IsSupportedNonEmptyRank2(weightShape))) {
-        OP_LOGE(context->GetNodeName(), "rank or shape is outside the supported domain");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "pred, target, dout and grad",
+                                               (Ops::Base::ToString(predShape->GetStorageShape()) + ", " +
+                                                Ops::Base::ToString(targetShape->GetStorageShape()) + ", " +
+                                                Ops::Base::ToString(doutShape->GetStorageShape()) + " and " +
+                                                Ops::Base::ToString(gradShape->GetStorageShape()))
+                                                   .c_str(),
+                                               "only non-empty rank-2 shapes are supported");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -178,14 +199,16 @@ ge::graphStatus ReadAttributes(gert::TilingContext* context, ShapeInfo& info)
     const char* reduction = attrs->GetStr(2);
     if (alpha != nullptr) {
         if (!std::isfinite(*alpha)) {
-            OP_LOGE(context->GetNodeName(), "alpha must be finite");
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "alpha", std::to_string(*alpha),
+                                                  "alpha must be finite");
             return ge::GRAPH_FAILED;
         }
         info.alpha = *alpha;
     }
     if (gamma != nullptr) {
         if (!std::isfinite(*gamma)) {
-            OP_LOGE(context->GetNodeName(), "gamma must be finite");
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "gamma", std::to_string(*gamma),
+                                                  "gamma must be finite");
             return ge::GRAPH_FAILED;
         }
         info.gamma = *gamma;
@@ -201,7 +224,8 @@ ge::graphStatus ReadAttributes(gert::TilingContext* context, ShapeInfo& info)
     } else if (value == "none") {
         info.reduction = Reduction::NONE;
     } else {
-        OP_LOGE(context->GetNodeName(), "invalid reduction");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "reduction", value,
+                                              "supported values are none, mean and sum");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -216,7 +240,15 @@ ge::graphStatus ValidateShapesAndFlatten(gert::TilingContext* context, ShapeInfo
     const auto* gradShape = context->GetOutputShape(0);
     if (!SameShape(predShape, targetShape) || !SameShape(predShape, doutShape) || !SameShape(predShape, gradShape) ||
         (info.hasWeight && !SameShape(predShape, weightShape))) {
-        OP_LOGE(context->GetNodeName(), "all tensor shapes must equal pred shape");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            context->GetNodeName(), "pred, target, dout, grad and weight",
+            (Ops::Base::ToString(predShape->GetStorageShape()) + ", " +
+             Ops::Base::ToString(targetShape->GetStorageShape()) + ", " +
+             Ops::Base::ToString(doutShape->GetStorageShape()) + ", " +
+             Ops::Base::ToString(gradShape->GetStorageShape()) + " and " +
+             (weightShape == nullptr ? std::string("null") : Ops::Base::ToString(weightShape->GetStorageShape())))
+                .c_str(),
+            "all tensor shapes must equal pred shape");
         return ge::GRAPH_FAILED;
     }
 
@@ -224,7 +256,9 @@ ge::graphStatus ValidateShapesAndFlatten(gert::TilingContext* context, ShapeInfo
     const int64_t n = shape.GetDim(0);
     const int64_t c = shape.GetDim(1);
     if (c == 0 || n > std::numeric_limits<int64_t>::max() / c) {
-        OP_LOGE(context->GetNodeName(), "N*C overflows int64");
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), "N and C",
+                                               (std::to_string(n) + " and " + std::to_string(c)).c_str(),
+                                               "C must be greater than 0 and N*C must not overflow int64");
         return ge::GRAPH_FAILED;
     }
 
@@ -340,20 +374,31 @@ ge::graphStatus FillAndCommitTiling(gert::TilingContext* context, const ShapeInf
     auto* platformInfo = context->GetPlatformInfo();
     if (raw == nullptr || raw->GetData() == nullptr || platformInfo == nullptr || workspaceSizes == nullptr ||
         raw->GetCapacity() < sizeof(td)) {
-        OP_LOGE(context->GetNodeName(), "tiling buffer or workspace is invalid");
+        OP_LOGE(context->GetNodeName(),
+                "tiling buffer or workspace is invalid, raw is %s, raw data is %s, platformInfo is %s, workspaceSizes "
+                "is %s, "
+                "capacity is %zu, required is %zu",
+                raw == nullptr ? "null" : "ok", (raw != nullptr && raw->GetData() == nullptr) ? "null" : "ok",
+                platformInfo == nullptr ? "null" : "ok", workspaceSizes == nullptr ? "null" : "ok",
+                raw == nullptr ? static_cast<size_t>(0) : raw->GetCapacity(), sizeof(td));
         return ge::GRAPH_FAILED;
     }
 
-    if (memcpy_s(raw->GetData(), raw->GetCapacity(), &td, sizeof(td)) != EOK) {
-        OP_LOGE(context->GetNodeName(), "Failed to copy tiling data");
+    int32_t memcpyRet = memcpy_s(raw->GetData(), raw->GetCapacity(), &td, sizeof(td));
+    if (memcpyRet != EOK) {
+        OP_LOGE(context->GetNodeName(), "Failed to copy tiling data, memcpy_s ret = %d, capacity = %zu, required = %zu",
+                memcpyRet, raw->GetCapacity(), sizeof(td));
         return ge::GRAPH_FAILED;
     }
     raw->SetDataSize(sizeof(td));
 
     const uint64_t tilingKey = GET_TPL_TILING_KEY(static_cast<uint64_t>(info.hasWeight));
-    if (context->SetBlockDim(static_cast<uint32_t>(td.blockNum)) != ge::GRAPH_SUCCESS ||
-        context->SetTilingKey(tilingKey) != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Failed to set tiling launch metadata");
+    if (context->SetBlockDim(static_cast<uint32_t>(td.blockNum)) != ge::GRAPH_SUCCESS) {
+        OP_LOGE(context->GetNodeName(), "Failed to set blockDim %u", static_cast<uint32_t>(td.blockNum));
+        return ge::GRAPH_FAILED;
+    }
+    if (context->SetTilingKey(tilingKey) != ge::GRAPH_SUCCESS) {
+        OP_LOGE(context->GetNodeName(), "Failed to set tilingKey %lu", tilingKey);
         return ge::GRAPH_FAILED;
     }
     const platform_ascendc::PlatformAscendC platform(platformInfo);
@@ -374,6 +419,7 @@ ge::graphStatus FillAndCommitTiling(gert::TilingContext* context, const ShapeInf
 ge::graphStatus SigmoidFocalLossGradTilingFunc(gert::TilingContext* context)
 {
     if (context == nullptr) {
+        OP_LOGE("SigmoidFocalLossGrad", "SigmoidFocalLossGrad tiling context is null");
         return ge::GRAPH_FAILED;
     }
     OP_LOGI(context->GetNodeName(), "Enter SigmoidFocalLossGradTilingFunc");
