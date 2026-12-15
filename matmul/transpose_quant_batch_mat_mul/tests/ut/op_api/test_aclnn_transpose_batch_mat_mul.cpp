@@ -460,6 +460,151 @@ TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_invalid_fp8_k)
     EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_ERR_PARAM_INVALID);
 }
 
+// UT-EVEN-N-001 (v005 R-EVEN-N-007): MXFP4 x permX2 = [0, 1, 2] packs two fp4 values per byte along
+// N, so the logical N must be even. An odd N must be rejected in GetWorkspaceSize with
+// ACLNN_ERR_PARAM_INVALID (161002), before any executor is created.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_mxfp4_perm012_odd_n_rejected)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t kM = 16;
+    constexpr int64_t kBatch = 4;
+    constexpr int64_t kK = 64;
+    constexpr int64_t kNumGroup = 1; // kK / 64
+    constexpr int64_t kGroupsPerScaleSlot = 2;
+    constexpr int32_t kDtypeBf16 = 27;
+    constexpr int32_t kGroupSize = 32;
+    constexpr int32_t kBatchSplitFactor = 1;
+    const std::vector<int64_t> kPermX1 = {1, 0, 2};
+    const std::vector<int64_t> kPermX2PackedN = {0, 1, 2};
+    const std::vector<int64_t> kPermY = {1, 0, 2};
+    for (const int64_t oddN : {int64_t{127}, int64_t{3}, int64_t{1}}) {
+        TensorDesc x1_desc = TensorDesc({kM, kBatch, kK}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND);
+        TensorDesc x2_desc = TensorDesc({kBatch, kK, oddN}, ACL_FLOAT4_E2M1, ACL_FORMAT_ND);
+        TensorDesc x1Scale_desc = TensorDesc({kM, kBatch, kNumGroup, kGroupsPerScaleSlot}, ACL_FLOAT8_E8M0,
+                                             ACL_FORMAT_ND);
+        TensorDesc x2Scale_desc = TensorDesc({kBatch, kNumGroup, oddN, kGroupsPerScaleSlot}, ACL_FLOAT8_E8M0,
+                                             ACL_FORMAT_ND);
+        TensorDesc out_desc = TensorDesc({kM, kBatch, oddN}, ACL_BF16, ACL_FORMAT_ND);
+        auto p1 = IntArrayDesc(kPermX1);
+        auto p2 = IntArrayDesc(kPermX2PackedN);
+        auto py = IntArrayDesc(kPermY);
+        auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                            INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, kDtypeBf16, kGroupSize, p1, p2,
+                                  py, kBatchSplitFactor),
+                            OUTPUT(out_desc));
+        uint64_t ws = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_ERR_PARAM_INVALID);
+    }
+}
+
+// UT-EVEN-N-001 zero-trigger companions: even N is unaffected, and the check is limited to the
+// 4-bit packed dtype - 1-byte dtypes (MXFP8 / HIFP8) keep odd N legal. permX2 = [0, 2, 1] maps
+// the packed axis to K, not N, so an odd N there is also untouched.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_mxfp4_perm012_even_n_and_1byte_odd_n_accepted)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t kM = 16;
+    constexpr int64_t kBatch = 4;
+    constexpr int64_t kK = 64;
+    constexpr int64_t kNumGroup = 1;
+    constexpr int64_t kGroupsPerScaleSlot = 2;
+    constexpr int32_t kDtypeBf16 = 27;
+    constexpr int32_t kGroupSize = 32;
+    constexpr int32_t kBatchSplitFactor = 1;
+    constexpr int64_t kNEven = 128;
+    constexpr int64_t kNOdd = 127;
+    constexpr int64_t kNOddHifp8 = 513;
+    const std::vector<int64_t> kPermX1 = {1, 0, 2};
+    const std::vector<int64_t> kPermX2PackedN = {0, 1, 2};
+    const std::vector<int64_t> kPermX2PackedK = {0, 2, 1};
+    const std::vector<int64_t> kPermY = {1, 0, 2};
+    const std::vector<int64_t> kScalarScaleShape = {1};
+    const auto build = [&kM, &kBatch, &kK, &kNumGroup, &kDtypeBf16, &kGroupSize, &kBatchSplitFactor, &kPermX1, &kPermY](
+                           aclDataType dtype, int64_t n, std::vector<int64_t> permX2, aclDataType scaleDtype,
+                           std::vector<int64_t> x2ScaleShape, std::vector<int64_t> x1ScaleShape) {
+        TensorDesc x1_desc = TensorDesc({kM, kBatch, kK}, dtype, ACL_FORMAT_ND);
+        // permX2 = [0, 1, 2]: x2 is given as [B, K, N]; permX2 = [0, 2, 1]: x2 is given as [B, N, K].
+        const bool packedAxisIsK = permX2[2] == 1;
+        TensorDesc x2_desc = TensorDesc(
+            packedAxisIsK ? std::vector<int64_t>{kBatch, n, kK} : std::vector<int64_t>{kBatch, kK, n}, dtype,
+            ACL_FORMAT_ND);
+        TensorDesc x1Scale_desc = TensorDesc(x1ScaleShape, scaleDtype, ACL_FORMAT_ND);
+        TensorDesc x2Scale_desc = TensorDesc(x2ScaleShape, scaleDtype, ACL_FORMAT_ND);
+        TensorDesc out_desc = TensorDesc({kM, kBatch, n}, ACL_BF16, ACL_FORMAT_ND);
+        auto p1 = IntArrayDesc(kPermX1);
+        auto p2 = IntArrayDesc(permX2);
+        auto py = IntArrayDesc(kPermY);
+        auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                            INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, kDtypeBf16, kGroupSize, p1, p2,
+                                  py, kBatchSplitFactor),
+                            OUTPUT(out_desc));
+        uint64_t ws = 0;
+        return ut.TestGetWorkspaceSize(&ws);
+    };
+    // MXFP4, permX2 = [0, 1, 2], even N: not rejected.
+    EXPECT_EQ(build(ACL_FLOAT4_E2M1, kNEven, kPermX2PackedN, ACL_FLOAT8_E8M0,
+                    {kBatch, kNumGroup, kNEven, kGroupsPerScaleSlot}, {kM, kBatch, kNumGroup, kGroupsPerScaleSlot}),
+              ACLNN_SUCCESS);
+    // MXFP4, permX2 = [0, 2, 1], odd N: the packed axis is K, N is not constrained.
+    EXPECT_EQ(build(ACL_FLOAT4_E2M1, kNOdd, kPermX2PackedK, ACL_FLOAT8_E8M0,
+                    {kBatch, kNOdd, kNumGroup, kGroupsPerScaleSlot}, {kM, kBatch, kNumGroup, kGroupsPerScaleSlot}),
+              ACLNN_SUCCESS);
+    // MXFP8 (1 byte per value), permX2 = [0, 1, 2], odd N: no fp4x2 packing, not rejected.
+    EXPECT_EQ(build(ACL_FLOAT8_E4M3FN, kNOdd, kPermX2PackedN, ACL_FLOAT8_E8M0,
+                    {kBatch, kNumGroup, kNOdd, kGroupsPerScaleSlot}, {kM, kBatch, kNumGroup, kGroupsPerScaleSlot}),
+              ACLNN_SUCCESS);
+    // HIFP8 (1 byte per value), permX2 = [0, 1, 2], odd N (the 041~048 shape, N = 513): not rejected.
+    EXPECT_EQ(build(ACL_HIFLOAT8, kNOddHifp8, kPermX2PackedN, ACL_UINT64, {kNOddHifp8}, kScalarScaleShape),
+              ACLNN_SUCCESS);
+}
+
+// UT-EVEN-N-003 (v005 OD-501 = A): the N-even constraint also covers HIFP4 (4-bit packed dtype).
+// On DAV_9201 (Ascend960PR), where HIFP4 is allowed, an odd N must be rejected by the same check.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav9201_tqbmm_hifp4_perm012_odd_n_rejected)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_9201);
+    constexpr int64_t kM = 32;
+    constexpr int64_t kBatch = 16;
+    constexpr int64_t kK = 256;
+    constexpr int64_t kNumGroup = 4;
+    constexpr int64_t kGroupsPerScaleSlot = 1;
+    constexpr int64_t kNOdd = 127;
+    constexpr int64_t kNEven = 64;
+    constexpr int32_t kDtypeFp16 = 1;
+    constexpr int32_t kGroupSizeNone = 0;
+    constexpr int32_t kBatchSplitFactor = 1;
+    const std::vector<int64_t> kPermX1 = {1, 0, 2};
+    const std::vector<int64_t> kPermX2PackedN = {0, 1, 2};
+    const std::vector<int64_t> kPermY = {1, 0, 2};
+    TensorDesc x1_desc = TensorDesc({kM, kBatch, kK}, ACL_HIFLOAT4, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({kBatch, kK, kNOdd}, ACL_HIFLOAT4, ACL_FORMAT_ND);
+    TensorDesc x1Scale_desc = TensorDesc({kM, kBatch, kNumGroup, kGroupsPerScaleSlot}, ACL_HIFLOAT4_SCALE,
+                                         ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({kBatch, kNumGroup, kNOdd, kGroupsPerScaleSlot}, ACL_HIFLOAT4_SCALE,
+                                         ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({kM, kBatch, kNOdd}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto p1 = IntArrayDesc(kPermX1);
+    auto p2 = IntArrayDesc(kPermX2PackedN);
+    auto py = IntArrayDesc(kPermY);
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, kDtypeFp16, kGroupSizeNone, p1, p2,
+                              py, kBatchSplitFactor),
+                        OUTPUT(out_desc));
+    uint64_t ws = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_ERR_PARAM_INVALID);
+    // Even N keeps HIFP4 accepted on DAV_9201 (the dav9201_tqbmm_hifp4_accepted baseline shape).
+    TensorDesc x2Even_desc = TensorDesc({kBatch, kK, kNEven}, ACL_HIFLOAT4, ACL_FORMAT_ND);
+    TensorDesc x2ScaleEven_desc = TensorDesc({kBatch, kNumGroup, kNEven, kGroupsPerScaleSlot}, ACL_HIFLOAT4_SCALE,
+                                             ACL_FORMAT_ND);
+    TensorDesc outEven_desc = TensorDesc({kM, kBatch, kNEven}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto utEven = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                            INPUT(x1_desc, x2Even_desc, nullptr, x1Scale_desc, x2ScaleEven_desc, kDtypeFp16,
+                                  kGroupSizeNone, p1, p2, py, kBatchSplitFactor),
+                            OUTPUT(outEven_desc));
+    uint64_t wsEven = 0;
+    EXPECT_EQ(utEven.TestGetWorkspaceSize(&wsEven), ACLNN_SUCCESS);
+}
+
 TEST_F(l2_transpose_quant_batch_mat_mul_test, unsupported_soc)
 {
     op::SocVersionManager versionManager(op::SocVersion::ASCEND910B);

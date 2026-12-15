@@ -9,6 +9,7 @@
  */
 
 #include <algorithm>
+#include <string>
 #include <vector>
 
 #include "aclnn_transpose_quant_batch_mat_mul.h"
@@ -516,6 +517,22 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                 OP_NAME, "x1", op::ToString(x1Shape).GetString(),
                 Ops::NN::FormatString("%s of %s must be exactly divisible by %lu", "K-axis", "x1", K_ALIGNMENT64)
+                    .c_str());
+            return false;
+        }
+        // fp4x2 packs two values per byte along the packed axis. When permX2 maps the packed
+        // axis (the given x2 last dim) to the n slot (permX2 = [0, 1, 2]), the logical N must
+        // be even; an odd N leaves a half-filled byte at each row end and the kernel would
+        // read past the row boundary (silent miscompute, issue #11695 / #11700).
+        const bool x2Is4BitPacked = x2->GetDataType() == DataType::DT_FLOAT4_E2M1 ||
+                                    x2->GetDataType() == Ops::NN::DT_HIFLOAT4;
+        if (x2Is4BitPacked && (*permX2)[NUM_TWO] == NUM_TWO && n % NUM_TWO != 0) {
+            const std::string modeName = isHIFP4 ? "HIFP4" : "MXFP4";
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                OP_NAME, "x2", op::ToString(x2Shape).GetString(),
+                Ops::NN::FormatString(
+                    "In %s case with permX2 = [0, 1, 2], %s of %s must be %s for fp4x2 packing, got N = %ld",
+                    modeName.c_str(), "N-axis", "x2", "even", n)
                     .c_str());
             return false;
         }

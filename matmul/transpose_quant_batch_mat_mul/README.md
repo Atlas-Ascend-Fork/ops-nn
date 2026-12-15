@@ -170,7 +170,7 @@
     - K-C量化场景，perm_x2支持输入[0, 1, 2]；MX和T-C量化场景，perm_x2支持输入[0, 1, 2]或[0, 2, 1]。
     - x1和y仅支持ND格式；x2支持ND和FRACTAL_NZ格式。x2为FRACTAL_NZ格式时，其storage shape为5维（逻辑shape仍为3维），仅支持MXFP8、MXFP4和HIFP8量化模式，且需通过[aclnnTransposeQuantBatchMatMulWeightNz](docs/aclnnTransposeQuantBatchMatMulWeightNz.md)接口调用。
     - K-C[量化模式](../../docs/zh/context/quant_mode_introduction.md)，K仅支持512，N仅支持128。x1_scale和x2_scale为1维，并且x1_scale为(M,)，x2_scale为(N,)，group_size仅支持配置为0，其他取值不生效。x1/x2输入支持FLOAT8_E5M2、FLOAT8_E4M3FN两种类型，x1_scale/x2_scale仅支持FLOAT32类型。
-    - MX[量化模式](../../docs/zh/context/quant_mode_introduction.md)，支持MXFP8和MXFP4两种数据类型。K仅支持64的倍数。x1_scale和x2_scale为4维，并且x1_scale为(M, B, K/64, 2)，x2_scale为(B, K/64, N, 2)或(B, N, K/64, 2)，group_size的group_size_m和group_size_n仅支持0或1，group_size_k仅支持32。x1/x2输入支持FLOAT8_E4M3FN、FLOAT4_E2M1数据类型，x1_scale/x2_scale仅支持FLOAT8_E8M0类型。
+    - MX[量化模式](../../docs/zh/context/quant_mode_introduction.md)，支持MXFP8和MXFP4两种数据类型。K仅支持64的倍数。x1_scale和x2_scale为4维，并且x1_scale为(M, B, K/64, 2)，x2_scale为(B, K/64, N, 2)或(B, N, K/64, 2)，group_size的group_size_m和group_size_n仅支持0或1，group_size_k仅支持32。x1/x2输入支持FLOAT8_E4M3FN、FLOAT4_E2M1数据类型，x1_scale/x2_scale仅支持FLOAT8_E8M0类型。MXFP4且perm_x2为[0, 1, 2]时，N必须为偶数（FLOAT4_E2M1沿N轴拼包，两个FP4值占一个字节），N为奇数时返回参数错误。
     - T-C[量化模式](../../docs/zh/context/quant_mode_introduction.md)，仅支持静态量化。x1_scale支持配置为空或(1,)，非空时仅支持UINT64/INT64类型；x2_scale为1维且为(N,)，需经过[trans_quant_param](../../quant/trans_quant_param_v2/docs/aclnnTransQuantParamV2.md)预处理转换为UINT64/INT64类型；x1/x2仅支持HIFLOAT8类型，group_size配置不生效。
     - group_size相关约束：
         - 仅在MX量化场景中生效。

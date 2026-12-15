@@ -17,6 +17,7 @@
 #include "error_util.h"
 #include "common/op_host/matmul_common_infershape.h"
 #include "matmul/common/op_host/log_format_util.h"
+#include "matmul/common/op_host/math_util_nn.h"
 #include "graph/utils/type_utils.h"
 #include "../../../common/inc/op_host/op_const_def_nn.h"
 using namespace gert;
@@ -37,6 +38,14 @@ const size_t VALID_BATCH_SPLIT_FACTOR = 1;
 constexpr static int64_t UNKNOWN_DIM = static_cast<int64_t>(-1);
 constexpr static int64_t N_DIM_NUM = 2;
 constexpr static size_t PERM_DIM_NUM = 3;
+// MX group size along k (the only groupSizeK the op accepts); mirrors
+// SUPPORTED_GROUP_SIZE in the tiling.
+constexpr int64_t MX_GROUP_SIZE = 32;
+// fp4x2 carriers hold two fp4 values per stored byte, so a byte-count shape
+// dimension doubles to the logical fp4 count.
+constexpr int64_t FP4X2_VALUES_PER_BYTE = 2;
+// One MX scale slot covers two consecutive 32-element fp4 groups along k.
+constexpr int64_t FP4X2_GROUPS_PER_SCALE_SLOT = 2;
 // FRACTAL_NZ storage shape of x2: {batch, n1, k1, n0, k0}.
 constexpr static size_t NZ_DIM_BATCH = 0;
 constexpr static size_t NZ_DIM_N1 = 1;
@@ -57,6 +66,12 @@ static inline bool IsHIFP8(const ge::DataType& dtypeX1, const ge::DataType& dtyp
 static inline bool IsHIFP4(const ge::DataType& dtypeX1, const ge::DataType& dtypeX2)
 {
     return dtypeX1 == Ops::NN::DT_HIFLOAT4 && dtypeX2 == Ops::NN::DT_HIFLOAT4;
+}
+
+static inline bool IsFp4NzX2(const gert::CompileTimeTensorDesc* x2Desc)
+{
+    return x2Desc != nullptr && x2Desc->GetDataType() == ge::DT_FLOAT4_E2M1 &&
+           ge::GetPrimaryFormat(x2Desc->GetStorageFormat()) == ge::FORMAT_FRACTAL_NZ;
 }
 
 static bool CheckDtypeValid(const char* nameOp, const ge::DataType& dtypeX1, const ge::DataType& dtypeX2,
@@ -310,6 +325,48 @@ static ge::graphStatus InferShapeForTransposeQuantBatchMatMul(InferShapeContext*
           return ge::GRAPH_FAILED);
     CHECK(!TransposeShape(shapeX2Logical, *permX2, shapeX2Transposed),
           OP_LOGE(nameOp, "failed to transpose shape of x2"), return ge::GRAPH_FAILED);
+
+    // MXFP4 x2 in FRACTAL_NZ can reach GE with byte-count shapes: the torchair relabel path (dyn execution-time
+    // InferShape) reconnects the packed uint8 Data (two fp4 per byte) directly to the op, so the runtime shape stays
+    // byte-based. Restore the packed axis (the given x2 last dim) only when the halved relation holds exactly and
+    // x2Scale agrees, with the same cross-check as the tiling GetX2LogicalOriginShape: k slot kX2 * 2 == kX1 and
+    // x2Scale group count == CeilDiv(CeilDiv(kX1, 32), 2); n slot nX2 * 2 == the x2Scale n. Only an ORIGINAL 3-D x2 is
+    // restored: a 5-D storage shape is folded above to a 3-D logical shape (REV-011). A malformed call whose x2Scale n
+    // is exactly twice the x2 n is still restored by the n slot (v003 R-DYN-001).
+    if (IsFp4NzX2(tensorX2) && x2DimNum == PERM_DIM_NUM && shapeX1Transposed.GetDimNum() == PERM_DIM_NUM &&
+        shapeX2Transposed.GetDimNum() == PERM_DIM_NUM) {
+        const int64_t* permX2Data = permX2->GetData();
+        const Shape* x2ScaleShape = context->GetOptionalInputShape(X2_SCALE_IDX);
+        if (permX2Data[DIM_1] == 2) { // k slot sourced from the packed given dim (perm_x2 = [0, 2, 1])
+            const int64_t kX1 = shapeX1Transposed.GetDim(DIM_2);
+            const int64_t kX2 = shapeX2Transposed.GetDim(DIM_1);
+            // x2Scale follows the perm_x2 layout with one group slot per two
+            // 32-element fp4 groups along k, so the k group count sits at the
+            // same given-dim index as the k slot. A genuinely halved logical k
+            // (x2 carrying 256 logical fp4 against x1 k = 512) has a group
+            // count of k / 64 = 4 and must NOT be restored to 512.
+            bool scaleGroupAgrees = false;
+            if (x2ScaleShape != nullptr && x2ScaleShape->GetDimNum() > permX2Data[DIM_1]) {
+                const int64_t scaleGroups = x2ScaleShape->GetDim(permX2Data[DIM_1]);
+                scaleGroupAgrees = scaleGroups > 0 &&
+                                   scaleGroups == Ops::NN::MathUtil::CeilDivision(
+                                                      Ops::NN::MathUtil::CeilDivision(kX1, MX_GROUP_SIZE),
+                                                      FP4X2_GROUPS_PER_SCALE_SLOT);
+            }
+            if (kX1 > 0 && kX2 > 0 && kX2 * FP4X2_VALUES_PER_BYTE == kX1 && scaleGroupAgrees) {
+                shapeX2Transposed.SetDim(DIM_1, kX1);
+            }
+        }
+        if (permX2Data[DIM_2] == 2) { // n slot sourced from the packed given dim (perm_x2 = [0, 1, 2])
+            if (x2ScaleShape != nullptr && x2ScaleShape->GetDimNum() > permX2Data[DIM_2]) {
+                const int64_t nDim = shapeX2Transposed.GetDim(DIM_2);
+                const int64_t scaleN = x2ScaleShape->GetDim(permX2Data[DIM_2]);
+                if (nDim > 0 && scaleN > 0 && nDim * FP4X2_VALUES_PER_BYTE == scaleN) {
+                    shapeX2Transposed.SetDim(DIM_2, scaleN);
+                }
+            }
+        }
+    }
 
     // Check x1 and x2 shape
     CHECK((shapeX1Transposed.GetDimNum() != PERM_DIM_NUM) || (shapeX2Transposed.GetDimNum() != PERM_DIM_NUM),
