@@ -49,18 +49,23 @@ inline ge::graphStatus TilingPrepareForGruGrad(gert::TilingParseContext* context
     OP_CHECK_IF(pi == nullptr,
                 REPORT_PREDEFINED_ERR_MSG(
                     "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context->GetNodeName(), "platform info is unavailable; check platform "
-                                                                      "metadata configuration."})),
+                    (std::vector<const char*>{context->GetNodeName(),
+                                              "platform metadata is unavailable; GruGrad expected non-null platform "
+                                              "info for the current SoC version but got null; check that the platform "
+                                              "configuration file (platform.json) of the current SoC is installed "
+                                              "and readable."})),
                 return ge::GRAPH_FAILED);
     auto plat = platform_ascendc::PlatformAscendC(pi);
     ci->aicCoreNum = plat.GetCoreNumAic();
     OP_CHECK_IF(ci->aicCoreNum <= 0,
                 REPORT_PREDEFINED_ERR_MSG(
                     "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                    (std::vector<const char*>{context->GetNodeName(),
-                                              (std::string("Failed to get aicCoreNum; actual=") +
-                                               std::to_string(ci->aicCoreNum) + "; check platform resource metadata.")
-                                                  .c_str()})),
+                    (std::vector<const char*>{
+                        context->GetNodeName(),
+                        (std::string("Failed to get aicCoreNum; actual=") + std::to_string(ci->aicCoreNum) +
+                         ", expected aicCoreNum must be greater than 0; check the AiCore count "
+                         "in the platform resource metadata of the current SoC.")
+                            .c_str()})),
                 return ge::GRAPH_FAILED);
     ci->aivCoreNum = ci->aicCoreNum * 2;
     OP_CHECK_IF(ci->aivCoreNum <= 0,

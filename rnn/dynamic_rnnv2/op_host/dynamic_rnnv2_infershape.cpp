@@ -24,7 +24,7 @@ namespace {
 // 合法输入下，InferDataType 内部失败统一上报正式码 EZ1008（Execution_Error），携带 opName 与 reason。
 ge::graphStatus ReportInferDataTypeFailure(const char* opName, const std::string& reason)
 {
-    const std::vector<const char*> keys = {"op_name", "reason"};
+    const std::vector<const char*> keys = {"opName", "reason"};
     const std::vector<const char*> values = {opName, reason.c_str()};
     REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
     OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
@@ -55,30 +55,54 @@ static ge::graphStatus InferDataType4DynamicRNNV2(gert::InferDataTypeContext* co
         output_y_dtype = initc_dtype;
     }
 
-    OP_CHECK_IF(context->SetOutputDataType(0, output_y_dtype) != ge::GRAPH_SUCCESS,
-                ReportInferDataTypeFailure(context->GetNodeName(), "failed to set the data type of output y."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        context->SetOutputDataType(0, output_y_dtype) != ge::GRAPH_SUCCESS,
+        ReportInferDataTypeFailure(context->GetNodeName(),
+                                   "the node does not provide output y at index 0; DynamicRNNV2 expects 8 outputs "
+                                   "(y, output_h, output_c, i, j, f, o, tanhc); check the node output definitions."),
+        return ge::GRAPH_FAILED);
     OP_CHECK_IF(context->SetOutputDataType(1, input_x_dtype) != ge::GRAPH_SUCCESS,
-                ReportInferDataTypeFailure(context->GetNodeName(), "failed to set the data type of output output_h."),
+                ReportInferDataTypeFailure(
+                    context->GetNodeName(),
+                    "the node does not provide output output_h at index 1; DynamicRNNV2 expects 8 outputs "
+                    "(y, output_h, output_c, i, j, f, o, tanhc); check the node output definitions."),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(context->SetOutputDataType(RNN_OUTPUT_INDEX_C, output_y_dtype) != ge::GRAPH_SUCCESS,
-                ReportInferDataTypeFailure(context->GetNodeName(), "failed to set the data type of output output_c."),
+                ReportInferDataTypeFailure(
+                    context->GetNodeName(),
+                    "the node does not provide output output_c at index 2; DynamicRNNV2 expects 8 outputs "
+                    "(y, output_h, output_c, i, j, f, o, tanhc); check the node output definitions."),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(context->SetOutputDataType(RNN_OUTPUT_INDEX_I, output_y_dtype) != ge::GRAPH_SUCCESS,
-                ReportInferDataTypeFailure(context->GetNodeName(), "failed to set the data type of output i."),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(context->SetOutputDataType(RNN_OUTPUT_INDEX_J, output_y_dtype) != ge::GRAPH_SUCCESS,
-                ReportInferDataTypeFailure(context->GetNodeName(), "failed to set the data type of output j."),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(context->SetOutputDataType(RNN_OUTPUT_INDEX_F, output_y_dtype) != ge::GRAPH_SUCCESS,
-                ReportInferDataTypeFailure(context->GetNodeName(), "failed to set the data type of output f."),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(context->SetOutputDataType(RNN_OUTPUT_INDEX_O, output_y_dtype) != ge::GRAPH_SUCCESS,
-                ReportInferDataTypeFailure(context->GetNodeName(), "failed to set the data type of output o."),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(context->SetOutputDataType(RNN_OUTPUT_INDEX_TANHC, output_y_dtype) != ge::GRAPH_SUCCESS,
-                ReportInferDataTypeFailure(context->GetNodeName(), "failed to set the data type of output tanhc."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        context->SetOutputDataType(RNN_OUTPUT_INDEX_I, output_y_dtype) != ge::GRAPH_SUCCESS,
+        ReportInferDataTypeFailure(context->GetNodeName(),
+                                   "the node does not provide output i at index 3; DynamicRNNV2 expects 8 outputs "
+                                   "(y, output_h, output_c, i, j, f, o, tanhc); check the node output definitions."),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        context->SetOutputDataType(RNN_OUTPUT_INDEX_J, output_y_dtype) != ge::GRAPH_SUCCESS,
+        ReportInferDataTypeFailure(context->GetNodeName(),
+                                   "the node does not provide output j at index 4; DynamicRNNV2 expects 8 outputs "
+                                   "(y, output_h, output_c, i, j, f, o, tanhc); check the node output definitions."),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        context->SetOutputDataType(RNN_OUTPUT_INDEX_F, output_y_dtype) != ge::GRAPH_SUCCESS,
+        ReportInferDataTypeFailure(context->GetNodeName(),
+                                   "the node does not provide output f at index 5; DynamicRNNV2 expects 8 outputs "
+                                   "(y, output_h, output_c, i, j, f, o, tanhc); check the node output definitions."),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        context->SetOutputDataType(RNN_OUTPUT_INDEX_O, output_y_dtype) != ge::GRAPH_SUCCESS,
+        ReportInferDataTypeFailure(context->GetNodeName(),
+                                   "the node does not provide output o at index 6; DynamicRNNV2 expects 8 outputs "
+                                   "(y, output_h, output_c, i, j, f, o, tanhc); check the node output definitions."),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        context->SetOutputDataType(RNN_OUTPUT_INDEX_TANHC, output_y_dtype) != ge::GRAPH_SUCCESS,
+        ReportInferDataTypeFailure(context->GetNodeName(),
+                                   "the node does not provide output tanhc at index 7; DynamicRNNV2 expects 8 outputs "
+                                   "(y, output_h, output_c, i, j, f, o, tanhc); check the node output definitions."),
+        return ge::GRAPH_FAILED);
 
     OP_LOGD(context->GetNodeName(), "InferDataType4DynamicRNNV2 end");
     return ge::GRAPH_SUCCESS;

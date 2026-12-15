@@ -96,9 +96,10 @@ ge::graphStatus LstmBaseTiling::TilingWithAscendC(gert::TilingContext* context)
                                            "get matmul tiling data failed; propagate the lower-layer first error."),
                     return ge::GRAPH_FAILED);
 
-    OP_TILING_CHECK(CalcTilingKey(rnnParams) != ge::GRAPH_SUCCESS,
-                    ReportTilingFailure(context->GetNodeName(), "failed to calculate tiling key"),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        CalcTilingKey(rnnParams) != ge::GRAPH_SUCCESS,
+        ReportTilingFailure(context->GetNodeName(), "failed to calculate the tiling key for the given input shape."),
+        return ge::GRAPH_FAILED);
 
     OP_TILING_CHECK(SetTilingData(context, tilingData, rnnParams) != ge::GRAPH_SUCCESS,
                     OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
@@ -336,12 +337,13 @@ ge::graphStatus LstmBaseTiling::SetTilingData(gert::TilingContext* context, Dyna
 
     gert::TilingData* rnnRawTilingData = context->GetRawTilingData();
     OP_LOGE_IF(rnnRawTilingData == nullptr, ge::GRAPH_FAILED, context->GetNodeType(), "GetRawTilingData failed.");
-    OP_TILING_CHECK(
-        dynamicTilingData.GetDataSize() > rnnRawTilingData->GetCapacity(),
-        ReportTilingFailure(context->GetNodeName(),
-                            "actual tiling data size " + std::to_string(dynamicTilingData.GetDataSize()) +
-                                " > context tiling data size " + std::to_string(rnnRawTilingData->GetCapacity())),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(dynamicTilingData.GetDataSize() > rnnRawTilingData->GetCapacity(),
+                    ReportTilingFailure(context->GetNodeName(),
+                                        "the tiling data size (" + std::to_string(dynamicTilingData.GetDataSize()) +
+                                            " bytes) exceeds the capacity of the tiling context buffer (" +
+                                            std::to_string(rnnRawTilingData->GetCapacity()) +
+                                            " bytes); check the operator tiling data definition."),
+                    return ge::GRAPH_FAILED);
     dynamicTilingData.SaveToBuffer(rnnRawTilingData->GetData(), rnnRawTilingData->GetCapacity());
     rnnRawTilingData->SetDataSize(dynamicTilingData.GetDataSize());
 

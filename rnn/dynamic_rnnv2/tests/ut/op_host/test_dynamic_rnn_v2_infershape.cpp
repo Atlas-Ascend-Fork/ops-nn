@@ -142,3 +142,31 @@ TEST_F(DynamicRnnV2Test, dynamic_rnn_v2_test_inferdtype_0)
     EXPECT_EQ(data_type_func(context), ge::GRAPH_SUCCESS);
     ASSERT_NE(context, nullptr);
 }
+
+TEST_F(DynamicRnnV2Test, dynamic_rnn_v2_test_inferdtype_insufficient_outputs)
+{
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("DynamicRNNV2"), nullptr);
+    auto data_type_func = gert::OpImplRegistry::GetInstance().GetOpImpl("DynamicRNNV2")->infer_datatype;
+    ASSERT_NE(data_type_func, nullptr);
+
+    ge::DataType x_datatype = ge::DT_FLOAT16;
+    ge::DataType wi_datatype = ge::DT_FLOAT16;
+    ge::DataType wh_datatype = ge::DT_FLOAT16;
+    ge::DataType b_datatype = ge::DT_FLOAT16;
+    ge::DataType out_datatype = ge::DT_FLOAT16;
+    for (size_t output_num = 1U; output_num < 8U; ++output_num) {
+        auto context_holder = gert::InferDataTypeContextFaker()
+                                  .IrInputNum(4)
+                                  .NodeIoNum(4, output_num)
+                                  .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                                  .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                                  .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                                  .NodeInputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                                  .InputDataTypes({&x_datatype, &wi_datatype, &wh_datatype, &b_datatype})
+                                  .OutputDataTypes({&out_datatype})
+                                  .Build();
+        auto context = context_holder.GetContext<gert::InferDataTypeContext>();
+        ASSERT_NE(context, nullptr);
+        EXPECT_EQ(data_type_func(context), ge::GRAPH_FAILED);
+    }
+}

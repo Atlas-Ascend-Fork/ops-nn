@@ -351,3 +351,43 @@ static DynamicRNNTilingTestParam general_cases_params2[] = {{
 
 INSTANTIATE_TEST_CASE_P(DynamicRNN, DynamicRNNTilingRunTime2, testing::ValuesIn(general_cases_params));
 INSTANTIATE_TEST_CASE_P(DynamicRNN, DynamicRNNTilingRunTime22, testing::ValuesIn(general_cases_params2));
+
+class DynamicRNNTilingRunTimeNegative : public testing::TestWithParam<DynamicRNNTilingTestParam> {
+protected:
+    static void SetUpTestCase() { std::cout << "DynamicRNNTilingTestParam SetUp" << std::endl; }
+
+    static void TearDownTestCase() { std::cout << "DynamicRNNTilingTestParam TearDown" << std::endl; }
+};
+
+static DynamicRNNTilingTestParam BuildDynamicRnnNegativeParam(const char* name, const std::string& vars_json,
+                                                              bool parse_result, bool tiling_result)
+{
+    DynamicRNNTilingTestParam param = general_cases_params2[0];
+    param.case_name = name;
+    const std::string marker = R"("vars":{"tune_shape_list":[[2,256,3]]})";
+    auto pos = param.compile_info.find(marker);
+    if (pos != std::string::npos) {
+        param.compile_info.replace(pos, marker.size(), std::string("\"vars\":") + vars_json);
+    }
+    param.parse_result = parse_result;
+    param.tiling_result = tiling_result;
+    return param;
+}
+
+static DynamicRNNTilingTestParam negative_cases_params[] = {
+    BuildDynamicRnnNegativeParam("DynamicRNN_parse_no_vars", "{}", false, false),
+    BuildDynamicRnnNegativeParam("DynamicRNN_parse_no_tune_shape_list", R"({"foo":1})", false, false),
+    BuildDynamicRnnNegativeParam("DynamicRNN_parse_empty_tune_shape_list", R"({"tune_shape_list":[]})", false, false),
+    BuildDynamicRnnNegativeParam("DynamicRNN_tiling_tune_shape_dim_lt3", R"({"tune_shape_list":[[2,128]]})", true,
+                                 false),
+    BuildDynamicRnnNegativeParam("DynamicRNN_tiling_no_matched_schedule", R"({"tune_shape_list":[[2,128,3]]})", true,
+                                 false),
+};
+
+TEST_P(DynamicRNNTilingRunTimeNegative, negative_cases)
+{
+    DynamicRNNTilingTestParam param = GetParam();
+    RNNTest(param);
+}
+
+INSTANTIATE_TEST_CASE_P(DynamicRNN, DynamicRNNTilingRunTimeNegative, testing::ValuesIn(negative_cases_params));
