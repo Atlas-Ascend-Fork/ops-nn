@@ -30,6 +30,7 @@
 #include "../../../../op_host/arch35/index_tiling.h"
 #include "../../../../op_host/arch35/index_tiling_arch35.h"
 #include "../../../../op_host/arch35/index_tiling_broadcast.h"
+#include "../../../../op_host/arch35/index_tiling_nocon_broadcast.h"
 #include "../../../../op_kernel/arch35/index_tiling_data.h"
 #include "../../../../op_kernel/arch35/index_tiling_key.h"
 #include "../../../../op_graph/index_proto.h"
@@ -114,6 +115,7 @@ struct OffsetCaseConfig {
     gert::Stride indexStride0;
     gert::Stride indexStride1;
     bool expectOverlength;
+    bool indicesDescValid = false;
 };
 
 static void RunOffsetCase(const OffsetCaseConfig& config)
@@ -175,20 +177,21 @@ static void RunOffsetCase(const OffsetCaseConfig& config)
                                                  &indicesTensor1};
 
     gert::StorageShape y = config.y;
-    auto holder = gert::TilingContextFaker()
-                      .SetOpType(opType)
-                      .IrInstanceNum({1, 1, 1, 2}, {1})
-                      .InputTensors(inputTensors)
-                      .OutputShapes({&y})
-                      .CompileInfo(&compileInfo)
-                      .PlatformInfo(&platformInfo)
-                      .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({})
-                      .ConstInput(constTensors)
-                      .TilingData(param.get())
-                      .Workspace(wsSize)
-                      .Build();
+    gert::TilingContextFaker faker;
+    faker.SetOpType(opType)
+        .IrInstanceNum({1, 1, 1, 2}, {1})
+        .InputTensors(inputTensors)
+        .OutputShapes({&y})
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(&platformInfo)
+        .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeAttrs({})
+        .ConstInput(constTensors);
+    if (config.indicesDescValid) {
+        faker.NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    auto holder = faker.TilingData(param.get()).Workspace(wsSize).Build();
 
     gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
     ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
@@ -2518,6 +2521,105 @@ TEST_F(IndexTiling, Index_AC_tiling_nocon_broadcast_overlength_second_indices_st
     config.indexStride0 = {2, 1};
     config.indexStride1 = {1, overUint32Max};
     config.expectOverlength = true;
+    RunOffsetCase(config);
+}
+
+TEST_F(IndexTiling, Index_AC_tiling_nocon_broadcast_output_length_above_int32_max)
+{
+    constexpr int64_t outputLength = 2147483650LL;
+    OffsetCaseConfig config;
+    config.x = {{2, 2}, {2, 2}};
+    config.y = {{outputLength, 1}, {outputLength, 1}};
+    config.indexedSizes = {{2}, {2}};
+    config.indexedStrides = {{2}, {2}};
+    config.index0 = {{outputLength, 1}, {outputLength, 1}};
+    config.index1 = {{1, 1}, {1, 1}};
+    config.xStride = {3, 1};
+    config.indexStride0 = {1, 1};
+    config.indexStride1 = {1, 1};
+    config.expectOverlength = true;
+    config.indicesDescValid = true;
+    RunOffsetCase(config);
+}
+
+TEST_F(IndexTiling, Index_AC_tiling_nocon_broadcast_output_length_above_int32_max_null_desc)
+{
+    constexpr int64_t outputLength = 2147483650LL;
+    string compileInfoString = R"({
+        "hardware_info": {
+            "BT_SIZE": 0,
+            "load3d_constraints": "1",
+            "Intrinsic_fix_pipe_l0c2out": false,
+            "Intrinsic_data_move_l12ub": true,
+            "Intrinsic_data_move_l0c2ub": true,
+            "Intrinsic_data_move_out2l1_nd2nz": false,
+            "UB_SIZE": 196608,
+            "L2_SIZE": 33554432,
+            "L1_SIZE": 524288,
+            "L0A_SIZE": 65536,
+            "L0B_SIZE": 65536,
+            "L0C_SIZE": 131072,
+            "CORE_NUM": 64
+        }
+    })";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::IndexCompileInfo compileInfo;
+    gert::StorageShape x = {{2, 2}, {2, 2}};
+    gert::StorageShape indexedSizes = {{2}, {2}};
+    gert::StorageShape indexedStrides = {{2}, {2}};
+    gert::StorageShape y = {{outputLength, 1}, {outputLength, 1}};
+    gert::TensorV2 xTensor(x, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()}, gert::TensorPlacement::kOnHost,
+                           ge::DT_INT32, nullptr, nullptr);
+    gert::TensorV2 sizesTensor(indexedSizes, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                               gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr, nullptr);
+    gert::TensorV2 stridesTensor(indexedStrides, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                                 gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr, nullptr);
+    std::vector<gert::TensorV2*> inputTensors = {&xTensor, &sizesTensor, &stridesTensor};
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("Index")
+                      .NodeIoNum(3, 1)
+                      .InputTensors(inputTensors)
+                      .OutputShapes({&y})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({})
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(context->GetInputDesc(3), nullptr);
+
+    optiling::IndexNoConBroadcastTiling tiling(context);
+    tiling.paramIndicesIdx_ = 3;
+    tiling.inputLength_ = 4;
+    tiling.outputLength_ = outputLength;
+    tiling.tensorNum_ = 2;
+    tiling.xDtype_ = ge::DT_INT32;
+    tiling.xShape_ = gert::Shape({2, 2});
+    tiling.xStride_ = gert::Stride({3, 1});
+    EXPECT_EQ(tiling.GetTilingKey() & (1ULL << 20), 1ULL << 20);
+}
+
+TEST_F(IndexTiling, Index_AC_tiling_nocon_broadcast_output_length_equals_int32_max)
+{
+    constexpr int64_t outputLength = 2147483647LL;
+    OffsetCaseConfig config;
+    config.x = {{2, 2}, {2, 2}};
+    config.y = {{outputLength, 1}, {outputLength, 1}};
+    config.indexedSizes = {{2}, {2}};
+    config.indexedStrides = {{2}, {2}};
+    config.index0 = {{outputLength, 1}, {outputLength, 1}};
+    config.index1 = {{1, 1}, {1, 1}};
+    config.xStride = {3, 1};
+    config.indexStride0 = {1, 1};
+    config.indexStride1 = {1, 1};
+    config.expectOverlength = false;
+    config.indicesDescValid = true;
     RunOffsetCase(config);
 }
 

@@ -248,10 +248,10 @@ uint64_t IndexNoConBroadcastTiling::GetTilingKey() const
     auto idxDesc = context_->GetInputDesc(paramIndicesIdx_);
     uint32_t isOverlength = 0;
     if (idxDesc != nullptr) {
-        isOverlength = inputLength_ > UINT32_MAX || outputLength_ > UINT32_MAX ||
+        isOverlength = inputLength_ > UINT32_MAX || outputLength_ > static_cast<uint64_t>(INT32_MAX) ||
                        idxDesc->GetDataType() == ge::DT_INT64;
     } else {
-        isOverlength = inputLength_ > UINT32_MAX || outputLength_ > UINT32_MAX;
+        isOverlength = inputLength_ > UINT32_MAX || outputLength_ > static_cast<uint64_t>(INT32_MAX);
     }
     isOverlength = isOverlength || IsOffsetOverlength(xShape_, xStride_);
     for (uint32_t j = 0; j < static_cast<uint32_t>(tensorNum_) && !isOverlength; ++j) {
