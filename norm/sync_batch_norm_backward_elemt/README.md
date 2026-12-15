@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -105,7 +106,7 @@
 
 参数grad_output、save_input、mean、invstd、weight、mean_dy、mean_dy_xmu、grad_input支持的组合如下所示：
 
-- <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
 
   | grad_output | save_input | mean | invstd | weight | mean_dy | mean_dy_xmu | grad_input |
   | --------| --------| --------| --------| --------| --------|  --------|:------ |

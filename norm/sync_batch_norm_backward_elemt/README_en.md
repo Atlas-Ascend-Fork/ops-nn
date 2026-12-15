@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -107,7 +108,7 @@ English | [简体中文](./README.md)
 
 The supported combinations of the parameters grad_output, save_input, mean, invstd, weight, mean_dy, mean_dy_xmu, and grad_input are as follows:
 
-- <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, and <term>Atlas A2 products</term>:
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>, <term>Atlas A3 products</term>, and <term>Atlas A2 products</term>:
 
   | grad_output | save_input | mean | invstd | weight | mean_dy | mean_dy_xmu | grad_input |
   | --------| --------| --------| --------| --------| --------|  --------|:------ |
