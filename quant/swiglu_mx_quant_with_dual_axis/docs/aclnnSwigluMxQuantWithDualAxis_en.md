@@ -284,7 +284,7 @@ aclnnStatus aclnnSwigluMxQuantWithDualAxis(
 
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
-  The first-phase API performs input parameter validation and returns an error in the following scenarios:
+  Calling the first-phase API returns an error in the following scenarios. Null pointers, data types, and data formats are validated by the first-phase API; shape and attribute-value constraints are validated during operator tiling, and therefore return ACLNN_ERR_INNER_TILING_ERROR:
 
   <table><colgroup>
   <col style="width: 253px">
@@ -305,11 +305,13 @@ aclnnStatus aclnnSwigluMxQuantWithDualAxis(
       <td>x, y1Out, mxscale1Out, y2Out, or mxscale2Out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td>ACLNN_ERR_PARAM_INVALID</td>
+      <td>161002</td>
       <td>The data type or data format of x, roundModeOptional, dstType, scaleAlg, y1Out, mxscale1Out, y2Out, or mxscale2Out is out of the supported range.</td>
     </tr>
     <tr>
+      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="3">561002</td>
       <td>The shape of x, y1Out, y2Out, mxscale1Out, or mxscale2Out does not meet the check conditions.</td>
     </tr>
     <tr>
@@ -378,6 +380,9 @@ aclnnStatus aclnnSwigluMxQuantWithDualAxis(
   - mxscale1Out.shape[-1] = 2.
   - mxscale2Out.shape[-1] = 2.
   - If groupIndexOptional is specified, mxscale2Out.shape[0] = floor(M/64) + G; otherwise, mxscale2Out.shape[0] = ceil(M/64).
+  - If groupIndexOptional is specified, each group starts from its own first row and divides one quantization block every 32 rows along the -2 axis.
+  - The start index of the g-th group (starting from 0) on dimension 0 of mxscale2Out is floor(groupStart/64) + g, where groupStart is 0 for group 0 and groupIndexOptional[g-1] for the other groups.
+  - If the number of quantization blocks in a group is odd, the last unused slot is zero-filled, and the content of the remaining unused area is undefined.
   - Other dimensions are the same as those of the SwiGLU output.
 - Saturation mode is supported by default.
 - Deterministic computation: aclnnSwigluMxQuantWithDualAxis defaults to a deterministic implementation.

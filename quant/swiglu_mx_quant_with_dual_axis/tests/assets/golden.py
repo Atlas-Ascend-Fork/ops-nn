@@ -270,46 +270,57 @@ def _torch_grouped_axis_rows(
 ):
     """Grouped -2 axis quantization (group_index CUMSUM mode).
 
-    Layout (mirrors the merged grouped golden / kernel infershape): work in
-    the BLOCK-ROW domain — group g owns ceil(rows_g / 32) block rows padded
-    to even with zero rows, inter-group gaps are filled with 1.0 (E8M0 byte
-    127); the allocated pair rows = M // 64 + G. Rows are then folded into
-    pairs [pair, col, slot].
+    Mirrors the kernel loop (op_kernel/arch35/..._regbase.h Process): group g
+    owns rows [group_index[g-1], group_index[g]) with group 0 starting at 0,
+    and is skipped when that range is empty; its scales start at block row
+    2 * (floor(group_start / 64) + g). Each group is placed on its own, so a
+    later group may overwrite an earlier one exactly like the kernel does.
+
+    Layout: group g owns ceil(rows_g / 32) block rows; when that count is odd
+    the trailing slot of its last pair is a specified zero slot (2^-127).
+    Block rows no group writes are undefined — this reference fills them with
+    1.0 (E8M0 byte 127) to stay comparable with the device buffer. The
+    allocated pair rows = M // 64 + G. Rows are then folded into pairs
+    [pair, col, slot].
     """
     import torch
 
     rows, n_cols = data_t.shape
     pair_rows = rows // (block_size * 2) + len(group_index)
     block_rows = pair_rows * 2
-    block_scale = np.zeros((block_rows, n_cols), dtype=np.uint8)
+    # undefined by default; specified zero slots and real blocks are written below
+    block_scale = np.full((block_rows, n_cols), 127, dtype=np.uint8)
+    written = np.zeros(block_rows, dtype=bool)
+    pad_slot = np.zeros(block_rows, dtype=bool)
     y_t = torch.zeros_like(data_t)
 
-    cur_idx = 0
-    prev = 0
-    start = 0
-    for idx, cum in enumerate(group_index):
+    for g, cum in enumerate(group_index):
         cum = int(cum)
-        gv = cum - prev
-        prev = cum
-        # every group (including zero-row ones) advances the placement chain
-        # (verified on Ascend950PR: a 0-row group still occupies its slot)
-        next_group_start = (cum // (block_size * 2) + idx + 1) * 2
-        if gv > 0 and start < rows:
-            end = min(start + gv, rows)
-            y_part, sp = _torch_axis_quant(
-                data_t[start:end], 0, dst_type, block_size, round_mode, scale_alg
-            )
-            y_t[start:end] = y_part
-            # pairs (npair, n_cols, 2) -> block rows (npair*2, n_cols)
-            sp_blocks = sp.transpose(0, 2, 1).reshape(-1, n_cols)
-            n_group_blocks = math.ceil(gv / block_size)
-            real_idx = cur_idx + n_group_blocks
-            pad_idx = math.ceil(real_idx / 2) * 2
-            block_scale[cur_idx:real_idx] = sp_blocks[:n_group_blocks]
-            # [real_idx:pad_idx] stays zero (2^-127); gap [pad_idx:next_group_start] = 1.0
-            block_scale[pad_idx:next_group_start] = 127
-            start = end
-        cur_idx = next_group_start
+        start = 0 if g == 0 else int(group_index[g - 1])
+        # kernel: groupRows = groupEnd - groupStart; groupRows <= 0 -> continue
+        if cum <= start:
+            continue
+        end = min(cum, rows)
+        if end <= start:
+            continue
+        block_start = (start // (block_size * 2) + g) * 2
+        y_part, sp = _torch_axis_quant(
+            data_t[start:end], 0, dst_type, block_size, round_mode, scale_alg
+        )
+        y_t[start:end] = y_part
+        # pairs (npair, n_cols, 2) -> block rows (npair*2, n_cols)
+        sp_blocks = sp.transpose(0, 2, 1).reshape(-1, n_cols)
+        n_group_blocks = sp_blocks.shape[0]
+        real_idx = min(block_start + n_group_blocks, block_rows)
+        if real_idx <= block_start:
+            continue
+        block_scale[block_start:real_idx] = sp_blocks[: real_idx - block_start]
+        written[block_start:real_idx] = True
+        pad_idx = math.ceil(real_idx / 2) * 2
+        pad_slot[real_idx:pad_idx] = True
+
+    # specified zero slots win over the undefined fill, real blocks win over both
+    block_scale[pad_slot & ~written] = 0
 
     scale_np = (
         block_scale.reshape(pair_rows, 2, n_cols)
@@ -629,26 +640,24 @@ def _mx_element_compare(actual, expected, output_name):
 
 
 def _grouped_valid_pair_rows(group_index, rows):
-    """Pair rows covered by the CUMSUM-mode groups (compact placement)."""
+    """Pair rows the kernel actually writes for the CUMSUM-mode groups.
+
+    Group g owns rows [gi[g-1], gi[g]) (group 0 starts at 0), is skipped when
+    that range is empty, and lands at block row 2 * (floor(group_start / 64)
+    + g). Pair rows holding at least one of its block rows are compared;
+    everything else is undefined.
+    """
     gi = np.asarray(group_index).reshape(-1).astype(np.int64)
-    # device placement chain (verified on Ascend950PR): group idx works in the
-    # BLOCK-ROW domain, next group start = (cum // 64 + idx + 1) * 2; every
-    # group (including zero-row ones) advances the chain. Valid pair rows are
-    # the pairs covered by each non-empty group's blocks.
-    valid = []
-    cur = 0
-    prev = 0
-    for idx, cum in enumerate(gi):
+    valid = set()
+    for g, cum in enumerate(gi):
         cum = int(cum)
-        gv = cum - prev
-        prev = cum
-        next_start = (cum // 64 + idx + 1) * 2
-        if gv > 0:
-            n_blocks = math.ceil(gv / 32)
-            real_end = min(cur + n_blocks, next_start)
-            valid.extend(range(cur // 2, (real_end + 1) // 2))
-        cur = next_start
-    return np.asarray(sorted(set(valid)), dtype=np.int64)
+        start = 0 if g == 0 else int(gi[g - 1])
+        if cum <= start:
+            continue
+        n_blocks = math.ceil((cum - start) / 32)
+        block_start = (start // 64 + g) * 2
+        valid.update(range(block_start // 2, (block_start + n_blocks + 1) // 2))
+    return np.asarray(sorted(valid), dtype=np.int64)
 
 
 def swiglu_mx_quant_with_dual_axis_compare(
@@ -699,8 +708,13 @@ class SwigluMxQuantWithDualAxisTorchRef:
     """Independent third-party reference: pure torch composition.
 
     torch.nn.functional.silu for the activation; MX block quantization with
-    plain torch ops (amax/log2/floor/pow/round) on both axes; the E8M0 byte
-    encoding is delegated to the layout encoder.
+    plain torch ops (amax/log2/floor/pow/round) on both axes. The E8M0 byte
+    encoding, the two-blocks-per-pair interleave and the grouped compact
+    placement are done here as well, so that both scale outputs are computed
+    by this reference instead of being taken from the product golden.
+
+    Returns the four OpDef outputs in declaration order — y1, mx_scale1, y2,
+    mx_scale2 (see op_host/swiglu_mx_quant_with_dual_axis_def.cpp).
     """
 
     def __call__(
@@ -732,7 +746,19 @@ class SwigluMxQuantWithDualAxisTorchRef:
         elif in_prec == "float16":
             y = y.to(torch.float16).float()
 
+        def e8m0_codes(share):
+            """E8M0 raw code per block: NaN -> 255, otherwise share + 127."""
+            s = share.squeeze(1).cpu().numpy().astype(np.float32)
+            return np.where(
+                np.isnan(s), np.uint8(255), np.clip(s + 127.0, 0, 255)
+            ).astype(np.uint8)
+
         def quant_axis(t, axis):
+            """MX quantize ``t`` along ``axis`` in 32-element blocks.
+
+            Returns (values shaped like ``t``, uint8 E8M0 codes shaped
+            [n_blocks, *dims of t without ``axis``]).
+            """
             n = t.shape[axis]
             moved = t.movedim(axis, 0)
             nb = (n + 31) // 32
@@ -749,7 +775,13 @@ class SwigluMxQuantWithDualAxisTorchRef:
             else:
                 safe = torch.where(amax > 0, amax, torch.ones_like(amax))
                 share = torch.floor(torch.log2(safe)) - emax
-            share = share.clamp(min=-127, max=127)
+            # an all-zero block has no shared exponent (-inf) and is clipped to
+            # the E8M0 floor, i.e. raw code 0; an out-of-range exponent is NaN
+            share = torch.where(amax > 0, share, torch.full_like(share, float("-inf")))
+            share = torch.where(
+                share > 127, torch.full_like(share, float("nan")), share
+            )
+            share = share.clamp(min=-127)
             v = blocks / torch.pow(2.0, share)
             pe = torch.floor(torch.log2(torch.abs(v) + (v == 0).float())).clamp(
                 min=min_exp
@@ -766,13 +798,108 @@ class SwigluMxQuantWithDualAxisTorchRef:
                 v = getattr(torch, round_mode if round_mode != "rint" else "round")(v)
             v = v / float(2**mant_bits) * torch.pow(2.0, pe)
             v = torch.clamp(v, min=-max_norm, max=max_norm)
+            v = torch.nan_to_num(v, nan=0.0)  # NPU casts NaN elements to +0
             v = v.reshape(nb * 32, *moved.shape[1:])[:n]
-            return v.movedim(0, axis), share
+            return v.movedim(0, axis), e8m0_codes(share)
 
-        y1, _ = quant_axis(y, -1)
-        y2, _ = quant_axis(y, -2)
+        def scale1_layout(codes):
+            """codes [n_blocks, M] -> [M, ceil(n_blocks / 2), 2].
+
+            Slot k of pair p holds block 2p + k; an unpaired trailing block
+            leaves slot 1 at raw code 0.
+            """
+            n_blocks, rows = codes.shape
+            padded = np.zeros((n_blocks + n_blocks % 2, rows), dtype=np.uint8)
+            padded[:n_blocks] = codes
+            return np.ascontiguousarray(padded.reshape(-1, 2, rows).transpose(2, 0, 1))
+
+        def scale2_layout(block_codes):
+            """block rows [n_block_rows, N] -> [ceil(n_block_rows / 2), N, 2].
+
+            Slot k of pair p holds block row 2p + k; an unpaired trailing block
+            row leaves slot 1 at raw code 0.
+            """
+            n_block_rows, cols = block_codes.shape
+            if n_block_rows % 2:
+                block_codes = np.concatenate(
+                    [block_codes, np.zeros((1, cols), dtype=np.uint8)], axis=0
+                )
+                n_block_rows += 1
+            return np.ascontiguousarray(
+                block_codes.reshape(n_block_rows // 2, 2, cols).transpose(0, 2, 1)
+            )
+
+        def quant_axis_grouped(t, gi):
+            """-2 axis quantization per cumsum group.
+
+            Group g owns rows [gi[g-1], gi[g]) with group 0 starting at 0, is
+            skipped when that range is empty, and lands at block row
+            2 * (floor(group_start / 64) + g) — the same per-group placement
+            the kernel uses, so a later group overwrites an earlier one the
+            way the kernel does. A group whose block count is odd leaves slot
+            1 of its last pair at raw code 0; block rows no group writes are
+            undefined, and this reference fills them with 127 (1.0).
+            """
+            rows, cols = t.shape
+            pair_rows = rows // (BLOCK_SIZE * 2) + len(gi)
+            n_block_rows = pair_rows * 2
+            block_codes = np.full((n_block_rows, cols), 127, dtype=np.uint8)
+            written = np.zeros(n_block_rows, dtype=bool)
+            pad_slot = np.zeros(n_block_rows, dtype=bool)
+            out = torch.zeros_like(t)
+            for g, cum in enumerate(gi):
+                end = int(cum)
+                start = 0 if g == 0 else int(gi[g - 1])
+                if end <= start:
+                    continue
+                end = min(end, rows)
+                if end <= start:
+                    continue
+                block_start = (start // (BLOCK_SIZE * 2) + g) * 2
+                q, codes = quant_axis(t[start:end], -2)
+                out[start:end] = q
+                n_blocks = codes.shape[0]
+                real_idx = min(block_start + n_blocks, n_block_rows)
+                if real_idx <= block_start:
+                    continue
+                block_codes[block_start:real_idx] = codes[: real_idx - block_start]
+                written[block_start:real_idx] = True
+                pad_slot[real_idx : math.ceil(real_idx / 2) * 2] = True
+            block_codes[pad_slot & ~written] = 0
+            return out, scale2_layout(block_codes)
+
+        y1, codes1 = quant_axis(y, -1)
+        scale1 = scale1_layout(codes1)
+        if group_index is None:
+            y2, codes2 = quant_axis(y, -2)
+            scale2 = scale2_layout(codes2)
+        else:
+            gi = np.asarray(group_index).reshape(-1).astype(np.int64)
+            y2, scale2 = quant_axis_grouped(y, gi)
         dst_np = _numpy_mx_dtype(DATA_TYPE_INT_TO_STR[dst])
-        return [y1.numpy().astype(dst_np), y2.numpy().astype(dst_np)]
+        from en_dtypes import float8_e8m0
+
+        return [
+            y1.numpy().astype(dst_np),
+            scale1.view(float8_e8m0),
+            y2.numpy().astype(dst_np),
+            scale2.view(float8_e8m0),
+        ]
+
+
+def dual_axis_group_index_kernel_inputs(*inputs, **kwargs):
+    """TTK kernel input hook: normalize the CUMSUM group_index in place.
+
+    The ST tables declare a random range for group_index, which is not a valid
+    cumsum — non-monotonic values make groups overlap, and the kernel then
+    writes the same output rows from two groups, so the result depends on core
+    scheduling and no golden can match it. Applying the same normalization the
+    aclnn/e2e entries already declare keeps the case inside the documented
+    contract (non-decreasing, last element == M).
+    """
+    if len(inputs) > 1:
+        dual_axis_group_index_input(inputs[0], inputs[1])
+    return inputs
 
 
 # ---------------------------------------------------------------------------
@@ -783,6 +910,7 @@ class SwigluMxQuantWithDualAxisKernelSpec:
 
     golden = swiglu_mx_quant_with_dual_axis_golden
     compare = swiglu_mx_quant_with_dual_axis_compare
+    customize_inputs = dual_axis_group_index_kernel_inputs
     third_party = {"torch": SwigluMxQuantWithDualAxisTorchRef}
     tolerance = {
         "float8_e4m3fn": {"standard": "binary_equal"},
