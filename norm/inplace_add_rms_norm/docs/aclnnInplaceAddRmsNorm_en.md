@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
@@ -158,11 +161,11 @@ aclnnStatus aclnnInplaceAddRmsNorm(
   </tbody>
   </table>
 
-  <!-- npu="310p" id7 -->
+  <!-- npu="310p" id8 -->
   - <term>Atlas inference products</term>:
     - The data type of the parameters `x1Ref`, `x2Ref`, and `gamma` does not support BFLOAT16.
     - The parameter `rstdOut` is invalid in the current product usage scenario.
-  <!-- end id7 -->
+  <!-- end id8 -->
 
 - **Return Value**
 
@@ -247,6 +250,12 @@ aclnnStatus aclnnInplaceAddRmsNorm(
 
 - Null Tensor description:
   - Supports the use case where `x1Ref`, `x2Ref`, `gamma`, and `rstdOut` are **all** null Tensors (a shape containing 0 is not equivalent to a null pointer or a scalar). In this case, both phase APIs return success and do not perform computation (no-op), and no data is written to the output.
+  <!-- npu="A3,910b,310p" id9 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Atlas inference products</term>: Other than the all-null case above, the first-stage API returns 561002 when any dimension of an input or output is 0.
+  <!-- end id9 -->
+  <!-- npu="950,960" id10 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: The empty reduction scenario is supported when all non-normalization dimensions are greater than 0 and a normalization dimension is 0. In this case, `x1Ref`, `x2Ref`, and `gamma` are null Tensors (no data is written), and `rstdOut` is non-empty with all elements being NaN; when a non-normalization dimension is 0, 561002 is returned.
+  <!-- end id10 -->
 - Boundary value scenario description:
   - When the input is Inf, the output is Inf.
   - When the input is NaN, the output is NaN.

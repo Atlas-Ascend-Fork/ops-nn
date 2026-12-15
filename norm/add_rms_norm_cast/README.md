@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -22,7 +23,7 @@
   x_i=x1_{i}+x2_{i}
   $$
 
-  Ascend 950PR&950DT系列产品上，归一化结果以FLOAT32计算并输出，再转换得到低精度输出：
+  Ascend 950PR&950DT系列产品、Ascend 960DT系列产品上，归一化结果以FLOAT32计算并输出，再转换得到低精度输出：
 
   $$
   y_1=\operatorname{RmsNorm}(x_i)=\frac{x_i}{\operatorname{Rms}(\mathbf{x})} g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+epsilon}
@@ -91,14 +92,14 @@
     <tr>
       <td>y1</td>
       <td>输出</td>
-      <td>Ascend 950PR&950DT系列产品上为FLOAT32归一化输出；其他产品上为`y2`向FLOAT32的转换结果（`float(y2)`），其中BFLOAT16输入的单行路径上为FLOAT32归一化结果本身（精度高于`float(y2)`）。公式中的输出`y1`。</td>
+      <td>Ascend 950PR&950DT系列产品、Ascend 960DT系列产品上为FLOAT32归一化输出；其他产品上为`y2`向FLOAT32的转换结果（`float(y2)`），其中BFLOAT16输入的单行路径上为FLOAT32归一化结果本身（精度高于`float(y2)`）。公式中的输出`y1`。</td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y2</td>
       <td>输出</td>
-      <td>Ascend 950PR&950DT系列产品上为`y1`向输入数据类型的转换结果；其他产品上为按输入数据类型输出的归一化结果（平方、归约等中间计算使用FLOAT32）。公式中的输出`y2`。</td>
+      <td>Ascend 950PR&950DT系列产品、Ascend 960DT系列产品上为`y1`向输入数据类型的转换结果；其他产品上为按输入数据类型输出的归一化结果（平方、归约等中间计算使用FLOAT32）。公式中的输出`y2`。</td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>

@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
@@ -242,8 +245,8 @@ aclnnStatus aclnnRmsNorm(
 - Deterministic computation:
   - aclnnRmsNorm defaults to a deterministic implementation.
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="950,960" id8 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
 
   - `gamma` supports empty tensor.
   - When the product of the sizes of each dimension in the normalization dimension is 0 and the product of the sizes of each dimension in the non-normalization dimension is greater than 0, `x`, `gamma`, and `yOut` are empty tensors, while `rstdOut` is non-empty and each element is NaN.
@@ -251,51 +254,51 @@ aclnnStatus aclnnRmsNorm(
   - When `x` is an empty tensor and normalization covers all its dimensions, the `rstdOut` after omission is a 0-dimensional scalar containing one FLOAT32 element, with shape `()`, not an empty tensor. For example, when the shapes of `x` and `gamma` are both `(0,)`, the shape of `rstdOut` can be `(1,)` or `()`.
   - The `rstdOut` after omitting the normalization dimensions is equivalent to reshaping the result that retains the normalization dimensions into the shape after omission, with element values (including NaN) remaining unchanged.
   - When the input is Inf, the output is Inf. When the input is NaN, the output is NaN.
-<!-- end id7 -->
-
-<!-- npu="A3" id8 -->
-- <term>Atlas A3 products</term>:
-
-  - `gamma` does not support empty tensor.
-  - When the input is Inf, the output is Inf. When the input is NaN, the output is NaN.
 <!-- end id8 -->
 
-<!-- npu="910b" id9 -->
-- <term>Atlas A2 products</term>:
+<!-- npu="A3" id9 -->
+- <term>Atlas A3 products</term>:
 
   - `gamma` does not support empty tensor.
   - When the input is Inf, the output is Inf. When the input is NaN, the output is NaN.
 <!-- end id9 -->
 
-<!-- npu="310p" id10 -->
+<!-- npu="910b" id10 -->
+- <term>Atlas A2 products</term>:
+
+  - `gamma` does not support empty tensor.
+  - When the input is Inf, the output is Inf. When the input is NaN, the output is NaN.
+<!-- end id10 -->
+
+<!-- npu="310p" id11 -->
 - <term>Atlas inference products</term>:
 
   - `gamma` does not support empty tensor.
   - The data type of the parameters `x`, `gamma`, and `yOut` does not support BFLOAT16.
   - The total data amount of the normalization dimension (that is, the product of the sizes of each dimension of `gamma` × the number of bytes of a single element) must be greater than or equal to 32 Bytes.
   - The input does not support Inf and NaN.
-<!-- end id10 -->
+<!-- end id11 -->
 
 - Supported data types by platform:
 
   The following combinations correspond to the data types of `x`, `gamma`, `yOut`, and `rstdOut` in order.
 
-  <!-- npu="950,A3,910b" id11 -->
-  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960,A3,910b" id12 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
 
     - FLOAT16, FLOAT32, FLOAT16, FLOAT32.
     - BFLOAT16, FLOAT32, BFLOAT16, FLOAT32.
     - FLOAT16, FLOAT16, FLOAT16, FLOAT32.
     - BFLOAT16, BFLOAT16, BFLOAT16, FLOAT32.
     - FLOAT32, FLOAT32, FLOAT32, FLOAT32.
-  <!-- end id11 -->
+  <!-- end id12 -->
 
-  <!-- npu="310p" id12 -->
+  <!-- npu="310p" id13 -->
   - <term>Atlas inference products</term>:
 
     - FLOAT16, FLOAT16, FLOAT16, FLOAT32.
     - FLOAT32, FLOAT32, FLOAT32, FLOAT32.
-  <!-- end id12 -->
+  <!-- end id13 -->
 
 ## Examples
 

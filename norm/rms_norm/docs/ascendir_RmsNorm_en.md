@@ -2,30 +2,33 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Supported
 <!-- end id6 -->
-<!-- npu="x90" id9 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
+<!-- npu="x90" id10 -->
 - <term>Kirin X90 processor series products</term>: Supported
-<!-- end id9 -->
-<!-- npu="9030" id10 -->
-- <term>Kirin 9030 processor series products</term>: Supported
 <!-- end id10 -->
+<!-- npu="9030" id11 -->
+- <term>Kirin 9030 processor series products</term>: Supported
+<!-- end id11 -->
 
 ## Function
 
@@ -75,28 +78,28 @@ REG_OP(RmsNorm)
 
 The parameter differences among products are described as follows:
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>: `x` and `gamma` allow dimension sizes of 0. When the product of the sizes of the normalized suffix dimensions is 0 and the product of the sizes of the non-normalized dimensions is greater than 0, `y` is an empty tensor and `rstd` is non-empty with all elements being NaN. When the product of the sizes of the non-normalized dimensions is 0, both `y` and `rstd` are empty tensors. If non-normalized dimensions do not exist, the product of their dimension sizes is counted as 1. Empty dimensions do not change the suffix matching requirement between `gamma` and `x`.
-<!-- end id7 -->
-<!-- npu="A3,910b,310p,x90,9030" id11 -->
-- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: All dimension sizes of `x` and `gamma` must be greater than 0, and empty tensors are not supported.
-<!-- end id11 -->
-<!-- npu="310p,x90,9030" id8 -->
-- <term>Atlas inference products</term>, <term>Kirin X90 processor series products</term>, <term>Kirin 9030 processor series products</term>: `x`, `gamma`, and `y` do not support bfloat16.
+<!-- npu="950,960" id8 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: `x` and `gamma` allow dimension sizes of 0. When the product of the sizes of the normalized suffix dimensions is 0 and the product of the sizes of the non-normalized dimensions is greater than 0, `y` is an empty tensor and `rstd` is non-empty with all elements being NaN. When the product of the sizes of the non-normalized dimensions is 0, both `y` and `rstd` are empty tensors. If non-normalized dimensions do not exist, the product of their dimension sizes is counted as 1. Empty dimensions do not change the suffix matching requirement between `gamma` and `x`.
 <!-- end id8 -->
+<!-- npu="A3,910b,310p,x90,9030" id12 -->
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: All dimension sizes of `x` and `gamma` must be greater than 0, and empty tensors are not supported.
+<!-- end id12 -->
+<!-- npu="310p,x90,9030" id9 -->
+- <term>Atlas inference products</term>, <term>Kirin X90 processor series products</term>, <term>Kirin 9030 processor series products</term>: `x`, `gamma`, and `y` do not support bfloat16.
+<!-- end id9 -->
 
 The preceding constraints apply to the Ascend IR interface. For the parameter constraints of the aclnn interface, see [aclnnRmsNorm](aclnnRmsNorm_en.md).
 
 ## Constraints
 
 - The number of dimensions of `gamma` cannot be greater than the number of dimensions of `x`. If `gamma` has `j` dimensions, the shape of `gamma` must be exactly the same as the trailing `j` dimensions of `x`. That is, when the shape of `x` is [A1,...,Ai,R1,...,Rj], the shape of `gamma` must be [R1,...,Rj].
-<!-- npu="310p" id12 -->
+<!-- npu="310p" id13 -->
 - <term>Atlas inference products</term>: the data volume of the normalized dimensions [R1,...,Rj] (R1×...×Rj×the number of bytes of a single element) must be greater than or equal to 32 Bytes.
-<!-- end id12 -->
+<!-- end id13 -->
 - The data type combinations supported by each product are as follows:
 
-  <!-- npu="950,A3,910b" id13 -->
-  - <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>:
+  <!-- npu="950,960,A3,910b" id14 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>:
 
     | `x` data type | `gamma` data type | `y` data type | `rstd` data type |
     | --- | --- | --- | --- |
@@ -106,15 +109,15 @@ The preceding constraints apply to the Ascend IR interface. For the parameter co
     | bfloat16 | bfloat16 | bfloat16 | float32 |
     | float32 | float32 | float32 | float32 |
 
-  <!-- end id13 -->
-  <!-- npu="310p,x90,9030" id14 -->
+  <!-- end id14 -->
+  <!-- npu="310p,x90,9030" id15 -->
   - <term>Atlas inference products</term>, <term>Kirin X90 processor series products</term>, <term>Kirin 9030 processor series products</term>:
 
     | `x` data type | `gamma` data type | `y` data type | `rstd` data type |
     | --- | --- | --- | --- |
     | float16 | float16 | float16 | float32 |
     | float32 | float32 | float32 | float32 |
-  <!-- end id14 -->
+  <!-- end id15 -->
 
 - Default deterministic implementation.
 

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -85,7 +86,7 @@ English | [简体中文](./README.md)
 
 <term>Atlas inference products</term>: the data volume of the normalization dimensions [R1,...,Rj] (R1×...×Rj × the byte count of a single element) must be greater than or equal to 32 Bytes.
 
-<term>Ascend 950PR&950DT products</term>: when the number of elements of the normalization suffix is 0 and the number of elements of the non-normalized dimensions is greater than 0, `x`, `gamma`, and `y` are empty tensors, and `rstd` is non-empty with all elements being NaN; when the number of elements of the non-normalized dimensions is 0, both `y` and `rstd` are empty tensors. The shape of `gamma` must still be consistent with the normalization suffix of `x`.
+<term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: when the number of elements of the normalization suffix is 0 and the number of elements of the non-normalized dimensions is greater than 0, `x`, `gamma`, and `y` are empty tensors, and `rstd` is non-empty with all elements being NaN; when the number of elements of the non-normalized dimensions is 0, both `y` and `rstd` are empty tensors. The shape of `gamma` must still be consistent with the normalization suffix of `x`.
 
 ## Invocation Description
 

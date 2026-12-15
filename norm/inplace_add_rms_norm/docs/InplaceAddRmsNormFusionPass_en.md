@@ -41,6 +41,10 @@ Use case 2: When the y output of AddRmsNorm is connected to only 2 outputs and t
 <term>Atlas inference products</term>
 <!-- end id3 -->
 
-<!-- npu="950" id4 -->
-<term>Ascend 950PR&950DT products</term>
+<!-- npu="960" id4 -->
+<term>Ascend 960DT products</term>
 <!-- end id4 -->
+
+<!-- npu="950" id6 -->
+<term>Ascend 950PR&950DT products</term>
+<!-- end id6 -->

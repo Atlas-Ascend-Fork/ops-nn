@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：不支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：不支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：不支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -285,12 +288,12 @@ aclnnStatus aclnnAddRmsNormCast(
 
 - 边界值场景说明：
   - 支持空进空出（非Norm维度元素总数为0）。
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：支持空归约（非Norm维度元素总数大于0且Norm维度元素总数为0），`y1Out`、`y2Out`和`xOut`为空Tensor，`rstdOut`为NaN。
-  <!-- end id9 -->
-  <!-- npu="A3,910b" id10 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：不支持空归约。
+  <!-- npu="950,960" id10 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：支持空归约（非Norm维度元素总数大于0且Norm维度元素总数为0），`y1Out`、`y2Out`和`xOut`为空Tensor，`rstdOut`为NaN。
   <!-- end id10 -->
+  <!-- npu="A3,910b" id11 -->
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：不支持空归约。
+  <!-- end id11 -->
   - 当输入含Inf时，Inf按输入位置与归约行传播：`x1`/`x2`中的Inf按元素位置传播到`xOut`；`gamma`不参与残差与`rstdOut`的计算。
   - 残差（`x1`+`x2`）某行含Inf（或该行平方均值溢出为Inf）时，该行`rstdOut`为0，该行`y1Out`与`y2Out`在残差为Inf的位置为NaN，其余位置在`gamma`为有限值时为0、在`gamma`为Inf的位置为NaN；不含Inf的行不受影响。
   - 仅`gamma`含Inf（残差为有限值）时，`rstdOut`与`xOut`不受影响，`y1Out`与`y2Out`在对应位置为Inf。
@@ -300,12 +303,12 @@ aclnnStatus aclnnAddRmsNormCast(
   - aclnnAddRmsNormCast默认确定性实现。
 
 - 格式校验说明：
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：数据格式与ND排布不同（如FRACTAL_NZ）时aclnn入口以161002拒绝，NHWC/NCHW等连续排布格式不受影响。
-  <!-- end id11 -->
-  <!-- npu="A3,910b" id12 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：算子配置按FormatAgnostic标注，非ND格式在aclnn入口的拒绝行为与<term>Ascend 950PR&950DT系列产品</term>可能不同。
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：数据格式与ND排布不同（如FRACTAL_NZ）时aclnn入口以161002拒绝，NHWC/NCHW等连续排布格式不受影响。
   <!-- end id12 -->
+  <!-- npu="A3,910b" id13 -->
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：算子配置按FormatAgnostic标注，非ND格式在aclnn入口的拒绝行为与<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>可能不同。
+  <!-- end id13 -->
 
 ## 调用示例
 

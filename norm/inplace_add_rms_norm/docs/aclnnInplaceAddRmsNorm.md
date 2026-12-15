@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：不支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -156,11 +159,11 @@ aclnnStatus aclnnInplaceAddRmsNorm(
   </tbody>
   </table>
 
-  <!-- npu="310p" id7 -->
+  <!-- npu="310p" id8 -->
   - <term>Atlas推理系列产品</term>：
     - 参数`x1Ref`、`x2Ref`、`gamma`的数据类型不支持BFLOAT16。
     - 参数`rstdOut`在当前产品使用场景下无效。
-  <!-- end id7 -->
+  <!-- end id8 -->
 
 - **返回值**
 
@@ -248,12 +251,12 @@ aclnnStatus aclnnInplaceAddRmsNorm(
 - 输入shape不支持-1/-2动态维标记：图模式构图期传播的动态维度不构成运行时合法输入，具体shape各维必须大于等于0（0维场景见空Tensor说明，负值维度第一段接口返回561002）。
 - 空Tensor说明：
   - 支持`x1Ref`、`x2Ref`、`gamma`、`rstdOut`**同时**为空Tensor（shape中存在0，不等同于空指针或标量）的场景：此时两段接口均返回成功且不执行计算（空转），输出不写入数据。
-  <!-- npu="A3,910b,310p" id13 -->
+  <!-- npu="A3,910b,310p" id14 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas推理系列产品</term>：除上述同时为空场景外，输入或输出任一维度为0时，第一段接口返回561002。
-  <!-- end id13 -->
-  <!-- npu="950" id14 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：支持非归一化维度均大于0、归一化维度含0的空归约场景——此时`x1Ref`、`x2Ref`、`gamma`为空Tensor（数据不写入），`rstdOut`非空且全部元素为NaN；非归一化维度含0时返回561002。
   <!-- end id14 -->
+  <!-- npu="950,960" id15 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：支持非归一化维度均大于0、归一化维度含0的空归约场景——此时`x1Ref`、`x2Ref`、`gamma`为空Tensor（数据不写入），`rstdOut`非空且全部元素为NaN；非归一化维度含0时返回561002。
+  <!-- end id15 -->
 - 边界值场景说明：
   - 当输入含Inf时，Inf按输入位置与归约行传播：`x1`/`x2`中的Inf按元素位置传播到`x2Ref`（Add结果）；`gamma`不参与残差与`rstdOut`的计算。
   - 残差（`x1`+`x2`）某行含Inf（或该行平方均值溢出为Inf）时，该行`rstdOut`为0，该行`x1Ref`的归一化结果在残差为Inf的位置为NaN，其余位置在`gamma`为有限值时为0、在`gamma`为Inf的位置为NaN；不含Inf的行不受影响。

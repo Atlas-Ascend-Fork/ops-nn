@@ -23,6 +23,10 @@ This fusion fuses the Add operator and the RmsNorm operator that match the graph
 <term>Atlas A3 products</term>
 <!-- end id2 -->
 
-<!-- npu="950" id3 -->
-<term>Ascend 950PR&950DT products</term>
+<!-- npu="960" id3 -->
+<term>Ascend 960DT products</term>
 <!-- end id3 -->
+
+<!-- npu="950" id4 -->
+<term>Ascend 950PR&950DT products</term>
+<!-- end id4 -->

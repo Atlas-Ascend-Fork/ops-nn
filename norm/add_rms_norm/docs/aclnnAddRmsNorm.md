@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：不支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -178,11 +181,11 @@ aclnnStatus aclnnAddRmsNorm(
   </tbody>
   </table>
 
-  <!-- npu="310p" id7 -->
+  <!-- npu="310p" id8 -->
   - <term>Atlas推理系列产品</term>：
     - 参数`x1`、`x2`、`gamma`、`yOut`、`xOut`的数据类型不支持BFLOAT16。
     - 参数`rstdOut`在当前产品使用场景下输出值无效，但仍需按下方约束说明中的组合要求传入（不可传nullptr，除非组合表标注为“空指针”）。
-  <!-- end id7 -->
+  <!-- end id8 -->
 
 - **返回值**
 
@@ -221,9 +224,9 @@ aclnnStatus aclnnAddRmsNorm(
     </tr>
   </tbody></table>
 
-  <!-- npu="950" id11 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：rstdOut或xOut为空指针时返回161001。
-  <!-- end id11 -->
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：rstdOut或xOut为空指针时返回161001。
+  <!-- end id12 -->
 
 ## aclnnAddRmsNorm
 
@@ -278,7 +281,7 @@ aclnnStatus aclnnAddRmsNorm(
 
 - 输入x1、x2、gamma、yOut、rstdOut、xOut支持的组合如下所示：
 
-  <!-- npu="A3,910b" id8 -->
+  <!-- npu="A3,910b" id9 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
 
     | x1 | x2 | gamma | yOut | rstdOut | xOut |
@@ -290,19 +293,19 @@ aclnnStatus aclnnAddRmsNorm(
     | BFLOAT16 | BFLOAT16 | shape为[1, x1的最后一维]；BFLOAT16 | BFLOAT16 | 空指针 | 空指针，BFLOAT16 |
     | FLOAT16 | FLOAT16 | shape为[1, x1的最后一维]；FLOAT16 | FLOAT16 | 空指针 | 必选，FLOAT16 |
     | BFLOAT16 | BFLOAT16 | shape为[1, x1的最后一维]；BFLOAT16 | BFLOAT16 | 空指针 | 必选，BFLOAT16 |
-  <!-- end id8 -->
+  <!-- end id9 -->
 
-  <!-- npu="950" id10 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960" id11 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
     | x1 | x2 | gamma | yOut | rstdOut | xOut |
     | --------| --------| --------| --------| --------| :------ |
     | FLOAT32 | FLOAT32 | shape需要与`x1`后几维保持一致，后几维为`x1`需要norm的维度；FLOAT32 | FLOAT32 | 必选 | 必选，FLOAT32 |
     | FLOAT16 | FLOAT16 | shape需要与`x1`后几维保持一致，后几维为`x1`需要norm的维度；FLOAT16 | FLOAT16 | 必选 | 必选，FLOAT16 |
     | BFLOAT16 | BFLOAT16 | shape需要与`x1`后几维保持一致，后几维为`x1`需要norm的维度；BFLOAT16 | BFLOAT16 | 必选 | 必选，BFLOAT16 |
-  <!-- end id10 -->
+  <!-- end id11 -->
 
-  <!-- npu="310p" id9 -->
+  <!-- npu="310p" id10 -->
   - <term>Atlas推理系列产品</term>：
 
     | x1 | x2 | gamma | yOut | rstdOut | xOut |
@@ -311,7 +314,7 @@ aclnnStatus aclnnAddRmsNorm(
     | FLOAT16 | FLOAT16 | shape需要与`x1`后几维保持一致，后几维为`x1`需要norm的维度；FLOAT16 | FLOAT16 | 必选 | 必选，FLOAT16 |
     | FLOAT16 | FLOAT16 | shape为[1, x1的最后一维]；FLOAT16 | FLOAT16 | 空指针 | 空指针，FLOAT16 |
     | FLOAT16 | FLOAT16 | shape为[1, x1的最后一维]；FLOAT16 | FLOAT16 | 空指针 | 必选，FLOAT16 |
-  <!-- end id9 -->
+  <!-- end id10 -->
 
 - 确定性计算：
   - aclnnAddRmsNorm默认确定性实现。

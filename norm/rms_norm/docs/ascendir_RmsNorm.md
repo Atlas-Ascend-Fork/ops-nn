@@ -2,30 +2,33 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id6 -->
-<!-- npu="x90" id11 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：不支持
+<!-- end id7 -->
+<!-- npu="x90" id12 -->
 - <term>Kirin X90处理器系列产品</term>：支持
-<!-- end id11 -->
-<!-- npu="9030" id12 -->
-- <term>Kirin 9030处理器系列产品</term>：支持
 <!-- end id12 -->
+<!-- npu="9030" id13 -->
+- <term>Kirin 9030处理器系列产品</term>：支持
+<!-- end id13 -->
 
 ## 功能说明
 
@@ -75,28 +78,28 @@ REG_OP(RmsNorm)
 
 不同产品的参数差异说明如下：
 
-<!-- npu="950" id9 -->
-- <term>Ascend 950PR&950DT系列产品</term>：`x`和`gamma`允许维度大小为0。归一化后缀各维大小之积为0、非归一化维各维大小之积大于0时，`y`为空Tensor，`rstd`非空且各元素为NaN；非归一化维各维大小之积为0时，`y`和`rstd`均为空Tensor。不存在非归一化维时，其维度大小之积按1计算。空维不会改变`gamma`与`x`的后缀匹配要求。
-<!-- end id9 -->
-<!-- npu="A3,910b,310p,x90,9030" id13 -->
-- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：`x`和`gamma`的各维大小必须大于0，不支持空Tensor。
-<!-- end id13 -->
-<!-- npu="310p,x90,9030" id10 -->
-- <term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：`x`、`gamma`和`y`不支持bfloat16。
+<!-- npu="950,960" id10 -->
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：`x`和`gamma`允许维度大小为0。归一化后缀各维大小之积为0、非归一化维各维大小之积大于0时，`y`为空Tensor，`rstd`非空且各元素为NaN；非归一化维各维大小之积为0时，`y`和`rstd`均为空Tensor。不存在非归一化维时，其维度大小之积按1计算。空维不会改变`gamma`与`x`的后缀匹配要求。
 <!-- end id10 -->
+<!-- npu="A3,910b,310p,x90,9030" id14 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：`x`和`gamma`的各维大小必须大于0，不支持空Tensor。
+<!-- end id14 -->
+<!-- npu="310p,x90,9030" id11 -->
+- <term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：`x`、`gamma`和`y`不支持bfloat16。
+<!-- end id11 -->
 
 以上约束适用于Ascend IR接口；aclnn接口的参数约束请参见[aclnnRmsNorm](aclnnRmsNorm.md)。
 
 ## 约束说明
 
 - `gamma`的维度数不能大于`x`的维度数。若`gamma`为`j`维，则`gamma`的shape必须与`x`的末尾`j`个维度完全相同，即`x`的shape为[A1,...,Ai,R1,...,Rj]时，`gamma`的shape必须为[R1,...,Rj]。
-<!-- npu="310p" id14 -->
+<!-- npu="310p" id15 -->
 - <term>Atlas推理系列产品</term>：归一化维[R1,...,Rj]的数据量（R1×...×Rj×单个元素字节数）必须大于等于32 Bytes。
-<!-- end id14 -->
+<!-- end id15 -->
 - 各产品支持的数据类型组合如下：
 
-  <!-- npu="950,A3,910b" id7 -->
-  - <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
+  <!-- npu="950,960,A3,910b" id8 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
 
     | `x`数据类型 | `gamma`数据类型 | `y`数据类型 | `rstd`数据类型 |
     | --- | --- | --- | --- |
@@ -105,16 +108,16 @@ REG_OP(RmsNorm)
     | float16 | float16 | float16 | float32 |
     | bfloat16 | bfloat16 | bfloat16 | float32 |
     | float32 | float32 | float32 | float32 |
-  <!-- end id7 -->
+  <!-- end id8 -->
 
-  <!-- npu="310p,x90,9030" id8 -->
+  <!-- npu="310p,x90,9030" id9 -->
   - <term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：
 
     | `x`数据类型 | `gamma`数据类型 | `y`数据类型 | `rstd`数据类型 |
     | --- | --- | --- | --- |
     | float16 | float16 | float16 | float32 |
     | float32 | float32 | float32 | float32 |
-  <!-- end id8 -->
+  <!-- end id9 -->
 
 - 默认确定性实现。
 

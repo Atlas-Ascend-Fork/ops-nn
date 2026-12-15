@@ -2,24 +2,27 @@
 
 ## 产品支持情况
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT系列产品</term>：支持
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT系列产品</term>：支持
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+<!-- npu="A3" id3 -->
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2推理产品</term>：不支持
+<!-- npu="910b" id4 -->
+- <term>Atlas A2系列产品</term>：支持
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas推理系列产品</term>：支持
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2推理产品</term>：不支持
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas训练系列产品</term>：不支持
+<!-- npu="310p" id6 -->
+- <term>Atlas推理系列产品</term>：支持
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas训练系列产品</term>：不支持
+<!-- end id7 -->
 
 ## 功能说明
 
@@ -240,8 +243,8 @@ aclnnStatus aclnnRmsNorm(
 - 确定性计算：
   - aclnnRmsNorm默认确定性实现。
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT系列产品</term>：
+<!-- npu="950,960" id8 -->
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
   - `gamma`支持空Tensor。
   - 归一化维各维大小之积为0、非归一化维各维大小之积大于0时，`x`、`gamma`、`yOut`为空Tensor，`rstdOut`非空且各元素为NaN。
@@ -249,51 +252,51 @@ aclnnStatus aclnnRmsNorm(
   - `x`为空Tensor且归一化覆盖其全部维度时，省略后的`rstdOut`为含1个FLOAT32元素的0维标量，shape为`()`，不是空Tensor。例如，`x`和`gamma`的shape均为`(0,)`时，`rstdOut`的shape可为`(1,)`或`()`。
   - 省略归一化维后的`rstdOut`等价于将保留归一化维的结果reshape为省略后的shape，元素值（含NaN）保持不变。
   - 当输入`x`某行含NaN（含Inf与NaN并存）时，该行`rstdOut`为NaN，`yOut`整行为NaN；当输入`x`某行不含NaN但含Inf（或该行均方值溢出为Inf）时，该行`rstdOut`为0，`yOut`在该行`x`为Inf的位置为NaN，其余位置在`gamma`为有限值时为0；当`gamma`含Inf（`x`及该行均方值为有限值）时，`rstdOut`不受影响，`yOut`对应位置在`x`与`rstd`的乘积非零时为Inf、为0时为NaN；当`gamma`含NaN时，`yOut`对应位置为NaN。
-<!-- end id7 -->
-
-<!-- npu="A3" id8 -->
-- <term>Atlas A3系列产品</term>：
-
-  - `gamma`不支持空Tensor。
-  - 当输入`x`某行含NaN（含Inf与NaN并存）时，该行`rstdOut`为NaN，`yOut`整行为NaN；当输入`x`某行不含NaN但含Inf（或该行均方值溢出为Inf）时，该行`rstdOut`为0，`yOut`在该行`x`为Inf的位置为NaN，其余位置在`gamma`为有限值时为0；当`gamma`含Inf（`x`及该行均方值为有限值）时，`rstdOut`不受影响，`yOut`对应位置在`x`与`rstd`的乘积非零时为Inf、为0时为NaN；当`gamma`含NaN时，`yOut`对应位置为NaN。
 <!-- end id8 -->
 
-<!-- npu="910b" id9 -->
-- <term>Atlas A2系列产品</term>：
+<!-- npu="A3" id9 -->
+- <term>Atlas A3系列产品</term>：
 
   - `gamma`不支持空Tensor。
   - 当输入`x`某行含NaN（含Inf与NaN并存）时，该行`rstdOut`为NaN，`yOut`整行为NaN；当输入`x`某行不含NaN但含Inf（或该行均方值溢出为Inf）时，该行`rstdOut`为0，`yOut`在该行`x`为Inf的位置为NaN，其余位置在`gamma`为有限值时为0；当`gamma`含Inf（`x`及该行均方值为有限值）时，`rstdOut`不受影响，`yOut`对应位置在`x`与`rstd`的乘积非零时为Inf、为0时为NaN；当`gamma`含NaN时，`yOut`对应位置为NaN。
 <!-- end id9 -->
 
-<!-- npu="310p" id10 -->
+<!-- npu="910b" id10 -->
+- <term>Atlas A2系列产品</term>：
+
+  - `gamma`不支持空Tensor。
+  - 当输入`x`某行含NaN（含Inf与NaN并存）时，该行`rstdOut`为NaN，`yOut`整行为NaN；当输入`x`某行不含NaN但含Inf（或该行均方值溢出为Inf）时，该行`rstdOut`为0，`yOut`在该行`x`为Inf的位置为NaN，其余位置在`gamma`为有限值时为0；当`gamma`含Inf（`x`及该行均方值为有限值）时，`rstdOut`不受影响，`yOut`对应位置在`x`与`rstd`的乘积非零时为Inf、为0时为NaN；当`gamma`含NaN时，`yOut`对应位置为NaN。
+<!-- end id10 -->
+
+<!-- npu="310p" id11 -->
 - <term>Atlas推理系列产品</term>：
 
   - `gamma`不支持空Tensor。
   - 参数`x`、`gamma`、`yOut`的数据类型不支持BFLOAT16。
   - 归一化维的总数据量（即`gamma`各维度大小之积×单个元素字节数）必须大于等于32字节。
   - 输入不支持Inf和NaN。
-<!-- end id10 -->
+<!-- end id11 -->
 
 - 各平台支持数据类型说明：
 
   以下组合依次对应`x`、`gamma`、`yOut`、`rstdOut`的数据类型。
 
-  <!-- npu="950,A3,910b" id11 -->
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
+  <!-- npu="950,960,A3,910b" id12 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
 
     - FLOAT16、FLOAT32、FLOAT16、FLOAT32。
     - BFLOAT16、FLOAT32、BFLOAT16、FLOAT32。
     - FLOAT16、FLOAT16、FLOAT16、FLOAT32。
     - BFLOAT16、BFLOAT16、BFLOAT16、FLOAT32。
     - FLOAT32、FLOAT32、FLOAT32、FLOAT32。
-  <!-- end id11 -->
+  <!-- end id12 -->
 
-  <!-- npu="310p" id12 -->
+  <!-- npu="310p" id13 -->
   - <term>Atlas推理系列产品</term>：
 
     - FLOAT16、FLOAT16、FLOAT16、FLOAT32。
     - FLOAT32、FLOAT32、FLOAT32、FLOAT32。
-  <!-- end id12 -->
+  <!-- end id13 -->
 
 ## 调用示例
 

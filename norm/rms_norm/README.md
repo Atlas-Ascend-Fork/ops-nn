@@ -4,6 +4,7 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>   |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -83,7 +84,7 @@
 
 <term>Atlas推理系列产品</term>：归一化维[R1,...,Rj]的数据量（R1×...×Rj×单个元素字节数）必须大于等于32Bytes。
 
-<term>Ascend 950PR&950DT系列产品</term>：归一化后缀的元素数为0、非归一化维的元素数大于0时，`x`、`gamma`、`y`为空Tensor，`rstd`非空且各元素为NaN；非归一化维的元素数为0时，`y`和`rstd`均为空Tensor。`gamma`的shape仍须与`x`的归一化后缀一致。
+<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：归一化后缀的元素数为0、非归一化维的元素数大于0时，`x`、`gamma`、`y`为空Tensor，`rstd`非空且各元素为NaN；非归一化维的元素数为0时，`y`和`rstd`均为空Tensor。`gamma`的shape仍须与`x`的归一化后缀一致。
 
 ## 调用说明
 

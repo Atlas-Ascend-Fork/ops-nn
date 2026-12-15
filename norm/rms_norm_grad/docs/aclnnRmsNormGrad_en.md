@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
@@ -179,9 +182,9 @@ aclnnStatus aclnnRmsNormGrad(
   </tbody>
   </table>
 
-  <!-- npu="310p" id7 -->
+  <!-- npu="310p" id8 -->
   - <term>Atlas inference products</term>: The data type of parameters `dy`, `x`, `gamma`, and `dxOut` does not support BFLOAT16.
-  <!-- end id7 -->
+  <!-- end id8 -->
 
 - **Return Value**
 
@@ -266,25 +269,25 @@ aclnnStatus aclnnRmsNormGrad(
 
 - An empty tensor has at least one dimension of size 0. When the parameters satisfy the shape relationships, data types, and formats specified above, a zero dimension in `gamma` makes both `dxOut` and `dgammaOut` empty. ACLNN skips the RmsNormGrad tiling and kernel, and both API phases return `ACLNN_SUCCESS`. This also applies when `x` has a zero leading dimension, such as `x=(0,0), gamma=(0,)`.
 
-<!-- npu="A3,910b,310p" id13 -->
+<!-- npu="A3,910b,310p" id14 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Atlas inference products</term>: The first-stage API returns 561002 when any leading dimension is zero and all normalization dimensions are positive.
-<!-- end id13 -->
-<!-- npu="950" id14 -->
-- <term>Ascend 950PR&950DT products</term>: When any leading dimension is zero and all normalization dimensions are positive, `dy`, `x`, `rstd`, and `dxOut` are empty. For example, with `x` of shape (0, 16) and `gamma` of shape (16,), `dgammaOut` has 16 elements. Each is zero because the sum has no rows.
 <!-- end id14 -->
+<!-- npu="950,960" id15 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: When any leading dimension is zero and all normalization dimensions are positive, `dy`, `x`, `rstd`, and `dxOut` are empty. For example, with `x` of shape (0, 16) and `gamma` of shape (16,), `dgammaOut` has 16 elements. Each is zero because the sum has no rows.
+<!-- end id15 -->
 - The shapes of `dy`, `x`, and `dxOut` must be the same; the shape of `dgammaOut` must be the same as that of `gamma`.
 - The rank of `gamma` must not exceed that of `x`. If `gamma` has rank `j`, its shape must exactly match the last `j` dimensions of `x`: when the shape of `x` is [A1,...,Ai,R1,...,Rj], the shape of `gamma` must be [R1,...,Rj].
 - `rstd` is based on the non-normalization dimensions [A1,...,Ai] of `x`; trailing dimensions of size 1 can be removed or appended. For example, when `x` and `gamma` both have shape (16,), `rstd` can have shape (1,).
 - The input shape does not support the -1/-2 dynamic dimension markers: dynamic dimensions propagated during graph-mode graph construction do not constitute valid runtime inputs, and each dimension of the concrete shapes of `dy`, `x`, `rstd`, and `gamma` must be greater than or equal to 0 (for zero dimensions, see the product-specific description above; negative dimensions cause the first-phase API to return 561002).
 
-<!-- npu="310p" id8 -->
+<!-- npu="310p" id9 -->
 - <term>Atlas inference products</term>: When `dgammaOut` is non-empty, the total size of the normalization dimensions (the product of the dimensions of `gamma` multiplied by its element size) must be at least 32 bytes.
-<!-- end id8 -->
+<!-- end id9 -->
 
 - Supported data types for each product:
 
-  <!-- npu="950,A3,910b" id9 -->
-  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960,A3,910b" id10 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
 
     | `dy` Data Type | `x` Data Type | `rstd` Data Type | `gamma` Data Type | `dxOut` Data Type | `dgammaOut` Data Type |
     | -------- | -------- | -------- | -------- | -------- | -------- |
@@ -293,25 +296,25 @@ aclnnStatus aclnnRmsNormGrad(
     | FLOAT16  | FLOAT16  | FLOAT32  | FLOAT16  | FLOAT16  | FLOAT32  |
     | FLOAT32  | FLOAT32  | FLOAT32  | FLOAT32  | FLOAT32  | FLOAT32  |
     | BFLOAT16 | BFLOAT16 | FLOAT32  | BFLOAT16 | BFLOAT16 | FLOAT32  |
-  <!-- end id9 -->
+  <!-- end id10 -->
 
-  <!-- npu="310p" id10 -->
+  <!-- npu="310p" id11 -->
   - <term>Atlas inference products</term>:
 
     | `dy` Data Type | `x` Data Type | `rstd` Data Type | `gamma` Data Type | `dxOut` Data Type | `dgammaOut` Data Type |
     | -------- | -------- | -------- | -------- | -------- | -------- |
     | FLOAT16  | FLOAT16  | FLOAT32  | FLOAT16  | FLOAT16  | FLOAT32  |
     | FLOAT32  | FLOAT32  | FLOAT32  | FLOAT32  | FLOAT32  | FLOAT32  |
-  <!-- end id10 -->
+  <!-- end id11 -->
 
 - Deterministic computation:
 
-  <!-- npu="A3,910b,310p" id11 -->
+  <!-- npu="A3,910b,310p" id12 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>: aclnnRmsNormGrad defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtCtxSetSysParamOpt.
-  <!-- end id11 -->
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnRmsNormGrad defaults to a deterministic implementation.
   <!-- end id12 -->
+  <!-- npu="950,960" id13 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: aclnnRmsNormGrad defaults to a deterministic implementation.
+  <!-- end id13 -->
 
 ## Example
 

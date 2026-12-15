@@ -4,24 +4,27 @@
 
 ## Applicable Products
 
-<!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- npu="960" id1 -->
+- <term>Ascend 960DT products</term>: Supported
 <!-- end id1 -->
-<!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id2 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id2 -->
-<!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+<!-- npu="A3" id3 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- npu="910b" id4 -->
+- <term>Atlas A2 products</term>: Supported
 <!-- end id4 -->
-<!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not supported
+<!-- npu="310b" id5 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id5 -->
-<!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not supported
+<!-- npu="310p" id6 -->
+- <term>Atlas inference products</term>: Not supported
 <!-- end id6 -->
+<!-- npu="910" id7 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id7 -->
 
 ## Function
 
@@ -281,7 +284,13 @@ aclnnStatus aclnnAddRmsNormCast(
   The size of each dimension in the shape of x1, x2, gamma, y1Out, y2Out, rstdOut, and xOut is not greater than the maximum INT32 value of 2147483647.
 
 - Boundary value scenario description:
-  - Currently, the empty tensor use case is not supported when the total number of elements in non-Norm dimensions is greater than 0 and the total number of elements in the Norm dimension is 0.
+  - Empty input and empty output are supported (when the total number of elements in the non-Norm dimensions is 0).
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: The empty reduction scenario is supported (when the total number of elements in the non-Norm dimensions is greater than 0 and the total number of elements in the Norm dimension is 0). In this case, `y1Out`, `y2Out`, and `xOut` are empty tensors, and `rstdOut` is NaN.
+  <!-- end id8 -->
+  <!-- npu="A3,910b" id9 -->
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: The empty reduction scenario is not supported.
+  <!-- end id9 -->
   - When the input contains Inf, Inf propagates by input position and reduction row: Inf in `x1`/`x2` propagates element-wise to `xOut`; `gamma` is not involved in the residual or `rstdOut`.
   - When a residual (`x1`+`x2`) row contains Inf (or the mean of squares of that row overflows to Inf), `rstdOut` of that row is 0, and `y1Out` and `y2Out` of that row are NaN at the positions where the residual is Inf, 0 at the other positions when `gamma` is finite, and NaN at the positions where `gamma` is Inf; rows without Inf are not affected.
   - When only `gamma` contains Inf (with a finite residual), `rstdOut` and `xOut` are not affected, and `y1Out` and `y2Out` are Inf at the corresponding positions.
@@ -291,12 +300,12 @@ aclnnStatus aclnnAddRmsNormCast(
   - aclnnAddRmsNormCast defaults to a deterministic implementation.
 
 - Format check description:
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>: When the data format layout differs from ND (such as FRACTAL_NZ), the aclnn entry rejects it with 161002; contiguous-layout formats such as NHWC/NCHW are not affected.
-  <!-- end id7 -->
-  <!-- npu="A3,910b" id8 -->
-  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: The operator config is marked FormatAgnostic, and the aclnn entry rejection behavior for non-ND formats may differ from that of the <term>Ascend 950PR&950DT products</term>.
-  <!-- end id8 -->
+  <!-- npu="950,960" id10 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: When the data format layout differs from ND (such as FRACTAL_NZ), the aclnn entry rejects it with 161002; contiguous-layout formats such as NHWC/NCHW are not affected.
+  <!-- end id10 -->
+  <!-- npu="A3,910b" id11 -->
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: The operator config is marked FormatAgnostic, and the aclnn entry rejection behavior for non-ND formats may differ from that of the <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>.
+  <!-- end id11 -->
 
 ## Example
 

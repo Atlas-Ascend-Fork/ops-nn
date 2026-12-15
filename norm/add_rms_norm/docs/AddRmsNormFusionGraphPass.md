@@ -20,6 +20,10 @@
 <term>Atlas A3系列产品</term>
 <!-- end id2 -->
 
-<!-- npu="950" id3 -->
-<term>Ascend 950PR&950DT系列产品</term>
+<!-- npu="960" id3 -->
+<term>Ascend 960DT系列产品</term>
 <!-- end id3 -->
+
+<!-- npu="950" id4 -->
+<term>Ascend 950PR&950DT系列产品</term>
+<!-- end id4 -->

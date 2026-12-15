@@ -39,6 +39,10 @@
 <term>Atlas推理系列产品</term>
 <!-- end id3 -->
 
-<!-- npu="950" id4 -->
-<term>Ascend 950PR&950DT系列产品</term>
+<!-- npu="960" id4 -->
+<term>Ascend 960DT系列产品</term>
 <!-- end id4 -->
+
+<!-- npu="950" id6 -->
+<term>Ascend 950PR&950DT系列产品</term>
+<!-- end id6 -->
