@@ -34,12 +34,12 @@ __global__ __aicore__ void foreach_minimum_scalar(GM_ADDR x, GM_ADDR scalar, GM_
     const ForeachMinimumScalarTilingData* tilingGm = &tilingData;
 
     if constexpr (schMode == static_cast<uint32_t>(ForeachMinimumScalarTilingKey::TILING_KEY_FLOAT)) {
-        NsForeachMinimumScalar::Process<float, float>(x, scalar, y, tilingGm);
+        NsForeachMinimumScalar::Process<float, float>(x, scalar, y, tiling, tilingGm);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachMinimumScalarTilingKey::TILING_KEY_FLOAT16)) {
-        NsForeachMinimumScalar::Process<half, half>(x, scalar, y, tilingGm);
+        NsForeachMinimumScalar::Process<half, half>(x, scalar, y, tiling, tilingGm);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachMinimumScalarTilingKey::TILING_KEY_INT32)) {
-        NsForeachMinimumScalar::Process<int32_t, int32_t>(x, scalar, y, tilingGm);
+        NsForeachMinimumScalar::Process<int32_t, int32_t>(x, scalar, y, tiling, tilingGm);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachMinimumScalarTilingKey::TILING_KEY_BF16)) {
-        NsForeachMinimumScalar::Process<bfloat16_t, float>(x, scalar, y, tilingGm);
+        NsForeachMinimumScalar::Process<bfloat16_t, float>(x, scalar, y, tiling, tilingGm);
     }
 }

@@ -21,6 +21,7 @@ struct ForeachMinimumScalarTilingData {
     int32_t tensorCount = 0;
     int64_t totalElements = 0;
     int64_t tensorElements[256] = {0};
+    int32_t tensorCumOffset[257] = {0};
 };
 
 #endif // FOREACH_MINIMUM_SCALAR_TILING_DATA_H
