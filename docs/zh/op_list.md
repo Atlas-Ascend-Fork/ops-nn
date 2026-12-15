@@ -2170,6 +2170,16 @@
   </tr>
   <tr>
     <td>index</td>
+    <td><a href="../../index/lru_cache_v2/README.md">lru_cache_v2</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>面向推荐系统嵌入表的组相联LRU缓存（way_num固定为64）：索引在缓存中命中则输出其偏移，未命中则按跨调用的LRU顺序换入换出；收尾调用把缓存全量回写到data。</td>
+  </tr>
+  <tr>
+    <td>index</td>
     <td><a href="../../index/map_index/README.md">map_index</a></td>
     <td>✓</td>
     <td>✓</td>

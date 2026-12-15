@@ -1,0 +1,89 @@
+{
+  "op_type": "LRUCacheV2",
+  "op_list": [
+    {
+      "bin_filename": "LRUCacheV2_i32_f16",
+      "inputs": [
+        {"name": "index_list", "index": 0, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "data", "index": 1, "dtype": "float16", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "cache", "index": 2, "dtype": "float16", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "tag", "index": 3, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "is_last_call", "index": 4, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]}
+      ],
+      "outputs": [
+        {"name": "data", "index": 0, "dtype": "float16", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "cache", "index": 1, "dtype": "float16", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "tag", "index": 2, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "index_offset_list", "index": 3, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "not_in_cache_index_list", "index": 4, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "not_in_cache_number", "index": 5, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]}
+      ],
+      "attrs": [
+        {"name": "pre_route_count", "dtype": "int64", "value": null}
+      ]
+    },
+    {
+      "bin_filename": "LRUCacheV2_i32_f32",
+      "inputs": [
+        {"name": "index_list", "index": 0, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "data", "index": 1, "dtype": "float32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "cache", "index": 2, "dtype": "float32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "tag", "index": 3, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "is_last_call", "index": 4, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]}
+      ],
+      "outputs": [
+        {"name": "data", "index": 0, "dtype": "float32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "cache", "index": 1, "dtype": "float32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "tag", "index": 2, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "index_offset_list", "index": 3, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "not_in_cache_index_list", "index": 4, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "not_in_cache_number", "index": 5, "dtype": "int32", "format": "ND", "paramType": "required", "shape": [-2]}
+      ],
+      "attrs": [
+        {"name": "pre_route_count", "dtype": "int64", "value": null}
+      ]
+    },
+    {
+      "bin_filename": "LRUCacheV2_i64_f16",
+      "inputs": [
+        {"name": "index_list", "index": 0, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "data", "index": 1, "dtype": "float16", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "cache", "index": 2, "dtype": "float16", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "tag", "index": 3, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "is_last_call", "index": 4, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]}
+      ],
+      "outputs": [
+        {"name": "data", "index": 0, "dtype": "float16", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "cache", "index": 1, "dtype": "float16", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "tag", "index": 2, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "index_offset_list", "index": 3, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "not_in_cache_index_list", "index": 4, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "not_in_cache_number", "index": 5, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]}
+      ],
+      "attrs": [
+        {"name": "pre_route_count", "dtype": "int64", "value": null}
+      ]
+    },
+    {
+      "bin_filename": "LRUCacheV2_i64_f32",
+      "inputs": [
+        {"name": "index_list", "index": 0, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "data", "index": 1, "dtype": "float32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "cache", "index": 2, "dtype": "float32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "tag", "index": 3, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "is_last_call", "index": 4, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]}
+      ],
+      "outputs": [
+        {"name": "data", "index": 0, "dtype": "float32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "cache", "index": 1, "dtype": "float32", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "tag", "index": 2, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "index_offset_list", "index": 3, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "not_in_cache_index_list", "index": 4, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]},
+        {"name": "not_in_cache_number", "index": 5, "dtype": "int64", "format": "ND", "paramType": "required", "shape": [-2]}
+      ],
+      "attrs": [
+        {"name": "pre_route_count", "dtype": "int64", "value": null}
+      ]
+    }
+  ]
+}
