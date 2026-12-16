@@ -522,16 +522,22 @@ void Conv3DDXV2KernelSplitTiling::UpdateWorkSpaceSize(L0TilingParams& l0Params)
             hi += 1;
         }
 
-        if (static_cast<uint64_t>(hi) * alignWi * l0Params.baseN * ge::GetSizeByDataType(ge::DT_FLOAT) * DB_ON >
-            platformInfo_.l0_c_size) {
-            l0Params.cl0Pbuffer = DB_OFF;
+        uint64_t curUbSize = static_cast<uint64_t>(hi) * alignWi * dtypeByteL0c_ * dtypeRatio * l0Params.baseN *
+                             4; // 4:输出重排时，需要4块HW_SIZE * baseN数据来实现
+        if (curUbSize > platformInfo_.ub_size || kernelSplitPara_.curWi % BLOCK_CUBE != 0) {
+            usrSpaceSizeForKernelSplit_ = curUbSize * coreNum_;
+            kSUseWorkSpace_ = 1;
         }
 
-        uint64_t curL0cSize = static_cast<uint64_t>(hi) * alignWi * dtypeByteL0c_ * dtypeRatio * l0Params.baseN *
-                              4; // 4:输出重排时，需要4块HW_SIZE * baseN数据来实现
-        if (curL0cSize > platformInfo_.ub_size || kernelSplitPara_.curWi % BLOCK_CUBE != 0) {
-            usrSpaceSizeForKernelSplit_ = curL0cSize * coreNum_;
-            kSUseWorkSpace_ = 1;
+        uint64_t curL0cSize = static_cast<uint64_t>(hi) * alignWi * l0Params.baseN *
+                              ge::GetSizeByDataType(ge::DT_FLOAT) * DB_ON;
+
+        if (kSUseWorkSpace_) {
+            curL0cSize = l0Params.baseM * l0Params.baseN * ge::GetSizeByDataType(ge::DT_FLOAT) * DB_ON;
+        }
+
+        if (curL0cSize > platformInfo_.l0_c_size) {
+            l0Params.cl0Pbuffer = DB_OFF;
         }
     }
 }
