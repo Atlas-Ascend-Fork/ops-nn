@@ -117,7 +117,9 @@ ge::graphStatus GatherNdSimtTiling::GetPlatformInfo()
 ge::graphStatus GatherNdSimtTiling::GetIndicesShapeInfo()
 {
     // Indices shape
-    auto indicesDtype = context_->GetInputDesc(GATHER_ND_INDICES_IDX)->GetDataType();
+    auto indicesDesc = context_->GetInputDesc(GATHER_ND_INDICES_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, indicesDesc);
+    auto indicesDtype = indicesDesc->GetDataType();
     if (indicesDtype == ge::DT_INT64) {
         indicesDtypeSize_ = INPUT_DTYPE_B64;
     } else if (indicesDtype == ge::DT_INT32) {
@@ -128,7 +130,9 @@ ge::graphStatus GatherNdSimtTiling::GetIndicesShapeInfo()
         return ge::GRAPH_FAILED;
     }
 
-    const gert::Shape orgIndicesGeShape = context_->GetInputShape(GATHER_ND_INDICES_IDX)->GetStorageShape();
+    auto indicesShapePtr = context_->GetInputShape(GATHER_ND_INDICES_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, indicesShapePtr);
+    const gert::Shape orgIndicesGeShape = indicesShapePtr->GetStorageShape();
     uint64_t curIndicesDimLen = orgIndicesGeShape.GetDimNum();
     if (curIndicesDimLen == static_cast<uint64_t>(0)) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "indices", "0D",
@@ -221,7 +225,9 @@ void GatherNdSimtTiling::CalcSimdDmaTiling()
 ge::graphStatus GatherNdSimtTiling::GetXShapeInfo()
 {
     // x
-    auto xDtype = context_->GetInputDesc(GATHER_ND_X_IDX)->GetDataType();
+    auto xDesc = context_->GetInputDesc(GATHER_ND_X_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, xDesc);
+    auto xDtype = xDesc->GetDataType();
     if ((xDtype == ge::DT_INT64) || (xDtype == ge::DT_UINT64) || (xDtype == ge::DT_DOUBLE)) {
         xDtypeSize_ = INPUT_DTYPE_B64;
     } else if ((xDtype == ge::DT_INT32) || (xDtype == ge::DT_FLOAT) || (xDtype == ge::DT_UINT32)) {
@@ -238,7 +244,9 @@ ge::graphStatus GatherNdSimtTiling::GetXShapeInfo()
         return ge::GRAPH_FAILED;
     }
 
-    const gert::Shape orgXGeShape = context_->GetInputShape(GATHER_ND_X_IDX)->GetStorageShape();
+    auto xShapePtr = context_->GetInputShape(GATHER_ND_X_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, xShapePtr);
+    const gert::Shape orgXGeShape = xShapePtr->GetStorageShape();
     int64_t curXDimLen = orgXGeShape.GetDimNum();
     if (curXDimLen == 0) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x", "0D",
@@ -308,7 +316,10 @@ ge::graphStatus GatherNdSimtTiling::GetShapeAttrsInfo()
     }
 
     // attr
-    negativeIndexSupport_ = *(context_->GetAttrs()->GetAttrPointer<bool>(0));
+    auto attrs = context_->GetAttrs();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    const bool* negativeIndexSupportPtr = attrs->GetAttrPointer<bool>(0);
+    negativeIndexSupport_ = negativeIndexSupportPtr != nullptr ? *negativeIndexSupportPtr : false;
     if (negativeIndexSupport_) {
         tilingData_.set_negativeIndexSupport(1U);
     } else {
