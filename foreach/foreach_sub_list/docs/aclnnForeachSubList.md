@@ -239,7 +239,9 @@ aclnnStatus aclnnForeachSubList(
 
 ## 约束说明
 
-- Ascend 950PR&950DT系列产品：不支持INT16、INT8、UINT8。
+<!-- npu="950" id7 -->
+- <term>Ascend 950PR&950DT系列产品</term>：不支持INT16、INT8、UINT8。
+<!-- end id7 -->
 - 确定性计算：
   - aclnnForeachSubList默认确定性实现。
 

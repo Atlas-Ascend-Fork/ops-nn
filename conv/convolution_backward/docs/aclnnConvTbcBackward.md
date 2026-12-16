@@ -381,112 +381,57 @@ aclnnStatus aclnnConvTbcBackward(
   - <term>Ascend 950PR&950DT系列产品</term>：aclnnConvTbcBackward默认确定性实现。
   <!-- end id8 -->
 
-<table style="undefined;table-layout: fixed; width: 1400px"><colgroup>
-  <col style="width: 150px">
-  <col style="width: 440px">
-  <col style="width: 410px">
-  <col style="width: 400px">
-    </colgroup>
-   <thead>
-    <tr>
-     <th>约束类型</th>
-     <!-- npu="950" id9 -->
-     <th><term>Ascend 950PR&950DT系列产品</term></th>
-     <!-- end id9 -->
-     <!-- npu="A3,910b" id10 -->
-     <th><term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term></th>
-     <!-- end id10 -->
-     <!-- npu="910" id11 -->
-     <th><term>Atlas训练系列产品</term></th>
-    <!-- end id11 -->
-   </tr>
-   </thead>
-   <tbody>
-   <tr>
-     <th scope="row">self约束</th>
-     <td>
-      <ul>
-        <li>支持N维度大于等于0，支持C维度大于等于0（等于0的场景仅在weight的N维度等于0时支持）。</li>
-        <li>支持L维度大于等于0（等于0的场景仅在self的L维度等于0时支持）。</li>
-      </ul>
-     </td>
-     <td colspan="2">
-        支持N、C、L维度大于等于0（等于0的场景仅在self的N或C或L维度等于0时支持）。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">input约束</th>
-     <td>
-      input支持N、C维度大于等于0，支持L维度大于等于0（等于0的场景仅在out推导的L维度也等于0时支持）。
-      </td>
-     <td>
-        input数据类型不支持HIFLOAT8。支持N、C、L维度大于等于0。
-     </td>
-     <td>
-        input数据类型不支持BFLOAT16、HIFLOAT8。支持N、C、L维度大于等于0。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">weight约束</th>
-     <td>
-        <ul>
-          <li>weight支持N、C维度大于等于0，支持L维度大于等于0（等于0的场景仅在out推导的L维度也等于0时支持）。</li>
-          <li>weight支持N维度大于等于0（等于0的场景仅在bias的N维度和out的C维度也等于0时支持），C维度大小的支持情况与self的C维度一致，L维度的大小应该在 [1,255] 的范围内。</li>
-        </ul>
-     </td>
-     <td>
-          weight数据类型不支持HIFLOAT8。支持N、C、L维度大于等于0。
-     </td>
-     <td>
-          weight数据类型不支持BFLOAT16、HIFLOAT8。支持N、C、L维度大于等于0。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">dtype约束</th>
-     <td>
-        只有在gradWeight参数中，才支持HIFLOAT8、FLOAT8_E4M3FN，在其他参数中不支持HIFLOAT8、FLOAT8_E4M3FN。
-     </td>
-     <td>
-        不支持HIFLOAT8、FLOAT8_E4M3FN。
-     </td>
-     <td>
-        不支持BFLOAT16、HIFLOAT8、FLOAT8_E4M3FN。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">cubeMathType说明</th>
-     <td>
-        <ul>
-        <li>枚举值为1：当输入是FLOAT，处理器转换为HFLOAT32计算。当输入为其他数据类型时不做处理。</li>
-        <li>枚举值为2：当输入是BFLOAT16时不支持该选项。当输入为其他数据类型时不做处理。</li>
-        <li>枚举值为3：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。</li>
-        </ul>
-     </td>
-     <td>
-        <ul><li>枚举值为0：当输入是FLOAT，Cube计算单元暂不支持，取0时会报错。</li>
-        <li>枚举值为1：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。</li>
-        <li>枚举值为2：当输入是BFLOAT16不支持该选项。</li>
-        <li>枚举值为3：当输入是FLOAT，Cube计算单元暂不支持，取3时会报错。</li>
-        </ul>
-     </td>
-     <td>
-        <ul><li>枚举值为0：当输入是FLOAT，Cube计算单元暂不支持，取0时会报错。</li>
-        <li>枚举值为1：当输入是FLOAT，转换为FLOAT16计算。当输入为其他数据类型时不做处理。</li>
-        <li>枚举值为2：当输入是BFLOAT16不支持该选项。</li>
-        <li>枚举值为3：暂时不支持。</li>
-        </ul>
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">其他约束</th>
-     <td>
-        <ul>padding区域梯度的计算行为取决于输入shape，根据算子优化策略的不同，padding区域梯度可能直接置0。</ul>
-     </td>
-     <td>-</td>
-     <td>-</td>
-   </tr>
-   </tbody>
-</table>
+<!-- npu="950" id9 -->
+- Ascend 950PR&950DT系列产品支持的约束类型如下：
+  - self约束：
+    - 支持N维度大于等于0，支持C维度大于等于0（等于0的场景仅在weight的N维度等于0时支持）。
+    - 支持L维度大于等于0（等于0的场景仅在self的L维度等于0时支持）。
+  - input约束：
+    - input支持N、C维度大于等于0，支持L维度大于等于0（等于0的场景仅在out推导的L维度也等于0时支持）。
+  - weight约束：
+    - weight支持N、C维度大于等于0，支持L维度大于等于0（等于0的场景仅在out推导的L维度也等于0时支持）。
+    - weight支持N维度大于等于0（等于0的场景仅在bias的N维度和out的C维度也等于0时支持），C维度大小的支持情况与self的C维度一致，L维度的大小应该在 [1,255] 的范围内。
+  - dtype约束：
+    - 只有在gradWeight参数中，才支持HIFLOAT8、FLOAT8_E4M3FN，在其他参数中不支持HIFLOAT8、FLOAT8_E4M3FN。
+  - cubeMathType说明：
+    - 枚举值为1：当输入是FLOAT，处理器转换为HFLOAT32计算。当输入为其他数据类型时不做处理。
+    - 枚举值为2：当输入是BFLOAT16时不支持该选项。当输入为其他数据类型时不做处理。
+    - 枚举值为3：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。
+  - 其他约束：
+    - padding区域梯度的计算行为取决于输入shape，根据算子优化策略的不同，padding区域梯度可能直接置0。
+<!-- end id9 -->
+<!-- npu="A3,910b" id10 -->
+- Atlas A2系列产品、Atlas A3系列产品支持的约束类型如下：
+  - self约束：
+    - 支持N、C、L维度大于等于0（等于0的场景仅在self的N或C或L维度等于0时支持）。
+  - input约束：
+    - input数据类型不支持HIFLOAT8。支持N、C、L维度大于等于0。
+  - weight约束：
+    - weight数据类型不支持HIFLOAT8。支持N、C、L维度大于等于0。
+  - dtype约束：
+    - 不支持HIFLOAT8、FLOAT8_E4M3FN。
+  - cubeMathType说明：
+    - 枚举值为0：当输入是FLOAT，Cube计算单元暂不支持，取0时会报错。
+    - 枚举值为1：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。
+    - 枚举值为2：当输入是BFLOAT16不支持该选项。
+    - 枚举值为3：当输入是FLOAT，Cube计算单元暂不支持，取3时会报错。
+<!-- end id10 -->
+<!-- npu="910" id11 -->
+- Atlas训练系列产品支持的约束类型如下：
+  - self约束：
+    - 支持N、C、L维度大于等于0（等于0的场景仅在self的N或C或L维度等于0时支持）。
+  - input约束：
+    - input数据类型不支持BFLOAT16、HIFLOAT8。支持N、C、L维度大于等于0。
+  - weight约束：
+    - weight数据类型不支持BFLOAT16、HIFLOAT8。支持N、C、L维度大于等于0。
+  - dtype约束：
+    - 不支持BFLOAT16、HIFLOAT8、FLOAT8_E4M3FN。
+  - cubeMathType说明：
+    - 枚举值为0：当输入是FLOAT，Cube计算单元暂不支持，取0时会报错。
+    - 枚举值为1：当输入是FLOAT，转换为FLOAT16计算。当输入为其他数据类型时不做处理。
+    - 枚举值为2：当输入是BFLOAT16不支持该选项。
+    - 枚举值为3：暂时不支持。
+<!-- end id11 -->
 
 ## 调用示例
 

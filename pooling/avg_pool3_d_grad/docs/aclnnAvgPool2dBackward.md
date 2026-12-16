@@ -168,9 +168,7 @@ aclnnStatus aclnnAvgPool2dBackward(
       <td>divisorOverride</td>
       <td>输入</td>
       <td>取平均的除数。</td>
-      <!-- npu="910,310p" id8 -->
-      <td><term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：支持范围为[-255,255]，0表示不影响padding是否参与平均计算。</td>
-      <!-- end id8 -->
+      <td>-</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -217,6 +215,9 @@ aclnnStatus aclnnAvgPool2dBackward(
       <td>-</td>
     </tr>
   </tbody></table>
+  <!-- npu="910,310p" id21 -->
+  - <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：divisorOverride支持范围为[-255,255]，0表示不影响padding是否参与平均计算。
+  <!-- end id21 -->
   <!-- npu="910,310p" id9 -->
   <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：参数self、out的数据类型不支持BFLOAT16。
   <!-- end id9 -->
@@ -296,10 +297,13 @@ aclnnStatus aclnnAvgPool2dBackward(
       <td>属性padding超过kernelSize对应位置的1/2，例如paddingH=2，kernelSizeH=2，paddingH>kernelSizeH*1/2。</td>
     </tr>
     <tr>
-      <td>传入的divisorOverride不在支持范围内，但对Ascend 950PR&950DT系列产品无此校验</td>
+      <td>传入的divisorOverride不在支持范围内。</td>
     </tr>
   </tbody>
   </table>
+  <!-- npu="950" id22 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：divisorOverride不在支持范围内时无此校验。
+  <!-- end id22 -->
 
 ## aclnnAvgPool2dBackward
 

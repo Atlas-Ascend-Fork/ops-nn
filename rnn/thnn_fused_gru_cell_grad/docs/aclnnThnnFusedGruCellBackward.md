@@ -291,7 +291,9 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
 
 - 空Tensor：支持空Tensor输入。B=0（空batch）或H=0（空hidden）为合法退化——门梯度与gradHx输出为空；hasBias=true且B=0时两路bias输出为全零 (3H,)；hasBias=false时两路bias输出为空张量 (0,)（该形态下两槽亦可传空指针或任意张量，原样返回不读不写）。
 
+<!-- npu="950" id7 -->
 - <term>Ascend 950PR&950DT系列产品</term>：仅支持该产品型号，不支持其他产品。
+<!-- end id7 -->
 
 ## 调用示例
 
