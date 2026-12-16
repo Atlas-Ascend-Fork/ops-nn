@@ -93,10 +93,7 @@ def has_def_file(op_path: str) -> bool:
     op_host_dir = os.path.join(op_path, "op_host")
     if not os.path.isdir(op_host_dir):
         return False
-    return bool(
-        glob.glob(os.path.join(op_host_dir, f"{os.path.basename(op_path)}_def*.cpp"))
-        or glob.glob(os.path.join(op_host_dir, "*_def*.cpp"))
-    )
+    return bool(glob.glob(os.path.join(glob.escape(op_host_dir), "*_def*.cpp")))
 
 
 def iter_category_dirs(repo_root: str) -> Iterator[str]:

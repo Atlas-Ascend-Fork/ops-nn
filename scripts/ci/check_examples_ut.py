@@ -255,9 +255,9 @@ def find_def_files(op_path: str) -> List[str]:
     op_host_dir = os.path.join(op_path, "op_host")
     if not os.path.isdir(op_host_dir):
         return []
-    def_files = sorted(
-        glob.glob(os.path.join(op_host_dir, f"{os.path.basename(op_path)}_def*.cpp"))
-    )
+    op_host_dir = glob.escape(op_host_dir)
+    op_name = glob.escape(os.path.basename(op_path))
+    def_files = sorted(glob.glob(os.path.join(op_host_dir, f"{op_name}_def*.cpp")))
     if not def_files:
         def_files = sorted(glob.glob(os.path.join(op_host_dir, "*_def*.cpp")))
     return def_files
