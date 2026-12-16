@@ -61,13 +61,13 @@ struct ActULQClampMinGradCompileInfo {
 
 // 构造三输入 + 单输出的 TilingContextPara（三输入同 shape，无 attr）
 static gert::TilingContextPara MakePara(const std::initializer_list<int64_t>& shape, ge::DataType yGradDt,
-                                        ge::DataType maskDt)
+                                        ge::DataType maskDt, ge::Format format = ge::FORMAT_ND)
 {
     gert::StorageShape s = {shape, shape};
     std::vector<gert::TilingContextPara::TensorDescription> inputs({
-        {s, yGradDt, ge::FORMAT_ND}, // y_grad
-        {s, maskDt, ge::FORMAT_ND},  // clamp_min_mask
-        {s, yGradDt, ge::FORMAT_ND}, // x_clamped_loss（同 y_grad dtype）
+        {s, yGradDt, format}, // y_grad
+        {s, maskDt, format},  // clamp_min_mask
+        {s, yGradDt, format}, // x_clamped_loss（同 y_grad dtype）
     });
     std::vector<gert::TilingContextPara::TensorDescription> outputs({
         {gert::StorageShape{{}, {}}, yGradDt, ge::FORMAT_ND}, // clamp_min_grad 标量
@@ -94,6 +94,16 @@ protected:
     static void SetUpTestCase() { std::cout << "ActULQClampMinGradTilingTest SetUp" << std::endl; }
     static void TearDownTestCase() { std::cout << "ActULQClampMinGradTilingTest TearDown" << std::endl; }
 };
+
+TEST_F(ActULQClampMinGradTilingTest, dense_formats_with_bool_mask)
+{
+    for (auto format : {ge::FORMAT_NCHW, ge::FORMAT_NHWC, ge::FORMAT_HWCN}) {
+        auto para = MakePara({1, 2, 3, 4}, ge::DT_FLOAT16, ge::DT_BOOL, format);
+        TilingInfo info;
+        const ActULQClampMinGradTilingData* td = nullptr;
+        EXPECT_TRUE(RunTiling(para, info, td));
+    }
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // [T-N1] normal 2D 小 shape：合轴 → AR，单核，R 全载

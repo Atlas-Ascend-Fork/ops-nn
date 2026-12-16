@@ -94,7 +94,6 @@ English | [简体中文](./README.md)
 - When clamp_min_mask is of the BOOL type, y_grad and x_clamped_loss must be of the same floating-point type (both FLOAT16 or both FLOAT32).
 - When clamp_min_mask is of a floating-point type, the three inputs must be of the same floating-point type.
 - The input tensors must be stored contiguously.
-- Only ND format is accepted, including dynamic shape/rank graphs.
 - Dynamic shape, dynamic rank and rank-zero scalar inputs are supported. Empty inputs reduce to scalar zero.
 - Nonempty input storage bytes must fit in int64.
 - FP16 inputs use FP32 intermediate arithmetic and reduction before conversion to FP16. FP32 uses high/low error compensation for addition, multiplication and reduction, retaining both components across cores before the final FP32 rounding.
