@@ -74,7 +74,8 @@
 - Atlas推理系列产品：只支持FLOAT16数据格式，输入b只支持FRACTAL_NZ格式。
 - Atlas A2系列产品：不支持FRACTAL_NZ格式，bias不支持BFLOAT16数据格式。
 - Atlas A3系列产品：不支持FRACTAL_NZ格式，bias不支持BFLOAT16数据格式。
-- Ascend 950PR&950DT系列产品：只有输入b支持FRACTAL_NZ格式。
+- Ascend 950PR&950DT系列产品：只有输入b支持FRACTAL_NZ格式，输入a/b为fp32/2d/nd且未开启hf32，默认开启fp32 vector高精度模式，若需要切换至fp32 cube高性能模式，请参考
+[MatmulV3 FP32精度配置](docs/MatmulV3Fp32Precision.md)
 
 - KirinX90/Kirin9030 处理器系列产品：支持FLOAT16。
 - Kirin9030 当前仅支持二维FLOAT16的`ND,ND -> ND`路径，支持可选的一维
