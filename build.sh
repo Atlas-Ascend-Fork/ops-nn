@@ -17,13 +17,6 @@ export BASE_PATH
 source "${BASE_PATH}/install_deps.sh"
 
 set +u
-if ! check_dependencies_silent "$@"; then
-  exit 1
-fi
-
-SUPPORT_COMPUTE_UNIT_SHORT=($(cmake -P "${BASE_PATH}/cmake/query.cmake" Value ASCEND_ALL_COMPUTE_UNIT 2>&1))
-# 对SUPPORT_COMPUTE_UNIT_SHORT按字符串长度从长到短排序，避免前缀匹配时出错
-SUPPORT_COMPUTE_UNIT_SHORT=($(printf '%s\n' "${SUPPORT_COMPUTE_UNIT_SHORT[@]}" | awk '{print length($0) " " $0}' | sort -rn | cut -d ' ' -f2-))
 TRIGER_UTS=()
 
 # 所有支持的短选项
@@ -710,7 +703,6 @@ clean_third_party() {
 }
 
 checkopts() {
-  THREAD_NUM=$(grep -c ^processor /proc/cpuinfo)
   VERBOSE=""
   BUILD_MODE=""
   COMPILED_OPS=""
@@ -833,6 +825,15 @@ checkopts() {
       exit 0
     fi
   done
+
+  if ! check_dependencies_silent "$@"; then
+    exit 1
+  fi
+
+  THREAD_NUM=$(grep -c ^processor /proc/cpuinfo)
+  SUPPORT_COMPUTE_UNIT_SHORT=($(cmake -P "${BASE_PATH}/cmake/query.cmake" Value ASCEND_ALL_COMPUTE_UNIT 2>&1))
+  # 对 SUPPORT_COMPUTE_UNIT_SHORT 按字符串长度从长到短排序，避免前缀匹配时出错
+  SUPPORT_COMPUTE_UNIT_SHORT=($(printf '%s\n' "${SUPPORT_COMPUTE_UNIT_SHORT[@]}" | awk '{print length($0) " " $0}' | sort -rn | cut -d ' ' -f2-))
 
   process_genop() {
     local opt_name=$1
