@@ -54,9 +54,9 @@ def resolve_resources(roots, private, search_orders=None):
         if name.split("/", 1)[0] in private:
             resources.add(name)
         source = files[name]
-        for match in INCLUDE.finditer(
-            mask_comments(source.read_text(encoding="utf-8"))
-        ):
+        # C/C++ splices physical lines before recognizing comments and includes.
+        text = source.read_text(encoding="utf-8").replace("\\\n", "")
+        for match in INCLUDE.finditer(mask_comments(text)):
             include = match[3]
             local = posixpath.normpath(posixpath.join(posixpath.dirname(name), include))
             direct = posixpath.normpath(include)
