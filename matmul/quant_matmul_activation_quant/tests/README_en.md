@@ -92,10 +92,12 @@ Check that `eager_precision` contains accuracy results and that `precision_statu
 - E2E cases for existing activations omit the trailing `x3` and use five tensor slots. `silu_nz_optional_defaults_e5m2_e4m3` keeps a sixth slot set to `None` to cover an explicit null value. Sigmoid cases pass the BF16 `x3` in the sixth slot.
 - Specify the output type using `y_dtype` in Kernel CSV files, `yDtype` in ACLNN CSV files, and `output_dtype` in E2E CSV files. These are test configuration fields; the ACLNN interface itself obtains the data type from the output tensor. Use the enumeration values required by each CSV.
 - E2E FP4 uses uint8 packing with `x1_dtype=x2_dtype=output_dtype=296`. For the layout, see the [PyTorch interface documentation](../docs/torchapi_quant_matmul_activation_quant_en.md#layout-and-storage).
+- For E2E NZ weights, declare a transposed view with its logical shape and strides. For singleton batch dimensions affected by [TTK #670](https://gitcode.com/cann/ops-test-kit/issues/670), provide the contiguous weight before transposition and set `nz_transpose_x2=True` in `attributes`. Use only one of these two representations.
+- For non-contiguous transposed E8M0 scales, provide contiguous storage in the CSV and set `transpose_x1_scale=True` or `transpose_x2_scale=True` in `attributes` for the corresponding scale. After upload the TestSpec swaps axes -3 and -2, preserving the exponent pairs and avoiding [TTK #671](https://gitcode.com/cann/ops-test-kit/issues/671). For example, `x2_scale` with storage shape `(256,2,2)` becomes a view of shape `(2,256,2)` with strides `(2,4,1)`. Both CPU and NPU references use the same logical views.
 
 ## Performance Comparison with Separate Operators
 
-Use `--golden-mode NPU` to measure the following reference sequences. QBMM denotes quantized matrix multiplication, and the type in parentheses is the output type of that step.
+Kernel and ACLNN cases use `--golden-mode NPU` to measure the following reference sequences. QBMM denotes quantized matrix multiplication, and the type in parentheses is the output type of that step.
 
 | Activation | Quantization type | Reference sequence |
 | --- | --- | --- |
@@ -105,6 +107,10 @@ Use `--golden-mode NPU` to measure the following reference sequences. QBMM denot
 | GELU (tanh/erf) | MXFP8, MXFP4 | QBMM(FP32) → GELU(FP32) → Cast(BF16) → DynamicMxQuant |
 
 Cast is included in the reference sequence's execution time. SwiGLU requires `torch_npu.npu_swiglu_mx_quant`. The quantization algorithm and rounding mode follow the test case parameters.
+
+The Torch E2E NPU reference keeps the matrix product in FP32. SwiGLU splits the last axis in half and multiplies SiLU of the left half by the right half. The sigmoid path computes sigmoid and multiplies by `x3` in FP32. Both paths cast to BF16 immediately before quantization to avoid early rounding.
+
+For E5M2 × E4M3 NZ cases, standalone `QuantMatmulWeightNz` does not support an E5M2 left operand. Only the NPU reference uses the equivalent ND weight. The fused operator still receives the NZ weight. All three test paths retain FP32 intermediates for these cases as described for Torch E2E. Use these results for numerical checks and exclude them from same-layout performance comparisons.
 
 For example, to test ND SiLU:
 
@@ -124,6 +130,6 @@ NPU Golden currently takes one measurement per case. `--run` does not increase t
 
 ## Accuracy Criteria
 
-For accuracy validation, use the default `--golden-mode Enable`, which calculates expected values with CPU Golden. NPU mode uses the output of separate operators as the reference: SwiGLU rounds to BF16 before activation, and the sigmoid sequence produces BF16 outputs after MatMul, sigmoid, and mul. The fused sigmoid path computes sigmoid and multiplication in FP32 and converts to BF16 only before quantization. Therefore, use NPU mode for performance comparison.
+For accuracy validation, use the default `--golden-mode Enable`, which calculates expected values with CPU Golden. Same-layout Kernel and ACLNN NPU reference sequences are intended for performance comparisons. Their SwiGLU and sigmoid paths round to BF16 at different stages from the fused operator.
 
 ST checks `y` and `y_scale` separately: shapes and dtypes must match; at least 99.9% of elements must have an error of no more than 1 ULP; NaN positions and Inf signs must match; positive and negative zero are treated as equal. FP4 elements are compared after unpacking. Kernel UT uses fixed inputs and requires exact agreement with expected results.

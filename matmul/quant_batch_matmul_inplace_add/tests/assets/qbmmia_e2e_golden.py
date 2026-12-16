@@ -30,11 +30,71 @@ import matmul_golden_util as _util
 from qbmmia_aclnn_golden import (
     AclnnQuantBatchMatmulInplaceAddTestSpec,
     _fp4_to_np,
-    _scale_to_np,
 )
 
 
+def _is_scale_view(scale):
+    return (
+        scale is not None
+        and scale.ndim == 3
+        and scale.stride() == (2, 2 * scale.size(0), 1)
+    )
+
+
+class QuantBatchMatmulInplaceAddGraph(torch.nn.Module):
+    """Expose the TN and optional MX scale transposes to GE."""
+
+    def __init__(self, x1, x1_scale=None):
+        super().__init__()
+        import torch_npu
+
+        self.api = torch_npu.npu_add_quant_matmul_
+        self.x1_storage = x1.transpose(0, 1)
+        self.transpose_scale = _is_scale_view(x1_scale)
+        self.scale_storage = (
+            x1_scale.transpose(0, 1) if self.transpose_scale else x1_scale
+        )
+
+    def forward(
+        self,
+        y_ref=None,
+        x2=None,
+        x2_scale=None,
+        *,
+        x1_scale=None,
+        **kwargs,
+    ):
+        # TTK maps a schema's "self" to y_ref but passes "input" by name.
+        if y_ref is None:
+            y_ref = kwargs.pop("input")
+        if self.transpose_scale:
+            x1_scale = self.scale_storage.transpose(0, 1)
+        elif x1_scale is None:
+            x1_scale = self.scale_storage
+        # GE folds the x1 transposes but retains the x2 scale transpose.
+        # Restore [R, N, 2] from the [N, R, 2] view inside the graph.
+        if _is_scale_view(x2_scale):
+            x2_scale = x2_scale.transpose(0, 1)
+        return self.api(
+            y_ref,
+            self.x1_storage.transpose(0, 1),
+            x2,
+            x2_scale,
+            x1_scale=x1_scale,
+            **kwargs,
+        )
+
+
 class TorchNpuAddQuantMatmulTestSpec(AclnnQuantBatchMatmulInplaceAddTestSpec):
+    torch_graph = QuantBatchMatmulInplaceAddGraph
+
+    @staticmethod
+    def npu_preprocess(self, x1, x2, x2_scale, *, transpose_packed_x1=False, **kwargs):
+        # TTK packs native FP4 along its last axis. Apply the TN view only
+        # after it has packed contiguous [K, M] into [K, M/2].
+        if transpose_packed_x1:
+            x1.transpose_(0, 1)
+
     @classmethod
     def golden(
         cls,
@@ -51,7 +111,7 @@ class TorchNpuAddQuantMatmulTestSpec(AclnnQuantBatchMatmulInplaceAddTestSpec):
         x2_scale_dtype=None,
         **kwargs,
     ):
-        transpose_x1 = False
+        transpose_x1 = kwargs.pop("transpose_packed_x1", False)
         transpose_x2 = False
 
         group_size = _util.pack_group_sizes(group_sizes)
@@ -74,20 +134,8 @@ class TorchNpuAddQuantMatmulTestSpec(AclnnQuantBatchMatmulInplaceAddTestSpec):
             else:
                 x2 = _util.torch_to_numpy(x2).view(en_dtypes.hifloat8)
 
-        # mxfp8 场景：将 int8 scale 转回 float8_e8m0 numpy
-        if (
-            x1_scale_dtype is not None
-            and int(x1_scale_dtype) == 293
-            and x1_scale is not None
-        ):
-            x1_scale = _scale_to_np(x1_scale).view(en_dtypes.float8_e8m0)
-        if (
-            x2_scale_dtype is not None
-            and int(x2_scale_dtype) == 293
-            and x2_scale is not None
-        ):
-            x2_scale = _scale_to_np(x2_scale).view(en_dtypes.float8_e8m0)
-
+        # The ACLNN adapter normalizes scale strides and byte carriers once.
+        # Promoted FP32 scales must retain their numeric values and shape.
         # TTK versions without native FP4 support use uint8 packed storage,
         # just as the HIF8 path uses an explicit dtype attribute. Decode back
         # to STORAGE layout here; the kernel golden applies transpose once.
@@ -98,7 +146,7 @@ class TorchNpuAddQuantMatmulTestSpec(AclnnQuantBatchMatmulInplaceAddTestSpec):
             and isinstance(x1, torch.Tensor)
         ):
             if x1.dtype == torch.uint8:
-                transpose_x1 = _util.detect_transpose_from_strides(x1)
+                transpose_x1 = transpose_x1 or _util.detect_transpose_from_strides(x1)
                 x1 = _fp4_to_np(x1)
         if (
             x2_dtype is not None
@@ -163,6 +211,7 @@ class TorchNpuAddQuantMatmulTestSpec(AclnnQuantBatchMatmulInplaceAddTestSpec):
             x1_scale_dtype is not None
             and int(x1_scale_dtype) == 293
             and x1_scale is not None
+            and x1_scale.dtype in (torch.int8, torch.uint8)
         ):
             x1_scale_data = (
                 np.random.uniform(0, 5, x1_scale.shape)
@@ -175,6 +224,7 @@ class TorchNpuAddQuantMatmulTestSpec(AclnnQuantBatchMatmulInplaceAddTestSpec):
             x2_scale_dtype is not None
             and int(x2_scale_dtype) == 293
             and x2_scale is not None
+            and x2_scale.dtype in (torch.int8, torch.uint8)
         ):
             x2_scale_data = (
                 np.random.uniform(0, 5, x2_scale.shape)

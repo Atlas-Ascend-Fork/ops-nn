@@ -35,6 +35,7 @@ __spec__ = {
 }
 
 
+@lru_cache(maxsize=32)
 def fp8_dtype(dtype):
     """Normalize GE dtype codes and framework dtype names."""
     if dtype in (23, 35, 291) or "e5m2" in str(dtype).lower():
@@ -44,6 +45,7 @@ def fp8_dtype(dtype):
     raise ValueError("The MXFP8 reference requires E4M3FN or E5M2")
 
 
+@lru_cache(maxsize=32)
 def mx_dtype(dtype):
     """Normalize the supported MX element dtype names and enum values."""
     if dtype in (40, 296) or "float4_e2m1" in str(dtype).lower():
@@ -78,7 +80,9 @@ def _mx_operand_dtypes(
 
 
 _FP32_TINY = np.float32(np.finfo(np.float32).tiny)
-_QUANTIZE_CHUNK_ELEMENTS = 1 << 20
+_QUANTIZE_CHUNK_ELEMENTS = 1 << 18
+_ACTIVATION_CHUNK_ELEMENTS = 1 << 17
+_MATMUL_TILE_ELEMENTS = 1 << 20
 _MX_GROUP_SIZE = 32
 
 
@@ -99,9 +103,9 @@ def _div_ftz_float32(lhs, rhs):
         return _ftz_float32(np.divide(lhs, rhs))
 
 
-def decode_fp8(raw, dtype):
-    """Decode all FP8 encodings, including signed zero, subnormals and NaNs."""
-    raw = np.asarray(raw, dtype=np.uint8)
+@lru_cache(maxsize=2)
+def _fp8_decode_table(dtype):
+    raw = np.arange(256, dtype=np.uint8)
     is_e5m2 = fp8_dtype(dtype) == "float8_e5m2"
     mantissa_bits, bias = (2, 15) if is_e5m2 else (3, 7)
     exponent = (raw & 0x7F) >> mantissa_bits
@@ -117,6 +121,11 @@ def decode_fp8(raw, dtype):
     else:
         result = np.where((exponent == 15) & (mantissa == 7), np.nan, result)
     return np.copysign(result, np.where(raw & 0x80, -1.0, 1.0)).astype(np.float32)
+
+
+def decode_fp8(raw, dtype):
+    """Decode all FP8 encodings, including signed zero, subnormals and NaNs."""
+    return _fp8_decode_table(fp8_dtype(dtype))[np.asarray(raw, dtype=np.uint8)]
 
 
 @lru_cache(maxsize=2)
@@ -176,6 +185,11 @@ _FP4_E2M1_POSITIVE = np.array(
 )
 
 
+_FP4_DECODE_TABLE = np.concatenate((_FP4_E2M1_POSITIVE, -_FP4_E2M1_POSITIVE)).astype(
+    np.float32
+)
+
+
 @lru_cache(maxsize=2)
 def _fp4_rounding_boundaries(round_mode):
     boundaries = (_FP4_E2M1_POSITIVE[:-1] + _FP4_E2M1_POSITIVE[1:]) * 0.5
@@ -190,8 +204,7 @@ def _fp4_rounding_boundaries(round_mode):
 def decode_fp4(raw):
     """Decode unpacked FLOAT4_E2M1 nibbles to FP32."""
     raw = np.asarray(raw, dtype=np.uint8) & np.uint8(0x0F)
-    magnitude = _FP4_E2M1_POSITIVE[raw & np.uint8(0x07)]
-    return np.copysign(magnitude, np.where(raw & 0x08, -1.0, 1.0)).astype(np.float32)
+    return _FP4_DECODE_TABLE[raw]
 
 
 def encode_fp4(values, round_mode="rint"):
@@ -298,12 +311,13 @@ def _quantize_mx_fp4(values, scale_alg, round_mode, dst_type_max):
 
         scale_codes[~finite] = 255
         scales[row_start:row_end, :block_count] = scale_codes
-        with np.errstate(over="ignore", invalid="ignore"):
+        # BF16 -> power-of-two scaling -> FP32 is exact until the FP32
+        # boundary that round_bfloat16 already applies.
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             normalized = np.ldexp(
-                blocks.astype(np.float64),
-                (127 - scale_codes.astype(np.int32))[..., None],
+                blocks, (127 - scale_codes.astype(np.int32))[..., None]
             )
-        normalized = np.where(zero_reciprocal[..., None], 0.0, normalized)
+        normalized[zero_reciprocal] = 0.0
         # QuantizeFp4Vf multiplies the BF16 activation and reciprocal into a
         # BF16 register before the FP4 cast. Preserve that rounding boundary:
         # a tiny negative product may round to -0 here, whereas a direct FP64
@@ -397,21 +411,44 @@ def quantize_mx(
     )
 
 
-def _dequantize_operand(values, scales, k_axis):
+def _exact_fp4_group(values, scales):
+    """Check the bounds for exact 32-element FP4 dot products in FP32."""
+    # A finite E2M1 value is an integer multiple of 1/2 with magnitude <= 6.
+    # With a shared power-of-two scale, the largest dot in units of 1/4
+    # is 32 * 12**2 = 4608. Restrict exponents to keep all products normal.
+    # Check promoted values too: callers can pass arbitrary floating arrays.
+    if values.dtype != np.float32 or np.max(np.abs(values)) > 6:
+        return False
+    twice = values * np.float32(2)
+    if not np.array_equal(twice, np.rint(twice)):
+        return False
+    mantissa, exponent = np.frexp(scales)
+    return np.all(mantissa == 0.5) and np.all(np.abs(exponent) <= 48)
+
+
+def _dequantize_operand(values, scales, k_axis, dtype=np.float64):
     # Finite FP8 * E8M0 can exceed FP32 even when the scaled dot product is finite.
-    # Keep reference operands wide; round the accumulator at each MX group below.
+    # The FP32 fast path is restricted to provably exact FP4 groups.
     values = np.asarray(values)
-    scales = np.asarray(scales, dtype=np.float64)
+    scales = np.asarray(scales, dtype=dtype)
     k = values.shape[k_axis]
     groups = (k + 63) // 64
     expected = values.shape[:-2] + (
         (values.shape[-2], groups, 2) if k_axis == -1 else (groups, values.shape[-1], 2)
     )
+    # A singleton channel or group axis has the same storage in either order.
+    # Keep the batch dimensions and the trailing pair of exponents intact.
+    if (
+        scales.shape != expected
+        and 1 in expected[-3:-1]
+        and scales.ndim == len(expected)
+    ):
+        scales = np.swapaxes(scales, -3, -2)
     if scales.shape != expected:
         raise ValueError(f"MX scale shape must be {expected}, got {scales.shape}")
     # Broadcast one scale per group without materializing a K-wide repeat or
     # an FP64 input copy. Keep N contiguous for the right-hand operand.
-    result = np.empty(values.shape, dtype=np.float64)
+    result = np.empty(values.shape, dtype=dtype)
     full_groups, tail = divmod(k, _MX_GROUP_SIZE)
     full = full_groups * _MX_GROUP_SIZE
     if k_axis == -1:
@@ -422,14 +459,14 @@ def _dequantize_operand(values, scales, k_axis):
                 values[..., :full].reshape(shape),
                 scales[..., :full_groups, None],
                 out=result[..., :full].reshape(shape),
-                dtype=np.float64,
+                dtype=dtype,
             )
         if tail:
             np.multiply(
                 values[..., full:],
                 scales[..., full_groups, None],
                 out=result[..., full:],
-                dtype=np.float64,
+                dtype=dtype,
             )
     else:
         scales = np.swapaxes(scales, -1, -2).reshape(
@@ -441,20 +478,43 @@ def _dequantize_operand(values, scales, k_axis):
                 values[..., :full, :].reshape(shape),
                 scales[..., :full_groups, None, :],
                 out=result[..., :full, :].reshape(shape),
-                dtype=np.float64,
+                dtype=dtype,
             )
         if tail:
             np.multiply(
                 values[..., full:, :],
                 scales[..., full_groups, None, :],
                 out=result[..., full:, :],
-                dtype=np.float64,
+                dtype=dtype,
             )
     return result
 
 
+def _matmul_tiles(a, b, result):
+    """Bound the FP64 scratch space while keeping small batches vectorized."""
+    if result.size <= _MATMUL_TILE_ELEMENTS:
+        yield a, b, result
+        return
+    batch = result.shape[:-2]
+    a = np.broadcast_to(a, batch + a.shape[-2:])
+    b = np.broadcast_to(b, batch + b.shape[-2:])
+    rows = max(1, _MATMUL_TILE_ELEMENTS // result.shape[-1])
+    for idx in np.ndindex(batch):
+        for start in range(0, result.shape[-2], rows):
+            tile = idx + (slice(start, start + rows),)
+            yield a[tile], b[idx], result[tile]
+
+
 def matmul_mx(
-    x1, x2, x1_scale, x2_scale, bias=None, transpose_x1=False, transpose_x2=False
+    x1,
+    x2,
+    x1_scale,
+    x2_scale,
+    bias=None,
+    transpose_x1=False,
+    transpose_x2=False,
+    *,
+    fp4=False,
 ):
     """Accumulate MX K groups in FP32, initializing the first group with bias.
 
@@ -468,8 +528,10 @@ def matmul_mx(
     x1, x2 = np.asarray(x1), np.asarray(x2)
     if not 2 <= x1.ndim <= 6 or not 2 <= x2.ndim <= 6 or min(*x1.shape, *x2.shape) <= 0:
         raise ValueError("Inputs must be nonempty tensors with rank 2 through 6")
-    a = _dequantize_operand(x1, x1_scale, -2 if transpose_x1 else -1)
-    b = _dequantize_operand(x2, x2_scale, -1 if transpose_x2 else -2)
+    exact = fp4 and _exact_fp4_group(x1, x1_scale) and _exact_fp4_group(x2, x2_scale)
+    dtype = np.float32 if exact else np.float64
+    a = _dequantize_operand(x1, x1_scale, -2 if transpose_x1 else -1, dtype)
+    b = _dequantize_operand(x2, x2_scale, -1 if transpose_x2 else -2, dtype)
     if transpose_x1:
         a = np.swapaxes(a, -1, -2)
     if transpose_x2:
@@ -490,22 +552,15 @@ def matmul_mx(
         result = np.broadcast_to(bias, output_shape).copy()
     else:
         result = np.zeros(output_shape, dtype=np.float32)
-    partial = np.empty(output_shape, dtype=np.float64)
     with np.errstate(over="ignore", invalid="ignore"):
-        for start in range(0, a.shape[-1], _MX_GROUP_SIZE):
-            end = min(start + _MX_GROUP_SIZE, a.shape[-1])
-            np.matmul(a[..., start:end], b[..., start:end, :], out=partial)
-            partial += result
-            np.copyto(result, partial, casting="unsafe")
+        for left, right, out in _matmul_tiles(a, b, result):
+            partial = np.empty(out.shape, dtype=dtype)
+            for start in range(0, left.shape[-1], _MX_GROUP_SIZE):
+                end = start + _MX_GROUP_SIZE
+                np.matmul(left[..., start:end], right[..., start:end, :], out=partial)
+                # One FP32 rounding per group, including the initial bias.
+                np.add(partial, out, out=out)
     return result
-
-
-def _fma_float32(lhs, rhs, addend):
-    """Model one FP32 fused multiply-add, rather than two FP32 roundings."""
-    return (
-        np.asarray(lhs, dtype=np.float64) * np.asarray(rhs, dtype=np.float64)
-        + np.asarray(addend, dtype=np.float64)
-    ).astype(np.float32)
 
 
 def _erf_kernel_float32(values):
@@ -545,12 +600,15 @@ def _erf_kernel_float32(values):
     large = magnitude >= split
     argument = np.where(large, magnitude, values * values)
     polynomial = np.where(large, p_large[0], p_small[0])
+    # A product of two FP32 values fits in FP64. Reuse the FP64 workspace
+    # and round only on storing each Horner step back into the FP32 array.
+    product = np.empty(values.shape, dtype=np.float64)
     for large_coeff, small_coeff in zip(p_large[1:], p_small[1:]):
-        polynomial = _fma_float32(
-            polynomial, argument, np.where(large, large_coeff, small_coeff)
-        )
+        np.multiply(polynomial, argument, dtype=np.float64, out=product)
+        np.add(product, np.where(large, large_coeff, small_coeff), out=polynomial)
     tail = np.where(large, -magnitude, values)
-    polynomial = _fma_float32(polynomial, tail, tail)
+    np.multiply(polynomial, tail, dtype=np.float64, out=product)
+    np.add(product, tail, out=polynomial)
     exponent = polynomial * np.float32(math.log(2.0))
     exp_value = _ftz_float32(np.exp(_ftz_float32(exponent)))
     large_result = np.copysign(np.float32(1.0) - exp_value, values)
@@ -656,17 +714,36 @@ def reference(
     transpose_x1=False,
     transpose_x2=False,
 ):
-    if (
-        activation_type in ("swiglu", "silu", "sigmoid")
-        and mx_dtype(output_dtype) == "float4_e2m1"
-    ):
+    fp4 = mx_dtype(output_dtype) == "float4_e2m1"
+    if activation_type in ("swiglu", "silu", "sigmoid") and fp4:
         raise ValueError("SwiGLU and SiLU require MXFP8")
-    matrix = matmul_mx(x1, x2, x1_scale, x2_scale, bias, transpose_x1, transpose_x2)
-    activated = activate(matrix, activation_type)
-    _validate_x3(activation_type, x3, activated.shape, (x1.shape, x2.shape))
-    if x3 is not None:
-        activated = activated * round_bfloat16(x3)
-    activated = round_bfloat16(activated)
+    matrix = matmul_mx(
+        x1,
+        x2,
+        x1_scale,
+        x2_scale,
+        bias,
+        transpose_x1,
+        transpose_x2,
+        fp4=fp4,
+    )
+    _validate_x3(activation_type, x3, matrix.shape, (x1.shape, x2.shape))
+    # Each activation is row-local, including the two halves of SwiGLU.
+    # Keep the nonlinear intermediates and BF16 rounding buffers cache-sized.
+    width = matrix.shape[-1]
+    rows = matrix.reshape(-1, width)
+    x3_rows = np.asarray(x3).reshape(rows.shape) if x3 is not None else None
+    activated = rows
+    if activation_type == "swiglu":
+        activated = np.empty((len(rows), width // 2), dtype=np.float32)
+    step = max(1, _ACTIVATION_CHUNK_ELEMENTS // width)
+    for start in range(0, len(rows), step):
+        tile = slice(start, start + step)
+        block = activate(rows[tile], activation_type)
+        if x3_rows is not None:
+            block *= round_bfloat16(x3_rows[tile])
+        activated[tile] = round_bfloat16(block)
+    activated = activated.reshape(matrix.shape[:-1] + (activated.shape[-1],))
     return quantize_mx(
         activated,
         output_dtype,
@@ -680,6 +757,10 @@ def _numpy(value):
     if value is None:
         return None
     if isinstance(value, np.ndarray):
+        if value.dtype.name in ("float8_e4m3fn", "float8_e5m2"):
+            return decode_fp8(value.view(np.uint8), value.dtype)
+        if value.dtype.name in ("float4_e2m1", "float4_e2m1fn"):
+            return decode_fp4(value.view(np.uint8))
         return np.asarray(value, dtype=np.float32)
     return value.detach().cpu().float().numpy()
 
@@ -725,7 +806,9 @@ def _numpy_storage_view(value, physical_shape):
     if byte_offset < 0 or byte_offset % itemsize:
         raise ValueError("Invalid WeightNZ NumPy storage offset")
     offset = byte_offset // itemsize
-    flat = np.asarray(owner).reshape(-1)
+    # A logical FP8/FP4 view may be backed by an offset into a uint8 buffer.
+    # Read physical order with the view's dtype, including for Fortran owners.
+    flat = owner.ravel(order="K").view(value.dtype)
     count = math.prod(physical_shape)
     if offset + count > flat.size:
         raise ValueError(
@@ -791,31 +874,35 @@ def _pack_fp4(raw):
     raw = np.asarray(raw, dtype=np.uint8)
     if raw.shape[-1] % 2:
         raise ValueError("Packed MXFP4 requires an even last dimension")
-    pairs = raw.reshape(raw.shape[:-1] + (-1, 2)).astype(np.uint16)
-    return (pairs[..., 0] | (pairs[..., 1] << 4)).astype(np.uint8)
+    return raw[..., 0::2] | (raw[..., 1::2] << np.uint8(4))
+
+
+def _is_mx_transpose(value):
+    """Recognize the last-two-axis view before packing or NZ format conversion."""
+    if isinstance(value, np.ndarray):
+        strides = tuple(stride // value.itemsize for stride in value.strides)
+    else:
+        strides = value.stride()
+    shape = value.shape
+    return (
+        2 <= len(shape) <= 6
+        and strides[-2:] == (1, shape[-2])
+        and tuple(shape[-2:]) != (1, 1)
+        and strides[:-2] == _contiguous_strides(shape)[:-2]
+    )
 
 
 def _unpack_fp4(value):
     """Decode the packed uint8 representation used by the PyTorch API."""
     if isinstance(value, np.ndarray) and "float4_e2m1" in str(value.dtype).lower():
         return _numpy(value)
+    transposed = _is_mx_transpose(value)
     if isinstance(value, np.ndarray):
-        strides = tuple(stride // value.itemsize for stride in value.strides)
         packed = np.asarray(value, dtype=np.uint8)
     else:
         import torch
 
-        strides = value.stride()
         packed = value.detach().cpu().view(torch.uint8).numpy()
-    # Match the Torch bridge's IsTransposeLastTwoDims before any copy can
-    # erase the view strides. Unpack in storage order, then restore the view.
-    shape = value.shape
-    transposed = (
-        2 <= len(shape) <= 6
-        and strides[-2:] == (1, shape[-2])
-        and tuple(shape[-2:]) != (1, 1)
-        and strides[:-2] == _contiguous_strides(shape)[:-2]
-    )
     if transposed:
         packed = packed.swapaxes(-1, -2)
     nibbles = np.empty(packed.shape[:-1] + (packed.shape[-1] * 2,), dtype=np.uint8)
@@ -969,6 +1056,7 @@ def _npu_activation_golden(
     x2_dtype=None,
     weight_nz_shape=None,
     pack_fp4_output=False,
+    fp32_activation=False,
 ):
     """MX concatenation baseline shared by kernel, ACLNN and E2E tests."""
     _validate_x3(
@@ -1010,6 +1098,12 @@ def _npu_activation_golden(
     a_dtype, b_dtype = _mx_operand_dtypes(
         x1, x2, dtype, x1_dtype=x1_dtype, x2_dtype=x2_dtype
     )
+    # Kernel/ACLNN supply physical NZ storage. Mixed E5M2 x E4M3 has
+    # no standalone WeightNZ implementation, so decode the reference to ND.
+    if weight_nz_shape is not None and a_dtype == "float8_e5m2":
+        x2 = weight_nz_to_nd(x2, weight_nz_shape, b_dtype)
+        weight_nz_shape = None
+        fp32_activation = True
     a = _to_npu_tensor(x1, a_dtype, device)
     b = (
         _to_npu_tensor(x2, b_dtype, device)
@@ -1031,12 +1125,12 @@ def _npu_activation_golden(
         pertoken_scale=a_scale,
         bias=_to_npu_tensor(bias, "float32", device),
         output_dtype=torch.bfloat16
-        if activation_type in ("swiglu", "sigmoid")
+        if not fp32_activation and activation_type in ("swiglu", "sigmoid")
         else torch.float32,
         group_sizes=[1, 1, 32],
         **({"x1_dtype": 296, "x2_dtype": 296} if is_fp4 else {}),
     )
-    if activation_type == "swiglu":
+    if activation_type == "swiglu" and not fp32_activation:
         # SwigluMxQuant takes BF16/FP16 input; use BF16 QBMM output for this
         # performance baseline. Use golden-mode Enable for accuracy checks.
         y, y_scale = torch_npu.npu_swiglu_mx_quant(
@@ -1050,12 +1144,15 @@ def _npu_activation_golden(
             scale_alg=scale_alg,
         )
     else:
-        # Preserve each standalone operator's input/output dtype in the baseline.
-        if activation_type == "sigmoid":
-            # Performance baseline deliberately retains the standalone BF16 boundaries.
+        # The E2E reference keeps the fused operator's FP32 intermediates up
+        # to the final BF16 cast. The standalone performance path uses BF16.
+        if activation_type == "swiglu":
+            gate, linear = matrix.chunk(2, dim=-1)
+            activated = functional.silu(gate) * linear
+        elif activation_type == "sigmoid":
             content = _to_npu_tensor(x3, "bfloat16", device)
             _validate_x3(activation_type, content, matrix.shape)
-            activated = torch.mul(torch.sigmoid(matrix), content)
+            activated = torch.mul(torch.sigmoid(matrix), content.to(matrix.dtype))
         elif activation_type == "silu":
             activated = functional.silu(matrix)
         else:
@@ -1125,7 +1222,7 @@ def _mx_ulp_table(dtype):
     return distances
 
 
-def _compare_mx_output(actual, golden, name):
+def _compare_mx_output(actual, golden, name, *, logical_width=None):
     """Require at least 99.9% of this output's elements to be within 1 ULP."""
     if actual.shape != golden.shape:
         return {
@@ -1150,6 +1247,24 @@ def _compare_mx_output(actual, golden, name):
     actual, golden = _mx_output_bytes(actual), _mx_output_bytes(golden)
     elements_per_byte = 2 if packed else 1
     total = actual.size * elements_per_byte
+    if logical_width is not None and 0 < logical_width % 64 <= 32:
+        # An odd number of 32-element groups leaves one unused E8M0 byte
+        # per row. Code 0 is also a valid scale, so use the layout to find it.
+        stride = 2 * ((logical_width + 63) // 64)
+        pad = slice(stride - 1, None, stride)
+        invalid = (actual[pad] != 0) | (golden[pad] != 0)
+        count = np.count_nonzero(invalid)
+        if count:
+            indices = (np.flatnonzero(invalid)[:20] + 1) * stride - 1
+            return {
+                "pass": False,
+                "precision": 100.0 * (1 - count / total),
+                "error_info": f"y_scale: {count} padding bytes must be zero",
+                "diff_indices": indices.tolist(),
+                "metrics": {"padding_mismatch_count": count},
+            }
+        # Correct padding has distance zero. Exclude it from the ULP budget.
+        total -= invalid.size
     over_1ulp = nonfinite_mismatches = max_ulp = 0
     diff_indices = []
     for start in range(0, actual.size, _QUANTIZE_CHUNK_ELEMENTS):
@@ -1202,10 +1317,13 @@ def _mx_output_bytes(value):
 
 
 def compare_mx_outputs(y, y_scale, golden_y, golden_y_scale, **kwargs):
-    """Apply the same independent y/y_scale criterion to GELU, SwiGLU and SiLU."""
+    """Compare the two MX outputs independently, including exact scale padding."""
+    width = golden_y.shape[-1]
+    if str(golden_y.dtype).removeprefix("torch.") == "uint8":
+        width *= 2  # Eager FP4 packs two logical elements per byte.
     return [
         _compare_mx_output(y, golden_y, "y"),
-        _compare_mx_output(y_scale, golden_y_scale, "y_scale"),
+        _compare_mx_output(y_scale, golden_y_scale, "y_scale", logical_width=width),
     ]
 
 
@@ -1426,6 +1544,32 @@ class QuantMatmulActivationQuantE2ETestSpec:
     compare = staticmethod(compare_mx_outputs)
 
     @staticmethod
+    def npu_preprocess(
+        x1,
+        x2,
+        x2_scale,
+        *,
+        x1_scale=None,
+        nz_transpose_x2=False,
+        transpose_x1_scale=False,
+        transpose_x2_scale=False,
+        **kwargs,
+    ):
+        """Restore views after TTK uploads the contiguous storage."""
+        if nz_transpose_x2:
+            if _is_mx_transpose(x2):
+                raise ValueError("Use either an x2 transpose view or nz_transpose_x2")
+            if not _is_fractal_nz(kwargs.get("tensor_formats")):
+                raise ValueError("nz_transpose_x2 requires a FRACTAL_NZ weight")
+            x2.transpose_(-1, -2)
+        # TTK #671: uploading a non-contiguous E8M0 tensor for the NPU
+        # Golden may launch an unsupported Transpose. Keep exponent pairs intact.
+        if transpose_x1_scale:
+            x1_scale.transpose_(-3, -2)
+        if transpose_x2_scale:
+            x2_scale.transpose_(-3, -2)
+
+    @staticmethod
     def golden(
         x1,
         x2,
@@ -1442,9 +1586,24 @@ class QuantMatmulActivationQuantE2ETestSpec:
         x2_dtype=None,
         x3=None,
         device=None,
+        nz_transpose_x2=False,
+        transpose_x1_scale=False,
+        transpose_x2_scale=False,
         **kwargs,
     ):
-        # PyTorch views already express the logical matrix: no second transpose.
+        # The plugin sees the original inputs before npu_preprocess. Use views
+        # here so that subsequent DUT execution still sees the same storage.
+        weight_nz = _is_fractal_nz(kwargs.get("tensor_formats"))
+        if nz_transpose_x2:
+            if not weight_nz:
+                raise ValueError("nz_transpose_x2 requires a FRACTAL_NZ weight")
+            if _is_mx_transpose(x2):
+                raise ValueError("Use either an x2 transpose view or nz_transpose_x2")
+            x2 = x2.swapaxes(-1, -2)
+        if transpose_x1_scale:
+            x1_scale = x1_scale.swapaxes(-3, -2)
+        if transpose_x2_scale:
+            x2_scale = x2_scale.swapaxes(-3, -2)
         tensor_dtypes = kwargs.get("tensor_dtypes", ())
         dtype = output_dtype
         if dtype is None:
@@ -1468,13 +1627,20 @@ class QuantMatmulActivationQuantE2ETestSpec:
         scale_alg = 0 if scale_alg is None else scale_alg
         npu_device = _npu_golden_device(device)
         if npu_device is not None:
-            if _is_fractal_nz(kwargs.get("tensor_formats", ())):
+            # Standalone QuantMatmulWeightNz rejects an E5M2 left operand.
+            # In that case only the reference uses the original ND view.
+            if weight_nz and a_dtype != "float8_e5m2":
                 import torch_npu
 
-                # Match the NZ binding applied before the actual E2E operator call.
+                # TTK casts the physical base to NZ, then restores the logical
+                # view. Casting a strided tensor directly can drop its transpose.
+                view = _is_mx_transpose(x2)
+                weight = x2.swapaxes(-1, -2) if view else x2
                 x2 = torch_npu.npu_format_cast(
-                    _to_npu_tensor(x2, b_dtype, npu_device), 29
+                    _to_npu_tensor(weight, b_dtype, npu_device), 29
                 )
+                if view:
+                    x2 = x2.transpose(-1, -2)
             return _npu_activation_golden(
                 x1,
                 x2,
@@ -1492,6 +1658,7 @@ class QuantMatmulActivationQuantE2ETestSpec:
                 x1_dtype=a_dtype,
                 x2_dtype=b_dtype,
                 pack_fp4_output=dtype == "float4_e2m1",
+                fp32_activation=True,
             )
         is_fp4 = dtype == "float4_e2m1"
         if is_fp4:

@@ -90,10 +90,12 @@ python3 -m ttk e2e \
 - E2E旧激活用例省略末尾`x3`，使用前5个Tensor槽位；`silu_nz_optional_defaults_e5m2_e4m3`保留第6槽为`None`，覆盖显式空值。sigmoid用例使用第6槽传入BF16 `x3`。
 - 输出类型在Kernel CSV中使用`y_dtype`，ACLNN CSV中使用`yDtype`，E2E CSV中使用`output_dtype`。这些是测试配置字段；ACLNN接口本身通过输出Tensor描述数据类型。枚举值按对应CSV填写。
 - E2E FP4使用uint8打包，并设置`x1_dtype=x2_dtype=output_dtype=296`，布局见[PyTorch接口文档](../docs/torchapi_quant_matmul_activation_quant.md#布局与存储)。
+- E2E的NZ权重优先用逻辑shape和stride声明转置视图。对于受[TTK #670](https://gitcode.com/cann/ops-test-kit/issues/670)影响的单例batch维，填写转置前的连续权重，并在`attributes`中设置`nz_transpose_x2=True`。两种方式只能选一种。
+- 对于非连续的E8M0转置视图，CSV填写转置前的连续scale，在`attributes`中设置对应的`transpose_x1_scale=True`或`transpose_x2_scale=True`。TestSpec在上板后交换第-3和第-2轴，保留末维的指数对，避免[TTK #671](https://gitcode.com/cann/ops-test-kit/issues/671)中的搬运错误。例如`x2_scale`从`(256,2,2)`恢复为`(2,256,2)`，stride为`(2,4,1)`。CPU和NPU Golden均按同一逻辑视图计算。
 
 ## 与独立算子组合的性能对比
 
-使用`--golden-mode NPU`，可测量以下参考组合。QBMM表示量化矩阵乘，括号内为该步骤的输出类型。
+Kernel和ACLNN用例通过`--golden-mode NPU`测量以下参考组合。QBMM表示量化矩阵乘，括号内为该步骤的输出类型。
 
 | 激活 | 量化类型 | 参考组合 |
 | --- | --- | --- |
@@ -103,6 +105,10 @@ python3 -m ttk e2e \
 | GELU（tanh/erf） | MXFP8、MXFP4 | QBMM(FP32) → GELU(FP32) → Cast(BF16) → DynamicMxQuant |
 
 Cast计入参考组合耗时。SwiGLU需要`torch_npu.npu_swiglu_mx_quant`。量化算法和舍入模式按用例参数执行。
+
+Torch E2E的NPU Golden保留FP32矩阵乘结果。SwiGLU沿末轴等分，左半执行SiLU后乘以右半。sigmoid在FP32下计算并乘以转为FP32的`x3`。两者均在量化前转为BF16，避免提前舍入。
+
+对于E5M2 × E4M3的NZ用例，独立的`QuantMatmulWeightNz`不支持E5M2左矩阵。此时仅NPU Golden使用ND权重进行等价计算，被测融合算子仍接收NZ权重。这类用例在三条测试路径中均按上述Torch E2E方式保留FP32中间结果，可用于数值对照，不用于同布局的性能比较。
 
 例如，测试ND SiLU：
 
@@ -122,6 +128,6 @@ python3 -m ttk aclnn \
 
 ## 精度判定
 
-精度验收使用默认的`--golden-mode Enable`，由CPU Golden计算期望值。NPU模式以独立算子的组合输出为参考；其中SwiGLU在激活前舍入为BF16，sigmoid组合在MatMul、sigmoid和mul后保留BF16输出。融合sigmoid分支在FP32中完成sigmoid及乘法，仅在量化前转BF16，因此NPU模式用于性能对比。
+精度验收使用默认的`--golden-mode Enable`，由CPU Golden计算期望值。Kernel和ACLNN的同布局NPU参考组合用于性能对比，SwiGLU和sigmoid的BF16舍入位置与融合算子不同。
 
 ST分别检查`y`和`y_scale`：形状和dtype一致，至少99.9%的元素误差不超过1 ULP，NaN位置及Inf符号匹配，正负零视为相等。FP4按解包后的元素比较。Kernel UT使用固定输入并严格比较期望结果。

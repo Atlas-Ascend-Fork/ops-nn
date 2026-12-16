@@ -108,8 +108,10 @@ def _compare_float(npu_flat, golden_flat, compare_context):
         npu_cmp = npu_cmp.astype(np.float32)
         golden_cmp = golden_cmp.astype(np.float32)
         match = np.isclose(npu_cmp, golden_cmp, rtol=rtol, atol=atol, equal_nan=True)
-    precision = match.sum() / match.size
-    if (1 - precision) <= ptol:
+    # 直接用超差数计算比例，避免 1 - 0.999 > 0.001 导致阈值边界误判。
+    matched = np.count_nonzero(match)
+    precision = matched / match.size
+    if (match.size - matched) / match.size <= ptol:
         return {"pass": True, "precision": round(precision * 100, 4)}
 
     bad = np.flatnonzero(~match)
