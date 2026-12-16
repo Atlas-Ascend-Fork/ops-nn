@@ -11,8 +11,10 @@
 
 declare -a ALL_INCLUDE_FILES=()
 declare -a TODO_QUEUE=()
-TARGET_H_FILENAME=""
 INCLUDE_TYPES=("--include=*.c" "--include=*.h" "--include=*.cpp" "--include=*.CPP" "--include=*.C" "--include=*.H")
+CLASSIFY_SCOPE=""
+CLASSIFY_TARGET=""
+CLASSIFY_IS_EXP=0
 
 run_build_command() {
     printf '%q ' "$@"
@@ -56,6 +58,109 @@ is_in_array() {
     return 1
 }
 
+# 判断文件修改是否不涉及950编译。
+# 返回0：不涉及（跳过）；返回1：涉及，并输出动作：
+#   CLASSIFY_SCOPE  = operator | category | root
+#   CLASSIFY_TARGET = 算子名 或 类别名
+#   CLASSIFY_IS_EXP = 1/0
+is_950_compile_irrelevant() {
+    local path="$1"
+    local cat="" inner="" op="" op_root=""
+
+    CLASSIFY_SCOPE="skip"
+    CLASSIFY_TARGET=""
+    CLASSIFY_IS_EXP=0
+
+    # 1. 全局排除：文档、缓存、根级非构建文件、CI/三方产物、非A5架构
+    case "$path" in
+        *.md|*.pyc|build.sh|version.cmake|install_deps.sh|LICENSE*|NOTICE*|OAT.xml|classify_rule.yaml) return 0 ;;
+        scripts/*|.gitcode/*|third_party/*|build_out/*) return 0 ;;
+    esac
+    [[ "$path" == *"/__pycache__/"* ]] && return 0
+    [[ "$path" =~ (^|/)(arch20|arch22|arch31|arch51|arch92|docs?|examples?)/ ]] && return 0
+
+    # 2. 归属：<cat>/<inner> 或 experimental/<cat>/<inner>
+    if [[ "$path" =~ ^experimental/([^/]+)/(.+)$ ]]; then
+        CLASSIFY_IS_EXP=1; cat="${BASH_REMATCH[1]}"; inner="${BASH_REMATCH[2]}"
+    elif [[ "$path" =~ ^([^/]+)/(.+)$ ]]; then
+        cat="${BASH_REMATCH[1]}"; inner="${BASH_REMATCH[2]}"
+    fi
+    if ! is_in_array "$cat" op_categories; then
+        cat=""
+        CLASSIFY_IS_EXP=0
+    fi
+
+    # 3. 算子目录
+    if [[ -n "$cat" && "$inner" == */* ]]; then
+        op="${inner%%/*}"
+        if [[ "$CLASSIFY_IS_EXP" == "1" ]] && is_in_array "$op" experimental_dirs; then
+            op_root="$current_dir/experimental/$cat/$op"
+        elif [[ "$CLASSIFY_IS_EXP" == "0" ]] && is_in_array "$op" builtin_dirs; then
+            op_root="$current_dir/$cat/$op"
+        fi
+    fi
+
+    # 4. tests：仅算子目录内 st/**/arch35、assets 例外
+    if [[ "$path" =~ (^|/)tests?/ ]]; then
+        [[ -n "$op_root" ]] || return 0
+        [[ "$path" =~ (^|/)tests?/st/(.*/)?arch35/ || "$path" =~ (^|/)tests?/assets/ ]] || return 0
+    fi
+
+    # 5. 算子目录：非950配置、无CANN实现不涉及
+    if [[ -n "$op_root" ]]; then
+        [[ "$path" =~ /op_host/config/ && ! "$path" =~ /op_host/config/ascend950/ ]] && return 0
+        [[ -d "$op_root/op_kernel" || -d "$op_root/op_host" || -d "$op_root/op_api" || -d "$op_root/op_graph" ]] || return 0
+        CLASSIFY_SCOPE="operator"
+        CLASSIFY_TARGET="$op"
+        return 1
+    fi
+
+    # 6. 类别级：CMake、头文件、C/C++源码涉及
+    if [[ -n "$cat" ]]; then
+        case "${inner##*/}" in
+            CMakeLists.txt|*.h|*.H|*.c|*.C|*.cpp|*.CPP|*.cc)
+                CLASSIFY_SCOPE="category"
+                CLASSIFY_TARGET="$cat"
+                return 1
+                ;;
+        esac
+        return 0
+    fi
+
+    # 7. 根级：common、cmake、根CMakeLists
+    case "$path" in
+        common/*|cmake/*|CMakeLists.txt)
+            CLASSIFY_SCOPE="root"
+            return 1
+            ;;
+    esac
+    return 0
+}
+
+# 类别级源码变更：构建该类别下全部CANN算子
+add_category_ops() {
+    local cat="$1"
+    local exp="$2"
+    local root dir name
+
+    if [[ "$exp" == "1" ]]; then
+        root="$current_dir/experimental/$cat"
+    else
+        root="$current_dir/$cat"
+    fi
+    for dir in "$root"/*/; do
+        [[ -d "$dir" ]] || continue
+        name=$(basename "$dir")
+        [[ "$name" == *"common"* || "$name" == *"utils"* ]] && continue
+        [[ -d "$dir/op_kernel" || -d "$dir/op_host" || -d "$dir/op_api" || -d "$dir/op_graph" ]] || continue
+        if [[ "$exp" == "1" ]]; then
+            is_in_array "$name" experimental_ops_name || experimental_ops_name+=("$name")
+        else
+            is_in_array "$name" builtin_ops_name || builtin_ops_name+=("$name")
+        fi
+    done
+}
+
 recursive_find_includes() {
     local match_filename=$1
     local category_path=$2
@@ -64,6 +169,9 @@ recursive_find_includes() {
     # 遍历本轮找到的新文件，过滤重复后加入队列和全局数组
     for file in "${new_files[@]}"; do
         local abs_file=$(realpath --relative-to=$(pwd) "$file")
+        if is_950_compile_irrelevant "$abs_file" || [[ "$abs_file" =~ (^|/)tests?/ ]]; then
+            continue
+        fi
         if ! is_in_array "$abs_file" "ALL_INCLUDE_FILES"; then
             ALL_INCLUDE_FILES+=("$abs_file")
             TODO_QUEUE+=("$abs_file")
@@ -176,6 +284,7 @@ done
 builtin_ops_name=()
 experimental_ops_name=()
 build_all=${build_all:-"false"}
+build_all_exp=${build_all_exp:-"false"}
 
 mapfile -t lines < ${pr_file}
 
@@ -185,20 +294,17 @@ do
     if [ -z "$file_path" ]; then
         continue
     fi
-    if [[ "$file_path" == *.md ]]; then
+    if is_950_compile_irrelevant "$file_path"; then
         continue
     fi
-    for category in "${op_categories[@]}"
-    do
-        REGEX_COMMON="^$category/(.*/)?[^/]*common[^/]*/.*\.[hH]$"
-        REGEX_UTIL="^$category/(.*/)?[^/]*utils[^/]*/.*\.[hH]$"
-        # 如果修改的文件时算子类别下的common或util等公用头文件 就追溯使用该文件的对应算子文件
-        if [[ "$file_path" =~ $REGEX_COMMON || "$file_path" =~ $REGEX_UTIL ]]; then
-            file_name=$(basename "$file_path")
-            recursive_find_includes "$file_name" "$current_dir/$category"
-            break
+    if [[ "$CLASSIFY_SCOPE" == "category" && ( "$file_path" == *.h || "$file_path" == *.H ) ]]; then
+        file_name=$(basename "$file_path")
+        if [[ "$CLASSIFY_IS_EXP" == "1" ]]; then
+            recursive_find_includes "$file_name" "$current_dir/experimental/$CLASSIFY_TARGET"
+        else
+            recursive_find_includes "$file_name" "$current_dir/$CLASSIFY_TARGET"
         fi
-    done
+    fi
 done
 
 for file_path in "${ALL_INCLUDE_FILES[@]}"; do
@@ -213,32 +319,42 @@ do
     if [ -z "$file_path" ]; then
         continue
     fi
-    if [[ "$file_path" == *.md ]]; then
+    if is_950_compile_irrelevant "$file_path"; then
         continue
     fi
-    for dir in "${builtin_dirs[@]}"
-    do
-        # 如果算子目录下的arch35子目录中的文件被修改 则触发A5 kernel编译
-        if [[ "$file_path" == *"/$dir/"*"/arch35/"* && "$file_path" != "experimental"* ]]; then
-            if [[ ! " ${builtin_ops_name[@]} " =~ " $dir " ]]; then
-                builtin_ops_name+=("$dir")
+    case "$CLASSIFY_SCOPE" in
+        operator)
+            if [[ "$CLASSIFY_IS_EXP" == "1" ]]; then
+                if ! is_in_array "$CLASSIFY_TARGET" experimental_ops_name; then
+                    experimental_ops_name+=("$CLASSIFY_TARGET")
+                fi
+            else
+                if ! is_in_array "$CLASSIFY_TARGET" builtin_ops_name; then
+                    builtin_ops_name+=("$CLASSIFY_TARGET")
+                fi
             fi
-            break
-        fi
-    done
-    for dir in "${experimental_dirs[@]}"
-    do
-        if [[ "$file_path" == "experimental/"*"/$dir/"*"/arch35/"* ]]; then
-            if [[ ! " ${experimental_ops_name[@]} " =~ " $dir " ]]; then
-                experimental_ops_name+=("$dir")
-            fi
-            break
-        fi
-    done
-    # 如果被修改的文件在common或cmake目录下 则触发整仓jit编译
-    if [[ "$file_path" == "common/"* || "$file_path" == "cmake/"* ]]; then
-        build_all="true"
-    fi
+            ;;
+        category)
+            case "${file_path##*/}" in
+                CMakeLists.txt)
+                    if [[ "$CLASSIFY_IS_EXP" == "1" ]]; then
+                        add_category_ops "$CLASSIFY_TARGET" 1
+                    else
+                        build_all="true"
+                    fi
+                    ;;
+                *.h|*.H)
+                    ;;
+                *)
+                    add_category_ops "$CLASSIFY_TARGET" "$CLASSIFY_IS_EXP"
+                    ;;
+            esac
+            ;;
+        root)
+            build_all="true"
+            build_all_exp="true"
+            ;;
+    esac
 done
 
 echo "related op: ${builtin_ops_name[*]}"
@@ -247,7 +363,11 @@ echo "need build all: ${build_all}"
 echo "force_jit: ${force_jit}"
 a5_soc="ascend950"
 
-if [[ ${#experimental_ops_name[@]} -gt 0 && "$force_jit" = "false" ]]; then
+if [[ "$build_all_exp" = "true" && "$force_jit" = "false" ]]; then
+    build_args=(bash build.sh --pkg --experimental --jit --soc="$a5_soc" "$THREAD_NUM" --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}" --no_force)
+    run_build_command "${build_args[@]}"
+    execute_run_file "custom"
+elif [[ ${#experimental_ops_name[@]} -gt 0 && "$force_jit" = "false" ]]; then
     experimental_ops_str=$(IFS=,; echo "${experimental_ops_name[*]}")
     build_args=(bash build.sh --pkg --experimental --ops="$experimental_ops_str" --soc="$a5_soc" "$THREAD_NUM" --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}" --no_force)
     run_build_command "${build_args[@]}"
