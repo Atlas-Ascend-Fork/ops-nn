@@ -1687,7 +1687,7 @@ build_single_example() {
   elif [[ "${EXAMPLE_MODE}" == "graph" ]]; then
     g++ ${file} -I ${GRAPH_INCLUDE_PATH} -I ${GE_INCLUDE_PATH} -I ${INCLUDE_PATH} -I ${EXTERNAL_INCLUDE_PATH} -I ${LINUX_INCLUDE_PATH} -I ${INC_INCLUDE_PATH} \
                 -L ${GRAPH_LIBRARY_STUB_PATH} -L ${GRAPH_LIBRARY_PATH} \
-                -lgraph -lge_runner -lgraph_base -lge_compiler -lc_sec -o test_geir_${example}
+                -lgraph -lge_runner -lgraph_base -lge_compiler -lc_sec -lacl_rt -o test_geir_${example}
   fi
   # 编译失败必须立即返回：本函数经 build_example 的 "||" 左侧调用，set -e 无法兜底；
   # 若不检查退出码，将继续执行 BUILD_PATH 中上次构建遗留的旧二进制并误报成功（issue #6346）。
