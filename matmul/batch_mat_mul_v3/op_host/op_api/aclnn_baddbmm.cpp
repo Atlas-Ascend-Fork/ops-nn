@@ -635,11 +635,10 @@ std::shared_ptr<MatmulGraphImpl> CreateBaddbmmGraphImpl(const aclTensor* self, c
 }
 } // namespace
 
-aclnnStatus aclnnBaddbmmGetWorkspaceSize(const aclTensor* self, const aclTensor* batch1, const aclTensor* batch2,
-                                         const aclScalar* beta, const aclScalar* alpha, aclTensor* out,
-                                         int8_t cubeMathType, uint64_t* workspaceSize, aclOpExecutor** executor)
+static aclnnStatus ExecBaddbmmGetWorkspaceSize(const aclTensor* self, const aclTensor* batch1, const aclTensor* batch2,
+                                               const aclScalar* beta, const aclScalar* alpha, aclTensor* out,
+                                               int8_t cubeMathType, uint64_t* workspaceSize, aclOpExecutor** executor)
 {
-    L2_DFX_PHASE_1(aclnnBaddbmm, DFX_IN(self, batch1, batch2, beta, alpha, cubeMathType), DFX_OUT(out));
     // 参数检查
     auto ret = CheckInputParams(self, batch1, batch2, beta, alpha, out, cubeMathType);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
@@ -683,6 +682,14 @@ aclnnStatus aclnnBaddbmmGetWorkspaceSize(const aclTensor* self, const aclTensor*
     return ACLNN_SUCCESS;
 }
 
+aclnnStatus aclnnBaddbmmGetWorkspaceSize(const aclTensor* self, const aclTensor* batch1, const aclTensor* batch2,
+                                         const aclScalar* beta, const aclScalar* alpha, aclTensor* out,
+                                         int8_t cubeMathType, uint64_t* workspaceSize, aclOpExecutor** executor)
+{
+    L2_DFX_PHASE_1(aclnnBaddbmm, DFX_IN(self, batch1, batch2, beta, alpha, cubeMathType), DFX_OUT(out));
+    return ExecBaddbmmGetWorkspaceSize(self, batch1, batch2, beta, alpha, out, cubeMathType, workspaceSize, executor);
+}
+
 aclnnStatus aclnnBaddbmm(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream)
 {
     L2_DFX_PHASE_2(aclnnBaddbmm);
@@ -695,8 +702,9 @@ aclnnStatus aclnnInplaceBaddbmmGetWorkspaceSize(const aclTensor* selfRef, const 
                                                 int8_t cubeMathType, uint64_t* workspaceSize, aclOpExecutor** executor)
 {
     auto out = const_cast<aclTensor*>(selfRef);
-    return aclnnBaddbmmGetWorkspaceSize(selfRef, batch1, batch2, beta, alpha, out, cubeMathType, workspaceSize,
-                                        executor);
+    L2_DFX_PHASE_1(aclnnInplaceBaddbmm, DFX_IN(selfRef, batch1, batch2, beta, alpha, cubeMathType), DFX_OUT(out));
+    return ExecBaddbmmGetWorkspaceSize(selfRef, batch1, batch2, beta, alpha, out, cubeMathType, workspaceSize,
+                                       executor);
 }
 
 aclnnStatus aclnnInplaceBaddbmm(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream)

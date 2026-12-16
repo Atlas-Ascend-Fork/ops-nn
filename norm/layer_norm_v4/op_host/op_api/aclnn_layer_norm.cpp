@@ -439,17 +439,13 @@ static aclnnStatus CheckParamsWithImplMode(const aclTensor* input, const aclIntA
     return ACLNN_SUCCESS;
 }
 
-aclnnStatus aclnnLayerNormWithImplModeGetWorkspaceSize(const aclTensor* input, const aclIntArray* normalizedShape,
-                                                       const aclTensor* weightOptional, const aclTensor* biasOptional,
-                                                       double eps, aclTensor* out, aclTensor* meanOutOptional,
-                                                       aclTensor* rstdOutOptional, int32_t implMode,
-                                                       uint64_t* workspaceSize, aclOpExecutor** executor)
+static aclnnStatus ExecLayerNormWithImplModeGetWorkspaceSize(const aclTensor* input, const aclIntArray* normalizedShape,
+                                                             const aclTensor* weightOptional,
+                                                             const aclTensor* biasOptional, double eps, aclTensor* out,
+                                                             aclTensor* meanOutOptional, aclTensor* rstdOutOptional,
+                                                             int32_t implMode, uint64_t* workspaceSize,
+                                                             aclOpExecutor** executor)
 {
-    OP_CHECK_COMM_INPUT(workspaceSize, executor);
-    L2_DFX_PHASE_1(aclnnLayerNormWithImplMode,
-                   DFX_IN(input, normalizedShape, weightOptional, biasOptional, eps, implMode),
-                   DFX_OUT(out, meanOutOptional, rstdOutOptional));
-
     // 固定写法，创建OpExecutor
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
@@ -593,6 +589,21 @@ aclnnStatus aclnnLayerNormWithImplModeGetWorkspaceSize(const aclTensor* input, c
     return ACLNN_SUCCESS;
 }
 
+aclnnStatus aclnnLayerNormWithImplModeGetWorkspaceSize(const aclTensor* input, const aclIntArray* normalizedShape,
+                                                       const aclTensor* weightOptional, const aclTensor* biasOptional,
+                                                       double eps, aclTensor* out, aclTensor* meanOutOptional,
+                                                       aclTensor* rstdOutOptional, int32_t implMode,
+                                                       uint64_t* workspaceSize, aclOpExecutor** executor)
+{
+    OP_CHECK_COMM_INPUT(workspaceSize, executor);
+    L2_DFX_PHASE_1(aclnnLayerNormWithImplMode,
+                   DFX_IN(input, normalizedShape, weightOptional, biasOptional, eps, implMode),
+                   DFX_OUT(out, meanOutOptional, rstdOutOptional));
+    return ExecLayerNormWithImplModeGetWorkspaceSize(input, normalizedShape, weightOptional, biasOptional, eps, out,
+                                                     meanOutOptional, rstdOutOptional, implMode, workspaceSize,
+                                                     executor);
+}
+
 aclnnStatus aclnnLayerNormGetWorkspaceSize(const aclTensor* input, const aclIntArray* normalizedShape,
                                            const aclTensor* weightOptional, const aclTensor* biasOptional, double eps,
                                            aclTensor* out, aclTensor* meanOutOptional, aclTensor* rstdOutOptional,
@@ -600,9 +611,11 @@ aclnnStatus aclnnLayerNormGetWorkspaceSize(const aclTensor* input, const aclIntA
 {
     OP_CHECK_COMM_INPUT(workspaceSize, executor);
     int32_t implMode = HIGH_PRECISION;
-    return aclnnLayerNormWithImplModeGetWorkspaceSize(input, normalizedShape, weightOptional, biasOptional, eps, out,
-                                                      meanOutOptional, rstdOutOptional, implMode, workspaceSize,
-                                                      executor);
+    L2_DFX_PHASE_1(aclnnLayerNorm, DFX_IN(input, normalizedShape, weightOptional, biasOptional, eps),
+                   DFX_OUT(out, meanOutOptional, rstdOutOptional));
+    return ExecLayerNormWithImplModeGetWorkspaceSize(input, normalizedShape, weightOptional, biasOptional, eps, out,
+                                                     meanOutOptional, rstdOutOptional, implMode, workspaceSize,
+                                                     executor);
 }
 
 aclnnStatus aclnnLayerNormWithImplMode(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor,
