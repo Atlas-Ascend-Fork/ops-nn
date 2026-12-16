@@ -36,6 +36,9 @@ namespace ge {
  * @li l2: A Tensor. Must be one of the following types: float32.
  * @li lr_power: A Tensor. Must be one of the following types: float32.
  *
+ * @par Restrictions:
+ * The values of indices must be unique. Otherwise, the result is unpredictable.
+ *
  *@par Outputs:
  *Three outputs, including:
  * @li var: A Tensor. Must be one of the following types: float32.
