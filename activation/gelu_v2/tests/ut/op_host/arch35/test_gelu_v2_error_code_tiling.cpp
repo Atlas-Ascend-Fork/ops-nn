@@ -238,12 +238,15 @@ TEST_F(GeluV2TilingErrorCodeTest, tiling_valid_fp16_none_reports_no_error)
 // ElewiseBaseTiling::DoTiling 失败：本层不得新增错误记录。
 //
 // 实测口径（CANN 9.2.0 + 仓内 opbase）：OP_LOGE = 打日志 + REPORT_INNER_ERR_MSG("EZ9999")，
-// 而 OP_LOGE_WITHOUT_REPORT 只打日志。该失败路径上 opbase 内部共有 3 处 OP_LOGE：
+// 而 OP_LOGE_WITHOUT_REPORT 只打日志。该失败路径上 opbase 内部最多有 3 处 OP_LOGE：
 //   1) ElewiseTiling: "ubSize is smaller than extra size"（elewise_tiling.cpp:69）
-//   2) DoTiling<ElewiseTilingData>: "Do elewise tiling failed."（elewise_tiling.h:201）
+//   2) DoTiling<ElewiseTilingData>: "Do elewise tiling failed."（elewise_tiling.h:249）
 //   3) DoTiling<EleBaseTilingData16B>: "Do elewise tiling failed."（elewise_tiling.h:275）
-// 因此 ErrorManager 中只应有这 3 条 opbase 内部码（EZ9999），且不含本层 A:171 的文案；
-// 若 A:171 未改为 OP_LOGE_WITHOUT_REPORT，这里会出现第 4 条（"elewiseBaseTiling failed"）。
+// 注意 2) 与 3) 文案完全相同：ErrorManager 只有给消息追加 [FUNC/FILE/LINE] 位置后缀时才区分得开。
+// 全量构建（链接全部算子）下该位置后缀不追加，两条会被去重合并，ErrorManager 仅剩 2 条；
+// 单独构建（--ops=gelu_v2）下则为 3 条。因此这里不锁定精确条数（避免对构建形态敏感），
+// 只断言关键不变量：所有记录均为 opbase 内部码（EZ9999），且不含本层 A:171 的文案，
+// 即外层 OP_LOGE_WITHOUT_REPORT 未追加第 4 条（"elewiseBaseTiling failed"）。
 TEST_F(GeluV2TilingErrorCodeTest, tiling_ub_too_small_keeps_single_first_error)
 {
     // ASCEND_API_BUFFER = 122880，UB 取 1KB 必然使 ElewiseTiling 的 ubSize 校验失败
@@ -252,7 +255,10 @@ TEST_F(GeluV2TilingErrorCodeTest, tiling_ub_too_small_keeps_single_first_error)
     ExecuteTestCase(para, ge::GRAPH_FAILED);
 
     const auto errors = error_message::GetErrMgrRawErrorMessages();
-    ASSERT_EQ(errors.size(), 3U) << "only opbase inner reports (EZ9999) are expected";
+    // opbase 内部上报条数随 ErrorManager 位置后缀/去重行为变化（2~3 条），不应硬编码；
+    // 下界保证 ubSize 失败确有上报，上界保证外层未追加第 4 条记录。
+    ASSERT_GE(errors.size(), 1U) << "opbase should report the ubSize failure";
+    ASSERT_LE(errors.size(), 3U) << "outer layer must not append a record";
     for (const auto& item : errors) {
         const std::string code = item.error_id == nullptr ? "" : item.error_id.get();
         const std::string message = item.error_message == nullptr ? "" : item.error_message.get();
