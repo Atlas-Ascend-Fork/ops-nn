@@ -12,4 +12,5 @@
 add_kernel_sources(
     COMPUTE_UNITS dav_3510
     AUTO_SYNC false
+    OPTIONS "--cce-use-fast-math=false"
 )
