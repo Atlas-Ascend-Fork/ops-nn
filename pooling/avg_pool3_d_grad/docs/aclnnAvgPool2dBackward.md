@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id21 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id21 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -235,15 +238,15 @@ aclnnStatus aclnnAvgPool2dBackward(
       <!-- npu="A3,910b" id12 -->
       * <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：当输入数据类型为FLOAT32时，会转换为FLOAT16计算。当输入为其他数据类型时不做处理。
       <!-- end id12 -->
-      <!-- npu="950" id13 -->
-      * <term>Ascend 950PR&950DT系列产品</term>：在globalPooling模式下，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算。当输入为其他数据类型时不做处理。
+      <!-- npu="950,960" id13 -->
+      * <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：在globalPooling模式下，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算。当输入为其他数据类型时不做处理。
       <!-- end id13 -->
     * 2：USE_FP16，支持将输入降精度至FLOAT16计算。
       <!-- npu="A3,910b" id14 -->
       * <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：当输入数据类型为BFLOAT16时不支持该选项。
       <!-- end id14 -->
-      <!-- npu="950" id15 -->
-      * <term>Ascend 950PR&950DT系列产品</term>：在globalPooling模式下，当输入数据类型为BFLOAT16时不支持该选项。
+      <!-- npu="950,960" id15 -->
+      * <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：在globalPooling模式下，当输入数据类型为BFLOAT16时不支持该选项。
       <!-- end id15 -->
     * 3：USE_HF32，支持将输入降精度至数据类型HFLOAT32计算。
       <!-- npu="910,310p" id16 -->
@@ -252,8 +255,8 @@ aclnnStatus aclnnAvgPool2dBackward(
       <!-- npu="A3,910b" id17 -->
       * <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：当输入数据类型为FLOAT32时，会转换为HFLOAT32计算。当输入为其他数据类型时不支持该选项。
       <!-- end id17 -->
-      <!-- npu="950" id18 -->
-      * <term>Ascend 950PR&950DT系列产品</term>：在globalPooling模式下，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算。当输入为其他数据类型时不支持该选项。
+      <!-- npu="950,960" id18 -->
+      * <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：在globalPooling模式下，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算。当输入为其他数据类型时不支持该选项。
       <!-- end id18 -->
 - **返回值**：
 
@@ -298,7 +301,7 @@ aclnnStatus aclnnAvgPool2dBackward(
       <td>属性padding超过kernelSize对应位置的1/2，例如paddingH=2，kernelSizeH=2，paddingH>kernelSizeH*1/2。</td>
     </tr>
     <tr>
-      <td>传入的divisorOverride不在支持范围内，但对Ascend 950PR&950DT系列产品无此校验。</td>
+      <td>传入的divisorOverride不在支持范围内，但对Ascend 950PR&950DT系列产品、Ascend 960DT系列产品无此校验。</td>
     </tr>
   </tbody>
   </table>
@@ -351,8 +354,8 @@ aclnnStatus aclnnAvgPool2dBackward(
   <!-- npu="A3,910b,310p,910" id19 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：aclnnAvgPool2dBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
   <!-- end id19 -->
-  <!-- npu="950" id20 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：aclnnAvgPool2dBackward默认确定性实现。
+  <!-- npu="950,960" id20 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：aclnnAvgPool2dBackward默认确定性实现。
   <!-- end id20 -->
 
 - divisorOverride使用INT64类型作为属性输入，而内部按FLOAT32进行计算。当divisorOverride的绝对值大于2^24（16777216）时，可能无法精确表示，存在精度损失。

@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id13 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id13 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -265,8 +268,8 @@ aclnnStatus aclnnAdaptiveMaxPool3dBackward(
   <!-- npu="A3,910b" id11 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：aclnnAdaptiveMaxPool3dBackward为确定性实现，无需通过aclrtCtxSetSysParamOpt开启确定性。
   <!-- end id11 -->
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：aclnnAdaptiveMaxPool3dBackward默认非确定性实现；通过aclrtCtxSetSysParamOpt开启确定性后，仅当池化窗口存在重叠时采用确定性实现。
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：aclnnAdaptiveMaxPool3dBackward默认非确定性实现；通过aclrtCtxSetSysParamOpt开启确定性后，仅当池化窗口存在重叠时采用确定性实现。
   <!-- end id12 -->
 
 - A2、A3非整除场景下，shape不超过2的24次方。整除场景下，没有这个限制。 该精度限制与内核将索引转换为 FLOAT32 的路径有关。FLOAT32 可精确表示从 0 到 $2^{24}$ 的每个整数。

@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -127,8 +130,8 @@ aclnnStatus aclnnAdaptiveAvgPool2d(
    - <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：参数`self`、`out`的数据类型不支持BFLOAT16。
 
    <!-- end id7 -->
-   <!-- npu="950" id8 -->
-   - <term>Ascend 950PR&950DT系列产品</term>：参数`self`、`out`的数据类型不支持BFLOAT16。
+   <!-- npu="950,960" id8 -->
+   - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：参数`self`、`out`的数据类型不支持BFLOAT16。
 
    <!-- end id8 -->
 
@@ -172,7 +175,7 @@ aclnnStatus aclnnAdaptiveAvgPool2d(
       <td>outputSize的维度不等于2。</td>
     </tr>
     <tr>
-      <td>仅<term>Ascend 950PR&950DT系列产品</term>：self或out的shape除第一维度以外不大于0。</td>
+      <td>仅<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：self或out的shape除第一维度以外不大于0。</td>
     </tr>
     <tr>
       <td>self为空Tensor，但out为非空Tensor。</td>

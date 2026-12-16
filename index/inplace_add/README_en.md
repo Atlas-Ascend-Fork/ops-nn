@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                     | Support |
 | :------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                   |    √     |
 | <term>Ascend 950PR&950DT products</term>                   |    √     |
 | <term>Atlas A3 products</term>|    √     |
 | <term>Atlas A2 products</term> |    √     |
@@ -109,7 +110,7 @@ English | [简体中文](./README.md)
 - When multiple indices correspond to the same target row, the output content is undefined, and the accumulation order, determinism, or specific values are not guaranteed.
 - Integer addition does not provide saturation operation guarantees, and callers should not rely on the results after integer overflow.
 - This operator does not provide an aclnn single-operator interface and supports only GE graph-mode invocation. The existing same-named `aclnnInplaceAdd` performs the element-wise or broadcast computation `self += alpha * other`, which differs from the indexed row update semantics of this operator, so the two cannot be mixed.
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>:
   - Data types: `x`, `v`, and `y` support FLOAT16, FLOAT, BFLOAT16, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64, COMPLEX32, and COMPLEX64.
   - Input scenario: `indices` supports runtime input or compile-time constant.
   - Shape capability: static shapes, dynamic shapes, and dynamic ranks are supported, with ND input -> ND output.

@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id13 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id13 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -123,7 +126,7 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
     </tr>
   </tbody></table>
 
-  - <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：`gradOutput`的D、H、W均为1时，`gradOutput`、`self`、`out`支持`DOUBLE`；D、H、W不均为1时，不支持`DOUBLE`。
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：`gradOutput`的D、H、W均为1时，`gradOutput`、`self`、`out`支持`DOUBLE`；D、H、W不均为1时，不支持`DOUBLE`。
 
   - <term>Atlas推理系列产品</term>：支持`FLOAT32`、`FLOAT16`，不支持`BFLOAT16`；`DOUBLE`仅在`gradOutput`的D、H、W均为1时支持。
 
@@ -176,7 +179,7 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
       </tr>
     </tbody>
     </table>
-    Ascend 950PR&950DT系列产品：gradOutput、self的shape的N轴取值可以为0。
+    Ascend 950PR&950DT系列产品、Ascend 960DT系列产品：gradOutput、self的shape的N轴取值可以为0。
 
 ## aclnnAdaptiveAvgPool3dBackward
 
@@ -226,12 +229,12 @@ aclnnStatus aclnnAdaptiveAvgPool3dBackward(
   <!-- npu="A3,910b,310p,910" id11 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：aclnnAdaptiveAvgPool3dBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
   <!-- end id11 -->
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：aclnnAdaptiveAvgPool3dBackward默认确定性实现。
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：aclnnAdaptiveAvgPool3dBackward默认确定性实现。
   <!-- end id12 -->
 
 - 数据类型支持范围与`gradOutput`的D、H、W维度相关：
-  - <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：`gradOutput`的D、H、W均为1时支持`FLOAT32`、`FLOAT16`、`BFLOAT16`、`DOUBLE`；D、H、W不均为1时支持`FLOAT32`、`FLOAT16`、`BFLOAT16`。
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：`gradOutput`的D、H、W均为1时支持`FLOAT32`、`FLOAT16`、`BFLOAT16`、`DOUBLE`；D、H、W不均为1时支持`FLOAT32`、`FLOAT16`、`BFLOAT16`。
   - <term>Atlas推理系列产品</term>：支持`FLOAT32`、`FLOAT16`，不支持`BFLOAT16`；`DOUBLE`仅在`gradOutput`的D、H、W均为1时支持。
   - <term>Atlas训练系列产品</term>：仅支持`gradOutput`的D、H、W均为1的输入，此时支持`FLOAT32`、`FLOAT16`、`DOUBLE`，不支持`BFLOAT16`。
 

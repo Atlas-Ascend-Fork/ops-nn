@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | ---- | :----:|
+|Ascend 960DT products|√|
 |Ascend 950PR&950DT products|√|
 |Atlas A3 products|√|
 |Atlas A2 products|√|
@@ -97,7 +98,7 @@ English | [简体中文](./README.md)
       <td>indices</td>
       <td>Output</td>
       <td>Denotes the index positions of the `y` elements in the input `x`. Its shape is consistent with the output parameter `y`.</td>
-      <td>INT32 (only INT32 is supported on Atlas A3 products and Atlas A2 products; INT32 and INT64 are supported on Ascend 950PR&950DT products)</td>
+      <td>INT32 (only INT32 is supported on Atlas A3 products and Atlas A2 products; INT32 and INT64 are supported on Ascend 950PR&950DT products and Ascend 960DT products)</td>
       <td>ND</td>
     </tr>
   </tbody></table>
