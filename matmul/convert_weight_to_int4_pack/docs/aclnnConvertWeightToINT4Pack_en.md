@@ -146,8 +146,8 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
       <td>A required input, output, or attribute passed in is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>The shape dimensions of weight or weightInt4Pack passed in do not meet the requirement.</td>
     </tr>
     <tr>
@@ -161,6 +161,9 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
     </tr>
     <tr>
       <td>The format of the input tensor is not ND.</td>
+    </tr>
+    <tr>
+      <td>weight or an ND-format weightInt4Pack has non-contiguous view strides, or either tensor has a nonzero view or storage offset.</td>
     </tr>
     <tr>
       <td rowspan="2">ACLNN_ERR_RUNTIME_ERROR</td>
@@ -216,6 +219,9 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+- weight and ND-format weightInt4Pack must have contiguous view strides. FRACTAL_NZ-format weightInt4Pack must meet the storage shape requirements in this section.
+- Both weight and weightInt4Pack must have zero view and storage offsets.
 
 - **aclGraph**
   - This API preprocesses weights. The first-phase API writes the packed output synchronously, and the second-phase API returns success. Packing is outside the captured graph. Replay neither reads the original weight nor runs packing again.

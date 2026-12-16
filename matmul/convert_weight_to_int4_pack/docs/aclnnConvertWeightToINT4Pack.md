@@ -149,8 +149,8 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
       <td>如果传入的必选输入、输出、属性是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>传入weight、weightInt4Pack的shape维度不符合要求。</td>
     </tr>
     <tr>
@@ -164,6 +164,9 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
     </tr>
     <tr>
       <td>输入tensor的数据格式不是ND。</td>
+    </tr>
+    <tr>
+      <td>weight 或 ND 格式的 weightInt4Pack 的视图步长不连续，或任一张量的视图偏移或底层存储偏移非 0。</td>
     </tr>
     <tr>
       <td rowspan="2">ACLNN_ERR_RUNTIME_ERROR</td>
@@ -219,6 +222,9 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
   aclnnStatus：直接返回ACLNN_SUCCESS（0），不下发计算任务。
 
 ## 约束说明
+
+- weight 和 ND 格式的 weightInt4Pack 须按连续步长排布。FRACTAL_NZ 格式的 weightInt4Pack 须满足本节的存储形状要求。
+- weight 和 weightInt4Pack 的视图偏移和底层存储偏移均须为 0。
 
 - **aclGraph**
   - 本接口用于权重预处理。第一段接口同步写出打包结果，第二段接口直接返回成功。打包任务不进入捕获图，回放期间不重新读取或打包权重。

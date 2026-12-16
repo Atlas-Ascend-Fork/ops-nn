@@ -12,6 +12,7 @@
 #include <vector>
 #include <limits>
 #include <exception>
+#include <string>
 #include <dlfcn.h>
 #include "base/err_msg.h"
 #include "runtime/mem.h"
@@ -167,11 +168,30 @@ static bool CheckNotNull(const aclTensor* weight, const aclTensor* weightInt4Pac
 
 static bool CheckContiguous(const aclTensor* weight, const aclTensor* weightInt4Pack)
 {
-    if (IsContiguous(weight) && IsContiguous(weightInt4Pack)) {
-        return true;
+    if (!IsContiguous(weight) || !IsContiguous(weightInt4Pack)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the input weight and weightInt4Pack only support contiguous Tensor");
+        return false;
     }
-    OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the input weight and weightInt4Pack only support contiguous Tensor");
-    return false;
+
+    const int64_t weightViewOffset = weight->GetViewOffset();
+    const int64_t weightStorageOffset = weight->GetStorageOffset();
+    const int64_t packViewOffset = weightInt4Pack->GetViewOffset();
+    const int64_t packStorageOffset = weightInt4Pack->GetStorageOffset();
+    if (weightViewOffset != 0 || weightStorageOffset != 0 || packViewOffset != 0 || packStorageOffset != 0) {
+        const std::string offsets = std::to_string(weightViewOffset) + ", " + std::to_string(weightStorageOffset) +
+                                    ", " + std::to_string(packViewOffset) + ", " + std::to_string(packStorageOffset);
+        constexpr char apiName[] = "aclnnConvertWeightToINT4Pack";
+        constexpr char parameters
+            [] = "weight view offset, weight storage offset, weightInt4Pack view offset, weightInt4Pack storage offset";
+        constexpr char reason[] = "view and storage offsets must be 0";
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s got [%s] for [%s]. Expected zero offsets.", apiName,
+                               offsets.c_str(), parameters);
+        const std::vector<const char*> msgKey = {"param_names", "op_name", "incorrect_values", "reason"};
+        const std::vector<const char*> msgValue = {parameters, apiName, offsets.c_str(), reason};
+        REPORT_PREDEFINED_ERR_MSG("EZ0027", msgKey, msgValue);
+        return false;
+    }
+    return true;
 }
 
 static bool CheckDtypeValid(const aclTensor* weight, const aclTensor* weightInt4Pack)

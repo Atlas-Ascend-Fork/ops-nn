@@ -463,6 +463,51 @@ static aclError WhiteboxMemcpy(void*, size_t, const void*, size_t, aclrtMemcpyKi
 #undef aclnnConvertWeightToINT4PackGetWorkspaceSize
 #undef aclrtMemcpy
 
+TEST_F(l2_ConvertWeightToINT4Pack_test, contiguous_tensors_with_offsets_are_rejected_before_copy)
+{
+    constexpr int64_t viewRows = 16;
+    constexpr int64_t viewCols = 64;
+    constexpr int64_t nonzeroOffset = 64;
+    constexpr int64_t storageElements = viewRows * viewCols + nonzeroOffset;
+    constexpr int64_t packStorageRows = (storageElements + viewCols - 1) / viewCols;
+    const std::vector<int64_t> viewShape = {viewRows, viewCols};
+    const std::vector<int64_t> viewStrides = {viewCols, 1};
+    const struct {
+        const char* name;
+        int64_t weightViewOffset;
+        int64_t weightStorageOffset;
+        int64_t packViewOffset;
+        int64_t packStorageOffset;
+    } cases[] = {
+        {"weight view offset", nonzeroOffset, 0, 0, 0},
+        {"weight storage offset", 0, nonzeroOffset, 0, 0},
+        {"packed weight view offset", 0, 0, nonzeroOffset, 0},
+        {"packed weight storage offset", 0, 0, 0, nonzeroOffset},
+    };
+
+    for (const auto& testCase : cases) {
+        SCOPED_TRACE(testCase.name);
+        auto weight = TensorDesc(viewShape, ACL_INT32, ACL_FORMAT_ND, viewStrides, testCase.weightViewOffset,
+                                 {storageElements})
+                          .ToAclType();
+        auto pack = TensorDesc(viewShape, ACL_INT4, ACL_FORMAT_ND, viewStrides, testCase.packViewOffset,
+                               {packStorageRows, viewCols})
+                        .ToAclType();
+        ASSERT_NE(weight.get(), nullptr);
+        ASSERT_NE(pack.get(), nullptr);
+        weight->SetStorageOffset(testCase.weightStorageOffset);
+        pack->SetStorageOffset(testCase.packStorageOffset);
+
+        uint64_t workspaceSize = 0;
+        aclOpExecutor* executor = nullptr;
+        whiteboxAllocationFailure = 1;
+        EXPECT_EQ(ConvertWeightWhiteboxGetWorkspaceSize(weight.get(), pack.get(), &workspaceSize, &executor),
+                  ACLNN_ERR_PARAM_INVALID);
+        EXPECT_EQ(whiteboxAllocationFailure, 1);
+        whiteboxAllocationFailure = 0;
+    }
+}
+
 TEST_F(l2_ConvertWeightToINT4Pack_test, oversized_host_buffer_is_rejected_before_copy)
 {
     // ToAclType creates descriptors only; no large host/device allocation is made.
