@@ -174,6 +174,15 @@ if __name__ == "__main__":
     all_urls = get_all_urls(cmake_dir)
     failed_downloads = down_files_native(all_urls)
     failed_clones = git_download()
+    if failed_clones:
+        print(
+            f"Third-party library download failed, failed urls: {failed_downloads + failed_clones}"
+        )
+        sys.exit(1)
+    if not (Path(download_dir) / "cmake").is_dir():
+        print("Missing cmake checkout, keeping the existing cann-cmake cache.")
+        sys.exit(1)
+
     execute_process(["rm", "-fr", "cann-cmake"], cwd=download_dir)
     execute_process(["mv", "cmake", "cann-cmake"], cwd=download_dir)
     third_partys = [
@@ -195,9 +204,6 @@ if __name__ == "__main__":
         (urls, repo_urls) = extract_urls_from_cmake(path)
         failed_downloads.extend(down_files_native(urls))
 
-    if failed_downloads or failed_clones:
-        print(
-            "Third-party library download failed, failed urls: "
-            f"{failed_downloads + failed_clones}"
-        )
+    if failed_downloads:
+        print(f"Third-party library download failed, failed urls: {failed_downloads}")
         sys.exit(1)
