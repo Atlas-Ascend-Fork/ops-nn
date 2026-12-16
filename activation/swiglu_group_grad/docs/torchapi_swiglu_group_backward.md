@@ -96,13 +96,13 @@ torch.ops.cann_ops_nn.swiglu_group_backward(
 | 参数名 | 参数类型 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- |
 |`grad_x`| Tensor | x的梯度。 | 与`grad_output`相同 | 与`x`相同 |
-| `grad_weight`| Tensor | weight的梯度，仅同时提供`weight`和`y_origin`时返回，否则为`None`。 | `torch.float32`| 与`weight`相同 |
+| `grad_weight`| Tensor | weight的梯度，提供`weight`时返回（与是否提供`y_origin`无关），否则为`None`。 | `torch.float32`| 与`weight`相同 |
 
 ## 约束说明
 
 - 该接口支持单算子模式和TorchAir图模式调用。
 - `grad_output`、`x`、`weight`、`y_origin`、`group_index`均需为NPU Tensor；可选Tensor可以传`None`。
-- `weight`可单独提供，此时仅计算`grad_x`；`y_origin`仅可在提供`weight`时传入。
+- `weight`可单独提供，此时同时计算`grad_x`和`grad_weight`；`y_origin`仅可在提供`weight`时传入，不影响是否返回`grad_weight`。
 - `grad_output`与`x`的非尾轴元素总数相等，`x.shape[-1]`必须等于`2 * grad_output.shape[-1]`。
 - `group_index`非空时必须是一维非空Tensor（G > 0）。
 - `clamp_limit`为`-1.0`或大于`0.0`，`-1.0`表示不clamp。

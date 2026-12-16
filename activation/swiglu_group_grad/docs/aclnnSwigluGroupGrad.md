@@ -277,7 +277,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>weightOptional（aclTensor*）</td>
       <td>输入（可选）</td>
       <td>MoE权重张量。</td>
-      <td><ul><li>元素个数等于gradY除最后一维外的元素个数。</li><li>可单独提供，此时仅参与gradX计算；仅当同时提供yOriginOptional时计算gradWeight。</li></ul></td>
+      <td><ul><li>元素个数等于gradY除最后一维外的元素个数。</li><li>可单独提供，此时同时计算gradX与gradWeight（未提供yOriginOptional时由x重算y_origin）；提供时gradWeightOutOptional必须传入非空指针。</li><li>不支持单独为空Tensor：仅当gradY为空Tensor时可为空Tensor，此时直接返回成功；其他情况返回161002。指针校验先于空Tensor判断执行，gradY为空Tensor不豁免指针约束。</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -287,7 +287,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>yOriginOptional（aclTensor*）</td>
       <td>输入（可选）</td>
       <td>SwiGLU前向激活值SiLU(g̃)·ũ，未乘weight。</td>
-      <td><ul><li>shape=[..., H]，常用shape为[T, H]或[B, S, H]。</li><li>仅当同时提供weightOptional时才能传入。</li><li>非尾轴元素个数等于gradY非尾轴元素个数。</li></ul></td>
+      <td><ul><li>shape=[..., H]，常用shape为[T, H]或[B, S, H]。</li><li>仅当同时提供weightOptional时才能传入。</li><li>非尾轴元素个数等于gradY非尾轴元素个数。</li><li>不支持单独为空Tensor：仅当gradY为空Tensor时可为空Tensor，此时直接返回成功；其他情况返回161002。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -297,7 +297,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>groupIndexOptional（aclTensor*）</td>
       <td>输入（可选）</td>
       <td>GroupIndex张量，动态核分配。</td>
-      <td><ul><li>shape=[G]，G > 0。</li><li>数据类型为INT64。</li></ul></td>
+      <td><ul><li>shape=[G]，G > 0。</li><li>数据类型为INT64。</li><li>不支持空Tensor，元素个数为0时返回161002。</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1 ([G])</td>
@@ -317,7 +317,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>gradXOut（aclTensor*）</td>
       <td>输出</td>
       <td>输入梯度张量。</td>
-      <td><ul><li>shape=[..., 2H]，常用shape为[T, 2H]或[B, S, 2H]，与x一致。</li></ul></td>
+      <td><ul><li>shape=[..., 2H]，常用shape为[T, 2H]或[B, S, 2H]，与x一致。</li><li>不支持单独为空Tensor：仅当gradY为空Tensor（x同为空Tensor）时可为空Tensor，此时直接返回成功且不写入数据；其他情况返回161002。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -327,7 +327,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>gradWeightOutOptional（aclTensor*）</td>
       <td>输出（可选）</td>
       <td>权重梯度张量。</td>
-      <td><ul><li>仅当weightOptional和yOriginOptional同时提供时输出。</li><li>shape与weightOptional一致。</li></ul></td>
+      <td><ul><li>weightOptional非nullptr时必须传入非空指针并输出，与是否提供yOriginOptional无关，否则返回161001；weightOptional为nullptr时必须传入nullptr，否则返回161002。</li><li>shape与weightOptional一致。</li><li>不支持单独为空Tensor：仅当gradY为空Tensor时可为空Tensor，此时直接返回成功且不写入数据；其他情况返回161002。指针校验先于空Tensor判断执行，gradY为空Tensor不豁免上述指针约束。</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>与weightOptional相同</td>
@@ -375,14 +375,23 @@ aclnnStatus aclnnSwigluGroupGrad(
   </thead>
   <tbody>
     <tr>
-      <td>ACLNN_ERR_PARAM_NULLPTR</td>
-      <td>161001</td>
+      <td rowspan="2">ACLNN_ERR_PARAM_NULLPTR</td>
+      <td rowspan="2">161001</td>
       <td>必选参数gradY、x、gradXOut为nullptr。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td>weightOptional非nullptr而gradWeightOutOptional为nullptr。</td>
+    </tr>
+    <tr>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>clampLimit不满足-1.0或大于0.0（包括NaN和0.0）。</td>
+    </tr>
+    <tr>
+      <td>yOriginOptional非nullptr而weightOptional为nullptr。</td>
+    </tr>
+    <tr>
+      <td>weightOptional为nullptr而gradWeightOutOptional非nullptr。</td>
     </tr>
     <tr>
       <td>x最后一维不等于gradY最后一维的2倍。</td>
@@ -427,7 +436,8 @@ aclnnStatus aclnnSwigluGroupGrad(
 - H必须大于0。
 - x最后一维必须为偶数（2H），gradY最后一维为H，与x最后一维的一半对应。
 - gradY与x的尾轴满足x.shape[-1] == 2 * gradY.shape[-1]，非尾轴元素总数相等。
-- weightOptional可单独提供，此时仅参与gradX计算，不计算gradWeight；yOriginOptional仅可在同时提供weightOptional时传入；weightOptional的元素个数等于gradY非尾轴元素个数；yOriginOptional的最后一维与gradY相同，非尾轴元素个数与gradY相等。
+- weightOptional可单独提供，此时同时计算gradX与gradWeight，gradWeightOutOptional必须为非空指针；yOriginOptional仅可在同时提供weightOptional时传入，不影响是否输出gradWeight；weightOptional的元素个数等于gradY非尾轴元素个数；yOriginOptional的最后一维与gradY相同，非尾轴元素个数与gradY相等。
+- 指针与shape校验先于空Tensor早返回执行：gradY为空Tensor时，weightOptional、yOriginOptional、gradWeightOutOptional之间的指针约束（161001/161002）仍然生效，仅在通过全部校验后接口才直接返回成功且不写入数据。
 - groupIndexOptional非空时必须是一维非空Tensor。
 - gradY、x、yOriginOptional、gradXOut数据类型必须一致（FLOAT、FLOAT16或BFLOAT16）。
 - weightOptional、gradWeightOutOptional必须为FLOAT类型。

@@ -276,7 +276,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>weightOptional (aclTensor*)</td>
       <td>Input (optional)</td>
       <td>MoE weight tensor.</td>
-      <td><ul><li>The number of elements equals the number of elements of gradY excluding the last dimension.</li><li>Must be provided together with yOriginOptional.</li></ul></td>
+      <td><ul><li>The number of elements equals the number of elements of gradY excluding the last dimension.</li><li>Can be provided alone, in which case both gradX and gradWeight are computed (when yOriginOptional is not provided, y_origin is recomputed from x). When provided, gradWeightOutOptional must be a non-null pointer.</li><li>Cannot be an empty tensor on its own: it can be an empty tensor only when gradY is an empty tensor, in which case the API returns directly with success; otherwise 161002 is returned. Pointer checks are performed before the empty-tensor check, so an empty gradY does not waive the pointer constraints.</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -285,8 +285,8 @@ aclnnStatus aclnnSwigluGroupGrad(
     <tr>
       <td>yOriginOptional (aclTensor*)</td>
       <td>Input (optional)</td>
-      <td>SwiGLU forward output. When weight exists, this output has been multiplied by weight.</td>
-      <td><ul><li>shape=[..., H]. The commonly used shapes are [T, H] or [B, S, H].</li><li>Must be provided together with weightOptional.</li><li>The number of non-trailing-axis elements equals the number of non-trailing-axis elements of gradY.</li></ul></td>
+      <td>SwiGLU forward activation value SiLU(g̃)·ũ, which is not multiplied by weight.</td>
+      <td><ul><li>shape=[..., H]. The commonly used shapes are [T, H] or [B, S, H].</li><li>Must be provided together with weightOptional.</li><li>The number of non-trailing-axis elements equals the number of non-trailing-axis elements of gradY.</li><li>Cannot be an empty tensor on its own: it can be an empty tensor only when gradY is an empty tensor, in which case the API returns directly with success; otherwise 161002 is returned.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -296,7 +296,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>groupIndexOptional (aclTensor*)</td>
       <td>Input (optional)</td>
       <td>GroupIndex tensor for dynamic kernel allocation.</td>
-      <td><ul><li>shape=[G], G > 0.</li><li>The data type is INT64.</li></ul></td>
+      <td><ul><li>shape=[G], G > 0.</li><li>The data type is INT64.</li><li>Empty tensor is not supported. 161002 is returned when the number of elements is 0.</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1 ([G])</td>
@@ -316,7 +316,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>gradXOut (aclTensor*)</td>
       <td>Output</td>
       <td>Input gradient tensor.</td>
-      <td><ul><li>shape=[..., 2H]. The commonly used shapes are [T, 2H] or [B, S, 2H], consistent with x.</li></ul></td>
+      <td><ul><li>shape=[..., 2H]. The commonly used shapes are [T, 2H] or [B, S, 2H], consistent with x.</li><li>Cannot be an empty tensor on its own: it can be an empty tensor only when gradY is an empty tensor (x is an empty tensor as well), in which case the API returns directly with success without writing data; otherwise 161002 is returned.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -326,7 +326,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>gradWeightOutOptional (aclTensor*)</td>
       <td>Output (optional)</td>
       <td>Weight gradient tensor.</td>
-      <td><ul><li>Output when weightOptional and yOriginOptional are provided together.</li><li>The shape is consistent with weightOptional.</li></ul></td>
+      <td><ul><li>Must be a non-null pointer and is output whenever weightOptional is non-null, regardless of whether yOriginOptional is provided; otherwise 161001 is returned. When weightOptional is nullptr, it must be nullptr; otherwise 161002 is returned.</li><li>The shape is consistent with weightOptional.</li><li>Cannot be an empty tensor on its own: it can be an empty tensor only when gradY is an empty tensor, in which case the API returns directly with success without writing data; otherwise 161002 is returned. Pointer checks are performed before the empty-tensor check, so an empty gradY does not waive the pointer constraints.</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>Same as weightOptional</td>
@@ -374,14 +374,23 @@ aclnnStatus aclnnSwigluGroupGrad(
   </thead>
   <tbody>
     <tr>
-      <td>ACLNN_ERR_PARAM_NULLPTR</td>
-      <td>161001</td>
+      <td rowspan="2">ACLNN_ERR_PARAM_NULLPTR</td>
+      <td rowspan="2">161001</td>
       <td>The required parameters gradY, x, and gradXOut are nullptr.</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td>weightOptional is non-null while gradWeightOutOptional is nullptr.</td>
+    </tr>
+    <tr>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>clampLimit does not satisfy -1.0 or greater than 0.0 (including NaN and 0.0).</td>
+    </tr>
+    <tr>
+      <td>yOriginOptional is non-null while weightOptional is nullptr.</td>
+    </tr>
+    <tr>
+      <td>weightOptional is nullptr while gradWeightOutOptional is non-null.</td>
     </tr>
     <tr>
       <td>The last dimension of x is not equal to twice the last dimension of gradY.</td>
@@ -426,7 +435,8 @@ aclnnStatus aclnnSwigluGroupGrad(
 - H must be greater than 0.
 - The last dimension of x must be an even number (2H). The last dimension of gradY is H, which is half of the last dimension of x.
 - The trailing axes of gradY and x satisfy x.shape[-1] == 2 * gradY.shape[-1], and the total numbers of non-trailing axis elements are equal.
-- weightOptional and yOriginOptional must be provided together or left empty together; the number of elements in weightOptional is equal to the number of non-trailing axis elements in gradY; the last dimension of yOriginOptional is the same as that of gradY, and the number of non-trailing axis elements is equal to that of gradY.
+- weightOptional can be provided alone, in which case both gradX and gradWeight are computed and gradWeightOutOptional must be a non-null pointer; yOriginOptional can only be provided together with weightOptional and does not affect whether gradWeight is output; the number of elements in weightOptional is equal to the number of non-trailing axis elements in gradY; the last dimension of yOriginOptional is the same as that of gradY, and the number of non-trailing axis elements is equal to that of gradY.
+- Pointer and shape checks are performed before the empty-tensor early return: when gradY is an empty tensor, the pointer constraints among weightOptional, yOriginOptional, and gradWeightOutOptional (161001/161002) still take effect. The API returns directly with success without writing data only after all checks pass.
 - When groupIndexOptional is non-empty, it must be a 1-D non-empty tensor.
 - gradY, x, yOriginOptional, and gradXOut must have the same data type (FLOAT, FLOAT16, or BFLOAT16).
 - weightOptional and gradWeightOutOptional must be of the FLOAT type.

@@ -36,7 +36,8 @@ extern "C" {
  * @param [in] gradY: 上游梯度，shape (T, H)或(B, S, H)，dtype BF16/FP16/FP32。
  * @param [in] x: 前向输入，shape (T, 2H)或(B, S, 2H)，dtype 同gradY。
  * @param [in] weightOptional: 可选输入，MoE top-k路由权重，shape (T, 1)或(B, S, 1)，dtype FP32。
- *           可单独提供，此时仅参与gradX计算；仅当同时提供yOriginOptional时计算gradWeight。
+ *           可单独提供，此时同时计算gradX与gradWeight（未提供yOriginOptional时由x重算前向激活值）；
+ *           提供时gradWeightOutOptional必须传入非空指针。
  * @param [in] yOriginOptional: 可选输入，前向激活值SiLU(g̃)·ũ（未乘weight），shape (T, H)或(B, S, H)，dtype 同gradY；
  *           仅当同时提供weightOptional时才能传入，用于计算gradWeight。
  * @param [in] groupIndexOptional: 可选输入，各分组token数量，shape (G,)，G > 0，dtype INT64。支持空指针。

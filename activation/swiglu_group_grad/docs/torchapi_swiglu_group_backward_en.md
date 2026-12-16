@@ -57,7 +57,7 @@
   du = grad\_output \cdot f \cdot w_t \cdot I(−c < u < c) \cdot m_r
   $$
 
-  `dg` and `du` are concatenated along the last dimension to form the return value `grad_x`; `grad_weight` is obtained by summing `grad_output` and `y_origin` over the hidden dimension (`y_origin` is the forward output that includes `w_t`, consistent with the definition of the underlying `aclnnSwigluGroupGrad`):
+  `dg` and `du` are concatenated along the last dimension to form the return value `grad_x`; `grad_weight` is obtained by summing `grad_output` and `y_origin` over the hidden dimension (`y_origin` is the forward activation value `SiLU(g̃)·ũ` without `w_t`, consistent with the definition of the underlying `aclnnSwigluGroupGrad`):
 
   $$
   grad\_weight = \Sigma(grad\_output \cdot y\_origin) \text{ along hidden dim}
@@ -86,7 +86,7 @@ torch.ops.cann_ops_nn.swiglu_group_backward(
 | `grad_output`| Tensor | Required | Upstream gradient. | `torch.float16`, `torch.bfloat16`, `torch.float32`| 1-8 dimensions |
 | `x`| Tensor | Required | Forward input, containing the gate and up branches. | `torch.float16`, `torch.bfloat16`, `torch.float32`| 1-8 dimensions; the last dimension is `2 * grad_output.shape[-1]`.|
 | `weight`| Tensor | Optional | MoE top-k routing weights. Defaults to all ones. | `torch.float32`| The number of elements equals the number of elements in `grad_output` excluding the last dimension. |
-| `y_origin`| Tensor | Optional | Forward output y. When weight is provided, y has already been multiplied by the weight. | Same as `grad_output` | The last dimension is the same as `grad_output`; the number of elements in non-last dimensions equals that of `grad_output`. |
+| `y_origin`| Tensor | Optional | Forward activation value `SiLU(g̃)·ũ`, which is not multiplied by weight. In automatic backward, when weight requires gradients, the forward result generated with `weight=None` is used. | Same as `grad_output` | The last dimension is the same as `grad_output`; the number of elements in non-last dimensions equals that of `grad_output`. |
 | `group_index`| Tensor | Optional | Token count index of each group. Defaults to all rows being valid. | `torch.int64`| One-dimensional |
 | `clamp_limit`| float | Optional | Clamp limit. The default `-1.0` indicates no clamping. Must be greater than 0 when enabled. | - | - |
 
@@ -95,13 +95,13 @@ torch.ops.cann_ops_nn.swiglu_group_backward(
 | Parameter | Type | Description | Data Type | Dimensions (Shape) |
 | --- | --- | --- | --- | --- |
 |`grad_x`| Tensor | Gradient of x. | Same as `grad_output` | Same as `x` |
-| `grad_weight`| Tensor | Gradient of weight, returned only when both weight and y_origin are provided. | `torch.float32`| Same as `weight` |
+| `grad_weight`| Tensor | Gradient of weight, returned when weight is provided (regardless of whether y_origin is provided); otherwise `None`. | `torch.float32`| Same as `weight` |
 
 ## Constraints
 
 - This API can be called in single-operator mode and TorchAir graph mode.
 - `grad_output`, `x`, `weight`, `y_origin`, and `group_index` must all be NPU tensors; optional tensors can be set to `None`.
-- `weight` and `y_origin` must be provided together or left empty together.
+- `weight` can be provided alone, in which case both `grad_x` and `grad_weight` are computed; `y_origin` can only be provided together with `weight` and does not affect whether `grad_weight` is returned.
 - The total number of elements in the non-tail axes of `grad_output` equals that of `x`, and `x.shape[-1]` must equal `2 * grad_output.shape[-1]`.
 - When `group_index` is not empty, it must be a 1-D non-empty tensor (G > 0).
 - `clamp_limit` must be `-1.0` or greater than `0.0`; `-1.0` indicates no clamping.
@@ -123,7 +123,7 @@ Deterministic computation is supported by default.
   # grad_output: upstream gradient, shape (8, 128); x: forward input, last dimension must be 2 * 128=256 (first 128 columns are gate, last 128 columns are up)
   grad_output = torch.randn(8, 128, dtype=torch.float16).npu()
   x = torch.randn(8, 256, dtype=torch.float16).npu()
-  # weight: MoE routing weight, shape (8, 1), one scalar per row; y_origin: forward output, must have the same shape as grad_output and already multiplied by weight (random numbers here are for illustration only)
+  # weight: MoE routing weight, shape (8, 1), one scalar per row; y_origin: forward activation value not multiplied by weight, must have the same shape as grad_output (random numbers here are for illustration only)
   weight = torch.ones(8, 1, dtype=torch.float32).npu()
   y_origin = torch.randn(8, 128, dtype=torch.float16).npu()
   # group_index: number of tokens in each group, [8] indicates a single group with all 8 rows valid

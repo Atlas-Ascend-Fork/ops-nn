@@ -33,7 +33,7 @@
 
   其中I为开区间指示函数（边界值时mask=0），trunc为group_index各分组token数之和，m_r为group_index mask（即I(t < trunc)），w_t为weight的broadcast。
 
-  **约束**：weight可单独提供，此时仅参与grad_x计算；y_origin仅可在提供weight时传入，仅在同时提供weight和y_origin时计算grad_weight。
+  **约束**：weight可单独提供，此时同时参与grad_x计算并计算grad_weight（未提供y_origin时由x重算y_origin）；y_origin仅可在提供weight时传入，不影响是否计算grad_weight。
 
   grad_x拼回：gradX[..., :H] = dg，gradX[..., H:] = du。
 
@@ -109,7 +109,7 @@
     <tr>
       <td>grad_weight</td>
       <td>可选输出</td>
-      <td>weight的梯度，shape与weight相同，dtype FP32。仅同时提供weight和y_origin时输出。</td>
+      <td>weight的梯度，shape与weight相同，dtype FP32。提供weight时输出（与是否提供y_origin无关），未提供weight时不输出。</td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
@@ -120,7 +120,7 @@
 - H > 0
 - x.shape[-1] = 2 × H（grad_y.shape[-1]）
 - grad_y 与 x 的尾轴满足 x.shape[-1] == 2 * grad_y.shape[-1]，非尾轴元素总数相等
-- weight可单独提供，此时仅参与grad_x计算，不计算grad_weight
+- weight可单独提供，此时同时参与grad_x计算并计算grad_weight
 - y_origin仅可在提供weight时传入，用于计算grad_weight
 - clamp_limit 默认值 -1.0，传入 -1.0 表示不进行截断，启用截断时必须传入大于 0 的值
 - group_index 非空时必须是一维非空 Tensor（G > 0）
