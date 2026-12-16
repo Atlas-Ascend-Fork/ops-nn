@@ -24,12 +24,10 @@
 #include "op_common/log/log.h"
 #include "op_common/op_host/util/platform_util.h"
 #include "util/math_util.h"
+#include "scatter_elements_v2_base_tiling.h"
 #include "../../../sort_lib/op_host/arch35/sort_lib_tiling.h"
 
 namespace optiling {
-using Ops::NN::Optiling::TilingBaseClass;
-constexpr int16_t TILING_ARRAY_LEN = 7;
-
 BEGIN_TILING_DATA_DEF(ScatterElementsV2SmallShapeTilingData)
 TILING_DATA_FIELD_DEF(uint32_t, allAxis);
 TILING_DATA_FIELD_DEF(uint32_t, rank);
@@ -106,28 +104,20 @@ END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(ScatterElementsV2, ScatterElementsV2AscTilingData)
 
-class ScatterElementsV2AscTiling : public TilingBaseClass {
+class ScatterElementsV2AscTiling : public ScatterElementsV2Arch35BaseTiling {
 public:
-    explicit ScatterElementsV2AscTiling(gert::TilingContext* context) : TilingBaseClass(context) {}
+    explicit ScatterElementsV2AscTiling(gert::TilingContext* context) : ScatterElementsV2Arch35BaseTiling(context) {}
     bool IsSingleCoreSort() const { return isSortDeterm_ && sortR_.isSingleCore == 1; }
 
 protected:
     bool IsCapable() override;
     ge::graphStatus GetShapeAttrsInfo() override;
-    ge::graphStatus GetPlatformInfo() override;
     ge::graphStatus DoOpTiling() override;
     ge::graphStatus DoLibApiTiling() override;
     uint64_t GetTilingKey() const override;
     ge::graphStatus GetWorkspaceSize() override;
     ge::graphStatus PostTiling() override;
     void DumpTilingInfo() override;
-    ge::graphStatus CheckInputDtype();
-    ge::graphStatus CheckInputShape();
-    ge::graphStatus CheckXDtype(const ge::DataType dtype);
-    bool CompareShape(const gert::Shape& shape1, const gert::Shape& shape2, int16_t dim = -1);
-    void ComputeShape(const gert::Shape& dataShape, const gert::Shape& indicesShape, const gert::Shape& updatesShape);
-    uint64_t GetStride(const std::vector<uint64_t>& shapeList, int16_t start);
-    void ComputeStride();
     void GetCastTypeSize();
     void CombineIndicesAxis();
     uint32_t GetMaxSortTmpBuf(int64_t sortDim);
@@ -142,20 +132,11 @@ protected:
     void ComputeSmallShapeLaunch();
 
 private:
-    int16_t dim_ = 0;
-    int16_t rank_ = 1;
-    int64_t platformUbSize_ = 0;
     int64_t ubSize_ = 0;
     int64_t globalSortLocalMemorySize_ = 0;
-    int64_t totalCoreNum_ = 0;
     int64_t usedCoreNum_ = 0;
     int64_t smallShapeThreadNum_ = 0;
     int64_t loopLength_ = 0;
-    int64_t allAxis_ = 1;
-    int64_t dataAxis_ = 1;
-    int64_t updatesAxis_ = 1;
-    bool isScalarUpdates_ = false;
-    bool indicesUpdatesSameShape_ = false;
     bool enableAdaptiveReduce_ = false;
     int64_t castTypeSize_ = 0;
     int64_t isDeterministic_ = 0;     // 局部确定性模板准入（none，或 add 且为浮点类型）
@@ -171,19 +152,12 @@ private:
     int64_t baseA_ = 1;
     int64_t indicesTypeSize_ = 0;
     int64_t ubBlockSize_ = 0;
-    uint64_t reduction_ = 0;
-    uint64_t typeSize_ = 0;
-    uint64_t tilingKey_ = 0;
     uint32_t sortSharedBufSize_ = 0;
     // === 排序模板 host 侧内部状态 ===
     bool isSortDeterm_ = false;                // 排序模板启用标志（准入通过且 SortLib tiling 成功）
-    int32_t shapeMode_ = 0;                    // 0=SAME, 1=SUBSET
     ge::DataType keyDtype_ = ge::DT_UNDEFINED; // Sort key dtype
     int32_t countMode_ = 0;                    // 0=uint32, 1=int64 计数
     int64_t indicesTotalNum_ = 0;              // 索引总数（排序模板切核依据）
-    std::vector<uint64_t> dataShapeVec_;       // 原始 data 各维大小（SUBSET/size 判定用）
-    std::vector<uint64_t> indicesShapeVec_;    // 原始 indices 各维大小
-    std::vector<uint64_t> updatesShapeVec_;    // 原始 updates 各维大小
     int64_t keySize_ = 0;                      // Sort key 字节宽 2/4/8
     int64_t permSize_ = 4;                     // Sort perm 字节宽 4=int32 / 8=int64
     int64_t sortUsedCoreNum_ = 0;              // 排序模板实际用核数（SortLib coreNumNeed）
@@ -194,15 +168,6 @@ private:
     uint64_t wsSrcPosOff_ = 0;
     uint64_t wsUserSize_ = 0;         // 排序模板 userWs 总字节（GetWorkspaceSize 叠加）
     SortLib::SortTilingResult sortR_; // SortLib tiling 结果缓存（供 GetWorkspaceSize/PostTiling 读）
-    std::vector<uint64_t> dataCurSize_;
-    std::vector<uint64_t> indicesCurSize_;
-    std::vector<uint64_t> updatesCurSize_;
-    uint64_t dataStride_[TILING_ARRAY_LEN] = {1, 1, 1, 1, 1, 1, 1};
-    uint64_t indicesStride_[TILING_ARRAY_LEN] = {1, 1, 1, 1, 1, 1, 1};
-    uint64_t updatesStride_[TILING_ARRAY_LEN] = {1, 1, 1, 1, 1, 1, 1};
-
-    ge::DataType dtype_ = ge::DT_UNDEFINED;
-    ge::DataType indicesDtype_ = ge::DT_UNDEFINED;
     ScatterElementsV2AscTilingData tilingData_;
 };
 } // namespace optiling

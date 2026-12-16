@@ -13,6 +13,16 @@
 #include "../scatter_elements_v2/arch35/scatter_elements_v2_deterministic.h"
 #include "../scatter_elements_v2/arch35/scatter_elements_v2_small_shape.h"
 #include "../scatter_elements_v2/arch35/scatter_elements_with_sorted.h"
+#if (TILING_KEY_VAR == 5001002 && ORIG_DTYPE_INDICES == DT_INT64 &&                                   \
+     (ORIG_DTYPE_DATA == DT_BF16 || ORIG_DTYPE_DATA == DT_FLOAT16 || ORIG_DTYPE_DATA == DT_INT16)) || \
+    (TILING_KEY_VAR == 5000002 && ORIG_DTYPE_INDICES == DT_INT32 &&                                   \
+     (ORIG_DTYPE_DATA == DT_BF16 || ORIG_DTYPE_DATA == DT_FLOAT16 || ORIG_DTYPE_DATA == DT_INT16)) || \
+    (TILING_KEY_VAR == 5000001 && ORIG_DTYPE_INDICES == DT_INT32 &&                                   \
+     (ORIG_DTYPE_DATA == DT_INT8 || ORIG_DTYPE_DATA == DT_UINT8)) ||                                  \
+    (TILING_KEY_VAR == 5000004 && ORIG_DTYPE_INDICES == DT_INT32 && ORIG_DTYPE_DATA == DT_FLOAT) ||   \
+    (TILING_KEY_VAR == 5001004 && ORIG_DTYPE_INDICES == DT_INT64 && ORIG_DTYPE_DATA == DT_FLOAT)
+#include "../scatter_elements_v2/arch35/scatter_elements_v2_bucket.h"
+#endif
 
 namespace {
 using namespace ScatterElements;
@@ -110,6 +120,14 @@ extern "C" __global__ __aicore__ void scatter_elements(GM_ADDR data, GM_ADDR ind
 {
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIV_1_0);
     TILING_KEY_IS(SCATTER_COPY_ONLY);
+#if (ORIG_DTYPE_INDICES == DT_INT64 &&                                                                \
+     (ORIG_DTYPE_DATA == DT_BF16 || ORIG_DTYPE_DATA == DT_FLOAT16 || ORIG_DTYPE_DATA == DT_INT16)) || \
+    (ORIG_DTYPE_INDICES == DT_INT32 &&                                                                \
+     (ORIG_DTYPE_DATA == DT_BF16 || ORIG_DTYPE_DATA == DT_FLOAT16 || ORIG_DTYPE_DATA == DT_INT16 ||   \
+      ORIG_DTYPE_DATA == DT_INT8 || ORIG_DTYPE_DATA == DT_UINT8)) ||                                  \
+    ((ORIG_DTYPE_INDICES == DT_INT32 || ORIG_DTYPE_INDICES == DT_INT64) && ORIG_DTYPE_DATA == DT_FLOAT)
+    TILING_KEY_IS(SCATTER_KEY(5, 0, SCATTER_INDEX, 0, SCATTER_WIDTH));
+#endif
     TILING_KEY_IS(SCATTER_KEY(3, 0, SCATTER_INDEX, 0, SCATTER_WIDTH));
     TILING_KEY_IS(SCATTER_KEY(1, 0, SCATTER_INDEX, 0, SCATTER_WIDTH));
     TILING_KEY_IS(SCATTER_KEY(1, 1, SCATTER_INDEX, 0, SCATTER_WIDTH));
@@ -145,6 +163,13 @@ extern "C" __global__ __aicore__ void scatter_elements(GM_ADDR data, GM_ADDR ind
     GET_TILING_DATA_WITH_STRUCT(ScatterElementsV2SmallShapeTilingData, smallTiling, tiling);
     CopyScatterInput(pipe, data, y, smallTiling.dataBytes, true);
     LaunchScatterSmallShapeNone<Payload, Index>(y, indices, updates, &smallTiling, tiling);
+#elif TILING_KEY_VAR / 1000000 == 5
+    GET_TILING_DATA_WITH_STRUCT(ScatterElementsV2BucketTilingData, bucketTiling, tiling);
+    CopyScatterInput(pipe, data, y, static_cast<uint64_t>(bucketTiling.varSize) * sizeof(Data), true);
+    using BucketValueT = ScatterBucket::BucketValueBits<Data>;
+    ScatterBucket::KernelScatterElementsBucket<BucketValueT, Index> op(&bucketTiling, &pipe);
+    op.Init(y, indices, updates, userWorkspace);
+    op.Process();
 #else
     GET_TILING_DATA_WITH_STRUCT(ScatterElementsV2AscTilingData, computeTiling, tiling);
     CopyScatterInput(pipe, data, y, static_cast<uint64_t>(computeTiling.dataAxis) * sizeof(Data), true);

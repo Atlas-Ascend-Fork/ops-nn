@@ -11,6 +11,7 @@
 #include <algorithm>
 #include "../../../scatter_elements_v2/op_host/arch35/scatter_elements_v2_asc_tiling.h"
 #include "../../../scatter_elements_v2/op_host/arch35/scatter_elements_v2_base_tiling.h"
+#include "../../../scatter_elements_v2/op_host/arch35/scatter_elements_v2_bucket_tiling.h"
 
 namespace optiling {
 ge::graphStatus TilingArch35PrepareForScatterElementsV2(gert::TilingParseContext* context);
@@ -29,6 +30,11 @@ REGISTER_TILING_DATA_CLASS(ScatterElements_3001001, ScatterElementsV2SmallShapeT
 REGISTER_TILING_DATA_CLASS(ScatterElements_3001002, ScatterElementsV2SmallShapeTilingData)
 REGISTER_TILING_DATA_CLASS(ScatterElements_3001004, ScatterElementsV2SmallShapeTilingData)
 REGISTER_TILING_DATA_CLASS(ScatterElements_3001008, ScatterElementsV2SmallShapeTilingData)
+REGISTER_TILING_DATA_CLASS(ScatterElements_5000001, ScatterElementsV2BucketTilingData)
+REGISTER_TILING_DATA_CLASS(ScatterElements_5000002, ScatterElementsV2BucketTilingData)
+REGISTER_TILING_DATA_CLASS(ScatterElements_5001002, ScatterElementsV2BucketTilingData)
+REGISTER_TILING_DATA_CLASS(ScatterElements_5000004, ScatterElementsV2BucketTilingData)
+REGISTER_TILING_DATA_CLASS(ScatterElements_5001004, ScatterElementsV2BucketTilingData)
 
 static ge::graphStatus TilingScatterElements(gert::TilingContext* context)
 {
@@ -124,8 +130,19 @@ static ge::graphStatus TilingScatterElements(gert::TilingContext* context)
         return context->SetDynUBufSize(COPY_BYTES_PER_CORE);
     }
 
+    ScatterElementsV2BucketTiling bucketTiling(context);
+    auto status = bucketTiling.DoTiling();
+    if (status != ge::GRAPH_PARAM_INVALID) {
+        if (status != ge::GRAPH_SUCCESS) {
+            return status;
+        }
+        const int64_t blockDim = std::max<int64_t>(context->GetBlockDim(), copyCores);
+        context->SetBlockDim(blockDim);
+        return context->SetDynUBufSize(std::max(context->GetDynUBufSize(), COPY_BYTES_PER_CORE));
+    }
+
     ScatterElementsV2AscTiling tiling(context);
-    auto status = tiling.DoTiling();
+    status = tiling.DoTiling();
     if (status != ge::GRAPH_SUCCESS) {
         return status;
     }

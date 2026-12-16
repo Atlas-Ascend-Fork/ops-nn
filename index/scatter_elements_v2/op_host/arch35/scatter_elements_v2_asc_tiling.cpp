@@ -18,33 +18,20 @@
 #include <vector>
 #include "register/op_def_registry.h"
 #include "tiling/tiling_api.h"
-#include "platform/platform_info.h"
-#include "tiling/platform/platform_ascendc.h"
 #include "error_util.h"
 #include "scatter_elements_v2_base_tiling.h"
 
 using namespace AscendC;
 namespace optiling {
-constexpr int64_t DATA_IDX = 0;
-constexpr int64_t INDICES_IDX = 1;
-constexpr int64_t UPDATES_IDX = 2;
-constexpr int64_t ATTR_AXIS_IDX = 0;
-constexpr int64_t ATTR_REDUCTION_IDX = 1;
-
-constexpr uint64_t REDUCTION_NONE = 0;
-constexpr uint64_t REDUCTION_ADD = 1;
-constexpr uint64_t REDUCTION_MUL = 2;
+constexpr int32_t FALLBACK_TILING_PRIORITY = 100;
 
 constexpr int64_t DB_BUFFER = 1;
 constexpr int64_t ACTIVE_NODES_NUM = 2;
 constexpr int64_t GM_ALIGN = 512;
 constexpr int64_t NON_DETERM_UB_MAX_SIZE = 65536; // 64K
 constexpr int64_t MAX_THREAD_NUM = 512;
-constexpr int64_t MAX_INT32_NUM = 2147483647;
-constexpr int64_t MAX_INT16_NUM = 32767;              // int16 key 上限(keySize 分档阈值)
-constexpr int64_t NON_DETERM_DCACHE_SIZE = 131072;    // 128K
-constexpr int64_t DETERM_DCACHE_SIZE = 32768;         // 32K
-constexpr int64_t ASCENDC_TOOLS_WORKSPACE = 16777216; // 16M
+constexpr int64_t MAX_INT16_NUM = 32767;           // int16 key 上限(keySize 分档阈值)
+constexpr int64_t NON_DETERM_DCACHE_SIZE = 131072; // 128K
 constexpr int64_t DETERM_DB_BUFFER = 2;
 constexpr int64_t BASE_A_MIN_BYTES = 32;
 constexpr int64_t ADAPTIVE_REDUCE_MIN_S = 32;
@@ -58,7 +45,6 @@ constexpr int64_t SMALL_SHAPE_SIMT_LANES = 64;
 constexpr int64_t SMALL_SHAPE_MAX_UPDATES = 8192;
 constexpr int16_t SMALL_SHAPE_MAX_RANK = 8;
 constexpr int64_t SMALL_SHAPE_LOW_RANK_MAX_THREADS = 1024;
-constexpr int64_t SIMT_UB_RES_SIZE = 640;
 constexpr uint32_t MAX_SORT_SPACE = 10240;
 constexpr int64_t PHASE_THREAD_NUM = 1024; // Phase1/Phase3 每核 stride-loop 粒度（按索引总数切核）
 constexpr int64_t SORT_ADMIT_MID_OUTER_RATIO = 50;
@@ -69,21 +55,11 @@ constexpr int64_t STATIC_UB_ESTIMATE = 512; // WithSorted SIMT strides/参数缓
 constexpr uint64_t SCAC_ELE_DETERM_KEY_BASE = 1000000; // 确定性模板前缀基值（1xxxxxx）
 constexpr uint64_t SCAC_ELE_SORT_KEY_PREFIX = 1000000; // 排序模板前缀提升步长（1xxxxxx → 2xxxxxx）
 
-static const std::set<ge::DataType> SCAT_ELE_NONE_DTYPE = {ge::DT_FLOAT,  ge::DT_FLOAT16, ge::DT_BF16, ge::DT_INT64,
-                                                           ge::DT_INT32,  ge::DT_INT16,   ge::DT_INT8, ge::DT_UINT8,
-                                                           ge::DT_DOUBLE, ge::DT_BOOL};
-static const std::set<ge::DataType> SCAT_ELE_ADD_DTYPE = {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16,
-                                                          ge::DT_INT64, ge::DT_INT32,   ge::DT_INT16,
-                                                          ge::DT_INT8,  ge::DT_UINT8,   ge::DT_BOOL};
 static const std::set<ge::DataType> SCAT_ELE_ADD_DETERM_DTYPE = {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16};
 // 排序模板（WithSorted / tilingKey 前缀 2xxxxxx）add 的 dtype 白名单：在 FP16/FP32/BF16 基础上
 // 放宽到 int8/int16/int32
 static const std::set<ge::DataType> SCAT_ELE_SORT_DETERM_DTYPE = {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16,
                                                                   ge::DT_INT8,  ge::DT_INT16,   ge::DT_INT32};
-static const std::set<ge::DataType> SCAT_ELE_MUL_DTYPE = {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16, ge::DT_INT64,
-                                                          ge::DT_INT32, ge::DT_INT16,   ge::DT_INT8, ge::DT_UINT8};
-
-static const std::map<std::string, uint64_t> SCAT_ELE_REDUCTION = {{"none", 0}, {"add", 1}, {"mul", 2}};
 
 template <typename T>
 static std::string ToString(const T* value, size_t size)
@@ -105,79 +81,23 @@ static int64_t WithSortedAlignUp128(int64_t value)
 
 bool ScatterElementsV2AscTiling::IsCapable() { return true; }
 
-ge::graphStatus ScatterElementsV2AscTiling::GetPlatformInfo()
-{
-    auto compileInfo = reinterpret_cast<const ScatterElementsV2CompileInfoArch35*>(context_->GetCompileInfo());
-    OP_CHECK_IF(compileInfo == nullptr, OP_LOGE(context_, "Missing compile information"), return ge::GRAPH_FAILED);
-    totalCoreNum_ = compileInfo->totalCoreNum;
-    platformUbSize_ = static_cast<int64_t>(compileInfo->ubSizePlatForm);
-    if (platformUbSize_ <= DETERM_DCACHE_SIZE) {
-        OP_LOGE(context_, "Platform UB size %ld must exceed deterministic DCache size %ld", platformUbSize_,
-                static_cast<int64_t>(DETERM_DCACHE_SIZE));
-        return ge::GRAPH_FAILED;
-    }
-    return ge::GRAPH_SUCCESS;
-}
-
 ge::graphStatus ScatterElementsV2AscTiling::GetShapeAttrsInfo()
 {
-    auto const attrs = context_->GetAttrs();
-    OP_CHECK_IF(attrs == nullptr, OP_LOGE(context_, "Missing runtime attributes"), return ge::GRAPH_FAILED);
-    auto axis = attrs->GetAttrPointer<int64_t>(ATTR_AXIS_IDX);
-    OP_CHECK_IF(axis == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "axis"), return ge::GRAPH_FAILED);
-    int64_t dim = static_cast<int64_t>(*axis);
-
-    auto dataShapePtr = context_->GetInputShape(DATA_IDX);
-    OP_CHECK_IF(dataShapePtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "data"),
-                return ge::GRAPH_FAILED);
-    auto dataShape = dataShapePtr->GetStorageShape();
-    rank_ = static_cast<int16_t>(dataShape.GetDimNum());
-
-    int16_t dimMax = std::max(-1 * rank_, rank_ - 1);
-    int16_t dimMin = std::min(-1 * rank_, rank_ - 1);
-    if (dim > dimMax || dim < dimMin) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "axis", std::to_string(dim).c_str(),
-                                              "axis must be in range[-rank, rank-1]");
-        return ge::GRAPH_FAILED;
-    }
-
-    dim_ = dim < 0 ? static_cast<int16_t>(dim) + rank_ : static_cast<int16_t>(dim);
-
-    const char* reduction = attrs->GetAttrPointer<char>(ATTR_REDUCTION_IDX);
-    OP_CHECK_IF(reduction == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "reduction"),
-                return ge::GRAPH_FAILED);
-    std::string reductionStr = reduction;
-    auto it = SCAT_ELE_REDUCTION.find(reductionStr);
-    bool reductionInValid = it == SCAT_ELE_REDUCTION.end();
-    if (reductionInValid) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "reduction", reductionStr.c_str(),
-                                              "reduction must be in [none, add, mul]");
-        return ge::GRAPH_FAILED;
-    }
-    reduction_ = it->second;
-
-    if (CheckInputDtype() != ge::GRAPH_SUCCESS) {
-        return ge::GRAPH_FAILED;
-    }
-
-    if (CheckInputShape() != ge::GRAPH_SUCCESS) {
-        return ge::GRAPH_FAILED;
+    ge::graphStatus ret = ScatterElementsV2Arch35BaseTiling::GetShapeAttrsInfo();
+    if (ret != ge::GRAPH_SUCCESS) {
+        return ret;
     }
 
     bool isDetermDtype = (reduction_ == REDUCTION_NONE) ||
                          (reduction_ == REDUCTION_ADD &&
                           SCAT_ELE_ADD_DETERM_DTYPE.find(dtype_) != SCAT_ELE_ADD_DETERM_DTYPE.end());
-    if (!isScalarUpdates_ && context_->GetDeterministic() && isDetermDtype) {
+    if (!isScalarUpdates_ && isDeterministicRequested_ && isDetermDtype) {
         isDeterministic_ = 1;
     }
 
-    if (!isScalarUpdates_ && reduction_ == REDUCTION_ADD && dtype_ == ge::DT_INT64 && dataShape.GetDimNum() == 1 &&
-        dataAxis_ > 0 && allAxis_ > 0 && (allAxis_ - 1) / dataAxis_ >= INT64_LOCAL_ADD_REPEAT_RATIO) {
-        auto* platformInfo = context_->GetPlatformInfo();
-        if (platformInfo != nullptr &&
-            platform_ascendc::PlatformAscendC(platformInfo).GetCurNpuArch() == Ops::Base::DAV_3510) {
-            isDeterministic_ = 1;
-        }
+    if (!isScalarUpdates_ && reduction_ == REDUCTION_ADD && dtype_ == ge::DT_INT64 && origRank_ == 1 && dataAxis_ > 0 &&
+        allAxis_ > 0 && (allAxis_ - 1) / dataAxis_ >= INT64_LOCAL_ADD_REPEAT_RATIO) {
+        isDeterministic_ = 1;
     }
 
     // 全局排序模板 dtype/reduction 资格：none 支持所有合法 dtype，add 支持
@@ -185,7 +105,7 @@ ge::graphStatus ScatterElementsV2AscTiling::GetShapeAttrsInfo()
     bool isSortDetermDtype = (reduction_ == REDUCTION_NONE) ||
                              (reduction_ == REDUCTION_ADD &&
                               SCAT_ELE_SORT_DETERM_DTYPE.find(dtype_) != SCAT_ELE_SORT_DETERM_DTYPE.end());
-    if (!isScalarUpdates_ && context_->GetDeterministic() && isSortDetermDtype) {
+    if (!isScalarUpdates_ && isDeterministicRequested_ && isSortDetermDtype) {
         isSortDeterministic_ = 1;
     }
 
@@ -201,147 +121,6 @@ ge::graphStatus ScatterElementsV2AscTiling::GetShapeAttrsInfo()
     return ge::GRAPH_SUCCESS;
 }
 
-ge::graphStatus ScatterElementsV2AscTiling::CheckXDtype(const ge::DataType dtype)
-{
-    if (reduction_ == REDUCTION_NONE) {
-        if (SCAT_ELE_NONE_DTYPE.find(dtype) == SCAT_ELE_NONE_DTYPE.end()) {
-            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                context_->GetNodeName(), "data", std::to_string(static_cast<int32_t>(dtype)).c_str(),
-                "When reduction=none, dtype must be in [DT_FLOAT, DT_FLOAT16, DT_BF16, DT_INT64, DT_INT32, DT_INT16, "
-                "DT_INT8, DT_UINT8, DT_DOUBLE, DT_BOOL]");
-            return ge::GRAPH_FAILED;
-        }
-    } else if (reduction_ == REDUCTION_ADD) {
-        if (SCAT_ELE_ADD_DTYPE.find(dtype) == SCAT_ELE_ADD_DTYPE.end()) {
-            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "data",
-                                                  std::to_string(static_cast<int32_t>(dtype)).c_str(),
-                                                  "When reduction=add, dtype must be in [DT_FLOAT, DT_FLOAT16, "
-                                                  "DT_BF16, DT_INT64, DT_INT32, DT_INT16, DT_INT8, DT_UINT8, DT_BOOL]");
-            return ge::GRAPH_FAILED;
-        }
-    } else if (reduction_ == REDUCTION_MUL) {
-        if (SCAT_ELE_MUL_DTYPE.find(dtype) == SCAT_ELE_MUL_DTYPE.end()) {
-            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "data",
-                                                  std::to_string(static_cast<int32_t>(dtype)).c_str(),
-                                                  "When reduction=mul, dtype must be in [DT_FLOAT, DT_FLOAT16, "
-                                                  "DT_BF16, DT_INT64, DT_INT32, DT_INT16, DT_INT8, DT_UINT8]");
-            return ge::GRAPH_FAILED;
-        }
-    }
-    return ge::GRAPH_SUCCESS;
-}
-
-ge::graphStatus ScatterElementsV2AscTiling::CheckInputDtype()
-{
-    auto dataPtr = context_->GetInputDesc(DATA_IDX);
-    OP_CHECK_IF(dataPtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "data"),
-                return ge::GRAPH_FAILED);
-    dtype_ = dataPtr->GetDataType();
-    ge::graphStatus ret = CheckXDtype(dtype_);
-    if (ret != ge::GRAPH_SUCCESS) {
-        return ret;
-    }
-    typeSize_ = ge::GetSizeByDataType(dtype_);
-    if (typeSize_ <= 0) {
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "data",
-                                              std::to_string(static_cast<int32_t>(dtype_)).c_str(),
-                                              "dtype size is invalid");
-        return ge::GRAPH_FAILED;
-    }
-
-    auto indicesPtr = context_->GetInputDesc(INDICES_IDX);
-    OP_CHECK_IF(indicesPtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "indices"),
-                return ge::GRAPH_FAILED);
-    indicesDtype_ = indicesPtr->GetDataType();
-    bool dtypeInValid = indicesDtype_ != ge::DT_INT32 && indicesDtype_ != ge::DT_INT64;
-    if (dtypeInValid) {
-        OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "indices",
-                                  std::to_string(static_cast<int32_t>(indicesDtype_)).c_str(),
-                                  "indices dType must be in [DT_INT32, DT_INT64]");
-        return ge::GRAPH_FAILED;
-    }
-
-    auto updatesPtr = context_->GetInputDesc(UPDATES_IDX);
-    OP_CHECK_IF(updatesPtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "updates"),
-                return ge::GRAPH_FAILED);
-    auto updatesDtype = updatesPtr->GetDataType();
-    if (updatesDtype != dtype_) {
-        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
-            context_->GetNodeName(), "data, updates",
-            (std::to_string(static_cast<int32_t>(dtype_)) + ", " + std::to_string(static_cast<int32_t>(updatesDtype)))
-                .c_str(),
-            "data and updates must have the same dtype");
-        return ge::GRAPH_FAILED;
-    }
-    return ge::GRAPH_SUCCESS;
-}
-
-bool ScatterElementsV2AscTiling::CompareShape(const gert::Shape& shape1, const gert::Shape& shape2, int16_t dim)
-{
-    int16_t inputShapeSize = static_cast<int16_t>(shape1.GetDimNum());
-    for (int16_t i = 0; i < inputShapeSize; ++i) {
-        if (i != dim) {
-            if (shape1.GetDim(i) > shape2.GetDim(i)) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
-void ScatterElementsV2AscTiling::ComputeShape(const gert::Shape& dataShape, const gert::Shape& indicesShape,
-                                              const gert::Shape& updatesShape)
-{
-    int16_t inputShapeSize = static_cast<int16_t>(dataShape.GetDimNum());
-    int16_t j = inputShapeSize - 1;
-    for (; j >= 0; j--) {
-        if (dataShape.GetDim(j) != indicesShape.GetDim(j) || dataShape.GetDim(j) != updatesShape.GetDim(j)) {
-            break;
-        }
-    }
-
-    int16_t axisSame = j + 1;
-    int16_t combAxis = std::max(axisSame, static_cast<int16_t>(dim_ + 1));
-    for (int16_t i = 0; i < combAxis; ++i) {
-        dataCurSize_.push_back(static_cast<uint64_t>(dataShape.GetDim(i)));
-        indicesCurSize_.push_back(static_cast<uint64_t>(indicesShape.GetDim(i)));
-        updatesCurSize_.push_back(static_cast<uint64_t>(updatesShape.GetDim(i)));
-    }
-
-    if (combAxis <= rank_ - 1) {
-        uint64_t lastAxis = 1;
-        for (int16_t i = combAxis; i < rank_; ++i) {
-            lastAxis *= static_cast<uint64_t>(dataShape.GetDim(i));
-        }
-
-        dataCurSize_.push_back(lastAxis);
-        indicesCurSize_.push_back(lastAxis);
-        updatesCurSize_.push_back(lastAxis);
-        rank_ = combAxis + 1;
-    }
-}
-
-uint64_t ScatterElementsV2AscTiling::GetStride(const std::vector<uint64_t>& shapeList, int16_t start)
-{
-    if (start < 0 || start >= rank_) {
-        return 0;
-    }
-    uint64_t stride = 1;
-    for (int16_t i = start; i < rank_; ++i) {
-        stride *= shapeList[i];
-    }
-    return stride;
-}
-
-void ScatterElementsV2AscTiling::ComputeStride()
-{
-    for (int16_t i = 0; i < rank_ - 1; ++i) {
-        dataStride_[i] = GetStride(dataCurSize_, i + 1);
-        indicesStride_[i] = GetStride(indicesCurSize_, i + 1);
-        updatesStride_[i] = GetStride(updatesCurSize_, i + 1);
-    }
-}
-
 void ScatterElementsV2AscTiling::CombineIndicesAxis()
 {
     for (int16_t i = 0; i < dim_; ++i) {
@@ -354,88 +133,6 @@ void ScatterElementsV2AscTiling::CombineIndicesAxis()
         afterAxis_ *= indicesCurSize_[j];
     }
     return;
-}
-
-ge::graphStatus ScatterElementsV2AscTiling::CheckInputShape()
-{
-    const char* opName = context_->GetNodeName();
-    auto dataShapePtr = context_->GetInputShape(DATA_IDX);
-    OP_CHECK_IF(dataShapePtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "data"),
-                return ge::GRAPH_FAILED);
-    auto dataShape = dataShapePtr->GetStorageShape();
-    dataAxis_ = dataShape.GetShapeSize();
-
-    auto indicesShapePtr = context_->GetInputShape(INDICES_IDX);
-    OP_CHECK_IF(indicesShapePtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "indices"),
-                return ge::GRAPH_FAILED);
-    auto indicesShape = indicesShapePtr->GetStorageShape();
-    int16_t indicesDimNum = static_cast<int16_t>(indicesShape.GetDimNum());
-    allAxis_ = indicesShape.GetShapeSize();
-
-    auto updatesShapePtr = context_->GetInputShape(UPDATES_IDX);
-    OP_CHECK_IF(updatesShapePtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "updates"),
-                return ge::GRAPH_FAILED);
-    auto updatesShape = updatesShapePtr->GetStorageShape();
-    int16_t updatesDimNum = static_cast<int16_t>(updatesShape.GetDimNum());
-    updatesAxis_ = updatesShape.GetShapeSize();
-    isScalarUpdates_ = updatesAxis_ == 1;
-
-    if (indicesDimNum != rank_) {
-        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-            opName, "indices, data", (std::to_string(indicesDimNum) + ", " + std::to_string(rank_)).c_str(),
-            "indices and data must have the same rank");
-        return ge::GRAPH_FAILED;
-    }
-
-    if (!isScalarUpdates_ && indicesDimNum != updatesDimNum) {
-        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-            opName, "indices, updates", (std::to_string(indicesDimNum) + ", " + std::to_string(updatesDimNum)).c_str(),
-            "indices and updates must have the same rank");
-        return ge::GRAPH_FAILED;
-    }
-
-    if (!isScalarUpdates_ && !CompareShape(indicesShape, updatesShape)) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-            opName, "indices, updates",
-            (Ops::Base::ToString(indicesShape) + ", " + Ops::Base::ToString(updatesShape)).c_str(),
-            "Each dimension of indices must be less than or equal to the corresponding dimension of updates");
-        return ge::GRAPH_FAILED;
-    }
-
-    if (!CompareShape(indicesShape, dataShape, dim_)) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-            opName, "indices, data",
-            (Ops::Base::ToString(indicesShape) + ", " + Ops::Base::ToString(dataShape)).c_str(),
-            ("Each dimension of indices must be less than or equal to the corresponding dimension of data except "
-             "axis " +
-             std::to_string(dim_))
-                .c_str());
-        return ge::GRAPH_FAILED;
-    }
-
-    // Compare the original shapes before ComputeShape folds trailing axes.
-    indicesUpdatesSameShape_ = !isScalarUpdates_;
-    for (int16_t i = 0; indicesUpdatesSameShape_ && i < indicesDimNum; ++i) {
-        if (indicesShape.GetDim(i) != updatesShape.GetDim(i)) {
-            indicesUpdatesSameShape_ = false;
-            break;
-        }
-    }
-
-    // Coalescing uses the logical broadcast shape. The physical updates count
-    // remains one and never contributes an updates workspace in scalar mode.
-    ComputeShape(dataShape, indicesShape, isScalarUpdates_ ? indicesShape : updatesShape);
-    ComputeStride();
-
-    // shapeMode：逐维比较原始 storage shape，任一维 data != indices → SUBSET(1)
-    shapeMode_ = 0;
-    for (int16_t i = 0; i < rank_; ++i) {
-        if (dataShape.GetDim(i) != indicesShape.GetDim(i)) {
-            shapeMode_ = 1;
-            break;
-        }
-    }
-    return ge::GRAPH_SUCCESS;
 }
 
 void ScatterElementsV2AscTiling::GetCastTypeSize()
@@ -804,7 +501,7 @@ ge::graphStatus ScatterElementsV2AscTiling::DoLibApiTiling() { return ge::GRAPH_
 
 bool ScatterElementsV2AscTiling::CanUseSmallShapeFast() const
 {
-    return !isScalarUpdates_ && !context_->GetDeterministic() && reduction_ == REDUCTION_NONE && rank_ >= 1 &&
+    return !isScalarUpdates_ && !isDeterministicRequested_ && reduction_ == REDUCTION_NONE && rank_ >= 1 &&
            rank_ <= SMALL_SHAPE_MAX_RANK && allAxis_ > 0 && allAxis_ <= SMALL_SHAPE_MAX_UPDATES && dataAxis_ > 0 &&
            dataAxis_ <= MAX_INT32_NUM && updatesAxis_ > 0 && updatesAxis_ <= MAX_INT32_NUM;
 }
@@ -997,5 +694,5 @@ void ScatterElementsV2AscTiling::DumpTilingInfo()
     OP_LOGI(context_->GetNodeName(), "%s", info.str().c_str());
 }
 
-REGISTER_TILING_TEMPLATE("ScatterElementsV2", ScatterElementsV2AscTiling, 0);
+REGISTER_TILING_TEMPLATE("ScatterElementsV2", ScatterElementsV2AscTiling, FALLBACK_TILING_PRIORITY);
 } // namespace optiling

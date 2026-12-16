@@ -42,7 +42,7 @@ void RunWithSortedTilingCase(ge::DataType inputDtype, ge::DataType indicesDtype,
                              gert::StorageShape& indicesShape, int64_t axis, const std::string& reduction,
                              int32_t deterministic, WithSortedTilingResult& result,
                              gert::StorageShape* updates = nullptr, size_t tilingCapacity = 4096,
-                             int64_t coreCount = -1)
+                             int64_t coreCount = -1, const char* arch = "3510")
 {
     const std::string opType("ScatterElements");
     auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
@@ -61,7 +61,7 @@ void RunWithSortedTilingCase(ge::DataType inputDtype, ge::DataType indicesDtype,
     std::map<std::string, std::string> socInfos;
     std::map<std::string, std::string> aicoreSpec;
     std::map<std::string, std::string> intrinsics;
-    std::map<std::string, std::string> npuArch = {{"NpuArch", "3510"}};
+    std::map<std::string, std::string> npuArch = {{"NpuArch", arch}};
     GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
 
     fe::PlatFormInfos platformInfo;
@@ -138,6 +138,11 @@ void RunWithSortedTilingCase(ge::DataType inputDtype, ge::DataType indicesDtype,
     if (result.tilingKey / 1000000 == 3) {
         ASSERT_EQ(raw->GetDataSize(), 128U);
         result.copyDataElements = static_cast<uint64_t>(p64[15]) / ge::GetSizeByDataType(inputDtype);
+        return;
+    }
+    if (result.tilingKey / 1000000 == 5) {
+        ASSERT_EQ(raw->GetDataSize(), 40U);
+        result.copyDataElements = p32[1];
         return;
     }
     ASSERT_GE(raw->GetDataSize(), 47 * sizeof(int64_t));
@@ -411,6 +416,103 @@ TEST(ScatterElementsWithSortedTiling, RejectsShortCopyOnlyTilingBuffer)
     RunWithSortedTilingCase(ge::DT_FLOAT, ge::DT_INT32, dataShape, indicesShape, 0, "add", 1, result, nullptr,
                             shortCapacity);
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}
+
+TEST(ScatterElementsWithSortedTiling, Large1dNoneUsesBucketRoute)
+{
+    struct Case {
+        ge::DataType dtype;
+        ge::DataType indexType;
+        int64_t dataLen;
+        int64_t indexLen;
+        uint64_t expectedKey;
+    };
+    const Case cases[] = {
+        {ge::DT_BF16, ge::DT_INT64, 12966987, 12966987, 5001002UL},
+        {ge::DT_FLOAT16, ge::DT_INT64, 12966987, 12966987, 5001002UL},
+        {ge::DT_INT16, ge::DT_INT64, 12966987, 12966987, 5001002UL},
+        {ge::DT_BF16, ge::DT_INT32, 12966987, 12966987, 5000002UL},
+        {ge::DT_FLOAT16, ge::DT_INT32, 12966987, 12966987, 5000002UL},
+        {ge::DT_INT16, ge::DT_INT32, 12966987, 12966987, 5000002UL},
+        {ge::DT_INT8, ge::DT_INT32, 74484498, 74484492, 5000001UL},
+        {ge::DT_UINT8, ge::DT_INT32, 27415282, 27415279, 5000001UL},
+    };
+    for (const auto& c : cases) {
+        gert::StorageShape dataShape = {{c.dataLen}, {c.dataLen}};
+        gert::StorageShape indicesShape = {{c.indexLen}, {c.indexLen}};
+        WithSortedTilingResult result;
+        RunWithSortedTilingCase(c.dtype, c.indexType, dataShape, indicesShape, 0, "none", 0, result);
+        ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(result.tilingKey, c.expectedKey);
+        EXPECT_EQ(result.copyDataElements, static_cast<uint64_t>(c.dataLen));
+        EXPECT_EQ(result.workspaceSize, 48U << 20);
+        EXPECT_EQ(result.blockDim, 64U);
+        EXPECT_GE(result.localMemorySize, 16U * 1024);
+    }
+}
+
+TEST(ScatterElementsWithSortedTiling, BucketRouteOnOtherRegbaseArchitectures)
+{
+    gert::StorageShape data = {{12966988}, {12966988}};
+    gert::StorageShape indices = {{12966987}, {12966987}};
+    for (const char* arch : {"9201", "9202"}) {
+        SCOPED_TRACE(arch);
+        WithSortedTilingResult result;
+        RunWithSortedTilingCase(ge::DT_BF16, ge::DT_INT64, data, indices, 0, "none", 0, result, nullptr, 4096, 56,
+                                arch);
+        ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(result.tilingKey, 5001002U);
+        EXPECT_EQ(result.copyDataElements, 12966988U);
+        EXPECT_EQ(result.workspaceSize, 48U << 20);
+    }
+}
+
+TEST(ScatterElementsWithSortedTiling, RegisteredBucketTilingLayoutsDoNotConflictWithCopyOnly)
+{
+    auto copyOnly = optiling::CTilingDataClassFactory::GetInstance().CreateTilingDataInstance(
+        "ScatterElements_4000000");
+    ASSERT_NE(copyOnly, nullptr);
+    EXPECT_STREQ(copyOnly->GetTilingClassName(), "ScatterElementsCopyTilingData");
+
+    for (const char* name : {"ScatterElements_5000001", "ScatterElements_5000002", "ScatterElements_5001002",
+                             "ScatterElements_5000004", "ScatterElements_5001004"}) {
+        auto bucket = optiling::CTilingDataClassFactory::GetInstance().CreateTilingDataInstance(name);
+        ASSERT_NE(bucket, nullptr) << name;
+        EXPECT_STREQ(bucket->GetTilingClassName(), "ScatterElementsV2BucketTilingData");
+        EXPECT_EQ(bucket->GetDataSize(), 40U);
+    }
+}
+
+TEST(ScatterElementsWithSortedTiling, Fp32BucketCase10CopiesTheFullDestination)
+{
+    // #10's updates have an unused tail; V1 copies dataLen elements, not indexLen or updatesLen.
+    gert::StorageShape data({18821439}, {18821439});
+    gert::StorageShape indices({18821432}, {18821432});
+    gert::StorageShape updates({18821440}, {18821440});
+    for (const auto idxType : {ge::DT_INT32, ge::DT_INT64}) {
+        SCOPED_TRACE(testing::Message() << "index type " << idxType);
+        WithSortedTilingResult r;
+        ASSERT_NO_FATAL_FAILURE(
+            RunWithSortedTilingCase(ge::DT_FLOAT, idxType, data, indices, 0, "none", 0, r, &updates));
+        ASSERT_EQ(r.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(r.tilingKey, idxType == ge::DT_INT32 ? 5000004U : 5001004U);
+        EXPECT_EQ(r.copyDataElements, 18821439U);
+        EXPECT_EQ(r.workspaceSize, 48U << 20);
+    }
+}
+
+TEST(ScatterElementsWithSortedTiling, Int32ValuesDoNotUseTheFp32Bucket)
+{
+    gert::StorageShape data({18821439}, {18821439});
+    gert::StorageShape indices({18821432}, {18821432});
+    for (const auto idxType : {ge::DT_INT32, ge::DT_INT64}) {
+        SCOPED_TRACE(testing::Message() << "index type " << idxType);
+        WithSortedTilingResult r;
+        RunWithSortedTilingCase(ge::DT_INT32, idxType, data, indices, 0, "none", 0, r);
+        ASSERT_EQ(r.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(r.tilingKey, idxType == ge::DT_INT32 ? 1000004U : 1001004U);
+        EXPECT_EQ(r.workspaceSize, ASCENDC_TOOLS_WORKSPACE);
+    }
 }
 
 TEST(ScatterElementsWithSortedTiling, reports_invalid_data_dtype_and_platform_core_count)

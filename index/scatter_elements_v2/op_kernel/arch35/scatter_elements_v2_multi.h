@@ -541,8 +541,8 @@ __aicore__ inline void KernelScatterElements<DATA_T, IDX_T, COMP_T, CAST_T, REDU
         if (!tilingData_->isScalarUpdates && blockIdx_ < usedCoreNum2_) {
             CopyUpdatesToWs();
         }
+        SyncAll();
     }
-    SyncAll();
 
     LocalTensor<uint64_t> TilingUint64Ub = tilingDataUint64Buf_.Get<uint64_t>();
     LocalTensor<COMP_T> ParamDim5Ub = paramDim5Buf_.Get<COMP_T>();
@@ -550,11 +550,13 @@ __aicore__ inline void KernelScatterElements<DATA_T, IDX_T, COMP_T, CAST_T, REDU
     LocalTensor<COMP_T> ParamDim7Ub = paramDim7Buf_.Get<COMP_T>();
     LocalTensor<COMP_T> ParamDim8Ub = paramDim8Buf_.Get<COMP_T>();
 
-    const uint64_t* tilingUint64 = reinterpret_cast<const uint64_t*>(tilingData_);
-    for (uint32_t i = 0; i < TILING_DATA_UINT64_NUM; i++) {
-        TilingUint64Ub.SetValue(i, tilingUint64[i]);
+    if (tilingData_->rank != DIM_1 || tilingData_->isScalarUpdates) {
+        const uint64_t* tilingUint64 = reinterpret_cast<const uint64_t*>(tilingData_);
+        for (uint32_t i = 0; i < TILING_DATA_UINT64_NUM; i++) {
+            TilingUint64Ub.SetValue(i, tilingUint64[i]);
+        }
+        DataSyncBarrier<MemDsbT::UB>();
     }
-    DataSyncBarrier<MemDsbT::UB>();
 
     // Limit the wider launch to the verified 32-bit payload/offset path.
     // 64-bit offsets spill registers at 2048 threads in the rank-2/3 kernels.

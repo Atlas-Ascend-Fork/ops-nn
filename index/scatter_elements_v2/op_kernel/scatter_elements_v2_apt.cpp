@@ -16,6 +16,16 @@
 #include "arch35/scatter_elements_v2_deterministic.h"
 #include "arch35/scatter_elements_with_sorted.h"
 #include "arch35/scatter_elements_v2_small_shape.h"
+#if (TILING_KEY_VAR == 5001002 && ORIG_DTYPE_INDICES == DT_INT64 &&                                \
+     (ORIG_DTYPE_VAR == DT_BF16 || ORIG_DTYPE_VAR == DT_FLOAT16 || ORIG_DTYPE_VAR == DT_INT16)) || \
+    (TILING_KEY_VAR == 5000002 && ORIG_DTYPE_INDICES == DT_INT32 &&                                \
+     (ORIG_DTYPE_VAR == DT_BF16 || ORIG_DTYPE_VAR == DT_FLOAT16 || ORIG_DTYPE_VAR == DT_INT16)) || \
+    (TILING_KEY_VAR == 5000001 && ORIG_DTYPE_INDICES == DT_INT32 &&                                \
+     (ORIG_DTYPE_VAR == DT_INT8 || ORIG_DTYPE_VAR == DT_UINT8)) ||                                 \
+    (TILING_KEY_VAR == 5000004 && ORIG_DTYPE_INDICES == DT_INT32 && ORIG_DTYPE_VAR == DT_FLOAT) || \
+    (TILING_KEY_VAR == 5001004 && ORIG_DTYPE_INDICES == DT_INT64 && ORIG_DTYPE_VAR == DT_FLOAT)
+#include "arch35/scatter_elements_v2_bucket.h"
+#endif
 
 using namespace ScatterElements;
 
@@ -186,6 +196,36 @@ __aicore__ inline void LaunchDeterministicAdd(const ScatterElementsV2AscTilingDa
 extern "C" __global__ __aicore__ void scatter_elements_v2(GM_ADDR var, GM_ADDR indices, GM_ADDR updates, GM_ADDR output,
                                                           GM_ADDR workspace, GM_ADDR tiling)
 {
+    // Large 1D non-deterministic none bucket scatter (500xxxx).
+#if ORIG_DTYPE_INDICES == DT_INT64 && \
+    (ORIG_DTYPE_VAR == DT_BF16 || ORIG_DTYPE_VAR == DT_FLOAT16 || ORIG_DTYPE_VAR == DT_INT16)
+    TILING_KEY_IS(5001002);
+#elif ORIG_DTYPE_INDICES == DT_INT32 && \
+    (ORIG_DTYPE_VAR == DT_BF16 || ORIG_DTYPE_VAR == DT_FLOAT16 || ORIG_DTYPE_VAR == DT_INT16)
+    TILING_KEY_IS(5000002);
+#elif ORIG_DTYPE_INDICES == DT_INT32 && (ORIG_DTYPE_VAR == DT_INT8 || ORIG_DTYPE_VAR == DT_UINT8)
+    TILING_KEY_IS(5000001);
+#elif ORIG_DTYPE_INDICES == DT_INT32 && ORIG_DTYPE_VAR == DT_FLOAT
+    TILING_KEY_IS(5000004);
+#elif ORIG_DTYPE_INDICES == DT_INT64 && ORIG_DTYPE_VAR == DT_FLOAT
+    TILING_KEY_IS(5001004);
+#endif
+#if TILING_KEY_VAR == 5001002 || TILING_KEY_VAR == 5000001 || TILING_KEY_VAR == 5000002 || \
+    TILING_KEY_VAR == 5000004 || TILING_KEY_VAR == 5001004
+    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIV_1_0);
+    using BucketValueT = ScatterBucket::BucketValueBits<DTYPE_VAR>;
+    GET_TILING_DATA_WITH_STRUCT(ScatterElementsV2BucketTilingData, bucketTiling, tiling);
+    GM_ADDR userWorkspace = nullptr;
+    if (workspace != nullptr) {
+        SetSysWorkspace(workspace);
+        userWorkspace = GetUserWorkspace(workspace);
+    }
+    TPipe bucketPipe;
+    ScatterBucket::KernelScatterElementsBucket<BucketValueT, DTYPE_INDICES> op(&bucketTiling, &bucketPipe);
+    op.Init(output, indices, updates, userWorkspace);
+    op.Process();
+    return;
+#endif
     // Small non-deterministic none updates do not need queues, UB staging or cross-core synchronization.
 #if ORIG_DTYPE_INDICES == DT_INT32
 #if ORIG_DTYPE_VAR == DT_BOOL || ORIG_DTYPE_VAR == DT_INT8 || ORIG_DTYPE_VAR == DT_UINT8
