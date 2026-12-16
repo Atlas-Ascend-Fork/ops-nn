@@ -150,7 +150,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - The input input_x supports only 4D tensors, and the supported data formats are NCHW, NHWC, and ND (the position of the C axis of the ND input is interpreted according to the data_format attribute).
-- When the input input_x is in a specific format (NCHW/NHWC), it must be consistent with the data_format attribute. The ND input is not subject to this restriction.
+- When the input input_x is in a specific format (NCHW/NHWC), the tensor format takes precedence and the data_format attribute does not affect the layout (it is only checked to be NCHW/NHWC). The C axis of the ND input is interpreted according to the data_format attribute.
 - In training mode, the inputs input_mean and input_variance must be empty. In inference mode, the inputs input_mean and input_variance must be provided.
 - Empty tensors are not supported.
 - The operator supports dynamic shape and dynamic rank.

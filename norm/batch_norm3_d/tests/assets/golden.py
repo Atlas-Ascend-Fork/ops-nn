@@ -85,8 +85,8 @@ class _BatchNorm3DCompose:
                 )
             else:
                 # F.batch_norm 会拒绝两类算子不做拒绝的合法输入，此时改用手工公式：
-                #   1) 每通道仅 1 个值——F.batch_norm 不做这种输入；
-                #   2) training 且 eps <= 0——torch 的 Python 层策略检查会抛
+                #   1) 每通道仅 1 个值——F.batch_norm 不接受这种输入；
+                #   2) training 且 eps <= 0——torch 的 Python 层策略检查会直接抛 ValueError
                 view_shape = [1, x_n.shape[1], 1, 1, 1]
                 y_n = (
                     x_n.to(torch.float32) - batch_mean.reshape(view_shape)

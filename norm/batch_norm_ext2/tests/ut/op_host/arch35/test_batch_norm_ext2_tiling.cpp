@@ -16,6 +16,7 @@
 #include <iostream>
 #include <fstream>
 #include <vector>
+#include <cstring>
 #include <gtest/gtest.h>
 #include "log/log.h"
 #include "base/err_mgr.h"
@@ -801,11 +802,16 @@ TEST_F(BatchNormExt2TilingTest, batch_norm_ext2_tiling_nd_input_nchw_train)
     RunBatchNormExt2TrainingTilingForTest(ndShape, ge::FORMAT_ND, 512, 200000, nullptr, 245760, false, "NCHW");
 }
 
-// 具体输入格式(NCHW)与 data_format(NHWC)不一致：tiling 必须失败。
-TEST_F(BatchNormExt2TilingTest, batch_norm_ext2_tiling_format_dataformat_mismatch_fail)
+// 具体输入格式(NCHW)与 data_format(NHWC)不一致：与 A2/A3 实现对齐，以张量 format 为准，
+// 不再报错；产出的 tiling data 必须与显式 data_format=NCHW 逐字节相同。
+TEST_F(BatchNormExt2TilingTest, batch_norm_ext2_tiling_format_overrides_data_format)
 {
     gert::StorageShape xShape = {{1, 2048, 7, 7}, {1, 2048, 7, 7}};
-    RunBatchNormExt2InferTilingForTest(xShape, ge::FORMAT_NCHW, 2048, 0, nullptr, nullptr, "NHWC", true);
+    BatchNormExt2InferTilingDataForUt fromAttr{};
+    BatchNormExt2InferTilingDataForUt fromTensor{};
+    RunBatchNormExt2InferTilingForTest(xShape, ge::FORMAT_NCHW, 2048, 910000, &fromAttr, nullptr, "NCHW");
+    RunBatchNormExt2InferTilingForTest(xShape, ge::FORMAT_NCHW, 2048, 910000, &fromTensor, nullptr, "NHWC");
+    ASSERT_EQ(std::memcmp(&fromAttr, &fromTensor, sizeof(fromAttr)), 0);
 }
 
 // x 的 C 轴(按 data_format=NCHW 取 dim1=3)与 scale 唯一轴(长度 5)不一致：
