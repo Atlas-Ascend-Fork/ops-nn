@@ -102,7 +102,7 @@ aclnnStatus aclnnEmbedding(
         <td>weight</td>
         <td>输入</td>
         <td>嵌入矩阵。</td>
-        <td>-</td>
+        <td>支持空Tensor。weight为空Tensor时，第一段接口返回ACLNN_SUCCESS且workspaceSize为0，不进行计算，不写入out。</td>
         <td>BFLOAT16、FLOAT、FLOAT16、INT64、INT32、INT16、INT8、UINT8、BOOL、DOUBLE、COMPLEX64、COMPLEX128</td>
         <td>ND</td>
         <td>2</td>
@@ -112,20 +112,20 @@ aclnnStatus aclnnEmbedding(
         <td>indices</td>
         <td>输入</td>
         <td>指向嵌入矩阵的索引。</td>
-        <td>取值范围在0 ~ weight.shape[0]内（包含0，不包含weight.shape[0]）。</td>
+        <td>取值范围在0 ~ weight.shape[0]内（包含0，不包含weight.shape[0]）。支持空Tensor。indices为空Tensor时，第一段接口返回ACLNN_SUCCESS且workspaceSize为0，不进行计算，不写入out。</td>
         <td>INT64、INT32</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-7</td>
         <td>√</td>
       </tr>
       <tr>
         <td>out</td>
         <td>输出</td>
         <td>嵌入矩阵检索后的结果。</td>
-        <td>dtype需要与weight相同。</td>
+        <td>dtype需要与weight相同。weight或indices为空Tensor时，第一段接口返回ACLNN_SUCCESS且workspaceSize为0，不进行计算，不写入out；此时out仍需通过数据类型校验与维度校验，out最后一维与weight最后一维的一致性由调用方保证（快速返回前不校验），且indices为空Tensor时out为空Tensor。</td>
         <td>BFLOAT16、FLOAT、FLOAT16、INT64、INT32、INT16、INT8、UINT8、BOOL、DOUBLE、COMPLEX64、COMPLEX128</td>
         <td>ND</td>
-        <td>-</td>
+        <td>1-8<br>out的维度数 = indices的维度数 + 1，前indices维度数个维度与indices一致，最后一维与weight的最后一维一致。</td>
         <td>√</td>
       </tr>
       <tr>
@@ -180,7 +180,7 @@ aclnnStatus aclnnEmbedding(
       <tr>
       <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="3">161002</td>
-      <td>weight、indices和out的数据类型和数据格式不在支持的范围之内。</td>
+      <td>weight、indices和out的数据类型不在支持的范围之内。</td>
       </tr>
       <tr>
       <td>indices和out的shape不满足匹配关系。</td>

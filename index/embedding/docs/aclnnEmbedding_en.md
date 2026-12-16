@@ -101,7 +101,7 @@ aclnnStatus aclnnEmbedding(
         <td>weight</td>
         <td>Input</td>
         <td>Embedding matrix.</td>
-        <td>-</td>
+        <td>Supports empty Tensors. When weight is an empty Tensor, the first-phase API returns ACLNN_SUCCESS with workspaceSize being 0, performs no computation, and does not write out.</td>
         <td>BFLOAT16, FLOAT, FLOAT16, INT64, INT32, INT16, INT8, UINT8, BOOL, DOUBLE, COMPLEX64, COMPLEX128</td>
         <td>ND</td>
         <td>2</td>
@@ -111,20 +111,20 @@ aclnnStatus aclnnEmbedding(
         <td>indices</td>
         <td>Input</td>
         <td>Indices pointing to the embedding matrix.</td>
-        <td>Value range: 0-weight.shape[0] (0 included, weight.shape[0] excluded).</td>
+        <td>Value range: 0-weight.shape[0] (0 included, weight.shape[0] excluded). Supports empty Tensors. When indices is an empty Tensor, the first-phase API returns ACLNN_SUCCESS with workspaceSize being 0, performs no computation, and does not write out.</td>
         <td>INT64, INT32</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-7</td>
         <td>√</td>
       </tr>
       <tr>
         <td>out</td>
         <td>Output</td>
         <td>Retrieval result from the embedding matrix.</td>
-        <td>dtype must be the same as that of weight.</td>
+        <td>dtype must be the same as that of weight. When weight or indices is an empty Tensor, the first-phase API returns ACLNN_SUCCESS with workspaceSize being 0, performs no computation, and does not write out; out must still pass the data type check and the dimension check. The consistency between the last dimension of out and the last dimension of weight is guaranteed by the caller and is not checked before the fast return. out is an empty Tensor when indices is an empty Tensor.</td>
         <td>BFLOAT16, FLOAT, FLOAT16, INT64, INT32, INT16, INT8, UINT8, BOOL, DOUBLE, COMPLEX64, COMPLEX128</td>
         <td>ND</td>
-        <td>-</td>
+        <td>1-8<br>The number of dimensions of out is the number of dimensions of indices plus 1, the first dimensions of out are the same as those of indices, and the last dimension is the same as the last dimension of weight.</td>
         <td>√</td>
       </tr>
       <tr>
@@ -179,7 +179,7 @@ aclnnStatus aclnnEmbedding(
       <tr>
       <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="3">161002</td>
-      <td>The data types and data formats of weight, indices, and out are not within the supported range.</td>
+      <td>The data types of weight, indices, and out are not within the supported range.</td>
       </tr>
       <tr>
       <td>The shapes of indices and out do not satisfy the matching relationship.</td>
