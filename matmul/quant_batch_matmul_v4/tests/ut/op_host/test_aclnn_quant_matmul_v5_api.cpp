@@ -883,3 +883,57 @@ TEST_F(l2_QuantBatchMatmulV5_test_arch92, arch92_nd_success)
         EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
     }
 }
+
+// G-B(A8W8 perblock) 在 A3(ASCEND910_93) 门控下 bias 缺省应首段返回 161002（issue 11733 变体 A）
+TEST_F(l2_QuantBatchMatmulV5_test_910B2, ascend910_93_perblock_bias_null_err)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910_93);
+    TensorDesc x1_desc = TensorDesc({16, 512}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({256, 512}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc pertoken_desc = TensorDesc({16, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 256}, ACL_BF16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(
+        aclnnQuantMatmulV5,
+        INPUT(x1_desc, x2_desc, pertoken_desc, scale_desc, (aclTensor*)nullptr, (aclTensor*)nullptr,
+              (aclTensor*)nullptr, (aclTensor*)nullptr, (aclTensor*)nullptr, false, true, GROUP_BLOCK_GROUP_SIZE),
+        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+// G-B(A8W8 perblock) 在 A3(ASCEND910_93) 门控下 n/k 对齐且 bias=FLOAT32 时不应被新增校验拒绝
+TEST_F(l2_QuantBatchMatmulV5_test_910B2, ascend910_93_perblock_aligned_bias_fp32_success)
+{
+    SocVersionManager versionManager(SocVersion::ASCEND910_93);
+    TensorDesc x1_desc = TensorDesc({16, 512}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({256, 512}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc pertoken_desc = TensorDesc({16, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc bias_desc = TensorDesc({256}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 256}, ACL_BF16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnQuantMatmulV5,
+                        INPUT(x1_desc, x2_desc, pertoken_desc, scale_desc, (aclTensor*)nullptr, (aclTensor*)nullptr,
+                              (aclTensor*)nullptr, (aclTensor*)nullptr, bias_desc, false, true, GROUP_BLOCK_GROUP_SIZE),
+                        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// G-B(A8W8 perblock) 在 KIRINX90 门控下 bias 缺省应首段返回 161002（issue 11733 变体 A）
+TEST_F(l2_QuantBatchMatmulV5_test_910B2, kirinx90_perblock_bias_null_err)
+{
+    SocVersionManager versionManager(SocVersion::KIRINX90);
+    TensorDesc x1_desc = TensorDesc({16, 512}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({256, 512}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc pertoken_desc = TensorDesc({16, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({16, 256}, ACL_BF16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(
+        aclnnQuantMatmulV5,
+        INPUT(x1_desc, x2_desc, pertoken_desc, scale_desc, (aclTensor*)nullptr, (aclTensor*)nullptr,
+              (aclTensor*)nullptr, (aclTensor*)nullptr, (aclTensor*)nullptr, false, true, GROUP_BLOCK_GROUP_SIZE),
+        OUTPUT(out_desc));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}

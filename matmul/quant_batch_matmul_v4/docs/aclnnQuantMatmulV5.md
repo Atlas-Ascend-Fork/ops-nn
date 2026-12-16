@@ -660,6 +660,7 @@ aclnnStatus aclnnQuantMatmulV5(
   - 注：上表中gsM、gsK和gsN分别表示groupSizeM、groupSizeK和groupSizeN。
   - x1的约束：目前k需与128对齐且为4 * 128的倍数，transposeX1为false。
   - x2的约束：目前n需与256对齐，k与128对齐且为4 * 128的倍数，transposeX2为true。
+  - bias为必选输入，不支持nullptr；shape为(n,)，数据类型为FLOAT32。
 
   </details>
 

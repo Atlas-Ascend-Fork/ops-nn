@@ -660,6 +660,7 @@ aclnnStatus aclnnQuantMatmulV5(
   - Note: In the table above, gsM, gsK, and gsN represent groupSizeM, groupSizeK, and groupSizeN, respectively.
   - Constraints on x1: Currently, k must be aligned with 128 and be a multiple of 4 * 128, and transposeX1 must be false.
   - Constraints on x2: Currently, n must be aligned to 256, k must be aligned to 128 and be a multiple of 4 * 128, and transposeX2 must be true.
+  - bias is a required input and nullptr is not supported. The shape is (n,) and the data type is FLOAT32.
 
   </details>
 

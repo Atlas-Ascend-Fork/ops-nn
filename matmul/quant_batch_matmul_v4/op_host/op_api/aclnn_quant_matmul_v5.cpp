@@ -55,6 +55,10 @@ static const int64_t SUPPORTED_K_ALIGN_NUM = 64;
 static const int64_t SUPPORTED_TCG_A8W4_K_ALIGN_NUM = 32;
 static const int64_t SUPPORTED_N_ALIGN_NUM = 8;
 static const int64_t SUPPORTED_MX_A8W4_K_N_ALIGN_NUM = 8;
+// G-B(A8W8 perblock) A2/A3 约束，来源 docs/aclnnQuantMatmulV5.md A2/A3 G-B 场景约束
+static const int64_t SUPPORTED_PERBLOCK_N_ALIGN_NUM = 256; // n 需与 256 对齐
+static const int64_t SUPPORTED_PERBLOCK_K_ALIGN_NUM = 512; // k 需为 4*128 的倍数，512 对齐蕴含 128 对齐
+static const size_t PERBLOCK_INPUT_RANK = 2;               // G-B A2/A3 要求 x1/x2 为 2 维
 static const uint64_t GROUP_M_OFFSET = 32;
 static const uint64_t GROUP_N_OFFSET = 16;
 static const uint64_t GROUP_MNK_BIT_SIZE = 0xFFFF;
@@ -516,6 +520,49 @@ static bool CheckA8W8PerblockBiasDtype(const aclTensor* bias)
     if (bias != nullptr && bias->GetDataType() != op::DataType::DT_FLOAT) {
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(kOpName, "bias", op::ToString(bias->GetDataType()).GetString(),
                                               "When the quant mode is G-B, the dtype of bias must be DT_FLOAT32");
+        return false;
+    }
+    return true;
+}
+
+// 门控集合 {ASCEND910B, ASCEND910_93, KIRINX90} 与 quant_batch_matmul_v4_tiling_registry.cpp:88-92 一致
+static bool CheckA8W8PerblockA2A3Constraints(const aclTensor* x1, const aclTensor* x2, const aclTensor* bias,
+                                             bool transposeX1, bool transposeX2)
+{
+    const auto socVer = GetCurrentPlatformInfo().GetSocVersion();
+    if (socVer != SocVersion::ASCEND910B && socVer != SocVersion::ASCEND910_93 && socVer != SocVersion::KIRINX90) {
+        // 非 A2/A3 平台（如 950）不收紧，保持原有行为
+        return true;
+    }
+
+    if (bias == nullptr) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "bias", "null",
+                                              "When the quant mode is G-B on Atlas A2/A3/KirinX90, bias is required "
+                                              "and must be a FLOAT32 tensor of shape (n,)");
+        return false;
+    }
+
+    if (x1->GetViewShape().GetDimNum() != PERBLOCK_INPUT_RANK ||
+        x2->GetViewShape().GetDimNum() != PERBLOCK_INPUT_RANK) {
+        // rank 非 2 的输入保持现状，交由下游处理
+        return true;
+    }
+
+    // x1 维度语义见资料公共约束：transposeX1=false 为 (m, k)，true 为 (k, m)，k 按 transposeX1 选维，
+    // 与 CheckShape / QuantMatmulChecker 的取维方式一致。perblock tiling 仅支持 transposeX1=false
+    // （AnalyzeAttrs），此处不放宽该限制，仅保证 k 对齐校验取到语义正确的 k。
+    const int64_t kDim = transposeX1 ? x1->GetViewShape().GetDim(0) : x1->GetViewShape().GetDim(1);
+    const int64_t nDim = transposeX2 ? x2->GetViewShape().GetDim(0) : x2->GetViewShape().GetDim(1);
+    if (nDim % SUPPORTED_PERBLOCK_N_ALIGN_NUM != 0) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            kOpName, "n", std::to_string(nDim).c_str(),
+            "When the quant mode is G-B on Atlas A2/A3/KirinX90, n must be divisible by 256");
+        return false;
+    }
+    if (kDim % SUPPORTED_PERBLOCK_K_ALIGN_NUM != 0) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            kOpName, "k", std::to_string(kDim).c_str(),
+            "When the quant mode is G-B on Atlas A2/A3/KirinX90, k must be divisible by 512 (4 * 128)");
         return false;
     }
     return true;
@@ -1421,6 +1468,10 @@ static aclnnStatus aclnnQuantMatmulGetWorkspaceSizeCommonProcess(TupleInput& inp
     if (isA8W8Perblock) {
         OP_CHECK(CheckA8W8PerblockBiasDtype(bias),
                  OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckA8W8PerblockBiasDtype(bias) failed."),
+                 return ACLNN_ERR_PARAM_INVALID);
+        OP_CHECK(CheckA8W8PerblockA2A3Constraints(x1, x2, bias, transposeX1, transposeX2),
+                 OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
+                                        "Check CheckA8W8PerblockA2A3Constraints(x1, x2, bias, ...) failed."),
                  return ACLNN_ERR_PARAM_INVALID);
     }
     bool isA8W4F = isA8W4Float(x1, x2);
