@@ -591,6 +591,26 @@ void InitTilingKeyState(optiling::conv_ops_tiling::Conv2dBaseTiling& sut,
     sut.tilingData_.set_innerBatch(1);
     sut.tilingData_.set_iterateMNOrder(1);
 }
+
+// Preload scene: OPT_GROUP + Load3D + M-FST + L1 all open + hoL1 == hoL0.
+void InitPreloadBl1Scene(optiling::conv_ops_tiling::Conv2dBaseTiling& sut, uint32_t nBL1, uint32_t singleCoreCo)
+{
+    sut.flagInfo_.convGroupType = optiling::conv_ops_tiling::ConvGroupType::OPT_GROUP_CONV;
+    sut.flagInfo_.mSplitModeFlag = true;
+    sut.tilingKeyPara_.groupType = static_cast<uint64_t>(optiling::conv_ops_tiling::ConvGroupType::OPT_GROUP_CONV);
+    sut.tilingKeyPara_.fmapCppyMode = optiling::conv_ops_tiling::FMAP_LOAD3D_MODE;
+    sut.tilingKeyPara_.l1PingPong = optiling::conv_ops_tiling::L1_PB_ALL_OPEN;
+    sut.tilingKeyPara_.weightTiling = optiling::conv_ops_tiling::WEIGHT_OTHER;
+    sut.tilingKeyPara_.fmpTiling = optiling::conv_ops_tiling::FMP_OTHER;
+    sut.tilingKeyPara_.outputOrder = 1;
+    sut.tilingData_.set_iterateMNOrder(static_cast<uint64_t>(optiling::conv_ops_tiling::IterateMNOrder::ITER_M_FST));
+    sut.tilingData_.set_innerBatch(1);
+    sut.tilingData_.set_hoL1(16);
+    sut.tilingData_.set_hoL0(16);
+    sut.tilingData_.set_singleCoreHo(16);
+    sut.tilingData_.set_nBL1(nBL1);
+    sut.tilingData_.set_singleCoreCo(singleCoreCo);
+}
 } // namespace
 
 class Conv2dTilingKeyExtra : public testing::Test {
@@ -707,6 +727,47 @@ TEST_F(Conv2dTilingKeyExtra, reset_tiling_key_para_reset_flags)
     sut_->tilingKeyPara_.fmpTiling = optiling::conv_ops_tiling::FMP_OTHER;
     sut_->ReSetTilingKeyPara();
     EXPECT_EQ(sut_->tilingKeyPara_.weightTiling, optiling::conv_ops_tiling::FULLLOAD_BL1);
+}
+
+TEST_F(Conv2dTilingKeyExtra, reset_tiling_key_para_preload_nbl1_short_keeps_weight_other)
+{
+    InitPreloadBl1Scene(*sut_, 32, 64);
+    sut_->ReSetTilingKeyPara();
+    EXPECT_EQ(sut_->tilingKeyPara_.fmpTiling, optiling::conv_ops_tiling::FULLLOAD_AL1);
+    EXPECT_EQ(sut_->GetWeightTilingVal(), optiling::conv_ops_tiling::WEIGHT_OTHER);
+    EXPECT_EQ(sut_->tilingKeyPara_.weightTiling, sut_->GetWeightTilingVal());
+    EXPECT_NE(sut_->tilingKeyPara_.weightTiling, optiling::conv_ops_tiling::FULLLOAD_BL1);
+}
+
+TEST_F(Conv2dTilingKeyExtra, reset_tiling_key_para_preload_nbl1_covered_marks_fullload_bl1)
+{
+    InitPreloadBl1Scene(*sut_, 64, 64);
+    sut_->ReSetTilingKeyPara();
+    EXPECT_EQ(sut_->tilingKeyPara_.fmpTiling, optiling::conv_ops_tiling::FULLLOAD_AL1);
+    EXPECT_EQ(sut_->tilingKeyPara_.weightTiling, optiling::conv_ops_tiling::FULLLOAD_BL1);
+}
+
+TEST_F(Conv2dTilingKeyExtra, reset_tiling_key_para_preload_nbl1_short_clears_stale_fullload_bl1)
+{
+    InitPreloadBl1Scene(*sut_, 32, 64);
+    sut_->tilingKeyPara_.weightTiling = optiling::conv_ops_tiling::FULLLOAD_BL1;
+    sut_->ReSetTilingKeyPara();
+    EXPECT_EQ(sut_->tilingKeyPara_.fmpTiling, optiling::conv_ops_tiling::FULLLOAD_AL1);
+    EXPECT_EQ(sut_->tilingKeyPara_.weightTiling, optiling::conv_ops_tiling::WEIGHT_OTHER);
+}
+
+TEST_F(Conv2dTilingKeyExtra, set_tiling_key_preload_nbl1_short_not_fullload_bl1)
+{
+    InitPreloadBl1Scene(*sut_, 32, 64);
+    ASSERT_EQ(sut_->SetTilingKey(), ge::GRAPH_SUCCESS);
+    const uint64_t shortNBl1Key = sut_->tilingKey_;
+    EXPECT_EQ(sut_->tilingKeyPara_.weightTiling, optiling::conv_ops_tiling::WEIGHT_OTHER);
+    EXPECT_NE(shortNBl1Key, 0u);
+
+    sut_->tilingData_.set_nBL1(64);
+    ASSERT_EQ(sut_->SetTilingKey(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(sut_->tilingKeyPara_.weightTiling, optiling::conv_ops_tiling::FULLLOAD_BL1);
+    EXPECT_NE(sut_->tilingKey_, shortNBl1Key);
 }
 
 // ============================================================================
