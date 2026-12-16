@@ -6,7 +6,7 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 
-"""Prepare dependency Host sources without publishing their execution registrations."""
+"""Prepare Host sources, keeping only the requested operators' execution registrations."""
 
 import argparse
 import os
@@ -357,9 +357,13 @@ def prepare_source(
         visited[path] = destination
         source = sources[path]
         if source_scope != "public":
+            # Keep registrations for the requested public OpTypes wherever they
+            # are physically authored, including dependency directories. This
+            # mirrors the "common" and included-header behaviour; registrations
+            # for dependency-owned OpTypes are still stripped by allowed.
             source = remove_registrations(
                 source,
-                allowed if source_scope != "dependency" else set(),
+                allowed,
                 aliases,
                 changes[path],
             )
