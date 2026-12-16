@@ -11,7 +11,7 @@
 #include <vector>
 #include "gtest/gtest.h"
 #include "opdev/op_log.h"
-#include "../../../op_host/op_api/aclnn_gelu_backward_v2.h"
+#include "../../../op_api/aclnn_gelu_backward_v2.h"
 #include "op_api_ut_common/op_api_ut.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/tensor_desc.h"
@@ -341,8 +341,8 @@ TEST_F(l2_gelu_backward_v2_test, gelu_backward_v2_testcase_019_exception_complex
 // largeDim
 TEST_F(l2_gelu_backward_v2_test, gelu_backward_v2_testcase_020_normal_large_dims)
 {
-    auto gradOutputDesc = TensorDesc({1, 2, 2, 2, 2, 2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(1, 1);
-    auto selfDesc = TensorDesc({1, 2, 2, 2, 2, 2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-10, 10);
+    auto gradOutputDesc = TensorDesc({2, 2, 2, 2, 2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(1, 1);
+    auto selfDesc = TensorDesc({2, 2, 2, 2, 2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-10, 10);
     auto gradInputDesc = TensorDesc(gradOutputDesc).Precision(0.001, 0.001);
     char* approximate = "none";
     auto ut = OP_API_UT(aclnnGeluBackwardV2, INPUT(gradOutputDesc, selfDesc, approximate), OUTPUT(gradInputDesc));
@@ -532,4 +532,17 @@ TEST_F(l2_gelu_backward_v2_test, gelu_backward_v2_testcase_033_7d_shape)
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_gelu_backward_v2_test, gelu_backward_v2_testcase_034_exception_9d_shape_not_supported)
+{
+    auto gradOutputDesc = TensorDesc({1, 2, 2, 2, 2, 2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto selfDesc = TensorDesc({1, 2, 2, 2, 2, 2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradInputDesc = TensorDesc(gradOutputDesc);
+    char* approximate = "none";
+    auto ut = OP_API_UT(aclnnGeluBackwardV2, INPUT(gradOutputDesc, selfDesc, approximate), OUTPUT(gradInputDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
