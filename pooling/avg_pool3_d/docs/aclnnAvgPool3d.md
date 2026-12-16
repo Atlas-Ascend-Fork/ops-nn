@@ -42,7 +42,7 @@
   W_{out}=\lfloor \frac{W_{in}+2*padding[2]-kernelSize[2]}{stride[2]}+1 \rfloor
   $$
 
-  若ceilMode为true，且满足：
+  若ceilMode为true，则上述公式中的向下取整$\lfloor\cdot\rfloor$替换为向上取整$\lceil\cdot\rceil$；在此基础上，若满足：
 
   $$
   (D_{out} - 1) * stride[0] >= D_{in} + padding[0]
@@ -51,10 +51,10 @@
   则D_{out}的shape需减1。H_{out}、W_{out}同理。
 
   $$
-  out(N_i,C_i,d,h,w)=\frac{1}{D}\sum_{k=0}^{kD-1}\sum_{m=0}^{kH-1}\sum_{n=0}^{kW-1}input(N_i,C_i,stride[0]*d-padding[0]+k,stride[1]*h-padding[1]+m,stride[2]*w-padding[2]+n)
+  out(N_i,C_i,d,h,w)=\frac{1}{K}\sum_{k=0}^{kD-1}\sum_{m=0}^{kH-1}\sum_{n=0}^{kW-1}input(N_i,C_i,stride[0]*d-padding[0]+k,stride[1]*h-padding[1]+m,stride[2]*w-padding[2]+n)
   $$
 
-  其中$D$为参与平均计算的元素个数：当countIncludePad为true时，$D$为池化窗口与补边后输入的重叠元素个数（ceilMode为false时即$kD*kH*kW$）；当countIncludePad为false时，$D$为池化窗口内未填充padding的有效元素个数；当divisorOverride不为0时，$D$取divisorOverride。
+  其中$K$为参与平均计算的元素个数：当countIncludePad为true时，$K$为池化窗口与补边后输入的重叠元素个数（ceilMode为false时即$kD*kH*kW$）；当countIncludePad为false时，$K$为池化窗口内未填充padding的有效元素个数；当divisorOverride不为0时，$K$取divisorOverride。
 
 ## 函数原型
 
@@ -112,7 +112,7 @@ aclnnStatus aclnnAvgPool3d(
       <td>self</td>
       <td>输入</td>
       <td>正向过程中的输入，对应公式中的input。</td>
-      <td>-</td>
+      <td>当输入为4维时，按(C,D,H,W)处理，即N=1。self与out必须同为4维或同为5维。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>4-5</td>
@@ -182,7 +182,7 @@ aclnnStatus aclnnAvgPool3d(
       <td>out</td>
       <td>输出</td>
       <td>输出的Tensor。</td>
-      <td>-</td>
+      <td>当输出为4维时，按(C,D,H,W)处理，即N=1。self与out必须同为4维或同为5维。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>4-5</td>
@@ -209,6 +209,8 @@ aclnnStatus aclnnAvgPool3d(
       <td>-</td>
     </tr>
   </tbody></table>
+
+参数校验通过后，若self或out为空Tensor，接口返回成功，workspaceSize为0。
 
   <!-- npu="310p" id7 -->
   - <term>Atlas推理系列产品</term>：参数self、out的数据类型不支持BFLOAT16。
@@ -237,8 +239,8 @@ aclnnStatus aclnnAvgPool3d(
       <td>传入的self、kernelSize、stride、padding或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>传入的self或out的数据类型/数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -255,6 +257,9 @@ aclnnStatus aclnnAvgPool3d(
     </tr>
     <tr>
       <td>根据平均池化语义计算得到的输出shape与接口传入的输出shape不一致。</td>
+    </tr>
+    <tr>
+      <td>self与out的维数不一致（未同为4维或同为5维）。</td>
     </tr>
   </tbody>
   </table>

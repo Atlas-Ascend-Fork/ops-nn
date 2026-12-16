@@ -41,7 +41,7 @@
   W_{out}=\lfloor \frac{W_{in}+2*padding[2]-kernelSize[2]}{stride[2]}+1 \rfloor
   $$
 
-  If ceilMode is true and the following condition is met:
+  If ceilMode is true, the floor rounding $\lfloor\cdot\rfloor$ in the above formulas is replaced by ceil rounding $\lceil\cdot\rceil$. On that basis, if the following condition is met:
 
   $$
   (D_{out} - 1) * stride[0] >= D_{in} + padding[0]
@@ -50,10 +50,10 @@
   then the shape of D_{out} needs to be reduced by 1. The same applies to H_{out} and W_{out}.
 
   $$
-  out(N_i,C_i,d,h,w)=\frac{1}{D}\sum_{k=0}^{kD-1}\sum_{m=0}^{kH-1}\sum_{n=0}^{kW-1}input(N_i,C_i,stride[0]*d-padding[0]+k,stride[1]*h-padding[1]+m,stride[2]*w-padding[2]+n)
+  out(N_i,C_i,d,h,w)=\frac{1}{K}\sum_{k=0}^{kD-1}\sum_{m=0}^{kH-1}\sum_{n=0}^{kW-1}input(N_i,C_i,stride[0]*d-padding[0]+k,stride[1]*h-padding[1]+m,stride[2]*w-padding[2]+n)
   $$
 
-  where $D$ is the number of elements involved in the average calculation: when countIncludePad is true, $D$ is the number of elements in the pooling window that overlap the padded input (that is, $kD*kH*kW$ when ceilMode is false); when countIncludePad is false, $D$ is the number of valid elements in the pooling window that are not padded; when divisorOverride is not 0, $D$ is divisorOverride.
+  where $K$ is the number of elements involved in the average calculation: when countIncludePad is true, $K$ is the number of elements in the pooling window that overlap the padded input (that is, $kD*kH*kW$ when ceilMode is false); when countIncludePad is false, $K$ is the number of valid elements in the pooling window that are not padded; when divisorOverride is not 0, $K$ is divisorOverride.
 
 ## Function Prototype
 
@@ -111,7 +111,7 @@ aclnnStatus aclnnAvgPool3d(
       <td>self</td>
       <td>Input</td>
       <td>Input in the forward process, corresponding to input in the formula.</td>
-      <td>-</td>
+      <td>When the input is 4-D, it is treated as (C,D,H,W) with N=1. self and out must both be 4-D or both be 5-D.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>4-5</td>
@@ -181,7 +181,7 @@ aclnnStatus aclnnAvgPool3d(
       <td>out</td>
       <td>Output</td>
       <td>The output tensor.</td>
-      <td>-</td>
+      <td>When the output is 4-D, it is treated as (C,D,H,W) with N=1. self and out must both be 4-D or both be 5-D.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>4-5</td>
@@ -208,6 +208,8 @@ aclnnStatus aclnnAvgPool3d(
       <td>-</td>
     </tr>
   </tbody></table>
+
+After parameter validation, an empty self or out returns success with workspaceSize set to 0.
 
   <!-- npu="310p" id7 -->
   - <term>Atlas inference products</term>: The data type of the self and out parameters does not support BFLOAT16.
@@ -236,8 +238,8 @@ aclnnStatus aclnnAvgPool3d(
       <td>self, kernelSize, stride, padding, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>The data type/data format of self or out is not within the supported range.</td>
     </tr>
     <tr>
@@ -254,6 +256,9 @@ aclnnStatus aclnnAvgPool3d(
     </tr>
     <tr>
       <td>The output shape calculated based on the average pooling semantics is inconsistent with the output shape passed to the API.</td>
+    </tr>
+    <tr>
+      <td>The number of dimensions of self and out are inconsistent (not both 4-D or both 5-D).</td>
     </tr>
   </tbody>
   </table>

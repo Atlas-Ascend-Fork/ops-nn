@@ -6,15 +6,15 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | ---- | :----:|
-|Ascend 960DT products|√|
-|Ascend 950PR&950DT products|√|
-|Atlas A3 products|√|
-|Atlas A2 products|√|
-|Atlas 200I/500 A2 inference products|×|
-|Atlas inference products|×|
-|Atlas training products|×|
-|Kirin X90 processor series products|√|
-|Kirin 9030 processor series products|√|
+|<term>Ascend 960DT products</term>|√|
+|<term>Ascend 950PR&950DT products</term>|√|
+|<term>Atlas A3 products</term>|√|
+|<term>Atlas A2 products</term>|√|
+|<term>Atlas 200I/500 A2 inference products</term>|×|
+|<term>Atlas inference products</term>|×|
+|<term>Atlas training products</term>|×|
+|<term>Kirin X90 processor series products</term>|√|
+|<term>Kirin 9030 processor series products</term>|√|
 
 ## Function
 
@@ -35,9 +35,19 @@ $$
 W_{out}=\lfloor \frac{W_{in}+2*padding[2]-kernelSize[2]}{stride[2]}+1 \rfloor
 $$
 
+If `ceil_mode` is true, the floor function $\lfloor\cdot\rfloor$ in the preceding formulas is replaced by the ceiling function $\lceil\cdot\rceil$; on this basis, if:
+
 $$
-out(N_i,C_i,d,h,w)=\frac{1}{kD*kH*kW}\sum_{k=0}^{kD-1}\sum_{m=0}^{kH-1}\sum_{n=0}^{kW-1}input(N_i,C_i,stride[0]*d+k,stride[1]*h+m,stride[2]*w+n)
+(D_{out} - 1) * stride[0] >= D_{in} + padding[0]
 $$
+
+then $D_{out}$ is decreased by 1, that is, the last window whose start position falls in the right padding area is removed, and the same rule applies to $H_{out}$ and $W_{out}$. Example: when the input width is 5, the window is 2, the stride is 2, and padding is 0, $W_{out}$ is 2 if `ceil_mode` is false, and $W_{out}$ is 3 if ceil_mode is true (the last window starting at position 4 is retained).
+
+$$
+out(N_i,C_i,d,h,w)=\frac{1}{K}\sum_{k=0}^{kD-1}\sum_{m=0}^{kH-1}\sum_{n=0}^{kW-1}input(N_i,C_i,stride[0]*d-padding[0]+k,stride[1]*h-padding[1]+m,stride[2]*w-padding[2]+n)
+$$
+
+where $K$ is the number of elements involved in the average calculation: when `count_include_pad` is true, $K$ is the number of elements in the pooling window that overlap the padded input (that is, $kD*kH*kW$ when `ceil_mode` is false); when `count_include_pad` is false, $K$ is the number of valid elements in the pooling window that are not padded; when `divisor_override` is not 0, $K$ is `divisor_override`.
 
 ## Parameters
 
@@ -60,7 +70,7 @@ $$
     <tr>
       <td>x</td>
       <td>Input</td>
-      <td>Denotes the tensor to be converted, corresponding to `input` in the formula.</td>
+      <td>Denotes the input tensor to be average-pooled, corresponding to input in the formula.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -109,7 +119,7 @@ $$
     <tr>
       <td>data_format</td>
       <td>Optional attribute</td>
-      <td>Input data format; "NDHWC" is supported.</td>
+      <td>Input data format; "NDHWC" and "NCDHW" are supported.</td>
       <td>STRING</td>
       <td>-</td>
     </tr>
