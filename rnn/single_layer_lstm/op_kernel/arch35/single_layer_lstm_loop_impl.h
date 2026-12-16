@@ -100,15 +100,20 @@ __aicore__ inline void PrepareBias(AscendC::GlobalTensor<float> dstGM, AscendC::
     for (uint32_t ci = aivIdx; ci < chunks; ci += aivNum) {
         const uint32_t off = ci * L.plane;
         const uint32_t elems = (total - off < L.plane) ? (total - off) : L.plane;
-        SingleLayerLstmVec::WidenFromGm<TIn>(input, raw, inputGM[off], elems);
-        AscendC::PipeBarrier<PIPE_ALL>();
-        if (hasHiddenBias) {
-            SingleLayerLstmVec::WidenFromGm<TIn>(hidden, raw, hiddenGM[off], elems);
+        if constexpr (sizeof(TIn) == sizeof(float)) {
+            // FP32 reaches this prologue only with two biases. Seed both projection
+            // paths with zero so that VectorLoop can add the original biases in order.
+            AscendC::Duplicate(input, 0.0F, elems);
             AscendC::PipeBarrier<PIPE_ALL>();
-            AscendC::Add(input, input, hidden, elems);
+        } else {
+            SingleLayerLstmVec::WidenFromGm<TIn>(input, raw, inputGM[off], elems);
             AscendC::PipeBarrier<PIPE_ALL>();
-        }
-        if (scale != 1.0F) {
+            if (hasHiddenBias) {
+                SingleLayerLstmVec::WidenFromGm<TIn>(hidden, raw, hiddenGM[off], elems);
+                AscendC::PipeBarrier<PIPE_ALL>();
+                AscendC::Add(input, input, hidden, elems);
+                AscendC::PipeBarrier<PIPE_ALL>();
+            }
             AscendC::Muls(input, input, scale, elems);
             AscendC::PipeBarrier<PIPE_ALL>();
         }
@@ -193,7 +198,7 @@ __aicore__ inline void CubeLoop(AscendC::GlobalTensor<float> wRecGM, AscendC::Gl
     for (uint32_t s = 0; s < L.steps; ++s) {
         /* N outside, K inside. The four L0C tiles are sized for one n-chunk, so an n-chunk must be
          * finished before the next starts and the whole K axis runs inside it, accumulating into
-         * those same tiles: k-chunk 0 seeds with MmadPlain and the rest add with MmadAccum. Long
+         * those same tiles: k-chunk 0 seeds with MmadPlain and the rest add with MmadAccum. Compensated
          * reductions instead drain each independently seeded K block and compensate their fold in
          * VectorLoop -- a true change of summation order, which merely changing kChunk with
          * continued MmadAccum would not be. The price is that SplitA is re-issued per
@@ -203,8 +208,8 @@ __aicore__ inline void CubeLoop(AscendC::GlobalTensor<float> wRecGM, AscendC::Gl
             const uint32_t nOff = ch * L.nChunk;
             const uint32_t nCur = (L.n - nOff < L.nChunk) ? (L.n - nOff) : L.nChunk;
 
-            /* One cross-core round per column chunk for short K, and one per K block within each
-             * column chunk for compensated long K. The AIVs consume the drain one chunk at a time,
+            /* One cross-core round per column chunk for a shared accumulator, and one per K block in each
+             * column chunk for independent sums. The AIVs consume the drain one chunk at a time,
              * so their UB planes are [rowsMax, nChunk] rather than [rowsMax, H], which is what used
              * to bound hidden_size. The wait also carries the two orderings the loop needs: at
              * ch == 0 that h_{t-1} is complete in L1, and at every ch that the AIVs have finished
@@ -303,6 +308,67 @@ __aicore__ inline void CubeLoop(AscendC::GlobalTensor<float> wRecGM, AscendC::Gl
     }
 }
 
+// The gate stripe is compact [rows, cols]. Each bias row has physical pitch H.
+// Reuse the projection scratch after the two projections have been added.
+__aicore__ inline void AddGateBias(const AscendC::GlobalTensor<float>& bias, uint32_t pitch, uint32_t rows,
+                                   uint32_t cols, const AscendC::LocalTensor<float>& gi,
+                                   const AscendC::LocalTensor<float>& gf, const AscendC::LocalTensor<float>& gg,
+                                   const AscendC::LocalTensor<float>& go, const AscendC::LocalTensor<float>& t1,
+                                   const AscendC::LocalTensor<float>& t2, const AscendC::LocalTensor<float>& t3,
+                                   const AscendC::LocalTensor<float>& t4)
+{
+    AscendC::DataCopy(t1, bias, cols);
+    AscendC::DataCopy(t2, bias[pitch], cols);
+    AscendC::DataCopy(t3, bias[2 * pitch], cols);
+    AscendC::DataCopy(t4, bias[3 * pitch], cols);
+    AscendC::PipeBarrier<PIPE_ALL>();
+    for (uint32_t r = 0; r < rows; ++r) {
+        const uint32_t off = r * cols;
+        AscendC::Add(gi[off], gi[off], t1, cols);
+        AscendC::Add(gf[off], gf[off], t2, cols);
+        AscendC::Add(gg[off], gg[off], t3, cols);
+        AscendC::Add(go[off], go[off], t4, cols);
+    }
+    AscendC::PipeBarrier<PIPE_ALL>();
+}
+
+// Lane j accumulates k = j, j + 4, ... independently. A pairwise sum combines the four chains.
+// The gate planes are consecutive in Layout, with a stride of plane floats.
+__simd_vf__ inline void FourWayProjection(__ubuf__ float* gates, __ubuf__ float* h, __ubuf__ float* w, uint32_t plane,
+                                          uint16_t rows)
+{
+    using namespace AscendC::Reg;
+    MaskReg mask = CreateMask<float, MaskPattern::ALL>();
+    for (uint16_t row = 0; row < rows; ++row) {
+        RegTensor<float> sums[GATES][REC_FMA_LANES], a, b;
+#pragma unroll
+        for (uint32_t i = 0; i < GATES * REC_FMA_LANES; ++i) {
+            Duplicate(sums[i / REC_FMA_LANES][i % REC_FMA_LANES], 0.0f, mask);
+        }
+        __ubuf__ float* prev = h + row * VEC_REPEAT_ELEMS;
+        for (uint16_t k = 0; k < VEC_REPEAT_ELEMS / REC_FMA_LANES; ++k) {
+            AddrReg aOff = CreateAddrReg<float>(k, REC_FMA_LANES);
+            AddrReg bOff = CreateAddrReg<float>(k, REC_FMA_LANES * GATES * VEC_REPEAT_ELEMS);
+#pragma unroll
+            for (uint32_t lane = 0; lane < REC_FMA_LANES; ++lane) {
+                LoadAlign<float, LoadDist::DIST_BRC_B32>(a, prev + lane, aOff);
+#pragma unroll
+                for (uint32_t g = 0; g < GATES; ++g) {
+                    LoadAlign<float, LoadDist::DIST_NORM>(b, w + (lane * GATES + g) * VEC_REPEAT_ELEMS, bOff);
+                    MulAddDst(sums[g][lane], a, b, mask);
+                }
+            }
+        }
+#pragma unroll
+        for (uint32_t g = 0; g < GATES; ++g) {
+            Add(sums[g][0], sums[g][0], sums[g][1], mask);
+            Add(sums[g][2], sums[g][2], sums[g][3], mask);
+            Add(sums[g][0], sums[g][0], sums[g][2], mask);
+            StoreAlign<float>(gates + g * plane + row * VEC_REPEAT_ELEMS, sums[g][0], mask);
+        }
+    }
+}
+
 /* ---------------------------------------------------------------------------------------------
  * Vector half. Gate order is i, f, j, o (ops-nn `gate_order` "ifjo"); `store` holds them
  * POST-activation, which is exactly what lstm_grad reads back.
@@ -313,8 +379,11 @@ __aicore__ inline void VectorLoop(const SingleLayerLstmCube::RowStripe& stripe, 
                                   AscendC::GlobalTensor<TIn> c0GM, AscendC::GlobalTensor<float> hAllGM,
                                   AscendC::GlobalTensor<float> cAllGM, AscendC::GlobalTensor<float> storeGM,
                                   AscendC::GlobalTensor<TIn> coGM, uint32_t wantCo, uint32_t logicalHidden,
-                                  const Layout& L)
+                                  const Layout& L, const AscendC::GlobalTensor<TIn>& biasGM,
+                                  const AscendC::GlobalTensor<TIn>& biasHhGM, bool hasBiasHh,
+                                  AscendC::GlobalTensor<float> wRecGM)
 {
+    const bool useFma = sizeof(TIn) == sizeof(float) && L.vectorRecurrence;
     AscendC::LocalTensor<float> gi(AscendC::TPosition::VECCALC, L.gi, L.plane);
     AscendC::LocalTensor<float> gf(AscendC::TPosition::VECCALC, L.gf, L.plane);
     AscendC::LocalTensor<float> gg(AscendC::TPosition::VECCALC, L.gg, L.plane);
@@ -341,16 +410,19 @@ __aicore__ inline void VectorLoop(const SingleLayerLstmCube::RowStripe& stripe, 
     const uint32_t padCols = (logicalHidden != 0U && logicalHidden < L.hid) ? (L.hid - logicalHidden) : 0U;
     const SingleLayerLstmCube::NzLayout aLay = ATileLayout(L);
 
-    /* A subcore that owns no rows still has to ride EVERY round: the V2C flag is a barrier and needs
-     * both subcores, or the cube waits forever. There are now nChunks rounds per timestep, not one,
-     * and this count has to follow the cube's loop exactly. */
+    // Empty stripes must match all Cube drains. The FP32 vector path has no per-step drains.
+    const uint32_t rounds = useFma ? 0U : (CompensateCubeK(L.k) ? L.kChunks : 1U);
     if (stripe.count == 0) {
-        const uint32_t rounds = CompensateCubeK(L.k) ? L.kChunks : 1U;
         for (uint32_t r = 0; r < L.steps * L.nChunks * rounds; ++r) {
             SingleLayerLstmSync::VecSignalCube();
             SingleLayerLstmSync::VecWaitCube();
         }
         return;
+    }
+
+    AscendC::LocalTensor<float> wCache(AscendC::TPosition::VECCALC, L.recWeightOff, useFma ? REC_WEIGHT_ELEMS : 0U);
+    if (useFma) {
+        AscendC::DataCopy(wCache, wRecGM, REC_WEIGHT_ELEMS);
     }
 
     /* The cell state lives in cAllGM, not in UB, and that is what unbounds hidden_size here. c_t is
@@ -378,7 +450,7 @@ __aicore__ inline void VectorLoop(const SingleLayerLstmCube::RowStripe& stripe, 
          *
          * Skipped entirely when the A tile no longer fits L1: the cube then reads h_{t-1} out of
          * hAll, which the StoreStripe above has just written. */
-        if (L.aResident) {
+        if (!useFma && L.aResident) {
             SingleLayerLstmVec::FeedbackToL1<float>(a1, hh, aLay, nCur, nOff / C0F, stripe);
         }
         AscendC::PipeBarrier<PIPE_ALL>();
@@ -396,44 +468,50 @@ __aicore__ inline void VectorLoop(const SingleLayerLstmCube::RowStripe& stripe, 
             const uint32_t nCur = (L.hid - nOff < L.nChunk) ? (L.hid - nOff) : L.nChunk;
             const uint32_t work = stripe.count * nCur;
 
-            AscendC::LocalTensor<float> u0(AscendC::TPosition::VECOUT, L.cub[0], L.plane);
-            AscendC::LocalTensor<float> u1(AscendC::TPosition::VECOUT, L.cub[1], L.plane);
-            AscendC::LocalTensor<float> u2(AscendC::TPosition::VECOUT, L.cub[2], L.plane);
-            AscendC::LocalTensor<float> u3(AscendC::TPosition::VECOUT, L.cub[3], L.plane);
-            const uint32_t rounds = CompensateCubeK(L.k) ? L.kChunks : 1U;
-            for (uint32_t kr = 0; kr < rounds; ++kr) {
-                /* Both subcores signal exactly once per independent partial.
-                 * The barrier before release also orders vector reads/writes of
-                 * the drain destinations against the cube's next Fixpipe. */
+            if (useFma) {
                 AscendC::PipeBarrier<PIPE_ALL>();
-                SingleLayerLstmSync::VecSignalCube();
-                SingleLayerLstmSync::VecWaitCube();
-                AscendC::PipeBarrier<PIPE_ALL>();
-                if (kr == 0) {
-                    AscendC::DataCopy(gi, u0, work);
-                    AscendC::DataCopy(gf, u1, work);
-                    AscendC::DataCopy(gg, u2, work);
-                    AscendC::DataCopy(go, u3, work);
-                    if (rounds > 1) {
-                        AscendC::Duplicate(t1, 0.0f, work);
-                        AscendC::Duplicate(t2, 0.0f, work);
-                        AscendC::Duplicate(t3, 0.0f, work);
-                        AscendC::Duplicate(t4, 0.0f, work);
+                AscendC::VF_CALL<FourWayProjection>((__ubuf__ float*)gi.GetPhyAddr(), (__ubuf__ float*)hh.GetPhyAddr(),
+                                                    (__ubuf__ float*)wCache.GetPhyAddr(), L.plane,
+                                                    static_cast<uint16_t>(stripe.count));
+            } else {
+                AscendC::LocalTensor<float> u0(AscendC::TPosition::VECOUT, L.cub[0], L.plane);
+                AscendC::LocalTensor<float> u1(AscendC::TPosition::VECOUT, L.cub[1], L.plane);
+                AscendC::LocalTensor<float> u2(AscendC::TPosition::VECOUT, L.cub[2], L.plane);
+                AscendC::LocalTensor<float> u3(AscendC::TPosition::VECOUT, L.cub[3], L.plane);
+                for (uint32_t kr = 0; kr < rounds; ++kr) {
+                    /* Both subcores signal exactly once per independent partial.
+                     * The barrier before release also orders vector reads/writes of
+                     * the drain destinations against the cube's next Fixpipe. */
+                    AscendC::PipeBarrier<PIPE_ALL>();
+                    SingleLayerLstmSync::VecSignalCube();
+                    SingleLayerLstmSync::VecWaitCube();
+                    AscendC::PipeBarrier<PIPE_ALL>();
+                    if (kr == 0) {
+                        AscendC::DataCopy(gi, u0, work);
+                        AscendC::DataCopy(gf, u1, work);
+                        AscendC::DataCopy(gg, u2, work);
+                        AscendC::DataCopy(go, u3, work);
+                        if (rounds > 1) {
+                            AscendC::Duplicate(t1, 0.0f, work);
+                            AscendC::Duplicate(t2, 0.0f, work);
+                            AscendC::Duplicate(t3, 0.0f, work);
+                            AscendC::Duplicate(t4, 0.0f, work);
+                        }
+                    } else {
+                        /* h/c archive is already in GM; hh/co are dead here, while
+                         * cc remains untouched for the one-N-chunk recurrence. */
+                        SingleLayerLstmVec::FoldCubePartial(gi, t1, u0, hh, co, msk, work);
+                        SingleLayerLstmVec::FoldCubePartial(gf, t2, u1, hh, co, msk, work);
+                        SingleLayerLstmVec::FoldCubePartial(gg, t3, u2, hh, co, msk, work);
+                        SingleLayerLstmVec::FoldCubePartial(go, t4, u3, hh, co, msk, work);
                     }
-                } else {
-                    /* h/c archive is already in GM; hh/co are dead here, while
-                     * cc remains untouched for the one-N-chunk recurrence. */
-                    SingleLayerLstmVec::FoldCubePartial(gi, t1, u0, hh, co, msk, work);
-                    SingleLayerLstmVec::FoldCubePartial(gf, t2, u1, hh, co, msk, work);
-                    SingleLayerLstmVec::FoldCubePartial(gg, t3, u2, hh, co, msk, work);
-                    SingleLayerLstmVec::FoldCubePartial(go, t4, u3, hh, co, msk, work);
                 }
-            }
-            if (rounds > 1) {
-                AscendC::Sub(gi, gi, t1, work);
-                AscendC::Sub(gf, gf, t2, work);
-                AscendC::Sub(gg, gg, t3, work);
-                AscendC::Sub(go, go, t4, work);
+                if (rounds > 1) {
+                    AscendC::Sub(gi, gi, t1, work);
+                    AscendC::Sub(gf, gf, t2, work);
+                    AscendC::Sub(gg, gg, t3, work);
+                    AscendC::Sub(go, go, t4, work);
+                }
             }
             /* hgates were accumulated from the 2^-32 scaled W_hh^T; restore the scale exactly. */
             if (sizeof(TIn) != sizeof(float)) {
@@ -457,13 +535,20 @@ __aicore__ inline void VectorLoop(const SingleLayerLstmCube::RowStripe& stripe, 
             }
             AscendC::PipeBarrier<PIPE_ALL>();
 
-            /* pre-activation gate = hgates + igates. The bias is already inside igates, seeded there
-             * by phase A's bias table, so nothing here reads a bias. */
+            // Single-bias and narrow inputs already include the bias in igates.
             AscendC::Add(gi, gi, t1, work);
             AscendC::Add(gf, gf, t2, work);
             AscendC::Add(gg, gg, t3, work);
             AscendC::Add(go, go, t4, work);
             AscendC::PipeBarrier<PIPE_ALL>();
+            if constexpr (sizeof(TIn) == sizeof(float)) {
+                if (hasBiasHh) {
+                    // Match ATen CUDA lstm_cell_forward: ((igates + hgates) + b_ih) + b_hh.
+                    // Combining two large finite biases first can overflow before cancellation.
+                    AddGateBias(biasGM[nOff], L.hid, stripe.count, nCur, gi, gf, gg, go, t1, t2, t3, t4);
+                    AddGateBias(biasHhGM[nOff], L.hid, stripe.count, nCur, gi, gf, gg, go, t1, t2, t3, t4);
+                }
+            }
 
             /* Only the column chunk that reaches the padded tail pays for this. t1..t4 are dead
              * from here until the gate arithmetic reuses them as scratch. */
@@ -495,12 +580,9 @@ __aicore__ inline void VectorLoop(const SingleLayerLstmCube::RowStripe& stripe, 
                 SingleLayerLstmVec::StoreStripeNarrowed<TIn>(coGM[cOff + nOff], nstage, co, stripe.count, nCur, L.hid);
             }
 
-            /* h_t for the NEXT round's cube. On the last round nobody consumes it, which is
-             * harmless. It rides the same MTE3 pipe as VecSignalCube, so program order is the
-             * ordering -- and the cube's SplitA reads the whole A tile only at ch == 0 of the next
-             * timestep, by which point every chunk has been written. The StoreStripe into hAll
-             * above is the streaming mode's version of this same write. */
-            if (L.aResident) {
+            // Vector recurrence keeps h_t in hh. The resident Cube path needs h_t in L1
+            // before the next timestep, ordered by the MTE3 signal after the write.
+            if (!useFma && L.aResident) {
                 SingleLayerLstmVec::FeedbackToL1<float>(a1, hh, aLay, nCur, nOff / C0F, stripe);
             }
         }
