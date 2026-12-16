@@ -125,7 +125,7 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>x (aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the left matrix of the input, which is x in the formula.</td>
-      <td><ul><li>The shape supports 2 dimensions, and each dimension indicates (m, k).</li><li>Empty tensors are not supported.</li></ul></td>
+      <td><ul><li>The shape supports 2 dimensions, and each dimension indicates (m, k).</li><li>Empty tensors are supported. After the preceding checks on transposeWeight, null pointers, and data types are passed, when any of x, weight, or weightScale is an empty tensor, the first-phase API directly returns ACLNN_SUCCESS (workspaceSize is 0), performs no calculation, leaves out unchanged from the value passed in by the caller, and no longer performs the subsequent checks on contiguity, the weight format, or 16-alignment.</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -135,11 +135,11 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>weight (aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the right matrix of the input, which is weight_{quantized} in the formula.</td>
-      <td>Empty tensors are not supported.</td>
+      <td><ul><li>Empty tensors are supported. The return semantics for empty tensors are the same as those of x.</li><li>Only contiguous tensors are supported. If a non-contiguous tensor is passed in, the first-phase API returns ACLNN_ERR_PARAM_INVALID (161002).</li></ul></td>
       <td>INT8</td>
       <td>FRACTAL_NZ, ND</td>
       <td>2, 4</td>
-      <td>√</td>
+      <td>-</td>
     </tr>
       <tr>
       <td>weightScale (aclTensor*)</td>
@@ -165,7 +165,7 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>xScaleOptional (aclTensor*)</td>
       <td>Optional input</td>
       <td>Indicates the quantization factor of x, that is, scale_{x} in the formula.</td>
-      <td><ul><li>When xQuantMode is pertensor, the shape is 1 dimension (1,); when xQuantMode is pertoken, the shape is 1 dimension (m,), where m is consistent with m of input x. If empty, dynamic quantization is used.</li><li>Supports empty tensor.</li><li>When the data type is FLOAT16, this parameter must require the data type of weightScale to be INT64 and the value of xQuantMode to be pertensor.</li></ul></td>
+      <td><ul><li>When xQuantMode is pertensor, the shape is 1 dimension (1,); when xQuantMode is pertoken, the shape is 1 dimension (m,), where m is consistent with m of input x. Passing a null pointer (nullptr) selects dynamic quantization. Zero-element empty tensors are not supported: they are not equivalent to nullptr and do not select dynamic quantization; the first-phase API does not handle empty tensors specially, and subsequent behavior is undefined.</li><li>When the data type is FLOAT16, this parameter must require the data type of weightScale to be INT64 and the value of xQuantMode to be pertensor.</li></ul></td>
       <td>FLOAT32, FLOAT16</td>
       <td>ND</td>
       <td>-</td>
@@ -185,7 +185,7 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>smoothScaleOptional (aclTensor*)</td>
       <td>Optional input</td>
       <td>Indicates the smooth factor of x, which is scale_{smooth} in the formula.</td>
-      <td><ul><li>shape is 1D (k,), where k is consistent with the k of x.</li><li>Supports empty tensor.</li></ul></td>
+      <td><ul><li>shape is 1D (k,), where k is consistent with the k of x.</li><li>Empty tensors are not supported (the first-phase API does not handle empty tensors specially).</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -195,7 +195,7 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>xQuantMode (char*)</td>
       <td>Input</td>
       <td>Specifies the quantization mode of input x.</td>
-      <td>The value can be pertoken/pertensor. For dynamic quantization, only pertoken is supported. pertoken indicates that each token (a row) has its own quantization parameters; pertensor indicates that the entire tensor uses unified quantization parameters.</td>
+      <td>The value can be pertoken/pertensor. For dynamic quantization, only pertoken is supported. pertoken indicates that each token (a row) has its own quantization parameters; pertensor indicates that the entire tensor uses unified quantization parameters. The first-phase API does not validate the value of this string or its combination with the data types of weightScale / xScaleOptional. The caller must ensure that the constraints are met; otherwise, the behavior is undefined.</td>
       <td>STRING</td>
       <td>-</td>
       <td>-</td>
@@ -205,7 +205,7 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>transposeWeight (bool)</td>
       <td>Input</td>
       <td>Indicates whether the input weight is transposed.</td>
-      <td>Currently only true is supported.</td>
+      <td>Currently only true is supported. If false is passed in, the first-phase API returns ACLNN_ERR_PARAM_INVALID (161002).</td>
       <td>BOOL</td>
       <td>-</td>
       <td>-</td>
@@ -215,11 +215,11 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>out (aclTensor*)</td>
       <td>Output</td>
       <td>Calculation result, the out in the formula.</td>
-      <td>Supports 2 dimensions, with dimensions: (m, n). m is consistent with the m of x, and n is consistent with the n of weight.</td>
+      <td>Supports 2 dimensions, with dimensions: (m, n). m is consistent with the m of x, and n is consistent with the n of weight. Only contiguous tensors are supported.</td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>2</td>
-      <td>√</td>
+      <td>-</td>
     </tr>
        <tr>
       <td>workspaceSize (uint64_t*)</td>
@@ -246,10 +246,10 @@ aclnnStatus aclnnQuantMatmulDequant(
 
     - For the weight parameter in ND format, the shape supports 2 dimensions.
       - When transposeWeight is true, the dimensions indicate: (n, k).
-      - When transposeWeight is false, the dimensions indicate: (k, n).
+      - When transposeWeight is false, the dimensions indicate: (k, n). Currently, transposeWeight being false is not supported, and the API directly returns ACLNN_ERR_PARAM_INVALID (161002).
     - For the weight parameter in FRACTAL_NZ format, the shape supports 4 dimensions.
       - When transposeWeight is true, the dimensions indicate: (k1, n1, n0, k0), where k0 = 32, n0 = 16, and k1 must meet the following relationship with k of x: ceilDiv(k, 32) = k1.
-      - When transposeWeight is false, each dimension indicates: (n1, k1, k0, n0), where k0 = 16, n0 = 32, and k1 and k of x must satisfy the following relationship: ceilDiv(k, 16) = k1.
+      - When transposeWeight is false, each dimension indicates: (n1, k1, k0, n0), where k0 = 16, n0 = 32, and k1 and k of x must satisfy the following relationship: ceilDiv(k, 16) = k1. Currently, transposeWeight being false is not supported, and the API directly returns ACLNN_ERR_PARAM_INVALID (161002).
       - Use the aclnnCalculateMatmulWeightSizeV2 API and the aclnnTransMatmulWeight API to convert the input format from ND to FRACTAL_NZ.
 
 - **Return Value**
@@ -273,20 +273,17 @@ aclnnStatus aclnnQuantMatmulDequant(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>If the passed-in parameter is a required input, output, or required attribute and is a null pointer.</td>
+      <td>Any of x, weight, weightScale, or out is a null pointer; or biasOptional / xOffsetOptional is not a null pointer (currently only null pointers are supported).</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td><ul><li>If a parameter of the aclTensor type is passed in and its data type is not within the supported range.</li><li>n or k in the shape of weight is not divisible by 16.</li></ul></td>
-    </tr>
-    <tr>
-      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td>561002</td>
-      <td>If a parameter of the aclTensor type is passed in and its shape is inconsistent with the preceding parameter descriptions.</td>
+      <td><ul><li>The data type of out is inconsistent with that of x, or the input data type is not in the supported combinations.</li><li>weight or out is non-contiguous.</li><li>When weight is in ND format (2 dimensions), n or k is not a multiple of 16.</li><li>weight is neither 2-dimensional ND nor 4-dimensional FRACTAL_NZ.</li><li>transposeWeight is false.</li><li>The current product does not support this API (not Atlas inference products).</li></ul></td>
     </tr>
   </tbody>
   </table>
+
+  ACLNN_ERR_INNER_TILING_ERROR (561002): The first-phase API does not return this error code. The first-phase API does not validate shape constraints such as the dimensions of x / out and whether the length of weightScale is consistent with n of weight. If these constraints are not met, this error code may be returned by the operator. Callers should handle this error code as well.
 
 ## aclnnQuantMatmulDequant
 
@@ -335,13 +332,13 @@ aclnnStatus aclnnQuantMatmulDequant(
 
 - Deterministic computation:
 
-  <!-- npu="910,310p" id6 -->
-  - <term>Atlas training products</term> and <term>Atlas inference products</term>: aclnnQuantMatmulDequant defaults to a deterministic implementation.
+  <!-- npu="310p" id6 -->
+  - <term>Atlas inference products</term>: aclnnQuantMatmulDequant defaults to a deterministic implementation.
 
   <!-- end id6 -->
 
-- Both n and k must be multiples of 16.
-- When the data type of weightScale is INT64, the data type of xScaleOptional must be FLOAT16 and the value of xQuantMode must be pertensor; when the data type of xScaleOptional is FLOAT16, the data type of weightScale must be INT64 and the value of xQuantMode must be pertensor.
+- When weight is in ND format (2 dimensions), both n and k must be multiples of 16. The first-phase API validates this constraint and returns ACLNN_ERR_PARAM_INVALID (161002) if it is not met. If k is not a multiple of 32, the operator internally pads 16 to the k dimension of weight, which may generate additional workspace. When weight is in FRACTAL_NZ format (4 dimensions), the first-phase API does not validate the shape. The caller must ensure that the shape is (k1, n1, 16, 32) and is consistent with k of x and n of out.
+- When the data type of weightScale is INT64, the data type of xScaleOptional must be FLOAT16 and the value of xQuantMode must be pertensor; when the data type of xScaleOptional is FLOAT16, the data type of weightScale must be INT64 and the value of xQuantMode must be pertensor. This constraint is not validated by the API. The caller must ensure that it is met; otherwise, the behavior is undefined.
 
 ## Example
 
@@ -459,8 +456,8 @@ int main() {
 
   std::vector<uint16_t> xHostData(GetShapeSize(xShape));
   std::vector<uint8_t> weightHostData(GetShapeSize(weightShape));
-  std::vector<uint16_t> weightScaleHostData(GetShapeSize(weightScaleShape));
-  std::vector<uint16_t> xScaleHostData(GetShapeSize(xScaleShape));
+  std::vector<float> weightScaleHostData(GetShapeSize(weightScaleShape));
+  std::vector<float> xScaleHostData(GetShapeSize(xScaleShape));
   std::vector<uint16_t> smoothScaleHostData(GetShapeSize(smoothScaleShape));
   std::vector<uint16_t> outHostData(GetShapeSize(outShape));
 

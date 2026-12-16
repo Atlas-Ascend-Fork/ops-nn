@@ -24,15 +24,20 @@ extern "C" {
  * @domain aclnn_ops_infer
  * 功能描述：对输入 x 进行量化，矩阵乘以及反量化。
  * @param [in] x: npu device侧的aclTensor，支持非连续的Tensor，数据类型支持FLOAT16，数据格式支持ND。
- * @param [in] weight: npu device侧的aclTensor，数据类型支持INT8，数据格式支持ND和NZ。
+ * @param [in] weight: npu device侧的aclTensor，只支持连续Tensor，数据类型支持INT8，
+ * 数据格式支持ND和NZ。
  * @param [in] weightScale: npu device侧的aclTensor，支持非连续的Tensor，数据类型支持FLOAT和INT64，数据格式支持ND。
- * @param [in] biasOptional: npu device侧的aclTensor，支持非连续的Tensor，数据类型支持INT32，数据格式支持ND。
+ * @param [in] biasOptional: npu device侧的aclTensor，当前仅支持传入空指针（nullptr），
+ * 传入非空指针时返回 ACLNN_ERR_PARAM_NULLPTR（161001）。
  * @param [in] xScaleOptional: npu device侧的aclTensor，支持非连续的Tensor，数据类型支持FLOAT和FLOAT16，数据格式支持ND。
- * @param [in] xOffsetOptional: npu
- * device侧的aclTensor，支持非连续的Tensor，数据类型支持FLOAT和FLOAT16，数据格式支持ND。
+ * 传入空指针（nullptr）表示动态量化；零元素空 Tensor 不支持，其与 nullptr 不等价、不表示动态量化，后续行为未定义。
+ * @param [in] xOffsetOptional: npu device侧的aclTensor，当前仅支持传入空指针（nullptr），
+ * 传入非空指针时返回 ACLNN_ERR_PARAM_NULLPTR（161001）。
  * @param [in] smoothScaleOptional: npu device侧的aclTensor，支持非连续的Tensor，数据类型支持FLOAT16，数据格式支持ND。
- * @param [in] xQuantMode: host侧的char*类型，表示x的量化模式。
- * @param [in] transposeWeight: host侧的bool类型，表示weight是否转置。
+ * @param [in] xQuantMode: host侧的char*类型，表示x的量化模式，取值 pertoken / pertensor，
+ * 接口不校验取值。
+ * @param [in] transposeWeight: host侧的bool类型，表示weight是否转置，当前仅支持 true，
+ * 传入 false 时返回 ACLNN_ERR_PARAM_INVALID。
  * @param [out] out: npu device侧的aclTensor，只支持连续Tensor，数据类型支持FLOAT16，数据格式支持ND。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。

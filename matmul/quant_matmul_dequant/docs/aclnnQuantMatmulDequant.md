@@ -123,7 +123,7 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>x（aclTensor*）</td>
       <td>输入</td>
       <td>表示输入的左矩阵，公式中的x。</td>
-      <td><ul><li>shape支持2维，各个维度表示：（m，k）。</li><li>不支持空Tensor。</li></ul></td>
+      <td><ul><li>shape支持2维，各个维度表示：（m，k）。</li><li>支持空Tensor。在通过 transposeWeight、空指针与数据类型等前置校验后，当 x、weight、weightScale 中任意一个为空 Tensor 时，第一段接口直接返回 ACLNN_SUCCESS（workspaceSize 为 0），不执行计算，out 保持调用方传入的原值，且不再进行连续性、weight 格式与 16 对齐等后续校验。</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -133,11 +133,11 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>weight（aclTensor*）</td>
       <td>输入</td>
       <td>表示输入的右矩阵，公式中的weight_{quantized}。</td>
-      <td>不支持空Tensor。</td>
+      <td><ul><li>支持空Tensor，空 Tensor 时的返回语义与 x 一致。</li><li>仅支持连续 Tensor，传入非连续 Tensor 时第一段接口返回 ACLNN_ERR_PARAM_INVALID（161002）。</li></ul></td>
       <td>INT8</td>
       <td>FRACTAL_NZ、ND</td>
       <td>2、4</td>
-      <td>√</td>
+      <td>-</td>
     </tr>
       <tr>
       <td>weightScale（aclTensor*）</td>
@@ -163,7 +163,7 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>xScaleOptional（aclTensor*）</td>
       <td>可选输入</td>
       <td>表示x的量化系数，公式中的scale_{x}。</td>
-      <td><ul><li>当xQuantMode为pertensor时，shape是1维（1，）；当xQuantMode为pertoken时，shape是1维（m，），其中m与输入x的m一致。若为空则为动态量化。</li><li>支持空Tensor。</li><li>当数据类型为FLOAT16时，必须要求weightScale数据类型为INT64，且xQuantMode值为pertensor。</li></ul></td>
+      <td><ul><li>当xQuantMode为pertensor时，shape是1维（1，）；当xQuantMode为pertoken时，shape是1维（m，），其中m与输入x的m一致。传入空指针（nullptr）表示动态量化；零元素空 Tensor 不支持：其与 nullptr 不等价、不表示动态量化，第一段接口不做空 Tensor 特殊处理，后续行为未定义。</li><li>当数据类型为FLOAT16时，必须要求weightScale数据类型为INT64，且xQuantMode值为pertensor。</li></ul></td>
       <td>FLOAT32、FLOAT16</td>
       <td>ND</td>
       <td>-</td>
@@ -183,7 +183,7 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>smoothScaleOptional（aclTensor*）</td>
       <td>可选输入</td>
       <td>表示x的平滑系数，公式中的scale_{smooth}。</td>
-      <td><ul><li>shape是1维（k，），其中k与x的k一致。</li><li>支持空Tensor。</li></ul></td>
+      <td><ul><li>shape是1维（k，），其中k与x的k一致。</li><li>不支持空Tensor（第一段接口不做空 Tensor 特殊处理）。</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -193,7 +193,7 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>xQuantMode（char*）</td>
       <td>输入</td>
       <td>指定输入x的量化模式。</td>
-      <td>支持取值pertoken/pertensor，动态量化时只支持pertoken。pertoken表示每个token（某一行）都有自己的量化系数；pertensor表示整个张量使用统一的量化参数。</td>
+      <td>支持取值pertoken/pertensor，动态量化时只支持pertoken。pertoken表示每个token（某一行）都有自己的量化系数；pertensor表示整个张量使用统一的量化参数。第一段接口不校验该字符串取值，也不校验其与 weightScale / xScaleOptional 数据类型的组合，调用方需自行保证满足约束说明，违反时行为未定义。</td>
       <td>STRING</td>
       <td>-</td>
       <td>-</td>
@@ -203,7 +203,7 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>transposeWeight（bool）</td>
       <td>输入</td>
       <td>表示输入weight是否转置。</td>
-      <td>当前只支持true。</td>
+      <td>当前只支持true，传 false 时第一段接口返回 ACLNN_ERR_PARAM_INVALID（161002）。</td>
       <td>BOOL</td>
       <td>-</td>
       <td>-</td>
@@ -213,11 +213,11 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>计算结果，公式中的out。</td>
-      <td>shape支持2维，各个维度表示：（m，n），其中m与x的m一致，n与weight的n一致。</td>
+      <td>shape支持2维，各个维度表示：（m，n），其中m与x的m一致，n与weight的n一致。仅支持连续 Tensor。</td>
       <td>FLOAT16</td>
       <td>ND</td>
       <td>2</td>
-      <td>√</td>
+      <td>-</td>
     </tr>
        <tr>
       <td>workspaceSize（uint64_t*）</td>
@@ -244,10 +244,10 @@ aclnnStatus aclnnQuantMatmulDequant(
 
     - weight参数ND格式下，shape支持2维。
       - 在transposeWeight为true情况下各个维度表示：（n，k）。
-      - 在transposeWeight为false情况下各个维度表示：（k，n）。
+      - 在transposeWeight为false情况下各个维度表示：（k，n）。当前不支持transposeWeight为false，接口直接返回 ACLNN_ERR_PARAM_INVALID（161002）。
     - weight参数FRACTAL_NZ格式下，shape支持4维。
       - 在transposeWeight为true情况下各个维度表示：（k1，n1，n0，k0），其中k0 = 32，n0 = 16，k1和x的k需要满足以下关系：ceilDiv（k，32）= k1。
-      - 在transposeWeight为false情况下各个维度表示：（n1，k1，k0，n0），其中k0 = 16，n0 = 32，k1和x的k需要满足以下关系：ceilDiv（k，16）= k1。
+      - 在transposeWeight为false情况下各个维度表示：（n1，k1，k0，n0），其中k0 = 16，n0 = 32，k1和x的k需要满足以下关系：ceilDiv（k，16）= k1。当前不支持transposeWeight为false，接口直接返回 ACLNN_ERR_PARAM_INVALID（161002）。
       - 可使用aclnnCalculateMatmulWeightSizeV2接口以及aclnnTransMatmulWeight接口完成输入Format从ND到FRACTAL_NZ格式的转换。
 
 - **返回值**
@@ -271,20 +271,17 @@ aclnnStatus aclnnQuantMatmulDequant(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>如果传入参数是必选输入、输出或者必选属性，且是空指针。</td>
+      <td>x、weight、weightScale、out 任一为空指针；或 biasOptional / xOffsetOptional 非空（当前仅支持空指针）。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td><ul><li>如果传入参数类型为aclTensor且其数据类型不在支持的范围之内。</li><li>weight的shape中n或者k不能被16整除。</li></ul></td>
-    </tr>
-    <tr>
-      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td>561002</td>
-      <td>如果传入参数类型为aclTensor且其shape与上述参数说明不符。</td>
+      <td><ul><li>out 与 x 数据类型不一致，或输入数据类型不在支持组合内。</li><li>weight 或 out 非连续。</li><li>weight 为 ND 格式（2 维）时，n 或 k 不是 16 的整数倍。</li><li>weight 既不是 2 维 ND，也不是 4 维 FRACTAL_NZ。</li><li>transposeWeight 为 false。</li><li>当前产品不支持该接口（非 Atlas 推理系列产品）。</li></ul></td>
     </tr>
   </tbody>
   </table>
+
+  ACLNN_ERR_INNER_TILING_ERROR（561002）：第一段接口不返回该错误码。第一段接口不校验 x / out 的维数、weightScale 长度与 weight 的 n 是否一致等形状类约束；这些约束不满足时，该错误码可能被算子返回，调用方应一并处理。
 
 ## aclnnQuantMatmulDequant
 
@@ -338,8 +335,8 @@ aclnnStatus aclnnQuantMatmulDequant(
 
   <!-- end id6 -->
 
-- n、k都需要是16的整数倍。
-- 当weightScale数据类型为INT64时，必须要求xScaleOptional数据类型为FLOAT16，且xQuantMode值为pertensor；当xScaleOptional数据类型为FLOAT16时，必须要求weightScale数据类型为INT64，且xQuantMode值为pertensor。
+- weight 为 ND 格式（2 维）时，n、k 均需为 16 的整数倍，第一段接口会校验，不满足时返回 ACLNN_ERR_PARAM_INVALID（161002）；k 不是 32 的整数倍时，算子内部会对 weight 的 k 维补 16，可能产生额外 workspace。weight 为 FRACTAL_NZ 格式（4 维）时第一段接口不校验 shape，需调用方保证其为 (k1, n1, 16, 32) 且与 x 的 k、out 的 n 一致。
+- 当weightScale数据类型为INT64时，必须要求xScaleOptional数据类型为FLOAT16，且xQuantMode值为pertensor；当xScaleOptional数据类型为FLOAT16时，必须要求weightScale数据类型为INT64，且xQuantMode值为pertensor。该约束不由接口校验，需调用方保证；违反时行为未定义。
 
 ## 调用示例
 
