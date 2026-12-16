@@ -284,17 +284,18 @@ __aicore__ inline void CopyOutToolsHWMode<Intf, OutputT, FixpipeIdx>::SetFixpipe
         }
     }
 
-    intriParams.nSize = AlignB(ubInfo->realNUb, BLOCK_L0_N);
-    intriParams.mSize = AlignB(ubInfo->realWUb, BLOCK_L0_M);
     intriParams.srcStride = self_->ctx.currentML0Align;
     if constexpr (format == CO2Layout::ROW_MAJOR) {
+        intriParams.nSize = AlignB(ubInfo->realNUb, BLOCK_L0_N);
+        intriParams.mSize = ubInfo->realWUb;
         intriParams.dstStride = AlignB(ubInfo->realNUb, BLOCK_L0_N);
         intriParams.params.dstNdStride = 0;
         intriParams.params.srcNdStride = 0;
         intriParams.params.ndNum = 1;
     } else if constexpr (format == CO2Layout::COLUMN_MAJOR) {
+        intriParams.nSize = ubInfo->realNUb;
+        intriParams.mSize = AlignB(ubInfo->realWUb, BLOCK_L0_M);
         intriParams.dstStride = AlignB(ubInfo->realWUb, BLOCK_L0_M);
-        ;
         intriParams.params.dnNum = 1;
         intriParams.params.dstDnMatrixStride = 0;
         intriParams.params.srcNzMatrixStride = 0;

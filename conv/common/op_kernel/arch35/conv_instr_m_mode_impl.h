@@ -441,9 +441,9 @@ private:
 
         SetUbInfo(ubInfo);
 
-        intriParams.nSize = AlignB(ubInfo->realNUb, BLOCK_L0_N);
-        intriParams.mSize = AlignB(ubInfo->realWUb, BLOCK_L0_M);
         if constexpr (format == CO2Layout::ROW_MAJOR) {
+            intriParams.nSize = AlignB(ubInfo->realNUb, BLOCK_L0_N);
+            intriParams.mSize = ubInfo->realWUb;
             intriParams.dstStride = AlignB(ubInfo->realNUb, BLOCK_L0_N);
             intriParams.params.dstNdStride = 0;
             if constexpr (Intf::isInnerBatchFlag) {
@@ -462,6 +462,8 @@ private:
                 intriParams.params.srcNdStride = 0;
             }
         } else if constexpr (format == CO2Layout::COLUMN_MAJOR) {
+            intriParams.nSize = ubInfo->realNUb;
+            intriParams.mSize = AlignB(ubInfo->realWUb, BLOCK_L0_M);
             intriParams.dstStride = AlignB(ubInfo->realWUb, BLOCK_L0_M);
             intriParams.params.srcNzC0Stride = 1;
             if constexpr (Intf::isInnerBatchFlag) {
