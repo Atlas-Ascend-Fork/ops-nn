@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file conv3d_bp_func.h
+ * \file conv3d_bp_func_arch35.h
  * \brief
  */
 
