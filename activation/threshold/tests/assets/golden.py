@@ -74,19 +74,18 @@ class ThresholdKernelSpec:
     # -- third_party — dict multi-vendor --
     # GPU golden
     class ThirdPartyImpl:
-        # __init__ 接收输入 x：dtype/device 相关常量前置；__call__ 只剩纯 torch.where 调用
+        # Keep scalar configuration; derive dtype and device from each current input.
         def __init__(self, x, *, threshold=0.0, **kwargs):
-            import torch
-
             self.threshold = threshold
-            self.one = torch.tensor(1.0, device=x.device, dtype=x.dtype)
-            self.zero = torch.tensor(0.0, device=x.device, dtype=x.dtype)
 
         def __call__(self, x, **kwargs):
             import torch
 
-            # Custom threshold: x > threshold -> 1.0, else -> 0.0
-            output = torch.where(x > self.threshold, self.one, self.zero)
+            # Match the kernel's FP32 comparison instead of narrowing the scalar to FP16/BF16.
+            compare_dtype = (
+                torch.float32 if x.dtype in (torch.float16, torch.bfloat16) else x.dtype
+            )
+            output = (x.to(dtype=compare_dtype) > self.threshold).to(dtype=x.dtype)
             return [output]
 
     third_party = {
