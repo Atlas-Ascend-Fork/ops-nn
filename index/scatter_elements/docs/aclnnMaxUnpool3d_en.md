@@ -297,8 +297,14 @@ aclnnStatus aclnnMaxUnpool3d(
 
 ## Constraints
 
-- deterministic computation:
-  - aclnnMaxUnpool3d defaults to a deterministic implementation.
+- Deterministic computation:
+
+  <!-- npu="950" id7 -->
+  - <term>Ascend 950PR&950DT products</term>: default to a non-deterministic implementation. If multiple different values are written to the same output position, the result at that position can vary with the execution order. To enable [deterministic computation](../../../docs/en/context/determinism_compute.md), set `ACL_OPT_DETERMINISTIC` to `1` using `aclrtSetSysParamOpt`.
+  <!-- end id7 -->
+  <!-- npu="A3,910b" id8 -->
+  - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: default to a deterministic implementation.
+  <!-- end id8 -->
 
 ## Example
 
