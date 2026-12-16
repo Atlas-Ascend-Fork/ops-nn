@@ -270,6 +270,9 @@ aclnnStatus aclnnMatmul(
   - <term>Ascend 950PR&950DT products</term>: aclnnMatmul defaults to a deterministic implementation.
 
   <!-- end id11 -->
+  <!-- npu="A3,910b" id15 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: aclnnMatmul defaults to a deterministic implementation.
+  <!-- end id15 -->
 
 - Computation consistency description
 

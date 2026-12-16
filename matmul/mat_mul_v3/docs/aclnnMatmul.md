@@ -268,6 +268,9 @@ aclnnStatus aclnnMatmul(
   - <term>Ascend 950PR&950DT系列产品</term>：aclnnMatmul默认确定性实现。
 
   <!-- end id11 -->
+  <!-- npu="A3,910b" id15 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：aclnnMatmul默认确定性实现。
+  <!-- end id15 -->
 
 - 计算一致性说明：
 
