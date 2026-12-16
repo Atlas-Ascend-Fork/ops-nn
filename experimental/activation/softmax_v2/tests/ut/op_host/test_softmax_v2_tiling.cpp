@@ -45,3 +45,66 @@ TEST_F(Softmaxv2Tiling, softmaxv2_tiling_fp32)
     std::vector<size_t> expectWorkspaces = {0};
     ExecuteTestCase(tilingContextPara, ge::GRAPH_SUCCESS, expectTilingKey, expectTilingData, expectWorkspaces);
 }
+TEST_F(Softmaxv2Tiling, softmaxv2_tiling_negative_dim_rejected)
+{
+    struct Softmaxv2CompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("SoftmaxV2",
+                                              {
+                                                  {{{2, 8, 4, 4}, {2, 8, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{2, 8, 4, 4}, {2, 8, 4, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {{"dim", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)}}, &compileInfo, 64,
+                                              262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(Softmaxv2Tiling, softmaxv2_tiling_dim_out_of_range)
+{
+    struct Softmaxv2CompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("SoftmaxV2",
+                                              {
+                                                  {{{2, 8}, {2, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{2, 8}, {2, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {{"dim", Ops::NN::AnyValue::CreateFrom<int64_t>(2)}}, &compileInfo, 64,
+                                              262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(Softmaxv2Tiling, softmaxv2_tiling_rank_too_large)
+{
+    struct Softmaxv2CompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("SoftmaxV2",
+                                              {
+                                                  {{{1, 1, 1, 1, 8}, {1, 1, 1, 1, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{1, 1, 1, 1, 8}, {1, 1, 1, 1, 8}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {{"dim", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}}, &compileInfo, 64,
+                                              262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}
+
+TEST_F(Softmaxv2Tiling, softmaxv2_tiling_empty_input_rejected)
+{
+    struct Softmaxv2CompileInfo {
+    } compileInfo;
+    gert::TilingContextPara tilingContextPara("SoftmaxV2",
+                                              {
+                                                  {{{0, 4}, {0, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {
+                                                  {{{0, 4}, {0, 4}}, ge::DT_FLOAT, ge::FORMAT_ND},
+                                              },
+                                              {{"dim", Ops::NN::AnyValue::CreateFrom<int64_t>(1)}}, &compileInfo, 64,
+                                              262144, 4096);
+    ExecuteTestCase(tilingContextPara, ge::GRAPH_FAILED);
+}

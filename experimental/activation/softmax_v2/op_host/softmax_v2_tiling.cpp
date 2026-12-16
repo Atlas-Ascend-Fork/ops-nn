@@ -44,6 +44,11 @@ static inline uint64_t AlignUp(uint64_t x, uint64_t a)
 }
 
 constexpr uint32_t WS_SYS_SIZE = 16U * 1024U * 1024U;
+constexpr uint32_t MAX_TILING_ELEMENTS = 4294967295U;
+constexpr int64_t MAX_TILING_DIM = 2147483647LL;
+constexpr int64_t DEFAULT_SOFTMAX_DIM = 3;
+constexpr int32_t MAX_SOFTMAX_RANK = 4;
+constexpr uint32_t BATCH_MODE = 1;
 
 struct SoftmaxV2CompileInfo {};
 
@@ -119,11 +124,11 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
     const auto inputDataType = xDesc->GetDataType();
     auto attrs = context->GetAttrs();
-    int32_t dim = 3; // 默认值
+    int64_t dimAttr = DEFAULT_SOFTMAX_DIM; // 默认值
     if (attrs) {
         const int64_t* attrA = attrs->GetInt(0);
         if (attrA != nullptr) {
-            dim = *attrA;
+            dimAttr = *attrA;
         }
     }
     uint32_t typeSize = sizeof(float);
@@ -138,13 +143,32 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
             return ge::GRAPH_FAILED;
     }
     // 第一个输入 ->得到输入的形状 -> 每个维度相乘
-    uint32_t totalLengthx = xShape.GetShapeSize();
+    const int64_t shapeSize = xShape.GetShapeSize();
+    OP_CHECK_IF(shapeSize <= 0 || static_cast<uint64_t>(shapeSize) > MAX_TILING_ELEMENTS,
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", std::to_string(shapeSize),
+                                                          "the element count must be positive and fit uint32"),
+                return ge::GRAPH_FAILED);
+    uint32_t totalLengthx = static_cast<uint32_t>(shapeSize);
     uint32_t totalLengthz = totalLengthx;
     int32_t dimNum = xShape.GetDimNum();
+    const std::string rankRange = "[1, " + std::to_string(MAX_SOFTMAX_RANK) + "]";
+    OP_CHECK_IF(dimNum < 1 || dimNum > MAX_SOFTMAX_RANK,
+                OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "x", std::to_string(dimNum), rankRange.c_str()),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(dimAttr < 0 || dimAttr >= dimNum,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "dim", std::to_string(dimAttr),
+                                                      "must be in [0, rank-1]"),
+                return ge::GRAPH_FAILED);
+    const int32_t dim = static_cast<int32_t>(dimAttr);
     int dimarr[dimNum] = {};
     // 八维存储
     for (int i = 0; i < dimNum; i++) {
-        dimarr[i] = xShape.GetDim(i);
+        const int64_t dimValue = xShape.GetDim(i);
+        OP_CHECK_IF(dimValue <= 0 || dimValue > MAX_TILING_DIM,
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x dim", std::to_string(dimValue),
+                                                          "must be positive and fit int32"),
+                    return ge::GRAPH_FAILED);
+        dimarr[i] = static_cast<int>(dimValue);
     }
     uint32_t rows = 1;
     // 总的行数
@@ -153,8 +177,8 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
     }
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     // 第一次求和的空间大小--除开选择的维度其余的相乘
-    uint32_t sumspace = totalLengthx / dimarr[dim];
-    uint32_t sumspacerows = sumspace / dimarr[dimNum - 1];
+    uint32_t sumspace = totalLengthx / static_cast<uint32_t>(dimarr[dim]);
+    uint32_t sumspacerows = sumspace / static_cast<uint32_t>(dimarr[dimNum - 1]);
 
     // 核间划分
     uint32_t big_core_num = rows % BLOCK_DIM;
@@ -244,7 +268,13 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
     tiling->sumspace = sumspace;
     tiling->sumspacerows = sumspacerows;
     tiling->rows = rows;
-    context->SetBlockDim(BLOCK_DIM);
+    const ge::graphStatus scheduleStatus = context->SetScheduleMode(BATCH_MODE);
+    OP_CHECK_IF(scheduleStatus != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "failed to set batch schedule mode"),
+                return ge::GRAPH_FAILED);
+    const ge::graphStatus blockStatus = context->SetBlockDim(BLOCK_DIM);
+    OP_CHECK_IF(blockStatus != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "failed to set block dim"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
