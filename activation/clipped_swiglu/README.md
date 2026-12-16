@@ -183,7 +183,7 @@
     </tr>
   </tbody></table>
 
-- <term>Ascend 950PR&950DT系列产品</term>：
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
   - `x`和`y`不支持空Tensor。传入`group_index`时，其元素个数必须为1至8192。
   - GE图模式下，未知维度用`-1`表示，输出的对应维度也为`-1`。输入维度数未知时，输入和输出形状均用`[-2]`表示。执行时，实际形状必须满足参数表中的约束。
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：

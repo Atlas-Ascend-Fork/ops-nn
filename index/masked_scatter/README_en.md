@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                          |    √  |
 | <term>Ascend 950PR&950DT products</term>                          |    √  |
 | <term>Atlas A3 products</term>    |    √     |
 | <term>Atlas A2 products</term>     |    √     |
@@ -16,6 +17,15 @@ English | [简体中文](./README.md)
 ## Function
 
 Copies the elements in source to the corresponding positions in selfRef at the positions where the elements in the mask tensor are True.
+
+## Parameters
+
+| Parameter name | Input/Output/Attribute | Description | Data type | Data format |
+| --- | --- | --- | --- | --- |
+| `x` | Input | The tensor to be updated, which is `selfRef` in the interface document. | FLOAT, FLOAT16, DOUBLE, INT8, INT16, INT32, INT64, UINT8, BOOL, BFLOAT16 | ND |
+| `mask` | Input | The mask tensor. The positions whose elements are True are the positions to be updated. | BOOL | ND |
+| `updates` | Input | The update data, which is `source` in the interface document. The data type is the same as that of `x`. | Same as the data type of `x` | ND |
+| `y` | Output | The updated tensor. The data type is the same as that of `x`. | Same as the data type of `x` | ND |
 
 ## Function Prototype
 
@@ -200,7 +210,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
 
 None
 
-## Invocation Sample
+## Invocation Description
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |

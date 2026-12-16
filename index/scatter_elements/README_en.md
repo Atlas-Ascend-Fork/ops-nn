@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                          |    √  |
 | <term>Ascend 950PR&950DT products</term>                          |    √  |
 | <term>Atlas A3 products</term>    |    √    |
 | <term>Atlas A2 products</term>     |    √     |
@@ -21,18 +22,18 @@ English | [简体中文](./README.md)
   For a 3D tensor, the output is updated according to the following rules:
 
   ```bash
-  y[indices[i][j][k]][j][k] += updates[i][j][k] # if dim == 0 && reduction == 1
-  y[i][indices[i][j][k]][k] *= updates[i][j][k] # if dim == 1 && reduction == 2
-  y[i][j][indices[i][j][k]] = updates[i][j][k]  # if dim == 2 && reduction == 0
+  y[indices[i][j][k]][j][k] += updates[i][j][k] # if axis == 0 && reduction == "add"
+  y[i][indices[i][j][k]][k] *= updates[i][j][k] # if axis == 1 && reduction == "mul"
+  y[i][j][indices[i][j][k]] = updates[i][j][k]  # if axis == 2 && reduction == "none"
   ```
 
   The following requirements must be met during computation:
   - The numbers of dimensions of data, indices, and updates must be the same.
   - For each dimension d, the constraint indices.size(d) <= updates.size(d) must be met.
-  - For each dimension d, if d != dim, the constraint indices.size(d) <= data.size(d) must be met.
-  - The value of dim must be in [-number of dimensions of data, number of dimensions of data-1].
+  - For each dimension d, if d != axis, the constraint indices.size(d) <= data.size(d) must be met.
+  - The value of axis must be in [-number of dimensions of data, number of dimensions of data-1].
   - The number of dimensions of data should be less than or equal to 8.
-  - The values of indices must be in [0, data.size(dim)-1].
+  - The values of indices must be in [0, data.size(axis)-1].
 
 ## Parameters
 
@@ -60,13 +61,6 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
-      <td>dim</td>
-      <td>Input</td>
-      <td>Dimension used for scatter, of the data type INT64.</td>
-      <td>int64_t</td>
-      <td>-</td>
-    </tr>
-    <tr>
       <td>indices</td>
       <td>Input</td>
       <td>`indices` in the formula, an aclTensor on the Device side.</td>
@@ -81,20 +75,29 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
-      <td>reduction</td>
-      <td>Input</td>
-      <td>String on the Host side, selecting the reduction operation to be applied.</td>
-      <td>string</td>
-      <td>-</td>
-    </tr>
-    <tr>
-      <td>out</td>
+      <td>y</td>
       <td>Output</td>
       <td>Output in the formula.</td>
       <td>BFLOAT16, BOOL, COMPLEX128, COMPLEX64, DOUBLE, FLOAT16, FLOAT32, INT16, INT32, INT64, INT8, UINT16, UINT32, UINT64, UINT8</td>
       <td>ND</td>
     </tr>
+    <tr>
+      <td>axis</td>
+      <td>Optional attribute</td>
+      <td>Dimension used for scatter, of the data type INT64. The default value is 0, and the value range is [-number of dimensions of data, number of dimensions of data-1].</td>
+      <td>int64_t</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>reduction</td>
+      <td>Optional attribute</td>
+      <td>String on the Host side, selecting the reduction operation to be applied. The value can be none, add, or mul. The default value is none.</td>
+      <td>string</td>
+      <td>-</td>
+    </tr>
   </tbody></table>
+
+- This operator supports the AI Core implementation and the AI CPU implementation. The BOOL, COMPLEX64, COMPLEX128, DOUBLE, UINT16, UINT32, and UINT64 data types are supported only by the AI CPU implementation for data, updates, and y.
 
 ## Constraints
 

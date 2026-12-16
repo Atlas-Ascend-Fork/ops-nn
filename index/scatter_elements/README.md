@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                          |    √  |
 | <term>Ascend 950PR&950DT系列产品</term>                          |    √  |
 | <term>Atlas A3系列产品</term>    |    √    |
 | <term>Atlas A2系列产品</term>     |    √     |
@@ -19,18 +20,18 @@
   对于一个3D tensor，输出会按照如下的规则进行更新：
 
   ```bash
-  y[indices[i][j][k]][j][k] += updates[i][j][k] # 如果dim == 0 && reduction == 1
-  y[i][indices[i][j][k]][k] *= updates[i][j][k] # 如果dim == 1 && reduction == 2
-  y[i][j][indices[i][j][k]] = updates[i][j][k]  # 如果dim == 2 && reduction == 0
+  y[indices[i][j][k]][j][k] += updates[i][j][k] # 如果axis == 0 && reduction == "add"
+  y[i][indices[i][j][k]][k] *= updates[i][j][k] # 如果axis == 1 && reduction == "mul"
+  y[i][j][indices[i][j][k]] = updates[i][j][k]  # 如果axis == 2 && reduction == "none"
   ```
 
   在计算时需要满足以下要求：
   - data、indices和updates的维度数量必须相同。
   - 对于每一个维度d，有indices.size(d) <= updates.size(d)的限制。
-  - 对于每一个维度d，如果d != dim,有indices.size(d) <= data.size(d)的限制。
-  - dim的值的大小必须在 [-data的维度数量, data的维度数量-1] 之间。
+  - 对于每一个维度d，如果d != axis,有indices.size(d) <= data.size(d)的限制。
+  - axis的值的大小必须在 [-data的维度数量, data的维度数量-1] 之间。
   - data的维度数应该小于等于8。
-  - indices的值大小必须在[0, data.size(dim)-1]之间。
+  - indices的值大小必须在[0, data.size(axis)-1]之间。
 
 ## 参数说明
 
@@ -58,13 +59,6 @@
       <td>ND</td>
     </tr>
     <tr>
-      <td>dim</td>
-      <td>输入</td>
-      <td>用来scatter的维度，数据类型为INT64。</td>
-      <td>int64_t</td>
-      <td>-</td>
-    </tr>
-    <tr>
       <td>indices</td>
       <td>输入</td>
       <td>公式中的`indices`，Device侧的aclTensor。</td>
@@ -79,20 +73,29 @@
       <td>ND</td>
     </tr>
     <tr>
-      <td>reduction</td>
-      <td>输入</td>
-      <td>Host侧的字符串，选择应用的reduction操作。</td>
-      <td>string</td>
-      <td>-</td>
-    </tr>
-    <tr>
-      <td>out</td>
+      <td>y</td>
       <td>输出</td>
       <td>公式中的输出。</td>
       <td>BFLOAT16, BOOL, COMPLEX128, COMPLEX64, DOUBLE, FLOAT16, FLOAT32, INT16, INT32, INT64, INT8, UINT16, UINT32, UINT64, UINT8</td>
       <td>ND</td>
     </tr>
+    <tr>
+      <td>axis</td>
+      <td>可选属性</td>
+      <td>用来scatter的维度，数据类型为INT64，默认值为0，取值范围为[-data的维度数量, data的维度数量-1]。</td>
+      <td>int64_t</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>reduction</td>
+      <td>可选属性</td>
+      <td>Host侧的字符串，选择应用的reduction操作，取值为none、add、mul，默认值为none。</td>
+      <td>string</td>
+      <td>-</td>
+    </tr>
   </tbody></table>
+
+- 本算子支持AI Core实现和AI CPU实现。data、updates、y的数据类型为BOOL、COMPLEX64、COMPLEX128、DOUBLE、UINT16、UINT32、UINT64时，仅AI CPU实现支持。
 
 ## 约束说明
 

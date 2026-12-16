@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                          |    √  |
 | <term>Ascend 950PR&950DT系列产品</term>                          |    √  |
 | <term>Atlas A3系列产品</term>    |    ×    |
 | <term>Atlas A2系列产品</term>     |    ×     |
@@ -72,14 +73,14 @@
       <td>values</td>
       <td>输入</td>
       <td>公式中的`sparse_values`，Device侧的aclTensor。</td>
-      <td>UINT8、INT8、UINT16、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、BFLOAT16。</td>
+      <td>UINT8、INT8、UINT16、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、BFLOAT16、FLOAT64。</td>
       <td>ND</td>
     </tr>
       <tr>
       <td>default_value</td>
       <td>输入</td>
       <td>公式中的`default_value`，Device侧的aclTensor，数据类型与values相同。</td>
-      <td>UINT8、INT8、UINT16、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、BFLOAT16</td>
+      <td>UINT8、INT8、UINT16、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、BFLOAT16、FLOAT64</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -93,10 +94,12 @@
       <td>y</td>
       <td>输出</td>
       <td>公式中的输出，数据类型与values相同。</td>
-      <td>UINT8、INT8、UINT16、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、BFLOAT16</td>
+      <td>UINT8、INT8、UINT16、INT16、INT32、INT64、BOOL、FLOAT16、FLOAT32、BFLOAT16、FLOAT64</td>
       <td>ND</td>
     </tr>
   </tbody></table>
+
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：values、default_value、y的数据类型不支持FLOAT64。
 
 ## 约束说明
 
@@ -105,7 +108,7 @@
 - `default_value`必须是标量，且和`values`保持相同数据类型。
 - 当`validate_indices`为true时，`indices`每一行对应的索引不能重复，且必须按升序排列。
 - 当`validate_indices`为true时，`indices`每一行索引必须在有效范围内。
-- 在Ascend 950PR/950DT的AI Core实现中，`validate_indices`当前不生效；使用该路径时，调用方需自行确保`indices`满足上述顺序、唯一性和有效范围要求。
+- 在Ascend 960DT、Ascend 950PR/950DT的AI Core实现中，`validate_indices`当前不生效；使用该路径时，调用方需自行确保`indices`满足上述顺序、唯一性和有效范围要求。
 - AI CPU实现不支持`values`、`default_value`、`y`为BFLOAT16。
 
 ## 调用说明

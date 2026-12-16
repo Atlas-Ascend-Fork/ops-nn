@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                             |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                             |    √     |
 | <term>Atlas A3系列产品</term>    |    ×     |
 | <term>Atlas A2系列产品</term> |    ×     |
@@ -51,7 +52,7 @@
         <td>x</td>
         <td>输入</td>
         <td>输入的张量，公式中的x。</td>
-        <td>FLOAT、FLOAT16、BFLOAT16、HIFLOAT8、INT8、INT16、INT32、INT64、UINT8、UINT16、UINT32、UINT64、BOOL、DOUBLE、COMPLEX64、COMPLEX128</td>
+        <td>FLOAT、FLOAT16、BFLOAT16、HIFLOAT8、INT8、INT16、INT32、INT64、UINT8、UINT16、UINT32、UINT64、BOOL、DOUBLE、COMPLEX64、COMPLEX128、COMPLEX32、FLOAT8_E4M3FN、FLOAT8_E5M2、FLOAT8_E8M0</td>
         <td>ND</td>
       </tr>
       <tr>
@@ -72,7 +73,7 @@
         <td>y</td>
         <td>输出</td>
         <td>输入的结果，公式中的y。</td>
-        <td>FLOAT、FLOAT16、BFLOAT16、HIFLOAT8、INT8、INT16、INT32、INT64、UINT8、UINT16、UINT32、UINT64、BOOL、DOUBLE、COMPLEX64、COMPLEX128</td>
+        <td>FLOAT、FLOAT16、BFLOAT16、HIFLOAT8、INT8、INT16、INT32、INT64、UINT8、UINT16、UINT32、UINT64、BOOL、DOUBLE、COMPLEX64、COMPLEX128、COMPLEX32、FLOAT8_E4M3FN、FLOAT8_E5M2、FLOAT8_E8M0</td>
         <td>ND</td>
       </tr>
       <tr>
@@ -90,6 +91,8 @@
         <td>ND</td>
       </tr>
     </tbody></table>
+
+- x、y的数据类型为COMPLEX128时，仅AI CPU实现支持。
 
 ## 约束说明
 

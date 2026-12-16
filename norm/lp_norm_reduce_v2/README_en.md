@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     ×    |
 |  <term>Atlas A2 products</term>     |     ×    |
@@ -53,7 +54,7 @@ English | [简体中文](./README.md)
 - Output shape derivation: when keepdim=true, `y.shape[i] = (i ∈ axes) ? 1 : x.shape[i]`; when keepdim=false, the reduced dimensions are removed; when `axes` is empty and keepdim=false, the output is a 0-dimensional scalar.
 - Known boundary (p=−inf branch): for the degenerate input where an entire row of $|x|$ is +inf, the output is FLT_MAX instead of +inf (the init sentinel of the underlying min-reduction instruction wins, which is indistinguishable from a mixed {FLT_MAX,+inf} set).
 
-## Invocation
+## Invocation Description
 
 | Invocation Mode | Sample Code | Description |
 | -------- | -------- | ---- |

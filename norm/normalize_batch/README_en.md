@@ -2,20 +2,21 @@
 
 English | [简体中文](./README.md)
 
-## Product Support
+## Applicable Products
 
-| Product | Supported |
+| Product | Support |
 | :--- | :---: |
-| <term>Ascend 950PR&950DT series products</term> | √ |
-| <term>Atlas A3 series products</term> | × |
-| <term>Atlas A2 series products</term> | × |
+| <term>Ascend 960DT products</term> | √ |
+| <term>Ascend 950PR&950DT products</term> | √ |
+| <term>Atlas A3 products</term> | × |
+| <term>Atlas A2 products</term> | × |
 | <term>Atlas 200I/500 A2 inference products</term> | × |
 | <term>Atlas inference series products</term> | × |
 | <term>Atlas training series products</term> | √ |
 
 > Note: This operator registers compute units such as `ascend950`, `ascend960dt`, and `ascend960pr`, sharing the same arch35 AscendC implementation.
 
-## Function Description
+## Function
 
 - Operator function: variable-length sequence batch normalization. For each `(n, c)` row (or `n` plane) of the input tensor `x` (of shape `(n, c, d)`), normalization is performed over the number of elements given by `seq_len[n]` for each batch. The output `y` has the same shape and dtype as `x`. Only the first `L` elements of each row are used to compute the statistics (mean/variance), but all `d` elements of the row are normalized.
 - Calculation formula:
@@ -38,7 +39,7 @@ English | [简体中文](./README.md)
 
   where `epsilon` is added after the `sqrt` (added to the standard deviation, not to the variance); the variance carries the unbiased correction `N/(N-1)` and takes the absolute value to guard against negatives; when `N < 2`, `var = 0`; `seq_len` is clamped to `[1, d]` inside the operator.
 
-## Parameter Description
+## Parameters
 
 <table style="table-layout: fixed; width: 1005px"><colgroup>
   <col style="width: 170px">
@@ -93,16 +94,16 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-## Constraint Description
+## Constraints
 
 - `input_x` supports only FLOAT32 and only the ND data format, with 3 dimensions (`n, c, d`), where `n >= 1`, `c >= 1`, and `d > 1` (the `d` dimension is the statistics length dimension and must be greater than 1); `output_y.shape = input_x.shape`.
 - `seq_len` supports only INT32 and only the ND data format, with 1 dimension (`(n,)`); values are clamped at runtime to `[1, d]`.
 - `normalize_type` is required and supports only `per_feature` or `all_features`.
 - `epsilon` is of the FLOAT32 type and must be greater than 0; the default value is `1e-5`; it is added after `sqrt(var)`.
-- On <term>Ascend 950PR&950DT series products</term>, this operator is implemented out-of-place: `input_x` remains unchanged after execution; the caller must ensure that the underlying memory of `output_y` does not overlap that of `input_x`.
-- On <term>Ascend 950PR&950DT series products</term>, statistics and normalization are performed entirely in FLOAT32, using translation-domain statistics and compensated normalization; for near-constant inputs (`std << |mean|`), the accuracy is better than that of direct element-wise computation.
+- On <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>, this operator is implemented out-of-place: `input_x` remains unchanged after execution; the caller must ensure that the underlying memory of `output_y` does not overlap that of `input_x`.
+- On <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>, statistics and normalization are performed entirely in FLOAT32, using translation-domain statistics and compensated normalization; for near-constant inputs (`std << |mean|`), the accuracy is better than that of direct element-wise computation.
 
-## Calling Method
+## Invocation Description
 
 | Calling Method | Sample | Description |
 |---------|----|------|

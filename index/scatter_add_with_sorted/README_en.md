@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                          |    √  |
 | <term>Ascend 950PR&950DT products</term>                          |    √  |
 | <term>Atlas A3 products</term>    |    √    |
 | <term>Atlas A2 products</term>     |    √     |
@@ -58,14 +59,14 @@ English | [简体中文](./README.md)
       <td>var</td>
       <td>Input</td>
       <td>`self` in the formula, an aclTensor on the Device side.</td>
-      <td>FLOAT16, FLOAT32, BFLOAT16</td>
+      <td>FLOAT16, FLOAT32, INT32, BFLOAT16, INT8, UINT8</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>value</td>
       <td>Input</td>
       <td>`index` in the formula, an aclTensor on the Device side.</td>
-      <td>FLOAT16, FLOAT32, BFLOAT16</td>
+      <td>FLOAT16, FLOAT32, INT32, BFLOAT16, INT8, UINT8</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -86,13 +87,20 @@ English | [简体中文](./README.md)
       <td>var</td>
       <td>Output</td>
       <td>`self` in the formula, the output in the formula.</td>
-      <td>FLOAT16, FLOAT32, BFLOAT16</td>
+      <td>FLOAT16, FLOAT32, INT32, BFLOAT16, INT8, UINT8</td>
       <td>ND</td>
     </tr>
   </tbody></table>
 
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>: INT8 and UINT8 are not supported for var or value.
 - Kirin X90/Kirin 9030 processor series products: BFLOAT16 is not supported.
 
 ## Constraints
 
 None
+
+## Invocation Description
+
+| Invocation method | Sample code | Description |
+| --- | --- | --- |
+| PyTorch API | [test_torch_scatter_add_with_sorted.py](examples/test_torch_scatter_add_with_sorted.py) | The operator is called through the `torch.Tensor.scatter_add_` API; the PyTorch framework internally routes this scenario to the ScatterAddWithSorted operator. |

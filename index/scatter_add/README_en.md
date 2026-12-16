@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                          |    √  |
 | <term>Ascend 950PR&950DT products</term>                          |    √  |
 | <term>Atlas A3 products</term>    |    √    |
 | <term>Atlas A2 products</term>     |    √     |
@@ -58,18 +59,17 @@ English | [简体中文](./README.md)
 
   Here, the numbers of dimensions of $self$, $index$, and $src$ are all 2. The size of each dimension of $index$, {2, 3}, is not greater than the size of the corresponding dimension of $src$, {2, 3}. On the dimension where dim != 1 (dim = 0), the dimension size of $index$, {2}, is not greater than the size of the corresponding dimension of $self$, {3}. The maximum value in $index$, {2}, is less than the size of $self$ along the dim = 1 dimension, {3}.
 
-  ## Parameters
+## Parameters
 
-    - self (aclTensor*, computation input): input `self` in the formula, an aclTensor on the Device. It is the target tensor of scatter. The shape supports 0-8 dimensions, and the number of dimensions must be the same as those of index and src. The data type is the same as that of src. [Non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md) are supported, and the supported [data format](../../docs/en/context/data_format.md) is ND.
-      - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, and <term>Ascend 950PR&950DT products</term>: the data types BFLOAT16, FLOAT16, FLOAT32, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, and COMPLEX128 are supported.
-    - dim (int64_t, computation input): input `dim` in the formula, with the data type INT64.
+- self (aclTensor*, computation input): input `self` in the formula, an aclTensor on the Device. It is the target tensor of scatter. The shape supports 0-8 dimensions, and the number of dimensions must be the same as those of index and src. The data type is the same as that of src. [Non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md) are supported, and the supported [data format](../../docs/en/context/data_format.md) is ND.
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, and <term>Ascend 960DT products</term>: the data types BFLOAT16, FLOAT16, FLOAT32, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, and COMPLEX128 are supported.
+- dim (int64_t, computation input): input `dim` in the formula, with the data type INT64.
 
-    - index (aclTensor*, computation input): input `index` in the formula, an aclTensor on the Device. The data types INT32 and INT64 are supported. The number of dimensions of index must be the same as that of src. [Non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md) are supported, and the supported [data format](../../docs/en/context/data_format.md) is ND.
-      - <term>Ascend 950PR&950DT products</term>: if duplicate index values exist on the dim axis, the result is non-deterministic. If deterministic computation is enabled, the determinism of the result is guaranteed.
-    - src (aclTensor*, computation input): input `src` in the formula, an aclTensor on the Device. It is the source tensor. The number of dimensions of src must be the same as that of index. The data type is the same as that of self. The supported [data format](../../docs/en/context/data_format.md) is ND.
-      - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, and <term>Ascend 950PR&950DT products</term>: the data types BFLOAT16, FLOAT16, FLOAT32, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, and COMPLEX128 are supported.
-    - out (aclTensor*, computation output): `output` in the formula, an aclTensor on the Device. The shape must be the same as that of self. The data type is the same as that of self. The supported [data format](../../docs/en/context/data_format.md) is ND.
-      - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, and <term>Ascend 950PR&950DT products</term>: the data types BFLOAT16, FLOAT16, FLOAT32, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, and COMPLEX128 are supported.
+- index (aclTensor*, computation input): input `index` in the formula, an aclTensor on the Device. The data types INT32 and INT64 are supported. The number of dimensions of index must be the same as that of src. [Non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md) are supported, and the supported [data format](../../docs/en/context/data_format.md) is ND.
+- src (aclTensor*, computation input): input `src` in the formula, an aclTensor on the Device. It is the source tensor. The number of dimensions of src must be the same as that of index. The data type is the same as that of self. The supported [data format](../../docs/en/context/data_format.md) is ND.
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, and <term>Ascend 960DT products</term>: the data types BFLOAT16, FLOAT16, FLOAT32, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, and COMPLEX128 are supported.
+- out (aclTensor*, computation output): `output` in the formula, an aclTensor on the Device. The shape must be the same as that of self. The data type is the same as that of self. The supported [data format](../../docs/en/context/data_format.md) is ND.
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, and <term>Ascend 960DT products</term>: the data types BFLOAT16, FLOAT16, FLOAT32, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, and COMPLEX128 are supported.
 
 ## Constraints
 

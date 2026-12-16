@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :----------------------------------------- | :------: |
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term>| √ |
 | <term>Atlas A2 products</term> | √ |
@@ -73,7 +74,7 @@ English | [简体中文](./README.md)
 - Only one `parameters` output is declared on the graph, but `parameters`, `accum`, and `stat` may all be updated in place.
   The caller must pass these three inputs as writable tensors. The weight update value should be read from the `parameters` output.
 - `momentum=0` only prevents `accum` and `stat` from being written back, and does not skip the momentum multiplication in the weight update. When `accum` contains Inf, the NaN produced by `0×Inf` propagates to the weight result.
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - Data types: each input and output supports FLOAT, FLOAT16, and BFLOAT16.
   - Data formats: each input and output uses ND for both static shapes and dynamic shapes.
   - GE graph inputs provide data in the ND contiguous layout; non-contiguous views such as transposes and slices must be converted to contiguous tensors by the caller or the framework in advance.

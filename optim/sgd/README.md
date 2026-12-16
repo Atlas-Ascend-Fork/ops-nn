@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | √ |
 | <term>Atlas A2系列产品</term> | √ |
@@ -71,7 +72,7 @@
 - 图上仅声明一个`parameters`输出，但`parameters`、`accum`和`stat`均可能被原地更新，
   调用方必须将这三个输入作为可写Tensor。权重更新值应从`parameters`输出读取。
 - `momentum=0`仅阻止`accum`和`stat`回写，不跳过权重更新中的动量乘法；当`accum`含Inf时，`0×Inf`产生的NaN会传播到权重结果。
-- <term>Ascend 950PR&950DT系列产品</term>：
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
   - 数据类型：各输入、输出支持FLOAT、FLOAT16、BFLOAT16。
   - 数据格式：静态shape和动态shape的各输入、输出均为ND。
   - GE图输入按ND连续布局提供数据；转置、切片等非连续视图需由调用方或框架先转换为连续Tensor。

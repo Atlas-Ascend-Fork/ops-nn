@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                          |    √  |
 | <term>Ascend 950PR&950DT products</term>                          |    √  |
 | <term>Atlas A3 products</term>    |    ×    |
 | <term>Atlas A2 products</term>     |    ×     |
@@ -74,14 +75,14 @@ English | [简体中文](./README.md)
       <td>values</td>
       <td>Input</td>
       <td>`sparse_values` in the formula, which is an aclTensor on the device.</td>
-      <td>UINT8, INT8, UINT16, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, BFLOAT16.</td>
+      <td>UINT8, INT8, UINT16, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, BFLOAT16, FLOAT64.</td>
       <td>ND</td>
     </tr>
       <tr>
       <td>default_value</td>
       <td>Input</td>
       <td>`default_value` in the formula, which is an aclTensor on the device. The data type is the same as that of values.</td>
-      <td>UINT8, INT8, UINT16, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, BFLOAT16</td>
+      <td>UINT8, INT8, UINT16, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, BFLOAT16, FLOAT64</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -95,10 +96,12 @@ English | [简体中文](./README.md)
       <td>y</td>
       <td>Output</td>
       <td>The output in the formula. The data type is the same as that of values.</td>
-      <td>UINT8, INT8, UINT16, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, BFLOAT16</td>
+      <td>UINT8, INT8, UINT16, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, BFLOAT16, FLOAT64</td>
       <td>ND</td>
     </tr>
   </tbody></table>
+
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>: the FLOAT64 data type is not supported for values, default_value, or y.
 
 ## Constraints
 
@@ -107,7 +110,7 @@ English | [简体中文](./README.md)
 - `default_value` must be a scalar and have the same data type as `values`.
 - When `validate_indices` is true, the indexes corresponding to each row of `indices` must not repeat and must be sorted in ascending order.
 - When `validate_indices` is true, the indexes in each row of `indices` must be within the valid range.
-- In the AI Core implementation of Ascend 950PR/950DT, `validate_indices` currently does not take effect. When you use this path, the caller must ensure that `indices` meets the preceding order, uniqueness, and valid range requirements.
+- In the AI Core implementation of Ascend 960DT, Ascend 950PR/950DT, `validate_indices` currently does not take effect. When you use this path, the caller must ensure that `indices` meets the preceding order, uniqueness, and valid range requirements.
 - The AI CPU implementation does not support BFLOAT16 for `values`, `default_value`, or `y`.
 
 ## Invocation Description

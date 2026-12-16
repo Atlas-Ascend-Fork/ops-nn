@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>    |    √     |
 | <term>Atlas A2 products</term> |    √     |
@@ -50,6 +51,15 @@ English | [简体中文](./README.md)
       data[indices[i][0]][j][indices[i][1]+k][l] = updates[i][j][k][l] # if dim = -2
       data[indices[i][0]][j][k][indices[i][1]+l] = updates[i][j][k][l] # if dim = -1
 
+## Parameters
+
+| Parameter name | Input/Output/Attribute | Description | Data type | Data format |
+| --- | --- | --- | --- | --- |
+| `data` | Input/Output | The tensor to be updated. The updated result is written back to this tensor. The data type is the same as that of `updates`. | INT8, UINT8, FLOAT16, FLOAT32, INT32, BFLOAT16, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8 | ND |
+| `updates` | Input | The tensor that stores the update data. | Same as the data type of `data` | ND |
+| `indices` | Input | Indicates the update positions. | INT32, INT64 | ND |
+| `axis` | Attribute | The dimension to be updated. | INT64 | - |
+
 ## Constraints
 
 - Axis 0 of the shape of `updates` is consistent with axis 0 of the shape of `indices`.
@@ -59,7 +69,6 @@ English | [简体中文](./README.md)
 - When the shape of `indices` is two-dimensional, axis 1 of the shape must equal 2.
 - When the data type of `indices` is INT32, DtypeSize=4; when it is INT64, DtypeSize=8. IndicesShapeSize is the product of the shape of `indices`, and the ub to be used = IndicesShapeSize * DtypeSize + 224. When the ub is greater than the total ub size available on the corresponding AI processor version, this is not supported.
 - When `indices` contains duplicates, the results at the duplicated positions are not guaranteed.
-- Deterministic computation: when `indices` contains duplicate values, the results are non-deterministic. If deterministic computation is enabled, the determinism of the results is guaranteed (only the Ascend 950PR&950DT products need to explicitly enable it, and the other supported models are deterministic by default).
 
 ## Invocation Description
 

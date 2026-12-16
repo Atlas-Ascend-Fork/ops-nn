@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                             |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                             |    √     |
 | <term>Atlas A3系列产品</term>    |    ×     |
 | <term>Atlas A2系列产品</term> |    ×     |
@@ -18,7 +19,7 @@
     $$
     output[i]={\min}_{j...}data[j...]
     $$
-    min 返回元素 *j*... 中的最小值，其中 segment_ids[*j*...]==*i*。
+    min返回元素 *j*... 中的最小值，其中segment_ids[*j*...]==*i*。
 - 用例：
 
   输入tensor $data = \begin{bmatrix} [1&2&3] \\ [4&5&6] \\ [4&2&1] \end{bmatrix}$,
@@ -34,29 +35,29 @@
 
 ## 参数说明
 
-|类型| 名称 | 描述 |支持的数据类型 | 数据格式 |
-| --- | --- | --- | --- | ---|
-|输入|data|输入数据|FLOAT32、INT32、INT64、BFLOAT16、FLOAT16、UINT32、UINT64| ND |
-|输入|segment_ids|分段索引|INT32、INT64| ND |
-|输入|num_segments|分段个数 |INT32、INT64| ND |
-|输出|value|输出值信息|FLOAT32、INT32、INT64、BFLOAT16、FLOAT16、UINT32、UINT64 | ND |
+| 参数名 | 输入/输出/属性 | 描述 | 数据类型 | 数据格式 |
+| --- | --- | --- | --- | --- |
+| data | 输入 | 输入数据 | FLOAT32、INT32、INT64、BFLOAT16、FLOAT16、UINT32、UINT64 | ND |
+| segment_ids | 输入 | 分段索引 | INT32、INT64 | ND |
+| num_segments | 输入 | 分段个数 | INT32、INT64 | ND |
+| value | 输出 | 输出值信息 | FLOAT32、INT32、INT64、BFLOAT16、FLOAT16、UINT32、UINT64 | ND |
 
 ## 约束说明
 
 **data**：
 
-- 维度至少 1（rank >=1）。
+- 维度至少1（rank >=1）。
 
 **segment_ids**：
 
-- 必须是 INT32 或 INT64 类型。
-- 形状必须是 data.shape 的前缀。
-- 值必须 >= 0 且 < num_segments。
+- 必须是INT32或INT64类型。
+- 形状必须是data.shape的前缀。
+- 值必须 >= 0且 < num_segments。
 
 **num_segments**：
 
-- 必须是 INT32 或 INT64 类型，且 > 0。
-- 应等于或大于最大 segment_id + 1。
+- 必须是INT32或INT64类型，且 > 0。
+- 应等于或大于最大segment_id + 1。
 
 ## 调用说明
 

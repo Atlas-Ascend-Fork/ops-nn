@@ -4,6 +4,7 @@
 
 | 产品                                           | 是否支持 |
 | :------------------------------------------- | :--: |
+| <term>Ascend 960DT系列产品</term>                             |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                             |    √     |
 | <term>Atlas A3系列产品</term>    |    √     |
 | <term>Atlas A2系列产品</term> |    √     |
@@ -36,4 +37,6 @@
 
 ## 调用说明
 
-IndexCheck 通过 l0op 接口（`op_api/index_check.h` 中的 `l0op::IndexCheck`）被索引类 aclnn l2 接口（如 aclnnIndex、aclnnIndexPutV2）在 `GetWorkspaceSize` 阶段内部调用，用于在执行索引操作前进行索引合法性检查。本算子无独立对外 aclnn 单算子接口。
+| 调用方式 | 样例代码 | 说明 |
+| --- | --- | --- |
+| aclnn接口内部调用 | - | IndexCheck通过l0op接口（`op_api/index_check.h`中的`l0op::IndexCheck`）被索引类aclnn l2接口（如aclnnIndex、aclnnIndexPutV2）在`GetWorkspaceSize`阶段内部调用，用于在执行索引操作前进行索引合法性检查。本算子无独立对外aclnn单算子接口。 |

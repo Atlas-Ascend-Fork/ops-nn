@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                          |   √   |
 | <term>Ascend 950PR&950DT products</term>                          |   √   |
 | <term>Atlas A3 products</term>    |    ×    |
 | <term>Atlas A2 products</term>     |    ×     |
@@ -76,6 +77,8 @@ English | [简体中文](./README.md)
       <td>-</td>
     </tr>
   </tbody></table>
+
+- This operator supports the AI Core implementation and the AI CPU implementation. The DT_DOUBLE, DT_UINT8, and DT_UINT16 data types are supported only by the AI CPU implementation for var, updates, and the output var.
 
 ## Constraints
 

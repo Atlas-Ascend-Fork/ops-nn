@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                           | Support |
 | :------------------------------------------- | :--: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>    |    √     |
 | <term>Atlas A2 products</term> |    √     |
@@ -38,4 +39,6 @@ English | [简体中文](./README.md)
 
 ## Invocation Description
 
-IndexCheck is called internally by index-type aclnn l2 APIs (such as aclnnIndex and aclnnIndexPutV2) through the l0op API (`l0op::IndexCheck` in `op_api/index_check.h`) during the `GetWorkspaceSize` stage, to perform an index validity check before the index operation is executed. This operator has no independent external aclnn single-operator API.
+| Invocation method | Sample code | Description |
+| --- | --- | --- |
+| Internal call by aclnn APIs | - | IndexCheck is called internally by index-type aclnn l2 APIs (such as aclnnIndex and aclnnIndexPutV2) through the l0op API (`l0op::IndexCheck` in `op_api/index_check.h`) during the `GetWorkspaceSize` stage, to perform an index validity check before the index operation is executed. This operator has no independent external aclnn single-operator API. |

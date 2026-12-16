@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                             |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                             |    √     |
 | <term>Atlas A3系列产品</term>    |    ×     |
 | <term>Atlas A2系列产品</term> |    ×     |
@@ -42,18 +43,18 @@
 
 **x**：
 
-- 维度至少 1（rank >=1）。
+- 维度至少1（rank >=1）。
 
 **segment_ids**：
 
-- 必须是 INT32 或 INT64 类型。
-- 必须为 1D tensor，且 `segment_ids.shape[0] = x.shape[0]`。
+- 必须是INT32或INT64类型。
+- 必须为1D tensor，且 `segment_ids.shape[0] = x.shape[0]`。
 - 值必须按升序排序，且 `segment_ids.value >= 0`。
 
 **y**：
 
-- 类型必须与 x 相同。
-- 维度与 x 相同，shape 为 `[max(segment_ids) + 1, x.shape[1:]]`。
+- 类型必须与x相同。
+- 维度与x相同，shape为 `[max(segment_ids) + 1, x.shape[1:]]`。
 
 ## 调用说明
 

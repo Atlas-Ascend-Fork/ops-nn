@@ -26,7 +26,7 @@
   \end{aligned}
   $$
 
-  其中`sign(x)`为符号函数（x > 0 返回 1，x < 0 返回 -1，x = 0 返回 0），`exp()`为自然指数函数。
+  其中`sign(x)`为符号函数（x > 0返回1，x < 0返回 -1，x = 0返回0），`exp()`为自然指数函数。
 
 ## 参数说明
 
@@ -63,28 +63,28 @@
   <tr>
     <td>lr</td>
     <td>输入</td>
-    <td>学习率，对应公式中的lr。shape必须为 [1] 或 0-D（[]）的scalar Tensor。</td>
+    <td>学习率，对应公式中的lr。shape必须为 [1] 或0-D（[]）的scalar Tensor。</td>
     <td>BFLOAT16、FLOAT16、FLOAT</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>logbase</td>
     <td>输入</td>
-    <td>对数基底，对应公式中的logbase。shape必须为 [1] 或 0-D（[]）的scalar Tensor。</td>
+    <td>对数基底，对应公式中的logbase。shape必须为 [1] 或0-D（[]）的scalar Tensor。</td>
     <td>BFLOAT16、FLOAT16、FLOAT</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>sign_decay</td>
     <td>输入</td>
-    <td>符号衰减因子，对应公式中的sign_decay。shape必须为 [1] 或 0-D（[]）的scalar Tensor。</td>
+    <td>符号衰减因子，对应公式中的sign_decay。shape必须为 [1] 或0-D（[]）的scalar Tensor。</td>
     <td>BFLOAT16、FLOAT16、FLOAT</td>
     <td>ND</td>
   </tr>
   <tr>
     <td>beta</td>
     <td>输入</td>
-    <td>一阶矩衰减率，对应公式中的β，取值范围 [0, 1)。shape必须为 [1] 或 0-D（[]）的scalar Tensor。</td>
+    <td>一阶矩衰减率，对应公式中的β，取值范围 [0, 1)。shape必须为 [1] 或0-D（[]）的scalar Tensor。</td>
     <td>BFLOAT16、FLOAT16、FLOAT</td>
     <td>ND</td>
   </tr>

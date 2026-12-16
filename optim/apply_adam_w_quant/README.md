@@ -1,9 +1,10 @@
-# aclnnApplyAdamWQuant
+# ApplyAdamWQuant
 
 ## 产品支持情况
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT系列产品</term>   |     √    |
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
 |  <term>Atlas A3系列产品</term>  |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
@@ -116,7 +117,7 @@
     <tr>
       <td>step</td>
       <td>输入</td>
-      <td><ul><li>单元素输入 Tensor，表示公式中的迭代次数 t。</li><li>取值范围是大于等于1的正整数。</li></ul></td>
+      <td><ul><li>单元素输入Tensor，表示公式中的迭代次数t。</li><li>取值范围是大于等于1的正整数。</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
     </tr>

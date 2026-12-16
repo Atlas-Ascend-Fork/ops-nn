@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                          |   √   |
 | <term>Ascend 950PR&950DT系列产品</term>                          |   √   |
 | <term>Atlas A3系列产品</term>    |    ×    |
 | <term>Atlas A2系列产品</term>     |    ×     |
@@ -74,6 +75,8 @@
       <td>-</td>
     </tr>
   </tbody></table>
+
+- 本算子支持AI Core实现和AI CPU实现。var、updates和输出的var数据类型为DT_DOUBLE、DT_UINT8、DT_UINT16时，仅AI CPU实现支持。
 
 ## 约束说明
 

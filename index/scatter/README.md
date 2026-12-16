@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                             |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                             |    √     |
 | <term>Atlas A3系列产品</term>    |    √     |
 | <term>Atlas A2系列产品</term> |    √     |
@@ -48,6 +49,15 @@
       data[indices[i][0]][j][indices[i][1]+k][l] = updates[i][j][k][l] # if dim = -2
       data[indices[i][0]][j][k][indices[i][1]+l] = updates[i][j][k][l] # if dim = -1
 
+## 参数说明
+
+| 参数名 | 输入/输出/属性 | 描述 | 数据类型 | 数据格式 |
+| --- | --- | --- | --- | --- |
+| `data` | 输入/输出 | 待更新的tensor，更新后的结果写回该tensor，数据类型与`updates`一致。 | INT8、UINT8、FLOAT16、FLOAT32、INT32、BFLOAT16、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8 | ND |
+| `updates` | 输入 | 存储更新数据的tensor。 | 与`data`的数据类型一致 | ND |
+| `indices` | 输入 | 表示更新位置。 | INT32、INT64 | ND |
+| `axis` | 属性 | 指定的更新维度。 | INT64 | - |
+
 ## 约束说明
 
 - `updates` shape的0轴与`indices` shape的0轴一致。
@@ -57,7 +67,6 @@
 - 当`indices` shape为二维时，shape的1轴需要等于2。
 - `indices`数据类型为INT32时，DtypeSize=4，为INT64时，DtypeSize=8，IndicesShapeSize为`indices`的shape乘积，需要使用的ub = IndicesShapeSize * DtypeSize + 224，当ub大于对应可以获取到的AI处理器版本总ub大小时，不支持。
 - 当`indices`有重复时，重复位置的结果不保证。
-- 确定性计算：当`indices`存在重复值时，结果将是不确定的。若开启了确定性计算，可保证结果的确定性（仅Ascend 950PR&950DT系列产品需要显式开启，其余支持型号默认确定性）。
 
 ## 调用说明
 

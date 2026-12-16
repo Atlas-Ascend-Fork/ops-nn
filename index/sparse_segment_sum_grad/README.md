@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                     |     √    |
 | <term>Ascend 950PR&950DT系列产品</term>                     |     √    |
 | <term>Atlas A3系列产品</term>   |    ×     |
 | <term>Atlas A2系列产品</term>    |    ×     |
@@ -13,7 +14,7 @@
 
 ## 功能说明
 
-- 算子功能：SparseSegmentSumGrad 是 SparseSegmentSum 的反向传播算子，用于计算稀疏分段求和操作的梯度。
+- 算子功能：SparseSegmentSumGrad是SparseSegmentSum的反向传播算子，用于计算稀疏分段求和操作的梯度。
 
 - 计算公式：
 
@@ -78,12 +79,12 @@ $$
 
 ## 约束说明
 
-- grad 必须为至少 1 维张量（rank ≥ 1）。
-- indices 和 segment_ids 必须为 1-D 且长度相同。
-- indices 中的值必须在 [0, output_dim0) 范围内。
-- segment_ids 中的值必须在 [0, grad.shape[0]) 范围内。
-- output_dim0 必须为非负的编译期常量标量。
-- 多个 segment 指向同一 indices 时使用确定性 gather-add 累加（每个输出由单线程顺序累加，无 atomic 操作）。
+- grad必须为至少1维张量（rank ≥ 1）。
+- indices和segment_ids必须为1-D且长度相同。
+- indices中的值必须在 [0, output_dim0) 范围内。
+- segment_ids中的值必须在 [0, grad.shape[0]) 范围内。
+- output_dim0必须为非负的编译期常量标量。
+- 多个segment指向同一indices时使用确定性gather-add累加（每个输出由单线程顺序累加，无atomic操作）。
 
 ## 调用说明
 

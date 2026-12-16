@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>    |    ×     |
 | <term>Atlas A2 products</term> |    ×     |
@@ -36,12 +37,12 @@ English | [简体中文](./README.md)
 
 ## Parameters
 
-|Type| Name | Description |Supported data types | Data format |
-| --- | --- | --- | --- | ---|
-|Input|data|Input data|FLOAT32, INT32, INT64, BFLOAT16, FLOAT16, UINT32, UINT64| ND |
-|Input|segment_ids|Segment index|INT32, INT64| ND |
-|Input|num_segments|Number of segments |INT32, INT64| ND |
-|Output|value|Output value information|FLOAT32, INT32, INT64, BFLOAT16, FLOAT16, UINT32, UINT64 | ND |
+| Parameter name | Input/Output/Attribute | Description | Data type | Data format |
+| --- | --- | --- | --- | --- |
+| data | Input | Input data | FLOAT32, INT32, INT64, BFLOAT16, FLOAT16, UINT32, UINT64 | ND |
+| segment_ids | Input | Segment index | INT32, INT64 | ND |
+| num_segments | Input | Number of segments | INT32, INT64 | ND |
+| value | Output | Output value information | FLOAT32, INT32, INT64, BFLOAT16, FLOAT16, UINT32, UINT64 | ND |
 
 ## Constraints
 

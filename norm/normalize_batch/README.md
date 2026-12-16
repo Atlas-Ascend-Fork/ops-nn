@@ -4,6 +4,7 @@
 
 | 产品 | 是否支持 |
 | :--- | :---: |
+| <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
 | <term>Atlas A3系列产品</term> | × |
 | <term>Atlas A2系列产品</term> | × |
@@ -97,8 +98,8 @@
 - `seq_len`仅支持INT32，数据格式仅支持ND，维度为1（`(n,)`）；运行时取值钳制到`[1, d]`。
 - `normalize_type`必填，仅支持`per_feature`或`all_features`。
 - `epsilon`为FLOAT32类型且必须大于0，默认值`1e-5`；加在`sqrt(var)`之后。
-- 在<term>Ascend 950PR&950DT系列产品</term>上，本算子为非原地实现，执行后输入`input_x`保持不变；调用方应保证`output_y`与`input_x`底层内存不重叠。
-- 在<term>Ascend 950PR&950DT系列产品</term>上，统计与归一化全程FLOAT32，内部采用平移域统计与补偿归一化，近常量输入（`std << |mean|`）下的精度优于逐项直接计算。
+- 在<term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>上，本算子为非原地实现，执行后输入`input_x`保持不变；调用方应保证`output_y`与`input_x`底层内存不重叠。
+- 在<term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>上，统计与归一化全程FLOAT32，内部采用平移域统计与补偿归一化，近常量输入（`std << |mean|`）下的精度优于逐项直接计算。
 
 ## 调用说明
 

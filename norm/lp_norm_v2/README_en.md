@@ -119,7 +119,7 @@ English | [简体中文](./README.md)
 
 None
 
-## Invocation sample
+## Invocation Description
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |

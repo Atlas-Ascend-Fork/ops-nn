@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                          |    √     |
 | <term>Ascend 950PR&950DT products</term>                          |    √     |
 | <term>Atlas A3 products</term>    |    √     |
 | <term>Atlas A2 products</term>     |    √     |
@@ -63,7 +64,7 @@ The input x is:
         <td>x</td>
         <td>Input</td>
         <td>x in the function example, that is, the tensor whose values at the specified positions are to be replaced with value in a non-inplace manner.</td>
-        <td>FLOAT16, FLOAT, DOUBLE, INT8, UINT8, INT16, INT32, INT64, BOOL, BFLOAT16</td>
+        <td>FLOAT16, FLOAT, DOUBLE, INT8, UINT8, INT16, INT32, INT64, BOOL, BFLOAT16, FLOAT4_E1M2, FLOAT4_E2M1, HIFLOAT4</td>
         <td>ND</td>
       </tr>
       <tr>
@@ -96,9 +97,11 @@ The input x is:
       </tr>
     </tbody></table>
 
+- <term>Ascend 960DT products</term>: The data types of x, value, and y also support FLOAT4_E1M2, FLOAT4_E2M1, and HIFLOAT4.
+
 ## Constraints
 
-None
+- <term>Ascend 960DT products</term>: When the data type of `x` is FLOAT4_E1M2, FLOAT4_E2M1, or HIFLOAT4, the product of the sizes of the dimensions of `x` after `dim` must be even.
 
 ## Invocation Description
 

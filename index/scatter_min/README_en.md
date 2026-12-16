@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                          |    √  |
 | <term>Ascend 950PR&950DT products</term>                          |    √  |
 | <term>Atlas A3 products</term>    |    √    |
 | <term>Atlas A2 products</term>     |    √     |
@@ -76,7 +77,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Ascend 950PR&950DT products</term>: the data types of var and updates support FLOAT16, FLOAT32, INT32, INT8, and UINT8.
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: the data types of var and updates support FLOAT16, FLOAT32, INT32, INT8, and UINT8.
 - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: the data types of var and updates support FLOAT16, FLOAT32, INT32, INT64, and DOUBLE, and INT8 and UINT8 are not supported.
 
 ## Constraints

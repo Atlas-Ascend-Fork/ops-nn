@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                          |    √  |
 | <term>Ascend 950PR&950DT系列产品</term>                          |    √  |
 | <term>Atlas A3系列产品</term>    |    √    |
 | <term>Atlas A2系列产品</term>     |    √     |
@@ -56,14 +57,14 @@
       <td>var</td>
       <td>输入</td>
       <td>公式中的`self`，Device侧的aclTensor。</td>
-      <td>FLOAT16、FLOAT32、BFLOAT16</td>
+      <td>FLOAT16、FLOAT32、INT32、BFLOAT16、INT8、UINT8</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>value</td>
       <td>输入</td>
       <td>公式中的`index`，Device侧的aclTensor。</td>
-      <td>FLOAT16、FLOAT32、BFLOAT16</td>
+      <td>FLOAT16、FLOAT32、INT32、BFLOAT16、INT8、UINT8</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -84,13 +85,20 @@
       <td>var</td>
       <td>输出</td>
       <td>公式中的`self`，公式中的输出。</td>
-      <td>FLOAT16、FLOAT32、BFLOAT16</td>
+      <td>FLOAT16、FLOAT32、INT32、BFLOAT16、INT8、UINT8</td>
       <td>ND</td>
     </tr>
   </tbody></table>
 
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：var、value不支持INT8、UINT8。
 - Kirin X90/Kirin 9030处理器系列产品：不支持BFLOAT16。
 
 ## 约束说明
 
 无
+
+## 调用说明
+
+| 调用方式 | 样例代码 | 说明 |
+| --- | --- | --- |
+| PyTorch API | [test_torch_scatter_add_with_sorted.py](examples/test_torch_scatter_add_with_sorted.py) | 通过`torch.Tensor.scatter_add_`接口调用，PyTorch框架在内部把该场景路由到ScatterAddWithSorted算子。 |

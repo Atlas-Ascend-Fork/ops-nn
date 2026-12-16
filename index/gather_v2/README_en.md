@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                         | Support |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                             |    √     |
 | <term>Ascend 950PR&950DT products</term>                             |    √     |
 | <term>Atlas A3 products</term>    |    ×     |
 | <term>Atlas A2 products</term> |    ×     |
@@ -54,7 +55,7 @@ English | [简体中文](./README.md)
         <td>x</td>
         <td>Input</td>
         <td>The input tensor, x in the formula.</td>
-        <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64, BOOL, DOUBLE, COMPLEX64, COMPLEX128</td>
+        <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64, BOOL, DOUBLE, COMPLEX64, COMPLEX128, COMPLEX32, FLOAT8_E4M3FN, FLOAT8_E5M2, FLOAT8_E8M0</td>
         <td>ND</td>
       </tr>
       <tr>
@@ -75,7 +76,7 @@ English | [简体中文](./README.md)
         <td>y</td>
         <td>Output</td>
         <td>The result of the input, y in the formula.</td>
-        <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64, BOOL, DOUBLE, COMPLEX64, COMPLEX128</td>
+        <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64, BOOL, DOUBLE, COMPLEX64, COMPLEX128, COMPLEX32, FLOAT8_E4M3FN, FLOAT8_E5M2, FLOAT8_E8M0</td>
         <td>ND</td>
       </tr>
       <tr>
@@ -93,6 +94,8 @@ English | [简体中文](./README.md)
         <td>ND</td>
       </tr>
     </tbody></table>
+
+- When the data type of x or y is COMPLEX128, only the AI CPU implementation supports it.
 
 ## Constraints
 

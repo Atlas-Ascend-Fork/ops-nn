@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product | Support |
 |:---|:---:|
+| <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -75,7 +76,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: The data types of input_grad, input_x, and output_y support fp16, fp32, and bf16.
+- <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: The data types of input_grad, input_x, and output_y support fp16, fp32, and bf16.
 - <term>Atlas 200I/500 A2 inference products</term>, <term>Atlas inference products</term>, <term>Atlas training products</term>: The data types of input_grad, input_x, and output_y support fp16 and fp32.
 
 ## Constraints

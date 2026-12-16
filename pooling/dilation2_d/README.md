@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                     |     √    |
 | <term>Ascend 950PR&950DT系列产品</term>                     |     √    |
 | <term>Atlas A3系列产品</term>   |    √     |
 | <term>Atlas A2系列产品</term>    |    √     |
@@ -21,17 +22,17 @@ $$
 y[b, oh, ow, c] = \max_{fh, fw} (x[b, oh \times stride_h + fh \times rate_h - pad\_top, ow \times stride_w + fw \times rate_w - pad\_left, c] + filter[fh, fw, c])
 $$
 
-其中 $pad\_top$、$pad\_left$ 由 padding 模式决定：SAME/CALCULATED 模式按下方公式计算，VALID 模式为 0。超出输入边界的位置视为负无穷，不参与 max 比较。
+其中 $pad\_top$、$pad\_left$ 由padding模式决定：SAME/CALCULATED模式按下方公式计算，VALID模式为0。超出输入边界的位置视为负无穷，不参与max比较。
 
 ## 输出尺寸计算
 
 记有效滤波器尺寸 $filter\_h\_eff = fH + (fH-1) \times (rate\_h-1)$，$filter\_w\_eff$ 同理。
 
-- SAME：$oH = \lceil H / stride\_h \rceil$，$oW = \lceil W / stride\_w \rceil$；pad 按 $pad_h = \max((oH-1) \times stride\_h + filter\_h\_eff - H, 0)$ 计算后上下均分（$pad\_top = pad\_h // 2$）。
-- VALID：$oH = \max(0, \lfloor (H - filter\_h\_eff + stride\_h) / stride\_h \rfloor)$，$oW$ 同理；无 padding。
-- CALCULATED：使用 pads 显式指定 $[H\_top, H\_bottom, W\_left, W\_right]$，记 $hNum = H + H\_top + H\_bottom - filter\_h\_eff$：
-  - ceil_mode=false（floor 口径）：$oH = \max(0, \lfloor hNum / stride\_h \rfloor + 1)$；$hNum < 0$ 时输出为空（$oH = 0$）。
-  - ceil_mode=true（ceil 口径）：$oH = \max(0, \lceil hNum / stride\_h \rceil + 1)$。
+- SAME：$oH = \lceil H / stride\_h \rceil$，$oW = \lceil W / stride\_w \rceil$；pad按 $pad_h = \max((oH-1) \times stride\_h + filter\_h\_eff - H, 0)$ 计算后上下均分（$pad\_top = pad\_h // 2$）。
+- VALID：$oH = \max(0, \lfloor (H - filter\_h\_eff + stride\_h) / stride\_h \rfloor)$，$oW$ 同理；无padding。
+- CALCULATED：使用pads显式指定 $[H\_top, H\_bottom, W\_left, W\_right]$，记 $hNum = H + H\_top + H\_bottom - filter\_h\_eff$：
+  - ceil_mode=false（floor口径）：$oH = \max(0, \lfloor hNum / stride\_h \rfloor + 1)$；$hNum < 0$ 时输出为空（$oH = 0$）。
+  - ceil_mode=true（ceil口径）：$oH = \max(0, \lceil hNum / stride\_h \rceil + 1)$。
   - $oW$ 同理。
 
 ## 参数说明
@@ -128,7 +129,7 @@ $$
 - 超出输入边界的位置视为负无穷，不参与max比较。
 - 支持SAME、VALID和CALCULATED三种padding模式。
 - 支持动态shape：输入含-1（未知维度）时按可计算维度推导输出，无法计算的维度输出-1。
-- 仅支持Ascend 950。
+- 仅支持Ascend 950、Ascend 960DT。
 
 ## 调用说明
 

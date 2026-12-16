@@ -185,7 +185,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - `x` and `y` cannot be empty. If provided, `group_index` must contain between 1 and 8192 elements.
   - In GE graph mode, an unknown dimension is represented by `-1` in both the input and the corresponding output dimension. If the input rank is unknown, both shapes are `[-2]`. At execution time, the actual shape must meet the constraints in the parameter table.
 - <term>Atlas A2 products</term> and <term>Atlas A3 products</term>:

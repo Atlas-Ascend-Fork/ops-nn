@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                          |   √   |
 | <term>Ascend 950PR&950DT系列产品</term>                          |   √   |
 | <term>Atlas A3系列产品</term>    |    √    |
 | <term>Atlas A2系列产品</term>     |    √     |
@@ -44,7 +45,7 @@
       <td>var</td>
       <td>输入</td>
       <td>表示一个待被更新的张量,等同于公式中的`ref`</td>
-      <td>DT_INT8、DT_INT64、DT_BOOL、DT_FLOAT16、DT_BF16、DT_FLOAT、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
+      <td>DT_INT8、DT_INT64、DT_BOOL、DT_FLOAT16、DT_BF16、DT_FLOAT、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8、HIFLOAT4、DT_INT16、DT_INT32、DT_UINT8</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -58,14 +59,14 @@
       <td>updates</td>
       <td>输入</td>
       <td>使用此张量来更新var张量，必须跟输入var张量保持一样的数据类型</td>
-      <td>DT_INT8、DT_INT64、DT_BOOL、DT_FLOAT16、DT_BF16、DT_FLOAT、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
+      <td>DT_INT8、DT_INT64、DT_BOOL、DT_FLOAT16、DT_BF16、DT_FLOAT、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8、HIFLOAT4、DT_INT16、DT_INT32、DT_UINT8</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>var</td>
       <td>输出</td>
       <td>表示更新后的张量</td>
-      <td>DT_INT8、DT_INT64、DT_BOOL、DT_FLOAT16、DT_BF16、DT_FLOAT、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
+      <td>DT_INT8、DT_INT64、DT_BOOL、DT_FLOAT16、DT_BF16、DT_FLOAT、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8、HIFLOAT4、DT_INT16、DT_INT32、DT_UINT8</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -76,7 +77,9 @@
       <td>-</td>
     </tr>
   </tbody></table>
-  <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8数据类型在该型号中不支持。
+  <term>Ascend 960DT系列产品</term>：DT_INT16、DT_INT32数据类型在该型号中不支持。
+  <term>Ascend 950PR&950DT系列产品</term>：HIFLOAT4、DT_INT16、DT_INT32数据类型在该型号中不支持。
+  <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8、HIFLOAT4、DT_UINT8数据类型在该型号中不支持。
   <term>KirinX90 处理器系列产品</term>、<term>Kirin9030 处理器系列产品</term>：DT_INT64、DT_BF16、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8数据类型在该型号中不支持。indices不支持INT64。
 
 ## 约束说明
@@ -84,6 +87,8 @@
 - 输入shape限制：
   - indices至少是2维，其最后1维的大小不能超过varRef的维度大小。
   - 假设indices最后1维的大小是a，则updates的shape等于indices除最后1维外的shape加上varRef除前a维外的shape。举例：varRef的shape是(4, 5, 6)，indices的shape是(3, 2)，则updates的shape必须是(3, 6)。
+
+- <term>Ascend 960DT系列产品</term>：`var`、`updates`的数据类型为HIFLOAT4时，`var`必须为连续Tensor，并且`var`除第0维外各维大小的乘积必须为偶数。
 
 ## 调用说明
 

@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                     |     √    |
 | <term>Ascend 950PR&950DT系列产品</term>                     |     √    |
 | <term>Atlas A3系列产品</term>   |    √     |
 | <term>Atlas A2系列产品</term>    |    √     |
@@ -102,14 +103,14 @@ $$
     <tr>
       <td>use_locking</td>
       <td>可选属性</td>
-      <td>是否在更新时加锁，省略时默认为 false。</td>
+      <td>是否在更新时加锁，省略时默认为false。</td>
       <td>Bool</td>
       <td>-</td>
     </tr>
     <tr>
       <td>update_slots</td>
       <td>可选属性</td>
-      <td>是否更新累加器（True 时 accum += grad^2），省略时默认为 true。</td>
+      <td>是否更新累加器（True时accum += grad^2），省略时默认为true。</td>
       <td>Bool</td>
       <td>-</td>
     </tr>
@@ -117,15 +118,15 @@ $$
 
 ## 约束说明
 
-- var 和 accum 的 shape 必须相同。
-- var、accum、grad 的 rank 取值范围为 [2, 8]，rank 小于 2 或大于 8 时报错拒绝。
-- lr 和 epsilon 必须为标量（shape 为空或 [1]）。
-- indices 必须为一维向量。
-- grad 的第一维必须与 indices 的第一维相同，其余维度必须与 var 的对应维度相同。
-- var、accum、lr、epsilon、grad 的 dtype 必须相同。
-- indices 的 dtype 为 int32 或 int64。
-- 越界索引（< 0 或 >= var 行数）将被跳过，不报错。
-- 当 indices 有重复索引值的时候，结果不保序。
+- var和accum的shape必须相同。
+- var、accum、grad的rank取值范围为 [2, 8]，rank小于2或大于8时报错拒绝。
+- lr和epsilon必须为标量（shape为空或 [1]）。
+- indices必须为一维向量。
+- grad的第一维必须与indices的第一维相同，其余维度必须与var的对应维度相同。
+- var、accum、lr、epsilon、grad的dtype必须相同。
+- indices的dtype为int32或int64。
+- 越界索引（< 0 或 >= var行数）将被跳过，不报错。
+- 当indices有重复索引值的时候，结果不保序。
 
 ## 调用说明
 
@@ -139,9 +140,9 @@ $$
   <tr>
     <td>GE图模式</td>
     <td><a href="./examples/test_geir_sparse_apply_adagrad_v2.cpp">test_geir_sparse_apply_adagrad_v2</a></td>
-    <td>算子 IR 定义见 <a href="./op_graph/sparse_apply_adagrad_v2_proto.h">sparse_apply_adagrad_v2_proto.h</a>，调用方式参见<a href="../../docs/zh/invocation/quick_op_invocation.md">算子调用</a>。</td>
+    <td>算子IR定义见<a href="./op_graph/sparse_apply_adagrad_v2_proto.h">sparse_apply_adagrad_v2_proto.h</a>，调用方式参见<a href="../../docs/zh/invocation/quick_op_invocation.md">算子调用</a>。</td>
   </tr>
 </tbody>
 </table>
 
-本仓同时交付 TensorFlow 适配插件（<a href="./framework/sparse_apply_adagrad_v2_tf_plugin.cpp">sparse_apply_adagrad_v2_tf_plugin.cpp</a>），TF 计算图中的 SparseApplyAdagradV2 与 ResourceSparseApplyAdagradV2 节点可自动映射到本算子。
+本仓同时交付TensorFlow适配插件（<a href="./framework/sparse_apply_adagrad_v2_tf_plugin.cpp">sparse_apply_adagrad_v2_tf_plugin.cpp</a>），TF计算图中的SparseApplyAdagradV2与ResourceSparseApplyAdagradV2节点可自动映射到本算子。

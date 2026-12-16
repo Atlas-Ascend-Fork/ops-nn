@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
+|  <term>Ascend 960DT products</term>   |     √    |
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
 |  <term>Atlas A3 products</term>   |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
@@ -116,7 +117,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Ascend 950PR&950DT products</term>: The data format NDC1HWC0 is not supported.
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: The data format NDC1HWC0 is not supported.
 - <term>Atlas A3 products</term>: The data format NDHWC is not supported.
 - <term>Atlas A2 products</term>: The data format NDHWC is not supported.
 - <term>Atlas 200I/500 A2 inference products</term>: The data type BFLOAT16 is not supported, and the data formats NCDHW and NDHWC are not supported.
@@ -128,11 +129,10 @@ English | [简体中文](./README.md)
 - The shapes, data formats, and data types of grads, x, and y must be exactly the same.
 - diff_scale, diff_offset, scale, batch_mean, and batch_variance must be 1D, with a length equal to the channel count C, and their data type must be FLOAT.
 - batch_variance must use the biased variance definition (E[x²]−E[x]²).
-- <term>Ascend 950PR&950DT products</term>:
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - grads, x, and y must all be 5D. The data formats NCDHW and NDHWC are supported (the channel axis is dim1 and dim4 respectively).
   - Empty tensors are not supported for grads, x, and y (an error is returned when any dimension is 0).
   - epsilon must be greater than 0.
-
 ## Invocation Description
 
 | Invocation method | Invocation sample | Description |

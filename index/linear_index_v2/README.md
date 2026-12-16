@@ -4,6 +4,7 @@
 
 | 产品                                                         | 是否支持 |
 | :----------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                          |    √   |
 | <term>Ascend 950PR&950DT系列产品</term>                          |    √   |
 | <term>Atlas A3系列产品</term>    |    √     |
 | <term>Atlas A2系列产品</term>     |    √     |
@@ -37,7 +38,7 @@
       <td>stride</td>
       <td>输入</td>
       <td>步长。</td>
-      <td>INT32</td>
+      <td>INT32、INT64</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -51,7 +52,7 @@
       <td>value_size</td>
       <td>输入</td>
       <td>值的大小。</td>
-      <td>INT32</td>
+      <td>INT32、INT64</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -63,6 +64,14 @@
     </tr>
   </tbody></table>
 
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：stride、value_size的数据类型仅支持INT32。
+
 ## 约束说明
 
 无
+
+## 调用说明
+
+| 调用方式 | 样例代码 | 说明 |
+| --- | --- | --- |
+| aclnn接口内部调用 | - | LinearIndexV2通过l0op接口（`op_api/linear_index_v2.h`中的`l0op::LinearIndexV2`）被索引类aclnn l2接口（如aclnnIndexPutV2、aclnnIndexAdd）在`GetWorkspaceSize`阶段内部调用，用于把多维索引换算成一维索引。本算子无独立对外aclnn单算子接口。 |
