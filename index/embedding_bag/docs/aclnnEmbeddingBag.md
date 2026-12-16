@@ -157,7 +157,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>weight</td>
         <td>输入</td>
         <td>词嵌入矩阵，包含所有词的嵌入向量。</td>
-        <td>-</td>
+        <td>支持空Tensor。Ascend 950PR&950DT系列产品上，当weight为空Tensor时，仅支持所有输出均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
         <td>FLOAT、FLOAT16、BFLOAT16</td>
         <td>ND</td>
         <td>2</td>
@@ -167,7 +167,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>indices</td>
         <td>输入</td>
         <td>包含索引的张量，指定要从weight中提取哪些词的嵌入向量。</td>
-        <td>取值范围为[0, weight.shape[0])，不支持负数和越界值。</td>
+        <td>取值范围为[0, weight.shape[0])，不支持负数和越界值。支持空Tensor。Ascend 950PR&950DT系列产品上，当indices为空Tensor时，仅支持所有输出均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
         <td>INT32、INT64、INT16、INT8、UINT8</td>
         <td>ND</td>
         <td>1-2</td>
@@ -177,17 +177,17 @@ aclnnStatus aclnnEmbeddingBag(
         <td>offsets</td>
         <td>可选输入</td>
         <td>用于将indices分割成多个bag的偏移量张量。</td>
-        <td>元素需按升序排列。</td>
+        <td>元素需按升序排列。支持空Tensor，但includeLastOffset为true时offsets不能为空Tensor，需至少包含最后一个边界元素。Ascend 950PR&950DT系列产品上，1D indices使用的offsets为空Tensor时，仅支持所有输出均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
         <td>INT32、INT64、INT16、INT8、UINT8</td>
-        <td>-</td>
+        <td>ND</td>
         <td>0-1</td>
-        <td>-</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>scaleGradByFreq</td>
         <td>输入</td>
         <td>用于控制是否根据词频缩放梯度。</td>
-        <td>当scaleGradByFreq为true时，会根据词频对梯度进行缩放，当scaleGradByFreq为false时，则不会。</td>
+        <td>当scaleGradByFreq为false时，不会根据词频对梯度进行缩放。当前版本仅支持false；传入true时接口不拦截，计算结果不保证。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -207,7 +207,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>sparse</td>
         <td>输入</td>
         <td>用于控制稀疏模式。</td>
-        <td><ul><li>当为false时，表示weight非稀疏矩阵。</li><li>当为true时，表示weight是稀疏矩阵。</li></ul></td>
+        <td>当为false时，表示weight非稀疏矩阵。当前版本仅支持false；传入true时接口不拦截，计算结果不保证。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -215,19 +215,19 @@ aclnnStatus aclnnEmbeddingBag(
       </tr>
       <tr>
         <td>perSampleWeights</td>
-        <td>输入</td>
+        <td>可选输入</td>
         <td>指定样本权重。</td>
-        <td>非nullptr时，数据类型需与weight一致，元素个数需与indices一致。各产品的维度和模式限制见表后说明。</td>
+        <td>nullptr表示不使用该参数；非nullptr时，数据类型需与weight一致，元素个数需与indices一致。各产品的维度和模式限制见表后说明。支持空Tensor，但需满足元素个数与indices一致；当perSampleWeights为空Tensor（元素个数为0）而indices非空时，返回ACLNN_ERR_PARAM_INVALID。</td>
         <td>FLOAT、FLOAT16、BFLOAT16</td>
-        <td>-</td>
+        <td>ND</td>
         <td>1-2</td>
-        <td>-</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>includeLastOffset</td>
         <td>输入</td>
         <td>控制是否包含最后的偏移。</td>
-        <td><ul><li>当为false时，表示不包含最后的偏移。</li><li>当为true时，表示包含最后的偏移。</li><li>indices为2维时仅支持includeLastOffset为false。</li></ul></td>
+        <td><ul><li>当为false时，表示不包含最后的偏移。</li><li>当为true时，表示包含最后的偏移。</li><li>indices为2维时，includeLastOffset不生效，按false处理。</li></ul></td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -247,7 +247,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>output</td>
         <td>输出</td>
         <td>词嵌入矩阵聚合后的结果。</td>
-        <td>-</td>
+        <td>支持空Tensor。仅当weight、indices或1D indices使用的offsets为空Tensor时可为空Tensor；Ascend 950PR&950DT系列产品上此时需与其余输出同时为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
         <td>与weight一致</td>
         <td>ND</td>
         <td>2</td>
@@ -257,7 +257,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>offset2bag</td>
         <td>输出</td>
         <td>记录每个输入索引所属的bag编号。</td>
-        <td>offset2bag的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。</td>
+        <td>offset2bag的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。支持空Tensor，为空Tensor时不写出offset2bag结果；Ascend 950PR&950DT系列产品上，当weight、indices或1D indices使用的offsets为空Tensor时，offset2bag也需为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>0-1</td>
@@ -267,7 +267,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>bagSize</td>
         <td>输出</td>
         <td>每个bag的大小。</td>
-        <td>bagSize的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。</td>
+        <td>bagSize的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。支持空Tensor。仅当weight、indices或1D indices使用的offsets为空Tensor时可为空Tensor；Ascend 950PR&950DT系列产品上此时需与其余输出同时为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>0-1</td>
@@ -277,7 +277,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>maxIndices</td>
         <td>输出</td>
         <td>当mode为max时，记录每个bag中各嵌入分量的最大值对应的行索引。</td>
-        <td>maxIndices的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。</td>
+        <td>maxIndices的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。支持空Tensor。Ascend 950PR&950DT系列产品上，sum、mean模式下maxIndices的shape固定为(0,)，即空Tensor；max模式下，仅当weight、indices或1D indices使用的offsets为空Tensor时可为空Tensor，此时需与其余输出同时为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>max模式为2维；sum、mean模式为1维。</td>
@@ -335,7 +335,7 @@ aclnnStatus aclnnEmbeddingBag(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>weight、indices、output、offset2bag、bagSize或maxIndices是空指针，或indices为1D时offsets是空指针。</td>
+      <td>weight、indices、output、offset2bag、bagSize或maxIndices是空指针，或indices为1D时offsets是空指针，或workspaceSize、executor是空指针。</td>
       </tr>
       <tr>
       <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
@@ -414,7 +414,7 @@ aclnnStatus aclnnEmbeddingBag(
 - 确定性计算：
   - aclnnEmbeddingBag默认确定性实现。
 
-`sparse`与`scaleGradByFreq`仅支持输入`false`。
+当前版本`sparse`与`scaleGradByFreq`仅支持`false`；传入`true`时接口不会拦截，计算结果不保证。
 
 - indices中每个元素的取值必须满足0 <= indices[i] < weight.shape[0]。接口不检查indices的取值范围，调用方需保证取值合法，传入负数或越界值时行为未定义。
 
@@ -491,19 +491,19 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init failed. ERROR: %d\n", ret); return ret);
 
   // 2. 构造输入与输出，需要根据API的接口自定义构造
+  // 示例采用max聚合模式（mode=2），该模式下maxIndices的shape与output一致，
+  // 在Ascend 950PR&950DT系列、Atlas A2/A3系列等产品上均可直接运行
   std::vector<int64_t> weightShape = {3, 3};
   std::vector<int64_t> indicesShape = {6};
   std::vector<int64_t> offsetsShape = {4};
-  std::vector<int64_t> perSampleWeightsShape = {6};
   std::vector<int64_t> outputShape = {4, 3};
   std::vector<int64_t> offset2bagShape = {6};
   std::vector<int64_t> bagSizeShape = {4};
-  std::vector<int64_t> maxIndicesShape = {4};
+  std::vector<int64_t> maxIndicesShape = {4, 3};
 
   void* weightDeviceAddr = nullptr;
   void* indicesDeviceAddr = nullptr;
   void* offsetsDeviceAddr = nullptr;
-  void* perSampleWeightsDeviceAddr = nullptr;
   void* outputDeviceAddr = nullptr;
   void* offset2bagDeviceAddr = nullptr;
   void* bagSizeDeviceAddr = nullptr;
@@ -512,7 +512,6 @@ int main() {
   aclTensor* weight = nullptr;
   aclTensor* indices = nullptr;
   aclTensor* offsets = nullptr;
-  aclTensor* perSampleWeights = nullptr;
   aclTensor* output = nullptr;
   aclTensor* offset2bag = nullptr;
   aclTensor* bagSize = nullptr;
@@ -521,11 +520,10 @@ int main() {
   std::vector<float> weightHostData = {1, 1, 1, 1, 1, 1, 1, 1, 1};
   std::vector<int64_t> indicesHostData = {1, 2, 0, 2, 2, 1};
   std::vector<int64_t> offsetsHostData = {0, 2, 4, 5};
-  std::vector<float> perSampleWeightsHostData = {1, 1, 1, 1, 1, 1};
   std::vector<float> outputHostData = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
   std::vector<int64_t> offset2bagHostData = {0, 0, 0, 0, 0, 0};
   std::vector<int64_t> bagSizeHostData = {0, 0, 0, 0};
-  std::vector<int64_t> maxIndicesHostData = {0, 0, 0, 0};
+  std::vector<int64_t> maxIndicesHostData = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
   //创建weight aclTensor
   ret = CreateAclTensor(weightHostData, weightShape, &weightDeviceAddr, aclDataType::ACL_FLOAT, &weight);
@@ -537,10 +535,6 @@ int main() {
 
   //创建offsets aclTensor
   ret = CreateAclTensor(offsetsHostData, offsetsShape, &offsetsDeviceAddr, aclDataType::ACL_INT64, &offsets);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-
-  //创建perSampleWeights aclTensor
-  ret = CreateAclTensor(perSampleWeightsHostData, perSampleWeightsShape, &perSampleWeightsDeviceAddr, aclDataType::ACL_FLOAT, &perSampleWeights);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
   //创建output aclTensor
@@ -561,7 +555,7 @@ int main() {
 
   //非tensor参数
   bool scaleGradByFreq = false;
-  int64_t mode = 0;
+  int64_t mode = 2;
   bool sparse = false;
   bool includeLastOffset = false;
   int64_t paddingIdx = 1;
@@ -569,8 +563,8 @@ int main() {
   // 3. 调用CANN算子库API，需要修改为具体的API名称
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
-  // 调用aclnnEmbeddingBag第一段接口
-  ret = aclnnEmbeddingBagGetWorkspaceSize(weight, indices, offsets, scaleGradByFreq, mode, sparse, perSampleWeights,
+  // 调用aclnnEmbeddingBag第一段接口，perSampleWeights传入nullptr表示不使用样本权重
+  ret = aclnnEmbeddingBagGetWorkspaceSize(weight, indices, offsets, scaleGradByFreq, mode, sparse, nullptr,
             includeLastOffset, paddingIdx, output, offset2bag, bagSize, maxIndices, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnEmbeddingBagGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
   // 根据第一段接口计算出的workspaceSize申请device内存
@@ -628,7 +622,6 @@ int main() {
   aclDestroyTensor(weight);
   aclDestroyTensor(indices);
   aclDestroyTensor(offsets);
-  aclDestroyTensor(perSampleWeights);
   aclDestroyTensor(output);
   aclDestroyTensor(offset2bag);
   aclDestroyTensor(bagSize);
@@ -638,7 +631,6 @@ int main() {
   aclrtFree(weightDeviceAddr);
   aclrtFree(indicesDeviceAddr);
   aclrtFree(offsetsDeviceAddr);
-  aclrtFree(perSampleWeightsDeviceAddr);
   aclrtFree(outputDeviceAddr);
   aclrtFree(offset2bagDeviceAddr);
   aclrtFree(bagSizeDeviceAddr);

@@ -93,7 +93,7 @@
   <!-- end id8 -->
 
 - On Ascend 950 series products, offsets may be nullptr when indices has shape (numBags, bagLength). Each row is one bag; output has shape (numBags, embeddingDim), offset2bag has shape (numBags * bagLength,), and bagSize has shape (numBags,). maxIndices has shape (numBags, embeddingDim) in max mode and (0,) in sum/mean mode. If offsets is omitted, the auxiliary output dtype matches indices, which must be INT32 or INT64. includeLastOffset does not affect 2D indices. For 1D indices, offsets must be provided.
-- Empty tensor constraint on Ascend 950 series products: If weight, indices, or the offsets used for 1D indices is empty, output, offset2bag, bagSize, and maxIndices must all be empty. Otherwise, ACLNN_ERR_PARAM_INVALID is returned.
+- Empty tensor constraint on Ascend 950 series products: If weight, indices, or the offsets used for 1D indices are empty tensors, output, offset2bag, bagSize, and maxIndices must all be empty. Otherwise, ACLNN_ERR_PARAM_INVALID is returned.
 
 ## Function Prototype
 
@@ -156,7 +156,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>weight</td>
         <td>Input</td>
         <td>Word embedding matrix, containing the embedding vectors of all words.</td>
-        <td>-</td>
+        <td>Supports empty tensors. On Ascend 950PR&950DT products, when weight is an empty tensor, all outputs must also be empty tensors; otherwise, ACLNN_ERR_PARAM_INVALID is returned.</td>
         <td>FLOAT, FLOAT16, BFLOAT16</td>
         <td>ND</td>
         <td>2</td>
@@ -166,7 +166,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>indices</td>
         <td>Input</td>
         <td>Tensor containing the indices, which specify the words whose embedding vectors are extracted from weight.</td>
-        <td>The value range is [0, weight.shape[0]). Negative and out-of-range values are not supported.</td>
+        <td>The value range is [0, weight.shape[0]). Negative and out-of-range values are not supported. Supports empty tensors. On Ascend 950PR&950DT products, when indices is an empty tensor, all outputs must also be empty tensors; otherwise, ACLNN_ERR_PARAM_INVALID is returned.</td>
         <td>INT32, INT64, INT16, INT8, UINT8</td>
         <td>ND</td>
         <td>1-2</td>
@@ -176,17 +176,17 @@ aclnnStatus aclnnEmbeddingBag(
         <td>offsets</td>
         <td>Optional input</td>
         <td>Tensor of offsets used to split indices into multiple bags.</td>
-        <td>Elements must be sorted in ascending order.</td>
+        <td>Elements must be sorted in ascending order. Supports empty tensors, but when includeLastOffset is true, offsets cannot be an empty tensor and must contain at least the last boundary element. On Ascend 950PR&950DT products, when the offsets used for 1D indices is an empty tensor, all outputs must also be empty tensors; otherwise, ACLNN_ERR_PARAM_INVALID is returned.</td>
         <td>INT32, INT64, INT16, INT8, UINT8</td>
-        <td>-</td>
+        <td>ND</td>
         <td>0-1</td>
-        <td>-</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>scaleGradByFreq</td>
         <td>Input</td>
         <td>Controls whether to scale gradients based on word frequency.</td>
-        <td>When scaleGradByFreq is true, gradients are scaled based on word frequency. When scaleGradByFreq is false, they are not.</td>
+        <td>When scaleGradByFreq is false, gradients are not scaled based on word frequency. Only false is supported in the current version; passing true is not intercepted by the interface, and the computation result is not guaranteed.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -206,7 +206,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>sparse</td>
         <td>Input</td>
         <td>Controls the sparse mode.</td>
-        <td><ul><li>If false, indicates that weight is not a sparse matrix;</li><li>If true, indicates that weight is a sparse matrix.</li></ul></td>
+        <td>If false, indicates that weight is not a sparse matrix. Only false is supported in the current version; passing true is not intercepted by the interface, and the computation result is not guaranteed.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -214,19 +214,19 @@ aclnnStatus aclnnEmbeddingBag(
       </tr>
       <tr>
         <td>perSampleWeights</td>
-        <td>Input</td>
+        <td>Optional input</td>
         <td>Specifies sample weights.</td>
-        <td>-</td>
+        <td>nullptr means the parameter is not used; when it is not nullptr, its data type must be the same as that of weight, and the number of elements must be the same as that of indices. For the dimensional and mode restrictions of each product, see the notes after the table. Supports empty tensors, but the number of elements must equal that of indices; when perSampleWeights is an empty tensor (0 elements) while indices is non-empty, ACLNN_ERR_PARAM_INVALID is returned.</td>
         <td>FLOAT, FLOAT16, BFLOAT16</td>
-        <td>-</td>
+        <td>ND</td>
         <td>1-2</td>
-        <td>-</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>includeLastOffset</td>
         <td>Input</td>
         <td>Controls whether to include the last offset.</td>
-        <td><ul><li>If false, indicates that the last offset is not included;</li><li>If true, indicates that the last offset is included.</li><li>When indices is 2-dimensional, includeLastOffset supports only false.</li></ul></td>
+        <td><ul><li>If false, indicates that the last offset is not included;</li><li>If true, indicates that the last offset is included.</li><li>When indices is 2-dimensional, includeLastOffset does not take effect and is treated as false.</li></ul></td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -243,10 +243,10 @@ aclnnStatus aclnnEmbeddingBag(
         <td>-</td>
       </tr>
       <tr>
-        <td>Output</td>
+        <td>output</td>
         <td>Output</td>
         <td>Aggregation result of the word embedding matrix.</td>
-        <td>-</td>
+        <td>Supports empty tensors. It may be an empty tensor only when weight, indices, or the offsets used for 1D indices is an empty tensor; on Ascend 950PR&950DT products, it must also be empty together with all other outputs at this time, otherwise ACLNN_ERR_PARAM_INVALID is returned.</td>
         <td>Same as weight</td>
         <td>ND</td>
         <td>2</td>
@@ -256,7 +256,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>offset2bag</td>
         <td>Output</td>
         <td>Records the bag index to which each input index belongs.</td>
-        <td>The shape of offset2bag is derived according to the rules in the Function section, and the data type is specified by the caller within the supported range.</td>
+        <td>The shape of offset2bag is derived according to the rules in the Function section, and the data type is specified by the caller within the supported range. Supports empty tensors; when it is an empty tensor, the offset2bag result is not written. On Ascend 950PR&950DT products, when weight, indices, or the offsets used for 1D indices is an empty tensor, offset2bag must also be an empty tensor; otherwise, ACLNN_ERR_PARAM_INVALID is returned.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>0-1</td>
@@ -266,7 +266,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>bagSize</td>
         <td>Output</td>
         <td>Size of each bag.</td>
-        <td>The shape of bagSize is derived according to the rules in the Function section, and the data type is specified by the caller within the supported range.</td>
+        <td>The shape of bagSize is derived according to the rules in the Function section, and the data type is specified by the caller within the supported range. Supports empty tensors. It may be an empty tensor only when weight, indices, or the offsets used for 1D indices is an empty tensor; on Ascend 950PR&950DT products, it must also be empty together with all other outputs at this time, otherwise ACLNN_ERR_PARAM_INVALID is returned.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>0-1</td>
@@ -276,7 +276,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>maxIndices</td>
         <td>Output</td>
         <td>The row containing the maximum value of the word embedding vector when mode is max.</td>
-        <td>The shape of maxIndices is derived according to the rules in the Function section, and the data type is specified by the caller within the supported range.</td>
+        <td>The shape of maxIndices is derived according to the rules in the Function section, and the data type is specified by the caller within the supported range. Supports empty tensors. On Ascend 950PR&950DT products, the shape of maxIndices is fixed at (0,) in sum and mean modes, that is, it is an empty tensor; in max mode, it may be an empty tensor only when weight, indices, or the offsets used for 1D indices is an empty tensor, and at this time it must also be empty together with all other outputs, otherwise ACLNN_ERR_PARAM_INVALID is returned.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>2 in max mode; 1 in sum and mean modes.</td>
@@ -309,6 +309,9 @@ aclnnStatus aclnnEmbeddingBag(
   - At least one of the data types of indices and offsets is INT32 or INT64; if the data type is INT16, INT8, or UINT8, the API internally converts it to INT32 for computation.
 
   <!-- end id9 -->
+  <!-- npu="950" id10 -->
+  - <term>Ascend 950PR&950DT products</term>: indices supports 1-2 dimensions, and non-nullptr perSampleWeights supports 1-2 dimensions.
+  <!-- end id10 -->
 
 - **Return Value**
 
@@ -331,7 +334,7 @@ aclnnStatus aclnnEmbeddingBag(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>weight, indices, output, offset2bag, bagSize, or maxIndices is a null pointer, or offsets is nullptr for 1D indices.</td>
+      <td>weight, indices, output, offset2bag, bagSize, or maxIndices is a null pointer, offsets is nullptr for 1D indices, or workspaceSize or executor is a null pointer.</td>
       </tr>
       <tr>
       <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
@@ -339,16 +342,16 @@ aclnnStatus aclnnEmbeddingBag(
       <td>The data type of weight is not in the supported range, or weight is not 2-dimensional.</td>
       </tr>
       <tr>
-      <td>The data type of indices is not in the supported range, or indices is not 1-dimensional.</td>
+      <td>The data type or dimensions of indices exceed the supported range of the current product.</td>
       </tr>
       <tr>
-      <td>The data type of offsets is not in the supported range, or offsets is not 1-dimensional.</td>
+      <td>The data type of offsets is not in the supported range, or offsets has more than 1 dimension.</td>
       </tr>
       <tr>
       <td>Neither the data type of indices nor that of offsets is INT32 or INT64.</td>
       </tr>
       <tr>
-      <td>When perSampleWeights is not nullptr, its data type is inconsistent with that of weight, perSampleWeights is not 1-dimensional, the number of elements in perSampleWeights is not equal to that of indices, or perSampleWeights is not nullptr in non-sum mode.</td>
+      <td>When perSampleWeights is not nullptr, its data type is inconsistent with that of weight, the dimensions of perSampleWeights exceed the supported range of the current product, the number of elements in perSampleWeights is not equal to that of indices, or perSampleWeights is not nullptr in a mode where the current product does not support passing perSampleWeights.</td>
       </tr>
       <tr>
       <td>The data type of output is inconsistent with that of weight, or the shape does not match the definition.</td>
@@ -357,7 +360,7 @@ aclnnStatus aclnnEmbeddingBag(
       <td>The data types and shapes of offset2bag, bagSize, and maxIndices do not match the deduced data types and shapes.</td>
       </tr>
       <tr>
-      <td>On Ascend 950 series products, weight, indices, or the offsets used for 1D indices is empty, but at least one output tensor is nonempty.</td>
+      <td>On Ascend 950 series products, weight, indices, or the offsets used for 1D indices are empty tensors, but at least one output tensor is nonempty.</td>
       </tr>
     </tbody>
     </table>
@@ -410,7 +413,7 @@ aclnnStatus aclnnEmbeddingBag(
 - Deterministic computation:
   - aclnnEmbeddingBag defaults to a deterministic implementation.
 
-`sparse` and `scaleGradByFreq` only support input `False`.
+`sparse` and `scaleGradByFreq` only support `false` in the current version; passing `true` is not intercepted by the interface, and the computation result is not guaranteed.
 
 - Each element in indices must satisfy 0 <= indices[i] < weight.shape[0]. The interface does not check the value range of indices. The caller must ensure that the values are valid; passing negative or out-of-range values results in undefined behavior.
 
@@ -487,19 +490,20 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init failed. ERROR: %d\n", ret); return ret);
 
   // 2. Construct the inputs and outputs. Custom construction is required based on the API.
+  // The example uses the max aggregation mode (mode = 2), in which the shape of maxIndices
+  // is the same as that of output, so it can run directly on Ascend 950PR&950DT,
+  // Atlas A2/A3 series, and other products.
   std::vector<int64_t> weightShape = {3, 3};
   std::vector<int64_t> indicesShape = {6};
   std::vector<int64_t> offsetsShape = {4};
-  std::vector<int64_t> perSampleWeightsShape = {6};
   std::vector<int64_t> outputShape = {4, 3};
   std::vector<int64_t> offset2bagShape = {6};
   std::vector<int64_t> bagSizeShape = {4};
-  std::vector<int64_t> maxIndicesShape = {4};
+  std::vector<int64_t> maxIndicesShape = {4, 3};
 
   void* weightDeviceAddr = nullptr;
   void* indicesDeviceAddr = nullptr;
   void* offsetsDeviceAddr = nullptr;
-  void* perSampleWeightsDeviceAddr = nullptr;
   void* outputDeviceAddr = nullptr;
   void* offset2bagDeviceAddr = nullptr;
   void* bagSizeDeviceAddr = nullptr;
@@ -508,7 +512,6 @@ int main() {
   aclTensor* weight = nullptr;
   aclTensor* indices = nullptr;
   aclTensor* offsets = nullptr;
-  aclTensor* perSampleWeights = nullptr;
   aclTensor* output = nullptr;
   aclTensor* offset2bag = nullptr;
   aclTensor* bagSize = nullptr;
@@ -517,11 +520,10 @@ int main() {
   std::vector<float> weightHostData = {1, 1, 1, 1, 1, 1, 1, 1, 1};
   std::vector<int64_t> indicesHostData = {1, 2, 0, 2, 2, 1};
   std::vector<int64_t> offsetsHostData = {0, 2, 4, 5};
-  std::vector<float> perSampleWeightsHostData = {1, 1, 1, 1, 1, 1};
   std::vector<float> outputHostData = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
   std::vector<int64_t> offset2bagHostData = {0, 0, 0, 0, 0, 0};
   std::vector<int64_t> bagSizeHostData = {0, 0, 0, 0};
-  std::vector<int64_t> maxIndicesHostData = {0, 0, 0, 0};
+  std::vector<int64_t> maxIndicesHostData = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
   //Create the weight aclTensor.
   ret = CreateAclTensor(weightHostData, weightShape, &weightDeviceAddr, aclDataType::ACL_FLOAT, &weight);
@@ -533,10 +535,6 @@ int main() {
 
   //Create the offsets aclTensor.
   ret = CreateAclTensor(offsetsHostData, offsetsShape, &offsetsDeviceAddr, aclDataType::ACL_INT64, &offsets);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-
-  // Create the perSampleWeights aclTensor
-  ret = CreateAclTensor(perSampleWeightsHostData, perSampleWeightsShape, &perSampleWeightsDeviceAddr, aclDataType::ACL_FLOAT, &perSampleWeights);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
   // Create the output aclTensor
@@ -557,7 +555,7 @@ int main() {
 
   // Non-tensor parameters
   bool scaleGradByFreq = false;
-  int64_t mode = 0;
+  int64_t mode = 2;
   bool sparse = false;
   bool includeLastOffset = false;
   int64_t paddingIdx = 1;
@@ -565,8 +563,8 @@ int main() {
   // 3. Call the CANN operator library API. Change the API name to the actual one.
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
-  // Call the first-phase API of aclnnEmbeddingBag.
-  ret = aclnnEmbeddingBagGetWorkspaceSize(weight, indices, offsets, scaleGradByFreq, mode, sparse, perSampleWeights,
+  // Call the first-phase API of aclnnEmbeddingBag. Pass nullptr for perSampleWeights to indicate that sample weights are not used.
+  ret = aclnnEmbeddingBagGetWorkspaceSize(weight, indices, offsets, scaleGradByFreq, mode, sparse, nullptr,
             includeLastOffset, paddingIdx, output, offset2bag, bagSize, maxIndices, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnEmbeddingBagGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
   // Allocate device memory based on the workspaceSize calculated by the first-phase API.
@@ -624,7 +622,6 @@ int main() {
   aclDestroyTensor(weight);
   aclDestroyTensor(indices);
   aclDestroyTensor(offsets);
-  aclDestroyTensor(perSampleWeights);
   aclDestroyTensor(output);
   aclDestroyTensor(offset2bag);
   aclDestroyTensor(bagSize);
@@ -634,7 +631,6 @@ int main() {
   aclrtFree(weightDeviceAddr);
   aclrtFree(indicesDeviceAddr);
   aclrtFree(offsetsDeviceAddr);
-  aclrtFree(perSampleWeightsDeviceAddr);
   aclrtFree(outputDeviceAddr);
   aclrtFree(offset2bagDeviceAddr);
   aclrtFree(bagSizeDeviceAddr);
