@@ -1,5 +1,5 @@
 # ----------------------------------------------------------------------------------------------------------
-# Copyright (c) 2025 Huawei Technologies Co., Ltd.
+# Copyright (c) 2025-2026 Huawei Technologies Co., Ltd.
 # This program is free software, you can redistribute it and/or modify it under the terms and conditions of
 # CANN Open Software License Agreement Version 2.0 (the "License").
 # Please refer to the License for details. You may not use this file except in compliance with the License.
@@ -8,7 +8,6 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------------------------------------
 
-message(STATUS "=== Debug: start ops.foreach.foreach_sub_scalar.op_host.CMakeLists.txt ")
 
 # ascend910_93 -> arch22, ascend910b -> arch22, kirinx90 -> arch22, kirin9030 -> arch22, ascend950 -> arch35
 set(SUPPORT_COMPUTE_UNIT "ascend910_93" "ascend910b" "kirinx90" "kirin9030" "ascend950" "ascend350" "ascend960dt" "ascend960pr")
