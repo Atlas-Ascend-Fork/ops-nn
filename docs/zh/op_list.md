@@ -4430,6 +4430,16 @@
   </tr>
   <tr>
     <td>optim</td>
+    <td><a href="../../optim/apply_adam_w_quant/README.md">apply_adam_w_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>对优化器输入的m、v按qmap反量化后执行AdamW参数更新，更新结果按block分块取absmax并量化输出。</td>
+  </tr>
+  <tr>
+    <td>optim</td>
     <td><a href="../../optim/apply_came_part1/README.md">apply_came_part1</a></td>
     <td>✓</td>
     <td>✓</td>

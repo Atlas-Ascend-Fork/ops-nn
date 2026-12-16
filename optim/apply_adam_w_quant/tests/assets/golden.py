@@ -248,8 +248,8 @@ def customize_inputs(
         )
         m.copy_(torch.clamp(m, 0, 255).to(torch.uint8))
         v.copy_(torch.clamp(v, 0, 255).to(torch.uint8))
-        absmax_m.copy_(torch.abs(absmax_m).to(torch.float32) + 0.1)
-        absmax_v.copy_(torch.abs(absmax_v).to(torch.float32) + 0.1)
+        absmax_m.copy_(torch.abs(absmax_m).to(torch.float32))
+        absmax_v.copy_(torch.abs(absmax_v).to(torch.float32))
         step.copy_(torch.maximum(step, torch.ones((), dtype=step.dtype, device=device)))
         return var, grad, m, v, qmap_m, qmap_v, absmax_m, absmax_v, step
 
@@ -261,8 +261,8 @@ def customize_inputs(
     )
     m[...] = np.clip(m, 0, 255).astype(np.uint8)
     v[...] = np.clip(v, 0, 255).astype(np.uint8)
-    absmax_m[...] = np.abs(absmax_m).astype(np.float32) + 0.1
-    absmax_v[...] = np.abs(absmax_v).astype(np.float32) + 0.1
+    absmax_m[...] = np.abs(absmax_m).astype(np.float32)
+    absmax_v[...] = np.abs(absmax_v).astype(np.float32)
     step[...] = np.maximum(np.asarray(step), 1)
     return var, grad, m, v, qmap_m, qmap_v, absmax_m, absmax_v, step
 
