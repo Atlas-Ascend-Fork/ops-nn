@@ -941,7 +941,7 @@ aclnnStatus aclnnQuantMatmulV5(
 
   - T-CG量化模式下，yScale数据类型支持INT64和UINT64，数据格式支持ND，shape支持2维，shape表示为(1, n)。当原始输入类型不满足约束和限制中的数据类型组合时，需要提前调用TransQuantParamV2算子的aclnn接口来将其转成UINT64数据类型。当输入数据类型是INT64时，内部会把INT64当成UINT64处理。
   - T-CG量化模式下，bias是预留参数，当前版本不支持，需要传入nullptr。
-  - T-CG量化模式下，要求k是32的倍数。
+  - T-CG量化模式下，k必须大于32且是32的倍数。
     - x1的约束：仅支持非转置。数据格式仅支持ND格式。
     - x2的约束：仅支持ND格式，且transposeX2必须为true。
   - T-CG量化模式下，[groupSizeM, groupSizeN, groupSizeK]取值组合支持[0, 0, 32]和[1, 1, 32]，对应的groupSize值分别为32和4295032864。
