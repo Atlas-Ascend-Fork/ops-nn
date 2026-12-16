@@ -164,7 +164,7 @@ $$
 4. lr/l1/l2/lr\_power为标量tensor，形态为0-D或shape为[1]的1-D tensor；动态shape（-1/-2）在InferShape中按动态处理，`(1,1)`等更高维形态会被拒绝。
 5. **本仓Ascend C实现要求var/accum/linear至少为2维，当前未显式校验rank上限（受框架/接口限制）**；Atlas A3/A2等由canndev TBE承接的实现对rank下限较宽（允许1-D var），跨产品使用时请按对应实现版本约束准备输入。
 6. **lr为学习率，调用方必须保证lr > 0**；l1、l2应大于等于0，lr\_power应小于等于0。Host/Tiling不读取设备侧标量值，因此不做运行时值域校验，非法值会导致结果未定义。
-7. **indices必须唯一**（不可有重复值）。TensorFlow和Ascend官方均声明：indices重复时行为未定义；当前实现未做运行时重复检查。
+7. **调用方必须保证 `indices` 中的索引值唯一**。若索引值重复，最终结果不确定。当前实现不在运行时检查重复索引。
 8. **indices取值范围必须满足0 <= indices[i] < var.shape[0]**。kernel不做运行时越界检查，越界将导致内存越界读写。
 9. **输入tensor必须为连续内存布局**。kernel使用扁平寻址假设连续内存；`AutoContiguous()`只在aclnn通路生效，geir/tf通路需调用方保证输入连续。
 10. **输出var/accum/linear为独立输出缓冲，不与输入原地共享存储**。调用方应使用输出tensor获取更新结果。
