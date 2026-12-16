@@ -10,6 +10,9 @@
 
 #include <iostream>
 #include <fstream>
+#include <cstddef>
+#include <functional>
+#include <limits>
 #include <vector>
 #include <gtest/gtest.h>
 #include "log/log.h"
@@ -38,8 +41,29 @@ protected:
 
 namespace {
 
+struct SwiGluQuantTilingDataHead {
+    uint32_t groupLen;
+    uint32_t rowLen;
+    uint32_t colLen;
+    uint32_t rowLenPerHeadCore;
+    uint32_t rowLenPerTailCore;
+};
+static_assert(sizeof(SwiGluQuantTilingDataHead) == 5U * sizeof(uint32_t),
+              "SwiGluQuantTilingDataHead must mirror the first five tiling data fields");
+static_assert(offsetof(SwiGluQuantTilingDataHead, rowLen) == sizeof(uint32_t),
+              "SwiGluQuantTilingDataHead.rowLen offset must match the tiling data layout");
+static_assert(offsetof(SwiGluQuantTilingDataHead, colLen) == 2U * sizeof(uint32_t),
+              "SwiGluQuantTilingDataHead.colLen offset must match the tiling data layout");
+static_assert(offsetof(SwiGluQuantTilingDataHead, rowLenPerHeadCore) == 3U * sizeof(uint32_t),
+              "SwiGluQuantTilingDataHead.rowLenPerHeadCore offset must match the tiling data layout");
+
 void RunSwiGluQuantTiling(const std::vector<std::pair<std::string, Ops::NN::AnyValue>>& attrs, uint64_t expectTilingKey,
-                          int64_t expectDstType, int64_t expectGroupListType)
+                          int64_t expectDstType, int64_t expectGroupListType,
+                          const gert::StorageShape* inputShapeOverride = nullptr,
+                          const gert::StorageShape* outShapeOverride = nullptr,
+                          const gert::StorageShape* scaleShapeOverride = nullptr,
+                          ge::graphStatus expectStatus = ge::GRAPH_SUCCESS,
+                          const std::function<void(const SwiGluQuantTilingDataHead&)>& checkTilingData = nullptr)
 {
     gert::StorageShape input_shape = {{256, 512}, {256, 512}};
     gert::StorageShape smooth_scales_shape = {{16, 256}, {16, 256}};
@@ -47,6 +71,20 @@ void RunSwiGluQuantTiling(const std::vector<std::pair<std::string, Ops::NN::AnyV
     gert::StorageShape groupIndex_shape = {{16}, {16}};
     gert::StorageShape out_shape = {{256, 256}, {256, 256}};
     gert::StorageShape scale_shape = {{256}, {256}};
+    if (inputShapeOverride != nullptr) {
+        input_shape = *inputShapeOverride;
+    }
+    // smooth_scales is [G, N] with N == x.shape[-1] / 2; keep it consistent with overridden x shapes.
+    const size_t xDimNum = input_shape.GetStorageShape().GetDimNum();
+    const int64_t xLastDim = input_shape.GetStorageShape().GetDim(xDimNum - 1);
+    const int64_t groupLen = groupIndex_shape.GetStorageShape().GetDim(0);
+    smooth_scales_shape = {{groupLen, xLastDim / 2}, {groupLen, xLastDim / 2}};
+    if (outShapeOverride != nullptr) {
+        out_shape = *outShapeOverride;
+    }
+    if (scaleShapeOverride != nullptr) {
+        scale_shape = *scaleShapeOverride;
+    }
 
     string compile_info_string = R"({
           "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -123,11 +161,23 @@ void RunSwiGluQuantTiling(const std::vector<std::pair<std::string, Ops::NN::AnyV
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
-    ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    ge::graphStatus ret = tiling_func(tiling_context);
+    ASSERT_EQ(ret, expectStatus);
+    if (ret != ge::GRAPH_SUCCESS) {
+        return;
+    }
     EXPECT_EQ(tiling_context->GetTilingKey(), expectTilingKey);
     // CheckAttrs 将 V2 属性（或回退默认值）写入 compileInfo
     EXPECT_EQ(compile_info.dstType, expectDstType);
     EXPECT_EQ(compile_info.groupListType, expectGroupListType);
+    if (checkTilingData != nullptr) {
+        auto* rawTilingData = tiling_context->GetRawTilingData();
+        ASSERT_NE(rawTilingData, nullptr);
+        ASSERT_GE(rawTilingData->GetDataSize(), sizeof(SwiGluQuantTilingDataHead));
+        auto* tilingHead = reinterpret_cast<const SwiGluQuantTilingDataHead*>(rawTilingData->GetData());
+        ASSERT_NE(tilingHead, nullptr);
+        checkTilingData(*tilingHead);
+    }
 }
 
 } // namespace
@@ -148,4 +198,119 @@ TEST_F(SwiGluQuantTiling, v1_missing_v2_attrs_falls_back_to_defaults)
     RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
                           {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>("dynamic")}},
                          206U, static_cast<int64_t>(ge::DT_INT8), 0);
+}
+
+TEST_F(SwiGluQuantTiling, last_dim_at_contract_limit_succeeds)
+{
+    constexpr int64_t lastDim = 8192;
+    gert::StorageShape inputShape = {{1, lastDim}, {1, lastDim}};
+    gert::StorageShape outShape = {{1, lastDim / 2}, {1, lastDim / 2}};
+    gert::StorageShape scaleShape = {{1}, {1}};
+    RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                          {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>("dynamic")},
+                          {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                          {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(ge::DT_INT8)}},
+                         206U, static_cast<int64_t>(ge::DT_INT8), 0, &inputShape, &outShape, &scaleShape,
+                         ge::GRAPH_SUCCESS, [](const SwiGluQuantTilingDataHead& data) {
+                             EXPECT_EQ(data.rowLen, 1U);
+                             EXPECT_EQ(data.colLen, 4096U);
+                         });
+}
+
+TEST_F(SwiGluQuantTiling, huge_last_dim_rejected)
+{
+    constexpr int64_t lastDim = (int64_t{1} << 31) + 2;
+    gert::StorageShape inputShape = {{1, lastDim}, {1, lastDim}};
+    gert::StorageShape outShape = {{1, lastDim / 2}, {1, lastDim / 2}};
+    gert::StorageShape scaleShape = {{1}, {1}};
+    RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                          {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>("dynamic")},
+                          {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                          {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(ge::DT_INT8)}},
+                         0U, 0, 0, &inputShape, &outShape, &scaleShape, ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluQuantTiling, last_dim_over_contract_limit_rejected)
+{
+    constexpr int64_t lastDim = 8194;
+    gert::StorageShape inputShape = {{1, lastDim}, {1, lastDim}};
+    gert::StorageShape outShape = {{1, lastDim / 2}, {1, lastDim / 2}};
+    gert::StorageShape scaleShape = {{1}, {1}};
+    RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                          {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>("dynamic")},
+                          {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                          {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(ge::DT_INT8)}},
+                         0U, 0, 0, &inputShape, &outShape, &scaleShape, ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluQuantTiling, huge_row_len_rejected)
+{
+    constexpr int64_t rowLen = (int64_t{1} << 32) + 9;
+    gert::StorageShape inputShape = {{rowLen, 2}, {rowLen, 2}};
+    gert::StorageShape outShape = {{rowLen, 1}, {rowLen, 1}};
+    gert::StorageShape scaleShape = {{rowLen}, {rowLen}};
+    RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                          {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>("dynamic")},
+                          {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                          {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(ge::DT_INT8)}},
+                         0U, 0, 0, &inputShape, &outShape, &scaleShape, ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluQuantTiling, row_len_valid_same_last_dim_succeeds)
+{
+    constexpr int64_t rowLen = 256;
+    gert::StorageShape inputShape = {{rowLen, 2}, {rowLen, 2}};
+    gert::StorageShape outShape = {{rowLen, 1}, {rowLen, 1}};
+    gert::StorageShape scaleShape = {{rowLen}, {rowLen}};
+    RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                          {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>("dynamic")},
+                          {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                          {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(ge::DT_INT8)}},
+                         206U, static_cast<int64_t>(ge::DT_INT8), 0, &inputShape, &outShape, &scaleShape,
+                         ge::GRAPH_SUCCESS, [](const SwiGluQuantTilingDataHead& data) {
+                             EXPECT_EQ(data.rowLen, 256U);
+                             EXPECT_EQ(data.colLen, 1U);
+                         });
+}
+
+TEST_F(SwiGluQuantTiling, row_len_at_uint32_limit_uses_64bit_division)
+{
+    constexpr int64_t rowLen = std::numeric_limits<uint32_t>::max();
+    gert::StorageShape inputShape = {{rowLen, 2}, {rowLen, 2}};
+    gert::StorageShape outShape = {{rowLen, 1}, {rowLen, 1}};
+    gert::StorageShape scaleShape = {{rowLen}, {rowLen}};
+    RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                          {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>("dynamic")},
+                          {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                          {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(ge::DT_INT8)}},
+                         206U, static_cast<int64_t>(ge::DT_INT8), 0, &inputShape, &outShape, &scaleShape,
+                         ge::GRAPH_SUCCESS, [](const SwiGluQuantTilingDataHead& data) {
+                             EXPECT_EQ(data.rowLen, std::numeric_limits<uint32_t>::max());
+                             EXPECT_GT(data.rowLenPerHeadCore, 0U);
+                         });
+}
+
+TEST_F(SwiGluQuantTiling, multi_dim_row_len_overflow_rejected)
+{
+    constexpr int64_t dim = int64_t{1} << 30;
+    gert::StorageShape inputShape = {{dim, dim, 16, 512}, {dim, dim, 16, 512}};
+    gert::StorageShape outShape = {{dim, dim, 16, 256}, {dim, dim, 16, 256}};
+    gert::StorageShape scaleShape = {{dim, dim, 16}, {dim, dim, 16}};
+    RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                          {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>("dynamic")},
+                          {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                          {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(ge::DT_INT8)}},
+                         0U, 0, 0, &inputShape, &outShape, &scaleShape, ge::GRAPH_FAILED);
+}
+
+TEST_F(SwiGluQuantTiling, dynamic_row_len_rejected)
+{
+    gert::StorageShape inputShape = {{-1, 512}, {-1, 512}};
+    gert::StorageShape outShape = {{-1, 256}, {-1, 256}};
+    gert::StorageShape scaleShape = {{-1}, {-1}};
+    RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                          {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>("dynamic")},
+                          {"group_list_type", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                          {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(ge::DT_INT8)}},
+                         0U, 0, 0, &inputShape, &outShape, &scaleShape, ge::GRAPH_FAILED);
 }

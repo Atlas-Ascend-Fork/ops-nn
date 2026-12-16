@@ -85,7 +85,9 @@ ge::graphStatus GetTillingData(gert::TilingContext* context, SwiGluQuantCompileI
     if (!SetTotalShape(inputShape, context, tilingData)) {
         return ge::GRAPH_FAILED;
     }
-    CalTilingData(context, compileInfo, tilingParam, tilingData);
+    if (!CalTilingData(context, compileInfo, tilingParam, tilingData)) {
+        return ge::GRAPH_FAILED;
+    }
     OP_LOGD(context, "GetTillingData end.");
     SetTilingData(compileInfo, tilingParam, tilingData);
     return ge::GRAPH_SUCCESS;

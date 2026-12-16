@@ -17,6 +17,7 @@
 #define SWI_GLU_QUANT_TILING_UTILS_H
 
 #include "swi_glu_quant_tiling.h"
+#include <limits>
 #include <string>
 #include <vector>
 #include "util/shape_util.h"
@@ -33,6 +34,8 @@ constexpr uint32_t OUTPUT_SCALE_INDEX = 1;
 constexpr uint32_t EVEN_FACTOR = 2;
 constexpr uint32_t CONST_ROUR = 4;
 constexpr uint32_t MAX_EXPERT_NUM = 1024;
+// The kernel processes one whole row per UB tile; the interface restricts the last dim of x to 8192.
+constexpr int64_t MAX_X_LAST_DIM = 8192;
 
 constexpr uint32_t ALIGEN_EIGHT = 8;
 
@@ -340,8 +343,8 @@ inline ge::graphStatus CheckOpParams(gert::TilingContext* context, SwiGluQuantCo
 
 inline bool SetTotalShape(gert::Shape& inShape, const gert::TilingContext* context, SwiGluQuantTilingData& tilingData)
 {
-    int32_t shapeBefore = 1;
-    int32_t shapeAfter = 1;
+    int64_t shapeBefore = 1;
+    int64_t shapeAfter = 1;
     int32_t dimNum = inShape.GetDimNum();
     int32_t inDim = -1;
 
@@ -351,24 +354,41 @@ inline bool SetTotalShape(gert::Shape& inShape, const gert::TilingContext* conte
         return false;
     }
     int32_t splitDim = inDim < 0 ? dimNum + inDim : inDim;
+    constexpr int64_t MAX_ROW_LEN = static_cast<int64_t>(std::numeric_limits<uint32_t>::max());
     for (int32_t i = 0; i < splitDim; i++) {
-        shapeBefore *= inShape.GetDim(i);
+        const int64_t dim = inShape.GetDim(i);
+        if (dim <= 0) {
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", std::to_string(dim),
+                                                      "All dimensions before the last axis must be positive.");
+            return false;
+        }
+        // Check before multiplying so the int64 product cannot overflow before the upper-bound check.
+        if (shapeBefore > MAX_ROW_LEN / dim) {
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                context->GetNodeName(), "rowLen", std::to_string(shapeBefore) + " * " + std::to_string(dim),
+                "The number of elements before the last axis must not exceed UINT32_MAX.");
+            return false;
+        }
+        shapeBefore *= dim;
     }
     for (int32_t i = splitDim; i < dimNum; i++) {
-        shapeAfter *= inShape.GetDim(i);
+        const int64_t dim = inShape.GetDim(i);
+        if (dim <= 0 || dim > MAX_X_LAST_DIM) {
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                context->GetNodeName(), "x", std::to_string(dim),
+                "The last dimension of x must be a positive even number no greater than 8192.");
+            return false;
+        }
+        shapeAfter *= dim;
     }
     if (shapeAfter % EVEN_FACTOR != 0) {
         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", std::to_string(shapeAfter),
                                                   "The last dimension of x must be a positive even number.");
         return false;
     }
-    if (shapeAfter == 0) {
-        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", std::to_string(shapeAfter),
-                                                  "The last dimension of x must be a positive even number.");
-        return false;
-    }
-    tilingData.set_rowLen(shapeBefore);
-    tilingData.set_colLen(shapeAfter / EVEN_FACTOR);
+    const int64_t colLen = shapeAfter / EVEN_FACTOR;
+    tilingData.set_rowLen(static_cast<uint32_t>(shapeBefore));
+    tilingData.set_colLen(static_cast<uint32_t>(colLen));
     return true;
 }
 
@@ -393,16 +413,16 @@ inline bool CalculateMaxUbSizePerRow(const gert::TilingContext* context, SwiGluQ
     }
     uint32_t ubAvail = compileInfo.dataNumSingleUb / alignedColLen;
     if (ubAvail == 0) {
-        // collen超过ub可用空间大小，需要循环处理collen，大shape场景，当前不涉及，预留参数
-        tilingParam.optBaseColLen = AlignDown(compileInfo.dataNumSingleUb, compileInfo.block_num);
-        if (tilingParam.optBaseColLen > compileInfo.cacheLineLen) {
-            tilingParam.optBaseColLen = AlignDown<uint32_t>(tilingParam.optBaseColLen, compileInfo.cacheLineLen);
-        }
-        ubAvail = ONE;
-    } else {
-        tilingParam.optBaseColLen = colLen;
-        ubAvail = std::max(ubAvail, ONE);
+        // The kernel processes one whole row per UB tile; without a column loop a partial row would be dropped.
+        const char* opName = (context == nullptr || context->GetNodeName() == nullptr) ? "swi_glu_quant" :
+                                                                                         context->GetNodeName();
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+            opName, "x", std::to_string(colLen * EVEN_FACTOR),
+            "The last dimension of x must fit in one UB tile for the current implementation.");
+        return false;
     }
+    tilingParam.optBaseColLen = colLen;
+    ubAvail = std::max(ubAvail, ONE);
 
     tilingParam.optBaseRowLenHeadCore = std::min(std::min(ubAvail, tilingParam.rowLenPerHeadCore), COMPARE_INT);
     tilingParam.optBaseRowLenTailCore = std::min(std::min(ubAvail, tilingParam.rowLenPerTailCore), COMPARE_INT);
@@ -433,15 +453,17 @@ inline uint32_t CalculateTilingKey(ge::DataType xDtype, const SwiGluQuantCompile
 }
 
 // 计算每核处理的总行数和实际使用的核数
-inline void CalTilingData(gert::TilingContext* context, SwiGluQuantCompileInfo& compileInfo,
+inline bool CalTilingData(gert::TilingContext* context, SwiGluQuantCompileInfo& compileInfo,
                           SwiGluQuantTilingParam& tilingParam, SwiGluQuantTilingData& tilingData)
 {
     uint32_t rowLen = tilingData.get_rowLen();
     tilingParam.coreNumUsed = std::max(std::min(compileInfo.totalCore, rowLen), ONE);
     tilingParam.headCoreNum = rowLen % tilingParam.coreNumUsed;
-    tilingParam.rowLenPerHeadCore = (rowLen + tilingParam.coreNumUsed - 1) / tilingParam.coreNumUsed;
+    // Use 64-bit arithmetic: rowLen can be UINT32_MAX, and rowLen + coreNumUsed - 1 would wrap in uint32.
+    tilingParam.rowLenPerHeadCore = static_cast<uint32_t>(
+        (static_cast<uint64_t>(rowLen) + tilingParam.coreNumUsed - 1) / tilingParam.coreNumUsed);
     tilingParam.rowLenPerTailCore = rowLen / tilingParam.coreNumUsed;
-    CalculateMaxUbSizePerRow(context, compileInfo, tilingParam, tilingData);
+    return CalculateMaxUbSizePerRow(context, compileInfo, tilingParam, tilingData);
 }
 
 inline void SetTilingData(SwiGluQuantCompileInfo& compileInfo, SwiGluQuantTilingParam& tilingParam,
