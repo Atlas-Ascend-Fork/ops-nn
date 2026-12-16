@@ -158,7 +158,7 @@ int CreateOppInGraph(std::vector<ge::Tensor>& input, std::vector<Operator>& inpu
 
     std::vector<int64_t> scaleShape = {64, 2, 1};
     auto placeholder2 = op::Data("placeholder2").set_attr_index(1);
-    TensorDesc placeholder2Desc = TensorDesc(ge::Shape(scaleShape), FORMAT_ND, DT_FLOAT);
+    TensorDesc placeholder2Desc = TensorDesc(ge::Shape(scaleShape), FORMAT_ND, DT_HIFLOAT4_SCALE);
     placeholder2Desc.SetPlacement(ge::kPlacementHost);
     placeholder2Desc.SetFormat(FORMAT_ND);
     Tensor tensorScale;
