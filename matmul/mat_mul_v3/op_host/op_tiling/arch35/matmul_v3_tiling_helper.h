@@ -55,6 +55,9 @@ public:
                                       const MatMulV3Args& args, MatMulV3RunInfo& runInfo);
     static void ResetFullLoadLoadBalance(MatMulV3RunInfo& runInfo);
     static bool IsSelfNonContiguous(const gert::TilingContext* context);
+    // stride(0) 超出 int32 时 tiling 侧 srcNdStride/rowStride 会截断，按非 slice 处理
+    static bool IsViewStrideOverflow(int64_t stride0);
+    static bool IsSelfViewStrideOverflow(const gert::TilingContext* context);
     static void GetRebalanceBlock(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
                                   MatMulV3RunInfo& runInfo, const gert::TilingContext* context);
     static double GetHbmBW(int64_t usedCoreNum, const MatmulV3CompileInfo& compileInfo,

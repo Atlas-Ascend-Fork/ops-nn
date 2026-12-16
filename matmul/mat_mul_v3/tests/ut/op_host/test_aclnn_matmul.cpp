@@ -2329,6 +2329,32 @@ TEST_F(MatmulUtilWhiteboxTest, IsSliceNonContiguous_ValidateRejects)
     EXPECT_FALSE(IsSliceCase({4, 57}, {4, 32}, op::Strides{64, 1}));
     EXPECT_FALSE(IsSliceCase({4, 4, 64}, {2, 4, 32}, op::Strides{256, 64, 1}));
     EXPECT_FALSE(IsSliceCase({3, 64}, {4, 32}, op::Strides{64, 1}));
+    // 同时切 M 和 K 不允许（combined sliceM+sliceK 无精度保障）
+    EXPECT_FALSE(IsSliceCase({2, 32, 64}, {2, 16, 32}, op::Strides{2048, 64, 1}));
+}
+
+// stride(0) 超出 INT32_MAX：旧逻辑会接受该 slice，新增校验必须拒绝，
+// 否则 tiling 侧 32 位 srcNdStride/rowStride 会截断。
+// 仅修改描述符（不真实分配 2^32 元素），构造「只有 K 轴被切、storageSize 为 stride(0) 整数倍」的等价用例：
+// storage {2^32}、view {2, 33554432, 32}、strides {2^31, 64, 1}
+TEST_F(MatmulUtilWhiteboxTest, IsSliceNonContiguous_Stride0OverInt32Rejected)
+{
+    NpuArchManager archManager(NpuArch::DAV_3510);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    auto* storage = executor->AllocTensor(op::Shape({64}), op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(storage, nullptr);
+    const aclTensor* self = executor->CreateView(storage, op::Shape({2, 2, 32}), op::Shape({64}),
+                                                 op::Strides({64, 32, 1}), 0);
+    ASSERT_NE(self, nullptr);
+    auto* selfMut = const_cast<aclTensor*>(self);
+    selfMut->SetViewShape(op::Shape({2, 33554432, 32}));
+    selfMut->SetViewStrides(op::Strides({2147483648LL, 64, 1}));
+    selfMut->SetStorageShape(op::Shape({4294967296}));
+    auto* mat2 = MakeTensor(executor, {8, 8}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(mat2, nullptr);
+    EXPECT_FALSE(matmul_util_whitebox::Ops::NN::IsSliceNonContiguous(self, mat2, kCubeMathKeepDtype));
 }
 
 TEST_F(MatmulUtilWhiteboxTest, L0_MatMulNdFp162Fp32)

@@ -422,6 +422,22 @@ bool MatMulV3TilingHelper::IsSplitSingleCoreK(const MatmulV3CompileInfo& compile
     }
 }
 
+bool MatMulV3TilingHelper::IsViewStrideOverflow(int64_t stride0) { return stride0 < 0 || stride0 > INT32_MAX; }
+
+// self 视图 stride(0) 超出 int32 时，tiling 侧 srcNdStride/rowStride 会被截断，按非 slice 处理。
+// IsSelfNonContiguous 与 GetSliceInfo 共用，避免两处阈值/取址方式不一致。
+bool MatMulV3TilingHelper::IsSelfViewStrideOverflow(const gert::TilingContext* context)
+{
+    if (context == nullptr) {
+        return false;
+    }
+    auto viewStride = context->GetInputStride(0);
+    if (viewStride == nullptr || viewStride->GetDimNum() == 0) {
+        return false;
+    }
+    return IsViewStrideOverflow(viewStride->GetStride(0));
+}
+
 bool MatMulV3TilingHelper::IsSelfNonContiguous(const gert::TilingContext* context)
 {
     auto selfShape = context->GetInputShape(0)->GetOriginShape();
@@ -429,8 +445,8 @@ bool MatMulV3TilingHelper::IsSelfNonContiguous(const gert::TilingContext* contex
     auto selfStorageShape = context->GetInputShape(0)->GetStorageShape();
     size_t selfDimNum = selfShape.GetDimNum();
     size_t mat2DimNum = mat2Shape.GetDimNum();
-    // createView with TensorV2 & storageShape 1d ->  non contiguous
-    return context->InputIsView(0) && selfStorageShape.GetDimNum() == NUM_ONE &&
+    // stride(0) 超出 int32 时 tiling 侧会截断 srcNdStride/rowStride，按非 slice 处理
+    return !IsSelfViewStrideOverflow(context) && context->InputIsView(0) && selfStorageShape.GetDimNum() == NUM_ONE &&
            (selfDimNum == NUM_THREE && mat2DimNum == NUM_TWO);
 }
 
@@ -498,7 +514,9 @@ MatMulV3TilingHelper::SliceInfo MatMulV3TilingHelper::GetSliceInfo(const gert::T
     auto mat2Shape = context->GetInputShape(1)->GetOriginShape();
     auto selfStorageShape = context->GetInputShape(0)->GetStorageShape();
     auto selfViewStride = context->GetInputStride(0);
-    if (context->InputIsView(0) && (selfViewShape.GetDimNum() == NUM_THREE || selfViewShape.GetDimNum() == NUM_TWO) &&
+    const bool strideOverflow = IsSelfViewStrideOverflow(context);
+    if (!strideOverflow && selfViewStride != nullptr && context->InputIsView(0) &&
+        (selfViewShape.GetDimNum() == NUM_THREE || selfViewShape.GetDimNum() == NUM_TWO) &&
         mat2Shape.GetDimNum() == NUM_TWO && selfStorageShape.GetDimNum() == NUM_ONE) {
         if (selfViewShape.GetDimNum() == NUM_THREE) {
             return {static_cast<uint32_t>(selfViewShape[1]), static_cast<uint32_t>(selfViewStride->GetStride(0)),

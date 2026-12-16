@@ -775,13 +775,17 @@ static bool ValidateSliceParams(const op::Shape& simpleShape, const op::Strides&
             return false;
         }
     }
-    // 2.限制只支持倒数第二维切片(3D M轴)或最后一维切片(2D K轴/3D K轴)
+    // 2.限制只支持倒数第二维切片(3D M轴)或最后一维切片(2D K轴/3D K轴)，且两者不能同时切片
+    bool lastDimSliced = false;
     for (int64_t i = dimNum - 1; i >= 0; i--) {
         if (srcShape[i] != simpleShape[i]) {
             if (i == dimNum - 1) {
-                continue; // 允许最后一维切片(2D K轴或3D K轴)
+                lastDimSliced = true; // 允许最后一维切片(2D K轴或3D K轴)
+                continue;
             }
-            if (i != (dimNum - DIMS_TWO)) {
+            if (i != (dimNum - DIMS_TWO) || lastDimSliced) {
+                // M轴切片与K轴切片同时存在时无精度保障，不融合
+                OP_LOGD("Slice M and slice K coexist, skip non-contiguous slice fusion.");
                 return false;
             }
         }
@@ -965,6 +969,12 @@ bool IsSliceNonContiguous(const aclTensor* self, const aclTensor* mat2, int8_t c
     auto storageSize = self->GetStorageShape().GetShapeSize();
     // Validate view params
     if (dimNum != static_cast<int64_t>(viewStrides.size()) || storageSize <= 0) {
+        return false;
+    }
+    // tiling 侧 srcNdStride/rowStride 为 32 位，stride(0) 超出 int32 会被截断导致地址算错；
+    // 超出范围时不走 slice 优化，回退到 contiguous 物化路径。
+    if (viewStrides[0] < 0 || viewStrides[0] > INT32_MAX) {
+        OP_LOGI("view stride[0] = %ld exceeds int32 range, fallback to contiguous.", viewStrides[0]);
         return false;
     }
     // Validate viewStides
