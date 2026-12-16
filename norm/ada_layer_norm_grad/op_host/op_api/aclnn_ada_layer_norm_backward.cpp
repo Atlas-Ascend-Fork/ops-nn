@@ -383,9 +383,9 @@ static bool ValidateScaleShiftShapes(const aclTensor* input, const aclTensor* sc
     auto isShapeValid = [&](const op::Shape& shape) { return shape == expectShape1 || shape == expectShape2; };
 
     if (!isShapeValid(scaleShape) || !isShapeValid(shiftShape)) {
-        auto msg = ToString(scale->GetViewShape()).GetString();
-        auto expect1 = ToString(expectShape1).GetString();
-        auto expect2 = ToString(expectShape2).GetString();
+        auto msg = std::string(ToString(scale->GetViewShape()).GetString());
+        auto expect1 = std::string(ToString(expectShape1).GetString());
+        auto expect2 = std::string(ToString(expectShape2).GetString());
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON("aclnnAdaLayerNormBackward", "scale/shift", msg,
                                               (std::string("shape should be ") + expect1 + " or " + expect2).c_str());
         return false;
