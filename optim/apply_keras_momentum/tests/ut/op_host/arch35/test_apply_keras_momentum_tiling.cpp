@@ -49,11 +49,11 @@ inline void ExpectFirstError(const std::string& expectedCode, const std::map<std
 }
 } // namespace errmsg_test
 
-// Build a tiling context and run the tiling function; return its status for negative cases.
-ge::graphStatus RunTilingExpectFail(const std::vector<int64_t>& varDims, const std::vector<int64_t>& accumDims,
-                                    const std::vector<int64_t>& lrDims, const std::vector<int64_t>& gradDims,
-                                    const std::vector<int64_t>& momentumDims, ge::DataType varDtype,
-                                    ge::DataType lrDtype, ge::DataType momentumDtype)
+// Build a tiling context, run the tiling function and return its status; negative cases assert on the status.
+ge::graphStatus RunTiling(const std::vector<int64_t>& varDims, const std::vector<int64_t>& accumDims,
+                          const std::vector<int64_t>& lrDims, const std::vector<int64_t>& gradDims,
+                          const std::vector<int64_t>& momentumDims, ge::DataType varDtype, ge::DataType lrDtype,
+                          ge::DataType momentumDtype, ApplyKerasMomentumTilingData* tilingResult = nullptr)
 {
     auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("ApplyKerasMomentum");
     if (opImpl == nullptr || opImpl->tiling == nullptr) {
@@ -120,7 +120,12 @@ ge::graphStatus RunTilingExpectFail(const std::vector<int64_t>& varDims, const s
     ctx->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
     ctx->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     ctx->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
-    return opImpl->tiling(ctx);
+    auto status = opImpl->tiling(ctx);
+    if (tilingResult != nullptr && status == ge::GRAPH_SUCCESS) {
+        *tilingResult = *reinterpret_cast<const ApplyKerasMomentumTilingData*>(
+            reinterpret_cast<gert::TilingData*>(tilingData.get())->GetData());
+    }
+    return status;
 }
 } // namespace
 
@@ -129,8 +134,8 @@ ge::graphStatus RunTilingExpectFail(const std::vector<int64_t>& varDims, const s
 TEST_F(ApplyKerasMomentumTiling, errmsg_tiling_var_rank_exceeds_ez0012)
 {
     errmsg_test::ClearErrorMessages();
-    EXPECT_EQ(RunTilingExpectFail({1, 2, 3, 4, 5, 6, 7, 8, 9}, {1, 2, 3, 4, 5, 6, 7, 8, 9}, {1},
-                                  {1, 2, 3, 4, 5, 6, 7, 8, 9}, {1}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
+    EXPECT_EQ(RunTiling({1, 2, 3, 4, 5, 6, 7, 8, 9}, {1, 2, 3, 4, 5, 6, 7, 8, 9}, {1}, {1, 2, 3, 4, 5, 6, 7, 8, 9}, {1},
+                        ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
               ge::GRAPH_FAILED);
     errmsg_test::ExpectFirstError("EZ0012", {{"param_name", "var"}});
 }
@@ -138,23 +143,21 @@ TEST_F(ApplyKerasMomentumTiling, errmsg_tiling_var_rank_exceeds_ez0012)
 TEST_F(ApplyKerasMomentumTiling, errmsg_tiling_accum_shape_mismatch_ez0010)
 {
     errmsg_test::ClearErrorMessages();
-    EXPECT_EQ(RunTilingExpectFail({4, 3}, {3, 4}, {1}, {4, 3}, {1}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
-              ge::GRAPH_FAILED);
+    EXPECT_EQ(RunTiling({4, 3}, {3, 4}, {1}, {4, 3}, {1}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT), ge::GRAPH_FAILED);
     errmsg_test::ExpectFirstError("EZ0010", {{"param_names", "var, accum"}});
 }
 // tiling: var dtype不支持(int32) → EZ0020
 TEST_F(ApplyKerasMomentumTiling, errmsg_tiling_var_dtype_unsupported_ez0020)
 {
     errmsg_test::ClearErrorMessages();
-    EXPECT_EQ(RunTilingExpectFail({4, 3}, {4, 3}, {1}, {4, 3}, {1}, ge::DT_INT32, ge::DT_FLOAT, ge::DT_FLOAT),
-              ge::GRAPH_FAILED);
+    EXPECT_EQ(RunTiling({4, 3}, {4, 3}, {1}, {4, 3}, {1}, ge::DT_INT32, ge::DT_FLOAT, ge::DT_FLOAT), ge::GRAPH_FAILED);
     errmsg_test::ExpectFirstError("EZ0020", {{"param_name", "var"}});
 }
 // tiling: lr dtype非float32 → EZ0020
 TEST_F(ApplyKerasMomentumTiling, errmsg_tiling_lr_dtype_not_f32_ez0020)
 {
     errmsg_test::ClearErrorMessages();
-    EXPECT_EQ(RunTilingExpectFail({4, 3}, {4, 3}, {1}, {4, 3}, {1}, ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_FLOAT),
+    EXPECT_EQ(RunTiling({4, 3}, {4, 3}, {1}, {4, 3}, {1}, ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_FLOAT),
               ge::GRAPH_FAILED);
     errmsg_test::ExpectFirstError("EZ0020", {{"param_name", "lr"}});
 }
@@ -162,7 +165,16 @@ TEST_F(ApplyKerasMomentumTiling, errmsg_tiling_lr_dtype_not_f32_ez0020)
 TEST_F(ApplyKerasMomentumTiling, errmsg_tiling_lr_not_scalar_ez0015)
 {
     errmsg_test::ClearErrorMessages();
-    EXPECT_EQ(RunTilingExpectFail({4, 3}, {4, 3}, {2}, {4, 3}, {1}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
-              ge::GRAPH_FAILED);
+    EXPECT_EQ(RunTiling({4, 3}, {4, 3}, {2}, {4, 3}, {1}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT), ge::GRAPH_FAILED);
     errmsg_test::ExpectFirstError("EZ0015", {{"param_name", "lr"}});
+}
+// tiling: 元素总数达到 2^32 时 totalElements 以 int64 完整写入 tiling data
+TEST_F(ApplyKerasMomentumTiling, tiling_total_elements_keeps_int64_above_uint32_max)
+{
+    ApplyKerasMomentumTilingData tilingData{};
+    EXPECT_EQ(RunTiling({65536, 65536}, {65536, 65536}, {1}, {65536, 65536}, {1}, ge::DT_FLOAT16, ge::DT_FLOAT,
+                        ge::DT_FLOAT, &tilingData),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingData.totalElements, 4294967296LL); // 2^32
+    EXPECT_GT(tilingData.blockNum, 0U);
 }

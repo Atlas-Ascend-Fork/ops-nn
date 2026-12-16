@@ -176,3 +176,77 @@ TEST_F(ApplyKerasMomentumKernelTest, test_fp32_nesterov)
     AscendC::GmFree(workspace);
     AscendC::GmFree(tiling);
 }
+
+// (blockNum - 1) * blockFormer = 248832 > totalElements = 244990: the host cap branch can produce such a tiling,
+// so non-last blocks must be clamped to the tensor end and never touch the guard region after var_out.
+TEST_F(ApplyKerasMomentumKernelTest, test_fp32_block_range_clamped_to_total_elements)
+{
+    constexpr size_t numElements = 244990;
+    constexpr size_t blockFormer = 9216;
+    constexpr size_t blockNum = 28;
+    constexpr size_t guardElements = 8192;
+    constexpr float guardValue = 12345.0f;
+    size_t dataSize = numElements * sizeof(float);
+    size_t scalarSize = sizeof(float);
+    size_t tilingSize = sizeof(ApplyKerasMomentumTilingData);
+    uint32_t blockDim = blockNum;
+
+    uint8_t* base = (uint8_t*)AscendC::GmAlloc(4 * dataSize + guardElements * sizeof(float));
+    ASSERT_NE(base, nullptr) << "GmAlloc base failed";
+    uint8_t* var = base;
+    uint8_t* accum = base + dataSize;
+    uint8_t* grad = base + 2 * dataSize;
+    uint8_t* var_out = base + 3 * dataSize;
+    auto* guard = reinterpret_cast<float*>(base + 4 * dataSize);
+    uint8_t* lr = (uint8_t*)AscendC::GmAlloc(scalarSize);
+    ASSERT_NE(lr, nullptr) << "GmAlloc lr failed";
+    uint8_t* momentum = (uint8_t*)AscendC::GmAlloc(scalarSize);
+    ASSERT_NE(momentum, nullptr) << "GmAlloc momentum failed";
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(1024 * 1024);
+    ASSERT_NE(workspace, nullptr) << "GmAlloc workspace failed";
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tilingSize);
+    ASSERT_NE(tiling, nullptr) << "GmAlloc tiling failed";
+
+    auto* varF = reinterpret_cast<float*>(var);
+    auto* accumF = reinterpret_cast<float*>(accum);
+    auto* gradF = reinterpret_cast<float*>(grad);
+    for (size_t i = 0; i < numElements; ++i) {
+        varF[i] = 1.0f;
+        accumF[i] = 0.5f;
+        gradF[i] = 0.1f;
+    }
+    for (size_t i = 0; i < guardElements; ++i) {
+        guard[i] = guardValue;
+    }
+    *reinterpret_cast<float*>(lr) = 0.01f;
+    *reinterpret_cast<float*>(momentum) = 0.9f;
+
+    auto* tilingData = reinterpret_cast<ApplyKerasMomentumTilingData*>(tiling);
+    memset(tilingData, 0, tilingSize);
+    tilingData->totalElements = numElements;
+    tilingData->tileLength = 7040;
+    tilingData->blockDim = blockNum;
+    tilingData->blockFormer = blockFormer;
+    tilingData->blockNum = blockNum;
+    tilingData->ubFormer = 7040;
+    tilingData->dtypeSize = 4;
+    tilingData->useNesterov = 0;
+
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(apply_keras_momentum, blockDim, var, accum, lr, grad, momentum, var_out, workspace, tiling);
+
+    for (size_t i = 0; i < guardElements; ++i) {
+        ASSERT_EQ(guard[i], guardValue) << "guard overwritten at [" << i << "]";
+    }
+    auto* voF = reinterpret_cast<float*>(var_out);
+    for (size_t i = 0; i < numElements; ++i) {
+        ASSERT_NEAR(accumF[i], 0.449f, 1e-4f) << "accum mismatch at [" << i << "]";
+        ASSERT_NEAR(voF[i], 1.449f, 1e-4f) << "var_out mismatch at [" << i << "]";
+    }
+
+    AscendC::GmFree(base);
+    AscendC::GmFree(lr);
+    AscendC::GmFree(momentum);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
