@@ -125,7 +125,8 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-The output does not support non-contiguous tensors.
+- The number of dimensions of `x1` and `gamma` must be in the range [1, 8], and the number of dimensions of `x1` must be greater than or equal to that of `gamma`. The numbers of dimensions of `x2`, `y1`, `y2` and `x` must be the same as that of `x1`.
+- The output does not support non-contiguous tensors.
 
 ## Invocation Description
 

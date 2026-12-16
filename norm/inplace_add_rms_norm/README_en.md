@@ -78,7 +78,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>x1</td>
       <td>Output</td>
-      <td>Denotes the final output, an aclTensor on the Device side, corresponding to `RmsNorm(x)` in the formula.</td>
+      <td>Denotes the final output, an aclTensor on the Device side, corresponding to `RmsNorm(x)` in the formula. When called through the aclnn interface, `x1Ref` serves as both the input and the output, and the result is written back to this tensor. In graph mode, the result is written to the output tensor `x1`.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -92,7 +92,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>x2</td>
       <td>Output</td>
-      <td>Denotes the result of the Add computation, corresponding to `x` in the formula.</td>
+      <td>Denotes the result of the Add computation, corresponding to `x` in the formula. When called through the aclnn interface, `x2Ref` serves as both the input and the output, and the result is written back to this tensor. In graph mode, the result is written to the output tensor `x2`.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -106,7 +106,12 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-None.
+- The number of dimensions of `x1`, `x2`, `gamma` and each output must be in the range [1, 8], and the number of dimensions of `x1` must be greater than or equal to that of `gamma`.
+- The shape of the input `x2` and the shapes of the outputs `x1` and `x2` must be the same as that of the input `x1`. The shape of `gamma` must be the same as the last few dimensions of `x1`, which are the dimensions of `x1` to be normalized. The number of dimensions of `rstd` is the same as that of `x1`. The dimensions that do not need to be normalized (the first few dimensions obtained after subtracting the number of dimensions of `gamma` from that of `x1`) are the same as the corresponding dimensions of `x1`, and the dimensions that need to be normalized are all 1.
+- For constraints on data type consistency and data format, refer to the constraints in the [aclnnInplaceAddRmsNorm](docs/aclnnInplaceAddRmsNorm_en.md) interface document.
+- Empty `tensors`:
+  - When the operator is invoked through the operator IR (graph mode), `rstd` must not be an empty `tensor`; otherwise the operator fails to execute. On <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, the operator can execute when the normalization dimension is 0 and all the other dimensions are greater than 0, and each element of `rstd` is NaN.
+  - When the operator is invoked through the aclnn interface, the behavior differs from that in graph mode. Refer to the constraints in the [aclnnInplaceAddRmsNorm](docs/aclnnInplaceAddRmsNorm_en.md) interface document.
 
 ## Invocation Description
 

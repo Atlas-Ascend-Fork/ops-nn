@@ -104,8 +104,15 @@
 - `dy`、`x`、`dx`的shape必须相同；`dgamma`的shape与`gamma`相同。
 - `gamma`的维度数不能大于`x`的维度数；若`gamma`为`j`维，则`gamma`的shape必须与`x`的末尾`j`个维度完全相同，即`x`的shape为[A1,...,Ai,R1,...,Rj]时，`gamma`的shape必须为[R1,...,Rj]。
 - `rstd`以`x`的非归一化维[A1,...,Ai]为基准，可在末尾删除或补充大小为1的维度。
+- `dy`、`x`、`gamma`的维度数范围为1-8。
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>支持图模式动态shape：输入的维度可以声明为-1、输入的维度数可以声明为-2，运行时按实际shape计算。
 
 <term>Atlas推理系列产品</term>：归一化维[R1,...,Rj]的数据量（R1×...×Rj×单个元素字节数）必须大于等于32Bytes。
+
+- 空Tensor说明（以下行为指通过aclnn接口调用时的表现）：
+  - 若`gamma`的某一维为0，则`dx`和`dgamma`均为空Tensor，此时不执行计算，输出不写入数据；`x`的非归一化维同时含0时同理，例如`x`的shape为(0,0)、`gamma`的shape为(0,)。
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas推理系列产品</term>：不支持非归一化维含0且各归一化维均大于0的输入。
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：非归一化维含0且各归一化维均大于0时，`dy`、`x`、`rstd`和`dx`为空Tensor，`dgamma`各元素为0。例如`x`的shape为(0,16)、`gamma`的shape为(16,)时，`dgamma`有16个元素，参与求和的行数为0，每个元素均为0。
 
 ## 调用说明
 

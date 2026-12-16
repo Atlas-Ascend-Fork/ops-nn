@@ -106,8 +106,15 @@ English | [简体中文](./README.md)
 - The shapes of `dy`, `x`, and `dx` must be the same; the shape of `dgamma` must be the same as that of `gamma`.
 - The rank of `gamma` must not exceed that of `x`. If `gamma` has rank `j`, its shape must exactly match the last `j` dimensions of `x`: when the shape of `x` is [A1,...,Ai,R1,...,Rj], the shape of `gamma` must be [R1,...,Rj].
 - `rstd` is based on the non-normalization dimensions [A1,...,Ai] of `x`; trailing dimensions of size 1 can be removed or appended.
+- The ranks of `dy`, `x`, and `gamma` must be in the range 1-8.
+- <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> support dynamic shapes in graph mode: an input dimension can be declared as -1 and the input rank can be declared as -2, and the computation is performed according to the actual shapes at runtime.
 
 <term>Atlas inference products</term>: The data volume of the normalization dimensions [R1,...,Rj] (R1×...×Rj× the number of bytes of a single element) must be greater than or equal to 32 Bytes.
+
+- Empty tensor description (the following describes the behavior when the operator is called through the aclnn interface):
+  - When the parameters satisfy the shape relationships, data types, and formats described above, a zero dimension in `gamma` makes both `dx` and `dgamma` empty tensors. No computation is performed and no output data is written. This also applies when `x` has a zero non-normalization dimension, for example, `x` of shape (0,0) and `gamma` of shape (0,).
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Atlas inference products</term>: Inputs with a zero non-normalization dimension while all normalization dimensions are positive are not supported.
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: When any non-normalization dimension is zero and all normalization dimensions are positive, `dy`, `x`, `rstd`, and `dx` are empty tensors and every element of `dgamma` is 0. For example, with `x` of shape (0, 16) and `gamma` of shape (16,), `dgamma` has 16 elements. Each is zero because the sum has no rows.
 
 ## Invocation Description
 

@@ -255,7 +255,7 @@ aclnnStatus aclnnInplaceAddRmsNorm(
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas推理系列产品</term>：除上述同时为空场景外，输入或输出任一维度为0时，第一段接口返回561002。
   <!-- end id14 -->
   <!-- npu="950,960" id15 -->
-  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：支持非归一化维度均大于0、归一化维度含0的空归约场景——此时`x1Ref`、`x2Ref`、`gamma`为空Tensor（数据不写入），`rstdOut`非空且全部元素为NaN；非归一化维度含0时返回561002。
+  - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：支持非归一化维度均大于0、归一化维度含0的空归约场景——此时`x1Ref`、`x2Ref`、`gamma`为空Tensor（数据不写入），`rstdOut`非空且全部元素为NaN。非归一化维度含0时，`rstdOut`为空Tensor，两段接口均返回成功且不执行计算（空转），输出不写入数据。
   <!-- end id15 -->
 - 边界值场景说明：
   - 当输入含Inf时，Inf按输入位置与归约行传播：`x1`/`x2`中的Inf按元素位置传播到`x2Ref`（Add结果）；`gamma`不参与残差与`rstdOut`的计算。

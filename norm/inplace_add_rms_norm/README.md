@@ -76,7 +76,7 @@
     <tr>
       <td>x1</td>
       <td>输出</td>
-      <td>表示最后的输出，Device侧的aclTensor，对应公式中的`RmsNorm(x)`。</td>
+      <td>表示最后的输出，Device侧的aclTensor，对应公式中的`RmsNorm(x)`。通过aclnn接口调用时，`x1Ref`同时作为输入和输出，计算结果写回该张量；图模式下计算结果写入输出张量`x1`。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -90,7 +90,7 @@
     <tr>
       <td>x2</td>
       <td>输出</td>
-      <td>表示Add计算的结果，对应公式中的`x`。</td>
+      <td>表示Add计算的结果，对应公式中的`x`。通过aclnn接口调用时，`x2Ref`同时作为输入和输出，计算结果写回该张量；图模式下计算结果写入输出张量`x2`。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -104,7 +104,12 @@
 
 ## 约束说明
 
-无
+- `x1`、`x2`、`gamma`、各输出的维度数范围为[1, 8]，且`x1`的维度数需要大于等于`gamma`的维度数。
+- 输入`x2`以及输出`x1`、`x2`的shape需要与输入`x1`保持一致；`gamma`的shape需要与`x1`的后几维保持一致，后几维为`x1`需要norm的维度；`rstd`的维度数与`x1`保持一致，其中不需要norm的维度（`x1`的维度数减去`gamma`的维度数后的前几维）与`x1`对应维度保持一致，需要norm的维度均为1。
+- 数据类型一致性与数据格式的约束以[aclnnInplaceAddRmsNorm](docs/aclnnInplaceAddRmsNorm.md)接口文档的约束说明为准。
+- 空`Tensor`：
+  - 通过算子IR调用时（图模式），`rstd`不能为空`Tensor`，否则算子执行失败。<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>上，归一化维为0且其余维度均大于0时可以执行，此时`rstd`各元素为NaN。
+  - 通过aclnn接口调用时的行为与图模式不同，见[aclnnInplaceAddRmsNorm](docs/aclnnInplaceAddRmsNorm.md)接口文档的约束说明。
 
 ## 调用说明
 
