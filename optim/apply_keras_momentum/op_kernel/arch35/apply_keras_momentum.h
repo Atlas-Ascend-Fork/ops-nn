@@ -86,7 +86,7 @@ private:
 
     TBuf<TPosition::VECCALC> nesterovBuf_;
 
-    uint32_t totalElements_;
+    int64_t totalElements_;
     uint32_t tileLength_;
     uint32_t blockFormer_;
     uint32_t blockNum_;
@@ -128,10 +128,15 @@ __aicore__ inline void ApplyKerasMomentum<T, SCH_MODE>::Init(GM_ADDR var, GM_ADD
         momentumValue_ = momGm.GetValue(0);
     }
 
-    bool isLastBlock = (blockIdx == blockNum_ - 1);
     int64_t blockOffset = static_cast<int64_t>(blockFormer_) * blockIdx;
-    blockLength_ = isLastBlock ? static_cast<int64_t>(totalElements_ - blockOffset) :
-                                 static_cast<int64_t>(blockFormer_);
+    blockLength_ = totalElements_ - blockOffset;
+    if (blockLength_ > static_cast<int64_t>(blockFormer_)) {
+        blockLength_ = static_cast<int64_t>(blockFormer_);
+    }
+    if (blockLength_ <= 0) {
+        totalElements_ = 0;
+        return;
+    }
     ubLength_ = tileLength_;
 
     varGM.SetGlobalBuffer((__gm__ T*)var + blockOffset, blockLength_);

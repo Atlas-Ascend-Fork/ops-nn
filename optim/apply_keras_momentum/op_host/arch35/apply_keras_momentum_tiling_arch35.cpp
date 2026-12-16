@@ -283,7 +283,7 @@ static ge::graphStatus ApplyKerasMomentumTilingFunc(gert::TilingContext* context
     CalcBlockTiling(tiling, totalElements, minDtypeBits, coreNum);
     CalcUbLoopInfo(tiling, totalElements);
 
-    tiling->totalElements = static_cast<uint32_t>(totalElements);
+    tiling->totalElements = totalElements;
     tiling->dtypeSize = static_cast<uint8_t>(dtypeSize);
     tiling->useNesterov = useNesterov;
 

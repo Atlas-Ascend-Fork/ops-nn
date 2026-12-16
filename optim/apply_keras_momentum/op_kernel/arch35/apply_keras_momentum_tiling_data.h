@@ -14,7 +14,7 @@
 #define APPLY_KERAS_MOMENTUM_TILING_DATA_H
 
 struct ApplyKerasMomentumTilingData {
-    uint32_t totalElements;       // var tensor 总元素数
+    int64_t totalElements;        // var tensor 总元素数
     uint32_t tileLength;          // 单次 UB 处理元素数 (K)
     uint32_t blockDim;            // 实际使用核数
     uint32_t blockFormer;         // 每核基础元素数 (512 对齐)
