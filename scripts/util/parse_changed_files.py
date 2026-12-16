@@ -29,6 +29,15 @@ COMMON_FRAMEWORK_UT_RE = re.compile(
 )
 
 
+def require_env_path(var_name: str) -> str:
+    """Return a non-empty environment path variable or exit with a clear error."""
+    value = os.getenv(var_name)
+    if not value or not value.strip():
+        logging.error("[ERROR] Environment variable %s is not set or empty.", var_name)
+        sys.exit(1)
+    return value.strip()
+
+
 class UtMatcher:
     def __init__(self, soc_version):
         self.ops = set()
@@ -40,10 +49,9 @@ class UtMatcher:
         self.is_infershape = False
 
     def match(self, changed_file, is_experimental=False, soc_hit=False):
+        base_path = require_env_path("BASE_PATH")
         changed_file = (
-            str(os.path.relpath(changed_file, os.getenv("BASE_PATH")))
-            .strip()
-            .replace(os.sep, "/")
+            str(os.path.relpath(changed_file, base_path)).strip().replace(os.sep, "/")
         )
         self.splited_path = changed_file.split("/")
         # common 集中目录下的 onnx 插件 framework 路径：不经 category 目录校验，按文件名取算子名
@@ -213,7 +221,7 @@ def check_common_framework_ut(changed_file):
     op_name = get_common_framework_plugin_op(changed_file)
     if op_name is None:
         return
-    base_path = os.getenv("BASE_PATH")
+    base_path = require_env_path("BASE_PATH")
     ut_file = os.path.join(
         base_path,
         "common",
@@ -233,10 +241,12 @@ def check_common_framework_ut(changed_file):
 
 
 if __name__ == "__main__":
+    base_path = require_env_path("BASE_PATH")
+    build_path = require_env_path("BUILD_PATH")
     changed_files_info_file = sys.argv[1]
     is_experimental = sys.argv[2] == "TRUE"
     changed_files = []
-    parser = OpDependenciesParser(os.getenv("BUILD_PATH"))
+    parser = OpDependenciesParser(build_path)
     OP_CATEGORY_LIST.extend(parser.get_category_list())
     if not os.path.exists(changed_files_info_file):
         logging.error(
@@ -248,9 +258,7 @@ if __name__ == "__main__":
     for changed_file in changed_files:
         file_exists = os.path.exists(changed_file.strip())
         changed_file = (
-            str(os.path.relpath(changed_file, os.getenv("BASE_PATH")))
-            .strip()
-            .replace(os.sep, "/")
+            str(os.path.relpath(changed_file, base_path)).strip().replace(os.sep, "/")
         )
         if file_filter(changed_file) is False:
             continue
@@ -262,14 +270,14 @@ if __name__ == "__main__":
                 continue
             prefix, second, is_common = resolved
             op_name = f"{prefix.split('/')[-1]}.common" if is_common else second
-            if not os.path.isdir(os.path.join(os.getenv("BASE_PATH"), prefix, second)):
+            if not os.path.isdir(os.path.join(base_path, prefix, second)):
                 continue
             if op_name not in parser.all_category_ops.get(prefix.split("/")[-1], []):
                 continue
         # 临时关闭：不强制 common 框架插件配套 framework UT（存量插件多含 protobuf 依赖，无法直接补 UT），
         # 需恢复门禁时取消下行注释即可
         # check_common_framework_ut(changed_file)
-        changed_file = os.path.join(os.getenv("BASE_PATH"), changed_file)
+        changed_file = os.path.join(base_path, changed_file)
         for ut_matchers in UT_MATCHERS.values():
             soc_hit = False
             for _, ut_matcher in ut_matchers.items():

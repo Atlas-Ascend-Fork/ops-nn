@@ -15,16 +15,17 @@ import sys
 import logging
 from dependency_parser import OpDependenciesParser
 from changed_ops import resolve_changed_op
-from parse_changed_files import file_filter
+from parse_changed_files import file_filter, require_env_path
 
 
 logger = logging.getLogger()
 logging.basicConfig(level=logging.INFO, stream=sys.stdout)
 OP_CATEGORY_LIST = []
-BASE_PATH = os.getenv("BASE_PATH")
 
 
 if __name__ == "__main__":
+    base_path = require_env_path("BASE_PATH")
+    build_path = require_env_path("BUILD_PATH")
     changed_files_info_file = sys.argv[1]
     is_experimental = sys.argv[2] == "TRUE"
     changed_files = []
@@ -35,19 +36,19 @@ if __name__ == "__main__":
         exit(1)
     with open(changed_files_info_file) as or_f:
         changed_files = or_f.readlines()
-    parser = OpDependenciesParser(os.getenv("BUILD_PATH"))
+    parser = OpDependenciesParser(build_path)
     OP_CATEGORY_LIST.extend(parser.get_category_list())
     ops = set()
     for changed_file in changed_files:
         file_exists = os.path.exists(changed_file.strip())
-        changed_file = str(os.path.relpath(changed_file, BASE_PATH)).strip()
+        changed_file = str(os.path.relpath(changed_file, base_path)).strip()
         if file_filter(changed_file) is False:
             continue
         resolved = resolve_changed_op(changed_file.split("/"), set(OP_CATEGORY_LIST))
         if resolved is None:
             continue
         prefix, second, is_common = resolved
-        if not os.path.isdir(os.path.join(BASE_PATH or os.curdir, prefix, second)):
+        if not os.path.isdir(os.path.join(base_path, prefix, second)):
             continue
         # 本构建模式(is_experimental)只取对应命名空间：experimental编译不收主类目路径
         if prefix.startswith("experimental/") != is_experimental:
