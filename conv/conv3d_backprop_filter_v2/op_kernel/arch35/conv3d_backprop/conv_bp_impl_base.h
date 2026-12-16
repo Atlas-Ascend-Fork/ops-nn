@@ -63,7 +63,6 @@ public:
         DEFINE_STUCT_FIELD(uint64_t, curNIdx_);
         DEFINE_STUCT_FIELD(uint64_t, stepKaRound);
         DEFINE_STUCT_FIELD(uint64_t, stepKbRound);
-        DEFINE_STUCT_FIELD(uint64_t, hwO_);
         DEFINE_STUCT_FIELD(uint64_t, dhwO_);
         DEFINE_STUCT_FIELD(uint64_t, hwI_);
         DEFINE_STUCT_FIELD(uint64_t, dhwI_);
@@ -75,10 +74,6 @@ public:
         DEFINE_STUCT_FIELD(uint64_t, singleShapeCin_);
         DEFINE_STUCT_FIELD(uint64_t, singleShapeCout_);
         DEFINE_STUCT_FIELD(uint64_t, singleShapeBatch_);
-        DEFINE_STUCT_FIELD(uint64_t, dstL12L0aOffset_);
-        DEFINE_STUCT_FIELD(uint64_t, srcL12L0aOffset_);
-        DEFINE_STUCT_FIELD(uint64_t, srcL0aOffset_);
-        DEFINE_STUCT_FIELD(uint64_t, srcL0bOffset_);
         DEFINE_STUCT_FIELD(uint64_t, dstL0cOffset_);
         DEFINE_STUCT_FIELD(uint64_t, batchDoutStartIdx_);
         DEFINE_STUCT_FIELD(int64_t, strideKernelDilationH);
@@ -92,7 +87,6 @@ public:
         DEFINE_STUCT_FIELD(uint32_t, baseUseM_);
         DEFINE_STUCT_FIELD(uint32_t, baseUseN_);
         DEFINE_STUCT_FIELD(uint32_t, baseUseK_);
-        DEFINE_STUCT_FIELD(uint32_t, baseMN_);
         DEFINE_STUCT_FIELD(uint32_t, kal1_);
         DEFINE_STUCT_FIELD(uint32_t, kbl1_);
         DEFINE_STUCT_FIELD(uint64_t, hwK_);
@@ -108,7 +102,6 @@ public:
         using LoadData3DParamsV2SrcT = LoadData3DParamsV2<typename Intf::SrcT>;
         DEFINE_STUCT_FIELD(LoadData3DParamsV2SrcT, load3d_);
         DEFINE_STUCT_FIELD(uint8_t, l0aPingPongFlag_);
-        DEFINE_STUCT_FIELD(uint8_t, l0bPingPongFlag_);
         DEFINE_STUCT_FIELD(uint8_t, l0cPingPongFlag_);
         DEFINE_STUCT_FIELD(uint8_t, useL0PingPong_);
         DEFINE_STUCT_FIELD(uint8_t, isFirstIter_);
@@ -152,7 +145,6 @@ public:
         DEFINE_STUCT_FIELD(uint32_t, deterAddCoreIndex_);
         DEFINE_STUCT_FIELD(uint32_t, coreStartIndexTotal_);
         DEFINE_STUCT_FIELD(uint32_t, subCoreInx_);
-        DEFINE_STUCT_FIELD(bool, isNoDeterministic_);
     };
 };
 } // namespace ConvolutionBackprop

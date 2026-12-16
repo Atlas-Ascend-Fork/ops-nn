@@ -28,7 +28,7 @@ static __aicore__ inline void CalOut2L1ScalarParams(Intf* self, Out2L1ScalarPara
     if (params.isLoad2L1A) {
         if constexpr (Intf::Config::cType::format == ConvolutionBackprop::CubeFormat::NCDHW) {
             params.out2A1SrcAddr = static_cast<uint64_t>(self->ctx.curMIdx_) * self->ctx.tiling_->baseM *
-                                   self->ctx.tiling_->dout * self->ctx.hwO_;
+                                   self->ctx.dhwO_;
         } else {
             params.out2A1SrcAddr = static_cast<uint64_t>(self->ctx.curMIdx_) * self->ctx.tiling_->baseM;
         }

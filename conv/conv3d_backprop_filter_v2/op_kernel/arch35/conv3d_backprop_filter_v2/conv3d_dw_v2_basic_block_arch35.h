@@ -122,14 +122,14 @@ protected:
         CalBasicBlockCnt();
     }
 
-    __aicore__ inline void SetDeterAddCore4StreamK(uint64_t batchDoutIdx, bool isNoDeter)
+    __aicore__ inline void SetDeterAddCore4StreamK(uint64_t batchDoutIdx)
     {
         uint32_t batchCoreInx = batchDoutIdx / singleCoreBatch_;
         uint32_t deterAddCoreInx = this->kCoreIndx_ + batchCoreInx;
         uint32_t coreInx = block_idx / deterAddCoreNum_;
         uint32_t addCoreStartInx = coreInx * deterAddCoreNum_;
         this->offsetCubeWorkSpaceC_ = (deterAddCoreInx + coreInx * deterAddCoreNum_) * CUBE_WORKSPACE;
-        this->dw_.SetDeterministicCoreInfo(deterAddCoreNum_, deterAddCoreInx, addCoreStartInx, isNoDeter);
+        this->dw_.SetDeterministicCoreInfo(deterAddCoreNum_, deterAddCoreInx, addCoreStartInx);
     }
 
     __aicore__ inline void CalcStreamK(uint64_t basicBlockIdx)
@@ -206,7 +206,7 @@ protected:
                                        uint32_t dkIdx, bool isCompute, bool isNoDeter, uint64_t kCnt)
     {
         // 做STREAM K，有确定性计算
-        SetDeterAddCore4StreamK(batchDoutIdx, isNoDeter);
+        SetDeterAddCore4StreamK(batchDoutIdx);
         this->dw_.ctx.l0cPingPongFlag_ = 1;
         // 对于singleShape大于基本块场景，会有多轮计算
         uint64_t nCoreTailAlign = Ceil(ciCoreTail_, this->tiling_->n0) * this->tiling_->n0 * this->tiling_->hk *
@@ -242,7 +242,7 @@ protected:
                     this->dw_.Iterate();
                     VecWaitCube();
                     if (isCurIter) {
-                        this->dw_.DeterministicReduceKInUb(this->yGm_[this->offsetC_], this->workspaceGm_);
+                        this->dw_.DeterministicReduceKInUb(this->yGm_[this->offsetC_], this->workspaceGm_, isNoDeter);
                     }
                     if (this->tiling_->cl0Pbuffer > 1) {
                         this->dw_.ctx.l0cPingPongFlag_ = !this->dw_.ctx.l0cPingPongFlag_;

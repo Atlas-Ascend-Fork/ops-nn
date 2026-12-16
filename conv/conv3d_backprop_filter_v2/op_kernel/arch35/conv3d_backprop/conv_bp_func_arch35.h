@@ -380,12 +380,11 @@ template <class Intf>
 struct SetDeterministicCoreInfo {
     DECLARE_DEFAULT_OVERLOADING_FUN(Intf, ConvolutionBackpropFunc);
     static __aicore__ inline void call(Intf* self, uint32_t addCoreNum, uint32_t addCoreIndex,
-                                       uint32_t addCoreIndexTotal, bool isNoDeter)
+                                       uint32_t addCoreIndexTotal)
     {
         self->ctx.deterAddCoreNum_ = addCoreNum;
         self->ctx.deterAddCoreIndex_ = addCoreIndex;
         self->ctx.coreStartIndexTotal_ = addCoreIndexTotal;
-        self->ctx.isNoDeterministic_ = isNoDeter;
     }
 };
 
@@ -393,10 +392,10 @@ template <class Intf, bool sync>
 struct DeterministicReduceKInUb {
     DECLARE_DEFAULT_OVERLOADING_FUN(Intf, ConvolutionBackpropFunc);
     static __aicore__ inline void call(Intf* self, const GlobalTensor<typename Intf::DstT>& output,
-                                       const GlobalTensor<typename Intf::DstT>& userGm)
+                                       const GlobalTensor<typename Intf::DstT>& userGm, bool isNoDeter)
     {
         // 确定性计算累加
-        DeterministicAddFunc<Intf>(self, output, userGm);
+        DeterministicAddFunc<Intf>(self, output, userGm, isNoDeter);
     }
 };
 

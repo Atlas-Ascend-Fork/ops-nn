@@ -83,38 +83,36 @@ static __aicore__ inline void LoadL12L0a(Intf* self, const LocalTensor<typename 
 {
     uint32_t kOffset = ShiftDivChannelSize<Intf>(
         static_cast<uint64_t>(kPos % self->ctx.tiling_->stepKa) * self->ctx.tiling_->baseK, self->ctx.tiling_->k0);
+    uint64_t srcL12L0aOffset = 0;
 
     if constexpr (IsSameType<typename Intf::SrcT, float>::value) {
         if (likely(!self->ctx.isSplitWo_)) {
             self->ctx.load2dv2_.kStep = ShiftCeilChannelSize<Intf>(self->ctx.baseUseK_, self->ctx.tiling_->k0);
-            self->ctx.srcL12L0aOffset_ = (kOffset * alignedL1UseM) * self->ctx.tiling_->k0;
+            srcL12L0aOffset = (kOffset * alignedL1UseM) * self->ctx.tiling_->k0;
         } else {
             kOffset = ShiftDivM0(static_cast<uint64_t>(kPos % self->ctx.tiling_->stepKa) * self->ctx.tiling_->baseK,
                                  self->ctx.tiling_->m0);
             self->ctx.load2dv2_.srcStride = ShiftDivM0(alignedL1UseKa, self->ctx.tiling_->m0);
             self->ctx.load2dv2_.mStep = ShiftCeilM0(self->ctx.baseUseK_, self->ctx.tiling_->m0);
-            self->ctx.srcL12L0aOffset_ = (static_cast<uint64_t>(kOffset) * self->ctx.tiling_->m0) *
-                                             self->ctx.tiling_->k0 +
-                                         (kPos / self->ctx.tiling_->stepKa) * self->ctx.kal1_ %
-                                             self->ctx.singleShapeWo_ * self->ctx.tiling_->k0;
+            srcL12L0aOffset = (static_cast<uint64_t>(kOffset) * self->ctx.tiling_->m0) * self->ctx.tiling_->k0 +
+                              (((kPos / self->ctx.tiling_->stepKa) * self->ctx.kal1_) % self->ctx.singleShapeWo_) *
+                                  self->ctx.tiling_->k0;
         }
     } else if (self->ctx.baseUseM_ == 1) { // fp16 且 baseUseM_ == 1
         self->ctx.load2dv2_.kStep = ShiftCeilChannelSize<Intf>(self->ctx.baseUseK_, self->ctx.tiling_->k0);
-        self->ctx.srcL12L0aOffset_ = (kOffset * alignedL1UseM) * self->ctx.tiling_->k0;
+        srcL12L0aOffset = (kOffset * alignedL1UseM) * self->ctx.tiling_->k0;
     } else {
         self->ctx.load2dv2_.srcStride = ShiftDivM0(alignedL1UseKa, self->ctx.tiling_->k0);
         self->ctx.load2dv2_.mStep = ShiftCeilM0(self->ctx.baseUseK_, self->ctx.tiling_->k0);
         if (likely(!self->ctx.isSplitWo_)) {
-            self->ctx.srcL12L0aOffset_ = (static_cast<uint64_t>(kOffset) * self->ctx.tiling_->k0) *
-                                         self->ctx.tiling_->m0;
+            srcL12L0aOffset = (static_cast<uint64_t>(kOffset) * self->ctx.tiling_->k0) * self->ctx.tiling_->m0;
         } else {
-            self->ctx.srcL12L0aOffset_ = (static_cast<uint64_t>(kOffset) * self->ctx.tiling_->k0) *
-                                             self->ctx.tiling_->m0 +
-                                         (kPos / self->ctx.tiling_->stepKa) * self->ctx.kal1_ %
-                                             self->ctx.singleShapeWo_ * self->ctx.tiling_->m0;
+            srcL12L0aOffset = (static_cast<uint64_t>(kOffset) * self->ctx.tiling_->k0) * self->ctx.tiling_->m0 +
+                              (((kPos / self->ctx.tiling_->stepKa) * self->ctx.kal1_) % self->ctx.singleShapeWo_) *
+                                  self->ctx.tiling_->m0;
         }
     }
-    LoadData(l0a[self->ctx.dstL12L0aOffset_], l1AMatrix[self->ctx.srcL12L0aOffset_], self->ctx.load2dv2_);
+    LoadData(l0a, l1AMatrix[srcL12L0aOffset], self->ctx.load2dv2_);
 }
 
 template <class Intf>

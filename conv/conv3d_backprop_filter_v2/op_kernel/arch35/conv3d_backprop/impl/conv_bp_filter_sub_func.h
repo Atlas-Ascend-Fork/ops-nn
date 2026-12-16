@@ -138,7 +138,8 @@ __aicore__ inline void InitTque(Intf* self)
             self->ctx.pipe_.InitBuffer(self->ctx.b1Pong_, addrbl1pong);
         }
 
-        uint32_t cMatrixByteSize = self->ctx.baseMN_ * sizeof(typename Intf::L0cT);
+        uint32_t cMatrixByteSize = static_cast<uint32_t>(self->ctx.tiling_->baseM) * self->ctx.tiling_->baseN *
+                                   sizeof(typename Intf::L0cT);
         self->ctx.pipe_.InitBuffer(self->ctx.l0cPing_, 1, cMatrixByteSize);
         if (self->ctx.tiling_->cl0Pbuffer > 1) {
             self->ctx.pipe_.InitBuffer(self->ctx.l0cPong_, 1, cMatrixByteSize);
@@ -152,8 +153,6 @@ __aicore__ inline void InitTque(Intf* self)
 template <class Intf>
 static __aicore__ inline void InitLoadToA2Params(Intf* self)
 {
-    self->ctx.dstL12L0aOffset_ = 0;
-    self->ctx.srcL12L0aOffset_ = 0;
     self->ctx.alignedL1UseKaPing_ = 0;
     self->ctx.alignedL1UseKaPong_ = 0;
     self->ctx.load2dv2_.mStartPosition = 0;
@@ -209,8 +208,6 @@ template <class Intf>
 static __aicore__ inline void InitMmadParams(Intf* self)
 {
     self->ctx.dstL0cOffset_ = 0;
-    self->ctx.srcL0aOffset_ = 0;
-    self->ctx.srcL0bOffset_ = 0;
     self->ctx.mmad_.m = self->ctx.tiling_->baseM;
     self->ctx.mmad_.k = self->ctx.tiling_->baseK;
     self->ctx.mmad_.n = self->ctx.tiling_->baseN;
@@ -230,12 +227,10 @@ static __aicore__ inline void InitMmadParams(Intf* self)
 template <class Intf>
 __aicore__ inline void InitParams(Intf* self)
 {
-    self->ctx.baseMN_ = static_cast<uint32_t>(self->ctx.tiling_->baseM) * self->ctx.tiling_->baseN;
     self->ctx.hwK_ = static_cast<uint64_t>(self->ctx.tiling_->hk) * self->ctx.tiling_->wk;
-    self->ctx.hwO_ = static_cast<uint64_t>(self->ctx.tiling_->ho) * self->ctx.tiling_->wo;
     self->ctx.hwI_ = static_cast<uint64_t>(self->ctx.tiling_->hi) * self->ctx.tiling_->wi;
     self->ctx.dhwK_ = self->ctx.hwK_ * self->ctx.tiling_->dk;
-    self->ctx.dhwO_ = self->ctx.hwO_ * self->ctx.tiling_->dout;
+    self->ctx.dhwO_ = static_cast<uint64_t>(self->ctx.tiling_->ho) * self->ctx.tiling_->wo * self->ctx.tiling_->dout;
     self->ctx.dhwI_ = self->ctx.hwI_ * self->ctx.tiling_->di;
     self->ctx.kal1_ = static_cast<uint32_t>(self->ctx.tiling_->stepKa) * self->ctx.tiling_->baseK;
     self->ctx.kbl1_ = static_cast<uint32_t>(self->ctx.tiling_->stepKb) * self->ctx.tiling_->baseK;
@@ -248,7 +243,6 @@ __aicore__ inline void InitParams(Intf* self)
                                       1 - self->ctx.tiling_->strideW;
     self->ctx.isFirstIter_ = true;
     self->ctx.l0aPingPongFlag_ = 0;
-    self->ctx.l0bPingPongFlag_ = 0;
     self->ctx.l0cPingPongFlag_ = 1;
     self->ctx.useL0PingPong_ = (self->ctx.tiling_->al0Pbuffer - 1) & (self->ctx.tiling_->bl0Pbuffer - 1);
 
@@ -408,7 +402,7 @@ static __aicore__ inline void MmadLocal(Intf* self, const LocalTensor<typename I
                                         const LocalTensor<typename Intf::SrcT>& l0b,
                                         LocalTensor<typename Intf::L0cT>& l0c)
 {
-    Mmad(l0c[self->ctx.dstL0cOffset_], l0a[self->ctx.srcL0aOffset_], l0b[self->ctx.srcL0bOffset_], self->ctx.mmad_);
+    Mmad(l0c[self->ctx.dstL0cOffset_], l0a, l0b, self->ctx.mmad_);
 
     // MMAD计算量baseM*baseN小于一定阈值时需要添加PIPE_M同步,当前平台阈值为10*256
     if (self->ctx.mmad_.m * self->ctx.mmad_.n < MMAD_THRESHOLD) {

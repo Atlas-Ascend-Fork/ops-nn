@@ -141,13 +141,14 @@ static __aicore__ inline void VecAddFunc(Intf* self, const GlobalTensor<typename
 }
 
 template <class Intf>
-static __aicore__ inline bool IsCoreNonCalc(Intf* self, const uint64_t coreAddCnt, DeterMinisticShape& deterShape)
+static __aicore__ inline bool IsCoreNonCalc(Intf* self, const uint64_t coreAddCnt, const DeterMinisticShape& deterShape,
+                                            bool isNoDeter)
 {
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
     // 超出累加核数量，或者累加核shape为0，通知cube结束。
     // streamk场景会有一些核需要跳过，不参与确定性计算
     return coreAddCnt >= self->ctx.deterAddCoreNum_ || deterShape.mSize[self->ctx.subCoreInx_] == 0 ||
-           deterShape.nSize[self->ctx.subCoreInx_] == 0 || self->ctx.isNoDeterministic_;
+           deterShape.nSize[self->ctx.subCoreInx_] == 0 || isNoDeter;
 #elif defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
     bool isLastCoreOdd = (self->ctx.deterAddCoreIndex_ == self->ctx.deterAddCoreNum_ - 1) &&
                          (self->ctx.deterAddCoreNum_ & 1) != 0;
@@ -155,7 +156,7 @@ static __aicore__ inline bool IsCoreNonCalc(Intf* self, const uint64_t coreAddCn
     // 最后一个累加奇数核不搬不算
     // streamk场景会有一些核需要跳过，不参与确定性计算
     return coreAddCnt >= self->ctx.deterAddCoreNum_ || deterShape.mSize[self->ctx.subCoreInx_] == 0 ||
-           deterShape.nSize[self->ctx.subCoreInx_] == 0 || isLastCoreOdd || self->ctx.isNoDeterministic_;
+           deterShape.nSize[self->ctx.subCoreInx_] == 0 || isLastCoreOdd || isNoDeter;
 #endif
 }
 
@@ -191,7 +192,7 @@ static __aicore__ inline void InitSubCoreInx(Intf* self)
 
 template <class Intf>
 static __aicore__ inline void DeterministicAddFunc(Intf* self, const GlobalTensor<typename Intf::DstT>& output,
-                                                   const GlobalTensor<typename Intf::DstT>& userGm)
+                                                   const GlobalTensor<typename Intf::DstT>& userGm, bool isNoDeter)
 {
     uint64_t coreAddCnt = 1;  // 迭代次数
     bool loopEndFlag = false; // 标记是否结束迭代
@@ -201,7 +202,7 @@ static __aicore__ inline void DeterministicAddFunc(Intf* self, const GlobalTenso
     InitSubCoreInx(self);
     self->ctx.vecOutBuf_ = self->ctx.vecBuf_.template Get<typename Intf::DstT>();
 
-    if (IsCoreNonCalc(self, coreAddCnt, deterShape)) {
+    if (IsCoreNonCalc(self, coreAddCnt, deterShape, isNoDeter)) {
         loopEndFlag = true;
     }
 

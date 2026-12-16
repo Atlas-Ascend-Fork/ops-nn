@@ -146,21 +146,22 @@ public:
     }
 
     template <bool sync = true>
-    __aicore__ inline void DeterministicReduceKInUb(const GlobalTensor<DstT>& output, const GlobalTensor<DstT>& vecGm)
+    __aicore__ inline void DeterministicReduceKInUb(const GlobalTensor<DstT>& output, const GlobalTensor<DstT>& vecGm,
+                                                    bool isNoDeter)
     {
         using Local = typename Ext::template DeterministicReduceKInUb<sync>;
-        if constexpr (CHECK_FUN(Local, ConvolutionBackpropFunc, this, output, vecGm)) {
-            Local::call(this, output, vecGm);
+        if constexpr (CHECK_FUN(Local, ConvolutionBackpropFunc, this, output, vecGm, isNoDeter)) {
+            Local::call(this, output, vecGm, isNoDeter);
         }
     }
 
     __aicore__ inline void SetDeterministicCoreInfo(uint32_t addCoreNum, uint32_t addCoreIndex,
-                                                    uint32_t relatedCoreIndexTotal, bool isNoDeter)
+                                                    uint32_t relatedCoreIndexTotal)
     {
         using Local = typename Ext::SetDeterministicCoreInfo;
-        if constexpr (CHECK_FUN(Local, ConvolutionBackpropFunc, this, addCoreNum, addCoreIndex, relatedCoreIndexTotal,
-                                isNoDeter)) {
-            Local::call(this, addCoreNum, addCoreIndex, relatedCoreIndexTotal, isNoDeter);
+        if constexpr (CHECK_FUN(Local, ConvolutionBackpropFunc, this, addCoreNum, addCoreIndex,
+                                relatedCoreIndexTotal)) {
+            Local::call(this, addCoreNum, addCoreIndex, relatedCoreIndexTotal);
         }
     }
 
