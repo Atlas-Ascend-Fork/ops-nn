@@ -40,7 +40,7 @@ constexpr uint32_t MAX_UB_FLOAT_NUM = 30720;
 constexpr uint32_t MAX_UB_SIZE = 122880;
 
 template <typename X_T, typename INDICES_T, typename LOCATION_T, typename SEGMENTIDS_T, typename OUTTER_T,
-          typename INNER_T>
+          typename INNER_T, typename COUNT_T = SEGMENTIDS_T>
 class SortedSparseSegmentMeanGradSimtLargeInner {
 public:
     __aicore__ inline SortedSparseSegmentMeanGradSimtLargeInner(){};
@@ -56,8 +56,8 @@ private:
     GlobalTensor<LOCATION_T> locationGm_;
     GlobalTensor<X_T> yGm_;
     GlobalTensor<OUTTER_T> workspaceSegmentOffset_;
-    GlobalTensor<OUTTER_T> workspaceIndicesOffset_;
-    GlobalTensor<float> workspaceWeight_;
+    __gm__ float* weightAddr_ = nullptr;
+    __gm__ OUTTER_T* indicesOffsetAddr_ = nullptr;
     TPipe pipe_;
     TBuf<QuePosition::VECCALC> tmpBuf_;
 
@@ -65,16 +65,16 @@ private:
 
     uint32_t indicesOffsetBase_ = 0;
     uint32_t curCoreIndices_ = 0;
-    SEGMENTIDS_T segmentNum_ = 0;
+    COUNT_T segmentNum_ = 0;
     uint32_t blockIdx_ = 0;
     uint32_t blockNums_ = 0;
     uint32_t newBlockIdx_ = 0;
 };
 
 template <typename X_T, typename INDICES_T, typename LOCATION_T, typename SEGMENTIDS_T, typename OUTTER_T,
-          typename INNER_T>
+          typename INNER_T, typename COUNT_T>
 __aicore__ inline void
-SortedSparseSegmentMeanGradSimtLargeInner<X_T, INDICES_T, LOCATION_T, SEGMENTIDS_T, OUTTER_T, INNER_T>::Init(
+SortedSparseSegmentMeanGradSimtLargeInner<X_T, INDICES_T, LOCATION_T, SEGMENTIDS_T, OUTTER_T, INNER_T, COUNT_T>::Init(
     GM_ADDR x, GM_ADDR indices, GM_ADDR segment_ids, GM_ADDR output_dim0, GM_ADDR location, GM_ADDR y,
     GM_ADDR workspace, const SortedSparseSegmentMeanGradSimtTilingData* tilingData)
 {
@@ -85,10 +85,9 @@ SortedSparseSegmentMeanGradSimtLargeInner<X_T, INDICES_T, LOCATION_T, SEGMENTIDS
     segmentIdsGm_.SetGlobalBuffer((__gm__ SEGMENTIDS_T*)segment_ids);
     locationGm_.SetGlobalBuffer((__gm__ LOCATION_T*)location);
     yGm_.SetGlobalBuffer((__gm__ X_T*)y);
-    segmentNum_ = static_cast<SEGMENTIDS_T>(tilingData_->segmentNum);
+    segmentNum_ = static_cast<COUNT_T>(tilingData_->segmentNum);
     workspaceSegmentOffset_.SetGlobalBuffer((__gm__ OUTTER_T*)workspace);
-    workspaceWeight_.SetGlobalBuffer((__gm__ float*)workspace);
-    workspaceIndicesOffset_.SetGlobalBuffer((__gm__ OUTTER_T*)workspace);
+    GetSimtWorkspaceAddr<OUTTER_T>(workspace, segmentNum_, weightAddr_, indicesOffsetAddr_);
 
     blockIdx_ = static_cast<uint32_t>(GetBlockIdx());
     blockNums_ = static_cast<uint32_t>(GetBlockNum());
@@ -108,9 +107,9 @@ SortedSparseSegmentMeanGradSimtLargeInner<X_T, INDICES_T, LOCATION_T, SEGMENTIDS
 }
 
 template <typename X_T, typename INDICES_T, typename LOCATION_T, typename SEGMENTIDS_T, typename OUTTER_T,
-          typename INNER_T>
-__aicore__ inline void
-SortedSparseSegmentMeanGradSimtLargeInner<X_T, INDICES_T, LOCATION_T, SEGMENTIDS_T, OUTTER_T, INNER_T>::Process()
+          typename INNER_T, typename COUNT_T>
+__aicore__ inline void SortedSparseSegmentMeanGradSimtLargeInner<X_T, INDICES_T, LOCATION_T, SEGMENTIDS_T, OUTTER_T,
+                                                                 INNER_T, COUNT_T>::Process()
 {
     if (blockIdx_ >= blockNums_) {
         return;
@@ -147,45 +146,38 @@ SortedSparseSegmentMeanGradSimtLargeInner<X_T, INDICES_T, LOCATION_T, SEGMENTIDS
     }
     gtThreadNum = !gtMaxUbNum && processCols > static_cast<INNER_T>(MAX_THREAD_NUM);
 
-    asc_vf_call<SimtGetSegmentOffset<SEGMENTIDS_T, OUTTER_T>>(
-        dim3(segThreadNumY, segThreadNumX), blockIdx_, outterSize, blockNums_, segmentNum_,
-        (__gm__ OUTTER_T*)(workspaceSegmentOffset_.GetPhyAddr()), (__gm__ SEGMENTIDS_T*)(segmentIdsGm_.GetPhyAddr()));
+    __gm__ OUTTER_T* segmentOffsetAddr = (__gm__ OUTTER_T*)(workspaceSegmentOffset_.GetPhyAddr());
+    asc_vf_call<SimtGetSegmentOffset<SEGMENTIDS_T, OUTTER_T, COUNT_T>>(
+        dim3(segThreadNumY, segThreadNumX), blockIdx_, outterSize, blockNums_, segmentNum_, segmentOffsetAddr,
+        (__gm__ SEGMENTIDS_T*)(segmentIdsGm_.GetPhyAddr()));
     SyncAll();
-    asc_vf_call<SimtCalcWeight<SEGMENTIDS_T, OUTTER_T>>(dim3(MAX_SIMPLE_THREAD_NUM), blockIdx_, blockNums_, segmentNum_,
-                                                        (__gm__ OUTTER_T*)(workspaceSegmentOffset_.GetPhyAddr()),
-                                                        (__gm__ float*)(workspaceWeight_.GetPhyAddr(segmentNum_ + 1)));
-    asc_vf_call<SimtGetSegmentOffset<INDICES_T, OUTTER_T>>(
+    asc_vf_call<SimtCalcWeight<SEGMENTIDS_T, OUTTER_T, COUNT_T>>(dim3(MAX_SIMPLE_THREAD_NUM), blockIdx_, blockNums_,
+                                                                 segmentNum_, segmentOffsetAddr, weightAddr_);
+    asc_vf_call<SimtGetSegmentOffset<INDICES_T, OUTTER_T, COUNT_T>>(
         dim3(indexThreadNumY, indexThreadNumX), blockIdx_, outterSize, blockNums_,
-        static_cast<INDICES_T>(tilingData_->outputDim0),
-        (__gm__ OUTTER_T*)(workspaceIndicesOffset_.GetPhyAddr(2 * (segmentNum_ + 1))),
+        static_cast<COUNT_T>(tilingData_->outputDim0), indicesOffsetAddr_,
         (__gm__ INDICES_T*)(indicesGm_.GetPhyAddr()));
     SyncAll();
 
     if (gtMaxUbNum) {
-        asc_vf_call<SimtLargeInnerComputer<X_T, LOCATION_T, SEGMENTIDS_T, OUTTER_T, INNER_T>>(
+        asc_vf_call<SimtLargeInnerComputer<X_T, LOCATION_T, SEGMENTIDS_T, OUTTER_T, INNER_T, COUNT_T>>(
             dim3{threadNumX, threadNumY}, indicesOffsetBase_, curCoreIndices_, threadNumY, innerSize, segmentNum_,
-            (__gm__ X_T*)(xGm_.GetPhyAddr()), (__gm__ volatile X_T*)(yGm_.GetPhyAddr()),
-            (__gm__ OUTTER_T*)(workspaceIndicesOffset_.GetPhyAddr(2 * (segmentNum_ + 1))),
+            (__gm__ X_T*)(xGm_.GetPhyAddr()), (__gm__ volatile X_T*)(yGm_.GetPhyAddr()), indicesOffsetAddr_,
             (__gm__ SEGMENTIDS_T*)(segmentIdsGm_.GetPhyAddr()), (__gm__ LOCATION_T*)(locationGm_.GetPhyAddr()),
-            (__gm__ float*)(workspaceWeight_.GetPhyAddr(segmentNum_ + 1)),
-            static_cast<uint32_t>(tilingData_->outputDim0), srcColOffset, processCols + srcColOffset);
+            weightAddr_, static_cast<uint32_t>(tilingData_->outputDim0), srcColOffset, processCols + srcColOffset);
     } else if (gtThreadNum) {
-        asc_vf_call<SimtLargeUBInnerComputer<X_T, LOCATION_T, SEGMENTIDS_T, OUTTER_T, INNER_T>>(
+        asc_vf_call<SimtLargeUBInnerComputer<X_T, LOCATION_T, SEGMENTIDS_T, OUTTER_T, INNER_T, COUNT_T>>(
             dim3{threadNumX, threadNumY}, indicesOffsetBase_, curCoreIndices_, innerSize, segmentNum_,
-            (__gm__ X_T*)(xGm_.GetPhyAddr()), (__gm__ volatile X_T*)(yGm_.GetPhyAddr()),
-            (__gm__ OUTTER_T*)(workspaceIndicesOffset_.GetPhyAddr(2 * (segmentNum_ + 1))),
+            (__gm__ X_T*)(xGm_.GetPhyAddr()), (__gm__ volatile X_T*)(yGm_.GetPhyAddr()), indicesOffsetAddr_,
             (__gm__ SEGMENTIDS_T*)(segmentIdsGm_.GetPhyAddr()), (__gm__ LOCATION_T*)(locationGm_.GetPhyAddr()),
-            (__gm__ float*)(workspaceWeight_.GetPhyAddr(segmentNum_ + 1)),
-            static_cast<uint32_t>(tilingData_->outputDim0), (__ubuf__ float*)(tmpLocal.GetPhyAddr()), srcColOffset,
-            processCols + srcColOffset);
+            weightAddr_, static_cast<uint32_t>(tilingData_->outputDim0), (__ubuf__ float*)(tmpLocal.GetPhyAddr()),
+            srcColOffset, processCols + srcColOffset);
     } else {
-        asc_vf_call<SimtLargeMinInnerComputer<X_T, LOCATION_T, SEGMENTIDS_T, OUTTER_T, INNER_T>>(
+        asc_vf_call<SimtLargeMinInnerComputer<X_T, LOCATION_T, SEGMENTIDS_T, OUTTER_T, INNER_T, COUNT_T>>(
             dim3{threadNumX, threadNumY}, indicesOffsetBase_, curCoreIndices_, innerSize, segmentNum_,
-            (__gm__ X_T*)(xGm_.GetPhyAddr()), (__gm__ volatile X_T*)(yGm_.GetPhyAddr()),
-            (__gm__ OUTTER_T*)(workspaceIndicesOffset_.GetPhyAddr(2 * (segmentNum_ + 1))),
+            (__gm__ X_T*)(xGm_.GetPhyAddr()), (__gm__ volatile X_T*)(yGm_.GetPhyAddr()), indicesOffsetAddr_,
             (__gm__ SEGMENTIDS_T*)(segmentIdsGm_.GetPhyAddr()), (__gm__ LOCATION_T*)(locationGm_.GetPhyAddr()),
-            (__gm__ float*)(workspaceWeight_.GetPhyAddr(segmentNum_ + 1)),
-            static_cast<uint32_t>(tilingData_->outputDim0), srcColOffset);
+            weightAddr_, static_cast<uint32_t>(tilingData_->outputDim0), srcColOffset);
     }
 }
 

@@ -65,7 +65,7 @@ static void RunTilingTest(gert::StorageShape xShape, gert::StorageShape sortedIn
                           ge::DataType segmentIdsDtype, ge::DataType yDtype, ge::DataType outputDim0Dtype,
                           int32_t outputDim0Value, bool expectSuccess,
                           std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>>& constTensors,
-                          uint64_t ubBytes = 253952)
+                          uint64_t ubBytes = 253952, uint64_t* tilingKey = nullptr)
 {
     string compile_info_string = R"({
             "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -149,6 +149,9 @@ static void RunTilingTest(gert::StorageShape xShape, gert::StorageShape sortedIn
     } else {
         EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
     }
+    if (tilingKey != nullptr) {
+        *tilingKey = tiling_context->GetTilingKey();
+    }
 }
 
 TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_segment_mean_grad_simt_tiling_float_int32_int32_int32)
@@ -162,6 +165,60 @@ TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_segment_mean_grad_simt_t
     std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
     RunTilingTest(x, sorted_indices, pre_location_indices, segment_ids, output_dim0, y, ge::DT_FLOAT, ge::DT_INT32,
                   ge::DT_INT32, ge::DT_INT32, ge::DT_FLOAT, ge::DT_INT32, 4, true, constTensors);
+}
+
+TEST_F(SortedSparseSegmentMeanGradTiling, outter_size_within_step_of_uint32_max_uses_uint64_outter)
+{
+    const int64_t outterStep = 64 * 2048;
+    gert::StorageShape x = {{8, 4}, {8, 4}};
+    gert::StorageShape output_dim0 = {{1}, {1}};
+    gert::StorageShape y = {{128, 4}, {128, 4}};
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
+    uint64_t tilingKey = 0;
+
+    gert::StorageShape indices_fit = {{4294967295 - outterStep}, {4294967295 - outterStep}};
+    RunTilingTest(x, indices_fit, indices_fit, indices_fit, output_dim0, y, ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32,
+                  ge::DT_INT32, ge::DT_FLOAT, ge::DT_INT32, 128, true, constTensors, 253952, &tilingKey);
+    EXPECT_EQ(tilingKey, 300U);
+
+    gert::StorageShape indices_overflow = {{4294967295 - outterStep + 1}, {4294967295 - outterStep + 1}};
+    RunTilingTest(x, indices_overflow, indices_overflow, indices_overflow, output_dim0, y, ge::DT_FLOAT, ge::DT_INT32,
+                  ge::DT_INT32, ge::DT_INT32, ge::DT_FLOAT, ge::DT_INT32, 128, true, constTensors, 253952, &tilingKey);
+    EXPECT_EQ(tilingKey, 301U);
+}
+
+TEST_F(SortedSparseSegmentMeanGradTiling, segment_num_within_step_of_int32_max_uses_count_int64_key)
+{
+    const int64_t countStep = 64 * 2048;
+    gert::StorageShape indices = {{8}, {8}};
+    gert::StorageShape output_dim0 = {{1}, {1}};
+    gert::StorageShape y = {{128, 4}, {128, 4}};
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
+    uint64_t tilingKey = 0;
+
+    gert::StorageShape x_fit = {{2147483647 - countStep, 4}, {2147483647 - countStep, 4}};
+    RunTilingTest(x_fit, indices, indices, indices, output_dim0, y, ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32,
+                  ge::DT_INT32, ge::DT_FLOAT, ge::DT_INT32, 128, true, constTensors, 253952, &tilingKey);
+    EXPECT_EQ(tilingKey, 200U);
+
+    gert::StorageShape x_overflow = {{2147483647 - countStep + 1, 4}, {2147483647 - countStep + 1, 4}};
+    RunTilingTest(x_overflow, indices, indices, indices, output_dim0, y, ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32,
+                  ge::DT_INT32, ge::DT_FLOAT, ge::DT_INT32, 128, true, constTensors, 253952, &tilingKey);
+    EXPECT_EQ(tilingKey, 210U);
+}
+
+TEST_F(SortedSparseSegmentMeanGradTiling, segment_num_over_int32_max_with_int32_segment_ids_uses_count_int64_key)
+{
+    gert::StorageShape indices = {{8}, {8}};
+    gert::StorageShape output_dim0 = {{1}, {1}};
+    gert::StorageShape y = {{128, 4}, {128, 4}};
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
+    uint64_t tilingKey = 0;
+
+    gert::StorageShape x = {{2147483648, 4}, {2147483648, 4}};
+    RunTilingTest(x, indices, indices, indices, output_dim0, y, ge::DT_FLOAT, ge::DT_INT32, ge::DT_INT32, ge::DT_INT32,
+                  ge::DT_FLOAT, ge::DT_INT32, 128, true, constTensors, 253952, &tilingKey);
+    EXPECT_EQ(tilingKey, 210U);
 }
 
 TEST_F(SortedSparseSegmentMeanGradTiling, platform_ub_boundary_reports_internal_error_once)

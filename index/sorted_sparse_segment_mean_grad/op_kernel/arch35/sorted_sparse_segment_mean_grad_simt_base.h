@@ -31,46 +31,61 @@ constexpr uint32_t THREAD_NUM_LAUNCH_BOUND = 1024;
 constexpr uint32_t SIMPLE_THREAD_NUM_LAUNCH_BOUND = 2048;
 #endif
 
-template <typename SEGMENTIDS_T>
-__simt_callee__ __aicore__ inline SEGMENTIDS_T Clip(SEGMENTIDS_T id, SEGMENTIDS_T segmentNum)
+template <typename COUNT_T>
+__simt_callee__ __aicore__ inline COUNT_T Clip(COUNT_T id, COUNT_T segmentNum)
 {
-    return min(static_cast<SEGMENTIDS_T>(max(SEGMENTIDS_T(-1), id)), static_cast<SEGMENTIDS_T>(segmentNum));
+    return min(static_cast<COUNT_T>(max(COUNT_T(-1), id)), static_cast<COUNT_T>(segmentNum));
 }
 
-template <typename SEGMENTIDS_T, typename OUTTER_T>
+template <typename OUTTER_T>
+__aicore__ inline void GetSimtWorkspaceAddr(GM_ADDR workspace, int64_t segmentNum, __gm__ float*& weightAddr,
+                                            __gm__ OUTTER_T*& indicesOffsetAddr)
+{
+    constexpr int64_t outterTypeSize = static_cast<int64_t>(sizeof(OUTTER_T));
+    const int64_t segmentOffsetBytes = (segmentNum + 1) * outterTypeSize;
+    const int64_t weightBytes = (segmentNum + 1) * static_cast<int64_t>(sizeof(float));
+    const int64_t indicesOffsetBytes = (segmentOffsetBytes + weightBytes + outterTypeSize - 1) / outterTypeSize *
+                                       outterTypeSize;
+    weightAddr = (__gm__ float*)(workspace + segmentOffsetBytes);
+    indicesOffsetAddr = (__gm__ OUTTER_T*)(workspace + indicesOffsetBytes);
+}
+
+template <typename SEGMENTIDS_T, typename OUTTER_T, typename COUNT_T = SEGMENTIDS_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(SIMPLE_THREAD_NUM_LAUNCH_BOUND) inline void SimtGetSegmentOffset(
-    uint32_t blockId, OUTTER_T outterSize, uint32_t blockNums, SEGMENTIDS_T segmentNum, __gm__ OUTTER_T* segment_offset,
+    uint32_t blockId, OUTTER_T outterSize, uint32_t blockNums, COUNT_T segmentNum, __gm__ OUTTER_T* segment_offset,
     __gm__ SEGMENTIDS_T* segment_ids)
 {
     for (OUTTER_T i = blockId * blockDim.y + threadIdx.y; i < outterSize + 1; i = i + blockNums * blockDim.y) {
-        const SEGMENTIDS_T curId = (i < outterSize) ? Clip(segment_ids[i], segmentNum) : segmentNum;
-        const SEGMENTIDS_T prevId = (i == 0) ? SEGMENTIDS_T(-1) : Clip(segment_ids[i - 1], segmentNum);
+        const COUNT_T curId = (i < outterSize) ? Clip<COUNT_T>(static_cast<COUNT_T>(segment_ids[i]), segmentNum) :
+                                                 segmentNum;
+        const COUNT_T prevId = (i == 0) ? COUNT_T(-1) :
+                                          Clip<COUNT_T>(static_cast<COUNT_T>(segment_ids[i - 1]), segmentNum);
 
-        for (SEGMENTIDS_T id = prevId + 1 + threadIdx.x; id <= curId; id = id + blockDim.x) {
+        for (COUNT_T id = prevId + 1 + threadIdx.x; id <= curId; id = id + blockDim.x) {
             segment_offset[id] = i;
         }
     }
 }
 
-template <typename SEGMENTIDS_T, typename OUTTER_T>
+template <typename SEGMENTIDS_T, typename OUTTER_T, typename COUNT_T = SEGMENTIDS_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(SIMPLE_THREAD_NUM_LAUNCH_BOUND) inline void SimtCalcWeight(
-    uint32_t blockId, uint32_t blockNums, SEGMENTIDS_T segmentNum, __gm__ OUTTER_T* segment_offset,
-    __gm__ float* weight)
+    uint32_t blockId, uint32_t blockNums, COUNT_T segmentNum, __gm__ OUTTER_T* segment_offset, __gm__ float* weight)
 {
     if (threadIdx.x == 0) {
         __builtin_cce_dcci(nullptr, 1, 0);
     }
     asc_syncthreads();
-    for (SEGMENTIDS_T i = blockId * blockDim.x + threadIdx.x + 1; i < segmentNum + 1; i = i + blockNums * blockDim.x) {
+    for (COUNT_T i = blockId * blockDim.x + threadIdx.x + 1; i < segmentNum + 1; i = i + blockNums * blockDim.x) {
         OUTTER_T seg_size = segment_offset[i] - segment_offset[i - 1];
         seg_size = (seg_size > 0) ? seg_size : 1;
         weight[i - 1] = static_cast<float>(1.0) / static_cast<float>(seg_size);
     }
 }
 
-template <typename X_T, typename LOCATION_T, typename SEGMENTIDS_T, typename OUTTER_T, typename INNER_T>
+template <typename X_T, typename LOCATION_T, typename SEGMENTIDS_T, typename OUTTER_T, typename INNER_T,
+          typename COUNT_T = SEGMENTIDS_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SimtLargeInnerComputer(
-    uint32_t indicesBase, uint32_t curCoreIndices, uint32_t threadNumY, INNER_T innerSize, SEGMENTIDS_T segmentNum,
+    uint32_t indicesBase, uint32_t curCoreIndices, uint32_t threadNumY, INNER_T innerSize, COUNT_T segmentNum,
     __gm__ X_T* x, __gm__ volatile X_T* y, __gm__ OUTTER_T* indices_offset, __gm__ SEGMENTIDS_T* segmentIds,
     __gm__ LOCATION_T* location, __gm__ float* weight, uint32_t outputDim0, INNER_T srcColOffset, INNER_T processCols)
 {
@@ -106,9 +121,10 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SimtLar
     }
 }
 
-template <typename X_T, typename LOCATION_T, typename SEGMENTIDS_T, typename OUTTER_T, typename INNER_T>
+template <typename X_T, typename LOCATION_T, typename SEGMENTIDS_T, typename OUTTER_T, typename INNER_T,
+          typename COUNT_T = SEGMENTIDS_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SimtLargeMinInnerComputer(
-    uint32_t indicesBase, uint32_t curCoreIndices, INNER_T innerSize, SEGMENTIDS_T segmentNum, __gm__ X_T* x,
+    uint32_t indicesBase, uint32_t curCoreIndices, INNER_T innerSize, COUNT_T segmentNum, __gm__ X_T* x,
     __gm__ volatile X_T* y, __gm__ OUTTER_T* indices_offset, __gm__ SEGMENTIDS_T* segmentIds,
     __gm__ LOCATION_T* location, __gm__ float* weight, uint32_t outputDim0, INNER_T srcColOffset)
 {
@@ -140,9 +156,10 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SimtLar
     }
 }
 
-template <typename X_T, typename LOCATION_T, typename SEGMENTIDS_T, typename OUTTER_T, typename INNER_T>
+template <typename X_T, typename LOCATION_T, typename SEGMENTIDS_T, typename OUTTER_T, typename INNER_T,
+          typename COUNT_T = SEGMENTIDS_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SimtLargeUBInnerComputer(
-    uint32_t indicesBase, uint32_t curCoreIndices, INNER_T innerSize, SEGMENTIDS_T segmentNum, __gm__ X_T* x,
+    uint32_t indicesBase, uint32_t curCoreIndices, INNER_T innerSize, COUNT_T segmentNum, __gm__ X_T* x,
     __gm__ volatile X_T* y, __gm__ OUTTER_T* indices_offset, __gm__ SEGMENTIDS_T* segmentIds,
     __gm__ LOCATION_T* location, __gm__ float* weight, uint32_t outputDim0, __ubuf__ float* tmpLocal,
     INNER_T srcColOffset, INNER_T processCols)
@@ -206,9 +223,10 @@ __simt_callee__ __aicore__ inline float BinaryAdd(uint32_t threadNumY, bool vali
     return tmpLocal[smallThreadIdxY * threadNumX + smallThreadIdxX];
 }
 
-template <typename X_T, typename LOCATION_T, typename SEGMENTIDS_T, typename OUTTER_T, typename INNER_T>
+template <typename X_T, typename LOCATION_T, typename SEGMENTIDS_T, typename OUTTER_T, typename INNER_T,
+          typename COUNT_T = SEGMENTIDS_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SimtSmallInnerComputer(
-    uint32_t indicesBase, uint32_t curCoreIndices, INNER_T innerSize, SEGMENTIDS_T segmentNum, __ubuf__ float* tmpLocal,
+    uint32_t indicesBase, uint32_t curCoreIndices, INNER_T innerSize, COUNT_T segmentNum, __ubuf__ float* tmpLocal,
     __gm__ X_T* x, __gm__ volatile X_T* y, __gm__ OUTTER_T* indices_offset, __gm__ SEGMENTIDS_T* segmentIds,
     __gm__ LOCATION_T* location, __gm__ float* weight, uint32_t outputDim0)
 {

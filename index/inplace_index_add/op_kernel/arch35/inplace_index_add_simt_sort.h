@@ -101,7 +101,7 @@ private:
                                                                 COMP_T updatesInAxis, COMP_T indicesOffset,
                                                                 uint32_t indicesCount, __ubuf__ IDX_T* indicesLocalAddr,
                                                                 __gm__ VAR_T* varAddr, __gm__ VAR_T* updatesAddr,
-                                                                __gm__ VAR_T* alpha, uint32_t m1, uint32_t shift1);
+                                                                __gm__ VAR_T* alpha, COMP_T m1, COMP_T shift1);
 
 private:
     GlobalTensor<VAR_T> var_;
@@ -260,8 +260,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_SORT) inline void InplaceIndexAd
                                                                                    __ubuf__ IDX_T* indicesLocalAddr,
                                                                                    __gm__ VAR_T* varAddr,
                                                                                    __gm__ VAR_T* updatesAddr,
-                                                                                   __gm__ VAR_T* alpha, uint32_t m1,
-                                                                                   uint32_t shift1)
+                                                                                   __gm__ VAR_T* alpha, COMP_T m1,
+                                                                                   COMP_T shift1)
 {
     COMP_T varStride = varInAxis * afterAxis;
     COMP_T updatesStride = updatesInAxis * afterAxis;
@@ -275,9 +275,9 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_SORT) inline void InplaceIndexAd
     uint32_t threadBlockNum = blockDim.y;
     uint32_t innerOffset = threadIdx.x;
 
-    for (uint32_t i = threadBlockIdx; i < indicesCount * preAxis; i += threadBlockNum) { // 每个循环对应其中一行updates
-        uint32_t preIdx = Simt::UintDiv(i, m1, shift1);       // 计算当前线程处于第几个pre
-        uint32_t indicesLocalIdx = i - indicesCount * preIdx; // 计算当前线程对应第几个indices
+    for (COMP_T i = threadBlockIdx; i < indicesCount * preAxis; i += threadBlockNum) { // 每个循环对应其中一行updates
+        COMP_T preIdx = Simt::UintDiv(i, m1, shift1);       // 计算当前线程处于第几个pre
+        COMP_T indicesLocalIdx = i - indicesCount * preIdx; // 计算当前线程对应第几个indices
 
         if (indicesLocalAddr[indicesLocalIdx] < 0 || indicesLocalAddr[indicesLocalIdx] >= varInAxis) {
             continue;
@@ -285,8 +285,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(USED_THREAD_SORT) inline void InplaceIndexAd
         VAR_T result = 0;
         float reslut_f = 0;
 
-        int32_t srcOffset = (indicesLocalIdx + indicesOffset) * afterAxis +
-                            innerOffset;                // 获取当前updates在当前pre的偏移
+        COMP_T srcOffset = (indicesLocalIdx + indicesOffset) * afterAxis +
+                           innerOffset;                 // 获取当前updates在当前pre的偏移
         srcOffset = srcOffset + updatesStride * preIdx; // 当前updates总偏移
         if constexpr (WITH_ALPHA) {
             if constexpr (IsSameType<VAR_T, bfloat16_t>::value || IsSameType<VAR_T, half>::value) {
@@ -357,9 +357,9 @@ __aicore__ inline void InplaceIndexAddSimtSort<VAR_T, IDX_T, COMP_T, WITH_ALPHA,
 
     __ubuf__ IDX_T* indicesLocalPtr = (__ubuf__ IDX_T*)(indicesLocal.GetPhyAddr());
 
-    uint32_t m1 = 1;
-    uint32_t shift1 = 1;
-    GetUintDivMagicAndShift(m1, shift1, indicesCount);
+    COMP_T m1 = 1;
+    COMP_T shift1 = 1;
+    GetUintDivMagicAndShift(m1, shift1, static_cast<COMP_T>(indicesCount));
 
     COMP_T calaUpdatesCount = indicesCount * preAxis * afterAxis;
     uint32_t currentMaxThread = calaUpdatesCount >= USED_THREAD_SORT ? USED_THREAD_SORT : calaUpdatesCount;
