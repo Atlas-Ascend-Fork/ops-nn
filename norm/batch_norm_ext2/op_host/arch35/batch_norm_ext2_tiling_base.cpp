@@ -131,18 +131,14 @@ ge::graphStatus BatchNormExt2TilingBase::GetXYShapesAndCheckValid()
     OP_CHECK_NULL_WITH_CONTEXT(context_, xDesc);
     xFormat_ = xDesc->GetFormat().GetStorageFormat();
 
-    // ND 输入:按 data_format 属性解释 C 轴;具体格式(NCHW/NHWC)必须与 data_format 一致。
     if (xFormat_ != FORMAT_ND && xFormat_ != FORMAT_NCHW && xFormat_ != FORMAT_NHWC) {
         std::string formatStr = Ops::Base::ToString(xFormat_);
         OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), "x", formatStr.c_str(), "NCHW, NHWC or ND");
         return ge::GRAPH_FAILED;
     }
-    if (xFormat_ != FORMAT_ND && xFormat_ != dataFormat_) {
-        std::string formatStr = Ops::Base::ToString(xFormat_);
-        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-            context_->GetNodeName(), "x", formatStr.c_str(),
-            "input format is inconsistent with attr data_format; only ND input is free of the constraint");
-        return ge::GRAPH_FAILED;
+    // 非ND格式的输入时，按x的声明Format解释；ND输入时，按属性data_format的取值解释。
+    if (xFormat_ != FORMAT_ND) {
+        dataFormat_ = xFormat_;
     }
 
     bool validShapeSize = (xShapeSize == yShapeSize) && (xShapeSize == DIM_NUM_4);

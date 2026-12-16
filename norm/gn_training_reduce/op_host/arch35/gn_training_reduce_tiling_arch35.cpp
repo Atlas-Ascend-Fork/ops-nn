@@ -247,22 +247,11 @@ ge::graphStatus TilingForGNTrainingReduce(gert::TilingContext* context)
         }
     }
 
-    // 输入 format 仅支持 NCHW / NHWC（design/Interface.md「数据 Format 支持」）；
-    // 与 InferShape 保持同一口径，ND 也不接受。
+    // 输入 format 仅支持 NCHW / NHWC；
     const ge::Format inFormat = inDesc->GetOriginFormat();
     if (inFormat != ge::FORMAT_NCHW && inFormat != ge::FORMAT_NHWC) {
         OP_LOGE_FOR_INVALID_FORMAT(kOpName, "x", ToString(inFormat).c_str(), "NCHW or NHWC");
         return ge::GRAPH_FAILED;
-    }
-    for (size_t i = 0; i < 2; ++i) {
-        auto* outDesc = context->GetOutputDesc(i);
-        if (outDesc == nullptr || outDesc->GetOriginFormat() != ge::FORMAT_ND) {
-            const std::string outName = "output[" + std::to_string(i) + "]";
-            const std::string actualFormat = (outDesc == nullptr) ? "nullptr" : ToString(outDesc->GetOriginFormat());
-            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(kOpName, outName.c_str(), actualFormat.c_str(),
-                                                   "The origin format of output must be ND");
-            return ge::GRAPH_FAILED;
-        }
     }
 
     auto* xShapePtr = context->GetInputShape(0);

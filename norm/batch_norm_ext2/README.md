@@ -148,7 +148,7 @@
 ## 约束说明
 
 - 输入input_x仅支持4D张量，数据格式支持NCHW、NHWC和ND（ND输入按data_format属性解释C轴位置）。
-- 输入input_x为具体格式（NCHW/NHWC）时必须与data_format属性一致；ND输入不受此限制。
+- 输入input_x为具体格式（NCHW/NHWC）时以其张量格式为准，data_format属性不参与布局判断（仅校验取值必须为NCHW/NHWC）；input_x为ND时按data_format属性解释C轴位置。
 - 训练模式下，输入input_mean、input_variance必须为空；推理模式下，输入input_mean、input_variance必须提供。
 - 不支持空张量。
 - 算子支持动态Shape与动态Rank。

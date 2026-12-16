@@ -33,7 +33,6 @@ namespace {
 
 constexpr size_t kRank = 4;
 constexpr size_t kOutputRank = 5;
-constexpr size_t kOutputCount = 2;
 constexpr size_t kChannelAxisNchw = 1;
 constexpr size_t kChannelAxisNhwc = 3;
 constexpr int64_t kDefaultNumGroups = 2;
@@ -123,20 +122,6 @@ static ge::graphStatus InferShapeGNTrainingReduce(gert::InferShapeContext* conte
     } else {
         OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), "x", ToString(format).c_str(), "NCHW or NHWC");
         return GRAPH_FAILED;
-    }
-
-    // Both outputs are always ND: sum / square_sum 仅 ND，其它 format 不支持.  The host tiling enforces the same
-    // contract, but graph-mode compilation routes through InferShape, so reject a
-    // caller-declared non-ND output format here as well.
-    for (size_t i = 0; i < kOutputCount; ++i) {
-        const gert::CompileTimeTensorDesc* outDesc = context->GetOutputDesc(i);
-        if (outDesc == nullptr || outDesc->GetOriginFormat() != ge::FORMAT_ND) {
-            const std::string outName = "output[" + std::to_string(i) + "]";
-            const std::string actualFormat = (outDesc == nullptr) ? "nullptr" : ToString(outDesc->GetOriginFormat());
-            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), outName.c_str(), actualFormat.c_str(),
-                                                   "The origin format of output must be ND");
-            return GRAPH_FAILED;
-        }
     }
 
     const int64_t channel = xShape->GetDim(channelAxis);
