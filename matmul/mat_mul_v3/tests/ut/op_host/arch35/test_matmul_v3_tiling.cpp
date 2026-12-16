@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
+#include "exe_graph/runtime/stride.h"
 #include "register/op_impl_registry.h"
 #include "kernel_run_context_facker.h"
 #include "platform/platform_infos_def.h"
@@ -7138,9 +7139,10 @@ protected:
     }
 
     // 构造a为view（origin多维、storage一维压平）且b为普通2-D张量的TilingContext
+    // aStride 非空时写入 view tensor 的 stride，用于验证非连续 slice 的 stride 相关判断
     void BuildViewContext(std::initializer_list<int64_t> aOri, std::initializer_list<int64_t> aStorage,
                           std::initializer_list<int64_t> bShape, std::initializer_list<int64_t> yShape,
-                          bool transA = false, bool transB = false)
+                          bool transA = false, bool transB = false, const gert::Stride& aStride = gert::Stride())
     {
         aShape_ = gert::StorageShape(aOri, aStorage);
         bShape_ = gert::StorageShape(bShape, bShape);
@@ -7149,6 +7151,9 @@ protected:
         aTensor_ = std::make_unique<gert::TensorV2>(aShape_,
                                                     gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()),
                                                     TensorPlacement::kOnHost, ge::DT_FLOAT16, nullptr, nullptr);
+        if (aStride.GetDimNum() != 0) {
+            aTensor_->MutableStride() = aStride;
+        }
         bTensor_ = std::make_unique<gert::TensorV2>(bShape_,
                                                     gert::StorageFormat(ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()),
                                                     TensorPlacement::kOnHost, ge::DT_FLOAT16, nullptr, nullptr);
@@ -8088,5 +8093,69 @@ TEST_F(MatMulV3FmaRoutingTest, NoBiasNn_SelectsFmaMul)
     uint64_t tilingKey = 0UL;
     ASSERT_EQ(RunTiling(false, false, false, 128UL, 320UL, 128UL, tilingKey), ge::GRAPH_SUCCESS);
     EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::FMA_MUL);
+}
+
+// 非连续 slice 的 stride(0) int32 边界：负值/超过 INT32_MAX 视为溢出
+TEST_F(MatMulV3TilingAdvancedDirectTest, IsViewStrideOverflow_Int32Boundary)
+{
+    using optiling::matmul_v3_advanced::MatMulV3TilingHelper;
+    EXPECT_FALSE(MatMulV3TilingHelper::IsViewStrideOverflow(0));
+    EXPECT_FALSE(MatMulV3TilingHelper::IsViewStrideOverflow(INT32_MAX));
+    EXPECT_TRUE(MatMulV3TilingHelper::IsViewStrideOverflow(static_cast<int64_t>(INT32_MAX) + 1));
+    EXPECT_TRUE(MatMulV3TilingHelper::IsViewStrideOverflow(-1));
+}
+
+// IsSelfViewStrideOverflow 的前置分支：空context / 无stride信息 / view无stride描述 / stride溢出
+TEST_F(MatMulV3TilingAdvancedDirectTest, IsSelfViewStrideOverflow_ContextBranches)
+{
+    using optiling::matmul_v3_advanced::MatMulV3TilingHelper;
+    EXPECT_FALSE(MatMulV3TilingHelper::IsSelfViewStrideOverflow(nullptr));
+
+    BuildContext(aShape_, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND, bShape_, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND,
+                 yShape_, DT_FLOAT16);
+    EXPECT_EQ(context_->GetInputStride(0), nullptr);
+    EXPECT_FALSE(MatMulV3TilingHelper::IsSelfViewStrideOverflow(context_));
+
+    BuildViewContext({2, 4, 32}, {256}, {32, 16}, {2, 4, 16});
+    ASSERT_TRUE(context_->InputIsView(0));
+    ASSERT_NE(context_->GetInputStride(0), nullptr);
+    EXPECT_FALSE(MatMulV3TilingHelper::IsSelfViewStrideOverflow(context_));
+
+    BuildViewContext({2, 4, 32}, {256}, {32, 16}, {2, 4, 16}, false, false,
+                     gert::Stride({static_cast<int64_t>(INT32_MAX) + 1, 32, 1}));
+    EXPECT_TRUE(MatMulV3TilingHelper::IsSelfViewStrideOverflow(context_));
+}
+
+// IsSelfNonContiguous：stride(0) 在 int32 内判定为 slice；超出 int32 必须回退 contiguous
+TEST_F(MatMulV3TilingAdvancedDirectTest, IsSelfNonContiguous_Stride0OverInt32Rejected)
+{
+    using optiling::matmul_v3_advanced::MatMulV3TilingHelper;
+    // 3D view + 1D storage + 2D mat2：满足非连续 slice 的形状前提
+    BuildViewContext({2, 4, 32}, {1024}, {32, 16}, {2, 4, 16}, false, false, gert::Stride({1024, 32, 1}));
+    ASSERT_TRUE(context_->InputIsView(0));
+    EXPECT_TRUE(MatMulV3TilingHelper::IsSelfNonContiguous(context_));
+
+    BuildViewContext({2, 4, 32}, {1024}, {32, 16}, {2, 4, 16}, false, false,
+                     gert::Stride({static_cast<int64_t>(INT32_MAX) + 1, 32, 1}));
+    ASSERT_TRUE(context_->InputIsView(0));
+    EXPECT_FALSE(MatMulV3TilingHelper::IsSelfNonContiguous(context_));
+}
+
+// GetSliceInfo：stride(0) 超出 int32 时不构造 SliceInfo，回退 {baseM, 1, 末维}
+TEST_F(MatMulV3TilingAdvancedDirectTest, GetSliceInfo_Stride0OverInt32FallsBack)
+{
+    using optiling::matmul_v3_advanced::MatMulV3TilingHelper;
+    BuildViewContext({2, 4, 32}, {1024}, {32, 16}, {2, 4, 16}, false, false, gert::Stride({1024, 32, 1}));
+    auto info = MatMulV3TilingHelper::GetSliceInfo(context_, 16U, false);
+    EXPECT_EQ(info.sliceM, 4U);
+    EXPECT_EQ(info.srcNdStride, 1024U);
+    EXPECT_EQ(info.rowStride, 32U);
+
+    BuildViewContext({2, 4, 32}, {1024}, {32, 16}, {2, 4, 16}, false, false,
+                     gert::Stride({static_cast<int64_t>(INT32_MAX) + 1, 32, 1}));
+    info = MatMulV3TilingHelper::GetSliceInfo(context_, 16U, false);
+    EXPECT_EQ(info.sliceM, 16U);
+    EXPECT_EQ(info.srcNdStride, 1U);
+    EXPECT_EQ(info.rowStride, 32U);
 }
 } // namespace
