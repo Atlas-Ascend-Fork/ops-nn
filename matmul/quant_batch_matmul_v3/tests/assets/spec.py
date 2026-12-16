@@ -13,14 +13,16 @@
 
 本模块按调用层次组织：
 - kernel 路径：QuantBatchMatmulV3TestSpec，直接调用 qbmmv3_kernel_compute 做核心计算。
-- aclnn 路径：AclnnQuantMatmulV3/V4/WeightNz TestSpec，统一经 _kernel_qbmm 调用
+- aclnn 路径：AclnnQuantMatmulV3/V4/V5/WeightNz TestSpec，统一经 _kernel_qbmm 调用
   qbmmv3_kernel_compute。
 - e2e 路径：TorchNpuQuantMatmulTestSpec（torch_npu.npu_quant_matmul），委托
   _kernel_qbmm 计算。
+- GEIR 路径：Qbmmv3GraphTestSpec 计算融合图的 MatMul 和 bias，
+  Qbmmv3FixpipeGraphTestSpec 打包反量化参数后调用 qbmmv3_kernel_compute。
 - ScaleNZ 布局辅助：is_nz / scale_nz_to_nd / storage_view / full_storage /
   aclnn_mx_nz_to_nd，负责 WeightNz 与 MX scale 的 NZ→ND 转换。
 
-三条路径共享 qbmmv3_kernel_compute。
+Kernel、aclnn、e2e 和 GEIR FixPipe 共享 qbmmv3_kernel_compute。
 """
 
 import ast
@@ -82,6 +84,180 @@ def _fast_int_matmul(x1, x2):
     return torch.matmul(torch.from_numpy(a), torch.from_numpy(b)).numpy()
 
 
+def _int8_cube_matmul(x1, x2, bias):
+    """Accumulate with the Cube's INT32 saturation every 32 K elements."""
+    bias = np.int32(0) if bias is None else bias
+    limits = np.iinfo(np.int32)
+    k = x1.shape[-1]
+    max_dot = k * (1 << 14)
+    if (
+        limits.min + max_dot <= bias.min(initial=0)
+        and bias.max(initial=0) <= limits.max - max_dot
+    ):
+        return _fast_int_matmul(x1, x2) + bias
+
+    # When all products have the same sign, intermediate saturation is
+    # equivalent to saturation after the complete dot product.
+    x1_one_sign = x1.min(initial=0) == 0 or x1.max(initial=0) == 0
+    x2_one_sign = x2.min(initial=0) == 0 or x2.max(initial=0) == 0
+    if x1_one_sign and x2_one_sign:
+        acc = np.asarray(x1, dtype=np.float64) @ np.asarray(x2, dtype=np.float64)
+        return np.clip(acc + bias, limits.min, limits.max).astype(np.int32)
+
+    batch_shape = np.broadcast_shapes(x1.shape[:-2], x2.shape[:-2])
+    matmul_shape = batch_shape + (x1.shape[-2], x2.shape[-1])
+    result_shape = np.broadcast_shapes(matmul_shape, bias.shape)
+    acc = np.broadcast_to(bias, result_shape).astype(np.float64)
+    cube_k = 32
+    for start in range(0, k, cube_k):
+        end = start + cube_k
+        a_block = x1[..., start:end].astype(np.float32)
+        b_block = x2[..., start:end, :].astype(np.float32)
+        acc += a_block @ b_block
+        np.clip(acc, limits.min, limits.max, out=acc)
+    return acc.astype(np.int32)
+
+
+def _float_cube_matmul(x1, x2, bias, k_step=32):
+    """Seed the FP32 Cube accumulator with bias before the first K group."""
+    if bias is None:
+        return x1 @ x2
+
+    acc = np.asarray(bias, dtype=np.float32)
+    for start in range(0, x1.shape[-1], k_step):
+        k_slice = slice(start, start + k_step)
+        acc = acc + x1[..., k_slice] @ x2[..., k_slice, :]
+    return acc
+
+
+def _fp8_cube_matmul_rtz(x1, x2):
+    """Carry the FP32 Cube accumulator across 32-element FP8 groups."""
+    m, k = x1.shape
+    n = x2.shape[-1]
+    acc = np.zeros((m, n), dtype=np.float32)
+    if acc.size == 0:
+        return acc
+
+    k_group = 32
+    rows_per_chunk = max(1, _OUTPUT_CHUNK_SIZE // n)
+    scratch = np.empty((min(m, rows_per_chunk), n), dtype=np.float64)
+    # Every nonzero finite sum of FP8 products is normal in FP32 here.
+    # Dropping the 29 extra mantissa bits before narrowing rounds toward zero.
+    mantissa_mask = np.uint64(0xFFFFFFFFE0000000)
+    for row_start in range(0, m, rows_per_chunk):
+        rows = slice(row_start, row_start + rows_per_chunk)
+        acc_rows = acc[rows]
+        partial = scratch[: acc_rows.shape[0]]
+        partial_bits = partial.view(np.uint64)
+        for k_start in range(0, k, k_group):
+            group = slice(k_start, k_start + k_group)
+            np.matmul(x1[rows, group], x2[group, :], out=partial, dtype=np.float64)
+            partial += acc_rows
+            partial_bits &= mantissa_mask
+            np.copyto(acc_rows, partial, casting="unsafe")
+    return acc
+
+
+def _live_ttk_tiling(caller):
+    """Read the selected tiling from the current TTK kernel call, if unambiguous."""
+    # The TTK Kernel function dispatcher has the parsed tiling in its case
+    # context, but does not yet pass it to custom Golden functions.
+    if (
+        caller.f_globals.get("__name__") != "ttk.core_modules.kernel.golden"
+        or caller.f_code.co_name != "_call_custom_golden"
+    ):
+        return None
+    testcase = caller.f_locals.get("context")
+    tilings = set()
+    for mode in ("dyn", "cst", "bin"):
+        result = getattr(testcase, f"{mode}_compile_result", None)
+        if result is not None and result.compile_success():
+            data = getattr(testcase, f"{mode}_tuple_tiling_data", None)
+            tilings.add((result.tiling_key, result.block_dim, data))
+    # TTK shares one Golden across the enabled modes.
+    if len(tilings) != 1:
+        return None
+    key, block_dim, data = tilings.pop()
+    if key is None or data is None:
+        return None
+    return {"tiling_key": key, "block_dim": block_dim, "tiling_data": data}
+
+
+def _compute_pertensor_streamk(
+    x1, x2, scale, x1_scale, bias, is_bias_vec, is_int, y_dtype, tiling
+):
+    """Mirror the Blaze DP tiles and split-K tiles of a per-tensor kernel."""
+    # QuantBatchMatmulV3StreamKBasicAPITilingData: 22 words of data params
+    # followed by BasicAPICubeTiling, StreamKBasicAPIParams and SlidingWindowParams.
+    block_dim = tiling["block_dim"]
+    data = tiling["tiling_data"]
+    cube_offset = 22
+    streamk_offset = cube_offset + 10
+    window_offset = streamk_offset + 4
+    base_m = data[cube_offset + 3]
+    base_n = data[cube_offset + 4]
+    single_core_k = data[streamk_offset]
+    window_len = data[window_offset + 6]
+    m, k = x1.shape[-2:]
+    n = x2.shape[-1]
+    m_tiles, n_tiles = _util.ceil_div(m, base_m), _util.ceil_div(n, base_n)
+    tile_count = m_tiles * n_tiles
+    dp_tiles = tile_count - tile_count % block_dim
+
+    cube_bias = None if is_bias_vec else bias
+    vector_bias = bias if is_bias_vec else None
+    if not is_bias_vec:
+        if x1_scale is not None:
+            scale = scale * x1_scale
+            x1_scale = None
+        scale = _util.scale_generate(scale)
+    if not is_int:
+        x1, x2 = _operand_to_fp32(x1), _operand_to_fp32(x2)
+    cube_matmul = _int8_cube_matmul if is_int else _float_cube_matmul
+
+    if dp_tiles:
+        out = compute_tc(
+            cube_matmul(x1, x2, cube_bias),
+            scale,
+            False,
+            "float32",
+        )
+        if is_int and y_dtype == "float16":
+            np.clip(out, -_FP16_MAX, _FP16_MAX, out=out)
+    else:
+        batch_shape = np.broadcast_shapes(x1.shape[:-2], x2.shape[:-2])
+        out = np.empty(batch_shape + (m, n), dtype=np.float32)
+
+    # The scheduler visits the tiles in sliding windows along M, reversing
+    # the N traversal on alternate windows. Only the last round uses split K.
+    window = min(window_len or 4, m_tiles)
+    last_row = m_tiles // window - 1
+    for tile_idx in range(dp_tiles, tile_count):
+        row = min(tile_idx // (n_tiles * window), last_row)
+        row_start = row * window
+        tile_offset = tile_idx - row_start * n_tiles
+        row_height = window if row < last_row else m_tiles - row_start
+        n_tile, m_offset = divmod(tile_offset, row_height)
+        if row % 2:
+            n_tile = n_tiles - n_tile - 1
+        m_tile = row_start + m_offset
+        rows = slice(m_tile * base_m, (m_tile + 1) * base_m)
+        cols = slice(n_tile * base_n, (n_tile + 1) * base_n)
+
+        first_bias = cube_bias[..., cols] if cube_bias is not None else None
+        a, b = x1[..., rows, :], x2[..., :, cols]
+        acc = cube_matmul(a[..., :single_core_k], b[..., :single_core_k, :], first_bias)
+        # The AIV reduces the raw workspace values before applying scale.
+        for start in range(single_core_k, k, single_core_k):
+            chunk = slice(start, start + single_core_k)
+            acc += cube_matmul(a[..., chunk], b[..., chunk, :], None)
+        tile_bias = vector_bias[..., cols] if vector_bias is not None else None
+        out[..., rows, cols] = compute_tc(
+            acc, scale, False, "float32", pertoken_scale=x1_scale, vector_bias=tile_bias
+        )
+    return _cast_epilogue_output(out, y_dtype)
+
+
 # ============================================================================
 # V3 quantization input dtype constants
 # ============================================================================
@@ -95,6 +271,14 @@ MX_INPUT_DTYPE = ("float4_e2m1", "float4_e1m2", "float8_e4m3fn", "float8_e5m2")
 INT_QUANT_INPUT_DTYPE = ("int8", "int4")
 # 触发 epilogue 后加的浮点 bias dtype
 FLOAT_BIAS_DTYPE = ("float32", "bfloat16", "float16")
+_DT_INT8 = 2
+_CANN_OUTPUT_DTYPES = {
+    0: "float32",
+    1: "float16",
+    _DT_INT8: "int8",
+    3: "int32",
+    27: "bfloat16",
+}
 HIF4_SCALE_DTYPE = "hifloat4_scale"
 HIF4_GROUP_SIZE = 64
 # torch_npu custom dtype values are the ACL dtype values plus 256.
@@ -152,8 +336,8 @@ def full_storage(tensor):
     return _util.to_numpy(storage_view(tensor))[0]
 
 
-def aclnn_mx_nz_to_nd(tensor, *, scale=False, declared_dtype=None):
-    """Decode MX/HIF4 WeightNZ or MX ScaleNZ from the backing storage."""
+def aclnn_mx_nz_to_nd(tensor, *, scale=False, declared_dtype=None, weight_c0=None):
+    """Decode WeightNZ or MX ScaleNZ from the backing storage."""
     shape = tuple(tensor.shape)
     dtype = _util.dtype_to_str(declared_dtype or tensor.dtype)
     if scale:
@@ -167,10 +351,12 @@ def aclnn_mx_nz_to_nd(tensor, *, scale=False, declared_dtype=None):
         "hifloat4": 32 if tensor.dtype in (np.uint8, torch.uint8) else 64,
         "float8_e4m3fn": 32,
         "float8_e5m2": 32,
+        "int8": 32,
+        "hifloat8": 32,
     }
-    if dtype not in c0_by_dtype:
+    c0 = weight_c0 if weight_c0 is not None else c0_by_dtype.get(dtype)
+    if c0 is None:
         raise ValueError(f"WeightNZ helper does not support {dtype}")
-    c0 = c0_by_dtype[dtype]
     physical = shape[:-2] + ((shape[-1] + c0 - 1) // c0, (shape[-2] + 15) // 16, 16, c0)
     return _util.nz_to_nd(full_storage(tensor).reshape(physical), shape)
 
@@ -223,17 +409,16 @@ def determine_quant_mode(
     if x1_scale_dtype is None and pertoken_scale is not None:
         x1_scale_dtype = _util.dtype_to_str(pertoken_scale.dtype)
     is_fp8_hif8 = x1_dtype in PERBLOCK_INPUT_DTYPE
-    if pertoken_scale is None or pertoken_scale.ndim != 1:
+    if pertoken_scale is None:
+        return tensor_mode
+    if pertoken_scale.ndim != 1:
         # INT8 per-K-tile follows the same grouped accumulation as PerBlock.
         if (
             (is_fp8_hif8 or x1_dtype == "int8")
             and scale_dtype == "float32"
             and scale.ndim > 1
             and (scale.ndim > 2 or scale.shape[0] != 1 or group_size_n > 1)
-            and (
-                pertoken_scale is None
-                or (pertoken_scale.ndim > 1 and x1_scale_dtype == "float32")
-            )
+            and x1_scale_dtype == "float32"
         ):
             return "B-B"
         return tensor_mode
@@ -299,10 +484,9 @@ def compute_mx(
 
     计算流程:
     1. x1/x2 转换为 float32
-    2. 将 x1Scale(E8M0) 预乘到 x1，将 x2Scale(E8M0) 预乘到 x2（含 transpose 对齐和 K 轴 padding）
-    3. matmul(x1, x2) → 结果已含 scale 效果
-    4. + bias (FP32 opt)
-    5. cast 到 y_dtype
+    2. 用可选的 FP32 bias 初始化 Cube 累加器
+    3. 每 32 个 K 元素应用一对 E8M0 scale 并累加
+    4. cast 到 y_dtype
     """
     if transpose_x1:
         x1 = x1.swapaxes(-1, -2)
@@ -311,12 +495,113 @@ def compute_mx(
         x2 = x2.swapaxes(-1, -2)
         x2_scale = x2_scale.swapaxes(-3, -2)
 
-    x1 = _apply_mx_scale(x1, x1_scale)
-    x2 = _apply_mx_scale(x2, x2_scale, k_axis=-2)
-    y = np.matmul(x1, x2)
+    x1_scale = np.asarray(x1_scale, dtype=np.float32)
+    x2_scale = np.asarray(x2_scale, dtype=np.float32)
+    # FP8 finite magnitudes range from 2**-16 to below 2**16. In this scale
+    # interval the scaled products stay normal and their sum fits in FP32.
+    max_fast_exponent = (96 - x1.shape[-1].bit_length()) // 2
+    if bias is None and all(
+        np.all((scale >= 2.0**-47) & (scale <= 2.0**max_fast_exponent))
+        for scale in (x1_scale, x2_scale)
+    ):
+        y = _apply_mx_scale(x1, x1_scale) @ _apply_mx_scale(x2, x2_scale, k_axis=-2)
+    else:
+        y = _compute_mx_with_combined_exponents(x1, x2, x1_scale, x2_scale, bias)
+    return _cast_epilogue_output(y, y_dtype)
+
+
+def _compute_mx_with_combined_exponents(x1, x2, x1_scale, x2_scale, bias):
+    """Apply both E8M0 exponents to each 32-element dot product."""
+    a, b = _operand_to_fp32(x1), _operand_to_fp32(x2)
+    a_scale = x1_scale.reshape(x1_scale.shape[:-2] + (-1,))
+    b_scale = x2_scale.swapaxes(-1, -2).reshape(x2_scale.shape[:-3] + (-1, b.shape[-1]))
+    a_mantissa, a_exp = np.frexp(a_scale)
+    b_mantissa, b_exp = np.frexp(b_scale)
+    acc = None if bias is None else np.asarray(bias, dtype=np.float32)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        for group, start in enumerate(range(0, a.shape[-1], 32)):
+            k_slice = slice(start, start + 32)
+            partial = a[..., k_slice] @ b[..., k_slice, :]
+            # frexp uses a mantissa of 0.5 for each finite E8M0 factor.
+            mantissa = a_mantissa[..., group, None] * b_mantissa[..., group, None, :]
+            exponent = a_exp[..., group, None] + b_exp[..., group, None, :]
+            # Round the sum after applying the exponent. An overflowing term
+            # is still finite in the multiplication when the accumulator is Inf.
+            term = np.ldexp(partial.astype(np.float64) * mantissa, exponent)
+            acc = (term if acc is None else acc + term).astype(np.float32)
+    return acc
+
+
+def _compute_x2_pergroup(
+    x1, x2, scale, group_size_k, bias, *, saturate_group_fp16: bool
+):
+    """Apply the weight scale per K group, then run the vector epilogue."""
+    out = None
+    for group, start in enumerate(range(0, x1.shape[-1], group_size_k)):
+        k_slice = slice(start, start + group_size_k)
+        raw = _fast_int_matmul(x1[..., k_slice], x2[..., k_slice, :])
+        partial = raw.astype(np.float32) * scale[..., group, None, :]
+        if saturate_group_fp16:
+            # VDEQF16 writes each group to an FP16 slot before the AIV sum.
+            partial = _cast_fixpipe_fp16(partial).astype(np.float32)
+        if out is None:
+            out = partial
+        else:
+            out += partial
     if bias is not None:
-        y = y + np.asarray(bias, dtype=np.float32)
-    return y if y_dtype == "float32" else _util.cast_output_dtype(y, y_dtype)
+        out += np.asarray(bias, dtype=np.float32)
+    return _cast_epilogue_output(out, "float16")
+
+
+def _compute_fp8_fp4_pergroup(
+    x1,
+    x2,
+    scale,
+    scale_dtype,
+    y_scale,
+    bias,
+    transpose_x1,
+    transpose_x2,
+    group_size,
+    y_dtype,
+):
+    """Apply the weight scale in FP16/BF16 and round the weight to FP8."""
+    a = x1.swapaxes(-1, -2) if transpose_x1 else x1
+    b = x2.swapaxes(-1, -2) if transpose_x2 else x2
+    scale = scale.swapaxes(-1, -2) if transpose_x2 else scale
+    group_k = _util.get_effective_group_size(group_size)
+    scale = np.repeat(scale, group_k, axis=-2)[..., : b.shape[-2], :]
+    scale_type = _util.np_bfloat16 if scale_dtype == "bfloat16" else np.float16
+    weight = _operand_to_fp32(b).astype(scale_type) * scale.astype(scale_type)
+    weight = weight.astype(x1.dtype)
+    output_scale = _util.u64_to_deq_scale(y_scale).reshape(-1)[: b.shape[-1]]
+    return compute_tc(
+        _operand_to_fp32(a) @ _operand_to_fp32(weight),
+        output_scale,
+        False,
+        y_dtype,
+        vector_bias=bias,
+    )
+
+
+def _compute_int4_asymmetric_pergroup(
+    x1, x2, x1_scale, x2_scale, x2_offset, transpose_x1, transpose_x2, y_dtype
+):
+    """Subtract the per-group weight zero point before applying the scales."""
+    a = x1.swapaxes(-1, -2) if transpose_x1 else x1
+    b = x2.swapaxes(-1, -2) if transpose_x2 else x2
+    x2_offset = np.asarray(x2_offset, dtype=np.float32)
+    batch_shape = np.broadcast_shapes(a.shape[:-2], b.shape[:-2])
+    out = np.zeros(batch_shape + (a.shape[-2], b.shape[-1]), dtype=np.float32)
+    group_k = 256
+    for group, start in enumerate(range(0, a.shape[-1], group_k)):
+        k_slice = slice(start, start + group_k)
+        a_group = a[..., k_slice]
+        dot = _fast_int_matmul(a_group, b[..., k_slice, :]).astype(np.float32)
+        a_sum = a_group.sum(axis=-1, keepdims=True, dtype=np.float32)
+        correction = a_sum * x2_offset[..., group, None, :]
+        out += (dot - correction) * x2_scale[..., group, None, :]
+    return _cast_epilogue_output(out * x1_scale[..., :, :1], y_dtype)
 
 
 def _unpack_hif4(matrix):
@@ -381,11 +666,11 @@ def compute_hif4(
     if not transpose_x2:
         x2 = x2.swapaxes(-1, -2)
     a = _apply_hif4_scale(x1, _hif4_scale_words(x1_scale, packed=transpose_x1))
-    b = _apply_hif4_scale(x2, _hif4_scale_words(x2_scale, packed=not transpose_x2))
-    y = np.matmul(a, b.swapaxes(-1, -2))
-    if bias is not None:
-        y = y + np.asarray(bias, dtype=np.float32)
-    return y if y_dtype == "float32" else _util.cast_output_dtype(y, y_dtype)
+    b = _apply_hif4_scale(
+        x2, _hif4_scale_words(x2_scale, packed=not transpose_x2)
+    ).swapaxes(-1, -2)
+    y = _float_cube_matmul(a, b, bias, k_step=HIF4_GROUP_SIZE)
+    return _cast_epilogue_output(y, y_dtype)
 
 
 def _infer_perblock_group_sizes(
@@ -432,17 +717,19 @@ def compute_perblock(
     B-B (PerBlock) 量化模式计算。
 
     计算流程:
-    1. x1/x2 转换为 float32
+    1. INT8 tile 使用整数累加，浮点输入使用 FP32 累加
     2. 对 x1Scale/x2Scale 做 transpose 对齐 x1/x2 的行列方向
     3. broadcast 对齐 batch 维度
     4. x1Scale 沿 M 轴 repeat(groupSizeM)，x2Scale 沿 N 轴 repeat(groupSizeN)
     5. 分 K 轴 block 级累加: matmul(x1[:,k_start:k_end], x2[k_start:k_end,:]) × (x1Scale[:,k_idx] × x2Scale[k_idx,:])
     6. cast 到 y_dtype
 
-    注: B-B 不支持 bias；仅 FP8/HIF8 可走 PerBlock（INT8/INT4 走 V4）
+    FP8/HIF8 PerBlock 不带 bias，INT8 PerTile 可在累加后加 bias。
     """
-    x1 = _operand_to_fp32(x1)
-    x2 = _operand_to_fp32(x2)
+    int8_tiles = x1.dtype == x2.dtype == np.int8
+    if not int8_tiles:
+        x1 = _operand_to_fp32(x1)
+        x2 = _operand_to_fp32(x2)
     x1_scale_fp32 = np.asarray(x1_scale, dtype=np.float32)
     x2_scale_fp32 = np.asarray(x2_scale, dtype=np.float32)
 
@@ -463,97 +750,105 @@ def compute_perblock(
         x1_scale_m = np.repeat(x1_scale_m, group_size_m, axis=-2)
     x1_scale_m = x1_scale_m[..., :m, :]
     x2_scale_n = np.repeat(x2_scale_fp32, group_size_n, axis=-1)[..., :n]
+    group_count = _util.ceil_div(k, group_size_k)
     y = np.zeros(batch_shape + (m, n), dtype=np.float32)
-    for k_idx in range(_util.ceil_div(k, group_size_k)):
+    partial = np.empty_like(y) if group_count > 1 else y
+    # Keep the dot product at its own batch shape. Scales may add batch dimensions.
+    dot_shape = np.broadcast_shapes(x1.shape[:-2], x2.shape[:-2]) + (m, n)
+    dot = None if int8_tiles else np.empty(dot_shape, dtype=np.float32)
+    for k_idx in range(group_count):
         k_start = k_idx * group_size_k
         k_end = min(k_start + group_size_k, k)
-        scale = x1_scale_m[..., :, k_idx, None] * x2_scale_n[..., k_idx, None, :]
-        y += np.matmul(x1[..., k_start:k_end], x2[..., k_start:k_end, :]) * scale
+        x1_block = x1[..., k_start:k_end]
+        x2_block = x2[..., k_start:k_end, :]
+        if int8_tiles:
+            dot = _fast_int_matmul(x1_block, x2_block).astype(np.float32)
+        else:
+            np.matmul(x1_block, x2_block, out=dot)
+
+        # Reuse the scaled product buffer for the scale and keep both FP32 roundings.
+        block_output = partial if k_idx else y
+        np.multiply(
+            x1_scale_m[..., :, k_idx, None],
+            x2_scale_n[..., k_idx, None, :],
+            out=block_output,
+        )
+        np.multiply(dot, block_output, out=block_output)
+        if k_idx:
+            y += block_output
 
     if bias is not None:
         y = y + np.asarray(bias, dtype=np.float32)
-    return y if y_dtype == "float32" else _util.cast_output_dtype(y, y_dtype)
+    return _cast_epilogue_output(y, y_dtype)
 
 
-def compute_pertoken(
-    matmul_out, x2_scale, x1_scale, bias, bias_dtype, is_bias_vec, y_dtype, x1_dtype
-):
-    """
-    K-C (PerToken) 量化模式计算。
+_OUTPUT_CHUNK_SIZE = 1 << 20
+_FP16_MAX = np.finfo(np.float16).max
+_FP16_OVERFLOW_THRESHOLD = 65520.0
+_FP16_OVERFLOW_WINDOW = 0.25
 
-    计算流程:
-    1. INT32 bias 前加（int32 域加法，与硬件 fixpipe 一致）
-    2. 转 float32：分离 scale 乘法（out × x2Scale × x1Scale，float32 域）
-    3. float bias（非 is_bias_vec）和 is_bias_vec 的 bias 均在 scale 乘法后加入
-    4. cast 到 y_dtype
-    """
-    out = matmul_out
-    if bias is not None and bias_dtype == "int32":
-        out = out + bias
 
-    if out.dtype != np.float32:
-        out = out.astype(np.float32)
-    x1_scale_slice = np.asarray(x1_scale, dtype=np.float32)[:, None]
-    out = out * np.asarray(x2_scale, dtype=np.float32) * x1_scale_slice
+class _Fp16Golden(np.ndarray):
+    """Keep C-order overflow-boundary indices with the FP16 output through TTK copies."""
 
-    if not is_bias_vec and bias is not None and bias_dtype in FLOAT_BIAS_DTYPE:
-        out = out + np.asarray(bias, dtype=np.float32)
-    if is_bias_vec and bias is not None:
-        return _util.cast_output_dtype(
-            out + np.asarray(bias, dtype=np.float32), y_dtype
-        )
+    overflow_boundary_indices = None
+
+    def copy(self, order="C"):
+        copied = super().copy(order=order)
+        if self.flags.c_contiguous and copied.flags.c_contiguous:
+            copied.overflow_boundary_indices = self.overflow_boundary_indices
+        return copied
+
+    def ravel(self, order="C"):
+        flat = super().ravel(order=order)
+        if self.flags.c_contiguous and (
+            order not in ("F", "f") or self.flags.f_contiguous
+        ):
+            flat.overflow_boundary_indices = self.overflow_boundary_indices
+        return flat
+
+
+def _cast_epilogue_output(out, y_dtype):
     if y_dtype == "float32":
         return out
-    return _util.cast_output_dtype(out, y_dtype)
+    with np.errstate(over="ignore"):
+        rounded = _util.cast_output_dtype(out, y_dtype)
+    if y_dtype == "float16" and out.dtype in (np.float32, np.float64):
+        # Save only positions whose pre-cast magnitudes are inside the window.
+        boundary_indices = []
+        flat = out.ravel()
+        for start in range(0, flat.size, _OUTPUT_CHUNK_SIZE):
+            end = start + _OUTPUT_CHUNK_SIZE
+            magnitude = np.abs(flat[start:end])
+            indices = np.flatnonzero(
+                (magnitude >= _FP16_OVERFLOW_THRESHOLD - _FP16_OVERFLOW_WINDOW)
+                & (magnitude <= _FP16_OVERFLOW_THRESHOLD + _FP16_OVERFLOW_WINDOW)
+            )
+            if indices.size:
+                boundary_indices.append(indices + start)
+        if boundary_indices:
+            rounded = np.ascontiguousarray(rounded).view(_Fp16Golden)
+            rounded.overflow_boundary_indices = np.concatenate(boundary_indices)
+    return rounded
+
+
+def _cast_fixpipe_fp16(out):
+    return np.clip(out, -_FP16_MAX, _FP16_MAX).astype(np.float16)
 
 
 def compute_tc(
     matmul_out,
     x2_scale,
-    bias,
-    bias_dtype,
     do_scale_gen,
-    is_bias_vec,
     y_dtype,
+    *,
     pertoken_scale=None,
-    x1_dtype=None,
-    scale_dtype=None,
     do_merge_trunc=False,
+    vector_bias=None,
+    saturate_fp16=False,
 ):
-    """
-    T-C/T-T 量化模式计算。
-
-    customize_inputs 已将 UINT64 scale 转为 float32 deq_scale，
-    T-C-static(uint64) 和 T-C-dynamic(float32/bf16) 合并处理，bias 位置由 is_bias_vec 决定。
-
-    doubleScale 按 kernel 流水线区分（由 do_merge_trunc 控制）：
-    - Cube 路径 (do_merge_trunc=True and not is_bias_vec): merge=scale*pertoken → _util.scale_generate 19-bit 截断 → apply
-      对应 qbmm_cube_on_the_fly.h:159-162: deqScale = scale * pertoken; & DEQ_SCALE_MUL
-      IsNonMxCubeBasicApiCapable 排除 IsFp8OrHif8TTFloatBiasMix 场景 (tiling_util.h:176-180)
-    - Mix  路径 (is_bias_vec 或 do_merge_trunc=False): 分离乘法 out*scale → *pertoken，无截断
-      对应 qbmm_mix_online_dynamic.h:684-707: Muls(out, scaleScalar) → Muls(out, pertokenScalar)
-      IsFp8OrHif8TTFloatBiasMix 场景 bias 在 scale 后加 (isBiasEpilogue_=True)
-
-    计算流程:
-    1. 非 is_bias_vec: + bias（int32 域/float32 域加法，反量化前加入）
-    2. 转 float32
-    3. doubleScale: cube 路径合并乘法 + 19-bit 截断；mix 路径分离乘法
-    4. 普通 T-C/T-T: 若 do_scale_gen=True 截断 x2Scale 高 19 位 → out × x2Scale
-    5. is_bias_vec 时 + float bias（fixpipe 后处理，反量化后加入）
-    6. cast 到 y_dtype
-    """
-    out = matmul_out
-
-    if not is_bias_vec and bias is not None:
-        if bias_dtype == "int32":
-            out = out + bias
-        elif bias_dtype in FLOAT_BIAS_DTYPE:
-            out = np.asarray(out, dtype=np.float32) + np.asarray(bias, dtype=np.float32)
-
-    if out.dtype != np.float32:
-        out = out.astype(np.float32)
-
-    if pertoken_scale is not None and do_merge_trunc and not is_bias_vec:
+    """Apply FixPipe or vector dequantization after Cube accumulation."""
+    if do_merge_trunc:
         x2_scale = np.asarray(x2_scale, dtype=np.float32) * np.asarray(
             pertoken_scale, dtype=np.float32
         )
@@ -561,62 +856,24 @@ def compute_tc(
         do_scale_gen = True
     if do_scale_gen:
         x2_scale = _util.scale_generate(x2_scale)
-    out = out * np.asarray(x2_scale, dtype=np.float32)
+    out = matmul_out.astype(np.float32, copy=False) * np.asarray(
+        x2_scale, dtype=np.float32
+    )
     if pertoken_scale is not None:
         out = out * np.asarray(pertoken_scale, dtype=np.float32)
-
-    if is_bias_vec and bias is not None:
-        return _util.cast_output_dtype(
-            out + np.asarray(bias, dtype=np.float32), y_dtype
-        )
-    if y_dtype == "float32":
-        return out
-    return _util.cast_output_dtype(out, y_dtype)
+    if vector_bias is not None:
+        out = out + np.asarray(vector_bias, dtype=np.float32)
+    if y_dtype == "float16" and saturate_fp16:
+        return _cast_fixpipe_fp16(out)
+    return _cast_epilogue_output(out, y_dtype)
 
 
-def compute_requant(matmul_out, x2_scale, offset, bias, bias_dtype):
-    """
-    Requant (y=INT8) 计算流程 — T-C 的输出 dtype 变体。
-
-    计算流程:
-    1. + INT32 bias（int32 域加法，反量化前加入）
-    2. 转 float32: _util.f32_2_s9(out × x2Scale) — float32 域乘法 + 9bit 量化截断
-    3. + _util.f32_2_s9(offset)（若有）
-    4. clip[-128, 127] → int8
-
-    注: 仅 INT8×INT8+UINT64 scale 支持 requant
-    """
-    out = matmul_out
-    if bias is not None and bias_dtype == "int32":
-        out = out + bias
-
-    if out.dtype != np.float32:
-        out = out.astype(np.float32)
-    out = _util.f32_2_s9(out * np.asarray(x2_scale, dtype=np.float32))
+def compute_requant(matmul_out, x2_scale, offset):
+    """Round and clamp the scaled Cube output to S9 before adding the offset."""
+    out = _util.f32_2_s9(matmul_out.astype(np.float32) * x2_scale)
     if offset is not None:
         out = out + _util.f32_2_s9(offset)
     return np.clip(out, -128, 127).astype(np.int8)
-
-
-def compute_int32(matmul_out, bias, bias_dtype):
-    """
-    纯整数 (y=INT32) 计算流程 — scale 不参与计算的输出 dtype 变体。
-
-    计算流程:
-    1. + INT32 bias（int32 域加法）；float32 bias 在 float32 域加法
-    2. cast 到 int32
-
-    注: 仅 INT8×INT8 支持；scale 不参与，bias 位置不影响最终结果
-    """
-    out = matmul_out
-    if bias is not None:
-        if bias_dtype == "int32":
-            out = out + bias
-        else:
-            out = out.astype(np.float32) + np.asarray(bias, dtype=np.float32)
-    if out.dtype != np.int32:
-        out = out.astype(np.int32)
-    return out
 
 
 # ============================================================================
@@ -639,29 +896,36 @@ def qbmmv3_kernel_compute(
     force_scale_gen=False,
     declared_x1_dtype=None,
     declared_x1_scale_dtype=None,
+    declared_scale_dtype=None,
+    kernel_tiling=None,
+    y_scale=None,
     **kwargs,
 ):
     """
-    V3 kernel 级别 numpy 模拟计算入口。
+    V3 kernel 和 ACLNN V3/V4/V5 共享的 NumPy 计算入口。
 
     参数签名对应 V3 算子入参：x1, x2, scale, offset, bias, pertoken_scale
 
     根据量化模式分发到对应的 compute 函数：
     - HIF4 (per-group): compute_hif4
     - G-G (MX): compute_mx
-    - B-B (PerBlock): compute_perblock
-    - K-C (PerToken): compute_pertoken
-    - T-C (PerTensor/PerChannel): compute_tc / compute_requant / compute_int32
+    - PerBlock / INT8 PerTile: compute_perblock
+    - FP8×FP4 T-CG: _compute_fp8_fp4_pergroup with y_scale
+    - INT4 非对称 PerGroup: _compute_int4_asymmetric_pergroup
+    - K-C (PerToken): compute_tc with a scale for each output row
+    - T-C (PerTensor/PerChannel): compute_tc / compute_requant
     """
     # 获取 scale 的原始 dtype（用于判断是否需要 _util.scale_generate）
-    scale_dtype = (
+    scale_dtype = declared_scale_dtype or (
         kwargs["scale_dtype"]
         if "scale_dtype" in kwargs
         else _util.dtype_to_str(scale.dtype)
     )
 
     # 获取输出 dtype
-    y_dtype = kwargs.get("output_dtypes", ["float32"])[0]
+    y_dtype = kwargs.get("output_dtypes", [_CANN_OUTPUT_DTYPES.get(dtype, "float32")])[
+        0
+    ]
 
     if (
         scale_dtype == HIF4_SCALE_DTYPE
@@ -675,6 +939,7 @@ def qbmmv3_kernel_compute(
 
     # 转换 dtype 为字符串
     x1_dtype = declared_x1_dtype or _util.dtype_to_str(x1.dtype)
+    x2_dtype = _util.dtype_to_str(x2.dtype)
     bias_dtype = _util.dtype_to_str(bias.dtype) if bias is not None else None
 
     # 准备 scale（MX 模式不转 float32）
@@ -688,8 +953,88 @@ def qbmmv3_kernel_compute(
     if x1_scale is not None and x1_scale_dtype is None:
         x1_scale_dtype = _util.dtype_to_str(x1_scale.dtype)
 
-    # Tiling infers missing PerBlock groups before selecting the quantization mode.
     group_sizes = _extract_group_size_fields(group_size)
+    if (
+        y_scale is not None
+        and x1_dtype in ("float8_e4m3fn", "float8_e5m2")
+        and x2_dtype in ("float4_e2m1", "float4_e1m2")
+        and scale_dtype in ("float16", "bfloat16")
+    ):
+        return [
+            _compute_fp8_fp4_pergroup(
+                x1,
+                x2,
+                x2_scale,
+                scale_dtype,
+                y_scale,
+                bias,
+                transpose_x1,
+                transpose_x2,
+                group_size,
+                y_dtype,
+            )
+        ]
+    if (
+        x1_dtype == x2_dtype == "int4"
+        and scale_dtype == x1_scale_dtype == "float32"
+        and offset is not None
+        and offset.ndim >= 2
+    ):
+        return [
+            _compute_int4_asymmetric_pergroup(
+                x1, x2, x1_scale, x2_scale, offset, transpose_x1, transpose_x2, y_dtype
+            )
+        ]
+    if (
+        x1_dtype == x2_dtype == "int8"
+        and scale_dtype == x1_scale_dtype == "float32"
+        and x1_scale.ndim == x1.ndim
+        and x2_scale.ndim == x2.ndim
+    ):
+        groups = (1, 128, 128) if group_size < 0 else _util.unpack_groupsize(group_size)
+        return [
+            compute_perblock(
+                x1,
+                x2,
+                x2_scale,
+                x1_scale,
+                *groups,
+                transpose_x1,
+                transpose_x2,
+                y_dtype,
+                bias,
+            )
+        ]
+
+    k = x1.shape[-2 if transpose_x1 else -1]
+    n = x2.shape[-2 if transpose_x2 else -1]
+    packed_scale = scale_dtype in ("uint64", "int64")
+    if (
+        x1_dtype == "int8"
+        and x2_dtype in INT_QUANT_INPUT_DTYPE
+        and y_dtype == "float16"
+        and scale_dtype in ("uint64", "float32")
+        and x1_scale is None
+        and offset is None
+        and group_sizes[:2] == (1, 1)
+        and group_sizes[2] > 0
+        and x2_scale.shape[-2:] == (_util.ceil_div(k, group_sizes[2]), n)
+    ):
+        a = x1.swapaxes(-1, -2) if transpose_x1 else x1
+        b = x2.swapaxes(-1, -2) if transpose_x2 else x2
+        saturate_group_fp16 = packed_scale
+        return [
+            _compute_x2_pergroup(
+                a,
+                b,
+                x2_scale,
+                group_sizes[2],
+                bias,
+                saturate_group_fp16=saturate_group_fp16,
+            )
+        ]
+
+    # Tiling infers missing PerBlock groups before selecting the quantization mode.
     if (
         x1_dtype in PERBLOCK_INPUT_DTYPE
         and scale_dtype == x1_scale_dtype == "float32"
@@ -760,13 +1105,65 @@ def qbmmv3_kernel_compute(
     if transpose_x2:
         x2 = x2.swapaxes(-1, -2)
     is_int_x1 = x1_dtype in INT_QUANT_INPUT_DTYPE
-    if is_int_x1 and _util.dtype_to_str(x2.dtype) in INT_QUANT_INPUT_DTYPE:
+    is_int_matmul = is_int_x1 and x2_dtype in INT_QUANT_INPUT_DTYPE
+    uses_int8_cube = x1_dtype == x2_dtype == "int8"
+    if (
+        x1_dtype == x2_dtype == "int4"
+        and kwargs.get("short_soc_version") == "Ascend950"
+    ):
+        # A4W4I widens both inputs to INT8 before running the Cube kernel.
+        x1 = x1.astype(np.int8)
+        x2 = x2.astype(np.int8)
+        uses_int8_cube = True
+
+    is_bias_vec = bias_dtype in FLOAT_BIAS_DTYPE and (
+        is_int_x1
+        or (
+            x1_dtype in PERBLOCK_INPUT_DTYPE
+            and bias_dtype == scale_dtype == x1_scale_dtype == "float32"
+            and pertoken_scale is not None
+        )
+    )
+    # Type 11, API level 2 selects the Blaze per-tensor StreamK kernel here.
+    # When tiling is unavailable, the per-tensor golden uses the unsplit path.
+    if kernel_tiling is not None and kernel_tiling["tiling_key"] >> 8 == 0x20B:
+        return [
+            _compute_pertensor_streamk(
+                x1,
+                x2,
+                x2_scale,
+                x1_scale,
+                bias,
+                is_bias_vec,
+                uses_int8_cube,
+                y_dtype,
+                kernel_tiling,
+            )
+        ]
+
+    cube_bias = None if is_bias_vec else bias
+    if uses_int8_cube:
+        matmul_out = _int8_cube_matmul(x1, x2, cube_bias)
+    elif is_int_matmul:
         matmul_out = _fast_int_matmul(x1, x2)
+        if cube_bias is not None:
+            matmul_out = matmul_out + cube_bias
     else:
-        matmul_out = np.matmul(_operand_to_fp32(x1), _operand_to_fp32(x2))
+        a, b = _operand_to_fp32(x1), _operand_to_fp32(x2)
+        if (
+            quant_mode == "K-C"
+            and y_dtype == "float16"
+            and x1.ndim == x2.ndim == 2
+            and cube_bias is None
+            and x1_dtype in ("float8_e4m3fn", "float8_e5m2")
+            and x2_dtype in ("float8_e4m3fn", "float8_e5m2")
+        ):
+            matmul_out = _fp8_cube_matmul_rtz(a, b)
+        else:
+            matmul_out = _float_cube_matmul(a, b, cube_bias)
 
     if y_dtype == "int32":
-        return [compute_int32(matmul_out, bias, bias_dtype)]
+        return [matmul_out.astype(np.int32, copy=False)]
 
     do_scale_gen = force_scale_gen or _util.needs_scale_generate(
         x1_dtype, x2_scale, bias_dtype, scale_dtype
@@ -776,36 +1173,32 @@ def qbmmv3_kernel_compute(
             x2_scale = _util.scale_generate(x2_scale)
         if offset is not None:
             offset = np.asarray(offset, dtype=np.float32)
-        return [compute_requant(matmul_out, x2_scale, offset, bias, bias_dtype)]
+        return [compute_requant(matmul_out, x2_scale, offset)]
 
-    is_bias_vec = bias_dtype in FLOAT_BIAS_DTYPE and (
-        is_int_x1 or (x1_dtype in PERBLOCK_INPUT_DTYPE and pertoken_scale is not None)
-    )
     if quant_mode == "K-C":
-        y = compute_pertoken(
+        x1_scale = np.asarray(x1_scale, dtype=np.float32)[:, None]
+        do_scale_gen = False
+    elif not quant_mode.endswith("-doublescale"):
+        x1_scale = None
+    saturate_fp16 = (
+        y_dtype == "float16"
+        and is_int_matmul
+        and packed_scale
+        and pertoken_scale is None
+        and not is_bias_vec
+    )
+    return [
+        compute_tc(
             matmul_out,
             x2_scale,
-            x1_scale,
-            bias,
-            bias_dtype,
-            is_bias_vec,
-            y_dtype,
-            x1_dtype,
-        )
-    else:
-        y = compute_tc(
-            matmul_out,
-            x2_scale,
-            bias,
-            bias_dtype,
             do_scale_gen,
-            is_bias_vec,
             y_dtype,
-            pertoken_scale=x1_scale if quant_mode.endswith("-doublescale") else None,
-            do_merge_trunc=quant_mode == "T-T-doublescale",
+            pertoken_scale=x1_scale,
+            do_merge_trunc=quant_mode == "T-T-doublescale" and not is_bias_vec,
+            vector_bias=bias if is_bias_vec else None,
+            saturate_fp16=saturate_fp16,
         )
-
-    return [y]
+    ]
 
 
 # ============================================================================
@@ -943,6 +1336,17 @@ def _customize_inputs_impl(
             _util.write_back(tensor, new_scale)
 
 
+def _pack_requant_scale(scale, offset):
+    if scale is None or _util.dtype_to_str(scale.dtype) not in ("uint64", "int64"):
+        return
+    scale_np, offset_np = _util.to_numpy(scale, offset)
+    if scale_np.size == 1 and offset_np is not None and offset_np.size > 1:
+        # A scalar scale stores one offset.
+        offset_np = offset_np.reshape(-1)[:1]
+    packed = _util.pack_u64_scale(_util.u64_to_deq_scale(scale_np), offset_np)
+    _util.write_back(scale, packed.astype(scale_np.dtype))
+
+
 # ============================================================================
 # Output comparison
 # ============================================================================
@@ -956,14 +1360,24 @@ _CLOSE_STANDARD = {
 }
 
 
-def compare_qbmm_output(actual, golden, *, compare_context=None):
-    """Compare the device output against Golden using QBMM's precision criteria."""
-    actual, golden = _util.to_numpy(actual, golden)
+def compare_qbmm_output(actual, golden, *, compare_context=None, geir_matmul=False):
+    """Compare outputs using the precision rules for the selected test path."""
+    if geir_matmul:
+        actual = None if actual is None else np.asarray(actual)
+        golden = None if golden is None else np.asarray(golden)
+    else:
+        actual, golden = _util.to_numpy(actual, golden)
     if actual is None or golden is None:
         return {
             "pass": False,
             "precision": 0.0,
             "error_info": "Missing output or Golden",
+        }
+    if geir_matmul and actual.shape != golden.shape:
+        return {
+            "pass": False,
+            "precision": 0.0,
+            "error_info": f"Output shape {actual.shape} != Golden shape {golden.shape}",
         }
     if actual.size != golden.size:
         return {
@@ -974,7 +1388,9 @@ def compare_qbmm_output(actual, golden, *, compare_context=None):
     if actual.size == 0:
         return {"pass": True, "precision": 100.0}
 
-    actual, golden = actual.ravel(), golden.ravel()
+    boundary_indices = getattr(golden, "overflow_boundary_indices", None)
+    actual, golden = np.asarray(actual).ravel(), np.asarray(golden).ravel()
+    nonfinite_mismatches = 0
     if actual.dtype.kind in "biu":
         if golden.dtype.kind not in "biu":
             return {
@@ -982,7 +1398,7 @@ def compare_qbmm_output(actual, golden, *, compare_context=None):
                 "precision": 0.0,
                 "error_info": f"Integer output {actual.dtype} with Golden {golden.dtype}",
             }
-        matches = actual == golden
+        mismatches = np.count_nonzero(actual != golden)
         allowed_mismatches = 0
     else:
         csv_fields = compare_context.csv_fields if compare_context is not None else {}
@@ -992,21 +1408,78 @@ def compare_qbmm_output(actual, golden, *, compare_context=None):
             atol = atol[0] if atol else None
         if atol is None:
             atol = 1e-8
-        if actual.dtype.itemsize < 4:
-            actual = actual.astype(np.float32)
-        if golden.dtype.itemsize < 4:
-            golden = golden.astype(np.float32)
-        matches = np.isclose(
-            actual, golden, rtol=_RELATIVE_TOLERANCE, atol=atol, equal_nan=True
+        allow_one_ulp = (
+            not geir_matmul
+            and actual.dtype == golden.dtype
+            and golden.dtype in (np.float16, _util.np_bfloat16)
         )
+        mismatches = 0
+        for start in range(0, actual.size, _OUTPUT_CHUNK_SIZE):
+            end = start + _OUTPUT_CHUNK_SIZE
+            actual_chunk, golden_chunk = actual[start:end], golden[start:end]
+            if allow_one_ulp:
+                # Identical codes already match. Only differing elements need FP32 conversion.
+                different = actual_chunk.view(np.uint16) != golden_chunk.view(np.uint16)
+                if not different.any():
+                    continue
+                actual_chunk, golden_chunk = (
+                    actual_chunk[different],
+                    golden_chunk[different],
+                )
+            actual_value = (
+                actual_chunk.astype(np.float32)
+                if actual.dtype.itemsize < 4
+                else actual_chunk
+            )
+            golden_value = (
+                golden_chunk.astype(np.float32)
+                if golden.dtype.itemsize < 4
+                else golden_chunk
+            )
+            matches = np.isclose(
+                actual_value,
+                golden_value,
+                rtol=_RELATIVE_TOLERANCE,
+                atol=atol,
+                equal_nan=True,
+            )
+            if not geir_matmul:
+                nonfinite = ~np.isfinite(actual_value) | ~np.isfinite(golden_value)
+                nonfinite_mismatches += np.count_nonzero(~matches & nonfinite)
+                if allow_one_ulp:
+                    # One output step can exceed the relative tolerance, especially for BF16.
+                    candidates = ~matches & ~nonfinite
+                    expected = golden_chunk[candidates]
+                    observed = actual_chunk[candidates]
+                    with np.errstate(under="ignore"):
+                        matches[candidates] = (
+                            np.nextafter(expected, observed) == observed
+                        )
+            mismatches += matches.size - np.count_nonzero(matches)
+        if (
+            nonfinite_mismatches
+            and boundary_indices is not None
+            and actual.dtype == golden.dtype == np.float16
+        ):
+            actual_boundary = actual[boundary_indices]
+            golden_boundary = golden[boundary_indices]
+            overflow_pairs = (
+                np.signbit(actual_boundary) == np.signbit(golden_boundary)
+            ) & (
+                (np.isinf(actual_boundary) & (np.abs(golden_boundary) == _FP16_MAX))
+                | (np.isinf(golden_boundary) & (np.abs(actual_boundary) == _FP16_MAX))
+            )
+            # Keep these as mismatches under the ordinary error budget.
+            nonfinite_mismatches -= np.count_nonzero(overflow_pairs)
         allowed_mismatches = actual.size // _ELEMENTS_PER_ALLOWED_MISMATCH
 
-    mismatches = actual.size - np.count_nonzero(matches)
     result = {
-        "pass": mismatches <= allowed_mismatches,
+        "pass": mismatches <= allowed_mismatches and nonfinite_mismatches == 0,
         "precision": 100.0 * (actual.size - mismatches) / actual.size,
     }
-    if not result["pass"]:
+    if nonfinite_mismatches:
+        result["error_info"] = f"{nonfinite_mismatches} nonfinite output mismatches"
+    elif not result["pass"]:
         result["error_info"] = (
             f"{mismatches}/{actual.size} elements exceeded tolerance "
             f"(allowed {allowed_mismatches})"
@@ -1038,6 +1511,7 @@ class QuantBatchMatmulV3TestSpec:
         transpose_x1: bool = False,
         transpose_x2: bool = False,
         group_size: int = 0,
+        kernel_tiling=None,
         **kwargs,
     ):
         """
@@ -1046,11 +1520,26 @@ class QuantBatchMatmulV3TestSpec:
         处理流程：
         1. customize_inputs: UINT64→deq_scale, NZ→ND
         2. 调用 qbmmv3_kernel_compute
+
+        kernel_tiling in the case attributes can supply tiling_key (int),
+        block_dim and tiling_data (int32 words) for a single-mode replay.
+        Otherwise use the current TTK tiling when the enabled modes agree.
+        Callers outside TTK can pass the same metadata for a StreamK replay.
         """
+        if (
+            kernel_tiling is None
+            and scale.shape == (1,)
+            and (pertoken_scale is None or pertoken_scale.shape == (1,))
+        ):
+            kernel_tiling = _live_ttk_tiling(sys._getframe(1))
         # customize_inputs 逻辑
         if scale.dtype in (np.uint64, np.int64):
+            kwargs["scale_dtype"] = scale.dtype.name
             deq_scale = _util.u64_to_deq_scale(scale)
-            if offset is not None:
+            if (
+                kwargs.get("output_dtypes", [_CANN_OUTPUT_DTYPES.get(dtype)])[0]
+                == "int8"
+            ):
                 offset = _util.u64_to_offset(scale)
         else:
             deq_scale = scale
@@ -1088,6 +1577,7 @@ class QuantBatchMatmulV3TestSpec:
             transpose_x1=transpose_x1,
             transpose_x2=transpose_x2,
             group_size=group_size,
+            kernel_tiling=kernel_tiling,
             **kwargs,
         )
 
@@ -1110,7 +1600,7 @@ class QuantBatchMatmulV3TestSpec:
         输入预处理：清洗 E8M0 NaN + UINT64 scale 生成。
         """
         testcase_name = kwargs.get("testcase_name", "unknown")
-        output_dtypes = kwargs.get("output_dtypes", ["float32"])
+        output_dtypes = kwargs.get("output_dtypes", [_CANN_OUTPUT_DTYPES.get(dtype)])
         out_dtype = output_dtypes[0]
 
         if HIF4_SCALE_DTYPE in kwargs.get("input_dtypes", ())[2:3]:
@@ -1191,12 +1681,11 @@ class AclnnQuantMatmulV3TestSpec:
 
         # 2) UINT64 解码
         deq_scale, u64_offset = _util.decode_u64_scale(scale_np)
-        if u64_offset is not None and offset_np is None:
-            offset_np = u64_offset
-
         # 4) dtype + output shape 推断
         out_dtype = _util.dtype_to_str(out if out is not None else x1.dtype)
         out_shapes = _out_shape(out)
+        if u64_offset is not None and out_dtype == "int8":
+            offset_np = u64_offset
 
         # 5) 调 kernel golden
         return _kernel_qbmm(
@@ -1211,6 +1700,9 @@ class AclnnQuantMatmulV3TestSpec:
             group_size=0,
             out_dtype=out_dtype,
             out_shapes=out_shapes,
+            declared_scale_dtype=scale_np.dtype.name
+            if u64_offset is not None
+            else None,
             **kwargs,
         )
 
@@ -1259,11 +1751,13 @@ class AclnnQuantMatmulV4TestSpec:
             x2_np = aclnn_mx_nz_to_nd(x2, declared_dtype="hifloat4")
 
         deq_scale, u64_offset = _util.decode_u64_scale(scale_np)
-        if u64_offset is not None and offset_np is None:
-            offset_np = u64_offset
-
         out_dtype = _util.dtype_to_str(out if out is not None else x1.dtype)
         out_shapes = _out_shape(out)
+        if u64_offset is not None and out_dtype == "int8":
+            offset_np = u64_offset
+        declared_scale_dtype = HIF4_SCALE_DTYPE if is_hif4 else None
+        if u64_offset is not None:
+            declared_scale_dtype = scale_np.dtype.name
 
         return _kernel_qbmm(
             x1_np,
@@ -1277,7 +1771,7 @@ class AclnnQuantMatmulV4TestSpec:
             group_size=0,
             out_dtype=out_dtype,
             out_shapes=out_shapes,
-            declared_scale_dtype=HIF4_SCALE_DTYPE if is_hif4 else None,
+            declared_scale_dtype=declared_scale_dtype,
             **kwargs,
         )
 
@@ -1351,8 +1845,19 @@ class AclnnQuantMatmulWeightNzTestSpec:
         )
         formats = kwargs.get("tensor_formats", ())
         is_mx = x2Scale is not None and scale_dtype == "float8_e8m0"
-        if (is_mx or scale_dtype == HIF4_SCALE_DTYPE) and is_nz(formats, 1):
-            x2_np = aclnn_mx_nz_to_nd(x2, declared_dtype=weight_dtype)
+        is_a8w4 = x1_dtype == "float8_e4m3fn" and weight_dtype == "float4_e2m1"
+        decode_weight = (
+            is_mx
+            or scale_dtype == HIF4_SCALE_DTYPE
+            or is_a8w4
+            or weight_dtype in ("int8", "hifloat8", "float8_e4m3fn")
+        )
+        if is_nz(formats, 1) and decode_weight:
+            # A8W4 preprocessing uses a 32-element row for the FP4 weight.
+            weight_c0 = 32 if is_a8w4 else None
+            x2_np = aclnn_mx_nz_to_nd(
+                x2, declared_dtype=weight_dtype, weight_c0=weight_c0
+            )
         if is_mx and is_nz(formats, 3):
             x2Scale_np = aclnn_mx_nz_to_nd(
                 x2Scale, scale=True, declared_dtype=scale_dtype
@@ -1361,11 +1866,10 @@ class AclnnQuantMatmulWeightNzTestSpec:
                 x2Scale_np = np.swapaxes(x2Scale_np, -3, -2)
 
         deq_scale, u64_offset = _util.decode_u64_scale(x2Scale_np)
-        if u64_offset is not None and x2Offset_np is None:
-            x2Offset_np = u64_offset
-
         out_dtype = _util.dtype_to_str(out if out is not None else x1.dtype)
         out_shapes = _out_shape(out)
+        if u64_offset is not None and out_dtype == "int8":
+            x2Offset_np = u64_offset
 
         return _kernel_qbmm(
             x1_np,
@@ -1414,6 +1918,8 @@ class AclnnQuantMatmulWeightNzTestSpec:
             return
         # 对 x2Scale 和 x1Scale 做 E8M0 清洗 + UINT64 生成
         _customize_inputs_impl(x1, x2, x2Scale, x2Offset, bias, x1Scale, **kwargs)
+        if out is not None and _util.dtype_to_str(out.dtype) == "int8":
+            _pack_requant_scale(x2Scale, x2Offset)
         if (
             x2Scale is not None
             and _util.dtype_to_str(x2Scale.dtype) == "float8_e8m0"
@@ -1844,11 +2350,9 @@ class TorchNpuQuantMatmulTestSpec:
 
         deq_scale, u64_offset = _util.decode_u64_scale(scale_np)
         if u64_offset is not None:
-            if offset_np is None:
+            declared_scale_dtype = scale_np.dtype.name
+            if out_dtype == "int8":
                 offset_np = u64_offset
-            elif out_dtype == "int8" and u64_offset.size == 1 and offset_np.size > 1:
-                # Match the single offset encoded by customize_inputs for packed scalar scale.
-                offset_np = offset_np.reshape(-1)[:1]
 
         # 从 x1/x2 shape 推断 output shape（用于 determine_quant_mode 的 M/N）
         out_shapes = ((x1_np.shape[-2], x2_np.shape[-1]),) if x1_np.ndim >= 2 else ()
@@ -1866,6 +2370,9 @@ class TorchNpuQuantMatmulTestSpec:
                 or _util.dtype_to_str(x1_np.dtype) in PERBLOCK_INPUT_DTYPE
             )
         )
+        if out_dtype == "float16" and int8_uses_encoded_scale and encode_float_scale:
+            # Torch's encoded INT8 scale selects the packed FixPipe output path.
+            declared_scale_dtype = "uint64"
         return _kernel_qbmm(
             x1_np,
             x2_np,
@@ -1931,17 +2438,12 @@ class TorchNpuQuantMatmulTestSpec:
         )
         # INT8 output uses requantization parameters, including the enable bit
         # and the signed nine-bit offset carried by UINT64/INT64 scale.
-        if output_dtype == 1 and _util.dtype_to_str(scale.dtype) in ("uint64", "int64"):
-            scale_np, offset_np = _util.to_numpy(scale, offset)
-            if scale_np.size == 1 and offset_np is not None and offset_np.size > 1:
-                # The scalar scale has space for a single offset.
-                offset_np = offset_np.reshape(-1)[:1]
-            packed = _util.pack_u64_scale(_util.u64_to_deq_scale(scale_np), offset_np)
-            _util.write_back(scale, packed.astype(scale_np.dtype))
+        if output_dtype == 1:
+            _pack_requant_scale(scale, offset)
 
 
 # ============================================================================
-# V5 entry (delegates to the v4 golden; loaded lazily to break the v3<->v4 import cycle)
+# V4 golden for the Torch E2E path with y_scale
 # ============================================================================
 
 _V4_ACLNN_MODULE = None
@@ -1968,55 +2470,205 @@ def _load_v4_aclnn_module():
 
 
 class AclnnQuantMatmulV5TestSpec:
+    """Normalize ACLNN V5 inputs for the shared kernel golden."""
+
     compare = staticmethod(compare_qbmm_output)
     tolerance = _CLOSE_STANDARD
-    _impl = None
 
-    @classmethod
-    def _load(cls):
-        if cls._impl is None:
-            import importlib.util
+    @staticmethod
+    def golden(
+        x1,
+        x2,
+        x1Scale=None,
+        x2Scale=None,
+        yScale=None,
+        x1Offset=None,
+        x2Offset=None,
+        yOffset=None,
+        bias=None,
+        transposeX1=False,
+        transposeX2=False,
+        groupSize=0,
+        out=None,
+        **kwargs,
+    ):
+        declared_dtypes = (
+            kwargs.get("_qbmm_declared_tensor_dtypes", kwargs.get("tensor_dtypes", ()))
+            or ()
+        )
+        scale_dtype = None
+        if x2Scale is not None:
+            scale_dtype = _util.dtype_to_str(
+                declared_dtypes[3] if len(declared_dtypes) > 3 else x2Scale.dtype
+            )
+        if out is not None and 0 in out.shape:
+            return _util.to_numpy(out)[0]
+        if scale_dtype in (HIF4_SCALE_DTYPE, "float8_e8m0"):
+            return AclnnQuantMatmulWeightNzTestSpec.golden(
+                x1,
+                x2,
+                x1Scale,
+                x2Scale,
+                yScale,
+                x1Offset,
+                x2Offset,
+                yOffset,
+                bias,
+                transposeX1,
+                transposeX2,
+                groupSize,
+                out,
+                **kwargs,
+            )
 
-            path = os.path.normpath(
-                os.path.join(
-                    os.path.dirname(os.path.abspath(__file__)),
-                    "../../../quant_batch_matmul_v4/tests/assets/qbmmv4_aclnn_golden.py",
-                )
+        a, b, a_scale, scale, y_scale, offset, bias_np = _util.to_numpy(
+            x1, x2, x1Scale, x2Scale, yScale, x2Offset, bias
+        )
+        if a.dtype == b.dtype == np.int32:
+            a = _util.unpack_int32_to_int4(a, -1)
+            b = _util.unpack_int32_to_int4(b, -1)
+
+        deq_scale, packed_offset = _util.decode_u64_scale(scale)
+        out_dtype = _util.dtype_to_str(out if out is not None else x1.dtype)
+        if packed_offset is not None and out_dtype == "int8":
+            offset = packed_offset
+        return _kernel_qbmm(
+            a,
+            b,
+            deq_scale,
+            offset,
+            bias_np,
+            a_scale,
+            transpose_x1=transposeX1,
+            transpose_x2=transposeX2,
+            group_size=groupSize,
+            out_dtype=out_dtype,
+            out_shapes=_out_shape(out),
+            declared_scale_dtype=scale_dtype,
+            y_scale=y_scale,
+            **kwargs,
+        )
+
+    @staticmethod
+    def customize_inputs(
+        x1,
+        x2,
+        x1Scale=None,
+        x2Scale=None,
+        yScale=None,
+        x1Offset=None,
+        x2Offset=None,
+        yOffset=None,
+        bias=None,
+        transposeX1=False,
+        transposeX2=False,
+        groupSize=0,
+        out=None,
+        **kwargs,
+    ):
+        scale_dtype = _util.dtype_to_str(x2Scale.dtype) if x2Scale is not None else None
+        tensor_dtypes = kwargs.get("tensor_dtypes", ()) or ()
+        if len(tensor_dtypes) > 3:
+            scale_dtype = _util.dtype_to_str(tensor_dtypes[3])
+        if scale_dtype in (HIF4_SCALE_DTYPE, "float8_e8m0"):
+            return AclnnQuantMatmulWeightNzTestSpec.customize_inputs(
+                x1,
+                x2,
+                x1Scale,
+                x2Scale,
+                yScale,
+                x1Offset,
+                x2Offset,
+                yOffset,
+                bias,
+                transposeX1,
+                transposeX2,
+                groupSize,
+                out,
+                **kwargs,
             )
-            spec = importlib.util.spec_from_file_location(
-                "qbmmv4_aclnn_golden_for_v3", path
-            )
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            cls._impl = module.AclnnQuantMatmulV5TestSpec
-        return cls._impl
+        _customize_inputs_impl(
+            x1, x2, x2Scale, x2Offset, bias, x1Scale, yScale, **kwargs
+        )
+        if out is not None and _util.dtype_to_str(out.dtype) == "int8":
+            _pack_requant_scale(x2Scale, x2Offset)
+
+
+class Qbmmv3GraphTestSpec:
+    """Golden for the GEIR MatMul and optional bias fusion graph."""
+
+    tolerance = _CLOSE_STANDARD
+
+    @staticmethod
+    def compare(actual, golden, *, compare_context=None):
+        return compare_qbmm_output(
+            actual, golden, compare_context=compare_context, geir_matmul=True
+        )
 
     @staticmethod
     def golden(*args, **kwargs):
-        declared_dtypes = kwargs.get(
-            "_qbmm_declared_tensor_dtypes", kwargs.get("tensor_dtypes", ())
-        )
-        if HIF4_SCALE_DTYPE in declared_dtypes[3:4]:
-            return AclnnQuantMatmulWeightNzTestSpec.golden(*args, **kwargs)
-        return AclnnQuantMatmulV5TestSpec._load().golden(*args, **kwargs)
+        x1, x2 = args[0], args[1]
+        bias = args[2] if len(args) > 2 else None
+        node0 = kwargs.get("o0") or {}
+        transpose_x1 = bool(node0.get("transpose_x1", False))
+        transpose_x2 = bool(node0.get("transpose_x2", False))
+        output_dtypes = kwargs.get("output_dtypes")
+        out_dtype = str(output_dtypes[0]) if output_dtypes else "float32"
+
+        x1 = np.asarray(x1).astype(np.float32)
+        x2 = np.asarray(x2).astype(np.float32)
+        if transpose_x1:
+            x1 = x1.swapaxes(-1, -2)
+        if transpose_x2:
+            x2 = x2.swapaxes(-1, -2)
+
+        y = np.matmul(x1, x2)
+        if bias is not None:
+            y = y + np.asarray(bias).astype(np.float32)
+
+        return [y.astype(out_dtype)]
+
+
+class Qbmmv3FixpipeGraphTestSpec:
+    """Golden for the GEIR FixPipe graph with INT8 output."""
+
+    compare = staticmethod(compare_qbmm_output)
+    tolerance = _CLOSE_STANDARD
 
     @staticmethod
-    def customize_inputs(*args, **kwargs):
-        if HIF4_SCALE_DTYPE in kwargs.get("tensor_dtypes", ())[3:4]:
-            return AclnnQuantMatmulWeightNzTestSpec.customize_inputs(*args, **kwargs)
-        return AclnnQuantMatmulV5TestSpec._load().customize_inputs(*args, **kwargs)
+    def golden(x1, x2, scale, offset=None, bias=None, **kwargs):
+        node0 = kwargs.get("o0") or {}
+        transpose_x1 = bool(node0.get("adj_x1", False))
+        transpose_x2 = bool(node0.get("adj_x2", False))
+
+        packed_scale = _util.pack_u64_scale(
+            np.ascontiguousarray(scale, dtype=np.float32),
+            None if offset is None else np.ascontiguousarray(offset, dtype=np.float32),
+        )
+        deq_scale = _util.u64_to_deq_scale(packed_scale)
+        deq_offset = _util.u64_to_offset(packed_scale) if offset is not None else None
+
+        for key in ("dtype", "transpose_x1", "transpose_x2", "group_size"):
+            kwargs.pop(key, None)
+        kwargs.setdefault("output_dtypes", ("int8",))
+        return qbmmv3_kernel_compute(
+            x1,
+            x2,
+            deq_scale,
+            deq_offset,
+            bias,
+            None,
+            dtype=_DT_INT8,
+            transpose_x1=transpose_x1,
+            transpose_x2=transpose_x2,
+            group_size=0,
+            **kwargs,
+        )
 
 
 # ============================================================================
 # TTK spec registry
 # ============================================================================
-
-
-# Public aliases for GEIR fixpipe golden (avoid private helper access).
-CLOSE_STANDARD = _CLOSE_STANDARD
-pack_u64_scale = _util.pack_u64_scale
-u64_to_deq_scale = _util.u64_to_deq_scale
-u64_to_offset = _util.u64_to_offset
 
 
 __spec__ = {
@@ -2026,4 +2678,6 @@ __spec__ = {
     "aclnnQuantMatmulV5": "AclnnQuantMatmulV5TestSpec",
     "aclnnQuantMatmulWeightNz": "AclnnQuantMatmulWeightNzTestSpec",
     "torch_npu.npu_quant_matmul": "TorchNpuQuantMatmulTestSpec",
+    "quant_batch_matmul_v3_geir": "Qbmmv3GraphTestSpec",
+    "quant_batch_matmul_v3_fixpipe_geir": "Qbmmv3FixpipeGraphTestSpec",
 }
