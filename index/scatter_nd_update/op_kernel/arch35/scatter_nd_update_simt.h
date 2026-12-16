@@ -45,7 +45,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SimtCom
         for (TYPE_T dim = 0; dim < rankSize; ++dim) {
             INDICES_T indiceVal = idxLocalAddr[currIndiceIdx + dim - indiceOffSet];
             outOfBound |= (indiceVal < static_cast<INDICES_T>(0) ||
-                           static_cast<TYPE_T>(indiceVal) > outputShapeAddr[dim]);
+                           static_cast<TYPE_T>(indiceVal) >= outputShapeAddr[dim]);
             idx += static_cast<OFFSET_T>(indiceVal) * strideListAddr[dim];
         }
         if (!outOfBound) {
