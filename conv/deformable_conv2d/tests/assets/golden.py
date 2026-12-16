@@ -19,6 +19,11 @@ offsets 通道为 value-block 布局 ``[dx block | dy block | mask block]``，�
 ``[0, ih-1] x [0, iw-1]`` 内取值，越界邻域贡献 0。
 """
 
+__golden__ = {
+    "aclnn": {"aclnnDeformableConv2d": "aclnn_deformable_conv2d_golden"},
+    "e2e": {"torch_npu.npu_deformable_conv2d": "torch_npu_deformable_conv2d_golden"},
+}
+
 # deformable_conv2_d：op 级用例与 PadConv2dFusionPass 式图融合用例
 # （fp_test/fusion_pass_general_cases.csv）共用的锚点与 spec golden。
 __spec__ = {"deformable_conv2_d": "DeformableConv2DTestSpec"}
@@ -371,30 +376,22 @@ def _legacy_output_dtypes(kwargs):
     return [None, None]
 
 
-def deformable_conv2d_golden(
+def _deformable_conv2d_golden_impl(
     x,
     weight,
     offset,
-    bias_optional=None,
-    kernel_size: list = None,
-    stride: list = None,
-    padding: list = None,
-    dilation: list = None,
-    groups: int = 1,
-    deformable_groups: int = 1,
-    modulated: bool = True,
-    out=None,
-    deform_out_optional=None,
-    **kwargs,
+    bias_optional,
+    kernel_size,
+    stride,
+    padding,
+    dilation,
+    groups,
+    deformable_groups,
+    modulated,
+    output_dtypes,
+    kwargs,
 ):
-    """旧 __golden__ 约定入口：aclnnDeformableConv2d / torch_npu.npu_deformable_conv2d。
-
-    RT2.0 迁移后 kernel/geir 走 DeformableConv2DTestSpec；本函数按旧约定为
-    opstest 既有 ttk_aclnn/e2e_deformable_conv2d 表（双输出 out+deformOut，
-    低精度声明）提供 golden，参数顺序遵循 aclnnDeformableConv2dGetWorkspaceSize
-    的 C 头签名。精度口径与设备数据流一致：deformOut 按声明 dtype 物化后再进
-    卷积（CASE-2026-009）。
-    """
+    """aclnn和e2e的golden实现不同：e2e对输入dtype都强转fp32、输出也为fp32。"""
     attrs = {
         "kernel_size": kernel_size,
         "strides": stride if stride is not None else [1, 1, 1, 1],
@@ -407,7 +404,6 @@ def deformable_conv2d_golden(
     attrs.update(
         {k: v for k, v in (kwargs.get("attributes") or {}).items() if v is not None}
     )
-    output_dtypes = _legacy_output_dtypes(kwargs)
     results = _legacy_deformable_conv2d(
         x, weight, offset, bias_optional, attrs, output_dtypes
     )
@@ -426,15 +422,74 @@ def deformable_conv2d_golden(
     elif out_dtype_str == "float16":
         out_np = out_np.astype(np.float16)
         deform_np = deform_np.astype(np.float16)
+    elif out_dtype_str == "float32":
+        out_np = out_np.astype(np.float32)
+        deform_np = deform_np.astype(np.float32)
     return [out_np, deform_np]
 
 
-__golden__ = {
-    "aclnn": {"aclnnDeformableConv2d": "deformable_conv2d_golden"},
-    "e2e": {"torch_npu.npu_deformable_conv2d": "deformable_conv2d_golden"},
-    "kernel": {"deformable_conv2_d": "deformable_conv2d_kernel_golden"},
-}
+def aclnn_deformable_conv2d_golden(
+    x,
+    weight,
+    offset,
+    bias_optional=None,
+    kernel_size: list = None,
+    stride: list = None,
+    padding: list = None,
+    dilation: list = None,
+    groups: int = 1,
+    deformable_groups: int = 1,
+    modulated: bool = True,
+    out=None,
+    deform_out_optional=None,
+    **kwargs,
+):
+    output_dtypes = _legacy_output_dtypes(kwargs)
+    return _deformable_conv2d_golden_impl(
+        x,
+        weight,
+        offset,
+        bias_optional,
+        kernel_size,
+        stride,
+        padding,
+        dilation,
+        groups,
+        deformable_groups,
+        modulated,
+        output_dtypes,
+        kwargs,
+    )
 
-# GEIR/kernel pathway reuses the spec golden (one numeric implementation); the name
-# differs from the aclnn/e2e entry above so both stay addressable from __golden__.
-deformable_conv2d_kernel_golden = DeformableConv2DTestSpec.golden
+
+def torch_npu_deformable_conv2d_golden(
+    x,
+    weight,
+    offset,
+    bias_optional=None,
+    kernel_size: list = None,
+    stride: list = None,
+    padding: list = None,
+    dilation: list = None,
+    groups: int = 1,
+    deformable_groups: int = 1,
+    modulated: bool = True,
+    out=None,
+    deform_out_optional=None,
+    **kwargs,
+):
+    return _deformable_conv2d_golden_impl(
+        x,
+        weight,
+        offset,
+        bias_optional,
+        kernel_size,
+        stride,
+        padding,
+        dilation,
+        groups,
+        deformable_groups,
+        modulated,
+        ["float32", "float32"],
+        kwargs,
+    )
