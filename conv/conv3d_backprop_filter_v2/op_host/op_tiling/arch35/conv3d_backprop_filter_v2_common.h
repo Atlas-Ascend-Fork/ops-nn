@@ -38,6 +38,10 @@ constexpr uint64_t KERNEL_HW_4 = 4;
 constexpr uint64_t KERNEL_HW_9 = 9;
 constexpr uint64_t KERNEL_HW_16 = 16;
 constexpr uint32_t NUM_HALF = 2;
+
+constexpr uint32_t NO_STREAMK_CALC = 0;
+constexpr uint32_t STREAMK_BATCHDOUT = 1;
+
 constexpr uint32_t L1_DEPTH_16 = 16;
 constexpr uint32_t L1_DEPTH_2 = 2;
 constexpr uint32_t STEP_2 = 2;

@@ -10,10 +10,12 @@
 /*!
  * \file conv3d_dw_dload.h
  * \brief conv3d dw DLoad 模板 kernel 入口：Init（GM + TilingData 装配）→ Process
- *        （整算）→ End。模板参 SrcT 仅为输入类型，y 输出恒 fp32。tiling 映射
- *        （dwTiling → DLoadTiling）：singleShapeAligned16Cin ← baseN/hkwk（baseN =
- *        mmad N 轴 = cin×hkwk）、singleShapeAligned16Cout ← baseM、kl0HoWo ← baseK、
- *        dout/ho/wo ← dwTiling 直取
+ *        （整算）→ End。模板参 SrcT 仅为输入类型，y 输出恒 fp32；是否尾轮切K
+ *        （主轮全量直写 + 尾轮切K atomic 累加）由 tilingData.dwTiling.streamkType
+ *        运行期决定（复用 TPL_DLOAD 单一模板）。
+ *        tiling 映射（dwTiling → DLoadTiling）：singleShapeAligned16Cin ← baseN/hkwk
+ *        （baseN = mmad N 轴 = cin×hkwk）、singleShapeAligned16Cout ← baseM、
+ *        kl0HoWo ← baseK、dout/ho/wo ← dwTiling 直取
  */
 
 #ifndef CONV3D_DW_DLOAD_H
@@ -52,6 +54,8 @@ public:
         config_.tiling.singleShapeAligned16Cout = static_cast<uint16_t>(dw.baseM);
         config_.tiling.kl0HoWo = static_cast<uint16_t>(dw.baseK);
         config_.tiling.hf32Flag = dw.hf32Flag;
+        // 尾轮切K：host 以 streamkType 标记
+        config_.streamK = (dw.streamkType == BpDLoad::DLOAD_STREAMK_TAIL_K);
 
         fmap_ = reinterpret_cast<__gm__ SrcT*>(fmap);
         dy_ = reinterpret_cast<__gm__ SrcT*>(dy);

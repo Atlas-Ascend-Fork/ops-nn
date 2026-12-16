@@ -76,6 +76,13 @@ __global__ __aicore__ void conv3d_backprop_filter_v2_arch35(GM_ADDR x, GM_ADDR f
     }
 
     if constexpr (conv3DDWTemplateId == TPL_DLOAD) {
+        // 尾轮切K（streamkType==1）需入口清零 y
+        if (tilingData.dwTiling.streamkType == BpDLoad::DLOAD_STREAMK_TAIL_K) {
+            Conv3dDwInitOutput<DTYPE_Y> opInitOutput;
+            opInitOutput.Init(y, &tilingData);
+            opInitOutput.Process();
+            opInitOutput.Destroy();
+        }
         CONV3D_DW_INPUT_RUN_OP(Conv3DDwDLoad<DTYPE_X>);
         return;
     }

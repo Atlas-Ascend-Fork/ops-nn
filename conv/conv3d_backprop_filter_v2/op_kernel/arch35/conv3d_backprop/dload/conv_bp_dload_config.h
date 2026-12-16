@@ -12,6 +12,8 @@
 
 namespace BpDLoad {
 
+constexpr uint32_t DLOAD_STREAMK_TAIL_K = 1;
+
 struct ShapeAttribute {
     uint16_t hk;
     uint16_t wk;
@@ -42,6 +44,11 @@ struct DLoadTiling {
 struct DLoadConfig {
     ShapeAttribute shape;
     DLoadTiling tiling;
+    // batch 窗口 [batchStart, batchStart + batchCnt), 非尾轮是全部 batch
+    uint32_t batchStart = 0;
+    uint32_t batchCnt = 0;
+    // 是否尾轮切K（tilingData.streamkType 运行期分流；true 时主轮让出尾块、尾块多核 atomic 累加）
+    bool streamK = false;
 };
 
 } // namespace BpDLoad

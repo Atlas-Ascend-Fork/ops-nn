@@ -29,10 +29,8 @@ namespace Conv {
 constexpr uint64_t CONST_ZERO = 0;
 constexpr uint32_t STREAM_K = 1;
 constexpr uint32_t MN_STREAM_K = 2;
-constexpr const uint32_t NO_STREAMK_CALC = 0;
-constexpr const uint32_t STREAMK_BATCHDOUT = 1;
-constexpr const uint32_t STREAMK_HWOUT = 2;
-constexpr const uint64_t ONE_DIM = 1;
+constexpr uint32_t STREAMK_HWOUT = 2;
+constexpr uint64_t ONE_DIM = 1;
 constexpr uint32_t L0C_DTYPE_BYTE = 4; // 注意，修改此处值需要联动修改其它cc文件中同名的定义，后续优化，一份定义
 constexpr uint64_t SINGLE_BLOCK_ADD_THRESHOLD = 65536; // 与kernel侧SINGLE_BLOCK_ADD_THRESHOLD保持一致
 

@@ -26,7 +26,6 @@ namespace NN {
 namespace Conv {
 namespace {
 constexpr uint64_t SMALL_SHAPE_ADD_THRESHOLD = 65536; // 与kernel侧SINGLE_BLOCK_ADD_THRESHOLD保持一致
-constexpr uint32_t NO_STREAMK_CALC = 0;
 constexpr int32_t SMALL_SHAPE_STRIDE_HW_MAX = 2;
 constexpr uint32_t SMALL_SHAPE_CORESTREAMK = 2;
 } // namespace
