@@ -4,6 +4,7 @@
 
 | 产品                                                     | 是否支持 |
 | :------------------------------------------------------- | :------: |
+| <term>Ascend 960DT系列产品</term>                   |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                   |    √     |
 | <term>Atlas A3系列产品</term>|    √     |
 | <term>Atlas A2系列产品</term> |    √     |
@@ -71,7 +72,7 @@
 | gradWeight | 输出 | <ul><li>卷积核权重张量$w$对$L$的梯度，相当于公式中的$\frac{\partial L}{\partial w}$。</li><li>数据格式需要与'weight'一致。</li></ul> | FLOAT、FLOAT16、BFLOAT16 | ND、NCL、NCHW、NCDHW |
 | gradBias | 输出 | <ul><li>偏置$b$对$L$的梯度，相当于公式中的$\frac{\partial L}{\partial b}$。</li><li>数据类型与'gradOutput'一致。</li></ul> | FLOAT、FLOAT16、BFLOAT16 | ND |
 
-* <term>Ascend 950PR&950DT系列产品</term>：
+* <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
     - 只有在transposed=true且output_mask[0]=true时，数据类型才支持HIFLOAT8、FLOAT8_E4M3FN。
 * <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：
     - 不支持BFLOAT16、HIFLOAT8、FLOAT8_E4M3FN。

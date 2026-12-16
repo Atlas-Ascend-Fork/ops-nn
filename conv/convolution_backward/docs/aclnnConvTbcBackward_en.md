@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id14 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id14 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -274,8 +277,8 @@ aclnnStatus aclnnConvTbcBackward(
     </tbody>
   </table>
 
-  <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="950,960" id12 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
     - When non-null, the gradBias data type must be consistent with self.
   <!-- end id12 -->
   <!-- npu="A3,910b,910" id13 -->
@@ -398,8 +401,8 @@ aclnnStatus aclnnConvTbcBackward(
   <!-- npu="A3,910b,910" id7 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, and <term>Atlas training products</term>: aclnnConvTbcBackward defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtSetSysParamOpt.
   <!-- end id7 -->
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnConvTbcBackward defaults to a deterministic implementation.
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: aclnnConvTbcBackward defaults to a deterministic implementation.
   <!-- end id8 -->
 
 <table style="undefined;table-layout: fixed; width: 1400px"><colgroup>
@@ -411,8 +414,8 @@ aclnnStatus aclnnConvTbcBackward(
    <thead>
     <tr>
      <th>Constraint Type</th>
-     <!-- npu="950" id9 -->
-     <th><term>Ascend 950PR&950DT products</term></th>
+     <!-- npu="950,960" id9 -->
+     <th><term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term></th>
      <!-- end id9 -->
      <!-- npu="A3,910b" id10 -->
      <th><term>Atlas A2 products</term>, <term>Atlas A3 products</term></th>

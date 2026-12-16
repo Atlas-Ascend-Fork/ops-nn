@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                     | Support |
 | :------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                   |    √     |
 | <term>Ascend 950PR&950DT products</term>                   |    √     |
 | <term>Atlas A3 products</term>|    √     |
 | <term>Atlas A2 products</term> |    √     |
@@ -69,15 +70,15 @@ English | [简体中文](./README.md)
     - The values of the H and W dimensions must be in the range [1,511].
 * strides
     - The N and C dimensions must be 1.
-    - Ascend 950PR&950DT products: the values of the D, H, and W dimensions must be in the range [1,2147483647].
+    - Ascend 950PR&950DT products and Ascend 960DT products: the values of the D, H, and W dimensions must be in the range [1,2147483647].
     - Atlas A2 products and Atlas A3 products: the values of the H and W dimensions must be in the range [1,63], and the value of the D dimension must be in the range [1,255].
 * pads
     - The padding order is [front, back, top, bottom, left, right].
-    - Ascend 950PR&950DT products: the values of the D, H, and W dimensions must be in the range [0,2147483647].
+    - Ascend 950PR&950DT products and Ascend 960DT products: the values of the D, H, and W dimensions must be in the range [0,2147483647].
     - Atlas A2 products and Atlas A3 products: the values of the D, H, and W dimensions must be in the range [0,255].
 * dilations
     - The N and C dimensions must be 1.
-    - Ascend 950PR&950DT products: the values of the D, H, and W dimensions must be in the range [1,2147483647].
+    - Ascend 950PR&950DT products and Ascend 960DT products: the values of the D, H, and W dimensions must be in the range [1,2147483647].
     - Atlas A2 products and Atlas A3 products: the values of the H, W, and D dimensions must be in the range [1,255].
 * Due to hardware resource limitations, the operator fails to execute in some parameter value combination scenarios. Analyze the log information and troubleshoot the problem. If the problem cannot be solved, click [Link](https://www.hiascend.com/support) to obtain technical support.
 

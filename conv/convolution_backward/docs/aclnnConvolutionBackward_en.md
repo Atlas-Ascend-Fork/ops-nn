@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id12 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id12 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -464,8 +467,8 @@ aclnnStatus aclnnConvolutionBackward(
   <!-- npu="A3,910b,910" id7 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas training products</term>: aclnnConvolutionBackward defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtSetSysParamOpt.
   <!-- end id7 -->
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnConvolutionBackward defaults to a deterministic implementation.
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>: aclnnConvolutionBackward defaults to a deterministic implementation.
   <!-- end id8 -->
 
 <table style="undefined;table-layout: fixed; width: 1400px"><colgroup>
@@ -477,8 +480,8 @@ aclnnStatus aclnnConvolutionBackward(
    <thead>
     <tr>
      <th>Constraint Type</th>
-     <!-- npu="950" id9 -->
-     <th><term>Ascend 950PR&950DT products</term></th>
+     <!-- npu="950,960" id9 -->
+     <th><term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term></th>
      <!-- end id9 -->
      <!-- npu="A3,910b" id10 -->
      <th><term>Atlas A2 products</term>, <term>Atlas A3 products</term></th>
@@ -573,8 +576,6 @@ aclnnStatus aclnnConvolutionBackward(
    <tr>
      <th scope="row">dtype constraint</th>
      <td>        The data types support HIFLOAT8 and FLOAT8_E4M3FN only when transposed=true and outputMask[0]=true.
-     </td>
-     <td>        HIFLOAT8 and FLOAT8_E4M3FN are not supported.
      </td>
      <td>
         HIFLOAT8 and FLOAT8_E4M3FN are not supported.

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                     | Support |
 | :------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                   |    √     |
 | <term>Ascend 950PR&950DT products</term>                   |    √     |
 | <term>Atlas A3 products</term>|    √     |
 | <term>Atlas A2 products</term> |    √     |
@@ -70,18 +71,18 @@ English | [简体中文](./README.md)
     - The value range of the N, C, D, H, and W dimensions must be [1,2147483646].
 * strides
     - The N and C dimensions must be 1.
-    - Ascend 950PR&950DT products: The value range of the D, H, and W dimensions must be [1,2147483646].
+    - Ascend 950PR&950DT products and Ascend 960DT products: The value range of the D, H, and W dimensions must be [1,2147483646].
     - Atlas A2 products and Atlas A3 products: The value range of the H and W dimensions must be [1,63], and the value range of the D dimension must be [1,255].
 * pads
     - The padding order is: [front, back, top, bottom, left, right].
-    - Ascend 950PR&950DT products: The value range of the H, W, and D dimensions must be [0,2147483646].
+    - Ascend 950PR&950DT products and Ascend 960DT products: The value range of the H, W, and D dimensions must be [0,2147483646].
     - Atlas A2 products and Atlas A3 products: The value range of the H, W, and D dimensions must be [0,255].
 * dilations
     - The N and C dimensions must be 1.
-    - Ascend 950PR&950DT products: The value range of the H, W, and D dimensions must be [1,2147483646].
+    - Ascend 950PR&950DT products and Ascend 960DT products: The value range of the H, W, and D dimensions must be [1,2147483646].
     - Atlas A2 products and Atlas A3 products: The value range of the H, W, and D dimensions must be [1,255].
 * output_padding
-    - Only <term>Ascend 950PR&950DT products</term> support non-zero values. Other products support only all-zero values.
+    - Only <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term> support non-zero values. Other products support only all-zero values.
     - The value range of the D, H, and W dimensions must be [0,2147483646].
     - In the transposed convolution scenario, each dimension value of output_padding must be less than the corresponding stride or dilation.
 * Due to hardware resource limits, the operator fails to execute under some parameter value combinations. Analyze and troubleshoot the problem according to the log information. If you cannot resolve the problem, click [Link](https://www.hiascend.com/support) to obtain technical support.

@@ -6,6 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                     | Support |
 | :------------------------------------------------------- | :------: |
+| <term>Ascend 960DT products</term>                   |    √     |
 | <term>Ascend 950PR&950DT products</term>                   |    √     |
 | <term>Atlas A3 products</term>|    √     |
 | <term>Atlas A2 products</term> |    √     |
@@ -73,7 +74,7 @@ English | [简体中文](./README.md)
 | gradWeight | Output | <ul><li>Gradient of the convolution kernel weight tensor $w$ with respect to $L$, which corresponds to $\frac{\partial L}{\partial w}$ in the formula.</li><li>The data format must be the same as that of 'weight'.</li></ul> | FLOAT, FLOAT16, BFLOAT16 | ND, NCL, NCHW, NCDHW |
 | gradBias | Output | <ul><li>Gradient of the bias $b$ with respect to $L$, which corresponds to $\frac{\partial L}{\partial b}$ in the formula.</li><li>The data type is the same as that of 'gradOutput'.</li></ul> | FLOAT, FLOAT16, BFLOAT16 | ND |
 
-* <term>Ascend 950PR&950DT products</term>:
+* <term>Ascend 950PR&950DT products</term>, <term>Ascend 960DT products</term>:
     - Only when transposed=true and output_mask[0]=true, the data types HIFLOAT8 and FLOAT8_E4M3FN are supported.
 * <term>Atlas inference products</term>, <term>Atlas training products</term>:
     - BFLOAT16, HIFLOAT8, and FLOAT8_E4M3FN are not supported.
