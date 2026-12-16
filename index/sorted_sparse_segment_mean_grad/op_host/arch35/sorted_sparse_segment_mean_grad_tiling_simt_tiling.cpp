@@ -23,6 +23,7 @@ const static uint64_t LARGE_INNER_GT_INNER_LT_OUTTER_TILING_KEY = 202;
 const static uint64_t LARGE_INNER_GT_INNER_GT_OUTTER_TILING_KEY = 203;
 const static uint64_t SMALL_INNER_LT_INNER_LT_OUTTER_TILING_KEY = 300;
 const static uint64_t SMALL_INNER_LT_INNER_GT_OUTTER_TILING_KEY = 301;
+const static uint64_t COUNT_INT64_TILING_KEY_OFFSET = 10;
 static constexpr size_t WS_SYS_SIZE = static_cast<size_t>(16 * 1024 * 1024);
 constexpr int32_t DCACHE_SIZE = 128 * 1024;
 constexpr int32_t INNER_POW2_THRESHOLD = 64;
@@ -33,6 +34,8 @@ constexpr int32_t MAX_THREAD_NUM = 512;
 constexpr int32_t MAX_INNER_NUM = 512;
 constexpr int32_t MIN_PER_CORE_INDICES = 0;
 constexpr int64_t MAX_UINT32_NUM = 4294967295;
+constexpr int64_t MAX_INT32_NUM = 2147483647;
+constexpr int64_t SIMPLE_THREAD_LAUNCH_BOUND = 2048;
 constexpr uint32_t REMAIN_UB_SIZE = 33280;
 constexpr int32_t MAX_CORE_NUM = 64;
 
@@ -44,6 +47,10 @@ int64_t SortedSparseSegmentMeanGradSimtTiling::GetUpPow2(int64_t n)
     }
     return res;
 }
+
+static bool IsFitUint32WithStep(int64_t value, int64_t step) { return value + step <= MAX_UINT32_NUM; }
+
+static bool IsFitInt32WithStep(int64_t value, int64_t step) { return value + step <= MAX_INT32_NUM; }
 
 void SortedSparseSegmentMeanGradSimtTiling::CalcSegIndexThreadTiling(int32_t& threadNumX, int32_t& threadNumY,
                                                                      int64_t num)
@@ -140,24 +147,35 @@ ge::graphStatus SortedSparseSegmentMeanGradSimtTiling::DoOpTiling()
 // 当前实现为simt模板，后续如新增simd模板需要在IsCapable进行分支判断
 bool SortedSparseSegmentMeanGradSimtTiling::IsCapable() { return true; }
 
-uint64_t SortedSparseSegmentMeanGradSimtTiling::GetTilingKey() const
+static uint64_t GetSizeTypeTilingKey(bool isSmallInner, bool isInnerFitUint32, bool isOutterFitUint32)
 {
-    if (isSmallInner_) {
-        if (inputData.outterSize < MAX_UINT32_NUM) {
+    if (isSmallInner) {
+        if (isOutterFitUint32) {
             return SMALL_INNER_LT_INNER_LT_OUTTER_TILING_KEY;
         } else {
             return SMALL_INNER_LT_INNER_GT_OUTTER_TILING_KEY;
         }
     }
-    if (inputData.innerSize < MAX_UINT32_NUM && inputData.outterSize < MAX_UINT32_NUM) {
+    if (isInnerFitUint32 && isOutterFitUint32) {
         return LARGE_INNER_LT_INNER_LT_OUTTER_TILING_KEY;
-    } else if (inputData.innerSize < MAX_UINT32_NUM && inputData.outterSize >= MAX_UINT32_NUM) {
+    } else if (isInnerFitUint32 && !isOutterFitUint32) {
         return LARGE_INNER_LT_INNER_GT_OUTTER_TILING_KEY;
-    } else if (inputData.innerSize >= MAX_UINT32_NUM && inputData.outterSize < MAX_UINT32_NUM) {
+    } else if (!isInnerFitUint32 && isOutterFitUint32) {
         return LARGE_INNER_GT_INNER_LT_OUTTER_TILING_KEY;
     } else {
         return LARGE_INNER_GT_INNER_GT_OUTTER_TILING_KEY;
     }
+}
+
+uint64_t SortedSparseSegmentMeanGradSimtTiling::GetTilingKey() const
+{
+    const bool isOutterFitUint32 = IsFitUint32WithStep(inputData.outterSize, needCoreNum_ * SIMPLE_THREAD_LAUNCH_BOUND);
+    const bool isInnerFitUint32 = IsFitUint32WithStep(inputData.innerSize, SIMPLE_THREAD_LAUNCH_BOUND);
+    const int64_t countStep = needCoreNum_ * SIMPLE_THREAD_LAUNCH_BOUND;
+    const bool isCountFitInt32 = IsFitInt32WithStep(inputData.segmentNum, countStep) &&
+                                 IsFitInt32WithStep(inputData.outputDim0, countStep);
+    uint64_t tilingKey = GetSizeTypeTilingKey(isSmallInner_, isInnerFitUint32, isOutterFitUint32);
+    return isCountFitInt32 ? tilingKey : tilingKey + COUNT_INT64_TILING_KEY_OFFSET;
 }
 
 ge::graphStatus SortedSparseSegmentMeanGradSimtTiling::GetWorkspaceSize()
