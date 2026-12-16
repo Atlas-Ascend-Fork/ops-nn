@@ -487,6 +487,7 @@ Q 有 cu 时通过前缀定位。Q 只有 seqUsed 时，B 由其长度确定，�
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
+<!-- npu="950,A3,910b" id7 -->
 <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
 
 ```cpp
@@ -685,3 +686,4 @@ int main(int argc, char**) {
   return correct ? 0 : 1;
 }
 ```
+<!-- end id7 -->

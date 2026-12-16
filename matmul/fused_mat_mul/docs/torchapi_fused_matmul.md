@@ -86,7 +86,9 @@ cann_ops_nn.fused_matmul(
 
 - 所有支持 bias 的融合模式均要求 bias 的 shape 为 (N,) 或 (1, N)，其中 N 为 x2 逻辑 shape 的最后一维。bias 的数据类型必须与矩阵输入一致或为 FLOAT32；传入 bias 时，矩阵乘的 K 轴必须大于 0。
 - GELU（gelu_erf、gelu_tanh）和 Sigmoid（sigmoid）的计算顺序为先计算矩阵乘并加 bias，再逐元素执行激活；未传入 bias 时不加偏置。
-- 当fused_op_type="sigmoid"时，仅支持Ascend 950PR&950DT系列产品，x、x2和输出必须为二维，数据类型必须同为torch.float16或同为torch.bfloat16；x的shape为(M, K)，x2的shape为(K, N)，输出的shape为(M, N)，M、N和K均必须大于0，x3必须为None，alpha和beta只能为None或1。
+<!-- npu="950" id8 -->
+- <term>Ascend 950PR&950DT系列产品</term>：当fused_op_type="sigmoid"时，x、x2和输出必须为二维，数据类型必须同为torch.float16或同为torch.bfloat16；x的shape为(M, K)，x2的shape为(K, N)，输出的shape为(M, N)，M、N和K均必须大于0，x3必须为None，alpha和beta只能为None或1。
+<!-- end id8 -->
 <!-- npu="A3,910b" id7 -->
 - <term>Atlas A2系列产品</term>和<term>Atlas A3系列产品</term>仅支持fused_op_type为"relu"的ND输入。数据类型为float16、bfloat16或float32。float32默认KEEP_DTYPE为真FP32；开启torch.npu.matmul.allow_hf32时走HF32。计算公式为y = relu(x @ x2 + bias)。
 <!-- end id7 -->
@@ -94,9 +96,9 @@ cann_ops_nn.fused_matmul(
 - 该接口当前支持单算子模式调用。
 - x、x2、bias和x3必须是NPU Tensor，可选Tensor可以传入None。
 - x和x2的数据类型必须一致，shape必须满足矩阵乘关系；多维场景下x和x2的batch维度必须一致，不支持batch轴广播，以下relu共享x2场景除外。
-<!-- npu="950" -->
-- 当fused_op_type="relu"时，支持x为3-6维、x不转置且x2的所有batch轴均为1（包括x2为二维）的场景。此时x和x2的维度数可以不同，输出shape按MatMul的batch轴广播规则确定；x的所有batch轴与M轴长度的乘积不能超过INT32_MAX。
-<!-- end -->
+<!-- npu="950" id9 -->
+- <term>Ascend 950PR&950DT系列产品</term>：当fused_op_type="relu"时，支持x为3-6维、x不转置且x2的所有batch轴均为1（包括x2为二维）的场景。此时x和x2的维度数可以不同，输出shape按MatMul的batch轴广播规则确定；x的所有batch轴与M轴长度的乘积不能超过INT32_MAX。
+<!-- end id9 -->
 - 当x为torch.float16或torch.bfloat16时，bias的数据类型必须与x一致或为torch.float32；当x为torch.float32时，bias必须为torch.float32。
 - 当fused_op_type为"add"或"mul"时，x3的数据类型必须与x一致。
 - 当fused_op_type取值为"add"、"mul"时，在BMM（三维）场景下，x3支持2-3维；二维x3可按矩阵广播用于三维输出，三维x3的batch轴需要与y一致或为1。

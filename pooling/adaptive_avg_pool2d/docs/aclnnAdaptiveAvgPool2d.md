@@ -172,7 +172,7 @@ aclnnStatus aclnnAdaptiveAvgPool2d(
       <td>outputSize的维度不等于2。</td>
     </tr>
     <tr>
-      <td>仅<term>Ascend 950PR&950DT系列产品</term>：self或out的shape的除第一维度以外不大于0。</td>
+      <td>self或out的shape的除第一维度以外不大于0。</td>
     </tr>
     <tr>
       <td>self和out维度不一致。</td>
@@ -182,6 +182,10 @@ aclnnStatus aclnnAdaptiveAvgPool2d(
     </tr>
   </tbody>
   </table>
+
+<!-- npu="950" id9 -->
+- <term>Ascend 950PR&950DT系列产品</term>：self或out的shape除第一维度以外不大于0时触发该错误。
+<!-- end id9 -->
 
 ## aclnnAdaptiveAvgPool2d
 

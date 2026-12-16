@@ -391,8 +391,6 @@ aclnnStatus aclnnWeightQuantBatchMatmulV2(
 </details>
 <!-- end id10 -->
 
-<a id="Atlas推理系列产品"></a>
-
 <!-- npu="310p" id11 -->
 <details>
 <summary><term>Atlas推理系列产品</term></summary>
@@ -421,8 +419,6 @@ aclnnStatus aclnnWeightQuantBatchMatmulV2(
 
 </details>
 <!-- end id11 -->
-
-<a id="ascend_950pr_ascend950dt"></a>
 
 <!-- npu="950" id12 -->
 <details>

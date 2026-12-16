@@ -227,7 +227,7 @@ aclnnStatus aclnnBroadcastGradientArgs(
       <td>y1或y2的容量小于max(x1长度, x2长度)，可能导致kernel写入越界。</td>
     </tr>
     <tr>
-      <td>当前设备不是Ascend 950PR&950DT系列产品，算子不支持该架构。</td>
+      <td>当前设备不支持该算子架构。</td>
     </tr>
   </tbody>
   </table>
@@ -280,7 +280,9 @@ aclnnStatus aclnnBroadcastGradientArgs(
 - 确定性计算：
   - aclnnBroadcastGradientArgs默认确定性实现。
 
-- 仅支持<term>Ascend 950PR&950DT系列产品</term>，不支持其他架构。
+<!-- npu="950" id7 -->
+- <term>Ascend 950PR&950DT系列产品</term>：仅支持该产品架构，不支持其他架构。
+<!-- end id7 -->
 - 输入x1和x2需满足广播规则：对应维度要么相等，要么至少一个为1。
 - y1和y2为动态shape输出，输出内存需按max(x1长度, x2长度)预分配，实际输出元素数可能小于此值，执行完成后需通过aclGetViewShape获取实际输出shape。
 - y1和y2不支持非连续Tensor。

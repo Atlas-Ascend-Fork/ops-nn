@@ -397,144 +397,79 @@ aclnnStatus aclnnConvTbcBackward(
   - <term>Ascend 950PR&950DT系列产品</term>：aclnnConvTbcBackward默认确定性实现。
   <!-- end id8 -->
 
-<table style="undefined;table-layout: fixed; width: 1400px"><colgroup>
-  <col style="width: 150px">
-  <col style="width: 440px">
-  <col style="width: 410px">
-  <col style="width: 400px">
-    </colgroup>
-   <thead>
-    <tr>
-     <th>约束类型</th>
-     <!-- npu="950" id9 -->
-     <th><term>Ascend 950PR&950DT系列产品</term></th>
-     <!-- end id9 -->
-     <!-- npu="A3,910b" id10 -->
-     <th><term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term></th>
-     <!-- end id10 -->
-     <!-- npu="910" id11 -->
-     <th><term>Atlas训练系列产品</term></th>
-    <!-- end id11 -->
-   </tr>
-   </thead>
-   <tbody>
-   <tr>
-     <th scope="row">self约束</th>
-     <td>
-      <ul>
-        <li>支持空Tensor。</li>
-        <li>T<sub>out</sub>、B、C<sub>out</sub> 均需大于等于0。</li>
-        <li>非空时需满足 T<sub>out</sub> = T<sub>in</sub> + 2 × pad - K + 1，且 self 的 B、C<sub>out</sub> 分别与 input 的 B、weight 的 C<sub>out</sub> 一致。</li>
-      </ul>
-     </td>
-     <td colspan="2">
-        <ul>
-          <li>支持空Tensor。</li>
-          <li>T<sub>out</sub>、B、C<sub>out</sub> 均需大于等于0。</li>
-          <li>非空时需满足 T<sub>out</sub> = T<sub>in</sub> + 2 × pad - K + 1，且 self 的 B、C<sub>out</sub> 分别与 input 的 B、weight 的 C<sub>out</sub> 一致。</li>
-        </ul>
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">input约束</th>
-     <td>
-      <ul>
-        <li>支持空Tensor。</li>
-        <li>T<sub>in</sub>、B、C<sub>in</sub> 均需大于等于0。</li>
-        <li>C<sub>in</sub> 必须等于 weight 的第二维。</li>
-      </ul>
-      </td>
-     <td>
-        <ul>
-          <li>支持空Tensor。</li>
-          <li>T<sub>in</sub>、B、C<sub>in</sub> 均需大于等于0。</li>
-          <li>C<sub>in</sub> 必须等于 weight 的第二维。</li>
-          <li>input 数据类型不支持HIFLOAT8。</li>
-        </ul>
-     </td>
-     <td>
-        <ul>
-          <li>支持空Tensor。</li>
-          <li>T<sub>in</sub>、B、C<sub>in</sub> 均需大于等于0。</li>
-          <li>C<sub>in</sub> 必须等于 weight 的第二维。</li>
-          <li>input 数据类型不支持BFLOAT16、HIFLOAT8。</li>
-        </ul>
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">weight约束</th>
-     <td>
-        <ul>
-          <li>支持空Tensor。</li>
-          <li>K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0。</li>
-          <li>C<sub>in</sub> 必须等于 input 的第三维，C<sub>out</sub> 必须等于 bias 和 self 的最后一维。</li>
-          <li>非空Tensor时，K 的大小应在 [1,255] 的范围内。</li>
-        </ul>
-     </td>
-     <td>
-        <ul>
-          <li>支持空Tensor。</li>
-          <li>K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0。</li>
-          <li>C<sub>in</sub> 必须等于 input 的第三维，C<sub>out</sub> 必须等于 bias 和 self 的最后一维。</li>
-          <li>weight 数据类型不支持HIFLOAT8。</li>
-        </ul>
-     </td>
-     <td>
-        <ul>
-          <li>支持空Tensor。</li>
-          <li>K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0。</li>
-          <li>C<sub>in</sub> 必须等于 input 的第三维，C<sub>out</sub> 必须等于 bias 和 self 的最后一维。</li>
-          <li>weight 数据类型不支持BFLOAT16、HIFLOAT8。</li>
-        </ul>
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">dtype约束</th>
-     <td>
-        只有在gradWeight参数中，才支持HIFLOAT8、FLOAT8_E4M3FN，在其他参数中不支持HIFLOAT8、FLOAT8_E4M3FN。
-     </td>
-     <td>
-        不支持HIFLOAT8、FLOAT8_E4M3FN。
-     </td>
-     <td>
-        不支持BFLOAT16、HIFLOAT8、FLOAT8_E4M3FN。
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">cubeMathType说明</th>
-     <td>
-        <ul>
-        <li>枚举值为1：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。</li>
-        <li>枚举值为2：当输入是BFLOAT16时不支持该选项。当输入为其他数据类型时不做处理。</li>
-        <li>枚举值为3：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。</li>
-        </ul>
-     </td>
-     <td>
-        <ul><li>枚举值为0：保持输入的数据类型进行计算。</li>
-        <li>枚举值为1：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。</li>
-        <li>枚举值为2：输入为FLOAT或BFLOAT16时转换为FLOAT16计算，输出数据类型保持不变。</li>
-        <li>枚举值为3：当输入是FLOAT，转换为HFLOAT32计算；FLOAT16或BFLOAT16输入不进行HF32转换。</li>
-        <li>上述精度转换针对卷积Cube实现。内部因shape或资源限制转为MatMul实现时，按矩阵乘路径的数据类型规则计算，例如cubeMathType为2时的BFLOAT16输入不转换；转为Vector计算路径时，不执行FP16或HF32转换，按输入数据类型计算。</li>
-        </ul>
-     </td>
-     <td>
-        <ul><li>枚举值为0：当输入是FLOAT，Cube计算单元暂不支持，取0时会报错。</li>
-        <li>枚举值为1：当输入是FLOAT，转换为FLOAT16计算。当输入为其他数据类型时不做处理。</li>
-        <li>枚举值为2：当输入是BFLOAT16不支持该选项。</li>
-        <li>枚举值为3：暂时不支持。</li>
-        </ul>
-     </td>
-   </tr>
-   <tr>
-     <th scope="row">其他约束</th>
-     <td>
-        <ul>padding区域梯度的计算行为取决于输入shape，根据算子优化策略的不同，padding区域梯度可能直接置0。</ul>
-     </td>
-     <td>-</td>
-     <td>-</td>
-   </tr>
-   </tbody>
-</table>
+<!-- npu="950" id9 -->
+- Ascend 950PR&950DT系列产品支持的约束类型如下：
+  - self约束：
+    - 支持空Tensor。
+    - T<sub>out</sub>、B、C<sub>out</sub> 均需大于等于0。
+    - 非空时需满足 T<sub>out</sub> = T<sub>in</sub> + 2 × pad - K + 1，且 self 的 B、C<sub>out</sub> 分别与 input 的 B、weight 的 C<sub>out</sub> 一致。
+  - input约束：
+    - 支持空Tensor。
+    - T<sub>in</sub>、B、C<sub>in</sub> 均需大于等于0。
+    - C<sub>in</sub> 必须等于 weight 的第二维。
+  - weight约束：
+    - 支持空Tensor。
+    - K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0。
+    - C<sub>in</sub> 必须等于 input 的第三维，C<sub>out</sub> 必须等于 bias 和 self 的最后一维。
+    - 非空Tensor时，K 的大小应在 [1,255] 的范围内。
+  - dtype约束：
+    - 只有在gradWeight参数中，才支持HIFLOAT8、FLOAT8_E4M3FN，在其他参数中不支持HIFLOAT8、FLOAT8_E4M3FN。
+  - cubeMathType说明：
+    - 枚举值为1：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。
+    - 枚举值为2：当输入是BFLOAT16时不支持该选项。当输入为其他数据类型时不做处理。
+    - 枚举值为3：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。
+  - 其他约束：
+    - padding区域梯度的计算行为取决于输入shape，根据算子优化策略的不同，padding区域梯度可能直接置0。
+<!-- end id9 -->
+<!-- npu="A3,910b" id10 -->
+- Atlas A2系列产品、Atlas A3系列产品支持的约束类型如下：
+  - self约束：
+    - 支持空Tensor。
+    - T<sub>out</sub>、B、C<sub>out</sub> 均需大于等于0。
+    - 非空时需满足 T<sub>out</sub> = T<sub>in</sub> + 2 × pad - K + 1，且 self 的 B、C<sub>out</sub> 分别与 input 的 B、weight 的 C<sub>out</sub> 一致。
+  - input约束：
+    - 支持空Tensor。
+    - T<sub>in</sub>、B、C<sub>in</sub> 均需大于等于0。
+    - C<sub>in</sub> 必须等于 weight 的第二维。
+    - input 数据类型不支持HIFLOAT8。
+  - weight约束：
+    - 支持空Tensor。
+    - K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0。
+    - C<sub>in</sub> 必须等于 input 的第三维，C<sub>out</sub> 必须等于 bias 和 self 的最后一维。
+    - weight 数据类型不支持HIFLOAT8。
+  - dtype约束：
+    - 不支持HIFLOAT8、FLOAT8_E4M3FN。
+  - cubeMathType说明：
+    - 枚举值为0：保持输入的数据类型进行计算。
+    - 枚举值为1：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。
+    - 枚举值为2：输入为FLOAT或BFLOAT16时转换为FLOAT16计算，输出数据类型保持不变。
+    - 枚举值为3：当输入是FLOAT，转换为HFLOAT32计算；FLOAT16或BFLOAT16输入不进行HF32转换。
+    - 上述精度转换针对卷积Cube实现。内部因shape或资源限制转为MatMul实现时，按矩阵乘路径的数据类型规则计算，例如cubeMathType为2时的BFLOAT16输入不转换；转为Vector计算路径时，不执行FP16或HF32转换，按输入数据类型计算。
+<!-- end id10 -->
+<!-- npu="910" id11 -->
+- Atlas训练系列产品支持的约束类型如下：
+  - self约束：
+    - 支持空Tensor。
+    - T<sub>out</sub>、B、C<sub>out</sub> 均需大于等于0。
+    - 非空时需满足 T<sub>out</sub> = T<sub>in</sub> + 2 × pad - K + 1，且 self 的 B、C<sub>out</sub> 分别与 input 的 B、weight 的 C<sub>out</sub> 一致。
+  - input约束：
+    - 支持空Tensor。
+    - T<sub>in</sub>、B、C<sub>in</sub> 均需大于等于0。
+    - C<sub>in</sub> 必须等于 weight 的第二维。
+    - input 数据类型不支持BFLOAT16、HIFLOAT8。
+  - weight约束：
+    - 支持空Tensor。
+    - K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0。
+    - C<sub>in</sub> 必须等于 input 的第三维，C<sub>out</sub> 必须等于 bias 和 self 的最后一维。
+    - weight 数据类型不支持BFLOAT16、HIFLOAT8。
+  - dtype约束：
+    - 不支持BFLOAT16、HIFLOAT8、FLOAT8_E4M3FN。
+  - cubeMathType说明：
+    - 枚举值为0：当输入是FLOAT，Cube计算单元暂不支持，取0时会报错。
+    - 枚举值为1：当输入是FLOAT，转换为FLOAT16计算。当输入为其他数据类型时不做处理。
+    - 枚举值为2：当输入是BFLOAT16不支持该选项。
+    - 枚举值为3：暂时不支持。
+<!-- end id11 -->
 
 ## 调用示例
 
