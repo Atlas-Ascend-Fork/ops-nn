@@ -1,11 +1,11 @@
 # aclnnAdaLayerNormBackward
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T19:27:56.170Z -->
+<!-- md-trans-meta sourceCommit=3a9070814b82f4511ea412d978c3a5bdf1d02282 translatedAt=2026-12-16T03:43:19.395Z -->
 
 ## Applicable Products
 
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Not supported
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3 products</term>: Supported
