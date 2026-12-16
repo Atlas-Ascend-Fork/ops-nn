@@ -61,10 +61,12 @@ def merge_json_files(config_path):
             raise RuntimeError(
                 f"in dir:{config_path} have different op config [{op_type} vs {other_op_type}]."
             )
-        if "op_list" in data:
-            op_list = data["op_list"]
-            if op_list:
-                merged_data["op_list"].extend(op_list)
+        op_list = data.get("op_list", [])
+        if not isinstance(op_list, list) or not all(
+            isinstance(item, dict) for item in op_list
+        ):
+            raise ValueError(f"{file}: op_list must be an array of objects")
+        merged_data["op_list"].extend(op_list)
 
     write_json_file(result_file, merged_data)
 

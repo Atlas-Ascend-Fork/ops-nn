@@ -58,6 +58,20 @@ class TestMergeConfigPaths(unittest.TestCase):
         self._run(str(self.config) + os.sep)
         self._check_output()
 
+    def test_malformed_op_list_does_not_replace_last_good_output(self):
+        self._run("op")
+        for invalid in ({"bin_filename": "bad"}, "bad", [None], ["bad"], False):
+            with self.subTest(op_list=invalid):
+                (self.config / "part1.json").write_text(
+                    json.dumps({"op_type": "Example", "op_list": invalid}),
+                    encoding="utf-8",
+                )
+                result = self._invoke("op")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("part1.json", result.stderr)
+                self.assertIn("op_list", result.stderr)
+                self._check_output()
+
     def test_conflicting_operator_types_still_fail(self):
         (self.config / "part1.json").write_text(
             '{"op_type": "Different", "op_list": []}', encoding="utf-8"
