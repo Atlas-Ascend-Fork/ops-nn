@@ -122,7 +122,7 @@ aclnnStatus aclnnMatmulWeightNz(
         <td>如果输入的数据类型存在互推导关系，该参数默认对互推导后的数据类型进行处理。支持的枚举值如下：<ul>
           <li>0：KEEP_DTYPE，保持输入的数据类型进行计算。</li>
           <li>1：ALLOW_FP32_DOWN_PRECISION，支持将输入数据降精度计算，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。</li>
-          <li>2：USE_FP16，支持将输入降精度至FLOAT16计算，当输入数据类型为BFLOAT16时不支持该选项。</li>
+          <li>2：USE_FP16，支持将输入降精度至FLOAT16计算，当输入数据类型为BFLOAT16时该选项不生效，仍按KEEP_DTYPE处理。</li>
           <li>3：USE_HF32，支持将输入降精度至数据类型HFLOAT32计算，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不支持该选项。</li>
           <li>4：USE_FP32_ADD，支持使用高精度方式进行计算。</li></ul>
         </td>
@@ -268,8 +268,15 @@ aclnnStatus aclnnMatmulWeightNz(
 <!-- npu="950" id10 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
   - 当self和mat2的数据类型同为FLOAT16或同为BFLOAT16，且out的数据类型为FLOAT32时，乘加结果使用FLOAT32累加，并将最终结果以FLOAT32写入out。
+  - 当self和mat2的数据类型同为FLOAT16、out的数据类型为FLOAT32，且cubeMathType为2（USE_FP16）时，乘加结果仍使用FLOAT32累加，但最终结果先按FLOAT16舍入，再扩展为FLOAT32写入out。
 
 <!-- end id10 -->
+<!-- npu="A3,910b" id16 -->
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
+  - 当self和mat2的数据类型同为FLOAT16或同为BFLOAT16，且out的数据类型为FLOAT32时，乘加结果使用FLOAT32累加，并将最终结果以FLOAT32写入out。
+  - 当self和mat2的数据类型同为FLOAT16、out的数据类型为FLOAT32，且cubeMathType为2（USE_FP16）时，乘加结果仍使用FLOAT32累加，但最终结果先按FLOAT16舍入，再扩展为FLOAT32写入out。当self和mat2同为BFLOAT16时，cubeMathType为2（USE_FP16）不生效，仍按上一条以FLOAT32写入out。
+
+<!-- end id16 -->
 - 计算一致性说明：
 
   <!-- npu="910,310p" id11 -->

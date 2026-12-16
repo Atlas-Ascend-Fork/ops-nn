@@ -124,7 +124,7 @@ aclnnStatus aclnnMatmulWeightNz(
         <td>If the input data types have a deduction relationship, this parameter processes the mutually derived data type by default. The supported enumeration values are as follows:<ul>
           <li>0: KEEP_DTYPE, which keeps the input data type for computation.</li>
           <li>1: ALLOW_FP32_DOWN_PRECISION, which supports downgrading the input data precision for computation. When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of another data type, no processing is performed.</li>
-          <li>2: USE_FP16, which supports downgrading the input precision to FLOAT16 for computation. This option is not supported when the input data type is BFLOAT16.</li>
+          <li>2: USE_FP16, which supports downgrading the input precision to FLOAT16 for computation. When the input data type is BFLOAT16, this option does not take effect, and the computation is still performed in KEEP_DTYPE mode.</li>
           <li>3: USE_HF32, which supports downgrading the input to data type HFLOAT32 for computation. When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. This option is not supported when the input is of another data type.</li>
           <li>4: USE_FP32_ADD, which supports computation in high precision.</li></ul>
         </td>
@@ -271,8 +271,15 @@ aclnnStatus aclnnMatmulWeightNz(
 <!-- npu="950" id10 -->
 - <term>Ascend 950PR&950DT products</term>:
   - When the data types of self and mat2 are both FLOAT16 or both BFLOAT16, and the data type of out is FLOAT32, the multiply-add result is accumulated in FLOAT32, and the final result is written to out in FLOAT32.
+  - When the data types of self and mat2 are both FLOAT16, the data type of out is FLOAT32, and cubeMathType is 2 (USE_FP16), the multiply-add result is still accumulated in FLOAT32, but the final result is first rounded to FLOAT16 and then extended to FLOAT32 before being written to out.
 
 <!-- end id10 -->
+<!-- npu="A3,910b" id16 -->
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
+  - When the data types of self and mat2 are both FLOAT16 or both BFLOAT16, and the data type of out is FLOAT32, the multiply-add result is accumulated in FLOAT32, and the final result is written to out in FLOAT32.
+  - When the data types of self and mat2 are both FLOAT16, the data type of out is FLOAT32, and cubeMathType is 2 (USE_FP16), the multiply-add result is still accumulated in FLOAT32, but the final result is first rounded to FLOAT16 and then extended to FLOAT32 before being written to out. When the data types of self and mat2 are both BFLOAT16, cubeMathType 2 (USE_FP16) does not take effect, and the final result is still written to out in FLOAT32 as described above.
+
+<!-- end id16 -->
 - Computation consistency description
 
   <!-- npu="910,310p" id11 -->
