@@ -676,6 +676,9 @@ bool Gatherv2TilingBase::IsLastGatherAndFullLoad()
 
 bool Gatherv2TilingBase::IsGaAllLoad()
 {
+    if (isAscend96_ && batchSize_ == 1 && outerSize_ == 1) {
+        return false;
+    }
     int64_t ubBlockSize = static_cast<int64_t>(Ops::Base::GetUbBlockSize(context_));
     int64_t indicesDtypeSize = ge::GetSizeByDataType(indicesDtype_);
     int64_t aSize = innerSize_ * improveDtypeSize_;
@@ -1045,6 +1048,13 @@ ge::graphStatus Gatherv2TilingBase::GaAllLoadTiling()
     ubSize_ -= HELP_BUFFER_SIZE;
     int64_t minIndicesSize = std::min(gatherSize_, static_cast<int64_t>(MIN_INDICES_UB_SIZE / indicesDtypeSize));
     int64_t maxGaNumLoad = (ubSize_ - NUM_FOUR * MIN_OUT_UB_SIZE - minIndicesSize * indicesDtypeSize) / gaSizeInUb;
+    // 保底批量路径：cap 每核 ga 块数，确保 isAllLoadX 下 yBufferSize >= aSizeAligned * gaNumPro，
+    // 即 kernel 侧 indicesNumToDealWithGa >= 1，避免大 UB 平台 gaNumPro 过大掉入逐块低效路径
+    int64_t maxGaNumForBatch = (ubSize_ - NUM_FOUR * MIN_OUT_UB_SIZE - minIndicesSize * indicesDtypeSize) /
+                               (aSizeAligned * (gSize + NUM_THREE));
+    if (maxGaNumForBatch > 0) {
+        maxGaNumLoad = std::min(maxGaNumLoad, maxGaNumForBatch);
+    }
 
     // 先分核再分Ub
     int64_t pOuter = std::min(CeilDiv(pSize, maxGaNumLoad), totalCoreNum);
