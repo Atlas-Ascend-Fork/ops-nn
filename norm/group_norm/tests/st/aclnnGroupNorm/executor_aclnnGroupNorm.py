@@ -11,12 +11,10 @@
 # ----------------------------------------------------------------------------
 
 import torch
-import numpy as np
 from atk.configs.dataset_config import InputDataset
 from atk.configs.results_config import TaskResult
 from atk.tasks.api_execute import register
 from atk.tasks.api_execute.base_api import BaseApi
-from atk.tasks.dataset.base_dataset import OpsDataset
 
 
 @register("ascend_function_group_norm")
@@ -36,8 +34,14 @@ class MethodTorchGroupNormApi(BaseApi):
         HW = input_data.kwargs["HW"]
 
         device = "cpu"
-        output = torch.ops.aten.native_group_norm(x.to(device).to(torch.float64),
-                                                gamma.to(device).to(torch.float64), 
-                                                beta.to(device).to(torch.float64),
-                                                N, C, HW, group, eps)
+        output = torch.ops.aten.native_group_norm(
+            x.to(device).to(torch.float64),
+            gamma.to(device).to(torch.float64),
+            beta.to(device).to(torch.float64),
+            N,
+            C,
+            HW,
+            group,
+            eps,
+        )
         return output[0].to(dtype), output[1].to(dtype), output[2].to(dtype)

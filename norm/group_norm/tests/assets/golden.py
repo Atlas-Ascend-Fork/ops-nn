@@ -25,7 +25,7 @@ __spec__ = {
 
 
 def group_norm_golden(x, gamma, beta, *, num_groups, eps=1e-4, **kwargs):
-    """910B-compatible GroupNorm reference using FP32 population statistics."""
+    """910B-compatible GroupNorm reference using FP64 population statistics."""
     del kwargs
     output_dtype = x.dtype
     batch = x.shape[0]
@@ -41,22 +41,22 @@ def group_norm_golden(x, gamma, beta, *, num_groups, eps=1e-4, **kwargs):
         stats = np.empty(group_shape, dtype=output_dtype)
         return [y, stats, stats.copy()]
 
-    x_fp32 = x.astype(np.float32)
-    grouped = x_fp32.reshape(batch, num_groups, -1)
-    mean_fp32 = np.mean(grouped, axis=2)
-    variance_fp32 = np.mean(np.square(grouped - mean_fp32[..., None]), axis=2)
-    rstd_fp32 = np.reciprocal(np.sqrt(variance_fp32 + np.float32(eps)))
+    x_fp64 = x.astype(np.float64)
+    grouped = x_fp64.reshape(batch, num_groups, -1)
+    mean_fp64 = np.mean(grouped, axis=2)
+    variance_fp64 = np.mean(np.square(grouped - mean_fp64[..., None]), axis=2)
+    rstd_fp64 = np.reciprocal(np.sqrt(variance_fp64 + np.float64(eps)))
 
-    normalized = ((grouped - mean_fp32[..., None]) * rstd_fp32[..., None]).reshape(
+    normalized = ((grouped - mean_fp64[..., None]) * rstd_fp64[..., None]).reshape(
         x.shape
     )
     broadcast_shape = (1, channel) + (1,) * (x.ndim - 2)
-    y_fp32 = normalized * gamma.astype(np.float32).reshape(broadcast_shape)
-    y_fp32 += beta.astype(np.float32).reshape(broadcast_shape)
+    y_fp64 = normalized * gamma.astype(np.float32).reshape(broadcast_shape)
+    y_fp64 += beta.astype(np.float32).reshape(broadcast_shape)
     return [
-        y_fp32.astype(output_dtype),
-        mean_fp32.astype(output_dtype),
-        variance_fp32.astype(output_dtype),
+        y_fp64.astype(output_dtype),
+        mean_fp64.astype(output_dtype),
+        variance_fp64.astype(output_dtype),
     ]
 
 
@@ -70,8 +70,6 @@ def aclnn_group_norm_golden(x, gamma, beta, *, num_groups, eps=1e-4, **kwargs):
 
     if x.size == 0:
         # aclnn 空Tensor语义：meanOut 填充 0、rstdOut 填充 NaN（N=0 时输出为空）。
-        if channel == 0:
-            raise ValueError("empty x is supported only when C is greater than 0")
         y = np.empty_like(x)
         if batch == 0:
             mean = np.empty(group_shape, dtype=output_dtype)
@@ -81,25 +79,25 @@ def aclnn_group_norm_golden(x, gamma, beta, *, num_groups, eps=1e-4, **kwargs):
             rstd = np.full(group_shape, np.nan, dtype=output_dtype)
         return [y, mean, rstd]
 
-    x_fp32 = x.astype(np.float32)
-    grouped = x_fp32.reshape(batch, num_groups, -1)
-    mean_fp32 = np.mean(grouped, axis=2)
-    variance_fp32 = np.mean(np.square(grouped - mean_fp32[..., None]), axis=2)
-    rstd_fp32 = np.reciprocal(np.sqrt(variance_fp32 + np.float32(eps)))
+    x_fp64 = x.astype(np.float64)
+    grouped = x_fp64.reshape(batch, num_groups, -1)
+    mean_fp64 = np.mean(grouped, axis=2)
+    variance_fp64 = np.mean(np.square(grouped - mean_fp64[..., None]), axis=2)
+    rstd_fp64 = np.reciprocal(np.sqrt(variance_fp64 + np.float64(eps)))
 
-    normalized = ((grouped - mean_fp32[..., None]) * rstd_fp32[..., None]).reshape(
+    normalized = ((grouped - mean_fp64[..., None]) * rstd_fp64[..., None]).reshape(
         x.shape
     )
     broadcast_shape = (1, channel) + (1,) * (x.ndim - 2)
-    y_fp32 = normalized
+    y_fp64 = normalized
     if gamma is not None:
-        y_fp32 = y_fp32 * gamma.astype(np.float32).reshape(broadcast_shape)
+        y_fp64 = y_fp64 * gamma.astype(np.float32).reshape(broadcast_shape)
     if beta is not None:
-        y_fp32 += beta.astype(np.float32).reshape(broadcast_shape)
+        y_fp64 += beta.astype(np.float32).reshape(broadcast_shape)
     return [
-        y_fp32.astype(output_dtype),
-        mean_fp32.astype(output_dtype),
-        rstd_fp32.astype(output_dtype),
+        y_fp64.astype(output_dtype),
+        mean_fp64.astype(output_dtype),
+        rstd_fp64.astype(output_dtype),
     ]
 
 
@@ -108,18 +106,18 @@ def _torch_group_norm_third_party(x, gamma, beta, *, num_groups, eps=1e-4, **kwa
     del kwargs
     import torch
 
-    x_t = torch.as_tensor(x)
-    gamma_t = torch.as_tensor(gamma)
-    beta_t = torch.as_tensor(beta)
+    x_t = torch.as_tensor(x).detach().to("cpu")
+    gamma_t = torch.as_tensor(gamma).detach().to("cpu")
+    beta_t = torch.as_tensor(beta).detach().to("cpu")
     batch, channel = x_t.shape[0], x_t.shape[1]
-    grouped = x_t.to(torch.float32).reshape(batch, num_groups, -1)
+    grouped = x_t.to(torch.float64).reshape(batch, num_groups, -1)
     mean = grouped.mean(dim=-1)
     variance = (grouped - mean[..., None]).pow(2).mean(dim=-1)
     rstd = torch.rsqrt(variance + eps)
     normalized = ((grouped - mean[..., None]) * rstd[..., None]).reshape(x_t.shape)
     broadcast_shape = (1, channel) + (1,) * (x_t.dim() - 2)
-    y = normalized * gamma_t.to(torch.float32).reshape(broadcast_shape)
-    y = y + beta_t.to(torch.float32).reshape(broadcast_shape)
+    y = normalized * gamma_t.to(torch.float64).reshape(broadcast_shape)
+    y = y + beta_t.to(torch.float64).reshape(broadcast_shape)
     return [y.to(x_t.dtype), mean.to(x_t.dtype), variance.to(x_t.dtype)]
 
 
@@ -128,9 +126,17 @@ def _aten_group_norm_third_party(x, gamma, beta, *, num_groups, eps=1e-4, **kwar
     del kwargs
     import torch
 
-    x_t = torch.as_tensor(x).to(torch.float64)
-    gamma_t = None if gamma is None else torch.as_tensor(gamma).to(torch.float64)
-    beta_t = None if beta is None else torch.as_tensor(beta).to(torch.float64)
+    x_t = torch.as_tensor(x).detach().to("cpu").to(torch.float64)
+    gamma_t = (
+        None
+        if gamma is None
+        else torch.as_tensor(gamma).detach().to("cpu").to(torch.float64)
+    )
+    beta_t = (
+        None
+        if beta is None
+        else torch.as_tensor(beta).detach().to("cpu").to(torch.float64)
+    )
     batch, channel = x_t.shape[0], x_t.shape[1]
     hxw = 1
     for dim in x_t.shape[2:]:
@@ -193,23 +199,26 @@ class AclnnGroupNormTestSpec:
             raise ValueError("N, C and HxW must match self")
         dtype = self.dtype
         stats_shape = (N, group)
-        if self.numel() == 0:
+        # Golden calculations run on CPU because torch_npu does not support FP64 tensors.
+        # Keep the input dtype for returned values while using FP64 for stable statistics.
+        self_cpu = self.detach().to("cpu")
+        if self_cpu.numel() == 0:
             return [
-                self.clone(),
-                torch.zeros(stats_shape, dtype=dtype, device=self.device),
-                torch.full(stats_shape, float("nan"), dtype=dtype, device=self.device),
+                self_cpu.clone(),
+                torch.zeros(stats_shape, dtype=dtype, device="cpu"),
+                torch.full(stats_shape, float("nan"), dtype=dtype, device="cpu"),
             ]
-        compute_dtype = torch.float64 if dtype == torch.float64 else torch.float32
-        grouped = self.to(compute_dtype).reshape(N, group, -1)
+        compute_dtype = torch.float64
+        grouped = self_cpu.to(compute_dtype).reshape(N, group, -1)
         mean = grouped.mean(dim=-1)
         variance = (grouped - mean[..., None]).square().mean(dim=-1)
         rstd = torch.rsqrt(variance + eps)
         y = ((grouped - mean[..., None]) * rstd[..., None]).reshape(self.shape)
         affine_shape = (1, C) + (1,) * (self.ndim - 2)
         if gamma is not None:
-            y = y * gamma.to(compute_dtype).reshape(affine_shape)
+            y = y * gamma.detach().to("cpu").to(compute_dtype).reshape(affine_shape)
         if beta is not None:
-            y = y + beta.to(compute_dtype).reshape(affine_shape)
+            y = y + beta.detach().to("cpu").to(compute_dtype).reshape(affine_shape)
         return [y.to(dtype), mean.to(dtype), rstd.to(dtype)]
 
     # 三方标杆：torch aten.native_group_norm（与本仓 ATK executor 同源参考），
@@ -235,20 +244,21 @@ class TorchGroupNormTestSpec:
         del kwargs
         import torch
 
-        # 独立参考实现：FP32 总体统计量的手写计算，不调用被测公开通路
+        # 独立参考实现：FP64 累加防止有限FP32输入在求和/平方时溢出，不调用被测公开通路
         # torch.nn.functional.group_norm，保证 E2E 参考独立性。
-        channel = input.shape[1]
-        grouped = input.to(torch.float32).unflatten(1, (num_groups, -1)).flatten(2)
+        input_cpu = input.detach().to("cpu")
+        channel = input_cpu.shape[1]
+        grouped = input_cpu.to(torch.float64).unflatten(1, (num_groups, -1)).flatten(2)
         mean = grouped.mean(dim=-1, keepdim=True)
         variance = (grouped - mean).pow(2).mean(dim=-1, keepdim=True)
         normalized = (grouped - mean) * torch.rsqrt(variance + eps)
         y = normalized.reshape(input.shape)
         broadcast_shape = (1, channel) + (1,) * (input.dim() - 2)
         if weight is not None:
-            y = y * weight.to(torch.float32).reshape(broadcast_shape)
+            y = y * weight.detach().to("cpu").to(torch.float64).reshape(broadcast_shape)
         if bias is not None:
-            y = y + bias.to(torch.float32).reshape(broadcast_shape)
-        return [y.to(input.dtype)]
+            y = y + bias.detach().to("cpu").to(torch.float64).reshape(broadcast_shape)
+        return [y.to(input_cpu.dtype)]
 
     # 三方标杆：公开 torch CPU 通路（cross_check 时的第三方对照实现）。
     third_party = {"torch": "torch.nn.functional.group_norm"}

@@ -54,6 +54,44 @@ class GroupNormGoldenTest(unittest.TestCase):
         self.assertTrue(torch.equal(mean, torch.zeros_like(mean)))
         self.assertTrue(torch.isnan(rstd).all())
 
+    def test_numpy_aclnn_empty_channels(self):
+        import numpy as np
+
+        x = np.empty((2, 0, 4), dtype=np.float32)
+        y, mean, rstd = golden.aclnn_group_norm_golden(x, None, None, num_groups=2)
+        self.assertEqual(y.shape, x.shape)
+        np.testing.assert_array_equal(mean, np.zeros((2, 2), dtype=np.float32))
+        self.assertTrue(np.isnan(rstd).all())
+
+    def test_aclnn_invalid_metadata_is_rejected(self):
+        x = torch.ones((2, 4, 4))
+        for n, c, hw, group in [(2, 4, 4, 0), (2, 4, 4, 3), (1, 4, 4, 2), (2, 4, 5, 2)]:
+            with self.subTest(N=n, C=c, HxW=hw, group=group):
+                with self.assertRaises(ValueError):
+                    golden.AclnnGroupNormTestSpec.golden(
+                        x, None, None, n, c, hw, group, 1e-4
+                    )
+
+    def test_large_constant_has_finite_statistics(self):
+        import numpy as np
+
+        x = np.full((1, 2), 3e38, dtype=np.float32)
+        w = np.ones((2,), dtype=np.float32)
+        b = np.full((2,), 0.5, dtype=np.float32)
+        y, mean, variance = golden.group_norm_golden(x, w, b, num_groups=1)
+        np.testing.assert_array_equal(y, [[0.5, 0.5]])
+        np.testing.assert_array_equal(mean, x[:, :1])
+        np.testing.assert_array_equal(variance, [[0.0]])
+        tx, tw, tb = (torch.from_numpy(v) for v in (x, w, b))
+        y, mean, rstd = golden.AclnnGroupNormTestSpec.golden(
+            tx, tw, tb, 1, 2, 1, 1, 1e-4
+        )
+        torch.testing.assert_close(y, torch.full_like(tx, 0.5))
+        torch.testing.assert_close(rstd, torch.tensor([[100.0]]))
+        torch.testing.assert_close(
+            golden.TorchGroupNormTestSpec.golden(tx, 1, tw, tb, 1e-4)[0], y
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
