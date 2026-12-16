@@ -31,6 +31,8 @@
 #include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_inner_product_tiling.h"
 #include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_small_kernel_tiling.h"
 #include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_fullLoad_tiling.h"
+#include "op_host/tiling_key.h"
+#include "conv/conv3d_backprop_input_v2/op_kernel/conv3d_backprop_input_v2_arch35_tiling_key.h"
 #include "test_cube_util.h"
 
 #define SUCCESS 0
@@ -3321,6 +3323,62 @@ TEST_F(Conv3DBackpropInputV2TilingRunTime3, full_load_even_split_vs_cost_search_
         tiling.SetSingleCoreInfo(coreParams, l0Params);
         EXPECT_EQ(coreParams.singleCoreDin, 1U);
         EXPECT_EQ(coreParams.singleCoreM, 80U);
+    });
+}
+
+// 960 NO_SPLIT 跨块预取：每核至少两个基本块时置位 XBLK；LOOP_DNM 下按第 0 核的块序列判断相邻块的
+// B1 源偏移是否相同, 相同时置位 B1 跨块复用
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, dx_prefetch_flags_b1_keep_960)
+{
+    const Conv3DBpInputV2TilingTestParam* param960 = nullptr;
+    for (const auto& item : cases_params_950) {
+        if (param960 == nullptr && item.short_soc_version == "9201") {
+            param960 = &item;
+        }
+    }
+    ASSERT_NE(param960, nullptr);
+    // NO_SPLIT, B1 直载 GM->L1, 非 fullLoad, A1/B1 双缓冲, 无 enlarge/splitK/负 pad;
+    // 每 4 个基本块 (din, m, n) = (1, mCnt, 4), 单核依次处理, kIter = 4 个 stepKb 窗口
+    auto initTiling = [](Ops::NN::Conv::Conv3DDXV2InnerProductTiling& tiling, uint32_t singleCoreM) {
+        tiling.kernelSplitMode_ = TPL_NO_SPLIT_KERNEL;
+        tiling.loadB1Condition_ = TPL_GM_TO_L1;
+        tiling.loadB2Condition_ = Ops::NN::Conv::B2_TRANSPOSE_AND_REVERSE;
+        tiling.runInfo_.batch_n = 1;
+        tiling.runInfo_.real_g = 1;
+        tiling.runInfo_.dedx_d = 1;
+        tiling.runInfo_.dedx_h = 1;
+        tiling.runInfo_.dedx_w = 128;
+        tiling.runInfo_.kernel_d = 1;
+        tiling.runInfo_.kernel_h = 1;
+        tiling.runInfo_.kernel_w = 3;
+        tiling.runInfo_.outBackpropFormat = ge::FORMAT_NCDHW;
+        tiling.runInfo_.b_dtype_bytes = 2;
+        tiling.runInfo_.enlarge = 1;
+        tiling.runInfo_.backprop_pad_l = 0;
+        tiling.runInfo_.backprop_pad_r = 0;
+        tiling.tilingRunInfo_.kValue = 4096;
+        tiling.tilingRunInfo_.nValue = 1024;
+        tiling.tilingData_.set_singleCoreM(singleCoreM);
+        tiling.tilingData_.set_singleCoreCin(256);
+        tiling.tilingData_.set_singleCoreDin(1);
+        tiling.tilingData_.set_baseM(singleCoreM);
+        tiling.tilingData_.set_baseN(256);
+        tiling.tilingData_.set_baseK(64);
+        tiling.tilingData_.set_stepKb(64);
+        tiling.tilingData_.set_al1Pbuffer(2);
+        tiling.tilingData_.set_bl1Pbuffer(2);
+        tiling.coreNum_ = 1;
+    };
+    TestOneParamCase(*param960, [&initTiling](gert::TilingContext* context) {
+        Ops::NN::Conv::Conv3DDXV2InnerProductTiling tiling(context);
+
+        // mCnt=2: 块序列 (m,n) = (0,0),(1,0),(0,1),(1,1)... 相邻块 n 索引相同, B1 跨块复用置位
+        initTiling(tiling, 64);
+        EXPECT_EQ(tiling.CalcDxPrefetchFlags(), DX_PREFETCH_BIT_V2 | DX_PREFETCH_BIT_XBLK | DX_PREFETCH_BIT_B1_KEEP);
+
+        // mCnt=1: 块序列 (0,0),(0,1),(0,2),(0,3), 相邻块 n 索引均不同, B1 跨块复用不置位
+        initTiling(tiling, 128);
+        EXPECT_EQ(tiling.CalcDxPrefetchFlags(), DX_PREFETCH_BIT_V2 | DX_PREFETCH_BIT_XBLK);
     });
 }
 

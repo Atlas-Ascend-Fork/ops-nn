@@ -50,6 +50,8 @@ constexpr uint64_t KFAST_MIN_KITER_HOST = 4;
 constexpr uint64_t CUBE_TIME_MIN_US = 10;
 // fp32 未开 hf32 时 cube 按 fp32 计算, 周期数高于按 16^3 * 2 / 4 估算的值, 估算结果需乘的系数
 constexpr uint64_t FP32_CUBE_CYCLE_RATIO = 8;
+// 启用跨块预取所需的每核最大块数下限: 至少一个核分到两个块时才有下一块可预取
+constexpr uint64_t XBLK_MIN_BLOCKS_PER_CORE = 2;
 constexpr int32_t INT8_DTYPE_BYTES = 1;
 constexpr uint32_t MAX_16_BIT_NUM = 65535;
 constexpr uint32_t USE_UB_SIZE = 32 * 1024;
@@ -3503,10 +3505,10 @@ uint8_t Conv3DDXV2InnerProductTiling::CalcDxPrefetchFlags()
     // 低于 CUBE_TIME_MIN_US 的用例执行时间由块入口的固定开销和指令缓存未命中主导,
     // 精简 K 循环与跨块预取不缩短执行时间, 均不启用.
     // 主频取平台信息中的 cube_freq (MHz); 平台信息未提供有效主频时无法估算, 不设下限.
+    const uint64_t maxBlocksPerCore = calRound + (tailCnt > 0 ? 1 : 0);
     bool cubeTimeUnknown = true;
     uint64_t cubeTimeUs = 0;
     if (usedCoreNum != 0) {
-        const uint64_t maxBlocksPerCore = calRound + (tailCnt > 0 ? 1 : 0);
         const uint64_t macsPerCore = maxBlocksPerCore * tilingData_.get_singleCoreM() *
                                      tilingData_.get_singleCoreCin() * tilingRunInfo_.kValue;
         uint64_t cubeCycles = macsPerCore /
@@ -3536,7 +3538,7 @@ uint8_t Conv3DDXV2InnerProductTiling::CalcDxPrefetchFlags()
     }
     // bit1: 跨块预取. 仅当至少有一个核处理两个及以上基本块时才有下一块可预取
     if (tplOkXblk && rtOkXblk && runInfo_.real_g == 1 && cubeEnough) {
-        if (calRound >= 2 || (calRound == 1 && tailCnt > 0)) {
+        if (maxBlocksPerCore >= XBLK_MIN_BLOCKS_PER_CORE) {
             flags |= DX_PREFETCH_BIT_XBLK;
         }
     }
@@ -3562,7 +3564,7 @@ uint8_t Conv3DDXV2InnerProductTiling::CalcDxPrefetchFlags()
             } else {
                 loopDirect = 1; // LOOP_DNM
             }
-            if (loopDirect == 1 && calRound >= 2 && usedCoreNum > 0) {
+            if (loopDirect == 1 && calRound >= XBLK_MIN_BLOCKS_PER_CORE && usedCoreNum > 0) {
                 const uint64_t dinCnt = Ops::Base::CeilDiv(static_cast<uint32_t>(runInfo_.dedx_d),
                                                            tilingData_.get_singleCoreDin());
                 const uint64_t mnCnt = mCnt * nCnt;
