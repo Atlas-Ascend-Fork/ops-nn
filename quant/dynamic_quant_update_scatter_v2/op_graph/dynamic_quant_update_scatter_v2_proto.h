@@ -26,6 +26,7 @@ namespace ge {
 * @li x: A tensor which layout need to be setted BSH. Shape is (B, 1, H).
 * The type support float16, bfloat16, format support ND.
 * @li indices: A 1D tensor with shape (B). Indices of scatter. The type support int32, format support ND.
+* Deterministic results are not guaranteed when indices contain duplicate values.
 * @li var: A tensor with shape (B, S, 1, H). Target tensor to which the quantization results are scattered.
 * The type support int4, format support ND.
 * @li var_scale: A tensor with shape (B, S). Target tensor to which the quantization scales are scattered.
