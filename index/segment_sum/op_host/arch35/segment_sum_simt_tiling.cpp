@@ -22,7 +22,8 @@ static constexpr uint64_t TEMPLATE_SIMT = 1000;
 static constexpr uint64_t TEMPLATE_SIMT_INT64 = 1001;
 static constexpr uint64_t INT32_MAX_INDEX = 2147483647ULL;
 static constexpr uint32_t DOUBLE = 2;
-static constexpr uint32_t ROWS_IN_WORKSPACE = 128;
+static constexpr uint32_t ROWS_PER_CORE = 2;
+static constexpr uint32_t CARRY_ROWS_PER_CORE = 2;
 static constexpr uint32_t RESERVED_WS_SIZE = 16 * 1024 * 1024;
 static const std::set<ge::DataType> deterministicType = {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16};
 
@@ -33,6 +34,8 @@ ge::graphStatus SegmentSumSimtTiling::DoOpTiling()
     ubSize_ -= SIMT_DCACHE_SIZE;
     if (context_->GetDeterministic() && deterministicType.find(dataType_) != deterministicType.end()) {
         isDeterministic_ = 1;
+        // 每个启动核都要写出本核首尾 ID。输入行数少于平台核数时，避免启动无数据的核。
+        totalCoreNum_ = std::min(totalCoreNum_, outerDim_);
     }
     uint64_t outputSize = segmentNum_ * innerDim_;
     initNumPerCore_ = outputSize / totalCoreNum_;
@@ -40,7 +43,12 @@ ge::graphStatus SegmentSumSimtTiling::DoOpTiling()
 
     segIdsPerCore_ = outerDim_ / totalCoreNum_;
     segIdsTailCore_ = outerDim_ - segIdsPerCore_ * (totalCoreNum_ - 1);
-    maxSegIdsInUb = (ubSize_ / DOUBLE - ubBlockSize_) / idTypeBytes_;
+    uint64_t carryBytes = 0;
+    if (isDeterministic_ == 1) {
+        // 先为跨轮部分和预留两行 FP32 UB，再用剩余空间计算每轮能处理的 ID 数。
+        carryBytes = Ops::Base::CeilDiv(CARRY_ROWS_PER_CORE * innerDim_ * sizeof(float), ubBlockSize_) * ubBlockSize_;
+    }
+    maxSegIdsInUb = ((ubSize_ - carryBytes) / DOUBLE - ubBlockSize_) / idTypeBytes_;
     segIdsPerLoop_ = maxSegIdsInUb > segIdsPerCore_ ? segIdsPerCore_ : maxSegIdsInUb;
     segIdsPerLoopTailCore_ = maxSegIdsInUb > segIdsTailCore_ ? segIdsTailCore_ : maxSegIdsInUb;
     loopTimes_ = Ops::Base::CeilDiv(segIdsPerCore_, static_cast<uint64_t>(segIdsPerLoop_));
@@ -87,7 +95,9 @@ ge::graphStatus SegmentSumSimtTiling::GetWorkspaceSize()
     auto currentWorkspace = context_->GetWorkspaceSizes(1);
     currentWorkspace[0] = RESERVED_WS_SIZE;
     if (isDeterministic_ == 1) {
-        uint64_t ws_size = ROWS_IN_WORKSPACE * innerDim_ * valueTypeBytes_ + ROWS_IN_WORKSPACE * idTypeBytes_;
+        uint64_t rowsInWorkspace = totalCoreNum_ * ROWS_PER_CORE;
+        // 每核两个槽，分别存首段和尾段。部分和保持 FP32，归并完成后才转回输出类型。
+        uint64_t ws_size = rowsInWorkspace * innerDim_ * sizeof(float) + rowsInWorkspace * idTypeBytes_;
         currentWorkspace[0] += ws_size;
     }
     return ge::GRAPH_SUCCESS;

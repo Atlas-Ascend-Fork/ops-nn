@@ -22,7 +22,7 @@
 
 namespace SegmentSum {
 constexpr uint32_t TMP_ROWS_PER_CORE = 2;
-constexpr uint32_t TMP_ROWS_TOTAL = 128;
+constexpr uint32_t CARRY_ROWS_PER_CORE = 2;
 constexpr uint32_t MAX_THREAD_NUM = 2048;
 constexpr uint32_t UINT32_MAX_VALUE = 4294967295;
 using namespace AscendC;
@@ -37,10 +37,15 @@ public:
     __aicore__ inline void CopySegmentIdsIn(LocalTensor<Index> segmentIdsLocal, int64_t offset, int32_t length);
     __aicore__ inline int32_t GetUniqueSegIdCount(uint32_t segmentIdsNum);
     __aicore__ inline void ProcessEachLoop(uint32_t segmentIdsNum, uint64_t baseOffset);
-    __aicore__ inline void ProcessEachLoopForDeterminstic(uint32_t segmentIdsNum, uint64_t baseOffset);
+    __aicore__ inline void ProcessEachLoopForDeterminstic(uint32_t segmentIdsNum, uint64_t baseOffset, Index firstId,
+                                                          uint32_t loopIdx, bool lastLoop);
 
 private:
-    GlobalTensor<TX> xGm, outputGm, outputGmInit, tmpRowWs;
+    using TAcc = SegmentSumAccType<TX>;
+    GlobalTensor<TX> xGm, outputGm, outputGmInit;
+    GlobalTensor<TAcc> tmpRowWs;
+    TBuf<TPosition::VECCALC> carryBuf_;
+    LocalTensor<TAcc> carryLocal;
     GlobalTensor<Index> segmentIdsGm, tmpIdWs;
     TBuf<TPosition::VECCALC> uniqueIdPosBuf_;
     TBuf<TPosition::VECCALC> segmentIdsBuf_;
@@ -69,8 +74,10 @@ __aicore__ inline void SegmentSumSimt<TX, Index, IdxT>::Init(GM_ADDR x, GM_ADDR 
     pipe_->InitBuffer(segmentIdsBuf_, tilingData_->maxSegIdsInUb * sizeof(Index) + platform::GetUbBlockSize());
     // determinstic
     if (tilingData_->isDeterministic == 1) {
+        pipe_->InitBuffer(carryBuf_, CARRY_ROWS_PER_CORE * tilingData_->innerDim * sizeof(TAcc));
+        carryLocal = carryBuf_.Get<TAcc>();
         tmpIdWs.SetGlobalBuffer((__gm__ Index*)(workspace));
-        tmpRowWs.SetGlobalBuffer((__gm__ TX*)((__gm__ Index*)workspace + TMP_ROWS_TOTAL));
+        tmpRowWs.SetGlobalBuffer((__gm__ TAcc*)((__gm__ Index*)workspace + coreNum * TMP_ROWS_PER_CORE));
     }
     // clear
     uint64_t initCoreReal = coreId == (coreNum - 1) ? tilingData_->initNumTailCore : tilingData_->initNumPerCore;
@@ -168,44 +175,74 @@ __simt_vf__ __launch_bounds__(MAX_THREAD_NUM) inline void Compute(__gm__ TX* xAd
     return;
 }
 
+// 例如本核分两轮处理 [1, 1, 3] 和 [3, 3, 5]：第一轮把 ID 3 的部分和留在 UB，
+// 第二轮合并后直接写 output。只有本核首段 1 和尾段 5 可能跨核，需写 workspace。
 template <typename TX, typename Index, typename IdxT>
 __simt_vf__ __launch_bounds__(MAX_THREAD_NUM) inline void ComputeForDeterminstic(
     __gm__ TX* xAddr, __gm__ Index* segmentIdsAddr, __gm__ TX* outputAddr, __ubuf__ uint32_t* uniqueIdPosAddr,
-    __gm__ TX* tmpRowWs, __gm__ Index* tmpIdWs, IdxT colSize, uint32_t uniqueIdNum, IdxT baseOffset, uint32_t idsNum)
+    __ubuf__ SegmentSumAccType<TX>* carryAddr, __gm__ SegmentSumAccType<TX>* tmpRowWs, __gm__ Index* tmpIdWs,
+    IdxT colSize, uint32_t uniqueIdNum, IdxT baseOffset, uint32_t idsNum, Index firstId, uint32_t loopIdx,
+    bool lastLoop)
 {
-    if (threadIdx.y == 0) { // use thread(0/1, 0) clear segids workspace
-        for (uint32_t i = threadIdx.x; i < TMP_ROWS_PER_CORE; i++) {
-            tmpIdWs[get_block_idx() * TMP_ROWS_PER_CORE + i] = static_cast<Index>(-1);
-        }
+    const IdxT slot = static_cast<IdxT>(get_block_idx()) * TMP_ROWS_PER_CORE;
+    // 本轮首段和尾段可能由不同线程组并行处理，读上一轮和写本轮必须用不同的 UB 行。
+    const IdxT readRow = (loopIdx + 1) % CARRY_ROWS_PER_CORE;
+    const IdxT writeRow = loopIdx % CARRY_ROWS_PER_CORE;
+
+    // 最后一轮由一个线程写两个 ID，避免清空尾槽与写有效 ID 竞争。
+    // ID 有序，首尾相同说明本核只有一段，只用首槽，尾槽标为 -1 防止重复归并。
+    if (lastLoop && threadIdx.x == 0 && threadIdx.y == 0) {
+        Index lastId = segmentIdsAddr[baseOffset + idsNum - 1];
+        tmpIdWs[slot] = firstId;
+        tmpIdWs[slot + 1] = lastId == firstId ? static_cast<Index>(-1) : lastId;
     }
+
     for (uint32_t i = threadIdx.y; i < uniqueIdNum; i += blockDim.y) {
-        using TAcc = SegmentSumAccType<TX>;
-        TAcc res = 0;
-        uint32_t nextIdPos = (i != uniqueIdNum - 1) ? uniqueIdPosAddr[i + 1] : idsNum;
-        for (int32_t j = uniqueIdPosAddr[i]; j < nextIdPos; j++) {
-            IdxT offset = (baseOffset + j) * colSize + threadIdx.x;
-            res += xAddr[offset];
+        uint32_t start = uniqueIdPosAddr[i];
+        uint32_t end = (i + 1 < uniqueIdNum) ? uniqueIdPosAddr[i + 1] : idsNum;
+        Index id = segmentIdsAddr[baseOffset + start];
+        SegmentSumAccType<TX> res = 0;
+        for (uint32_t j = start; j < end; ++j) {
+            res += xAddr[(baseOffset + j) * colSize + threadIdx.x];
         }
-        if (i == 0 || i == uniqueIdNum - 1) { // 如果uniqueid个数是1，那么只搬首行，那么尾行在ws就是随机值+（-1）id
-            int32_t bias = (i == 0) ? 0 : 1;
-            int32_t offsetInWs = get_block_idx() * TMP_ROWS_PER_CORE + bias;
-            tmpRowWs[offsetInWs * colSize + threadIdx.x] = static_cast<TX>(res);
-            if (threadIdx.x == 0) {
-                tmpIdWs[offsetInWs] = segmentIdsAddr[baseOffset + uniqueIdPosAddr[i]];
-            }
+
+        // ID 有序，本轮中间段不跨轮也不跨核，可直接写出。
+        const bool chunkTail = i + 1 == uniqueIdNum;
+        if (i != 0 && !chunkTail) {
+            outputAddr[static_cast<IdxT>(id) * colSize + threadIdx.x] = static_cast<TX>(res);
+            continue;
+        }
+
+        // 只有本轮首段可能接上上一轮尾段。先算本轮部分和，再加上 UB 中的历史值。
+        if (i == 0 && loopIdx != 0 && segmentIdsAddr[baseOffset - 1] == id) {
+            res += carryAddr[readRow * colSize + threadIdx.x];
+        }
+
+        // 若本轮尾段延续到下一轮，暂不写出。即使同一 ID 跨越多轮，也只保留一份累计值。
+        if (chunkTail && !lastLoop && segmentIdsAddr[baseOffset + idsNum] == id) {
+            carryAddr[writeRow * colSize + threadIdx.x] = res;
+            continue;
+        }
+
+        // 到这里，该 ID 在本核的贡献已算完。判断的是整个核的首尾段，不是每轮的首尾段。
+        // 首段可能跨多轮，所以按本核首 ID 判断；尾段则是最后一轮的最后一段。
+        if (id == firstId || (chunkTail && lastLoop)) {
+            IdxT row = id == firstId ? slot : slot + 1;
+            tmpRowWs[row * colSize + threadIdx.x] = res;
         } else {
-            outputAddr[segmentIdsAddr[baseOffset + uniqueIdPosAddr[i]] * colSize + threadIdx.x] = static_cast<TX>(res);
+            outputAddr[static_cast<IdxT>(id) * colSize + threadIdx.x] = static_cast<TX>(res);
         }
     }
-    return;
 }
 
 template <typename TX, typename Index, typename IdxT>
-__simt_vf__ __launch_bounds__(MAX_THREAD_NUM) inline void ComputeInWs(__gm__ TX* tmpRowWs, __gm__ Index* segmentIdsWs,
-                                                                      __gm__ TX* outputAddr, IdxT colSize)
+__simt_vf__ __launch_bounds__(MAX_THREAD_NUM) inline void ComputeInWs(__gm__ SegmentSumAccType<TX>* tmpRowWs,
+                                                                      __gm__ Index* segmentIdsWs, __gm__ TX* outputAddr,
+                                                                      IdxT colSize)
 {
     using TAcc = SegmentSumAccType<TX>;
-    for (uint32_t i = threadIdx.y; i < TMP_ROWS_TOTAL; i += blockDim.y) {
+    const uint32_t rowsInWorkspace = get_block_num() * TMP_ROWS_PER_CORE;
+    for (uint32_t i = threadIdx.y; i < rowsInWorkspace; i += blockDim.y) {
         if (segmentIdsWs[i] == -1) {
             continue;
         }
@@ -218,7 +255,7 @@ __simt_vf__ __launch_bounds__(MAX_THREAD_NUM) inline void ComputeInWs(__gm__ TX*
         TAcc res = tmpRowWs[i * colSize +
                             threadIdx.x]; // 走到这里要么是第0组的线程，要么是当前线程组对应的id跟上一个非-1
                                           // id不同，就是一个新id的起始
-        for (Index j = i + 1; j < TMP_ROWS_TOTAL; j++) { // 从当前组线程开始往后加，知道id跟自己对应的id不同
+        for (Index j = i + 1; j < rowsInWorkspace; j++) {
             if (segmentIdsWs[j] == -1) {
                 continue;
             }
@@ -227,7 +264,8 @@ __simt_vf__ __launch_bounds__(MAX_THREAD_NUM) inline void ComputeInWs(__gm__ TX*
             }
             res += tmpRowWs[j * colSize + threadIdx.x];
         }
-        asc_atomic_add(outputAddr + segmentIdsWs[i] * colSize + threadIdx.x, static_cast<TX>(res));
+        // 同一 ID 的所有核边界部分和已归并，只有一个线程写该输出元素，无需逐轮原子累加。
+        outputAddr[static_cast<IdxT>(segmentIdsWs[i]) * colSize + threadIdx.x] = static_cast<TX>(res);
     }
 }
 
@@ -247,7 +285,9 @@ __aicore__ inline void SegmentSumSimt<TX, Index, IdxT>::ProcessEachLoop(uint32_t
 
 template <typename TX, typename Index, typename IdxT>
 __aicore__ inline void SegmentSumSimt<TX, Index, IdxT>::ProcessEachLoopForDeterminstic(uint32_t segmentIdsNum,
-                                                                                       uint64_t baseOffset)
+                                                                                       uint64_t baseOffset,
+                                                                                       Index firstId, uint32_t loopIdx,
+                                                                                       bool lastLoop)
 {
     auto vectorWaitMTE2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
     SetFlag<HardEvent::MTE2_V>(vectorWaitMTE2);
@@ -256,16 +296,10 @@ __aicore__ inline void SegmentSumSimt<TX, Index, IdxT>::ProcessEachLoopForDeterm
     uint32_t uniqueIdNum = GetUniqueSegIdCount(segmentIdsNum);
     asc_vf_call<ComputeForDeterminstic<TX, Index, IdxT>>(
         dim3{threadNum, threadBlock}, (__gm__ TX*)xGm.GetPhyAddr(), (__gm__ Index*)segmentIdsGm.GetPhyAddr(),
-        (__gm__ TX*)outputGm.GetPhyAddr(), (__ubuf__ uint32_t*)(uniqueIdPosLocal.GetPhyAddr()),
-        (__gm__ TX*)tmpRowWs.GetPhyAddr(), (__gm__ Index*)tmpIdWs.GetPhyAddr(),
-        static_cast<IdxT>(tilingData_->innerDim), uniqueIdNum, static_cast<IdxT>(baseOffset), segmentIdsNum);
-    SyncAll(); // wait for all core write ws
-    if (coreId > 0) {
-        return;
-    }
-    asc_vf_call<ComputeInWs<TX, Index, IdxT>>(dim3{threadNum, threadBlock}, (__gm__ TX*)tmpRowWs.GetPhyAddr(),
-                                              (__gm__ Index*)tmpIdWs.GetPhyAddr(), (__gm__ TX*)outputGm.GetPhyAddr(),
-                                              static_cast<IdxT>(tilingData_->innerDim));
+        (__gm__ TX*)outputGm.GetPhyAddr(), (__ubuf__ uint32_t*)uniqueIdPosLocal.GetPhyAddr(),
+        (__ubuf__ TAcc*)carryLocal.GetPhyAddr(), (__gm__ TAcc*)tmpRowWs.GetPhyAddr(),
+        (__gm__ Index*)tmpIdWs.GetPhyAddr(), static_cast<IdxT>(tilingData_->innerDim), uniqueIdNum,
+        static_cast<IdxT>(baseOffset), segmentIdsNum, firstId, loopIdx, lastLoop);
 }
 
 template <typename TX, typename Index, typename IdxT>
@@ -285,12 +319,20 @@ __aicore__ inline void SegmentSumSimt<TX, Index, IdxT>::Process()
     uint64_t segIdsPerCore = tilingData_->outerDim / coreNum;
     uint64_t baseOffset = coreId * segIdsPerCore;
     if (tilingData_->isDeterministic == 1) {
-        for (int32_t i = 0; i < loopTimes - 1; i++) {
-            CopySegmentIdsIn(segmentIdsLocal, baseOffset + static_cast<uint64_t>(i) * segIds, segIds);
-            ProcessEachLoopForDeterminstic(segIds, baseOffset + static_cast<uint64_t>(i) * segIds);
+        const Index firstId = segmentIdsGm.GetValue(baseOffset);
+        for (int32_t i = 0; i < loopTimes; ++i) {
+            uint32_t length = (i + 1 == loopTimes) ? tailSegIds : segIds;
+            uint64_t offset = baseOffset + static_cast<uint64_t>(i) * segIds;
+            CopySegmentIdsIn(segmentIdsLocal, offset, length);
+            ProcessEachLoopForDeterminstic(length, offset, firstId, i, i + 1 == loopTimes);
         }
-        CopySegmentIdsIn(segmentIdsLocal, baseOffset + static_cast<uint64_t>(loopTimes - 1) * segIds, tailSegIds);
-        ProcessEachLoopForDeterminstic(tailSegIds, baseOffset + static_cast<uint64_t>(loopTimes - 1) * segIds);
+        // 尾核可能多算一轮，因此在循环外统一同步。核 0 开始归并后，其他核不再改写 workspace。
+        SyncAll();
+        if (coreId == 0) {
+            asc_vf_call<ComputeInWs<TX, Index, IdxT>>(
+                dim3{threadNum, threadBlock}, (__gm__ TAcc*)tmpRowWs.GetPhyAddr(), (__gm__ Index*)tmpIdWs.GetPhyAddr(),
+                (__gm__ TX*)outputGm.GetPhyAddr(), static_cast<IdxT>(tilingData_->innerDim));
+        }
     } else {
         for (int32_t i = 0; i < loopTimes - 1; i++) {
             CopySegmentIdsIn(segmentIdsLocal, baseOffset + static_cast<uint64_t>(i) * segIds, segIds);
