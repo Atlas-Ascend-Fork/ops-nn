@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id8 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id8 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -127,8 +130,8 @@ aclnnStatus aclnnForeachNeg(
   </tbody>
   </table>
 
-  <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：不支持INT16、INT8、UINT8。
+  <!-- npu="950,960" id7 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：不支持INT16、INT8、UINT8。
   <!-- end id7 -->
 
 - **返回值**

@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -179,8 +182,8 @@ aclnnStatus aclnnGatherV3(
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: Currently, only 0 is supported for dim and batchDims, and only 1 is supported for mode (non-1 values trigger an error).
 
   <!-- end id7 -->
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>: The mode parameter is currently not effective. Any value passed in (including out-of-range values) is ignored without an error, and the behavior is the same as mode=1.
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: The mode parameter is currently not effective. Any value passed in (including out-of-range values) is ignored without an error, and the behavior is the same as mode=1.
   <!-- end id8 -->
 
 - **Return Value**

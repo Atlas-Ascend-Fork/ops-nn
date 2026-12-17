@@ -34,7 +34,7 @@
 
   对给定的输入张量 `x`，其维度为 `[a, b, c, d, e, f, g, ...]`，`clipped_swiglu` 进行以下计算：
 
-  1. 将 `x` 基于输入参数 `dim` 进行合轴，合轴后维度为 `[pre, cut, after]`。其中 `cut` 轴为合轴之后需要切分为两个张量的轴，切分方式分为前后切分或者奇偶切分；`pre`、`after` 可以等于1。例如当 `dim` 为3 时，合轴后 `x` 的维度为 `[a*b*c, d, e*f*g*...]`。由于 `after` 轴元素连续存放且计算为逐元素的，将 `cut` 轴与 `after` 轴合并，得到 `x` 的维度为 `[pre, cut]`。
+  1. 将 `x` 基于输入参数 `dim` 进行合轴，合轴后维度为 `[pre, cut, after]`。其中 `cut` 轴为合轴之后需要切分为两个张量的轴，切分方式分为前后切分或者奇偶切分；`pre`、`after` 可以等于1。例如当 `dim` 为3时，合轴后 `x` 的维度为 `[a*b*c, d, e*f*g*...]`。由于 `after` 轴元素连续存放且计算为逐元素的，将 `cut` 轴与 `after` 轴合并，得到 `x` 的维度为 `[pre, cut]`。
 
   2. 根据输入参数 `group_index`，对 `x` 的 `pre` 轴进行过滤处理：
 
@@ -86,7 +86,7 @@
      y = y\_glu \cdot (B + bias)
      $$
 
-     当 `clamp_mode=1`（clamp操作在silu之后，需底层支持V2 接口）：
+     当 `clamp_mode=1`（clamp操作在silu之后，需底层支持V2接口）：
 
      $$
      y\_glu = A \cdot sigmoid(A)
@@ -126,8 +126,8 @@ cann_ops_nn.clipped_swiglu(
 
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- | --- |
-| `x` | Tensor | 必选 | 公式中的输入 `x`，在 `dim` 对应维度上必须为偶数。 | `torch.float16`、`torch.bfloat16`、`torch.float32` | 1-8 维 |
-| `group_index` | Tensor | 可选 | 公式中的 `group_index`。第 `i` 个元素代表第 `i` 组需要处理 `x` 的Batch数量。传入 `None` 表示不分组。 | `torch.int64` | 1 维，每个元素必须为大于等于0 的整数，所有元素之和必须大于0，且必须小于等于 `x` 的shape中 `dim` 轴之前所有维度的乘积（即总行数）；当 `dim=0` 时，`dim` 轴之前无维度，该乘积视为1，所有元素之和必须大于0 且小于等于1。支持的group分组数量由UB空间大小决定。 |
+| `x` | Tensor | 必选 | 公式中的输入 `x`，在 `dim` 对应维度上必须为偶数。 | `torch.float16`、`torch.bfloat16`、`torch.float32` | 1-8维 |
+| `group_index` | Tensor | 可选 | 公式中的 `group_index`。第 `i` 个元素代表第 `i` 组需要处理 `x` 的Batch数量。传入 `None` 表示不分组。 | `torch.int64` | 1维，每个元素必须为大于等于0的整数，所有元素之和必须大于0，且必须小于等于 `x` 的shape中 `dim` 轴之前所有维度的乘积（即总行数）；当 `dim=0` 时，`dim` 轴之前无维度，该乘积视为1，所有元素之和必须大于0且小于等于1。支持的group分组数量由UB空间大小决定。 |
 | `dim` | int | 可选 | 对 `x` 进行合轴以及切分的维度序号，取值范围 `[-x.dim(), x.dim()-1]`。默认值 `-1`。 | - | - |
 | `alpha` | float | 可选 | 变体SwiGLU的缩放参数，建议值 `1.702`。默认值 `1.702`。仅 `clamp_mode=0` 时生效。 | - | - |
 | `limit` | float | 可选 | 变体SwiGLU的门限值，必须大于0，建议值 `7.0`。默认值 `7.0`。 | - | - |

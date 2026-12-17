@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -128,7 +131,7 @@ aclnnStatus aclnnInplaceIndexFillTensor(
         <td>Input</td>
         <td>self in the function example, i.e., the tensor whose values at specified positions are to be replaced with value.</td>
         <td>-</td>
-        <td>FLOAT16, FLOAT, INT32, INT64, BOOL, BFLOAT16</td>
+        <td>FLOAT16, FLOAT, INT32, INT64, BOOL, BFLOAT16, INT8, UINT8, INT16, DOUBLE, HIFLOAT4, FLOAT4_E2M1, FLOAT4_E1M2</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -194,6 +197,16 @@ aclnnStatus aclnnInplaceIndexFillTensor(
         <td>-</td>
       </tr>
     </tbody></table>
+
+    <!-- npu="A3,910b" id8 -->
+    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: Supported data types are FLOAT16, FLOAT, INT32, INT64, BOOL, BFLOAT16.
+    <!-- end id8 -->
+    <!-- npu="960" id9 -->
+    - <term>Ascend 960DT products</term>: Supported data types are FLOAT16, FLOAT, INT32, INT64, BOOL, BFLOAT16, INT8, UINT8, INT16, DOUBLE, HIFLOAT4, FLOAT4_E2M1, FLOAT4_E1M2.
+    <!-- end id9 -->
+    <!-- npu="950" id10 -->
+    - <term>Ascend 950PR&950DT products</term>: Supported data types are FLOAT16, FLOAT, INT32, INT64, BOOL, BFLOAT16, INT8, UINT8, INT16, DOUBLE.
+    <!-- end id10 -->
 
 - **Return Value**
 
@@ -312,7 +325,7 @@ aclnnStatus aclnnInplaceIndexFillTensor(
         <td>Input</td>
         <td>Tensor whose values at specified positions are to be replaced with value.</td>
         <td>-</td>
-        <td>FLOAT16, FLOAT, INT32, INT64, BOOL, BFLOAT16</td>
+        <td>FLOAT16, FLOAT, INT32, INT64, BOOL, BFLOAT16, INT8, UINT8, INT16, DOUBLE, HIFLOAT4, FLOAT4_E2M1, FLOAT4_E1M2</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -368,6 +381,16 @@ aclnnStatus aclnnInplaceIndexFillTensor(
         <td>-</td>
       </tr>
     </tbody></table>
+
+    <!-- npu="A3,910b" id11 -->
+    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: Supported data types are FLOAT16, FLOAT, INT32, INT64, BOOL, BFLOAT16.
+    <!-- end id11 -->
+    <!-- npu="960" id12 -->
+    - <term>Ascend 960DT products</term>: Supported data types are FLOAT16, FLOAT, INT32, INT64, BOOL, BFLOAT16, INT8, UINT8, INT16, DOUBLE, HIFLOAT4, FLOAT4_E2M1, FLOAT4_E1M2.
+    <!-- end id12 -->
+    <!-- npu="950" id13 -->
+    - <term>Ascend 950PR&950DT products</term>: Supported data types are FLOAT16, FLOAT, INT32, INT64, BOOL, BFLOAT16, INT8, UINT8, INT16, DOUBLE.
+    <!-- end id13 -->
 
 - **Return Value**
 
@@ -453,6 +476,12 @@ aclnnStatus aclnnInplaceIndexFillTensor(
 
 - Deterministic computation:
   - aclnnIndexFillTensor&aclnnInplaceIndexFillTensor default to a deterministic implementation.
+
+- Restrictions when the data type is HIFLOAT4, FLOAT4_E2M1, or FLOAT4_E1M2:
+
+  <!-- npu="960" id14 -->
+  - <term>Ascend 960DT products</term>: When the data type of self (selfRef for the aclnnInplaceIndexFillTensor API) and value is HIFLOAT4, FLOAT4_E2M1, or FLOAT4_E1M2, value must have the same data type as self, the product of the sizes of the dimensions of self after `dim` must be even, and self must be a contiguous tensor.
+  <!-- end id14 -->
 
 ## Example
 

@@ -83,8 +83,8 @@ namespace ge {
  *    and keep their input values bit-for-bit; "parameters" is still updated as usual.
  *    The momentum multiplication is still evaluated: 0 * inf can propagate NaN
  *    into "parameters" even when the writeback mask is zero.
- *@li On <term>Ascend 950PR&950DT系列产品</term>, intermediate arithmetic uses float32.
- *    Float16 and bfloat16 results use round-to-nearest, ties-to-even conversion.
+ * @li On <term>Ascend 950PR&950DT系列产品</term> and <term>Ascend 960DT系列产品</term>, intermediate arithmetic uses
+ * float32. Float16 and bfloat16 results use round-to-nearest, ties-to-even conversion.
  *@li The rank of "parameters" must be in the range [1, 8]; rank-0 (scalar) is rejected.
  *    Empty tensors (any axis being 0) are rejected as well.
  *@li When "nesterov" is true, "dampening" must be 0, and "weight_decay" must be

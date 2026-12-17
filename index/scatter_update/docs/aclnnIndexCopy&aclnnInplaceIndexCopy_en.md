@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -102,7 +105,7 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>Input</td>
         <td>Input aclTensor.</td>
         <td>-</td>
-        <td>FLOAT, BFLOAT16, FLOAT16, INT32, UINT32, INT64, UINT64, INT16, INT8, UINT8, DOUBLE, BOOL, COMPLEX128, COMPLEX64</td>
+        <td>FLOAT, BFLOAT16, FLOAT16, INT32, UINT32, INT64, UINT64, INT16, INT8, UINT8, DOUBLE, BOOL, COMPLEX128, COMPLEX64, HIFLOAT4</td>
         <td>ND</td>
         <td>-</td>
         <td>√</td>
@@ -169,8 +172,14 @@ aclnnStatus aclnnInplaceIndexCopy(
       </tr>
     </tbody></table>
 
+    <!-- npu="960" id13 -->
+    - <term>Ascend 960DT products</term>: The HIFLOAT4 data type is supported for selfRef, source, and outRef.
+    <!-- end id13 -->
+    <!-- npu="950" id14 -->
+    - <term>Ascend 950PR&950DT products</term>: The HIFLOAT4 data type is not supported for selfRef, source, or outRef.
+    <!-- end id14 -->
     <!-- npu="A3,910b" id7 -->
-    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: UINT32 and UINT64 are not supported.
+    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: UINT32, UINT64, and HIFLOAT4 are not supported.
     <!-- end id7 -->
 
 - **Return Value**
@@ -302,7 +311,7 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>Input</td>
         <td>Input aclTensor.</td>
         <td>-</td>
-        <td>FLOAT, BFLOAT16, FLOAT16, INT32, UINT32, INT64, UINT64, INT16, INT8, UINT8, DOUBLE, BOOL, COMPLEX128, COMPLEX64</td>
+        <td>FLOAT, BFLOAT16, FLOAT16, INT32, UINT32, INT64, UINT64, INT16, INT8, UINT8, DOUBLE, BOOL, COMPLEX128, COMPLEX64, HIFLOAT4</td>
         <td>ND</td>
         <td>-</td>
         <td>√</td>
@@ -359,8 +368,14 @@ aclnnStatus aclnnInplaceIndexCopy(
       </tr>
     </tbody></table>
 
+    <!-- npu="960" id15 -->
+    - <term>Ascend 960DT products</term>: The HIFLOAT4 data type is supported for selfRef, source, and outRef.
+    <!-- end id15 -->
+    <!-- npu="950" id16 -->
+    - <term>Ascend 950PR&950DT products</term>: The HIFLOAT4 data type is not supported for selfRef, source, or outRef.
+    <!-- end id16 -->
     <!-- npu="A3,910b" id8 -->
-    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: UINT32 and UINT64 are not supported.
+    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: UINT32, UINT64, and HIFLOAT4 are not supported.
     <!-- end id8 -->
 
 - **Return Value**
@@ -462,12 +477,18 @@ aclnnStatus aclnnInplaceIndexCopy(
 
 - Deterministic computation:
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>: default to a nondeterministic implementation. You can enable determinism through `aclrtSetSysParamOpt`.
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: default to a nondeterministic implementation. You can enable determinism through `aclrtSetSysParamOpt`.
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->
   - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: default to a deterministic implementation.
   <!-- end id10 -->
+
+- Restrictions when the data type is HIFLOAT4:
+
+  <!-- npu="960" id17 -->
+  - <term>Ascend 960DT products</term>: When the data type of selfRef is HIFLOAT4, `dim` must be 0, the product of the sizes of the dimensions of selfRef after `dim` must be even, and selfRef and source must be contiguous tensors.
+  <!-- end id17 -->
 
 ## Example
 

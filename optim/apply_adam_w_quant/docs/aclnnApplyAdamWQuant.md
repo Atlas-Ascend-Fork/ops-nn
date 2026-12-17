@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -133,7 +136,7 @@ aclnnStatus aclnnApplyAdamWQuant(
       <td class="tg-0pky">输入/输出</td>
       <td class="tg-0pky">AdamW优化器公式中m参数量化前的索引值，根据索引导出qmapM中具体的值。</td>
       <td class="tg-0pky">shape要求与输入varRef保持一致。</td>
-      <td class="tg-0pky">uint8_t</td>
+      <td class="tg-0pky">UINT8</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
       <td class="tg-0pky">-</td>
@@ -143,7 +146,7 @@ aclnnStatus aclnnApplyAdamWQuant(
       <td class="tg-0pky">输入/输出</td>
       <td class="tg-0pky">AdamW优化器公式中v参数量化前的索引值，根据索引导出qmapV中具体的值。</td>
       <td class="tg-0pky">shape要求与输入varRef保持一致。</td>
-      <td class="tg-0pky">uint8_t</td>
+      <td class="tg-0pky">UINT8</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
       <td class="tg-0pky">-</td>

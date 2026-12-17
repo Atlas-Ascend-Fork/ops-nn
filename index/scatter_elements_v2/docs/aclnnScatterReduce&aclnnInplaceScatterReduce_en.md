@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Not supported
 <!-- end id1 -->
@@ -520,8 +523,8 @@ aclnnStatus aclnnInplaceScatterReduce(
 
 ## Constraints
 
-<!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>:
+<!-- npu="950,960" id7 -->
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>:
   - The AI Core path supports only `reduce=0(none)`, `reduce=1(add)`, and `reduce=2(mul)`.
   - When `reduce` is 1 (add) or 2 (mul), only `includeSelf=true` is supported.
   - The implementation is nondeterministic by default. When `reduce` is 0 (none) or 1 (add), deterministic computation can be enabled through `aclrtSetSysParamOpt`; it cannot be enabled when `reduce` is 2 (mul).

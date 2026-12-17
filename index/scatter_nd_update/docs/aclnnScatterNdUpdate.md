@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -77,7 +80,7 @@ aclnnStatus aclnnScatterNdUpdate(
         <td>输入/输出</td>
         <td>被更新的目标张量。</td>
         <td>数据类型需要与updates一致。</td>
-        <td>FLOAT16、BFLOAT16、FLOAT32、INT64、BOOL、INT8、UINT8、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
+        <td>FLOAT16、BFLOAT16、FLOAT32、INT64、BOOL、INT8、UINT8、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8、HIFLOAT4</td>
         <td>ND</td>
         <td>1-8</td>
         <td>√</td>
@@ -97,7 +100,7 @@ aclnnStatus aclnnScatterNdUpdate(
         <td>输入</td>
         <td>更新的数据张量。</td>
         <td>数据类型需要与varRef一致。</td>
-        <td>FLOAT16、BFLOAT16、FLOAT32、INT64、BOOL、INT8、UINT8、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
+        <td>FLOAT16、BFLOAT16、FLOAT32、INT64、BOOL、INT8、UINT8、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8、HIFLOAT4</td>
         <td>ND</td>
         <td>-</td>
         <td>√</td>
@@ -123,8 +126,14 @@ aclnnStatus aclnnScatterNdUpdate(
         <td>-</td>
       </tr>
     </tbody></table>
+  <!-- npu="960" id13 -->
+  - <term>Ascend 960DT系列产品</term>：varRef、updates的数据类型支持HIFLOAT4。
+  <!-- end id13 -->
+  <!-- npu="950" id14 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：varRef、updates的数据类型不支持HIFLOAT4。
+  <!-- end id14 -->
   <!-- npu="A3,910b" id8 -->
-  <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8数据类型在该型号中不支持。
+  <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8、HIFLOAT4数据类型在该型号中不支持。
   <!-- end id8 -->
 - **返回值：**
 
@@ -215,10 +224,16 @@ aclnnStatus aclnnScatterNdUpdate(
 
   <!-- end id7 -->
 
+- 数据类型为HIFLOAT4时的限制：
+
+  <!-- npu="960" id15 -->
+  - <term>Ascend 960DT系列产品</term>：varRef的数据类型为HIFLOAT4时，varRef和updates必须为连续Tensor，并且varRef除第0维外各维大小的乘积必须为偶数。
+  <!-- end id15 -->
+
 - 确定性计算：
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：默认非确定性，支持通过`aclrtSetSysParamOpt`开启确定性。
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：默认非确定性，支持通过`aclrtSetSysParamOpt`开启确定性。
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：默认确定性。

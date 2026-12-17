@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -225,8 +228,8 @@ aclnnStatus aclnnScatterNd(
 
 - Deterministic computation:
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>: Defaults to non-deterministic implementation. Deterministic computation can be enabled through `aclrtSetSysParamOpt`.
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Defaults to non-deterministic implementation. Deterministic computation can be enabled through `aclrtSetSysParamOpt`.
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: defaults to a deterministic implementation.

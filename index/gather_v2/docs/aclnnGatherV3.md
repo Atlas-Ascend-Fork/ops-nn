@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id9 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -177,8 +180,8 @@ aclnnStatus aclnnGatherV3(
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：dim当前仅支持0，batchDims当前仅支持0，mode当前仅支持1（传非1取值报错）。
 
   <!-- end id7 -->
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：mode参数当前暂不生效，传入的任意取值（含越界值）将被忽略且不报错，行为等同mode=1。
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：mode参数当前暂不生效，传入的任意取值（含越界值）将被忽略且不报错，行为等同mode=1。
   <!-- end id8 -->
 
 - **返回值**

@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id10 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id10 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -261,13 +264,13 @@ aclnnStatus aclnnLinalgVectorNorm(
   <!-- npu="A3,910b,910,310b" id7 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas 200I/500 A2 inference products</term>, <term>Atlas training products</term>: aclnnLinalgVectorNorm defaults to a non-deterministic implementation and supports enabling deterministic computation through aclrtCtxSetSysParamOpt.
   <!-- end id7 -->
-  <!-- npu="950" id8 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnLinalgVectorNorm defaults to a deterministic implementation.
+  <!-- npu="950,960" id8 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: aclnnLinalgVectorNorm defaults to a deterministic implementation.
   <!-- end id8 -->
 
-<!-- npu="950" id9 -->
+<!-- npu="950,960" id9 -->
 - Batch consistency description:
-  - <term>Ascend 950PR&950DT products</term>: defaults to a non-Batch consistency implementation, and Batch consistency can be enabled by calling aclrtSetSysParamOpt(ACL_OPT_DETERMINISTIC, 3). After Batch consistency is enabled, computation results on non-reduction axes are independent of the batch size and position; Batch consistency is not supported on reduction axes. Enabling Batch consistency may degrade performance.
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: defaults to a non-Batch consistency implementation, and Batch consistency can be enabled by calling aclrtSetSysParamOpt(ACL_OPT_DETERMINISTIC, 3). After Batch consistency is enabled, computation results on non-reduction axes are independent of the batch size and position; Batch consistency is not supported on reduction axes. Enabling Batch consistency may degrade performance.
 <!-- end id9 -->
 
 - Supported data type combinations for the `self`, `dtype`, and `out` parameters:

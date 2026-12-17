@@ -6,6 +6,9 @@
 
 The following support status applies to the `aclnnApplyAdamV2` API provided in this repository. For other call methods of the ApplyAdamV2 operator, see [Operator Description](../README.md).
 
+<!-- npu="960" id8 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id8 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->

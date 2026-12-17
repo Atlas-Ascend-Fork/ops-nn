@@ -46,11 +46,12 @@ namespace ge {
 * @li For Atlas training products, Atlas A2 products,
 * Atlas A3 training products: "ksize_H" and "ksize_W" are positive integers within the range [1, 255].
 * ksize_H * ksize_W < 256. \n
-* For Ascend 950PR&950DT products: The ksize of the H and W dimensions should be greater than 0.
+* For Ascend 950PR&950DT products, Ascend 960DT products: The ksize of the H and W dimensions should be greater than 0.
 * @li For Atlas training products, Atlas A2 products,
 * Atlas A3 training products: the values of "strides_h" and "strides_w" are positive integers within
 * the range [1, 63]. \n
-* For Ascend 950PR&950DT products: The stride of the H and W dimensions should be greater than 0.
+ * For Ascend 950PR&950DT products, Ascend 960DT products: The stride of the H and W dimensions should be greater
+ * than 0.
 * @li When the C axis is greater than 1, if points with the same H and W dimensions in x contain one INF input
 * on the C axis, the output of the INF input covered by the sliding window on this C axis is INF, and the
 * outputs of other C axis without INF input covered by the sliding window are Nan. If points with the same

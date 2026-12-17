@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -79,7 +82,7 @@ aclnnStatus aclnnScatterNdUpdate(
         <td>Input/Output</td>
         <td>Tensor to be updated.</td>
         <td>The data type must be the same as that of updates.</td>
-        <td>FLOAT16, BFLOAT16, FLOAT32, INT64, BOOL, INT8, UINT8, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8</td>
+        <td>FLOAT16, BFLOAT16, FLOAT32, INT64, BOOL, INT8, UINT8, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8, HIFLOAT4</td>
         <td>ND</td>
         <td>1-8</td>
         <td>√</td>
@@ -99,7 +102,7 @@ aclnnStatus aclnnScatterNdUpdate(
         <td>Input</td>
         <td>The update data tensor.</td>
         <td>The data type must be the same as that of varRef.</td>
-        <td>FLOAT16, BFLOAT16, FLOAT32, INT64, BOOL, INT8, UINT8, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8</td>
+        <td>FLOAT16, BFLOAT16, FLOAT32, INT64, BOOL, INT8, UINT8, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8, HIFLOAT4</td>
         <td>ND</td>
         <td>-</td>
         <td>√</td>
@@ -125,8 +128,14 @@ aclnnStatus aclnnScatterNdUpdate(
         <td>-</td>
       </tr>
     </tbody></table>
+  <!-- npu="960" id13 -->
+  - <term>Ascend 960DT products</term>: The HIFLOAT4 data type is supported for varRef and updates.
+  <!-- end id13 -->
+  <!-- npu="950" id14 -->
+  - <term>Ascend 950PR&950DT products</term>: The HIFLOAT4 data type is not supported for varRef and updates.
+  <!-- end id14 -->
   <!-- npu="A3,910b" id8 -->
-  <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: FLOAT8_E4M3FN, FLOAT8_E5M2, and HIFLOAT8 data types are not supported on this model.
+  <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8, and HIFLOAT4 data types are not supported on this model.
   <!-- end id8 -->
 - **Return value**
 
@@ -217,10 +226,16 @@ aclnnStatus aclnnScatterNdUpdate(
 
   <!-- end id7 -->
 
+- Restrictions when the data type is HIFLOAT4:
+
+  <!-- npu="960" id15 -->
+  - <term>Ascend 960DT products</term>: When the data type of varRef is HIFLOAT4, varRef and updates must be contiguous tensors, and the product of the sizes of the dimensions of varRef other than dimension 0 must be even.
+  <!-- end id15 -->
+
 - Deterministic computation:
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>: Defaults to a non-deterministic implementation. Deterministic computation can be enabled by calling `aclrtSetSysParamOpt`.
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Defaults to a non-deterministic implementation. Deterministic computation can be enabled by calling `aclrtSetSysParamOpt`.
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: Defaults to a deterministic implementation.

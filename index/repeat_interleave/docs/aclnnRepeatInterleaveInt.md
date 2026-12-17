@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -28,7 +31,7 @@
 - 示例：
   假设input tensor是([[a, b], [c, d], [e, f]])，repeats为2。
   那么最后生成的tensor为tensor([a, a, b, b, c, c, d, d, e, e, f, f])。
-  将tensor进行flatten后，input转变为([a, b, c, d, e, f])。该tensor中的每个元素复制repeats次，也就是每个元素复制2 次。
+  将tensor进行flatten后，input转变为([a, b, c, d, e, f])。该tensor中的每个元素复制repeats次，也就是每个元素复制2次。
 
 ## 函数原型
 
@@ -142,7 +145,7 @@ aclnnStatus aclnnRepeatInterleaveInt(
 
 - **返回值：**
 
-  aclnnStatus：返回状态码，具体参见[aclnn 返回码](../../../docs/zh/context/aclnn_return_code.md)。
+  aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
   第一段接口完成入参校验，出现以下场景时报错：
 
@@ -172,7 +175,7 @@ aclnnStatus aclnnRepeatInterleaveInt(
         <td>self、out的数据类型不一致。</td>
       </tr>
       <tr>
-        <td>repeats为负数，或repeats为0 时outputSize或输出形状不符合要求。</td>
+        <td>repeats为负数，或repeats为0时outputSize或输出形状不符合要求。</td>
       </tr>
       <tr>
         <td>self的维度数超过8。</td>
@@ -219,7 +222,7 @@ aclnnStatus aclnnRepeatInterleaveInt(
 
 - **返回值：**
 
-  aclnnStatus：返回状态码，具体参见[aclnn 返回码](../../../docs/zh/context/aclnn_return_code.md)。
+  aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
 

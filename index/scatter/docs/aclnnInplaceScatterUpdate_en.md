@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -169,8 +172,8 @@ aclnnStatus aclnnInplaceScatterUpdate(
     <!-- npu="910" id7 -->
     - <term>Atlas training products</term>: The UINT8 and BFLOAT16 data types are not supported.
     <!-- end id7 -->
-    <!-- npu="950" id8 -->
-    - <term>Ascend 950PR&950DT products</term>: Data types such as FLOAT8_E4M3FN, FLOAT8_E5M2, and HIFLOAT8 are only supported on this model.
+    <!-- npu="950,960" id8 -->
+    - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Data types such as FLOAT8_E4M3FN, FLOAT8_E5M2, and HIFLOAT8 are only supported on these two models.
 
     <!-- end id8 -->
 
@@ -272,8 +275,8 @@ aclnnStatus aclnnInplaceScatterUpdate(
 - If `indices` contains duplicates, the results at the duplicate positions are not guaranteed.
 - Deterministic computation:
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>: Defaults to non-deterministic. Deterministic computation can be enabled via `aclrtSetSysParamOpt`.
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Defaults to non-deterministic. Deterministic computation can be enabled via `aclrtSetSysParamOpt`.
   <!-- end id9 -->
   <!-- npu="A3,910b,910" id10 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, and <term>Atlas training products</term>: Defaults to deterministic.

@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -167,8 +170,8 @@ aclnnStatus aclnnInplaceScatterUpdate(
     <!-- npu="910" id7 -->
     - <term>Atlas训练系列产品</term>：数据类型不支持UINT8、BFLOAT16。
     <!-- end id7 -->
-    <!-- npu="950" id8 -->
-    - <term>Ascend 950PR&950DT系列产品</term>：FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8等数据类型仅在该型号支持。
+    <!-- npu="950,960" id8 -->
+    - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8等数据类型仅在这两个型号支持。
 
     <!-- end id8 -->
 
@@ -270,8 +273,8 @@ aclnnStatus aclnnInplaceScatterUpdate(
 - 当`indices`有重复时，重复位置的结果不保证。
 - 确定性计算：
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：默认非确定性，支持通过`aclrtSetSysParamOpt`开启确定性。
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：默认非确定性，支持通过`aclrtSetSysParamOpt`开启确定性。
   <!-- end id9 -->
   <!-- npu="A3,910b,910" id10 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>：默认确定性。

@@ -14,6 +14,9 @@ This fusion rule cannot be disabled.
 
 ## Applicable Products
 
+<!-- npu="960" id2 -->
+Ascend 960DT products
+<!-- end id2 -->
 <!-- npu="950" id1 -->
 Ascend 950PR&950DT products
 <!-- end id1 -->

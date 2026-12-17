@@ -89,7 +89,7 @@ English | [简体中文](./README.md)
 
 ### Product Differences
 
-- <term>Ascend 950PR&950DT products</term>: support 4D NCHW and NHWC; support dynamic dimensions under a fixed 4D rank.
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: support 4D NCHW and NHWC; support dynamic dimensions under a fixed 4D rank.
 - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas 200I/500 A2 inference products</term>, <term>Atlas inference products</term>, and <term>Atlas training products</term>: support 4D NCHW and NHWC.
 
 ## Constraints
@@ -99,7 +99,7 @@ English | [简体中文](./README.md)
 - All inputs are 4D tensors and support only the NCHW and NHWC public logical formats. The data types of `x` and `y` are FLOAT16 or FLOAT, and the other inputs and outputs are FLOAT.
 - H and W of `sum`, `square_sum`, `gamma`, `beta`, `mean`, `variance`, and the two statistics outputs are all 1. The four optional inputs are each optional in the public prototype.
 
-### Supplementary constraints of only <term>Ascend 950PR&950DT products</term>
+### Supplementary constraints of only <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>
 
 - Dynamic dimensions are supported under a fixed 4D rank.
 - Under NCHW, the spatial dimensions are the H and W axes of `x`; under NHWC, the rule is equivalent.

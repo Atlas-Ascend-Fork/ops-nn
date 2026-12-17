@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id7 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id7 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -135,7 +138,7 @@ aclnnStatus aclnnApplyAdamWQuant(
       <td class="tg-0pky">Input/Output</td>
       <td class="tg-0pky">Index value of the m parameter in the AdamW optimizer formula before quantization. The specific value in qmapM is derived based on the index.</td>
       <td class="tg-0pky">The shape must match the input varRef.</td>
-      <td class="tg-0pky">uint8_t</td>
+      <td class="tg-0pky">UINT8</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
       <td class="tg-0pky">-</td>
@@ -145,7 +148,7 @@ aclnnStatus aclnnApplyAdamWQuant(
       <td class="tg-0pky">Input/Output</td>
       <td class="tg-0pky">Index value of the v parameter before quantization in the AdamW optimizer formula. The specific value in qmapV is derived based on the index.</td>
       <td class="tg-0pky">The shape must match the input varRef.</td>
-      <td class="tg-0pky">uint8_t</td>
+      <td class="tg-0pky">UINT8</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
       <td class="tg-0pky">-</td>

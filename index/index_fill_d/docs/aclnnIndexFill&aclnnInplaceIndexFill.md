@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -123,7 +126,7 @@
         <td>输入</td>
         <td>功能示例中的self，即待被在指定位置的值用value替换的张量。</td>
         <td>-</td>
-        <td>FLOAT16、FLOAT、INT32、INT64、BOOL、BFLOAT16、INT8、UINT8、INT16、DOUBLE</td>
+        <td>FLOAT16、FLOAT、INT32、INT64、BOOL、BFLOAT16、INT8、UINT8、INT16、DOUBLE、HIFLOAT4、FLOAT4_E2M1、FLOAT4_E1M2</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -192,6 +195,9 @@
     <!-- npu="A3,910b" id7 -->
     - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：数据类型支持FLOAT16、FLOAT、INT32、INT64、BOOL、BFLOAT16、INT8、UINT8、DOUBLE。
     <!-- end id7 -->
+    <!-- npu="960" id12 -->
+    - <term>Ascend 960DT系列产品</term>：数据类型支持FLOAT16、FLOAT、INT32、INT64、BOOL、BFLOAT16、INT8、UINT8、INT16、DOUBLE、HIFLOAT4、FLOAT4_E2M1、FLOAT4_E1M2。
+    <!-- end id12 -->
     <!-- npu="950" id8 -->
     - <term>Ascend 950PR&950DT系列产品</term>：数据类型支持FLOAT16、FLOAT、INT32、INT64、BOOL、BFLOAT16、INT8、UINT8、INT16、DOUBLE。
     <!-- end id8 -->
@@ -310,7 +316,7 @@
         <td>输入</td>
         <td>待被在指定位置的值用value替换的张量。</td>
         <td>-</td>
-        <td>FLOAT16、FLOAT、INT32、INT64、BOOL、BFLOAT16、INT8、UINT8、INT16、DOUBLE</td>
+        <td>FLOAT16、FLOAT、INT32、INT64、BOOL、BFLOAT16、INT8、UINT8、INT16、DOUBLE、HIFLOAT4、FLOAT4_E2M1、FLOAT4_E1M2</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -369,6 +375,9 @@
     <!-- npu="A3,910b" id9 -->
     - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：数据类型支持FLOAT16、FLOAT、INT32、INT64、BOOL、BFLOAT16、INT8、UINT8、DOUBLE。
     <!-- end id9 -->
+    <!-- npu="960" id13 -->
+    - <term>Ascend 960DT系列产品</term>：数据类型支持FLOAT16、FLOAT、INT32、INT64、BOOL、BFLOAT16、INT8、UINT8、INT16、DOUBLE、HIFLOAT4、FLOAT4_E2M1、FLOAT4_E1M2。
+    <!-- end id13 -->
     <!-- npu="950" id10 -->
     - <term>Ascend 950PR&950DT系列产品</term>：数据类型支持FLOAT16、FLOAT、INT32、INT64、BOOL、BFLOAT16、INT8、UINT8、INT16、DOUBLE。
     <!-- end id10 -->
@@ -454,6 +463,12 @@
 
 - 确定性计算：
   - aclnnIndexFill&aclnnInplaceIndexFill默认确定性实现。
+
+- 数据类型为HIFLOAT4、FLOAT4_E2M1、FLOAT4_E1M2时的限制：
+
+  <!-- npu="960" id14 -->
+  - <term>Ascend 960DT系列产品</term>：self（aclnnInplaceIndexFill接口为selfRef）和value的数据类型为HIFLOAT4、FLOAT4_E2M1或FLOAT4_E1M2时，value的数据类型必须与self相同，self在`dim`之后各维大小的乘积必须为偶数，并且self必须为连续Tensor。
+  <!-- end id14 -->
 
 ## 调用示例
 

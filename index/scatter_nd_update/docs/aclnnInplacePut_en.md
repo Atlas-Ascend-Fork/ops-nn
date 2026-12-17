@@ -4,6 +4,9 @@
 
 ## Applicable Products
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT products</term>: Supported
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
@@ -155,8 +158,8 @@ aclnnStatus aclnnInplacePut(
 
     <!-- end id7 -->
 
-    <!-- npu="910b,A3,950" id8 -->
-    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, and <term>Ascend 950PR&950DT products</term>: BFLOAT16 is not supported when accumulate is true.
+    <!-- npu="910b,A3,950,960" id8 -->
+    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, and <term>Ascend 960DT products</term>: BFLOAT16 is not supported when accumulate is true.
 
     <!-- end id8 -->
 
@@ -245,8 +248,8 @@ aclnnStatus aclnnInplacePut(
 
 - Deterministic computation:
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>: Defaults to non-deterministic. Deterministic computation can be enabled through `aclrtSetSysParamOpt`.
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Defaults to non-deterministic. Deterministic computation can be enabled through `aclrtSetSysParamOpt`.
   <!-- end id9 -->
   <!-- npu="A3,910b,310p,910" id10 -->
   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas training products</term>: Default to a deterministic implementation.

@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id11 -->
+- <term>Ascend 960DT系列产品</term>：支持
+<!-- end id11 -->
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
@@ -100,7 +103,7 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>输入</td>
         <td>输入aclTensor。</td>
         <td>-</td>
-        <td>FLOAT、BFLOAT16、FLOAT16、INT32、UINT32、INT64、UINT64、INT16、INT8、UINT8、DOUBLE、BOOL、COMPLEX128、COMPLEX64</td>
+        <td>FLOAT、BFLOAT16、FLOAT16、INT32、UINT32、INT64、UINT64、INT16、INT8、UINT8、DOUBLE、BOOL、COMPLEX128、COMPLEX64、HIFLOAT4</td>
         <td>ND</td>
         <td>-</td>
         <td>√</td>
@@ -167,8 +170,14 @@ aclnnStatus aclnnInplaceIndexCopy(
       </tr>
     </tbody></table>
 
+    <!-- npu="960" id13 -->
+    - <term>Ascend 960DT系列产品</term>：selfRef、source、outRef的数据类型支持HIFLOAT4。
+    <!-- end id13 -->
+    <!-- npu="950" id14 -->
+    - <term>Ascend 950PR&950DT系列产品</term>：selfRef、source、outRef的数据类型不支持HIFLOAT4。
+    <!-- end id14 -->
     <!-- npu="A3,910b" id7 -->
-    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：数据类型不支持UINT32、UINT64。
+    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：数据类型不支持UINT32、UINT64、HIFLOAT4。
     <!-- end id7 -->
 
 - **返回值**
@@ -300,7 +309,7 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>输入</td>
         <td>输入aclTensor。</td>
         <td>-</td>
-        <td>FLOAT、BFLOAT16、FLOAT16、INT32、UINT32、INT64、UINT64、INT16、INT8、UINT8、DOUBLE、BOOL、COMPLEX128、COMPLEX64</td>
+        <td>FLOAT、BFLOAT16、FLOAT16、INT32、UINT32、INT64、UINT64、INT16、INT8、UINT8、DOUBLE、BOOL、COMPLEX128、COMPLEX64、HIFLOAT4</td>
         <td>ND</td>
         <td>-</td>
         <td>√</td>
@@ -357,8 +366,14 @@ aclnnStatus aclnnInplaceIndexCopy(
       </tr>
     </tbody></table>
 
+    <!-- npu="960" id15 -->
+    - <term>Ascend 960DT系列产品</term>：selfRef、source、outRef的数据类型支持HIFLOAT4。
+    <!-- end id15 -->
+    <!-- npu="950" id16 -->
+    - <term>Ascend 950PR&950DT系列产品</term>：selfRef、source、outRef的数据类型不支持HIFLOAT4。
+    <!-- end id16 -->
     <!-- npu="A3,910b" id8 -->
-    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：数据类型不支持UINT32、UINT64。
+    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：数据类型不支持UINT32、UINT64、HIFLOAT4。
     <!-- end id8 -->
 
 - **返回值**
@@ -460,12 +475,18 @@ aclnnStatus aclnnInplaceIndexCopy(
 
 - 确定性计算：
 
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：默认非确定性，支持通过`aclrtSetSysParamOpt`开启确定性。
+  <!-- npu="950,960" id9 -->
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：默认非确定性，支持通过`aclrtSetSysParamOpt`开启确定性。
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：默认确定性。
   <!-- end id10 -->
+
+- 数据类型为HIFLOAT4时的限制：
+
+  <!-- npu="960" id17 -->
+  - <term>Ascend 960DT系列产品</term>：selfRef的数据类型为HIFLOAT4时，`dim`必须为0，selfRef在`dim`之后各维大小的乘积必须为偶数，并且selfRef和source必须为连续Tensor。
+  <!-- end id17 -->
 
 ## 调用示例
 
