@@ -184,7 +184,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>输入</td>
      <td>反向传播过程中在输入的T维度上左右填充的个数。</td>
      <td>
-       <ul><li>大小应该在[0,2147483647]的范围内。</li></ul>
+       <ul><li>大小必须大于等于0，建议不超过2147483647。</li></ul>
      </td>
      <td>INT64</td>
      <td>-</td>
@@ -222,7 +222,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>FLOAT、FLOAT16、BFLOAT16</td>
      <td>ND、NCL</td>
      <td>3</td>
-     <td>×</td>
+     <td>√</td>
     </tr>
     <tr>
      <td>gradWeight</td>
@@ -236,7 +236,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>FLOAT、FLOAT16、BFLOAT16</td>
      <td>ND、NCL</td>
      <td>3</td>
-     <td>×</td>
+     <td>√</td>
     </tr>
     <tr>
      <td>gradBias</td>
@@ -250,7 +250,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>FLOAT、FLOAT16、BFLOAT16</td>
      <td>ND</td>
      <td>1</td>
-     <td>×</td>
+     <td>√</td>
     </tr>
     <tr>
      <td>workspaceSize</td>
@@ -474,7 +474,6 @@ aclnnStatus aclnnConvTbcBackward(
           <li>支持空Tensor。</li>
           <li>K、C<sub>in</sub>、C<sub>out</sub> 均需大于等于0。</li>
           <li>C<sub>in</sub> 必须等于input的第三维，C<sub>out</sub> 必须等于bias和self的最后一维。</li>
-          <li>非空Tensor时，K的大小应在 [1,255] 的范围内。</li>
         </ul>
      </td>
      <td>
@@ -510,6 +509,7 @@ aclnnStatus aclnnConvTbcBackward(
      <th scope="row">cubeMathType说明</th>
      <td>
         <ul>
+        <li>枚举值为0：保持输入的数据类型进行计算。</li>
         <li>枚举值为1：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。</li>
         <li>枚举值为2：输入为FLOAT或BFLOAT16时转换为FLOAT16计算，输出数据类型保持不变。</li>
         <li>枚举值为3：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。</li>
@@ -529,6 +529,12 @@ aclnnStatus aclnnConvTbcBackward(
         <li>枚举值为2：当输入是BFLOAT16时不支持该选项。</li>
         <li>枚举值为3：暂时不支持。</li>
         </ul>
+     </td>
+   </tr>
+   <tr>
+     <th scope="row">空Tensor语义</th>
+     <td colspan="3">
+        <ul><li>当self、input、weight、bias中任一输入为空Tensor时，走空Tensor计算分支：gradInput、gradWeight填充为全0；gradBias在self非空Tensor时按偏置梯度计算公式对self沿T、B维度求和得到，在self为空Tensor时填充为全0。输出参数自身为空Tensor时，不写入数据。</li></ul>
      </td>
    </tr>
    <tr>

@@ -186,7 +186,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>Input</td>
      <td>The number of padding elements on the left and right of the T dimension of the input during backward propagation.</td>
      <td>
-       <ul><li>The size should be within the range [0,2147483647].</li></ul>
+       <ul><li>The size must be greater than or equal to 0. You are advised not to exceed 2147483647.</li></ul>
      </td>
      <td>INT64</td>
      <td>-</td>
@@ -224,7 +224,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND, NCL</td>
      <td>3</td>
-     <td>×</td>
+     <td>√</td>
     </tr>
     <tr>
      <td>gradWeight</td>
@@ -238,7 +238,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND, NCL</td>
      <td>3</td>
-     <td>×</td>
+     <td>√</td>
     </tr>
     <tr>
      <td>gradBias</td>
@@ -252,7 +252,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND</td>
      <td>1</td>
-     <td>×</td>
+     <td>√</td>
     </tr>
     <tr>
      <td>workspaceSize</td>
@@ -476,7 +476,6 @@ aclnnStatus aclnnConvTbcBackward(
           <li>Supports null Tensor.</li>
           <li>K, C<sub>in</sub>, and C<sub>out</sub> must all be greater than or equal to 0.</li>
           <li>C<sub>in</sub> must be equal to the third dimension of input, and C<sub>out</sub> must be equal to the last dimension of bias and self.</li>
-          <li>When non-null, the size of K should be within the range [1,255].</li>
         </ul>
      </td>
      <td>
@@ -512,6 +511,7 @@ aclnnStatus aclnnConvTbcBackward(
      <th scope="row">cubeMathType description</th>
      <td>
         <ul>
+        <li>Enumeration value 0: Perform computation while maintaining the input data type.</li>
         <li>Enumeration value 1: When the input is FLOAT, convert to HFLOAT32 for computation. When the input is another data type, no processing is performed.</li>
         <li>Enumeration value 2: When the input is FLOAT or BFLOAT16, convert to FLOAT16 for computation, and the output data type remains unchanged.</li>
         <li>Enumeration value 3: When the input is FLOAT, convert to HFLOAT32 for computation. When the input is another data type, no processing is performed.</li>
@@ -531,6 +531,12 @@ aclnnStatus aclnnConvTbcBackward(
         <li>Enumeration value 2: When the input is BFLOAT16, this option is not supported.</li>
         <li>Enumeration value 3: Not supported for now.</li>
         </ul>
+     </td>
+   </tr>
+   <tr>
+     <th scope="row">Empty Tensor semantics</th>
+     <td colspan="3">
+        <ul><li>When any of self, input, weight, or bias is an empty Tensor, the empty Tensor branch is used: gradInput and gradWeight are filled with 0s; gradBias is the sum of self along the T and B dimensions according to the bias gradient formula when self is non-null, and is filled with 0s when self is an empty Tensor. If an output parameter is an empty Tensor, no data is written.</li></ul>
      </td>
    </tr>
    <tr>
