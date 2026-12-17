@@ -4282,6 +4282,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>optim</td>
+    <td><a href="../../optim/apply_adam_w_quant/README_en.md">apply_adam_w_quant</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>AI Core</td>
+    <td>Dequantizes the optimizer inputs m and v by qmap, performs the AdamW parameter update, then takes the absmax of the updated results per block and quantizes them.</td>
+  </tr>
+  <tr>
+    <td>optim</td>
     <td><a href="../../optim/apply_came_part1/README_en.md">apply_came_part1</a></td>
     <td>✓</td>
     <td>✓</td>
