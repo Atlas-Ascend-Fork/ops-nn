@@ -14,6 +14,7 @@
  */
 
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 constexpr float MOMENTUM_VALUE = 0.01;
@@ -84,6 +85,7 @@ public:
             .DynamicShapeSupportFlag(true)
             .ExtendCfgInfo("opFile.value", "sync_batch_norm_gather_stats_fused");
         this->AICore().AddConfig("ascend950", regbaseCfg);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, regbaseCfg);
         this->AICore().AddConfig("ascend960pr", regbaseCfg);
     }
 };
