@@ -65,6 +65,7 @@ public:
             .ExtendCfgInfo("opFile.value", "clipped_swiglu_apt");
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, regbaseConfig);
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, regbaseConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, regbaseConfig);
     }
 };
 OP_ADD(ClippedSwiglu);
