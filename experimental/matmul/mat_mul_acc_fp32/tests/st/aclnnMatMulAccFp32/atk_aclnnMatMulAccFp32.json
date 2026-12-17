@@ -1,0 +1,138 @@
+[
+  {
+    "id": 1,
+    "name": "square_512",
+    "aclnn_name": "MatMulAccFp32",
+    "api_type": "execute_mat_mul_acc_fp32",
+    "aclnn_api_type": "execute_aclnn_mat_mul_acc_fp32",
+    "is_boundary": true,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "inputs": [
+      {
+        "name": "a",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [512, 512],
+        "range_values": [-1, 1],
+        "backward": false,
+        "align_32B": null
+      },
+      {
+        "name": "b",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [512, 512],
+        "range_values": [-1, 1],
+        "backward": false,
+        "align_32B": null
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "name": "small_n_128",
+    "aclnn_name": "MatMulAccFp32",
+    "api_type": "execute_mat_mul_acc_fp32",
+    "aclnn_api_type": "execute_aclnn_mat_mul_acc_fp32",
+    "is_boundary": true,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "inputs": [
+      {
+        "name": "a",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [256, 1024],
+        "range_values": [-1, 1],
+        "backward": false,
+        "align_32B": null
+      },
+      {
+        "name": "b",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [1024, 128],
+        "range_values": [-1, 1],
+        "backward": false,
+        "align_32B": null
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "name": "large_n_4096",
+    "aclnn_name": "MatMulAccFp32",
+    "api_type": "execute_mat_mul_acc_fp32",
+    "aclnn_api_type": "execute_aclnn_mat_mul_acc_fp32",
+    "is_boundary": true,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "inputs": [
+      {
+        "name": "a",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [1024, 2048],
+        "range_values": [-1, 1],
+        "backward": false,
+        "align_32B": null
+      },
+      {
+        "name": "b",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [2048, 4096],
+        "range_values": [-1, 1],
+        "backward": false,
+        "align_32B": null
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "name": "tiny_1x1",
+    "aclnn_name": "MatMulAccFp32",
+    "api_type": "execute_mat_mul_acc_fp32",
+    "aclnn_api_type": "execute_aclnn_mat_mul_acc_fp32",
+    "is_boundary": true,
+    "standard": {
+      "acc": "single_bm",
+      "perf": "not_key"
+    },
+    "inputs": [
+      {
+        "name": "a",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [1, 16],
+        "range_values": [-1, 1],
+        "backward": false,
+        "align_32B": null
+      },
+      {
+        "name": "b",
+        "type": "tensor",
+        "required": true,
+        "dtype": "fp16",
+        "shape": [16, 1],
+        "range_values": [-1, 1],
+        "backward": false,
+        "align_32B": null
+      }
+    ]
+  }
+]
