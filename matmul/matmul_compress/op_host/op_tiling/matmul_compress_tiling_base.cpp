@@ -33,6 +33,8 @@ constexpr uint32_t INDEX_ATTR_TRANS_A = 0;
 constexpr uint32_t INDEX_ATTR_TRANS_B = 1;
 constexpr uint32_t INDEX_ATTR_TILING_K = 2;
 constexpr uint32_t INDEX_ATTR_TILING_N = 3;
+constexpr char ATTR_NAME_TRANSPOSE_A[] = "transposeA";
+constexpr char ATTR_NAME_TRANSPOSE_B[] = "transposeB";
 constexpr uint32_t INDEX_Y = 0;
 constexpr uint64_t CONST_3 = 3;
 constexpr uint64_t CONST_4 = 4;
@@ -69,8 +71,17 @@ bool MatmulCompressTilingBase::GetMatMulInfo()
     params_.formatA = context_->GetInputDesc(INDEX_X1)->GetStorageFormat();
     params_.formatB = context_->GetInputDesc(INDEX_X2)->GetStorageFormat();
     params_.formatC = context_->GetOutputDesc(INDEX_Y)->GetStorageFormat();
-    params_.transA = *(context_->GetAttrs()->GetAttrPointer<bool>(INDEX_ATTR_TRANS_A));
-    params_.transB = *(context_->GetAttrs()->GetAttrPointer<bool>(INDEX_ATTR_TRANS_B));
+    auto attrs = context_->GetAttrs();
+    OP_TILING_CHECK(attrs == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), ATTR_NAME_TRANSPOSE_A),
+                    return false);
+    auto transA = attrs->GetAttrPointer<bool>(INDEX_ATTR_TRANS_A);
+    OP_TILING_CHECK(transA == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), ATTR_NAME_TRANSPOSE_A),
+                    return false);
+    auto transB = attrs->GetAttrPointer<bool>(INDEX_ATTR_TRANS_B);
+    OP_TILING_CHECK(transB == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), ATTR_NAME_TRANSPOSE_B),
+                    return false);
+    params_.transA = *transA;
+    params_.transB = *transB;
     params_.dtypeA = context_->GetInputDesc(INDEX_X1)->GetDataType();
     params_.dtypeB = context_->GetInputDesc(INDEX_X2)->GetDataType();
     params_.dtypeC = context_->GetOutputDesc(INDEX_Y)->GetDataType();
@@ -86,7 +97,6 @@ bool MatmulCompressTilingBase::GetMatMulInfo()
     ;
     params_.n = cShape[DIM_1];
 
-    auto attrs = context_->GetAttrs();
     size_t numAttrs = attrs->GetAttrNum();
     if (numAttrs <= MAX_MOCK_ATTR_NUM) {
         OP_TILING_CHECK(context_->GetAttrs()->GetAttrPointer<uint32_t>(INDEX_ATTR_TILING_K) == nullptr,
