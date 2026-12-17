@@ -522,6 +522,11 @@ static bool CheckAttrs(DeformableConv2dParams& params)
              OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(ACLNN_API_NAME, "dilations", ArrayToString(params.dilation),
                                                    "Shape[2] and shape[3] of this parameter must be greater than 0"),
              return false);
+    OP_CHECK((*params.padding)[INDEX_ZERO] >= 0 && (*params.padding)[INDEX_ONE] >= 0 &&
+                 (*params.padding)[INDEX_TWO] >= 0 && (*params.padding)[INDEX_THREE] >= 0,
+             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(ACLNN_API_NAME, "pads", ArrayToString(params.padding),
+                                                   "all elements of this parameter must be greater than or equal to 0"),
+             return false);
 
     OP_CHECK(params.groups > 0,
              OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(ACLNN_API_NAME, "groups", std::to_string(params.groups),

@@ -315,8 +315,8 @@ aclnnStatus aclnnDeformableConv2d(
       <td>传入的x、weight、offset、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="12">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="12">161002</td>
       <td>x、weight、offset、out的数据类型或数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -330,6 +330,24 @@ aclnnStatus aclnnDeformableConv2d(
     </tr>
     <tr>
       <td>kernelSize、stride、padding、dilation的size与参数说明中不一致。</td>
+    </tr>
+    <tr>
+      <td>kernelSize、stride、dilation中存在小于等于0的元素。</td>
+    </tr>
+    <tr>
+      <td>padding中存在小于0的元素。</td>
+    </tr>
+    <tr>
+      <td>stride或dilation的N维和C维未设置为1。</td>
+    </tr>
+    <tr>
+      <td>groups或deformableGroups不大于零。</td>
+    </tr>
+    <tr>
+      <td>inC不能被groups或deformableGroups整除，或outC不能被groups整除。</td>
+    </tr>
+    <tr>
+      <td>modulated不为true。</td>
     </tr>
     <tr>
       <td>K_H*K_W超过2048，或者K_H*K_W*inC/groups超过65535。</td>
