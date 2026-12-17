@@ -135,11 +135,6 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
         return ge::GRAPH_FAILED;
     }
 
-    auto varFormat = inputDesc->GetFormat().GetStorageFormat();
-    OP_CHECK_IF(varFormat != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT(opName, "var", ge::TypeUtils::FormatToSerialString(varFormat).c_str(), "ND"),
-                return ge::GRAPH_FAILED);
-
     auto accumDesc = context->GetInputDesc(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, accumDesc);
     if (accumDesc->GetDataType() != *dataType) {

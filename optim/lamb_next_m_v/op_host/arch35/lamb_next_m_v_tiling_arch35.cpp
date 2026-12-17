@@ -14,7 +14,6 @@
  */
 
 #include "lamb_next_m_v_tiling_arch35.h"
-#include <graph/utils/type_utils.h>
 #include <securec.h>
 #include <algorithm>
 #include <cstdint>
@@ -61,12 +60,6 @@ ge::graphStatus LambNextMVTiling::GetShapeAttrsInfo()
     for (int32_t inputIdx = 0; inputIdx < INPUT_NUM; inputIdx++) {
         auto inputDesc = context_->GetInputDesc(inputIdx);
         OP_CHECK_NULL_WITH_CONTEXT(context_, inputDesc);
-        const auto format = inputDesc->GetStorageFormat();
-        OP_CHECK_IF(format != ge::FORMAT_ND,
-                    OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), kInputNames[inputIdx],
-                                               ge::TypeUtils::FormatToSerialString(format).c_str(), "ND"),
-                    return ge::GRAPH_FAILED);
-
         auto curDtype = inputDesc->GetDataType();
         if (curDtype != input0DType) {
             std::string paramNames = std::string(kInputNames[inputIdx]) + " and input0";
@@ -80,12 +73,6 @@ ge::graphStatus LambNextMVTiling::GetShapeAttrsInfo()
     for (int32_t outputIdx = 0; outputIdx < OUTPUT_NUM; outputIdx++) {
         auto outputDesc = context_->GetOutputDesc(outputIdx);
         OP_CHECK_NULL_WITH_CONTEXT(context_, outputDesc);
-        const auto format = outputDesc->GetStorageFormat();
-        OP_CHECK_IF(format != ge::FORMAT_ND,
-                    OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), kOutputNames[outputIdx],
-                                               ge::TypeUtils::FormatToSerialString(format).c_str(), "ND"),
-                    return ge::GRAPH_FAILED);
-
         auto curDtype = outputDesc->GetDataType();
         if (curDtype != input0DType) {
             std::string paramNames = std::string(kOutputNames[outputIdx]) + " and input0";
