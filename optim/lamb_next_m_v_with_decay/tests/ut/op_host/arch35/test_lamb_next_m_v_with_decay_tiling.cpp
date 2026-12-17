@@ -17,6 +17,7 @@
 #include "test_cube_util.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
+#include "graph/types.h"
 #include "platform/platform_infos_def.h"
 #include "ut_op_util.h"
 #include "optim/lamb_next_m_v_with_decay/op_host/arch35/lamb_next_m_v_with_decay_tiling_arch35.h"
@@ -388,4 +389,89 @@ TEST_F(LambNextMVWithDecayTilingTest, lamb_next_mv_with_decay_tiling_test_invali
     tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+namespace {
+ge::graphStatus RunLambNextMVWithDecayFormatCase(const std::vector<ge::Format>& originFormats,
+                                                 const std::vector<ge::Format>& storageFormats)
+{
+    constexpr size_t inputNum = 13;
+    constexpr size_t outputNum = 4;
+    const char* platformJson = R"({"hardware_info":{"UB_SIZE":245760,"CORE_NUM":64,"socVersion":"Ascend950"}})";
+    std::map<std::string, std::string> soc, spec, intrinsic, version;
+    GetPlatFormInfos(platformJson, soc, spec, intrinsic, version);
+    fe::PlatFormInfos platform;
+    platform.Init();
+    platform.SetPlatformRes("SoCInfo", soc);
+    platform.SetPlatformRes("AICoreSpec", spec);
+    platform.SetCoreNumByCoreType("AICore");
+    platform.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsic);
+    platform.SetPlatformRes("version", version);
+
+    optiling::LambNextMVWithDecayCompileInfo compileInfo{64, 245760};
+    gert::StorageShape shape = {{1, 2, 2, 2}, {1, 2, 2, 2}};
+    auto data = gert::TilingData::CreateCap(4096);
+    auto workspace = gert::ContinuousVector::Create<size_t>(1);
+    if (data == nullptr || workspace == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+
+    auto faker = gert::TilingContextFaker();
+    faker.SetOpType("LambNextMVWithDecay")
+        .NodeIoNum(inputNum, outputNum)
+        .IrInstanceNum(std::vector<uint32_t>(inputNum, 1))
+        .InputShapes(std::vector<gert::StorageShape*>(inputNum, &shape))
+        .OutputShapes(std::vector<gert::StorageShape*>(outputNum, &shape))
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(reinterpret_cast<char*>(&platform))
+        .TilingData(data.get())
+        .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()));
+    for (size_t i = 0; i < inputNum; ++i) {
+        faker.NodeInputTd(static_cast<int32_t>(i), ge::DT_FLOAT, originFormats[i], storageFormats[i]);
+    }
+    for (size_t i = 0; i < outputNum; ++i) {
+        faker.NodeOutputTd(static_cast<int32_t>(i), ge::DT_FLOAT, originFormats[inputNum + i],
+                           storageFormats[inputNum + i]);
+    }
+    auto holder = faker.Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("LambNextMVWithDecay");
+    if (context == nullptr || impl == nullptr || impl->tiling == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    return impl->tiling(context);
+}
+} // namespace
+
+TEST_F(LambNextMVWithDecayTilingTest, lamb_next_mv_with_decay_rejects_private_storage_format_on_each_port)
+{
+    constexpr size_t totalPorts = 17;
+    const std::vector<ge::Format> ndFormats(totalPorts, ge::FORMAT_ND);
+    const auto nzWithSubformat = static_cast<ge::Format>(ge::GetFormatFromSub(ge::FORMAT_FRACTAL_NZ, 1));
+    for (auto format : {ge::FORMAT_FRACTAL_NZ, ge::FORMAT_NC1HWC0, ge::FORMAT_FRACTAL_Z, nzWithSubformat}) {
+        for (size_t port = 0; port < totalPorts; ++port) {
+            SCOPED_TRACE(testing::Message() << "port=" << port << ", storage_format=" << format);
+            auto storageFormats = ndFormats;
+            storageFormats[port] = format;
+            EXPECT_EQ(RunLambNextMVWithDecayFormatCase(ndFormats, storageFormats), ge::GRAPH_FAILED);
+        }
+    }
+}
+
+TEST_F(LambNextMVWithDecayTilingTest, lamb_next_mv_with_decay_accepts_public_storage_format_on_each_port)
+{
+    constexpr size_t totalPorts = 17;
+    const std::vector<ge::Format> ndFormats(totalPorts, ge::FORMAT_ND);
+    for (auto format : {ge::FORMAT_NCHW, ge::FORMAT_NHWC}) {
+        for (size_t port = 0; port < totalPorts; ++port) {
+            SCOPED_TRACE(testing::Message() << "port=" << port << ", storage_format=" << format);
+            auto originFormats = ndFormats;
+            auto storageFormats = ndFormats;
+            originFormats[port] = format;
+            storageFormats[port] = format;
+            EXPECT_EQ(RunLambNextMVWithDecayFormatCase(originFormats, storageFormats), ge::GRAPH_SUCCESS);
+        }
+    }
+    const std::vector<ge::Format> nchwOrigin(totalPorts, ge::FORMAT_NCHW);
+    EXPECT_EQ(RunLambNextMVWithDecayFormatCase(nchwOrigin, ndFormats), ge::GRAPH_SUCCESS);
 }
