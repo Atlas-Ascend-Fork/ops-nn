@@ -246,19 +246,27 @@ public:
         __ubuf__ RSTD_TYPE* rstdAddr = (__ubuf__ RSTD_TYPE*)rstdLocal[0].GetPhyAddr();
         __ubuf__ float* dgammaOutAddr = (__ubuf__ float*)dgammaOutLocal[0].GetPhyAddr();
 
-        VFCalcPreDgamma(dyAddr, xAddr, rstdAddr, dgammaOutAddr, currentCols, rowsPerUB_);
-        dyQueue_.FreeTensor(dyLocal);
-        xQueue_.FreeTensor(xLocal);
-        rstdQueue_.FreeTensor(rstdLocal);
-        if (isWithPad) {
-            // 收窄安全：full-load 路径行数受 UB 容量约束（远小于 uint16/uint32 承载）
-            uint32_t mainRows = static_cast<uint32_t>(rows_ - tiling_->rowsTailDG);
-            VFDuplicateRows(dgammaOutAddr, vlFp32_, rows_ * vlFp32_);
-            tailDataOffset_ = mainRows * vlFp32_;
-            VFHandleTailRows(dgammaOutAddr, static_cast<uint16_t>(tiling_->rowsTailDG), tailDataOffset_);
-            VFBinaryReduceSumWithoutTail(dgammaOutAddr, currentCols, mainRows);
+        if (rows_ <= DGAMMA_FMA_MAX_ROWS) {
+            CalcFmaAccumulate<DY_TYPE, X_TYPE, RSTD_TYPE>(dyAddr, xAddr, rstdAddr, dgammaOutAddr, currentCols,
+                                                          rowsPerUB_, vlFp32_);
+            dyQueue_.FreeTensor(dyLocal);
+            xQueue_.FreeTensor(xLocal);
+            rstdQueue_.FreeTensor(rstdLocal);
         } else {
-            VFBinaryReduceSumWithoutTail(dgammaOutAddr, currentCols, rows_);
+            VFCalcPreDgamma(dyAddr, xAddr, rstdAddr, dgammaOutAddr, currentCols, rowsPerUB_);
+            dyQueue_.FreeTensor(dyLocal);
+            xQueue_.FreeTensor(xLocal);
+            rstdQueue_.FreeTensor(rstdLocal);
+            if (isWithPad) {
+                // 收窄安全：full-load 路径行数受 UB 容量约束（远小于 uint16/uint32 承载）
+                uint32_t mainRows = static_cast<uint32_t>(rows_ - tiling_->rowsTailDG);
+                VFDuplicateRows(dgammaOutAddr, vlFp32_, rows_ * vlFp32_);
+                tailDataOffset_ = mainRows * vlFp32_;
+                VFHandleTailRows(dgammaOutAddr, static_cast<uint16_t>(tiling_->rowsTailDG), tailDataOffset_);
+                VFBinaryReduceSumWithoutTail(dgammaOutAddr, currentCols, mainRows);
+            } else {
+                VFBinaryReduceSumWithoutTail(dgammaOutAddr, currentCols, rows_);
+            }
         }
 
         dgammaQueue_.EnQue(dgammaOutLocal);

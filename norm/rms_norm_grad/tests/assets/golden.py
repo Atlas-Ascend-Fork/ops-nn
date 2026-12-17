@@ -27,20 +27,38 @@ __spec__ = {
 
 
 def _rms_norm_grad_reference(dy, x, rstd, gamma):
-    """FP32 reference shared by all golden entries; inputs and outputs are torch tensors."""
+    """Reference shared by all golden entries; preserves FP64 in Promote mode, else FP32.
+
+    Uses the unified dx computation order matching the kernel:
+        stats_x2 = sum(((dy * gamma) * x) * rstd)
+        dx = (D * gamma * dy - (x * rstd) * stats_x2) * ((1 / D) * rstd)
+    """
     import torch
 
+    calc_dtype = (
+        torch.float64
+        if torch.float64 in (dy.dtype, x.dtype, rstd.dtype, gamma.dtype)
+        else torch.float32
+    )
     rows = rstd.numel()
     cols = gamma.numel()
-    dy_calc = dy.to(torch.float32).reshape(rows, cols)
-    x_calc = x.to(torch.float32).reshape(rows, cols)
-    rstd_calc = rstd.to(torch.float32).reshape(rows, 1)
-    gamma_calc = gamma.to(torch.float32).reshape(1, cols)
+    if cols == 0:
+        return (
+            torch.empty(x.shape, dtype=calc_dtype),
+            torch.empty(gamma.shape, dtype=calc_dtype),
+        )
+
+    dy_calc = dy.to(calc_dtype).reshape(rows, cols)
+    x_calc = x.to(calc_dtype).reshape(rows, cols)
+    rstd_calc = rstd.to(calc_dtype).reshape(rows, 1)
+    gamma_calc = gamma.to(calc_dtype).reshape(1, cols)
 
     x_rstd = x_calc * rstd_calc
-    dy_gamma = dy_calc * gamma_calc
-    dgamma = (dy_calc * x_rstd).sum(0)
-    dx = (dy_gamma - x_rstd * (dy_gamma * x_rstd).mean(-1, keepdim=True)) * rstd_calc
+    dgamma = ((dy_calc * x_calc) * rstd_calc).sum(0)
+    stats_x2 = (((dy_calc * gamma_calc) * x_calc) * rstd_calc).sum(-1, keepdim=True)
+    cols_val = torch.tensor(float(cols), dtype=calc_dtype)
+    term1 = (torch.tensor(1.0, dtype=calc_dtype) / cols_val) * rstd_calc
+    dx = (cols_val * gamma_calc * dy_calc - x_rstd * stats_x2) * term1
     return dx.reshape(x.shape), dgamma.reshape(gamma.shape)
 
 
@@ -87,7 +105,7 @@ def rms_norm_grad_golden(dy, x, rstd, gamma, **kwargs):
         dx = _torch_to_np(dx.to(torch.bfloat16))
     else:
         dx = dx.to(_np_to_torch[ori_dtype.type]).numpy()
-    return dx, dgamma.to(torch.float32).numpy()
+    return dx, dgamma.numpy()
 
 
 def aclnn_rms_norm_grad_golden(

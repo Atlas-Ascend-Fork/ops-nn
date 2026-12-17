@@ -76,6 +76,7 @@ constexpr AscendC::Reg::CastTrait castTraitB162B32 = {
 };
 
 constexpr uint32_t NUM_TWO = 2;
+constexpr float NEG_ONE = -1.0f;
 
 constexpr AscendC::Reg::CastTrait castTraitB322B16 = {
     AscendC::Reg::RegLayout::ZERO,
