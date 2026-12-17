@@ -2,15 +2,17 @@
 
 ## 产品支持情况
 
+下表适用于本仓提供的`aclnnApplyAdamV2`接口。图模式调用方式参见[调用说明](#调用说明)。
+
 | 产品 | 是否支持 |
 |:-----|:-------:|
 | <term>Ascend 960DT系列产品</term> | √ |
 | <term>Ascend 950PR&950DT系列产品</term> | √ |
-| <term>Atlas A3系列产品</term>| √ |
-| <term>Atlas A2系列产品</term> | √ |
-| <term>Atlas 200I/500 A2推理产品</term> | √ |
-| <term>Atlas推理系列产品</term> | √ |
-| <term>Atlas训练系列产品</term> | √ |
+| <term>Atlas A3系列产品</term> | × |
+| <term>Atlas A2系列产品</term> | × |
+| <term>Atlas 200I/500 A2推理产品</term> | × |
+| <term>Atlas推理系列产品</term> | × |
+| <term>Atlas训练系列产品</term> | × |
 
 ## 功能说明
 
@@ -110,7 +112,7 @@ Tensor表示张量，shape表示形状，dtype表示数据类型。ND表示多�
 
 ## 调用说明
 
-本仓提供的`aclnnApplyAdamV2`接口支持Ascend 950PR&950DT系列产品。此处描述的是该接口的产品支持范围，接口原型、原地更新语义及参数约束参见[aclnnApplyAdamV2](docs/aclnnApplyAdamV2.md)。
+接口原型、非连续Tensor的处理方式及其他参数约束参见[aclnnApplyAdamV2](docs/aclnnApplyAdamV2.md)。
 
 | 调用方式 | 调用样例 | 说明 |
 |:--------|:--------|:-----|

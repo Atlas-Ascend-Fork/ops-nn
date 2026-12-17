@@ -120,14 +120,13 @@ __simd_vf__ inline void AdamMomentsVF(__ubuf__ T* gradAddr, __ubuf__ T* mAddr, _
 
 /**
  * VF_AdamDiv: Update amount computation
- * Covers S4 (3 vector instructions, chain length ≤ 7)
  *
  * S4: u = m_t / (sqrt(v_t) + epsilon)
  *
  * Buffer mapping:
  *   u_out(B0, output u), v(B2, input v_t), mt(B4, input m_t)
  */
-template <typename T>
+template <typename T, auto SQRT_MODE = AscendC::Reg::MaskMergeMode::ZEROING>
 __simd_vf__ inline void AdamDivVF(__ubuf__ T* uAddr, __ubuf__ T* vAddr, __ubuf__ T* mtAddr, uint32_t count,
                                   uint32_t oneRepeatSize, uint16_t repeatTimes, float epsilon)
 {
@@ -140,7 +139,7 @@ __simd_vf__ inline void AdamDivVF(__ubuf__ T* uAddr, __ubuf__ T* vAddr, __ubuf__
 
         // S4: u = m_t / (sqrt(v_t) + epsilon)
         AscendC::Reg::LoadAlign(regVt, vAddr, aReg);
-        AscendC::Reg::Sqrt(regSqrt, regVt, mask);               // sqrt(v_t)
+        AscendC::Reg::Sqrt<T, SQRT_MODE>(regSqrt, regVt, mask); // sqrt(v_t)
         AscendC::Reg::Adds(regSqrt, regSqrt, T(epsilon), mask); // sqrt(v_t) + epsilon
         AscendC::Reg::LoadAlign(regMt, mtAddr, aReg);
         AscendC::Reg::Div(regU, regMt, regSqrt, mask);     // m_t / (sqrt(v_t) + epsilon)
@@ -280,6 +279,9 @@ class ApplyAdamV2Kernel {
     // NDDMA dimension count (max 5), RANK>5 uses outer loop for flat transport
     static constexpr int64_t ND = (RANK <= 5) ? RANK : 5;
     static constexpr uint32_t VL = AscendC::GetVecLen() / sizeof(T);
+    // A normal FP32 second moment can decay into the subnormal range before sqrt.
+    static constexpr AscendC::Reg::SqrtSpecificMode kFp32SqrtMode = {AscendC::Reg::MaskMergeMode::ZEROING, false,
+                                                                     AscendC::SqrtAlgo::PRECISION_1ULP_FTZ_FALSE};
 
     AscendC::TPipe pipe_;
     const ApplyAdamV2TilingData<RANK>* td_;
@@ -447,7 +449,7 @@ private:
             (__ubuf__ T*)buf_[B2].template Get<T>().GetPhyAddr(), (__ubuf__ T*)buf_[B4].template Get<T>().GetPhyAddr(),
             count, VL_FP32, repCount, clipCoeff, beta1, beta2);
 
-        asc_vf_call<AdamDivVF<T>>(
+        asc_vf_call<AdamDivVF<T, &kFp32SqrtMode>>(
             (__ubuf__ T*)buf_[B0].template Get<T>().GetPhyAddr(), (__ubuf__ T*)buf_[B2].template Get<T>().GetPhyAddr(),
             (__ubuf__ T*)buf_[B4].template Get<T>().GetPhyAddr(), count, VL_FP32, repCount, epsilon);
 
@@ -491,7 +493,7 @@ private:
             (__ubuf__ T*)buf_[B2].template Get<T>().GetPhyAddr(), (__ubuf__ T*)buf_[B4].template Get<T>().GetPhyAddr(),
             count, VL_FP32, repCount, beta1, beta2);
 
-        asc_vf_call<AdamDivVF<T>>(
+        asc_vf_call<AdamDivVF<T, &kFp32SqrtMode>>(
             (__ubuf__ T*)buf_[B0].template Get<T>().GetPhyAddr(), (__ubuf__ T*)buf_[B2].template Get<T>().GetPhyAddr(),
             (__ubuf__ T*)buf_[B4].template Get<T>().GetPhyAddr(), count, VL_FP32, repCount, epsilon);
 

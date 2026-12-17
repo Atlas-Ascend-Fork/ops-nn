@@ -4,15 +4,17 @@ English | [简体中文](./README.md)
 
 ## Applicable Products
 
+The table applies to the `aclnnApplyAdamV2` API provided by this repository. For graph-mode invocation, see [Invocation Description](#invocation-description).
+
 | Product | Support |
 |:-----|:-------:|
 | <term>Ascend 960DT products</term> | √ |
 | <term>Ascend 950PR&950DT products</term> | √ |
-| <term>Atlas A3 products</term>| √ |
-| <term>Atlas A2 products</term> | √ |
-| <term>Atlas 200I/500 A2 inference products</term> | √ |
-| <term>Atlas inference products</term> | √ |
-| <term>Atlas training products</term> | √ |
+| <term>Atlas A3 products</term> | × |
+| <term>Atlas A2 products</term> | × |
+| <term>Atlas 200I/500 A2 inference products</term> | × |
+| <term>Atlas inference products</term> | × |
+| <term>Atlas training products</term> | × |
 
 ## Function
 
@@ -94,7 +96,7 @@ Tensor denotes a multidimensional array, shape denotes its dimensions, and dtype
 - The operator performs pure element-wise computation with no cross-core reduction or atomic accumulation. It is deterministic by default, and the same input produces the same output.
 - An empty tensor (a tensor with any dimension of length 0) with valid metadata returns three empty outputs with the same shape and dtype as the input, without numeric computation.
 - The tensor rank ranges from 0 to 8.
-- Dynamic shape support: Kernel mode supports `-1` (an unknown dimension) and `-2` (an unknown rank). Graph Engine (GE) graph mode does not support `-1` or `-2`, because the built-in shape inference in canndev cannot correctly propagate unknown dimensions to in-place outputs. This description applies to graph mode; for the shape constraints of the aclnn interface, see [aclnnApplyAdamV2](docs/aclnnApplyAdamV2.md#约束说明).
+- Dynamic shape support: Kernel mode supports `-1` (an unknown dimension) and `-2` (an unknown rank). Graph Engine (GE) graph mode does not support `-1` or `-2`, because the built-in shape inference in canndev cannot correctly propagate unknown dimensions to in-place outputs. This description applies to graph mode; for the shape constraints of the aclnn interface, see [aclnnApplyAdamV2](docs/aclnnApplyAdamV2_en.md#constraints).
 
 ### Numerical Range
 
@@ -112,7 +114,7 @@ This operator supports inputs that conform to the Adam parameter update semantic
 
 ## Invocation Description
 
-The `aclnnApplyAdamV2` interface provided by this repository supports Ascend 950PR&950DT products. This support scope applies to this interface. For its prototypes, in-place update semantics, and parameter constraints, see [aclnnApplyAdamV2](docs/aclnnApplyAdamV2.md).
+For the API prototypes, handling of non-contiguous tensors, and other parameter constraints, see [aclnnApplyAdamV2](docs/aclnnApplyAdamV2_en.md).
 
 | Invocation method | Invocation sample | Description |
 |:--------|:--------|:-----|

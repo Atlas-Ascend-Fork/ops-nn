@@ -124,6 +124,8 @@ aclnnStatus aclnnApplyAdamV2(
 
 - `ACLNN_SUCCESS`（0）：第一段接口执行成功。
 - `ACLNN_ERR_PARAM_NULLPTR`（161001）：必选计算输入或执行器输出指针为空。
+- `ACLNN_ERR_PARAM_INVALID`（161002）：数据类型不受支持，或输入的数据类型不一致。
+- `ACLNN_ERR_INNER_TILING_ERROR`（561002）：Tiling失败，例如状态Tensor与梯度的shape不一致、维度数超过8、标量Tensor的shape非法或`adamModeOptional`取值非法。
 - 其他非零返回值：参数校验、算子匹配或tiling等阶段执行失败，按返回码和错误日志定位。第一段接口成功不代表Device计算已完成。
 
 ## aclnnApplyAdamV2
@@ -144,6 +146,7 @@ aclnnStatus aclnnApplyAdamV2(
 ## 约束说明
 
 - `varRef`、`mRef`、`vRef`和`grad`的shape、dtype必须完全一致，不支持这四个Tensor之间的广播。
+- `varRef`、`mRef`、`vRef`和`grad`支持非连续ND Tensor（如转置或带步长的切片）。接口会将非连续输入转为连续布局后计算，并将更新后的`varRef`、`mRef`和`vRef`写回各自的原视图。
 - 支持FLOAT16和FLOAT32，不支持BFLOAT16。所有已提供的标量Tensor均使用与`varRef`相同的dtype。
 - 所有输入位于同一Device。调用本接口时须提供已确定的非负shape，不能将图引擎（Graph Engine，GE）图中的未知维度`-1`或未知维度数`-2`直接传入本接口。
 - 支持合法元数据的空Tensor，三个状态Tensor的shape保持不变，不进行数值计算。

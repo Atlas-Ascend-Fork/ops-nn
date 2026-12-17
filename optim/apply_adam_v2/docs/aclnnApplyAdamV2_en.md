@@ -126,6 +126,8 @@ Returns `aclnnStatus`. For details, see [aclnn Return Code](../../../docs/en/con
 
 - `ACLNN_SUCCESS` (0): The first-phase API executes successfully.
 - `ACLNN_ERR_PARAM_NULLPTR` (161001): A mandatory compute input or the executor output pointer is null.
+- `ACLNN_ERR_PARAM_INVALID` (161002): An input data type is unsupported, or the input data types differ.
+- `ACLNN_ERR_INNER_TILING_ERROR` (561002): Tiling fails, for example, when the state and gradient shapes differ, the rank exceeds 8, a scalar tensor has an invalid shape, or `adamModeOptional` is invalid.
 - Other non-zero return values: Execution fails during parameter validation, operator matching, or tiling. Locate the issue based on the Error Code and error log. Success of the first-phase API does not mean that the Device computation is complete.
 
 ## aclnnApplyAdamV2
@@ -146,6 +148,7 @@ Returns `aclnnStatus`, where 0 indicates that the task is submitted successfully
 ## Constraints
 
 - The shape and dtype of `varRef`, `mRef`, `vRef`, and `grad` must be exactly the same. Broadcasting among these four tensors is not supported.
+- `varRef`, `mRef`, `vRef`, and `grad` support non-contiguous ND tensors, such as transposed views or strided slices. The API makes non-contiguous inputs contiguous for computation and writes the updated `varRef`, `mRef`, and `vRef` back to their original views.
 - FLOAT16 and FLOAT32 are supported; BFLOAT16 is not supported. All provided scalar tensors use the same dtype as `varRef`.
 - All inputs are on the same Device. When calling this API, provide a determined non-negative shape. Do not pass the unknown dimension `-1` or unknown number of dimensions `-2` from a Graph Engine (GE) graph directly to this API.
 - Empty tensors with valid metadata are supported. The shapes of the three state tensors remain unchanged, and no numerical computation is performed.

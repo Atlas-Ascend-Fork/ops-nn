@@ -10,6 +10,9 @@
 if(UT_TEST_ALL OR OP_HOST_UT)
     add_modules_ut_sources(HOSTNAME ${OP_TILING_MODULE_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR})
     add_modules_ut_sources(HOSTNAME ${OP_INFERSHAPE_MODULE_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR})
+    target_sources(${OP_INFERSHAPE_MODULE_NAME}_cases_obj PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../op_host/apply_adam_v2_def.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_apply_adam_v2_op_def.cpp)
     # Platforms without tiling test sources do not create this target.
     if(TARGET ${OP_TILING_MODULE_NAME}_static_lib)
         # Load the operator error templates used by the real ErrorManager checks.
