@@ -97,7 +97,7 @@ aclnnStatus aclnnGather(
         <th>使用说明</th>
         <th>数据类型</th>
         <th>数据格式</th>
-        <th>维度（shape）</th>
+        <th>维度(shape)</th>
         <th>非连续Tensor</th>
       </tr></thead>
     <tbody>
@@ -105,9 +105,9 @@ aclnnStatus aclnnGather(
         <td>self（aclTensor*）</td>
         <td>输入</td>
         <td>公式中的self。</td>
-        <td>数据类型需要与out一致，维度数需要与index一致。</td>
+        <td>数据类型需要与out一致，维度数需要与index一致。支持空Tensor。self为空Tensor时，index需要为空Tensor。</td>
         <td>DOUBLE、FLOAT16、BFLOAT16、FLOAT32、INT32、UINT32、INT64、UINT64、INT16、UINT16、INT8、UINT8、BOOL、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT8_E8M0</td>
-        <td>-</td>
+        <td>ND</td>
         <td>0-8</td>
         <td>√</td>
       </tr>
@@ -125,9 +125,9 @@ aclnnStatus aclnnGather(
         <td>index（aclTensor*）</td>
         <td>输入</td>
         <td>公式中的index。</td>
-        <td>维度数需要与self一致，且shape需要与out一致，除dim指定的维度外，其他维度的size需要小于等于self对应维度的size。<br>index中的具体数值代表self对应dim轴上的下标，取值范围[-self.shape[dim], self.shape[dim] - 1]，index中的索引不支持越界。</td>
+        <td>维度数需要与self一致，且shape需要与out一致，除dim指定的维度外，其他维度的size需要小于等于self对应维度的size。<br>index中的具体数值代表self对应dim轴上的下标，取值范围[-self.shape[dim], self.shape[dim] - 1]，index中的索引不支持越界。支持空Tensor。index为空Tensor时，out需要为相同shape的空Tensor，此时接口直接返回成功。</td>
         <td>INT32、INT64</td>
-        <td>-</td>
+        <td>ND</td>
         <td>0-8</td>
         <td>√</td>
       </tr>
@@ -135,9 +135,9 @@ aclnnStatus aclnnGather(
         <td>out（aclTensor*）</td>
         <td>输出</td>
         <td>输出aclTensor*。</td>
-        <td>数据类型需要与self一致，且shape需要与index一致。</td>
+        <td>数据类型需要与self一致，且shape需要与index一致。支持空Tensor。</td>
         <td>与self一致</td>
-        <td>-</td>
+        <td>ND</td>
         <td>与index一致</td>
         <td>√</td>
       </tr>
@@ -173,7 +173,7 @@ aclnnStatus aclnnGather(
 
   - **返回值**
 
-    aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
+    aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。ACLNN_ERR_PARAM_NULLPTR（161001）表示传入的self、index或out为空指针；ACLNN_ERR_PARAM_INVALID（161002）表示第一段接口入参校验失败（数据类型、dim或shape约束不满足），触发条件见下表。
 
     第一段接口完成入参校验，出现如下场景时报错：
 

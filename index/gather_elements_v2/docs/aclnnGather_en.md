@@ -107,9 +107,9 @@ aclnnStatus aclnnGather(
         <td>self (aclTensor*)</td>
         <td>Input</td>
         <td>self in the formula.</td>
-        <td>The data type must be consistent with out, and the number of dimensions must be consistent with index.</td>
+        <td>The data type must be consistent with out, and the number of dimensions must be consistent with index. Empty tensors are supported. When self is an empty tensor, index must be an empty tensor.</td>
         <td>DOUBLE, FLOAT16, BFLOAT16, FLOAT32, INT32, UINT32, INT64, UINT64, INT16, UINT16, INT8, UINT8, BOOL, FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT8_E8M0</td>
-        <td>-</td>
+        <td>ND</td>
         <td>0-8</td>
         <td>√</td>
       </tr>
@@ -127,9 +127,9 @@ aclnnStatus aclnnGather(
         <td>index (aclTensor*)</td>
         <td>Input</td>
         <td>The index in the formula.</td>
-        <td>The number of dimensions must be consistent with self, and the shape must be consistent with out. Except for the specified dimension dim, the size of each dimension must be less than or equal to the size of the corresponding dimension of self.<br>The values in index represent the indices of self on the dim axis, with a value range of [-self.shape[dim], self.shape[dim] - 1]. Out-of-bound indices in index are not supported.</td>
+        <td>The number of dimensions must be consistent with self, and the shape must be consistent with out. Except for the specified dimension dim, the size of each dimension must be less than or equal to the size of the corresponding dimension of self.<br>The values in index represent the indices of self on the dim axis, with a value range of [-self.shape[dim], self.shape[dim] - 1]. Out-of-bound indices in index are not supported. Empty tensors are supported. When index is an empty tensor, out must be an empty tensor of the same shape, and the API directly returns success.</td>
         <td>INT32, INT64</td>
-        <td>-</td>
+        <td>ND</td>
         <td>0-8</td>
         <td>√</td>
       </tr>
@@ -137,9 +137,9 @@ aclnnStatus aclnnGather(
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>Output aclTensor*.</td>
-        <td>The data type must be consistent with self, and the shape must be consistent with index.</td>
+        <td>The data type must be consistent with self, and the shape must be consistent with index. Empty tensors are supported.</td>
         <td>Consistent with self</td>
-        <td>-</td>
+        <td>ND</td>
         <td>Consistent with index</td>
         <td>√</td>
       </tr>
@@ -175,7 +175,7 @@ aclnnStatus aclnnGather(
 
   - **Return Value**
 
-    aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+    aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md). ACLNN_ERR_PARAM_NULLPTR (161001) indicates that self, index, or out is a null pointer; ACLNN_ERR_PARAM_INVALID (161002) indicates that input parameter validation of the first-phase API failed (constraints on data types, dim, or shapes are not met). See the following table for trigger conditions.
 
     The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -199,7 +199,7 @@ aclnnStatus aclnnGather(
       <tr>
       <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="8">161002</td>
-      <td>The data type of self, index, or out is not supported.</td>
+      <td>The data type of self, index, or out is unsupported.</td>
       </tr>
       <tr>
       <td>The data type of out is not consistent with that of self.</td>
