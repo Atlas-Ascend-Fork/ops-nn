@@ -139,7 +139,12 @@ __simd_vf__ inline void AdamDivVF(__ubuf__ T* uAddr, __ubuf__ T* vAddr, __ubuf__
 
         // S4: u = m_t / (sqrt(v_t) + epsilon)
         AscendC::Reg::LoadAlign(regVt, vAddr, aReg);
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9202)
+        // On dav_9202, PRECISION_1ULP_FTZ_FALSE only supports half. This VF computes in float.
+        AscendC::Reg::Sqrt(regSqrt, regVt, mask);
+#else
         AscendC::Reg::Sqrt<T, SQRT_MODE>(regSqrt, regVt, mask); // sqrt(v_t)
+#endif
         AscendC::Reg::Adds(regSqrt, regSqrt, T(epsilon), mask); // sqrt(v_t) + epsilon
         AscendC::Reg::LoadAlign(regMt, mtAddr, aReg);
         AscendC::Reg::Div(regU, regMt, regSqrt, mask);     // m_t / (sqrt(v_t) + epsilon)
