@@ -33,6 +33,7 @@
 #include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_fullLoad_tiling.h"
 #include "op_host/tiling_key.h"
 #include "conv/conv3d_backprop_input_v2/op_kernel/conv3d_backprop_input_v2_arch35_tiling_key.h"
+#include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_kernel_split_tiling.h"
 #include "test_cube_util.h"
 
 #define SUCCESS 0
@@ -3259,8 +3260,24 @@ TEST_F(Conv3DBackpropInputV2TilingRunTime3, hkwk_n_balance_low_util_960)
         tiling.SetSingleCoreInfoCore(coreParams, l0Params, hwI, 27, 1);
         EXPECT_EQ(coreParams.singleCoreM, 1000U);
         EXPECT_EQ(l0Params.baseN, 240U);
+
+        // nValue=1024：960 命中均衡细分，最细一级 baseN=16（64 块填满 64 核，空闲率 0）被采纳，与 950 的 256 形成对照
+        tiling.runInfo_.batch_n = 1;
+        tiling.tilingRunInfo_.nValue = 1024;
+        l0Params.baseN = 256;
+        tiling.SetSingleCoreInfoCore(coreParams, l0Params, hwI, 27, 1);
+        EXPECT_EQ(l0Params.baseN, 16U);
+
+        // 960 + 非 TILING_HK_WK：即便 mCnt==1，均衡细分入口不触发，baseN 由后续均分逻辑给出 256
+        tiling.runInfo_.batch_n = 1;
+        tiling.tilingRunInfo_.tilingHkWkMode = 1; // TILING_HK（非 TILING_HK_WK）
+        tiling.tilingRunInfo_.nValue = 1024;
+        l0Params.baseM = 1000; // mCnt == 1，若未按 HK_WK 隔离将进入细分
+        l0Params.baseN = 256;
+        tiling.SetSingleCoreInfoCore(coreParams, l0Params, hwI, 27, 1);
+        EXPECT_EQ(l0Params.baseN, 256U);
     });
-    // 非 960 平台同一输入按 95% 阈值：无方案可采纳，baseN 保持均分结果
+    // 非 960 平台跳过均衡细分，baseN 由后续均分逻辑给出
     TestOneParamCase(*param950, [&initRunInfo](gert::TilingContext* context) {
         Ops::NN::Conv::Conv3DDXV2InnerProductTiling tiling(context);
         initRunInfo(tiling);
@@ -3271,6 +3288,67 @@ TEST_F(Conv3DBackpropInputV2TilingRunTime3, hkwk_n_balance_low_util_960)
 
         tiling.SetSingleCoreInfoCore(coreParams, l0Params, 1000, 27, 1);
         EXPECT_EQ(l0Params.baseN, 240U);
+
+        // nValue=1024：非 960 平台跳过均衡细分，baseN 维持均分结果 256（960 同一输入为 16，形成对照）
+        tiling.tilingRunInfo_.nValue = 1024;
+        l0Params.baseN = 256;
+        tiling.SetSingleCoreInfoCore(coreParams, l0Params, 1000, 27, 1);
+        EXPECT_EQ(l0Params.baseN, 256U);
+    });
+}
+
+// KernelSplit SPLIT_HW M 方向细分的 batchDepth*groupCnt 准入门槛边界：<4 执行 / >=4 跳过。
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, kernel_split_m_split_batch_group_boundary)
+{
+    const Conv3DBpInputV2TilingTestParam* param950 = nullptr;
+    for (const auto& item : cases_params_950) {
+        if (param950 == nullptr && item.short_soc_version == "3510") {
+            param950 = &item;
+        }
+    }
+    ASSERT_NE(param950, nullptr);
+    TestOneParamCase(*param950, [](gert::TilingContext* context) {
+        // TestOneParamCase 白盒 hook 默认注入 fuse SoC 属性，M 细分仅对非耦合平台生效，需还原为独立架构。
+        std::map<std::string, std::string> independentSocInfo = {{"cube_vector_combine", "independent"}};
+        context->GetPlatformInfo()->SetPlatformRes("SoCInfo", independentSocInfo);
+
+        Ops::NN::Conv::Conv3DDXV2KernelSplitTiling tiling(context);
+        auto initRunInfo = [&tiling](int32_t batchDepth) {
+            tiling.kernelSplitMode_ = 1; // KERNEL_SPLIT_HW
+            tiling.kernelSplitPara_.splitHiWi = 128;
+            tiling.kernelSplitPara_.maxSplitKh = 1;
+            tiling.kernelSplitPara_.maxSplitKw = 1;
+            tiling.runInfo_.batch_n = batchDepth;
+            tiling.runInfo_.dedx_d = 1;
+            tiling.runInfo_.real_g = 1;
+            tiling.runInfo_.dedx_w = 16;
+            tiling.runInfo_.stride_w = 1;
+            tiling.runInfo_.dedy_cout_g = 32;
+            tiling.runInfo_.kernel_d = 1;
+            tiling.runInfo_.kernel_h = 1;
+            tiling.runInfo_.kernel_w = 1;
+            tiling.tilingRunInfo_.nValue = 32;
+            tiling.tilingRunInfo_.m0 = 16;
+            tiling.tilingRunInfo_.n0 = 16;
+            tiling.coreNum_ = 32;
+        };
+
+        Ops::NN::Conv::CoreTilingParams coreParams;
+        Ops::NN::Conv::L0TilingParams l0Params;
+
+        // batchDepth*groupCnt = 3 < 4：命中 M 细分，baseM 由 128 压到 16
+        initRunInfo(3);
+        l0Params.baseM = 128;
+        l0Params.baseN = 32;
+        tiling.SetSingleCoreInfo(coreParams, l0Params);
+        EXPECT_EQ(l0Params.baseM, 16U);
+
+        // batchDepth*groupCnt = 4 >= 4：跳过 M 细分，baseM 保持 128
+        initRunInfo(4);
+        l0Params.baseM = 128;
+        l0Params.baseN = 32;
+        tiling.SetSingleCoreInfo(coreParams, l0Params);
+        EXPECT_EQ(l0Params.baseM, 128U);
     });
 }
 
