@@ -269,15 +269,15 @@ TEST(QuantBatchMatmulV4Arch35FlowTest, A4W4Fp16OutSuccess)
                                  QBMMV4_NOT_WEIGHT_NZ, QBMMV4_SCALE_ND, QBMMV4_LUT_ASW));
 }
 
-// 9201 上单块场景 usedCoreNum 由 1 强制为 2（int4->int8 预处理至少需要 2 核），blockDim 随之扩张
-TEST(QuantBatchMatmulV4Arch35FlowTest, A4W4UsedCoreNumForcedToTwoOn9201)
+// 9201 上单块场景不再强制扩核：blockDim 保持 1，int4->int8 预处理由 kernel 单核兜底串行完成
+TEST(QuantBatchMatmulV4Arch35FlowTest, A4W4SingleBlockUsesOneCoreOn9201)
 {
     Arch35UtCfg cfg;
     cfg.m = 128; // 128/128 * 256/256 = 1 块
     cfg.n = 256;
     Arch35UtEnv env(cfg);
     ASSERT_EQ(env.RunArch35Tiling(), ge::GRAPH_SUCCESS);
-    EXPECT_EQ(env.Ctx()->GetBlockDim(), 2U);
+    EXPECT_EQ(env.Ctx()->GetBlockDim(), 1U);
 }
 
 // 3510 同配置回归：单块不强制扩核，同时验证 aivM 除数按 arch 区分（3510 取 2，扣减更大 -> ubCalcM 不小于 9201）

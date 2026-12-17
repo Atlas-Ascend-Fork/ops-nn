@@ -127,9 +127,6 @@ ge::graphStatus QuantBatchMatmulV4PergroupArch35Tiling::DoOpTiling()
         basicTiling_.nTileBlock = ops::CeilDiv(inputParams_.nSize, basicTiling_.baseN);
     }
     basicTiling_.usedCoreNum = std::min(basicTiling_.usedCoreNum, basicTiling_.mTileBlock * basicTiling_.nTileBlock);
-    if (compileInfo_.npuArch == Ops::Base::DAV_9201 && basicTiling_.usedCoreNum == 1) {
-        basicTiling_.usedCoreNum = 2; // 2: At least 2 cores are needed for int4 -> int8 process.
-    }
     tilingData_.params.groupSizeK = inputParams_.groupSizeK;
     return CalcDequantTiling(basicTiling_.baseM, basicTiling_.baseN, inputParams_.groupSizeK);
 }
