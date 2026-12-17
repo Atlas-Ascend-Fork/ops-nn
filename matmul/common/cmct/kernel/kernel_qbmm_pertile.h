@@ -93,6 +93,7 @@ public:
         uint8_t nBufferNum;
         uint32_t biasThreeDim;
         int32_t isBias;
+        uint32_t l0cBufferNum;
         uint32_t weightMustHitL2{1U};
 
         __aicore__ QBMMTiling() {}
@@ -100,7 +101,7 @@ public:
                               uint32_t batchB1_, uint32_t batchB2_, uint32_t batchB3_, uint32_t batchB4_,
                               uint32_t batchC1_, uint32_t batchC2_, uint32_t batchC3_, uint32_t batchC4_,
                               uint32_t kaL1_, uint32_t kbL1_, uint8_t nBufferNum_, uint32_t biasThreeDim_,
-                              int32_t isBias_, uint32_t weightMustHitL2_ = 1U)
+                              int32_t isBias_, uint32_t l0cBufferNum_, uint32_t weightMustHitL2_ = 1U)
             : batchA1(batchA1_),
               batchA2(batchA2_),
               batchA3(batchA3_),
@@ -118,6 +119,7 @@ public:
               nBufferNum(nBufferNum_),
               biasThreeDim(biasThreeDim_),
               isBias(isBias_),
+              l0cBufferNum(l0cBufferNum_),
               weightMustHitL2(weightMustHitL2_)
         {}
     };
@@ -199,7 +201,7 @@ __aicore__ inline void QuantMmBatchPertile<QBMM_PERTILE_KERNEL_FUN_TEM_PARAMS>::
                    static_cast<int64_t>(params.epilogueParams.baseK)},
         BlockShape{1UL, 1UL, static_cast<int64_t>(params.qbmmParams.kaL1),
                    static_cast<int64_t>(params.qbmmParams.kbL1)},
-        &mmResPing, &mmResPong, params.qbmmParams.nBufferNum);
+        &mmResPing, &mmResPong, params.qbmmParams.nBufferNum, params.qbmmParams.l0cBufferNum);
     epilogueOp_.Init(&params.epilogueParams);
 
     Get<MNK_M>(problemShape_) = params.problemShape.m;

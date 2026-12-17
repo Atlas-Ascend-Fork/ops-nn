@@ -918,6 +918,7 @@ public:
         basicTiling_.stepKa = basicTiling_.stepKb = 2;
         basicTiling_.usedCoreNum = 32;
         adaptiveWin_.baseM = adaptiveWin_.baseN = 128;
+        adaptiveWin_.baseK = 128;
         adaptiveWin_.mBlockCnt = 81;
         adaptiveWin_.nBlockCnt = 4;
         adaptiveWin_.mBaseTailSplitCnt = adaptiveWin_.nBaseTailSplitCnt = 1;
@@ -926,11 +927,13 @@ public:
         tilingData_.adaptiveSlidingWin.windowLen = 4;
     }
 
+    using AdaptiveSlidingWindowPerblockBasicAPITiling::CalL1Tiling;
     using AdaptiveSlidingWindowPerblockBasicAPITiling::SelectGbWindow;
     using AdaptiveSlidingWindowPerblockBasicAPITiling::tilingData_;
     using AdaptiveSlidingWindowTiling::adaptiveWin_;
     using AdaptiveSlidingWindowTiling::basicTiling_;
     using QuantBatchMatmulV3TilingBase::aicoreParams_;
+    using QuantBatchMatmulV3TilingBase::compileInfo_;
     using QuantBatchMatmulV3TilingBase::inputParams_;
 };
 
@@ -1020,4 +1023,39 @@ INSTANTIATE_TEST_SUITE_P(
                     GbWindowL1Case{"FourBuffersExactlyFitL1", 768, 2, 2, 256 * 1024, 4, 4},
                     GbWindowL1Case{"L1OneByteShortUsesTwoBuffers", 768, 2, 2, 256 * 1024 - 1, 2, 9}),
     [](const testing::TestParamInfo<GbWindowL1Case>& info) { return info.param.name; });
+
+struct DbL0cSelectionCase {
+    const char* name;
+    NpuArch arch;
+    uint64_t l0cSize;
+    uint32_t expectedDbL0c;
+};
+
+class QuantBatchMatmulDbL0cSelection : public testing::TestWithParam<DbL0cSelectionCase> {};
+
+// DAV_9201 degrades dbL0c 4 -> 2 -> 1 strictly by L0C capacity; all other arches keep the
+// legacy double/single decision. baseM = baseN = 128: 4 buffers need 256KB, 2 need 128KB.
+// CheckBiasAndScale passes for the probe input (baseN = 128, BF16 output, no bias).
+TEST_P(QuantBatchMatmulDbL0cSelection, DegradesL0cBufferNumByCapacityAndArch)
+{
+    const auto& param = GetParam();
+    GbWindowProbe tiling;
+    tiling.compileInfo_.npuArch = param.arch;
+    tiling.aicoreParams_.l0cSize = param.l0cSize;
+    // CalL1Tiling() derives L1 depth from compileInfo_.l1Size; the probe ctor only fills
+    // aicoreParams_.l1Size, so mirror the 512KB budget here or stepK evaluates to 0 and the
+    // calculator rejects the input.
+    tiling.compileInfo_.l1Size = tiling.aicoreParams_.l1Size;
+    ASSERT_TRUE(tiling.CalL1Tiling());
+    EXPECT_EQ(tiling.basicTiling_.dbL0c, param.expectedDbL0c);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    DbL0cCapacity, QuantBatchMatmulDbL0cSelection,
+    testing::Values(DbL0cSelectionCase{"Dv9201FourBuffersExactlyFit", NpuArch::DAV_9201, 256 * 1024, 4},
+                    DbL0cSelectionCase{"Dv9201FourBuffersOneByteShortFallsToTwo", NpuArch::DAV_9201, 256 * 1024 - 1, 2},
+                    DbL0cSelectionCase{"Dv9201TwoBuffersExactlyFit", NpuArch::DAV_9201, 128 * 1024, 2},
+                    DbL0cSelectionCase{"Dv9201TwoBuffersOneByteShortFallsToOne", NpuArch::DAV_9201, 128 * 1024 - 1, 1},
+                    DbL0cSelectionCase{"LegacyDv3510KeepsDoubleBuffer", Ops::Base::DAV_3510, 128 * 1024, 2}),
+    [](const testing::TestParamInfo<DbL0cSelectionCase>& info) { return info.param.name; });
 } // namespace

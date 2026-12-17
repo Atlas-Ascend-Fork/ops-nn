@@ -47,6 +47,7 @@ constexpr uint64_t PER_BLOCK_SIZE = 128UL;
 // Minimum axis size for load balancing with an unaligned K-inner dimension.
 constexpr uint64_t LOAD_BALANCE_THRESHOLD = 1792UL;
 constexpr uint32_t DOUBLE_BUFFER_NUM = 2U;
+constexpr uint32_t L0C_FOUR_BUFFER_NUM = 4U;
 constexpr uint32_t DATA_SIZE_L0C = 4U;
 constexpr uint8_t L1_TWO_BUFFER = 2U;
 constexpr uint8_t L1_THREE_BUFFER = 3U;

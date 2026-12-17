@@ -141,12 +141,33 @@ bool AdaptiveSlidingWindowPerblockBasicAPITiling::CalL1Tiling()
     basicTiling_.singleCoreK = inputParams_.kSize;
 
     basicTiling_.iterateOrder = 0U;
-    basicTiling_.dbL0c = ((basicTiling_.baseM * basicTiling_.baseN * qmmv3_tiling_const::DATA_SIZE_L0C *
-                               qmmv3_tiling_const::DOUBLE_BUFFER_NUM <=
-                           aicoreParams_.l0cSize) &&
-                          CheckBiasAndScale(basicTiling_.baseN, qmmv3_tiling_const::DOUBLE_BUFFER_NUM)) ?
-                             qmmv3_tiling_const::DOUBLE_BUFFER_NUM :
-                             1U;
+    if (compileInfo_.npuArch == Ops::Base::DAV_9201) {
+        if (basicTiling_.baseM * basicTiling_.baseN * qmmv3_tiling_const::DATA_SIZE_L0C *
+                    qmmv3_tiling_const::L0C_FOUR_BUFFER_NUM <=
+                aicoreParams_.l0cSize &&
+            CheckBiasAndScale(basicTiling_.baseN, qmmv3_tiling_const::L0C_FOUR_BUFFER_NUM)) {
+            basicTiling_.dbL0c = qmmv3_tiling_const::L0C_FOUR_BUFFER_NUM;
+        } else if (basicTiling_.baseM * basicTiling_.baseN * qmmv3_tiling_const::DATA_SIZE_L0C *
+                           qmmv3_tiling_const::DOUBLE_BUFFER_NUM <=
+                       aicoreParams_.l0cSize &&
+                   CheckBiasAndScale(basicTiling_.baseN, qmmv3_tiling_const::DOUBLE_BUFFER_NUM)) {
+            basicTiling_.dbL0c = qmmv3_tiling_const::DOUBLE_BUFFER_NUM;
+        } else {
+            basicTiling_.dbL0c = 1U;
+        }
+    } else {
+        basicTiling_.dbL0c = ((basicTiling_.baseM * basicTiling_.baseN * qmmv3_tiling_const::DATA_SIZE_L0C *
+                                   qmmv3_tiling_const::DOUBLE_BUFFER_NUM <=
+                               aicoreParams_.l0cSize) &&
+                              CheckBiasAndScale(basicTiling_.baseN, qmmv3_tiling_const::DOUBLE_BUFFER_NUM)) ?
+                                 qmmv3_tiling_const::DOUBLE_BUFFER_NUM :
+                                 1U;
+    }
+    OP_TILING_CHECK(
+        !(basicTiling_.dbL0c == 1U || basicTiling_.dbL0c == qmmv3_tiling_const::DOUBLE_BUFFER_NUM ||
+          basicTiling_.dbL0c == qmmv3_tiling_const::L0C_FOUR_BUFFER_NUM),
+        OP_LOGE(inputParams_.opName, "For perblock template, dbL0c must be 1/2/4, actual: %u.", basicTiling_.dbL0c),
+        return false);
 
     L1TilingDataCalculator l1Calculator(inputParams_, compileInfo_, basicTiling_.baseM, basicTiling_.baseN,
                                         basicTiling_.baseK);
