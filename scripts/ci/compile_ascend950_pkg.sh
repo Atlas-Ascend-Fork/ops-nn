@@ -59,10 +59,20 @@ is_in_array() {
     return 1
 }
 
+# 判断算子目录是否具备公开OpType声明或op_api实现，与cmake/private_dependencies.cmake校验保持一致
+has_public_op_definition() {
+    local dir="${1%/}"
+    compgen -G "${dir}/op_graph/*_proto*.h" >/dev/null && return 0
+    compgen -G "${dir}/op_host/*_def*.cpp" >/dev/null && return 0
+    compgen -G "${dir}/op_api/*.cpp" >/dev/null && return 0
+    compgen -G "${dir}/op_host/op_api/*.cpp" >/dev/null && return 0
+    return 1
+}
+
 # 判断文件修改是否不涉及950编译。
 # 返回0：不涉及（跳过）；返回1：涉及，并输出动作：
-#   CLASSIFY_SCOPE  = operator | category | root
-#   CLASSIFY_TARGET = 算子名 或 类别名
+#   CLASSIFY_SCOPE  = operator
+#   CLASSIFY_TARGET = 算子名
 #   CLASSIFY_IS_EXP = 1/0
 is_950_compile_irrelevant() {
     local path="$1"
@@ -116,50 +126,8 @@ is_950_compile_irrelevant() {
         return 1
     fi
 
-    # 6. 类别级：CMake、头文件、C/C++源码涉及
-    if [[ -n "$cat" ]]; then
-        case "${inner##*/}" in
-            CMakeLists.txt|*.h|*.H|*.c|*.C|*.cpp|*.CPP|*.cc)
-                CLASSIFY_SCOPE="category"
-                CLASSIFY_TARGET="$cat"
-                return 1
-                ;;
-        esac
-        return 0
-    fi
-
-    # 7. 根级：common、cmake、根CMakeLists
-    case "$path" in
-        common/*|cmake/*|CMakeLists.txt)
-            CLASSIFY_SCOPE="root"
-            return 1
-            ;;
-    esac
+    # 6. 其余（公共库、私有算子目录、类目/根级CMake等）不触发950编译
     return 0
-}
-
-# 类别级源码变更：构建该类别下全部CANN算子
-add_category_ops() {
-    local cat="$1"
-    local exp="$2"
-    local root dir name
-
-    if [[ "$exp" == "1" ]]; then
-        root="$current_dir/experimental/$cat"
-    else
-        root="$current_dir/$cat"
-    fi
-    for dir in "$root"/*/; do
-        [[ -d "$dir" ]] || continue
-        name=$(basename "$dir")
-        [[ "$name" == *"common"* || "$name" == *"utils"* ]] && continue
-        [[ -d "$dir/op_kernel" || -d "$dir/op_host" || -d "$dir/op_api" || -d "$dir/op_graph" ]] || continue
-        if [[ "$exp" == "1" ]]; then
-            is_in_array "$name" experimental_ops_name || experimental_ops_name+=("$name")
-        else
-            is_in_array "$name" builtin_ops_name || builtin_ops_name+=("$name")
-        fi
-    done
 }
 
 recursive_find_includes() {
@@ -167,19 +135,14 @@ recursive_find_includes() {
     local category_path=$2
     # 递归查找当前文件的所有包含文件
     local new_files=($(grep -rl "${INCLUDE_TYPES[@]}" "#include.*"$match_filename"" $category_path | sort -u))
-    # 遍历本轮找到的新文件，过滤重复后加入队列和全局数组
     for file in "${new_files[@]}"; do
         local abs_file=$(realpath --relative-to=$(pwd) "$file")
-        if is_950_compile_irrelevant "$abs_file" || [[ "$abs_file" =~ (^|/)tests?/ ]]; then
-            continue
-        fi
         if ! is_in_array "$abs_file" "ALL_INCLUDE_FILES"; then
             ALL_INCLUDE_FILES+=("$abs_file")
             TODO_QUEUE+=("$abs_file")
         fi
     done
 
-    # 递归终止
     if [[ ${#new_files[@]} -eq 0 ]]; then
         return
     fi
@@ -264,8 +227,8 @@ do
         for dir in "$builtin_category_path"/*/
         do
             dir_name=$(basename "$dir")
-            # 如果子目录名中有common或utils这类pattern，则表示不是算子名，跳过
-            if [[ "$dir_name" != *"common"* && "$dir_name" != *"utils"* ]]; then
+            # 如果子目录名中有common或utils这类pattern，或目录无公开算子定义，则跳过
+            if [[ "$dir_name" != *"common"* && "$dir_name" != *"utils"* ]] && has_public_op_definition "$dir"; then
                 builtin_dirs+=("$dir_name")
             fi
         done
@@ -275,7 +238,7 @@ do
         for dir in "$exper_category_path"/*/
         do
             dir_name=$(basename "$dir")
-            if [[ "$dir_name" != *"common"* && "$dir_name" != *"utils"* ]]; then
+            if [[ "$dir_name" != *"common"* && "$dir_name" != *"utils"* ]] && has_public_op_definition "$dir"; then
                 experimental_dirs+=("$dir_name")
             fi
         done
@@ -285,7 +248,6 @@ done
 builtin_ops_name=()
 experimental_ops_name=()
 build_all=${build_all:-"false"}
-build_all_exp=${build_all_exp:-"false"}
 
 mapfile -t lines < ${pr_file}
 
@@ -295,17 +257,19 @@ do
     if [ -z "$file_path" ]; then
         continue
     fi
-    if is_950_compile_irrelevant "$file_path"; then
+    if [[ "$file_path" == *.md ]]; then
         continue
     fi
-    if [[ "$CLASSIFY_SCOPE" == "category" && ( "$file_path" == *.h || "$file_path" == *.H ) ]]; then
-        file_name=$(basename "$file_path")
-        if [[ "$CLASSIFY_IS_EXP" == "1" ]]; then
-            recursive_find_includes "$file_name" "$current_dir/experimental/$CLASSIFY_TARGET"
-        else
-            recursive_find_includes "$file_name" "$current_dir/$CLASSIFY_TARGET"
+    for category in "${op_categories[@]}"
+    do
+        REGEX_COMMON="^$category/(.*/)?[^/]*common[^/]*/.*\.[hH]$"
+        REGEX_UTIL="^$category/(.*/)?[^/]*utils[^/]*/.*\.[hH]$"
+        if [[ "$file_path" =~ $REGEX_COMMON || "$file_path" =~ $REGEX_UTIL ]]; then
+            file_name=$(basename "$file_path")
+            recursive_find_includes "$file_name" "$current_dir/$category"
+            break
         fi
-    fi
+    done
 done
 
 for file_path in "${ALL_INCLUDE_FILES[@]}"; do
@@ -320,42 +284,21 @@ do
     if [ -z "$file_path" ]; then
         continue
     fi
+    if [[ "$file_path" != *.md && ( "$file_path" == "common/"* || "$file_path" == "cmake/"* ) ]]; then
+        build_all="true"
+    fi
     if is_950_compile_irrelevant "$file_path"; then
         continue
     fi
-    case "$CLASSIFY_SCOPE" in
-        operator)
-            if [[ "$CLASSIFY_IS_EXP" == "1" ]]; then
-                if ! is_in_array "$CLASSIFY_TARGET" experimental_ops_name; then
-                    experimental_ops_name+=("$CLASSIFY_TARGET")
-                fi
-            else
-                if ! is_in_array "$CLASSIFY_TARGET" builtin_ops_name; then
-                    builtin_ops_name+=("$CLASSIFY_TARGET")
-                fi
-            fi
-            ;;
-        category)
-            case "${file_path##*/}" in
-                CMakeLists.txt)
-                    if [[ "$CLASSIFY_IS_EXP" == "1" ]]; then
-                        add_category_ops "$CLASSIFY_TARGET" 1
-                    else
-                        build_all="true"
-                    fi
-                    ;;
-                *.h|*.H)
-                    ;;
-                *)
-                    add_category_ops "$CLASSIFY_TARGET" "$CLASSIFY_IS_EXP"
-                    ;;
-            esac
-            ;;
-        root)
-            build_all="true"
-            build_all_exp="true"
-            ;;
-    esac
+    if [[ "$CLASSIFY_IS_EXP" == "1" ]]; then
+        if ! is_in_array "$CLASSIFY_TARGET" experimental_ops_name; then
+            experimental_ops_name+=("$CLASSIFY_TARGET")
+        fi
+    else
+        if ! is_in_array "$CLASSIFY_TARGET" builtin_ops_name; then
+            builtin_ops_name+=("$CLASSIFY_TARGET")
+        fi
+    fi
 done
 
 echo "related op: ${builtin_ops_name[*]}"
@@ -364,14 +307,7 @@ echo "need build all: ${build_all}"
 echo "force_jit: ${force_jit}"
 a5_soc="ascend950"
 
-if [[ "$build_all_exp" = "true" && "$force_jit" = "false" ]]; then
-    build_args=(bash build.sh --pkg --experimental --jit --soc="$a5_soc" "$THREAD_NUM" --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}" --no_force)
-    run_build_command "${build_args[@]}"
-    # 未指定 --ops 或 --vendor_name 时生成整包，单独安装以免与后续常规整包冲突。
-    exp_install_dir=$(mktemp -d /tmp/ops-nn-exp.XXXXXXXX) || exit 1
-    trap 'rm -rf "$exp_install_dir"' EXIT
-    execute_run_file "builtin" "$exp_install_dir" || exit 1
-elif [[ ${#experimental_ops_name[@]} -gt 0 && "$force_jit" = "false" ]]; then
+if [[ ${#experimental_ops_name[@]} -gt 0 && "$force_jit" = "false" ]]; then
     experimental_ops_str=$(IFS=,; echo "${experimental_ops_name[*]}")
     build_args=(bash build.sh --pkg --experimental --ops="$experimental_ops_str" --soc="$a5_soc" "$THREAD_NUM" --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}" --no_force)
     run_build_command "${build_args[@]}"
