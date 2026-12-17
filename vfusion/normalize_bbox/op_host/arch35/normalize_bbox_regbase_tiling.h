@@ -18,8 +18,8 @@
 #include "tiling/tiling_api.h"
 #include "op_host/tiling_base.h"
 #include "op_host/tiling_key.h"
-#include "../op_kernel/arch35/normalize_bbox_tiling_data.h"
-#include "../op_kernel/arch35/normalize_bbox_tiling_key.h"
+#include "../../op_kernel/arch35/normalize_bbox_tiling_data.h"
+#include "../../op_kernel/arch35/normalize_bbox_tiling_key.h"
 
 namespace optiling {
 using Ops::NN::Optiling::TilingBaseClass;

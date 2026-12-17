@@ -15,7 +15,7 @@
 #ifndef NORMALIZE_BBOX_TILING_H
 #define NORMALIZE_BBOX_TILING_H
 
-#include "../op_kernel/arch35/normalize_bbox_tiling_data.h"
+#include "../../op_kernel/arch35/normalize_bbox_tiling_data.h"
 
 namespace optiling {
 struct NormalizeBBoxCompileInfo {
