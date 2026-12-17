@@ -94,16 +94,19 @@ REGISTER_TILING_DATA_CLASS(GatherV2_3000, GatherV2GaAllLoadTilingData)
 REGISTER_TILING_DATA_CLASS(GatherV2_3100, GatherV2GaAllLoadTilingData)
 
 BEGIN_TILING_DATA_DEF(GatherV2TilingDataSimdTwoDim)
+TILING_DATA_FIELD_DEF(int16_t, colCoreNum);
 TILING_DATA_FIELD_DEF(int16_t, needCoreNum);
 TILING_DATA_FIELD_DEF(int16_t, negativeIndexSupport);
+TILING_DATA_FIELD_DEF(int16_t, dtypeSize);
 TILING_DATA_FIELD_DEF(int32_t, indiceFactor);
-TILING_DATA_FIELD_DEF(int32_t, dtypeSize);
 TILING_DATA_FIELD_DEF(int64_t, gatherDimSize);
 TILING_DATA_FIELD_DEF(int64_t, gatherSize);
 TILING_DATA_FIELD_DEF(int64_t, innerSize);
 TILING_DATA_FIELD_DEF(int64_t, blockFactor);
 TILING_DATA_FIELD_DEF(int64_t, tailBlockFactor);
 TILING_DATA_FIELD_DEF(int64_t, maxElement);
+TILING_DATA_FIELD_DEF(int64_t, normalColCoreInners);
+TILING_DATA_FIELD_DEF(int64_t, tailColCoreInners);
 END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(GatherV2_1000000299, GatherV2TilingDataSimdTwoDim)
