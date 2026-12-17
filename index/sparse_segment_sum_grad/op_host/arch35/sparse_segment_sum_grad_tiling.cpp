@@ -30,13 +30,15 @@ constexpr uint32_t SCHEDULE_MODE_SERIAL = 1;
 constexpr uint32_t TWO_DIM = 2;
 constexpr uint32_t THREE_DIM = 3;
 
-// scatter 路径适用范围：inner 较小且输出不大时走确定性分片归并（O(N) 全核并行），
-// 其余形状走 gather 路径（行分区 + UB 缓存 indices，O(N) 扫描、j 序逐元素累加）。
-constexpr int64_t SCATTER_TOTAL_OUT_MAX = 65536;
+// 三路径分派（workspace 驱动）：scatter/streamscatter 以两两配对求和覆盖全部常规形状
+// （误差 O(ε·√L)，与 GPU 三方树形归约同量级；串行 j 序的 gather 在大贡献行上有
+// cross_check rmse 比值超标风险，见 issue #169）；gather 仅作极端兜底：n=0 零填充、
+// 累加区超上限/乘积溢出、设备 UB 不足、n 超过 jUb int32 存储上限。
 constexpr uint32_t SCATTER_MIN_JS_PER_CORE = 32;
 constexpr int64_t SCATTER_MAX_CORES = 63; // Fix A 验证：解除核数规避，恢复全核
 constexpr uint32_t GATHER_CORE_ELEMS = 1024;
-constexpr int64_t MIN_USER_WORKSPACE_BYTES = 256; // 保证 GetUserWorkspace 非空
+constexpr int64_t MIN_USER_WORKSPACE_BYTES = 256;           // 保证 GetUserWorkspace 非空
+constexpr int64_t SCATTER_ACC_WS_CAP = 256LL * 1024 * 1024; // scatter/streamscatter 累加区(核数×od0×stride×8B)上限
 
 struct SparseSegmentSumGradCompileInfo {};
 
@@ -247,21 +249,26 @@ static ge::graphStatus SparseSegmentSumGradTilingFunc(gert::TilingContext* conte
         int64_t byElems = (totalOutputElements + GATHER_CORE_ELEMS - 1) / GATHER_CORE_ELEMS;
         needCoreNum64 = std::min(coreNum, std::max<int64_t>(byElems, 1));
         userWorkspaceSize = MIN_USER_WORKSPACE_BYTES;
-    } else if (scatterUbFits && innerSize <= SCATTER_INNER_CEILING && totalOutputElements <= SCATTER_TOTAL_OUT_MAX &&
-               n <= static_cast<int64_t>(INT32_MAX)) {
-        // scatter：每个核分到一段 j 区间，核内按 (row, j) 双键排序后归并到核私有累加区，
-        // 最后按核序归并。每个核至少分到 1 个 warp 的 j 数量。
-        // n ≤ INT32_MAX 守卫：scatter 的 jUb 用 int32 存储，超限会截断越界
+    } else if (n > static_cast<int64_t>(INT32_MAX)) {
+        // n 超过 scatter/streamscatter 的 jUb int32 存储上限：gather 兜底（int64 j 循环）
+        pathMode = 1;
+        int64_t byElems = (totalOutputElements + GATHER_CORE_ELEMS - 1) / GATHER_CORE_ELEMS;
+        needCoreNum64 = std::min(coreNum, std::max<int64_t>(byElems, 1));
+        userWorkspaceSize = MIN_USER_WORKSPACE_BYTES;
+    } else if (scatterUbFits && innerSize <= SCATTER_INNER_CEILING) {
+        // scatter（inner≤170）：每个核分到一段 j 区间，核内按 (row, j) 双键排序后
+        // 段首两两配对归并到核私有累加区，最后按核序归并。累加区 workspace 驱动
+        // （核数×od0×stride×8B ≤ 256MB），不再受 totalOut 固定上限约束；
+        // 溢出或超上限时回落 gather
         pathMode = 0;
         int64_t byWork = (n + SCATTER_MIN_JS_PER_CORE - 1) / SCATTER_MIN_JS_PER_CORE;
         needCoreNum64 = std::min(std::min(coreNum, static_cast<int64_t>(SCATTER_MAX_CORES)),
                                  std::max<int64_t>(byWork, 1));
-        // acc 每行 int64 槽位数与 kernel 侧 ScatterAccStride 一致（64B 行对齐，inner<=170 时 <=176），
-        // workspace = coreNum × od0 × stride，inner 小于 170 时不再放大到 GB 级；
-        // 链式乘积溢出（异常 outputDim0 等）时回落 gather
+        // acc 每行 int64 槽位数与 kernel 侧 ScatterAccStride 一致（64B 行对齐，inner<=170 时 <=176）
         const int64_t accStrideRows = ((innerSize + 7) / 8) * 8;
         int64_t wsBytes = 0;
-        if (CalcScatterWorkspaceBytes(needCoreNum64, outputDim0, accStrideRows, wsBytes)) {
+        if (CalcScatterWorkspaceBytes(needCoreNum64, outputDim0, accStrideRows, wsBytes) &&
+            wsBytes <= SCATTER_ACC_WS_CAP) {
             userWorkspaceSize = wsBytes; // acc 为 int64 位模式存储
         } else {
             pathMode = 1;
@@ -270,11 +277,31 @@ static ge::graphStatus SparseSegmentSumGradTilingFunc(gert::TilingContext* conte
             userWorkspaceSize = MIN_USER_WORKSPACE_BYTES;
         }
     } else {
-        // gather：输出元素全局分区，各线程扫全量 indices（UB 分块缓存），寄存器累加。
-        pathMode = 1;
-        int64_t byElems = (totalOutputElements + GATHER_CORE_ELEMS - 1) / GATHER_CORE_ELEMS;
-        needCoreNum64 = std::min(coreNum, std::max<int64_t>(byElems, 1));
-        userWorkspaceSize = MIN_USER_WORKSPACE_BYTES;
+        // 大 inner（>170，scatter 的 valUb staging 放不下）走 streamscatter：
+        // 复用 scatter 的分片排序归并结构，段首直接流式读 GM grad（inner 不受限），
+        // 累加区 = 核数 × od0 × stride，workspace 驱动，超上限/溢出回落 gather
+        bool streamScatterOk = false;
+        if (innerSize > SCATTER_INNER_CEILING && outputDim0 <= INT32_MAX) {
+            const int64_t byWork = (n + SCATTER_MIN_JS_PER_CORE - 1) / SCATTER_MIN_JS_PER_CORE;
+            const int64_t ssCores = std::min(std::min(coreNum, static_cast<int64_t>(SCATTER_MAX_CORES)),
+                                             std::max<int64_t>(byWork, 1));
+            const int64_t accStrideRows = ((innerSize + 7) / 8) * 8;
+            int64_t wsBytes = 0;
+            if (CalcScatterWorkspaceBytes(ssCores, outputDim0, accStrideRows, wsBytes) &&
+                wsBytes <= SCATTER_ACC_WS_CAP) {
+                streamScatterOk = true;
+                pathMode = MODE_STREAMSCATTER;
+                needCoreNum64 = ssCores;
+                userWorkspaceSize = wsBytes; // acc 为 int64 位模式存储
+            }
+        }
+        if (!streamScatterOk) {
+            // gather：输出元素全局分区，各线程扫全量 indices（UB 分块缓存），寄存器累加。
+            pathMode = 1;
+            int64_t byElems = (totalOutputElements + GATHER_CORE_ELEMS - 1) / GATHER_CORE_ELEMS;
+            needCoreNum64 = std::min(coreNum, std::max<int64_t>(byElems, 1));
+            userWorkspaceSize = MIN_USER_WORKSPACE_BYTES;
+        }
     }
     if (needCoreNum64 > static_cast<int64_t>(coreNum)) {
         needCoreNum64 = coreNum;
