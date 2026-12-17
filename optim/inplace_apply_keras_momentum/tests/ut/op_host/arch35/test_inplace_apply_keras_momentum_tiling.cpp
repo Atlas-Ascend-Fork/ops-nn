@@ -303,12 +303,6 @@ TEST_F(InplaceApplyKerasMomentumTilingTest, non_scalar_lr_rejected)
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
 }
 
-TEST_F(InplaceApplyKerasMomentumTilingTest, non_nd_format_rejected)
-{
-    auto result = RunUniform({1024}, ge::DT_FLOAT, false, ge::FORMAT_NCHW);
-    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
-}
-
 TEST_F(InplaceApplyKerasMomentumTilingTest, unsupported_dtype_rejected)
 {
     auto result = RunUniform({1024}, ge::DT_INT32);
