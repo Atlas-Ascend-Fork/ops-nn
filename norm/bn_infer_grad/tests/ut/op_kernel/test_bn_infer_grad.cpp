@@ -122,6 +122,10 @@ static void CheckGolden(const std::vector<int64_t>& eff, const float* grads, con
     for (int64_t i = 0; i < total; i++) {
         int64_t c = (i / innerAfterC) % C;
         float golden = grads[i] * scale[c] / std::sqrt(var[c] + eps);
+        if (std::isnan(golden)) {
+            EXPECT_TRUE(std::isnan(out[i])) << "expected NaN at flat index " << i << " (c=" << c << ")";
+            continue;
+        }
         EXPECT_NEAR(out[i], golden, 1e-3f) << "mismatch at flat index " << i << " (c=" << c << ")";
     }
 }
@@ -207,6 +211,9 @@ TEST_F(bn_infer_grad_test, fp32_rank4_2d_larger_golden)
         s[c] = 0.25f + 0.1f * c;
         v[c] = 0.2f + 0.15f * c;
     }
+    // 以 variance + epsilon 的符号区分 NaN 和有限值。
+    v[0] = -1.0f;
+    v[1] = -0.5f * eps;
 
     auto* td = reinterpret_cast<BNInferGradTilingData<4>*>(tiling);
     FillSingleTileTiling<4>(td, eff, eps);
