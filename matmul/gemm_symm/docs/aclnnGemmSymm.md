@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：计算 α 乘以A与B的乘积，再与 β 和C的乘积求和，结果写入独立输出Y。调用方保证A @ B与C对称；kernel按对称矩阵写出完整方阵，对角块只写一次，非对角块用同一次乘积同时写出 (m, n) 和 (n, m)。
+- 接口计算 α × (A @ B) + β × C，结果写入独立输出 Y。调用方必须保证按 `transposeA` 和 `transposeB` 计算的 A @ B 对称。β 非零时，C 也必须对称。计算结果仅对满足这些前置条件的输入有保证。内核写出完整的对称矩阵，对角块只写一次，非对角块用同一次乘积写出 (m, n) 和 (n, m)。
 - 计算公式（transposeA、transposeB均为false，a为 (…, m, k)，b为 (…, k, m)，2 维或带一个Batch轴的3 维）：
 
   <div>
@@ -173,7 +173,7 @@ aclnnStatus aclnnGemmSymm(
       <td>fillMode</td>
       <td>输入</td>
       <td>输出区域模式。</td>
-      <td>可传nullptr或 "full"。当前只写出完整对称矩阵，传入其他字符串返回参数错误。</td>
+      <td>传入 <code>nullptr</code> 时默认使用 <code>"full"</code>，写出完整对称矩阵。传入空字符串 <code>""</code> 或其他非 <code>"full"</code> 的字符串时，<code>aclnnGemmSymmGetWorkspaceSize</code> 返回 <code>161002</code>。</td>
       <td>STRING</td>
       <td>-</td>
       <td>-</td>
@@ -248,7 +248,7 @@ aclnnStatus aclnnGemmSymm(
       <td>m、k或Batch超出取值范围，或b、y的shape与a不匹配。</td>
     </tr>
     <tr>
-      <td>fillMode不是空指针且不为 "full"。</td>
+      <td>fillMode 为空字符串 <code>""</code> 或其他非 <code>"full"</code> 的字符串。</td>
     </tr>
     <tr>
       <td>cubeMathType不在0 到4 之间。</td>
@@ -316,8 +316,9 @@ aclnnStatus aclnnGemmSymm(
 
 - 支持FLOAT16 和BFLOAT16，格式只支持ND，维度只支持2 或3。同一调用里a、b、c、y的数据类型必须一致。3 维的最高维是Batch，a、b、c、y的Batch必须一致。
 - m的取值范围为 `[1, INT32_MAX]`，k和Batch的取值范围为 `[0, INT32_MAX]`。`INT32_MAX` 是32 位有符号整数的最大值。
+- 对于三维输入，当 `batch=0` 且其余参数合法时，输出 y 为空张量，形状为 `[0, m, m]`，跳过矩阵乘计算。
 - k为0 或 α 为0 时跳过矩阵乘，输出为 β × C。此时若 β 也为0，输出为全0。
-- β 不为0 时必须传入c。调用方需要保证A @ B对称；β 不为0 时，输出的对称性还依赖C对称。
+- β 非零时必须传入 c，包括 `batch=0` 的情况。
 - y是独立输出，不原地更新c。
 - fillMode只支持空指针或 "full"。
 

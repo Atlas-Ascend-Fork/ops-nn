@@ -23,7 +23,7 @@
 
 ## Function
 
-- Description: Computes α multiplied by the product of A and B, then adds the product of β and C, and writes the result to an independent output Y. The caller guarantees that A @ B and C are symmetric. The kernel writes the full square matrix: a diagonal tile is stored once, and an off-diagonal tile stores both (m, n) and (n, m) from the same product.
+- The API computes α × (A @ B) + β × C and writes the result to an independent output Y. The caller must ensure that A @ B is symmetric after applying `transposeA` and `transposeB`. When β is nonzero, C must also be symmetric. The result is guaranteed only for inputs that satisfy these conditions. The kernel writes the full symmetric matrix. It stores each diagonal tile once and uses the same product for an off-diagonal tile at (m, n) and its mirror at (n, m).
 - Formula (transposeA and transposeB are both false; a is (…, m, k) and b is (…, k, m), rank 2 or rank 3 with one batch axis):
 
   <div>
@@ -173,7 +173,7 @@ aclnnStatus aclnnGemmSymm(
       <td>fillMode</td>
       <td>Input</td>
       <td>Output region mode.</td>
-      <td>Pass nullptr or "full". Only the full symmetric matrix is written. Any other string returns a parameter error.</td>
+      <td>Pass <code>nullptr</code> to use the default <code>"full"</code> mode, which writes the full symmetric matrix. For the empty string <code>""</code> or any other string besides <code>"full"</code>, <code>aclnnGemmSymmGetWorkspaceSize</code> returns <code>161002</code>.</td>
       <td>STRING</td>
       <td>-</td>
       <td>-</td>
@@ -248,7 +248,7 @@ aclnnStatus aclnnGemmSymm(
       <td>m, k, or batch is outside its valid range, or the shape of b or y does not match a.</td>
     </tr>
     <tr>
-      <td>fillMode is not a null pointer and is not "full".</td>
+      <td>fillMode is the empty string <code>""</code> or any other string besides <code>"full"</code>.</td>
     </tr>
     <tr>
       <td>cubeMathType is outside 0 to 4.</td>
@@ -316,8 +316,9 @@ aclnnStatus aclnnGemmSymm(
 
 - FLOAT16 and BFLOAT16 are supported. The format is ND and the rank is 2 or 3. a, b, c, and y must use the same data type in one call. For rank 3, the leading dimension is the batch, and the batch of a, b, c, and y must match.
 - The range of m is `[1, INT32_MAX]`. The range of k and batch is `[0, INT32_MAX]`. `INT32_MAX` is the maximum signed 32-bit integer value.
+- For rank-3 inputs with `batch=0` and otherwise valid parameters, y is an empty tensor of shape `[0, m, m]`. The API skips the matrix multiplication.
 - When k is 0 or α is 0, the matmul is skipped and the output is β × C. If β is also 0, the output is all zeros.
-- c is required when β is not 0. The caller must guarantee that A @ B is symmetric. When β is not 0, symmetry of the output also depends on C being symmetric.
+- When β is nonzero, c is required even if `batch=0`.
 - y is an independent output. c is not updated in place.
 - fillMode accepts only a null pointer or "full".
 
