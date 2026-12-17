@@ -75,10 +75,12 @@ ge::graphStatus ScatterNdCommonSimtTiling::BlockTiling()
     auto blockAlignFactor = Ops::Base::CeilDiv(blockFactor, alignFactor_) * alignFactor_;
     blockTilingSize_ = std::max(static_cast<uint64_t>(blockAlignFactor), MIN_TILING_SIZE);
     blockNum_ = Ops::Base::CeilDiv(updateShapeSize_, blockTilingSize_);
-    tailBlockTilingSize_ = updateShapeSize_ - blockTilingSize_ * (blockNum_ - 1UL);
+    tailBlockTilingSize_ = blockNum_ == 0 ?
+                               0 :
+                               static_cast<uint64_t>(updateShapeSize_ - blockTilingSize_ * (blockNum_ - 1));
     OP_LOGD(context_->GetNodeName(),
             "updateShapeSize = %lld, blockFactor = %lld, blockAlignFactor = %lld,"
-            "blockTilingSize = %d, tailBlockTilingSize = %d",
+            "blockTilingSize = %lld, tailBlockTilingSize = %llu",
             updateShapeSize_, blockFactor, blockAlignFactor, blockTilingSize_, tailBlockTilingSize_);
     return ge::GRAPH_SUCCESS;
 }

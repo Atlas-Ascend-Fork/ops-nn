@@ -53,7 +53,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(FULL_LOAD_SMALL_INNER_THREAD_NUM) inline voi
             uint32_t idxOffset = yOffset + threadIdxY;
             bool yValid = (idxOffset < end);
             INDICES_T idx = yValid ? indicesTensor[idxOffset] : 0;
-            int64_t inputIdx = idx * innerSize + threadIdxX;
+            int64_t inputIdx = static_cast<int64_t>(idx) * static_cast<int64_t>(innerSize) + threadIdxX;
             bool valid = xValid && yValid;
             float value = valid ? xLocal[inputIdx] : float(0);
 

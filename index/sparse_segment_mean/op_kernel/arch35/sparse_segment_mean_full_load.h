@@ -49,7 +49,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(FULL_LOAD_THREAD_NUM) inline void FullLoadOr
             for (uint32_t idxOffset = begin; idxOffset < end; idxOffset += 1) {
                 INDICES_T idx = indicesTensor[idxOffset];
                 bool idxValid = (idx >= 0) && (idx < gatherSize);
-                int64_t inputIdx = idx * innerSize + curXIdx;
+                int64_t inputIdx = static_cast<int64_t>(idx) * static_cast<int64_t>(innerSize) + curXIdx;
                 float value = idxValid ? xLocal[inputIdx] : float(0);
                 res += value;
             }

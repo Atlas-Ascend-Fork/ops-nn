@@ -128,7 +128,7 @@ private:
     TBuf<TPosition::VECCALC> strideListBuf;
     TBuf<TPosition::VECCALC> outputShapeBuf;
 
-    uint32_t blockIdx_;
+    uint32_t blockIdx_ = 0;
     TYPE_T currBlockTilingSize_ = 0; // 当前核中要更新的update元素个数
 
     uint32_t ubTilingSize_ = 0;
@@ -185,6 +185,9 @@ __aicore__ inline void ScatterNdCommonSimt<PARAMS_T, INDICES_T, TYPE_T, Mode>::I
 template <typename PARAMS_T, typename INDICES_T, typename TYPE_T, uint8_t Mode>
 __aicore__ inline void ScatterNdCommonSimt<PARAMS_T, INDICES_T, TYPE_T, Mode>::Process()
 {
+    if (tiling_.ubTilingSize == 0) {
+        return;
+    }
     if (blockIdx_ < tiling_.blockNum) {
         this->ubLoopCnt_ = (this->currBlockTilingSize_ + this->ubTilingSize_ - 1) / this->ubTilingSize_;
         for (TYPE_T idx = 0; idx < this->ubLoopCnt_ - 1; idx++) {

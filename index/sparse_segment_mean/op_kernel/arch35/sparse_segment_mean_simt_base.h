@@ -65,7 +65,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SimtLar
         for (uint32_t idxOffset = begin; idxOffset < end; idxOffset += 1) {
             INDICES_T idx = indices[idxOffset];
             bool idxValid = (idx >= 0) && (idx < xDim0);
-            int64_t inputIdx = idx * innerSize + threadIdx.x;
+            int64_t inputIdx = static_cast<int64_t>(idx) * static_cast<int64_t>(innerSize) + threadIdx.x;
             float value = idxValid ? x[inputIdx] : float(0);
             res += value;
         }
@@ -92,7 +92,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SimtLoo
             for (uint32_t idxOffset = begin; idxOffset < end; idxOffset += 1) {
                 INDICES_T idx = indices[idxOffset];
                 bool idxValid = (idx >= 0) && (idx < xDim0);
-                int64_t inputIdx = idx * innerSize + curXIdx;
+                int64_t inputIdx = static_cast<int64_t>(idx) * static_cast<int64_t>(innerSize) + curXIdx;
                 float value = idxValid ? x[inputIdx] : float(0);
                 res += value;
             }
@@ -142,7 +142,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND_SMALL) inline void S
             uint32_t idxOffset = yOffset + threadIdxY;
             bool yValid = (idxOffset < end);
             INDICES_T idx = yValid ? indices[idxOffset] : 0;
-            int64_t inputIdx = idx * innerSize + threadIdxX;
+            int64_t inputIdx = static_cast<int64_t>(idx) * static_cast<int64_t>(innerSize) + threadIdxX;
             bool valid = xValid && yValid;
             float value = valid ? x[inputIdx] : float(0);
 
