@@ -1212,9 +1212,11 @@ public:
         }
     }
 
+    // r 为全量 reduction 长度（r1Dim_ * r0Dim_，int64 tiling 域乘积），必须用 uint64_t 接收：
+    // uint32_t 接收会在 R > 2^32 时截断（R 为 2^32 倍数则除零出 inf/NaN，否则 dx 整体放大 2^32 倍）
     __aicore__ inline void CalcDx(LocalTensor<DY_TYPE>& x, LocalTensor<DY_TYPE>& dy, LocalTensor<float>& rstd,
                                   LocalTensor<float>& mean, LocalTensor<WEIGHT_TYPE>& gamma, LocalTensor<float>& dgamma,
-                                  LocalTensor<float>& dbeta, uint32_t xFactor, uint32_t r)
+                                  LocalTensor<float>& dbeta, uint32_t xFactor, uint64_t r)
     {
         __local_mem__ DY_TYPE* xAddr = (__local_mem__ DY_TYPE*)x.GetPhyAddr();
         __local_mem__ DY_TYPE* dyAddr = (__local_mem__ DY_TYPE*)dy.GetPhyAddr();
