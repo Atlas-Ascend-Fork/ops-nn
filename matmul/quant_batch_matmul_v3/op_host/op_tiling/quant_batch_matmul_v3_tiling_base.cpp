@@ -365,10 +365,12 @@ but x1 dimension: %zu, x2 dimension: %zu",
                     return false);
 
     if (inputParams_.aDtype == ge::DT_INT4 && !inputParams_.isPertoken) {
-        OP_TILING_CHECK(x2ShapeLen != A4W4_X2_LEN,
-                        CUBE_INNER_ERR_REPORT(inputParams_.opName, "If input dtype is int4 and without pertoken scale, "
-                                                                   "the dimension of x2 must be 2."),
-                        return false);
+        OP_TILING_CHECK(
+            x2ShapeLen != A4W4_X2_LEN,
+            CUBE_INNER_ERR_REPORT(inputParams_.opName,
+                                  "For INT4 x1 without per-token scaling, x2 must have rank %zu, but got %zu.",
+                                  A4W4_X2_LEN, x2ShapeLen),
+            return false);
     }
     return true;
 }
@@ -1062,13 +1064,15 @@ bool QuantBatchMatmulV3TilingBase::SetPlatformInfoForTiling()
             FillSocSpecifyParamsFromPlatform(context_->GetPlatformInfo(), compileInfo_.socSpec);
         }
     }
-    OP_LOGE_IF(compileInfo_.aicNum <= 0, false, inputParams_.opName, "coreNum <= 0");
+    OP_LOGE_IF(compileInfo_.aicNum <= 0, false, inputParams_.opName, "aicNum must be positive, but got %u.",
+               compileInfo_.aicNum);
     auto platformInfoPtr = context_->GetPlatformInfo();
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     aicoreParams_.aicNum = compileInfo_.aicNum;
     if (ascendcPlatform.GetSocVersion() != platform_ascendc::SocVersion::KIRINX90 &&
         ascendcPlatform.GetSocVersion() != platform_ascendc::SocVersion::KIRIN9030) {
-        OP_LOGE_IF(compileInfo_.l2Size <= 0, false, inputParams_.opName, "l2Size <= 0");
+        OP_LOGE_IF(compileInfo_.l2Size <= 0, false, inputParams_.opName, "L2 size must be positive, but got %lu bytes.",
+                   compileInfo_.l2Size);
     }
     // 纠正L2实际物理大小
     compileInfo_.l2Size = compileInfo_.l2Size == L2_FAKE_SIZE * MB_SIZE ? L2_REAL_SIZE * MB_SIZE : compileInfo_.l2Size;

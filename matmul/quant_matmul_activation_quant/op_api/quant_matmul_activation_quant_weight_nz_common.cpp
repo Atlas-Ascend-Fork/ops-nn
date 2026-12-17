@@ -265,8 +265,11 @@ aclnnStatus GetWeightNzWorkspaceSize(const char* apiName, QuantMatmulActivationQ
     if (!QuantMatmulActivationQuantAclnnCheck::CheckWeightNzStorageShape(weightNzShape, params.x2->GetStorageShape())) {
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
             apiName, "x2", op::ToString(params.x2->GetStorageShape()).GetString(),
-            "the storage shape of x2 must match the expected FRACTAL_NZ shape; use the WeightNZ preprocessing API "
-            "to convert the input tensor");
+            FormatString(
+                "the storage shape of x2 must match the FRACTAL_NZ shape %s. Use the WeightNZ preprocessing API "
+                "to convert the input tensor",
+                op::ToString(weightNzShape).GetString())
+                .c_str());
         return ACLNN_ERR_PARAM_INVALID;
     }
 

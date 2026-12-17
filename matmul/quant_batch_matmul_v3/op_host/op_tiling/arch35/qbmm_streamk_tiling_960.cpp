@@ -152,7 +152,6 @@ ge::graphStatus QBMMV3StreamKTiling960::DoOpTiling()
         return ge::GRAPH_PARAM_INVALID;
     }
 
-    OP_LOGD(inputParams_.opName, "run into DoOpTiling after");
     if (!CalL1Tiling()) {
         OP_LOGD(inputParams_.opName, "StreamkTiling CalL1Tiling failed, continue next tiling mode");
         return ge::GRAPH_PARAM_INVALID;

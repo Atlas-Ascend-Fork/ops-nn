@@ -220,7 +220,10 @@ int aclnnQuantMatmulV3Test(int32_t deviceId, aclrtStream& stream)
     }
     // 调用aclnnPermute第二段接口
     ret = aclnnPermute(workspaceAddr, workspaceSize, executor, stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnPermuteGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
+    if (ret != ACL_SUCCESS) {
+        LOG_PRINT("aclnnPermute failed. ERROR: %d\n", ret);
+        return ret;
+    }
 
     workspaceSize = 0;
     // 调用aclnnTransMatmulWeight第一段接口

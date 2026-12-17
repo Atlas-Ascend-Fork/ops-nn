@@ -177,8 +177,7 @@ ge::graphStatus QuantMatmulActivationQuantMXBasicAPITiling::ValidateTilingData()
     OP_TILING_CHECK(
         tilingData_.baseN % baseNAlign != 0,
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "baseN", std::to_string(tilingData_.baseN).c_str(),
-                                              "Invalid base block, "
-                                              "baseN should be aligned to the required vector/MMAD boundary."),
+                                              ("baseN must be a multiple of " + std::to_string(baseNAlign)).c_str()),
         return ge::GRAPH_FAILED);
 
     if (!isSwiglu && tilingData_.nTailTile != 0U) {

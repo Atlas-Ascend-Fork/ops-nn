@@ -132,7 +132,7 @@ public:
             "matmul/quant_batch_matmul_inplace_add/tests/ut/op_kernel/test_quant_batch_matmul_inplace_add.csv");
         ifstream csvData(casePath, ios::in);
         if (!csvData.is_open()) {
-            cout << "cannot open case file " << casePath << ", maybe not exist" << endl;
+            cout << "Failed to open the test case file " << casePath << endl;
             return params;
         }
 

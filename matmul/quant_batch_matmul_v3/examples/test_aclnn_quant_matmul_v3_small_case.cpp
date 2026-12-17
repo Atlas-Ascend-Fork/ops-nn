@@ -235,7 +235,7 @@ int main()
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init failed. ERROR: %d\n", ret); return ret);
 
     LOG_PRINT("\n========================================\n");
-    LOG_PRINT("测试极小输出case（输出 < 32B）的越界写修复\n");
+    LOG_PRINT("Testing the out-of-bounds write fix for outputs smaller than 32 bytes.\n");
     LOG_PRINT("========================================\n");
 
     // Case 1: 极小case - 输出 4 字节 (2个float16元素) < 32B

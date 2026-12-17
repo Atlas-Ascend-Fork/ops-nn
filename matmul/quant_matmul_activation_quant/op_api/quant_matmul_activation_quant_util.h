@@ -653,9 +653,14 @@ static inline aclnnStatus CheckAttributes(const QuantMatmulActivationQuantParams
                                      activationType == "sigmoid";
     if (isFp8OnlyActivation && ((params.transposeX1 && isWeightNz) || (params.scaleAlg != 0 && params.scaleAlg != 1) ||
                                 (params.roundMode != nullptr && std::string(params.roundMode) != "rint"))) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(apiName, "activation constraints", "unsupported",
-                                              "SwiGLU, SiLU and sigmoid MX require transposeX1=false for WeightNZ, "
-                                              "scaleAlg=0/1 and roundMode=rint");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            apiName, "activation constraints",
+            FormatString("activationType=%s, WeightNZ=%s, transposeX1=%s, scaleAlg=%ld, roundMode=%s",
+                         activationType.c_str(), Ops::NN::BoolToString(isWeightNz),
+                         Ops::NN::BoolToString(params.transposeX1), params.scaleAlg,
+                         params.roundMode != nullptr ? params.roundMode : "null")
+                .c_str(),
+            "SwiGLU, SiLU and sigmoid MX require transposeX1=false for WeightNZ, scaleAlg=0 or 1 and roundMode=rint");
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (isFp8OnlyActivation && (!IsMxFp8Input(params.x1, params.x2, params.y, params.yScale))) {

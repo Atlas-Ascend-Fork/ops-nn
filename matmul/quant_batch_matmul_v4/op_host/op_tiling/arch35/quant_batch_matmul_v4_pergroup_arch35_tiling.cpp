@@ -288,9 +288,11 @@ bool QuantBatchMatmulV4PergroupArch35Tiling::SetPlatformInfoForTiling()
     if (!compileInfoInit_) {
         InitCompileInfo();
     }
-    OP_LOGE_IF(compileInfo_.aicNum <= 0, false, inputParams_.opName, "coreNum <= 0");
+    OP_LOGE_IF(compileInfo_.aicNum <= 0, false, inputParams_.opName, "aicNum must be positive, but got %u.",
+               compileInfo_.aicNum);
     aicoreParams_.aicNum = compileInfo_.aicNum;
-    OP_LOGE_IF(compileInfo_.l2Size <= 0, false, inputParams_.opName, "l2Size <= 0");
+    OP_LOGE_IF(compileInfo_.l2Size <= 0, false, inputParams_.opName, "L2 size must be positive, but got %lu bytes.",
+               compileInfo_.l2Size);
     compileInfo_.l2Size = compileInfo_.l2Size == L2_FAKE_SIZE * MB_SIZE ? L2_REAL_SIZE * MB_SIZE : compileInfo_.l2Size;
     inputParams_.libApiWorkSpaceSize = compileInfo_.workspaceNum;
     aicoreParams_.ubSize = compileInfo_.ubSize;

@@ -1067,7 +1067,7 @@ static aclnnStatus TransposeAndTransDataForInputs(const aclTensor*& x1, const ac
 static inline bool MxScaleContiguousProcess(const aclTensor*& mxScaleTensor, aclOpExecutor* executor)
 {
     if (mxScaleTensor == nullptr || mxScaleTensor->GetViewShape().GetDimNum() < MX_SCALE_MAX_DIM) {
-        OP_LOGD("MX scale no need to do contiguous process.");
+        OP_LOGD("MX scale tensors do not require contiguous conversion.");
         return true;
     }
     auto transposeFlag = false;

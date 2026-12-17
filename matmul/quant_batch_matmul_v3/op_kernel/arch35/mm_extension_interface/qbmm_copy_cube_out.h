@@ -69,8 +69,11 @@ private:
                                        int32_t baseBlockWidth)
     {
         if constexpr (FIXPIPE_MODE == McgShfMode::DUAL_DST_SPLIT_M && PhyPosIsUB(C_TYPE::pos)) {
-            ASCENDC_ASSERT((baseHeight % 2 == 0), // 校验tileHeight是否2对齐
-                           { KERNEL_LOG(KERNEL_ERROR, "If split M when copy cube out, baseHeight must be even."); });
+            // Check that the tile height is even.
+            ASCENDC_ASSERT((baseHeight % 2 == 0), {
+                KERNEL_LOG(KERNEL_ERROR, "Splitting the cube output along M requires an even baseHeight, but got %d.",
+                           baseHeight);
+            });
         }
         if constexpr (C_TYPE::format == CubeFormat::ND || C_TYPE::format == CubeFormat::ND_ALIGN) {
             CopyOutNZ2ND<enSequentialWrite, T, IS_INTRA_BLOCK>(dst, co1Local, curRow, curCol, baseHeight, baseWidth,

@@ -120,7 +120,7 @@ static std::vector<QuantBatchMatmulV5TestParam> LoadParamsFromCsv(const string& 
                                "matmul/quant_batch_matmul_v4/tests/ut/op_host/test_aclnn_quant_matmul_v5_api.csv");
     std::ifstream csvData(casePath, std::ios::in);
     if (!csvData.is_open()) {
-        std::cout << "cannot open case file " << casePath << ", maybe not exist" << std::endl;
+        std::cout << "Failed to open the test case file " << casePath << std::endl;
         return params;
     }
 

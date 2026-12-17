@@ -48,7 +48,7 @@ inline void copy_gm_to_cbuf_v2(void* dst, void* src, uint8_t sid, uint32_t nBurs
 
 // Install the CPU overloads before other Tensor API headers bind make_mem_ptr.
 // Device offsets are not host pointers; use the SDK's per-space CPU buffers.
-#include "tensor_api/tensor/pointer.h"
+#include "tensor_api/tensor/tensor_interface.h"
 namespace asc::te {
 template <typename Location>
 inline uint8_t* QbmmiaCpuMemoryBase()

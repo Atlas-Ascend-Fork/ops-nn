@@ -457,8 +457,12 @@ bool QuantMatmulActivationQuantHelper<BaseT>::AnalyzeAttrs()
     // Validate the original attribute before narrowing to the uint8_t tiling enum.
     OP_CHECK_IF(*scaleAlg < static_cast<int64_t>(QMMAQ::QuantAlg::OCP) ||
                     *scaleAlg > static_cast<int64_t>(QMMAQ::QuantAlg::DYN_DTYPE_RANGE),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(this->inputParams_.opName, "scaleAlg", std::to_string(*scaleAlg),
-                                                      "scaleAlg must be one of 0, 1, or 2."),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    this->inputParams_.opName, "scaleAlg", std::to_string(*scaleAlg),
+                    FormatString("scaleAlg must be %d (OCP), %d (BLAS) or %d (DYN_DTYPE_RANGE).",
+                                 static_cast<int>(QMMAQ::QuantAlg::OCP), static_cast<int>(QMMAQ::QuantAlg::BLAS),
+                                 static_cast<int>(QMMAQ::QuantAlg::DYN_DTYPE_RANGE))
+                        .c_str()),
                 return false);
     scaleAlg_ = static_cast<QMMAQ::QuantAlg>(*scaleAlg);
 
@@ -896,10 +900,13 @@ bool QuantMatmulActivationQuantHelper<BaseT>::CheckBiasAndOutputShapes(const ger
                         this->inputParams_.opName, "x1/x2/x3/y ranks", "batch is not supported",
                         "x1, x2, x3 and y must have 2D logical shapes when x3 is provided"),
                     return false);
-        OP_CHECK_IF(x3Shape == nullptr || x3Shape->GetOriginShape() != yShape,
-                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(this->inputParams_.opName, "x3 shape", "mismatch",
-                                                          "x3 must have the same shape as y"),
-                    return false);
+        OP_CHECK_IF(
+            x3Shape == nullptr || x3Shape->GetOriginShape() != yShape,
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                this->inputParams_.opName, "x3 shape",
+                x3Shape != nullptr ? Ops::Base::ToString(x3Shape->GetOriginShape()).c_str() : "null",
+                FormatString("x3 must have the same shape as y (%s)", Ops::Base::ToString(yShape).c_str()).c_str()),
+            return false);
     }
     const auto& scaleShape = scaleStorage->GetOriginShape();
     OP_CHECK_IF(yShape.GetDimNum() != rank || scaleShape.GetDimNum() != rank + 1,
@@ -989,8 +996,14 @@ ge::graphStatus QuantMatmulActivationQuantHelper<BaseT>::CopyMatmulTilingData(
         std::max({matmul.baseM, matmul.baseN, matmul.baseK, window.mTailTile, window.nTailTile,
                   window.mBaseTailSplitCnt, window.nBaseTailSplitCnt, window.mTailMain, window.nTailMain}) >
             std::numeric_limits<uint16_t>::max(),
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(this->inputParams_.opName, "matmul base/tail parameters", "out of range",
-                                              "matmul base/tail parameters must fit the uint16_t tiling range"),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            this->inputParams_.opName, "matmul base/tail parameters",
+            FormatString("baseM=%u, baseN=%u, baseK=%u, mTailTile=%u, nTailTile=%u, mBaseTailSplitCnt=%u, "
+                         "nBaseTailSplitCnt=%u, mTailMain=%u, nTailMain=%u",
+                         matmul.baseM, matmul.baseN, matmul.baseK, window.mTailTile, window.nTailTile,
+                         window.mBaseTailSplitCnt, window.nBaseTailSplitCnt, window.mTailMain, window.nTailMain)
+                .c_str(),
+            "each parameter must be in the uint16_t range [0, 65535]"),
         return ge::GRAPH_FAILED);
     dst.m = matmul.m;
     dst.n = matmul.n;

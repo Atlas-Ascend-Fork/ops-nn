@@ -1226,9 +1226,14 @@ bool QuantBatchMatmulV3Checker::CheckDimValue(const gert::Shape& scaleShape, con
                                                              "does not exist, the shape dim of scale must be 1"),
                     return false);
     if (pertokenShape != nullptr) {
-        OP_TILING_CHECK(!PerTokenDimValueCheck(scaleShape, pertokenShape),
-                        OP_LOGE_WITHOUT_REPORT(inputParams_.opName, "Failed to check perTokenScale shape."),
-                        return false);
+        OP_TILING_CHECK(
+            !PerTokenDimValueCheck(scaleShape, pertokenShape),
+            OP_LOGE_WITHOUT_REPORT(
+                inputParams_.opName,
+                "Per-token scale validation failed for pertokenScale shape %s and scale shape %s with M=%lu and N=%lu.",
+                Shape2String(pertokenShape->GetStorageShape()).c_str(), Shape2String(scaleShape).c_str(),
+                inputParams_.mSize, inputParams_.nSize),
+            return false);
     }
 
     if (inputParams_.aDtype == ge::DT_INT4 && inputParams_.bDtype == ge::DT_INT4) {
