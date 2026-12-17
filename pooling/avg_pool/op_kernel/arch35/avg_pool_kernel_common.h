@@ -820,7 +820,8 @@ __aicore__ inline void AvgPoolDivNorm(__ubuf__ T* dstAddr, __ubuf__ float32_t* s
     if constexpr (CHANNEL_BROADACAST) {
         return AvgPoolDivNormChannel(dstAddr, srcAddr, divAddr, num, channel);
     }
-    uint16_t oneRegNum = Ops::Base::GetVRegSize() / sizeof(float32_t);
+    constexpr uint16_t oneRegNum = Ops::Base::GetVRegSize() / sizeof(float32_t);
+    constexpr bool needUnalignedStore = oneRegNum * sizeof(T) % Ops::Base::GetUbBlockSize() != 0;
     uint16_t loopNum = (num + oneRegNum - 1) / oneRegNum;
     __VEC_SCOPE__
     {
@@ -832,6 +833,7 @@ __aicore__ inline void AvgPoolDivNorm(__ubuf__ T* dstAddr, __ubuf__ float32_t* s
         Reg::UnalignRegForLoad u0;
         Reg::LoadUnAlignPre(u0, divAddr);
         uint32_t sreg = num;
+        [[maybe_unused]] Reg::UnalignRegForStore u1;
         for (uint16_t i = 0; i < loopNum; i++) {
             Reg::AddrReg srcOffset = Reg::CreateAddrReg<float32_t>(i, oneRegNum);
             Reg::AddrReg dstOffset = Reg::CreateAddrReg<T>(i, oneRegNum);
@@ -849,8 +851,17 @@ __aicore__ inline void AvgPoolDivNorm(__ubuf__ T* dstAddr, __ubuf__ float32_t* s
                 Reg::Pack<Reg::HighLowPart::LOWEST>(newMask, pMask);
                 Reg::Cast<T, float32_t, castTraitB32ToB16>(res, tmp, pMask);
                 Reg::Pack((Reg::RegTensor<uint16_t>&)res, (Reg::RegTensor<uint32_t>&)res);
-                Reg::StoreAlign(dstAddr, res, dstOffset, newMask);
+                if constexpr (needUnalignedStore) {
+                    uint32_t remainNum = num - i * oneRegNum;
+                    uint32_t storeNum = remainNum < oneRegNum ? remainNum : oneRegNum;
+                    Reg::StoreUnAlign(dstAddr, res, u1, storeNum);
+                } else {
+                    Reg::StoreAlign(dstAddr, res, dstOffset, newMask);
+                }
             }
+        }
+        if constexpr (needUnalignedStore) {
+            Reg::StoreUnAlignPost(dstAddr, u1, 0);
         }
     }
 }
