@@ -588,8 +588,7 @@ int main()
         std::transform(soc.begin(), soc.end(), soc.begin(),
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         const bool isInt = soc.rfind("ascend910b", 0) == 0 || soc.rfind("ascend910_93", 0) == 0;
-        const bool isMx = soc.rfind("ascend950", 0) == 0 || soc.rfind("ascend350", 0) == 0 ||
-                          soc.rfind("ascend960dt", 0) == 0 || soc.rfind("ascend960pr", 0) == 0;
+        const bool isMx = soc.rfind("ascend950", 0) == 0;
         if (!isInt && !isMx) {
             throw std::runtime_error("Unsupported SOC for this example: " + std::string(socName));
         }

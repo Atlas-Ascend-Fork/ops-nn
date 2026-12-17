@@ -561,8 +561,7 @@ int main()
         std::transform(soc.begin(), soc.end(), soc.begin(),
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         const bool isInt = soc.rfind("ascend910b", 0) == 0 || soc.rfind("ascend910_93", 0) == 0;
-        const bool isMx = soc.rfind("ascend950", 0) == 0 || soc.rfind("ascend350", 0) == 0 ||
-                          soc.rfind("ascend960dt", 0) == 0 || soc.rfind("ascend960pr", 0) == 0;
+        const bool isMx = soc.rfind("ascend950", 0) == 0;
         CHECK_RET(isInt || isMx, LOG_PRINT("Unsupported SOC for this example: %s\n", socName); return 1);
         LOG_PRINT("Current SOC: %s; mode=ordinary, y=%s, scale=%s\n", socName, isMx ? "FLOAT8_E4M3FN" : "INT8",
                   isMx ? "FLOAT8_E8M0" : "FLOAT");
