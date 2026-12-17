@@ -23,14 +23,22 @@
 #ifndef __GATHER_ELEMENTS_V3_TILLING_DATA_H__
 #define __GATHER_ELEMENTS_V3_TILLING_DATA_H__
 
+constexpr uint32_t GATHER_ELEMENTS_V3_MAX_DIM = 25;
+
 struct GatherElementsV3TilingData {
-    uint32_t xPreDim;
+    uint64_t xPreDim;
+    uint64_t xPostDim;
+    uint64_t xPreStrides[GATHER_ELEMENTS_V3_MAX_DIM];
+    uint64_t xPostStrides[GATHER_ELEMENTS_V3_MAX_DIM];
     uint32_t xGatherDim;
-    uint32_t xPostDim;
     uint32_t idxPreDim;
     uint32_t idxGatherDim;
     uint32_t idxPostDim;
     uint32_t usedCores;
     uint32_t tileSize;
+    uint32_t preDimNum;
+    uint32_t postDimNum;
+    uint32_t idxPreDims[GATHER_ELEMENTS_V3_MAX_DIM];
+    uint32_t idxPostDims[GATHER_ELEMENTS_V3_MAX_DIM];
 };
 #endif

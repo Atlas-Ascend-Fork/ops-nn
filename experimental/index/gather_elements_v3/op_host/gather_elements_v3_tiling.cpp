@@ -20,6 +20,7 @@
  * \brief
  */
 
+#include <limits>
 #include "log/log.h"
 #include "util/math_util.h"
 #include "op_host/tiling_util.h"
@@ -56,15 +57,34 @@ static ge::graphStatus GatherElementsV3TilingFunc(gert::TilingContext* context)
     coreNum = plat.GetCoreNum();
 
     // ---------- 2. 输入 shape ----------
-    auto xShape = context->GetInputShape(0)->GetStorageShape();
-    auto idxShape = context->GetInputShape(1)->GetStorageShape();
+    auto xShapePtr = context->GetInputShape(0);
+    auto idxShapePtr = context->GetInputShape(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, xShapePtr);
+    OP_CHECK_NULL_WITH_CONTEXT(context, idxShapePtr);
+    auto xShape = xShapePtr->GetStorageShape();
+    auto idxShape = idxShapePtr->GetStorageShape();
+    OP_CHECK_IF(xShape.GetDimNum() != idxShape.GetDimNum(), OP_LOGE(context, "x and index rank mismatch"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(xShape.GetDimNum() < 1 || xShape.GetDimNum() > GATHER_ELEMENTS_V3_MAX_DIM,
+                OP_LOGE(context, "input rank out of range"), return ge::GRAPH_FAILED);
 
     // ---------- 3. 获取 dim ----------
-    uint64_t dim = 0;
     auto attrs = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
-    dim = *(attrs->GetAttrPointer<uint64_t>(0));
-    OP_CHECK_IF(dim >= xShape.GetDimNum(), OP_LOGE(context, "dim out of range"), return ge::GRAPH_FAILED);
+    const int64_t* dimAttr = attrs->GetInt(0);
+    const int64_t dimValue = (dimAttr == nullptr) ? 0 : *dimAttr;
+    OP_CHECK_IF(dimValue < 0 || dimValue >= static_cast<int64_t>(xShape.GetDimNum()),
+                OP_LOGE(context, "dim out of range"), return ge::GRAPH_FAILED);
+    const uint32_t dim = static_cast<uint32_t>(dimValue);
+    const uint32_t rank = static_cast<uint32_t>(xShape.GetDimNum());
+    for (uint32_t axis = 0; axis < rank; ++axis) {
+        if (axis == dim) {
+            continue;
+        }
+        OP_CHECK_IF(idxShape.GetDim(axis) > xShape.GetDim(axis),
+                    OP_LOGE(context, "index shape exceeds input shape on non-gather dimension"),
+                    return ge::GRAPH_FAILED);
+    }
 
     // ---------- 4. 获取 dtype 长度并计算对齐 ----------
     uint32_t typeLength = 0;
@@ -78,16 +98,78 @@ static ge::graphStatus GatherElementsV3TilingFunc(gert::TilingContext* context)
         alignNum = 1;
 
     // ---------- 5. 维度 flatten ----------
-    uint32_t xPre = 1, xPost = 1, xGather = xShape.GetDim(dim);
-    uint32_t idxPre = 1, idxPost = 1, idxGather = idxShape.GetDim(dim);
+    const uint64_t maxGmOffset = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+    auto checkedMul = [&](uint64_t lhs, int64_t rhs, uint64_t& out) -> bool {
+        if (rhs < 0) {
+            return false;
+        }
+        if (rhs == 0) {
+            out = 0;
+            return true;
+        }
+        if (lhs > maxGmOffset / static_cast<uint64_t>(rhs)) {
+            return false;
+        }
+        out = lhs * static_cast<uint64_t>(rhs);
+        return true;
+    };
+    uint64_t xPre = 1, xPost = 1, idxPre64 = 1, idxPost64 = 1, idxGather64 = 0;
+    uint32_t xGather = 0;
+    OP_CHECK_IF(!checkedMul(1, xShape.GetDim(dim), xPre) || xPre > UINT32_MAX,
+                OP_LOGE(context, "input dim size out of range"), return ge::GRAPH_FAILED);
+    xGather = static_cast<uint32_t>(xPre);
+    xPre = 1;
+    OP_CHECK_IF(!checkedMul(1, idxShape.GetDim(dim), idxGather64) || idxGather64 > UINT32_MAX,
+                OP_LOGE(context, "index dim size out of range"), return ge::GRAPH_FAILED);
 
     for (uint32_t i = 0; i < dim; ++i) {
-        xPre *= xShape.GetDim(i);
-        idxPre *= idxShape.GetDim(i);
+        OP_CHECK_IF(!checkedMul(xPre, xShape.GetDim(i), xPre), OP_LOGE(context, "input shape product overflow"),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(!checkedMul(idxPre64, idxShape.GetDim(i), idxPre64) || idxPre64 > UINT32_MAX,
+                    OP_LOGE(context, "index shape product overflow or exceeds uint32"), return ge::GRAPH_FAILED);
     }
-    for (uint32_t i = dim + 1; i < xShape.GetDimNum(); ++i) {
-        xPost *= xShape.GetDim(i);
-        idxPost *= idxShape.GetDim(i);
+    for (uint32_t i = dim + 1; i < rank; ++i) {
+        OP_CHECK_IF(!checkedMul(xPost, xShape.GetDim(i), xPost), OP_LOGE(context, "input shape product overflow"),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(!checkedMul(idxPost64, idxShape.GetDim(i), idxPost64) || idxPost64 > UINT32_MAX,
+                    OP_LOGE(context, "index shape product overflow or exceeds uint32"), return ge::GRAPH_FAILED);
+    }
+    const uint32_t idxPre = static_cast<uint32_t>(idxPre64);
+    const uint32_t idxPost = static_cast<uint32_t>(idxPost64);
+    const uint32_t idxGather = static_cast<uint32_t>(idxGather64);
+
+    // The kernel indexes rows and output offsets with uint32_t. Guard the full
+    // index element count and the byte span against 32-bit overflow here so
+    // oversized shapes are rejected instead of wrapping in the kernel.
+    uint64_t totalIdxElements = 0;
+    OP_CHECK_IF(!checkedMul(idxPre64, static_cast<int64_t>(idxGather64), totalIdxElements) ||
+                    !checkedMul(totalIdxElements, static_cast<int64_t>(idxPost64), totalIdxElements) ||
+                    totalIdxElements > static_cast<uint64_t>(UINT32_MAX),
+                OP_LOGE(context, "index element count overflow or exceeds uint32"), return ge::GRAPH_FAILED);
+    const uint64_t maxElementBytes = static_cast<uint64_t>(typeLength) > sizeof(int32_t) ?
+                                         static_cast<uint64_t>(typeLength) :
+                                         sizeof(int32_t);
+    OP_CHECK_IF(totalIdxElements > static_cast<uint64_t>(UINT32_MAX) / maxElementBytes,
+                OP_LOGE(context, "index byte offset exceeds uint32"), return ge::GRAPH_FAILED);
+
+    const uint32_t preDimNum = dim;
+    const uint32_t postDimNum = rank - dim - 1;
+    uint64_t stride = 1;
+    OP_CHECK_IF(!checkedMul(xPost, static_cast<int64_t>(xGather), stride),
+                OP_LOGE(context, "input shape product overflow"), return ge::GRAPH_FAILED);
+    for (int32_t axis = static_cast<int32_t>(preDimNum) - 1; axis >= 0; --axis) {
+        tiling->idxPreDims[axis] = static_cast<uint32_t>(idxShape.GetDim(axis));
+        tiling->xPreStrides[axis] = stride;
+        OP_CHECK_IF(!checkedMul(stride, xShape.GetDim(axis), stride), OP_LOGE(context, "input stride overflow"),
+                    return ge::GRAPH_FAILED);
+    }
+    stride = 1;
+    for (int32_t axis = static_cast<int32_t>(postDimNum) - 1; axis >= 0; --axis) {
+        const uint32_t shapeAxis = dim + 1 + static_cast<uint32_t>(axis);
+        tiling->idxPostDims[axis] = static_cast<uint32_t>(idxShape.GetDim(shapeAxis));
+        tiling->xPostStrides[axis] = stride;
+        OP_CHECK_IF(!checkedMul(stride, xShape.GetDim(shapeAxis), stride), OP_LOGE(context, "input stride overflow"),
+                    return ge::GRAPH_FAILED);
     }
 
     // ---------- 6. usedCores ----------
@@ -127,6 +209,8 @@ static ge::graphStatus GatherElementsV3TilingFunc(gert::TilingContext* context)
     tiling->idxPostDim = idxPost;
     tiling->tileSize = tileSize;
     tiling->usedCores = usedCore;
+    tiling->preDimNum = preDimNum;
+    tiling->postDimNum = postDimNum;
 
     // ---------- 9. workspace / blockDim ----------
     OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),

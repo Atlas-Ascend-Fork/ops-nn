@@ -44,16 +44,24 @@ public:
 private:
     __aicore__ inline void CopyIn(uint32_t idxDataOffset, uint32_t curDataNum);
     __aicore__ inline void CopyOut(uint32_t yDataOffset, uint32_t curDataNum);
-    __aicore__ inline void Compute(uint32_t xBase, uint32_t postStart, uint32_t len);
+    __aicore__ inline void Compute(uint64_t xBase, uint32_t postStart, uint32_t len);
+    __aicore__ inline uint64_t GetPreInputOffset(uint32_t preIdx) const;
+    __aicore__ inline uint64_t GetPostInputOffset(uint32_t postIdx) const;
 
 private:
     TPipe pipe;
-    uint32_t xPreDim_;
+    uint64_t xPreDim_;
     uint32_t xGatherDim_;
-    uint32_t xPostDim_;
+    uint64_t xPostDim_;
     uint32_t idxPreDim_;
     uint32_t idxGatherDim_;
     uint32_t idxPostDim_;
+    uint32_t preDimNum_;
+    uint32_t postDimNum_;
+    uint32_t idxPreDims_[GATHER_ELEMENTS_V3_MAX_DIM];
+    uint64_t xPreStrides_[GATHER_ELEMENTS_V3_MAX_DIM];
+    uint32_t idxPostDims_[GATHER_ELEMENTS_V3_MAX_DIM];
+    uint64_t xPostStrides_[GATHER_ELEMENTS_V3_MAX_DIM];
     uint32_t tileSize_;
     uint32_t coreId_;
     uint32_t coreNum_;
@@ -74,6 +82,16 @@ __aicore__ inline void GatherElementsV3<T>::Init(GM_ADDR x, GM_ADDR idx, GM_ADDR
     idxPreDim_ = t->idxPreDim;
     idxGatherDim_ = t->idxGatherDim;
     idxPostDim_ = t->idxPostDim;
+    preDimNum_ = t->preDimNum;
+    postDimNum_ = t->postDimNum;
+    for (uint32_t i = 0; i < preDimNum_ && i < GATHER_ELEMENTS_V3_MAX_DIM; ++i) {
+        idxPreDims_[i] = t->idxPreDims[i];
+        xPreStrides_[i] = t->xPreStrides[i];
+    }
+    for (uint32_t i = 0; i < postDimNum_ && i < GATHER_ELEMENTS_V3_MAX_DIM; ++i) {
+        idxPostDims_[i] = t->idxPostDims[i];
+        xPostStrides_[i] = t->xPostStrides[i];
+    }
     tileSize_ = t->tileSize;
 
     coreId_ = GetBlockIdx();
@@ -119,20 +137,60 @@ __aicore__ inline void GatherElementsV3<T>::CopyOut(uint32_t yDataOffset, uint32
 }
 
 template <typename T>
-__aicore__ inline void GatherElementsV3<T>::Compute(uint32_t xBase, uint32_t postStart, uint32_t len)
+__aicore__ inline uint64_t GatherElementsV3<T>::GetPreInputOffset(uint32_t preIdx) const
+{
+    uint64_t offset = 0;
+    uint32_t rem = preIdx;
+    for (int32_t axis = static_cast<int32_t>(preDimNum_) - 1; axis >= 0; --axis) {
+        const uint32_t dimSize = idxPreDims_[axis];
+        if (dimSize == 0) {
+            return offset;
+        }
+        const uint32_t coord = rem % dimSize;
+        rem /= dimSize;
+        offset += static_cast<uint64_t>(coord) * xPreStrides_[axis];
+    }
+    return offset;
+}
+
+template <typename T>
+__aicore__ inline uint64_t GatherElementsV3<T>::GetPostInputOffset(uint32_t postIdx) const
+{
+    uint64_t offset = 0;
+    uint32_t rem = postIdx;
+    for (int32_t axis = static_cast<int32_t>(postDimNum_) - 1; axis >= 0; --axis) {
+        const uint32_t dimSize = idxPostDims_[axis];
+        if (dimSize == 0) {
+            return offset;
+        }
+        const uint32_t coord = rem % dimSize;
+        rem /= dimSize;
+        offset += static_cast<uint64_t>(coord) * xPostStrides_[axis];
+    }
+    return offset;
+}
+
+template <typename T>
+__aicore__ inline void GatherElementsV3<T>::Compute(uint64_t xBase, uint32_t postStart, uint32_t len)
 {
     {
         LocalTensor<int32_t> idxLocal = idxInQue_.DeQue<int32_t>();
         LocalTensor<T> yLocal = yOutQue_.AllocTensor<T>();
 
         for (uint32_t i = 0; i < len; ++i) {
-            int32_t indexVal = idxLocal.GetValue(i);
+            int64_t indexVal = idxLocal.GetValue(i);
 
-            // 处理负索引
+            // 处理负索引并校验归一化后的范围，避免越界读取 xGm
             if (indexVal < 0)
-                indexVal += xGatherDim_;
+                indexVal += static_cast<int64_t>(xGatherDim_);
+            if (indexVal < 0 || indexVal >= static_cast<int64_t>(xGatherDim_)) {
+                // 越界索引不受支持；写入确定值，避免未初始化数据被 CopyOut 带到 GM
+                yLocal.SetValue(i, static_cast<T>(0));
+                continue;
+            }
 
-            uint32_t xRealOffset = xBase + indexVal * xPostDim_ + (postStart + i);
+            uint64_t xRealOffset = xBase + static_cast<uint64_t>(indexVal) * xPostDim_ +
+                                   GetPostInputOffset(postStart + i);
 
             T xVal = xGm_.GetValue(xRealOffset);
             yLocal.SetValue(i, xVal);
@@ -153,7 +211,7 @@ __aicore__ inline void GatherElementsV3<T>::Process()
         uint32_t gatherIdx = rowId % idxGatherDim_;
 
         uint32_t idxBase = preIdx * idxGatherDim_ * idxPostDim_ + gatherIdx * idxPostDim_;
-        uint32_t xBase = preIdx * xGatherDim_ * xPostDim_;
+        uint64_t xBase = GetPreInputOffset(preIdx);
         uint32_t yBase = idxBase;
 
         for (uint32_t colOffset = 0; colOffset < idxPostDim_; colOffset += tileSize_) {
