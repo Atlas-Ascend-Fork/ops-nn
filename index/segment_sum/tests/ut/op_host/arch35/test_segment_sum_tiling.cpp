@@ -87,7 +87,8 @@ TEST_F(SegmentSumTiling, tiling_parse_zero_platform_resource_reports_internal_er
 
 static void ExecuteTestCase(gert::StorageShape& dataStorageShape, gert::StorageShape& segmentIdsStorageShape,
                             gert::StorageShape& outputStorageShape, ge::DataType dtype, ge::DataType segmentIds_dtype,
-                            uint64_t except_tilingkey, std::string expect, bool deterministic = false)
+                            uint64_t except_tilingkey, std::string expect, bool deterministic = false,
+                            uint32_t coreNum = 64, uint64_t expectedWorkspace = 0)
 {
     // dlog_setlevel(0, 0, 0);
 
@@ -104,6 +105,10 @@ static void ExecuteTestCase(gert::StorageShape& dataStorageShape, gert::StorageS
                           "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
                           "CORE_NUM": 64}
                           })";
+    const auto coreNumPos = compile_info_string.find("\"CORE_NUM\": 64");
+    ASSERT_NE(coreNumPos, std::string::npos);
+    compile_info_string.replace(coreNumPos, std::string("\"CORE_NUM\": 64").size(),
+                                "\"CORE_NUM\": " + std::to_string(coreNum));
     map<string, string> soc_infos;
     map<string, string> aicore_spec;
     map<string, string> intrinsics;
@@ -173,6 +178,12 @@ static void ExecuteTestCase(gert::StorageShape& dataStorageShape, gert::StorageS
 
     // workspaces nullptr return failed
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    if (expectedWorkspace != 0) {
+        EXPECT_EQ(tiling_context->GetBlockDim(), coreNum);
+        const auto* workspace = tiling_context->GetWorkspaceSizes(1);
+        ASSERT_NE(workspace, nullptr);
+        EXPECT_EQ(workspace[0], expectedWorkspace);
+    }
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, except_tilingkey);
     auto tilingData = tiling_context->GetRawTilingData();
@@ -228,6 +239,28 @@ TEST_F(SegmentSumTiling, simt_input_and_output_int32_boundaries)
                 gert::StorageShape ids = {{64}, {64}};
                 gert::StorageShape y = {{134217728, 16}, {134217728, 16}};
                 ExecuteTestCase(x, ids, y, dtype, idsType, 1001, "", det);
+            }
+        }
+    }
+}
+
+TEST_F(SegmentSumTiling, simt_workspace_matches_launched_core_count)
+{
+    for (uint32_t cores : {1U, 56U, 64U, 72U, 96U}) {
+        for (auto idsType : {ge::DT_INT32, ge::DT_INT64}) {
+            for (auto dtype : {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16}) {
+                for (int64_t rows : {4096LL, 134300000LL}) {
+                    SCOPED_TRACE(std::to_string(cores) + ":" + std::to_string(idsType) + ":" + std::to_string(dtype) +
+                                 ":" + std::to_string(rows));
+                    gert::StorageShape x = {{rows, 16}, {rows, 16}};
+                    gert::StorageShape ids = {{rows}, {rows}};
+                    gert::StorageShape y = {{33, 16}, {33, 16}};
+                    const uint64_t reserved = 16ULL * 1024 * 1024;
+                    const uint64_t expected = reserved +
+                                              2ULL * cores * (16 * sizeof(float) + ge::GetSizeByDataType(idsType));
+                    ExecuteTestCase(x, ids, y, dtype, idsType, rows == 4096 ? 1000 : 1001, "", true, cores, expected);
+                    ExecuteTestCase(x, ids, y, dtype, idsType, rows == 4096 ? 1000 : 1001, "", false, cores, reserved);
+                }
             }
         }
     }
