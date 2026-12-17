@@ -48,6 +48,9 @@ __simt_callee__ inline void ScatterAddSlice(IDX_T offset, IDX_T i, IDX_T updateD
         T yVal = y[offset + j];
         T updateVal = updates[i * updateDataNum + j];
         y[offset + j] = yVal + updateVal;
+        if (updateDataNum - j <= static_cast<IDX_T>(blockDim.x)) {
+            break;
+        }
     }
 }
 
@@ -66,6 +69,9 @@ __simt_vf__ __aicore__ __launch_bounds__(THREADS<IDX_T>) inline void OpScatterCo
     for (IDX_T idx = coreStart + static_cast<IDX_T>(threadIdx.x); idx < coreEnd;
          idx += static_cast<IDX_T>(blockDim.x)) {
         y[idx] = x[idx];
+        if (coreEnd - idx <= static_cast<IDX_T>(blockDim.x)) {
+            break;
+        }
     }
 }
 
