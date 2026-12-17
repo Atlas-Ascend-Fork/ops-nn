@@ -1488,8 +1488,7 @@ aclnnStatus aclnnIndexPutImplGetWorkspaceSize(aclTensor* selfRef, const aclTenso
                 valuesCast = l0op::Cast(valuesContiguous, op::DataType::DT_FLOAT, uniqueExecutor.get());
             }
             OP_LOGD("Begin cast int8, uint8 to int32");
-            if ((selfRef->GetDataType() == op::DataType::DT_INT8 && !usePutV2SpeOpt) ||
-                selfRef->GetDataType() == op::DataType::DT_UINT8) {
+            if (selfRef->GetDataType() == op::DataType::DT_INT8 || selfRef->GetDataType() == op::DataType::DT_UINT8) {
                 selfCast = l0op::Cast(selfRefContiguous, op::DataType::DT_INT32, uniqueExecutor.get());
                 valuesCast = l0op::Cast(valuesContiguous, op::DataType::DT_INT32, uniqueExecutor.get());
             }
@@ -1501,8 +1500,7 @@ aclnnStatus aclnnIndexPutImplGetWorkspaceSize(aclTensor* selfRef, const aclTenso
                                                 uniqueExecutor.get());
         CHECK_RET(indexPutOpOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
         const aclTensor* arch3510Result = indexPutOpOut;
-        if (!useSortedV2Opt && indexPutOpOut->GetDataType() != selfRef->GetDataType() &&
-            (!usePutV2SpeOpt || (usePutV2SpeOpt && selfRef->GetDataType() != op::DataType::DT_INT8))) {
+        if (!useSortedV2Opt && indexPutOpOut->GetDataType() != selfRef->GetDataType()) {
             arch3510Result = l0op::Cast(indexPutOpOut, selfRef->GetDataType(), uniqueExecutor.get());
             CHECK_RET(arch3510Result != nullptr, ACLNN_ERR_INNER_NULLPTR);
         }

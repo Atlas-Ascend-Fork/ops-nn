@@ -42,8 +42,6 @@ struct IndexPutV2InputInfo {
     Format indexedStridesFmt;
     Format indicesFmt;
 
-    std::vector<Shape> indicesShape;
-
     bool attrAccumulate = false;
     int64_t indicesNum = 0;
 };
@@ -57,7 +55,6 @@ private:
     bool CheckDeterministic(ge::CustomPassContext& passContext) const;
     bool CheckDtypes(const GNode& node, int64_t indicesNum) const;
     bool CheckNode(const GNode& node);
-    bool CheckDynamic(const GNode& node, int64_t indicesNum) const;
     IndexPutV2InputInfo GetInputInfo(const GNode& node) const;
     GraphUniqPtr CreateReplacement(const GNode& node);
     std::unique_ptr<SubgraphBoundary> ConstructBoundary(const GNode& node) const;

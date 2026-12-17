@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 #include "op_common/op_host/util/math_util.h"
@@ -331,8 +332,11 @@ ge::graphStatus IndexPutV2SimdTiling::DoOpTiling()
 
     tilingData_ = context_->GetTilingData<IndexPutV2SimdTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context_, tilingData_);
-    OP_CHECK_IF(memset_s(tilingData_, sizeof(IndexPutV2SimdTilingData), 0, sizeof(IndexPutV2SimdTilingData)) != EOK,
-                OP_LOGE(context_->GetNodeName(), "set tiling data error"), return ge::GRAPH_FAILED);
+    const auto ret = memset_s(tilingData_, sizeof(IndexPutV2SimdTilingData), 0, sizeof(IndexPutV2SimdTilingData));
+    OP_CHECK_IF(ret != EOK,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "memset_s return code",
+                                                      std::to_string(ret).c_str(), "Failed to clear tiling data"),
+                return ge::GRAPH_FAILED);
 
     DoUBTiling();
     SetTilingData();
