@@ -21,7 +21,8 @@ constexpr uint64_t GT_RESERVE_UB_SIZE = 0;
 constexpr uint64_t GT_DOUBLE = 2;
 constexpr uint64_t GT_NC_SIZE_LIMIT = 6000;
 constexpr uint64_t GT_MAX_BLOCK_COUNT = 4095;
-constexpr int16_t GT_B16_IDX_MAX = 65535;
+// dtype-aware：仅 B8/B16 使用 uint16 索引，故对 bf16/fp16 限制在 uint16 可寻址上限，fp32 不受限。
+constexpr uint64_t GT_B16_IDX_MAX = 65535;
 constexpr uint64_t GT_W_FULL_GATHER_DEGRADE_KSIZE = 3;
 
 namespace optiling {
