@@ -29,7 +29,7 @@ inline bool GetTilingCapacity(int64_t ubPerCore, int64_t physicalNodes, int64_t 
         return false;
     }
 
-    capacity.perBufBytes = (ubPerCore / physicalNodes) & ~31LL;
+    capacity.perBufBytes = (ubPerCore / physicalNodes) & ~255LL;
     if (capacity.perBufBytes <= 0) {
         return false;
     }

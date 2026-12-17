@@ -50,9 +50,9 @@ static const std::string OP_NAME = "BNInferGrad";
 static constexpr uint64_t kUbSize = 248UL * 1024UL;
 static constexpr uint64_t kCoreNum = 32UL;
 static constexpr uint64_t kTilingDataSize = 4096UL;
-// 单 buffer 可容纳元素数 = ((ubPerCore / kPhysNodes) & ~31) / dtypeSize（dtypeSize 恒为 4，见 tiling）。
+// 单 buffer 可容纳元素数 = ((ubPerCore / kPhysNodes) & ~255) / dtypeSize（dtypeSize 恒为 4，见 tiling）。
 // 与 op_kernel/arch35/bn_infer_grad_tiling_data.h 的 kPhysNodes 保持一致，避免期望值手算漂移。
-static constexpr int64_t kPerBufElems = ((static_cast<int64_t>(kUbSize) / kPhysNodes) & ~31LL) /
+static constexpr int64_t kPerBufElems = ((static_cast<int64_t>(kUbSize) / kPhysNodes) & ~255LL) /
                                         static_cast<int64_t>(sizeof(float));
 static constexpr float kEpsilon = 0.0001f;
 
@@ -269,7 +269,7 @@ TEST_F(BNInferGradTilingTest, LargeShape_MultiCore)
 // ---------------------------------------------------------------------------
 // C 维切分（MTE-bound 修复回归）：C×inner 超出单 buffer 时按 per_buf/inner 切 C，
 // 而不是退化为 C 内侧一维的小 tile（后者会生成海量微型 tile，固定开销主导）。
-// per_buf = (248KB/kPhysNodes & ~31)/4 = 10576 个 fp32 元素。
+// per_buf = (248KB/kPhysNodes & ~255)/4 = 10560 个 fp32 元素。
 // ---------------------------------------------------------------------------
 template <int64_t R>
 static const BNInferGradTilingData<R>* DecodeTiling(const TilingInfo& info)
@@ -287,9 +287,9 @@ TEST_F(BNInferGradTilingTest, Split_CSmallInner_357)
     // rank3→R4 前补 1 维，C 轴由 1 右移到 2
     const int64_t expectedAi = kPerBufElems / 17;
     EXPECT_EQ(td->split.axis, 2);
-    EXPECT_EQ(td->split.a_i, expectedAi);             // 622
-    EXPECT_EQ(td->split.a_o, 2);                      // ceil(1024/622)
-    EXPECT_EQ(td->split.a_i_tail, 1024 % expectedAi); // 402
+    EXPECT_EQ(td->split.a_i, expectedAi);             // 621
+    EXPECT_EQ(td->split.a_o, 2);                      // ceil(1024/621)
+    EXPECT_EQ(td->split.a_i_tail, 1024 % expectedAi); // 403
     EXPECT_LE(td->split.a_i * 17, kPerBufElems);      // tile 不超 UB
     EXPECT_EQ(td->multicore.total_tiles, 54 * 2);     // 108（原病态 55296）
     EXPECT_EQ(td->multicore.num_cores, 32);
@@ -332,8 +332,8 @@ TEST_F(BNInferGradTilingTest, Split_CInnermostOverflow)
     const auto* td = DecodeTiling<4>(info);
     EXPECT_EQ(td->split.axis, 3); // rank2→R4，C 轴 1 右移 2
     EXPECT_EQ(td->split.a_i, kPerBufElems);
-    EXPECT_EQ(td->split.a_o, 2);                         // ceil(20000/10576)
-    EXPECT_EQ(td->split.a_i_tail, 20000 - kPerBufElems); // 9424
+    EXPECT_EQ(td->split.a_o, 2);                         // ceil(20000/10560)
+    EXPECT_EQ(td->split.a_i_tail, 20000 - kPerBufElems); // 9440
     EXPECT_EQ(td->multicore.total_tiles, 100 * 2);
 }
 
