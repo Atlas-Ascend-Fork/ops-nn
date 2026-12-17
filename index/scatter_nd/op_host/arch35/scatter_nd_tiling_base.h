@@ -173,6 +173,7 @@ private:
     uint64_t outPutShape[MAX_SHAPE_RANK] = {0};
 
     uint64_t indiceDtypeSize_ = 0;
+    uint64_t rowIndexSize_ = 0;
     uint64_t updateDtypeSize_ = 0;
     uint64_t perCoreHandleIndices_ = 0;
 

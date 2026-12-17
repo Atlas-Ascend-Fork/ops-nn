@@ -188,7 +188,7 @@ ge::graphStatus ScatterNdTiling::getRestAvailableSize(uint64_t sampleNum, uint64
     auto ubBlock = static_cast<uint64_t>(Ops::Base::GetUbBlockSize(context_));
     uint64_t occupy = sampleNum * Ops::Base::CeilAlign(FLOAT_BYTES * postAxisSize_, ubBlock) +
                       sampleNum * Ops::Base::CeilAlign(FLOAT_BYTES * postAxisSize_, ubBlock) +
-                      Ops::Base::CeilAlign(sampleNum * rankSize_ * indicesDtypeSize, ubBlock) +
+                      Ops::Base::CeilAlign(sampleNum * rankSize_ * indiceDtypeSize_, ubBlock) +
                       Ops::Base::CeilAlign(sampleNum * indicesDtypeSize, ubBlock) * THREE +
                       Ops::Base::CeilAlign(sampleNum * UINT32_BYTES, ubBlock) + TWO * TWO * UB_AGLIN_VALUE +
                       TWO * UB_AGLIN_VALUE + GetSortTmpSize(idType, sampleNum, false) +
@@ -239,12 +239,16 @@ ge::graphStatus ScatterNdTiling::UbTiling()
     // sliceUb : the required size of UB for one scatter operation;
     auto sliceUb = sliceSize_ * updateTypeSize + rankSize_ * indiceTypeSize;
     sliceUb = CeilDiv(sliceUb, alignFactor_) * alignFactor_;
-    if (sliceUb > halfUbSize) {
-        // for scatter operator. At least  rank size index need to be move in UB.
-        ubTilingSize_ = (halfUbSize - rankSize_ * indiceTypeSize) / updateTypeSize;
+    // The kernel reserves one extra index row for tiles not aligned to sliceSize.
+    auto extraIndexSize = rankSize_ * indiceTypeSize + UB_AGLIN_VALUE;
+    if (sliceUb + extraIndexSize > halfUbSize) {
+        // Limit the tile to one slice so even a misaligned start needs at most two index rows.
+        auto minIndexSize = TWO * rankSize_ * indiceTypeSize + UB_AGLIN_VALUE;
+        ubTilingSize_ = std::min<uint64_t>(sliceSize_, (halfUbSize - minIndexSize) / updateTypeSize);
     } else {
         // calculate the size of updates that need to be move in UB
-        auto maxIndiceCnt = halfUbSize / sliceUb;
+        auto availableUbSize = halfUbSize - extraIndexSize;
+        auto maxIndiceCnt = availableUbSize / sliceUb;
         ubTilingSize_ = maxIndiceCnt * sliceSize_;
     }
     OP_LOGD(opName, "sliceUb = %lu, halfUbSize = %u, ubTilingSize = %u", sliceUb, halfUbSize, ubTilingSize_);
@@ -254,6 +258,9 @@ ge::graphStatus ScatterNdTiling::UbTiling()
 ge::graphStatus ScatterNdTiling::ScatterNdDeterministicTiling()
 {
     uint64_t halfUBSize = static_cast<uint64_t>(ubSize_ / TWO);
+    // Keep the signed row ID and its exclusive bound representable in both deterministic paths.
+    const auto rowType = rankFusedAxis_ > INT32_MAX ? ge::DT_INT64 : indiceDtype;
+    rowIndexSize_ = ge::GetSizeByDataType(rowType);
     bool DeterministicFlag = false;
     if (halfUBSize < (static_cast<uint64_t>(THREE) * FLOAT_BYTES * afterAxis_ + UB_RESERVED) ||
         (preAxis_ < (static_cast<uint64_t>(coreNum_) / TWO)) || afterAxis_ * FLOAT_BYTES > MAX_SIZE_QUANT) {
@@ -269,9 +276,11 @@ ge::graphStatus ScatterNdTiling::ScatterNdDeterministicTiling()
                              (logicCoreNum_ - static_cast<uint64_t>(1)) * perCoreHandleCol_;
         auto postUbBlock = static_cast<uint64_t>(Ops::Base::GetUbBlockSize(context_)) / updateDtypeSize_;
         updatesUbFactor_ = Ops::Base::CeilAlign(perCoreHandleCol_, postUbBlock);
-        if (updatesUbFactor_ * updateDtypeSize_ + indiceShapeSize_ * indiceDtypeSize_ > ubSize_) {
+        // The two single-buffered tensors (coordinates and row IDs) share the double-buffer budget.
+        const uint64_t bytesPerIndex = std::max(rankSize_ * indiceDtypeSize_, rowIndexSize_);
+        if (updatesUbFactor_ * updateDtypeSize_ + preAxis_ * bytesPerIndex > ubSize_) {
             indicesUbFactor_ = MIN_PRE_NUM;
-            auto indicesUbSize = indicesUbFactor_ * rankSize_ * indiceDtypeSize_;
+            auto indicesUbSize = indicesUbFactor_ * bytesPerIndex;
             // 防御：indices 占用超过单缓冲容量时不再扣减 updates，避免无符号下溢
             auto updateUbAvailableSize = ubSize_ > indicesUbSize ? (ubSize_ - indicesUbSize) / updateDtypeSize_ : 0;
             updatesUbFactor_ = Ops::Base::FloorAlign(updateUbAvailableSize, postUbBlock);
@@ -281,7 +290,7 @@ ge::graphStatus ScatterNdTiling::ScatterNdDeterministicTiling()
             auto indicesAvailSize = updatesUbSize < ubSize_ ? (ubSize_ - updatesUbSize) : 0;
             indicesUbFactor_ = Ops::Base::FloorAlign(indicesAvailSize,
                                                      static_cast<uint64_t>(Ops::Base::GetUbBlockSize(context_))) /
-                               (rankSize_ * indiceDtypeSize_);
+                               bytesPerIndex;
         }
 
         indicesLoopSize_ = Ops::Base::CeilDiv(preAxis_, indicesUbFactor_);
@@ -306,13 +315,13 @@ ge::graphStatus ScatterNdTiling::ScatterNdDeterministicTiling()
     // sortTmp
     uint64_t oneIdOccupyBytes = updateDtypeSize_ * afterAxis_ + static_cast<uint64_t>(FLOAT_BYTES) * afterAxis_ +
                                 indiceDtypeSize_ * static_cast<uint64_t>(rankSize_) +
-                                static_cast<uint64_t>(TWO) * indiceDtypeSize_ + static_cast<uint64_t>(UINT32_BYTES) +
+                                static_cast<uint64_t>(TWO) * rowIndexSize_ + static_cast<uint64_t>(UINT32_BYTES) +
                                 static_cast<uint64_t>(TWO) * shiftOffset * TWO + static_cast<uint64_t>(SORT_UTIL_SIZE);
     indicesUbFactor_ = Ops::Base::CeilDiv(halfUBSize, oneIdOccupyBytes);
 
     int32_t restSize = -1;
     while (restSize <= 0) {
-        restSize = getRestAvailableSize(indicesUbFactor_, updateDtypeSize_, halfUBSize, afterAxis_, indiceDtype);
+        restSize = getRestAvailableSize(indicesUbFactor_, updateDtypeSize_, halfUBSize, afterAxis_, rowType);
         if (restSize > 0) {
             break;
         }
@@ -381,7 +390,7 @@ ge::graphStatus ScatterNdTiling::ScatterNdDeterministicTiling()
     do {
         uint64_t occupyBytes = rowsInUb_ * Ops::Base::CeilAlign(afterAxis_ * UINT32_BYTES, ubBlock) +
                                rowsInUb_ * Ops::Base::CeilAlign(afterAxis_ * FLOAT_BYTES, ubBlock) * TWO +
-                               Ops::Base::CeilAlign(rowsInUb_ * indiceDtypeSize_, ubBlock) + UB_AGLIN_VALUE;
+                               Ops::Base::CeilAlign(rowsInUb_ * rowIndexSize_, ubBlock) + UB_AGLIN_VALUE;
         restSize = halfUBSize - occupyBytes;
         if (restSize > 0) {
             break;
@@ -588,9 +597,10 @@ ge::graphStatus ScatterNdTiling::GetWorkspaceSize()
         uint64_t postVarAlignSize = Ops::Base::CeilAlign(afterAxis_ * sizeof(float),
                                                          static_cast<uint64_t>(Ops::Base::GetUbBlockSize(context_))) /
                                     sizeof(float);
-        workspaceSize_ += logicCoreNum_ * perCoreHandleIndices_ * afterAxis_ * indiceDtypeSize_ +
+        workspaceSize_ += logicCoreNum_ * perCoreHandleIndices_ * afterAxis_ * rowIndexSize_ +
                           logicCoreNum_ * perCoreHandleIndices_ * postVarAlignSize * FLOAT_BYTES +
-                          outputShapeSize_ * TWO * UINT32_BYTES + rankStrideFusedAxis_ * UINT32_BYTES;
+                          outputShapeSize_ * TWO * UINT32_BYTES +
+                          Ops::Base::CeilAlign(rankStrideFusedAxis_ * UINT32_BYTES, rowIndexSize_);
     }
 
     return ge::GRAPH_SUCCESS;

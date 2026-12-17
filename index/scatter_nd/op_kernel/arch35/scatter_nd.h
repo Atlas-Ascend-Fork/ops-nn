@@ -57,16 +57,19 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SimtCom
         TYPE_T quotient = Simt::UintDiv(globalIdx, magic, shift);
         TYPE_T currIndiceIdx = quotient * rankSize;
         TYPE_T scatterAxisIdx = globalIdx - quotient * sliceSize;
-        INDICES_T idx = 0;
+        TYPE_T idx = 0;
         bool outOfBound = false;
         for (TYPE_T dim = 0; dim < rankSize; ++dim) {
             INDICES_T indiceVal = idxLocalAddr[currIndiceIdx + dim - indiceOffSet];
-            outOfBound |= (static_cast<TYPE_T>(indiceVal) < 0 ||
-                           static_cast<TYPE_T>(indiceVal) >= outputShapeAddr[dim]);
-            idx += indiceVal * strideListAddr[dim];
+            if constexpr (sizeof(INDICES_T) > sizeof(TYPE_T)) {
+                outOfBound |= (indiceVal < 0 || indiceVal >= static_cast<INDICES_T>(outputShapeAddr[dim]));
+            } else {
+                outOfBound |= (indiceVal < 0 || static_cast<TYPE_T>(indiceVal) >= outputShapeAddr[dim]);
+            }
+            idx += static_cast<TYPE_T>(indiceVal) * strideListAddr[dim];
         }
         if (!outOfBound) {
-            uint64_t dst = static_cast<uint64_t>(idx * sliceSize + scatterAxisIdx);
+            const TYPE_T dst = idx * sliceSize + scatterAxisIdx;
             asc_atomic_add(outputGmAddr + dst, xLocalAddr[index]);
         }
     }
@@ -147,8 +150,8 @@ __aicore__ inline void ScatterNd<INDICES_T, PARAMS_T, TYPE_T>::Init(GM_ADDR indi
     }
 
     auto indiceUbTilingSize = (this->ubTilingSize + this->sliceSize - 1) / this->sliceSize * this->rankSize;
-    // add 2 indices  for the scenario where boundary values are not accessible.
-    indiceUbTilingSize += 2;
+    // Reserve one full index row for the misaligned tile scenario.
+    indiceUbTilingSize += this->rankSize;
     idxGm.SetGlobalBuffer((__gm__ INDICES_T*)indices);
     xGm.SetGlobalBuffer((__gm__ PARAMS_T*)x);
     clrGm.SetGlobalBuffer((__gm__ PARAMS_T*)y);
@@ -169,7 +172,7 @@ __aicore__ inline void ScatterNd<INDICES_T, PARAMS_T, TYPE_T>::Process(const Sca
     SyncAll();
     if (blockIdx < blockNum) {
         this->ubLoopCnt = (this->currBlockTilingSize + this->ubTilingSize - 1) / this->ubTilingSize;
-        for (auto idx = 0; idx < this->ubLoopCnt; idx++) {
+        for (TYPE_T idx = 0; idx < this->ubLoopCnt; idx++) {
             this->currUbTilingSize = this->ubTilingSize;
             if ((idx == this->ubLoopCnt - 1) && (this->currBlockTilingSize % this->ubTilingSize != 0)) {
                 this->currUbTilingSize = this->currBlockTilingSize % this->ubTilingSize;
