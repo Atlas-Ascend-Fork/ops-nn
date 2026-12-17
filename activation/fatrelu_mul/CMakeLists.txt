@@ -16,3 +16,8 @@ foreach(SUB_DIR ${CURRENT_DIRS})
         add_subdirectory(${SUB_DIR})
     endif()
 endforeach()
+
+add_kernel_sources(
+    KERNEL_SRC fatrelu_mul_apt.cpp
+    COMPUTE_UNITS dav_3510
+)

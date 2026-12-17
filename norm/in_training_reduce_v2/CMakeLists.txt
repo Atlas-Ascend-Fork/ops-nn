@@ -17,3 +17,8 @@ foreach(SUB_DIR ${CURRENT_DIRS})
         add_subdirectory(${SUB_DIR})
     endif()
 endforeach()
+
+add_kernel_sources(
+    KERNEL_SRC in_training_reduce_v2.cpp
+    COMPUTE_UNITS dav_3510
+)

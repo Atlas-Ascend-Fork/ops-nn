@@ -8,8 +8,10 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
+# 内核自行保证同步，关闭自动插同步。
 add_kernel_sources(
     KERNEL_SRC arch35/scatter_div.cpp
     COMPUTE_UNITS dav_3510
+    AUTO_SYNC false
     OPTIONS "--cce-no-dcache-flush"
 )

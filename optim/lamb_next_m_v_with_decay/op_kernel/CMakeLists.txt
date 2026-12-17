@@ -13,4 +13,5 @@ add_kernel_sources(
     KERNEL_SRC arch35/lamb_next_mv_with_decay.cpp
     COMPUTE_UNITS dav_3510
     AUTO_SYNC false
+    OPTIONS "--cce-no-dcache-flush"
 )

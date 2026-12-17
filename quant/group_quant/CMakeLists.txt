@@ -17,3 +17,10 @@ foreach(SUB_DIR ${CURRENT_DIRS})
         add_subdirectory(${SUB_DIR})
     endif()
 endforeach()
+
+# 内核自行保证同步，关闭自动插同步。
+add_kernel_sources(
+    KERNEL_SRC group_quant.cpp
+    COMPUTE_UNITS dav_3510
+    AUTO_SYNC false
+)

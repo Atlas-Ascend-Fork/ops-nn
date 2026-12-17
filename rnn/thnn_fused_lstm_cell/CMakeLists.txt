@@ -9,3 +9,8 @@
 # -----------------------------------------------------------------------------------------------------------
 
 add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR} OPTYPE thnn_fused_lstm_cell ACLNNTYPE aclnn_exclude)
+
+add_kernel_sources(
+    KERNEL_SRC thnn_fused_lstm_cell.cpp
+    COMPUTE_UNITS dav_3510
+)
