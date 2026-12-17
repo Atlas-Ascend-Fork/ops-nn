@@ -25,7 +25,7 @@
 #include "op_host/tiling_base.h"
 
 #include "op_host/tiling_templates_registry.h"
-#include "common/op_host/op_tiling/tiling_type_mm.h"
+#include "../../../common/op_host/op_tiling/tiling_type_mm.h"
 #include "../../../quant_batch_matmul_v3/op_host/op_tiling/quant_batch_matmul_v3_basic_tiling.h"
 #include "../../../quant_batch_matmul_v3/op_host/op_tiling/quant_batch_matmul_v3_tiling.h"
 #include "../../../quant_batch_matmul_v3/op_host/op_tiling/quant_batch_matmul_v3_tiling_base.h"

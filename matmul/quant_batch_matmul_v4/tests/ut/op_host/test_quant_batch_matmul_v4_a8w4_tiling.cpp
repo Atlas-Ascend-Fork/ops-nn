@@ -27,6 +27,7 @@
 #include "test_cube_util.h"
 #include "platform/platform_infos_def.h"
 #include "../../../op_host/op_tiling/quant_batch_matmul_v4_compile_info.h"
+#include "../../../op_host/op_tiling/quant_batch_matmul_v4_msd_tiling.h"
 #include "../../../../common/op_host/math_util_nn.h"
 #include "ut_string_utils.h"
 
@@ -288,6 +289,54 @@ TEST_P(TestQuantBatchMatmulV4TilingMsd, generalTest)
 {
     QuantBatchMatmulV4TilingMsdTestParam param = GetParam();
     TestOneParamCase(param);
+}
+
+namespace {
+class MsdTilingFailureTest : public optiling::QuantBatchMatmulV4MsdTiling {
+public:
+    MsdTilingFailureTest() : optiling::QuantBatchMatmulV4MsdTiling(nullptr) {}
+
+    bool RunPerChannel() { return DoOpTilingPerChannel(); }
+
+    void Prepare()
+    {
+        optiling::ResetQuantBatchMatmulV3InputParams();
+        inputParams_.opName = "MsdTilingFailureTest";
+        inputParams_.mSize = 17UL;
+        inputParams_.nSize = 299UL;
+        inputParams_.kSize = 257UL;
+        inputParams_.transA = false;
+        inputParams_.transB = false;
+        inputParams_.aDtype = ge::DT_INT8;
+        inputParams_.bDtype = ge::DT_INT4;
+        inputParams_.cDtype = ge::DT_BF16;
+        inputParams_.scaleDtype = ge::DT_UINT64;
+        inputParams_.aFormat = ge::FORMAT_ND;
+        inputParams_.bFormat = ge::FORMAT_ND;
+        inputParams_.hasBias = false;
+        inputParams_.groupSize = 0UL;
+        trans_ = optiling::QuantBatchMatmulV3Trans::NO_TRANS;
+
+        aicoreParams_.aicNum = 20UL;
+        compileInfo_.aicNum = 20UL;
+        compileInfo_.l0aSize = 0UL;
+        compileInfo_.l0bSize = 0UL;
+        compileInfo_.l0cSize = 131072UL;
+        compileInfo_.l1Size = 524032UL;
+        compileInfo_.supportL0c2Out = true;
+
+        tilingDataManager_ = std::make_unique<::QuantBatchMatmulV4MsdTilingData>();
+        tilingData_ = tilingDataManager_.get();
+    }
+};
+} // namespace
+
+TEST(QuantBatchMatmulV4MsdFailure, basic_tiling_failure_returns_false)
+{
+    MsdTilingFailureTest tiling;
+    tiling.Prepare();
+    EXPECT_FALSE(tiling.RunPerChannel());
+    optiling::ResetQuantBatchMatmulV3InputParams();
 }
 
 // format: platform
