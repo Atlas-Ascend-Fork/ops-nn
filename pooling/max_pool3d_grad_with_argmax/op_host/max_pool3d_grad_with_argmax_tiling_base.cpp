@@ -14,6 +14,7 @@
  */
 
 #include "log/log.h"
+#include "max_pool3d_grad_with_argmax_attr_common.h"
 #include "max_pool3d_grad_with_argmax_tiling.h"
 
 namespace optiling {
@@ -138,7 +139,8 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBase::CheckAttrShape()
     int32_t kSizeDimNum = attrs->GetListInt(KSIZE_ATTR_INDEX)->GetSize();
     int32_t stridesDimNum = attrs->GetListInt(STRIDES_ATTR_INDEX)->GetSize();
     int32_t padsDimNum = attrs->GetListInt(PADS_ATTR_INDEX)->GetSize();
-    int32_t dilationsDimNum = attrs->GetListInt(DILATION_ATTR_INDEX)->GetSize();
+    auto dilationAttr = GetDilationAttr(attrs);
+    int32_t dilationsDimNum = dilationAttr.dimNum;
 
     // Check attr dim num
     OP_CHECK_IF(
@@ -162,7 +164,7 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBase::CheckAttrShape()
     auto kSizeVector = attrs->GetListInt(KSIZE_ATTR_INDEX)->GetData();
     auto stridesVector = attrs->GetListInt(STRIDES_ATTR_INDEX)->GetData();
     auto padsVector = attrs->GetListInt(PADS_ATTR_INDEX)->GetData();
-    auto dilationsVector = attrs->GetListInt(DILATION_ATTR_INDEX)->GetData();
+    auto dilationsVector = dilationAttr.data;
     for (uint32_t i = 0; i < (uint32_t)kSizeDimNum; i++) {
         OP_CHECK_IF((kSizeVector[i] <= 0),
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "ksize",
@@ -222,12 +224,14 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBase::SetAttrParams()
     int32_t kSizeDimNum = attrs->GetListInt(KSIZE_ATTR_INDEX)->GetSize();
     int32_t stridesDimNum = attrs->GetListInt(STRIDES_ATTR_INDEX)->GetSize();
     int32_t padsDimNum = attrs->GetListInt(PADS_ATTR_INDEX)->GetSize();
-    int32_t dilationsDimNum = attrs->GetListInt(DILATION_ATTR_INDEX)->GetSize();
+    auto dilationAttr = GetDilationAttr(attrs);
+    int32_t dilationsDimNum = dilationAttr.dimNum;
     auto kSizeVector = attrs->GetListInt(KSIZE_ATTR_INDEX)->GetData();
     auto stridesVector = attrs->GetListInt(STRIDES_ATTR_INDEX)->GetData();
     auto padsVector = attrs->GetListInt(PADS_ATTR_INDEX)->GetData();
-    auto dilationsVector = attrs->GetListInt(DILATION_ATTR_INDEX)->GetData();
-    bool ceilMode = *attrs->GetBool(CEIL_MODE_ATTR_INDEX);
+    auto dilationsVector = dilationAttr.data;
+    const bool* ceilModePtr = attrs->GetBool(CEIL_MODE_ATTR_INDEX);
+    bool ceilMode = (ceilModePtr == nullptr) ? DEFAULT_CEIL_MODE : *ceilModePtr;
     maxPoolGradParams.ceilMode = ceilMode;
     maxPoolGradParams.kd = kSizeVector[D_ATTR_INDEX];
     maxPoolGradParams.kh = (kSizeDimNum == 1) ? maxPoolGradParams.kd : kSizeVector[H_ATTR_INDEX];

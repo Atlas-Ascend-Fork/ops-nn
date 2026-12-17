@@ -17,6 +17,7 @@
 #include "exe_graph/runtime/infer_shape_context.h"
 #include "graph/utils/type_utils.h"
 #include "log/log.h"
+#include "max_pool3d_grad_with_argmax_attr_common.h"
 #include "register/op_impl_registry.h"
 #include "util/shape_util.h"
 
@@ -25,7 +26,6 @@ namespace ops {
 static constexpr size_t ATTR_INDEX_KSIZE = 0;
 static constexpr size_t ATTR_INDEX_STRIDES = 1;
 static constexpr size_t ATTR_INDEX_PADS = 2;
-static constexpr size_t ATTR_INDEX_DILATION = 3;
 static constexpr size_t ATTR_INDEX_CEIL_MODE = 4;
 static constexpr size_t ATTR_INDEX_DATA_FORMAT = 5;
 static constexpr size_t INDEX_OUT_MAX = 0;
@@ -198,33 +198,31 @@ ge::graphStatus InferShapeForMaxPool3DGradWithArgmax(gert::InferShapeContext* co
     int64_t pH = pads->GetSize() == 1 ? pD : pads_data[INDEX_ONE];
     int64_t pW = pads->GetSize() == 1 ? pD : pads_data[INDEX_TWO];
 
-    auto dilation = attrs->GetAttrPointer<gert::ContinuousVector>(ATTR_INDEX_DILATION);
-    OP_CHECK_NULL_WITH_CONTEXT(context, dilation);
-    if (dilation->GetSize() != 1 && dilation->GetSize() != ATTR_LIST_SHAPE_SIZE) {
-        OP_LOGE_FOR_INVALID_LISTSIZE(opName_, "Length of dilation", std::to_string(dilation->GetSize()).c_str(),
+    const auto dilationAttr = optiling::GetDilationAttr(attrs);
+    if (dilationAttr.dimNum != 1 && dilationAttr.dimNum != static_cast<int32_t>(ATTR_LIST_SHAPE_SIZE)) {
+        OP_LOGE_FOR_INVALID_LISTSIZE(opName_, "Length of dilation", std::to_string(dilationAttr.dimNum).c_str(),
                                      "1 or 3");
         return GRAPH_FAILED;
     }
 
-    auto dilation_data = static_cast<const int64_t*>(dilation->GetData());
-    for (uint32_t i = 0; i < static_cast<uint32_t>(dilation->GetSize()); i++) {
-        if (dilation_data[i] <= 0) {
+    for (int32_t i = 0; i < dilationAttr.dimNum; i++) {
+        if (dilationAttr.data[i] <= 0) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, (std::string("dilation[") + std::to_string(i) + "]").c_str(),
-                                                  std::to_string(dilation_data[i]).c_str(),
+                                                  std::to_string(dilationAttr.data[i]).c_str(),
                                                   "dilation value should be greater than 0");
             return GRAPH_FAILED;
         }
     }
 
-    int64_t dD = dilation_data[INDEX_ZERO];
-    int64_t dH = dilation->GetSize() == 1 ? dD : dilation_data[INDEX_ONE];
-    int64_t dW = dilation->GetSize() == 1 ? dD : dilation_data[INDEX_TWO];
+    int64_t dD = dilationAttr.data[INDEX_ZERO];
+    int64_t dH = dilationAttr.dimNum == 1 ? dD : dilationAttr.data[INDEX_ONE];
+    int64_t dW = dilationAttr.dimNum == 1 ? dD : dilationAttr.data[INDEX_TWO];
 
-    auto ceil_mode = attrs->GetAttrPointer<bool>(ATTR_INDEX_CEIL_MODE);
-    OP_CHECK_NULL_WITH_CONTEXT(context, ceil_mode);
+    const bool* ceilModePtr = attrs->GetAttrPointer<bool>(ATTR_INDEX_CEIL_MODE);
+    bool ceilMode = (ceilModePtr == nullptr) ? optiling::DEFAULT_CEIL_MODE : *ceilModePtr;
 
-    const char* data_format = attrs->GetAttrPointer<char>(ATTR_INDEX_DATA_FORMAT);
-    OP_CHECK_NULL_WITH_CONTEXT(context, data_format);
+    const char* dataFormatPtr = attrs->GetAttrPointer<char>(ATTR_INDEX_DATA_FORMAT);
+    std::string data_format_str = (dataFormatPtr == nullptr) ? optiling::DEFAULT_DATA_FORMAT : dataFormatPtr;
 
     if ((pD > (kD / NUMBER_TWO)) || (pH > (kH / NUMBER_TWO)) || (pW > (kW / NUMBER_TWO))) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
@@ -250,8 +248,6 @@ ge::graphStatus InferShapeForMaxPool3DGradWithArgmax(gert::InferShapeContext* co
     gert::Shape* yShape = context->GetOutputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, yShape);
     size_t xDimNum = xShape->GetDimNum();
-
-    std::string data_format_str = data_format;
     if (data_format_str == "NDHWC" || xDimNum == CDHW_DIM_NUM) {
         input_d_dim = input_d_dim - 1;
         input_h_dim = input_h_dim - 1;
@@ -277,9 +273,9 @@ ge::graphStatus InferShapeForMaxPool3DGradWithArgmax(gert::InferShapeContext* co
     int64_t doExpected = 0;
     int64_t hoExpected = 0;
     int64_t woExpected = 0;
-    if (CalcOutDim(xShape->GetDim(input_d_dim), kD, sD, pD, dD, *ceil_mode, doExpected) != ge::GRAPH_SUCCESS ||
-        CalcOutDim(xShape->GetDim(input_h_dim), kH, sH, pH, dH, *ceil_mode, hoExpected) != ge::GRAPH_SUCCESS ||
-        CalcOutDim(xShape->GetDim(input_w_dim), kW, sW, pW, dW, *ceil_mode, woExpected) != ge::GRAPH_SUCCESS) {
+    if (CalcOutDim(xShape->GetDim(input_d_dim), kD, sD, pD, dD, ceilMode, doExpected) != ge::GRAPH_SUCCESS ||
+        CalcOutDim(xShape->GetDim(input_h_dim), kH, sH, pH, dH, ceilMode, hoExpected) != ge::GRAPH_SUCCESS ||
+        CalcOutDim(xShape->GetDim(input_w_dim), kW, sW, pW, dW, ceilMode, woExpected) != ge::GRAPH_SUCCESS) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
             opName_, "x",
             ("x D/H/W " + std::to_string(xShape->GetDim(input_d_dim)) + ", " +

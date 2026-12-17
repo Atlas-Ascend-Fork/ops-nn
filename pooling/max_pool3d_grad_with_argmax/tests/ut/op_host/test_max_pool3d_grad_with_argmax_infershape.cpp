@@ -470,3 +470,29 @@ TEST_F(MaxPool3DGradWithArgmaxInferShapeTest, infershape_invalid_argmax_shape)
                       .Build();
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
+
+TEST_F(MaxPool3DGradWithArgmaxInferShapeTest, infershape_optional_attrs_default_to_op_def)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPool3DGradWithArgmax")->infer_shape;
+
+    gert::StorageShape xShape = {{8, 5, 6, 8, 8}, {8, 5, 6, 8, 8}};
+    gert::StorageShape gradShape = {{8, 5, 6, 4, 4}, {8, 5, 6, 4, 4}};
+    gert::StorageShape indicesShape = {{8, 5, 6, 4, 4}, {8, 5, 6, 4, 4}};
+    gert::StorageShape yShape = {{8, 5, 6, 8, 8}, {8, 5, 6, 8, 8}};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_RESERVED)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_RESERVED)
+                      .NodeInputTd(2, ge::DT_INT32, ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_RESERVED)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::Format::FORMAT_NCDHW, ge::Format::FORMAT_RESERVED)
+                      .NodeAttrs({{"ksize", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+                                  {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+                                  {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0})}})
+                      .InputShapes({&xShape, &gradShape, &indicesShape})
+                      .OutputShapes({&yShape})
+                      .Build();
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
+    gert::Shape* output = holder.GetContext<gert::InferShapeContext>()->GetOutputShape(0);
+    ASSERT_EQ(Shape2String(*output), "[8, 5, 6, 8, 8]");
+}

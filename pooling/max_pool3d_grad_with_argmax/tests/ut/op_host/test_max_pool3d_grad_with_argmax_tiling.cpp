@@ -45,10 +45,57 @@ protected:
     static void TearDownTestCase() { std::cout << "MaxPool3dGradWithArgmaxTiling TearDown" << std::endl; }
 };
 
+namespace {
+// Expected result and optional platform overrides for a tiling case.
+struct MaxPool3DGradTilingOptions {
+    bool expectSuccess = true;
+    std::string socVersion = "Ascend910B";
+    bool checkTilingKey = true;
+    bool expectNonZeroTilingKey = false;
+};
+
+// Fill the platform resources shared by the tiling-parse and tiling contexts.
+void SetPlatformInfo(fe::PlatFormInfos* platformInfo, std::map<std::string, std::string>& socInfos,
+                     std::map<std::string, std::string>& aicoreSpec, std::map<std::string, std::string>& intrinsics,
+                     const std::string& socVersion)
+{
+    if (platformInfo == nullptr) {
+        return;
+    }
+    platformInfo->SetPlatformRes("SoCInfo", socInfos);
+    platformInfo->SetPlatformRes("AICoreSpec", aicoreSpec);
+    platformInfo->SetCoreNumByCoreType("AICore");
+    platformInfo->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    if (socVersion == "Ascend950") {
+        std::map<std::string, std::string> socVersionInfos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+        platformInfo->SetPlatformRes("version", socVersionInfos);
+    }
+}
+
+// Check the tiling status and the configured tiling-key expectations.
+void VerifyTilingResult(gert::TilingContext* tilingContext, ge::graphStatus tilingStatus, uint64_t expectTilingKey,
+                        const MaxPool3DGradTilingOptions& options)
+{
+    if (!options.expectSuccess) {
+        EXPECT_NE(tilingStatus, ge::GRAPH_SUCCESS);
+        return;
+    }
+    EXPECT_EQ(tilingStatus, ge::GRAPH_SUCCESS);
+    uint64_t realTilingKey = tilingContext->GetTilingKey();
+    if (options.checkTilingKey) {
+        ASSERT_EQ(realTilingKey, expectTilingKey);
+    }
+    if (options.expectNonZeroTilingKey) {
+        ASSERT_NE(realTilingKey, 0ULL);
+    }
+}
+} // namespace
+
 void TestMaxPool3dGradWithArgmaxTiling(gert::StorageShape& xShape, gert::StorageShape& gradShape,
                                        gert::StorageShape& argmaxShape, gert::StorageShape& dxShape,
                                        std::vector<std::pair<std::string, Ops::NN::AnyValue>>& AttrList,
-                                       ge::DataType dataType, uint64_t expectTilingKey)
+                                       ge::DataType dataType, uint64_t expectTilingKey,
+                                       const MaxPool3DGradTilingOptions& options = MaxPool3DGradTilingOptions())
 {
     map<string, string> socInfos;
     map<string, string> aicoreSpec;
@@ -82,11 +129,8 @@ void TestMaxPool3dGradWithArgmaxTiling(gert::StorageShape& xShape, gert::Storage
                             .Build();
 
     ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
-    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
-    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
-    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
-                                                                                           intrinsics);
+    SetPlatformInfo(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo(), socInfos, aicoreSpec,
+                    intrinsics, options.socVersion);
 
     ASSERT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
 
@@ -114,16 +158,10 @@ void TestMaxPool3dGradWithArgmaxTiling(gert::StorageShape& xShape, gert::Storage
 
     gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
     ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    SetPlatformInfo(tilingContext->GetPlatformInfo(), socInfos, aicoreSpec, intrinsics, options.socVersion);
 
     // workspaces nullptr return failed
-    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
-
-    auto realTilingKey = tilingContext->GetTilingKey();
-    ASSERT_EQ(realTilingKey, expectTilingKey);
+    VerifyTilingResult(tilingContext, tilingFunc(tilingContext), expectTilingKey, options);
 }
 
 TEST_F(MaxPool3dGradWithArgmaxTiling, max_pool3d_grad_with_argmax_tilingkey_0)
@@ -1061,4 +1099,90 @@ TEST_F(MaxPool3dGradWithArgmaxTiling, MaxPool3DGradWithArgmax_tiling_simd_test_0
     std::string expect = " ";
     ExecuteTestCase(xShape, gradShape, argmaxShape, yShape, ksize, strides, pads, dilation, dtype, index_dtype,
                     ceil_mode, data_format, except_tilingkey, expect);
+}
+
+TEST_F(MaxPool3dGradWithArgmaxTiling, OptionalDilationAndCeilModeDefaultToOpDef)
+{
+    gert::StorageShape xShape = {{1, 40, 16, 91, 160}, {1, 40, 16, 91, 160}};
+    gert::StorageShape gradShape = {{1, 40, 16, 45, 80}, {1, 40, 16, 45, 80}};
+    gert::StorageShape argmaxShape = {{1, 40, 16, 45, 80}, {1, 40, 16, 45, 80}};
+    gert::StorageShape dxShape = {{1, 40, 16, 91, 160}, {1, 40, 16, 91, 160}};
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrList = {
+        {"ksize", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+        {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+        {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0})}};
+    TestMaxPool3dGradWithArgmaxTiling(xShape, gradShape, argmaxShape, dxShape, attrList, ge::DT_FLOAT, 0);
+}
+
+TEST_F(MaxPool3dGradWithArgmaxTiling, OptionalCeilModeDefaultsToFloorRejectsOddGrad)
+{
+    gert::StorageShape xShape = {{1, 40, 16, 91, 160}, {1, 40, 16, 91, 160}};
+    gert::StorageShape gradShape = {{1, 40, 16, 46, 80}, {1, 40, 16, 46, 80}};
+    gert::StorageShape argmaxShape = {{1, 40, 16, 46, 80}, {1, 40, 16, 46, 80}};
+    gert::StorageShape dxShape = {{1, 40, 16, 91, 160}, {1, 40, 16, 91, 160}};
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrList = {
+        {"ksize", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+        {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+        {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0})}};
+    TestMaxPool3dGradWithArgmaxTiling(xShape, gradShape, argmaxShape, dxShape, attrList, ge::DT_FLOAT, 0,
+                                      {false, "Ascend910B", true, false});
+}
+
+TEST_F(MaxPool3dGradWithArgmaxTiling, ExplicitCeilModeAcceptsOddGrad)
+{
+    gert::StorageShape xShape = {{1, 40, 16, 91, 160}, {1, 40, 16, 91, 160}};
+    gert::StorageShape gradShape = {{1, 40, 16, 46, 80}, {1, 40, 16, 46, 80}};
+    gert::StorageShape argmaxShape = {{1, 40, 16, 46, 80}, {1, 40, 16, 46, 80}};
+    gert::StorageShape dxShape = {{1, 40, 16, 91, 160}, {1, 40, 16, 91, 160}};
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrList = {
+        {"ksize", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+        {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+        {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0})},
+        {"dilation", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1})},
+        {"ceil_mode", Ops::NN::AnyValue::CreateFrom<bool>(true)}};
+    TestMaxPool3dGradWithArgmaxTiling(xShape, gradShape, argmaxShape, dxShape, attrList, ge::DT_FLOAT, 0);
+}
+
+TEST_F(MaxPool3dGradWithArgmaxTiling, Arch35OptionalAttrsDefaultToOpDef)
+{
+    gert::StorageShape xShape = {{1, 40, 16, 91, 160}, {1, 40, 16, 91, 160}};
+    gert::StorageShape gradShape = {{1, 40, 16, 45, 80}, {1, 40, 16, 45, 80}};
+    gert::StorageShape argmaxShape = {{1, 40, 16, 45, 80}, {1, 40, 16, 45, 80}};
+    gert::StorageShape dxShape = {{1, 40, 16, 91, 160}, {1, 40, 16, 91, 160}};
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrList = {
+        {"ksize", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+        {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+        {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0})}};
+    TestMaxPool3dGradWithArgmaxTiling(xShape, gradShape, argmaxShape, dxShape, attrList, ge::DT_FLOAT, 0,
+                                      {true, "Ascend950", false, true});
+}
+
+TEST_F(MaxPool3dGradWithArgmaxTiling, Arch35OptionalCeilModeDefaultsToFloorRejectsOddGrad)
+{
+    gert::StorageShape xShape = {{1, 40, 16, 91, 160}, {1, 40, 16, 91, 160}};
+    gert::StorageShape gradShape = {{1, 40, 16, 46, 80}, {1, 40, 16, 46, 80}};
+    gert::StorageShape argmaxShape = {{1, 40, 16, 46, 80}, {1, 40, 16, 46, 80}};
+    gert::StorageShape dxShape = {{1, 40, 16, 91, 160}, {1, 40, 16, 91, 160}};
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrList = {
+        {"ksize", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+        {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+        {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0})}};
+    TestMaxPool3dGradWithArgmaxTiling(xShape, gradShape, argmaxShape, dxShape, attrList, ge::DT_FLOAT, 0,
+                                      {false, "Ascend950", false, false});
+}
+
+TEST_F(MaxPool3dGradWithArgmaxTiling, Arch35ExplicitCeilModeAcceptsOddGrad)
+{
+    gert::StorageShape xShape = {{1, 40, 16, 91, 160}, {1, 40, 16, 91, 160}};
+    gert::StorageShape gradShape = {{1, 40, 16, 46, 80}, {1, 40, 16, 46, 80}};
+    gert::StorageShape argmaxShape = {{1, 40, 16, 46, 80}, {1, 40, 16, 46, 80}};
+    gert::StorageShape dxShape = {{1, 40, 16, 91, 160}, {1, 40, 16, 91, 160}};
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrList = {
+        {"ksize", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+        {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 2, 2})},
+        {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0})},
+        {"dilation", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1})},
+        {"ceil_mode", Ops::NN::AnyValue::CreateFrom<bool>(true)}};
+    TestMaxPool3dGradWithArgmaxTiling(xShape, gradShape, argmaxShape, dxShape, attrList, ge::DT_FLOAT, 0,
+                                      {true, "Ascend950", false, true});
 }

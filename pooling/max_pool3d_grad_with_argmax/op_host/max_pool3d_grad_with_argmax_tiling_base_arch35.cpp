@@ -65,14 +65,13 @@ bool MaxPool3DGradWithArgmaxTilingBaseV35::CheckInputShape()
     if (attrs == nullptr) {
         return false;
     }
-    const char* data_format = attrs->GetAttrPointer<char>(DATA_FORMAT_ATTR_INDEX);
-    if (data_format == nullptr) {
-        return false;
-    }
-    std::string data_formatStr = data_format;
+    const char* dataFormat = attrs->GetAttrPointer<char>(DATA_FORMAT_ATTR_INDEX);
+    const char* effectiveDataFormat = (dataFormat == nullptr) ? DEFAULT_DATA_FORMAT : dataFormat;
+    std::string data_formatStr = effectiveDataFormat;
 
     if (!(data_formatStr == "NCDHW" || data_formatStr == "NDHWC")) {
-        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(opName_, "data_format", data_format, "expect [NDHWC] or [NCDHW].");
+        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(opName_, "data_format", effectiveDataFormat,
+                                                "expect [NDHWC] or [NCDHW].");
         return false;
     }
 
@@ -174,7 +173,8 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::CheckAttrShape()
     int32_t kSizeDimNum = attrs->GetListInt(KSIZE_ATTR_INDEX)->GetSize();
     int32_t stridesDimNum = attrs->GetListInt(STRIDES_ATTR_INDEX)->GetSize();
     int32_t padsDimNum = attrs->GetListInt(PADS_ATTR_INDEX)->GetSize();
-    int32_t dilationsDimNum = attrs->GetListInt(DILATION_ATTR_INDEX)->GetSize();
+    auto dilationAttr = GetDilationAttr(attrs);
+    int32_t dilationsDimNum = dilationAttr.dimNum;
 
     if ((kSizeDimNum != DHW_DIM_NUM) && (kSizeDimNum != 1)) {
         OP_LOGE_FOR_INVALID_LISTSIZE(opName_, "Length of kSize", std::to_string(kSizeDimNum).c_str(), "3 or 1");
@@ -196,7 +196,7 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::CheckAttrShape()
     auto kSizeVector = attrs->GetListInt(KSIZE_ATTR_INDEX)->GetData();
     auto stridesVector = attrs->GetListInt(STRIDES_ATTR_INDEX)->GetData();
     auto padsVector = attrs->GetListInt(PADS_ATTR_INDEX)->GetData();
-    auto dilationsVector = attrs->GetListInt(DILATION_ATTR_INDEX)->GetData();
+    auto dilationsVector = dilationAttr.data;
     for (uint32_t i = 0; i < static_cast<uint32_t>(kSizeDimNum); i++) {
         if (kSizeVector[i] <= 0) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, (std::string("kSize[") + std::to_string(i) + "]").c_str(),
@@ -239,8 +239,8 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::SetInputParams()
     size_t xDimNum = xShape.GetDimNum();
     auto attrs = context_->GetAttrs();
     OPS_CHECK_NULL_WITH_CONTEXT(context_, attrs);
-    const char* data_format = attrs->GetAttrPointer<char>(DATA_FORMAT_ATTR_INDEX);
-    std::string data_formatStr = data_format;
+    const char* dataFormat = attrs->GetAttrPointer<char>(DATA_FORMAT_ATTR_INDEX);
+    std::string data_formatStr = (dataFormat == nullptr) ? DEFAULT_DATA_FORMAT : dataFormat;
 
     uint32_t cPosIdx = xDimNum - C_DIM_OFFSET;
     uint32_t dPosIdx = xDimNum - D_DIM_OFFSET;
@@ -278,12 +278,14 @@ ge::graphStatus MaxPool3DGradWithArgmaxTilingBaseV35::SetAttrParams()
     int32_t kSizeDimNum = attrs->GetListInt(KSIZE_ATTR_INDEX)->GetSize();
     int32_t stridesDimNum = attrs->GetListInt(STRIDES_ATTR_INDEX)->GetSize();
     int32_t padsDimNum = attrs->GetListInt(PADS_ATTR_INDEX)->GetSize();
-    int32_t dilationsDimNum = attrs->GetListInt(DILATION_ATTR_INDEX)->GetSize();
+    auto dilationAttr = GetDilationAttr(attrs);
+    int32_t dilationsDimNum = dilationAttr.dimNum;
     auto kSizeVector = attrs->GetListInt(KSIZE_ATTR_INDEX)->GetData();
     auto stridesVector = attrs->GetListInt(STRIDES_ATTR_INDEX)->GetData();
     auto padsVector = attrs->GetListInt(PADS_ATTR_INDEX)->GetData();
-    auto dilationsVector = attrs->GetListInt(DILATION_ATTR_INDEX)->GetData();
-    bool ceilMode = *attrs->GetBool(CEIL_MODE_ATTR_INDEX);
+    auto dilationsVector = dilationAttr.data;
+    const bool* ceilModePtr = attrs->GetBool(CEIL_MODE_ATTR_INDEX);
+    bool ceilMode = (ceilModePtr == nullptr) ? DEFAULT_CEIL_MODE : *ceilModePtr;
     inputData.ceilMode = ceilMode;
     inputData.dKernel = kSizeVector[D_ATTR_INDEX];
     inputData.hKernel = (kSizeDimNum == 1) ? inputData.dKernel : kSizeVector[H_ATTR_INDEX];

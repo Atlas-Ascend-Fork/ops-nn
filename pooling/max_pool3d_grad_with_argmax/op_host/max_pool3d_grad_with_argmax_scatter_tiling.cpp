@@ -20,7 +20,10 @@
 namespace optiling {
 ge::graphStatus MaxPool3DGradWithArgmaxScatterTiling::GetShapeAttrsInfo()
 {
-    MaxPool3DGradWithArgmaxTilingBase::GetShapeAttrsInfo();
+    auto ret = MaxPool3DGradWithArgmaxTilingBase::GetShapeAttrsInfo();
+    if (ret != ge::GRAPH_SUCCESS) {
+        return ret;
+    }
     maxPoolGradParams.ncRound = 0UL;
     maxPoolGradParams.ncRoundTail = 0UL;
     maxPoolGradParams.totalRound = 0UL;

@@ -31,7 +31,10 @@ constexpr uint64_t WHITE_SW = 18;
 constexpr uint64_t WHITE_TILING_KEY = 31;
 ge::graphStatus MaxPool3DGradWithArgmaxCutKTiling::GetShapeAttrsInfo()
 {
-    MaxPool3DGradWithArgmaxTilingBase::GetShapeAttrsInfo();
+    auto ret = MaxPool3DGradWithArgmaxTilingBase::GetShapeAttrsInfo();
+    if (ret != ge::GRAPH_SUCCESS) {
+        return ret;
+    }
     return ge::GRAPH_SUCCESS;
 }
 
