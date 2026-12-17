@@ -369,9 +369,9 @@ public:
 
     // welford整块大于等于二分累加整块
 
-    // welford整块小于二分累加整块，并且小于等于二分累加尾块向上对齐
+    // 场景2：尾块长度小于折叠余数向上对齐值。
 
-    // 场景3：welford整块小于二分累加整块，并且大于二分累加尾块向上对齐
+    // 场景3：尾块长度达到折叠余数向上对齐值且小于折叠基数。
 
     __aicore__ inline void VFCalcY(__ubuf__ X1_TYPE* x1Addr, __ubuf__ X2_TYPE* x2Addr, __ubuf__ BIAS_TYPE* biasAddr,
                                    __ubuf__ BETA_TYPE* betaAddr, __ubuf__ GAMMA_TYPE* gammaAddr, float mean, float rstd,

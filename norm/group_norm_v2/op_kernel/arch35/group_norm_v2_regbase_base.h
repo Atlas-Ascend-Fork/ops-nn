@@ -589,7 +589,7 @@ __aicore__ inline void VFWelfordParallelFinalizeNonAlignSituation1(
     }
 }
 
-// welford整块小于二分累加整块，并且小于等于二分累加尾块向上对齐
+// 场景2：尾块长度小于折叠余数向上对齐值。
 __aicore__ inline void VFWelfordParallelFinalizeNonAlignSituation2(
     __ubuf__ float* meanLocal, __ubuf__ float* rstdLocal, __ubuf__ float* tmpMeanLocal, __ubuf__ float* tmpVarLocal,
     __ubuf__ float* dichotomyAddLocal, uint32_t reduceCount, uint32_t dichotomyAddPower, uint32_t dichotomyAddK,
@@ -790,7 +790,7 @@ __aicore__ inline void VFWelfordParallelFinalizeNonAlignSituation2(
     }
 }
 
-// 场景3：welford整块小于二分累加整块，并且大于二分累加尾块向上对齐
+// 场景3：尾块长度达到折叠余数向上对齐值且小于折叠基数。等号处右侧末个 VL 也需要按有效长度计算。
 __aicore__ inline void VFWelfordParallelFinalizeNonAlignSituation3(
     __ubuf__ float* meanLocal, __ubuf__ float* rstdLocal, __ubuf__ float* tmpMeanLocal, __ubuf__ float* tmpVarLocal,
     __ubuf__ float* dichotomyAddLocal, uint32_t reduceCount, uint32_t dichotomyAddPower, uint32_t dichotomyAddK,
@@ -983,7 +983,7 @@ __aicore__ inline void VFWelfordParallelFinalizeNonAlign(__ubuf__ float* meanLoc
                                                     offset, tailSize, reduceScale, cnt, eps);
         return;
     }
-    if (tailSize <= dichotomyAddReminderRoundUp) {
+    if (tailSize < dichotomyAddReminderRoundUp) {
         VFWelfordParallelFinalizeNonAlignSituation2(meanLocal, rstdLocal, tmpMeanLocal, tmpVarLocal, dichotomyAddLocal,
                                                     reduceCount, dichotomyAddPower, dichotomyAddK, dichotomyAddLastNum,
                                                     offset, tailSize, reduceScale, cnt, eps);
