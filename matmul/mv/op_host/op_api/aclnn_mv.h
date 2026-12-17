@@ -30,10 +30,18 @@ extern "C" {
  * @param [in] out: npu
  * device侧的aclTensor，数据类型支持FLOAT16、BFLOAT16、FLOAT类型，且数据类型与self
  * 保持一致。支持[非连续的Tensor](#)，shape为长度为n的一维张量，数据格式支持ND([参考](#))。
- * @param [in] cubeMathType(INT8,
- * 计算输入)：INT8类型的枚举值，用于判断Cube单元应该使用哪种计算逻辑进行运算，0：KEEP_DTYPE, 保
- * 持输入数据类型进行计算，若输入是FP32，Ascend910系列芯片暂不支持，该值为0时会报错。1：ALLOW_FP32_DOWN_PRECISION，允许转换输入
- * 数据类型降低精度计算，若输入为FP32，在Ascend910系列芯片上转换为FP16进行计算，在Ascend910B系列芯片上转换为HF16进行计算。
+ * @param [in] cubeMathType(INT8, 计算输入)：INT8类型的枚举值，用于指定Cube单元的计算逻辑。支持的枚举值如下：
+ * 0：KEEP_DTYPE，保持输入数据类型进行计算。
+ * 1：ALLOW_FP32_DOWN_PRECISION，允许将输入数据降精度计算。
+ * 2：USE_FP16，支持将输入降精度至FLOAT16计算。
+ * 3：USE_HF32，支持将输入降精度至HFLOAT32计算。
+ * 4：USE_FP32_ADD，使用FLOAT32累加计算。
+ * 芯片差异化约束：
+ * Atlas训练系列产品、Atlas推理系列产品：不支持BFLOAT16；输入为FLOAT32时不支持0；不支持3；
+ * 不支持4；输入为FLOAT32时1转换为FLOAT16计算，输入为其他数据类型时不做处理。
+ * Atlas A2系列产品、Atlas A3系列产品、Ascend 950PR&950DT系列产品：输入为BFLOAT16时不支持2；
+ * 输入非FLOAT32时不支持3；输入为FLOAT32时1转换为HFLOAT32计算，输入为其他数据类型时不做处理。
+ * Atlas A2系列产品、Atlas A3系列产品：4内部按0（KEEP_DTYPE）处理，计算结果与0一致。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。
  * @return aclnnStatus: 返回状态码

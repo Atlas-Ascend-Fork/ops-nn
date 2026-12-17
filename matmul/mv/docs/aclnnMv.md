@@ -98,7 +98,7 @@ aclnnStatus aclnnMv(
       <td>self</td>
       <td>输入</td>
       <td>公式中的输入input。</td>
-      <td>其余格式如果没有特别强调则按照ND格式读取，但是继续运行可能会有非预期行为。</td>
+      <td>其余格式如果没有特别强调则按照ND格式读取，但是继续运行可能会有非预期行为。支持空Tensor。</td>
       <td>BFLOAT16、FLOAT、FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -108,7 +108,7 @@ aclnnStatus aclnnMv(
       <td>vec</td>
       <td>输入</td>
       <td>公式中的vec，数据类型与self保持一致。</td>
-      <td>其余格式如果没有特别强调则按照ND格式读取，但是继续运行可能会有非预期行为。</td>
+      <td>其余格式如果没有特别强调则按照ND格式读取，但是继续运行可能会有非预期行为。支持空Tensor。</td>
       <td>BFLOAT16、FLOAT、FLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -118,7 +118,7 @@ aclnnStatus aclnnMv(
       <td>out</td>
       <td>输出</td>
       <td>公式中的输出out。</td>
-      <td>其余格式如果没有特别强调则按照ND格式读取，但是继续运行可能会有非预期行为。</td>
+      <td>其余格式如果没有特别强调则按照ND格式读取，但是继续运行可能会有非预期行为。支持空Tensor。</td>
       <td>BFLOAT16、FLOAT、FLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -132,7 +132,8 @@ aclnnStatus aclnnMv(
         <li>0：KEEP_DTYPE，保持输入的数据类型进行计算。</li>
         <li>1：ALLOW_FP32_DOWN_PRECISION，支持将输入数据降精度计算。</li>
         <li>2：USE_FP16，支持将输入降精度至FLOAT16计算。</li>
-        <li>3：USE_HF32，支持将输入降精度至数据类型HFLOAT32计算。</li></ul>
+        <li>3：USE_HF32，支持将输入降精度至数据类型HFLOAT32计算。</li>
+        <li>4：USE_FP32_ADD，使用FLOAT32累加计算。</li></ul>
       </td>
       <td>INT8</td>
       <td>-</td>
@@ -167,6 +168,7 @@ aclnnStatus aclnnMv(
     - 当输入数据类型为FLOAT32时不支持cubeMathType=0。
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为FLOAT16计算，当输入为其他数据类型时不做处理。
     - 不支持cubeMathType=3。
+    - 不支持cubeMathType=4。
   <!-- end id7 -->
   <!-- npu="950,A3,910b" id8 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
@@ -174,6 +176,10 @@ aclnnStatus aclnnMv(
     - cubeMathType=2，当输入数据类型为BFLOAT16时不支持该选项。
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不支持该选项。
   <!-- end id8 -->
+  <!-- npu="910b,A3" id11 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
+    - cubeMathType=4内部按cubeMathType=0（KEEP_DTYPE）处理，计算结果与cubeMathType=0一致。
+  <!-- end id11 -->
 
 - **返回值：**
 
@@ -207,7 +213,7 @@ aclnnStatus aclnnMv(
       <td>self、vec和out的数据类型不同。</td>
     </tr>
     <tr>
-      <td>self、vec和out的shape不符合约束。</td>
+      <td>self的维度不为2，或vec、out的维度不为1，或vec的长度不等于self的第2维，或out的长度不等于self的第1维。</td>
     </tr>
     <tr>
       <td>传入的cubeMathType不符合约束。</td>
@@ -267,6 +273,16 @@ aclnnStatus aclnnMv(
   - <term>Ascend 950PR&950DT系列产品</term>：aclnnMv默认确定性实现。
 
   <!-- end id10 -->
+  <!-- npu="910b,A3" id12 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：aclnnMv默认确定性实现。该默认确定性适用于FLOAT、FLOAT16、BFLOAT16数据类型，self为n*m且n≤16、m≤262144的shape范围；超出上述范围如需确保确定性计算，建议通过aclrtSetSysParamOpt将ACL_OPT_DETERMINISTIC设置为1。
+  <!-- end id12 -->
+
+- shape约束：
+  - self必须为2维张量，shape为n*m；vec必须为1维张量，长度为m；out必须为1维张量，长度为n。不满足上述约束时，第一段接口返回ACLNN_ERR_PARAM_INVALID（161002），且out不被写入。
+
+- 空Tensor语义：
+  - 当m=0且n>0时（self为[n,0]、vec为[0]、out为[n]），接口返回成功，out输出全0。
+  - 当n=0时（out为空Tensor），接口返回成功，workspaceSize为0，不写入任何元素。
 
 ## 调用示例
 

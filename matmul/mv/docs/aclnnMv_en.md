@@ -100,7 +100,7 @@ aclnnStatus aclnnMv(
       <td>self</td>
       <td>Input</td>
       <td>The input input in the formula.</td>
-      <td>Other formats are read in ND format if not specifically specified, but unexpected behavior may occur if execution continues.</td>
+      <td>Other formats are read in ND format if not specifically specified, but unexpected behavior may occur if execution continues. Empty tensors are supported.</td>
       <td>BFLOAT16, FLOAT, FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -110,7 +110,7 @@ aclnnStatus aclnnMv(
       <td>vec</td>
       <td>Input</td>
       <td>The vec in the formula. The data type must be the same as that of self.</td>
-      <td>Other formats are read in ND format if not otherwise specified, but continuing the execution may cause unexpected behavior.</td>
+      <td>Other formats are read in ND format if not otherwise specified, but continuing the execution may cause unexpected behavior. Empty tensors are supported.</td>
       <td>BFLOAT16, FLOAT, FLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -120,7 +120,7 @@ aclnnStatus aclnnMv(
       <td>out</td>
       <td>Output</td>
       <td>Output out in the formula.</td>
-      <td>Other formats are read in ND format if not otherwise specified, but continuing the execution may cause unexpected behavior.</td>
+      <td>Other formats are read in ND format if not otherwise specified, but continuing the execution may cause unexpected behavior. Empty tensors are supported.</td>
       <td>BFLOAT16, FLOAT, FLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -134,7 +134,8 @@ aclnnStatus aclnnMv(
         <li>0: KEEP_DTYPE, which keeps the input data type for computation.</li>
         <li>1: ALLOW_FP32_DOWN_PRECISION, which allows the input data to be computed at reduced precision.</li>
         <li>2: USE_FP16, which allows the input to be reduced to FLOAT16 for computation.</li>
-        <li>3: USE_HF32, which allows the input to be reduced to the data type HFLOAT32 for computation.</li></ul>
+        <li>3: USE_HF32, which allows the input to be reduced to the data type HFLOAT32 for computation.</li>
+        <li>4: USE_FP32_ADD, which uses FLOAT32 accumulation for computation.</li></ul>
       </td>
       <td>INT8</td>
       <td>-</td>
@@ -169,6 +170,7 @@ aclnnStatus aclnnMv(
     - When the input data type is FLOAT32, cubeMathType=0 is not supported.
     - For cubeMathType=1, when the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=3 is not supported.
+    - cubeMathType=4 is not supported.
   <!-- end id7 -->
   <!-- npu="950,A3,910b" id8 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>:
@@ -176,6 +178,10 @@ aclnnStatus aclnnMv(
     - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
   <!-- end id8 -->
+  <!-- npu="910b,A3" id11 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
+    - cubeMathType=4 is internally processed as cubeMathType=0 (KEEP_DTYPE), and the computation result is identical to cubeMathType=0.
+  <!-- end id11 -->
 
 - **Return value**
 
@@ -209,7 +215,7 @@ aclnnStatus aclnnMv(
       <td>The data types of self, vec, and out are different.</td>
     </tr>
     <tr>
-      <td>The shapes of self, vec, and out do not meet the constraints.</td>
+      <td>The dimension of self is not 2, or the dimension of vec or out is not 1, or the length of vec does not equal the second dimension of self, or the length of out does not equal the first dimension of self.</td>
     </tr>
     <tr>
       <td>The input cubeMathType does not meet the constraints.</td>
@@ -263,12 +269,22 @@ aclnnStatus aclnnMv(
 - Deterministic computation description:
 
   <!-- npu="910,310p" id9 -->
-  - <term>Atlas training products</term> and <term>Atlas inference products</term>: aclnnMv defaults to a non-deterministic implementation. Deterministic computation can be enabled by calling aclrtCtxSetSysParamOpt.
+  - <term>Atlas training products</term>, <term>Atlas inference products</term>: aclnnMv defaults to a non-deterministic implementation. Deterministic computation can be enabled by calling aclrtSetSysParamOpt.
   <!-- end id9 -->
   <!-- npu="950" id10 -->
   - <term>Ascend 950PR&950DT products</term>: aclnnMv defaults to a deterministic implementation.
 
   <!-- end id10 -->
+  <!-- npu="910b,A3" id12 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: aclnnMv defaults to a deterministic implementation. This default determinism applies to FLOAT, FLOAT16, and BFLOAT16 inputs with self of shape n*m where n ≤ 16 and m ≤ 262144. To ensure deterministic computation beyond this range, it is recommended to set ACL_OPT_DETERMINISTIC to 1 by calling aclrtSetSysParamOpt.
+  <!-- end id12 -->
+
+- Shape constraints:
+  - self must be a 2D tensor with shape n*m; vec must be a 1D tensor with length m; out must be a 1D tensor with length n. If these constraints are not met, the first-phase API returns ACLNN_ERR_PARAM_INVALID (161002), and out is not written.
+
+- Empty tensor semantics:
+  - When m=0 and n>0 (self is [n,0], vec is [0], out is [n]), the API returns success, and out is filled with zeros.
+  - When n=0 (out is an empty tensor), the API returns success, workspaceSize is 0, and no elements are written.
 
 ## Example
 
