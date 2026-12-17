@@ -342,8 +342,8 @@ aclnnStatus aclnnInplaceCelu(
       <td>传入的selfRef、alpha是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>selfRef的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -354,6 +354,9 @@ aclnnStatus aclnnInplaceCelu(
     </tr>
     <tr>
       <td>alpha转换为FLOAT32后为非有限值或下溢为0。</td>
+    </tr>
+    <tr>
+      <td>alpha的取值为&plusmn;inf 。</td>
     </tr>
   </tbody></table>
 
