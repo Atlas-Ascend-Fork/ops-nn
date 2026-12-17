@@ -10,11 +10,9 @@
 
 # InferShape cases use the shared Host UT runner and are registered by the
 # operator's top-level CMakeLists.txt. They do not define a standalone main().
-
-# 递归包含 arch35 子目录
-file(GLOB CURRENT_DIRS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*)
-foreach(SUB_DIR ${CURRENT_DIRS})
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${SUB_DIR}/CMakeLists.txt")
-        add_subdirectory(${SUB_DIR})
-    endif()
-endforeach()
+# Tiling cases (arch35) are collected here by the shared Host UT runner;
+# add_modules_ut_sources 会按算子 SUPPORT_TILING_DIR（arch35）自动收集
+# tests/ut/op_host/arch35/test_*_tiling.cpp。
+if(UT_TEST_ALL OR OP_HOST_UT)
+    add_modules_ut_sources(HOSTNAME ${OP_TILING_MODULE_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
