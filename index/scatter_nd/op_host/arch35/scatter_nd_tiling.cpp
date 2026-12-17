@@ -101,7 +101,7 @@ static ge::graphStatus Tiling4ScatterNd(gert::TilingContext* context)
 
     int64_t indicesLastDim = calcShapeInfo.indicesShape.GetDim(calcShapeInfo.indicesShape.GetDimNum() - 1);
     if (!CheckScatterNdTensorShape(context, calcShapeInfo, indicesLastDim)) {
-        return false;
+        return ge::GRAPH_FAILED;
     }
 
     OP_LOGD(context->GetNodeName(), "Running AscendC SIMT tiling for ScatterNd.");

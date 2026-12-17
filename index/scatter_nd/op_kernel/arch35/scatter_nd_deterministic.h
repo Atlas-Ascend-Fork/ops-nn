@@ -61,7 +61,8 @@ using InnerRegType = typename std::conditional<IsSameType<U, int64_t>::value,
                                                typename AscendC::Reg::RegTensor<int64_t, AscendC::Reg::RegTraitNumTwo>,
                                                typename AscendC::Reg::RegTensor<int32_t>>::type;
 
-template <typename T, typename U>
+// U is the signed row ID. Input coordinates can be narrower than the row ID.
+template <typename T, typename U, typename INDICES_T = U>
 class ScatterNdDeterministicImpl {
 public:
     __aicore__ inline ScatterNdDeterministicImpl(const ScatterNdTilingData& tilingData, TPipe& pipe)
@@ -70,7 +71,8 @@ public:
     __aicore__ inline void InitWspZero();
     __aicore__ inline void CopyInUpdates(int64_t offset, int64_t dataLen);
     __aicore__ inline void CopyOutUpdates(int64_t offset, int64_t dataLen);
-    __aicore__ inline void ComputOutOfset(const LocalTensor<U> indicesLocal, int32_t indicesLen, int32_t rankSize);
+    __aicore__ inline void ComputOutOfset(const LocalTensor<INDICES_T> indicesLocal, int32_t indicesLen,
+                                          int32_t rankSize);
     __aicore__ inline void ExcuteAtomicAdd(int64_t varRefOffset, int64_t dataLen);
     __aicore__ inline void ProcessSingleLoopIndices(int64_t indicesOffset, int64_t indicesLen);
     __aicore__ inline void ProcessAtomicAdd();
@@ -101,7 +103,7 @@ public:
 
 private:
     AscendC::GlobalTensor<T> varGm_;
-    AscendC::GlobalTensor<U> indicesGm_;
+    AscendC::GlobalTensor<INDICES_T> indicesGm_;
     AscendC::GlobalTensor<T> updatesGm_;
     AscendC::GlobalTensor<T> yGm_;
     AscendC::GlobalTensor<T> yGmInit_;
@@ -146,9 +148,9 @@ private:
     uint64_t initCoreReal{0};
 };
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::Init(GM_ADDR indices, GM_ADDR updates, GM_ADDR y,
-                                                              GM_ADDR workspace)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::Init(GM_ADDR indices, GM_ADDR updates, GM_ADDR y,
+                                                                         GM_ADDR workspace)
 {
     postVarAlignSize_ = ops::CeilAlign(tilingData_.afterAxis * sizeof(T), UB_AGLIN_VALUE) / sizeof(T);
     postVarAlignSizeFp32_ = ops::CeilAlign(tilingData_.afterAxis * sizeof(float), UB_AGLIN_VALUE) / sizeof(float);
@@ -162,7 +164,7 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::Init(GM_ADDR indices, G
     // 非量化分支
     if (tilingData_.isDeterministic == 0) {
         yGm_.SetGlobalBuffer((__gm__ T*)(y) + GetBlockIdx() * tilingData_.perCoreHandleCol);
-        indicesGm_.SetGlobalBuffer((__gm__ U*)(indices));
+        indicesGm_.SetGlobalBuffer((__gm__ INDICES_T*)(indices));
         updatesGm_.SetGlobalBuffer((__gm__ T*)(updates) + GetBlockIdx() * tilingData_.perCoreHandleCol);
 
         InitGlobalMemory(yGmInit_, initCoreReal, (T)0);
@@ -172,7 +174,7 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::Init(GM_ADDR indices, G
         WaitFlag<HardEvent::MTE3_MTE2>(mteWaitMTE3EventID);
 
         pipe_.InitBuffer(dataQueue_, DOUBLE_BUF, tilingData_.updatesUbFactor * sizeof(T));
-        pipe_.InitBuffer(indicesBuf_, tilingData_.indicesUbFactor * tilingData_.rankSize * sizeof(U));
+        pipe_.InitBuffer(indicesBuf_, tilingData_.indicesUbFactor * tilingData_.rankSize * sizeof(INDICES_T));
         pipe_.InitBuffer(outOfstBuf_, tilingData_.indicesUbFactor * sizeof(U));
         pipe_.InitBuffer(calcBuf_, MAX_RANK_COUNT * sizeof(U));
         pipe_.InitBuffer(outputShapeBuf_, MAX_SHAPE_RANK * sizeof(U));
@@ -185,7 +187,7 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::Init(GM_ADDR indices, G
     indicesUbLoop_ = GetBlockIdx() == tilingData_.logicCoreNum - 1 ? tilingData_.tailCoreIndicesLoopSize :
                                                                      tilingData_.indicesLoopSize;
 
-    indicesGm_.SetGlobalBuffer((__gm__ U*)(indices) +
+    indicesGm_.SetGlobalBuffer((__gm__ INDICES_T*)(indices) +
                                GetBlockIdx() * tilingData_.perCoreHandleIndices * tilingData_.rankSize);
     updatesGm_.SetGlobalBuffer((__gm__ T*)(updates) +
                                GetBlockIdx() * tilingData_.perCoreHandleIndices * tilingData_.afterAxis);
@@ -207,7 +209,9 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::Init(GM_ADDR indices, G
                                                 GetBlockIdx() * tilingData_.perCoreHandleIndices *
                                                     postVarAlignSizeFp32_);
 
-    __gm__ float* workspaceCoreLogicCoreSumIdStart = (__gm__ float*)workspace + tilingData_.rankFusedAxis +
+    __gm__ float* workspaceCoreLogicCoreSumIdStart = (__gm__ float*)workspace +
+                                                     ops::CeilAlign(tilingData_.rankFusedAxis,
+                                                                    sizeof(U) / sizeof(float)) +
                                                      tilingData_.rankFusedAxis * tilingData_.afterAxis * DOUBLE +
                                                      tilingData_.logicCoreNum * tilingData_.perCoreHandleIndices *
                                                          postVarAlignSizeFp32_;
@@ -220,8 +224,9 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::Init(GM_ADDR indices, G
     }
     SyncAll();
 
-    pipe_.InitBuffer(indicesQue_, DOUBLE_BUF,
-                     ops::CeilAlign(tilingData_.indicesUbFactor * tilingData_.rankSize * sizeof(U), UB_AGLIN_VALUE));
+    pipe_.InitBuffer(
+        indicesQue_, DOUBLE_BUF,
+        ops::CeilAlign(tilingData_.indicesUbFactor * tilingData_.rankSize * sizeof(INDICES_T), UB_AGLIN_VALUE));
     pipe_.InitBuffer(outOfstBuf_, tilingData_.indicesUbFactor * sizeof(U));
     pipe_.InitBuffer(calcBuf_, MAX_RANK_COUNT * sizeof(U));
     pipe_.InitBuffer(outputShapeBuf_, MAX_SHAPE_RANK * sizeof(U));
@@ -235,8 +240,8 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::Init(GM_ADDR indices, G
     pipe_.InitBuffer(updateSumQue_, DOUBLE_BUF, tilingData_.indicesUbFactor * postVarAlignSizeFp32_ * sizeof(float));
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::InitWspZero()
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::InitWspZero()
 {
     if (GetBlockIdx() < tilingData_.logicCoreNum) {
         InitGlobalMemory(workspaceCoreLogicCoreSumId_, tilingData_.perCoreHandleIndices, (U)(-1));
@@ -251,8 +256,8 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::InitWspZero()
     InitGlobalMemory(workspaceInt32ResInit_, initCoreReal, (int)(0));
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopyInUpdates(int64_t offset, int64_t dataLen)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::CopyInUpdates(int64_t offset, int64_t dataLen)
 {
     DataCopyExtParams inParams = {static_cast<uint16_t>(1), static_cast<uint32_t>(dataLen * sizeof(T)),
                                   static_cast<uint32_t>(0), static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
@@ -262,8 +267,8 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopyInUpdates(int64_t o
     dataQueue_.EnQue(updatesLocal);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopyOutUpdates(int64_t offset, int64_t dataLen)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::CopyOutUpdates(int64_t offset, int64_t dataLen)
 {
     DataCopyExtParams outParams = {static_cast<uint16_t>(1), static_cast<uint32_t>(dataLen * sizeof(T)),
                                    static_cast<uint32_t>(0), static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
@@ -275,17 +280,20 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopyOutUpdates(int64_t 
     dataQueue_.FreeTensor(updatesLocal);
 }
 
-template <typename T, typename U>
-static __simd_vf__ inline void ComputOutOfsetVecImpl(__ubuf__ U* indicesLocalPtr, __ubuf__ U* outOfstLocalPtr,
+constexpr Reg::CastTrait castCoordToRow = {Reg::RegLayout::ZERO, Reg::SatMode::UNKNOWN, Reg::MaskMergeMode::ZEROING,
+                                           RoundMode::UNKNOWN};
+
+template <typename INDICES_T, typename U>
+static __simd_vf__ inline void ComputOutOfsetVecImpl(__ubuf__ INDICES_T* indicesLocalPtr, __ubuf__ U* outOfstLocalPtr,
                                                      __ubuf__ U* calcLocalPtr, __ubuf__ U* outputShapeLocalPtr,
                                                      uint32_t dataLen, uint32_t vfLen, uint16_t loopCnt,
                                                      uint16_t rankSizeLoops)
 {
     InnerRegType<U> inReg;
     InnerRegType<U> outReg;
-    InnerRegType<U> orderReg;
+    InnerRegType<INDICES_T> orderReg;
     InnerRegType<U> selectReg;
-    IndexRegType<U> indexReg;
+    IndexRegType<INDICES_T> indexReg;
     AscendC::Reg::MaskReg pregLoop;
     AscendC::Reg::MaskReg cmpMask;
     AscendC::Reg::MaskReg invalidMask;
@@ -304,8 +312,14 @@ static __simd_vf__ inline void ComputOutOfsetVecImpl(__ubuf__ U* indicesLocalPtr
             U strideValue = calcLocalPtr[dim];
             U outputShapeValue = outputShapeLocalPtr[dim];
 
-            indexReg = (IndexRegType<U>&)orderReg;
-            AscendC::Reg::Gather(inReg, indicesLocalPtr, indexReg, pregLoop);
+            indexReg = (IndexRegType<INDICES_T>&)orderReg;
+            if constexpr (IsSameType<INDICES_T, U>::value) {
+                AscendC::Reg::Gather(inReg, indicesLocalPtr, indexReg, pregLoop);
+            } else {
+                Reg::RegTensor<int32_t> coord;
+                Reg::Gather(coord, indicesLocalPtr, indexReg, pregLoop);
+                Reg::Cast<int64_t, int32_t, castCoordToRow>(inReg, coord, pregLoop);
+            }
 
             AscendC::Reg::Compares<U, CMPMODE::LT>(cmpMask, inReg, static_cast<U>(0), pregLoop);
             AscendC::Reg::Or(invalidMask, invalidMask, cmpMask, pregLoop);
@@ -314,7 +328,7 @@ static __simd_vf__ inline void ComputOutOfsetVecImpl(__ubuf__ U* indicesLocalPtr
 
             AscendC::Reg::Muls(inReg, inReg, strideValue, pregLoop);
             AscendC::Reg::Add(outReg, inReg, outReg, pregLoop);
-            AscendC::Reg::Adds(orderReg, orderReg, (U)(1), pregLoop);
+            AscendC::Reg::Adds(orderReg, orderReg, static_cast<INDICES_T>(1), pregLoop);
         }
         AscendC::Reg::Duplicate(selectReg, static_cast<U>(-1), pregLoop);
         AscendC::Reg::Select(outReg, selectReg, outReg, invalidMask);
@@ -323,15 +337,15 @@ static __simd_vf__ inline void ComputOutOfsetVecImpl(__ubuf__ U* indicesLocalPtr
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::ComputOutOfset(const LocalTensor<U> indicesLocal,
-                                                                        int32_t indicesLen, int32_t rankSize)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::ComputOutOfset(
+    const LocalTensor<INDICES_T> indicesLocal, int32_t indicesLen, int32_t rankSize)
 {
     LocalTensor<U> outOfstLocal = outOfstBuf_.Get<U>();
     LocalTensor<U> calcLocal = calcBuf_.Get<U>();
     LocalTensor<U> outputShapeLocal = outputShapeBuf_.Get<U>();
 
-    __ubuf__ U* indicesLocalPtr = (__ubuf__ U*)indicesLocal.GetPhyAddr();
+    auto indicesLocalPtr = (__ubuf__ INDICES_T*)indicesLocal.GetPhyAddr();
     __ubuf__ U* outOfstLocalPtr = (__ubuf__ U*)outOfstLocal.GetPhyAddr();
     __ubuf__ U* calcLocalPtr = (__ubuf__ U*)calcLocal.GetPhyAddr();
     __ubuf__ U* outputShapeLocalPtr = (__ubuf__ U*)outputShapeLocal.GetPhyAddr();
@@ -342,19 +356,19 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::ComputOutOfset(const Lo
     uint16_t loopCnt = static_cast<uint16_t>(indicesLenTimes);
     uint16_t rankSizeLoops = static_cast<uint16_t>(rankSize);
 
-    ComputOutOfsetVecImpl<T, U>(indicesLocalPtr, outOfstLocalPtr, calcLocalPtr, outputShapeLocalPtr, dataLen, vfLen,
-                                loopCnt, rankSizeLoops);
+    ComputOutOfsetVecImpl<INDICES_T, U>(indicesLocalPtr, outOfstLocalPtr, calcLocalPtr, outputShapeLocalPtr, dataLen,
+                                        vfLen, loopCnt, rankSizeLoops);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::ProcessSingleLoopIndices(int64_t indicesOffset,
-                                                                                  int64_t indicesLen)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::ProcessSingleLoopIndices(int64_t indicesOffset,
+                                                                                             int64_t indicesLen)
 {
     DataCopyExtParams inParams = {static_cast<uint16_t>(1),
-                                  static_cast<uint32_t>(indicesLen * tilingData_.rankSize * sizeof(U)),
+                                  static_cast<uint32_t>(indicesLen * tilingData_.rankSize * sizeof(INDICES_T)),
                                   static_cast<uint32_t>(0), static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
-    DataCopyPadExtParams<U> padParams = {false, static_cast<uint8_t>(0), static_cast<uint8_t>(0), static_cast<U>(0)};
-    LocalTensor<U> indicesLocal = indicesBuf_.Get<U>();
+    DataCopyPadExtParams<INDICES_T> padParams{false, 0, 0, 0};
+    LocalTensor<INDICES_T> indicesLocal = indicesBuf_.Get<INDICES_T>();
     DataCopyPad(indicesLocal, indicesGm_[indicesOffset * tilingData_.rankSize], inParams, padParams);
     auto vectorWaitMTE2EventID = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
     SetFlag<HardEvent::MTE2_V>(vectorWaitMTE2EventID);
@@ -389,8 +403,8 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::ProcessSingleLoopIndice
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::ProcessAtomicAdd()
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::ProcessAtomicAdd()
 {
     if (GetBlockIdx() >= tilingData_.logicCoreNum) {
         return;
@@ -416,18 +430,19 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::ProcessAtomicAdd()
     ProcessSingleLoopIndices(indicesOffset, indicesTailUbFactor);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopyInIndicesAndUpdates(uint64_t loopIdNum, uint64_t rowNums)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::CopyInIndicesAndUpdates(uint64_t loopIdNum,
+                                                                                            uint64_t rowNums)
 {
     uint64_t rowNumsTmp1 = std::is_same<half, T>::value ? rowNums : 1;
     uint64_t rowNumsTmp2 = std::is_same<half, T>::value ? 1 : rowNums;
     // copy indices
     uint64_t IdOffset = loopIdNum * tilingData_.indicesUbFactor * tilingData_.rankSize;
-    LocalTensor<U> indicesLocal = indicesQue_.AllocTensor<U>();
+    LocalTensor<INDICES_T> indicesLocal = indicesQue_.AllocTensor<INDICES_T>();
     DataCopyExtParams idCopyParam{static_cast<uint16_t>(1),
-                                  static_cast<uint32_t>(rowNums * tilingData_.rankSize * sizeof(U)),
+                                  static_cast<uint32_t>(rowNums * tilingData_.rankSize * sizeof(INDICES_T)),
                                   static_cast<uint32_t>(0), static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
-    DataCopyPadExtParams<U> idPadParam{false, static_cast<uint8_t>(0), static_cast<uint8_t>(0), static_cast<U>(0)};
+    DataCopyPadExtParams<INDICES_T> idPadParam{false, 0, 0, 0};
     DataCopyPad(indicesLocal, indicesGm_[IdOffset], idCopyParam, idPadParam);
     indicesQue_.EnQue(indicesLocal);
     // copy updates
@@ -480,10 +495,9 @@ static __simd_vf__ inline void ComputeUniqueIdNumVecImpl(__ubuf__ U* sortedIndic
     AscendC::Reg::StoreUnAlignPost(uniqueIdCountsAddr, ureg0);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::ComputeUniqueIdNum(LocalTensor<U>& sortedIndicesLocal,
-                                                                            LocalTensor<U>& uniqueIdCountLocalU,
-                                                                            uint32_t dataLen)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::ComputeUniqueIdNum(
+    LocalTensor<U>& sortedIndicesLocal, LocalTensor<U>& uniqueIdCountLocalU, uint32_t dataLen)
 {
     LocalTensor<U> updateSumIdxLocal = updateSumIdxQueue_.AllocTensor<U>();
     LocalTensor<int32_t> uniqueIdCountLocal = uniqueIdCountLocalU.template ReinterpretCast<int32_t>();
@@ -534,9 +548,9 @@ static __simd_vf__ inline void ComputeUinqueIdTimesVecImpl(__ubuf__ int32_t* uni
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::ComputeUinqueIdTimes(LocalTensor<U>& uniqueIdCountLocalU,
-                                                                              uint32_t uniqueIdNum)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::ComputeUinqueIdTimes(
+    LocalTensor<U>& uniqueIdCountLocalU, uint32_t uniqueIdNum)
 {
     LocalTensor<int32_t> uniqueIdCountLocal = uniqueIdCountLocalU.template ReinterpretCast<int32_t>();
     __ubuf__ int32_t* uniqueIdCountsAddr = (__ubuf__ int32_t*)uniqueIdCountLocal.GetPhyAddr();
@@ -578,8 +592,8 @@ static __simd_vf__ inline void ComputeSumWithCastVecImpl(__ubuf__ uint32_t* uniq
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::ComputeSumWithCast(
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::ComputeSumWithCast(
     LocalTensor<U>& uniqueIdCountLocalU, LocalTensor<uint32_t>& updatesOriginIdexLocal, uint32_t uniqueIdNum,
     uint32_t dataLen)
 {
@@ -639,10 +653,10 @@ static __simd_vf__ inline void ComputeSumVecImpl(__ubuf__ uint32_t* uniqueIdCoun
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::ComputeSum(LocalTensor<U>& uniqueIdCountLocalU,
-                                                                    LocalTensor<uint32_t>& updatesOriginIdexLocal,
-                                                                    uint32_t uniqueIdNum, uint32_t dataLen)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::ComputeSum(
+    LocalTensor<U>& uniqueIdCountLocalU, LocalTensor<uint32_t>& updatesOriginIdexLocal, uint32_t uniqueIdNum,
+    uint32_t dataLen)
 {
     LocalTensor<uint32_t> uniqueIdCountLocal = uniqueIdCountLocalU.template ReinterpretCast<uint32_t>();
     LocalTensor<T> updatesLocal = updatesQueue_.template DeQue<T>();
@@ -667,10 +681,11 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::ComputeSum(LocalTensor<
     updatesQueue_.FreeTensor(updatesLocal);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::ProcessSortAndSum(uint64_t loopIdx, uint32_t dataLen)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::ProcessSortAndSum(uint64_t loopIdx,
+                                                                                      uint32_t dataLen)
 {
-    LocalTensor<U> indicesLocal = indicesQue_.DeQue<U>();
+    LocalTensor<INDICES_T> indicesLocal = indicesQue_.DeQue<INDICES_T>();
     LocalTensor<U> sortedIndicesLocal = sortedIndicesQue_.Get<U>();
 
     ComputOutOfset(indicesLocal, dataLen, tilingData_.rankSize);
@@ -697,11 +712,11 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::ProcessSortAndSum(uint6
     indicesQue_.FreeTensor(indicesLocal);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopySumOutToWs(uint64_t loopIdx, uint64_t dataLen)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::CopySumOutToWs(uint64_t loopIdx, uint64_t dataLen)
 {
     // updatesSum和updatesSumId整块搬出去
-    uint32_t updatesWspOffset = loopIdx * tilingData_.indicesUbFactor * postVarAlignSizeFp32_;
+    uint64_t updatesWspOffset = loopIdx * tilingData_.indicesUbFactor * postVarAlignSizeFp32_;
     LocalTensor<float> updateSumLocal = updateSumQue_.DeQue<float>();
     LocalTensor<U> updateSumIdxLocal = updateSumIdxQueue_.DeQue<U>();
     DataCopyExtParams outParams = {static_cast<uint16_t>(1),
@@ -731,7 +746,7 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopySumOutToWs(uint64_t
         SetAtomicMax<float>();
         DataCopyPad(workspaceMaxValue_[maxWspOffset], updateSumLocal[i * postVarAlignSizeFp32_], outParams);
         SetAtomicNone();
-        uint32_t maxCountsOffset = updateSumIdxLocal(i);
+        uint64_t maxCountsOffset = updateSumIdxLocal(i);
         AscendC::AtomicAdd((__gm__ uint32_t*)(workspaceMaxValueCount_[maxCountsOffset].GetPhyAddr()), uint32_t(1));
         DataCacheCleanAndInvalid<uint32_t, CacheLine::SINGLE_CACHE_LINE, DcciDst::CACHELINE_ALL>(
             workspaceMaxValueCount_[maxCountsOffset]);
@@ -740,8 +755,9 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopySumOutToWs(uint64_t
     updateSumIdxQueue_.FreeTensor(updateSumIdxLocal);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopySumAndIdxIn(uint64_t loopIdx, uint64_t dataCount)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::CopySumAndIdxIn(uint64_t loopIdx,
+                                                                                    uint64_t dataCount)
 {
     LocalTensor<float> updateSumLocal = updateSumInQue_.AllocTensor<float>();
     LocalTensor<U> updateSumIdxLocal = updateSumIdxQueue_.AllocTensor<U>();
@@ -763,8 +779,9 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopySumAndIdxIn(uint64_
     updateSumIdxQueue_.EnQue(updateSumIdxLocal);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::ComputeRValueAndQuantize(uint64_t loopIdx, uint64_t dataCount)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::ComputeRValueAndQuantize(uint64_t loopIdx,
+                                                                                             uint64_t dataCount)
 {
     LocalTensor<float> updateSumLocal = updateSumInQue_.DeQue<float>();
     LocalTensor<U> updateSumIdxLocal = updateSumIdxQueue_.DeQue<U>();
@@ -832,9 +849,10 @@ static __simd_vf__ inline void QuantizeForSumVecImpl(__ubuf__ float* updateSumAd
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::QuantizeForSum(uint64_t curRowIdx, uint32_t RCountsValue,
-                                                                        __ubuf__ float* updateSumAddr)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::QuantizeForSum(uint64_t curRowIdx,
+                                                                                   uint32_t RCountsValue,
+                                                                                   __ubuf__ float* updateSumAddr)
 {
     LocalTensor<float> updateRValueLocal = RValueQue_.DeQue<float>();
     LocalTensor<int> updateSumIntLocal = updateSumQue_.AllocTensor<int>();
@@ -854,8 +872,8 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::QuantizeForSum(uint64_t
     updateSumQue_.EnQue(updateSumIntLocal);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopyQuantizedSumOutToIntWs(uint64_t RValueOffset)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::CopyQuantizedSumOutToIntWs(uint64_t RValueOffset)
 {
     LocalTensor<int> updateSumIntLocal = updateSumQue_.DeQue<int>();
     DataCopyExtParams outParams = {static_cast<uint16_t>(1), static_cast<uint32_t>(tilingData_.afterAxis * sizeof(int)),
@@ -866,8 +884,8 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopyQuantizedSumOutToIn
     updateSumQue_.FreeTensor(updateSumIntLocal);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopyIntSumIn(uint64_t loopIdx, uint64_t dataCount)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::CopyIntSumIn(uint64_t loopIdx, uint64_t dataCount)
 {
     LocalTensor<int> updateIntSumLocal = updateSumInQue_.AllocTensor<int>();
 
@@ -884,8 +902,9 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopyIntSumIn(uint64_t l
     updateSumInQue_.EnQue(updateIntSumLocal);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopyCoreLogicCoreSumIdIn(uint64_t loopIdx, uint64_t dataCount)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::CopyCoreLogicCoreSumIdIn(uint64_t loopIdx,
+                                                                                             uint64_t dataCount)
 {
     LocalTensor<U> updateSumIdxLocal = updateSumIdxQueue_.AllocTensor<U>();
     uint64_t idWsOffset = loopIdx * tilingData_.rowsInUb;
@@ -896,8 +915,9 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopyCoreLogicCoreSumIdI
     updateSumIdxQueue_.EnQue(updateSumIdxLocal);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::ComputeRValueAndDeQuantize(uint64_t loopIdx, uint64_t dataLen)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::ComputeRValueAndDeQuantize(uint64_t loopIdx,
+                                                                                               uint64_t dataLen)
 {
     LocalTensor<int> updateSumIntLocal = updateSumInQue_.DeQue<int>();
     __ubuf__ int32_t* updateSumIntAddr = (__ubuf__ int32_t*)updateSumIntLocal.GetPhyAddr();
@@ -928,9 +948,9 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::ComputeRValueAndDeQuant
     updateSumInQue_.FreeTensor(updateSumIntLocal);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::ComputeRValueAndDeQuantize_idxSplit(uint64_t loopIdx,
-                                                                                             uint64_t dataLen)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::ComputeRValueAndDeQuantize_idxSplit(
+    uint64_t loopIdx, uint64_t dataLen)
 {
     DataCopyExtParams dataCopyParam{static_cast<uint16_t>(1),
                                     static_cast<uint32_t>(sizeof(float) * tilingData_.afterAxis),
@@ -1025,9 +1045,10 @@ static __simd_vf__ inline void DeQuantizeForSumVecImpl(__ubuf__ int32_t* updateS
     }
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::DeQuantizeForSum(uint64_t curRowIdx, uint32_t RCountsValue,
-                                                                          __ubuf__ int32_t* updateSumIntAddr)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::DeQuantizeForSum(uint64_t curRowIdx,
+                                                                                     uint32_t RCountsValue,
+                                                                                     __ubuf__ int32_t* updateSumIntAddr)
 {
     LocalTensor<float> updateRValueLocal = RValueQue_.DeQue<float>();
     LocalTensor<T> updateSumLocal = updateSumQue_.AllocTensor<T>();
@@ -1047,8 +1068,8 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::DeQuantizeForSum(uint64
     RValueQue_.FreeTensor(updateRValueLocal);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopyOutDeQuantizedSum(uint64_t varOffset)
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::CopyOutDeQuantizedSum(uint64_t varOffset)
 {
     LocalTensor<T> invQuantDataLoacl = updateSumQue_.DeQue<T>();
     DataCopyExtParams dataTCopyParam{static_cast<uint16_t>(1), static_cast<uint32_t>(tilingData_.afterAxis * sizeof(T)),
@@ -1057,8 +1078,8 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::CopyOutDeQuantizedSum(u
     updateSumQue_.FreeTensor(invQuantDataLoacl);
 }
 
-template <typename T, typename U>
-__aicore__ inline void ScatterNdDeterministicImpl<T, U>::Process()
+template <typename T, typename U, typename INDICES_T>
+__aicore__ inline void ScatterNdDeterministicImpl<T, U, INDICES_T>::Process()
 {
     if (tilingData_.isDeterministic == 0) {
         if (GetBlockIdx() < tilingData_.logicCoreNum) {
@@ -1148,6 +1169,21 @@ __aicore__ inline void ScatterNdDeterministicImpl<T, U>::Process()
         }
         CopyIntSumIn(rowsInLoop - 1, tailUbLen);
         ComputeRValueAndDeQuantize(rowsInLoop - 1, tailUbLen);
+    }
+}
+
+template <typename T>
+__aicore__ inline void RunDeterministicInt32(const ScatterNdTilingData& data, TPipe& pipe, GM_ADDR indices, GM_ADDR x,
+                                             GM_ADDR y, GM_ADDR workspace)
+{
+    if (data.rankFusedAxis > INT32_MAX) {
+        ScatterNdDeterministicImpl<T, int64_t, int32_t> op(data, pipe);
+        op.Init(indices, x, y, workspace);
+        op.Process();
+    } else {
+        ScatterNdDeterministicImpl<T, int32_t> op(data, pipe);
+        op.Init(indices, x, y, workspace);
+        op.Process();
     }
 }
 } // namespace ScatterNdDeterministic

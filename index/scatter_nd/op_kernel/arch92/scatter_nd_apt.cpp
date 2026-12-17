@@ -73,9 +73,7 @@ extern "C" __global__ __aicore__ void scatter_nd(GM_ADDR indices, GM_ADDR x, GM_
             op.Init(indices, x, shape, y, &tilingData, &pipe);
             op.Process(&tilingData);
         } else if (tilingData.isDeterminTemplate) {
-            ScatterNdDeterministicImpl<half, int32_t> op(tilingData, pipe);
-            op.Init(indices, x, y, userWS);
-            op.Process();
+            RunDeterministicInt32<half>(tilingData, pipe, indices, x, y, userWS);
         } else {
             ScatterNd<int32_t, half, uint32_t> op;
             op.Init(indices, x, shape, y, &tilingData, &pipe);
@@ -87,9 +85,7 @@ extern "C" __global__ __aicore__ void scatter_nd(GM_ADDR indices, GM_ADDR x, GM_
             op.Init(indices, x, shape, y, &tilingData, &pipe);
             op.Process(&tilingData);
         } else if (tilingData.isDeterminTemplate) {
-            ScatterNdDeterministicImpl<float, int32_t> op(tilingData, pipe);
-            op.Init(indices, x, y, userWS);
-            op.Process();
+            RunDeterministicInt32<float>(tilingData, pipe, indices, x, y, userWS);
         } else {
             ScatterNd<int32_t, float, uint32_t> op;
             op.Init(indices, x, shape, y, &tilingData, &pipe);
@@ -135,9 +131,7 @@ extern "C" __global__ __aicore__ void scatter_nd(GM_ADDR indices, GM_ADDR x, GM_
             op.Init(indices, x, shape, y, &tilingData, &pipe);
             op.Process(&tilingData);
         } else if (tilingData.isDeterminTemplate) {
-            ScatterNdDeterministicImpl<half, int32_t> op(tilingData, pipe);
-            op.Init(indices, x, y, userWS);
-            op.Process();
+            RunDeterministicInt32<half>(tilingData, pipe, indices, x, y, userWS);
         } else {
             ScatterNd<int32_t, half, uint64_t> op;
             op.Init(indices, x, shape, y, &tilingData, &pipe);
@@ -149,9 +143,7 @@ extern "C" __global__ __aicore__ void scatter_nd(GM_ADDR indices, GM_ADDR x, GM_
             op.Init(indices, x, shape, y, &tilingData, &pipe);
             op.Process(&tilingData);
         } else if (tilingData.isDeterminTemplate) {
-            ScatterNdDeterministicImpl<float, int32_t> op(tilingData, pipe);
-            op.Init(indices, x, y, userWS);
-            op.Process();
+            RunDeterministicInt32<float>(tilingData, pipe, indices, x, y, userWS);
         } else {
             ScatterNd<int32_t, float, uint64_t> op;
             op.Init(indices, x, shape, y, &tilingData, &pipe);

@@ -159,6 +159,9 @@ struct ScatterNdDetTilingResult {
     uint64_t indicesLoopSize = 0;
     uint64_t indicesTailUbFactor = 0;
     uint32_t ubSize = 0;
+    uint32_t ubTilingSize = 0;
+    uint64_t isDeterministic = 0;
+    uint64_t isDeterminTemplate = 0;
 };
 
 void RunScatterNdDetCase(gert::StorageShape& indicesShape, gert::StorageShape& xShape, gert::StorageShape& yShape,
@@ -238,21 +241,17 @@ void RunScatterNdDetCase(gert::StorageShape& indicesShape, gert::StorageShape& x
     result.tilingKey = tilingContext->GetTilingKey();
     result.blockDim = tilingContext->GetBlockDim();
 
-    // TilingData 按字段声明顺序自然对齐排布（与 FieldHandler 偏移一致），此处直接按
-    // 字节偏移读取原始 buffer：
-    //   ubSize@192, indicesUbFactor@256, indicesLoopSize@264, indicesTailUbFactor@272,
-    //   updatesUbFactor@280, preAxis@344, afterAxis@352, isDeterminTemplate@432 (uint64)
-    // gert::TilingData buffer 布局：[64B 头][字段区]，字段区按字段声明顺序自然对齐排布
-    // （与 FieldHandler 偏移一致）。按字节偏移读取原始 buffer（已用实测值校验）：
-    //   ubSize@256, indicesUbFactor@320, indicesLoopSize@328,
-    //   indicesTailUbFactor@336, updatesUbFactor@344 (uint64)
-    const auto* buf = rawTilingData.get();
+    // Field offsets in the serialized payload, excluding the gert::TilingData header.
+    const auto* buf = tilingContext->GetRawTilingData()->GetData();
     const auto* u64Buf = reinterpret_cast<const uint64_t*>(buf);
-    result.ubSize = static_cast<uint32_t>(u64Buf[32]);
-    result.indicesUbFactor = u64Buf[40];
-    result.indicesLoopSize = u64Buf[41];
-    result.indicesTailUbFactor = u64Buf[42];
-    result.updatesUbFactor = u64Buf[43];
+    result.ubTilingSize = reinterpret_cast<const uint32_t*>(buf)[14];
+    result.ubSize = static_cast<uint32_t>(u64Buf[24]);
+    result.indicesUbFactor = u64Buf[32];
+    result.indicesLoopSize = u64Buf[33];
+    result.indicesTailUbFactor = u64Buf[34];
+    result.updatesUbFactor = u64Buf[35];
+    result.isDeterministic = u64Buf[53];
+    result.isDeterminTemplate = u64Buf[54];
 }
 } // namespace
 
@@ -262,6 +261,44 @@ protected:
 
     static void TearDownTestCase() { std::cout << "ScatterNdDetTilingTest TearDown" << std::endl; }
 };
+
+TEST_F(TestScatterNdTiling, MismatchedUpdateRowsReturnGraphFailed)
+{
+    gert::StorageShape indices = {{16, 2}, {16, 2}};
+    gert::StorageShape updates = {{15, 4}, {15, 4}};
+    gert::StorageShape output = {{4, 4, 4}, {4, 4, 4}};
+    ScatterNdDetTilingResult result;
+    ResetErrorReports();
+    RunScatterNdDetCase(indices, updates, output, ge::DT_INT32, ge::DT_FLOAT, 0, result);
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+    ResetErrorReports();
+}
+
+TEST_F(ScatterNdDetTilingTest, LargeSliceFitsTwoIndexRows)
+{
+    constexpr int64_t slice = 40907;
+    gert::StorageShape indices = {{100, 1}, {100, 1}};
+    gert::StorageShape updates = {{100, slice}, {100, slice}};
+    gert::StorageShape output = {{2, slice}, {2, slice}};
+    ScatterNdDetTilingResult result;
+    RunScatterNdDetCase(indices, updates, output, ge::DT_INT32, ge::DT_FLOAT16, 0, result);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.ubTilingSize, slice);
+}
+
+TEST_F(ScatterNdDetTilingTest, DeterministicWidePrefixPreservesQuantBranch)
+{
+    gert::StorageShape indices = {{100, 2}, {100, 2}};
+    gert::StorageShape updates = {{100, 1}, {100, 1}};
+    gert::StorageShape output = {{1073741824, 2, 1}, {1073741824, 2, 1}};
+    for (auto dtype : {ge::DT_INT32, ge::DT_INT64}) {
+        ScatterNdDetTilingResult result;
+        RunScatterNdDetCase(indices, updates, output, dtype, ge::DT_FLOAT16, 1, result);
+        ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(result.isDeterminTemplate, 1UL);
+        EXPECT_EQ(result.isDeterministic, 1UL);
+    }
+}
 
 // issue #8208 复现用例：确定性开关打开、updates 为 fp32、afterAxis=500000。
 // 旧口径下 indicesUbFactor 回绕为 2305843009213691680（约 2^61）；
