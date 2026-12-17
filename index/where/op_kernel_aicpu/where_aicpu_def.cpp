@@ -23,8 +23,6 @@ public:
         this->Output("y").ParamType(REQUIRED).DataType({ge::DT_INT64});
 
         ApplyNnAicpuDefaultCfg(*this);
-        this->AICPU().OpKernelLib(LEGACY_AICPU_OP_KERNEL_LIB.c_str());
-        this->AICPU().UserDefined(false);
         this->AICPU().ExtendCfgInfo(OP_INFO_FORMAT_AGNOSTIC.c_str(), TRUE_FORMAT_AGNOSTIC.c_str());
         this->AICPU().ExtendCfgInfo(OP_INFO_OPS_FLAG.c_str(), OPEN_OPS_FLAG.c_str());
         this->AICPU().ExtendCfgInfo(OP_INFO_SUB_TYPE_OF_INFERSHAPE.c_str(), DEFAULT_SUB_TYPE_OF_INFERSHAPE_3.c_str());

@@ -26,6 +26,7 @@ public:
         this->Output("index").ParamType(REQUIRED).DataType({ge::DT_INT32});
 
         ApplyNnAicpuDefaultCfg(*this);
+        this->AICPU().ExtendCfgInfo(OP_INFO_NO_TILING.c_str(), NO_TILING_TRUE.c_str());
         this->AICPU().ExtendCfgInfo(OP_INFO_OPS_FLAG.c_str(), OPEN_OPS_FLAG.c_str());
         this->AICPU().ExtendCfgInfo(OP_INFO_SUB_TYPE_OF_INFERSHAPE.c_str(), "3");
     }

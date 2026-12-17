@@ -16,11 +16,17 @@
 namespace ops {
 const std::string NN_AICPU_KERNEL_SO = "libnn_aicpu_kernels.so";
 const std::string AICPU_OP_KERNEL_LIB = "CUSTAICPUKernel";
-const std::string LEGACY_AICPU_OP_KERNEL_LIB = "AICPUKernel";
 const std::string OP_INFO_WORKSPACESIZE = "opInfo.workspaceSize";
 const std::string DEFAULT_WORKSPACE_SIZE = "100";
+// True 表示支持内联 tiling，并能在执行后提供实际输出形状。默认为 False。
+// 满足形状范围等条件时，GE 可将支持免 Tiling 的动态形状节点保留在静态子图中。
+const std::string OP_INFO_NO_TILING = "opInfo.noTiling";
+const std::string NO_TILING_TRUE = "True";
+const std::string DEFAULT_SUB_TYPE_OF_INFERSHAPE_2 = "2";
 const std::string OP_INFO_FORMAT_AGNOSTIC = "opInfo.formatAgnostic";
+// 格式敏感（默认）。GE 按算子声明的输入输出格式处理。
 const std::string FALSE_FORMAT_AGNOSTIC = "False";
+// 格式不敏感。GE 可根据相邻算子的布局选择本算子的输入输出格式。
 const std::string TRUE_FORMAT_AGNOSTIC = "True";
 const std::string OP_INFO_OPS_FLAG = "opInfo.opsFlag";
 const std::string CLOSE_OPS_FLAG = "OPS_FLAG_CLOSE";
