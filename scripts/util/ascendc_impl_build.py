@@ -293,12 +293,10 @@ PYPTO_COMPILE_OP_API = """
 """
 
 PYPTO_IMPORT_HEADER = """
-import importlib.util as _PyptoImportlibUtil
+import inspect
 from unittest.mock import MagicMock as _PyptoMagicMock
-if _PyptoImportlibUtil.find_spec("torch") is None:
-    sys.modules.setdefault("torch", _PyptoMagicMock(name="torch"))
-if _PyptoImportlibUtil.find_spec("torch_npu") is None:
-    sys.modules.setdefault("torch_npu", _PyptoMagicMock(name="torch_npu"))
+sys.modules["torch"] = _PyptoMagicMock(name="torch")
+sys.modules["torch_npu"] = _PyptoMagicMock(name="torch_npu")
 from pypto_pro.runtime.opc.pypto_compile import pypto_compile_op
 """
 
