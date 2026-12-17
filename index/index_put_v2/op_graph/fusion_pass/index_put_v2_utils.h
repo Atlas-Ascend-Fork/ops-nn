@@ -19,9 +19,9 @@
 namespace ge {
 namespace es {
 
-inline EsTensorHolder IndexPutV3(EsTensorHolder& selfRef, EsTensorHolder& values, EsTensorHolder& masks,
-                                 const std::vector<EsTensorHolder>& indices, bool accumulate = false,
-                                 bool deterministic = false)
+inline EsTensorHolder IndexPutV3(const EsTensorHolder& selfRef, const EsTensorHolder& values,
+                                 const EsTensorHolder& masks, const std::vector<EsTensorHolder>& indices,
+                                 bool accumulate = false, bool deterministic = false)
 {
     auto esb_indices = TensorsToEsCTensorHolders(indices);
     auto out = EsIndexPutV3(selfRef.GetCTensorHolder(), values.GetCTensorHolder(), masks.GetCTensorHolder(),
@@ -29,13 +29,13 @@ inline EsTensorHolder IndexPutV3(EsTensorHolder& selfRef, EsTensorHolder& values
     return out;
 }
 
-inline EsTensorHolder IndexPutWithSortV2(EsTensorHolder& self, EsTensorHolder& linear_index, EsTensorHolder& pos_idx,
-                                         EsTensorHolder& values, const std::vector<int64_t>& indexed_sizes,
-                                         bool accumulate = false)
+inline EsTensorHolder IndexPutWithSortV2(const EsTensorHolder& self, const EsTensorHolder& linearIndex,
+                                         const EsTensorHolder& posIdx, const EsTensorHolder& values,
+                                         const std::vector<int64_t>& indexedSizes, bool accumulate = false)
 {
-    auto out = EsIndexPutWithSortV2(self.GetCTensorHolder(), linear_index.GetCTensorHolder(),
-                                    pos_idx.GetCTensorHolder(), values.GetCTensorHolder(), indexed_sizes.data(),
-                                    static_cast<int64_t>(indexed_sizes.size()), accumulate);
+    auto out = EsIndexPutWithSortV2(self.GetCTensorHolder(), linearIndex.GetCTensorHolder(), posIdx.GetCTensorHolder(),
+                                    values.GetCTensorHolder(), indexedSizes.data(),
+                                    static_cast<int64_t>(indexedSizes.size()), accumulate);
     return out;
 }
 

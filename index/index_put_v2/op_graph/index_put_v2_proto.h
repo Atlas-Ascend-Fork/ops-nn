@@ -35,6 +35,10 @@ namespace ge {
 * Compatible with the Pytorch operator index_put.
 
 * @par Restrictions:
+* @li For int8 and uint8, accumulate must be false.
+* @li Deterministic GEIR fusion supports accumulation only for float16, bfloat16 and float32.
+* @li The GEIR and Kernel paths do not support empty x (self), value, index tensors, or indices lists.
+* @li Before the call, broadcast indices to a common shape and expand value to the indexed shape of x.
 * Warning:THIS FUNCTION IS EXPERIMENTAL. Please do not use.
 */
 REG_OP(IndexPutV2)

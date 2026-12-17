@@ -102,7 +102,8 @@ struct SimdTilingResult {
 SimdTilingResult RunSimdTiling(std::initializer_list<int64_t> xDims, std::initializer_list<int64_t> valueDims,
                                const std::vector<int64_t>& indexedSizes, int64_t indexLength, ge::DataType valueDtype,
                                bool accumulate, bool provideTilingData = true, bool useRegisteredEntry = false,
-                               bool provideCompileInfo = true, ge::DataType indexDtype = ge::DT_INT64)
+                               bool provideCompileInfo = true, ge::DataType indexDtype = ge::DT_INT64,
+                               int32_t deterministic = 0)
 {
     SimdTilingResult result;
     optiling::IndexCompileInfo compileInfo{};
@@ -150,6 +151,7 @@ SimdTilingResult RunSimdTiling(std::initializer_list<int64_t> xDims, std::initia
         .NodeAttrs({{"accumulate", Ops::NN::AnyValue::CreateFrom<bool>(accumulate)}})
         .NodeOutputTd(0, valueDtype, ge::FORMAT_ND, ge::FORMAT_ND)
         .ConstInput(constTensors)
+        .DeterministicInfo(deterministic)
         .TilingData(provideTilingData ? rawTilingData.get() : nullptr)
         .Workspace(workspace)
         .CompileInfo(provideCompileInfo ? &compileInfo : nullptr)
@@ -331,6 +333,88 @@ TEST_F(IndexPutV2Tiling, SimdFailsWhenTilingBufferIsMissing)
 {
     auto result = RunSimdTiling({8, 128}, {4, 128}, {1, 0}, 4, ge::DT_FLOAT16, false, false);
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(IndexPutV2Tiling, RegisteredTilingRejectsByteAccumulation)
+{
+    for (auto dtype : {ge::DT_INT8, ge::DT_UINT8}) {
+        for (int32_t deterministic : {0, 1}) {
+            SCOPED_TRACE(testing::Message() << "dtype=" << dtype << ", deterministic=" << deterministic);
+            const auto run = [&](bool accumulate) {
+                return RunSimdTiling({3, 256}, {2, 256}, {1, 0}, 2, dtype, accumulate, true, true, true, ge::DT_INT64,
+                                     deterministic);
+            };
+            EXPECT_EQ(run(true).status, ge::GRAPH_FAILED);
+            EXPECT_EQ(run(false).status, ge::GRAPH_SUCCESS);
+        }
+    }
+}
+
+TEST_F(IndexPutV2Tiling, RegisteredTilingRejectsRankAboveEight)
+{
+    const auto result = RunSimdTiling({3, 1, 1, 1, 1, 1, 1, 1, 256}, {2, 1, 1, 1, 1, 1, 1, 1, 256}, {1}, 2,
+                                      ge::DT_FLOAT, false, true, true);
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(IndexPutV2Tiling, RegisteredTilingChecksEachViewOffset)
+{
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("IndexPutV2");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    optiling::IndexCompileInfo compileInfo{};
+    compileInfo.core_num = DEFAULT_CORE_NUM;
+    compileInfo.ubSize = DEFAULT_UB_SIZE;
+    fe::PlatFormInfos platform;
+    platform.Init();
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(DEFAULT_COMPILE_INFO, socInfos, aicoreSpec, intrinsics);
+    platform.SetPlatformRes("SoCInfo", socInfos);
+    platform.SetPlatformRes("AICoreSpec", aicoreSpec);
+    platform.SetCoreNumByCoreType("AICore");
+    const gert::StorageFormat format{ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()};
+    const auto host = gert::TensorPlacement::kOnHost;
+    gert::TensorV2 x({{3, 4}, {3, 4}}, format, host, ge::DT_FLOAT, nullptr, nullptr);
+    gert::TensorV2 value({{2}, {2}}, format, host, ge::DT_FLOAT, nullptr, nullptr);
+    int64_t mask[] = {1, 1};
+    int64_t stride[] = {4, 1};
+    gert::TensorV2 sizes({{2}, {2}}, format, host, ge::DT_INT64, mask, nullptr);
+    gert::TensorV2 strides({{2}, {2}}, format, host, ge::DT_INT64, stride, nullptr);
+    gert::TensorV2 first({{2}, {2}}, format, host, ge::DT_INT64, nullptr, nullptr);
+    gert::TensorV2 second({{2}, {2}}, format, host, ge::DT_INT64, nullptr, nullptr);
+    x.MutableStride() = gert::Stride({8, 1});
+    value.MutableStride() = gert::Stride({2});
+    first.MutableStride() = gert::Stride({2});
+    second.MutableStride() = gert::Stride({2});
+    gert::StorageShape y({3, 4}, {3, 4});
+    auto raw = gert::TilingData::CreateCap(4096);
+    auto workspace = gert::ContinuousVector::Create<size_t>(1);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("IndexPutV2")
+                      .IrInstanceNum({1, 1, 1, 1, 2}, {1})
+                      .InputTensors({&x, &value, &sizes, &strides, &first, &second})
+                      .OutputShapes({&y})
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"accumulate", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform))
+                      .TilingData(raw.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(opImpl->tiling(context), ge::GRAPH_SUCCESS);
+    for (size_t input : {0U, 1U, 4U, 5U}) {
+        ASSERT_TRUE(context->InputIsView(input));
+    }
+    for (auto* view : {&x, &value, &first, &second}) {
+        view->SetOffset(-1);
+        EXPECT_EQ(opImpl->tiling(context), ge::GRAPH_FAILED);
+        view->SetOffset(1);
+    }
+    EXPECT_EQ(opImpl->tiling(context), ge::GRAPH_SUCCESS);
 }
 
 TEST_F(IndexPutV2Tiling, RegisteredTilingRejectsMissingCompileInfo)
