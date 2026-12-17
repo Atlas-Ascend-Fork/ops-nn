@@ -98,14 +98,14 @@ aclnnStatus aclnnGatherV2(
         <td>-</td>
         <td>FLOAT, FLOAT16, INT64, INT32, INT16, UINT16, INT8, UINT8, BOOL, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
-        <td>1-8</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>dim</td>
         <td>Input</td>
         <td>Input integer.</td>
-        <td>The value range is [-self.dim(), self.dim()-1].</td>
+        <td>The value range is [-self.dim(), self.dim()-1] when self is not a scalar; when self is a scalar (self.dim()=0), dim must be -1 or 0.</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -115,20 +115,20 @@ aclnnStatus aclnnGatherV2(
         <td>index</td>
         <td>Input</td>
         <td>Input aclTensor.</td>
-        <td>Supports 1-8 dimensions. The value range is 0-self.shape[dim] (including 0 but excluding self.shape[dim]).</td>
+        <td>Supports 0-8 dimensions. A scalar index is treated as a single-element index with shape (1,). When self is a scalar, index must contain one element with value 0; otherwise, each index must be in [0, self.shape[dim]).</td>
         <td>INT64, INT32</td>
         <td>ND</td>
-        <td>1-8</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>out</td>
         <td>Output</td>
         <td>Output aclTensor.</td>
-        <td>The data type must be the same as that of self. 1 to 8 dimensions are supported. The number of dimensions equals the sum of the dimension counts of self and index minus 1. All dimensions except dim have the same length as the corresponding dimensions of self. The dim dimension is extended to the same shape as index.</td>
+        <td>The data type must be the same as that of self. Supports 0-8 dimensions. When self is a scalar, out is also a scalar. Otherwise, the number of dimensions is self.dim() + max(index.dim(), 1) - 1; the dim dimension is replaced by the shape of index (a scalar index is treated as shape (1,)), and all other dimensions have the same lengths as those of self.</td>
         <td>Same as self</td>
         <td>ND</td>
-        <td>1-8</td>
+        <td>0-8</td>
         <td>-</td>
       </tr>
       <tr>
@@ -200,7 +200,7 @@ aclnnStatus aclnnGatherV2(
       <td>The data types of self and out are inconsistent.</td>
       </tr>
       <tr>
-      <td>The shape of out does not meet the following requirement: the dim dimension is expanded to match the shape of index, and all other dimensions have the same length as the corresponding dimensions of self.</td>
+      <td>The shape of out does not satisfy the scalar and dimension replacement rules described for out above.</td>
       </tr>
     </tbody>
     </table>

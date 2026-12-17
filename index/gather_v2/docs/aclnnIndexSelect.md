@@ -37,11 +37,11 @@
 
     以三维Tensor为例，shape为(3,2,2)的Tensor **self** =$\begin{bmatrix}[[1,&2],&[3,&4]], \\ [[5,&6],&[7,&8]], \\ [[9,&10],&[11,&12]]\end{bmatrix}$ **index**=[1, 0]，self Tensor dim=0、1、2对应的下标分别是$l、m、n$，index是一维。
 
-    dim为0，index_select(0, index)： I=index[i];  &nbsp;&nbsp;   out$[i][m][n]$ = self$[I][m][n]$
+    dim为0，index_select(0, index)：I=index[i]; out$[i][m][n]$ = self$[I][m][n]$
 
-    dim为1，index_select(1, index)： J=index[j];  &nbsp;&nbsp;&nbsp;    out$[l][j][n]$ = self$[l][J][n]$
+    dim为1，index_select(1, index)：J=index[j]; out$[l][j][n]$ = self$[l][J][n]$
 
-    dim为2，index_select(2, index)： K=index[k]; &nbsp;  out$[l][m][k]$ = self$[l][m][K]$
+    dim为2，index_select(2, index)：K=index[k]; out$[l][m][k]$ = self$[l][m][K]$
 
 ## 函数原型
 
@@ -105,7 +105,7 @@ aclnnStatus aclnnIndexSelect(
         <td>dim</td>
         <td>输入</td>
         <td>指定的维度。</td>
-        <td>范围[-self.dim(), self.dim() - 1]。</td>
+        <td>self非标量时范围为[-self.dim(), self.dim()-1]；self为标量时dim只能取-1或0。</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -125,10 +125,10 @@ aclnnStatus aclnnIndexSelect(
         <td>out</td>
         <td>输出</td>
         <td>输出Tensor。</td>
-        <td>除dim维长度等于index长度外，其他维长度与self相应维一致。</td>
+        <td>self为标量时，out也必须为标量；否则，dim维长度等于index的元素个数，其他维长度与self相应维一致。</td>
         <td>与self一致</td>
         <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
-        <td>与self一致</td>
+        <td>self为标量时为标量；否则维数与self一致，dim维长度替换为index的元素个数。</td>
         <td>-</td>
       </tr>
       <tr>
@@ -241,7 +241,7 @@ aclnnStatus aclnnIndexSelect(
 
 ## 约束说明
 
-- 当self的shape为[]时，index的shape只能为[1]。
+- self的shape为[]时，out的shape也必须为[]；out为[1]会返回161002。索引使用单个值0，零维index按单元素索引处理。
 
 - 确定性计算：
   - aclnnIndexSelect默认确定性实现。
@@ -331,7 +331,7 @@ int main() {
   aclTensor* out = nullptr;
   std::vector<float> selfHostData = {0, 1, 2, 3, 4, 5, 6, 7};
   std::vector<int> indexHostData = {1, 0};
-  std::vector<float> outHostData = {0, 0, 0, 0, 0, 0, 0, 0};
+  std::vector<float> outHostData = {0, 0, 0, 0};
 
   // 创建self aclTensor
   ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);

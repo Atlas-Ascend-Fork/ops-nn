@@ -27,6 +27,7 @@
 ## 功能说明
 
 - 接口功能：从输入张量的指定维度dim，按index中的下标序号提取元素，batchDims代表运算批次，保存到out Tensor中。
+  以下示例说明通用索引语义。Atlas A2/A3仅支持dim=0、batchDims=0；Ascend 950PR&950DT支持参数表所述的轴和批次范围。
 - 示例：
 
   例如，当batchDims为0时，输入张量 $self=\begin{bmatrix}1 & 2 & 3 \\ 4 & 5 & 6 \\ 7 & 8 & 9\end{bmatrix}$ 和索引张量index=[1, 0]。
@@ -35,7 +36,7 @@
   - dim=1的结果：$out=\begin{bmatrix}2 & 1\\ 5 & 4\\ 8 & 7\end{bmatrix}$
 
   具体计算过程如下：
-  以三维张量为例，shape为(3,2,2)的张量self =$\begin{bmatrix}[[1,&2],&[3,&4]], \\ [[5,&6],&[7,&8]], \\ [[9,&10],&[11,&12]]\end{bmatrix}$ index=[1, 0], self张量dim=0，1，2对应的下标分别是$l， m， n$，index是一维（零维的情况：当成是size为1的一维）。
+  以三维张量为例，shape为(3,2,2)的张量self =$\begin{bmatrix}[[1,&2],&[3,&4]], \\ [[5,&6],&[7,&8]], \\ [[9,&10],&[11,&12]]\end{bmatrix}$ index=[1, 0], self张量dim=0，1，2对应的下标分别是$l, m, n$，index是一维（零维的情况：当成是size为1的一维）。
   - dim为0：I=index[i]; &nbsp;&nbsp;   out$[i][m][n]$ = self$[I][m][n]$
 
   - dim为1：J=index[j]; &nbsp;&nbsp;   out$[l][j][n]$ = self$[l][J][n]$
@@ -138,7 +139,7 @@ aclnnStatus aclnnGatherV3(
         <td>mode</td>
         <td>输入</td>
         <td>计算模式。</td>
-        <td>取值范围在[0, 2]内。<ul><li>0：索引散列场景性能优化。</li><li>1：索引聚集场景性能优化。</li><li>2：支持索引越界。</li></ul></td>
+        <td>Atlas A2系列产品、Atlas A3系列产品：仅支持1，传入其他值报错。Ascend 950PR&950DT系列产品：忽略该参数。所有支持的产品均不通过mode提供负索引或越界索引支持，调用方必须保证索引有效。</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -148,7 +149,7 @@ aclnnStatus aclnnGatherV3(
         <td>out</td>
         <td>输出</td>
         <td>输出aclTensor。</td>
-        <td>batchDims = N，N == 0时，维数等于self维数与index维数之和减一，除dim维扩展为与index的shape一致外，其他维长度与self相应维一致；<br>N != 0时，将dim转换为非负轴编号后，output的shape为self.shape[:dim]+index.shape[N:]+self.shape[dim+1:]。</td>
+        <td>将dim转换为非负轴编号。当batchDims = N = 0时，将self的dim维替换为index的shape，其他维不变；N != 0时，out的shape为self.shape[:dim] + index.shape[N:] + self.shape[dim+1:]。</td>
         <td>与self一致</td>
         <td>ND</td>
         <td>1-8</td>
@@ -208,8 +209,8 @@ aclnnStatus aclnnGatherV3(
       <td>参数self、index、out是空指针。</td>
       </tr>
       <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>参数self、index的数据类型不在支持的范围内。</td>
       </tr>
       <tr>
@@ -219,7 +220,10 @@ aclnnStatus aclnnGatherV3(
       <td>self和out的数据类型不一致。</td>
       </tr>
       <tr>
-      <td>out的shape不满足除0维扩展为跟index的shape一样外，其他维长度与self相应维一致。</td>
+      <td>out的shape不满足上述out参数说明中由dim和batchDims确定的shape规则。</td>
+      </tr>
+      <tr>
+      <td>dim超出合法轴范围，或dim、batchDims、mode超出当前产品支持范围。Atlas A2/A3要求dim=0、batchDims=0、mode=1；Ascend 950PR&950DT忽略mode，但batchDims需满足批次shape及轴范围约束。</td>
       </tr>
     </tbody>
     </table>
@@ -268,6 +272,8 @@ aclnnStatus aclnnGatherV3(
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+- 通过参数校验后，self或index为空Tensor时接口返回成功，workspaceSize=0，不写out；非空out也保留调用前的内容。
 
 - index中的每个索引值必须满足0 ≤ index < self.shape[dim]，不支持负索引和越界索引。调用方需保证索引合法，否则行为未定义，可能产生错误结果或设备执行异常。
 - 确定性计算：

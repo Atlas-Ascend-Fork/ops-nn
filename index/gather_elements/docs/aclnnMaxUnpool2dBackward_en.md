@@ -103,7 +103,7 @@ aclnnStatus aclnnMaxUnpool2dBackward(
     <tr>
       <td class="tg-0pky">self (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
-      <td class="tg-0pky">-</td>
+      <td class="tg-0pky">Input to the MaxUnpool2d forward operation (the MaxPool2d output). Its shape must match indices; its values do not participate in this backward computation. self supplies shape and dtype information.</td>
       <td class="tg-0pky">        <ul>
           <li>The data type must be consistent with gradOutput.</li>
           <li>The shape must be (N, C, H, W) or (C, H, W), and must be consistent with indices.</li>
@@ -271,6 +271,9 @@ aclnnStatus aclnnMaxUnpool2dBackward(
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+- After parameter validation, an empty self returns success with workspaceSize=0 and leaves out unchanged. An empty gradOutput with non-empty self returns 161002.
+- Private storage formats such as FRACTAL_NZ are unsupported. The current implementation only logs a warning before continuing; callers must use the documented formats and must not rely on success or output correctness for private formats.
 
 > **Warning**: Each element of **indices** must satisfy `0 <= indices[i] < outputSize[0] * outputSize[1]`. The upper bound is the product of the last two dimensions of **gradOutput**. This interface does not check the data value range of **indices**. The caller must ensure that all indices are valid; out-of-range values (including negative values) result in undefined behavior.
 

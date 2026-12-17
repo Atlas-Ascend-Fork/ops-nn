@@ -119,7 +119,8 @@ int main()
     std::vector<int64_t> arraySize2 = {1, 2, 3};
     const aclIntArray* stride = aclCreateIntArray(arraySize2.data(), arraySize2.size());
     CHECK_RET(stride != nullptr, return ACL_ERROR_INTERNAL_ERROR);
-    const aclIntArray* padding = aclCreateIntArray(arraySize2.data(), arraySize2.size());
+    std::vector<int64_t> paddingData = {0, 0, 0};
+    const aclIntArray* padding = aclCreateIntArray(paddingData.data(), paddingData.size());
     CHECK_RET(padding != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
     // 3. 调用CANN算子库API，需要修改为具体的API名称

@@ -102,7 +102,7 @@ aclnnStatus aclnnMaxUnpool2dBackward(
     <tr>
       <td class="tg-0pky">self（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">-</td>
+      <td class="tg-0pky">MaxUnpool2d前向的输入（MaxPool2d的输出），shape须与indices一致。self的数值不参与本次反向计算，仅用于shape、dtype等信息校验。</td>
       <td class="tg-0pky">
         <ul>
           <li>数据类型需要与gradOutput一致。</li>
@@ -271,6 +271,9 @@ aclnnStatus aclnnMaxUnpool2dBackward(
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+- 通过参数校验后，self为空Tensor时接口返回成功，workspaceSize=0且不写out；gradOutput为空但self非空时返回161002。
+- 不支持FRACTAL_NZ等私有存储格式。当前实现仅记录告警后继续执行，调用方必须使用文档支持的格式，不能依赖私有格式输入返回成功或结果正确。
 
 > **警告**：indices中每个元素的取值必须满足`0 <= indices[i] < outputSize[0] * outputSize[1]`，上界为gradOutput最后两维的乘积。本接口不检查indices的数据取值范围，由调用者保证其合法性；传入越界值（含负值）时，行为未定义。
 

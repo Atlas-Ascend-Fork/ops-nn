@@ -94,8 +94,8 @@ aclnnStatus aclnnTake(
     <tr>
       <td>index</td>
       <td>输入</td>
-      <td>-</td>
-      <td>不支持负索引，取值范围在0 ~ self.shape[dim]内（包含0，不包含self.shape[dim]）。</td>
+      <td>索引Tensor，每个元素指定self展平后的一维下标。</td>
+      <td>不支持负索引，取值范围在0 ~ self.numel()内（包含0，不包含self.numel()）。</td>
       <td>INT32、INT64。</td>
       <td>ND</td>
       <td>0-8</td>
@@ -104,7 +104,7 @@ aclnnStatus aclnnTake(
     <tr>
       <td>out</td>
       <td>输出</td>
-      <td>-</td>
+      <td>输出Tensor，保存按index选取的self元素，shape与index一致。</td>
       <td>数据类型同self，shape与index一致。</td>
       <td>UINT64、INT64、UINT32、FLOAT32、INT32、UINT16、INT16、FLOAT16、BFLOAT16、INT8、UINT8、DOUBLE、COMPLEX64、COMPLEX128、BOOL。</td>
       <td>ND</td>

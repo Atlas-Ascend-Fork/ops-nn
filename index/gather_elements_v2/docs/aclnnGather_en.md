@@ -128,7 +128,7 @@ aclnnStatus aclnnGather(
         <td>Input</td>
         <td>The index in the formula.</td>
         <td>The number of dimensions must be consistent with self, and the shape must be consistent with out. Except for the specified dimension dim, the size of each dimension must be less than or equal to the size of the corresponding dimension of self.<br>The values in index represent the indices of self on the dim axis, with a value range of [-self.shape[dim], self.shape[dim] - 1]. Out-of-bound indices in index are not supported. Empty tensors are supported. When index is an empty tensor, out must be an empty tensor of the same shape, and the API directly returns success.</td>
-        <td>INT32, INT64</td>
+        <td>INT32, INT64 (checked only when index is non-empty)</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -165,8 +165,8 @@ aclnnStatus aclnnGather(
       </tr>
     </tbody></table>
 
-  <!-- npu="910b" id7 -->
-  - <term>Atlas A2 products</term>: The data type of self cannot be FLOAT8_E5M2, FLOAT8_E4M3FN, or FLOAT8_E8M0.
+  <!-- npu="A3,910b" id7 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: The data type of self cannot be FLOAT8_E5M2, FLOAT8_E4M3FN, or FLOAT8_E8M0.
   <!-- end id7 -->
 
   <!-- npu="910b" id8 -->
@@ -199,7 +199,7 @@ aclnnStatus aclnnGather(
       <tr>
       <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="8">161002</td>
-      <td>The data type of self, index, or out is unsupported.</td>
+      <td>The dtype of self or out is unsupported, or a non-empty index has a dtype other than INT32 or INT64.</td>
       </tr>
       <tr>
       <td>The data type of out is not consistent with that of self.</td>
@@ -269,6 +269,9 @@ aclnnStatus aclnnGather(
     aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+- Index data values are not validated by the first-stage API. The caller must keep them within the documented range; out-of-range values have undefined behavior and are not guaranteed to return 161002.
+- After parameter validation, an empty self or index returns success with workspaceSize=0 and leaves out unchanged. An empty index skips the index dtype check; the other parameter checks still apply.
 
 - deterministic computation:
   - aclnnGather defaults to a deterministic implementation.

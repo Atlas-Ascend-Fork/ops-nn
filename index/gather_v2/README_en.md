@@ -16,6 +16,8 @@ English | [简体中文](./README.md)
 | <term>KirinX90 processor series products</term>    |    √    |
 | <term>Kirin9030 processor series products</term>   |    √    |
 
+The table lists native AICore kernels registered in this directory, not every product supported by the ACLNN wrapper. [aclnnGatherV2](./docs/aclnnGatherV2_en.md) can dispatch to GatherV3 or AICPU on other products; use its API documentation for the interface support matrix. Kirin and Ascend 960 native registrations do not imply an additional ACLNN interface support claim.
+
 ## Function
 
 - Operator function: Extracts elements from the specified dimension dim of the input tensor according to the subscript indices in index, and saves them into the out tensor.

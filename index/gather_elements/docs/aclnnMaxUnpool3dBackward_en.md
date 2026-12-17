@@ -36,7 +36,7 @@
   $$
   out[N][C][i] = gradOutput[N][C][indices[N][C][i]]
   $$
-  where out, gradOutput, and indices are obtained by merging the last two axes into one axis through reshape, and i ∈ [0, D*H*W).
+  where out, gradOutput, and indices are obtained by merging the last three axes into one axis through reshape, and $i \in [0, D*H*W)$.
 
 ## Function Prototype
 
@@ -107,7 +107,7 @@ aclnnStatus aclnnMaxUnpool3dBackward(
     <tr>
       <td class="tg-0pky">self (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
-      <td class="tg-0pky">-</td>
+      <td class="tg-0pky">Input to the MaxUnpool3d forward operation (the MaxPool3d output). Its shape must match indices; its values do not participate in this backward computation. self supplies shape and dtype information.</td>
       <td class="tg-0pky">        <ul>
           <li>The data type needs to be consistent with gradOutput and out.</li>
           <li>The meanings of each dimension are respectively (N, D, H, W) or (N, C, D, H, W).</li>
@@ -427,7 +427,8 @@ int main() {
   std::vector<int64_t> arraySize2 = {1, 2, 3};
   const aclIntArray *stride = aclCreateIntArray(arraySize2.data(), arraySize2.size());
   CHECK_RET(stride != nullptr, return ACL_ERROR_INTERNAL_ERROR);
-  const aclIntArray *padding = aclCreateIntArray(arraySize2.data(), arraySize2.size());
+  std::vector<int64_t> paddingData = {0, 0, 0};
+  const aclIntArray *padding = aclCreateIntArray(paddingData.data(), paddingData.size());
   CHECK_RET(padding != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
   // 3. Call the CANN operator library API. Replace it with the specific API name.

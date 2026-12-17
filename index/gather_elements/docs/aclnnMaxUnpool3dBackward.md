@@ -34,7 +34,7 @@
   $$
   out[N][C][i] = gradOutput[N][C][indices[N][C][i]]
   $$
-  其中out、gradOutput、indices是最后两轴合为一轴，经过reshape得到的，i ∈ [0, D*H*W)。
+  其中out、gradOutput、indices是最后三轴合为一轴，经过reshape得到的，$i \in [0, D*H*W)$。
 
 ## 函数原型
 
@@ -106,7 +106,7 @@ aclnnStatus aclnnMaxUnpool3dBackward(
     <tr>
       <td class="tg-0pky">self（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">-</td>
+      <td class="tg-0pky">MaxUnpool3d前向的输入（MaxPool3d的输出），shape须与indices一致。self的数值不参与本次反向计算，仅用于shape、dtype等信息校验。</td>
       <td class="tg-0pky">
         <ul>
           <li>数据类型需要与gradOutput、out一致。</li>
@@ -428,7 +428,8 @@ int main() {
   std::vector<int64_t> arraySize2 = {1, 2, 3};
   const aclIntArray *stride = aclCreateIntArray(arraySize2.data(), arraySize2.size());
   CHECK_RET(stride != nullptr, return ACL_ERROR_INTERNAL_ERROR);
-  const aclIntArray *padding = aclCreateIntArray(arraySize2.data(), arraySize2.size());
+  std::vector<int64_t> paddingData = {0, 0, 0};
+  const aclIntArray *padding = aclCreateIntArray(paddingData.data(), paddingData.size());
   CHECK_RET(padding != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
   // 3. 调用CANN算子库API，需要修改为具体的API名称

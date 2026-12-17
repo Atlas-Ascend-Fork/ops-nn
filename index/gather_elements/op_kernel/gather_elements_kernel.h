@@ -864,4 +864,4 @@ private:
 };
 } // namespace AscendC
 
-#endif // GATHER_ELEMENTS_KERNEL_H
+#endif // GATHER_ELEMENTS_KERNEL_H_

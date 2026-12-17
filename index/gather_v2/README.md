@@ -13,6 +13,9 @@
 | <term>Atlas训练系列产品</term>                              |    ×     |
 | <term>KirinX90处理器系列产品</term>    |    √    |
 | <term>Kirin9030处理器系列产品</term>   |    √    |
+
+上表列出本目录注册的原生AICore内核，不等同于ACLNN接口的完整支持范围。[aclnnGatherV2](./docs/aclnnGatherV2.md)可在其他产品上分发到GatherV3或AICPU，接口支持范围以对应接口文档为准。Kirin、Ascend 960的原生内核注册不代表新增ACLNN接口支持声明。
+
 ## 功能说明
 
 - 算子功能：从输入Tensor的指定维度dim，按index中的下标序号提取元素，保存到out Tensor中。

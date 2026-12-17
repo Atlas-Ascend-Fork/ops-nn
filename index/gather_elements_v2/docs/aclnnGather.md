@@ -126,7 +126,7 @@ aclnnStatus aclnnGather(
         <td>输入</td>
         <td>公式中的index。</td>
         <td>维度数需要与self一致，且shape需要与out一致，除dim指定的维度外，其他维度的size需要小于等于self对应维度的size。<br>index中的具体数值代表self对应dim轴上的下标，取值范围[-self.shape[dim], self.shape[dim] - 1]，index中的索引不支持越界。支持空Tensor。index为空Tensor时，out需要为相同shape的空Tensor，此时接口直接返回成功。</td>
-        <td>INT32、INT64</td>
+        <td>INT32、INT64（仅对非空index检查数据类型）</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -163,8 +163,8 @@ aclnnStatus aclnnGather(
       </tr>
     </tbody></table>
 
-  <!-- npu="910b" id7 -->
-  - <term>Atlas A2系列产品</term>：self的数据类型不支持FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT8_E8M0。
+  <!-- npu="A3,910b" id7 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：self的数据类型不支持FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT8_E8M0。
   <!-- end id7 -->
 
   <!-- npu="910b" id8 -->
@@ -197,7 +197,7 @@ aclnnStatus aclnnGather(
       <tr>
       <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="8">161002</td>
-      <td>self、index或out的数据类型不在支持的范围之内。</td>
+      <td>self或out的数据类型不在支持范围内，或非空index的数据类型不是INT32、INT64。</td>
       </tr>
       <tr>
       <td>out和self的数据类型不一致。</td>
@@ -267,6 +267,9 @@ aclnnStatus aclnnGather(
     aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+- 第一段接口不检查index的数据取值。调用方必须保证索引在参数表给出的范围内；下标越界时行为未定义，不保证返回161002。
+- 通过参数校验后，self或index为空Tensor时接口返回成功，workspaceSize=0，且不写out。空index跳过index的数据类型检查，其他参数校验仍然有效。
 
 - 确定性计算：
   - aclnnGather默认确定性实现。

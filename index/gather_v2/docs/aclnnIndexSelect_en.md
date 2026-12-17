@@ -106,7 +106,7 @@ aclnnStatus aclnnIndexSelect(
         <td>dim</td>
         <td>Input</td>
         <td>Specified dimension.</td>
-        <td>Range: [-self.dim(), self.dim() - 1].</td>
+        <td>For non-scalar self, the range is [-self.dim(), self.dim()-1]. For scalar self, dim must be -1 or 0.</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -126,10 +126,10 @@ aclnnStatus aclnnIndexSelect(
         <td>out</td>
         <td>Output</td>
         <td>Output tensor.</td>
-        <td>The dim length equals the length of index, and other dimension lengths are the same as the corresponding dimensions of self.</td>
+        <td>When self is a scalar, out must also be a scalar. Otherwise, the size along dim equals the number of elements in index, and all other dimensions match self.</td>
         <td>Same as self</td>
         <td>ND, NCHW, NHWC, HWCN, NDHWC, NCDHW</td>
-        <td>Same as self</td>
+        <td>Scalar when self is scalar; otherwise, same rank as self with the size along dim replaced by index.numel().</td>
         <td>-</td>
       </tr>
       <tr>
@@ -242,7 +242,7 @@ aclnnStatus aclnnIndexSelect(
 
 ## Constraints
 
-- When the shape of self is [], the shape of index can only be [1].
+- When self has shape [], out must also have shape []; an out with shape [1] is rejected with 161002. Use a single index value 0 (a scalar index is treated as one element).
 
 - Deterministic computation:
   - aclnnIndexSelect defaults to a deterministic implementation.
@@ -332,7 +332,7 @@ int main() {
   aclTensor* out = nullptr;
   std::vector<float> selfHostData = {0, 1, 2, 3, 4, 5, 6, 7};
   std::vector<int> indexHostData = {1, 0};
-  std::vector<float> outHostData = {0, 0, 0, 0, 0, 0, 0, 0};
+  std::vector<float> outHostData = {0, 0, 0, 0};
 
   // Create the self aclTensor.
   ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);

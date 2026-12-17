@@ -125,7 +125,7 @@ aclnnStatus aclnnGatherNd(
         <td>-</td>
         <td>INT32, INT64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>1-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -195,18 +195,24 @@ aclnnStatus aclnnGatherNd(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>Parameters self and out are null pointers.</td>
+      <td>Parameters self, indices, or out are null pointers.</td>
       </tr>
       <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
-      <td>The data type of self is not in the supported range.</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
+      <td>The data type of self or indices is not in the supported range.</td>
       </tr>
       <tr>
       <td>The number of dimensions of self or indices is less than 1 or greater than 8.</td>
       </tr>
       <tr>
       <td>The data types of self and out are inconsistent.</td>
+      </tr>
+      <tr>
+      <td>The last dimension size of indices is outside [1, self.dim()].</td>
+      </tr>
+      <tr>
+      <td>The shape of out differs from indices.shape[:-1] + self.shape[indices.shape[-1]:].</td>
       </tr>
     </tbody>
     </table>
@@ -255,6 +261,9 @@ aclnnStatus aclnnGatherNd(
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+- After parameter validation, an empty self or indices returns success with workspaceSize=0. No computation writes out, so even a non-empty out retains its previous contents.
+- Only ND storage format is supported. The current implementation logs a warning for non-ND self or indices and continues without converting the storage format; success does not establish support or correctness for those formats.
 
 - Deterministic computation:
   - aclnnGatherNd defaults to a deterministic implementation.

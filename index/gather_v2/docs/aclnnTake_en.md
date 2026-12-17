@@ -96,8 +96,8 @@ aclnnStatus aclnnTake(
     <tr>
       <td>index</td>
       <td>Input</td>
-      <td>-</td>
-      <td>Negative indices are not supported. The value range is 0 to self.shape[dim] (0 inclusive, self.shape[dim] exclusive).</td>
+      <td>Index tensor. Each element selects an element from self after flattening self.</td>
+      <td>Negative indices are not supported. The value range is 0 to self.numel() (0 inclusive, self.numel() exclusive).</td>
       <td>INT32, INT64.</td>
       <td>ND</td>
       <td>0-8</td>
@@ -106,7 +106,7 @@ aclnnStatus aclnnTake(
     <tr>
       <td>out</td>
       <td>Output</td>
-      <td>-</td>
+      <td>Output tensor containing the selected values, with the same shape as index.</td>
       <td>Data type is the same as self, and shape is the same as index.</td>
       <td>UINT64, INT64, UINT32, FLOAT32, INT32, UINT16, INT16, FLOAT16, BFLOAT16, INT8, UINT8, DOUBLE, COMPLEX64, COMPLEX128, BOOL.</td>
       <td>ND</td>

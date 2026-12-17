@@ -123,7 +123,7 @@ aclnnStatus aclnnGatherNd(
         <td>-</td>
         <td>INT32、INT64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>1-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -193,18 +193,24 @@ aclnnStatus aclnnGatherNd(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>参数self、out是空指针。</td>
+      <td>参数self、indices、out是空指针。</td>
       </tr>
       <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
-      <td>参数self的数据类型不在支持的范围内。</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
+      <td>参数self或indices的数据类型不在支持的范围内。</td>
       </tr>
       <tr>
       <td>self或indices的维数小于1或超过8。</td>
       </tr>
       <tr>
       <td>self和out的数据类型不一致。</td>
+      </tr>
+      <tr>
+      <td>indices最后一维的大小不在[1, self.dim()]内。</td>
+      </tr>
+      <tr>
+      <td>out的shape与indices.shape[:-1] + self.shape[indices.shape[-1]:]不一致。</td>
       </tr>
     </tbody>
     </table>
@@ -253,6 +259,9 @@ aclnnStatus aclnnGatherNd(
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+- 通过参数校验后，self或indices为空Tensor时接口返回成功，workspaceSize=0，不执行写out的计算；即使out非空，也保留调用前的内容。
+- 仅支持ND存储格式。当前实现对非ND的self或indices只记录告警后继续执行，不进行存储格式转换；返回成功不代表支持该格式或保证其结果正确。
 
 - 确定性计算：
   - aclnnGatherNd默认确定性实现。

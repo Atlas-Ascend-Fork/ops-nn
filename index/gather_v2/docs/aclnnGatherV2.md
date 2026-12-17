@@ -103,7 +103,7 @@ aclnnStatus aclnnGatherV2(
         <td>dim</td>
         <td>输入</td>
         <td>输入整数。</td>
-        <td>取值范围在[-self.dim(), self.dim()-1]内。</td>
+        <td>self非标量时，取值范围在[-self.dim(), self.dim()-1]内；self为标量（self.dim()=0）时，dim只能取-1或0。</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -113,7 +113,7 @@ aclnnStatus aclnnGatherV2(
         <td>index</td>
         <td>输入</td>
         <td>输入aclTensor。</td>
-        <td>数据维度支持0-8维。零维index按shape为(1,)的单元素索引处理；self为标量时，index的元素个数必须为1。取值范围在0 ~ self.shape[dim]内（包含0，不包含self.shape[dim]）。</td>
+        <td>数据维度支持0-8维。零维index按shape为(1,)的单元素索引处理。self为标量时，index必须仅包含一个值为0的元素；否则，index的取值范围在[0, self.shape[dim])内。</td>
         <td>INT64、INT32</td>
         <td>ND</td>
         <td>0-8</td>
@@ -123,7 +123,7 @@ aclnnStatus aclnnGatherV2(
         <td>out</td>
         <td>输出</td>
         <td>输出aclTensor。</td>
-        <td>数据类型需要与self一致，数据维度支持0-8维，self为标量时输出标量；否则维数等于self维数与index维数之和减一，除dim维扩展为跟index的shape一样外，其他维长度与self相应维一致。</td>
+        <td>数据类型需要与self一致，数据维度支持0-8维。self为标量时，out也为标量；否则，维数等于self.dim() + max(index.dim(), 1) - 1，dim维替换为index的shape（零维index按shape为(1,)处理），其他维长度与self相应维一致。</td>
         <td>与self一致</td>
         <td>ND</td>
         <td>0-8</td>
@@ -197,7 +197,7 @@ aclnnStatus aclnnGatherV2(
       <td>self和out的数据类型不一致。</td>
       </tr>
       <tr>
-      <td>out的shape不满足除dim维扩展为跟index的shape一样外，其他维长度与self相应维一致。</td>
+      <td>out的shape不满足上述out参数说明中的标量及dim维替换规则。</td>
       </tr>
     </tbody>
     </table>
