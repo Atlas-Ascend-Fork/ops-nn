@@ -24,6 +24,7 @@
  * as attrs to the Tiling function via the executor.
  */
 
+#include <cmath>
 #include "aclnn_apply_adadelta.h"
 #include "apply_adadelta.h"
 #include "aclnn_kernels/contiguous.h"
@@ -126,15 +127,15 @@ static bool CheckScalarValues(const aclScalar* lr, const aclScalar* rho, const a
     float lrVal = lr->ToFloat();
     float rhoVal = rho->ToFloat();
     float epsVal = epsilon->ToFloat();
-    if (lrVal < 0.0f) {
+    if (std::isnan(lrVal) || lrVal < 0.0f) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "lr must be >= 0, got %f", lrVal);
         return false;
     }
-    if (epsVal <= 0.0f) {
+    if (std::isnan(epsVal) || epsVal <= 0.0f) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "epsilon must be > 0, got %f", epsVal);
         return false;
     }
-    if (rhoVal < 0.0f || rhoVal >= 1.0f) {
+    if (std::isnan(rhoVal) || rhoVal < 0.0f || rhoVal >= 1.0f) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "rho must be in [0, 1), got %f", rhoVal);
         return false;
     }
