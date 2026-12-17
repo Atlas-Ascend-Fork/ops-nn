@@ -80,7 +80,7 @@ aclnnStatus aclnnEmbeddingDenseBackward(
         <td>grad</td>
         <td>Input</td>
         <td>Original gradient of the data.</td>
-        <td>-</td>
+        <td>When the size of the last axis is not 0, the product of the sizes of all axes except the last one must equal the total number of elements in indices. Empty tensors are supported. In this case, no gradient accumulation is performed, and out is filled with 0s.</td>
         <td>BFLOAT16, FLOAT16, FLOAT</td>
         <td>ND</td>
         <td>2-8</td>
@@ -90,7 +90,7 @@ aclnnStatus aclnnEmbeddingDenseBackward(
         <td>indices</td>
         <td>Input</td>
         <td>Index values corresponding to the grad input.</td>
-        <td>Negative indices are not supported. The value range is [0,numWeights-1].</td>
+        <td>Negative indices are not supported. The value range is [0,numWeights-1]. Empty tensors are supported. In this case, no gradient accumulation is performed, and out is filled with 0s.</td>
         <td>FLOAT, FLOAT16, DOUBLE, INT32, INT64, INT16, INT8, UINT8, BOOL</td>
         <td>ND</td>
         <td>1-8</td>
@@ -110,7 +110,7 @@ aclnnStatus aclnnEmbeddingDenseBackward(
         <td>paddingIdx</td>
         <td>Input</td>
         <td>Fills the paddingIdx-th row of the output tensor with 0.</td>
-        <td>If paddingIdx is a negative value, no processing is performed.</td>
+        <td>If a valid index is specified, the corresponding row of the output remains 0. This parameter is of the uint64_t type. If no padding index is used, pass in UINT64_MAX (for example, static_cast&lt;uint64_t&gt;(-1) in C++).</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -130,11 +130,11 @@ aclnnStatus aclnnEmbeddingDenseBackward(
         <td>out</td>
         <td>Output</td>
         <td>Output of the gradient summation.</td>
-        <td>-</td>
-        <td>Same type as grad</td>
+        <td>The data type can be different from that of grad. The result is finally converted to the data type of out.</td>
+        <td>BFLOAT16, FLOAT16, FLOAT</td>
         <td>ND</td>
         <td>2<br>The first axis size is numWeights, and the last axis size is the same as that of grad.</td>
-        <td>-</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>workspaceSize</td>
@@ -192,7 +192,7 @@ aclnnStatus aclnnEmbeddingDenseBackward(
       <td>The data type or data format of grad, indices, or out is not in the supported range.</td>
       </tr>
       <tr>
-      <td>The number of dimensions of grad or indices exceeds 8.</td>
+      <td>The number of dimensions of grad, indices, or out exceeds 8.</td>
       </tr>
       <tr>
       <td>The shapes of grad and indices do not meet the constraints.</td>
@@ -249,7 +249,7 @@ aclnnStatus aclnnEmbeddingDenseBackward(
 ## Constraints
 
 - Deterministic computation:
-  - aclnnEmbeddingDenseBackward defaults to a non-deterministic implementation. Deterministic computation can be enabled via aclrtCtxSetSysParamOpt.
+  - aclnnEmbeddingDenseBackward defaults to a non-deterministic implementation. Deterministic computation can be enabled via aclrtSetSysParamOpt.
 
 <!-- npu="910" id8 -->
 - <term>Atlas training products</term>:

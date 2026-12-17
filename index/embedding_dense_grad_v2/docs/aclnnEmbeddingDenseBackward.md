@@ -81,7 +81,7 @@ aclnnStatus aclnnEmbeddingDenseBackward(
         <td>grad</td>
         <td>输入</td>
         <td>数据的原始梯度。</td>
-        <td>当尾轴长度非0时，除尾轴外的维度大小乘积必须等于indices的元素总数。</td>
+        <td>当尾轴长度非0时，除尾轴外的维度大小乘积必须等于indices的元素总数。支持空Tensor，此时不进行梯度累加，out全量写0。</td>
         <td>BFLOAT16、FLOAT16、FLOAT</td>
         <td>ND</td>
         <td>2-8</td>
@@ -91,7 +91,7 @@ aclnnStatus aclnnEmbeddingDenseBackward(
         <td>indices</td>
         <td>输入</td>
         <td>grad输入对应的索引值。</td>
-        <td>不支持输入负索引，数值取值范围为[0,numWeights-1]。</td>
+        <td>不支持输入负索引，数值取值范围为[0,numWeights-1]。支持空Tensor，此时不进行梯度累加，out全量写0。</td>
         <td>FLOAT、FLOAT16、DOUBLE、INT32、INT64、INT16、INT8、UINT8、BOOL</td>
         <td>ND</td>
         <td>1-8</td>
@@ -193,7 +193,7 @@ aclnnStatus aclnnEmbeddingDenseBackward(
       <td>grad、indices、out的数据类型和数据格式不在支持的范围之内。</td>
       </tr>
       <tr>
-      <td>grad、indices的维度超过8维。</td>
+      <td>grad、indices、out的维度超过8维。</td>
       </tr>
       <tr>
       <td>grad与indices的shape不满足约束条件。</td>
@@ -250,7 +250,7 @@ aclnnStatus aclnnEmbeddingDenseBackward(
 ## 约束说明
 
 - 确定性计算：
-  - aclnnEmbeddingDenseBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性
+  - aclnnEmbeddingDenseBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
 
 <!-- npu="910" id8 -->
 - <term>Atlas训练系列产品</term>：
