@@ -131,6 +131,7 @@ constexpr uint64_t kQuantOffsetSignMask = 0x0000200000000000UL;
 constexpr uint64_t kQuantSignedFlagMask = 0x0000400000000000UL;
 constexpr float kQuantOffsetMin = -128.0F;
 constexpr float kQuantOffsetMax = 127.0F;
+constexpr float kFloatEpsilon = std::numeric_limits<float>::epsilon();
 constexpr int32_t kDav510ArchType = 5102;
 constexpr int64_t kDefaultOutputDType = -1; // WeightQuantBatchMatmulV2 "dtype" 属性的缺省值
 constexpr size_t kPermDimNum = 2;           // 二维转置 perm 的元素个数
@@ -203,6 +204,14 @@ bool GetConstTensor(const ge::GNodePtr& node, ge::Tensor& tensor)
            tensor.GetData() != nullptr;
 }
 
+template <typename T>
+bool ReadTensorData(const ge::Tensor& tensor, size_t elementNum, std::vector<T>& out)
+{
+    const size_t byteNum = elementNum * sizeof(T);
+    out.resize(elementNum);
+    return memcpy_s(out.data(), byteNum, tensor.GetData(), byteNum) == EOK;
+}
+
 bool CheckPlatform()
 {
     fe::PlatformInfo platformInfo;
@@ -243,17 +252,18 @@ bool GetTransposePerm(const ge::GNode& node, std::vector<int64_t>& perm)
         if (tensor.GetSize() < kPermDimNum * sizeof(int32_t)) {
             return false;
         }
-        const auto* data = reinterpret_cast<const int32_t*>(tensor.GetData());
-        perm = {data[0], data[1]};
+        std::vector<int32_t> permData;
+        if (!ReadTensorData(tensor, kPermDimNum, permData)) {
+            return false;
+        }
+        perm = {permData[0], permData[1]};
         return true;
     }
     if (dtype == ge::DT_INT64) {
         if (tensor.GetSize() < kPermDimNum * sizeof(int64_t)) {
             return false;
         }
-        const auto* data = reinterpret_cast<const int64_t*>(tensor.GetData());
-        perm = {data[0], data[1]};
-        return true;
+        return ReadTensorData(tensor, kPermDimNum, perm);
     }
     return false;
 }
@@ -506,16 +516,17 @@ bool ReadFp16Const(const ge::GNodePtr& node, const std::vector<int64_t>& expecte
     if ((dtype != ge::DT_FLOAT16 && dtype != ge::DT_FLOAT) || tensor.GetSize() < elementNum * elementSize) {
         return false;
     }
-    result.resize(elementNum);
     if (dtype == ge::DT_FLOAT16) {
-        const auto* data = reinterpret_cast<const uint16_t*>(tensor.GetData());
-        std::copy(data, data + elementNum, result.begin());
-    } else {
-        const auto* data = reinterpret_cast<const float*>(tensor.GetData());
-        for (size_t i = 0; i < elementNum; ++i) {
-            fp16_t value(data[i]);
-            result[i] = value.val;
-        }
+        return ReadTensorData(tensor, elementNum, result);
+    }
+    std::vector<float> floatData;
+    if (!ReadTensorData(tensor, elementNum, floatData)) {
+        return false;
+    }
+    result.resize(elementNum);
+    for (size_t i = 0; i < elementNum; ++i) {
+        fp16_t value(floatData[i]);
+        result[i] = value.val;
     }
     return true;
 }
@@ -541,14 +552,15 @@ uint64_t EncodeDeqScale(float value)
 
 bool CheckQuantOffsetValue(float offset)
 {
-    return std::isfinite(offset) && offset == std::round(offset) && offset >= kQuantOffsetMin &&
-           offset <= kQuantOffsetMax;
+    const float rounded = std::round(offset);
+    return std::isfinite(offset) && offset >= kQuantOffsetMin && offset <= kQuantOffsetMax && rounded <= offset &&
+           offset <= rounded;
 }
 
 uint64_t EncodeQuantScale(float scale, float offset)
 {
     uint64_t encoded = EncodeDeqScale(scale);
-    if (offset == 0.0F) {
+    if (std::fabs(offset) < kFloatEpsilon) {
         return encoded;
     }
     const auto offsetInt = static_cast<int64_t>(offset);
@@ -576,21 +588,27 @@ bool ReadConstFloats(const ge::GNodePtr& node, std::vector<float>& values)
     }
     const size_t elementNum = tensor.GetSize() / elementSize;
     if (dtype == ge::DT_FLOAT) {
-        const auto* data = reinterpret_cast<const float*>(tensor.GetData());
-        values.assign(data, data + elementNum);
-    } else if (dtype == ge::DT_FLOAT16) {
-        const auto* data = reinterpret_cast<const uint16_t*>(tensor.GetData());
+        return ReadTensorData(tensor, elementNum, values);
+    }
+    if (dtype == ge::DT_FLOAT16) {
+        std::vector<uint16_t> halfData;
+        if (!ReadTensorData(tensor, elementNum, halfData)) {
+            return false;
+        }
         values.resize(elementNum);
         for (size_t i = 0; i < elementNum; ++i) {
-            ops::tagFp16 half(data[i]);
+            ops::tagFp16 half(halfData[i]);
             values[i] = half.ToFloat();
         }
-    } else {
-        const auto* data = reinterpret_cast<const uint64_t*>(tensor.GetData());
-        values.resize(elementNum);
-        for (size_t i = 0; i < elementNum; ++i) {
-            values[i] = DecodeDeqScale(data[i]);
-        }
+        return true;
+    }
+    std::vector<uint64_t> deqData;
+    if (!ReadTensorData(tensor, elementNum, deqData)) {
+        return false;
+    }
+    values.resize(elementNum);
+    for (size_t i = 0; i < elementNum; ++i) {
+        values[i] = DecodeDeqScale(deqData[i]);
     }
     return true;
 }

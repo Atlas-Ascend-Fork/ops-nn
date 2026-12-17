@@ -9,7 +9,7 @@
  */
 
 /* !
- * \file test_quant_batch_matmul_v4_to_v3_pergroup_protection.cpp
+ * \file test_quant_batch_matmul_v4_to_v3_pergroup_pass.cpp
  * \brief UT for the DAV_RESV pergroup/requant V4 downgrade protection (review C05 fix).
  * The INT8 branch requires pergroup signals (y_scale connected / group_size > 0 /
  * multi-dim x2_scale) before it blocks the V4->V3 downgrade; a plain per-channel
@@ -188,5 +188,15 @@ TEST_F(QuantBatchMatmulV4ToV3PergroupProtectionTest, GroupSizePositiveKeptAsV4)
     MakeQbmmV4(DT_UINT64, {64}, false, 64, DT_INT8);
     ASSERT_EQ(Run(), GRAPH_NOT_CHANGED);
     EXPECT_EQ(CountType("QuantBatchMatmulV4"), 1);
+}
+
+// Multi-dim x2_scale alone (group_size=0, no y_scale): kept as V4 (per-group scale has no V3 carrier).
+TEST_F(QuantBatchMatmulV4ToV3PergroupProtectionTest, MultiDimX2ScaleKeptAsV4)
+{
+    graph = std::make_shared<Graph>("v4v3_multidim_x2scale_int8");
+    MakeQbmmV4(DT_UINT64, {2, 64}, false, 0, DT_INT8);
+    ASSERT_EQ(Run(), GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountType("QuantBatchMatmulV4"), 1);
+    EXPECT_EQ(CountType("QuantBatchMatmulV3"), 0);
 }
 } // namespace

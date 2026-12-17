@@ -16,9 +16,7 @@
 #include "weight_quant_batch_matmul_v2_asw_vc_tiling.h"
 
 #include <array>
-#include <cerrno>
 #include <cstdint>
-#include <cstdlib>
 #include <string>
 
 #include "../weight_quant_batch_matmul_v2_tiling_key.h"
@@ -71,13 +69,16 @@ int64_t StrToInt64WithDefault(const std::string& str, int64_t defaultValue)
     if (str.empty()) {
         return defaultValue;
     }
-    char* endPtr = nullptr;
-    errno = 0;
-    long long parsed = std::strtoll(str.c_str(), &endPtr, 10);
-    if (errno != 0 || endPtr == str.c_str() || *endPtr != '\0' || parsed < 0) {
+    try {
+        size_t parsedLen = 0;
+        const long long parsed = std::stoll(str, &parsedLen, 10); // 10: 十进制
+        if (parsedLen != str.size() || parsed < 0) {
+            return defaultValue;
+        }
+        return static_cast<int64_t>(parsed);
+    } catch (const std::exception&) {
         return defaultValue;
     }
-    return static_cast<int64_t>(parsed);
 }
 
 double GetCoreFreq(fe::PlatFormInfos* platformInfo)
@@ -533,12 +534,12 @@ uint64_t WeightQuantBatchMatmulV2TilingASWVC::GetSizeWithDataType(uint64_t shape
     bool is4BitInput = (dtype == ge::DT_FLOAT4_E2M1 || dtype == ge::DT_INT4);
     if (is4BitInput) {
         OP_TILING_CHECK(
-            shapeSize % 2 != 0,
+            shapeSize % INT4_ELEMS_PER_BYTE != 0,
             OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(opName_, "elements", std::to_string(shapeSize).c_str(),
                                                       "When the dtype of the input is FLOAT4 or INT4, the shape size "
                                                       "of the input must be a positive even number"),
             return 0);
-        return shapeSize / 2;
+        return shapeSize / INT4_ELEMS_PER_BYTE;
     }
     return shapeSize * static_cast<uint64_t>(ge::GetSizeByDataType(dtype));
 }

@@ -48,6 +48,7 @@ constexpr int V4_X2OFFSET_INDEX = 7;
 constexpr int V4_YOFFSET_INDEX = 8;
 constexpr int V4_X2TABLE_INDEX = 9;
 constexpr int QUANT_BATCH_MATMUL_V4_TO_V3_CAPTURE_TENSOR_INDEX = 0;
+constexpr size_t V4_X2SCALE_PERGROUP_MIN_DIM_NUM = 2;
 const std::map<int, int> V4_V3_INDEX_MAP{{V4_X1_INDEX, V3_X1_INDEX},         {V4_X2_INDEX, V3_X2_INDEX},
                                          {V4_BIAS_INDEX, V3_BIAS_INDEX},     {V4_X1SCALE_INDEX, V3_PERTOKENSCALE_INDEX},
                                          {V4_X2SCALE_INDEX, V3_SCALE_INDEX}, {V4_X2OFFSET_INDEX, V3_OFFSET_INDEX}};
@@ -93,7 +94,7 @@ static bool IsDavResvPergroupOrRequant(const GNode& node, DataType yDtype)
         if (node.GetInputDesc(V4_YSCALE_INDEX, int8YScale) == ge::GRAPH_SUCCESS ||
             (node.GetAttr("group_size", groupSize) == ge::GRAPH_SUCCESS && groupSize > 0) ||
             (node.GetInputDesc(V4_X2SCALE_INDEX, int8X2Scale) == ge::GRAPH_SUCCESS &&
-             int8X2Scale.GetShape().GetDims().size() >= 2)) {
+             int8X2Scale.GetShape().GetDims().size() >= V4_X2SCALE_PERGROUP_MIN_DIM_NUM)) {
             return true;
         }
         return false; // plain per-channel INT8: downgrade to V3

@@ -66,10 +66,6 @@ constexpr uint64_t ASWVC_K_ROWS_PER_VEC = 8;
 constexpr uint64_t ASWVC_BYTES_PER_KROW_INT4 = 8;
 // int4 每 2 个元素占 1 字节
 constexpr uint64_t ASWVC_INT4_ELEMS_PER_BYTE = 2;
-// 向量指令作用域标记（CANN 头文件提供；本地兜底为普通作用域）
-#ifndef __VEC_SCOPE__
-#define __VEC_SCOPE__
-#endif
 
 // dav-510r2 后端不支持位宽大于32的除法；K/N方向取值均小于 2^32，统一降位到uint32再除
 __aicore__ inline uint32_t DivAsU32(uint64_t a, uint64_t b)

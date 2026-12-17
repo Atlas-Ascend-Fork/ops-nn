@@ -276,7 +276,8 @@ static void TestOneParamCase(const WeightQuantBatchMatmulV2TilingTestParam& para
 }
 
 // Verify INT4/NZ per-group inputs are rejected by ASW and handled by ASW-VC.
-TEST(TestWeightQuantBatchMatmulV2AdaptiveSlidingWindowTilingDirect, DirectDoTilingInt4Nz)
+// enableUncache=1 drives SetDisableL2cache with an INT4 weight; cubeFreq feeds StrToInt64WithDefault.
+static ge::graphStatus RunAswVcDirectTilingInt4Nz(int64_t enableUncache, const string& cubeFreq)
 {
     int64_t m = 128;
     int64_t k = 128;
@@ -316,7 +317,7 @@ TEST(TestWeightQuantBatchMatmulV2AdaptiveSlidingWindowTilingDirect, DirectDoTili
     replacePlaceholder(compileInfoStr, "aicNum", to_string(aicNum));
     replacePlaceholder(compileInfoStr, "aivNum", to_string(aivNum));
     GetPlatFormInfos(compileInfoStr.c_str(), socInfos, aicoreSpec, intrinsics);
-    aicoreSpec["cube_freq"] = "1800";
+    aicoreSpec["cube_freq"] = cubeFreq;
 
     fe::PlatFormInfos platformInfo;
     platformInfo.Init();
@@ -329,9 +330,13 @@ TEST(TestWeightQuantBatchMatmulV2AdaptiveSlidingWindowTilingDirect, DirectDoTili
                           .Build();
 
     std::string opType("WeightQuantBatchMatmulV2");
-    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    if (gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()) == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     auto rawTilingData = gert::TilingData::CreateCap(4096);
-    ASSERT_NE(rawTilingData, nullptr);
+    if (rawTilingData == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
     auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
 
@@ -354,7 +359,7 @@ TEST(TestWeightQuantBatchMatmulV2AdaptiveSlidingWindowTilingDirect, DirectDoTili
                                   {"dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)},
                                   {"inner_precise", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
                                   {"ascendc_op_para_size", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
-                                  {"enable_uncache", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
+                                  {"enable_uncache", Ops::NN::AnyValue::CreateFrom<int64_t>(enableUncache)}})
                       .TilingData(rawTilingData.get())
                       .Workspace(workspace)
                       .SetOpType(opType)
@@ -364,25 +369,48 @@ TEST(TestWeightQuantBatchMatmulV2AdaptiveSlidingWindowTilingDirect, DirectDoTili
     soc_version_infos.insert(make_pair("Short_SoC_version", "RESERVED_VERSION"));
 
     gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
-    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    if (tilingContext->GetPlatformInfo() == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
     tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
     tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     tilingContext->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
     auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
-    ASSERT_NE(tilingParseFunc, nullptr);
-    ASSERT_EQ(tilingParseFunc(kernelHold.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+    if (tilingParseFunc == nullptr ||
+        tilingParseFunc(kernelHold.GetContext<gert::KernelContext>()) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     // ASW only supports A16W8 ND; INT4/NZ per-group inputs belong to ASW-VC.
     auto aswTiling = optiling::weight_quant_batch_matmul_v2::WeightQuantBatchMatmulV2TilingASW(tilingContext);
-    ASSERT_EQ(aswTiling.DoTiling(), ge::GRAPH_PARAM_INVALID);
+    EXPECT_EQ(aswTiling.DoTiling(), ge::GRAPH_PARAM_INVALID);
     auto aswVcTiling = optiling::weight_quant_batch_matmul_v2::WeightQuantBatchMatmulV2TilingASWVC(tilingContext);
-    ASSERT_EQ(aswVcTiling.DoTiling(), ge::GRAPH_SUCCESS);
+    const ge::graphStatus status = aswVcTiling.DoTiling();
 
     aswVcTiling.matmulInfoPtr_->transB = true;
     aswVcTiling.matmulInfoPtr_->c0Size = 64;
     EXPECT_FALSE(aswVcTiling.IsCapable());
+    return status;
+}
+
+TEST(TestWeightQuantBatchMatmulV2AdaptiveSlidingWindowTilingDirect, DirectDoTilingInt4Nz)
+{
+    ASSERT_EQ(RunAswVcDirectTilingInt4Nz(0, "1800"), ge::GRAPH_SUCCESS);
+}
+
+// enable_uncache=1 reaches the INT4 branch of GetSizeWithDataType in SetDisableL2cache.
+TEST(TestWeightQuantBatchMatmulV2AdaptiveSlidingWindowTilingDirect, DirectDoTilingInt4NzUncache)
+{
+    ASSERT_EQ(RunAswVcDirectTilingInt4Nz(1, "1800"), ge::GRAPH_SUCCESS);
+}
+
+// Trailing garbage / non-numeric cube_freq fall back to the default frequency.
+TEST(TestWeightQuantBatchMatmulV2AdaptiveSlidingWindowTilingDirect, DirectDoTilingInt4NzInvalidCubeFreq)
+{
+    ASSERT_EQ(RunAswVcDirectTilingInt4Nz(0, "1800abc"), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(RunAswVcDirectTilingInt4Nz(0, "abc"), ge::GRAPH_SUCCESS);
 }
 
 TEST_P(TestWeightQuantBatchMatmulV2AdaptiveSlidingWindowTiling, generalTest)

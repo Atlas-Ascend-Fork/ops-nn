@@ -40,6 +40,7 @@ struct Config {
     bool transposeX = false;
     bool transposeWeight = false;
     bool explicitXTranspose = false;
+    bool permInt64 = false;
     bool explicitWeightTranspose = false;
     bool withOffset = true;
     bool withAdd = false;
@@ -49,6 +50,7 @@ struct Config {
     bool quantV2 = true;
     bool quantPerChannel = false;
     bool quantScaleConst = true;
+    DataType quantScaleDtype = DT_FLOAT;
     bool withQuantOffset = false;
     bool quantSqrtMode = false;
     float quantOffset = 0.0F;
@@ -254,6 +256,31 @@ GNode BuildTranspose(Graph* graph, const std::string& name)
         .Build();
 }
 
+constexpr float kQuantScale = 0.25F;
+
+uint32_t FloatBits(float value)
+{
+    uint32_t bits = 0U;
+    std::memcpy(&bits, &value, sizeof(bits));
+    return bits;
+}
+
+es::EsTensorHolder MakeQuantScaleConst(es::EsGraphBuilder& builder, DataType dtype, const std::vector<int64_t>& dims)
+{
+    size_t num = 1;
+    for (const auto dim : dims) {
+        num *= static_cast<size_t>(dim);
+    }
+    if (dtype == DT_FLOAT16) {
+        return builder.CreateConst(std::vector<uint16_t>(num, fp16_t(kQuantScale).val), dims, DT_FLOAT16);
+    }
+    if (dtype == DT_UINT64) {
+        return builder.CreateConst(std::vector<uint64_t>(num, static_cast<uint64_t>(FloatBits(kQuantScale))), dims,
+                                   DT_UINT64);
+    }
+    return builder.CreateConst(std::vector<float>(num, kQuantScale), dims);
+}
+
 std::shared_ptr<Graph> BuildTestGraph(const Config& config)
 {
     es::EsGraphBuilder builder("anti_quant_v2_test");
@@ -310,13 +337,15 @@ std::shared_ptr<Graph> BuildTestGraph(const Config& config)
 
     if (config.explicitXTranspose) {
         auto transpose = BuildTranspose(rawGraph, "x_transpose");
-        auto perm = builder.CreateConst(std::vector<int32_t>{1, 0}, {2});
-        perm.GetProducer()->UpdateOutputDesc(0, MakeNd({2}, DT_INT32));
+        const DataType permDtype = config.permInt64 ? DT_INT64 : DT_INT32;
+        auto perm = config.permInt64 ? builder.CreateConst(std::vector<int64_t>{1, 0}, {2}) :
+                                       builder.CreateConst(std::vector<int32_t>{1, 0}, {2});
+        perm.GetProducer()->UpdateOutputDesc(0, MakeNd({2}, permDtype));
         es::AddEdgeAndUpdatePeerDesc(*rawGraph, *x.GetProducer(), 0, transpose, 0);
         es::AddEdgeAndUpdatePeerDesc(*rawGraph, *perm.GetProducer(), 0, transpose, 1);
         es::AddEdgeAndUpdatePeerDesc(*rawGraph, transpose, 0, mm, 0);
         transpose.UpdateInputDesc(0, MakeNd(xDims, DT_FLOAT16));
-        transpose.UpdateInputDesc(1, MakeNd({2}, DT_INT32));
+        transpose.UpdateInputDesc(1, MakeNd({2}, permDtype));
         transpose.UpdateOutputDesc(0, MakeNd({config.mSize, K}, DT_FLOAT16));
         mm.UpdateInputDesc(0, MakeNd({config.mSize, K}, DT_FLOAT16));
     } else {
@@ -367,13 +396,13 @@ std::shared_ptr<Graph> BuildTestGraph(const Config& config)
             const int64_t paramSize = config.quantPerChannel ? N : 1;
             const std::vector<int64_t> paramDims = config.quantInvalidParamShape ? std::vector<int64_t>{paramSize, 1} :
                                                                                    std::vector<int64_t>{paramSize};
-            std::vector<float> quantScaleValues(static_cast<size_t>(paramSize), 0.25F);
+            const DataType quantScaleDtype = config.quantScaleConst ? config.quantScaleDtype : DT_FLOAT;
             auto quantScale = config.quantScaleConst ?
-                                  builder.CreateConst(quantScaleValues, paramDims) :
+                                  MakeQuantScaleConst(builder, quantScaleDtype, paramDims) :
                                   builder.CreateInput(1, "quant_scale", DT_FLOAT, FORMAT_ND, {paramSize});
-            quantScale.GetProducer()->UpdateOutputDesc(0, MakeNd(paramDims, DT_FLOAT));
+            quantScale.GetProducer()->UpdateOutputDesc(0, MakeNd(paramDims, quantScaleDtype));
             es::AddEdgeAndUpdatePeerDesc(*rawGraph, *quantScale.GetProducer(), 0, quant, 1);
-            quant.UpdateInputDesc(1, MakeNd(paramDims, DT_FLOAT));
+            quant.UpdateInputDesc(1, MakeNd(paramDims, quantScaleDtype));
             if (config.withQuantOffset) {
                 std::vector<float> quantOffsetValues(static_cast<size_t>(paramSize), config.quantOffset);
                 auto quantOffset = builder.CreateConst(quantOffsetValues, paramDims);
@@ -555,6 +584,21 @@ TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, ExplicitTransposesAreAbsorbed)
     EXPECT_FALSE(transposeWeight);
 }
 
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, ExplicitTransposeWithInt64PermIsAbsorbed)
+{
+    Config config;
+    config.transposeX = true;
+    config.explicitXTranspose = true;
+    config.permInt64 = true;
+    auto graph = BuildTestGraph(config);
+    ASSERT_EQ(pass.Run(graph, context), SUCCESS);
+    EXPECT_FALSE(HasNode(graph, "Transpose"));
+    auto fused = FindNode(graph, "WeightQuantBatchMatmulV2");
+    bool transposeX = false;
+    EXPECT_EQ(fused.GetAttr(AscendString("transpose_x"), transposeX), GRAPH_SUCCESS);
+    EXPECT_TRUE(transposeX);
+}
+
 TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, TransposedNzConstantIsAbsorbed)
 {
     Config config;
@@ -704,6 +748,37 @@ TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, QuantV1AttrFusion)
     auto quantScale = GetInputConst(fused, 4);
     ASSERT_EQ(quantScale.GetSize(), sizeof(uint64_t));
     EXPECT_EQ(*reinterpret_cast<const uint64_t*>(quantScale.GetData()), ExpectedQuantScale(0.25F, 0.0F));
+}
+
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, QuantV2Fp16ScaleFusion)
+{
+    Config config;
+    config.withQuant = true;
+    config.quantScaleDtype = DT_FLOAT16;
+    auto graph = BuildTestGraph(config);
+    ASSERT_EQ(pass.Run(graph, context), SUCCESS);
+    EXPECT_FALSE(HasNode(graph, "AscendQuantV2"));
+    auto fused = FindNode(graph, "WeightQuantBatchMatmulV2");
+    auto quantScale = GetInputConst(fused, 4);
+    ASSERT_EQ(quantScale.GetSize(), sizeof(uint64_t));
+    EXPECT_EQ(*reinterpret_cast<const uint64_t*>(quantScale.GetData()), ExpectedQuantScale(0.25F, 0.0F));
+}
+
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, QuantV2Uint64ScaleFusion)
+{
+    Config config;
+    config.withQuant = true;
+    config.quantScaleDtype = DT_UINT64;
+    config.quantPerChannel = true;
+    auto graph = BuildTestGraph(config);
+    ASSERT_EQ(pass.Run(graph, context), SUCCESS);
+    EXPECT_FALSE(HasNode(graph, "AscendQuantV2"));
+    auto fused = FindNode(graph, "WeightQuantBatchMatmulV2");
+    auto quantScale = GetInputConst(fused, 4);
+    ASSERT_EQ(quantScale.GetSize(), static_cast<size_t>(N) * sizeof(uint64_t));
+    const auto* data = reinterpret_cast<const uint64_t*>(quantScale.GetData());
+    EXPECT_EQ(data[0], ExpectedQuantScale(0.25F, 0.0F));
+    EXPECT_EQ(data[N - 1], ExpectedQuantScale(0.25F, 0.0F));
 }
 
 TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, QuantSqrtModeFallsBackToFp16)
