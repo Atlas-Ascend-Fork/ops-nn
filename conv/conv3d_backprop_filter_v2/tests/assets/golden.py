@@ -61,15 +61,6 @@ def _lcm(a, b):
     return abs(a * b) // math.gcd(a, b) if a and b else 0
 
 
-def due_fp16_overflow(data):
-    """Overflow interception for float16"""
-    FP16_MAX_FINITE = 65504
-    FP16_MIN_FINITE = -65504
-    data = np.maximum(data, FP16_MIN_FINITE)
-    data = np.minimum(data, FP16_MAX_FINITE)
-    return data
-
-
 def simulate_hf32_precision(data, short_soc_version=None):
     """
     Simulate HF32 (Half Float 32) precision.
@@ -88,22 +79,20 @@ def simulate_hf32_precision(data, short_soc_version=None):
     return data
 
 
-def convert_output_dtype(out, output_dtype, enable_hf32=False, short_soc_version=None):
-    """Convert output to target dtype with overflow handling."""
+def convert_output_dtype(out, output_dtype):
+    """Cast the accumulation result to the declared output dtype."""
     dtype_map = {
-        "float16": (np.float16, True),
-        "float32": (np.float32, False),
-        "bfloat16": ("ml_dtypes.bfloat16", True),
-        "float": (np.float32, False),
+        "float16": np.float16,
+        "float32": np.float32,
+        "bfloat16": "ml_dtypes.bfloat16",
+        "float": np.float32,
     }
 
-    dtype_info = dtype_map.get(output_dtype)
-    if dtype_info is None:
+    dtype_ref = dtype_map.get(output_dtype)
+    if dtype_ref is None:
         return out.astype(np.float32)
 
-    dtype_ref, need_overflow = dtype_info
-    if need_overflow:
-        out = due_fp16_overflow(out)
+    # fp16 按 IEEE 语义直接窄化，溢出为 ±inf，不做额外裁剪。
 
     if isinstance(dtype_ref, str):
         module_name, dtype_name = dtype_ref.split(".")
@@ -117,8 +106,8 @@ def convert_output_dtype(out, output_dtype, enable_hf32=False, short_soc_version
     else:
         out = out.astype(dtype_ref)
 
-    if output_dtype == FP32_STR and enable_hf32:
-        out = simulate_hf32_precision(out, short_soc_version)
+    # HF32 仅作用于两个输入操作数（尾数截断），累加与输出保持完整 fp32。
+    # 对输出再做一次 hf32 会引入约 2^-11 的人造误差（实测为 fp32 舍入误差的 2~3 个数量级之上）。
 
     return out
 
@@ -523,9 +512,7 @@ def conv3d_backprop_filter_v2_golden(
     grad_weight_result = grad_weight.numpy()
 
     # Convert output dtype
-    grad_weight_result = convert_output_dtype(
-        grad_weight_result, output_dtype_str, enable_hf32, short_soc_version
-    )
+    grad_weight_result = convert_output_dtype(grad_weight_result, output_dtype_str)
 
     # Convert to output format (output is filter weight)
     # Output format for weight gradient: NCDHW, NDHWC, DHWCN, or FRACTAL_Z_3D

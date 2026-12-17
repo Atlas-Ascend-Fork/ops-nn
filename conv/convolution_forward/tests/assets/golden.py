@@ -89,13 +89,6 @@ def ensure_list(param, num_dims):
     return [int(param)] * num_dims
 
 
-def due_fp16_overflow(data):
-    """Clip values to float16 finite range [-65504, 65504]."""
-    data = np.maximum(data, -65504)
-    data = np.minimum(data, 65504)
-    return data
-
-
 def simulate_hf32_precision(data):
     """Simulate HF32: round fp32 mantissa to 10 bits (19 bits total), RNE (round-to-nearest-even)."""
     bits = np.ascontiguousarray(data, dtype=np.float32).view(np.uint32)
@@ -118,7 +111,7 @@ def normalize_promoted_dtype(dtype_str):
 
 def convert_output_dtype(out, output_dtype):
     """
-    Convert output array to target dtype with overflow handling.
+    Convert output array to target dtype.
 
     Args:
         out: Output numpy array
@@ -128,13 +121,13 @@ def convert_output_dtype(out, output_dtype):
         numpy array with target dtype
     """
     dtype_map = {
-        "float16": (np.float16, True, False),
-        "float32": (np.float32, False, False),
-        "bfloat16": ("ml_dtypes.bfloat16", True, False),
-        "hifloat8": ("en_dtypes.hifloat8", False, True),
-        "float8_e4m3fn": ("ml_dtypes.float8_e4m3fn", False, True),
-        "int8": (np.int8, False, False),
-        "int32": (np.int32, False, False),
+        "float16": (np.float16, False),
+        "float32": (np.float32, False),
+        "bfloat16": ("ml_dtypes.bfloat16", False),
+        "hifloat8": ("en_dtypes.hifloat8", True),
+        "float8_e4m3fn": ("ml_dtypes.float8_e4m3fn", True),
+        "int8": (np.int8, False),
+        "int32": (np.int32, False),
     }
     dtype_torch_npu_map = {
         256: "float32",
@@ -156,9 +149,8 @@ def convert_output_dtype(out, output_dtype):
     if dtype_info is None:
         return out.astype(np.float32)
 
-    dtype_ref, need_overflow, is_npu_dtype = dtype_info
-    if need_overflow:
-        out = due_fp16_overflow(out)
+    dtype_ref, is_npu_dtype = dtype_info
+    # fp16 按 IEEE 语义直接窄化，溢出为 ±inf，不做额外裁剪。
 
     if isinstance(dtype_ref, str):
         module_name, dtype_cls_name = dtype_ref.split(".")
@@ -227,6 +219,7 @@ def _compute_conv_forward(
     outputPadding=0,
     cubeMathType=0,
     output_shape=None,
+    must_keep_origin_dtype=False,
 ):
     stride = ensure_list(stride, conv_dim)
     dilation = ensure_list(dilation, conv_dim)
@@ -332,13 +325,15 @@ def _compute_conv_forward(
         # 4) cubeMathType==0(KEEP_DTYPE): 保持promote dtype, 不做HF32模拟;
         # 5) bf16/fp16输入(UpdateOutputDtype): 结果先量化到promote dtype再cast到用户输出dtype
         if promote in ("float32", "bfloat16", "float16"):
-            if cubeMathType == 2:
+            # e2e/torch eager 对非 fp32 输入按 must_keep_origin_dtype 注入、不触发降精度，
+            # 此时 cubeMathType=2 的降精度不生效（与转置路径同一语义）。
+            if cubeMathType == 2 and not must_keep_origin_dtype:
                 input = input.to(torch.float16).to(torch.float32)
                 weight = weight.to(torch.float16).to(torch.float32)
                 if bias is not None and not isinstance(bias, (int, float)):
                     bias = bias.to(torch.float16).to(torch.float32)
                 res_quant_dtype = torch.float16
-            else:
+            elif cubeMathType != 2:
                 if promote == "float32" and cubeMathType in (1, 3):
                     input = torch.from_numpy(
                         simulate_hf32_precision(input.numpy().astype(np.float32))
@@ -356,8 +351,11 @@ def _compute_conv_forward(
                         torch.bfloat16 if promote == "bfloat16" else torch.float16
                     )
 
-    # cubeMathType==2 (USE_FP16) 对 transposed 分支同样生效：设备侧会把
-    # input/weight/bias 统一量化到 FP16 网格。
+    # cubeMathType==2 (USE_FP16) 对 transposed 分支同样生效：aclnn 直调路径下设备会把
+    # input/weight 量化到 FP16 网格，并把结果先量化到 FP16 再 cast 到输出 dtype；
+    # bias 在 Regbase(950) 转置路径由 UpdateInputDtype 强制转为 fp32，不做 FP16 网格量化。
+    # e2e/torch eager 路径对非 fp32 输入按 must_keep_origin_dtype 注入、不触发降精度，
+    # 设备保持原始精度（结果直接舍入到输出 dtype，不经过 FP16），故该路径跳过本块。
     # 与上面保持同一 dtype 门控：HIFLOAT8/FLOAT8 等 promote 不在白名单的输入保留原 fp32
     # 计算路径，避免把超出 fp16 量程（±65504）的值先压成 inf 造成新的比对偏差。
     if (
@@ -365,14 +363,13 @@ def _compute_conv_forward(
         and transposed
         and cubeMathType == 2
         and promote in ("float32", "bfloat16", "float16")
+        and not must_keep_origin_dtype
     ):
         input = input.to(torch.float16).to(torch.float32)
         weight = weight.to(torch.float16).to(torch.float32)
-        if bias is not None and not isinstance(bias, (int, float)):
-            bias = bias.to(torch.float16).to(torch.float32)
-        # 此处不设置 res_quant_dtype：基准实现在这一步会把结果也量化到 FP16，但实测
-        # 设备在转置场景下输出为 fp32 精度（77760 元素上按 fp32 计算零超差，
-        # 加上该输出量化后与设备差 3.16%），故转置路径不再做输出 FP16 量化。
+        # 设备对转置路径同样执行输出量化：结果先量化到 FP16，再转换到输出 dtype
+        # （与非转置路径一致）。
+        res_quant_dtype = torch.float16
 
     # 新增：CMT∈{1,3}(NeedCubeGoHF32) 对 transposed 分支同样生效。基准实现只在
     # 非转置路径做 HF32 模拟，转置用例在设备 HF32 通路下与精确 fp32 口径不一致。
@@ -592,7 +589,6 @@ def aclnn_conv_tbc_golden(
     Data types: FLOAT, FLOAT16, BFLOAT16, HIFLOAT8
     Formats: ND, NCL
     """
-
     if isinstance(self, np.ndarray):
         self = torch.from_numpy(self.astype(np.float32))
     if isinstance(weight, np.ndarray):
@@ -1265,6 +1261,11 @@ def aten_convolution_golden(
     if isinstance(input, torch.Tensor):
         orig_dtype = input.dtype
 
+    # torch_npu eager 对非 fp32 输入按 must_keep_origin_dtype 注入、不触发降精度；
+    # 与 aclnn 直调路径口径不同（后者按用例 cubeMathType 真实降精度），需显式告知
+    # _compute_conv_forward 以免在转置 + cmt2 场景多引入一次 FP16 中间舍入。
+    must_keep_origin_dtype = orig_dtype is not None and orig_dtype != torch.float32
+
     out = _compute_conv_forward(
         input,
         weight,
@@ -1277,6 +1278,7 @@ def aten_convolution_golden(
         transposed,
         output_padding,
         cubeMathType=cubeMathType,
+        must_keep_origin_dtype=must_keep_origin_dtype,
     )
 
     if (

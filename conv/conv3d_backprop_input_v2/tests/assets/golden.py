@@ -71,15 +71,6 @@ def determine_c0(dtype):
         return 16
 
 
-def due_fp16_overflow(data):
-    """Overflow interception for float16"""
-    FP16_MAX_FINITE = 65504
-    FP16_MIN_FINITE = -65504
-    data = np.maximum(data, FP16_MIN_FINITE)
-    data = np.minimum(data, FP16_MAX_FINITE)
-    return data
-
-
 def simulate_hf32_precision(data, short_soc_version=None):
     """
     Simulate HF32 (Half Float 32) precision.
@@ -97,22 +88,20 @@ def simulate_hf32_precision(data, short_soc_version=None):
     return data
 
 
-def convert_output_dtype(out, output_dtype, enable_hf32=False, short_soc_version=None):
-    """Convert output to target dtype with overflow handling."""
+def convert_output_dtype(out, output_dtype):
+    """Cast the accumulation result to the declared output dtype."""
     dtype_map = {
-        "float16": (np.float16, True),
-        "float32": (np.float32, False),
-        "bfloat16": ("ml_dtypes.bfloat16", True),
-        "float": (np.float32, False),
+        "float16": np.float16,
+        "float32": np.float32,
+        "bfloat16": "ml_dtypes.bfloat16",
+        "float": np.float32,
     }
 
-    dtype_info = dtype_map.get(output_dtype)
-    if dtype_info is None:
+    dtype_ref = dtype_map.get(output_dtype)
+    if dtype_ref is None:
         return out.astype(np.float32)
 
-    dtype_ref, need_overflow = dtype_info
-    if need_overflow:
-        out = due_fp16_overflow(out)
+    # fp16 按 IEEE 语义直接窄化，溢出为 ±inf，不做额外裁剪。
 
     if isinstance(dtype_ref, str):
         module_name, dtype_name = dtype_ref.split(".")
@@ -127,8 +116,8 @@ def convert_output_dtype(out, output_dtype, enable_hf32=False, short_soc_version
     else:
         out = out.astype(dtype_ref)
 
-    if output_dtype == FP32_STR and enable_hf32:
-        out = simulate_hf32_precision(out, short_soc_version)
+    # HF32 仅作用于两个输入操作数（尾数截断），累加与输出保持完整 fp32。
+    # 对输出再做一次 hf32 会引入约 2^-11 的人造误差（实测为 fp32 舍入误差的 2~3 个数量级之上）。
 
     return out
 
@@ -488,9 +477,15 @@ def conv3d_backprop_input_v2_golden(
         base_d = (d_in - 1) * stride_d - 2 * sym_pad_d + dilation_d * (kd - 1) + 1
         base_h = (h_in - 1) * stride_h - 2 * sym_pad_h + dilation_h * (kh - 1) + 1
         base_w = (w_in - 1) * stride_w - 2 * sym_pad_w + dilation_w * (kw - 1) + 1
-        output_padding_d = max(0, target_d - base_d)
-        output_padding_h = max(0, target_h - base_h)
-        output_padding_w = max(0, target_w - base_w)
+        # 非对称 padding 会在后面按 front/back 差值裁掉 |front - back| 行，
+        # 因此补长目标要相应加上该差值，否则扣完差值后达不到 target
+        # （例：target=7、kernel=3、stride=2、pad=0/1、dy=3 时只能得到 6 行）。
+        asym_d = abs(pad_d_front - pad_d_back)
+        asym_h = abs(pad_top - pad_bottom)
+        asym_w = abs(pad_left - pad_right)
+        output_padding_d = max(0, target_d + asym_d - base_d)
+        output_padding_h = max(0, target_h + asym_h - base_h)
+        output_padding_w = max(0, target_w + asym_w - base_w)
 
     # Call conv_transpose3d (equivalent to conv3d_backprop_input).
     # PyTorch requires output_padding < stride per dim, which CANN cases can
@@ -519,14 +514,6 @@ def conv3d_backprop_input_v2_golden(
         groups=groups,
     ).numpy()
 
-    # Slice to target shape if needed (handles both asymmetric padding and size ambiguity)
-    if target_d is not None:
-        n, c, d, h, w = result.shape
-        slice_d = min(d, target_d)
-        slice_h = min(h, target_h)
-        slice_w = min(w, target_w)
-        result = result[:, :, :slice_d, :slice_h, :slice_w]
-
     # Handle asymmetric padding - slice to remove extra output from asymmetric part
     extra_d_front = max(0, pad_d_front - pad_d_back)
     extra_d_back = max(0, pad_d_back - pad_d_front)
@@ -553,10 +540,19 @@ def conv3d_backprop_input_v2_golden(
             slice_w_start:slice_w_end,
         ]
 
-    # Convert output dtype with overflow handling
-    result = convert_output_dtype(
-        result, output_dtype_str, enable_hf32, short_soc_version
-    )
+    # Slice to target shape if needed (handles size ambiguity).
+    # 注意顺序：必须先扣掉非对称 padding 产生的多余输出，再对齐 target。
+    # 若先按 target 裁剪，非对称 padding 会把两侧的差值叠加到尺寸上，
+    # 得到 target - |front - back|，与规格不符。
+    if target_d is not None:
+        n, c, d, h, w = result.shape
+        slice_d = min(d, target_d)
+        slice_h = min(h, target_h)
+        slice_w = min(w, target_w)
+        result = result[:, :, :slice_d, :slice_h, :slice_w]
+
+    # Convert output dtype
+    result = convert_output_dtype(result, output_dtype_str)
 
     # Convert output format if needed
     output_format = output_formats[0] if output_formats else "NDC1HWC0"

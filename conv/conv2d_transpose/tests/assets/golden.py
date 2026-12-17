@@ -88,11 +88,6 @@ def ceil_div(a, b):
     return (a + b - 1) // b
 
 
-def due_fp16_overflow(data):
-    """Clamp to the finite float16 range before the narrowing cast."""
-    return np.clip(data, -65504.0, 65504.0)
-
-
 def simulate_hf32_precision(data):
     """Simulate HF32: round the fp32 mantissa to 10 bits with RNE."""
     bits = np.ascontiguousarray(data, dtype=np.float32).view(np.uint32)
@@ -107,12 +102,15 @@ def simulate_hf32_precision(data):
     return rounded.view(np.float32)
 
 
-def convert_output_dtype(out, output_dtype, enable_hf32=False):
+def convert_output_dtype(out, output_dtype):
     """Cast the accumulation result to the declared output dtype."""
     if output_dtype == FP32_STR:
-        return simulate_hf32_precision(out) if enable_hf32 else out.astype(np.float32)
+        # HF32(NeedCubeGoHF32) 仅作用于输入操作数（按 10 位尾数 RNE 截断），
+        # 累加与输出仍为完整 fp32；不应对输出再做 hf32 截断。
+        return out.astype(np.float32)
     if output_dtype in ("float16", "fp16"):
-        return due_fp16_overflow(out).astype(np.float16)
+        # fp16 按 IEEE 语义直接窄化，溢出为 ±inf，不做额外裁剪。
+        return out.astype(np.float16)
     if output_dtype in ("bfloat16", "bf16"):
         try:
             from ml_dtypes import bfloat16
@@ -298,5 +296,5 @@ def conv2d_transpose_golden(
             extra_left : width - extra_right if extra_right else width,
         ]
 
-    out = convert_output_dtype(out, output_dtype_str, enable_hf32)
+    out = convert_output_dtype(out, output_dtype_str)
     return from_nchw(out, output_format, output_ori_shape)
