@@ -72,7 +72,7 @@ public:
             ComputeFormer(offsets, rstdLocal, row, masterLoop, tailLoop, tail);
         }
 
-        ComputeRstd(rstdLocal, epsilon, avgFactor, calRowNum);
+        ComputeRstd<true>(rstdLocal, epsilon, static_cast<float>(numCol), calRowNum);
 
         for (uint32_t repeat = 0; repeat < colRepeats; repeat++) {
             uint32_t remain = numCol - repeat * ubFactor;

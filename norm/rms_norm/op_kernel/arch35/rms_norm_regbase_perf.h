@@ -146,8 +146,9 @@ public:
                     static_cast<uint32_t>(colFlodFactor), static_cast<uint32_t>(blockSizeB32),
                     static_cast<uint32_t>(numColAlign));
             }
-            NormCommon::ComputeRstdNewtonRaphson<false, true>(
-                xReduceTmpLocal, rstdLocal, static_cast<uint32_t>(curUbFactor), epsilon, avgFactor, VectorLenB32);
+            NormCommon::ComputeRstdNewtonRaphson<false, true, true>(xReduceTmpLocal, rstdLocal,
+                                                                    static_cast<uint32_t>(curUbFactor), epsilon,
+                                                                    static_cast<float>(numCol), VectorLenB32);
 
             outQueueRstd.EnQue(rstdLocal);
             outQueueRstd.DeQue<float>();

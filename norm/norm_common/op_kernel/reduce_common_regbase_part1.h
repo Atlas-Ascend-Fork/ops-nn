@@ -283,7 +283,7 @@ __aicore__ inline void NormalizeWithScaleBiasReg(RegTensor<float>& x, RegTensor<
     Add(y, x, bias, preg);
 }
 
-template <bool NEED_MAX = true, bool NEED_AVG_FACTOR = false>
+template <bool NEED_MAX = true, bool NEED_AVG_FACTOR = false, bool USE_DIV = false>
 __aicore__ inline void ComputeRstdNewtonRaphson(__local_mem__ float* src, __local_mem__ float* dst, uint32_t rowCount,
                                                 float epsilon, float avgFactor = 1.0f, uint32_t vectorLen = V_LENGTH)
 {
@@ -292,14 +292,24 @@ __aicore__ inline void ComputeRstdNewtonRaphson(__local_mem__ float* src, __loca
     {
         RegTensor<float> var;
         RegTensor<float> rstd;
+        RegTensor<float> divReg;
         MaskReg pregLoop;
+
+        if constexpr (NEED_AVG_FACTOR && USE_DIV) {
+            MaskReg pregAll = CreateMask<float, MaskPattern::ALL>();
+            Duplicate(divReg, avgFactor, pregAll);
+        }
 
         uint32_t sreg = rowCount;
         for (uint16_t i = 0; i < loopRows; ++i) {
             pregLoop = UpdateMask<float>(sreg);
             DataCopy(var, src + i * vectorLen);
             if constexpr (NEED_AVG_FACTOR) {
-                Muls(var, var, avgFactor, pregLoop);
+                if constexpr (USE_DIV) {
+                    Div(var, var, divReg, pregLoop);
+                } else {
+                    Muls(var, var, avgFactor, pregLoop);
+                }
             }
             ComputeRstdNewtonRaphsonReg<NEED_MAX>(var, rstd, pregLoop, epsilon);
             DataCopy(dst + i * vectorLen, rstd, pregLoop);
@@ -307,14 +317,14 @@ __aicore__ inline void ComputeRstdNewtonRaphson(__local_mem__ float* src, __loca
     }
 }
 
-template <bool NEED_MAX = true, bool NEED_AVG_FACTOR = false>
+template <bool NEED_MAX = true, bool NEED_AVG_FACTOR = false, bool USE_DIV = false>
 __aicore__ inline void ComputeRstdNewtonRaphson(LocalTensor<float> srcLocal, LocalTensor<float> dstLocal,
                                                 uint32_t rowCount, float epsilon, float avgFactor = 1.0f,
                                                 uint32_t vectorLen = V_LENGTH)
 {
     __local_mem__ float* src = (__local_mem__ float*)srcLocal.GetPhyAddr();
     __local_mem__ float* dst = (__local_mem__ float*)dstLocal.GetPhyAddr();
-    ComputeRstdNewtonRaphson<NEED_MAX, NEED_AVG_FACTOR>(src, dst, rowCount, epsilon, avgFactor, vectorLen);
+    ComputeRstdNewtonRaphson<NEED_MAX, NEED_AVG_FACTOR, USE_DIV>(src, dst, rowCount, epsilon, avgFactor, vectorLen);
 }
 
 /*!

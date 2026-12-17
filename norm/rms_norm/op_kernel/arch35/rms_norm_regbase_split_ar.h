@@ -266,8 +266,8 @@ private:
     __aicore__ inline void ComputeRstdFromSum(LocalTensor<float>& sumLocal)
     {
         LocalTensor<float> rstdLocal = rstdQueue.AllocTensor<float>();
-        NormCommon::ComputeRstdNewtonRaphson<true, true>(sumLocal, rstdLocal, static_cast<uint32_t>(numRow), epsilon,
-                                                         avgFactor, VL_FP32);
+        NormCommon::ComputeRstdNewtonRaphson<true, true, true>(sumLocal, rstdLocal, static_cast<uint32_t>(numRow),
+                                                               epsilon, static_cast<float>(numCol), VL_FP32);
         rstdQueue.EnQue(rstdLocal);
     }
 
