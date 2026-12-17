@@ -266,7 +266,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
   <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>vocabParallelLogits或globalLogitsMax的数据类型不在支持范围内（FLOAT / BFLOAT16），或两者数据类型不一致；target的数据类型不是INT32。</td>
+      <td>vocabParallelLogits或globalLogitsMax的数据类型不在支持范围内（FLOAT / BFLOAT16），或两者数据类型不一致；target的数据类型不是INT32；predictedLogitsOut、sumExpLogitsOut、expLogitsOut的数据类型不是FLOAT，或targetOffsetOut、targetMaskOut的数据类型不是INT32。</td>
   </tr>
   <tr>
       <td rowspan="9">ACLNN_ERR_INNER_TILING_ERROR</td>

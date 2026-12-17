@@ -189,7 +189,7 @@ int CreateOppInGraph(DataType inDtype, std::vector<ge::Tensor>& input, std::vect
     inputs.push_back(placeholder2);
 
     // global_logits_max: float32, shape [N]
-    vector<float> maxHostData = {1.0f, 2.0f, 3.0f, 4.0f};
+    vector<float> maxHostData = {1.5f, 2.5f, 3.5f, 4.5f};
     auto placeholder3 = op::Data("placeholder3").set_attr_index(2);
     TensorDesc placeholder3_desc = TensorDesc(ge::Shape(targetShape), FORMAT_ND, inDtype);
     placeholder3_desc.SetPlacement(ge::kPlacementHost);
