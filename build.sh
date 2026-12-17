@@ -1946,6 +1946,23 @@ build_torch_extension_whl() {
     fi
 }
 
+# 仅有 add_sources() 的独立扩展没有 CANN 算子元数据，直接走 wheel 构建。
+only_pytorch_extensions() {
+  local op
+  local -a selected dirs
+  IFS=';' read -ra selected <<< "$COMPILED_OPS"
+  [[ ${#selected[@]} -gt 0 ]] || return 1
+  for op in "${selected[@]}"; do
+    dirs=("$BASE_PATH"/experimental/*/"$op")
+    if [[ ${#dirs[@]} -ne 1 || ! -f "${dirs[0]}/CMakeLists.txt" ||
+          -d "${dirs[0]}/op_host" || -d "${dirs[0]}/op_kernel" ||
+          -d "${dirs[0]}/op_api" || -d "${dirs[0]}/op_graph" ]] ||
+       ! grep -qE '^[[:space:]]*add_sources[[:space:]]*\(' "${dirs[0]}/CMakeLists.txt"; then
+      return 1
+    fi
+  done
+}
+
 build_pytorch_extension() {
   PE_OPS=""
   for category_dir in "${BASE_PATH}/experimental"/*/; do
@@ -2003,6 +2020,14 @@ main() {
   fi
   assemble_cmake_args
   echo "CMAKE_ARGS: ${CMAKE_ARGS}"
+
+  if [[ "$ENABLE_PACKAGE" == "TRUE" && "$ENABLE_TORCH_EXTENSION" == "TRUE" &&
+        "$ENABLE_TEST" != "TRUE" && "$ENABLE_RUN_EXAMPLE" != "TRUE" &&
+        "$ENABLE_STATIC" != "TRUE" && "$ENABLE_CREATE_LIB" != "TRUE" &&
+        "$CI_MODE" != "TRUE" ]] && only_pytorch_extensions; then
+    build_pytorch_extension
+    return
+  fi
 
   clean_build_binary
   if [[ "$ENABLE_RUN_EXAMPLE" == "TRUE" ]]; then

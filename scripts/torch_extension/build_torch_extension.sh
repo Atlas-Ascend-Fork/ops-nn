@@ -60,12 +60,40 @@ EXPERIMENTAL_TMP_DIR="$SCRIPT_DIR/experimental_tmp"
 ASCEND_OPS_NN_DIR="$SCRIPT_DIR/ascend_ops_nn"
 BUILD_OUT_DIR="$OPS_NN_DIR/build_out"
 
+if [ -n "$SOC_VERSION" ]; then
+  if [ -z "${SOC_TO_ARCH[$SOC_VERSION]+x}" ]; then
+    echo "Warning: soc '$SOC_VERSION' is not supported. Only support: ascend910b, ascend910_93, ascend950, ascend350."
+    exit 0
+  fi
+  echo "NPU_ARCH: $SOC_VERSION"
+else
+  SOC_VERSION="ascend910b"
+fi
+
+# 这些扩展使用 A2/A3 的 PTO 后端或仅在 dav-2201 上实现设备计算。
+extension_supports_arch() {
+  case "$1" in
+    fast_hadamard|fast_hadamard_dynamic_quant|fast_hadamard_quant|layernorm_stride)
+      [[ "$2" == "2201" ]]
+      ;;
+    *) return 0 ;;
+  esac
+}
+
 VALID_OPS=""
 for category_dir in "$EXPERIMENTAL_DIR"/*/; do
   for op_dir in "$category_dir"*/; do
     if [ -f "$op_dir/CMakeLists.txt" ]; then
       if grep -qE "^\s*add_sources\s*\(" "$op_dir/CMakeLists.txt" 2>/dev/null; then
         op_name=$(basename "$op_dir")
+        if ! extension_supports_arch "$op_name" "${SOC_TO_ARCH[$SOC_VERSION]}"; then
+          if [[ ";$COMPILED_OPS;" == *";$op_name;"* ]]; then
+            echo "错误：PyTorch 扩展 $op_name 不支持目标 $SOC_VERSION。" >&2
+            exit 1
+          fi
+          echo "PyTorch 扩展 $op_name 不适用于 $SOC_VERSION，不加入该目标的安装包。"
+          continue
+        fi
         if [ -n "$VALID_OPS" ]; then
           VALID_OPS="$VALID_OPS;$op_name"
         else
@@ -77,7 +105,7 @@ for category_dir in "$EXPERIMENTAL_DIR"/*/; do
 done
 
 if [ -z "$VALID_OPS" ]; then
-  echo "Warning: PyTorch extension ops are not exist, exiting."
+  echo "目标 $SOC_VERSION 没有适用的 PyTorch 扩展。"
   exit 0
 fi
 echo "PyTorch extension ops: $VALID_OPS ==="
@@ -85,15 +113,6 @@ echo "PyTorch extension ops: $VALID_OPS ==="
 echo "THREAD_NUM: $THREAD_NUM"
 export PE_BUILD_JOBS=${THREAD_NUM}
 
-if [ -n "$SOC_VERSION" ]; then
-  if [ -z "${SOC_TO_ARCH[$SOC_VERSION]+x}" ]; then
-    echo "Warning: soc '$SOC_VERSION' is not supported. Only support: ascend910b, ascend910_93, ascend950, ascend350."
-    exit 0
-  fi
-  echo "NPU_ARCH: $SOC_VERSION"
-else
-  SOC_VERSION="ascend910b"
-fi
 PE_COMPILE_ARGS="--npu-arch=dav-${SOC_TO_ARCH[${SOC_VERSION}]}"
 export NPU_ARCH=${SOC_VERSION}
 export PE_COMPILE_ARGS=${PE_COMPILE_ARGS}

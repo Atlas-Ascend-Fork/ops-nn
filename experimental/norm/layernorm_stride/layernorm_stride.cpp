@@ -15,15 +15,14 @@
 #include "torch_npu/csrc/core/npu/NPUStream.h"
 #include "torch_npu/csrc/core/npu/DeviceUtils.h"
 #include "torch_npu/csrc/framework/OpCommand.h"
-
-namespace ascend_ops {
-namespace LayerNormStride {
 #include <iostream>
 #include <stdio.h>
 #include "kernel_operator.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "dtype_convert.h"
 
+namespace ascend_ops {
+namespace LayerNormStride {
 using namespace AscendC;
 
 constexpr int64_t UB_MAX_BYTES = 184 * 1024;

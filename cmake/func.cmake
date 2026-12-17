@@ -1748,6 +1748,8 @@ macro(add_sources)
     # set target name
     set(TARGET_NAME ${OP_NAME}_obj)
     add_library(${TARGET_NAME} OBJECT ${SOURCE_FILES})
+    # 源文件以 -xasc 编译，避免设备侧包含旧版 x86 libstdc++ 的 __float128 扩展。
+    set_target_properties(${TARGET_NAME} PROPERTIES CXX_EXTENSIONS OFF)
     target_compile_options(${TARGET_NAME} PRIVATE ${COMPILE_OPTIONS})
     target_include_directories(${TARGET_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${INCLUDE_DIRECTORIES})
 

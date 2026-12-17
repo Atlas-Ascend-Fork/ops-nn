@@ -27,13 +27,14 @@ run_build_command() {
 
 execute_run_file() {
     local pkg_type=$1
+    local install_path=${2:-/tmp}
     local run_files=(./build_out/*.run)
     if [ ! -f "${run_files[0]}" ];then
         echo "no run pkg found"
         return 1
     fi
     chmod +x "${run_files[0]}"
-    cmd=""${run_files[0]}" --install-path="/tmp""
+    cmd=""${run_files[0]}" --install-path="$install_path""
     if [ $pkg_type == "builtin" ];then
         cmd+=" --full"
     else
@@ -366,7 +367,10 @@ a5_soc="ascend950"
 if [[ "$build_all_exp" = "true" && "$force_jit" = "false" ]]; then
     build_args=(bash build.sh --pkg --experimental --jit --soc="$a5_soc" "$THREAD_NUM" --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}" --no_force)
     run_build_command "${build_args[@]}"
-    execute_run_file "custom"
+    # 未指定 --ops 或 --vendor_name 时生成整包，单独安装以免与后续常规整包冲突。
+    exp_install_dir=$(mktemp -d /tmp/ops-nn-exp.XXXXXXXX) || exit 1
+    trap 'rm -rf "$exp_install_dir"' EXIT
+    execute_run_file "builtin" "$exp_install_dir" || exit 1
 elif [[ ${#experimental_ops_name[@]} -gt 0 && "$force_jit" = "false" ]]; then
     experimental_ops_str=$(IFS=,; echo "${experimental_ops_name[*]}")
     build_args=(bash build.sh --pkg --experimental --ops="$experimental_ops_str" --soc="$a5_soc" "$THREAD_NUM" --cann_3rd_lib_path="${ASCEND_3RD_LIB_PATH}" --no_force)
