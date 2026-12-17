@@ -542,7 +542,7 @@ install_pkg_config() {
 }
 
 install_googletest() {
-    # Recommended googletest version: release-1.11.0
+    # Minimum required googletest version: 1.11.0; recommended: 1.14.0
     echo -e "\n==== Checking googletest ===="
     local req_ver="1.11.0"
     local curr_ver=""
@@ -577,8 +577,8 @@ install_googletest() {
                 # Check directory again
                 if [ ! -d "$gtest_src_dir" ]; then
                     echo "Still cannot find $gtest_src_dir, please install manually:"
-                    echo "1. Download source: wget https://github.com/google/googletest/archive/refs/tags/release-1.11.0.tar.gz"
-                    echo "2. Extract and compile: tar -zxf release-1.11.0.tar.gz && cd googletest-release-1.11.0 && cmake . && make && sudo make install"
+                    echo "1. Download source: wget https://cann-3rd.obs.cn-north-4.myhuaweicloud.com/googletest/googletest-1.14.0.tar.gz"
+                    echo "2. Extract and compile: tar -zxf googletest-1.14.0.tar.gz && cd googletest-1.14.0 && cmake . && make && sudo make install"
                     exit 1
                 fi
             fi
