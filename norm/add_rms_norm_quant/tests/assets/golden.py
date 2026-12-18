@@ -27,9 +27,19 @@ from en_dtypes import hifloat8
 __spec__ = {
     "add_rms_norm_quant": "AddRmsNormQuantTestSpec",
     "aclnnAddRmsNormQuant": "AclnnAddRmsNormQuantTestSpec",
+    "torch_npu.npu_add_rms_norm_quant": "TorchAddRmsNormQuantTestSpec",
 }
 
 _DST_TYPES = {2: "int8", 34: "hifloat8", 35: "float8_e5m2", 36: "float8_e4m3fn"}
+# torch_npu.npu_add_rms_norm_quant uses the public torch ScalarType enum values
+# (None/1=int8, 290=hifloat8, 291=float8_e5m2, 292=float8_e4m3fn) instead of the
+# kernel dst_type codes above.
+_TORCH_DST_TYPES = {
+    1: "int8",
+    290: "hifloat8",
+    291: "float8_e5m2",
+    292: "float8_e4m3fn",
+}
 _NUMPY_TYPES = {
     "int8": np.int8,
     "hifloat8": hifloat8,
@@ -114,8 +124,12 @@ def _quant_dtype(
         name = _dtype_name(cand)
         if name in _NUMPY_TYPES:
             return name
-    if dst_type is not None and int(dst_type) in _DST_TYPES:
-        return _DST_TYPES[int(dst_type)]
+    if dst_type is not None:
+        code = int(dst_type)
+        if code in _DST_TYPES:
+            return _DST_TYPES[code]
+        if code in _TORCH_DST_TYPES:
+            return _TORCH_DST_TYPES[code]
     raise ValueError(
         f"Unsupported quantized output dtype: candidates={candidates!r}, dst_type={dst_type!r}"
     )
@@ -382,6 +396,43 @@ def aclnn_add_rms_norm_quant(
     )
 
 
+def torch_npu_add_rms_norm_quant(
+    x1,
+    x2,
+    gamma,
+    scales1,
+    zero_points1=None,
+    beta=None,
+    scales2=None,
+    zero_points2=None,
+    axis=-1,
+    epsilon=1e-6,
+    div_mode=True,
+    dst_type=None,
+    **kwargs,
+):
+    dtype = _quant_dtype(
+        dst_type=dst_type if dst_type is not None else 1,
+        output_dtypes=kwargs.get("output_dtypes"),
+        tensor_dtypes=kwargs.get("tensor_dtypes"),
+        original_output_dtypes=kwargs.get("original_output_dtypes"),
+        original_tensor_dtypes=kwargs.get("original_tensor_dtypes"),
+    )
+    return _numpy_reference(
+        x1,
+        x2,
+        gamma,
+        scales1,
+        scales2,
+        zero_points1,
+        zero_points2,
+        beta,
+        epsilon,
+        div_mode,
+        dtype,
+    )
+
+
 class TorchNativeReference:
     def __call__(
         self,
@@ -481,6 +532,45 @@ class TorchAclnnReference:
         )
 
 
+class TorchNpuAddRmsNormQuantReference:
+    def __call__(
+        self,
+        x1,
+        x2,
+        gamma,
+        scales1,
+        zero_points1=None,
+        beta=None,
+        scales2=None,
+        zero_points2=None,
+        axis=-1,
+        epsilon=1e-6,
+        div_mode=True,
+        dst_type=None,
+        **kwargs,
+    ):
+        dtype = _quant_dtype(
+            dst_type=dst_type if dst_type is not None else 1,
+            output_dtypes=kwargs.get("output_dtypes"),
+            tensor_dtypes=kwargs.get("tensor_dtypes"),
+            original_output_dtypes=kwargs.get("original_output_dtypes"),
+            original_tensor_dtypes=kwargs.get("original_tensor_dtypes"),
+        )
+        return _torch_reference(
+            x1,
+            x2,
+            gamma,
+            scales1,
+            scales2,
+            zero_points1,
+            zero_points2,
+            beta,
+            epsilon,
+            div_mode,
+            dtype,
+        )
+
+
 class AddRmsNormQuantTestSpec:
     golden = staticmethod(add_rms_norm_quant)
     third_party = {"torch": TorchNativeReference}
@@ -491,3 +581,38 @@ class AclnnAddRmsNormQuantTestSpec:
     golden = staticmethod(aclnn_add_rms_norm_quant)
     third_party = {"torch": TorchAclnnReference}
     tolerance = _TOLERANCE
+
+
+def _torch_npu_hifloat8_pre_compare(y1, y2, x, g_y1, g_y2, g_x):
+    """Reinterpret torch_npu's uint8 carrier back to the golden's hifloat8 dtype.
+
+    torch_npu exposes hifloat8 outputs as torch.uint8 (1-byte storage), while the
+    golden produces en_dtypes hifloat8. Without realignment TTK routes uint8 to
+    binary_equal and rejects the cross-dtype pair. The bit patterns are identical
+    (verified on-device), so a zero-copy view makes both sides comparable.
+    """
+
+    def _reinterpret(output, golden):
+        if output is None or golden is None:
+            return output
+        out_dtype = _dtype_name(getattr(output, "dtype", None))
+        gold_dtype = _dtype_name(getattr(golden, "dtype", None))
+        if out_dtype == "uint8" and "hifloat8" in gold_dtype:
+            return _numpy(output).view(golden.dtype)
+        return output
+
+    return [
+        _reinterpret(y1, g_y1),
+        _reinterpret(y2, g_y2),
+        x,
+        g_y1,
+        g_y2,
+        g_x,
+    ]
+
+
+class TorchAddRmsNormQuantTestSpec:
+    golden = staticmethod(torch_npu_add_rms_norm_quant)
+    third_party = {"torch": TorchNpuAddRmsNormQuantReference}
+    tolerance = _TOLERANCE
+    pre_compare = staticmethod(_torch_npu_hifloat8_pre_compare)

@@ -128,12 +128,32 @@ def _batch_norm_core(
     """
     calc_dtype = _compute_dtype(x.dtype, promote)
     x_c = x.to(calc_dtype)
-    weight_c = weight.to(calc_dtype)
-    bias_c = bias.to(calc_dtype)
-    running_mean_c = running_mean.to(calc_dtype).clone()
-    running_var_c = running_var.to(calc_dtype).clone()
+    weight_c = weight.to(calc_dtype) if weight is not None else None
+    bias_c = bias.to(calc_dtype) if bias is not None else None
 
     x_nchw = _to_nchw(x_c, data_format)
+    c_dim = x_nchw.shape[1]
+    # aclnnBatchNorm 对可选入参 null 的默认值（对齐 PrepareDefaultParams）：
+    # weight → 1、bias → 0、runningMean → 0、runningVar → 1。
+    running_mean_c = (
+        running_mean.to(calc_dtype).clone()
+        if running_mean is not None
+        else torch.zeros(c_dim, dtype=calc_dtype)
+    )
+    running_var_c = (
+        running_var.to(calc_dtype).clone()
+        if running_var is not None
+        else torch.ones(c_dim, dtype=calc_dtype)
+    )
+
+    if x_nchw.numel() == 0:
+        # 空输入（N=0）：native_batch_norm 不支持空张量，按 aclnnBatchNorm 空语义
+        # （HandleBatchNormEmptyTensor）返回空 y、saveMean=0、saveInvstd=NaN。
+        y = torch.empty_like(x_c)
+        save_mean = torch.zeros(c_dim, dtype=calc_dtype)
+        save_invstd = torch.full((c_dim,), float("nan"), dtype=calc_dtype)
+        return y, running_mean_c, running_var_c, save_mean, save_invstd
+
     res = torch.ops.aten.native_batch_norm(
         input=x_nchw,
         weight=weight_c,
@@ -190,17 +210,14 @@ def batch_norm_v3_golden(
         short_soc,
     )
 
-    c_numel = _to_nchw(x_t, data_format).shape[1] if x_t.dim() >= 2 else x_t.numel()
+    # 推理（is_training=False）：kernel 不写 save_mean/save_rstd（无用输出），
+    # native_batch_norm 亦返回空张量，此处返回 None 让 TTK 跳过比对（SUPPRESSED）。
     outputs = [
         _torch_to_numpy(y, x.dtype),
         _torch_to_numpy(rmean, running_mean.dtype),
         _torch_to_numpy(rvar, running_var.dtype),
-        _torch_to_numpy(save_mean, np.float32)
-        if save_mean is not None
-        else np.zeros((c_numel,), np.float32),
-        _torch_to_numpy(save_invstd, np.float32)
-        if save_invstd is not None
-        else np.zeros((c_numel,), np.float32),
+        _torch_to_numpy(save_mean, np.float32) if save_mean is not None else None,
+        _torch_to_numpy(save_invstd, np.float32) if save_invstd is not None else None,
     ]
     return outputs
 
@@ -320,19 +337,14 @@ class BatchNormV3XpuRef:
             kwargs.get("short_soc_version"),
             promote=False,
         )
-        if save_mean is None:
-            # 推理（is_training=False）：native_batch_norm 的 save_mean/save_invstd
-            # 为空张量，与 kernel golden 一样按通道数补零，保持 5 输出形态，
-            # 不能像 aclnn/e2e 三方那样退化为 1 输出早返回。
-            c_numel = _to_nchw(x, data_format).shape[1] if x.dim() >= 2 else x.numel()
-            save_mean = torch.zeros(c_numel, dtype=torch.float32, device=x.device)
-            save_invstd = torch.zeros(c_numel, dtype=torch.float32, device=x.device)
+        # 推理（is_training=False）：kernel golden 对该 slot 返回 None 让 TTK 判
+        # SUPPRESSED 跳过比对；在此保持一致，返回 5 元素但第 4/5 位为 None。
         return [
             y.to(x.dtype),
             rmean.to(running_mean.dtype),
             rvar.to(running_var.dtype),
-            save_mean.float(),
-            save_invstd.float(),
+            save_mean.float() if save_mean is not None else None,
+            save_invstd.float() if save_invstd is not None else None,
         ]
 
 
