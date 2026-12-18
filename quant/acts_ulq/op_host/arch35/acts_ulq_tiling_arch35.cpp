@@ -282,13 +282,13 @@ private:
     {
         auto* td = ctx_->GetTilingData<ActsULQTilingData>();
         OP_CHECK_NULL_WITH_CONTEXT(ctx_, td);
-        td->totalElements = static_cast<uint32_t>(totalElements_);
+        td->totalElements = totalElements_;
         td->fixedMin = fixedMin_;
         td->numBits = 8U;
         td->tileLength = static_cast<uint32_t>(plan.tileLength);
         td->tileTail = static_cast<uint32_t>(plan.tileTail);
-        td->tileCount = static_cast<uint32_t>(plan.tileCount);
-        td->tilesPerCore = static_cast<uint32_t>(plan.tilesPerCore);
+        td->tileCount = plan.tileCount;
+        td->tilesPerCore = plan.tilesPerCore;
         td->coresTail = static_cast<uint32_t>(plan.coresTail);
         td->usedCoreNum = static_cast<uint32_t>(plan.usedCore);
         return ge::GRAPH_SUCCESS;

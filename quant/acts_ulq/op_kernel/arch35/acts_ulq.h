@@ -318,7 +318,7 @@ public:
     __aicore__ inline void Process()
     {
         uint32_t blockIdx = static_cast<uint32_t>(AscendC::GetBlockIdx());
-        uint32_t start = 0, cnt = 0;
+        uint64_t start = 0, cnt = 0;
         if (blockIdx < td_->coresTail) {
             start = blockIdx * (td_->tilesPerCore + 1);
             cnt = td_->tilesPerCore + 1;
@@ -337,10 +337,10 @@ public:
 
         // 半区粒度：halfL = tileLength/2（tileLength 恒 128 对齐 → halfL 64 对齐 ≥ VL）
         const uint32_t halfL = td_->tileLength / 2U;
-        for (uint32_t t = 0; t < cnt; ++t) {
-            uint32_t tileIdx = start + t;
+        for (uint64_t t = 0; t < cnt; ++t) {
+            const uint64_t tileIdx = start + t;
             uint32_t elems = (tileIdx == td_->tileCount - 1) ? td_->tileTail : td_->tileLength;
-            uint64_t offset = (uint64_t)tileIdx * td_->tileLength;
+            const uint64_t offset = tileIdx * td_->tileLength;
             ext.blockLen = elems * sizeof(T);
 
             AscendC::LocalTensor<T> xIn = xQue_.template AllocTensor<T>();
