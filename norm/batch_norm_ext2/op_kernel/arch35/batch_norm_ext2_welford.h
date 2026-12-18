@@ -1853,7 +1853,7 @@ private:
                                                         reduceScale0, cnt, tailCnt, eps);
             return;
         }
-        if (tailSize <= dichotomyAddReminderRoundUp) {
+        if (tailSize < dichotomyAddReminderRoundUp || tailSize == dichotomyAddReminder) {
             VFWelfordParallelFinalizeNonAlignSituation2(meanLocal, rstdLocal, varLocal, unbiasedVarLocal, tmpMeanLocal,
                                                         tmpVarLocal, dichotomyAddLocal, reduceCount, dichotomyAddPower,
                                                         dichotomyAddK, dichotomyAddLastNum, offset, tailSize,
