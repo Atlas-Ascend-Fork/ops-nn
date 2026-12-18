@@ -29,6 +29,11 @@ TILING_DATA_FIELD_DEF(uint64_t, taskSingle); // 单个核心需要处理的任�
 
 TILING_DATA_FIELD_DEF(uint32_t, taskSize); // 按照fp32算，单个任务块能容纳（处理）的元素数量
 TILING_DATA_FIELD_DEF(uint32_t, tailSize); // 单个门行尾任务块的元素数量
+
+// 以下字段仅 DAV_3510 多行整 tile 路径使用(追加在 tailSize 之后, 原字段偏移不变); 原路径下全为 0
+TILING_DATA_FIELD_DEF(uint32_t, tileRows);     // 一个 tile 的整行数
+TILING_DATA_FIELD_DEF(uint32_t, multiRowMode); // 1 = 多行整 tile 路径, 0 = 原 kernel
+TILING_DATA_FIELD_DEF(uint32_t, usedCores);    // 多行路径的 blockDim
 END_TILING_DATA_DEF;
 REGISTER_TILING_DATA_CLASS(ThnnFusedLstmCell, ThnnFusedLstmCellTilingData);
 

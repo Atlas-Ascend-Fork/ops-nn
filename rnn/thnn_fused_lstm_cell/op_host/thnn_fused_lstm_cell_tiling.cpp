@@ -19,6 +19,7 @@
 #include "tiling/tiling_api.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "error_util.h"
+#include "arch35/thnn_fused_lstm_cell_tiling_multirow.h"
 #include <limits>
 #include <string>
 #include <vector>
@@ -219,7 +220,8 @@ void PrintTilingData(const gert::TilingContext* context, const ThnnFusedLstmCell
     OP_LOGD(context->GetNodeName(), "End PrintTilingData()");
 }
 
-void SetTilingData(const ThnnFusedLstmCellTilingInfo& info, ThnnFusedLstmCellTilingData* tiling)
+void SetTilingData(const ThnnFusedLstmCellTilingInfo& info, const ThnnFusedLstmCellMultiRowNS::MultiRowTiling& multiRow,
+                   ThnnFusedLstmCellTilingData* tiling)
 {
     tiling->set_B(info.B);
     tiling->set_H(info.H);
@@ -229,6 +231,10 @@ void SetTilingData(const ThnnFusedLstmCellTilingInfo& info, ThnnFusedLstmCellTil
     tiling->set_taskSingle(info.taskSingle);
     tiling->set_taskSize(info.taskSize);
     tiling->set_tailSize(info.tailSize);
+    // DAV_3510 多行整 tile 路径的追加字段(原路径下全为 0)
+    tiling->set_tileRows(multiRow.tileRows);
+    tiling->set_multiRowMode(multiRow.multiRowMode);
+    tiling->set_usedCores(multiRow.usedCores);
 }
 
 ge::graphStatus ThnnFusedLstmCellTilingFunc(gert::TilingContext* context)
@@ -248,12 +254,20 @@ ge::graphStatus ThnnFusedLstmCellTilingFunc(gert::TilingContext* context)
     if (FillTilingInfo(context, &info) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
+    // DAV_3510 且 H <= planeElems 时启用多行整 tile 路径; 其余 SoC 与宽行保持原 kernel 与原 tiling 字段.
+    // SoC 版本取自 tiling 上下文的平台信息(GetInfo 已校验非空)
+    platform_ascendc::PlatformAscendC ascendcPlatform(context->GetPlatformInfo());
+    ThnnFusedLstmCellMultiRowNS::MultiRowTiling multiRow{};
+    if (ThnnFusedLstmCellMultiRowNS::FillMultiRowTiling(context, ascendcPlatform.GetSocVersion(), info.B, info.H,
+                                                        info.ubByteSize, info.aivNum, multiRow) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     // 参数打印
     PrintTilingData(context, info);
     // 参数填充
-    SetTilingData(info, &tiling);
+    SetTilingData(info, multiRow, &tiling);
     // tiling设定
-    context->SetBlockDim(info.aivNum);
+    context->SetBlockDim(multiRow.multiRowMode != 0U ? multiRow.usedCores : info.aivNum);
     tiling.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
     context->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
     // 设置workspace大小。未使用用户workspace

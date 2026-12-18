@@ -18,6 +18,7 @@
 #include <iostream>
 #include <string>
 #include <cstdint>
+#include <cstring>
 #include <cmath>
 #include "gtest/gtest.h"
 #include "tikicpulib.h"
@@ -38,7 +39,7 @@ protected:
 
 template <typename T>
 void TestThnnFusedLstmCellKernel(uint64_t batchSize, uint64_t hiddenSize, uint64_t workspaceSize, uint64_t blockDim,
-                                 uint64_t tilingKey)
+                                 uint64_t tilingKey, uint64_t multiRowMode = 0, uint64_t tileRows = 0)
 {
     size_t inithBits = batchSize * hiddenSize * sizeof(T);
     size_t gatesBits = 4 * hiddenSize * batchSize * sizeof(T);
@@ -57,6 +58,8 @@ void TestThnnFusedLstmCellKernel(uint64_t batchSize, uint64_t hiddenSize, uint64
 
     uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(workspaceSize);
     uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tilingDataSize);
+    // tiling 缓冲整体清零: 用例只显式填写原有字段和本用例用到的追加字段, 其余追加字段不得读取未初始化内存
+    std::memset(tiling, 0, tilingDataSize);
 
     T one = 1.0;
     for (size_t idx = 0; idx < inithBits; idx += sizeof(T)) {
@@ -97,6 +100,10 @@ void TestThnnFusedLstmCellKernel(uint64_t batchSize, uint64_t hiddenSize, uint64
     tilingDatafromBin->taskSingle = (tilingDatafromBin->taskTotal + blockDim - 1) / blockDim;
     tilingDatafromBin->taskSize = taskSize;
     tilingDatafromBin->tailSize = tailSize;
+    // DAV_3510 多行整 tile 路径: multiRowMode=1 时 blockDim 即 usedCores(与 host 的 SetBlockDim 一致)
+    tilingDatafromBin->tileRows = tileRows;
+    tilingDatafromBin->multiRowMode = multiRowMode;
+    tilingDatafromBin->usedCores = multiRowMode != 0U ? blockDim : 0U;
 
     ICPU_SET_TILING_KEY(tilingKey);
     ICPU_RUN_KF(thnn_fused_lstm_cell, blockDim, inputGates, hiddenGates, cx, inputBias, hiddenBias, hy, cy, storage,
@@ -139,4 +146,15 @@ TEST_F(ThnnFusedLstmCellKernel, thnn_fused_lstm_cell_case_float_0)
     uint64_t blockDim = 1;
     uint64_t tilingKey = 0;
     TestThnnFusedLstmCellKernel<float>(1, 8, workspaceSize, blockDim, tilingKey);
+}
+
+// 多行整 tile 路径的用例默认不执行: 该路径依赖 DAV_3510 的向量指令, 主机模拟器目前无法正确模拟(基线 kernel 的用例在
+// ascend950pr_9599 模拟器上同样会中止), 精度由上板测试覆盖; 模拟器支持后去掉 DISABLED_ 前缀即可启用
+TEST_F(ThnnFusedLstmCellKernel, DISABLED_thnn_fused_lstm_cell_case_float_multirow)
+{
+    // DAV_3510 多行整 tile 路径: 3 个核各处理至多 4 行, 每个 tile 2 整行(末核为尾 tile); 其他 SoC 上仍走原 kernel
+    uint64_t workspaceSize = 0;
+    uint64_t blockDim = 3;
+    uint64_t tilingKey = 0;
+    TestThnnFusedLstmCellKernel<float>(10, 8, workspaceSize, blockDim, tilingKey, 1, 2);
 }

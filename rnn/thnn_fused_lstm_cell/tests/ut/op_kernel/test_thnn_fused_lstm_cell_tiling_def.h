@@ -20,6 +20,7 @@
 
 struct ThnnFusedLstmCellTilingDataTest {
     // 与生产ThnnFusedLstmCellTilingData ABI一致: 6×uint64 + 2×uint32(56B, taskSize@偏移48, tailSize@偏移52)
+    // + DAV_3510 多行整 tile 路径追加的 3 个字段(3×uint32, tileRows@偏移56)
     uint64_t B = 0;
     uint64_t H = 0;
     uint64_t BH = 0;
@@ -28,6 +29,9 @@ struct ThnnFusedLstmCellTilingDataTest {
     uint64_t taskSingle = 0;
     uint32_t taskSize = 0;
     uint32_t tailSize = 0;
+    uint32_t tileRows = 0;
+    uint32_t multiRowMode = 0;
+    uint32_t usedCores = 0;
 };
 
 inline void InitThnnFusedLstmCellTilingDataTest(uint8_t* tiling, ThnnFusedLstmCellTilingDataTest* data)

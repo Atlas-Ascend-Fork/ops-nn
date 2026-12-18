@@ -13,9 +13,15 @@
  * \brief
  */
 #include "thnn_fused_lstm_cell.h"
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
+#include "arch35/thnn_fused_lstm_cell_multirow.h"
+#endif
 #include "kernel_operator.h"
 using namespace AscendC;
 using namespace ThnnFusedLstmCellNS;
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
+using MultiRowNameSpace::ThnnFusedLstmCellMultiRow;
+#endif
 
 extern "C" __global__ __aicore__ void thnn_fused_lstm_cell(GM_ADDR inputGates, GM_ADDR hiddenGates, GM_ADDR cx,
                                                            GM_ADDR inputBias, GM_ADDR hiddenBias, GM_ADDR hy,
@@ -23,6 +29,15 @@ extern "C" __global__ __aicore__ void thnn_fused_lstm_cell(GM_ADDR inputGates, G
                                                            GM_ADDR tiling)
 {
     GET_TILING_DATA(tilingData, tiling);
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
+    if (tilingData.multiRowMode != 0U) {
+        // DAV_3510 且 H <= planeElems: 多行整 tile 路径; 其余情形走原 kernel
+        ThnnFusedLstmCellMultiRow<DTYPE_HY> opMultiRow(tilingData);
+        opMultiRow.Init(inputGates, hiddenGates, cx, inputBias, hiddenBias, hy, cy, storage);
+        opMultiRow.Process();
+        return;
+    }
+#endif
     ThnnFusedLstmCell<DTYPE_HY> op(tilingData);
     op.Init(inputGates, hiddenGates, cx, inputBias, hiddenBias, hy, cy, storage);
     op.Process();
