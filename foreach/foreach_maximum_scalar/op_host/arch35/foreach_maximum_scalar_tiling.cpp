@@ -35,6 +35,7 @@ constexpr uint32_t DCACHE_SIZE = 128 * 1024;
 constexpr int64_t MIN_PER_CORE = 1024;
 constexpr int32_t MAX_TENSOR_NUM = 256;
 constexpr size_t MAX_DIMS = 8;
+constexpr size_t WORKSPACE_ALIGN = 128U;
 
 struct ForeachMaximumScalarCompileInfo {};
 
@@ -203,13 +204,16 @@ static ge::graphStatus ForeachMaximumScalarTilingFunc(gert::TilingContext* conte
         tiling->needCoreNum = static_cast<int32_t>(needCoreNum);
         context->SetBlockDim(static_cast<uint32_t>(needCoreNum));
     }
-    // 6. Set workspace：仅保留库 API 系统区，计数直接读取结构化 tiling。
+    // 6. Set workspace：系统区 + 静态 CONST_TILING 路径使用的 GM tiling 副本。
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
     uint64_t sysWS = ascendcPlatform.GetLibApiWorkSpaceSize();
+    const size_t userWS = (tensorNum * sizeof(int64_t) + WORKSPACE_ALIGN - 1U) / WORKSPACE_ALIGN * WORKSPACE_ALIGN;
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
     OP_CHECK_IF(currentWorkspace == nullptr, ReportTilingError(context, "Workspace size buffer is missing"),
                 return ge::GRAPH_FAILED);
-    currentWorkspace[0] = static_cast<size_t>(sysWS);
+    currentWorkspace[0] = userWS + static_cast<size_t>(sysWS);
+    // 静态路径在 GM 计数副本发布后使用 SyncAll，需要所有核同时启动。
+    context->SetScheduleMode(1);
 
     // 7. Set local memory size
     const auto ubBytes = static_cast<uint32_t>(ubSize - DCACHE_SIZE);

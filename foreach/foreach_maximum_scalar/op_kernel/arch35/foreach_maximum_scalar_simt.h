@@ -23,6 +23,7 @@
 #include "simt_api/math_functions.h"
 #include "simt_api/asc_simt.h"
 #include "simt_api/common_functions.h"
+#include "simt_api/device_sync_functions.h"
 #include "foreach_maximum_scalar_tiling_data.h"
 #include "foreach_maximum_scalar_tiling_key.h"
 
@@ -98,16 +99,15 @@ __simt_callee__ inline int32_t SimtMaximum(int32_t a, int32_t b) { return (a >= 
  */
 template <typename T, typename S>
 __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpForeachMaximumScalarTensorSimt(
-    int32_t tensorCount, GM_ADDR tiling, GM_ADDR xList, GM_ADDR yList, S scalarVal)
+    int32_t tensorCount, int64_t countsAddr, GM_ADDR xList, GM_ADDR yList, S scalarVal)
 {
     using C = typename ComputeType<T>::type;
     const int64_t firstTensor = static_cast<int64_t>(blockIdx.x) * static_cast<int64_t>(blockDim.x) +
                                 static_cast<int64_t>(threadIdx.x);
     const int64_t tensorStride = static_cast<int64_t>(blockDim.x) * static_cast<int64_t>(gridDim.x);
-    __gm__ const ForeachMaximumScalarTilingData*
-        counts = reinterpret_cast<__gm__ const ForeachMaximumScalarTilingData*>(tiling);
+    __gm__ const int64_t* counts = reinterpret_cast<__gm__ const int64_t*>(countsAddr);
     for (int64_t tensorId = firstTensor; tensorId < static_cast<int64_t>(tensorCount); tensorId += tensorStride) {
-        const int64_t count = counts->tensorElements[tensorId];
+        const int64_t count = counts[tensorId];
         if (count <= 0 || count > THREAD_PER_TENSOR_MAX_ELEMENTS) {
             continue;
         }
@@ -148,7 +148,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachMaximumScal
  * thread-per-tensor VF (C API), then per-tensor VF for large tensors only.
  */
 template <typename T, typename S>
-__aicore__ inline void Process(GM_ADDR x, GM_ADDR scalar, GM_ADDR y, GM_ADDR tiling,
+__aicore__ inline void Process(GM_ADDR x, GM_ADDR scalar, GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling,
                                const ForeachMaximumScalarTilingData* tilingGm)
 {
     __gm__ S* scalarGm = reinterpret_cast<__gm__ S*>(scalar);
@@ -165,13 +165,35 @@ __aicore__ inline void Process(GM_ADDR x, GM_ADDR scalar, GM_ADDR y, GM_ADDR til
             break;
         }
     }
-    bool useSmallTensorVf = anySmall && tiling != nullptr;
+    int64_t smallTensorCounts = 0;
+    if (tiling != nullptr) {
+        // 直接取结构体字段地址，避免在调用方维护硬编码偏移。
+        const __gm__ ForeachMaximumScalarTilingData*
+            runtimeTiling = reinterpret_cast<__gm__ const ForeachMaximumScalarTilingData*>(tiling);
+        smallTensorCounts = reinterpret_cast<int64_t>(runtimeTiling->tensorElements);
+    }
 #ifdef CONST_TILING
-    // 静态编译路径不把 GM tiling 当作运行时数据源，回退到本地计数驱动的逐张量 VF。
-    useSmallTensorVf = false;
+    // 静态编译的 tiling 是编译期常量，不作为 GM 地址使用。
+    smallTensorCounts = 0;
 #endif
-    if (useSmallTensorVf) {
-        asc_vf_call<OpForeachMaximumScalarTensorSimt<T, S>>(dim3(THREAD_NUM), tensorCount, tiling, x, y, scalarVal);
+    // tiling 为空的静态路径从本地计数复制 GM 副本，供单次 VF 使用。
+    if (anySmall && smallTensorCounts == 0 && workspace != nullptr) {
+        __gm__ int64_t* workspaceCounts = reinterpret_cast<__gm__ int64_t*>(AscendC::GetUserWorkspace(workspace));
+        for (int32_t i = 0; i < tensorCount; i++) {
+            workspaceCounts[i] = tilingGm->tensorElements[i];
+        }
+        // Scalar 写入先发布到 GM，再交给 SIMT VF 读取，与 foreach_sub_list 保持一致。
+        AscendC::GlobalTensor<int64_t> workspaceGm;
+        workspaceGm.SetGlobalBuffer(workspaceCounts, tensorCount);
+        AscendC::DataCacheCleanAndInvalid<int64_t, AscendC::CacheLine::ENTIRE_DATA_CACHE,
+                                          AscendC::DcciDst::CACHELINE_OUT>(workspaceGm);
+        smallTensorCounts = reinterpret_cast<int64_t>(workspaceCounts);
+        // DCCI 发布 GM 计数后，再完成跨核执行同步。
+        AscendC::SyncAll();
+    }
+    if (anySmall && smallTensorCounts != 0) {
+        asc_vf_call<OpForeachMaximumScalarTensorSimt<T, S>>(dim3(THREAD_NUM), tensorCount, smallTensorCounts, x, y,
+                                                            scalarVal);
     } else if (anySmall) {
         for (int32_t tensorId = 0; tensorId < tensorCount; tensorId++) {
             const int64_t count = tilingGm->tensorElements[tensorId];
