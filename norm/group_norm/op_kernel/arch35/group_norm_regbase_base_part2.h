@@ -206,7 +206,7 @@ __aicore__ inline void VFWelfordParallelFinalizeNonAlign(
                                                     dichotomyAddLastNum, offset, tailSize, reduceScale, cnt, eps);
         return;
     }
-    if (tailSize <= dichotomyAddReminderRoundUp) {
+    if (tailSize < dichotomyAddReminderRoundUp) {
         VFWelfordParallelFinalizeNonAlignSituation2(meanLocal, rstdLocal, varianceOutLocal, tmpMeanLocal, tmpVarLocal,
                                                     dichotomyAddLocal, reduceCount, dichotomyAddPower, dichotomyAddK,
                                                     dichotomyAddLastNum, offset, tailSize, reduceScale, cnt, eps);
