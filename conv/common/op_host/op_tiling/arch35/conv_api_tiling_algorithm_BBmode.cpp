@@ -622,6 +622,13 @@ void ConvTilingAlgorithmBBmode::TryOptimizeL0MNTile()
             basicBlockInfoPtr->nCut = static_cast<uint32_t>(CeilDiv(singleCo, tN));
             this->dbValue.pbAL0 = result.pbAL0;
             this->dbValue.pbBL0 = result.pbBL0;
+            if (basicBlockInfoPtr->nTile < tilingIns_->l1TilingInfo.nBL1) {
+                if (this->dbValue.pbAL0 == DOUBLE_BUFFER_NUM && this->dbValue.pbBL0 == SINGLE_BUFFER_NUM) {
+                    tilingIns_->l1TilingInfo.iterateMNOrder = IterateMNOrder::ITER_M_FST;
+                } else if (this->dbValue.pbAL0 == SINGLE_BUFFER_NUM && this->dbValue.pbBL0 == DOUBLE_BUFFER_NUM) {
+                    tilingIns_->l1TilingInfo.iterateMNOrder = IterateMNOrder::ITER_N_FST;
+                }
+            }
             return;
         }
     }
@@ -641,9 +648,11 @@ bool ConvTilingAlgorithmBBmode::EvalL0MNTileCandidate(uint64_t tryMTile, uint64_
     uint64_t singleCo = static_cast<uint64_t>(tilingIns_->shapeInfo.singleCo);
     bool al0SingleBufferOk = !tilingIns_->enableInnerBatch ||
                              tilingIns_->innerBatch >= static_cast<uint64_t>(tilingIns_->shapeInfo.singleBatch);
+    bool nL0Split = (tryNTile < tilingIns_->l1TilingInfo.nBL1);
     result.pbAL0 = (kFullLoadFlag && singleM <= tryMTile && al0SingleBufferOk) ? SINGLE_BUFFER_NUM :
                                                                                  this->dbValue.pbAL0;
-    result.pbBL0 = (kFullLoadFlag && singleCo <= tryNTile) ? SINGLE_BUFFER_NUM : this->dbValue.pbBL0;
+    result.pbBL0 = (kFullLoadFlag && singleCo <= tryNTile) ? SINGLE_BUFFER_NUM :
+                                                             (nL0Split ? DOUBLE_BUFFER_NUM : this->dbValue.pbBL0);
     uint64_t mL0Align = AlignB(tryMTile, m0);
     uint64_t nL0Align = AlignB(tryNTile, n0);
     uint64_t madDTypeSize = DTYPE_SIZE_TAB.at(tilingIns_->cubeInfo.madType);

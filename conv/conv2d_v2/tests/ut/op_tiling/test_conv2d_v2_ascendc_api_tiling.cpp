@@ -2509,3 +2509,70 @@ TEST_F(TestConv2dTiling, test_check_format_unsupported_combo)
     testTiling.descInfo.weightType.format = ConvFormat::HWCN;
     EXPECT_FALSE(testTiling.CheckFormat());
 }
+
+TEST_F(TestConv2dTiling, test_algo_BB_GetTiling_nl0_less_than_nbl1_960DT)
+{
+    Conv2dTiling testTiling(SetPlatFormInfo_960DT());
+    testTiling.SetWeightType(TPosition::GM, ConvFormat::NCHW, ConvDtype::FLOAT16);
+    testTiling.SetFmapType(TPosition::GM, ConvFormat::NCHW, ConvDtype::FLOAT16);
+    testTiling.SetOutputType(TPosition::CO1, ConvFormat::NCHW, ConvDtype::FLOAT16);
+    testTiling.SetBiasType(TPosition::GM, ConvFormat::ND, ConvDtype::FLOAT16);
+    testTiling.InferCubeInfo();
+    testTiling.shapeInfo.orgCo = 96;
+    testTiling.shapeInfo.orgHi = 28;
+    testTiling.shapeInfo.orgWi = 28;
+    testTiling.shapeInfo.orgCi = 16;
+    testTiling.shapeInfo.singleCi = 16;
+    testTiling.shapeInfo.orgkH = 1;
+    testTiling.shapeInfo.orgkW = 1;
+    testTiling.shapeInfo.enlarge = 1;
+    testTiling.shapeInfo.orgHo = 28;
+    testTiling.shapeInfo.orgWo = 28;
+    testTiling.shapeInfo.singlekH = 1;
+    testTiling.shapeInfo.singlekW = 1;
+    testTiling.attrInfo.dilationH = 1;
+    testTiling.attrInfo.dilationW = 1;
+    testTiling.attrInfo.padLeft = 0;
+    testTiling.attrInfo.padRight = 0;
+    testTiling.attrInfo.padTop = 0;
+    testTiling.attrInfo.padBottom = 0;
+    testTiling.attrInfo.strideH = 1;
+    testTiling.attrInfo.strideW = 1;
+    testTiling.attrInfo.groups = 1;
+    testTiling.optGroupFlag = false;
+    Conv2DBasicBlockInfo conv2DBasicBlockInfo;
+    std::unique_ptr<ConvTilingAlgorithmBBmode> algo = std::make_unique<ConvTilingAlgorithmBBmode>(&testTiling,
+                                                                                                  conv2DBasicBlockInfo);
+    algo->availableL1Size = 512 * 1024;
+
+    conv2DBasicBlockInfo.fDim = 1;
+    conv2DBasicBlockInfo.mDim = 1;
+    conv2DBasicBlockInfo.nDim = 1;
+    conv2DBasicBlockInfo.batchDim = 1;
+    conv2DBasicBlockInfo.groupDim = 1;
+    conv2DBasicBlockInfo.aicoreNum = 1;
+    conv2DBasicBlockInfo.mIn = 28 * 28;
+    conv2DBasicBlockInfo.mTile = 28 * 28;
+    conv2DBasicBlockInfo.nTile = 96;
+    conv2DBasicBlockInfo.mCut = 1;
+    conv2DBasicBlockInfo.nCut = 1;
+    conv2DBasicBlockInfo.batch = 4;
+    conv2DBasicBlockInfo.iterateMNOrder = conv_tiling::IterateMNOrder::ITER_M_FST;
+
+    bool ret = false;
+    optiling::Conv2DTilingData tilingData;
+    testTiling.shapeInfo.singleM = 28 * 28;
+    testTiling.shapeInfo.singleCo = 96;
+    EXPECT_TRUE(testTiling.EvalCandidateCoreBinding(conv2DBasicBlockInfo));
+    auto apiStrategy = std::make_shared<conv_tiling::ConvAPIStrategy>();
+    ret = testTiling.GetTiling(conv2DBasicBlockInfo, tilingData, apiStrategy);
+    EXPECT_EQ(ret, true);
+    EXPECT_LT(tilingData.get_nL0(), tilingData.get_nBL1());
+    uint32_t l0PingPong = tilingData.get_pBufferFlag() & 0x03;
+    EXPECT_NE(l0PingPong, 0U);
+    if (l0PingPong == 0x01) {
+        EXPECT_EQ(tilingData.get_iterateMNOrder(), static_cast<uint8_t>(conv_tiling::IterateMNOrder::ITER_M_FST));
+    } else if (l0PingPong == 0x02) {
+        EXPECT_EQ(tilingData.get_iterateMNOrder(), static_cast<uint8_t>(conv_tiling::IterateMNOrder::ITER_N_FST));
+    }
+}
