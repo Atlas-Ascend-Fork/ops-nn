@@ -96,10 +96,6 @@ static bool CheckShape(const aclTensor* features, const aclTensor* labels, const
                 dimNum, dimNum_2, lossDimNum, backpropDimNum);
         return false;
     }
-    op::Shape expectedLossShape({features->GetViewShape().GetDim(0)});
-    OP_CHECK_SHAPE_NOT_EQUAL(features, labels, return false);
-    OP_CHECK_SHAPE_NOT_EQUAL_WITH_EXPECTED_SIZE(loss, expectedLossShape, return false);
-    OP_CHECK_SHAPE_NOT_EQUAL(backprop, features, return false);
     return true;
 }
 
@@ -129,6 +125,12 @@ aclnnStatus ExecSoftmaxCrossEntropyWithLogitsGetWorkspaceSize(const aclTensor* f
 
     // 空Tensor处理
     if (features->IsEmpty()) {
+        *workspaceSize = uniqueExecutor->GetWorkspaceSize();
+        uniqueExecutor.ReleaseTo(executor);
+        return ACLNN_SUCCESS;
+    }
+
+    if (labels->IsEmpty()) {
         *workspaceSize = uniqueExecutor->GetWorkspaceSize();
         uniqueExecutor.ReleaseTo(executor);
         return ACLNN_SUCCESS;
