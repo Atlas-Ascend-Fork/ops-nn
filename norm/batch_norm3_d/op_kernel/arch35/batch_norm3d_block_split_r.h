@@ -61,10 +61,10 @@ public:
                             tilingData->tailCoreBlockFactor * (blockIdx - tilingData->formerCoreNums)) *
                            tilingData->rUbFactor;
         }
-        uint32_t nowCoreRConut = (blockIdx == (usedCoreNum - 1)) ? tilingData->rUbFactor * rLoop + tilingData->tailR :
+        uint64_t nowCoreRConut = (blockIdx == (usedCoreNum - 1)) ? tilingData->rUbFactor * rLoop + tilingData->tailR :
                                                                    tilingData->rUbFactor * rLoop;
-        uint32_t nowCoreRConutPowOfTow = FindCofFactor(nowCoreRConut);
-        uint32_t rPowOfTow = FindCofFactor(tilingData->patternR);
+        uint64_t nowCoreRConutPowOfTow = FindCofFactor(nowCoreRConut);
+        uint64_t rPowOfTow = FindCofFactor(tilingData->patternR);
         this->nFactor = static_cast<float>(1) / static_cast<float>(nowCoreRConutPowOfTow);
         this->nCorrectionFactor = static_cast<float>(nowCoreRConutPowOfTow) / static_cast<float>(nowCoreRConut);
         this->lastNFactor = static_cast<float>(1) / static_cast<float>(rPowOfTow);
@@ -242,20 +242,20 @@ public:
     }
 
 private:
-    __aicore__ inline uint32_t FindCofFactor(uint32_t n)
+    __aicore__ inline uint64_t FindCofFactor(uint64_t n)
     {
         // 找到比n大的最邻近的二次幂数, n = 15，结果为16
-        if ((n & (n - 1)) != 0) {
-            uint32_t temp = n - 1;
-            temp |= temp >> 1;
-            temp |= temp >> 2;
-            temp |= temp >> 4;
-            temp |= temp >> 8;
-            temp |= temp >> 16;
-            return (temp + 1);
-        } else {
-            return n;
+        if (n == 0) {
+            return 0;
         }
+        uint64_t temp = n - 1;
+        temp |= temp >> 1;
+        temp |= temp >> 2;
+        temp |= temp >> 4;
+        temp |= temp >> 8;
+        temp |= temp >> 16;
+        temp |= temp >> 32;
+        return temp + 1;
     }
 
     __aicore__ inline void CaculateCountBuf(LocalTensor<float>& tCountTensor1, LocalTensor<float>& tCountTensor2)

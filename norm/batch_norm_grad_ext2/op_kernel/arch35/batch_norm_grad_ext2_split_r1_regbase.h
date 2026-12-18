@@ -57,8 +57,9 @@ public:
         ubRDimLoopNum_ = tilingData->ubRDimLoopNum;
 
         nFactor_ = tilingData->ubRDimFactor / r0Dim_;
-        tailNFactor_ = r1Dim_ % nFactor_ == 0 ? nFactor_ : r1Dim_ % nFactor_;
-        ubRDimTailLoopNum_ = CeilDiv(r1Dim_, nFactor_) - ubRDimLoopNum_;
+        const uint64_t remainder = r1Dim_ % nFactor_;
+        tailNFactor_ = remainder == 0 ? nFactor_ : remainder;
+        ubRDimTailLoopNum_ = r1Dim_ / nFactor_ + (remainder != 0) - ubRDimLoopNum_;
 
         gmOffset_ = GetBlockIdx() < baseTilingData.tailBlockNum ?
                         GetBlockIdx() * baseTilingData.tailBlockDim :
@@ -417,9 +418,11 @@ public:
         }
     }
 
+    // r 为全量 reduction 长度（r1Dim_ * r0Dim_，int64 tiling 域乘积），必须用 uint64_t 接收：
+    // uint32_t 接收会在 R > 2^32 时截断（R 为 2^32 倍数则除零出 inf/NaN，否则 dx 整体放大 2^32 倍）
     __aicore__ inline void CalcDx(LocalTensor<DY_TYPE>& x, LocalTensor<DY_TYPE>& dy, LocalTensor<float>& rstd,
                                   LocalTensor<float>& mean, LocalTensor<WEIGHT_TYPE>& gamma, LocalTensor<float>& dgamma,
-                                  LocalTensor<float>& dbeta, uint32_t xFactor, uint32_t r)
+                                  LocalTensor<float>& dbeta, uint32_t xFactor, uint64_t r)
     {
         __local_mem__ DY_TYPE* xAddr = (__local_mem__ DY_TYPE*)x.GetPhyAddr();
         __local_mem__ DY_TYPE* dyAddr = (__local_mem__ DY_TYPE*)dy.GetPhyAddr();
@@ -596,17 +599,17 @@ private:
     event_t V_MTE3_EVENT;
     event_t MTE3_MTE2_EVENT;
 
-    uint32_t r1Dim_{0};
-    uint32_t aDim_{0};
-    uint32_t r0Dim_{0};
+    uint64_t r1Dim_{0};
+    uint64_t aDim_{0};
+    uint64_t r0Dim_{0};
     uint32_t rAlign_{0};
     uint32_t binaryAddQuotient_{0};
     uint32_t binaryAddK_{0};
     uint32_t binaryAddLastNum_{0};
     uint32_t aTailCoreNum_{0};
     uint32_t aDimTail_{0};
-    uint32_t gmOffset_{0};
-    uint32_t aDimLoopNum_{0};
+    uint64_t gmOffset_{0};
+    uint64_t aDimLoopNum_{0};
     uint32_t dyBufSize_{0};
     uint32_t xBufSize_{0};
     uint32_t halfXBufOffset_{0};

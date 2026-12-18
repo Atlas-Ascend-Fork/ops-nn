@@ -83,8 +83,8 @@ public:
         isLastCore = (blockIdx == realCoreNum - 1) && (numLastCore != 0);
         processNumPerCore = isLastCore ? numLastCore : aBlockFactor;
 
-        float cofFactor0 = static_cast<float>(FindCofFactor(static_cast<uint32_t>(elemNum)));
-        float cofFactor1 = static_cast<float>(FindCofFactor(static_cast<uint32_t>(parallelN)));
+        float cofFactor0 = static_cast<float>(FindCofFactor(static_cast<uint64_t>(elemNum)));
+        float cofFactor1 = static_cast<float>(FindCofFactor(static_cast<uint64_t>(parallelN)));
         reduceScale0 = float(1.0) / cofFactor0;
         reduceScale1 = cofFactor0 / static_cast<float>(elemNum);
         scale0 = float(1.0) / cofFactor1;
@@ -129,20 +129,20 @@ public:
         pipe->InitBuffer(dichotomyAddBuf, vcaddNum * sizeof(float));
     }
 
-    __aicore__ inline uint32_t FindCofFactor(uint32_t n)
+    __aicore__ inline uint64_t FindCofFactor(uint64_t n)
     {
         // 找到比n大的最邻近的二次幂数, n = 15，结果为16
-        if ((n & (n - 1)) != 0) {
-            uint32_t temp = n - 1;
-            temp |= temp >> 1;
-            temp |= temp >> 2;
-            temp |= temp >> 4;
-            temp |= temp >> 8;
-            temp |= temp >> 16;
-            return (temp + 1);
-        } else {
-            return n;
+        if (n == 0) {
+            return 0;
         }
+        uint64_t temp = n - 1;
+        temp |= temp >> 1;
+        temp |= temp >> 2;
+        temp |= temp >> 4;
+        temp |= temp >> 8;
+        temp |= temp >> 16;
+        temp |= temp >> 32;
+        return temp + 1;
     }
 
     __aicore__ inline void Process()
@@ -275,7 +275,7 @@ public:
         __local_mem__ float* dichotomyAddLocal = (__local_mem__ float*)dichotomyAddTensor.GetPhyAddr();
 
         // copy small tensor to ub
-        int32_t index_a = blockIdx * this->aBlockFactor + aParallelIndex * aGatherLimit;
+        int64_t index_a = blockIdx * this->aBlockFactor + aParallelIndex * aGatherLimit;
         int32_t copyLen = aParallelLength;
         CopySmallTensor2UB(index_a, copyLen);
 
@@ -1391,7 +1391,7 @@ private:
                                                     cnt, tailCnt, eps);
     }
 
-    __aicore__ inline void ProcessNormalize(int32_t index_a, int32_t aParallelIndex, int32_t aParallelLength)
+    __aicore__ inline void ProcessNormalize(int64_t index_a, int32_t aParallelIndex, int32_t aParallelLength)
     {
         LocalTensor<T2> betaTensor = betaQueue.DeQue<T2>();
         LocalTensor<T2> gammaTensor = gammaQueue.DeQue<T2>();

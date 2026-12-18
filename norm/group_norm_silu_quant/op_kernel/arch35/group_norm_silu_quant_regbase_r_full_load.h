@@ -189,7 +189,7 @@ private:
             float count = 0.0f;
             float sumHi = 0.0f;
             float sumLo = 0.0f;
-            int32_t sk = SumScaleExp(static_cast<uint32_t>(elemNum));
+            int32_t sk = SumScaleExp(static_cast<uint64_t>(elemNum));
             WelfordSegmentStat<T1>(rowPtr, tmpMeanLocal, tmpVarLocal, statScratch, static_cast<uint32_t>(elemNum), mean,
                                    m2, count, Pow2f(-sk), sumHi, sumLo);
             WelfordGroupFinalize(meanLocal + row, rstdLocal + row, statScratch, mean, m2, count, eps, sumHi, sumLo,
