@@ -103,10 +103,7 @@ Parameter names and their order are consistent with the operator definition (op_
 
 ### Empty Tensors and Zero-length Dimensions
 
-- With the dynamic shape declaration (both DynamicShapeSupportFlag and DynamicRankSupportFlag are true), shape derivation does not reject inputs with N=0 or C=0. When N=0, loss is an empty tensor (shape [0]) if reduction is none, and log_prob is an empty tensor (shape [0,C]).
-- On <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, when N=0 (with C greater than 0 or equal to 0), the operator performs no actual computation, and loss[0] is NaN when reduction is mean and 0 when reduction is sum; when N is not 0 and C=0, error code 561002 is returned.
-- On <term>Atlas A2 products</term> and <term>Atlas A3 products</term>, for inputs with N=0 or C=0, the behavior apart from the output shapes above is not covered by in-repo test cases, and callers should not rely on any specific behavior.
-- None of these boundary inputs is covered by in-repo test cases.
+- On <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>, when N of input is not 0 and C=0, error code 561002 is returned.
 
 ### Dynamic Shape and Dynamic Rank
 

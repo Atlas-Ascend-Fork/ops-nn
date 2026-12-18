@@ -75,7 +75,7 @@
     <tr>
       <td>targets</td>
       <td>输入</td>
-      <td>目标序列。通过aclnn接口aclnnCtcLossBackward调用时，targets另支持BOOL、FLOAT、FLOAT16，接口内部先转换为INT64。</td>
+      <td>目标序列。</td>
       <td>INT32、INT64</td>
       <td>ND</td>
     </tr>
