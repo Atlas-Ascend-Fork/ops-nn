@@ -82,7 +82,7 @@
   y, mxscale = DynamicMxQuant(swigluOut_i)
   $$
 
-  其中，x\_glu和x\_linear由x<sub>i</sub>沿activateDim轴前后分半得到（非交错分块），当activateLeft为true时x\_glu为前半部分，否则为后半部分。此模式下axis必须为-1。
+  其中，x\_glu和x\_linear由x<sub>i</sub>沿activateDim轴前后分半得到（非交错分块），当activateLeft为true时x\_glu为前半部分，否则为后半部分。此模式下axis必须为-1，且activateDim必须为-1。
 
 - swigluMode为3时的计算公式：
 
@@ -106,7 +106,7 @@
   y, mxscale = DynamicMxQuant(swigluOut_i)
   $$
 
-  其中，x\_glu和x\_linear由x<sub>i</sub>沿activateDim轴前后分半得到（非交错分块）。此模式下忽略gluAlpha和gluBias参数（sigmoid固定使用alpha=1，不添加bias），axis必须为-1。
+  其中，x\_glu和x\_linear由x<sub>i</sub>沿activateDim轴前后分半得到（非交错分块）。此模式下忽略gluAlpha和gluBias参数（sigmoid固定使用alpha=1，不添加bias），axis必须为-1，且activateDim必须为-1。
 
 - 场景1，当scaleAlg为0时，DynamicMxQuant计算逻辑：
     - 将输入x在axis维度上按k = blocksize = 32个数分组，一组k个数  $\{\{V_i\}_{i=1}^{k}\}$ 动态量化为 $\{mxscale1, \{P_i\}_{i=1}^{k}\}$, k = blocksize
@@ -252,7 +252,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <td>swigluMode（int64_t）</td>
       <td>输入</td>
       <td>表示swiglu的计算模式。</td>
-      <td><ul><li>取值范围为：[0, 3]。</li><li>0：表示传统swiglu计算方式。</li><li>1：表示swiglu的变种，使用奇偶分块方式，并支持clampLimit、激活系数以及偏差。</li><li>2：表示swiglu的变种，使用前后分半方式，先clamp再sigmoid(alpha)激活，并支持偏差。此模式要求axis=-1。</li><li>3：表示swiglu的变种，使用前后分半方式，先sigmoid激活（alpha固定为1）再clamp，不支持偏差。此模式要求axis=-1。</li><li>当activateDim为非最后一维时，swigluMode不能为1。</li></ul></td>
+      <td><ul><li>取值范围为：[0, 3]。</li><li>0：表示传统swiglu计算方式。</li><li>1：表示swiglu的变种，使用奇偶分块方式，并支持clampLimit、激活系数以及偏差。</li><li>2：表示swiglu的变种，使用前后分半方式，先clamp再sigmoid(alpha)激活，并支持偏差。此模式要求axis=-1且activateDim为-1。</li><li>3：表示swiglu的变种，使用前后分半方式，先sigmoid激活（alpha固定为1）再clamp，不支持偏差。此模式要求axis=-1且activateDim为-1。</li><li>当activateDim为非最后一维时，swigluMode不能为1。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -498,7 +498,7 @@ aclnnStatus aclnnSwigluMxQuant(
 
 - 输入x对应activateDim的维度需要是2的倍数，且x的维数必须大于1维。
 - activateDim为非最后一维时，swigluMode不能为1。
-- swigluMode为2或3时，axis必须为-1（仅支持尾轴量化）。
+- swigluMode为2或3时，axis必须为-1（仅支持尾轴量化），且activateDim必须为-1。
 - 当输出yOut的数据类型为FLOAT4_E2M1、FLOAT4_E1M2时，yOut的最后一维需要是2的倍数。
 - 当输出yOut的数据类型为FLOAT4_E2M1、FLOAT4_E1M2时，scaleAlg必须为0。
 - groupIndexOptional的每个元素必须为大于等于0的整数，所有元素之和必须大于0，且不能大于x经SwiGLU操作后的总行数（即SwiGLU输出yOut的总行数：activateDim为尾轴时等于x除尾轴之外剩余轴的乘积，activateDim为非尾轴时等于x总行数的一半）。

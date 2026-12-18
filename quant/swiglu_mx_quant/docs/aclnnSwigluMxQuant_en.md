@@ -84,7 +84,7 @@
   y, mxscale = DynamicMxQuant(swigluOut_i)
   $$
 
-  Where x\_glu and x\_linear are obtained by splitting x<sub>i</sub> into the first half and the second half along the activateDim axis (non-interleaved splitting). When activateLeft is true, x\_glu is the first half; otherwise, it is the second half. In this mode, axis must be -1.
+  Where x\_glu and x\_linear are obtained by splitting x<sub>i</sub> into the first half and the second half along the activateDim axis (non-interleaved splitting). When activateLeft is true, x\_glu is the first half; otherwise, it is the second half. In this mode, axis must be -1 and activateDim must be -1.
 
 - Formula when swigluMode is 3:
 
@@ -108,7 +108,7 @@
   y, mxscale = DynamicMxQuant(swigluOut_i)
   $$
 
-  where x\_glu and x\_linear are obtained by splitting x<sub>i</sub> along the activateDim axis into the first half and the second half (non-interleaved chunking). In this mode, the gluAlpha and gluBias parameters are ignored (sigmoid uses a fixed alpha=1 and no bias is added), and axis must be -1.
+  where x\_glu and x\_linear are obtained by splitting x<sub>i</sub> along the activateDim axis into the first half and the second half (non-interleaved chunking). In this mode, the gluAlpha and gluBias parameters are ignored (sigmoid uses a fixed alpha=1 and no bias is added), axis must be -1, and activateDim must be -1.
 
 - Use case 1: when scaleAlg is 0, the DynamicMxQuant computation logic:
     - The input x is grouped along the axis dimension into groups of k = blocksize = 32 numbers. A group of k numbers  $\{\{V_i\}_{i=1}^{k}\}$ is dynamically quantized into $\{mxscale1, \{P_i\}_{i=1}^{k}\}$, k = blocksize
@@ -254,7 +254,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <td>swigluMode (int64_t)</td>
       <td>Input</td>
       <td>Specifies the calculation mode of SwiGLU.</td>
-      <td><ul><li>Value range: [0, 3].</li><li>0: the traditional SwiGLU calculation method.</li><li>1: a variant of SwiGLU. It uses odd-even chunking and supports clampLimit, the activation coefficient, and bias.</li><li>2: a variant of SwiGLU. It uses first-half/second-half splitting, applies clamp first and then sigmoid(alpha) activation, and supports bias. This mode requires axis=-1.</li><li>3: a variant of SwiGLU. It uses first-half/second-half splitting, applies sigmoid activation first (alpha is fixed to 1) and then clamp, and does not support bias. This mode requires axis=-1.</li></ul></td>
+      <td><ul><li>Value range: [0, 3].</li><li>0: the traditional SwiGLU calculation method.</li><li>1: a variant of SwiGLU. It uses odd-even chunking and supports clampLimit, the activation coefficient, and bias.</li><li>2: a variant of SwiGLU. It uses first-half/second-half splitting, applies clamp first and then sigmoid(alpha) activation, and supports bias. This mode requires axis=-1 and activateDim to be -1.</li><li>3: a variant of SwiGLU. It uses first-half/second-half splitting, applies sigmoid activation first (alpha is fixed to 1) and then clamp, and does not support bias. This mode requires axis=-1 and activateDim to be -1.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -500,7 +500,7 @@ aclnnStatus aclnnSwigluMxQuant(
 
 - The dimension of input x corresponding to activateDim must be a multiple of 2, and the number of dimensions of x must be greater than 1.
 - If activateDim is not the last axis, swigluMode must not be 1.
-- If swigluMode is 2 or 3, axis must be -1 (only last-axis quantization is supported).
+- If swigluMode is 2 or 3, axis must be -1 (only last-axis quantization is supported), and activateDim must be -1.
 - When the data type of output yOut is FLOAT4_E2M1 or FLOAT4_E1M2, the last dimension of yOut must be a multiple of 2.
 - If the data type of output yOut is FLOAT4_E2M1 or FLOAT4_E1M2, scaleAlg must be 0.
 - Each element of groupIndexOptional must be an integer greater than or equal to 0. The sum of all elements must be greater than 0 and less than or equal to the total number of rows of x after the SwiGLU operation (that is, the total number of rows in the SwiGLU output yOut: when activateDim is the last axis, it equals the product of the sizes of all axes of x except the last axis; when activateDim is not the last axis, it equals half of the total number of rows of x).

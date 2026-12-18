@@ -574,25 +574,77 @@ def npu_swiglu_mx_quant_golden(
 # ---------------------------------------------------------------------------
 # Input normalization (group_index hygiene)
 # ---------------------------------------------------------------------------
+def _as_int(value):
+    """Coerce a TTK scalar (python int / numpy scalar / 0-dim tensor) to int."""
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def swiglu_mx_quant_group_index_input(x, group_index=None, *extra, **kwargs):
-    """Sort/clamp group_index in place and align the last element with the
-    total row count of the SwiGLU output (kernel contract)."""
+    """Normalize group_index to the group_mode=0 (count) contract, in place.
+
+    The SwiGLU output row count is decided by activate_dim, not by the tail
+    axis: the activated axis is halved, so rows = prod(y.shape[:-1]) with
+    y = x.shape and y[activate_dim] //= 2. A legal group_index (non-negative
+    counts, sum > 0, sum <= rows) is left untouched so that group lengths,
+    group order and partial coverage all survive; only an illegal one is
+    repaired, and the repair never reorders the groups.
+
+    activate_dim is read from kwargs (e2e binds it by name) or, on the aclnn
+    path where the hook is called positionally in C header order, from
+    extra[0] (the first argument after x / groupIndexOptional).
+    """
     if group_index is None:
         return
     xshape = tuple(x.shape) if hasattr(x, "shape") else np.asarray(x).shape
-    swiglu_rows = int(np.prod(xshape[:-1]))
+    activate_dim = _as_int(kwargs.get("activate_dim", kwargs.get("activateDim")))
+    if activate_dim is None and extra:
+        activate_dim = _as_int(extra[0])
+    if activate_dim is None:
+        activate_dim = -1
+
+    ndim = len(xshape)
+    dim_pos = activate_dim % ndim
+    yshape = list(xshape)
+    yshape[dim_pos] = yshape[dim_pos] // 2
+    swiglu_rows = int(np.prod(yshape[:-1])) if len(yshape) > 1 else 1
+
+    # a torch tensor may live on the device, so go through .cpu() first
+    if hasattr(group_index, "detach"):
+        arr = group_index.detach().cpu().numpy().reshape(-1).astype(np.int64)
+    else:
+        arr = np.asarray(group_index).reshape(-1).astype(np.int64)
+    fixed = np.clip(arr, 0, None)
+    if fixed.sum() == 0:
+        # sum must be > 0; cover the whole output with the first group
+        fixed[0] = swiglu_rows
+    if fixed.sum() > swiglu_rows:
+        # trim from the tail so that earlier group lengths are preserved
+        kept = np.zeros_like(fixed)
+        acc = 0
+        for i, gv in enumerate(fixed):
+            room = swiglu_rows - acc
+            if room <= 0:
+                break
+            kept[i] = min(int(gv), room)
+            acc += kept[i]
+        fixed = kept
+
+    if np.array_equal(fixed, arr):
+        return  # already legal: keep the case exactly as declared
+
     if hasattr(group_index, "copy_"):
         import torch
 
-        group_index.copy_(torch.sort(group_index).values)
-        group_index.clamp_(0, swiglu_rows)
-        group_index[-1] = swiglu_rows
+        group_index.copy_(
+            torch.as_tensor(fixed, dtype=group_index.dtype).reshape(group_index.shape)
+        )
     else:
-        arr = np.asarray(group_index)
-        arr2 = np.sort(arr)
-        arr2 = np.clip(arr2, 0, swiglu_rows)
-        arr2[-1] = swiglu_rows
-        group_index[...] = arr2
+        group_index[...] = fixed.reshape(np.asarray(group_index).shape)
 
 
 # ---------------------------------------------------------------------------
@@ -723,6 +775,8 @@ def swiglu_mx_quant_compare(
     """Per-output compare for swiglu_mx_quant (all paths).
 
     Standards: y fp8 -> requant (|err| <= 1 LSB); y fp4 packed -> binary;
+    under group_index only the first `covered` flattened leading rows of y
+    are compared (trailing rows are garbage by contract);
     mxscale E8M0 bytes -> binary over ALL valid data:
       - un-grouped: the whole tensor (every leading index x every packed
         pair; odd-block padding slots are contract zeros on both sides);
@@ -764,7 +818,28 @@ def swiglu_mx_quant_compare(
         if len(its) > 1 and its[1] is not None:
             gi = np.asarray(its[1]).reshape(-1).astype(np.int64)
 
-    results = [_mx_element_compare(y_npu, y_gold, "y")]
+    # y: rows beyond sum(group_index) are not cleared by the op and hold
+    # garbage (README 约束说明), so only the covered leading rows are compared.
+    # Everything inside the covered rows — including the padding the spec
+    # defines — stays in the comparison.
+    a_y = _ensure_np(y_npu)
+    e_y = _ensure_np(y_gold)
+    if gi is None:
+        results = [_mx_element_compare(a_y, e_y, "y")]
+    else:
+        total_y_rows = int(np.prod(y_shape[:-1])) if len(y_shape) > 1 else 1
+        covered_y = int(min(np.clip(gi, 0, None).sum(), total_y_rows))
+        if covered_y >= total_y_rows or a_y.shape != e_y.shape:
+            results = [_mx_element_compare(a_y, e_y, "y")]
+        else:
+            # FP4 packed y keeps the leading rows, only the last dim is halved
+            flat_ay = a_y.reshape((-1,) + a_y.shape[-1:])
+            flat_ey = e_y.reshape((-1,) + e_y.shape[-1:])
+            results = [
+                _mx_element_compare(
+                    flat_ay[:covered_y], flat_ey[:covered_y], "y(valid rows)"
+                )
+            ]
 
     a_scale = _ensure_np(mxscale_npu)
     e_scale = _ensure_np(mxscale_gold)
@@ -830,7 +905,12 @@ class SwigluMxQuantTorchRef:
 
     torch.nn.functional.silu/sigmoid/clamp for the activation; the MX block
     scale/element quantization expressed with plain torch ops (amax, log2,
-    floor, pow, round) — no reuse of the golden helpers above.
+    floor, pow, round) and the E8M0 byte encoding plus pair layout written out
+    here — no reuse of the golden helpers above.
+
+    Returns [y, mxscale] in OpDef order. group_index follows group_mode=0
+    (count): groups consume rows in order, every group is quantized on its own
+    rows, and rows past sum(group_index) stay uncovered.
     """
 
     def __call__(
@@ -853,15 +933,51 @@ class SwigluMxQuantTorchRef:
         import torch
         import torch.nn.functional as F
 
-        dst = TORCH_DTYPE_ENUM_TO_DST_TYPE.get(dst_type, dst_type)
-        dst = int(dst)
-        _, _, emax, _, mant_bits, min_exp, max_norm = _DST_TYPE_MAP[dst]
+        # The aclnn path binds attributes by C header name, so whatever the
+        # snake_case parameters did not catch arrives here in **kwargs.
+        activate_dim = kwargs.get("activateDim", activate_dim)
+        activate_left = kwargs.get("activateLeft", activate_left)
+        swiglu_mode = kwargs.get("swigluMode", swiglu_mode)
+        clamp_limit = kwargs.get("clampLimit", clamp_limit)
+        glu_alpha = kwargs.get("gluAlpha", glu_alpha)
+        glu_bias = kwargs.get("gluBias", glu_bias)
+        axis = kwargs.get("axis", axis)
+        dst_type = kwargs.get("dstType", dst_type)
+        scale_alg = kwargs.get("scaleAlg", scale_alg)
+        round_mode = kwargs.get("roundModeOptional", round_mode)
+        if group_index is None:
+            group_index = kwargs.get("groupIndexOptional")
+        if round_mode is None:
+            round_mode = "rint"
 
-        xf = x.detach().cpu()
+        torch_enum = int(dst_type) in TORCH_DTYPE_ENUM_TO_DST_TYPE
+        dst = int(TORCH_DTYPE_ENUM_TO_DST_TYPE.get(dst_type, dst_type))
+        _, dst_np_dtype, emax, _, mant_bits, min_exp, max_norm = _DST_TYPE_MAP[dst]
+        activate_dim = int(activate_dim)
+        activate_left = bool(activate_left)
+        swiglu_mode = int(swiglu_mode)
+        clamp_limit = float(clamp_limit)
+        glu_alpha = float(glu_alpha)
+        glu_bias = float(glu_bias)
+        axis = int(axis)
+        scale_alg = int(scale_alg)
+        round_mode = str(round_mode)
+        block = BLOCK_SIZE
+
+        def to_cpu(v):
+            """Accept torch (incl. non-CPU) tensors and numpy arrays."""
+            if hasattr(v, "detach"):
+                return v.detach().cpu()
+            return torch.as_tensor(np.asarray(v))
+
+        xf = to_cpu(x)
         in_prec = str(xf.dtype).replace("torch.", "")
         xf = xf.float()
         ndim = xf.dim()
         dim_pos = activate_dim % ndim
+        axis_pos = axis % ndim
+
+        # ---- activation -------------------------------------------------
         moved = xf.movedim(dim_pos, -1)
         half = moved.shape[-1] // 2
         if swiglu_mode == 1:
@@ -886,40 +1002,164 @@ class SwigluMxQuantTorchRef:
             y = y.to(torch.float16).float()
         y = y.movedim(-1, dim_pos)
 
-        axis_pos = axis % ndim
-        # block quantization on the magnitude grid
-        q_dim = y.shape[axis_pos]
-        moved_q = y.movedim(axis_pos, 0)
-        n_blocks = (q_dim + 31) // 32
-        pad = n_blocks * 32 - q_dim
-        if pad:
-            moved_q = F.pad(moved_q, (0, 0) * (ndim - 1) + (0, pad))
-        blocks = moved_q.reshape(n_blocks, 32, *moved_q.shape[1:])
-        amax = blocks.abs().amax(dim=1, keepdim=True)
-        if scale_alg == 1 and dst in (35, 36):
-            s = amax / max_norm
-            e = torch.floor(torch.log2(torch.where(s > 0, s, torch.ones_like(s))))
-            mant = s / torch.pow(2.0, e)
-            share = torch.where(mant > 1.0, e + 1, e)
-        else:
-            safe = torch.where(amax > 0, amax, torch.ones_like(amax))
-            share = torch.floor(torch.log2(safe)) - emax
-        share = share.clamp(min=-127, max=127)
-        v = blocks / torch.pow(2.0, share)
-        pe = torch.floor(torch.log2(torch.abs(v) + (v == 0).float())).clamp(min=min_exp)
-        v = v / torch.pow(2.0, pe) * float(2**mant_bits)
-        if round_mode in ("round", "nearest"):
-            neg = torch.signbit(v)
-            v = torch.where(
-                neg, -torch.floor(torch.abs(v) + 0.5), torch.floor(torch.abs(v) + 0.5)
+        # ---- block quantization on the magnitude grid -------------------
+        def round_to(v):
+            if round_mode in ("rint", "even"):
+                return torch.round(v)
+            if round_mode in ("round", "nearest"):
+                away = torch.floor(torch.abs(v) + 0.5)
+                return torch.where(torch.signbit(v), -away, away)
+            if round_mode == "floor":
+                return torch.floor(v)
+            if round_mode == "ceil":
+                return torch.ceil(v)
+            if round_mode == "trunc":
+                return torch.trunc(v)
+            raise ValueError(f"Unrecognized round mode: {round_mode}")
+
+        def shared_exp(amax):
+            """E8M0 shared exponent of one block (OCP, or cuBLAS for FP8)."""
+            if scale_alg != 0 and dst in (35, 36):
+                # cuBLAS: S = amax / max_norm, exponent rounded up when the
+                # fp32 mantissa of S is non-zero
+                s = (amax / max_norm).to(torch.float32)
+                bits = s.view(torch.int32)
+                exp = (bits >> 23) & 0xFF
+                mant = bits & 0x007FFFFF
+                bump = ((exp > 0) & (exp < 254) & (mant > 0)) | (
+                    (exp == 0) & (mant > (1 << 22))
+                )
+                se = torch.where(bump, exp + 1, exp).to(torch.float32) - 127.0
+            else:
+                se = torch.floor(torch.log2(amax)) - emax
+            # all-zero block: log2(0) is undefined -> E8M0 byte 0 (2^-127)
+            se = torch.where(amax == 0, torch.full_like(se, float("-inf")), se)
+            # exponent past the E8M0 range -> NaN -> byte 255, y set to +0
+            se = torch.where(se > _E8M0_MAX_EXP, torch.full_like(se, float("nan")), se)
+            return torch.clamp(se, min=-_E8M0_MAX_EXP)
+
+        def e8m0_bytes(se):
+            s = se.squeeze(1).detach().cpu().numpy().astype(np.float32)
+            return np.where(
+                np.isnan(s), np.uint8(255), np.clip(s + 127.0, 0, 255)
+            ).astype(np.uint8)
+
+        def quantize(t):
+            """Block-quantize t whose quantization axis sits at dim 0.
+
+            Returns (values shaped like t, E8M0 codes [n_blocks, *t.shape[1:]]).
+            """
+            q_dim = t.shape[0]
+            n_blocks = (q_dim + block - 1) // block
+            pad = n_blocks * block - q_dim
+            padded = F.pad(t, (0, 0) * (t.dim() - 1) + (0, pad)) if pad else t
+            blocks = padded.reshape(n_blocks, block, *padded.shape[1:])
+            se = shared_exp(blocks.abs().amax(dim=1, keepdim=True))
+            v = blocks / torch.pow(2.0, se)
+            pe = torch.floor(torch.log2(torch.abs(v) + (v == 0).to(v.dtype)))
+            pe = torch.clamp(pe, min=min_exp)
+            v = v / torch.pow(2.0, pe) * float(2**mant_bits)
+            v = round_to(v)
+            v = v / float(2**mant_bits) * torch.pow(2.0, pe)
+            v = torch.clamp(v, min=-max_norm, max=max_norm)
+            v = torch.nan_to_num(v, nan=0.0)
+            values = v.reshape(n_blocks * block, *padded.shape[1:])[:q_dim]
+            return values, e8m0_bytes(se)
+
+        def scale_layout(codes, quant_axis):
+            """codes [n_blocks, *rest] -> lead + (n_pairs,) + trail + (2,).
+
+            ``quant_axis`` is the quantization axis position of the tensor the
+            codes were taken from, which is not always ``axis_pos``: the
+            grouped last-axis branch works on a flattened 2-D row view.
+            Slot k of pair p holds block 2p + k; an unpaired trailing block
+            leaves slot 1 at raw byte 0.
+            """
+            n_blocks = codes.shape[0]
+            n_pairs = (n_blocks + 1) // 2
+            padded = np.zeros((n_pairs * 2,) + codes.shape[1:], dtype=np.uint8)
+            padded[:n_blocks] = codes
+            pairs = padded.reshape((n_pairs, 2) + codes.shape[1:])
+            perm = (
+                list(range(2, 2 + quant_axis))
+                + [0]
+                + list(range(2 + quant_axis, pairs.ndim))
+                + [1]
             )
+            return np.ascontiguousarray(np.transpose(pairs, perm))
+
+        # ---- un-grouped / grouped ---------------------------------------
+        if group_index is None:
+            values, codes = quantize(y.movedim(axis_pos, 0))
+            y_out = values.movedim(0, axis_pos)
+            scale_np = scale_layout(codes, axis_pos)
         else:
-            v = getattr(torch, round_mode if round_mode != "rint" else "round")(v)
-        v = v / float(2**mant_bits) * torch.pow(2.0, pe)
-        v = torch.clamp(v, min=-max_norm, max=max_norm)
-        v = v.reshape(n_blocks * 32, *moved_q.shape[1:])[:q_dim]
-        y_out = v.movedim(0, axis_pos)
-        return [y_out.numpy().astype(_DST_TYPE_MAP[dst][1])]
+            gi = np.asarray(to_cpu(group_index)).reshape(-1).astype(np.int64)
+            y_out = torch.zeros_like(y)
+            if axis_pos == ndim - 2:
+                # compact pair chain on the quantization axis (x is 2-D per spec)
+                pair_rows = y.shape[axis_pos] // (block * 2) + len(gi)
+                scale_np = np.zeros(
+                    tuple(y.shape[:axis_pos])
+                    + (pair_rows,)
+                    + tuple(y.shape[axis_pos + 1 :])
+                    + (2,),
+                    dtype=np.uint8,
+                )
+                start = 0
+                pair_off = 0
+                for gv in gi:
+                    gv = int(gv)
+                    if gv <= 0:
+                        continue
+                    end = min(start + gv, y.shape[axis_pos])
+                    if end <= start:
+                        continue
+                    sel = (slice(None),) * axis_pos + (slice(start, end),)
+                    part = y[sel]
+                    values, codes = quantize(part.movedim(axis_pos, 0))
+                    y_out[sel] = values.movedim(0, axis_pos)
+                    part_scale = scale_layout(codes, axis_pos)
+                    npair_g = part_scale.shape[axis_pos]
+                    scale_np[
+                        (slice(None),) * axis_pos
+                        + (slice(pair_off, pair_off + npair_g),)
+                    ] = part_scale
+                    pair_off += npair_g
+                    start += gv
+            else:
+                # groups segment the flattened leading rows; every row owns
+                # ceil(N / 64) pairs and uncovered rows stay zero
+                rows = y.reshape(-1, y.shape[-1])
+                y_rows = torch.zeros_like(rows)
+                n_pairs = (rows.shape[-1] + block * 2 - 1) // (block * 2)
+                scale_np = np.zeros((rows.shape[0], n_pairs, 2), dtype=np.uint8)
+                start = 0
+                for gv in gi:
+                    gv = int(gv)
+                    if gv <= 0:
+                        continue
+                    end = min(start + gv, rows.shape[0])
+                    if end <= start:
+                        continue
+                    values, codes = quantize(rows[start:end].movedim(rows.dim() - 1, 0))
+                    y_rows[start:end] = values.movedim(0, rows.dim() - 1)
+                    scale_np[start:end] = scale_layout(codes, rows.dim() - 1)
+                    start += gv
+                y_out = y_rows.reshape(y.shape)
+                scale_np = scale_np.reshape(tuple(y.shape[:-1]) + (n_pairs, 2))
+
+        y_np = y_out.numpy().astype(dst_np_dtype)
+        if torch_enum:
+            # E2E device representation: FP4 nibble-packed y, raw scale bytes
+            if dst in (40, 41):
+                raw = y_np.view(np.uint8) & 0x0F
+                nib = raw.reshape(raw.shape[:-1] + (-1, 2))
+                y_np = (
+                    nib[..., 0].astype(np.uint16) | (nib[..., 1].astype(np.uint16) << 4)
+                ).astype(np.uint8)
+            return [np.ascontiguousarray(y_np), np.ascontiguousarray(scale_np)]
+        return [y_np, np.ascontiguousarray(scale_np).view(_fp8_e8m0)]
 
 
 # ---------------------------------------------------------------------------

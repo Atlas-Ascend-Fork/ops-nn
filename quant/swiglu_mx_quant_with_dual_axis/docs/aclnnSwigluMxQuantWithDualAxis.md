@@ -279,7 +279,7 @@ aclnnStatus aclnnSwigluMxQuantWithDualAxis(
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
-  第一段接口完成入参校验，出现以下场景时报错：
+  调用第一段接口时，出现以下场景会报错。其中空指针、数据类型和数据格式由第一段接口校验；shape与属性取值约束在算子tiling阶段校验，因此返回ACLNN_ERR_INNER_TILING_ERROR：
 
   <table><colgroup>
   <col style="width: 253px">
@@ -300,11 +300,13 @@ aclnnStatus aclnnSwigluMxQuantWithDualAxis(
       <td>x、y1Out、mxscale1Out、y2Out或mxscale2Out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td>ACLNN_ERR_PARAM_INVALID</td>
+      <td>161002</td>
       <td>x、roundModeOptional、dstType、scaleAlg、y1Out、mxscale1Out、y2Out、mxscale2Out的数据类型和数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
+      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="3">561002</td>
       <td>x、y1Out、y2Out、mxscale1Out或mxscale2Out的shape不满足校验条件。</td>
     </tr>
     <tr>
@@ -373,6 +375,9 @@ aclnnStatus aclnnSwigluMxQuantWithDualAxis(
   - mxscale1Out.shape[-1] = 2。
   - mxscale2Out.shape[-1] = 2。
   - 当groupIndexOptional存在时，mxscale2Out.shape[0] = floor(M/64) + G；当groupIndexOptional不存在时，mxscale2Out.shape[0] = ceil(M/64)。
+  - 当groupIndexOptional存在时，每个group从自身起始行开始，沿-2轴每32行划分一个量化块。
+  - 第g个group（从0开始）在mxscale2Out第0维的起始下标为floor(groupStart/64) + g，其中第0组的groupStart为0，其余组的groupStart为groupIndexOptional[g-1]。
+  - 每组量化块数为奇数时，最后一个未使用的槽位补零，其余未使用区域的内容未定义。
   - 其他维度与SwiGLU输出一致。
 - 默认支持饱和模式。
 - 确定性说明：aclnnSwigluMxQuantWithDualAxis默认确定性实现。
