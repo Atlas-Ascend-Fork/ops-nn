@@ -495,6 +495,17 @@ bool MaxPool3DWithArgmaxV2GatherTiling::IsCapable()
 
     InitializationVars();
 
+    // A5(regbase) 的 fp16/bf16 Gather 模板用 16bit UB 相对索引（UbIndexType）：Gather 读取按 uint16 位型，
+    // 而 ComputeBaseIndex/ConvertIndexWithoutPadAlign 下标解码按 int16 有符号运算，且该相对索引是叠加了
+    // NC/D 打包偏移与对齐宽度的 buffer 偏移（远大于最终下标 D*H*W）。当输入平面较小、calIndexType_ 选为
+    // int16(calIndexType_=1) 且索引输出为 INT64（regbase 新增的 4 段 int16->int64 拆分落盘路径）时，
+    // 实测会出现 max 值全对但 argmax 下标错误/越界（fuzz 用例 ..._fp16_NDHWC_random_000050）。
+    // INT64 且平面较大时本来就走 calIndexType_=0(int32->int64)，不受影响；此处仅把 int16+INT64 组合
+    // 回退到按元素以 int64 计算的 SIMT 模板，保证下标正确，同时不改变其它 INT64 Gather 路径。
+    if (inputData.indexDtype == ge::DataType::DT_INT64 && calIndexType_ == 1) {
+        return false;
+    }
+
     if (IsExcludedByKernelHeuristics(noOverlapCount, strictNoOverlap, kernelElements, allNonOverlap, degenerateCount)) {
         return false;
     }
