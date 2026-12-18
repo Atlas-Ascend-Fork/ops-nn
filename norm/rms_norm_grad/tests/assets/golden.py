@@ -58,22 +58,40 @@ def rms_norm_grad_golden(dy, x, rstd, gamma, **kwargs):
         np.int32: torch.int32,
     }
 
-    dy_torch = _to_torch(dy).to(torch.float32)
-    x_torch = _to_torch(x).to(torch.float32)
-    rstd_torch = torch.tensor(rstd)
-    gamma_torch = _to_torch(gamma).to(torch.float32)
+    dy_raw = _to_torch(dy)
+    x_raw = _to_torch(x)
+    rstd_raw = torch.tensor(rstd)
+    gamma_raw = _to_torch(gamma)
+    calc_dtype = (
+        torch.float64
+        if torch.float64 in (dy_raw.dtype, x_raw.dtype, rstd_raw.dtype, gamma_raw.dtype)
+        else torch.float32
+    )
+
+    dy_torch = dy_raw.to(calc_dtype)
+    x_torch = x_raw.to(calc_dtype)
+    rstd_torch = rstd_raw.to(calc_dtype)
+    gamma_torch = gamma_raw.to(calc_dtype)
 
     n = _prod_func(rstd.shape)
     d = _prod_func(gamma.shape)
 
     if n == 0 and d != 0:
-        dx = torch.empty(x_torch.shape)
-        dgamma = torch.zeros(gamma_torch.shape)
+        dx = torch.empty(x_torch.shape, dtype=calc_dtype)
+        dgamma = torch.zeros(gamma_torch.shape, dtype=calc_dtype)
         if ori_dtype.name == "bfloat16":
             dx = _torch_to_np(dx.to(torch.bfloat16))
         else:
             dx = dx.to(_np_to_torch[ori_dtype.type]).numpy()
-        dgamma = dgamma.to(torch.float32)
+        return dx, dgamma.numpy()
+
+    if d == 0:
+        dx = torch.empty(x_torch.shape, dtype=calc_dtype)
+        dgamma = torch.empty(gamma_torch.shape, dtype=calc_dtype)
+        if ori_dtype.name == "bfloat16":
+            dx = _torch_to_np(dx.to(torch.bfloat16))
+        else:
+            dx = dx.to(_np_to_torch[ori_dtype.type]).numpy()
         return dx, dgamma.numpy()
 
     x_reshaped = x_torch.reshape((n, d))
@@ -81,21 +99,20 @@ def rms_norm_grad_golden(dy, x, rstd, gamma, **kwargs):
     grad_y_reshaped = dy_torch.reshape((n, d))
     rstd_reshaped = rstd_torch.reshape(n, 1)
 
-    dgamma = (grad_y_reshaped * (x_reshaped * rstd_reshaped)).sum(0, keepdims=False)
-    dx = (
-        grad_y_reshaped * gamma_reshaped
-        - x_reshaped
-        * rstd_reshaped
-        * (grad_y_reshaped * gamma_reshaped * (x_reshaped * rstd_reshaped)).mean(
-            -1, keepdims=True
-        )
-    ) * rstd_reshaped
+    x_rstd = x_reshaped * rstd_reshaped
+    dgamma = ((grad_y_reshaped * x_reshaped) * rstd_reshaped).sum(0, keepdims=False)
+    stats_x2 = (((grad_y_reshaped * gamma_reshaped) * x_reshaped) * rstd_reshaped).sum(
+        -1, keepdims=True
+    )
+    cols_val = torch.tensor(float(d), dtype=calc_dtype)
+    term1 = (torch.tensor(1.0, dtype=calc_dtype) / cols_val) * rstd_reshaped
+    dx = (cols_val * gamma_reshaped * grad_y_reshaped - x_rstd * stats_x2) * term1
 
     dx = dx.reshape(ori_shape)
     if ori_dtype.name == "bfloat16":
         dx = _torch_to_np(dx.to(torch.bfloat16))
     else:
         dx = dx.to(_np_to_torch[ori_dtype.type]).numpy()
-    dgamma = dgamma.reshape(gamma_torch.shape).to(torch.float32)
+    dgamma = dgamma.reshape(gamma_torch.shape)
 
     return dx, dgamma.numpy()

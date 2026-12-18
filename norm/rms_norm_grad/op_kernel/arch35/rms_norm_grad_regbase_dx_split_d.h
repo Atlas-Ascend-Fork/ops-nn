@@ -42,7 +42,8 @@ public:
         blockFactor_ = tiling_->blockFactorDx; // ceilDiv(rows_, usedCoreNum)
         ubFactorD_ = UB_FACTOR_DX_SPLIT_D;     // 固定值
         bodyPart_ = tiling_->bodyPart;         // 小于cols的最大二次幂
-        avgFactor1_ = 1.0f / cols_;
+        colsFloat_ = static_cast<float>(cols_);
+        avgFactor1_ = 1.0f / colsFloat_;
         dyGm_.SetGlobalBuffer((__gm__ T_DY*)dy + coreIdx * blockFactor_ * cols_);
         xGm_.SetGlobalBuffer((__gm__ T_X*)x + coreIdx * blockFactor_ * cols_);
         rstdGm_.SetGlobalBuffer((__gm__ float*)rstd + coreIdx * blockFactor_);
@@ -80,7 +81,7 @@ public:
         LocalTensor<float> rstdLocal = inQueueRstd_.DeQue<float>();
         FormerProcess(rstdLocal, rowIdx);
         LocalTensor<float> tmpSumLocal = tmpSumBuf_.Get<float>();
-        Muls(tmpSumLocal, tmpSumLocal, -avgFactor1_, 1);
+        Muls(tmpSumLocal, tmpSumLocal, NEG_ONE, 1);
         LatterProcess(rstdLocal, rowIdx);
         inQueueRstd_.FreeTensor(rstdLocal);
     }
@@ -211,8 +212,8 @@ public:
                 LoadAndCast(dyReg, dyAddr, maskReg, i * oneRepeat);
                 Mul(mulReg2, dyReg, gammaReg, maskReg);
                 LoadAndCast(xReg, xAddr, maskReg, i * oneRepeat);
-                Mul(mulReg0, xReg, rstdReg, maskReg);
-                Mul(mulReg3, mulReg2, mulReg0, maskReg);
+                Mul(mulReg0, mulReg2, xReg, maskReg);
+                Mul(mulReg3, mulReg0, rstdReg, maskReg);
                 if constexpr (IsBody) {
                     StoreAlign(reduceAddr + static_cast<uint32_t>(i * oneRepeat), mulReg3, maskReg);
                 } else {
@@ -275,20 +276,22 @@ public:
         __ubuf__ T_X* dxAddr = (__ubuf__ T_X*)dxLocal.GetPhyAddr();
         __VEC_SCOPE__
         {
-            RegTensor<float> gammaReg, dyReg, xReg, rstdReg, negMeanReg, dxReg, mulReg0, mulReg2;
-            MaskReg maskReg;
+            RegTensor<float> gammaReg, dyReg, xReg, rstdReg, term1Reg, negSumReg, dxReg, mulReg0, mulReg2;
+            MaskReg maskReg = CreateMask<float, AscendC::Reg::MaskPattern::ALL>();
             LoadAlign<float, LoadDist::DIST_BRC_B32>(rstdReg, rstdAddr);
-            LoadAlign<float, LoadDist::DIST_BRC_B32>(negMeanReg, meanAddr);
+            Muls(term1Reg, rstdReg, avgFactor1_, maskReg);
+            LoadAlign<float, LoadDist::DIST_BRC_B32>(negSumReg, meanAddr);
             for (uint16_t i = 0; i < repeatCount; i++) {
                 maskReg = UpdateMask<float>(sreg);
                 LoadAndCast(gammaReg, gammaAddr, maskReg, i * oneRepeat);
+                Muls(gammaReg, gammaReg, colsFloat_, maskReg);
                 LoadAndCast(dyReg, dyAddr, maskReg, i * oneRepeat);
-                Mul(mulReg2, dyReg, gammaReg, maskReg);
                 LoadAndCast(xReg, xAddr, maskReg, i * oneRepeat);
                 Mul(mulReg0, xReg, rstdReg, maskReg);
-                // FMA: dy * gamma + (x * rstd) * (-mean).
-                AscendC::Reg::MulAddDst(mulReg2, mulReg0, negMeanReg, maskReg);
-                Mul(dxReg, mulReg2, rstdReg, maskReg);
+                Mul(mulReg2, mulReg0, negSumReg, maskReg);
+                // Keep (1 / D) outside subtraction via FMA: fma(D * gamma, dy, -(x * rstd) * sum) * ((1 / D) * rstd).
+                AscendC::Reg::MulAddDst(mulReg2, gammaReg, dyReg, maskReg);
+                Mul(dxReg, mulReg2, term1Reg, maskReg);
                 if constexpr (IsSameType<T_X, float>::value) {
                     StoreAlign(dxAddr + static_cast<uint32_t>(i * oneRepeat), dxReg, maskReg);
                 } else {
@@ -346,6 +349,7 @@ private:
     int64_t blockFactor_;
     int64_t ubFactorD_;
     int64_t bodyPart_;
+    float colsFloat_;
     float avgFactor1_;
 };
 } // namespace RmsNormGrad

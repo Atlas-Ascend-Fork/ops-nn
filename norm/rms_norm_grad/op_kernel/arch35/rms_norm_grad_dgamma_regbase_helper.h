@@ -35,6 +35,7 @@ constexpr int32_t REDUCEBY2ELENUM = 4;
 constexpr int32_t REDUCEBY1ELENUM = 2;
 constexpr int32_t COMPRESSBY8ELENUM = 8;
 constexpr int32_t RESERVESIZE = 32;
+constexpr int64_t DGAMMA_FMA_MAX_ROWS = 48;
 
 __aicore__ inline int64_t CEIL_DIV(int64_t x, int64_t y) { return (y > 0) ? (x + y - 1) / y : 0; }
 
@@ -67,10 +68,49 @@ __aicore__ inline void CalcMulRes(__ubuf__ DY_TYPE* dyAddr, __ubuf__ X_TYPE* xAd
 
     LoadAlign<RSTD_TYPE, LoadDist::DIST_BRC_B32>(rstdFp32, ((__ubuf__ float*)rstdAddr + k));
 
-    Mul(temp_res, xFp32, rstdFp32, preg);
-    Mul(mul_res, dyFp32, temp_res, preg);
+    // Compute dgamma product in (dy * x) * rstd order to reduce rounding error.
+    Mul(temp_res, dyFp32, xFp32, preg);
+    Mul(mul_res, temp_res, rstdFp32, preg);
 
     StoreAlign<float, StoreDist::DIST_NORM_B32>((__ubuf__ float*)(dgammaOutAddr + offset0), mul_res, preg);
+}
+
+template <typename DY_TYPE, typename X_TYPE, typename RSTD_TYPE>
+__aicore__ inline void CalcFmaAccumulate(__ubuf__ DY_TYPE* dyAddr, __ubuf__ X_TYPE* xAddr, __ubuf__ RSTD_TYPE* rstdAddr,
+                                         __ubuf__ float* dgammaOutAddr, uint32_t curCols, int32_t curRowsNum,
+                                         uint32_t vlFp32)
+{
+    __VEC_SCOPE__
+    {
+        uint32_t sreg = curCols;
+        MaskReg preg = UpdateMask<float>(sreg);
+        RegTensor<float> acc, dyFp32, xFp32, rstdFp32, prod;
+        AscendC::Reg::Duplicate(acc, 0.0f);
+        for (uint16_t k = 0; k < static_cast<uint16_t>(curRowsNum); k++) {
+            uint32_t offset0 = k * vlFp32;
+            if constexpr (IsSameType<DY_TYPE, float>::value) {
+                LoadAlign<DY_TYPE, LoadDist::DIST_NORM>(dyFp32, (__ubuf__ float*)(dyAddr + offset0));
+            } else {
+                RegTensor<DY_TYPE> dstRegB16;
+                LoadAlign<DY_TYPE, LoadDist::DIST_UNPACK_B16>(dstRegB16, (__ubuf__ DY_TYPE*)(dyAddr + offset0));
+                Cast<float, DY_TYPE, castTraitB162B32>(dyFp32, dstRegB16, preg);
+            }
+
+            if constexpr (IsSameType<X_TYPE, float>::value) {
+                LoadAlign<X_TYPE, LoadDist::DIST_NORM>(xFp32, (__ubuf__ float*)(xAddr + offset0));
+            } else {
+                RegTensor<X_TYPE> dstRegB16;
+                LoadAlign<X_TYPE, LoadDist::DIST_UNPACK_B16>(dstRegB16, (__ubuf__ X_TYPE*)(xAddr + offset0));
+                Cast<float, X_TYPE, castTraitB162B32>(xFp32, dstRegB16, preg);
+            }
+
+            LoadAlign<RSTD_TYPE, LoadDist::DIST_BRC_B32>(rstdFp32, ((__ubuf__ float*)rstdAddr + k));
+            // Accumulate dgamma via in-register FMA: acc = fma(dy * x, rstd, acc).
+            Mul(prod, dyFp32, xFp32, preg);
+            AscendC::Reg::MulAddDst(acc, prod, rstdFp32, preg);
+        }
+        StoreAlign<float, StoreDist::DIST_NORM_B32>(dgammaOutAddr, acc, preg);
+    }
 }
 
 __aicore__ inline void reduceSumCompressedBy8(__ubuf__ float* dyAddr, MaskReg& preg, uint32_t offset,
