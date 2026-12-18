@@ -181,6 +181,8 @@ __aicore__ inline void AdaptivePool2dBigKernel<T>::CalcWindowSize(int64_t curOut
         curNc_ = curOutIdx;
         curkH_ = tilingData_.hInDim;
         curkW_ = tilingData_.wInDim;
+        alignW_ = ops::CeilAlign(curkW_, static_cast<int64_t>(DATABLOCK / sizeof(T)));
+        alignHW_ = curkH_ * alignW_;
         curkHW_ = curkH_ * curkW_;
         curInOffset_ = curNc_ * inHW_;
         return;
