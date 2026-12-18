@@ -47,7 +47,7 @@ public:
             dXGm.SetGlobalBuffer((__gm__ T*)d_x + GetBlockIdx() * selfTiling.nInOneCoreLength * selfTiling.numLastDim,
                                  gmOneCoreElemXY);
         }
-#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310
+#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310 || __CCE_AICORE__ == 920
         SyncAll();
 #else
         uint32_t each_core_handle_num = BLOCK_AlIGN / sizeof(int32_t);
@@ -181,7 +181,7 @@ public:
             LocalTensor<float> gammaFp32Local;
             LocalTensor<float> dXLocal;
             LocalTensor<float> dSumFp32Local;
-#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310
+#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310 || __CCE_AICORE__ == 920
             if constexpr (is_same<T, half>::value || is_same<T, bfloat16_t>::value) {
 #else
             if constexpr (is_same<T, half>::value) {
@@ -221,7 +221,7 @@ public:
                     LocalTensor<T> outputDx = dXQue.AllocTensor<T>();
                     LocalTensor<float> outputDgamma = dGammaQue.AllocTensor<float>();
                     LocalTensor<float> outputDbeta = dBetaQue.AllocTensor<float>();
-#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310
+#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310 || __CCE_AICORE__ == 920
                     if constexpr (is_same<T, half>::value || is_same<T, bfloat16_t>::value) {
 #else
                     if constexpr (is_same<T, half>::value) {
@@ -276,7 +276,7 @@ public:
                     if constexpr (HAS_ADDITIONAL_INPUT) {
                         inputDx = dSumQue.DeQue<T>();
                     }
-#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310
+#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310 || __CCE_AICORE__ == 920
                     if constexpr (is_same<T, half>::value || is_same<T, bfloat16_t>::value) {
 #else
                     if constexpr (is_same<T, half>::value) {
@@ -322,7 +322,7 @@ public:
             }
         }
         if (selfTiling.isDeterministicKey) {
-#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310
+#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310 || __CCE_AICORE__ == 920
             SyncAll();
 #else
             LocalTensor<int32_t> workLocal = dGammaQue.AllocTensor<int32_t>();

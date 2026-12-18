@@ -23,7 +23,7 @@ __aicore__ inline void CopyIn(const int32_t offsetUbXY, const int32_t offsetUbMe
     LocalTensor<float> meanLocal = meanQue.AllocTensor<float>();
     LocalTensor<T> gammaLocal = gammaQue.AllocTensor<T>();
     LocalTensor<T> dSumLocal;
-#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310
+#if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310 || __CCE_AICORE__ == 920
     DataCopyParams dy_data_copy_params{(uint16_t)n_in_once_ub, (uint16_t)(d_y_in_ub * sizeof(T)), 0, 0};
     uint8_t dyPadRight = ROUND_UP(d_y_in_ub, blockNumberTdtype) - d_y_in_ub;
     DataCopyPadParams dy_pad_params{true, 0, dyPadRight, 0};
