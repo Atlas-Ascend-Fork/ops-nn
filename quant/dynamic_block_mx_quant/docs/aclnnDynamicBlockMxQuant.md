@@ -30,7 +30,7 @@
 
 - 计算公式：
   - 场景1，当scaleAlg为0时：
-    - 将输入x以数据块（32\*32）为基本块进行分组，一个数据块的数 $\{\{V_i\}_{i=1}^{32*32}\}$ 量化为 $\{scale, \{P_i\}_{i=1}^{32*32}\}$
+    - 将输入x以数据块（32\*32）为基本块进行分组，一个数据块的数$\{\{V_i\}_{i=1}^{32*32}\}$量化为$\{scale, \{P_i\}_{i=1}^{32*32}\}$
 
       $$
       shared\_exp = floor(log_2(max_i(|V_i|))) - emax
@@ -55,16 +55,31 @@
       | FLOAT8_E4M3FN |  8   |
       |  FLOAT8_E5M2  |  15  |
 
-  - 场景2，当scaleAlg为2时，只涉及FLOAT4_E2M1类型：
+  - 场景2，当scaleAlg为1时，仅支持FLOAT8_E4M3FN、FLOAT8_E5M2：
+    - 将输入x以数据块（32\*32）为基本块分组，找到该块中数值的最大绝对值（其中$d_i$、$d_{fp32}^i$分别为块内第i个元素及其FP32值，$D_{fp32}^b$为该块数据，$d^i$为量化后的结果）：
+      $$
+      Amax(D_{fp32}^b)=max(\{|d_{i}|\})
+      $$
+    - 将FP32映射到目标数据类型可表示的范围内，其中$Amax(DType)$是目标精度能表示的最大值（E4M3FN为448，E5M2为57344）：
+      $$
+      S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
+      $$
+    - 从$S_{fp32}^b$提取无偏指数$E_{int}^b$和尾数$M_{fixp}^b$，为保证量化时不溢出，对指数向上取整（且在FP8可表示的范围内）：
+      $$
+      E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为正规数，且} E_{int}^b < 254 \text{且} M_{fixp}^b > 0 \\ E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为非正规数，且} M_{fixp}^b > 0.5 \\ E_{int}^b, & \text{其余情况} \end{cases}
+      $$
+    - $S_{ue8m0}^b = 2^{E_{int}^b}$，$d^i = DType(d_{fp32}^i \cdot \frac{1}{fp32(S_{ue8m0}^b)})$，scale1/scale2输出$S_{ue8m0}^b$。
+
+  - 场景3，当scaleAlg为2时，只涉及FLOAT4_E2M1类型：
     - 将长向量按块分，每块长度为k，对每块单独计算一个块缩放因子$S_{fp32}^b$，再把块内所有元素用同一个$S_{fp32}^b$映射到目标低精度类型FLOAT4_E2M1，scale存储类型为FLOAT8_E8M0。如果最后一块不足k个元素，把缺失值视为0，按照完整块处理。
     - 找到该块中数值的最大绝对值：
       $$
       Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
       $$
-    - 引入新的属性dstTypeMax，类型为double，默认为0（代表dstType为目标数据类型的最大值），如果传入其他数值，则需要按照传入的数值计算scale，有效值当前支持0.0、6.0和7.0，只支持在FLOAT4_E2M1场景设置该值。
-    - 将FLOAT32映射到目标数据类型FLOAT4_E2M1可表示的范围内。
+    - 引入新的属性dstTypeMax，类型为double，默认为0（代表dstType为目标数据类型的最大值），如果传入其他数值，则需要按照传入的数值计算scale，有效值支持0.0或6.0~12.0，只支持在FLOAT4_E2M1场景设置该值；其中0.0/6.0/7.0走位域快路，其余值走FP32通用路径。
+    - 将FP32映射到目标数据类型FLOAT4_E2M1可表示的范围内。
       $$
-      S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{dst\_type\_max}
+      S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{dstTypeMax}
       $$
     - 将块缩放因子$S_{fp32}^b$转换为FP8格式下可表示的缩放值$S_{ue8m0}^b$
     - 从块的浮点缩放因子$S_{fp32}^b$中提取无偏指数$E_{int}^b$和尾数$M_{fixp}^b$
@@ -132,7 +147,7 @@ aclnnStatus aclnnDynamicBlockMxQuant(
       <td>输入</td>
       <td>表示输入x，对应公式中V<sub>i</sub>。</td>
       <td>当dstType为FLOAT4_E2M1、FLOAT4_E1M2时，x的最后一维必须是偶数。不支持空Tensor。</td>
-      <td>FLOAT16、BFLOAT16</td>
+      <td>FLOAT16、BFLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>2-3</td>
       <td>√</td>
@@ -161,7 +176,7 @@ aclnnStatus aclnnDynamicBlockMxQuant(
       <td>scaleAlg (int64_t)</td>
       <td>输入</td>
       <td>表示scale1Out和scale2Out的计算方法。</td>
-      <td>当前支持取值0和2，分别代表OCP Microscaling Formats (MX) Specification实现和Dynamic Dtype Range实现。</td>
+      <td><ul><li>取值为0、1、2：0代表OCP Microscaling Formats (Mx) Specification实现，1代表cuBLAS ceil实现（仅支持dstType为FLOAT8_E4M3FN/FLOAT8_E5M2），2代表Dynamic Dtype Range实现（仅支持dstType为FLOAT4_E2M1）。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -171,7 +186,7 @@ aclnnStatus aclnnDynamicBlockMxQuant(
       <td>dstTypeMax (double)</td>
       <td>输入</td>
       <td>表示目标数据类型的最大值。</td>
-      <td><ul><li>在scaleAlg=2，dstType为FLOAT4_E2M1时生效，需要按照传入的数值计算scale。</li><li>当前仅支持dstTypeMax取值为0.0/6.0/7.0。</li></ul></td>
+      <td><ul><li>在scaleAlg=2，dstType为FLOAT4_E2M1时生效，需要按照传入的数值计算scale。</li><li>取值为0.0或[6.0,12.0]；0.0/6.0/7.0使用位域快路，其它值使用FP32通用路径。</li></ul></td>
       <td>DOUBLE</td>
       <td>-</td>
       <td>-</td>

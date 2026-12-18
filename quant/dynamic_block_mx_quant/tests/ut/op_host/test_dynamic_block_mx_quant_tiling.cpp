@@ -55,7 +55,8 @@ static string to_string(void* buf, size_t size)
 static void ExecuteTestCase(ge::DataType inDtype, ge::DataType yDtype, ge::DataType scaleDtype,
                             gert::StorageShape shape, gert::StorageShape scale1Shape, gert::StorageShape scale2Shape,
                             string roundMode, int64_t dstDtype, int64_t scaleAlg, float dstTypeMax,
-                            string expectTilingData, ge::graphStatus status = ge::GRAPH_SUCCESS)
+                            string expectTilingData, ge::graphStatus status = ge::GRAPH_SUCCESS,
+                            float maxLowBound = 0.0f)
 {
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -118,7 +119,8 @@ static void ExecuteTestCase(ge::DataType inDtype, ge::DataType yDtype, ge::DataT
                       .NodeAttrs({{"round_mode", Ops::NN::AnyValue::CreateFrom<string>(roundMode)},
                                   {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(dstDtype)},
                                   {"scale_alg", Ops::NN::AnyValue::CreateFrom<int64_t>(scaleAlg)},
-                                  {"dst_type_max", Ops::NN::AnyValue::CreateFrom<float>(dstTypeMax)}})
+                                  {"dst_type_max", Ops::NN::AnyValue::CreateFrom<float>(dstTypeMax)},
+                                  {"max_low_bound", Ops::NN::AnyValue::CreateFrom<float>(maxLowBound)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -147,7 +149,7 @@ static void ExecuteTestCase(ge::DataType inDtype, ge::DataType yDtype, ge::DataT
 static void ExecuteTestCaseFailed(ge::DataType inDtype, ge::DataType yDtype, ge::DataType scaleDtype,
                                   gert::StorageShape shape, gert::StorageShape scale1Shape,
                                   gert::StorageShape scale2Shape, string roundMode, int64_t dstDtype, int64_t scaleAlg,
-                                  float dstTypeMax)
+                                  float dstTypeMax, float maxLowBound = 0.0f)
 {
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -210,7 +212,8 @@ static void ExecuteTestCaseFailed(ge::DataType inDtype, ge::DataType yDtype, ge:
                       .NodeAttrs({{"round_mode", Ops::NN::AnyValue::CreateFrom<string>(roundMode)},
                                   {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(dstDtype)},
                                   {"scale_alg", Ops::NN::AnyValue::CreateFrom<int64_t>(scaleAlg)},
-                                  {"dst_type_max", Ops::NN::AnyValue::CreateFrom<float>(dstTypeMax)}})
+                                  {"dst_type_max", Ops::NN::AnyValue::CreateFrom<float>(dstTypeMax)},
+                                  {"max_low_bound", Ops::NN::AnyValue::CreateFrom<float>(maxLowBound)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -383,7 +386,7 @@ TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_scaleAlg2_fp4_e2m1)
     int64_t scaleAlg = 2;
     float dstTypeMax = 0.0;
     string
-        expectTilingData = "8 64 8 253952 4 40 2 32 32 1 256 512 4 4 2 1 1 64 256 4 2 1 1 1 1 4 2 0 0 64 256 8 16 0 ";
+        expectTilingData = "16 64 8 253952 4 40 2 32 32 1 256 512 4 4 2 1 1 64 256 4 2 1 1 1 1 4 2 0 0 64 256 8 16 0 ";
 
     ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT4_E2M1, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape, roundMode,
                     dstDtype, scaleAlg, dstTypeMax, expectTilingData);
@@ -398,7 +401,7 @@ TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_scaleAlg2_fp4_e2m1_dstType
     int64_t dstDtype = 40;
     int64_t scaleAlg = 2;
     float dstTypeMax = 6.0;
-    string expectTilingData = "8 64 8 253952 4 40 2 32 32 1 256 512 4 4 2 1 1 64 256 4 2 1 1 1 1 4 2 0 0 64 256 8 16 "
+    string expectTilingData = "16 64 8 253952 4 40 2 32 32 1 256 512 4 4 2 1 1 64 256 4 2 1 1 1 1 4 2 0 0 64 256 8 16 "
                               "1086324736 ";
 
     ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT4_E2M1, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape, roundMode,
@@ -414,7 +417,7 @@ TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_scaleAlg2_fp4_e2m1_dstType
     int64_t dstDtype = 40;
     int64_t scaleAlg = 2;
     float dstTypeMax = 7.0;
-    string expectTilingData = "8 64 8 253952 4 40 2 32 32 1 256 512 4 4 2 1 1 64 256 4 2 1 1 1 1 4 2 0 0 64 256 8 16 "
+    string expectTilingData = "16 64 8 253952 4 40 2 32 32 1 256 512 4 4 2 1 1 64 256 4 2 1 1 1 1 4 2 0 0 64 256 8 16 "
                               "1088421888 ";
 
     ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT4_E2M1, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape, roundMode,
@@ -464,6 +467,128 @@ TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_non_aligned_cols)
 
     ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT8_E5M2, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape, roundMode,
                     dstDtype, scaleAlg, dstTypeMax, expectTilingData);
+}
+
+TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_fp32_scaleAlg0)
+{
+    gert::StorageShape shape = {{128, 256}, {128, 256}};
+    gert::StorageShape scale1Shape = {{128, 4, 2}, {128, 4, 2}};
+    gert::StorageShape scale2Shape = {{2, 256, 2}, {2, 256, 2}};
+    string roundMode = "rint";
+    int64_t dstDtype = 36;
+    int64_t scaleAlg = 0;
+    float dstTypeMax = 0.0;
+    string expectTilingData = "0 64 2 253952 4 36 0 32 32 1 128 256 2 2 1 1 1 64 256 2 1 1 1 1 1 2 1 0 0 64 256 4 8 0 ";
+
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape, roundMode,
+                    dstDtype, scaleAlg, dstTypeMax, expectTilingData);
+}
+
+TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_fp32_scaleAlg1)
+{
+    gert::StorageShape shape = {{256, 512}, {256, 512}};
+    gert::StorageShape scale1Shape = {{256, 8, 2}, {256, 8, 2}};
+    gert::StorageShape scale2Shape = {{4, 512, 2}, {4, 512, 2}};
+    string roundMode = "rint";
+    int64_t dstDtype = 35;
+    int64_t scaleAlg = 1;
+    float dstTypeMax = 0.0;
+    string
+        expectTilingData = "8 64 8 253952 4 35 1 32 32 1 256 512 4 4 2 1 1 64 256 4 2 1 1 1 1 4 2 0 0 64 256 8 16 0 ";
+
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_FLOAT8_E5M2, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape, roundMode,
+                    dstDtype, scaleAlg, dstTypeMax, expectTilingData);
+}
+
+TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_fp16_scaleAlg1)
+{
+    gert::StorageShape shape = {{256, 512}, {256, 512}};
+    gert::StorageShape scale1Shape = {{256, 8, 2}, {256, 8, 2}};
+    gert::StorageShape scale2Shape = {{4, 512, 2}, {4, 512, 2}};
+    string roundMode = "rint";
+    int64_t dstDtype = 36;
+    int64_t scaleAlg = 1;
+    float dstTypeMax = 0.0;
+    string
+        expectTilingData = "8 64 8 253952 4 36 1 32 32 1 256 512 4 4 2 1 1 64 256 4 2 1 1 1 1 4 2 0 0 64 256 8 16 0 ";
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape,
+                    roundMode, dstDtype, scaleAlg, dstTypeMax, expectTilingData);
+}
+
+TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_fp32_scaleAlg1_maxLowBound)
+{
+    gert::StorageShape shape = {{256, 512}, {256, 512}};
+    gert::StorageShape scale1Shape = {{256, 8, 2}, {256, 8, 2}};
+    gert::StorageShape scale2Shape = {{4, 512, 2}, {4, 512, 2}};
+    string roundMode = "rint";
+    int64_t dstDtype = 35;
+    int64_t scaleAlg = 1;
+    float dstTypeMax = 0.0;
+    string expectTilingData = "8 64 8 253952 4 35 1 32 32 1 256 512 4 4 2 1 1 64 256 4 2 1 1 1 1 4 2 0 0 64 256 8 16 "
+                              "4539628424389459968 ";
+
+    ExecuteTestCase(ge::DT_FLOAT, ge::DT_FLOAT8_E5M2, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape, roundMode,
+                    dstDtype, scaleAlg, dstTypeMax, expectTilingData, ge::GRAPH_SUCCESS, 0.5f);
+}
+
+TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_fp16_scaleAlg1_maxLowBound)
+{
+    gert::StorageShape shape = {{128, 256}, {128, 256}};
+    gert::StorageShape scale1Shape = {{128, 4, 2}, {128, 4, 2}};
+    gert::StorageShape scale2Shape = {{2, 256, 2}, {2, 256, 2}};
+    string roundMode = "rint";
+    int64_t dstDtype = 36;
+    int64_t scaleAlg = 1;
+    float dstTypeMax = 0.0;
+    string expectTilingData = "8 64 2 253952 4 36 1 32 32 1 128 256 2 2 1 1 1 64 256 2 1 1 1 1 1 2 1 0 0 64 256 4 8 "
+                              "4503599627370496000 ";
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape,
+                    roundMode, dstDtype, scaleAlg, dstTypeMax, expectTilingData, ge::GRAPH_SUCCESS, 0.25f);
+}
+
+TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_maxLowBound_on_alg0_failed)
+{
+    gert::StorageShape shape = {{128, 256}, {128, 256}};
+    gert::StorageShape scale1Shape = {{128, 4, 2}, {128, 4, 2}};
+    gert::StorageShape scale2Shape = {{2, 256, 2}, {2, 256, 2}};
+    string roundMode = "rint";
+    int64_t dstDtype = 36;
+    int64_t scaleAlg = 0;
+    float dstTypeMax = 0.0;
+
+    // max_low_bound 仅 scale_alg=1 生效，alg=0 时必须为 0
+    ExecuteTestCaseFailed(ge::DT_FLOAT16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape,
+                          roundMode, dstDtype, scaleAlg, dstTypeMax, 0.5f);
+}
+
+TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_maxLowBound_negative_failed)
+{
+    gert::StorageShape shape = {{128, 256}, {128, 256}};
+    gert::StorageShape scale1Shape = {{128, 4, 2}, {128, 4, 2}};
+    gert::StorageShape scale2Shape = {{2, 256, 2}, {2, 256, 2}};
+    string roundMode = "rint";
+    int64_t dstDtype = 36;
+    int64_t scaleAlg = 1;
+    float dstTypeMax = 0.0;
+
+    ExecuteTestCaseFailed(ge::DT_FLOAT16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape,
+                          roundMode, dstDtype, scaleAlg, dstTypeMax, -1.0f);
+}
+
+TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_scaleAlg1_fp4_failed)
+{
+    gert::StorageShape shape = {{128, 256}, {128, 256}};
+    gert::StorageShape scale1Shape = {{128, 4, 2}, {128, 4, 2}};
+    gert::StorageShape scale2Shape = {{2, 256, 2}, {2, 256, 2}};
+    string roundMode = "rint";
+    int64_t dstDtype = 40;
+    int64_t scaleAlg = 1;
+    float dstTypeMax = 0.0;
+
+    ExecuteTestCaseFailed(ge::DT_FLOAT16, ge::DT_FLOAT4_E2M1, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape,
+                          roundMode, dstDtype, scaleAlg, dstTypeMax);
 }
 
 TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_fp8_scaleAlg2_failed)
@@ -518,7 +643,8 @@ TEST_F(DynamicBlockMxQuantTiling, DynamicBlockMxQuant_xDtype_failed)
     int64_t scaleAlg = 0;
     float dstTypeMax = 0.0;
 
-    ExecuteTestCaseFailed(ge::DT_FLOAT, ge::DT_FLOAT8_E5M2, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape,
+    // fp32 已支持，改用其它不支持的输入 dtype
+    ExecuteTestCaseFailed(ge::DT_INT32, ge::DT_FLOAT8_E5M2, ge::DT_FLOAT8_E8M0, shape, scale1Shape, scale2Shape,
                           roundMode, dstDtype, scaleAlg, dstTypeMax);
 }
 

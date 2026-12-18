@@ -2378,6 +2378,9 @@ VC1@ops-nn:
         - ops/ops-nn/quant/ascend_anti_quant_v2/tests/
       non_delivery: null
       open_source: null
+  llt:
+    ut_filter:
+      - ops/ops-nn/torch_extension/cann_ops_nn/ops/quant/
 
 VC2@ops-nn:
   src:

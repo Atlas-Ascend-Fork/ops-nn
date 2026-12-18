@@ -18,23 +18,30 @@
 #include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
-static constexpr int32_t DEFAULT_BLOCK_SIZE = 32;
 static constexpr int32_t DEFAULT_DST_TYPE = 40;
 static constexpr int32_t DEFAULT_SCALE_ALG = 0;
 static constexpr float DEFAULT_DST_TYPE_MAX = 0.0;
+static constexpr float DEFAULT_MAX_LOW_BOUND = 0.0;
+// max_low_bound 在 V2 引入：老接口 aclnnDynamicBlockMxQuant 不含该参数，
+// V2 接口 aclnnDynamicBlockMxQuantV2 携带该参数。
+static constexpr uint32_t ATTR_VERSION_V2 = 2;
 
-static const std::vector<ge::DataType> INPUT_DATA_TYPE = {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT16, ge::DT_BF16,
-                                                          ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT16, ge::DT_BF16};
+static const std::vector<ge::DataType> INPUT_DATA_TYPE = {ge::DT_FLOAT16, ge::DT_BF16,  ge::DT_FLOAT16, ge::DT_BF16,
+                                                          ge::DT_FLOAT16, ge::DT_BF16,  ge::DT_FLOAT16, ge::DT_BF16,
+                                                          ge::DT_FLOAT,   ge::DT_FLOAT, ge::DT_FLOAT,   ge::DT_FLOAT};
 
 static const std::vector<ge::DataType> OUTPUT_Y_DATA_TYPE = {
-    ge::DT_FLOAT4_E2M1,   ge::DT_FLOAT4_E2M1,   ge::DT_FLOAT4_E1M2, ge::DT_FLOAT4_E1M2,
-    ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E5M2, ge::DT_FLOAT8_E5M2};
+    ge::DT_FLOAT4_E2M1,   ge::DT_FLOAT4_E2M1,   ge::DT_FLOAT4_E1M2,   ge::DT_FLOAT4_E1M2,
+    ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E5M2,   ge::DT_FLOAT8_E5M2,
+    ge::DT_FLOAT4_E2M1,   ge::DT_FLOAT4_E1M2,   ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E5M2};
 
 static const std::vector<ge::DataType> OUTPUT_SCALE_DATA_TYPE = {
+    ge::DT_FLOAT8_E8M0, ge::DT_FLOAT8_E8M0, ge::DT_FLOAT8_E8M0, ge::DT_FLOAT8_E8M0,
     ge::DT_FLOAT8_E8M0, ge::DT_FLOAT8_E8M0, ge::DT_FLOAT8_E8M0, ge::DT_FLOAT8_E8M0,
     ge::DT_FLOAT8_E8M0, ge::DT_FLOAT8_E8M0, ge::DT_FLOAT8_E8M0, ge::DT_FLOAT8_E8M0};
 
 static const std::vector<ge::Format> FORMAT = {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND,
+                                               ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND,
                                                ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND};
 
 class DynamicBlockMxQuant : public OpDef {
@@ -62,6 +69,7 @@ public:
         this->Attr("dst_type").AttrType(OPTIONAL).Int(DEFAULT_DST_TYPE);
         this->Attr("scale_alg").AttrType(OPTIONAL).Int(DEFAULT_SCALE_ALG);
         this->Attr("dst_type_max").AttrType(OPTIONAL).Float(DEFAULT_DST_TYPE_MAX);
+        this->Attr("max_low_bound").AttrType(OPTIONAL).Version(ATTR_VERSION_V2).Float(DEFAULT_MAX_LOW_BOUND);
 
         OpAICoreConfig aicoreConfig;
         aicoreConfig.DynamicCompileStaticFlag(true)

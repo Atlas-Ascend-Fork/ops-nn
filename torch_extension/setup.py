@@ -253,6 +253,21 @@ if os.path.isdir(_staged_ops_dir):
             if _selected_ops is not None and name not in _selected_ops:
                 continue
             if (cat, name) in _selected_op_categories:
+                _collect_cpp(os.path.join(op_path, "csrc"))
+                for f in ("__init__.py", "%s.py" % name, *_OP_EXTRA_PY_FILES):
+                    f_src = os.path.join(op_path, f)
+                    if os.path.isfile(f_src):
+                        _op_py_files.append((os.path.join("ops", cat, name, f), f_src))
+                graph_src = os.path.join(op_path, "graph_convert_%s.py" % name)
+                if os.path.isfile(graph_src):
+                    _op_py_files.append(
+                        (
+                            os.path.join(
+                                "ops", cat, name, "graph_convert_%s.py" % name
+                            ),
+                            graph_src,
+                        )
+                    )
                 continue
             _selected_op_categories.append((cat, name))
             for f in ("__init__.py", "%s.py" % name, *_OP_EXTRA_PY_FILES):

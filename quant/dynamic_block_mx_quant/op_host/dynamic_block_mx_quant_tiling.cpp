@@ -14,6 +14,7 @@
  */
 
 #include "dynamic_block_mx_quant_tiling.h"
+#include <cmath>
 #include "op_common/op_host/util/platform_util.h"
 #include "error_util.h"
 #include "util/math_util.h"
@@ -43,30 +44,21 @@ constexpr int64_t INDEX_ATTR_ROUND_MODE = 0;
 constexpr int64_t INDEX_ATTR_DST_DTYPE = 1;
 constexpr int64_t INDEX_ATTR_SCALE_ALG = 2;
 constexpr int64_t INDEX_ATTR_DST_TYPE_MAX = 3;
+constexpr int64_t INDEX_ATTR_MAX_LOW_BOUND = 4;
 constexpr int64_t BYTES_OF_INPUT_TYPE = 2;
+constexpr int64_t BYTES_OF_FP32_INPUT_TYPE = 4;
 constexpr int64_t BYTES_OF_RECIPROCAL_SCALE_TYPE = 2;
 constexpr int64_t BYTES_OF_OUTPUT_Y_TYPE = 1;
 constexpr int64_t DIGIT_ONE = 1;
 constexpr int64_t DIGIT_TWO = 2;
-constexpr int64_t DIGIT_THOUSAND = 1000;
-constexpr int64_t DIGIT_HUNDRED = 100;
-constexpr int64_t DIGIT_TEN = 10;
 constexpr int64_t N_BUFFER = 2;
-constexpr int64_t EXIST_NODE_NUM = 3;
-constexpr int64_t AXIS_NUM_AFTER_MERGE = 3;
-constexpr int64_t NEW_SHAPE_INDEX_TWO = 2;
-constexpr int64_t WORKSPACE_SIZE = 0;
 constexpr int64_t DIGIT_ZERO = 0;
 constexpr float DIGIT_ZERO_FLOAT = 0.0;
-constexpr float DIGIT_SIX_FLOAT = 6.0;
-constexpr float DIGIT_SEVEN_FLOAT = 7.0;
-constexpr int64_t DIGIT_32 = 32;
+constexpr float DST_TYPE_MAX_LOWER_BOUND = 6.0;
+constexpr float DST_TYPE_MAX_UPPER_BOUND = 12.0;
 constexpr int64_t DIGIT_64 = 64;
-constexpr int64_t SCALE1_COL = 32;
-constexpr int64_t SCALE2_ROW = 2;
 constexpr int64_t gatherCommandRequire = 256;
-const std::set<ge::DataType> INPUT_SUPPORT_DTYPE_SET = {ge::DT_FLOAT16, ge::DT_BF16};
-const std::set<ge::DataType> INPUT_FP16_DTYPE_SET = {ge::DT_FLOAT16};
+const std::set<ge::DataType> INPUT_SUPPORT_DTYPE_SET = {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT};
 const std::set<ge::DataType> Y_SUPPORT_DTYPE_SET = {ge::DT_FLOAT4_E2M1, ge::DT_FLOAT4_E1M2, ge::DT_FLOAT8_E4M3FN,
                                                     ge::DT_FLOAT8_E5M2};
 const std::set<ge::DataType> Y_SUPPORT_DTYPE_FP4_SET = {ge::DT_FLOAT4_E2M1, ge::DT_FLOAT4_E1M2};
@@ -77,8 +69,6 @@ constexpr int64_t BASE_BLOCK_SIZE_ROW = 64;
 constexpr int64_t BASE_BLOCK_SIZE_COL = 256;
 constexpr int64_t BLOCK_SIZE_ROW = 32;
 constexpr int64_t BLOCK_SIZE_COL = 32;
-constexpr int64_t TAIL_TILING_KEY_DIGIT = 4;
-constexpr int64_t SINGLE_LOOP_MIN_COLS = 128;
 constexpr int64_t RESERVED_UB_SIZE = 1024; // 预留空间
 
 RoundModeList DynamicBlockMxQuantTiling::GetRoundMode(const std::string& roundMode) const
@@ -110,6 +100,20 @@ ge::graphStatus DynamicBlockMxQuantTiling::GetAttr()
                                                          "that the graph node provides all required outputs"),
                 return ge::GRAPH_FAILED);
     auto yDtype = outputYPtr->GetDataType();
+    ge::graphStatus ret = CheckRoundModeAndDstType(attrs, yDtype);
+    if (ret != ge::GRAPH_SUCCESS) {
+        return ret;
+    }
+    ret = CheckScaleAlgAttr(attrs, yDtype);
+    if (ret != ge::GRAPH_SUCCESS) {
+        return ret;
+    }
+    return CheckDstTypeMaxAndMaxLowBound(attrs, yDtype);
+}
+
+ge::graphStatus DynamicBlockMxQuantTiling::CheckRoundModeAndDstType(const gert::RuntimeAttrs* attrs,
+                                                                    ge::DataType yDtype)
+{
     auto* attrRoundMode = attrs->GetAttrPointer<char>(INDEX_ATTR_ROUND_MODE);
     OP_CHECK_IF(attrRoundMode == nullptr,
                 ReportTilingInternalFailure(context_->GetNodeName(),
@@ -147,7 +151,11 @@ ge::graphStatus DynamicBlockMxQuantTiling::GetAttr()
                     Ops::Base::ToString(yDtype) + ", " + std::to_string(tilingParams.dstType),
                     "The dtypes of y and dst_type must be the same"),
                 return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
+}
 
+ge::graphStatus DynamicBlockMxQuantTiling::CheckScaleAlgAttr(const gert::RuntimeAttrs* attrs, ge::DataType yDtype)
+{
     auto* attrScaleAlg = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_SCALE_ALG);
     OP_CHECK_IF(attrScaleAlg == nullptr,
                 ReportTilingInternalFailure(context_->GetNodeName(),
@@ -155,24 +163,37 @@ ge::graphStatus DynamicBlockMxQuantTiling::GetAttr()
                                             "scale_algo attribute or rely on its registered default"),
                 return ge::GRAPH_FAILED);
     tilingParams.scaleAlg = static_cast<int64_t>(*attrScaleAlg);
-    OP_CHECK_IF(tilingParams.scaleAlg != DIGIT_ZERO && tilingParams.scaleAlg != DIGIT_TWO,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "scale_alg",
-                                                      std::to_string(tilingParams.scaleAlg),
-                                                      "The value of scale_alg must be 0 or 2"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF((tilingParams.scaleAlg != DIGIT_ZERO) &&
-                    (yDtype == ge::DT_FLOAT8_E4M3FN || yDtype == ge::DT_FLOAT8_E5M2 || yDtype == ge::DT_FLOAT4_E1M2),
+    OP_CHECK_IF(
+        tilingParams.scaleAlg != DIGIT_ZERO && tilingParams.scaleAlg != DIGIT_ONE && tilingParams.scaleAlg != DIGIT_TWO,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "scale_alg",
+                                              std::to_string(tilingParams.scaleAlg),
+                                              "The value of scale_alg must be 0, 1 or 2"),
+        return ge::GRAPH_FAILED);
+    // alg=1（cuBLAS ceil）只支持 FP8：FP4 的满量程语义由 alg=2 的 dst_type_max 覆盖。
+    OP_CHECK_IF((tilingParams.scaleAlg == DIGIT_ONE) && (yDtype == ge::DT_FLOAT4_E2M1 || yDtype == ge::DT_FLOAT4_E1M2),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     context_->GetNodeName(), "scale_alg", std::to_string(tilingParams.scaleAlg),
-                    "If the dtype of output y is FLOAT4_E1M2/FLOAT8_E4M3FN/FLOAT8_E5M2, parameter scale_alg must be 0"),
+                    "If the dtype of output y is FLOAT4_E2M1/FLOAT4_E1M2, parameter scale_alg must be 0 or 2"),
                 return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (tilingParams.scaleAlg == DIGIT_TWO) &&
+            (yDtype == ge::DT_FLOAT8_E4M3FN || yDtype == ge::DT_FLOAT8_E5M2 || yDtype == ge::DT_FLOAT4_E1M2),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context_->GetNodeName(), "scale_alg", std::to_string(tilingParams.scaleAlg),
+            "If the dtype of output y is FLOAT4_E1M2/FLOAT8_E4M3FN/FLOAT8_E5M2, parameter scale_alg must be 0 or 1"),
+        return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         (yDtype == ge::DT_FLOAT4_E2M1 && tilingParams.scaleAlg != DIGIT_ZERO && tilingParams.scaleAlg != DIGIT_TWO),
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
             context_->GetNodeName(), "scale_alg", std::to_string(tilingParams.scaleAlg),
             "If the dtype of output y is FLOAT4_E2M1, parameter scale_alg must be 0 or 2"),
         return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
+}
 
+ge::graphStatus DynamicBlockMxQuantTiling::CheckDstTypeMaxAndMaxLowBound(const gert::RuntimeAttrs* attrs,
+                                                                         ge::DataType yDtype)
+{
     auto* attrDstTypeMax = attrs->GetAttrPointer<float>(INDEX_ATTR_DST_TYPE_MAX);
     OP_CHECK_IF(attrDstTypeMax == nullptr,
                 ReportTilingInternalFailure(context_->GetNodeName(),
@@ -186,15 +207,34 @@ ge::graphStatus DynamicBlockMxQuantTiling::GetAttr()
                     context_->GetNodeName(), "dst_type_max", std::to_string(tilingParams.dstTypeMax),
                     "When scale_alg is not 2 or the yDtype is not FLOAT4_E2M1, the value of dst_type_max must be 0.0"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        (tilingParams.scaleAlg == DIGIT_TWO && yDtype == ge::DT_FLOAT4_E2M1 &&
-         (tilingParams.dstTypeMax != DIGIT_ZERO_FLOAT && tilingParams.dstTypeMax != DIGIT_SIX_FLOAT &&
-          tilingParams.dstTypeMax != DIGIT_SEVEN_FLOAT)),
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            context_->GetNodeName(), "dst_type_max", std::to_string(tilingParams.dstTypeMax),
-            "When scale_alg is 2 and the yDtype is FLOAT4_E2M1, the value of dst_type_max must be in 0.0, 6.0, or 7.0"),
-        return ge::GRAPH_FAILED);
+    // dst_type_max：0 表示取目标类型最大值；否则允许 [6.0, 12.0]（与 DynamicMxQuant 对齐）。
+    OP_CHECK_IF((tilingParams.scaleAlg == DIGIT_TWO && yDtype == ge::DT_FLOAT4_E2M1 &&
+                 tilingParams.dstTypeMax != DIGIT_ZERO_FLOAT &&
+                 (!(tilingParams.dstTypeMax >= DST_TYPE_MAX_LOWER_BOUND &&
+                    tilingParams.dstTypeMax <= DST_TYPE_MAX_UPPER_BOUND) ||
+                  !std::isfinite(tilingParams.dstTypeMax))),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "dst_type_max",
+                                                      std::to_string(tilingParams.dstTypeMax),
+                                                      "When scale_alg is 2 and the yDtype is FLOAT4_E2M1, the value of "
+                                                      "dst_type_max must be 0.0 or within [6.0, 12.0]"),
+                return ge::GRAPH_FAILED);
 
+    // max_low_bound：V2 新增的可选属性，仅 scale_alg=1 生效，必须为非负有限数。
+    // 老图/老接口（V1）不带该属性，此时保持默认值 0（不做钳位）。
+    auto* attrMaxLowBound = attrs->GetAttrPointer<float>(INDEX_ATTR_MAX_LOW_BOUND);
+    if (attrMaxLowBound != nullptr) {
+        tilingParams.maxLowBound = static_cast<float>(*attrMaxLowBound);
+    }
+    OP_CHECK_IF((tilingParams.maxLowBound != DIGIT_ZERO_FLOAT && tilingParams.scaleAlg != DIGIT_ONE),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "max_low_bound",
+                                                      std::to_string(tilingParams.maxLowBound),
+                                                      "The value of max_low_bound must be 0.0 unless scale_alg is 1"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!(tilingParams.maxLowBound >= DIGIT_ZERO_FLOAT) || !std::isfinite(tilingParams.maxLowBound),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context_->GetNodeName(), "max_low_bound", std::to_string(tilingParams.maxLowBound),
+                    "The value of max_low_bound must be a non-negative finite number"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -209,7 +249,7 @@ ge::graphStatus DynamicBlockMxQuantTiling::CheckDtype() const
     auto xDtype = inputXPtr->GetDataType();
     OP_CHECK_IF(INPUT_SUPPORT_DTYPE_SET.count(xDtype) == 0,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "x", Ops::Base::ToString(xDtype),
-                                                      "The dtype of x must be DT_FLOAT16 or DT_BF16"),
+                                                      "The dtype of x must be DT_FLOAT16, DT_BF16 or DT_FLOAT"),
                 return ge::GRAPH_FAILED);
 
     auto outputYPtr = context_->GetOutputDesc(0);
@@ -407,8 +447,13 @@ void DynamicBlockMxQuantTiling::SplitCore()
     int64_t perBlockTmpUbSize = 0;
     // 每个block需要的ub大小
     int64_t perBlockUbSize = 0;
+    // 输入字节数随 dtype 变化：fp16/bf16=2，fp32=4
+    int64_t inputByteSize = BYTES_OF_INPUT_TYPE;
+    if (context_->GetInputDesc(0) != nullptr && context_->GetInputDesc(0)->GetDataType() == ge::DT_FLOAT) {
+        inputByteSize = BYTES_OF_FP32_INPUT_TYPE;
+    }
     // input and output size
-    perBlockTmpUbSize += tilingParams.blockH * tilingParams.blockW * (BYTES_OF_INPUT_TYPE + BYTES_OF_OUTPUT_Y_TYPE);
+    perBlockTmpUbSize += tilingParams.blockH * tilingParams.blockW * (inputByteSize + BYTES_OF_OUTPUT_Y_TYPE);
     // scale size
     perBlockTmpUbSize += tilingParams.blockH * BLOCK_SIZE + tilingParams.blockH / BLOCK_SIZE * tilingParams.blockW;
     // double buffer
@@ -423,6 +468,8 @@ void DynamicBlockMxQuantTiling::SplitCore()
     perBlockUbSize = perBlockUbSize != 0 ? perBlockUbSize : 1;
 
     int64_t maxUbAvailable = (tilingParams.ubSize - gatherCommandRequire - RESERVED_UB_SIZE) / perBlockUbSize;
+    // 兜底：fp32 输入时单块占用更大，UB 极小时也至少放 1 个块，避免除 0
+    maxUbAvailable = maxUbAvailable > 0 ? maxUbAvailable : 1;
     // normalCoreColTileNum:一个核列方向的基本块数
     // maxUbAvailable: Ub能放入的基本块数量
     // ub内一行可以搬多少个block
@@ -481,16 +528,17 @@ ge::graphStatus DynamicBlockMxQuantTiling::AutoTiling()
             continue;
         }
 
+        // delta 语义：单核最大块数 - 单核最小块数（负载不均衡度），0 表示完全均衡。
+        // 最小核 = 行尾核块数(rows of tail row group) * 列尾核块数(tail col group)，
+        // 因此 C%n==0 分支应乘列方向每核块数 colNormalBlock，而非列方向核数 n。
         int64_t delta = rowNormalBlock * colNormalBlock;
         if (m * n == static_cast<int64_t>(tilingParams.usedCoreNum)) {
             if (tilingParams.rowBlockLoopNum % m == 0 && tilingParams.colBlockLoopNum % n == 0) {
-                tilingParams.rowTileNum = m;
-                tilingParams.colTileNum = n;
                 delta = 0;
             } else if (tilingParams.rowBlockLoopNum % m == 0) {
                 delta = delta - rowNormalBlock * (tilingParams.colBlockLoopNum % colNormalBlock);
             } else if (tilingParams.colBlockLoopNum % n == 0) {
-                delta = delta - (tilingParams.rowBlockLoopNum % rowNormalBlock) * n;
+                delta = delta - (tilingParams.rowBlockLoopNum % rowNormalBlock) * colNormalBlock;
             } else {
                 delta = delta - (tilingParams.rowBlockLoopNum % rowNormalBlock) *
                                     (tilingParams.colBlockLoopNum % colNormalBlock);
@@ -498,6 +546,11 @@ ge::graphStatus DynamicBlockMxQuantTiling::AutoTiling()
         }
 
         allTiling.push_back({m, n, m * n, delta});
+    }
+
+    if (allTiling.empty()) {
+        OP_LOGE(context_->GetNodeName(), "Failed to find valid tiling split combination.");
+        return ge::GRAPH_FAILED;
     }
 
     // 排序以选择最合适的切分
@@ -629,6 +682,7 @@ void DynamicBlockMxQuantTiling::SetTilingData()
     tilingData_->dstType = tilingParams.dstType;
     tilingData_->scaleAlg = tilingParams.scaleAlg;
     tilingData_->dstTypeMax = tilingParams.dstTypeMax;
+    tilingData_->maxLowBound = tilingParams.maxLowBound;
     tilingData_->blockSizeRow = tilingParams.blockSizeRow;
     tilingData_->blockSizeCol = tilingParams.blockSizeCol;
     tilingData_->batchNum = tilingParams.batchNum;
@@ -667,7 +721,7 @@ void DynamicBlockMxQuantTiling::PrintTilingData()
         "colUbFactor: %ld, rowTileNum: %ld, colTileNum: %ld, normalCoreRowTileNum: %ld, normalCoreColTileNum: %ld, "
         "tailCoreRowTileNum: %ld, tailCoreColTileNum: %ld, rowNormalCoreNum: %ld, colNormalCoreNum: %ld, "
         "rowTailCoreNum: %ld, colTailCoreNum: %ld, blockH: %ld, blockW: %ld, rowScaleNum: %ld, colScaleNum: %ld, "
-        "dstTypeMax: %f ",
+        "dstTypeMax: %f, maxLowBound: %f ",
         tilingData_->tilingKey, tilingData_->totalCoreNum, tilingData_->usedCoreNum, tilingData_->ubSize,
         tilingData_->roundMode, tilingData_->dstType, tilingData_->scaleAlg, tilingData_->batchNum, tilingData_->rowNum,
         tilingData_->colNum, tilingData_->singleBatchRowBlockLoopNum, tilingData_->rowBlockLoopNum,
@@ -676,7 +730,7 @@ void DynamicBlockMxQuantTiling::PrintTilingData()
         tilingData_->normalCoreRowTileNum, tilingData_->normalCoreColTileNum, tilingData_->tailCoreRowTileNum,
         tilingData_->tailCoreColTileNum, tilingData_->rowNormalCoreNum, tilingData_->colNormalCoreNum,
         tilingData_->rowTailCoreNum, tilingData_->colTailCoreNum, tilingData_->blockH, tilingData_->blockW,
-        tilingData_->rowScaleNum, tilingData_->colScaleNum, tilingData_->dstTypeMax);
+        tilingData_->rowScaleNum, tilingData_->colScaleNum, tilingData_->dstTypeMax, tilingData_->maxLowBound);
 }
 
 static ge::graphStatus TilingForDynamicBlockMxQuant(gert::TilingContext* context)

@@ -26,7 +26,7 @@ namespace ge {
 * Supports various 4-bit and 8-bit floating point output formats.
 
 * @par Inputs:
-* @li x: An input tensor of type float16 or bfloat16.
+* @li x: An input tensor of type float16, bfloat16 or float32.
 * The shape supports at least 2 dimensions, and at most 3 dimensions.
 
 * @par Attributes:
@@ -37,11 +37,14 @@ namespace ge {
 * @li scale_alg: An optional int. The algorithm for the scale in quantization. Default to 0.
 * Support DT_FLOAT4_E2M1/DT_FLOAT4_E1M2/DT_FLOAT8_E4M3FN/DT_FLOAT8_E5M2(OCP Microscaling Formats (Mx) Specification,
 count 0)
-* or DT_FLOAT4_E2M1(Dynamic Dtype Range, count 2).
+* or DT_FLOAT4_E2M1(Dynamic Dtype Range, count 2), or DT_FLOAT8_E4M3FN/DT_FLOAT8_E5M2(cuBLAS ceil algorithm, count 1).
 * @li dst_type_max: Takes effect when scale_alg=2, with a default value of 0.0, where 0.0 presents max_type as the
 maximum value of the dst_type.
 * If other numeric values are provides, the scale must be computed based on the input value.
 * Currently supported valid values are 0.0/6.0/7.0.
+* @li max_low_bound: An optional float. Takes effect when scale_alg=1, defaults to 0.0. A non-negative lower bound
+* applied to the per-block maximum: Amax = max(Amax, max_low_bound). Blocks whose elements are all zero are not
+* affected by this bound.
 
 * @par Outputs:
 * @li y: Quantized output tensor. It has the same shape and rank as input x.
@@ -66,12 +69,14 @@ maximum value of the dst_type.
 * @li When dst_type is DT_FLOAT4_E2M1 or DT_FLOAT4_E1M2, round_mode supports "rint", "floor" and "round".
 * @li If dst_type is DT_FLOAT4_E2M1 or DT_FLOAT4_E1M2, the input x last dimension of the shape must be divisible by 2.
 * @li When scale_alg=2, dst_type_max can only be set in DT_FLOAT4_E2M1 scenarios.
+* @li When scale_alg=1, dst_type only supports DT_FLOAT8_E4M3FN/DT_FLOAT8_E5M2.
+* @li When x is DT_FLOAT and scale_alg=2, the block scale is computed in FP32 precision.
 
 * @par Third-party framework compatibility
 * It is a custom operator. It has no corresponding operator in Caffe, ONNX, TensorFlow, or PyTorch.
 */
 REG_OP(DynamicBlockMxQuant)
-    .INPUT(x, TensorType({DT_FLOAT16, DT_BF16}))
+    .INPUT(x, TensorType({DT_FLOAT16, DT_BF16, DT_FLOAT}))
     .OUTPUT(y, TensorType({DT_FLOAT4_E2M1, DT_FLOAT4_E1M2, DT_FLOAT8_E4M3FN, DT_FLOAT8_E5M2}))
     .OUTPUT(scale1, TensorType({DT_FLOAT8_E8M0}))
     .OUTPUT(scale2, TensorType({DT_FLOAT8_E8M0}))
@@ -79,6 +84,7 @@ REG_OP(DynamicBlockMxQuant)
     .ATTR(dst_type, Int, DT_FLOAT4_E2M1)
     .ATTR(scale_alg, Int, 0)
     .ATTR(dst_type_max, Float, 0.0)
+    .ATTR(max_low_bound, Float, 0.0)
     .OP_END_FACTORY_REG(DynamicBlockMxQuant)
 
 } // namespace ge

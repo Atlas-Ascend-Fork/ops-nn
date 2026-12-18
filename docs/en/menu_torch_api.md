@@ -27,6 +27,7 @@
 - [cross_entropy_sum_exp_and_index_logit](../../loss/cross_entropy_sum_exp_and_index_logit/docs/torchapi_cross_entropy_sum_exp_and_index_logit_en.md)
 - [inplace_cross_entropy_sum_exp_and_index_logit](../../loss/inplace_cross_entropy_sum_exp_and_index_logit/docs/torchapi_inplace_cross_entropy_sum_exp_and_index_logit_en.md)
 - [mx_to_block_mx_quant](../../quant/mx_to_block_mx_quant/docs/torchapi_mx_to_block_mx_quant_en.md)
+- [dynamic_block_quant](../../quant/dynamic_block_mx_quant/docs/torchapi_dynamic_block_mx_quant_en.md)
 - [dequant_situ_quant](../../quant/dequant_situ_quant/docs/torchapi_dequant_situ_quant_en.md)
 - [situ_mx_quant](../../quant/situ_mx_quant/docs/torchapi_situ_mx_quant_en.md)
 - [fused_matmul](../../matmul/fused_mat_mul/docs/torchapi_fused_matmul_en.md)

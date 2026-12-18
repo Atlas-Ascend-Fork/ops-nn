@@ -49,6 +49,7 @@ struct DynamicBlockMxQuantTilingData {
     int64_t rowScaleNum;                // 行方向scale的数量
     int64_t colScaleNum;                // 列方向scale的数量
     float dstTypeMax;                   // 计算scale所需值
+    float maxLowBound;                  // alg=1 时块内最大绝对值的下界钳位值
 };
 #pragma pack(pop)
 

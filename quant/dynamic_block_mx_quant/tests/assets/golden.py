@@ -191,7 +191,13 @@ __golden__ = {"kernel": {"dynamic_block_mx_quant": "dynamic_block_mx_quant_golde
 
 
 def dynamic_block_mx_quant_golden(
-    x, round_mode="rint", dst_type=40, scale_alg=0, dst_type_max=0.0, **kwargs
+    x,
+    round_mode="rint",
+    dst_type=40,
+    scale_alg=0,
+    dst_type_max=0.0,
+    max_low_bound=0.0,
+    **kwargs,
 ):
     """
     Kernel golden for dynamic_block_mx_quant.
@@ -210,6 +216,10 @@ def dynamic_block_mx_quant_golden(
         raise RuntimeError(
             f"Input tensor to be quantized should be numpy array. But got {type(fp_array)}"
         )
+    # ttk 的 --golden-mode Promote 会把 fp32 输入抬成 float64 后再调 golden；
+    # float64 只是同一批 fp32 数值的加宽表示，这里降回 float32 按算子口径计算。
+    if fp_array.dtype.name == "float64":
+        fp_array = fp_array.astype("float32")
     if fp_array.dtype.name not in ("bfloat16", "float16", "float32"):
         raise RuntimeError(
             f"Dtype of input tensor to be quantized is not supported: {fp_array.dtype.name}"
@@ -260,8 +270,13 @@ def dynamic_block_mx_quant_golden(
         # 判断目标类型
         is_float4 = dst_type_str == "float4_e2m1"
 
-        # 组合条件：scale_alg == 2 AND float4 AND (max_val in [0.0, 6.0, 7.0])
-        is_condition_alg2 = (scale_alg == 2) and is_float4 and is_dst_max_target
+        # scale_alg == 2 且输出为 float4：0/6/7 走位域快路，其余 [6,12] 值走 fp32 通用路径
+        is_condition_alg2 = (scale_alg == 2) and is_float4
+        # scale_alg == 1 仅支持 FP8
+        is_condition_alg1 = (scale_alg == 1) and dst_type_str in (
+            "float8_e4m3fn",
+            "float8_e5m2",
+        )
 
         # 对每个块进行取最大值操作
         for k in range(padded_batch):
@@ -275,12 +290,23 @@ def dynamic_block_mx_quant_golden(
                     ]
                     if scale_alg == 0:
                         result[k, i, j] = _mx_calculate_share_exp(block, dst_type_str)
-                    elif is_condition_alg2:
-                        result[k, i, j] = (
-                            _block_mx_calculate_share_exp_dynamic_dtype_range(
-                                block, dst_type_max, False
-                            )
+                    elif is_condition_alg1:
+                        result[k, i, j] = _block_mx_calculate_share_exp_ceil(
+                            block, dst_type_str, max_low_bound
                         )
+                    elif is_condition_alg2:
+                        if x.dtype.name == "bfloat16" and is_dst_max_target:
+                            # bf16 + 0/6/7：保持 bf16 位域语义（与 kernel ComputeDdr 一致）
+                            result[k, i, j] = (
+                                _block_mx_calculate_share_exp_dynamic_dtype_range(
+                                    block, dst_type_max, False
+                                )
+                            )
+                        else:
+                            # fp16/fp32，或 bf16 + 6~12 的其它值：按 fp32 精度计算
+                            result[k, i, j] = _block_mx_calculate_share_exp_ddr_fp32(
+                                block, dst_type_max
+                            )
                     else:
                         raise ValueError(
                             f"Unsupported configuration: alg={scale_alg}, type={dst_type_str}, max={dst_type_max}"
@@ -321,12 +347,29 @@ def dynamic_block_mx_quant_golden(
         )
         return padded_tensor
 
+    def _fp32_exponent(value):
+        """返回 fp32 value 的无偏指数（逐位提取，0/subnormal 返回 -127，inf/nan 返回 128）"""
+        arr = numpy.array([numpy.float32(value)], dtype=numpy.float32)
+        bits = int(arr.view(numpy.uint32)[0])
+        exp = bits >> 23
+        if exp == 255:
+            # inf/nan：交给上层 clamp 成 NaN，最终 E8M0 编码为 0xff（与 fp16/bf16 路径一致）
+            return float("inf")
+        if exp == 0:
+            return -127
+        return exp - 127
+
     def _mx_calculate_share_exp(fp_array: numpy.ndarray, mx_ele_dtype: str):
         FP32_EXPONENT_BIAS = 127
         FP32_MIN_NORMAL = 2 ** (-FP32_EXPONENT_BIAS + 1)
         max_norm = get_dtype_range(mx_ele_dtype)[1]
         ele_emax = int(numpy.log2(max_norm))
         fp_abs_max = numpy.max(numpy.abs(fp_array))
+        if fp_array.dtype.name == "float32":
+            # fp32 输入：与 kernel 一致，直接取指数位（避免 log2 在 2 的幂附近的舍入）
+            if fp_abs_max == 0:
+                return -float("inf")
+            return numpy.float32(_fp32_exponent(fp_abs_max) - ele_emax)
         if fp_abs_max == 0:
             res = -float("inf")
         else:
@@ -373,6 +416,45 @@ def dynamic_block_mx_quant_golden(
             res = -float("inf")
         return res
 
+    def _ceil_share_exp_fp32(fp_abs_max, max_norm: float, max_low_bound: float = 0.0):
+        """scale_alg=1/2：S = amax * (1/max_norm)（fp32），指数向上取整（ceil 到 2 的幂）。
+        与 kernel 的 ComputeScaleFp32 一致：正规数尾数非 0 进位，非正规数尾数 > 0.5 进位。"""
+        # 全零块不受 max_low_bound 影响（与 kernel 的 zeroMask 在 Maxs 之前计算一致）
+        if fp_abs_max == 0:
+            return -float("inf")
+        if max_low_bound > 0.0:
+            fp_abs_max = numpy.maximum(
+                numpy.float32(fp_abs_max), numpy.float32(max_low_bound)
+            )
+        inv = numpy.float32(numpy.float32(1.0) / numpy.float32(max_norm))
+        s_val = numpy.float32(fp_abs_max) * inv
+        bits = int(numpy.array([s_val], dtype=numpy.float32).view(numpy.uint32)[0])
+        exp = bits >> 23
+        man = bits & 0x007FFFFF
+        if exp == 255:
+            return float("inf")
+        cond = (
+            1 if ((0 < exp < 254 and man > 0) or (exp == 0 and man > 0x00400000)) else 0
+        )
+        return numpy.float32(exp + cond - 127)
+
+    def _block_mx_calculate_share_exp_ceil(
+        fp_array: numpy.ndarray, mx_ele_dtype: str, max_low_bound: float
+    ):
+        """scale_alg=1（cuBLAS ceil），仅 FP8：S = max(amax, max_low_bound) / Amax(DType)"""
+        max_norm = get_dtype_range(mx_ele_dtype)[1]
+        fp_abs_max = numpy.max(numpy.abs(fp_array))
+        return _ceil_share_exp_fp32(fp_abs_max, max_norm, max_low_bound)
+
+    def _block_mx_calculate_share_exp_ddr_fp32(
+        fp_array: numpy.ndarray, max_norm: float
+    ):
+        """scale_alg=2 的 fp32 精度实现（fp16 / fp32 输入）"""
+        if max_norm == 0.0:
+            max_norm = 6.0
+        fp_abs_max = numpy.max(numpy.abs(fp_array))
+        return _ceil_share_exp_fp32(fp_abs_max, max_norm)
+
     def _block_mx_quantize_to_element_format(
         fp_array: numpy.ndarray,
         share_exp: numpy.ndarray,
@@ -410,7 +492,6 @@ def dynamic_block_mx_quant_golden(
         # Set values > max_norm to Inf if desired, else clamp them
         max_norm = get_dtype_range(mx_dtype)[1]
         numpy.clip(ret, a_min=-max_norm, a_max=max_norm, out=ret)
-        print(ret)
         return ret
 
     def _block_mx_round_mantissa(fp_array: numpy.ndarray, round_mode: str):

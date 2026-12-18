@@ -67,11 +67,8 @@
           "dtype": "int",
           "value": null
         },
-        {
-          "name": "dst_type_max",
-          "dtype": "float",
-          "value": null          
-        }
+        {"name": "dst_type_max", "dtype": "float", "value": null},
+        {"name": "max_low_bound", "dtype": "float", "value": null}
       ]
     },
     {
@@ -140,11 +137,8 @@
           "dtype": "int",
           "value": null
         },
-        {
-          "name": "dst_type_max",
-          "dtype": "float",
-          "value": null          
-        }
+        {"name": "dst_type_max", "dtype": "float", "value": null},
+        {"name": "max_low_bound", "dtype": "float", "value": null}
       ]
     },
     {
@@ -213,11 +207,8 @@
           "dtype": "int",
           "value": null
         },
-        {
-          "name": "dst_type_max",
-          "dtype": "float",
-          "value": null          
-        }
+        {"name": "dst_type_max", "dtype": "float", "value": null},
+        {"name": "max_low_bound", "dtype": "float", "value": null}
       ]
     },
     {
@@ -286,11 +277,8 @@
           "dtype": "int",
           "value": null
         },
-        {
-          "name": "dst_type_max",
-          "dtype": "float",
-          "value": null          
-        }
+        {"name": "dst_type_max", "dtype": "float", "value": null},
+        {"name": "max_low_bound", "dtype": "float", "value": null}
       ]
     },
     {
@@ -359,11 +347,8 @@
           "dtype": "int",
           "value": null
         },
-        {
-          "name": "dst_type_max",
-          "dtype": "float",
-          "value": null          
-        }
+        {"name": "dst_type_max", "dtype": "float", "value": null},
+        {"name": "max_low_bound", "dtype": "float", "value": null}
       ]
     },
     {
@@ -432,11 +417,8 @@
           "dtype": "int",
           "value": null
         },
-        {
-          "name": "dst_type_max",
-          "dtype": "float",
-          "value": null          
-        }
+        {"name": "dst_type_max", "dtype": "float", "value": null},
+        {"name": "max_low_bound", "dtype": "float", "value": null}
       ]
     },
     {
@@ -505,11 +487,8 @@
           "dtype": "int",
           "value": null
         },
-        {
-          "name": "dst_type_max",
-          "dtype": "float",
-          "value": null          
-        }
+        {"name": "dst_type_max", "dtype": "float", "value": null},
+        {"name": "max_low_bound", "dtype": "float", "value": null}
       ]
     },
     {
@@ -578,11 +557,288 @@
           "dtype": "int",
           "value": null
         },
+        {"name": "dst_type_max", "dtype": "float", "value": null},
+        {"name": "max_low_bound", "dtype": "float", "value": null}
+      ]
+    },
+    {
+      "bin_filename": "DynamicBlockMxQuant_fp32toe2m1",
+      "inputs": [
         {
-          "name": "dst_type_max",
-          "dtype": "float",
-          "value": null          
+          "name": "x",
+          "index": 0,
+          "dtype": "float32",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
         }
+      ],
+      "outputs": [
+        {
+          "name": "y",
+          "index": 0,
+          "dtype": "float4_e2m1",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        },
+        {
+          "name": "scale1",
+          "index": 1,
+          "dtype": "float8_e8m0",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        },
+        {
+          "name": "scale2",
+          "index": 2,
+          "dtype": "float8_e8m0",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        }
+      ],
+      "attrs": [
+        {
+          "name": "round_mode",
+          "dtype": "string",
+          "value": null
+        },
+        {
+          "name": "dst_type",
+          "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "scale_alg",
+          "dtype": "int",
+          "value": null
+        },
+        {"name": "dst_type_max", "dtype": "float", "value": null},
+        {"name": "max_low_bound", "dtype": "float", "value": null}
+      ]
+    },
+    {
+      "bin_filename": "DynamicBlockMxQuant_fp32toe1m2",
+      "inputs": [
+        {
+          "name": "x",
+          "index": 0,
+          "dtype": "float32",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "y",
+          "index": 0,
+          "dtype": "float4_e1m2",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        },
+        {
+          "name": "scale1",
+          "index": 1,
+          "dtype": "float8_e8m0",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        },
+        {
+          "name": "scale2",
+          "index": 2,
+          "dtype": "float8_e8m0",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        }
+      ],
+      "attrs": [
+        {
+          "name": "round_mode",
+          "dtype": "string",
+          "value": null
+        },
+        {
+          "name": "dst_type",
+          "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "scale_alg",
+          "dtype": "int",
+          "value": null
+        },
+        {"name": "dst_type_max", "dtype": "float", "value": null},
+        {"name": "max_low_bound", "dtype": "float", "value": null}
+      ]
+    },
+    {
+      "bin_filename": "DynamicBlockMxQuant_fp32toe4m3",
+      "inputs": [
+        {
+          "name": "x",
+          "index": 0,
+          "dtype": "float32",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "y",
+          "index": 0,
+          "dtype": "float8_e4m3fn",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        },
+        {
+          "name": "scale1",
+          "index": 1,
+          "dtype": "float8_e8m0",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        },
+        {
+          "name": "scale2",
+          "index": 2,
+          "dtype": "float8_e8m0",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        }
+      ],
+      "attrs": [
+        {
+          "name": "round_mode",
+          "dtype": "string",
+          "value": null
+        },
+        {
+          "name": "dst_type",
+          "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "scale_alg",
+          "dtype": "int",
+          "value": null
+        },
+        {"name": "dst_type_max", "dtype": "float", "value": null},
+        {"name": "max_low_bound", "dtype": "float", "value": null}
+      ]
+    },
+    {
+      "bin_filename": "DynamicBlockMxQuant_fp32toe5m2",
+      "inputs": [
+        {
+          "name": "x",
+          "index": 0,
+          "dtype": "float32",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "y",
+          "index": 0,
+          "dtype": "float8_e5m2",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        },
+        {
+          "name": "scale1",
+          "index": 1,
+          "dtype": "float8_e8m0",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        },
+        {
+          "name": "scale2",
+          "index": 2,
+          "dtype": "float8_e8m0",
+          "format": "ND",
+          "paramType": "required",
+          "shape": [
+            -2
+          ],
+          "format_match_mode": "FormatAgnostic"
+        }
+      ],
+      "attrs": [
+        {
+          "name": "round_mode",
+          "dtype": "string",
+          "value": null
+        },
+        {
+          "name": "dst_type",
+          "dtype": "int",
+          "value": null
+        },
+        {
+          "name": "scale_alg",
+          "dtype": "int",
+          "value": null
+        },
+        {"name": "dst_type_max", "dtype": "float", "value": null},
+        {"name": "max_low_bound", "dtype": "float", "value": null}
       ]
     }
   ]

@@ -51,6 +51,7 @@
 |[cross_entropy_sum_exp_and_index_logit](../../loss/cross_entropy_sum_exp_and_index_logit/docs/torchapi_cross_entropy_sum_exp_and_index_logit.md)| 面向vocab并行（Tensor Parallel）场景的CrossEntropy本地计算融合算子。|-| 默认确定性实现 | 默认确定性实现 |
 |[inplace_cross_entropy_sum_exp_and_index_logit](../../loss/inplace_cross_entropy_sum_exp_and_index_logit/docs/torchapi_inplace_cross_entropy_sum_exp_and_index_logit.md)| 面向vocab并行（Tensor Parallel）场景的CrossEntropy本地计算融合算子（原地更新版）。|-| 默认确定性实现 | - |
 |[mx_to_block_mx_quant](../../quant/mx_to_block_mx_quant/docs/torchapi_mx_to_block_mx_quant.md)| 将调用 npu_dynamic_mx_quant 量化得到的 FLOAT4 的 Tensor 结合 FLOAT8_E8M0 缩放系数，转换为 FLOAT8 分块量化格式，同时输出 -1 轴和 -2 轴方向的量化尺度。|-| 默认确定性实现 | 默认确定性实现 |
+|[dynamic_block_quant](../../quant/dynamic_block_mx_quant/docs/torchapi_dynamic_block_mx_quant.md)|以32×32数据块为基本块进行MX量化，输出FP4/FP8量化结果及-1轴、-2轴两路FLOAT8_E8M0尺度；支持scale_alg=0/1/2、FP16/BF16/FP32输入与可选max_low_bound。|-|默认确定性实现|默认确定性实现|
 |[dequant_situ_quant](../../quant/dequant_situ_quant/docs/torchapi_dequant_situ_quant.md)|在SiTU激活函数前后添加dequant和quant操作，实现x的DequantSituQuant计算。|默认支持确定性计算|-| - |
 |[situ_mx_quant](../../quant/situ_mx_quant/docs/torchapi_situ_mx_quant.md)|将SiTU激活函数与动态MX量化融合，实现x的SituMxQuant计算，支持FP8量化输出。|-|默认支持确定性计算| 默认确定性实现 |
 |[situ_glu_group_quant](../../quant/situ_glu_group_quant/docs/torchapi_situ_glu_group_quant.md)|将SiTU门控激活与分组MX量化融合，面向MoE分组场景，实现x的SituGluGroupQuant计算，支持可选的逐行权重weight与分组索引group_index。|-|默认支持确定性计算| 默认支持确定性计算 |

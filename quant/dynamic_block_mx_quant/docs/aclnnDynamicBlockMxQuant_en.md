@@ -57,16 +57,31 @@
       | FLOAT8_E4M3FN |  8   |
       |  FLOAT8_E5M2  |  15  |
 
-  - Use case 2: When scaleAlg is 2, only the FLOAT4_E2M1 data type is involved:
+  - Scenario 2, when scaleAlg is 1, only FLOAT8_E4M3FN and FLOAT8_E5M2 are supported:
+    - Group the input x into basic blocks of data blocks (32\*32), and find the maximum absolute value in the block (where $d_i$ and $d_{fp32}^i$ are the i-th element in the block and its FP32 value, $D_{fp32}^b$ is the block data, and $d^i$ is the quantized result):
+      $$
+      Amax(D_{fp32}^b)=max(\{|d_{i}|\})
+      $$
+    - Map FP32 to the range representable by the target data type, where $Amax(DType)$ is the maximum value the target precision can represent (448 for E4M3FN and 57344 for E5M2):
+      $$
+      S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
+      $$
+    - Extract the unbiased exponent $E_{int}^b$ and the mantissa $M_{fixp}^b$ from $S_{fp32}^b$. To prevent overflow during quantization, round the exponent up (within the range representable by FP8):
+      $$
+      E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{if } S_{fp32}^b \text{ is normal, and } E_{int}^b < 254 \text{ and } M_{fixp}^b > 0 \\ E_{int}^b + 1, & \text{if } S_{fp32}^b \text{ is subnormal, and } M_{fixp}^b > 0.5 \\ E_{int}^b, & \text{otherwise} \end{cases}
+      $$
+    - $S_{ue8m0}^b = 2^{E_{int}^b}$, $d^i = DType(d_{fp32}^i \cdot \frac{1}{fp32(S_{ue8m0}^b)})$, and scale1/scale2 output $S_{ue8m0}^b$.
+
+  - Scenario 3, when scaleAlg is 2, only the FLOAT4_E2M1 data type is involved:
     - The long vector is divided into blocks, each of length k. A block scaling factor $S_{fp32}^b$ is computed for each block independently, and then all elements in the block are mapped to the target low-precision data type FLOAT4_E2M1 using the same $S_{fp32}^b$. The storage data type of scale is FLOAT8_E8M0. If the last block has fewer than k elements, the missing values are treated as 0 and the block is processed as a complete block.
     - Find the maximum absolute value in the block:
       $$
       Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
       $$
-    - A new attribute dstTypeMax of the double type is introduced. It defaults to 0 (indicating that dstType is the maximum value of the target data type). If another value is passed in, scale is calculated based on the passed value. Currently, the valid values are 0.0, 6.0, and 7.0. This value can be set only in the FLOAT4_E2M1 use case.
+    - A new attribute dstTypeMax of the double type is introduced. It defaults to 0 (indicating that dstType is the maximum value of the target data type). If another value is passed in, scale is calculated based on the passed value. The valid values are 0.0 or 6.0-12.0. This value can be set only in the FLOAT4_E2M1 use case; 0.0/6.0/7.0 use the bit-domain fast path, other values use the general FP32 path.
     - Maps FP32 to the range representable by the target data type FLOAT4_E2M1.
       $$
-      S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{dst\_type\_max}
+      S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{dstTypeMax}
       $$
     - Convert the block scale factor $S_{fp32}^b$ to the representable scale value $S_{ue8m0}^b$ in FP8 format.
     - Extract the unbiased exponent $E_{int}^b$ and mantissa $M_{fixp}^b$ from the block floating-point scale factor $S_{fp32}^b$.
@@ -134,7 +149,7 @@ aclnnStatus aclnnDynamicBlockMxQuant(
       <td>Input</td>
       <td>Indicates the input x, corresponding to V<sub>i</sub> in the formula.</td>
       <td>If dstType is FLOAT4_E2M1 or FLOAT4_E1M2, the last dimension of x must be even. Empty tensors are not supported.</td>
-      <td>FLOAT16, BFLOAT16</td>
+      <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>2-3</td>
       <td>√</td>
@@ -163,7 +178,7 @@ aclnnStatus aclnnDynamicBlockMxQuant(
       <td>scaleAlg (int64_t)</td>
       <td>Input</td>
       <td>Indicates the calculation method of scale1Out and scale2Out.</td>
-      <td>Currently, values 0 and 2 are supported, indicating the OCP Microscaling Formats (Mx) Specification implementation and the Dynamic Dtype Range implementation, respectively.</td>
+      <td><ul><li>Values 0, 1 and 2 are supported: 0 is the OCP Microscaling Formats (Mx) Specification implementation, 1 is the cuBLAS ceil implementation (only for FLOAT8_E4M3FN/FLOAT8_E5M2), 2 is the Dynamic Dtype Range implementation (only for FLOAT4_E2M1).</li></ul></td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -173,7 +188,7 @@ aclnnStatus aclnnDynamicBlockMxQuant(
       <td>dstTypeMax (double)</td>
       <td>Input</td>
       <td>Indicates the maximum value of the target data type.</td>
-      <td><ul><li>Takes effect when scaleAlg=2 and dstType is FLOAT4_E2M1. The scale is calculated based on the input value.</li><li>Currently, only 0.0/6.0/7.0 are supported for dstTypeMax.</li></ul></td>
+      <td><ul><li>Takes effect when scaleAlg=2 and dstType is FLOAT4_E2M1. The scale is calculated based on the input value.</li><li>The value must be 0.0 or within [6.0, 12.0]; 0.0/6.0/7.0 use the bit-domain fast path, other values use the general FP32 path.</li></ul></td>
       <td>DOUBLE</td>
       <td>-</td>
       <td>-</td>

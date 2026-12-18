@@ -39,6 +39,7 @@ struct DynamicBlockMxQuantTilingParam {
     int64_t dstType = 0;
     int64_t scaleAlg = 0;
     float dstTypeMax = 0;
+    float maxLowBound = 0;
     int64_t blockSizeRow = 0;
     int64_t blockSizeCol = 0;
     int64_t batchNum = 0;
@@ -86,6 +87,9 @@ public:
 
 private:
     ge::graphStatus GetAttr();
+    ge::graphStatus CheckRoundModeAndDstType(const gert::RuntimeAttrs* attrs, ge::DataType yDtype);
+    ge::graphStatus CheckScaleAlgAttr(const gert::RuntimeAttrs* attrs, ge::DataType yDtype);
+    ge::graphStatus CheckDstTypeMaxAndMaxLowBound(const gert::RuntimeAttrs* attrs, ge::DataType yDtype);
     ge::graphStatus CheckDtype() const;
     ge::graphStatus CheckShape() const;
     ge::graphStatus GetPlatformInfo();
