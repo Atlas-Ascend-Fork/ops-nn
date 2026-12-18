@@ -446,10 +446,14 @@ bool WeightQuantBatchMatmulV2Checker4MmadS8S4::CheckAntiQuantShape(const gert::S
     }
 
     if (antiQuantOffsetShape != nullptr) {
-        OP_TILING_CHECK(inputParams_.bDtype != ge::DT_INT4 || inputParams_.antiQuantType != QuantType::PER_GROUP,
-                        VECTOR_INNER_ERR_REPORT_TILIING(
-                            inputParams_.opName, "Antiquant offset only supports INT4 FRACTAL_NZ per-group mode"),
-                        return false);
+        OP_TILING_CHECK(
+            inputParams_.bDtype != ge::DT_INT4 || inputParams_.antiQuantType != QuantType::PER_GROUP,
+            VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName,
+                                            "Antiquant offset only supports INT4 FRACTAL_NZ per-group mode, "
+                                            "current dtype is %s, antiquant type is %d",
+                                            ge::TypeUtils::DataTypeToAscendString(inputParams_.bDtype).GetString(),
+                                            static_cast<int>(inputParams_.antiQuantType)),
+            return false);
         OP_TILING_CHECK(antiQuantScaleShape->GetStorageShape() != antiQuantOffsetShape->GetStorageShape(),
                         VECTOR_INNER_ERR_REPORT_TILIING(
                             inputParams_.opName, "Antiquant scale %s and offset %s should have the same shape",

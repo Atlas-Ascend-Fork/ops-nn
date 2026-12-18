@@ -94,7 +94,7 @@ __aicore__ inline void AddMulWithBroadcastPerChannel(const LocalTensor<T>& dst, 
 #if defined(__CCE_KT_TEST__)
     ascendc_assert(n < 256, "repeatTimes must < 256, actual is %d", n);
     int32_t dstRepStride = kAlign / (ONE_BLK_SIZE / sizeof(T));
-    ascendc_assert(dstRepStride < 256, "dstRepStride/src1RepStride(%d) must < 256, actual is %d", dstRepStride);
+    ascendc_assert(dstRepStride < 256, "dstRepStride must be less than 256, actual value is %d", dstRepStride);
 #endif
     AddMulWithBroadcastHelper<T, HasOffset>(dst, src, scale, offset, n, repeatParams, mainLoop, tailElements);
 }
@@ -274,7 +274,7 @@ __aicore__ inline void AntiQuant(LocalTensor<DstDataType>& dst, const LocalTenso
         PipeBarrier<PIPE_V>();
 #if defined(__CCE_KT_TEST__)
     } else {
-        ascendc_assert(false, "not support this scenario");
+        ascendc_assert(false, "AntiQuant: src dtype must be float or half");
 #endif
     }
 }
@@ -294,7 +294,7 @@ __aicore__ inline void AscendAntiQuantPerGroupWithTranspose(LocalTensor<DstDataT
         PipeBarrier<PIPE_V>();
 #if defined(__CCE_KT_TEST__)
     } else {
-        ascendc_assert(false, "not support this scenario");
+        ascendc_assert(false, "AscendAntiQuantPerGroupWithTranspose: src dtype must be float or half");
 #endif
     }
 }
@@ -311,7 +311,9 @@ __aicore__ inline void AscendAntiQuantPerChannelWithTranspose(
         PipeBarrier<PIPE_V>();
 #if defined(__CCE_KT_TEST__)
     } else {
-        ascendc_assert(false, "not support this scenario");
+        ASCENDC_ASSERT(false, {
+            KERNEL_LOG(KERNEL_ERROR, "AscendAntiQuantPerChannelWithTranspose: src dtype must be float or half");
+        });
 #endif
     }
 }
@@ -383,7 +385,7 @@ __aicore__ inline void AscendAntiQuantPerGroupWithoutTranspose(
         PipeBarrier<PIPE_V>();
 #if defined(__CCE_KT_TEST__)
     } else {
-        ascendc_assert(false, "not support this scenario");
+        ascendc_assert(false, "AscendAntiQuantPerGroupWithoutTranspose: src dtype must be float or half");
 #endif
     }
 }
@@ -400,7 +402,7 @@ __aicore__ inline void AscendAntiQuantPerChannelWithoutTranspose(
         PipeBarrier<PIPE_V>();
 #if defined(__CCE_KT_TEST__)
     } else {
-        ascendc_assert(false, "not support this scenario");
+        ascendc_assert(false, "AscendAntiQuantPerChannelWithoutTranspose: src dtype must be float or half");
 #endif
     }
 }

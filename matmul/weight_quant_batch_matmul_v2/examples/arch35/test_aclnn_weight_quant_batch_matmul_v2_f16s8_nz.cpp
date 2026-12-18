@@ -88,7 +88,7 @@ int CreateAclTensorWeightNz(const std::vector<T>& hostData, const std::vector<in
     auto size = static_cast<uint64_t>(GetShapeSize(shape) * sizeof(T));
     const aclIntArray* mat2Size = aclCreateIntArray(shape.data(), shape.size());
     auto ret = aclnnCalculateMatmulWeightSizeV2(mat2Size, dataType, &size);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnCalculateMamtulWeightSizeV2 failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnCalculateMatmulWeightSizeV2 failed. ERROR: %d\n", ret); return ret);
 
     // 调用aclrtMalloc申请device侧内存
     ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);

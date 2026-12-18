@@ -50,7 +50,9 @@ bool WeightQuantBatchMatmulV2TilingCustomBackwardCompatible::IsCapable()
                     return false);
     OP_TILING_CHECK(matmulInfoPtr_->antiQuantType != QuantType::PER_CHANNEL &&
                         matmulInfoPtr_->antiQuantType != QuantType::PER_GROUP,
-                    OP_LOGI(opName_, "A16W8 Nz only supports perchannel and per-group quant mode"), return false);
+                    OP_LOGI(opName_, "A16W8 NZ requires per-channel or per-group quantization, but antiQuantType is %d",
+                            static_cast<int>(matmulInfoPtr_->antiQuantType)),
+                    return false);
 
     if (matmulInfoPtr_->antiQuantType == QuantType::PER_GROUP) {
         OP_TILING_CHECK(

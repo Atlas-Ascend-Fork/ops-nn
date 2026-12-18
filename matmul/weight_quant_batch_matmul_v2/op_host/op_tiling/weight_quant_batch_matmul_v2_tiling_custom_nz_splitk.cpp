@@ -86,21 +86,27 @@ bool WeightQuantBatchMatmulV2CustomNzSplitK::IsCapable()
     }
     OP_TILING_CHECK(matmulInfoPtr_->cDtype == ge::DT_INT8 || matmulInfoPtr_->antiQuantScaleDtype == ge::DT_UINT64 ||
                         matmulInfoPtr_->antiQuantScaleDtype == ge::DT_INT64,
-                    OP_LOGI(opName_, "Custom splitK not support quant or antiquant uint64"), return false);
+                    OP_LOGI(opName_, "Custom SplitK does not support INT8 output or INT64 or UINT64 antiquantScale"),
+                    return false);
     OP_TILING_CHECK(matmulInfoPtr_->antiQuantType != QuantType::PER_CHANNEL,
                     OP_LOGI(opName_, "Custom SplitK only support per-channel"), return false);
     OP_TILING_CHECK(matmulInfoPtr_->transA || !matmulInfoPtr_->transB,
                     OP_LOGI(opName_, "Custom SplitK only support not trans_a and trans_b"), return false);
     OP_TILING_CHECK(matmulInfoPtr_->mSize < M_MIN_LIMIT || matmulInfoPtr_->mSize > M_MAX_LIMIT ||
                         matmulInfoPtr_->kSize > MAX_SHAPE_DIM || matmulInfoPtr_->nSize > MAX_SHAPE_DIM,
-                    OP_LOGI(opName_, "Custom SplitK only support 64 < m <= 256 and n < 65536 and k < 65536"),
+                    OP_LOGI(opName_,
+                            "Custom SplitK requires 64 < m <= 256, n < 65536 and k < 65536, "
+                            "but m is %lu, n is %lu and k is %lu",
+                            matmulInfoPtr_->mSize, matmulInfoPtr_->nSize, matmulInfoPtr_->kSize),
                     return false);
     WhiteListShape shape({1, matmulInfoPtr_->kSize, matmulInfoPtr_->nSize, matmulInfoPtr_->hasBias,
                           matmulInfoPtr_->transA, matmulInfoPtr_->transB, 1});
     OP_TILING_CHECK(
         NETWORK_UNALIGN_WHITE_LIST.find(shape) == NETWORK_UNALIGN_WHITE_LIST.end() &&
             (matmulInfoPtr_->nSize % SHAPE_ALIGNED_FACTOR != 0 || matmulInfoPtr_->kSize % SHAPE_ALIGNED_FACTOR != 0),
-        OP_LOGI(opName_, "Custom SplitK only support n aligned to 64 and k aligned to 64"), return false);
+        OP_LOGI(opName_, "Custom SplitK requires n and k to be multiples of 64, but n is %lu and k is %lu",
+                matmulInfoPtr_->nSize, matmulInfoPtr_->kSize),
+        return false);
     OP_TILING_CHECK(matmulInfoPtr_->bFormat != ge::FORMAT_FRACTAL_NZ,
                     OP_LOGI(opName_, "Custom SplitK only support weightNz format"), return false);
     OP_LOGI(opName_, "Custom SplitK check success");

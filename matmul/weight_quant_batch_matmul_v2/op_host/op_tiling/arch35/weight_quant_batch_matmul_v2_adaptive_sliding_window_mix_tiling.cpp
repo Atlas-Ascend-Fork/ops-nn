@@ -653,8 +653,8 @@ uint64_t WeightQuantBatchMatmulV2TilingASWMix::GetSizeWithDataType(uint64_t shap
         // 2: 判断是否是偶数
         OP_TILING_CHECK(
             shapeSize % 2 != 0,
-            CUBE_INNER_ERR_REPORT(
-                opName_, "To get size of matrix/array, the number of elements must be even when dtype is FLOAT4/INT4"),
+            CUBE_INNER_ERR_REPORT(opName_, "FLOAT4/INT4 requires an even number of elements, but shapeSize is %lu",
+                                  shapeSize),
             return 0);
         // 1/2: 这几种数据类型的dsize=1/2
         return shapeSize / 2;

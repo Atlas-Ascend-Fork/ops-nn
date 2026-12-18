@@ -221,8 +221,10 @@ __aicore__ inline T CeilAlign(T a, T b)
 
 __aicore__ inline uint32_t CeilAlign(uint32_t a, uint32_t b)
 {
-    ASCENDC_ASSERT(a <= (std::numeric_limits<uint32_t>::max() - b),
-                   { KERNEL_LOG(KERNEL_ERROR, "CeilAlign uint32 over limit."); });
+    ASCENDC_ASSERT(a <= (std::numeric_limits<uint32_t>::max() - b), {
+        KERNEL_LOG(KERNEL_ERROR, "CeilAlign: a(%u) + b(%u) exceeds the uint32 limit (%u)", a, b,
+                   std::numeric_limits<uint32_t>::max());
+    });
     ASCENDC_ASSERT(b != 0, { KERNEL_LOG(KERNEL_ERROR, "Division by zero error!"); });
     return (a + b - 1) / b * b;
 }

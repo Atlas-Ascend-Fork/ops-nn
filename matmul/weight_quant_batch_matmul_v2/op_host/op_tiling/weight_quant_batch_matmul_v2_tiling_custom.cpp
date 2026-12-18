@@ -735,7 +735,7 @@ bool WeightQuantBatchMatmulV2TilingCustom::GetTilingFromCache()
                                                   matmulInfoPtr_->transB, isNzFormat, compileInfoPtr_->aicNum});
     WeightQuantBatchMatmulCacheTilingData matmulTilingCache;
     if (!GenWqbmmTiling(WQBMM_CUSTOM, paras, matmulTilingCache)) {
-        OP_LOGD(opName_, "not find mm tiling from cache");
+        OP_LOGD(opName_, "Matmul tiling not found in the cache");
         return false;
     }
 
@@ -781,8 +781,8 @@ bool WeightQuantBatchMatmulV2TilingCustom::InvokeCacheTiling()
          matmulInfoPtr_->quantType, true},
         aicoreParams_, context_);
 
-    OP_LOGI_IF_RETURN(!result, false, opName_, "cannot get tiling from cachetiling, mnk[%lu, %lu, %lu]",
-                      matmulInfoPtr_->mSize, matmulInfoPtr_->kSize, matmulInfoPtr_->nSize);
+    OP_LOGI_IF_RETURN(!result, false, opName_, "Cannot retrieve tiling from the cache, mnk[%lu, %lu, %lu]",
+                      matmulInfoPtr_->mSize, matmulInfoPtr_->nSize, matmulInfoPtr_->kSize);
 
     tilingData_->cubeBlockDimM = static_cast<uint8_t>(multiCoreResult.mDim);
     tilingData_->cubeBlockDimN = static_cast<uint8_t>(multiCoreResult.nDim);

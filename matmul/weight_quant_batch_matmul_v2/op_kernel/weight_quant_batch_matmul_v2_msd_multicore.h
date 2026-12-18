@@ -91,20 +91,22 @@ static constexpr int32_t BLOCK_LEN_MAX = 65535;
 // 根据《Ascend C API参考》校验DataCopy参数范围
 __aicore__ inline void CheckDataCopyParams(uint32_t blockCount, uint32_t blockLen)
 {
-    ascendc_assert(blockCount >= BLOCK_COUNT_MIN, "blockCount should >= 1");
-    ascendc_assert(blockCount <= BLOCK_COUNT_MAX, "blockCount should <= 65535");
-    ascendc_assert(blockLen >= BLOCK_LEN_MIN, "blockLen should >= 1");
-    ascendc_assert(blockLen <= BLOCK_LEN_MAX, "blockLen should <= 65535");
+    ascendc_assert(blockCount >= BLOCK_COUNT_MIN, "blockCount must be >= %d, got %u", BLOCK_COUNT_MIN, blockCount);
+    ascendc_assert(blockCount <= BLOCK_COUNT_MAX, "blockCount must be <= %d, got %u", BLOCK_COUNT_MAX, blockCount);
+    ascendc_assert(blockLen >= BLOCK_LEN_MIN, "blockLen must be >= %d, got %u", BLOCK_LEN_MIN, blockLen);
+    ascendc_assert(blockLen <= BLOCK_LEN_MAX, "blockLen must be <= %d, got %u", BLOCK_LEN_MAX, blockLen);
 }
 __aicore__ inline void CheckDataCopyNd2nzParams(uint32_t nValue, uint32_t dValue, uint32_t srcDValue,
                                                 uint32_t dstNzC0Stride)
 {
-    ascendc_assert(nValue <= NVALUE_MAX, "nValue should <= 16384");
-    ascendc_assert(dValue <= DVALUE_MAX, "dValue should <= 65535");
-    ascendc_assert(srcDValue >= SRC_DVALUE_MIN, "srcDValue should >= 1 ");
-    ascendc_assert(srcDValue <= SRC_DVALUE_MAX, "srcDValue should <= 65535");
-    ascendc_assert(dstNzC0Stride >= DST_NZ_C0_STRIDE_MIN, "dstNzC0Stride should >= 1");
-    ascendc_assert(dstNzC0Stride <= DST_NZ_C0_STRIDE_MAX, "dstNzC0Stride should <= 16384");
+    ascendc_assert(nValue <= NVALUE_MAX, "nValue must be <= %d, got %u", NVALUE_MAX, nValue);
+    ascendc_assert(dValue <= DVALUE_MAX, "dValue must be <= %d, got %u", DVALUE_MAX, dValue);
+    ascendc_assert(srcDValue >= SRC_DVALUE_MIN, "srcDValue must be >= %d, got %u", SRC_DVALUE_MIN, srcDValue);
+    ascendc_assert(srcDValue <= SRC_DVALUE_MAX, "srcDValue must be <= %d, got %u", SRC_DVALUE_MAX, srcDValue);
+    ascendc_assert(dstNzC0Stride >= DST_NZ_C0_STRIDE_MIN, "dstNzC0Stride must be >= %d, got %u", DST_NZ_C0_STRIDE_MIN,
+                   dstNzC0Stride);
+    ascendc_assert(dstNzC0Stride <= DST_NZ_C0_STRIDE_MAX, "dstNzC0Stride must be <= %d, got %u", DST_NZ_C0_STRIDE_MAX,
+                   dstNzC0Stride);
 }
 
 __aicore__ inline void SetDataCopyNd2nzParams(Nd2NzParams& nd2nzParams, uint32_t nValue, uint32_t dValue,

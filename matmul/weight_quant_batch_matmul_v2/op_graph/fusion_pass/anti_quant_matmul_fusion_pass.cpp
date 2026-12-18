@@ -905,7 +905,6 @@ static bool ReplaceSubgraph(const ge::fusion::SubgraphBoundary& boundary, const 
 static ge::Status ProcessSingleNodeFusion(const ge::GraphPtr& graph, const ge::GNode& matmulNode, bool supportV1,
                                           ge::CustomPassContext& passContext)
 {
-    OP_LOGI(kFusedOpType, "Nodes matched the pattern antiquant_add_mul_matmul, begin fusing");
     FusionCtx ctx;
     if (!MatchAndValidateFusion(matmulNode, supportV1, ctx)) {
         OP_LOGW(kFusedOpType, "The node does not support fusion");
@@ -957,7 +956,7 @@ static ge::Status ProcessSingleNodeFusion(const ge::GraphPtr& graph, const ge::G
         }
     }
 
-    OP_LOGI(kFusedOpType, "Nodes matched the pattern, fusion succeeded");
+    OP_LOGD(kFusedOpType, "Fused the antiquant_add_mul_matmul pattern");
     return ge::SUCCESS;
 }
 
@@ -1002,7 +1001,8 @@ ge::Status AntiQuantMatMulFusionPass::Run(ge::GraphPtr& graph, ge::CustomPassCon
             return status;
         }
     }
-    OP_LOGD(kFusedOpType, "AntiQuantMatMulFusionPass completed");
+    OP_LOGI(kFusedOpType, "AntiQuantMatMulFusionPass checked %zu MatMul nodes, graph changed: %s", matmulNodes.size(),
+            changed ? "true" : "false");
     return changed ? ge::SUCCESS : ge::GRAPH_NOT_CHANGED;
 }
 

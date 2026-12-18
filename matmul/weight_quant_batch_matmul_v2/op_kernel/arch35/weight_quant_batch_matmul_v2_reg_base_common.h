@@ -1143,8 +1143,9 @@ WeightQuantBatchMatmulV2RegBaseCommonKernel<xType, wType, biasType, yType, aTran
                                                                                                  int32_t bubKLen)
 {
 #ifdef __CCE_KT_TEST__
-    ASCENDC_ASSERT(tiling_->groupSize > 0,
-                   { KERNEL_LOG(KERNEL_ERROR, "AntiquantComputeKNPerGroup: groupSize must be greater than 0."); });
+    ASCENDC_ASSERT(tiling_->groupSize > 0, {
+        KERNEL_LOG(KERNEL_ERROR, "AntiquantComputeKNPerGroup: groupSize must be positive, got %lu", tiling_->groupSize);
+    });
 #endif
     ParamsKN<xType> param;
     param.kBub = bubKLen; // 实际长度
@@ -1421,8 +1422,10 @@ WeightQuantBatchMatmulV2RegBaseCommonKernel<xType, wType, biasType, yType, aTran
                                                                                                    int32_t bubKLen)
 {
 #ifdef __CCE_KT_TEST__
-    ASCENDC_ASSERT(tiling_->groupSize > 0,
-                   { KERNEL_LOG(KERNEL_ERROR, "AntiquantComputeW8NKPerGroup: groupSize must be greater than 0."); });
+    ASCENDC_ASSERT(tiling_->groupSize > 0, {
+        KERNEL_LOG(KERNEL_ERROR, "AntiquantComputeW8NKPerGroup: groupSize must be positive, got %lu",
+                   tiling_->groupSize);
+    });
 #endif
     ParamsW8NK<xType> param;
     param.groupSize = tiling_->groupSize;

@@ -688,6 +688,18 @@ TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, PlatformWithoutS8S4DoesNotFuse)
     EXPECT_FALSE(HasNode(graph, "WeightQuantBatchMatmulV2"));
 }
 
+TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, UnsupportedSocWithS8S4DoesNotFuse)
+{
+    auto& info = fe::PlatformInfoManager::Instance().platform_info_map_["MC62CM12A"];
+    info.str_info.short_soc_version = "UnsupportedSoc";
+    info.soc_info.arch_type = 0;
+    auto graph = BuildTestGraph(Config());
+    ASSERT_EQ(pass.Run(graph, context), GRAPH_NOT_CHANGED);
+    EXPECT_TRUE(HasNode(graph, "AscendAntiQuantV2"));
+    EXPECT_TRUE(HasNode(graph, "MatMulV2"));
+    EXPECT_FALSE(HasNode(graph, "WeightQuantBatchMatmulV2"));
+}
+
 TEST_F(MatmulToWeightQuantBatchMatmulFusionTest, QuantV2PerTensorOffsetAndAddFusion)
 {
     Config config;

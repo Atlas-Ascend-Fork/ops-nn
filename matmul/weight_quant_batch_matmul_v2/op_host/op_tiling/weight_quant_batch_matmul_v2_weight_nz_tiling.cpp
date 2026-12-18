@@ -356,12 +356,13 @@ bool WeightQuantBatchMatmulV2WeightNz::AnalyzeDtype()
                                         ge::TypeUtils::DataTypeToAscendString(inputParams_.bDtype).GetString()),
         return false);
 
-    OP_TILING_CHECK((inputParams_.cDtype != inputParams_.aDtype),
-                    VECTOR_INNER_ERR_REPORT_TILIING(
-                        inputParams_.opName,
-                        "y dtype should same as x or be DT_INT8 if quant param is provided, get actual dtype[%s]",
-                        ge::TypeUtils::DataTypeToAscendString(inputParams_.cDtype).GetString()),
-                    return false);
+    OP_TILING_CHECK(
+        (inputParams_.cDtype != inputParams_.aDtype),
+        VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName,
+                                        "y dtype should be the same as x or be DT_INT8 if quant param is provided, "
+                                        "get actual dtype[%s]",
+                                        ge::TypeUtils::DataTypeToAscendString(inputParams_.cDtype).GetString()),
+        return false);
     return AnalyzeBiasDtype(biasDesc) && AnalyzeAntiQuantDtype(antiQuantScaleDtype, antiQuantOffsetDesc);
 }
 
@@ -370,18 +371,18 @@ bool WeightQuantBatchMatmulV2WeightNz::AnalyzeAntiQuantDtype(
 {
     OP_TILING_CHECK(
         antiQuantScaleDtype != inputParams_.aDtype,
-        VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "antiquant_scale[%s] dtype should same as x[%s]",
+        VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "antiquant_scale[%s] dtype should be the same as x[%s]",
                                         ge::TypeUtils::DataTypeToAscendString(antiQuantScaleDtype).GetString(),
                                         ge::TypeUtils::DataTypeToAscendString(inputParams_.aDtype).GetString()),
         return false);
     if (antiQuantOffsetDesc != nullptr) {
         auto antiQuantOffsetDtype = antiQuantOffsetDesc->GetDataType();
-        OP_TILING_CHECK(
-            antiQuantOffsetDtype != inputParams_.aDtype,
-            VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "antiquant_offset[%s] dtype should same as x[%s]",
-                                            ge::TypeUtils::DataTypeToAscendString(antiQuantOffsetDtype).GetString(),
-                                            ge::TypeUtils::DataTypeToAscendString(inputParams_.aDtype).GetString()),
-            return false);
+        OP_TILING_CHECK(antiQuantOffsetDtype != inputParams_.aDtype,
+                        VECTOR_INNER_ERR_REPORT_TILIING(
+                            inputParams_.opName, "antiquant_offset[%s] dtype should be the same as x[%s]",
+                            ge::TypeUtils::DataTypeToAscendString(antiQuantOffsetDtype).GetString(),
+                            ge::TypeUtils::DataTypeToAscendString(inputParams_.aDtype).GetString()),
+                        return false);
     }
 
     return true;
@@ -426,7 +427,7 @@ bool WeightQuantBatchMatmulV2WeightNz::SetAntiQuantType(const gert::StorageShape
     } else {
         OP_TILING_CHECK(antiQuantScaleShapeSize != inputParams_.nSize,
                         VECTOR_INNER_ERR_REPORT_TILIING(
-                            inputParams_.opName, "antiquant_scale %s shape size should same as N[%lu]",
+                            inputParams_.opName, "antiquant_scale %s shape size should be the same as N[%lu]",
                             Ops::Base::ToString(antiQuantScaleShape->GetStorageShape()).c_str(), inputParams_.nSize),
                         return false);
         inputParams_.antiQuantType = QuantType::PER_CHANNEL;
@@ -448,8 +449,7 @@ bool WeightQuantBatchMatmulV2WeightNz::AnalyzeBiasShape(const gert::StorageShape
             inputParams_.biasWithBatch = false;
             OP_TILING_CHECK(biasShapeSize != inputParams_.nSize && biasShapeSize != 0,
                             VECTOR_INNER_ERR_REPORT_TILIING(
-                                inputParams_.opName,
-                                "when bias without batch, bias shape size[%ld] is not equal nSize[%lu] or zero",
+                                inputParams_.opName, "bias shape size[%ld] is not equal to nSize[%lu] or zero",
                                 biasShape->GetStorageShape().GetShapeSize(), inputParams_.nSize),
                             return false);
             OP_TILING_CHECK(
@@ -871,7 +871,7 @@ bool WeightQuantBatchMatmulV2WeightNz::GetTilingFromCache()
     WhiteListShape shape({inputParams_.mSize, inputParams_.nSize, inputParams_.kSize});
     auto it = WEIGHT_NZ_TILING_CACHE.find(shape);
     if (it == WEIGHT_NZ_TILING_CACHE.end()) {
-        OP_LOGI(inputParams_.opName, "not find weightNz tiling from cache");
+        OP_LOGI(inputParams_.opName, "WeightNz tiling not found in the cache");
         return false;
     }
 
@@ -1102,8 +1102,8 @@ bool WeightQuantBatchMatmulV2WeightNz::InvokeCacheTiling()
     tiling.tiling_id = std::numeric_limits<uint64_t>::max();
     GenTiling("WeightQuantBatchMatmulV2", compileParams, runParams, tiling, context_);
     OP_LOGI_IF_RETURN(tiling.tiling_id == std::numeric_limits<uint64_t>::max(), false, inputParams_.opName,
-                      "cannot get tiling from cachetiling, mnk[%lu, %lu, %lu]", inputParams_.mSize, inputParams_.nSize,
-                      inputParams_.kSize);
+                      "Cannot retrieve tiling from the cache, mnk[%lu, %lu, %lu]", inputParams_.mSize,
+                      inputParams_.nSize, inputParams_.kSize);
     Convert2AscendCTiling(tiling, tilingData_->matmulTiling);
 
     return true;

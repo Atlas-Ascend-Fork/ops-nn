@@ -145,8 +145,8 @@ bool WeightQuantBatchMatmulV2Msd::IsCapable()
                 matmulInfoPtr_->mSize > matmulInfoPtr_->groupSize / 8 ||
                 matmulInfoPtr_->kSize % matmulInfoPtr_->groupSize != 0 || matmulInfoPtr_->nSize % 64 != 0,
             OP_LOGI(opName_,
-                    "Pergroup must groupsize is 64/128, m <= groupsize/8, k align to groupsize, n align to 64 "
-                    "while m, k, n and groupsize are [%lu], [%lu], [%lu] and [%lu]",
+                    "Per-group quantization requires groupSize to be 64 or 128, m <= groupSize / 8, "
+                    "k divisible by groupSize and n divisible by 64. Got m=%lu, k=%lu, n=%lu, groupSize=%lu",
                     matmulInfoPtr_->mSize, matmulInfoPtr_->kSize, matmulInfoPtr_->nSize, matmulInfoPtr_->groupSize),
             return false);
         // Expansion times of w4 is 3
@@ -588,7 +588,7 @@ bool WeightQuantBatchMatmulV2Msd::InvokeCacheTiling()
              ge::DT_INT32, ge::DT_INT32, matmulInfoPtr_->transA, matmulInfoPtr_->transB, false, matmulInfoPtr_->aFormat,
              matmulInfoPtr_->bFormat, ge::FORMAT_ND, matmulInfoPtr_->quantType, true},
             aicoreParams_, context_);
-        OP_LOGI_IF_RETURN(!result, false, opName_, "cannot get tiling from cachetiling, mnk[%lu, %lu, %lu]",
+        OP_LOGI_IF_RETURN(!result, false, opName_, "Cannot retrieve tiling from the cache, mnk[%lu, %lu, %lu]",
                           matmulInfoPtr_->mSize, matmulInfoPtr_->nSize, matmulInfoPtr_->kSize);
     } else {
         bool result = ComputeMatmulTiling::GetTiling(
@@ -599,7 +599,7 @@ bool WeightQuantBatchMatmulV2Msd::InvokeCacheTiling()
              matmulInfoPtr_->bDtype, ge::DT_INT32, ge::DT_INT32, matmulInfoPtr_->transA, matmulInfoPtr_->transB, false,
              matmulInfoPtr_->aFormat, matmulInfoPtr_->bFormat, ge::FORMAT_ND, matmulInfoPtr_->quantType, false},
             aicoreParams_, context_);
-        OP_LOGI_IF_RETURN(!result, false, opName_, "cannot get tiling from cachetiling, mnk[%lu, %lu, %u]",
+        OP_LOGI_IF_RETURN(!result, false, opName_, "Cannot retrieve tiling from the cache, mnk[%lu, %lu, %u]",
                           matmulInfoPtr_->mSize, matmulInfoPtr_->nSize, tilingData_->v1BaseK);
     }
 

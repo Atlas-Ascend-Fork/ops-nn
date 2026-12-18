@@ -225,7 +225,10 @@ bool CheckPlatform()
         const bool supportSoc = soc.find("MC62") != std::string::npos ||
                                 platformInfo.soc_info.arch_type == kDav510ArchType;
         if (!supportS8S4 || !supportSoc) {
-            OP_LOGD(kPassName, "A16W4 fusion requires MC62 and mmad s8s4 support");
+            OP_LOGD(kPassName,
+                    "A16W4 fusion requires a supported SoC and s8s4 MMAD support. "
+                    "SoC supported: %s, s8s4 MMAD supported: %s",
+                    supportSoc ? "true" : "false", supportS8S4 ? "true" : "false");
             return false;
         }
         return true;
