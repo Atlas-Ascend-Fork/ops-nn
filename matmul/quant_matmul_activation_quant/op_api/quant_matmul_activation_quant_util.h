@@ -176,77 +176,18 @@ static inline aclnnStatus CheckInputFormats(const QuantMatmulActivationQuantPara
     return ACLNN_SUCCESS;
 }
 
-static inline bool GetPositiveShapeSize(const op::Shape& shape, int64_t& shapeSize)
-{
-    shapeSize = 1;
-    for (size_t i = 0; i < shape.GetDimNum(); ++i) {
-        const auto dim = shape.GetDim(i);
-        if (dim <= 0 || shapeSize > std::numeric_limits<int64_t>::max() / dim) {
-            return false;
-        }
-        shapeSize *= dim;
-    }
-    return true;
-}
-
-static inline bool CheckViewRange(const aclTensor* tensor, int64_t storageSize)
-{
-    const auto& shape = tensor->GetViewShape();
-    const auto& strides = tensor->GetViewStrides();
-    const auto offset = tensor->GetViewOffset();
-    if (strides.size() != shape.GetDimNum() || offset < 0 || offset >= storageSize) {
-        return false;
-    }
-    if (static_cast<ge::Format>(ge::GetPrimaryFormat(tensor->GetStorageFormat())) == Format::FORMAT_FRACTAL_NZ) {
-        // NZ consumes the full padded physical shape, not an ND strided slice.
-        const auto& storageShape = tensor->GetStorageShape();
-        if (offset != 0 || shape.GetDimNum() < LAST_SECOND_DIM_INDEX ||
-            storageShape.GetDimNum() != shape.GetDimNum() + LAST_SECOND_DIM_INDEX) {
-            return false;
-        }
-        int64_t logicalBatchStride = 0;
-        if (!GetPositiveShapeSize(shape, logicalBatchStride)) {
-            return false;
-        }
-        int64_t physicalBatchStride = storageSize;
-        bool matchesLogicalStrides = true;
-        bool matchesPhysicalStrides = true;
-        for (size_t i = 0; i + LAST_SECOND_DIM_INDEX < shape.GetDimNum(); ++i) {
-            const auto batchDim = shape.GetDim(i);
-            if (batchDim != storageShape.GetDim(i) || strides[i] < 0) {
-                return false;
-            }
-            logicalBatchStride /= batchDim;
-            physicalBatchStride /= batchDim;
-            // A singleton batch axis does not advance the data address.
-            if (batchDim > 1) {
-                matchesLogicalStrides = matchesLogicalStrides && strides[i] == logicalBatchStride;
-                matchesPhysicalStrides = matchesPhysicalStrides && strides[i] == physicalBatchStride;
-            }
-        }
-        // PyTorch preserves logical strides during format cast. Also accept a complete physical-stride description.
-        return matchesLogicalStrides || matchesPhysicalStrides;
-    }
-    if (tensor->GetDataType() == DataType::DT_FLOAT4_E2M1 && offset % FP4_PACK_RATIO != 0) {
-        return false; // The data pointer must start at a whole byte.
-    }
-    int64_t remaining = storageSize - offset - 1;
-    for (size_t i = 0; i < shape.GetDimNum(); ++i) {
-        if (shape.GetDim(i) <= 0 || strides[i] < 0) {
-            return false;
-        }
-        const auto extent = shape.GetDim(i) - 1;
-        // Check against the remaining address range before multiplying or adding.
-        if (extent != 0 && strides[i] > remaining / extent) {
-            return false;
-        }
-        remaining -= extent * strides[i];
-    }
-    return true;
-}
-
 static inline aclnnStatus CheckTensorViews(const QuantMatmulActivationQuantParams& params, const char* apiName)
 {
+    if (!Ops::NN::CheckQuantMatmulTensorViews(apiName, {{"x1", params.x1},
+                                                        {"x2", params.x2},
+                                                        {"x1Scale", params.x1Scale},
+                                                        {"x2Scale", params.x2Scale},
+                                                        {"bias", params.bias},
+                                                        {"x3", params.x3},
+                                                        {"y", params.y},
+                                                        {"yScale", params.yScale}})) {
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     // 空tensor 处理
     if (params.x1->IsEmpty() || params.x2->IsEmpty() || (params.x1Scale != nullptr && params.x1Scale->IsEmpty()) ||
         (params.x2Scale != nullptr && params.x2Scale->IsEmpty()) ||
@@ -285,27 +226,15 @@ static inline aclnnStatus CheckTensorViews(const QuantMatmulActivationQuantParam
                 return ACLNN_ERR_PARAM_INVALID;
             }
         }
-        int64_t viewSize = 0;
-        int64_t storageSize = 0;
-        if (!GetPositiveShapeSize(shape, viewSize) || !GetPositiveShapeSize(input->GetStorageShape(), storageSize)) {
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                apiName, "tensor view/storage",
-                FormatString("%s, %s", op::ToString(shape).GetString(),
-                             op::ToString(input->GetStorageShape()).GetString())
-                    .c_str(),
-                "view and storage dimensions must be positive and their element counts must fit int64");
-            return ACLNN_ERR_PARAM_INVALID;
-        }
-        if (!CheckViewRange(input, storageSize)) {
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                apiName, "tensor view metadata", "invalid",
-                "ND views must have matching stride rank, nonnegative strides and all addressed elements within "
-                "storage; FP4 offsets must be even; FRACTAL_NZ views require offset 0 and batch strides consistently "
-                "matching either the logical shape or the padded physical storage");
+        if (input->GetDataType() == DataType::DT_FLOAT4_E2M1 && input->GetViewOffset() % FP4_PACK_RATIO != 0) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s: FP4 offsets must be even.", apiName);
             return ACLNN_ERR_PARAM_INVALID;
         }
     }
-
+    if (ge::GetPrimaryFormat(params.x2->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ &&
+        !Ops::NN::CheckQuantMatmulNzBatchStrides(params.x2, apiName, "x2")) {
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     return CheckOutputLayout(params, apiName);
 }
 

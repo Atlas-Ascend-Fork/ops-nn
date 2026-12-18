@@ -297,6 +297,18 @@ aclnnStatus aclnnQuantMatmulWeightNzGetWorkspaceSize(const aclTensor* x1, const 
     OP_CHECK_NULL(x2, return ACLNN_ERR_PARAM_NULLPTR);
     OP_CHECK_NULL(x2Scale, return ACLNN_ERR_PARAM_NULLPTR);
     OP_CHECK_NULL(out, return ACLNN_ERR_PARAM_NULLPTR);
+    if (!Ops::NN::CheckQuantMatmulTensorViews(__func__, {{"x1", x1},
+                                                         {"x2", x2},
+                                                         {"x1Scale", x1Scale},
+                                                         {"x2Scale", x2Scale},
+                                                         {"yScale", yScale},
+                                                         {"x1Offset", x1Offset},
+                                                         {"x2Offset", x2Offset},
+                                                         {"yOffset", yOffset},
+                                                         {"bias", bias},
+                                                         {"out", out}})) {
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     if (!checkNotSupportParam(std::tie(x1, x2, x2Scale), x1Scale, yScale, x1Offset, x2Offset, yOffset, groupSize)) {
         return ACLNN_ERR_PARAM_INVALID;
     }
@@ -326,6 +338,11 @@ aclnnStatus aclnnQuantMatmulWeightNzGetWorkspaceSize(const aclTensor* x1, const 
             "Check ret == ACLNN_SUCCESS failed after quant_matmul_v4::internal::CheckWeightNzParamsDAV3510() in %s.",
             __func__),
         return ret);
+
+    if (!x2->IsEmpty() && x2->GetViewOffset() != 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "WeightNz x2 offset must be zero.");
+        return ACLNN_ERR_PARAM_INVALID;
+    }
 
     // 修改传入tensor的format和shape
     ret = preProcessTensor(x1, x2, x1Scale, x2Scale);

@@ -902,6 +902,14 @@ static aclnnStatus aclnnQuantBatchMatmulInplaceAddGetWorkspaceSizeCommon(
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_NULLPTR,
                                "Check CheckRequiredTensorsNotNull(params) == ACLNN_SUCCESS failed in %s.", __func__),
         return ACLNN_ERR_PARAM_NULLPTR);
+    if (!Ops::NN::CheckQuantMatmulTensorViews("aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize",
+                                              {{"x1", params.x1},
+                                               {"x2", params.x2},
+                                               {"x1ScaleOptional", params.x1ScaleOptional},
+                                               {"x2Scale", params.x2Scale},
+                                               {"yRef", params.yRef}})) {
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     OP_CHECK(CheckInputOutDims(params) == ACLNN_SUCCESS,
              OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID,
                                     "Check CheckInputOutDims(params) == ACLNN_SUCCESS failed in %s.", __func__),

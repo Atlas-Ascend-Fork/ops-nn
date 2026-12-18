@@ -58,6 +58,8 @@ struct QuantBatchMatmulInplaceAddCsvRow {
     vector<int64_t> x2ScaleStorageShape;
     int64_t x2ScaleOffset;
     vector<int64_t> yInputStrides;
+    vector<int64_t> yInputStorageShape;
+    int64_t yInputOffset = 0;
 };
 
 using QuantBatchMatmulInplaceAddTestParam = QuantBatchMatmulInplaceAddCsvRow;
@@ -134,7 +136,13 @@ static QuantBatchMatmulInplaceAddCsvLoadResult LoadCsvRows()
         row.x2ScaleStorageShape = ParseInt64Vec(cols[idx++]);
         row.x2ScaleOffset = ParseInt64OrDefault(cols[idx++], 0);
         if (idx < cols.size()) {
-            row.yInputStrides = ParseInt64Vec(cols[idx]);
+            row.yInputStrides = ParseInt64Vec(cols[idx++]);
+        }
+        if (idx < cols.size()) {
+            row.yInputStorageShape = ParseInt64Vec(cols[idx++]);
+        }
+        if (idx < cols.size()) {
+            row.yInputOffset = ParseInt64OrDefault(cols[idx], 0);
         }
         result.rows.push_back(row);
     }
@@ -205,7 +213,8 @@ TEST_P(QuantBatchMatmulInplaceAddApiTest, dav3510_csv_test)
                                         param.x2ScaleOffset, param.x2ScaleStorageShape)
                                  .ValueRange(-1, 1);
     ASSERT_TRUE(param.yInputStrides.empty() || param.yInputStrides.size() == param.yInputShape.size());
-    TensorDesc yInputDesc = TensorDesc(param.yInputShape, param.yInputType, param.yInputFormat, param.yInputStrides)
+    TensorDesc yInputDesc = TensorDesc(param.yInputShape, param.yInputType, param.yInputFormat, param.yInputStrides,
+                                       param.yInputOffset, param.yInputStorageShape)
                                 .ValueRange(-1, 1);
 
     auto ut = OP_API_UT(aclnnQuantBatchMatmulInplaceAdd,

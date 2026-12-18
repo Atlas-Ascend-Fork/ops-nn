@@ -40,8 +40,8 @@ namespace QuantBatchMatmulInplaceAddArch35TilingKey {
 // Kernel Type - Tensor API without-batch path.
 #define TPL_NO_VEC_EPILOGUE_WITH_MMAPI_WITHOUT_BATCH 0
 #define TPL_NO_VEC_EPILOGUE_CUSTOM_GMTOAL1_WITH_MMAPI_WITHOUT_BATCH 1
-#define TPL_MX_L0C_PINGPONG 9
-#define TPL_MX_L0C_PINGPONG_A_FULL_LOAD 10
+#define TPL_MX_L0C_PINGPONG 2
+#define TPL_MX_L0C_PINGPONG_A_FULL_LOAD 3
 
 ASCENDC_TPL_ARGS_DECL(QuantBatchMatmulInplaceAdd,
                       ASCENDC_TPL_UINT_DECL(ATRANS, ASCENDC_TPL_2_BW, ASCENDC_TPL_UI_LIST, 0, 1),
@@ -51,19 +51,19 @@ ASCENDC_TPL_ARGS_DECL(QuantBatchMatmulInplaceAdd,
                                             TPL_NO_VEC_EPILOGUE_CUSTOM_GMTOAL1_WITH_MMAPI_WITHOUT_BATCH,
                                             TPL_MX_L0C_PINGPONG, TPL_MX_L0C_PINGPONG_A_FULL_LOAD));
 
+// Host validation requires transA=true and transB=false on both DAV_3510 and DAV_9201.
+#define QBMMIA_TF_SEL(...)                                                     \
+    ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIC_ONLY),    \
+                         ASCENDC_TPL_UINT_SEL(ATRANS, ASCENDC_TPL_UI_LIST, 1), \
+                         ASCENDC_TPL_UINT_SEL(BTRANS, ASCENDC_TPL_UI_LIST, 0), \
+                         ASCENDC_TPL_UINT_SEL(KERNELTYPE, ASCENDC_TPL_UI_LIST, __VA_ARGS__))
+
 ASCENDC_TPL_SEL(
-#if !defined(__CCE_AICORE__) || \
-    (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201) && SUPPORT_MX_WITHOUT_BATCH_TILING_KEY)
-    ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIC_ONLY),
-                         ASCENDC_TPL_UINT_SEL(ATRANS, ASCENDC_TPL_UI_LIST, 0, 1),
-                         ASCENDC_TPL_UINT_SEL(BTRANS, ASCENDC_TPL_UI_LIST, 0, 1),
-                         ASCENDC_TPL_UINT_SEL(KERNELTYPE, ASCENDC_TPL_UI_LIST, TPL_MX_L0C_PINGPONG,
-                                              TPL_MX_L0C_PINGPONG_A_FULL_LOAD)),
+#if !defined(__CCE_AICORE__) || SUPPORT_MX_WITHOUT_BATCH_TILING_KEY
+    QBMMIA_TF_SEL(TPL_MX_L0C_PINGPONG, TPL_MX_L0C_PINGPONG_A_FULL_LOAD),
 #endif
-    ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIC_ONLY),
-                         ASCENDC_TPL_UINT_SEL(ATRANS, ASCENDC_TPL_UI_LIST, 0, 1),
-                         ASCENDC_TPL_UINT_SEL(BTRANS, ASCENDC_TPL_UI_LIST, 0, 1),
-                         ASCENDC_TPL_UINT_SEL(KERNELTYPE, ASCENDC_TPL_UI_LIST,
-                                              TPL_NO_VEC_EPILOGUE_WITH_MMAPI_WITHOUT_BATCH,
-                                              TPL_NO_VEC_EPILOGUE_CUSTOM_GMTOAL1_WITH_MMAPI_WITHOUT_BATCH)));
+    QBMMIA_TF_SEL(TPL_NO_VEC_EPILOGUE_CUSTOM_GMTOAL1_WITH_MMAPI_WITHOUT_BATCH,
+                  TPL_NO_VEC_EPILOGUE_WITH_MMAPI_WITHOUT_BATCH));
+
+#undef QBMMIA_TF_SEL
 } // namespace QuantBatchMatmulInplaceAddArch35TilingKey

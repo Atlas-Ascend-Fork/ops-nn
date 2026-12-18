@@ -46,6 +46,7 @@ struct QuantBatchMatmulWeightNzParam {
     aclFormat x2Format;
     vector<int64_t> x2Stride;
     vector<int64_t> x2StorageShape;
+    int64_t x2ViewOffset;
 
     bool x1ScaleNull;
     vector<int64_t> x1ScaleShape;
@@ -105,7 +106,7 @@ static vector<QuantBatchMatmulWeightNzParam> GetParams()
 
     string line;
     bool skipHeader = true;
-    constexpr size_t kExpectedCols = 49UL;
+    constexpr size_t kExpectedCols = 50UL;
     while (std::getline(csvData, line)) {
         const string trimLine = Trim(line);
         if (trimLine.empty() || trimLine[0] == '#') {
@@ -182,6 +183,7 @@ static vector<QuantBatchMatmulWeightNzParam> GetParams()
         p.groupSize = ParseInt64OrDefault(cols[idx++], 0);
         p.expectRet = ParseAclnnStatus(cols[idx++]);
         p.checkRet = ParseBool(cols[idx++]);
+        p.x2ViewOffset = ParseInt64OrDefault(cols[idx++], 0);
         params.push_back(p);
     }
     return params;
@@ -209,8 +211,8 @@ static aclnnStatus RunCaseWithMask(const QuantBatchMatmulWeightNzParam& param)
 {
     TensorDesc x1Desc = CreateTensorDesc(param.x1Shape, param.x1Type, param.x1Format, param.x1Stride,
                                          param.x1StorageShape);
-    TensorDesc x2Desc = CreateTensorDesc(param.x2Shape, param.x2Type, param.x2Format, param.x2Stride,
-                                         param.x2StorageShape);
+    TensorDesc x2Desc(param.x2Shape, param.x2Type, param.x2Format, param.x2Stride, param.x2ViewOffset,
+                      param.x2StorageShape);
     TensorDesc x1ScaleDesc = CreateTensorDesc(param.x1ScaleShape, param.x1ScaleType, param.x1ScaleFormat);
     TensorDesc x2ScaleDesc = CreateTensorDesc(param.x2ScaleShape, param.x2ScaleType, param.x2ScaleFormat);
     TensorDesc yScaleDesc = CreateTensorDesc(param.yScaleShape, param.yScaleType, param.yScaleFormat);

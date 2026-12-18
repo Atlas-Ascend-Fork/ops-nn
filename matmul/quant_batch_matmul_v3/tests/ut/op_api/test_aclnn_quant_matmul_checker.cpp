@@ -15,10 +15,13 @@
 
 #include <array>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #pragma push_macro("OP_LOG_LIBOPAPI_ONLY")
 #ifndef OP_LOG_LIBOPAPI_ONLY
@@ -28,6 +31,8 @@
 #include "../../../../../common/inc/op_host/op_const_def_nn.h"
 #include "../../../../../tests/ut/common/ut_string_utils.h"
 #include "op_api_ut_common/tensor_desc.h"
+#include "op_api_ut_common/op_api_ut.h"
+#include "../../../op_api/aclnn_quant_matmul_v4.h"
 #include "op_common/op_host/util/op_const_def.h"
 #include "opdev/op_log.h"
 #include "log/log.h"
@@ -38,6 +43,7 @@
 #pragma push_macro("OP_LOGE_LIBOPAPI_REPORT")
 #undef OP_LOGE_LIBOPAPI_REPORT
 #define OP_LOGE_LIBOPAPI_REPORT(opName, fmt, ...) OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s: " fmt, opName, ##__VA_ARGS__)
+#include "matmul/common/op_host/op_api/quant_matmul_util.h"
 #define QuantMatmulChecker QuantMatmulCheckerForUT
 #include "../../../op_api/quant_matmul_checker.cpp"
 #undef QuantMatmulChecker
@@ -45,6 +51,169 @@
 #pragma pop_macro("OP_LOG_LIBOPAPI_ONLY")
 
 namespace {
+// Descriptor invariants cannot be represented safely by the CSV tensor constructor.
+TEST(QuantMatmulTensorViewBounds, AcceptsNoncontiguousViewsWithinStorage)
+{
+    struct ViewCase {
+        const char* name;
+        op::Shape shape;
+        op::Strides strides;
+        int64_t offset;
+        op::Shape storage;
+    };
+    const int64_t max = std::numeric_limits<int64_t>::max();
+    const ViewCase cases[] = {
+        {"transpose", {2, 3}, {1, 2}, 0, {3, 2}},
+        {"slice_at_last_element", {2, 3}, {4, 1}, 1, {8}},
+        {"step_two", {2, 3}, {6, 2}, 0, {11}},
+        {"broadcast", {4, 2, 3}, {0, 3, 1}, 0, {2, 3}},
+        {"singleton_stride", {1, 3}, {max, 1}, 0, {3}},
+        {"empty_view", {2, 0, 3}, {3, 3, 1}, 7, {0}},
+        {"empty_after_large_axes", {max, 2, 0}, {0, 0, 1}, 0, {0}},
+        {"scalar", {}, {}, 0, {1}},
+    };
+    auto tensor = ::TensorDesc({1}, ACL_INT8, ACL_FORMAT_ND).ToAclType();
+    for (const auto& item : cases) {
+        SCOPED_TRACE(item.name);
+        tensor->SetViewShape(item.shape);
+        tensor->SetViewStrides(item.strides);
+        tensor->SetViewOffset(item.offset);
+        tensor->SetStorageShape(item.storage);
+        EXPECT_TRUE(Ops::NN::CheckQuantMatmulViewBounds(tensor.get()));
+    }
+}
+
+TEST(QuantMatmulTensorViewBounds, RejectsInvalidDescriptorsWithoutOverflow)
+{
+    struct ViewCase {
+        const char* name;
+        op::Shape shape;
+        op::Strides strides;
+        int64_t offset;
+        op::Shape storage;
+    };
+    const int64_t max = std::numeric_limits<int64_t>::max();
+    const ViewCase cases[] = {
+        {"stride_rank", {2, 3}, {1}, 0, {6}},
+        {"negative_offset", {2, 3}, {3, 1}, -1, {6}},
+        {"offset_at_capacity", {1}, {1}, 6, {6}},
+        {"negative_stride", {2, 3}, {-3, 1}, 0, {6}},
+        {"negative_view_axis", {2, -3}, {3, 1}, 0, {6}},
+        {"negative_storage_axis", {2, 3}, {3, 1}, 0, {2, -3}},
+        {"slice_one_past_end", {2, 3}, {4, 1}, 2, {8}},
+        {"span_multiply_overflow", {3}, {max}, 0, {max}},
+        {"span_add_overflow", {2, 2}, {max / 2, max / 2 + 1}, 0, {max}},
+        {"view_product_overflow", {max, 2}, {0, 0}, 0, {1}},
+        {"storage_product_overflow", {1}, {1}, 0, {max, 2}},
+        {"empty_negative_axis", {0, -1}, {0, 1}, 0, {0}},
+        {"empty_negative_stride", {0}, {-1}, 0, {0}},
+        {"nonempty_zero_storage", {1}, {1}, 0, {0}},
+    };
+    auto tensor = ::TensorDesc({1}, ACL_INT8, ACL_FORMAT_ND).ToAclType();
+    for (const auto& item : cases) {
+        SCOPED_TRACE(item.name);
+        tensor->SetViewShape(item.shape);
+        tensor->SetViewStrides(item.strides);
+        tensor->SetViewOffset(item.offset);
+        tensor->SetStorageShape(item.storage);
+        EXPECT_FALSE(Ops::NN::CheckQuantMatmulViewBounds(tensor.get()));
+    }
+}
+
+TEST(QuantMatmulTensorViewBounds, OptionalInputsMayBeNull)
+{
+    auto valid = ::TensorDesc({2, 3}, ACL_INT8, ACL_FORMAT_ND).ToAclType();
+    auto invalid = ::TensorDesc({2, 3}, ACL_INT8, ACL_FORMAT_ND).ToAclType();
+    invalid->SetStorageShape({5});
+    EXPECT_TRUE(Ops::NN::CheckQuantMatmulTensorViews("test", {}));
+    EXPECT_TRUE(Ops::NN::CheckQuantMatmulTensorViews("test", {{"optional", nullptr}, {"input", valid.get()}}));
+    EXPECT_FALSE(Ops::NN::CheckQuantMatmulTensorViews("test", {{"optional", nullptr}, {"input", invalid.get()}}));
+}
+
+TEST(QuantMatmulTensorViewBounds, NzBatchStridesMayBeLogicalOrPhysical)
+{
+    auto tensor = ::TensorDesc({2, 3, 3, 5}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ, {45, 15, 5, 1}, 0, {2, 3, 1, 1, 16, 32})
+                      .ToAclType();
+    EXPECT_TRUE(Ops::NN::CheckQuantMatmulNzBatchStrides(tensor.get()));
+    tensor->SetViewStrides({1536, 512, 5, 1});
+    EXPECT_TRUE(Ops::NN::CheckQuantMatmulNzBatchStrides(tensor.get()));
+    tensor->SetViewStrides({45, 512, 5, 1});
+    EXPECT_FALSE(Ops::NN::CheckQuantMatmulNzBatchStrides(tensor.get()));
+    tensor->SetViewStrides({1536, 512, 5, 1});
+    tensor->SetViewOffset(1);
+    EXPECT_FALSE(Ops::NN::CheckQuantMatmulNzBatchStrides(tensor.get()));
+    tensor->SetViewOffset(0);
+    tensor->SetStorageShape({2, 4, 1, 1, 16, 32});
+    EXPECT_FALSE(Ops::NN::CheckQuantMatmulNzBatchStrides(tensor.get()));
+    tensor->SetStorageShape({2, 3, 16, 32});
+    EXPECT_FALSE(Ops::NN::CheckQuantMatmulNzBatchStrides(tensor.get()));
+    tensor->SetViewShape({1, 3, 5});
+    tensor->SetViewStrides({4096, 5, 1});
+    tensor->SetStorageShape({1, 1, 1, 16, 32});
+    EXPECT_TRUE(Ops::NN::CheckQuantMatmulNzBatchStrides(tensor.get()));
+    tensor->SetViewShape({0, 3, 5});
+    tensor->SetStorageShape({0, 1, 1, 16, 32});
+    EXPECT_FALSE(Ops::NN::CheckQuantMatmulNzBatchStrides(tensor.get()));
+}
+
+TEST(QuantBatchMatmulV4BroadcastBatch, ExpandedOperandAndMxScaleUseSingletonWorkspace)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    constexpr int64_t batchSize = 4;
+    constexpr int64_t m = 32;
+    constexpr int64_t k = 256;
+    constexpr int64_t n = 128;
+    // MX stores K/32 scales in pairs along the last axis.
+    constexpr int64_t scalePair = 2;
+    constexpr int64_t kPairs = k / (32 * scalePair);
+    const ::TensorDesc out({batchSize, m, n}, ACL_FLOAT, ACL_FORMAT_ND);
+    for (bool shareX1 : {false, true}) {
+        SCOPED_TRACE(shareX1 ? "shared x1 and pertokenScale" : "shared x2 and scale");
+        auto query = [shareX1, batchSize, &out](int64_t batch, int64_t scaleBatch, bool sharedScale,
+                                                uint64_t& workspace) {
+            const ::TensorDesc x1 = shareX1 ? ::TensorDesc({batch, m, k}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND, {0, k, 1},
+                                                           0, {1, m, k}) :
+                                              ::TensorDesc({batchSize, m, k}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND);
+            const ::TensorDesc x2 = shareX1 ? ::TensorDesc({batchSize, k, n}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND) :
+                                              ::TensorDesc({batch, k, n}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND, {0, n, 1},
+                                                           0, {1, k, n});
+            const ::TensorDesc pertokenScale = shareX1 && sharedScale ?
+                                                   ::TensorDesc({scaleBatch, m, kPairs, scalePair}, ACL_FLOAT8_E8M0,
+                                                                ACL_FORMAT_ND, {0, kPairs * scalePair, scalePair, 1}, 0,
+                                                                {1, m, kPairs, scalePair}) :
+                                                   ::TensorDesc(
+                                                       {shareX1 ? scaleBatch : batchSize, m, kPairs, scalePair},
+                                                       ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+            const ::TensorDesc scale = !shareX1 && sharedScale ?
+                                           ::TensorDesc({scaleBatch, kPairs, n, scalePair}, ACL_FLOAT8_E8M0,
+                                                        ACL_FORMAT_ND, {0, n * scalePair, scalePair, 1}, 0,
+                                                        {1, kPairs, n, scalePair}) :
+                                           ::TensorDesc({shareX1 ? batchSize : scaleBatch, kPairs, n, scalePair},
+                                                        ACL_FLOAT8_E8M0, ACL_FORMAT_ND);
+            auto ut = OP_API_UT(aclnnQuantMatmulV4, INPUT(x1, x2, scale, nullptr, pertokenScale, nullptr, false, false),
+                                OUTPUT(out));
+            const auto matrix = (shareX1 ? x1 : x2).ToAclType();
+            const auto other = (shareX1 ? x2 : x1).ToAclType();
+            const auto mxScale = (shareX1 ? pertokenScale : scale).ToAclType();
+            Ops::NN::QuantMatmulBatchShapes shapes;
+            const bool needsFold = Ops::NN::NeedCollapseQuantMatmulBroadcastBatch(
+                matrix.get(), other.get(), mxScale.get(), out.ToAclType().get(), shapes);
+            if (needsFold) {
+                EXPECT_EQ(shapes.matrix.GetDim(0), 1);
+                EXPECT_EQ(shapes.scale.GetDim(0), 1);
+            }
+            return std::make_pair(ut.TestGetWorkspaceSize(&workspace), needsFold);
+        };
+        uint64_t workspace = 0;
+        uint64_t singleton = 0;
+        ASSERT_THAT(query(batchSize, batchSize, true, workspace), testing::Pair(ACLNN_SUCCESS, true));
+        ASSERT_THAT(query(1, 1, true, singleton), testing::Pair(ACLNN_SUCCESS, false));
+        EXPECT_EQ(workspace, singleton);
+        EXPECT_THAT(query(batchSize, batchSize, false, workspace), testing::Pair(ACLNN_SUCCESS, false));
+        EXPECT_THAT(query(batchSize, 1, true, workspace), testing::Pair(ACLNN_ERR_PARAM_INVALID, false));
+    }
+}
+
 struct CheckerTensorParam {
     std::string shape;
     std::string dtype;

@@ -46,6 +46,9 @@ struct QuantBatchMatmulV5TestParam {
     vector<int64_t> x1OffsetShape;
     vector<int64_t> yOffsetShape;
     vector<int64_t> outShape;
+    vector<int64_t> outStride;
+    vector<int64_t> outStorageShape;
+    int64_t outOffset = 0;
     vector<int64_t> x1_stride;
     vector<int64_t> x2_stride;
     aclDataType x1Type;
@@ -164,6 +167,9 @@ static std::vector<QuantBatchMatmulV5TestParam> LoadParamsFromCsv(const string& 
         param.x1OffsetShape = ParseInt64Vec(row["x1OffsetShape"]);
         param.yOffsetShape = ParseInt64Vec(row["yOffsetShape"]);
         param.outShape = ParseInt64Vec(row["outShape"]);
+        param.outStride = ParseInt64Vec(row["outStride"]);
+        param.outStorageShape = ParseInt64Vec(row["outStorageShape"]);
+        param.outOffset = row["outOffset"].empty() ? 0 : stoll(row["outOffset"]);
         param.x1_stride = ParseInt64Vec(row["x1Stride"]);
         param.x2_stride = ParseInt64Vec(row["x2Stride"]);
         param.x1Type = ParseAclDataType(row["x1Type"], ACL_FLOAT);
@@ -250,8 +256,11 @@ static void TestOneParamCase(const QuantBatchMatmulV5TestParam& param)
     }
     aclTensor* outDesc = nullptr;
     if (param.outShape.size() > 0) {
-        outDesc = aclCreateTensor(param.outShape.data(), param.outShape.size(), param.outType, stride.data(), 0,
-                                  aclFormat::ACL_FORMAT_ND, param.outShape.data(), param.outShape.size(), deviceAddr);
+        ASSERT_TRUE(param.outStride.empty() || param.outStride.size() == param.outShape.size());
+        const auto& storage = param.outStorageShape.empty() ? param.outShape : param.outStorageShape;
+        outDesc = aclCreateTensor(param.outShape.data(), param.outShape.size(), param.outType, param.outStride.data(),
+                                  param.outOffset, aclFormat::ACL_FORMAT_ND, storage.data(), storage.size(),
+                                  deviceAddr);
     }
     aclTensor* yScaleDesc = nullptr;
     if (param.yScaleShape.size() > 0) {
