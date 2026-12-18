@@ -18,10 +18,10 @@ English | [简体中文](./README.md)
 
 `IndexPutV2` uses `indexed_sizes` to select the axes to index and `indices` to locate the elements to update. It updates `x` in place by replacing selected elements with the corresponding elements of `value` or adding those values. Other elements remain unchanged.
 
-Let `p` be a selected position and `v` the corresponding element of `value`.
+Let $p$ be a selected position and $v$ the corresponding element of `value`.
 
-- With `accumulate=false`, it sets `x[p] = v`.
-- With `accumulate=true`, it sets `x[p] = x[p] + v`. For BOOL, it uses logical OR, `x[p] = x[p] OR v`.
+- When `accumulate=false`, $x[p] = v$.
+- When `accumulate=true`, $x[p] = x[p] + v$ for numeric types. For BOOL, the update uses logical OR ($x[p] = x[p] \vee v$).
 
 ## Parameters
 
