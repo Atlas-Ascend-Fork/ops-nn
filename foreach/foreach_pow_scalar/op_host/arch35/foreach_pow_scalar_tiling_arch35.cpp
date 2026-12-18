@@ -15,6 +15,7 @@
  * \brief arch35 tiling implementation for foreach_pow_scalar
  */
 
+#include <limits>
 #include "log/log.h"
 #include "util/math_util.h"
 #include "util/platform_util.h"
@@ -136,7 +137,15 @@ static ge::graphStatus ForeachPowScalarTilingFunc(gert::TilingContext* context)
     currentWorkspace[0] = WS_SYS_SIZE;
 
     // 7. Set local memory size
-    context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE));
+    OP_CHECK_IF(ubSize <= DCACHE_SIZE,
+                OP_LOGE(context, "ubSize[%lu] must be greater than DCACHE_SIZE[%u]", ubSize, DCACHE_SIZE),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize - DCACHE_SIZE > static_cast<uint64_t>(std::numeric_limits<uint32_t>::max()),
+                OP_LOGE(context, "ubSize[%lu] - DCACHE_SIZE[%u] exceeds uint32 range", ubSize, DCACHE_SIZE),
+                return ge::GRAPH_FAILED);
+    auto localMemStatus = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE));
+    OP_CHECK_IF(localMemStatus != ge::GRAPH_SUCCESS, OP_LOGE(context, "SetLocalMemorySize failed, ubSize=%lu", ubSize),
+                return ge::GRAPH_FAILED);
 
     // 8. Set tiling key by dtype
     uint64_t tilingKey = 0;

@@ -185,25 +185,29 @@ __aicore__ inline void PowVF(__ubuf__ T* inAddr, __ubuf__ T* outAddr, int32_t sI
         Reg::MaskReg mask;
         if constexpr (IsSameType<T, int32_t>::value) {
             if constexpr (MODE == POW_INT_POS) {
-                Reg::RegTensor<int32_t, Reg::RegTraitNumOne> xInt;
-                Reg::RegTensor<int32_t, Reg::RegTraitNumOne> acc;
-                Reg::RegTensor<int32_t, Reg::RegTraitNumOne> base;
-                Reg::RegTensor<int32_t, Reg::RegTraitNumOne> one;
-                Reg::RegTensor<int32_t, Reg::RegTraitNumOne> factor;
+                // Unsigned multiply expresses the intended two's-complement wraparound
+                // (matching torch powi) without signed-overflow UB.
+                __ubuf__ uint32_t* inU = reinterpret_cast<__ubuf__ uint32_t*>(inAddr);
+                __ubuf__ uint32_t* outU = reinterpret_cast<__ubuf__ uint32_t*>(outAddr);
+                Reg::RegTensor<uint32_t, Reg::RegTraitNumOne> xInt;
+                Reg::RegTensor<uint32_t, Reg::RegTraitNumOne> acc;
+                Reg::RegTensor<uint32_t, Reg::RegTraitNumOne> base;
+                Reg::RegTensor<uint32_t, Reg::RegTraitNumOne> one;
+                Reg::RegTensor<uint32_t, Reg::RegTraitNumOne> factor;
                 for (uint16_t i = 0; i < repeatTimes; ++i) {
-                    mask = Reg::UpdateMask<int32_t, Reg::RegTraitNumOne>(remain);
-                    Reg::LoadAlign<int32_t, Reg::LoadDist::DIST_NORM>(xInt, inAddr + i * POW_VL);
+                    mask = Reg::UpdateMask<uint32_t, Reg::RegTraitNumOne>(remain);
+                    Reg::LoadAlign<uint32_t, Reg::LoadDist::DIST_NORM>(xInt, inU + i * POW_VL);
                     Reg::Move(base, xInt);
-                    Reg::Duplicate(one, 1, mask);
-                    Reg::Duplicate(acc, 1, mask);
+                    Reg::Duplicate(one, 1U, mask);
+                    Reg::Duplicate(acc, 1U, mask);
                     for (int32_t bit = 0; bit < nbits; ++bit) {
                         uint32_t lanes = ((static_cast<uint32_t>(sInt) >> bit) & 1U) != 0U ? POW_VL : 0U;
-                        Reg::MaskReg bitMask = Reg::UpdateMask<int32_t, Reg::RegTraitNumOne>(lanes);
+                        Reg::MaskReg bitMask = Reg::UpdateMask<uint32_t, Reg::RegTraitNumOne>(lanes);
                         Reg::Select(factor, base, one, bitMask);
                         Reg::Mul(acc, acc, factor, mask);
                         Reg::Mul(base, base, base, mask);
                     }
-                    Reg::StoreAlign<int32_t, Reg::StoreDist::DIST_NORM_B32>(outAddr + i * POW_VL, acc, mask);
+                    Reg::StoreAlign<uint32_t, Reg::StoreDist::DIST_NORM_B32>(outU + i * POW_VL, acc, mask);
                 }
             } else {
                 Reg::RegTensor<int32_t, Reg::RegTraitNumOne> xInt;

@@ -139,10 +139,22 @@ __aicore__ inline void LoadATile(const AscendC::LocalTensor<float>& a1, const As
                                  uint32_t t0, uint32_t tc, uint32_t k0, uint32_t kCur, uint32_t blockBase,
                                  const Layout& L)
 {
+    const uint64_t srcRowStride = static_cast<uint64_t>(L.batch) * L.inSize;
     for (uint32_t r = 0; r < L.mBlk; ++r) {
-        SingleLayerLstmCube::CopyInNd2Nz<float>(a1[r * L.tChunk * Layout::C0IN],
-                                                xGM[(t0 * L.batch + blockBase + r) * L.inSize + k0], tc, kCur,
-                                                L.batch * L.inSize, L.m);
+        if (srcRowStride <= static_cast<uint64_t>(0xFFFFFFFFU)) {
+            const uint64_t baseRow = static_cast<uint64_t>(t0) * L.batch + blockBase + r;
+            SingleLayerLstmCube::CopyInNd2Nz<float>(a1[r * L.tChunk * Layout::C0IN], xGM[baseRow * L.inSize + k0], tc,
+                                                    kCur, static_cast<uint32_t>(srcRowStride), L.m);
+        } else {
+            // Nd2NzParams::srcDValue is uint32: when B*I exceeds it, issue one row
+            // per timestep so the source stride is irrelevant and stays in-bounds.
+            for (uint32_t dt = 0; dt < tc; ++dt) {
+                const uint64_t baseRow = (static_cast<uint64_t>(t0) + dt) * L.batch + blockBase + r;
+                const uint64_t dstRow = static_cast<uint64_t>(r) * L.tChunk + dt;
+                SingleLayerLstmCube::CopyInNd2Nz<float>(a1[dstRow * Layout::C0IN], xGM[baseRow * L.inSize + k0], 1,
+                                                        kCur, L.inSize, L.m);
+            }
+        }
     }
 }
 
@@ -214,7 +226,8 @@ __aicore__ inline void CubeProject(AscendC::GlobalTensor<float> xGM, AscendC::Gl
                     }
                     /* w rows [kb*kChunk, +kChunk), columns [g*H + nOff, +nCur). A row range of an
                      * [I+H, 4H] matrix -- contiguous rows, stride 4H. */
-                    SingleLayerLstmCube::CopyInNd2Nz<float>(b1, wGM[k0 * gw + wCol], kCur, nCur, gw, L.kChunk);
+                    SingleLayerLstmCube::CopyInNd2Nz<float>(b1, wGM[static_cast<uint64_t>(k0) * gw + wCol], kCur, nCur,
+                                                            gw, L.kChunk);
                     SingleLayerLstmSync::WaitMte2ToMte1();
                     /* L.m, not mNow: SplitA derives its srcStride from the `m` it is given, and that
                      * stride belongs to the PARENT L1 tile, which is always allocated for L.m rows.
@@ -337,7 +350,8 @@ __aicore__ inline void VectorProject(AscendC::GlobalTensor<float> igGM, uint32_t
                     if (t >= tc || r >= L.mBlk) {
                         continue; // L0C padding at odd m
                     }
-                    AscendC::DataCopy(igGM[((t0 + t) * L.batch + blockBase + r) * gw + g * L.hid + nOff],
+                    const uint64_t igRow = static_cast<uint64_t>(t0 + t) * L.batch + blockBase + r;
+                    AscendC::DataCopy(igGM[igRow * gw + static_cast<uint64_t>(g) * L.hid + nOff],
                                       (L.compensated ? sum : cub)[i * nCur], nCur);
                 }
                 AscendC::PipeBarrier<PIPE_ALL>();
@@ -446,8 +460,8 @@ __aicore__ inline void VectorProjectDirect(AscendC::GlobalTensor<float> xGM, Asc
      * order the store at the end walks as well. */
     for (uint32_t t = 0; t < V.steps; ++t) {
         for (uint32_t r = 0; r < V.mBlk; ++r) {
-            AscendC::DataCopy(xst[(t * V.mBlk + r) * V.inSize], xGM[((t * V.batch) + blockBase + r) * V.inSize],
-                              V.inSize);
+            const uint64_t xRow = static_cast<uint64_t>(t) * V.batch + blockBase + r;
+            AscendC::DataCopy(xst[(t * V.mBlk + r) * V.inSize], xGM[xRow * V.inSize], V.inSize);
         }
     }
     for (uint32_t i = 0; i < V.m; ++i) {
@@ -466,7 +480,7 @@ __aicore__ inline void VectorProjectDirect(AscendC::GlobalTensor<float> xGM, Asc
         const uint32_t kc = (V.inSize - k0 < V.kTile) ? (V.inSize - k0) : V.kTile;
         /* w rows [k0, k0+kc) restricted to this AIV's columns. One burst of kc blocks, striding by
          * the full 4H row pitch. */
-        SingleLayerLstmVec::LoadStripe(wst, wGM[k0 * V.gw + V.cBase], kc, V.cw, V.gw);
+        SingleLayerLstmVec::LoadStripe(wst, wGM[static_cast<uint64_t>(k0) * V.gw + V.cBase], kc, V.cw, V.gw);
         AscendC::PipeBarrier<PIPE_ALL>();
         for (uint32_t i = 0; i < V.m; ++i) {
             for (uint32_t g0 = 0; g0 < kc; g0 += SingleLayerLstmFwd::PROJ_VEC_GROUP) {

@@ -29,11 +29,13 @@ protected:
     static void TearDownTestCase() { std::cout << "ForeachCosTilingTest TearDown" << std::endl; }
 };
 
-static void DoCase(std::initializer_list<int64_t> xShape, ge::DataType dt, uint64_t expectKey)
+static void DoCase(std::initializer_list<int64_t> xShape, ge::DataType dt, uint64_t expectKey, uint64_t ubSize = 253952,
+                   bool expectSuccess = true)
 {
     fe::PlatFormInfos pf;
     std::map<std::string, std::string> soc, ai, intr;
-    GetPlatFormInfos(R"({"hardware_info":{"UB_SIZE":253952,"CORE_NUM":64}})", soc, ai, intr);
+    const std::string platformJson = "{\"hardware_info\":{\"UB_SIZE\":" + std::to_string(ubSize) + ",\"CORE_NUM\":64}}";
+    GetPlatFormInfos(platformJson.c_str(), soc, ai, intr);
     pf.Init();
 
     struct ForeachCosCompileInfo {
@@ -78,8 +80,12 @@ static void DoCase(std::initializer_list<int64_t> xShape, ge::DataType dt, uint6
     ctx->GetPlatformInfo()->SetPlatformRes("AICoreSpec", ai);
     ctx->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     ctx->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intr);
-    EXPECT_EQ(tilingFn(ctx), ge::GRAPH_SUCCESS);
-    EXPECT_EQ(ctx->GetTilingKey(), expectKey);
+    if (expectSuccess) {
+        EXPECT_EQ(tilingFn(ctx), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(ctx->GetTilingKey(), expectKey);
+    } else {
+        EXPECT_EQ(tilingFn(ctx), ge::GRAPH_FAILED);
+    }
 }
 
 TEST_F(ForeachCosTilingTest, foreach_cos_float32)
@@ -95,4 +101,9 @@ TEST_F(ForeachCosTilingTest, foreach_cos_float16)
 TEST_F(ForeachCosTilingTest, foreach_cos_bfloat16)
 {
     DoCase({4, 4}, ge::DT_BF16, GET_TPL_TILING_KEY(FOREACH_COS_TPL_SCH_MODE_BF16));
+}
+
+TEST_F(ForeachCosTilingTest, foreach_cos_ub_not_greater_than_dcache)
+{
+    DoCase({4, 4}, ge::DT_FLOAT, 0, 128U * 1024U, false);
 }

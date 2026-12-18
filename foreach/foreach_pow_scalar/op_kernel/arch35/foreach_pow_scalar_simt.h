@@ -139,23 +139,24 @@ __simt_callee__ inline int32_t PowiImpl(int32_t base, int32_t exp)
             return 1;
         }
         if (base == -1) {
-            return ((-exp) % 2 == 0) ? 1 : -1;
+            return ((static_cast<uint32_t>(exp) & 1U) == 0U) ? 1 : -1;
         }
         return 0;
     }
 
-    // Positive exponent: fast power algorithm
-    int32_t result = 1;
-    int32_t b = base;
-    int32_t e = exp;
-    while (e > 0) {
-        if (e % 2 == 1) {
+    // Positive exponent: fast power algorithm. Use uint32 arithmetic so overflow
+    // wraps in two's complement (matching torch) instead of signed-overflow UB.
+    uint32_t result = 1U;
+    uint32_t b = static_cast<uint32_t>(base);
+    uint32_t e = static_cast<uint32_t>(exp);
+    while (e > 0U) {
+        if ((e & 1U) != 0U) {
             result *= b;
         }
         b *= b;
-        e /= 2;
+        e >>= 1U;
     }
-    return result;
+    return static_cast<int32_t>(result);
 }
 
 /**

@@ -405,6 +405,25 @@ TEST_F(SingleLayerLstmTiling, single_layer_lstm_tiling_accepts_a_large_batch_who
     EXPECT_LT(tiling->offCAll, tiling->offStore);
 }
 
+/* The input projection supports a source row stride past uint32: at fp32 the caller's x tensor is
+ * not workspace, so B*I can exceed 4G elements while the workspace offsets stay addressable. */
+TEST_F(SingleLayerLstmTiling, single_layer_lstm_tiling_accepts_wide_input_stride_shape)
+{
+    constexpr int64_t wideB = 8192;
+    constexpr int64_t wideI = 524288; // B * I == 2^32
+    auto para = MakePara(1, wideB, wideI, 8, "UNIDIRECTIONAL", "ifjo");
+    TilingInfo info;
+    ASSERT_TRUE(ExecuteTiling(para, info));
+    ASSERT_GE(info.tilingDataSize, sizeof(SingleLayerLstmTilingData));
+    const auto* tiling = reinterpret_cast<const SingleLayerLstmTilingData*>(info.tilingData.get());
+    EXPECT_EQ(tiling->batch, static_cast<uint32_t>(wideB));
+    EXPECT_EQ(tiling->inputSize, static_cast<uint32_t>(wideI));
+    EXPECT_EQ(tiling->hiddenSize, 8U);
+    EXPECT_LT(tiling->offIgates, tiling->offHAll);
+    EXPECT_LT(tiling->offHAll, tiling->offCAll);
+    EXPECT_LT(tiling->offCAll, tiling->offStore);
+}
+
 TEST_F(SingleLayerLstmTiling, single_layer_lstm_tiling_refuses_a_mixed_bias)
 {
     auto para = MakePara(T, B, I, H, "UNIDIRECTIONAL", "ifjo", -1, false, ge::DT_FLOAT16, ge::DT_FLOAT);

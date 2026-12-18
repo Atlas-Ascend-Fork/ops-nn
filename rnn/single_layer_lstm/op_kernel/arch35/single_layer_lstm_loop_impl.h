@@ -60,18 +60,19 @@ __aicore__ inline SingleLayerLstmCube::NzLayout BTileLayout(const Layout& L)
  * construction and the tail lands on whichever AIV draws it. */
 template <typename TIn>
 __aicore__ inline void WidenSlabToGm(AscendC::GlobalTensor<float> dstGM, AscendC::GlobalTensor<TIn> srcGM,
-                                     uint32_t total, float scale, uint32_t aivIdx, uint32_t aivNum, const Layout& L)
+                                     uint64_t total, float scale, uint32_t aivIdx, uint32_t aivNum, const Layout& L)
 {
     if (total == 0 || L.wStageElems == 0) {
         return;
     }
     AscendC::LocalTensor<TIn> raw(AscendC::TPosition::VECCALC, L.wraw, L.wStageElems);
     AscendC::LocalTensor<float> cvt(AscendC::TPosition::VECCALC, L.wcvt, L.wStageElems);
-    const uint32_t chunks = SingleLayerLstmCube::CeilDiv(total, L.wStageElems);
+    const uint64_t chunks = total / L.wStageElems + ((total % L.wStageElems) != 0 ? 1 : 0);
 
-    for (uint32_t ci = aivIdx; ci < chunks; ci += aivNum) {
-        const uint32_t off = ci * L.wStageElems;
-        const uint32_t elems = (total - off < L.wStageElems) ? (total - off) : L.wStageElems;
+    for (uint64_t ci = aivIdx; ci < chunks; ci += aivNum) {
+        const uint64_t off = ci * L.wStageElems;
+        const uint64_t left = total - off;
+        const uint32_t elems = (left < L.wStageElems) ? static_cast<uint32_t>(left) : L.wStageElems;
         SingleLayerLstmVec::WidenFromGm<TIn>(cvt, raw, srcGM[off], elems);
         AscendC::PipeBarrier<PIPE_ALL>();
         if (scale != 1.0F) {
@@ -89,17 +90,18 @@ __aicore__ inline void WidenSlabToGm(AscendC::GlobalTensor<float> dstGM, AscendC
 
 template <typename TIn>
 __aicore__ inline void PrepareBias(AscendC::GlobalTensor<float> dstGM, AscendC::GlobalTensor<TIn> inputGM,
-                                   AscendC::GlobalTensor<TIn> hiddenGM, bool hasHiddenBias, uint32_t total, float scale,
+                                   AscendC::GlobalTensor<TIn> hiddenGM, bool hasHiddenBias, uint64_t total, float scale,
                                    uint32_t aivIdx, uint32_t aivNum, const Layout& L)
 {
     // Reuse recurrence scratch before phase A; no additional UB allocation is needed.
     AscendC::LocalTensor<TIn> raw(AscendC::TPosition::VECCALC, L.nbuf, L.plane);
     AscendC::LocalTensor<float> input(AscendC::TPosition::VECCALC, L.t1, L.plane);
     AscendC::LocalTensor<float> hidden(AscendC::TPosition::VECCALC, L.t2, L.plane);
-    const uint32_t chunks = SingleLayerLstmCube::CeilDiv(total, L.plane);
-    for (uint32_t ci = aivIdx; ci < chunks; ci += aivNum) {
-        const uint32_t off = ci * L.plane;
-        const uint32_t elems = (total - off < L.plane) ? (total - off) : L.plane;
+    const uint64_t chunks = total / L.plane + ((total % L.plane) != 0 ? 1 : 0);
+    for (uint64_t ci = aivIdx; ci < chunks; ci += aivNum) {
+        const uint64_t off = ci * L.plane;
+        const uint64_t left = total - off;
+        const uint32_t elems = (left < L.plane) ? static_cast<uint32_t>(left) : L.plane;
         if constexpr (sizeof(TIn) == sizeof(float)) {
             // FP32 reaches this prologue only with two biases. Seed both projection
             // paths with zero so that VectorLoop can add the original biases in order.
@@ -128,10 +130,10 @@ __aicore__ inline void PrepareBias(AscendC::GlobalTensor<float> dstGM, AscendC::
  * count, and the row split is ragged, so neither the hardware query nor L.b / L.m gives a band
  * assignment every cluster agrees on. A disagreement leaves chunks of the image unwritten. */
 template <typename TIn>
-__aicore__ inline void WidenInputs(AscendC::GlobalTensor<float> wF32, AscendC::GlobalTensor<TIn> wGM, uint32_t wElems,
-                                   AscendC::GlobalTensor<float> xF32, AscendC::GlobalTensor<TIn> xGM, uint32_t xElems,
+__aicore__ inline void WidenInputs(AscendC::GlobalTensor<float> wF32, AscendC::GlobalTensor<TIn> wGM, uint64_t wElems,
+                                   AscendC::GlobalTensor<float> xF32, AscendC::GlobalTensor<TIn> xGM, uint64_t xElems,
                                    AscendC::GlobalTensor<float> bF32, AscendC::GlobalTensor<TIn> bGM,
-                                   AscendC::GlobalTensor<TIn> biasHhGM, bool hasBiasHh, uint32_t bElems,
+                                   AscendC::GlobalTensor<TIn> biasHhGM, bool hasBiasHh, uint64_t bElems,
                                    uint32_t cluster, uint32_t blockDim, const Layout& L)
 {
     const uint32_t aivNum = blockDim * (SPLIT ? 2U : 1U);
@@ -182,7 +184,8 @@ __aicore__ inline void CubeLoop(AscendC::GlobalTensor<float> wRecGM, AscendC::Gl
     if (L.wResident) {
         for (uint32_t g = 0; g < GATES; ++g) {
             AscendC::LocalTensor<float> b1(AscendC::TPosition::B1, L.bOff[g], L.bElems);
-            SingleLayerLstmCube::CopyInNd2Nz<float>(b1, wRecGM[g * L.hid], L.hid, L.n, wPitch, L.hid);
+            SingleLayerLstmCube::CopyInNd2Nz<float>(b1, wRecGM[static_cast<uint64_t>(g) * L.hid], L.hid, L.n, wPitch,
+                                                    L.hid);
         }
         SingleLayerLstmSync::WaitMte2ToMte1();
     }
@@ -242,8 +245,9 @@ __aicore__ inline void CubeLoop(AscendC::GlobalTensor<float> wRecGM, AscendC::Gl
                  * makes re-reading A once per chunk safe here, and it is exactly what an L1 copy
                  * re-read per chunk would not have: see the note on `aResident`. */
                 if (!L.aResident) {
-                    SingleLayerLstmCube::CopyInNd2Nz<float>(a1, hAllGM[(s * L.mAll + blockBase) * L.hid + kOff], L.m,
-                                                            kCur, L.hid, L.m);
+                    SingleLayerLstmCube::CopyInNd2Nz<float>(
+                        a1, hAllGM[(static_cast<uint64_t>(s) * L.mAll + blockBase) * L.hid + kOff], L.m, kCur, L.hid,
+                        L.m);
                     SingleLayerLstmSync::WaitMte2ToMte1();
                     SingleLayerLstmCube::SplitA<float>(a2, a1, L.m, kCur);
                 }
@@ -255,8 +259,9 @@ __aicore__ inline void CubeLoop(AscendC::GlobalTensor<float> wRecGM, AscendC::Gl
                 if (!L.wResident) {
                     for (uint32_t g = 0; g < GATES; ++g) {
                         AscendC::LocalTensor<float> b1(AscendC::TPosition::B1, L.bOff[g], L.bElems);
-                        SingleLayerLstmCube::CopyInNd2Nz<float>(b1, wRecGM[kOff * wPitch + g * L.hid + nOff], kCur,
-                                                                nCur, wPitch, bParentK);
+                        SingleLayerLstmCube::CopyInNd2Nz<float>(
+                            b1, wRecGM[static_cast<uint64_t>(kOff) * wPitch + static_cast<uint64_t>(g) * L.hid + nOff],
+                            kCur, nCur, wPitch, bParentK);
                     }
                     SingleLayerLstmSync::WaitMte2ToMte1();
                 }
@@ -402,8 +407,8 @@ __aicore__ inline void VectorLoop(const SingleLayerLstmCube::RowStripe& stripe, 
      * Unread at fp32. */
     AscendC::LocalTensor<TIn> nstage(AscendC::TPosition::VECCALC, L.nbuf, L.plane);
 
-    const uint32_t gRow = blockBase + stripe.base; // GLOBAL row this AIV starts at
-    const uint32_t rowOff = gRow * L.hid;
+    const uint64_t gRow = static_cast<uint64_t>(blockBase) + stripe.base; // GLOBAL row this AIV starts at
+    const uint64_t rowOff = gRow * L.hid;
     const uint32_t gw = GATES * L.hid; // row pitch of the igates / store blocks
     /* Padded hidden channels: the physical width minus the logical one the caller declared. 0 when
      * the two coincide or the caller did not declare one, and then nothing below runs. */
@@ -458,10 +463,10 @@ __aicore__ inline void VectorLoop(const SingleLayerLstmCube::RowStripe& stripe, 
 
     for (uint32_t t = 0; t < L.steps; ++t) {
         /* The history slot holding c_{t-1}: slot 0 is c_0, so step t reads slot t and writes t+1. */
-        const uint32_t pOff = (t * L.mAll + gRow) * L.hid;
-        const uint32_t oOff = ((t + 1) * L.mAll + gRow) * L.hid;
-        const uint32_t sOff = (t * L.mAll + gRow) * gw;    // igates / store, step t
-        const uint32_t cOff = (t * L.mAll + gRow) * L.hid; // tanhc is [T,B,H]: no slot 0
+        const uint64_t pOff = (static_cast<uint64_t>(t) * L.mAll + gRow) * L.hid;
+        const uint64_t oOff = (static_cast<uint64_t>(t + 1) * L.mAll + gRow) * L.hid;
+        const uint64_t sOff = (static_cast<uint64_t>(t) * L.mAll + gRow) * gw;    // igates / store, step t
+        const uint64_t cOff = (static_cast<uint64_t>(t) * L.mAll + gRow) * L.hid; // tanhc is [T,B,H]: no slot 0
 
         for (uint32_t ch = 0; ch < L.nChunks; ++ch) {
             const uint32_t nOff = ch * L.nChunk;

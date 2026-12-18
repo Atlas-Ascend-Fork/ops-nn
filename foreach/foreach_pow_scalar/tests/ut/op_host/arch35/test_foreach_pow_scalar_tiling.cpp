@@ -30,11 +30,13 @@ protected:
 };
 
 static void DoCase(std::initializer_list<int64_t> xShape, ge::DataType inputDt, uint64_t expectKey,
-                   std::initializer_list<int64_t> yStorageShape = {}, bool expectSuccess = true)
+                   std::initializer_list<int64_t> yStorageShape = {}, bool expectSuccess = true,
+                   uint64_t ubSize = 253952)
 {
     fe::PlatFormInfos pf;
     std::map<std::string, std::string> soc, ai, intr;
-    GetPlatFormInfos(R"({"hardware_info":{"UB_SIZE":253952,"CORE_NUM":64}})", soc, ai, intr);
+    const std::string platformJson = "{\"hardware_info\":{\"UB_SIZE\":" + std::to_string(ubSize) + ",\"CORE_NUM\":64}}";
+    GetPlatFormInfos(platformJson.c_str(), soc, ai, intr);
     pf.Init();
 
     struct ForeachPowScalarCompileInfo {
@@ -111,4 +113,9 @@ TEST_F(ForeachPowScalarTilingTest, foreach_pow_scalar_bfloat16)
 TEST_F(ForeachPowScalarTilingTest, foreach_pow_scalar_out_storage_smaller)
 {
     DoCase({4, 4}, ge::DT_FLOAT, 0, {3, 4}, false);
+}
+
+TEST_F(ForeachPowScalarTilingTest, foreach_pow_scalar_ub_not_greater_than_dcache)
+{
+    DoCase({4, 4}, ge::DT_FLOAT, 0, {}, false, 128U * 1024U);
 }

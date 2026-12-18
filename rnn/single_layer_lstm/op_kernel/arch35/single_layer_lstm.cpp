@@ -43,7 +43,7 @@ __aicore__ inline void ScatterPlanes(const SingleLayerLstmCube::RowStripe& strip
     AscendC::LocalTensor<TIn> nbuf(AscendC::TPosition::VECCALC, L.nbuf, L.plane);
     AscendC::LocalTensor<TIn> nzbuf(AscendC::TPosition::VECCALC, L.nzero, L.plane);
 
-    const uint32_t gRow = blockBase + stripe.base;
+    const uint64_t gRow = static_cast<uint64_t>(blockBase) + stripe.base;
     const uint32_t gw = SingleLayerLstmFwd::GATES * L.hid;
     AscendC::Duplicate(zero, 0.0f, L.plane);
     AscendC::PipeBarrier<PIPE_ALL>();
@@ -53,12 +53,12 @@ __aicore__ inline void ScatterPlanes(const SingleLayerLstmCube::RowStripe& strip
 
     /* All outputs are rounded to the declared dtype. */
     for (uint32_t t = 0; t < L.steps; ++t) {
-        const uint32_t off = (t * L.mAll + gRow) * L.hid;
-        const uint32_t sOff = (t * L.mAll + gRow) * gw;
+        const uint64_t off = (static_cast<uint64_t>(t) * L.mAll + gRow) * L.hid;
+        const uint64_t sOff = (static_cast<uint64_t>(t) * L.mAll + gRow) * gw;
         /* output_c = cAll[1:], output_h = hAll[1:] -- slot 0 holds init_c / init_h, so slot t+1 is
          * step t. `y` is the same quantity as `output_h`; both are declared outputs, so both are
          * written from the one buffer rather than one being derived downstream. */
-        const uint32_t hOff = ((t + 1) * L.mAll + gRow) * L.hid;
+        const uint64_t hOff = (static_cast<uint64_t>(t + 1) * L.mAll + gRow) * L.hid;
         /* Every plane is zero past seq_length. An output that is merely "not meaningful" there
          * still has to be WRITTEN: the caller allocates the outputs and nothing zeroes them, so an
          * untouched tail returns whatever was in that memory. */
@@ -70,7 +70,8 @@ __aicore__ inline void ScatterPlanes(const SingleLayerLstmCube::RowStripe& strip
 
             for (uint32_t g = 0; g < SingleLayerLstmFwd::GATES; ++g) {
                 if (live) {
-                    SingleLayerLstmVec::LoadStripe(buf, storeGM[sOff + g * L.hid + nOff], stripe.count, nCur, gw);
+                    SingleLayerLstmVec::LoadStripe(buf, storeGM[sOff + static_cast<uint64_t>(g) * L.hid + nOff],
+                                                   stripe.count, nCur, gw);
                     AscendC::PipeBarrier<PIPE_ALL>();
                     SingleLayerLstmVec::StoreStripeNarrowed<TIn>(gate[g][off + nOff], nbuf, buf, stripe.count, nCur,
                                                                  L.hid);
@@ -115,13 +116,13 @@ __aicore__ inline void ClearTanhcTail(const SingleLayerLstmCube::RowStripe& stri
     }
     AscendC::LocalTensor<float> zero(AscendC::TPosition::VECCALC, L.t2, L.plane);
     AscendC::LocalTensor<TIn> nzbuf(AscendC::TPosition::VECCALC, L.nzero, L.plane);
-    const uint32_t gRow = blockBase + stripe.base;
+    const uint64_t gRow = static_cast<uint64_t>(blockBase) + stripe.base;
     /* Re-made rather than inherited from ScatterPlanes: that function returns early on its own
      * conditions, so `zero` holding zeros here would be an assumption about a caller. */
     AscendC::Duplicate(zero, 0.0f, L.plane);
     AscendC::PipeBarrier<PIPE_ALL>();
     for (uint32_t t = seqLenMax; t < L.steps; ++t) {
-        const uint32_t off = (t * L.mAll + gRow) * L.hid;
+        const uint64_t off = (static_cast<uint64_t>(t) * L.mAll + gRow) * L.hid;
         for (uint32_t ch = 0; ch < L.nChunks; ++ch) {
             const uint32_t nOff = ch * L.nChunk;
             const uint32_t nCur = (L.hid - nOff < L.nChunk) ? (L.hid - nOff) : L.nChunk;
@@ -276,9 +277,11 @@ extern "C" __global__ __aicore__ void single_layer_lstm(GM_ADDR x, GM_ADDR w, GM
          * built from the full `mBlk` for the same reason -- it is the value op_host checked, and
          * every cluster must get the same staging offsets out of it. */
         const SingleLayerLstmFwd::Layout WL(B, H, T, mBlk, static_cast<uint32_t>(sizeof(TIn)));
-        SingleLayerLstmFwd::WidenInputs<TIn>(wF32, wGM, (I + H) * SingleLayerLstmFwd::GATES * H, xF32, xGM, T * B * I,
-                                             bGM, biasGM, biasHhGM, hasBiasHh, SingleLayerLstmFwd::GATES * H, cluster,
-                                             tilingData.blockDim, WL);
+        const uint64_t wElems = (static_cast<uint64_t>(I) + H) * SingleLayerLstmFwd::GATES * H;
+        const uint64_t xElems = static_cast<uint64_t>(T) * B * I;
+        const uint64_t bElems = static_cast<uint64_t>(SingleLayerLstmFwd::GATES) * H;
+        SingleLayerLstmFwd::WidenInputs<TIn>(wF32, wGM, wElems, xF32, xGM, xElems, bGM, biasGM, biasHhGM, hasBiasHh,
+                                             bElems, cluster, tilingData.blockDim, WL);
         if (sizeof(TIn) != sizeof(float) || hasBiasHh) {
             SingleLayerLstmSync::VecSignalCube();
         }
