@@ -9,7 +9,7 @@
 # ----------------------------------------------------------------------------
 
 add_kernel_sources(
-    COMPUTE_UNITS ascend950 ascend350 ascend960dt ascend960pr
+    COMPUTE_UNITS ascend950 ascend350 ascend960dt ascend960pr ascend5162
     AUTO_SYNC false
     OPTIONS "--cce-no-dcache-flush"
 )
