@@ -319,7 +319,7 @@ $$
   <tr>
     <td>seq_length</td>
     <td>可选输入</td>
-    <td>逐时间步的有效位置掩码，shape为<code>[T, B, H]</code>，有效位置为1、无效位置为0。950系列的FLOAT16/BFLOAT16路径不支持传入该掩码；非packed公共调用传空。</td>
+    <td>逐时间步的有效位置掩码，shape为<code>[T, B, H]</code>，有效位置为1、无效位置为0。950系列的BFLOAT16路径不支持传入该掩码；非packed公共调用传空。</td>
     <td>FLOAT、FLOAT16、BFLOAT16</td>
     <td>ND</td>
   </tr>
@@ -381,7 +381,7 @@ $$
 - 本算子处理单层、单方向、time-first的内部张量。多层、batch-first转换、各层/方向梯度拆分由公共ACLNN适配负责；调用本算子时须按参数表提供内部shape。
 - `x/w/init_h/init_c`、三个上游梯度和七类保存状态必须来自同一个正向配置。950系列窄类型路径会重算状态，保存状态输入仍为必需项，dtype须与输入一致。
 - 内部要求`T > 0、B > 0、H > 0`。950系列的regbase路径支持`I = 0`递推；共用matmul路径要求`I > 0`。公共API的`H = 0`行为由适配层处理。
-- 950系列的FLOAT16/BFLOAT16不支持`seq_length`掩码；该参数要求逐元素掩码，与正向的INT64长度标量不同。双bias的`[8H]`形式仅适用于950系列。
+- 950系列的BFLOAT16不支持`seq_length`掩码；该参数要求逐元素掩码，与正向的INT64长度标量不同。双bias的`[8H]`形式仅适用于950系列。
 - 是否可以生成tiling还取决于shape、片上空间及workspace大小；不支持的组合会返回错误。
 
 ## 调用说明

@@ -273,6 +273,11 @@ bool SingleLayerLstmGradTiling::CheckParamsDtype()
         supportDtype.push_back(ge::DT_BF16);
     }
     ge::DataType baseDtype = context_->GetInputDesc(INPUT_X_INDEX)->GetDataType();
+    if (baseDtype == ge::DT_BF16 && rnnParams_.isSeqLength) {
+        OP_LOGE_WITHOUT_REPORT(nodeName_,
+                               "packed input (seq_length) supports FLOAT and FLOAT16 only; BFLOAT16 is not supported.");
+        return false;
+    }
 
     // input check
     for (int64_t inputIdx = 0; inputIdx < INPUT_NUM; inputIdx++) {
@@ -681,9 +686,8 @@ ge::graphStatus SingleLayerLstmGradTiling::Init()
     const bool privateReplay = isRegbase_ && dataType != ge::DT_FLOAT;
     LstmGradWide::Workspace replay;
     OP_TILING_CHECK(
-        privateReplay &&
-            (rnnParams_.isSeqLength || !replay.Fill(rnnParams_.timeStep, rnnParams_.batch, rnnParams_.inputSize,
-                                                    rnnParams_.hiddenSize, biasComponents_)),
+        privateReplay && !replay.Fill(rnnParams_.timeStep, rnnParams_.batch, rnnParams_.inputSize,
+                                      rnnParams_.hiddenSize, biasComponents_, rnnParams_.isSeqLength != 0),
         ReportTilingFailure(nodeName_,
                             "the private replay shape or sequence input is invalid; check that the input shapes are "
                             "consistent."),
@@ -942,7 +946,7 @@ ge::graphStatus PlanSingleLayerLstmGrad(const SingleLayerLstmGradPlanRequest& re
     LstmGradWide::Workspace replay;
     const int64_t parts = req.isBias ? req.biasComponents : 0;
     if (privateReplay &&
-        (req.isSeqLength || !replay.Fill(req.timeStep, req.batch, req.inputSize, req.hiddenSize, parts))) {
+        !replay.Fill(req.timeStep, req.batch, req.inputSize, req.hiddenSize, parts, req.isSeqLength != 0)) {
         return ge::GRAPH_FAILED;
     }
     tiling.inputDSize_ = privateReplay ? FP32_BYTES : req.elemBytes;

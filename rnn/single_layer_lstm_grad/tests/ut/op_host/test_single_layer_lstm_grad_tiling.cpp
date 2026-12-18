@@ -281,7 +281,7 @@ TEST_F(SingleLayerLstmGradTiling, rejects_overflowing_generic_workspace_shapes)
 // oversized hidden use the Cube/wide pipeline (key 0).
 void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64_t inputSize, int64_t hiddenSize,
                                           bool hasSeq, ge::DataType dataType, uint64_t expectTilingKey,
-                                          bool checkWorkspace = false)
+                                          bool checkWorkspace = false, ge::graphStatus expectStatus = ge::GRAPH_SUCCESS)
 {
     gert::StorageShape xShape = {{timeStep, batch, inputSize}, {timeStep, batch, inputSize}};
     gert::StorageShape inith0Shape = {{1, batch, hiddenSize}, {1, batch, hiddenSize}};
@@ -362,7 +362,10 @@ void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64
     tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     tilingContext->GetPlatformInfo()->SetPlatformRes("version", socVersion);
 
-    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingFunc(tilingContext), expectStatus);
+    if (expectStatus != ge::GRAPH_SUCCESS) {
+        return;
+    }
     ASSERT_EQ(tilingContext->GetTilingKey(), expectTilingKey);
     if (expectTilingKey == 20000) {
         // the small path ends with a cross-core SyncAll and must ask for the batch schedule mode
@@ -424,6 +427,13 @@ TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_seq_fallback)
     TestSingleLayerLstmGradTilingRegbase(12, 3, 6, 6, true, ge::DT_FLOAT, 0);
 }
 
+TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_seq_fallback_narrow)
+{
+    // FP16 widens the sequence mask (and the saved planes) into the FP32 private replay;
+    // BF16 + packed stays unsupported because the forward packed path is FLOAT/FLOAT16 only.
+    TestSingleLayerLstmGradTilingRegbase(12, 3, 6, 6, true, ge::DT_FLOAT16, 0);
+    TestSingleLayerLstmGradTilingRegbase(12, 3, 6, 6, true, ge::DT_BF16, 0, false, ge::GRAPH_FAILED);
+}
 // A hidden axis that fits the small-path UB budget also stays on the regbase path at fp32.
 TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_blocked_hidden)
 {

@@ -240,7 +240,11 @@ TEST(SingleLayerLstmGradWide, large_narrow_plan_uses_private_fp32_workspace)
         EXPECT_EQ(result.blockDim, 8);
         EXPECT_NE(result.tilingKey, 20000);
         request.isSeqLength = 1;
-        EXPECT_NE(optiling::PlanSingleLayerLstmGrad(request, data, sizeof(data), result), ge::GRAPH_SUCCESS);
+        ASSERT_EQ(optiling::PlanSingleLayerLstmGrad(request, data, sizeof(data), result), ge::GRAPH_SUCCESS);
+        LstmGradWide::Workspace withSeq;
+        ASSERT_TRUE(withSeq.Fill(1, 2, 8192, hidden, 2, true));
+        EXPECT_EQ(result.workspaceSize, withSeq.bytes + request.sysWorkspaceSize);
+        EXPECT_GT(withSeq.bytes, layout.bytes);
     }
 }
 

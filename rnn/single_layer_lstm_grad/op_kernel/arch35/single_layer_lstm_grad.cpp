@@ -141,10 +141,15 @@ extern "C" __global__ __aicore__ void single_layer_lstm_grad(GM_ADDR x, GM_ADDR 
     LstmGradWide::Adapter<DTYPE_W> replay;
     if constexpr (!std::is_same<DTYPE_W, float>::value) {
         SetSysWorkspace(workspace);
+        // The sequence-mask plane is reserved on the tiling flag alone, exactly as the host workspace
+        // plan does, so the device layout stays identical to it even when an absent optional input
+        // carries a non-null placeholder address. The mask pointer is only consulted for widening
+        // and for handing the widened plane to the kernel.
+        const bool hasSeq = tilingData->isSeqLength != 0;
         replay.Init(GetUserWorkspace(workspace), tilingData->timeStep, tilingData->batch, tilingData->inputSize,
                     tilingData->hiddenSize, tilingData->privateBiasComponents, tilingData->direction,
-                    tilingData->gateOrder, &pipe);
-        replay.Prepare(x, w, b, init_h, init_c, dy, dh, dc, i, j, f, o, tanhct, c, h);
+                    tilingData->gateOrder, &pipe, hasSeq);
+        replay.Prepare(x, w, b, init_h, init_c, dy, dh, dc, i, j, f, o, tanhct, c, h, seq_length);
         x = replay.At(replay.layout.x);
         w = replay.At(replay.layout.w);
         b = replay.At(replay.layout.bias);
@@ -153,6 +158,9 @@ extern "C" __global__ __aicore__ void single_layer_lstm_grad(GM_ADDR x, GM_ADDR 
         dy = replay.At(replay.layout.dy);
         dh = replay.At(replay.layout.dh);
         dc = replay.At(replay.layout.dc);
+        if (hasSeq && seq_length != nullptr) {
+            seq_length = replay.At(replay.layout.seq);
+        }
         i = replay.Plane(0);
         j = replay.Plane(1);
         f = replay.Plane(LstmGradWide::GATE_SLOT_F);

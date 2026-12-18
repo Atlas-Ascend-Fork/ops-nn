@@ -206,16 +206,16 @@ TEST(LstmBackward950Gates, rejects_nonpositive_num_layers)
     EXPECT_EQ(gradCalls, 0U);
 }
 
-// dropout 只在它真正生效时被拒: train && numLayers > 1。
-TEST(LstmBackward950Gates, rejects_effective_dropout)
+// dropout 不参与保存状态反向计算（保存状态与掩码均由调用方负责），950 与 A2/A3 一致接受该参数。
+TEST(LstmBackward950Gates, accepts_effective_dropout)
 {
     SocVersionManager soc(SocVersion::ASCEND950);
     Plan950 plan;
     plan.numLayers = 2;
     plan.dropout = 0.5;
-    size_t gradCalls = 1;
-    EXPECT_EQ(RunPlan950(plan, gradCalls), ACLNN_ERR_PARAM_INVALID);
-    EXPECT_EQ(gradCalls, 0U);
+    size_t gradCalls = 0;
+    EXPECT_EQ(RunPlan950(plan, gradCalls), ACL_SUCCESS);
+    EXPECT_GT(gradCalls, 0U);
 }
 
 TEST(LstmBackward950Gates, accepts_dropout_when_not_training)
@@ -293,6 +293,38 @@ TEST(LstmBackward950Gates, builds_default_dy_from_input_rank)
     lstm_test::GradPlanSpy spy;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
     EXPECT_EQ(spy.calls, 1U);
+}
+
+// packed 输入（batchSizesOptional 非空）仅支持 FLOAT/FLOAT16：BFLOAT16 在 dtype 校验阶段被拒绝，
+// 不会进入 Grad 规划。
+TEST(LstmBackward950Packed, rejects_bf16_packed_input)
+{
+    SocVersionManager soc(SocVersion::ASCEND950);
+    constexpr int64_t time = 2;
+    constexpr int64_t batch = 2;
+    constexpr int64_t inputSize = 8;
+    constexpr int64_t hidden = 8;
+    auto batchSizes = TensorDesc({time}, ACL_INT64, ACL_FORMAT_ND);
+    auto x = TensorDesc({time * batch, inputSize}, ACL_BF16, ACL_FORMAT_ND);
+    auto state = TensorDesc({1, batch, hidden}, ACL_BF16, ACL_FORMAT_NCL);
+    auto hx = TensorListDesc({state, state});
+    auto wIh = TensorDesc({4 * hidden, inputSize}, ACL_BF16, ACL_FORMAT_ND);
+    auto wHh = TensorDesc({4 * hidden, hidden}, ACL_BF16, ACL_FORMAT_ND);
+    auto bias = TensorDesc({4 * hidden}, ACL_BF16, ACL_FORMAT_ND);
+    auto params = TensorListDesc({wIh, wHh, bias, bias});
+    auto dy = TensorDesc({time * batch, hidden}, ACL_BF16, ACL_FORMAT_ND);
+    auto gate = TensorDesc({time, batch, hidden}, ACL_BF16, ACL_FORMAT_NCL);
+    auto gates = TensorListDesc({gate});
+    auto mask = BoolArrayDesc({true, true, true, true});
+    auto dparams = TensorListDesc({wIh, wHh, bias, bias});
+    auto ut = OP_API_UT(LstmBackwardPlan,
+                        INPUT(x, hx, params, dy, state, state, gates, gates, gates, gates, gates, gates, gates,
+                              batchSizes, true, 1, 0.0, true, false, false, mask),
+                        OUTPUT(x, state, state, dparams));
+    uint64_t workspaceSize = 0;
+    lstm_test::GradPlanSpy spy;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(spy.calls, 0U);
 }
 
 // 正常input场景
