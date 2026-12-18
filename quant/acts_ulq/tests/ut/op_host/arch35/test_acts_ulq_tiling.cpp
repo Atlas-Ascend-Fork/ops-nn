@@ -16,7 +16,7 @@
 // test_acts_ulq_tiling.cpp — ActsULQ Host Tiling UT（被测物：本算子 tiling 实现，
 // 经 TilingContextFaker 构造 TilingContext 直调注册的 TilingFunc）。
 //
-// TilingData 布局断言采用独立转写结构体（ActsULQTilingDataLayout，9×uint32=36B），
+// TilingData 布局断言采用独立转写结构体（ActsULQTilingDataLayout，3×uint64 + 6×uint32 = 48B），
 // 不 include 算子包 op_kernel/arch35/acts_ulq_tiling_data.h（oracle 独立性）；
 // 切分期望值按 design 公式手写（ulq_oracle::Compute），不调用被测函数。
 //
@@ -54,14 +54,14 @@ namespace {
 constexpr const char* kOpType = "ActsULQ";
 
 // -----------------------------------------------------------------------------
-// TilingData 布局（独立 oracle）：9 × uint32_t，共 36 字节。
+// TilingData 布局（独立 oracle）：3 × uint64_t + 6 × uint32_t，共 48 字节。
 // -----------------------------------------------------------------------------
 struct ActsULQTilingDataLayout {
-    uint32_t totalElements; // x 扁平总元素数；0 = 空 Tensor（tile 数 0，kernel 短路）
+    uint64_t totalElements; // x 扁平总元素数；0 = 空 Tensor（tile 数 0，kernel 短路）
     uint32_t tileLength;    // 主 tile 元素数，128 元素对齐
     uint32_t tileTail;      // 尾 tile 元素数，可非对齐
-    uint32_t tileCount;     // 总 tile 数 = CeilDiv(totalElements, tileLength)
-    uint32_t tilesPerCore;  // 每核主 tile 数
+    uint64_t tileCount;     // 总 tile 数 = CeilDiv(totalElements, tileLength)
+    uint64_t tilesPerCore;  // 每核主 tile 数
     uint32_t coresTail;     // 尾核数（多处理 1 个 tile）
     uint32_t usedCoreNum;   // 实际 AIV 核数
     uint32_t fixedMin;      // attr fixed_min 下沉（0/1）
@@ -69,7 +69,7 @@ struct ActsULQTilingDataLayout {
 };
 static_assert(std::is_standard_layout<ActsULQTilingDataLayout>::value,
               "transcribed tiling data must stay standard layout");
-static_assert(sizeof(ActsULQTilingDataLayout) == 36U, "transcribed tiling data must be 9x uint32");
+static_assert(sizeof(ActsULQTilingDataLayout) == 48U, "unexpected tiling data layout");
 constexpr size_t kTilingDatumSize = sizeof(ActsULQTilingDataLayout);
 
 // -----------------------------------------------------------------------------
@@ -85,11 +85,11 @@ constexpr uint64_t kBpeFp16FpMask = 26;   // fp16 × 浮点 mask
 constexpr uint64_t kBpeFp16BoolMask = 20; // fp16 × BOOL mask
 
 struct Expected {
-    uint32_t totalElements = 0;
+    uint64_t totalElements = 0;
     uint32_t tileLength = 0;
     uint32_t tileTail = 0;
-    uint32_t tileCount = 0;
-    uint32_t tilesPerCore = 0;
+    uint64_t tileCount = 0;
+    uint64_t tilesPerCore = 0;
     uint32_t coresTail = 0;
     uint32_t usedCoreNum = 0;
     uint32_t fixedMin = 0;
@@ -133,11 +133,11 @@ Expected Compute(const std::vector<int64_t>& xDims, bool isFp16, bool maskBool, 
     const uint64_t tileCount = (totalU + tileLength - 1) / tileLength;
     const uint64_t tileTail = totalU - (tileCount - 1) * tileLength;
     const uint64_t usedCore = std::max<uint64_t>(1, std::min<uint64_t>(coreNum, tileCount));
-    e.totalElements = static_cast<uint32_t>(totalU);
+    e.totalElements = totalU;
     e.tileLength = static_cast<uint32_t>(tileLength);
     e.tileTail = static_cast<uint32_t>(tileTail);
-    e.tileCount = static_cast<uint32_t>(tileCount);
-    e.tilesPerCore = static_cast<uint32_t>(tileCount / usedCore);
+    e.tileCount = tileCount;
+    e.tilesPerCore = tileCount / usedCore;
     e.coresTail = static_cast<uint32_t>(tileCount % usedCore);
     e.usedCoreNum = static_cast<uint32_t>(usedCore);
     e.blockDim = static_cast<uint32_t>(usedCore);
@@ -407,6 +407,38 @@ TEST_F(ActsULQTilingUt, TotalElementsExceedsUint31DomainTolerated)
     c.xShape = {2147483648};
     Invoke(c);
     ExpectTilingSuccess(ulq_oracle::Compute(c.xShape, false, false, c.coreNum, c.ubSize, c.fixedMin));
+}
+
+// 复现 fp16 × BOOL mask 的 2^32 边界，确认非空张量的元素数不会截断为 0。
+TEST_F(ActsULQTilingUt, Fp16BoolMaskTotalElementsAtUint32Boundary)
+{
+    CaseIn c;
+    SetAllDtypes(c, ge::DT_FLOAT16);
+    c.maskDtype = ge::DT_BOOL;
+    constexpr int64_t boundary = 1LL << 32;
+    for (int64_t elements : {boundary - 1, boundary, boundary + 1}) {
+        SCOPED_TRACE(elements);
+        info_ = TilingInfo{}; // ExecuteTiling 追加 workspaceSizes，每个形状使用独立结果。
+        c.xShape = {elements};
+        Invoke(c);
+        const auto expected = ulq_oracle::Compute(c.xShape, true, true, c.coreNum, c.ubSize, c.fixedMin);
+        ASSERT_EQ(expected.totalElements, static_cast<uint64_t>(elements));
+        ExpectTilingSuccess(expected);
+    }
+}
+
+// 仅构造形状。每块 128 个元素，2 核各分 2^32 块，另有 1 个元素的尾块。
+TEST_F(ActsULQTilingUt, TileCountAndTilesPerCoreExceedUint32)
+{
+    CaseIn c;
+    c.coreNum = 2;
+    c.ubSize = ulq_oracle::kUbFixedReserve + ulq_oracle::kAlignElem * ulq_oracle::kBpeFp32FpMask;
+    c.xShape = {(1LL << 40) + 1};
+    Invoke(c);
+    const auto expected = ulq_oracle::Compute(c.xShape, false, false, c.coreNum, c.ubSize, c.fixedMin);
+    ASSERT_EQ(expected.tileCount, (1ULL << 33) + 1);
+    ASSERT_EQ(expected.tilesPerCore, 1ULL << 32);
+    ExpectTilingSuccess(expected);
 }
 
 // 空 Tensor 短路：totalElements=0 → 切分字段全 0、usedCoreNum=1、blockDim=1
