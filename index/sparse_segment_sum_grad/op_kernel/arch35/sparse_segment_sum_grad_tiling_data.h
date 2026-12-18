@@ -29,6 +29,12 @@ constexpr uint32_t SG_SCATTER_VEC_INNER = 174; // valUb 每线程内层槽位（
 constexpr uint32_t SG_SCATTER_UB_BYTES = (SG_SCATTER_THREADS * 2) * sizeof(int32_t) +
                                          SG_SCATTER_THREADS * SG_SCATTER_VEC_INNER * sizeof(float);
 
+// streamscatter 路径（大 inner，inner>SG_SCATTER_VEC_INNER-4）参数（host tiling 与 kernel 共用）
+constexpr uint32_t SG_SS_INNER_TILE = 16; // 段首流式读 GM grad 的分块槽位数（寄存器累加）
+constexpr uint32_t SG_SS_UB_INTS = SG_SCATTER_THREADS * 7;           // rowUb/jUb/scanA/scanB/runRow/runStart/runEnd
+constexpr uint32_t SG_SS_UB_BYTES = SG_SS_UB_INTS * sizeof(int32_t); // = 7KB，InitBuffer 与布局同源
+constexpr int32_t MODE_STREAMSCATTER = 2; // pathMode=2：流式分段归并（scatter 结构，inner 不受限）
+
 struct SparseSegmentSumGradTilingData {
     int64_t N;                   // segment 条目数 (= len(indices) = len(segment_ids))
     int64_t innerSize;           // grad 内层维度乘积 (= product(grad.shape[1:]))

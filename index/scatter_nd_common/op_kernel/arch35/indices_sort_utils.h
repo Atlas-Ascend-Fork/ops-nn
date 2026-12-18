@@ -181,7 +181,7 @@ __aicore__ void IndexStatisticInt64(LocalTensor<INDICE_CAST_TYPE>& srcLocal, Loc
     __ubuf__ uint64_t* srcM = srcLocalAddr;
     __ubuf__ float* dstLocalAddr = (__ubuf__ float*)dstLocal.GetPhyAddr();
 
-    int32_t lastDimSize = lastDim * sizeof(INDICE_CAST_TYPE);
+    int64_t lastDimSize = lastDim * sizeof(INDICE_CAST_TYPE);
     int64_t lastDimShift = 0;
     if (lastDimSize < LAST_DIM_SIZE_LIMIT) {
         uint64_t divisor = LAST_DIM_SIZE_LIMIT / lastDimSize;

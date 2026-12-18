@@ -34,7 +34,8 @@ uint64_t ScatterNdCommonSimtTiling::GetTilingKey() const
 {
     OP_LOGD("ScatterNdCommonSimtTiling::GetTilingKey begin");
     uint64_t addrMode = 1;
-    if (indiceShapeSize_ < UINT32_MAX && updateShapeSize_ < UINT32_MAX && outputShapeSize_ < UINT32_MAX) {
+    if (indiceShapeSize_ < INT32_MAX && updateShapeSize_ < INT32_MAX &&
+        outputShapeSize_ < static_cast<uint64_t>(INT32_MAX)) {
         addrMode = 0;
     }
     const uint64_t tilingKey = GET_TPL_TILING_KEY(TEMPLATE_MODE_SIMT, indiceCastMode_, addrMode);
@@ -75,10 +76,12 @@ ge::graphStatus ScatterNdCommonSimtTiling::BlockTiling()
     auto blockAlignFactor = Ops::Base::CeilDiv(blockFactor, alignFactor_) * alignFactor_;
     blockTilingSize_ = std::max(static_cast<uint64_t>(blockAlignFactor), MIN_TILING_SIZE);
     blockNum_ = Ops::Base::CeilDiv(updateShapeSize_, blockTilingSize_);
-    tailBlockTilingSize_ = updateShapeSize_ - blockTilingSize_ * (blockNum_ - 1UL);
+    tailBlockTilingSize_ = blockNum_ == 0 ?
+                               0 :
+                               static_cast<uint64_t>(updateShapeSize_ - blockTilingSize_ * (blockNum_ - 1));
     OP_LOGD(context_->GetNodeName(),
             "updateShapeSize = %lld, blockFactor = %lld, blockAlignFactor = %lld,"
-            "blockTilingSize = %d, tailBlockTilingSize = %d",
+            "blockTilingSize = %lld, tailBlockTilingSize = %llu",
             updateShapeSize_, blockFactor, blockAlignFactor, blockTilingSize_, tailBlockTilingSize_);
     return ge::GRAPH_SUCCESS;
 }

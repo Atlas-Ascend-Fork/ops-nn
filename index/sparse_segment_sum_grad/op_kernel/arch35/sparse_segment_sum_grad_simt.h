@@ -184,15 +184,49 @@ __simt_vf__ __aicore__ __launch_bounds__(GRAD_BLOCK_THREADS) inline void OpSpars
                 // bug（尾部迭代写丢失），用固定边界+空转垫尾规避
                 for (int64_t u = 0; u < static_cast<int64_t>(SCATTER_VEC_INNER); u++) {
                     if (u < innerSize) {
-                        // 两两配对归约：误差 O(ε·√L) 替代串行 O(ε·L)，load/add 次数不变
-                        float sum = 0.0f;
+                        // 段内 16 路寄存器累加 + 末尾 4 层树折叠（无分支主循环，每 16 个值一次
+                        // 跳出判断，分支数比逐对配对更少；误差对长链近似树质量 O(ε·(L/16+4))，
+                        // 重贡献行 rmse 比值由段内序主导的用例实测可修复；warp 内无路径分歧）
+                        float a0 = 0.0f;
+                        float a1 = 0.0f;
+                        float a2 = 0.0f;
+                        float a3 = 0.0f;
+                        float a4 = 0.0f;
+                        float a5 = 0.0f;
+                        float a6 = 0.0f;
+                        float a7 = 0.0f;
+                        float a8 = 0.0f;
+                        float a9 = 0.0f;
+                        float a10 = 0.0f;
+                        float a11 = 0.0f;
+                        float a12 = 0.0f;
+                        float a13 = 0.0f;
+                        float a14 = 0.0f;
+                        float a15 = 0.0f;
                         uint32_t i = t;
-                        for (; i + 1 <= segEnd; i += 2) {
-                            sum += valUb[i * SCATTER_VEC_INNER + u] + valUb[(i + 1) * SCATTER_VEC_INNER + u];
+                        for (; i + 16 <= segEnd + 1; i += 16) {
+                            a0 += valUb[(i + 0) * SCATTER_VEC_INNER + u];
+                            a1 += valUb[(i + 1) * SCATTER_VEC_INNER + u];
+                            a2 += valUb[(i + 2) * SCATTER_VEC_INNER + u];
+                            a3 += valUb[(i + 3) * SCATTER_VEC_INNER + u];
+                            a4 += valUb[(i + 4) * SCATTER_VEC_INNER + u];
+                            a5 += valUb[(i + 5) * SCATTER_VEC_INNER + u];
+                            a6 += valUb[(i + 6) * SCATTER_VEC_INNER + u];
+                            a7 += valUb[(i + 7) * SCATTER_VEC_INNER + u];
+                            a8 += valUb[(i + 8) * SCATTER_VEC_INNER + u];
+                            a9 += valUb[(i + 9) * SCATTER_VEC_INNER + u];
+                            a10 += valUb[(i + 10) * SCATTER_VEC_INNER + u];
+                            a11 += valUb[(i + 11) * SCATTER_VEC_INNER + u];
+                            a12 += valUb[(i + 12) * SCATTER_VEC_INNER + u];
+                            a13 += valUb[(i + 13) * SCATTER_VEC_INNER + u];
+                            a14 += valUb[(i + 14) * SCATTER_VEC_INNER + u];
+                            a15 += valUb[(i + 15) * SCATTER_VEC_INNER + u];
                         }
-                        if (i == segEnd) {
-                            sum += valUb[i * SCATTER_VEC_INNER + u];
+                        for (; i <= segEnd; ++i) {
+                            a0 += valUb[i * SCATTER_VEC_INNER + u];
                         }
+                        const float sum = (((a0 + a1) + (a2 + a3)) + ((a4 + a5) + (a6 + a7))) +
+                                          (((a8 + a9) + (a10 + a11)) + ((a12 + a13) + (a14 + a15)));
                         // 核私有区读用普通读（asc_ldcg 读 L2 会绕过本核刚写入的值导致丢贡献）
                         const float cur = B2F(myAcc[accBase + u]);
                         asc_stcg(&myAcc[accBase + u], F2B(cur + sum)); // int64 位模式：跨核一致
@@ -220,10 +254,32 @@ __simt_vf__ __aicore__ __launch_bounds__(GRAD_BLOCK_THREADS) inline void OpSpars
     for (int64_t e = eLo + t; e < eHi; e += GRAD_BLOCK_THREADS) {
         const int64_t row = e / innerSize;
         const int64_t u = e - row * innerSize;
-        float sum = 0.0f;
-        for (uint32_t c = 0; c < coreNum; c++) {
-            sum += B2F(asc_ldcg(&acc[static_cast<int64_t>(c) * coreRegion + row * rowStride + u]));
+        const int64_t cell = row * rowStride + u;
+        // 跨核 8 路寄存器累加 + 3 层树折叠（无分支主循环，每 8 核一次跳出判断，
+        // 替代串行链 O(ε·核数) 与计数器树的 warp 分支代价；误差 O(ε·(核数/8+3))）
+        float m0 = 0.0f;
+        float m1 = 0.0f;
+        float m2 = 0.0f;
+        float m3 = 0.0f;
+        float m4 = 0.0f;
+        float m5 = 0.0f;
+        float m6 = 0.0f;
+        float m7 = 0.0f;
+        uint32_t c = 0;
+        for (; c + 8 <= coreNum; c += 8) {
+            m0 += B2F(asc_ldcg(&acc[static_cast<int64_t>(c + 0) * coreRegion + cell]));
+            m1 += B2F(asc_ldcg(&acc[static_cast<int64_t>(c + 1) * coreRegion + cell]));
+            m2 += B2F(asc_ldcg(&acc[static_cast<int64_t>(c + 2) * coreRegion + cell]));
+            m3 += B2F(asc_ldcg(&acc[static_cast<int64_t>(c + 3) * coreRegion + cell]));
+            m4 += B2F(asc_ldcg(&acc[static_cast<int64_t>(c + 4) * coreRegion + cell]));
+            m5 += B2F(asc_ldcg(&acc[static_cast<int64_t>(c + 5) * coreRegion + cell]));
+            m6 += B2F(asc_ldcg(&acc[static_cast<int64_t>(c + 6) * coreRegion + cell]));
+            m7 += B2F(asc_ldcg(&acc[static_cast<int64_t>(c + 7) * coreRegion + cell]));
         }
+        for (; c < coreNum; ++c) {
+            m0 += B2F(asc_ldcg(&acc[static_cast<int64_t>(c) * coreRegion + cell]));
+        }
+        float sum = ((m0 + m1) + (m2 + m3)) + ((m4 + m5) + (m6 + m7));
         output[e] = static_cast<T>(sum);
     }
 }
