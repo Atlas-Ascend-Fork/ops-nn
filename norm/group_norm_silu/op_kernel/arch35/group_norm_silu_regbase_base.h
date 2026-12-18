@@ -1043,7 +1043,7 @@ __aicore__ inline void VFWelfordParallelFinalizeNonAlign(__ubuf__ float* meanLoc
                                                     offset, tailSize, reduceScale, cnt, eps);
         return;
     }
-    if (tailSize <= dichotomyAddReminderRoundUp) {
+    if (tailSize < dichotomyAddReminderRoundUp) {
         VFWelfordParallelFinalizeNonAlignSituation2(meanLocal, rstdLocal, tmpMeanLocal, tmpVarLocal, dichotomyAddLocal,
                                                     reduceCount, dichotomyAddPower, dichotomyAddK, dichotomyAddLastNum,
                                                     offset, tailSize, reduceScale, cnt, eps);
