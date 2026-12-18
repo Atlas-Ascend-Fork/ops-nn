@@ -29,7 +29,7 @@ public:
         : tilingData(maskedSoftmaxWithRelPosBiasBTilingData){};
     __aicore__ inline void Init(GM_ADDR x, GM_ADDR bias, GM_ADDR y)
     {
-        const uint32_t blockId = GetBlockIdx();
+        const int64_t blockId = GetBlockIdx();
         if (blockId < tilingData->tailStartCoreIdx) {
             s1StartOffset = blockId * tilingData->singleCoreSize;
             batchSize = tilingData->singleCoreSize;
@@ -41,7 +41,7 @@ public:
             return;
         }
         s2_ = tilingData->s2;
-        ns1 = tilingData->n * tilingData->s1;
+        ns1 = static_cast<int64_t>(tilingData->n) * tilingData->s1;
         s2Aligned = tilingData->s2Aligned;
         s2DtypeSize = tilingData->s2DtypeSize;
         stackNum = tilingData->stackNum;
@@ -234,11 +234,11 @@ protected:
     TBuf<QuePosition::VECCALC> castBuffer;
     TBuf<QuePosition::VECCALC> softmaxBuffer;
     uint32_t s2_{0};
-    uint32_t ns1{0};
+    int64_t ns1{0};
     uint32_t s2Aligned{0};
     uint32_t s2DtypeSize{0};
     uint32_t stackNum{0};
-    uint32_t s1StartOffset{0};
+    int64_t s1StartOffset{0};
     uint32_t batchSize{0};
     GlobalTensor<T> xGm, yGm, biasGm;
     const MaskedSoftmaxWithRelPosBiasTilingData* __restrict__ tilingData;

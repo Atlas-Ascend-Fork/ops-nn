@@ -30,7 +30,7 @@ public:
         : tilingData(maskedSoftmaxWithRelPosBiasBWNS1TilingData){};
     __aicore__ inline void Init(GM_ADDR x, GM_ADDR attenMask, GM_ADDR bias, GM_ADDR y)
     {
-        const uint32_t blockId = GetBlockIdx();
+        const int64_t blockId = GetBlockIdx();
         if (blockId < tilingData->tailStartCoreIdx) {
             offset = blockId * tilingData->singleCoreSize;
             batchSize = tilingData->singleCoreSize;
@@ -56,7 +56,7 @@ public:
         s2DtypeSize = tilingData->s2DtypeSize;
         s2AlignedSize = tilingData->s2Aligned;
         s2AlignedDtypeSize = s2AlignedSize * sizeof(T);
-        mulNAndS1 = n_ * s1_;
+        mulNAndS1 = static_cast<int64_t>(n_) * s1_;
         mulLoopStepSizeAndS2AlignedSize = stackNum * s2AlignedSize;
         mulLoopStepSizeAndS2_ = stackNum * s2_;
         mulLoopTailSizeAnds2AlignedSize = loopTailSize * s2AlignedSize;
@@ -316,13 +316,14 @@ private:
     TQue<QuePosition::VECIN, 1> maskQueue;
     TQue<QuePosition::VECOUT, 1> vecOutQueue;
     TBuf<QuePosition::VECCALC> CastBuff_;
-    uint32_t offset, batchSize, w_, n_, s1_, s2_, s2DtypeSize;
+    int64_t offset;
+    uint32_t batchSize, w_, n_, s1_, s2_, s2DtypeSize;
     uint32_t s2AlignedSize, s2AlignedDtypeSize;
     uint32_t stackNum, loopCount, loopTailSize;
     GlobalTensor<T> xGm, yGm, attenMaskGm, biasGm;
     // 一些常量
-    uint32_t subS2AndS2Aligned, mulNAndS1, mulLoopStepSizeAndS2AlignedSize, mulLoopStepSizeAndS2_,
-        mulLoopTailSizeAnds2AlignedSize;
+    uint32_t subS2AndS2Aligned, mulLoopStepSizeAndS2AlignedSize, mulLoopStepSizeAndS2_, mulLoopTailSizeAnds2AlignedSize;
+    int64_t mulNAndS1;
     float scaleValue;
     const MaskedSoftmaxWithRelPosBiasTilingData* __restrict__ tilingData;
 };
