@@ -215,7 +215,8 @@ void AvgPool3DGradTilingBase::SetBatchChannelInfo(const ge::Format format, const
                                                   const AvgPool3DCommon& origDims)
 {
     if (format == ge::Format::FORMAT_NCDHW) {
-        inputData.batches = is5d ? shapeValue[origDims.nDim] * shapeValue[origDims.cDim] : shapeValue[origDims.cDim];
+        inputData.batches = is5d ? static_cast<int64_t>(shapeValue[origDims.nDim]) * shapeValue[origDims.cDim] :
+                                   shapeValue[origDims.cDim];
         inputData.channels = ONE;
     } else {
         inputData.batches = is5d ? shapeValue[origDims.nDim] : ONE;

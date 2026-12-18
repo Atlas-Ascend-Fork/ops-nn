@@ -63,6 +63,19 @@ protected:
     ge::graphStatus SetAttrParams();
     void SetOtherInputParams();
 
+    bool IsStrideFitInt32() const
+    {
+        return inputData.stride[D_DIM] <= INT32_MAX && inputData.stride[H_DIM] <= INT32_MAX &&
+               inputData.stride[W_DIM] <= INT32_MAX;
+    }
+
+    bool IsKernelSizeFitUint16() const
+    {
+        // IsPadValid already bounds each pad by its corresponding kernel size.
+        return inputData.kernelSize[D_DIM] <= UINT16_MAX && inputData.kernelSize[H_DIM] <= UINT16_MAX &&
+               inputData.kernelSize[W_DIM] <= UINT16_MAX;
+    }
+
     // TilingBaseClass virtual hooks: defaults here, schemes override differences.
     ge::graphStatus GetShapeAttrsInfo() override;
     ge::graphStatus GetPlatformInfo() override;

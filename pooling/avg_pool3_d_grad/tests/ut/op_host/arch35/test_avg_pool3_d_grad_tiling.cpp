@@ -75,12 +75,12 @@ static fe::PlatFormInfos InitPlatformInfo(map<string, string>& soc_infos, map<st
     return platform_info;
 }
 
-// Runs the arch35 tiling and returns the tiling context. Asserts success and expected key.
-static gert::TilingContext* RunTiling(const vector<int64_t>& origInput, const gert::StorageShape& gradsShape,
-                                      const gert::StorageShape& outputShape, const vector<int64_t>& ksize,
-                                      const vector<int64_t>& strides, const vector<int64_t>& pads, bool ceilMode,
-                                      bool countIncludePad, int64_t divisorOverride, const string& dataFormat,
-                                      ge::DataType dtype, uint64_t expectedKey)
+// Check the tiling data while the context holder is still alive.
+static void RunTiling(const vector<int64_t>& origInput, const gert::StorageShape& gradsShape,
+                      const gert::StorageShape& outputShape, const vector<int64_t>& ksize,
+                      const vector<int64_t>& strides, const vector<int64_t>& pads, bool ceilMode, bool countIncludePad,
+                      int64_t divisorOverride, const string& dataFormat, ge::DataType dtype, uint64_t expectedKey,
+                      int64_t expectedTotal = 0)
 {
     map<string, string> soc_infos;
     map<string, string> aicore_spec;
@@ -139,7 +139,11 @@ static gert::TilingContext* RunTiling(const vector<int64_t>& origInput, const ge
 
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
     EXPECT_EQ(tiling_context->GetTilingKey(), expectedKey);
-    return tiling_context;
+    if (expectedTotal > 0) {
+        auto* data = tiling_context->GetTilingData<AvgPool3DGradKsizeOneTilingData>();
+        ASSERT_NE(data, nullptr);
+        EXPECT_EQ(data->totalElements, expectedTotal);
+    }
 }
 
 // ============================ TilingBase validation ============================
@@ -467,4 +471,129 @@ TEST_F(AvgPool3DGradTiling, simt_overlap_divisor)
     gert::StorageShape outputShape = {{1, 4, 4, 4, 4}, {1, 4, 4, 4, 4}};
     RunTiling(origInput, gradsShape, outputShape, {4, 4, 4}, {4, 4, 4}, {0, 0, 0}, false, false, 5, "NDHWC",
               ge::DT_FLOAT, 4370);
+}
+
+TEST_F(AvgPool3DGradTiling, ndhwc_probatch_over_limit_falls_back)
+{
+    vector<int64_t> origInput = {1, 23, 23, 23, 4};
+    gert::StorageShape gradsShape = {{1, 16, 16, 16, 4}, {1, 16, 16, 16, 4}};
+    gert::StorageShape outputShape = {{1, 23, 23, 23, 4}, {1, 23, 23, 23, 4}};
+    RunTiling(origInput, gradsShape, outputShape, {8, 8, 8}, {1, 1, 1}, {0, 0, 0}, false, true, 0, "NDHWC",
+              ge::DT_FLOAT, 2322);
+}
+
+// ==================== CheckGradValid: ksize/stride 非正 ====================
+
+// strides 中出现 0: IsKernelStrideValid 失败, CheckGradValid 拒绝。
+TEST_F(AvgPool3DGradTiling, base_invalid_stride_zero)
+{
+    gert::StorageShape gradsShape = {{1, 15, 2, 17, 1}, {1, 15, 2, 17, 1}};
+    gert::StorageShape outputShape = {{15, 9, 16, 1}, {15, 9, 16, 1}};
+    RunMixedRankBaseCheck({15, 9, 16, 1}, gradsShape, outputShape, {5, 4, 1}, {0, 1, 1}, {1, 2, 0}, true, "NCDHW",
+                          ge::GRAPH_FAILED);
+}
+
+TEST_F(AvgPool3DGradTiling, ncdhw_batch_channel_product)
+{
+    for (int64_t c : {32767, 32768}) {
+        gert::StorageShape shape = {{65536, c, 1, 1, 1}, {65536, c, 1, 1, 1}};
+        RunTiling({65536, c, 1, 1, 1}, shape, shape, {1, 1, 1}, {1, 1, 1}, {0, 0, 0}, false, true, 0, "NCDHW",
+                  ge::DT_FLOAT, 3, 65536 * c);
+    }
+}
+
+TEST_F(AvgPool3DGradTiling, ncdhw_vector_window_limit)
+{
+    gert::StorageShape grad = {{1, 1, 1, 1, 32768}, {1, 1, 1, 1, 32768}};
+    for (int64_t k : {65535, 65536, 131074}) {
+        const int64_t h = 2 + k % 2;
+        gert::StorageShape out = {{1, 1, 1, h, 32768}, {1, 1, 1, h, 32768}};
+        RunTiling({1, 1, 1, h, 32768}, grad, out, {1, k, 1}, {1, k, 1}, {0, (k - h) / 2, 0}, false, true, 0, "NCDHW",
+                  ge::DT_FLOAT, k == 65535 ? 3328 : 2306);
+    }
+}
+
+TEST_F(AvgPool3DGradTiling, ndhwc_vector_window_limit)
+{
+    gert::StorageShape grad = {{1, 1, 1, 128, 256}, {1, 1, 1, 128, 256}};
+    for (int64_t k : {65535, 65536, 131074}) {
+        const int64_t h = 2 + k % 2;
+        gert::StorageShape out = {{1, 1, h, 128, 256}, {1, 1, h, 128, 256}};
+        RunTiling({1, 1, h, 128, 256}, grad, out, {1, k, 1}, {1, k, 1}, {0, (k - h) / 2, 0}, false, true, 0, "NDHWC",
+                  ge::DT_FLOAT, k == 65535 ? 3345 : 2322);
+    }
+}
+
+TEST_F(AvgPool3DGradTiling, simt_index_width_boundary)
+{
+    // Two output elements per channel put the counts at INT32_MAX - 1 and INT32_MAX + 1.
+    constexpr int64_t limit = INT32_MAX / 2;
+    for (int64_t c : {limit, limit + 1}) {
+        gert::StorageShape grad = {{1, c, 1, 1, 1}, {1, c, 1, 1, 1}};
+        gert::StorageShape out = {{1, c, 1, 1, 2}, {1, c, 1, 1, 2}};
+        RunTiling({1, c, 1, 1, 2}, grad, out, {1, 1, 2}, {1, 1, 2}, {0, 0, 0}, false, true, 0, "NCDHW", ge::DT_FLOAT,
+                  c == limit ? 2306 : 2050);
+
+        gert::StorageShape gradNdhwc = {{1, 1, 1, 1, c}, {1, 1, 1, 1, c}};
+        gert::StorageShape outNdhwc = {{1, 1, 1, 2, c}, {1, 1, 1, 2, c}};
+        RunTiling({1, 1, 1, 2, c}, gradNdhwc, outNdhwc, {1, 1, 2}, {1, 1, 2}, {0, 0, 0}, false, true, 0, "NDHWC",
+                  ge::DT_FLOAT, c == limit ? 2322 : 2066);
+    }
+}
+
+// Exercise the vector paths with FP32 rows wider than 4 GiB without allocating device tensors.
+TEST_F(AvgPool3DGradTiling, ncdhw_large_copy_strides)
+{
+    constexpr int64_t w = (1LL << 30) + 16384;
+    gert::StorageShape oneRow = {{1, 1, 1, 1, w}, {1, 1, 1, 1, w}};
+    gert::StorageShape twoRows = {{1, 1, 1, 2, w}, {1, 1, 1, 2, w}};
+    gert::StorageShape threeRows = {{1, 1, 1, 3, w}, {1, 1, 1, 3, w}};
+    RunTiling({1, 1, 1, 3, w}, twoRows, threeRows, {1, 2, 1}, {1, 1, 1}, {0, 0, 0}, false, true, 0, "NCDHW",
+              ge::DT_FLOAT, 3072);
+    RunTiling({1, 1, 1, 2, w}, oneRow, twoRows, {1, 2, 1}, {1, 2, 1}, {0, 0, 0}, false, true, 0, "NCDHW", ge::DT_FLOAT,
+              2048);
+}
+
+TEST_F(AvgPool3DGradTiling, ndhwc_large_copy_stride)
+{
+    constexpr int64_t c = (1LL << 30) + 16384;
+    gert::StorageShape grad = {{1, 1, 2, 1, c}, {1, 1, 2, 1, c}};
+    gert::StorageShape out = {{1, 1, 2, 2, c}, {1, 1, 2, 2, c}};
+    RunTiling({1, 1, 2, 2, c}, grad, out, {1, 1, 2}, {1, 1, 2}, {0, 0, 0}, false, true, 0, "NDHWC", ge::DT_FLOAT, 2065);
+}
+
+TEST_F(AvgPool3DGradTiling, simt_stride_width_boundary)
+{
+    constexpr int64_t limit = INT32_MAX;
+    gert::StorageShape grad = {{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}};
+    gert::StorageShape out = {{1, 1, 1, 1, 2}, {1, 1, 1, 1, 2}};
+    gert::StorageShape outNdhwc = {{1, 1, 1, 2, 1}, {1, 1, 1, 2, 1}};
+    for (int64_t stride : {limit, limit + 1, int64_t{UINT32_MAX}, int64_t{UINT32_MAX} + 1}) {
+        RunTiling({1, 1, 1, 1, 2}, grad, out, {1, 1, 2}, {1, 1, stride}, {0, 0, 0}, false, true, 0, "NCDHW",
+                  ge::DT_FLOAT, stride == limit ? 2306 : 2050);
+        RunTiling({1, 1, 1, 2, 1}, grad, outNdhwc, {1, 1, 2}, {1, 1, stride}, {0, 0, 0}, false, true, 0, "NDHWC",
+                  ge::DT_FLOAT, stride == limit ? 2322 : 2066);
+    }
+}
+
+TEST_F(AvgPool3DGradTiling, large_stride_skips_vector_templates)
+{
+    constexpr int64_t stride = static_cast<int64_t>(INT32_MAX) + 1;
+    gert::StorageShape grad = {{1, 1, 1, 1, 32768}, {1, 1, 1, 1, 32768}};
+    gert::StorageShape out = {{1, 1, 1, 2, 32768}, {1, 1, 1, 2, 32768}};
+    RunTiling({1, 1, 1, 2, 32768}, grad, out, {1, 2, 1}, {1, stride, 1}, {0, 0, 0}, false, true, 0, "NCDHW",
+              ge::DT_FLOAT, 2050);
+    gert::StorageShape gradNdhwc = {{1, 1, 1, 128, 256}, {1, 1, 1, 128, 256}};
+    gert::StorageShape outNdhwc = {{1, 2, 1, 128, 256}, {1, 2, 1, 128, 256}};
+    RunTiling({1, 2, 1, 128, 256}, gradNdhwc, outNdhwc, {2, 1, 1}, {stride, 1, 1}, {0, 0, 0}, false, true, 0, "NDHWC",
+              ge::DT_FLOAT, 2066);
+}
+
+TEST_F(AvgPool3DGradTiling, simt_kernel_width_boundary)
+{
+    constexpr int64_t kernel = static_cast<int64_t>(INT32_MAX) + 1;
+    gert::StorageShape grad = {{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}};
+    gert::StorageShape out = {{1, 1, 1, 1, 2}, {1, 1, 1, 1, 2}};
+    RunTiling({1, 1, 1, 1, 2}, grad, out, {1, 1, kernel}, {1, 1, 1}, {0, 0, kernel / 2 - 1}, false, true, 0, "NCDHW",
+              ge::DT_FLOAT, 2050);
 }

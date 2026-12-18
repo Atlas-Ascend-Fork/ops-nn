@@ -85,7 +85,7 @@ __aicore__ inline void AvgPool3DGradSimt<VALUE_T, IDX_T, FORMAT_T, COUNTPAD_T, D
     x_.SetGlobalBuffer((__gm__ VALUE_T*)(x));
     y_.SetGlobalBuffer((__gm__ VALUE_T*)(y));
     pipe_->InitBuffer(paramBuf_, PARAM_NUM * sizeof(IDX_T));
-    pipe_->InitBuffer(tilingDataBuf_, TILING_DATA_NUM * sizeof(int32_t));
+    pipe_->InitBuffer(tilingDataBuf_, TILING_DATA_NUM * sizeof(IDX_T));
 }
 
 template <typename VALUE_T, typename IDX_T, uint32_t FORMAT_T, uint32_t COUNTPAD_T, uint32_t DIV_T>
@@ -97,11 +97,10 @@ __aicore__ inline void AvgPool3DGradSimt<VALUE_T, IDX_T, FORMAT_T, COUNTPAD_T, D
 template <typename VALUE_T, typename IDX_T, typename ACC_VALUE_T, uint32_t FORMAT_T, uint32_t COUNTPAD_T,
           uint32_t DIV_T>
 __simt_callee__ __aicore__ inline static void CycleUpdateGradValue(
-    IDX_T channels, IDX_T depth, IDX_T height, IDX_T width, int32_t pooledDepth, int32_t pooledHeight,
-    int32_t pooledWidth, IDX_T pdStart, IDX_T pdEnd, IDX_T phStart, IDX_T phEnd, IDX_T pwStart, IDX_T pwEnd,
-    int32_t strideD, int32_t strideH, int32_t strideW, int32_t padDL, int32_t padDR, int32_t padHL, int32_t padHR,
-    int32_t padWL, int32_t padWR, int32_t kernelD, int32_t kernelH, int32_t kernelW, ACC_VALUE_T divisorOverride,
-    const __gm__ VALUE_T* xDataSlice, ACC_VALUE_T* gradient)
+    IDX_T channels, IDX_T depth, IDX_T height, IDX_T width, IDX_T pooledDepth, IDX_T pooledHeight, IDX_T pooledWidth,
+    IDX_T pdStart, IDX_T pdEnd, IDX_T phStart, IDX_T phEnd, IDX_T pwStart, IDX_T pwEnd, IDX_T strideD, IDX_T strideH,
+    IDX_T strideW, IDX_T padDL, IDX_T padDR, IDX_T padHL, IDX_T padHR, IDX_T padWL, IDX_T padWR, IDX_T kernelD,
+    IDX_T kernelH, IDX_T kernelW, ACC_VALUE_T divisorOverride, const __gm__ VALUE_T* xDataSlice, ACC_VALUE_T* gradient)
 {
     for (IDX_T i = pdStart; i < pdEnd; ++i) {
         for (IDX_T j = phStart; j < phEnd; ++j) {
@@ -148,7 +147,7 @@ __simt_callee__ __aicore__ inline static void CycleUpdateGradValue(
 
 template <typename VALUE_T, typename IDX_T, typename UIDX_T, typename ACC_VALUE_T, uint32_t COUNTPAD_T, uint32_t DIV_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void AvgPool3DGradSimtNcdhwKernel(
-    const int64_t count, __ubuf__ UIDX_T* simtParam, __ubuf__ int32_t* tilingDataParam, const __gm__ VALUE_T* xData,
+    const int64_t count, __ubuf__ UIDX_T* simtParam, __ubuf__ IDX_T* tilingDataParam, const __gm__ VALUE_T* xData,
     const IDX_T channels, const IDX_T depth, const IDX_T height, const IDX_T width, const IDX_T pooledDepth,
     const IDX_T pooledHeight, const IDX_T pooledWidth, __gm__ VALUE_T* yData, const float divisorOverrideF)
 {
@@ -175,8 +174,9 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void AvgPool3DGradSimtNcd
     const auto& padWL = tilingDataParam[PAD_WL_IDX];
     const auto& padWR = tilingDataParam[PAD_WR_IDX];
 
-    for (IDX_T index = blockIdx.x * blockDim.x + threadIdx.x; index < count; index = index + gridDim.x * blockDim.x) {
-        UIDX_T dim0Idx = Simt::UintDiv(static_cast<UIDX_T>(index), magicW, shiftW);
+    for (UIDX_T index = blockIdx.x * blockDim.x + threadIdx.x; index < static_cast<UIDX_T>(count);
+         index += gridDim.x * blockDim.x) {
+        UIDX_T dim0Idx = Simt::UintDiv(index, magicW, shiftW);
         IDX_T w = index - dim0Idx * static_cast<UIDX_T>(width);
         UIDX_T dim1Idx = Simt::UintDiv(dim0Idx, magicH, shiftH);
         IDX_T h = dim0Idx - dim1Idx * static_cast<UIDX_T>(height);
@@ -207,7 +207,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void AvgPool3DGradSimtNcd
 
 template <typename VALUE_T, typename IDX_T, typename UIDX_T, typename ACC_VALUE_T, uint32_t COUNTPAD_T, uint32_t DIV_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void AvgPool3DGradSimtNdhwcKernel(
-    const int64_t count, __ubuf__ UIDX_T* simtParam, __ubuf__ int32_t* tilingDataParam, const __gm__ VALUE_T* xData,
+    const int64_t count, __ubuf__ UIDX_T* simtParam, __ubuf__ IDX_T* tilingDataParam, const __gm__ VALUE_T* xData,
     const IDX_T channels, const IDX_T depth, const IDX_T height, const IDX_T width, const IDX_T pooledDepth,
     const IDX_T pooledHeight, const IDX_T pooledWidth, __gm__ VALUE_T* yData, const float divisorOverrideF)
 {
@@ -234,8 +234,9 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void AvgPool3DGradSimtNdh
     const auto& padWL = tilingDataParam[PAD_WL_IDX];
     const auto& padWR = tilingDataParam[PAD_WR_IDX];
 
-    for (IDX_T index = blockIdx.x * blockDim.x + threadIdx.x; index < count; index = index + gridDim.x * blockDim.x) {
-        UIDX_T dim0Idx = Simt::UintDiv(static_cast<UIDX_T>(index), magicW, shiftW);
+    for (UIDX_T index = blockIdx.x * blockDim.x + threadIdx.x; index < static_cast<UIDX_T>(count);
+         index += gridDim.x * blockDim.x) {
+        UIDX_T dim0Idx = Simt::UintDiv(index, magicW, shiftW);
         IDX_T c = index - dim0Idx * static_cast<UIDX_T>(channels);
         UIDX_T dim1Idx = Simt::UintDiv(dim0Idx, magicH, shiftH);
         IDX_T w = dim0Idx - dim1Idx * static_cast<UIDX_T>(width);
@@ -308,32 +309,32 @@ __aicore__ inline void AvgPool3DGradSimt<VALUE_T, IDX_T, FORMAT_T, COUNTPAD_T, D
     simtParam.SetValue(MAGIC_N_IDX, static_cast<UIDX_T>(magicN));
     simtParam.SetValue(SHIFT_N_IDX, static_cast<UIDX_T>(shiftN));
 
-    LocalTensor<int32_t> tilingDataParam = tilingDataBuf_.Get<int32_t>();
-    tilingDataParam.SetValue(KERNEL_D_IDX, static_cast<int32_t>(tilingData_->kSizeD));
-    tilingDataParam.SetValue(KERNEL_H_IDX, static_cast<int32_t>(tilingData_->kSizeH));
-    tilingDataParam.SetValue(KERNEL_W_IDX, static_cast<int32_t>(tilingData_->kSizeW));
-    tilingDataParam.SetValue(STRIDE_D_IDX, static_cast<int32_t>(tilingData_->stridesD));
-    tilingDataParam.SetValue(STRIDE_H_IDX, static_cast<int32_t>(tilingData_->stridesH));
-    tilingDataParam.SetValue(STRIDE_W_IDX, static_cast<int32_t>(tilingData_->stridesW));
-    tilingDataParam.SetValue(PAD_DL_IDX, static_cast<int32_t>(tilingData_->padDLeft));
-    tilingDataParam.SetValue(PAD_DR_IDX, static_cast<int32_t>(tilingData_->padDRight));
-    tilingDataParam.SetValue(PAD_HL_IDX, static_cast<int32_t>(tilingData_->padHLeft));
-    tilingDataParam.SetValue(PAD_HR_IDX, static_cast<int32_t>(tilingData_->padHRight));
-    tilingDataParam.SetValue(PAD_WL_IDX, static_cast<int32_t>(tilingData_->padWLeft));
-    tilingDataParam.SetValue(PAD_WR_IDX, static_cast<int32_t>(tilingData_->padWRight));
+    LocalTensor<IDX_T> tilingDataParam = tilingDataBuf_.Get<IDX_T>();
+    tilingDataParam.SetValue(KERNEL_D_IDX, static_cast<IDX_T>(tilingData_->kSizeD));
+    tilingDataParam.SetValue(KERNEL_H_IDX, static_cast<IDX_T>(tilingData_->kSizeH));
+    tilingDataParam.SetValue(KERNEL_W_IDX, static_cast<IDX_T>(tilingData_->kSizeW));
+    tilingDataParam.SetValue(STRIDE_D_IDX, static_cast<IDX_T>(tilingData_->stridesD));
+    tilingDataParam.SetValue(STRIDE_H_IDX, static_cast<IDX_T>(tilingData_->stridesH));
+    tilingDataParam.SetValue(STRIDE_W_IDX, static_cast<IDX_T>(tilingData_->stridesW));
+    tilingDataParam.SetValue(PAD_DL_IDX, static_cast<IDX_T>(tilingData_->padDLeft));
+    tilingDataParam.SetValue(PAD_DR_IDX, static_cast<IDX_T>(tilingData_->padDRight));
+    tilingDataParam.SetValue(PAD_HL_IDX, static_cast<IDX_T>(tilingData_->padHLeft));
+    tilingDataParam.SetValue(PAD_HR_IDX, static_cast<IDX_T>(tilingData_->padHRight));
+    tilingDataParam.SetValue(PAD_WL_IDX, static_cast<IDX_T>(tilingData_->padWLeft));
+    tilingDataParam.SetValue(PAD_WR_IDX, static_cast<IDX_T>(tilingData_->padWRight));
     float divisorOverrideF = static_cast<float>(tilingData_->divisorOverride);
     DataSyncBarrier<MemDsbT::UB>();
 
     if constexpr (FORMAT_T == FORMAT_NCDHW_TYPE) {
         asc_vf_call<AvgPool3DGradSimtNcdhwKernel<VALUE_T, IDX_T, UIDX_T, float, COUNTPAD_T, DIV_T>>(
             dim3(THREAD_DIM), count, (__ubuf__ UIDX_T*)simtParam.GetPhyAddr(),
-            (__ubuf__ int32_t*)tilingDataParam.GetPhyAddr(), xAddr, tilingData_->cDim, tilingData_->dInDim,
+            (__ubuf__ IDX_T*)tilingDataParam.GetPhyAddr(), xAddr, tilingData_->cDim, tilingData_->dInDim,
             tilingData_->hInDim, tilingData_->wInDim, tilingData_->dOutDim, tilingData_->hOutDim, tilingData_->wOutDim,
             yAddr, divisorOverrideF);
     } else {
         asc_vf_call<AvgPool3DGradSimtNdhwcKernel<VALUE_T, IDX_T, UIDX_T, float, COUNTPAD_T, DIV_T>>(
             dim3(THREAD_DIM), count, (__ubuf__ UIDX_T*)simtParam.GetPhyAddr(),
-            (__ubuf__ int32_t*)tilingDataParam.GetPhyAddr(), xAddr, tilingData_->cDim, tilingData_->dInDim,
+            (__ubuf__ IDX_T*)tilingDataParam.GetPhyAddr(), xAddr, tilingData_->cDim, tilingData_->dInDim,
             tilingData_->hInDim, tilingData_->wInDim, tilingData_->dOutDim, tilingData_->hOutDim, tilingData_->wOutDim,
             yAddr, divisorOverrideF);
     }

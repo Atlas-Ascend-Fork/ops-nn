@@ -74,6 +74,9 @@ bool AvgPool3DGradNCDHWTiling::IsCapable()
     if (inputData.inputFormat != ge::Format::FORMAT_NCDHW) {
         return false;
     }
+    if (!IsKernelSizeFitUint16() || !IsStrideFitInt32()) {
+        return false;
+    }
     InitializationVars();
     // all the d/h/w are overlapped: fall back to simt.
     if (baseData.dProBatchSize >= inputData.gradShape[D_DIM] && baseData.hProBatchSize >= inputData.gradShape[H_DIM] &&

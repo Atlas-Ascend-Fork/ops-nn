@@ -617,8 +617,8 @@ __aicore__ inline void AvgPool3DGradNDHWC<T1, T3, HAS_DIVISOR, IS_CHECK_RANGE, C
     loopModeParamsT1.loop2DstStride = tilingData_->hOutput * tilingData_->wOutput * tilingData_->cOutput * sizeof(T1);
 
     DataCopyExtParams copyOutParamT1 = {static_cast<uint16_t>(wOutputActual_),
-                                        static_cast<uint32_t>(cOutputActual_ * sizeof(T1)), static_cast<uint32_t>(0),
-                                        static_cast<uint32_t>((tilingData_->cOutput - cOutputActual_) * sizeof(T1)),
+                                        static_cast<uint32_t>(cOutputActual_ * sizeof(T1)), static_cast<int64_t>(0),
+                                        (tilingData_->cOutput - cOutputActual_) * static_cast<int64_t>(sizeof(T1)),
                                         static_cast<uint32_t>(0)};
 
     for (int64_t nIdx = 0; nIdx < nOutputActual_; nIdx++) {
