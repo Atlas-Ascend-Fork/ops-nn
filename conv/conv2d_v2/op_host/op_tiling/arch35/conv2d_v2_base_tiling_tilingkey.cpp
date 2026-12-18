@@ -422,7 +422,12 @@ void Conv2dBaseTiling::ReSetTilingKeyPara()
         } else {
             tilingKeyPara_.fmpTiling = GetFmpTilingValForHWSplit(updateFmapTilingFlag);
         }
-        tilingKeyPara_.weightTiling = FULLLOAD_BL1;
+        // FULLLOAD_BL1 requires nBL1 >= singleCoreCo; otherwise force a non-FULLLOAD value.
+        if (tilingData_.get_nBL1() >= tilingData_.get_singleCoreCo()) {
+            tilingKeyPara_.weightTiling = FULLLOAD_BL1;
+        } else if (tilingKeyPara_.weightTiling == FULLLOAD_BL1) {
+            tilingKeyPara_.weightTiling = WEIGHT_OTHER;
+        }
     }
 }
 

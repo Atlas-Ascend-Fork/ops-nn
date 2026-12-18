@@ -781,12 +781,15 @@ __aicore__ void Iterate<Intf, ImplType>::ReduceGroupOptFmapPreload(Intf* self, M
     self->ctx.loadAl1Ins.SetLoad3dFMatrixForOptPreload();
     TempIters tempIters;
     UpdateNextGroupOptIters(self, tempIters);
-    if (self->ctx.loadAL1Flag && !tempIters.endTag) {
-        self->ctx.kAL1Iter = 0;
-        self->ctx.mAL1UpdateFlag = true;
-        LoadAL1BaseModule<Intf>(self, tempIters);
+    // 仅在本 M tile 的最后一个 N 块预取/轮转 AL1，避免后续 N 块读到下一个 tile 的 fmap。
+    if (self->ctx.nL0Iter + 1 >= self->ctx.l12l0LoopN) {
+        if (self->ctx.loadAL1Flag && !tempIters.endTag) {
+            self->ctx.kAL1Iter = 0;
+            self->ctx.mAL1UpdateFlag = true;
+            LoadAL1BaseModule<Intf>(self, tempIters);
+        }
+        self->ctx.al1 = self->ctx.queueAL1.template DeQue<typename Intf::FmapT>();
     }
-    self->ctx.al1 = self->ctx.queueAL1.template DeQue<typename Intf::FmapT>();
     self->ctx.loadAL0Flag = true;
     if (self->ctx.loadBL1Flag) {
         LoadBL1Module<Intf>(self, 0);
