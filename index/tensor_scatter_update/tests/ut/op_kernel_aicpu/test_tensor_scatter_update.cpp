@@ -182,6 +182,16 @@ TEST_F(TEST_TENSOR_SCATTER_UPDATE_UT, INPUT_EMPTY_TENSOR_SUCC)
     RUN_KERNEL(node_def, HOST, KERNEL_STATUS_OK);
 }
 
+TEST_F(TEST_TENSOR_SCATTER_UPDATE_UT, EMPTY_UPDATES_COPY_INPUT)
+{
+    vector<DataType> data_types = {DT_FLOAT, DT_INT64, DT_FLOAT, DT_FLOAT};
+    vector<vector<int64_t>> shapes = {{4}, {0, 1}, {0}, {4}};
+    float input_x[] = {1, 2, 3, 4};
+    int64_t unused_index = 0;
+    float unused_update = 0;
+    RunTensorScatterUpdateKernel(shapes, data_types, input_x, &unused_index, &unused_update, input_x);
+}
+
 TEST_F(TEST_TENSOR_SCATTER_UPDATE_UT, FAILED_INDICES_TYPE)
 {
     vector<DataType> data_types = {DT_INT64, DT_DOUBLE, DT_INT64, DT_INT64};

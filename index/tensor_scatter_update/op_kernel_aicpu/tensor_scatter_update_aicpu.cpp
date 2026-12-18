@@ -232,7 +232,7 @@ template <typename T, typename Index>
 uint32_t DoTensorScatterUpdateCompute(const CpuKernelContextInfo& info)
 {
     uint32_t ret = InitializeOutput<T>(info);
-    if (ret != KERNEL_STATUS_OK) {
+    if (ret != KERNEL_STATUS_OK || info.updates_nums == 0) {
         return ret;
     }
     return UpdateOutput<T, Index>(info);
@@ -368,7 +368,7 @@ uint32_t TensorScatterUpdateCpukernel::Compute(CpuKernelContext& ctx)
     auto ret = GetInputAndCheck(info);
     KERNEL_CHECK_FALSE((ret == KERNEL_STATUS_OK), ret, "GetInputAndCheck failed");
 
-    if (info.indices_nums == 0 && info.updates_nums == 0) {
+    if (info.x_nums == 0 && info.indices_nums == 0 && info.updates_nums == 0) {
         return KERNEL_STATUS_OK;
     }
 
