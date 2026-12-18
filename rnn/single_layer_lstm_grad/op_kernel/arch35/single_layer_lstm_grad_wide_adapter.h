@@ -42,13 +42,15 @@ class Adapter {
 public:
     Workspace layout;
     __aicore__ inline void Init(GM_ADDR workspace, int64_t time, int64_t batch, int64_t input, int64_t hidden,
-                                int64_t parts, int64_t direction, int64_t order, AscendC::TPipe* pipe)
+                                int64_t parts, int64_t direction, int64_t order, AscendC::TPipe* pipe,
+                                bool hasSeq = false)
     {
         base_ = workspace;
         h_ = hidden;
         parts_ = parts;
         pipe_ = pipe;
-        layout.Fill(time, batch, input, hidden, parts);
+        hasSeq_ = hasSeq;
+        layout.Fill(time, batch, input, hidden, parts, hasSeq);
         gm_.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(base_));
     }
 
@@ -60,7 +62,7 @@ public:
 
     __aicore__ inline void Prepare(GM_ADDR x, GM_ADDR w, GM_ADDR bias, GM_ADDR initH, GM_ADDR initC, GM_ADDR dy,
                                    GM_ADDR dh, GM_ADDR dc, GM_ADDR i, GM_ADDR j, GM_ADDR f, GM_ADDR o, GM_ADDR tanhc,
-                                   GM_ADDR c, GM_ADDR h)
+                                   GM_ADDR c, GM_ADDR h, GM_ADDR seq = nullptr)
     {
         if (g_coreType == AscendC::AIV) {
             pipe_->InitBuffer(scratch_, SCRATCH_BYTES);
@@ -76,6 +78,13 @@ public:
             GM_ADDR saved[Workspace::PLANES] = {i, j, f, o, tanhc, c, h};
             for (uint32_t plane = 0; plane < Workspace::PLANES; ++plane) {
                 Widen(saved[plane], layout.cache + plane * layout.planeElements * sizeof(float), layout.planeElements);
+            }
+            // The seq_length mask is a per-step validity plane in the IO dtype; the FP32 kernel
+            // reads it as float, so it is widened like the other inputs. The widening is gated on the
+            // same flag that reserved layout.seq: a non-null placeholder passed for an absent mask
+            // must not be written into an unallocated plane.
+            if (hasSeq_ && seq != nullptr) {
+                Widen(seq, layout.seq, layout.planeElements);
             }
             AscendC::PipeBarrier<PIPE_ALL>();
             AscendC::DataCacheCleanAndInvalid<float, AscendC::CacheLine::ENTIRE_DATA_CACHE>(gm_);
@@ -104,6 +113,7 @@ public:
 private:
     GM_ADDR base_;
     int64_t h_, parts_;
+    bool hasSeq_ = false;
     AscendC::TPipe* pipe_;
     AscendC::TBuf<AscendC::TPosition::VECCALC> scratch_;
     AscendC::GlobalTensor<float> gm_;

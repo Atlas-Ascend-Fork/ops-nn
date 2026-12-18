@@ -438,6 +438,14 @@ TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_seq_fallback)
     TestSingleLayerLstmGradTilingRegbase(12, 3, 6, 6, true, ge::DT_FLOAT, 0);
 }
 
+TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_seq_fallback_narrow)
+{
+    // FP16 widens the sequence mask (and the saved planes) into the FP32 private replay;
+    // BF16 + packed stays unsupported because the forward packed path is FLOAT/FLOAT16 only.
+    TestSingleLayerLstmGradTilingRegbase(12, 3, 6, 6, true, ge::DT_FLOAT16, 0);
+    TestSingleLayerLstmGradTilingRegbase(12, 3, 6, 6, true, ge::DT_BF16, 0, false, 0, ge::GRAPH_FAILED);
+}
+
 // Ascend960 mix kernels run AIC:AIV = 1:1 where Ascend950 runs 1:2: the same AIC count owns
 // half as many AIV blocks, so each AIV covers twice the batch rows.
 TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_ascend960_mix_ratio)

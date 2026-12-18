@@ -487,7 +487,7 @@ aclnnStatus aclnnLstmBackward(
       <td>dropout</td>
       <td>Input</td>
       <td>Indicates the probability of the random mask.</td>
-      <td>For the 950 series, it must be 0.0 when train=True and numLayers&gt;1. Dropout backward is not supported. In other cases, this parameter does not participate in the computation.</td>
+      <td>This parameter does not participate in the computation.</td>
       <td>DOUBLE</td>
       <td>-</td>
       <td>-</td>
@@ -635,7 +635,7 @@ aclnnStatus aclnnLstmBackward(
       <td>numLayers does not meet >0.</td>
     </tr>
     <tr>
-      <td>On the 950 series, when train=True and numLayers&gt;1, dropout is non-zero, or time_step is non-positive.</td>
+      <td>On the 950 series, time_step is non-positive.</td>
     </tr>
   </tbody>
   </table>
@@ -700,7 +700,7 @@ aclnnStatus aclnnLstmBackward(
   - time_step must be greater than 0. input_size, hidden_size, and batch_size may be 0. When input_size=0, the recurrent state, bias, and recurrent weight gradients are still computed.
   - When hidden_size=0, the state and parameter gradients are empty, and a non-null dxOut is written with zeros. When batch_size=0, the input gradient, state gradients, dhPrevOut, and dcPrevOut are empty, but non-null parameter gradients are written with zeros.
   - The seven types of saved states must come from the corresponding forward call, and the dtype is consistent with input. The gradient output uses the same dtype.
-  - FLOAT32, FLOAT16, and BFLOAT16 are supported. When batchSizesOptional is non-null, packed input is used, and currently only FLOAT32 is available. The combination of FLOAT16 or BFLOAT16 with packed is not supported.
+  - FLOAT32, FLOAT16, and BFLOAT16 are supported. When batchSizesOptional is non-null, packed input is used; only FLOAT32 and FLOAT16 are supported, and the combination of BFLOAT16 with packed input is not supported.
 <!-- end id7 -->
 
 <!-- npu="A3,910b" id8 -->

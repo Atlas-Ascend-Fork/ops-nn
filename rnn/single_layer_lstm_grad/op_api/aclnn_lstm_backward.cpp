@@ -55,11 +55,6 @@ constexpr int64_t DIM_THREE = 3;
 
 // LSTM特定常量
 constexpr int64_t GATE_COUNT = 4; // i, j, f, o 四个门
-constexpr double DROPOUT_ZERO_TOLERANCE = 1e-6;
-inline bool IsDropoutZero(double dropout)
-{
-    return dropout >= -DROPOUT_ZERO_TOLERANCE && dropout <= DROPOUT_ZERO_TOLERANCE;
-}
 constexpr int64_t SINGLE_DIRECTION = 1;
 constexpr int64_t BI_DIRECTION = 2;
 constexpr int64_t HC_TENSOR_COUNT = 2; // h和c两个张量
@@ -988,6 +983,12 @@ static bool CheckDtypeValid(const aclTensor* input, const aclTensorList* hc, con
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "input dtype is not supported: %s.", op::ToString(baseDtype).GetString());
         return false;
     }
+    if (baseDtype == DataType::DT_BF16 && batchSizes != nullptr) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "input dtype DT_BF16 is not supported with packed input (batchSizesOptional); packed input supports "
+                "DT_FLOAT and DT_FLOAT16 only.");
+        return false;
+    }
     const SingleTensorItem singleTensors[] = {
         {"dy", dy}, {"dh", dh}, {"dc", dc}, {"dxOut", dx}, {"dhPrevOut", dhPrev}, {"dcPrevOut", dcPrev}};
     const TensorListItem listTensors[] = {{"hx", hc}, {"params", params}, {"dparamsOut", dparams}};
@@ -1761,11 +1762,6 @@ aclnnStatus aclnnLstmBackwardGetWorkspaceSize(
             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "outputMask length must be 4 when provided, actual length=%lu.", maskSize);
             return ACLNN_ERR_PARAM_INVALID;
         }
-    }
-    if (Ops::NN::AclnnUtil::IsRegbase() && train && numLayers > 1 && !IsDropoutZero(dropout)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "dropout must be zero on ascend950 when train and numLayers is greater than 1, dropout=%f.", dropout);
-        return ACLNN_ERR_PARAM_INVALID;
     }
     auto ret = CheckParams(input, hx, params, dy, dh, dc, i, g, f, o, h, c, tanhc, dxOut, dhPrevOut, dcPrevOut,
                            dparamsOut, hasBias, numLayers, bidirectional, batchFirst, batchSizesOptional);

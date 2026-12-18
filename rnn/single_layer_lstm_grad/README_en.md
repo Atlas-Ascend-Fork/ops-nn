@@ -321,7 +321,7 @@ All floating-point inputs, saved states, and gradient outputs use the same dtype
   <tr>
     <td>seq_length</td>
     <td>Optional Input</td>
-    <td>Per-time-step valid position mask, with shape <code>[T, B, H]</code>; valid positions are 1 and invalid positions are 0. The FLOAT16/BFLOAT16 path of the 950 series does not support passing this mask; for common non-packed calls, pass an empty tensor.</td>
+    <td>Per-time-step valid position mask, with shape <code>[T, B, H]</code>; valid positions are 1 and invalid positions are 0. The BFLOAT16 path of the 950 series does not support passing this mask; for common non-packed calls, pass an empty tensor.</td>
     <td>FLOAT, FLOAT16, BFLOAT16</td>
     <td>ND</td>
   </tr>
@@ -383,7 +383,7 @@ All floating-point inputs, saved states, and gradient outputs use the same dtype
 - This operator processes single-layer, unidirectional, time-first internal tensors. Multi-layer handling, batch-first conversion, and gradient splitting per layer/direction are the responsibility of the common ACLNN adaptation; when you call this operator, you must provide internal shapes according to the parameter table.
 - `x/w/init_h/init_c`, the three upstream gradients, and the seven types of saved states must come from the same forward configuration. The narrow-type path of the 950 series recomputes states, but the saved state inputs are still required, and their dtypes must match the inputs.
 - Internally, the requirements are `T > 0, B > 0, H > 0`. The regbase path of the 950 series supports recurrence with `I = 0`; the shared matmul path requires `I > 0`. The behavior of the common API with `H = 0` is handled by the adaptation layer.
-- The FLOAT16/BFLOAT16 of the 950 series does not support the `seq_length` mask; this parameter requires an element-wise mask, which differs from the INT64 length scalar used in the forward pass. The dual-bias `[8H]` form applies only to the 950 series.
+- The BFLOAT16 of the 950 series does not support the `seq_length` mask; this parameter requires an element-wise mask, which differs from the INT64 length scalar used in the forward pass. The dual-bias `[8H]` form applies only to the 950 series.
 - Whether tiling can be generated also depends on the shape, on-chip space, and workspace size; unsupported combinations return an error.
 
 ## Invocation Description

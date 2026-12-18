@@ -480,7 +480,7 @@ aclnnStatus aclnnLstmBackward(
       <td>dropout</td>
       <td>输入</td>
       <td>表示随机掩码的概率。</td>
-      <td>950系列在train=True且numLayers&gt;1时必须为0.0，不支持dropout反向；其余情形该参数不参与计算。</td>
+      <td>该参数不参与计算。</td>
       <td>DOUBLE</td>
       <td>-</td>
       <td>-</td>
@@ -628,7 +628,7 @@ aclnnStatus aclnnLstmBackward(
       <td>numLayers不满足>0。</td>
     </tr>
     <tr>
-      <td>950系列上train=True且numLayers&gt;1时dropout非0，或time_step非正。</td>
+      <td>950系列上time_step非正。</td>
     </tr>
   </tbody>
   </table>
@@ -693,7 +693,7 @@ aclnnStatus aclnnLstmBackward(
   - time_step必须大于0；input_size、hidden_size和batch_size允许为0。input_size=0时仍计算循环状态、bias和循环权重梯度。
   - hidden_size=0时状态和参数梯度为空；调用方提供的非空dxOut写零。batch_size=0时输入梯度、状态梯度及dhPrevOut、dcPrevOut为空，但调用方提供的非空参数梯度写零。
   - 七类保存列表须来自对应正向调用，dtype与input一致。梯度输出使用相同dtype。
-  - 支持FLOAT32、FLOAT16、BFLOAT16。batchSizesOptional非空时使用packed输入，当前仅FLOAT32可用；FLOAT16、BFLOAT16与packed的组合不支持。
+  - 支持FLOAT32、FLOAT16、BFLOAT16。batchSizesOptional非空时使用packed输入，支持FLOAT32、FLOAT16；BFLOAT16与packed的组合不支持。
 <!-- end id7 -->
 
 <!-- npu="A3,910b" id8 -->

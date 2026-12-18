@@ -33,6 +33,7 @@ struct Workspace {
     static constexpr uint64_t FLOAT_BYTES = 4;
     static constexpr uint64_t PLANES = 7;
     uint64_t x, w, bias, initH, initC, dy, dh, dc, cache;
+    uint64_t seq = 0; // 0 unless Fill reserved the sequence-mask plane
     uint64_t dx, dw, db, dhPrev, dcPrev, legacy, bytes;
     uint64_t inputElements, weightElements, stateElements, planeElements;
 
@@ -50,7 +51,7 @@ struct Workspace {
         return true;
     }
 
-    LSTM_WIDE_INLINE bool Fill(int64_t t, int64_t b, int64_t i, int64_t h, int64_t biasParts)
+    LSTM_WIDE_INLINE bool Fill(int64_t t, int64_t b, int64_t i, int64_t h, int64_t biasParts, bool hasSeq = false)
     {
         // Kernel dimensions are signed 32-bit; reject overflow before evaluating products.
         if (t <= 0 || b <= 0 || i < 0 || h <= 0 || biasParts < 0 || biasParts > MAX_BIAS_COMPONENTS ||
@@ -66,12 +67,13 @@ struct Workspace {
         inputElements = rows * i;
         weightElements = uint64_t{GATE_COUNT} * h * (i + h);
         bytes = 0;
+        seq = 0;
         if (!Region(inputElements, x) || !Region(weightElements, w) ||
             !Region(uint64_t{GATE_COUNT} * h * biasParts, bias) || !Region(stateElements, initH) ||
             !Region(stateElements, initC) || !Region(planeElements, dy) || !Region(stateElements, dh) ||
-            !Region(stateElements, dc) || !Region(PLANES * planeElements, cache) || !Region(inputElements, dx) ||
-            !Region(weightElements, dw) || !Region(uint64_t{GATE_COUNT} * h, db) || !Region(stateElements, dhPrev) ||
-            !Region(stateElements, dcPrev)) {
+            !Region(stateElements, dc) || !Region(PLANES * planeElements, cache) ||
+            (hasSeq && !Region(planeElements, seq)) || !Region(inputElements, dx) || !Region(weightElements, dw) ||
+            !Region(uint64_t{GATE_COUNT} * h, db) || !Region(stateElements, dhPrev) || !Region(stateElements, dcPrev)) {
             return false;
         }
         // Existing FP32 matmul kernel: dgate + dxh + xh, in that order.
