@@ -15,6 +15,7 @@
 
 #include <gtest/gtest.h>
 
+#include <climits>
 #include <cstdint>
 #include <iostream>
 #include <map>
@@ -261,6 +262,31 @@ protected:
 
     static void TearDownTestCase() { std::cout << "ScatterNdDetTilingTest TearDown" << std::endl; }
 };
+
+TEST_F(TestScatterNdTiling, SimtFastDivIndexWidth)
+{
+    struct Case {
+        int64_t rows;
+        int64_t sliceSize;
+        uint64_t expectedKey;
+    };
+    const Case cases[] = {
+        {INT32_MAX, 1, 103},
+        {static_cast<int64_t>(INT32_MAX) + 1, 1, 123},
+        // Includes globalIdx = 3 * 2^30, where the uint32 fast-div sum wraps.
+        {(int64_t{1} << 30) + 1, 3, 123},
+    };
+    for (const auto& test : cases) {
+        SCOPED_TRACE(test.rows * test.sliceSize);
+        gert::StorageShape indices = {{test.rows, 1}, {test.rows, 1}};
+        gert::StorageShape updates = {{test.rows, test.sliceSize}, {test.rows, test.sliceSize}};
+        gert::StorageShape output = {{1, test.sliceSize}, {1, test.sliceSize}};
+        ScatterNdDetTilingResult result;
+        RunScatterNdDetCase(indices, updates, output, ge::DT_INT32, ge::DT_FLOAT, 0, result);
+        ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(result.tilingKey, test.expectedKey);
+    }
+}
 
 TEST_F(TestScatterNdTiling, MismatchedUpdateRowsReturnGraphFailed)
 {

@@ -576,7 +576,9 @@ uint64_t ScatterNdTiling::GetTilingKey() const
             tilingKey += INPUT_ADDRESS_IN_INT64;
         }
     } else {
-        if (indiceShapeSize_ < UINT32_MAX && updateShapeSize_ < UINT32_MAX && outputShapeSize_ < UINT32_MAX) {
+        // SIMT UintDiv adds the dividend and the high product in the same width.
+        const uint64_t maxUpdateElements = isDeterminTemplate_ ? UINT32_MAX - 1U : INT32_MAX;
+        if (indiceShapeSize_ < UINT32_MAX && updateShapeSize_ <= maxUpdateElements && outputShapeSize_ < UINT32_MAX) {
             tilingKey += INPUT_ADDRESS_IN_INT32;
         } else {
             tilingKey += INPUT_ADDRESS_IN_INT64;
