@@ -34,6 +34,10 @@ constexpr uint32_t MAX_VALUE_NUM = 8;
 constexpr uint32_t SMOOTH_INDEX_UPBOUND = 65536;
 constexpr float MIN_VALUE = 1e-8;
 
+// VF 的 LoadAlign 以整向量(VL)为粒度且不带掩码，尾块会读到 tileLength 之后最多 VL-1 个元素。
+// inQueueA/inQueueB 按 VL 对齐补齐，保证最后一次整向量装载仍落在缓冲区内，避免 UB 越界读。
+constexpr uint32_t SWI_GLU_QUANT_VF_VL = VECTOR_REG_WIDTH / sizeof(float);
+
 // 单输入场景，一个tile需要的偏置参数
 struct XxGluSingleTileOffsetParam {
     uint64_t splitVecGmOffset1; // 拼接的vector，第一个vector gm上的偏移
@@ -122,6 +126,7 @@ protected:
         uint32_t alignedNum = (sizeOfInType == 0) ? BLOCK_SIZE : (BLOCK_SIZE / sizeOfInType);
         sizeHalfLen = AlignUp(basicColLen, alignedNum);
         tileLength = basicRowLen * (sizeHalfLen == 0 ? (BLOCK_SIZE / sizeOfInType) : sizeHalfLen);
+        vfTileLength = AlignUp(tileLength, SWI_GLU_QUANT_VF_VL);
         rightPadding = sizeHalfLen - basicColLen;
         isPad = (rightPadding > 0);
         blockUnit = (isPad) ? 1 : BLOCK_SIZE;
@@ -212,6 +217,7 @@ protected:
     uint16_t basicRowLenCal;
     uint32_t mergedColLen;
     uint64_t tileLength;
+    uint64_t vfTileLength;
 
     XxGluSingleTileOffsetParam offsetParam;
 

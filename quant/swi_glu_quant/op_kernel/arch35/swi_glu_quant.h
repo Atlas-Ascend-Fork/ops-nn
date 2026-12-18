@@ -16,6 +16,7 @@
 #define SWI_GLU_QUANT_H
 
 #include "swi_glu_quant_base.h"
+#include "swi_glu_quant_vf.hpp"
 
 namespace SwiGluQuantOpt {
 using namespace AscendC;
@@ -73,8 +74,8 @@ private:
         scale_Gm.SetGlobalBuffer((__gm__ float*)scale_gm, tilingData_.rowLen);
 
         // queue
-        pPipe->InitBuffer(inQueueA, BUFFER_NUM, tileLength * sizeof(inType));
-        pPipe->InitBuffer(inQueueB, BUFFER_NUM, tileLength * sizeof(inType));
+        pPipe->InitBuffer(inQueueA, BUFFER_NUM, vfTileLength * sizeof(inType));
+        pPipe->InitBuffer(inQueueB, BUFFER_NUM, vfTileLength * sizeof(inType));
         // todo
         pPipe->InitBuffer(outQueueY, BUFFER_NUM, outLen * sizeof(outType));
         pPipe->InitBuffer(scaleQueue, BUFFER_NUM, basicRowLen * sizeof(float));
@@ -228,37 +229,15 @@ private:
     __aicore__ inline void Compute(uint32_t offsetRow, uint32_t& smoothIndex)
     {
         LocalTensor<float> scaleLocal = scaleQueue.AllocTensor<float>();
-        LocalTensor<float> tmpALocal = sharedTempBuf.Get<float>();
         tmpYLocal = tempBufferY.Get<float>();
         LocalTensor<inType> aLocal = inQueueA.template DeQue<inType>();
-
-        if constexpr (sizeof(inType) == sizeof(float)) {
-            DataCopy(tmpALocal, aLocal, tileLength);
-        } else {
-            Cast(tmpALocal, aLocal, RoundMode::CAST_NONE, tileLength);
-        }
-
-        inQueueA.template FreeTensor(aLocal);
-        Muls(tmpYLocal, tmpALocal, static_cast<float>(-1.0), tileLength);
-        PipeBarrier<PIPE_V>();
-        Exp(tmpYLocal, tmpYLocal, tileLength);
-        PipeBarrier<PIPE_V>();
-        Adds(tmpYLocal, tmpYLocal, static_cast<float>(1.0), tileLength);
-        PipeBarrier<PIPE_V>();
-        Div(tmpYLocal, tmpALocal, tmpYLocal, tileLength);
-        PipeBarrier<PIPE_V>();
-
         LocalTensor<inType> bLocal = inQueueB.template DeQue<inType>();
-        LocalTensor<float> tmpBLocal = sharedTempBuf.Get<float>();
-        if constexpr (sizeof(inType) == sizeof(float)) {
-            DataCopy(tmpBLocal, bLocal, tileLength);
-        } else {
-            Cast(tmpBLocal, bLocal, RoundMode::CAST_NONE, tileLength);
-        }
-
-        inQueueB.template FreeTensor(bLocal);
-        // PipeBarrier<PIPE_V>();
-        Mul(tmpYLocal, tmpYLocal, tmpBLocal, tileLength);
+        auto* gateAddr = reinterpret_cast<__ubuf__ inType*>(aLocal.GetPhyAddr());
+        auto* upAddr = reinterpret_cast<__ubuf__ inType*>(bLocal.GetPhyAddr());
+        auto* tileFp32Addr = reinterpret_cast<__ubuf__ float*>(tmpYLocal.GetPhyAddr());
+        // Flat tile-level silu VF: silu(gate)*up in registers, no intermediate UB round-trips.
+        asc_vf_call<SwiGluQuantVf::SwiGluQuantMulVf<inType, float>>(tileFp32Addr, gateAddr, upAddr,
+                                                                    static_cast<uint32_t>(tileLength));
         PipeBarrier<PIPE_V>();
 
         /**  quant相关的计算  */
@@ -279,7 +258,7 @@ private:
         LocalTensor<int8_t> outLocal = outQueueY.AllocTensor<int8_t>();
         for (int32_t i = 0; i < basicRowLenCal; i++) {
             index = i * sizeHalfLen;
-            DataCopy(tempFp32, tmpYLocal[index], sizeHalfLen);
+            LocalTensor<float> row = tmpYLocal[index];
 
             realRowNum = offsetRow + i + 1;
             if (groupValue < realRowNum && smoothIndex != SMOOTH_INDEX_UPBOUND) {
@@ -293,11 +272,11 @@ private:
             }
 
             if (smoothIndex != SMOOTH_INDEX_UPBOUND) {
-                Mul(tempFp32, tempFp32, smoothLocal, basicColLen);
+                Mul(row, row, smoothLocal, basicColLen);
                 PipeBarrier<PIPE_V>();
             }
 
-            Abs(tmpLocal, tempFp32, basicColLen);
+            Abs(tmpLocal, row, basicColLen);
             PipeBarrier<PIPE_V>();
             ReduceMax(tmpLocal, tmpLocal, tmpLocal, basicColLen, false);
             PipeBarrier<PIPE_V>();
@@ -312,12 +291,14 @@ private:
             scaleLocal.SetValue(i, scale);
 
             // y_tmp * dynamic_scale
-            Muls(tempFp32, tempFp32, scale, basicColLen);
+            Muls(row, row, scale, basicColLen);
             PipeBarrier<PIPE_V>();
 
-            CastQuantOut(tempFp32, tempInt32, tempHalf, outLocal, i);
+            CastQuantOut(row, tempInt32, tempHalf, outLocal, i);
         }
         smoothQueue.FreeTensor(smoothLocal);
+        inQueueA.template FreeTensor(aLocal);
+        inQueueB.template FreeTensor(bLocal);
         outQueueY.template EnQue<int8_t>(outLocal);
         scaleQueue.EnQue<float>(scaleLocal);
     }
