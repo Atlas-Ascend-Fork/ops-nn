@@ -531,6 +531,9 @@ private:
                                    logitsGlobalUser[gmOffset]);
             SetFlag<HardEvent::MTE3_MTE2>(EVENT_ID0);
             WaitFlag<HardEvent::MTE3_MTE2>(EVENT_ID0);
+            // 下一轮 V 复用 buf1（CreateVecIndex）/buf2（ReduceMax），需等本轮 MTE3 读 buf1、V 读 buf2 完成
+            SetWaitFlag<HardEvent::MTE3_V>(HardEvent::MTE3_V);
+            SetWaitFlag<HardEvent::V_MTE2>(HardEvent::V_MTE2);
             indexOffset += countLen;
             gmOffset += innerCopyLen;
         }
@@ -664,6 +667,8 @@ private:
             SetFlag<HardEvent::MTE3_MTE2>(EVENT_ID0);
             WaitFlag<HardEvent::MTE3_MTE2>(EVENT_ID0);
         }
+        // 等待最后一块数据搬出完成，再由 SoftMaxFstCompute 复用 buf2。
+        SetWaitFlag<HardEvent::MTE3_V>(HardEvent::MTE3_V);
     }
 
     __aicore__ inline void SoftMaxFstCompute(uint32_t rowId, float rowMax, float* reduceSumMax, bool needCopyOut)
@@ -937,6 +942,8 @@ private:
             } else {
                 Sort32BlockNext(localValueCast, localIndex, countLen, localSortResult, kCount);
             }
+            // 下一轮 MTE2 会覆盖本轮 V（Cast/Sort）读的 buf3/buf0，需等 V 完成
+            SetWaitFlag<HardEvent::V_MTE2>(HardEvent::V_MTE2);
 
             gmOffset += innerCopyLen;
             indexOffset += countLen;
