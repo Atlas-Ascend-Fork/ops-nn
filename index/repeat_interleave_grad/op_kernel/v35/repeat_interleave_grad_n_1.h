@@ -46,12 +46,12 @@ private:
 
     int64_t repeatOffset_ = 0;
     int64_t cacheStride_ = 0;
-    IndexT lastRepeatCumsumVal_ = 0;
+    int64_t lastRepeatCumsumVal_ = 0;
     int64_t lastRepeatCount_ = 0;
     int64_t mInputOffset_ = 0;
     int64_t mOutputOffset_ = 0;
 
-    int32_t rCount_ = 0;
+    int64_t rCount_ = 0;
     int64_t bisectionPos_ = 0;
     int64_t cacheCount_ = 0;
     int64_t bisectionTail_ = 0;
@@ -216,7 +216,7 @@ private:
                 SingleRedeuceSum(inputDataOffset, outputDataOffset, r, mTailFactor);
             } else {
                 // 计算二分参数
-                rCount_ = ops::CeilDiv(static_cast<int32_t>(r), tiling_->rFactor);
+                rCount_ = ops::CeilDiv(static_cast<int64_t>(r), static_cast<int64_t>(tiling_->rFactor));
                 bisectionPos_ = __RIGUtil::FindNearestPower2(rCount_);
                 cacheCount_ = __RIGUtil::CalLog2(bisectionPos_) + 1;
                 bisectionTail_ = rCount_ - bisectionPos_;
@@ -238,11 +238,11 @@ private:
         } // 完成一个repeatFactor个repeat值的处理
     }
 
-    __aicore__ inline void BinaryRedeuceSum(int64_t inputDataOffset, int64_t outputDataOffset, int32_t dim0,
+    __aicore__ inline void BinaryRedeuceSum(int64_t inputDataOffset, int64_t outputDataOffset, int64_t dim0,
                                             int32_t dim1)
     {
         int32_t rMainFactor = tiling_->rFactor;
-        int32_t rTailFactor = dim0 - rMainFactor * (rCount_ - 1);
+        int32_t rTailFactor = static_cast<int32_t>(dim0 - static_cast<int64_t>(rMainFactor) * (rCount_ - 1));
         int64_t tailIndex = rCount_ - 1;
 
         int32_t dimR = rMainFactor;
