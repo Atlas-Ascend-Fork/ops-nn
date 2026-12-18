@@ -77,11 +77,6 @@ static ge::graphStatus CheckInputs(gert::TilingContext* context, ge::DataType* d
         const auto* desc = context->GetInputDesc(i);
         OP_CHECK_IF(shape == nullptr || desc == nullptr,
                     OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), INPUT_NAMES[i]), return ge::GRAPH_FAILED);
-        const auto format = desc->GetStorageFormat();
-        OP_CHECK_IF(format != ge::FORMAT_ND,
-                    OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), INPUT_NAMES[i],
-                                               Ops::Base::ToString(format).c_str(), "ND"),
-                    return ge::GRAPH_FAILED);
         if (i == IDX_VAR) {
             *dataType = desc->GetDataType();
         }
@@ -108,19 +103,13 @@ static ge::graphStatus CheckOutputs(gert::TilingContext* context, ge::DataType d
         if (output == nullptr || desc == nullptr) {
             return ReportTilingFailure(context->GetNodeName(), name + " shape or descriptor is nullptr");
         }
-        OP_CHECK_IF(desc->GetStorageFormat() != ge::FORMAT_ND,
-                    OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), name.c_str(),
-                                               Ops::Base::ToString(desc->GetStorageFormat()).c_str(), "ND"),
-                    return ge::GRAPH_FAILED);
         const auto* input = context->GetInputShape(i);
         const auto& inputStorage = input->GetStorageShape();
         const auto& outputStorage = output->GetStorageShape();
         // GE may normalize scalar storage from 0D to [1] while retaining its origin shape.
         const bool scalarAlias = IsScalarShape(inputStorage) && IsScalarShape(outputStorage) &&
                                  input->GetOriginShape() == output->GetOriginShape() &&
-                                 IsScalarShape(input->GetOriginShape()) &&
-                                 context->GetInputDesc(i)->GetOriginFormat() == ge::FORMAT_ND &&
-                                 desc->GetOriginFormat() == ge::FORMAT_ND;
+                                 IsScalarShape(input->GetOriginShape());
         OP_CHECK_IF(
             !ShapeEqual(inputStorage, outputStorage) && !scalarAlias,
             OP_LOGE_FOR_INVALID_SHAPE(context->GetNodeName(), name.c_str(), Ops::Base::ToString(outputStorage).c_str(),

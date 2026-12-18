@@ -449,26 +449,36 @@ TEST_F(InplaceApplyFtrlTilingValidation, RejectsInvalidStateAndScalarShapesOnce)
     }
 }
 
-TEST_F(InplaceApplyFtrlTilingValidation, RejectsDtypesFormatsAndLockingOnce)
+TEST_F(InplaceApplyFtrlTilingValidation, RejectsDtypesAndLockingOnce)
 {
     for (size_t i = 0; i < 8; ++i) {
         inputs[i].SetDataType(ge::DT_DOUBLE);
         auto badDtype = Build();
         Check(badDtype.GetContext(), "EZ0019");
         inputs[i].SetDataType(ge::DT_FLOAT);
-        inputs[i].SetStorageFormat(ge::FORMAT_NCHW);
-        auto badFormat = Build();
-        Check(badFormat.GetContext(), "EZ0017");
-        inputs[i].SetStorageFormat(ge::FORMAT_ND);
-    }
-    for (auto& output : outputs) {
-        output.SetStorageFormat(ge::FORMAT_NCHW);
-        auto holder = Build();
-        Check(holder.GetContext(), "EZ0017");
-        output.SetStorageFormat(ge::FORMAT_ND);
     }
     auto locking = Build(sizeof(InplaceApplyFtrlTilingData), true);
     Check(locking.GetContext(), "EZ0024");
+}
+
+TEST_F(InplaceApplyFtrlTilingValidation, AcceptsNonNdFormats)
+{
+    for (size_t i = 0; i < 8; ++i) {
+        inputs[i].SetOriginFormat(ge::FORMAT_NCHW);
+        inputs[i].SetStorageFormat(ge::FORMAT_NCHW);
+        auto holder = Build();
+        Check(holder.GetContext());
+        inputs[i].SetOriginFormat(ge::FORMAT_ND);
+        inputs[i].SetStorageFormat(ge::FORMAT_ND);
+    }
+    for (auto& output : outputs) {
+        output.SetOriginFormat(ge::FORMAT_NCHW);
+        output.SetStorageFormat(ge::FORMAT_NCHW);
+        auto holder = Build();
+        Check(holder.GetContext());
+        output.SetOriginFormat(ge::FORMAT_ND);
+        output.SetStorageFormat(ge::FORMAT_ND);
+    }
 }
 
 TEST_F(InplaceApplyFtrlTilingValidation, MissingShapesAndInternalStorageFailOnce)
@@ -505,6 +515,25 @@ TEST_F(InplaceApplyFtrlTilingValidation, AcceptsOnlyCanonicalScalarOutputStorage
     }
     auto badOrigin = Build();
     Check(badOrigin.GetContext(), "EZ0008");
+}
+
+TEST_F(InplaceApplyFtrlTilingValidation, AcceptsScalarOutputStorageAliasWithNonNdFormats)
+{
+    for (auto& input : inputs) {
+        SetTensor(input, {});
+        input.SetOriginFormat(ge::FORMAT_NCHW);
+        input.SetStorageFormat(ge::FORMAT_NCHW);
+    }
+    for (auto& output : outputs) {
+        SetTensor(output, {});
+        output.SetOriginFormat(ge::FORMAT_NCHW);
+        output.SetStorageFormat(ge::FORMAT_NCHW);
+    }
+    for (size_t i = 0; i < 4; ++i) {
+        inputs[i].MutableStorageShape() = gert::Shape{1};
+    }
+    auto holder = Build();
+    Check(holder.GetContext());
 }
 
 TEST_F(InplaceApplyFtrlTilingValidation, MissingOutputDescriptorsFailOnce)

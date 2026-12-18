@@ -145,7 +145,6 @@ $$
 - `lr`, `l1`, `l2`, and `lr_power` must be rank-0 scalars (0-d tensors; GE normalizes a 0-d tensor to the storage shape {1}, so a single-element tensor with the explicit shape {1} is also accepted), and their data types must be the same as that of `var`.
 - The eight input ports must use the same data type. Mixed dtypes are not supported, and only the three data types bfloat16, float16, and float32 are supported.
 - The tensor rank is in [0, 8].
-- Only the ND data format is supported (the tiling stage validates the format of all inputs and outputs, and a non-ND format is rejected).
 - `lr > 0`, `l1 ≥ 0`, `l2 ≥ 0`, and `lr_power ≤ 0`. The scalar hyperparameters are Tensor inputs whose data resides on the device side, and the host side cannot read their values. The caller must guarantee these value range constraints; when they are violated, the computation result is undefined.
 - Internal computation always uses fp32. bfloat16 and float16 inputs are first promoted to fp32 for computation and then written back in the original dtype.
 - `use_locking` currently supports only the default value false, and passing true causes an error in the tiling stage.

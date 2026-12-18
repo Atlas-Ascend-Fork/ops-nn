@@ -20,19 +20,21 @@ TEST(ApplyProximalGradientDescentErrorCodes, TilingReportsSpecificErrorOnce)
     ASSERT_NE(impl->tiling, nullptr);
     auto& manager = ErrorManager::GetInstance();
     ASSERT_EQ(manager.Init(), 0);
-    const char* codes[] = {"",       "EZ0019", "EZ0019", "EZ0018", "EZ0010", "EZ0010", "EZ0009", "EZ9999",
-                           "EZ9999", "EZ0019", "EZ0018", "EZ9999", "EZ0004", "EZ0009", "EZ9999"};
+    const char* codes[] = {"",       "EZ0019", "EZ0019", "",       "EZ0010", "EZ0010", "EZ0009", "EZ9999",
+                           "EZ9999", "EZ0019", "",       "EZ9999", "EZ0004", "EZ0009", "EZ9999"};
     for (int scenario = 0; scenario < 15; ++scenario) {
         SCOPED_TRACE(scenario);
         gert::StorageShape tensor = {{16}, {16}};
+        gert::StorageShape tensor4d = {{1, 1, 2, 3}, {1, 1, 2, 3}};
         gert::StorageShape scalar = {{1}, {1}};
         gert::StorageShape different = {{8}, {8}};
         gert::StorageShape invalidScalar = {{2}, {2}};
         gert::StorageShape overflowing = {{INT64_MAX}, {INT64_MAX}};
-        auto* state = scenario == 13 ? &overflowing : &tensor;
+        auto* state = scenario == 13 ? &overflowing : scenario == 3 ? &tensor4d : &tensor;
         auto* delta = scenario == 4 ? &different : state;
         auto* output = scenario == 5 ? &different : state;
         const auto dtype = scenario == 1 ? ge::DT_INT32 : ge::DT_FLOAT;
+        const auto format = scenario == 3 ? ge::FORMAT_NCHW : ge::FORMAT_ND;
         gert::TilingContextFaker builder;
         builder.SetOpType("ApplyProximalGradientDescent")
             .NodeIoNum(5, 1)
@@ -40,11 +42,10 @@ TEST(ApplyProximalGradientDescentErrorCodes, TilingReportsSpecificErrorOnce)
             .InputShapes({state, scenario == 6 ? &invalidScalar : &scalar, &scalar, &scalar, delta})
             .OutputShapes({output});
         for (size_t i = 0; i < 5; ++i) {
-            builder.NodeInputTd(i, scenario == 2 && i == 1 ? ge::DT_FLOAT16 : dtype,
-                                scenario == 3 && i == 1 ? ge::FORMAT_NCHW : ge::FORMAT_ND, ge::FORMAT_ND);
+            builder.NodeInputTd(i, scenario == 2 && i == 1 ? ge::DT_FLOAT16 : dtype, format, format);
         }
-        builder.NodeOutputTd(0, scenario == 9 ? ge::DT_FLOAT16 : dtype,
-                             scenario == 10 ? ge::FORMAT_NCHW : ge::FORMAT_ND, ge::FORMAT_ND);
+        builder.NodeOutputTd(0, scenario == 9 ? ge::DT_FLOAT16 : dtype, scenario == 10 ? ge::FORMAT_NCHW : format,
+                             scenario == 10 ? ge::FORMAT_NCHW : format);
         fe::PlatFormInfos platform;
         ASSERT_TRUE(platform.Init());
         std::map<std::string, std::string> soc{
@@ -70,7 +71,7 @@ TEST(ApplyProximalGradientDescentErrorCodes, TilingReportsSpecificErrorOnce)
         manager.GetRawErrorMessages();
         const auto status = impl->tiling(context);
         const auto errors = manager.GetRawErrorMessages();
-        if (scenario == 0) {
+        if (codes[scenario][0] == '\0') {
             EXPECT_EQ(status, ge::GRAPH_SUCCESS);
             EXPECT_TRUE(errors.empty());
         } else {

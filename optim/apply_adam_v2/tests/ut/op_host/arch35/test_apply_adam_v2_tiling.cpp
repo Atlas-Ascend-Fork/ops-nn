@@ -138,12 +138,18 @@ TEST_F(TestApplyAdamV2Tiling, tiling_large_float32_adam)
     DoTilingCase(inputShape, ge::DT_FLOAT, ge::FORMAT_ND, "adam");
 }
 
+TEST_F(TestApplyAdamV2Tiling, tiling_float32_adam_non_nd_format)
+{
+    std::initializer_list<int64_t> inputShape = {256, 16};
+    DoTilingCase(inputShape, ge::DT_FLOAT, ge::FORMAT_NCHW, "adam");
+}
+
 TEST_F(TestApplyAdamV2Tiling, validation_reports_specific_error_once)
 {
     auto& errors = ErrorManager::GetInstance();
     ASSERT_EQ(errors.Init(), 0);
-    const char* expectedCodes[] = {"EZ0019", "EZ0019", "EZ0017", "EZ0008", "EZ0009"};
-    for (size_t scenario = 0; scenario < 5; ++scenario) {
+    const char* expectedCodes[] = {"EZ0019", "EZ0019", "EZ0008", "EZ0009"};
+    for (size_t scenario = 0; scenario < 4; ++scenario) {
         SCOPED_TRACE(scenario);
         gert::StorageShape tensor = {{2, 3}, {2, 3}};
         gert::StorageShape scalar = {{1}, {1}};
@@ -153,9 +159,9 @@ TEST_F(TestApplyAdamV2Tiling, validation_reports_specific_error_once)
         for (size_t i : {0, 1, 2, 7}) {
             inputs[i] = &tensor;
         }
-        if (scenario == 3) {
+        if (scenario == 2) {
             inputs[1] = &different;
-        } else if (scenario == 4) {
+        } else if (scenario == 3) {
             inputs[3] = &invalidScalar;
         }
         uint64_t compileInfo = 0;
@@ -177,8 +183,7 @@ TEST_F(TestApplyAdamV2Tiling, validation_reports_specific_error_once)
             auto dtype = scenario == 0 && i == 0 ? ge::DT_INT32 :
                          scenario == 1 && i == 5 ? ge::DT_FLOAT16 :
                                                    ge::DT_FLOAT;
-            auto format = scenario == 2 && i == 5 ? ge::FORMAT_NCHW : ge::FORMAT_ND;
-            builder.NodeInputTd(i, dtype, format, format);
+            builder.NodeInputTd(i, dtype, ge::FORMAT_ND, ge::FORMAT_ND);
         }
         for (size_t i = 0; i < 3; ++i) {
             builder.NodeOutputTd(i, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
