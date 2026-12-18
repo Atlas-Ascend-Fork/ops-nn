@@ -75,11 +75,11 @@ static void DoTilingTest(ge::DataType varDtype, gert::StorageShape& varShape, ge
                       .NodeInputTd(1, varDtype, fmt, fmt)
                       .NodeInputTd(2, varDtype, fmt, fmt)
                       .NodeInputTd(3, varDtype, fmt, fmt)
-                      .NodeInputTd(4, varDtype, fmt, fmt)
-                      .NodeInputTd(5, varDtype, fmt, fmt)
-                      .NodeInputTd(6, varDtype, fmt, fmt)
-                      .NodeInputTd(7, varDtype, fmt, fmt)
-                      .NodeInputTd(8, varDtype, fmt, fmt)
+                      .NodeInputTd(4, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(5, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(6, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(7, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(8, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, outDtype, fmt, fmt)
                       .NodeOutputTd(1, outDtype, fmt, fmt)
                       .NodeOutputTd(2, outDtype, fmt, fmt)
@@ -179,11 +179,18 @@ TEST_F(InplaceApplyFtrlV2TilingTest, tiling_reject_use_locking_true)
     DoTilingTest(ge::DT_FLOAT, varShape, scalarShape, ge::GRAPH_FAILED, true);
 }
 
-TEST_F(InplaceApplyFtrlV2TilingTest, tiling_reject_non_nd_format)
+TEST_F(InplaceApplyFtrlV2TilingTest, tiling_nchw)
 {
-    gert::StorageShape varShape = {{8}, {8}};
-    gert::StorageShape scalarShape = {{1}, {1}};
-    DoTilingTest(ge::DT_FLOAT, varShape, scalarShape, ge::GRAPH_FAILED, false, ge::FORMAT_NCHW);
+    gert::StorageShape varShape = {{1, 2, 3, 4}, {1, 2, 3, 4}};
+    gert::StorageShape scalarShape = {{}, {}};
+    DoTilingTest(ge::DT_FLOAT, varShape, scalarShape, ge::GRAPH_SUCCESS, false, ge::FORMAT_NCHW);
+}
+
+TEST_F(InplaceApplyFtrlV2TilingTest, tiling_nhwc)
+{
+    gert::StorageShape varShape = {{1, 3, 4, 2}, {1, 3, 4, 2}};
+    gert::StorageShape scalarShape = {{}, {}};
+    DoTilingTest(ge::DT_FLOAT, varShape, scalarShape, ge::GRAPH_SUCCESS, false, ge::FORMAT_NHWC);
 }
 
 TEST_F(InplaceApplyFtrlV2TilingTest, tiling_reject_output_dtype_mismatch)
