@@ -101,7 +101,7 @@ aclnnStatus aclnnTransQuantParamV2(
         <td>scale (const aclTensor*)</td>
         <td>Input</td>
         <td>Quantization scale value, corresponding to <code>scale</code> in the formula.</td>
-        <td><ul><li>Empty tensors are not supported. NaN and Inf are not allowed.</li><li>Supports a one-dimensional shape (t,) or a two-dimensional shape (1,n), where t=1 or n. For two-dimensional shape restrictions in grouped scenarios, see <a href="#constraints">Constraints</a>.</li></ul></td>
+        <td><ul><li>Empty tensors are not supported. NaN and Inf are not allowed.</li><li>For shape constraints, see <a href="#constraints">Constraints</a>.</li></ul></td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>1-2</td>
@@ -125,12 +125,12 @@ aclnnStatus aclnnTransQuantParamV2(
         <td>UINT64, INT64</td>
         <td>ND</td>
         <td>1-2</td>
-        <td>√</td>
+        <td>×</td>
       </tr>
       <tr>
         <td>workspaceSize (uint64_t*)</td>
         <td>Output</td>
-        <td>Returns the workspace size to allocate on the device, in bytes.</td>
+        <td>Returns the size of the workspace to allocate on the device.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -140,7 +140,7 @@ aclnnStatus aclnnTransQuantParamV2(
       <tr>
         <td>executor (aclOpExecutor**)</td>
         <td>Output</td>
-        <td>Returns the op executor, which contains the computation process of the operator.</td>
+        <td>Returns the operator executor, which contains the computation steps.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -178,7 +178,7 @@ aclnnStatus aclnnTransQuantParamV2(
       <tr>
         <td>ACLNN_ERR_PARAM_INVALID</td>
         <td>161002</td>
-        <td><ul><li>The data type or format of scale, offset, or out is unsupported.</li><li>The shape of offset is neither (t,) nor (1, n), where t=1 or n. n matches the n dimension of x2 in matmul, or the n dimension of the right matrix (weight) in grouped matmul.</li><li>The shape of scale is not a supported one-dimensional shape (t,) or (g,), or a supported two-dimensional shape (1, n), (g, 1), or (g, n). Here, t=1 or n; n matches the n dimension of x2 in matmul, or the n dimension of the right matrix (weight) in grouped matmul; g matches the group count in grouped matmul, which is the size of groupListOptional.</li></ul></td>
+        <td><ul><li>The data type or format of scale, offset, or out is unsupported.</li><li>out is non-contiguous.</li><li>The shapes or element counts of scale and offset do not satisfy the <a href="#constraints">constraints</a>.</li></ul></td>
       </tr>
     </tbody>
   </table>
@@ -209,17 +209,17 @@ aclnnStatus aclnnTransQuantParamV2(
       <tr>
         <td>workspaceSize (uint64_t)</td>
         <td>Input</td>
-        <td>Workspace size to allocate on the Device, in bytes, obtained from the first-stage interface aclnnTransQuantParamV2GetWorkspaceSize.</td>
+        <td>Size of the workspace allocated on the device, as returned by aclnnTransQuantParamV2GetWorkspaceSize.</td>
       </tr>
       <tr>
         <td>executor (aclOpExecutor*)</td>
         <td>Input</td>
-        <td>Executor of the op, which contains the operator computation flow.</td>
+        <td>Operator executor that contains the computation steps.</td>
       </tr>
       <tr>
         <td>stream (const aclrtStream)</td>
         <td>Input</td>
-        <td>Stream that executes the tasks.</td>
+        <td>Specifies the stream for task execution.</td>
       </tr>
     </tbody>
   </table>
@@ -230,27 +230,26 @@ aclnnStatus aclnnTransQuantParamV2(
 
 ## Constraints
 
+- Deterministic computation: aclnnTransQuantParamV2 uses a deterministic implementation by default.
+- The element counts of `scale` and `offset` (if provided) must each be in `[1, UINT32_MAX]`.
+- If offset is omitted, out has the same shape as scale.
+- If offset is provided, use out only with non-grouped matmul operators.
+  - If scale and offset are both one-dimensional, out is one-dimensional and its length is the larger of the two input lengths. If both lengths exceed 1, they must be equal.
+  - If scale and offset are both two-dimensional, out has shape (1, n), matching the broadcast result.
+  - Use the same number of dimensions for scale and offset where possible. Avoid mixing (n,) and (1, n).
+
 <!-- npu="950,A3,910b,310p" id7 -->
-- <term>Atlas inference products</term>, <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>: This API can be used together with matmul operators (such as [aclnnQuantMatmulV4](../../../matmul/quant_batch_matmul_v3/docs/aclnnQuantMatmulV4_en.md)).
+- <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>: When used with a non-grouped matmul operator such as [aclnnQuantMatmulV4](../../../matmul/quant_batch_matmul_v3/docs/aclnnQuantMatmulV4_en.md), scale, offset (if provided), and out support shapes (1,), (n,), and (1, n). Here, n is the number of columns of the right matrix x2 used in the multiplication.
 <!-- end id7 -->
 <!-- npu="A3,910b,310p" id8 -->
-- <term>Atlas inference products</term>, <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: This API does not support use with grouped matmul class operators (such as aclnnGroupedMatmulV4).
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>: This API cannot be used with grouped matmul operators such as aclnnGroupedMatmulV4.
 <!-- end id8 -->
 <!-- npu="950" id9 -->
-- <term>Ascend 950PR&950DT products</term>: grouped scenarios without offset also support scale with shape (g,n), where g and n are positive integers. The shape of out matches that of scale.
+- <term>Ascend 950PR&950DT products</term>: If scale has shape (n,) and offset has shape (1, n) or (1, 1), out can be a contiguous tensor of shape (n,) or (1, n).
 <!-- end id9 -->
-- The shapes of scale, offset, and out are described as follows:
-  - When there is no offset, the out shape is the same as the scale shape.
-    - If out is used as the input of a matmul operator (such as [aclnnQuantMatmulV4](../../../matmul/quant_batch_matmul_v3/docs/aclnnQuantMatmulV4_en.md)), its shape can be 1D (1,), (n,), or 2D (1, n). n must be the same as the shape n of the right matrix in the matmul computation (corresponding parameter x2).
-    <!-- npu="950" id10 -->
-    - If out is used as a grouped matmul class operator input (such as aclnnGroupedMatmulV4), it is only used when the grouping mode is m-axis grouping (corresponding parameter groupType is 0). Its shape supports 1D (g,) or 2D (g, 1), (g, n), where n is consistent with the shape n of the right matrix (corresponding parameter x2) in the grouped matmul computation, and g is consistent with the number of groups (corresponding parameter groupListOptional's shape size) in the grouped matmul computation.
-    <!-- end id10 -->
-  - If offset exists, it can only be used as the input of a matmul operator (such as [aclnnQuantMatmulV4](../../../matmul/quant_batch_matmul_v3/docs/aclnnQuantMatmulV4_en.md)):
-    - The shapes of offset, scale, and out support 1D (1,), (n,) or 2D (1, n), where n is consistent with the shape n of the right matrix (corresponding parameter x2) in the matmul computation.
-    - When scale and offset are both one-dimensional, out is one-dimensional and its element count is the maximum of their element counts. If both input element counts exceed 1, they must be equal.
-    - When scale and offset are both two-dimensional, out has shape (1,n), matching the broadcast result. Use the same number of dimensions for scale and offset where possible, avoiding mixed (n,) and (1,n) shapes.
-- Deterministic computation:
-  - aclnnTransQuantParamV2 defaults to a deterministic implementation.
+<!-- npu="950" id10 -->
+- <term>Ascend 950PR&950DT products</term>: When using this API with a grouped matmul operator such as aclnnGroupedMatmulV4, omit offset. Only grouping along the M axis (groupType = 0) is supported. The supported shapes for scale and out are (g,), (g, 1), and (g, n). Here, g is the number of groups (the length of groupListOptional), and n is the number of columns of the right matrix x2 used in the multiplication. Both g and n must be positive integers.
+<!-- end id10 -->
 
 ## Example
 

@@ -65,6 +65,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - scale and any provided offset must be nonempty tensors containing no NaN or Inf.
+- The element counts of scale and any supplied offset must each be in `[1, UINT32_MAX]`.
 - When round_mode=1, subnormal scale values are treated as zeros with their signs preserved.
 - When used with matrix multiplication operators, scale and any provided offset support shapes `(1,)`, `(n,)`, or `(1, n)`, where n is the number of columns of the right matrix used in the multiplication. This operator can be used with operators such as [QuantBatchMatmulV3](../../matmul/quant_batch_matmul_v3/README_en.md).
 - Output shape inference:

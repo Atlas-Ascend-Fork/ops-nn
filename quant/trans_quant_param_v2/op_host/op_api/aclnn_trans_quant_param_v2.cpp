@@ -23,6 +23,7 @@
 #include "aclnn_trans_quant_param_v2.h"
 #include "aclnnInner_trans_quant_param_v2.h"
 #include "log/log.h"
+#include "../trans_quant_param_v2_shape_utils.h"
 
 using namespace op;
 
@@ -98,6 +99,12 @@ static inline bool CheckShape(const aclTensor* scale, const aclTensor* offset, i
             return false;
         }
     }
+    uint32_t scaleLength = 0;
+    OP_CHECK(Ops::NN::TransQuantParamV2::GetCheckedElementCount(scale->GetViewShape(), scaleLength),
+             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON("aclnnTransQuantParamV2", "scale",
+                                                   op::ToString(scale->GetViewShape()).GetString(),
+                                                   "the element count must be in [1, UINT32_MAX]"),
+             return false);
     if (offset != nullptr) {
         bool isOffsetVaild = (offset->GetViewShape().GetDimNum() == 1 && offset->GetViewShape().GetDim(0) > 0) ||
                              (offset->GetViewShape().GetDimNum() == 2 && offset->GetViewShape().GetDim(0) == 1 &&
@@ -108,6 +115,12 @@ static inline bool CheckShape(const aclTensor* scale, const aclTensor* offset, i
                                                   "shape of offset only supports (n,) and (1,n)");
             return false;
         }
+        uint32_t offsetLength = 0;
+        OP_CHECK(Ops::NN::TransQuantParamV2::GetCheckedElementCount(offset->GetViewShape(), offsetLength),
+                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON("aclnnTransQuantParamV2", "offset",
+                                                       op::ToString(offset->GetViewShape()).GetString(),
+                                                       "the element count must be in [1, UINT32_MAX]"),
+                 return false);
         if (offset->GetViewShape().GetDimNum() == 1) {
             int64_t scaleDimValue = scale->GetViewShape().GetDim(0);
             int64_t offsetDimValue = offset->GetViewShape().GetDim(0);
@@ -150,6 +163,8 @@ static aclnnStatus CheckParams(const aclTensor* scale, const aclTensor* offset, 
     OP_CHECK(CheckShape(scale, offset, roundMode),
              OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "Check CheckShape(scale, offset, roundMode) failed in %s.",
                                     __func__),
+             return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(IsContiguous(out), OP_LOGE(ACLNN_ERR_PARAM_INVALID, "out must be a contiguous tensor."),
              return ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }

@@ -120,6 +120,9 @@ protected:
     ge::graphStatus CheckContext();
     bool AnalyzeDtype();
     bool AnalyzeInputs();
+    bool AnalyzeQuantInputs(int64_t mSize, int64_t nSize);
+    bool CheckInputK(int64_t x1Inner, int64_t x2Inner) const;
+    bool CheckSparseStorage(const gert::Shape& weightStorage, const gert::Shape& indexStorage) const;
     bool DoBasicTiling();
     bool CalcL0Tiling();
     bool CalcL1Tiling();

@@ -203,8 +203,10 @@ int aclnnSparse4to2QuantMatmulTest(int32_t deviceId, aclrtStream& stream)
     int64_t* indexDims = nullptr;
     uint64_t indexDimsNum = 0UL;
     aclIntArray* weightShapeArray = aclCreateIntArray(weightShape.data(), weightShape.size());
+    CHECK_RET(weightShapeArray != nullptr, LOG_PRINT("aclCreateIntArray failed.\n"); return 1);
     ret = aclnnTransSparse4to2Para(weightHostData.data(), weightShapeArray, &sparseWeightHostData, &sparseWeightDims,
                                    &sparseWeightDimsNum, &indexHostData, &indexDims, &indexDimsNum);
+    aclDestroyIntArray(weightShapeArray);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnTransSparse4to2Para failed. ERROR: %d\n", ret); return ret);
     std::unique_ptr<int8_t, decltype(&free)> sparseWeightHostDataPtr(sparseWeightHostData, free);
     std::unique_ptr<uint8_t, decltype(&free)> indexHostDataPtr(indexHostData, free);
@@ -245,7 +247,7 @@ int aclnnSparse4to2QuantMatmulTest(int32_t deviceId, aclrtStream& stream)
         CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
         workspaceAddrPtrTrans.reset(workspaceAddr);
     }
-    // 调用aclnnSparse4to2QuantMatmul第二段接口
+    // 调用aclnnSparse4to2QuantMatmulWeightNz第二段接口
     ret = aclnnSparse4to2QuantMatmulWeightNz(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSparse4to2QuantMatmulWeightNz failed. ERROR: %d\n", ret); return ret);
 

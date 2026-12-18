@@ -73,26 +73,98 @@ TEST_F(TestSparse4to2QuantMatmulInferShape, Sparse4to2QuantMatmul_WrongDimCase)
     ASSERT_EQ(infer_shape_func(context_holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
 
-TEST_F(TestSparse4to2QuantMatmulInferShape, Sparse4to2QuantMatmul_UknownDimCase)
+TEST_F(TestSparse4to2QuantMatmulInferShape, UnknownRankDefersKValidation)
 {
-    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("Sparse4to2QuantMatmul"), nullptr);
-    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("Sparse4to2QuantMatmul")->infer_shape;
-    ASSERT_NE(infer_shape_func, nullptr);
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("Sparse4to2QuantMatmul");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
 
-    gert::Shape x1 = {64, 512};
-    gert::Shape x2 = {-2};
-    gert::Shape outputShape = {-2};
-    int64_t dtype = static_cast<int64_t>(ge::DT_BF16);
-    auto context_holder = gert::InferShapeContextFaker()
-                              .NodeIoNum(2, 1)
-                              .IrInstanceNum({1, 1})
-                              .InputShapes({&x1, &x2})
-                              .OutputShapes({&outputShape})
-                              .NodeAttrs({{"dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(dtype)},
-                                          {"transpose_x1", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                                          {"transpose_x2", Ops::NN::AnyValue::CreateFrom<bool>(true)}})
-                              .Build();
-    ASSERT_EQ(infer_shape_func(context_holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
+    auto check = [&](gert::Shape x, gert::Shape weight) {
+        gert::Shape output = {0};
+        auto holder = gert::InferShapeContextFaker()
+                          .NodeIoNum(2, 1)
+                          .IrInstanceNum({1, 1})
+                          .InputShapes({&x, &weight})
+                          .OutputShapes({&output})
+                          .Build();
+        auto* context = holder.GetContext<gert::InferShapeContext>();
+        ASSERT_NE(context, nullptr);
+        ASSERT_EQ(impl->infer_shape(context), ge::GRAPH_SUCCESS);
+        ASSERT_NE(context->GetOutputShape(0), nullptr);
+        EXPECT_EQ(*context->GetOutputShape(0), gert::Shape({-2}));
+    };
+    check({64, 65535}, {-2});
+    check({64, 65536}, {-2});
+    check({-2}, {256, 32768});
+    check({-2}, {256, 32772});
+    check({-2}, {256});
+}
+
+TEST_F(TestSparse4to2QuantMatmulInferShape, UnknownKPreservesOuterDimensions)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("Sparse4to2QuantMatmul");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    const int64_t cases[][4] = {{64, -1, 256, -1}, {64, -1, 256, 256}, {64, 512, 256, -1},
+                                {-1, -1, 256, -1}, {64, -1, -1, 256},  {-1, -1, -1, -1}};
+    for (const auto& dims : cases) {
+        SCOPED_TRACE(testing::Message() << "x=[" << dims[0] << "," << dims[1] << "], weight=[" << dims[2] << ","
+                                        << dims[3] << "]");
+        gert::Shape x = {dims[0], dims[1]};
+        gert::Shape weight = {dims[2], dims[3]};
+        gert::Shape output = {0};
+        auto holder = gert::InferShapeContextFaker()
+                          .NodeIoNum(2, 1)
+                          .IrInstanceNum({1, 1})
+                          .InputShapes({&x, &weight})
+                          .OutputShapes({&output})
+                          .Build();
+        auto* context = holder.GetContext<gert::InferShapeContext>();
+        ASSERT_NE(context, nullptr);
+        ASSERT_EQ(impl->infer_shape(context), ge::GRAPH_SUCCESS);
+        const auto* inferredShape = context->GetOutputShape(0);
+        ASSERT_NE(inferredShape, nullptr);
+        ASSERT_EQ(inferredShape->GetDimNum(), 2);
+        EXPECT_EQ(inferredShape->GetDim(0), dims[0]);
+        EXPECT_EQ(inferredShape->GetDim(1), dims[2]);
+    }
+}
+
+TEST_F(TestSparse4to2QuantMatmulInferShape, KnownKStillRequiresAlignedMatch)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("Sparse4to2QuantMatmul");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    const int64_t cases[][3] = {{7, 4, true},
+                                {9, 8, true},
+                                {9, 4, false},
+                                {512, 128, false},
+                                {0, 0, false},
+                                {-8, -4, false},
+                                {65535, 32768, true},
+                                {65536, 32768, false},
+                                {65536, -1, true},
+                                {-1, 32768, true},
+                                {-1, 32772, true},
+                                {-1, 5, true},
+                                {2147483647LL, 1073741824LL, false},
+                                {2147483648LL, 1073741824LL, false},
+                                {9223372036854775807LL, 4, false},
+                                {-1, 2147483648LL, true}};
+    for (const auto& dims : cases) {
+        SCOPED_TRACE(testing::Message() << "k of x = " << dims[0] << ", k of sparseWeight = " << dims[1]);
+        gert::Shape x = {64, dims[0]};
+        gert::Shape weight = {256, dims[1]};
+        gert::Shape output = {0};
+        auto holder = gert::InferShapeContextFaker()
+                          .NodeIoNum(2, 1)
+                          .IrInstanceNum({1, 1})
+                          .InputShapes({&x, &weight})
+                          .OutputShapes({&output})
+                          .Build();
+        EXPECT_EQ(impl->infer_shape(holder.GetContext<gert::InferShapeContext>()),
+                  dims[2] ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED);
+    }
 }
 
 } // namespace ge

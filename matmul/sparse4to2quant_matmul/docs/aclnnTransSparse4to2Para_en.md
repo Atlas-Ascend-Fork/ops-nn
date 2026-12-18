@@ -32,7 +32,7 @@ The above is the product support range of the matching API [aclnnSparse4to2Quant
 
 ## Function
 
-- API function: Compress the 4-to-2 sparse weight `weight`, and generate `sparseWeight` and `index` in FRACTAL_NZ layout for use by [aclnnSparse4to2QuantMatmulWeightNz](aclnnSparse4to2QuantMatmulWeightNz.md).
+- API function: Compress the 4-to-2 sparse weight `weight` into a FRACTAL_NZ weight buffer (`sparseWeight`) and its corresponding index buffer (`index`) for [aclnnSparse4to2QuantMatmulWeightNz](aclnnSparse4to2QuantMatmulWeightNz_en.md).
 - Process: Along the k axis, every 4 elements of `weight` contain at least 2 zeros. After compression, each group keeps 2 elements. Every 8 elements generate 4 INT8 weights and 1 UINT8 index. When the tail has fewer than 8 elements, pad with zeros. The output is padded and stored according to StorageShape.
 
 ## Prototype
@@ -168,7 +168,7 @@ aclnnStatus aclnnTransSparse4to2Para(
 
   aclnnStatus: Return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
-  This API performs input parameter validation and reports an error in the following cases:
+  The following error codes indicate a parameter validation or host memory allocation failure.
 
   <table style="table-layout: fixed; width: 1000px"><colgroup>
   <col style="width: 300px">
@@ -192,6 +192,11 @@ aclnnStatus aclnnTransSparse4to2Para(
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
       <td>The size of shape is not 2, n or k is not greater than 0, the total number of elements before or after compression exceeds the int64_t range, or the grouped data of weight along the k axis does not satisfy that every 4 elements contain at least 2 zeros.</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>The API failed to allocate host memory for sparseWeight, index, sparseWeightDims, or indexDims.</td>
     </tr>
   </tbody></table>
 
@@ -246,8 +251,8 @@ The sample first compresses the weight on the Host side, then calls aclnnSparse4
       std::unique_ptr<void, aclError (*)(void*)> deviceAddr##Ptr(deviceAddr, aclrtFree);                  \
       CHECK_RET(ret == ACL_SUCCESS, return ret)
 
-  #define CREATE_SPARSE_TENSOR(hostData, weightShape, storageShape, deviceAddr, dataType, tensor)          \
-      ret = CreateSparseTensor(hostData, weightShape, storageShape, &deviceAddr, dataType, &tensor);       \
+  #define CREATE_SPARSE_TENSOR(hostData, weightShape, storageShape, deviceAddr, dataType, format, tensor)  \
+      ret = CreateSparseTensor(hostData, weightShape, storageShape, &deviceAddr, dataType, format, &tensor); \
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> tensor##Ptr(tensor, aclDestroyTensor); \
       std::unique_ptr<void, aclError (*)(void*)> deviceAddr##Ptr(deviceAddr, aclrtFree);                  \
       CHECK_RET(ret == ACL_SUCCESS, return ret)
@@ -276,7 +281,7 @@ The sample first compresses the weight on the Host side, then calls aclnnSparse4
   template <typename T>
   int CreateSparseTensor(
       const T* sparseWeightData, const std::vector<int64_t>& viewShape, const std::vector<int64_t>& storageShape,
-      void** deviceAddr, aclDataType dataType, aclTensor** tensor)
+      void** deviceAddr, aclDataType dataType, aclFormat format, aclTensor** tensor)
   {
       auto size = static_cast<uint64_t>(GetShapeSize(storageShape)) * sizeof(T);
 
@@ -295,8 +300,8 @@ The sample first compresses the weight on the Host side, then calls aclnnSparse4
 
       // Call aclCreateTensor to create an aclTensor.
       *tensor = aclCreateTensor(
-          viewShape.data(), viewShape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, storageShape.data(),
-          storageShape.size(), *deviceAddr);
+          viewShape.data(), viewShape.size(), dataType, strides.data(), 0, format,
+          storageShape.data(), storageShape.size(), *deviceAddr);
       return 0;
   }
 
@@ -427,10 +432,12 @@ The sample first compresses the weight on the Host side, then calls aclnnSparse4
       auto sparseWeightStorageShape = GenStorageShape(sparseWeightDims, sparseWeightDimsNum);
       CREATE_SPARSE_TENSOR(
           sparseWeightHostData, weightShape, sparseWeightStorageShape, sparseWeightDeviceAddr, aclDataType::ACL_INT8,
-          sparseWeight);
+          aclFormat::ACL_FORMAT_FRACTAL_NZ, sparseWeight);
 
       auto indexStorageShape = GenStorageShape(indexDims, indexDimsNum);
-      CREATE_SPARSE_TENSOR(indexHostData, indexShape, indexStorageShape, indexDeviceAddr, aclDataType::ACL_UINT8, index);
+      CREATE_SPARSE_TENSOR(
+          indexHostData, indexShape, indexStorageShape, indexDeviceAddr, aclDataType::ACL_UINT8,
+          aclFormat::ACL_FORMAT_ND, index);
       CREATE_TENSOR(biasHostData, biasShape, biasDeviceAddr, aclDataType::ACL_BF16, bias);
       CREATE_TENSOR(xScaleHostData, xScaleShape, xScaleDeviceAddr, aclDataType::ACL_FLOAT, xScale);
       CREATE_TENSOR(weightScaleHostData, weightScaleShape, weightScaleDeviceAddr, aclDataType::ACL_FLOAT, weightScale);

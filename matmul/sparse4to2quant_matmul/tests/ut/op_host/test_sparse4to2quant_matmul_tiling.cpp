@@ -12,6 +12,7 @@
 #include <stdlib.h>
 
 #include <mutex>
+#include <optional>
 #include <iostream>
 #include <fstream>
 #include <thread>
@@ -40,8 +41,12 @@ using namespace optiling;
 class Sparse4to2QuantMatmulTilingTestParam {
 public:
     void Prepare(Sparse4to2QuantMatmulCompileInfo& compileInfo) const;
-    void InvokeTilingFunc(Sparse4to2QuantMatmulCompileInfo& compileInfo) const;
+    void InvokeTilingFunc(Sparse4to2QuantMatmulCompileInfo& compileInfo, const gert::Shape* xScaleOverride = nullptr,
+                          const gert::Shape* weightScaleOverride = nullptr, const gert::Shape* biasOverride = nullptr,
+                          const gert::Shape* indexOverride = nullptr) const;
     void Test() const;
+    void InitMatrixShapes(gert::StorageShape& x, gert::StorageShape& weight, gert::StorageShape& index,
+                          gert::StorageShape& output) const;
     std::string socVersion;
     std::string caseName;
     std::string kernelUtDir;
@@ -63,8 +68,10 @@ public:
     ge::DataType sparseWeightScaleDtype;
     ge::DataType biasDtype;
     ge::DataType yDtype;
-    std::string x1Format;
-    std::string x2Format;
+    ge::Format x1Format;
+    ge::Format x2Format;
+    std::optional<gert::Shape> weightStorage;
+    std::optional<gert::StorageShape> outputOverride;
 
     // output
     bool result; // false means tiling fail
@@ -195,6 +202,7 @@ static std::vector<Sparse4to2QuantMatmulTilingTestParam> GetParams(const std::st
         return params;
     }
 
+    const map<string, ge::Format> formatMap = {{"ND", ge::FORMAT_ND}, {"FRACTAL_NZ", ge::FORMAT_FRACTAL_NZ}};
     map<string, ge::DataType> dtypeMap = {
         {"FLOAT16", ge::DT_FLOAT16}, {"FLOAT", ge::DT_FLOAT},    {"BF16", ge::DT_BF16},   {"INT8", ge::DT_INT8},
         {"INT4", ge::DT_INT4},       {"UINT64", ge::DT_UINT64},  {"INT32", ge::DT_INT32}, {"INT64", ge::DT_INT64},
@@ -207,7 +215,7 @@ static std::vector<Sparse4to2QuantMatmulTilingTestParam> GetParams(const std::st
     while (std::getline(csvData, line)) {
         std::vector<std::string> testParam;
         SplitStr2Vec(line, ",", testParam);
-        if (testParam.size() < 27UL) {
+        if (testParam.size() < 28UL) {
             continue;
         }
 
@@ -239,13 +247,13 @@ static std::vector<Sparse4to2QuantMatmulTilingTestParam> GetParams(const std::st
 
         param.xDtype = dtypeMap[testParam[idx++]];
         param.sparseWeightDtype = dtypeMap[testParam[idx++]];
-        param.indexDtype = ge::DT_UINT8;
+        param.indexDtype = dtypeMap.at(testParam[idx++]);
         param.xScaleDtype = dtypeMap[testParam[idx++]];
         param.sparseWeightScaleDtype = dtypeMap[testParam[idx++]];
         param.biasDtype = dtypeMap[testParam[idx++]];
         param.yDtype = dtypeMap[testParam[idx++]];
-        param.x1Format = testParam[idx++];
-        param.x2Format = testParam[idx++];
+        param.x1Format = formatMap.at(testParam[idx++]);
+        param.x2Format = formatMap.at(testParam[idx++]);
 
         param.result = (strcasecmp(testParam[idx++].c_str(), "true") == 0);
         param.numBlocks = stol(testParam[idx++]);
@@ -258,6 +266,25 @@ static std::vector<Sparse4to2QuantMatmulTilingTestParam> GetParams(const std::st
     return params;
 }
 
+void Sparse4to2QuantMatmulTilingTestParam::InitMatrixShapes(gert::StorageShape& x, gert::StorageShape& weight,
+                                                            gert::StorageShape& index, gert::StorageShape& output) const
+{
+    x.MutableOriginShape() = gert::Shape({m, k});
+    x.MutableOriginShape().SetDimNum(x1Dim);
+    x.MutableStorageShape() = x.GetOriginShape();
+    weight.MutableOriginShape() = gert::Shape({n, (k + 7) / 8 * 4});
+    weight.MutableStorageShape() = weightStorage.value_or(TransNd2Nz(weight.GetOriginShape()));
+    weight.MutableOriginShape().SetDimNum(x2Dim);
+    index.MutableOriginShape() = gert::Shape({n, (k + 7) / 8});
+    index.MutableStorageShape() = gert::Shape({(k + 63) / 64, (n + 15) / 16, 16, 8});
+    output.MutableOriginShape() = gert::Shape({m, n});
+    output.MutableOriginShape().SetDimNum(yDim);
+    output.MutableStorageShape() = output.GetOriginShape();
+    if (outputOverride) {
+        output = *outputOverride;
+    }
+}
+
 void Sparse4to2QuantMatmulTilingTestParam::Prepare(Sparse4to2QuantMatmulCompileInfo& compileInfo) const
 {
     gert::StorageShape xShape;
@@ -268,20 +295,13 @@ void Sparse4to2QuantMatmulTilingTestParam::Prepare(Sparse4to2QuantMatmulCompileI
     gert::StorageShape biasShape;
     gert::StorageShape outputShape;
 
-    xShape.MutableOriginShape() = gert::Shape({m, k});
-    sparseWeightShape.MutableOriginShape() = gert::Shape({n, k / 2});
-    indexShape.MutableOriginShape() = gert::Shape({(n + 63) / 64 * 64, (k + 15) / 16 * 16, 16, 8});
+    InitMatrixShapes(xShape, sparseWeightShape, indexShape, outputShape);
     xScaleShape.MutableStorageShape() = gert::Shape({m});
     sparseWeightscaleShape.MutableStorageShape() = gert::Shape({n});
     biasShape.MutableStorageShape() = gert::Shape({n});
-    outputShape.MutableOriginShape() = gert::Shape({m, n});
-
-    sparseWeightscaleShape.MutableOriginShape() = sparseWeightscaleShape.MutableStorageShape();
-    biasShape.MutableOriginShape() = biasShape.MutableStorageShape();
     xScaleShape.MutableOriginShape() = xScaleShape.MutableStorageShape();
     sparseWeightscaleShape.MutableOriginShape() = sparseWeightscaleShape.MutableStorageShape();
     biasShape.MutableOriginShape() = biasShape.MutableStorageShape();
-    outputShape.MutableStorageShape() = outputShape.MutableOriginShape();
 
     // platform info
     fe::PlatFormInfos platformInfo;
@@ -301,8 +321,8 @@ void Sparse4to2QuantMatmulTilingTestParam::Prepare(Sparse4to2QuantMatmulCompileI
                       .OutputShapes({&outputShape})
                       .CompileInfo(&compileInfo)
                       .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
-                      .NodeInputTd(0, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, sparseWeightDtype, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ)
+                      .NodeInputTd(0, xDtype, ge::FORMAT_ND, x1Format)
+                      .NodeInputTd(1, sparseWeightDtype, ge::FORMAT_ND, x2Format)
                       .NodeInputTd(2, indexDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(3, xScaleDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(4, sparseWeightScaleDtype, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -329,7 +349,11 @@ void Sparse4to2QuantMatmulTilingTestParam::Prepare(Sparse4to2QuantMatmulCompileI
     ASSERT_EQ(tilingParseFunc(kernelHold.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
 }
 
-void Sparse4to2QuantMatmulTilingTestParam::InvokeTilingFunc(Sparse4to2QuantMatmulCompileInfo& compileInfo) const
+void Sparse4to2QuantMatmulTilingTestParam::InvokeTilingFunc(Sparse4to2QuantMatmulCompileInfo& compileInfo,
+                                                            const gert::Shape* xScaleOverride,
+                                                            const gert::Shape* weightScaleOverride,
+                                                            const gert::Shape* biasOverride,
+                                                            const gert::Shape* indexOverride) const
 {
     gert::StorageShape xShape;
     gert::StorageShape sparseWeightShape;
@@ -339,24 +363,19 @@ void Sparse4to2QuantMatmulTilingTestParam::InvokeTilingFunc(Sparse4to2QuantMatmu
     gert::StorageShape biasShape;
     gert::StorageShape outputShape;
 
-    cout << "run case " << prefix << std::endl;
+    SCOPED_TRACE(socVersion + " " + caseName);
 
-    xShape.MutableOriginShape() = gert::Shape({m, k});
-    xShape.MutableOriginShape().SetDimNum(x1Dim);
-    sparseWeightShape.MutableOriginShape() = gert::Shape({n, k / 2});
-    sparseWeightShape.MutableOriginShape().SetDimNum(x2Dim);
-    indexShape.MutableOriginShape() = gert::Shape({(n + 63) / 64 * 64, (k + 15) / 16 * 16, 16, 8});
-    xScaleShape.MutableStorageShape() = gert::Shape({m});
-    sparseWeightscaleShape.MutableStorageShape() = gert::Shape({n});
-    biasShape.MutableStorageShape() = gert::Shape({n});
-    outputShape.MutableOriginShape() = gert::Shape({m, n});
-
-    sparseWeightscaleShape.MutableOriginShape() = sparseWeightscaleShape.MutableStorageShape();
-    biasShape.MutableOriginShape() = biasShape.MutableStorageShape();
+    InitMatrixShapes(xShape, sparseWeightShape, indexShape, outputShape);
+    if (indexOverride != nullptr) {
+        indexShape.MutableStorageShape() = *indexOverride;
+    }
+    xScaleShape.MutableStorageShape() = xScaleOverride != nullptr ? *xScaleOverride : gert::Shape({m});
+    sparseWeightscaleShape.MutableStorageShape() = weightScaleOverride != nullptr ? *weightScaleOverride :
+                                                                                    gert::Shape({n});
+    biasShape.MutableStorageShape() = biasOverride != nullptr ? *biasOverride : gert::Shape({n});
     xScaleShape.MutableOriginShape() = xScaleShape.MutableStorageShape();
     sparseWeightscaleShape.MutableOriginShape() = sparseWeightscaleShape.MutableStorageShape();
     biasShape.MutableOriginShape() = biasShape.MutableStorageShape();
-    outputShape.MutableStorageShape() = outputShape.MutableOriginShape();
 
     // platform info
     fe::PlatFormInfos platformInfo;
@@ -371,9 +390,9 @@ void Sparse4to2QuantMatmulTilingTestParam::InvokeTilingFunc(Sparse4to2QuantMatmu
     const bool hasXScale = xScaleDtype != ge::DT_UNDEFINED;
     const bool hasWeightScale = sparseWeightScaleDtype != ge::DT_UNDEFINED;
     gert::TilingContextFaker faker;
-    faker.IrInstanceNum({1, 1, 1, hasXScale, hasWeightScale, 1}, {1})
-        .NodeInputTd(0, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-        .NodeInputTd(1, sparseWeightDtype, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ)
+    faker.IrInstanceNum({1, 1, 1, hasXScale, hasWeightScale, biasFlag}, {1})
+        .NodeInputTd(0, xDtype, ge::FORMAT_ND, x1Format)
+        .NodeInputTd(1, sparseWeightDtype, ge::FORMAT_ND, x2Format)
         .NodeInputTd(2, indexDtype, ge::FORMAT_ND, ge::FORMAT_ND);
     std::vector<gert::StorageShape*> shapes{&xShape, &sparseWeightShape, &indexShape};
     if (hasXScale) {
@@ -384,9 +403,12 @@ void Sparse4to2QuantMatmulTilingTestParam::InvokeTilingFunc(Sparse4to2QuantMatmu
         faker.NodeInputTd(shapes.size(), sparseWeightScaleDtype, ge::FORMAT_ND, ge::FORMAT_ND);
         shapes.push_back(&sparseWeightscaleShape);
     }
-    faker.NodeInputTd(shapes.size(), biasDtype, ge::FORMAT_ND, ge::FORMAT_ND);
-    shapes.push_back(&biasShape);
+    if (biasFlag) {
+        faker.NodeInputTd(shapes.size(), biasDtype, ge::FORMAT_ND, ge::FORMAT_ND);
+        shapes.push_back(&biasShape);
+    }
     auto holder = faker.InputShapes(shapes)
+                      .OutputShapes({&outputShape})
                       .CompileInfo(&compileInfo)
                       .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
                       .NodeOutputTd(0, yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -403,6 +425,13 @@ void Sparse4to2QuantMatmulTilingTestParam::InvokeTilingFunc(Sparse4to2QuantMatmu
     ASSERT_NE(tilingFunc, nullptr);
     if (result) {
         ASSERT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+        const auto* data = reinterpret_cast<const SparseQmm::Sparse4to2QuantMatmulTilingData*>(
+            tilingContext->GetRawTilingData()->GetData());
+        EXPECT_EQ(data->matmulTiling.M, m);
+        EXPECT_EQ(data->matmulTiling.N, n);
+        EXPECT_EQ(data->params.xScaleDim, m);
+        EXPECT_EQ(data->params.weightScaleDim,
+                  weightScaleOverride != nullptr ? weightScaleOverride->GetShapeSize() : n);
         if (tilingStub) {
             return;
         }
@@ -422,7 +451,266 @@ void Sparse4to2QuantMatmulTilingTestParam::Test() const
 
 TEST_P(TestSparse4to2QuantMatmulTiling, generalTest) { GetParam().Test(); }
 
+TEST(Sparse4to2QuantMatmulTilingValidation, XScaleMustMatchRows)
+{
+    const auto params = GetParams("Ascend910B2");
+    ASSERT_FALSE(params.empty());
+    for (const auto* soc : {"Ascend910B2", "Ascend910_9391"}) {
+        auto param = params.front();
+        param.socVersion = soc;
+        param.result = false;
+        Sparse4to2QuantMatmulCompileInfo compileInfo{};
+        param.Prepare(compileInfo);
+        // The CSV fixes x_scale to {m}; these cases exercise invalid independent element counts.
+        for (const auto& shape : {gert::Shape({}), gert::Shape({0}), gert::Shape({-1}), gert::Shape({1}),
+                                  gert::Shape({param.m - 1}), gert::Shape({param.m + 1}), gert::Shape({1, param.m - 1}),
+                                  gert::Shape({param.m, 2}), gert::Shape({65536, 65536})}) {
+            SCOPED_TRACE(testing::Message()
+                         << soc << ", rank=" << shape.GetDimNum() << ", elements=" << shape.GetShapeSize());
+            param.InvokeTilingFunc(compileInfo, &shape);
+        }
+    }
+}
+
+TEST(Sparse4to2QuantMatmulTilingValidation, XScaleAcceptsOneValuePerRow)
+{
+    const auto params = GetParams("Ascend910B2");
+    ASSERT_FALSE(params.empty());
+    for (const auto* soc : {"Ascend910B2", "Ascend910_9391"}) {
+        auto param = params.front();
+        param.socVersion = soc;
+        param.result = true;
+        param.tilingStub = true;
+        Sparse4to2QuantMatmulCompileInfo compileInfo{};
+        param.Prepare(compileInfo);
+        for (int64_t rows : {1, 64}) {
+            SCOPED_TRACE(testing::Message() << soc << ", M=" << rows);
+            param.m = rows;
+            const gert::Shape shape({rows});
+            param.InvokeTilingFunc(compileInfo, &shape);
+        }
+    }
+}
+
+TEST(Sparse4to2QuantMatmulTilingValidation, WeightScaleAndBiasMustMatchColumns)
+{
+    const auto params = GetParams("Ascend910B2");
+    ASSERT_FALSE(params.empty());
+    for (const auto* soc : {"Ascend910B2", "Ascend910_9391"}) {
+        auto param = params.front();
+        param.socVersion = soc;
+        param.result = false;
+        Sparse4to2QuantMatmulCompileInfo compileInfo{};
+        param.Prepare(compileInfo);
+        for (const auto& shape :
+             {gert::Shape({0}), gert::Shape({-1}), gert::Shape({param.n - 1}), gert::Shape({param.n + 1}),
+              gert::Shape({1, param.n - 1}), gert::Shape({param.n, 2}), gert::Shape({65536, 65536})}) {
+            SCOPED_TRACE(testing::Message()
+                         << soc << ", rank=" << shape.GetDimNum() << ", elements=" << shape.GetShapeSize());
+            param.InvokeTilingFunc(compileInfo, nullptr, &shape);
+            param.InvokeTilingFunc(compileInfo, nullptr, nullptr, &shape);
+        }
+        const gert::Shape scalar({1});
+        param.InvokeTilingFunc(compileInfo, nullptr, nullptr, &scalar);
+    }
+}
+
+TEST(Sparse4to2QuantMatmulTilingValidation, ScalarWeightScaleAndAbsentBiasRemainValid)
+{
+    const auto params = GetParams("Ascend910B2");
+    ASSERT_FALSE(params.empty());
+    for (const auto* soc : {"Ascend910B2", "Ascend910_9391"}) {
+        auto param = params.front();
+        param.socVersion = soc;
+        param.result = true;
+        param.tilingStub = true;
+        Sparse4to2QuantMatmulCompileInfo compileInfo{};
+        param.Prepare(compileInfo);
+        const gert::Shape scalar({1});
+        for (bool hasBias : {false, true}) {
+            SCOPED_TRACE(testing::Message() << soc << ", bias=" << hasBias);
+            param.biasFlag = hasBias;
+            param.InvokeTilingFunc(compileInfo, nullptr, &scalar);
+            param.InvokeTilingFunc(compileInfo);
+        }
+    }
+}
+
+TEST(Sparse4to2QuantMatmulTilingValidation, SingletonDimensionsPreserveVectorInputs)
+{
+    const auto params = GetParams("Ascend910B2");
+    ASSERT_FALSE(params.empty());
+    for (const auto* soc : {"Ascend910B2", "Ascend910_9391"}) {
+        auto param = params.front();
+        param.socVersion = soc;
+        param.result = true;
+        param.tilingStub = true;
+        Sparse4to2QuantMatmulCompileInfo compileInfo{};
+        param.Prepare(compileInfo);
+        for (bool scalarWeight : {false, true}) {
+            const gert::Shape weightScale({scalarWeight ? 1 : param.n, 1});
+            const gert::Shape bias({1, param.n});
+            for (const auto& xScale :
+                 {gert::Shape({param.m, 1}), gert::Shape({1, param.m}), gert::Shape({1, param.m, 1})}) {
+                SCOPED_TRACE(testing::Message()
+                             << soc << ", scalar weight=" << scalarWeight << ", x_scale rank=" << xScale.GetDimNum());
+                param.InvokeTilingFunc(compileInfo, &xScale, &weightScale, &bias);
+            }
+        }
+    }
+}
+
+TEST(Sparse4to2QuantMatmulTilingValidation, IndexStorageMustCoverPackedWeight)
+{
+    const auto params = GetParams("Ascend910B2");
+    ASSERT_FALSE(params.empty());
+    for (const auto* soc : {"Ascend910B2", "Ascend910_9391"}) {
+        auto param = params.front();
+        param.socVersion = soc;
+        param.tilingStub = true;
+        Sparse4to2QuantMatmulCompileInfo compileInfo{};
+        param.Prepare(compileInfo);
+        const int64_t requiredSize = ((param.k + 63) / 64) * ((param.n + 15) / 16) * 16 * 8;
+        for (int64_t size : {0L, 1L, requiredSize - 1, requiredSize, requiredSize + 128}) {
+            SCOPED_TRACE(testing::Message() << soc << ", index storage elements=" << size);
+            param.result = size >= requiredSize;
+            const gert::Shape storage({size});
+            param.InvokeTilingFunc(compileInfo, nullptr, nullptr, nullptr, &storage);
+        }
+    }
+}
+
+TEST(Sparse4to2QuantMatmulTilingValidation, WeightStorageIncludesNzPadding)
+{
+    const auto params = GetParams("Ascend910B2");
+    ASSERT_FALSE(params.empty());
+    for (const auto* soc : {"Ascend910B2", "Ascend910_9391"}) {
+        auto param = params.front();
+        param.socVersion = soc;
+        param.k = 65;
+        param.n = 17;
+        param.tilingStub = true;
+        Sparse4to2QuantMatmulCompileInfo compileInfo{};
+        param.Prepare(compileInfo);
+        constexpr int64_t required = 2 * 2 * 16 * 32;
+        for (int64_t size : {0L, 17L * 36, required - 1, required, required + 1}) {
+            SCOPED_TRACE(testing::Message() << soc << ", weight storage elements=" << size);
+            param.weightStorage = gert::Shape({size});
+            param.result = size >= required;
+            param.InvokeTilingFunc(compileInfo);
+        }
+        param.result = false;
+        param.weightStorage = gert::Shape({INT64_MAX, 2});
+        param.InvokeTilingFunc(compileInfo);
+    }
+}
+
+TEST(Sparse4to2QuantMatmulTilingValidation, OutputRequiresLogicalShapeAndSufficientStorage)
+{
+    const auto params = GetParams("Ascend910B2");
+    ASSERT_FALSE(params.empty());
+    for (const auto* soc : {"Ascend910B2", "Ascend910_9391"}) {
+        auto param = params.front();
+        param.socVersion = soc;
+        param.tilingStub = true;
+        Sparse4to2QuantMatmulCompileInfo compileInfo{};
+        param.Prepare(compileInfo);
+        const gert::Shape expected({param.m, param.n});
+        auto& output = param.outputOverride.emplace();
+        param.result = false;
+        output.MutableStorageShape() = expected;
+        for (const auto& wrong : {gert::Shape({param.n, param.m}), gert::Shape({param.m - 1, param.n}),
+                                  gert::Shape({param.m, param.n - 1})}) {
+            output.MutableOriginShape() = wrong;
+            param.InvokeTilingFunc(compileInfo);
+        }
+        output.MutableOriginShape() = expected;
+        for (const auto& storage :
+             {gert::Shape({param.m - 1, param.n}), gert::Shape({param.m, param.n - 1}), gert::Shape({INT64_MAX, 2})}) {
+            output.MutableStorageShape() = storage;
+            param.InvokeTilingFunc(compileInfo);
+        }
+        param.result = true;
+        for (const auto& storage : {gert::Shape({param.m * param.n}), gert::Shape({param.m + 1, param.n})}) {
+            output.MutableStorageShape() = storage;
+            param.InvokeTilingFunc(compileInfo);
+        }
+    }
+}
+
+TEST(Sparse4to2QuantMatmulTilingValidation, KDimensionsFitMatmulInterface)
+{
+    Sparse4to2QuantMatmulTiling tiling(nullptr);
+    tiling.inputParams_.opName = "Sparse4to2QuantMatmul";
+    tiling.inputParams_.mSize = 16;
+    tiling.inputParams_.nSize = 16;
+    const int64_t cases[][3] = {{7, 4, true},
+                                {64, 32, true},
+                                {513, 256, false},
+                                {65535, 32768, true},
+                                {65536, 32768, false},
+                                {2147483647LL, 1073741824LL, false},
+                                {0, 0, false},
+                                {-8, -4, false},
+                                {2147483648LL, 1073741824LL, false},
+                                {8, 2147483652LL, false}};
+    for (const auto& param : cases) {
+        SCOPED_TRACE(testing::Message() << param[0] << "," << param[1]);
+        tiling.inputParams_.kaSize = param[0];
+        tiling.inputParams_.kbSize = param[1];
+        EXPECT_EQ(tiling.CheckInputK(param[0], param[1]), static_cast<bool>(param[2]));
+    }
+}
+
+TEST(Sparse4to2QuantMatmulTilingFailure, MatmulInitializationFailureIsReturned)
+{
+    for (const auto* soc : {"Ascend910B2", "Ascend910_9391"}) {
+        SCOPED_TRACE(soc);
+        const auto params = GetParams(soc);
+        ASSERT_FALSE(params.empty());
+        Sparse4to2QuantMatmulCompileInfo compileInfo{};
+        params.front().Prepare(compileInfo);
+        gert::StorageShape xShape{{16, 0}, {16, 0}};
+        gert::StorageShape weightShape{{16, 0}, {16, 0}};
+        gert::StorageShape outputShape{{16, 16}, {16, 16}};
+        auto rawTilingData = gert::TilingData::CreateCap(4096);
+        auto workspaceHolder = gert::ContinuousVector::Create<size_t>(1);
+        auto* workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+        fe::PlatFormInfos platformInfo;
+        platformInfo.Init();
+        auto holder = gert::TilingContextFaker()
+                          .NodeIoNum(2, 1)
+                          .IrInstanceNum({1, 1})
+                          .InputShapes({&xShape, &weightShape})
+                          .OutputShapes({&outputShape})
+                          .CompileInfo(&compileInfo)
+                          .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                          .NodeInputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ)
+                          .NodeOutputTd(0, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .TilingData(rawTilingData.get())
+                          .Workspace(workspace)
+                          .SetOpType("Sparse4to2QuantMatmul")
+                          .Build();
+        auto* context = holder.GetContext<gert::TilingContext>();
+        ASSERT_NE(context, nullptr);
+        Sparse4to2QuantMatmulTiling tiling(context);
+        tiling.compileInfo_ = compileInfo;
+        tiling.aicoreParams_.aicNum = compileInfo.aicNum;
+        tiling.aicoreParams_.ubSize = compileInfo.ubSize;
+        tiling.inputParams_.opName = "Sparse4to2QuantMatmul";
+        tiling.inputParams_.mSize = 16;
+        tiling.inputParams_.nSize = 16;
+        // Exercise the internal failure path that AnalyzeInputs normally rejects before DoOpTiling.
+        tiling.inputParams_.kaSize = 0;
+        matmul_tiling::MultiCoreMatmulTiling mm;
+        ASSERT_FALSE(tiling.InitTilingData(mm));
+        EXPECT_EQ(tiling.DoOpTiling(), ge::GRAPH_FAILED);
+    }
+}
+
 INSTANTIATE_TEST_CASE_P(QUANTMM910B, TestSparse4to2QuantMatmulTiling, testing::ValuesIn(GetParams("Ascend910B2")));
+INSTANTIATE_TEST_CASE_P(QUANTMM910_93, TestSparse4to2QuantMatmulTiling, testing::ValuesIn(GetParams("Ascend910_9391")));
 INSTANTIATE_TEST_CASE_P(QUANTMM910B4, TestSparse4to2QuantMatmulTiling, testing::ValuesIn(GetParams("Ascend910B4")));
 
 static void ThreadFunc(const Sparse4to2QuantMatmulTilingTestParam* params, size_t testcaseNum, size_t threadIdx,

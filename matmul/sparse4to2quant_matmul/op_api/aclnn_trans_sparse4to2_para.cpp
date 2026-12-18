@@ -10,6 +10,7 @@
 
 #include "aclnn_sparse4to2quant_matmul_weight_nz.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <limits>
 #include <map>
@@ -145,22 +146,13 @@ bool ProcessWeightBlock(std::vector<int8_t>& sparseWeightBlock, std::vector<int8
     return true;
 }
 
-bool SetOneBlockDense(const int8_t* weight, int8_t* sparseWeight, uint8_t* index, int32_t validWeightCount)
+bool SetOneBlockDense(const int8_t* weight, int8_t* sparseWeight, uint8_t* index, size_t validWeightCount)
 {
-    if (validWeightCount < 0) {
-        return true;
-    }
     uint8_t weightIndexBlock = 0;
-    std::vector<int8_t> sparseWeightBlock;
-    sparseWeightBlock.reserve(SPARSE_ATOMIC_SIZE); // 8个数为4选2的一组
+    std::vector<int8_t> sparseWeightBlock(SPARSE_ATOMIC_SIZE, 0);
+    std::copy_n(weight, validWeightCount, sparseWeightBlock.begin());
     std::vector<int8_t> compressedWeightBlock;
-    compressedWeightBlock.reserve(SPARSE_INDEX_MULTI); // 对应的压缩后的4个数
-    for (uint64_t i = 0; i < static_cast<uint64_t>(validWeightCount); i++) {
-        sparseWeightBlock.push_back(weight[i]);
-    }
-    for (uint64_t i = 0; i < SPARSE_ATOMIC_SIZE - validWeightCount; i++) {
-        sparseWeightBlock.push_back(0);
-    }
+    compressedWeightBlock.reserve(SPARSE_INDEX_MULTI);
     if (!ProcessWeightBlock(sparseWeightBlock, compressedWeightBlock, weightIndexBlock)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Failed to compress the weight block into the supported 2:4 sparsity format.");
         return false;
@@ -186,10 +178,14 @@ bool CalParseWeightAndIndex(const int8_t* weight, const aclIntArray* shape, int8
             }
             // weight中64个数对应sparseWeight一个C0, 8个数对应1个index
             for (int64_t k0Loop = 0; k0Loop < static_cast<int64_t>(INDEX_C0_SIZE); k0Loop++) {
-                int64_t kNdOffset = k1Loop * NZ_K0_INT8_SIZE * SPARSE_MULTI + k0Loop * SPARSE_ATOMIC_SIZE;
-                int32_t validWeightCount = kNdOffset + SPARSE_ATOMIC_SIZE >= static_cast<uint64_t>(kDimNdShape) ?
-                                               (kDimNdShape - kNdOffset) :
-                                               SPARSE_ATOMIC_SIZE;
+                const int64_t kNdOffset = k1Loop * NZ_K0_INT8_SIZE * SPARSE_MULTI +
+                                          k0Loop * static_cast<int64_t>(SPARSE_ATOMIC_SIZE);
+                if (kNdOffset >= kDimNdShape) {
+                    // Both outputs are zero-initialized. No input address exists for a padding-only group.
+                    break;
+                }
+                const size_t validWeightCount = std::min(SPARSE_ATOMIC_SIZE,
+                                                         static_cast<size_t>(kDimNdShape - kNdOffset));
                 int64_t ndOffset = nLoop * kDimNdShape + kNdOffset;
                 int64_t sparseWeightOffset = (k1Loop * nDimNzShape + nLoop) * NZ_K0_INT8_SIZE +
                                              k0Loop * SPARSE_INDEX_MULTI;

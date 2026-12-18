@@ -13,6 +13,7 @@
  * \brief
  */
 #include "trans_quant_param_v2_tiling.h"
+#include "trans_quant_param_v2_shape_utils.h"
 
 namespace optiling {
 
@@ -58,16 +59,27 @@ static ge::graphStatus TilingFunc(gert::TilingContext* context)
                                                          "the input shape of scale is missing in the tiling context; "
                                                          "check that the graph node provides all required inputs"),
                 return ge::GRAPH_FAILED);
-    uint32_t scaleLength = scaleShape->GetStorageShape().GetShapeSize();
+    uint32_t scaleLength = 0;
+    OP_TILING_CHECK(!Ops::NN::TransQuantParamV2::GetCheckedElementCount(scaleShape->GetStorageShape(), scaleLength),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "scale",
+                                                          Ops::Base::ToString(scaleShape->GetStorageShape()).c_str(),
+                                                          "the element count must be in [1, UINT32_MAX]"),
+                    return ge::GRAPH_FAILED);
     auto offsetShape = context->GetOptionalInputShape(1);
-    uint32_t offsetLength = (offsetShape == nullptr) ? 0 : offsetShape->GetStorageShape().GetShapeSize();
+    uint32_t offsetLength = 0;
+    OP_TILING_CHECK(offsetShape != nullptr && !Ops::NN::TransQuantParamV2::GetCheckedElementCount(
+                                                  offsetShape->GetStorageShape(), offsetLength),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "offset",
+                                                          Ops::Base::ToString(offsetShape->GetStorageShape()).c_str(),
+                                                          "the element count must be in [1, UINT32_MAX]"),
+                    return ge::GRAPH_FAILED);
     auto attrs = context->GetAttrs();
     OP_CHECK_IF(
         attrs == nullptr,
         ReportTilingStageError(context->GetNodeName(),
                                "GetShapeAttrsInfo: GetAttrs() returned null; check the TilingContext construction"),
         return ge::GRAPH_FAILED);
-    uint32_t roundMode = (attrs->GetInt(0) == nullptr) ? 0 : static_cast<uint32_t>(*(attrs->GetInt(0)));
+    const int64_t roundMode = (attrs->GetInt(0) == nullptr) ? 0 : *(attrs->GetInt(0));
     OP_TILING_CHECK(
         roundMode != 0 && roundMode != 1,
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "round_mode", std::to_string(roundMode).c_str(),
@@ -75,7 +87,7 @@ static ge::graphStatus TilingFunc(gert::TilingContext* context)
         return ge::GRAPH_FAILED);
     tiling.set_scaleLength(scaleLength);
     tiling.set_offsetLength(offsetLength);
-    tiling.set_roundMode(roundMode);
+    tiling.set_roundMode(static_cast<uint32_t>(roundMode));
     auto platformInfo = context->GetPlatformInfo();
     OP_CHECK_IF(
         platformInfo == nullptr,
@@ -85,15 +97,8 @@ static ge::graphStatus TilingFunc(gert::TilingContext* context)
         return ge::GRAPH_FAILED);
     bool supportL12btBf16 = false;
     GetChipFeature(*platformInfo, "AICoreintrinsicDtypeMap", "Intrinsic_data_move_l12bt", "bf16", supportL12btBf16);
-    auto scaleInputShape = context->GetInputShape(0);
-    OP_CHECK_IF(scaleInputShape == nullptr,
-                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "scale",
-                                                         "the input shape of scale is missing in the tiling context; "
-                                                         "check that the graph node provides all required inputs"),
-                return ge::GRAPH_FAILED);
-    auto scaleOriShape = scaleInputShape->GetOriginShape();
+    const auto& scaleOriShape = scaleShape->GetOriginShape();
     bool isScaleValid = (scaleOriShape.GetDimNum() == 1 && scaleOriShape.GetDim(0) > 0) ||
-                        // 2 is the dimension of scale dim, shape is (1, n) at this time
                         (scaleOriShape.GetDimNum() == 2 && scaleOriShape.GetDim(0) == 1 && scaleOriShape.GetDim(1) > 0);
     OP_TILING_CHECK(!supportL12btBf16 && !isScaleValid,
                     OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "scale",

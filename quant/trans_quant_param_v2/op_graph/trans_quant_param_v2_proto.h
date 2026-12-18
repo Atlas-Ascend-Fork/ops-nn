@@ -36,6 +36,7 @@ namespace ge {
 
 * @attention Constraints:
 * @li The passed scale, y cannot be a null pointer.
+* @li Each input must contain between 1 and UINT32_MAX elements.
 
 * - Atlas A2 products or
 * Atlas A3 products or Atlas inference products or
@@ -51,8 +52,8 @@ n),
 * - If y is used as grouped matmul input(e.g., GroupedMatmul), the shape support 1D (g,), or 2D(g, n), (g, 1),
 * where n is the same as that of the right matrix in the grouped matmul calculation, g is the same as that of
 * the number of group num(i.e., group_list parameter's shape). \n
-* @li When there is an offset, use it only as matmul input (e.g., QuantBatchMatmulV3): \n
-* The shape of scale, offet and y support 1D (t,), with t equal to 1 or n, or 2D(1, n), where n is the same as
+* @li When offset is provided, use y only as input to a matmul operator (e.g., QuantBatchMatmulV3). \n
+* The shape of scale, offset and y support 1D (t,), with t equal to 1 or n, or 2D(1, n), where n is the same as
 * that of the right matrix in the matmul calculation.
 */
 REG_OP(TransQuantParamV2)

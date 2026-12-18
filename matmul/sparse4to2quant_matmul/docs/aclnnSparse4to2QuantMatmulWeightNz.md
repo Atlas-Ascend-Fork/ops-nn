@@ -36,7 +36,7 @@
   out = (x @ sparseWeight) * sparseWeightScale * xScale + bias
   $$
 
-  其中，`@`表示根据index执行的稀疏矩阵乘法，结果的shape为（m，n）。sparseWeightScale按列缩放，xScale按行缩放。bias对应biasOptional，未传入时按0处理。
+  其中，`@`表示根据index执行的稀疏矩阵乘法，结果的shape为(m, n)。sparseWeightScale按列缩放，xScale按行缩放。bias对应biasOptional，未传入时按0处理。
 
 ## 函数原型
 
@@ -93,7 +93,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
         <td>x（const aclTensor*）</td>
         <td>输入</td>
         <td>矩阵乘运算中的左矩阵。</td>
-        <td><ul><li>仅支持2维输入，shape为（m，k），不支持空Tensor。</li><li>k不超过65535。</li><li>不支持通过转置stride表示的输入。</li></ul></td>
+        <td><ul><li>shape为(m, k)，不支持空Tensor。</li><li>x须连续，视图不得超出底层存储范围。</li></ul></td>
         <td>INT8</td>
         <td>ND</td>
         <td>2</td>
@@ -103,7 +103,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
         <td>sparseWeight（const aclTensor*）</td>
         <td>输入</td>
         <td>aclnnTransSparse4to2Para返回的稀疏权重。</td>
-        <td><ul><li>不支持空Tensor。ViewShape为（n，k_half），其中k_half=ceil（k / 8）* 8 / 2。</li><li>StorageShape为（ceil（k_half / 32），ceil（n / 16），16，32），由aclnnTransSparse4to2Para的sparseWeightDims和sparseWeightDimsNum返回。</li><li>数据须按FRACTAL_NZ布局存储。可按示例使用FRACTAL_NZ格式创建aclTensor，并设置上述ViewShape和StorageShape。接口不进行数据重排。</li></ul></td>
+        <td><ul><li>不支持空Tensor。ViewShape为(n, k_half)，其中k_half=ceil(k / 8) * 8 / 2。</li><li>二维视图须连续，偏移量须为0。列步长须为1，n大于1时行步长须为k_half。</li><li>StorageShape为(ceil(k_half / 32), ceil(n / 16), 16, 32)，由aclnnTransSparse4to2Para的sparseWeightDims和sparseWeightDimsNum返回。</li><li>创建sparseWeight的aclTensor时，格式须设为FRACTAL_NZ，并使用上述四维StorageShape。接口不进行数据重排。</li></ul></td>
         <td>INT8</td>
         <td>FRACTAL_NZ</td>
         <td>2</td>
@@ -113,7 +113,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
         <td>index（const aclTensor*）</td>
         <td>输入</td>
         <td>aclnnTransSparse4to2Para返回的稀疏权重索引。</td>
-        <td><ul><li>不支持空Tensor。ViewShape为（n，ceil（k / 8））。</li><li>StorageShape为（ceil（k_half / 32），ceil（n / 16），16，8），由aclnnTransSparse4to2Para的indexDims和indexDimsNum返回。</li><li>保持预处理接口返回的数据排列，Tensor须连续。</li></ul></td>
+        <td><ul><li>不支持空Tensor。ViewShape为(n, ceil(k / 8))。</li><li>StorageShape为(ceil(k_half / 32), ceil(n / 16), 16, 8)，由aclnnTransSparse4to2Para的indexDims和indexDimsNum返回。</li><li>保持预处理接口返回的数据排列，Tensor须连续，视图偏移量须为0。</li></ul></td>
         <td>UINT8</td>
         <td>ND</td>
         <td>2</td>
@@ -123,7 +123,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
         <td>xScale（const aclTensor*）</td>
         <td>输入</td>
         <td>x的逐行反量化缩放因子。</td>
-        <td><ul><li>不支持空指针或空Tensor。</li><li>shape为（m，）。</li></ul></td>
+        <td><ul><li>不支持空指针或空Tensor。</li><li>shape为(m,)，Tensor须连续，视图不得超出底层存储范围。</li></ul></td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>1</td>
@@ -133,7 +133,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
         <td>sparseWeightScale（const aclTensor*）</td>
         <td>输入</td>
         <td>sparseWeight的反量化缩放因子，对应输出的每一列。</td>
-        <td><ul><li>不支持空指针或空Tensor。</li><li>shape为（n，）。</li></ul></td>
+        <td><ul><li>不支持空指针或空Tensor。</li><li>shape为(n,)，Tensor须连续，视图不得超出底层存储范围。</li></ul></td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>1</td>
@@ -143,7 +143,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
         <td>biasOptional（const aclTensor*）</td>
         <td>可选输入</td>
         <td>偏置，对应公式中的bias。</td>
-        <td><ul><li>传入空指针时不添加偏置。</li><li>非空时shape为（n，），不支持空Tensor。</li></ul></td>
+        <td><ul><li>传入空指针时不添加偏置。</li><li>提供偏置时，Tensor须非空且连续，shape为(n,)，视图不得超出底层存储范围。</li></ul></td>
         <td>BFLOAT16</td>
         <td>ND</td>
         <td>1</td>
@@ -153,7 +153,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
         <td>out（aclTensor*）</td>
         <td>输出</td>
         <td>计算结果，对应公式中的out。</td>
-        <td><ul><li>shape为（m，n），不支持空Tensor。</li></ul></td>
+        <td><ul><li>shape为(m, n)，不支持空Tensor。</li><li>out须连续，视图不得超出底层存储范围。</li></ul></td>
         <td>BFLOAT16</td>
         <td>ND</td>
         <td>2</td>
@@ -162,7 +162,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
       <tr>
         <td>workspaceSize（uint64_t*）</td>
         <td>输出</td>
-        <td>返回需要在Device侧申请的workspace大小，单位为字节。</td>
+        <td>返回需要在Device侧申请的workspace大小。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -172,7 +172,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
       <tr>
         <td>executor（aclOpExecutor**）</td>
         <td>输出</td>
-        <td>返回op执行器，包含了算子计算流程。</td>
+        <td>返回算子执行器，包含了算子计算流程。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -195,8 +195,8 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
   </colgroup>
   <thead>
     <tr>
-      <th>返回值</th>
-      <th>错误码</th>
+      <th>返回码</th>
+      <th>码值</th>
       <th>描述</th>
     </tr>
   </thead>
@@ -204,36 +204,42 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的x、sparseWeight、index、xScale、sparseWeightScale或out任一为空指针。</td>
+      <td>传入的x、sparseWeight、index、xScale、sparseWeightScale、out、workspaceSize或executor任一为空指针。</td>
     </tr>
     <tr>
-      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="10">161002</td>
+      <td rowspan="12">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="12">161002</td>
       <td>输入或输出的数据类型不符合参数说明。</td>
     </tr>
     <tr>
-      <td>x、index、xScale、sparseWeightScale、out或非空的biasOptional的数据格式不是ND。</td>
+      <td>sparseWeight的存储格式不是FRACTAL_NZ，或x、index、xScale、sparseWeightScale、out、非空的biasOptional中任一Tensor的存储格式不是ND。</td>
     </tr>
     <tr>
       <td>x、sparseWeight、index或out的ViewShape不是2维，或xScale、sparseWeightScale及非空的biasOptional不是1维。</td>
     </tr>
     <tr>
-      <td>x的k维超过65535。</td>
+      <td>x的行数m或sparseWeight的行数n超过INT32_MAX，或x的列数k超过65535。</td>
     </tr>
     <tr>
       <td>x和sparseWeight的k维不匹配，或xScale、sparseWeightScale、biasOptional及out的shape不符合参数说明。</td>
     </tr>
     <tr>
-      <td>sparseWeight的StorageShape不符合参数说明。</td>
+      <td>sparseWeight的StorageShape不符合参数说明，或其二维视图不连续，或视图偏移量不为0。</td>
     </tr>
     <tr>
-      <td>index的ViewShape或StorageShape不符合参数说明，或index为非连续Tensor。</td>
+      <td>index的ViewShape或StorageShape不符合参数说明，或index为非连续Tensor，或其视图偏移量不为0。</td>
+    </tr>
+    <tr>
+      <td>xScale、sparseWeightScale或非空的biasOptional为非连续Tensor，或其视图超出底层存储范围。</td>
     </tr>
     <tr>
       <td>输入为空Tensor，即m、n、k任一为0。</td>
     </tr>
     <tr>
-      <td>x通过转置stride表示。</td>
+      <td>x为非连续Tensor（如行间有间隔、隔列切片或转置视图），或x的视图超出底层存储范围。</td>
+    </tr>
+    <tr>
+      <td>out为非连续Tensor（如行间有间隔或多行共享同一地址），或out的视图超出底层存储范围。</td>
     </tr>
     <tr>
       <td>当前运行平台不在支持范围内。</td>
@@ -269,7 +275,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
     <tr>
       <td>executor（aclOpExecutor*）</td>
       <td>输入</td>
-      <td>op执行器，包含了算子计算流程。</td>
+      <td>算子执行器，包含了算子计算流程。</td>
     </tr>
     <tr>
       <td>stream（aclrtStream）</td>
@@ -285,7 +291,9 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
 
 ## 约束说明
 
-- sparseWeight和index须对应同一份权重。按各自的StorageShape申请内存，并拷贝完整数据。
+- 逻辑维度`m`、`n`的取值范围为`[1, INT32_MAX]`，`k`的取值范围为`[1, 65535]`。
+- x、xScale、sparseWeightScale、非空的biasOptional和out允许使用偏移量非零的连续子视图。
+- sparseWeight和index须对应同一份权重。按各自的StorageShape申请内存，并拷贝包含补齐部分的完整数据。
 - 输入与输出的shape须满足参数表中的m、n、k对应关系，不支持Batch维度。
 - 确定性计算：
 
@@ -457,7 +465,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
       return storageShape;
   }
 
-  int aclnnSparse4to2QuantMatmulWeightNzTest(int32_t deviceId, aclrtStream& stream)
+  int aclnnSparse4to2QuantMatmulTest(int32_t deviceId, aclrtStream& stream)
   {
       auto ret = Init(deviceId, &stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
@@ -533,6 +541,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
       aclOpExecutor* executor;
       void* workspaceAddr = nullptr;
 
+      // 3. 调用CANN算子库API
       // 调用aclnnSparse4to2QuantMatmulWeightNz第一段接口
       ret = aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize(
           x, sparseWeight, index, xScale, weightScale, bias, out, &workspaceSize, &executor);
@@ -575,9 +584,9 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
       // 根据自己的实际device填写deviceId
       int32_t deviceId = 0;
       aclrtStream stream;
-      auto ret = aclnnSparse4to2QuantMatmulWeightNzTest(deviceId, stream);
+      auto ret = aclnnSparse4to2QuantMatmulTest(deviceId, stream);
       CHECK_FREE_RET(
-          ret == ACL_SUCCESS, LOG_PRINT("aclnnSparse4to2QuantMatmulWeightNzTest failed. ERROR: %d\n", ret); return ret);
+          ret == ACL_SUCCESS, LOG_PRINT("aclnnSparse4to2QuantMatmulTest failed. ERROR: %d\n", ret); return ret);
 
       Finalize(deviceId, stream);
       return 0;

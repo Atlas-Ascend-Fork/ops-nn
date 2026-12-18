@@ -41,7 +41,7 @@
      q_i=\operatorname{UINT64}\left(\operatorname{BitCast}_{\mathrm{UINT32}}(\mathrm{scaleArray}[i])\right)\mathbin{|}(1\ll46)
      $$
 
-  3. 若`offsetArray`为nullptr，不写入offset；否则，对$0\le i<\mathrm{offsetSize}$，先按`std::round`规则舍入到最近整数，中间值向远离0的方向舍入，例如0.5变为1、-0.5变为-1。舍入结果须可用32位有符号整数表示，再饱和到[-256,255]：
+  3. 若`offsetArray`为nullptr，不写入offset。否则，对$0\le i<\mathrm{offsetSize}$，`offsetArray[i]`的编码结果等价于按`std::round`规则舍入到最近整数，再将结果限制在[-256,255]范围内。中间值向远离0的方向舍入，例如0.5变为1、-0.5变为-1。
 
      $$
      o_i=\max\left(-256,\min\left(255,\operatorname{Round}_{\mathrm{away}}(\mathrm{offsetArray}[i])\right)\right)
@@ -124,7 +124,7 @@ aclnnStatus aclnnTransQuantParam(
         <td>offsetArray（const float*）</td>
         <td>可选输入</td>
         <td>指向待编码的offset数组，对应公式中的offsetArray。</td>
-        <td><ul><li>不使用时传入nullptr，并将offsetSize设为0，输出中的offset位域保持为0。</li><li>提供时须连续存放offsetSize个float元素；数值不能包含NaN或Inf，舍入结果须可用32位有符号整数表示。</li></ul></td>
+        <td><ul><li>不使用时传入nullptr，并将offsetSize设为0，输出中的offset位域保持为0。</li><li>提供时须连续存放offsetSize个float元素，数值不能包含NaN或Inf。取值范围见<a href="#约束说明">约束说明</a>。</li></ul></td>
         <td>FLOAT32</td>
         <td>-</td>
         <td>-</td>
@@ -186,12 +186,12 @@ aclnnStatus aclnnTransQuantParam(
       <tr>
         <td>ACLNN_ERR_PARAM_NULLPTR</td>
         <td>161001</td>
-        <td>quantParam或quantParamSize是空指针。</td>
+        <td>scaleArray、quantParam或quantParamSize是空指针。</td>
       </tr>
       <tr>
         <td>ACLNN_ERR_PARAM_INVALID</td>
         <td>161002</td>
-        <td><ul><li>scaleArray为空指针，或scaleSize为0。</li><li>offsetArray不为空指针，但offsetSize为0。</li><li>offsetArray为空指针，但offsetSize不为0。</li></ul></td>
+        <td><ul><li>scaleSize为0。</li><li>offsetArray不为空指针，但offsetSize为0。</li><li>offsetArray为空指针，但offsetSize不为0。</li><li>对齐后的输出字节数超出可表示范围。</li></ul></td>
       </tr>
       <tr>
         <td>ACLNN_ERR_INNER_NULLPTR</td>
@@ -208,6 +208,13 @@ aclnnStatus aclnnTransQuantParam(
 - 输出长度包含按16个元素对齐的补齐部分。例如，scaleSize与offsetSize均为3时，quantParamSize为16，前3个元素为编码结果，后13个元素为0；两者的最大值为1时，quantParamSize为1。
 - 返回的quantParam数组位于Host内存；后续接口若需要Device侧数据，须按该接口要求拷贝并构造输入。
 - 确定性计算：aclnnTransQuantParam默认确定性实现。
+
+<!-- npu="950" id7 -->
+- <term>Ascend 950PR&950DT系列产品</term>：接口先将`offsetArray`中的值限制在[-256,255]范围内，再舍入并转换为整数。
+<!-- end id7 -->
+<!-- npu="A3,910b" id8 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：`offsetArray`中的每个值舍入后须能用32位有符号整数表示。
+<!-- end id8 -->
 
 ## 调用示例
 

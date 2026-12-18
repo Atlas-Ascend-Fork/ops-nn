@@ -63,6 +63,7 @@
 ## 约束说明
 
 - scale及传入的offset不支持空Tensor，数据中不能包含NaN或Inf。
+- scale和传入的offset各自的元素数须在`[1, UINT32_MAX]`范围内。
 - round_mode=1时，scale的非规格化浮点数按保留符号的0处理。
 - 与矩阵乘算子配套使用时，scale及传入的offset支持形状`(1,)`、`(n,)`或`(1, n)`，n为矩阵乘右矩阵参与计算的列数。可与[QuantBatchMatmulV3](../../matmul/quant_batch_matmul_v3/README.md)等算子配套使用。
 - 输出形状推导：

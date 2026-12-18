@@ -9,6 +9,7 @@
  */
 #include "aclnn_trans_quant_param.h"
 
+#include <limits>
 #include <vector>
 
 #include "aclnn_kernels/common/op_error_check.h"
@@ -90,8 +91,16 @@ aclnnStatus aclnnTransQuantParam(const float* scaleArray, uint64_t scaleSize, co
     OP_CHECK(quantParamSize != nullptr, ReportNullPointerError(__func__, "quantParamSize"),
              return ACLNN_ERR_PARAM_NULLPTR);
 
+    constexpr uint64_t maxAlignedSize = (std::numeric_limits<size_t>::max() / sizeof(uint64_t) / ALIGN_NUM) * ALIGN_NUM;
+    const uint64_t outputSize = scaleSize > offsetSize ? scaleSize : offsetSize;
+    OP_CHECK(outputSize <= maxAlignedSize,
+             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnTransQuantParam", "scaleSize/offsetSize",
+                                                   std::to_string(outputSize).c_str(),
+                                                   "the aligned output byte count exceeds the addressable range"),
+             return ACLNN_ERR_PARAM_INVALID);
+
     // align
-    *quantParamSize = (scaleSize > offsetSize) ? scaleSize : offsetSize;
+    *quantParamSize = outputSize;
     if (*quantParamSize != 1) {
         auto remainder = *quantParamSize % ALIGN_NUM;
         if (remainder != 0) {

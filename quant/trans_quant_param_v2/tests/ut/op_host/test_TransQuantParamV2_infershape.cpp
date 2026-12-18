@@ -8,7 +8,6 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <gtest/gtest.h>
-#include <iostream>
 #include <vector>
 #include "ut_op_common.h"
 #include "infershape_test_util.h"
@@ -18,9 +17,32 @@
 
 class TransQuantParamV2Test : public testing::Test {
 protected:
-    static void SetUpTestCase() { std::cout << "TransQuantParamV2 test SetUp" << std::endl; }
+    static void SetUpTestSuite()
+    {
+        // IsDavidSupported caches the first lookup. Set the platform before any case can query it.
+        auto& manager = fe::PlatformInfoManager::Instance();
+        savedLegacy_ = manager.opti_compilation_info_;
+        savedOptions_ = manager.opti_compilation_infos_;
+        auto& platform = manager.platform_info_map_[SOC];
+        platform.soc_info.ai_core_cnt = 64;
+        platform.str_info.short_soc_version = "Ascend950";
+        fe::OptionalInfo options{};
+        options.soc_version = SOC;
+        manager.SetOptionalCompilationInfo(options);
+    }
 
-    static void TearDownTestCase() { std::cout << "TransQuantParamV2 test TearDown" << std::endl; }
+    static void TearDownTestSuite()
+    {
+        auto& manager = fe::PlatformInfoManager::Instance();
+        manager.opti_compilation_info_ = savedLegacy_;
+        manager.opti_compilation_infos_ = savedOptions_;
+        manager.platform_info_map_.erase(SOC);
+    }
+
+private:
+    static constexpr const char* SOC = "TransQuantParamV2Ascend950UT";
+    static inline fe::OptionalInfo savedLegacy_{};
+    static inline fe::OptionalInfos savedOptions_{};
 };
 
 TEST_F(TransQuantParamV2Test, trans_quant_paramV2_test_case_1)
@@ -40,7 +62,8 @@ TEST_F(TransQuantParamV2Test, trans_quant_paramV2_test_case_1)
 
     op.UpdateInputDesc("scale", tensor_scale);
     op.UpdateInputDesc("offset", tensor_offset);
-    EXPECT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(op.GetOutputDesc(0).GetShape().GetDims(), std::vector<int64_t>({1024}));
 }
 
 TEST_F(TransQuantParamV2Test, trans_quant_paramV2_test_case_2)
@@ -53,12 +76,8 @@ TEST_F(TransQuantParamV2Test, trans_quant_paramV2_test_case_2)
     tensor_scale.SetOriginShape(shape);
 
     op.UpdateInputDesc("scale", tensor_scale);
-    EXPECT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
-
-    auto output_y_desc = op.GetOutputDesc(0);
-    std::vector<int64_t> expected_y_shape = {1, 64};
-
-    EXPECT_EQ(output_y_desc.GetShape().GetDims(), expected_y_shape);
+    ASSERT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(op.GetOutputDesc(0).GetShape().GetDims(), std::vector<int64_t>({1, 64}));
 }
 
 TEST_F(TransQuantParamV2Test, trans_quant_paramV2_test_case_3)
@@ -78,47 +97,23 @@ TEST_F(TransQuantParamV2Test, trans_quant_paramV2_test_case_3)
 
     op.UpdateInputDesc("scale", tensor_scale);
     op.UpdateInputDesc("offset", tensor_offset);
-    EXPECT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(op.GetOutputDesc(0).GetShape().GetDims(), std::vector<int64_t>({1, 1024}));
 }
 
-TEST_F(TransQuantParamV2Test, ascend950_test_offset_greater_than_scale_1)
+TEST_F(TransQuantParamV2Test, ascend950_mixed_rank_output_shape)
 {
-    fe::PlatformInfo platformInfo;
-    fe::OptionalInfo optiCompilationInfo;
-    platformInfo.soc_info.ai_core_cnt = 64;
-    platformInfo.str_info.short_soc_version = "Ascend950";
-    optiCompilationInfo.soc_version = "Ascend950PR_9589";
-    fe::PlatformInfoManager::Instance().platform_info_map_["Ascend950PR_9589"] = platformInfo;
-    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
-
     ge::op::TransQuantParamV2 op;
-    ge::TensorDesc tensor_scale;
-    ge::Shape shape({1});
-    tensor_scale.SetDataType(ge::DT_FLOAT);
-    tensor_scale.SetShape(shape);
-    tensor_scale.SetOriginShape(shape);
-
-    ge::TensorDesc tensor_offset;
-    ge::Shape shape2({1, 1024});
-    tensor_offset.SetDataType(ge::DT_FLOAT);
-    tensor_offset.SetShape(shape2);
-    tensor_offset.SetOriginShape(shape2);
-
-    op.UpdateInputDesc("scale", tensor_scale);
-    op.UpdateInputDesc("offset", tensor_offset);
-    EXPECT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(op.UpdateInputDesc("scale", create_desc({8})), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(op.UpdateInputDesc("offset", create_desc({1, 8})), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(op.GetOutputDesc(0).GetShape().GetDims(), std::vector<int64_t>({1, 8}));
+    ASSERT_EQ(InferDataTypeTest(op), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(op.GetOutputDesc(0).GetDataType(), ge::DT_UINT64);
 }
 
 TEST_F(TransQuantParamV2Test, ascend950_test_offset_greater_than_scale_2)
 {
-    fe::PlatformInfo platformInfo;
-    fe::OptionalInfo optiCompilationInfo;
-    platformInfo.soc_info.ai_core_cnt = 64;
-    platformInfo.str_info.short_soc_version = "Ascend950";
-    optiCompilationInfo.soc_version = "Ascend950PR_9589";
-    fe::PlatformInfoManager::Instance().platform_info_map_["Ascend950PR_9589"] = platformInfo;
-    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
-
     ge::op::TransQuantParamV2 op;
     ge::TensorDesc tensor_scale;
     ge::Shape shape({1});
@@ -134,19 +129,12 @@ TEST_F(TransQuantParamV2Test, ascend950_test_offset_greater_than_scale_2)
 
     op.UpdateInputDesc("scale", tensor_scale);
     op.UpdateInputDesc("offset", tensor_offset);
-    EXPECT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(op.GetOutputDesc(0).GetShape().GetDims(), std::vector<int64_t>({64}));
 }
 
 TEST_F(TransQuantParamV2Test, ascend950_test_offset_less_than_scale_3)
 {
-    fe::PlatformInfo platformInfo;
-    fe::OptionalInfo optiCompilationInfo;
-    platformInfo.soc_info.ai_core_cnt = 64;
-    platformInfo.str_info.short_soc_version = "Ascend950";
-    optiCompilationInfo.soc_version = "Ascend950PR_9589";
-    fe::PlatformInfoManager::Instance().platform_info_map_["Ascend950PR_9589"] = platformInfo;
-    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
-
     ge::op::TransQuantParamV2 op;
     ge::TensorDesc tensor_scale;
     ge::Shape shape({64});
@@ -162,5 +150,6 @@ TEST_F(TransQuantParamV2Test, ascend950_test_offset_less_than_scale_3)
 
     op.UpdateInputDesc("scale", tensor_scale);
     op.UpdateInputDesc("offset", tensor_offset);
-    EXPECT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(InferShapeTest(op), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(op.GetOutputDesc(0).GetShape().GetDims(), std::vector<int64_t>({64}));
 }

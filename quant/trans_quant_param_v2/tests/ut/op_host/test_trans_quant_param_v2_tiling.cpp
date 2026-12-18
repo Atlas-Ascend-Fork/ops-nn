@@ -11,6 +11,7 @@
 #include <stdlib.h>
 
 #include <iostream>
+#include <limits>
 #include <thread>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -268,14 +269,16 @@ static const auto _inst_tqp2 = []() {
 }();
 
 // 错误码用例公共入口: 沿用原用例的 faker 搭建, 支持覆盖 round_mode、scale 原始形状与 tiling 容量
-static ge::graphStatus RunTqp2TilingCase(int64_t roundMode, const gert::Shape& scaleOriShape, size_t tilingCap)
+static ge::graphStatus RunTqp2TilingCase(int64_t roundMode, const gert::Shape& scaleOriShape, size_t tilingCap,
+                                         const gert::Shape& offsetOriShape = gert::Shape({8}), bool hasOffset = true,
+                                         bool supportGrouped = false, uint32_t* scaleLength = nullptr)
 {
     gert::StorageShape scaleShape;
     gert::StorageShape offsetShape;
     gert::StorageShape outputShape;
     scaleShape.MutableStorageShape() = scaleOriShape;
-    offsetShape.MutableStorageShape() = gert::Shape({8});
-    outputShape.MutableStorageShape() = gert::Shape({8});
+    offsetShape.MutableStorageShape() = offsetOriShape;
+    outputShape.MutableStorageShape() = scaleOriShape;
     scaleShape.MutableOriginShape() = scaleOriShape;
     offsetShape.MutableOriginShape() = offsetShape.MutableStorageShape();
     outputShape.MutableOriginShape() = outputShape.MutableStorageShape();
@@ -310,7 +313,7 @@ static ge::graphStatus RunTqp2TilingCase(int64_t roundMode, const gert::Shape& s
     auto holder = gert::TilingContextFaker()
                       .NodeIoNum(2, 1)
                       .IrInstanceNum({1, 1})
-                      .InputShapes({&scaleShape, &offsetShape})
+                      .InputShapes({&scaleShape, hasOffset ? &offsetShape : nullptr})
                       .OutputShapes({&outputShape})
                       .CompileInfo(&compileInfo)
                       .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
@@ -327,8 +330,15 @@ static ge::graphStatus RunTqp2TilingCase(int64_t roundMode, const gert::Shape& s
     tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
     tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
     tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    if (supportGrouped) {
+        intrinsics["Intrinsic_data_move_l12bt"] = "bf16";
+    }
     tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
-    return opImpl->tiling(tilingContext);
+    const auto status = opImpl->tiling(tilingContext);
+    if (status == ge::GRAPH_SUCCESS && scaleLength != nullptr) {
+        *scaleLength = *reinterpret_cast<const uint32_t*>(tilingContext->GetRawTilingData()->GetData());
+    }
+    return status;
 }
 
 TEST_F(TestTransQuantParamV2Tiling, err_round_mode_ez0026)
@@ -336,6 +346,27 @@ TEST_F(TestTransQuantParamV2Tiling, err_round_mode_ez0026)
     InitErrMgr();
     EXPECT_EQ(RunTqp2TilingCase(5, gert::Shape({8}), 4096), ge::GRAPH_FAILED);
     EXPECT_ERROR_CODE("EZ0026");
+}
+
+TEST_F(TestTransQuantParamV2Tiling, round_mode_int64_validation)
+{
+    const int64_t invalidModes[] = {-1,
+                                    2,
+                                    4294967295LL,
+                                    4294967296LL,
+                                    4294967297LL,
+                                    -4294967296LL,
+                                    -4294967295LL,
+                                    std::numeric_limits<int64_t>::min(),
+                                    std::numeric_limits<int64_t>::max()};
+    for (int64_t mode : invalidModes) {
+        SCOPED_TRACE(testing::Message() << "round_mode=" << mode);
+        EXPECT_EQ(RunTqp2TilingCase(mode, gert::Shape({8}), 4096), ge::GRAPH_FAILED);
+    }
+    for (int64_t mode : {0, 1}) {
+        SCOPED_TRACE(testing::Message() << "round_mode=" << mode);
+        EXPECT_EQ(RunTqp2TilingCase(mode, gert::Shape({8}), 4096), ge::GRAPH_SUCCESS);
+    }
 }
 
 TEST_F(TestTransQuantParamV2Tiling, err_scale_shape_invalid_ez0009)
@@ -352,4 +383,19 @@ TEST_F(TestTransQuantParamV2Tiling, err_tiling_capacity_ez9999)
     // tiling 数据 12 字节 > 容量 8 字节, 触发 tiling 框架契约检查, 内部状态失败走 OP_LOGE 自带的 EZ9999
     EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({8}), 8), ge::GRAPH_FAILED);
     EXPECT_ERROR_CODE("EZ9999");
+}
+
+TEST_F(TestTransQuantParamV2Tiling, element_count_boundaries)
+{
+    // Shape-only checks exercise the registered tiling function without allocating tensor data.
+    uint32_t length = 0;
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({4294967295LL}), 4096, {}, false, true, &length), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(length, UINT32_MAX);
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({65535, 65537}), 4096, {}, false, true, &length), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(length, UINT32_MAX);
+    for (const auto& shape : {gert::Shape({4294967296LL}), gert::Shape({1, 4294967297LL}), gert::Shape({65536, 65536}),
+                              gert::Shape({INT64_MAX, INT64_MAX}), gert::Shape({0}), gert::Shape({-1})}) {
+        EXPECT_EQ(RunTqp2TilingCase(0, shape, 4096, {}, false, true), ge::GRAPH_FAILED);
+    }
+    EXPECT_EQ(RunTqp2TilingCase(0, gert::Shape({1}), 4096, gert::Shape({4294967296LL}), true, true), ge::GRAPH_FAILED);
 }

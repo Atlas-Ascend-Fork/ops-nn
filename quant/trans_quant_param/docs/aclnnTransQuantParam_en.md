@@ -41,7 +41,7 @@
      q_i=\operatorname{UINT64}\left(\operatorname{BitCast}_{\mathrm{UINT32}}(\mathrm{scaleArray}[i])\right)\mathbin{|}(1\ll46)
      $$
 
-  3. If `offsetArray` is nullptr, do not write offset bits. Otherwise, for $0\le i<\mathrm{offsetSize}$, first round to the nearest integer using `std::round`, resolving ties away from zero; for example, 0.5 becomes 1 and -0.5 becomes -1. The rounded value must be representable as a 32-bit signed integer. Then saturate it to [-256,255]:
+  3. If `offsetArray` is nullptr, no offset bits are written. Otherwise, for $0\le i<\mathrm{offsetSize}$, the encoded offset is equivalent to rounding `offsetArray[i]` to the nearest integer using `std::round` and clamping the result to [-256,255]. Ties are rounded away from zero. For example, 0.5 becomes 1 and -0.5 becomes -1.
 
      $$
      o_i=\max\left(-256,\min\left(255,\operatorname{Round}_{\mathrm{away}}(\mathrm{offsetArray}[i])\right)\right)
@@ -124,7 +124,7 @@ aclnnStatus aclnnTransQuantParam(
         <td>offsetArray (const float*)</td>
         <td>Optional input</td>
         <td>Pointer to the offset array to encode, corresponding to offsetArray in the formula.</td>
-        <td><ul><li>If unused, pass nullptr and set offsetSize to 0. The offset bit field in the output remains 0.</li><li>If provided, it must contain offsetSize contiguous float elements. NaN and Inf are not allowed, and rounded values must be representable as 32-bit signed integers.</li></ul></td>
+        <td><ul><li>If unused, pass nullptr and set offsetSize to 0. The offset bit field in the output remains 0.</li><li>If provided, it must contain offsetSize contiguous float elements. NaN and Inf are not allowed. For value ranges, see <a href="#constraints">Constraints</a>.</li></ul></td>
         <td>FLOAT32</td>
         <td>-</td>
         <td>-</td>
@@ -186,12 +186,12 @@ aclnnStatus aclnnTransQuantParam(
       <tr>
         <td>ACLNN_ERR_PARAM_NULLPTR</td>
         <td>161001</td>
-        <td>quantParam or quantParamSize is a null pointer.</td>
+        <td>scaleArray, quantParam, or quantParamSize is a null pointer.</td>
       </tr>
       <tr>
         <td>ACLNN_ERR_PARAM_INVALID</td>
         <td>161002</td>
-        <td><ul><li>scaleArray is a null pointer, or scaleSize is 0.</li><li>offsetArray is not a null pointer, but offsetSize is 0.</li><li>offsetArray is a null pointer, but offsetSize is not 0.</li></ul></td>
+        <td><ul><li>scaleSize is 0.</li><li>offsetArray is not a null pointer, but offsetSize is 0.</li><li>offsetArray is a null pointer, but offsetSize is not 0.</li><li>The aligned output byte count exceeds the addressable range.</li></ul></td>
       </tr>
       <tr>
         <td>ACLNN_ERR_INNER_NULLPTR</td>
@@ -208,6 +208,13 @@ aclnnStatus aclnnTransQuantParam(
 - The output length includes padding to a multiple of 16 elements. For example, when scaleSize and offsetSize are both 3, quantParamSize is 16: the first 3 elements contain encoded results, and the last 13 elements are 0. When the maximum of the two sizes is 1, quantParamSize is 1.
 - The returned quantParam array resides in Host memory. If a subsequent interface requires Device data, copy the data and construct the input as required by that interface.
 - Deterministic computation: aclnnTransQuantParam uses a deterministic implementation by default.
+
+<!-- npu="950" id7 -->
+- <term>Ascend 950PR&950DT products</term>: The API clamps each value in `offsetArray` to [-256,255] before rounding it and converting it to an integer.
+<!-- end id7 -->
+<!-- npu="A3,910b" id8 -->
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: Each rounded value in `offsetArray` must fit in a signed 32-bit integer.
+<!-- end id8 -->
 
 ## Example
 

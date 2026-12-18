@@ -279,8 +279,9 @@ private:
             // dst from ub -> gm
             SparseQmm::SetUb2GmParams<yType>(ub2GmParams, curAivM, curAivN, n_);
             WaitFlag<HardEvent::V_MTE3>(EVENT_ID2);
-            SparseQmm::CopyUbToGm<yType>(offset_.offsetC + mUbLoopIdx * ubCalcM_ * n_ + subBlockoffset * n_,
-                                         ub2GmParams, dstLocal, yGm_, vecQueOut_);
+            SparseQmm::CopyUbToGm<yType>(
+                offset_.offsetC + (static_cast<uint64_t>(mUbLoopIdx) * ubCalcM_ + subBlockoffset) * n_, ub2GmParams,
+                dstLocal, yGm_, vecQueOut_);
         }
     }
 

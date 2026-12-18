@@ -107,7 +107,7 @@ aclnnStatus aclnnTransQuantParamV3(
         <td>scale（const aclTensor*）</td>
         <td>输入</td>
         <td>量化中的scale值。对应公式中的<code>scale</code>。</td>
-        <td><ul><li>不支持空Tensor，数据不能包含NaN或Inf。</li><li>shape支持1维(t,)或2维(1, n)，t=1或n；分组场景的2维shape限制见<a href="#约束说明">约束说明</a>。</li></ul></td>
+        <td><ul><li>不支持空Tensor，数据不能包含NaN或Inf。</li><li>shape的约束请参见<a href="#约束说明">约束说明</a>。</li></ul></td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>1-2</td>
@@ -117,7 +117,7 @@ aclnnStatus aclnnTransQuantParamV3(
         <td>offset（const aclTensor*）</td>
         <td>可选输入</td>
         <td>可选参数，量化中的offset值。对应公式中的<code>offset</code>。</td>
-        <td><ul><li>不支持空Tensor。</li><li>shape是1维（t,），以及2维（1, n），t = 1或n，其中n与matmul计算中的右矩阵的shape n一致。</li><li>用户需要保证offset数据中不存在NaN和Inf。</li><li>不使用offset时传入nullptr，输出中offset对应的位域保持为0。</li></ul></td>
+        <td><ul><li>不支持空Tensor。</li><li>shape的约束请参见<a href="#约束说明">约束说明</a>。</li><li>用户需要保证offset数据中不存在NaN和Inf。</li><li>不使用offset时传入nullptr，输出中offset对应的位域保持为0。</li></ul></td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>1-2</td>
@@ -137,16 +137,16 @@ aclnnStatus aclnnTransQuantParamV3(
         <td>out（const aclTensor*）</td>
         <td>输出</td>
         <td>量化的计算输出。对应公式中的<code>out</code>。</td>
-        <td><ul><li>不支持空Tensor。</li><li>无offset时，shape与scale一致；传入offset时，shape须与广播后的结果匹配，常用组合见下方shape说明。</li></ul></td>
+        <td><ul><li>不支持空Tensor。</li><li>shape的约束请参见<a href="#约束说明">约束说明</a>。</li></ul></td>
         <td>UINT64、INT64</td>
         <td>ND</td>
         <td>1-2</td>
-        <td>√</td>
+        <td>×</td>
       </tr>
       <tr>
         <td>workspaceSize（uint64_t*）</td>
         <td>输出</td>
-        <td>返回需要在Device侧申请的workspace大小，单位为字节。</td>
+        <td>返回需要在Device侧申请的workspace大小。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -156,7 +156,7 @@ aclnnStatus aclnnTransQuantParamV3(
       <tr>
         <td>executor（aclOpExecutor**）</td>
         <td>输出</td>
-        <td>返回op执行器，包含了算子计算流程。</td>
+        <td>返回算子执行器，包含了算子计算流程。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -194,7 +194,7 @@ aclnnStatus aclnnTransQuantParamV3(
       <tr>
         <td>ACLNN_ERR_PARAM_INVALID</td>
         <td>161002</td>
-        <td><ul><li>scale、offset或out的数据类型和数据格式不在支持的范围之内。</li><li>scale、offset的shape不在支持的范围内。</li><li>roundMode的值不在支持的范围内。</li></ul></td>
+        <td><ul><li>scale、offset或out的数据类型和数据格式不在支持的范围之内。</li><li>out为非连续Tensor。</li><li>scale和offset的shape或元素数不符合<a href="#约束说明">约束说明</a>。</li><li>roundMode的值不在支持的范围内。</li></ul></td>
       </tr>
     </tbody>
   </table>
@@ -225,12 +225,12 @@ aclnnStatus aclnnTransQuantParamV3(
       <tr>
         <td>workspaceSize（uint64_t）</td>
         <td>输入</td>
-        <td>在Device侧申请的workspace大小，单位为字节，由第一段接口aclnnTransQuantParamV3GetWorkspaceSize获取。</td>
+        <td>在Device侧申请的workspace大小，由第一段接口aclnnTransQuantParamV3GetWorkspaceSize获取。</td>
       </tr>
       <tr>
         <td>executor（aclOpExecutor*）</td>
         <td>输入</td>
-        <td>op执行器，包含了算子计算流程。</td>
+        <td>算子执行器，包含了算子计算流程。</td>
       </tr>
       <tr>
         <td>stream（const aclrtStream）</td>
@@ -246,27 +246,26 @@ aclnnStatus aclnnTransQuantParamV3(
 
 ## 约束说明
 
+- 确定性计算：aclnnTransQuantParamV3默认确定性实现。
+- `scale`及传入的`offset`的元素总数均须在`[1, UINT32_MAX]`范围内。
+- 未传入offset时，out的shape与scale一致。
+- 传入offset时，out仅用于非分组矩阵乘算子。
+  - scale和offset均为一维时，out为一维，长度取二者长度的较大值。若二者长度均大于1，则须相等。
+  - scale和offset均为二维时，out的shape为(1, n)，与广播结果一致。
+  - 建议scale和offset使用相同的维数，避免混用(n,)和(1, n)。
+
 <!-- npu="950,A3,910b,310p" id7 -->
-- <term>Atlas推理系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：该接口支持与matmul类算子（如[aclnnQuantMatmulV4](../../../matmul/quant_batch_matmul_v3/docs/aclnnQuantMatmulV4.md)）配套使用。
+- <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>：与非分组矩阵乘算子（如[aclnnQuantMatmulV4](../../../matmul/quant_batch_matmul_v3/docs/aclnnQuantMatmulV4.md)）配套使用时，scale、可选的offset及out的shape支持(1,)、(n,)或(1, n)，其中n为右矩阵x2参与计算的列数。
 <!-- end id7 -->
 <!-- npu="A3,910b,310p" id8 -->
-- <term>Atlas推理系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：该接口不支持与grouped matmul类算子（如aclnnGroupedMatmulV4）配套使用。
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>：不支持与分组矩阵乘算子（如aclnnGroupedMatmulV4）配套使用。
 <!-- end id8 -->
 <!-- npu="950" id9 -->
-- <term>Ascend 950PR&950DT系列产品</term>：无offset的分组场景还支持scale为(g,n)，g、n均为正整数，out的shape与scale一致。
+- <term>Ascend 950PR&950DT系列产品</term>：当scale的shape为(n,)，offset的shape为(1, n)或(1, 1)时，out可使用shape为(n,)或(1, n)的连续Tensor。
 <!-- end id9 -->
-- 关于scale、offset、out的shape说明如下：
-  - 当无offset时，out shape与scale shape一致。
-    - 若out作为matmul类算子输入（如[aclnnQuantMatmulV4](../../../matmul/quant_batch_matmul_v3/docs/aclnnQuantMatmulV4.md)），shape支持1维(1,)、(n,)或2维(1, n)，其中n与matmul计算中右矩阵（对应参数x2）的shape n一致。
-    <!-- npu="950" id10 -->
-    - 若out作为grouped matmul类算子输入（如aclnnGroupedMatmulV4），仅在分组模式为m轴分组时使用（对应参数groupType为0），shape支持1维(g,)或2维(g, 1)、(g, n)，其中n与grouped matmul计算中右矩阵（对应参数x2）的shape n一致，g与grouped matmul计算中分组数（对应参数groupListOptional的shape大小）一致。
-    <!-- end id10 -->
-  - 当有offset时，仅作为matmul类算子输入（如[aclnnQuantMatmulV4](../../../matmul/quant_batch_matmul_v3/docs/aclnnQuantMatmulV4.md)）：
-    - offset、scale、out的shape支持1维(1,)、(n,)或2维(1, n)，其中n与matmul计算中右矩阵（对应参数x2）的shape n一致。
-    - scale与offset均为1维时，out为1维，元素数为二者元素数的最大值；二者元素数都大于1时必须相等。
-    - scale与offset均为2维时，out为(1,n)，与广播后的结果一致。建议先统一scale与offset的维数，避免混用(n,)与(1,n)。
-- 确定性计算：
-  - aclnnTransQuantParamV3默认确定性实现。
+<!-- npu="950" id10 -->
+- <term>Ascend 950PR&950DT系列产品</term>：与分组矩阵乘算子（如aclnnGroupedMatmulV4）配套使用时，仅支持沿M轴分组（groupType为0），且须省略offset。scale和out的shape支持(g,)、(g, 1)或(g, n)。其中g为分组数（groupListOptional的长度），n为右矩阵x2参与计算的列数，g和n均为正整数。
+<!-- end id10 -->
 
 ## 调用示例
 

@@ -67,8 +67,8 @@ English | [简体中文](./README.md)
   </tr>
   <tr>
     <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">bias</span></td>
-    <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">Input</span></td>
-    <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">Bias accumulated after the matrix multiplication, corresponding to bias in the formula.</span></td>
+    <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">Optional input</span></td>
+    <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">Bias added after dequantization. If omitted, the bias is zero.</span></td>
     <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">BFLOAT16</span></td>
     <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">ND</span></td>
   </tr>
@@ -83,6 +83,9 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
+- For an input `x` of shape `[M, K]`, the output shape is `[M, N]`. Both `M` and `N` must be in `[1, INT32_MAX]`, and `K` must be in `[1, 65535]`.
+- Use the matching `sparseWeight` and `index` buffers returned by [aclnnTransSparse4to2Para](docs/aclnnTransSparse4to2Para_en.md). Keep all padding in both buffers. The logical shapes are `[N, ceil(K / 8) * 4]` and `[N, ceil(K / 8)]`, respectively.
+- When creating the `aclTensor` objects, set the storage format to `FRACTAL_NZ` for `sparseWeight` and `ND` for `index`. Use the 4D `StorageShape` returned by the compression API for each tensor. The matrix multiplication API does not rearrange the data.
 - Empty tensors are not supported.
 - Non-contiguous tensors are not supported.
 

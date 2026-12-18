@@ -8,6 +8,9 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <array>
+#include <cmath>
+#include <limits>
+#include <memory>
 #include <vector>
 #include "gtest/gtest.h"
 
@@ -16,9 +19,127 @@
 #include "op_api_ut_common/op_api_ut.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/tensor_desc.h"
+#include "opdev/platform.h"
 #include "base/err_mgr.h"
 
 using namespace std;
+
+namespace {
+void CheckOffsetEncoding(const std::vector<float>& offsets, const std::vector<int32_t>& expectedOffsets)
+{
+    ASSERT_EQ(offsets.size(), expectedOffsets.size());
+    const std::vector<float> scales(offsets.size(), 0.1F);
+    uint64_t* output = nullptr;
+    uint64_t outputSize = 0;
+    ASSERT_EQ(aclnnTransQuantParam(scales.data(), scales.size(), offsets.data(), offsets.size(), &output, &outputSize),
+              ACLNN_SUCCESS);
+    std::unique_ptr<uint64_t, decltype(&free)> outputHolder(output, &free);
+    ASSERT_NE(output, nullptr);
+    ASSERT_EQ(outputSize, offsets.size() == 1 ? 1 : (offsets.size() + 15) / 16 * 16);
+    for (size_t i = 0; i < offsets.size(); ++i) {
+        SCOPED_TRACE(testing::Message() << "index=" << i << ", offset=" << offsets[i]);
+        const auto offsetBits = (static_cast<uint64_t>(expectedOffsets[i]) & 0x1FFULL) << 37;
+        // Preserve all 32 scale bits, including the low 13 bits, and the signed-output flag.
+        EXPECT_EQ(output[i], 0x40003DCCCCCDULL | offsetBits);
+    }
+    for (size_t i = offsets.size(); i < outputSize; ++i) {
+        EXPECT_EQ(output[i], 0ULL);
+    }
+}
+} // namespace
+
+class TransQuantParamOffset : public testing::TestWithParam<NpuArch> {};
+
+TEST_P(TransQuantParamOffset, PreservesLegacyRoundingAndPacking)
+{
+    op::NpuArchManager archManager(GetParam());
+    const std::vector<float> offsets = {0.0F,
+                                        -0.0F,
+                                        std::numeric_limits<float>::denorm_min(),
+                                        -std::numeric_limits<float>::denorm_min(),
+                                        std::nextafter(0.5F, 0.0F),
+                                        0.5F,
+                                        std::nextafter(-0.5F, 0.0F),
+                                        -0.5F,
+                                        1.5F,
+                                        2.5F,
+                                        -1.5F,
+                                        -2.5F,
+                                        254.5F,
+                                        255.0F,
+                                        255.5F,
+                                        256.0F,
+                                        -255.5F,
+                                        -256.0F,
+                                        -256.5F,
+                                        -257.0F,
+                                        2147483520.0F,
+                                        -2147483648.0F};
+    const std::vector<int32_t> expectedOffsets = {0,  0,   0,   0,   0,   1,    0,    -1,   2,    3,   -2,
+                                                  -3, 255, 255, 255, 255, -256, -256, -256, -256, 255, -256};
+    CheckOffsetEncoding(offsets, expectedOffsets);
+}
+
+INSTANTIATE_TEST_SUITE_P(SupportedArchitectures, TransQuantParamOffset,
+                         testing::Values(NpuArch::DAV_2201, NpuArch::DAV_3510, NpuArch::DAV_5102, NpuArch::DAV_5162,
+                                         NpuArch::DAV_9201, NpuArch::DAV_9202, NpuArch::DAV_RESV));
+
+TEST(TransQuantParamOffsetRegbase, SaturatesLargeFiniteOffsetsBeforeIntegerConversion)
+{
+    const std::vector<float> offsets = {2147483520.0F,
+                                        2147483648.0F,
+                                        std::nextafter(2147483648.0F, std::numeric_limits<float>::max()),
+                                        1.0e10F,
+                                        std::numeric_limits<float>::max(),
+                                        -2147483648.0F,
+                                        std::nextafter(-2147483648.0F, std::numeric_limits<float>::lowest()),
+                                        -1.0e10F,
+                                        std::numeric_limits<float>::lowest()};
+    const std::vector<int32_t> expectedOffsets = {255, 255, 255, 255, 255, -256, -256, -256, -256};
+    for (const auto arch :
+         {NpuArch::DAV_3510, NpuArch::DAV_5102, NpuArch::DAV_5162, NpuArch::DAV_9201, NpuArch::DAV_9202}) {
+        SCOPED_TRACE(static_cast<int>(arch));
+        op::NpuArchManager archManager(arch);
+        CheckOffsetEncoding(offsets, expectedOffsets);
+    }
+}
+
+TEST(TransQuantParamOutputSize, RejectsUnrepresentableAlignedSize)
+{
+    constexpr uint64_t maxElements = std::numeric_limits<size_t>::max() / sizeof(uint64_t);
+    constexpr uint64_t maxAlignedSize = maxElements / 16 * 16;
+    const std::array<uint64_t, 4> sizes = {maxAlignedSize + 1, maxElements, maxElements + 1,
+                                           std::numeric_limits<uint64_t>::max()};
+    float input = 1.0F;
+    for (auto size : sizes) {
+        SCOPED_TRACE(size);
+        uint64_t* output = nullptr;
+        uint64_t outputSize = 0;
+        EXPECT_EQ(aclnnTransQuantParam(&input, size, nullptr, 0, &output, &outputSize), ACLNN_ERR_PARAM_INVALID);
+        EXPECT_EQ(output, nullptr);
+        EXPECT_EQ(aclnnTransQuantParam(&input, 1, &input, size, &output, &outputSize), ACLNN_ERR_PARAM_INVALID);
+        EXPECT_EQ(output, nullptr);
+    }
+}
+
+TEST(TransQuantParamOutputSize, PreservesAlignmentAndZeroPadding)
+{
+    const std::array<uint64_t, 6> sizes = {1, 2, 15, 16, 17, 33};
+    std::array<float, 33> scale;
+    scale.fill(1.0F);
+    for (auto size : sizes) {
+        SCOPED_TRACE(size);
+        uint64_t* output = nullptr;
+        uint64_t outputSize = 0;
+        ASSERT_EQ(aclnnTransQuantParam(scale.data(), size, nullptr, 0, &output, &outputSize), ACLNN_SUCCESS);
+        ASSERT_NE(output, nullptr);
+        EXPECT_EQ(outputSize, size == 1 ? 1 : ((size + 15) / 16) * 16);
+        for (uint64_t i = 0; i < outputSize; ++i) {
+            EXPECT_EQ(output[i], i < size ? (0x3F800000ULL | (1ULL << 46)) : 0ULL);
+        }
+        free(output);
+    }
+}
 
 class l2_trans_quant_param_test : public testing::Test {
 protected:

@@ -39,7 +39,7 @@ This directory provides a Host-side aclnn interface. The parameters below are li
 ## Constraints
 
 - Input arrays must be stored contiguously in Host memory, and declared element counts must match actual array lengths.
-- scale and offset must not contain NaN or Inf. Rounded offset values must be representable as 32-bit signed integers before saturation to [-256,255].
+- scale and offset must not contain NaN or Inf. For product-specific limits on offset values, see [aclnnTransQuantParam constraints](docs/aclnnTransQuantParam_en.md#constraints).
 - The two arrays may have different lengths, but an input of length 1 is not automatically broadcast. To share a scale or offset across elements, expand the array before calling the interface.
 - This interface completes the Host computation synchronously and returns the results. Its output memory differs from the Device tensor output of [TransQuantParamV2](../trans_quant_param_v2/README_en.md). Prepare inputs for subsequent calls according to the target interface's memory requirements.
 

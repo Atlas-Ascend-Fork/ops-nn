@@ -36,18 +36,22 @@ ACLNN_API aclnnStatus aclnnTransSparse4to2Para(const int8_t* weight, aclIntArray
                                                uint8_t** index, int64_t** indexDims, uint64_t* indexDimsNum);
 
 /**
- * @brief aclnnSparse4to2QuantMatmulGetWorkspaceSize的第一段接口，根据具体的计算流程，计算workspace大小。
+ * @brief aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize的第一段接口，根据具体的计算流程，计算workspace大小。
  * @domain aclnn_ops_infer
  * 算子功能：完成4选2稀疏量化矩阵计算。
- * @param [in] x: matmul左矩阵，数据类型支持：int8。
+ * 所有输入和输出Tensor的视图须连续且在底层存储范围内。biasOptional可传入空指针。
+ * sparseWeight按二维视图校验连续性。sparseWeight和index的视图偏移量须为0。
+ * sparseWeight的存储格式须为FRACTAL_NZ，并保留aclnnTransSparse4to2Para返回的四维StorageShape。
+ * 接口不进行数据重排。
+ * @param [in] x: matmul左矩阵，数据类型为int8，shape为[M, K]，K的取值范围为[1, 65535]。
  * @param [in] sparseWeight: matmul右矩阵，经过aclnnTransSparse4to2Para压缩处理后的稀疏矩阵，数据类型支持：int8。
  * @param [in] index: 压缩后的weight对应的index，数据类型支持：uint8。
  * @param [in] xScale: 量化参数，数据类型支持：float32。
  * @param [in] sparseWeightScale: 量化参数，数据类型支持：float32。
  * @param [in] biasOptional: 偏置，数据类型支持：bfloat16。
- * @param [out] out: 计算结果，数据类型：bfloat16。
- * @param [out] workspaceSize: 返回需要在npu device侧申请的workspace大小。
- * @param [out] executor: 返回op执行器，包含了算子计算流程。
+ * @param [out] out: 计算结果，数据类型：bfloat16。允许使用偏移量非零的连续子视图。
+ * @param [out] workspaceSize: 返回需要在npu device侧申请的workspace大小。指针不能为空。
+ * @param [out] executor: 返回op执行器，包含了算子计算流程。指针不能为空。
  * @return aclnnStatus: 返回状态码
  */
 ACLNN_API aclnnStatus aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize(
@@ -56,10 +60,9 @@ ACLNN_API aclnnStatus aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize(
     aclOpExecutor** executor);
 
 /**
- * @brief aclnnQuantMatmulWeightNz的第二段接口，用于执行计算。
+ * @brief aclnnSparse4to2QuantMatmulWeightNz的第二段接口，用于执行计算。
  * @param [in] workspace: 在npu device侧申请的workspace内存起址。
- * @param [in] workspace_size: 在npu
- * device侧申请的workspace大小，由第一段接口aclnnSparse4to2QuantMatmulGetWorkspaceSize获取。
+ * @param [in] workspaceSize: 由第一段接口aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize返回的workspace大小。
  * @param [in] executor: op执行器，包含了算子计算流程。
  * @param [in] stream: acl stream流。
  * @return aclnnStatus: 返回状态码

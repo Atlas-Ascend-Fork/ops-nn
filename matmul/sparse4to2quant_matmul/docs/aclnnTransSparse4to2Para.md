@@ -81,7 +81,7 @@ aclnnStatus aclnnTransSparse4to2Para(
         <td>weight（const int8_t*）</td>
         <td>输入</td>
         <td>Host侧INT8稀疏权重的首地址。</td>
-        <td>按（n，k）行优先连续存储，至少包含n*k个int8_t元素。每行沿k轴每4个元素至少有2个零，不足一组时补零后判断。</td>
+        <td>按(n, k)行优先连续存储，至少包含n*k个int8_t元素。每行沿k轴每4个元素至少有2个零，不足一组时补零后判断。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -111,7 +111,7 @@ aclnnStatus aclnnTransSparse4to2Para(
         <td>sparseWeightDims（int64_t**）</td>
         <td>输出</td>
         <td>返回压缩权重的StorageShape数组。</td>
-        <td>数组内容为（ceil（k / 64），ceil（n / 16），16，32）。</td>
+        <td>数组内容为(ceil(k / 64), ceil(n / 16), 16, 32)。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -141,7 +141,7 @@ aclnnStatus aclnnTransSparse4to2Para(
         <td>indexDims（int64_t**）</td>
         <td>输出</td>
         <td>返回索引数据的StorageShape数组。</td>
-        <td>数组内容为（ceil（k / 64），ceil（n / 16），16，8）。</td>
+        <td>数组内容为(ceil(k / 64), ceil(n / 16), 16, 8)。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -166,7 +166,7 @@ aclnnStatus aclnnTransSparse4to2Para(
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
-  本接口会完成入参校验，出现以下场景时报错：
+  参数校验或Host内存分配失败时，接口返回下表中的错误码。
 
   <table style="table-layout: fixed; width: 1000px"><colgroup>
   <col style="width: 300px">
@@ -190,6 +190,11 @@ aclnnStatus aclnnTransSparse4to2Para(
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
       <td>shape的size不为2、n或k不大于0、原始或压缩后的元素总数超出int64_t范围；或weight沿k轴的分组数据不满足每4个元素至少2个为零。</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>为sparseWeight、index、sparseWeightDims或indexDims分配Host内存失败。</td>
     </tr>
   </tbody></table>
 

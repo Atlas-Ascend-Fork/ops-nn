@@ -65,8 +65,8 @@
   </tr>
   <tr>
     <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">bias</span></td>
-    <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">输入</span></td>
-    <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">矩阵乘运算后累加的偏置，对应公式中的bias。</span></td>
+    <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">可选输入</span></td>
+    <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">反量化后累加的偏置，未传入时按0处理。</span></td>
     <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">BFLOAT16</span></td>
     <td class="tg-22a9"><span style="color:var(--theme-aide-text);background-color:var(--devui-base-bg, #ffffff)">ND</span></td>
   </tr>
@@ -81,6 +81,9 @@
 
 ## 约束说明
 
+- 输入`x`的shape为`[M, K]`，输出shape为`[M, N]`。`M`、`N`的取值范围为`[1, INT32_MAX]`，`K`的取值范围为`[1, 65535]`。
+- `sparseWeight`和`index`须配套使用[aclnnTransSparse4to2Para](docs/aclnnTransSparse4to2Para.md)返回的数据，保留全部补齐部分。两者的逻辑shape分别为`[N, ceil(K / 8) * 4]`和`[N, ceil(K / 8)]`。
+- 创建 `aclTensor` 时，`sparseWeight` 的存储格式须设为 `FRACTAL_NZ`，`index` 的存储格式须设为 `ND`。两者均须保留压缩接口返回的四维 `StorageShape`。矩阵乘接口不进行数据重排。
 - 不支持空tensor。
 - 不支持非连续tensor。
 

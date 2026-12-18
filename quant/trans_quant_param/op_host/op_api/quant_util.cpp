@@ -10,6 +10,7 @@
 
 #include "quant_util.h"
 
+#include "op_api/aclnn_util_nn.h"
 #include "opdev/op_dfx.h"
 #include "opdev/op_log.h"
 
@@ -25,8 +26,12 @@ static const uint64_t kFixpipeQuantMask1 = 0x4000FFFFFFFFULL;
 static const int32_t kK0 = 32;
 static const int offsetDeviation = 37;
 
-static int Float32ToInt9(float value)
+static int Float32ToInt9(float value, bool saturateBeforeCast)
 {
+    if (saturateBeforeCast) {
+        // Integer saturation bounds commute with round; clamp before the potentially overflowing cast.
+        value = std::max(-256.0F, std::min(255.0F, value));
+    }
     int intValue = static_cast<int>(round(value));
     int int9Value = std::max(-256, std::min(255, intValue));
     return int9Value;
@@ -48,10 +53,11 @@ aclnnStatus TransQuantScaleToM1(const float* scaleArray, uint64_t scaleSize, uin
 
 aclnnStatus TransQuantOffsetToToM1(const float* offsetArray, uint64_t offsetSize, uint64_t** quantParam)
 {
+    const bool saturateBeforeCast = Ops::NN::AclnnUtil::IsRegbase();
     int int9Value;
     uint64_t int9bits;
     for (uint64_t idx = 0; idx < offsetSize; idx++) {
-        int9Value = Float32ToInt9(offsetArray[idx]);
+        int9Value = Float32ToInt9(offsetArray[idx], saturateBeforeCast);
         int9bits = (static_cast<uint64_t>(int9Value) & kFixpipeQuantMask0) << offsetDeviation;
         (*quantParam)[idx] &= kFixpipeQuantMask1;
         (*quantParam)[idx] |= int9bits;

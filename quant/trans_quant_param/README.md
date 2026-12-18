@@ -37,7 +37,7 @@ scale与offset按各自数组下标独立编码，不进行广播；未写入的
 ## 约束说明
 
 - 输入数组须连续存放在Host内存中，声明的元素数须与实际数组长度一致。
-- scale和offset不能包含NaN或Inf；offset舍入后的值须可用32位有符号整数表示，再执行[-256,255]范围的饱和处理。
+- scale和offset不能包含NaN或Inf。不同产品对offset取值范围的要求见[aclnnTransQuantParam约束说明](docs/aclnnTransQuantParam.md#约束说明)。
 - 两个数组的长度可以不同，但长度为1的输入不会自动广播。需要逐元素共用同一个scale或offset时，调用前须自行扩展数组。
 - 本接口同步完成Host计算并返回结果。输出内存与[TransQuantParamV2](../trans_quant_param_v2/README.md)的Device侧Tensor输出不同，后续调用须按目标接口的内存要求准备输入。
 

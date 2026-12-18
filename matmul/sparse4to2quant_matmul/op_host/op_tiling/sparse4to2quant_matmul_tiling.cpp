@@ -14,8 +14,10 @@
  */
 
 #include "sparse4to2quant_matmul_tiling.h"
+#include "../sparse4to2quant_matmul_host_utils.h"
 
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <set>
@@ -41,7 +43,6 @@ namespace {
 
 constexpr uint64_t BASIC_BLOCK_SIZE_64 = 64UL;
 constexpr uint64_t SPARSE_INDEX_MULTI = 4UL;
-constexpr uint64_t SPARSE_ATOMIC_SIZE = 8UL;
 constexpr uint64_t SPARSE_K_MULTI = 2UL;
 constexpr uint64_t BASIC_BLOCK_SIZE_128 = 128UL;
 constexpr uint64_t BASIC_BLOCK_SIZE_256 = 256UL;
@@ -97,6 +98,30 @@ const std::vector<uint64_t> ALL_BASE = {64, 80, 96, 128, 192, 256, 320, 384, 512
 const std::vector<uint64_t> INNER_AXIS_ALIGN_NZ_BASE = {64, 96, 128, 160, 192, 256, 320, 384, 512};
 // baseM/N from small to large, so baseK from large to small
 const std::vector<uint64_t> K_BASE = {1024, 512, 256, 128, 64};
+
+bool GetCheckedElementCount(const gert::Shape& shape, uint64_t maxSize, uint64_t& size)
+{
+    size = 1;
+    for (size_t i = 0; i < shape.GetDimNum(); ++i) {
+        const int64_t dim = shape.GetDim(i);
+        if (dim <= 0 || static_cast<uint64_t>(dim) > maxSize / size) {
+            return false;
+        }
+        size *= static_cast<uint64_t>(dim);
+    }
+    return true;
+}
+
+bool CheckStorageCapacity(const char* opName, const char* name, const gert::Shape& storage, uint64_t required)
+{
+    uint64_t size = 0;
+    OP_TILING_CHECK(!GetCheckedElementCount(storage, std::numeric_limits<int64_t>::max(), size) || size < required,
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        opName, name, Ops::Base::ToString(storage).c_str(),
+                        ("storage must contain at least " + std::to_string(required) + " elements").c_str()),
+                    return false);
+    return true;
+}
 } // namespace
 
 ge::graphStatus Sparse4to2QuantMatmulTiling::GetPlatformInfo()
@@ -124,6 +149,12 @@ bool Sparse4to2QuantMatmulTiling::AnalyzeDtype()
 {
     inputParams_.aDtype = context_->GetInputDesc(X1_INDEX)->GetDataType();
     inputParams_.bDtype = context_->GetInputDesc(X2_INDEX)->GetDataType();
+    const auto indexDtype = context_->GetInputDesc(SPARSE_INDEX_INDEX)->GetDataType();
+    OP_TILING_CHECK(indexDtype != ge::DT_UINT8,
+                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(inputParams_.opName, "index",
+                                                          ge::TypeUtils::DataTypeToSerialString(indexDtype).c_str(),
+                                                          "the dtype of index must be UINT8"),
+                    return false);
     auto xScale = context_->GetOptionalInputDesc(PERTOKEN_SCALE_INDEX);
     auto weightScale = context_->GetOptionalInputDesc(SCALE_INDEX);
     auto bias = context_->GetOptionalInputDesc(BIAS_INDEX);
@@ -184,11 +215,14 @@ bool Sparse4to2QuantMatmulTiling::AnalyzeInputs()
     auto x2Index = context_->GetInputShape(SPARSE_INDEX_INDEX);
     OP_TILING_CHECK(x1 == nullptr || x2 == nullptr || x2Index == nullptr,
                     CUBE_INNER_ERR_REPORT(inputParams_.opName, "Invalid inputs."), return false);
+    const auto weightFormat = context_->GetInputDesc(X2_INDEX)->GetStorageFormat();
+    OP_TILING_CHECK(ge::GetPrimaryFormat(weightFormat) != ge::FORMAT_FRACTAL_NZ,
+                    OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(inputParams_.opName, "sparse_weight",
+                                                           ge::TypeUtils::FormatToSerialString(weightFormat).c_str(),
+                                                           "the storage format of sparse_weight must be FRACTAL_NZ"),
+                    return false);
     auto x1Shape = x1->GetOriginShape();
     auto x2Shape = x2->GetOriginShape();
-    auto wScale = context_->GetOptionalInputShape(SCALE_INDEX);
-    auto pertokenScale = context_->GetOptionalInputShape(PERTOKEN_SCALE_INDEX);
-    auto bias = context_->GetOptionalInputShape(BIAS_INDEX);
     auto x1ShapeLen = x1Shape.GetDimNum();
     auto x2ShapeLen = x2Shape.GetDimNum();
     OP_TILING_CHECK(
@@ -201,29 +235,98 @@ bool Sparse4to2QuantMatmulTiling::AnalyzeInputs()
     auto x1Outer = x1Shape.GetDim(x1ShapeLen - INPUT_DIM_ND); // 2维的shape
     auto x2Inner = x2Shape.GetDim(x2ShapeLen - 1);
     auto x2Outer = x2Shape.GetDim(x2ShapeLen - INPUT_DIM_ND); // 2维的shape
+    OP_TILING_CHECK(x1Outer <= 0 || x1Outer > std::numeric_limits<int32_t>::max() || x2Outer <= 0 ||
+                        x2Outer > std::numeric_limits<int32_t>::max(),
+                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                        inputParams_.opName, "m, n", std::to_string(x1Outer) + ", " + std::to_string(x2Outer),
+                        "m and n must be in [1, INT32_MAX] for the matmul tiling interface"),
+                    return false);
+    if (!CheckInputK(x1Inner, x2Inner) || !AnalyzeQuantInputs(x1Outer, x2Outer)) {
+        return false;
+    }
+    const auto* output = context_->GetOutputShape(0);
+    const gert::Shape expectedOutput({x1Outer, x2Outer});
+    OP_TILING_CHECK(output->GetOriginShape() != expectedOutput,
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        inputParams_.opName, "y", Ops::Base::ToString(output->GetOriginShape()).c_str(),
+                        ("the logical shape must be " + Ops::Base::ToString(expectedOutput)).c_str()),
+                    return false);
     inputParams_.mSize = static_cast<uint64_t>(x1Outer);
     inputParams_.kaSize = static_cast<uint64_t>(x1Inner);
     inputParams_.kbSize = static_cast<uint64_t>(x2Inner);
     inputParams_.nSize = static_cast<uint64_t>(x2Outer);
+    return CheckStorageCapacity(inputParams_.opName, "y", output->GetStorageShape(),
+                                inputParams_.mSize * inputParams_.nSize) &&
+           CheckSparseStorage(x2->GetStorageShape(), x2Index->GetStorageShape());
+}
+
+bool Sparse4to2QuantMatmulTiling::AnalyzeQuantInputs(int64_t mSize, int64_t nSize)
+{
+    auto wScale = context_->GetOptionalInputShape(SCALE_INDEX);
+    auto pertokenScale = context_->GetOptionalInputShape(PERTOKEN_SCALE_INDEX);
+    auto bias = context_->GetOptionalInputShape(BIAS_INDEX);
+    OP_TILING_CHECK(pertokenScale == nullptr,
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(inputParams_.opName, "x_scale", "x_scale is required"),
+                    return false);
+    const auto& xScaleShape = pertokenScale->GetOriginShape();
+    uint64_t xScaleSize = 0;
+    OP_TILING_CHECK(
+        !GetCheckedElementCount(xScaleShape, mSize, xScaleSize) || xScaleSize != mSize,
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(inputParams_.opName, "x_scale", Ops::Base::ToString(xScaleShape).c_str(),
+                                              "the element count of x_scale must equal M"),
+        return false);
+    OP_TILING_CHECK(wScale == nullptr,
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(inputParams_.opName, "sparse_weight_scale",
+                                                             "sparse_weight_scale is required"),
+                    return false);
+    const auto& weightScaleShape = wScale->GetOriginShape();
+    uint64_t weightScaleSize = 0;
+    OP_TILING_CHECK(!GetCheckedElementCount(weightScaleShape, nSize, weightScaleSize) ||
+                        (weightScaleSize != 1 && weightScaleSize != nSize),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(inputParams_.opName, "sparse_weight_scale",
+                                                          Ops::Base::ToString(weightScaleShape).c_str(),
+                                                          "the element count of sparse_weight_scale must be 1 or N"),
+                    return false);
+    if (bias != nullptr) {
+        const auto& biasShape = bias->GetOriginShape();
+        uint64_t biasSize = 0;
+        OP_TILING_CHECK(
+            !GetCheckedElementCount(biasShape, nSize, biasSize) || biasSize != nSize,
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(inputParams_.opName, "bias", Ops::Base::ToString(biasShape).c_str(),
+                                                  "the element count of bias must equal N"),
+            return false);
+    }
     inputParams_.hasBias = bias != nullptr;
-    inputParams_.weightScaleDim = wScale != nullptr ? wScale->GetOriginShape().GetDim(0) : 0;
-    inputParams_.xScaleDim = pertokenScale != nullptr ? pertokenScale->GetOriginShape().GetDim(0) : 0;
-    uint64_t x1InnerAlign = ops::CeilAlign(static_cast<uint64_t>(x1Inner), SPARSE_ATOMIC_SIZE);
-    OP_TILING_CHECK(x1InnerAlign != static_cast<uint64_t>(x2Inner + x2Inner),
-                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                        inputParams_.opName, "x K (aligned to 8), sparse_weight K",
-                        std::to_string(x1InnerAlign) + ", " + std::to_string(x2Inner),
-                        "the 8-aligned K dimension of x must be double the K dimension of sparse_weight"),
-                    return false);
-    OP_TILING_CHECK(inputParams_.mSize == 0UL || inputParams_.kaSize == 0UL || inputParams_.kbSize == 0UL ||
-                        inputParams_.nSize == 0UL,
-                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                        inputParams_.opName, "m, k, n",
-                        std::to_string(inputParams_.mSize) + ", " + std::to_string(inputParams_.kaSize) + ", " +
-                            std::to_string(inputParams_.nSize),
-                        "the shape sizes of x and sparse_weight must be greater than 0"),
-                    return false);
+    inputParams_.weightScaleDim = weightScaleSize;
+    inputParams_.xScaleDim = xScaleSize;
     return true;
+}
+
+bool Sparse4to2QuantMatmulTiling::CheckInputK(int64_t x1Inner, int64_t x2Inner) const
+{
+    OP_TILING_CHECK(!Sparse4to2QuantMatmulHostUtils::IsValidK(x1Inner),
+                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(inputParams_.opName, "k of x", std::to_string(x1Inner),
+                                                           "the k of x must be in [1, 65535]"),
+                    return false);
+    const int64_t expectedWeightK = Sparse4to2QuantMatmulHostUtils::CompressedK(x1Inner);
+    OP_TILING_CHECK(
+        x2Inner != expectedWeightK,
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(inputParams_.opName, "k of sparseWeight", std::to_string(x2Inner),
+                                               ("for k of x = " + std::to_string(x1Inner) +
+                                                ", the k of sparseWeight must be " + std::to_string(expectedWeightK))
+                                                   .c_str()),
+        return false);
+    return true;
+}
+
+bool Sparse4to2QuantMatmulTiling::CheckSparseStorage(const gert::Shape& weightStorage,
+                                                     const gert::Shape& indexStorage) const
+{
+    // K and N have already been bounded. Each NZ tile holds 16 rows of 32 INT8 weights.
+    const uint64_t weightSize = ops::CeilAlign(inputParams_.kbSize, static_cast<uint64_t>(ONE_BLK_SIZE)) *
+                                ops::CeilAlign(inputParams_.nSize, static_cast<uint64_t>(BLOCK_CUBE));
+    return CheckStorageCapacity(inputParams_.opName, "sparse_weight", weightStorage, weightSize) &&
+           CheckStorageCapacity(inputParams_.opName, "index", indexStorage, weightSize / SPARSE_INDEX_MULTI);
 }
 
 ge::graphStatus Sparse4to2QuantMatmulTiling::CheckContext()
@@ -241,6 +344,7 @@ ge::graphStatus Sparse4to2QuantMatmulTiling::CheckContext()
     OPS_CHECK_NULL_WITH_CONTEXT(context_, x1Desc);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, x2Shape);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, x2Desc);
+    OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetInputDesc(SPARSE_INDEX_INDEX));
     OPS_CHECK_NULL_WITH_CONTEXT(context_, outputShape);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, outputDesc);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetRawTilingData());
@@ -291,12 +395,11 @@ bool Sparse4to2QuantMatmulTiling::InitTilingData(matmul_tiling::MultiCoreMatmulT
 ge::graphStatus Sparse4to2QuantMatmulTiling::DoOpTiling()
 {
     isUbQuant_ = true;
-    // basic tiling fail -> do tbe tiling
     matmul_tiling::MultiCoreMatmulTiling mm;
     mm.SetDim(aicoreParams_.aicNum);
-    if (InitTilingData(mm)) {
-        OP_LOGE_IF(!DoBasicTiling(), ge::GRAPH_FAILED, inputParams_.opName, "DoBasicTiling failed.");
-    }
+    OP_TILING_CHECK(!InitTilingData(mm), OP_LOGE_WITHOUT_REPORT(inputParams_.opName, "InitTilingData failed."),
+                    return ge::GRAPH_FAILED);
+    OP_LOGE_IF(!DoBasicTiling(), ge::GRAPH_FAILED, inputParams_.opName, "DoBasicTiling failed.");
     tilingData_.params.biasDtype = static_cast<uint32_t>(inputParams_.biasDtype);
     return CalcUbTiling(basicTiling_.baseM, basicTiling_.baseN);
 }
