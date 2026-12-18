@@ -65,7 +65,7 @@ inline bool ShouldUseInplaceOpMapping()
         return false;
     }
     const std::string soc(socName);
-    const static std::set<std::string> inplaceSocPrefixes = {"Ascend950"};
+    const static std::set<std::string> inplaceSocPrefixes = {"Ascend950", "Ascend960"};
     return std::find_if(inplaceSocPrefixes.begin(), inplaceSocPrefixes.end(), [&soc](const auto& prefix) {
                return soc.compare(0, prefix.size(), prefix) == 0;
            }) != inplaceSocPrefixes.end();
