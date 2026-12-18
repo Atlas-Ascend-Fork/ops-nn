@@ -363,8 +363,8 @@ __aicore__ inline void AvgPool3DGradNCDHW<T1, T3, HAS_DIVISOR, IS_CHECK_RANGE, C
     SetLoopModePara(loopModeParamsT1, DataCopyMVType::OUT_TO_UB);
     DataCopyExtParams copyOutParamT1 = {static_cast<uint16_t>(hGradActual_),
                                         static_cast<uint32_t>(wGradActual_ * sizeof(T1)),
-                                        static_cast<uint32_t>((tilingData_->wGrad - wGradActual_) * sizeof(T1)),
-                                        static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
+                                        (tilingData_->wGrad - wGradActual_) * static_cast<int64_t>(sizeof(T1)),
+                                        static_cast<int64_t>(0), static_cast<uint32_t>(0)};
     DataCopyPad(gradLocal, gradGm_[gradGmOffset], copyOutParamT1, paramsT1);
     ResetLoopModePara(DataCopyMVType::OUT_TO_UB);
     gradQue_.EnQue(gradLocal);
@@ -433,8 +433,8 @@ __aicore__ inline void AvgPool3DGradNCDHW<T1, T3, HAS_DIVISOR, IS_CHECK_RANGE, C
     loopModeParamsT1.loop2DstStride = tilingData_->hOutput * tilingData_->wOutput * sizeof(T1);
     SetLoopModePara(loopModeParamsT1, DataCopyMVType::UB_TO_OUT);
     DataCopyExtParams copyOutParamT1 = {static_cast<uint16_t>(hOutputActual_),
-                                        static_cast<uint32_t>(wOutputActual_ * sizeof(T1)), static_cast<uint32_t>(0),
-                                        static_cast<uint32_t>((tilingData_->wOutput - wOutputActual_) * sizeof(T1)),
+                                        static_cast<uint32_t>(wOutputActual_ * sizeof(T1)), static_cast<int64_t>(0),
+                                        (tilingData_->wOutput - wOutputActual_) * static_cast<int64_t>(sizeof(T1)),
                                         static_cast<uint32_t>(0)};
     DataCopyPad(yGm_[outputGmOffset], yLocal, copyOutParamT1);
     ResetLoopModePara(DataCopyMVType::UB_TO_OUT);

@@ -33,7 +33,10 @@ uint64_t AvgPool3DGradSimtTiling::GetTilingKey() const
 {
     int64_t outCount = inputData.batches * inputData.channels * inputData.inputShape[D_DIM] *
                        inputData.inputShape[H_DIM] * inputData.inputShape[W_DIM];
-    uint32_t isInt32Meet = outCount <= static_cast<int64_t>(INT32_MAX) ? TPL_INT32 : TPL_INT64;
+    // SIMT stores pooling attributes and coordinates in the same signed type.
+    const bool useInt32 = outCount <= INT32_MAX && IsStrideFitInt32() && inputData.kernelSize[D_DIM] <= INT32_MAX &&
+                          inputData.kernelSize[H_DIM] <= INT32_MAX && inputData.kernelSize[W_DIM] <= INT32_MAX;
+    uint32_t isInt32Meet = useInt32 ? TPL_INT32 : TPL_INT64;
     uint32_t format = (inputData.inputFormat == ge::Format::FORMAT_NCDHW) ? TPL_NCDHW_FORMAT : TPL_NDHWC_FORMAT;
     uint32_t countIncludePad = inputData.countIncludePad ? TPL_COUNT_PAD : TPL_NO_COUNT_PAD;
     uint32_t hasDivisor = inputData.hasDivisor;
