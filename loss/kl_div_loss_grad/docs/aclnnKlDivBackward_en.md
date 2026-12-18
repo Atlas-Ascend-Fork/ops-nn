@@ -144,8 +144,8 @@ aclnnStatus aclnnKlDivBackward(
       <td class="tg-0pky">out (aclTensor*)</td>
       <td class="tg-0pky">Output</td>
       <td class="tg-0pky">Output gradient.</td>
-      <td class="tg-0pky">-</td>
-      <td class="tg-0pky">Consistent with self</td>
+      <td class="tg-0pky"><ul><li>The shape must be the same as that of self.</li><li>The data type must be convertible from the data type of self.</li><li>Empty tensors are supported: when self is an empty tensor, out must be an empty tensor of the same shape, and its content is not overwritten.</li></ul></td>
+      <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
       <td class="tg-0pky">√</td>
@@ -196,12 +196,9 @@ aclnnStatus aclnnKlDivBackward(
       <td class="tg-0pky">The passed gradOutput, self, target, and out are null pointers.</td>
     </tr>
     <tr>
-      <td class="tg-0pky" rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td class="tg-0pky" rowspan="6">161002</td>
+      <td class="tg-0pky" rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td class="tg-0pky" rowspan="5">161002</td>
       <td class="tg-0pky">The data type of gradOutput, self, target, or out is not in the supported range.</td>
-    </tr>
-    <tr>
-      <td class="tg-0pky">The data type of self and out is inconsistent.</td>
     </tr>
     <tr>
       <td class="tg-0pky">The shape of gradOutput cannot be <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> to self or target.</td>

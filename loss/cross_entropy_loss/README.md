@@ -89,7 +89,7 @@
 
 ### 空Tensor与零长维
 
-- 动态Shape声明（DynamicShapeSupportFlag与DynamicRankSupportFlag均为true）下，Shape推导不显式拒绝N为0或C为0的输入；此类边界输入的行为（如loss是否为空Tensor、mean归约是否得到NaN）未在仓内用例覆盖，调用方不应依赖其具体取值。
+- 在<term>Ascend 950PR&950DT系列产品</term>上，input的N不为0且C为0时返回错误码561002。
 
 ### 动态Shape与动态Rank
 

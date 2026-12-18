@@ -387,7 +387,9 @@ aclnnStatus aclnnCrossEntropyLoss(
   - The data formats of all inputs and outputs are ND.
   - The four outputs have the same data type as input. The shape of lossOut is determined by reductionOptional: [N] for "none" and [1] for "mean"/"sum"; logProbOut is always (N,C); zlossOut and lseForZlossOut are reserved outputs of placeholder shapes, with shape derivation fixed to [1].
   - The zloss feature is not implemented in the current version: lseSquareScaleForZloss and returnZloss take no effect (and are not validated); zlossOut and lseForZlossOut must be passed in with the [1] shape, the interface does not write their content, their values are undefined, and they must not be used as computation results.
-  - Empty tensors and zero-length dimensions: with the dynamic shape declaration, shape derivation does not explicitly reject inputs with N=0 or C=0; the behavior of such boundary inputs (for example, whether lossOut is an empty tensor, or whether mean reduction produces NaN) is not covered by in-repo test cases, and callers should not rely on any specific behavior.
+  <!-- npu="950" id10 -->
+  - <term>Ascend 950PR&950DT products</term>: when N of input is not 0 and C=0 (the empty tensor and zero-length dimension scenario), the first-stage API aclnnCrossEntropyLossGetWorkspaceSize returns ACLNN_ERR_INNER_TILING_ERROR (error code 561002).
+  <!-- end id10 -->
   - Dynamic shape and dynamic rank: the operator declares support for dynamic shape and dynamic rank (both DynamicShapeSupportFlag and DynamicRankSupportFlag are true). When the input has an unknown rank (-2), lossOut and logProbOut are also derived as unknown rank; after concretization they must still satisfy the rank-2/rank-1 constraints above, otherwise shape derivation returns a validation failure. With dynamic shapes, reductionOptional determines the shape of lossOut: [N] for none and [1] for mean/sum.
 
   <!-- npu="950" id8 -->

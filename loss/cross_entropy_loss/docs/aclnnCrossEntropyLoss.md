@@ -125,7 +125,7 @@ aclnnStatus aclnnCrossEntropyLoss(
     <td>input（aclTensor*）</td>
     <td>输入</td>
     <td>公式中的x。</td>
-    <td>空Tensor（N为0或C为0）的接受范围与输出行为见“约束说明”的空Tensor与零长维声明，调用方不应依赖其具体取值。</td>
+    <td>空Tensor（N为0或C为0）的约束见“约束说明”中空Tensor与零长维场景的说明。</td>
     <td>FLOAT、FLOAT16、BFLOAT16</td>
     <td>ND</td>
     <td>(N,C)<br>N为批处理大小，C为标签数，必须大于0</td>
@@ -387,7 +387,9 @@ aclnnStatus aclnnCrossEntropyLoss(
   - 所有输入与输出的数据格式均为ND。
   - 四个输出的数据类型与input相同。lossOut的shape由reductionOptional决定："none"为[N]，"mean"/"sum"为[1]；logProbOut恒为(N,C)；zlossOut与lseForZlossOut为形状占位的保留输出，Shape推导固定为[1]。
   - zloss相关功能当前版本未实现：lseSquareScaleForZloss与returnZloss不生效（且不做取值校验）；zlossOut与lseForZlossOut必须按[1]形状传入，接口不写入其内容，其值未定义，不得作为计算结果使用。
-  - 空Tensor与零长维：动态Shape声明下，Shape推导不显式拒绝N为0或C为0的输入；此类边界输入的行为（如lossOut是否为空Tensor、mean归约是否得到NaN）未在仓内用例覆盖，调用方不应依赖其具体取值。
+  <!-- npu="950" id10 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：input的N不为0且C为0（空Tensor与零长维场景）时，第一段接口aclnnCrossEntropyLossGetWorkspaceSize返回ACLNN_ERR_INNER_TILING_ERROR（错误码561002）。
+  <!-- end id10 -->
   - 动态Shape与动态Rank：算子声明支持动态Shape与动态Rank（DynamicShapeSupportFlag与DynamicRankSupportFlag均为true）。输入为未知Rank（-2）时，lossOut与logProbOut同样推导为未知Rank；具体化后仍必须满足上述rank-2/rank-1约束，否则在Shape推导阶段返回校验失败。动态Shape下reductionOptional决定lossOut的形状：none为[N]，mean/sum为[1]。
 
   <!-- npu="950" id8 -->

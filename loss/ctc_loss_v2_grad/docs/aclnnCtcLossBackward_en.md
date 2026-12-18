@@ -129,8 +129,8 @@ aclnnStatus aclnnCtcLossBackward(
       <td>targets (aclTensor*)</td>
       <td>Input</td>
       <td>Labels containing the target sequences.</td>
-      <td>When the shape is (N,S), S is not less than the maximum value in targetLengths; or the shape is (SUM(targetLengths)), assuming that targets is unpadded and concatenated in 1 dimension. The values must be less than C and greater than or equal to 0.</td>
-      <td>INT64, INT32</td>
+      <td>When the shape is (N,S), S is not less than the maximum value in targetLengths; or the shape is (SUM(targetLengths)), assuming that targets is unpadded and concatenated in 1 dimension. The values must be less than C and greater than or equal to 0. When all values in targetLengths are 0, targets can be an empty Tensor with the shape of (0) or (N,0).</td>
+      <td>INT64, INT32, BOOL, FLOAT, FLOAT16</td>
       <td>ND</td>
       <td>-</td>
       <td>√</td>

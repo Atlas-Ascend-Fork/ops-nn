@@ -102,7 +102,7 @@ Parameter names and their order are consistent with the operator definition (op_
 
 ### Empty Tensors and Zero-length Dimensions
 
-- With the dynamic shape declaration (both DynamicShapeSupportFlag and DynamicRankSupportFlag are true), shape derivation does not explicitly reject inputs with N=0 or C=0; the behavior of such boundary inputs (for example, whether loss is an empty tensor, or whether mean reduction produces NaN) is not covered by in-repo test cases, and callers should not rely on any specific behavior.
+- On <term>Ascend 950PR&950DT products</term>, when N of input is not 0 and C=0, error code 561002 is returned.
 
 ### Dynamic Shape and Dynamic Rank
 

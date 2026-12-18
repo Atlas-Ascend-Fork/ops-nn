@@ -152,8 +152,8 @@ aclnnStatus aclnnKlDivBackward(
       <td class="tg-0pky">out（aclTensor*）</td>
       <td class="tg-0pky">输出</td>
       <td class="tg-0pky">输出的梯度，公式中的out。</td>
-      <td class="tg-0pky"><ul><li>shape需要与self相同。</li><li>空Tensor支持度：self为空Tensor时out应为同形空Tensor，其内容不被改写。</li></ul></td>
-      <td class="tg-0pky">与self的数据类型一致</td>
+      <td class="tg-0pky"><ul><li>shape需要与self相同。</li><li>数据类型需可由self的数据类型转换得到。</li><li>空Tensor支持度：self为空Tensor时out应为同形空Tensor，其内容不被改写。</li></ul></td>
+      <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
       <td class="tg-0pky">√</td>
@@ -204,12 +204,9 @@ aclnnStatus aclnnKlDivBackward(
       <td class="tg-0pky">传入的gradOutput、self、target和out是空指针。</td>
     </tr>
     <tr>
-      <td class="tg-0pky" rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td class="tg-0pky" rowspan="7">161002</td>
+      <td class="tg-0pky" rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td class="tg-0pky" rowspan="6">161002</td>
       <td class="tg-0pky">gradOutput、self、target和out的数据类型不在支持的范围内时。</td>
-    </tr>
-    <tr>
-      <td class="tg-0pky">self、out的数据类型不一致。</td>
     </tr>
     <tr>
       <td class="tg-0pky">gradOutput的shape不能向self或者target做<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>。</td>
@@ -274,7 +271,7 @@ aclnnStatus aclnnKlDivBackward(
 
 ## 约束说明
 
-- gradOutput、self、target与out的数据类型须在支持列表内且一致（参见互转换关系）。
+- gradOutput、self、target与out的数据类型须在支持列表内，且out的数据类型可由self转换得到。
 - gradOutput、self、target与out的维度个数均不超过8。
 - self与target的shape须满足broadcast关系；gradOutput的shape须能广播到broadcast(self, target)的结果形状。
 - out的shape须与self相同。

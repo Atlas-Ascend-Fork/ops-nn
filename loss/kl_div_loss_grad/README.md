@@ -123,7 +123,7 @@
 - grad、input、target与y的维度个数（rank）均不超过8。
 - reduction取值域：算子IR支持"none"、"mean"、"sum"、"batchmean"，tiling阶段对其余字符串报错；aclnn API支持整型0、1、2、3，其余取值返回ACLNN_ERR_PARAM_INVALID（161002）。
 - reduction为"mean"或"batchmean"时，input不可为空Tensor（存在元素数为0的维度），否则tiling阶段报错。
-- 空Tensor（存在零长度维、元素总数为0）：input为空Tensor时，通过aclnn API调用第一段接口直接返回ACLNN_SUCCESS且workspaceSize为0，不下发设备计算，y内容保持调用前的内存内容。
+- 空Tensor（存在零长度维、元素总数为0）：不支持空Tensor输入、非空Tensor输出的场景。
 - 动态shape：算子定义声明支持动态shape与动态rank（`op_host/kl_div_loss_grad_def.cpp`中DynamicShapeSupportFlag、DynamicRankSupportFlag、DynamicCompileStaticFlag均为true）。非直调通路下shape中的-1表示未知维、-2表示未知rank，未知维在编译期不参与元素数推导，reduction为"mean"或"batchmean"时需在执行期确定实际shape。通过aclnn API调用时所有输入shape必须已确定，不接受未知维。
 - log_target为true时计算包含exp(target)：Ascend 950PR&950DT系列产品上exp在FP32精度下计算（输入先转FP32、结果再转回输入类型），exp溢出阈值约为88.72（target > 约88.72时exp(target)为inf）；最终输出是否为inf取决于exp(target)×gradOutput×缩放系数是否超出输出数据类型的表示范围，而非仅由target的输入域决定。
 - 次正规数（subnormal）输入按IEEE 754语义参与计算，中间计算在FLOAT精度下进行。

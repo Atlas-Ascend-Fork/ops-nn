@@ -11,6 +11,8 @@
 #include <iostream>
 #include <fstream>
 #include <vector>
+#include <cstring>
+#include <string>
 #include <gtest/gtest.h>
 
 #include "log/log.h"
@@ -174,7 +176,8 @@ std::string GetCtcGradTilingSocInfo()
 // 参数化执行 tiling：ioIn/ioOut 为 faker 声明的输入/输出数，未提供描述的尾部索引取 shape 时返回空指针
 ge::graphStatus RunCtcGradTilingWithShapes(size_t ioIn, size_t ioOut, const std::vector<gert::StorageShape*>& inShapes,
                                            const std::vector<gert::StorageShape*>& outShapes,
-                                           const std::vector<std::pair<std::string, Ops::NN::AnyValue>>& attrs)
+                                           const std::vector<std::pair<std::string, Ops::NN::AnyValue>>& attrs,
+                                           std::vector<uint8_t>* rawTilingOut = nullptr)
 {
     std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
     std::string compile_info_string = GetCtcGradTilingSocInfo();
@@ -239,7 +242,50 @@ ge::graphStatus RunCtcGradTilingWithShapes(size_t ioIn, size_t ioOut, const std:
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
-    return tiling_func(holder.GetContext<gert::TilingContext>());
+    auto tilingContext = holder.GetContext<gert::TilingContext>();
+    ge::graphStatus status = tiling_func(tilingContext);
+    if (status == ge::GRAPH_SUCCESS && rawTilingOut != nullptr) {
+        const auto* raw = tilingContext->GetRawTilingData();
+        const auto* data = static_cast<const uint8_t*>(raw->GetData());
+        rawTilingOut->assign(data, data + raw->GetDataSize());
+    }
+    return status;
+}
+
+template <typename T>
+T ReadTilingField(const void* raw, size_t capacity, const char* wanted)
+{
+    optiling::CTCLossV2GradTilingData4AscendC schema;
+    size_t offset = 0;
+    for (const auto& field : schema.GetFieldInfo()) {
+        const std::string dtype = field.dtype_;
+        size_t bytes = 0;
+        if (dtype == "int64_t" || dtype == "uint64_t") {
+            bytes = 8;
+        } else if (dtype == "int32_t" || dtype == "uint32_t") {
+            bytes = 4;
+        } else if (dtype == "int8_t" || dtype == "uint8_t" || dtype == "char") {
+            bytes = 1;
+        } else {
+            ADD_FAILURE() << "Unexpected tiling field dtype " << dtype;
+            return T{};
+        }
+        if (std::string(field.classType_) == "1") {
+            bytes *= field.arrSize_;
+        }
+        if (std::string(field.name_) == wanted) {
+            if (bytes != sizeof(T) || offset + bytes > capacity) {
+                ADD_FAILURE() << "Invalid serialized field " << wanted;
+                return T{};
+            }
+            T value{};
+            memcpy(&value, static_cast<const uint8_t*>(raw) + offset, sizeof(value));
+            return value;
+        }
+        offset += bytes;
+    }
+    ADD_FAILURE() << "Missing tiling field " << wanted;
+    return T{};
 }
 
 // 评审意见（#17178）：8 个 bool Init* 的空 shape 失败路径需 UT 看护。
@@ -370,4 +416,29 @@ TEST_F(CTCLossV2GradTiling, test_rt2_check_shape_info_symbol_set_mismatch_failed
                    &cases.targetLengthsShape, &cases.lossShape, &cases.logAlphaShape},
                   {&badGradShape}, cases.attrs),
               ge::GRAPH_FAILED);
+}
+
+TEST_F(CTCLossV2GradTiling, test_rt2_empty_batch_thread_num_not_less_than_one)
+{
+    CtcGradTilingNullShapeCases cases;
+    gert::StorageShape gradOutShape = {{0}, {0}};
+    gert::StorageShape logProbsShape = {{4, 0, 20}, {4, 0, 20}};
+    gert::StorageShape targetsShape = {{0, 1}, {0, 1}};
+    gert::StorageShape lengthsShape = {{0}, {0}};
+    gert::StorageShape logAlphaShape = {{0, 4, 3}, {0, 4, 3}};
+    gert::StorageShape gradShape = {{4, 0, 20}, {4, 0, 20}};
+    std::vector<uint8_t> rawTiling;
+    ASSERT_EQ(RunCtcGradTilingWithShapes(7, 1,
+                                         {&gradOutShape, &logProbsShape, &targetsShape, &lengthsShape, &lengthsShape,
+                                          &lengthsShape, &logAlphaShape},
+                                         {&gradShape}, cases.attrs, &rawTiling),
+              ge::GRAPH_SUCCESS);
+    const auto* raw = rawTiling.data();
+    const size_t cap = rawTiling.size();
+    EXPECT_EQ(ReadTilingField<int64_t>(raw, cap, "batchSize"), 0);
+    EXPECT_GE(ReadTilingField<int64_t>(raw, cap, "blockDimX"), 1);
+    EXPECT_GE(ReadTilingField<int64_t>(raw, cap, "blockDimY"), 1);
+    EXPECT_GE(ReadTilingField<int64_t>(raw, cap, "logBetaThreadNum"), 1);
+    EXPECT_GE(ReadTilingField<int64_t>(raw, cap, "updateLcabThreadNum"), 1);
+    EXPECT_GE(ReadTilingField<int64_t>(raw, cap, "calGradThreadNum"), 1);
 }

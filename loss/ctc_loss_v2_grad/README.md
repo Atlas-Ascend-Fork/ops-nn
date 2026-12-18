@@ -109,7 +109,7 @@
     <tr>
       <td>blank</td>
       <td>属性</td>
-      <td>blank字符的位置。</td>
+      <td>blank字符的位置，取值范围为[0,C)，C为log_probs第三维的长度。</td>
       <td>INT</td>
       <td>-</td>
     </tr>
