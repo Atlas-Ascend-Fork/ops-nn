@@ -407,6 +407,24 @@ static bool CheckShape(const aclTensor* self, const aclIntArray* kernelShape, co
     return true;
 }
 
+static bool CheckOutputStrides(const aclTensor* out)
+{
+    if (out->IsEmpty()) {
+        return true;
+    }
+    const auto& shape = out->GetViewShape();
+    const auto& strides = out->GetViewStrides();
+    // ViewCopy cannot write distinct results to a broadcast dimension.
+    for (size_t i = 0; i < shape.GetDimNum() && i < strides.size(); ++i) {
+        if (shape.GetDim(i) > 1 && strides[i] == 0) {
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON("aclnnMaxPoolGetWorkspaceSize", "out stride", "0",
+                                                   "output dimensions larger than one must have nonzero strides");
+            return false;
+        }
+    }
+    return true;
+}
+
 static aclnnStatus CheckParams(const aclTensor* self, const aclIntArray* kernelShape, const aclIntArray* strides,
                                const int64_t autoPad, const aclIntArray* pads, const aclIntArray* dilations,
                                const int64_t ceilMode, aclTensor* out)
@@ -426,6 +444,7 @@ static aclnnStatus CheckParams(const aclTensor* self, const aclIntArray* kernelS
 
     // 检查输出shape是否合法
     CHECK_RET(CheckShape(self, kernelShape, strides, pads, ceilMode, out), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckOutputStrides(out), ACLNN_ERR_PARAM_INVALID);
 
     return ACLNN_SUCCESS;
 }

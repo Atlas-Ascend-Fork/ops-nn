@@ -1,12 +1,11 @@
 /**
- * This program is free software, you can redistribute it and/or modify.
- * Copyright (c) 2025 Huawei Technologies Co., Ltd.
- * This file is a part of the CANN Open Software.
- * Licensed under CANN Open Software License Agreement Version 2.0 (the "License").
+ * Copyright (c) 2025-2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
- * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING
- * BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE. See LICENSE in the root of
- * the software repository for the full text of the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
  */
 
 #include <vector>
@@ -529,6 +528,38 @@ TEST_F(l2_max_pool_test, ascend910_abnormal_datatype_int32_testcase17)
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     // EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+static void RunMaxPoolNegative(const TensorDesc& self, const TensorDesc& out, const vector<int64_t>& kernel,
+                               const vector<int64_t>& strides, const vector<int64_t>& pads,
+                               const vector<int64_t>& dilations, int64_t autoPad = 0, int64_t ceilMode = 0)
+{
+    auto ut = OP_API_UT(aclnnMaxPool,
+                        INPUT(self, IntArrayDesc(kernel), IntArrayDesc(strides), autoPad, IntArrayDesc(pads),
+                              IntArrayDesc(dilations), ceilMode),
+                        OUTPUT(out));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_max_pool_test, ascend910B2_reject_broadcast_output)
+{
+    RunMaxPoolNegative(TensorDesc({1, 1, 4, 4}, ACL_FLOAT16, ACL_FORMAT_NCHW),
+                       TensorDesc({1, 1, 2, 2}, ACL_FLOAT16, ACL_FORMAT_NCHW, {2, 2, 1, 0}, 0, {1, 1, 2, 1}), {2, 2},
+                       {2, 2}, {0, 0, 0, 0}, {1, 1});
+}
+
+TEST_F(l2_max_pool_test, ascend910B2_allow_singleton_zero_stride_and_transposed_output)
+{
+    auto self = TensorDesc({1, 1, 4, 4}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto out = TensorDesc({1, 1, 2, 2}, ACL_FLOAT16, ACL_FORMAT_NCHW, {0, 0, 1, 2}, 0, {1, 1, 2, 2});
+    auto window = IntArrayDesc(vector<int64_t>{2, 2});
+    auto pads = IntArrayDesc(vector<int64_t>{0, 0, 0, 0});
+    auto dilations = IntArrayDesc(vector<int64_t>{1, 1});
+    auto ut = OP_API_UT(aclnnMaxPool, INPUT(self, window, window, int64_t{0}, pads, dilations, int64_t{0}),
+                        OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
 }
 
 // 异常场景：数据类型是double

@@ -126,7 +126,7 @@
   - ksize：长度为4的列表。H和W维度的ksize必须大于0，N和C维度的ksize必须为1。
   - strides：长度为4的列表。N和C维度的stride必须为1，H和W维度的stride必须大于0。
   - padding_mode：支持"SAME"、"VALID"、"CALCULATED"三种模式。
-  - pads：长度为4，按[top, bottom, left, right]指定填充量，仅在padding_mode为"CALCULATED"时生效。pads应大于等于0且小于对应的kernel size。
+  - pads：长度为4，按[top, bottom, left, right]指定填充量，仅在padding_mode为"CALCULATED"时生效。各侧填充量应非负，且上、下之和不超过窗口高度，左、右之和不超过窗口宽度。窗口完全落在填充区域时，浮点类型输出负无穷，整数类型输出该类型的最小值。
   - global_pooling：为True时，输出H和W均为1，ksize和pads被忽略。
   - ceil_mode：padding_mode为"SAME"或"VALID"时仅支持False。
 

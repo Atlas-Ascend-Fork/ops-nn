@@ -174,7 +174,7 @@ aclnnStatus aclnnMaxPool(
       <td>out (const aclTensor*)</td>
       <td>Output</td>
       <td>The output tensor.</td>
-      <td>The data type is the same as that of self. The shape is derived from the preceding formula. The data format and dimensions are the same as those of the input self.</td>
+      <td>The data type is the same as that of self. The shape is derived from the preceding formula. The data format and dimensions are the same as those of the input self. For a nonempty output, each dimension of size greater than one must have a nonzero stride.</td>
       <td>FLOAT16, FLOAT, BFLOAT16, INT32, INT64, UINT8, INT16, INT8, UINT16.</td>
       <td>ND</td>
       <td>3-4</td>
@@ -257,7 +257,7 @@ aclnnStatus aclnnMaxPool(
       <td>strides contains a value that is less than or equal to 0.</td>
     </tr>
     <tr>
-      <td>The sum of pad values along a single spatial axis must be less than or equal to kernelShape in the corresponding direction.</td>
+      <td>Each pad must be nonnegative. The sum of pad values along a single spatial axis must be less than or equal to kernelShape in the corresponding direction.</td>
     </tr>
     <tr>
       <td>The length of dilations does not equal 0, 1, 2, or 4.</td>

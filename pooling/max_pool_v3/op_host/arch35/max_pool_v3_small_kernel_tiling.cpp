@@ -76,13 +76,19 @@ void MaxPoolV3SmallKernelTiling::InitializationVars()
 
 bool MaxPoolV3SmallKernelTiling::IsCapable()
 {
-    if (inputData.inputFormat != ge::Format::FORMAT_NCHW) {
+    // Only the big kernel handles windows with no input elements.
+    if (inputData.inputFormat != ge::Format::FORMAT_NCHW || HasFullPadding()) {
         return false;
     }
     if (inputData.batches * inputData.outShape[W_DIM] * inputData.outShape[H_DIM] < coreNum) {
         return false;
     }
     InitializationVars();
+    // A single window must fit the gather index range even after row alignment.
+    const int64_t alignedKernelW = Ops::Base::CeilAlign(inputData.kernelSize[W_DIM], oneBlockNum_);
+    if (alignedKernelW <= 0 || inputData.kernelSize[H_DIM] > MAX_INPUT_ELEMENTS / alignedKernelW) {
+        return false;
+    }
     if (IsBufferCapable()) {
         return true;
     }
@@ -268,7 +274,7 @@ void MaxPoolV3SmallKernelTiling::DoUBTilingSingle()
         return;
     }
     // w全载
-    if (oneRowsBuffer <= availableUb_ && maxInCols <= MAX_INPUT_ELEMENTS) {
+    if (oneRowsBuffer <= availableUb_ && minInRows * maxInCols <= MAX_INPUT_ELEMENTS) {
         CalcSplitMaxRows(maxInCols);
         return;
     }

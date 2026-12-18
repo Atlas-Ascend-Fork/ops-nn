@@ -272,8 +272,8 @@ __aicore__ inline void MaxPoolV3NHWCSmallKernel<T>::ComputeSingleRow(int64_t n, 
     uint16_t tailW = static_cast<uint16_t>(outUbFactorW - loopW * wFactor);
 
     U oneChannelElements = static_cast<U>(inRows * inColsElms);
-    U oneLoopStrideH = static_cast<U>(sH * inColsElms);
-    U oneLoopStrideW = static_cast<U>(sW * wFactor * channels);
+    uint32_t oneLoopStrideH = static_cast<uint32_t>(sH * inColsElms);
+    uint32_t oneLoopStrideW = static_cast<uint32_t>(sW) * wFactor * channels;
     U oneLoopElements = static_cast<U>(wFactor * channels);
     U oneChannelOutElements = static_cast<U>(outUbFactorH * outUbFactorW * channels);
     uint32_t tailLoopElements = tailW * tilingData_->channels;
@@ -322,12 +322,13 @@ __aicore__ inline void MaxPoolV3NHWCSmallKernel<T>::ComputeSingleChannels(int64_
     uint16_t loopN = tilingData_->ubFactorN;
     uint16_t loopH = outRows;
     uint16_t loopW = outCols;
-    U batchStride = inRows * inCols * alignChannels;
-    U colStride = inCols * alignChannels;
-    U oneLoopStrideH = static_cast<U>(sH * inCols * alignChannels);
-    U oneLoopStrideW = static_cast<U>(sW * alignChannels);
-    U oneChannelOutElements = static_cast<U>(outUbFactorH * outUbFactorW * alignChannels);
-    U outLoopStrideH = static_cast<U>(outCols * alignChannels);
+    // Channel alignment can make the UB tile larger than the 16-bit gather index range.
+    uint32_t batchStride = inRows * inCols * alignChannels;
+    uint32_t colStride = inCols * alignChannels;
+    uint32_t oneLoopStrideH = sH * colStride;
+    uint32_t oneLoopStrideW = sW * alignChannels;
+    uint32_t oneChannelOutElements = outUbFactorH * outUbFactorW * alignChannels;
+    uint32_t outLoopStrideH = outCols * alignChannels;
     uint32_t repeatElm = Ops::Base::GetVRegSize() / sizeof(M);
     if constexpr (sizeof(T) == B64) {
         repeatElm = 2 * Ops::Base::GetVRegSize() / sizeof(M);

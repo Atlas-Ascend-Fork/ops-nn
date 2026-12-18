@@ -76,7 +76,8 @@ protected:
 static void ExecuteTestCase(gert::StorageShape xShape, gert::StorageShape yShape, std::vector<int64_t> ksize,
                             std::vector<int64_t> strides, std::string padding_mode, std::vector<int64_t> pads,
                             std::string data_format, bool global_pooling, bool ceil_mode, ge::DataType dtype,
-                            uint64_t except_tilingkey, std::string expect)
+                            uint64_t except_tilingkey, std::string expect,
+                            ge::graphStatus expect_status = ge::GRAPH_SUCCESS)
 {
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -157,7 +158,11 @@ static void ExecuteTestCase(gert::StorageShape xShape, gert::StorageShape yShape
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
     // workspaces nullptr return failed
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    auto status = tiling_func(tiling_context);
+    EXPECT_EQ(status, expect_status);
+    if (status != ge::GRAPH_SUCCESS) {
+        return;
+    }
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, except_tilingkey);
     auto tilingData = tiling_context->GetRawTilingData();
@@ -563,4 +568,15 @@ TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_NHWC_Test4)
     std::string expect = "6912 226 8 147 5 4 9 54 47 0 0 18 24 1 1 5 8 147 1 8 16416 64 1 2 1 2 ";
     ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
                     except_tilingkey, expect);
+}
+
+TEST_F(MaxPoolV3Tiling, CalculatedPaddingRejectsExcessiveSumAndNegativeSide)
+{
+    gert::StorageShape xShape = {{1, 1, 4, 4}, {1, 1, 4, 4}};
+    gert::StorageShape yShape = {{1, 1, 3, 2}, {1, 1, 3, 2}};
+    // Neither side exceeds kH, but their sum does.
+    ExecuteTestCase(xShape, yShape, {1, 1, 3, 3}, {1, 1, 2, 2}, "CALCULATED", {2, 2, 1, 1}, "NCHW", false, false,
+                    ge::DT_FLOAT, 0, "", ge::GRAPH_FAILED);
+    ExecuteTestCase(xShape, yShape, {1, 1, 3, 3}, {1, 1, 2, 2}, "CALCULATED", {2, 1, -1, 2}, "NCHW", false, false,
+                    ge::DT_FLOAT, 0, "", ge::GRAPH_FAILED);
 }

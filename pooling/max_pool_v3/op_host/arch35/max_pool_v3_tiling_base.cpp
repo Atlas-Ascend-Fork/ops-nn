@@ -298,15 +298,14 @@ ge::graphStatus MaxPoolV3BaseTiling::GetPadInfo()
         int64_t rightPad = padding->GetData()[RIGHT_PAD_INDEX];
 
         inputData.pad = {topPad, bottomPad, leftPad, rightPad};
-        if (topPad >= inputData.kernelSize[H_DIM] || topPad < 0 || bottomPad >= inputData.kernelSize[H_DIM] ||
-            bottomPad < 0 || leftPad >= inputData.kernelSize[W_DIM] || leftPad < 0 ||
-            rightPad >= inputData.kernelSize[W_DIM] || rightPad < 0) {
+        if (topPad < 0 || bottomPad < 0 || leftPad < 0 || rightPad < 0 ||
+            topPad > inputData.kernelSize[H_DIM] - bottomPad || leftPad > inputData.kernelSize[W_DIM] - rightPad) {
             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
                 opName_, "top_pad, bottom_pad, left_pad, right_pad",
                 (std::to_string(topPad) + ", " + std::to_string(bottomPad) + ", " + std::to_string(leftPad) + ", " +
                  std::to_string(rightPad))
                     .c_str(),
-                ("padding must be >= 0 and < corresponding kernel size, kernel H=" +
+                ("pads must be nonnegative and their sum per axis must not exceed the kernel size, kernel H=" +
                  std::to_string(inputData.kernelSize[H_DIM]) + ", W=" + std::to_string(inputData.kernelSize[W_DIM]))
                     .c_str());
             return ge::GRAPH_FAILED;
@@ -496,7 +495,10 @@ ge::graphStatus MaxPoolV3BaseTiling::GetShapeAttrsInfo()
         OP_LOGE(context_->GetNodeName(), "CheckOutPutShape failed");
         return ge::GRAPH_FAILED;
     }
-    RefineShape();
+    // Refining a single output with a full leading pad would produce a zero kernel and stride.
+    if (!HasFullPadding()) {
+        RefineShape();
+    }
     return ge::GRAPH_SUCCESS;
 }
 

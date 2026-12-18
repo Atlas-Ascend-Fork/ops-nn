@@ -172,7 +172,7 @@ aclnnStatus aclnnMaxPool(
       <td>out（const aclTensor*）</td>
       <td>输出</td>
       <td>输出的tensor。</td>
-      <td>数据类型和self一致。shape由上述公式推导出。数据格式和维度与输入self一致。</td>
+      <td>数据类型和self一致。shape由上述公式推导出。数据格式和维度与输入self一致。非空输出中，长度大于1的维度的步长不能为0。</td>
       <td>FLOAT16、FLOAT、BFLOAT16、INT32、INT64、UINT8、INT16、INT8、UINT16。</td>
       <td>ND</td>
       <td>3-4</td>
@@ -255,7 +255,7 @@ aclnnStatus aclnnMaxPool(
       <td>strides的数值中存在小于等于0。</td>
     </tr>
     <tr>
-      <td>单个空间轴方向pad填充量之和需小于等于对应方向kernelShape。</td>
+      <td>各侧填充量应非负，单个空间轴方向的填充量之和需小于等于对应方向的kernelShape。</td>
     </tr>
     <tr>
       <td>dilations的长度不等于0、1、2或4。</td>
