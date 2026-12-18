@@ -169,8 +169,8 @@ __aicore__ inline void Pool3DGradSmallKernel<TYPE_ORIG_X, TYPE_ARGMAX, T3, IS_CH
     loopParams.loop2SrcStride = 0;
     loopParams.loop2DstStride = 0;
     loopParams.loop1Size = static_cast<uint32_t>(curkD);
-    loopParams.loop1SrcStride = static_cast<uint64_t>(hOutput_ * wOutput_ * sizeof(TYPE_ORIG_X));
-    loopParams.loop1DstStride = static_cast<uint64_t>(hwAligned * sizeof(TYPE_ORIG_X));
+    loopParams.loop1SrcStride = static_cast<uint64_t>(hOutput_) * wOutput_ * sizeof(TYPE_ORIG_X);
+    loopParams.loop1DstStride = static_cast<uint64_t>(hwAligned) * sizeof(TYPE_ORIG_X);
 
     SetLoopModePara(loopParams, DataCopyMVType::OUT_TO_UB);
     DataCopyPad<TYPE_ORIG_X, PaddingMode::Compact>(xLocal, xGm_[curInOffset], extParams, padExtParams);

@@ -121,6 +121,13 @@ bool MaxPool3DGradNCDHWTiling::IsCapable()
         OP_LOGI("IsCapable", "inputDataCount:%ld exceeds int32, fast div not supported", inputDataCount);
         return false;
     }
+    // kernel 内 DataCopyPad 的 srcStride/dstStride 为 uint32，按 W 全宽计算的字节跨度需在 32 位内，超限回退 SIMT。
+    const int64_t inputBytes = ge::GetSizeByDataType(inputData.inputDtype);
+    if (!IsByteStrideWithinUint32(inputData.wX, inputBytes) || !IsByteStrideWithinUint32(inputData.wGrad, inputBytes)) {
+        OP_LOGI("IsCapable", "wX:%ld wGrad:%ld byte stride exceeds uint32, fallback to simt", inputData.wX,
+                inputData.wGrad);
+        return false;
+    }
     int64_t kv = inputData.dKernel * inputData.hKernel * inputData.wKernel;
     // 判断大小 kernel
     base->isBigKernel = (kv >= KSIZE_THRESHOLD_BIG) ? 1 : 0;

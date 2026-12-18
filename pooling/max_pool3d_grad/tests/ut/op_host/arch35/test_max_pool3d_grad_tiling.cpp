@@ -499,6 +499,49 @@ TEST_F(MaxPool3DGradTiling, max_pool3d_grad_tiling_015_ncdhw_simt_int64_big_shap
     EXPECT_EQ(ctx->GetBlockDim(), 40U);
 }
 
+// NCDHW W 维字节跨度超 uint32: SmallKernel IsCapable 拒绝 -> Simt
+TEST_F(MaxPool3DGradTiling, max_pool3d_grad_tiling_015b_ncdhw_w_stride_overflow_fallback_simt)
+{
+    Mp3dgCase c;
+    c.xShape = {1, 1, 1, 1, 1073741824};
+    c.origYShape = {1, 1, 1, 1, 1073741824};
+    c.gradsShape = {1, 1, 1, 1, 1073741824};
+    c.yShape = {1, 1, 1, 1, 1073741824};
+    c.ksize = {1, 1, 1, 1, 1};
+    c.strides = {1, 1, 1, 1, 1};
+    auto* ctx = RunTilingFunc(c, ge::GRAPH_SUCCESS);
+    ASSERT_NE(ctx, nullptr);
+    EXPECT_EQ(ctx->GetTilingKey(), TILING_KEY_SIMT_NCDHW_INT32);
+    EXPECT_EQ(ctx->GetBlockDim(), 40U);
+}
+
+// 公共字节跨度判空分支: dim/dtypeSize 非法返回 false, 边界内返回 true
+TEST_F(MaxPool3DGradTiling, max_pool3d_grad_tiling_015c_byte_stride_helper)
+{
+    EXPECT_FALSE(IsByteStrideWithinUint32(0, 4));
+    EXPECT_FALSE(IsByteStrideWithinUint32(16, 0));
+    EXPECT_TRUE(IsByteStrideWithinUint32(1024, 4));
+    EXPECT_FALSE(IsByteStrideWithinUint32(1073741824, 4));
+}
+
+// SIMT tiling 属性读取保留 int64: ksize 超过 INT32_MAX 不应截断
+TEST_F(MaxPool3DGradTiling, max_pool3d_grad_tiling_015d_simt_ksize_int64)
+{
+    Mp3dgCase c;
+    c.xShape = {1, 1, 1, 1, 1};
+    c.origYShape = {1, 1, 1, 1, 1};
+    c.gradsShape = {1, 1, 1, 1, 1};
+    c.yShape = {1, 1, 1, 1, 1};
+    c.ksize = {1, 1, 1, 1, 2147483648LL};
+    c.strides = {1, 1, 1, 1, 1};
+    c.padding = "SAME";
+    auto* ctx = RunTilingFunc(c, ge::GRAPH_SUCCESS);
+    ASSERT_NE(ctx, nullptr);
+    const auto* td = ctx->GetTilingData<Pool3DGradNameSpace::MaxPool3DGradSimtTilingData>();
+    ASSERT_NE(td, nullptr);
+    EXPECT_EQ(td->kSizeW, 2147483648LL);
+}
+
 // ============================ Base 校验错误分支(经 TilingRegistry 分发) ============================
 
 // data_format 非法

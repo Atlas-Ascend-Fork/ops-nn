@@ -265,11 +265,11 @@ __aicore__ inline void MaxPool3DGradNDHWCBigKernel<T, INDEX_T, IS_CHECK_RANGE>::
     LoopModeParams loopParams;
     loopParams.loop2Size = static_cast<uint32_t>(loopD);
     loopParams.loop1Size = static_cast<uint32_t>(blockCount);
-    loopParams.loop1SrcStride = static_cast<uint32_t>(tilingData_.base.wOutput * cDim_ * sizeof(T));
-    loopParams.loop1DstStride = static_cast<uint32_t>(blockLen * cAligned_ * sizeof(T));
-    loopParams.loop2SrcStride = static_cast<uint32_t>(tilingData_.base.hOutput * tilingData_.base.wOutput * cDim_ *
-                                                      sizeof(T));
-    loopParams.loop2DstStride = static_cast<uint32_t>(blockCount * blockLen * cAligned_ * sizeof(T));
+    loopParams.loop1SrcStride = static_cast<uint64_t>(tilingData_.base.wOutput) * cDim_ * sizeof(T);
+    loopParams.loop1DstStride = static_cast<uint64_t>(blockLen) * cAligned_ * sizeof(T);
+    loopParams.loop2SrcStride = static_cast<uint64_t>(tilingData_.base.hOutput) * tilingData_.base.wOutput * cDim_ *
+                                sizeof(T);
+    loopParams.loop2DstStride = static_cast<uint64_t>(blockCount) * blockLen * cAligned_ * sizeof(T);
     SetLoopModePara(loopParams, DataCopyMVType::OUT_TO_UB);
     DataCopyPad<T>(xLocal, xGm_[offset], extParams, padExtParams);
     ResetLoopModePara(DataCopyMVType::OUT_TO_UB);

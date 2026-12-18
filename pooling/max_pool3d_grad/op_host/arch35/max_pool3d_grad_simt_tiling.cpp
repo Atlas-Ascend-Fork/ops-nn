@@ -143,22 +143,22 @@ ge::graphStatus MaxPool3DGradSimtTiling::GetShapeAttrsInfo()
     OPS_CHECK_NULL_WITH_CONTEXT(context_, runtimeAttrs);
     const gert::TypedContinuousVector<int64_t>* kernelSize = runtimeAttrs->GetListInt(KERNEL_POS);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, kernelSize);
-    int32_t kSizeD = kernelSize->GetData()[dDimPos];
-    int32_t kSizeH = kernelSize->GetData()[hDimPos];
-    int32_t kSizeW = kernelSize->GetData()[wDimPos];
+    int64_t kSizeD = kernelSize->GetData()[dDimPos];
+    int64_t kSizeH = kernelSize->GetData()[hDimPos];
+    int64_t kSizeW = kernelSize->GetData()[wDimPos];
     inputData.kernelSize = std::array<uint64_t, DHW_DIMS>{uint64_t(kSizeD), uint64_t(kSizeH), uint64_t(kSizeW)};
     const gert::TypedContinuousVector<int64_t>* stride = runtimeAttrs->GetListInt(STRIDE_POS);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, stride);
-    int32_t strideD = stride->GetData()[dDimPos];
-    int32_t strideH = stride->GetData()[hDimPos];
-    int32_t strideW = stride->GetData()[wDimPos];
+    int64_t strideD = stride->GetData()[dDimPos];
+    int64_t strideH = stride->GetData()[hDimPos];
+    int64_t strideW = stride->GetData()[wDimPos];
     inputData.stride = std::array<uint64_t, DHW_DIMS>{static_cast<uint64_t>(strideD), static_cast<uint64_t>(strideH),
                                                       static_cast<uint64_t>(strideW)};
     const char* padMode = runtimeAttrs->GetAttrPointer<char>(PADDING_MODE_POS);
     std::string padModeStr = padMode;
-    uint32_t padsD = 0;
-    uint32_t padsH = 0;
-    uint32_t padsW = 0;
+    int64_t padsD = 0;
+    int64_t padsH = 0;
+    int64_t padsW = 0;
     if (padModeStr == "SAME") {
         int64_t dPadNeed = std::max(
             int64_t{0}, int64_t((gradShape.GetDim(dDimPos) - 1) * strideD + kSizeD - inputShape.GetDim(dDimPos)));

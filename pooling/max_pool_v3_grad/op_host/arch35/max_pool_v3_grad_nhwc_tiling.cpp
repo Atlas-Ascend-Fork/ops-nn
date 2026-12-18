@@ -524,6 +524,12 @@ bool MaxPoolV3GradNHWCSmallKernelTiling::IsCapable()
                 nhwcInputData_.inputDataCount);
         return false;
     }
+    // kernel 内 DataCopyPad 的 srcStride/dstStride 为 uint32，按 C 全宽计算的字节跨度需在 32 位内，超限回退 SIMT。
+    const int64_t inputBytes = ge::GetSizeByDataType(nhwcInputData_.inputDtype);
+    if (!IsByteStrideWithinUint32(nhwcInputData_.cX, inputBytes)) {
+        OP_LOGI(context_->GetNodeName(), "cX:%ld byte stride exceeds uint32, fallback to simt", nhwcInputData_.cX);
+        return false;
+    }
 
     int64_t kv = nhwcInputData_.hKernel * nhwcInputData_.wKernel;
 

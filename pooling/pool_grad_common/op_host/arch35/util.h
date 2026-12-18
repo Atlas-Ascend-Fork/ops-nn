@@ -16,10 +16,22 @@
 #ifndef POOL_GRAD_COMMON_UTIL_H
 #define POOL_GRAD_COMMON_UTIL_H
 
+#include <cstdint>
+#include <limits>
+
 static const gert::Shape g_vec_1_shape = {1};
 constexpr int64_t MAX_INT32 = 2147483647;
 static constexpr int64_t DIGIT_TWO = 2;
 static constexpr size_t WS_SYS_SIZE = static_cast<size_t>(16 * 1024 * 1024);
+
+static inline bool IsByteStrideWithinUint32(const int64_t dim, const int64_t dtypeSize)
+{
+    if (dim <= 0 || dtypeSize <= 0) {
+        return false;
+    }
+    static constexpr int64_t maxUint32Bytes = static_cast<int64_t>(std::numeric_limits<uint32_t>::max());
+    return dim <= maxUint32Bytes / dtypeSize;
+}
 
 static inline bool IsInvalidPaddingMode(std::string padMode)
 {

@@ -60,18 +60,24 @@ __simt_callee__ __aicore__ inline static void CycleUpdate(VALUE_T val, PROCESS_T
     }
 }
 
-template <typename PROCESS_T>
-__simt_callee__ __aicore__ inline static void CalcPoolWindowBounds(PROCESS_T ph, PROCESS_T pw, int32_t strideH,
-                                                                   int32_t strideW, int32_t padH, int32_t padW,
-                                                                   int32_t kernelH, int32_t kernelW, int32_t dilationH,
-                                                                   int32_t dilationW, int64_t height, int64_t width,
+template <typename PROCESS_T, typename PARAM_T>
+__simt_callee__ __aicore__ inline static void CalcPoolWindowBounds(PROCESS_T ph, PROCESS_T pw, PARAM_T strideH,
+                                                                   PARAM_T strideW, PARAM_T padH, PARAM_T padW,
+                                                                   PARAM_T kernelH, PARAM_T kernelW, PARAM_T dilationH,
+                                                                   PARAM_T dilationW, int64_t height, int64_t width,
                                                                    PROCESS_T& hStart, PROCESS_T& wStart,
                                                                    PROCESS_T& hEnd, PROCESS_T& wEnd, PROCESS_T& maxIdx)
 {
-    hStart = ph * strideH - padH;
-    wStart = pw * strideW - padW;
-    hEnd = (hStart + (kernelH - 1) * dilationH + 1) < height ? (hStart + (kernelH - 1) * dilationH + 1) : height;
-    wEnd = (wStart + (kernelW - 1) * dilationW + 1) < width ? (wStart + (kernelW - 1) * dilationW + 1) : width;
+    hStart = static_cast<PROCESS_T>(static_cast<int64_t>(ph) * strideH - padH);
+    wStart = static_cast<PROCESS_T>(static_cast<int64_t>(pw) * strideW - padW);
+    const int64_t hSpan = (static_cast<int64_t>(kernelH) - 1) * dilationH + 1;
+    const int64_t wSpan = (static_cast<int64_t>(kernelW) - 1) * dilationW + 1;
+    hEnd = (static_cast<int64_t>(hStart) + hSpan) < height ?
+               static_cast<PROCESS_T>(static_cast<int64_t>(hStart) + hSpan) :
+               static_cast<PROCESS_T>(height);
+    wEnd = (static_cast<int64_t>(wStart) + wSpan) < width ?
+               static_cast<PROCESS_T>(static_cast<int64_t>(wStart) + wSpan) :
+               static_cast<PROCESS_T>(width);
     while (hStart < 0) {
         hStart += dilationH;
     }
@@ -133,12 +139,12 @@ __aicore__ inline void MaxPoolGradSIMT<VALUE_T, INDICES_T, Format_T>::Process()
     ComputeBack();
 }
 
-template <typename VAL_T, typename IDX_T, typename DIV_T>
+template <typename VAL_T, typename IDX_T, typename DIV_T, typename PARAM_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void MaxPoolNchw(
     const int64_t count, const __gm__ VAL_T* bottomData, const int64_t height, const int64_t width,
-    const int64_t outputHeight, const int64_t outputWidth, const int32_t kernelH, const int32_t kernelW,
-    const int32_t strideH, const int32_t strideW, const int32_t padH, const int32_t padW, const int32_t dilationH,
-    const int32_t dilationW, __gm__ volatile IDX_T* topMask, int32_t blockIdx, int32_t blockNum, DIV_T m0, DIV_T shift0,
+    const int64_t outputHeight, const int64_t outputWidth, const PARAM_T kernelH, const PARAM_T kernelW,
+    const PARAM_T strideH, const PARAM_T strideW, const PARAM_T padH, const PARAM_T padW, const PARAM_T dilationH,
+    const PARAM_T dilationW, __gm__ volatile IDX_T* topMask, int32_t blockIdx, int32_t blockNum, DIV_T m0, DIV_T shift0,
     DIV_T m1, DIV_T shift1)
 {
     using PROCESS_T = typename std::conditional<std::is_same<DIV_T, uint32_t>::value, int32_t, int64_t>::type;
@@ -149,8 +155,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void MaxPoolNchw(
         DIV_T ph = dim0Idx - nxc * outputHeight;
 
         PROCESS_T hStart, wStart, hEnd, wEnd, maxIdx;
-        CalcPoolWindowBounds<PROCESS_T>(ph, pw, strideH, strideW, padH, padW, kernelH, kernelW, dilationH, dilationW,
-                                        height, width, hStart, wStart, hEnd, wEnd, maxIdx);
+        CalcPoolWindowBounds<PROCESS_T, PARAM_T>(ph, pw, strideH, strideW, padH, padW, kernelH, kernelW, dilationH,
+                                                 dilationW, height, width, hStart, wStart, hEnd, wEnd, maxIdx);
         VAL_T maxVal = static_cast<VAL_T>(0);
         maxIdx = static_cast<PROCESS_T>(-1);
         auto firData = bottomData + nxc * height * width;
@@ -165,12 +171,12 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void MaxPoolNchw(
     }
 }
 
-template <typename VAL_T, typename IDX_T, typename DIV_T>
+template <typename VAL_T, typename IDX_T, typename DIV_T, typename PARAM_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void MaxPoolNhwc(
     const int64_t count, const __gm__ VAL_T* bottomData, const int64_t channels, const int64_t height,
-    const int64_t width, const int64_t outputHeight, const int64_t outputWidth, const int32_t kernelH,
-    const int32_t kernelW, const int32_t strideH, const int32_t strideW, const int32_t padH, const int32_t padW,
-    const int32_t dilationH, const int32_t dilationW, __gm__ volatile IDX_T* topMask, int32_t blockIdx,
+    const int64_t width, const int64_t outputHeight, const int64_t outputWidth, const PARAM_T kernelH,
+    const PARAM_T kernelW, const PARAM_T strideH, const PARAM_T strideW, const PARAM_T padH, const PARAM_T padW,
+    const PARAM_T dilationH, const PARAM_T dilationW, __gm__ volatile IDX_T* topMask, int32_t blockIdx,
     int32_t blockNum, DIV_T m0, DIV_T shift0, DIV_T m1, DIV_T shift1, DIV_T m2, DIV_T shift2)
 {
     using PROCESS_T = typename std::conditional<std::is_same<DIV_T, uint32_t>::value, int32_t, int64_t>::type;
@@ -183,8 +189,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void MaxPoolNhwc(
         DIV_T ph = dim1Idx - n * outputHeight;
 
         PROCESS_T hStart, wStart, hEnd, wEnd, maxIdx;
-        CalcPoolWindowBounds<PROCESS_T>(ph, pw, strideH, strideW, padH, padW, kernelH, kernelW, dilationH, dilationW,
-                                        height, width, hStart, wStart, hEnd, wEnd, maxIdx);
+        CalcPoolWindowBounds<PROCESS_T, PARAM_T>(ph, pw, strideH, strideW, padH, padW, kernelH, kernelW, dilationH,
+                                                 dilationW, height, width, hStart, wStart, hEnd, wEnd, maxIdx);
         VAL_T maxVal = static_cast<VAL_T>(0);
         maxIdx = static_cast<PROCESS_T>(-1);
         auto firData = bottomData + (n * height * width * channels) + c;
@@ -197,6 +203,44 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void MaxPoolNhwc(
         }
         topMask[index] = static_cast<IDX_T>(maxIdx);
     }
+}
+
+__aicore__ inline bool FitsInInt32(int64_t value) { return value >= 0 && value <= static_cast<int64_t>(INT32_MAX); }
+
+__aicore__ inline bool AttrsFitInInt32(
+    const MaxPoolGradWithArgmaxNHWCNameSpace::MaxPoolGradWithArgmaxSimtTilingCommonData* tilingData)
+{
+    return FitsInInt32(tilingData->kSizeH) && FitsInInt32(tilingData->kSizeW) && FitsInInt32(tilingData->stridesH) &&
+           FitsInInt32(tilingData->stridesW) && FitsInInt32(tilingData->padH) && FitsInInt32(tilingData->padW) &&
+           FitsInInt32(tilingData->dilationH) && FitsInInt32(tilingData->dilationW);
+}
+
+template <typename VALUE_T, typename INDICES_T, typename DIV_T, typename PARAM_T>
+__aicore__ inline void LaunchMaxPoolNchw(
+    const int64_t totalSize, const __gm__ VALUE_T* inputData,
+    const MaxPoolGradWithArgmaxNHWCNameSpace::MaxPoolGradWithArgmaxSimtTilingCommonData* tilingData,
+    __gm__ volatile INDICES_T* indicesData, int32_t blockIdx, int32_t blockNum, DIV_T m0, DIV_T shift0, DIV_T m1,
+    DIV_T shift1)
+{
+    asc_vf_call<MaxPoolNchw<VALUE_T, INDICES_T, DIV_T, PARAM_T>>(
+        dim3(THREAD_DIM), totalSize, inputData, tilingData->hInDim, tilingData->wInDim, tilingData->hOutDim,
+        tilingData->wOutDim, tilingData->kSizeH, tilingData->kSizeW, tilingData->stridesH, tilingData->stridesW,
+        tilingData->padH, tilingData->padW, tilingData->dilationH, tilingData->dilationW, indicesData, blockIdx,
+        blockNum, m0, shift0, m1, shift1);
+}
+
+template <typename VALUE_T, typename INDICES_T, typename DIV_T, typename PARAM_T>
+__aicore__ inline void LaunchMaxPoolNhwc(
+    const int64_t totalSize, const __gm__ VALUE_T* inputData,
+    const MaxPoolGradWithArgmaxNHWCNameSpace::MaxPoolGradWithArgmaxSimtTilingCommonData* tilingData,
+    __gm__ volatile INDICES_T* indicesData, int32_t blockIdx, int32_t blockNum, DIV_T m0, DIV_T shift0, DIV_T m1,
+    DIV_T shift1, DIV_T m2, DIV_T shift2)
+{
+    asc_vf_call<MaxPoolNhwc<VALUE_T, INDICES_T, DIV_T, PARAM_T>>(
+        dim3(THREAD_DIM), totalSize, inputData, tilingData->cDim, tilingData->hInDim, tilingData->wInDim,
+        tilingData->hOutDim, tilingData->wOutDim, tilingData->kSizeH, tilingData->kSizeW, tilingData->stridesH,
+        tilingData->stridesW, tilingData->padH, tilingData->padW, tilingData->dilationH, tilingData->dilationW,
+        indicesData, blockIdx, blockNum, m0, shift0, m1, shift1, m2, shift2);
 }
 
 template <typename IDX_T>
@@ -326,49 +370,60 @@ __aicore__ inline void MaxPoolGradSIMT<VALUE_T, INDICES_T, Format_T>::ComputePos
     auto indicesData = (__gm__ volatile INDICES_T*)argmax_.GetPhyAddr();
     int64_t totalSize = tilingData_->nDim * tilingData_->cDim * tilingData_->hOutDim * tilingData_->wOutDim;
 
+    const bool attrFitInInt32 = AttrsFitInInt32(tilingData_);
     if constexpr (std::is_same<INDICES_T, int32_t>::value) {
         uint32_t m0 = 1, shift0 = 1, m1 = 1, shift1 = 1;
         if constexpr (Format_T == 0) {
             GetUintDivMagicAndShift(m0, shift0, static_cast<uint32_t>(tilingData_->wOutDim));
             GetUintDivMagicAndShift(m1, shift1, static_cast<uint32_t>(tilingData_->hOutDim));
-            asc_vf_call<MaxPoolNchw<VALUE_T, INDICES_T, uint32_t>>(
-                dim3(THREAD_DIM), totalSize, inputData, tilingData_->hInDim, tilingData_->wInDim, tilingData_->hOutDim,
-                tilingData_->wOutDim, tilingData_->kSizeH, tilingData_->kSizeW, tilingData_->stridesH,
-                tilingData_->stridesW, tilingData_->padH, tilingData_->padW, tilingData_->dilationH,
-                tilingData_->dilationW, indicesData, blockIdx_, blockNum_, m0, shift0, m1, shift1);
+            if (attrFitInInt32) {
+                LaunchMaxPoolNchw<VALUE_T, INDICES_T, uint32_t, int32_t>(totalSize, inputData, tilingData_, indicesData,
+                                                                         blockIdx_, blockNum_, m0, shift0, m1, shift1);
+            } else {
+                LaunchMaxPoolNchw<VALUE_T, INDICES_T, uint32_t, int64_t>(totalSize, inputData, tilingData_, indicesData,
+                                                                         blockIdx_, blockNum_, m0, shift0, m1, shift1);
+            }
         } else {
             uint32_t m2 = 1, shift2 = 1;
             GetUintDivMagicAndShift(m0, shift0, static_cast<uint32_t>(tilingData_->cDim));
             GetUintDivMagicAndShift(m1, shift1, static_cast<uint32_t>(tilingData_->wOutDim));
             GetUintDivMagicAndShift(m2, shift2, static_cast<uint32_t>(tilingData_->hOutDim));
-            asc_vf_call<MaxPoolNhwc<VALUE_T, INDICES_T, uint32_t>>(
-                dim3(THREAD_DIM), totalSize, inputData, tilingData_->cDim, tilingData_->hInDim, tilingData_->wInDim,
-                tilingData_->hOutDim, tilingData_->wOutDim, tilingData_->kSizeH, tilingData_->kSizeW,
-                tilingData_->stridesH, tilingData_->stridesW, tilingData_->padH, tilingData_->padW,
-                tilingData_->dilationH, tilingData_->dilationW, indicesData, blockIdx_, blockNum_, m0, shift0, m1,
-                shift1, m2, shift2);
+            if (attrFitInInt32) {
+                LaunchMaxPoolNhwc<VALUE_T, INDICES_T, uint32_t, int32_t>(totalSize, inputData, tilingData_, indicesData,
+                                                                         blockIdx_, blockNum_, m0, shift0, m1, shift1,
+                                                                         m2, shift2);
+            } else {
+                LaunchMaxPoolNhwc<VALUE_T, INDICES_T, uint32_t, int64_t>(totalSize, inputData, tilingData_, indicesData,
+                                                                         blockIdx_, blockNum_, m0, shift0, m1, shift1,
+                                                                         m2, shift2);
+            }
         }
     } else {
         uint64_t m0 = 1, shift0 = 1, m1 = 1, shift1 = 1;
         if constexpr (Format_T == 0) {
             GetUintDivMagicAndShift(m0, shift0, static_cast<uint64_t>(tilingData_->wOutDim));
             GetUintDivMagicAndShift(m1, shift1, static_cast<uint64_t>(tilingData_->hOutDim));
-            asc_vf_call<MaxPoolNchw<VALUE_T, INDICES_T, uint64_t>>(
-                dim3(THREAD_DIM), totalSize, inputData, tilingData_->hInDim, tilingData_->wInDim, tilingData_->hOutDim,
-                tilingData_->wOutDim, tilingData_->kSizeH, tilingData_->kSizeW, tilingData_->stridesH,
-                tilingData_->stridesW, tilingData_->padH, tilingData_->padW, tilingData_->dilationH,
-                tilingData_->dilationW, indicesData, blockIdx_, blockNum_, m0, shift0, m1, shift1);
+            if (attrFitInInt32) {
+                LaunchMaxPoolNchw<VALUE_T, INDICES_T, uint64_t, int32_t>(totalSize, inputData, tilingData_, indicesData,
+                                                                         blockIdx_, blockNum_, m0, shift0, m1, shift1);
+            } else {
+                LaunchMaxPoolNchw<VALUE_T, INDICES_T, uint64_t, int64_t>(totalSize, inputData, tilingData_, indicesData,
+                                                                         blockIdx_, blockNum_, m0, shift0, m1, shift1);
+            }
         } else {
             uint64_t m2 = 1, shift2 = 1;
             GetUintDivMagicAndShift(m0, shift0, static_cast<uint64_t>(tilingData_->cDim));
             GetUintDivMagicAndShift(m1, shift1, static_cast<uint64_t>(tilingData_->wOutDim));
             GetUintDivMagicAndShift(m2, shift2, static_cast<uint64_t>(tilingData_->hOutDim));
-            asc_vf_call<MaxPoolNhwc<VALUE_T, INDICES_T, uint64_t>>(
-                dim3(THREAD_DIM), totalSize, inputData, tilingData_->cDim, tilingData_->hInDim, tilingData_->wInDim,
-                tilingData_->hOutDim, tilingData_->wOutDim, tilingData_->kSizeH, tilingData_->kSizeW,
-                tilingData_->stridesH, tilingData_->stridesW, tilingData_->padH, tilingData_->padW,
-                tilingData_->dilationH, tilingData_->dilationW, indicesData, blockIdx_, blockNum_, m0, shift0, m1,
-                shift1, m2, shift2);
+            if (attrFitInInt32) {
+                LaunchMaxPoolNhwc<VALUE_T, INDICES_T, uint64_t, int32_t>(totalSize, inputData, tilingData_, indicesData,
+                                                                         blockIdx_, blockNum_, m0, shift0, m1, shift1,
+                                                                         m2, shift2);
+            } else {
+                LaunchMaxPoolNhwc<VALUE_T, INDICES_T, uint64_t, int64_t>(totalSize, inputData, tilingData_, indicesData,
+                                                                         blockIdx_, blockNum_, m0, shift0, m1, shift1,
+                                                                         m2, shift2);
+            }
         }
     }
 }

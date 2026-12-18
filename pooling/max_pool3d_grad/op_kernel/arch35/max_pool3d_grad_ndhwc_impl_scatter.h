@@ -299,10 +299,10 @@ __aicore__ inline void MaxPool3DGradNDHWCBackwardBase<T, INDEX_T, IS_CHECK_RANGE
         LoopModeParams loopParam;
         loopParam.loop1Size = static_cast<uint16_t>(hOutputActual_);
         loopParam.loop2Size = static_cast<uint16_t>(dOutputActual_);
-        loopParam.loop1SrcStride = static_cast<uint32_t>(rowElt * sizeof(T));
-        loopParam.loop2SrcStride = static_cast<uint32_t>(planeElt * sizeof(T));
-        loopParam.loop1DstStride = static_cast<uint32_t>(yStrideH * sizeof(T));
-        loopParam.loop2DstStride = static_cast<uint32_t>(yStrideD * sizeof(T));
+        loopParam.loop1SrcStride = static_cast<uint64_t>(rowElt) * sizeof(T);
+        loopParam.loop2SrcStride = static_cast<uint64_t>(planeElt) * sizeof(T);
+        loopParam.loop1DstStride = static_cast<uint64_t>(yStrideH) * sizeof(T);
+        loopParam.loop2DstStride = static_cast<uint64_t>(yStrideD) * sizeof(T);
 
         SetLoopModePara(loopParam, DataCopyMVType::UB_TO_OUT);
         DataCopyPad(yGm_[gmOffset], yLocal[static_cast<uint32_t>(ubOffset)], copyParam);

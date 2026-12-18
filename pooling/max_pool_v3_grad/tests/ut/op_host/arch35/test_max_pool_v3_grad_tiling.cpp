@@ -946,6 +946,21 @@ TEST_F(MaxPoolV3GradTilingTest, max_pool_v3_grad_tiling_nhwc_int32_overflow_fall
     DoTilingTest(ge::DT_FLOAT, tc);
 }
 
+TEST_F(MaxPoolV3GradTilingTest, max_pool_v3_grad_tiling_nhwc_cx_stride_overflow_fallback_simt)
+{
+    // cX * inputBytes > UINT32_MAX: NHWC IsCapable 拒绝 -> SIMT 兜底
+    TilingTestCase tc;
+    tc.origInput = {1, 1, 1, 1073741824};
+    tc.origOutput = {1, 1, 1, 1073741824};
+    tc.grad = {1, 1, 1, 1073741824};
+    tc.outGrad = {1, 1, 1, 1073741824};
+    tc.ksize = {1, 1, 1, 1};
+    tc.strides = {1, 1, 1, 1};
+    tc.dataFormat = "NHWC";
+    tc.expectTilingKey = 274;
+    DoTilingTest(ge::DT_FLOAT, tc);
+}
+
 TEST_F(MaxPoolV3GradTilingTest, max_pool_v3_grad_tiling_fail_ksize_length2)
 {
     TilingTestCase tc;

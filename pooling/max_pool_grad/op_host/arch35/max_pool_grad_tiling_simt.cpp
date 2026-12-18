@@ -14,6 +14,7 @@
  */
 #include <cctype>
 #include <algorithm>
+#include <limits>
 #include "error_util.h"
 #include "max_pool_grad_tiling_simt.h"
 #include "op_host/tiling_util.h"
@@ -25,6 +26,19 @@ using namespace PoolGradNameSpace;
 namespace optiling {
 static constexpr uint64_t DCACHE_SIZE = 128 * 1024UL;
 static constexpr uint32_t BATCH_MODE = 1;
+
+namespace {
+bool NeedInt64Indices(const MaxPoolGradWithArgmaxInputInfoCommon& inputData, int64_t coreNum)
+{
+    const int64_t inputDataCount = inputData.nX * inputData.cX * inputData.hX * inputData.wX;
+    const int64_t outputDataCount = inputData.nX * inputData.cX * inputData.hGrad * inputData.wGrad;
+    const int64_t maxUint32LoopCount = static_cast<int64_t>(std::numeric_limits<uint32_t>::max()) + 1 -
+                                       coreNum * MAX_THREAD_NUM;
+    const int64_t planeSize = inputData.hX * inputData.wX;
+    return planeSize > MAX_INT32 || inputData.hGrad > MAX_INT32 || inputData.wGrad > MAX_INT32 ||
+           inputDataCount > maxUint32LoopCount || outputDataCount > maxUint32LoopCount;
+}
+} // namespace
 
 bool MaxPoolGradTiling::IsCapable() { return true; }
 
@@ -60,11 +74,7 @@ uint64_t MaxPoolGradTiling::GetTilingKey() const
 {
     uint32_t kernelMode = TPL_SIMT_KERNEL;
     uint32_t format = (inputData.inputFormat == ge::Format::FORMAT_NHWC) ? TPL_NHWC_FORMAT : TPL_NCHW_FORMAT;
-    int64_t planeSize = inputData.hX * inputData.wX;
-    uint32_t indicesDtype = (planeSize > static_cast<int64_t>(MAX_INT32) || inputData.hGrad > MAX_INT32 ||
-                             inputData.wGrad > MAX_INT32) ?
-                                TPL_INT64 :
-                                TPL_INT32;
+    uint32_t indicesDtype = NeedInt64Indices(inputData, hardwareData.coreNum) ? TPL_INT64 : TPL_INT32;
     uint32_t isCheckRange = TPL_NO_CHECK_RANGE;
     return GET_TPL_TILING_KEY(kernelMode, format, indicesDtype, isCheckRange);
 }
@@ -87,8 +97,7 @@ ge::graphStatus MaxPoolGradTiling::GetWorkspaceSize()
     OPS_CHECK_NULL_WITH_CONTEXT(context_, gradShape);
     auto gradShapeInfo = Ops::Base::EnsureNotScalar(gradShape->GetStorageShape());
     int64_t argmaxCount = gradShapeInfo.GetShapeSize(); // argmax数量 = n * c * hOut * wOut
-    int64_t planeSize = inputData.hX * inputData.wX;
-    size_t indicesSize = (planeSize > static_cast<int64_t>(MAX_INT32)) ? INT64_SIZE : INT32_SIZE;
+    size_t indicesSize = NeedInt64Indices(inputData, hardwareData.coreNum) ? INT64_SIZE : INT32_SIZE;
     size_t argmaxSize = argmaxCount * indicesSize;
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, currentWorkspace);

@@ -495,3 +495,17 @@ TEST_F(MaxPool3DGradNdhwcTiling, ndhwc_partition_semantics)
                   << b.hOutputInner << "," << b.wOutputInner << ") checkRange=" << checkRange << " PASS" << std::endl;
     }
 }
+
+// NDHWC C 维字节跨度超 uint32: SmallKernel IsCapable 拒绝 -> Simt
+TEST_F(MaxPool3DGradNdhwcTiling, ndhwc_c_stride_overflow_fallback_simt)
+{
+    gert::StorageShape xShape = {{1, 1, 1, 1, 1073741824}, {1, 1, 1, 1, 1073741824}};
+    gert::StorageShape yInShape = {{1, 1, 1, 1, 1073741824}, {1, 1, 1, 1, 1073741824}};
+    gert::StorageShape gradShape = {{1, 1, 1, 1, 1073741824}, {1, 1, 1, 1, 1073741824}};
+    NdhwcTilingResult r;
+    RunNdhwcTiling(xShape, yInShape, gradShape, ge::DT_FLOAT, {1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}, "VALID",
+                   {0, 0, 0, 0, 0, 0}, r);
+    ASSERT_EQ(r.status, ge::GRAPH_SUCCESS);
+    EXPECT_NE(r.tilingKey, GET_TPL_TILING_KEY(TPL_INT32, 0, 1, 0, 0));
+    EXPECT_GT(r.tilingKey, 0U);
+}
