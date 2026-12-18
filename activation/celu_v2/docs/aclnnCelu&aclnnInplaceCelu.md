@@ -106,7 +106,7 @@ aclnnStatus aclnnInplaceCelu(
       <td>支持空Tensor。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>任意维</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
       <tr>
@@ -126,7 +126,7 @@ aclnnStatus aclnnInplaceCelu(
       <td><ul><li>数据类型需要是self可转换的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</li><li>shape需要与self一致。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>任意维</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
      <tr>
@@ -180,8 +180,8 @@ aclnnStatus aclnnInplaceCelu(
       <td>传入的self、alpha、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>self的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -198,6 +198,9 @@ aclnnStatus aclnnInplaceCelu(
     </tr>
     <tr>
       <td>alpha转换为FLOAT32后为非有限值或下溢为0。</td>
+    </tr>
+    <tr>
+      <td>self、out的维度超过上限。</td>
     </tr>
   </tbody></table>
 
@@ -277,7 +280,7 @@ aclnnStatus aclnnInplaceCelu(
       <td>支持空Tensor。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>任意维</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
       <tr>
@@ -357,6 +360,9 @@ aclnnStatus aclnnInplaceCelu(
     </tr>
     <tr>
       <td>alpha的取值为&plusmn;inf 。</td>
+    </tr>
+    <tr>
+      <td>selfRef的维度超过上限。</td>
     </tr>
   </tbody></table>
 
