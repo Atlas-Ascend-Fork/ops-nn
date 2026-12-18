@@ -26,6 +26,7 @@
 #include "../../../../op_host/op_tiling/arch35/matmul_v3_tiling_advanced.h"
 #include "../../../../op_host/op_tiling/arch35/matmul_v3_basic_streamk_tiling.h"
 #include "../../../../op_host/op_tiling/arch35/matmul_v3_fma_tiling.h"
+#include "../../../../op_host/op_tiling/arch35/matmul_v3_emu_bf16x9_tiling.h"
 #include "../../../../op_host/op_tiling/arch35/matmul_v3_k_equal_zero_tiling.h"
 #include "../../../../op_host/op_tiling/arch35/matmul_v3_to_mul_tiling.h"
 #include "op_common/op_host/util/op_const_def.h"
@@ -1545,6 +1546,38 @@ static TilingTestParam dav3510_cases_params[] = {
      "64 64 1 4096 4096 64 0 198 136 21 1 ",
      ge::DT_FLOAT,
      ge::DT_FLOAT},
+    {"MatMulV3_dav3510_matmul_emu_bf16x9",
+     "MatMulV3",
+     R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":false},
+      "binary_attrs":{"bias_flag":false, "nd_flag":true, "split_k_flag":false, "zero_flag":false, "weight_nz": false, "l2_size":134217728},"binary_mode_flag":true,
+      "block_dim":{"CORE_NUM":32, "vector_core_cnt": 64},"corerect_range_flag":null,"dynamic_mode":"dynamic_mkn", "fused_double_operand_num": 0,
+      "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "unknown", "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": false, "Intrinsic_data_move_l0c2ub": false, "Intrinsic_data_move_l12bt": true, "Intrinsic_data_move_out2l1_nd2nz": true, "UB_SIZE": 253952, "L2_SIZE": 134217728, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 32, "vector_core_cnt": 64, "npuArch": "dav3510" },
+      "format_a":"ND","format_b":"ND","repo_range":{},"repo_seeds":{}})",
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     false,
+     false,
+     0,
+     0x20,
+     {64, 4096},
+     {4096, 4096},
+     {64, 4096},
+     {64, 4096},
+     {4096, 4096},
+     {64, 4096},
+     false,
+     0,
+     0,
+     32,
+     32770UL,
+     "64 4096 4096 64 128 128 1 32 32 64 128 128 32 32 1 1 4 8 4 8 32 0 4096 0 32 32 8192 0 16384 0 8192 0 262144 0 "
+     "262144 0 262144 0 16777216 0 0 0 786432 0 25559040 0 25821184 0 26083328 0 64 2 0 0 ",
+     ge::DT_FLOAT,
+     ge::DT_FLOAT},
     {"MatMulV3_dav3510_bias",
      "MatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "opImplMode":0},
@@ -1654,6 +1687,38 @@ static TilingTestParam dav3510_cases_params[] = {
      10,
      16449UL,
      "10 10 192 4096 24 192 64 4 3 0 1 64 ",
+     ge::DT_FLOAT,
+     ge::DT_FLOAT},
+    {"MatMulV3_dav3510_matmul_emu_bf16x9_nt",
+     "MatMulV3",
+     R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":true},
+      "binary_attrs":{"bias_flag":false, "nd_flag":true, "split_k_flag":false, "zero_flag":false, "weight_nz": false, "l2_size":134217728},"binary_mode_flag":true,
+      "block_dim":{"CORE_NUM":32, "vector_core_cnt": 64},"corerect_range_flag":null,"dynamic_mode":"dynamic_mkn", "fused_double_operand_num": 0,
+      "hardware_info": {"BT_SIZE": 4096, "load3d_constraints": "unknown", "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": false, "Intrinsic_data_move_l0c2ub": false, "Intrinsic_data_move_l12bt": true, "Intrinsic_data_move_out2l1_nd2nz": true, "UB_SIZE": 253952, "L2_SIZE": 134217728, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 262144, "CORE_NUM": 32, "vector_core_cnt": 64, "npuArch": "dav3510" },
+      "format_a":"ND","format_b":"ND","repo_range":{},"repo_seeds":{}})",
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     false,
+     true,
+     0,
+     0x20,
+     {64, 4096},
+     {192, 4096},
+     {64, 192},
+     {64, 4096},
+     {192, 4096},
+     {64, 192},
+     false,
+     0,
+     0,
+     32,
+     32834UL,
+     "64 192 4096 32 16 128 2 12 32 32 16 128 32 32 1 1 4 8 4 8 16 0 256 0 16 16 4096 0 2048 0 512 0 12288 0 12288 0 "
+     "262144 0 786432 0 0 0 786432 0 1572864 0 1585152 0 1597440 0 64 2 0 0 ",
      ge::DT_FLOAT,
      ge::DT_FLOAT},
     {"MatMulV3_dav3510_4buffer_bias",
@@ -7997,10 +8062,11 @@ TEST_F(MatMulV3FmaTilingDirectTest, DoOpTiling_NtLargeM_BaseMNotGated)
 
 // =================================================================================================
 // MatMulV3模板优先级路由用例（append-only 新增段）
-// 覆盖策略表顺序（K_EQUAL_ZERO→TO_MUL→TO_FMA_MUL→BASIC_STREAM_K→BASIC_ASWT）：
-//   fp32高精度vector路径：m/n=1由TO_MUL承接，其余(含NT/TT转置税、bias)均由FMA承接
+// 覆盖策略表顺序（K_EQUAL_ZERO→TO_EMU_BF16X9→TO_MUL→TO_FMA_MUL→BASIC_STREAM_K→BASIC_ASWT）：
+//   k=0由K_EQUAL_ZERO承接；fp32高精度路径仅K>=256且min(M,N)>=64由EMU_BF16X9承接(含NT/TT转置税、bias)，
+//   小K或小MN(含m/n=1)由EMU_BF16X9的IsCapable过滤到后续模板：m/n=1走TO_MUL，其余走FMA_MUL
 // =================================================================================================
-class MatMulV3FmaRoutingTest : public testing::Test {
+class MatMulV3Fp32RoutingTest : public testing::Test {
 protected:
     void SetUp() override
     {
@@ -8068,44 +8134,62 @@ protected:
     optiling::MatmulV3CompileInfo compileInfo_;
 };
 
-// m=1：TO_MUL排在FMA前，m/n=1场景由TO_MUL承接
-TEST_F(MatMulV3FmaRoutingTest, MEqual1_SelectsToMul)
+// k=0：K_EQUAL_ZERO排在EMU_BF16X9前，由K_EQUAL_ZERO承接
+TEST_F(MatMulV3Fp32RoutingTest, KEqualZero_SelectsKEqualZero)
+{
+    uint64_t tilingKey = 0UL;
+    ASSERT_EQ(RunTiling(false, false, false, 128UL, 300UL, 0UL, tilingKey), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::K_EQUAL_ZERO);
+}
+
+// m=1：min(M,N)<64被EMU_BF16X9的IsCapable过滤，TO_MUL承接
+TEST_F(MatMulV3Fp32RoutingTest, MEqual1_SelectsToMul)
 {
     uint64_t tilingKey = 0UL;
     ASSERT_EQ(RunTiling(false, false, false, 1UL, 300UL, 128UL, tilingKey), ge::GRAPH_SUCCESS);
     EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::TO_MUL);
 }
 
-// 带bias + NT + 转置税：MULTI模板已删除，FMA直接承接
-TEST_F(MatMulV3FmaRoutingTest, BiasNtTransTax_SelectsFmaMul)
+// K<256：被EMU_BF16X9过滤(m/n!=1)，FMA_MUL承接
+TEST_F(MatMulV3Fp32RoutingTest, SmallK_SelectsFmaMul)
 {
     uint64_t tilingKey = 0UL;
-    ASSERT_EQ(RunTiling(false, true, true, 128UL, 300UL, 128UL, tilingKey), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(RunTiling(false, false, false, 128UL, 300UL, 255UL, tilingKey), ge::GRAPH_SUCCESS);
     EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::FMA_MUL);
 }
 
-// 带bias + TT + 转置税：FMA承接
-TEST_F(MatMulV3FmaRoutingTest, BiasTtTransTax_SelectsFmaMul)
+// K=256边界：EMU_BF16X9承接
+TEST_F(MatMulV3Fp32RoutingTest, KEqual256_SelectsEmuBf16x9)
 {
     uint64_t tilingKey = 0UL;
-    ASSERT_EQ(RunTiling(true, true, true, 128UL, 300UL, 128UL, tilingKey), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(RunTiling(false, false, false, 128UL, 300UL, 256UL, tilingKey), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::EMU_BF16X9);
+}
+
+// min(M,N)<64：被EMU_BF16X9过滤，FMA_MUL承接
+TEST_F(MatMulV3Fp32RoutingTest, SmallMN_SelectsFmaMul)
+{
+    uint64_t tilingKey = 0UL;
+    ASSERT_EQ(RunTiling(false, false, false, 63UL, 300UL, 4096UL, tilingKey), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::FMA_MUL);
+    ASSERT_EQ(RunTiling(false, true, false, 128UL, 63UL, 4096UL, tilingKey), ge::GRAPH_SUCCESS);
     EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::FMA_MUL);
 }
 
-// 无bias + NT + 转置税：MULTI模板已删除，FMA承接
-TEST_F(MatMulV3FmaRoutingTest, NoBiasNtTransTax_SelectsFmaMul)
+// min(M,N)=64边界：EMU_BF16X9承接
+TEST_F(MatMulV3Fp32RoutingTest, MNEqual64_SelectsEmuBf16x9)
 {
     uint64_t tilingKey = 0UL;
-    ASSERT_EQ(RunTiling(false, true, false, 128UL, 300UL, 128UL, tilingKey), ge::GRAPH_SUCCESS);
-    EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::FMA_MUL);
+    ASSERT_EQ(RunTiling(false, false, false, 64UL, 64UL, 4096UL, tilingKey), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::EMU_BF16X9);
 }
 
-// 无bias + NN：非m/n=1，FMA承接
-TEST_F(MatMulV3FmaRoutingTest, NoBiasNn_SelectsFmaMul)
+// 带bias + NT + 转置税：EMU_BF16X9承接
+TEST_F(MatMulV3Fp32RoutingTest, BiasNtTransTax_SelectsEmuBf16x9)
 {
     uint64_t tilingKey = 0UL;
-    ASSERT_EQ(RunTiling(false, false, false, 128UL, 320UL, 128UL, tilingKey), ge::GRAPH_SUCCESS);
-    EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::FMA_MUL);
+    ASSERT_EQ(RunTiling(false, true, true, 128UL, 300UL, 256UL, tilingKey), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::EMU_BF16X9);
 }
 
 // 非连续 slice 的 stride(0) int32 边界：负值/超过 INT32_MAX 视为溢出
@@ -8171,4 +8255,428 @@ TEST_F(MatMulV3TilingAdvancedDirectTest, GetSliceInfo_Stride0OverInt32FallsBack)
     EXPECT_EQ(info.srcNdStride, 1U);
     EXPECT_EQ(info.rowStride, 32U);
 }
+// 带bias + TT + 转置税：EMU_BF16X9承接
+TEST_F(MatMulV3Fp32RoutingTest, BiasTtTransTax_SelectsEmuBf16x9)
+{
+    uint64_t tilingKey = 0UL;
+    ASSERT_EQ(RunTiling(true, true, true, 128UL, 300UL, 256UL, tilingKey), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::EMU_BF16X9);
+}
+
+// 无bias + NT + 转置税：EMU_BF16X9承接
+TEST_F(MatMulV3Fp32RoutingTest, NoBiasNtTransTax_SelectsEmuBf16x9)
+{
+    uint64_t tilingKey = 0UL;
+    ASSERT_EQ(RunTiling(false, true, false, 128UL, 300UL, 256UL, tilingKey), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::EMU_BF16X9);
+}
+
+// 无bias + NN：EMU_BF16X9承接
+TEST_F(MatMulV3Fp32RoutingTest, NoBiasNn_SelectsEmuBf16x9)
+{
+    uint64_t tilingKey = 0UL;
+    ASSERT_EQ(RunTiling(false, false, false, 128UL, 320UL, 256UL, tilingKey), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tilingKey), MatMulV3Model::EMU_BF16X9);
+}
+// =================================================================================================
+// MatMulV3EmuBf16x9Tiling 白盒直调用例（append-only 新增段）
+// 覆盖目标（op_host/op_tiling/arch35/matmul_v3_emu_bf16x9_tiling.cpp）：
+//   IsCapable: 高精度fp32/ND/fp32 dtype守卫、K与min(M,N)路由下限、通过路径
+//   DoOpTiling: baseM/baseN选型(PickTileMN)、kL1/baseK/stepK(PickBaseK/PickKL1)、K分组与钳位(CalcLayout)、
+//     chunk调度(CalcSingleKT/CalcChunkSchedule)、accCnt阶梯与ACC_REGION_MAX折半(CalcAccCnt)、workspace(CalcWorkspaceBytes)
+//   GetTilingKey/GetTilingData: EMU_BF16X9 model 与 MatMulEmuBf16x9TilingData 字段回填
+// 触达方式：沿用本仓白盒直调范式，TilingContextFaker 构造上下文 + ForTest 派生类暴露 protected 入口；
+//   选型结果经 GetTilingData 回填的 tiling data 与 GetWorkspaceSize 做点值断言。
+// =================================================================================================
+class MatMulV3EmuBf16x9TilingForTest : public optiling::matmul_v3_advanced::MatMulV3EmuBf16x9Tiling {
+public:
+    using MatMulV3EmuBf16x9Tiling::MatMulV3EmuBf16x9Tiling;
+
+    bool IsCapablePublic() { return IsCapable(); }
+
+    ge::graphStatus DoOpTilingPublic() { return DoOpTiling(); }
+
+    uint64_t GetTilingKeyPublic() const { return GetTilingKey(); }
+
+    ge::graphStatus GetTilingDataPublic(optiling::TilingResult& tiling) const { return GetTilingData(tiling); }
+
+    std::vector<size_t> GetWorkspaceSizePublic() const { return GetWorkspaceSize(); }
+
+    uint64_t GetNumBlocksPublic() const { return GetNumBlocks(); }
+};
+
+// 点值期望：tile几何 / tile数与尾块 / K分组与链数 / chunk调度 / 工作区基址与字节数。
+// 跨步类字段(teA/teB/teC/gSpan/chainSpan/compStride/strip)由这些基准值按公式断言。
+struct EmuTilingExpect {
+    EmuTilingExpect& Tile(uint32_t baseMIn, uint32_t baseNIn, uint32_t kL1In, uint32_t baseKIn, uint32_t stepKIn)
+    {
+        baseM = baseMIn;
+        baseN = baseNIn;
+        kL1 = kL1In;
+        baseK = baseKIn;
+        stepK = stepKIn;
+        return *this;
+    }
+
+    EmuTilingExpect& Counts(uint32_t mCntIn, uint32_t nCntIn, uint32_t kCntIn, uint32_t mTailIn, uint32_t nTailIn,
+                            uint32_t kTailIn)
+    {
+        mCnt = mCntIn;
+        nCnt = nCntIn;
+        kCnt = kCntIn;
+        mTail = mTailIn;
+        nTail = nTailIn;
+        kTail = kTailIn;
+        return *this;
+    }
+
+    EmuTilingExpect& Groups(uint32_t kLenIn, uint32_t kLastLenIn, uint32_t gCntIn, uint32_t accCntIn)
+    {
+        kLen = kLenIn;
+        kLastLen = kLastLenIn;
+        gCnt = gCntIn;
+        accCnt = accCntIn;
+        return *this;
+    }
+
+    EmuTilingExpect& Chunks(uint32_t chunkSegsIn, uint32_t chunkCountIn, uint32_t lastChunkSegsIn,
+                            uint32_t lastChunkCountIn)
+    {
+        chunkSegs = chunkSegsIn;
+        chunkCount = chunkCountIn;
+        lastChunkSegs = lastChunkSegsIn;
+        lastChunkCount = lastChunkCountIn;
+        return *this;
+    }
+
+    EmuTilingExpect& Workspace(uint64_t offB0In, uint64_t offAcc0In, uint64_t offAcc1In, uint64_t offAcc2In,
+                               uint64_t bytesIn)
+    {
+        offB0 = offB0In;
+        offAcc0 = offAcc0In;
+        offAcc1 = offAcc1In;
+        offAcc2 = offAcc2In;
+        bytes = bytesIn;
+        return *this;
+    }
+
+    uint32_t baseM = 0;
+    uint32_t baseN = 0;
+    uint32_t kL1 = 0;
+    uint32_t baseK = 0;
+    uint32_t stepK = 0;
+    uint32_t mCnt = 0;
+    uint32_t nCnt = 0;
+    uint32_t kCnt = 0;
+    uint32_t mTail = 0;
+    uint32_t nTail = 0;
+    uint32_t kTail = 0;
+    uint32_t kLen = 0;
+    uint32_t kLastLen = 0;
+    uint32_t gCnt = 0;
+    uint32_t accCnt = 0;
+    uint32_t chunkSegs = 0;
+    uint32_t chunkCount = 0;
+    uint32_t lastChunkSegs = 0;
+    uint32_t lastChunkCount = 0;
+    uint64_t offB0 = 0;
+    uint64_t offAcc0 = 0;
+    uint64_t offAcc1 = 0;
+    uint64_t offAcc2 = 0;
+    uint64_t bytes = 0;
+};
+
+class MatMulV3EmuBf16x9TilingDirectTest : public testing::Test {
+protected:
+    void SetUp() override
+    {
+        platformInfo_.Init();
+        compileInfo_.aicNum = 8UL;
+        compileInfo_.aivNum = 16UL;
+        compileInfo_.l1Size = 524288UL;
+        compileInfo_.l0ASize = 65536UL;
+        compileInfo_.l0BSize = 65536UL;
+        compileInfo_.l0CSize = 262144UL;
+        compileInfo_.l2Size = 134217728UL;
+        compileInfo_.ubSize = 253952UL;
+        compileInfo_.btSize = 4096UL;
+        compileInfo_.npuArch = Ops::Base::DAV_3510;
+        args_.opName = "MatMulV3EmuBf16x9DirectUT";
+        args_.aType = ge::DT_FLOAT;
+        args_.bType = ge::DT_FLOAT;
+        args_.cType = ge::DT_FLOAT;
+        args_.aFormat = ge::FORMAT_ND;
+        args_.bFormat = ge::FORMAT_ND;
+        args_.outFormat = ge::FORMAT_ND;
+        args_.aDtypeSize = 4UL;
+        args_.bDtypeSize = 4UL;
+        args_.isForceGrpAccForFp32 = true;
+        SetShape(256UL, 512UL, 4096UL);
+        RebuildContext();
+    }
+
+    void SetShape(uint64_t m, uint64_t n, uint64_t k)
+    {
+        args_.mValue = m;
+        args_.nValue = n;
+        args_.kValue = k;
+    }
+
+    void RebuildContext()
+    {
+        aShape_ = gert::StorageShape({static_cast<int64_t>(args_.mValue), static_cast<int64_t>(args_.kValue)},
+                                     {static_cast<int64_t>(args_.mValue), static_cast<int64_t>(args_.kValue)});
+        bShape_ = gert::StorageShape({static_cast<int64_t>(args_.kValue), static_cast<int64_t>(args_.nValue)},
+                                     {static_cast<int64_t>(args_.kValue), static_cast<int64_t>(args_.nValue)});
+        yShape_ = gert::StorageShape({static_cast<int64_t>(args_.mValue), static_cast<int64_t>(args_.nValue)},
+                                     {static_cast<int64_t>(args_.mValue), static_cast<int64_t>(args_.nValue)});
+        tilingDataBuf_ = gert::TilingData::CreateCap(2048);
+        workspaceBuf_ = gert::ContinuousVector::Create<size_t>(4096);
+        holder_ = gert::TilingContextFaker()
+                      .SetOpType("MatMulV3")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&aShape_, &bShape_})
+                      .OutputShapes({&yShape_})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .DeterministicLevelInfo(0)
+                      .CompileInfo(&compileInfo_)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo_))
+                      .TilingData(reinterpret_cast<gert::TilingData*>(tilingDataBuf_.get()))
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceBuf_.get()))
+                      .Build();
+        context_ = holder_.GetContext<gert::TilingContext>();
+        ASSERT_NE(context_, nullptr);
+    }
+
+    std::unique_ptr<MatMulV3EmuBf16x9TilingForTest> CreateTiling()
+    {
+        cfg_ = std::make_unique<optiling::MatMulTilingCfg>(false, &compileInfo_, &args_, nullptr);
+        return std::make_unique<MatMulV3EmuBf16x9TilingForTest>(context_, *cfg_);
+    }
+
+    // IsCapable -> DoOpTiling -> GetTilingData/GetWorkspaceSize/GetNumBlocks，逐字段点值断言
+    void ExpectTiling(const EmuTilingExpect& e)
+    {
+        auto tiling = CreateTiling();
+        ASSERT_TRUE(tiling->IsCapablePublic());
+        ASSERT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_SUCCESS);
+        optiling::TilingResult tilingResult{};
+        ASSERT_EQ(tiling->GetTilingDataPublic(tilingResult), ge::GRAPH_SUCCESS);
+        ASSERT_NE(tilingResult.tilingData, nullptr);
+        EXPECT_EQ(tilingResult.tilingDataSize, sizeof(MatMulEmuBf16x9TilingData));
+        auto* d = static_cast<MatMulEmuBf16x9TilingData*>(tilingResult.tilingData.get());
+        EXPECT_EQ(d->m, static_cast<uint32_t>(args_.mValue));
+        EXPECT_EQ(d->n, static_cast<uint32_t>(args_.nValue));
+        EXPECT_EQ(d->k, static_cast<uint32_t>(args_.kValue));
+        EXPECT_EQ(d->hasBias, 0U);
+        // tile几何
+        EXPECT_EQ(d->baseM, e.baseM);
+        EXPECT_EQ(d->baseN, e.baseN);
+        EXPECT_EQ(d->kL1, e.kL1);
+        EXPECT_EQ(d->baseK, e.baseK);
+        EXPECT_EQ(d->stepK, e.stepK);
+        // tile数与尾块
+        EXPECT_EQ(d->mCnt, e.mCnt);
+        EXPECT_EQ(d->nCnt, e.nCnt);
+        EXPECT_EQ(d->kCnt, e.kCnt);
+        EXPECT_EQ(d->mTail, e.mTail);
+        EXPECT_EQ(d->nTail, e.nTail);
+        EXPECT_EQ(d->kTail, e.kTail);
+        // K分组与链数
+        EXPECT_EQ(d->kLen, e.kLen);
+        EXPECT_EQ(d->kLastLen, e.kLastLen);
+        EXPECT_EQ(d->gCnt, e.gCnt);
+        EXPECT_EQ(d->accCnt, e.accCnt);
+        // chunk调度
+        EXPECT_EQ(d->chunkSegs, e.chunkSegs);
+        EXPECT_EQ(d->chunkCount, e.chunkCount);
+        EXPECT_EQ(d->lastChunkSegs, e.lastChunkSegs);
+        EXPECT_EQ(d->lastChunkCount, e.lastChunkCount);
+        // 跨步与strip(由上述基准值按公式得出)
+        const uint64_t teA = static_cast<uint64_t>(e.baseM) * e.kL1;
+        const uint64_t teB = static_cast<uint64_t>(e.kL1) * e.baseN;
+        const uint64_t teC = static_cast<uint64_t>(e.baseM) * e.baseN;
+        const uint64_t gSpan = static_cast<uint64_t>(e.mCnt) * e.nCnt * teC;
+        const uint32_t stripRows = e.baseM / 2U;
+        EXPECT_EQ(d->teA, teA);
+        EXPECT_EQ(d->teB, teB);
+        EXPECT_EQ(d->teC, teC);
+        EXPECT_EQ(d->gSpan, gSpan);
+        EXPECT_EQ(d->chainSpan, static_cast<uint64_t>(e.gCnt) * gSpan);
+        EXPECT_EQ(d->compStrideA, static_cast<uint64_t>(e.mCnt) * e.kCnt * teA);
+        EXPECT_EQ(d->compStrideB, static_cast<uint64_t>(e.kCnt) * e.nCnt * teB);
+        EXPECT_EQ(d->stripRows, stripRows);
+        EXPECT_EQ(d->stripElems, stripRows * e.baseN);
+        EXPECT_EQ(d->lastStrip0Rows, std::min<uint64_t>(stripRows, e.mTail));
+        EXPECT_EQ(d->lastStrip1Rows, (e.mTail > stripRows) ? e.mTail - stripRows : 0U);
+        // 工作区基址与字节数(512B对齐)
+        EXPECT_EQ(d->offA0, 0UL);
+        EXPECT_EQ(d->offB0, e.offB0);
+        EXPECT_EQ(d->offAcc0, e.offAcc0);
+        EXPECT_EQ(d->offAcc1, e.offAcc1);
+        EXPECT_EQ(d->offAcc2, e.offAcc2);
+        const auto workspace = tiling->GetWorkspaceSizePublic();
+        ASSERT_EQ(workspace.size(), 1UL);
+        EXPECT_EQ(workspace[0], e.bytes);
+        EXPECT_EQ(e.bytes % 512UL, 0UL);
+        EXPECT_EQ(tiling->GetNumBlocksPublic(), compileInfo_.aicNum);
+    }
+
+    gert::KernelRunContextHolder holder_;
+    gert::TilingContext* context_ = nullptr;
+    fe::PlatFormInfos platformInfo_;
+    optiling::MatmulV3CompileInfo compileInfo_;
+    optiling::matmul_v3_advanced::MatMulV3Args args_;
+    std::unique_ptr<optiling::MatMulTilingCfg> cfg_;
+    gert::StorageShape aShape_;
+    gert::StorageShape bShape_;
+    gert::StorageShape yShape_;
+    std::unique_ptr<uint8_t[]> tilingDataBuf_;
+    std::unique_ptr<uint8_t[]> workspaceBuf_;
+};
+
+// 高精度fp32 + ND + 连续 + K>=256且min(M,N)>=64：IsCapable通过
+TEST_F(MatMulV3EmuBf16x9TilingDirectTest, IsCapable_ForceGrpAccFp32Nd_ReturnTrue)
+{
+    auto tiling = CreateTiling();
+    EXPECT_TRUE(tiling->IsCapablePublic());
+}
+
+// K=255低于路由下限：拦截(K=256由参数化路由用例覆盖)
+TEST_F(MatMulV3EmuBf16x9TilingDirectTest, IsCapable_KBelowRouteFloor_ReturnFalse)
+{
+    SetShape(128UL, 256UL, 255UL);
+    RebuildContext();
+    auto tiling = CreateTiling();
+    EXPECT_FALSE(tiling->IsCapablePublic());
+}
+
+// min(M,N)=63低于路由下限：拦截；=64通过
+TEST_F(MatMulV3EmuBf16x9TilingDirectTest, IsCapable_SmallMn_ReturnFalse)
+{
+    SetShape(63UL, 300UL, 4096UL);
+    RebuildContext();
+    auto tiling = CreateTiling();
+    EXPECT_FALSE(tiling->IsCapablePublic());
+    SetShape(64UL, 64UL, 4096UL);
+    RebuildContext();
+    tiling = CreateTiling();
+    EXPECT_TRUE(tiling->IsCapablePublic());
+}
+
+// 未使能高精度模式：拦截
+TEST_F(MatMulV3EmuBf16x9TilingDirectTest, IsCapable_NoForceGrpAcc_ReturnFalse)
+{
+    args_.isForceGrpAccForFp32 = false;
+    auto tiling = CreateTiling();
+    EXPECT_FALSE(tiling->IsCapablePublic());
+}
+
+// 仅支持ND：B为NZ时拦截
+TEST_F(MatMulV3EmuBf16x9TilingDirectTest, IsCapable_NonNdFormat_ReturnFalse)
+{
+    args_.bFormat = ge::FORMAT_FRACTAL_NZ;
+    auto tiling = CreateTiling();
+    EXPECT_FALSE(tiling->IsCapablePublic());
+}
+
+// A/B/Y非fp32：拦截
+TEST_F(MatMulV3EmuBf16x9TilingDirectTest, IsCapable_NonFp32Input_ReturnFalse)
+{
+    args_.aType = ge::DT_FLOAT16;
+    args_.aDtypeSize = 2UL;
+    auto tiling = CreateTiling();
+    EXPECT_FALSE(tiling->IsCapablePublic());
+}
+
+// DoOpTiling：256x512x4096，8核。tile=128x128(8个tile占满8核)，baseK=64/stepK=2/kL1=128，
+// 单K分组(kLen=32/gCnt=1)，chunk=4段共8个chunk，accCnt=1(chunk数<16)，workspace=20447232B
+TEST_F(MatMulV3EmuBf16x9TilingDirectTest, DoOpTiling_Tile128_SingleGroup_AccCnt1)
+{
+    ExpectTiling(EmuTilingExpect()
+                     .Tile(128U, 128U, 128U, 64U, 2U)
+                     .Counts(2U, 4U, 32U, 128U, 128U, 128U)
+                     .Groups(32U, 32U, 1U, 1U)
+                     .Chunks(4U, 8U, 4U, 8U)
+                     .Workspace(3145728UL, 4718592UL, 4849664UL, 4980736UL, 20447232UL));
+}
+
+// DoOpTiling：1024x1024x2048，8核。tile=128x128共64个tile > 核数，kSplit = aicNum/cTileCount = 0 钳位到1，
+// kLen=16/gCnt=1，chunk=4段共4个chunk，accCnt=1，workspace=37748736B
+TEST_F(MatMulV3EmuBf16x9TilingDirectTest, DoOpTiling_ManyTiles_KSplitClampedToOne)
+{
+    SetShape(1024UL, 1024UL, 2048UL);
+    RebuildContext();
+    ExpectTiling(EmuTilingExpect()
+                     .Tile(128U, 128U, 128U, 64U, 2U)
+                     .Counts(8U, 8U, 16U, 128U, 128U, 128U)
+                     .Groups(16U, 16U, 1U, 1U)
+                     .Chunks(4U, 4U, 4U, 4U)
+                     .Workspace(6291456UL, 6291456UL, 7340032UL, 8388608UL, 37748736UL));
+}
+
+// DoOpTiling：615x527x37261，8核。baseN选到96，M/N/K三向尾块(103/47/13)，末M tile第二strip=39行，
+// 长K单分组292段、73个chunk -> accCnt阶梯顶档8，workspace=308084736B
+TEST_F(MatMulV3EmuBf16x9TilingDirectTest, DoOpTiling_Tails_LongK_AccCnt8)
+{
+    SetShape(615UL, 527UL, 37261UL);
+    RebuildContext();
+    ExpectTiling(EmuTilingExpect()
+                     .Tile(128U, 96U, 128U, 64U, 2U)
+                     .Counts(5U, 6U, 292U, 103U, 47U, 13U)
+                     .Groups(292U, 292U, 1U, 8U)
+                     .Chunks(4U, 73U, 4U, 73U)
+                     .Workspace(71761920UL, 68173824UL, 71122944UL, 74072064UL, 308084736UL));
+}
+
+// DoOpTiling：64x64x4224，32核。tile=16x16共16个tile，kSplit = 32/16 = 2；kCnt=33奇数 -> 末分组更短
+// (kLen=17/kLastLen=16/gCnt=2)，满/末分组chunk数分别为5/4，workspace=3342336B
+TEST_F(MatMulV3EmuBf16x9TilingDirectTest, DoOpTiling_KSplitTwo_LastGroupShorter)
+{
+    compileInfo_.aicNum = 32UL;
+    compileInfo_.aivNum = 64UL;
+    SetShape(64UL, 64UL, 4224UL);
+    RebuildContext();
+    ExpectTiling(EmuTilingExpect()
+                     .Tile(16U, 16U, 128U, 64U, 2U)
+                     .Counts(4U, 4U, 33U, 16U, 16U, 128U)
+                     .Groups(17U, 16U, 2U, 1U)
+                     .Chunks(4U, 5U, 4U, 4U)
+                     .Workspace(811008UL, 811008UL, 819200UL, 827392UL, 3342336UL));
+}
+
+// DoOpTiling：1024x2048x37261，8核。73个chunk阶梯到8链，但8*region=192MiB超ACC_REGION_MAX(64MiB)，
+// 折半两次到accCnt=2(48MiB)，workspace=739246080B
+TEST_F(MatMulV3EmuBf16x9TilingDirectTest, DoOpTiling_AccCntHalvedByRegionCap)
+{
+    SetShape(1024UL, 2048UL, 37261UL);
+    RebuildContext();
+    ExpectTiling(EmuTilingExpect()
+                     .Tile(128U, 128U, 128U, 64U, 2U)
+                     .Counts(8U, 16U, 292U, 128U, 128U, 13U)
+                     .Groups(292U, 292U, 1U, 2U)
+                     .Chunks(4U, 73U, 4U, 73U)
+                     .Workspace(114819072UL, 172228608UL, 176422912UL, 180617216UL, 739246080UL));
+}
+
+// tilingKey：model=EMU_BF16X9，trans/batch/api/fullLoad/L0C2Out与模板设定一致
+TEST_F(MatMulV3EmuBf16x9TilingDirectTest, GetTilingKey_EmuBf16x9Model)
+{
+    auto tiling = CreateTiling();
+    uint64_t expectedKey = optiling::matmul_v3_advanced::MatMulV3TilingKey()
+                               .SetTrans(false, false)
+                               .SetApiLevel(MatMulV3ApiLevel::TENSOR_LEVEL)
+                               .SetBatchModel(MatMulV3BatchModel::BATCH_MODEL)
+                               .SetModel(MatMulV3Model::EMU_BF16X9)
+                               .SetFullLoad(MatMulV3FullLoad::NONE_FULL_LOAD)
+                               .SetL0C2Out(MatMulV3L0C2Out::ON_THE_FLY)
+                               .GetTilingKey();
+    EXPECT_EQ(tiling->GetTilingKeyPublic(), expectedKey);
+    EXPECT_EQ(optiling::matmul_v3_advanced::MatMulV3TilingKey::GetModel(tiling->GetTilingKeyPublic()),
+              MatMulV3Model::EMU_BF16X9);
+}
+
 } // namespace

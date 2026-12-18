@@ -30,12 +30,13 @@ constexpr int32_t TO_MUL = 1;
 constexpr int32_t TO_FMA_MUL = 2;
 constexpr int32_t BASIC_STREAM_K = 3;
 constexpr int32_t BASIC_ASWT = 4;
+constexpr int32_t TO_EMU_BF16X9 = 5;
 constexpr int32_t BASE = 999;
 
 const static std::map<NpuArch, std::vector<int32_t>> MatMulV3PrioritiesMap = {
     {NpuArch::DAV_3510,
-     {strategy::MATMUL_INPUT_K_EQUAL_ZERO, strategy::TO_MUL, strategy::TO_FMA_MUL, strategy::BASIC_STREAM_K,
-      strategy::BASIC_ASWT}},
+     {strategy::MATMUL_INPUT_K_EQUAL_ZERO, strategy::TO_EMU_BF16X9, strategy::TO_MUL, strategy::TO_FMA_MUL,
+      strategy::BASIC_STREAM_K, strategy::BASIC_ASWT}},
     {::Ops::Base::DAV_9201,
      {strategy::MATMUL_INPUT_K_EQUAL_ZERO, strategy::TO_MUL, strategy::TO_FMA_MUL, strategy::BASIC_STREAM_K,
       strategy::BASIC_ASWT}},

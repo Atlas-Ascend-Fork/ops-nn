@@ -32,6 +32,7 @@
 #include "mat_mul_streamk.h"
 #include "mat_mul_streamk_split_k.h"
 #include "mat_mul_al1_full_load.h"
+#include "mat_mul_emu_bf16x9_kernel.h"
 #endif
 
 #include "mat_mul_pingpong_basic_cmct.h"
@@ -225,6 +226,15 @@ __global__ __aicore__ void mat_mul_v3(GM_ADDR aGM, GM_ADDR bGM, GM_ADDR biasGM, 
         MatmulV3Advanced::MatMulFmaMulActKernel<DTYPE_X1, DTYPE_X2, DTYPE_Y, DTYPE_BIAS, aLayout, bLayout,
                                                 layout::RowMajor>(aGM, bGM, biasGM, cGM, workspaceGM, tilingData);
 #endif
+    } else if constexpr (API_LEVEL == MAT_MUL_TENSOR_LEVEL && FULL_LOAD == MAT_MUL_NO_FULL_LOAD &&
+                         MODEL == MAT_MUL_EMU_BF16X9 && L0C2OUT_MODEL == MAT_MUL_ON_THE_FLY &&
+                         AscendC::Std::is_same_v<DTYPE_X1, float> && AscendC::Std::is_same_v<DTYPE_X2, float> &&
+                         AscendC::Std::is_same_v<DTYPE_Y, float> && AscendC::Std::is_same_v<DTYPE_BIAS, float> &&
+                         format_x1 == CubeFormat::ND && format_x2 == CubeFormat::ND) {
+        // EMU_BF16X9仅支持fp32+ND(tiling的IsCapable只路由这些组合)；kernel按key与全部dtype/format组合编译，其余组合不实例化
+        GET_TILING_DATA_WITH_STRUCT(MatMulEmuBf16x9TilingData, tilingData, tilingGM);
+        MatmulV3Advanced::MatMulEmuBf16x9Kernel<DTYPE_X1, DTYPE_X2, DTYPE_Y, DTYPE_BIAS, layoutA, layoutB, layoutC>(
+            aGM, bGM, biasGM, cGM, workspaceGM, tilingData);
 #endif
     }
 }

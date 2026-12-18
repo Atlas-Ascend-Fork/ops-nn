@@ -280,3 +280,57 @@ struct MatMulFmaTilingData {
     uint32_t singleCoreK = 0;
 };
 #pragma pack(pop)
+
+// FP32高精度emulated BF16x9模板(arch3510)tilingdata: host预算好的全部固定量平铺下发,
+// kernel逐字段透传给ops-tensor各模块的Params(scheduler/mmad/epilogue), 同一值可供多个模块使用;
+// kernel侧不预算任何固定量(工作区布局契约见ops-tensor block_scheduler_matmul_fp32_emu_bf16.h)
+#pragma pack(push, 8)
+struct MatMulEmuBf16x9TilingData {
+    uint32_t m = 0;
+    uint32_t n = 0;
+    uint32_t k = 0;
+    // tile几何
+    uint32_t baseM = 0; // 输出tile M边
+    uint32_t baseN = 0; // 输出tile N边
+    uint32_t kL1 = 0;   // K per L1段(一次GM->L1搬运) = baseK*stepK
+    // tile数与尾块
+    uint32_t mCnt = 0;  // M向输出tile数 = ceil(M/baseM)
+    uint32_t nCnt = 0;  // N向输出tile数 = ceil(N/baseN)
+    uint32_t kCnt = 0;  // K段数 = ceil(K/kL1)
+    uint32_t mTail = 0; // 末M tile行数(整除时为baseM)
+    uint32_t nTail = 0; // 末N tile列数(整除时为baseN)
+    uint32_t kTail = 0; // 末K段的K(整除时为kL1)
+    // K分组与L0C chunk调度
+    uint32_t kLen = 0;           // 每K分组的kL1段数
+    uint32_t kLastLen = 0;       // 末K分组的kL1段数
+    uint32_t gCnt = 0;           // K分组数
+    uint32_t accCnt = 1;         // 每(bucket, group, tile)交织的GM累加链数
+    uint32_t chunkSegs = 0;      // 每L0C chunk的kL1段数(已按满分组钳位)
+    uint32_t chunkCount = 0;     // 满分组的L0C chunk数
+    uint32_t lastChunkSegs = 0;  // 末分组每L0C chunk的kL1段数
+    uint32_t lastChunkCount = 0; // 末分组的L0C chunk数
+    // 合并strip
+    uint32_t stripRows = 0;      // 每合并strip行数 = baseM/2
+    uint64_t stripElems = 0;     // 每合并strip fp32元素数 = stripRows*baseN
+    uint32_t lastStrip0Rows = 0; // 末M tile首个strip行数
+    uint32_t lastStrip1Rows = 0; // 末M tile第二个strip行数(tile不足stripRows行时为0)
+    // 工作区跨步(分量区bf16元素, 累加区fp32元素)
+    uint64_t teA = 0;         // A分量tile元素数 = baseM*kL1
+    uint64_t teB = 0;         // B分量tile元素数 = kL1*baseN
+    uint64_t teC = 0;         // 累加tile元素数 = baseM*baseN
+    uint64_t gSpan = 0;       // 每(链, 分组)fp32元素数 = mCnt*nCnt*teC
+    uint64_t chainSpan = 0;   // 每条链fp32元素数 = gCnt*gSpan
+    uint64_t compStrideA = 0; // A分量间距(bf16元素) = mCnt*kCnt*teA
+    uint64_t compStrideB = 0; // B分量间距(bf16元素) = kCnt*nCnt*teB
+    // 工作区区域基址
+    uint64_t offA0 = 0;   // A分量0区基址(bf16元素)
+    uint64_t offB0 = 0;   // B分量0区基址(bf16元素)
+    uint64_t offAcc0 = 0; // scale桶0区基址(fp32元素)
+    uint64_t offAcc1 = 0; // scale桶1区基址(fp32元素)
+    uint64_t offAcc2 = 0; // scale桶2区基址(fp32元素)
+    // L0拍几何(mmad)
+    uint32_t baseK = 0; // K per L0拍(L1 -> L0A/L0B), 16倍数, 整除kL1
+    uint32_t stepK = 0; // 每L1段的L0拍数 = kL1/baseK
+    uint8_t hasBias = 0;
+};
+#pragma pack(pop)

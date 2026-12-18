@@ -628,6 +628,19 @@ protected:
         return ge::GRAPH_SUCCESS;
     }
 
+    // BF16x9模板: 基础切分字段(m/n/k/baseM/baseN/baseK)与bias标志, 其余固定量由EmuBf16x9Tiling预算后追加
+    virtual ge::graphStatus GetTilingDataProcess(MatMulEmuBf16x9TilingData& emuBf16x9Data) const
+    {
+        emuBf16x9Data.m = static_cast<uint32_t>(args_.mValue);
+        emuBf16x9Data.n = static_cast<uint32_t>(args_.nValue);
+        emuBf16x9Data.k = static_cast<uint32_t>(args_.kValue);
+        emuBf16x9Data.baseM = static_cast<uint32_t>(runInfo_.baseM);
+        emuBf16x9Data.baseN = static_cast<uint32_t>(runInfo_.baseN);
+        emuBf16x9Data.baseK = static_cast<uint32_t>(runInfo_.baseK);
+        emuBf16x9Data.hasBias = static_cast<uint8_t>(args_.hasBias);
+        return ge::GRAPH_SUCCESS;
+    }
+
 protected:
     const MatmulV3CompileInfo& compileInfo_;
     const MatMulV3Args& args_;
