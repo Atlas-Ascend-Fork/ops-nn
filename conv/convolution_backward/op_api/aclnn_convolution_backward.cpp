@@ -67,14 +67,22 @@ constexpr int64_t REDUCE_SUM_THRESHOLD_RELAXED = 20000000;
 // L2缓存准入系数以1/2为单位(避免浮点): 放宽为3(即1.5倍), 维持为2(即1倍)
 constexpr int64_t DW1X1_MM_L2_RELAX_MULTIPLIER = 3;
 constexpr int64_t DW1X1_MM_L2_BASE_MULTIPLIER = 2;
+// strided路径需物化下采样切片, 工作集口径与stride=1不同, 独立放宽至40(即20倍)
+constexpr int64_t DW1X1_MM_L2_STRIDED_MULTIPLIER = 40;
 constexpr int64_t DW1X1_MM_STRIDE_MIN = 1;
 constexpr int64_t DW1X1_MM_STRIDE_MAX = 2;
+// Co=1且gradOutput空间维D*H*W过大时, 转出的GEMM为M=1的退化形态(GEMV), 规约维K=D*H*W越大cube利用率越低,
+// 拦截回dw计算路径
+constexpr int64_t DW1X1_MM_DEGENERATE_CO = 1;
+// D*H*W 的经验阈值: 不小于该值时视为退化形态。950 与 960 系列共用同一取值, 不按芯片规格区分
+constexpr int64_t DW1X1_MM_DEGENERATE_SPATIAL_LIMIT = 512;
 
 enum class Dw1x1TransToMmMode {
     NONE,    // 不满足1x1 dw转matmul条件
     BATCH_1, // batch=1路径
     BATCH_N  // batch>1路径
 };
+
 const std::vector<DataType> REDUCESUM_SUPPORTED_DTYPES = {DataType::DT_FLOAT16, DataType::DT_FLOAT, DataType::DT_BF16};
 static bool IsInputSupportFp32Local()
 {
@@ -2833,40 +2841,91 @@ static bool IsW1FmNDxTransToMm(const ConvolutionBackwardInputTensor& inputTensor
     return true;
 }
 
-// L2缓存准入系数(不区分硬件): batch>1放宽至3/2, batch=1维持1倍, 与dx侧IsW1FmNDxTransToMm的
-// batch=1按1倍L2拦截口径一致
-static int64_t GetDw1x1L2CacheLimitMultiplier(int64_t batchDim)
+// L2缓存准入系数(不区分硬件): strided路径工作集口径与stride=1不同, 独立放宽;
+// 其余batch>1放宽至3/2, batch=1维持1倍, 与dx侧IsW1FmNDxTransToMm的batch=1按1倍L2拦截口径一致
+static int64_t GetDw1x1L2CacheLimitMultiplier(int64_t batchDim, bool hasStridedDim)
 {
+    if (hasStridedDim) {
+        return DW1X1_MM_L2_STRIDED_MULTIPLIER;
+    }
     if (batchDim > 1) {
         return DW1X1_MM_L2_RELAX_MULTIPLIER;
     }
     return DW1X1_MM_L2_BASE_MULTIPLIER;
 }
 
+// 两个非负 int64 相乘, 溢出时返回 false
+static bool MulNonNegInt64(int64_t a, int64_t b, int64_t& result)
+{
+    if (b != 0 && a > INT64_MAX / b) {
+        return false;
+    }
+    result = a * b;
+    return true;
+}
+
+// 两个非负 int64 相加, 溢出时返回 false
+static bool AddNonNegInt64(int64_t a, int64_t b, int64_t& result)
+{
+    if (a > INT64_MAX - b) {
+        return false;
+    }
+    result = a + b;
+    return true;
+}
+
 static bool IsGreaterL2CacheForDw1x1(const ConvolutionBackwardInputTensor& inputTensor, int64_t l2CacheLimitMultiplier)
 {
     op::Shape weightShape = inputTensor.weight->GetViewShape();
     op::Shape inputShape = inputTensor.input->GetViewShape();
+    op::Shape gradOutShape = inputTensor.gradOutput->GetViewShape();
     int64_t batchDim = inputShape.GetDim(NCDHW_N_DIM);
     int64_t cOutDim = weightShape.GetDim(NCDHW_N_DIM);
     int64_t cInDim = weightShape.GetDim(NCDHW_C_DIM);
-    int64_t dInDim = inputShape.GetDim(NCDHW_D_DIM);
-    int64_t hInDim = inputShape.GetDim(NCDHW_H_DIM);
-    int64_t wInDim = inputShape.GetDim(NCDHW_W_DIM);
-    // dw 1x1 转Matmul: gradOutput[Co, D*H*W] x input[Cin, D*H*W]^T -> gradWeight[Co, Cin]
+    // dw 1x1 转Matmul: gradOutput[Co, K] x input[Cin, K]^T -> gradWeight[Co, Cin]
+    // K 为下采样后的空间体积, 与gradOutput的D*H*W相同(stride=1时等于输入的D*H*W)
     int64_t m = cOutDim;
-    int64_t k = dInDim * hInDim * wInDim;
     int64_t n = cInDim;
     int64_t typeSize = ge::GetSizeByDataType(inputTensor.input->GetDataType());
     // 类型错误
     if (typeSize == -1) {
         return false;
     }
+    int64_t k = 0;
+    int64_t inputSpatialDim = 0;
+    int64_t mk = 0;
+    int64_t kn = 0;
+    int64_t nm = 0;
+    int64_t workSize = 0;
+    // 工作量为多个非负 int64 的连乘, 超大 shape 下可能溢出而使工作量被低估;
+    // 任一步溢出时按超过 L2Cache 处理, 回退 dw 计算路径
+    bool noOverflow = MulNonNegInt64(gradOutShape.GetDim(NCDHW_D_DIM), gradOutShape.GetDim(NCDHW_H_DIM), k) &&
+                      MulNonNegInt64(k, gradOutShape.GetDim(NCDHW_W_DIM), k) &&
+                      MulNonNegInt64(inputShape.GetDim(NCDHW_D_DIM), inputShape.GetDim(NCDHW_H_DIM), inputSpatialDim) &&
+                      MulNonNegInt64(inputSpatialDim, inputShape.GetDim(NCDHW_W_DIM), inputSpatialDim) &&
+                      MulNonNegInt64(m, k, mk) && MulNonNegInt64(k, n, kn) && MulNonNegInt64(n, m, nm) &&
+                      AddNonNegInt64(mk, kn, workSize) && AddNonNegInt64(workSize, nm, workSize) &&
+                      MulNonNegInt64(workSize, typeSize, workSize) && MulNonNegInt64(workSize, batchDim, workSize);
+    // stride>1时切片需读取未下采样的原始输入, 该部分单独计入
+    if (noOverflow && inputSpatialDim != k) {
+        int64_t sliceSize = 0;
+        noOverflow = MulNonNegInt64(inputSpatialDim, n, sliceSize) && MulNonNegInt64(sliceSize, typeSize, sliceSize) &&
+                     MulNonNegInt64(sliceSize, batchDim, sliceSize) && AddNonNegInt64(workSize, sliceSize, workSize);
+    }
+    if (!noOverflow) {
+        OP_LOGD("dw 1x1 shape exceeds L2Cache: work size overflow, batch = %ld, m = %ld, n = %ld", batchDim, m, n);
+        return true;
+    }
     const int64_t l2CacheSize = static_cast<int64_t>(GetL2CacheSize());
     OP_LOGD("L2Cache size from platform: %ld", l2CacheSize);
+    // 取不到 L2 容量(平台信息为空时 GetL2CacheSize 返回 0)时, 无法判断数据量是否适合走 matmul 路径, 回退 dw 计算路径
+    if (l2CacheSize <= 0) {
+        OP_LOGW("L2Cache size from platform is invalid: %ld.", l2CacheSize);
+        return true;
+    }
     // 数据量超过l2cache时不走matmul路径，batch>1时需乘以batch; L2准入系数以1/2为单位放宽
     const int64_t l2CacheLimit = l2CacheSize * l2CacheLimitMultiplier / 2;
-    if (batchDim * (m * k + k * n + n * m) * typeSize > l2CacheLimit) {
+    if (workSize > l2CacheLimit) {
         OP_LOGD("dw 1x1 shape exceeds L2Cache, batch = %ld, m = %ld, k = %ld, n = %ld", batchDim, m, k, n);
         return true;
     }
@@ -2963,12 +3022,26 @@ static Dw1x1TransToMmMode GetDw1x1TransToMmMode(const ConvolutionBackwardInputTe
             return Dw1x1TransToMmMode::NONE;
         }
     }
+    // Co=1且gradOutput空间维过大时, 转出的GEMM退化为M=1的GEMV形态(规约维K=D*H*W),
+    // cube利用率极低, 拦截回dw计算路径
+    op::Shape gradOutShape = inputTensor.gradOutput->GetViewShape();
+    int64_t gradOutSpatialDim = 0;
+    // D*H*W 为外部 shape 维度的 int64 连乘, 溢出时按超过阈值处理, 同样回退 dw 计算路径
+    bool spatialNoOverflow = MulNonNegInt64(gradOutShape.GetDim(NCDHW_D_DIM), gradOutShape.GetDim(NCDHW_H_DIM),
+                                            gradOutSpatialDim) &&
+                             MulNonNegInt64(gradOutSpatialDim, gradOutShape.GetDim(NCDHW_W_DIM), gradOutSpatialDim);
+    if (weightShape.GetDim(NCDHW_N_DIM) == DW1X1_MM_DEGENERATE_CO &&
+        (!spatialNoOverflow || gradOutSpatialDim >= DW1X1_MM_DEGENERATE_SPATIAL_LIMIT)) {
+        OP_LOGD("Dw1x1TransToMm return NONE: degenerate GEMM shape, Co=%ld, D*H*W=%ld", weightShape.GetDim(NCDHW_N_DIM),
+                gradOutSpatialDim);
+        return Dw1x1TransToMmMode::NONE;
+    }
+    // 是否是超大shape,超过l2cache进行拦截(stride=1与strided路径统一拦截,系数不同);
+    // strided路径按DW1X1_MM_L2_STRIDED_MULTIPLIER独立放宽, 其余仅batch>1放宽, batch=1维持1倍(与dx侧口径一致)
     bool hasStridedDim = (*params.stride)[CONV3D_ATTR_D_IDX] > 1 || (*params.stride)[CONV3D_ATTR_H_IDX] > 1 ||
                          (*params.stride)[CONV3D_ATTR_W_IDX] > 1;
-    // 是否是超大shape,超过l2cache进行拦截(仅stride=1路径);
-    // 仅batch>1放宽L2准入, batch=1维持1倍(与dx侧口径一致)
-    int64_t l2CacheLimitMultiplier = GetDw1x1L2CacheLimitMultiplier(batchDim);
-    if (!hasStridedDim && IsGreaterL2CacheForDw1x1(inputTensor, l2CacheLimitMultiplier)) {
+    int64_t l2CacheLimitMultiplier = GetDw1x1L2CacheLimitMultiplier(batchDim, hasStridedDim);
+    if (IsGreaterL2CacheForDw1x1(inputTensor, l2CacheLimitMultiplier)) {
         OP_LOGD("Dw1x1TransToMm return NONE: shape exceeds L2Cache limit");
         return Dw1x1TransToMmMode::NONE;
     }
