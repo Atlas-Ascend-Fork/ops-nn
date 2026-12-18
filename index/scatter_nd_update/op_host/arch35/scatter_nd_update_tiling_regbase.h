@@ -91,6 +91,7 @@ private:
     ge::graphStatus BlockTiling();
     void SetTilingData();
     ge::graphStatus SetStride();
+    bool IsInt32AddressMode() const;
 
 private:
     int64_t shapeRank_ = 0;
