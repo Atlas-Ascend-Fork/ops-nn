@@ -45,6 +45,7 @@
 #include "acl/acl_rt.h"
 #include "common/inc/error_util.h"
 #include "version/ge-compiler_version.h"
+#include "es_math_ops.h"
 #include "es_nn_ops.h"
 #include "ge/compliant_node_builder.h"
 #include "ge/es_graph_builder.h"
@@ -67,7 +68,8 @@ const int64_t kIdxGrad = 1L;
 const int64_t kIdxPool = 2L;
 const size_t kListSize4 = 4U;
 const int64_t TWO = 2;
-const int64_t THREE = 3;
+constexpr int32_t kArgmaxInput = 2;
+constexpr int32_t kArgmaxOutput = 1;
 
 inline static bool IsRegbaseSoc()
 {
@@ -225,6 +227,47 @@ bool ConvertAttrsToV3(const GNode& sourceNode, const Format inputFormat, const b
     return true;
 }
 
+struct ArgmaxInfo {
+    DataType indexType = DT_INT32;
+    bool needsCast = false;
+    TensorDesc indexDesc;
+};
+
+bool ResolveArgmax(const GNode& node, const TensorDesc& gradDesc, ArgmaxInfo& info)
+{
+    const auto peer = node.GetInDataNodesAndPortIndexs(kArgmaxInput);
+    AscendString producerType;
+    TensorDesc desc;
+    if (peer.first == nullptr || peer.first->GetType(producerType) != GRAPH_SUCCESS ||
+        peer.first->GetOutputDesc(peer.second, desc) != GRAPH_SUCCESS) {
+        return false;
+    }
+
+    // Before inference, a fused or pending forward node can still carry its legacy UINT16 descriptor.
+    int64_t dtype = DT_INT32;
+    if (peer.second == kArgmaxOutput &&
+        (producerType == "MaxPoolWithArgmaxV1" || producerType == "MaxPoolWithArgmaxV2" ||
+         producerType == "MaxPoolWithArgmaxV3")) {
+        (void)peer.first->GetAttr("dtype", dtype);
+        info.indexDesc = gradDesc;
+        // Match the forward V3 output type inference.
+        info.indexType = dtype == DT_INT32 ? DT_INT32 : DT_INT64;
+        return true;
+    }
+    // Preserve the external index layout even when its format is still ND before inference.
+    info.indexDesc = desc;
+    if (desc.GetDataType() == DT_INT32 || desc.GetDataType() == DT_INT64) {
+        dtype = desc.GetDataType();
+    } else if (desc.GetDataType() == DT_UINT16) {
+        (void)node.GetAttr("dtype", dtype);
+        info.needsCast = true;
+    } else {
+        return false;
+    }
+    info.indexType = dtype == DT_INT64 ? DT_INT64 : DT_INT32;
+    return true;
+}
+
 es::EsTensorHolder CreatePatternPoolGrad(es::EsGraphBuilder& graphBuilder, const char* opType,
                                          const std::string& nodeName, const es::EsTensorHolder& x,
                                          const es::EsTensorHolder& grad, const es::EsTensorHolder& argmax)
@@ -317,6 +360,14 @@ bool MaxPoolGradWithArgmaxV3FusionPass::MeetRequirements(const std::unique_ptr<M
         return false;
     }
 
+    NodeIo gradIo;
+    TensorDesc gradDesc;
+    ArgmaxInfo info;
+    if (matchResult->GetCapturedTensor(kIdxGrad, gradIo) != SUCCESS ||
+        gradIo.node.GetOutputDesc(gradIo.index, gradDesc) != SUCCESS || !ResolveArgmax(sourceNode, gradDesc, info)) {
+        return false;
+    }
+
     std::vector<int64_t> dummyKsize;
     std::vector<int64_t> dummyStrides;
     std::vector<int64_t> dummyPads;
@@ -371,19 +422,30 @@ GraphUniqPtr MaxPoolGradWithArgmaxV3FusionPass::Replacement(const std::unique_pt
 
     bool ceilMode = false;
     (void)sourceNode.GetAttr("ceil_mode", ceilMode);
-    int32_t dtypeI32 = THREE;
-    if (sourceNode.GetAttr("dtype", dtypeI32) != SUCCESS) {
-        dtypeI32 = THREE;
+    ArgmaxInfo info;
+    if (!ResolveArgmax(sourceNode, gradDesc, info)) {
+        return nullptr;
     }
-    int64_t dtype = static_cast<int64_t>(dtypeI32);
+    const int64_t dtype = info.indexType;
 
     auto graphBuilder = es::EsGraphBuilder("replacement");
     auto repX = graphBuilder.CreateInput(0, "x", inputDesc.GetDataType(), inputDesc.GetFormat(),
                                          inputDesc.GetShape().GetDims());
     auto repGrad = graphBuilder.CreateInput(1, "grad", gradDesc.GetDataType(), gradDesc.GetFormat(),
                                             gradDesc.GetShape().GetDims());
-    auto repArgmax = graphBuilder.CreateInput(2, "argmax", DT_INT32, gradDesc.GetFormat(),
-                                              gradDesc.GetShape().GetDims());
+    auto repArgmax = graphBuilder.CreateInput(kArgmaxInput, "argmax", info.needsCast ? DT_UINT16 : info.indexType,
+                                              info.indexDesc.GetFormat(), info.indexDesc.GetShape().GetDims());
+    if (info.needsCast) {
+        // Updating the input descriptor alone is undone when GE propagates the producer's dtype.
+        TensorDesc castInput = info.indexDesc;
+        TensorDesc castOutput = castInput;
+        castOutput.SetDataType(info.indexType);
+        repArgmax = es::Cast(repArgmax, info.indexType);
+        auto* castNode = repArgmax.GetProducer();
+        OP_LOGE_IF(castNode == nullptr || castNode->UpdateInputDesc(0, castInput) != GRAPH_SUCCESS ||
+                       castNode->UpdateOutputDesc(0, castOutput) != GRAPH_SUCCESS,
+                   nullptr, kPassName.c_str(), "Failed to build argmax Cast.");
+    }
     auto repY = es::MaxPoolGradWithArgmaxV3(repX, repGrad, repArgmax, ksize, strides, pads, dtype,
                                             hasDilation ? dilation : std::vector<int64_t>{1, 1}, ceilMode,
                                             dataFormat.GetString());
@@ -392,12 +454,13 @@ GraphUniqPtr MaxPoolGradWithArgmaxV3FusionPass::Replacement(const std::unique_pt
     OP_LOGE_IF(sourceNode.GetOutputDesc(0, outputDesc) != SUCCESS, nullptr, kPassName.c_str(),
                "Get output desc failed.");
     TensorDesc argmaxInputDesc;
-    repArgmax.GetProducer()->GetOutputDesc(0, argmaxInputDesc);
+    OP_LOGE_IF(repArgmax.GetProducer()->GetOutputDesc(0, argmaxInputDesc) != GRAPH_SUCCESS, nullptr, kPassName.c_str(),
+               "Get argmax desc failed.");
     auto outNode = repY.GetProducer();
     outNode->UpdateOutputDesc(0, outputDesc);
     outNode->UpdateInputDesc(0, inputDesc);
     outNode->UpdateInputDesc(1, gradDesc);
-    outNode->UpdateInputDesc(TWO, argmaxInputDesc);
+    outNode->UpdateInputDesc(kArgmaxInput, argmaxInputDesc);
 
     auto replaceGraph = graphBuilder.BuildAndReset({repY});
     return replaceGraph;
