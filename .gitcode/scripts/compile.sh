@@ -163,7 +163,7 @@ case "${task_name}" in
         DP_ASSERT_EQUAL $? 0 "build ${task_name}"
         echo "build fatrelu_mul"
         ls build_out
-        mv build_out/*.run ${WORKSPACE}/build_out/cann-ops-nn-fatrelu_mul_linux-aarch64.run
+        mv build_out/*.run ${WORKSPACE}/build_out/cann-ops-nn-presmoke-fatrelu_mul_linux-aarch64.run
         ls build_out
         ;;
     compile_single*)
