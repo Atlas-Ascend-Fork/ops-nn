@@ -218,10 +218,11 @@ public:
     __aicore__ inline void MultiReduceSum(LocalTensor<float>& dstLocal, LocalTensor<float>& srcLocal, int64_t rows)
     {
         __ubuf__ float* srcAddr = (__ubuf__ float*)srcLocal.GetPhyAddr();
-        uint32_t colsTail = colsAlign2VL_ - colsAlignBlock_;
+        // CopyInGamma pads fp32 gamma only to FLOAT_NUM_BLOCK (32B); zero from there when T_GAMMA is float.
+        int64_t cols = IsSameType<T_GAMMA, float>::value ? AlignUp(cols_, FLOAT_NUM_BLOCK) : colsAlignBlock_;
+        uint32_t colsTail = colsAlign2VL_ - cols;
         constexpr uint32_t oneRepeat = V_LENGTH;
         uint16_t repeatCount = DivCeil(colsTail, oneRepeat);
-        int64_t cols = colsAlignBlock_;
         if (colsTail > 0) {
             __VEC_SCOPE__
             {
