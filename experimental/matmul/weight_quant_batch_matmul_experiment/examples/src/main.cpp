@@ -53,10 +53,12 @@ OperatorDesc CreateOpDesc()
 bool SetInputData(OpRunner& runner)
 {
     size_t fileSize = 0;
-    ReadFile("../input/input_a.bin", fileSize, runner.GetInputBuffer<void>(0), runner.GetInputSize(0));
-    ReadFile("../input/input_weight.bin", fileSize, runner.GetInputBuffer<void>(1), runner.GetInputSize(1));
-    ReadFile("../input/input_antiquant_scale_fp16.bin", fileSize, runner.GetInputBuffer<void>(2),
-             runner.GetInputSize(2));
+    if (!ReadFile("../input/input_a.bin", fileSize, runner.GetInputBuffer<void>(0), runner.GetInputSize(0)) ||
+        !ReadFile("../input/input_weight.bin", fileSize, runner.GetInputBuffer<void>(1), runner.GetInputSize(1)) ||
+        !ReadFile("../input/input_antiquant_scale_fp16.bin", fileSize, runner.GetInputBuffer<void>(2),
+                  runner.GetInputSize(2))) {
+        return false;
+    }
     INFO_LOG("Set input success");
     return true;
 }
