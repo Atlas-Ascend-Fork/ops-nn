@@ -146,6 +146,13 @@
       <td>-</td>
     </tr>
     <tr>
+      <td>dst_type</td>
+      <td>可选属性</td>
+      <td><ul><li>指定量化输出的目标数据类型，决定y1/y2的输出数据类型。</li><li>默认值为2（对应INT8）。</li></ul></td>
+      <td>INT</td>
+      <td>-</td>
+    </tr>
+    <tr>
       <td>y1</td>
       <td>输出</td>
       <td>表示量化输出Tensor，对应公式中的`y1`。</td>

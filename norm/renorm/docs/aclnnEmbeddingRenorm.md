@@ -116,7 +116,7 @@ aclnnStatus aclnnEmbeddingRenorm(
         <td>maxNorm（double）</td>
         <td>输入</td>
         <td>指定范数的最大值，超出此值需要对embedding的结果进行归一化处理。</td>
-        <td>-</td>
+        <td>取值大于等于0。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -177,9 +177,12 @@ aclnnStatus aclnnEmbeddingRenorm(
       </tr></thead>
     <tbody>
       <tr>
-      <td>ACLNN_ERR_PARAM_NULLPTR</td>
-      <td>161001</td>
+      <td rowspan="2">ACLNN_ERR_PARAM_NULLPTR</td>
+      <td rowspan="2">161001</td>
       <td>传入的selfRef、indices是空指针。</td>
+      </tr>
+      <tr>
+      <td>normType、maxNorm取值越界（负值或负无穷）。</td>
       </tr>
       <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>

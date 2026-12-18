@@ -148,6 +148,13 @@ English | [简体中文](./README.md)
       <td>-</td>
     </tr>
     <tr>
+      <td>dst_type</td>
+      <td>Optional attribute</td>
+      <td><ul><li>Specifies the target data type of the quantized output, which determines the output data types of y1/y2.</li><li>The default value is 2 (corresponding to INT8).</li></ul></td>
+      <td>INT</td>
+      <td>-</td>
+    </tr>
+    <tr>
       <td>y1</td>
       <td>Output</td>
       <td>Represents the quantization output tensor, corresponding to `y1` in the formula.</td>

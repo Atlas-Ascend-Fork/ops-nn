@@ -141,7 +141,7 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>y2Out（const aclTensor*）</td>
@@ -151,7 +151,7 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>rstdOut（const aclTensor*）</td>
@@ -161,7 +161,7 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>xOut（const aclTensor*）</td>
@@ -171,7 +171,7 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize（uint64_t*）</td>
