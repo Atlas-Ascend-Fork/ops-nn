@@ -3604,7 +3604,7 @@ const aclTensor* MakeUtBroadcastBatchMat2(aclOpExecutor* executor, int64_t b, in
 }
 } // namespace
 
-// 对侧提供完整 batch 且与 out 一致 -> 折叠广播 side 为 1
+// 对侧提供完整 batch 且与 out 一致、且为纯 ND 连续视图 -> 折叠广播 side 为 1
 TEST_F(BatchMatmulL0OpDirectTest, Util_CollapseExpandBroadcastBatch_CollapseWhenOtherProvidesBatch)
 {
     auto uniqueExecutor = CREATE_EXECUTOR();
@@ -3615,7 +3615,8 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CollapseExpandBroadcastBatch_CollapseWhen
     const int64_t k = 8;
     const int64_t n = 16;
     auto* self = MakeTensor(executor, {b, m, k}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
-    auto* mat2 = MakeUtBroadcastBatchMat2(executor, b, k, n);
+    // mat2 视图 {b,k,n} stride {0,n,1}（expand 广播 + ND 连续），storage 连续 {k,n}
+    auto* mat2 = MakeViewTensor(executor, op::DataType::DT_FLOAT16, {k, n}, {b, k, n}, op::Strides({0, n, 1}));
     auto* out = MakeTensor(executor, {b, m, n}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(self, nullptr);
     ASSERT_NE(mat2, nullptr);
@@ -3625,6 +3626,94 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CollapseExpandBroadcastBatch_CollapseWhen
     EXPECT_EQ(res->GetViewShape().GetDim(0), 1);
     EXPECT_EQ(res->GetViewShape().GetDim(1), k);
     EXPECT_EQ(res->GetViewShape().GetDim(2), n);
+}
+
+// 对侧提供完整 batch，输入为内两轴转置视图（expand 广播 + transpose）：仍折叠 batch 维，
+// 真实 offset 及 format 字段写回描述符，切片基址保留，折叠视图与 batch=0 逻辑数据一致
+TEST_F(BatchMatmulL0OpDirectTest, Util_CollapseExpandBroadcastBatch_FoldWhenTransposedView)
+{
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const int64_t b = 4;
+    const int64_t m = 2;
+    const int64_t k = 8;
+    const int64_t n = 16;
+    auto* self = MakeTensor(executor, {b, m, k}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    auto* mat2 = MakeUtBroadcastBatchMat2(executor, b, k, n); // {b,k,n} stride {0,1,k}（转置）
+    auto* out = MakeTensor(executor, {b, m, n}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(self, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(out, nullptr);
+    auto* res = bmmu::CollapseExpandBroadcastBatch(mat2, self, out, executor);
+    ASSERT_NE(res, nullptr);
+    EXPECT_EQ(res->GetViewShape().GetDim(0), 1);
+    EXPECT_EQ(res->GetViewShape().GetDim(1), k);
+    EXPECT_EQ(res->GetViewShape().GetDim(2), n);
+    EXPECT_EQ(res->GetViewOffset(), mat2->GetViewOffset());
+}
+
+// sliceK + 内两轴转置 + 非零 view offset：折叠后保留完整 storage 与真实 offset（只应用一次）。
+// 对应 {b,m,k} stride {0,1,kFull}、offset 非 0 的切片转置视图（曾触发 ViewShape overlap 的形态）
+TEST_F(BatchMatmulL0OpDirectTest, Util_CollapseExpandBroadcastBatch_FoldWhenSlicedTransposedView)
+{
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const int64_t b = 4;
+    const int64_t m = 4;
+    const int64_t k = 16;
+    const int64_t n = 16;
+    const int64_t kFull = 8;
+    const int64_t offset = 4;
+    // storage {k,kFull}={16,8}：按列切出 m=4 后内两轴转置，视图 {b,m,k} stride {0,1,8}
+    auto* storage = executor->AllocTensor({k, kFull}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(storage, nullptr);
+    auto* self = executor->CreateView(storage, {b, m, k}, {k, kFull}, op::Strides({0, 1, kFull}), 0);
+    ASSERT_NE(self, nullptr);
+    self->SetViewOffset(offset); // 模拟 aclCreateTensor：完整 storage + 非零切片 offset
+    auto* other = MakeTensor(executor, {b, k, n}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    auto* out = MakeTensor(executor, {b, m, n}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(other, nullptr);
+    ASSERT_NE(out, nullptr);
+    auto* res = bmmu::CollapseExpandBroadcastBatch(self, other, out, executor);
+    ASSERT_NE(res, nullptr);
+    EXPECT_EQ(res->GetViewShape().GetDim(0), 1);
+    EXPECT_EQ(res->GetViewShape().GetDim(1), m);
+    EXPECT_EQ(res->GetViewShape().GetDim(2), k);
+    EXPECT_EQ(res->GetViewOffset(), offset);                     // offset 只应用一次
+    EXPECT_EQ(res->GetStorageShape().GetShapeSize(), k * kFull); // storage 未被 offset 缩掉
+    EXPECT_EQ(res->GetViewFormat(), op::Format::FORMAT_ND);
+    EXPECT_EQ(res->GetStorageFormat(), op::Format::FORMAT_ND);
+}
+
+// 内两轴转置、无 slice（offset=0）：折叠后 storage/offset 均保持不变
+TEST_F(BatchMatmulL0OpDirectTest, Util_CollapseExpandBroadcastBatch_FoldWhenTransposedViewKeepsStorage)
+{
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const int64_t b = 4;
+    const int64_t m = 4;
+    const int64_t k = 16;
+    const int64_t n = 16;
+    const int64_t kFull = 8;
+    auto* storage = executor->AllocTensor({k, kFull}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(storage, nullptr);
+    auto* self = executor->CreateView(storage, {b, m, k}, {k, kFull}, op::Strides({0, 1, kFull}), 0);
+    ASSERT_NE(self, nullptr);
+    auto* other = MakeTensor(executor, {b, k, n}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    auto* out = MakeTensor(executor, {b, m, n}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(other, nullptr);
+    ASSERT_NE(out, nullptr);
+    auto* res = bmmu::CollapseExpandBroadcastBatch(self, other, out, executor);
+    ASSERT_NE(res, nullptr);
+    EXPECT_EQ(res->GetViewShape().GetDim(0), 1);
+    EXPECT_EQ(res->GetViewShape().GetDim(1), m);
+    EXPECT_EQ(res->GetViewShape().GetDim(2), k);
+    EXPECT_EQ(res->GetViewOffset(), 0);
+    EXPECT_EQ(res->GetStorageShape().GetShapeSize(), k * kFull);
+    EXPECT_EQ(res->GetViewFormat(), op::Format::FORMAT_ND);
 }
 
 // 对侧 batch=1（不提供完整 batch）-> 不折叠，保持原 tensor

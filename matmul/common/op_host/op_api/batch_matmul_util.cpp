@@ -982,7 +982,15 @@ const aclTensor* CollapseExpandBroadcastBatch(const aclTensor* tensor, const acl
     }
     OP_LOGI("bmm input has expand-broadcast batch dim (stride=0); collapse the broadcast side to 1 (other operand "
             "supplies the full batch, matching out) to avoid materialization.");
-    return executor->CreateView(tensor, newShape, tensor->GetStorageShape(), strides, tensor->GetViewOffset());
+    // CreateView 先传 offset=0，再把真实 offset 及 format 字段写回描述符，保证 Contiguous
+    // 只应用一次 offset；转置/slice 视图的切片基址由此保留。
+    auto view = executor->CreateView(tensor, newShape, tensor->GetStorageShape(), strides, 0);
+    CHECK_RET(view != nullptr, nullptr);
+    view->SetViewOffset(tensor->GetViewOffset());
+    view->SetViewFormat(tensor->GetViewFormat());
+    view->SetStorageFormat(tensor->GetStorageFormat());
+    view->SetOriginalFormat(tensor->GetOriginalFormat());
+    return view;
 }
 } // namespace
 
