@@ -1292,38 +1292,62 @@ const aclTensor* ExecMmOp(const aclTensor* self, const aclTensor* mat2, const ac
     return ExecMmOpWithBias(self, mat2, nullptr, out, cubeMathType, executor, false, isFusion);
 }
 
-/*
-   注意：虽然声明为const指针引用，但selfReshapeOutput和mat2ReshapeOutput会重新赋值修改指针指向新的const aclTensor
-*/
+static aclnnStatus ReshapeKEqual1Input(const aclTensor*& input, bool& transpose, aclOpExecutor* executor)
+{
+    CHECK_RET(input != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    if (transpose) {
+        auto shape = NeedTransPerm(input, executor);
+        CHECK_RET(shape != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        input = l0op::Reshape(input, shape, executor);
+        CHECK_RET(input != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        transpose = false;
+    }
+    return ACLNN_SUCCESS;
+}
+
+aclnnStatus ProcessKEqual1(const aclTensor*& self, const aclTensor*& mat2, bool& adjX1, bool& adjX2,
+                           aclOpExecutor* executor)
+{
+    auto ret = ReshapeKEqual1Input(self, adjX1, executor);
+    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    return ReshapeKEqual1Input(mat2, adjX2, executor);
+}
+
+aclnnStatus ProcessMNEqual1(const aclTensor*& self, const aclTensor*& mat2, const OpBaseInfo& supportInfo, bool& adjX1,
+                            bool& adjX2, aclOpExecutor* executor)
+{
+    auto ret = IfMEqual1SelfToMK(self, self, supportInfo.self_format, adjX1, executor);
+    CHECK_RET(ret == ACLNN_SUCCESS, ret);
+    return IfNEqual1Mat2ToNK(mat2, mat2, supportInfo.mat2_format, adjX2, executor);
+}
+
+bool CanMatMulToMul(const aclTensor* self, const aclTensor* mat2, const MmOpInfo& mmOpInfo, const aclTensor* bias)
+{
+    const auto& shape = mmOpInfo.shapeInfo;
+    if (!IfKEqual1(self, mmOpInfo, shape.transposeX1, bias)) {
+        return false;
+    }
+    if (mmOpInfo.support_info.self_dtype == DataType::DT_BF16 ||
+        mmOpInfo.support_info.mat2_dtype == DataType::DT_BF16) {
+        return checkBF16SizeValid(mat2, shape.transposeX2) && CheckKEqual1Support() &&
+               checkBF16MMValid(self, mat2, shape.transposeX2);
+    }
+    return true;
+}
+
 int64_t ProcessSpecialCases(const aclTensor*& selfCastOut, const aclTensor*& mat2CastOut, MmOpInfo& mmOpInfo,
                             const aclTensor*& bias, const aclTensor*& selfReshapeOutput,
                             const aclTensor*& mat2ReshapeOutput, aclOpExecutor* executor, bool& ifKEqual1)
 {
-    ifKEqual1 = IfKEqual1(selfCastOut, mmOpInfo, mmOpInfo.shapeInfo.transposeX1, bias);
-    if (mmOpInfo.support_info.self_dtype == DataType::DT_BF16 ||
-        mmOpInfo.support_info.mat2_dtype == DataType::DT_BF16) {
-        ifKEqual1 = ifKEqual1 && checkBF16SizeValid(mat2CastOut, mmOpInfo.shapeInfo.transposeX2) &&
-                    CheckKEqual1Support() && checkBF16MMValid(selfCastOut, mat2CastOut, mmOpInfo.shapeInfo.transposeX2);
-    }
-    if (ifKEqual1) {
-        aclnnStatus kEqual1SelfToMKRes = IfKEqual1SelfToMK(selfCastOut, selfReshapeOutput,
-                                                           mmOpInfo.shapeInfo.transposeX1, executor);
-        CHECK_RET(kEqual1SelfToMKRes == ACLNN_SUCCESS, -1);
-        aclnnStatus kEqual1Mat2ToKNRes = IfKEqual1Mat2ToKN(mat2CastOut, mat2ReshapeOutput,
-                                                           mmOpInfo.shapeInfo.transposeX2, executor);
-        CHECK_RET(kEqual1Mat2ToKNRes == ACLNN_SUCCESS, -1);
-        OP_LOGI("Hit MatMul or BatchMatmul k=1 scenario, trans matmul to mul to calculate");
-    } else {
-        aclnnStatus mEqual1SelfToMKRes = IfMEqual1SelfToMK(selfCastOut, selfReshapeOutput,
-                                                           mmOpInfo.support_info.self_format,
-                                                           mmOpInfo.shapeInfo.transposeX1, executor);
-        CHECK_RET(mEqual1SelfToMKRes == ACLNN_SUCCESS, -1);
-        aclnnStatus nEqual1Mat2ToNKRes = IfNEqual1Mat2ToNK(mat2CastOut, mat2ReshapeOutput,
-                                                           mmOpInfo.support_info.mat2_format,
-                                                           mmOpInfo.shapeInfo.transposeX2, executor);
-        CHECK_RET(nEqual1Mat2ToNKRes == ACLNN_SUCCESS, -1);
-    }
-    return 0;
+    ifKEqual1 = CanMatMulToMul(selfCastOut, mat2CastOut, mmOpInfo, bias);
+    auto& shape = mmOpInfo.shapeInfo;
+    selfReshapeOutput = selfCastOut;
+    mat2ReshapeOutput = mat2CastOut;
+    auto ret = ifKEqual1 ? ProcessKEqual1(selfReshapeOutput, mat2ReshapeOutput, shape.transposeX1, shape.transposeX2,
+                                          executor) :
+                           ProcessMNEqual1(selfReshapeOutput, mat2ReshapeOutput, mmOpInfo.support_info,
+                                           shape.transposeX1, shape.transposeX2, executor);
+    return ret == ACLNN_SUCCESS ? 0 : -1;
 }
 
 /*
@@ -1432,6 +1456,7 @@ const aclTensor* ExecMmOpWithBias(const aclTensor* self, const aclTensor* mat2, 
             mat2Castfp32 = l0op::Cast(mat2TransdataOut, op::DataType::DT_FLOAT, executor);
             CHECK_RET(mat2Castfp32 != nullptr, nullptr);
         }
+        OP_LOGI("K=1: use Mul for the matrix product.");
         mmOut = l0op::Mul(selfCastfp32, mat2Castfp32, executor);
     } else {
         mmOut = GetMatMulOp(selfTransdataOut, mat2TransdataOut, contiguousBias, mmOpInfo,
@@ -1592,6 +1617,7 @@ const aclTensor* MatmulCommonProcess(const aclTensor* self, const aclTensor* mat
                             mmOpInfo.shapeInfo.transposeX1, mmOpInfo.shapeInfo.transposeX2, 0, mmOpInfo.opImplModeEnum,
                             executor);
     } else if (ifKEqual1) {
+        OP_LOGI("K=1: use Mul for the matrix product.");
         mmOut = l0op::Mul(selfTransdataOut, mat2TransdataOut, executor);
     } else {
         mmOut = GetMatMulOp(selfTransdataOut, mat2TransdataOut, contiguousBias, mmOpInfo,
@@ -1646,30 +1672,10 @@ const aclTensor* ExecMmOpWithTrans(const aclTensor* self, const aclTensor* mat2,
     const aclTensor* bias = nullptr;
     auto selfReshapeOutput = selfCastOut;
     auto mat2ReshapeOutput = mat2CastOut;
-    bool ifKEqual1 = IfKEqual1(selfCastOut, mmOpInfo, mmOpInfo.shapeInfo.transposeX1, bias);
-    if (mmOpInfo.support_info.self_dtype == DataType::DT_BF16 ||
-        mmOpInfo.support_info.mat2_dtype == DataType::DT_BF16) {
-        ifKEqual1 = ifKEqual1 && checkBF16SizeValid(mat2CastOut, mmOpInfo.shapeInfo.transposeX2) &&
-                    CheckKEqual1Support() && checkBF16MMValid(selfCastOut, mat2CastOut, mmOpInfo.shapeInfo.transposeX2);
-    }
-    if (ifKEqual1) {
-        aclnnStatus kEqual1SelfToMKRes = IfKEqual1SelfToMK(selfCastOut, selfReshapeOutput,
-                                                           mmOpInfo.shapeInfo.transposeX1, executor);
-        CHECK_RET(kEqual1SelfToMKRes == ACLNN_SUCCESS, nullptr);
-        aclnnStatus kEqual1Mat2ToKNRes = IfKEqual1Mat2ToKN(mat2CastOut, mat2ReshapeOutput,
-                                                           mmOpInfo.shapeInfo.transposeX2, executor);
-        CHECK_RET(kEqual1Mat2ToKNRes == ACLNN_SUCCESS, nullptr);
-        OP_LOGI("Hit MatMul or BatchMatmul k=1 scenario, trans matmul to mul to calculate");
-    } else {
-        aclnnStatus mEqual1SelfToMKRes = IfMEqual1SelfToMK(selfCastOut, selfReshapeOutput,
-                                                           mmOpInfo.support_info.self_format,
-                                                           mmOpInfo.shapeInfo.transposeX1, executor);
-        CHECK_RET(mEqual1SelfToMKRes == ACLNN_SUCCESS, nullptr);
-        aclnnStatus nEqual1Mat2ToNKRes = IfNEqual1Mat2ToNK(mat2CastOut, mat2ReshapeOutput,
-                                                           mmOpInfo.support_info.mat2_format,
-                                                           mmOpInfo.shapeInfo.transposeX2, executor);
-        CHECK_RET(nEqual1Mat2ToNKRes == ACLNN_SUCCESS, nullptr);
-    }
+    bool ifKEqual1 = false;
+    CHECK_RET(ProcessSpecialCases(selfCastOut, mat2CastOut, mmOpInfo, bias, selfReshapeOutput, mat2ReshapeOutput,
+                                  executor, ifKEqual1) != -1,
+              nullptr);
 
     auto selfTransdataOut = l0op::TransData(selfReshapeOutput, mmOpInfo.support_info.self_format, 0, executor);
     CHECK_RET(selfTransdataOut != nullptr, nullptr);
@@ -1678,6 +1684,7 @@ const aclTensor* ExecMmOpWithTrans(const aclTensor* self, const aclTensor* mat2,
 
     const aclTensor* mmOut = nullptr;
     if (ifKEqual1) {
+        OP_LOGI("K=1: use Mul for the matrix product.");
         mmOut = l0op::Mul(selfTransdataOut, mat2TransdataOut, executor);
     } else {
         mmOut = GetMatMulOp(selfTransdataOut, mat2TransdataOut, nullptr, mmOpInfo, mmOpInfo.shapeInfo.transposeX1,
@@ -1911,8 +1918,7 @@ bool NeedToConvertBias(const aclTensor* self, const aclTensor* mat1, const aclTe
                         CheckDtypeSupportBias(self, mat1, mat2) && batchIsOne;
     }
     OP_LOGI("Current Shape's canBeBiasFlag = %ld", static_cast<int64_t>(canBeBiasFlag));
-    return (std::abs(alpha->ToFloat() - 1.0f) <= std::numeric_limits<float>::epsilon()) &&
-           (std::abs(beta->ToFloat() - 1.0f) <= std::numeric_limits<float>::epsilon()) && !isSplitK && canBeBiasFlag;
+    return IsUnitCoefficient(alpha) && IsUnitCoefficient(beta) && !isSplitK && canBeBiasFlag;
 }
 
 // Nz fp16 in fp32 out experimental rules
@@ -2287,26 +2293,6 @@ bool IfKEqual1(const aclTensor*& selfInput, const MmOpInfo& mmOpInfo, const bool
         return false;
     }
     return true;
-}
-
-aclnnStatus IfKEqual1SelfToMK(const aclTensor*& selfInput, const aclTensor*& selfReshapeOutput, bool& transX1Flag,
-                              aclOpExecutor* executor)
-{
-    auto x1Perm = NeedTransPerm(selfInput, executor);
-    selfReshapeOutput = transX1Flag ? l0op::Reshape(selfInput, x1Perm, executor) : selfInput;
-    CHECK_RET(selfReshapeOutput != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    transX1Flag = false;
-    return ACLNN_SUCCESS;
-}
-
-aclnnStatus IfKEqual1Mat2ToKN(const aclTensor*& mat2Input, const aclTensor*& mat2ReshapeOutput, bool& transX2Flag,
-                              aclOpExecutor* executor)
-{
-    auto x2Perm = NeedTransPerm(mat2Input, executor);
-    mat2ReshapeOutput = transX2Flag ? l0op::Reshape(mat2Input, x2Perm, executor) : mat2Input;
-    CHECK_RET(mat2ReshapeOutput != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    transX2Flag = false;
-    return ACLNN_SUCCESS;
 }
 
 aclnnStatus IfMEqual1SelfToMK(const aclTensor*& selfInput, const aclTensor*& selfReshapeOutput,

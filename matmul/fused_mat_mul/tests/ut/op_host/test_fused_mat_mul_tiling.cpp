@@ -3672,13 +3672,14 @@ TEST_F(FusedMatMulLogValidation, scale_add_requires_positive_aic_num)
     TestOneParamCase(param);
 }
 
-TEST_F(FusedMatMulLogValidation, scale_add_rejects_transpose)
+TEST_F(FusedMatMulLogValidation, scale_add_supports_transpose)
 {
-    // Keep M/K consistent after transpose, so earlier shape validation succeeds.
     const std::initializer_list<int64_t> transposedShape{2, 10, 3};
     param.trans_a = true;
     param.x1_shape = transposedShape;
     param.x1_orishape = transposedShape;
+    param.expected_status = ge::GRAPH_SUCCESS;
+    param.tiling_key = 0x19200412UL;
     TestOneParamCase(param);
 }
 

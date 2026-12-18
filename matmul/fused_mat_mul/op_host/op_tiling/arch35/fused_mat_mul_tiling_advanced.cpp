@@ -63,7 +63,7 @@ static const std::vector<std::vector<ge::DataType>> DTYPE_LIST_ADDMUL_DAV_3510 =
     {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_UNDEFINED, ge::DT_FLOAT},
 };
 
-// opType: scale_add (x3 required, no bias, x1/x2/x3/y use the same fp16/bf16 dtype)
+// scale_add requires x3, no bias, and a single dtype (FP32 uses HF32 multiplication).
 static const std::vector<std::vector<ge::DataType>> DTYPE_LIST_SCALE_ADD_DAV_3510 = {
     {ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_UNDEFINED, ge::DT_FLOAT16},
     {ge::DT_BF16, ge::DT_BF16, ge::DT_BF16, ge::DT_UNDEFINED, ge::DT_BF16},
@@ -109,9 +109,6 @@ static const std::vector<std::vector<ge::DataType>> DTYPE_LIST_QUANT_DAV_RESV = 
 constexpr size_t DTYPE_BIAS_INDEX = 3UL;
 constexpr size_t DTYPE_X3_INDEX = 4UL;
 constexpr size_t DTYPE_LIST_SIZE = 5UL;
-constexpr size_t BATCH_DIM_INDEX = 0UL;
-constexpr size_t MATRIX_ROW_DIM_INDEX = 1UL;
-constexpr size_t MATRIX_COLUMN_DIM_INDEX = 2UL;
 
 inline bool IsDav3510Series(NpuArch arch)
 {
@@ -301,6 +298,17 @@ ge::graphStatus FusedMatMulTiling::ValidateOpSpecific()
         OPS_CHECK_NULL_WITH_CONTEXT(context_, compileInfo);
         const auto& x3Shape = context_->GetOptionalInputShape(INPUT_X3_IDX)->GetOriginShape();
         const auto& yShape = context_->GetOutputShape(0)->GetOriginShape();
+        const size_t rank = aShape.GetDimNum();
+        const size_t bRank = bShape.GetDimNum();
+        const size_t x3Rank = x3Shape.GetDimNum();
+        const size_t yRank = yShape.GetDimNum();
+        if ((rank != NUM_TWO && rank != NUM_THREE) || bRank != rank || x3Rank != rank || yRank != rank) {
+            OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                args_.opName, "x1, x2, x3, y",
+                Ops::NN::FormatString("%zu, %zu, %zu, %zu", rank, bRank, x3Rank, yRank).c_str(),
+                "x1, x2, x3 and y must all have rank 2 or all have rank 3 for scale_add");
+            return ge::GRAPH_FAILED;
+        }
         const auto* x1Desc = context_->GetInputDesc(INPUT_X1_IDX);
         const auto* x2Desc = context_->GetInputDesc(INPUT_X2_IDX);
         const auto* x3Desc = context_->GetOptionalInputDesc(INPUT_X3_IDX);
@@ -309,11 +317,6 @@ ge::graphStatus FusedMatMulTiling::ValidateOpSpecific()
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(args_.opName, "aicNum",
                                                   Ops::NN::FormatString("%lu", compileInfo->aicNum),
                                                   "FusedMatMul scale_add requires aicNum greater than 0");
-            return ge::GRAPH_FAILED;
-        }
-        if (args_.isATrans || args_.isBTrans) {
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(args_.opName, args_.isATrans ? "adj_x1" : "adj_x2", "true",
-                                                  "FusedMatMul scale_add does not support transpose");
             return ge::GRAPH_FAILED;
         }
         if (x1Desc->GetStorageFormat() != ge::FORMAT_ND || x2Desc->GetStorageFormat() != ge::FORMAT_ND ||
@@ -329,35 +332,17 @@ ge::graphStatus FusedMatMulTiling::ValidateOpSpecific()
                 "The storage formats of x1, x2, x3 and y must be ND for scale_add op type");
             return ge::GRAPH_FAILED;
         }
-        if (aShape.GetDimNum() != FUSED_MATMUL_BATCH_MATMUL_DIM_NUM ||
-            bShape.GetDimNum() != FUSED_MATMUL_BATCH_MATMUL_DIM_NUM ||
-            x3Shape.GetDimNum() != FUSED_MATMUL_BATCH_MATMUL_DIM_NUM ||
-            yShape.GetDimNum() != FUSED_MATMUL_BATCH_MATMUL_DIM_NUM) {
-            OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-                args_.opName, "x1, x2, x3, y",
-                Ops::NN::FormatString("%zu, %zu, %zu, %zu", aShape.GetDimNum(), bShape.GetDimNum(), x3Shape.GetDimNum(),
-                                      yShape.GetDimNum())
-                    .c_str(),
-                "The shape dims of x1, x2, x3 and y must be 3 for scale_add op type");
-            return ge::GRAPH_FAILED;
-        }
-
-        const int64_t batch = aShape.GetDim(BATCH_DIM_INDEX);
-        const int64_t m = aShape.GetDim(MATRIX_ROW_DIM_INDEX);
-        const int64_t k = aShape.GetDim(MATRIX_COLUMN_DIM_INDEX);
-        const int64_t n = bShape.GetDim(MATRIX_COLUMN_DIM_INDEX);
-        if (batch <= 0 || m <= 0 || n <= 0 || k <= 0 || bShape.GetDim(BATCH_DIM_INDEX) != batch ||
-            bShape.GetDim(MATRIX_ROW_DIM_INDEX) != k || x3Shape.GetDim(BATCH_DIM_INDEX) != batch ||
-            x3Shape.GetDim(MATRIX_ROW_DIM_INDEX) != m || x3Shape.GetDim(MATRIX_COLUMN_DIM_INDEX) != n ||
-            yShape.GetDim(BATCH_DIM_INDEX) != batch || yShape.GetDim(MATRIX_ROW_DIM_INDEX) != m ||
-            yShape.GetDim(MATRIX_COLUMN_DIM_INDEX) != n) {
+        // Common validation has already checked logical M/N/K using both transpose flags and x3's last two axes.
+        const bool invalidBatch = aShape.GetDimNum() == NUM_THREE &&
+                                  (aShape[0] <= 0 || aShape[0] != bShape[0] || aShape[0] != x3Shape[0]);
+        if (invalidBatch || args_.kValue == 0 || x3Shape != yShape) {
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                 args_.opName, "x1, x2, x3, y",
                 Ops::NN::FormatString("%s, %s, %s, %s", Ops::Base::ToString(aShape).c_str(),
                                       Ops::Base::ToString(bShape).c_str(), Ops::Base::ToString(x3Shape).c_str(),
                                       Ops::Base::ToString(yShape).c_str())
                     .c_str(),
-                "scale_add requires x1[B,M,K] * x2[B,K,N] + x3[B,M,N] -> y[B,M,N] with positive dimensions");
+                "scale_add requires positive dimensions, equal batch sizes and x3 matching the output shape");
             return ge::GRAPH_FAILED;
         }
     }

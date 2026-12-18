@@ -459,8 +459,8 @@ __aicore__ inline void FusedMatMulTensorBmm(const FusedMatMulKernelArgs& args)
         static_assert(FULL_LOAD == MAT_MUL_NO_FULL_LOAD && L0C2OUT_MODEL == MAT_MUL_1V2_ND_ALIG_FIXPIPE,
                       "Tensor scale_add requires non-full-load Fixpipe 1V2 output");
         GET_TILING_DATA_WITH_STRUCT(FusedMatMulTilingData, tilingData, args.tilingGM);
-        FusedMatMulAdvanced::FusedMatMulWithScaleAddAswBasicKernel<DTYPE_X1>(args.x1GM, args.x2GM, args.x3GM, args.yGM,
-                                                                             args.workspaceGM, tilingData);
+        FusedMatMulAdvanced::FusedMatMulWithScaleAddAswBasicKernel<DTYPE_X1, layoutA, layoutB>(
+            args.x1GM, args.x2GM, args.x3GM, args.yGM, args.workspaceGM, tilingData);
     } else if constexpr (OPTYPE == F_OPTYPE_RELU || OPTYPE == F_OPTYPE_NONE) {
         static_assert(
             FULL_LOAD == MAT_MUL_NO_FULL_LOAD || FULL_LOAD == MAT_MUL_A_FULL_LOAD || FULL_LOAD == MAT_MUL_B_FULL_LOAD,

@@ -10,7 +10,7 @@
 
 /* !
  * \file fused_mat_mul_with_scale_add_asw_basic.h
- * \brief Blaze assembly for the BF16/FP16 FusedMatMul scale/add template on DAV_3510.
+ * \brief Blaze assembly for the FusedMatMul scale/add template.
  */
 
 #pragma once
@@ -23,7 +23,7 @@
 
 namespace FusedMatMulAdvanced {
 
-template <typename ElementType>
+template <typename ElementType, typename LayoutA, typename LayoutB>
 __aicore__ inline void FusedMatMulWithScaleAddAswBasicKernel(GM_ADDR x1Gm, GM_ADDR x2Gm, GM_ADDR x3Gm, GM_ADDR yGm,
                                                              GM_ADDR workspaceGm,
                                                              const FusedMatMulTilingData& tilingData)
@@ -32,14 +32,14 @@ __aicore__ inline void FusedMatMulWithScaleAddAswBasicKernel(GM_ADDR x1Gm, GM_AD
     static constexpr bool enable2UB = AscendC::IsSameType<AccType, float>::value;
     // x3/output reuse the UB space after the FP32 accumulator, so accumulator UB ping-pong stays disabled.
     static constexpr uint8_t singleUbBuffer = 1U;
-    using Layout = asc::te::nd_ext_layout_ptn;
+    using LayoutC = asc::te::nd_ext_layout_ptn;
     using ProblemShape = asc::te::shape<int64_t, int64_t, int64_t, int64_t>;
     using DispatchPolicy = Blaze::Gemm::MatmulMultiBlockFixpipeOpti<Blaze::Gemm::ND_ALIG_1V2_FIXPIPE, 0,
                                                                     Blaze::Gemm::KernelMmadFmmWithScaleAdd>;
     using BlockScheduler = Blaze::Gemm::Block::BlockSchedulerMatmulBasic<ProblemShape, Blaze::Gemm::NONE_FULL_LOAD_MODE,
                                                                          false, true>;
-    using BlockMmad = Blaze::Gemm::Block::BlockMmad<DispatchPolicy, ElementType, Layout, ElementType, Layout, AccType,
-                                                    Layout, ElementType, Layout>;
+    using BlockMmad = Blaze::Gemm::Block::BlockMmad<DispatchPolicy, ElementType, LayoutA, ElementType, LayoutB, AccType,
+                                                    LayoutC, ElementType, LayoutC>;
     using BlockEpilogue = Blaze::Epilogue::Block::BlockEpilogueFmmWithScaleAdd<DispatchPolicy, ElementType>;
     using MatmulKernel = Blaze::Gemm::Kernel::GemmUniversal<ProblemShape, BlockMmad, BlockEpilogue, BlockScheduler>;
     using KernelParams = typename MatmulKernel::Params;

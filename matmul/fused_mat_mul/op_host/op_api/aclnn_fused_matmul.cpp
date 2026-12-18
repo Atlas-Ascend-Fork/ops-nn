@@ -460,32 +460,10 @@ static bool CheckFmmWithScaleAddScenario(const aclTensor* x1, const aclTensor* x
                 "The scale_add scenario only supports cubeMathType USE_HF32 when dtype is FP32.");
         return false;
     }
-    if (IsTransposeLastTwoDims(x1) || IsTransposeLastTwoDims(x2)) {
+    if (!CheckScaleAddShape(x1->GetViewShape(), x2->GetViewShape(), x3->GetViewShape(), y->GetViewShape())) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "The scale_add scenario does not support transposed x1 or x2; expected x1[B,M,K] and "
-                "x2[B,K,N].");
-        return false;
-    }
-
-    const auto& xShape = x1->GetViewShape();
-    const auto& x2Shape = x2->GetViewShape();
-    const auto& x3Shape = x3->GetViewShape();
-    const auto& yShape = y->GetViewShape();
-    if (xShape.GetDimNum() != DIM_LEN_MAX || x2Shape.GetDimNum() != DIM_LEN_MAX || x3Shape.GetDimNum() != DIM_LEN_MAX ||
-        yShape.GetDimNum() != DIM_LEN_MAX) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The scale_add scenario requires 3D x1, x2, x3 and y.");
-        return false;
-    }
-
-    bool batchMatched = xShape[0] == x2Shape[0] && xShape[0] == x3Shape[0] && xShape[0] == yShape[0];
-    bool matmulMatched = xShape[2] == x2Shape[1];
-    bool outputMatched = xShape[1] == x3Shape[1] && xShape[1] == yShape[1] && x2Shape[2] == x3Shape[2] &&
-                         x2Shape[2] == yShape[2];
-    bool positiveShape = xShape[0] > 0 && xShape[1] > 0 && xShape[2] > 0 && x2Shape[2] > 0;
-    if (!batchMatched || !matmulMatched || !outputMatched || !positiveShape) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "The scale_add scenario requires x1[B,M,K] * x2[B,K,N] + x3[B,M,N] -> y[B,M,N], and B, M, N "
-                "and K must be greater than 0.");
+                "scale_add requires [M,K] * [K,N] + [M,N] -> [M,N], optionally with a matching batch axis, "
+                "and positive dimensions.");
         return false;
     }
     return true;
@@ -682,25 +660,14 @@ static const aclTensor* BuildDirectFusedMatMulGraph(const aclTensor* x1, const a
         contiguousBias = ContiguousBias(x1, bias, executor);
         CHECK_RET(contiguousBias != nullptr, nullptr);
     }
-    auto selfReshapeOutput = selfCastOut;
-    auto mat2ReshapeOutput = mat2CastOut;
-    bool ifKEqual1 = false;
-    if (x1->GetViewShape().GetDimNum() > DIM_LEN_MIN) {
-        // scale_add tiling currently does not support transposed x2. Keep the original x2 layout when N=1.
-        const bool enableNEqual1Transpose = !hasScaleInput;
-        CHECK_RET(ProcessEqual1Cases(selfCastOut, mat2CastOut, mmOpInfo, contiguousBias, mmOpInfo.shapeInfo.transposeX1,
-                                     mmOpInfo.shapeInfo.transposeX2, selfReshapeOutput, mat2ReshapeOutput, executor,
-                                     ifKEqual1, enableNEqual1Transpose) != -1,
-                  nullptr);
-    } else {
-        CHECK_RET(ProcessSpecialCases(selfCastOut, mat2CastOut, mmOpInfo, contiguousBias, selfReshapeOutput,
-                                      mat2ReshapeOutput, executor, ifKEqual1) != -1,
-                  nullptr);
-    }
+    auto& shape = mmOpInfo.shapeInfo;
+    CHECK_RET(ProcessMNEqual1(selfCastOut, mat2CastOut, mmOpInfo.support_info, shape.transposeX1, shape.transposeX2,
+                              executor) == ACLNN_SUCCESS,
+              nullptr);
     // 全部转成ND
-    selfCastOut = l0op::ReFormat(selfReshapeOutput, op::Format::FORMAT_ND);
+    selfCastOut = l0op::ReFormat(selfCastOut, op::Format::FORMAT_ND);
     CHECK_RET(selfCastOut != nullptr, nullptr);
-    mat2CastOut = l0op::ReFormat(mat2ReshapeOutput, op::Format::FORMAT_ND);
+    mat2CastOut = l0op::ReFormat(mat2CastOut, op::Format::FORMAT_ND);
     CHECK_RET(mat2CastOut != nullptr, nullptr);
     // x3非连续转连续
     auto contiguousX3 = x3;

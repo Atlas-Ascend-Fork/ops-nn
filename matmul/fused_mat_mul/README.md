@@ -136,7 +136,7 @@
 
 - 当fusedOpType取值为"gelu_erf"、"gelu_tanh"时，x1、x2的数据类型必须为BFLOAT16、FLOAT16;当fusedOpType为""、"relu"时, x1、x2的数据类型必须为FLOAT32、BFLOAT16、FLOAT16（<term>Ascend 950PR&950DT系列产品</term>上FLOAT32仅支持开启HFLOAT32；<term>Atlas A2系列产品</term>和<term>Atlas A3系列产品</term>的relu支持KEEP_DTYPE FP32与HF32）；当fusedOpType取值为"16cast32"时，x1、x2的数据类型必须为BFLOAT16、FLOAT16；当fusedOpType为"add"、"mul"时, x1、x2、x3的数据类型必须为FLOAT32（仅支持开启HFLOAT32场景）、BFLOAT16、FLOAT16。
 - 当fusedOpType取值为"16cast32"时，输出y的数据类型必须为FLOAT32。
-- alpha或beta为非默认值时，仅支持Ascend 950PR&950DT系列产品上的三维非转置add场景，不支持bias和batch轴广播，x1、x2、x3和y必须为相同的FLOAT16、BFLOAT16或FLOAT32数据类型（FLOAT32时仅支持开启HF32，以HF32模式计算）。
+- alpha或beta为非默认值时，仅支持Ascend 950PR&950DT系列产品上的二维或三维add场景，不支持bias和batch轴广播，x1、x2、x3和y必须为相同的FLOAT16、BFLOAT16或FLOAT32数据类型（FLOAT32时仅支持开启HF32，以HF32模式计算）。
 
 ## 调用说明
 
