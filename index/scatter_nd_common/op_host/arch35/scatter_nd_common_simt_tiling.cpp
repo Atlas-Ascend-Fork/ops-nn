@@ -34,7 +34,8 @@ uint64_t ScatterNdCommonSimtTiling::GetTilingKey() const
 {
     OP_LOGD("ScatterNdCommonSimtTiling::GetTilingKey begin");
     uint64_t addrMode = 1;
-    if (indiceShapeSize_ < UINT32_MAX && updateShapeSize_ < UINT32_MAX && outputShapeSize_ < UINT32_MAX) {
+    if (indiceShapeSize_ < INT32_MAX && updateShapeSize_ < INT32_MAX &&
+        outputShapeSize_ < static_cast<uint64_t>(INT32_MAX)) {
         addrMode = 0;
     }
     const uint64_t tilingKey = GET_TPL_TILING_KEY(TEMPLATE_MODE_SIMT, indiceCastMode_, addrMode);
