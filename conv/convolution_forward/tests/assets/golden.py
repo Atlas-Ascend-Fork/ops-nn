@@ -1199,6 +1199,13 @@ def aten_convolution_golden(
          设置设备精度模式，golden 必须按同一档位模拟，否则口径不一致会导致 e2e 假失败；
       2. 未携带时保持历史行为：fp32 输入按 1（HF32），其它按 0。
     """
+    orig_dtype = None
+    if isinstance(input, torch.Tensor):
+        orig_dtype = input.dtype
+    # TTK Promote 会把 float32 无损升为 float64（见 normalize_promoted_dtype）。
+    # 默认档位与 must_keep_origin_dtype 两处 fp32 判定统一使用归一化后的声明 dtype。
+    decl_dtype = torch.float32 if orig_dtype == torch.float64 else orig_dtype
+
     _case_cube_math_type = cubeMathType
     if _case_cube_math_type is None:
         _case_cube_math_type = kwargs.get(
@@ -1206,7 +1213,7 @@ def aten_convolution_golden(
         )
     if _case_cube_math_type is None:
         cubeMathType = 0
-        if isinstance(input, torch.Tensor) and input.dtype == torch.float32:
+        if isinstance(input, torch.Tensor) and decl_dtype == torch.float32:
             cubeMathType = 1
     else:
         try:
@@ -1257,14 +1264,10 @@ def aten_convolution_golden(
         # （否则同一 transposed 用例在不同 golden 下自相矛盾）。
         cubeMathType = 0
 
-    orig_dtype = None
-    if isinstance(input, torch.Tensor):
-        orig_dtype = input.dtype
-
     # torch_npu eager 对非 fp32 输入按 must_keep_origin_dtype 注入、不触发降精度；
     # 与 aclnn 直调路径口径不同（后者按用例 cubeMathType 真实降精度），需显式告知
     # _compute_conv_forward 以免在转置 + cmt2 场景多引入一次 FP16 中间舍入。
-    must_keep_origin_dtype = orig_dtype is not None and orig_dtype != torch.float32
+    must_keep_origin_dtype = decl_dtype is not None and decl_dtype != torch.float32
 
     out = _compute_conv_forward(
         input,

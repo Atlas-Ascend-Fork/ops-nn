@@ -75,7 +75,7 @@ def simulate_hf32_precision(data):
     return rounded.view(np.float32)
 
 
-def convert_output_dtype(out, output_dtype, enable_hf32=False):
+def convert_output_dtype(out, output_dtype):
     """Cast the fp64/fp32 accumulation result to the declared output dtype."""
     if output_dtype == FP32_STR:
         # HF32(NeedCubeGoHF32) 仅作用于输入操作数（按 10 位尾数 RNE 截断），
@@ -325,7 +325,7 @@ def conv2d_backprop_filter_golden(
     )
 
     result = grad_weight.numpy()
-    result = convert_output_dtype(result, output_dtype_str, enable_hf32)
+    result = convert_output_dtype(result, output_dtype_str)
 
     output_ori_shape = output_ori_shapes[0] if output_ori_shapes else None
     return process_output_format(result, output_ori_format, output_ori_shape, groups)
