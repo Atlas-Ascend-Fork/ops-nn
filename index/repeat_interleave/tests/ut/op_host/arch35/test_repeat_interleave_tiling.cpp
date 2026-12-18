@@ -81,12 +81,13 @@ void SetConstInput(size_t const_index, ge::DataType dtype, T* const_data, int64_
 static void ExecuteTestCase(const OpsParamInfosRepeatInterleave& opsParamInfos, const string& expectTilingData,
                             std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>>& const_tensors,
                             ge::graphStatus status = ge::GRAPH_SUCCESS, uint64_t expectTilingKey = 0,
-                            std::optional<uint32_t> expectScheduleMode = std::nullopt)
+                            std::optional<uint32_t> expectScheduleMode = std::nullopt, int64_t ubSizeAscendc = 253952)
 {
     string compileInfoString = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
                           "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true, "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
-                          "UB_SIZE": 253952, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "UB_SIZE": )" +
+                               std::to_string(ubSizeAscendc) + R"(, "L2_SIZE": 33554432, "L1_SIZE": 524288,
                           "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
                           "CORE_NUM": 64}
                           })";
@@ -104,7 +105,7 @@ static void ExecuteTestCase(const OpsParamInfosRepeatInterleave& opsParamInfos, 
     optiling::RepeatInterleaveCompileInfo compileInfo;
 
     compileInfo.coreNumAscendc = 64;
-    compileInfo.ubSizeAscendc = 253952;
+    compileInfo.ubSizeAscendc = ubSizeAscendc;
 
     std::string opType("RepeatInterleave");
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
@@ -924,6 +925,64 @@ TEST_F(RepeatInterleaveTilingAscendC, Repeats_Scalar_Axis_1_test13)
 
     string expectTilingData = "1 1 1 1 1 1 1 1 2 4 1 0 12 0 1 0 0 0 1 2 2 1 1024 ";
     ExecuteTestCase(opsParamInfos, expectTilingData, const_tensors, ge::GRAPH_SUCCESS, 611);
+}
+
+TEST_F(RepeatInterleaveTilingAscendC, ScalarGatherAndNormWorkload)
+{
+    struct Case {
+        ge::DataType dtype;
+        int64_t batch;
+        int64_t axisDim;
+        int64_t cp;
+        int64_t repeat;
+        uint64_t expectedKey;
+    };
+    const Case cases[] = {
+        // 单核工作量超过门限时，仍优先匹配 Gather。
+        {ge::DT_FLOAT16, 1, 65536, 64, 2, 101},
+        {ge::DT_FLOAT16, 1, 65536, 64, 3, 611},
+        {ge::DT_FLOAT16, 1, 65536, 65, 1, 611},
+        {ge::DT_UINT8, 1, 65536, 128, 1, 101},
+        {ge::DT_UINT8, 1, 65536, 128, 2, 611},
+        {ge::DT_FLOAT, 1, 65536, 32, 2, 101},
+        // 小 CP 无法 Gather，单核输出行数在 1024 的两侧。
+        {ge::DT_FLOAT16, 1, 1, 1, 1024, 101},
+        {ge::DT_FLOAT16, 1, 1, 1, 1025, 611},
+        // 每行 128 B，单核输出恰好 64 KiB 或多一行。
+        {ge::DT_FLOAT16, 1, 1, 64, 512, 101},
+        {ge::DT_FLOAT16, 1, 1, 64, 513, 611},
+        // 64 核按输入行切分，最忙核从 2 行增加到 3 行。
+        {ge::DT_FLOAT16, 1, 128, 64, 256, 101},
+        {ge::DT_FLOAT16, 1, 129, 64, 256, 611},
+        {ge::DT_FLOAT16, 1, 57, 63, 7, 101},
+        {ge::DT_FLOAT16, 1, 16, 63, 4096, 611},
+        {ge::DT_FLOAT16, 1, 1, 65, 512, 611},
+        {ge::DT_FLOAT16, 3, 65, 65, 83, 101},
+        {ge::DT_FLOAT16, 3, 23, 65, 257, 611},
+        {ge::DT_FLOAT16, 1, 17, 64, 4095, 611},
+        {ge::DT_FLOAT16, 1, 1, 128, 1, 101},
+        {ge::DT_FLOAT16, 1, 1, 129, 1, 611},
+    };
+    for (const auto& item : cases) {
+        SCOPED_TRACE(testing::Message() << "batch=" << item.batch << ", axisDim=" << item.axisDim << ", cp=" << item.cp
+                                        << ", repeat=" << item.repeat);
+        const int64_t outAxis = item.axisDim * item.repeat;
+        OpsParamInfosRepeatInterleave params;
+        params.xDtype = item.dtype;
+        params.repeatsDtype = ge::DT_INT64;
+        params.yDtype = item.dtype;
+        params.xShape = {{item.batch, item.axisDim, item.cp}, {item.batch, item.axisDim, item.cp}};
+        params.repeatsShape = {{1}, {1}};
+        params.yShape = {{item.batch, outAxis, item.cp}, {item.batch, outAxis, item.cp}};
+        params.axis = 1;
+        int64_t repeat = item.repeat;
+        std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
+        SetConstInput(1, ge::DT_INT64, &repeat, 1, constTensors);
+        for (int64_t ubSize : {253952, 380928}) {
+            SCOPED_TRACE(testing::Message() << "ubSize=" << ubSize);
+            ExecuteTestCase(params, "", constTensors, ge::GRAPH_SUCCESS, item.expectedKey, std::nullopt, ubSize);
+        }
+    }
 }
 
 TEST_F(RepeatInterleaveTilingAscendC, Repeats_ZeroDim_Scalar_Axis_1_test14)

@@ -75,6 +75,7 @@ protected:
 
 protected:
     bool IsCapable() override;
+    bool PreferScalarNorm(int64_t cp, int64_t elemBytes) const;
     ge::graphStatus DoOpTiling() override;
     uint64_t GetTilingKey() const override;
     ge::graphStatus GetWorkspaceSize() override;

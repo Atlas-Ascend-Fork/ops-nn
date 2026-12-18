@@ -41,20 +41,44 @@ static constexpr int64_t MIN_CP_AXIS_LIMIT = 512;
 // Norm切核达标门限：模拟Norm的batch/CP切分后，usedCore达到totalCoreNum_的3/4（75%）即视为满足要求
 static constexpr int64_t CORE_USAGE_THRESHOLD_NUM = 3;
 static constexpr int64_t CORE_USAGE_THRESHOLD_DEN = 4;
-static constexpr int64_t MIN_SCALAR_CP_AXIS_LIMIT = 128;
+static constexpr int64_t SCALAR_GATHER_CP_BYTES = 128;
+static constexpr int64_t SCALAR_VREG_BYTES = 256;
+static constexpr int64_t MAX_NORM_OUTPUT_ROWS = 1024;
+static constexpr int64_t MAX_NORM_OUTPUT_BYTES = 64 * 1024;
+
+bool RepeatInterleaveTilingKernelRepeatTiling::PreferScalarNorm(int64_t cp, int64_t elemBytes) const
+{
+    const int64_t repeat = yShape_.GetDim(axis_) / inputShape_.GetDim(axis_);
+    if (repeat <= 0) {
+        return true;
+    }
+    // 与 101 的 ProcessWholeCp 保持一致。B8 Gather 按 16 位索引计算寄存器容量。
+    const int64_t gatherBytes = elemBytes == 1 ? sizeof(uint16_t) : elemBytes;
+    const int64_t cpBytes = cp * elemBytes;
+    if (cpBytes <= SCALAR_GATHER_CP_BYTES && repeat <= SCALAR_VREG_BYTES / (cp * gatherBytes)) {
+        return true;
+    }
+
+    // 101 按输入行切核，限制最忙核的输出行数和字节数。
+    const int64_t inputRows = Ops::Base::CeilDiv(mergedDim_[0] * inputShape_.GetDim(axis_), totalCoreNum_);
+    if (inputRows > MAX_NORM_OUTPUT_ROWS / repeat) {
+        return false;
+    }
+    return inputRows * repeat * cpBytes <= MAX_NORM_OUTPUT_BYTES;
+}
 
 bool RepeatInterleaveTilingKernelRepeatTiling::IsCapable()
 {
-    // 输出axis长度为0（repeats值全为0）时，kernel按totalRepeatSum分核会除0，由Norm处理（空输出）
+    // 输出为空时交给 Norm，避免按 totalRepeatSum 分核时除零。
     if (yShape_.GetDim(axis_) == 0) {
         return false;
     }
-    // 0维scalar/单值broadcast与tensor共用tensor合并视图；0维scalar 场景支持，不再拦截
     MergDimForTensor();
-    // repeats为scalar/广播（shape为空或为1）时，接纳几乎所有场景的用例处理
     if (repeatShape_.GetDimNum() == 0 || repeatShape_.GetDim(0) == 1) {
-        if (mergedDim_[CP_AXIS] < MIN_SCALAR_CP_AXIS_LIMIT / ge::GetSizeByDataType(inputDtype_)) {
-            return false;
+        const int64_t cp = mergedDim_[CP_AXIS];
+        const int64_t elemBytes = ge::GetSizeByDataType(inputDtype_);
+        if (cp <= SCALAR_VREG_BYTES / elemBytes) {
+            return !PreferScalarNorm(cp, elemBytes);
         }
         int64_t allCpNums = mergedDim_[0] * yShape_.GetDim(axis_);
         if (allCpNums < totalCoreNum_ / DOUBLE &&

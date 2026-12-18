@@ -28,25 +28,47 @@ constexpr uint32_t UB_REPEAT_NUM_BUFFER = 16384;
 constexpr uint32_t CP_AXIS = 2;
 constexpr uint32_t REPEAT_AXIS = 1;
 
-template <typename T>
-__simd_vf__ inline void CopyOneCpToRepeatOutUnalignVf(__ubuf__ T* xInLocalPtr, __ubuf__ T* xOutLocalPtr,
-                                                      uint16_t repeatTimes, uint16_t size, uint16_t stride,
-                                                      uint16_t strideTail, int64_t oneCpSize)
+template <bool SINGLE_REG, typename T>
+__simd_callee__ inline void CopyCpRows(__ubuf__ T*& src, __ubuf__ T*& dst, AscendC::Reg::UnalignRegForStore& uOut,
+                                       uint16_t rows, uint16_t repeats, uint16_t size, uint16_t stride, uint16_t tail)
 {
     AscendC::Reg::UnalignRegForLoad uIn;
-    AscendC::Reg::UnalignRegForStore uOut;
-    AscendC::Reg::RegTensor<T> inputRegTensor;
-    for (uint16_t j = 0; j < repeatTimes; j++) {
-        __ubuf__ T* xOutCurPtr = xOutLocalPtr + j * oneCpSize;
-        AscendC::Reg::LoadUnAlignPre(uIn, xInLocalPtr);
-        for (uint16_t i = 0; i < size; i++) {
-            AscendC::Reg::LoadUnAlign(inputRegTensor, uIn, xInLocalPtr + i * stride);
-            AscendC::Reg::StoreUnAlign(xOutCurPtr, inputRegTensor, uOut, stride);
+    AscendC::Reg::RegTensor<T> data;
+    for (uint16_t row = 0; row < rows; ++row) {
+        if constexpr (SINGLE_REG) {
+            // 单个寄存器能容纳整行时，只加载一次。
+            AscendC::Reg::LoadUnAlignPre(uIn, src);
+            AscendC::Reg::LoadUnAlign<T, AscendC::Reg::PostLiteral::POST_MODE_UPDATE>(data, uIn, src, tail);
+            for (uint16_t j = 0; j < repeats; ++j) {
+                AscendC::Reg::StoreUnAlign(dst, data, uOut, tail);
+            }
+        } else {
+            __ubuf__ T* rowStart = src;
+            for (uint16_t j = 0; j < repeats; ++j) {
+                src = rowStart;
+                AscendC::Reg::LoadUnAlignPre(uIn, src);
+                for (uint16_t i = 0; i < size; ++i) {
+                    AscendC::Reg::LoadUnAlign<T, AscendC::Reg::PostLiteral::POST_MODE_UPDATE>(data, uIn, src, stride);
+                    AscendC::Reg::StoreUnAlign(dst, data, uOut, stride);
+                }
+                AscendC::Reg::LoadUnAlign<T, AscendC::Reg::PostLiteral::POST_MODE_UPDATE>(data, uIn, src, tail);
+                AscendC::Reg::StoreUnAlign(dst, data, uOut, tail);
+            }
         }
-        AscendC::Reg::LoadUnAlign(inputRegTensor, uIn, xInLocalPtr + size * stride);
-        AscendC::Reg::StoreUnAlign(xOutCurPtr, inputRegTensor, uOut, strideTail);
-        AscendC::Reg::StoreUnAlignPost(xOutCurPtr, uOut, 0);
     }
+}
+
+// 首尾残行和完整行共用游标，整个输出块只刷一次非对齐尾部。
+template <bool SINGLE_REG, typename T>
+__simd_vf__ inline void CopyCpToRepeatOutUnalignVf(__ubuf__ T* src, __ubuf__ T* dst, uint16_t size, uint16_t stride,
+                                                   uint16_t strideTail, uint16_t headRows, uint16_t head, uint16_t rows,
+                                                   uint16_t repeats, uint16_t tailRows, uint16_t tail)
+{
+    AscendC::Reg::UnalignRegForStore uOut;
+    CopyCpRows<SINGLE_REG>(src, dst, uOut, headRows, head, size, stride, strideTail);
+    CopyCpRows<SINGLE_REG>(src, dst, uOut, rows, repeats, size, stride, strideTail);
+    CopyCpRows<SINGLE_REG>(src, dst, uOut, tailRows, tail, size, stride, strideTail);
+    AscendC::Reg::StoreUnAlignPost(dst, uOut, 0);
 }
 
 template <typename X_T, typename Y_SIZE_T, typename REPEAT_T, typename CAST_T, bool IS_SINGLE_REPEAT = false>
@@ -56,9 +78,9 @@ public:
         : tilingData_(tilingData), pipe_(pipe){};
     __aicore__ inline void Init(GM_ADDR x, GM_ADDR repeats, GM_ADDR y, GM_ADDR workspace);
     __aicore__ inline void CopyInX(Y_SIZE_T handleStartCpIdx, Y_SIZE_T blockCount, Y_SIZE_T dataCount);
-    __aicore__ inline Y_SIZE_T GetCurRepeatNum(Y_SIZE_T curBatchIdx, Y_SIZE_T curRepeatIdx);
-    __aicore__ inline void CopyOneCpToRepeatOut(const LocalTensor<X_T> xInLocal, LocalTensor<X_T> xOutLocal,
-                                                uint16_t repeatNums, int64_t xInLocalOffset);
+    __aicore__ inline Y_SIZE_T GetCurRepeatNum(Y_SIZE_T row);
+    __aicore__ inline void CopyCpToRepeatOut(const LocalTensor<X_T>& in, LocalTensor<X_T>& out, Y_SIZE_T row,
+                                             Y_SIZE_T head, Y_SIZE_T rows, Y_SIZE_T repeats, Y_SIZE_T tail);
     __aicore__ inline void CopyXToMatchOut(Y_SIZE_T startCpIdx, Y_SIZE_T cpCount);
     __aicore__ inline void CopyMatchOutToY(LocalTensor<X_T> xOutLocal);
     __aicore__ inline void CopyOneSliceToOut(Y_SIZE_T yOffset, Y_SIZE_T curRepeatNum, Y_SIZE_T dataCount);
@@ -72,6 +94,26 @@ public:
     __aicore__ inline void Process();
 
 private:
+    __aicore__ inline Y_SIZE_T GetUbCapacity() const
+    {
+        return min(tilingData_.cpCountInUb, static_cast<int64_t>(UINT16_MAX));
+    }
+
+    __aicore__ inline bool CanBatchCopy(Y_SIZE_T capacity) const
+    {
+        if constexpr (IS_SINGLE_REPEAT) {
+            return tilingData_.repeatsCount > 0 && tilingData_.repeatsCount <= capacity;
+        }
+        return false;
+    }
+
+    __aicore__ inline void CopyRowInChunks(const LocalTensor<X_T>& in, LocalTensor<X_T>& out, Y_SIZE_T row,
+                                           Y_SIZE_T remain, Y_SIZE_T capacity);
+    __aicore__ inline void CopyRowsIndividually(const LocalTensor<X_T>& in, Y_SIZE_T startCpIdx, Y_SIZE_T cpCount,
+                                                Y_SIZE_T capacity);
+    __aicore__ inline void CopyXToMatchOutSingleBatch(const LocalTensor<X_T>& in, Y_SIZE_T startCpIdx, Y_SIZE_T cpCount,
+                                                      Y_SIZE_T capacity);
+
     TPipe& pipe_;
     AscendC::GlobalTensor<X_T> xGm_;
     AscendC::GlobalTensor<REPEAT_T> repeatsGm_;
@@ -89,6 +131,8 @@ private:
     Y_SIZE_T copyToGmNum_{0};
     Y_SIZE_T outStartOffset_{0};
     Y_SIZE_T curRepeatHeadPos_{0};
+    Y_SIZE_T firstRow_{0};
+    Y_SIZE_T lastRow_{0};
     Y_SIZE_T startRepeatIdx_{0};
     Y_SIZE_T endRepeatIdx_{0};
     Y_SIZE_T startRepeatIdxRemain_{0};
@@ -104,12 +148,13 @@ __aicore__ inline void RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_
     GM_ADDR x, GM_ADDR repeats, GM_ADDR y, GM_ADDR workspace)
 {
     xGm_.SetGlobalBuffer((__gm__ X_T*)x);
-    repeatsGm_.SetGlobalBuffer((__gm__ REPEAT_T*)repeats);
     yGm_.SetGlobalBuffer((__gm__ X_T*)y);
-
-    pipe_.InitBuffer(repeatBuf_, UB_REPEAT_NUM_BUFFER); // 分配固定大小索引缓冲区
-    pipe_.InitBuffer(tmpBuf_, platform::GetUbBlockSize());
-    prefixSumGm_.SetGlobalBuffer((__gm__ CAST_T*)workspace);
+    if constexpr (!IS_SINGLE_REPEAT) {
+        repeatsGm_.SetGlobalBuffer((__gm__ REPEAT_T*)repeats);
+        pipe_.InitBuffer(repeatBuf_, UB_REPEAT_NUM_BUFFER);
+        pipe_.InitBuffer(tmpBuf_, platform::GetUbBlockSize());
+        prefixSumGm_.SetGlobalBuffer((__gm__ CAST_T*)workspace);
+    }
     if (tilingData_.isSplitCPForKernel) {
         pipe_.InitBuffer(xInOutQueue_, DOUBLE_BUFFER,
                          ops::Aligned(static_cast<uint64_t>((tilingData_.eachCoreCpCount + 1) * sizeof(X_T)),
@@ -147,41 +192,44 @@ __aicore__ inline void RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_
 }
 
 template <typename X_T, typename Y_SIZE_T, typename REPEAT_T, typename CAST_T, bool IS_SINGLE_REPEAT>
-__aicore__ inline void
-RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_T, IS_SINGLE_REPEAT>::CopyOneCpToRepeatOut(
-    const LocalTensor<X_T> xInLocal, LocalTensor<X_T> xOutLocal, uint16_t repeatNums, int64_t xInLocalOffset)
+__aicore__ inline void RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_T, IS_SINGLE_REPEAT>::CopyCpToRepeatOut(
+    const LocalTensor<X_T>& in, LocalTensor<X_T>& out, Y_SIZE_T row, Y_SIZE_T head, Y_SIZE_T rows, Y_SIZE_T repeats,
+    Y_SIZE_T tail)
 {
-    __ubuf__ int8_t* xInLocalPtr = (__ubuf__ int8_t*)xInLocal.GetPhyAddr() +
-                                   xInLocalOffset * tilingData_.mergedDims[CP_AXIS] * sizeof(X_T);
-    __ubuf__ int8_t* xOutLocalPtr = (__ubuf__ int8_t*)xOutLocal.GetPhyAddr() +
-                                    copyToMatchOutNum_ * tilingData_.mergedDims[CP_AXIS] * sizeof(X_T);
-    uint32_t totalBytes = tilingData_.mergedDims[CP_AXIS] * sizeof(X_T);
-    uint16_t stride = Ops::Base::GetVRegSize();
-    uint16_t size = (totalBytes + stride - 1) / stride;
-    uint16_t strideTail = totalBytes - (size - 1) * stride;
-    CopyOneCpToRepeatOutUnalignVf<int8_t>(xInLocalPtr, xOutLocalPtr, repeatNums, size - 1, stride, strideTail,
-                                          tilingData_.mergedDims[CP_AXIS] * sizeof(X_T));
-    copyToMatchOutNum_ += repeatNums;
-    return;
+    const uint32_t cpBytes = tilingData_.mergedDims[CP_AXIS] * sizeof(X_T);
+    __ubuf__ int8_t* src = (__ubuf__ int8_t*)in.GetPhyAddr() + row * cpBytes;
+    __ubuf__ int8_t* dst = (__ubuf__ int8_t*)out.GetPhyAddr() + copyToMatchOutNum_ * cpBytes;
+    const uint16_t stride = Ops::Base::GetVRegSize();
+    const uint16_t size = (cpBytes - 1) / stride;
+    const uint16_t strideTail = cpBytes - size * stride;
+    if (size == 0) {
+        CopyCpToRepeatOutUnalignVf<true>(src, dst, size, stride, strideTail, head != 0, head, rows, repeats, tail != 0,
+                                         tail);
+    } else {
+        CopyCpToRepeatOutUnalignVf<false>(src, dst, size, stride, strideTail, head != 0, head, rows, repeats, tail != 0,
+                                          tail);
+    }
+    copyToMatchOutNum_ += head + rows * repeats + tail;
 }
 
 template <typename X_T, typename Y_SIZE_T, typename REPEAT_T, typename CAST_T, bool IS_SINGLE_REPEAT>
 __aicore__ inline Y_SIZE_T
-RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_T, IS_SINGLE_REPEAT>::GetCurRepeatNum(Y_SIZE_T curBatchIdx,
-                                                                                               Y_SIZE_T curRepeatIdx)
+RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_T, IS_SINGLE_REPEAT>::GetCurRepeatNum(Y_SIZE_T row)
 {
-    if (curBatchIdx == startBatchIdx_ && curRepeatIdx == startRepeatIdx_) {
+    if (row == firstRow_) {
         return startRepeatIdxRemain_;
     }
-    if (curBatchIdx == endBatchIdx_ && curRepeatIdx == endRepeatIdx_) {
+    if (row == lastRow_) {
         return endRepeatIdxRemain_;
     }
     if constexpr (IS_SINGLE_REPEAT) {
-        // repeats仅有一个值：中间输入行直接取tiling下发的单值重复次数（repeatsCount），无需从GM读取repeats
         return static_cast<Y_SIZE_T>(tilingData_.repeatsCount);
     } else {
+        const Y_SIZE_T axis = static_cast<Y_SIZE_T>(tilingData_.mergedDims[REPEAT_AXIS]);
+        const Y_SIZE_T curRepeatIdx = row % axis;
         // UB中没有所需索引，需重新拷贝
         if (curRepeatIdx >= repeatOffsetBase_ + curRepeatSize_ || curRepeatIdx < repeatOffsetBase_) {
+            const Y_SIZE_T curBatchIdx = row / axis;
             Y_SIZE_T copyLen = 0;
             // blockFactorUbRepeat 不从 tiling获取，这里直接定义
             if (static_cast<Y_SIZE_T>(UB_REPEAT_NUM_BUFFER / sizeof(REPEAT_T)) >=
@@ -227,41 +275,78 @@ RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_T, IS_SINGLE_REPEAT>::G
 }
 
 template <typename X_T, typename Y_SIZE_T, typename REPEAT_T, typename CAST_T, bool IS_SINGLE_REPEAT>
+__aicore__ inline void RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_T, IS_SINGLE_REPEAT>::CopyRowInChunks(
+    const LocalTensor<X_T>& in, LocalTensor<X_T>& out, Y_SIZE_T row, Y_SIZE_T remain, Y_SIZE_T capacity)
+{
+    while (remain > 0) {
+        // 一行能完整放下时，不为填充上一个输出块而拆分 VF。
+        const Y_SIZE_T take = min(remain, capacity);
+        if (copyToMatchOutNum_ + take > capacity) {
+            CopyMatchOutToY(out);
+            out = xOutQueue_.AllocTensor<X_T>();
+        }
+        CopyCpToRepeatOut(in, out, row, 0, 1, take, 0);
+        remain -= take;
+    }
+}
+
+template <typename X_T, typename Y_SIZE_T, typename REPEAT_T, typename CAST_T, bool IS_SINGLE_REPEAT>
+__aicore__ inline void
+RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_T, IS_SINGLE_REPEAT>::CopyRowsIndividually(
+    const LocalTensor<X_T>& in, Y_SIZE_T startCpIdx, Y_SIZE_T cpCount, Y_SIZE_T capacity)
+{
+    LocalTensor<X_T> out = xOutQueue_.AllocTensor<X_T>();
+    for (Y_SIZE_T i = 0; i < cpCount; ++i) {
+        CopyRowInChunks(in, out, i, GetCurRepeatNum(startCpIdx + i), capacity);
+    }
+    if (copyToMatchOutNum_ > 0) {
+        CopyMatchOutToY(out);
+    } else {
+        xOutQueue_.FreeTensor(out);
+    }
+}
+
+template <typename X_T, typename Y_SIZE_T, typename REPEAT_T, typename CAST_T, bool IS_SINGLE_REPEAT>
+__aicore__ inline void
+RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_T, IS_SINGLE_REPEAT>::CopyXToMatchOutSingleBatch(
+    const LocalTensor<X_T>& in, Y_SIZE_T startCpIdx, Y_SIZE_T cpCount, Y_SIZE_T capacity)
+{
+    const Y_SIZE_T repeat = static_cast<Y_SIZE_T>(tilingData_.repeatsCount);
+    // 只有本核的首尾行可能不完整。首尾落在同一输入行时只计一次。
+    const bool hasHead = startCpIdx == firstRow_ && startRepeatIdxRemain_ < repeat;
+    const bool hasTail = startCpIdx + cpCount - 1 == lastRow_ && endRepeatIdxRemain_ < repeat &&
+                         !(hasHead && cpCount == 1);
+    Y_SIZE_T head = hasHead ? startRepeatIdxRemain_ : 0;
+    const Y_SIZE_T tail = hasTail ? endRepeatIdxRemain_ : 0;
+    Y_SIZE_T remaining = cpCount - hasHead - hasTail;
+    const Y_SIZE_T rowsPerTile = capacity / repeat;
+    Y_SIZE_T row = 0;
+    bool fitsTail;
+    do {
+        const Y_SIZE_T limit = head == 0 ? rowsPerTile : (capacity - head) / repeat;
+        const Y_SIZE_T middle = min(remaining, limit);
+        fitsTail = middle == remaining && head + middle * repeat + tail <= capacity;
+        LocalTensor<X_T> out = xOutQueue_.AllocTensor<X_T>();
+        CopyCpToRepeatOut(in, out, row, head, middle, repeat, fitsTail ? tail : 0);
+        CopyMatchOutToY(out);
+        row += (head != 0) + middle;
+        remaining -= middle;
+        head = 0;
+    } while (!fitsTail);
+}
+
+template <typename X_T, typename Y_SIZE_T, typename REPEAT_T, typename CAST_T, bool IS_SINGLE_REPEAT>
 __aicore__ inline void RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_T, IS_SINGLE_REPEAT>::CopyXToMatchOut(
     Y_SIZE_T startCpIdx, Y_SIZE_T cpCount)
 {
     LocalTensor<X_T> xInLocal = xInQueue_.DeQue<X_T>();
-    LocalTensor<X_T> xOutLocal = xOutQueue_.AllocTensor<X_T>();
-
-    for (Y_SIZE_T i = 0; i < cpCount; i++) {
-        Y_SIZE_T curCpIdx = i + startCpIdx;
-        Y_SIZE_T curBatchIdx = curCpIdx / static_cast<Y_SIZE_T>(tilingData_.mergedDims[REPEAT_AXIS]);
-        Y_SIZE_T curRepeatIdx = curCpIdx % static_cast<Y_SIZE_T>(tilingData_.mergedDims[REPEAT_AXIS]);
-        Y_SIZE_T curRepeatNum = GetCurRepeatNum(curBatchIdx, curRepeatIdx);
-        if (curRepeatNum == 0) {
-            continue;
-        }
-        Y_SIZE_T loopSize = (curRepeatNum + static_cast<Y_SIZE_T>(tilingData_.cpCountInUb) - 1) /
-                            static_cast<Y_SIZE_T>(tilingData_.cpCountInUb);
-        Y_SIZE_T mainRepeatNums = static_cast<Y_SIZE_T>(tilingData_.cpCountInUb);
-        Y_SIZE_T tailRepeatNums = curRepeatNum - static_cast<Y_SIZE_T>(tilingData_.cpCountInUb) * (loopSize - 1);
-        for (Y_SIZE_T loopIdx = 0; loopIdx < (loopSize - 1); loopIdx++) {
-            if ((mainRepeatNums + copyToMatchOutNum_) > static_cast<Y_SIZE_T>(tilingData_.cpCountInUb)) {
-                CopyMatchOutToY(xOutLocal);
-                xOutLocal = xOutQueue_.AllocTensor<X_T>();
-            }
-            CopyOneCpToRepeatOut(xInLocal, xOutLocal, mainRepeatNums, i);
-        }
-        if ((tailRepeatNums + copyToMatchOutNum_) > static_cast<Y_SIZE_T>(tilingData_.cpCountInUb)) {
-            CopyMatchOutToY(xOutLocal);
-            xOutLocal = xOutQueue_.AllocTensor<X_T>();
-        }
-        CopyOneCpToRepeatOut(xInLocal, xOutLocal, tailRepeatNums, i);
+    const Y_SIZE_T capacity = GetUbCapacity();
+    if (CanBatchCopy(capacity)) {
+        CopyXToMatchOutSingleBatch(xInLocal, startCpIdx, cpCount, capacity);
+    } else {
+        CopyRowsIndividually(xInLocal, startCpIdx, cpCount, capacity);
     }
-    // xOutLocal 这里一定是复制的，所以最后还需要再搬出依次就处理完了。
-    CopyMatchOutToY(xOutLocal);
     xInQueue_.FreeTensor(xInLocal);
-    return;
 }
 
 template <typename X_T, typename Y_SIZE_T, typename REPEAT_T, typename CAST_T, bool IS_SINGLE_REPEAT>
@@ -314,35 +399,21 @@ template <typename X_T, typename Y_SIZE_T, typename REPEAT_T, typename CAST_T, b
 __aicore__ inline Y_SIZE_T
 RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_T, IS_SINGLE_REPEAT>::GetTotalProcessCp()
 {
-    Y_SIZE_T totalProCp = static_cast<Y_SIZE_T>(tilingData_.mergedDims[REPEAT_AXIS]) - startRepeatIdx_ + endRepeatIdx_ +
-                          1;
-    if (startBatchIdx_ == endBatchIdx_) {
-        totalProCp = endRepeatIdx_ - startRepeatIdx_ + 1;
-    } else if (endBatchIdx_ > startBatchIdx_ + 1) {
-        totalProCp += (endBatchIdx_ - 1 - startBatchIdx_) * static_cast<Y_SIZE_T>(tilingData_.mergedDims[REPEAT_AXIS]);
-    }
-    return totalProCp;
+    return lastRow_ - firstRow_ + 1;
 }
 
 template <typename X_T, typename Y_SIZE_T, typename REPEAT_T, typename CAST_T, bool IS_SINGLE_REPEAT>
 __aicore__ inline void
 RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_T, IS_SINGLE_REPEAT>::ProcessCpMatchToUb()
 {
-    Y_SIZE_T totalProCp = GetTotalProcessCp();
-    Y_SIZE_T loopSize = (totalProCp + static_cast<Y_SIZE_T>(tilingData_.cpCountInUb) - 1) /
-                        static_cast<Y_SIZE_T>(tilingData_.cpCountInUb);
-    Y_SIZE_T mainCpNum = static_cast<Y_SIZE_T>(tilingData_.cpCountInUb);
-    Y_SIZE_T tailCpNum = totalProCp - static_cast<Y_SIZE_T>(tilingData_.cpCountInUb) * (loopSize - 1);
-    Y_SIZE_T handleStartCpIdx = 0;
-    Y_SIZE_T processCpNum = mainCpNum;
-    for (Y_SIZE_T loopIdx = 0; loopIdx < loopSize; loopIdx++) {
-        handleStartCpIdx = startBatchIdx_ * static_cast<Y_SIZE_T>(tilingData_.mergedDims[REPEAT_AXIS]) +
-                           startRepeatIdx_ + loopIdx * mainCpNum;
-        if (loopIdx == loopSize - 1) {
-            processCpNum = tailCpNum;
-        }
-        CopyInX(handleStartCpIdx, processCpNum, static_cast<Y_SIZE_T>(tilingData_.mergedDims[CP_AXIS]));
-        CopyXToMatchOut(handleStartCpIdx, processCpNum);
+    const Y_SIZE_T total = GetTotalProcessCp();
+    const Y_SIZE_T capacity = GetUbCapacity();
+    const Y_SIZE_T cp = static_cast<Y_SIZE_T>(tilingData_.mergedDims[CP_AXIS]);
+    for (Y_SIZE_T offset = 0; offset < total;) {
+        const Y_SIZE_T rows = min(total - offset, capacity);
+        CopyInX(firstRow_ + offset, 1, rows * cp);
+        CopyXToMatchOut(firstRow_ + offset, rows);
+        offset += rows;
     }
 }
 
@@ -351,13 +422,9 @@ __aicore__ inline void
 RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_T, IS_SINGLE_REPEAT>::ProcessCpSplitMatchToUb()
 {
     Y_SIZE_T totalProCp = GetTotalProcessCp();
-    Y_SIZE_T handleStartCpIdx = 0;
     for (Y_SIZE_T loopIdx = 0; loopIdx < totalProCp; loopIdx++) {
-        handleStartCpIdx = startBatchIdx_ * static_cast<Y_SIZE_T>(tilingData_.mergedDims[REPEAT_AXIS]) +
-                           startRepeatIdx_ + loopIdx;
-        Y_SIZE_T curBatchIdx = handleStartCpIdx / static_cast<Y_SIZE_T>(tilingData_.mergedDims[REPEAT_AXIS]);
-        Y_SIZE_T curRepeatIdx = handleStartCpIdx % static_cast<Y_SIZE_T>(tilingData_.mergedDims[REPEAT_AXIS]);
-        Y_SIZE_T curRepeatNum = GetCurRepeatNum(curBatchIdx, curRepeatIdx);
+        const Y_SIZE_T handleStartCpIdx = firstRow_ + loopIdx;
+        const Y_SIZE_T curRepeatNum = GetCurRepeatNum(handleStartCpIdx);
         if (curRepeatNum == 0) {
             continue;
         }
@@ -399,6 +466,9 @@ __aicore__ inline void RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_
     endBatchIdx_ = endCpCount / static_cast<Y_SIZE_T>(tilingData_.totalRepeatSum);
     Y_SIZE_T endRepeatNumIdx = endCpCount % static_cast<Y_SIZE_T>(tilingData_.totalRepeatSum);
     GetRepeatIdxAndReverse(startRepeatNumIdx, endRepeatNumIdx);
+    const Y_SIZE_T axis = static_cast<Y_SIZE_T>(tilingData_.mergedDims[REPEAT_AXIS]);
+    firstRow_ = startBatchIdx_ * axis + startRepeatIdx_;
+    lastRow_ = endBatchIdx_ * axis + endRepeatIdx_;
     if (tilingData_.isSplitCP) {
         ProcessCpSplitMatchToUb();
         return;
@@ -473,12 +543,10 @@ RepeatInterleaveRepeatImpl<X_T, Y_SIZE_T, REPEAT_T, CAST_T, IS_SINGLE_REPEAT>::P
     outStartOffset_ = blockRow * static_cast<Y_SIZE_T>(tilingData_.mergedDims[CP_AXIS]) + cpOffset;
     endBatchIdx_ = startBatchIdx_;
     GetRepeatIdxAndReverse(startRepeatNumIdx, startRepeatNumIdx);
-    endRepeatIdx_ = startRepeatIdx_;
-    endRepeatIdxRemain_ = startRepeatIdxRemain_;
     Y_SIZE_T xOffset = (startBatchIdx_ * static_cast<Y_SIZE_T>(tilingData_.mergedDims[REPEAT_AXIS]) + startRepeatIdx_) *
                            static_cast<Y_SIZE_T>(tilingData_.mergedDims[CP_AXIS]) +
                        cpOffset;
-    Y_SIZE_T curRepeatNum = GetCurRepeatNum(startBatchIdx_, startRepeatIdx_);
+    const Y_SIZE_T curRepeatNum = startRepeatIdxRemain_;
     if (curRepeatNum == 0) {
         return;
     }
