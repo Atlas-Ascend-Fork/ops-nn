@@ -163,31 +163,6 @@ static ge::graphStatus ValidateInputDtypes(gert::TilingContext* context, const c
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus ValidateFormats(gert::TilingContext* context, const char* opName)
-{
-    for (size_t i = 0; i < NUM_INPUTS; i++) {
-        const auto inputDesc = context->GetInputDesc(i);
-        OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
-        if (inputDesc->GetStorageFormat() != ge::FORMAT_ND) {
-            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(Ops::Base::GetOpInfo(opName), INPUT_NAMES[i],
-                                                   Ops::Base::ToString(inputDesc->GetStorageFormat()),
-                                                   "The input storage format must be ND");
-            return ge::GRAPH_FAILED;
-        }
-    }
-    for (size_t i = 0; i < NUM_OUTPUTS; i++) {
-        const auto outputDesc = context->GetOutputDesc(i);
-        OP_CHECK_NULL_WITH_CONTEXT(context, outputDesc);
-        if (outputDesc->GetStorageFormat() != ge::FORMAT_ND) {
-            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(Ops::Base::GetOpInfo(opName), INPUT_NAMES[i],
-                                                   Ops::Base::ToString(outputDesc->GetStorageFormat()),
-                                                   "The output storage format must be ND");
-            return ge::GRAPH_FAILED;
-        }
-    }
-    return ge::GRAPH_SUCCESS;
-}
-
 static ge::graphStatus ValidateAttrs(gert::TilingContext* context, const char* opName)
 {
     const auto attrs = context->GetAttrs();
@@ -220,8 +195,6 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
                 OP_LOGE_WITHOUT_REPORT(context, "ValidateScalarInputs error"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(ValidateInputDtypes(context, opName, dataType) != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context, "ValidateInputDtypes error"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ValidateFormats(context, opName) != ge::GRAPH_SUCCESS,
-                OP_LOGE_WITHOUT_REPORT(context, "ValidateFormats error"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(ValidateAttrs(context, opName) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateAttrs error"),
                 return ge::GRAPH_FAILED);
 

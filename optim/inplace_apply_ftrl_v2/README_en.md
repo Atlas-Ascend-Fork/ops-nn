@@ -147,7 +147,6 @@ When `l2_shrinkage=0`, `gs=grad`, and the behavior degenerates to FTRL V1. `out_
 
 ## Constraints
 
-- Only the ND data format is supported.
 - Automatic contiguous conversion is enabled for both inputs and outputs in the operator definition. Non-contiguous tensors are converted to contiguous tensors by the framework before execution, and the conversion may introduce additional data copies and performance overhead.
 - Data type consistency: The data types of all 9 inputs (var/accum/linear/grad + lr/l1/l2/l2_shrinkage/lr_power) and the 3 outputs must be exactly the same (subject to var; mixed precision is not supported). FLOAT64 and integer types are not supported.
 - Shape constraint: The shapes of the 4 tensors var/accumulation/linear/grad must be exactly the same, and broadcast between tensors is not supported. The rank range of the 4 tensors is [0, 8].
