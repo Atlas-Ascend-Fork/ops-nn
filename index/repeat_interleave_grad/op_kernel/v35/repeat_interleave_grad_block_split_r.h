@@ -63,7 +63,7 @@ private:
     __aicore__ inline void ProcessZeroR(int64_t outputDataOffset, int32_t dimA);
     __aicore__ inline void SingleRedeuceSum(int64_t inputDataOffset, int64_t outputDataOffset, int32_t dimR,
                                             int32_t dimA);
-    __aicore__ inline void BinaryRedeuceSum(int64_t inputDataOffset, int64_t outputDataOffset, int32_t dim0,
+    __aicore__ inline void BinaryRedeuceSum(int64_t inputDataOffset, int64_t outputDataOffset, int64_t dim0,
                                             int32_t dim1);
     template <bool isRight>
     __aicore__ inline void CopyInData(int64_t index, LocalTensor<DataT>& ubTensor,
@@ -103,7 +103,7 @@ private:
     int64_t lastRepeatCount_ = 0;     // r offset
     int64_t mInputOffset_ = 0;
     int64_t mOutputOffset_ = 0;
-    int32_t rCount_ = 0;
+    int64_t rCount_ = 0;
     int64_t bisectionPos_ = 0;
     int64_t cacheCount_ = 0;
     int64_t bisectionTail_ = 0;
@@ -423,7 +423,7 @@ __aicore__ inline void RepeatInterleaveGradBlockSplitR<DataT, PromoteDataT, Inde
             SingleRedeuceSum(inputDataOffset, outputDataOffset, r, nFactor);
         } else { // 正常切分r和N的流程
             // 计算二分参数
-            rCount_ = ops::CeilDiv(static_cast<int32_t>(r), tiling_->rFactor);
+            rCount_ = ops::CeilDiv(static_cast<int64_t>(r), static_cast<int64_t>(tiling_->rFactor));
             bisectionPos_ = __RIGUtil::FindNearestPower2(rCount_);
             cacheCount_ = __RIGUtil::CalLog2(bisectionPos_) + 1;
             bisectionTail_ = rCount_ - bisectionPos_;
@@ -465,10 +465,10 @@ __aicore__ inline void RepeatInterleaveGradBlockSplitR<DataT, PromoteDataT, Inde
 
 template <typename DataT, typename PromoteDataT, typename IndexT>
 __aicore__ inline void RepeatInterleaveGradBlockSplitR<DataT, PromoteDataT, IndexT>::BinaryRedeuceSum(
-    int64_t inputDataOffset, int64_t outputDataOffset, int32_t dim0, int32_t dim1)
+    int64_t inputDataOffset, int64_t outputDataOffset, int64_t dim0, int32_t dim1)
 {
     int32_t rMainFactor = tiling_->rFactor;
-    int32_t rTailFactor = dim0 - rMainFactor * (rCount_ - 1);
+    int32_t rTailFactor = static_cast<int32_t>(dim0 - static_cast<int64_t>(rMainFactor) * (rCount_ - 1));
     int64_t tailIndex = rCount_ - 1;
 
     int32_t dimR = rMainFactor;
