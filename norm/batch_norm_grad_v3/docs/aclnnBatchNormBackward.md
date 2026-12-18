@@ -357,7 +357,7 @@ aclnnStatus aclnnBatchNormBackward(
       <td>weight、runningMean、runningVar、saveMean、saveInvstd非空时，数据类型、数据格式和shape不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>outputMask的长度为0。</td>
+      <td>outputMask的长度不为3。</td>
     </tr>
     <tr>
       <td>当outputMask[0]为true，gradInput数据类型、数据格式和shape不在支持的范围之内时。</td>

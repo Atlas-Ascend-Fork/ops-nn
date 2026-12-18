@@ -26,7 +26,7 @@
 
 ## 功能说明
 
-- 接口功能：RmsNorm算子是大模型常用的标准化操作，相比LayerNorm算子，其去掉了减去均值的部分。AddRmsNormQuant算子将RmsNorm前的Add算子以及RmsNorm后的Quantize算子融合起来，减少搬入搬出操作。
+- 接口功能：RmsNorm算子是大模型常用的归一化操作，相比LayerNorm算子，其去掉了减去均值的部分。AddRmsNormQuant算子将RmsNorm前的Add算子以及RmsNorm后的Quantize算子融合起来，减少搬入搬出操作。
 - 计算公式：
 
   $$
@@ -117,7 +117,7 @@ aclnnStatus aclnnAddRmsNormQuant(
     <tr>
       <td>x1（const aclTensor*）</td>
       <td>输入</td>
-      <td>表示标准化过程中的源数据张量。对应公式中的`x1`。</td>
+      <td>表示归一化过程中的源数据张量。对应公式中的`x1`。</td>
       <td><ul><li>支持空Tensor。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -127,7 +127,7 @@ aclnnStatus aclnnAddRmsNormQuant(
     <tr>
       <td>x2（const aclTensor*）</td>
       <td>输入</td>
-      <td>表示标准化过程中的源数据张量。对应公式中的`x2`。</td>
+      <td>表示归一化过程中的源数据张量。对应公式中的`x2`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape和数据类型与`x1`保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -137,7 +137,7 @@ aclnnStatus aclnnAddRmsNormQuant(
     <tr>
       <td>gamma（const aclTensor*）</td>
       <td>输入</td>
-      <td>表示标准化过程中的权重张量。对应公式中的`g`。</td>
+      <td>表示归一化过程中的权重张量。对应公式中的`g`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape与`x1`需要norm（层归一化）的维度保持一致，数据类型与`x1`保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -383,7 +383,7 @@ aclnnStatus aclnnAddRmsNormQuant(
 <!-- end id14 -->
 
 <!-- npu="310p" id9 -->
-- <term>Atlas推理系列产品</term>：`x1`、`x2`、`y1Out`、`y2Out`、`xOut`的norm轴长度，以及`gamma`、`scales1`、`scales2Optional`、`zeroPoints1Optional`、`zeroPoints2Optional`的长度必须大于等于32Bytes。
+- <term>Atlas推理系列产品</term>：`x1`、`x2`、`y1Out`、`y2Out`、`xOut`的norm轴长度，以及`gamma`、`scales1`、`scales2Optional`、`zeroPoints1Optional`、`zeroPoints2Optional`的长度必须大于等于32Byte。
 <!-- end id9 -->
 
 - 各产品型号支持数据类型说明：

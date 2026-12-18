@@ -116,7 +116,7 @@
       Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
       $$
 
-    - Map FP32 to the range representable by the target data type FP8. When dst_max_value=0, $Amax(DType)$ is the maximum value representable by the target precision; when dst_max_value!=0, $Amax(DType)$ is the value passed in for dst_max_value.
+    - Map FP32 to the range representable by the target data type FP8. When dstTypeMax=0, $Amax(DType)$ is the maximum value representable by the target precision; when dstTypeMax!=0, $Amax(DType)$ is the value passed in for dstTypeMax.
 
       $$
       S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}

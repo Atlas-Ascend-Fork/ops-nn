@@ -295,7 +295,7 @@ aclnnStatus aclnnAddLayerNormQuant(
       <td>y1Out（aclTensor*）</td>
       <td>输出</td>
       <td>表示LayerNorm的结果输出y被第一路量化算子量化后的结果。对应公式中的`y1Out`。</td>
-      <td>shape需要与输入x1/x2一致。</td>
+      <td>shape需要与输入`x1`/`x2`一致。</td>
       <td>INT8</td>
       <td>ND</td>
       <td>1-8</td>
@@ -305,7 +305,7 @@ aclnnStatus aclnnAddLayerNormQuant(
       <td>y2Out（aclTensor*）</td>
       <td>输出</td>
       <td>表示LayerNorm的结果输出y被第二路量化算子量化后的结果。对应公式中的`y2Out`。</td>
-      <td>当scales2Optional为空指针时，y2Out为占位输出，不会被写入，不校验shape；其他场景，shape需要与输入x1/x2一致。</td>
+      <td>当scales2Optional为空指针时，y2Out为占位输出，不会被写入，不校验shape；其他场景，shape需要与输入`x1`/`x2`一致。</td>
       <td>INT8</td>
       <td>ND</td>
       <td>1-8</td>

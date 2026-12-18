@@ -116,49 +116,49 @@
     </tr>
     <tr>
       <td>kernel_size</td>
-      <td>可选属性</td>
+      <td>属性</td>
       <td>表示卷积核大小，对应公式中的`K_H`、`K_W`。size为2(K_H, K_W)，各元素均大于零，K_H * K_W不能超过2048，K_H * K_W * inC/groups不能超过65535。</td>
       <td>ListInt</td>
       <td>-</td>
     </tr>
     <tr>
       <td>stride</td>
-      <td>可选属性</td>
+      <td>属性</td>
       <td>表示每个输入维度的滑动窗口步长，对应公式中的`stride`。size为4，各元素均大于零，维度顺序根据`x`的数据格式解释。N维和C维必须设置为1。</td>
       <td>ListInt</td>
       <td>-</td>
     </tr>
     <tr>
       <td>padding</td>
-      <td>可选属性</td>
+      <td>属性</td>
       <td>表示要添加到输入每侧（顶部、底部、左侧、右侧）的像素数，对应公式中的`padding`。size为4。</td>
-      <td>FLOAT32</td>
+      <td>ListInt</td>
       <td>-</td>
     </tr>
     <tr>
       <td>dilation</td>
-      <td>属性</td>
+      <td>可选属性</td>
       <td><ul><li>表示输入每个维度的膨胀系数，对应公式中的`dilation`。size为4，各元素均大于零，维度顺序根据x的数据格式解释。N维和C维必须设置为1。</li><li>默认值为{1, 1, 1, 1}。</li></ul></td>
       <td>ListInt</td>
       <td>-</td>
     </tr>
     <tr>
       <td>groups</td>
-      <td>属性</td>
+      <td>可选属性</td>
       <td><ul><li>表示从输入通道到输出通道的分组连接数。inC和outC需都可被`groups`数整除，`groups`数大于零。</li><li>默认值为1。</li></ul></td>
       <td>INT32</td>
       <td>-</td>
     </tr>
     <tr>
       <td>deformable_groups</td>
-      <td>属性</td>
+      <td>可选属性</td>
       <td><ul><li>表示可变形组分区的数量。inC需可被`deformable_groups`数整除，`deformable_groups`的值大于零。</li><li>默认值为1。</li></ul></td>
       <td>INT32</td>
       <td>-</td>
     </tr>
     <tr>
       <td>modulated</td>
-      <td>属性</td>
+      <td>可选属性</td>
       <td><ul><li>表示`offset`中是否包含掩码。若为true，`offset`中包含掩码；若为false，则不包含。</li><li>默认值为true，且当前仅支持配置为true。</li></ul></td>
       <td>BOOL</td>
       <td>-</td>

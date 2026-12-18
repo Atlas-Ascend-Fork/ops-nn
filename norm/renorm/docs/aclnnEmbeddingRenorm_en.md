@@ -128,7 +128,7 @@ aclnnStatus aclnnEmbeddingRenorm(
         <td>normType (double)</td>
         <td>Input</td>
         <td>Specifies the type of the L_P norm, that is, p in the formula.</td>
-        <td>-</td>
+        <td>The value must be greater than or equal to 0.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>

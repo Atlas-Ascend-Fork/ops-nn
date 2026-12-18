@@ -91,6 +91,8 @@ $$
   </tbody>
   </table>
 
+  - <term>Atlas training products</term>: The data types of input and output parameters do not support BFLOAT16.
+
 ## Constraints
 
 None

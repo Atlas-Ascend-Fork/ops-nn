@@ -331,7 +331,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>y1Out和y2Out都为有效输出时，两者的数据类型不同。</td>
     </tr>
     <tr>
-      <td>y1Out或y2Out的数据类型为DT_INT32时，y1Out或y2Out的最后一维不为x1最后一维的1/8。</td>
+      <td>y1Out或y2Out的数据类型为INT32时，y1Out或y2Out的最后一维不为x1最后一维的1/8。</td>
     </tr>
     <tr>
       <td>对有效的输出scale1Out或scale2Out进行shape校验时，其shape元素数与x1除最后一维后各维的乘积不一致。</td>
@@ -345,12 +345,12 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>输入或输出的shape不满足约束条件。</td>
     </tr>
     <tr>
-      <td>对有效的非DT_INT32输出y1Out或y2Out进行shape校验时，其shape与x1的shape不一致。</td>
+      <td>对有效的非INT32输出y1Out或y2Out进行shape校验时，其shape与x1的shape不一致。</td>
     </tr>
     <tr>
       <td rowspan="3">ACLNN_ERR_INNER_NULLPTR</td>
       <td rowspan="3">561103</td>
-      <td>y1Out或y2Out的数据类型为DT_INT32时，除最后一维满足与x1最后一维的1/8关系外，其他维度与x1不一致。</td>
+      <td>y1Out或y2Out的数据类型为INT32时，除最后一维满足与x1最后一维的1/8关系外，其他维度与x1不一致。</td>
     </tr>
     <tr>
       <td>y2Out为无效输出时，其占位shape不为[1]。</td>

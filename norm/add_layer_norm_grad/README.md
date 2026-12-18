@@ -202,7 +202,8 @@
     </tr>
   </tbody></table>
 
-  - <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：输入参数`dy`、`x1`、`x2`和输出参数`dsum`、`dx`的数据类型不支持BFLOAT16。
+  - <term>Atlas推理系列产品</term>：输入参数`dy`、`x1`、`x2`、`gamma`、`dsum`和输出参数`dx`的数据类型不支持BFLOAT16。
+  - <term>Atlas训练系列产品</term>：输入参数`dy`、`x1`、`x2`、`dsum`和输出参数`dx`的数据类型不支持BFLOAT16。
 
 ## 约束说明
 

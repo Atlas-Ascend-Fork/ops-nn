@@ -126,7 +126,7 @@ aclnnStatus aclnnEmbeddingRenorm(
         <td>normType（double）</td>
         <td>输入</td>
         <td>指定Lp范数的类型，公式中的p。</td>
-        <td>-</td>
+        <td>取值大于等于0。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>

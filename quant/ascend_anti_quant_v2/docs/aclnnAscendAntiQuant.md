@@ -146,7 +146,7 @@ aclnnStatus aclnnAscendAntiQuant(
       <td>sqrtMode（bool）</td>
       <td>输入</td>
       <td>指定scale参与计算的逻辑。对应公式中的sqrtMode。</td>
-      <td>当x的数据类型为HIFLOAT8、FLOAT8_E4M3FN、FLOAT8_E5M2时，sqrtMode为false。</td>
+      <td><ul><li>取值支持true、false。</li><li>不同取值时的计算策略请参见<a href="#功能说明">功能说明</a>中的计算公式。</li><li>当x的数据类型为HIFLOAT8、FLOAT8_E4M3FN、FLOAT8_E5M2时，sqrtMode为false。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

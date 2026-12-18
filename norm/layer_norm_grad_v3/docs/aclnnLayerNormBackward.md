@@ -374,10 +374,6 @@ aclnnStatus aclnnLayerNormBackward(
 
   gradOut、input、mean、rstd、weightOptional（非空时）、biasOptional（非空时）、gradInputOut（非空时）、gradWeightOut（非空时）、gradBiasOut（非空时），shape支持1-8维。
 
-- 空Tensor支持：
-
-  支持空Tensor。
-
 - 确定性计算：
 
   aclnnLayerNormBackward默认确定性实现。

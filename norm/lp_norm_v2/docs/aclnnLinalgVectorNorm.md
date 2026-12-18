@@ -101,7 +101,7 @@ aclnnStatus aclnnLinalgVectorNorm(
       <td>FLOAT32</td>
       <td>-</td>
       <td>-</td>
-      <td>- </td>
+      <td>-</td>
     </tr>
     <tr>
       <td>dims（aclIntArray*）</td>

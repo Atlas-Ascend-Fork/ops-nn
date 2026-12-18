@@ -204,7 +204,8 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-  - <term>Atlas inference products</term> and <term>Atlas training products</term>: the BFLOAT16 data type is not supported for the input parameters `dy`, `x1`, and `x2` and the output parameters `dsum` and `dx`.
+  - <term>Atlas inference products</term>: The data types of input parameters `dy`, `x1`, `x2`, `gamma`, `dsum` and output parameter `dx` do not support BFLOAT16.
+  - <term>Atlas training products</term>: The data types of input parameters `dy`, `x1`, `x2`, `dsum` and output parameter `dx` do not support BFLOAT16.
 
 ## Constraints
 

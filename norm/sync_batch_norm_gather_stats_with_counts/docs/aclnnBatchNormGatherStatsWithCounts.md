@@ -25,7 +25,7 @@
 
 - 接口功能：
 
-  收集所有device的均值和方差，更新全局的均值和标准差的倒数。BatchNorm的性能和BatchSize相关，BatchSize越大，BatchNorm的统计量也会越准。然而像检测这样的任务，占用内存较高，一张加速卡往往只使用较少的图片，比如两张来训练，这就导致BatchNorm的表现变差。一个解决方式就是SyncBatchNorm，所有卡共享同一个BatchNorm，得到全局的统计量。
+  收集所有Device的均值和方差，更新全局的均值和标准差的倒数。BatchNorm的性能和Batch Size相关，Batch Size越大，BatchNorm的统计量也会越准。然而像检测这样的任务，占用内存较高，一张加速卡往往只使用较少的图片，比如两张来训练，这就导致BatchNorm的表现变差。一个解决方式就是SyncBatchNorm，所有卡共享同一个BatchNorm，得到全局的统计量。
 
   aclnnBatchNormGatherStatsWithCounts计算时，依赖aclnnBatchNormStats计算单卡数据的均值和标准差的倒数。
 
@@ -35,15 +35,18 @@
   y = \frac{(x-E[x])}{\sqrt{Var(x)+ eps}} * γ + β
   $$
 
-  其中，runningMean和runningVar更新公式如下：
+  其中：
+  - γ为缩放参数（权重）。
+  - β为偏移参数（偏置）。
+  - runningMean和runningVar更新公式如下：
 
-  $$
-      runningMean=runningMean*(1-momentum) + E[x]*momentum
-  $$
+    $$
+        runningMean=runningMean*(1-momentum) + E[x]*momentum
+    $$
 
-  $$
-      runningVar=runningVar*(1-momentum) + Var(x)*momentum
-  $$
+    $$
+        runningVar=runningVar*(1-momentum) + Var(x)*momentum
+    $$
 
 ## 函数原型
 

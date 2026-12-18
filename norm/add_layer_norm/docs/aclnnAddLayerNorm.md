@@ -161,7 +161,7 @@ aclnnStatus aclnnAddLayerNorm(
     <tr>
       <td>additionalOutput（bool）</td>
       <td>输入</td>
-      <td>表示是否开启x=x1+x2+biasOptional的输出。</td>
+      <td>表示是否输出加法计算结果（x=x1+x2+biasOptional）：取值为true时输出xOut，取值为false时xOut不生效。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

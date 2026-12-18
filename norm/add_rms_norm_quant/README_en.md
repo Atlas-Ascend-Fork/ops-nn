@@ -197,4 +197,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn invocation  | [test_aclnn_add_rms_norm_quant](examples/test_aclnn_add_rms_norm_quant.cpp) | Calls the AddRmsNormQuant operator through the [aclnnAddRmsNormQuant](docs/aclnnAddRmsNormQuant_en.md) interface. |
-| Graph-mode invocation | -  | Calls the AddRmsNormQuant operator by building a graph through the [operator IR](op_graph/add_rms_norm_quant_proto.h).         |
+| Graph-mode invocation | -  | Calls the AddRmsNormQuant operator by building a graph through the [operator IR](op_graph/add_rms_norm_quant_proto.h).          |
