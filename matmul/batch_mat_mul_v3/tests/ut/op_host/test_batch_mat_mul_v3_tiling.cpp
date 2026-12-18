@@ -2404,6 +2404,35 @@ public:
     using BatchMatMulV3Tiling::ValidateMatrixBatchInfo;
 };
 
+TEST_F(BatchMatMulV3TilingRuntime, dav_resv_k_zero_no_bias_failed)
+{
+    gert::StorageShape x1Shape = {{2, 64, 0}, {2, 64, 0}};
+    gert::StorageShape x2Shape = {{2, 0, 64}, {2, 0, 64}};
+    gert::StorageShape yShape = {{2, 64, 64}, {2, 64, 64}};
+    optiling::MatmulV3CompileInfo compileInfo;
+    compileInfo.npuArch = NpuArch::DAV_RESV;
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("BatchMatMulV3")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&x1Shape, &x2Shape})
+                      .OutputShapes({&yShape})
+                      .NodeAttrs({{"adj_x1", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"adj_x2", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .NodeInputTd(0, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .Build();
+    auto context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    BatchMatMulV3TilingAdvancedForTest tiling(context);
+    EXPECT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_FAILED);
+}
+
 // K=0时单个矩阵的元素数未超限，乘以batch后恰好超过INT32_MAX。
 TEST_F(BatchMatMulV3TilingRuntime, dav3510_k_zero_output_exceed_int32_failed)
 {

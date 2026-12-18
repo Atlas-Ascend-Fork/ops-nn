@@ -385,6 +385,13 @@ ge::graphStatus MatMulV3Tiling::ValidateOpSpecific()
         return ge::GRAPH_SUCCESS;
     }
 
+    if (arch_ == NpuArch::DAV_RESV && args_.kValue == 0UL) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(args_.opName, "a",
+                                              Ops::Base::ToString(context_->GetInputShape(0)->GetOriginShape()).c_str(),
+                                              "K must be positive on DAV_RESV");
+        return ge::GRAPH_FAILED;
+    }
+
     if (isMatMulV3) {
         auto isMatrix = [this](const gert::Shape& oriShape) {
             if (isSelfSlice_) {

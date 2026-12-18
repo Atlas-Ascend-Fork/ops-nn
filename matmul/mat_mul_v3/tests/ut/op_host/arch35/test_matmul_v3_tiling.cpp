@@ -7347,6 +7347,19 @@ TEST_F(MatMulV3TilingAdvancedDirectTest, ValidateShape_KZeroWithBias_Fail)
     EXPECT_EQ(tiling->ValidateShapePublic(), ge::GRAPH_FAILED);
 }
 
+TEST_F(MatMulV3TilingAdvancedDirectTest, ValidateOpSpecific_Resv_KZeroNoBias_Fail)
+{
+    SetNpuArch(NpuArch::DAV_RESV);
+    gert::StorageShape a = {{64, 0}, {64, 0}};
+    gert::StorageShape b = {{0, 64}, {0, 64}};
+    gert::StorageShape y = {{64, 64}, {64, 64}};
+    BuildContext(a, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND, b, DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND, y,
+                 DT_FLOAT16);
+    auto tiling = CreateTiling();
+    ASSERT_EQ(tiling->GetShapeAttrsInfoPublic(), ge::GRAPH_FAILED);
+    EXPECT_EQ(tiling->ValidateOpSpecificPublic(), ge::GRAPH_FAILED);
+}
+
 // K=0且无bias，M、N单维合法，但M*N恰好超过UINT32_MAX。
 TEST_F(MatMulV3TilingAdvancedDirectTest, ValidateOpSpecific_KZeroOutputExceedsUint32Max_Fail)
 {
