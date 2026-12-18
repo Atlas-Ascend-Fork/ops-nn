@@ -175,18 +175,22 @@ private:
                 GroupPlan nextPlan = scheme_.GroupAt(blockCtx, tiling, groupIter + 1);
                 if (nextPlan.valid) {
                     hasNextGroup = true;
-                    blockCtx.actualCo = nextPlan.actualCo;
-                    FmapRange nextWindow = scheme_.ResolveBlockWindow(blockCtx, tiling);
-                    blockCtx.actualCo = groupPlan.actualCo;
+                    // The next group's first CHUNK window (same as the batch
+                    // boundary path): chunk-relative load offsets and the
+                    // first chunk's extent -- NOT the block window (whose
+                    // hiStart/wiStart are absolute GM starts and whose curHi/
+                    // curWi span all chunks, overflowing the AL1 buffer).
+                    ChunkPeek firstChunk;
+                    scheme_.FirstChunkWindow(blockCtx, tiling, firstChunk);
                     groupTail.hasNextN = false;
                     groupTail.hasNextUnit = true;
                     groupTail.nextIsBatch = false;
                     groupTail.nextIsGroup = true;
                     groupTail.nextGroupChanOff = nextPlan.groupChanOff;
-                    groupTail.nextHi = nextWindow.curHi;
-                    groupTail.nextHiLoadOff = nextWindow.hiStart;
-                    groupTail.nextWi = nextWindow.curWi;
-                    groupTail.nextWiLoadOff = nextWindow.wiStart;
+                    groupTail.nextHi = firstChunk.curHi;
+                    groupTail.nextHiLoadOff = firstChunk.hiLoadOff;
+                    groupTail.nextWi = firstChunk.curWi;
+                    groupTail.nextWiLoadOff = firstChunk.wiLoadOff;
                 }
             }
             const NextUnitInfo* groupTailUnit = hasNextGroup ? &groupTail : nullptr;

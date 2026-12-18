@@ -168,7 +168,7 @@ struct FullLoadProcessor {
         // whole-region group-head loads).
         bool preload = false;
         if (scheme_.GroupIters(blockCtx) > 1) {
-            L1Layout l1Full = l1Layout_(tiling, 2, al1ElemPerBuf, bl1ElemCount * 2);
+            L1Layout l1Full = l1Layout_(tiling, DOUBLE_BUFFER_NUM, al1ElemPerBuf, bl1ElemCount * DOUBLE_BUFFER_NUM);
             if (l1Full.endBytes <= TOTAL_L1_SIZE) {
                 preload = true;
                 l1Layout = l1Full;
@@ -221,13 +221,14 @@ protected:
             setupFmapGmBatch_(
                 tiling, x, blockCtx.batchStart,
                 static_cast<uint32_t>(blockCtx.groupIdx) * blockCtx.groupBlockStride * blockCtx.groupCinStep, fmapGm0);
-            LocalTensor<FmapT> al1Buf0(TPosition::A1, 0, l1Layout.al1ElemCount / 2);
+            LocalTensor<FmapT> al1Buf0(TPosition::A1, 0, l1Layout.al1ElemCount / DOUBLE_BUFFER_NUM);
             scheme_.LoadFmapWindow(tiling, fmapGm0, al1Buf0, blockWindow.curHi, blockWindow.hiStart, blockWindow.curWi,
                                    blockWindow.wiStart, 0, proCin);
             SetFlag<HardEvent::MTE2_MTE1>(EVT_GP_FMAP0);
             GlobalTensor<WeightT> filterGm0;
             setupWeightGmNext_(blockCtx, tiling, filter, 0, filterGm0);
-            LocalTensor<WeightT> bl1Half0(TPosition::B1, l1Layout.bl1OffBytes, l1Layout.bl1ElemCount / 2);
+            LocalTensor<WeightT> bl1Half0(TPosition::B1, l1Layout.bl1OffBytes,
+                                          l1Layout.bl1ElemCount / DOUBLE_BUFFER_NUM);
             loadWeight_(blockCtx, tiling, filterGm0, bl1Half0);
             SetFlag<HardEvent::MTE2_MTE1>(EVT_GP_W0);
             SetFlag<HardEvent::MTE1_MTE2>(EVT_GP_FM1_FREE); // second halves initially free
@@ -281,10 +282,12 @@ protected:
                     uint32_t wHalf = groupIter & 1;
                     blockCtx.curBatchIdx = blockCtx.batchStart + b;
                     WaitFlag<HardEvent::MTE2_MTE1>(static_cast<event_t>(curBuf == 0 ? EVT_GP_FMAP0 : EVT_GP_FMAP1));
-                    LocalTensor<FmapT> al1Cur(TPosition::A1, curBuf * l1Layout.al1BufBytes, l1Layout.al1ElemCount / 2);
+                    LocalTensor<FmapT> al1Cur(TPosition::A1, curBuf * l1Layout.al1BufBytes,
+                                              l1Layout.al1ElemCount / DOUBLE_BUFFER_NUM);
                     LocalTensor<WeightT> bl1Cur(
-                        TPosition::B1, l1Layout.bl1OffBytes + wHalf * (l1Layout.bl1ElemCount / 2) * sizeof(WeightT),
-                        l1Layout.bl1ElemCount / 2);
+                        TPosition::B1,
+                        l1Layout.bl1OffBytes + wHalf * (l1Layout.bl1ElemCount / DOUBLE_BUFFER_NUM) * sizeof(WeightT),
+                        l1Layout.bl1ElemCount / DOUBLE_BUFFER_NUM);
                     if (b == 0) {
                         WaitFlag<HardEvent::MTE2_MTE1>(static_cast<event_t>(wHalf == 0 ? EVT_GP_W0 : EVT_GP_W1));
                         LoadL0BFull(blockCtx, bl1Cur);
@@ -534,8 +537,8 @@ protected:
                                          const FmapRange& blockWindow, uint32_t groupIter,
                                          const GroupPfPlan* plan = nullptr, uint32_t dbPingpong = 0) const
     {
-        const uint32_t al1ElemPerBuf = l1Layout.al1ElemCount / 2;
-        const uint32_t bl1HalfElems = l1Layout.bl1ElemCount / 2;
+        const uint32_t al1ElemPerBuf = l1Layout.al1ElemCount / DOUBLE_BUFFER_NUM;
+        const uint32_t bl1HalfElems = l1Layout.bl1ElemCount / DOUBLE_BUFFER_NUM;
         const uint32_t bl1HalfBytes = bl1HalfElems * sizeof(WeightT);
         typename Scheme::ChunkIter chunkIter;
         SpatialChunk chunk;
