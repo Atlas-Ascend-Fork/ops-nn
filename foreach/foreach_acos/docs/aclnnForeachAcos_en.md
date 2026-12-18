@@ -151,8 +151,8 @@ aclnnStatus aclnnForeachAcos(
       <td>x or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>The data type of x or out is not supported.</td>
     </tr>
     <tr>
@@ -172,6 +172,9 @@ aclnnStatus aclnnForeachAcos(
     </tr>
     <tr>
       <td>The data formats of tensors in x or out are not supported.</td>
+    </tr>
+    <tr>
+      <td>A tensor in the x or out tensor list is a null pointer.</td>
     </tr>
   </tbody></table>
 
@@ -221,6 +224,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
 ## Constraints
 
 - The number of tensors in a single tensor list of x/out cannot exceed 256.
+- The number of tensors in x and out must be the same.
 - Deterministic computation:
   - aclnnForeachAcos defaults to a deterministic implementation.
 

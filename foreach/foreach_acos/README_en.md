@@ -67,7 +67,11 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- The output supports non-contiguous tensors.
+- The number of tensors in a single tensor list in x/y cannot exceed 256.
+- The number of tensors of x and y must be the same.
+- The number of dimensions of a single tensor in x/y ranges from 0 to 8; an error is reported when it is exceeded.
+- Empty tensors (with 0 elements) are supported.
+- Non-contiguous tensors are supported.
 
 ## Invocation Description
 

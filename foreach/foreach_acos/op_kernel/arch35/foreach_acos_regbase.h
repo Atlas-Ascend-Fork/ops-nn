@@ -35,6 +35,7 @@ constexpr uint32_t ACOS_VL = VECTOR_REG_WIDTH / sizeof(float); // 64 lanes per 2
 
 constexpr float ACOS_THRESHOLD = 0.56000000238418579102f; // switch to sqrt((1-|x|)/2)
 constexpr float ACOS_HALF_PI = 1.57079632679489661923f;
+constexpr float ACOS_PI = 3.14159265358979323846f;
 
 // Cast traits: promotion/demotion for half/bf16, and the int floor/rint pair used by
 // the branchless threshold select below.
@@ -148,15 +149,6 @@ __aicore__ inline void AcosVF(__ubuf__ T* inAddr, __ubuf__ T* outAddr, uint32_t 
             // asin_reduced = reduced*poly + reduced  (= asin(reduced))
             Reg::Mul(tmpReg, reducedReg, polyReg, mask);
             Reg::Add(asinReg, tmpReg, reducedReg, mask);
-            // endpoint (|x|>th): asin_abs = PI/2 - 2*asin_reduced, else keep
-            Reg::Muls(endpReg, asinReg, -2.0f, mask);
-            Reg::Adds(endpReg, endpReg, ACOS_HALF_PI, mask);
-            Reg::Mul(asinReg, asinReg, choiceReg, mask);
-            Reg::Muls(tmpReg, choiceReg, -1.0f, mask);
-            Reg::Adds(tmpReg, tmpReg, 1.0f, mask);
-            Reg::Mul(tmpReg, endpReg, tmpReg, mask);
-            Reg::Add(asinReg, asinReg, tmpReg, mask);
-
             // sign(x) = (x >= 0) ? +1 : -1. NaN propagates through the asin chain and
             // acos(+/-0) is PI/2 regardless of sign, so compare+select is equivalent to
             // the previous division-based sign and avoids a full vector divide.
@@ -164,10 +156,29 @@ __aicore__ inline void AcosVF(__ubuf__ T* inAddr, __ubuf__ T* outAddr, uint32_t 
             Reg::Duplicate(signReg, 1.0f, mask);
             Reg::Duplicate(negOneReg, -1.0f, mask);
             Reg::Select<float>(signReg, signReg, negOneReg, posMask);
-            // acos = PI/2 - asin(|x|)*sign(x)
-            Reg::Mul(asinReg, asinReg, signReg, mask);
-            Reg::Muls(asinReg, asinReg, -1.0f, mask);
-            Reg::Adds(asinReg, asinReg, ACOS_HALF_PI, mask);
+
+            // For |x| <= threshold asinReg already holds asin(|x|), so the small-|x|
+            // branch acos = PI/2 - sign*asin(|x|) is numerically safe.  Compute it into
+            // reducedReg (smallAcos).
+            Reg::Mul(reducedReg, asinReg, signReg, mask);
+            Reg::Muls(reducedReg, reducedReg, -1.0f, mask);
+            Reg::Adds(reducedReg, reducedReg, ACOS_HALF_PI, mask);
+
+            // For |x| > threshold (x near +/-1), asin(|x|) = PI/2 - 2*asin_reduced with
+            // asin_reduced = asin(sqrt((1-|x|)/2)).  The naive PI/2 - asin(|x|)*sign
+            // cancels catastrophically when x -> +1; compute acos directly instead:
+            //   acos = 2*asin_reduced          (x >= 0)
+            //   acos = PI - 2*asin_reduced     (x < 0)
+            Reg::Muls(endpReg, asinReg, 2.0f, mask);
+            Reg::Muls(polyReg, asinReg, -2.0f, mask);
+            Reg::Adds(polyReg, polyReg, ACOS_PI, mask);
+            Reg::Select<float>(endpReg, endpReg, polyReg, posMask);
+
+            // Blend the two branches with choiceReg (1 for |x| <= th, 0 otherwise).
+            Reg::Mul(asinReg, reducedReg, choiceReg, mask);
+            Reg::Muls(tmpReg, choiceReg, -1.0f, mask);
+            Reg::Adds(tmpReg, tmpReg, 1.0f, mask);
+            Reg::MulAddDst(asinReg, endpReg, tmpReg, mask);
 
             AcosStore<T>(asinReg, storage, outAddr + i * ACOS_VL, mask);
         }
