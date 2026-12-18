@@ -110,9 +110,11 @@ class AclnnMmTestSpec(AclnnMatmulTestSpec):
     """aclnnMm shares the plain mm semantics."""
 
 
-def _is_950_soc(kwargs):
-    """DAV_3510(Ascend950 系列)平台判定，与 baddbmm 侧 _is_950 同源。"""
-    return str(kwargs.get("short_soc_version") or "").startswith("Ascend950")
+def _is_3510_series(kwargs):
+    """3510系列平台判定，对齐C++ IsNpuArch3510Series: 3510=Ascend950, 920x=Ascend960DT/PR。"""
+    return str(kwargs.get("short_soc_version") or "").startswith(
+        ("Ascend950", "Ascend960DT", "Ascend960PR")
+    )
 
 
 def _is_contiguous(t):
@@ -156,7 +158,7 @@ def _fmm_add_supported(
     self, mat1, mat2, out, alpha, beta, cubeMathType, kwargs, *, scale_add=False
 ):
     """Check 2D add/scale_add dtype, shape, format and layout before the CPU golden selects its rounding."""
-    if not _is_950_soc(kwargs):
+    if not _is_3510_series(kwargs):
         return False
     if not scale_add and (alpha != 1.0 or beta != 1.0):
         return False
@@ -260,7 +262,7 @@ class AclnnAddmmTestSpec:
         cube_math_type = 0 if cubeMathType is None else int(cubeMathType)
         out_dtype = _util.dtype_to_str(out if out is not None else self.dtype)
         alpha, beta = np.float32(alpha), np.float32(beta)
-        is_3510 = _is_950_soc(kwargs)
+        is_3510 = _is_3510_series(kwargs)
         mat1_np, mat2_np, kernel_math_type = _util.prepare_scaled_cube_inputs(
             mat1_np, mat2_np, cubeMathType, alpha, beta, is_3510
         )

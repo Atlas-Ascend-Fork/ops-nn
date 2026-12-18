@@ -377,8 +377,8 @@ static bool CheckFmmBaddbmmSupport(const aclTensor* self, const aclTensor* batch
                                    const aclTensor* out, const aclScalar* alpha, const aclScalar* beta,
                                    int8_t cubeMathType)
 {
-    // fmm add/mul 的核配硬校验(MIX_AIC_1_2 依赖 1:2 核配, 见 cube_util.h)
-    if (!IsAivNumDoubleOfAicNum()) {
+    // 平台准入: 仅3510系列(950/920x)支持fmm add/mul, 其余平台回退拼接路径
+    if (!IsNpuArch3510Series()) {
         return false;
     }
     // fmm add 无缩放语义: 仅覆盖 α=β=1 (缩放场景由二级 scale_add 承接)
@@ -489,10 +489,8 @@ public:
             return ACLNN_SUCCESS;
         }
         // fmm 一级路由: α=β=1 + 门禁 → fmm BMM+add 单kernel融合(CMCT kernel, 消除 Muls+BMM+Add 拼接的中间tensor往返)
-        // 平台限定 DAV_3510(仅950): 归一后 IsNpuArch3510Series 含 DAV_920x, DAV_920x 上 fmm tiling 走归一 basic 级,
-        // 不含本路由假设的模板形态, 必须排除.
-        if (op::GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_3510 &&
-            CheckFmmBaddbmmSupport(bias, matA, matB, output, alpha, beta, cubeMathType)) {
+        // fmm 一级路由(α=β=1): 门禁(含平台准入)通过时走 fmm BMM+add 单kernel融合
+        if (CheckFmmBaddbmmSupport(bias, matA, matB, output, alpha, beta, cubeMathType)) {
             OP_LOGI("baddbmm run in fmm add branch (single fused kernel)");
             const aclTensor* fmmOut = ExecBaddbmmFmmOp(bias, matA, matB, cubeMathType, executor);
             CHECK_RET(fmmOut != nullptr, ACLNN_ERR_INNER_NULLPTR);

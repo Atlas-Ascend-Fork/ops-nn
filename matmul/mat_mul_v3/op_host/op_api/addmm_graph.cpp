@@ -805,8 +805,8 @@ constexpr int64_t FMM_INNER_PRECISE_HIGH_PERFORMANCE = 1;
 static bool CheckFmmAddSupport(const aclTensor* self, const aclTensor* mat1, const aclTensor* mat2,
                                const aclTensor* out, const aclScalar* alpha, const aclScalar* beta, int8_t cubeMathType)
 {
-    // fmm add/mul 的核配硬校验(MIX_AIC_1_2 依赖 1:2 核配, 见 cube_util.h)
-    if (!IsAivNumDoubleOfAicNum()) {
+    // 平台准入: 仅3510系列(950/920x)支持fmm add/mul, 其余平台回退拼接路径
+    if (!IsNpuArch3510Series()) {
         return false;
     }
     // fmm 的 add 无缩放语义：仅覆盖 alpha==1 && beta==1 (out = self + mat1@mat2)
@@ -963,11 +963,8 @@ std::shared_ptr<MatmulGraphImpl> CreateAddmmGraphImpl(const aclTensor* self, con
         }
     }
 
-    // fmm(add) 单kernel融合: 3510(仅950, 归一后 IsNpuArch3510Series 含 DAV_920x, 但 TENSOR_LEVEL Blaze TPL
-    // 仅注册在 950 的 TPL 段, DAV_920x 上无对应 binary, 必须排除) && 门禁通过时路由到 FusedMatMul（MM 走 Blaze 通路），
-    // 消除小算子拼接的中间tensor HBM往返与多次kernel下发。
-    if (op::GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_3510 &&
-        CheckFmmAddSupport(self, mat1, mat2, out, alpha, beta, cubeMathType)) {
+    // fmm(add) 单kernel融合: 门禁(含平台准入)通过时路由到 FusedMatMul, 消除小算子拼接的中间tensor HBM往返
+    if (CheckFmmAddSupport(self, mat1, mat2, out, alpha, beta, cubeMathType)) {
         OP_LOGI("run in AddmmFmmGraph branch (FusedMatMul add, single fused kernel)");
         matmulGraph = std::make_shared<AddmmFmmGraph>(mat1, mat2, self, out, alpha, beta, cubeMathType, executor);
         return matmulGraph;

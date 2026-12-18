@@ -131,15 +131,8 @@ bool HasOffsetWInput(const AscendString& opTypeStr)
 
 bool Check2DBiasShape(const GNode& matmulOpNode, const GNode& addOpNode)
 {
-    fe::PlatFormInfos platformInfo;
-    fe::OptionalInfos optionalInfo;
-    std::string npuArch;
-    if (fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) !=
-        GRAPH_SUCCESS) {
-        return false;
-    }
-    platformInfo.GetPlatformRes("version", "NpuArch", npuArch);
-    if (npuArch != "3510") {
+    // 平台准入: 3510系列(950/920x)才做2D bias融合
+    if (!IsNpuArch3510Series()) {
         return false;
     }
     const int32_t biasIdx = IsMatMulType(addOpNode.GetInDataNodesAndPortIndexs(0).first) ? 1 : 0;

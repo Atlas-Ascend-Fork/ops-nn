@@ -240,18 +240,19 @@ def _tensor_meta(t):
     return dim, shape, dtype_str, transposed
 
 
-def _is_950(kwargs):
-    """DAV_3510(Ascend950 系列)。920x/960 不满足前缀, 与 C++ 侧严格 == 判定对齐。"""
-    return str(kwargs.get("short_soc_version") or "").startswith("Ascend950")
+def _is_3510_series(kwargs):
+    """3510系列平台判定，对齐C++ IsNpuArch3510Series: 3510=Ascend950, 920x=Ascend960DT/PR。"""
+    return str(kwargs.get("short_soc_version") or "").startswith(
+        ("Ascend950", "Ascend960DT", "Ascend960PR")
+    )
 
 
 def _fmm_add_supported(self, batch1, batch2, out, alpha, beta, cubeMathType, kwargs):
     """镜像 CheckFmmBaddbmmSupport(aclnn_baddbmm.cpp) + DAV_3510 平台门禁(一级路由)：
     α=β=1 + batch1/batch2 3D 且 batch 维一致 + self ∈ {(b,m,n),(1,m,n),(m,n)}
     末两维严格 (M,N) + 四方同 dtype ∈ {fp16,bf16,fp32} + fp32 仅 cmt=3
-    + 任一输入 FRACTAL_NZ 即回退 + K>0。核配 IsAivNumDoubleOfAicNum(标准 950
-    MIX_AIC_1_2)按满足处理。"""
-    if not _is_950(kwargs):
+    + 任一输入 FRACTAL_NZ 即回退 + K>0。平台为3510系列(950/920x)。"""
+    if not _is_3510_series(kwargs):
         return False
     if alpha != 1 or beta != 1:
         return False
@@ -299,11 +300,10 @@ def _fmm_add_supported(self, batch1, batch2, out, alpha, beta, cubeMathType, kwa
 
 
 def _scale_add_supported(self, batch1, batch2, out, kwargs):
-    """镜像 CheckScaleAddSupport + DAV_3510 门禁(二级路由, 承接一级未命中的 α/β
+    """镜像 CheckScaleAddSupport + 3510系列平台门禁(二级路由, 承接一级未命中的 α/β
     任意缩放)：3D BMM + self 严格 (b,m,n) 完整 3D(不支持 (1,m,n)/(m,n) 广播)
-    + 仅 fp16/bf16 + 四方同 dtype + batch1/batch2 连续或标准末两维转置 + 非 NZ + B/M/N/K>0。
-    核配按满足处理。"""
-    if not _is_950(kwargs):
+    + 仅 fp16/bf16 + 四方同 dtype + batch1/batch2 连续或标准末两维转置 + 非 NZ + B/M/N/K>0。"""
+    if not _is_3510_series(kwargs):
         return False
     b1_dim, b1_shape, b1_dt, b1_tp = _tensor_meta(batch1)
     b2_dim, b2_shape, b2_dt, b2_tp = _tensor_meta(batch2)
@@ -363,7 +363,7 @@ class AclnnBaddbmmTestSpec:
 
         alpha, beta = np.float32(alpha), np.float32(beta)
         batch1_np, batch2_np, kernel_math_type = _util.prepare_scaled_cube_inputs(
-            batch1_np, batch2_np, cubeMathType, alpha, beta, _is_950(kwargs)
+            batch1_np, batch2_np, cubeMathType, alpha, beta, _is_3510_series(kwargs)
         )
         if alpha == 0:
             shape = (*batch1_np.shape[:-1], batch2_np.shape[-1])
