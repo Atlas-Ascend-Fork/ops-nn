@@ -103,6 +103,13 @@ protected:
     ge::graphStatus CheckOutPutShapeForCalculated();
     ge::graphStatus CheckOutPutShape();
     void RefineShape();
+    bool HasFullPadding() const
+    {
+        return inputData.pad[TOP_PAD_INDEX] == inputData.kernelSize[H_DIM] ||
+               inputData.pad[BOTTOM_PAD_INDEX] == inputData.kernelSize[H_DIM] ||
+               inputData.pad[LEFT_PAD_INDEX] == inputData.kernelSize[W_DIM] ||
+               inputData.pad[RIGHT_PAD_INDEX] == inputData.kernelSize[W_DIM];
+    }
     ge::graphStatus CheckShape(gert::Shape& inputShape, gert::Shape& outputShape, const ge::Format& inputFormat);
     ge::graphStatus DoOpTiling() override;
     ge::graphStatus DoLibApiTiling() override;

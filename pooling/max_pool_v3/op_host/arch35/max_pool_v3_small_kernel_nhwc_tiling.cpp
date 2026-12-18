@@ -78,7 +78,8 @@ void MaxPoolV3NHWCSmallKernelTiling::InitializationVars()
 
 bool MaxPoolV3NHWCSmallKernelTiling::IsCapable()
 {
-    if (inputData.inputFormat != ge::Format::FORMAT_NHWC) {
+    // Only the big kernel handles windows with no input elements.
+    if (inputData.inputFormat != ge::Format::FORMAT_NHWC || HasFullPadding()) {
         return false;
     }
     if (inputData.batches * inputData.outShape[W_DIM] * inputData.outShape[H_DIM] < coreNum) {
@@ -120,6 +121,10 @@ bool MaxPoolV3NHWCSmallKernelTiling::IsBufferCapable()
 {
     int64_t minCols = inputData.kernelSize[W_DIM];
     int64_t minRows = inputData.kernelSize[H_DIM];
+    // A single window must fit the index range even when splitting along W.
+    if (Ops::Base::CeilAlign(minCols * inputData.channels, oneBlockNum_) > MAX_INPUT_ELEMENTS / minRows) {
+        return false;
+    }
     int64_t minOutCols = 1;
     int64_t minOutRows = 1;
     int64_t kernels = paraNum_ / inputData.channels;
@@ -186,7 +191,8 @@ void MaxPoolV3NHWCSmallKernelTiling::CalcSplitMaxCols(int64_t minInRows)
         int64_t outColsMid = (outColsLower + outColsUpper + 1) / DIGIT_TWO;
         int64_t inColsMid = (outColsMid - 1) * inputData.stride[W_DIM] + inputData.kernelSize[W_DIM];
         int64_t midBuffer = CalcBufferSize(minInRows, inColsMid, 1, outColsMid, isPadding_);
-        if (midBuffer <= availableUb_) {
+        int64_t rowElements = Ops::Base::CeilAlign(inColsMid * inputData.channels, oneBlockNum_);
+        if (midBuffer <= availableUb_ && rowElements <= MAX_INPUT_ELEMENTS / minInRows) {
             outColsLower = outColsMid;
         } else {
             outColsUpper = outColsMid - 1;
@@ -194,13 +200,6 @@ void MaxPoolV3NHWCSmallKernelTiling::CalcSplitMaxCols(int64_t minInRows)
     }
     outUbFactorW_ = outColsLower;
 
-    int64_t curInCols = (outUbFactorW_ - 1) * inputData.stride[W_DIM] + inputData.kernelSize[W_DIM];
-    int64_t inputBufferSize = minInRows * Ops::Base::CeilAlign(curInCols * inputData.channels, oneBlockNum_);
-    if (inputBufferSize > MAX_INPUT_ELEMENTS) {
-        int64_t tmpInCols = Ops::Base::FloorAlign(MAX_INPUT_ELEMENTS / (minInRows * inputData.channels), oneBlockNum_);
-        outUbFactorW_ = std::min((tmpInCols - inputData.kernelSize[W_DIM]) / inputData.stride[W_DIM] + 1,
-                                 inputData.outShape[W_DIM]);
-    }
     if (outUbFactorW_ <= 0) {
         OP_LOGE(context_, "MaxPool outUbFactorW_ is %ld, must be greater than 0.", outUbFactorW_);
         return;
@@ -262,7 +261,8 @@ void MaxPoolV3NHWCSmallKernelTiling::DoUBTilingSingle()
         return;
     }
     // w*c 全载
-    if (oneRowsBuffer <= availableUb_ && maxInCols <= MAX_INPUT_ELEMENTS) {
+    int64_t rowElements = Ops::Base::CeilAlign(maxInCols * inputData.channels, oneBlockNum_);
+    if (oneRowsBuffer <= availableUb_ && rowElements <= MAX_INPUT_ELEMENTS / minInRows) {
         CalcSplitMaxRows(maxInCols);
         return;
     }

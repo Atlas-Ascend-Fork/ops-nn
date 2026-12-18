@@ -542,6 +542,26 @@ static void RunMaxPoolNegative(const TensorDesc& self, const TensorDesc& out, co
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
 }
 
+TEST_F(l2_max_pool_test, ascend910B2_reject_broadcast_output)
+{
+    RunMaxPoolNegative(TensorDesc({1, 1, 4, 4}, ACL_FLOAT16, ACL_FORMAT_NCHW),
+                       TensorDesc({1, 1, 2, 2}, ACL_FLOAT16, ACL_FORMAT_NCHW, {2, 2, 1, 0}, 0, {1, 1, 2, 1}), {2, 2},
+                       {2, 2}, {0, 0, 0, 0}, {1, 1});
+}
+
+TEST_F(l2_max_pool_test, ascend910B2_allow_singleton_zero_stride_and_transposed_output)
+{
+    auto self = TensorDesc({1, 1, 4, 4}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto out = TensorDesc({1, 1, 2, 2}, ACL_FLOAT16, ACL_FORMAT_NCHW, {0, 0, 1, 2}, 0, {1, 1, 2, 2});
+    auto window = IntArrayDesc(vector<int64_t>{2, 2});
+    auto pads = IntArrayDesc(vector<int64_t>{0, 0, 0, 0});
+    auto dilations = IntArrayDesc(vector<int64_t>{1, 1});
+    auto ut = OP_API_UT(aclnnMaxPool, INPUT(self, window, window, int64_t{0}, pads, dilations, int64_t{0}),
+                        OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+}
+
 TEST_F(l2_max_pool_test, ascend910B2_abnormal_format_mismatch)
 {
     RunMaxPoolNegative(TensorDesc({1, 1, 16, 16}, ACL_FLOAT, ACL_FORMAT_NCHW),

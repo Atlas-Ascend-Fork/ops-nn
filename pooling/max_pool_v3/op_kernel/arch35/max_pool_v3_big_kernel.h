@@ -22,6 +22,7 @@ namespace MaxPoolV3 {
 using namespace AscendC;
 
 constexpr int32_t OUT_BUFFER_LEN = 1024;
+constexpr int64_t MAX_COPY_ROWS = 4095;
 
 template <typename T>
 class MaxPoolV3BigKernel {
@@ -87,7 +88,7 @@ __aicore__ inline void MaxPoolV3BigKernel<T>::Init(GM_ADDR x, GM_ADDR y)
 template <typename T>
 __aicore__ inline void MaxPoolV3BigKernel<T>::Process()
 {
-    if (tilingData_->kH * tilingData_->kW <= tilingData_->maxCount) {
+    if (tilingData_->kH <= MAX_COPY_ROWS && tilingData_->kH * tilingData_->kW <= tilingData_->maxCount) {
         BaseCompute<false>(beginIdx_, endIdx_, tilingData_->maxCount);
     } else {
         BaseCompute<true>(beginIdx_, endIdx_, tilingData_->maxCount);
@@ -143,12 +144,13 @@ __aicore__ inline void MaxPoolV3BigKernel<T>::BaseCompute(int64_t beginIdx, int6
         CalcKernelSize(idx, curkH, curkW, curInOffset);
         constexpr int32_t maxLocalLen = OUT_BUFFER_LEN;
         int32_t localCurIdx = (idx - beginIdx) % maxLocalLen;
-        if constexpr (SPLIT_KERNEL) {
-            InitOutLocal<true>(localCurIdx);
-            SplitKernelProcess(localCurIdx, curkH, curkW, curInOffset, maxCount);
-        } else {
-            InitOutLocal<false>(localCurIdx);
-            NoSplitKernelProcess(localCurIdx, curkH, curkW, curInOffset, maxCount);
+        InitOutLocal<SPLIT_KERNEL>(localCurIdx);
+        if (curkH > 0 && curkW > 0) {
+            if constexpr (SPLIT_KERNEL) {
+                SplitKernelProcess(localCurIdx, curkH, curkW, curInOffset, maxCount);
+            } else {
+                NoSplitKernelProcess(localCurIdx, curkH, curkW, curInOffset, maxCount);
+            }
         }
         CopyMaxOut(idx);
     }
@@ -193,16 +195,22 @@ __aicore__ inline void MaxPoolV3BigKernel<T>::SplitKernelProcess(int32_t localCu
     int64_t maxIndex = 0;
 
     if (curkW <= maxCount) {
-        // 整行搬入
-        int64_t hFactor = maxCount / curkW;
+        // A strided copy uses one DataCopyPad block per row.
+        const bool contiguous = curkW == tilingData_->wInDim;
+        int64_t hFactor = contiguous ? maxCount / curkW : min(maxCount / curkW, MAX_COPY_ROWS);
         int64_t hLoops = (curkH + hFactor - 1) / hFactor;
         int64_t hTail = curkH - (hLoops - 1) * hFactor;
 
         for (int64_t hLoop = 0; hLoop < hLoops; hLoop++) {
             int32_t curhFactor = hLoop == hLoops - 1 ? hTail : hFactor;
-            PoolUtils::DataMove::BigKernel::CopyInMultiRows(inputQue_, xGm_, inputOffset, curkW, curhFactor,
-                                                            tilingData_->wInDim);
-            ComputeSingle<true, false>(localCurIdx, curkW * curhFactor);
+            int64_t elementCount = curkW * curhFactor;
+            if (contiguous) {
+                PoolUtils::DataMove::CopyInSingleRow(inputQue_, xGm_, inputOffset, elementCount);
+            } else {
+                PoolUtils::DataMove::BigKernel::CopyInMultiRows(inputQue_, xGm_, inputOffset, curkW, curhFactor,
+                                                                tilingData_->wInDim);
+            }
+            ComputeSingle<true, false>(localCurIdx, elementCount);
             inputOffset += curhFactor * tilingData_->wInDim;
             kernelOffset += curhFactor * tilingData_->wInDim;
         }
@@ -240,7 +248,8 @@ __aicore__ inline void MaxPoolV3BigKernel<T>::InitOutLocal(int32_t localCurIdx)
     SetFlag<HardEvent::MTE3_V>(eventIdMTE3toV);
     WaitFlag<HardEvent::MTE3_V>(eventIdMTE3toV);
 
-    if constexpr (!CLEAR) { // kerel 全载场景无需merge，因此无需初始化output
+    // Fully padded windows skip the input copy and keep the max identity.
+    if (!CLEAR && !HasFullPadding(tilingData_)) {
         return;
     }
     LocalTensor<T> maxOutLocal = maxUBOutput_.Get<T>();

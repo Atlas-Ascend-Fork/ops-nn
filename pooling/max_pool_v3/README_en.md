@@ -129,7 +129,7 @@ Performs max pooling on input tensors of 3 or 4 dimensions.
   - ksize: a list of length 4. ksize in the H and W dimensions must be greater than 0, and ksize in the N and C dimensions must be 1.
   - strides: a list of length 4. stride in the N and C dimensions must be 1, and stride in the H and W dimensions must be greater than 0.
   - padding_mode: the three modes "SAME", "VALID", and "CALCULATED" are supported.
-  - pads: length 4, specifying the padding amounts by [top, bottom, left, right]. It takes effect only when padding_mode is "CALCULATED". pads should be greater than or equal to 0 and less than the corresponding kernel size.
+  - pads: length 4, specifying the padding amounts by [top, bottom, left, right]. It takes effect only when padding_mode is "CALCULATED". Each pad must be nonnegative. The top and bottom pads together must not exceed the kernel height, and the left and right pads together must not exceed the kernel width. Fully padded windows yield negative infinity for floating-point types and the minimum representable value for integer types.
   - global_pooling: when True, both output H and W are 1, and ksize and pads are ignored.
   - ceil_mode: when padding_mode is "SAME" or "VALID", only False is supported.
 

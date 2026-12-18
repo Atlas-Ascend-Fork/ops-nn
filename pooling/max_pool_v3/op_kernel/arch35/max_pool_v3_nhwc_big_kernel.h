@@ -173,22 +173,23 @@ __aicore__ inline void MaxPoolV3NHWCBigKernel<T>::BaseCompute(int64_t beginIdx, 
     // current blockdim range
     for (int64_t idx = beginIdx; idx < endIdx; idx++) {
         CalcKernelSize(idx, curkH, curkW, curInOffset);
-        int32_t localCurIdx = (idx - beginIdx) % tilingData_->onceOutNum;
-        if constexpr (SPLIT_MODE == NO_SPLIT_KERNEL) {
-            InitOutLocal<false>(localCurIdx);
-            NoSplitKernelProcess(localCurIdx, curkH, curkW, curInOffset);
-            CopyMaxOut(idx);
-        } else if constexpr (SPLIT_MODE == SPLIT_KERNEL_H) {
-            InitOutLocal<true>(localCurIdx);
-            SplitKernelHProcess(localCurIdx, curkH, curkW, curInOffset);
-            CopyMaxOut(idx);
-        } else if constexpr (SPLIT_MODE == SPLIT_KERNEL_W) {
-            InitOutLocal<true>(localCurIdx);
-            SplitKernelWProcess(localCurIdx, curkH, curkW, curInOffset);
-            CopyMaxOut(idx);
-        } else if constexpr (SPLIT_MODE == SPLIT_KERNEL_C) {
+        if constexpr (SPLIT_MODE == SPLIT_KERNEL_C) {
+            // SplitChannelProcess initializes each channel chunk, even for an empty window.
             SplitChannelProcess(idx, curkH, curkW, curInOffset);
+            continue;
         }
+        int32_t localCurIdx = (idx - beginIdx) % tilingData_->onceOutNum;
+        InitOutLocal<SPLIT_MODE != NO_SPLIT_KERNEL>(localCurIdx);
+        if (curkH > 0 && curkW > 0) {
+            if constexpr (SPLIT_MODE == NO_SPLIT_KERNEL) {
+                NoSplitKernelProcess(localCurIdx, curkH, curkW, curInOffset);
+            } else if constexpr (SPLIT_MODE == SPLIT_KERNEL_H) {
+                SplitKernelHProcess(localCurIdx, curkH, curkW, curInOffset);
+            } else {
+                SplitKernelWProcess(localCurIdx, curkH, curkW, curInOffset);
+            }
+        }
+        CopyMaxOut(idx);
     }
 }
 
@@ -314,7 +315,8 @@ __aicore__ inline void MaxPoolV3NHWCBigKernel<T>::InitOutLocal(int32_t localCurI
     SetFlag<HardEvent::MTE3_V>(eventIdMTE3toV);
     WaitFlag<HardEvent::MTE3_V>(eventIdMTE3toV);
 
-    if constexpr (!CLEAR) { // kerel 全载场景无需merge，因此无需初始化output
+    // Fully padded windows skip the input copy and keep the max identity.
+    if (!CLEAR && !HasFullPadding(tilingData_)) {
         return;
     }
     LocalTensor<T> maxOutLocal = maxUBOutput_.Get<T>();
@@ -429,10 +431,20 @@ __aicore__ inline void MaxPoolV3NHWCBigKernel<T>::ComputeSingleWithGather(int32_
             }
             Reg::MaskReg maskAll = Reg::CreateMask<U, Reg::MaskPattern::ALL>();
             MaxWithGather<true>(res, srcAddr + repeatTimes * channelStride, v0, pTail);
-            if constexpr (sizeof(M) == 1) {
-                Reg::Pack<Reg::HighLowPart::LOWEST>(maskAll, maskAll);
+            if constexpr (IsSame<M, int8_t>::value) {
+                // Fill lanes that the packed gather did not write before widening the register.
+                Reg::MaskReg packedMask;
+                Reg::Pack<Reg::HighLowPart::LOWEST>(packedMask, maskAll);
+                RegDstT validLanes;
+                DuplicateNegInf<M, RegDstT>(validLanes);
+                Reg::Move<M, Reg::MaskMergeMode::MERGING>(validLanes, res, packedMask);
+                ReduceMaxAll<M>(res, validLanes, maskAll);
+            } else {
+                if constexpr (sizeof(M) == 1) {
+                    Reg::Pack<Reg::HighLowPart::LOWEST>(maskAll, maskAll);
+                }
+                ReduceMaxAll<M>(res, res, maskAll);
             }
-            ReduceMaxAll<M>(res, res, maskAll);
             if constexpr (MERGE) {
                 // merge cur result with last result
                 MergeMaxRes<M>(res, dstAddr, 0);

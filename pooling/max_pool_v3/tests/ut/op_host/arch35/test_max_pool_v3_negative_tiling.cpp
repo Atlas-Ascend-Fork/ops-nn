@@ -13,7 +13,7 @@
  * \brief MaxPoolV3 arch35 small kernel 分支覆盖:
  *   - NCHW small kernel: CalcSplitMaxRows/Cols 输出因子回退为 0、CalcSplitMaxCols 入参非法、
  *     CalcSplitMaxBatch 入参非法
- *   - NHWC small kernel: 同上 (CalcSplitMaxRows/Cols 输出因子回退为 0、入参非法)
+ *   - NHWC small kernel: 切行/切列入参非法、行因子回退为 0、单窗口索引越界
  * 这些防御分支在正常 tiling 流程中被上游 IsCapable 与形状/属性校验保证不会触发, 故通过 test-local
  * 子类直接驱动对应方法。
  */
@@ -80,6 +80,13 @@ public:
         inputData.kernelSize[optiling::W_DIM] = kW;
         inputData.stride[optiling::H_DIM] = sH;
         inputData.stride[optiling::W_DIM] = sW;
+    }
+
+    bool CanFitWindow(int64_t height)
+    {
+        Setup(1, 1, height, 1, 1, 1, 1);
+        availableUb_ = 196608;
+        return IsBufferCapable();
     }
 };
 } // namespace
@@ -186,14 +193,15 @@ TEST_F(MaxPoolV3NegativeTiling, nhwc_small_kernel_split_cols_invalid_rows)
     tiling.CalcSplitMaxCols(0);
 }
 
-// NHWC small kernel: CalcSplitMaxCols 中 outUbFactorW_ 回退为 0
-TEST_F(MaxPoolV3NegativeTiling, nhwc_small_kernel_split_cols_zero_factor)
+// NHWC small kernel: 切列前检查单个窗口对齐后的索引范围
+TEST_F(MaxPoolV3NegativeTiling, nhwc_small_kernel_window_index_limit)
 {
     auto holder = BuildMinimalContext();
     gert::TilingContext* context = holder.GetContext<gert::TilingContext>();
     ASSERT_NE(context, nullptr);
     ExposedNhwcSmallKernelTiling tiling(context);
-    tiling.Setup(1, 1, 1, 1, 1, 1, 1);
-    tiling.CalcSplitMaxCols(65536);
-    EXPECT_LE(tiling.outUbFactorW_, 0);
+    // 每行对齐到 32 个元素，2048 行恰好超出 uint16 索引上限。
+    EXPECT_TRUE(tiling.CanFitWindow(2047));
+    EXPECT_FALSE(tiling.CanFitWindow(2048));
+    EXPECT_FALSE(tiling.CanFitWindow(65536));
 }

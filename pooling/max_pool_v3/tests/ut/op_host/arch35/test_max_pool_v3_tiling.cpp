@@ -649,3 +649,14 @@ TEST_F(MaxPoolV3Tiling, MaxPoolV3Tiling_invalid_outshape)
     ExecuteTestCase(xShape, yShape, ksize, strides, padding_mode, pads, data_format, global_pooling, ceil_mode, dtype,
                     0, "", ge::GRAPH_FAILED);
 }
+
+TEST_F(MaxPoolV3Tiling, CalculatedPaddingRejectsExcessiveSumAndNegativeSide)
+{
+    gert::StorageShape xShape = {{1, 1, 4, 4}, {1, 1, 4, 4}};
+    gert::StorageShape yShape = {{1, 1, 3, 2}, {1, 1, 3, 2}};
+    // Neither side exceeds kH, but their sum does.
+    ExecuteTestCase(xShape, yShape, {1, 1, 3, 3}, {1, 1, 2, 2}, "CALCULATED", {2, 2, 1, 1}, "NCHW", false, false,
+                    ge::DT_FLOAT, 0, "", ge::GRAPH_FAILED);
+    ExecuteTestCase(xShape, yShape, {1, 1, 3, 3}, {1, 1, 2, 2}, "CALCULATED", {2, 1, -1, 2}, "NCHW", false, false,
+                    ge::DT_FLOAT, 0, "", ge::GRAPH_FAILED);
+}

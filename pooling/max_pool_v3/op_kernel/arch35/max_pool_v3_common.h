@@ -123,6 +123,13 @@ __aicore__ inline void LoadOneElement(const __ubuf__ void* input, RegDstT& dst, 
     Reg::LoadUnAlign(dst, u0, srcAddr, 1);
 }
 
+template <typename Tiling>
+__aicore__ inline bool HasFullPadding(const Tiling* tiling)
+{
+    return tiling->tPad == tiling->kH || tiling->bPad == tiling->kH || tiling->lPad == tiling->kW ||
+           tiling->rPad == tiling->kW;
+}
+
 template <typename T>
 __aicore__ inline constexpr T GetNegInf()
 {
@@ -295,7 +302,6 @@ __aicore__ inline void MaxPoolImpl(RegDstT& res, __ubuf__ T* srcAddr, Reg::RegTe
     using gatherType = typename GetGatherType<T>::type;
     Reg::RegTensor<gatherType> vd0;
     RegDstT vd1;
-    Reg::RegTensor<U> v0;
     Reg::RegTensor<U> v1;
     Reg::MaskReg maskAll = Reg::CreateMask<T, Reg::MaskPattern::ALL>();
     if constexpr (IsSame<T, bfloat16_t>::value) {
@@ -305,15 +311,16 @@ __aicore__ inline void MaxPoolImpl(RegDstT& res, __ubuf__ T* srcAddr, Reg::RegTe
         Reg::Duplicate(res, value);
     }
     for (uint16_t hIdx = 0; hIdx < kH; hIdx++) {
-        Reg::Adds(v0, index, hIdx * rowStrideInub, pMask);
+        // Keep the kernel row offset out of the 16-bit gather indices.
+        __ubuf__ T* rowAddr = srcAddr + static_cast<uint32_t>(hIdx) * rowStrideInub;
         for (uint16_t wIdx = 0; wIdx < kW; wIdx++) {
-            Reg::Adds(v1, v0, wIdx * channels, pMask);
+            Reg::Adds(v1, index, wIdx * channels, pMask);
             if constexpr (sizeof(T) == 1) {
-                Reg::Gather(vd0, srcAddr, v1, pMask);
+                Reg::Gather(vd0, rowAddr, v1, pMask);
                 Reg::Pack((Reg::RegTensor<uint8_t>&)vd1, vd0);
                 Reg::Max(res, vd1, res, maskAll);
             } else {
-                Reg::Gather(vd1, srcAddr, v1, pMask);
+                Reg::Gather(vd1, rowAddr, v1, pMask);
                 Reg::Max(res, vd1, res, pMask);
             }
         }
@@ -363,18 +370,13 @@ __aicore__ inline void MaxPoolSingleChannel(__ubuf__ T* dstLocalAddr, __ubuf__ T
 
 template <typename T, typename U>
 __aicore__ inline void MaxPoolSplitW(__ubuf__ T* dstLocalAddr, __ubuf__ T* srcAddr, Reg::RegTensor<U>& index,
-                                     uint16_t kH, uint16_t kW, uint16_t loopH, uint16_t loopW, U oneLoopStrideH,
-                                     U oneLoopStrideW, U rowStrideInub, uint16_t oneLoopElements,
+                                     uint16_t kH, uint16_t kW, uint16_t loopH, uint16_t loopW, uint32_t oneLoopStrideH,
+                                     uint32_t oneLoopStrideW, U rowStrideInub, uint16_t oneLoopElements,
                                      uint16_t tailLoopElements, uint16_t channels = 1)
 {
     using RegDstT = typename std::conditional<sizeof(T) == B64, Reg::RegTensor<T, Reg::RegTraitNumTwo>,
                                               Reg::RegTensor<T>>::type;
     RegDstT res;
-    Reg::RegTensor<U> v0;
-    Reg::RegTensor<U> v1;
-    Reg::RegTensor<U> v2;
-    Reg::RegTensor<U> v3;
-    Reg::RegTensor<U> v4;
     Reg::UnalignRegForStore u0;
     uint32_t num = oneLoopElements;
     uint32_t tailNum = tailLoopElements;
@@ -382,14 +384,13 @@ __aicore__ inline void MaxPoolSplitW(__ubuf__ T* dstLocalAddr, __ubuf__ T* srcAd
     Reg::MaskReg pTail = Reg::UpdateMask<U>(tailNum);
     __ubuf__ T* dstAddr = dstLocalAddr;
     for (uint16_t i = 0; i < loopH; i++) {
-        Reg::Adds(v0, index, i * oneLoopStrideH, p0);
+        // Keep tile offsets in the base address. Gather indices can be only 16 bits wide.
+        __ubuf__ T* rowAddr = srcAddr + i * oneLoopStrideH;
         for (uint16_t j = 0; j < loopW; j++) {
-            Reg::Adds(v2, v0, j * oneLoopStrideW, p0);
-            MaxPoolImpl<T, U>(res, srcAddr, v2, kH, kW, rowStrideInub, p0, channels);
+            MaxPoolImpl<T, U>(res, rowAddr + j * oneLoopStrideW, index, kH, kW, rowStrideInub, p0, channels);
             Reg::StoreUnAlign(dstAddr, res, u0, oneLoopElements);
         }
-        Reg::Adds(v2, v0, loopW * oneLoopStrideW, pTail);
-        MaxPoolImpl<T, U>(res, srcAddr, v2, kH, kW, rowStrideInub, pTail, channels);
+        MaxPoolImpl<T, U>(res, rowAddr + loopW * oneLoopStrideW, index, kH, kW, rowStrideInub, pTail, channels);
         Reg::StoreUnAlign(dstAddr, res, u0, tailLoopElements);
     }
     Reg::StoreUnAlignPost(dstAddr, u0, 0);
@@ -577,6 +578,10 @@ __aicore__ inline void MaxPoolSingleKernelCommon(__ubuf__ T* dstLocalAddr, __ubu
         uint32_t tailNum = tailLoopElements;
         Reg::MaskReg maskAll = Reg::CreateMask<U, Reg::MaskPattern::ALL>();
         Reg::MaskReg pTail = Reg::UpdateMask<U>(tailNum);
+        Reg::MaskReg packedMask;
+        if constexpr (IsSame<T, int8_t>::value && REG_NUM > 1) {
+            Reg::Pack<Reg::HighLowPart::LOWEST>(packedMask, maskAll);
+        }
 
         Reg::LoadAlign(index[0], indexAddr);
         PoolUtils::DataMove::LoadIndex<REG_NUM, ONE>(indexAddr, index[ONE]);
@@ -624,7 +629,14 @@ __aicore__ inline void MaxPoolSingleKernelCommon(__ubuf__ T* dstLocalAddr, __ubu
                         ComputeMaxWithGather<REG_NUM, FOURTEEN>(res, srcAddrW, index[THIRTEEN], maskAll);
                         ComputeMaxWithGather<REG_NUM, FIFTEEN>(res, srcAddrW, index[FOURTEEN], maskAll);
                         MaxWithGather<true>(res, srcAddrW, index[REG_NUM - 1], pTail);
-                        ReduceMaxAll<T>(tmp, res, maskAll);
+                        if constexpr (IsSame<T, int8_t>::value) {
+                            // Each packed gather fills only the lower half of the int8 register.
+                            DuplicateNegInf<T, RegDstT>(tmp);
+                            Reg::Move<T, Reg::MaskMergeMode::MERGING>(tmp, res, packedMask);
+                            ReduceMaxAll<T>(tmp, tmp, maskAll);
+                        } else {
+                            ReduceMaxAll<T>(tmp, res, maskAll);
+                        }
                     }
 
                     Reg::StoreUnAlign(dstAddr, tmp, u0, 1);
