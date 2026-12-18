@@ -149,8 +149,8 @@ private:
             PipeBarrier<PIPE_V>();
         }
 
-        ComputeFormerImplV1MultiN(xLocal, xFp32, workLocal, rstdLocal, avgFactor, epsilon, curRow, numColAlign,
-                                  ubFactor, curRows);
+        ComputeFormerImplV1MultiN<DX, true>(xLocal, xFp32, workLocal, rstdLocal, static_cast<float>(numCol), epsilon,
+                                            curRow, numColAlign, ubFactor, curRows);
 
         if constexpr (is_same<DX, half>::value || is_same<DX, bfloat16_t>::value) {
             inQueueX.FreeTensor(xLocal);

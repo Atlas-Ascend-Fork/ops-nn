@@ -171,7 +171,10 @@ private:
             RegTensor<float> sqReg;
             RegTensor<float> sumReg;
             RegTensor<float> rstdReg;
+            RegTensor<float> colReg;
             MaskReg pregLoop;
+            MaskReg pregAll = CreateMask<float, MaskPattern::ALL>();
+            Duplicate(colReg, static_cast<float>(numCol), pregAll);
             for (uint16_t a = 0; a < aChunks; ++a) {
                 uint32_t aOff = a * VL_FP32;
                 pregLoop = UpdateMask<float>(maskCount);
@@ -183,7 +186,7 @@ private:
                     Mul(sqReg, xReg, xReg, pregLoop);
                     Add(sumReg, sumReg, sqReg, pregLoop);
                 }
-                Muls(sumReg, sumReg, avgFactor, pregLoop);
+                Div(sumReg, sumReg, colReg, pregLoop);
                 NormCommon::ComputeRstdNewtonRaphsonReg<true>(sumReg, rstdReg, pregLoop, epsilon);
                 StoreAlign<float, StoreDist::DIST_NORM_B32>(rstdTmp + aOff, rstdReg, pregLoop);
             }

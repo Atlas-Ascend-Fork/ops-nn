@@ -154,12 +154,14 @@ __aicore__ inline void CopyOutY(GlobalTensor<T_Y>& yGm, TQue<QuePosition::VECOUT
 
 /*!
  * rstd = 1 / sqrt(mean / n + epsilon)
+ * Note: TilingArch354RmsNorm routes numCol == 0 to TilingReduceEmpty before reaching regbase kernels.
  * @param rstdLocal store mean value Tensor
  * @param epsilon RmsNorm's attr
  * @param count The num of mean
  * @return void
  */
-__aicore__ inline void ComputeRstd(LocalTensor<float>& rstdLocal, float epsilon, float avgFactor, uint32_t count)
+template <bool USE_DIV = false>
+__aicore__ inline void ComputeRstd(LocalTensor<float>& rstdLocal, float epsilon, float factor, uint32_t count)
 {
     __ubuf__ float* rstdLocalAddr = (__ubuf__ float*)rstdLocal.GetPhyAddr();
 
@@ -168,12 +170,20 @@ __aicore__ inline void ComputeRstd(LocalTensor<float>& rstdLocal, float epsilon,
     uint16_t repeatTimes = CeilDivision(calCount, V_LENGTH);
     __VEC_SCOPE__
     {
-        RegTensor<float> vReg, srcReg, dstReg;
+        RegTensor<float> vReg, srcReg, dstReg, colReg;
         MaskReg maskReg;
+        if constexpr (USE_DIV) {
+            MaskReg pregAll = CreateMask<float, MaskPattern::ALL>();
+            Duplicate(colReg, factor, pregAll);
+        }
         for (uint16_t i = 0; i < (uint16_t)repeatTimes; i++) {
             maskReg = UpdateMask<float>(sreg);
             LoadAlign(srcReg, rstdLocalAddr + i * V_LENGTH);
-            Muls(srcReg, srcReg, avgFactor, maskReg);
+            if constexpr (USE_DIV) {
+                Div(srcReg, srcReg, colReg, maskReg);
+            } else {
+                Muls(srcReg, srcReg, factor, maskReg);
+            }
             Adds(dstReg, srcReg, epsilon, maskReg);
             Sqrt(vReg, dstReg, maskReg);
             Duplicate(srcReg, float(1.0), maskReg);
@@ -614,10 +624,10 @@ __aicore__ inline void LoadSquareMasterTile(__ubuf__ T* masterAddr, uint16_t off
     }
 }
 
-template <typename T>
+template <typename T, bool USE_DIV = false>
 __aicore__ inline void ComputeFormerImplV1MultiN(LocalTensor<T>& xLocal, LocalTensor<float>& xFp32,
                                                  LocalTensor<float>& workLocal, LocalTensor<float>& rstdLocal,
-                                                 float avgFactor, float epsilon, uint32_t offset, uint32_t count,
+                                                 float factor, float epsilon, uint32_t offset, uint32_t count,
                                                  uint32_t powerSplit, uint32_t curRows)
 {
     uint32_t remainTile = count - powerSplit;
@@ -742,7 +752,12 @@ __aicore__ inline void ComputeFormerImplV1MultiN(LocalTensor<T>& xLocal, LocalTe
                 pregLoop = UpdateMask<float>(meanSreg);
                 LoadAlign(mainA, workAddr + 0);
                 Reduce<AscendC::Reg::ReduceType::SUM>(vMean, mainA, pregLoop);
-                Muls(vMean, vMean, avgFactor, pregMerge);
+                if constexpr (USE_DIV) {
+                    Duplicate(vDupReg, factor, pregMerge);
+                    Div(vMean, vMean, vDupReg, pregMerge);
+                } else {
+                    Muls(vMean, vMean, factor, pregMerge);
+                }
                 Adds(vMean, vMean, epsilon, pregMerge);
                 Sqrt(vMean, vMean, pregMerge);
                 Duplicate(vDupReg, float(1.0), pregMerge);
@@ -754,7 +769,12 @@ __aicore__ inline void ComputeFormerImplV1MultiN(LocalTensor<T>& xLocal, LocalTe
                 pregLoop1 = UpdateMask<float>(meanSreg1);
                 LoadAlign(mainA1, workAddr1 + 0);
                 Reduce<AscendC::Reg::ReduceType::SUM>(vMean1, mainA1, pregLoop1);
-                Muls(vMean1, vMean1, avgFactor, pregMerge1);
+                if constexpr (USE_DIV) {
+                    Duplicate(vDupReg1, factor, pregMerge1);
+                    Div(vMean1, vMean1, vDupReg1, pregMerge1);
+                } else {
+                    Muls(vMean1, vMean1, factor, pregMerge1);
+                }
                 Adds(vMean1, vMean1, epsilon, pregMerge1);
                 Sqrt(vMean1, vMean1, pregMerge1);
                 Duplicate(vDupReg1, float(1.0), pregMerge1);
@@ -832,7 +852,12 @@ __aicore__ inline void ComputeFormerImplV1MultiN(LocalTensor<T>& xLocal, LocalTe
                 pregLoop1 = UpdateMask<float>(meanSreg1);
                 LoadAlign(mainA1, workAddr1 + 0);
                 Reduce<AscendC::Reg::ReduceType::SUM>(vMean1, mainA1, pregLoop1);
-                Muls(vMean1, vMean1, avgFactor, pregMerge1);
+                if constexpr (USE_DIV) {
+                    Duplicate(vDupReg1, factor, pregMerge1);
+                    Div(vMean1, vMean1, vDupReg1, pregMerge1);
+                } else {
+                    Muls(vMean1, vMean1, factor, pregMerge1);
+                }
                 Adds(vMean1, vMean1, epsilon, pregMerge1);
                 Sqrt(vMean1, vMean1, pregMerge1);
                 Duplicate(vDupReg1, float(1.0), pregMerge1);
