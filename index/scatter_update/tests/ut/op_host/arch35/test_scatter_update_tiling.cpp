@@ -2216,3 +2216,112 @@ TEST_F(ScatterUpdateTilingTest, tiling_960dt_large_shape_calc_tile_split_param)
     EXPECT_GE(tilingData->colFormerNum, 1);
     EXPECT_LE(tilingData->colFormerNum, static_cast<int32_t>(tilingData->colBase));
 }
+
+static const char* compile_info_string_64core_248k = R"({"hardware_info": {"BT_SIZE": 0,
+                                                       "load3d_constraints": "1",
+                                                       "Intrinsic_fix_pipe_l0c2out": false,
+                                                       "Intrinsic_data_move_l12ub": true,
+                                                       "Intrinsic_data_move_l0c2ub": true,
+                                                       "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                       "UB_SIZE": 253952, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                                                       "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                                                       "CORE_NUM": 64}
+                                    })";
+
+static void RunMaskRouteCase(bool pcieThrough, bool scalarUpdates, uint64_t expectedTilingKey, bool expectMaskTiling)
+{
+    std::string opType("ScatterUpdate");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
+
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    fe::PlatFormInfos platformInfo;
+    GetPlatFormInfos(compile_info_string_64core_248k, socInfos, aicoreSpec, intrinsics);
+    platformInfo.Init();
+    platformInfo.SetPlatformRes("SoCInfo", socInfos);
+    platformInfo.SetPlatformRes("AICoreSpec", aicoreSpec);
+    platformInfo.SetCoreNumByCoreType("AICore");
+    platformInfo.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    optiling::ScatterUpdateCompileInfo compileInfo;
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compile_info_string_64core_248k),
+                                     reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                           intrinsics);
+    ASSERT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    gert::StorageShape varShape = {{128, 128}, {128, 128}};
+    gert::StorageShape indicesShape = {{70000}, {70000}};
+    gert::StorageShape updatesShape = scalarUpdates ? gert::StorageShape{{1}, {1}} :
+                                                      gert::StorageShape{{70000, 128}, {70000, 128}};
+    gert::StorageShape outputShape = {{128, 128}, {128, 128}};
+
+    gert::TilingContextFaker tilingFaker;
+    tilingFaker.SetOpType("ScatterUpdate")
+        .NodeIoNum(3, 1)
+        .IrInstanceNum({1, 1, 1})
+        .InputShapes({&varShape, &indicesShape, &updatesShape})
+        .OutputShapes({&outputShape})
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+        .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeAttrs({{"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+        .TilingData(param.get())
+        .Workspace(wsSize);
+    if (pcieThrough) {
+        tilingFaker.SetPcieThroughFlag(true);
+    }
+    auto holder = tilingFaker.Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext, nullptr);
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingContext->GetTilingKey(), expectedTilingKey);
+    const auto* tilingData = static_cast<const ScatterUpdateTilingData*>(
+        reinterpret_cast<gert::TilingData*>(param.get())->GetData());
+    EXPECT_EQ(tilingData->updateUbSize > 0, expectMaskTiling);
+}
+
+TEST_F(ScatterUpdateTilingTest, tiling_mask_condition_scalar_routes_to_simd_scalar_sort)
+{
+    RunMaskRouteCase(false, true, 10000000000333331011UL, false);
+}
+
+TEST_F(ScatterUpdateTilingTest, tiling_mask_condition_tensor_keeps_mask_path)
+{
+    RunMaskRouteCase(false, false, 10000000001333330010UL, true);
+}
+
+TEST_F(ScatterUpdateTilingTest, tiling_pcie_through_scalar_does_not_keep_mask_state)
+{
+    RunMaskRouteCase(true, true, 10000000000333331010UL, false);
+}
+
+TEST_F(ScatterUpdateTilingTest, tiling_pcie_through_tensor_does_not_keep_mask_state)
+{
+    RunMaskRouteCase(true, false, 10000000000333330010UL, false);
+}

@@ -153,9 +153,9 @@ __aicore__ inline void ScatterUpdateSimdSort<T, U, CAST_T, updatesIsScalar, cast
 {
     LocalTensor<T> updatesLocal = this->updateInQueue_.template DeQue<T>();
     SyncVtoS();
-    LocalTensor<U> sortIndicesLocal = sortIndicesBuf_.Get<U>();
-    int64_t shiftOffset = UB_AGLIN_VALUE / sizeof(U);
-    LocalTensor<U> shiftSortLocal = sortIndicesLocal[shiftOffset];
+    LocalTensor<CAST_T> sortIndicesLocal = sortIndicesBuf_.Get<CAST_T>();
+    int64_t shiftOffset = UB_AGLIN_VALUE / sizeof(CAST_T);
+    LocalTensor<CAST_T> shiftSortLocal = sortIndicesLocal[shiftOffset];
     LocalTensor<uint32_t> updatesOriginIdexLocal = updatesOriginIdexBuf_.Get<uint32_t>();
     LocalTensor<int32_t> uniqueIdCountLocal = uniqueIdCountBuf_.Get<int32_t>();
 
@@ -163,7 +163,7 @@ __aicore__ inline void ScatterUpdateSimdSort<T, U, CAST_T, updatesIsScalar, cast
     uint32_t updatesIndexOffset = (outLen + this->BLOCK_NUM - 1) / this->BLOCK_NUM * this->BLOCK_NUM;
     for (int64_t i = 0; i < rowLen; i++) {
         unRepeatIndex = uniqueIdCountLocal(i);
-        U varIndex = shiftSortLocal(unRepeatIndex);
+        CAST_T varIndex = shiftSortLocal(unRepeatIndex);
         if (static_cast<int64_t>(varIndex) < 0 || static_cast<int64_t>(varIndex) >= this->tilingData_.varShape[0]) {
             continue;
         }
@@ -180,16 +180,16 @@ __aicore__ inline void ScatterUpdateSimdSort<T, U, CAST_T, updatesIsScalar, cast
     uint32_t rowLen)
 {
     SyncVtoS();
-    LocalTensor<U> sortIndicesLocal = sortIndicesBuf_.Get<U>();
-    int64_t shiftOffset = UB_AGLIN_VALUE / sizeof(U);
-    LocalTensor<U> shiftSortLocal = sortIndicesLocal[shiftOffset];
+    LocalTensor<CAST_T> sortIndicesLocal = sortIndicesBuf_.Get<CAST_T>();
+    int64_t shiftOffset = UB_AGLIN_VALUE / sizeof(CAST_T);
+    LocalTensor<CAST_T> shiftSortLocal = sortIndicesLocal[shiftOffset];
     LocalTensor<uint32_t> updatesOriginIdexLocal = updatesOriginIdexBuf_.Get<uint32_t>();
     LocalTensor<int32_t> uniqueIdCountLocal = uniqueIdCountBuf_.Get<int32_t>();
     int64_t unRepeatIndex = 0;
     uint32_t colByUb = 0;
     for (int64_t i = 0; i < rowLen; i++) {
         unRepeatIndex = uniqueIdCountLocal(i);
-        U varIndex = shiftSortLocal(unRepeatIndex);
+        CAST_T varIndex = shiftSortLocal(unRepeatIndex);
         if (static_cast<int64_t>(varIndex) < 0 || static_cast<int64_t>(varIndex) >= this->tilingData_.varShape[0]) {
             continue;
         }

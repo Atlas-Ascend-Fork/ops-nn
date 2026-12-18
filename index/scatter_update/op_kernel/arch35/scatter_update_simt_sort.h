@@ -62,7 +62,7 @@ private:
     ADDR_T blockNum_{0};
     uint64_t ubTailLoopSize_ = 0; // 当前coreUB尾循环搬运数据量
     uint64_t currLoopCount_ = 0;  // 当前core循环搬运数据次数
-    static constexpr uint32_t shiftOffset_ = platform::GetUbBlockSize() / sizeof(IDX_T);
+    static constexpr uint32_t shiftOffset_ = platform::GetUbBlockSize() / sizeof(CAST_T);
 };
 
 template <typename IDX_T, typename VAR_T, typename CAST_T, typename ADDR_T, bool isUpdateScalar, uint32_t castType>
@@ -106,8 +106,8 @@ __aicore__ inline void ScatterUpdateSimtSort<IDX_T, VAR_T, CAST_T, ADDR_T, isUpd
 template <typename IDX_T, typename VAR_T, typename CAST_T, typename ADDR_T, bool isUpdateScalar, uint32_t castType>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_SORT) inline void ScatterUpdateSimtSortCompute(
     ADDR_T varFirstDimSize, ADDR_T magic, ADDR_T shift, __gm__ VAR_T* var, __gm__ VAR_T* currCalcUpdates,
-    __ubuf__ IDX_T* indecesSorted, __ubuf__ uint32_t* updateOriginIdx, __ubuf__ int32_t* uniqueIdCount, ADDR_T blockIdx,
-    uint32_t uniqueIdNum, ADDR_T totalCol, VAR_T updateScalarValue, ADDR_T varStride)
+    __ubuf__ CAST_T* indecesSorted, __ubuf__ uint32_t* updateOriginIdx, __ubuf__ int32_t* uniqueIdCount,
+    ADDR_T blockIdx, uint32_t uniqueIdNum, ADDR_T totalCol, VAR_T updateScalarValue, ADDR_T varStride)
 {
     ADDR_T totalSizeCurr = uniqueIdNum * totalCol;
 
@@ -116,7 +116,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_SORT) inline void ScatterUpdateSi
         ADDR_T tailRowIdx = i - indiceRow * totalCol; // 获取当前indices对应updates行中的数，在当前updates行中的索引
 
         int32_t indicesIdx = uniqueIdCount[indiceRow];     // 不重复index的第一个排序后列表的索引位置
-        IDX_T varIdx = indecesSorted[indicesIdx];          // index值
+        CAST_T varIdx = indecesSorted[indicesIdx];         // index值
         uint32_t updatesIdx = updateOriginIdx[indicesIdx]; // 未排序索引时的位置
 
         if (!(varIdx >= 0 && varIdx < varFirstDimSize)) {
@@ -196,7 +196,7 @@ __aicore__ inline void ScatterUpdateSimtSort<IDX_T, VAR_T, CAST_T, ADDR_T, isUpd
     }
 
     if (maxScore > SIMT_SORT_HIST_THRESHOLD) {
-        __ubuf__ IDX_T* indicesSortedPtr = (__ubuf__ IDX_T*)(indicesSortedLocal.GetPhyAddr()) + shiftOffset_;
+        __ubuf__ CAST_T* indicesSortedPtr = (__ubuf__ CAST_T*)(indicesSortedLocal.GetPhyAddr()) + shiftOffset_;
         uint32_t uniqueIdNum = 0;
         if constexpr (castType == CAST_NOT_CAST) {
             uniqueIdNum = SortAndComputeUniqueIdx<IDX_T>(indicesCount, indicesLocal, indicesSortedLocal,
