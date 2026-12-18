@@ -53,6 +53,10 @@
   h(x)=\begin{cases}0,&h(x) == Inf \text{ or } h(x) == -Inf \\h(x),&\text { else }\end{cases}
   $$
 
+  <!-- npu="A3,950,960" id12 -->
+  <term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：当前实现不读取zeroInfinity，上述公式不生效，无穷损失不会被置零。
+  <!-- end id12 -->
+
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnCtcLossGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnCtcLoss”接口执行计算。
@@ -323,8 +327,18 @@ aclnnStatus aclnnCtcLoss(
   - 长度元素为0时沿用原有host行为（不报错）；`targetlengths`大于`inputLengths`亦不在
     host侧拒绝。这两类取值是否受device支持仍以算子实现为准。
 
+- **空Tensor说明：**
+  - `logProbs`为三维($T, N, C$)且$N=0$时，接口在入参校验通过后直接返回`ACLNN_SUCCESS`，`workspaceSize`为0，
+    不下发kernel，`negLogLikelihoodOut`与`logAlphaOut`均为空Tensor。
+
 - 确定性计算：
   - aclnnCtcLoss默认确定性实现。
+
+- **zeroInfinity参数的产品差异：**
+
+  <!-- npu="A3,950,960" id13 -->
+  - <term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：当前实现不读取该参数，取值为true时无穷损失不会被置零。
+  <!-- end id13 -->
 
 ## 调用示例
 

@@ -50,13 +50,13 @@ __aicore__ inline void CTCLossV2FP16<T, DataType, ThreadType>::Init(GM_ADDR log_
 }
 
 template <typename DataType, typename ThreadType>
-__simt_callee__ __aicore__ inline DataType ProcessTgBatchOffsetsFp16(__gm__ DataType* targetLengthsGm,
-                                                                     int32_t targetsDim, int32_t tgBatchStride,
-                                                                     int32_t idx)
+__simt_callee__ __aicore__ inline ThreadType ProcessTgBatchOffsetsFp16(__gm__ DataType* targetLengthsGm,
+                                                                       int64_t targetsDim, ThreadType tgBatchStride,
+                                                                       ThreadType idx)
 {
     if (targetsDim == 1) {
         ThreadType sum = 0;
-        for (int32_t i = 0; i < idx; i++) {
+        for (ThreadType i = 0; i < idx; i++) {
             sum += targetLengthsGm[i];
         }
         return sum;
@@ -67,8 +67,8 @@ __simt_callee__ __aicore__ inline DataType ProcessTgBatchOffsetsFp16(__gm__ Data
 
 template <typename T, typename DataType, typename ThreadType>
 __simt_callee__ __aicore__ __attribute__((always_inline)) inline void CalcLogAlphaFp16(
-    int32_t batchSize, int32_t laInputStride, ThreadType laBatchStride, ThreadType lpBatchStride,
-    int32_t maxInputLength, ThreadType lpInputStride, int32_t targetsDim, int32_t tgBatchStride, int32_t blank,
+    ThreadType batchSize, ThreadType laInputStride, ThreadType laBatchStride, ThreadType lpBatchStride,
+    ThreadType maxInputLength, ThreadType lpInputStride, int32_t targetsDim, ThreadType tgBatchStride, int32_t blank,
     int32_t tgTargetStride, __gm__ T* logProbsGm, __gm__ DataType* targetsGm, __gm__ DataType* inputLengthsGm,
     __gm__ DataType* targetLengthsGm, __gm__ T* negLogLikelihoodGm, __gm__ T* logAlphaGm, __gm__ float* tmpDataGm)
 {
@@ -78,7 +78,7 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline void CalcLogAlp
     int32_t blockDimy = blockDim.y;
     int32_t blkIdx = blockIdx.x;
     int32_t blockNum = gridDim.x;
-    for (int32_t b = threadIdy + blkIdx * blockDimy; b < batchSize; b += blockNum * blockDimy) {
+    for (ThreadType b = threadIdy + blkIdx * blockDimy; b < batchSize; b += blockNum * blockDimy) {
         ThreadType inputLength = inputLengthsGm[b];
         ThreadType targetLength = targetLengthsGm[b];
         ThreadType lpBatchOffset = b * lpBatchStride;
@@ -94,8 +94,8 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline void CalcLogAlp
             continue;
         }
 
-        for (int32_t block_s = 0; block_s < laInputStride; block_s += blockDimx) {
-            int32_t s = thread_idx + block_s;
+        for (ThreadType block_s = 0; block_s < laInputStride; block_s += blockDimx) {
+            ThreadType s = thread_idx + block_s;
             float la = 0;
             switch (s) {
                 case 0:
@@ -116,8 +116,8 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline void CalcLogAlp
                 logAlphaGm[laBatchOffset + s] = static_cast<T>(la);
             }
         }
-        for (int32_t block_s = 0; block_s < laInputStride; block_s += blockDimx) {
-            int32_t s = thread_idx + block_s;
+        for (ThreadType block_s = 0; block_s < laInputStride; block_s += blockDimx) {
+            ThreadType s = thread_idx + block_s;
             int32_t currentChar;
             bool haveThree;
             if (s < 2 * targetLength + 1 && targetLength > 0) {
@@ -128,7 +128,7 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline void CalcLogAlp
                 currentChar = blank;
                 haveThree = false;
             }
-            for (int32_t t = 1; t < maxInputLength; t++) {
+            for (ThreadType t = 1; t < maxInputLength; t++) {
                 asc_syncthreads();
                 if ((t < inputLength) && (s < 2 * targetLength + 1)) {
                     float la1 = tmpDataGm[laBatchOffset + laInputStride * (t - 1) + s];
@@ -180,11 +180,12 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline void CalcLogAlp
 
 template <typename T, typename DataType, typename ThreadType>
 __simt_vf__ LAUNCH_BOUND(THREAD_NUM_512) __aicore__
-    void SimtComputeFp16(int32_t batchSize, int32_t laInputStride, ThreadType laBatchStride, ThreadType lpBatchStride,
-                         int32_t maxInputLength, ThreadType lpInputStride, int32_t targetsDim, int32_t tgBatchStride,
-                         int32_t blank, int32_t tgTargetStride, __gm__ T* logProbsGm, __gm__ DataType* targetsGm,
-                         __gm__ DataType* inputLengthsGm, __gm__ DataType* targetLengthsGm,
-                         __gm__ T* negLogLikelihoodGm, __gm__ T* logAlphaGm, __gm__ float* tmpDataGm)
+    void SimtComputeFp16(ThreadType batchSize, ThreadType laInputStride, ThreadType laBatchStride,
+                         ThreadType lpBatchStride, ThreadType maxInputLength, ThreadType lpInputStride,
+                         int32_t targetsDim, ThreadType tgBatchStride, int32_t blank, int32_t tgTargetStride,
+                         __gm__ T* logProbsGm, __gm__ DataType* targetsGm, __gm__ DataType* inputLengthsGm,
+                         __gm__ DataType* targetLengthsGm, __gm__ T* negLogLikelihoodGm, __gm__ T* logAlphaGm,
+                         __gm__ float* tmpDataGm)
 {
     CalcLogAlphaFp16<T, DataType, ThreadType>(batchSize, laInputStride, laBatchStride, lpBatchStride, maxInputLength,
                                               lpInputStride, targetsDim, tgBatchStride, blank, tgTargetStride,
@@ -194,9 +195,9 @@ __simt_vf__ LAUNCH_BOUND(THREAD_NUM_512) __aicore__
 
 template <typename T, typename DataType, typename ThreadType>
 __simt_vf__ LAUNCH_BOUND(THREAD_NUM_1024) __aicore__
-    void SimtComputeFp16Int32(int32_t batchSize, int32_t laInputStride, ThreadType laBatchStride,
-                              ThreadType lpBatchStride, int32_t maxInputLength, ThreadType lpInputStride,
-                              int32_t targetsDim, int32_t tgBatchStride, int32_t blank, int32_t tgTargetStride,
+    void SimtComputeFp16Int32(ThreadType batchSize, ThreadType laInputStride, ThreadType laBatchStride,
+                              ThreadType lpBatchStride, ThreadType maxInputLength, ThreadType lpInputStride,
+                              int32_t targetsDim, ThreadType tgBatchStride, int32_t blank, int32_t tgTargetStride,
                               __gm__ T* logProbsGm, __gm__ DataType* targetsGm, __gm__ DataType* inputLengthsGm,
                               __gm__ DataType* targetLengthsGm, __gm__ T* negLogLikelihoodGm, __gm__ T* logAlphaGm,
                               __gm__ float* tmpDataGm)
@@ -210,19 +211,19 @@ __simt_vf__ LAUNCH_BOUND(THREAD_NUM_1024) __aicore__
 template <typename T, typename DataType, typename ThreadType>
 __aicore__ inline void CTCLossV2FP16<T, DataType, ThreadType>::Process()
 {
-    int32_t maxInputLength = this->tdPtr->maxInputLength;
+    ThreadType maxInputLength = this->tdPtr->maxInputLength;
     int32_t maxTargetLength = this->tdPtr->maxTargetLength;
     ThreadType lpInputStride = this->tdPtr->lpInputStride;
     ThreadType lpBatchStride = this->tdPtr->lpBatchStride;
     ThreadType laBatchStride = this->tdPtr->laBatchStride;
-    int32_t laInputStride = this->tdPtr->laInputStride;
+    ThreadType laInputStride = this->tdPtr->laInputStride;
     int32_t tgTargetStride = this->tdPtr->tgTargetStride;
-    int32_t batchSize = this->tdPtr->batchSize;
+    ThreadType batchSize = this->tdPtr->batchSize;
     int32_t blank = this->tdPtr->blank;
     int32_t blockDimX = this->tdPtr->blockDimX;
     int32_t blockDimY = this->tdPtr->blockDimY;
     int32_t targetsDim = this->tdPtr->targetsDim;
-    int32_t tgBatchStride = this->tdPtr->tgBatchStride;
+    ThreadType tgBatchStride = this->tdPtr->tgBatchStride;
     int32_t gridY = this->tdPtr->gridY;
     if constexpr (sizeof(ThreadType) == sizeof(int32_t)) {
         asc_vf_call<SimtComputeFp16Int32<T, DataType, ThreadType>>(

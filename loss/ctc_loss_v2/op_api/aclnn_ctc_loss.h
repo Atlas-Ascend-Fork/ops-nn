@@ -70,6 +70,7 @@ extern "C" {
  * 当targets的shape为($N,S$)时，数组中的每个值必须小于等于$S$。
  * @param [in] blank(int)：int整型，空白标识，默认为0，数值必须小于$C$大于等于0。
  * @param [in] zeroInfinity(bool)：bool类型，表示是否将无限损耗和相关梯度归零，默认值为$False$。
+ * 在Atlas A3系列、Ascend 950PR&950DT系列、Ascend 960DT系列产品上，当前实现不读取该参数，无穷损失不会被置零。
  * @param [out] negLogLikelihoodOut(aclTensor*): 输出的损失值，数据类型必须和logProbs一致；
  * 输出一个大小为($N$)的Tensor，支持[非连续的Tensor](https://)，数据格式支持ND。
  * @param [out] logAlphaOut(aclTensor*): 数据类型必须和logProbs一致，

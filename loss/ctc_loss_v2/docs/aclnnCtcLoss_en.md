@@ -55,6 +55,10 @@
   h(x)=\begin{cases}0,&h(x) == Inf \text{ or } h(x) == -Inf \\h(x),&\text { else }\end{cases}
   $$
 
+  <!-- npu="A3,950,960" id12 -->
+  <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, and <term>Ascend 960DT products</term>: The current implementation does not read zeroInfinity, so the formula above does not take effect and infinite losses are not zeroed.
+  <!-- end id12 -->
+
 ## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnCtcLossGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation process, and then call the "aclnnCtcLoss" API to perform computation.
@@ -330,8 +334,19 @@ and the resulting behavior change are described in the Constraints section below
     `inputLengths` is still not rejected by the host. Device support for these two cases remains
     defined by the operator implementation.
 
+- **Empty Tensor:**
+  - When `logProbs` is three-dimensional ($T, N, C$) and $N = 0$, the interface returns `ACLNN_SUCCESS`
+    directly after the input validation passes. `workspaceSize` is 0, no kernel is launched, and both
+    `negLogLikelihoodOut` and `logAlphaOut` are empty tensors.
+
 - Deterministic computation:
   - aclnnCtcLoss defaults to a deterministic implementation.
+
+- **Product differences of the zeroInfinity parameter:**
+
+  <!-- npu="A3,950,960" id13 -->
+  - <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>, and <term>Ascend 960DT products</term>: The current implementation does not read this parameter, so infinite losses are not zeroed even when it is set to true.
+  <!-- end id13 -->
 
 ## Example
 

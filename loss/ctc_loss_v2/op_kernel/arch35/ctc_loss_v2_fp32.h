@@ -36,7 +36,7 @@ private:
     LocalTensor<DataType> targetsLengthsTensor;
     TQue<QuePosition::VECIN, 1> targetsLengthsQue;
     TBuf<QuePosition::VECCALC> targetOffsetQue;
-    LocalTensor<DataType> targetOffsetTensor;
+    LocalTensor<ThreadType> targetOffsetTensor;
     TPipe* pipe;
 };
 
@@ -50,16 +50,17 @@ __aicore__ inline void CTCLossV2FP32<T, DataType, ThreadType>::Init(
     ThreadType batchSize = this->tdPtr->batchSize;
     pipe = inputPipe;
     uint32_t bsAlign = ops::CeilAlign(static_cast<int64_t>(batchSize * sizeof(DataType)), int64_t(BSALIGNSIZE));
+    uint32_t offsetAlign = ops::CeilAlign(static_cast<int64_t>(batchSize * sizeof(ThreadType)), int64_t(BSALIGNSIZE));
     pipe->InitBuffer(targetsLengthsQue, 1, bsAlign);
     targetsLengthsTensor = targetsLengthsQue.AllocTensor<DataType>();
     DataCopyPadExtParams<DataType> padParams = {false, 0, 0, 0};
     DataCopyExtParams copyParams = {1, static_cast<uint32_t>(batchSize * sizeof(DataType)), 0, 0, 0};
     DataCopyPad(targetsLengthsTensor, this->targetLengthsGm, copyParams, padParams);
     this->MTE2ToSSync();
-    pipe->InitBuffer(targetOffsetQue, bsAlign);
-    targetOffsetTensor = targetOffsetQue.AllocTensor<DataType>();
+    pipe->InitBuffer(targetOffsetQue, offsetAlign);
+    targetOffsetTensor = targetOffsetQue.AllocTensor<ThreadType>();
     targetOffsetTensor.SetValue(0, 0);
-    DataType offset = 0;
+    ThreadType offset = 0;
     DataType targetsDim = this->tdPtr->targetsDim;
     if (targetsDim == 1) {
         for (int32_t b = 0; b < batchSize - 1; b++) {
@@ -71,24 +72,24 @@ __aicore__ inline void CTCLossV2FP32<T, DataType, ThreadType>::Init(
 
 template <typename DataType>
 __simt_callee__ __aicore__ inline DataType GetTargetPrime(__gm__ DataType* target, int64_t offset, int64_t stride,
-                                                          int32_t idx, int64_t blank)
+                                                          int64_t idx, int64_t blank)
 {
     return ((idx & 1) == 0) ? blank : target[offset + stride * (idx >> 1)];
 }
 
-template <typename DataType>
-__simt_callee__ __aicore__ inline DataType ProcessTgBatchOffsets(__ubuf__ DataType* tensor, int64_t targetsDim,
-                                                                 int64_t tgBatchStride, int32_t idx)
+template <typename ThreadType>
+__simt_callee__ __aicore__ inline ThreadType ProcessTgBatchOffsets(__ubuf__ ThreadType* tensor, int64_t targetsDim,
+                                                                   int64_t tgBatchStride, int64_t idx)
 {
     return (targetsDim == 1) ? tensor[idx] : (tgBatchStride * idx);
 }
 
 template <typename T, typename DataType, typename ThreadType>
 __simt_callee__ __aicore__ __attribute__((always_inline)) inline void CalcLogAlpha(
-    int32_t batchSize, int32_t laInputStride, ThreadType laBatchStride, ThreadType lpBatchStride,
-    int32_t maxInputLength, ThreadType lpInputStride, int32_t targetsDim, int32_t tgBatchStride, int32_t blank,
+    ThreadType batchSize, ThreadType laInputStride, ThreadType laBatchStride, ThreadType lpBatchStride,
+    ThreadType maxInputLength, ThreadType lpInputStride, int32_t targetsDim, ThreadType tgBatchStride, int32_t blank,
     int32_t tgTargetStride, __gm__ T* logProbsGm, __gm__ DataType* targetsGm, __gm__ DataType* inputLengthsGm,
-    __gm__ DataType* targetLengthsGm, __gm__ T* negLogLikelihoodGm, __gm__ T* logAlphaGm, __ubuf__ DataType* tensor)
+    __gm__ DataType* targetLengthsGm, __gm__ T* negLogLikelihoodGm, __gm__ T* logAlphaGm, __ubuf__ ThreadType* tensor)
 {
     int32_t threadIdy = threadIdx.y;
     int32_t thread_idx = threadIdx.x;
@@ -96,12 +97,12 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline void CalcLogAlp
     int32_t blockDimy = blockDim.y;
     int32_t blkIdx = blockIdx.x;
     int32_t blockNum = gridDim.x;
-    for (int32_t b = threadIdy + blkIdx * blockDimy; b < batchSize; b += blockNum * blockDimy) {
+    for (ThreadType b = threadIdy + blkIdx * blockDimy; b < batchSize; b += blockNum * blockDimy) {
         ThreadType inputLength = inputLengthsGm[b];
         ThreadType targetLength = targetLengthsGm[b];
         ThreadType lpBatchOffset = b * lpBatchStride;
         ThreadType laBatchOffset = b * laBatchStride;
-        ThreadType tgBatchOffset = ProcessTgBatchOffsets<DataType>(tensor, targetsDim, tgBatchStride, b);
+        ThreadType tgBatchOffset = ProcessTgBatchOffsets<ThreadType>(tensor, targetsDim, tgBatchStride, b);
 
         if (inputLength == 0) {
             if (thread_idx == 0) {
@@ -110,8 +111,8 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline void CalcLogAlp
             }
             continue;
         }
-        for (int32_t block_s = 0; block_s < laInputStride; block_s += blockDimx) {
-            int32_t s = thread_idx + block_s;
+        for (ThreadType block_s = 0; block_s < laInputStride; block_s += blockDimx) {
+            ThreadType s = thread_idx + block_s;
             float la = 0;
             if (s == 0) {
                 la = logProbsGm[lpBatchOffset + blank];
@@ -128,8 +129,8 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline void CalcLogAlp
             }
         }
 
-        for (int32_t block_s = 0; block_s < laInputStride; block_s += blockDimx) {
-            int32_t s = thread_idx + block_s;
+        for (ThreadType block_s = 0; block_s < laInputStride; block_s += blockDimx) {
+            ThreadType s = thread_idx + block_s;
             int32_t currentChar;
             bool haveThree;
             if (s < 2 * targetLength + 1 && targetLength > 0) {
@@ -140,7 +141,7 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline void CalcLogAlp
                 currentChar = blank;
                 haveThree = false;
             }
-            for (int32_t t = 1; t < maxInputLength; t++) {
+            for (ThreadType t = 1; t < maxInputLength; t++) {
                 asc_syncthreads();
                 if ((t < inputLength) && (s < 2 * targetLength + 1)) {
                     float x = logProbsGm[lpBatchOffset + t * lpInputStride + currentChar];
@@ -177,11 +178,12 @@ __simt_callee__ __aicore__ __attribute__((always_inline)) inline void CalcLogAlp
 
 template <typename T, typename DataType, typename ThreadType>
 __simt_vf__ LAUNCH_BOUND(THREAD_NUM_1024) __aicore__
-    void SimtComputeINT32(int32_t batchSize, int32_t laInputStride, ThreadType laBatchStride, ThreadType lpBatchStride,
-                          int32_t maxInputLength, ThreadType lpInputStride, int32_t targetsDim, int32_t tgBatchStride,
-                          int32_t blank, int32_t tgTargetStride, __gm__ T* logProbsGm, __gm__ DataType* targetsGm,
-                          __gm__ DataType* inputLengthsGm, __gm__ DataType* targetLengthsGm,
-                          __gm__ T* negLogLikelihoodGm, __gm__ T* logAlphaGm, __ubuf__ DataType* tensor)
+    void SimtComputeINT32(ThreadType batchSize, ThreadType laInputStride, ThreadType laBatchStride,
+                          ThreadType lpBatchStride, ThreadType maxInputLength, ThreadType lpInputStride,
+                          int32_t targetsDim, ThreadType tgBatchStride, int32_t blank, int32_t tgTargetStride,
+                          __gm__ T* logProbsGm, __gm__ DataType* targetsGm, __gm__ DataType* inputLengthsGm,
+                          __gm__ DataType* targetLengthsGm, __gm__ T* negLogLikelihoodGm, __gm__ T* logAlphaGm,
+                          __ubuf__ ThreadType* tensor)
 {
     CalcLogAlpha<T, DataType, ThreadType>(batchSize, laInputStride, laBatchStride, lpBatchStride, maxInputLength,
                                           lpInputStride, targetsDim, tgBatchStride, blank, tgTargetStride, logProbsGm,
@@ -191,11 +193,11 @@ __simt_vf__ LAUNCH_BOUND(THREAD_NUM_1024) __aicore__
 
 template <typename T, typename DataType, typename ThreadType>
 __simt_vf__ LAUNCH_BOUND(THREAD_NUM_512) __aicore__
-    void SimtCompute(int32_t batchSize, int32_t laInputStride, ThreadType laBatchStride, ThreadType lpBatchStride,
-                     int32_t maxInputLength, ThreadType lpInputStride, int32_t targetsDim, int32_t tgBatchStride,
+    void SimtCompute(ThreadType batchSize, ThreadType laInputStride, ThreadType laBatchStride, ThreadType lpBatchStride,
+                     ThreadType maxInputLength, ThreadType lpInputStride, int32_t targetsDim, ThreadType tgBatchStride,
                      int32_t blank, int32_t tgTargetStride, __gm__ T* logProbsGm, __gm__ DataType* targetsGm,
                      __gm__ DataType* inputLengthsGm, __gm__ DataType* targetLengthsGm, __gm__ T* negLogLikelihoodGm,
-                     __gm__ T* logAlphaGm, __ubuf__ DataType* tensor)
+                     __gm__ T* logAlphaGm, __ubuf__ ThreadType* tensor)
 {
     CalcLogAlpha<T, DataType, ThreadType>(batchSize, laInputStride, laBatchStride, lpBatchStride, maxInputLength,
                                           lpInputStride, targetsDim, tgBatchStride, blank, tgTargetStride, logProbsGm,
@@ -206,19 +208,19 @@ __simt_vf__ LAUNCH_BOUND(THREAD_NUM_512) __aicore__
 template <typename T, typename DataType, typename ThreadType>
 __aicore__ inline void CTCLossV2FP32<T, DataType, ThreadType>::Process()
 {
-    int32_t maxInputLength = this->tdPtr->maxInputLength;
+    ThreadType maxInputLength = this->tdPtr->maxInputLength;
     int32_t maxTargetLength = this->tdPtr->maxTargetLength;
     ThreadType lpInputStride = this->tdPtr->lpInputStride;
     ThreadType lpBatchStride = this->tdPtr->lpBatchStride;
     ThreadType laBatchStride = this->tdPtr->laBatchStride;
-    int32_t laInputStride = this->tdPtr->laInputStride;
+    ThreadType laInputStride = this->tdPtr->laInputStride;
     int32_t tgTargetStride = this->tdPtr->tgTargetStride;
-    int32_t batchSize = this->tdPtr->batchSize;
+    ThreadType batchSize = this->tdPtr->batchSize;
     int32_t blank = this->tdPtr->blank;
     int32_t blockDimX = this->tdPtr->blockDimX;
     int32_t blockDimY = this->tdPtr->blockDimY;
     int32_t targetsDim = this->tdPtr->targetsDim;
-    int32_t tgBatchStride = this->tdPtr->tgBatchStride;
+    ThreadType tgBatchStride = this->tdPtr->tgBatchStride;
     int32_t gridY = this->tdPtr->gridY;
 
     if constexpr (sizeof(ThreadType) == sizeof(int32_t)) {
@@ -229,7 +231,7 @@ __aicore__ inline void CTCLossV2FP32<T, DataType, ThreadType>::Process()
             (__gm__ DataType*)(this->inputLengthsGm.GetPhyAddr()),
             (__gm__ DataType*)(this->targetLengthsGm.GetPhyAddr()),
             (__gm__ T*)(this->negLogLikelihoodDataGm.GetPhyAddr()), (__gm__ T*)(this->logAlphaDataGm.GetPhyAddr()),
-            (__ubuf__ DataType*)(targetOffsetTensor.GetPhyAddr()));
+            (__ubuf__ ThreadType*)(targetOffsetTensor.GetPhyAddr()));
     }
     if constexpr (sizeof(ThreadType) == sizeof(int64_t)) {
         asc_vf_call<SimtCompute<T, DataType, ThreadType>>(
@@ -239,7 +241,7 @@ __aicore__ inline void CTCLossV2FP32<T, DataType, ThreadType>::Process()
             (__gm__ DataType*)(this->inputLengthsGm.GetPhyAddr()),
             (__gm__ DataType*)(this->targetLengthsGm.GetPhyAddr()),
             (__gm__ T*)(this->negLogLikelihoodDataGm.GetPhyAddr()), (__gm__ T*)(this->logAlphaDataGm.GetPhyAddr()),
-            (__ubuf__ DataType*)(targetOffsetTensor.GetPhyAddr()));
+            (__ubuf__ ThreadType*)(targetOffsetTensor.GetPhyAddr()));
     }
 }
 } // namespace CTCLossV2

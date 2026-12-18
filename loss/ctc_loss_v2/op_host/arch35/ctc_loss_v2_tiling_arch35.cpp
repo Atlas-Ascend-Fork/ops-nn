@@ -104,12 +104,14 @@ inline static bool IsInputeLengthValid(const gert::Tensor* inputLengths, int64_t
 }
 
 inline static bool IsLargeSize(int64_t logProbsDimSize0, int64_t logProbsDimSize1, int64_t logProbsDimSize2,
-                               int64_t maxTargetLength)
+                               int64_t maxTargetLength, int64_t tgBatchStride)
 {
     return (logProbsDimSize0 > INT32_MAX) || (logProbsDimSize1 > INT32_MAX) || (logProbsDimSize2 > INT32_MAX) ||
            (maxTargetLength > INT32_MAX) || (logProbsDimSize0 * logProbsDimSize1 > INT32_MAX) ||
            (logProbsDimSize0 * logProbsDimSize1 * logProbsDimSize2 > INT32_MAX) ||
-           (logProbsDimSize0 * logProbsDimSize1 * (DIM2 * maxTargetLength + DIM1) > INT32_MAX);
+           (logProbsDimSize0 * logProbsDimSize1 * (DIM2 * maxTargetLength + DIM1) > INT32_MAX) ||
+           (DIM2 * maxTargetLength + DIM1 > static_cast<size_t>(INT32_MAX - THREAD_NUM_1024)) ||
+           (logProbsDimSize1 * tgBatchStride > INT32_MAX);
 }
 
 ge::graphStatus Tiling4CTCLossV2ForAscendC(gert::TilingContext* context)
@@ -182,6 +184,15 @@ ge::graphStatus Tiling4CTCLossV2ForAscendC(gert::TilingContext* context)
     }
     tilingData.set_maxTargetLength(maxTargetLength);
 
+    constexpr int64_t maxTargetLengthLimit = (static_cast<int64_t>(INT64_MAX) - 1) / 2;
+    OP_CHECK_IF(maxTargetLength > maxTargetLengthLimit,
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    nodeName, "log_probs, target_lengths", Shape2String(logProbs->GetOriginShape()).c_str(),
+                    ("2 * max(target_lengths) + 1 must not exceed INT64_MAX, got max(target_lengths) = " +
+                     std::to_string(maxTargetLength))
+                        .c_str()),
+                return ge::GRAPH_FAILED);
+
     // set targetDim、tgBatchStride
     int64_t targetsDim = 0;
     int64_t tgBatchStride = 0;
@@ -242,7 +253,7 @@ ge::graphStatus Tiling4CTCLossV2ForAscendC(gert::TilingContext* context)
         EXTRA_WORKSPACE_SIZE = Ops::Base::CeilAlign(
             (DIM2 * maxTargetLength + 1) * FLOAT32_SIZE * batchSize * logProbsDimSize0, BLOCK);
     }
-    if (!IsLargeSize(logProbsDimSize0, logProbsDimSize1, logProbsDimSize2, maxTargetLength)) {
+    if (!IsLargeSize(logProbsDimSize0, logProbsDimSize1, logProbsDimSize2, maxTargetLength, tgBatchStride)) {
         MAX_THREAD = THREAD_NUM_1024;
         threadTypeInt32 = CTC_LOSS_V2_TPL_KEY_TRUE;
     }

@@ -43,15 +43,18 @@ differentiable with respect to each input node.
 
 *@par Attributes:
 *@li blank: An optional Int. Blank label. Default 0.
-*@li reduction: An optional String. Specifies the reduction to apply to the output: 'none' | 'mean' | 'sum'. Default:
-'mean'.
-*@li zero_infinity: An optional Bool. Whether to zero infinite losses and the associated gradients. Default: false.
+*@li reduction: An optional String, 'none' | 'mean' | 'sum'. Default: 'mean'. The current implementation does not read
+* this attribute and always returns per-sample losses of shape (N).
+*@li zero_infinity: An optional Bool. Whether to zero infinite losses and the associated gradients. Default: false. On
+* Atlas A3, Ascend 950PR/950DT and Ascend 960DT, the current implementation does not read this attribute and infinite
+* losses are not zeroed.
 
 * @par Third-party framework compatibility:
 * Compatible with Pytorch CTCLoss operator.
 
 *@attention Constraints:
-* The limit of Label’s length is 1K.
+ * On Atlas A2 and Atlas A3, when log_probs is FLOAT16 or BFLOAT16, N must not exceed 8180, C must not exceed 200000,
+ * and max(target_lengths) must not exceed 999.
 */
 REG_OP(CTCLossV2)
     .INPUT(log_probs, TensorType({DT_FLOAT16, DT_BF16, DT_FLOAT, DT_DOUBLE}))

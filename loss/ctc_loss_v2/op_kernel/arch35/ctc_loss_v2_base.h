@@ -28,6 +28,7 @@ using namespace AscendC;
 namespace CTCLossV2 {
 constexpr int64_t THREAD_NUM_1024 = 1024;
 constexpr int64_t THREAD_NUM_512 = 512;
+constexpr int64_t INIT_OUTPUT_MAX_COUNT = int64_t(1) << 30;
 constexpr float neginf = -INFINITY;
 template <typename T, typename DataType, typename ThreadType>
 class CTCLossV2Base {
@@ -44,17 +45,18 @@ public:
         targetLengthsGm.SetGlobalBuffer((__gm__ DataType*)(target_lengths));
         negLogLikelihoodDataGm.SetGlobalBuffer((__gm__ T*)(neg_log_likelihood));
         logAlphaDataGm.SetGlobalBuffer((__gm__ T*)(log_alpha));
-        DataType batchSize = tdPtr->batchSize;
-        DataType laBatchStride = tdPtr->laBatchStride;
-        DataType laInputStride = tdPtr->laInputStride;
-        DataType laGmSize = batchSize * laBatchStride;
+        int64_t laGmSize = static_cast<int64_t>(tdPtr->batchSize) * tdPtr->laBatchStride;
         uint32_t blkIdx = GetBlockIdx();
         uint32_t blkNum = GetBlockNum();
-        uint32_t singleCoreSize = (blkNum == 0) ? 0 : (laGmSize + blkNum - 1) / blkNum;
-        int64_t tailSize = laGmSize - blkIdx * singleCoreSize;
-        if (tailSize > 0) {
-            int64_t singleCoreSz = tailSize < singleCoreSize ? tailSize : singleCoreSize;
-            InitOutput<T>(logAlphaDataGm[blkIdx * singleCoreSize], singleCoreSz, neginf);
+        int64_t singleCoreSize = (blkNum == 0) ? 0 : (laGmSize + blkNum - 1) / blkNum;
+        int64_t start = static_cast<int64_t>(blkIdx) * singleCoreSize;
+        int64_t tailSize = laGmSize - start;
+        int64_t initSize = tailSize < singleCoreSize ? tailSize : singleCoreSize;
+        while (initSize > 0) {
+            int64_t curSize = initSize < INIT_OUTPUT_MAX_COUNT ? initSize : INIT_OUTPUT_MAX_COUNT;
+            InitOutput<T>(logAlphaDataGm[static_cast<uint64_t>(start)], static_cast<uint32_t>(curSize), neginf);
+            start += curSize;
+            initSize -= curSize;
         }
         SyncAll();
     };
