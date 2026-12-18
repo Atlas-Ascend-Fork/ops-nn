@@ -543,7 +543,8 @@ void ScatterUpdateTiling::CalcMask()
     colTotalNum_ = updateShape_[1];
     normBlockRowNum_ = Ops::Base::CeilDiv(rowTotalNum_, totalCoreNum_);
     usedCoreNum_ = Ops::Base::CeilDiv(rowTotalNum_, normBlockRowNum_);
-    if ((varShape_[0] * sizeof(uint8_t) < static_cast<uint64_t>(UB_SIZE_SCALE * static_cast<float>(ubSize_))) &&
+    if ((isUpdateScalar_ == 0) &&
+        (varShape_[0] * sizeof(uint8_t) < static_cast<uint64_t>(UB_SIZE_SCALE * static_cast<float>(ubSize_))) &&
         (indicesSize_ > usedCoreNum_ * CORE_NUM_SCALE) && (indicesSize_ > INDICES_SCALE * varShape_[0]) && !isSimt_) {
         isMask_ = 1UL;
     }
@@ -855,6 +856,7 @@ ge::graphStatus ScatterUpdateTiling::DoOpTiling()
     if (isPcieThrough_) {
         isSimt_ = false;
         isSort_ = 0;
+        isMask_ = 0;
     }
 
     if (!isSimt_) {
@@ -1002,7 +1004,9 @@ void ScatterUpdateTiling::ClacSimdTilingParamNonSort(uint64_t existNodeSize, int
     uint64_t coreRows = coreTypeIndex / CORE_COL_TYPE_SIZE == 0 ? (normBlockRowNum_ + MORE_THAN_NORM_PROCESS) :
                                                                   normBlockRowNum_;
     uint64_t colProcessAlign = Ops::Base::CeilAlign(coreCols * varTypeSize_, UB_AGLIN_VALUE);
-    int32_t coreNeedSplitCol = coreCols * varTypeSize_ + UB_AGLIN_VALUE > existNodeSize ? CORE_NEED_SPLIT_COL : 0;
+    int32_t coreNeedSplitCol = colProcessAlign + indicesDtypeSize_ + UB_AGLIN_VALUE > existNodeSize ?
+                                   CORE_NEED_SPLIT_COL :
+                                   0;
     if (coreNeedSplitCol) {
         coreNeedSplitRow_[coreTypeIndex] = true;
         simdProcessColPerUb_[coreTypeIndex] = ((existNodeSize - SPLIT_ROW_INDICES_NUM * indicesDtypeSize_) /
