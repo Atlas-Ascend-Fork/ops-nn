@@ -128,13 +128,6 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& 
                                               Ops::Base::ToString(desc->GetDataType()).c_str(),
                                               Ops::Base::ToString(dataType).c_str()),
                     return ge::GRAPH_FAILED);
-        OP_CHECK_IF(desc->GetOriginFormat() != ge::FORMAT_ND || desc->GetStorageFormat() != ge::FORMAT_ND,
-                    OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(context->GetNodeName(), INPUT_NAMES[i],
-                                                            (Ops::Base::ToString(desc->GetOriginFormat()) + "/" +
-                                                             Ops::Base::ToString(desc->GetStorageFormat()))
-                                                                .c_str(),
-                                                            "Origin and storage formats must both be ND"),
-                    return ge::GRAPH_FAILED);
         OP_CHECK_IF(
             !IsValidShape(shape->GetOriginShape(), false) || !IsValidShape(shape->GetStorageShape(), false),
             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
@@ -160,13 +153,6 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& 
                 OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "output var",
                                           Ops::Base::ToString(outDesc->GetDataType()).c_str(),
                                           Ops::Base::ToString(dataType).c_str()),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(outDesc->GetOriginFormat() != ge::FORMAT_ND || outDesc->GetStorageFormat() != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(context->GetNodeName(), "output var",
-                                                        (Ops::Base::ToString(outDesc->GetOriginFormat()) + "/" +
-                                                         Ops::Base::ToString(outDesc->GetStorageFormat()))
-                                                            .c_str(),
-                                                        "Origin and storage formats must both be ND"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

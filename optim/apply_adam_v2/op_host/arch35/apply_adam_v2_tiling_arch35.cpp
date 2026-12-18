@@ -280,11 +280,6 @@ ge::graphStatus ApplyAdamV2Tiling::GetShapeInfo()
                                       Ops::Base::ToString(dtype).c_str());
             return ge::GRAPH_FAILED;
         }
-        if (desc->GetStorageFormat() != ge::FORMAT_ND) {
-            OP_LOGE_FOR_INVALID_FORMAT(opName, INPUT_NAMES[i], Ops::Base::ToString(desc->GetStorageFormat()).c_str(),
-                                       "ND");
-            return ge::GRAPH_FAILED;
-        }
         const auto& storage = shape->GetStorageShape();
         if (storage.GetDimNum() > MAX_DIM_NUM) {
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
@@ -340,11 +335,6 @@ ge::graphStatus ApplyAdamV2Tiling::GetShapeInfo()
         if (desc->GetDataType() != dtype) {
             OP_LOGE_FOR_INVALID_DTYPE(opName, outputName.c_str(), Ops::Base::ToString(desc->GetDataType()).c_str(),
                                       Ops::Base::ToString(dtype).c_str());
-            return ge::GRAPH_FAILED;
-        }
-        if (desc->GetStorageFormat() != ge::FORMAT_ND) {
-            OP_LOGE_FOR_INVALID_FORMAT(opName, outputName.c_str(),
-                                       Ops::Base::ToString(desc->GetStorageFormat()).c_str(), "ND");
             return ge::GRAPH_FAILED;
         }
         raw_output_shapes_.push_back(raw_input_shapes_[i]);

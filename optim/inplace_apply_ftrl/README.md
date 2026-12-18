@@ -142,7 +142,6 @@ $$
 - `lr`、`l1`、`l2`、`lr_power` 必须为 rank-0 标量（0-d Tensor；GE 会将 0-d Tensor 规范化为存储 shape {1}，因此显式 shape 为 {1} 的单元素 Tensor 同样被接受），数据类型与 `var` 一致。
 - 八个输入端口必须使用相同的数据类型，不支持混合 dtype，仅支持 bfloat16、float16、float32 三种组合。
 - 张量秩 rank ∈ [0, 8]。
-- 数据格式仅支持 ND（Tiling 阶段对全部输入与输出做格式校验，非 ND 将拒绝执行）。
 - `lr > 0`、`l1 ≥ 0`、`l2 ≥ 0`、`lr_power ≤ 0`。标量超参以 Tensor 输入、数据位于 device 侧，host 侧无法读取其数值，该值域约束由调用方保证，违反时计算结果未定义。
 - 内部计算固定使用 fp32，bfloat16 与 float16 输入会先提升为 fp32 计算再回写原 dtype。
 - `use_locking` 当前仅支持默认值 false，传入 true 时 Tiling 阶段报错。
