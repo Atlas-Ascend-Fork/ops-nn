@@ -9,10 +9,7 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------------------------------------
 
-CURRENT_DIR=$(
-    cd $(dirname ${BASH_SOURCE:-$0})
-    pwd
-)
+CURRENT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || exit 1
 
 if [ -n "$ASCEND_INSTALL_PATH" ]; then
     _ASCEND_INSTALL_PATH=$ASCEND_INSTALL_PATH
@@ -22,19 +19,19 @@ else
     _ASCEND_INSTALL_PATH="/usr/local/Ascend/cann"
 fi
 
-source $_ASCEND_INSTALL_PATH/set_env.sh
+source "$_ASCEND_INSTALL_PATH/set_env.sh"
 export DDK_PATH=$_ASCEND_INSTALL_PATH
 export NPU_HOST_LIB=$_ASCEND_INSTALL_PATH/$(arch)-$(uname -s | tr '[:upper:]' '[:lower:]')/devlib
 
 function main {
-    cd "$CURRENT_DIR" || return 1
+    cd -- "$CURRENT_DIR" || return 1
 
     # 1. 清除样例生成的输入输出文件
     rm ./input/*.bin
     rm ./output/*.bin
 
     # 2. 生成输入数据和真值数据
-    cd $CURRENT_DIR
+    cd -- "$CURRENT_DIR" || return 1
     python3 scripts/gen_data.py
     if [ $? -ne 0 ]; then
         echo "[ERROR]: Generate input data failed!"
@@ -43,7 +40,7 @@ function main {
     echo "[INFO]: Generate input data success!"
 
     # 3. 编译acl可执行文件
-    cd $CURRENT_DIR
+    cd -- "$CURRENT_DIR" || return 1
     rm -rf build
     mkdir -p build
     cd build
@@ -62,7 +59,7 @@ function main {
 
     # 4. 运行可执行文件
     export LD_LIBRARY_PATH=$_ASCEND_INSTALL_PATH/opp/vendors/custom_nn/op_api/lib:$LD_LIBRARY_PATH
-    cd $CURRENT_DIR/output
+    cd -- "$CURRENT_DIR/output" || return 1
     echo "[INFO]: Execute op!"
     file_path=output_msg.txt
     if ! (set -o pipefail; ./execute_weight_quant_batch_matmul_experiment_op | tee "$file_path"); then
@@ -72,14 +69,14 @@ function main {
     echo "[INFO]: Acl executable run success!"
 
     # 5. 比较真值文件
-    cd $CURRENT_DIR
+    cd -- "$CURRENT_DIR" || return 1
     python3 scripts/verify_result.py output/output_z.bin output/golden.bin
     if [ $? -ne 0 ]; then
         echo "[ERROR]: Verify result failed!"
         return 1
     fi
     # 6. 生成算子性能数据
-    cd $CURRENT_DIR/output
+    cd -- "$CURRENT_DIR/output" || return 1
     msprof --output=./msprof_result ./execute_weight_quant_batch_matmul_experiment_op
     if [ $? -ne 0 ]; then
         echo "[ERROR]: Msprof failed to collect the performance data of the acl execution program! please check your project!"
