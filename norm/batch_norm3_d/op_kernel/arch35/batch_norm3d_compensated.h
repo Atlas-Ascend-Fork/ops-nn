@@ -235,12 +235,26 @@ private:
         const uint32_t spatial = packedSpatial_ ? static_cast<uint32_t>(data_->r0) : 1;
         const uint32_t rowWidth = channelTiled_ ? channels_ * spatial : count;
         const uint32_t paddedWidth = (rowWidth + alignElements - 1) / alignElements * alignElements;
-        DataCopyExtParams copy{static_cast<uint16_t>(channelTiled_ ? count : 1),
-                               rowWidth * static_cast<uint32_t>(sizeof(T)),
-                               static_cast<uint32_t>(channelTiled_ ? (data_->a - channels_) * spatial * sizeof(T) : 0),
-                               channelTiled_ ? (stride_ * spatial - paddedWidth) / alignElements : 0, 0};
+        // srcStride is a uint32 byte field. Compute the inter-row gap in int64 first; when it
+        // overflows, fall back to per-row copies with int64 global offsets instead of wrapping.
+        const int64_t rowStepElems = channelTiled_ ? data_->a * spatial : 0;
+        const int64_t srcStrideElems = channelTiled_ ? (data_->a - channels_) * spatial : 0;
+        const int64_t srcStrideBytes = srcStrideElems * static_cast<int64_t>(sizeof(T));
+        const bool useStridedCopy = !channelTiled_ || (srcStrideBytes >= 0 && srcStrideBytes <= 0xFFFFFFFFLL);
+        const uint32_t ubRowStride = channelTiled_ ? stride_ * spatial : 0;
+        DataCopyExtParams copy{
+            static_cast<uint16_t>(useStridedCopy && channelTiled_ ? count : 1),
+            rowWidth * static_cast<uint32_t>(sizeof(T)), useStridedCopy ? static_cast<uint32_t>(srcStrideBytes) : 0,
+            useStridedCopy && channelTiled_ ? (stride_ * spatial - paddedWidth) / alignElements : 0, 0};
         DataCopyPadExtParams<T> pad{false, 0, 0, 0};
-        DataCopyPad(input, x_[index], copy, pad);
+        if (useStridedCopy) {
+            DataCopyPad(input, x_[index], copy, pad);
+        } else {
+            for (uint32_t k = 0; k < count; ++k) {
+                DataCopyExtParams rowCopy{1, rowWidth * static_cast<uint32_t>(sizeof(T)), 0, 0, 0};
+                DataCopyPad(input[k * ubRowStride], x_[index + static_cast<int64_t>(k) * rowStepElems], rowCopy, pad);
+            }
+        }
         input_.EnQue(input);
         input = input_.DeQue<T>();
         auto output = output_.AllocTensor<T>();
@@ -249,10 +263,17 @@ private:
         if (stage == 3) {
             output_.EnQue(output);
             output = output_.DeQue<T>();
-            const uint32_t ubGap = copy.dstStride;
-            copy.dstStride = copy.srcStride;
-            copy.srcStride = ubGap;
-            DataCopyPad(y_[index], output, copy);
+            if (useStridedCopy) {
+                const uint32_t ubGap = copy.dstStride;
+                copy.dstStride = copy.srcStride;
+                copy.srcStride = ubGap;
+                DataCopyPad(y_[index], output, copy);
+            } else {
+                for (uint32_t k = 0; k < count; ++k) {
+                    DataCopyExtParams rowCopy{1, rowWidth * static_cast<uint32_t>(sizeof(T)), 0, 0, 0};
+                    DataCopyPad(y_[index + static_cast<int64_t>(k) * rowStepElems], output[k * ubRowStride], rowCopy);
+                }
+            }
         }
         output_.FreeTensor(output);
     }

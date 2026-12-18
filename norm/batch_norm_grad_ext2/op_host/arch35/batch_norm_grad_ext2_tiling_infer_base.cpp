@@ -178,6 +178,7 @@ ge::graphStatus BatchNormGradExt2InferBase::CheckBigShapesFormatValid()
         return ge::GRAPH_FAILED;
     }
 
+    int64_t elementCount = 1;
     // 校验shape的dims相同
     for (int64_t i = 0; i < dyDimNum; i++) {
         if (xStorageShape.GetDim(i) != dyStorageShape.GetDim(i) ||
@@ -193,8 +194,19 @@ ge::graphStatus BatchNormGradExt2InferBase::CheckBigShapesFormatValid()
                                                   Ops::Base::ToString(dyStorageShape).c_str(), reasonMsg.c_str());
             return ge::GRAPH_FAILED;
         }
+        OP_CHECK_IF(__builtin_mul_overflow(elementCount, dyStorageShape.GetDim(i), &elementCount),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "y_backprop",
+                                                          Ops::Base::ToString(dyStorageShape).c_str(),
+                                                          "Element count exceeds the int64 range"),
+                    return ge::GRAPH_FAILED);
     }
 
+    const int64_t elementBytes = ge::GetSizeByDataType(dyDesc->GetDataType());
+    OP_CHECK_IF(elementBytes <= 0 || elementCount > INT64_MAX / elementBytes,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "y_backprop",
+                                                      Ops::Base::ToString(dyStorageShape).c_str(),
+                                                      "Tensor byte size exceeds the int64 address range"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

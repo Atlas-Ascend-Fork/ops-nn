@@ -73,7 +73,7 @@ private:
         uint32_t batchLen = parallelN;
         // 补偿求和的缩放指数按**整组** elemNum 定: 同一组的所有批次必须用同一个缩放,
         // 否则各批部分和不在同一量纲、不能直接相加。
-        int32_t sumScaleK = SumScaleExp(static_cast<uint32_t>(elemNum));
+        int32_t sumScaleK = SumScaleExp(static_cast<uint64_t>(elemNum));
         for (int64_t i = 0; i < welfordLoopCount; i++) {
             if (i == welfordLoopCount - 1) {
                 batchLen = welfordLoopTail;

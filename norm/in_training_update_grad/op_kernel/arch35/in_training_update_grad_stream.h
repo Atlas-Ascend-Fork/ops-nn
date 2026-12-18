@@ -123,14 +123,10 @@ private:
     {
         uint32_t g = task / dSplits_;
         uint32_t s = task - g * dSplits_;
-        uint32_t dStart = s * dPerSplit_;
-        if (dStart > numD_) {
-            dStart = numD_;
-        }
-        uint32_t dEnd = dStart + dPerSplit_;
-        if (dEnd > numD_) {
-            dEnd = numD_;
-        }
+        uint64_t dStart64 = static_cast<uint64_t>(s) * dPerSplit_;
+        uint32_t dStart = dStart64 > numD_ ? numD_ : static_cast<uint32_t>(dStart64);
+        uint64_t dEnd64 = static_cast<uint64_t>(dStart) + dPerSplit_;
+        uint32_t dEnd = dEnd64 > numD_ ? numD_ : static_cast<uint32_t>(dEnd64);
 
         uint32_t n = g / numC1_;
         uint32_t c1 = g - n * numC1_;

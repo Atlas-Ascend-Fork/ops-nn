@@ -466,10 +466,12 @@ __aicore__ inline float DfDivByCount(float hi, float lo, float n)
 /* 求和域的二次幂缩放指数: 需 2^k >= n 才能保证 Σ|x|/2^k <= max|x| 不溢出
    (bf16 的 max|x| 已贴近 fp32 上界, 是最坏情形)。实测对 fp16 数据零代价
    (逐样本命中率与不缩放完全相同), 故不分 dtype; 内核按 elemNum 自算, 无需 host 下发。 */
-__aicore__ inline int32_t SumScaleExp(uint32_t n)
+__aicore__ inline int32_t SumScaleExp(uint64_t n)
 {
     int32_t k = 0;
-    while ((1U << static_cast<uint32_t>(k)) < n) {
+    uint64_t pow2 = 1;
+    while (pow2 < n && k < 62) {
+        pow2 <<= 1;
         k++;
     }
     return k;
