@@ -429,3 +429,167 @@ TEST_F(MaxPoolGradWithArgmaxV3FusionPassTest, maxpoolgradwithargmax_v2_invalid_f
     EXPECT_EQ(pass.Run(graph, passContext), GRAPH_NOT_CHANGED);
     ExpectNodeTypeNotFound(graph, "MaxPoolGradWithArgmaxV3");
 }
+
+struct ArgmaxVersion {
+    const char* forward;
+    const char* backward;
+    std::vector<int64_t> window;
+};
+
+class MaxPoolGradArgmaxTypeTest : public MaxPoolGradWithArgmaxV3FusionPassTest,
+                                  public testing::WithParamInterface<ArgmaxVersion> {};
+
+INSTANTIATE_TEST_SUITE_P(PoolVersions, MaxPoolGradArgmaxTypeTest,
+                         testing::Values(ArgmaxVersion{"MaxPoolWithArgmaxV1", "MaxPoolGradWithArgmaxV1", {1, 2, 2, 1}},
+                                         ArgmaxVersion{
+                                             "MaxPoolWithArgmaxV2", "MaxPoolGradWithArgmaxV2", {1, 1, 2, 2}}));
+
+TEST_P(MaxPoolGradArgmaxTypeTest, casts_uint16_indices_and_preserves_signed_indices)
+{
+    for (auto inputType : {DT_UINT16, DT_INT32, DT_INT64}) {
+        for (auto attrType : {DT_INT32, DT_INT64}) {
+            auto builder = es::EsGraphBuilder("index_type");
+            auto x = builder.CreateInput(0, "x", DT_FLOAT, FORMAT_NCHW, {64, 32, 32, 32});
+            auto grad = builder.CreateInput(1, "grad", DT_FLOAT, FORMAT_NCHW, {64, 32, 16, 16});
+            auto indices = builder.CreateInput(2, "argmax", inputType, FORMAT_NCHW, {64, 32, 16, 16});
+            auto y = CreatePoolGradNode(builder, GetParam().backward, x, grad, indices, GetParam().window,
+                                        GetParam().window, {1, 0, 0, 1}, {1, 1, 1, 1});
+            int64_t attr = attrType;
+            ASSERT_EQ(y.GetProducer()->SetAttr("dtype", attr), GRAPH_SUCCESS);
+            std::shared_ptr<Graph> graph = builder.BuildAndReset({y});
+
+            CustomPassContext context;
+            MaxPoolGradWithArgmaxV3FusionPass pass;
+            ASSERT_EQ(pass.Run(graph, context), SUCCESS);
+            auto pool = FindNodeByType(graph, "MaxPoolGradWithArgmaxV3");
+            TensorDesc desc;
+            ASSERT_EQ(pool.GetInputDesc(2, desc), GRAPH_SUCCESS);
+            const auto expectedType = inputType == DT_UINT16 ? attrType : inputType;
+            EXPECT_EQ(desc.GetDataType(), expectedType);
+            int64_t dtype = DT_INT32; // The default attribute can be omitted.
+            (void)pool.GetAttr("dtype", dtype);
+            EXPECT_EQ(dtype, expectedType);
+            if (inputType != DT_UINT16) {
+                ExpectNodeTypeNotFound(graph, "Cast");
+                continue;
+            }
+            const auto peer = pool.GetInDataNodesAndPortIndexs(2);
+            ASSERT_NE(peer.first, nullptr);
+            AscendString type;
+            ASSERT_EQ(peer.first->GetType(type), GRAPH_SUCCESS);
+            EXPECT_EQ(type, "Cast");
+            ASSERT_EQ(peer.first->GetInputDesc(0, desc), GRAPH_SUCCESS);
+            EXPECT_EQ(desc.GetDataType(), DT_UINT16);
+            ASSERT_EQ(peer.first->GetOutputDesc(0, desc), GRAPH_SUCCESS);
+            EXPECT_EQ(desc.GetDataType(), attrType);
+        }
+    }
+}
+
+TEST_P(MaxPoolGradArgmaxTypeTest, preserves_uint16_shape_when_only_one_input_is_dynamic)
+{
+    const std::vector<int64_t> dynamicShape{64, 32, -1, -1};
+    const std::vector<int64_t> staticShape{64, 32, 16, 16};
+    for (bool dynamicIndices : {true, false}) {
+        const auto& indexShape = dynamicIndices ? dynamicShape : staticShape;
+        auto builder = es::EsGraphBuilder("mixed_shapes");
+        auto x = builder.CreateInput(0, "x", DT_FLOAT, FORMAT_NCHW, {64, 32, -1, -1});
+        auto grad = builder.CreateInput(1, "grad", DT_FLOAT, FORMAT_NCHW, dynamicIndices ? staticShape : dynamicShape);
+        auto indices = builder.CreateInput(2, "argmax", DT_UINT16, FORMAT_NCHW, indexShape);
+        auto y = CreatePoolGradNode(builder, GetParam().backward, x, grad, indices, GetParam().window,
+                                    GetParam().window, {1, 0, 0, 1}, {1, 1, 1, 1});
+        std::shared_ptr<Graph> graph = builder.BuildAndReset({y});
+        CustomPassContext context;
+        MaxPoolGradWithArgmaxV3FusionPass pass;
+        ASSERT_EQ(pass.Run(graph, context), SUCCESS);
+        auto cast = FindNodeByType(graph, "Cast");
+        TensorDesc desc;
+        ASSERT_EQ(cast.GetInputDesc(0, desc), GRAPH_SUCCESS);
+        EXPECT_EQ(desc.GetShape().GetDims(), indexShape);
+        EXPECT_EQ(desc.GetDataType(), DT_UINT16);
+        ASSERT_EQ(cast.GetOutputDesc(0, desc), GRAPH_SUCCESS);
+        EXPECT_EQ(desc.GetShape().GetDims(), indexShape);
+        EXPECT_EQ(desc.GetDataType(), DT_INT32);
+    }
+}
+
+TEST_P(MaxPoolGradArgmaxTypeTest, preserves_nd_indices_before_inference)
+{
+    for (auto inputType : {DT_UINT16, DT_INT32, DT_INT64}) {
+        for (auto gradFormat : {FORMAT_NCHW, FORMAT_ND}) {
+            auto builder = es::EsGraphBuilder("nd_indices");
+            auto x = builder.CreateInput(0, "x", DT_FLOAT, FORMAT_NCHW, {64, 32, 32, 32});
+            auto grad = builder.CreateInput(1, "grad", DT_FLOAT, gradFormat, {64, 32, 16, 16});
+            const std::vector<int64_t> shape{64, 32, -1, -1};
+            auto indices = builder.CreateInput(2, "argmax", inputType, FORMAT_ND, shape);
+            auto y = CreatePoolGradNode(builder, GetParam().backward, x, grad, indices, GetParam().window,
+                                        GetParam().window, {1, 0, 0, 1}, {1, 1, 1, 1});
+            std::shared_ptr<Graph> graph = builder.BuildAndReset({y});
+            CustomPassContext context;
+            MaxPoolGradWithArgmaxV3FusionPass pass;
+            ASSERT_EQ(pass.Run(graph, context), SUCCESS);
+            auto pool = FindNodeByType(graph, "MaxPoolGradWithArgmaxV3");
+            TensorDesc desc;
+            ASSERT_EQ(pool.GetInputDesc(2, desc), GRAPH_SUCCESS);
+            EXPECT_EQ(desc.GetFormat(), FORMAT_ND);
+            EXPECT_EQ(desc.GetShape().GetDims(), shape);
+            EXPECT_EQ(desc.GetDataType(), inputType == DT_UINT16 ? DT_INT32 : inputType);
+            if (inputType == DT_UINT16) {
+                auto cast = FindNodeByType(graph, "Cast");
+                ASSERT_EQ(cast.GetInputDesc(0, desc), GRAPH_SUCCESS);
+                EXPECT_EQ(desc.GetFormat(), FORMAT_ND);
+                EXPECT_EQ(desc.GetDataType(), DT_UINT16);
+            } else {
+                ExpectNodeTypeNotFound(graph, "Cast");
+            }
+        }
+    }
+}
+
+TEST_P(MaxPoolGradArgmaxTypeTest, rejects_unsupported_index_dtype)
+{
+    auto builder = es::EsGraphBuilder("invalid_indices");
+    auto x = builder.CreateInput(0, "x", DT_FLOAT, FORMAT_NCHW, {64, 32, 32, 32});
+    auto grad = builder.CreateInput(1, "grad", DT_FLOAT, FORMAT_NCHW, {64, 32, 16, 16});
+    auto indices = builder.CreateInput(2, "argmax", DT_FLOAT, FORMAT_ND, {64, 32, 16, 16});
+    auto y = CreatePoolGradNode(builder, GetParam().backward, x, grad, indices, GetParam().window, GetParam().window,
+                                {1, 0, 0, 1}, {1, 1, 1, 1});
+    std::shared_ptr<Graph> graph = builder.BuildAndReset({y});
+    CustomPassContext context;
+    MaxPoolGradWithArgmaxV3FusionPass pass;
+    EXPECT_EQ(pass.Run(graph, context), GRAPH_NOT_CHANGED);
+    ExpectNodeTypeNotFound(graph, "MaxPoolGradWithArgmaxV3");
+}
+
+TEST_P(MaxPoolGradArgmaxTypeTest, uses_forward_dtype_before_forward_fusion)
+{
+    auto builder = es::EsGraphBuilder("forward_argmax");
+    auto x = builder.CreateInput(0, "x", DT_FLOAT, FORMAT_NCHW, {64, 32, 32, 32});
+    auto grad = builder.CreateInput(1, "grad", DT_FLOAT, FORMAT_NCHW, {64, 32, 16, 16});
+    auto* graph = builder.GetCGraphBuilder()->GetGraph();
+    auto forward = es::CompliantNodeBuilder(graph)
+                       .OpType(GetParam().forward)
+                       .Name("forward")
+                       .IrDefInputs({{"x", es::CompliantNodeBuilder::kEsIrInputRequired, ""}})
+                       .IrDefOutputs({{"y", es::CompliantNodeBuilder::kEsIrOutputRequired, ""},
+                                      {"argmax", es::CompliantNodeBuilder::kEsIrOutputRequired, ""}})
+                       .IrDefAttrs({{"dtype", es::CompliantNodeBuilder::kEsAttrOptional, "VT_INT", AttrValue()}})
+                       .InstanceOutputDataType("argmax", DT_UINT16)
+                       .InstanceOutputFormat("argmax", FORMAT_NCHW)
+                       .InstanceOutputShape("argmax", {64, 32, 16, 16})
+                       .Build();
+    int64_t attr = DT_INT64;
+    ASSERT_EQ(forward.SetAttr("dtype", attr), GRAPH_SUCCESS);
+    ASSERT_EQ(es::AddEdgeAndUpdatePeerDesc(*graph, *x.GetProducer(), 0, forward, 0), GRAPH_SUCCESS);
+    auto indices = es::EsTensorHolder(builder.GetCGraphBuilder()->GetTensorHolderFromNode(forward, 1));
+    auto y = CreatePoolGradNode(builder, GetParam().backward, x, grad, indices, GetParam().window, GetParam().window,
+                                {1, 0, 0, 1}, {1, 1, 1, 1});
+    std::shared_ptr<Graph> result = builder.BuildAndReset({y});
+    CustomPassContext context;
+    MaxPoolGradWithArgmaxV3FusionPass pass;
+    ASSERT_EQ(pass.Run(result, context), SUCCESS);
+    ExpectNodeTypeNotFound(result, "Cast");
+    TensorDesc desc;
+    ASSERT_EQ(FindNodeByType(result, "MaxPoolGradWithArgmaxV3").GetInputDesc(2, desc), GRAPH_SUCCESS);
+    EXPECT_EQ(desc.GetDataType(), DT_INT64);
+}
