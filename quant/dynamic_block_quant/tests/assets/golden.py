@@ -201,7 +201,8 @@ def dynamic_block_quant_golden(
             out_f32 = x_f32 / scale_expanded
         max_norm = _get_dtype_range(dst_type_str)[1]
         np.clip(out_f32, a_min=-max_norm, a_max=max_norm, out=out_f32)
-        round_data = np.round(out_f32, 8)
+        # 不做十进制预舍入，避免商落在 x.5 舍入边界时被提前翻转
+        round_data = out_f32
         # NPU will cast NaN (with or without sign) to positive ZERO (sign is dropped)
         round_data = np.nan_to_num(round_data, nan=0.0, copy=False)
 
