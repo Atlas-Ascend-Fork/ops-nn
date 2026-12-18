@@ -16,7 +16,7 @@
 #include <array>
 #include <vector>
 #include "gtest/gtest.h"
-#include "batch_norm_v3_regbase_tiling.h"
+#include "batch_norm_v3_tiling_def.h"
 
 #ifdef __CCE_KT_TEST__
 #include "tikicpulib.h"
