@@ -181,7 +181,7 @@ bool QuantBatchMatmulV4ToV3FusionPass::MeetRequirements(const std::unique_ptr<Ma
     }
     auto x2Shape = x2Desc.GetOriginShape();
     if (IsArch31Platform()) {
-        OPS_LOG_D(QUANT_BATCH_MATMUL_V4_TO_V3_FUSION_PASS_NAME, "Arch31 no need fallback to V3.");
+        OPS_LOG_D(QUANT_BATCH_MATMUL_V4_TO_V3_FUSION_PASS_NAME, "Arch31 does not require a fallback to V3.");
         return false;
     }
     TensorDesc x1ScaleDesc;

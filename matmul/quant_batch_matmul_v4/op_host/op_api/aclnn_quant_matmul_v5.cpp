@@ -198,12 +198,14 @@ static inline bool CheckA8W4IntGroupSize(const aclTensor* x2Scale, int64_t group
 {
     if (x2Scale->GetViewShape().GetDimNum() == 1) {
         if (groupSize != 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "A8W4 [int8/4] perchannel only supports groupSize equal to 0.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "A8W4 [int8/4] perchannel only supports groupSize equal to 0. Actual groupSize: %ld.", groupSize);
             return false;
         }
     } else {
         if (groupSize != SUPPORTED_GROUP_SIZE_A8W4_INT) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "A8W4 [int8/4] pergroup only supports groupSize equal to 256.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "A8W4 [int8/4] pergroup only supports groupSize equal to 256. Actual groupSize: %ld.", groupSize);
             return false;
         }
     }
@@ -485,7 +487,8 @@ static bool CheckA8W4FloatDtype(const aclTensor* x2Scale, const aclTensor* bias,
     if (x2Scale->GetDataType() != out->GetDataType()) {
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
             kOpName, "x2Scale", op::ToString(x2Scale->GetDataType()).GetString(),
-            "x2Scale and output tensor must share the same dtype when using A8W4 T-CG quantization");
+            std::string("x2Scale and output tensor must share the same dtype when using A8W4 T-CG quantization. ") +
+                "Actual out dtype: " + op::ToString(out->GetDataType()).GetString());
         return false;
     }
     if (!CheckType(yScale->GetDataType(), Y_SCALE_SUPPORT_LIST)) {
@@ -503,7 +506,9 @@ static bool CheckMxA8W4Dtype(const aclTensor* bias, const aclTensor* yScale, con
         if (bias->GetDataType() != out->GetDataType()) {
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                 kOpName, "bias", op::ToString(bias->GetDataType()).GetString(),
-                "When the quant mode is MxA8W4, the dtype of bias must be consistent with the dtype of out");
+                std::string("When the quant mode is MxA8W4, the dtype of bias must be consistent with "
+                            "the dtype of out.") +
+                    " Actual out dtype: " + op::ToString(out->GetDataType()).GetString());
             return false;
         }
     }

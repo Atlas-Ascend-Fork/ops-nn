@@ -59,7 +59,8 @@ bool QuantBatchMatmulV4X2PerGroupTiling::SetPlatformInfoForTiling()
     if (!compileInfoInit_) {
         InitCompileInfo();
     }
-    OP_LOGE_IF(compileInfo_.aicNum <= 0, false, inputParams_.opName, "aicNum <= 0");
+    OP_LOGE_IF(compileInfo_.aicNum <= 0, false, inputParams_.opName, "aicNum must be > 0, actual aicNum: %u",
+               compileInfo_.aicNum);
     aicoreParams_.aicNum = compileInfo_.aicNum;
     inputParams_.libApiWorkSpaceSize = compileInfo_.workspaceNum;
     aicoreParams_.ubSize = compileInfo_.ubSize;

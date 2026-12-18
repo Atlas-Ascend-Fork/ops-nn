@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <vector>
@@ -22,11 +23,67 @@
 #include "kernel_run_context_facker.h"
 #include "log/log.h"
 #include "ut_string_utils.h"
+#include "platform/platform_info.h"
 
 using namespace ut_str;
 
 namespace ge {
 namespace {
+// Run in a fresh process because IsArch31Platform caches the first platform lookup.
+void CheckArch31X2Rank()
+{
+    auto& manager = fe::PlatformInfoManager::Instance();
+    fe::OptionalInfo optional;
+    optional.soc_version = "quant_matmul_v4_arch31_infershape_ut";
+    fe::PlatformInfo platform;
+    platform.str_info.short_soc_version = "KirinX90";
+    manager.platform_info_map_.clear();
+    manager.platform_info_map_[optional.soc_version] = platform;
+    manager.SetOptionalCompilationInfo(optional);
+
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("QuantBatchMatmulV4");
+    if (opImpl == nullptr || opImpl->infer_shape == nullptr) {
+        std::exit(1);
+    }
+    for (const auto& dims : std::vector<std::vector<int64_t>>{{2, 1, 16, 64}, {2, 16, 64}, {1, 1, 1, 16, 64}}) {
+        gert::Shape x1 = ToShape({2, 128});
+        gert::Shape x2 = ToShape(dims);
+        auto holder = gert::InferShapeContextFaker()
+                          .NodeIoNum(2, 1)
+                          .IrInstanceNum({1, 1})
+                          .InputShapes({&x1, &x2})
+                          .NodeInputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_INT4, ge::FORMAT_FRACTAL_Z, ge::FORMAT_FRACTAL_Z)
+                          .Build();
+        auto* context = holder.GetContext<gert::InferShapeContext>();
+        auto* output = context->GetOutputShape(0);
+        if (output == nullptr) {
+            std::cerr << "Missing output shape in inference context" << std::endl;
+            std::exit(2);
+        }
+        *output = ToShape({7, 9});
+        const auto expectedStatus = dims.size() == 4U ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED;
+        const auto expectedOutput = dims.size() == 4U ? ToShape({2, 16}) : ToShape({7, 9});
+        const auto actualStatus = opImpl->infer_shape(context);
+        if (actualStatus != expectedStatus || *output != expectedOutput) {
+            std::cerr << "x2 rank=" << dims.size() << ", expected status=" << expectedStatus
+                      << ", actual status=" << actualStatus
+                      << ", expected output=" << Ops::Base::ToString(expectedOutput)
+                      << ", actual output=" << Ops::Base::ToString(*output) << std::endl;
+            std::exit(3);
+        }
+    }
+    std::exit(0);
+}
+
+TEST(QuantBatchMatmulV4InferShapeDeathTest, Arch31RejectsInvalidX2Rank)
+{
+    const auto savedStyle = ::testing::GTEST_FLAG(death_test_style);
+    ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+    EXPECT_EXIT(CheckArch31X2Rank(), ::testing::ExitedWithCode(0), "");
+    ::testing::GTEST_FLAG(death_test_style) = savedStyle;
+}
+
 struct Param {
     std::string caseType;
     std::string caseName;

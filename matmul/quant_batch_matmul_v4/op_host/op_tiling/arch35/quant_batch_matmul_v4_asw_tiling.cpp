@@ -236,7 +236,8 @@ bool AdaptiveSlidingWindowTilingV4::SetPlatformInfoForTiling()
             return false;
         }
     }
-    OP_LOGE_IF(compileInfoPtr_->aicNum <= 0, false, inputParams_.opName, "aicNum <= 0");
+    OP_LOGE_IF(compileInfoPtr_->aicNum <= 0, false, inputParams_.opName, "aicNum must be > 0, actual aicNum: %u",
+               compileInfoPtr_->aicNum);
     aicoreParams_.aicNum = compileInfoPtr_->aicNum;
     inputParams_.libApiWorkSpaceSize = compileInfoPtr_->workspaceNum;
     aicoreParams_.ubSize = compileInfoPtr_->ubSize;

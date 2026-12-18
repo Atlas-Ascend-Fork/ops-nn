@@ -113,18 +113,6 @@ bool AdaptiveSlidingWindowBasicTilingV4::CheckPertileDtype()
     auto outputDesc = context_->GetOutputDesc(0);
     inputParams_.cDtype = outputDesc != nullptr ? outputDesc->GetDataType() : ge::DT_BF16;
 
-    OP_TILING_CHECK(
-        !CheckDtype(),
-        OP_LOGE(inputParams_.opName,
-                "Per-tile dtype validation failed for x1=%s, x2=%s, x1Scale=%s, x2Scale=%s, bias=%s and output=%s.",
-                ge::TypeUtils::DataTypeToSerialString(inputParams_.aDtype).c_str(),
-                ge::TypeUtils::DataTypeToSerialString(inputParams_.bDtype).c_str(),
-                ge::TypeUtils::DataTypeToSerialString(inputParams_.perTokenScaleDtype).c_str(),
-                ge::TypeUtils::DataTypeToSerialString(inputParams_.scaleDtype).c_str(),
-                inputParams_.hasBias ? ge::TypeUtils::DataTypeToSerialString(inputParams_.biasDtype).c_str() : "none",
-                outputDesc != nullptr ? ge::TypeUtils::DataTypeToSerialString(inputParams_.cDtype).c_str() : "none"),
-        return false);
-
     bool isA8W8GBDtype = inputParams_.aDtype == ge::DT_INT8 && inputParams_.bDtype == ge::DT_INT8 &&
                          inputParams_.perTokenScaleDtype == ge::DT_FLOAT && inputParams_.scaleDtype == ge::DT_FLOAT &&
                          inputParams_.cDtype == ge::DT_BF16 &&

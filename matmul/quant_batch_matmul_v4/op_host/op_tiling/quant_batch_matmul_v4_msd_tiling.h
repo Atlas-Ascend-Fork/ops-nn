@@ -17,6 +17,7 @@
 #define QUANT_BATCH_MATMUL_V4_MSD_TILING_H
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "tiling/tiling_api.h"
@@ -60,9 +61,8 @@ protected:
     ge::graphStatus CheckContext() override;
     ge::graphStatus InstantiateTilingData();
     void PrintTilingData() const;
-    int64_t PrintTilingDataImpl() const;
-    void PrintMatmulTilingData() const;
-    int64_t PrintMatmulTilingDataImpl() const;
+    std::string FormatTilingData() const;
+    std::string FormatMatmulTilingData() const;
     bool AnalyzeAttrs() override;
     bool AnalyzeDtype() override;
     bool AnalyzeInputs() override;

@@ -321,7 +321,9 @@ ge::graphStatus QuantBatchMatmulV4PerblockTiling::SetBasicTilingValue()
     tilingData_->matmulTiling.dbL0A = DB_L0A;
     tilingData_->matmulTiling.dbL0B = DB_L0B;
 
-    OP_LOGE_IF(basicTiling_.baseN % ALIGN32 != 0, ge::GRAPH_FAILED, inputParams_.opName, "BaseN aligns with 32.");
+    OP_LOGE_IF(basicTiling_.baseN % ALIGN32 != 0, ge::GRAPH_FAILED, inputParams_.opName,
+               "baseN must be a multiple of %u, but got %llu.", ALIGN32,
+               static_cast<unsigned long long>(basicTiling_.baseN));
 
     QuantBatchMatmulV3BasicTiling::DoL2CacheTiling();
     if (basicTiling_.mTileCntl2 == 1 && basicTiling_.nTileCntl2 == 1) {
@@ -443,21 +445,10 @@ ge::graphStatus QuantBatchMatmulV4PerblockTiling::DoLibApiTiling()
 
 void QuantBatchMatmulV4PerblockTiling::PrintTilingData()
 {
-    OPS_LOG_D(inputParams_.opName, "%ld", PrintTilingDataImpl());
+    OPS_LOG_D(inputParams_.opName, "matmulTiling: %s", FormatMatmulTilingData().c_str());
 }
 
-int64_t QuantBatchMatmulV4PerblockTiling::PrintTilingDataImpl()
-{
-    PrintMatmulTilingData();
-    return 0;
-}
-
-void QuantBatchMatmulV4PerblockTiling::PrintMatmulTilingData()
-{
-    OPS_LOG_D(inputParams_.opName, "%ld", PrintMatmulTilingDataImpl());
-}
-
-int64_t QuantBatchMatmulV4PerblockTiling::PrintMatmulTilingDataImpl()
+std::string QuantBatchMatmulV4PerblockTiling::FormatMatmulTilingData() const
 {
     auto& matmulTiling = tilingData_->matmulTiling;
     std::stringstream ss;
@@ -475,8 +466,7 @@ int64_t QuantBatchMatmulV4PerblockTiling::PrintMatmulTilingDataImpl()
        << " usedUBSize: " << matmulTiling.shareUbSize << " batchM: " << matmulTiling.batchM
        << " singleBatchN: " << matmulTiling.singleBatchN << " usedCoreNum: " << matmulTiling.usedCoreNum
        << " batchN: " << matmulTiling.batchN << " singleBatchM: " << matmulTiling.singleBatchM;
-    OPS_LOG_D(inputParams_.opName, "matmulTiling: %s", ss.str().c_str());
-    return 0;
+    return ss.str();
 }
 
 bool QuantBatchMatmulV4PerblockTiling::IsCapable() { return true; }

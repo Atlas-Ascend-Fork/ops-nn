@@ -94,7 +94,7 @@ ge::graphStatus QuantBatchMatmulV4PergroupTiling::CalcDequantTiling(uint32_t bas
     uint32_t ubCalcM = elesize / (4 * ubCalcN + numGroupSizeK * groupSizeK);
     tilingData_.params.ubCalcN = ubCalcN;
     tilingData_.params.ubCalcM = ubCalcM;
-    OP_LOGD(inputParams_.opName, "UbTiling ubCalcM: %u,  ubCalcM: %u", ubCalcM, ubCalcN);
+    OP_LOGD(inputParams_.opName, "UbTiling ubCalcM: %u, ubCalcN: %u", ubCalcM, ubCalcN);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -200,8 +200,8 @@ bool QuantBatchMatmulV4PergroupTiling::AnalyzeAttrs()
     OP_TILING_CHECK(inputParams_.groupSizeK != 256,
                     VECTOR_INNER_ERR_REPORT_TILIING(
                         inputParams_.opName,
-                        "Group size only supports group k 256 on the A4W4 scenario, actual group sizeN is [%lu]",
-                        inputParams_.groupSize),
+                        "Group size only supports group k 256 on the A4W4 scenario, actual groupSizeK is [%lu]",
+                        inputParams_.groupSizeK),
                     return false);
     auto transposeX1 = attrs->GetAttrPointer<bool>(TRANSPOSE_X1_IDX);
     auto transposeX2 = attrs->GetAttrPointer<bool>(TRANSPOSE_X2_IDX);
@@ -385,18 +385,24 @@ bool QuantBatchMatmulV4PergroupTiling::AnalyzeInputs()
     int ALIGN1024 = 1024;
     int ALIGN256 = 256;
     OP_TILING_CHECK(inputParams_.kSize % ALIGN1024 != 0,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "k should align with 1024."), return false);
+                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "k must be an integer multiple of 1024, actual k: %lu",
+                                          inputParams_.kSize),
+                    return false);
     OP_TILING_CHECK(inputParams_.nSize % ALIGN256 != 0,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "n should align with 256."), return false);
+                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "n must be an integer multiple of 256, actual n: %lu",
+                                          inputParams_.nSize),
+                    return false);
 
     AnalyzeBatchInfo(context_->GetInputShape(0)->GetOriginShape(), context_->GetInputShape(1)->GetOriginShape());
     OP_TILING_CHECK(!InferOutBatchDim(x1Shape, x2Shape),
                     CUBE_INNER_ERR_REPORT(inputParams_.opName, "Batch dimension can not be broadcasted."),
                     return false);
-    OP_TILING_CHECK(
-        !CheckOutputShapeAvailable(),
-        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Multiple of output shape dims should be in boundary of INT64_MAX."),
-        return false);
+    OP_TILING_CHECK(!CheckOutputShapeAvailable(),
+                    CUBE_INNER_ERR_REPORT(
+                        inputParams_.opName,
+                        "Output requires M > 0, batchC > 0 and batchC * M * N <= %ld, got batchC=%lu, M=%lu, N=%lu.",
+                        static_cast<int64_t>(INT64_MAX), inputParams_.batchC, inputParams_.mSize, inputParams_.nSize),
+                    return false);
     OP_TILING_CHECK(!CheckInputsShape(x1ScaleShape, x2ScaleShape, x2OffsetShape),
                     OP_LOGE_WITHOUT_REPORT(inputParams_.opName, "There is at least one input with wrong dim."),
                     return false);

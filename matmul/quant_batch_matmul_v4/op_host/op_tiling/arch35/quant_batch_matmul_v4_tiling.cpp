@@ -714,10 +714,12 @@ bool QuantBatchMatmulV4TilingBase::AnalyzeShapeSize(const gert::StorageShape* x1
             inputParams_.nSize *= B4_IN_B32_NUMS;
         }
     }
-    OP_TILING_CHECK(inputParams_.kSize != kBSize,
-                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(inputParams_.opName, "x1, x2", "kSize mismatch",
-                                                           "The k dimension sizes of x1 and x2 must be equal"),
-                    return false);
+    OP_TILING_CHECK(
+        inputParams_.kSize != kBSize,
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(inputParams_.opName, "x1 K, x2 K",
+                                               std::to_string(inputParams_.kSize) + ", " + std::to_string(kBSize),
+                                               "The k dimension sizes of x1 and x2 must be equal"),
+        return false);
     return ValidateShapeDimensions();
 }
 
@@ -782,8 +784,9 @@ bool QuantBatchMatmulV4TilingBase::AnalyzeX2ScalePerGroupShape(const gert::Stora
 {
     OP_TILING_CHECK(inputParams_.kSize % inputParams_.groupSize != 0,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                        inputParams_.opName, "groupNum", std::to_string(inputParams_.kSize).c_str(),
-                        "The value of kSize must be an integer multiple of groupSize"),
+                        inputParams_.opName, "kSize", std::to_string(inputParams_.kSize).c_str(),
+                        "The value of kSize must be an integer multiple of groupSize, actual groupSize: " +
+                            std::to_string(inputParams_.groupSize)),
                     return false);
     uint64_t groupNum = ops::CeilDiv(inputParams_.kSize, inputParams_.groupSize);
     gert::Shape expectShape;
@@ -861,9 +864,9 @@ bool QuantBatchMatmulV4TilingBase::AnalyzeX2ScaleShape(const gert::StorageShape*
         inputParams_.antiQuantType = QuantType::PER_TENSOR;
     } else {
         OP_TILING_CHECK(x2ScaleShapeSize != inputParams_.nSize,
-                        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(inputParams_.opName, "x2Scale",
-                                                                  std::to_string(x2ScaleShapeSize).c_str(),
-                                                                  "The shape size of x2Scale must be equal to nSize"),
+                        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                            inputParams_.opName, "x2Scale", std::to_string(x2ScaleShapeSize).c_str(),
+                            "The shape size of x2Scale must be equal to nSize: " + std::to_string(inputParams_.nSize)),
                         return false);
         inputParams_.antiQuantType = QuantType::PER_CHANNEL;
     }
@@ -952,7 +955,8 @@ ge::graphStatus QuantBatchMatmulV4TilingBase::GetPlatformInfo()
     inputParams_.libApiWorkSpaceSize = compileInfoPtr->workspaceNum;
 
     OP_LOGI(inputParams_.opName,
-            "get platform: aivNum(%u) aicNum(%u) ubSize(%lu) l1Size(%lu) l0aSize(%lu) l0bSize(%lu) l0cSize(%lu)",
+            "get platform: aivNum(%u) aicNum(%u) ubSize(%lu bytes) l1Size(%lu bytes) "
+            "l0aSize(%lu bytes) l0bSize(%lu bytes) l0cSize(%lu bytes)",
             aivNum_, aicNum_, aicoreParams_.ubSize, aicoreParams_.l1Size, aicoreParams_.l0aSize, aicoreParams_.l0bSize,
             aicoreParams_.l0cSize);
 

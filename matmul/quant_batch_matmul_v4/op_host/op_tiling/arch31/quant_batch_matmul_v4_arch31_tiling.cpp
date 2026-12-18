@@ -24,6 +24,7 @@
 #include "platform/platform_infos_def.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "util/math_util.h"
+#include "util/shape_util.h"
 
 #include "../../../op_kernel/arch31/quant_batch_matmul_v4_tiling_data.h"
 #include "../../../op_kernel/arch31/quant_batch_matmul_v4_arch31_constants.h"
@@ -260,21 +261,34 @@ ge::graphStatus QuantBatchMatmulV4Arch31Tiling(gert::TilingContext* context)
                                                     static_cast<int32_t>(x1Desc->GetDataType())),
                     return ge::GRAPH_FAILED);
     OP_TILING_CHECK(x2Desc->GetDataType() != ge::DT_INT4 || !IsFractalZ(x2Desc),
-                    VECTOR_INNER_ERR_REPORT_TILIING(opName, "arch31 s8s4 requires x2 to be int4 FRACTAL_Z"),
+                    VECTOR_INNER_ERR_REPORT_TILIING(
+                        opName, "arch31 s8s4 requires x2 to be int4 FRACTAL_Z, got dtype %d, storage format %d",
+                        static_cast<int32_t>(x2Desc->GetDataType()), static_cast<int32_t>(x2Desc->GetStorageFormat())),
                     return ge::GRAPH_FAILED);
-    OP_TILING_CHECK(x1ScaleDesc->GetDataType() != ge::DT_FLOAT || !IsNd(x1ScaleDesc),
-                    VECTOR_INNER_ERR_REPORT_TILIING(opName, "arch31 s8s4 requires x1_scale to be float32 ND"),
-                    return ge::GRAPH_FAILED);
-    OP_TILING_CHECK(x2ScaleDesc->GetDataType() != ge::DT_UINT64 || !IsNd(x2ScaleDesc),
-                    VECTOR_INNER_ERR_REPORT_TILIING(opName, "arch31 s8s4 requires x2_scale to be uint64 ND"),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        x1ScaleDesc->GetDataType() != ge::DT_FLOAT || !IsNd(x1ScaleDesc),
+        VECTOR_INNER_ERR_REPORT_TILIING(
+            opName, "arch31 s8s4 requires x1_scale to be float32 ND, got dtype %d, storage format %d",
+            static_cast<int32_t>(x1ScaleDesc->GetDataType()), static_cast<int32_t>(x1ScaleDesc->GetStorageFormat())),
+        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        x2ScaleDesc->GetDataType() != ge::DT_UINT64 || !IsNd(x2ScaleDesc),
+        VECTOR_INNER_ERR_REPORT_TILIING(
+            opName, "arch31 s8s4 requires x2_scale to be uint64 ND, got dtype %d, storage format %d",
+            static_cast<int32_t>(x2ScaleDesc->GetDataType()), static_cast<int32_t>(x2ScaleDesc->GetStorageFormat())),
+        return ge::GRAPH_FAILED);
     OP_TILING_CHECK(yDesc->GetDataType() != ge::DT_FLOAT16 || !IsNd(yDesc),
-                    VECTOR_INNER_ERR_REPORT_TILIING(opName, "arch31 s8s4 requires y to be float16 ND"),
+                    VECTOR_INNER_ERR_REPORT_TILIING(
+                        opName, "arch31 s8s4 requires y to be float16 ND, got dtype %d, storage format %d",
+                        static_cast<int32_t>(yDesc->GetDataType()), static_cast<int32_t>(yDesc->GetStorageFormat())),
                     return ge::GRAPH_FAILED);
     const bool hasBias = (biasShape != nullptr) && (biasDesc != nullptr);
-    OP_TILING_CHECK(hasBias && (biasDesc->GetDataType() != ge::DT_FLOAT16 || !IsNd(biasDesc)),
-                    VECTOR_INNER_ERR_REPORT_TILIING(opName, "arch31 s8s4 requires bias to be float16 ND"),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        hasBias && (biasDesc->GetDataType() != ge::DT_FLOAT16 || !IsNd(biasDesc)),
+        VECTOR_INNER_ERR_REPORT_TILIING(
+            opName, "arch31 s8s4 requires bias to be float16 ND, got dtype %d, storage format %d",
+            static_cast<int32_t>(biasDesc->GetDataType()), static_cast<int32_t>(biasDesc->GetStorageFormat())),
+        return ge::GRAPH_FAILED);
     const bool* transposeX1Ptr = attrs->GetAttrPointer<bool>(ATTR_IDX_TRANSPOSE_X1);
     const int64_t* groupSizePtr = attrs->GetAttrPointer<int64_t>(ATTR_IDX_GROUP_SIZE);
     const bool transposeX1 = (transposeX1Ptr != nullptr) && (*transposeX1Ptr);
@@ -345,10 +359,13 @@ ge::graphStatus QuantBatchMatmulV4Arch31Tiling(gert::TilingContext* context)
 
     const int64_t groupNum = Ops::Base::CeilDiv(kFromX1, groupSize);
     const auto& x2ScaleDims = x2ScaleShape->GetStorageShape();
-    OP_TILING_CHECK(x2ScaleDims.GetDimNum() != 2U || x2ScaleDims.GetDim(0) != groupNum || x2ScaleDims.GetDim(1) != n,
-                    VECTOR_INNER_ERR_REPORT_TILIING(
-                        opName, "arch31 s8s4 requires x2_scale shape (ceil(K/gs), N) = (%ld, %ld)", groupNum, n),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        x2ScaleDims.GetDimNum() != 2U || x2ScaleDims.GetDim(0) != groupNum || x2ScaleDims.GetDim(1) != n,
+        VECTOR_INNER_ERR_REPORT_TILIING(opName,
+                                        "arch31 s8s4 requires x2_scale shape (ceil(K/gs), N) = (%ld, %ld), "
+                                        "got rank %zu, shape %s",
+                                        groupNum, n, x2ScaleDims.GetDimNum(), Ops::Base::ToString(x2ScaleDims).c_str()),
+        return ge::GRAPH_FAILED);
 
     if (hasBias) {
         OP_TILING_CHECK(
@@ -377,12 +394,16 @@ ge::graphStatus QuantBatchMatmulV4Arch31Tiling(gert::TilingContext* context)
         yN = yDims.GetDim(1);
     }
     OP_TILING_CHECK(yM != m || yN != n,
-                    VECTOR_INNER_ERR_REPORT_TILIING(opName, "arch31 s8s4 requires y shape (M,N)=(%ld,%ld)", m, n),
+                    VECTOR_INNER_ERR_REPORT_TILIING(
+                        opName, "arch31 s8s4 requires y shape (M,N)=(%ld,%ld), got yM=%ld, yN=%ld, rank %zu, shape %s",
+                        m, n, yM, yN, yDims.GetDimNum(), Ops::Base::ToString(yDims).c_str()),
                     return ge::GRAPH_FAILED);
-    OP_TILING_CHECK(m > std::numeric_limits<int32_t>::max() || n > std::numeric_limits<int32_t>::max() ||
-                        kFromX1 > std::numeric_limits<int32_t>::max(),
-                    VECTOR_INNER_ERR_REPORT_TILIING(opName, "arch31 s8s4 M/N/K exceed int32 range"),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        m > std::numeric_limits<int32_t>::max() || n > std::numeric_limits<int32_t>::max() ||
+            kFromX1 > std::numeric_limits<int32_t>::max(),
+        VECTOR_INNER_ERR_REPORT_TILIING(opName, "arch31 s8s4 M/N/K must not exceed %d, got M=%ld, N=%ld, K=%ld",
+                                        std::numeric_limits<int32_t>::max(), m, n, kFromX1),
+        return ge::GRAPH_FAILED);
 
     const PlatformCaps caps = QueryCaps(context);
     OP_TILING_CHECK(caps.ub <= 0 || caps.l1 <= 0 || caps.l0a <= 0 || caps.l0b <= 0 || caps.l0c <= 0,

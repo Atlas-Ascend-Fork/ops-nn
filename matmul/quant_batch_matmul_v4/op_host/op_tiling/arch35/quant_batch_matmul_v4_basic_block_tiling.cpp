@@ -594,7 +594,7 @@ bool QuantBatchMatmulV4BasicBlockTiling::ValidateTilingResult() const
 
     OP_TILING_CHECK(
         GetL1LoadSize(basicBlockParam_.basicBlock, basicBlockParam_.l1Param) > platformParam_.l1Size,
-        OP_LOGE(opName_, "The load size exceeds L1 buffer limit, load size: %ld, L1 buffer size: %ld",
+        OP_LOGE(opName_, "The load size exceeds L1 buffer limit, load size: %ld bytes, L1 buffer size: %ld bytes",
                 GetL1LoadSize(basicBlockParam_.basicBlock, basicBlockParam_.l1Param), platformParam_.l1Size),
         return false);
 
@@ -605,12 +605,12 @@ bool QuantBatchMatmulV4BasicBlockTiling::ValidateTilingResult() const
                                                 aByteSize_) *
                            BUFF_NUM_2;
 
-    OP_TILING_CHECK(
-        a2Size > platformParam_.l0aSize || b2Size > platformParam_.l0bSize || a2Size == 0 || b2Size == 0,
-        OP_LOGE(opName_,
-                "The load size may exceed L0 buffer limit, L0A load size: %ld, L0B load size: %ld, L0 buffer size: %ld",
-                a2Size, b2Size, platformParam_.l0aSize),
-        return false);
+    OP_TILING_CHECK(a2Size > platformParam_.l0aSize || b2Size > platformParam_.l0bSize || a2Size == 0 || b2Size == 0,
+                    OP_LOGE(opName_,
+                            "L0 load sizes must be nonzero and fit their buffers, L0A load size: %ld bytes, "
+                            "L0B load size: %ld bytes, L0A buffer size: %ld bytes, L0B buffer size: %ld bytes",
+                            a2Size, b2Size, platformParam_.l0aSize, platformParam_.l0bSize),
+                    return false);
 
     int64_t stepKMax = CeilDiv(basicBlockParam_.singleK, basicBlockParam_.basicBlock.baseK);
 

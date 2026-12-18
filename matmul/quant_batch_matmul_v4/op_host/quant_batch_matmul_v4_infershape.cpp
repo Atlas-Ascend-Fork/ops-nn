@@ -14,6 +14,7 @@
  */
 #include "common/op_host/matmul_common_infershape.h"
 #include "log/log.h"
+#include "util/shape_util.h"
 #include "runtime/infer_datatype_context.h"
 #include "platform/platform_info.h"
 
@@ -77,7 +78,10 @@ static ge::graphStatus InferShapeFracZ(gert::InferShapeContext* context, const g
                     x2Dims.GetDim(DIM_INDEX_2), x2Dims.GetDim(3)),
             return ge::GRAPH_FAILED);
     } else {
-        OP_LOGE(opName, "unknown shape");
+        OP_LOGE(opName,
+                "FRACTAL_Z infershape requires x2 rank 2 or 4 with shape (N,K) or [K/64,N/16,16,64], "
+                "got rank %zu, shape %s",
+                x2DimNum, Ops::Base::ToString(x2Dims).c_str());
         return ge::GRAPH_FAILED;
     }
     OP_CHECK_IF(kFromX1 != kFromX2,

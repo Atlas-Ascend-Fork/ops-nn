@@ -74,7 +74,12 @@ bool AdaptiveSlidingWindowWeightQuantMxCubeTiling::SetPlatformInfoForTiling()
     compileInfo_.npuArch = platform_ascendc::PlatformAscendC(platformInfo).GetCurNpuArch();
     OP_TILING_CHECK(compileInfo_.aicNum == 0 || compileInfo_.l1Size == 0 || compileInfo_.l2Size == 0 ||
                         compileInfo_.l0aSize == 0 || compileInfo_.l0bSize == 0 || compileInfo_.l0cSize == 0,
-                    OP_LOGE(inputParams_.opName, "Nonzero AIC, L1, L2 and L0 resources are required."), return false);
+                    OP_LOGE(inputParams_.opName,
+                            "Nonzero AIC, L1, L2 and L0 resources are required, got aicNum=%u, L1=%lu bytes, "
+                            "L2=%lu bytes, L0A=%lu bytes, L0B=%lu bytes, L0C=%lu bytes.",
+                            compileInfo_.aicNum, compileInfo_.l1Size, compileInfo_.l2Size, compileInfo_.l0aSize,
+                            compileInfo_.l0bSize, compileInfo_.l0cSize),
+                    return false);
     aicoreParams_.aicNum = compileInfo_.aicNum;
     aicoreParams_.ubSize = compileInfo_.ubSize;
     aicoreParams_.l1Size = compileInfo_.l1Size;

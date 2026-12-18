@@ -572,10 +572,11 @@ ge::graphStatus QuantBatchMatmulV4MsdTiling::DoLibApiTiling()
 
 void QuantBatchMatmulV4MsdTiling::PrintTilingData() const
 {
-    OPS_LOG_D(inputParams_.opName, "%ld", PrintTilingDataImpl());
+    OPS_LOG_D(inputParams_.opName, "api tiling: %s", FormatTilingData().c_str());
+    OPS_LOG_D(inputParams_.opName, "matmulTiling: %s", FormatMatmulTilingData().c_str());
 }
 
-int64_t QuantBatchMatmulV4MsdTiling::PrintTilingDataImpl() const
+std::string QuantBatchMatmulV4MsdTiling::FormatTilingData() const
 {
     std::stringstream ss;
     ss << " CoreNum: " << static_cast<int32_t>(tilingData_->coreNum) << " vBaseM: " << tilingData_->vBaseM
@@ -583,17 +584,10 @@ int64_t QuantBatchMatmulV4MsdTiling::PrintTilingDataImpl() const
        << " ubCalSize: " << tilingData_->ubCalSize << " mSize: " << tilingData_->mSize
        << " kSize: " << tilingData_->kSize << " nSize: " << tilingData_->nSize
        << " groupSize: " << tilingData_->groupSize;
-    OPS_LOG_D(inputParams_.opName, "api tiling: %s", ss.str().c_str());
-    PrintMatmulTilingData();
-    return 0;
+    return ss.str();
 }
 
-void QuantBatchMatmulV4MsdTiling::PrintMatmulTilingData() const
-{
-    OPS_LOG_D(inputParams_.opName, "%ld", PrintMatmulTilingDataImpl());
-}
-
-int64_t QuantBatchMatmulV4MsdTiling::PrintMatmulTilingDataImpl() const
+std::string QuantBatchMatmulV4MsdTiling::FormatMatmulTilingData() const
 {
     auto& matmulTiling = tilingData_->matmulTiling;
     std::stringstream ss;
@@ -611,8 +605,7 @@ int64_t QuantBatchMatmulV4MsdTiling::PrintMatmulTilingDataImpl() const
        << " usedUBSize: " << matmulTiling.shareUbSize << " batchM: " << matmulTiling.batchM
        << " batchN: " << matmulTiling.batchN << " singleBatchM: " << matmulTiling.singleBatchM
        << " singleBatchN: " << matmulTiling.singleBatchN;
-    OPS_LOG_D(inputParams_.opName, "matmulTiling: %s", ss.str().c_str());
-    return 0;
+    return ss.str();
 }
 
 bool QuantBatchMatmulV4MsdTiling::IsCapable() { return true; }

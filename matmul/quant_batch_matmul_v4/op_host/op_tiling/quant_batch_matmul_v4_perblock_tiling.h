@@ -17,10 +17,11 @@
 #define QUANT_BATCH_MATMUL_V4_PERBLOCK_TILING_H
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "op_host/tiling_templates_registry.h"
-#include "common/op_host/op_tiling/tiling_type_mm.h"
+#include "matmul/common/op_host/op_tiling/tiling_type_mm.h"
 #include "tiling/tiling_api.h"
 
 #include "quant_batch_matmul_v4_compile_info.h"
@@ -61,9 +62,7 @@ protected:
     ge::graphStatus CheckContext() override;
     ge::graphStatus InstantiateTilingData();
     void PrintTilingData();
-    int64_t PrintTilingDataImpl();
-    void PrintMatmulTilingData();
-    int64_t PrintMatmulTilingDataImpl();
+    std::string FormatMatmulTilingData() const;
     bool AnalyzeAttrs() override;
     bool AnalyzeDtype() override;
     bool AnalyzeInputs() override;

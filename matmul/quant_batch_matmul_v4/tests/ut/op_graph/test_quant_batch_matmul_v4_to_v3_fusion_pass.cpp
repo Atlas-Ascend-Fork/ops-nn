@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstddef>
@@ -22,6 +23,7 @@
 #include "common/inc/op_host/op_const_def_nn.h"
 #include "es_nn_ops.h"
 #include "ge/es_graph_builder.h"
+#include "platform/platform_info.h"
 #include "register/register_custom_pass.h"
 #include "../../../op_graph/fusion_pass/quant_batch_matmul_v4_to_v3_fusion_pass.h"
 #include "../../../../../tests/ut/common/ut_string_utils.h"
@@ -382,6 +384,47 @@ static std::string TestName(const testing::TestParamInfo<QuantBatchMatmulV4ToV3F
     return name;
 }
 } // namespace
+
+class QuantBatchMatmulV4Arch31Test : public testing::Test {
+protected:
+    void SetUp() override
+    {
+        fe::OptionalInfo optional{};
+        optional.soc_version = "KirinX90";
+        fe::PlatformInfo platform{};
+        platform.str_info.short_soc_version = optional.soc_version;
+        manager.platform_info_map_[optional.soc_version] = platform;
+        manager.SetOptionalCompilationInfo(optional);
+    }
+
+    void TearDown() override
+    {
+        manager.platform_info_map_.swap(savedPlatforms);
+        manager.SetOptionalCompilationInfo(savedOptional);
+    }
+
+private:
+    fe::PlatformInfoManager& manager = fe::PlatformInfoManager::Instance();
+    decltype(manager.platform_info_map_) savedPlatforms = manager.platform_info_map_;
+    fe::OptionalInfo savedOptional = manager.opti_compilation_info_;
+};
+
+TEST_F(QuantBatchMatmulV4Arch31Test, KeepsOtherwiseFusibleInt8Node)
+{
+    const auto params = GetParams();
+    const auto it = std::find_if(params.begin(), params.end(), [](const auto& param) {
+        return param.expectFusion && param.x1Dtype == DT_INT8 && param.x2Dtype == DT_INT8 && param.yDtype == DT_FLOAT16;
+    });
+    ASSERT_NE(it, params.end());
+    auto graph = BuildGraph(*it);
+    CustomPassContext passContext;
+    passContext.SetPassName(QUANT_BATCH_MATMUL_V4_TO_V3_FUSION_PASS_NAME);
+    ops::QuantBatchMatmulV4ToV3FusionPass pass;
+
+    EXPECT_EQ(pass.Run(graph, passContext), GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodes(graph, "QuantBatchMatmulV4"), 1);
+    EXPECT_EQ(CountNodes(graph, "QuantBatchMatmulV3"), 0);
+}
 
 class QuantBatchMatmulV4ToV3FusionPassTest : public testing::TestWithParam<QuantBatchMatmulV4ToV3FusionPassParam> {};
 
