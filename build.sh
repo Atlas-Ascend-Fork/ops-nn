@@ -681,7 +681,7 @@ set_ut_mode() {
 
 make_clean() {
   if [ -d "$BUILD_PATH" ]; then
-    cd $BUILD_PATH
+    cd -- "$BUILD_PATH"
     make clean
     print_success "make clean success!"
   fi
