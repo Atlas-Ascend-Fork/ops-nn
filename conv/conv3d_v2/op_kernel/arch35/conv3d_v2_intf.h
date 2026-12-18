@@ -56,8 +56,17 @@ struct Conv3dIntf {
     constexpr static bool hasNL1IterFlag = true;
     constexpr static bool hasML1IterFlag = true;
     constexpr static bool hasML0IterFlag = true;
+    // In bigKernel(kernel-split) cases, totalK is far beyond kL0, so K reduction must go
+    // through the multi-K ReduceK loop: ReduceOneK pins kIter=0, which breaks the
+    // M_MTE1 event 0/1 rotation pairing of ReduceKOpenL0APingPong (l0PingPong==1) and
+    // ReduceKOpenL0BPingPong (l0PingPong==2, same flag^1 wait pattern), leaving the
+    // BL0 branch WaitFlag(M_MTE1, flag^1) blocked forever and hanging all AIC cores
+    // without errcode. Hence bigKernel is excluded from kl0FullLoadFlag for both
+    // l0PingPong values.
     constexpr static bool kl0FullLoadFlag = (ConvParam::l0PingPong == 1 || ConvParam::l0PingPong == 2) &&
-                                            ConvParam::groupType != static_cast<int8_t>(ConvGroupType::ORI_GROUP_CONV);
+                                            ConvParam::groupType !=
+                                                static_cast<int8_t>(ConvGroupType::ORI_GROUP_CONV) &&
+                                            !bigKernelFlag;
     constexpr static bool preFusionFlag = false;
 
     constexpr static bool kPreLoadAFlag = false;

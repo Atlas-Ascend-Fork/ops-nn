@@ -99,7 +99,14 @@ public:
     __aicore__ inline void CalcCiL1Pad()
     {
         dkLoadL1 = IsKAL1Tail() ? self_->ctx.aL1DkTail : self_->ctx.aL1Dk;
-        cinLoadL1 = IsKAL1Tail() ? self_->ctx.aL1CinTail : self_->ctx.aL1Cin;
+        if constexpr (Intf::bigKernelFlag) {
+            uint64_t cinChunkDiv = self_->ctx.kAL1Iter / self_->ctx.ddr2L1LoopKh / self_->ctx.ddr2L1LoopKw;
+            bool cinTail = (self_->ctx.aL1CinLoadNum != 0) &&
+                           ((cinChunkDiv % self_->ctx.aL1CinLoadNum) == (self_->ctx.aL1CinLoadNum - 1));
+            cinLoadL1 = cinTail ? self_->ctx.aL1CinTail : self_->ctx.aL1Cin;
+        } else {
+            cinLoadL1 = IsKAL1Tail() ? self_->ctx.aL1CinTail : self_->ctx.aL1Cin;
+        }
 
         uint64_t kdL1Idx = 0;
         if (self_->ctx.aL1CinLoadNum == 1) {
