@@ -83,7 +83,7 @@
     <tr>
       <td>grad_x</td>
       <td>输出</td>
-      <td>表示Swish正向输入的梯度值，即对输入进行求导后的结果。</td>
+      <td>表示Swish正向输入的梯度值，即公式中的gradInput（对输入进行求导后的结果）。</td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
     </tr>

@@ -86,7 +86,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>grad_x</td>
       <td>Output</td>
-      <td>Denotes the gradient value of the Swish forward input, that is, the result after differentiating the input.</td>
+      <td>Denotes the gradient value of the Swish forward input, that is, gradInput in the formula (the result after differentiating the input).</td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
