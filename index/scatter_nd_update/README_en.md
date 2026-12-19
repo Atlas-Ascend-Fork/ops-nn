@@ -47,7 +47,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>var</td>
       <td>Input</td>
-      <td>Denotes a tensor to be updated, equivalent to `ref` in the formula</td>
+      <td>Denotes a tensor to be updated, equivalent to `ref` in the formula.</td>
       <td>DT_INT8, DT_INT64, DT_BOOL, DT_FLOAT16, DT_BF16, DT_FLOAT, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8, HIFLOAT4, DT_INT16, DT_INT32, DT_UINT8</td>
       <td>ND</td>
     </tr>
@@ -75,7 +75,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>use_locking</td>
       <td>Optional attribute</td>
-      <td>Optional attribute, with the default value `false`. If the value is `true`, this operation is protected by a lock</td>
+      <td>Optional attribute, with the default value `false`. If the value is `true`, this operation is protected by a lock.</td>
       <td>BOOL</td>
       <td>-</td>
     </tr>
@@ -98,3 +98,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn interface | [test_aclnn_scatter_nd_update](examples/test_aclnn_scatter_nd_update.cpp) | Calls the ScatterNdUpdate operator through the [aclnnScatterNdUpdate](docs/aclnnScatterNdUpdate_en.md) interface. |
+| GE graph mode | [test_geir_scatter_nd_update](examples/test_geir_scatter_nd_update.cpp) | Invokes the ScatterNdUpdate operator by building a graph through the [operator IR](./op_graph/scatter_nd_update_proto.h). |

@@ -36,4 +36,4 @@ English | [简体中文](./README.md)
 | --- | --- | --- |
 | aclnn API | [test_aclnn_index_copy](examples/test_aclnn_index_copy.cpp) | Invokes the ScatterUpdate operator through the [aclnnIndexCopy](docs/aclnnIndexCopy&aclnnInplaceIndexCopy_en.md) API. |
 | aclnn API | [test_aclnn_inplace_index_copy](examples/test_aclnn_inplace_index_copy.cpp) | Invokes the ScatterUpdate operator through the [aclnnInplaceIndexCopy](docs/aclnnIndexCopy&aclnnInplaceIndexCopy_en.md) API. |
-| GE graph mode | - | Invokes the ScatterUpdate operator by building a graph through the [operator IR](op_graph/scatter_update_proto.h). |
+| GE graph mode | [test_geir_scatter_update](examples/test_geir_scatter_update.cpp) | Invokes the ScatterUpdate operator by building a graph through the [operator IR](op_graph/scatter_update_proto.h). |

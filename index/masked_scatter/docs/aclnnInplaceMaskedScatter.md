@@ -78,7 +78,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>selfRef</td>
         <td>输入/输出</td>
         <td>输入/输出Tensor。</td>
-        <td>-</td>
+        <td>selfRef或mask为空Tensor时，接口返回成功，workspaceSize=0，不修改selfRef。</td>
         <td>FLOAT、FLOAT16、DOUBLE、INT8、INT16、INT32、INT64、UINT8、BOOL、BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
@@ -88,21 +88,21 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>mask</td>
         <td>输入</td>
         <td>输入Tensor。</td>
-        <td>shape不能大于selfRef，且需要和selfRef满足<a href="../../../docs/zh/context/broadcast_relationship.md">Broadcast关系</a>。</td>
+        <td>shape不能大于selfRef，且需要和selfRef满足Broadcast关系。selfRef或mask为空Tensor时，接口返回成功，workspaceSize=0。</td>
         <td>BOOL、UINT8</td>
         <td>ND</td>
         <td>0-8</td>
-        <td>-</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>source</td>
         <td>输入</td>
         <td>输入Tensor。</td>
-        <td>source元素数量需要由调用方保证大于等于mask广播到selfRef的shape后值为true的元素数量，接口不校验该约束；不满足时不保证计算结果的正确性，也不保证返回错误码。</td>
+        <td>source元素数量需要由调用方保证大于等于mask广播到selfRef的shape后值为true的元素数量，接口不校验该约束；不满足时不保证计算结果的正确性，也不保证返回错误码。source为空Tensor时：Atlas A2系列产品、Atlas A3系列产品上接口返回成功，workspaceSize=0；Ascend 950PR&950DT系列产品上接口不做校验。</td>
         <td>与selfRef相同</td>
         <td>ND</td>
         <td>0-8</td>
-        <td>-</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>workspaceSize</td>
@@ -212,6 +212,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
 
 ## 约束说明
 
+- 仅支持ND存储格式。当前实现对非ND的selfRef、mask或source只记录告警后继续执行，不进行存储格式转换；返回成功不代表支持该格式或保证其结果正确。
 - 确定性计算：
   - aclnnInplaceMaskedScatter默认确定性实现。
 

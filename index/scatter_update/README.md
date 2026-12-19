@@ -34,4 +34,4 @@
 | --- | --- | --- |
 | aclnn API | [test_aclnn_index_copy](examples/test_aclnn_index_copy.cpp) | 通过[aclnnIndexCopy](docs/aclnnIndexCopy&aclnnInplaceIndexCopy.md)接口调用ScatterUpdate算子。 |
 | aclnn API | [test_aclnn_inplace_index_copy](examples/test_aclnn_inplace_index_copy.cpp) | 通过[aclnnInplaceIndexCopy](docs/aclnnIndexCopy&aclnnInplaceIndexCopy.md)接口调用ScatterUpdate算子。 |
-| GE图模式 | - | 通过[算子IR](op_graph/scatter_update_proto.h)构图方式调用ScatterUpdate算子。 |
+| GE图模式 | [test_geir_scatter_update](examples/test_geir_scatter_update.cpp) | 通过[算子IR](op_graph/scatter_update_proto.h)构图方式调用ScatterUpdate算子。 |

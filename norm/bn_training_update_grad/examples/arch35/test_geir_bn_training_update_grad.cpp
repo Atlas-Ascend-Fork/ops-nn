@@ -136,9 +136,12 @@ int32_t RunGraphCase(const char* graphName, const vector<int64_t>& gradsShape, i
         switch (i) {
             case 0:
                 iniOp.set_input_grads(data);
+                // 将origin format同步到算子输入desc，infershape按grads的origin format确定通道轴
+                iniOp.update_input_desc_grads(desc);
                 break;
             case 1:
                 iniOp.set_input_x(data);
+                iniOp.update_input_desc_x(desc);
                 break;
             case 2:
                 iniOp.set_input_batch_mean(data);

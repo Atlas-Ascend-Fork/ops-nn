@@ -74,7 +74,7 @@
 
   Here, the number of dimensions of $self$, $index$, and $src$ is 2. Each dimension size {2, 3} of $index$ is not greater than the corresponding dimension size {2, 3} of $src$. On the dimension where dim != 1 (dim = 0), the dimension size {2} of $index$ is not greater than the corresponding dimension size {3} of $self$. The maximum value {2} in $index$ is less than the size {3} of $self$ on the dim = 1 dimension.
 
-## Prototype
+## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnScatterAddGetWorkspaceSize" API to obtain the workspace size required for the computation and the executor that includes the operator computation process, and then call the "aclnnScatterAdd" API to execute the computation.
 
@@ -127,8 +127,8 @@ aclnnStatus aclnnScatterAdd(
         <td>self (aclTensor*)</td>
         <td>Input</td>
         <td>The input self in the formula, the target tensor of scatter.</td>
-        <td>The number of dimensions must be consistent with index and src.<br>The data type is consistent with the data type of src.</td>
-        <td>BFLOAT16, FLOAT16, FLOAT32, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, COMPLEX128</td>
+        <td>The number of dimensions must be consistent with index and src.<br>The data type is consistent with the data type of src.<br>Empty tensors are supported: when self is an empty tensor, index is also empty, the API returns success, and out is the same as self.</td>
+        <td>BFLOAT16, FLOAT16, FLOAT, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, COMPLEX128</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -147,30 +147,30 @@ aclnnStatus aclnnScatterAdd(
         <td>index (aclTensor*)</td>
         <td>Input</td>
         <td>The input index in the formula.</td>
-        <td>The number of dimensions must be consistent with src.</td>
+        <td>The number of dimensions must be consistent with src.<br>Empty tensors are supported: when index is an empty tensor, no scatter is performed and out is the same as self.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>src (aclTensor*)</td>
         <td>Input</td>
         <td>The input src in the formula, the source tensor.</td>
-        <td>The number of dimensions must be consistent with index.<br>The data type is consistent with the data type of self.</td>
-        <td>BFLOAT16, FLOAT16, FLOAT32, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, COMPLEX128</td>
+        <td>The number of dimensions must be consistent with index.<br>The data type is consistent with the data type of self.<br>Empty tensors are supported: when src is an empty tensor, index is also empty and out is the same as self.</td>
+        <td>BFLOAT16, FLOAT16, FLOAT, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, COMPLEX128</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>The output in the formula.</td>
-        <td>The shape must be consistent with self.<br>The data type is consistent with the data type of self.</td>
-        <td>BFLOAT16, FLOAT16, FLOAT32, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, COMPLEX128</td>
+        <td>The shape must be consistent with self.<br>The data type is consistent with the data type of self.<br>Empty tensors are supported: when self is an empty tensor, out is also an empty tensor.</td>
+        <td>BFLOAT16, FLOAT16, FLOAT, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, COMPLEX128</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -219,8 +219,8 @@ aclnnStatus aclnnScatterAdd(
         <td>The passed self, index, src, or out is a null pointer.</td>
       </tr>
       <tr>
-        <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="3">161002</td>
+        <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="4">161002</td>
         <td>The data type of self, index, src, or out is not within the supported range.</td>
       </tr>
       <tr>
@@ -228,6 +228,9 @@ aclnnStatus aclnnScatterAdd(
       </tr>
       <tr>
         <td>The shape of src or index is invalid.</td>
+      </tr>
+      <tr>
+      <td>The value of dim is not in [-the number of dimensions of self, the number of dimensions of self - 1].</td>
       </tr>
     </tbody></table>
 
@@ -277,15 +280,17 @@ aclnnStatus aclnnScatterAdd(
 
 Determinism description:
 
+- Only ND storage format is supported. The current implementation only logs a warning for non-ND self, index, src, or out and continues without converting the storage format; success does not establish support or correctness for those formats.
+
 <!-- npu="950,960" id7 -->
-- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: defaults to a non-deterministic implementation and supports enabling deterministic computation via aclrtSetSysParamOpt.
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: aclnnScatterAdd is non-deterministic by default and supports enabling determinism through aclrtCtxSetSysParamOpt.
 <!-- end id7 -->
 <!-- npu="A3,910b" id8 -->
-- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: defaults to a deterministic implementation.
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: aclnnScatterAdd is deterministic by default.
 
 <!-- end id8 -->
 
-## Examples
+## Example
 
 The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 

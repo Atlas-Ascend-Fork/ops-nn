@@ -93,30 +93,30 @@ aclnnStatus aclnnInplacePut(
         <td>selfRef（aclTensor*）</td>
         <td>输入/输出</td>
         <td>公式中的selfRef。</td>
-        <td>数据类型和source一致。</td>
+        <td>数据类型和source一致。<br>支持空Tensor：index为空Tensor时接口返回成功，workspaceSize=0，selfRef保持不变；selfRef为空Tensor且index非空Tensor时返回161002。</td>
         <td>BOOL、FLOAT、FLOAT16、BFLOAT16、DOUBLE、INT8、INT16、INT32、INT64、UINT8、COMPLEX64、COMPLEX128</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>index（aclTensor*）</td>
         <td>输入</td>
         <td>公式中的index，元素个数要求和source保持一致。index中的索引数据不支持越界。</td>
-        <td>-</td>
+        <td>公式中的index，元素个数要求和source保持一致。index中的索引数据不支持越界。<br>支持空Tensor：index为空Tensor时接口返回成功，workspaceSize=0，selfRef保持不变。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>source（aclTensor*）</td>
         <td>输入</td>
         <td>公式中的source，数据类型和selfRef一致，元素个数和index一致。</td>
-        <td>-</td>
+        <td>公式中的source，数据类型和selfRef一致，元素个数和index一致。<br>支持空Tensor：source与index同为空Tensor时接口返回成功，workspaceSize=0。</td>
         <td>和selfRef一致</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -184,8 +184,8 @@ aclnnStatus aclnnInplacePut(
       <td>传入的selfRef、index、source是空指针。</td>
       </tr>
       <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>selfRef和index的数据类型不在支持的范围之内，或accumulate为True时selfRef为BFLOAT16。</td>
       </tr>
       <tr>
@@ -196,6 +196,9 @@ aclnnStatus aclnnInplacePut(
       </tr>
       <tr>
       <td>selfRef是空Tensor，index不是空Tensor。</td>
+      </tr>
+      <tr>
+      <td>selfRef或index的维度数大于8。</td>
       </tr>
     </tbody>
     </table>
@@ -247,10 +250,10 @@ aclnnStatus aclnnInplacePut(
 - 确定性计算：
 
   <!-- npu="950,960" id9 -->
-  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：默认非确定性，支持通过`aclrtSetSysParamOpt`开启确定性。
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：aclnnInplacePut默认非确定性实现，支持通过aclrtCtxSetSysParamOpt开启确定性。
   <!-- end id9 -->
   <!-- npu="A3,910b,310p,910" id10 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：默认确定性。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：aclnnInplacePut默认确定性实现。
   <!-- end id10 -->
 
 ## 调用示例

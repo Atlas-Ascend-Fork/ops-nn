@@ -101,7 +101,7 @@ aclnnStatus aclnnGatherV3(
         <td>self</td>
         <td>Input</td>
         <td>Data to gather.</td>
-        <td>-</td>
+        <td>When self or index is an empty tensor, the API returns success with workspaceSize=0 and does not write out.</td>
         <td>FLOAT,FLOAT16,BFLOAT16,INT64,INT32,INT16,INT8,UINT8,BOOL,DOUBLE,COMPLEX64,COMPLEX128</td>
         <td>ND</td>
         <td>1-8</td>
@@ -121,7 +121,7 @@ aclnnStatus aclnnGatherV3(
         <td>index</td>
         <td>Input</td>
         <td>Index for collecting data.</td>
-        <td>The value range is 0-self.shape[dim] (including 0, excluding self.shape[dim]). The caller must ensure that indices are in this range; the API does not check index data values. When batchDims = N and N != 0, the first N dimensions of index must be the same as those of self.</td>
+        <td>When self or index is an empty tensor, the API returns success with workspaceSize=0 and does not write out. The value range is 0-self.shape[dim] (including 0, excluding self.shape[dim]). The caller must ensure that indices are in this range; the API does not check index data values. When batchDims = N and N != 0, the first N dimensions of index must be the same as those of self.</td>
         <td>INT64, INT32</td>
         <td>ND</td>
         <td>1-8</td>
@@ -131,7 +131,7 @@ aclnnStatus aclnnGatherV3(
         <td>batchDims</td>
         <td>Input</td>
         <td>Operation batch.</td>
-        <td>The value range is [0, dim] and must be less than or equal to rank(index).</td>
+        <td>The value range is [0, dim], less than or equal to rank(index), and less than self.dim(). When batchDims = N (N != 0), the first N dimensions of self and index must have the same shape.</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -151,7 +151,7 @@ aclnnStatus aclnnGatherV3(
         <td>out</td>
         <td>Output</td>
         <td>Output aclTensor.</td>
-        <td>Convert dim to a non-negative axis index. When batchDims = N = 0, replace the dim dimension of self with the shape of index and keep the other dimensions unchanged. When N != 0, the output shape is self.shape[:dim] + index.shape[N:] + self.shape[dim+1:].</td>
+        <td>When self or index is an empty tensor, the API returns success without writing out; otherwise, out cannot be an empty tensor. Convert dim to a non-negative axis index. When batchDims = N = 0, replace the dim dimension of self with the shape of index and keep the other dimensions unchanged. When N != 0, the output shape is self.shape[:dim] + index.shape[N:] + self.shape[dim+1:].</td>
         <td>Same as self</td>
         <td>ND</td>
         <td>1-8</td>
@@ -216,7 +216,7 @@ aclnnStatus aclnnGatherV3(
       <td>The data types of self and index are not in the supported range.</td>
       </tr>
       <tr>
-      <td>The number of dimensions of self and index is greater than 8.</td>
+      <td>The number of dimensions of self, index, or out is greater than 8.</td>
       </tr>
       <tr>
       <td>The data types of self and out are inconsistent.</td>
@@ -225,7 +225,7 @@ aclnnStatus aclnnGatherV3(
       <td>The shape of out does not satisfy the rules for dim and batchDims described for out above.</td>
       </tr>
       <tr>
-      <td>dim is outside the valid axis range, or dim, batchDims, or mode exceeds the current product constraints. On Atlas A2/A3, dim=0, batchDims=0, and mode=1 are required; on Ascend 950PR&950DT, mode is ignored and batchDims must satisfy the batch shape and axis constraints.</td>
+      <td>dim is outside the valid axis range, or dim, batchDims, or mode exceeds the current product constraints. On Atlas A2/A3, dim=0, batchDims=0, and mode=1 are required; on Ascend 950PR&950DT, mode is ignored and batchDims must satisfy the value range and axis constraints, and the first batchDims dimensions of self and index must have the same shape.</td>
       </tr>
     </tbody>
     </table>
@@ -278,6 +278,7 @@ aclnnStatus aclnnGatherV3(
 - After parameter validation, an empty self or index returns success with workspaceSize=0 and leaves out unchanged, even when out is non-empty.
 
 - Each value in index must satisfy 0 <= index < self.shape[dim]. Negative and out-of-range indices are not supported. The caller must provide valid indices; otherwise, behavior is undefined and may include incorrect results or device execution errors.
+- Only ND storage format is supported. The current implementation only logs a warning for non-ND self, index, or out and continues without converting the storage format; success does not establish support or correctness for those formats.
 - Deterministic computation:
   - aclnnGatherV3 defaults to a deterministic implementation.
 

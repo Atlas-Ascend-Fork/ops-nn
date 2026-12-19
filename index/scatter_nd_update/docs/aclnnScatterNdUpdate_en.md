@@ -81,7 +81,7 @@ aclnnStatus aclnnScatterNdUpdate(
         <td>varRef (aclTensor*)</td>
         <td>Input/Output</td>
         <td>Tensor to be updated.</td>
-        <td>The data type must be the same as that of updates.</td>
+        <td>Its data type must be the same as that of updates.<br>Empty tensors are supported: when varRef, indices, or updates is an empty tensor, the API returns success with workspaceSize=0 and leaves varRef unchanged.</td>
         <td>FLOAT16, BFLOAT16, FLOAT32, INT64, BOOL, INT8, UINT8, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8, HIFLOAT4</td>
         <td>ND</td>
         <td>1-8</td>
@@ -91,20 +91,20 @@ aclnnStatus aclnnScatterNdUpdate(
         <td>indices (aclTensor*)</td>
         <td>Input</td>
         <td>Tensor of specified indices.</td>
-        <td>The index data in indices cannot be out of bounds.</td>
+        <td>Out-of-bounds indexing data in indices is not supported.<br>Empty tensors are supported: when varRef, indices, or updates is an empty tensor, the API returns success with workspaceSize=0 and leaves varRef unchanged.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>2-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>updates (aclTensor*)</td>
         <td>Input</td>
         <td>The update data tensor.</td>
-        <td>The data type must be the same as that of varRef.</td>
+        <td>Its data type must be the same as varRef.<br>Empty tensors are supported: when varRef, indices, or updates is an empty tensor, the API returns success with workspaceSize=0 and leaves varRef unchanged.</td>
         <td>FLOAT16, BFLOAT16, FLOAT32, INT64, BOOL, INT8, UINT8, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8, HIFLOAT4</td>
         <td>ND</td>
-        <td>-</td>
+        <td>1-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -161,12 +161,14 @@ aclnnStatus aclnnScatterNdUpdate(
         <td>varRef, indices, or updates is a null pointer.</td>
       </tr>
       <tr>
-        <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="2">161002/561103</td>
-        <td>The shapes of varRef, indices, and updates do not meet requirements.</td>
+        <td>ACLNN_ERR_PARAM_INVALID</td>
+        <td>161002</td>
+        <td>The data types of varRef, indices, or updates are not in the supported range.</td>
       </tr>
       <tr>
-        <td>The data types of varRef, indices, and updates are not in the supported range.</td>
+        <td>ACLNN_ERR_INNER_NULLPTR</td>
+        <td>561103</td>
+        <td>The shapes of varRef, indices, or updates do not meet the constraints (for example, an invalid rank or dimension relationship), and the internal execution of the operator fails.</td>
       </tr>
     </tbody></table>
 
@@ -215,8 +217,8 @@ aclnnStatus aclnnScatterNdUpdate(
 ## Constraints
 
 - Input shape constraints:
-  - varRef supports up to 8 dimensions, and varRef.rank is [1,8].
-  - indices has at least 2 dimensions. The rank of the last dimension of indices indicates the number of index dimensions. The rank value ranges from 1 to 8 and must satisfy rank <= varRef.rank, that is, the number of index dimensions cannot exceed the number of dimensions of varRef.
+  - varRef supports up to 8 dimensions, and varRef.rank is [1,8]; when the number of dimensions exceeds 8, the API only logs a warning during parameter validation, and the check is performed in the subsequent tiling stage, which returns 561103.
+  - indices has at least 2 dimensions, that is, 2<=rank(indices)<=8. The rank of the last dimension of indices indicates the number of index dimensions. The rank value ranges from 1 to 8 and must satisfy rank <= varRef.rank, that is, the number of index dimensions cannot exceed the number of dimensions of varRef.
   - Assume the size of the last dimension of indices is a, then the shape of updates equals the shape of indices excluding the last dimension plus the shape of varRef excluding the first a dimensions. For example: if the shape of varRef is (4, 5, 6) and the shape of indices is (3, 2), then the shape of updates must be (3, 6).
 
 - Non-contiguous tensor support:
@@ -235,10 +237,10 @@ aclnnStatus aclnnScatterNdUpdate(
 - Deterministic computation:
 
   <!-- npu="950,960" id9 -->
-  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Defaults to a non-deterministic implementation. Deterministic computation can be enabled by calling `aclrtSetSysParamOpt`.
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: aclnnScatterNdUpdate is non-deterministic by default and supports enabling determinism through aclrtCtxSetSysParamOpt.
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->
-  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: Defaults to a deterministic implementation.
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: aclnnScatterNdUpdate is deterministic by default.
   <!-- end id10 -->
 
 ## Example

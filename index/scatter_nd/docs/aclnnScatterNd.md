@@ -82,7 +82,7 @@ aclnnStatus aclnnScatterNd(
         <td>data（aclTensor*）</td>
         <td>输入</td>
         <td>待拷贝数据的输入。</td>
-        <td>数据类型与updates、out一致。</td>
+        <td>数据类型与updates、out一致。<br>支持空Tensor：data非空且indices或updates为空Tensor时，接口返回成功并将data完整拷贝至out；data为空Tensor时out为空Tensor，接口返回成功，workspaceSize=0。</td>
         <td>FLOAT16、FLOAT、BOOL、BFLOAT16</td>
         <td>ND</td>
         <td>1-8</td>
@@ -92,7 +92,7 @@ aclnnStatus aclnnScatterNd(
         <td>indices（aclTensor*）</td>
         <td>输入</td>
         <td>索引。</td>
-        <td>仅支持非负索引。<br>indices中的索引数据不支持越界。</td>
+        <td>仅支持非负索引。<br>indices中的索引数据不支持越界。<br>支持空Tensor：data非空且indices或updates为空Tensor时，接口返回成功并将data完整拷贝至out；data为空Tensor时out为空Tensor，接口返回成功，workspaceSize=0。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>1-8</td>
@@ -102,7 +102,7 @@ aclnnStatus aclnnScatterNd(
         <td>updates（aclTensor*）</td>
         <td>输入</td>
         <td>更新的数据。</td>
-        <td>数据类型与data、out一致。</td>
+        <td>数据类型与data、out一致。<br>支持空Tensor：data非空且indices或updates为空Tensor时，接口返回成功并将data完整拷贝至out；data为空Tensor时out为空Tensor，接口返回成功，workspaceSize=0。</td>
         <td>FLOAT16、FLOAT、BOOL、BFLOAT16</td>
         <td>ND</td>
         <td>1-8</td>
@@ -112,10 +112,10 @@ aclnnStatus aclnnScatterNd(
         <td>out（aclTensor*）</td>
         <td>输出</td>
         <td>计算结果。</td>
-        <td>数据类型与data、out一致。<br>shape与data一致。</td>
+        <td>数据类型与data、out一致。<br>shape与data一致。<br>支持空Tensor：data为空Tensor时out为空Tensor。</td>
         <td>FLOAT16、FLOAT、BOOL、BFLOAT16</td>
         <td>ND</td>
-        <td>-</td>
+        <td>与data一致</td>
         <td>√</td>
       </tr>
       <tr>
@@ -229,10 +229,10 @@ aclnnStatus aclnnScatterNd(
 - 确定性计算：
 
   <!-- npu="950,960" id9 -->
-  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：默认非确定性，支持通过`aclrtSetSysParamOpt`开启确定性。
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：aclnnScatterNd默认非确定性实现，支持通过aclrtCtxSetSysParamOpt开启确定性。
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：默认确定性。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：aclnnScatterNd默认确定性实现。
   <!-- end id10 -->
 
 ## 调用示例

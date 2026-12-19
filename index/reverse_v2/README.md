@@ -21,9 +21,13 @@
 | `axis` | 输入 | 指定翻转的维度。 | INT32、INT64 | ND |
 | `y` | 输出 | 翻转后的张量，shape和数据类型与`x`一致。 | 与`x`的数据类型一致 | ND |
 
+## 约束说明
+
+无
+
 ## 调用说明
 
 | 调用方式 | 样例代码 | 说明 |
 | --- | --- | --- |
 | aclnn API | [test_aclnn_flip](examples/test_aclnn_flip.cpp) | 通过[aclnnFlip](docs/aclnnFlip.md)接口调用ReverseV2算子。 |
-| GE图模式 | - | 通过[算子IR](op_graph/reverse_v2_proto.h)构图方式调用ReverseV2算子。 |
+| GE图模式 | [test_geir_reverse_v2](examples/test_geir_reverse_v2.cpp) | 通过[算子IR](op_graph/reverse_v2_proto.h)构图方式调用ReverseV2算子。 |

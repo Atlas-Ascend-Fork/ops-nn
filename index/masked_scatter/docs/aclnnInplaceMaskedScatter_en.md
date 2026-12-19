@@ -80,7 +80,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>selfRef</td>
         <td>Input</td>
         <td>Input tensor.</td>
-        <td>-</td>
+        <td>When selfRef or mask is an empty tensor, the API returns success with workspaceSize=0 and leaves selfRef unchanged.</td>
         <td>FLOAT, FLOAT16, DOUBLE, INT8, INT16, INT32, INT64, UINT8, BOOL, BFLOAT16</td>
         <td>ND</td>
         <td>-</td>
@@ -90,21 +90,21 @@ aclnnStatus aclnnInplaceMaskedScatter(
         <td>mask</td>
         <td>Input</td>
         <td>Input tensor.</td>
-        <td>The shape cannot be greater than that of selfRef and must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md">broadcast relationship</a> with selfRef.</td>
+        <td>The shape cannot be greater than that of selfRef and must satisfy the broadcast relationship with selfRef. When selfRef or mask is an empty tensor, the API returns success with workspaceSize=0.</td>
         <td>BOOL, UINT8</td>
         <td>ND</td>
         <td>-</td>
-        <td>-</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>source</td>
         <td>Input</td>
         <td>Input tensor.</td>
-        <td>The number of elements must be greater than or equal to the number of elements that are true in mask.</td>
+        <td>The number of elements must be guaranteed by the caller to be greater than or equal to the number of elements that are true after mask is broadcast to the shape of selfRef; the API does not check this constraint, and correctness of the result or an error code is not guaranteed when it is not met. When source is an empty tensor: on Atlas A2 and Atlas A3 products the API returns success with workspaceSize=0; on Ascend 950PR&950DT products the API does not check it.</td>
         <td>Same as selfRef</td>
         <td>ND</td>
         <td>-</td>
-        <td>-</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>workspaceSize</td>
@@ -211,6 +211,7 @@ aclnnStatus aclnnInplaceMaskedScatter(
 
 ## Constraints
 
+- Only ND storage format is supported. The current implementation only logs a warning for non-ND selfRef, mask, or source and continues without converting the storage format; success does not establish support or correctness for those formats.
 - deterministic computation:
   - aclnnInplaceMaskedScatter defaults to a deterministic implementation.
 

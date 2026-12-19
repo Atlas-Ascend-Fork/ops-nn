@@ -102,10 +102,10 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>selfRef</td>
         <td>输入</td>
         <td>输入aclTensor。</td>
-        <td>-</td>
+        <td>支持空Tensor：selfRef或index为空Tensor时接口返回成功，outRef为selfRef的拷贝。</td>
         <td>FLOAT、BFLOAT16、FLOAT16、INT32、UINT32、INT64、UINT64、INT16、INT8、UINT8、DOUBLE、BOOL、COMPLEX128、COMPLEX64、HIFLOAT4</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -122,17 +122,17 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>index</td>
         <td>输入</td>
         <td>输入aclTensor。</td>
-        <td><ul><li>维度不能大于1，元素个数要求和张量source中dim轴的大小相同。</li><li>当index有重复索引值的时候，结果不保序。</li><li>index中的索引数据不支持越界。</li></ul></td>
+        <td>支持空Tensor：index为空Tensor时接口返回成功，不进行索引复制，outRef为selfRef的拷贝。<br>维度不能大于1，元素个数要求和张量source中dim轴的大小相同。当index有重复索引值的时候，结果不保序。index中的索引数据不支持越界。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-1</td>
         <td>√</td>
       </tr>
       <tr>
         <td>source</td>
         <td>输入</td>
         <td>输入aclTensor。</td>
-        <td>dim轴的大小和index的元素数量相同，其他维度同selfRef的shape。</td>
+        <td>支持空Tensor：source与index元素个数一致，index为空Tensor时接口返回成功。<br>dim轴的大小和index的元素数量相同，其他维度同selfRef的shape。</td>
         <td>与selfRef一致</td>
         <td>ND</td>
         <td>与selfRef一致</td>
@@ -142,9 +142,9 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>outRef</td>
         <td>输出</td>
         <td>输出aclTensor。</td>
-        <td>-</td>
+        <td>支持空Tensor：index为空Tensor时outRef为selfRef的拷贝。数据类型、shape与selfRef一致，数据格式与selfRef一致。</td>
         <td>与selfRef一致</td>
-        <td>-</td>
+        <td>与selfRef一致</td>
         <td>与selfRef一致</td>
         <td>-</td>
       </tr>
@@ -204,8 +204,8 @@ aclnnStatus aclnnInplaceIndexCopy(
       <td>传入的selfRef、index、source、out是空指针。</td>
       </tr>
       <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="11">161002</td>
       <td>selfRef和index的数据类型不在支持的范围之内。</td>
       </tr>
       <tr>
@@ -231,6 +231,12 @@ aclnnStatus aclnnInplaceIndexCopy(
       </tr>
       <tr>
       <td>dim越界时。</td>
+      </tr>
+      <tr>
+      <td>selfRef与out的数据格式不一致。</td>
+      </tr>
+      <tr>
+      <td>HIFLOAT4场景下dim不为0、selfRef除第0维外各维大小的乘积不为偶数，或selfRef、source非连续。</td>
       </tr>
     </tbody>
     </table>
@@ -308,16 +314,16 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>selfRef</td>
         <td>输入</td>
         <td>输入aclTensor。</td>
-        <td>-</td>
+        <td>支持空Tensor：selfRef或index为空Tensor时接口返回成功，workspaceSize=0，selfRef保持不变。</td>
         <td>FLOAT、BFLOAT16、FLOAT16、INT32、UINT32、INT64、UINT64、INT16、INT8、UINT8、DOUBLE、BOOL、COMPLEX128、COMPLEX64、HIFLOAT4</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>dim</td>
         <td>输入</td>
-        <td>输入aclTensor。</td>
+        <td>指定索引复制的维度轴。</td>
         <td>在[-selfRef.dim(), selfRef.dim() - 1]范围内。</td>
         <td>INT64</td>
         <td>-</td>
@@ -328,17 +334,17 @@ aclnnStatus aclnnInplaceIndexCopy(
         <td>index</td>
         <td>输入</td>
         <td>输入aclTensor。</td>
-        <td><ul><li>维度不能大于1，元素个数要求和张量source中dim轴的大小相同。</li><li>当index有重复索引值的时候，结果不保序。</li></ul></td>
+        <td>支持空Tensor：index为空Tensor时接口返回成功，workspaceSize=0，selfRef保持不变。<br>维度不能大于1，元素个数要求和张量source中dim轴的大小相同。当index有重复索引值的时候，结果不保序。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-1</td>
         <td>√</td>
       </tr>
       <tr>
         <td>source</td>
         <td>输入</td>
         <td>输入aclTensor。</td>
-        <td>dim轴的大小和index的元素数量相同，其他维度同selfRef的shape。</td>
+        <td>支持空Tensor：source与index元素个数一致，index为空Tensor时接口返回成功。<br>dim轴的大小和index的元素数量相同，其他维度同selfRef的shape。</td>
         <td>与selfRef一致</td>
         <td>ND</td>
         <td>与selfRef一致</td>
@@ -397,11 +403,11 @@ aclnnStatus aclnnInplaceIndexCopy(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的selfRef、index、source、out是空指针。</td>
+      <td>传入的selfRef、index或source是空指针。</td>
       </tr>
       <tr>
-      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="8">161002</td>
+      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="10">161002</td>
       <td>selfRef和index的数据类型不在支持的范围之内。</td>
       </tr>
       <tr>
@@ -424,6 +430,9 @@ aclnnStatus aclnnInplaceIndexCopy(
       </tr>
       <tr>
       <td>dim越界时。</td>
+      </tr>
+      <tr>
+      <td>HIFLOAT4场景下dim不为0、selfRef除第0维外各维大小的乘积不为偶数，或selfRef、source非连续。</td>
       </tr>
     </tbody>
     </table>
@@ -476,10 +485,10 @@ aclnnStatus aclnnInplaceIndexCopy(
 - 确定性计算：
 
   <!-- npu="950,960" id9 -->
-  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：默认非确定性，支持通过`aclrtSetSysParamOpt`开启确定性。
+  - <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：aclnnIndexCopy和aclnnInplaceIndexCopy默认非确定性实现，支持通过aclrtCtxSetSysParamOpt开启确定性。
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：默认确定性。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：aclnnIndexCopy和aclnnInplaceIndexCopy默认确定性实现。
   <!-- end id10 -->
 
 - 数据类型为HIFLOAT4时的限制：

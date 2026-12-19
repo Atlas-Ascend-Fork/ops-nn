@@ -117,8 +117,9 @@ void DestroyTensorAndBuffer(aclTensor* tensor, void* deviceAddr)
     }
 }
 
-int RunReduceCase(const ReduceCase& reduceCase, aclrtStream stream)
+int RunReduceCase(const ReduceCase& reduceCase, aclrtStream stream, bool inplace)
 {
+    const char* apiName = inplace ? "aclnnInplaceScatterReduce" : "aclnnScatterReduce";
     const std::vector<int64_t> selfShape = {4, 4};
     const std::vector<int64_t> indexShape = {3, 4};
     const std::vector<int64_t> srcShape = reduceCase.reduce == kReduceMax ? indexShape : selfShape;
@@ -150,8 +151,14 @@ int RunReduceCase(const ReduceCase& reduceCase, aclrtStream stream)
 
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
-    ret = aclnnScatterReduceGetWorkspaceSize(self, dim, index, src, reduceCase.reduce, reduceCase.includeSelf, out,
-                                             &workspaceSize, &executor);
+    if (inplace) {
+        // Inplace接口没有out参数，计算结果直接写回selfRef
+        ret = aclnnInplaceScatterReduceGetWorkspaceSize(self, dim, index, src, reduceCase.reduce,
+                                                        reduceCase.includeSelf, &workspaceSize, &executor);
+    } else {
+        ret = aclnnScatterReduceGetWorkspaceSize(self, dim, index, src, reduceCase.reduce, reduceCase.includeSelf, out,
+                                                 &workspaceSize, &executor);
+    }
     CHECK_RET(ret == ACL_SUCCESS,
               LOG_PRINT("aclnnScatterReduceGetWorkspaceSize failed for %s. ERROR: %d\n", reduceCase.name.c_str(), ret);
               DestroyTensorAndBuffer(self, selfDeviceAddr); DestroyTensorAndBuffer(index, indexDeviceAddr);
@@ -165,9 +172,13 @@ int RunReduceCase(const ReduceCase& reduceCase, aclrtStream stream)
                   DestroyTensorAndBuffer(src, srcDeviceAddr); DestroyTensorAndBuffer(out, outDeviceAddr); return ret);
     }
 
-    ret = aclnnScatterReduce(workspaceAddr, workspaceSize, executor, stream);
+    if (inplace) {
+        ret = aclnnInplaceScatterReduce(workspaceAddr, workspaceSize, executor, stream);
+    } else {
+        ret = aclnnScatterReduce(workspaceAddr, workspaceSize, executor, stream);
+    }
     CHECK_RET(
-        ret == ACL_SUCCESS, LOG_PRINT("aclnnScatterReduce failed for %s. ERROR: %d\n", reduceCase.name.c_str(), ret);
+        ret == ACL_SUCCESS, LOG_PRINT("%s failed for %s. ERROR: %d\n", apiName, reduceCase.name.c_str(), ret);
         DestroyTensorAndBuffer(self, selfDeviceAddr); DestroyTensorAndBuffer(index, indexDeviceAddr);
         DestroyTensorAndBuffer(src, srcDeviceAddr); DestroyTensorAndBuffer(out, outDeviceAddr);
         if (workspaceAddr != nullptr) { aclrtFree(workspaceAddr); } return ret);
@@ -182,8 +193,10 @@ int RunReduceCase(const ReduceCase& reduceCase, aclrtStream stream)
 
     auto size = GetShapeSize(outShape);
     std::vector<float> localResultData(size, 0);
-    ret = aclrtMemcpy(localResultData.data(), localResultData.size() * sizeof(localResultData[0]), outDeviceAddr,
-                      size * sizeof(localResultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+    // Inplace场景结果写在selfRef上，非Inplace场景结果写在out上
+    ret = aclrtMemcpy(localResultData.data(), localResultData.size() * sizeof(localResultData[0]),
+                      inplace ? selfDeviceAddr : outDeviceAddr, size * sizeof(localResultData[0]),
+                      ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(
         ret == ACL_SUCCESS,
         LOG_PRINT("copy result from device to host failed for %s. ERROR: %d\n", reduceCase.name.c_str(), ret);
@@ -191,7 +204,7 @@ int RunReduceCase(const ReduceCase& reduceCase, aclrtStream stream)
         DestroyTensorAndBuffer(src, srcDeviceAddr); DestroyTensorAndBuffer(out, outDeviceAddr);
         if (workspaceAddr != nullptr) { aclrtFree(workspaceAddr); } return ret);
 
-    LOG_PRINT("[%s] reduce=%s includeSelf=%d\n", reduceCase.name.c_str(), GetReduceName(reduceCase.reduce),
+    LOG_PRINT("[%s] %s reduce=%s includeSelf=%d\n", reduceCase.name.c_str(), apiName, GetReduceName(reduceCase.reduce),
               reduceCase.includeSelf);
     for (int64_t i = 0; i < size; i++) {
         LOG_PRINT("result[%ld] is: %f\n", i, localResultData[i]);
@@ -257,8 +270,11 @@ int RunReduceCases(aclrtStream stream)
             LOG_PRINT("Skip %s on %s. This case requires Atlas A2/A3.\n", reduceCase.name.c_str(), socName);
             continue;
         }
-        const auto ret = RunReduceCase(reduceCase, stream);
-        CHECK_RET(ret == ACL_SUCCESS, return ret);
+        // 同一用例分别通过非Inplace接口与Inplace接口各执行一次，两者结果一致
+        for (bool inplace : {false, true}) {
+            const auto ret = RunReduceCase(reduceCase, stream, inplace);
+            CHECK_RET(ret == ACL_SUCCESS, return ret);
+        }
     }
     return ACL_SUCCESS;
 }

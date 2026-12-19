@@ -112,7 +112,7 @@ aclnnStatus aclnnGatherNd(
         <td>self</td>
         <td>Input</td>
         <td>Input aclTensor.</td>
-        <td>-</td>
+        <td>Empty tensors are supported: when self or indices is an empty tensor, the API returns success with workspaceSize=0 and does not write out.</td>
         <td>INT64, INT32, INT8, UINT8, BOOL, FLOAT, FLOAT16, BFLOAT16, DOUBLE, INT16, UINT16, UINT32, UINT64</td>
         <td>ND</td>
         <td>1-8</td>
@@ -122,7 +122,7 @@ aclnnStatus aclnnGatherNd(
         <td>indices</td>
         <td>Input</td>
         <td>Input aclTensor.</td>
-        <td>-</td>
+        <td>Empty tensors are supported: when self or indices is an empty tensor, the API returns success with workspaceSize=0 and does not write out.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>1-8</td>
@@ -142,10 +142,10 @@ aclnnStatus aclnnGatherNd(
         <td>out</td>
         <td>Output</td>
         <td>Output aclTensor.</td>
-        <td>The data type must be the same as that of self.</td>
+        <td>The data type must be the same as that of self. When neither self nor indices is empty, out cannot be an empty tensor; when self or indices is empty, the API returns success without writing out.</td>
         <td>Same as self</td>
         <td>ND</td>
-        <td>-</td>
+        <td>Derived from indices and self: indices.shape[:-1] + self.shape[indices.shape[-1]:]</td>
         <td>√</td>
       </tr>
       <tr>

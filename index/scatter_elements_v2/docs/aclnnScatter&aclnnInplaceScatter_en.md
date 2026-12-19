@@ -125,8 +125,8 @@ aclnnStatus aclnnInplaceScatter(
         <td>self (aclTensor*)</td>
         <td>Input</td>
         <td>The `self` in the formula.</td>
-        <td>The data type must be the same as that of src.<br>The dimension count must be the same as index and src.</td>
-        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
+        <td>The data type must be the same as that of src.<br>The number of dimensions must be the same as those of index and src.<br>Empty tensors are supported: when self or index is an empty tensor, the API returns success and out is the same as self.</td>
+        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -145,7 +145,7 @@ aclnnStatus aclnnInplaceScatter(
         <td>index (aclTensor*)</td>
         <td>Input</td>
         <td>Index tensor.</td>
-        <td>The dimension count must be the same as that of self and src.</td>
+        <td>The number of dimensions must be the same as those of self and src.<br>Empty tensors are supported: when index is an empty tensor, no scatter is performed and out is the same as self.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>0-8</td>
@@ -155,8 +155,8 @@ aclnnStatus aclnnInplaceScatter(
         <td>src (aclTensor*)</td>
         <td>Input</td>
         <td>`src` in the formula.</td>
-        <td>The data type must be the same as that of self.<br>The dimension count must be the same as that of self and index.</td>
-        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
+        <td>The data type must be the same as that of self.<br>The number of dimensions must be the same as those of self and index.<br>Empty tensors are supported: when src is an empty tensor, index is also empty and out is the same as self.</td>
+        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -175,8 +175,8 @@ aclnnStatus aclnnInplaceScatter(
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>Calculation result.</td>
-        <td>The data type must be the same as that of self.<br>The shape must be the same as that of self.</td>
-        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
+        <td>The data type must be the same as that of self.<br>The shape must be the same as that of self.<br>Empty tensors are supported: when self is an empty tensor, out is also an empty tensor.</td>
+        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -324,7 +324,7 @@ aclnnStatus aclnnInplaceScatter(
         <td>Input/Output</td>
         <td>Target tensor of the scatter operation.</td>
         <td>The shape must have the same dimension count as index and src.<br>The data type must be the same as that of src.<br>Empty tensors are supported.</td>
-        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
+        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -354,7 +354,7 @@ aclnnStatus aclnnInplaceScatter(
         <td>Input</td>
         <td>Source tensor.</td>
         <td>The data type must be the same as that of selfRef.<br>Empty tensors are supported.</td>
-        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT32, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
+        <td>UINT8, INT8, INT16, INT32, INT64, BOOL, FLOAT16, FLOAT, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -482,11 +482,13 @@ aclnnStatus aclnnInplaceScatter(
 
 Deterministic computation description:
 
+- Only ND storage format is supported. The current implementation only logs a warning for non-ND self, index, src, or out and continues without converting the storage format; success does not establish support or correctness for those formats.
+
 <!-- npu="950,960" id7 -->
-- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Default to a nondeterministic implementation. Deterministic computation can be enabled through aclrtCtxSetSysParamOpt (When reduction is the product operation, enabling determinism does not take effect and the result remains nondeterministic).
+- <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: aclnnScatter and aclnnInplaceScatter are non-deterministic by default and support enabling determinism through aclrtCtxSetSysParamOpt (When reduction is the product operation, enabling determinism does not take effect and the result remains nondeterministic).
 <!-- end id7 -->
 <!-- npu="A3,910b" id8 -->
-- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: Default to a deterministic implementation.
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: aclnnScatter and aclnnInplaceScatter are deterministic by default.
 
 <!-- end id8 -->
 

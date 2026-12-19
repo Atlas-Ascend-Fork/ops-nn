@@ -125,8 +125,8 @@ aclnnStatus aclnnScatterAdd(
         <td>self（aclTensor*）</td>
         <td>输入</td>
         <td>公式中的输入self，scatter的目标张量。</td>
-        <td>维度数量需要与index和src相同。<br>数据类型与src的数据类型一致。</td>
-        <td>BFLOAT16、FLOAT16、FLOAT32、DOUBLE、INT64、INT32、INT16、INT8、UINT8、BOOL、COMPLEX64、COMPLEX128</td>
+        <td>维度数量需要与index和src相同。<br>数据类型与src的数据类型一致。<br>支持空Tensor：self为空Tensor时index也为空Tensor，接口返回成功，out与self一致。</td>
+        <td>BFLOAT16、FLOAT16、FLOAT、DOUBLE、INT64、INT32、INT16、INT8、UINT8、BOOL、COMPLEX64、COMPLEX128</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
@@ -145,30 +145,30 @@ aclnnStatus aclnnScatterAdd(
         <td>index（aclTensor*）</td>
         <td>输入</td>
         <td>公式中的输入index。</td>
-        <td>维度数量需要与src相同。</td>
+        <td>维度数量需要与src相同。<br>支持空Tensor：index为空Tensor时不进行scatter，out与self一致。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>src（aclTensor*）</td>
         <td>输入</td>
         <td>公式中的输入src，源张量。</td>
-        <td>维度数量需要与index相同。<br>数据类型与self的数据类型一致。</td>
-        <td>BFLOAT16、FLOAT16、FLOAT32、DOUBLE、INT64、INT32、INT16、INT8、UINT8、BOOL、COMPLEX64、COMPLEX128</td>
+        <td>维度数量需要与index相同。<br>数据类型与self的数据类型一致。<br>支持空Tensor：src为空Tensor时index也为空Tensor，out与self一致。</td>
+        <td>BFLOAT16、FLOAT16、FLOAT、DOUBLE、INT64、INT32、INT16、INT8、UINT8、BOOL、COMPLEX64、COMPLEX128</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>out（aclTensor*）</td>
         <td>输出</td>
         <td>公式中的output。</td>
-        <td>shape需要与self一致。<br>数据类型与self的数据类型一致。</td>
-        <td>BFLOAT16、FLOAT16、FLOAT32、DOUBLE、INT64、INT32、INT16、INT8、UINT8、BOOL、COMPLEX64、COMPLEX128</td>
+        <td>shape需要与self一致。<br>数据类型与self的数据类型一致。<br>支持空Tensor：self为空Tensor时out也为空Tensor。</td>
+        <td>BFLOAT16、FLOAT16、FLOAT、DOUBLE、INT64、INT32、INT16、INT8、UINT8、BOOL、COMPLEX64、COMPLEX128</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -217,8 +217,8 @@ aclnnStatus aclnnScatterAdd(
         <td>传入的self、index、src或out是空指针。</td>
       </tr>
       <tr>
-        <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="3">161002</td>
+        <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="4">161002</td>
         <td>self、index、src或out的数据类型不在支持的范围之内。</td>
       </tr>
       <tr>
@@ -226,6 +226,9 @@ aclnnStatus aclnnScatterAdd(
       </tr>
       <tr>
         <td>src或index的shape不合法。</td>
+      </tr>
+      <tr>
+      <td>dim的值不在[-self的维度数量, self的维度数量-1]之间。</td>
       </tr>
     </tbody></table>
 
@@ -275,11 +278,13 @@ aclnnStatus aclnnScatterAdd(
 
 确定性说明：
 
+- 仅支持ND存储格式。当前实现对非ND的self、index、src或out只记录告警后继续执行，不进行存储格式转换；返回成功不代表支持该格式或保证其结果正确。
+
 <!-- npu="950,960" id7 -->
-- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
+- <term>Ascend 960DT系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：aclnnScatterAdd默认非确定性实现，支持通过aclrtCtxSetSysParamOpt开启确定性。
 <!-- end id7 -->
 <!-- npu="A3,910b" id8 -->
-- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：默认确定性实现。
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：aclnnScatterAdd默认确定性实现。
 
 <!-- end id8 -->
 

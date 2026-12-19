@@ -24,9 +24,9 @@
   ```
 
   在计算时需要满足以下要求：
-  - self, index和src的维度数量必须相同
-  - 对于每一个维度d,有index.size(d) <= src.size(d)
-  - 对于每一个维度d,如果有d != dim,有index.size(d) <= self.size(d)
+  - self、index和src的维度数量必须相同
+  - 对于每一个维度d，有index.size(d) <= src.size(d)
+  - 对于每一个维度d，如果有d != dim，有index.size(d) <= self.size(d)
   - dim取值范围为[-self.dim(), self.dim() - 1]
 - 用例：
 
@@ -59,15 +59,17 @@
 
 ## 参数说明
 
-- self（aclTensor*，计算输入）：公式中的输入`self`，Device侧的aclTensor。scatter的目标张量，shape支持0-8维，且维度数量需要与index和src相同。数据类型与src的数据类型一致。支持[非连续的Tensor](../../docs/zh/context/non_contiguous_tensor.md)，[数据格式](../../docs/zh/context/data_format.md)支持ND。
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：数据类型支持BFLOAT16、FLOAT16、FLOAT32、DOUBLE、INT64、INT32、INT16、INT8、UINT8、BOOL、COMPLEX64、COMPLEX128。
-- dim（int64_t,计算输入）：计算公式中的输入`dim`，数据类型为INT64。
+| 参数名 | 输入/输出/属性 | 描述 | 数据类型 | 数据格式 |
+| --- | --- | --- | --- | --- |
+| self | 输入 | 公式中的输入`self`，Device侧的aclTensor。scatter的目标张量，shape支持0-8维，且维度数量需要与index和src相同。数据类型与src的数据类型一致。支持[非连续的Tensor](../../docs/zh/context/non_contiguous_tensor.md)。 | BFLOAT16、FLOAT16、FLOAT32、DOUBLE、INT64、INT32、INT16、INT8、UINT8、BOOL、COMPLEX64、COMPLEX128 | ND |
+| dim | 输入 | 计算公式中的输入`dim`。 | INT64 | - |
+| index | 输入 | 公式中的输入`index`，Device侧的aclTensor。index维度数量需要与src相同。支持[非连续的Tensor](../../docs/zh/context/non_contiguous_tensor.md)。 | INT32、INT64 | ND |
+| src | 输入 | 公式中的输入`src`，Device侧的aclTensor。源张量，src维度数量需要与index相同。数据类型与self的数据类型一致。 | BFLOAT16、FLOAT16、FLOAT32、DOUBLE、INT64、INT32、INT16、INT8、UINT8、BOOL、COMPLEX64、COMPLEX128 | ND |
+| out | 输出 | 公式中的`output`，Device侧的aclTensor。shape需要与self一致。数据类型与self的数据类型一致。 | BFLOAT16、FLOAT16、FLOAT32、DOUBLE、INT64、INT32、INT16、INT8、UINT8、BOOL、COMPLEX64、COMPLEX128 | ND |
 
-- index（aclTensor*，计算输入）：公式中的输入`index`，Device侧的aclTensor。数据类型支持INT32、INT64。index维度数量需要与src相同。支持[非连续的Tensor](../../docs/zh/context/non_contiguous_tensor.md)，[数据格式](../../docs/zh/context/data_format.md)支持ND。
-- src（aclTensor*，计算输入）：公式中的输入`src`，Device侧的aclTensor。源张量，src维度数量需要与index相同。数据类型与self的数据类型一致。[数据格式](../../docs/zh/context/data_format.md)支持ND。
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：数据类型支持BFLOAT16、FLOAT16、FLOAT32、DOUBLE、INT64、INT32、INT16、INT8、UINT8、BOOL、COMPLEX64、COMPLEX128。
-- out（aclTensor*，计算输出）：公式中的`output`，Device侧的aclTensor。shape需要与self一致。数据类型与self的数据类型一致。[数据格式](../../docs/zh/context/data_format.md)支持ND。
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：数据类型支持BFLOAT16、FLOAT16、FLOAT32、DOUBLE、INT64、INT32、INT16、INT8、UINT8、BOOL、COMPLEX64、COMPLEX128。
+[数据格式](../../docs/zh/context/data_format.md)支持ND。
+
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：self、src、out数据类型支持BFLOAT16、FLOAT16、FLOAT32、DOUBLE、INT64、INT32、INT16、INT8、UINT8、BOOL、COMPLEX64、COMPLEX128。
 
 ## 约束说明
 
@@ -78,3 +80,4 @@
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn接口 | [test_aclnn_scatter_add](examples/test_aclnn_scatter_add.cpp) | 通过[aclnnScatterAdd](docs/aclnnScatterAdd.md)接口方式调用ScatterAdd算子。 |
+| 图模式调用 | [test_geir_scatter_add](examples/test_geir_scatter_add.cpp) | 通过[算子IR](./op_graph/scatter_add_proto.h)构图方式调用ScatterAdd算子。 |

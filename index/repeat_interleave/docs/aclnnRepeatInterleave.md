@@ -99,7 +99,7 @@ aclnnStatus aclnnRepeatInterleave(
         <td>repeats（aclTensor*）</td>
         <td>输入</td>
         <td>重复的次数。</td>
-        <td>支持空Tensor。<br>只能为0D/1D Tensor。<br>如果为1D Tensor，那么repeats的size必须为1或self的元素个数。</td>
+        <td>self非空时，repeats不支持空Tensor，否则返回161002。<br>self为空Tensor时，repeats必须为空Tensor、0D Tensor或仅含1个元素的1D Tensor，此时接口返回成功，workspaceSize=0。<br>只能为0D/1D Tensor。<br>如果为1D Tensor，那么repeats的size必须为1或self的元素个数。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>0-1</td>
@@ -119,7 +119,7 @@ aclnnStatus aclnnRepeatInterleave(
         <td>out（aclTensor*）</td>
         <td>输出</td>
         <td>功能说明中数据复制完成的输出Tensor。</td>
-        <td>数据类型需要与self一致。<br>shape为1D Tensor，shape大小与outputSize相同。</td>
+        <td>数据类型需要与self一致。<br>shape为1D Tensor，shape大小与outputSize相同。<br>支持空Tensor：out为空Tensor时，接口返回成功，workspaceSize=0，不写out。</td>
         <td>UINT8、UINT16、UINT32、UINT64、INT8、INT16、INT32、INT64、BOOL、FLOAT16、BFLOAT16、FLOAT</td>
         <td>ND</td>
         <td>1</td>

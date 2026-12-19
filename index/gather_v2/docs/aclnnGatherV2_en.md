@@ -95,7 +95,7 @@ aclnnStatus aclnnGatherV2(
         <td>self</td>
         <td>Input</td>
         <td>Input aclTensor.</td>
-        <td>-</td>
+        <td>When self or index is an empty tensor, the API returns success with workspaceSize=0 and does not write out.</td>
         <td>FLOAT, FLOAT16, INT64, INT32, INT16, UINT16, INT8, UINT8, BOOL, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
@@ -115,7 +115,7 @@ aclnnStatus aclnnGatherV2(
         <td>index</td>
         <td>Input</td>
         <td>Input aclTensor.</td>
-        <td>Supports 0-8 dimensions. A scalar index is treated as a single-element index with shape (1,). When self is a scalar, index must contain one element with value 0; otherwise, each index must be in [0, self.shape[dim]).</td>
+        <td>When self or index is an empty tensor, the API returns success with workspaceSize=0 and does not write out. Supports 0-8 dimensions. A scalar index is treated as a single-element index with shape (1,). When self is a scalar, index must contain one element with value 0; otherwise, each index must be in [0, self.shape[dim]).</td>
         <td>INT64, INT32</td>
         <td>ND</td>
         <td>0-8</td>
@@ -125,7 +125,7 @@ aclnnStatus aclnnGatherV2(
         <td>out</td>
         <td>Output</td>
         <td>Output aclTensor.</td>
-        <td>The data type must be the same as that of self. Supports 0-8 dimensions. When self is a scalar, out is also a scalar. Otherwise, the number of dimensions is self.dim() + max(index.dim(), 1) - 1; the dim dimension is replaced by the shape of index (a scalar index is treated as shape (1,)), and all other dimensions have the same lengths as those of self.</td>
+        <td>When self or index is an empty tensor, the API returns success without writing out; otherwise, out cannot be an empty tensor. The data type must be the same as that of self. Supports 0-8 dimensions. When self is a scalar, out is also a scalar. Otherwise, the number of dimensions is self.dim() + max(index.dim(), 1) - 1; the dim dimension is replaced by the shape of index (a scalar index is treated as shape (1,)), and the other dimensions are the same as those of self.</td>
         <td>Same as self</td>
         <td>ND</td>
         <td>0-8</td>
@@ -194,7 +194,7 @@ aclnnStatus aclnnGatherV2(
       <td>When self.dim()=0, the value range of dim is not [-1, 0]; when self.dim()>0, the value range of dim is not [-self.dim(), self.dim()-1].</td>
       </tr>
       <tr>
-      <td>The number of dimensions of self or index is greater than 8.</td>
+      <td>The number of dimensions of self, index, or out is greater than 8.</td>
       </tr>
       <tr>
       <td>The data types of self and out are inconsistent.</td>
@@ -250,6 +250,7 @@ aclnnStatus aclnnGatherV2(
 
 ## Constraints
 
+- Only ND storage format is supported. The current implementation only logs a warning for non-ND self, index, or out and continues without converting the storage format; success does not establish support or correctness for those formats.
 - deterministic computation:
   - aclnnGatherV2 defaults to a deterministic implementation.
 

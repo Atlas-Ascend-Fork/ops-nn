@@ -75,3 +75,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn interface | [test_aclnn_inplace_scatter_update](examples/test_aclnn_inplace_scatter_update.cpp) | Invokes the Scatter operator through the [aclnnInplaceScatterUpdate](docs/aclnnInplaceScatterUpdate_en.md) interface. |
+| GE graph mode | [test_geir_scatter](examples/test_geir_scatter.cpp) | Invokes the Scatter operator by building a graph through the [operator IR](./op_graph/scatter_proto.h). |

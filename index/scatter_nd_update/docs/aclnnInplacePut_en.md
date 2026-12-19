@@ -95,30 +95,30 @@ aclnnStatus aclnnInplacePut(
         <td>selfRef (aclTensor*)</td>
         <td>Input/Output</td>
         <td>selfRef in the formula.</td>
-        <td>Its data type must be the same as that of source.</td>
+        <td>Its data type must be the same as that of source.<br>Empty tensors are supported: when index is an empty tensor, the API returns success with workspaceSize=0 and leaves selfRef unchanged; when selfRef is an empty tensor and index is not, 161002 is returned.</td>
         <td>BOOL, FLOAT, FLOAT16, BFLOAT16, DOUBLE, INT8, INT16, INT32, INT64, UINT8, COMPLEX64, COMPLEX128</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>index (aclTensor*)</td>
         <td>Input</td>
         <td>index in the formula. The number of elements must be the same as that of source. Out-of-bounds indexing data in index is not supported.</td>
-        <td>-</td>
+        <td>index in the formula. The number of elements must be the same as that of source. Out-of-bounds indexing data in index is not supported.<br>Empty tensors are supported: when index is an empty tensor, the API returns success with workspaceSize=0 and leaves selfRef unchanged.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>source (aclTensor*)</td>
         <td>Input</td>
         <td>source in the formula. Its data type is the same as selfRef, and the number of elements is the same as index.</td>
-        <td>-</td>
+        <td>source in the formula. Its data type is the same as selfRef, and the number of elements is the same as index.<br>Empty tensors are supported: when source and index are both empty tensors, the API returns success with workspaceSize=0.</td>
         <td>Same as selfRef</td>
         <td>ND</td>
-        <td>-</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
@@ -186,8 +186,8 @@ aclnnStatus aclnnInplacePut(
       <td>Passed selfRef, index, and source are null pointers.</td>
       </tr>
       <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>The data types of selfRef and index are not in the supported range.</td>
       </tr>
       <tr>
@@ -198,6 +198,9 @@ aclnnStatus aclnnInplacePut(
       </tr>
       <tr>
       <td>selfRef is an empty tensor, but index is not.</td>
+      </tr>
+      <tr>
+      <td>The number of dimensions of selfRef or index is greater than 8.</td>
       </tr>
     </tbody>
     </table>
@@ -249,10 +252,10 @@ aclnnStatus aclnnInplacePut(
 - Deterministic computation:
 
   <!-- npu="950,960" id9 -->
-  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Defaults to non-deterministic. Deterministic computation can be enabled through `aclrtSetSysParamOpt`.
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: aclnnInplacePut is non-deterministic by default and supports enabling determinism through aclrtCtxSetSysParamOpt.
   <!-- end id9 -->
   <!-- npu="A3,910b,310p,910" id10 -->
-  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas training products</term>: Default to a deterministic implementation.
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas training products</term>: aclnnInplacePut is deterministic by default.
   <!-- end id10 -->
 
 ## Example

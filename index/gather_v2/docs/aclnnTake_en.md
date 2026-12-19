@@ -87,8 +87,8 @@ aclnnStatus aclnnTake(
       <td>self</td>
       <td>Input</td>
       <td>Target tensor to be converted, corresponding to self in the formula.</td>
-      <td>-</td>
-      <td>UINT64, INT64, UINT32, FLOAT32, INT32, UINT16, INT16, FLOAT16, BFLOAT16, INT8, UINT8, DOUBLE, COMPLEX64, COMPLEX128, BOOL.</td>
+      <td>When both self and index are empty tensors, the API returns success with workspaceSize=0; when self is an empty tensor and index is not, 161002 is returned.</td>
+      <td>UINT64, INT64, UINT32, FLOAT, INT32, UINT16, INT16, FLOAT16, BFLOAT16, INT8, UINT8, DOUBLE, COMPLEX64, COMPLEX128, BOOL.</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -97,7 +97,7 @@ aclnnStatus aclnnTake(
       <td>index</td>
       <td>Input</td>
       <td>Index tensor. Each element selects an element from self after flattening self.</td>
-      <td>Negative indices are not supported. The value range is 0 to self.numel() (0 inclusive, self.numel() exclusive).</td>
+      <td>Negative indices are not supported. The value range is 0 to self.numel() (0 inclusive, self.numel() exclusive). When index is empty and self is not, the API returns success with workspaceSize=0 and does not write out.</td>
       <td>INT32, INT64.</td>
       <td>ND</td>
       <td>0-8</td>
@@ -107,8 +107,8 @@ aclnnStatus aclnnTake(
       <td>out</td>
       <td>Output</td>
       <td>Output tensor containing the selected values, with the same shape as index.</td>
-      <td>Data type is the same as self, and shape is the same as index.</td>
-      <td>UINT64, INT64, UINT32, FLOAT32, INT32, UINT16, INT16, FLOAT16, BFLOAT16, INT8, UINT8, DOUBLE, COMPLEX64, COMPLEX128, BOOL.</td>
+      <td>Data type is the same as self, and shape is the same as index. Empty tensors are supported: when index is an empty tensor, out is also an empty tensor and the API returns success with workspaceSize=0.</td>
+      <td>UINT64, INT64, UINT32, FLOAT, INT32, UINT16, INT16, FLOAT16, BFLOAT16, INT8, UINT8, DOUBLE, COMPLEX64, COMPLEX128, BOOL.</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -163,8 +163,8 @@ aclnnStatus aclnnTake(
       <td>Parameters self, index, and out are null pointers.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>The data types of self, index, and out are out of the supported range.</td>
     </tr>
     <tr>
@@ -175,6 +175,9 @@ aclnnStatus aclnnTake(
     </tr>
     <tr>
       <td>The number of dimensions of index is greater than 8.</td>
+    </tr>
+    <tr>
+      <td>self is an empty tensor while index is not.</td>
     </tr>
   </tbody>
   </table>
@@ -224,6 +227,8 @@ aclnnStatus aclnnTake(
 
 ## Constraints
 
+- When the number of dimensions of self exceeds 8, the API only logs a warning and continues without returning an error code.
+- Only ND storage format is supported; a private format on self, index, or out returns 161002.
 - Deterministic computation:
   - aclnnTake defaults to a deterministic implementation.
 

@@ -88,7 +88,7 @@ aclnnStatus aclnnFlip(
         <td>self</td>
         <td>Input</td>
         <td>-</td>
-        <td>-</td>
+        <td>Empty tensors are supported: when self is an empty tensor, the API returns success with workspaceSize=0 and does not write out.</td>
         <td>FLOAT16, FLOAT, INT32, UINT32, INT16, UINT16, INT64, UINT64, BOOL, INT8, UINT8, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
         <td>1-8</td>
@@ -108,7 +108,7 @@ aclnnStatus aclnnFlip(
         <td>out</td>
         <td>Output</td>
         <td>Tensor after the flip operation.</td>
-        <td>The dimensions, shape, and dtype are the same as those of the input.</td>
+        <td>The dimensions, shape, and dtype are the same as those of the input. Empty tensors are supported: when self is an empty tensor, out is also an empty tensor and the API returns success with workspaceSize=0.</td>
         <td>Same as self</td>
         <td>ND</td>
         <td>1-8</td>
@@ -163,18 +163,24 @@ aclnnStatus aclnnFlip(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The input self or out is a null pointer.</td>
+      <td>The input self, dims, or out is a null pointer.</td>
       </tr>
       <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
-      <td>The data type and data format of self and out are not within the supported range.</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
+      <td>The data type of self and out is not within the supported range.</td>
       </tr>
       <tr>
       <td>The data types of self and out are inconsistent.</td>
       </tr>
       <tr>
       <td>The shapes of self and out are inconsistent.</td>
+      </tr>
+      <tr>
+      <td>The number of dimensions of self is greater than 8.</td>
+      </tr>
+      <tr>
+      <td>A value in dims is out of the range [-self.dim(), self.dim()), or dims contains duplicate axes.</td>
       </tr>
     </tbody>
     </table>

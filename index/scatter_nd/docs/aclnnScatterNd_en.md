@@ -30,7 +30,7 @@
 
 Copies the data of data to out, and updates the data in out at the specified indices according to updates.
 
-## Prototype
+## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnScatterNdGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that includes the operator computation flow, and then call the "aclnnScatterNd" API to perform the computation.
 
@@ -82,7 +82,7 @@ aclnnStatus aclnnScatterNd(
         <td>data (aclTensor*)</td>
         <td>Input</td>
         <td>Input of the data to be copied.</td>
-        <td>The data type is consistent with updates and out.</td>
+        <td>The data type is consistent with updates and out.<br>Empty tensors are supported: when data is non-empty and indices or updates is an empty tensor, the API returns success and copies data to out completely; when data is an empty tensor, out is an empty tensor and the API returns success with workspaceSize=0.</td>
         <td>FLOAT16, FLOAT, BOOL, BFLOAT16</td>
         <td>ND</td>
         <td>1-8</td>
@@ -92,7 +92,7 @@ aclnnStatus aclnnScatterNd(
         <td>indices (aclTensor*)</td>
         <td>Input</td>
         <td>Index.</td>
-        <td>Only non-negative indices are supported.<br>The index data in indices must not be out of bounds.</td>
+        <td>Only non-negative indices are supported.<br>The index data in indices must not be out of bounds.<br>Empty tensors are supported: when data is non-empty and indices or updates is an empty tensor, the API returns success and copies data to out completely; when data is an empty tensor, out is an empty tensor and the API returns success with workspaceSize=0.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>1-8</td>
@@ -102,7 +102,7 @@ aclnnStatus aclnnScatterNd(
         <td>updates (aclTensor*)</td>
         <td>Input</td>
         <td>Data to be updated.</td>
-        <td>The data type is consistent with data and out.</td>
+        <td>The data type is consistent with data and out.<br>Empty tensors are supported: when data is non-empty and indices or updates is an empty tensor, the API returns success and copies data to out completely; when data is an empty tensor, out is an empty tensor and the API returns success with workspaceSize=0.</td>
         <td>FLOAT16, FLOAT, BOOL, BFLOAT16</td>
         <td>ND</td>
         <td>1-8</td>
@@ -112,10 +112,10 @@ aclnnStatus aclnnScatterNd(
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>Computation result.</td>
-        <td>The data type is consistent with data and out.<br>The shape is consistent with data.</td>
+        <td>The data type is consistent with data and out.<br>The shape is consistent with data.<br>Empty tensors are supported: when data is an empty tensor, out is an empty tensor.</td>
         <td>FLOAT16, FLOAT, BOOL, BFLOAT16</td>
         <td>ND</td>
-        <td>-</td>
+        <td>Consistent with data</td>
         <td>√</td>
       </tr>
       <tr>
@@ -229,13 +229,13 @@ aclnnStatus aclnnScatterNd(
 - Deterministic computation:
 
   <!-- npu="950,960" id9 -->
-  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: Defaults to non-deterministic implementation. Deterministic computation can be enabled through `aclrtSetSysParamOpt`.
+  - <term>Ascend 960DT products</term>, <term>Ascend 950PR&950DT products</term>: aclnnScatterNd is non-deterministic by default and supports enabling determinism through aclrtCtxSetSysParamOpt.
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->
-  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: defaults to a deterministic implementation.
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: aclnnScatterNd is deterministic by default.
   <!-- end id10 -->
 
-## Examples
+## Example
 
 The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 

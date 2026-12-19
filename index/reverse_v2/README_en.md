@@ -23,9 +23,13 @@ English | [简体中文](./README.md)
 | `axis` | Input | The dimensions to be reversed. | INT32, INT64 | ND |
 | `y` | Output | The reversed tensor. Its shape and data type are the same as those of `x`. | Same as the data type of `x` | ND |
 
+## Constraints
+
+None
+
 ## Invocation Description
 
 | Invocation method | Sample code | Description |
 | --- | --- | --- |
 | aclnn API | [test_aclnn_flip](examples/test_aclnn_flip.cpp) | Invokes the ReverseV2 operator through the [aclnnFlip](docs/aclnnFlip_en.md) API. |
-| GE graph mode | - | Invokes the ReverseV2 operator by building a graph through the [operator IR](op_graph/reverse_v2_proto.h). |
+| GE graph mode | [test_geir_reverse_v2](examples/test_geir_reverse_v2.cpp) | Invokes the ReverseV2 operator by building a graph through the [operator IR](op_graph/reverse_v2_proto.h). |

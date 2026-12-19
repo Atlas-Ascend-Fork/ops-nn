@@ -101,6 +101,7 @@ aclnnStatus aclnnMaxUnpool3d(
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">self in the formula, indicating the target tensor to be converted.</td>
       <td class="tg-0pky">        <ul>
+          <li>Empty tensors are supported: when self is an empty tensor, the API returns success with workspaceSize=0 and does not write outRef.</li>
           <li>The data type is the same as that of outRef.</li>
           <li>The shape is the same as that of indices.</li>
           <li>When the dimension is 4, each dimension indicates N, D, H, W in turn. When the dimension is 5, each dimension indicates N, C, D, H, W in turn.</li>
@@ -116,6 +117,7 @@ aclnnStatus aclnnMaxUnpool3d(
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">indices in the formula, indicating the output positions of the elements in input self.</td>
       <td class="tg-0pky">        <ul>
+          <li>Empty tensors are supported (indices must be an empty tensor together with self).</li>
           <li>The shape is consistent with self.</li>
           <li>When the dimension is 4, each dimension indicates N, D, H, W in turn. When the dimension is 5, each dimension indicates N, C, D, H, W in turn.</li>
         </ul>
@@ -160,6 +162,7 @@ aclnnStatus aclnnMaxUnpool3d(
       <td class="tg-0pky">Output</td>
       <td class="tg-0pky">outRef in the formula.</td>
       <td class="tg-0pky">        <ul>
+          <li>When self is an empty tensor, the API returns success without writing outRef, and outRef can be an empty tensor in this case.</li>
           <li>The data type is the same as that of self.</li>
           <li>When the dimension is 4, each dimension represents N, D, H, and W in sequence. When the dimension is 5, each dimension represents N, C, D, H, and W in sequence.</li>
         </ul>
@@ -303,10 +306,10 @@ aclnnStatus aclnnMaxUnpool3d(
 - Deterministic computation:
 
   <!-- npu="950" id7 -->
-  - <term>Ascend 950PR&950DT products</term>: default to a non-deterministic implementation. If multiple different values are written to the same output position, the result at that position can vary with the execution order. To enable [deterministic computation](../../../docs/en/context/determinism_compute.md), set `ACL_OPT_DETERMINISTIC` to `1` using `aclrtSetSysParamOpt`.
+  - <term>Ascend 950PR&950DT products</term>: aclnnMaxUnpool3d is non-deterministic by default and supports enabling determinism through aclrtCtxSetSysParamOpt. If multiple different values are written to the same output position, the result at that position can vary with the execution order. To enable [deterministic computation](../../../docs/en/context/determinism_compute.md), set `ACL_OPT_DETERMINISTIC` to `1` using `aclrtCtxSetSysParamOpt`.
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
-  - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: default to a deterministic implementation.
+  - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: aclnnMaxUnpool3d is deterministic by default.
   <!-- end id8 -->
 
 ## Example

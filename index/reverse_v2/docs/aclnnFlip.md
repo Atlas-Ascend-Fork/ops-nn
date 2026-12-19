@@ -96,7 +96,7 @@ aclnnStatus aclnnFlip(
         <td>self</td>
         <td>输入</td>
         <td>-</td>
-        <td>-</td>
+        <td>支持空Tensor：self为空Tensor时，接口返回成功，workspaceSize=0，不写out。</td>
         <td>FLOAT16、FLOAT、INT32、UINT32、INT16、UINT16、INT64、UINT64、BOOL、INT8、UINT8、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
         <td>ND</td>
         <td>1-8</td>
@@ -116,7 +116,7 @@ aclnnStatus aclnnFlip(
         <td>out</td>
         <td>输出</td>
         <td>执行翻转后的Tensor。</td>
-        <td>维度与输入一致，shape和dtype与输入一致。</td>
+        <td>维度与输入一致，shape和dtype与输入一致。支持空Tensor：self为空Tensor时out也为空Tensor，接口返回成功，workspaceSize=0。</td>
         <td>与self一致</td>
         <td>ND</td>
         <td>1-8</td>
@@ -171,18 +171,24 @@ aclnnStatus aclnnFlip(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的self或out是空指针。</td>
+      <td>传入的self、dims或out是空指针。</td>
       </tr>
       <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
-      <td>self和out的数据类型和数据格式不在支持的范围之内。</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
+      <td>self和out的数据类型不在支持的范围之内。</td>
       </tr>
       <tr>
       <td>self和out的数据类型不一致。</td>
       </tr>
       <tr>
       <td>self和out的shape不一致。</td>
+      </tr>
+      <tr>
+      <td>self的维度数大于8。</td>
+      </tr>
+      <tr>
+      <td>dims的取值超出[-self.dim(), self.dim())范围，或dims中存在重复的轴。</td>
       </tr>
     </tbody>
     </table>

@@ -215,3 +215,4 @@ None
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API | [test_aclnn_masked_scatter](./examples/test_aclnn_masked_scatter.cpp) | Invoke the MaskedScatter operator through the [aclnnInplaceMaskedScatter](docs/aclnnInplaceMaskedScatter_en.md) API. |
+| GE graph mode | [test_geir_masked_scatter](./examples/test_geir_masked_scatter.cpp) | Invokes the MaskedScatter operator by building a graph through the [operator IR](./op_graph/masked_scatter_proto.h). |
