@@ -82,10 +82,9 @@ __aicore__ inline void SparseToDenseSimt<IDX_T, Y_T, COMP_T, isScalar>::Process(
 {
     COMP_T numDims = static_cast<COMP_T>(tilingData_.numDims);
     COMP_T defaultValueUsedCoreNum = static_cast<COMP_T>(tilingData_.defaultValueUsedCoreNum);
-    if (blockIdx_ >= defaultValueUsedCoreNum) {
-        return;
+    if (blockIdx_ < defaultValueUsedCoreNum) {
+        SetDefaultValue();
     }
-    SetDefaultValue();
 
     if (tilingData_.isNeedSyncall) {
         SyncAll();

@@ -433,6 +433,24 @@ TEST_F(UnsortedSegmentMinTiling, UnsortedSegmentMin_tiling_num_segments_mismatch
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
 }
 
+// num_segments小于等于0时，tiling失败（回归issue #13107：num_segments=0曾致tiling阶段除零崩溃）
+TEST_F(UnsortedSegmentMinTiling, UnsortedSegmentMin_tiling_num_segments_non_positive)
+{
+    constexpr int64_t numSegments = 0; // 与yShape[0]一致均为0，退化输入，验证tiling校验失败而非崩溃
+    UnsortedSegmentMinOpsParamInfos param;
+    param.xDtype = ge::DT_FLOAT;
+    param.segIdsDtype = ge::DT_INT32;
+    param.numSegmentsDtype = ge::DT_INT32;
+    param.xShape = {{8, 16}, {8, 16}};
+    param.segIdsShape = {{8}, {8}};
+    param.numSegmentsShape = {{1}, {1}};
+    param.yShape = {{0, 16}, {0, 16}};
+    param.numSegmentsValue = numSegments;
+
+    auto result = ExecuteTestCase(param, ge::GRAPH_FAILED);
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}
+
 // segment_ids的shape不是x的shape前缀时，tiling失败
 TEST_F(UnsortedSegmentMinTiling, UnsortedSegmentMin_tiling_segment_ids_not_prefix_of_x)
 {
