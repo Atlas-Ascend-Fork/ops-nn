@@ -197,7 +197,7 @@ static const aclTensor* DoAdd(const aclTensor* self, const aclTensor* other, acl
 {
     // 判断输入是否符合kernel支持的混合输入类型
     bool isMixDataType = isAddMixDtypeSupport(self, other);
-    if (isMixDataType && !(alpha->ToFloat() > 1 || alpha->ToFloat() < 1)) {
+    if (isMixDataType && alpha->ToFloat() == 1.0f) {
         // 无需调用Cast，直接调用L0带混合数据类型的kernel
         return l0op::Add(selfContiguous, otherContiguous, exec);
     }
@@ -211,7 +211,7 @@ static const aclTensor* DoAdd(const aclTensor* self, const aclTensor* other, acl
     auto otherCasted = l0op::Cast(otherContiguous, promoteType, exec);
     CHECK_RET(otherCasted != nullptr, nullptr);
     // 进行非混合输入类型的Add计算分支判断
-    if (!(alpha->ToFloat() > 1 || alpha->ToFloat() < 1)) {
+    if (alpha->ToFloat() == 1.0f) {
         return l0op::Add(selfCasted, otherCasted, exec);
     } else if (IsSupportAxpy(promoteType) && promoteType != DataType::DT_INT32) {
         // INT32 promote 不走 Axpy：alpha->ToFloat() 会将 |alpha|>2^24 的整型截断到 float32 造成静默错值

@@ -222,7 +222,7 @@ aclnnStatus aclnnAddReluGetWorkspaceSize(const aclTensor* self, const aclTensor*
     const aclTensor* addOpOut = nullptr;
     // 判断输入是否符合kernel支持的混合输入类型
     bool isMixDataType = isAddMixDtypeSupport(self, other);
-    if (isMixDataType && !(alpha->ToFloat() > 1 || alpha->ToFloat() < 1)) {
+    if (isMixDataType && alpha->ToFloat() == 1.0f) {
         // 无需调用Cast，直接调用L0带混合数据类型的kernel
         addOpOut = l0op::Add(selfContiguous, otherContiguous, uniqueExecutor.get());
     } else {
@@ -239,7 +239,7 @@ aclnnStatus aclnnAddReluGetWorkspaceSize(const aclTensor* self, const aclTensor*
         CHECK_RET(otherCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
         // 进行非混合输入类型的Add计算分支判断
-        if (!(alpha->ToFloat() > 1 || alpha->ToFloat() < 1)) {
+        if (alpha->ToFloat() == 1.0f) {
             addOpOut = l0op::Add(selfCasted, otherCasted, uniqueExecutor.get());
         } else if (IsSupportAxpy(promoteType)) {
             addOpOut = l0op::Axpy(selfCasted, otherCasted, alpha->ToFloat(), uniqueExecutor.get());
