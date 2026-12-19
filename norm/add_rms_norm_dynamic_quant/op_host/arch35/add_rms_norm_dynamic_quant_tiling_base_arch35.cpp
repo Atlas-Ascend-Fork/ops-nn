@@ -125,7 +125,7 @@ bool AddRmsNormDynamicQuantRegbaseTilingBase::ParseOutputFlags()
 
     // Parse output_mask attr
     auto attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    OP_CHECK_IF(attrs == nullptr, OP_LOGE_WITH_INVALID_INPUT(nodeName_.c_str(), "attrs"), return false);
     const gert::ContinuousVector* outputMaskAttr = attrs->GetAttrPointer<gert::ContinuousVector>(OUTPUT_MASK_ATTR_IDX);
     if (outputMaskAttr != nullptr && outputMaskAttr->GetSize() != OUTPUT_MASK_NULLPTR_LEN) {
         OP_CHECK_IF((!isV2_ && outputMaskAttr->GetSize() != OUTPUT_MASK_LEN_V1) ||
@@ -154,7 +154,7 @@ bool AddRmsNormDynamicQuantRegbaseTilingBase::CheckInputAttr()
 
     // Validate output_mask constraints (flags already parsed by ParseOutputFlags)
     auto attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    OP_CHECK_IF(attrs == nullptr, OP_LOGE_WITH_INVALID_INPUT(nodeName_.c_str(), "attrs"), return false);
     const gert::ContinuousVector* outputMaskAttr = attrs->GetAttrPointer<gert::ContinuousVector>(OUTPUT_MASK_ATTR_IDX);
     if (outputMaskAttr != nullptr && outputMaskAttr->GetSize() != OUTPUT_MASK_NULLPTR_LEN) {
         OP_CHECK_IF(hasSmoothScale1_ && outQuant1Flag_ == 0,
@@ -572,7 +572,8 @@ bool AddRmsNormDynamicQuantRegbaseTilingBase::CheckOutputDtype()
 ge::graphStatus AddRmsNormDynamicQuantRegbaseTilingBase::GetShapeAttrsInfo()
 {
     OP_LOGD(nodeName_.c_str(), "Enter GetShapeAttrsInfo.");
-    OP_CHECK_IF(!ParseOutputFlags(), OP_LOGE(nodeName_.c_str(), "Parse output flags failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!ParseOutputFlags(), OP_LOGE_WITHOUT_REPORT(nodeName_.c_str(), "Parse output flags failed."),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(!CheckShapeNull(), OP_LOGE_WITHOUT_REPORT(nodeName_.c_str(), "The not optional input is null."),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!CheckInputAttr(), OP_LOGE_WITHOUT_REPORT(nodeName_.c_str(), "The input attr is invalid."),
