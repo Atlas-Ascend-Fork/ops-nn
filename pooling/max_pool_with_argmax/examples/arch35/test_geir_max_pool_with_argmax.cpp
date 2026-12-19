@@ -8,6 +8,8 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+// Ascend950PR/Ascend950DT (arch35) GEIR graph-mode example.
+
 #include <iostream>
 #include <fstream>
 #include <string.h>
@@ -17,21 +19,23 @@
 #include <map>
 #include "assert.h"
 
-#include "graph.h"
-#include "types.h"
-#include "tensor.h"
-#include "ge_error_codes.h"
-#include "ge_api_types.h"
 #include "ge_api.h"
-#include "array_ops.h"
+#include "ge_api_types.h"
+#include "ge_error_codes.h"
 #include "ge_ir_build.h"
-
-#include "experiment_ops.h"
-#include "nn_other.h"
+#include "graph.h"
+#include "graph/operator.h"
+#include "graph/operator_reg.h"
+#include "tensor.h"
+#include "types.h"
 #include "../../op_graph/max_pool_with_argmax_proto.h"
 
 #define FAILED -1
 #define SUCCESS 0
+
+namespace ge {
+REG_OP(Data).INPUT(x, TensorType::ALL()).OUTPUT(y, TensorType::ALL()).ATTR(index, Int, 0).OP_END_FACTORY_REG(Data)
+} // namespace ge
 
 using namespace ge;
 using std::map;
@@ -40,8 +44,8 @@ using std::vector;
 #define ADD_INPUT(inputIndex, inputName, inputDtype, inputShape)                                                       \
     vector<int64_t> placeholder##inputIndex##_shape = inputShape;                                                      \
     auto placeholder##inputIndex = op::Data("placeholder" + inputIndex).set_attr_index(0);                             \
-    TensorDesc placeholder##inputIndex##_desc = TensorDesc(ge::Shape(placeholder##inputIndex##_shape), FORMAT_ND,      \
-                                                           inputDtype);                                                \
+    ge::TensorDesc placeholder##inputIndex##_desc = ge::TensorDesc(ge::Shape(placeholder##inputIndex##_shape),         \
+                                                                   FORMAT_ND, inputDtype);                             \
     placeholder##inputIndex##_desc.SetPlacement(ge::kPlacementHost);                                                   \
     placeholder##inputIndex##_desc.SetFormat(FORMAT_ND);                                                               \
     Tensor tensor_placeholder##inputIndex;                                                                             \
@@ -57,8 +61,8 @@ using std::vector;
     add1.set_input_##inputName(placeholder##inputIndex);                                                               \
     inputs.push_back(placeholder##inputIndex)
 
-#define ADD_OUTPUT(outputIndex, outputName, outputDtype, outputShape)                                       \
-    TensorDesc outputName##outputIndex##_desc = TensorDesc(ge::Shape(outputShape), FORMAT_ND, outputDtype); \
+#define ADD_OUTPUT(outputIndex, outputName, outputDtype, outputShape)                                               \
+    ge::TensorDesc outputName##outputIndex##_desc = ge::TensorDesc(ge::Shape(outputShape), FORMAT_ND, outputDtype); \
     add1.update_output_desc_##outputName(outputName##outputIndex##_desc)
 
 #define LOG_PRINT(message, ...)         \
@@ -109,7 +113,7 @@ uint32_t GetDataTypeSize(DataType dt)
     return dilation;
 }
 
-int32_t GenOnesData(vector<int64_t> shapes, Tensor& input_tensor, TensorDesc& input_tensor_desc, DataType data_type,
+int32_t GenOnesData(vector<int64_t> shapes, Tensor& input_tensor, ge::TensorDesc& input_tensor_desc, DataType data_type,
                     int value)
 {
     input_tensor_desc.SetRealDimCnt(shapes.size());
@@ -135,7 +139,7 @@ int32_t WriteDataToFile(string bin_file, uint64_t data_size, uint8_t* inputData)
 }
 
 int CreateOppInGraph(DataType inDtype, std::vector<ge::Tensor>& input, std::vector<Operator>& inputs,
-                     std::vector<Operator>& outputs, Graph& graph)
+                     std::vector<Operator>& outputs, ge::Graph& graph)
 {
     Status ret = SUCCESS;
     // 自定义代码：添加单算子定义到图中
@@ -178,7 +182,7 @@ bool InitEnv()
     return true;
 }
 
-bool CreateAndConfigGraph(Graph& graph, std::vector<ge::Tensor>& input)
+bool CreateAndConfigGraph(ge::Graph& graph, std::vector<ge::Tensor>& input)
 {
     printf("%s - INFO - [XIR]: Start to CreateAndConfigGraph\n", GetTime().c_str());
     std::vector<Operator> inputs{};
@@ -199,7 +203,7 @@ bool CreateAndConfigGraph(Graph& graph, std::vector<ge::Tensor>& input)
     return true;
 }
 
-bool AddGraphToSession(ge::Session* session, Graph& graph, uint32_t graph_id)
+bool AddGraphToSession(ge::Session& session, ge::Graph& graph, uint32_t graph_id)
 {
     printf("%s - INFO - [XIR]: Create ir session using build options success\n", GetTime().c_str());
 
@@ -209,7 +213,7 @@ bool AddGraphToSession(ge::Session* session, Graph& graph, uint32_t graph_id)
 
     };
 
-    Status ret = session->AddGraph(graph_id, graph, graph_options);
+    Status ret = session.AddGraph(graph_id, graph, graph_options);
     if (ret != SUCCESS) {
         printf("%s - ERROR - [XIR]: Add graph to session failed\n", GetTime().c_str());
         return false;
@@ -217,11 +221,11 @@ bool AddGraphToSession(ge::Session* session, Graph& graph, uint32_t graph_id)
     return true;
 }
 
-bool RunGraph(ge::Session* session, uint32_t graph_id, std::vector<ge::Tensor>& input, std::vector<ge::Tensor>& output)
+bool RunGraph(ge::Session& session, uint32_t graph_id, std::vector<ge::Tensor>& input, std::vector<ge::Tensor>& output)
 {
     printf("%s - INFO - [XIR]: Start to run graph\n", GetTime().c_str());
 
-    Status ret = session->RunGraph(graph_id, input, output);
+    Status ret = session.RunGraph(graph_id, input, output);
     if (ret != SUCCESS) {
         printf("%s - ERROR - [XIR]: Run graph failed\n", GetTime().c_str());
         return false;
@@ -245,27 +249,31 @@ int main(int argc, char* argv[])
 {
     std::vector<ge::Tensor> input{};
     std::vector<ge::Tensor> output{};
-    Graph graph("max_pool_with_argmax_graph");
+    ge::Graph graph("max_pool_with_argmax_graph");
 
     if (!InitEnv()) {
         return FAILED;
     }
 
     if (!CreateAndConfigGraph(graph, input)) {
+        ge::GEFinalize();
         return FAILED;
     }
 
-    std::map<ge::AscendString, ge::AscendString> session_options = {};
-    ge::Session* session = new ge::Session(session_options);
-    if (session == nullptr) {
-        return FAILED;
+    bool runSuccess = true;
+    {
+        std::map<ge::AscendString, ge::AscendString> session_options = {};
+        ge::Session session(session_options);
+
+        if (!AddGraphToSession(session, graph, 0)) {
+            runSuccess = false;
+        } else if (!RunGraph(session, 0, input, output)) {
+            runSuccess = false;
+        }
     }
 
-    if (!AddGraphToSession(session, graph, 0)) {
-        return FAILED;
-    }
-
-    if (!RunGraph(session, 0, input, output)) {
+    if (!runSuccess) {
+        ge::GEFinalize();
         return FAILED;
     }
     printf("%s - INFO - [XIR]: Session run ir compute graph success\n", GetTime().c_str());
@@ -318,10 +326,6 @@ int main(int argc, char* argv[])
 
     if (!FinalizeEnv()) {
         return FAILED;
-    }
-
-    if (session != nullptr) {
-        delete session;
     }
 
     printf("%s - INFO - [XIR]: Test case passed successfully\n", GetTime().c_str());

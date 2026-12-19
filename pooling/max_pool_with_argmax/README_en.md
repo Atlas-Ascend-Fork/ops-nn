@@ -8,11 +8,11 @@ English | [简体中文](./README.md)
 |:-------------------------|:----------:|
 | <term>Ascend 960DT products</term>                     |    √     |
 | <term>Ascend 950PR&950DT products</term>                     |    √     |
-| <term>Atlas A3 products</term>    |    x     |
-| <term>Atlas A2 products</term>     |    x     |
-| <term>Atlas 200I/500 A2 inference products</term>                     |    x     |
-| <term>Atlas inference products</term>                             |    x     |
-| <term>Atlas training products</term>                             |    x     |
+| <term>Atlas A3 products</term>    |    ×     |
+| <term>Atlas A2 products</term>     |    ×     |
+| <term>Atlas 200I/500 A2 inference products</term>                     |    ×     |
+| <term>Atlas inference products</term>                             |    ×     |
+| <term>Atlas training products</term>                             |    ×     |
 
 ## Function
 
@@ -136,4 +136,4 @@ Performs the max pooling operation, and outputs both the pooled maximum values a
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn mode interface | [test_aclnn_max_pool_with_argmax](./examples/arch35/test_geir_max_pool_with_argmax.cpp) | Calls the MaxPoolWithArgmax operator through the aclnn [aclnnMaxPool2dWithIndices](../max_pool3d_with_argmax_v2/docs/aclnnMaxPool2dWithIndices_en.md) method. |
+| GE graph mode | [test_geir_max_pool_with_argmax](./examples/arch35/test_geir_max_pool_with_argmax.cpp) | Calls the MaxPoolWithArgmax operator by building the graph through the [operator IR](./op_graph/max_pool_with_argmax_proto.h). |

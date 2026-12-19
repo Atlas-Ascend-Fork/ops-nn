@@ -6,11 +6,11 @@
 |:-------------------------|:----------:|
 | <term>Ascend 960DT系列产品</term>                     |    √     |
 | <term>Ascend 950PR&950DT系列产品</term>                     |    √     |
-| <term>Atlas A3系列产品</term>    |    x     |
-| <term>Atlas A2系列产品</term>     |    x     |
-| <term>Atlas 200I/500 A2推理产品</term>                     |    x     |
-| <term>Atlas推理系列产品</term>                             |    x     |
-| <term>Atlas训练系列产品</term>                             |    x     |
+| <term>Atlas A3系列产品</term>    |    ×     |
+| <term>Atlas A2系列产品</term>     |    ×     |
+| <term>Atlas 200I/500 A2推理产品</term>                     |    ×     |
+| <term>Atlas推理系列产品</term>                             |    ×     |
+| <term>Atlas训练系列产品</term>                             |    ×     |
 
 ## 功能说明
 
@@ -134,4 +134,4 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn模式接口 | [test_aclnn_max_pool_with_argmax](./examples/arch35/test_geir_max_pool_with_argmax.cpp) | 通过aclnn[aclnnMaxPool2dWithIndices](../max_pool3d_with_argmax_v2/docs/aclnnMaxPool2dWithIndices.md)方式调用MaxPoolWithArgmax算子。 |
+| GE图模式 | [test_geir_max_pool_with_argmax](./examples/arch35/test_geir_max_pool_with_argmax.cpp) | 通过[算子IR](./op_graph/max_pool_with_argmax_proto.h)构图方式调用MaxPoolWithArgmax算子。 |
