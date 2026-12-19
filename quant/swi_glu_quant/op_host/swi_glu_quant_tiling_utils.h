@@ -149,7 +149,8 @@ inline ge::graphStatus CheckAttrs(const gert::TilingContext* context, SwiGluQuan
 {
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
     if (attrs != nullptr) {
-        std::string quantMode = attrs->GetAttrPointer<char>(1);
+        const char* quantModePtr = attrs->GetAttrPointer<char>(1);
+        std::string quantMode = quantModePtr != nullptr ? std::string(quantModePtr) : QUANT_MODE_DYNAMIC;
         if (quantMode != QUANT_MODE_STATIC && quantMode != QUANT_MODE_DYNAMIC) {
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "quant_mode", quantMode,
                                                   "quantMode must be equal to static or dynamic.");
@@ -157,7 +158,8 @@ inline ge::graphStatus CheckAttrs(const gert::TilingContext* context, SwiGluQuan
         }
         compileInfo.curQuantMode = quantMode;
 
-        auto isActivateLeftAttr = *(attrs->GetBool(0));
+        const bool* activateLeftPtr = attrs->GetBool(0);
+        const bool isActivateLeftAttr = activateLeftPtr != nullptr ? *activateLeftPtr : false;
         compileInfo.activateLeft = (isActivateLeftAttr ? 1 : 0);
 
         // group_list_type/dst_type 是 V2 新增的 OPTIONAL 属性；V1 图/旧 IR 不携带时

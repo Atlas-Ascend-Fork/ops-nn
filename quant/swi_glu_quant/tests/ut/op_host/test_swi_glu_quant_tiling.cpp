@@ -314,3 +314,10 @@ TEST_F(SwiGluQuantTiling, dynamic_row_len_rejected)
                           {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(ge::DT_INT8)}},
                          0U, 0, 0, &inputShape, &outShape, &scaleShape, ge::GRAPH_FAILED);
 }
+
+TEST_F(SwiGluQuantTiling, missing_optional_quant_mode_uses_dynamic_default)
+{
+    // quant_mode 缺失、activate_left 显式 false；应按 OpDef 默认 dynamic 继续 tiling。
+    RunSwiGluQuantTiling({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(false)}}, 206U,
+                         static_cast<int64_t>(ge::DT_INT8), 0);
+}

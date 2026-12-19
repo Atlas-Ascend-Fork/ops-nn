@@ -128,7 +128,7 @@ protected:
         uint32_t alignedNum = (sizeOfInType == 0) ? BLOCK_SIZE : (BLOCK_SIZE / sizeOfInType);
         sizeHalfLen = AlignUp(basicColLen, alignedNum);
         tileLength = basicRowLen * (sizeHalfLen == 0 ? (BLOCK_SIZE / sizeOfInType) : sizeHalfLen);
-        vfTileLength = AlignUp(tileLength, SWI_GLU_QUANT_VF_VL);
+        vfTileLength = AlignUp<uint64_t>(tileLength, SWI_GLU_QUANT_VF_VL);
         rightPadding = sizeHalfLen - basicColLen;
         isPad = (rightPadding > 0);
         blockUnit = (isPad) ? 1 : BLOCK_SIZE;
