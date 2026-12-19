@@ -77,3 +77,21 @@ TEST_F(l2_foreach_mul_scalar_test, ascend910b_float16_input_float32_scalar_is_re
     uint64_t workspaceSize = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
 }
+
+TEST_F(l2_foreach_mul_scalar_test, ascend950_supported_dtypes)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    struct Case {
+        aclDataType xType;
+        aclDataType scalarType;
+    };
+    for (auto c : {Case{ACL_FLOAT, ACL_FLOAT}, Case{ACL_BF16, ACL_FLOAT}, Case{ACL_INT32, ACL_INT32}}) {
+        SCOPED_TRACE(static_cast<int>(c.xType));
+        auto x = TensorListDesc({TensorDesc({2, 4}, c.xType, ACL_FORMAT_ND)});
+        auto scalar = TensorDesc({1}, c.scalarType, ACL_FORMAT_ND);
+        auto out = TensorListDesc({TensorDesc({2, 4}, c.xType, ACL_FORMAT_ND)});
+        auto ut = OP_API_UT(aclnnForeachMulScalar, INPUT(x, scalar), OUTPUT(out));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    }
+}

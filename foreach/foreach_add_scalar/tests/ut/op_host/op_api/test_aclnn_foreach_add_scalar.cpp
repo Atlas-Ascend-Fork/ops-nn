@@ -17,6 +17,7 @@
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
+#include "opdev/platform.h"
 
 using namespace std;
 
@@ -68,6 +69,36 @@ TEST_F(l2_foreach_add_scalar_test, ascend910B2_foreach_add_scalar_test_tensor_co
     auto outList = TensorListDesc(257, out);
 
     auto ut = OP_API_UT(aclnnForeachAddScalar, INPUT(xList, scalar), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_foreach_add_scalar_test, ascend950_supported_dtypes)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    struct Case {
+        aclDataType xType;
+        aclDataType scalarType;
+    };
+    for (auto c : {Case{ACL_FLOAT, ACL_FLOAT}, Case{ACL_FLOAT16, ACL_FLOAT16}, Case{ACL_BF16, ACL_FLOAT},
+                   Case{ACL_INT32, ACL_INT32}}) {
+        SCOPED_TRACE(static_cast<int>(c.xType));
+        auto x = TensorListDesc({TensorDesc({2, 4}, c.xType, ACL_FORMAT_ND)});
+        auto scalar = TensorDesc({1}, c.scalarType, ACL_FORMAT_ND);
+        auto out = TensorListDesc({TensorDesc({2, 4}, c.xType, ACL_FORMAT_ND)});
+        auto ut = OP_API_UT(aclnnForeachAddScalar, INPUT(x, scalar), OUTPUT(out));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    }
+}
+
+TEST_F(l2_foreach_add_scalar_test, ascend950_float16_rejects_float32_scalar)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto x = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT16, ACL_FORMAT_ND)});
+    auto scalar = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT16, ACL_FORMAT_ND)});
+    auto ut = OP_API_UT(aclnnForeachAddScalar, INPUT(x, scalar), OUTPUT(out));
     uint64_t workspaceSize = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
 }

@@ -289,3 +289,25 @@ TEST_F(l2_foreach_addcmul_scalar_v2_test, ascend910B2_foreach_addcmul_scalar_v2_
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
 }
+
+TEST_F(l2_foreach_addcmul_scalar_v2_test, ascend950_fp16_float_scalar_success)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto x = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT16, ACL_FORMAT_ND)});
+    auto out = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT16, ACL_FORMAT_ND)});
+    auto scalar = ScalarDesc(1.0f);
+    auto ut = OP_API_UT(aclnnForeachAddcmulScalarV2, INPUT(x, x, x, scalar), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_foreach_addcmul_scalar_v2_test, ascend950_fp16_int32_scalar_rejected)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto x = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT16, ACL_FORMAT_ND)});
+    auto out = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT16, ACL_FORMAT_ND)});
+    auto scalar = ScalarDesc(int32_t{1});
+    auto ut = OP_API_UT(aclnnForeachAddcmulScalarV2, INPUT(x, x, x, scalar), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}

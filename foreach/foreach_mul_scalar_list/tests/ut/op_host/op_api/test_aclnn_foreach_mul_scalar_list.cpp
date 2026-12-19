@@ -12,6 +12,7 @@
 #include "../../../../op_host/op_api/aclnn_foreach_mul_scalar_list.h"
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/scalar_desc.h"
+#include "opdev/platform.h"
 
 namespace {
 void ExpectScalarDtypeStatus(aclDataType tensorType, const ScalarDesc& scalarDesc, aclnnStatus expected)
@@ -86,4 +87,14 @@ TEST(ForeachMulScalarList, ascend910B2_int32_rejects_non_int64_integral_scalars)
     for (const auto& scalar : {ScalarDesc(int32_t{2}), ScalarDesc(uint64_t{2}), ScalarDesc(true)}) {
         ExpectScalarDtypeStatus(ACL_INT32, scalar, ACLNN_ERR_PARAM_INVALID);
     }
+}
+
+TEST(ForeachMulScalarList, ascend950_supported_scalar_dtypes)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    for (auto tensorType : {ACL_FLOAT16, ACL_FLOAT, ACL_BF16}) {
+        SCOPED_TRACE(static_cast<int>(tensorType));
+        ExpectScalarDtypeStatus(tensorType, ScalarDesc(0.5f), ACLNN_SUCCESS);
+    }
+    ExpectScalarDtypeStatus(ACL_INT32, ScalarDesc(int64_t{2}), ACLNN_SUCCESS);
 }

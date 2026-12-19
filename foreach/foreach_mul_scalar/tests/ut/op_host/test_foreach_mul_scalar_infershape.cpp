@@ -113,3 +113,35 @@ TEST_F(ForeachMulScalarTest, infer_dtype_test_1)
     auto output_dtype_2 = context->GetOutputDataType(2);
     EXPECT_EQ(output_dtype_2, expected_datatype);
 }
+
+TEST_F(ForeachMulScalarTest, infer_list_size_mismatch_failed)
+{
+    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("ForeachMulScalar")->infer_shape;
+    ASSERT_NE(infer_shape_func, nullptr);
+    gert::StorageShape x_shape = {{1}, {}};
+    gert::StorageShape y_shape = {};
+    std::vector<void*> input_shape_ref(4, &x_shape);
+    std::vector<void*> output_shape_ref(2, &y_shape);
+    auto shape_holder = gert::InferShapeContextFaker()
+                            .IrInstanceNum({3, 1}, {2})
+                            .InputShapes(input_shape_ref)
+                            .OutputShapes(output_shape_ref)
+                            .Build();
+    auto shape_context = shape_holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(shape_context, nullptr);
+    EXPECT_EQ(infer_shape_func(shape_context), ge::GRAPH_FAILED);
+
+    auto infer_dtype_func = gert::OpImplRegistry::GetInstance().GetOpImpl("ForeachMulScalar")->infer_datatype;
+    ASSERT_NE(infer_dtype_func, nullptr);
+    ge::DataType dtype = ge::DT_FLOAT16;
+    std::vector<void*> input_dtype_ref(4, &dtype);
+    std::vector<void*> output_dtype_ref(2, nullptr);
+    auto dtype_holder = gert::InferDataTypeContextFaker()
+                            .IrInstanceNum({3, 1}, {2})
+                            .InputDataTypes(input_dtype_ref)
+                            .OutputDataTypes(output_dtype_ref)
+                            .Build();
+    auto dtype_context = dtype_holder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_NE(dtype_context, nullptr);
+    EXPECT_EQ(infer_dtype_func(dtype_context), ge::GRAPH_FAILED);
+}

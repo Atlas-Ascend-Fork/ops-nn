@@ -59,3 +59,53 @@ TEST_F(l2_foreach_lerp_scalar_test, ascend910B2_foreach_lerp_scalar_test_tensor_
     uint64_t workspaceSize = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
 }
+
+TEST_F(l2_foreach_lerp_scalar_test, ascend950_fp16_success)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto x1 = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT16, ACL_FORMAT_ND)});
+    auto x2 = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT16, ACL_FORMAT_ND)});
+    auto out = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT16, ACL_FORMAT_ND)});
+    auto weight = ScalarDesc(0.5f);
+    auto ut = OP_API_UT(aclnnForeachLerpScalar, INPUT(x1, x2, weight), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_foreach_lerp_scalar_test, ascend950_rejects_mismatched_list_lengths)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto x1 = TensorListDesc(
+        {TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND), TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND)});
+    auto x2 = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND)});
+    auto out = TensorListDesc(
+        {TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND), TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND)});
+    auto weight = ScalarDesc(0.5f);
+    auto ut = OP_API_UT(aclnnForeachLerpScalar, INPUT(x1, x2, weight), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_foreach_lerp_scalar_test, ascend950_rejects_non_float_weight)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto x1 = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND)});
+    auto x2 = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND)});
+    auto out = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND)});
+    auto weight = ScalarDesc(int32_t{1});
+    auto ut = OP_API_UT(aclnnForeachLerpScalar, INPUT(x1, x2, weight), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_foreach_lerp_scalar_test, ascend950_rejects_private_format)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto x1 = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_NC1HWC0)});
+    auto x2 = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_NC1HWC0)});
+    auto out = TensorListDesc({TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_NC1HWC0)});
+    auto weight = ScalarDesc(0.5f);
+    auto ut = OP_API_UT(aclnnForeachLerpScalar, INPUT(x1, x2, weight), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
