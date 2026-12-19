@@ -14,7 +14,7 @@
 ## 功能说明
 
 - 算子功能：按 `indices` 指定的下标对输入 `x` 进行多维高级索引（advanced indexing），取出对应坐标的数据得到输出 `y`。各输入与功能的关系如下：
-  - `indexed_sizes`：一维 INT64 张量，长度等于 `x` 的维度数，逐维标记 `x` 的每一维是否参与索引：取值为 `1` 表示该维由索引选择（消耗一个 `indices` 输入），取值大于 `1` 表示该维整体保留。
+  - `indexed_sizes`：一维INT64张量，长度等于`x`的维度数，逐维标记`x`的每一维是否参与索引：取值`1`表示该维由索引选择（消耗一个`indices`输入），取值`0`表示该维整体保留。
   - `indexed_strides`：一维 INT64 张量，长度等于 `x` 的维度数，给出按索引取数时在 `x` 中每一维上的步长。
   - `indices`：动态输入，个数等于 `indexed_sizes` 中取值为 `1` 的维度数量，作为对应被索引维度的下标；多个 `indices` 之间按广播规则对齐。
   - `y`：按上述规则从 `x` 中取出的数据，数据类型与 `x` 一致。
@@ -87,3 +87,4 @@
 | 调用方式 | 调用样例                                                                   | 说明                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_index](./examples/test_aclnn_index.cpp) | 通过[aclnnIndex](./docs/aclnnIndex.md)接口方式调用Index算子。 |
+| GEIR调用 | [Index 950示例](./examples/test_geir_index.cpp) | 在Ascend 950PR&950DT系列产品上构图并运行Index算子。原型见[Index REG_OP](op_graph/index_proto.h)。在仓库根目录执行`bash build.sh --run_example index graph --soc=ascend950`可编译并运行该样例。 |

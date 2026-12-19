@@ -25,19 +25,19 @@
 
 ## Function
 
-- Description: Replaces or accumulates data in the input self at positions specified by indices with the input values.
+- Description: Replaces or accumulates data in the input selfRef at positions specified by indices with the input values.
 - Formula:
 
   - accumulate = False:
 
     $$
-    self[indices] = values
+    selfRef[indices] = values
     $$
 
   - accumulate = True:
 
     $$
-    self[indices]  = self[indices]  + values
+    selfRef[indices] = selfRef[indices] + values
     $$
 
 ## Function Prototype
@@ -92,8 +92,8 @@ aclnnStatus aclnnIndexPutImpl(
       <tr>
         <td>selfRef</td>
         <td>Input/Output</td>
-        <td>self in the formula. The result is written back to this tensor in place.</td>
-        <td>The data type is consistent with values.</td>
+        <td>selfRef in the formula. The result is written back to this tensor in place.</td>
+        <td><ul><li>Empty tensors are supported. After parameter validation passes, if selfRef or values is an empty tensor, the first-phase API sets workspaceSize to 0 and returns success without performing computation.</li><li>The data type is consistent with values.</li></ul></td>
         <td>FLOAT, FLOAT16, DOUBLE, INT32, INT64, INT16, INT8, UINT8, BOOL, BFLOAT16</td>
         <td>ND</td>
         <td>1-8</td>
@@ -103,7 +103,7 @@ aclnnStatus aclnnIndexPutImpl(
         <td>indices</td>
         <td>Input</td>
         <td>indices in the formula.</td>
-        <td>The number of tensors in indices cannot exceed the number of dimensions of selfRef (maximum 8 dimensions). When the data type is BOOL, each tensor serves as a mask input and corresponds to the dimensions of selfRef in sequence. The size of each dimension of each mask tensor must be exactly consistent with the size of the corresponding dimension in selfRef</td>
+        <td><ul><li>Empty tensors are supported. The tensors in indices can be empty.</li><li>The number of tensors in indices cannot exceed the number of dimensions of selfRef (maximum 8 dimensions). When the data type is BOOL, each tensor serves as a mask input and corresponds to the dimensions of selfRef in sequence. The size of each dimension of each mask tensor must be exactly consistent with the size of the corresponding dimension in selfRef.</li></ul></td>
         <td>INT32, INT64, BOOL</td>
         <td>ND</td>
         <td>1-8</td>
@@ -113,7 +113,7 @@ aclnnStatus aclnnIndexPutImpl(
         <td>values</td>
         <td>Input</td>
         <td>values in the formula.</td>
-        <td> - </td>
+        <td><ul><li>Empty tensors are supported. After parameter validation passes, if selfRef or values is an empty tensor, the first-phase API sets workspaceSize to 0 and returns success without performing computation.</li></ul></td>
         <td>Consistent with selfRef</td>
         <td>ND</td>
         <td>number of dimensions = number of dimensions of indices after broadcasting + (number of dimensions of selfRef - number of indices)</td>
@@ -188,12 +188,12 @@ aclnnStatus aclnnIndexPutImpl(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The input selfRef, indices, or values is a null pointer.</td>
+      <td>The input selfRef, indices, any tensor in indices, values, workspaceSize, or executor is a null pointer.</td>
       </tr>
       <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="5">161002</td>
-      <td>The data type of selfRef, values, or indices is not supported.</td>
+      <td>The input is invalid: the data type of selfRef, values, or indices is unsupported.</td>
       </tr>
       <tr>
       <td>The data types of selfRef and values are different.</td>
@@ -255,7 +255,7 @@ aclnnStatus aclnnIndexPutImpl(
 ## Constraints
 
 - Deterministic computation:
-  - aclnnIndexPutImpl defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtCtxSetSysParamOpt.
+  - aclnnIndexPutImpl defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtSetSysParamOpt.
 
 - The input parameters selfRef, indices, and values generally have the following constraints:
   - The number of tensors in indices cannot exceed the dimension of selfRef (a maximum of 8 dimensions).
@@ -273,7 +273,7 @@ aclnnStatus aclnnIndexPutImpl(
 - Index element count limit:
   - Generally, the number of elements in a single index tensor does not exceed 60,000,000.
   - The high-dimensional use case has stricter limits: no more than 54,247,424 for 5 dimensions; no more than 48,611,328 for 6 dimensions; no more than 44,384,256 for 7 dimensions; and no more than 40,861,696 for 8 dimensions.
-  - When the IndexPutWithSortV2 optimization path is used, the index value range does not exceed 16,777,216, and the number of elements in the trailing dimension of self does not exceed 2,147,483,647.
+  - When the IndexPutWithSortV2 optimization path is used, the index value range does not exceed 16,777,216, and the number of elements in the trailing dimension of selfRef does not exceed 2,147,483,647.
 
 ## Example
 

@@ -81,7 +81,7 @@ aclnnStatus aclnnIndex(
         <td>self</td>
         <td>输入</td>
         <td>输入张量。</td>
-        <td>-</td>
+        <td>支持空Tensor。参数校验通过后，若self或out为空Tensor，第一段接口将workspaceSize置为0并返回成功，不执行计算。</td>
         <td>FLOAT、FLOAT16、BFLOAT16、DOUBLE、INT32、INT64、INT16、INT8、UINT8、BOOL、COMPLEX64</td>
         <td>ND</td>
         <td>1-8</td>
@@ -91,7 +91,7 @@ aclnnStatus aclnnIndex(
         <td>indices</td>
         <td>输入</td>
         <td>索引。</td>
-        <td>indices中的索引数据不支持越界。</td>
+        <td><ul><li>支持单个空Tensor，表示对应维度不指定索引；不支持所有索引均为空Tensor且self和out均非空的场景。</li><li>indices中的索引数据不支持越界。</li></ul></td>
         <td>INT32、INT64、BOOL</td>
         <td>ND</td>
         <td>1-8</td>
@@ -101,7 +101,7 @@ aclnnStatus aclnnIndex(
         <td>out</td>
         <td>输出</td>
         <td>输出张量。</td>
-        <td>-</td>
+        <td>支持空Tensor。参数校验通过后，若self或out为空Tensor，第一段接口将workspaceSize置为0并返回成功，不执行计算。</td>
         <td>与self一致</td>
         <td>ND</td>
         <td>1-8</td>
@@ -158,15 +158,18 @@ aclnnStatus aclnnIndex(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的self是空指针。</td>
+      <td>self、indices、indices中的Tensor、out、workspaceSize或executor是空指针。</td>
       </tr>
       <tr>
-      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="2">161002</td>
-      <td>self和out的数据类型不在支持的范围之内。</td>
+      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="3">161002</td>
+      <td>self、out或indices中非空Tensor的数据类型不在支持范围内，或self和out的数据类型不一致。</td>
       </tr>
       <tr>
-      <td>self和out的数据类型不一致。</td>
+      <td>self、out或indices中的Tensor使用私有数据格式。</td>
+      </tr>
+      <tr>
+      <td>self或indices中的Tensor超过8维，或推导出的输出超过8维。</td>
       </tr>
     </tbody>
     </table>
@@ -218,8 +221,8 @@ aclnnStatus aclnnIndex(
 
 - 确定性计算：
   - aclnnIndex默认确定性实现。
-- self支持1-8维Tensor，indices中Tensor的个数需要小于等于self的维度数。
-- 整数索引的取值上界为self中对应维度的大小，不含上界。超出合法范围时，行为未定义。
+- self支持1-8维Tensor。indices中Tensor的个数不得超过self的维度数；超过时可能返回参数错误，其他后续行为未定义。
+- 整数索引支持负数。设self对应维度的大小为N，索引取值范围为[-N,N-1]；负数索引会加上N。超出合法范围时，行为未定义。
 <!-- npu="950" id9 -->
 - <term>Ascend 950PR&950DT系列产品</term>：indices各Tensor之间shape需相同或满足broadcast关系。
 <!-- end id9 -->

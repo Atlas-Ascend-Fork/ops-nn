@@ -125,3 +125,4 @@
 | 调用方式 | 调用样例                                                                   | 说明                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn调用 | [test_aclnn_index_put_v2](examples/arch35/test_aclnn_index_put_v2.cpp) | 通过[aclnnIndexPutImpl](./docs/aclnnIndexPutImpl.md)接口方式调用IndexPutV2算子。 |
+| GEIR调用 | [IndexPutV2 950示例](./examples/test_geir_index_put_v2.cpp) | 在Ascend 950PR&950DT系列产品上构图并运行IndexPutV2算子。原型见[IndexPutV2 REG_OP](op_graph/index_put_v2_proto.h)。在仓库根目录执行`bash build.sh --run_example index_put_v2 graph --soc=ascend950`可编译并运行该样例。 |

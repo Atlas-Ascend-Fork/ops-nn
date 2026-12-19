@@ -23,19 +23,19 @@
 
 ## 功能说明
 
-- 接口功能：根据索引indices将输入self对应坐标的数据与输入values进行替换或累加。
+- 接口功能：根据索引indices将输入selfRef对应坐标的数据与输入values进行替换或累加。
 - 计算公式：
 
   - accumulate = False:
 
     $$
-    self[indices] = values
+    selfRef[indices] = values
     $$
 
   - accumulate = True:
 
     $$
-    self[indices] = self[indices] + values
+    selfRef[indices] = selfRef[indices] + values
     $$
 
 ## 函数原型
@@ -90,8 +90,8 @@ aclnnStatus aclnnIndexPutImpl(
       <tr>
         <td>selfRef</td>
         <td>输入/输出</td>
-        <td>公式中的self，计算结果原地写回该张量。</td>
-        <td>数据类型和values一致。</td>
+        <td>公式中的selfRef，计算结果原地写回该张量。</td>
+        <td><ul><li>支持空Tensor。参数校验通过后，若selfRef或values为空Tensor，第一段接口将workspaceSize置为0并返回成功，不执行计算。</li><li>数据类型和values一致。</li></ul></td>
         <td>FLOAT、FLOAT16、DOUBLE、INT32、INT64、INT16、INT8、UINT8、BOOL、BFLOAT16</td>
         <td>ND</td>
         <td>1-8</td>
@@ -101,7 +101,7 @@ aclnnStatus aclnnIndexPutImpl(
         <td>indices</td>
         <td>输入</td>
         <td>公式中的indices。</td>
-        <td>indices中Tensor个数不能超过selfRef的维度数（最大8维）。当数据类型为BOOL时，各Tensor作为掩码输入，按顺序依次对应selfRef的维度，每个掩码Tensor的各维度大小必须与selfRef中对应位置的维度大小完全一致</td>
+        <td><ul><li>支持空Tensor，indices中的Tensor可以为空Tensor。</li><li>indices中Tensor个数不能超过selfRef的维度数（最大8维）。当数据类型为BOOL时，各Tensor作为掩码输入，按顺序依次对应selfRef的维度，每个掩码Tensor的各维度大小必须与selfRef中对应位置的维度大小完全一致。</li></ul></td>
         <td>INT32、INT64、BOOL</td>
         <td>ND</td>
         <td>1-8</td>
@@ -111,7 +111,7 @@ aclnnStatus aclnnIndexPutImpl(
         <td>values</td>
         <td>输入</td>
         <td>公式中的values。</td>
-        <td> - </td>
+        <td><ul><li>支持空Tensor。参数校验通过后，若selfRef或values为空Tensor，第一段接口将workspaceSize置为0并返回成功，不执行计算。</li></ul></td>
         <td>和selfRef一致</td>
         <td>ND</td>
         <td>维度数 = indices广播后维度数 + (selfRef维度数 - indices个数)</td>
@@ -186,7 +186,7 @@ aclnnStatus aclnnIndexPutImpl(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的selfRef、indices、values是空指针时。</td>
+      <td>传入的selfRef、indices、indices中的任一Tensor、values、workspaceSize或executor是空指针时。</td>
       </tr>
       <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
@@ -271,7 +271,7 @@ aclnnStatus aclnnIndexPutImpl(
 - 索引元素数量限制：
   - 一般情况下，单个index Tensor的元素数量不超过60,000,000。
   - 高维场景有更严格的限制：5维不超过54,247,424；6维不超过48,611,328；7维不超过44,384,256；8维不超过40,861,696。
-  - 使用IndexPutWithSortV2优化路径时，索引取值范围不超过16,777,216，self尾轴元素数不超过2,147,483,647。
+  - 使用IndexPutWithSortV2优化路径时，索引取值范围不超过16,777,216，selfRef尾轴元素数不超过2,147,483,647。
 
 ## 调用示例
 

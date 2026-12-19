@@ -16,7 +16,7 @@ English | [简体中文](./README.md)
 ## Function
 
 - Operator function: performs multi-dimensional advanced indexing on input `x` by the indices specified in `indices`, takes the data at the corresponding coordinates, and obtains output `y`. The relationships between each input and the function are as follows:
-  - `indexed_sizes`: a one-dimensional INT64 tensor whose length equals the number of dimensions of `x`; it marks dimension by dimension whether each dimension of `x` participates in indexing: the value `1` indicates that the dimension is selected by the index (consuming one `indices` input), and a value greater than `1` indicates that the dimension is kept as a whole.
+  - `indexed_sizes`: a one-dimensional INT64 tensor whose length equals the number of dimensions of `x`; it marks dimension by dimension whether each dimension of `x` participates in indexing: the value `1` indicates that the dimension is selected by the index (consuming one `indices` input), and the value `0` indicates that the dimension is kept as a whole.
   - `indexed_strides`: a one-dimensional INT64 tensor whose length equals the number of dimensions of `x`; it gives the stride on each dimension of `x` when fetching data by index.
   - `indices`: dynamic inputs, whose number equals the number of dimensions with the value `1` in `indexed_sizes`, serving as the indices of the corresponding indexed dimensions; multiple `indices` are aligned according to the broadcast rules.
   - `y`: the data fetched from `x` according to the preceding rules, with the data type consistent with `x`.
@@ -89,3 +89,4 @@ English | [简体中文](./README.md)
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_index](./examples/test_aclnn_index.cpp) | Invokes the Index operator through the [aclnnIndex](./docs/aclnnIndex_en.md) interface. |
+| GEIR invocation | [Index 950 example](./examples/test_geir_index.cpp) | Builds and runs the Index operator on Ascend 950PR&950DT products. See the [Index REG_OP prototype](op_graph/index_proto.h). In the repository root, run `bash build.sh --run_example index graph --soc=ascend950` to compile and run the sample. |

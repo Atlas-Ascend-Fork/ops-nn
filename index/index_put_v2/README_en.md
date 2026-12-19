@@ -128,3 +128,4 @@ In the second example, if the original shapes of `i` and `j` are `(2, 1)` and `(
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
 | aclnn invocation | [test_aclnn_index_put_v2](examples/arch35/test_aclnn_index_put_v2.cpp) | Calls the IndexPutV2 operator through the [aclnnIndexPutImpl](./docs/aclnnIndexPutImpl_en.md) interface. |
+| GEIR invocation | [IndexPutV2 950 example](./examples/test_geir_index_put_v2.cpp) | Builds and runs the IndexPutV2 operator on Ascend 950PR&950DT products. See the [IndexPutV2 REG_OP prototype](op_graph/index_put_v2_proto.h). In the repository root, run `bash build.sh --run_example index_put_v2 graph --soc=ascend950` to compile and run the sample. |
