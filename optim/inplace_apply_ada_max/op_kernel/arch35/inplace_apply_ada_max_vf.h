@@ -18,10 +18,10 @@
  * \file inplace_apply_ada_max_vf.h
  * \brief InplaceApplyAdaMax Vector Function（计算链）
  *
- * 实现 AdaMax 更新链的 fused 向量计算：
- *   m_out = β1·m + (1-β1)·grad
+ * 实现 AdaMax 更新链的 fused 向量计算（计算序与 TensorFlow ResourceApplyAdaMax 一致）：
+ *   m_out = m + (grad - m)·(1-β1)                    乘加单次舍入
  *   v_out = max(β2·v, |grad|)
- *   var_out = var - lr_adj · m_out / (v_out + ε)
+ *   var_out = var - lr_adj · m_out / (v_out + ε)     乘减单次舍入
  *
  * 使用 PRECISION_0ULP_FTZ_FALSE Div 确保 IEEE 754 0-ULP 精度，匹配 numpy golden。
  */
@@ -58,9 +58,10 @@ __simd_vf__ inline void AdaMaxVF(__ubuf__ T* varAddr, __ubuf__ T* mAddr, __ubuf_
 
         AscendC::Reg::Abs(regTmp, regGrad, mask);
 
-        AscendC::Reg::Muls(regGrad, regGrad, oneMinusBeta1, mask);
-        AscendC::Reg::Muls(regM, regM, beta1, mask);
-        AscendC::Reg::Add(regM, regM, regGrad, mask);
+        // m' = (grad - m)·(1-β1) + m：增量形式；Axpy 为单次舍入乘加，不可拆成 Muls + Add
+        // （拆开后的多次舍入在 m' 或 var' 近零相消处被放大为可见误差）。
+        AscendC::Reg::Sub(regGrad, regGrad, regM, mask);
+        AscendC::Reg::Axpy(regM, regGrad, oneMinusBeta1, mask);
 
         AscendC::Reg::Muls(regV, regV, beta2, mask);
         AscendC::Reg::Max(regV, regV, regTmp, mask);
@@ -68,8 +69,8 @@ __simd_vf__ inline void AdaMaxVF(__ubuf__ T* varAddr, __ubuf__ T* mAddr, __ubuf_
         AscendC::Reg::Adds(regTmp, regV, epsilon, mask);
         AscendC::Reg::Div<T, &kHighPrecDiv>(regTmp, regM, regTmp, mask);
 
-        AscendC::Reg::Muls(regTmp, regTmp, lrAdj, mask);
-        AscendC::Reg::Sub(regVar, regVar, regTmp, mask);
+        // var' = m'/(v'+ε)·(-lr_adj) + var：单次舍入乘减。
+        AscendC::Reg::Axpy(regVar, regTmp, -lrAdj, mask);
 
         AscendC::Reg::StoreAlign(varAddr + off, regVar, mask);
         AscendC::Reg::StoreAlign(mAddr + off, regM, mask);
