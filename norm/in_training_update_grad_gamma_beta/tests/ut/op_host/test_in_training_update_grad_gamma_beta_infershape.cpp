@@ -188,13 +188,37 @@ TEST_F(INTrainingUpdateGradGammaBetaTest, in_training_update_grad_gamma_beta_rej
     EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_FAILED);
 }
 
-// InferShape 反向：origin format 与 shape rank 不匹配（NCHW 声明 5 维 shape）必须被拒绝。
-TEST_F(INTrainingUpdateGradGammaBetaTest, in_training_update_grad_gamma_beta_reject_format_rank_mismatch)
+// InferShape 正向：A3 兼容的 2D/5D NCHW 允许透传并仅将 dim0 归约置 1。
+TEST_F(INTrainingUpdateGradGammaBetaTest, in_training_update_grad_gamma_beta_accept_2d_and_5d_nchw)
+{
+    {
+        ge::op::INTrainingUpdateGradGammaBeta op;
+        auto in_tensor = create_desc_with_ori({4, 8}, ge::DT_FLOAT, ge::FORMAT_NCHW, {4, 8}, ge::FORMAT_NCHW);
+        op.UpdateInputDesc("res_gamma", in_tensor);
+        op.UpdateInputDesc("res_beta", in_tensor);
+        Runtime2TestParam param;
+        EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(op.GetOutputDesc("pd_gamma").GetShape().GetDims(), (std::vector<int64_t>{1, 8}));
+        EXPECT_EQ(op.GetOutputDesc("pd_beta").GetShape().GetDims(), (std::vector<int64_t>{1, 8}));
+    }
+    {
+        ge::op::INTrainingUpdateGradGammaBeta op;
+        auto in_tensor = create_desc_with_ori({2, 3, 4, 5, 6}, ge::DT_FLOAT, ge::FORMAT_NCHW, {2, 3, 4, 5, 6},
+                                              ge::FORMAT_NCHW);
+        op.UpdateInputDesc("res_gamma", in_tensor);
+        op.UpdateInputDesc("res_beta", in_tensor);
+        Runtime2TestParam param;
+        EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(op.GetOutputDesc("pd_gamma").GetShape().GetDims(), (std::vector<int64_t>{1, 3, 4, 5, 6}));
+        EXPECT_EQ(op.GetOutputDesc("pd_beta").GetShape().GetDims(), (std::vector<int64_t>{1, 3, 4, 5, 6}));
+    }
+}
+
+// InferShape 反向：0 维标量输入无轴 0 可归约，必须被拒绝。
+TEST_F(INTrainingUpdateGradGammaBetaTest, in_training_update_grad_gamma_beta_reject_rank_zero)
 {
     ge::op::INTrainingUpdateGradGammaBeta op;
-
-    ge::Format format = ge::FORMAT_NCHW;
-    auto in_tensor = create_desc_with_ori({2, 3, 4, 5, 6}, ge::DT_FLOAT, format, {2, 3, 4, 5, 6}, format);
+    auto in_tensor = create_desc_with_ori({}, ge::DT_FLOAT, ge::FORMAT_NCHW, {}, ge::FORMAT_NCHW);
     op.UpdateInputDesc("res_gamma", in_tensor);
     op.UpdateInputDesc("res_beta", in_tensor);
 

@@ -73,8 +73,8 @@
 <tr><td>x</td><td>输入</td><td>待归一化的4维张量。</td><td>FLOAT16、FLOAT</td><td>NCHW、NHWC</td></tr>
 <tr><td>sum</td><td>输入</td><td>INTrainingReduceV2输出的4维空间维求和结果，H、W均为1。</td><td>FLOAT</td><td>NCHW、NHWC</td></tr>
 <tr><td>square_sum</td><td>输入</td><td>INTrainingReduceV2输出的4维空间维平方和，H、W均为1。</td><td>FLOAT</td><td>NCHW、NHWC</td></tr>
-<tr><td>gamma</td><td>可选输入</td><td>4维仿射缩放参数，H、W均为1。</td><td>FLOAT</td><td>NCHW、NHWC</td></tr>
-<tr><td>beta</td><td>可选输入</td><td>4维仿射偏移参数，H、W均为1。</td><td>FLOAT</td><td>NCHW、NHWC</td></tr>
+<tr><td>gamma</td><td>可选输入</td><td>4维（H、W均为1）或1维[C]仿射缩放参数。</td><td>FLOAT</td><td>NCHW、NHWC、ND</td></tr>
+<tr><td>beta</td><td>可选输入</td><td>4维（H、W均为1）或1维[C]仿射偏移参数。</td><td>FLOAT</td><td>NCHW、NHWC、ND</td></tr>
 <tr><td>mean</td><td>可选输入</td><td>4维待更新滑动均值，H、W均为1。</td><td>FLOAT</td><td>NCHW、NHWC</td></tr>
 <tr><td>variance</td><td>可选输入</td><td>4维待更新滑动方差，H、W均为1。</td><td>FLOAT</td><td>NCHW、NHWC</td></tr>
 <tr><td>momentum</td><td>可选属性</td><td>统计量更新权重，默认值为0.1。</td><td>FLOAT</td><td>-</td></tr>
@@ -93,17 +93,17 @@
 
 ### 所有支持产品的公开约束
 
-- 所有输入均为4维张量，仅支持NCHW和NHWC公开逻辑格式。`x`和`y`的数据类型为FLOAT16或FLOAT，其余输入和输出为FLOAT。
-- `sum`、`square_sum`、`gamma`、`beta`、`mean`、`variance`以及两个统计输出的H、W均为1；四个可选输入在公开原型中分别为可选。
+- `x`、`sum`、`square_sum`、`mean`、`variance`及输出均为4维张量，仅支持NCHW和NHWC公开逻辑格式；`gamma`、`beta`支持4维（NCHW、NHWC，H、W均为1）或1维[C]（见下方产品补充约束）。`x`和`y`的数据类型为FLOAT16或FLOAT，其余输入和输出为FLOAT。
+- 4维形态的`sum`、`square_sum`、`gamma`、`beta`、`mean`、`variance`以及两个统计输出的H、W均为1；四个可选输入在公开原型中分别为可选。
 
 ### 仅<term>Ascend 950PR&950DT系列产品</term>的补充约束
 
 - 固定4维下支持动态维度。
 - NCHW下空间维为`x`的H、W轴；NHWC下规则等价。
 - `sum`和`square_sum`的shape为[N,C,1,1]或[N,1,1,C]，N、C与`x`一致。
-- `gamma`和`beta`均提供时，两者必须与`x`使用相同逻辑格式，各自支持G=1或G=N，G可不同，C必须与`x`一致。
+- `gamma`和`beta`均提供时，支持4维（NCHW或NHWC，可与`x`使用不同逻辑格式，各自支持G=1或G=N，G可不同）或1维[C]（支持NCHW、NHWC或ND，等价于G=1），C必须与`x`一致。
 - `mean`和`variance`均提供时，两者shape与`sum`一致。
-- 四个可选输入可独立缺席。仅当`gamma`和`beta`均提供时启用仿射分支；仅当`mean`和`variance`均提供时启用滑动更新分支。半对输入可传入，但孤立输入不被读取；孤立输入仍校验FP32、4D、NCHW/NHWC和空间维为1，不校验其G/N/C与`x`的耦合关系。
+- 四个可选输入可独立缺席。仅当`gamma`和`beta`均提供时启用仿射分支；仅当`mean`和`variance`均提供时启用滑动更新分支。半对输入可传入，但孤立输入不被读取；孤立的`mean`/`variance`仍校验FP32、4D、NCHW/NHWC和空间维为1，孤立的`gamma`/`beta`校验FP32及4D（NCHW/NHWC，空间维为1）或1D非负[C]（NCHW/NHWC/ND），均不校验其G/N/C与`x`的耦合关系。
 - N=0或C=0时按空Tensor处理；N和C均大于0时，H和W必须大于0。
 - R=1时无偏方差定义为0。
 - Shape派生的`N*C`必须可由有符号64位整数表示；N和C均大于0的非空输入中，`H*W`、`N*C*H*W`以及输入和统计张量的字节长度也必须可由有符号64位整数表示。实际可用规模还受设备内存和框架通用上限约束。

@@ -19,12 +19,13 @@
 
 namespace ge {
 /**
- * @brief Performs inference batch normalization on a 4-D or 5-D tensor.
+ * @brief Performs inference batch normalization on a 2-D (NCHW), 4-D, or 5-D tensor.
  *
  * @par Inputs:
- * @li x: The feature tensor. On Ascend 950PR&950DT products, NCHW/NHWC use four dimensions, NCDHW/NDHWC use five
- *     dimensions, and ND uses four or five dimensions. NCHW/NCDHW use channel axis 1, NHWC/NDHWC use the last axis,
- *     and ND storage follows its public origin format or uses axis 1 when the origin format is ND.
+ * @li x: The feature tensor. On Ascend 950PR&950DT products, NCHW uses two or four dimensions, NHWC uses four
+ *     dimensions, NCDHW/NDHWC use five dimensions, and ND uses four or five dimensions (or two dimensions when its
+ *     origin format is NCHW). NCHW/NCDHW use channel axis 1, NHWC/NDHWC use the last axis, and ND storage follows its
+ *     public origin format or uses axis 1 when the origin format is ND.
  * @li mean: A one-dimensional tensor of length C. On Ascend 950PR&950DT products, it is the original mean when mode is
  *     nonzero and the pre-folded alpha when mode is 0.
  * @li variance: A one-dimensional tensor of length C. On Ascend 950PR&950DT products, it is the original variance when
@@ -43,7 +44,8 @@ namespace ge {
  *     change the complete BNInference behavior.
  *
  * @par Outputs:
- * @li y: A tensor with the same shape, data type, and format as x.
+ * @li y: A tensor with the same shape and data type as x. On Ascend 950PR&950DT products, its format matches x or
+ *     uses ND with an origin format matching x or ND.
  */
 // clang-format off
 #ifndef OPS_PROTO_DEF_BNINFERENCE

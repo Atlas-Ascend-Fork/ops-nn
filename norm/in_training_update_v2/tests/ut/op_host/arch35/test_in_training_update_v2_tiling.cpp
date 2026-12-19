@@ -51,6 +51,7 @@ struct CaseConfig {
     std::vector<int64_t> batchMeanDims;
     std::vector<int64_t> batchVarianceDims;
     ge::Format xOrigin = ge::FORMAT_NCHW;
+    ge::Format affineOrigin = ge::FORMAT_RESERVED;
     ge::Format outputOrigin = ge::FORMAT_RESERVED;
     ge::DataType xDtype = ge::DT_FLOAT;
     ge::DataType sumDtype = ge::DT_FLOAT;
@@ -112,13 +113,14 @@ bool RunCase(const CaseConfig& config, TilingInfo& info)
         {MakeShape(statDims), config.sumDtype, ge::FORMAT_ND, false, nullptr, config.xOrigin},
         {MakeShape(squareDims), ge::DT_FLOAT, ge::FORMAT_ND, false, nullptr, config.xOrigin},
     };
+    const ge::Format affineOrigin = config.affineOrigin == ge::FORMAT_RESERVED ? config.xOrigin : config.affineOrigin;
     if (config.hasGamma) {
         const auto dims = config.gammaDims.empty() ? DefaultAffineDims(config, true) : config.gammaDims;
-        inputs.push_back({MakeShape(dims), config.gammaDtype, ge::FORMAT_ND, false, nullptr, config.xOrigin});
+        inputs.push_back({MakeShape(dims), config.gammaDtype, ge::FORMAT_ND, false, nullptr, affineOrigin});
     }
     if (config.hasBeta) {
         const auto dims = config.betaDims.empty() ? DefaultAffineDims(config, false) : config.betaDims;
-        inputs.push_back({MakeShape(dims), ge::DT_FLOAT, ge::FORMAT_ND, false, nullptr, config.xOrigin});
+        inputs.push_back({MakeShape(dims), ge::DT_FLOAT, ge::FORMAT_ND, false, nullptr, affineOrigin});
     }
     if (config.hasMean) {
         const auto dims = config.meanDims.empty() ? statDims : config.meanDims;
@@ -586,6 +588,60 @@ TEST(INTrainingUpdateV2Tiling, RejectsTilingDataBufferThatIsTooSmall)
     config.tilingDataCapacity = sizeof(INTrainingUpdateV2TilingData) - 1;
     TilingInfo info;
     EXPECT_FALSE(RunCase(config, info));
+}
+
+TEST(INTrainingUpdateV2Tiling, AcceptsCrossFormatAffineOnNhwcInput)
+{
+    CaseConfig config;
+    config.xOrigin = ge::FORMAT_NHWC;
+    config.xDims = {2, 4, 4, 3};
+    config.hasGamma = config.hasBeta = true;
+    config.affineOrigin = ge::FORMAT_NCHW;
+    config.gammaDims = {1, 3, 1, 1};
+    config.betaDims = {2, 3, 1, 1};
+    TilingInfo info;
+    ASSERT_TRUE(RunCase(config, info));
+    const auto data = Data(info);
+    EXPECT_EQ(data.hasAffine, 1);
+    EXPECT_EQ(data.gammaBatchStride, 0);
+    EXPECT_EQ(data.betaBatchStride, 3);
+}
+
+TEST(INTrainingUpdateV2Tiling, AcceptsOneDimensionalAffineAndRejectsInvalid1DAffine)
+{
+    CaseConfig okNchw;
+    okNchw.xDims = {2, 3, 4, 4};
+    okNchw.hasGamma = okNchw.hasBeta = true;
+    okNchw.gammaDims = {3};
+    okNchw.betaDims = {3};
+    TilingInfo info;
+    ASSERT_TRUE(RunCase(okNchw, info));
+    EXPECT_EQ(Data(info).hasAffine, 1);
+    EXPECT_EQ(Data(info).gammaBatchStride, 0);
+    EXPECT_EQ(Data(info).betaBatchStride, 0);
+
+    CaseConfig okNd = okNchw;
+    okNd.xOrigin = ge::FORMAT_NHWC;
+    okNd.xDims = {2, 4, 4, 3};
+    okNd.affineOrigin = ge::FORMAT_ND;
+    ASSERT_TRUE(RunCase(okNd, info));
+    EXPECT_EQ(Data(info).gammaBatchStride, 0);
+
+    CaseConfig badChannel = okNchw;
+    badChannel.gammaDims = {5};
+    EXPECT_FALSE(RunCase(badChannel, info));
+
+    CaseConfig badDtype = okNchw;
+    badDtype.gammaDtype = ge::DT_FLOAT16;
+    EXPECT_FALSE(RunCase(badDtype, info));
+
+    CaseConfig badFormat = okNchw;
+    badFormat.affineOrigin = ge::FORMAT_NCDHW;
+    EXPECT_FALSE(RunCase(badFormat, info));
+
+    CaseConfig badNeg = okNchw;
+    badNeg.gammaDims = {-1};
+    EXPECT_FALSE(RunCase(badNeg, info));
 }
 
 } // namespace

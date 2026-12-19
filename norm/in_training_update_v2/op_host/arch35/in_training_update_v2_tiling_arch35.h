@@ -51,8 +51,8 @@ private:
     ge::graphStatus FillTilingData();
 
     bool GetOptionalPresence(size_t index, const char* name, bool& present);
-    bool ValidatePublicStatSelf(size_t index, const char* name, bool optional, ge::Format& format,
-                                std::array<int64_t, 4>& dims);
+    bool ValidatePublicStatSelf(size_t index, const char* name, bool optional, std::array<int64_t, 4>& dims);
+    bool ValidatePublicAffineSelf(size_t index, const char* name, std::array<int64_t, 4>& dims);
     bool ValidateExactStat(size_t index, const char* name, bool optional);
     bool ValidateAffine(size_t index, const char* name, int64_t& batchStride);
     bool ReadShape(const gert::StorageShape* shape, const char* name, std::array<int64_t, 4>& dims) const;
@@ -70,7 +70,6 @@ private:
     std::array<int64_t, 4> xDims_{};
     std::array<int64_t, 4> statDims_{};
     std::array<bool, OPTIONAL_SLOT_COUNT> optionalPresent_{};
-    std::array<ge::Format, OPTIONAL_SLOT_COUNT> optionalFormats_{};
     std::array<std::array<int64_t, 4>, OPTIONAL_SLOT_COUNT> optionalDims_{};
 
     INTrainingUpdateV2TilingData data_{};

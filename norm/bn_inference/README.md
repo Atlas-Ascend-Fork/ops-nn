@@ -13,7 +13,7 @@
 
 ## 功能说明
 
-- 算子功能：对输入特征图执行推理态批归一化，输出`y`的shape、数据类型和数据格式均与`x`一致。
+- 算子功能：对输入特征图执行推理态批归一化，输出`y`的shape和数据类型与`x`一致，数据格式见[约束说明](#约束说明)。
 - 以下公式中，`i`表示元素索引，`c`表示该元素所在的通道，`momentum_0`表示`momentum`的首个元素。
 - 完整批归一化语义下，`scale`和`offset`均缺失时，计算公式为：
 
@@ -82,15 +82,15 @@ $$
 | 参数名 | 输入/输出/属性 | 描述 | 数据类型 | 数据格式 |
 | :--- | :--- | :--- | :--- | :--- |
 | x | 输入 | 待归一化的特征图。 | FLOAT、FLOAT16、BFLOAT16 | NC1HWC0、NCHW、NHWC、NCDHW、NDHWC、ND |
-| mean | 输入 | 第一个逐通道参数；具体数学含义由计算模式确定，见公式和[约束说明](#约束说明)。 | FLOAT、FLOAT16、BFLOAT16 | NC1HWC0、ND |
-| variance | 输入 | 第二个逐通道参数；具体数学含义由计算模式确定，见公式和[约束说明](#约束说明)。 | FLOAT、FLOAT16、BFLOAT16 | NC1HWC0、ND |
-| momentum | 输入 | 均值和方差的缩放参数；参与计算的条件见公式和[约束说明](#约束说明)。 | FLOAT、FLOAT16、BFLOAT16 | NC1HWC0、ND |
-| scale | 可选输入 | 逐通道缩放参数，对应公式中的`scale`；缺省行为见[约束说明](#约束说明)。 | FLOAT、FLOAT16、BFLOAT16 | NC1HWC0、ND |
-| offset | 可选输入 | 逐通道偏移参数，对应公式中的`offset`；缺省行为见[约束说明](#约束说明)。 | FLOAT、FLOAT16、BFLOAT16 | NC1HWC0、ND |
+| mean | 输入 | 第一个逐通道参数；具体数学含义由计算模式确定，见公式和[约束说明](#约束说明)。 | FLOAT、FLOAT16、BFLOAT16 | NC1HWC0、ND、NCHW、NHWC、NCDHW、NDHWC、HWCN、CHWN、DHWCN、NCL |
+| variance | 输入 | 第二个逐通道参数；具体数学含义由计算模式确定，见公式和[约束说明](#约束说明)。 | FLOAT、FLOAT16、BFLOAT16 | NC1HWC0、ND、NCHW、NHWC、NCDHW、NDHWC、HWCN、CHWN、DHWCN、NCL |
+| momentum | 输入 | 均值和方差的缩放参数；参与计算的条件见公式和[约束说明](#约束说明)。 | FLOAT、FLOAT16、BFLOAT16 | NC1HWC0、ND、NCHW、NHWC、NCDHW、NDHWC、HWCN、CHWN、DHWCN、NCL |
+| scale | 可选输入 | 逐通道缩放参数，对应公式中的`scale`；缺省行为见[约束说明](#约束说明)。 | FLOAT、FLOAT16、BFLOAT16 | NC1HWC0、ND、NCHW、NHWC、NCDHW、NDHWC、HWCN、CHWN、DHWCN、NCL |
+| offset | 可选输入 | 逐通道偏移参数，对应公式中的`offset`；缺省行为见[约束说明](#约束说明)。 | FLOAT、FLOAT16、BFLOAT16 | NC1HWC0、ND、NCHW、NHWC、NCDHW、NDHWC、HWCN、CHWN、DHWCN、NCL |
 | epsilon | 可选属性 | 完整批归一化语义下加到`variance`上的数值，默认值为`1e-5`。 | FLOAT | - |
 | use_global_stats | 可选属性 | 是否使用全局统计量，默认值为`true`；有效取值见[约束说明](#约束说明)。 | BOOL | - |
 | mode | 可选属性 | 计算模式，默认值为`1`；各产品的取值语义见[约束说明](#约束说明)。 | INT | - |
-| y | 输出 | 批归一化结果，shape、数据类型和数据格式均与`x`一致。 | FLOAT、FLOAT16、BFLOAT16 | NC1HWC0、NCHW、NHWC、NCDHW、NDHWC、ND |
+| y | 输出 | 批归一化结果，shape和数据类型与`x`一致，数据格式见[约束说明](#约束说明)。 | FLOAT、FLOAT16、BFLOAT16 | NC1HWC0、NCHW、NHWC、NCDHW、NDHWC、ND |
 
 ## 约束说明
 
@@ -109,9 +109,9 @@ $$
     - `(BFLOAT16, FLOAT16, FLOAT16, FLOAT16, BFLOAT16)`。
     - `(FLOAT, FLOAT16, FLOAT16, FLOAT16, FLOAT)`。
   - `scale`或`offset`缺失时，不要求缺失Tensor的数据类型；二者均存在时必须使用上述同一组合的数据类型。
-  - `x`、`y`的静态shape和动态shape格式：NCHW→NCHW、NHWC→NHWC、NCDHW→NCDHW、NDHWC→NDHWC、ND→ND。
-  - 输入shape约束：NCHW、NHWC为4D，NCDHW、NDHWC为5D，ND为4D或5D。NCHW、NCDHW的通道轴为第1轴，NHWC、NDHWC的通道轴为末轴。ND按原始格式（origin format）确定通道轴；原始格式为ND时，通道轴为第1轴。
-  - 逐通道参数约束：`mean`、`variance`、`momentum`、`scale`、`offset`的静态和动态shape格式均为ND；`mean`、`variance`以及存在的`scale`、`offset`的shape为[C]；`momentum`的shape为[]、[1]或[C]。
+  - `x`、`y`的静态shape和动态shape格式：`x`支持NCHW、NHWC、NCDHW、NDHWC、ND；`y`与`x`使用相同格式或为ND（当`x`或`y`的存储格式为ND时，`y`的原始格式须与`x`一致或为ND）。
+  - 输入shape约束：NCHW支持2D或4D，NHWC为4D，NCDHW、NDHWC为5D，ND为4D或5D（原始格式为NCHW时同样支持2D）。NCHW、NCDHW的通道轴为第1轴，NHWC、NDHWC的通道轴为末轴。ND按原始格式（origin format）确定通道轴；原始格式为ND时，通道轴为第1轴。
+  - 逐通道参数约束：`mean`、`variance`、`momentum`、`scale`、`offset`的静态和动态shape支持公有数据格式（ND、NCHW、NHWC、NCDHW、NDHWC、HWCN、CHWN、DHWCN、NCL），不支持私有格式；`mean`、`variance`以及存在的`scale`、`offset`的shape为[C]；`momentum`的shape为[]、[1]或[C]。
   - 计算模式：`mode=0`使用预折叠语义，`momentum`和`epsilon`不参与计算；任意非0整数使用完整批归一化语义。
   - 可选输入组合：完整批归一化支持均缺失、仅`scale`、仅`offset`和均存在；缺失的`scale`按1、缺失的`offset`按0。预折叠语义支持均缺失、仅`scale`和均存在，不支持仅`offset`；预折叠结果依次为`base`、`base*scale`和`base*scale+offset`。
   - `use_global_stats`：`true`和`false`均可使用，取值不改变计算结果。
