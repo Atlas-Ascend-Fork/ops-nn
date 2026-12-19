@@ -70,12 +70,12 @@ ACLNN_API aclnnStatus aclnnBaddbmm(void* workspace, uint64_t workspaceSize, aclO
  * @brief aclnnInplaceBaddbmm的第一段接口，根据具体的计算流程，计算workspace大小。
  * @domain aclnn_ops_infer
  *
- * 算子功能：完成加法计算
- * 计算公式：计算α与batch1、batch2的矩阵乘结果的乘积，再与β和self的乘积求和
- * $$ out = βself+α(batch1@batch2) $$
+ * 算子功能：将批量矩阵乘加结果写回selfRef
+ * 计算公式：计算α与batch1、batch2的矩阵乘结果的乘积，再与β和selfRef的乘积求和
+ * $$ selfRef = βselfRef+α(batch1@batch2) $$
  *
- * @param [in] self: npu
- * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16类型，且需要与batch1@batch2保持一致；shape需要与batch1@batch2满足broadcast关系。
+ * @param [in,out] selfRef: npu
+ * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16类型，且需要与batch1@batch2保持一致；shape必须为[B,M,N]，与batch1@batch2的结果shape一致。
  * 支持非连续的Tensor，数据格式支持ND。
  * @param [in] batch1: npu
  * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、BFLOAT16类型，且数据类型需要与batch2保持一致，shape需要与batch2满足bmm输入约束关系。
@@ -99,9 +99,9 @@ ACLNN_API aclnnStatus aclnnInplaceBaddbmmGetWorkspaceSize(const aclTensor* selfR
 /**
  * @brief aclnnInplaceBaddbmm的第二段接口，用于执行计算。
  *
- * 算子功能：完成加法计算
- * 计算公式：计算α与batch1、batch2的矩阵乘结果的乘积，再与β和self的乘积求和
- * $$ out = βself+α(batch1@batch2) $$
+ * 算子功能：将批量矩阵乘加结果写回selfRef
+ * 计算公式：计算α与batch1、batch2的矩阵乘结果的乘积，再与β和selfRef的乘积求和
+ * $$ selfRef = βselfRef+α(batch1@batch2) $$
  *
  * @param [in] workspace: 在npu device侧申请的workspace内存地址。
  * @param [in] workspaceSize: 在npu device侧申请的workspace大小，由第一段接口aclnnInplaceBaddbmmGetWorkspaceSize获取。
