@@ -102,7 +102,8 @@ static inline bool CheckShape(const aclTensor* gradOutput, const aclTensor* self
 
 static inline bool CheckIsResult(const aclScalar* negativeSlope, bool selfIsResult)
 {
-    if (selfIsResult && negativeSlope->ToDouble() < 0.0) {
+    // selfIsResult为true时negativeSlope不得为负；用 !(x >= 0) 一并拦截 NaN（NaN >= 0 为 false）
+    if (selfIsResult && !(negativeSlope->ToDouble() >= 0.0)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                 "In-place leakyRelu backward calculation is triggered with a negativeSlope which is not supported, "
                 "while negativeSlope: [%e], selfIsResult: [%d]. This is caused by calling in-place forward function "

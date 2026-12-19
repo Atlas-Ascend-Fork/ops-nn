@@ -9,6 +9,7 @@
  */
 #include <vector>
 #include <array>
+#include <limits>
 #include "gtest/gtest.h"
 
 #include "../../../op_api/aclnn_leaky_relu_backward.h"
@@ -303,6 +304,19 @@ TEST_F(l2_leaky_relu_backward_test, case_error_inplace)
 {
     auto tensor_desc = TensorDesc({2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
     auto scalar_desc = ScalarDesc(-0.1f);
+
+    auto ut = OP_API_UT(aclnnLeakyReluBackward, INPUT(tensor_desc, tensor_desc, scalar_desc, true),
+                        OUTPUT(tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_leaky_relu_backward_test, case_error_inplace_nan_slope)
+{
+    auto tensor_desc = TensorDesc({2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto scalar_desc = ScalarDesc(std::numeric_limits<float>::quiet_NaN());
 
     auto ut = OP_API_UT(aclnnLeakyReluBackward, INPUT(tensor_desc, tensor_desc, scalar_desc, true),
                         OUTPUT(tensor_desc));
