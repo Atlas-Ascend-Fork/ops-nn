@@ -63,6 +63,14 @@
 
 - <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：不支持BFLOAT16。
 
+## 约束说明
+
+- x/y中单个Tensor列表的Tensor数量不能超过256。
+- x与y的Tensor数量必须一致。
+- x/y中单个Tensor的维度取值范围为0-8维，超过时报错。
+- 支持空Tensor（元素数为0）。
+- 支持非连续Tensor。
+
 ## 调用说明
 
 | 调用方式   | 样例代码           | 说明                                         |

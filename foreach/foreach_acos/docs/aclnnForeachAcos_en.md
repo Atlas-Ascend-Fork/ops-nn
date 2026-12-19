@@ -97,11 +97,11 @@ aclnnStatus aclnnForeachAcos(
       <td>out (aclTensorList*)</td>
       <td>Output</td>
       <td>Represents the list of output tensors for the arccosine operation, corresponding to `y` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>All tensors in this parameter have the same data type.</li><li>The data type and data format are the same as those of input `x`, and the shape size is greater than or equal to that of input `x`.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>All tensors in this parameter have the same data type.</li><li>The data type and data format are the same as those of input `x`, and the shape is the same as that of the tensor at the corresponding position in input `x`.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize (uint64_t*)</td>
@@ -151,23 +151,30 @@ aclnnStatus aclnnForeachAcos(
       <td>x or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="2">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>The data type of x or out is not supported.</td>
     </tr>
     <tr>
       <td>The data types of x and out are inconsistent.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="3">561002</td>
-      <td>The shapes of x and out do not meet the constraints.</td>
-    </tr>
-    <tr>
       <td>The data types of tensors in x or out are inconsistent.</td>
     </tr>
     <tr>
+      <td>The number of tensors in x and out is inconsistent.</td>
+    </tr>
+    <tr>
       <td>The dimension of a tensor in x or out exceeds 8.</td>
+    </tr>
+    <tr>
+      <td>The shapes of x and out do not meet the constraints.</td>
+    </tr>
+    <tr>
+      <td>The data formats of tensors in x or out are not supported.</td>
+    </tr>
+    <tr>
+      <td>A tensor in the x or out tensor list is a null pointer.</td>
     </tr>
   </tbody></table>
 
@@ -216,6 +223,8 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
 
 ## Constraints
 
+- The number of tensors in a single tensor list of x/out cannot exceed 256.
+- The number of tensors in x and out must be the same.
 - Deterministic computation:
   - aclnnForeachAcos defaults to a deterministic implementation.
 
