@@ -47,7 +47,7 @@ public:
 private:
     void DoUBTiling();
     void InitializationVars();
-    void SetTilingData();
+    ge::graphStatus SetTilingData();
     uint64_t GetTilingKey() const override;
     void PrintBaseData() const;
     void PrintTilingData() const;

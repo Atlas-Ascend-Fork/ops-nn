@@ -29,6 +29,7 @@ ge::graphStatus AvgPoolV2GradTilingSIMT::DoOpTiling()
 {
     OP_LOGD(context_, "Begin to do AvgPoolV2GradTilingSIMT::DoOpTiling");
     AvgPoolV2GradSimtTilingData* tilingData = context_->GetTilingData<AvgPoolV2GradSimtTilingData>();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, tilingData);
     tilingData->nDim = inputData.batches;
     tilingData->cDim = inputData.channels;
     tilingData->hInDim = inputData.outShape[H_DIM];
@@ -48,7 +49,7 @@ ge::graphStatus AvgPoolV2GradTilingSIMT::DoOpTiling()
 
     int64_t outputDataCount = tilingData->nDim * tilingData->cDim * tilingData->hInDim * tilingData->wInDim;
     int64_t threads = std::min(outputDataCount, MAX_THREAD_NUM);
-    int64_t blockNum = Ops::Base::CeilDiv(outputDataCount, threads);
+    int64_t blockNum = outputDataCount == 0 ? 1 : Ops::Base::CeilDiv(outputDataCount, threads);
     blockNum = std::min(blockNum, static_cast<int64_t>(coreNum));
     context_->SetBlockDim(blockNum);
     return ge::GRAPH_SUCCESS;

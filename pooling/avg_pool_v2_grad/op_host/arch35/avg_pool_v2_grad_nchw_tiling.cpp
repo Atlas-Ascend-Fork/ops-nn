@@ -60,6 +60,9 @@ bool AvgPoolV2GradCommonNCHWTiling::IsCapable()
     if (inputData.inputFormat != ge::Format::FORMAT_NCHW) {
         return false;
     }
+    if (!IsVectorKernelSupported(inputData)) {
+        return false;
+    }
 
     InitializationVars();
     // all the h and w is overlapped.
@@ -309,9 +312,10 @@ void AvgPoolV2GradCommonNCHWTiling::PrintSplitData() const
     OP_LOGI(context_->GetNodeName(), "%s", info.str().c_str());
 }
 
-void AvgPoolV2GradCommonNCHWTiling::SetTilingData()
+ge::graphStatus AvgPoolV2GradCommonNCHWTiling::SetTilingData()
 {
     AvgPoolV2GradNCHWTilingData* tilingData = context_->GetTilingData<AvgPoolV2GradNCHWTilingData>();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, tilingData);
     tilingData->hGrad = inputData.gradShape[H_DIM];
     tilingData->wGrad = inputData.gradShape[W_DIM];
     tilingData->hOutput = inputData.outShape[H_DIM];
@@ -341,6 +345,7 @@ void AvgPoolV2GradCommonNCHWTiling::SetTilingData()
     tilingData->hProBatchSize = baseData.hProBatchSize;
     tilingData->wProBatchSize = baseData.wProBatchSize;
     tilingData->divisorOverride = inputData.divisorOverride;
+    return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus AvgPoolV2GradCommonNCHWTiling::DoOpTiling()
@@ -378,7 +383,10 @@ ge::graphStatus AvgPoolV2GradCommonNCHWTiling::DoOpTiling()
                 return ge::GRAPH_PARAM_INVALID);
 
     DoBlockTiling();
-    SetTilingData();
+    ge::graphStatus ret = SetTilingData();
+    if (ret != ge::GRAPH_SUCCESS) {
+        return ret;
+    }
     PrintBaseData();
     PrintSplitData();
     return ge::GRAPH_SUCCESS;

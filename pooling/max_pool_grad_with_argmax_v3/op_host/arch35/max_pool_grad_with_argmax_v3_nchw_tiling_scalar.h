@@ -94,7 +94,7 @@ public:
     ~MaxPoolGradWithArgmaxV3NCHWScalarTiling() override {}
 
 protected:
-    void SetTilingData();
+    ge::graphStatus SetTilingData();
     uint64_t GetTilingKey() const override;
     bool IsCapable() override;
     ge::graphStatus DoOpTiling() override;

@@ -35,6 +35,9 @@ bool AvgPoolV2GradCommonNHWCTiling::IsCapable()
     if (inputData.inputFormat != ge::Format::FORMAT_NHWC) {
         return false;
     }
+    if (!IsVectorKernelSupported(inputData)) {
+        return false;
+    }
 
     InitializationVars();
 
@@ -333,9 +336,10 @@ void AvgPoolV2GradCommonNHWCTiling::PrintSplitData() const
     OP_LOGI("AvgPoolV2GradNHWC", "%s", info.str().c_str());
 }
 
-void AvgPoolV2GradCommonNHWCTiling::SetTilingData()
+ge::graphStatus AvgPoolV2GradCommonNHWCTiling::SetTilingData()
 {
     AvgPoolV2GradNHWCTilingData* tilingData = context_->GetTilingData<AvgPoolV2GradNHWCTilingData>();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, tilingData);
     tilingData->hGrad = inputData.gradShape[H_DIM];
     tilingData->wGrad = inputData.gradShape[W_DIM];
     tilingData->cOutput = inputData.channels;
@@ -372,6 +376,7 @@ void AvgPoolV2GradCommonNHWCTiling::SetTilingData()
     tilingData->hProBatchSize = baseData.hProBatchSize;
     tilingData->wProBatchSize = baseData.wProBatchSize;
     tilingData->tilingKey = GetTilingKey();
+    return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus AvgPoolV2GradCommonNHWCTiling::DoOpTiling()
@@ -379,7 +384,10 @@ ge::graphStatus AvgPoolV2GradCommonNHWCTiling::DoOpTiling()
     DoUBTiling();
     AdjustInnerSplitForMultiCore();
     DoBlockTiling();
-    SetTilingData();
+    ge::graphStatus ret = SetTilingData();
+    if (ret != ge::GRAPH_SUCCESS) {
+        return ret;
+    }
     PrintBaseData();
     PrintSplitData();
     return ge::GRAPH_SUCCESS;
@@ -387,8 +395,7 @@ ge::graphStatus AvgPoolV2GradCommonNHWCTiling::DoOpTiling()
 
 ge::graphStatus AvgPoolV2GradCommonNHWCTiling::PostTiling()
 {
-    AvgPoolV2GradNHWCTilingData* tilingData = context_->GetTilingData<AvgPoolV2GradNHWCTilingData>();
-    context_->SetBlockDim(tilingData->usedCoreNum);
+    context_->SetBlockDim(splitData.usedCoreNum);
     return ge::GRAPH_SUCCESS;
 }
 

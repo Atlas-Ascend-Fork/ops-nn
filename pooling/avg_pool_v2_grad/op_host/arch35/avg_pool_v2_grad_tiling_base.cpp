@@ -63,6 +63,16 @@ static inline bool IsGreaterThanInt32Max(const AvgPoolV2GradInputInfo& inputData
     return totalSize > static_cast<int64_t>(INT32_MAX);
 }
 
+static inline bool IsBeyondInt32Range(const AvgPoolV2GradInputInfo& inputData)
+{
+    int64_t gradDataCount = inputData.batches * inputData.channels * inputData.gradShape[H_DIM] *
+                            inputData.gradShape[W_DIM];
+    int64_t kernelArea = inputData.kernelSize[H_DIM] * inputData.kernelSize[W_DIM];
+    return gradDataCount > static_cast<int64_t>(INT32_MAX) || kernelArea > static_cast<int64_t>(INT32_MAX) ||
+           inputData.divisorOverride > static_cast<int64_t>(INT32_MAX) ||
+           inputData.divisorOverride < static_cast<int64_t>(INT32_MIN);
+}
+
 static ge::graphStatus GetPadInfo(gert::TilingContext* context, const gert::RuntimeAttrs* runtimeAttrs,
                                   AvgPoolV2GradInputInfo& inputData, const AvgPoolV2GradCommon& commInfo)
 {
@@ -513,12 +523,17 @@ ge::graphStatus GetAvgPoolV2GradShapeAttrsInfo(gert::TilingContext* context, Avg
             inputData.divisorOverride = inputData.kernelSize[0] * inputData.kernelSize[1];
         }
     }
-    if (CheckGradShape(context, inputData, commInfo) != ge::GRAPH_SUCCESS) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "grad_shape", "check_failed",
-                                              "CheckGradShape validation failed");
-        return ge::GRAPH_FAILED;
+    int64_t outputDataCount = inputData.batches * inputData.channels * inputData.outShape[H_DIM] *
+                              inputData.outShape[W_DIM];
+    if (outputDataCount > 0) {
+        ge::graphStatus ret = CheckGradShape(context, inputData, commInfo);
+        if (ret != ge::GRAPH_SUCCESS) {
+            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "CheckGradShape failed, ret is %d.",
+                                   static_cast<int32_t>(ret));
+            return ge::GRAPH_FAILED;
+        }
     }
-    inputData.isInt32Meet = IsGreaterThanInt32Max(inputData, commInfo) ? 0 : ONE;
+    inputData.isInt32Meet = (IsGreaterThanInt32Max(inputData, commInfo) || IsBeyondInt32Range(inputData)) ? 0 : ONE;
     inputData.hasDivisor = inputData.divisorOverride ? ONE : 0;
     return ge::GRAPH_SUCCESS;
 }

@@ -48,7 +48,6 @@ constexpr size_t PAD_HL_IDX = 4;
 constexpr size_t PAD_HR_IDX = 5;
 constexpr size_t PAD_WL_IDX = 6;
 constexpr size_t PAD_WR_IDX = 7;
-constexpr size_t DIV_IDX = 8;
 
 constexpr uint32_t FORMAT_NCHW_TYPE = 0;
 constexpr uint32_t FORMAT_NHWC_TYPE = 1;
@@ -97,7 +96,7 @@ template <typename VALUE_T, typename IDX_T, typename ACC_VALUE_T, uint32_t FORMA
 __simt_callee__ __aicore__ inline static void CycleUpdateGradValue(
     IDX_T channels, IDX_T height, IDX_T width, int32_t pooledWidth, IDX_T phStart, IDX_T phEnd, IDX_T pwStart,
     IDX_T pwEnd, int32_t strideH, int32_t strideW, int32_t padHL, int32_t padWL, int32_t padHR, int32_t padWR,
-    int32_t kernelH, int32_t kernelW, int32_t divisorOverride, const __gm__ VALUE_T* xDataSlice, ACC_VALUE_T* gradient)
+    int32_t kernelH, int32_t kernelW, int64_t divisorOverride, const __gm__ VALUE_T* xDataSlice, ACC_VALUE_T* gradient)
 {
     for (IDX_T i = phStart; i < phEnd; ++i) {
         for (IDX_T j = pwStart; j < pwEnd; ++j) {
@@ -115,9 +114,9 @@ __simt_callee__ __aicore__ inline static void CycleUpdateGradValue(
                 continue;
             }
 
-            int32_t divideFactor;
+            IDX_T divideFactor;
             if constexpr (DIV_T != 0) {
-                divideFactor = divisorOverride;
+                divideFactor = static_cast<IDX_T>(divisorOverride);
             } else {
                 if constexpr (COUNTPAD_T != 0) {
                     divideFactor = poolSize;
@@ -138,9 +137,9 @@ __simt_callee__ __aicore__ inline static void CycleUpdateGradValue(
 
 template <typename VALUE_T, typename IDX_T, typename UIDX_T, typename ACC_VALUE_T, uint32_t COUNTPAD_T, uint32_t DIV_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void AvgPoolV2GradSimtNchwKernel(
-    const int64_t count, __ubuf__ UIDX_T* simtParam, __ubuf__ int32_t* tilingDataParam, const __gm__ VALUE_T* xData,
-    const IDX_T channels, const IDX_T height, const IDX_T width, const IDX_T pooledHeight, const IDX_T pooledWidth,
-    __gm__ VALUE_T* yData)
+    const int64_t count, const int64_t divisorOverride, __ubuf__ UIDX_T* simtParam, __ubuf__ int32_t* tilingDataParam,
+    const __gm__ VALUE_T* xData, const IDX_T channels, const IDX_T height, const IDX_T width, const IDX_T pooledHeight,
+    const IDX_T pooledWidth, __gm__ VALUE_T* yData)
 {
     const auto& magicW = simtParam[MAGIC_W_IDX];
     const auto& shiftW = simtParam[SHIFT_W_IDX];
@@ -157,7 +156,6 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void AvgPoolV2GradSimtNch
     const auto& padHR = tilingDataParam[PAD_HR_IDX];
     const auto& padWL = tilingDataParam[PAD_WL_IDX];
     const auto& padWR = tilingDataParam[PAD_WR_IDX];
-    const auto& divisorOverride = tilingDataParam[DIV_IDX];
 
     for (UIDX_T index = blockIdx.x * blockDim.x + threadIdx.x; index < static_cast<UIDX_T>(count);
          index = index + gridDim.x * blockDim.x) {
@@ -186,9 +184,9 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void AvgPoolV2GradSimtNch
 
 template <typename VALUE_T, typename IDX_T, typename UIDX_T, typename ACC_VALUE_T, uint32_t COUNTPAD_T, uint32_t DIV_T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void AvgPoolV2GradSimtNhwcKernel(
-    const int64_t count, __ubuf__ UIDX_T* simtParam, __ubuf__ int32_t* tilingDataParam, const __gm__ VALUE_T* xData,
-    const IDX_T channels, const IDX_T height, const IDX_T width, const IDX_T pooledHeight, const IDX_T pooledWidth,
-    __gm__ VALUE_T* yData)
+    const int64_t count, const int64_t divisorOverride, __ubuf__ UIDX_T* simtParam, __ubuf__ int32_t* tilingDataParam,
+    const __gm__ VALUE_T* xData, const IDX_T channels, const IDX_T height, const IDX_T width, const IDX_T pooledHeight,
+    const IDX_T pooledWidth, __gm__ VALUE_T* yData)
 {
     const auto& magicW = simtParam[MAGIC_W_IDX];
     const auto& shiftW = simtParam[SHIFT_W_IDX];
@@ -205,7 +203,6 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_DIM) inline void AvgPoolV2GradSimtNhw
     const auto& padHR = tilingDataParam[PAD_HR_IDX];
     const auto& padWL = tilingDataParam[PAD_WL_IDX];
     const auto& padWR = tilingDataParam[PAD_WR_IDX];
-    const auto& divisorOverride = tilingDataParam[DIV_IDX];
 
     for (UIDX_T index = blockIdx.x * blockDim.x + threadIdx.x; index < static_cast<UIDX_T>(count);
          index = index + gridDim.x * blockDim.x) {
@@ -256,13 +253,16 @@ __aicore__ inline void AvgPoolV2GradSimt<VALUE_T, IDX_T, FORMAT_T, COUNTPAD_T, D
     const int64_t pooledWidth = tilingData_->wPooledDim;
 
     const bool countIncludePad = tilingData_->countIncludePad;
-    const int32_t divisorOverride = tilingData_->divisorOverride;
+    const int64_t divisorOverride = tilingData_->divisorOverride;
 
     auto xAddr = (__gm__ VALUE_T*)x_.GetPhyAddr();
     auto yAddr = (__gm__ VALUE_T*)y_.GetPhyAddr();
 
     using UIDX_T = std::conditional_t<std::is_same_v<IDX_T, int32_t>, uint32_t, uint64_t>;
     int64_t count = nbatch * inputChannel * inputHeight * inputWidth;
+    if (count == 0) {
+        return;
+    }
 
     UIDX_T magicW = 0;
     UIDX_T shiftW = 0;
@@ -290,17 +290,16 @@ __aicore__ inline void AvgPoolV2GradSimt<VALUE_T, IDX_T, FORMAT_T, COUNTPAD_T, D
     tilingDataParam.SetValue(PAD_HR_IDX, static_cast<int32_t>(padHR));
     tilingDataParam.SetValue(PAD_WL_IDX, static_cast<int32_t>(padWL));
     tilingDataParam.SetValue(PAD_WR_IDX, static_cast<int32_t>(padWR));
-    tilingDataParam.SetValue(DIV_IDX, static_cast<int32_t>(divisorOverride));
     DataSyncBarrier<MemDsbT::UB>();
 
     if constexpr (FORMAT_T == FORMAT_NCHW_TYPE) {
         asc_vf_call<AvgPoolV2GradSimtNchwKernel<VALUE_T, IDX_T, UIDX_T, float, COUNTPAD_T, DIV_T>>(
-            dim3(THREAD_DIM), count, (__ubuf__ UIDX_T*)simtParam.GetPhyAddr(),
+            dim3(THREAD_DIM), count, divisorOverride, (__ubuf__ UIDX_T*)simtParam.GetPhyAddr(),
             (__ubuf__ int32_t*)tilingDataParam.GetPhyAddr(), xAddr, inputChannel, inputHeight, inputWidth, pooledHeight,
             pooledWidth, yAddr);
     } else {
         asc_vf_call<AvgPoolV2GradSimtNhwcKernel<VALUE_T, IDX_T, UIDX_T, float, COUNTPAD_T, DIV_T>>(
-            dim3(THREAD_DIM), count, (__ubuf__ UIDX_T*)simtParam.GetPhyAddr(),
+            dim3(THREAD_DIM), count, divisorOverride, (__ubuf__ UIDX_T*)simtParam.GetPhyAddr(),
             (__ubuf__ int32_t*)tilingDataParam.GetPhyAddr(), xAddr, inputChannel, inputHeight, inputWidth, pooledHeight,
             pooledWidth, yAddr);
     }

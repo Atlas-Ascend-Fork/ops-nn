@@ -96,7 +96,7 @@ protected:
     bool TrySplitAlignW();
     void SplitUnalignHW();
     void SearchBestTiling();
-    void SetTilingData();
+    ge::graphStatus SetTilingData();
     uint64_t GetTilingKey() const override;
     void PrintBaseData() const;
     void PrintSplitData() const;

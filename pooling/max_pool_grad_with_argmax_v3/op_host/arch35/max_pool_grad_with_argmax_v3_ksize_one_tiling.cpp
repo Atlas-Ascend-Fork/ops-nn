@@ -145,11 +145,12 @@ void MaxPoolGradWithArgmaxV3KsizeOneTiling::PrintTilingData() const
     OP_LOGI("MaxPoolGradWithArgmaxV3KsizeOne", "%s", info.str().c_str());
 }
 
-void MaxPoolGradWithArgmaxV3KsizeOneTiling::SetTilingData()
+ge::graphStatus MaxPoolGradWithArgmaxV3KsizeOneTiling::SetTilingData()
 {
     MaxPoolGradWithArgmaxNHWCNameSpace::MaxPoolGradWithArgmaxSizeOneTilingCommonData*
         tilingData = context_->GetTilingData<
             MaxPoolGradWithArgmaxNHWCNameSpace::MaxPoolGradWithArgmaxSizeOneTilingCommonData>();
+    OPS_CHECK_NULL_WITH_CONTEXT(context_, tilingData);
     tilingData->usedCoreNum = usedCoreNum_;
     tilingData->blockFactor = blockFactor_;
     tilingData->tailBlockFactor = tailBlockFactor_;
@@ -159,12 +160,16 @@ void MaxPoolGradWithArgmaxV3KsizeOneTiling::SetTilingData()
     tilingData->tailUbFactor = tailUbFactor_;
     tilingData->tailCoreTailUbFactor = tailCoreTailUbFactor_;
     tilingData->tilingKey = GetTilingKey();
+    return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus MaxPoolGradWithArgmaxV3KsizeOneTiling::DoOpTiling()
 {
     DoUBTiling();
-    SetTilingData();
+    ge::graphStatus ret = SetTilingData();
+    if (ret != ge::GRAPH_SUCCESS) {
+        return ret;
+    }
     PrintBaseData();
     PrintTilingData();
     return ge::GRAPH_SUCCESS;
@@ -172,10 +177,7 @@ ge::graphStatus MaxPoolGradWithArgmaxV3KsizeOneTiling::DoOpTiling()
 
 ge::graphStatus MaxPoolGradWithArgmaxV3KsizeOneTiling::PostTiling()
 {
-    MaxPoolGradWithArgmaxNHWCNameSpace::MaxPoolGradWithArgmaxSizeOneTilingCommonData*
-        tilingData = context_->GetTilingData<
-            MaxPoolGradWithArgmaxNHWCNameSpace::MaxPoolGradWithArgmaxSizeOneTilingCommonData>();
-    context_->SetBlockDim(tilingData->usedCoreNum);
+    context_->SetBlockDim(usedCoreNum_);
     return ge::GRAPH_SUCCESS;
 }
 

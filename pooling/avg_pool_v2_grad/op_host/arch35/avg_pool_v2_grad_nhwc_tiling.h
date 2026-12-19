@@ -98,7 +98,7 @@ protected:
     bool TrySplitAlignC();     // 无pad无overlap，ub分多个c
     void SplitUnalignHWC();    // 非对齐加载
     void SearchBestTiling();   // 动态查找各维度outer TrySplitN TrySplitAlignH TrySplitAlignW SplitUnalignHWC
-    void SetTilingData();
+    ge::graphStatus SetTilingData();
     uint64_t GetTilingKey() const override;
     void PrintBaseData() const;
     void PrintSplitData() const;

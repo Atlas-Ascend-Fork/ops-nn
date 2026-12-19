@@ -239,10 +239,13 @@ __aicore__ inline void MaxPoolGradKernelNCHWBase<T1, T2, T3, IS_CHECK_RANGE>::Co
     loopModeParamsT1.loop2DstStride = 0;
 
     SetLoopModePara(loopModeParamsT1, DataCopyMVType::OUT_TO_UB);
-    DataCopyExtParams copyOutParamT1 = {static_cast<uint16_t>(hArgmaxActual_),
-                                        static_cast<uint32_t>(wArgmaxActual_ * sizeof(T1)),
-                                        static_cast<uint32_t>((wArgmax_ - wArgmaxActual_) * sizeof(T1)),
-                                        static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
+    DataCopyExtParams copyOutParamT1;
+    copyOutParamT1.blockCount = static_cast<uint16_t>(hArgmaxActual_);
+    copyOutParamT1.blockLen = static_cast<uint32_t>(wArgmaxActual_ * sizeof(T1));
+    copyOutParamT1.srcStride = static_cast<decltype(copyOutParamT1.srcStride)>((wArgmax_ - wArgmaxActual_) *
+                                                                               sizeof(T1));
+    copyOutParamT1.dstStride = 0;
+    copyOutParamT1.rsv = 0;
 
     DataCopyPad(gradLocal, gradGm_[argmaxGmOffset], copyOutParamT1, paramsT1);
 
@@ -292,10 +295,13 @@ __aicore__ inline void MaxPoolGradKernelNCHWBase<T1, T2, T3, IS_CHECK_RANGE>::Co
     loopModeParamsT1.loop2DstStride = 0;
 
     SetLoopModePara(loopModeParamsT1, DataCopyMVType::UB_TO_OUT);
-    DataCopyExtParams copyOutParamT1 = {static_cast<uint16_t>(hOutputActual_),
-                                        static_cast<uint32_t>(wOutputActual_ * sizeof(T1)), static_cast<uint32_t>(0),
-                                        static_cast<uint32_t>((wOutput_ - wOutputActual_) * sizeof(T1)),
-                                        static_cast<uint32_t>(0)};
+    DataCopyExtParams copyOutParamT1;
+    copyOutParamT1.blockCount = static_cast<uint16_t>(hOutputActual_);
+    copyOutParamT1.blockLen = static_cast<uint32_t>(wOutputActual_ * sizeof(T1));
+    copyOutParamT1.srcStride = 0;
+    copyOutParamT1.dstStride = static_cast<decltype(copyOutParamT1.dstStride)>((wOutput_ - wOutputActual_) *
+                                                                               sizeof(T1));
+    copyOutParamT1.rsv = 0;
 
     DataCopyPad(yGm_[outputGmOffset], yLocal, copyOutParamT1);
     ResetLoopModePara(DataCopyMVType::UB_TO_OUT);

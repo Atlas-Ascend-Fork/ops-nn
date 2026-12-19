@@ -35,7 +35,10 @@ ge::graphStatus MaxPoolGradWithArgmaxV3NCHWScalarTiling::DoOpTiling()
     if (result != ge::GRAPH_SUCCESS) {
         return result;
     }
-    SetTilingData();
+    result = SetTilingData();
+    if (result != ge::GRAPH_SUCCESS) {
+        return result;
+    }
     PrintData();
     return ge::GRAPH_SUCCESS;
 }
@@ -227,11 +230,12 @@ ge::graphStatus MaxPoolGradWithArgmaxV3NCHWScalarTiling::CalcGradArgmax()
 }
 uint64_t MaxPoolGradWithArgmaxV3NCHWScalarTiling::GetTilingKey() const { return CHECK_RANGE_TILING_KEY_NCHW_SCALAR; }
 
-void MaxPoolGradWithArgmaxV3NCHWScalarTiling::SetTilingData()
+ge::graphStatus MaxPoolGradWithArgmaxV3NCHWScalarTiling::SetTilingData()
 {
     MaxPoolGradWithArgmaxNHWCNameSpace::MaxPoolGradWithArgmaxNCHWScalarTilingCommonData*
         tilingData = context_->GetTilingData<
             MaxPoolGradWithArgmaxNHWCNameSpace::MaxPoolGradWithArgmaxNCHWScalarTilingCommonData>();
+    OPS_CHECK_NULL_WITH_CONTEXT(context_, tilingData);
     tilingData->hArgmax = inputData.hGrad;
     tilingData->wArgmax = inputData.wGrad;
     tilingData->hOutput = inputData.hX;
@@ -279,7 +283,7 @@ void MaxPoolGradWithArgmaxV3NCHWScalarTiling::SetTilingData()
     tilingData->argmaxWOuterTail = scalarTilingData_.argmaxWOuterTail;
     tilingData->argmaxWTailTail = scalarTilingData_.argmaxWTailTail;
     tilingData->argmaxInnerLoopTail = scalarTilingData_.argmaxInnerLoopTail;
-    return;
+    return ge::GRAPH_SUCCESS;
 }
 void MaxPoolGradWithArgmaxV3NCHWScalarTiling::PrintData() const
 {
@@ -288,10 +292,7 @@ void MaxPoolGradWithArgmaxV3NCHWScalarTiling::PrintData() const
 }
 ge::graphStatus MaxPoolGradWithArgmaxV3NCHWScalarTiling::PostTiling()
 {
-    MaxPoolGradWithArgmaxNHWCNameSpace::MaxPoolGradWithArgmaxNCHWScalarTilingCommonData*
-        tilingData = context_->GetTilingData<
-            MaxPoolGradWithArgmaxNHWCNameSpace::MaxPoolGradWithArgmaxNCHWScalarTilingCommonData>();
-    context_->SetBlockDim(tilingData->usedCoreNum);
+    context_->SetBlockDim(scalarTilingData_.usedCoreNum);
     return ge::GRAPH_SUCCESS;
 }
 REGISTER_OPS_TILING_TEMPLATE(MaxPoolGradWithArgmaxV3, MaxPoolGradWithArgmaxV3NCHWScalarTiling, 10);

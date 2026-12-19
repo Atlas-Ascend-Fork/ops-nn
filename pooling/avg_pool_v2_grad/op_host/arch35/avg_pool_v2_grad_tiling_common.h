@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <string>
 
 #include "register/op_def_registry.h"
@@ -134,6 +135,17 @@ static inline ge::graphStatus CalcAvgPoolGradShapeInfo(gert::TilingContext* cont
     }
     inputData.inputShape = {shapeValue[commInfo.hDim], shapeValue[commInfo.wDim]};
     return ge::GRAPH_SUCCESS;
+}
+
+static inline bool IsVectorKernelSupported(const AvgPoolV2GradInputInfo& inputData)
+{
+    int64_t outputDataCount = inputData.batches * inputData.channels * inputData.outShape[H_DIM] *
+                              inputData.outShape[W_DIM];
+    return outputDataCount > 0 && inputData.gradShape[H_DIM] > 0 && inputData.gradShape[W_DIM] > 0 &&
+           inputData.kernelSize[H_DIM] <= MAX_INPUT_ELEMENTS && inputData.kernelSize[W_DIM] <= MAX_INPUT_ELEMENTS &&
+           inputData.kernelSize[H_DIM] * inputData.kernelSize[W_DIM] <= static_cast<int64_t>(INT32_MAX) &&
+           inputData.divisorOverride >= static_cast<int64_t>(INT32_MIN) &&
+           inputData.divisorOverride <= static_cast<int64_t>(INT32_MAX);
 }
 
 static inline const gert::Shape& EnsureNotScalar(const gert::Shape& inShape)
