@@ -420,3 +420,54 @@ TEST_F(GroupedDynamicBlockQuantProto, infershape_error_group_list_shape_missing_
     EXPECT_FALSE(ErrorValue(error, "reason").empty());
     EXPECT_EQ(CaptureError().count, 0U); // 无重复上报
 }
+
+TEST_F(GroupedDynamicBlockQuantProto, infershape_missing_optional_attrs_use_op_def_defaults)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("GroupedDynamicBlockQuant")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::StorageShape xShape = {{6, 2000, 2000}, {6, 2000, 2000}};
+    gert::StorageShape groupListShape = {{10}, {10}};
+    gert::StorageShape yShape = {{6, 2000, 2000}, {6, 2000, 2000}};
+    gert::StorageShape scaleShape = {{}, {}};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(2, 2)
+                      .IrInstanceNum({1, 1})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT8_E4M3FN, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .InputShapes({&xShape, &groupListShape})
+                      .OutputShapes({&yShape, &scaleShape})
+                      .Build();
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(Ops::Base::ToString(*context->GetOutputShape(0)), "[6, 2000, 2000]");
+    EXPECT_EQ(Ops::Base::ToString(*context->GetOutputShape(1)), "[6, 2010, 16]");
+}
+
+TEST_F(GroupedDynamicBlockQuantProto, inferdtype_missing_optional_dst_type_uses_op_def_default)
+{
+    auto dataTypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("GroupedDynamicBlockQuant")->infer_datatype;
+    ASSERT_NE(dataTypeFunc, nullptr);
+    ge::DataType inputXType = ge::DT_FLOAT16;
+    ge::DataType inputGroupListType = ge::DT_INT32;
+    ge::DataType outputYType = ge::DT_FLOAT;
+    ge::DataType outputScaleType = ge::DT_FLOAT;
+    auto holder = gert::InferDataTypeContextFaker()
+                      .IrInputNum(2)
+                      .NodeIoNum(2, 2)
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT8_E5M2, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .InputDataTypes({&inputXType, &inputGroupListType})
+                      .OutputDataTypes({&outputYType, &outputScaleType})
+                      .Build();
+    auto* context = holder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(dataTypeFunc(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_FLOAT8_E5M2);
+    EXPECT_EQ(context->GetOutputDataType(1), ge::DT_FLOAT);
+}
