@@ -29,7 +29,7 @@
 - Formula:
 
   $$
-  out = β  self + α  (mat @ vec)
+  out = β self + α (mat @ vec)
   $$
 
 ## Function Prototype
@@ -90,7 +90,7 @@ aclnnStatus aclnnAddmv(
       <td><ul><li>The data type must have a <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> with mat@vec.</li>
       <li>If alpha is not 0, the shape must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md">broadcast relationship</a> with mat@vec.</li>
       <li>If alpha is 0, the shape must be the same as mat@vec.</li></ul></td>
-      <td>BFLOAT16, FLOAT16, FLOAT, INT32, INT64, INT16, INT8, UINT8, DOUBLE, BOOL</td>
+      <td>BFLOAT16, FLOAT16, FLOAT32, INT32, INT64, INT16, INT8, UINT8, DOUBLE, BOOL</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
@@ -101,7 +101,7 @@ aclnnStatus aclnnAddmv(
       <td>2-D matrix to be multiplied with vec.</td>
       <td><ul><li>Data type must form a <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> with self.</li>
       <li>shape must satisfy a multiplication relationship with vec.</li></ul></td>
-      <td>BFLOAT16, FLOAT16, FLOAT, INT32, INT64, INT16, INT8, UINT8, DOUBLE, BOOL</td>
+      <td>BFLOAT16, FLOAT16, FLOAT32, INT32, INT64, INT16, INT8, UINT8, DOUBLE, BOOL</td>
       <td>ND</td>
       <td>2</td>
       <td>√</td>
@@ -112,7 +112,7 @@ aclnnStatus aclnnAddmv(
       <td>A 1-dimensional vector multiplied with mat.</td>
       <td><ul><li>Data type must form a <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> with self.</li>
       <li>shape must satisfy a multiplication relationship with mat.</li></ul></td>
-      <td>BFLOAT16, FLOAT16, FLOAT, INT32, INT64, INT16, INT8, UINT8, DOUBLE, BOOL</td>
+      <td>BFLOAT16, FLOAT16, FLOAT32, INT32, INT64, INT16, INT8, UINT8, DOUBLE, BOOL</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
@@ -122,7 +122,7 @@ aclnnStatus aclnnAddmv(
       <td>Input</td>
       <td>α in the formula, coefficient of the product of mat and vec.</td>
       <td>-</td>
-      <td>FLOAT, FLOAT16, DOUBLE, INT8, INT16, INT32, INT64, UINT8</td>
+      <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE, INT8, INT16, INT32, INT64, UINT8, BOOL</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -132,7 +132,7 @@ aclnnStatus aclnnAddmv(
       <td>Input</td>
       <td>β in the formula, the coefficient of self.</td>
       <td>-</td>
-      <td>FLOAT, FLOAT16, DOUBLE, INT8, INT16, INT32, INT64, UINT8</td>
+      <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE, INT8, INT16, INT32, INT64, UINT8, BOOL</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -143,7 +143,7 @@ aclnnStatus aclnnAddmv(
       <td>Specified 1-D output vector.</td>
       <td><ul><li>Data type must be the <a href="../../../docs/en/context/deduction_relationship.md">deduced data type</a> of self, mat, vec, alpha, and beta.</li>
       <li>Shape is the same as that of the product of mat and vec.</li></ul></td>
-      <td>BFLOAT16, FLOAT16, FLOAT, INT32, INT64, INT16, INT8, UINT8, DOUBLE</td>
+      <td>BFLOAT16, FLOAT16, FLOAT32, INT32, INT64, INT16, INT8, UINT8, DOUBLE, BOOL</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
@@ -157,7 +157,7 @@ aclnnStatus aclnnAddmv(
         <li>1: ALLOW_FP32_DOWN_PRECISION, allows downgrading the input data precision for computation.</li>
         <li>2: USE_FP16, allows downgrading the input precision to FLOAT16 for computation.</li>
         <li>3: USE_HF32, allows downgrading the input precision to the data type HFLOAT32 for computation.</li>
-        <li>4: USE_FP32_ADD. Atlas A2 products treat this value as 0 (KEEP_DTYPE).</li></ul>
+        <li>4: USE_FP32_ADD. Atlas A2 and A3 products treat this value as 0 (KEEP_DTYPE).</li></ul>
       </td>
       <td>INT8</td>
       <td>-</td>
@@ -189,8 +189,8 @@ aclnnStatus aclnnAddmv(
   <!-- npu="950,A3,910b" id7 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
-    - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
-    - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
+    - cubeMathType=2 has no effect when mat and vec are both BFLOAT16.
+    - With cubeMathType=3, FLOAT32 inputs use HFLOAT32 for computation. This option has no effect when mat and vec are both FLOAT16 or both BFLOAT16.
 
   <!-- end id7 -->
   <!-- npu="910,310p" id8 -->
@@ -226,8 +226,8 @@ aclnnStatus aclnnAddmv(
       <td>self, mat, vec, alpha, beta, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>The data types and data formats of self, mat, and vec are not in the supported range.</td>
     </tr>
     <tr>
@@ -238,6 +238,12 @@ aclnnStatus aclnnAddmv(
     </tr>
     <tr>
       <td>The shapes of mat and vec do not meet the multiplication requirements, or self and the multiplication result do not meet the addition requirements.</td>
+    </tr>
+    <tr>
+      <td>cubeMathType is invalid for the product or input data type.</td>
+    </tr>
+    <tr>
+      <td>self, mat, vec, or out uses FRACTAL_NZ.</td>
     </tr>
   </tbody>
   </table>

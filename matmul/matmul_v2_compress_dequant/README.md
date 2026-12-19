@@ -109,6 +109,6 @@
 ## 约束说明
 
 - x1和x2_unzip的Reduce维度大小必须相等。
-- 所有输入张量不支持非连续的Tensor。
+- aclnnMatmulCompressDequant的x1和bias支持非连续的ND格式Tensor，x2、compressIndex和deqScale须连续。
 - deqScale需要将原始float类型参数转换为UINT64数据格式。
 - 当前offsetW仅支持空指针，offsetX仅支持0。

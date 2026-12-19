@@ -27,7 +27,7 @@
 - 计算公式：
 
   $$
-  out = β  self + α  (mat1 @ mat2)
+  out = β self + α (mat1 @ mat2)
   $$
 
 - 示例：
@@ -175,7 +175,7 @@ aclnnStatus aclnnInplaceAddmm(
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>2</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>cubeMathType</td>
@@ -225,15 +225,15 @@ aclnnStatus aclnnInplaceAddmm(
   <!-- npu="A3,910b" id8 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
-    - cubeMathType=2，当输入数据类型为BFLOAT16时不支持该选项。
-    - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算；当输入为FLOAT16或BFLOAT16时，此选项不启用HFLOAT32。
+    - cubeMathType=2，当mat1和mat2均为BFLOAT16时，该选项不生效。
+    - cubeMathType=3，当输入数据类型为FLOAT32时，使用HFLOAT32计算。当mat1和mat2同为FLOAT16或同为BFLOAT16时，该选项不生效。
     - cubeMathType=4，当self、mat1和mat2均为FLOAT16或均为BFLOAT16时，矩阵乘与bias相加过程使用FLOAT32中间结果计算，支持self相对矩阵乘结果进行broadcast，输出数据类型由out指定；当输入数据类型为FLOAT32且k轴大于2048时，会使用分组累加进行计算。
   <!-- end id8 -->
   <!-- npu="950" id9 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
-    - cubeMathType=2，当输入数据类型为BFLOAT16时不支持该选项。
-    - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不支持该选项。
+    - cubeMathType=2，当mat1和mat2均为BFLOAT16时，该选项不生效。
+    - cubeMathType=3，当输入数据类型为FLOAT32时，使用HFLOAT32计算。当mat1和mat2同为FLOAT16或同为BFLOAT16时，该选项不生效。
     - cubeMathType=4，当输入数据类型为FLOAT16/BFLOAT16时，addmm过程会升精度计算；当输入数据类型为FLOAT32时，会使用vector核进行计算以提升结果精度（该方式在部分场景下可能导致算子性能下降）。
 
   <!-- end id9 -->
@@ -258,11 +258,11 @@ aclnnStatus aclnnInplaceAddmm(
       <tr>
         <td>ACLNN_ERR_PARAM_NULLPTR</td>
         <td>161001</td>
-        <td>传入的self、mat1、mat2或out是空指针。</td>
+        <td>传入的self、mat1、mat2、beta、alpha或out是空指针。</td>
       </tr>
       <tr>
-        <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="3">161002</td>
+        <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="4">161002</td>
         <td>self、mat1、mat2或out的数据类型不在支持的范围之内，或self的数据格式为FRACTAL_NZ。</td>
       </tr>
       <tr>
@@ -270,6 +270,9 @@ aclnnStatus aclnnInplaceAddmm(
       </tr>
       <tr>
         <td>out和mat1@mat2 shape不一致。</td>
+      </tr>
+      <tr>
+        <td>cubeMathType取值不符合当前产品的要求。例如，Ascend 950PR&950DT系列产品上cubeMathType不在[0, 4]范围内。</td>
       </tr>
     </tbody>
     </table>
@@ -343,8 +346,8 @@ aclnnStatus aclnnInplaceAddmm(
   <tbody>
     <tr>
       <td>selfRef</td>
-      <td>输入</td>
-      <td>即公式中的输入self与out。</td>
+      <td>输入/输出</td>
+      <td>作为公式中的self参与计算，结果原地写回selfRef。</td>
       <td><ul><li>数据类型需要与mat1@mat2满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。</li>
       <li>需要selfRef和mat1@mat2的shape一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
@@ -441,16 +444,16 @@ aclnnStatus aclnnInplaceAddmm(
   <!-- npu="A3,910b" id11 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
-    - cubeMathType=2，当输入数据类型为BFLOAT16时不支持该选项。
-    - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算；当输入为FLOAT16或BFLOAT16时，此选项不启用HFLOAT32。
+    - cubeMathType=2，当mat1和mat2均为BFLOAT16时，该选项不生效。
+    - cubeMathType=3，当输入数据类型为FLOAT32时，使用HFLOAT32计算。当mat1和mat2同为FLOAT16或同为BFLOAT16时，该选项不生效。
     - cubeMathType=4，当selfRef、mat1和mat2均为FLOAT16或均为BFLOAT16时，矩阵乘与bias相加过程使用FLOAT32中间结果计算；当输入数据类型为FLOAT32且k轴大于2048时，会使用分组累加进行计算。
   <!-- end id11 -->
   <!-- npu="950" id12 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
-    - cubeMathType=2，当输入数据类型为BFLOAT16时不支持该选项。
-    - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不支持该选项。
-    - cubeMathType=4，当输入数据类型为FLOAT32时，会使用vector核进行计算以提升结果精度（该方式在部分场景下可能导致算子性能下降）。
+    - cubeMathType=2，当mat1和mat2均为BFLOAT16时，该选项不生效。
+    - cubeMathType=3，当输入数据类型为FLOAT32时，使用HFLOAT32计算。当mat1和mat2同为FLOAT16或同为BFLOAT16时，该选项不生效。
+    - cubeMathType=4，当输入数据类型为FLOAT16/BFLOAT16时，原地计算的中间精度见约束说明。当输入数据类型为FLOAT32时，会使用vector核进行计算以提升结果精度（该方式在部分场景下可能导致算子性能下降）。
 
   <!-- end id12 -->
 
@@ -477,15 +480,18 @@ aclnnStatus aclnnInplaceAddmm(
           <td>传入的selfRef、mat1、mat2、beta或alpha是空指针。</td>
         </tr>
         <tr>
-          <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-          <td rowspan="3">161002</td>
+          <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+          <td rowspan="4">161002</td>
           <td>selfRef、mat1或mat2的数据类型不在支持的范围之内，或selfRef的数据格式为FRACTAL_NZ。</td>
         </tr>
         <tr>
           <td>mat1和mat2不满足相乘条件。</td>
         </tr>
         <tr>
-          <td>selfRef和mat1@mat2 shape不一致。</td>
+          <td>selfRef的维度不是二维，或shape与mat1@mat2的结果不一致。</td>
+        </tr>
+        <tr>
+          <td>cubeMathType取值不符合当前产品的要求。例如，Ascend 950PR&950DT系列产品上cubeMathType不在[0, 4]范围内。</td>
         </tr>
       </tbody>
       </table>
@@ -550,7 +556,7 @@ aclnnStatus aclnnInplaceAddmm(
 
 <!-- npu="950" id15 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
-  - 当mat1和mat2的数据类型同为FLOAT16或同为BFLOAT16时，aclnnAddmm的计算精度如下：
+  - 当mat1和mat2的数据类型同为FLOAT16或同为BFLOAT16时，两个接口的计算精度如下。aclnnInplaceAddmm仅适用二维self的规则，其中self和out均指selfRef。
     - self为一维Tensor：
       - out的数据类型为FLOAT32时，MatMul使用FLOAT32累加，beta×self、alpha×(mat1@mat2)以及两部分相加的中间结果均使用FLOAT32，最终结果以FLOAT32写入out。
       - self的shape为[n]且alpha=1、beta=1时，self直接作为MatMul的bias输入，加法在MatMul内部完成。
@@ -561,11 +567,15 @@ aclnnStatus aclnnInplaceAddmm(
       - out的数据类型为FLOAT16或BFLOAT16且cubeMathType不为4时，中间结果不会转换为FLOAT32。
       - self的shape为[1, n]且alpha=1、beta=1时，self直接作为MatMul的bias输入，加法在MatMul内部完成。
 
+  - aclnnInplaceAddmm将结果转换为selfRef的数据类型后写回。例如，FLOAT32计算结果写入FLOAT16类型的selfRef时可能损失精度。
+  - 使用MatMulV3执行矩阵乘时，M、N、K的上限均为INT32_MAX（2147483647）。超限时，获取workspace大小可能失败并返回561103。
+
 <!-- end id15 -->
-- 边界值说明：
-  - 当α和β均为0时，输出为全0。
-  - 其他情况下，当K为0且M、N均非零时，输出为β×self广播到输出形状后的结果。
-  - 当K非零且仅α为0时，输出为β×self广播到输出形状后的结果。当K非零且仅β为0时，输出为α×(mat1@mat2)。
+- 两个接口的边界值说明（原地接口中的self和out均指selfRef）：
+  - 参数校验通过后，若self为空Tensor或M、N中任一为0，则直接返回，不写入out。
+  - 其他情况下，若α和β均为0，则输出全0。否则，若K为0，则将β × self广播到[M, N]后写入out。
+  - K非零时，α为0则跳过矩阵乘项，β为0则跳过self项。被跳过项中的NaN不会传播到结果，各参数仍须通过校验。
+  - α和β作为乘数时可能转换为FLOAT32，大整数可能损失精度。例如，2147483649转换为FLOAT32后为2147483648。
 
 - 计算一致性说明
 

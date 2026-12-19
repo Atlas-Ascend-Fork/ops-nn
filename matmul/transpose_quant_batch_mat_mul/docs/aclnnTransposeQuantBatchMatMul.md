@@ -132,7 +132,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
         <td>表示左矩阵的量化系数。</td>
         <td>
         <ul>
-          <li>K-C量化场景，shape支持一维且需要等于[M]。</li>
+          <li>FP8 K-C量化场景，shape支持一维且需要等于[M]。</li>
           <li>INT8 W8A8 K-C场景，shape为[M, B]。</li>
           <li>MX量化场景，shape支持四维。</li>
           <li>T-C量化场景，shape支持为空，非空场景支持1维且需要等于[1]。</li>
@@ -149,7 +149,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
         <td>表示右矩阵的量化系数。</td>
         <td>
         <ul>
-          <li>K-C、T-C量化场景，shape支持一维且需要等于[n]。</li>
+          <li>FP8 K-C、T-C量化场景，shape支持一维且需要等于[n]。</li>
           <li>INT8 W8A8 K-C场景，shape为[B, N]。</li>
           <li>MX量化场景，shape支持四维。</li>
         </ul>
@@ -180,7 +180,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
         <td>输入</td>
         <td>用于输入m、n、k方向上的量化分组大小。</td>
         <td>
-        由3个方向的groupSizeM、groupSizeN、groupSizeK三个值拼接组成，每个值占16位，共占用int64_t类型groupSize的低48位（groupSize中的高16位的数值无效）
+        W8A8场景忽略该参数，建议传入0。MX场景由groupSizeM、groupSizeN、groupSizeK三个值拼接组成，每个值占16位，共占用int64_t类型groupSize的低48位（groupSize中的高16位的数值无效）。
         </td>
         <td>INT64</td>
         <td>-</td>
@@ -365,7 +365,11 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
 - x1、x2的batch轴若由expand得到（batch轴的stride为0且长度大于1，即单Batch数据被expand成多个Batch），底层实现不支持该广播，aclnn接口内部会通过Contiguous将输入转为连续Tensor后参与计算；当Batch数或矩阵维度较大时，该物化过程会带来额外的内存占用，可能导致OOM，建议调用方保证各batch轴的数据独立存放。
 
 <!-- npu="A3,910b" id7 -->
-- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：仅支持INT8 W8A8 K-C。x1、x2 为INT8 ND，x1Scale、x2Scale为FLOAT32，y为BF16。x1 为 [M, B, K]，x2 为 [B, K, N]，x1Scale为 [M, B]，x2Scale为 [B, N]，y为 [M, B, N]。permX1、permY为 [1, 0, 2]，permX2 为 [0, 1, 2]。K为32 的倍数，N为16 的倍数，batchSplitFactor为1。A2 上B*K小于65536。dtype仅支持27（BF16）。x2 为FRACTAL_NZ时走 [aclnnTransposeQuantBatchMatMulWeightNz](aclnnTransposeQuantBatchMatMulWeightNz.md)。
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>仅支持INT8 W8A8 K-C量化。
+  - x1和x2均为INT8类型的ND格式Tensor，shape分别为[M, B, K]和[B, K, N]。若x2为FRACTAL_NZ格式，请调用[aclnnTransposeQuantBatchMatMulWeightNz](aclnnTransposeQuantBatchMatMulWeightNz.md)。
+  - x1Scale和x2Scale均为FLOAT32类型，shape分别为[M, B]和[B, N]。输出shape为[M, B, N]，dtype仅支持27（BFLOAT16）。
+  - permX1和permY为[1, 0, 2]，permX2为[0, 1, 2]，batchSplitFactor为1。W8A8场景忽略groupSize，建议传入0。
+  - K为32的倍数，N为16的倍数。Atlas A2系列产品还要求B × K小于65536。
 <!-- end id7 -->
 
 <!-- npu="950" id8 -->
@@ -384,6 +388,8 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
 <!-- end id8 -->
 
 ## 调用示例
+
+Atlas A2和Atlas A3系列产品请参考[INT8 W8A8示例](../examples/arch22/test_aclnn_transpose_quant_batch_mat_mul.cpp)。下方FP8示例适用于Ascend 950PR&950DT系列产品。
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 

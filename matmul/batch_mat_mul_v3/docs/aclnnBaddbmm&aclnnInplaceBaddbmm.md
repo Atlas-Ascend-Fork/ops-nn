@@ -25,8 +25,8 @@
 
 - 接口功能：
   计算α与batch1、batch2的矩阵乘结果的乘积，再与β和self的乘积求和。
-  注意：batch1、batch2必须是三维Tensor。两个接口均支持batch2沿batch维度广播：batch1的shape为[B, M, K]时，batch2的shape可以为[B, K, N]或[1, K, N]。batch1的batch维度不能通过广播扩展。aclnnInplaceBaddbmm的selfRef必须为[B, M, N]，与批量矩阵乘结果的shape一致。
-  self必须能broadcast到batch1@batch2的结果shape，支持N方向、M方向、scalar及per-batch scalar等broadcast形式。broadcast是指较小的shape扩展至较大的shape，使两个Tensor的shape互相兼容，即对应的每一维度必须相同或其中一个为1。
+  注意：batch1、batch2必须是三维Tensor。两个接口均支持batch2沿batch维度广播：batch1的shape为[B, M, K]时，batch2的shape可以为[B, K, N]或[1, K, N]。batch1的batch维度不能通过广播扩展。
+  仅aclnnBaddbmm支持将self广播到batch1@batch2的结果shape，包括沿N或M方向广播、标量广播和每个batch使用一个标量的广播。aclnnInplaceBaddbmm会将结果写回selfRef，因此selfRef必须与批量矩阵乘结果的shape [B, M, N]一致，不支持广播。broadcast是指较小的shape扩展至较大的shape，使两个Tensor的shape互相兼容，即对应的每一维度必须相同或其中一个为1。
 
 - 计算公式：
 
@@ -37,7 +37,7 @@
 
 - 示例：
 
-  self的shape是[1, M, N]，batch1@batch2的shape是[A, M, N]，self在batch维度broadcast后，输出out的shape是[A, M, N]。若batch1@batch2的shape是[A, M, 1]，self的shape是[1, M, N]，则不能将矩阵乘结果的N维从1扩展为N，输出out的shape不能是[A, M, N]，否则会报错。
+  在aclnnBaddbmm中，self的shape是[1, M, N]，batch1@batch2的shape是[A, M, N]，self在batch维度broadcast后，输出out的shape是[A, M, N]。若batch1@batch2的shape是[A, M, 1]，self的shape是[1, M, N]，则不能将矩阵乘结果的N维从1扩展为N，输出out的shape不能是[A, M, N]，否则会报错。
 
 ## 函数原型
 
@@ -118,7 +118,7 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>公式中的输入self。</td>
       <td><ul><li>数据类型需要与out保持一致。</li>
       <li>shape需要与batch1@batch2的后两维的shape满足<a href="../../../docs/zh/context/broadcast_relationship.md">broadcast关系</a>（注意：只能是self通过broadcast变成和batch1@batch2的后两维一样的shape，不可以batch1@batch2的后两维通过broadcast变成和self一样，举例：self：[2, 3, 5]，batch1@batch2：[1, 1, 1]，会报错）。</li>
-      <li>支持空Tensor。</li></ul></td>
+      <li>self与batch1@batch2的结果必须同时为空Tensor或同时为非空Tensor。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>1-3维</td>
@@ -259,7 +259,7 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的self、batch1或batch2是空指针。</td>
+      <td>传入的self、batch1、batch2、beta、alpha或out是空指针。</td>
     </tr>
     <tr>
       <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
@@ -360,7 +360,7 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>输入输出Tensor，即公式中的输入self与out。</td>
       <td><ul>
       <li>数据类型与batch1@batch2的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。</li><li>shape必须为[B, M, N]，与batch1@batch2的结果一致，其中B和M取自batch1，N取自batch2。</li>
-      <li>支持空Tensor。</li></ul></td>
+      <li>selfRef与batch1@batch2的结果必须同时为空Tensor或同时为非空Tensor。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND，Atlas A2/A3系列产品的FRACTAL_NZ适用条件见<a href="#约束说明">约束说明</a></td>
       <td>3</td>
@@ -489,7 +489,7 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的selfRef、batch1或batch2是空指针。</td>
+      <td>传入的selfRef、batch1、batch2、beta或alpha是空指针。</td>
     </tr>
     <tr>
       <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
@@ -503,7 +503,7 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>selfRef、batch1或batch2的数据格式不一致。</td>
     </tr>
     <tr>
-      <td>selfRef不能与batch1@batch2做broadcast操作。</td>
+      <td>selfRef的shape与batch1@batch2的结果不一致，或仅其中一个为空Tensor。</td>
     </tr>
     <tr>
       <td>batch2的第一维度既不等于batch1的第一维度，也不为1。</td>

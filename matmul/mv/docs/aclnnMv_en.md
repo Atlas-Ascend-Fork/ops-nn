@@ -101,7 +101,7 @@ aclnnStatus aclnnMv(
       <td>Input</td>
       <td>The input input in the formula.</td>
       <td>Other formats are read in ND format if not specifically specified, but unexpected behavior may occur if execution continues. Empty tensors are supported.</td>
-      <td>BFLOAT16, FLOAT, FLOAT16</td>
+      <td>BFLOAT16, FLOAT32, FLOAT16</td>
       <td>ND</td>
       <td>2</td>
       <td>√</td>
@@ -111,7 +111,7 @@ aclnnStatus aclnnMv(
       <td>Input</td>
       <td>The vec in the formula. The data type must be the same as that of self.</td>
       <td>Other formats are read in ND format if not otherwise specified, but continuing the execution may cause unexpected behavior. Empty tensors are supported.</td>
-      <td>BFLOAT16, FLOAT, FLOAT16</td>
+      <td>BFLOAT16, FLOAT32, FLOAT16</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
@@ -121,7 +121,7 @@ aclnnStatus aclnnMv(
       <td>Output</td>
       <td>Output out in the formula.</td>
       <td>Other formats are read in ND format if not otherwise specified, but continuing the execution may cause unexpected behavior. Empty tensors are supported.</td>
-      <td>BFLOAT16, FLOAT, FLOAT16</td>
+      <td>BFLOAT16, FLOAT32, FLOAT16</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
@@ -276,7 +276,7 @@ aclnnStatus aclnnMv(
 
   <!-- end id10 -->
   <!-- npu="910b,A3" id12 -->
-  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: aclnnMv defaults to a deterministic implementation. This default determinism applies to FLOAT, FLOAT16, and BFLOAT16 inputs with self of shape n*m where n ≤ 16 and m ≤ 262144. To ensure deterministic computation beyond this range, it is recommended to set ACL_OPT_DETERMINISTIC to 1 by calling aclrtSetSysParamOpt.
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: aclnnMv defaults to a deterministic implementation. This default determinism applies to FLOAT32, FLOAT16, and BFLOAT16 inputs with self of shape n*m where n ≤ 16 and m ≤ 262144. To ensure deterministic computation beyond this range, it is recommended to set ACL_OPT_DETERMINISTIC to 1 by calling aclrtSetSysParamOpt.
   <!-- end id12 -->
 
 - Shape constraints:

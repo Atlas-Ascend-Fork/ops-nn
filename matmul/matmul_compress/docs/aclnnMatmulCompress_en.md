@@ -325,7 +325,10 @@ aclnnStatus aclnnMatmulCompress(
     #include <vector>
     #include <acl/acl.h>
     #include <aclnnop/aclnn_matmul_compress.h>
+    #include <cstdint>
     #include <fstream>
+    #include <limits>
+    #include <memory>
     #include <unistd.h>
     #include <sys/stat.h>
     #include <stdio.h>
@@ -363,59 +366,47 @@ aclnnStatus aclnnMatmulCompress(
       return 0;
     }
 
-    int ReadBinFileNNop(std::string filePath, void* buffer, size_t bufferSize)
-    {
-        struct stat sBuf;
-        int fileStatus = stat(filePath.data(), &sBuf);
-        CHECK_RET(fileStatus == ACL_SUCCESS, LOG_PRINT("Failed to get file %s\n", filePath.c_str()); return -1);
-
-        std::ifstream file;
-        file.open(filePath, std::ios::binary);
-        CHECK_RET(file.is_open(), LOG_PRINT("Open file failed.\n"); return -1);
-
-        file.seekg(0, file.end);
-        uint64_t binFileBufferLen = file.tellg();
-        CHECK_RET(binFileBufferLen > 0,
-            std::cout<<"File size is 0.\n";
-            file.close();
-            return -1);
-
-        file.seekg(0, file.beg);
-        file.read(static_cast<char *>(buffer), binFileBufferLen);
-        file.close();
-        return ACL_SUCCESS;
+    int ReadBinFileNNop(const std::string& filePath, void* buffer, size_t bufferSize) {
+      struct stat info {};
+      CHECK_RET(stat(filePath.c_str(), &info) == 0 && S_ISREG(info.st_mode),
+                LOG_PRINT("Invalid input file: %s\n", filePath.c_str()); return -1);
+      std::ifstream file(filePath, std::ios::binary | std::ios::ate);
+      const std::streamoff length = file.tellg();
+      CHECK_RET(file && length > 0 && length <= std::numeric_limits<std::streamsize>::max() &&
+                static_cast<uintmax_t>(length) == bufferSize,
+                LOG_PRINT("Unexpected file size: %s\n", filePath.c_str()); return -1);
+      file.seekg(0, std::ios::beg);
+      file.read(static_cast<char*>(buffer), static_cast<std::streamsize>(length));
+      CHECK_RET(file && file.gcount() == length, LOG_PRINT("Failed to read %s\n", filePath.c_str()); return -1);
+      return ACL_SUCCESS;
     }
 
-    int CreateAclTensor(std::string filePath, const std::vector<int64_t>& shape, int typeSize,
+    int CreateAclTensor(const std::string& filePath, const std::vector<int64_t>& shape, int typeSize,
                         void** deviceAddr, aclDataType dataType, aclTensor** tensor) {
-      auto size = GetShapeSize(shape) * typeSize;
-      // Call aclrtMalloc to allocate device memory.
-      auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
-      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-
-      // Call aclrtMallocHost to allocate host memory.
-      void* binBufferHost = nullptr;
-      ret = aclrtMallocHost(&binBufferHost, size);
+      const size_t size = GetShapeSize(shape) * static_cast<size_t>(typeSize);
+      void* host = nullptr;
+      auto ret = aclrtMallocHost(&host, size);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMallocHost failed. ERROR: %d\n", ret); return ret);
+      std::unique_ptr<void, decltype(&aclrtFreeHost)> hostGuard(host, aclrtFreeHost);
+      ret = ReadBinFileNNop(filePath, host, size);
+      CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-      // Read the file.
-      ret = ReadBinFileNNop(filePath, binBufferHost, size);
-      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("ReadBinFileNNop failed. ERROR: %d\n", ret); return ret);
-
-      // Call aclrtMemcpy to copy data from the host to the device.
-      ret = aclrtMemcpy(*deviceAddr, size, binBufferHost, size, ACL_MEMCPY_HOST_TO_DEVICE);
+      void* device = nullptr;
+      ret = aclrtMalloc(&device, size, ACL_MEM_MALLOC_HUGE_FIRST);
+      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
+      std::unique_ptr<void, decltype(&aclrtFree)> deviceGuard(device, aclrtFree);
+      ret = aclrtMemcpy(device, size, host, size, ACL_MEMCPY_HOST_TO_DEVICE);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-      // Calculate the strides of a contiguous tensor.
       std::vector<int64_t> strides(shape.size(), 1);
-      for (int64_t i = shape.size() - 2; i >= 0; i--) {
-        strides[i] = shape[i + 1] * strides[i + 1];
+      for (size_t i = shape.size(); i > 1; --i) {
+        strides[i - 2] = shape[i - 1] * strides[i - 1];
       }
-
-      // Call aclCreateTensor to create an aclTensor.
-      *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
-                                shape.data(), shape.size(), *deviceAddr);
-      return 0;
+      *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, ACL_FORMAT_ND,
+                                shape.data(), shape.size(), device);
+      CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed.\n"); return -1);
+      *deviceAddr = deviceGuard.release();
+      return ACL_SUCCESS;
     }
 
     int main(int argc, char* argv[]) {

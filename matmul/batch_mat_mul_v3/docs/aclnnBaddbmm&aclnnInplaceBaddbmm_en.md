@@ -27,8 +27,8 @@
 
 - Description:
 Computes the product of α and the matrix multiplication result of batch1 and batch2, then adds the product of β and self.
-Note: batch1 and batch2 must be 3D Tensors. Broadcast of the two shapes is supported only in aclnnBaddbmm and will be intercepted in aclnnInplaceBaddbmm;
-self must be able to broadcast to the result shape of batch1@batch2. Broadcast forms such as N direction, M direction, scalar, and per-batch scalar are supported. Broadcast means extending a smaller shape to a larger shape so that the shapes of the two Tensors are compatible, that is, each corresponding dimension must be the same or one of them must be 1.
+Both APIs require 3D inputs batch1 and batch2. For batch1 of shape [B, M, K], batch2 can have shape [B, K, N] or [1, K, N].
+Only aclnnBaddbmm supports broadcasting self to [B, M, N], including along M or N or from a scalar or a per-batch scalar. aclnnInplaceBaddbmm writes the result back to selfRef, whose shape must already be [B, M, N].
 
 - Formula:
 
@@ -39,7 +39,7 @@ self must be able to broadcast to the result shape of batch1@batch2. Broadcast f
 
 - Example:
 
-  The shape of self is [1, M, K], the shape of batch1@batch2 is [A, M, 1], and the shape of the output out is [A, M, K]. The numbers in each dimension must be identical or one of them must be 1. In this case, if the shape of self is [2, M, K], the broadcast condition is not met and an error is reported.
+  In aclnnBaddbmm, self of shape [1, M, N] can broadcast to a product of shape [B, M, N]. The product itself cannot expand from [B, M, 1] to [B, M, N] when N is greater than 1.
 
 ## Prototype
 
@@ -120,7 +120,7 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>Input self in the formula.</td>
       <td><ul><li>The data type needs to be consistent with out.</li>
       <li>The shape needs to satisfy the <a href="../../../docs/en/context/broadcast_relationship.md">broadcast relationship</a> with the shape of the last two dimensions of batch1@batch2 (Note: only self can be broadcast to the same shape as the last two dimensions of batch1@batch2. The last two dimensions of batch1@batch2 cannot be broadcast to the same shape as self. For example, self: [2, 3, 5], batch1@batch2: [1, 1, 1] reports an error.).</li>
-      <li>Supports empty Tensor.</li></ul></td>
+      <li>self and batch1@batch2 must both be empty or both be non-empty.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>1-3 dimensions</td>
@@ -261,7 +261,7 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The passed-in self, batch1, or batch2 is a null pointer.</td>
+      <td>The passed-in self, batch1, batch2, beta, alpha, or out is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
@@ -361,8 +361,8 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>Input|Output</td>
       <td>Input and output tensor, that is, input self and out in the formula.</td>
       <td><ul>
-      <li>The data type of selfRef and batch1@batch2 needs to satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The last two dimensions of the shape need to be consistent with the last two dimensions of batch1@batch2.</li>
-      <li>Supports empty Tensor.</li></ul></td>
+      <li>The data type of selfRef and batch1@batch2 needs to satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The shape must be [B, M, N], the shape of batch1@batch2.</li>
+      <li>selfRef and batch1@batch2 must both be empty or both be non-empty.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>2-3</td>
@@ -491,7 +491,7 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The passed-in selfRef, batch1, or batch2 is a null pointer.</td>
+      <td>The passed-in selfRef, batch1, batch2, beta, or alpha is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
@@ -505,10 +505,10 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>The data format of selfRef, batch1, or batch2 is inconsistent.</td>
     </tr>
     <tr>
-      <td>selfRef cannot perform a broadcast operation with batch1@batch2.</td>
+      <td>The shape of selfRef differs from that of batch1@batch2, or only one of them is empty.</td>
     </tr>
     <tr>
-      <td>The first dimension of batch1 and batch2 is not equal.</td>
+      <td>The first dimension of batch2 is neither 1 nor the first dimension of batch1.</td>
     </tr>
     <tr>
       <td>The dimension of batch1 and batch2 is not three-dimensional.</td>

@@ -31,6 +31,8 @@
   <details>
   <summary><term>Atlas inference products</term>, <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term></summary>
 
+  - For INT32 output, the result is x1 @ x2 plus the optional INT32 bias. x2Scale is required for parameter validation but does not scale the result. The following formulas apply to other output types.
+
   - Without x1Scale and bias:
 
     $$
@@ -484,10 +486,10 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     | INT8 | INT8 | null/FLOAT32 | FLOAT32/BFLOAT16 | null | null | null/INT32/BFLOAT16/FLOAT32 | BFLOAT16 |
     | INT8 | INT8 | FLOAT32 | FLOAT32 | null | null | null/INT32/FLOAT16/FLOAT32 | FLOAT16 |
     | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32 | INT32 |
-    | INT4 | INT4 | null/FLOAT32 | BFLOAT16 | null/FLOAT32 | null | null/BFLOAT16 | BFLOAT16 |
-    | INT4 | INT4 | null/FLOAT32 | FLOAT32 | null/FLOAT32 | null | null/BFLOAT16 | BFLOAT16 |
-    | INT4 | INT4 | null/FLOAT32 | UINT64 | null/FLOAT32 | null | null/INT32 | FLOAT16 |
-    | INT4 | INT4 | null/FLOAT32 | FLOAT32 | null/FLOAT32 | null | null/INT32 | FLOAT16 |
+    | INT4 | INT4 | FLOAT32 | BFLOAT16 | null | null | null/BFLOAT16 | BFLOAT16 |
+    | INT4 | INT4 | FLOAT32 | FLOAT32 | null | null | null/BFLOAT16 | BFLOAT16 |
+    | INT4 | INT4 | null | UINT64 | null | null | null/INT32 | FLOAT16 |
+    | INT4 | INT4 | FLOAT32 | FLOAT32 | null | null | null/INT32 | FLOAT16 |
     | INT8 | INT32 | FLOAT32 | UINT64 | null | FLOAT32 | null | FLOAT16/BFLOAT16 |
 
 - Constraint on x1: When the data type is INT8 and the data type of x2 is INT32, transposeX1 must be false. Dimensions: (m, k), where k must be an even number and less than 29576.

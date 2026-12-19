@@ -134,7 +134,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
         <td>Represents the quantization coefficient of the left matrix.</td>
         <td>
         <ul>
-          <li>In the K-C quantization scenario, the shape supports one dimension and must be equal to [m].</li>
+          <li>In the FP8 K-C quantization scenario, the shape supports one dimension and must be equal to [m].</li>
           <li>In the INT8 W8A8 K-C scenario, the shape is [M, B].</li>
           <li>In the MX quantization scenario, the shape supports four dimensions.</li>
           <li>In the T-C quantization scenario, the shape can be empty. In the non-empty scenario, it supports one dimension and must be equal to [1].</li>
@@ -151,7 +151,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
         <td>Represents the quantization coefficient of the right matrix.</td>
         <td>
         <ul>
-          <li>In the K-C and T-C quantization scenarios, the shape supports one dimension and must be equal to [n].</li>
+          <li>In the FP8 K-C and T-C quantization scenarios, the shape supports one dimension and must be equal to [n].</li>
           <li>In the INT8 W8A8 K-C scenario, the shape is [B, N].</li>
           <li>In the MX quantization scenario, the shape supports four dimensions.</li>
         </ul>
@@ -182,7 +182,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
         <td>Input</td>
         <td>Specifies the quantization group size in the m, n, and k directions.</td>
         <td>
-        Composed of three values: groupSizeM, groupSizeN, and groupSizeK in the three directions. Each value occupies 16 bits, occupying the lower 48 bits of the int64_t groupSize (the upper 16 bits of groupSize are invalid).
+        W8A8 ignores this parameter. The recommended value is 0. For MX, groupSize combines groupSizeM, groupSizeN, and groupSizeK. Each value occupies 16 bits, occupying the lower 48 bits of the int64_t groupSize (the upper 16 bits of groupSize are invalid).
         </td>
         <td>INT64</td>
         <td>-</td>
@@ -367,7 +367,11 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
 - If a batch axis of x1 or x2 is produced by expand (the axis has stride 0 and a length greater than 1, that is, single-batch data expanded to multiple batches), the underlying implementation does not support this broadcast, while the aclnn API converts the input into a contiguous tensor through Contiguous before computation. When the batch count or matrix dimensions are large, this materialization takes extra memory and may cause OOM. Ensure that the data of each batch axis is stored independently.
 
 <!-- npu="A3,910b" id7 -->
-- <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: only supports INT8 W8A8 K-C. x1 and x2 are INT8 ND, x1Scale and x2Scale are FLOAT32, and y is BF16. x1 is [M, B, K], x2 is [B, K, N], x1Scale is [M, B], x2Scale is [B, N], and y is [M, B, N]. permX1 and permY are [1, 0, 2], and permX2 is [0, 1, 2]. K is a multiple of 32, N is a multiple of 16, and batchSplitFactor is 1. On A2, B*K is less than 65536. dtype only supports 27 (BF16). When x2 is FRACTAL_NZ, use [aclnnTransposeQuantBatchMatMulWeightNz](aclnnTransposeQuantBatchMatMulWeightNz.md).
+- <term>Atlas A2 products</term> and <term>Atlas A3 products</term> support only INT8 W8A8 K-C quantization.
+  - x1 and x2 are INT8 ND tensors of shapes [M, B, K] and [B, K, N], respectively. For x2 in FRACTAL_NZ format, use [aclnnTransposeQuantBatchMatMulWeightNz](aclnnTransposeQuantBatchMatMulWeightNz_en.md).
+  - x1Scale and x2Scale are FLOAT32 tensors of shapes [M, B] and [B, N], respectively. The output shape is [M, B, N]. Set dtype to 27 (BFLOAT16).
+  - Set permX1 and permY to [1, 0, 2], permX2 to [0, 1, 2], and batchSplitFactor to 1. W8A8 ignores groupSize. The recommended value is 0.
+  - K must be a multiple of 32 and N a multiple of 16. Atlas A2 products also require B × K to be less than 65536.
 <!-- end id7 -->
 
 <!-- npu="950" id8 -->
@@ -386,6 +390,8 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
 <!-- end id8 -->
 
 ## Examples
+
+For Atlas A2 and A3 products, see the [INT8 W8A8 example](../examples/arch22/test_aclnn_transpose_quant_batch_mat_mul.cpp). The following FP8 example is for Ascend 950PR&950DT products.
 
 The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 

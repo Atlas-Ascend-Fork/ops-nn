@@ -199,21 +199,24 @@ aclnnStatus aclnnBatchMatMul(
       <td>self, mat2, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>The data type of self, mat2, or out is not supported.</td>
     </tr>
     <tr>
       <td>The data format of self, mat2, or out is not supported.</td>
     </tr>
     <tr>
-      <td>self and mat2 are not three-dimensional.</td>
+      <td>self, mat2, or out is not a 3D tensor.</td>
     </tr>
     <tr>
       <td>The last dimension of self is not equal to the penultimate dimension of mat2.</td>
     </tr>
     <tr>
       <td>The batch dimensions of self and mat2 are not equal, and neither of them is 1.</td>
+    </tr>
+    <tr>
+      <td>The shape of out differs from [max(self[0], mat2[0]), self[1], mat2[2]].</td>
     </tr>
   </tbody>
   </table>
@@ -261,6 +264,10 @@ aclnnStatus aclnnBatchMatMul(
   aclnnStatus: Return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+<!-- npu="950,A3,910b" id13 -->
+- On <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, and <term>Ascend 950PR&950DT products</term>, if mat2 is in FRACTAL_NZ format, we recommend using [aclnnBatchMatMulWeightNz](aclnnBatchMatMulWeightNz_en.md). See that API for supported data types and storage shape requirements.
+<!-- end id13 -->
 
 - Deterministic computation
 

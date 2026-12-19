@@ -29,7 +29,7 @@
 - Formula:
 
   $$
-  out = β  self + α  (mat1 @ mat2)
+  out = β self + α (mat1 @ mat2)
   $$
 
 - Example:
@@ -121,7 +121,7 @@ aclnnStatus aclnnAddmmWeightNz(
       </td>
       <td>BFLOAT16, FLOAT16</td>
       <td>NZ</td>
-      <td>4</td>
+      <td>2D logical shape [K, N], 4D storage shape</td>
       <td>-</td>
     </tr>
     <tr>
@@ -148,11 +148,11 @@ aclnnStatus aclnnAddmmWeightNz(
       <td>out</td>
       <td>Output</td>
       <td>Represents the output matrix of Matrix Multiplication, that is, out in the formula.</td>
-      <td>The data type needs to be the same as the data type deduced from self and mat2 (See Also <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</td>
+      <td>The data type needs to be the same as the data type deduced from self, mat1, and mat2 (See Also <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>2</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>cubeMathType</td>
@@ -194,26 +194,18 @@ aclnnStatus aclnnAddmmWeightNz(
 
   <!-- npu="A3,910b" id7 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
-      - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
-      - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
-      - cubeMathType=3, when the input data type is FLOAT32, it is converted to HFLOAT32 for computation; when the input is of other data types, this option is not supported;
+      - cubeMathType=1 has no effect on FLOAT16 or BFLOAT16 inputs.
+      - cubeMathType=2 has no effect when mat1 and mat2 are both BFLOAT16.
+      - cubeMathType=3 has no effect when mat1 and mat2 are both FLOAT16 or both BFLOAT16.
       - cubeMathType=4, when self, mat1, and mat2 are all FLOAT16 or all BFLOAT16, the Matrix Multiplication and bias addition process uses the FLOAT32 Intermediate Result for computation. Broadcasting self relative to the Matrix Multiplication result is supported, and the output data type is specified by out.
   <!-- end id7 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>:
-      - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
-      - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
-      - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
+      - cubeMathType=1 has no effect on FLOAT16 or BFLOAT16 inputs.
+      - cubeMathType=2 has no effect when mat1 and mat2 are both BFLOAT16.
+      - cubeMathType=3 has no effect when mat1 and mat2 are both FLOAT16 or both BFLOAT16.
       - cubeMathType=4, when the input data type is FLOAT16/BFLOAT16, the addmm process performs computation with higher precision. In this case, broadcasting the input self with the matmul Computation Result matrix is currently not supported.
   <!-- end id8 -->
-  <!-- npu="910,310p" id9 -->
-  - <term>Atlas training products</term> and <term>Atlas inference products</term>:
-    - BFLOAT16 data type is not supported.
-    - When the input data type is FLOAT32, cubeMathType=0 is not supported.
-    - For cubeMathType=1, when the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
-    - cubeMathType=3 is not supported.
-
-  <!-- end id9 -->
 
 - **Return Value**
 
@@ -235,18 +227,24 @@ aclnnStatus aclnnAddmmWeightNz(
         <tr>
           <td>ACLNN_ERR_PARAM_NULLPTR</td>
           <td>161001</td>
-          <td>The input self, mat1, mat2, or out is a null pointer.</td>
+          <td>The input self, mat1, mat2, beta, alpha, or out is a null pointer.</td>
         </tr>
         <tr>
-          <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-          <td rowspan="3">161002</td>
-          <td>The data type and data format of self and mat2 are not supported.</td>
+          <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+          <td rowspan="5">161002</td>
+          <td>The data type of self, mat1, mat2, or out is unsupported, or the format of self, mat1, or mat2 is invalid.</td>
         </tr>
         <tr>
           <td>mat1 and mat2 do not satisfy the multiplication condition.</td>
         </tr>
         <tr>
           <td>The shape of out is inconsistent with that of mat1@mat2.</td>
+        </tr>
+        <tr>
+          <td>cubeMathType is invalid for the current product. On Ascend 950PR&950DT products, values outside [0, 4] are invalid.</td>
+        </tr>
+        <tr>
+          <td>The logical shape of mat2 is not 2D, its storage shape is not 4D, the storage size or view strides do not match the NZ layout, or K or N is 1.</td>
         </tr>
       </tbody>
       </table>
@@ -296,6 +294,8 @@ aclnnStatus aclnnAddmmWeightNz(
 
 ## Constraints
 
+- After parameter validation, if self is empty or M or N is zero, the operation returns without writing to out. If self is non-empty, M and N are positive, and K is zero, the operation writes β × self broadcast to [M, N]. If both coefficients are zero, the non-empty output is filled with zeros.
+
 - Deterministic computation description: aclnnAddmmWeightNz defaults to a deterministic implementation.
 
 <!-- npu="950" id10 -->
@@ -312,15 +312,6 @@ aclnnStatus aclnnAddmmWeightNz(
       - When self is of shape [1, n] and alpha=1, beta=1, self is directly used as the bias input of MatMul, and the addition is performed inside MatMul.
 
 <!-- end id10 -->
-- Computation consistency description
-
-  <!-- npu="910,310p" id11 -->
-  - <term>Atlas training products</term> and <term>Atlas inference products</term>:
-    - When the strong consistency computation feature is enabled, the computation result is deterministic, and multiple executions produce the same output. In addition, the computation result is independent of the data location.
-    - aclnnAddmmWeightNz defaults to a non-deterministic implementation and supports enabling deterministic computation via aclrtCtxSetSysParamOpt.
-    - For example, during Matrix Multiplication, the accumulation order of different basic blocks may vary, which can cause slight differences in the computation results of the same data across different rows. However, when deterministic computation is enabled, the computation results will be identical as long as the inputs are the same, even across different rows.
-
-  <!-- end id11 -->
 
 - Data type deduction is not supported when one of the two inputs, mat1 and mat2, is BFLOAT16 and the other is FLOAT or FLOAT16.
 - The case where one of the last two axes of mat2 is 1, i.e., k=1 or n=1, is not supported.

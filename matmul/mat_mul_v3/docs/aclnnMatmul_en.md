@@ -201,8 +201,8 @@ aclnnStatus aclnnMatmul(
       <td>self, mat2, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>The data type and data format of self and mat2 are not in the supported range.</td>
     </tr>
     <tr>
@@ -210,6 +210,9 @@ aclnnStatus aclnnMatmul(
     </tr>
     <tr>
       <td>The deduced data type cannot be converted to the type of the specified output out.</td>
+    </tr>
+    <tr>
+      <td>cubeMathType is invalid for the current product. On Ascend 950PR&950DT products, values outside [0, 4] are invalid.</td>
     </tr>
   </tbody>
   </table>

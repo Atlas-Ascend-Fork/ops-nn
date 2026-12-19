@@ -197,21 +197,24 @@ aclnnStatus aclnnBatchMatMul(
       <td>传入的self、mat2或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>self、mat2或out的数据类型不在支持的范围内。</td>
     </tr>
     <tr>
       <td>self、mat2或out的数据格式不在支持的范围内。</td>
     </tr>
     <tr>
-      <td>self和mat2的维度不是三维。</td>
+      <td>self、mat2或out不是三维Tensor。</td>
     </tr>
     <tr>
       <td>self的最后一维和mat2的倒数第二维不相等。</td>
     </tr>
     <tr>
       <td>self和mat2的batch维不相等，且两者均不为1。</td>
+    </tr>
+    <tr>
+      <td>out的shape与[max(self[0], mat2[0]), self[1], mat2[2]]不一致。</td>
     </tr>
   </tbody>
   </table>
@@ -259,6 +262,10 @@ aclnnStatus aclnnBatchMatMul(
   aclnnStatus: 返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+<!-- npu="950,A3,910b" id13 -->
+- 在<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>和<term>Ascend 950PR&950DT系列产品</term>上，若mat2为FRACTAL_NZ格式，建议调用[aclnnBatchMatMulWeightNz](aclnnBatchMatMulWeightNz.md)。支持的数据类型和存储shape要求请参见该接口说明。
+<!-- end id13 -->
 
 - 确定性计算
 

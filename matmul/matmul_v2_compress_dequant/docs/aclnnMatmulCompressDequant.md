@@ -93,7 +93,7 @@ aclnnStatus aclnnMatmulCompressDequant(
       <td>INT8</td>
       <td>ND</td>
       <td>2</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>x2</td>
@@ -122,8 +122,8 @@ aclnnStatus aclnnMatmulCompressDequant(
       <td>n为64的整数倍且大于等于128。</td>
       <td>INT32</td>
       <td>ND</td>
-      <td>2维，shape仅支持(1, n)或者(n)，其中n为输出shape(m, n)的n</td>
-      <td>-</td>
+      <td>支持一维(n,)或二维(1, n)，其中n为输出矩阵的列数。</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>deqScale</td>
@@ -132,7 +132,7 @@ aclnnStatus aclnnMatmulCompressDequant(
       <td>Tensor中的值为float通过下述示例中转换后的UINT64数据。</td>
       <td>UINT64</td>
       <td>ND</td>
-      <td>2维，shape支持(1, n)或者(1, 1)，其中n为输出shape(m, n)中的n。</td>
+      <td>二维(1, n)，其中n为输出矩阵的列数。元素总数必须为16的整数倍。</td>
       <td>-</td>
     </tr>
     <tr>
@@ -219,18 +219,18 @@ aclnnStatus aclnnMatmulCompressDequant(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的x1、x2或out是空指针。</td>
+      <td>传入的x1、x2、compressIndex、bias、deqScale、compressInfo或out是空指针。</td>
     </tr>
     <tr>
       <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="3">161002</td>
-      <td>x1或x2的数据类型和数据格式不在支持的范围之内。</td>
+      <td>x1、x2、compressIndex、bias、deqScale或out的数据类型不在支持范围内。</td>
     </tr>
     <tr>
-      <td>x1或x2无法做数据类型推导。</td>
+      <td>x1不是二维、x2不是一维，或x1的K维大小与compressInfo中的K不一致。</td>
     </tr>
     <tr>
-      <td>推导出的数据类型无法转换为指定输出out的类型。</td>
+      <td>deqScale的元素总数不是16的整数倍。</td>
     </tr>
   </tbody>
   </table>
@@ -278,6 +278,9 @@ aclnnStatus aclnnMatmulCompressDequant(
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+- 调用前请先确认产品支持情况。若当前产品没有对应的算子内核，获取workspace大小时可能失败。
+- 参数校验通过后，若x1或x2为空Tensor，执行时将out的所有元素置零。若out为空Tensor，则不写入数据。
 
 - 确定性计算：
   - aclnnMatmulCompressDequant默认确定性实现。
@@ -384,7 +387,10 @@ aclnnStatus aclnnMatmulCompressDequant(
 #include <vector>
 #include <acl/acl.h>
 #include <aclnnop/aclnn_matmul_compress_dequant.h>
+#include <cstdint>
 #include <fstream>
+#include <limits>
+#include <memory>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <stdio.h>
@@ -422,59 +428,47 @@ int Init(int32_t deviceId, aclrtStream* stream) {
   return 0;
 }
 
-int ReadBinFileNNop(std::string filePath, void* buffer, size_t bufferSize)
-{
-    struct stat sBuf;
-    int fileStatus = stat(filePath.data(), &sBuf);
-    CHECK_RET(fileStatus == ACL_SUCCESS, LOG_PRINT("Failed to get file %s\n", filePath.c_str()); return -1);
-
-    std::ifstream file;
-    file.open(filePath, std::ios::binary);
-    CHECK_RET(file.is_open(), LOG_PRINT("Open file failed.\n"); return -1);
-
-    file.seekg(0, file.end);
-    uint64_t binFileBufferLen = file.tellg();
-    CHECK_RET(binFileBufferLen > 0,
-        std::cout<<"File size is 0.\n";
-        file.close();
-        return -1);
-
-    file.seekg(0, file.beg);
-    file.read(static_cast<char *>(buffer), binFileBufferLen);
-    file.close();
-    return ACL_SUCCESS;
+int ReadBinFileNNop(const std::string& filePath, void* buffer, size_t bufferSize) {
+  struct stat info {};
+  CHECK_RET(stat(filePath.c_str(), &info) == 0 && S_ISREG(info.st_mode),
+            LOG_PRINT("Invalid input file: %s\n", filePath.c_str()); return -1);
+  std::ifstream file(filePath, std::ios::binary | std::ios::ate);
+  const std::streamoff length = file.tellg();
+  CHECK_RET(file && length > 0 && length <= std::numeric_limits<std::streamsize>::max() &&
+            static_cast<uintmax_t>(length) == bufferSize,
+            LOG_PRINT("Unexpected file size: %s\n", filePath.c_str()); return -1);
+  file.seekg(0, std::ios::beg);
+  file.read(static_cast<char*>(buffer), static_cast<std::streamsize>(length));
+  CHECK_RET(file && file.gcount() == length, LOG_PRINT("Failed to read %s\n", filePath.c_str()); return -1);
+  return ACL_SUCCESS;
 }
 
-int CreateAclTensor(std::string filePath, const std::vector<int64_t>& shape, int typeSize,
+int CreateAclTensor(const std::string& filePath, const std::vector<int64_t>& shape, int typeSize,
                     void** deviceAddr, aclDataType dataType, aclTensor** tensor) {
-  auto size = GetShapeSize(shape) * typeSize;
-  // 调用aclrtMalloc申请device侧内存
-  auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-
-  // 调用aclrtMallocHost申请host侧内存
-  void* binBufferHost = nullptr;
-  ret = aclrtMallocHost(&binBufferHost, size);
+  const size_t size = GetShapeSize(shape) * static_cast<size_t>(typeSize);
+  void* host = nullptr;
+  auto ret = aclrtMallocHost(&host, size);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMallocHost failed. ERROR: %d\n", ret); return ret);
+  std::unique_ptr<void, decltype(&aclrtFreeHost)> hostGuard(host, aclrtFreeHost);
+  ret = ReadBinFileNNop(filePath, host, size);
+  CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-  // 读取文件
-  ret = ReadBinFileNNop(filePath, binBufferHost, size);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("ReadBinFileNNop failed. ERROR: %d\n", ret); return ret);
-
-  // 调用aclrtMemcpy将host侧数据拷贝到device侧内存上
-  ret = aclrtMemcpy(*deviceAddr, size, binBufferHost, size, ACL_MEMCPY_HOST_TO_DEVICE);
+  void* device = nullptr;
+  ret = aclrtMalloc(&device, size, ACL_MEM_MALLOC_HUGE_FIRST);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
+  std::unique_ptr<void, decltype(&aclrtFree)> deviceGuard(device, aclrtFree);
+  ret = aclrtMemcpy(device, size, host, size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // 计算连续tensor的strides
   std::vector<int64_t> strides(shape.size(), 1);
-  for (int64_t i = shape.size() - 2; i >= 0; i--) {
-    strides[i] = shape[i + 1] * strides[i + 1];
+  for (size_t i = shape.size(); i > 1; --i) {
+    strides[i - 2] = shape[i - 1] * strides[i - 1];
   }
-
-  // 调用aclCreateTensor接口创建aclTensor
-  *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
-                            shape.data(), shape.size(), *deviceAddr);
-  return 0;
+  *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, ACL_FORMAT_ND,
+                            shape.data(), shape.size(), device);
+  CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed.\n"); return -1);
+  *deviceAddr = deviceGuard.release();
+  return ACL_SUCCESS;
 }
 
 int main(int argc, char* argv[]) {

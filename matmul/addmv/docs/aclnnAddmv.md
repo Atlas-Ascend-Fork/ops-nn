@@ -27,7 +27,7 @@
 - 计算公式：
 
   $$
-  out = β  self + α  (mat @ vec)
+  out = β self + α (mat @ vec)
   $$
 
 ## 函数原型
@@ -88,7 +88,7 @@ aclnnStatus aclnnAddmv(
       <td><ul><li>数据类型需要与mat@vec构成<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>。</li>
       <li>shape在alpha不为0时需要与mat@vec满足<a href="../../../docs/zh/context/broadcast_relationship.md">broadcast关系</a>。</li>
       <li>alpha为0时需要与mat@vec相同。</li></ul></td>
-      <td>BFLOAT16、FLOAT16、FLOAT、INT32、INT64、INT16、INT8、UINT8、DOUBLE、BOOL</td>
+      <td>BFLOAT16、FLOAT16、FLOAT32、INT32、INT64、INT16、INT8、UINT8、DOUBLE、BOOL</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
@@ -99,7 +99,7 @@ aclnnStatus aclnnAddmv(
       <td>和vec进行乘法运算的2维矩阵。</td>
       <td><ul><li>数据类型需要与self构成<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>。</li>
       <li>shape需要与vec满足乘法关系。</li></ul></td>
-      <td>BFLOAT16、FLOAT16、FLOAT、INT32、INT64、INT16、INT8、UINT8、DOUBLE、BOOL</td>
+      <td>BFLOAT16、FLOAT16、FLOAT32、INT32、INT64、INT16、INT8、UINT8、DOUBLE、BOOL</td>
       <td>ND</td>
       <td>2</td>
       <td>√</td>
@@ -110,7 +110,7 @@ aclnnStatus aclnnAddmv(
       <td>和mat进行乘法运算的1维向量。</td>
       <td><ul><li>数据类型需要与self构成<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>。</li>
       <li>shape需要与mat满足乘法关系。</li></ul></td>
-      <td>BFLOAT16、FLOAT16、FLOAT、INT32、INT64、INT16、INT8、UINT8、DOUBLE、BOOL</td>
+      <td>BFLOAT16、FLOAT16、FLOAT32、INT32、INT64、INT16、INT8、UINT8、DOUBLE、BOOL</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
@@ -120,7 +120,7 @@ aclnnStatus aclnnAddmv(
       <td>输入</td>
       <td>公式中的α，mat和vec乘积的系数。</td>
       <td>-</td>
-      <td>FLOAT、FLOAT16、DOUBLE、INT8、INT16、INT32、INT64、UINT8</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE、INT8、INT16、INT32、INT64、UINT8、BOOL</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -130,7 +130,7 @@ aclnnStatus aclnnAddmv(
       <td>输入</td>
       <td>公式中的β，self的系数。</td>
       <td>-</td>
-      <td>FLOAT、FLOAT16、DOUBLE、INT8、INT16、INT32、INT64、UINT8</td>
+      <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE、INT8、INT16、INT32、INT64、UINT8、BOOL</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -141,7 +141,7 @@ aclnnStatus aclnnAddmv(
       <td>指定的1维输出向量。</td>
       <td><ul><li>数据类型需要是self、mat、vec、alpha、beta按<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>推导后的数据类型。</li>
       <li>shape与mat和vec的乘积相同。</li></ul></td>
-      <td>BFLOAT16、FLOAT16、FLOAT、INT32、INT64、INT16、INT8、UINT8、DOUBLE</td>
+      <td>BFLOAT16、FLOAT16、FLOAT32、INT32、INT64、INT16、INT8、UINT8、DOUBLE、BOOL</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
@@ -155,7 +155,7 @@ aclnnStatus aclnnAddmv(
         <li>1：ALLOW_FP32_DOWN_PRECISION，支持将输入数据降精度计算。</li>
         <li>2：USE_FP16，支持将输入降精度至FLOAT16计算。</li>
         <li>3：USE_HF32，支持将输入降精度至数据类型HFLOAT32计算。</li>
-        <li>4：USE_FP32_ADD。Atlas A2系列产品将该值按0（KEEP_DTYPE）处理。</li></ul>
+        <li>4：USE_FP32_ADD。Atlas A2和Atlas A3系列产品将该值按0（KEEP_DTYPE）处理。</li></ul>
       </td>
       <td>INT8</td>
       <td>-</td>
@@ -187,8 +187,8 @@ aclnnStatus aclnnAddmv(
   <!-- npu="950,A3,910b" id7 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
-    - cubeMathType=2，当输入数据类型为BFLOAT16时不支持该选项。
-    - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不支持该选项。
+    - cubeMathType=2，当mat和vec均为BFLOAT16时，该选项不生效。
+    - cubeMathType=3，当输入数据类型为FLOAT32时，使用HFLOAT32计算。当mat和vec同为FLOAT16或同为BFLOAT16时，该选项不生效。
 
   <!-- end id7 -->
   <!-- npu="910,310p" id8 -->
@@ -224,8 +224,8 @@ aclnnStatus aclnnAddmv(
       <td>传入的self、mat、vec、alpha、beta或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>self和mat、vec的数据类型和数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -236,6 +236,12 @@ aclnnStatus aclnnAddmv(
     </tr>
     <tr>
       <td>mat、vec的shape不满足乘法运算条件或者self和乘法运算结果不满足加法运算条件。</td>
+    </tr>
+    <tr>
+      <td>cubeMathType取值无效，或当前产品和输入数据类型不支持该取值。</td>
+    </tr>
+    <tr>
+      <td>self、mat、vec或out的数据格式为FRACTAL_NZ。</td>
     </tr>
   </tbody>
   </table>

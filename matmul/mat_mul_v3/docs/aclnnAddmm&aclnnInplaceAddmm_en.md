@@ -29,7 +29,7 @@
 - Formula:
 
   $$
-  out = β  self + α  (mat1 @ mat2)
+  out = β self + α (mat1 @ mat2)
   $$
 
 - Example:
@@ -177,7 +177,7 @@ aclnnStatus aclnnInplaceAddmm(
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>2</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>cubeMathType</td>
@@ -227,15 +227,15 @@ aclnnStatus aclnnInplaceAddmm(
   <!-- npu="A3,910b" id8 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
-    - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
-    - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. For FLOAT16 and BFLOAT16 inputs, this option leaves HFLOAT32 disabled.
+    - cubeMathType=2 has no effect when mat1 and mat2 are both BFLOAT16.
+    - With cubeMathType=3, FLOAT32 inputs use HFLOAT32 for computation. This option has no effect when mat1 and mat2 are both FLOAT16 or both BFLOAT16.
     - cubeMathType=4: when self, mat1, and mat2 are all FLOAT16 or all BFLOAT16, the matrix multiplication and bias addition process uses FLOAT32 intermediate results for computation, self supports broadcast relative to the matrix multiplication result, and the output data type is specified by out. When the input data type is FLOAT32 and the k axis is greater than 2048, grouped accumulation is used for computation.
   <!-- end id8 -->
   <!-- npu="950" id9 -->
   - <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
-    - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
-    - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
+    - cubeMathType=2 has no effect when mat1 and mat2 are both BFLOAT16.
+    - With cubeMathType=3, FLOAT32 inputs use HFLOAT32 for computation. This option has no effect when mat1 and mat2 are both FLOAT16 or both BFLOAT16.
     - cubeMathType=4: when the input data type is FLOAT16/BFLOAT16, the addmm process uses higher-precision computation. When the input data type is FLOAT32, vector cores are used for computation to improve the result precision (this may degrade operator performance in some use cases).
 
   <!-- end id9 -->
@@ -260,11 +260,11 @@ aclnnStatus aclnnInplaceAddmm(
       <tr>
         <td>ACLNN_ERR_PARAM_NULLPTR</td>
         <td>161001</td>
-        <td>self, mat1, mat2, or out is a null pointer.</td>
+        <td>self, mat1, mat2, beta, alpha, or out is a null pointer.</td>
       </tr>
       <tr>
-        <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="3">161002</td>
+        <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="4">161002</td>
         <td>The data type of self, mat1, mat2, or out is not within the supported range, or the data format of self is FRACTAL_NZ.</td>
       </tr>
       <tr>
@@ -272,6 +272,9 @@ aclnnStatus aclnnInplaceAddmm(
       </tr>
       <tr>
         <td>The shape of out is inconsistent with mat1@mat2.</td>
+      </tr>
+      <tr>
+        <td>cubeMathType is invalid for the current product. On Ascend 950PR&950DT products, values outside [0, 4] are invalid.</td>
       </tr>
     </tbody>
     </table>
@@ -345,9 +348,9 @@ aclnnStatus aclnnInplaceAddmm(
   <tbody>
     <tr>
       <td>selfRef</td>
-      <td>Input</td>
-      <td>Refers to the input self and out in the formula.</td>
-      <td><ul><li>The data type must satisfy the data type deduction rules with mat2 (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li>
+      <td>Input/Output</td>
+      <td>Supplies self in the formula and receives the result in place.</td>
+      <td><ul><li>The data type must satisfy the data type deduction rules with mat1@mat2 (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li>
       <li>The shape of selfRef must be the same as that of mat1@mat2.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
@@ -443,16 +446,16 @@ aclnnStatus aclnnInplaceAddmm(
   <!-- npu="A3,910b" id11 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
-    - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
-    - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. For FLOAT16 and BFLOAT16 inputs, this option leaves HFLOAT32 disabled.
+    - cubeMathType=2 has no effect when mat1 and mat2 are both BFLOAT16.
+    - With cubeMathType=3, FLOAT32 inputs use HFLOAT32 for computation. This option has no effect when mat1 and mat2 are both FLOAT16 or both BFLOAT16.
     - cubeMathType=4: When selfRef, mat1, and mat2 are all FLOAT16 or all BFLOAT16, the matrix multiplication and bias addition process uses the FLOAT32 intermediate result for calculation. When the input data type is FLOAT32 and the k axis is greater than 2048, grouped accumulation is used for the computation.
   <!-- end id11 -->
   <!-- npu="950" id12 -->
   - <term>Ascend 950PR&950DT products</term>:
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
-    - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
-    - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
-    - cubeMathType=4: When the input data type is FLOAT32, vector cores are used for computation to improve the result precision (this may degrade operator performance in some use cases).
+    - cubeMathType=2 has no effect when mat1 and mat2 are both BFLOAT16.
+    - With cubeMathType=3, FLOAT32 inputs use HFLOAT32 for computation. This option has no effect when mat1 and mat2 are both FLOAT16 or both BFLOAT16.
+    - For cubeMathType=4 with FLOAT16 or BFLOAT16, see Constraints for intermediate precision. With FLOAT32, vector cores are used for computation to improve the result precision (this may degrade operator performance in some use cases).
 
   <!-- end id12 -->
 
@@ -479,15 +482,18 @@ aclnnStatus aclnnInplaceAddmm(
           <td>The input selfRef, mat1, mat2, beta, or alpha is a null pointer.</td>
         </tr>
         <tr>
-          <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-          <td rowspan="3">161002</td>
+          <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+          <td rowspan="4">161002</td>
           <td>The data type of selfRef, mat1, or mat2 is not within the supported range, or the data format of selfRef is FRACTAL_NZ.</td>
         </tr>
         <tr>
           <td>mat1 and mat2 do not meet the multiplication conditions.</td>
         </tr>
         <tr>
-          <td>The shapes of selfRef and mat1@mat2 are inconsistent.</td>
+          <td>The rank of selfRef is not 2, or its shape differs from that of mat1@mat2.</td>
+        </tr>
+        <tr>
+          <td>cubeMathType is invalid for the current product. On Ascend 950PR&950DT products, values outside [0, 4] are invalid.</td>
         </tr>
       </tbody>
       </table>
@@ -552,7 +558,7 @@ aclnnStatus aclnnInplaceAddmm(
 
 <!-- npu="950" id15 -->
 - <term>Ascend 950PR&950DT products</term>:
-  - When mat1 and mat2 are both of the FLOAT16 or BFLOAT16 data type, the computation precision of aclnnAddmm is as follows:
+  - When mat1 and mat2 are both of the FLOAT16 or BFLOAT16 data type, the following precision rules apply to both APIs. For aclnnInplaceAddmm, only the 2D self rules apply, and both self and out refer to selfRef.
     - If self is a 1D tensor:
       - If out is of the FLOAT32 data type, MatMul uses FLOAT32 accumulation. beta×self, alpha×(mat1@mat2), and the intermediate result of adding the two parts all use FLOAT32. The final result is written to out in FLOAT32.
       - If self has a shape of [n] and alpha=1 and beta=1, self is directly used as the bias input of MatMul, and the addition is performed inside MatMul.
@@ -563,11 +569,15 @@ aclnnStatus aclnnInplaceAddmm(
       - If out is of the FLOAT16 or BFLOAT16 data type and cubeMathType is not 4, the intermediate results are not converted to FLOAT32.
       - If self has a shape of [1, n] and alpha=1 and beta=1, self is directly used as the bias input of MatMul, and the addition is performed inside MatMul.
 
+  - For aclnnInplaceAddmm, the result is converted to the data type of selfRef on writeback. For example, a FLOAT32 result may lose precision when written to a FLOAT16 selfRef.
+  - When MatMulV3 performs the matrix multiplication, M, N, and K must not exceed INT32_MAX (2147483647). Larger dimensions may cause workspace size calculation to fail with 561103.
+
 <!-- end id15 -->
-- Boundary value description:
-  - When both α and β are zero, the output is all zeros.
-  - Otherwise, when K is zero and M and N are nonzero, the output is β×self broadcast to the output shape.
-  - When K is nonzero and only α is zero, the output is β×self broadcast to the output shape. When K is nonzero and only β is zero, the output is α×(mat1@mat2).
+- Boundary cases for both APIs (self and out refer to selfRef for the in-place API)
+  - After parameter validation, if self is empty or M or N is zero, the operation returns without writing to out.
+  - Otherwise, if both α and β are zero, the output is all zeros. If K is zero, the output is β × self broadcast to [M, N].
+  - For nonzero K, α = 0 skips the matrix product and β = 0 skips the self term. NaNs in an omitted term do not propagate to the result. All parameters must still pass validation.
+  - The operator may convert α and β to FLOAT32 for multiplication. Large integer coefficients can lose precision. For example, 2147483649 rounds to 2147483648 in FLOAT32.
 
 - Computation consistency description
 

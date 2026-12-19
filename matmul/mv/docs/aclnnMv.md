@@ -99,7 +99,7 @@ aclnnStatus aclnnMv(
       <td>输入</td>
       <td>公式中的输入input。</td>
       <td>其余格式如果没有特别强调则按照ND格式读取，但是继续运行可能会有非预期行为。支持空Tensor。</td>
-      <td>BFLOAT16、FLOAT、FLOAT16</td>
+      <td>BFLOAT16、FLOAT32、FLOAT16</td>
       <td>ND</td>
       <td>2</td>
       <td>√</td>
@@ -109,7 +109,7 @@ aclnnStatus aclnnMv(
       <td>输入</td>
       <td>公式中的vec，数据类型与self保持一致。</td>
       <td>其余格式如果没有特别强调则按照ND格式读取，但是继续运行可能会有非预期行为。支持空Tensor。</td>
-      <td>BFLOAT16、FLOAT、FLOAT16</td>
+      <td>BFLOAT16、FLOAT32、FLOAT16</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
@@ -119,7 +119,7 @@ aclnnStatus aclnnMv(
       <td>输出</td>
       <td>公式中的输出out。</td>
       <td>其余格式如果没有特别强调则按照ND格式读取，但是继续运行可能会有非预期行为。支持空Tensor。</td>
-      <td>BFLOAT16、FLOAT、FLOAT16</td>
+      <td>BFLOAT16、FLOAT32、FLOAT16</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
@@ -274,7 +274,7 @@ aclnnStatus aclnnMv(
 
   <!-- end id10 -->
   <!-- npu="910b,A3" id12 -->
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：aclnnMv默认确定性实现。该默认确定性适用于FLOAT、FLOAT16、BFLOAT16数据类型，self为n*m且n≤16、m≤262144的shape范围；超出上述范围如需确保确定性计算，建议通过aclrtSetSysParamOpt将ACL_OPT_DETERMINISTIC设置为1。
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：aclnnMv默认确定性实现。该默认确定性适用于FLOAT32、FLOAT16、BFLOAT16数据类型，self为n*m且n≤16、m≤262144的shape范围；超出上述范围如需确保确定性计算，建议通过aclrtSetSysParamOpt将ACL_OPT_DETERMINISTIC设置为1。
   <!-- end id12 -->
 
 - shape约束：

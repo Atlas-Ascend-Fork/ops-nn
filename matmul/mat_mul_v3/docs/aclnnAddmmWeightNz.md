@@ -27,7 +27,7 @@
 - 计算公式：
 
   $$
-  out = β  self + α  (mat1 @ mat2)
+  out = β self + α (mat1 @ mat2)
   $$
 
 - 示例：
@@ -119,7 +119,7 @@ aclnnStatus aclnnAddmmWeightNz(
       </td>
       <td>BFLOAT16、FLOAT16</td>
       <td>NZ</td>
-      <td>4</td>
+      <td>逻辑shape为二维[K, N]，存储shape为四维</td>
       <td>-</td>
     </tr>
     <tr>
@@ -150,7 +150,7 @@ aclnnStatus aclnnAddmmWeightNz(
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>2</td>
-      <td>-</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>cubeMathType</td>
@@ -192,26 +192,18 @@ aclnnStatus aclnnAddmmWeightNz(
 
   <!-- npu="A3,910b" id7 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
-      - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
-      - cubeMathType=2，当输入数据类型为BFLOAT16时不支持该选项。
-      - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不支持该选项。
+      - cubeMathType=1对FLOAT16和BFLOAT16输入不生效。
+      - cubeMathType=2，当mat1和mat2均为BFLOAT16时，该选项不生效。
+      - cubeMathType=3，当mat1和mat2同为FLOAT16或同为BFLOAT16时，该选项不生效。
       - cubeMathType=4，当self、mat1和mat2均为FLOAT16或均为BFLOAT16时，矩阵乘与bias相加过程使用FLOAT32中间结果计算，支持self相对矩阵乘结果进行broadcast，输出数据类型由out指定。
   <!-- end id7 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
-      - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
-      - cubeMathType=2，当输入数据类型为BFLOAT16时不支持该选项。
-      - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不支持该选项。
+      - cubeMathType=1对FLOAT16和BFLOAT16输入不生效。
+      - cubeMathType=2，当mat1和mat2均为BFLOAT16时，该选项不生效。
+      - cubeMathType=3，当mat1和mat2同为FLOAT16或同为BFLOAT16时，该选项不生效。
       - cubeMathType=4，当输入数据类型为FLOAT16/BFLOAT16时，addmm过程会升精度计算，该情况下当前不支持输入self与matmul计算结果矩阵做broadcast。
   <!-- end id8 -->
-  <!-- npu="910,310p" id9 -->
-  - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
-    - 不支持BFLOAT16数据类型。
-    - 当输入数据类型为FLOAT32时不支持cubeMathType=0。
-    - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为FLOAT16计算，当输入为其他数据类型时不做处理。
-    - 不支持cubeMathType=3。
-
-  <!-- end id9 -->
 
 - **返回值**
 
@@ -233,18 +225,24 @@ aclnnStatus aclnnAddmmWeightNz(
         <tr>
           <td>ACLNN_ERR_PARAM_NULLPTR</td>
           <td>161001</td>
-          <td>传入的self、mat1、mat2或out是空指针。</td>
+          <td>传入的self、mat1、mat2、beta、alpha或out是空指针。</td>
         </tr>
         <tr>
-          <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-          <td rowspan="3">161002</td>
-          <td>self和mat2的数据类型和数据格式不在支持的范围之内。</td>
+          <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+          <td rowspan="5">161002</td>
+          <td>self、mat1、mat2或out的数据类型不在支持范围内，或self、mat1、mat2的数据格式不符合要求。</td>
         </tr>
         <tr>
           <td>mat1和mat2不满足相乘条件。</td>
         </tr>
         <tr>
           <td>out和mat1@mat2 shape不一致。</td>
+        </tr>
+        <tr>
+          <td>cubeMathType取值不符合当前产品的要求。例如，Ascend 950PR&950DT系列产品上cubeMathType不在[0, 4]范围内。</td>
+        </tr>
+        <tr>
+          <td>mat2的逻辑shape不是二维、存储shape不是四维、存储大小或视图步长不符合NZ布局要求，或K、N中任一为1。</td>
         </tr>
       </tbody>
       </table>
@@ -294,6 +292,8 @@ aclnnStatus aclnnAddmmWeightNz(
 
 ## 约束说明
 
+- 空Tensor处理：参数校验通过后，若self为空Tensor或M、N中任一为0，则直接返回，不写入out。若self非空、M和N均大于0且K为0，则将β × self广播到[M, N]后写入out。α和β均为0时，非空输出填零。
+
 - 确定性说明：aclnnAddmmWeightNz默认确定性实现。
 
 <!-- npu="950" id10 -->
@@ -310,15 +310,6 @@ aclnnStatus aclnnAddmmWeightNz(
       - self的shape为[1, n]且alpha=1、beta=1时，self直接作为MatMul的bias输入，加法在MatMul内部完成。
 
 <!-- end id10 -->
-- 计算一致性说明。
-
-  <!-- npu="910,310p" id11 -->
-  - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
-    - 当开启强一致性计算功能时，计算结果是确定的，多次执行将产生相同的输出。此外，计算结果与数据的位置无关。
-    - aclnnAddmmWeightNz默认非一致性实现，支持通过aclrtSetSysParamOpt开启一致性。
-    - 例如，在进行矩阵乘时，不同基本块的累加顺序可能不同，这可能会导致相同数据在不同行的计算结果出现细微差异。然而，在开启强一致性计算的情况下，即使在不同的行中，只要输入相同，计算结果也将相同。
-
-  <!-- end id11 -->
 
 - 不支持mat1与mat2两个输入中一个输入为BFLOAT16，另一个输入为FLOAT或者FLOAT16的数据类型推导。
 - 不支持mat2最后两根轴其中一根轴为1，即k=1或者n=1。

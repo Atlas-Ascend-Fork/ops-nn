@@ -111,6 +111,6 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - The Reduce dimension sizes of x1 and x2_unzip must be equal.
-- Non-contiguous tensors are not supported for all input tensors.
+- aclnnMatmulCompressDequant accepts non-contiguous ND tensors for x1 and bias. x2, compressIndex, and deqScale must be contiguous.
 - deqScale requires converting the original float parameters to the UINT64 data format.
 - Currently, offsetW supports only a null pointer, and offsetX supports only 0.

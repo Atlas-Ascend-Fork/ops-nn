@@ -31,6 +31,8 @@
   <details>
   <summary><term>Atlas推理系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term></summary>
 
+  - 当out为INT32时，输出为x1 @ x2的整数结果，若传入INT32类型的bias，则再加上bias。此时仍须传入符合要求的x2Scale，但其数值不参与计算。以下公式适用于其他输出类型。
+
   - 无x1Scale、无bias：
 
     $$
@@ -484,10 +486,10 @@ aclnnStatus aclnnQuantMatmulWeightNz(
     | INT8 | INT8 | null/FLOAT32 | FLOAT32/BFLOAT16 | null | null | null/INT32/BFLOAT16/FLOAT32 | BFLOAT16 |
     | INT8 | INT8 | FLOAT32 | FLOAT32 | null | null | null/INT32/FLOAT16/FLOAT32 | FLOAT16 |
     | INT8 | INT8 | null | FLOAT32/BFLOAT16 | null | null | null/INT32 | INT32 |
-    | INT4 | INT4 | null/FLOAT32 | BFLOAT16 | null/FLOAT32 | null | null/BFLOAT16 | BFLOAT16 |
-    | INT4 | INT4 | null/FLOAT32 | FLOAT32 | null/FLOAT32 | null | null/BFLOAT16 | BFLOAT16 |
-    | INT4 | INT4 | null/FLOAT32 | UINT64 | null/FLOAT32 | null | null/INT32 | FLOAT16 |
-    | INT4 | INT4 | null/FLOAT32 | FLOAT32 | null/FLOAT32 | null | null/INT32 | FLOAT16 |
+    | INT4 | INT4 | FLOAT32 | BFLOAT16 | null | null | null/BFLOAT16 | BFLOAT16 |
+    | INT4 | INT4 | FLOAT32 | FLOAT32 | null | null | null/BFLOAT16 | BFLOAT16 |
+    | INT4 | INT4 | null | UINT64 | null | null | null/INT32 | FLOAT16 |
+    | INT4 | INT4 | FLOAT32 | FLOAT32 | null | null | null/INT32 | FLOAT16 |
     | INT8 | INT32 | FLOAT32 | UINT64 | null | FLOAT32 | null | FLOAT16/BFLOAT16 |
 
 - x1的约束：当数据类型为INT8时，且x2的数据类型为INT32时，transposeX1为false。维度为（m, k），要求k为偶数，并小于29576。
