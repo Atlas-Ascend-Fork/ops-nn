@@ -21,6 +21,8 @@
  *
  * 模板参数：
  *   - BUFFER_MODE: 缓冲模式 (0=单缓冲, 1=双缓冲)
+ *     小 tensor (totalNum <= 1024) 走单缓冲，降低 UB 占用和启动延迟；
+ *     大 tensor (totalNum > 1024) 走双缓冲，CopyIn/Compute/CopyOut 流水重叠。
  */
 
 #ifndef __HARD_SHRINK_TILING_KEY_H__
@@ -36,4 +38,4 @@ ASCENDC_TPL_SEL(
     // 双缓冲
     ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_UINT_SEL(BUFFER_MODE, ASCENDC_TPL_UI_LIST, 1)), );
 
-#endif
+#endif // __HARD_SHRINK_TILING_KEY_H__

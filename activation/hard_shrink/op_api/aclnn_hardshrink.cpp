@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2025-2026 Huawei Technologies Co., Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
  * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
  * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
@@ -10,24 +10,24 @@
 
 #include "aclnn_hardshrink.h"
 #include "hardshrink.h"
-#include "aclnn_kernels/cast.h"
 #include "aclnn_kernels/contiguous.h"
-#include "aclnn/aclnn_base.h"
+#include "aclnn_kernels/common/op_error_check.h"
+#include "aclnn_kernels/cast.h"
 #include "opdev/common_types.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/format_utils.h"
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"
-#include "opdev/op_log.h"
+#include "opdev/shape_utils.h"
 #include "opdev/tensor_view_utils.h"
-#include "op_api/op_api_def_nn.h"
-#include "op_api/aclnn_util_nn.h"
-#include "aclnn_kernels/common/op_error_check.h"
+#include "opdev/op_log.h"
 
 using namespace op;
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+static constexpr size_t MAX_DIM_LEN = 8;
 
 // 根据API定义，需要列出所能支持的所有dtype
 static const std::initializer_list<op::DataType> ASCEND910B_DTYPE_SUPPORT_LIST = {
@@ -37,6 +37,7 @@ static const std::initializer_list<op::DataType> ASCEND910_DTYPE_SUPPORT_LIST = 
 
 static inline const std::initializer_list<op::DataType>& GetDtypeSupportList()
 {
+    // 910/310P 不支持 BF16，910B/950 支持 BF16
     if (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND910 ||
         GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND310P) {
         return ASCEND910_DTYPE_SUPPORT_LIST;
@@ -75,29 +76,26 @@ static inline bool CheckNotNull(const aclTensor* self, const aclScalar* lambd, c
     // 检查输入是否是空指针
     OP_CHECK_NULL(self, return false);
     OP_CHECK_NULL(lambd, return false);
-
     // 检查输出是否是空指针
     OP_CHECK_NULL(out, return false);
-
     return true;
 }
 
+// 检查输入和输出的shape是否一致
 static inline bool CheckShape(const aclTensor* self, const aclTensor* out)
 {
     // self和out的shape必须一致
     OP_CHECK_SHAPE_NOT_EQUAL(self, out, return false);
-
     // self的维度必须小于等于8
-    OP_CHECK_MAX_DIM(self, MAX_SUPPORT_DIMS_NUMS, return false);
+    OP_CHECK_MAX_DIM(self, MAX_DIM_LEN, return false);
     return true;
 }
 
+// 检查私有格式（仅支持 ND）
 static bool CheckFormat(const aclTensor* self, const aclTensor* out)
 {
-    const auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
-    if (!Ops::NN::AclnnUtil::IsRegbase(curArch)) {
-        return true;
-    }
+    // 算子原型仅声明 ND 格式，私有格式（FRACTAL_NZ 等 blocked 布局）全平台拦截：
+    // kernel 按线性 ND 寻址，放行私有格式会静默错排
     if (op::IsPrivateFormat(self->GetStorageFormat()) || op::IsPrivateFormat(out->GetStorageFormat())) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Private format is not supported, self [%s], out [%s].",
                 op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
@@ -110,12 +108,12 @@ static aclnnStatus CheckParams(const aclTensor* self, const aclScalar* lambd, co
 {
     // 1. 检查参数是否为空指针
     CHECK_RET(CheckNotNull(self, lambd, out), ACLNN_ERR_PARAM_NULLPTR);
-    // 2. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
+    // 2. 检查输入的数据类型是否在API支持的数据类型范围之内
     CHECK_RET(CheckDtypeValid(self, out), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckLambdDtypeValid(lambd), ACLNN_ERR_PARAM_INVALID);
-    // 3. 检查输入的数据的值是否合理
+    // 3. 检查输入和输出的shape是否一致
     CHECK_RET(CheckShape(self, out), ACLNN_ERR_PARAM_INVALID);
-    // 4. Check private format.
+    // 4. 检查私有格式
     CHECK_RET(CheckFormat(self, out), ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }
@@ -131,25 +129,35 @@ static aclnnStatus ExecHardshrinkGetWorkspaceSize(const aclTensor* self, const a
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
 
+    // 空Tensor处理：workspaceSize=0，直接返回成功，不执行计算
     if (self->IsEmpty()) {
-        // 根据实际支持情况补充
         *workspaceSize = 0;
         uniqueExecutor.ReleaseTo(executor);
         return ACLNN_SUCCESS;
     }
 
-    auto selfContiguous = l0op::Contiguous(self, uniqueExecutor.get());
-    CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    // 仅在 self 非连续时调用 Contiguous，连续输入直接使用
+    const aclTensor* contiguousSelf = self;
+    if (!IsContiguous(self)) {
+        contiguousSelf = l0op::Contiguous(self, uniqueExecutor.get());
+        CHECK_RET(contiguousSelf != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    }
 
+    // 负值 lambd 防御性钳零
     float lambdFloat = lambd->ToFloat() < 0.0f ? 0.0f : lambd->ToFloat();
+
     // 执行L0算子
-    auto hardShrinkOutRet = l0op::HardShrink(selfContiguous, lambdFloat, uniqueExecutor.get());
-    CHECK_RET(hardShrinkOutRet != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    const aclTensor* hardShrinkOut = l0op::HardShrink(contiguousSelf, lambdFloat, uniqueExecutor.get());
+    CHECK_RET(hardShrinkOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-    auto castOut = l0op::Cast(hardShrinkOutRet, out->GetDataType(), uniqueExecutor.get());
-    CHECK_RET(castOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    // 仅在 out dtype 与 self dtype 不同时调用 Cast
+    const aclTensor* castOut = hardShrinkOut;
+    if (out->GetDataType() != self->GetDataType()) {
+        castOut = l0op::Cast(hardShrinkOut, out->GetDataType(), uniqueExecutor.get());
+        CHECK_RET(castOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    }
 
-    // 将计算结果拷贝到输出out上，out可能是非连续的tensor
+    // 将计算结果拷贝到输出out，out可能是非连续的tensor
     auto viewCopyResult = l0op::ViewCopy(castOut, out, uniqueExecutor.get());
     CHECK_RET(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
@@ -164,15 +172,14 @@ aclnnStatus aclnnHardshrinkGetWorkspaceSize(const aclTensor* self, const aclScal
                                             uint64_t* workspaceSize, aclOpExecutor** executor)
 {
     OP_CHECK_COMM_INPUT(workspaceSize, executor);
-
     L2_DFX_PHASE_1(aclnnHardshrink, DFX_IN(self, lambd), DFX_OUT(out));
     return ExecHardshrinkGetWorkspaceSize(self, lambd, out, workspaceSize, executor);
 }
 
 aclnnStatus aclnnHardshrink(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream)
 {
-    // 固定写法，调用框架能力，完成计算
     L2_DFX_PHASE_2(aclnnHardshrink);
+    // 固定写法，调用框架能力，完成计算
     return CommonOpExecutorRun(workspace, workspaceSize, executor, stream);
 }
 

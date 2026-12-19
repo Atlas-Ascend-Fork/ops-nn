@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2025 Huawei Technologies Co., Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
  * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
  * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
@@ -7,8 +7,9 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
-#ifndef OP_API_INC_HARDSHRINK_H_
-#define OP_API_INC_HARDSHRINK_H_
+
+#ifndef OP_API_INC_LEVEL2_ACLNN_HARDSHRINK_H_
+#define OP_API_INC_LEVEL2_ACLNN_HARDSHRINK_H_
 
 #include "aclnn/aclnn_base.h"
 #include "aclnnop/aclnn_util.h"
@@ -59,11 +60,13 @@ ACLNN_API aclnnStatus aclnnHardshrinkGetWorkspaceSize(const aclTensor* self, con
  * api计算的基本路径：
 ```mermaid
 graph LR
-    A[(Self)] -->B([l0op::Contiguous])
-    B -->C([l0op::HardShrink])
-    C -->D([l0op::Cast])
-    D -->E([l0op::ViewCopy])
-    E -->F[(Out)]
+    A[(Self)] -->|非连续| B([l0op::Contiguous])
+    A -->|连续| C([l0op::HardShrink])
+    B --> C
+    C -->|dtype 不同| D([l0op::Cast])
+    C -->|dtype 相同| E([l0op::ViewCopy])
+    D --> E
+    E --> F[(Out)]
 
     G((lambd)) -->C
 ```
@@ -80,4 +83,4 @@ ACLNN_API aclnnStatus aclnnHardshrink(void* workspace, uint64_t workspaceSize, a
 }
 #endif
 
-#endif // OP_API_INC_HARDSHRINK_H_
+#endif // OP_API_INC_LEVEL2_ACLNN_HARDSHRINK_H_

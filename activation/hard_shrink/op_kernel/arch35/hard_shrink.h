@@ -14,20 +14,26 @@
  * \file hard_shrink.h
  * \brief HardShrink 算子 Kernel 类定义（arch35 架构，Ascend950）
  *
- * 计算公式: HardShrink(x) = x if |x| > lambd, else 0   （边界 |x|==lambd 归 0）
+ * 计算公式: HardShrink(x) = x if |x| > lambd else 0 （边界 |x|==lambd 归 0, NaN 透传）
  *
- * 实现方案: Abs + Compare(LE) + Select（与竞品 canndev/torch 公式顺序一致）
- *   canndev tbe: input_x_abs = vabs(x); result = vcmpsel(|x|, lambd, 'le', 0, x)
- *   torch:       x if |x| > lambd else 0
+ * 实现方案: Abs + Compare(LE) + Select 三 pass 向量链
+ *   torch:       x if |x| > lambd else 0                       （边界 ==lambd 归 0）
  *   Step 1: absX  = |x|                         （AscendC::Abs）
- *   Step 2: mask  = (|x| <= lambd)              （Compare LE）
+ *   Step 2: mask  = (|x| <= lambd)              （Compare LE，tensor vs tensor）
  *   Step 3: out   = mask ? 0 : x                （Select TENSOR_TENSOR，le→0, else→x）
+ *
  *   NaN/inf 天然透传：IEEE754 下 NaN<=lambd 与 inf<=lambd 均为 false → 走 else 选原值透传
- *   （与 canndev vcmpsel LE 语义一致，无需额外 NaN 分支）
+ *
+ *   与 GT 公式 (Compares(GT)+Compare(NE)+Or+Select) 的差异：
+ *   - GT 公式：|x| > lambd ? x : 0 → NaN lambd 时 |x|>NaN 为 false → 输出 0
+ *   - LE 公式：|x| <= lambd ? 0 : x → NaN lambd 时 |x|<=NaN 为 false → 透传原值
+ *   - LE 与 PyTorch 语义一致，且少 2 个向量 pass（无 Compare(NE)+Or）
  *
  * 模板参数：
  *   - T: IO 数据类型 (half/float/bfloat16_t)，由 def 驱动的 DTYPE_INPUT_X 宏注入
- *   - BUFFER_MODE: 0=单缓冲, 1=双缓冲（唯一由 tiling_key 编码的维度）
+ *   - BUFFER_MODE: 缓冲模式 (0=单缓冲, 1=双缓冲)
+ *     小 tensor (totalNum <= 1024) 走单缓冲，降低 UB 占用和启动延迟；
+ *     大 tensor (totalNum > 1024) 走双缓冲，CopyIn/Compute/CopyOut 流水重叠。
  *
  * NEED_UPCAST 不再作为 tiling_key 维度传入：它由 IO 类型 T 唯一决定，
  * 在此编译期推导为静态常量，避免 tiling_key 重复编码 dtype 衍生信息：
@@ -36,7 +42,15 @@
  *     · 当 T == bfloat16_t 时，硬件不直接支持 bf16 计算，必须升精
  *     · 当 T == half 时，遵循 CANN FP16 算子默认走 FP32 中间计算的约定，
  *       与 PyTorch CPU fp16 vectorized 路径对齐 (cpu/Activation.cpp:642-663)
+ *
+ * Buffer 组织（独立 TBuf，每个 buffer 用途清晰）：
+ *   lambdBuf:    lambd 常量 (COMPUTE_T)，Init 中 Duplicate 预填
+ *   negLambdBuf: 复用为 zeroBuf，全 0 常量 (COMPUTE_T)，Init 中 Duplicate 预填
+ *   tmpBuf:      |x| 临时 + Select 中间结果 (COMPUTE_T)
+ *   floatInBuf:  升精路径的 fp32 输入缓冲 (COMPUTE_T，仅 NEED_UPCAST=1)
+ *   cmpMaskBuf:  Compare 输出 bit mask (uint8_t，ceil(ubLength/8) 字节，32B 对齐)
  */
+
 #ifndef HARD_SHRINK_H
 #define HARD_SHRINK_H
 
@@ -59,33 +73,36 @@ class HardShrink {
     //   · fp16 / bf16 → COMPUTE_T = float（与 PyTorch CPU 升精路径对齐）
     //   · fp32        → COMPUTE_T = float（保持不变）
     using COMPUTE_T = typename std::conditional<NEED_UPCAST == 1, float, T>::type;
+    // BUFFER_NUM 由 BUFFER_MODE 编译期推导：双缓冲=2，单缓冲=1
     static constexpr int32_t BUFFER_NUM = BUFFER_MODE ? 2 : 1;
 
 public:
-    __aicore__ inline HardShrink(){};
+    __aicore__ inline HardShrink() {}
 
     __aicore__ inline void Init(GM_ADDR input_x, GM_ADDR output_y, const HardShrinkTilingData* tilingData);
     __aicore__ inline void Process();
 
 private:
     __aicore__ inline void CopyIn(int64_t progress, int64_t currentNum);
-    __aicore__ inline void Compute(int64_t currentNum);
     __aicore__ inline void CopyOut(int64_t progress, int64_t currentNum);
+    __aicore__ inline void Compute(int64_t currentNum);
 
+private:
     TPipe pipe;
     TQue<QuePosition::VECIN, BUFFER_NUM> inputQueue;
     TQue<QuePosition::VECOUT, BUFFER_NUM> outputQueue;
-    TBuf<QuePosition::VECCALC> lambdBuf;    // lambd 常量 (COMPUTE_T)
-    TBuf<QuePosition::VECCALC> negLambdBuf; // -lambd 常量 (COMPUTE_T)
-    TBuf<QuePosition::VECCALC> tmpBuf;      // 中间结果（多次 Select 串接）(COMPUTE_T)
-    TBuf<QuePosition::VECCALC> floatInBuf;  // 升精路径的 fp32 输入缓冲 (COMPUTE_T)
-    TBuf<QuePosition::VECCALC> cmpMaskBuf;  // Compare 输出 bit mask
+    TBuf<QuePosition::VECCALC> lambdBuf;
+    TBuf<QuePosition::VECCALC> negLambdBuf;
+    TBuf<QuePosition::VECCALC> tmpBuf;
+    TBuf<QuePosition::VECCALC> floatInBuf;
+    TBuf<QuePosition::VECCALC> cmpMaskBuf;
 
-    GlobalTensor<IO_T> selfGM;
-    GlobalTensor<IO_T> outGM;
+    GlobalTensor<IO_T> inputGM;
+    GlobalTensor<IO_T> outputGM;
 
     int64_t blockLength_ = 0;
     int64_t ubLength_ = 0;
+
     float lambd_ = 0.5f;
 };
 
@@ -97,11 +114,21 @@ __aicore__ inline void HardShrink<T, BUFFER_MODE>::Init(GM_ADDR input_x, GM_ADDR
     blockLength_ = (remainderLength > tilingData->blockFactor) ? tilingData->blockFactor : remainderLength;
     ubLength_ = tilingData->ubFactor;
     lambd_ = tilingData->lambd;
+    // NaN lambd：PyTorch 语义为原样返回输入；用位级判断避开 fast-math 对 x != x 的折叠，
+    // 并映射到负饱和值使 |x| <= lambd 恒为 false。
+    union {
+        float f;
+        uint32_t u;
+    } lambdUnion;
+    lambdUnion.f = lambd_;
+    if ((lambdUnion.u & 0x7fffffffu) > 0x7f800000u) {
+        lambd_ = -3.4028235e38f;
+    }
 
-    selfGM.SetGlobalBuffer((__gm__ IO_T*)input_x + tilingData->blockFactor * AscendC::GetBlockIdx(), blockLength_);
-    outGM.SetGlobalBuffer((__gm__ IO_T*)output_y + tilingData->blockFactor * AscendC::GetBlockIdx(), blockLength_);
+    inputGM.SetGlobalBuffer((__gm__ IO_T*)input_x + tilingData->blockFactor * AscendC::GetBlockIdx(), blockLength_);
+    outputGM.SetGlobalBuffer((__gm__ IO_T*)output_y + tilingData->blockFactor * AscendC::GetBlockIdx(), blockLength_);
 
-    // 初始化 Queue：输入输出 buffer
+    // 初始化 Queue：输入输出 buffer，BUFFER_NUM 由 BUFFER_MODE 编译期决定
     pipe.InitBuffer(inputQueue, BUFFER_NUM, ubLength_ * sizeof(IO_T));
     pipe.InitBuffer(outputQueue, BUFFER_NUM, ubLength_ * sizeof(IO_T));
 
@@ -132,8 +159,17 @@ __aicore__ inline void HardShrink<T, BUFFER_MODE>::CopyIn(int64_t progress, int6
     AscendC::LocalTensor<IO_T> inputLocal = inputQueue.template AllocTensor<IO_T>();
     AscendC::DataCopyExtParams copyParams{1, static_cast<uint32_t>(currentNum * sizeof(IO_T)), 0, 0, 0};
     AscendC::DataCopyPadExtParams<IO_T> padParams{false, 0, 0, 0};
-    AscendC::DataCopyPad(inputLocal, selfGM[progress * ubLength_], copyParams, padParams);
+    AscendC::DataCopyPad(inputLocal, inputGM[progress * ubLength_], copyParams, padParams);
     inputQueue.EnQue(inputLocal);
+}
+
+template <typename T, int BUFFER_MODE>
+__aicore__ inline void HardShrink<T, BUFFER_MODE>::CopyOut(int64_t progress, int64_t currentNum)
+{
+    AscendC::LocalTensor<IO_T> outputLocal = outputQueue.template DeQue<IO_T>();
+    AscendC::DataCopyExtParams copyParams{1, static_cast<uint32_t>(currentNum * sizeof(IO_T)), 0, 0, 0};
+    AscendC::DataCopyPad(outputGM[progress * ubLength_], outputLocal, copyParams);
+    outputQueue.FreeTensor(outputLocal);
 }
 
 template <typename T, int BUFFER_MODE>
@@ -171,9 +207,8 @@ __aicore__ inline void HardShrink<T, BUFFER_MODE>::Compute(int64_t currentNum)
         // Cast inputLocal(IO_T) → floatInLocal(float)
         AscendC::Cast(floatInLocal, inputLocal, AscendC::RoundMode::CAST_NONE, currentNum);
 
-        // 公式（与竞品 canndev/torch 顺序一致）：result = |x| <= lambd ? 0 : x
-        //   canndev tbe: vabs(x) → vcmpsel(|x|, lambd, 'le', 0, x)   （le→0, else→x）
-        //   torch:       x if |x| > lambd else 0                       （边界 ==lambd 归 0）
+        // 公式：result = |x| <= lambd ? 0 : x
+        //   torch: x if |x| > lambd else 0  （边界 ==lambd 归 0）
         // NaN 天然透传：|NaN|=NaN，IEEE754 下 NaN<=lambd 为 false → 走 else 选 x(NaN) 透传
         // inf 天然透传：|inf|=inf，inf<=lambd 为 false → 走 else 选 inf 透传
         AscendC::Abs(absLocal, floatInLocal, currentNum);
@@ -191,40 +226,59 @@ __aicore__ inline void HardShrink<T, BUFFER_MODE>::Compute(int64_t currentNum)
     } else {
         // 直通路径（fp32）：COMPUTE_T = T = IO_T，inputLocal 和 outputLocal 直接参与计算
 
-        // 公式（与竞品 canndev/torch 顺序一致）：result = |x| <= lambd ? 0 : x
+        // 公式：result = |x| <= lambd ? 0 : x
         AscendC::Abs(absLocal, inputLocal, currentNum);
         AscendC::Compare(maskLocal, absLocal, lambdLocal, AscendC::CMPMODE::LE, alignedNum);
         AscendC::Select(outputLocal, maskLocal, zeroLocal, inputLocal, AscendC::SELMODE::VSEL_TENSOR_TENSOR_MODE,
                         currentNum);
     }
 
-    outputQueue.template EnQue<IO_T>(outputLocal);
     inputQueue.FreeTensor(inputLocal);
-}
-
-template <typename T, int BUFFER_MODE>
-__aicore__ inline void HardShrink<T, BUFFER_MODE>::CopyOut(int64_t progress, int64_t currentNum)
-{
-    AscendC::LocalTensor<IO_T> outputLocal = outputQueue.template DeQue<IO_T>();
-    AscendC::DataCopyExtParams copyParams{1, static_cast<uint32_t>(currentNum * sizeof(IO_T)), 0, 0, 0};
-    AscendC::DataCopyPad(outGM[progress * ubLength_], outputLocal, copyParams);
-    outputQueue.FreeTensor(outputLocal);
+    outputQueue.EnQue(outputLocal);
 }
 
 template <typename T, int BUFFER_MODE>
 __aicore__ inline void HardShrink<T, BUFFER_MODE>::Process()
 {
-    if (blockLength_ <= 0) {
-        return; // 空 Tensor 或当前核无任务
+    if (blockLength_ <= 0 || ubLength_ <= 0) {
+        return;
     }
+
     int64_t loopCount = (blockLength_ + ubLength_ - 1) / ubLength_;
-    for (int64_t i = 0; i < loopCount; i++) {
-        int64_t currentNum = (i == (loopCount - 1)) ? (blockLength_ - ubLength_ * i) : ubLength_;
-        CopyIn(i, currentNum);
-        Compute(currentNum);
-        CopyOut(i, currentNum);
+
+    if constexpr (BUFFER_MODE == 0) {
+        // 单缓冲：简单串行循环 CopyIn → Compute → CopyOut
+        // 适用于小 tensor (totalNum <= 1024)，降低 UB 占用和启动延迟
+        for (int64_t i = 0; i < loopCount; i++) {
+            int64_t currentNum = (i == (loopCount - 1)) ? (blockLength_ - ubLength_ * i) : ubLength_;
+            CopyIn(i, currentNum);
+            Compute(currentNum);
+            CopyOut(i, currentNum);
+        }
+    } else {
+        // 双缓冲：预取循环，CopyIn(i+1) 与 Compute(i)/CopyOut(i) 流水重叠
+        // 适用于大 tensor (totalNum > 1024)，掩盖 CopyIn/CopyOut 与 Compute 的串行开销
+        int64_t firstNum = (loopCount == 1) ? blockLength_ : ubLength_;
+        CopyIn(0, firstNum);
+        for (int64_t i = 0; i < loopCount; i++) {
+            int64_t currentNum = (i == (loopCount - 1)) ? (blockLength_ - ubLength_ * i) : ubLength_;
+            if (i + 1 < loopCount) {
+                int64_t nextNum = (i + 1 == loopCount - 1) ? (blockLength_ - ubLength_ * (i + 1)) : ubLength_;
+                // 预取下一块 input（与当前块 Compute 并行）
+                AscendC::LocalTensor<IO_T> nextLocal = inputQueue.template AllocTensor<IO_T>();
+                AscendC::DataCopyExtParams copyParams{1, static_cast<uint32_t>(nextNum * sizeof(IO_T)), 0, 0, 0};
+                AscendC::DataCopyPadExtParams<IO_T> padParams{false, 0, 0, 0};
+                AscendC::DataCopyPad(nextLocal, inputGM[(i + 1) * ubLength_], copyParams, padParams);
+                Compute(currentNum);
+                inputQueue.EnQue(nextLocal);
+            } else {
+                Compute(currentNum);
+            }
+            CopyOut(i, currentNum);
+        }
     }
 }
 
 } // namespace NsHardShrink
+
 #endif // HARD_SHRINK_H
