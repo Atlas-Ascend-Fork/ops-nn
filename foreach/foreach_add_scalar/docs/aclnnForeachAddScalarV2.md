@@ -182,8 +182,8 @@ aclnnStatus aclnnForeachAddScalarV2(
       <td>传入的x、scalar、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>x、scalar和out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -200,6 +200,12 @@ aclnnStatus aclnnForeachAddScalarV2(
     </tr>
     <tr>
       <td>x的tensorList长度（包含的Tensor个数）大于out的tensorList长度（包含的Tensor个数）。</td>
+    </tr>
+    <tr>
+      <td>x或out的tensorList长度（包含的Tensor个数）超过256。</td>
+    </tr>
+    <tr>
+      <td>x或out的tensorList中存在空指针元素（列表元素为nullptr）。</td>
     </tr>
   </tbody></table>
 
@@ -272,6 +278,7 @@ aclnnStatus aclnnForeachAddScalarV2(
   - <term>Ascend 950PR&950DT系列产品</term>、<term>Ascend 960DT系列产品</term>：
     x与out的tensorList长度（包含的Tensor个数）需一致。
   <!-- end id12 -->
+- x或out的tensorList中不能存在空指针元素（列表元素为nullptr）。
 
 ## 调用示例
 

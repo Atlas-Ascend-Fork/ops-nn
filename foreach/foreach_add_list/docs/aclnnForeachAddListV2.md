@@ -189,8 +189,8 @@ aclnnStatus aclnnForeachAddListV2(
       <td>传入的x1、x2、alpha或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>x1、x2、alpha和out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -204,6 +204,12 @@ aclnnStatus aclnnForeachAddListV2(
     </tr>
     <tr>
       <td>x1、x2或out中的Tensor维度超过8维。</td>
+    </tr>
+    <tr>
+      <td>x1、x2、out三个TensorList的长度（元素个数）不一致。</td>
+    </tr>
+    <tr>
+      <td>x1、x2或out列表中存在为nullptr的Tensor元素。</td>
     </tr>
   </tbody></table>
 
@@ -254,6 +260,10 @@ aclnnStatus aclnnForeachAddListV2(
 
 - 确定性计算：
   - aclnnForeachAddListV2默认确定性实现。
+- x1、x2、out数量为0（空列表）时直接返回成功，不执行计算。
+- x1、x2、out三个TensorList的长度（元素个数）需一致。
+- x1、x2或out列表中不能存在为nullptr的Tensor元素。
+- 整型溢出未做特殊处理，遵循设备默认整型语义：INT32、INT16、INT8、UINT8 的计算结果按目标位倍的二进制补码回绕，不保证与其他实现逐位一致。
 
 ## 调用示例
 

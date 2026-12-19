@@ -178,6 +178,11 @@ aclnnStatus aclnnForeachSign(
     <tr>
       <td>x或out的Tensor列表中存在空指针的Tensor。</td>
     </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>x/out中单个Tensor列表的Tensor数量超过256。</td>
+    </tr>
   </tbody></table>
 
 ## aclnnForeachSign
@@ -232,6 +237,8 @@ aclnnStatus aclnnForeachSign(
 - out中对应位置的Tensor的shape必须与x一致。
 - 支持空Tensor（元素数为0）。
 - 支持非连续Tensor：x与out均支持非连续Tensor，非连续时接口内部先转为连续Tensor计算，再将结果写回。
+- x/out中单个Tensor列表的Tensor数量不能超过256。
+- x与out数量为0（空列表）时直接返回成功，不执行计算。
 - 确定性计算：
   - aclnnForeachSign默认确定性实现。
 
