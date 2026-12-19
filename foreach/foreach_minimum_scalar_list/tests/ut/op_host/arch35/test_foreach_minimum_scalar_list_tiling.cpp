@@ -528,3 +528,13 @@ TEST_F(ForeachMinimumScalarListTilingContractTest, tiling_contract_ub_size_zero_
                                  {MakeTensorDesc({4, 4}, ge::DT_FLOAT)}, {/* attrs */}, &g_contractCompileInfo, 64, 0);
     ExecuteTestCase(para, ge::GRAPH_FAILED);
 }
+
+TEST_F(ForeachMinimumScalarListTilingContractTest, tiling_contract_negative_numel_rejected)
+{
+    // 拒绝路径: x列表成员shape含负维({2,-1}逐维乘积-2), GetShapeSize符号传播 numel=-2 < 0,
+    // 须在 tensorElements 落盘与总元素累加前拒绝(防负数 uint32 回绕)
+    gert::TilingContextPara para("ForeachMinimumScalarList",
+                                 {MakeTensorDesc({2, -1}, ge::DT_FLOAT), MakeTensorDesc({1}, ge::DT_FLOAT)},
+                                 {MakeTensorDesc({2, -1}, ge::DT_FLOAT)}, {/* attrs */}, &g_contractCompileInfo);
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+}

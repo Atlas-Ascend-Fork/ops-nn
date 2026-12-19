@@ -308,3 +308,11 @@ TEST(HardShrinkGradTilingTest, NullOutputShapeRejected)
                                       2);
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
 }
+
+// Negative: a storage dim of -1 makes the total element count negative (GetShapeSize
+// propagates the sign: 2 * -1 = -2), which must be rejected before the core split.
+TEST(HardShrinkGradTilingTest, NegativeTotalElementsRejected)
+{
+    const auto result = RunTilingCase({2, -1}, {2, -1}, {2, -1}, ge::DT_FLOAT, ge::DT_FLOAT);
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}

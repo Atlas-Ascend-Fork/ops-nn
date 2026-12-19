@@ -88,9 +88,9 @@ private:
     TBuf<TPosition::VECCALC> calcTmp1;
     TBuf<TPosition::VECCALC> scalarBuf_;
 
-    uint32_t totalElements_;
-    uint32_t blockFormer_;
-    uint32_t blockNum_;
+    int64_t totalElements_;
+    int64_t blockFormer_;
+    int64_t blockNum_;
     uint32_t ubFormer_;
     uint32_t ubLoopOfFormerBlock_;
     uint32_t ubTailOfFormerBlock_;
@@ -164,9 +164,8 @@ __aicore__ inline void InplaceApplyAddSign<T>::Init(GM_ADDR var, GM_ADDR m, GM_A
     }
 
     bool isLastBlock = (blockIdx == blockNum_ - 1);
-    int64_t blockOffset = static_cast<int64_t>(blockFormer_) * blockIdx;
-    int64_t blockLength_ = isLastBlock ? static_cast<int64_t>(totalElements_ - blockOffset) :
-                                         static_cast<int64_t>(blockFormer_);
+    int64_t blockOffset = blockFormer_ * static_cast<int64_t>(blockIdx);
+    int64_t blockLength_ = isLastBlock ? (totalElements_ - blockOffset) : blockFormer_;
 
     varGM.SetGlobalBuffer((__gm__ T*)var + blockOffset, blockLength_);
     mGM.SetGlobalBuffer((__gm__ T*)m + blockOffset, blockLength_);

@@ -49,11 +49,9 @@ static aclnnStatus CheckParams(const aclTensorList* x, const aclScalarList* scal
     OP_CHECK_DTYPE_NOT_MATCH((*out)[0], (*x)[0]->GetDataType(), return ACLNN_ERR_PARAM_INVALID);
     for (uint64_t i = 0; i < x->Size(); ++i) {
         OP_CHECK_DTYPE_NOT_MATCH((*x)[i], (*x)[0]->GetDataType(), return ACLNN_ERR_PARAM_INVALID);
-        CHECK_RET(!IsPrivateFormat((*x)[i]->GetStorageFormat()), ACLNN_ERR_PARAM_INVALID);
     }
     for (uint64_t i = 0; i < out->Size(); ++i) {
         OP_CHECK_DTYPE_NOT_MATCH((*out)[i], (*x)[0]->GetDataType(), return ACLNN_ERR_PARAM_INVALID);
-        CHECK_RET(!IsPrivateFormat((*out)[i]->GetStorageFormat()), ACLNN_ERR_PARAM_INVALID);
     }
     // out[i] 的 shape size 需大于等于 x[i]（资料口径），避免向更小的输出 buffer 写入
     for (uint64_t i = 0; i < x->Size(); ++i) {

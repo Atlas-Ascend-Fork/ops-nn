@@ -43,17 +43,6 @@ static ge::graphStatus ValidateDtype(const gert::TilingContext* context)
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus ValidateFormat(const gert::TilingContext* context)
-{
-    auto outputDesc = context->GetOutputDesc(kDataIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, outputDesc);
-    auto storageFormat = outputDesc->GetFormat().GetStorageFormat();
-    OP_CHECK_IF(storageFormat != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), "data", ge::GetFormatName(storageFormat), "ND"),
-                return ge::GRAPH_FAILED);
-    return ge::GRAPH_SUCCESS;
-}
-
 static ge::graphStatus ValidateShape(const gert::TilingContext* context)
 {
     auto outputShape = context->GetOutputShape(kDataIdx);
@@ -75,8 +64,6 @@ static ge::graphStatus ValidateShape(const gert::TilingContext* context)
 static ge::graphStatus ValidateInputs(gert::TilingContext* context)
 {
     OP_CHECK_IF(ValidateDtype(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateDtype failed"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ValidateFormat(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateFormat failed"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(ValidateShape(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "ValidateShape failed"),
                 return ge::GRAPH_FAILED);

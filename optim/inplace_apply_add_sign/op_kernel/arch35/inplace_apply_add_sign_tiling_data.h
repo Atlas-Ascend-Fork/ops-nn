@@ -21,10 +21,10 @@
 #include <cstdint>
 
 struct InplaceApplyAddSignTilingData {
-    uint32_t totalElements;       // var tensor 总元素数
+    int64_t totalElements;        // var tensor 总元素数
     uint32_t blockDim;            // 实际使用核数
-    uint32_t blockFormer;         // 每核基础元素数 (512 对齐)
-    uint32_t blockNum;            // 虚拟 block 数
+    int64_t blockFormer;          // 每核基础元素数 (512 对齐)
+    int64_t blockNum;             // 虚拟 block 数
     uint32_t ubFormer;            // UB 单次处理元素数 (256B 对齐)
     uint32_t ubLoopOfFormerBlock; // 首 block UB 循环次数
     uint32_t ubTailOfFormerBlock; // 首 block 尾部元素数

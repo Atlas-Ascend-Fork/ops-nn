@@ -346,3 +346,10 @@ TEST_F(ForeachRoundOffNumberTilingTest, foreach_round_off_number_coresplit_int64
 {
     DoCase({9223372036854775805}, ge::DT_FLOAT, 0, 24);
 }
+
+// 负维 shape {2,-1}: 逐维乘积符号传播 numel=-2 < 0, tiling 须在 tensorElements 落盘
+// 与总元素累加前拒绝(防负数回绕与 CeilDiv 静默穿透)
+TEST_F(ForeachRoundOffNumberTilingTest, foreach_round_off_number_negative_numel_rejected)
+{
+    DoFailCase({2, -1}, ge::DT_FLOAT);
+}

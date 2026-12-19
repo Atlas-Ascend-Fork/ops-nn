@@ -32,8 +32,9 @@ namespace ge {
 
 * @par Inputs:
 * Two inputs, including:
-* @li gradients: A ND tensor. Upstream gradient (dy). Must be one of the
-*     following types: float16, float32, bfloat16.
+* @li gradients: A ND tensor. Upstream gradient (dy). Graph declaration
+*     accepts all real-number dtypes (TensorType::RealNumberType());
+*     execution supports float16, float32, bfloat16.
 * @li features: A ND tensor. Forward input or output of ReLU6; either gives
 *     the same interval mask. Must have the same dtype as gradients and a
 *     shape satisfying the product-specific constraints above. \n
@@ -51,9 +52,9 @@ namespace ge {
 #ifndef OPS_PROTO_DEF_RELU6GRAD
 #define OPS_PROTO_DEF_RELU6GRAD
 REG_OP(Relu6Grad)
-    .INPUT(gradients, TensorType({DT_FLOAT16, DT_FLOAT, DT_BF16}))
-    .INPUT(features, TensorType({DT_FLOAT16, DT_FLOAT, DT_BF16}))
-    .OUTPUT(backprops, TensorType({DT_FLOAT16, DT_FLOAT, DT_BF16}))
+    .INPUT(gradients, TensorType::RealNumberType())
+    .INPUT(features, TensorType::RealNumberType())
+    .OUTPUT(backprops, TensorType::RealNumberType())
     .OP_END_FACTORY_REG(Relu6Grad)
 #endif // OPS_PROTO_DEF_RELU6GRAD
 

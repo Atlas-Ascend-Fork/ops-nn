@@ -55,9 +55,6 @@ ge::graphStatus LambNextMVWithDecayTiling::GetShapeAttrsInfo()
                                         "input_realdiv0", "input_mul4", "mul0_x",         "mul1_sub",   "mul2_x",
                                         "mul3_sub1",      "mul4_x",     "add2_y"};
     static const char* kOutputNames[] = {"y1", "y2", "y3", "y4"};
-    if (CheckLambApplyStorageFormats(context_, INPUT_NUM, kInputNames, OUTPUT_NUM, kOutputNames) != ge::GRAPH_SUCCESS) {
-        return ge::GRAPH_FAILED;
-    }
     for (int32_t inputIdx = 1; inputIdx < INPUT_NUM; inputIdx++) {
         auto inputDesc = context_->GetInputDesc(inputIdx);
         OP_CHECK_NULL_WITH_CONTEXT(context_, inputDesc);

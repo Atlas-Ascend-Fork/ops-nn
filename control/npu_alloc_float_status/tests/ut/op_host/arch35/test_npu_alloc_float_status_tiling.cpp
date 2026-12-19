@@ -143,6 +143,67 @@ void RunTilingWithMutatedOutput(const ge::DataType outDtype, const ge::Format ou
     ASSERT_NE(opImpl->tiling, nullptr);
     EXPECT_EQ(opImpl->tiling(tilingContext), ge::GRAPH_FAILED);
 }
+
+// format放行公共执行器: 同test1全量注入平台资源(放行用例会走完平台查询/tiling data写入/
+// workspace设置全流程), 仅突变输出存储格式, 断言tiling全流程成功且产出与test1的ND基准一致。
+void RunTilingWithMutatedOutputFormat(const ge::Format outStorageFormat)
+{
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aicoreSpec;
+    std::map<std::string, std::string> intrinsics;
+    std::string compileInfoStr = R"({"hardware_info":{"UB_SIZE":262144,"CORE_NUM":64}})";
+    GetPlatFormInfos(compileInfoStr.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+
+    struct NPUAllocFloatStatusCompileInfo {
+    } compileInfo;
+
+    auto tilingData = gert::TilingData::CreateCap(4096);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+
+    gert::StorageShape dummyInputShape = {{1}, {1}};
+    gert::StorageShape outShape = {{8}, {8}};
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("NPUAllocFloatStatus")
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum(std::vector<uint32_t>{1}, std::vector<uint32_t>{1})
+                      .InputShapes({&dummyInputShape})
+                      .OutputShapes({&outShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, outStorageFormat)
+                      .TilingData(tilingData.get())
+                      .Workspace(workspace)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext, nullptr);
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    std::map<std::string, std::string> socVersionInfos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    tilingContext->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+
+    std::string opType("NPUAllocFloatStatus");
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+
+    EXPECT_EQ(opImpl->tiling(tilingContext), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingContext->GetTilingKey(), 0U);
+    auto* tilingDataPtr = tilingContext->GetTilingData<NPUAllocFloatStatusTilingData>();
+    ASSERT_NE(tilingDataPtr, nullptr);
+    EXPECT_EQ(tilingDataPtr->needCoreNum, 1);
+    EXPECT_EQ(tilingContext->GetBlockDim(), 1U);
+    ASSERT_NE(tilingContext->GetWorkspaceSizes(1), nullptr);
+    EXPECT_EQ(tilingContext->GetWorkspaceSizes(1)[0], 16777216U);
+}
 } // namespace
 
 // 负向dtype: 输出声明为域外dtype时, tiling入口dtype校验拒绝(合法域仅float32)
@@ -154,12 +215,12 @@ TEST_F(NPUAllocFloatStatusTiling, npu_alloc_float_status_tiling_test2_neg_dtype)
     RunTilingWithMutatedOutput(ge::DT_FLOAT16, ge::FORMAT_ND, outShape);
 }
 
-// 负向format: 输出声明为域外存储格式时, tiling入口format校验拒绝(合法域仅ND)
-TEST_F(NPUAllocFloatStatusTiling, npu_alloc_float_status_tiling_test3_neg_format)
+// format放行: 输出声明非ND存储格式(FRACTAL_NZ/NCHW)时, tiling不校验存储格式,
+// 全流程成功且产出与ND基准一致
+TEST_F(NPUAllocFloatStatusTiling, npu_alloc_float_status_tiling_test3_format_accepted)
 {
-    gert::StorageShape outShape = {{8}, {8}};
-    RunTilingWithMutatedOutput(ge::DT_FLOAT, ge::FORMAT_FRACTAL_NZ, outShape);
-    RunTilingWithMutatedOutput(ge::DT_FLOAT, ge::FORMAT_NCHW, outShape);
+    RunTilingWithMutatedOutputFormat(ge::FORMAT_FRACTAL_NZ);
+    RunTilingWithMutatedOutputFormat(ge::FORMAT_NCHW);
 }
 
 // 负向dimNum: 输出声明为rank-0/rank-2形态时, tiling入口shape校验拒绝(dimNum须为1)

@@ -237,6 +237,10 @@ ge::graphStatus TilingFuncInplaceApplyAdaMax(gert::TilingContext* context)
     int64_t N = 0;
     OP_CHECK_IF(ValidateInputs(context, varShp, dtype, varRank, N) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "ValidateInputs error"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(N < 0,
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "var", std::to_string(N).c_str(),
+                                                          "total elements must be non-negative"),
+                return ge::GRAPH_FAILED);
 
     int64_t varShape[MAX_RANK] = {1, 1, 1, 1, 1, 1, 1, 1};
     for (int64_t i = 0; i < varRank; ++i) {

@@ -146,6 +146,11 @@ static ge::graphStatus ForeachRoundOffNumberTilingFunc(gert::TilingContext* cont
                             Ops::Base::ToString(outputShapePtr->GetStorageShape()).c_str()),
                     return ge::GRAPH_FAILED);
         int64_t numel = idxTensorShape.GetShapeSize();
+        OP_CHECK_IF(numel < 0,
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                        context->GetNodeName(), "x", std::to_string(numel).c_str(),
+                        ("total elements of tensor " + std::to_string(i) + " must be non-negative").c_str()),
+                    return ge::GRAPH_FAILED);
         tilingData->tensorElements[i] = numel;
         // 累加前检查int64上溢
         OP_CHECK_IF((numel > INT64_MAX - totalElements),

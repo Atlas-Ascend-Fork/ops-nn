@@ -305,6 +305,17 @@ ge::graphStatus ChamferDistanceTiling::DoTiling()
     auto storageShape = xyz1Shape->GetStorageShape();
     tilingData_->b = storageShape.GetDim(DIM_B);
     tilingData_->n = storageShape.GetDim(DIM_N);
+    OP_CHECK_IF((tilingData_->b < 0 || tilingData_->n < 0),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "xyz1",
+                                                      Ops::Base::ToString(storageShape).c_str(),
+                                                      "batch and point dims must not be negative"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF((tilingData_->n != 0 && tilingData_->b > INT64_MAX / tilingData_->n),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context_->GetNodeName(), "xyz1", Ops::Base::ToString(storageShape).c_str(),
+                    "product of batch and point dims overflows int64, got b=" + std::to_string(tilingData_->b) +
+                        ", n=" + std::to_string(tilingData_->n)),
+                return ge::GRAPH_FAILED);
     tilingData_->taskNum = tilingData_->b * tilingData_->n;
 
     CalCoreSplit();

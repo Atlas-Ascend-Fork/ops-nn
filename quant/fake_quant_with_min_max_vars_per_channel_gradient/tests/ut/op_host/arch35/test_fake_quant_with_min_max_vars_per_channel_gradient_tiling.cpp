@@ -19,6 +19,8 @@
  *     workspace 仅系统部分（无跨核归约）。
  *   - 空 tensor（numel==0）：MODE=EMPTY 退化分支（单核、workspace=16MB、totalRows=0）。
  *   - 属性：num_bits / narrow_range 对 quantMin/quantMax 的影响（16bit + narrow → 1/65535）。
+ *   - 多 rank 放行：rank 9（[2]*8+[3]，无维数上限，仅要求 rank>=1）经二维折叠
+ *     (rows=numel/C, C) 正常按行切分。
  *   - 异常：num_bits 越界（>16）与 rank-0 输入 → GRAPH_FAILED。
  *
  * 说明：TilingKey 由 GET_TPL_TILING_KEY 按值列表序号编码生成（NORMAL=0 / EMPTY=1），
@@ -174,6 +176,30 @@ TEST_F(FakeQuantWithMinMaxVarsPerChannelGradientTilingTest, tiling_dchunk_split_
     exp.chunksPerCore = 1;
     exp.tailChunks = 0;
     RunTilingCase(para, exp, 1, static_cast<int64_t>(kSysWorkspace));
+}
+
+// 多 rank 放行：rank 9（[2]*8+[3]），无维数上限——尾维 C=3，numel=768 → totalRows=256 > 1，
+// mergeWS=2*56*ceil(3,64)*4=28672 ≤ 512MB → 按行切 56 核（rowsPerCore=4、tailRows=32）。
+// 期望值全字段 oracle 比对（dTileLen 被封顶到 ceil(3,64)=64，单 d-chunk）。
+TEST_F(FakeQuantWithMinMaxVarsPerChannelGradientTilingTest, tiling_rank9_rows_split)
+{
+    auto para = MakePara({{2, 2, 2, 2, 2, 2, 2, 2, 3}, {2, 2, 2, 2, 2, 2, 2, 2, 3}}, {{3}, {3}}, AttrsNumBits8());
+    FakeQuantWithMinMaxVarsPerChannelGradientTilingData exp;
+    exp.usedCoreNum = 56;
+    exp.rowsPerCore = 4; // 256 / 56
+    exp.tailRows = 32;   // 256 % 56
+    exp.totalRows = 256;
+    exp.channelNum = 3;
+    exp.tileLen = 64;
+    exp.quantMin = 0;
+    exp.quantMax = 255;
+    exp.dTileLen = 64;
+    exp.numDChunks = 1;
+    exp.splitMode = 0;
+    exp.chunksPerCore = 1;
+    exp.tailChunks = 0;
+    // workspace = 16MB + 2 * 56 * ceil(3,64) * 4 = 16MB + 28672
+    RunTilingCase(para, exp, 56, static_cast<int64_t>(kSysWorkspace) + 2 * 56 * 64 * 4);
 }
 
 // 空 tensor：x=(0,2) → MODE=EMPTY 退化分支（单核、totalRows=0、仅系统 workspace）

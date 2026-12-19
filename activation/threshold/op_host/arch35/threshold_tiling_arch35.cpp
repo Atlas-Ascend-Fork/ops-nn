@@ -63,6 +63,11 @@ static ge::graphStatus ThresholdTilingFunc(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, inputX);
     auto inputShapeX = EnsureNotScalar(inputX->GetStorageShape());
     int64_t totalElements = inputShapeX.GetShapeSize();
+    OP_CHECK_IF(
+        totalElements < 0,
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", std::to_string(totalElements).c_str(),
+                                                  "total elements must be non-negative"),
+        return ge::GRAPH_FAILED);
 
     // 3. Get threshold attribute (Float type, default 0.0)
     float threshold = 0.0f;

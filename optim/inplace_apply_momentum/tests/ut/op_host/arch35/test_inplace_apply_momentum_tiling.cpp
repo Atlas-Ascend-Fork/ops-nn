@@ -57,7 +57,8 @@ static void InitPlatForm(fe::PlatFormInfos& platFormInfo, map<string, string>& s
 struct InplaceApplyMomentumUtCompileInfo {};
 
 static void DoInplaceApplyMomentumTilingCase(std::initializer_list<int64_t>& inputShape, ge::DataType inputDtype,
-                                             ge::Format inputFormat, bool use_nesterov)
+                                             ge::Format inputFormat, bool use_nesterov,
+                                             ge::graphStatus expectedStatus = ge::GRAPH_SUCCESS)
 {
     fe::PlatFormInfos platFormInfo;
     map<string, string> socInfos;
@@ -111,10 +112,11 @@ static void DoInplaceApplyMomentumTilingCase(std::initializer_list<int64_t>& inp
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     tiling_context->GetPlatformInfo()->SetPlatformRes("version", socVersion);
 
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
-
-    auto blockDim = tiling_context->GetBlockDim();
-    EXPECT_GT(blockDim, 0u);
+    EXPECT_EQ(tiling_func(tiling_context), expectedStatus);
+    if (expectedStatus == ge::GRAPH_SUCCESS) {
+        auto blockDim = tiling_context->GetBlockDim();
+        EXPECT_GT(blockDim, 0u);
+    }
 }
 
 TEST_F(TestInplaceApplyMomentumTiling, tiling_float32_standard)
@@ -163,4 +165,20 @@ TEST_F(TestInplaceApplyMomentumTiling, tiling_large_shape)
 {
     std::initializer_list<int64_t> inputShape = {1024, 1024};
     DoInplaceApplyMomentumTilingCase(inputShape, ge::DT_FLOAT16, ge::FORMAT_ND, true);
+}
+
+TEST_F(TestInplaceApplyMomentumTiling, tiling_rank9_same_shape_allowed)
+{
+    // rank>8 放行：elewise 实现按 GetShapeSize 扁平化寻址，对 rank 无实现依赖；
+    // rank 9 同形输入应 GRAPH_SUCCESS 且正常出 tiling data
+    std::initializer_list<int64_t> inputShape = {1, 1, 1, 1, 1, 1, 1, 1, 3};
+    DoInplaceApplyMomentumTilingCase(inputShape, ge::DT_FLOAT, ge::FORMAT_ND, false);
+}
+
+TEST_F(TestInplaceApplyMomentumTiling, tiling_negative_total_elements_rejected)
+{
+    // 框架 GetShapeSize 逐维取积且负维符号传播：{2,-1} 乘积 -2 < 0（正常来源仅契约违规/异常路径），
+    // tiling 须在切分与 uint32 回绕前拒绝，且 tiling data 不被填充错误值
+    std::initializer_list<int64_t> inputShape = {2, -1};
+    DoInplaceApplyMomentumTilingCase(inputShape, ge::DT_FLOAT, ge::FORMAT_ND, false, ge::GRAPH_FAILED);
 }

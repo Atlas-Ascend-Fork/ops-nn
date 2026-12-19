@@ -251,10 +251,11 @@ TEST_F(PoissonNllLossTiling, eps_zero_rejected)
     DoTilingCase({16, 16}, ge::DT_FLOAT, false, false, 0.0f, "mean", false, REDUCTION_MEAN);
 }
 
-// The rank of input_x and target must not exceed 8.
-TEST_F(PoissonNllLossTiling, rank9_rejected)
+// Rank is not capped at tiling: the split arithmetic consumes the flat element count
+// (GetShapeSize), so rank>8 passes like any other shape.
+TEST_F(PoissonNllLossTiling, rank9_accepted)
 {
-    DoTilingCase({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT, true, false, 1e-8f, "none", false, REDUCTION_NONE);
+    DoTilingCase({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT, true, false, 1e-8f, "none", true, REDUCTION_NONE);
 }
 
 TEST_F(PoissonNllLossTiling, rank8_accepted)

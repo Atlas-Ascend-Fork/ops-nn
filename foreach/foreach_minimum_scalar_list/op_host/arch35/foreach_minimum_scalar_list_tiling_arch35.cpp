@@ -105,6 +105,11 @@ static ge::graphStatus ForeachMinimumScalarListTilingFunc(gert::TilingContext* c
         OP_CHECK_NULL_WITH_CONTEXT(context, shapePtr);
         auto storageShape = shapePtr->GetStorageShape();
         int64_t numel = storageShape.GetShapeSize();
+        OP_CHECK_IF(numel < 0,
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                        context->GetNodeName(), "x", std::to_string(numel).c_str(),
+                        ("total elements of tensor " + std::to_string(i) + " must be non-negative").c_str()),
+                    return ge::GRAPH_FAILED);
         tiling->tensorElements[i] = numel;
         totalElements += numel;
         auto outputDesc = context->GetOutputDesc(i);

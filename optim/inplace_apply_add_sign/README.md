@@ -111,7 +111,7 @@ $$
 - use_locking属性在Ascend单算子执行模式下true与false行为一致，仅用于接口对齐TensorFlow。
 - var、m、grad三个张量输入必须具有相同的shape与数据类型。
 - lr、alpha、sign_decay、beta必须为标量：接受rank=0标量，也接受shape为(1,)的标量张量。
-- 张量输入的维度范围为0-8。
+- 张量输入的维度数不限。
 
 ## 调用说明
 

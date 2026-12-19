@@ -24,8 +24,8 @@ namespace ge {
 *@par Inputs:
 *Four inputs, including:
 *@li gradients: A Tensor of type float. Backpropagated gradients above the
-*   FakeQuantWithMinMaxVarsPerChannel operation; rank in [1, 8], last dim is
-*   the channel number C.
+*   FakeQuantWithMinMaxVarsPerChannel operation; rank must be at least 1
+*   (last dim is the channel axis C; no upper bound).
 *@li x: A Tensor of type float. Same shape as gradients.
 *@li min: A 1-D Tensor of type float, shape [C].
 *@li max: A 1-D Tensor of type float, shape [C]. \n

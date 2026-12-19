@@ -207,3 +207,10 @@ TEST_F(ThresholdTilingTest, test_threshold_tiling_null_tiling_data_012)
     ThresholdTilingTestCase({256, 1024}, ge::DT_FLOAT, 0.5f, ge::GRAPH_FAILED, true, kThresholdDefaultCompileInfo,
                             false);
 }
+
+TEST_F(ThresholdTilingTest, test_threshold_tiling_negative_total_elements_rejected_013)
+{
+    // 负维 shape {2,-1}: GetShapeSize 逐维乘积符号传播 → totalElements=-2 < 0, tiling 须拒绝
+    // (切分与 uint32 化前的守卫, 防负数回绕成 4G 元素致 kernel 越界)
+    ThresholdTilingTestCase({2, -1}, ge::DT_FLOAT, 0.5f, ge::GRAPH_FAILED);
+}
