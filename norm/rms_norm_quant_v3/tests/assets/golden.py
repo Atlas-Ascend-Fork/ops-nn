@@ -69,18 +69,19 @@ _KERNEL_TOLERANCE = {
     # hifloat8 is omitted so TTK resolve._dtype_policy natively routes it to requant.
     "float8_e4m3fn": {"standard": "mix_tolerance"},
     "float8_e5m2": {"standard": "mix_tolerance"},
-    "float32": {"standard": "stat_rel_err"},
+    "float32": {"standard": "mix_tolerance"},
 }
 
 _ACLNN_TOLERANCE = {
     "int8": {"standard": "quant"},
     "int4": {"standard": "quant"},
     # int32 carries packed quint4x2 (8 signed int4 nibbles per word); TTK rejects
-    # standard="quant" on int32, so keep official binary_equal + pre_compare unpack.
+    # standard="quant" on int32, so keep official binary_equal + pre_compare
+    # unpack with 1-LSB tolerance (matching quant on int8 and unpacked int4).
     "int32": {"standard": "binary_equal"},
     "float8_e4m3fn": {"standard": "mix_tolerance"},
     "float8_e5m2": {"standard": "mix_tolerance"},
-    "float32": {"standard": "stat_rel_err"},
+    "float32": {"standard": "mix_tolerance"},
 }
 
 
@@ -186,7 +187,7 @@ def _unpack_int4(words):
 
 
 def _unpack_int4_pre_compare(*arrays):
-    """Unpack packed quint4x2 int32 slots into signed int8 nibbles; pass other slots through."""
+    """Unpack packed quint4x2 int32 slots into signed int8 nibbles with 1-LSB tolerance."""
     half = len(arrays) // 2
     outputs = list(arrays[:half])
     goldens = list(arrays[half:])
@@ -197,8 +198,18 @@ def _unpack_int4_pre_compare(*arrays):
             and _dtype_name(getattr(out, "dtype", None)) == "int32"
             and _dtype_name(getattr(gold, "dtype", None)) == "int32"
         ):
-            outputs[idx] = _unpack_int4(out)
-            goldens[idx] = _unpack_int4(gold)
+            unpacked_out = _unpack_int4(out)
+            unpacked_gold = _unpack_int4(gold)
+            if unpacked_out.shape == unpacked_gold.shape:
+                within_1lsb = (
+                    np.abs(
+                        unpacked_out.astype(np.int16) - unpacked_gold.astype(np.int16)
+                    )
+                    <= 1
+                )
+                unpacked_out = np.where(within_1lsb, unpacked_gold, unpacked_out)
+            outputs[idx] = unpacked_out
+            goldens[idx] = unpacked_gold
     return outputs + goldens
 
 

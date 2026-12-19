@@ -69,9 +69,9 @@ _TOLERANCE = {
     # hifloat8 is omitted so TTK resolve._dtype_policy natively routes it to requant.
     "float8_e4m3fn": {"standard": "mix_tolerance"},
     "float8_e5m2": {"standard": "mix_tolerance"},
-    "float16": {"standard": "stat_rel_err"},
-    "bfloat16": {"standard": "stat_rel_err"},
-    "float32": {"standard": "stat_rel_err"},
+    "float16": {"standard": "mix_tolerance"},
+    "bfloat16": {"standard": "mix_tolerance"},
+    "float32": {"standard": "mix_tolerance"},
 }
 
 
@@ -203,6 +203,7 @@ def _numpy_reference(
     )
     comp = np.float64 if promoted else np.float32
     scale_out_dtype = np.float64 if promoted else np.float32
+    x_out_dtype = np.float64 if promoted else input_dtype
 
     residual = _array(x1, comp) + _array(x2, comp)
     if residual.size == 0:
@@ -238,7 +239,7 @@ def _numpy_reference(
             q = np.clip(np.rint(q), -_MAXIMUM[dtype] - 1.0, _MAXIMUM[dtype])
         quantized.append(_encode_quantized_numpy(q, dtype))
         scales.append(scale.squeeze(-1).astype(scale_out_dtype))
-    return [*quantized, residual.astype(input_dtype), *scales]
+    return [*quantized, residual.astype(x_out_dtype), *scales]
 
 
 def _torch_reference(

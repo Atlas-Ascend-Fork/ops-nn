@@ -27,7 +27,16 @@ _module_spec = importlib.util.spec_from_file_location("rms_cpu_reference", _sour
 _reference = importlib.util.module_from_spec(_module_spec)
 _module_spec.loader.exec_module(_reference)
 _TORCH_DST = {291: 35, 292: 36, 296: 40, 297: 41}
+_DTYPE_METADATA_KEYS = (
+    "original_input_dtypes",
+    "original_tensor_dtypes",
+    "tensor_dtypes",
+)
 __spec__ = {"torch_npu.npu_rms_norm_dynamic_mx_quant": "TorchPublicSpec"}
+
+
+def _dtype_metadata(kwargs):
+    return {k: kwargs[k] for k in _DTYPE_METADATA_KEYS if k in kwargs}
 
 
 def _public_outputs(outputs, dst_type, requires_grad):
@@ -82,12 +91,13 @@ def torch_golden(
         round_mode,
         _TORCH_DST[int(dst_type)],
         bool(requires_grad),
+        metadata=_dtype_metadata(kwargs),
     )
     return _public_outputs(outputs, dst_type, requires_grad)
 
 
 class TorchPublicIndependentReference:
-    """Independent FP64 RMS/affine and table MX encoder with public output storage."""
+    """Device-native FP32 PyTorch reference adapter with public output storage."""
 
     def __call__(
         self,
@@ -111,15 +121,23 @@ class TorchPublicIndependentReference:
             round_mode=round_mode,
             dst_type=_TORCH_DST[int(dst_type)],
             output_rstd=bool(requires_grad),
+            **_dtype_metadata(kwargs),
         )
         return _public_outputs(outputs, dst_type, bool(requires_grad))
 
 
 class TorchPublicSpec:
-    golden = torch_golden
+    golden = staticmethod(torch_golden)
     third_party = {"torch": TorchPublicIndependentReference}
-    customize_inputs = torch_input
-    tolerance = dict(
-        _reference.RmsNormDynamicMxQuantTestSpec.tolerance,
-        uint8={"standard": "binary_equal"},
-    )
+    customize_inputs = staticmethod(torch_input)
+    # E2E framework_api/golden.py promotes input copies without overwriting
+    # tensor_dtypes, so TorchPublicSpec can safely use TTK default mix_tolerance.
+    tolerance = {
+        "float4_e2m1": {"standard": "binary_equal"},
+        "float4_e1m2": {"standard": "binary_equal"},
+        "float8_e8m0": {"standard": "binary_equal"},
+        "float8_e4m3fn": {"standard": "mix_tolerance"},
+        "float8_e5m2": {"standard": "mix_tolerance"},
+        "float32": {"standard": "mix_tolerance"},
+        "uint8": {"standard": "binary_equal"},
+    }

@@ -58,9 +58,9 @@ _TOLERANCE = {
     "int8": {"standard": "quant"},
     "float8_e4m3fn": {"standard": "mix_tolerance"},
     "float8_e5m2": {"standard": "mix_tolerance"},
-    "float16": {"standard": "stat_rel_err"},
-    "bfloat16": {"standard": "stat_rel_err"},
-    "float32": {"standard": "stat_rel_err"},
+    "float16": {"standard": "mix_tolerance"},
+    "bfloat16": {"standard": "mix_tolerance"},
+    "float32": {"standard": "mix_tolerance"},
 }
 
 

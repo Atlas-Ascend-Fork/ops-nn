@@ -48,21 +48,38 @@ def _as_torch_float32(value, device=None):
     return tensor.to(device=device) if device is not None else tensor
 
 
+def _first_dtype_item(seq):
+    if not seq:
+        return None
+    item = seq[0]
+    while isinstance(item, (list, tuple)):
+        if not item:
+            return None
+        item = item[0]
+    return item
+
+
 def _resolve_dst_type(dst_type=None, output_dtypes=None, kwargs=None):
     candidate = dst_type
-    if candidate is None and output_dtypes:
-        candidate = output_dtypes[0]
     if candidate is None and kwargs:
         if kwargs.get("dst_type") is not None:
             candidate = kwargs["dst_type"]
         else:
-            declared = kwargs.get("original_tensor_dtypes", kwargs.get("tensor_dtypes"))
-            if declared and len(declared) > 6:
-                candidate = declared[6]
-            else:
-                dx_out = kwargs.get("dx_out", kwargs.get("dxOut"))
-                if dx_out is not None:
-                    candidate = getattr(dx_out, "dtype", None)
+            candidate = _first_dtype_item(kwargs.get("original_output_dtypes"))
+            if candidate is None:
+                orig_tensors = kwargs.get("original_tensor_dtypes")
+                if orig_tensors and len(orig_tensors) > 6:
+                    candidate = orig_tensors[6]
+    if candidate is None:
+        candidate = _first_dtype_item(output_dtypes)
+    if candidate is None and kwargs:
+        declared = kwargs.get("tensor_dtypes")
+        if declared and len(declared) > 6:
+            candidate = declared[6]
+        else:
+            dx_out = kwargs.get("dx_out", kwargs.get("dxOut"))
+            if dx_out is not None:
+                candidate = getattr(dx_out, "dtype", None)
     if candidate is None:
         return 2
     if isinstance(candidate, (int, np.integer)):
@@ -254,7 +271,7 @@ def rms_norm_grad_quant_golden(
     *,
     quant_mode="static",
     div_mode=True,
-    dst_type=2,
+    dst_type=None,
     **kwargs,
 ):
     """Compute [quantized dx, dgamma] from the supplied forward rstd.
@@ -265,6 +282,9 @@ def rms_norm_grad_quant_golden(
     """
     if quant_mode != "static":
         raise ValueError("RmsNormGradQuant only supports static quantization")
+    dst_type = _resolve_dst_type(
+        dst_type=dst_type, output_dtypes=kwargs.get("output_dtypes"), kwargs=kwargs
+    )
     x_shape, gamma_shape = tuple(x.shape), tuple(gamma.shape)
     rows, cols = int(np.prod(rstd.shape)), int(np.prod(gamma_shape))
     if rows == 0 or cols == 0:

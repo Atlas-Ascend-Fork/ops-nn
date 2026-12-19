@@ -812,11 +812,12 @@ def aclnn_rms_norm_dynamic_mx_quant_golden(
 
 
 class RmsNormDynamicMxQuantTestSpec:
-    golden = rms_norm_dynamic_mx_quant_golden
+    golden = staticmethod(rms_norm_dynamic_mx_quant_golden)
     third_party = {"torch": TorchIndependentReference}
-    # FP4/E8M0 require exact bytes. stat_rel_err uses the community thresholds:
-    # E4M3FN 2^-3, E5M2 2^-2, FP32 2^-13; MERE < threshold and MARE < 10x it.
-    # TestSpec tolerance takes precedence over CSV; do not override it via CLI.
+    # Keep stat_rel_err on Kernel and ACLNN until upstream cann/ops-test-kit#626
+    # stops overwriting input slot 0 dtype metadata in Promote mode (unlike
+    # AddRmsNormDynamicMxQuant, this op has no un-promoted x_out pure output, so
+    # constant/power-of-two cases hit intentional _storage_dtype fail-fast).
     tolerance = {
         "float4_e2m1": {"standard": "binary_equal"},
         "float4_e1m2": {"standard": "binary_equal"},
@@ -828,4 +829,4 @@ class RmsNormDynamicMxQuantTestSpec:
 
 
 class AclnnRmsNormDynamicMxQuantTestSpec(RmsNormDynamicMxQuantTestSpec):
-    golden = aclnn_rms_norm_dynamic_mx_quant_golden
+    golden = staticmethod(aclnn_rms_norm_dynamic_mx_quant_golden)

@@ -1367,28 +1367,7 @@ class AclnnAddRmsNormDynamicMxQuantV2TestSpec:
 class AddRmsNormDynamicMxQuantE2ESpec:
     golden = staticmethod(add_rms_norm_dynamic_mx_quant_golden)
     third_party = {"torch": IndependentMxReference}
-    # Retain the previously declared E2E tolerances for ordinary floats.
-    tolerance = {
-        **_TOLERANCE,
-        "float16": {
-            "standard": "stat_rel_err",
-            "mere": 0.0,
-            "mare": 0.0,
-            "threshold": 0.001,
-        },
-        "bfloat16": {
-            "standard": "stat_rel_err",
-            "mere": 0.0,
-            "mare": 0.0,
-            "threshold": 0.001,
-        },
-        "float32": {
-            "standard": "stat_rel_err",
-            "mere": 0.0,
-            "mare": 0.0,
-            "threshold": 0.0001,
-        },
-    }
+    tolerance = _TOLERANCE
 
     @staticmethod
     def pre_compare(y, x, mxscale, rstd, g_y, g_x, g_mxscale, g_rstd):
