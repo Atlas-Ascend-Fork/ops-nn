@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "exe_graph/runtime/storage_shape.h"
@@ -55,7 +56,7 @@ TilingResult RunTiling(const std::vector<int64_t>& varDims, const std::vector<in
                        const std::vector<int64_t>& indicesDims, ge::DataType updatesDtype, ge::DataType indicesDtype,
                        int64_t axis, bool hasSmooth = true, const std::vector<int64_t>& varScaleOverride = {},
                        const std::vector<int64_t>& smoothOverride = {}, bool breakSmoothDesc = false,
-                       std::vector<ErrorManager::ErrorItem>* errors = nullptr)
+                       std::vector<ErrorManager::ErrorItem>* errors = nullptr, bool includeAxis = true)
 {
     std::string compileInfoString = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -118,6 +119,11 @@ TilingResult RunTiling(const std::vector<int64_t>& varDims, const std::vector<in
         return {};
     }
 
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs = {
+        {"reduce", Ops::NN::AnyValue::CreateFrom<std::string>("update")}};
+    if (includeAxis) {
+        attrs.emplace_back("axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis));
+    }
     gert::KernelRunContextHolder holder;
     if (hasSmooth) {
         holder = gert::TilingContextFaker()
@@ -134,8 +140,7 @@ TilingResult RunTiling(const std::vector<int64_t>& varDims, const std::vector<in
                      .NodeInputTd(4, updatesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                      .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                     .NodeAttrs({{"reduce", Ops::NN::AnyValue::CreateFrom<std::string>("update")},
-                                 {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
+                     .NodeAttrs(attrs)
                      .TilingData(tilingData.get())
                      .Workspace(workspace)
                      .Build();
@@ -153,8 +158,7 @@ TilingResult RunTiling(const std::vector<int64_t>& varDims, const std::vector<in
                      .NodeInputTd(3, updatesDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                      .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                     .NodeAttrs({{"reduce", Ops::NN::AnyValue::CreateFrom<std::string>("update")},
-                                 {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
+                     .NodeAttrs(attrs)
                      .TilingData(tilingData.get())
                      .Workspace(workspace)
                      .Build();
@@ -275,4 +279,23 @@ TEST(DynamicQuantUpdateScatterTilingArch35, MissingSmoothDescReportsSingleEz1008
     ASSERT_NE(reason, errors[0].args_map.end());
     EXPECT_NE(reason->second.find("smooth_scales"), std::string::npos);
     EXPECT_NE(reason->second.find("descriptor"), std::string::npos);
+}
+
+TEST(DynamicQuantUpdateScatterTilingArch35, MissingOptionalAxisFallsBackToDefaultZeroAndIsRejected)
+{
+    ASSERT_EQ(ErrorManager::GetInstance().Init(), 0);
+    std::vector<ErrorManager::ErrorItem> errors;
+    auto result = RunTiling({8, 2, 4, 128}, {8, 2, 2, 128}, {8}, ge::DT_FLOAT16, ge::DT_INT32, 0, true, {}, {}, false,
+                            &errors, false);
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+    ASSERT_FALSE(errors.empty());
+    bool sawInvalidAxis = false;
+    for (const auto& error : errors) {
+        auto reason = error.args_map.find("reason");
+        if (reason != error.args_map.end() &&
+            reason->second.find("axis must be an inner dimension") != std::string::npos) {
+            sawInvalidAxis = true;
+        }
+    }
+    EXPECT_TRUE(sawInvalidAxis);
 }

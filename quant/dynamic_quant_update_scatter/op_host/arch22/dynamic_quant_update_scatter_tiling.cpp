@@ -42,6 +42,7 @@ constexpr size_t UB_SIZE_ALL = 262144;
 constexpr size_t RESERVED_BYTES = 65536; // 910 fp32 need more ub to transpose
 constexpr int64_t DIM_NEG_2 = -2L;
 constexpr int64_t DIM_NEG_1 = -1L;
+constexpr int64_t DEFAULT_AXIS = 0;
 constexpr size_t FLOAT_NUM_ONE_RPT = 128;
 constexpr size_t UB_SIZE_REV = 4096;
 constexpr size_t WORK_SPACE_SIZE = 32UL * 1024UL * 1024UL;
@@ -122,6 +123,14 @@ struct TilingParams {
     int64_t innerLoopTimesLastCore;
     int64_t innerLoopTailLastCore;
 };
+
+// axis is OPTIONAL in the op def (default 0); GE graphs may omit it.
+static int64_t GetAxis(const gert::TilingContext* context)
+{
+    const auto* attrs = context->GetAttrs();
+    const int64_t* axis = attrs == nullptr ? nullptr : attrs->GetAttrPointer<int64_t>(1);
+    return axis == nullptr ? DEFAULT_AXIS : *axis;
+}
 
 static int64_t NewAxis(const int64_t axis, const DynamicQuantUpdateScatterComputeParams& computeParams)
 {
@@ -395,9 +404,9 @@ ge::graphStatus GetTilingParam(gert::TilingContext* context, DynamicQuantUpdateS
                                TilingParams& param)
 {
     // # tiling policy
-    auto axis = context->GetAttrs()->GetAttrPointer<int64_t>(1);
-    int64_t tmpAxis = *axis;
-    tmpAxis = NewAxis(*axis, computeParams);
+    int64_t axis = GetAxis(context);
+    int64_t tmpAxis = axis;
+    tmpAxis = NewAxis(axis, computeParams);
     param.indicesShapeRank = computeParams.indicesShapeRank;
     // Use single core to prevent multicore trampling
     if (tmpAxis == static_cast<int64_t>(DIM_3) &&
@@ -436,8 +445,8 @@ ge::graphStatus GetTilingParam(gert::TilingContext* context, DynamicQuantUpdateS
                                            Ops::Base::ToString(computeParams.updateOriginShape).c_str()),
                     return ge::GRAPH_FAILED);
     } else {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
-                               "DynamicQuantUpdateScatter does not support axis %ld in this tiling path.", tmpAxis);
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "axis", std::to_string(tmpAxis).c_str(),
+                                              "axis must be an inner axis");
         return ge::GRAPH_FAILED;
     }
     param.numOneBlock = static_cast<int64_t>(BYTES_ONE_BLOCK / computeParams.varDtypeSize);
@@ -585,9 +594,9 @@ ge::graphStatus VerifyNullTenosr(const gert::TilingContext* context,
 
 ge::graphStatus MergeDims(const gert::TilingContext* context, DynamicQuantUpdateScatterComputeParams& computeParams)
 {
-    const auto axis = context->GetAttrs()->GetAttrPointer<int64_t>(1);
+    int64_t axis = GetAxis(context);
 
-    int64_t tmpAbsAxis = int64_t(*axis);
+    int64_t tmpAbsAxis = axis;
     tmpAbsAxis = tmpAbsAxis < 0 ? (computeParams.varOriginShape.GetDimNum() + tmpAbsAxis) : tmpAbsAxis;
 
     int64_t oldDims = computeParams.varOriginShape.GetDimNum();
@@ -596,7 +605,7 @@ ge::graphStatus MergeDims(const gert::TilingContext* context, DynamicQuantUpdate
     OP_CHECK_IF(tmpAbsAxis < 0 || tmpAbsAxis >= oldDims,
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
                                        "axis %ld is out of range, data dims is %ld, expected axis in [-%ld, %ld).",
-                                       *axis, oldDims, oldDims, oldDims),
+                                       axis, oldDims, oldDims, oldDims),
                 return ge::GRAPH_FAILED);
 
     size_t absAxis = size_t(tmpAbsAxis);
@@ -670,9 +679,9 @@ ge::graphStatus VerifyTilingParams(const gert::TilingContext* context,
 
     int64_t eleOneBlock = static_cast<int64_t>(BYTES_ONE_BLOCK / computeParams.varDtypeSize);
 
-    const auto axis = context->GetAttrs()->GetAttrPointer<int64_t>(1);
-    int64_t tmpAxis = *axis;
-    tmpAxis = NewAxis(*axis, computeParams);
+    int64_t axis = GetAxis(context);
+    int64_t tmpAxis = axis;
+    tmpAxis = NewAxis(axis, computeParams);
     if (tmpAxis == static_cast<int64_t>(DIM_2) || tmpAxis == static_cast<int64_t>(DIM_NEG_2)) {
         OP_CHECK_IF(
             computeParams.varOriginShape[DIM_3] % eleOneBlock != 0,
@@ -706,7 +715,8 @@ ge::graphStatus VerifyTilingParams(const gert::TilingContext* context,
                     OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "updateOriginShape[2] should be 32B align."),
                     return ge::GRAPH_FAILED);
     } else {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "axis only supports -1 or -2, but got %ld.", tmpAxis);
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "axis", std::to_string(tmpAxis).c_str(),
+                                              "axis only supports -1 or -2");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;

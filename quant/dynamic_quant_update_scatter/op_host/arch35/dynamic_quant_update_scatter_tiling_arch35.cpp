@@ -44,6 +44,7 @@ constexpr size_t INDEX_UPDATES = 3;
 constexpr size_t INDEX_SMOOTH_SCALES = 4;
 constexpr size_t ATTR_REDUCE = 0;
 constexpr size_t ATTR_AXIS = 1;
+constexpr int64_t DEFAULT_AXIS = 0;
 
 constexpr int64_t INDICES_RANK_ONE = 1;
 constexpr int64_t INDICES_RANK_TWO = 2;
@@ -168,10 +169,10 @@ ge::graphStatus GetAndCheckAttributes(const gert::TilingContext* context, int64_
                 return ge::GRAPH_FAILED);
 
     const int64_t* axisPtr = attrs->GetAttrPointer<int64_t>(ATTR_AXIS);
-    OP_CHECK_NULL_WITH_CONTEXT(context, axisPtr);
-    axis = *axisPtr < 0 ? rank + *axisPtr : *axisPtr;
+    const int64_t axisValue = axisPtr != nullptr ? *axisPtr : DEFAULT_AXIS;
+    axis = axisValue < 0 ? rank + axisValue : axisValue;
     OP_CHECK_IF(axis <= 0 || axis >= rank - 1,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "axis", std::to_string(*axisPtr).c_str(),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "axis", std::to_string(axisValue).c_str(),
                                                       "axis must be an inner dimension"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
