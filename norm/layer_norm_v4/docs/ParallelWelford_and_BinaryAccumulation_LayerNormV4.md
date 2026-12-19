@@ -84,6 +84,7 @@ CANN算子开发者需要同时维护Host端和Kernel端代码。
 | 400-422 | Parallel Welford | 基数400 = Welford算法族的起始编号 |
 | 300-322 | Two-Pass + Binary累加 | 基数300 = TwoPass算法族的起始编号 |
 | 500-522 | Two-Pass Perf（优化版） | 基数500 = TwoPassPerf算法族的起始编号 |
+| 1000-1022 | SplitR 跨核分段归约 | 基数1000 = SplitR算法族的起始编号 |
 
 每个算法族内的取值范围（如400-422）覆盖了不同的**数据类型组合**（如`FLOAT_FLOAT`、`HALF_FLOAT`、`BF16_FLOAT`等），即每个具体的`(src_dtype, accum_dtype)`组合占用一个TILING_KEY值。因此`400-422`意味着Welford族覆盖了约23种数据类型组合。这些范围值的设定是CANN框架的命名约定，与底层实现无直接数学关联。
 
@@ -98,7 +99,7 @@ if (TILING_KEY_IS(LNV4_REGBASE_WELFORD_FLOAT_FLOAT)) { ... }
 
 **TILING_KEY与Tiling模板优先级的关系：**
 
-Host按模板注册值从小到大尝试匹配。本文三个regbase模板的相对顺序为TwoPassPerf（150）→TwoPass（200）→Welford（4000）。模板匹配后生成对应的TILING_KEY。
+Host按模板注册值从小到大尝试匹配。本文四个regbase模板的相对顺序为SplitR（140）→TwoPassPerf（150）→TwoPass（200）→Welford（4000）。模板匹配后生成对应的TILING_KEY。
 
 #### 0.3.4 regbase（寄存器基址寻址模式）
 
@@ -108,7 +109,7 @@ Host按模板注册值从小到大尝试匹配。本文三个regbase模板的相
 - **支持向量融合**：部分CANN向量融合指令（如`FusedMulDstAdd`）要求在regbase模式下才能使用
 - **减少UB访问冲突**：通过寄存器中转减少了UB的读取次数
 
-`isRegBase`是一个由Host端根据输入shape和数据类型计算出的布尔值，通过tiling参数传递给Kernel端。如果当前shape不满足regbase的硬件要求（如对齐约束），`isRegBase`会被置为`false`，此时三个算法分支均不会被选中，算子回退到通用（非regbase）路径。
+`isRegBase`是一个由Host端根据输入shape和数据类型计算出的布尔值，通过tiling参数传递给Kernel端。如果当前shape不满足regbase的硬件要求（如对齐约束），`isRegBase`会被置为`false`，此时四个算法分支均不会被选中，算子回退到通用（非regbase）路径。
 
 **为什么Welford和TwoPass都要求isRegBase == true？**因为并行Welford和二分累加算法需要频繁访问M2累加器、临时缓冲区等，regbase模式能保证这些访问以最高效的方式进行。当前不存在不需要regbase的Welford/TwoPass降级路径 —— 如果不满足regbase条件，算子会回退到其他LayerNorm实现（如V3或通用路径）。
 
@@ -195,19 +196,22 @@ y = gamma * ((x - mean) * rstd) + beta         // 归一化 + 仿射变换
 
 ## 2. 总体架构
 
-LayerNormV4在Ascend 950和Ascend 960DT上使用以下三个算法分支，通过**TILING_KEY**在编译期动态选择：
+LayerNormV4在Ascend 950和Ascend 960DT上使用以下四个算法分支，通过**TILING_KEY**在编译期动态选择：
 
 | TILING_KEY | 算法 | 模板优先级 | 适用场景 |
 |-----------|------|--------|---------|
+| 1000-1022 | SplitR 跨核分段归约 | 140 | 小A大R：R≥65536 且 A≤AIV核数/4，每核扫描连续片段后经workspace交换、一次全核同步与固定顺序合并 |
 | 500-522 | Two-Pass Perf | 150 | 中等长度轴，受rowAlign和colSize的约束 |
 | 300-322 | Two-Pass + Binary累加 | 200 | 满足UB约束的长轴场景 |
 | 400-422 | Parallel Welford | 4000 | 通用场景，单遍扫描 |
 
-**分派逻辑**（入口代码位于`op_kernel/layer_norm_v4_apt.h:80-143`）：
+**分派逻辑**（入口代码位于`op_kernel/layer_norm_v4_apt.h:125-228`）：
 
 ```cpp
 __aicore__ inline void layer_norm_impl(...) {
-    if (TILING_KEY_IS(LNV4_REGBASE_TWO_PASS_FLOAT_FLOAT)) {
+    if (TILING_KEY_IS(LNV4_REGBASE_SPLIT_R_FLOAT_FLOAT)) {
+        RegbaseSplitRImpl<float, float>(...);
+    } else if (TILING_KEY_IS(LNV4_REGBASE_TWO_PASS_FLOAT_FLOAT)) {
         RegbaseTwoPassImpl<float, float, DTYPE_MEAN>(...);
     } else if (TILING_KEY_IS(LNV4_REGBASE_WELFORD_FLOAT_FLOAT)) {
         RegbaseWelfordImpl<float, float, DTYPE_MEAN>(...);
@@ -217,7 +221,7 @@ __aicore__ inline void layer_norm_impl(...) {
 }
 ```
 
-`TILING_KEY_IS()`宏在编译期展开为常量比较，三个分支中只有匹配的一个会被保留，其余在编译优化阶段被删除，无运行时开销。宏的参数命名规则参见 [前置知识0.3.3](#033-tiling_key--算法选择键)。
+`TILING_KEY_IS()`宏在编译期展开为常量比较，四个分支中只有匹配的一个会被保留，其余在编译优化阶段被删除，无运行时开销。宏的参数命名规则参见 [前置知识0.3.3](#033-tiling_key--算法选择键)。
 
 ---
 
@@ -518,19 +522,22 @@ dst = src * gamma + beta
 
 ### 5.1 Tiling模板注册优先级
 
-下表按Host尝试匹配这三个regbase模板的顺序排列。
+下表按Host尝试匹配这四个regbase模板的顺序排列。
 
 | 优先级 | 模板 | 文件 |
 |-------|------|------|
+| 140 | LayerNormV4SplitRTiling | `op_host/layer_norm_v4_split_r_tiling.cpp` |
 | 150 | LayerNormV4RegBaseTwoPassPerfTiling | `op_host/layer_norm_v4_regbase_two_pass_perf_tiling.cpp` |
 | 200 | LayerNormV4RegBaseTwoPassTiling | `op_host/layer_norm_v4_regbase_two_pass_tiling.cpp` |
 | 4000 | LayerNormV4WelfordTiling | `op_host/layer_norm_v4_welford_tiling.cpp` |
+
+SplitR适用于非V3的regbase路径，要求`1 ≤ A ≤ floor(AIV核数/4)`且`65536 ≤ R ≤ INT32_MAX`。开启Batch一致性（Level 3）时跳过该模板。各核用Welford计算分段统计量，同步后合并整行统计量并完成归一化。
 
 ---
 
 ### 5.2 IsCapable() 检查条件详解
 
-每个模板都有一个`IsCapable()`方法，在Host端运行时根据实际shape判断该模板是否可用。下表完整解析三个算法的Capable条件及其设计意图：
+每个模板都有一个`IsCapable()`方法，在Host端运行时根据实际shape判断该模板是否可用。下表列出原有三个算法的Capable条件；SplitR准入见5.1：
 
 | 算法 | IsCapable条件 | 条件解释与设计意图 |
 |------|---------------|------------------|
@@ -540,9 +547,9 @@ dst = src * gamma + beta
 
 **TwoPassPerf的附加条件解释：**
 
-- **rowAlign不超出硬限制**：`IsCapable()`的第一条几何判断（约第63行）为`rowAlign > LN_NUM_TWO * vlFp32 * vlFp32 * LN_NUM_TWO`时返回false，即约`4 × VL_F32²`这一量级（`LN_NUM_TWO = 2`，代入后为`2 × 64 × 64 × 2 = 16384`）。这意味着rowAlign存在一个与`VL_F32²`相关的硬上限，超出则不可用。
+- **rowAlign不超出硬限制**：`IsCapable()`的第一条几何判断（`op_host/layer_norm_v4_regbase_two_pass_perf_tiling.cpp:72-74`）为`rowAlign > LN_NUM_TWO * vlFp32 * vlFp32 * LN_NUM_TWO`时返回false，即约`4 × VL_F32²`这一量级（`LN_NUM_TWO = 2`，代入后为`2 × 64 × 64 × 2 = 16384`）。这意味着rowAlign存在一个与`VL_F32²`相关的硬上限，超出则不可用。
 
-- **colSize/rowAlign不触发联立阈值**：第二条判断（约第68行）为`colSize >= LN_ROW_THRESHOLD && rowAlign >= LN_COL_THRESHOLD`时返回false。其中两个阈值为静态常量（= 4096和8192），分别对应colSize和rowAlign的上限。两条件需同时满足才触发拒绝 —— 这避免了单独一个维度偏大但另一个维度较小时误判不可用。
+- **colSize/rowAlign不触发联立阈值**：第二条判断（第78-79行）为`colSize >= LN_ROW_THRESHOLD && rowAlign >= LN_COL_THRESHOLD`时返回false。其中两个阈值为静态常量（= 4096和8192），分别对应colSize和rowAlign的上限。两条件需同时满足才触发拒绝 —— 这避免了单独一个维度偏大但另一个维度较小时误判不可用。
 
 - **满足UB容量约束**：通过`CanFitInBuffer(1)`校验tile大小 + (x-mean) 差值缓冲区 + 其他临时空间总和不超过UB容量。
 
@@ -556,7 +563,9 @@ dst = src * gamma + beta
 | **TwoPass** | 超长轴适应性 | 多一遍全局数据搬运（3次vs 2次） | R小时性能损失明显，无精度优势 |
 | **TwoPassPerf** | 极致性能 + 极好精度 | rowAlign和colSize/rowAlign受联立阈值限制 | shape越界时不可用，回退到较慢分支 |
 
-三个模板适用的shape范围可以重叠。多个模板均适用时，Host采用先匹配成功的模板。
+**设计哲学：**三套算法不是互相替代的关系，而是对"**shape空间**"的一个覆盖性划分。框架通过优先级（140→150→200→4000）对常见case做最优配置，通过IsCapable条件在极端case下做兜底保证。
+
+这些模板适用的shape范围可以重叠。多个模板均适用时，Host采用先匹配成功的模板。
 
 对于软件领域的读者来说，这种"多算法覆盖shape空间"的模式类似于：
 
@@ -594,7 +603,7 @@ LayerNormV4在Ascend 950和Ascend 960DT平台上的精度优化体现了两个�
 
 - **算法层面**：Parallel Welford通过在线递推更新方式将中心化操作融入每一步，从根源上避免了朴素方差公式中`E[X²] - (E[X])²`大数相减的灾难性抵消（catastrophic cancellation）；超长轴二分累加通过树状归约替代链式加法，使每一步相加的两个操作数量级相近，将累加舍入误差从O(n) 降至O(log n)
 
-- **工程层面**：三套算法通过TILING_KEY机制在编译期动态选择，以模板优先级（150→200→4000）和IsCapable条件构成两级筛选，不同算法分别追求精度（Welford）、极端适应性（TwoPass）、极致性能（TwoPassPerf），共同覆盖了从短轴到超长轴的完整shape空间；UB空间的精细化管理（double buffer、tile大小对齐、临时缓冲区容量校验）确保了数据搬运与计算在AI Core上的高效流水
+- **工程层面**：三套算法通过TILING_KEY机制在编译期动态选择，以模板优先级（140→150→200→4000）和IsCapable条件构成两级筛选，不同算法分别追求精度（Welford）、极端适应性（TwoPass）、极致性能（TwoPassPerf），共同覆盖了从短轴到超长轴的完整shape空间；UB空间的精细化管理（double buffer、tile大小对齐、临时缓冲区容量校验）确保了数据搬运与计算在AI Core上的高效流水
 
 这两种算法思想不仅适用于LayerNormV4，对于所有需要沿超长轴做归约的Norm类算子（如 **RMSNorm**、**GroupNorm**、**InstanceNorm**等），以及更广义的高精度浮点归约场景，都具有普适的参考价值。
 
