@@ -26,6 +26,7 @@ constexpr int64_t INPUT_SCALE = 4;
 constexpr int64_t INPUT_OFFSET = 5;
 constexpr int64_t OUTPUT_Y = 0;
 constexpr int64_t ATTR_MODE = 2;
+constexpr int64_t NCHW_2D_RANK = 2;
 constexpr int64_t MIN_X_RANK = 4;
 constexpr int64_t MAX_X_RANK = 5;
 
@@ -35,35 +36,30 @@ bool Is5DFormat(ge::Format format) { return format == ge::FORMAT_NCDHW || format
 
 bool IsChannelLastFormat(ge::Format format) { return format == ge::FORMAT_NHWC || format == ge::FORMAT_NDHWC; }
 
-// x 的 rank/维值与格式组合的合法性, 与 tiling ValidateFeatureTensor 对齐。格式不可判定
-// (RESERVED 等)时只做格式无关的 rank∈{4,5} 与负维拦截; -1 为合法动态维, 跳过取值判断。
+// x 的 rank/维值与格式组合的合法性, 与 tiling ValidateFeatureTensor 对齐。NCHW 兼容 A3 的 2D [N,C]
+// 及 4D [N,C,H,W], 格式不可判定(RESERVED 等)时做格式无关的 rank∈{4,5} 与负维拦截; -1 为合法动态维。
 ge::graphStatus ValidateXShape(gert::InferShapeContext* context, const gert::Shape* xShape)
 {
-    const int64_t rank = static_cast<int64_t>(xShape->GetDimNum());
-    OP_CHECK_IF(rank < MIN_X_RANK || rank > MAX_X_RANK,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x", std::to_string(rank).c_str(),
-                                                         "NCHW/NHWC origins require rank 4, NCDHW/NDHWC origins "
-                                                         "require rank 5, and an ND origin permits rank 4 or 5"),
-                return ge::GRAPH_FAILED);
     const auto xDesc = context->GetInputDesc(INPUT_X);
     OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
+    const int64_t rank = static_cast<int64_t>(xShape->GetDimNum());
     const ge::Format storage = static_cast<ge::Format>(ge::GetPrimaryFormat(xDesc->GetStorageFormat()));
-    int64_t expectedRank = 0;
-    if (Is4DFormat(storage)) {
-        expectedRank = MIN_X_RANK;
-    } else if (Is5DFormat(storage)) {
-        expectedRank = MAX_X_RANK;
-    } else if (storage == ge::FORMAT_ND) {
-        const ge::Format origin = static_cast<ge::Format>(ge::GetPrimaryFormat(xDesc->GetOriginFormat()));
-        if (Is4DFormat(origin)) {
-            expectedRank = MIN_X_RANK;
-        } else if (Is5DFormat(origin)) {
-            expectedRank = MAX_X_RANK;
-        }
+    const ge::Format origin = static_cast<ge::Format>(ge::GetPrimaryFormat(xDesc->GetOriginFormat()));
+    const ge::Format effectiveFormat = (storage == ge::FORMAT_ND) ? origin : storage;
+    bool validRank = false;
+    if (effectiveFormat == ge::FORMAT_NCHW) {
+        validRank = (rank == NCHW_2D_RANK || rank == MIN_X_RANK);
+    } else if (effectiveFormat == ge::FORMAT_NHWC) {
+        validRank = (rank == MIN_X_RANK);
+    } else if (Is5DFormat(effectiveFormat)) {
+        validRank = (rank == MAX_X_RANK);
+    } else {
+        validRank = (rank == MIN_X_RANK || rank == MAX_X_RANK);
     }
-    OP_CHECK_IF(expectedRank != 0 && rank != expectedRank,
+    OP_CHECK_IF(!validRank,
                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x", std::to_string(rank).c_str(),
-                                                         "x rank does not match its layout"),
+                                                         "NCHW requires rank 2 or 4, NHWC requires rank 4, "
+                                                         "NCDHW/NDHWC require rank 5, and ND permits rank 4 or 5"),
                 return ge::GRAPH_FAILED);
     for (int64_t i = 0; i < rank; ++i) {
         OP_CHECK_IF(
@@ -174,9 +170,7 @@ static ge::graphStatus InferShape4BNInference(gert::InferShapeContext* context)
     return ge::GRAPH_SUCCESS;
 }
 
-// 参数输入(mean/variance/momentum/scale/offset)契约固定 ND(def.cpp 仅注册 FORMAT_ND)。
-// 不注册 InferFormat 时 GE 默认格式传播会把 x 的格式带给参数输入(实测 mean 被传成 NCHW,
-// tiling 以 EZ0017 拒绝), 此处钉死为 ND。x/y 不动, 沿用框架传播结果。
-IMPL_OP_INFERSHAPE(BNInference)
-    .InferShape(InferShape4BNInference); // InferFormat 回退: 阻断 GE 格式传播后 NHWC/NCDHW 数值回归
+// 不注册 InferFormat(历史回退: 阻断 GE 格式传播会引起 NHWC/NCDHW 数值回归);
+// GE 传播给参数输入的公有格式(如 NCHW/NHWC)由 tiling 与 GenSimplifiedKey 按 ND 线性布局兼容处理。
+IMPL_OP_INFERSHAPE(BNInference).InferShape(InferShape4BNInference);
 } // namespace ops

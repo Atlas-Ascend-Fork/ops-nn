@@ -16,8 +16,8 @@
  * float32 tensors with identical shape and logical format. Both outputs are
  * float32; their shape equals the input shape with dimension 0 set to 1.
  *
- * Ascend 950 accepts NCHW/NHWC for rank-4 inputs, NCDHW/NDHWC for rank-5
- * inputs, and ND for rank-4 or rank-5 inputs. Dynamic dimensions and dynamic
+ * Ascend 950 accepts NCHW, NHWC, NCDHW, NDHWC, and ND for dense inputs with
+ * rank >= 1 (rank-0 scalars are rejected). Dynamic dimensions and dynamic
  * rank are supported. When dimension 0 is zero, the result is the zero-valued
  * empty-set sum; when another dimension is zero, the output tensor is empty.
  * The operator has no attributes and is exposed through the GE graph interface.

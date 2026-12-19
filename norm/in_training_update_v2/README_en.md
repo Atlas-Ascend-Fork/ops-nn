@@ -76,8 +76,8 @@ English | [简体中文](./README.md)
 <tr><td>x</td><td>Input</td><td>The 4D tensor to be normalized.</td><td>FLOAT16, FLOAT</td><td>NCHW, NHWC</td></tr>
 <tr><td>sum</td><td>Input</td><td>The 4D spatial-dimension sum output by INTrainingReduceV2; both H and W are 1.</td><td>FLOAT</td><td>NCHW, NHWC</td></tr>
 <tr><td>square_sum</td><td>Input</td><td>The 4D spatial-dimension square sum output by INTrainingReduceV2; both H and W are 1.</td><td>FLOAT</td><td>NCHW, NHWC</td></tr>
-<tr><td>gamma</td><td>Optional input</td><td>The 4D affine scaling parameter; both H and W are 1.</td><td>FLOAT</td><td>NCHW, NHWC</td></tr>
-<tr><td>beta</td><td>Optional input</td><td>The 4D affine offset parameter; both H and W are 1.</td><td>FLOAT</td><td>NCHW, NHWC</td></tr>
+<tr><td>gamma</td><td>Optional input</td><td>The 4D (both H and W are 1) or 1D [C] affine scaling parameter.</td><td>FLOAT</td><td>NCHW, NHWC, ND</td></tr>
+<tr><td>beta</td><td>Optional input</td><td>The 4D (both H and W are 1) or 1D [C] affine offset parameter.</td><td>FLOAT</td><td>NCHW, NHWC, ND</td></tr>
 <tr><td>mean</td><td>Optional input</td><td>The 4D sliding mean to be updated; both H and W are 1.</td><td>FLOAT</td><td>NCHW, NHWC</td></tr>
 <tr><td>variance</td><td>Optional input</td><td>The 4D sliding variance to be updated; both H and W are 1.</td><td>FLOAT</td><td>NCHW, NHWC</td></tr>
 <tr><td>momentum</td><td>Optional attribute</td><td>Update weight for the statistics. Default value: 0.1.</td><td>FLOAT</td><td>-</td></tr>
@@ -96,17 +96,17 @@ English | [简体中文](./README.md)
 
 ### Public constraints of all supported products
 
-- All inputs are 4D tensors and support only the NCHW and NHWC public logical formats. The data types of `x` and `y` are FLOAT16 or FLOAT, and the other inputs and outputs are FLOAT.
-- H and W of `sum`, `square_sum`, `gamma`, `beta`, `mean`, `variance`, and the two statistics outputs are all 1. The four optional inputs are each optional in the public prototype.
+- `x`, `sum`, `square_sum`, `mean`, `variance`, and all outputs are 4D tensors supporting only NCHW and NHWC public logical formats; `gamma` and `beta` support 4D (NCHW/NHWC with H and W equal to 1) or 1D [C] (see product supplementary constraints below). The data types of `x` and `y` are FLOAT16 or FLOAT, and the other inputs and outputs are FLOAT.
+- For 4D `sum`, `square_sum`, `gamma`, `beta`, `mean`, `variance`, and the two statistics outputs, both H and W are 1. The four optional inputs are each optional in the public prototype.
 
 ### Supplementary constraints of only <term>Ascend 950PR&950DT products</term> and <term>Ascend 960DT products</term>
 
 - Dynamic dimensions are supported under a fixed 4D rank.
 - Under NCHW, the spatial dimensions are the H and W axes of `x`; under NHWC, the rule is equivalent.
 - The shapes of `sum` and `square_sum` are [N,C,1,1] or [N,1,1,C], with N and C identical to those of `x`.
-- When both `gamma` and `beta` are provided, both must use the same logical format as `x`. Each supports G=1 or G=N; the two G values may differ, and C must match `x`.
+- When both `gamma` and `beta` are provided, each supports 4D (NCHW or NHWC, decoupled from the logical format of `x`, with G=1 or G=N independently) or 1D [C] (NCHW, NHWC, or ND, equivalent to G=1), and C must match `x`.
 - When both `mean` and `variance` are provided, their shapes must be the same as that of `sum`.
-- The four optional inputs can each be absent independently. The affine branch is enabled only when both `gamma` and `beta` are provided; the sliding update branch is enabled only when both `mean` and `variance` are provided. Half pairs can be passed in, but an isolated input is not read. An isolated input is still validated for FP32, 4D, NCHW/NHWC, and spatial dimensions of 1; its G/N/C coupling with `x` is not validated.
+- The four optional inputs can each be absent independently. The affine branch is enabled only when both `gamma` and `beta` are provided; the sliding update branch is enabled only when both `mean` and `variance` are provided. Half pairs can be passed in, but an isolated input is not read. An isolated `mean`/`variance` is still validated for FP32, 4D, NCHW/NHWC, and spatial dimensions of 1; an isolated `gamma`/`beta` is validated for FP32 and either 4D (NCHW/NHWC, spatial dimensions of 1) or 1D non-negative [C] (NCHW/NHWC/ND). Their G/N/C coupling with `x` is not validated.
 - When N=0 or C=0, the operator treats it as an empty tensor. When both N and C are greater than 0, H and W must be greater than 0.
 - When R=1, the unbiased variance is defined as 0.
 - `N*C` derived from the shape must be representable by a signed 64-bit integer. For non-empty inputs with both N and C greater than 0, `H*W`, `N*C*H*W`, and the byte lengths of the input and statistics tensors must also be representable by a signed 64-bit integer. The actually usable scale is also constrained by device memory and framework general limits.

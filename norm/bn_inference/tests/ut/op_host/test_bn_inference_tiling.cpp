@@ -57,7 +57,7 @@ bool RunCase(const std::vector<int64_t>& xDims, ge::Format xFormat, ge::DataType
              int64_t expectedTilingKey = -1, size_t expectedBlockNum = 0,
              ge::Format xOriginFormat = ge::FORMAT_RESERVED, ge::Format yOriginFormat = ge::FORMAT_RESERVED,
              int64_t mode = 1, bool hasScale = false, bool hasOffset = false, const AttrPresence& attrPresence = {},
-             BNInferenceTilingData* captured = nullptr)
+             BNInferenceTilingData* captured = nullptr, ge::Format parameterFormat = ge::FORMAT_ND)
 {
     const ge::Format resolvedXOrigin = xOriginFormat == ge::FORMAT_RESERVED ? xFormat : xOriginFormat;
     const ge::Format logicalFormat = xFormat == ge::FORMAT_ND ? resolvedXOrigin : xFormat;
@@ -73,15 +73,15 @@ bool RunCase(const std::vector<int64_t>& xDims, ge::Format xFormat, ge::DataType
     const ge::Format resolvedYOrigin = yOriginFormat == ge::FORMAT_RESERVED ? resolvedXOrigin : yOriginFormat;
     std::vector<gert::TilingContextPara::TensorDescription> inputs = {
         {xShape, xDtype, xFormat, false, nullptr, resolvedXOrigin},
-        {parameterShape, statisticsDtype, ge::FORMAT_ND},
-        {parameterShape, statisticsDtype, ge::FORMAT_ND},
-        {momentumShape, momentumDtype, ge::FORMAT_ND},
+        {parameterShape, statisticsDtype, parameterFormat},
+        {parameterShape, statisticsDtype, parameterFormat},
+        {momentumShape, momentumDtype, parameterFormat},
     };
     if (hasScale) {
-        inputs.push_back({parameterShape, statisticsDtype, ge::FORMAT_ND});
+        inputs.push_back({parameterShape, statisticsDtype, parameterFormat});
     }
     if (hasOffset) {
-        inputs.push_back({parameterShape, statisticsDtype, ge::FORMAT_ND});
+        inputs.push_back({parameterShape, statisticsDtype, parameterFormat});
     }
     std::vector<gert::TilingContextPara::TensorDescription> outputs = {
         {outputShape, xDtype, outputFormat, false, nullptr, resolvedYOrigin},
@@ -129,7 +129,9 @@ bool RunModeCase(const std::vector<int64_t>& xDims, ge::Format xFormat, int64_t 
 
 SimplifiedKeyResult RunSimplifiedKeyCase(ge::DataType xDtype, ge::DataType statisticsDtype, ge::DataType momentumDtype,
                                          bool hasScale, ge::DataType scaleDtype, bool hasOffset,
-                                         ge::DataType offsetDtype, ge::Format featureFormat = ge::FORMAT_NCHW)
+                                         ge::DataType offsetDtype, ge::Format featureFormat = ge::FORMAT_NCHW,
+                                         ge::Format parameterFormat = ge::FORMAT_ND,
+                                         ge::Format yFormat = ge::FORMAT_RESERVED)
 {
     gert::StorageShape xShape = MakeShape({2, 3, 4, 5});
     gert::StorageShape parameterShape = MakeShape({3});
@@ -161,17 +163,18 @@ SimplifiedKeyResult RunSimplifiedKeyCase(ge::DataType xDtype, ge::DataType stati
         .CompileInfo(&compileInfo)
         .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
         .NodeInputTd(0, xDtype, featureFormat, featureFormat)
-        .NodeInputTd(1, statisticsDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-        .NodeInputTd(2, statisticsDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-        .NodeInputTd(3, momentumDtype, ge::FORMAT_ND, ge::FORMAT_ND);
+        .NodeInputTd(1, statisticsDtype, parameterFormat, parameterFormat)
+        .NodeInputTd(2, statisticsDtype, parameterFormat, parameterFormat)
+        .NodeInputTd(3, momentumDtype, parameterFormat, parameterFormat);
     int32_t physicalOptionalIndex = 4;
     if (hasScale) {
-        faker.NodeInputTd(physicalOptionalIndex++, scaleDtype, ge::FORMAT_ND, ge::FORMAT_ND);
+        faker.NodeInputTd(physicalOptionalIndex++, scaleDtype, parameterFormat, parameterFormat);
     }
     if (hasOffset) {
-        faker.NodeInputTd(physicalOptionalIndex, offsetDtype, ge::FORMAT_ND, ge::FORMAT_ND);
+        faker.NodeInputTd(physicalOptionalIndex, offsetDtype, parameterFormat, parameterFormat);
     }
-    faker.NodeOutputTd(0, xDtype, featureFormat, featureFormat);
+    const ge::Format resolvedYFormat = (yFormat == ge::FORMAT_RESERVED) ? featureFormat : yFormat;
+    faker.NodeOutputTd(0, xDtype, resolvedYFormat, resolvedYFormat);
 
     auto holder = faker.Build();
     const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("BNInference");
@@ -540,4 +543,54 @@ TEST(BNInferenceTilingTest, RejectsElementCountOverflow)
     constexpr int64_t max = std::numeric_limits<int64_t>::max();
     EXPECT_FALSE(RunCase({max, 2, 1, 1}, ge::FORMAT_NCHW, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_FAILED));
     EXPECT_FALSE(RunCase({max, 1, 1, 2}, ge::FORMAT_NHWC, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_FAILED));
+}
+
+TEST(BNInferenceTilingTest, AcceptsNchwRank2AsChannelFirst)
+{
+    BNInferenceTilingData captured{};
+    EXPECT_TRUE(RunCase({4, 8}, ge::FORMAT_NCHW, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_SUCCESS, 8, {},
+                        ge::FORMAT_RESERVED, -1, 0, ge::FORMAT_RESERVED, ge::FORMAT_RESERVED, 1, false, false, {},
+                        &captured));
+    EXPECT_EQ(captured.n, 4);
+    EXPECT_EQ(captured.c, 8);
+    EXPECT_EQ(captured.inner, 1);
+
+    EXPECT_TRUE(RunCase({4, 8}, ge::FORMAT_ND, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_SUCCESS, 8, {},
+                        ge::FORMAT_RESERVED, -1, 0, ge::FORMAT_NCHW, ge::FORMAT_NCHW));
+    EXPECT_FALSE(RunCase({4, 8}, ge::FORMAT_ND, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_FAILED, 8));
+    EXPECT_FALSE(RunCase({4, 8}, ge::FORMAT_NHWC, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_FAILED, 8));
+}
+
+TEST(BNInferenceTilingTest, AcceptsPublicParameterFormatsAndRejectsPrivateFormat)
+{
+    EXPECT_TRUE(RunCase({2, 3, 4, 5}, ge::FORMAT_NCHW, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_SUCCESS, 3,
+                        {}, ge::FORMAT_RESERVED, -1, 0, ge::FORMAT_RESERVED, ge::FORMAT_RESERVED, 1, true, true, {},
+                        nullptr, ge::FORMAT_NCHW));
+    EXPECT_TRUE(RunCase({2, 4, 5, 3}, ge::FORMAT_NHWC, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_SUCCESS, 3,
+                        {}, ge::FORMAT_RESERVED, -1, 0, ge::FORMAT_RESERVED, ge::FORMAT_RESERVED, 1, true, true, {},
+                        nullptr, ge::FORMAT_NHWC));
+    EXPECT_FALSE(RunCase({2, 3, 4, 5}, ge::FORMAT_NCHW, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_FAILED, 3,
+                         {}, ge::FORMAT_RESERVED, -1, 0, ge::FORMAT_RESERVED, ge::FORMAT_RESERVED, 1, true, true, {},
+                         nullptr, ge::FORMAT_FRACTAL_NZ));
+
+    const SimplifiedKeyResult keyRes = RunSimplifiedKeyCase(ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, true,
+                                                            ge::DT_FLOAT, true, ge::DT_FLOAT, ge::FORMAT_NCHW,
+                                                            ge::FORMAT_NCHW, ge::FORMAT_ND);
+    ASSERT_TRUE(keyRes.callbackRegistered);
+    ASSERT_EQ(keyRes.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(keyRes.key, "diy,0/2/2/2/2/2/0/0/0/0/0/0/0/0");
+}
+
+TEST(BNInferenceTilingTest, AcceptsNdOutputWithPublicFeatureInput)
+{
+    EXPECT_TRUE(RunCase({2, 3, 4, 5}, ge::FORMAT_NCHW, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_SUCCESS, 3,
+                        {}, ge::FORMAT_ND, -1, 0, ge::FORMAT_NCHW, ge::FORMAT_ND));
+    EXPECT_TRUE(RunCase({2, 3, 4, 5}, ge::FORMAT_NCHW, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_SUCCESS, 3,
+                        {}, ge::FORMAT_ND, -1, 0, ge::FORMAT_NCHW, ge::FORMAT_NCHW));
+    EXPECT_TRUE(RunCase({2, 3, 4, 5}, ge::FORMAT_ND, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_SUCCESS, 3, {},
+                        ge::FORMAT_ND, -1, 0, ge::FORMAT_NCHW, ge::FORMAT_ND));
+    EXPECT_FALSE(RunCase({2, 3, 4, 5}, ge::FORMAT_NCHW, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_FAILED, 3,
+                         {}, ge::FORMAT_ND, -1, 0, ge::FORMAT_NCHW, ge::FORMAT_NHWC));
+    EXPECT_FALSE(RunCase({2, 3, 4, 5}, ge::FORMAT_NCHW, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::GRAPH_FAILED, 3,
+                         {}, ge::FORMAT_NHWC, -1, 0, ge::FORMAT_NCHW, ge::FORMAT_NHWC));
 }

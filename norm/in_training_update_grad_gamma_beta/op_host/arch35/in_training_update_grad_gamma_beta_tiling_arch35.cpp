@@ -77,17 +77,6 @@ bool IsSupportedFormat(ge::Format format)
     return SUPPORTED_FORMATS.find(format) != SUPPORTED_FORMATS.end();
 }
 
-bool FormatMatchesRank(ge::Format format, size_t rank)
-{
-    if (format == ge::FORMAT_NCHW || format == ge::FORMAT_NHWC) {
-        return rank == 4U;
-    }
-    if (format == ge::FORMAT_NCDHW || format == ge::FORMAT_NDHWC) {
-        return rank == 5U;
-    }
-    return format == ge::FORMAT_ND && (rank == 4U || rank == 5U);
-}
-
 ge::graphStatus CheckTensorDesc(const gert::TilingContext* context, const gert::CompileTimeTensorDesc* desc,
                                 const char* tensorName)
 {
@@ -142,9 +131,9 @@ ge::graphStatus ValidateContract(gert::TilingContext* context, const gert::Shape
     const gert::Shape& pdGammaShape = pdGammaStorageShape->GetStorageShape();
     const gert::Shape& pdBetaShape = pdBetaStorageShape->GetStorageShape();
     const size_t rank = gammaShape.GetDimNum();
-    OP_CHECK_IF(rank != 4U && rank != 5U,
+    OP_CHECK_IF(rank == 0U,
                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(EntityNameOf(context), "res_gamma",
-                                                         std::to_string(rank).c_str(), "rank must be 4 or 5"),
+                                                         std::to_string(rank).c_str(), "rank must be at least 1"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(betaShape.GetDimNum() != rank || pdGammaShape.GetDimNum() != rank || pdBetaShape.GetDimNum() != rank,
                 OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
@@ -162,11 +151,6 @@ ge::graphStatus ValidateContract(gert::TilingContext* context, const gert::Shape
                     context->GetNodeName(), "res_gamma, res_beta",
                     Ops::Base::ToString(gammaOriginFormat) + ", " + Ops::Base::ToString(betaOriginFormat),
                     "input origin formats must be identical and supported"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!FormatMatchesRank(gammaOriginFormat, rank),
-                OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-                    context->GetNodeName(), "res_gamma", Ops::Base::ToString(gammaOriginFormat).c_str(),
-                    ("input origin format must match rank " + std::to_string(rank)).c_str()),
                 return ge::GRAPH_FAILED);
 
     for (size_t index = 0U; index < rank; ++index) {

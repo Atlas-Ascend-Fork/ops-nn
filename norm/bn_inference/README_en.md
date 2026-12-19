@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: Performs inference-mode batch normalization on the input feature map. The output `y` has the same shape, data type, and data format as `x`.
+- Operator function: Performs inference-mode batch normalization on the input feature map. The output `y` has the same shape and data type as `x`; for data format rules, refer to [Constraints](#constraints).
 - In the following formulas, `i` denotes the element index, `c` denotes the channel that contains the element, and `momentum_0` denotes the first element of `momentum`.
 - Under full batch normalization semantics, when both `scale` and `offset` are missing, the calculation formula is:
 
@@ -84,15 +84,15 @@ $$
 | Parameter name | Input/Output/Attribute | Description | Data type | Data format |
 | :--- | :--- | :--- | :--- | :--- |
 | x | Input | Feature map to be normalized. | FLOAT, FLOAT16, BFLOAT16 | NC1HWC0, NCHW, NHWC, NCDHW, NDHWC, ND |
-| mean | Input | First per-channel parameter. Its specific mathematical meaning is determined by the calculation mode. See the formula and [Constraints](#constraints). | FLOAT, FLOAT16, BFLOAT16 | NC1HWC0, ND |
-| variance | Input | Second per-channel parameter. Its specific mathematical meaning is determined by the calculation mode. See the formula and [Constraints](#constraints). | FLOAT, FLOAT16, BFLOAT16 | NC1HWC0, ND |
-| momentum | Input | Scaling parameter for the mean and variance. For the conditions where it participates in the calculation, see the formula and [Constraints](#constraints). | FLOAT, FLOAT16, BFLOAT16 | NC1HWC0, ND |
-| scale | Optional input | Per-channel scaling parameter, corresponding to `scale` in the formula. For the default behavior, refer to [Constraints](#constraints). | FLOAT, FLOAT16, BFLOAT16 | NC1HWC0, ND |
-| offset | Optional input | Per-channel offset parameter, corresponding to `offset` in the formula. For the default behavior, refer to [Constraints](#constraints). | FLOAT, FLOAT16, BFLOAT16 | NC1HWC0, ND |
+| mean | Input | First per-channel parameter. Its specific mathematical meaning is determined by the calculation mode. See the formula and [Constraints](#constraints). | FLOAT, FLOAT16, BFLOAT16 | NC1HWC0, ND, NCHW, NHWC, NCDHW, NDHWC, HWCN, CHWN, DHWCN, NCL |
+| variance | Input | Second per-channel parameter. Its specific mathematical meaning is determined by the calculation mode. See the formula and [Constraints](#constraints). | FLOAT, FLOAT16, BFLOAT16 | NC1HWC0, ND, NCHW, NHWC, NCDHW, NDHWC, HWCN, CHWN, DHWCN, NCL |
+| momentum | Input | Scaling parameter for the mean and variance. For the conditions where it participates in the calculation, see the formula and [Constraints](#constraints). | FLOAT, FLOAT16, BFLOAT16 | NC1HWC0, ND, NCHW, NHWC, NCDHW, NDHWC, HWCN, CHWN, DHWCN, NCL |
+| scale | Optional input | Per-channel scaling parameter, corresponding to `scale` in the formula. For the default behavior, refer to [Constraints](#constraints). | FLOAT, FLOAT16, BFLOAT16 | NC1HWC0, ND, NCHW, NHWC, NCDHW, NDHWC, HWCN, CHWN, DHWCN, NCL |
+| offset | Optional input | Per-channel offset parameter, corresponding to `offset` in the formula. For the default behavior, refer to [Constraints](#constraints). | FLOAT, FLOAT16, BFLOAT16 | NC1HWC0, ND, NCHW, NHWC, NCDHW, NDHWC, HWCN, CHWN, DHWCN, NCL |
 | epsilon | Optional attribute | Value added to `variance` under full batch normalization semantics. The default value is `1e-5`. | FLOAT | - |
 | use_global_stats | Optional attribute | Whether to use global statistics. The default value is `true`. For valid values, refer to [Constraints](#constraints). | BOOL | - |
 | mode | Optional attribute | Calculation mode. The default value is `1`. For the value semantics on each product, refer to [Constraints](#constraints). | INT | - |
-| y | Output | Batch normalization result. Its shape, data type, and data format are the same as those of `x`. | FLOAT, FLOAT16, BFLOAT16 | NC1HWC0, NCHW, NHWC, NCDHW, NDHWC, ND |
+| y | Output | Batch normalization result. Its shape and data type are the same as those of `x`; refer to [Constraints](#constraints) for data formats. | FLOAT, FLOAT16, BFLOAT16 | NC1HWC0, NCHW, NHWC, NCDHW, NDHWC, ND |
 
 ## Constraints
 
@@ -111,9 +111,9 @@ $$
     - `(BFLOAT16, FLOAT16, FLOAT16, FLOAT16, BFLOAT16)`.
     - `(FLOAT, FLOAT16, FLOAT16, FLOAT16, FLOAT)`.
   - When `scale` or `offset` is missing, the data type of the missing tensor is not required. When both are present, you must use the data types of the same combination listed above.
-  - Static shape and dynamic shape formats of `x` and `y`: NCHW→NCHW, NHWC→NHWC, NCDHW→NCDHW, NDHWC→NDHWC, ND→ND.
-  - Input shape constraints: NCHW and NHWC are 4D, NCDHW and NDHWC are 5D, and ND is 4D or 5D. For NCHW and NCDHW, the channel axis is axis 1. For NHWC and NDHWC, the channel axis is the last axis. For ND, the channel axis is determined by the original format (origin format). When the original format is ND, the channel axis is axis 1.
-  - Per-channel parameter constraints: The static and dynamic shape formats of `mean`, `variance`, `momentum`, `scale`, and `offset` are all ND. The shapes of `mean`, `variance`, and the present `scale` and `offset` are [C]. The shape of `momentum` is [], [1], or [C].
+  - Static shape and dynamic shape formats of `x` and `y`: `x` supports NCHW, NHWC, NCDHW, NDHWC, and ND; `y` uses the same format as `x` or ND (when either `x` or `y` has ND storage format, `y` must have the same origin format as `x` or ND).
+  - Input shape constraints: NCHW supports 2D or 4D, NHWC is 4D, NCDHW and NDHWC are 5D, and ND is 4D or 5D (2D is also supported when the origin format is NCHW). For NCHW and NCDHW, the channel axis is axis 1. For NHWC and NDHWC, the channel axis is the last axis. For ND, the channel axis is determined by the original format (origin format). When the original format is ND, the channel axis is axis 1.
+  - Per-channel parameter constraints: The static and dynamic shape formats of `mean`, `variance`, `momentum`, `scale`, and `offset` support public data formats (ND, NCHW, NHWC, NCDHW, NDHWC, HWCN, CHWN, DHWCN, and NCL), and reject private formats. The shapes of `mean`, `variance`, and the present `scale` and `offset` are [C]. The shape of `momentum` is [], [1], or [C].
   - Calculation mode: `mode=0` uses the pre-folded semantics, and `momentum` and `epsilon` do not participate in the calculation. Any non-zero integer uses the full batch normalization semantics.
   - Optional input combinations: Full batch normalization supports both missing, only `scale`, only `offset`, and both present. A missing `scale` is treated as 1 and a missing `offset` is treated as 0. The pre-folded semantics supports both missing, only `scale`, and both present, and does not support only `offset`. The pre-folded results are `base`, `base*scale`, and `base*scale+offset` in order.
   - `use_global_stats`: Both `true` and `false` can be used. The value does not change the calculation result.

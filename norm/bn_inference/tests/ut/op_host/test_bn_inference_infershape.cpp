@@ -65,3 +65,20 @@ TEST(BNInferenceInferShapeTest, CopiesDynamicDimensionShape)
 }
 
 TEST(BNInferenceInferShapeTest, CopiesUnknownRankShape) { ExpectShapeCopied({-2}, ge::DT_FLOAT, ge::FORMAT_NCHW, 3); }
+
+TEST(BNInferenceInferShapeTest, CopiesNchwRank2Shape) { ExpectShapeCopied({4, 8}, ge::DT_FLOAT, ge::FORMAT_NCHW, 8); }
+
+TEST(BNInferenceInferShapeTest, RejectsInvalidRanksForFormat)
+{
+    auto testNd2d = ge::op::BNInference("BNInference");
+    AddRequiredInputs(testNd2d, {4, 8}, ge::DT_FLOAT, ge::FORMAT_ND, 8);
+    EXPECT_EQ(InferShapeTest(testNd2d), ge::GRAPH_FAILED);
+
+    auto testNhwc2d = ge::op::BNInference("BNInference");
+    AddRequiredInputs(testNhwc2d, {4, 8}, ge::DT_FLOAT, ge::FORMAT_NHWC, 8);
+    EXPECT_EQ(InferShapeTest(testNhwc2d), ge::GRAPH_FAILED);
+
+    auto testNcdhw4d = ge::op::BNInference("BNInference");
+    AddRequiredInputs(testNcdhw4d, {2, 3, 4, 5}, ge::DT_FLOAT, ge::FORMAT_NCDHW, 3);
+    EXPECT_EQ(InferShapeTest(testNcdhw4d), ge::GRAPH_FAILED);
+}

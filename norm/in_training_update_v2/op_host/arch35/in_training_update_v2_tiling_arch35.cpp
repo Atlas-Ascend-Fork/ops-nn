@@ -192,7 +192,7 @@ bool INTrainingUpdateV2Tiling::GetOptionalPresence(size_t index, const char* nam
     return true;
 }
 
-bool INTrainingUpdateV2Tiling::ValidatePublicStatSelf(size_t index, const char* name, bool optional, ge::Format& format,
+bool INTrainingUpdateV2Tiling::ValidatePublicStatSelf(size_t index, const char* name, bool optional,
                                                       std::array<int64_t, 4>& dims)
 {
     const auto* desc = optional ? context_->GetOptionalInputDesc(index) : context_->GetInputDesc(index);
@@ -208,7 +208,7 @@ bool INTrainingUpdateV2Tiling::ValidatePublicStatSelf(size_t index, const char* 
                                               "the public contract requires float32");
         return false;
     }
-    format = desc->GetOriginFormat();
+    const ge::Format format = desc->GetOriginFormat();
     if (!IsPublicFormat(format)) {
         OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context_->GetNodeName(), name,
                                                std::to_string(static_cast<int64_t>(format)).c_str(),
@@ -237,9 +237,8 @@ static inline int64_t StatChannelOf(const std::array<int64_t, 4>& dims)
 
 bool INTrainingUpdateV2Tiling::ValidateExactStat(size_t index, const char* name, bool optional)
 {
-    ge::Format format = ge::FORMAT_RESERVED;
     std::array<int64_t, 4> dims{};
-    if (!ValidatePublicStatSelf(index, name, optional, format, dims)) {
+    if (!ValidatePublicStatSelf(index, name, optional, dims)) {
         return false;
     }
     // [N,C,1,1] 与 [N,1,1,C] 两种朝向在内存中同为 N*C 连续布局, kernel 按扁平数组读取,
@@ -252,18 +251,51 @@ bool INTrainingUpdateV2Tiling::ValidateExactStat(size_t index, const char* name,
     return true;
 }
 
+bool INTrainingUpdateV2Tiling::ValidatePublicAffineSelf(size_t index, const char* name, std::array<int64_t, 4>& dims)
+{
+    const auto* desc = context_->GetOptionalInputDesc(index);
+    const auto* shape = context_->GetOptionalInputShape(index);
+    if (desc == nullptr || shape == nullptr) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), name, "missing descriptor or shape",
+                                              "the tensor is required by the active validation path");
+        return false;
+    }
+    if (shape->GetOriginShape().GetDimNum() != 1) {
+        return ValidatePublicStatSelf(index, name, true, dims);
+    }
+    if (desc->GetDataType() != ge::DT_FLOAT) {
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), name,
+                                              std::to_string(static_cast<int64_t>(desc->GetDataType())).c_str(),
+                                              "the public contract requires float32");
+        return false;
+    }
+    const ge::Format format = desc->GetOriginFormat();
+    if (!IsPublicFormat(format) && format != ge::FORMAT_ND) {
+        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context_->GetNodeName(), name,
+                                               std::to_string(static_cast<int64_t>(format)).c_str(),
+                                               "1-D affine input requires NCHW, NHWC or ND");
+        return false;
+    }
+    const int64_t channel = shape->GetOriginShape().GetDim(0);
+    if (channel < 0) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), name,
+                                              ("[" + std::to_string(channel) + "]").c_str(),
+                                              "all dimensions must be concrete and non-negative before tiling");
+        return false;
+    }
+    // 1-D [C] 仿射参数在内存中与 [1,C,1,1] 完全等价(batchStride=0), 统一归一化存储。
+    dims = {1, channel, 1, 1};
+    return true;
+}
+
 bool INTrainingUpdateV2Tiling::ValidateAffine(size_t index, const char* name, int64_t& batchStride)
 {
     const size_t optionalSlot = index - INPUT_GAMMA;
     const auto& dims = optionalDims_[optionalSlot];
-    if (optionalFormats_[optionalSlot] != xFormat_) {
-        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-            context_->GetNodeName(), name, std::to_string(static_cast<int64_t>(optionalFormats_[optionalSlot])).c_str(),
-            "the affine tensor must use the same logical format as x");
-        return false;
-    }
+    // [G,C,1,1]、[G,1,1,C] 与 1-D [C](归一化为 [1,C,1,1]) 同为 G*C 连续布局,
+    // 与 x 的逻辑格式解耦(对齐 sum/mean/variance 规则与 A3 行为)。
     const int64_t g = dims[0];
-    const int64_t channel = (xFormat_ == ge::FORMAT_NCHW) ? dims[1] : dims[3];
+    const int64_t channel = StatChannelOf(dims);
     if ((g != 1 && g != data_.n) || channel != data_.c) {
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), name, DimsToString(dims).c_str(),
                                               "G must be 1 or N and C must equal x.C");
@@ -327,7 +359,10 @@ ge::graphStatus INTrainingUpdateV2Tiling::ValidateOptionalInputs()
         if (!optionalPresent_[slot]) {
             continue;
         }
-        if (!ValidatePublicStatSelf(indexes[slot], names[slot], true, optionalFormats_[slot], optionalDims_[slot])) {
+        const bool validOptional = (slot < OPTIONAL_MEAN_SLOT) ?
+                                       ValidatePublicAffineSelf(indexes[slot], names[slot], optionalDims_[slot]) :
+                                       ValidatePublicStatSelf(indexes[slot], names[slot], true, optionalDims_[slot]);
+        if (!validOptional) {
             return ge::GRAPH_FAILED;
         }
     }

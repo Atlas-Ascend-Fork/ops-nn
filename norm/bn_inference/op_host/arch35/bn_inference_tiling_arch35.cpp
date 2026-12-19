@@ -156,6 +156,16 @@ bool IsParameterShape(const gert::StorageShape* shape, int64_t c)
            shape->GetStorageShape() == shape->GetOriginShape();
 }
 
+bool IsPublicParameterFormat(ge::Format format)
+{
+    const ge::Format primaryFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(format));
+    static constexpr std::array<ge::Format, 9> PUBLIC_FORMATS = {
+        ge::FORMAT_ND,   ge::FORMAT_NCHW, ge::FORMAT_NHWC,  ge::FORMAT_NCDHW, ge::FORMAT_NDHWC,
+        ge::FORMAT_HWCN, ge::FORMAT_CHWN, ge::FORMAT_DHWCN, ge::FORMAT_NCL,
+    };
+    return std::find(PUBLIC_FORMATS.begin(), PUBLIC_FORMATS.end(), primaryFormat) != PUBLIC_FORMATS.end();
+}
+
 ge::Format GetFeatureBinaryFormat(ge::Format format)
 {
     const ge::Format primaryFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(format));
@@ -260,8 +270,9 @@ ge::graphStatus BNInferenceTiling::ValidateFeatureTensor(const BNInferenceInputI
                                    "NCHW, NHWC, NCDHW, NDHWC or ND");
         return ge::GRAPH_FAILED;
     }
-    bool validRank = (xFormat == ge::FORMAT_ND && (rank == 4 || rank == 5)) ||
-                     ((xFormat == ge::FORMAT_NCHW || xFormat == ge::FORMAT_NHWC) && rank == 4) ||
+    bool validRank = (xFormat == ge::FORMAT_ND && (rank == 2 || rank == 4 || rank == 5)) ||
+                     (xFormat == ge::FORMAT_NCHW && (rank == 2 || rank == 4)) ||
+                     (xFormat == ge::FORMAT_NHWC && rank == 4) ||
                      ((xFormat == ge::FORMAT_NCDHW || xFormat == ge::FORMAT_NDHWC) && rank == 5);
     if (xFormat == ge::FORMAT_ND) {
         const bool validOriginFormat = xOriginFormat == ge::FORMAT_ND || xOriginFormat == ge::FORMAT_NCHW ||
@@ -273,17 +284,18 @@ ge::graphStatus BNInferenceTiling::ValidateFeatureTensor(const BNInferenceInputI
                                        "ND, NCHW, NHWC, NCDHW or NDHWC");
             return ge::GRAPH_FAILED;
         }
-        const bool validOriginRank = xOriginFormat == ge::FORMAT_ND ||
-                                     ((xOriginFormat == ge::FORMAT_NCHW || xOriginFormat == ge::FORMAT_NHWC) &&
-                                      rank == 4) ||
+        const bool validOriginRank = (xOriginFormat == ge::FORMAT_ND && (rank == 4 || rank == 5)) ||
+                                     (xOriginFormat == ge::FORMAT_NCHW && (rank == 2 || rank == 4)) ||
+                                     (xOriginFormat == ge::FORMAT_NHWC && rank == 4) ||
                                      ((xOriginFormat == ge::FORMAT_NCDHW || xOriginFormat == ge::FORMAT_NDHWC) &&
                                       rank == 5);
         validRank = validRank && validOriginRank;
     }
     if (!validRank) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x", std::to_string(rank).c_str(),
-                                                 "NCHW/NHWC origins require rank 4, NCDHW/NDHWC origins require "
-                                                 "rank 5, and an ND origin permits rank 4 or 5");
+                                                 "NCHW origins require rank 2 or 4, NHWC origins require rank 4, "
+                                                 "NCDHW/NDHWC origins require rank 5, and an ND origin permits "
+                                                 "rank 4 or 5");
         return ge::GRAPH_FAILED;
     }
     hasZeroDim = false;
@@ -319,20 +331,24 @@ ge::graphStatus BNInferenceTiling::ValidateOutputTensor(const BNInferenceInputIn
                                                "y shape must equal x shape");
         return ge::GRAPH_FAILED;
     }
-    if (info.yDesc->GetStorageFormat() != info.xDesc->GetStorageFormat()) {
+    const ge::Format xStorageFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(info.xDesc->GetStorageFormat()));
+    const ge::Format yStorageFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(info.yDesc->GetStorageFormat()));
+    if (yStorageFormat != xStorageFormat && yStorageFormat != ge::FORMAT_ND) {
+        const std::string expectedFormat = ge::TypeUtils::FormatToSerialString(info.xDesc->GetStorageFormat()) +
+                                           " or ND";
         OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), "y",
                                    ge::TypeUtils::FormatToSerialString(info.yDesc->GetStorageFormat()).c_str(),
-                                   ge::TypeUtils::FormatToSerialString(info.xDesc->GetStorageFormat()).c_str());
+                                   expectedFormat.c_str());
         return ge::GRAPH_FAILED;
     }
-    const ge::Format xStorageFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(info.xDesc->GetStorageFormat()));
     const ge::Format xOriginFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(info.xDesc->GetOriginFormat()));
     const ge::Format yOriginFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(info.yDesc->GetOriginFormat()));
-    if (xStorageFormat == ge::FORMAT_ND && yOriginFormat != xOriginFormat) {
+    if ((xStorageFormat == ge::FORMAT_ND || yStorageFormat == ge::FORMAT_ND) && yOriginFormat != xOriginFormat &&
+        yOriginFormat != ge::FORMAT_ND) {
         const std::string formats = ge::TypeUtils::FormatToSerialString(yOriginFormat) + " and " +
                                     ge::TypeUtils::FormatToSerialString(xOriginFormat);
         OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context_->GetNodeName(), "y and x origin", formats.c_str(),
-                                               "y and x must have the same logical origin format");
+                                               "y and x must have the same logical origin format or ND");
         return ge::GRAPH_FAILED;
     }
     if (info.yDesc->GetDataType() != info.xDesc->GetDataType()) {
@@ -346,17 +362,19 @@ ge::graphStatus BNInferenceTiling::ValidateOutputTensor(const BNInferenceInputIn
 
 ge::graphStatus BNInferenceTiling::ValidateParameterTensors(const BNInferenceInputInfo& info) const
 {
-    const auto checkNdFormat = [this](const gert::CompileTimeTensorDesc* desc, const char* name) {
-        if (desc->GetStorageFormat() == ge::FORMAT_ND) {
+    const auto checkPublicFormat = [this](const gert::CompileTimeTensorDesc* desc, const char* name) {
+        if (IsPublicParameterFormat(desc->GetStorageFormat())) {
             return true;
         }
         OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), name,
-                                   ge::TypeUtils::FormatToSerialString(desc->GetStorageFormat()).c_str(), "ND");
+                                   ge::TypeUtils::FormatToSerialString(desc->GetStorageFormat()).c_str(),
+                                   "a public format (ND/NCHW/NHWC/NCDHW/NDHWC/HWCN/CHWN/DHWCN/NCL)");
         return false;
     };
-    if (!checkNdFormat(info.meanDesc, "mean") || !checkNdFormat(info.varianceDesc, "variance") ||
-        !checkNdFormat(info.momentumDesc, "momentum") || (hasScale_ && !checkNdFormat(info.scaleDesc, "scale")) ||
-        (hasOffset_ && !checkNdFormat(info.offsetDesc, "offset"))) {
+    if (!checkPublicFormat(info.meanDesc, "mean") || !checkPublicFormat(info.varianceDesc, "variance") ||
+        !checkPublicFormat(info.momentumDesc, "momentum") ||
+        (hasScale_ && !checkPublicFormat(info.scaleDesc, "scale")) ||
+        (hasOffset_ && !checkPublicFormat(info.offsetDesc, "offset"))) {
         return ge::GRAPH_FAILED;
     }
     if (!IsParameterShape(info.meanShape, c_) || !IsParameterShape(info.varianceShape, c_)) {
@@ -941,12 +959,14 @@ static ge::graphStatus GenSimplifiedKeyForBNInference(gert::TilingContext* conte
     }
 
     const ge::Format xBinaryFormat = GetFeatureBinaryFormat(xDesc->GetStorageFormat());
-    const ge::Format yBinaryFormat = GetFeatureBinaryFormat(yDesc->GetStorageFormat());
+    const ge::Format yStorageFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(yDesc->GetStorageFormat()));
+    const ge::Format yBinaryFormat = (yStorageFormat == ge::FORMAT_ND) ? xBinaryFormat :
+                                                                         GetFeatureBinaryFormat(yStorageFormat);
     const std::array<int32_t, 14> fields = {
         static_cast<int32_t>(xBinaryFormat),
-        static_cast<int32_t>(meanDesc->GetStorageFormat()),
-        static_cast<int32_t>(varianceDesc->GetStorageFormat()),
-        static_cast<int32_t>(momentumDesc->GetStorageFormat()),
+        static_cast<int32_t>(ge::FORMAT_ND),
+        static_cast<int32_t>(ge::FORMAT_ND),
+        static_cast<int32_t>(ge::FORMAT_ND),
         static_cast<int32_t>(ge::FORMAT_ND),
         static_cast<int32_t>(ge::FORMAT_ND),
         static_cast<int32_t>(yBinaryFormat),

@@ -105,7 +105,9 @@ ge::graphStatus RunTiling(const std::vector<int64_t>& inDims, uint64_t& tilingKe
     gert::StorageShape gamma = MakeShape(inDims);
     gert::StorageShape beta = MakeShape(betaDims.empty() ? inDims : betaDims);
     std::vector<int64_t> expected = inDims;
-    expected[0] = 1;
+    if (!expected.empty()) {
+        expected[0] = 1;
+    }
     gert::StorageShape pdGamma = MakeShape(outDims.empty() ? expected : outDims);
     gert::StorageShape pdBeta = MakeShape(outDims.empty() ? expected : outDims);
 
@@ -314,18 +316,29 @@ TEST_F(INTrainingUpdateGradGammaBetaTiling, reject_mixed_input_formats)
     EXPECT_EQ(RunTiling({4, 64, 1, 1}, key, {}, ge::DT_FLOAT, ge::FORMAT_NCHW, {}, ge::FORMAT_NHWC), ge::GRAPH_FAILED);
 }
 
-// rank 不是 4/5（3 维）
-TEST_F(INTrainingUpdateGradGammaBetaTiling, reject_rank_three)
+// 兼容 A3 2D/5D NCHW：纯 0 轴归约支持 rank >= 1
+TEST_F(INTrainingUpdateGradGammaBetaTiling, accept_2d_and_5d_nchw)
 {
     uint64_t key = 0;
-    EXPECT_EQ(RunTiling({4, 64, 1}, key), ge::GRAPH_FAILED);
+    INTrainingUpdateGradGammaBetaTilingData data{};
+    EXPECT_EQ(
+        RunTiling({4, 8}, key, {}, ge::DT_FLOAT, ge::FORMAT_NCHW, {}, ge::FORMAT_RESERVED, ge::FORMAT_RESERVED, &data),
+        ge::GRAPH_SUCCESS);
+    EXPECT_EQ(data.reduceCount, 4);
+    EXPECT_EQ(data.outputElements, 8);
+
+    EXPECT_EQ(RunTiling({4, 8, 2, 2, 2}, key, {}, ge::DT_FLOAT, ge::FORMAT_NCHW, {}, ge::FORMAT_RESERVED,
+                        ge::FORMAT_RESERVED, &data),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(data.reduceCount, 4);
+    EXPECT_EQ(data.outputElements, 64);
 }
 
-// rank 不是 4/5（6 维）
-TEST_F(INTrainingUpdateGradGammaBetaTiling, reject_rank_six)
+// 0 维标量输入无轴 0 可归约，必须拒绝
+TEST_F(INTrainingUpdateGradGammaBetaTiling, reject_rank_zero)
 {
     uint64_t key = 0;
-    EXPECT_EQ(RunTiling({1, 2, 3, 4, 5, 6}, key), ge::GRAPH_FAILED);
+    EXPECT_EQ(RunTiling({}, key), ge::GRAPH_FAILED);
 }
 
 // 两输入 shape 不一致（不支持广播）
@@ -364,13 +377,16 @@ TEST_F(INTrainingUpdateGradGammaBetaTiling, tilingkey_tail_r_all_ones_a)
     EXPECT_EQ(key, 0U);
 }
 
-// origin format 与具体 rank 配对：unknown-rank 输入具体化为 5 维但声明 NCHW → 端到端拒绝
-TEST_F(INTrainingUpdateGradGammaBetaTiling, reject_origin_format_rank_pairing)
+// storage=ND、origin=NCHW 的 5 维输入允许按 0 轴归约执行（兼容 A3）
+TEST_F(INTrainingUpdateGradGammaBetaTiling, accept_nd_storage_with_nchw_origin_5d)
 {
     uint64_t key = 0;
-    EXPECT_EQ(
-        RunTiling({2, 3, 4, 5, 6}, key, {}, ge::DT_FLOAT, ge::FORMAT_ND, {}, ge::FORMAT_RESERVED, ge::FORMAT_NCHW),
-        ge::GRAPH_FAILED);
+    INTrainingUpdateGradGammaBetaTilingData data{};
+    EXPECT_EQ(RunTiling({2, 3, 4, 5, 6}, key, {}, ge::DT_FLOAT, ge::FORMAT_ND, {}, ge::FORMAT_RESERVED, ge::FORMAT_NCHW,
+                        &data),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(data.reduceCount, 2);
+    EXPECT_EQ(data.outputElements, 360);
 }
 
 // 输入元素总数及字节数必须在 signed int64 GM 偏移范围内。

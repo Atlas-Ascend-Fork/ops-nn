@@ -33,21 +33,6 @@ bool IsSupportedFormat(ge::Format format)
            format == ge::FORMAT_NDHWC || format == ge::FORMAT_ND;
 }
 
-bool FormatMatchesRank(ge::Format format, const gert::Shape* shape)
-{
-    if (shape == nullptr || IsUnknownRank(shape)) {
-        return true;
-    }
-    const size_t rank = shape->GetDimNum();
-    if (format == ge::FORMAT_NCHW || format == ge::FORMAT_NHWC) {
-        return rank == 4U;
-    }
-    if (format == ge::FORMAT_NCDHW || format == ge::FORMAT_NDHWC) {
-        return rank == 5U;
-    }
-    return format == ge::FORMAT_ND && (rank == 4U || rank == 5U);
-}
-
 bool ShapesCompatible(const gert::Shape* lhs, const gert::Shape* rhs)
 {
     if (lhs == nullptr || rhs == nullptr) {
@@ -123,15 +108,6 @@ static ge::graphStatus InferShapeForINTrainingUpdateGradGammaBeta(gert::InferSha
             "input origin formats must be identical and supported");
         return ge::GRAPH_FAILED;
     }
-    if (!FormatMatchesRank(gammaFormat, gammaShape) || !FormatMatchesRank(betaFormat, betaShape)) {
-        OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(
-            context->GetNodeName(), "res_gamma, res_beta",
-            (Ops::Base::ToString(gammaFormat) + ", " + Ops::Base::ToString(betaFormat)).c_str(),
-            ("input origin format must match rank, gamma rank " + std::to_string(gammaShape->GetDimNum()) +
-             " and beta rank " + std::to_string(betaShape->GetDimNum()))
-                .c_str());
-        return ge::GRAPH_FAILED;
-    }
     if (!ShapesCompatible(gammaShape, betaShape)) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
             context->GetNodeName(), "res_gamma, res_beta",
@@ -151,7 +127,7 @@ static ge::graphStatus InferShapeForINTrainingUpdateGradGammaBeta(gert::InferSha
         if (gammaShape->GetDimNum() == 0U) {
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "res_gamma",
                                                      std::to_string(gammaShape->GetDimNum()),
-                                                     "input rank must be 4 or 5");
+                                                     "input rank must be at least 1");
             return ge::GRAPH_FAILED;
         }
         expectedShape.SetDim(0U, 1);

@@ -28,8 +28,10 @@ namespace ge {
  * @li sum: A 4D tensor of type float32 for the output of operator INTrainingReduceV2, format [NCHW, NHWC], and HW=1.
  * @li square_sum: A 4D tensor of type float32 for the output of operator INTrainingReduceV2, format [NCHW, NHWC], and
  * HW=1.
- * @li gamma: A 4D optional tensor of type float32, for the scaling gamma, format [NCHW, NHWC], and HW=1.
- * @li beta: A 4D optional tensor of type float32, for the scaling beta, format [NCHW, NHWC], and HW=1.
+ * @li gamma: A 4D (format [NCHW, NHWC], HW=1) or 1D [C] (format [NCHW, NHWC, ND] on Ascend 950PR&950DT) optional
+ * tensor of type float32, for the scaling gamma.
+ * @li beta: A 4D (format [NCHW, NHWC], HW=1) or 1D [C] (format [NCHW, NHWC, ND] on Ascend 950PR&950DT) optional
+ * tensor of type float32, for the scaling beta.
  * @li mean: A 4D optional tensor of type float32, for the updated mean, format [NCHW, NHWC], and HW=1.
  * @li variance: A 4D optional tensor of type float32, for the updated variance, format [NCHW, NHWC], and HW=1.\n
 
