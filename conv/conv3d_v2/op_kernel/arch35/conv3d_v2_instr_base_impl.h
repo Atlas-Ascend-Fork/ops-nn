@@ -211,7 +211,16 @@ class LoadBL1Tools {
 public:
     __aicore__ inline LoadBL1Tools() {}
 
-    __aicore__ inline void SetParams(Intf* self) { self_ = self; }
+    __aicore__ inline void SetParams(Intf* self)
+    {
+        self_ = self;
+
+        // kd*kh*kw == 1 时权重在 GM 上退化为 [cout, cin] 的 ND 矩阵，BL1 可直接用 Nd2Nz 搬运，无需 Dn2Nz 绕行
+        isOneByOneKernelScenario = self_->ctx.convTilingData->kernelHxkernelWxkernelD == 1 &&
+                                   !(AscendC::IsSameType<typename Intf::WeightT, hifloat8_t>::value) &&
+                                   !(AscendC::IsSameType<typename Intf::WeightT, fp8_e4m3fn_t>::value) &&
+                                   self_->ctx.singleCoreCi <= ND2NZ_SRC_DVALUE_MAX;
+    }
 
     __aicore__ inline void LoadBL1()
     {
@@ -243,6 +252,12 @@ public:
 
         if constexpr (Intf::formatWeight == ConvFormat::NDHWC) {
             LoadBL1DataNd2nz(cinIdx, dkIdx, coutIdx, currentNBL1, currentBL1Dk);
+        } else if constexpr (Intf::formatWeight == ConvFormat::NCDHW) {
+            if (isOneByOneKernelScenario) {
+                LoadBL1DataOneByOne(cinIdx, coutIdx, currentNBL1);
+            } else {
+                LoadBL1DataDn2nz(cinIdx, dkIdx, coutIdx, currentNBL1, currentBL1Dk);
+            }
         } else {
             LoadBL1DataDn2nz(cinIdx, dkIdx, coutIdx, currentNBL1, currentBL1Dk);
         }
@@ -324,6 +339,22 @@ private:
             DataCopy<typename Intf::WeightT>(self_->ctx.bl1[bL1Offset * i], self_->ctx.bgm[bL1GmPos], intriParams);
             bL1GmPos += bL1GmOffset;
         }
+    }
+
+    __aicore__ inline void LoadBL1DataOneByOne(const uint64_t cinIdx, const uint64_t coutIdx,
+                                               const uint64_t currentNBL1)
+    {
+        Nd2NzParams intriParams;
+        intriParams.ndNum = 1;
+        intriParams.nValue = static_cast<uint16_t>(currentNBL1);
+        intriParams.dValue = static_cast<uint32_t>(currentBL1Cin1);
+        intriParams.srcNdMatrixStride = 0;
+        intriParams.srcDValue = static_cast<uint16_t>(self_->ctx.singleCoreCi);
+        intriParams.dstNzC0Stride = static_cast<uint16_t>(self_->ctx.convTilingData->nBL1);
+        intriParams.dstNzNStride = 1;
+        intriParams.dstNzMatrixStride = 0;
+        const uint64_t bL1GmPos = coutIdx * self_->ctx.singleCoreCi + cinIdx;
+        DataCopy<typename Intf::WeightT>(self_->ctx.bl1, self_->ctx.bgm[bL1GmPos], intriParams);
     }
 
     __aicore__ inline void LoadBL1DataDn2nz(const uint64_t cinIdx, const uint64_t dkIdx, const uint64_t coutIdx,
@@ -505,6 +536,7 @@ private:
 private:
     Intf* self_ = nullptr;
     uint64_t currentBL1Cin1 = 0;
+    bool isOneByOneKernelScenario = false;
 };
 
 }; // namespace Conv3dFunc
