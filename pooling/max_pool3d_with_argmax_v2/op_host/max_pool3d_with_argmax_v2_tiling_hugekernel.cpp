@@ -31,7 +31,7 @@ bool MaxPool3DWithArgmaxV2HugeKernelTiling::IsCapable()
     OP_CHECK_IF(
         platformInfo == nullptr,
         OP_LOGE(context_->GetNodeName(), "platformInfo is null; tiling preparation or calculation cannot continue"),
-        return ge::GRAPH_FAILED);
+        return false);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     if (Ops::NN::OpTiling::IsRegbaseSocVersion(context_)) {
         return false;
