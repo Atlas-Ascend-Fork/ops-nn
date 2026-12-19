@@ -9,7 +9,7 @@
  */
 
 /* !
- * \file gelu_grad_dag_v2.h
+ * \file gelu_grad_v2_dag.h
  * \brief
  */
 
