@@ -68,6 +68,11 @@ __aicore__ inline void ScatterAddSIMDSupportAtomicAdd<T, U, updatesIsScalar, sca
         LocalTensor<T> updatesLocal = updatesQueue_.AllocTensor<T>();
         BroadcastUpdatesScalar<T, scatterOp>(updatesLocal, updatesGm_, static_cast<int32_t>(tilingData_.ubFactorCol));
         updatesQueue_.EnQue(updatesLocal);
+        // updatesLocal 由 V 管线(Duplicate)写入、MTE3(CopyOut)读取，VECIN 队列事件不覆盖该方向，
+        // 需显式建立 V->MTE3 依赖，避免 CopyOut 读到未完成广播的数据
+        auto mte3WaitVEventID = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
+        SetFlag<HardEvent::V_MTE3>(mte3WaitVEventID);
+        WaitFlag<HardEvent::V_MTE3>(mte3WaitVEventID);
     }
 
     uint64_t rowIdx = GetBlockIdx() / tilingData_.colTileNum; // 当前block在第几个分块行
