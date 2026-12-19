@@ -39,6 +39,8 @@ constexpr size_t ATTR_SQRT_MODE_INDEX = 2;
 constexpr size_t ATTR_ROUND_MODE_INDEX = 3;
 constexpr size_t ATTR_DST_TYPE_INDEX = 4;
 constexpr int32_t DEFAULT_DST_TYPE = ge::DT_INT8;
+constexpr bool DEFAULT_SQRT_MODE = false;
+constexpr const char* DEFAULT_ROUND_MODE = "Round";
 constexpr size_t OUTPUT_Y_INDEX = 0;
 
 constexpr size_t SYNC_WORKSPACE_SIZE = 0;
@@ -171,13 +173,13 @@ ge::graphStatus AscendQuantRegbase::CheckAttrs()
     offset_ = *offset;
     // get sqrtMode
     const auto* sqrtMode = attrs->GetAttrPointer<bool>(ATTR_SQRT_MODE_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, sqrtMode);
-    if (*sqrtMode) {
+    const bool sqrtModeValue = sqrtMode != nullptr ? *sqrtMode : DEFAULT_SQRT_MODE;
+    if (sqrtModeValue) {
         scale_ = scale_ * scale_;
     }
     // get roundMode
     const char* roundMode = attrs->GetAttrPointer<char>(ATTR_ROUND_MODE_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, roundMode);
+    const char* roundModeValue = roundMode != nullptr ? roundMode : DEFAULT_ROUND_MODE;
     // get dstType
     // dst_type is OPTIONAL in the op def (default DT_INT8); old graphs/IR may omit it.
     // Keep tiling consistent with InferDataType by falling back to the op def default.
@@ -202,10 +204,10 @@ ge::graphStatus AscendQuantRegbase::CheckAttrs()
     }
 
     // check round mode
-    std::string roundModeStr = roundMode;
+    std::string roundModeStr = roundModeValue;
     roundMode_ = GetRoundMode(roundModeStr);
     OP_CHECK_IF((roundMode_ == RoundMode::MODE_UNDEFINED),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "round_mode", roundMode, errorMsg_),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "round_mode", roundModeValue, errorMsg_),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
