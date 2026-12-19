@@ -874,6 +874,14 @@ static aclnnStatus aclnnQuantBatchMatmulInplaceAddGetWorkspaceSizeCommon(
     QBMMInplaceAdd::QuantBatchMatmulInplaceAddParams& params, aclOpExecutor* executor)
 {
     CHECK_RET(CheckRequiredTensorsNotNull(params) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_NULLPTR);
+    if (!Ops::NN::CheckQuantMatmulTensorViews("aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize",
+                                              {{"x1", params.x1},
+                                               {"x2", params.x2},
+                                               {"x1ScaleOptional", params.x1ScaleOptional},
+                                               {"x2Scale", params.x2Scale},
+                                               {"yRef", params.yRef}})) {
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     CHECK_RET(CheckInputOutDims(params) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
     OP_CHECK(op::IsContiguous(params.yRef),
              OP_LOGE_FOR_INVALID_STRIDE("aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize", "yRef",

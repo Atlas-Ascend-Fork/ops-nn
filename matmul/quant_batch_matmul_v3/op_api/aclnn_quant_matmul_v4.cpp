@@ -49,6 +49,13 @@ aclnnStatus aclnnQuantMatmulV3GetWorkspaceSize(const aclTensor* x1, const aclTen
                              "aclnnQuantMatmulV5GetWorkspaceSize");
     L2_DFX_PHASE_1(aclnnQuantMatmulV3, DFX_IN(x1, x2, scale, offset, bias, transposeX1, transposeX2), DFX_OUT(out));
     OP_CHECK_COMM_INPUT(workspaceSize, executor);
+    if (!quant_matmul_v4::internal::CheckNotNull(std::tie(x1, x2, scale), out)) {
+        return ACLNN_ERR_PARAM_NULLPTR;
+    }
+    if (!Ops::NN::CheckQuantMatmulTensorViews(
+            __func__, {{"x1", x1}, {"x2", x2}, {"scale", scale}, {"offset", offset}, {"bias", bias}, {"out", out}})) {
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     auto uniqueExecutor = CREATE_EXECUTOR();
     const aclTensor* tempPtr = nullptr;
     const aclTensor* tempYScalePtr = nullptr;
@@ -83,6 +90,18 @@ aclnnStatus aclnnQuantMatmulV4GetWorkspaceSize(const aclTensor* x1, const aclTen
     L2_DFX_PHASE_1(aclnnQuantMatmulV4,
                    DFX_IN(x1, x2, scale, offset, pertokenScaleOptional, bias, transposeX1, transposeX2), DFX_OUT(out));
     OP_CHECK_COMM_INPUT(workspaceSize, executor);
+    if (!quant_matmul_v4::internal::CheckNotNull(std::tie(x1, x2, scale), out)) {
+        return ACLNN_ERR_PARAM_NULLPTR;
+    }
+    if (!Ops::NN::CheckQuantMatmulTensorViews(__func__, {{"x1", x1},
+                                                         {"x2", x2},
+                                                         {"scale", scale},
+                                                         {"offset", offset},
+                                                         {"pertokenScaleOptional", pertokenScaleOptional},
+                                                         {"bias", bias},
+                                                         {"out", out}})) {
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     auto uniqueExecutor = CREATE_EXECUTOR();
     const aclTensor* tempYScalePtr = nullptr;
     const aclTensor* tempYOffsetPtr = nullptr;

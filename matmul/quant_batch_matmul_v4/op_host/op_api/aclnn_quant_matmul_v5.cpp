@@ -1272,6 +1272,18 @@ static aclnnStatus aclnnQuantMatmulGetWorkspaceSizeCommonProcess(TupleInput& inp
     auto existenceRet = CheckInputExistence(inputTensors, quantTensors, out, isA8W4);
     CHECK_RET(existenceRet == ACLNN_SUCCESS, existenceRet);
 
+    if (!Ops::NN::CheckQuantMatmulTensorViews(kOpName, {{"x1", x1},
+                                                        {"x2", x2},
+                                                        {"x1Scale", x1Scale},
+                                                        {"x2Scale", x2Scale},
+                                                        {"yScale", yScale},
+                                                        {"x1Offset", x1Offset},
+                                                        {"x2Offset", x2Offset},
+                                                        {"yOffset", yOffset},
+                                                        {"bias", bias},
+                                                        {"out", out}})) {
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     auto ret = CheckA8W4Platform(x1, x2, isA8W4);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
 

@@ -13,19 +13,114 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <utility>
 
 #include "aclnn_kernels/common/op_error_check.h"
 #include "aclnn_kernels/contiguous.h"
 #include "common/inc/op_host/op_const_def_nn.h"
 #include "cube_util.h"
 #include "opdev/op_executor.h"
+#include "opdev/op_log.h"
+#include "opdev/shape_utils.h"
 #include "opdev/tensor_view_utils.h"
+#include "log/log.h"
+#include "matmul/common/op_host/log_format_util.h"
 
 namespace Ops {
 namespace NN {
 
 constexpr uint32_t MATRIX_DIM_COUNT = 2U;
 constexpr uint32_t MAX_MATRIX_RANK = 6U; // Up to four batch axes followed by two matrix axes.
+
+inline bool GetQuantMatmulShapeSize(const op::Shape& shape, int64_t& size, const char* apiName, const char* tensorName,
+                                    const char* shapeName)
+{
+    bool isEmpty = false;
+    for (size_t i = 0; i < shape.GetDimNum(); ++i) {
+        const int64_t dim = shape.GetDim(i);
+        if (dim < 0) {
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(apiName, FormatString("%s.%s", tensorName, shapeName),
+                                                  op::ToString(shape).GetString(),
+                                                  FormatString("dimension[%zu]=%ld must be non-negative", i, dim));
+            return false;
+        }
+        isEmpty = isEmpty || dim == 0;
+    }
+    size = isEmpty ? 0 : shape.GetShapeSize();
+    if (size < 0) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(apiName, FormatString("%s.%s", tensorName, shapeName),
+                                              op::ToString(shape).GetString(), "element count exceeds the int64 range");
+        return false;
+    }
+    return true;
+}
+
+// Check the original descriptor in its own element units, before any unpacking or view replacement.
+inline bool CheckQuantMatmulViewBounds(const aclTensor* tensor, const char* apiName = "QuantMatmul",
+                                       const char* tensorName = "tensor")
+{
+    const auto& viewShape = tensor->GetViewShape();
+    const auto& strides = tensor->GetViewStrides();
+    const int64_t offset = tensor->GetViewOffset();
+    if (strides.size() != viewShape.GetDimNum()) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            apiName, FormatString("%s.viewStrides", tensorName), op::ToString(strides).GetString(),
+            FormatString("stride count %zu must equal view rank %zu", strides.size(), viewShape.GetDimNum()));
+        return false;
+    }
+    if (offset < 0) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(apiName, FormatString("%s.viewOffset", tensorName),
+                                              FormatString("%ld", offset), "view offset must be non-negative");
+        return false;
+    }
+    int64_t viewSize = 0;
+    int64_t storageSize = 0;
+    if (!GetQuantMatmulShapeSize(viewShape, viewSize, apiName, tensorName, "viewShape") ||
+        !GetQuantMatmulShapeSize(tensor->GetStorageShape(), storageSize, apiName, tensorName, "storageShape")) {
+        return false;
+    }
+    if (viewSize != 0 && offset >= storageSize) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            apiName, FormatString("%s.viewOffset", tensorName), FormatString("%ld", offset),
+            FormatString("a nonempty view requires offset < storage element count %ld", storageSize));
+        return false;
+    }
+    // Subtract each axis' span from the available capacity. Broadcast and singleton axes consume no span.
+    int64_t remaining = viewSize == 0 ? 0 : storageSize - 1 - offset;
+    for (size_t i = 0; i < viewShape.GetDimNum(); ++i) {
+        if (strides[i] < 0) {
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(apiName, FormatString("%s.viewStrides[%zu]", tensorName, i),
+                                                  FormatString("%ld", strides[i]),
+                                                  "negative strides are not supported");
+            return false;
+        }
+        if (viewSize == 0 || viewShape.GetDim(i) == 1) {
+            continue;
+        }
+        const int64_t extent = viewShape.GetDim(i) - 1;
+        if (strides[i] > remaining / extent) {
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                apiName, FormatString("%s.viewStrides[%zu]", tensorName, i), FormatString("%ld", strides[i]),
+                FormatString("view exceeds storage bounds: dimension[%zu]=%ld requires stride <= %ld; "
+                             "remaining span=%ld, viewOffset=%ld, storage element count=%ld",
+                             i, viewShape.GetDim(i), remaining / extent, remaining, offset, storageSize));
+            return false;
+        }
+        remaining -= extent * strides[i];
+    }
+    return true;
+}
+
+inline bool CheckQuantMatmulTensorViews(const char* apiName,
+                                        std::initializer_list<std::pair<const char*, const aclTensor*>> tensors)
+{
+    for (const auto& [name, tensor] : tensors) {
+        if (tensor != nullptr && !CheckQuantMatmulViewBounds(tensor, apiName, name)) {
+            return false;
+        }
+    }
+    return true;
+}
 
 inline const aclTensor* ContiguousMxScale(const aclTensor* scale, aclOpExecutor* executor)
 {
