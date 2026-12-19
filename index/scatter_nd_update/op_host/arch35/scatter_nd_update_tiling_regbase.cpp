@@ -1089,11 +1089,16 @@ ge::graphStatus ScatterNdUpdateTiling::DoOpTiling()
 
 ge::graphStatus ScatterNdUpdateTiling::DoLibApiTiling() { return ge::GRAPH_SUCCESS; }
 
+bool ScatterNdUpdateTiling::IsInt32AddressMode() const
+{
+    return indiceShapeSize < INT32_MAX && updateShapeSize < INT32_MAX && outputStorageShapeSize_ < INT32_MAX;
+}
+
 uint64_t ScatterNdUpdateTiling::GetTilingKey() const
 {
     uint64_t tilingKey = 0;
 
-    if (indiceShapeSize < UINT32_MAX && updateShapeSize < UINT32_MAX && outputStorageShapeSize_ < INT32_MAX) {
+    if (IsInt32AddressMode()) {
         tilingKey = INPUT_ADDRESS_IN_INT32;
     } else {
         tilingKey = INPUT_ADDRESS_IN_INT64;
@@ -1109,7 +1114,7 @@ ge::graphStatus ScatterNdUpdateTiling::GetWorkspaceSize()
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     workspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     if (isDeterminstic_ == 1 && isPcieThrough_ != 1) {
-        if (indiceShapeSize < UINT32_MAX && updateShapeSize < UINT32_MAX && outputStorageShapeSize_ < INT32_MAX) {
+        if (IsInt32AddressMode()) {
             workspaceSize = workspaceSize + (varStorageInAxis_ + indicesAxis_ + 1) * sizeof(int32_t);
         } else {
             workspaceSize = workspaceSize + (varStorageInAxis_ + indicesAxis_ + 1) * sizeof(int64_t);

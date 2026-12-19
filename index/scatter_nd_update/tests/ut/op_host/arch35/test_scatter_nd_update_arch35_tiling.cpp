@@ -59,9 +59,15 @@ static void DumpRawErrorMessages(const std::vector<error_message::ErrMsgRawItem>
 }
 
 namespace {
+// 与 op_host/arch35/scatter_nd_update_tiling_regbase.cpp 中 INPUT_ADDRESS_IN_INT32 / INPUT_ADDRESS_IN_INT64 对齐
+static constexpr uint64_t TILING_KEY_ADDR_INT32 = 100U;
+static constexpr uint64_t TILING_KEY_ADDR_INT64 = 200U;
+
 struct ScatterTilingResult {
     ge::graphStatus status = ge::GRAPH_FAILED;
     ScatterNdUpdateRegBaseTilingData tilingData{};
+    uint64_t tilingKey = 0;
+    size_t workspaceSize = 0;
 };
 
 // 构造 var/indices/updates 均连续的 tiling 上下文并执行 tiling；
@@ -184,6 +190,8 @@ static ScatterTilingResult RunScatterNdUpdateTiling(const std::vector<int64_t>& 
     auto* tilingData = reinterpret_cast<const ScatterNdUpdateRegBaseTilingData*>(
         tilingContext->GetRawTilingData()->GetData());
     result.tilingData = *tilingData;
+    result.tilingKey = tilingContext->GetTilingKey();
+    result.workspaceSize = static_cast<const size_t*>(wsSize->GetData())[0];
     return result;
 }
 } // namespace
@@ -417,5 +425,112 @@ TEST_F(ScatterNdUpdateArch35TilingTest, reports_which_updates_dimension_violates
         ASSERT_EQ(reports.size(), 1U);
         ASSERT_NE(reports.front().error_message, nullptr);
         EXPECT_NE(std::string(reports.front().error_message.get()).find(expected), std::string::npos);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// tilingKey 32/64 位地址模式分界。
+// Simt::UintDiv<uint32_t> 只保证被除数 <= INT32_MAX（内部 dividend + umulhi 为 32 位加法，
+// 被除数更大时进位丢失、商偏小），而 kernel 侧 SimtCompute / SimtComputeDimensionOne /
+// SimtComputeData 直接把全局更新下标作为被除数。因此 updateShapeSize、indiceShapeSize
+// 达到 INT32_MAX 时必须切换到 64 位模板（tilingKey=200），不能等到 UINT32_MAX。
+// ---------------------------------------------------------------------------
+
+// 行宽 65 的 int8 用例：65B < 128B 走 SIMT 非确定性模板，且 65 非 2 的幂，会触发 UintDiv 进位溢出。
+// varRows = updateRows / 2 使 indicesAxis / varInAxis = 2 < 3，避开 SimtSort 模板（其被除数为 UB 批内局部下标）。
+static ScatterTilingResult RunInt8RowSliceTiling(int64_t updateRows, int32_t deterministic)
+{
+    constexpr int64_t sliceSize = 65;
+    return RunScatterNdUpdateTiling({updateRows / 2, sliceSize}, ge::DT_INT8, {updateRows, 1}, ge::DT_INT32,
+                                    {updateRows, sliceSize}, "3510", deterministic);
+}
+
+// 精确边界：updateShapeSize = INT32_MAX-1 / INT32_MAX / INT32_MAX+1 对应 tilingKey = 100 / 200 / 200
+TEST_F(ScatterNdUpdateArch35TilingTest, TilingKeyBoundaryIsInt32MaxForUpdateShapeSize)
+{
+    const int64_t exact = INT32_MAX;
+    const struct {
+        int64_t updateRows;
+        uint64_t expectKey;
+        const char* name;
+    } cases[] = {
+        {exact - 1, TILING_KEY_ADDR_INT32, "INT32_MAX-1"},
+        {exact, TILING_KEY_ADDR_INT64, "INT32_MAX"},
+        {exact + 1, TILING_KEY_ADDR_INT64, "INT32_MAX+1"},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.name);
+        // sliceSize = 1，使 updateShapeSize 精确落在边界值上
+        auto result = RunScatterNdUpdateTiling({c.updateRows / 2}, ge::DT_INT8, {c.updateRows, 1}, ge::DT_INT32,
+                                               {c.updateRows}, "3510");
+        ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(result.tilingData.sliceSize, 1UL);
+        EXPECT_EQ(result.tilingData.isSimdNonDeterminstic, 0);
+        EXPECT_EQ(result.tilingData.isSimtWithSort, 0);
+        EXPECT_EQ(result.tilingKey, c.expectKey);
+    }
+}
+
+// 故障窗口 updateShapeSize ∈ [INT32_MAX, UINT32_MAX)：全局更新下标从 65 * 2^25 起 UintDiv 商出错，
+// 修复前该窗口因以 UINT32_MAX 为界被误判为 32 位地址模式
+TEST_F(ScatterNdUpdateArch35TilingTest, TilingKeyInt64WhenUpdateShapeSizeInsideUint32Window)
+{
+    constexpr int64_t updateRows = (int64_t{1} << 25) + 1; // updateShapeSize = 2181038145
+    auto result = RunInt8RowSliceTiling(updateRows, 0);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingData.sliceSize, 65UL);
+    EXPECT_EQ(result.tilingData.isSimdNonDeterminstic, 0);
+    EXPECT_EQ(result.tilingData.isSimtWithSort, 0);
+    EXPECT_LT(result.tilingData.outputStorageShapeSize, static_cast<uint64_t>(INT32_MAX));
+    EXPECT_EQ(result.tilingKey, TILING_KEY_ADDR_INT64);
+}
+
+// indiceShapeSize 同样以 INT32_MAX 为界：indices 元素数 2^30 -> 100，2^31 -> 200（updates 仍在 int32 范围内）
+TEST_F(ScatterNdUpdateArch35TilingTest, TilingKeyBoundaryIsInt32MaxForIndiceShapeSize)
+{
+    const int64_t below = int64_t{1} << 29; // indiceShapeSize = 2^30
+    const int64_t above = int64_t{1} << 30; // indiceShapeSize = 2^31
+    const struct {
+        int64_t updateRows;
+        uint64_t expectKey;
+    } cases[] = {
+        {below, TILING_KEY_ADDR_INT32},
+        {above, TILING_KEY_ADDR_INT64},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.updateRows);
+        auto result = RunScatterNdUpdateTiling({c.updateRows / 2, 1}, ge::DT_INT8, {c.updateRows, 2}, ge::DT_INT32,
+                                               {c.updateRows}, "3510");
+        ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(result.tilingData.indicesAxis, c.updateRows);
+        EXPECT_EQ(result.tilingData.isSimtWithSort, 0);
+        EXPECT_EQ(result.tilingKey, c.expectKey);
+    }
+}
+
+// 确定性路径的 mask/varIdx workspace 与 tilingKey 同步：64 位模板（TYPE_T=uint64_t）需按 8 字节分配，
+// 否则 ScatterNdUpdateDeterministicSimt 会越界访问 workspace
+TEST_F(ScatterNdUpdateArch35TilingTest, DeterministicWorkspaceFollowsTilingKey)
+{
+    const struct {
+        int64_t updateRows;
+        uint64_t expectKey;
+        size_t entryBytes;
+    } cases[] = {
+        {(INT32_MAX - 1) / 65, TILING_KEY_ADDR_INT32, sizeof(int32_t)}, // updateShapeSize = INT32_MAX - 3002112
+        {(int64_t{1} << 25) + 1, TILING_KEY_ADDR_INT64, sizeof(int64_t)},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.updateRows);
+        auto nonDeterministic = RunInt8RowSliceTiling(c.updateRows, 0);
+        auto deterministic = RunInt8RowSliceTiling(c.updateRows, 1);
+        ASSERT_EQ(nonDeterministic.status, ge::GRAPH_SUCCESS);
+        ASSERT_EQ(deterministic.status, ge::GRAPH_SUCCESS);
+        EXPECT_EQ(deterministic.tilingData.isDeterminstic, 1);
+        EXPECT_EQ(deterministic.tilingData.isDeterminSimt, 1); // ScatterNdUpdateDeterministicSimt
+        EXPECT_EQ(deterministic.tilingKey, c.expectKey);
+        // workspace = LibApi 基础空间 + (varStorageInAxis + indicesAxis + 1) 个 mask/varIdx 条目
+        const size_t entries = static_cast<size_t>(c.updateRows / 2 + c.updateRows + 1);
+        EXPECT_EQ(deterministic.workspaceSize - nonDeterministic.workspaceSize, entries * c.entryBytes);
     }
 }
