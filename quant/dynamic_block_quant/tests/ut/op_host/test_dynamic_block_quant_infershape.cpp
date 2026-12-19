@@ -166,3 +166,54 @@ TEST_F(DynamicBlockQuantTest, dynamic_block_quant_infershape_scale_output_missin
     }
     EXPECT_TRUE(hasEz9999);
 }
+
+TEST_F(DynamicBlockQuantTest, missing_optional_shape_attrs_use_op_def_defaults)
+{
+    ge::op::DynamicBlockQuant quant_op;
+    ge::TensorDesc xDesc;
+    ge::Shape xShape({128, 128});
+    xDesc.SetDataType(ge::DT_FLOAT16);
+    xDesc.SetShape(xShape);
+    xDesc.SetOriginShape(xShape);
+    quant_op.UpdateInputDesc("x", xDesc);
+
+    Runtime2TestParam param;
+    ASSERT_EQ(InferShapeTest(quant_op, param), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(quant_op.GetOutputDesc(0).GetShape().GetDims(), (std::vector<int64_t>{128, 128}));
+    EXPECT_EQ(quant_op.GetOutputDesc(1).GetShape().GetDims(), (std::vector<int64_t>{128, 1}));
+}
+
+TEST_F(DynamicBlockQuantTest, explicit_shape_attrs_are_read_instead_of_defaults)
+{
+    ge::op::DynamicBlockQuant quant_op;
+    ge::TensorDesc xDesc;
+    ge::Shape xShape({128, 128});
+    xDesc.SetDataType(ge::DT_FLOAT16);
+    xDesc.SetShape(xShape);
+    xDesc.SetOriginShape(xShape);
+    quant_op.UpdateInputDesc("x", xDesc);
+    quant_op.SetAttr("row_block_size", static_cast<int64_t>(2));
+    quant_op.SetAttr("col_block_size", static_cast<int64_t>(64));
+
+    Runtime2TestParam param{
+        {"min_scale", "round_mode", "dst_type", "row_block_size", "col_block_size", "dst_type_max"}};
+    ASSERT_EQ(InferShapeTest(quant_op, param), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(quant_op.GetOutputDesc(0).GetShape().GetDims(), (std::vector<int64_t>{128, 128}));
+    EXPECT_EQ(quant_op.GetOutputDesc(1).GetShape().GetDims(), (std::vector<int64_t>{64, 2}));
+}
+
+TEST_F(DynamicBlockQuantTest, missing_optional_dst_type_defaults_in_infer_data_type)
+{
+    ge::op::DynamicBlockQuant quant_op;
+    ge::TensorDesc xDesc;
+    ge::Shape xShape({128, 128});
+    xDesc.SetDataType(ge::DT_FLOAT16);
+    xDesc.SetShape(xShape);
+    xDesc.SetOriginShape(xShape);
+    quant_op.UpdateInputDesc("x", xDesc);
+
+    Runtime2TestParam param;
+    ASSERT_EQ(InferDataTypeTest(quant_op, param), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(quant_op.GetOutputDesc(0).GetDataType(), ge::DT_FLOAT8_E5M2);
+    EXPECT_EQ(quant_op.GetOutputDesc(1).GetDataType(), ge::DT_FLOAT);
+}

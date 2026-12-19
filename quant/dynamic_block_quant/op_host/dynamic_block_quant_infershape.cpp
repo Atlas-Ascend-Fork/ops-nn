@@ -36,6 +36,10 @@ constexpr int64_t UNKNOWN_DIM_VALUE = -1;
 constexpr int64_t DIGIT_ZERO = 0;
 constexpr int64_t DIGIT_ONE = 1;
 constexpr int64_t DIGIT_TWO = 2;
+// Optional attribute defaults from dynamic_block_quant_def.cpp (OpDef contract).
+constexpr int32_t BLOCK_QUANT_DEFAULT_DST_TYPE = 35;
+constexpr int32_t DEFAULT_BLOCK_SIZE_ROW = 1;
+constexpr int32_t DEFAULT_BLOCK_SIZE_COL = 128;
 
 graphStatus CheckShape(gert::InferShapeContext* context, const gert::Shape* inputXShape, gert::Shape* scaleShape,
                        gert::Shape* outputShape, const int32_t* rowBlockSize, const int32_t* colBlockSize)
@@ -130,8 +134,10 @@ graphStatus InferShapeForDynamicBlockQuant(gert::InferShapeContext* context)
                 return ge::GRAPH_FAILED);
 
     if (rowBlockSize == nullptr || colBlockSize == nullptr) {
-        OP_LOGD(context, "rowBlockSize or colBlockSize is nullptr, please check!");
-        return ge::GRAPH_FAILED;
+        rowBlockSize = rowBlockSize == nullptr ? &DEFAULT_BLOCK_SIZE_ROW : rowBlockSize;
+        colBlockSize = colBlockSize == nullptr ? &DEFAULT_BLOCK_SIZE_COL : colBlockSize;
+        OP_LOGD(context, "rowBlockSize or colBlockSize is missing; using OpDef defaults (%d, %d)",
+                DEFAULT_BLOCK_SIZE_ROW, DEFAULT_BLOCK_SIZE_COL);
     }
 
     if ((*rowBlockSize) <= 0 || (*colBlockSize) <= 0) {
@@ -152,8 +158,16 @@ graphStatus InferShapeForDynamicBlockQuant(gert::InferShapeContext* context)
 ge::graphStatus InferDataTypeForDynamicBlockQuant(gert::InferDataTypeContext* context)
 {
     OP_LOGD(context, "Begin to do InferDataTypeForDynamicBlockQuant");
-    const int32_t* dstDtype = context->GetAttrs()->GetAttrPointer<int32_t>(INDEX_ATTR_DST_TYPE);
-    ge::DataType outDtype = static_cast<ge::DataType>(*dstDtype);
+    auto attrs = context->GetAttrs();
+    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
+    const int32_t* dstDtype = attrs->GetAttrPointer<int32_t>(INDEX_ATTR_DST_TYPE);
+    int32_t dstDtypeValue = BLOCK_QUANT_DEFAULT_DST_TYPE;
+    if (dstDtype != nullptr) {
+        dstDtypeValue = *dstDtype;
+    } else {
+        OP_LOGD(context, "dst_type is missing; using OpDef default %d", BLOCK_QUANT_DEFAULT_DST_TYPE);
+    }
+    ge::DataType outDtype = static_cast<ge::DataType>(dstDtypeValue);
     context->SetOutputDataType(0, outDtype);
     context->SetOutputDataType(1, ge::DT_FLOAT);
     OP_LOGD(context, "End to do InferDataTypeForDynamicBlockQuant");
