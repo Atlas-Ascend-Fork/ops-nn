@@ -1413,167 +1413,184 @@ currently supported.
     .OUTPUT(y, TensorType({DT_FLOAT}))
     .OP_END_FACTORY_REG(CosineEmbeddingLoss)
 
-    /**
-     *@brief Forwards the value of an available tensor from input "x" to output "y".
-     *       Merge waits for at least one of the input tensors to become available.
-     *       It is usually combined with Switch to implement branching.
-     *       Merge forwards the first tensor to become available to output "y",
-     *       and sets "value_index" the index of the tensor in inputs .
+/**
+ *@brief Forwards the value of an available tensor from input "x" to output "y".
+ *       Merge waits for at least one of the input tensors to become available.
+ *       It is usually combined with Switch to implement branching.
+ *       Merge forwards the first tensor to become available to output "y",
+ *       and sets "value_index" the index of the tensor in inputs .
 
-     *@par Inputs:
-     *x: The input tensors, one of which will become available.
-     *   Must be one of the following types: float16, float32, float64, int8,
-     *   int16, int32, int64, uint8, uint16, uint32, uint64, bool . It's a dynamic input. \n
+ *@par Inputs:
+ *x: The input tensors, one of which will become available.
+ *   Must be one of the following types: float16, float32, float64, int8,
+ *   int16, int32, int64, uint8, uint16, uint32, uint64, bool . It's a dynamic input. \n
 
-     *@par Outputs:
-     *@li y: The available tensor. Has the same type as "x".
-     *@li value_index: A scalar of type int32, for the index of the chosen input
-     *                 tensor . \n
+ *@par Outputs:
+ *@li y: The available tensor. Has the same type as "x".
+ *@li value_index: A scalar of type int32, for the index of the chosen input
+ *                 tensor . \n
 
-     *@see Switch()
+ *@see Switch()
 
-     *@par Third-party framework compatibility
-     *Compatible with the TensorFlow operator Merge.
-     */
-    REG_OP(Merge)
+ *@par Third-party framework compatibility
+ *Compatible with the TensorFlow operator Merge.
+ */
+#ifndef OPS_PROTO_DEF_MERGE
+#define OPS_PROTO_DEF_MERGE
+        REG_OP(Merge)
     .DYNAMIC_INPUT(x, TensorType::ALL())
     .OUTPUT(y, TensorType::ALL())
     .OUTPUT(value_index, TensorType({DT_INT32}))
     .OP_END_FACTORY_REG(Merge)
+#endif
 
-    /**
-     *@brief Forwards the value of an available tensor from input "x" to output "y".
-     *       Merge waits for at least one of the input tensors to become available.
-     *       It is usually combined with Switch to implement branching.
-     *       Merge forwards the first tensor to become available to output "y",
-     *       and sets "value_index" the index of the tensor in inputs .
+/**
+ *@brief Forwards the value of an available tensor from input "x" to output "y".
+ *       Merge waits for at least one of the input tensors to become available.
+ *       It is usually combined with Switch to implement branching.
+ *       Merge forwards the first tensor to become available to output "y",
+ *       and sets "value_index" the index of the tensor in inputs .
 
-     *@par Inputs:
-     *x: The input tensors, one of which will become available.
-     *   Must be one of the following types: float16, float32, float64, int8,
-     *   int16, int32, int64, uint8, uint16, uint32, uint64, bool, string . It's a dynamic input. \n
+ *@par Inputs:
+ *x: The input tensors, one of which will become available.
+ *   Must be one of the following types: float16, float32, float64, int8,
+ *   int16, int32, int64, uint8, uint16, uint32, uint64, bool, string . It's a dynamic input. \n
 
-     *@par Outputs:
-     *@li y: The available tensor. Has the same type as "x".
-     *@li value_index: A scalar of type int32, for the index of the chosen input
-     *                 tensor . \n
+ *@par Outputs:
+ *@li y: The available tensor. Has the same type as "x".
+ *@li value_index: A scalar of type int32, for the index of the chosen input
+ *                 tensor . \n
 
-     *@see Switch() | Merge()
+ *@see Switch() | Merge()
 
-     *@par Third-party framework compatibility
-     *Compatible with the TensorFlow operator RefMerge.
-     */
-    REG_OP(RefMerge)
+ *@par Third-party framework compatibility
+ *Compatible with the TensorFlow operator RefMerge.
+ */
+#ifndef OPS_PROTO_DEF_REFMERGE
+#define OPS_PROTO_DEF_REFMERGE
+        REG_OP(RefMerge)
     .DYNAMIC_INPUT(x, TensorType::ALL())
     .OUTPUT(y, TensorType::ALL())
     .OUTPUT(value_index, TensorType({DT_INT32}))
     .OP_END_FACTORY_REG(RefMerge)
+#endif
 
-    /**
-     *@brief Forwards "data" to the output port determined by "pred".
-     *       If "pred" is "true", the data input is forwarded to "output_true".
-     *       Otherwise, the data is forwarded to "output_false" .
+/**
+ *@brief Forwards "data" to the output port determined by "pred".
+ *       If "pred" is "true", the data input is forwarded to "output_true".
+ *       Otherwise, the data is forwarded to "output_false" .
 
-     *@par Inputs:
-     *@li data: The tensor to be forwarded.
-     *          Must be one of the following types: float16, float32, float64,
-     *          int8, int16, int32, int64, uint8, uint16, uint32, uint64, bool, string.
-     *@li pred: A boolean scalar. The output port that will receive data . \n
+ *@par Inputs:
+ *@li data: The tensor to be forwarded.
+ *          Must be one of the following types: float16, float32, float64,
+ *          int8, int16, int32, int64, uint8, uint16, uint32, uint64, bool, string.
+ *@li pred: A boolean scalar. The output port that will receive data . \n
 
-     *@par Outputs:
-     *@li output_false: If "pred" is "false", data will be forwarded to this output.
-     *                  Has the same type as "data".
-     *@li output_true: If "pred" is "true", data will be forwarded to this output.
-     *                 Has the same type as "data" . \n
+ *@par Outputs:
+ *@li output_false: If "pred" is "false", data will be forwarded to this output.
+ *                  Has the same type as "data".
+ *@li output_true: If "pred" is "true", data will be forwarded to this output.
+ *                 Has the same type as "data" . \n
 
-     *@see Merge()
+ *@see Merge()
 
-     *@par Third-party framework compatibility
-     *Compatible with the TensorFlow operator Switch.
-     */
-    REG_OP(Switch)
+ *@par Third-party framework compatibility
+ *Compatible with the TensorFlow operator Switch.
+ */
+#ifndef OPS_PROTO_DEF_SWITCH
+#define OPS_PROTO_DEF_SWITCH
+        REG_OP(Switch)
     .INPUT(data, TensorType::ALL())
     .INPUT(pred, TensorType({DT_BOOL}))
     .OUTPUT(output_false, TensorType::ALL())
     .OUTPUT(output_true, TensorType::ALL())
     .OP_END_FACTORY_REG(Switch)
+#endif
 
-    /**
-     *@brief Forwards "data" to the output port determined by "pred".
-     *       If "pred" is "true", the data input is forwarded to "output_true".
-     *       Otherwise, the data is forwarded to "output_false" .
+/**
+ *@brief Forwards "data" to the output port determined by "pred".
+ *       If "pred" is "true", the data input is forwarded to "output_true".
+ *       Otherwise, the data is forwarded to "output_false" .
 
-     *@par Inputs:
-     *@li data: The ref tensor to be forwarded.
-     *          Must be one of the following types: float16, float32, float64,
-     *          int8, int16, int32, int64, uint8, uint16, uint32, uint64, bool, string.
-     *@li pred: A boolean scalar. The output port that will receive data . \n
+ *@par Inputs:
+ *@li data: The ref tensor to be forwarded.
+ *          Must be one of the following types: float16, float32, float64,
+ *          int8, int16, int32, int64, uint8, uint16, uint32, uint64, bool, string.
+ *@li pred: A boolean scalar. The output port that will receive data . \n
 
-     *@par Outputs:
-     *@li output_false: If "pred" is "false", data will be forwarded to this output.
-     *                  Has the same type as "data".
-     *@li output_true: If "pred" is "true", data will be forwarded to this output.
-     *                 Has the same type as "data" . \n
+ *@par Outputs:
+ *@li output_false: If "pred" is "false", data will be forwarded to this output.
+ *                  Has the same type as "data".
+ *@li output_true: If "pred" is "true", data will be forwarded to this output.
+ *                 Has the same type as "data" . \n
 
-     *@see Merge() | Switch()
+ *@see Merge() | Switch()
 
-     *@par Third-party framework compatibility
-     *Compatible with the TensorFlow operator RefSwitch.
-     */
-    REG_OP(RefSwitch)
+ *@par Third-party framework compatibility
+ *Compatible with the TensorFlow operator RefSwitch.
+ */
+#ifndef OPS_PROTO_DEF_REFSWITCH
+#define OPS_PROTO_DEF_REFSWITCH
+        REG_OP(RefSwitch)
     .INPUT(data, TensorType::ALL())
     .INPUT(pred, TensorType({DT_BOOL}))
     .OUTPUT(output_false, TensorType::ALL())
     .OUTPUT(output_true, TensorType::ALL())
     .OP_END_FACTORY_REG(RefSwitch)
+#endif
 
-    /**
-     *@brief Forwards "data" to the output port determined by "pred_value" .
+/**
+ *@brief Forwards "data" to the output port determined by "pred_value" .
 
-     *@par Inputs:
-     *@li data: The tensor to be forwarded.
-     *          Must be one of the following types: float16, float32, float64,
-     *          int8, int16, int32, int64, uint8, uint16, uint32, uint64, bool.
-     *@li pred_value: An int64 tensor which determines the output port that will receive data . \n
+ *@par Inputs:
+ *@li data: The tensor to be forwarded.
+ *          Must be one of the following types: float16, float32, float64,
+ *          int8, int16, int32, int64, uint8, uint16, uint32, uint64, bool.
+ *@li pred_value: An int64 tensor which determines the output port that will receive data . \n
 
-     *@par Outputs:
-     *output: The output tensors, one of which will become available.
-     *        Has the same type as "data". It's a dynamic output.
-     */
-    REG_OP(SwitchN)
+ *@par Outputs:
+ *output: The output tensors, one of which will become available.
+ *        Has the same type as "data". It's a dynamic output.
+ */
+#ifndef OPS_PROTO_DEF_SWITCHN
+#define OPS_PROTO_DEF_SWITCHN
+        REG_OP(SwitchN)
     .INPUT(data, TensorType({DT_FLOAT16, DT_FLOAT, DT_DOUBLE, DT_INT8, DT_INT16, DT_INT32, DT_INT64, DT_UINT8,
                              DT_UINT16, DT_UINT32, DT_UINT64, DT_BOOL}))
     .INPUT(pred_value, TensorType({DT_INT64}))
     .DYNAMIC_OUTPUT(output, TensorType({DT_FLOAT16, DT_FLOAT, DT_DOUBLE, DT_INT8, DT_INT16, DT_INT32, DT_INT64,
                                         DT_UINT8, DT_UINT16, DT_UINT32, DT_UINT64, DT_BOOL}))
     .OP_END_FACTORY_REG(SwitchN)
+#endif
 
-    /**
-     *@brief Creates or finds a child frame, and makes "x" available to the child
-     *       frame. This op is used together with Exit to create loops in the graph.
-     *       The Executor uses the unique "frame_name" to identify frames.
-     *       If "is_constant" is "true", output "y" is a constant in the child
-     *       frame; otherwise it may be changed in the child frame .
+/**
+ *@brief Creates or finds a child frame, and makes "x" available to the child
+ *       frame. This op is used together with Exit to create loops in the graph.
+ *       The Executor uses the unique "frame_name" to identify frames.
+ *       If "is_constant" is "true", output "y" is a constant in the child
+ *       frame; otherwise it may be changed in the child frame .
 
-     *@par Inputs:
-     *x: The tensor to be made available to the child frame.
-     *   Must be one of the following types: float16, float32, float64, int8,
-     *   int16, int32, int64, uint8, uint16, uint32, uint64, bool . \n
+ *@par Inputs:
+ *x: The tensor to be made available to the child frame.
+ *   Must be one of the following types: float16, float32, float64, int8,
+ *   int16, int32, int64, uint8, uint16, uint32, uint64, bool . \n
 
-     *@par Attributes:
-     *@li frame_name: A required string. The name of the child frame.
-     *@li is_constant: A required bool. If true, the output is constant in
-     *                 the child frame . \n
+ *@par Attributes:
+ *@li frame_name: A required string. The name of the child frame.
+ *@li is_constant: A required bool. If true, the output is constant in
+ *                 the child frame . \n
 
-     *@par Outputs:
-     *y: A Tensor. Has the same type as "x" . \n
+ *@par Outputs:
+ *y: A Tensor. Has the same type as "x" . \n
 
-     *@see Exit()
+ *@see Exit()
 
-     *@par Third-party framework compatibility
-     *Compatible with the TensorFlow operator Enter.
-     */
-    REG_OP(Enter)
+ *@par Third-party framework compatibility
+ *Compatible with the TensorFlow operator Enter.
+ */
+#ifndef OPS_PROTO_DEF_ENTER
+#define OPS_PROTO_DEF_ENTER
+        REG_OP(Enter)
     .INPUT(x, TensorType({DT_FLOAT16, DT_FLOAT, DT_DOUBLE, DT_INT8, DT_INT16, DT_INT32, DT_INT64, DT_UINT8, DT_UINT16,
                           DT_UINT32, DT_UINT64, DT_BOOL}))
     .OUTPUT(y, TensorType({DT_FLOAT16, DT_FLOAT, DT_DOUBLE, DT_INT8, DT_INT16, DT_INT32, DT_INT64, DT_UINT8, DT_UINT16,
@@ -1581,27 +1598,31 @@ currently supported.
     .REQUIRED_ATTR(frame_name, String)
     .REQUIRED_ATTR(is_constant, Bool)
     .OP_END_FACTORY_REG(Enter)
+#endif
 
-    /**
-     *@brief Makes the input available to the next iteration .
+/**
+ *@brief Makes the input available to the next iteration .
 
-     *@par Inputs:
-     *x: The tensor to be made available to the next iteration.
-     *   Must be one of the following types: float16, float32, float64, int8,
-     *   int16, int32, int64, uint8, uint16, uint32, uint64, bool . \n
+ *@par Inputs:
+ *x: The tensor to be made available to the next iteration.
+ *   Must be one of the following types: float16, float32, float64, int8,
+ *   int16, int32, int64, uint8, uint16, uint32, uint64, bool . \n
 
-     *@par Outputs:
-     *y: A Tensor. Has the same type as "x" . \n
+ *@par Outputs:
+ *y: A Tensor. Has the same type as "x" . \n
 
-     *@par Third-party framework compatibility
-     *Compatible with the TensorFlow operator NextIteration.
-     */
-    REG_OP(NextIteration)
+ *@par Third-party framework compatibility
+ *Compatible with the TensorFlow operator NextIteration.
+ */
+#ifndef OPS_PROTO_DEF_NEXTITERATION
+#define OPS_PROTO_DEF_NEXTITERATION
+        REG_OP(NextIteration)
     .INPUT(x, TensorType({DT_FLOAT16, DT_FLOAT, DT_DOUBLE, DT_INT8, DT_INT16, DT_INT32, DT_INT64, DT_UINT8, DT_UINT16,
                           DT_UINT32, DT_UINT64, DT_BOOL}))
     .OUTPUT(y, TensorType({DT_FLOAT16, DT_FLOAT, DT_DOUBLE, DT_INT8, DT_INT16, DT_INT32, DT_INT64, DT_UINT8, DT_UINT16,
                            DT_UINT32, DT_UINT64, DT_BOOL}))
     .OP_END_FACTORY_REG(NextIteration)
+#endif
 
     /**
     * @brief Computes LpNormReduce.
@@ -2191,25 +2212,28 @@ currently supported.
     .ATTR(out_idx, Type, DT_INT32)
     .OP_END_FACTORY_REG(Unique)
 
-    /**
-    *@brief Gather selected dims of input which returns the shape of tensor shape after gathershapes.\n
+/**
+*@brief Gather selected dims of input which returns the shape of tensor shape after gathershapes.\n
 
-    *@par Inputs:
-    *x: A list of input tensors. All data types are supported. It's a dynamic input. \n
+*@par Inputs:
+*x: A list of input tensors. All data types are supported. It's a dynamic input. \n
 
-    *@par Attributes:
-    *@li axes: An 2-D list of int32 or int64 required. Select some dims of input.
-    *@li dtype: An optional int32, which indicates the data type of output. Defaults to DT_INT32. \n
+*@par Attributes:
+*@li axes: An 2-D list of int32 or int64 required. Select some dims of input.
+*@li dtype: An optional int32, which indicates the data type of output. Defaults to DT_INT32. \n
 
-    *@par Outputs:
-    *shape: The shape of tensor shape after gathershapes. Must be one of the following types: int32、int64. \n
-    */
-    REG_OP(GatherShapes)
+*@par Outputs:
+*shape: The shape of tensor shape after gathershapes. Must be one of the following types: int32、int64. \n
+*/
+#ifndef OPS_PROTO_DEF_GATHERSHAPES
+#define OPS_PROTO_DEF_GATHERSHAPES
+        REG_OP(GatherShapes)
     .DYNAMIC_INPUT(x, TensorType::ALL())
     .OUTPUT(shape, TensorType({DT_INT32, DT_INT64}))
     .REQUIRED_ATTR(axes, ListListInt)
     .ATTR(dtype, Int, DT_INT32)
     .OP_END_FACTORY_REG(GatherShapes)
+#endif
 
     /**
     *@brief Computes the inverse of one or more square invertible matrices or
