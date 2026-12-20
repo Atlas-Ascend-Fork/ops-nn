@@ -9,6 +9,7 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
+import os
 import sys
 import numpy as np
 import ml_dtypes
@@ -29,6 +30,18 @@ def compare_data(tiling_key="301"):
     print("===============compare data start==============")
     output_dx = np.fromfile("output_dx.bin", d_type)
     output_golden = np.fromfile("output_golden.bin", d_type)
+
+    if (
+        not output_golden.size
+        or output_dx.shape != output_golden.shape
+        or output_dx.nbytes != os.path.getsize("output_dx.bin")
+        or output_golden.nbytes != os.path.getsize("output_golden.bin")
+    ):
+        print("Expected complete, non-empty gradient files of the same size")
+        return False
+    if not np.all(np.isfinite(output_dx)) or not np.all(np.isfinite(output_golden)):
+        print("Non-finite gradient in output or golden data")
+        return False
 
     diff_count = 0
     for j in range(len(output_golden)):

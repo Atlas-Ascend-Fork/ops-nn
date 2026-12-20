@@ -464,13 +464,13 @@ __aicore__ inline void GeGluGradV2Base<T, IS_ERF>::CopyInXPerf(const int64_t& gm
     SetFlag<HardEvent::MTE2_V>(eventID2);
     WaitFlag<HardEvent::MTE2_V>(eventID2);
 
-#if defined(ORIG_DTYPE_DY) && ORIG_DTYPE_DY != DT_FLOAT
-    SplitXLeftAndRight(ubX1.template ReinterpretCast<half>(), ubX2.template ReinterpretCast<half>(),
-                       t0.template ReinterpretCast<half>(), nBatch);
-#else
-    SplitXLeftAndRight(ubX1.template ReinterpretCast<float>(), ubX2.template ReinterpretCast<float>(),
-                       t0.template ReinterpretCast<float>(), nBatch);
-#endif
+    if constexpr (sizeof(T) == sizeof(half)) {
+        SplitXLeftAndRight(ubX1.template ReinterpretCast<half>(), ubX2.template ReinterpretCast<half>(),
+                           t0.template ReinterpretCast<half>(), nBatch);
+    } else {
+        SplitXLeftAndRight(ubX1.template ReinterpretCast<float>(), ubX2.template ReinterpretCast<float>(),
+                           t0.template ReinterpretCast<float>(), nBatch);
+    }
 
     inQueueX1.EnQue(ubX1);
     inQueueX2.EnQue(ubX2);
@@ -625,13 +625,13 @@ __aicore__ inline void GeGluGradV2Base<T, IS_ERF>::CopyOutDXPerf(const int64_t& 
     LocalTensor<T> t0 = GetTempBuf<T>(0);
     int32_t nBatch = CeilDiv(dataCount / (2 * valueM), TPS_REPEAT_SIZE / dtypeSize);
 
-#if defined(ORIG_DTYPE_DY) && ORIG_DTYPE_DY != DT_FLOAT
-    ConcatDXLeftAndRight(t0.template ReinterpretCast<half>(), ubDX1.template ReinterpretCast<half>(),
-                         ubDX2.template ReinterpretCast<half>(), nBatch);
-#else
-    ConcatDXLeftAndRight(t0.template ReinterpretCast<float>(), ubDX1.template ReinterpretCast<float>(),
-                         ubDX2.template ReinterpretCast<float>(), nBatch);
-#endif
+    if constexpr (sizeof(T) == sizeof(half)) {
+        ConcatDXLeftAndRight(t0.template ReinterpretCast<half>(), ubDX1.template ReinterpretCast<half>(),
+                             ubDX2.template ReinterpretCast<half>(), nBatch);
+    } else {
+        ConcatDXLeftAndRight(t0.template ReinterpretCast<float>(), ubDX1.template ReinterpretCast<float>(),
+                             ubDX2.template ReinterpretCast<float>(), nBatch);
+    }
 
     event_t eventID1 = static_cast<event_t>(pipe.FetchEventID(HardEvent::V_MTE3));
     SetFlag<HardEvent::V_MTE3>(eventID1);
