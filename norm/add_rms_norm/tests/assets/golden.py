@@ -31,6 +31,12 @@ __spec__ = {
 }
 
 
+def _is_910b_or_93(short_soc_version):
+    """A2/A3（Ascend910B / Ascend910_93）判定：归一化后按前缀匹配。"""
+    soc = str(short_soc_version or "").lower().replace("_", "")
+    return soc.startswith(("ascend910b", "ascend91093"))
+
+
 def add_rms_norm_golden(
     x1,
     x2,
@@ -68,7 +74,7 @@ def add_rms_norm_golden(
     # 保留主线已有的 SoC 分支：A2/A3 使用 v1 的中间舍入，950 使用 v2。
     post_action = kwargs.get("_post_action")
     short_soc_version = kwargs.get("short_soc_version")
-    if short_soc_version in ["Ascend910B", "Ascend910_93"]:
+    if _is_910b_or_93(short_soc_version):
         y_tensor, var_tensor, x_tensor, y_fp32_tensor = add_rms_golden_v1(
             x1_tensor, x2_tensor, gamma_tensor, epsilon, post_action
         )
@@ -145,33 +151,58 @@ def add_rms_golden_v2(x1, x2, gamma, eps, post_action):
     import torch
 
     # 950 普通模式：FP16/BF16/FP32 输入均在 FP32 中计算。
-    # TTK Promote 可能传入 FP64，必须保留，不能降回 FP32 破坏高精度参考。
+    # TTK Promote 可能传入 FP64，常规行保留 FP64 高精度真值；
+    # 对 FP32 语义下残差含 Inf、分母（均方值 + epsilon）溢出为 Inf 或下溢为 0 的归约行，
+    # 按文档约束与 FP32 语义回落（溢出：rstd=0、y=0/NaN；下溢：rstd=Inf、y=Inf/NaN）。
     # Cast 模式仍沿用原有 FP32 语义。
     calc_dtype = (
         torch.float64
         if post_action != "cast" and torch.float64 in (x1.dtype, x2.dtype, gamma.dtype)
         else torch.float32
     )
+    # 按接口文档说明，epsilon 实际以 float32 精度承载（极小值下溢为 0）。
+    with np.errstate(over="ignore", under="ignore"):
+        eps_val = float(np.float32(eps))
     # x1+x2 的中间结果不提前转回低精度；归一化使用未舍入的残差和。
     x = x1.type(calc_dtype) + x2.type(calc_dtype)
+    outer_shape = x.shape[: len(x.shape) - len(gamma.shape)]
+    rstd_shape = (*outer_shape, *([1] * len(gamma.shape)))
     # 归约范围为 gamma 覆盖的末尾各维，支持多维 gamma 和空 Tensor。
     # 外部维度含 0 时避免使用 -1；归约维为空时 mean 自然产生 NaN rstd。
-    if 0 in x.shape[: len(x.shape) - len(gamma.shape)]:  # A 轴存在 0
-        x_1 = x.reshape((*x.shape[: len(x.shape) - len(gamma.shape)], 0))
+    if 0 in outer_shape:  # A 轴存在 0
+        x_1 = x.reshape((*outer_shape, 0))
     else:
-        x_1 = x.reshape((*x.shape[: len(x.shape) - len(gamma.shape)], -1))
-    rstd = torch.rsqrt(
-        x_1.pow(2)
-        .mean(-1, keepdim=True)
-        .reshape(
-            (*x.shape[: len(x.shape) - len(gamma.shape)], *([1] * len(gamma.shape)))
-        )
-        + eps
-    )
+        x_1 = x.reshape((*outer_shape, -1))
+    rstd = torch.rsqrt(x_1.pow(2).mean(-1, keepdim=True).reshape(rstd_shape) + eps_val)
     # 按公式先乘 rstd，再乘 gamma，避免 x*gamma 提前溢出。
     tmpX = x * rstd
 
     y_fp32 = tmpX * gamma.type(calc_dtype)
+
+    if calc_dtype == torch.float64 and x.numel() > 0:
+        # AddRmsNorm 仅支持 FP16/BF16/FP32，FP64 输入来自 TTK Promote。
+        # 直接在 FP32 下做残差加法与分母求值，避免 FP64 加法后二次舍入，
+        # 并覆盖残差 Inf、var_f32 + eps_val 溢出为 Inf 以及分母下溢为 0 的行；
+        # 其余常规行不受影响，保留 FP64 高精度真值。
+        x_f32 = x1.to(torch.float32) + x2.to(torch.float32)
+        x_f32_1 = x_f32.reshape((*outer_shape, -1))
+        var_f32 = x_f32_1.pow(2).mean(-1, keepdim=True).reshape(rstd_shape)
+        denom_f32 = var_f32 + eps_val
+        x_inf = torch.isinf(x_f32)
+        row_has_x_inf = (
+            x_inf.reshape((*outer_shape, -1))
+            .any(dim=-1, keepdim=True)
+            .reshape(rstd_shape)
+        )
+        row_f32_fallback = torch.isinf(denom_f32) | (denom_f32 == 0) | row_has_x_inf
+        if row_f32_fallback.any():
+            rstd_f32 = torch.rsqrt(denom_f32)
+            y_f32 = (x_f32 * rstd_f32) * gamma.to(torch.float32)
+            rstd = torch.where(row_f32_fallback, rstd_f32.to(calc_dtype), rstd)
+            y_fp32 = torch.where(row_f32_fallback, y_f32.to(calc_dtype), y_fp32)
+        if x_inf.any():
+            x = torch.where(x_inf, x_f32.to(calc_dtype), x)
+
     # 只在输出阶段恢复 y/x 的输入 dtype；rstd 保留计算精度。
     # y_fp32 这个历史名称也用于 Cast 复用；普通 Promote 模式下它可为 FP64。
     y = y_fp32.type(x1.dtype)
@@ -185,10 +216,7 @@ def aclnn_add_rms_norm_golden(
     """ACLNN and Torch reference using the existing SoC-specific math."""
     # ACLNN 的可选输出占位参数不参与计算；Torch 直接复用此入口。
     # 两条通路都接收 Torch Tensor，因此无需 Kernel 入口的 NumPy 转换。
-    short_soc_version = (
-        str(kwargs.get("short_soc_version", "")).lower().replace("_", "")
-    )
-    if short_soc_version in ("ascend910b", "ascend91093"):
+    if _is_910b_or_93(kwargs.get("short_soc_version")):
         y, rstd, x, _ = add_rms_golden_v1(x1, x2, gamma, epsilon, None)
     else:
         y, rstd, x, _ = add_rms_golden_v2(x1, x2, gamma, epsilon, None)
