@@ -48,6 +48,9 @@ constexpr uint32_t SIZE_HALF = 2;
 constexpr uint32_t SIZE_OF_UB = 196608;
 constexpr size_t DEST_MAX = 100;
 constexpr size_t MAX_LEN_SIMPLIFIED_KEY = 256;
+constexpr int64_t AXIS_DEFAULT = -1;
+constexpr float EPSILON_DEFAULT = 1e-6f;
+constexpr bool DIV_MODE_DEFAULT = true;
 
 uint32_t optionalUbNum_0 = 0;
 // BF16 形态标志（scales1/scales2/zeroPoints1/zeroPoints2 任一为 BF16），用于 SingleN UB 尾部预留（issue #10333）
@@ -89,14 +92,18 @@ static uint32_t CalcTilingKeyWithOptionalInput(gert::TilingContext* context)
     uint32_t out2Key = 0;
     uint32_t out3Key = 0;
     uint32_t quantTypeKey = 0;
-    int64_t mode = static_cast<int64_t>(-1);
+    int64_t mode = AXIS_DEFAULT;
     if (context->GetOptionalInputDesc(BIAS_INDEX) != nullptr) {
         biasKey = 1U;
     }
     auto attrs = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
-    if (attrs != nullptr) {
-        mode = *attrs->GetInt(0);
+    const int64_t* axisAttr = attrs->GetInt(0);
+    if (axisAttr == nullptr) {
+        OP_LOGD(context, "axis attr is unset; use op-def default %ld", AXIS_DEFAULT);
+        mode = AXIS_DEFAULT;
+    } else {
+        mode = *axisAttr;
     }
     if (mode == 0) {
         out2Key = 1U;
@@ -162,14 +169,20 @@ ge::graphStatus GetOpDescInfo(gert::TilingContext* context, uint32_t& numCol, ui
     const gert::Shape gammaShape = context->GetInputShape(INPUT_IDX_GAMMA)->GetStorageShape();
     auto attrs = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
-    float epsilon = 1e-6f;
-    bool divMode = true;
+    float epsilon = EPSILON_DEFAULT;
+    bool divMode = DIV_MODE_DEFAULT;
     const float* epsilonPtr = attrs->GetFloat(1);
     const bool* divModePtr = attrs->GetBool(2);
-    OP_CHECK_IF((epsilonPtr == nullptr), OP_LOGE(context, "Error: epsilonPtr is nullptr."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF((divModePtr == nullptr), OP_LOGE(context, "Error: divModePtr is nullptr."), return ge::GRAPH_FAILED);
-    epsilon = *epsilonPtr;
-    divMode = *divModePtr;
+    if (epsilonPtr == nullptr) {
+        OP_LOGD(context, "epsilon attr is unset; use op-def default %g", EPSILON_DEFAULT);
+    } else {
+        epsilon = *epsilonPtr;
+    }
+    if (divModePtr == nullptr) {
+        OP_LOGD(context, "div_mode attr is unset; use op-def default %s", DIV_MODE_DEFAULT ? "true" : "false");
+    } else {
+        divMode = *divModePtr;
+    }
 
     uint64_t numColTmp = static_cast<uint64_t>(gammaShape.GetShapeSize());
     size_t xDimNum = xShape.GetDimNum();
