@@ -146,6 +146,16 @@ English | [简体中文](./README.md)
 
 None
 
+## Numerical Precision Notes
+
+- **Computation order consistent with TensorFlow**: In float32, the computation order of this operator is consistent with that of TensorFlow `ResourceApplyAdaMax`: the first moment $m$ is computed in the incremental form $m_{t-1} + (g_t - m_{t-1}) \cdot (1 - \beta_1)$, in which the multiply-add is performed with a single rounding; the multiply-subtract in the `var` update is likewise performed with a single rounding. When $\beta_1^t$ is greater than 0.5, the float32 results are bit-wise identical to those of TensorFlow. When $\beta_1^t$ is not greater than 0.5, the learning-rate adjustment coefficient $lr / (1 - \beta_1^t)$ is computed slightly differently from TensorFlow (this operator divides exactly and rounds once, whereas TensorFlow divides in float32), so the `var` output may differ slightly (the difference comes from the rounding of this coefficient and is amplified when the update term of `var` cancels out its previous value). In addition, some TensorFlow builds flush subnormal numbers to zero, so subnormal outputs may differ from those of TensorFlow.
+
+- **Relative error when the `var` output is close to 0**: When the update term of `var` nearly cancels out its previous value so that the `var` output is close to 0, the rounding error is amplified and the relative error is naturally large. This is an inherent property of the formula in float32, and TensorFlow behaves in the same way.
+
+- **Precision characteristics when $\beta_1$ is small**: When $\beta_1$ takes a small value (for example, 0 or close to 0), the deviation of the incremental form from the high-precision result is larger than that of the direct weighted form $\beta_1 \cdot m_{t-1} + (1 - \beta_1) \cdot g_t$ (for example, when $\beta_1 = 0$ the weighted form yields exactly $g_t$, whereas the incremental form has to round $g_t - m_{t-1}$ first). This operator keeps the incremental form to stay consistent with TensorFlow, so its precision characteristics for such values are the same as those of TensorFlow. This is a known characteristic.
+
+- **Computation of float16 inputs**: float16 inputs are first promoted to float32 for computation, and the results are converted back to float16 after the computation.
+
 ## Invocation Description
 
 | Invocation method | Invocation sample | Description |
