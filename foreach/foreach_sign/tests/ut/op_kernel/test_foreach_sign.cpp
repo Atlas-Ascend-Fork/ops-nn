@@ -38,7 +38,7 @@ TEST_F(foreach_sign_test, test_case_float_1)
     system("cp -rf "
            "../../../../foreach/foreach_sign/tests/ut/op_kernel/sign_data ./");
     system("chmod -R 755 ./sign_data/");
-    system("cd ./sign_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 'float32'");
+    ASSERT_EQ(std::system("cd ./sign_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 'float32'"), 0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     uint32_t blockDim = 4;
     size_t sysWorkspaceSize = 16 * 1024 * 1024;
@@ -62,7 +62,7 @@ TEST_F(foreach_sign_test, test_case_float_1)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./sign_data/ && python3 compare_data.py");
+    ASSERT_EQ(std::system("cd ./sign_data/ && python3 compare_data.py"), 0);
 }
 
 TEST_F(foreach_sign_test, test_case_float16_2)
@@ -71,7 +71,7 @@ TEST_F(foreach_sign_test, test_case_float16_2)
     system("cp -rf "
            "../../../../foreach/foreach_sign/tests/ut/op_kernel/sign_data ./");
     system("chmod -R 755 ./sign_data/");
-    system("cd ./sign_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 'float16'");
+    ASSERT_EQ(std::system("cd ./sign_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 'float16'"), 0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     uint32_t blockDim = 4;
     size_t sysWorkspaceSize = 16 * 1024 * 1024;
@@ -95,7 +95,7 @@ TEST_F(foreach_sign_test, test_case_float16_2)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./sign_data/ && python3 compare_data.py");
+    ASSERT_EQ(std::system("cd ./sign_data/ && python3 compare_data.py"), 0);
 }
 
 TEST_F(foreach_sign_test, test_case_int_3)
@@ -104,7 +104,7 @@ TEST_F(foreach_sign_test, test_case_int_3)
     system("cp -rf "
            "../../../../foreach/foreach_sign/tests/ut/op_kernel/sign_data ./");
     system("chmod -R 755 ./sign_data/");
-    system("cd ./sign_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 'int32'");
+    ASSERT_EQ(std::system("cd ./sign_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 'int32'"), 0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     uint32_t blockDim = 4;
     size_t sysWorkspaceSize = 16 * 1024 * 1024;
@@ -128,7 +128,7 @@ TEST_F(foreach_sign_test, test_case_int_3)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./sign_data/ && python3 compare_data.py");
+    ASSERT_EQ(std::system("cd ./sign_data/ && python3 compare_data.py"), 0);
 }
 
 TEST_F(foreach_sign_test, test_case_bfloat16_4)
@@ -137,7 +137,8 @@ TEST_F(foreach_sign_test, test_case_bfloat16_4)
     system("cp -rf "
            "../../../../foreach/foreach_sign/tests/ut/op_kernel/sign_data ./");
     system("chmod -R 755 ./sign_data/");
-    system("cd ./sign_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 'bfloat16_t'");
+    ASSERT_EQ(std::system("cd ./sign_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 'bfloat16_t'"),
+              0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     uint32_t blockDim = 4;
     size_t sysWorkspaceSize = 16 * 1024 * 1024;
@@ -161,7 +162,7 @@ TEST_F(foreach_sign_test, test_case_bfloat16_4)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./sign_data/ && python3 compare_data.py");
+    ASSERT_EQ(std::system("cd ./sign_data/ && python3 compare_data.py"), 0);
 }
 
 TEST_F(foreach_sign_test, test_case_int8_5)
@@ -170,7 +171,7 @@ TEST_F(foreach_sign_test, test_case_int8_5)
     system("cp -rf "
            "../../../../foreach/foreach_sign/tests/ut/op_kernel/sign_data ./");
     system("chmod -R 755 ./sign_data/");
-    system("cd ./sign_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 'int8'");
+    ASSERT_EQ(std::system("cd ./sign_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 'int8'"), 0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     uint32_t blockDim = 4;
     size_t sysWorkspaceSize = 16 * 1024 * 1024;
@@ -194,7 +195,7 @@ TEST_F(foreach_sign_test, test_case_int8_5)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./sign_data/ && python3 compare_data.py");
+    ASSERT_EQ(std::system("cd ./sign_data/ && python3 compare_data.py"), 0);
 }
 
 TEST_F(foreach_sign_test, test_case_int64_6)
@@ -203,7 +204,7 @@ TEST_F(foreach_sign_test, test_case_int64_6)
     system("cp -rf "
            "../../../../foreach/foreach_sign/tests/ut/op_kernel/sign_data ./");
     system("chmod -R 755 ./sign_data/");
-    system("cd ./sign_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 'int64'");
+    ASSERT_EQ(std::system("cd ./sign_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 'int64'"), 0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     uint32_t blockDim = 4;
     size_t sysWorkspaceSize = 16 * 1024 * 1024;
@@ -227,5 +228,5 @@ TEST_F(foreach_sign_test, test_case_int64_6)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./sign_data/ && python3 compare_data.py");
+    ASSERT_EQ(std::system("cd ./sign_data/ && python3 compare_data.py"), 0);
 }

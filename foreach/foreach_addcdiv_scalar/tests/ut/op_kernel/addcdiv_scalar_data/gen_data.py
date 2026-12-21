@@ -73,9 +73,12 @@ def gen_data_and_golden(
             x_numel = int(np.prod(shape))
             tmp_out_init = np.full((out_numel,), TAIL_MARKER, dtype=np_type)
             tmp_golden = np.full((out_numel,), TAIL_MARKER, dtype=np_type)
+            flat_input = tmp_input.reshape(-1)
+            flat_tensor1 = tmp_tensor1.reshape(-1)
+            flat_tensor2 = tmp_tensor2.reshape(-1)
             for i in range(x_numel):
                 tmp_golden[i] = (
-                    tmp_input[i] + tmp_tensor1[i] / tmp_tensor2[i] * scalars[index]
+                    flat_input[i] + flat_tensor1[i] / flat_tensor2[i] * scalars[index]
                 )
 
         tmp_golden = tmp_golden.astype(np_type)

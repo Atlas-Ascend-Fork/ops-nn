@@ -38,7 +38,11 @@ def gen_data_and_golden(shape_str, d_type="float32"):
     }
     np_type = d_type_dict[d_type]
     shape_list = parse_str_to_shape_list(shape_str)
-    for pattern in ("*_input_t_foreach_sign_*.bin", "*_golden_t_foreach_sign_*.bin"):
+    for pattern in (
+        "*_input_t_foreach_sign_*.bin",
+        "*_golden_t_foreach_sign_*.bin",
+        "*_output_t_foreach_sign_*.bin",
+    ):
         for output_path in Path.cwd().glob(pattern):
             if output_path.is_file():
                 output_path.unlink()

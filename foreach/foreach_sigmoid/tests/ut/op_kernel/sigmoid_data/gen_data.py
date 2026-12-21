@@ -69,12 +69,18 @@ def gen_data_and_golden(shape_str, d_type="float32"):
     for index, shape in enumerate(shape_list):
         tmp_input = np.random.rand(*shape)
         tmp_input = tmp_input.astype(np_type)
-        tmp_golden = golden_sigmoid(tmp_input, np_type).astype(np_type)
+        tmp_golden = golden_sigmoid(tmp_input, np_type)
 
         tmp_input.astype(np_type).tofile(f"{d_type}_input_t_foreach_sigmoid{index}.bin")
-        tmp_golden.astype(np_type).tofile(
-            f"{d_type}_golden_t_foreach_sigmoid{index}.bin"
-        )
+        if d_type == "bfloat16_t":
+            # golden_sigmoid 对 bf16 返回 uint16 载体，必须直接落盘，不能再 astype(np_type)
+            tmp_golden.astype(np.uint16).tofile(
+                f"{d_type}_golden_t_foreach_sigmoid{index}.bin"
+            )
+        else:
+            tmp_golden.astype(np_type).tofile(
+                f"{d_type}_golden_t_foreach_sigmoid{index}.bin"
+            )
 
 
 if __name__ == "__main__":

@@ -37,9 +37,21 @@ def gen_data_and_golden(shape_str, d_type="float32"):
     shape_list = parse_str_to_shape_list(shape_str)
     for index, shape in enumerate(shape_list):
         tmp_input = np.random.rand(*shape) * 2 - 1
-        tmp_golden = np.log((tmp_input + 1).astype(np_type))
+        # golden 口径与原实现保持一致：1+x 落 dtype 后再 log（kernel 侧就是 Adds(+1) + Log）
+        # 仅修正两点：① 基于落盘的 dtype 输入计算（原实现用未舍入的 float64 输入）
+        #             ② 裁剪到定义域内（x=-1 时 Log(0) 会饱和为 dtype 最小值而非 -inf）
+        x = tmp_input.astype(np_type)
+        x = np.maximum(x, np_type(-0.99))
+        if d_type == "bfloat16_t":
+            # bf16 走框架 cast 路径（Cast→fp32 → Adds(+1) → Log → Cast 回），golden 需用 fp32 中间
+            tmp_golden = np.log((x.astype(np.float32) + 1.0).astype(np.float32)).astype(
+                np_type
+            )
+        else:
+            # float / half：与原实现同口径，在原 dtype 上 Adds(+1) 后再 Log
+            tmp_golden = np.log((x + 1).astype(np_type))
 
-        tmp_input.astype(np_type).tofile(f"{d_type}_input_t_foreach_log1p_{index}.bin")
+        x.tofile(f"{d_type}_input_t_foreach_log1p_{index}.bin")
         tmp_golden.astype(np_type).tofile(
             f"{d_type}_golden_t_foreach_log1p_{index}.bin"
         )

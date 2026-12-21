@@ -17,18 +17,21 @@
 
 // op kernel building at build_out directory, it's not fully aligned with source code structure
 // current op_kernel folder is absent in build_out directory, so the relative path to common has just one layer
-#include "../foreach_utils/foreach_implict_output.h"
+#include "../foreach_utils/foreach_triangle.h"
 
 using namespace AscendC;
 using namespace Common::OpKernel;
 
+// 精度口径与原实现保持一致：Adds(+1) 与 Log 都在 P（输入 / bf16 的 fp32 中间）dtype 上做。
+// 仅修掉原实现的两个问题：
+//   1) dst/src 别名（ForeachImplictOutput 传同一块 UB）→ TensorReuseLoopCheck abort；
+//   2) Log 用 2 参重载导致 count 退化为 src.GetSize()。
 template <typename T>
-__aicore__ void Log1pAdapter(const LocalTensor<T>& dstLocal, const LocalTensor<T>& srcLocal, const int32_t& uValue)
+__aicore__ void Log1pAdapter(const LocalTensor<T>& dstLocal, const LocalTensor<T>& srcLocal, const uint32_t uValue)
 {
-    T scalarVal = T(1);
-    Adds(dstLocal, srcLocal, scalarVal, uValue);
+    Adds(srcLocal, srcLocal, T(1), uValue);
     PipeBarrier<PIPE_V>();
-    Log<T>(dstLocal, srcLocal);
+    Log<T>(dstLocal, srcLocal, uValue);
 }
 
 extern "C" __global__ __aicore__ void foreach_log1p(GM_ADDR x, GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling)
@@ -39,16 +42,17 @@ extern "C" __global__ __aicore__ void foreach_log1p(GM_ADDR x, GM_ADDR y, GM_ADD
     GM_ADDR userWS = nullptr;
 
     if (TILING_KEY_IS(1)) {
-        ForeachImplictOutput<half, half, Log1pAdapter<half>, 2, 1> op;
+        ForeachTriangle<half, half, Log1pAdapter<half>, 1, 2> op;
         op.Init(x, y, userWS, &tilingData);
         op.Process();
     } else if (TILING_KEY_IS(2)) {
-        ForeachImplictOutput<float, float, Log1pAdapter<float>, 2, 1> op;
+        ForeachTriangle<float, float, Log1pAdapter<float>, 1, 2> op;
         op.Init(x, y, userWS, &tilingData);
         op.Process();
 #if !(defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3003 || __NPU_ARCH__ == 3113))
     } else if (TILING_KEY_IS(4)) {
-        ForeachImplictOutput<bfloat16_t, float, Log1pAdapter<float>, 2, 1> op;
+        // 框架 InnerComputer<bfloat16_t, float, …>：Cast→fp32 → op → Cast 回（与原实现同口径）
+        ForeachTriangle<bfloat16_t, float, Log1pAdapter<float>, 1, 2> op;
         op.Init(x, y, userWS, &tilingData);
         op.Process();
 #endif
