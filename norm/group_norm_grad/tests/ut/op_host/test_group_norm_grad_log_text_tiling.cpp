@@ -265,7 +265,8 @@ struct GroupNormGradMixTilingProbe : optiling::GroupNormGradRegBaseMixTiling {
 } // namespace
 
 // covers group_norm_grad_tiling_arch35.cpp:50
-// C=0 且 gamma 为空时 empty 模板不接管，mix 模板逐维校验失败后记录 "Input check failed, see the error reported above."
+// C=0 且 gamma 为空时 mix 模板逐维校验失败后记录 "Input check failed, see the error reported above."
+// 注册入口按优先级先调度 cpg×hw 模板（走基类 GetShapeAttrsInfo），这里直接驱动 mix 模板覆盖其文案
 TEST(GroupNormGradLogTextTiling, input_check_failure_reports_see_the_error_reported_above)
 {
     GroupNormGradTilingEnv env("245760");
@@ -274,12 +275,16 @@ TEST(GroupNormGradLogTextTiling, input_check_failure_reports_see_the_error_repor
     auto mean = MakeShape({1, 1});
     auto gamma = MakeShape({0});
     GroupNormGradTensors tensors{&dy, &mean, &mean, &dy, &gamma, &dy, &gamma, &gamma};
-    const auto run = env.RunRegisteredTiling(tensors, ge::DT_FLOAT, ge::DT_FLOAT, 1);
-    ASSERT_EQ(run.status, ge::GRAPH_FAILED);
-    EXPECT_NE(TextOf(run.errors).find("Input check failed, see the error reported above."), std::string::npos)
-        << Describe(run.errors);
-    const auto* cause = FindReportedByReason(run.errors, "All axes of dy must be greater or equal to 1");
-    ASSERT_NE(cause, nullptr) << Describe(run.errors);
+    auto holder = env.BuildTilingContext(tensors, ge::DT_FLOAT, ge::DT_FLOAT, 1);
+    ASSERT_NE(holder.GetContext<gert::TilingContext>(), nullptr);
+    GroupNormGradMixTilingProbe tiling(holder.GetContext<gert::TilingContext>());
+    ge::graphStatus status = ge::GRAPH_SUCCESS;
+    const auto errors = CollectReportedErrors([&] { status = tiling.RunGetShapeAttrsInfo(); });
+    ASSERT_EQ(status, ge::GRAPH_FAILED);
+    EXPECT_NE(TextOf(errors).find("Input check failed, see the error reported above."), std::string::npos)
+        << Describe(errors);
+    const auto* cause = FindReportedByReason(errors, "All axes of dy must be greater or equal to 1");
+    ASSERT_NE(cause, nullptr) << Describe(errors);
     EXPECT_EQ(ArgOf(*cause, "param_name"), "dy");
 }
 
@@ -349,9 +354,10 @@ TEST(GroupNormGradLogTextTiling, ub_tiling_failure_reports_failed_to_calculate_u
     EXPECT_NE(messages.find("Failed to calculate UB tiling"), std::string::npos) << Describe(run.errors);
 }
 
-// covers group_norm_grad_tiling_arch35.cpp:611
-// 正常 RegBase tiling 成功时 PostTiling -> PrintTilingData 执行 DEBUG 日志 "workSpaceSize: %ld bytes."
-// （UT 丢弃日志，不断言文本）
+// covers group_norm_grad_batch_group_full_load_tiling_arch35.cpp PostTiling -> PrintTilingData
+// 正常 RegBase tiling 成功时 PostTiling -> PrintTilingData 执行 DEBUG 日志（UT 丢弃日志，不断言文本）
+// 注册入口按优先级调度（empty=100 → cpg×hw 全载=110 → cpg×hw 重计算=120 → mix=200），
+// 该形状由 cpg×hw 全载模板接管，tilingKey=601（fp32/fp32）
 TEST(GroupNormGradLogTextTiling, successful_tiling_runs_workspace_size_debug_log)
 {
     GroupNormGradTilingEnv env("245760");
@@ -362,6 +368,6 @@ TEST(GroupNormGradLogTextTiling, successful_tiling_runs_workspace_size_debug_log
     GroupNormGradTensors tensors{&dy, &mean, &mean, &dy, &gamma, &dy, &gamma, &gamma};
     const auto run = env.RunRegisteredTiling(tensors, ge::DT_FLOAT, ge::DT_FLOAT, 32);
     EXPECT_EQ(run.status, ge::GRAPH_SUCCESS) << Describe(run.errors);
-    EXPECT_EQ(run.tilingKey, 101U);
+    EXPECT_EQ(run.tilingKey, 601U);
     EXPECT_GT(run.tilingDataSize, 0U);
 }

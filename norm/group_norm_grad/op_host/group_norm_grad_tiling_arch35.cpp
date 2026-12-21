@@ -8,7 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 /* !
- * \file group_norm_grad_regbase_tiling.cc
+ * \file group_norm_grad_tiling_arch35.cpp
  * \brief
  */
 #include "group_norm_grad_tiling_arch35.h"
@@ -99,19 +99,19 @@ bool GroupNormGradRegBaseMixTiling::IsCapable()
 void GroupNormGradRegBaseMixTiling::CalBinaryParams(int64_t reduceNum, int64_t& binaryQuotient, uint32_t& binaryK,
                                                     uint32_t& binaryLastNum)
 {
-    binaryQuotient = commonParams.vectorLen;
+    binaryQuotient = commonParams.vectorLenElems;
     while (binaryQuotient < reduceNum) {
         binaryQuotient *= BINARY_ADD_COEF;
     }
-    binaryQuotient /= BINARY_ADD_COEF;                                  // 二分折叠之后的长度
-    int64_t quotientVcaddNum = binaryQuotient / commonParams.vectorLen; // 预留空间大小，存放二分折叠临时变量
-    if (quotientVcaddNum <= commonParams.vectorLen) {
+    binaryQuotient /= BINARY_ADD_COEF;                                       // 二分折叠之后的长度
+    int64_t quotientVcaddNum = binaryQuotient / commonParams.vectorLenElems; // 预留空间大小，存放二分折叠临时变量
+    if (quotientVcaddNum <= commonParams.vectorLenElems) {
         binaryLastNum = static_cast<uint32_t>(quotientVcaddNum);
         binaryK = 0;
     } else {
-        auto binaryAddNum = quotientVcaddNum / commonParams.vectorLen;
+        auto binaryAddNum = quotientVcaddNum / commonParams.vectorLenElems;
         binaryK = __builtin_ctzl(binaryAddNum);
-        binaryLastNum = commonParams.vectorLen;
+        binaryLastNum = commonParams.vectorLenElems;
     }
 }
 
@@ -232,7 +232,7 @@ ge::graphStatus GroupNormGradRegBaseMixTiling::Mode2UbTiling()
     mode2UbCapEle_ = Ops::Base::FloorAlign(canUseUbSize / (this->tTypeBytes_ * UB_COPIES_3),
                                            this->commonParams.blockSize);
     // Loop Size vector Len align
-    mode2OneLoopSize_ = this->commonParams.vectorLen;
+    mode2OneLoopSize_ = this->commonParams.vectorLenElems;
     while (mode2OneLoopSize_ < (mode2UbCapEle_ / BINARY_ADD_COEF)) { // loop need split main/fold part
         mode2OneLoopSize_ *= BINARY_ADD_COEF;
     }
@@ -564,7 +564,7 @@ void GroupNormGradRegBaseMixTiling::SetKernel2TilingData()
     tilingData.gNGKernel2Params.set_cFactorStage2Mode2(cTileNum_);
     tilingData.gNGKernel2Params.set_nFactorStage2Mode2(nTileNum_);
     tilingData.gNGKernel2Params.set_nLoop(basicBlockLoop_);
-    tilingData.gNGKernel2Params.set_nMainFlodCount(mainFoldCount_);
+    tilingData.gNGKernel2Params.set_nMainFoldCount(mainFoldCount_);
     tilingData.gNGKernel2Params.set_nTail(nTail_);
     tilingData.gNGKernel2Params.set_cacheBufferCount(cacheBufferCount_);
     tilingData.gNGKernel2Params.set_resultCacheId(resultCacheID_);

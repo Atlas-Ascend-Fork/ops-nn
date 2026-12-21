@@ -37,7 +37,6 @@ static constexpr uint16_t OUTPUT_IDX_DBETA = 2;
 static constexpr uint16_t DIM0 = 0;
 static constexpr uint16_t DIM1 = 1;
 static constexpr uint16_t MIN_X_DIM = 2;
-constexpr int64_t UPPER_CARRYING_LIMIT = 8000;
 
 static const std::unordered_map<ge::DataType, uint32_t> DATA_TYPE_TO_INT{
     {ge::DataType::DT_FLOAT, 1}, {ge::DataType::DT_FLOAT16, 2}, {ge::DataType::DT_BF16, 3}};
@@ -164,28 +163,14 @@ void GroupNormGradEmptyTiling::CalcRowsAndCols(gert::Shape& gammaShape)
 ge::graphStatus GroupNormGradEmptyTiling::CheckInputAndOutput()
 {
     // C / G must not be zero, and C must be an integer multiple of G
-    // while also not exceeding the operator's current carrying capacity.
-    if (commonParams.C != 0) {
-        if (commonParams.CPerG == 0 || commonParams.C % commonParams.G != 0 ||
-            commonParams.CPerG > UPPER_CARRYING_LIMIT) {
-            std::string errMsg = "num_groups is invalid. C / num_groups must not be zero, C must be an integer "
-                                 "multiple of num_groups, "
-                                 "and C / num_groups must not exceed the upper carrying limit(" +
-                                 std::to_string(UPPER_CARRYING_LIMIT) + "). (C is the second dim of dy and C is " +
-                                 std::to_string(commonParams.C) + ")";
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "num_groups",
-                                                  std::to_string(commonParams.G).c_str(), errMsg.c_str());
-            return ge::GRAPH_FAILED;
-        }
-    } else {
-        if (commonParams.CPerG > UPPER_CARRYING_LIMIT) {
-            std::string errMsg = "C / num_groups must be less than or equal to the upper carrying limit(" +
-                                 std::to_string(UPPER_CARRYING_LIMIT) + "). (C is the second dim of dy and C is " +
-                                 std::to_string(commonParams.C) + ")";
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "num_groups",
-                                                  std::to_string(commonParams.G).c_str(), errMsg.c_str());
-            return ge::GRAPH_FAILED;
-        }
+    // 各模板承载能力由自身IsCapable判定（cpg_hw_recompute按CpgFactor分块承接超大CperG）
+    if (commonParams.C != 0 && (commonParams.CPerG == 0 || commonParams.C % commonParams.G != 0)) {
+        std::string errMsg = "num_groups is invalid. C / num_groups must not be zero and C must be an integer "
+                             "multiple of num_groups. (C is the second dim of dy and C is " +
+                             std::to_string(commonParams.C) + ")";
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "num_groups",
+                                              std::to_string(commonParams.G).c_str(), errMsg.c_str());
+        return ge::GRAPH_FAILED;
     }
     auto gammaDesc = context_->GetInputDesc(INPUT_IDX_GAMMA);
     OP_CHECK_NULL_WITH_CONTEXT(context_, gammaDesc);

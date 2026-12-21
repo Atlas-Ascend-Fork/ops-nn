@@ -117,7 +117,7 @@ protected:
                                              RegTensor<float>& remNextRow);
     __aicore__ inline void TwoRowAdd(RegTensor<float>& dst, __ubuf__ float* input, MaskReg& preg, uint32_t offset1,
                                      uint32_t offset2, RegTensor<float>& nextRow);
-    __aicore__ inline void FlodSumDgammaVF(__ubuf__ float* src1, __ubuf__ float* src2, int32_t num);
+    __aicore__ inline void FoldSumDgammaVF(__ubuf__ float* src1, __ubuf__ float* src2, int32_t num);
     __aicore__ inline void CopyInStage2Mode2(TQue<QuePosition::VECIN, 1>& inQueue, const GlobalTensor<float>& inGm,
                                              int64_t offset, int64_t currentNNum, int64_t currentCNum);
     __aicore__ inline void ProcessStage2Mode2Once(int64_t ubTimes, int64_t currentCNum,
@@ -230,7 +230,7 @@ protected:
     int64_t cTail;
     int64_t nFactorStage2Mode2;
     int64_t nLoop;
-    int64_t nMainFlodCount;
+    int64_t nMainFoldCount;
     int64_t nTail;
     int64_t cacheBufferCount;
     int64_t cLoopMainBlock;
@@ -356,7 +356,7 @@ __aicore__ inline void GroupNormGradMixBase<T, U>::GetStage2Mode2TilingData(
     this->cFactorStage2Mode2 = tilingData->gNGKernel2Params.cFactorStage2Mode2;
     this->nFactorStage2Mode2 = tilingData->gNGKernel2Params.nFactorStage2Mode2;
     this->nLoop = tilingData->gNGKernel2Params.nLoop;
-    this->nMainFlodCount = tilingData->gNGKernel2Params.nMainFlodCount;
+    this->nMainFoldCount = tilingData->gNGKernel2Params.nMainFoldCount;
     this->nTail = tilingData->gNGKernel2Params.nTail;
     this->cacheBufferCount = tilingData->gNGKernel2Params.cacheBufferCount;
     this->resultCacheId = tilingData->gNGKernel2Params.resultCacheId;
@@ -1070,18 +1070,18 @@ __aicore__ inline void GroupNormGradMixBase<T, U>::ProcessStage2Mode2Once(int64_
 
         int64_t sum2Offset = ubTimes * this->cFactorStage2Mode2 +
                              (basicBlockIdx + this->nLoop) * this->nFactorStage2Mode2 * this->C_;
-        if (basicBlockIdx < this->nMainFlodCount) {
+        if (basicBlockIdx < this->nMainFoldCount) {
             CopyInStage2Mode2(inQueDgammaChannel_, workspace[baseOffset], sum2Offset, this->nFactorStage2Mode2,
                               currentCNum);
             LocalTensor<float> sum2Ub = inQueDgammaChannel_.DeQue<float>();
             __ubuf__ float* sum2Local = (__ubuf__ float*)sum2Ub.GetPhyAddr();
-            FlodSumDgammaVF(sum1Local, sum2Local, this->nFactorStage2Mode2 * currentCAlignNum);
+            FoldSumDgammaVF(sum1Local, sum2Local, this->nFactorStage2Mode2 * currentCAlignNum);
             inQueDgammaChannel_.FreeTensor(sum2Ub);
-        } else if ((basicBlockIdx == this->nMainFlodCount) && (this->nTail > 0)) {
+        } else if ((basicBlockIdx == this->nMainFoldCount) && (this->nTail > 0)) {
             CopyInStage2Mode2(inQueDgammaChannel_, workspace[baseOffset], sum2Offset, this->nTail, currentCNum);
             LocalTensor<float> sum2Ub = inQueDgammaChannel_.DeQue<float>();
             __ubuf__ float* sum2Local = (__ubuf__ float*)sum2Ub.GetPhyAddr();
-            FlodSumDgammaVF(sum1Local, sum2Local, this->nTail * currentCAlignNum);
+            FoldSumDgammaVF(sum1Local, sum2Local, this->nTail * currentCAlignNum);
             inQueDgammaChannel_.FreeTensor(sum2Ub);
         }
         int64_t cacheId = GetCacheId(basicBlockIdx);
@@ -1421,7 +1421,7 @@ __aicore__ inline void GroupNormGradMixBase<T, U>::CopyInStage2Mode2(TQue<QuePos
 }
 
 template <typename T, typename U>
-__aicore__ inline void GroupNormGradMixBase<T, U>::FlodSumDgammaVF(__ubuf__ float* src1, __ubuf__ float* src2,
+__aicore__ inline void GroupNormGradMixBase<T, U>::FoldSumDgammaVF(__ubuf__ float* src1, __ubuf__ float* src2,
                                                                    int32_t num)
 {
     uint16_t vlFp32 = GetVRegSize() / sizeof(float);
@@ -1430,10 +1430,10 @@ __aicore__ inline void GroupNormGradMixBase<T, U>::FlodSumDgammaVF(__ubuf__ floa
         RegTensor<float> src1Reg;
         RegTensor<float> src2Reg;
         MaskReg mask;
-        uint16_t flodTimes = CeilDivision(num, vlFp32);
+        uint16_t foldTimes = CeilDivision(num, vlFp32);
         uint32_t width = num;
 
-        for (uint16_t i = 0; i < flodTimes; i++) {
+        for (uint16_t i = 0; i < foldTimes; i++) {
             mask = UpdateMask<float>(width);
             auto src1Addr = src1 + i * vlFp32;
             auto src2Addr = src2 + i * vlFp32;

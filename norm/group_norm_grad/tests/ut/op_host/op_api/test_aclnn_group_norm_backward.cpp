@@ -1036,9 +1036,9 @@ TEST_F(l2_group_norm_backward_regbase_test, case_empty_input_hw_zero_reshape_mea
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
-TEST_F(l2_group_norm_backward_test, case_3510_cperg_over_8000_abnormal)
+TEST_F(l2_group_norm_backward_test, case_3510_cperg_over_8000)
 {
-    // 950(DAV_3510)平台：C/group超过8000时aclnn层返回161002
+    // 950(DAV_3510)平台：C/group超过8000时aclnn层正常通过
     NpuArchManager archManager(Ops::Base::DAV_3510);
     const int64_t N = 1;
     const int64_t C = 16002;
@@ -1061,7 +1061,7 @@ TEST_F(l2_group_norm_backward_test, case_3510_cperg_over_8000_abnormal)
 
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
 
 TEST_F(l2_group_norm_backward_test, case_3510_c_over_240000_normal)

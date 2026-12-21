@@ -25,10 +25,12 @@ static constexpr uint16_t INPUT_IDX_GAMMA = 4;
 static constexpr uint16_t OUTPUT_IDX_DX = 0;
 static constexpr uint16_t OUTPUT_IDX_DGAMMA = 1;
 static constexpr uint16_t OUTPUT_IDX_DBETA = 2;
+static constexpr uint16_t ATTR_IDX_DX_IS_REQUIRE = 2;
+static constexpr uint16_t ATTR_IDX_DGAMMA_IS_REQUIRE = 3;
+static constexpr uint16_t ATTR_IDX_DBETA_IS_REQUIRE = 4;
 static constexpr uint16_t DIM0 = 0;
 static constexpr uint16_t DIM1 = 1;
 static constexpr uint16_t MIN_X_DIM = 2;
-static constexpr uint32_t UPPER_CARRYING_LIMIT = 8000;
 static constexpr uint32_t FLOAT_DTYPE_BYTES = 4;
 
 static const std::unordered_map<ge::DataType, uint32_t> DATA_TYPE_TO_INT{
@@ -46,8 +48,8 @@ ge::graphStatus GroupNormGradTilingBase::GetPlatformInfo()
     commonParams.coreNum = compileInfo->totalCoreNum;
     OP_TILING_CHECK((commonParams.coreNum <= 0),
                     OP_LOGE(context_->GetNodeName(), "core num should be greater than zero."), return ge::GRAPH_FAILED);
-    commonParams.vectorLen = compileInfo->vectorLen / FLOAT_DTYPE_BYTES;
-    OP_TILING_CHECK((commonParams.vectorLen <= 0),
+    commonParams.vectorLenElems = compileInfo->vectorLenBytes / FLOAT_DTYPE_BYTES;
+    OP_TILING_CHECK((commonParams.vectorLenElems <= 0),
                     OP_LOGE(context_->GetNodeName(), "vectorLen should be greater than zero."),
                     return ge::GRAPH_FAILED);
     commonParams.blockSize = compileInfo->blockSize;
@@ -70,6 +72,13 @@ ge::graphStatus GroupNormGradTilingBase::GetShapeAttrsInfo()
 
     auto attrs = context_->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    // requires三开关（attr缺省默认true）
+    const bool* dxRequire = attrs->GetAttrPointer<bool>(ATTR_IDX_DX_IS_REQUIRE);
+    commonParams.dxIsRequire = (dxRequire == nullptr) ? true : *dxRequire;
+    const bool* dgammaRequire = attrs->GetAttrPointer<bool>(ATTR_IDX_DGAMMA_IS_REQUIRE);
+    commonParams.dgammaIsRequire = (dgammaRequire == nullptr) ? true : *dgammaRequire;
+    const bool* dbetaRequire = attrs->GetAttrPointer<bool>(ATTR_IDX_DBETA_IS_REQUIRE);
+    commonParams.dbetaIsRequire = (dbetaRequire == nullptr) ? true : *dbetaRequire;
     const int64_t* gValue = attrs->GetAttrPointer<int64_t>(0);
     OP_CHECK_NULL_WITH_CONTEXT(context_, gValue);
     OP_TILING_CHECK((*gValue <= 0),
@@ -80,6 +89,11 @@ ge::graphStatus GroupNormGradTilingBase::GetShapeAttrsInfo()
     commonParams.N = dyShape.GetDim(DIM0);
     commonParams.C = dyShape.GetDim(DIM1);
     commonParams.CPerG = commonParams.C / commonParams.G;
+    // 空间维乘积（dim2+）
+    commonParams.HxW = 1;
+    for (uint32_t dimIdx = 2; dimIdx < dyShape.GetDimNum(); dimIdx++) {
+        commonParams.HxW *= dyShape.GetDim(dimIdx);
+    }
     OP_TILING_CHECK(ParamsCheck() == ge::GRAPH_FAILED, OP_LOGE(context_->GetNodeName(), "Params check failed."),
                     return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
@@ -142,16 +156,13 @@ ge::graphStatus GroupNormGradTilingBase::InputCheck(gert::Shape& dyShape)
 ge::graphStatus GroupNormGradTilingBase::ParamsCheck()
 {
     // C / G must not be zero, and C must be an integer multiple of G
-    // while also not exceeding the operator's current carrying capacity.
+    // 各模板承载能力由自身IsCapable判定（cpg_hw_recompute按CpgFactor分块承接超大CperG）
     auto dyShape = context_->GetInputShape(INPUT_IDX_DY)->GetStorageShape();
-    if (commonParams.CPerG == 0 || commonParams.C % commonParams.G != 0 || commonParams.CPerG > UPPER_CARRYING_LIMIT) {
+    if (commonParams.CPerG == 0 || commonParams.C % commonParams.G != 0) {
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
             context_->GetNodeName(), "dy", Ops::Base::ToString(dyShape).c_str(),
             ("The C axis(second axis) of parameter dy must can be completely divided into num_groups(" +
-             std::to_string(commonParams.G) +
-             ") uniform groups, "
-             "and each group must not be empty or exceed the operator's current carrying capacity( " +
-             std::to_string(UPPER_CARRYING_LIMIT) + ")")
+             std::to_string(commonParams.G) + ") uniform groups, and each group must not be empty")
                 .c_str());
         return ge::GRAPH_FAILED;
     }

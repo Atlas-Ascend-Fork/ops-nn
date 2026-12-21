@@ -9,12 +9,8 @@
  */
 
 /*!
- * \file group_norm_grad.h
- * \brief
- */
-/*!
- * \file group_norm_grad.h
- * \brief tiling of GroupNormGrad op
+ * \file group_norm_grad_tiling.h
+ * \brief GroupNormGrad tiling
  */
 #ifndef OPS_BUILD_IN_OP_TILING_RUNTIME_GROUPNORMGRAD_H
 #define OPS_BUILD_IN_OP_TILING_RUNTIME_GROUPNORMGRAD_H
@@ -28,6 +24,7 @@
 #include "op_common/op_host/util/platform_util.h"
 #include "error_util.h"
 #include "op_host/tiling_templates_registry.h"
+#include "group_norm_grad_ra_reduce_common_tiling.h"
 
 namespace optiling {
 BEGIN_TILING_DATA_DEF(GroupNormGradTilingData)
@@ -124,7 +121,7 @@ TILING_DATA_FIELD_DEF(int64_t, cLoopTailBlock);
 TILING_DATA_FIELD_DEF(int64_t, cTailTailBlock);
 TILING_DATA_FIELD_DEF(int64_t, nFactorStage2Mode2);
 TILING_DATA_FIELD_DEF(int64_t, nLoop);
-TILING_DATA_FIELD_DEF(int64_t, nMainFlodCount);
+TILING_DATA_FIELD_DEF(int64_t, nMainFoldCount);
 TILING_DATA_FIELD_DEF(int64_t, nTail);
 TILING_DATA_FIELD_DEF(int64_t, cacheBufferCount);
 TILING_DATA_FIELD_DEF(int32_t, resultCacheId);
@@ -174,11 +171,115 @@ TILING_DATA_FIELD_DEF(uint32_t, workspaceSize);
 END_TILING_DATA_DEF;
 REGISTER_TILING_DATA_CLASS(GroupNormGrad_500, GroupNormGradEmptyTilingData)
 
+// ==================== batchGroupFullLoad（cpg×hw 全载域）模板 tilingdata：base + ra_reduce_common
+
+// batch_group_full_load_base：shape、require开关、分核与切分派生量、归约临时量、UB预算
+BEGIN_TILING_DATA_DEF(batch_group_full_load_base)
+TILING_DATA_FIELD_DEF(int64_t, N);
+TILING_DATA_FIELD_DEF(int64_t, C);
+TILING_DATA_FIELD_DEF(int64_t, G);
+TILING_DATA_FIELD_DEF(int64_t, HW);                // H*W
+TILING_DATA_FIELD_DEF(int32_t, ubSize);            // 平台UB字节数
+TILING_DATA_FIELD_DEF(int32_t, dxIsRequire);       // dx计算开关
+TILING_DATA_FIELD_DEF(int32_t, dgammaIsRequire);   // dgamma计算开关
+TILING_DATA_FIELD_DEF(int32_t, dbetaIsRequire);    // dbeta计算开关
+TILING_DATA_FIELD_DEF(uint32_t, usedCoreNum);      // 使用核数
+TILING_DATA_FIELD_DEF(uint32_t, gFactor);          // 每块g数
+TILING_DATA_FIELD_DEF(uint32_t, gFactorAlign);     // G方向行距（块对齐）
+TILING_DATA_FIELD_DEF(uint32_t, gLoopCnt);         // G方向块数
+TILING_DATA_FIELD_DEF(uint32_t, gTailBlockLen);    // G尾块g数（0=无尾块）
+TILING_DATA_FIELD_DEF(uint32_t, ngLoopPerCore);    // 主核NGLoop块数
+TILING_DATA_FIELD_DEF(uint32_t, ngLoopTailCore);   // 尾核NGLoop块数
+TILING_DATA_FIELD_DEF(uint32_t, hwFactorAlign);    // 行距（flat域==HW）
+TILING_DATA_FIELD_DEF(uint32_t, cpgFactorAlign);   // ds/db/gamma块行距（Cpg==1时取1）
+TILING_DATA_FIELD_DEF(uint32_t, blockElems);       // 单块[gFactor,Cpg]元素容量（含对齐余量）
+TILING_DATA_FIELD_DEF(uint32_t, hwFoldPoint);      // HW折叠点数（每行部分和个数，不折叠为0）
+TILING_DATA_FIELD_DEF(uint32_t, hwFoldPointAlign); // HW折叠收尾行距（HW<=2*VL时为0）
+TILING_DATA_FIELD_DEF(uint32_t, hwFoldTmpElems);   // HW折叠临时元素数（单流ds或db一份；不折叠为VL）
+TILING_DATA_FIELD_DEF(uint32_t, cpgFoldTmpElems);  // Cpg折叠临时元素数（两流复用；不折叠为VL）
+TILING_DATA_FIELD_DEF(float, sInv);                // 1/(Cpg*HW)（c2/c3系数）
+END_TILING_DATA_DEF;
+REGISTER_TILING_DATA_CLASS(batch_group_full_load_baseOp, batch_group_full_load_base)
+
+// batchGroupFullLoad模板tilingdata组装（base + 公共件ra_reduce_common）
+BEGIN_TILING_DATA_DEF(GroupNormGradBatchGroupFullLoadTilingData)
+TILING_DATA_FIELD_DEF_STRUCT(batch_group_full_load_base, batchGroupFullLoadBase);
+TILING_DATA_FIELD_DEF_STRUCT(ra_reduce_common, raReduceCommon);
+END_TILING_DATA_DEF;
+
+REGISTER_TILING_DATA_CLASS(GroupNormGrad_601, GroupNormGradBatchGroupFullLoadTilingData)
+REGISTER_TILING_DATA_CLASS(GroupNormGrad_602, GroupNormGradBatchGroupFullLoadTilingData)
+REGISTER_TILING_DATA_CLASS(GroupNormGrad_603, GroupNormGradBatchGroupFullLoadTilingData)
+REGISTER_TILING_DATA_CLASS(GroupNormGrad_604, GroupNormGradBatchGroupFullLoadTilingData)
+REGISTER_TILING_DATA_CLASS(GroupNormGrad_605, GroupNormGradBatchGroupFullLoadTilingData)
+
+// ==================== cpg_hw_recompute重计算（CpgHwRecompute）模板 tilingdata
+
+// cpg_hw_recompute_base：shape、require开关与各stage使用核数
+BEGIN_TILING_DATA_DEF(cpg_hw_recompute_base)
+TILING_DATA_FIELD_DEF(int64_t, N);
+TILING_DATA_FIELD_DEF(int64_t, C);
+TILING_DATA_FIELD_DEF(int64_t, G);
+TILING_DATA_FIELD_DEF(int64_t, HW);                 // H*W
+TILING_DATA_FIELD_DEF(int32_t, ubSize);             // 平台UB字节数
+TILING_DATA_FIELD_DEF(int32_t, dxIsRequire);        // dx计算开关
+TILING_DATA_FIELD_DEF(int32_t, dgammaIsRequire);    // dgamma计算开关
+TILING_DATA_FIELD_DEF(int32_t, dbetaIsRequire);     // dbeta计算开关
+TILING_DATA_FIELD_DEF(uint32_t, stage1UsedCoreNum); // stage1使用核数
+TILING_DATA_FIELD_DEF(uint32_t, stage2UsedCoreNum); // stage2使用核数
+TILING_DATA_FIELD_DEF(uint32_t, stage3UsedCoreNum); // stage3使用核数
+END_TILING_DATA_DEF;
+REGISTER_TILING_DATA_CLASS(cpg_hw_recompute_baseOp, cpg_hw_recompute_base)
+
+// cpg_hw_recompute_stage1：reduce HW得NC中间量（ds/db），NC分核、HW二分折叠分块
+BEGIN_TILING_DATA_DEF(cpg_hw_recompute_stage1)
+TILING_DATA_FIELD_DEF(uint32_t, stage1NcPerCore);         // stage1主核NC数
+TILING_DATA_FIELD_DEF(uint32_t, stage1NcTailCore);        // stage1尾核NC数
+TILING_DATA_FIELD_DEF(uint32_t, stage1NcFactor);          // stage1 NC方向标准块长度
+TILING_DATA_FIELD_DEF(uint32_t, stage1HwFactor);          // stage1 HW方向标准块长度（元素）
+TILING_DATA_FIELD_DEF(uint32_t, stage1BasicBlockLoopCnt); // HW方向主块数（二分树；无整块为0）
+TILING_DATA_FIELD_DEF(uint32_t, stage1ReduceTmpSize);     // 折叠临时行距（元素，fp32块对齐）
+TILING_DATA_FIELD_DEF(uint32_t, stage1ResultCacheId);     // 二分树结果cache层（层数=本值+1）
+END_TILING_DATA_DEF;
+REGISTER_TILING_DATA_CLASS(cpg_hw_recompute_stage1Op, cpg_hw_recompute_stage1)
+
+// cpg_hw_recompute_stage2：NC reduce成NG + dgamma中间量 + c2/c3
+BEGIN_TILING_DATA_DEF(cpg_hw_recompute_stage2)
+TILING_DATA_FIELD_DEF(uint32_t, stage2NGLoopPerCore); // stage2主核NGLoop块数
+TILING_DATA_FIELD_DEF(uint32_t, stage2GFactor);       // stage2 G方向标准块长度（非对齐）
+TILING_DATA_FIELD_DEF(uint32_t, stage2CpgFactor); // stage2 Cpg方向标准块长度（8VL/4VL/2VL/VL，钳制到CperG）
+TILING_DATA_FIELD_DEF(uint32_t, stage2CpgBasicBlockLoopCnt); // Cpg方向主块数（二分树；无整块为0）
+END_TILING_DATA_DEF;
+REGISTER_TILING_DATA_CLASS(cpg_hw_recompute_stage2Op, cpg_hw_recompute_stage2)
+
+// cpg_hw_recompute_stage3：计算dx
+BEGIN_TILING_DATA_DEF(cpg_hw_recompute_stage3)
+TILING_DATA_FIELD_DEF(uint32_t, stage3NGCpgLoopPerCore); // stage3主核NGCpg块数
+TILING_DATA_FIELD_DEF(uint32_t, stage3CpgFactor);        // stage3 Cpg方向标准块长度
+TILING_DATA_FIELD_DEF(uint32_t, stage3HwFactor);         // stage3 HW方向标准块长度（VL倍数，行32B对齐）
+END_TILING_DATA_DEF;
+REGISTER_TILING_DATA_CLASS(cpg_hw_recompute_stage3Op, cpg_hw_recompute_stage3)
+
+// cpg_hw_recompute模板tilingdata组装（独立结构；stage4复用公共件ra_reduce_common）
+BEGIN_TILING_DATA_DEF(GroupNormGradCpgHwRecomputeTilingData)
+TILING_DATA_FIELD_DEF_STRUCT(cpg_hw_recompute_base, cPerGBase);
+TILING_DATA_FIELD_DEF_STRUCT(cpg_hw_recompute_stage1, cPerGStage1);
+TILING_DATA_FIELD_DEF_STRUCT(cpg_hw_recompute_stage2, cPerGStage2);
+TILING_DATA_FIELD_DEF_STRUCT(cpg_hw_recompute_stage3, cPerGStage3);
+TILING_DATA_FIELD_DEF_STRUCT(ra_reduce_common, raReduceCommon);
+END_TILING_DATA_DEF;
+
+REGISTER_TILING_DATA_CLASS(GroupNormGrad_701, GroupNormGradCpgHwRecomputeTilingData)
+REGISTER_TILING_DATA_CLASS(GroupNormGrad_702, GroupNormGradCpgHwRecomputeTilingData)
+REGISTER_TILING_DATA_CLASS(GroupNormGrad_703, GroupNormGradCpgHwRecomputeTilingData)
+REGISTER_TILING_DATA_CLASS(GroupNormGrad_704, GroupNormGradCpgHwRecomputeTilingData)
+REGISTER_TILING_DATA_CLASS(GroupNormGrad_705, GroupNormGradCpgHwRecomputeTilingData)
+
 struct GroupNormGradCompileInfo {
     int32_t totalCoreNum = 0;
     uint32_t sysWorkspaceSize = 0;
     uint64_t ubSizePlatForm = 0;
-    uint32_t vectorLen = 0;
+    uint32_t vectorLenBytes = 0;
     uint32_t blockSize = 0;
     bool isRegBase{false};
 };
@@ -221,7 +322,7 @@ enum class GNGDtypeKey : int { FLOAT_FLOAT = 1, HALF_HALF = 2, BF16_BF16 = 3, HA
 struct ParamsGroupNormGrad {
     uint32_t coreNum = 0;                     // AIV 核数
     uint64_t ubSizePlatForm = 0;              // 平台 UB 大小
-    uint32_t vectorLen = 0;                   // 矢量寄存器长度(fp32 元素数)
+    uint32_t vectorLenElems = 0;              // 矢量寄存器长度(fp32 元素数)
     uint32_t blockSize = 0;                   // UB 搬运对齐块大小
     uint32_t sysWorkspaceSize = 0;            // 系统 workspace 大小
     int64_t N = 0;                            // x/dy 的 N 维
