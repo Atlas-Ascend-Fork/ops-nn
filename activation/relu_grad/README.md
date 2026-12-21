@@ -69,7 +69,7 @@
 
 ## 约束说明
 
-无
+`gradients`与`features`支持广播，`backprops`的shape为两个输入shape广播后的结果。
 
 ## 调用说明
 

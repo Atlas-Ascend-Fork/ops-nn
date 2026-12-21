@@ -71,7 +71,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-None
+`gradients` and `features` support broadcasting. The shape of `backprops` is the broadcasted shape of the two inputs.
 
 ## Invocation Description
 
