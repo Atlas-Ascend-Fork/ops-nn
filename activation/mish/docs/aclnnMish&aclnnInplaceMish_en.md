@@ -261,7 +261,7 @@ aclnnStatus aclnnInplaceMish(
       <td>selfRef (aclTensor*)</td>
       <td>Input/Output</td>
       <td>self and out in the formula.</td>
-      <td>Supports empty tensors.</td>
+      <td>Supports empty tensors. When numel==0, the first-phase API returns workspaceSize=0, and the second-phase API succeeds without writing selfRef.</td>
       <td>FLOAT16, FLOAT, BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -324,7 +324,7 @@ aclnnStatus aclnnInplaceMish(
       <td>The data type of selfRef is out of the supported range.</td>
     </tr>
     <tr>
-      <td>The dim is out of the dimension range of the input selfRef.</td>
+      <td>The rank (number of dimensions) of selfRef is greater than 8.</td>
     </tr>
   </tbody></table>
 

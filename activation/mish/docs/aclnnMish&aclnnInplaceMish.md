@@ -259,7 +259,7 @@ aclnnStatus aclnnInplaceMish(
       <td>selfRef（aclTensor*）</td>
       <td>输入输出</td>
       <td>公式中的self与out。</td>
-      <td>支持空Tensor。</td>
+      <td>支持空Tensor。numel==0时，第一段接口返回workspaceSize=0，第二段接口成功执行且不写出selfRef。</td>
       <td>FLOAT16、FLOAT、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -322,7 +322,7 @@ aclnnStatus aclnnInplaceMish(
       <td>selfRef的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>dim超出输入selfRef的维度范围。</td>
+      <td>selfRef的rank（维度数）超过8。</td>
     </tr>
   </tbody></table>
 
