@@ -140,6 +140,15 @@ aclnnStatus aclnnSoftmaxGetWorkspaceSize(const aclTensor* self, int64_t dim, acl
     auto self_contiguous = l0op::Contiguous(self, uniqueExecutor.get());
     CHECK_RET(self_contiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
+    // 默认路径按输入类型生成结果，事后转换不能恢复已舍入或下溢的概率。
+    // RegBase 的 FP16 输入已有原生 half_to_float 路径，继续使用它。
+    const auto inputType = self->GetDataType();
+    if (out->GetDataType() == DataType::DT_FLOAT &&
+        (inputType == DataType::DT_BF16 || (inputType == DataType::DT_FLOAT16 && !Ops::NN::AclnnUtil::IsRegbase()))) {
+        self_contiguous = l0op::Cast(self_contiguous, DataType::DT_FLOAT, uniqueExecutor.get());
+        CHECK_RET(self_contiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    }
+
     // 调用SoftmaxV2算子kernel
     auto op_out = l0op::SoftmaxV2(self_contiguous, dim, out, uniqueExecutor.get());
     CHECK_RET(op_out != nullptr, ACLNN_ERR_INNER_NULLPTR);
