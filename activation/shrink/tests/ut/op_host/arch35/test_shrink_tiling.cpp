@@ -233,4 +233,49 @@ TEST_F(ShrinkTilingErrorTest, tiling_success_no_error)
     EXPECT_EQ(error.count, 0U) << "success path must not report any error, actual code=" << error.code;
 }
 
+TEST_F(ShrinkTilingErrorTest, tiling_rank8_boundary_success)
+{
+    const std::vector<int64_t> dims = {2, 2, 2, 2, 2, 2, 2, 2};
+    const auto attrs = std::vector<OpAttr>{
+        {"lambd", Ops::NN::AnyValue::CreateFrom<float>(0.5f)},
+        {"bias", Ops::NN::AnyValue::CreateFrom<float>(0.0f)},
+    };
+    auto para = MakePara(dims, dims, ge::DT_FLOAT, ge::DT_FLOAT, attrs);
+    ScopedErrorContext errorContext;
+    ExecuteTestCase(para, ge::GRAPH_SUCCESS, 0U, std::vector<size_t>{0});
+    const auto error = CaptureError();
+    EXPECT_EQ(error.count, 0U) << "success path must not report any error, actual code=" << error.code;
+}
+
+TEST_F(ShrinkTilingErrorTest, tiling_rank9_reports_ez0012)
+{
+    const std::vector<int64_t> dims = {2, 2, 2, 2, 2, 2, 2, 2, 2};
+    auto para = MakePara(dims, dims, ge::DT_FLOAT, ge::DT_FLOAT);
+    ScopedErrorContext errorContext;
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+    const auto error = CaptureError();
+
+    ExpectSingleFormalError(error, "EZ0012");
+    EXPECT_EQ(ErrorValue(error, "param_name"), "input_x");
+    EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
+    EXPECT_EQ(ErrorValue(error, "incorrect_dim"), "9");
+    EXPECT_EQ(ErrorValue(error, "reason"), "rank must be in [0, 8]");
+}
+
+TEST_F(ShrinkTilingErrorTest, tiling_output_rank9_reports_ez0012)
+{
+    const std::vector<int64_t> inDims = {2, 2, 2, 2, 2, 2, 2, 2};
+    const std::vector<int64_t> outDims = {2, 2, 2, 2, 2, 2, 2, 2, 2};
+    auto para = MakePara(inDims, outDims, ge::DT_FLOAT, ge::DT_FLOAT);
+    ScopedErrorContext errorContext;
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+    const auto error = CaptureError();
+
+    ExpectSingleFormalError(error, "EZ0012");
+    EXPECT_EQ(ErrorValue(error, "param_name"), "output_y");
+    EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
+    EXPECT_EQ(ErrorValue(error, "incorrect_dim"), "9");
+    EXPECT_EQ(ErrorValue(error, "reason"), "rank must be in [0, 8]");
+}
+
 } // namespace

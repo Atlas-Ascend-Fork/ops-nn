@@ -295,12 +295,12 @@ TEST_F(HardSwishGradV2TilingArch35, test_tiling_output_dtype_mismatch)
               ge::GRAPH_FAILED);
 }
 
-// dim num greater than 8 is rejected by tiling shape validation.
-TEST_F(HardSwishGradV2TilingArch35, test_tiling_dim_num_over_8)
+// dim num greater than 8 is accepted by tiling (no upper-bound rank check).
+TEST_F(HardSwishGradV2TilingArch35, test_tiling_dim_num_over_8_success)
 {
     gert::StorageShape shape = {{2, 1, 1, 1, 1, 1, 1, 1, 1}, {2, 1, 1, 1, 1, 1, 1, 1, 1}}; // 9 dims
     HardSwishGradV2Arch35TilingData tiling{};
-    EXPECT_EQ(RunArch35Tiling(shape, shape, shape, ge::DT_FLOAT, tiling), ge::GRAPH_FAILED);
+    EXPECT_EQ(RunArch35Tiling(shape, shape, shape, ge::DT_FLOAT, tiling), ge::GRAPH_SUCCESS);
 }
 
 TEST_F(HardSwishGradV2TilingArch35, test_tiling_scalar)

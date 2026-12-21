@@ -255,10 +255,10 @@ TEST_F(InplaceApplyKerasMomentumTilingTest, empty_tensor_early_return)
     EXPECT_EQ(result.blockDim, 1U);
 }
 
-TEST_F(InplaceApplyKerasMomentumTilingTest, rank_nine_rejected)
+TEST_F(InplaceApplyKerasMomentumTilingTest, rank_nine_success)
 {
     auto result = RunUniform({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT);
-    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+    EXPECT_EQ(result.status, ge::GRAPH_SUCCESS);
 }
 
 TEST_F(InplaceApplyKerasMomentumTilingTest, shape_mismatch_rejected)

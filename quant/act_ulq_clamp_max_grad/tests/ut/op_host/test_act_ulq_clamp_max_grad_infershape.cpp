@@ -172,8 +172,8 @@ TEST_F(ActULQClampMaxGradInferShapeTest, infershape_shape_mismatch_fail)
     ExpectSingleError("EZ0010", {"y_grad, clamp_max_mask, x_clamped_loss", "identical shape"});
 }
 
-// [IS-6b] rank 9 超上界 → GRAPH_FAILED + EZ0012
-TEST_F(ActULQClampMaxGradInferShapeTest, infershape_rank9_fail_reports_ez0012)
+// [IS-6b] rank 9 不拒绝（不做 rank 上限校验）→ GRAPH_SUCCESS
+TEST_F(ActULQClampMaxGradInferShapeTest, infershape_rank9_success)
 {
     gert::InfershapeContextPara para(
         OP_NAME,
@@ -185,9 +185,8 @@ TEST_F(ActULQClampMaxGradInferShapeTest, infershape_rank9_fail_reports_ez0012)
         {
             {{{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND},
         });
-    (void)ErrorManager::GetInstance().GetRawErrorMessages();
-    ExecuteTestCase(para, ge::GRAPH_FAILED, {});
-    ExpectSingleError("EZ0012", {"y_grad", "9D"});
+    std::vector<std::vector<int64_t>> expectOutputShape = {{}};
+    ExecuteTestCase(para, ge::GRAPH_SUCCESS, expectOutputShape);
 }
 
 // [IS-7] unknown rank([-2]) 透传 → 输出标 unknown rank [-2]

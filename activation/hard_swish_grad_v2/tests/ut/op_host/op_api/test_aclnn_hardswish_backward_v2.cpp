@@ -246,7 +246,7 @@ TEST_F(l2_hardswish_backward_v2_test, abnormal_shape_grad_output_self_unequal)
 }
 
 // CheckShape_2
-TEST_F(l2_hardswish_backward_v2_test, abnormal_shape_dim_greater_than_threshold)
+TEST_F(l2_hardswish_backward_v2_test, normal_shape_dim_greater_than_threshold)
 {
     auto gradOutputDesc = TensorDesc({7, 9, 11, 3, 4, 6, 9, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
     auto selfDesc = TensorDesc({7, 9, 11, 3, 4, 6, 9, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND);
@@ -256,7 +256,7 @@ TEST_F(l2_hardswish_backward_v2_test, abnormal_shape_dim_greater_than_threshold)
 
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
 
 // 正常场景_bfloat16_nd

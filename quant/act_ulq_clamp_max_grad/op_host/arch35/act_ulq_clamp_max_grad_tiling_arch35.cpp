@@ -178,12 +178,6 @@ static ge::graphStatus GetShapeAndDtype(gert::TilingContext* context, Ctx& ctx)
                         .c_str(),
                     "the three inputs must have the same rank"),
                 return ge::GRAPH_FAILED);
-    // 输入 rank 上限 8（不支持 9 维及以上 Tensor）
-    OP_CHECK_IF(yS.GetDimNum() > 8,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "y_grad",
-                                                         (std::to_string(yS.GetDimNum()) + "D").c_str(),
-                                                         "input rank must be in [0, 8]"),
-                return ge::GRAPH_FAILED);
     for (size_t i = 0; i < yS.GetDimNum(); ++i) {
         OP_CHECK_IF(
             yS.GetDim(i) != mS.GetDim(i) || yS.GetDim(i) != xS.GetDim(i),

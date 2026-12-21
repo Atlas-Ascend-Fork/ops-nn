@@ -20,6 +20,7 @@
 #include "op_common/log/log.h"
 #include "op_common/op_host/util/math_util.h"
 #include "op_common/op_host/util/platform_util.h"
+#include "util/shape_util.h"
 #include "../../op_kernel/arch35/shrink_tiling_data.h"
 #include "../../op_kernel/arch35/shrink_tiling_key.h"
 
@@ -71,6 +72,18 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& 
     auto output = context->GetOutputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, output);
     auto outShape = EnsureNotScalar(output->GetStorageShape());
+
+    constexpr size_t maxRank = 8;
+    OP_CHECK_IF(!Ops::Base::IsUnknownRank(inputShape) && inputShape.GetDimNum() > maxRank,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "input_x",
+                                                         std::to_string(inputShape.GetDimNum()).c_str(),
+                                                         "rank must be in [0, 8]"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        !Ops::Base::IsUnknownRank(outShape) && outShape.GetDimNum() > maxRank,
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            context->GetNodeName(), "output_y", std::to_string(outShape.GetDimNum()).c_str(), "rank must be in [0, 8]"),
+        return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(inputShape.GetShapeSize() != outShape.GetShapeSize(),
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(

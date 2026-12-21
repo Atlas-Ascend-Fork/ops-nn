@@ -21,6 +21,8 @@
 #include "exe_graph/runtime/infer_shape_context.h"
 #include "op_common/log/log.h"
 
+#include <string>
+
 using namespace ge;
 
 namespace ops {
@@ -38,6 +40,14 @@ static ge::graphStatus InferShape4Shrink(gert::InferShapeContext* context)
     if (outputShape == nullptr) {
         OP_LOGE(context->GetNodeName(),
                 "Shrink: the output shape slot of output_y is null; the InferShape context is incomplete");
+        return ge::GRAPH_FAILED;
+    }
+
+    constexpr size_t maxRank = 8;
+    if (!Ops::Base::IsUnknownRank(*inputShape) && inputShape->GetDimNum() > maxRank) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "input_x",
+                                                 std::to_string(inputShape->GetDimNum()).c_str(),
+                                                 "rank must be in [0, 8]");
         return ge::GRAPH_FAILED;
     }
 

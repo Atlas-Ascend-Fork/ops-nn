@@ -52,8 +52,6 @@ constexpr int32_t kInTotalNum = 9;
 // 逐输入校验的起始下标：跳过 x1/x2，从 gamma（下标 2）起。
 constexpr int32_t kInParamStartIdx = 2;
 constexpr int32_t kOutTotalNum = 3;
-// 维数上限（rank ∉ [1,8] → 拒绝）。
-constexpr size_t kMaxRank = 8;
 // dtype 字节数：fp16/bf16 占 2 字节，fp32 占 4 字节。
 constexpr int64_t kFp16Bytes = 2;
 constexpr int64_t kFp32Bytes = 4;
@@ -308,10 +306,6 @@ static ge::graphStatus CheckSupported(gert::TilingContext* context)
                 return ge::GRAPH_FAILED);
     const gert::Shape& x1Shape = EnsureNotScalar(s1->GetStorageShape());
     const size_t rank = x1Shape.GetDimNum();
-    if (rank > kMaxRank) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM(opName, "x1", std::to_string(rank).c_str(), "within the range [1, 8]");
-        return ge::GRAPH_FAILED;
-    }
 
     // —— 3. shape 校验：W > 0 硬校验；x2.shape == x1.shape；[W] 参数长度 == x1.shape[-1] ——
     const int64_t w = x1Shape.GetDim(rank - 1);
