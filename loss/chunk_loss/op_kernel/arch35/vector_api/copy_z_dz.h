@@ -356,7 +356,7 @@ CHUNKLOSS_DEVICE void StoreDhElem(AscendC::GlobalTensor<Element> gmDH, AscendC::
         return;
     }
     bool srcAligned = ((kTileH - actualH) * sizeof(Element)) % kUbBlockBytes == 0;
-    if (srcAligned) {
+    if (srcAligned && h - actualH <= UINT32_MAX / sizeof(Element)) {
         uint32_t srcGapBlocks = ((kTileH - actualH) * sizeof(Element)) / kUbBlockBytes;
         AscendC::DataCopyExtParams params{static_cast<uint16_t>(rows), static_cast<uint32_t>(actualH * sizeof(Element)),
                                           srcGapBlocks, static_cast<uint32_t>((h - actualH) * sizeof(Element)), 0};

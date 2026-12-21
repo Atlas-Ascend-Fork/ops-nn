@@ -180,7 +180,7 @@ public:
         const bool largeH = kL0cToUb && (h >= 1024u) && (kTileCount >= 4u);
         const uint32_t startK = largeH ? (AscendC::GetBlockIdx() % kTileCount) : 0u;
         uint32_t k0Cur = startK * kL1K;
-        uint32_t kAct = (k0Cur + kL1K <= h) ? kL1K : (h - k0Cur);
+        uint32_t kAct = (h - k0Cur >= kL1K) ? kL1K : (h - k0Cur);
         if (isFirst) {
             if (largeH) {
                 LoadZwL1Split(l1Id_, gmX, gmW, actualM, actualN, h, n0, k0Cur, kAct, mAlign, nAlign);
@@ -197,7 +197,7 @@ public:
             if (!lastK) {
                 const uint32_t kIdxNext = largeH ? ((startK + kLoop + 1u) % kTileCount) : (kLoop + 1u);
                 const uint32_t k0Next = kIdxNext * kL1K;
-                kActNext = (k0Next + kL1K <= h) ? kL1K : (h - k0Next);
+                kActNext = (h - k0Next >= kL1K) ? kL1K : (h - k0Next);
                 if (largeH) {
                     LoadZwL1Split(l1Next, gmX, gmW, actualM, actualN, h, n0, k0Next, kActNext, mAlign, nAlign);
                 } else {
@@ -205,7 +205,7 @@ public:
                 }
             } else if (hasNext) {
                 const uint32_t k0Next = startK * kL1K;
-                kActNext = (k0Next + kL1K <= h) ? kL1K : (h - k0Next);
+                kActNext = (h - k0Next >= kL1K) ? kL1K : (h - k0Next);
                 const int32_t nAlignNext = static_cast<int32_t>(CeilAlignU(actualNNext, kCubeBlock));
                 if (largeH) {
                     LoadZwL1Split(l1Next, gmX, gmW, actualM, actualNNext, h, n0Next, k0Next, kActNext, mAlign,
@@ -398,7 +398,7 @@ public:
                           static_cast<int32_t>(kAlign), static_cast<int32_t>(kTileN));
                 const uint64_t wOff = static_cast<uint64_t>(n0 + k0) * fullH + h0;
                 LoadGm2L1(l1B_[0], gmW[wOff], static_cast<int32_t>(kAct), static_cast<int32_t>(actualH), kRowAlign,
-                          hAlign, static_cast<int32_t>(fullH));
+                          hAlign, fullH);
                 CHUNKLOSS_SET_FLAG(MTE2, MTE1, EVENT_ID2);
                 CHUNKLOSS_WAIT_FLAG(MTE2, MTE1, EVENT_ID2);
 
@@ -425,7 +425,7 @@ public:
                 CHUNKLOSS_WAIT_FLAG(MTE1, MTE2, evB);
                 const uint64_t wOff = static_cast<uint64_t>(n0) * fullH + h0;
                 LoadGm2L1(l1B_[l1Id_], gmW[wOff], static_cast<int32_t>(kAct), static_cast<int32_t>(actualH), kRowAlign,
-                          hAlign, static_cast<int32_t>(fullH));
+                          hAlign, fullH);
                 CHUNKLOSS_SET_FLAG(MTE2, MTE1, evB);
             }
             dhBPreloaded_ = false;
@@ -438,7 +438,7 @@ public:
                 const uint32_t nextN = kPreloadedA ? n0Next : n0;
                 const uint64_t wOffNext = static_cast<uint64_t>(nextN) * fullH + h0Next;
                 LoadGm2L1(l1B_[l1Next], gmW[wOffNext], static_cast<int32_t>(kAct), static_cast<int32_t>(actualHNext),
-                          kRowAlign, hAlignNext, static_cast<int32_t>(fullH));
+                          kRowAlign, hAlignNext, fullH);
                 CHUNKLOSS_SET_FLAG(MTE2, MTE1, evBNext);
                 dhBPreloaded_ = true;
             }
@@ -588,9 +588,9 @@ private:
         AscendC::TEventID evL1 = (l1Id == 0u) ? EVENT_ID0 : EVENT_ID1;
         CHUNKLOSS_WAIT_FLAG(MTE1, MTE2, evL1);
         LoadGm2L1(l1A_[l1Id], gmX[k0], static_cast<int32_t>(actualM), static_cast<int32_t>(kAct), mAlign,
-                  static_cast<int32_t>(kAl), static_cast<int32_t>(h));
+                  static_cast<int32_t>(kAl), h);
         LoadGm2L1(l1B_[l1Id], gmW[static_cast<uint64_t>(nBase) * h + k0], static_cast<int32_t>(actualN),
-                  static_cast<int32_t>(kAct), nAlign, static_cast<int32_t>(kAl), static_cast<int32_t>(h));
+                  static_cast<int32_t>(kAct), nAlign, static_cast<int32_t>(kAl), h);
         CHUNKLOSS_SET_FLAG(MTE2, MTE1, evL1);
     }
 
@@ -605,11 +605,11 @@ private:
         AscendC::TEventID evB = (l1Id == 0u) ? EVENT_ID2 : EVENT_ID3;
         CHUNKLOSS_WAIT_FLAG(MTE1, MTE2, evA);
         LoadGm2L1(l1A_[l1Id], gmX[k0], static_cast<int32_t>(actualM), static_cast<int32_t>(kAct), mAlign,
-                  static_cast<int32_t>(kAl), static_cast<int32_t>(h));
+                  static_cast<int32_t>(kAl), h);
         CHUNKLOSS_SET_FLAG(MTE2, MTE1, evA);
         CHUNKLOSS_WAIT_FLAG(MTE1, MTE2, evB);
         LoadGm2L1(l1B_[l1Id], gmW[static_cast<uint64_t>(nBase) * h + k0], static_cast<int32_t>(actualN),
-                  static_cast<int32_t>(kAct), nAlign, static_cast<int32_t>(kAl), static_cast<int32_t>(h));
+                  static_cast<int32_t>(kAct), nAlign, static_cast<int32_t>(kAl), h);
         CHUNKLOSS_SET_FLAG(MTE2, MTE1, evB);
     }
 

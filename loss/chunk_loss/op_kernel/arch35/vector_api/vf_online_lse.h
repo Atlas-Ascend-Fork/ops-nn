@@ -93,7 +93,8 @@ CHUNKLOSS_DEVICE void OnlineMax(AscendC::LocalTensor<float>& logits, AscendC::Lo
 CHUNKLOSS_DEVICE void OnlineSum(AscendC::LocalTensor<float>& logits, AscendC::LocalTensor<float>& expLogits,
                                 AscendC::LocalTensor<float>& sumTensor, AscendC::LocalTensor<float>& brcbMax,
                                 AscendC::LocalTensor<float>& preMax, AscendC::LocalTensor<float>& preSum,
-                                AscendC::LocalTensor<float>& maxTensor, uint32_t rows, bool cacheExp)
+                                AscendC::LocalTensor<float>& maxTensor, uint32_t rows, bool cacheExp,
+                                AscendC::LocalTensor<float>& correction)
 {
     uint8_t brcbRepeat = static_cast<uint8_t>((rows + 7) / 8);
     AscendC::Brcb(brcbMax, maxTensor, brcbRepeat, {1, 8});
@@ -101,6 +102,7 @@ CHUNKLOSS_DEVICE void OnlineSum(AscendC::LocalTensor<float>& logits, AscendC::Lo
     AscendC::PipeBarrier<PIPE_V>();
     AscendC::Exp(preMax, preMax, rows);
     AscendC::Mul(preSum, preSum, preMax, rows);
+    AscendC::Mul(correction, correction, preMax, rows);
     AscendC::PipeBarrier<PIPE_V>();
 
     __ubuf__ float* logitsPtr = (__ubuf__ float*)logits.GetPhyAddr();
@@ -126,7 +128,11 @@ CHUNKLOSS_DEVICE void OnlineSum(AscendC::LocalTensor<float>& logits, AscendC::Lo
     AscendC::PipeBarrier<PIPE_V>();
     AscendC::WholeReduceSum(sumTensor, sumTensor, static_cast<uint64_t>(8), static_cast<int32_t>(rows), 1, 1, 1);
     AscendC::PipeBarrier<PIPE_V>();
-    AscendC::Add(sumTensor, preSum, sumTensor, rows);
+    // Rescale the compensation with its sum. brcbMax is dead after VfSubBrcbExp.
+    AscendC::Sub(brcbMax, sumTensor, correction, rows);
+    AscendC::Add(sumTensor, preSum, brcbMax, rows);
+    AscendC::Sub(correction, sumTensor, preSum, rows);
+    AscendC::Sub(correction, correction, brcbMax, rows);
 }
 
 } // namespace NsChunkLoss

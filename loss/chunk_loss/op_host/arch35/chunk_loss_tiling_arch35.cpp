@@ -14,6 +14,7 @@
  *
  * 根据 shape/确定性开关选择 tileM、nSplit、workspace，并写入 TilingData。
  */
+#include <algorithm>
 #include "chunk_loss_tiling.h"
 
 #include <cmath>
@@ -21,6 +22,7 @@
 #include <string>
 
 #include "log/log.h"
+#include "error_util.h"
 #include "register/op_impl_registry.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "util/math_util.h"
@@ -44,12 +46,14 @@ constexpr uint32_t kFp16ElemBytes = 2u;
 constexpr uint32_t kDhWorkspaceAlign = 16u;
 constexpr uint32_t kMinSafeTileRemainder = 16u;
 
-inline bool HostUseCubePass2Dh(uint32_t m, uint32_t v, uint32_t nSplit)
+inline bool HostUseCubePass2Dh(uint32_t m, uint32_t h, uint32_t v, uint32_t nSplit)
 {
     if (nSplit > 1u) {
         return true;
     }
-    if (v >= kCubePreferV) {
+    // Keep binary classification on the vector path: rounding both dZ terms
+    // before their weighted difference can dominate a near-zero dH.
+    if (v >= kCubePreferV || (v >= kTileN && h >= 32u) || (h >= 128u && v > 2u)) {
         return true;
     }
     return static_cast<uint64_t>(m) * static_cast<uint64_t>(v) >= kCubeOnlyMV;
@@ -62,13 +66,13 @@ uint32_t SelectTileM(uint32_t m, uint32_t aicNum, uint32_t v)
         aicNum = 1;
     }
     const uint32_t cands[3] = {32u, 64u, 128u};
-    uint32_t nTiles = v == 0 ? 0u : (v + kTileN - 1u) / kTileN;
+    uint32_t nTiles = v == 0 ? 0u : (v / kTileN + (v % kTileN != 0u));
     uint32_t best = kTileMDefault;
     uint32_t bestUsed = 0;
     bool foundUnit = false;
     for (uint32_t i = 0; i < 3; ++i) {
         uint32_t tm = cands[i];
-        uint32_t mTiles = (m + tm - 1u) / tm;
+        uint32_t mTiles = (m / tm + (m % tm != 0u));
         if (mTiles == 0) {
             mTiles = 1;
         }
@@ -88,7 +92,7 @@ uint32_t SelectTileM(uint32_t m, uint32_t aicNum, uint32_t v)
     if (foundUnit && bestUsed < aicNum && nTiles > 0u && nTiles <= kAllowDoubleNTiles) {
         for (uint32_t i = 0; i < 3; ++i) {
             uint32_t tm = cands[i];
-            uint32_t mTiles = (m + tm - 1u) / tm;
+            uint32_t mTiles = (m / tm + (m % tm != 0u));
             if (mTiles == 0) {
                 mTiles = 1;
             }
@@ -117,7 +121,7 @@ uint32_t SelectTileM(uint32_t m, uint32_t aicNum, uint32_t v)
     bestUsed = 0;
     for (uint32_t i = 0; i < 3; ++i) {
         uint32_t tm = cands[i];
-        uint32_t mTiles = (m + tm - 1u) / tm;
+        uint32_t mTiles = (m / tm + (m % tm != 0u));
         if (mTiles == 0) {
             mTiles = 1;
         }
@@ -146,8 +150,8 @@ ScenarioCfg SelectScenario(uint32_t m, uint32_t v, uint32_t aicNum)
     if (aicNum == 0) {
         aicNum = 1;
     }
-    uint32_t nTiles = (v + kTileN - 1u) / kTileN;
-    uint32_t mTiles128 = (m + kTileMDefault - 1u) / kTileMDefault;
+    uint32_t nTiles = (v / kTileN + (v % kTileN != 0u));
+    uint32_t mTiles128 = (m / kTileMDefault + (m % kTileMDefault != 0u));
     if (mTiles128 == 0) {
         mTiles128 = 1;
     }
@@ -168,11 +172,11 @@ ScenarioCfg SelectScenario(uint32_t m, uint32_t v, uint32_t aicNum)
             const uint32_t tail = m % tm;
             const uint32_t altTail = m % kTailTileM;
             if (m > tm && tail > 0u && tail < kMinSafeTileRemainder &&
-                (m + kTailTileM - 1u) / kTailTileM == (m + tm - 1u) / tm &&
+                (m / kTailTileM + (m % kTailTileM != 0u)) == (m / tm + (m % tm != 0u)) &&
                 (altTail == 0u || altTail >= kMinSafeTileRemainder)) {
                 tm = kTailTileM;
             }
-            uint32_t mt = (m + tm - 1u) / tm;
+            uint32_t mt = (m / tm + (m % tm != 0u));
             if (mt == 0) {
                 mt = 1;
             }
@@ -223,78 +227,71 @@ ScenarioCfg SelectScenario(uint32_t m, uint32_t v, uint32_t aicNum)
     return cfg;
 }
 
-uint64_t UserWorkspace(uint32_t aicNum, uint32_t h, uint32_t v, uint32_t elementBytes, uint32_t tileM, uint32_t m,
-                       uint32_t nSplit)
+bool ComputeWorkspace(uint32_t aicNum, uint32_t h, uint32_t v, uint32_t elementBytes, uint32_t tileM, uint32_t m,
+                      uint32_t nSplit, uint64_t sys, size_t& workspace)
 {
+    using WideSize = __uint128_t;
     // DhAcc: always per-core private stripes. ZFull: shared per m-tile under nSplit.
     const uint32_t mTiles = 1u + (m - 1u) / tileM;
     const uint32_t zStripes = nSplit > 1u ? mTiles : aicNum;
     // Pass1 logit ping-pong is fp32 (matches Cube L0C accumulate / online LSE).
-    uint64_t logit = static_cast<uint64_t>(aicNum) * kStages * tileM * kTileN * sizeof(float);
-    const uint64_t dhStride = (static_cast<uint64_t>(h) + kDhWorkspaceAlign - 1u) / kDhWorkspaceAlign *
+    WideSize logit = static_cast<WideSize>(aicNum) * kStages * tileM * kTileN * sizeof(float);
+    // Match DhWorkspaceStride: use H tiles if the FP32 DMA byte stride would overflow.
+    constexpr uint32_t dhTileH = 256u;
+    const uint64_t alignedH = (static_cast<uint64_t>(h) + kDhWorkspaceAlign - 1u) / kDhWorkspaceAlign *
                               kDhWorkspaceAlign;
-    uint64_t dhAcc = static_cast<uint64_t>(aicNum) * tileM * dhStride * sizeof(float);
-    uint64_t partial = static_cast<uint64_t>(aicNum) * kStages * kPartialStride * sizeof(float);
-    uint64_t statePartial = (nSplit > 1u) ? static_cast<uint64_t>(aicNum) * tileM * 2u * sizeof(float) : 0;
+    const uint64_t dhStride = alignedH > UINT32_MAX / sizeof(float) ? (alignedH + dhTileH - 1u) / dhTileH * dhTileH :
+                                                                      alignedH;
+    WideSize dhAcc = static_cast<WideSize>(aicNum) * tileM * dhStride * sizeof(float);
+    WideSize partial = static_cast<WideSize>(aicNum) * kStages * kPartialStride * sizeof(float);
+    WideSize statePartial = (nSplit > 1u) ? static_cast<WideSize>(aicNum) * tileM * 2u * sizeof(float) : 0;
     // Aligned large V stores FP16 exponentials and one FP32 maximum per row and tile.
-    uint32_t vPad = ((v + kTileN - 1u) / kTileN) * kTileN;
+    uint64_t vPad = ((static_cast<uint64_t>(v) + kTileN - 1u) / kTileN) * kTileN;
     const bool packed = v >= 65536u && v % kTileN == 0u;
-    const uint64_t zElements = static_cast<uint64_t>(zStripes) * tileM * vPad;
-    const uint64_t zFull = packed ? zElements * sizeof(uint16_t) + zElements / kTileN * sizeof(float) :
+    const WideSize zElements = static_cast<WideSize>(zStripes) * tileM * vPad;
+    const WideSize zFull = packed ? zElements * sizeof(uint16_t) + zElements / kTileN * sizeof(float) :
                                     zElements * sizeof(float);
     // dZ workspace banks only when Cube Pass2 is selected.
-    const bool cubePass2 = HostUseCubePass2Dh(m, v, nSplit);
-    uint64_t dZ = cubePass2 ? (static_cast<uint64_t>(aicNum) * kDzBanks * tileM * kTileN * elementBytes) : 0u;
-    return ((logit + dhAcc + partial + statePartial + zFull + dZ) + kWorkspaceAlignMask) & ~kWorkspaceAlignMask;
+    const bool cubePass2 = HostUseCubePass2Dh(m, h, v, nSplit);
+    WideSize dZ = cubePass2 ? (static_cast<WideSize>(aicNum) * kDzBanks * tileM * kTileN * elementBytes) : 0u;
+    // Products of 32-bit dimensions and the sum including the runtime prefix can exceed 64 bits.
+    const WideSize total = logit + dhAcc + partial + statePartial + zFull + dZ;
+    const WideSize aligned = (total + kWorkspaceAlignMask) & ~static_cast<WideSize>(kWorkspaceAlignMask);
+    if (aligned + sys > SIZE_MAX) {
+        return false;
+    }
+    workspace = static_cast<size_t>(aligned + sys);
+    return true;
 }
 } // namespace
 
 static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
 {
+    // A missing node also makes GetNodeName() unavailable to the parameter error macros.
+    if (context == nullptr || context->GetComputeNodeInfo() == nullptr) {
+        return ReportTilingExecutionFailure("ChunkLoss", "Missing tiling context or compute node information");
+    }
     auto hidden = context->GetInputShape(0);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, hidden, "hidden");
     auto weight = context->GetInputShape(1);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, weight, "weight");
     auto labels = context->GetInputShape(2);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, labels, "labels");
+
     auto hiddenDesc = context->GetInputDesc(0);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, hiddenDesc, "hidden");
     auto weightDesc = context->GetInputDesc(1);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, weightDesc, "weight");
     auto labelDesc = context->GetInputDesc(2);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, labelDesc, "labels");
     auto lossDesc = context->GetOutputDesc(0);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, lossDesc, "loss");
     auto maxDesc = context->GetOutputDesc(1);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, maxDesc, "max");
     auto sumDesc = context->GetOutputDesc(2);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, sumDesc, "sum");
     auto dhDesc = context->GetOutputDesc(3);
-    auto reportNull = [&](const char* name) {
-        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), name);
-        return ge::GRAPH_FAILED;
-    };
-    if (hidden == nullptr) {
-        return reportNull("hidden");
-    }
-    if (weight == nullptr) {
-        return reportNull("weight");
-    }
-    if (labels == nullptr) {
-        return reportNull("labels");
-    }
-    if (hiddenDesc == nullptr) {
-        return reportNull("hidden");
-    }
-    if (weightDesc == nullptr) {
-        return reportNull("weight");
-    }
-    if (labelDesc == nullptr) {
-        return reportNull("labels");
-    }
-    if (lossDesc == nullptr) {
-        return reportNull("loss");
-    }
-    if (maxDesc == nullptr) {
-        return reportNull("max");
-    }
-    if (sumDesc == nullptr) {
-        return reportNull("sum");
-    }
-    if (dhDesc == nullptr) {
-        return reportNull("dH");
-    }
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, dhDesc, "dH");
     auto hDtype = hiddenDesc->GetDataType();
     auto wDtype = weightDesc->GetDataType();
     if ((hDtype != ge::DT_FLOAT16 && hDtype != ge::DT_BF16) || hDtype != wDtype) {
@@ -323,10 +320,7 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
         return ge::GRAPH_FAILED;
     }
     const auto* attrs = context->GetAttrs();
-    if (attrs == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "attrs is nullptr at Tiling");
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_EXEC_FAILURE(context, attrs, "attrs is nullptr at Tiling");
     const float* alphaPtr = attrs->GetAttrPointer<float>(0);
     const int64_t* ignore = attrs->GetAttrPointer<int64_t>(1);
     if (ignore == nullptr) {
@@ -357,11 +351,11 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
     const int64_t v64 = wShape.GetDim(0);
     const int64_t wh64 = wShape.GetDim(1);
     const int64_t lm64 = lShape.GetDim(0);
-    const int64_t u32Max = static_cast<int64_t>(UINT32_MAX);
-    if (m64 < 1 || h64 < 1 || v64 < 1 || m64 > u32Max || h64 > u32Max || v64 > u32Max) {
+    // Tiling stores the original dimensions. Aligned counts are computed separately.
+    if (m64 < 1 || h64 < 1 || v64 < 1 || m64 > UINT32_MAX || h64 > UINT32_MAX || v64 > UINT32_MAX) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "hidden, weight",
                                                (ToString(hShape) + ", " + ToString(wShape)).c_str(),
-                                               "M/H/V must satisfy 1 <= dim <= UINT32_MAX");
+                                               "Positive M/H/V must fit the tiling data fields");
         return ge::GRAPH_FAILED;
     }
     if (h64 != wh64 || m64 != lm64) {
@@ -375,15 +369,11 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
     uint32_t h = static_cast<uint32_t>(h64);
     uint32_t v = static_cast<uint32_t>(v64);
     auto platformInfo = context->GetPlatformInfo();
-    if (platformInfo == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "platformInfo is nullptr at Tiling");
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_EXEC_FAILURE(context, platformInfo, "platformInfo is nullptr at Tiling");
     auto platform = platform_ascendc::PlatformAscendC(platformInfo);
     uint32_t aic = static_cast<uint32_t>(platform.GetCoreNumAic());
     if (aic == 0) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "aicNum must be > 0, got %u", aic);
-        return ge::GRAPH_FAILED;
+        return ReportTilingExecutionFailure(context->GetNodeName(), "ChunkLoss tiling requires at least one AIC");
     }
     {
         // Validate on-chip capacity vs Kernel layout constants (DAV_3510 defaults).
@@ -394,26 +384,29 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
         platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
         platform.GetCoreMemSize(platform_ascendc::CoreMemType::L1, l1Size);
         if (ubSize < kNeedUb || l1Size < kNeedL1) {
-            OP_LOGE_WITHOUT_REPORT(
-                context->GetNodeName(),
-                "platform UB/L1 too small for ChunkLoss layout, ub=%llu l1=%llu need ub>=%llu l1>=%llu",
-                static_cast<unsigned long long>(ubSize), static_cast<unsigned long long>(l1Size),
-                static_cast<unsigned long long>(kNeedUb), static_cast<unsigned long long>(kNeedL1));
-            return ge::GRAPH_FAILED;
+            return ReportTilingExecutionFailure(
+                context->GetNodeName(), "ChunkLoss tiling needs L1 >= " + std::to_string(kNeedL1) +
+                                            ", got L1=" + std::to_string(l1Size) + ", UB=" + std::to_string(ubSize) +
+                                            " (required UB >= " + std::to_string(kNeedUb) + ")");
         }
     }
     // Use available Cube cores for split-V. Preserve the established large-M schedule.
     constexpr uint32_t kLargeMCoreCap = 28u;
     constexpr uint32_t kMinNTilesForSplit = 32u;
-    const uint32_t nTilesV = (v + kTileN - 1u) / kTileN;
-    if (aic > kLargeMCoreCap && (m > (kLargeMCoreCap - 1u) * kTileMDefault || nTilesV <= kMinNTilesForSplit)) {
+    const uint32_t nTilesV = (v / kTileN + (v % kTileN != 0u));
+    // Large K makes the two matmuls dominate the cost of a split-V reduction.
+    constexpr uint32_t kWideHidden = 1024u;
+    const bool splitWide = (h >= kWideHidden && nTilesV >= 8u && nTilesV <= kMinNTilesForSplit) ||
+                           (m < kTileMDefault && nTilesV >= kMinNTilesForSplit && nTilesV <= aic);
+    if (!splitWide && aic > kLargeMCoreCap &&
+        (m > (kLargeMCoreCap - 1u) * kTileMDefault || nTilesV <= kMinNTilesForSplit)) {
         aic = kLargeMCoreCap;
     }
     const uint32_t aicFull = aic;
     ScenarioCfg scen = SelectScenario(m, v, aic);
     uint32_t tileM = scen.tileM;
     uint32_t nSplit = scen.nSplit < 1u ? 1u : scen.nSplit;
-    const uint32_t mTiles = 1u + (m - 1u) / tileM;
+    uint32_t mTiles = 1u + (m - 1u) / tileM;
     const uint32_t mTiles128 = 1u + (m - 1u) / kTileMDefault;
     // Keep the existing single-split schedule for short M and small V.
     constexpr uint32_t kShortMNsplitMinN = 8u;
@@ -426,9 +419,14 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
         scen.l0cToUb = false;
     }
     // VecDh requires nSplit==1; align with UseCubePass2Dh.
-    if (!HostUseCubePass2Dh(m, v, nSplit)) {
+    if (!HostUseCubePass2Dh(m, h, v, nSplit)) {
         nSplit = 1u;
         scen.l0cToUb = false;
+    }
+    if (splitWide && mTiles128 <= aicFull / 2u && (m % kTileMDefault == 0u || m <= kTileMDefault)) {
+        tileM = kTileMDefault;
+        mTiles = mTiles128;
+        nSplit = std::min(nTilesV, aicFull / mTiles);
     }
     const uint32_t want = (nSplit > 1u) ? (mTiles * nSplit) : mTiles;
     const uint32_t tailM = m % tileM;
@@ -439,8 +437,7 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
         aic = want;
     }
     if (aic == 0) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "aicNum became 0 after capping");
-        return ge::GRAPH_FAILED;
+        return ReportTilingExecutionFailure(context->GetNodeName(), "No AIC selected after tiling");
     }
 
     ChunkLossTilingData data;
@@ -454,9 +451,11 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
     data.set_alpha(alpha);
     data.set_ignoreIndex(*ignore);
     auto* raw = context->GetRawTilingData();
-    if (raw == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "raw tiling data is nullptr at Tiling");
-        return ge::GRAPH_FAILED;
+    OP_CHECK_NULL_EXEC_FAILURE(context, raw, "raw tiling data is nullptr at Tiling");
+    if (raw->GetData() == nullptr || raw->GetCapacity() < data.GetDataSize()) {
+        return ReportTilingExecutionFailure(
+            context->GetNodeName(), "Invalid ChunkLoss tiling buffer, required=" + std::to_string(data.GetDataSize()) +
+                                        ", capacity=" + std::to_string(raw->GetCapacity()));
     }
     data.SaveToBuffer(raw->GetData(), raw->GetCapacity());
     raw->SetDataSize(data.GetDataSize());
@@ -474,27 +473,26 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
     }
     uint32_t elemBytes = kFp16ElemBytes;
     size_t* workspace = context->GetWorkspaceSizes(1);
-    if (workspace == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "workspace sizes is nullptr at Tiling");
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_EXEC_FAILURE(context, workspace, "workspace sizes is nullptr at Tiling");
     // GetUserWorkspace skips the runtime-reserved prefix before the kernel's buffers.
-    workspace[0] = static_cast<size_t>(sys) +
-                   static_cast<size_t>(UserWorkspace(aic, h, v, elemBytes, tileM, m, nSplit));
+    if (!ComputeWorkspace(aic, h, v, elemBytes, tileM, m, nSplit, static_cast<uint64_t>(sys), workspace[0])) {
+        return ReportTilingExecutionFailure(context->GetNodeName(), "ChunkLoss workspace size overflow");
+    }
     return ge::GRAPH_SUCCESS;
 }
 
 static ge::graphStatus TilingParseChunkLoss(gert::TilingParseContext* context)
 {
+    if (context == nullptr) {
+        return ReportTilingExecutionFailure("ChunkLoss", "Missing tiling parse context");
+    }
     auto compile = context->GetCompiledInfo<ChunkLossCompileInfo>();
     if (compile == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "compileInfo is nullptr at TilingParse");
-        return ge::GRAPH_FAILED;
+        return ReportTilingExecutionFailure("ChunkLoss", "Missing compile info at TilingParse");
     }
     auto platformInfo = context->GetPlatformInfo();
     if (platformInfo == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "platformInfo is nullptr at TilingParse");
-        return ge::GRAPH_FAILED;
+        return ReportTilingExecutionFailure("ChunkLoss", "Missing platform info at TilingParse");
     }
     auto platform = platform_ascendc::PlatformAscendC(platformInfo);
     // Do not cache platform core counts in CompileInfo; only store sys workspace size.

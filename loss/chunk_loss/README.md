@@ -137,6 +137,7 @@
 
 ## 约束说明
 
+- `loss` 仅支持零维标量 `[]`。
 - `hidden`、`weight`、`labels`的shape满足：`hidden`为$[M, H]$，`weight`为$[V, H]$，`labels`为$[M]$；且$M$、$H$、$V$均大于等于1。
 - `hidden`与`weight`的数据类型须一致，均为FLOAT16或BFLOAT16。
 - `alpha`须为有限数且大于0，按FLOAT32表示后仍须为有限数且大于0。
@@ -149,6 +150,6 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_chunk_loss.cpp](examples/test_aclnn_chunk_loss_arch22.cpp) | 通过[aclnnChunkLoss](docs/aclnnChunkLoss.md)接口方式调用ChunkLoss算子（arch22样例）。 |
+| aclnn接口  | [test_aclnn_chunk_loss_arch22.cpp](examples/test_aclnn_chunk_loss_arch22.cpp) | 通过[aclnnChunkLoss](docs/aclnnChunkLoss.md)接口方式调用ChunkLoss算子（arch22样例）。 |
 | aclnn接口  | [arch35/test_aclnn_chunk_loss_arch35.cpp](examples/arch35/test_aclnn_chunk_loss_arch35.cpp) | 通过[aclnnChunkLoss](docs/aclnnChunkLoss.md)接口方式调用ChunkLoss算子（arch35样例）。 |
 | PyTorch接口 | - | 暂未提供；PyTorch扩展实现与接口文档未随本仓库发布。 |

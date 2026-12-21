@@ -63,7 +63,9 @@ def _make_labels(
 @torch.no_grad()
 def golden_chunk_loss(hidden, weight, labels, alpha, ignore_index):
     """
-    (loss, max, sum, dH). Stays on ``hidden.device``.
+    Return (loss, max, sum, dH). dH follows the input dtype. The first three
+    outputs are FP64 for FP32 inputs and FP32 otherwise. FP32 inputs on NPU
+    return CPU tensors because the device cannot store FP64 statistics.
 
     Matmul 用输入 dtype；vector 在 matmul 结果 dtype 上再升一级：
       - 输入 fp16/bf16：matmul=fp16/bf16（NPU 累加到 fp32），vector=fp32
@@ -82,8 +84,10 @@ def golden_chunk_loss(hidden, weight, labels, alpha, ignore_index):
     # ACLNN 约定：alpha 为乘子（mean 常取 1/N，sum 取 1）
     #   loss = alpha * sum(nll);  dZ = alpha * (softmax - onehot)
     alpha = float(alpha)
-    if not (alpha > 0.0):
-        raise ValueError(f"alpha must be > 0, got {alpha}")
+    with np.errstate(over="ignore", under="ignore"):
+        alpha32 = np.float32(alpha)
+    if not np.isfinite(alpha32) or alpha32 <= 0:
+        raise ValueError(f"alpha must stay finite and positive in float32, got {alpha}")
     w_t = w.transpose(0, 1).contiguous()
 
     # Matmul：保持 mm_dtype（NPU 上 _mm 可能直接给出 fp32 累加结果）
@@ -106,14 +110,15 @@ def golden_chunk_loss(hidden, weight, labels, alpha, ignore_index):
     d_z = torch.where(valid.view(-1, 1), d_z, torch.zeros_like(d_z))
 
     # 第二次 matmul 回到 mm_dtype
-    d_h = _mm(d_z.to(mm_dtype), w).to(vec_dtype)
-
-    return (
-        loss.to(torch.float32),
-        row_max.to(torch.float32),
-        row_sum.to(torch.float32),
-        d_h.to(torch.float32),
-    )
+    d_h = _mm(d_z.to(mm_dtype), w).to(mm_dtype)
+    if mm_dtype == torch.float32:
+        # Convert on the host before requesting FP64 on NPUs without double support.
+        if device.type == "npu":
+            loss, row_max, row_sum, d_h = (
+                t.cpu() for t in (loss, row_max, row_sum, d_h)
+            )
+        return loss.double(), row_max.double(), row_sum.double(), d_h
+    return loss.float(), row_max.float(), row_sum.float(), d_h
 
 
 def _load_case(input_data: InputDataset, case_config, case_id: int):
@@ -121,39 +126,36 @@ def _load_case(input_data: InputDataset, case_config, case_id: int):
     hidden, weight = input_data.kwargs["hidden"], input_data.kwargs["weight"]
     m, h = int(hidden.shape[0]), int(hidden.shape[1])
     v = int(weight.shape[0])
-    alpha = float(input_data.kwargs.get("alpha", 1.0 / max(m, 1)) or (1.0 / max(m, 1)))
+    alpha = float(input_data.kwargs.get("alpha", 1.0 / max(m, 1)))
     ignore_index = int(input_data.kwargs.get("ignore_index", -100))
     ignore_frac, seed = 0.05, int(case_id)
 
+    labels = input_data.kwargs.get("labels")
     raw = getattr(case_config, "save_name", None)
     if isinstance(raw, str) and raw.startswith("{"):
         try:
             meta = json.loads(raw)
             m, h, v = int(meta["m"]), int(meta["h"]), int(meta["v"])
-            alpha = float(meta.get("alpha", 1.0 / max(m, 1)))
-            ignore_index = int(meta.get("ignore_index", -100))
+            alpha = float(input_data.kwargs.get("alpha", meta.get("alpha", alpha)))
+            ignore_index = int(
+                input_data.kwargs.get(
+                    "ignore_index", meta.get("ignore_index", ignore_index)
+                )
+            )
             ignore_frac = float(meta.get("ignore_frac", 0.05))
-            seed = int(meta.get("seed") or 0) or int(case_id)
+            seed = int(meta.get("seed", case_id))
+            labels = None
         except (TypeError, ValueError, KeyError, json.JSONDecodeError):
             pass
 
-    dtype = (
-        hidden.dtype
-        if hidden.dtype in (torch.float16, torch.bfloat16)
-        else torch.float16
-    )
-    try:
-        cfg = str(case_config.inputs[0].dtype).lower()
-        if cfg in ("bf16", "bfloat16"):
-            dtype = torch.bfloat16
-        elif cfg in ("fp16", "float16", "half"):
-            dtype = torch.float16
-    except Exception:
-        pass
-
+    # ATK promotes the CPU reference inputs. Do not downcast them to the DUT dtype.
+    dtype = hidden.dtype
     hidden = hidden.detach().cpu().reshape(m, h).contiguous().to(dtype)
     weight = weight.detach().cpu().reshape(v, h).contiguous().to(dtype)
-    labels = _make_labels(m, v, ignore_index, seed, ignore_frac)
+    if labels is None:
+        labels = _make_labels(m, v, ignore_index, seed, ignore_frac)
+    else:
+        labels = labels.detach().cpu().reshape(m).to(torch.int64).contiguous()
     return hidden, weight, labels, alpha, ignore_index, dtype, m, h
 
 
@@ -163,7 +165,7 @@ class ChunkLossApi(BaseApi):
 
     def __call__(self, input_data: InputDataset, with_output: bool = False):
         case_id = self.task_result.case_config.id
-        hidden, weight, labels, alpha, ignore_index, dtype, _, _ = _load_case(
+        hidden, weight, labels, alpha, ignore_index, _, _, _ = _load_case(
             input_data, self.task_result.case_config, case_id
         )
         if self.device in ("npu", "gpu"):
@@ -172,15 +174,8 @@ class ChunkLossApi(BaseApi):
             weight = weight.to(torch_dev)
             labels = labels.to(torch_dev)
 
-        loss, row_max, row_sum, d_h = golden_chunk_loss(
-            hidden, weight, labels, alpha, ignore_index
-        )
-        return (
-            loss.detach().float().cpu(),
-            row_max.detach().float().cpu(),
-            row_sum.detach().float().cpu(),
-            d_h.detach().cpu().to(dtype),
-        )
+        outputs = golden_chunk_loss(hidden, weight, labels, alpha, ignore_index)
+        return tuple(output.detach().cpu() for output in outputs)
 
 
 @register("aclnn_ChunkLoss")

@@ -599,6 +599,14 @@ private:
             AscendC::DataCopy(ub, src, rows * TileH);
             return;
         }
+        if (h - actualH > UINT32_MAX / sizeof(float)) {
+            AscendC::DataCopyPadExtParams<float> noPad{false, 0, 0, 0.0f};
+            for (uint32_t r = 0; r < rows; ++r) {
+                AscendC::DataCopyPad(ub[r * TileH], src[static_cast<uint64_t>(r) * h],
+                                     {1, static_cast<uint32_t>(actualH * sizeof(float)), 0, 0, 0}, noPad);
+            }
+            return;
+        }
         uint32_t dstGapBlocks = ((TileH - actualH) * sizeof(float)) / kUbBlockBytes;
         AscendC::DataCopyExtParams params{static_cast<uint16_t>(rows), static_cast<uint32_t>(actualH * sizeof(float)),
                                           static_cast<uint32_t>((h - actualH) * sizeof(float)), dstGapBlocks, 0};
@@ -616,7 +624,7 @@ private:
             return;
         }
         bool srcAligned = ((TileH - actualH) * sizeof(Element)) % kUbBlockBytes == 0;
-        if (srcAligned) {
+        if (srcAligned && h - actualH <= UINT32_MAX / sizeof(Element)) {
             uint32_t srcGapBlocks = ((TileH - actualH) * sizeof(Element)) / kUbBlockBytes;
             AscendC::DataCopyExtParams params{static_cast<uint16_t>(rows),
                                               static_cast<uint32_t>(actualH * sizeof(Element)), srcGapBlocks,
@@ -870,7 +878,11 @@ private:
                 const uint32_t row = targetRows[k];
                 const uint32_t col = static_cast<uint32_t>(labelIds[row]) - n0;
                 const uint32_t off = row * kTileN + col;
-                logits.SetValue(off, logits.GetValue(off) - invAlpha);
+                // For two classes the derivatives are exact opposites. Avoid cancellation
+                // in p_target - 1 before rounding dZ. A two-column tail is not binary.
+                const float gradient = (n0 == 0u && actualN == 2u) ? -logits.GetValue(row * kTileN + (1u - col)) :
+                                                                     logits.GetValue(off) - invAlpha;
+                logits.SetValue(off, gradient);
             }
         }
         if (actualN < kTileN || firstTarget != targetCursor) {

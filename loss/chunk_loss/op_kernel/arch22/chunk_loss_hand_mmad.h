@@ -27,6 +27,26 @@ namespace detail {
 CHUNK_LOSS_HOST_DEVICE uint32_t RoundUp16(uint32_t x) { return (x + 15u) & ~15u; }
 CHUNK_LOSS_HOST_DEVICE uint32_t CeilDivU(uint32_t a, uint32_t b) { return (a + b - 1u) / b; }
 CHUNK_LOSS_HOST_DEVICE uint32_t MinU(uint32_t a, uint32_t b) { return a < b ? a : b; }
+
+// On DAV_2201 srcDValue is a 16-bit element stride. Preserve the NZ C0 pitch
+// and advance GM explicitly when a complete source row cannot be represented.
+template <typename T>
+CHUNK_LOSS_DEVICE void CopyNdToNz(const AscendC::LocalTensor<T>& dst, const AscendC::GlobalTensor<T>& src,
+                                  AscendC::Nd2NzParams nd, uint32_t stride)
+{
+    if (stride <= UINT16_MAX) {
+        nd.srcDValue = static_cast<uint16_t>(stride);
+        AscendC::DataCopy(dst, src, nd);
+        return;
+    }
+    constexpr uint32_t elementsPerBlock = 32u / sizeof(T);
+    const uint32_t rows = nd.nValue;
+    nd.nValue = 1;
+    nd.srcDValue = nd.dValue;
+    for (uint32_t row = 0; row < rows; ++row) {
+        AscendC::DataCopy(dst[row * elementsPerBlock], src[static_cast<uint64_t>(row) * stride], nd);
+    }
+}
 } // namespace detail
 
 struct CubeBuf {
@@ -352,19 +372,17 @@ private:
         AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(l1AEvt_[stage]);
         nd.nValue = mAct;
         nd.dValue = kAct;
-        nd.srcDValue = aStride;
         nd.dstNzC0Stride = TileM;
         nd.dstNzNStride = 1;
-        AscendC::DataCopy(l1A_[stage], aGm[k0], nd);
+        detail::CopyNdToNz(l1A_[stage], aGm[k0], nd, aStride);
         AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE1>(l1AEvt_[stage]);
 
         AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(l1BEvt_[stage]);
         nd.nValue = nAct;
         nd.dValue = kAct;
-        nd.srcDValue = bStride;
         nd.dstNzC0Stride = TileN;
         nd.dstNzNStride = 1;
-        AscendC::DataCopy(l1B_[stage], bGm[k0], nd);
+        detail::CopyNdToNz(l1B_[stage], bGm[k0], nd, bStride);
         AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE1>(l1BEvt_[stage]);
     }
 
@@ -455,12 +473,11 @@ public:
         nd.ndNum = 1;
         nd.nValue = kActual;
         nd.dValue = actualNOut;
-        nd.srcDValue = bStride;
         nd.srcNdMatrixStride = 0;
         nd.dstNzC0Stride = L1K;
         nd.dstNzNStride = 1;
         nd.dstNzMatrixStride = 0;
-        AscendC::DataCopy(l1B_[l1ListId_], gmB, nd);
+        detail::CopyNdToNz(l1B_[l1ListId_], gmB, nd, bStride);
         AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE1>(l1BEvt_[l1ListId_]);
         bPrefetched_ = true;
         prefetchedKActual_ = kActual;
@@ -493,12 +510,11 @@ public:
             nd.ndNum = 1;
             nd.nValue = actualM;
             nd.dValue = actualK;
-            nd.srcDValue = aStride;
             nd.srcNdMatrixStride = 0;
             nd.dstNzC0Stride = TileM;
             nd.dstNzNStride = 1;
             nd.dstNzMatrixStride = 0;
-            AscendC::DataCopy(l1A, gmA, nd);
+            detail::CopyNdToNz(l1A, gmA, nd, aStride);
             AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE1>(l1AEvt_);
             AscendC::WaitFlag<AscendC::HardEvent::MTE2_MTE1>(l1AEvt_);
         }
@@ -514,12 +530,11 @@ public:
                 nd.ndNum = 1;
                 nd.nValue = kActual;
                 nd.dValue = actualNOut;
-                nd.srcDValue = bStride;
                 nd.srcNdMatrixStride = 0;
                 nd.dstNzC0Stride = L1K; // zN(L1K, TileN) stride(3)/C0
                 nd.dstNzNStride = 1;
                 nd.dstNzMatrixStride = 0;
-                AscendC::DataCopy(l1B_[l1ListId_], gmB, nd);
+                detail::CopyNdToNz(l1B_[l1ListId_], gmB, nd, bStride);
             }
             AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE1>(l1BEvt_[l1ListId_]);
         }
@@ -540,12 +555,11 @@ public:
             nd.ndNum = 1;
             nd.nValue = earlyNextK;
             nd.dValue = nextNOut;
-            nd.srcDValue = bStride;
             nd.srcNdMatrixStride = 0;
             nd.dstNzC0Stride = L1K;
             nd.dstNzNStride = 1;
             nd.dstNzMatrixStride = 0;
-            AscendC::DataCopy(l1B_[earlyNextId], gmNextB, nd);
+            detail::CopyNdToNz(l1B_[earlyNextId], gmNextB, nd, bStride);
             AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE1>(l1BEvt_[earlyNextId]);
             earlyNext = true;
         }
@@ -561,12 +575,11 @@ public:
                 nd.ndNum = 1;
                 nd.nValue = kActualNext;
                 nd.dValue = actualNOut;
-                nd.srcDValue = bStride;
                 nd.srcNdMatrixStride = 0;
                 nd.dstNzC0Stride = L1K;
                 nd.dstNzNStride = 1;
                 nd.dstNzMatrixStride = 0;
-                AscendC::DataCopy(l1B_[l1Next], gmB[static_cast<uint64_t>(k0Next) * bStride], nd);
+                detail::CopyNdToNz(l1B_[l1Next], gmB[static_cast<uint64_t>(k0Next) * bStride], nd, bStride);
                 AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE1>(l1BEvt_[l1Next]);
             }
 

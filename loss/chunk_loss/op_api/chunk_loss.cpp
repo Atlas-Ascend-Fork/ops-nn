@@ -30,10 +30,15 @@ const aclTensor* ChunkLoss(const aclTensor* hidden, const aclTensor* weight, con
                            const aclTensor* dH, aclOpExecutor* executor)
 {
     L0_DFX(ChunkLoss, hidden, weight, labels, alpha, ignoreIndex, loss, maxOut, sumOut, dH);
-    ADD_TO_LAUNCHER_LIST_AICORE(ChunkLoss, OP_INPUT(hidden, weight, labels),
-                                OP_OUTPUT(const_cast<aclTensor*>(loss), const_cast<aclTensor*>(maxOut),
-                                          const_cast<aclTensor*>(sumOut), const_cast<aclTensor*>(dH)),
-                                OP_ATTR(alpha, ignoreIndex));
+    const auto status = ADD_TO_LAUNCHER_LIST_AICORE(
+        ChunkLoss, OP_INPUT(hidden, weight, labels),
+        OP_OUTPUT(const_cast<aclTensor*>(loss), const_cast<aclTensor*>(maxOut), const_cast<aclTensor*>(sumOut),
+                  const_cast<aclTensor*>(dH)),
+        OP_ATTR(alpha, ignoreIndex));
+    if (status != ACLNN_SUCCESS) {
+        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "ChunkLoss launch planning failed, status=%d", static_cast<int>(status));
+        return nullptr;
+    }
     return loss;
 }
 } // namespace l0op

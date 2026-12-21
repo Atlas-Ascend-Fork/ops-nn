@@ -54,7 +54,7 @@ extern "C" __global__ __aicore__ void chunk_loss(GM_ADDR hidden, GM_ADDR weight,
         l0c = false;
     }
     // VecDh requires nSplit==1 and GM Pass2 (non-L0C); keep host/kernel aligned.
-    if (!NsChunkLoss::UseCubePass2Dh(params.m, params.v, params.nSplit)) {
+    if (!NsChunkLoss::UseCubePass2Dh(params.m, params.h, params.v, params.nSplit)) {
         l0c = false;
         params.nSplit = 1u;
     }

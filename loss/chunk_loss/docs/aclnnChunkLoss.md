@@ -308,7 +308,7 @@ aclnnStatus aclnnChunkLoss(
       <td>hidden、weight、labels、loss、maxOut、sumOut或dH的数据类型不在支持的范围之内，或彼此不匹配。</td>
     </tr>
     <tr>
-      <td>hidden、weight、labels、loss、maxOut、sumOut或dH的数据格式不是ND。</td>
+      <td>hidden、weight、labels、loss、maxOut、sumOut或dH中，存在存储格式和视图格式均非ND的Tensor。</td>
     </tr>
     <tr>
       <td>hidden、weight、labels、loss、maxOut、sumOut或dH的维度不在支持的范围之内。</td>
@@ -369,6 +369,7 @@ aclnnStatus aclnnChunkLoss(
 
 ## 约束说明
 
+- `loss` 仅支持零维标量 `[]`。
 - `hidden`、`weight`、`labels`的shape满足：`hidden`为$[M, H]$，`weight`为$[V, H]$，`labels`为$[M]$；且$M$、$H$、$V$均大于等于1。
 - `alpha`须为有限数且大于0，转换为FLOAT32后仍须为有限数且大于0。超出FLOAT32可表示正数范围（例如上溢为inf、下溢为0）时，第一段接口返回161002。
 - 归约方式固定为先对全部token的nll求和，再乘以`alpha`。多chunk调用时每段传入同一`alpha`，再将各段`loss`相加。

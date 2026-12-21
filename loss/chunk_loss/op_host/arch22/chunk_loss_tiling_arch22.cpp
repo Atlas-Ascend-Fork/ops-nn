@@ -20,6 +20,7 @@
 #include <string>
 
 #include "log/log.h"
+#include "error_util.h"
 #include "register/op_impl_registry.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "util/math_util.h"
@@ -56,7 +57,7 @@ void SelectArch22CoreSplit(uint32_t m, uint32_t v, uint32_t aicFull, uint32_t& t
     }
     // Split V only when the shard work can amortize synchronization and reduction.
     constexpr uint32_t kNSplitMinNTiles = 32u;
-    if (mTiles < aicFull && nTiles > kNSplitMinNTiles) {
+    if (mTiles < aicFull && nTiles >= kNSplitMinNTiles) {
         uint32_t ns = aicFull / mTiles;
         if (ns > kMaxNSplit) {
             ns = kMaxNSplit;
@@ -113,51 +114,31 @@ uint64_t UserWorkspace(uint32_t aicNum, uint32_t h, uint32_t v, uint32_t element
 
 static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
 {
+    // A missing node also makes GetNodeName() unavailable to the parameter error macros.
+    if (context == nullptr || context->GetComputeNodeInfo() == nullptr) {
+        return ReportTilingExecutionFailure("ChunkLoss", "Missing tiling context or compute node information");
+    }
     auto hidden = context->GetInputShape(0);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, hidden, "hidden");
     auto weight = context->GetInputShape(1);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, weight, "weight");
     auto labels = context->GetInputShape(2);
-    auto hiddenDesc = context->GetInputDesc(0);
-    auto weightDesc = context->GetInputDesc(1);
-    auto labelDesc = context->GetInputDesc(2);
-    auto lossDesc = context->GetOutputDesc(0);
-    auto maxDesc = context->GetOutputDesc(1);
-    auto sumDesc = context->GetOutputDesc(2);
-    auto dhDesc = context->GetOutputDesc(3);
-    auto reportMissing = [&](const char* kind, const char* name) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "%s for %s is nullptr at Tiling", kind, name);
-        return ge::GRAPH_FAILED;
-    };
-    if (hidden == nullptr) {
-        return reportMissing("input shape", "hidden");
-    }
-    if (weight == nullptr) {
-        return reportMissing("input shape", "weight");
-    }
-    if (labels == nullptr) {
-        return reportMissing("input shape", "labels");
-    }
-    if (hiddenDesc == nullptr) {
-        return reportMissing("input descriptor", "hidden");
-    }
-    if (weightDesc == nullptr) {
-        return reportMissing("input descriptor", "weight");
-    }
-    if (labelDesc == nullptr) {
-        return reportMissing("input descriptor", "labels");
-    }
-    if (lossDesc == nullptr) {
-        return reportMissing("output descriptor", "loss");
-    }
-    if (maxDesc == nullptr) {
-        return reportMissing("output descriptor", "max");
-    }
-    if (sumDesc == nullptr) {
-        return reportMissing("output descriptor", "sum");
-    }
-    if (dhDesc == nullptr) {
-        return reportMissing("output descriptor", "dH");
-    }
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, labels, "labels");
 
+    auto hiddenDesc = context->GetInputDesc(0);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, hiddenDesc, "hidden");
+    auto weightDesc = context->GetInputDesc(1);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, weightDesc, "weight");
+    auto labelDesc = context->GetInputDesc(2);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, labelDesc, "labels");
+    auto lossDesc = context->GetOutputDesc(0);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, lossDesc, "loss");
+    auto maxDesc = context->GetOutputDesc(1);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, maxDesc, "max");
+    auto sumDesc = context->GetOutputDesc(2);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, sumDesc, "sum");
+    auto dhDesc = context->GetOutputDesc(3);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, dhDesc, "dH");
     auto hDtype = hiddenDesc->GetDataType();
     auto wDtype = weightDesc->GetDataType();
     if ((hDtype != ge::DT_FLOAT16 && hDtype != ge::DT_BF16) || hDtype != wDtype) {
@@ -187,10 +168,7 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
     }
 
     const auto* attrs = context->GetAttrs();
-    if (attrs == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "attrs is nullptr at Tiling");
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_EXEC_FAILURE(context, attrs, "attrs is nullptr at Tiling");
     const float* alphaPtr = attrs->GetAttrPointer<float>(0);
     const int64_t* ignore = attrs->GetAttrPointer<int64_t>(1);
     if (ignore == nullptr) {
@@ -244,15 +222,11 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
     uint32_t v = static_cast<uint32_t>(v64);
 
     auto platformInfo = context->GetPlatformInfo();
-    if (platformInfo == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "platformInfo is nullptr at Tiling");
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_EXEC_FAILURE(context, platformInfo, "platformInfo is nullptr at Tiling");
     auto platform = platform_ascendc::PlatformAscendC(platformInfo);
     uint32_t aic = static_cast<uint32_t>(platform.GetCoreNumAic());
     if (aic == 0) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "aicNum must be > 0, got %u", aic);
-        return ge::GRAPH_FAILED;
+        return ReportTilingExecutionFailure(context->GetNodeName(), "ChunkLoss tiling requires at least one AIC");
     }
     {
         constexpr uint64_t kNeedL1 = NsChunkLoss::kArch22L1Bytes;
@@ -261,11 +235,9 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
         platform.GetCoreMemSize(platform_ascendc::CoreMemType::L1, l1Size);
         platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
         if (l1Size < kNeedL1) {
-            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
-                                   "platform L1 too small for ChunkLoss layout, l1=%llu need >=%llu (ub=%llu)",
-                                   static_cast<unsigned long long>(l1Size), static_cast<unsigned long long>(kNeedL1),
-                                   static_cast<unsigned long long>(ubSize));
-            return ge::GRAPH_FAILED;
+            return ReportTilingExecutionFailure(
+                context->GetNodeName(), "ChunkLoss tiling needs L1 >= " + std::to_string(kNeedL1) +
+                                            ", got L1=" + std::to_string(l1Size) + ", UB=" + std::to_string(ubSize));
         }
     }
     uint32_t tileM = kTileM;
@@ -286,9 +258,11 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
     data.set_ignoreIndex(*ignore);
 
     auto* raw = context->GetRawTilingData();
-    if (raw == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "raw tiling data is nullptr at Tiling");
-        return ge::GRAPH_FAILED;
+    OP_CHECK_NULL_EXEC_FAILURE(context, raw, "raw tiling data is nullptr at Tiling");
+    if (raw->GetData() == nullptr || raw->GetCapacity() < data.GetDataSize()) {
+        return ReportTilingExecutionFailure(
+            context->GetNodeName(), "Invalid ChunkLoss tiling buffer, required=" + std::to_string(data.GetDataSize()) +
+                                        ", capacity=" + std::to_string(raw->GetCapacity()));
     }
     data.SaveToBuffer(raw->GetData(), raw->GetCapacity());
     raw->SetDataSize(data.GetDataSize());
@@ -307,25 +281,23 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
     }
     uint32_t elemBytes = kFp16ElemBytes;
     size_t* workspace = context->GetWorkspaceSizes(1);
-    if (workspace == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "workspace sizes is nullptr at Tiling");
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_EXEC_FAILURE(context, workspace, "workspace sizes is nullptr at Tiling");
     workspace[0] = static_cast<size_t>(sys) + static_cast<size_t>(UserWorkspace(aic, h, v, elemBytes, m, nSplit));
     return ge::GRAPH_SUCCESS;
 }
 
 static ge::graphStatus TilingParseChunkLoss(gert::TilingParseContext* context)
 {
+    if (context == nullptr) {
+        return ReportTilingExecutionFailure("ChunkLoss", "Missing tiling parse context");
+    }
     auto compile = context->GetCompiledInfo<ChunkLossCompileInfo>();
     if (compile == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "compileInfo is nullptr at TilingParse");
-        return ge::GRAPH_FAILED;
+        return ReportTilingExecutionFailure("ChunkLoss", "Missing compile info at TilingParse");
     }
     auto platformInfo = context->GetPlatformInfo();
     if (platformInfo == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "platformInfo is nullptr at TilingParse");
-        return ge::GRAPH_FAILED;
+        return ReportTilingExecutionFailure("ChunkLoss", "Missing platform info at TilingParse");
     }
     auto platform = platform_ascendc::PlatformAscendC(platformInfo);
     // Do not cache platform core counts in CompileInfo; only store sys workspace size.

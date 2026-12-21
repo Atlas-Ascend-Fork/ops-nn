@@ -138,7 +138,7 @@ aclnnStatus aclnnChunkLoss(
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>[M, H]</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>weight (const aclTensor*)</td>
@@ -155,7 +155,7 @@ aclnnStatus aclnnChunkLoss(
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>[V, H]</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>labels (const aclTensor*)</td>
@@ -172,7 +172,7 @@ aclnnStatus aclnnChunkLoss(
       <td>INT64</td>
       <td>ND</td>
       <td>[M]</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>alpha (double)</td>
@@ -223,7 +223,7 @@ aclnnStatus aclnnChunkLoss(
       <td>FLOAT32</td>
       <td>ND</td>
       <td>[M]</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>sumOut (aclTensor*)</td>
@@ -238,7 +238,7 @@ aclnnStatus aclnnChunkLoss(
       <td>FLOAT32</td>
       <td>ND</td>
       <td>[M]</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>dH (aclTensor*)</td>
@@ -254,7 +254,7 @@ aclnnStatus aclnnChunkLoss(
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>[M, H]</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize (uint64_t*)</td>
@@ -310,7 +310,7 @@ aclnnStatus aclnnChunkLoss(
       <td>The data type of hidden, weight, labels, loss, maxOut, sumOut, or dH is not in the supported range, or they do not match each other.</td>
     </tr>
     <tr>
-      <td>The data format of hidden, weight, or labels is not ND, or the tensor is non-contiguous.</td>
+      <td>At least one of the tensors hidden, weight, labels, loss, maxOut, sumOut, or dH has neither ND storage format nor ND view format.</td>
     </tr>
     <tr>
       <td>The dimension of hidden, weight, labels, loss, maxOut, sumOut, or dH is not in the supported range.</td>
@@ -371,6 +371,7 @@ aclnnStatus aclnnChunkLoss(
 
 ## Constraints
 
+- Only a rank-0 tensor `[]` is accepted for `loss`.
 - The shapes of `hidden`, `weight`, and `labels` satisfy: `hidden` is $[M, H]$, `weight` is $[V, H]$, and `labels` is $[M]$; and $M$, $H$, and $V$ are all greater than or equal to 1.
 - `alpha` must be finite and greater than 0, and must remain a finite number greater than 0 after conversion to FLOAT32. If it falls outside the positive FLOAT32 range (for example, overflows to inf or underflows to 0), the first-phase API returns 161002.
 - The reduction method is fixed to first summing the nll of all tokens, and then multiplying by `alpha`. For multiple chunk calls, pass the same `alpha` in each phase, and then add the `loss` of each phase.

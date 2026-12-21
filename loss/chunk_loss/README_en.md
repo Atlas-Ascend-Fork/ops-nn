@@ -139,6 +139,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
+- Only a rank-0 tensor `[]` is accepted for `loss`.
 - Shapes of `hidden`, `weight`, and `labels` must satisfy: `hidden` is $[M, H]$, `weight` is $[V, H]$, and `labels` is $[M]$; $M$, $H$, and $V$ are all greater than or equal to 1.
 - `hidden` and `weight` must have the same data type, either FLOAT16 or BFLOAT16.
 - `alpha` must be finite and greater than 0, and must remain a finite number greater than 0 when represented as FLOAT32.
@@ -151,6 +152,6 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn interface  | [test_aclnn_chunk_loss.cpp](examples/test_aclnn_chunk_loss_arch22.cpp) | Calls the ChunkLoss operator through the [aclnnChunkLoss](docs/aclnnChunkLoss.md) interface (arch22 sample). |
-| aclnn interface  | [arch35/test_aclnn_chunk_loss_arch35.cpp](examples/arch35/test_aclnn_chunk_loss_arch35.cpp) | Calls the ChunkLoss operator through the [aclnnChunkLoss](docs/aclnnChunkLoss.md) interface (arch35 sample). |
+| aclnn interface  | [test_aclnn_chunk_loss_arch22.cpp](examples/test_aclnn_chunk_loss_arch22.cpp) | Calls the ChunkLoss operator through the [aclnnChunkLoss](docs/aclnnChunkLoss_en.md) interface (arch22 sample). |
+| aclnn interface  | [arch35/test_aclnn_chunk_loss_arch35.cpp](examples/arch35/test_aclnn_chunk_loss_arch35.cpp) | Calls the ChunkLoss operator through the [aclnnChunkLoss](docs/aclnnChunkLoss_en.md) interface (arch35 sample). |
 | PyTorch interface | - | Not provided; the PyTorch extension implementation and API document are not released in this repository. |

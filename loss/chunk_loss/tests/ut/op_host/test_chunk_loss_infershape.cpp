@@ -25,40 +25,49 @@ protected:
 
 TEST_F(ChunkLossInferShape, chunk_loss_infershape_fp16_normal)
 {
-    gert::StorageShape hiddenShape = {{4, 8}, {4, 8}};
-    gert::StorageShape weightShape = {{16, 8}, {16, 8}};
-    gert::StorageShape labelsShape = {{4}, {4}};
-    gert::StorageShape lossShape = {{}, {}};
-    gert::StorageShape maxShape = {{1}, {1}};
-    gert::StorageShape sumShape = {{1}, {1}};
-    gert::StorageShape dHShape = {{1, 1}, {1, 1}};
+    const auto check = [](gert::StorageShape hiddenShape, gert::StorageShape weightShape,
+                          gert::StorageShape labelsShape, ge::graphStatus expected, int64_t m, int64_t h) {
+        gert::StorageShape lossShape = {{}, {}};
+        gert::StorageShape maxShape = {{1}, {1}};
+        gert::StorageShape sumShape = {{1}, {1}};
+        gert::StorageShape dHShape = {{1, 1}, {1, 1}};
 
-    auto holder = gert::InferShapeContextFaker()
-                      .SetOpType("ChunkLoss")
-                      .NodeIoNum(3, 4)
-                      .IrInstanceNum({1, 1, 1})
-                      .InputShapes({&hiddenShape, &weightShape, &labelsShape})
-                      .OutputShapes({&lossShape, &maxShape, &sumShape, &dHShape})
-                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"alpha", Ops::NN::AnyValue::CreateFrom<float>(4.0f)},
-                                  {"ignore_index", Ops::NN::AnyValue::CreateFrom<int64_t>(-100)}})
-                      .Build();
+        auto holder = gert::InferShapeContextFaker()
+                          .SetOpType("ChunkLoss")
+                          .NodeIoNum(3, 4)
+                          .IrInstanceNum({1, 1, 1})
+                          .InputShapes({&hiddenShape, &weightShape, &labelsShape})
+                          .OutputShapes({&lossShape, &maxShape, &sumShape, &dHShape})
+                          .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeAttrs({{"alpha", Ops::NN::AnyValue::CreateFrom<float>(4.0f)},
+                                      {"ignore_index", Ops::NN::AnyValue::CreateFrom<int64_t>(-100)}})
+                          .Build();
 
-    gert::InferShapeContext* context = holder.GetContext<gert::InferShapeContext>();
-    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ChunkLoss")->infer_shape;
-    ASSERT_NE(inferShapeFunc, nullptr);
-    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
-
-    EXPECT_EQ(ToVector(*context->GetOutputShape(0)), (std::vector<int64_t>{}));
-    EXPECT_EQ(ToVector(*context->GetOutputShape(1)), (std::vector<int64_t>{4}));
-    EXPECT_EQ(ToVector(*context->GetOutputShape(2)), (std::vector<int64_t>{4}));
-    EXPECT_EQ(ToVector(*context->GetOutputShape(3)), (std::vector<int64_t>{4, 8}));
+        gert::InferShapeContext* context = holder.GetContext<gert::InferShapeContext>();
+        auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("ChunkLoss")->infer_shape;
+        ASSERT_NE(inferShapeFunc, nullptr);
+        ASSERT_EQ(inferShapeFunc(context), expected);
+        if (expected == ge::GRAPH_SUCCESS) {
+            EXPECT_EQ(ToVector(*context->GetOutputShape(0)), (std::vector<int64_t>{}));
+            EXPECT_EQ(ToVector(*context->GetOutputShape(1)), (std::vector<int64_t>{m}));
+            EXPECT_EQ(ToVector(*context->GetOutputShape(2)), (std::vector<int64_t>{m}));
+            EXPECT_EQ(ToVector(*context->GetOutputShape(3)), (std::vector<int64_t>{m, h}));
+        }
+    };
+    check({{4, 8}, {4, 8}}, {{16, 8}, {16, 8}}, {{4}, {4}}, ge::GRAPH_SUCCESS, 4, 8);
+    check({{-1, 8}, {-1, 8}}, {{16, 8}, {16, 8}}, {{-1}, {-1}}, ge::GRAPH_SUCCESS, -1, 8);
+    check({{-1, -1}, {-1, -1}}, {{16, 8}, {16, 8}}, {{4}, {4}}, ge::GRAPH_SUCCESS, 4, 8);
+    check({{-2}, {-2}}, {{16, 8}, {16, 8}}, {{4}, {4}}, ge::GRAPH_SUCCESS, 4, 8);
+    check({{-2}, {-2}}, {{-2}, {-2}}, {{-2}, {-2}}, ge::GRAPH_SUCCESS, -1, -1);
+    check({{4, -1}, {4, -1}}, {{16, 8}, {16, 8}}, {{3}, {3}}, ge::GRAPH_FAILED, 0, 0);
+    check({{-1, 8}, {-1, 8}}, {{16, 0}, {16, 0}}, {{4}, {4}}, ge::GRAPH_FAILED, 0, 0);
+    check({{-2}, {-2}}, {{16, 8}, {16, 8}}, {{0}, {0}}, ge::GRAPH_FAILED, 0, 0);
 }
 
 TEST_F(ChunkLossInferShape, chunk_loss_infershape_bf16_normal)

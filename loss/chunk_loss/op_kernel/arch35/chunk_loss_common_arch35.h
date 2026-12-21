@@ -45,16 +45,18 @@ constexpr uint32_t kStages = 2;
 constexpr float kPadLogit = -1.0e30f;
 // Pass2 dZ GM ping-pong bank count; used only by Cube Pass2.
 constexpr uint32_t kDzBanks = 3;
-// Cube Pass2 when nSplit>1 or V>=kCubePreferV or M*V>=kCubeOnlyMV; else VecDh.
+// Avoid the per-column vector loop for full vocabulary tiles with enough K work.
 constexpr uint64_t kCubeOnlyMV = 1000000ull;
 constexpr uint32_t kCubePreferV = 8192u;
 
-CHUNKLOSS_DEVICE bool UseCubePass2Dh(uint32_t m, uint32_t v, uint32_t nSplit)
+CHUNKLOSS_DEVICE bool UseCubePass2Dh(uint32_t m, uint32_t h, uint32_t v, uint32_t nSplit)
 {
     if (nSplit > 1u) {
         return true;
     }
-    if (v >= kCubePreferV) {
+    // Keep binary classification on the vector path: rounding both dZ terms
+    // before their weighted difference can dominate a near-zero dH.
+    if (v >= kCubePreferV || (v >= kTileN && h >= 32u) || (h >= 128u && v > 2u)) {
         return true;
     }
     return static_cast<uint64_t>(m) * static_cast<uint64_t>(v) >= kCubeOnlyMV;
@@ -66,7 +68,7 @@ struct VTail {
     uint32_t n0{0};      // logical ownership start for this sub-window
     uint32_t actualN{0}; // logical ownership length
     uint32_t n0Cube{0};  // Cube GM window start
-    uint32_t nCube{0};   // Cube window length (always 16-aligned here)
+    uint32_t nCube{0};   // Cube window length; the first window may have an unaligned width
     uint32_t padLeft{0}; // n0 - n0Cube (overlap to mask)
 };
 
@@ -74,7 +76,7 @@ CHUNKLOSS_DEVICE VTail MakeVTail(uint32_t nt, uint32_t v)
 {
     VTail t;
     t.n0 = nt * kTileN;
-    t.actualN = (t.n0 + kTileN <= v) ? kTileN : (v - t.n0);
+    t.actualN = (v - t.n0 >= kTileN) ? kTileN : (v - t.n0);
     t.n0Cube = t.n0;
     t.nCube = t.actualN;
     t.padLeft = 0;
@@ -92,7 +94,7 @@ CHUNKLOSS_DEVICE VTail MakeVTail(uint32_t nt, uint32_t v)
 CHUNKLOSS_DEVICE bool MakeVTailStub(uint32_t nt, uint32_t v, VTail& stub)
 {
     uint32_t n0 = nt * kTileN;
-    uint32_t rem = (n0 + kTileN <= v) ? kTileN : (v - n0);
+    uint32_t rem = (v - n0 >= kTileN) ? kTileN : (v - n0);
     if (!(n0 > 0u && rem > 0u && (rem % kCubeAlign) != 0u)) {
         return false;
     }
@@ -252,7 +254,7 @@ CHUNKLOSS_DEVICE uint64_t StatePartialFloats(uint32_t aicNum, uint32_t tileM, ui
 }
 
 // Round V up to the tile width for checkpoint indexing.
-CHUNKLOSS_DEVICE uint32_t ZFullVPad(uint32_t v) { return ((v + kTileN - 1u) / kTileN) * kTileN; }
+CHUNKLOSS_DEVICE uint64_t ZFullVPad(uint32_t v) { return ((static_cast<uint64_t>(v) + kTileN - 1u) / kTileN) * kTileN; }
 
 // Use the compact checkpoint only for full vocabulary tiles.
 CHUNKLOSS_DEVICE bool UseExpLogits(uint32_t v) { return v >= 65536u && v % kTileN == 0u; }
@@ -278,8 +280,13 @@ CHUNKLOSS_DEVICE uint64_t ZFullBytes(uint32_t aicNum, uint32_t v, uint32_t tileM
     return elems * sizeof(float);
 }
 
-// Fixpipe writes aligned FP32 rows to the private workspace. User dH stays [M, H].
-CHUNKLOSS_DEVICE uint32_t DhWorkspaceStride(uint32_t h) { return (h + kCubeAlign - 1u) / kCubeAlign * kCubeAlign; }
+// A stripe holds TileM rows. For wide H, store [hTiles, TileM, kTileH] instead of
+// [TileM, alignedH] so both Fixpipe and DMA byte strides fit in 32 bits.
+CHUNKLOSS_DEVICE uint64_t DhWorkspaceStride(uint32_t h)
+{
+    const uint64_t alignedH = (static_cast<uint64_t>(h) + kCubeAlign - 1u) / kCubeAlign * kCubeAlign;
+    return alignedH > UINT32_MAX / sizeof(float) ? (alignedH + kTileH - 1u) / kTileH * kTileH : alignedH;
+}
 
 CHUNKLOSS_DEVICE uint64_t FloatWorkspaceFloats(uint32_t aicNum, uint32_t h, uint32_t tileM = kTileMDefault,
                                                uint32_t mTiles = 0, uint32_t nSplit = 1)
@@ -305,7 +312,7 @@ CHUNKLOSS_DEVICE uint64_t WorkspaceBytes(uint32_t aicNum, uint32_t h, uint32_t v
 {
     uint32_t mTiles = 0;
     if (m > 0u && tileM > 0u) {
-        mTiles = (m + tileM - 1u) / tileM;
+        mTiles = 1u + (m - 1u) / tileM;
         if (mTiles == 0) {
             mTiles = 1;
         }
@@ -315,7 +322,7 @@ CHUNKLOSS_DEVICE uint64_t WorkspaceBytes(uint32_t aicNum, uint32_t h, uint32_t v
     uint64_t zFull = ZFullBytes(aicNum, v, tileM, mTiles, nSplit);
     // dZ workspace banks only when Cube Pass2 is selected.
     uint64_t dZ = 0;
-    if (UseCubePass2Dh(m, v, nSplit)) {
+    if (UseCubePass2Dh(m, h, v, nSplit)) {
         dZ = static_cast<uint64_t>(aicNum) * kDzBanks * tileM * kTileN * elementBytes;
     }
     return ((logit + floats + zFull + dZ) + 511u) & ~static_cast<uint64_t>(511);
@@ -360,13 +367,13 @@ CHUNKLOSS_DEVICE uint32_t SelectTileM(uint32_t m, uint32_t aicNum, uint32_t v = 
         aicNum = 1;
     }
     const uint32_t cands[3] = {32u, 64u, 128u};
-    uint32_t nTiles = v == 0 ? 0u : (v + kTileN - 1u) / kTileN;
+    uint32_t nTiles = v == 0 ? 0u : (v / kTileN + (v % kTileN != 0u));
     uint32_t best = kTileMDefault;
     uint32_t bestUsed = 0;
     bool foundUnit = false;
     for (uint32_t i = 0; i < 3; ++i) {
         uint32_t tm = cands[i];
-        uint32_t mTiles = (m + tm - 1u) / tm;
+        uint32_t mTiles = (m / tm + (m % tm != 0u));
         if (mTiles == 0) {
             mTiles = 1;
         }
@@ -386,7 +393,7 @@ CHUNKLOSS_DEVICE uint32_t SelectTileM(uint32_t m, uint32_t aicNum, uint32_t v = 
     if (foundUnit && bestUsed < aicNum && nTiles > 0u && nTiles <= kAllowDoubleNTiles) {
         for (uint32_t i = 0; i < 3; ++i) {
             uint32_t tm = cands[i];
-            uint32_t mTiles = (m + tm - 1u) / tm;
+            uint32_t mTiles = (m / tm + (m % tm != 0u));
             if (mTiles == 0) {
                 mTiles = 1;
             }
@@ -415,7 +422,7 @@ CHUNKLOSS_DEVICE uint32_t SelectTileM(uint32_t m, uint32_t aicNum, uint32_t v = 
     bestUsed = 0;
     for (uint32_t i = 0; i < 3; ++i) {
         uint32_t tm = cands[i];
-        uint32_t mTiles = (m + tm - 1u) / tm;
+        uint32_t mTiles = (m / tm + (m % tm != 0u));
         if (mTiles == 0) {
             mTiles = 1;
         }
@@ -443,8 +450,8 @@ CHUNKLOSS_DEVICE ScenarioCfg SelectScenario(uint32_t m, uint32_t v, uint32_t aic
     if (aicNum == 0) {
         aicNum = 1;
     }
-    uint32_t nTiles = (v + kTileN - 1u) / kTileN;
-    uint32_t mTiles128 = (m + kTileMDefault - 1u) / kTileMDefault;
+    uint32_t nTiles = (v / kTileN + (v % kTileN != 0u));
+    uint32_t mTiles128 = (m / kTileMDefault + (m % kTileMDefault != 0u));
     if (mTiles128 == 0) {
         mTiles128 = 1;
     }
@@ -462,7 +469,7 @@ CHUNKLOSS_DEVICE ScenarioCfg SelectScenario(uint32_t m, uint32_t v, uint32_t aic
         constexpr uint32_t kShortMMaxSplit = 8u;
         if (nTiles > kNSplitMinNTiles) {
             uint32_t tm = kTileMDefault;
-            uint32_t mt = (m + tm - 1u) / tm;
+            uint32_t mt = (m / tm + (m % tm != 0u));
             if (mt == 0) {
                 mt = 1;
             }

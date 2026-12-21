@@ -24,7 +24,7 @@ namespace NsChunkLoss {
 constexpr uint32_t kCubeBlock = 16;
 constexpr uint32_t kC0Fp16 = 16; // 32B / sizeof(half)
 
-CHUNKLOSS_DEVICE uint32_t CeilDivU(uint32_t a, uint32_t b) { return (a + b - 1u) / b; }
+CHUNKLOSS_DEVICE uint32_t CeilDivU(uint32_t a, uint32_t b) { return (a / b + (a % b != 0u)); }
 
 CHUNKLOSS_DEVICE uint32_t CeilAlignU(uint32_t a, uint32_t b) { return CeilDivU(a, b) * b; }
 
@@ -34,7 +34,7 @@ CHUNKLOSS_DEVICE uint32_t MmadMFloor(uint32_t m) { return m < 2u ? 2u : m; }
 template <typename T>
 CHUNKLOSS_DEVICE void LoadGm2L1(const AscendC::LocalTensor<T>& dstL1, const AscendC::GlobalTensor<T>& srcGm,
                                 int32_t mSize, int32_t kSize, int32_t mSizeAlign, int32_t /*kSizeAlign*/,
-                                int32_t srcStride)
+                                uint32_t srcStride)
 {
     AscendC::Nd2NzParams nd2nzPara;
     nd2nzPara.ndNum = 1;

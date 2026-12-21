@@ -23,6 +23,10 @@
 #include "data_utils.h"
 #endif
 
+#ifdef CHUNKLOSS_ARCH35_UT
+#include "../../../op_kernel/arch35/chunk_loss_common_arch35.h"
+#endif
+
 using namespace std;
 
 extern "C" __global__ __aicore__ void chunk_loss(GM_ADDR hidden, GM_ADDR weight, GM_ADDR labels, GM_ADDR loss,
@@ -160,3 +164,25 @@ TEST_F(chunk_loss_test, test_case_fp16_m1)
     AscendC::GmFree(workspace);
     AscendC::GmFree(tiling);
 }
+
+#ifdef CHUNKLOSS_ARCH35_UT
+TEST_F(chunk_loss_test, arch35_tail_and_workspace)
+{
+    NsChunkLoss::VTail tails[2]{};
+    ASSERT_EQ(NsChunkLoss::CollectVTails(1, 257, tails), 1u);
+    EXPECT_EQ(tails[0].n0, 256u);
+    EXPECT_EQ(tails[0].padLeft, 15u);
+    EXPECT_EQ(tails[0].actualN, 1u);
+    EXPECT_EQ(NsChunkLoss::ZFullVPad(UINT32_MAX), uint64_t{1} << 32);
+    EXPECT_EQ(NsChunkLoss::DhWorkspaceStride(65537), 65552u);
+    EXPECT_GE(NsChunkLoss::DhWorkspaceStride(UINT32_MAX), UINT32_MAX);
+}
+
+TEST_F(chunk_loss_test, arch35_dh_dispatch)
+{
+    EXPECT_TRUE(NsChunkLoss::UseCubePass2Dh(32, 128, 4096, 1));
+    EXPECT_TRUE(NsChunkLoss::UseCubePass2Dh(128, 64, 256, 1));
+    EXPECT_TRUE(NsChunkLoss::UseCubePass2Dh(4, 8, 1024, 4));
+    EXPECT_FALSE(NsChunkLoss::UseCubePass2Dh(4, 8, 16, 1));
+}
+#endif

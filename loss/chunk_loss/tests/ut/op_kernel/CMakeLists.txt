@@ -11,4 +11,5 @@
 if ((UT_TEST_ALL OR OP_KERNEL_UT) AND NOT UT_DONE)
     # SoftSync TmSim 串行模式下 CrossCore/SyncAll 无法配对；arch22 在 __CCE_KT_TEST__ 下 stub CV 同步。
     AddOpTestCase(chunk_loss "ascend910B1" "-DDTYPE_HIDDEN=half")
+    AddOpTestCase(chunk_loss "ascend950pr_9599" "-DDTYPE_HIDDEN=half -DCHUNKLOSS_ARCH35_UT")
 endif()

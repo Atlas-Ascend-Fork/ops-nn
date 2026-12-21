@@ -37,21 +37,28 @@ extern "C" {
 
 static constexpr const char* kApiName = "aclnnChunkLossGetWorkspaceSize";
 
-static bool IsNdFormat(const aclTensor* tensor)
+static bool CheckNdFormat(const aclTensor* tensor, const char* name)
 {
-    if (tensor == nullptr) {
-        return false;
+    const auto storage = tensor->GetStorageFormat();
+    const auto view = tensor->GetViewFormat();
+    if (storage == op::Format::FORMAT_ND || view == op::Format::FORMAT_ND) {
+        return true;
     }
-    return tensor->GetStorageFormat() == op::Format::FORMAT_ND || tensor->GetViewFormat() == op::Format::FORMAT_ND;
+    OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s: %s requires ND storage or view format, got storage=%d view=%d", kApiName,
+            name, static_cast<int>(storage), static_cast<int>(view));
+    return false;
 }
 
-static aclnnStatus ViewCopyIfNeeded(const aclTensor* src, aclTensor* dst, aclOpExecutor* executor)
+static aclnnStatus ViewCopyIfNeeded(const aclTensor* src, aclTensor* dst, aclOpExecutor* executor, const char* name)
 {
     if (src == dst) {
         return ACLNN_SUCCESS;
     }
     auto copied = l0op::ViewCopy(src, dst, executor);
-    CHECK_RET(copied != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    if (copied == nullptr) {
+        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "%s: failed to schedule view copy for %s", kApiName, name);
+        return ACLNN_ERR_INNER_NULLPTR;
+    }
     return ACLNN_SUCCESS;
 }
 
@@ -62,9 +69,6 @@ aclnnStatus aclnnChunkLossGetWorkspaceSize(const aclTensor* hidden, const aclTen
 {
     L2_DFX_PHASE_1(aclnnChunkLoss, DFX_IN(hidden, weight, labels, alpha, ignoreIndex),
                    DFX_OUT(loss, maxOut, sumOut, dH));
-    auto uniqueExecutor = CREATE_EXECUTOR();
-    CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
-
     auto nullParam = [](const char* name) {
         OP_LOGE(ACLNN_ERR_PARAM_NULLPTR, "%s: %s is nullptr", kApiName, name);
         return ACLNN_ERR_PARAM_NULLPTR;
@@ -112,16 +116,17 @@ aclnnStatus aclnnChunkLossGetWorkspaceSize(const aclTensor* hidden, const aclTen
         maxOut->GetDataType() != DataType::DT_FLOAT || sumOut->GetDataType() != DataType::DT_FLOAT ||
         dH->GetDataType() != hType) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "%s: dtype mismatch (hidden=%d weight=%d labels=%d loss=%d max=%d sum=%d dH=%d)", kApiName,
-                static_cast<int>(hType), static_cast<int>(weight->GetDataType()),
+                "%s: expected hidden=weight=dH (FP16 or BF16), labels INT64, loss/maxOut/sumOut FP32, "
+                "got hidden=%d weight=%d labels=%d loss=%d maxOut=%d sumOut=%d dH=%d",
+                kApiName, static_cast<int>(hType), static_cast<int>(weight->GetDataType()),
                 static_cast<int>(labels->GetDataType()), static_cast<int>(loss->GetDataType()),
                 static_cast<int>(maxOut->GetDataType()), static_cast<int>(sumOut->GetDataType()),
                 static_cast<int>(dH->GetDataType()));
         return ACLNN_ERR_PARAM_INVALID;
     }
-    if (!IsNdFormat(hidden) || !IsNdFormat(weight) || !IsNdFormat(labels) || !IsNdFormat(loss) || !IsNdFormat(maxOut) ||
-        !IsNdFormat(sumOut) || !IsNdFormat(dH)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s: all tensors must be ND format", kApiName);
+    if (!CheckNdFormat(hidden, "hidden") || !CheckNdFormat(weight, "weight") || !CheckNdFormat(labels, "labels") ||
+        !CheckNdFormat(loss, "loss") || !CheckNdFormat(maxOut, "maxOut") || !CheckNdFormat(sumOut, "sumOut") ||
+        !CheckNdFormat(dH, "dH")) {
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (hidden->GetViewShape().GetDimNum() != 2 || weight->GetViewShape().GetDimNum() != 2 ||
@@ -129,8 +134,9 @@ aclnnStatus aclnnChunkLossGetWorkspaceSize(const aclTensor* hidden, const aclTen
         maxOut->GetViewShape().GetDimNum() != 1 || sumOut->GetViewShape().GetDimNum() != 1 ||
         dH->GetViewShape().GetDimNum() != 2) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "%s: rank mismatch (hidden=%zu weight=%zu labels=%zu loss=%zu max=%zu sum=%zu dH=%zu)", kApiName,
-                hidden->GetViewShape().GetDimNum(), weight->GetViewShape().GetDimNum(),
+                "%s: expected ranks hidden=2 weight=2 labels=1 loss=0 maxOut=1 sumOut=1 dH=2, "
+                "got hidden=%zu weight=%zu labels=%zu loss=%zu maxOut=%zu sumOut=%zu dH=%zu",
+                kApiName, hidden->GetViewShape().GetDimNum(), weight->GetViewShape().GetDimNum(),
                 labels->GetViewShape().GetDimNum(), loss->GetViewShape().GetDimNum(),
                 maxOut->GetViewShape().GetDimNum(), sumOut->GetViewShape().GetDimNum(), dH->GetViewShape().GetDimNum());
         return ACLNN_ERR_PARAM_INVALID;
@@ -138,16 +144,33 @@ aclnnStatus aclnnChunkLossGetWorkspaceSize(const aclTensor* hidden, const aclTen
     int64_t m = hidden->GetViewShape().GetDim(0);
     int64_t h = hidden->GetViewShape().GetDim(1);
     int64_t v = weight->GetViewShape().GetDim(0);
-    if (m < 1 || h < 1 || v < 1 || weight->GetViewShape().GetDim(1) != h || labels->GetViewShape().GetDim(0) != m ||
-        maxOut->GetViewShape().GetDim(0) != m || sumOut->GetViewShape().GetDim(0) != m ||
-        dH->GetViewShape().GetDim(0) != m || dH->GetViewShape().GetDim(1) != h) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s: shape relation invalid (M=%ld H=%ld V=%ld weight.H=%ld labels.M=%ld)",
+    if (m < 1 || h < 1 || v < 1 || weight->GetViewShape().GetDim(1) != h || labels->GetViewShape().GetDim(0) != m) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "%s: expected positive M/H/V, hidden.H=weight.H and hidden.M=labels.M, "
+                "got hidden.M=%ld hidden.H=%ld V=%ld weight.H=%ld labels.M=%ld",
                 kApiName, static_cast<long>(m), static_cast<long>(h), static_cast<long>(v),
                 static_cast<long>(weight->GetViewShape().GetDim(1)),
                 static_cast<long>(labels->GetViewShape().GetDim(0)));
         return ACLNN_ERR_PARAM_INVALID;
     }
 
+    if (maxOut->GetViewShape().GetDim(0) != m || sumOut->GetViewShape().GetDim(0) != m ||
+        dH->GetViewShape().GetDim(0) != m || dH->GetViewShape().GetDim(1) != h) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "%s: expected maxOut and sumOut [%ld], dH [%ld, %ld], got maxOut [%ld], sumOut [%ld], dH [%ld, %ld]",
+                kApiName, static_cast<long>(m), static_cast<long>(m), static_cast<long>(h),
+                static_cast<long>(maxOut->GetViewShape().GetDim(0)),
+                static_cast<long>(sumOut->GetViewShape().GetDim(0)), static_cast<long>(dH->GetViewShape().GetDim(0)),
+                static_cast<long>(dH->GetViewShape().GetDim(1)));
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+
+    // Validate first so a rejected argument does not leave an unreleased executor.
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    if (uniqueExecutor.get() == nullptr) {
+        OP_LOGE(ACLNN_ERR_INNER_CREATE_EXECUTOR, "%s: failed to create executor", kApiName);
+        return ACLNN_ERR_INNER_CREATE_EXECUTOR;
+    }
     auto* exec = uniqueExecutor.get();
     auto hiddenCont = l0op::Contiguous(hidden, exec);
     auto weightCont = l0op::Contiguous(weight, exec);
@@ -156,18 +179,24 @@ aclnnStatus aclnnChunkLossGetWorkspaceSize(const aclTensor* hidden, const aclTen
     auto maxOutCont = l0op::Contiguous(maxOut, exec);
     auto sumOutCont = l0op::Contiguous(sumOut, exec);
     auto dHCont = l0op::Contiguous(dH, exec);
-    CHECK_RET(hiddenCont != nullptr && weightCont != nullptr && labelsCont != nullptr && lossCont != nullptr &&
-                  maxOutCont != nullptr && sumOutCont != nullptr && dHCont != nullptr,
-              ACLNN_ERR_INNER_NULLPTR);
+    if (hiddenCont == nullptr || weightCont == nullptr || labelsCont == nullptr || lossCont == nullptr ||
+        maxOutCont == nullptr || sumOutCont == nullptr || dHCont == nullptr) {
+        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "%s: failed to prepare contiguous tensors", kApiName);
+        return ACLNN_ERR_INNER_NULLPTR;
+    }
 
     auto result = l0op::ChunkLoss(hiddenCont, weightCont, labelsCont, alpha32, ignoreIndex, lossCont, maxOutCont,
                                   sumOutCont, dHCont, exec);
-    CHECK_RET(result != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    CHECK_RET(ViewCopyIfNeeded(lossCont, loss, exec) == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
-    CHECK_RET(ViewCopyIfNeeded(maxOutCont, maxOut, exec) == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
-    CHECK_RET(ViewCopyIfNeeded(sumOutCont, sumOut, exec) == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
-    CHECK_RET(ViewCopyIfNeeded(dHCont, dH, exec) == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
+    if (result == nullptr) {
+        // The launcher reports the original failure at L0.
+        return ACLNN_ERR_INNER_NULLPTR;
+    }
+    if (ViewCopyIfNeeded(lossCont, loss, exec, "loss") != ACLNN_SUCCESS ||
+        ViewCopyIfNeeded(maxOutCont, maxOut, exec, "maxOut") != ACLNN_SUCCESS ||
+        ViewCopyIfNeeded(sumOutCont, sumOut, exec, "sumOut") != ACLNN_SUCCESS ||
+        ViewCopyIfNeeded(dHCont, dH, exec, "dH") != ACLNN_SUCCESS) {
+        return ACLNN_ERR_INNER_NULLPTR;
+    }
 
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();
     uniqueExecutor.ReleaseTo(executor);

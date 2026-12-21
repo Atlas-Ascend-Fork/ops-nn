@@ -76,7 +76,10 @@ CHUNKLOSS_DEVICE void VecAccumDhTile(AscendC::LocalTensor<float>& dhUb, AscendC:
 }
 
 /** True when UseCubePass2Dh is false (Vector float dH path). */
-CHUNKLOSS_DEVICE bool UseVecDh(uint32_t m, uint32_t v, uint32_t nSplit) { return !UseCubePass2Dh(m, v, nSplit); }
+CHUNKLOSS_DEVICE bool UseVecDh(uint32_t m, uint32_t h, uint32_t v, uint32_t nSplit)
+{
+    return !UseCubePass2Dh(m, h, v, nSplit);
+}
 
 } // namespace NsChunkLoss
 
