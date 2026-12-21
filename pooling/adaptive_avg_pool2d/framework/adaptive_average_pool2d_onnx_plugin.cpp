@@ -24,7 +24,7 @@ static Status ParseParamsAdaptiveAvgPool2d(const Message* op_src, ge::Operator& 
         OP_LOGE(GetOpName(op_dest).c_str(), "Dynamic cast op_src to NodeProto failed.");
         return FAILED;
     }
-    std::vector<int> v_output_size = {};
+    std::vector<int64_t> v_output_size = {};
     bool set_output_size_flag = false;
 
     for (const auto& attr : node->attribute()) {

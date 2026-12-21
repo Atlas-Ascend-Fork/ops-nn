@@ -27,6 +27,7 @@
 #include "util/math_util.h"
 #include "op_host/tiling_util.h"
 #include "op_common/op_host/util/platform_util.h"
+#include "adaptive_avg_pool2d_tiling.h"
 #include "../../op_kernel/arch35/adaptive_avg_pool2d_struct.h"
 
 namespace optiling {
@@ -98,10 +99,7 @@ struct AdaptivePool2dBaseInput {
     uint64_t wOut{0};
 };
 
-struct AdaptivePool2dCompileInfo {
-    uint64_t coreNum;
-    uint64_t ubSizePlatForm;
-};
+using AdaptivePool2dCompileInfo = AdaptiveAvgPool2dCompileInfo;
 
 class AdaptivePool2dBaseTiling : public TilingBaseClass {
 public:
@@ -219,9 +217,8 @@ protected:
 
     uint64_t CalCommonTilingKey(uint64_t kernelType, const CommonComputeInfo& ci) const
     {
-        int64_t maxIdxValue = std::max(input_.hIn * input_.hOut, input_.wIn * input_.wOut);
-        uint64_t idxTypeMode = static_cast<uint64_t>(maxIdxValue) < TILING_INT32_MAX_VALUE ? TPL_INT32_UINT32 :
-                                                                                             TPL_INT64_UINT64;
+        uint64_t maxIdxValue = std::max(input_.hIn * input_.hOut + input_.hOut, input_.wIn * input_.wOut + input_.wOut);
+        uint64_t idxTypeMode = maxIdxValue <= TILING_INT32_MAX_VALUE ? TPL_INT32_UINT32 : TPL_INT64_UINT64;
         uint64_t ncFactor = ci.ncFactor == Ops::Base::GetVRegSize(context_) / sizeof(float) ? TPL_NC_FACTOR_64 :
                                                                                               TPL_NC_FACTOR_128;
         return GET_TPL_TILING_KEY(kernelType, idxTypeMode, ncFactor, TPL_BIG_KERNEL_NDDMA);

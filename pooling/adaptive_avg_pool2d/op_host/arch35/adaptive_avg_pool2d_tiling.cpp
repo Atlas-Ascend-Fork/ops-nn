@@ -33,10 +33,10 @@ static ge::graphStatus TilingPrepare4AdaptiveAvgPool2d(gert::TilingParseContext*
     auto platformInfo = context->GetPlatformInfo();
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
-    compileInfo->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
-    if (compileInfo->totalCoreNum <= 0) {
-        OP_LOGE_FOR_INVALID_CONFIG_WITH_REASON(opName_, std::to_string(compileInfo->totalCoreNum).c_str(),
-                                               "totalCoreNum", "AdaptiveAvgPool2d", "Failed to get core num.");
+    compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
+    if (compileInfo->coreNum <= 0) {
+        OP_LOGE_FOR_INVALID_CONFIG_WITH_REASON(opName_, std::to_string(compileInfo->coreNum).c_str(), "coreNum",
+                                               "AdaptiveAvgPool2d", "Failed to get core num.");
         return ge::GRAPH_FAILED;
     }
     compileInfo->sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();

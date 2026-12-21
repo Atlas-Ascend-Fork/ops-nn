@@ -45,20 +45,22 @@ bool AdaptiveAvgPool2dSplitCTiling::IsCapable()
     bool isWDownsampling = (input_.wOut <= input_.wIn);
     bool isNcEnough = (input_.nIn * input_.cIn >= computeInfo_.vfLen / TILING_DOUBLE);
     bool isHOutValid = (input_.hOut > 1);
+    bool isWInValid = input_.wIn <= static_cast<uint64_t>(MAX_INT32);
     uint64_t nc = input_.nIn * input_.cIn;
     bool isShapeEfficient = !(input_.hIn <= SPLIT_C_LOW_HIN_THRESHOLD && nc < SPLIT_C_MIN_NC_FOR_LOW_HIN);
     bool isKLargeHOutTooSmall = (isKernelLarge && !isWBigKernel && !isHUpsampling &&
                                  input_.hOut <= SPLIT_C_KLARGE_MIN_HOUT);
     bool isCapable = (isWBigKernel || isKernelLarge || isHUpsampling) && !isKLargeHOutTooSmall && isWKernelBounded &&
-                     isWDownsampling && isNcEnough && isHOutValid && isShapeEfficient && IsMeetUbSize();
+                     isWDownsampling && isNcEnough && isHOutValid && isWInValid && isShapeEfficient && IsMeetUbSize();
 
     OP_LOGD(context_->GetNodeName(),
             "AdaptiveAvgPool2dSplitCTiling IsCapable: kHMax=%lu, kWMax=%lu, wIn=%lu, wOut=%lu, hIn=%lu, hOut=%lu, "
-            "NC=%lu, isHUpsampling=%s, isHOutValid=%s, isShapeEfficient=%s, isWKernelBounded=%s, "
+            "NC=%lu, isHUpsampling=%s, isHOutValid=%s, isWInValid=%s, isShapeEfficient=%s, isWKernelBounded=%s, "
             "isKLargeHOutTooSmall=%s, result=%s",
             computeInfo_.kernelHMax, computeInfo_.kernelWMax, input_.wIn, input_.wOut, input_.hIn, input_.hOut, nc,
-            isHUpsampling ? "true" : "false", isHOutValid ? "true" : "false", isShapeEfficient ? "true" : "false",
-            isWKernelBounded ? "true" : "false", isKLargeHOutTooSmall ? "true" : "false", isCapable ? "true" : "false");
+            isHUpsampling ? "true" : "false", isHOutValid ? "true" : "false", isWInValid ? "true" : "false",
+            isShapeEfficient ? "true" : "false", isWKernelBounded ? "true" : "false",
+            isKLargeHOutTooSmall ? "true" : "false", isCapable ? "true" : "false");
     return isCapable;
 }
 

@@ -72,7 +72,8 @@ protected:
 static void ExecuteExtraTiling(gert::StorageShape xShape, gert::StorageShape yShape, std::vector<int64_t> outputSize,
                                ge::DataType dtype, uint64_t expectTilingKey,
                                const std::function<void(gert::TilingContext*)>& postCheck = nullptr,
-                               const std::string& npuArch = "3510")
+                               const std::string& npuArch = "3510", size_t tilingCapacity = 4096,
+                               ge::graphStatus expectResult = ge::GRAPH_SUCCESS)
 {
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -120,7 +121,7 @@ static void ExecuteExtraTiling(gert::StorageShape xShape, gert::StorageShape ySh
 
     ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
 
-    auto tiling_data = gert::TilingData::CreateCap(4096);
+    auto tiling_data = gert::TilingData::CreateCap(tilingCapacity);
     auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
     ASSERT_NE(tiling_data, nullptr);
@@ -150,7 +151,10 @@ static void ExecuteExtraTiling(gert::StorageShape xShape, gert::StorageShape ySh
 
     auto ret = tiling_func(tiling_context);
 
-    ASSERT_EQ(ret, ge::GRAPH_SUCCESS);
+    ASSERT_EQ(ret, expectResult);
+    if (expectResult != ge::GRAPH_SUCCESS) {
+        return;
+    }
     ASSERT_EQ(tiling_context->GetTilingKey(), expectTilingKey);
     if (postCheck != nullptr) {
         postCheck(tiling_context);
@@ -661,4 +665,59 @@ TEST_F(AdaptiveAvgPool2dTiling950ExtraTest, test_simt_max_thread_h_down_big_kern
         EXPECT_EQ(td->wOutDim, 8);
         EXPECT_EQ(td->threads, 1024);
     });
+}
+
+// BigKernel SetTilingData 的 tilingData 判空失败分支: 将 TilingData 容量压到 1 字节，
+// GetTilingData<AdaptivePool2dBigKernelTilingData>() 返回空指针 -> SetTilingData 返回失败
+TEST_F(AdaptiveAvgPool2dTiling950ExtraTest, test_big_kernel_set_tiling_data_null)
+{
+    gert::StorageShape x_shape = {{2, 8, 32, 32}, {2, 8, 32, 32}};
+    gert::StorageShape y_shape = {{2, 8, 2, 2}, {2, 8, 2, 2}};
+    ExecuteExtraTiling(x_shape, y_shape, {2, 2}, ge::DT_FLOAT, 0, nullptr, "3510", 1, ge::GRAPH_FAILED);
+}
+
+// Simt DoOpTiling 的 tilingData_ 判空失败分支: 同样通过 1 字节 TilingData 容量触发
+TEST_F(AdaptiveAvgPool2dTiling950ExtraTest, test_simt_do_tiling_tiling_data_null)
+{
+    gert::StorageShape x_shape = {{1, 16, 79, 109}, {1, 16, 79, 109}};
+    gert::StorageShape y_shape = {{1, 16, 68, 46}, {1, 16, 68, 46}};
+    ExecuteExtraTiling(x_shape, y_shape, {68, 46}, ge::DT_FLOAT16, 0, nullptr, "3510", 1, ge::GRAPH_FAILED);
+}
+
+// GetPlatformInfo 的 coreNum==0 错误分支: 平台信息 CORE_NUM=0 时 tiling 应返回失败
+TEST_F(AdaptiveAvgPool2dTiling950ExtraTest, test_base_platform_core_num_zero)
+{
+    gert::StorageShape x_shape = {{2, 32, 8, 8}, {2, 32, 8, 8}};
+    gert::StorageShape y_shape = {{2, 32, 4, 4}, {2, 32, 4, 4}};
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 0}
+                          })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::AdaptiveAvgPool2dCompileInfo placeholderCompileInfo;
+    auto ctxHolder = BuildDirectTilingContext(&x_shape, &y_shape, {4, 4}, ge::DT_FLOAT, &placeholderCompileInfo,
+                                              &platform_info);
+    ASSERT_NE(ctxHolder.context, nullptr);
+    ASSERT_NE(ctxHolder.context->GetPlatformInfo(), nullptr);
+    ctxHolder.context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    ctxHolder.context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    ctxHolder.context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    ctxHolder.context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    ctxHolder.context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+    std::string op_type("AdaptiveAvgPool2d");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    ASSERT_EQ(tiling_func(ctxHolder.context), ge::GRAPH_FAILED);
 }

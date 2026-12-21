@@ -337,8 +337,9 @@ void AdaptiveAvgPool3dParaPoolTiling::PrintTilingData() const
 uint64_t AdaptiveAvgPool3dParaPoolTiling::GetTilingKey() const
 {
     OP_LOGD(context_->GetNodeName(), "AdaptiveAvgPool3dParaPoolTiling GetTilingKey start.");
-    int64_t maxIdxValue = std::max({input_.dIn * input_.dOut, input_.hIn * input_.hOut, input_.wIn * input_.wOut});
-    uint64_t idxTypeMode = static_cast<uint64_t>(maxIdxValue) < INT32_MAX_VALUE ? TPL_INT32_UINT32 : TPL_INT64_UINT64;
+    uint64_t maxIdxValue = std::max({input_.dIn * input_.dOut + input_.dOut, input_.hIn * input_.hOut + input_.hOut,
+                                     input_.wIn * input_.wOut + input_.wOut});
+    uint64_t idxTypeMode = maxIdxValue <= INT32_MAX_VALUE ? TPL_INT32_UINT32 : TPL_INT64_UINT64;
 
     return GET_TPL_TILING_KEY(TPL_MODE_0, idxTypeMode, TPL_MULTI_MODE_0, TPL_DATA_FORMAT_MODE_0);
 }

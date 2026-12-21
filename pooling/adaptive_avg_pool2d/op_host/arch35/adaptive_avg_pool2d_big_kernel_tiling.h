@@ -44,7 +44,7 @@ public:
 private:
     ge::graphStatus CheckOutputDtypeInfo();
     void DoBlockTiling();
-    void SetTilingData();
+    ge::graphStatus SetTilingData();
     int64_t CalKernelSize(int64_t inSize, int64_t outSize);
     void PrintTilingData() const;
     bool IsCapable() override;

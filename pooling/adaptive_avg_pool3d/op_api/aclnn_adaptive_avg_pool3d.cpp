@@ -219,6 +219,7 @@ static aclnnStatus DoReduceMean(const aclTensor* self, aclTensor* out, aclOpExec
     int64_t dimNum = self->GetViewShape().GetDimNum();
     int64_t reduceAxes[] = {dimNum - 3, dimNum - 2, dimNum - 1};
     aclIntArray* axes = executor->AllocIntArray(reduceAxes, 3);
+    CHECK_RET(axes != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     auto reduceMeanResult = l0op::ReduceMean(self, axes, true, executor);
     CHECK_RET(reduceMeanResult != nullptr, ACLNN_ERR_INNER_NULLPTR);

@@ -184,9 +184,12 @@ __aicore__ inline void AdaptiveAvgPool2dSmallKernel<T, ID_T, NC_FACTOR>::CopyInp
     LocalTensor<T> xLocal = inputQue_.AllocTensor<T>();
 
     uint32_t wiDataAlign = ops::CeilAlign(wiDataLen, ubAlignNum_);
-    DataCopyExtParams paramsIn = {static_cast<uint16_t>(hiDataLen), static_cast<uint32_t>(wiDataLen * sizeof(T)),
-                                  static_cast<uint32_t>((tilingData_->wIn - wiDataLen) * sizeof(T)),
-                                  static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
+    DataCopyExtParams paramsIn;
+    paramsIn.blockCount = static_cast<uint16_t>(hiDataLen);
+    paramsIn.blockLen = static_cast<uint32_t>(wiDataLen * sizeof(T));
+    paramsIn.srcStride = static_cast<decltype(paramsIn.srcStride)>((tilingData_->wIn - wiDataLen) * sizeof(T));
+    paramsIn.dstStride = 0;
+    paramsIn.rsv = 0;
     DataCopyPadExtParams<T> padParams = {false, 0, 0, 0};
 
     LoopModeParams loopModeParams;
