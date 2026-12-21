@@ -45,6 +45,16 @@ static inline gert::Shape EnsureNotScalar(const gert::Shape& inShape)
     return inShape;
 }
 
+static bool HasNonNegativeDims(const gert::Shape& shape)
+{
+    for (size_t i = 0; i < shape.GetDimNum(); ++i) {
+        if (shape.GetDim(i) < 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool IsSameShape(const gert::Shape& lhs, const gert::Shape& rhs)
 {
     if (lhs.GetDimNum() != rhs.GetDimNum()) {
@@ -60,6 +70,7 @@ static bool IsSameShape(const gert::Shape& lhs, const gert::Shape& rhs)
 
 static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, int64_t& coreNum)
 {
+    OP_CHECK_IF(context == nullptr, OP_LOGE("MseLoss", "context is nullptr"), return ge::GRAPH_FAILED);
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
@@ -73,45 +84,16 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
 
 static ge::graphStatus SetWorkspaceSize(gert::TilingContext* context, size_t workspaceSize)
 {
+    OP_CHECK_IF(context == nullptr, OP_LOGE("MseLoss", "context is nullptr"), return ge::GRAPH_FAILED);
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
     currentWorkspace[0] = workspaceSize;
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& totalNum, ge::DataType& dataType,
-                                         int64_t& reduction)
+static ge::graphStatus ParseReductionAttr(gert::TilingContext* context, const gert::Shape& predictShape,
+                                          const gert::Shape& outputShape, int64_t& reduction)
 {
-    const auto* predictShapeInfo = context->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, predictShapeInfo);
-    const auto predictShape = EnsureNotScalar(predictShapeInfo->GetStorageShape());
-
-    const auto* labelShapeInfo = context->GetInputShape(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, labelShapeInfo);
-    const auto labelShape = EnsureNotScalar(labelShapeInfo->GetStorageShape());
-
-    const auto* outputShapeInfo = context->GetOutputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, outputShapeInfo);
-    const auto outputShape = EnsureNotScalar(outputShapeInfo->GetStorageShape());
-
-    OP_CHECK_IF(!IsSameShape(predictShape, labelShape),
-                OP_LOGE(context, "MseLoss requires predict and label to have the same shape"), return ge::GRAPH_FAILED);
-    totalNum = predictShape.GetShapeSize();
-
-    const auto* predictDesc = context->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, predictDesc);
-    const auto* labelDesc = context->GetInputDesc(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, labelDesc);
-    const auto* outputDesc = context->GetOutputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, outputDesc);
-    dataType = predictDesc->GetDataType();
-    OP_CHECK_IF(labelDesc->GetDataType() != dataType,
-                OP_LOGE(context, "MseLoss requires predict and label to have the same dtype"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(outputDesc->GetDataType() != dataType,
-                OP_LOGE(context, "MseLoss requires predict and y to have the same dtype"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(dataType != ge::DT_FLOAT16 && dataType != ge::DT_FLOAT && dataType != ge::DT_BF16,
-                OP_LOGE(context, "MseLoss invalid dtype %d", static_cast<int32_t>(dataType)), return ge::GRAPH_FAILED);
-
     const auto* attrs = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const char* reductionAttr = attrs->GetAttrPointer<char>(0);
@@ -136,6 +118,45 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& 
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& totalNum, ge::DataType& dataType,
+                                         int64_t& reduction)
+{
+    const auto* predictShapeInfo = context->GetInputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, predictShapeInfo);
+    const auto predictShape = EnsureNotScalar(predictShapeInfo->GetStorageShape());
+
+    const auto* labelShapeInfo = context->GetInputShape(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, labelShapeInfo);
+    const auto labelShape = EnsureNotScalar(labelShapeInfo->GetStorageShape());
+
+    const auto* outputShapeInfo = context->GetOutputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, outputShapeInfo);
+    const auto outputShape = EnsureNotScalar(outputShapeInfo->GetStorageShape());
+
+    OP_CHECK_IF(
+        !HasNonNegativeDims(predictShape) || !HasNonNegativeDims(labelShape) || !HasNonNegativeDims(outputShape),
+        OP_LOGE(context, "MseLoss requires known non-negative dimensions"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!IsSameShape(predictShape, labelShape),
+                OP_LOGE(context, "MseLoss requires predict and label to have the same shape"), return ge::GRAPH_FAILED);
+    totalNum = predictShape.GetShapeSize();
+    OP_CHECK_IF(totalNum < 0, OP_LOGE(context, "MseLoss totalNum overflow or negative"), return ge::GRAPH_FAILED);
+
+    const auto* predictDesc = context->GetInputDesc(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, predictDesc);
+    const auto* labelDesc = context->GetInputDesc(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, labelDesc);
+    const auto* outputDesc = context->GetOutputDesc(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, outputDesc);
+    dataType = predictDesc->GetDataType();
+    OP_CHECK_IF(labelDesc->GetDataType() != dataType || outputDesc->GetDataType() != dataType,
+                OP_LOGE(context, "MseLoss requires matching dtypes across predict, label, and y"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(dataType != ge::DT_FLOAT16 && dataType != ge::DT_FLOAT && dataType != ge::DT_BF16,
+                OP_LOGE(context, "MseLoss invalid dtype %d", static_cast<int32_t>(dataType)), return ge::GRAPH_FAILED);
+
+    return ParseReductionAttr(context, predictShape, outputShape, reduction);
 }
 
 static int64_t CalcUbFactor(uint64_t ubSize, ge::DataType dataType, int64_t totalNum)
@@ -210,7 +231,11 @@ static ge::graphStatus SetTilingData(gert::TilingContext* context, const MseLoss
         } else {
             blockFactor = CeilDiv(params.totalNum, params.coreNum);
             const int64_t gmAlignElem = GetGmAlignElem(params.dataType, params.ubBlockSize);
-            blockFactor = CeilDiv(blockFactor, gmAlignElem) * gmAlignElem;
+            OP_CHECK_IF(gmAlignElem <= 0, OP_LOGE(context, "gmAlignElem should be positive"), return ge::GRAPH_FAILED);
+            const int64_t alignedBlocks = CeilDiv(blockFactor, gmAlignElem);
+            OP_CHECK_IF(alignedBlocks > std::numeric_limits<int64_t>::max() / gmAlignElem,
+                        OP_LOGE(context, "blockFactor alignment overflow"), return ge::GRAPH_FAILED);
+            blockFactor = alignedBlocks * gmAlignElem;
             blockNum = CeilDiv(params.totalNum, blockFactor);
         }
         tiling.totalNum = params.totalNum;
@@ -221,6 +246,8 @@ static ge::graphStatus SetTilingData(gert::TilingContext* context, const MseLoss
         tiling.blockFactor = 1;
         tiling.ubFactor = ALIGN_ELEM;
     }
+    OP_CHECK_IF(blockNum <= 0 || blockNum > static_cast<int64_t>(std::numeric_limits<uint32_t>::max()),
+                OP_LOGE(context, "invalid blockNum %ld", blockNum), return ge::GRAPH_FAILED);
     tiling.reduction = params.reduction;
     tiling.blockNum = blockNum;
     tiling.workspaceFloatsPerCore = CeilDiv(params.ubBlockSize, static_cast<int64_t>(sizeof(float)));
@@ -232,15 +259,25 @@ static ge::graphStatus SetTilingData(gert::TilingContext* context, const MseLoss
 static ge::graphStatus SetTilingContext(gert::TilingContext* context, const MseLossTilingParams& params,
                                         const MseLossTilingData& tiling)
 {
-    context->SetBlockDim(tiling.blockNum);
+    OP_CHECK_IF(context->SetBlockDim(static_cast<uint32_t>(tiling.blockNum)) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context, "SetBlockDim error"), return ge::GRAPH_FAILED);
     if (params.reduction != 0 && tiling.blockNum > 1) {
-        context->SetScheduleMode(1);
+        OP_CHECK_IF(context->SetScheduleMode(1) != ge::GRAPH_SUCCESS, OP_LOGE(context, "SetScheduleMode error"),
+                    return ge::GRAPH_FAILED);
     }
 
-    const int64_t workspaceBytesPerCore = tiling.workspaceFloatsPerCore * static_cast<int64_t>(sizeof(float));
-    size_t workspaceSize = (params.reduction == 0 || tiling.blockNum == 1) ?
-                               WS_SYS_SIZE :
-                               static_cast<size_t>(ASCENDC_TOOLS_WORKSPACE + tiling.blockNum * workspaceBytesPerCore);
+    constexpr int64_t floatBytes = static_cast<int64_t>(sizeof(float));
+    OP_CHECK_IF(tiling.workspaceFloatsPerCore <= 0 ||
+                    tiling.workspaceFloatsPerCore > std::numeric_limits<int64_t>::max() / floatBytes,
+                OP_LOGE(context, "workspaceBytesPerCore overflow"), return ge::GRAPH_FAILED);
+    const int64_t workspaceBytesPerCore = tiling.workspaceFloatsPerCore * floatBytes;
+    size_t workspaceSize = WS_SYS_SIZE;
+    if (params.reduction != 0 && tiling.blockNum > 1) {
+        OP_CHECK_IF(
+            tiling.blockNum > (std::numeric_limits<int64_t>::max() - ASCENDC_TOOLS_WORKSPACE) / workspaceBytesPerCore,
+            OP_LOGE(context, "workspaceSize overflow"), return ge::GRAPH_FAILED);
+        workspaceSize = static_cast<size_t>(ASCENDC_TOOLS_WORKSPACE + tiling.blockNum * workspaceBytesPerCore);
+    }
     OP_CHECK_IF(SetWorkspaceSize(context, workspaceSize) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "SetWorkspaceSize error"), return ge::GRAPH_FAILED);
 
@@ -252,7 +289,8 @@ static ge::graphStatus SetTilingContext(gert::TilingContext* context, const MseL
     } else {
         tilingKey = GET_TPL_TILING_KEY(MSELOSS_TPL_SCH_MODE_2);
     }
-    context->SetTilingKey(tilingKey);
+    OP_CHECK_IF(context->SetTilingKey(tilingKey) != ge::GRAPH_SUCCESS, OP_LOGE(context, "SetTilingKey error"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -270,8 +308,9 @@ static ge::graphStatus MseLossTilingFunc(gert::TilingContext* context)
     return SetTilingContext(context, params, *tiling);
 }
 
-static ge::graphStatus TilingParseForMseLoss([[maybe_unused]] gert::TilingParseContext* context)
+static ge::graphStatus TilingParseForMseLoss(gert::TilingParseContext* context)
 {
+    OP_CHECK_IF(context == nullptr, OP_LOGE("MseLoss", "TilingParseContext is nullptr"), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

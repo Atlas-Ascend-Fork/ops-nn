@@ -108,6 +108,8 @@ static MseLossTestParam testCases[] = {
     {"mean_fp32_empty", {0}, ge::DT_FLOAT, {1}, "mean", ge::GRAPH_SUCCESS, 1UL, {0}, 64, 262144, 0, 1, 64, 2, 1, 8},
     {"invalid_shape", {2, 3}, ge::DT_FLOAT16, {1}, "none", ge::GRAPH_FAILED, 0UL, {}, 64, 262144, 0, 0, 0, 0, 0, 0},
     {"invalid_ub_size", {65}, ge::DT_FLOAT16, {1}, "mean", ge::GRAPH_FAILED, 0UL, {}, 64, 16384, 0, 0, 0, 0, 0, 0},
+    {"negative_dim_odd", {-1, 8}, ge::DT_FLOAT, {1}, "mean", ge::GRAPH_FAILED, 0UL, {}, 64, 262144, 0, 0, 0, 0, 0, 0},
+    {"negative_dim_even", {-2, -4}, ge::DT_FLOAT, {1}, "mean", ge::GRAPH_FAILED, 0UL, {}, 64, 262144, 0, 0, 0, 0, 0, 0},
 };
 
 class MseLossTilingTest : public testing::TestWithParam<MseLossTestParam> {};

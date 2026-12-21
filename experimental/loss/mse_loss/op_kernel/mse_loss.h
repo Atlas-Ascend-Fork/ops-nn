@@ -43,6 +43,15 @@ public:
     __aicore__ inline void Process();
 
 private:
+    template <HardEvent EVENT>
+    __aicore__ inline void SyncHardEvent()
+    {
+        const event_t ev = static_cast<event_t>(pipe.AllocEventID<EVENT>());
+        SetFlag<EVENT>(ev);
+        WaitFlag<EVENT>(ev);
+        pipe.ReleaseEventID<EVENT>(ev);
+    }
+
     __aicore__ inline void CopyIn(int64_t progress, int64_t currentNum);
     __aicore__ inline void CopyOut(int64_t progress, int64_t currentNum);
     __aicore__ inline void ComputeNone(int64_t currentNum);
@@ -72,12 +81,20 @@ private:
     int64_t blockNum_ = 1;
     int64_t workspaceFloatsPerCore_ = 1;
     float meanScale_ = 1.0f;
+    bool valid_ = false;
 };
 
 template <typename T>
 __aicore__ inline void MseLoss<T>::Init(GM_ADDR predict, GM_ADDR label, GM_ADDR y, GM_ADDR workspace,
                                         const MseLossTilingData* tilingData)
 {
+    if (tilingData == nullptr || tilingData->blockNum <= 0 || tilingData->workspaceFloatsPerCore <= 0 ||
+        tilingData->totalNum < 0 || (tilingData->totalNum > 0 && tilingData->blockFactor <= 0)) {
+        valid_ = false;
+        return;
+    }
+    valid_ = true;
+
     int64_t remainderLength = tilingData->totalNum - tilingData->blockFactor * GetBlockIdx();
     blockLength_ = (remainderLength > tilingData->blockFactor) ? tilingData->blockFactor : remainderLength;
     if (blockLength_ < 0) {
@@ -89,7 +106,7 @@ __aicore__ inline void MseLoss<T>::Init(GM_ADDR predict, GM_ADDR label, GM_ADDR 
     workspaceFloatsPerCore_ = tilingData->workspaceFloatsPerCore;
     meanScale_ = tilingData->meanScale;
 
-    int64_t offset = tilingData->blockFactor * GetBlockIdx();
+    int64_t offset = (tilingData->totalNum > 0) ? (tilingData->blockFactor * GetBlockIdx()) : 0;
     predictGM.SetGlobalBuffer((__gm__ IO_T*)predict + offset, blockLength_);
     labelGM.SetGlobalBuffer((__gm__ IO_T*)label + offset, blockLength_);
     if (reduction_ == 0) {
@@ -180,6 +197,7 @@ __aicore__ inline void MseLoss<T>::Accumulate(int64_t currentNum, LocalTensor<fl
     ReduceSum<float>(tmpFloat, tmpFloat, tmpFloat, currentNum);
     PipeBarrier<PIPE_V>();
     Add(partialLocal, partialLocal, tmpFloat, 1);
+    PipeBarrier<PIPE_V>();
 
     predictQueue.FreeTensor(predictLocal);
     labelQueue.FreeTensor(labelLocal);
@@ -206,9 +224,9 @@ __aicore__ inline void MseLoss<T>::CopyOutReduce(LocalTensor<float>& partialLoca
         return;
     }
 
-    PipeBarrier<PIPE_ALL>();
+    SyncHardEvent<HardEvent::V_MTE3>();
     DataCopy(workspaceGM[GetBlockIdx() * workspaceFloatsPerCore_], partialLocal, workspaceFloatsPerCore_);
-    PipeBarrier<PIPE_ALL>();
+    SyncHardEvent<HardEvent::MTE3_S>();
     SyncAll();
 
     if (GetBlockIdx() != 0) {
@@ -251,6 +269,9 @@ __aicore__ inline void MseLoss<T>::WriteReduceResult(LocalTensor<float>& resultL
 template <typename T>
 __aicore__ inline void MseLoss<T>::Process()
 {
+    if (!valid_) {
+        return;
+    }
     if (reduction_ == 0) {
         int64_t loopCount = (blockLength_ + ubLength_ - 1) / ubLength_;
         for (int64_t i = 0; i < loopCount; ++i) {
@@ -264,6 +285,7 @@ __aicore__ inline void MseLoss<T>::Process()
 
     LocalTensor<float> partialLocal = partialFloatBuf.Get<float>();
     Duplicate(partialLocal, 0.0f, workspaceFloatsPerCore_);
+    PipeBarrier<PIPE_V>();
     if (blockLength_ > 0) {
         int64_t loopCount = (blockLength_ + ubLength_ - 1) / ubLength_;
         for (int64_t i = 0; i < loopCount; ++i) {

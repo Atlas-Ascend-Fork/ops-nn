@@ -368,3 +368,39 @@ TEST_F(MseLossKernelTest, none_fp32_unaligned_small)
     vector<float> label = {0.25f, -1.5f, 2.0f, -5.0f, 4.5f, -4.0f, 7.0f};
     RunCase<float>(predict, label, 0);
 }
+
+TEST_F(MseLossKernelTest, invalid_zero_block_num_safe_noop)
+{
+    uint8_t* predict = reinterpret_cast<uint8_t*>(AscendC::GmAlloc(64));
+    uint8_t* label = reinterpret_cast<uint8_t*>(AscendC::GmAlloc(64));
+    uint8_t* y = reinterpret_cast<uint8_t*>(AscendC::GmAlloc(64));
+    uint8_t* workspace = reinterpret_cast<uint8_t*>(AscendC::GmAlloc(64));
+    uint8_t* tiling = reinterpret_cast<uint8_t*>(AscendC::GmAlloc(sizeof(MseLossTilingData)));
+    ASSERT_NE(predict, nullptr);
+    ASSERT_NE(label, nullptr);
+    ASSERT_NE(y, nullptr);
+    ASSERT_NE(workspace, nullptr);
+    ASSERT_NE(tiling, nullptr);
+
+    memset(y, 0x5A, 64);
+    auto* tilingData = reinterpret_cast<MseLossTilingData*>(tiling);
+    *tilingData = MseLossTilingData{};
+    tilingData->totalNum = 16;
+    tilingData->blockFactor = 0;
+    tilingData->ubFactor = 64;
+    tilingData->reduction = 2;
+    tilingData->blockNum = 0;
+    tilingData->workspaceFloatsPerCore = 0;
+
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    KernelCaseTraits<float>::Run(1, predict, label, y, workspace, tiling);
+    for (size_t i = 0; i < 64; ++i) {
+        EXPECT_EQ(y[i], 0x5A) << "sentinel byte=" << i;
+    }
+
+    AscendC::GmFree(predict);
+    AscendC::GmFree(label);
+    AscendC::GmFree(y);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
