@@ -20,7 +20,7 @@ Math core (torch, CPU fp32):
                 mode2  half split,   clamp + sigmoid(gluAlpha) + gluBias
                 mode3  half split,   clamp(SiLU(gate)) * clamp(linear)
     quant     : static  y / quantScale + quantOffset
-                dynamic scale = rowmax(|y|) / scalarMax(dstType) (zero-row kept at 1.0),
+                dynamic scale = rowmax(|y|) / scalarMax(dstType) (all-zero row -> scale 0, y NaN -> 0),
                         y / scale
 Saturation cast (device contract, op_kernel/arch35/dequant_swiglu_quant_common.h):
     INT8     : round_mode -> clip [-128, 127]
@@ -1371,7 +1371,7 @@ class DequantSwigluQuantTorchRef:
             if weight_scale is not None:
                 xf = xf * f32(weight_scale)
             if activation_scale is not None:
-                xf = xf * f32(activation_scale)
+                xf = xf * f32(activation_scale).reshape(*xf.shape[:-1], 1)
             if bias is not None and "int" not in str(getattr(bias, "dtype", "")):
                 xf = xf + f32(bias)
         elif not torch.is_floating_point(x.detach().cpu()):

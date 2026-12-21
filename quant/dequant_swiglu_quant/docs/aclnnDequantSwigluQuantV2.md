@@ -273,7 +273,7 @@ aclnnStatus aclnnDequantSwigluQuantV2(
       <td>输入</td>
       <td>MoE分组需要的group_index。</td>
       <td><ul><li>shape支持1维或2维的Tensor，shape为[groupNum]或[groupNum, 2]，groupNum大于等于1。</li><li>可选参数，支持传空指针。</li></ul></td>
-      <td>INT64</td>
+      <td>INT32、INT64</td>
       <td>ND</td>
       <td>1或2</td>
       <td>x</td>
@@ -440,6 +440,7 @@ aclnnStatus aclnnDequantSwigluQuantV2(
       - groupIndexOptional为空指针时：shape为[1]或[H]。
       - groupIndexOptional不为空指针时（groupNum为groupIndexOptional的第0维）：第0维必须为groupNum，shape为[groupNum]或[groupNum, H]（2维时最后一维为H或1）。
       - quantScaleOptional和quantOffsetOptional同时存在时，两者的元素总数必须相同。
+    - groupIndexOptional参数中，数据类型支持INT32、INT64。
   <!-- end id11 -->
 
 - **返回值：**

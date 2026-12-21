@@ -194,7 +194,7 @@ English | [简体中文](./README.md)
       <td>group_index</td>
       <td>Optional input</td>
       <td>The group_index required for MoE grouping. By default, this input is not provided. The input cannot contain ±inf or nan.</td>
-      <td>INT64</td>
+      <td>INT32, INT64</td>
       <td>ND</td>
     </tr>
       <tr>
@@ -277,13 +277,16 @@ English | [简体中文](./README.md)
   </tbody></table>
 
 - <term>Ascend 950PR&950DT products</term>:
+  - Input `group_index`: The data types INT32 and INT64 are supported.
   - Output `y`: The data types INT8, FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, FLOAT4_E1M2, and HIFLOAT8 are supported.
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
+  - Input `group_index`: Only INT64 is supported.
   - Output `y`: Only INT8 is supported.
 - <term>KirinX90 processor series products</term>, <term>Kirin9030 processor series products</term>:
   - Input `x`: The data type does not support BFLOAT16.
   - Input `bias`: The data type does not support BFLOAT16.
   - Input `quant_scale`: The data type does not support FLOAT16.
+  - Input `group_index`: The data type does not support INT32.
   - Output `y`: The data type does not support HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, or FLOAT4_E1M2.
 
 ## Constraints

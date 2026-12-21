@@ -232,8 +232,9 @@ def __golden_dequant_swiglu_quant(*input_arrays, **kwargs):
     if quant_mode == "dynamic":
         row_max = np.max(np.abs(y), axis=-1, keepdims=True)
         scalar_max = SCALAR_MAX_NUM.get(dst_type, 127.0)
-        scale = np.where(row_max > 0, row_max / scalar_max, 1.0).astype(np.float32)
-        y_scaled = y / scale
+        scale = (row_max / scalar_max).astype(np.float32)
+        with np.errstate(invalid="ignore"):
+            y_scaled = np.nan_to_num(y / scale, nan=0.0)
         y_q = _cast_quant(y_scaled, np_dtype)
         scale_out = scale[..., 0].astype(np.float32)
     else:

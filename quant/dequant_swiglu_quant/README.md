@@ -192,7 +192,7 @@
       <td>group_index</td>
       <td>可选输入</td>
       <td>MoE分组需要的group_index。默认不输入。输入不支持包含±inf或nan。</td>
-      <td>INT64</td>
+      <td>INT32、INT64</td>
       <td>ND</td>
     </tr>
      <tr>
@@ -275,13 +275,16 @@
   </tbody></table>
 
 - <term>Ascend 950PR&950DT系列产品</term>：
+  - 输入`group_index`：数据类型支持INT32、INT64。
   - 输出`y`：数据类型支持INT8、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1、FLOAT4_E1M2、HIFLOAT8。
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
+  - 输入`group_index`：数据类型仅支持INT64。
   - 输出`y`：数据类型仅支持INT8。
 - <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：
   - 输入`x`：数据类型不支持BFLOAT16。
   - 输入`bias`：数据类型不支持BFLOAT16。
   - 输入`quant_scale`：数据类型不支持FLOAT16。
+  - 输入`group_index`：数据类型不支持INT32。
   - 输出`y`：数据类型不支持HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1、FLOAT4_E1M2。
 
 ## 约束说明
